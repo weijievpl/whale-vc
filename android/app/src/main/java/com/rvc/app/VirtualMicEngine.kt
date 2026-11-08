@@ -122,8 +122,12 @@ object VirtualMicEngine {
                 "vmicinject/env.sh" to "env.sh",
             )) {
                 val out = java.io.File(helperDir, outName)
+                // 【v16.1 修】上一版对旧文件 chmod 444 → 第二次启动覆写直接 EACCES。
+                // 覆写前先恢复写权限（属主是自己，总能改回来）。
+                if (out.exists()) runCatching { out.setWritable(true, true) }
                 ctx.assets.open(assetName).use { ins -> out.outputStream().use { ins.copyTo(it) } }
-                // ART 拒绝 "Writable dex file ... is not allowed"，必须去掉写权限
+                // ART 拒绝 "Writable dex file ... is not allowed"，落盘后必须去掉写权限。
+                // 这一步只影响「本次运行」，下次覆写前会再恢复，不会卡死。
                 if (outName.endsWith(".dex")) {
                     out.setReadable(true, false)
                     out.setWritable(false, false)

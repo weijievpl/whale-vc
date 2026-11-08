@@ -12,7 +12,11 @@
 
 音质关键（实测）：
   无包络调制 0.4785 → 有包络调制 0.9314（P4 基准 0.9615）
-静音关键：整块 RMS < 1e-4 直接输出零。
+静音关键：整块 RMS < SILENCE_RMS 直接输出零。
+  历史坑：v8 用 1e-4（-80dBFS = 物理零），而手机麦克风真实底噪是
+  0.003~0.01（-50~-40dBFS）。于是"没人说话"的每一块都被当成语音送进模型，
+  RVC 对纯噪声会编出"咿呀/呃呃"的谐波幻觉音 —— 这正是用户听到的症状。
+  RVC 官方 infer 用的是 0.01(-40dBFS)，这里对齐官方。
 """
 import ctypes
 import os
@@ -35,7 +39,10 @@ BLK16 = int(BLOCK_SEC * SRC_SR)
 # gen 仍按 64 帧滑窗 + OLA 推理。
 T = 64                                # gen 窗长（帧@100fps）
 NFEAT = int(BLOCK_SEC * 100)          # 特征帧数 = 块长@100fps
-SILENCE_RMS = 1e-4
+SILENCE_RMS = float(_os.environ.get("RVC_SILENCE_RMS", "0.010"))
+# 逐帧有声性门限：低于 VOICE_LO 视为静音帧（RVC 官方 0.01 同口径）
+VOICE_LO = float(_os.environ.get("RVC_VOICE_LO", "0.010"))
+VOICE_HI = float(_os.environ.get("RVC_VOICE_HI", "0.022"))
 
 # fromhar 拆分后，原本模型内部生成的两个噪声变成输入。
 #
@@ -474,10 +481,12 @@ def _apply_rms(audio, blk16, mix=0.75, win_ms=40):
         # env_ref 被响段拉高（实测块 lvl max=31），轻声段永远够不到阈值。
         # src_env 是输入 16k 帧级 RMS：响话 0.10~0.20 / 轻声 0.03~0.07 / 气声 <0.02
         # 0.05(-26dB) → g_lo；0.02(-34dB) → 1.0；中间线性过渡。
-        lo_a, hi_a = 0.02, 0.05
+        # 与 VOICE_LO/HI 同口径（v16.1）：旧 0.02/0.05 对手机底噪偏高，
+        # 导致轻声段一直判为"光声"而被 1.0 全包络压成机械音。
+        lo_a, hi_a = VOICE_LO, VOICE_HI * 1.6
         t_ = np.clip((src_env - lo_a) / max(hi_a - lo_a, 1e-9), 0.0, 1.0)
         frame_g = mix + (g_lo - mix) * (1.0 - t_)
-        # 深度静音（<0.02）直接全包络：模型残余气声也压掉
+        # 深度静音（< VOICE_LO）直接全包络：模型残余气声也压掉
         frame_g = np.where(src_env < lo_a, 1.0, frame_g)
         # 包络重建的全套波形（用已有 gain_s, 即包络修正后的 y）
         yenv = y          # y 已经是 audio * gain_s —— 全包络重建版本
@@ -558,11 +567,14 @@ class OnnxRole:
         if use_qnn and os.path.isfile(gen_ctx_path) and os.path.isfile(gen_sgen_path):
             try:
                 import rvc_api
-                # gen 与 hubert/rmvpe 共用 gsv 常驻封装（multi-slot）
-                gs = self.gsv
+                # 【v16.1 修】原来这里读 self.gsv，但它在这一行之后才被初始化，
+                # 必然拿到 None → 每次都另建一个 gsv 实例（多占 ~200MB 且可能
+                # 与后续 hubert/rmvpe 的 gsv 冲突）。改为：谁先建谁持有，后面复用。
+                gs = getattr(self, 'gsv', None)
                 if gs is None:
                     gs = rvc_api.init(native_lib_dir, files_dir, os.getuid(),
                                       False, role_dir=None, dsp_soc=soc)
+                    self.gsv = gs
                     self._gsv_owned_gen = gs
                 else:
                     self._gsv_owned_gen = None
@@ -576,7 +588,12 @@ class OnnxRole:
                 self.gen_htp = False
                 self.gen_ctx = None
                 self.s_sgen = None
-                print("[onnxrole] fromhar HTP 失败，回落 ORT: %s" % e, flush=True)
+                msg = "[onnxrole] fromhar HTP 失败，回落 ORT: %r" % (e,)
+                print(msg, flush=True)
+                try:
+                    _logln(msg)
+                except Exception:
+                    pass
 
         if not self.gen_htp:
             gen = os.path.join(model_dir, "hutao.onnx")
@@ -586,7 +603,10 @@ class OnnxRole:
         self.init_s = time.time() - t0
 
         # ---- hubert / rmvpe: gsv 共享件（HTP）----
-        self.gsv = None
+        # 【v16.1 修】如果 gen 块已经建好并复用了 gsv，这里必须保留它，
+        # 否则 self.gsv=None 会把 gen 用的实例清掉（原 bug：gen 永远回落 ORT）。
+        _keep_gs = self.gsv if self.gen_htp else None
+        self.gsv = _keep_gs
         self.use_htp = False
         if use_qnn:
             hub = os.path.join(files_dir, 'models', 'hubert_mix_def_t4800.bin')
@@ -595,15 +615,17 @@ class OnnxRole:
                 try:
                     import rvc_api
                     t0 = time.time()
-                    self.gsv = rvc_api.init(native_lib_dir, files_dir, os.getuid(),
-                                            False, role_dir=None, dsp_soc=soc)
+                    if self.gsv is None:
+                        self.gsv = rvc_api.init(native_lib_dir, files_dir, os.getuid(),
+                                                False, role_dir=None, dsp_soc=soc)
                     self.gsv.init(hub, 'hubert_mix_def_t4800')
                     self.hub_n_in = self.gsv.n_in
                     self.gsv.init(rmv, 'rmvpe_fp32_64')
                     self.f0_n_in = self.gsv.n_in
                     self.use_htp = True
                     self.init_s += time.time() - t0
-                    self.mode = 'HTP(hub+f0) + ORT(gen)'
+                    self.mode = ('HTP(hub+f0+gen) + ORT(sgen)' if self.gen_htp
+                                 else 'HTP(hub+f0) + ORT(gen)')
                 except Exception as e:
                     if verbose:
                         print("[onnxrole] gsv HTP 失败，回落 ORT: %s" % e, flush=True)
@@ -947,8 +969,27 @@ class OnnxRole:
         if float(np.sqrt(np.mean(blk ** 2))) < SILENCE_RMS:
             return np.zeros(out_len, np.float32)
 
-        peak = float(np.abs(blk).max())
-        b16 = blk / peak * 0.9 if peak > 1e-6 else blk
+        # ---- 【v16.1】输入归一化：逐块 peak→0.9 是错的 ----
+        # 旧做法每一块都拉到 0.9：
+        #   ① 轻声块被拉满 → 说话轻声也变响、环境噪声被放大成"语音"
+        #   ② 块与块增益不同 → 输出音量逐块跳变（用户描述"每一帧都在跳"）
+        #   ③ RVC/P9 官方根本不这么做，直接把原始音频喂 hubert
+        # 改为：用长期语音电平做稳健归一（EMA + 限幅），块间一致。
+        rms = float(np.sqrt(np.mean(blk ** 2)))
+        if not hasattr(self, '_lvl'):
+            self._lvl = max(rms, 0.02)          # 初始按 -34dBFS
+        # 只在"有声块"更新电平基线，静音块不拖低它
+        if rms > VOICE_LO:
+            self._lvl = 0.92 * self._lvl + 0.08 * rms
+        # 目标把有话段拉到 ~0.12 rms(-18dBFS)，与训练数据同量级；
+        # 增益限制在 [0.5, 4.0]，避免大跳
+        tgt = 0.12
+        g = float(np.clip(tgt / max(self._lvl, 1e-4), 0.5, 4.0))
+        b16 = blk * g
+        # 任何情况下不许削波
+        pk = float(np.abs(b16).max())
+        if pk > 0.98:
+            b16 = b16 * (0.98 / pk)
 
         t0 = time.time()
         phone = self._hub(b16)                      # [NFEAT, 768]
@@ -964,7 +1005,8 @@ class OnnxRole:
         envf = envf16[:NFEAT * f_per_frame].reshape(NFEAT, f_per_frame).mean(axis=1)
         if len(envf) < NFEAT:
             envf = np.pad(envf, (0, NFEAT - len(envf)), mode='edge')
-        voice = np.clip((envf - 0.02) / max(0.04 - 0.02, 1e-9), 0.0, 1.0)
+        voice = np.clip((envf - VOICE_LO) / max(VOICE_HI - VOICE_LO, 1e-9),
+                       0.0, 1.0)
         # 轻微平滑（1 帧 hanning 边缘）
         voice = np.convolve(np.pad(voice, 1, mode='edge'),
                             np.ones(3) / 3.0, mode='valid')[:NFEAT]
