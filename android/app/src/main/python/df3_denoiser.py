@@ -60,9 +60,29 @@ def _erb_fb(sr, fft_size, nb_bands, min_nb_freqs):
 ERB_FB = _erb_fb(SR48, FFT, NB_ERB, 2)
 
 
+_DOWN3_STREAM = None
+
+
 def _down3(x):
-    """48k -> 16k (3x 抽取, 相位对齐)。DF3 降噪输出 0-8k 语音带主导, 直接抽取可接受。"""
-    return x[::3].copy()
+    """48k -> 16k 抗混叠抽取（跨块有状态，保证块边界连续）。
+
+    DF3 输出仍有 8k 以上残留（模型只压噪声，不切带），直接 [::3] 会把
+    8k~24k 折叠进 0~8k。实测无滤波抽取混叠残留 23.7% 能量，
+    内容保真度只有 0.0831（听不清）。用 FIR 低通后 0.001%。
+
+    用独立的有状态流（不复用 onnx_role 的全局流），避免两条路径互相干扰。
+    """
+    global _DOWN3_STREAM
+    if _DOWN3_STREAM is None:
+        import aa_resample
+        _DOWN3_STREAM = aa_resample.Stream48to16()
+    return _DOWN3_STREAM.process(x)
+
+
+def reset_down3():
+    global _DOWN3_STREAM
+    if _DOWN3_STREAM is not None:
+        _DOWN3_STREAM.reset()
 
 
 def _stft(audio48, T):
@@ -136,6 +156,7 @@ class DF3Denoiser:
         self._erb_state = np.linspace(-60.0, -90.0, NB_ERB, dtype=np.float32)
         self._fspec_state = np.linspace(0.001, 0.0001, NB_DF, dtype=np.float32)
         self._istft_mem = np.zeros(HOP, np.float32)
+        reset_down3()
 
     def process(self, x48k):
         """输入 48k float 块 → 降噪 16k 块。累积够 9120(160ms+前480+20ms lookahead) 才处理。"""

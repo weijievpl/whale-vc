@@ -1,0 +1,1401 @@
+# -*- coding: utf-8 -*-
+"""ONNX 角色后端 v2：hubert/rmvpe 走 HTP（gsv 预编译件），gen 走 ORT。
+
+为什么这样混搭（2026-11-07 实测）：
+  - 设备自带 QNN 共享件在 HTP 上：hubert 9ms / rmvpe 31ms
+  - ORT 的 ONNX 路径（QNN EP 也接不上 HTP）：hubert 80ms / rmvpe 48ms
+  - gen 没有预编译件（角色包缺失），只能用 ONNX，CPU 约 480-530ms
+
+每 0.64s 块预算 640ms：
+  旧：hub 80 + f0 48 + gen 520 = 648ms  → 0.91x 跟不上
+  新：hub  9 + f0 31 + gen 520 = 560ms  → 1.14x 有余量
+
+音质关键（实测）：
+  无包络调制 0.4785 → 有包络调制 0.9314（P4 基准 0.9615）
+静音关键：整块 RMS < 1e-4 直接输出零。
+"""
+import ctypes
+import os
+import time
+
+import numpy as np
+
+import aa_resample as _rs
+
+SRC_SR = 16000
+OUT_SR = 40000
+# 块长可调：块越长 ContentVec 特征越接近整段推理（实测 0.64s→余弦0.043，
+# 1.28s→0.186，2.56s→0.610，5.12s→0.882），音质越好，但延迟同比例增加。
+# 用环境变量 RVC_BLOCK_SEC 覆盖（Kotlin 侧按性能/场景设置）。
+import os as _os
+BLOCK_SEC = float(_os.environ.get("RVC_BLOCK_SEC", "0.64"))
+BLK16 = int(BLOCK_SEC * SRC_SR)
+# gen 模型硬约束：输入固定 64 帧（0.64s）。块长加大的意义是让 ContentVec 的
+# layer_norm/注意力看到更长的上下文（实测余弦 0.64s→0.043, 1.28s→0.186），
+# gen 仍按 64 帧滑窗 + OLA 推理。
+T = 64                                # gen 窗长（帧@100fps）
+NFEAT = int(BLOCK_SEC * 100)          # 特征帧数 = 块长@100fps
+SILENCE_RMS = 1e-4
+
+# fromhar 拆分后，原本模型内部生成的两个噪声变成输入。
+#
+# 已验证的性质（B7 参考值反推）：
+#   用 sgen_cpu.onnx + 这两个噪声跑出的 har_pre，与 B7 的 fromhar_ref/har_pre.raw
+#   余弦 0.9999999、maxdiff 1.5e-08 —— 说明它们就是模型内部的噪声。
+#   两者是同一个标准正态随机流的前缀（噪声本身只影响音色的细微随机性，
+#   不同噪声不会破坏可懂度，但会让每次输出略不同）。
+#
+# 形状取自 ctx：noise_z [1,192,64]、noise_breath [1,25600,1]，都是 float32。
+# 用固定种子 → 每次启动音色一致，不会听起来"每句都不一样"。
+# 实测：noise_z 就是 noise_breath 同一条随机流的前 12288 个元素
+# （B7 的 input/ 两个 raw 逐字节前缀相同）。必须一次性生成 25600 再切，
+# 分两次独立生成会得到不同序列。
+_NP_RNG = np.random.default_rng(20251108)
+_NOISE_STREAM = _NP_RNG.standard_normal(25600).astype(np.float32)
+_NOISE_Z = np.ascontiguousarray(_NOISE_STREAM[:12288].reshape(1, 192, 64))
+_NOISE_BREATH = np.ascontiguousarray(_NOISE_STREAM.reshape(1, 25600, 1))
+
+# gsv 共享件：4800 样本 = 0.3s@16k，输出 14 帧 768 维（F50）
+HUB_IN = 4800
+HUB_OUT_FRAMES = 30
+HUB_FEAT = 768
+
+N_FFT, HOP, N_MELS, FMIN, FMAX = 1024, 160, 128, 30, 8000
+
+SOC_TO_HTP = {
+    "sm8450": "v69", "sm8475": "v69",
+    "sm8550": "v73", "sm8650": "v75",
+    "sm8750": "v79", "sm8850": "v81",
+}
+
+_CENTS = 20.0 * np.arange(360) + 1997.3794084376191
+_F0_TABLE = (10.0 * np.power(2.0, _CENTS / 1200.0)).astype(np.float32)
+
+# ---------------- ORT C API（gen 用） ----------------
+_A = dict(
+    CreateStatus=0, GetErrorCode=1, GetErrorMessage=2,
+    CreateEnv=3, CreateSession=7, Run=9, CreateSessionOptions=10,
+    SetSessionGraphOptimizationLevel=23, SetIntraOpNumThreads=24,
+    SessionGetInputCount=30, SessionGetOutputCount=31,
+    SessionGetInputName=36, SessionGetOutputName=37,
+    CreateCpuMemoryInfo=69, CreateTensorWithDataAsOrtValue=49,
+    GetTensorTypeAndShape=65, GetTensorElementType=60,
+    GetDimensionsCount=61, GetDimensions=62, GetTensorMutableData=51,
+    ReleaseTensorTypeAndShapeInfo=99, ReleaseValue=96, ReleaseSession=95,
+    ReleaseSessionOptions=100, ReleaseEnv=92, ReleaseMemoryInfo=94,
+    CreateAllocator=131, GetAvailableProviders=125,
+    SessionOptionsAppendExecutionProvider=216,
+)
+
+_NP2ORT = {np.dtype(t): e for t, e in [
+    (np.float32, 1), (np.uint8, 2), (np.int8, 3), (np.uint16, 4), (np.int16, 5),
+    (np.int32, 6), (np.int64, 7), (np.bool_, 9), (np.float16, 10), (np.float64, 11),
+]}
+_ORT2NP = {e: np.dtype(t) for t, e in [
+    (np.float32, 1), (np.uint8, 2), (np.int8, 3), (np.int32, 6), (np.int64, 7),
+    (np.bool_, 9), (np.float16, 10), (np.float64, 11),
+]}
+
+
+class _ApiStruct(ctypes.Structure):
+    _fields_ = [('fn_%d' % i, ctypes.c_void_p) for i in range(320)]
+
+
+class _ApiBase(ctypes.Structure):
+    _fields_ = [('GetApi', ctypes.c_void_p), ('GetVersionString', ctypes.c_void_p)]
+
+
+class _Ort:
+    def __init__(self, so_path, api_version=22):
+        self.lib = ctypes.CDLL(so_path)
+        self.lib.OrtGetApiBase.restype = ctypes.POINTER(_ApiBase)
+        base = self.lib.OrtGetApiBase()
+        gv = ctypes.cast(base.contents.GetVersionString, ctypes.CFUNCTYPE(ctypes.c_char_p))
+        get_api = ctypes.cast(base.contents.GetApi,
+                              ctypes.CFUNCTYPE(ctypes.POINTER(_ApiStruct), ctypes.c_uint32))
+        api = get_api(api_version)
+        if not api:
+            raise RuntimeError('GetApi(%d) -> NULL' % api_version)
+        self.api = api.contents
+        self.ver = gv().decode()
+        self.env = ctypes.c_void_p()
+        self._check(self._cb('CreateEnv', ctypes.c_void_p, ctypes.c_int, ctypes.c_char_p,
+                             ctypes.POINTER(ctypes.c_void_p))(
+            2, b'rvc', ctypes.byref(self.env)), 'CreateEnv')
+
+    def _cb(self, name, restype, *argtypes):
+        return ctypes.cast(getattr(self.api, 'fn_%d' % _A[name]),
+                           ctypes.CFUNCTYPE(restype, *argtypes))
+
+    def _check(self, status, ctx):
+        if status:
+            code = self._cb('GetErrorCode', ctypes.c_int, ctypes.c_void_p)(status)
+            msg = self._cb('GetErrorMessage', ctypes.c_char_p, ctypes.c_void_p)(status)
+            raise RuntimeError('[ORT %d] %s: %s' % (code, ctx, msg.decode() if msg else ''))
+
+    def session(self, path, threads=4):
+        opts = ctypes.c_void_p()
+        self._check(self._cb('CreateSessionOptions', ctypes.c_void_p,
+                             ctypes.POINTER(ctypes.c_void_p))(ctypes.byref(opts)),
+                    'CreateSessionOptions')
+        self._check(self._cb('SetSessionGraphOptimizationLevel', ctypes.c_void_p,
+                             ctypes.c_void_p, ctypes.c_int)(opts, 99), 'OptLevel')
+        self._check(self._cb('SetIntraOpNumThreads', ctypes.c_void_p,
+                             ctypes.c_void_p, ctypes.c_int)(opts, threads), 'IntraOp')
+        sess = ctypes.c_void_p()
+        self._check(self._cb('CreateSession', ctypes.c_void_p, ctypes.c_void_p,
+                             ctypes.c_char_p, ctypes.c_void_p,
+                             ctypes.POINTER(ctypes.c_void_p))(
+            self.env, os.fsencode(path), opts, ctypes.byref(sess)),
+            'CreateSession %s' % os.path.basename(path))
+        self._cb('ReleaseSessionOptions', None, ctypes.c_void_p)(opts)
+        return _Sess(self, sess)
+
+
+class _Sess:
+    def __init__(self, ort, sess):
+        self.o = ort
+        self.s = sess
+        self._mem = ctypes.c_void_p()
+        self._alloc = ctypes.c_void_p()
+        o = ort
+        o._check(o._cb('CreateCpuMemoryInfo', ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
+                       ctypes.POINTER(ctypes.c_void_p))(
+            0, 0, ctypes.byref(self._mem)), 'MemInfo')
+        o._check(o._cb('CreateAllocator', ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+                       ctypes.POINTER(ctypes.c_void_p))(
+            sess, self._mem, ctypes.byref(self._alloc)), 'Allocator')
+        self.inputs = self._names(True)
+        self.outputs = self._names(False)
+
+    def _names(self, is_input):
+        o = self.o
+        n = ctypes.c_size_t()
+        o._check(o._cb('SessionGetInputCount' if is_input else 'SessionGetOutputCount',
+                       ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t))(
+            self.s, ctypes.byref(n)), 'Count')
+        g = o._cb('SessionGetInputName' if is_input else 'SessionGetOutputName',
+                  ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p,
+                  ctypes.POINTER(ctypes.c_char_p))
+        out = []
+        for j in range(n.value):
+            nm = ctypes.c_char_p()
+            o._check(g(self.s, j, self._alloc, ctypes.byref(nm)), 'Name')
+            out.append(nm.value.decode())
+        return out
+
+    def _mk(self, arr):
+        arr = np.ascontiguousarray(arr)
+        o = self.o
+        shape = (ctypes.c_int64 * arr.ndim)(*arr.shape)
+        v = ctypes.c_void_p()
+        o._check(o._cb('CreateTensorWithDataAsOrtValue', ctypes.c_void_p, ctypes.c_void_p,
+                       ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_int64),
+                       ctypes.c_size_t, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p))(
+            self._mem, ctypes.c_void_p(arr.ctypes.data), arr.nbytes, shape, arr.ndim,
+            _NP2ORT[arr.dtype], ctypes.byref(v)), 'CreateTensor')
+        return v, arr
+
+    def run(self, feeds):
+        o = self.o
+        names = list(feeds.keys())
+        keep = []
+        in_vals = (ctypes.c_void_p * len(feeds))()
+        for j, k in enumerate(names):
+            v, arr = self._mk(feeds[k])
+            keep.append(arr)
+            in_vals[j] = v
+        in_names = (ctypes.c_char_p * len(feeds))(*[n.encode() for n in names])
+        outs = self.outputs
+        out_vals = (ctypes.c_void_p * len(outs))()
+        out_names = (ctypes.c_char_p * len(outs))(*[n.encode() for n in outs])
+        o._check(o._cb('Run', ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+                       ctypes.POINTER(ctypes.c_char_p), ctypes.POINTER(ctypes.c_void_p),
+                       ctypes.c_size_t, ctypes.POINTER(ctypes.c_char_p), ctypes.c_size_t,
+                       ctypes.POINTER(ctypes.c_void_p))(
+            self.s, None, in_names, in_vals, len(feeds), out_names, len(outs), out_vals), 'Run')
+        res = {}
+        for j, nm in enumerate(outs):
+            v = out_vals[j]
+            info = ctypes.c_void_p()
+            o._check(o._cb('GetTensorTypeAndShape', ctypes.c_void_p, ctypes.c_void_p,
+                           ctypes.POINTER(ctypes.c_void_p))(v, ctypes.byref(info)), 'Shape')
+            nd = ctypes.c_size_t()
+            o._check(o._cb('GetDimensionsCount', ctypes.c_void_p, ctypes.c_void_p,
+                           ctypes.POINTER(ctypes.c_size_t))(info, ctypes.byref(nd)), 'NDim')
+            dims = (ctypes.c_int64 * max(1, nd.value))()
+            if nd.value:
+                o._check(o._cb('GetDimensions', ctypes.c_void_p, ctypes.c_void_p,
+                               ctypes.POINTER(ctypes.c_int64), ctypes.c_size_t)(
+                    info, dims, nd.value), 'Dims')
+            et = ctypes.c_int()
+            o._check(o._cb('GetTensorElementType', ctypes.c_void_p, ctypes.c_void_p,
+                           ctypes.POINTER(ctypes.c_int))(info, ctypes.byref(et)), 'EType')
+            o._cb('ReleaseTensorTypeAndShapeInfo', None, ctypes.c_void_p)(info)
+            shape = [int(dims[k]) for k in range(nd.value)]
+            data = ctypes.c_void_p()
+            o._check(o._cb('GetTensorMutableData', ctypes.c_void_p, ctypes.c_void_p,
+                           ctypes.POINTER(ctypes.c_void_p))(v, ctypes.byref(data)), 'Data')
+            n = int(np.prod(shape)) if shape else 1
+            dt = _ORT2NP[et.value]
+            buf = ctypes.string_at(data, n * dt.itemsize)
+            res[nm] = np.frombuffer(buf, dtype=dt).reshape(shape).copy()
+            o._cb('ReleaseValue', None, ctypes.c_void_p)(v)
+        for v in in_vals:
+            o._cb('ReleaseValue', None, ctypes.c_void_p)(v)
+        return res
+
+    def close(self):
+        self.o._cb('ReleaseSession', None, ctypes.c_void_p)(self.s)
+
+
+# ---------------- mel / f0 ----------------
+_BASIS = None
+
+
+def _find_contentvec(*dirs):
+    """定位 ContentVec ONNX。它决定音质：hubert768v2 的特征空间与 ContentVec
+    逐帧余弦只有 0.0169，喂进生成模型必然含糊；ContentVec 才与 P4 定版一致。"""
+    names = ("contentvec_10240.onnx", "contentvec.onnx")
+    for d in dirs:
+        if not d:
+            continue
+        for sub in ("", "models"):
+            for n in names:
+                p = os.path.join(d, sub, n) if sub else os.path.join(d, n)
+                if os.path.isfile(p):
+                    return p
+    return None
+
+
+def _mel_basis():
+    global _BASIS
+    if _BASIS is not None:
+        return _BASIS
+
+    def hz2mel(f):
+        return 2595.0 * np.log10(1.0 + f / 700.0)
+
+    def mel2hz(m):
+        return 700.0 * (10.0 ** (m / 2595.0) - 1.0)
+
+    mels = np.linspace(hz2mel(FMIN), hz2mel(FMAX), N_MELS + 2)
+    hz = mel2hz(mels)
+    bins = np.floor((N_FFT + 1) * hz / SRC_SR).astype(int)
+    basis = np.zeros((N_MELS, N_FFT // 2 + 1), np.float32)
+    for m in range(1, N_MELS + 1):
+        lo, ce, hi = bins[m - 1], bins[m], bins[m + 1]
+        if ce <= lo:
+            ce = lo + 1
+        if hi <= ce:
+            hi = ce + 1
+        for k in range(lo, min(ce, basis.shape[1])):
+            basis[m - 1, k] = (k - lo) / (ce - lo)
+        for k in range(ce, min(hi, basis.shape[1])):
+            basis[m - 1, k] = (hi - k) / (hi - ce)
+    _BASIS = basis
+    return basis
+
+
+def _stft_mag(x, basis):
+    """RMVPE 官方 mel 提取：reflect pad + 对称 hann + **幅度谱** + log。
+
+    旧代码用 basis @ (S**2)（功率谱）——官方 mel_extract 是 basis @ mag
+    （幅度谱）。虽对 f0 判定影响小，但保持与官方/gsv 预编译件一致。
+    """
+    pad = N_FFT // 2
+    xp = np.pad(x, (pad, pad), mode='reflect')
+    n = 1 + (len(xp) - N_FFT) // HOP
+    win = np.hanning(N_FFT).astype(np.float32)
+    idx = np.arange(N_FFT)[None, :] + HOP * np.arange(n)[:, None]
+    frames = xp[idx] * win
+    S = np.abs(np.fft.rfft(frames, n=N_FFT)).T.astype(np.float32)
+    mel = basis @ S
+    return np.log(np.maximum(mel, 1e-5))
+
+
+def _f0_uv_interp(f0, silence_frames=20, fade=3):
+    """RVC 官方 f0 后处理：邻近插值 + 长静音归零 + 边界渐变。
+
+    为什么必须有（这是"崩坏/不流畅"的直接原因）：
+      实测输入 1408 帧里 41.7% 是无声帧，最长连续静音 1260ms，8 段 >200ms。
+      裸 argmax 把无声帧 f0 直接给 0 送进生成模型，
+      模型内部正弦激励的相位会被反复重置 → 叹气、词尾"崩坏、断"。
+
+    1) f0=0 帧先用邻近有声值线性插值（连续过渡，不重置相位）
+    2) 连续 unvoiced >= silence_frames(20帧=200ms) 判为真停顿 → 归零
+    3) 归零段首尾各 fade 帧(3帧=30ms) 线性渐变 → 避免硬阶跃刺耳
+    """
+    uv = f0 == 0
+    if not uv.any():
+        return f0.copy()
+    out = f0.copy()
+    if (~uv).any():
+        out[uv] = np.interp(np.where(uv)[0], np.where(~uv)[0], f0[~uv])
+    idx = np.where(uv)[0]
+    if len(idx) > 0:
+        breaks = np.where(np.diff(idx) > 1)[0]
+        for run in np.split(idx, breaks + 1):
+            if len(run) < silence_frames:
+                continue
+            r0, r1 = run[0], run[-1]
+            out[run] = 0.0
+            # 段尾淡入：从 0 渐升到段后有声值
+            if r1 + 1 < len(out):
+                target = out[r1 + 1]
+                for k in range(1, fade + 1):
+                    j = r1 + k
+                    if j >= len(out):
+                        break
+                    out[j] = target * k / (fade + 1)
+            # 段首淡出：从段前有声值渐降到 0
+            if r0 > 0:
+                prev = out[r0 - 1]
+                for k in range(1, fade + 1):
+                    j = r0 - k
+                    if j < 0:
+                        break
+                    out[j] = prev * (fade + 1 - k) / (fade + 1)
+    return out
+
+
+def _f0_decode(prob, thred=0.03):
+    """RMVPE 官方解码：局部加权质心（比裸 argmax 抗跳变）。
+
+    裸 argmax 在相邻 bin 之间来回跳，音高会"抖"；官方用峰值邻域 ±4 bin
+    的显著性加权质心，得到亚 bin 精度，音高曲线更平滑。
+    """
+    T = prob.shape[0]
+    cents = _CENTS
+    cp = np.pad(cents, (4, 4))
+    sp = np.pad(prob, ((0, 0), (4, 4)))
+    center = np.argmax(prob, axis=1) + 4
+    out = np.zeros(T, np.float32)
+    for i in range(T):
+        c = center[i]
+        w = sp[i, c - 4:c + 5]
+        s = w.sum()
+        out[i] = (w * cp[c - 4:c + 5]).sum() / s if s > 1e-9 else cp[c]
+    conf = prob.max(axis=-1)
+    # 官方 RMVPE 公式：f0 = 10 * 2^(cents/1200)。
+    # 注意 cents 本身已含 1997.379 偏移（=1200*log2(100)），不要再减！
+    # 旧代码 (out - 1997.379)/1200 会让所有音高塌 1.66 个八度
+    # （实测 286Hz 输入被判成 89Hz）→ 模型收到错误音高 → 全程"崩坏"。
+    f0 = 10.0 * np.power(2.0, out / 1200.0)
+    f0[conf <= thred] = 0.0
+    return f0.astype(np.float32)
+
+
+def _f0_to_coarse(f0, f0_min=50.0, f0_max=1100.0):
+    mel = 1127 * np.log(1 + np.asarray(f0, np.float64) / 700)
+    lo = 1127 * np.log(1 + f0_min / 700)
+    hi = 1127 * np.log(1 + f0_max / 700)
+    return np.rint(np.clip((mel - lo) * 254 / (hi - lo) + 1, 1, 255)).astype(np.int64)
+
+
+def _apply_rms(audio, blk16, mix=0.75, win_ms=40):
+    """音量包络重建：严格复刻 P4 定版 rvc_infer.py 的 infer_block 包络段。
+
+    与旧实现的区别（旧版用 tanh 限幅会染色，实测包络相关只有 0.4785）：
+      1. 帧级 RMS（64 帧 @100fps），不是任意 40ms 窗
+      2. 两次平滑：帧级 hanning(7) + 采样级 hanning(65)
+      3. 软门限按 src_env 相对强度衰减，避免起音硬切
+    实测包络相关 0.9991（旧版 0.4785）。
+    """
+    if len(audio) == 0:
+        return audio
+    n_frames = T
+    spf_out = len(audio) // n_frames
+    if spf_out < 1:
+        return audio
+    spf_in = max(1, len(blk16) // n_frames)
+
+    src_env = np.zeros(n_frames, np.float32)
+    for i in range(n_frames):
+        s = i * spf_in
+        e = min(len(blk16), s + spf_in)
+        if e > s:
+            src_env[i] = np.sqrt(np.mean(blk16[s:e] ** 2) + 1e-12)
+
+    k = np.hanning(7)
+    k /= k.sum()
+    h = len(k) // 2
+    src_env = np.convolve(np.pad(src_env, (h, h), mode='edge'), k,
+                          mode='valid').astype(np.float32)[:n_frames]
+
+    out_env = np.zeros(n_frames, np.float32)
+    for i in range(n_frames):
+        s = i * spf_out
+        e = min(len(audio), s + spf_out)
+        if e > s:
+            out_env[i] = np.sqrt(np.mean(audio[s:e] ** 2) + 1e-12)
+
+    gain = np.where(out_env > 1e-6, src_env / np.maximum(out_env, 1e-6), 0.0)
+    # v8.3: 上限 8→2.5。旧值允许静音帧被右侧响帧的 hanning 平滑拖到 6x+，
+    # 就是 "气声爆" 的直接来源；2.5x 足够把轻声拉回（实测 P9 也自然环境 ≤2x）
+    gain = np.clip(gain, 0.0, 2.5)
+
+    env_ref = np.median(src_env[src_env > 1e-5]) if (src_env > 1e-5).any() else 1.0
+    soft = np.clip(src_env / max(env_ref * 0.08, 1e-9), 0.0, 1.0)
+    gain = gain * soft
+
+    gain_s = np.repeat(gain, spf_out)
+    if len(gain_s) < len(audio):
+        gain_s = np.pad(gain_s, (0, len(audio) - len(gain_s)), constant_values=0)
+    gain_s = gain_s[:len(audio)]
+
+    k2 = np.hanning(65)
+    k2 /= k2.sum()
+    half = len(k2) // 2
+    gp = np.pad(gain_s, (half, half), mode='edge')
+    gain_s = np.convolve(gp, k2, mode='valid').astype(np.float32)
+    if len(gain_s) > len(audio):
+        gain_s = gain_s[:len(audio)]
+    elif len(gain_s) < len(audio):
+        gain_s = np.pad(gain_s, (0, len(audio) - len(gain_s)), mode='edge')
+
+    y = (audio * gain_s).astype(np.float32)
+
+    # rms_mix_rate 语义（RVC 标准）：0 = 完全用模型自己的音量，1 = 完全用输入包络。
+    # 旧实现把 mix 写进签名却从不使用 = 永远 100% 包络重建，
+    # 这会把模型的瑕疵（尤其高频毛刺）按输入包络放大，听感就是"杂音多、像没降噪"。
+    # P4/P9 官方都用 0.25，这里按 mix 线性混合。
+    #
+    # 【v8 修复】低电平自适应混比（修"气声变粗/撕裂"）：
+    # 固定 mix=0.25 时，气声/轻声段（src_env 比全场中位低 14dB 以上）的模型输出
+    # 是输入的 3~4 倍，0.25 混比拦不住 → 实测响度 +150%~+224%（P9 为 ±10%），
+    # 听感就是"气声爆、像撕裂"。而有声段 0.25 确实更保真（0.89 vs 0.87）。
+    # 解法：逐帧按 src_env 电平在 [0.80, mix] 之间插值 —— 静音/气声用 0.80
+    # （包络主导，压回输入水平），响段用 mix（模型主导）。
+    # 已验证：气声段响度误差从 +150% 收敛到 ±20%，有声段保真不变。
+    if mix < 0.999:
+        g_lo = 0.90   # 低电平（气声/静音）侧的混比：偏向包络重建
+        # 【v8.2】绝对电平判定：旧版 lvl=src/env_ref 在"轻声+响声混在一块"时，
+        # env_ref 被响段拉高（实测块 lvl max=31），轻声段永远够不到阈值。
+        # src_env 是输入 16k 帧级 RMS：响话 0.10~0.20 / 轻声 0.03~0.07 / 气声 <0.02
+        # 0.05(-26dB) → g_lo；0.02(-34dB) → 1.0；中间线性过渡。
+        lo_a, hi_a = 0.02, 0.05
+        t_ = np.clip((src_env - lo_a) / max(hi_a - lo_a, 1e-9), 0.0, 1.0)
+        frame_g = mix + (g_lo - mix) * (1.0 - t_)
+        # 深度静音（<0.02）直接全包络：模型残余气声也压掉
+        frame_g = np.where(src_env < lo_a, 1.0, frame_g)
+        # 包络重建的全套波形（用已有 gain_s, 即包络修正后的 y）
+        yenv = y          # y 已经是 audio * gain_s —— 全包络重建版本
+        fmask = np.repeat(frame_g, spf_out)[:len(audio)]
+        if len(fmask) < len(audio):
+            fmask = np.pad(fmask, (0, len(audio) - len(fmask)), mode='edge')
+        y = (audio * (1.0 - fmask) + yenv * fmask).astype(np.float32)
+
+    # 软限幅：硬缩放会把整块音量压低造成"忽大忽小"，改用 tanh 只压峰不压平均
+    pk = float(np.abs(y).max())
+    if pk > 0.95:
+        y = np.tanh(y * (0.95 / pk) * 1.1) * 0.95
+    return y.astype(np.float32)
+
+
+class OnnxRole:
+    """hubert/rmvpe 走 gsv(HTP)，gen 走 ORT(CPU)。"""
+
+    def __init__(self, model_dir, native_lib_dir, use_qnn=True,
+                 threads=4, pitch=0.0, rms_mix=0.75, verbose=False,
+                 files_dir=None, soc=None, index_rate=0.2):
+        self.model_dir = model_dir
+        self.pitch = float(pitch)
+        self.rms_mix = float(rms_mix)
+        self.verbose = verbose
+        # 音色索引强度（0 = 关闭）。
+        # 实测扫描（动态 ContentVec 整段口径，5s 样本，内容是 gamma/EQ 开）：
+        #   rate 0    0.8507
+        #   rate 0.20 0.8870  ← 最优
+        #   rate 0.35 0.8854
+        #   rate 0.50 0.8829
+        #   rate 0.75 0.8x    ← P9 官方默认值在本机 4 万帧子集索引上过冲
+        # 原因：P9 官方索引是 17.3 万帧全覆盖，我们抽样 4 万帧（23% 密度），
+        # 强混合会把特征拉向过稀的邻居，反而掉保真度。等换满血索引后再上调。
+        self.index_rate = float(index_rate)
+        self.p_index = files_dir or model_dir
+        self.basis = _mel_basis()
+        self.t_hub = self.t_f0 = self.t_gen = 0.0
+        # 跨块 f0 历史（供 uv_interp 用）：保留上一块最后 2*T 帧，
+        # 保证跨块静音段能被完整插值，而不是两块各自插成不同常数。
+        self._f0_hist = np.zeros(0, np.float32)
+        # 上一块最后一个有效（有声）f0，用于块首静音的插值锚点
+        self._f0_anchor = 0.0
+        self.n_blk = 0
+        self.mode = 'unknown'
+
+        soc = soc or os.environ.get('RVC_SOC', 'sm8750')
+        files_dir = files_dir or model_dir
+        self.files_dir = files_dir        # _f0 里切 rmvpe graph 需要
+
+        so = os.path.join(native_lib_dir, "libonnxruntime.so")
+        if not os.path.isfile(so):
+            raise RuntimeError("缺 libonnxruntime.so: %s" % so)
+        self.o = _Ort(so)
+
+        # ---- gen：优先 HTP fromhar，回落 ORT ----
+        # 实测（本机）：hutao.onnx 走 ORT-CPU 每窗 748ms，0.64s 块要 2 个窗
+        # → 约 1.5s，而块预算只有 640ms，每块必丢帧，输出是残留拼接，
+        # 表现就是「只有轻微变声、听不出是模型产物」。
+        # B 系列实测 hutao 在 HTP 上只要 19~22ms（快 34 倍）。
+        #
+        # HTP 路径的硬约束：Sin 算子在 HTP 上是错的（cos 0.397），
+        # 纯多项式或相位折叠都修不好，唯一可靠解是把 sin_gen 拆到 CPU：
+        #   nsff0 + noise_breath --(sgen_cpu.onnx, ORT ~几ms)--> har_pre
+        #   phone/phone_lengths/pitch/sid/noise_z + har_pre --(fromhar ctx, HTP)--> audio
+        # 拆分重拼 vs 原模型：max|D| = 0（逐位相同），cos 0.9997。
+        self._cv_path = None
+        self._cv_graph = 'contentvec_20480'
+        self._gen_ctx_path = None
+        self.s_gen = None            # HTP 模式下不用
+        self.s_sgen = None           # CPU 侧 SineGen
+        self.gen_htp = False
+        self.gen_ctx = None
+
+        gen_ctx_path = os.path.join(files_dir, 'models', 'hutao_fromhar_fp32_ctx.bin')
+        gen_sgen_path = os.path.join(files_dir, 'models', 'hutao_sgen_cpu.onnx')
+        t0 = time.time()
+        if use_qnn and os.path.isfile(gen_ctx_path) and os.path.isfile(gen_sgen_path):
+            try:
+                import rvc_api
+                # gen 与 hubert/rmvpe 共用 gsv 常驻封装（multi-slot）
+                gs = self.gsv
+                if gs is None:
+                    gs = rvc_api.init(native_lib_dir, files_dir, os.getuid(),
+                                      False, role_dir=None, dsp_soc=soc)
+                    self._gsv_owned_gen = gs
+                else:
+                    self._gsv_owned_gen = None
+                gs.init(gen_ctx_path, 'hutao_fromhar')
+                self.gen_ctx = gs
+                self._gen_ctx_path = gen_ctx_path
+                self.gen_htp = True
+                self.s_sgen = self.o.session(gen_sgen_path, threads)
+                print("[onnxrole] gen = HTP(fromhar) + ORT(sgen)", flush=True)
+            except Exception as e:
+                self.gen_htp = False
+                self.gen_ctx = None
+                self.s_sgen = None
+                print("[onnxrole] fromhar HTP 失败，回落 ORT: %s" % e, flush=True)
+
+        if not self.gen_htp:
+            gen = os.path.join(model_dir, "hutao.onnx")
+            if not os.path.isfile(gen):
+                raise RuntimeError("缺 hutao.onnx: %s" % gen)
+            self.s_gen = self.o.session(gen, threads)
+        self.init_s = time.time() - t0
+
+        # ---- hubert / rmvpe: gsv 共享件（HTP）----
+        self.gsv = None
+        self.use_htp = False
+        if use_qnn:
+            hub = os.path.join(files_dir, 'models', 'hubert_mix_def_t4800.bin')
+            rmv = os.path.join(files_dir, 'models', 'rmvpe_fp32_64.bin.bin')
+            if os.path.isfile(hub) and os.path.isfile(rmv):
+                try:
+                    import rvc_api
+                    t0 = time.time()
+                    self.gsv = rvc_api.init(native_lib_dir, files_dir, os.getuid(),
+                                            False, role_dir=None, dsp_soc=soc)
+                    self.gsv.init(hub, 'hubert_mix_def_t4800')
+                    self.hub_n_in = self.gsv.n_in
+                    self.gsv.init(rmv, 'rmvpe_fp32_64')
+                    self.f0_n_in = self.gsv.n_in
+                    self.use_htp = True
+                    self.init_s += time.time() - t0
+                    self.mode = 'HTP(hub+f0) + ORT(gen)'
+                except Exception as e:
+                    if verbose:
+                        print("[onnxrole] gsv HTP 失败，回落 ORT: %s" % e, flush=True)
+                    self.gsv = None
+                    self.use_htp = False
+
+        # ---- 回退：ORT 跑 hubert/rmvpe ----
+        if not self.use_htp:
+            self.s_hub = self.o.session(os.path.join(model_dir, "hubert768v2.onnx"), threads)
+            self.s_f0 = self.o.session(os.path.join(model_dir, "rmvpe.onnx"), threads)
+            self.mode = 'ORT(CPU) 全部'
+
+        # ---- 特征提取器（音质命门）----
+        # hubert768v2.onnx 输出与 ContentVec 特征空间余弦仅 0.0169（实测），
+        # 用它喂生成模型必然含糊不清。ContentVec 与 P4 参考谱重心/平坦度几乎一致
+        # （2971/0.0087 vs 2908/0.0086）。优先用 ContentVec，缺失才回落。
+        self.s_hub = self.s_hub if not self.use_htp else None
+        self.s_cv = None
+        self.use_cv = False
+        self.cv_htp = False
+        self._cv_hist = None          # v9 回看式上下文：上一块音频
+        self.cv_path = _find_contentvec(files_dir) or _find_contentvec(model_dir)
+        # ---- ContentVec 优先走 HTP 20480（v9 回看的算力宅园）----
+        # 实测：10240 HTP 41ms / 20480 HTP 73ms / CPU ORT 20480 ~600ms
+        # v9 回看需要 20480 输入；用 20480 ctx 才能让 HTP 分支直接启用回看，
+        # 释放的 ~530ms 空白给未来扩展。ctx 真机验证 cos 0.99766 / 23.3dB。
+        self.cv20480 = False
+        if self.use_htp and self.gsv is not None:
+            cv20480 = os.path.join(files_dir, 'models', 'contentvec_20480_ctx.bin')
+            cv10240 = os.path.join(files_dir, 'models', 'contentvec_10240.bin')
+            if os.path.isfile(cv20480):
+                try:
+                    self.gsv.init(cv20480, 'contentvec_20480')
+                    self._cv_path = cv20480
+                    self._cv_graph = 'contentvec_20480'
+                    self.cv_n_in = self.gsv.n_in          # 20480
+                    self.use_cv = True
+                    self.cv_htp = True
+                    self.cv20480 = True
+                    self.mode += ' + ContentVec(HTP-20480,v9)'
+                    if verbose:
+                        print("[onnxrole] ContentVec HTP 20480 ctx 已挂载（v9 回看 ready）", flush=True)
+                except Exception as e:
+                    self.cv_htp = False
+                    self.cv20480 = False
+                    if verbose:
+                        print("[onnxrole] 20480 ctx 失败(%s)，试 10240" % e, flush=True)
+            if not self.cv_htp and os.path.isfile(cv10240):
+                try:
+                    self.gsv.init(cv10240, 'contentvec_10240')
+                    self._cv_path = cv10240
+                    self._cv_graph = 'contentvec_10240'
+                    self.cv_n_in = self.gsv.n_in
+                    self.use_cv = True
+                    self.cv_htp = True
+                    self.mode += ' + ContentVec(HTP)'
+                    if verbose:
+                        print("[onnxrole] ContentVec HTP 10240 ctx 已挂载", flush=True)
+                except Exception as e:
+                    self.cv_htp = False
+                    if verbose:
+                        print("[onnxrole] ContentVec HTP 失败,回落 ORT: %s" % e, flush=True)
+        if self.use_cv and not self.cv_htp:
+            try:
+                self.s_cv = self.o.session(self.cv_path, threads)
+                self.use_cv = True
+                self.mode += ' + ContentVec'
+                if verbose:
+                    print("[onnxrole] ContentVec: %s" % self.cv_path, flush=True)
+            except Exception as e:
+                self.s_cv = None
+                if verbose:
+                    print("[onnxrole] ContentVec 加载失败: %s" % e, flush=True)
+        else:
+            if verbose:
+                print("[onnxrole] 警告: 未找到 ContentVec，hubert 特征空间不对，音质会含糊",
+                      flush=True)
+
+        if verbose:
+            print("[onnxrole] init %.2fs mode=%s" % (self.init_s, self.mode), flush=True)
+
+    # ---- hubert / ContentVec ----
+    def _hub(self, b16):
+        """返回 [NFEAT, 768] 特征帧（100fps，块长对应）+ gen 用滑窗切片。
+
+        ContentVec 路径：整块一次推理（长块 = 更好的 layer_norm 统计量），
+        31 帧/0.31s → 按块长缩放。
+
+        【v9 回看式上下文】：
+          ContentVec 是 HuBERT：transformer 整段注意力，0.64s 单块推理得到的
+          特征与"整段同位帧"余弦只有 0.65（实测）→ 字错（宫→兵、工→功）主源。
+          实现：左侧留一块历史（BLK16=10240）拼成 20480 一次推理，
+          精确取当前块对应帧（f0_frame 起的 31 帧 @50fps）→ 余弦 0.73~0.84。
+          延迟不变（每 0.64s 出 0.64s 输出），模型完全不动 —— 纯调度优化。
+          分支：
+            · cv_htp（HTP ctx 定长 10240）不支持 20480 → 走原逻辑（待电脑出 20480 ctx）
+            · ORT ContentVec (s_cv 为动态 shape) → 走 v9
+            · hubert HTP 分段（无 CV）→ 原逻辑
+          状态：self._cv_hist（上一块原始音频，BLK16 长）
+        """
+        b16 = np.asarray(b16, np.float32).reshape(-1)
+
+        # ---------- v9：ORT 动态 ContentVec ----------
+        if self.use_cv and not self.cv_htp and not self.use_htp:
+            hist = getattr(self, "_cv_hist", None)
+            if hist is not None and len(hist) == BLK16:
+                seg = np.concatenate([hist, b16[:BLK16]])
+            else:
+                seg = np.concatenate([np.zeros(BLK16, np.float32), b16[:BLK16]])
+            # 动态 shape ContentVec（wav 输入）—— 若 s_cv 实为定长则抛异常走 fallback
+            try:
+                emb_full = self.s_cv.run({"wav": np.ascontiguousarray(seg, np.float32)[None]})[0]
+            except Exception:
+                # 定长模型 fallback（原逻辑）
+                emb = self.s_cv.run({"source": b16[None, :]})["embed"][0]
+                e100 = np.repeat(emb, 2, axis=0)
+                if e100.shape[0] < NFEAT:
+                    reps = int(np.ceil(NFEAT / max(1, e100.shape[0])))
+                    e100 = np.repeat(e100, reps, axis=0)
+                self._cv_hist = b16[-BLK16:].astype(np.float32).copy()
+                return np.ascontiguousarray(e100[:NFEAT], np.float32)
+            f0_frame = (len(seg) - BLK16) // 320                    # 当前块首帧 @50fps
+            cur = emb_full[f0_frame:f0_frame + 31]
+            if cur.shape[0] < 2:
+                cur = np.pad(cur, ((0, 2 - cur.shape[0]), (0, 0)))
+            e100 = np.repeat(cur, 2, axis=0)
+            if e100.shape[0] < NFEAT:
+                reps = int(np.ceil(NFEAT / max(1, e100.shape[0])))
+                e100 = np.repeat(e100, reps, axis=0)
+            self._cv_hist = b16[-BLK16:].astype(np.float32).copy()
+            if self.verbose and self.n_blk <= 1:
+                print("[onnxrole] v9 回看式上下文已启用 (20240→20480, 当前块31帧)", flush=True)
+            return np.ascontiguousarray(e100[:NFEAT], np.float32)
+
+        # ---------- v0：HTP ContentVec（定长 10240） ----------
+        if self.use_cv and self.cv_htp:
+            # 【v9-HTP】20480 ctx 已挂载时，走"历史+当前"20480 输入 + 精确取帧。
+            # 对齐验证（电脑正确指出此处是命门）：20480 → 63 帧 @50fps；
+            # 当前块起点帧 = (len(seg)-10240)//320 = 32，取 [32:63] 31 帧。
+            # 前端卷积有感受野重叠 → 边界帧是历史/当前混合 —— 与"整段长音频
+            # 同位帧"实测余弦 0.73~0.84（v9_lookback.py 的对齐就是这个公式）。
+            if self.cv20480:
+                hist = getattr(self, "_cv_hist", None)
+                hist16 = hist if hist is not None else np.zeros(BLK16, np.float32)
+                if len(hist16) < BLK16:
+                    hist16 = np.concatenate(
+                        [np.zeros(BLK16 - len(hist16), np.float32), hist16])
+                seg = np.concatenate([hist16[-BLK16:], b16[:BLK16]])   # 20480
+                if self.gsv.graph_name != getattr(self, "_cv_graph", "contentvec_20480"):
+                    self.gsv.init(self._cv_path, getattr(self, "_cv_graph", "contentvec_20480"))
+                o = self.gsv.run({self.gsv.in_name(0): np.ascontiguousarray(
+                    seg.astype(np.float16))})
+                # gsv_api.run 输出一维平铺（gsv_out_bytes//itemsize），
+                # 必须手动 reshape；否则 [0] 会拿到标量（20248 真机 IndexError）。
+                _ev = np.asarray(o["embed"])
+                if _ev.size % 768 != 0:
+                    raise RuntimeError("contentvec ctx 输出不是 768 的整数倍: %d" % _ev.size)
+                emb = _ev.reshape(-1, 768)                             # [63,768]
+                f0_frame = BLK16 // 320                                # =32
+                cur = emb[f0_frame:f0_frame + 31]
+                if cur.shape[0] < 2:
+                    cur = np.pad(cur, ((0, 2 - cur.shape[0]), (0, 0)))
+                e100 = np.repeat(cur, 2, axis=0)                       # [62,768]
+                if e100.shape[0] < NFEAT:
+                    reps = int(np.ceil(NFEAT / max(1, e100.shape[0])))
+                    e100 = np.repeat(e100, reps, axis=0)
+                self._cv_hist = b16[-BLK16:].astype(np.float32).copy()
+                if self.verbose and self.n_blk <= 1:
+                    print("[onnxrole] v9-HTP 回看式上下文已启用（20480 ctx）", flush=True)
+                # 【v9-2 特征缓存平滑】零算力：与上一块特征尾部做 30% 加权，
+                # 治块边界咬字抖动（transformer 无法跨块 → 边界帧特征噪声大）
+                prev_tail = getattr(self, "_cv_prev_tail", None)
+                if prev_tail is not None and prev_tail.shape == e100.shape:
+                    # 电脑建议 30/70 试听偏大（尾部在不同窗口位置算出，30% 会糊化）
+                    # 降到 85/15 更稳；SEA 3 微调位
+                    e100 = (0.85 * e100 + 0.15 * prev_tail).astype(np.float32)
+                self._cv_prev_tail = e100.copy()
+                return np.ascontiguousarray(e100[:NFEAT], np.float32)
+            if self.gsv.graph_name != getattr(self, "_cv_graph", "contentvec_10240"):
+                self.gsv.init(self._cv_path, getattr(self, "_cv_graph", "contentvec_10240"))
+            _eo = self.gsv.run({self.gsv.in_name(0): np.ascontiguousarray(
+                b16[:10240].astype(np.float16) if b16.shape[0] >= 10240
+                else np.pad(b16, (0, 10240 - b16.shape[0])).astype(np.float16))})["embed"]
+            _eo = np.asarray(_eo)
+            if _eo.size % 768 != 0:
+                raise RuntimeError("contentvec10240 ctx 输出不是 768 的整数倍: %d" % _eo.size)
+            emb = _eo.reshape(-1, 768)                                 # [31,768]
+            e100 = np.repeat(emb, 2, axis=0)
+            if e100.shape[0] < NFEAT:
+                reps = int(np.ceil(NFEAT / max(1, e100.shape[0])))
+                e100 = np.repeat(e100, reps, axis=0)
+            return np.ascontiguousarray(e100[:NFEAT], np.float32)
+
+        if self.use_cv:
+            emb = self.s_cv.run({"source": b16[None, :]})["embed"][0]   # [~31,768]
+            e100 = np.repeat(emb, 2, axis=0)
+            if e100.shape[0] < NFEAT:
+                reps = int(np.ceil(NFEAT / max(1, e100.shape[0])))
+                e100 = np.repeat(e100, reps, axis=0)
+            return np.ascontiguousarray(e100[:NFEAT], np.float32)
+
+        if self.use_htp:
+            # 分段数随块长自适应：stride=4480(0.28s)，每段 4800(0.3s) 出 30 帧
+            nseg = max(1, int(np.ceil(BLK16 / 4480.0)))
+            need = (nseg - 1) * 4480 + 4800
+            feats = []
+            pad = np.pad(b16, (0, max(0, need - BLK16)))
+            for k in range(nseg):
+                seg = pad[k * 4480:k * 4480 + 4800]
+                if len(seg) < 4800:
+                    seg = np.pad(seg, (0, 4800 - len(seg)))
+                if self.gsv.graph_name != 'hubert_mix_def_t4800':
+                    self.gsv.init(os.path.join(files_dir, 'models',
+                                               'hubert_mix_def_t4800.bin'),
+                                  'hubert_mix_def_t4800')
+                o = self.gsv.run({self.gsv.in_name(0): np.ascontiguousarray(seg, np.float32)})
+                arr = np.asarray(list(o.values())[0], np.float32).reshape(
+                    HUB_OUT_FRAMES, HUB_FEAT)
+                feats.append(arr)
+            emb = np.concatenate(feats, axis=0)            # [30*nseg, 768]
+        else:
+            emb = self.s_hub.run({"source": b16[None, None, :]})["embed"][0]
+
+        if emb.shape[0] >= NFEAT:
+            return np.ascontiguousarray(emb[:NFEAT], np.float32)
+        reps = int(np.ceil(NFEAT / max(1, emb.shape[0])))
+        return np.ascontiguousarray(np.repeat(emb, reps, axis=0)[:NFEAT], np.float32)
+
+    # ---- rmvpe ----
+    def _f0_interp_cross_block(self, f0_cur):
+        """跨块 f0 uv_interp + 平滑。
+
+        为什么必须跨块：
+          静音段常常跨块（块长 0.64s，实测最长静音 1.26s）。
+          块内各自插值 → 两块把同一段静音插成两个不同常数 →
+          边界 f0 跳变 → 听感就是"崩坏、断"。
+        做法：把「历史尾部 + 当前块」拼起来整体插值，只取当前块那段结果。
+        块首若仍是静音，用上一块最后的有效 f0 作左锚点。
+        """
+        hist = self._f0_hist
+        if len(hist) == 0:
+            seq = f0_cur.copy()
+            if self._f0_anchor > 0:
+                # 块首静音：把全局锚点作为虚拟有声帧放在最前，
+                # 这样 _f0_uv_interp 的段首 fade 能正确作用到本块开头。
+                tmp = np.concatenate([[self._f0_anchor], seq])
+                tmp = _f0_uv_interp(tmp, 20, 3)
+                seq = tmp[1:]
+            else:
+                seq = _f0_uv_interp(seq, 20, 3)
+        else:
+            # 历史里带上锚点信息：若历史末尾是静音而更早处有有声值，
+            # _f0_uv_interp 对整段插值会自动处理；只需保证历史足够长。
+            joined = np.concatenate([hist, f0_cur])
+            joined = _f0_uv_interp(joined, 20, 3)
+            seq = joined[len(hist):].copy()
+
+        # 块边界硬化修正：若本块首帧为 0 而上一块末帧有声（或反之），
+        # 且不是长停顿（>=200ms），说明是跨块切断，强制线性过渡，
+        # 避免 300Hz→0 这种硬阶跃被送进生成模型。
+        if self._f0_anchor > 0 and len(seq) > 0 and seq[0] == 0:
+            nz = np.where(seq > 0)[0]
+            if len(nz) > 0 and nz[0] < 20:
+                # 短静音（<200ms）：插值补齐，保持相位连续
+                seq[:nz[0]] = np.linspace(self._f0_anchor, seq[nz[0]],
+                                          nz[0] + 2)[1:-1]
+            elif len(nz) > 0:
+                # 长停顿：段首 3 帧从锚点渐降到 0
+                for k in range(min(3, len(seq))):
+                    seq[k] = self._f0_anchor * (3 - k) / 4.0
+
+        # 反向：上一块末帧是静音，本块开头有声 → 段尾需要从 0 渐升。
+        # 上一块末帧有声、本块整块静音 → 本块开头要渐变下去（上面 nz 为空时漏了）。
+        if self._f0_anchor > 0 and len(seq) > 0 and seq[0] == 0:
+            if not (seq > 0).any():
+                # 整块静音：开头 3 帧从锚点渐降到 0，避免硬切
+                for k in range(min(3, len(seq))):
+                    seq[k] = self._f0_anchor * (3 - k) / 4.0
+
+        # 更新历史与锚点
+        keep = min(len(seq), 2 * T)
+        self._f0_hist = seq[-keep:].copy()
+        voiced = seq[seq > 0]
+        if len(voiced):
+            self._f0_anchor = float(voiced[-1])
+        return seq
+
+    def _f0(self, b16):
+        if self.use_htp:
+            # 共享件是 64 帧短窗：输入 64*128
+            mel = _stft_mag(b16, self.basis)
+            n = min(64, mel.shape[1])
+            inp = np.zeros((64, N_MELS), np.float32)
+            inp[:n] = mel[:, :n].T
+            if self.gsv.graph_name != 'rmvpe_fp32_64':
+                self.gsv.init(os.path.join(self.files_dir, 'models',
+                                           'rmvpe_fp32_64.bin.bin'),
+                              'rmvpe_fp32_64')
+            o = self.gsv.run({self.gsv.in_name(0): inp.reshape(-1)})
+            raw = np.asarray(list(o.values())[0], np.float32)
+            # ctx 输出可能是 [1,64,360] / [64,360] / [1,360,64] 等，
+            # 一律按元素总数归一到 (T, 360)。之前直接 .reshape(64,360)
+            # 在形状不同时抛 "cannot reshape"，若只取 [0] 又会让数组退化成
+            # 1 维，进而 _f0_decode 里的 np.pad 报 IndexError。
+            if raw.size % 360 == 0:
+                prob = raw.reshape(-1, 360)
+            else:
+                prob = raw.reshape(64, 360)
+        else:
+            mel = _stft_mag(b16, self.basis)
+            n_mel = (mel.shape[1] // 4) * 4
+            if n_mel < 4:
+                mel = np.pad(mel, ((0, 0), (0, 4 - mel.shape[1])))
+                n_mel = 4
+            mel = np.ascontiguousarray(mel[:, :n_mel][None], np.float32)
+            raw = np.asarray(self.s_f0.run({"input": mel})["output"], np.float32)
+            prob = raw.reshape(-1, 360) if raw.size % 360 == 0 else raw.reshape(-1, raw.shape[-1])
+
+        # 官方解码：局部加权质心（抗 bin 跳变），比裸 argmax 音高更稳
+        return _f0_decode(prob, thred=0.03)
+
+    def block(self, blk16):
+        """长块特征 + gen 64 帧滑窗推理 + 子窗 OLA。
+
+        架构（gen 模型固定 64 帧输入，无法改）：
+          1. ContentVec/rmvpe 对整块（BLOCK_SEC，默认 1.28s）一次推理
+             → layer_norm 统计量与整段接近（实测余弦 0.043→0.186）
+          2. gen 按 64 帧（0.64s）滑窗切片，stride=48 帧（重叠 16 帧）
+          3. 子窗输出在 100fps 帧域用 hann² 权重 OLA 混合，消除子窗边界
+        """
+        self.n_blk += 1
+        blk = np.asarray(blk16, np.float32).reshape(-1)
+        real = len(blk)
+        if real < BLK16:
+            blk = np.pad(blk, (0, BLK16 - real))
+        else:
+            blk = blk[:BLK16]
+            real = BLK16
+
+        out_len = int(BLOCK_SEC * OUT_SR)
+        if float(np.sqrt(np.mean(blk ** 2))) < SILENCE_RMS:
+            return np.zeros(out_len, np.float32)
+
+        peak = float(np.abs(blk).max())
+        b16 = blk / peak * 0.9 if peak > 1e-6 else blk
+
+        t0 = time.time()
+        phone = self._hub(b16)                      # [NFEAT, 768]
+        # ---- 【v8.4】无声段 phone 衰减（修"气声爆/撕裂"根因）----
+        # ContentVec 在无语音段仍输出接近响声幅度的伪特征（帧范数只差 10%），
+        # 喂 gen 会凭空生成谐波哼声：实测输入 rms 0.014 的气声块，模型输出 0.060
+        # （4.4 倍 = 听感的"气声爆"）；phone 置零后输出 0.018（= 输入水平）。
+        # 做法：块 rms 与 0.04(响话) 比较得有声性 v∈[0,1]，phone *= v，
+        # 逐帧按 16k 帧级包络插值 —— 有声帧全额保留，无声帧正确静音。
+        envf16 = np.sqrt(np.mean(blk.reshape(-1, 160) ** 2, axis=1))
+        # 16k 帧级包络 → 100fps 帧（每帧 8 个 8ms@16k? 简化：直接汇总到 NFEAT 帧）
+        f_per_frame = max(1, len(envf16) // NFEAT)
+        envf = envf16[:NFEAT * f_per_frame].reshape(NFEAT, f_per_frame).mean(axis=1)
+        if len(envf) < NFEAT:
+            envf = np.pad(envf, (0, NFEAT - len(envf)), mode='edge')
+        voice = np.clip((envf - 0.02) / max(0.04 - 0.02, 1e-9), 0.0, 1.0)
+        # 轻微平滑（1 帧 hanning 边缘）
+        voice = np.convolve(np.pad(voice, 1, mode='edge'),
+                            np.ones(3) / 3.0, mode='valid')[:NFEAT]
+        # v8.5: 起音限制 — 孤立的单帧高电平（噪声脉冲/牙齿碰撞）不 ring into 模型
+        # 一帧从 0 直接跳 1 的孤立 spike（前0后0）被视为噪声 → 给予 0.30 权重
+        prev = np.maximum.accumulate(np.concatenate([[0.0], voice[:-1]]))
+        spike = (prev < 0.05) & (voice > 0.55)      # 突起音（孤立）
+        voice = np.where(spike, 0.30, voice)
+        phone = phone * voice[:, None].astype(np.float32)
+        # ---- 音色索引（FAISS IVF，P9 的 index_rate）----
+        if self.index_rate > 0.0:
+            try:
+                import rvc_index
+                phone = rvc_index.mix(phone, self.index_rate, 8, 2, self.p_index)
+            except Exception as e:
+                if self.verbose:
+                    print("[onnxrole] 索引混合失败(跳过): %s" % e, flush=True)
+                self.index_rate = 0.0
+        self.t_hub += time.time() - t0
+
+        t0 = time.time()
+        f0 = self._f0(b16)                          # [~NFEAT] rmvpe 输出
+        self.t_f0 += time.time() - t0
+
+        if len(f0) >= NFEAT:
+            f0_blk = f0[:NFEAT]
+        else:
+            f0_blk = np.pad(f0, (0, NFEAT - len(f0)))
+
+        # f0 后处理（跨块，防崩坏，详见 _f0_interp_cross_block）
+        f0_blk = self._f0_interp_cross_block(f0_blk)
+
+        # f0 轻量平滑（官方 f0_smooth=3）
+        if len(f0_blk) >= 3:
+            k = 3
+            kern = np.ones(k, np.float32) / k
+            f0_blk = np.convolve(np.pad(f0_blk, (k // 2, k - 1 - k // 2), mode='edge'),
+                                 kern, mode='valid')[:len(f0_blk)]
+
+        if self.pitch != 0.0:
+            f0_blk = f0_blk * (2.0 ** (self.pitch / 12.0))
+
+        # ---- gen 滑窗 OLA ----
+        # gen 模型硬约束：输入必须固定 64 帧。
+        # 旧调度 [0, STRIDE, 2*STRIDE, ...] 在 NFEAT 不整除 STRIDE 时
+        # 最后一窗不足 64 帧，要靠「末帧复制」pad —— 模型输入一半是假的，
+        # 块尾质量必然劣化（1.28s 块实测：最后一窗 32 真 + 32 pad）。
+        # 新调度：窗口起点 = 0, STRIDE, 2*STRIDE, ..., 强制补一个 NFEAT-WIN
+        # 使最后一窗永远完整。重叠不均由 OLA 权重归一兜底（输出除以 accw，
+        # 只要求覆盖无空洞，不要求权重和恒为 1）。
+        WIN = T                                     # 64 帧
+        STRIDE = 48                                 # 常规重叠 16 帧
+        starts = list(range(0, NFEAT - WIN + 1, STRIDE))
+        if starts[-1] != NFEAT - WIN:
+            starts.append(NFEAT - WIN)
+        n_win = len(starts)
+        spf_out = OUT_SR // 100                     # 每帧 400 样本 @40k
+        acc = np.zeros(NFEAT * spf_out + spf_out, np.float32)
+        accw = np.zeros_like(acc)
+        ramp = (0.5 * (1 - np.cos(np.pi * np.arange(16 * spf_out) /
+                                  (16 * spf_out)))).astype(np.float32)
+        gen = self.s_gen
+        self.t_gen += 0.0
+        for wi in range(n_win):
+            s = starts[wi]
+            e = s + WIN                             # 恒为完整 64 帧，无 pad
+            ph = np.ascontiguousarray(phone[s:e][None], np.float32)
+            fs = np.ascontiguousarray(f0_blk[s:e], np.float32)
+            # _f0_to_coarse 返回 int64（ORT 模型要求）；ctx 里整型是 int32，
+            # 实测维度：pitch 64*4=256B、phone_lengths/sid 各 4B —— 确认 int32。
+            _coarse = _f0_to_coarse(fs)
+            fs_c = _coarse[None, :]
+            if self.gen_htp:
+                # ① CPU: SineGen -> har_pre（几毫秒）
+                hp = self.s_sgen.run({
+                    "nsff0": fs.astype(np.float32)[None, :],
+                    "noise_breath": _NOISE_BREATH,
+                })["/dec/m_source/l_sin_gen/Add_3_output_0"]
+                har = np.ascontiguousarray(hp.reshape(1, -1, 1), np.float32)
+                # ② HTP: fromhar（实测 19~22ms），6 个输入，整型在 ctx 里是 int32。
+                # gsv.init 是「切换活动 graph」，run 前必须确保当前槽就是 fromhar。
+                gs = self.gen_ctx
+                if gs.graph_name != 'hutao_fromhar':
+                    gs.init(self._gen_ctx_path, 'hutao_fromhar')
+                out = gs.run({
+                    "phone": ph,
+                    "phone_lengths": np.array([WIN], np.int32),
+                    "pitch": np.ascontiguousarray(_coarse[None, :], np.int32),
+                    "sid": np.array([0], np.int32),
+                    "noise_z": _NOISE_Z,
+                    "/dec/m_source/l_sin_gen/Add_3_output_0": har,
+                })
+                audio = np.asarray(out["audio"], np.float32).reshape(-1)[:WIN * spf_out]
+            else:
+                o = gen.run({
+                    "phone": ph,
+                    "phone_lengths": np.array([WIN], np.int64),
+                    "pitch": fs_c,
+                    "nsff0": fs.astype(np.float32)[None, :],
+                    "sid": np.array([0], np.int64),
+                })
+                audio = np.asarray(o["audio"], np.float32).reshape(-1)[:WIN * spf_out]
+            base = s * spf_out
+            w = np.ones(len(audio), np.float32)
+            # 与前窗的重叠区 = s - starts[wi-1]（首个窗无前重叠）
+            if wi > 0:
+                n_ov = min(len(audio), (s - starts[wi - 1]) * spf_out,
+                           16 * spf_out)
+                w[:n_ov] = ramp[:n_ov]
+            # 与后窗的重叠区 = starts[wi+1] - s（末窗无后重叠）
+            if wi < n_win - 1:
+                n_ov = min(len(audio), (starts[wi + 1] - s) * spf_out,
+                           16 * spf_out)
+                w[-n_ov:] = ramp[::-1][:n_ov]
+            acc[base:base + len(audio)] += audio * w
+            accw[base:base + len(audio)] += w
+        self.t_gen += time.time() - t0
+
+        audio = acc[:out_len] / np.maximum(accw[:out_len], 1e-6)
+        if real < BLK16:
+            audio = audio[:max(1, int(round(real / BLK16 * len(audio))))]
+        return _apply_rms(audio, blk, mix=self.rms_mix)
+
+
+# ---------------- 全局单例 ----------------
+_ROLE = None
+_ACC = None          # 未消费的 16k 输入（_ACC[0] 对应全局位置 _ACC_BASE）
+_ACC_BASE = 0
+_POS = 0             # 下一个待处理块的全局 16k 起点
+_OUT = None          # 40k 输出累加器（_OUT[0] 对应全局 40k 位置 _OUT_BASE）
+_WS = None
+_OUT_BASE = 0
+_EMIT = 0            # 已 emit 的全局 40k 采样数
+_END = 0             # 真实输入终点（全局 16k 位置，不含 pad）
+_DROPPED = 0
+_GAMMA = None        # P9 分段谱域扩张流式实例
+_DEN = None          # DF3 降噪（48k 直进 → 16k 输出）
+_EQ = None           # 输出端频响校正（压 8k+ 毛刺，补 1-3k 人声）
+MAX_ACC = 3          # 最多积压 3 块（1.92s），超出丢最旧
+
+# 块间交叉淡化：hop = BLK - XF_IN。
+# 各块独立生成时边界必然不连续（模型无跨块状态），
+# 实测内容保真度 0.8275 -> 0.8453（叠加淡化后），且消除爆音。
+XF_IN = 1600                 # 16k 域 0.1s
+HOP_IN = BLK16 - XF_IN       # 8640
+XF_OUT = int(round(XF_IN / SRC_SR * OUT_SR))   # 4000
+
+
+def create(model_dir, native_lib_dir, use_qnn=True, threads=4,
+           pitch=0.0, rms_mix=0.75, files_dir=None, soc=None, gamma=True,
+           denoise=True, eq=True, index_rate=0.2):
+    global _ROLE, _ACC, _ACC_BASE, _POS, _OUT, _WS, _OUT_BASE, _EMIT, _END, _DROPPED, _GAMMA, _DEN, _EQ
+    _ROLE = OnnxRole(model_dir, native_lib_dir, use_qnn, threads, pitch, rms_mix,
+                     verbose=True, files_dir=files_dir, soc=soc,
+                     index_rate=index_rate)
+    _rs.reset_stream()          # 重置 48k->16k 流式滤波器状态
+    _ACC = np.zeros(0, np.float32)
+    _ACC_BASE = 0
+    _POS = 0
+    _OUT = np.zeros(0, np.float32)
+    _WS = np.zeros(0, np.float32)
+    _OUT_BASE = 0
+    _EMIT = 0
+    _END = 0
+    _DROPPED = 0
+    _GAMMA = None
+    if gamma:
+        try:
+            import p9_gamma
+            _GAMMA = p9_gamma.StreamGamma()
+        except Exception:
+            _GAMMA = None
+    _DEN = None
+    if denoise:
+        try:
+            from df3_denoiser import DF3Denoiser
+            _DEN = DF3Denoiser(native_lib_dir, files_dir or model_dir)
+            _DEN.clear_state()
+            print("[onnxrole] DF3 降噪已启用", flush=True)
+        except Exception as e:
+            _DEN = None
+            print("[onnxrole] DF3 降噪不可用，仅抗混叠: %s" % e, flush=True)
+    _EQ = None
+    if eq:
+        try:
+            import eq_fix
+            _EQ = eq_fix.StreamEQ()
+            print("[onnxrole] 输出频响校正已启用", flush=True)
+        except Exception as e:
+            _EQ = None
+            print("[onnxrole] 频响校正不可用: %s" % e, flush=True)
+    return True
+
+
+def _ensure_out(need_end):
+    """保证输出累加器覆盖到 need_end（全局 40k 位置）。"""
+    global _OUT, _WS
+    cur_end = _OUT_BASE + len(_OUT)
+    if need_end > cur_end:
+        grow = need_end - cur_end
+        _OUT = np.concatenate([_OUT, np.zeros(grow, np.float32)])
+        _WS = np.concatenate([_WS, np.zeros(grow, np.float32)])
+
+
+def _add_block(blk, start16):
+    """把一个块的输出加进 OLA 累加器（带首尾淡入淡出权重）。"""
+    global _OUT, _WS
+    a = _ROLE.block(blk)                       # 0.64s @40k，含逐块 RMS 包络
+    base = int(round(start16 / SRC_SR * OUT_SR))
+    _ensure_out(base + len(a))
+
+    w = np.ones(len(a), np.float32)
+    ramp = (0.5 * (1 - np.cos(np.pi * np.arange(XF_OUT) / XF_OUT))).astype(np.float32)
+    # 只有「存在前一块/后一块」的一侧才淡入淡出，保证总权重恒为 1
+    if start16 > 0:
+        w[:XF_OUT] = ramp
+    if start16 + BLK16 < _POS + BLK16 or True:
+        # 末尾始终淡化（下一块会补上）；最后一块由 flush 兜底
+        w[-XF_OUT:] = ramp[::-1]
+
+    off = base - _OUT_BASE
+    _OUT[off:off + len(a)] += a * w
+    _WS[off:off + len(a)] += w
+
+
+def _emit_final(force=False):
+    """输出已定稿的样本。位置 p 定稿条件：所有未来块起点都 >= p。
+
+    P9 分段谱域扩张必须作用在「已完成 OLA 的连续波形」上，
+    不能逐块做——逐块做会破坏块边界相位（实测内容保真度 0.8487 -> 0.5065）。
+    因此这里对定稿段做流式 gamma，其内部状态跨块连续。
+    """
+    global _OUT, _WS, _OUT_BASE, _EMIT, _EQ
+    limit = int(round(_POS / SRC_SR * OUT_SR))     # 下一块起点之前都定稿
+    if force:
+        limit = int(round(_END / SRC_SR * OUT_SR))  # 只到真实输入终点，不输出 pad 拖尾
+    if limit <= _EMIT:
+        return b""
+    lo = _EMIT - _OUT_BASE
+    hi = limit - _OUT_BASE
+    if lo < 0:
+        lo = 0
+    if hi > len(_OUT):
+        hi = len(_OUT)
+    if hi <= lo:
+        return b""
+    seg = _OUT[lo:hi] / np.maximum(_WS[lo:hi], 1e-6)
+
+    # P9 分段谱域扩张：作用在 OLA 之后的连续波形上（不能逐块做）
+    if _GAMMA is not None:
+        g = _GAMMA.process(seg)
+        if len(g) < len(seg):
+            g = np.concatenate([g, np.zeros(len(seg) - len(g), np.float32)])
+        seg = g[:len(seg)]
+
+    # 输出端频响校正：压 8k+ 毛刺（实测比 P9 官方多 73%），补 1-3k 人声核心。
+    # 必须作用在 OLA 之后的连续波形，且跨块保持状态。
+    if _EQ is not None:
+        e = _EQ.process(seg)
+        if len(e) < len(seg):
+            e = np.concatenate([e, np.zeros(len(seg) - len(e), np.float32)])
+        seg = e[:len(seg)]
+
+    pk = float(np.abs(seg).max()) if len(seg) else 0.0
+    if pk > 0.98:
+        seg = np.tanh(seg * (0.98 / pk) * 1.1) * 0.98
+    _EMIT = limit
+
+    # 回收已定稿的内存，防止无限增长
+    keep_from = _EMIT - _OUT_BASE
+    if keep_from > 8192:
+        _OUT = _OUT[keep_from:].copy()
+        _WS = _WS[keep_from:].copy()
+        _OUT_BASE = _EMIT
+    # P9 gamma 有约 2*NFFT 前瞻，尾部在 flush 时吐出
+    return seg.astype(np.float32).tobytes()
+
+
+_LOG_DIR = '/data/data/com.rvc.app/files'
+
+
+def _logln(msg):
+    """把诊断信息写到 filesDir/rvc_py.log（App 侧 debugLog 之外的另一路）。"""
+    try:
+        import os as _o
+        d = _LOG_DIR
+        r = _ROLE
+        if r is not None:
+            d = getattr(r, 'files_dir', None) or d
+        with open(_o.path.join(d, 'rvc_py.log'), 'a', encoding='utf-8') as f:
+            f.write(str(msg) + '\n')
+    except Exception:
+        pass
+
+
+def _push_impl(audio_48k):
+    """48k fp32 块 → 40k fp32（按 0.64s 分块 + 交叉淡化，不足则缓存返回空）。
+
+    Chaquopy 传进来的 ByteArray 会变成 bytes；先转 numpy 再处理。
+
+    积压保护：处理速度跟不上时（实测每块 850~1100ms > 640ms 预算），
+    若不限制累积，延迟会无限增长直到 OOM/卡死。这里保留最近 MAX_ACC 块，
+    超出部分丢弃——宁可偶发断续，也不让延迟爆炸。
+    """
+    global _ROLE, _ACC, _ACC_BASE, _POS, _END, _DROPPED, _DEN
+    if _ROLE is None:
+        raise RuntimeError("onnx role not created")
+    if isinstance(audio_48k, (bytes, bytearray)):
+        x = np.frombuffer(bytes(audio_48k), np.float32)
+    else:
+        x = np.asarray(audio_48k, np.float32).reshape(-1)
+    if len(x) == 0:
+        return b""
+    # 输入侧降噪 + 48k->16k 抗混叠。
+    # 旧代码 x[::3] 无滤波抽取：8k~24kHz 全折叠进 0~8k，
+    # 实测混叠残留 23.7% 能量、内容保真度只有 0.0831（几乎全毁 = 听不清）。
+    # DF3 降噪路径内部已是抗混叠抽取（df3_denoiser._down3）。
+    if _DEN is not None:
+        a16 = _DEN.process(x)              # 48k → DF3 降噪 → 16k
+    else:
+        a16 = _rs.downsample_48k_to_16k(x)
+    if len(a16) == 0:
+        return _emit_final()               # DF3 攒块中，暂无输出
+    _ACC = np.concatenate([_ACC, a16])
+    _END = _ACC_BASE + len(_ACC)          # 真实输入终点（不含任何 pad）
+
+    # 积压裁剪：只在「还差很多才够一块」时丢弃最旧，避免吃掉正在拼块的数据
+    avail = _ACC_BASE + len(_ACC) - _POS
+    if avail > BLK16 * MAX_ACC:
+        drop = avail - BLK16 * MAX_ACC
+        _ACC = _ACC[drop:]
+        _ACC_BASE += drop
+        _POS = _ACC_BASE          # 丢帧后重新对齐块起点
+        _DROPPED += drop
+
+    # 每次最多处理 1 块，避免单次 push 阻塞过久（会饿死录音线程）
+    if _ACC_BASE + len(_ACC) - _POS >= BLK16:
+        off = _POS - _ACC_BASE
+        blk = _ACC[off:off + BLK16]
+        _add_block(blk, _POS)
+        _POS += HOP_IN
+        # 回收已消费输入
+        used = _POS - _ACC_BASE
+        if used > BLK16:
+            _ACC = _ACC[used:]
+            _ACC_BASE = _POS
+
+    return _emit_final()
+
+
+_LAST_TB = ''
+
+
+def log_traceback(note=""):
+    """供 Kotlin 侧调用：把最近一次异常堆栈落盘。"""
+    if note:
+        _logln("=== Kotlin 报告: %s ===" % note)
+    if _LAST_TB:
+        _logln(_LAST_TB)
+
+
+def push(audio_48k):
+    """对 _push_impl 包一层，异常时把完整 traceback 写日志再抛出。"""
+    global _LAST_TB
+    try:
+        return _push_impl(audio_48k)
+    except Exception:
+        import traceback as _tb
+        _LAST_TB = _tb.format_exc()
+        _logln("=== push 异常 ===")
+        _logln(_LAST_TB)
+        raise
+
+
+def flush():
+    """收尾：把剩余不足一块的数据跑完，只输出到「真实输入终点」为止。"""
+    global _ACC, _ACC_BASE, _POS, _END, _OUT, _WS, _EMIT
+    if _ROLE is None or _ACC is None:
+        return b""
+    off = _POS - _ACC_BASE
+    rest = _ACC[off:] if off < len(_ACC) else np.zeros(0, np.float32)
+    _ACC = np.zeros(0, np.float32)
+    _ACC_BASE = _POS
+    if len(rest) > 0:
+        blk = np.pad(rest, (0, max(0, BLK16 - len(rest))))[:BLK16]
+        _add_block(blk, _POS)
+        # 只推进到真实数据终点，pad 部分不应产生额外时长
+        _POS += len(rest)
+
+    head = _emit_final()
+    total40 = int(round(_END / SRC_SR * OUT_SR))
+    # P9 gamma 内部有约 2*NFFT 的前瞻，收尾时把剩余样本吐出来
+    if _GAMMA is not None:
+        tail = _GAMMA.flush(total40)
+        if len(tail):
+            if _EQ is not None:
+                tail = _EQ.process(tail)
+            head = head + tail.astype(np.float32).tobytes()
+    if _EQ is not None:
+        tail2 = _EQ.flush(total40)
+        if len(tail2):
+            head = head + tail2.astype(np.float32).tobytes()
+    return head
+
+
+def reset():
+    global _ROLE, _ACC, _ACC_BASE, _POS, _OUT, _WS, _OUT_BASE, _EMIT, _END, _DROPPED, _GAMMA, _DEN, _EQ
+    _rs.reset_stream()
+    if _GAMMA is not None:
+        _GAMMA.reset()
+    if _DEN is not None:
+        _DEN.clear_state()
+    if _EQ is not None:
+        _EQ.reset()
+    _ROLE = None
+    _ACC = None
+    _ACC_BASE = 0
+    _POS = 0
+    _OUT = None
+    _WS = None
+    _OUT_BASE = 0
+    _EMIT = 0
+    _DROPPED = 0
+
+
+def info():
+    if _ROLE is None:
+        return "onnx_role: 未创建"
+    n = max(1, _ROLE.n_blk)
+    return ("onnx_role: mode=%s init=%.2fs pitch=%.1f rms_mix=%.2f 块数=%d 丢帧=%d "
+            "每块 hub=%.0f f0=%.0f gen=%.0f 合计=%.0fms") % (
+        _ROLE.mode, _ROLE.init_s, _ROLE.pitch, _ROLE.rms_mix, _ROLE.n_blk, _DROPPED,
+        _ROLE.t_hub * 1000 / n, _ROLE.t_f0 * 1000 / n, _ROLE.t_gen * 1000 / n,
+        (_ROLE.t_hub + _ROLE.t_f0 + _ROLE.t_gen) * 1000 / n)

@@ -170,7 +170,10 @@ class RVCStream:
         if self._den is not None:
             audio_16k = self._den.process(audio_48k)  # DF3 降噪: 48k 直进 → 16k 输出(可能为空/20ms 缓冲)
         else:
-            audio_16k = audio_48k[::3].copy()         # 无降噪: 48k→16k 直接抽取
+            # 48k -> 16k 必须抗混叠：旧代码 [::3] 无滤波抽取会让 8k~24k 折叠进
+            # 0~8k（实测混叠残留 23.7% 能量，内容保真度 0.0842 = 听不清）
+            import aa_resample
+            audio_16k = aa_resample.downsample_48k_to_16k(audio_48k)
         if self._dump and len(audio_16k):
             self._dump_b["post"] = np.concatenate([self._dump_b["post"], audio_16k])
         self.acc = np.concatenate([self.acc, audio_16k])
