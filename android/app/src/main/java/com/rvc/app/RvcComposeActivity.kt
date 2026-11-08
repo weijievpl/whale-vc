@@ -26,7 +26,9 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ContactsCircle
+import top.yukonga.miuix.kmp.icon.extended.Home
+import top.yukonga.miuix.kmp.icon.extended.Tune
+import top.yukonga.miuix.kmp.icon.extended.VolumeUp
 import top.yukonga.miuix.kmp.icon.extended.Mic
 import top.yukonga.miuix.kmp.icon.extended.Settings
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
@@ -44,6 +46,37 @@ class RvcComposeActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 启动自检（filesDir/autorun_probe 存在时执行，结果写 probe_result.txt）
+        runCatching {
+            Thread {
+                runCatching {
+                    AutoProbe.maybeRun(
+                        filesDir,
+                        applicationInfo.nativeLibraryDir,
+                    )
+                }
+                runCatching {
+                    val flag3 = java.io.File(filesDir, "autorun_mic")
+                    if (flag3.isFile) {
+                        flag3.delete()
+                        val core = RvcCore(applicationContext)
+                        val txt = AutoProbe.runMicSelfTest(applicationContext, core)
+                        java.io.File(filesDir, "mic_result.txt").writeText(txt)
+                    }
+                }
+                // 第二轮：Python 侧 ONNX 角色链（需 Chaquopy，单独线程）
+                runCatching {
+                    val flag2 = java.io.File(filesDir, "autorun_onnx")
+                    if (flag2.isFile) {
+                        flag2.delete()
+                        val core = RvcCore(applicationContext)
+                        val txt = AutoProbe.runOnnxDiag(core) +
+                            AutoProbe.runOnnxRoleSelfTest(applicationContext, core)
+                        java.io.File(filesDir, "onnx_result.txt").writeText(txt)
+                    }
+                }
+            }.start()
+        }
         setContent {
             val controller = remember { ThemeController(colorSchemeMode = ColorSchemeMode.System) }
             MiuixTheme(controller = controller) {
@@ -51,12 +84,43 @@ class RvcComposeActivity : ComponentActivity() {
             }
         }
     }
+
+    /**
+     * 生命周期：切到别的 App（微信/录音机）时【不能】停掉音频引擎。
+     *
+     * 之前这里无条件调用 AppAudioPreview.stop()，导致：
+     *   - 一离开 App，RVC 推理线程立刻终止
+     *   - 注入通道（AudioPolicy）被 unregisterAudioPolicy 注销
+     *   - 目标 App 读回的是原始麦克风，或干脆什么都没
+     *
+     * 实测证据（dumpsys audio）：
+     *   20:34:38 registerAudioPolicy pid:10344  Mix:0-Typ:r-Rul:1 Mix:1-Typ:r-Rul:1
+     *   20:38:25 unregisterAudioPolicy        ← 切走后 21 秒被自己注销
+     *
+     * 现在改为：只要用户开了变声（halActive），就保持运行；
+     * 只有用户主动关闭才停。
+     */
+    override fun onStop() {
+        // 刻意留空：音频引擎的生命周期由「总线」页的总开关控制，
+        // 不跟随 Activity 前后台。
+        super.onStop()
+    }
+
+    /** 真正退出（划掉任务）时才释放资源，避免麦克风被永久占用。 */
+    override fun onDestroy() {
+        if (isFinishing) {
+            runCatching { AppAudioPreview.stop() }
+        }
+        super.onDestroy()
+    }
 }
 
-/** 三个 tab 的枚举。 */
+/** 五个 tab 的枚举：总线 / 变声 / 机架 / 声卡 / 设置。 */
 private enum class RvcTab(val label: String, val icon: ImageVector) {
-    HOME("变声", MiuixIcons.Mic),
-    MODEL_PACK("模型包", MiuixIcons.ContactsCircle),
+    BUS("总线", MiuixIcons.Home),
+    VOICE("变声", MiuixIcons.Mic),
+    RACK("机架", MiuixIcons.Tune),
+    VMIC("声卡", MiuixIcons.VolumeUp),
     SETTINGS("设置", MiuixIcons.Settings),
 }
 
@@ -97,8 +161,14 @@ private fun RvcApp() {
             },
         ) { contentPadding ->
             when (tabs[current]) {
-                RvcTab.HOME -> HomeScreen(contentPadding)
-                RvcTab.MODEL_PACK -> ModelPackScreen(contentPadding)
+                RvcTab.BUS -> BusScreen(
+                    contentPadding = contentPadding,
+                    onGoRack = { current = RvcTab.RACK.ordinal },
+                    onGoInject = { current = RvcTab.VMIC.ordinal },
+                )
+                RvcTab.VOICE -> VoiceScreen(contentPadding)
+                RvcTab.RACK -> RackScreen(contentPadding)
+                RvcTab.VMIC -> VirtualMicScreen(contentPadding)
                 RvcTab.SETTINGS -> SettingsScreen(
                     contentPadding = contentPadding,
                     onOpenDebug = {

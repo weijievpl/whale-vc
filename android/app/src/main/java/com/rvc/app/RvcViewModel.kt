@@ -48,7 +48,25 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val _catalogError = MutableStateFlow<String?>(null)
     val catalogError: StateFlow<String?> = _catalogError.asStateFlow()
 
+    /** 引擎选择：ONNX 角色（推荐，无需角色包）/ 旧角色包链路。 */
+    private val _engineOnnx = MutableStateFlow(
+        core.prefs.getBoolean("engine_onnx", true)
+    )
+    val engineOnnx: StateFlow<Boolean> = _engineOnnx.asStateFlow()
+
+    fun setEngineOnnx(on: Boolean) {
+        if (AppAudioPreview.isRunning()) {
+            _notice.value = "请先关闭试听再切换引擎"
+            return
+        }
+        _engineOnnx.value = on
+        AppAudioPreview.useOnnxRole = on
+        core.prefs.edit().putBoolean("engine_onnx", on).apply()
+        _notice.value = if (on) "已切换：ONNX 角色引擎" else "已切换：角色包引擎"
+    }
+
     init {
+        AppAudioPreview.useOnnxRole = _engineOnnx.value
         refreshRoles()
         refreshCatalogRoles()
     }
@@ -65,10 +83,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     fun setCurrentRole(id: String) {
         RoleManager.setCurrentRole(core.prefs, id)
         _currentRoleId.value = id
-        if (HalRvcBridge.isActive()) {
-            HalRvcBridge.stop()
+        if (AppAudioPreview.isRunning()) {
+            AppAudioPreview.stop()
             _halActive.value = false
-            _notice.value = "角色已切换,变声已停止,请重新开启变声"
+            _notice.value = "角色已切换，试听已停止，请重新开启"
         }
     }
 
@@ -77,10 +95,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val ok = RoleManager.deleteRole(core.filesDir, core.prefs, modelId)
         refreshRoles()
         if (ok) {
-            if (HalRvcBridge.isActive()) {
-                HalRvcBridge.stop()
+            if (AppAudioPreview.isRunning()) {
+                AppAudioPreview.stop()
                 _halActive.value = false
-                _notice.value = "角色已删除,变声已停止"
+                _notice.value = "角色已删除，试听已停止"
             } else {
                 _notice.value = "角色已删除"
             }
@@ -306,12 +324,13 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // ---------------- 设置(HAL / SoC) ----------------
+    // ---------------- App 内试听 / SoC ----------------
 
     private val _halActive = MutableStateFlow(false)
+    /** 保留旧字段名以最小化 UI 改动；实际含义为 App 内试听是否运行。 */
     val halActive: StateFlow<Boolean> = _halActive.asStateFlow()
 
-    /** 设备检测结果(安装 HAL 模块前的档位判定)。null = 未检测。 */
+    /** 设备检测结果仅保留给诊断页；App 内试听不依赖 HAL/root。 */
     private val _guard = MutableStateFlow<DeviceGuard.Result?>(null)
     val guard: StateFlow<DeviceGuard.Result?> = _guard.asStateFlow()
 
@@ -327,70 +346,97 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     val soc: StateFlow<String?> = _soc.asStateFlow()
 
     fun refreshHalState() {
-        // 开关反映"桥接是否正在运行",而非"模块是否已安装"
-        _halActive.value = HalRvcBridge.isActive()
+        // App 内模式：状态只反映本 App 的 AudioRecord -> RVC -> AudioTrack 会话。
+        _halActive.value = AppAudioPreview.isRunning()
         _soc.value = RoleManager.effectiveSoc().ifEmpty { null }
     }
 
-    /** HAL 桥接开关。启动时用当前角色 + 首页参数面板当前值(改参数后重启桥接生效)。 */
+    /** App 内麦克风试听开关。只使用应用权限与私有文件，不要求 root/HAL。 */
     fun setHalActive(active: Boolean) {
-        android.util.Log.d("RvcVM", "setHalActive($active) bridgeActive=${HalRvcBridge.isActive()}")
-        if (active == HalRvcBridge.isActive()) {
+        if (active == AppAudioPreview.isRunning()) {
             _halActive.value = active
             return
         }
         viewModelScope.launch {
             if (!active) {
-                withContext(Dispatchers.IO) { HalRvcBridge.stop() }
+                withContext(Dispatchers.IO) { AppAudioPreview.stop() }
+                runCatching { RvcAudioService.stop(getApplication()) }
                 _halActive.value = false
-            } else {
-                if (!core.isHalModuleActive()) {
-                    android.util.Log.w("RvcVM", "HAL module not active")
-                    _installLog.value = "需要 root + 安装 RVC HAL 模块(ro.hardware.audio.primary 非 rvc),无法启动变声"
+                _notice.value = "变声已停止，麦克风已释放"
+                return@launch
+            }
+            val roleDir = RoleManager.currentRoleDir(core.filesDir, core.prefs)
+            // ONNX 角色模式：不需要角色包/共享件，只要 /sdcard/models/胡桃 三个 onnx
+            if (AppAudioPreview.useOnnxRole) {
+                if (core.onnxModelDir() == null) {
                     _halActive.value = false
+                    _notice.value = "缺 ONNX 模型：/sdcard/models/胡桃/{hubert768v2,rmvpe,hutao}.onnx"
                     return@launch
                 }
-                val roleDir = RoleManager.currentRoleDir(core.filesDir, core.prefs)
-                // 参数必须读首页面板当前值(修复:之前硬编码 0/0.75/0.75/0.33,key 等调整无效)
+                // 先拉前台服务，防止切到微信后进程被冻结
+                runCatching { RvcAudioService.start(getApplication()) }
                 val p = params()
-                withContext(Dispatchers.IO) {
-                    HalRvcBridge.start(getApplication(), p.key, p.rms, p.idx, p.prot, roleDir)
+                AppAudioPreview.onnxPitch = p.key.toFloat()
+                AppAudioPreview.onnxIndexRate = p.idx
+                AppAudioPreview.onnxRmsMix = p.rms
+                AppAudioPreview.start(
+                    context = getApplication(),
+                    core = core,
+                    key = p.key,
+                    rms = p.rms,
+                    indexRate = p.idx,
+                    protect = p.prot,
+                    roleDir = null,
+                    // 关键：引擎可能启动后几秒内失败退出（模型缺失/QNN 初始化失败等）。
+                    // 之前这里只写内存日志、且无条件把 halActive 设为 true，
+                    // 导致 UI 显示"运行中"但实际引擎已死，用户完全看不到错误。
+                    onStatus = { msg ->
+                        debugLog(msg)
+                        _notice.value = msg
+                        _halActive.value = AppAudioPreview.isRunning()
+                        _engineDetail.value = msg
+                    },
+                )
+                // 等 200ms 让引擎越过初始化阶段，再读真实状态
+                kotlinx.coroutines.delay(200)
+                val alive = AppAudioPreview.isRunning()
+                _halActive.value = alive
+                _notice.value = if (alive) {
+                    "ONNX 角色试听已启动"
+                } else {
+                    "引擎启动失败：${_engineDetail.value}"
                 }
-                _halActive.value = HalRvcBridge.isActive()
+                return@launch
             }
-        }
-    }
-
-    /** 设备兼容性检测(DeviceGuard.evaluate,后台线程)。 */
-    fun runDeviceCheck() {
-        viewModelScope.launch {
-            _installLog.value = "① 设备兼容性检测…"
-            val guard = withContext(Dispatchers.IO) { DeviceGuard.evaluate() }
-            _guard.value = guard
-            _installLog.value = "检测结果: tier=${guard.tier} root=${guard.rootType} " +
-                "kernel_official=${guard.checks[1].pass} audio_primary=${guard.checks[2].pass} " +
-                "sdk=${guard.checks[3].detail}"
-        }
-    }
-
-    /** 安装/更新 HAL 模块(后台线程;档位 RED/YELLOW 由 UI 层弹窗处理)。 */
-    fun installHalModule() {
-        viewModelScope.launch {
-            _installLog.value = "① 设备兼容性检测…"
-            val guard = withContext(Dispatchers.IO) { DeviceGuard.evaluate() }
-            _guard.value = guard
-            when (guard.tier) {
-                DeviceGuard.Tier.RED -> _installLog.value = "✗ 设备不满足机架运行条件,已拦截安装"
-                DeviceGuard.Tier.YELLOW -> _installLog.value = "⚠ 设备条件有风险,需用户确认后放行"
-                DeviceGuard.Tier.GREEN -> doInstallHalModule()
+            if (roleDir == null) {
+                _halActive.value = false
+                _notice.value = "请先在「模型包」导入并选择角色（或改用 ONNX 角色模式）"
+                return@launch
             }
+            if (!RoleManager.isSharedReady(core.filesDir)) {
+                _halActive.value = false
+                _notice.value = "请先在「模型包」导入本机 SoC 对应的共享件"
+                return@launch
+            }
+            val p = params()
+            AppAudioPreview.start(
+                context = getApplication(),
+                core = core,
+                key = p.key,
+                rms = p.rms,
+                indexRate = p.idx,
+                protect = p.prot,
+                roleDir = roleDir,
+                onStatus = { msg ->
+                    _notice.value = msg
+                    _halActive.value = AppAudioPreview.isRunning()
+                },
+            )
+            _halActive.value = true
         }
     }
 
-    /** YELLOW 弹窗确认后继续安装。 */
-    fun confirmInstallHalModule() {
-        doInstallHalModule()
-    }
+    /** 手动选择本机 SoC(设置页弹窗)。null = 恢复自动检测。 */
 
     /** 手动选择本机 SoC(设置页弹窗)。null = 恢复自动检测。 */
     fun setSocOverride(soc: String?) {
@@ -403,63 +449,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _soc.value = RoleManager.effectiveSoc().ifEmpty { null }
     }
 
-    private fun doInstallHalModule() {
-        viewModelScope.launch {
-            val log = withContext(Dispatchers.IO) {
-                val sb = StringBuilder("✓ 用户已确认风险,继续安装\n")
-                sb.append("① 检查 root…\n")
-                if (!core.hasRoot()) {
-                    return@withContext "✗ 未获得 root 授权:请先在 Magisk/KernelSU 中允许本应用"
-                }
-                sb.append("✓ root 正常\n② 探测音频 HAL 方案…\n")
-                val scheme = core.detectHalScheme()
-                sb.append("音频 HAL 方案: $scheme\n")
-                if (scheme != "LEGACY" && scheme != "HIDL") {
-                    return@withContext "✗ 此设备为 $scheme 音频 HAL,不加载 audio.primary.*.so,已拦截安装"
-                }
-                sb.append("✓ 方案可用,继续\n")
-                val cur = core.moduleInstalledVersion()
-                sb.append(if (cur != null) "当前模块版本: $cur\n" else "未检测到已装模块\n")
-                sb.append("② 解出内置模块包…\n")
-                val zip = core.copyBundledModuleZip()
-                if (zip == null) return@withContext "✗ 内置模块包读取失败"
-                sb.append("✓ 已解出: ${zip.absolutePath}\n③ 执行 magisk --install-module …\n")
-                var (rc, out) = core.runSu("magisk --install-module \"${zip.absolutePath}\"")
-                if (rc == 0) {
-                    sb.append("✓ Magisk 安装成功\n")
-                } else {
-                    sb.append("magisk 失败(rc=$rc),试 ksud module install …\n$out\n")
-                    val (rc2, out2) = core.runSu("/data/adb/ksud module install \"${zip.absolutePath}\"")
-                    if (rc2 == 0) {
-                        rc = 0
-                        sb.append("✓ KernelSU 安装成功\n")
-                    } else {
-                        sb.append("✗ KernelSU 也失败(rc=$rc2)\n$out2\n")
-                    }
-                }
-                if (rc != 0) return@withContext "✗ 自动安装失败,请用 Magisk 应用手动刷 rvc_module.zip"
-                sb.append("④ 安装/更新已提交,重启后生效\n")
-                sb.toString()
-            }
-            _installLog.value = log
-            if (log.contains("④ 安装/更新已提交")) {
-                _installPendingReboot.value = true
-            }
-        }
-    }
-
-    /** 立即重启(安装 HAL 模块后)。 */
-    fun rebootNow() {
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) { core.runSu("reboot") }
-        }
-    }
-
-    /** 清除安装结果状态(UI 消费后)。 */
-    fun consumeInstallState() {
-        _installLog.value = null
-        _installPendingReboot.value = false
-    }
+    // App 内模式不包含 HAL/Magisk 安装、root 或重启功能。
 
     // ---------------- 调试页(P2.5) ----------------
 
@@ -467,10 +457,24 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     val logLines: StateFlow<List<String>> = _logLines.asStateFlow()
 
     /** 调试日志:追加一行(带时间戳),cap 200 行。线程安全(StateFlow.update)。 */
+    /**
+     * 调试日志：内存 + 文件双写。
+     *
+     * 文件版是给诊断用的 —— App 内部状态（引擎是否活着、每块耗时、
+     * 注入计数）只存在于进程内存，logcat 里看不到。
+     * 写到 filesDir/rvc_debug.log，外部用 root 直接读，
+     * 不用再靠用户截图。
+     */
     fun debugLog(msg: String) {
         val ts = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
             .format(java.util.Date())
         _logLines.update { (it + "[$ts] $msg").takeLast(200) }
+        try {
+            val f = java.io.File(getApplication<Application>().filesDir, "rvc_debug.log")
+            if (f.length() > 256 * 1024) f.delete()   // 超 256KB 清空重来
+            f.appendText("[$ts] $msg\n")
+        } catch (_: Throwable) {
+        }
     }
 
     /** 清空调试日志。 */
@@ -483,9 +487,12 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     val debugProfile: StateFlow<Boolean> = _debugProfile.asStateFlow()
     private val _debugKey = MutableStateFlow("0")
     val debugKey: StateFlow<String> = _debugKey.asStateFlow()
-    private val _debugRms = MutableStateFlow("0.75")
+    // 实测 0.25 优于 P9 默认 0.75（动态 ContentVec 口径 0.8909 vs 0.8742）
+    private val _debugRms = MutableStateFlow("0.25")
     val debugRms: StateFlow<String> = _debugRms.asStateFlow()
-    private val _debugIdx = MutableStateFlow("0.5")
+    // 实测最优 0.2（见 RvcCore.DEFAULT_INDEX_RATE）；P9 官方的 0.75 在
+    // 4 万帧子集索引上过冲，反而掉保真度。
+    private val _debugIdx = MutableStateFlow("0.2")
     val debugIdx: StateFlow<String> = _debugIdx.asStateFlow()
     private val _debugProt = MutableStateFlow("0.4")
     val debugProt: StateFlow<String> = _debugProt.asStateFlow()
@@ -493,6 +500,72 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     val debugF0: StateFlow<String> = _debugF0.asStateFlow()
     private val _debugBrightness = MutableStateFlow(0)
     val debugBrightness: StateFlow<Int> = _debugBrightness.asStateFlow()
+
+    // ---------------- 效果机架（Echidna DSP 移植）----------------
+    // 参数即时写 prefs；引擎在下一次 AppAudioPreview.start 时用 JSON 重建。
+    private val _rackEnabled = MutableStateFlow(core.prefs.getBoolean("rack_enabled", false))
+    val rackEnabled: StateFlow<Boolean> = _rackEnabled.asStateFlow()
+    private val _gateOn = MutableStateFlow(core.prefs.getBoolean("rack_gate_on", false))
+    val gateOn: StateFlow<Boolean> = _gateOn.asStateFlow()
+    private val _gateThresholdDb = MutableStateFlow(core.prefs.getFloat("rack_gate_th", -50f))
+    val gateThresholdDb: StateFlow<Float> = _gateThresholdDb.asStateFlow()
+    private val _eqOn = MutableStateFlow(core.prefs.getBoolean("rack_eq_on", false))
+    val eqOn: StateFlow<Boolean> = _eqOn.asStateFlow()
+    private val _eqGains = MutableStateFlow(
+        listOf(
+            core.prefs.getFloat("rack_eq0", 0f),
+            core.prefs.getFloat("rack_eq1", 0f),
+            core.prefs.getFloat("rack_eq2", 0f),
+            core.prefs.getFloat("rack_eq3", 0f),
+            core.prefs.getFloat("rack_eq4", 0f),
+        )
+    )
+    val eqGains: StateFlow<List<Float>> = _eqGains.asStateFlow()
+    private val _compOn = MutableStateFlow(core.prefs.getBoolean("rack_comp_on", false))
+    val compOn: StateFlow<Boolean> = _compOn.asStateFlow()
+    private val _compThresholdDb = MutableStateFlow(core.prefs.getFloat("rack_comp_th", -24f))
+    val compThresholdDb: StateFlow<Float> = _compThresholdDb.asStateFlow()
+    private val _compRatio = MutableStateFlow(core.prefs.getFloat("rack_comp_ratio", 3f))
+    val compRatio: StateFlow<Float> = _compRatio.asStateFlow()
+    private val _compMakeupDb = MutableStateFlow(core.prefs.getFloat("rack_comp_makeup", 3f))
+    val compMakeupDb: StateFlow<Float> = _compMakeupDb.asStateFlow()
+    private val _highpassOn = MutableStateFlow(core.prefs.getBoolean("rack_hpf_on", true))
+    val highpassOn: StateFlow<Boolean> = _highpassOn.asStateFlow()
+    private val _highpassHz = MutableStateFlow(core.prefs.getFloat("rack_hpf_hz", 80f))
+    val highpassHz: StateFlow<Float> = _highpassHz.asStateFlow()
+
+    fun setRackEnabled(v: Boolean) { _rackEnabled.value = v; core.prefs.edit().putBoolean("rack_enabled", v).apply() }
+    fun setGateOn(v: Boolean) { _gateOn.value = v; core.prefs.edit().putBoolean("rack_gate_on", v).apply(); onParamsChanged() }
+    fun setGateThresholdDb(v: Float) { _gateThresholdDb.value = v; core.prefs.edit().putFloat("rack_gate_th", v).apply() }
+    fun setEqOn(v: Boolean) { _eqOn.value = v; core.prefs.edit().putBoolean("rack_eq_on", v).apply(); onParamsChanged() }
+    fun setEqGain(i: Int, v: Float) {
+        _eqGains.value = _eqGains.value.toMutableList().also { it[i] = v }
+        core.prefs.edit().putFloat("rack_eq$i", v).apply()
+    }
+    fun setCompOn(v: Boolean) { _compOn.value = v; core.prefs.edit().putBoolean("rack_comp_on", v).apply(); onParamsChanged() }
+    fun setCompThresholdDb(v: Float) { _compThresholdDb.value = v; core.prefs.edit().putFloat("rack_comp_th", v).apply() }
+    fun setCompRatio(v: Float) { _compRatio.value = v; core.prefs.edit().putFloat("rack_comp_ratio", v).apply() }
+    fun setCompMakeupDb(v: Float) { _compMakeupDb.value = v; core.prefs.edit().putFloat("rack_comp_makeup", v).apply() }
+    fun setHighpassOn(v: Boolean) { _highpassOn.value = v; core.prefs.edit().putBoolean("rack_hpf_on", v).apply(); onParamsChanged() }
+    fun setHighpassHz(v: Float) { _highpassHz.value = v; core.prefs.edit().putFloat("rack_hpf_hz", v).apply() }
+
+    /** 当前机架参数 → echidna JSON 预设（供 AppAudioPreview 建引擎）。 */
+    fun rackJson(): String? {
+        if (!_rackEnabled.value) return null
+        val p = EchidnaRack.Params(
+            gateOn = _gateOn.value,
+            gateThresholdDb = _gateThresholdDb.value,
+            eqOn = _eqOn.value || _highpassOn.value,
+            eqGains = _eqGains.value,
+            compOn = _compOn.value,
+            compThresholdDb = _compThresholdDb.value,
+            compRatio = _compRatio.value,
+            compMakeupDb = _compMakeupDb.value,
+            highpassOn = _highpassOn.value,
+            highpassHz = _highpassHz.value,
+        )
+        return p.toJson()
+    }
 
     // 实测延迟(prefs 持久化,杀后台不丢)
     private val _latencyMs = MutableStateFlow<String?>(null)
@@ -509,12 +582,17 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     // 参数一变立刻触发:若桥接运行中自动停止(和切模型一样),
     // 提示需重新开启变声;改完由用户自己点开开关。
     private fun onParamsChanged() {
-        if (!HalRvcBridge.isActive()) return
+        if (!AppAudioPreview.isRunning()) return
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { HalRvcBridge.stop() }
+            withContext(Dispatchers.IO) { AppAudioPreview.stop() }
             _halActive.value = false
-            _notice.value = "参数已修改,变声已停止,请重新开启变声"
+            _notice.value = "参数已修改，试听已停止，请重新开启"
         }
+    }
+
+    override fun onCleared() {
+        AppAudioPreview.stop()
+        super.onCleared()
     }
 
     /** 调试页打开时:恢复上次实测延迟。 */
@@ -574,6 +652,29 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             debugLog("检测结果: tier=${guard.tier} root=${guard.rootType} " +
                 "kernel_official=${guard.checks[1].pass} audio_primary=${guard.checks[2].pass} sdk=${guard.checks[3].detail}")
             debugLog("内核: ${guard.kernelVersion.take(120)}")
+        }
+    }
+
+    /** QNN/HTP 探针:在 App 进程内验证 ORT 1.22 的 QNN EP 能否真正接管 HTP。 */
+    fun runQnnProbe() {
+        debugLog("QNN 探针: 加载 libQnnHtp.so + 编译 hutao.onnx…")
+        viewModelScope.launch {
+            try {
+                val r = withContext(Dispatchers.IO) {
+                    OrtQnnProbe.probe(
+                        File(android.os.Environment.getExternalStorageDirectory(), "models/胡桃"),
+                        core.nativeLibDir(),
+                    )
+                }
+                debugLog("QNN ok=${r.ok} ${r.message}")
+                if (r.htpLoaded.isNotEmpty()) debugLog("已加载: ${r.htpLoaded.joinToString()}")
+                if (r.runsMs.isNotEmpty()) {
+                    val avg = r.runsMs.average().toLong()
+                    debugLog("HTP 推理均值 ${avg}ms / 0.64s 音频（CPU 基线约 1068ms）")
+                }
+            } catch (e: Throwable) {
+                debugLog("QNN 探针异常: $e")
+            }
         }
     }
 
@@ -700,11 +801,337 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 val s = "%.0f".format(ms)
                 core.prefs.edit().putString("latency_measured_ms", s).apply()
                 _latencyMs.value = s
-                val thermal = core.readThermalSummary()
-                debugLog("实测延迟 = $s ms (块时长预算 370ms, 实时需 <=370) | $thermal")
+                debugLog("实测推理耗时 = $s ms（不含模型前瞻与音频缓冲）")
             } catch (e: Throwable) {
                 debugLog("测延迟失败: $e")
             }
         }
     }
+
+    // ============================================================
+    // 虚拟声卡 / 注入通道
+    // ============================================================
+
+    /** 全部可覆盖的录音源。少开一类 = 那一类 App 读不到注入。 */
+    private val ALL_TARGETS = VirtualMicEngine.Target.entries.toList()
+
+    private val _captureSourceName = MutableStateFlow(
+        core.prefs.getString("vm_capture_name", "原始麦克风（默认路由）") ?: "原始麦克风（默认路由）"
+    )
+    val captureSourceName: StateFlow<String> = _captureSourceName.asStateFlow()
+
+    private val _captureDeviceId = MutableStateFlow(core.prefs.getInt("vm_capture_id", -1))
+    val captureDeviceId: StateFlow<Int> = _captureDeviceId.asStateFlow()
+
+    private val _injectTargets = MutableStateFlow(
+        // 默认全开：7 类录音源全覆盖，避免「微信听得到、录音机听不到」。
+        // CAPTURE_PRESET 必须与目标 App 的 AudioSource 严格一致，
+        // 少开一类就等于那一类应用读不到注入。
+        (core.prefs.getStringSet("vm_inject_targets", null)
+            ?: ALL_TARGETS.map { it.name }.toSet())
+            .mapNotNull { n -> VirtualMicEngine.Target.entries.firstOrNull { it.name == n } }
+            .toSet()
+    )
+    val injectTargets: StateFlow<Set<VirtualMicEngine.Target>> = _injectTargets.asStateFlow()
+
+    private val _injectSourceName = MutableStateFlow(injectTargets.value.joinToString(" + ") {
+        it.label.substringBefore("（")
+    }.ifBlank { "未选择" })
+    val injectSourceName: StateFlow<String> = _injectSourceName.asStateFlow()
+
+    private val _injectRunning = MutableStateFlow(VirtualMicEngine.isRunning())
+    val injectRunning: StateFlow<Boolean> = _injectRunning.asStateFlow()
+
+    private val _rootType = MutableStateFlow("检测中")
+    val rootType: StateFlow<String> = _rootType.asStateFlow()
+
+    /** 刷新设备守卫（root / 内核 / HAL）。 */
+    fun refreshGuard() {
+        viewModelScope.launch {
+            try {
+                val g = withContext(Dispatchers.IO) { DeviceGuard.evaluate() }
+                _guard.value = g
+                _rootType.value = g.rootType
+            } catch (e: Throwable) {
+                _rootType.value = "检测失败"
+            }
+        }
+    }
+
+    /** 探测虚拟声卡能力与设备列表。 */
+    fun probeVirtualMic(): VirtualMic.Snapshot {
+        val ctx = getApplication<Application>()
+        return try {
+            VirtualMic.probe(ctx, _rootType.value)
+        } catch (e: Throwable) {
+            VirtualMic.Snapshot(
+                emptyList(), emptyList(),
+                VirtualMic.PolicyState(false, false, "探测异常: ${e.message}"),
+                false, _rootType.value, "探测失败",
+            )
+        }
+    }
+
+    /** 设置采集源。 */
+    fun setCaptureSource(ep: VirtualMic.Endpoint) {
+        _captureDeviceId.value = ep.id
+        _captureSourceName.value = ep.name
+        core.prefs.edit()
+            .putInt("vm_capture_id", ep.id)
+            .putString("vm_capture_name", ep.name)
+            .apply()
+        // 采集源变更需要重启音频链路才生效
+        if (AppAudioPreview.isRunning()) {
+            _notice.value = "采集源已切换，重启变声后生效"
+        }
+    }
+
+    /** 设置注入目标。 */
+    fun setInjectTargets(targets: Set<VirtualMicEngine.Target>) {
+        _injectTargets.value = targets
+        core.prefs.edit()
+            .putStringSet("vm_inject_targets", targets.map { it.name }.toSet())
+            .apply()
+        _injectSourceName.value = targets.joinToString(" + ") {
+            it.label.substringBefore("（")
+        }.ifBlank { "未选择" }
+        // 正在运行则热重建（异步，不阻塞 UI）
+        if (_injectRunning.value) {
+            _injectOpening.value = true
+            openInjectAsync()
+        }
+    }
+
+    /** 注入通道正在建立中（UI 用这个显示"连接中…"并禁用开关）。 */
+    private val _injectOpening = MutableStateFlow(false)
+    val injectOpening: StateFlow<Boolean> = _injectOpening.asStateFlow()
+
+    /**
+     * 打开/关闭注入通道。**非阻塞**：立即返回提示语，实际建立过程在后台线程，
+     * 完成后再更新 injectRunning / notice。v15 的 ANR 就是这里同步 sleep 造成的。
+     */
+    fun setInjectRunning(on: Boolean): String? {
+        if (!on) {
+            VirtualMicEngine.release(getApplication())
+            _injectRunning.value = false
+            _injectOpening.value = false
+            return "注入通道已关闭，目标应用恢复原始麦克风"
+        }
+        if (_injectOpening.value) return "注入通道正在建立，请稍候"
+        _injectOpening.value = true
+        _notice.value = "正在建立注入通道…"
+        openInjectAsync()
+        return null
+    }
+
+    /** 后台建立 helper + FIFO，回调里更新状态。 */
+    private fun openInjectAsync() {
+        val ctx = getApplication<Application>()
+        val targets = _injectTargets.value.ifEmpty { ALL_TARGETS.toSet() }
+        VirtualMicEngine.startHelper(ctx, targets.toList()) { ok, err ->
+            _injectRunning.value = ok
+            _injectOpening.value = false
+            _notice.value = if (ok) "注入通道已开启，覆盖 ${targets.size} 类录音源"
+                            else "注入通道创建失败：${err ?: "未知原因"}"
+        }
+    }
+
+    /** 连通性自检。 */
+    /** 注入实时吞吐（每秒刷新）。 */
+    private val _injectStats = MutableStateFlow("—")
+    val injectStats: StateFlow<String> = _injectStats.asStateFlow()
+
+    /** RVC 引擎输出吞吐（不含注入）。为 0 说明模型根本没出声音。 */
+    private val _engineStats = MutableStateFlow("—")
+    val engineStats: StateFlow<String> = _engineStats.asStateFlow()
+
+    /** 每块耗时明细（hub/f0/gen），用于确认 gen 是否走 HTP。 */
+    private val _engineDetail = MutableStateFlow("—")
+    val engineDetail: StateFlow<String> = _engineDetail.asStateFlow()
+
+    private var statsJob: kotlinx.coroutines.Job? = null
+
+    /** 开启吞吐统计（总线页可见时调用）。 */
+    fun startInjectStats() {
+        if (statsJob?.isActive == true) return
+        statsJob = viewModelScope.launch {
+            var lastInj = 0L
+            var lastEng = 0L
+            var lastT = System.currentTimeMillis()
+            while (true) {
+                kotlinx.coroutines.delay(1000)
+                val t = System.currentTimeMillis()
+                val dt = (t - lastT).coerceAtLeast(1)
+
+                if (!AppAudioPreview.isRunning()) {
+                    _injectStats.value = "引擎未运行"
+                    _engineStats.value = "未运行"
+                    lastInj = AppAudioPreview.injectWritten
+                    lastEng = AppAudioPreview.engineProduced
+                    lastT = t
+                    continue
+                }
+
+                val engNow = AppAudioPreview.engineProduced
+                val engRate = (engNow - lastEng) * 1000L / dt
+                _engineStats.value = when {
+                    engNow == 0L -> "0 样本/秒（模型还没产出，可能在等首个 0.64s 块）"
+                    engRate == 0L -> "0 样本/秒（已产出 ${engNow / 40000}s，当前停顿）"
+                    else -> "${engRate} 样本/秒 · 累计 ${engNow / 40000}s"
+                }
+
+                if (!VirtualMicEngine.isRunning()) {
+                    _injectStats.value = "通道未开启"
+                } else {
+                    val injNow = AppAudioPreview.injectWritten
+                    val injRate = (injNow - lastInj) * 1000L / dt
+                    _injectStats.value = when {
+                        injNow == 0L -> "0 样本/秒（引擎没输出，注入到的是静音）"
+                        injRate == 0L -> "0 样本/秒（已送 ${injNow / 48000}s，当前停顿）"
+                        else -> "$injRate 样本/秒 · 累计 ${injNow / 48000}s"
+                    }
+                }
+
+                // 引擎每块耗时明细（gen 是否真的走 HTP，看这里）
+                var rawInfo = "—"
+                if (AppAudioPreview.isRunning()) {
+                    rawInfo = runCatching { core.pyOnnxInfo() }.getOrDefault("—")
+                    _engineDetail.value = rawInfo.substringAfter("块数=", "—")
+                } else {
+                    _engineDetail.value = "—"
+                }
+
+                // 把完整运行状态刷到文件，供外部（root shell / MCP）直接读取。
+                // 这是诊断的核心：UI 上的几行字放不下也说不清，文件里全都有。
+                runCatching {
+                    val f = java.io.File(getApplication<Application>().filesDir,
+                                        "rvc_status.json")
+                    val t2 = java.lang.System.currentTimeMillis()
+                    val json = """
+{
+  "ts": $t2,
+  "engineRunning": ${AppAudioPreview.isRunning()},
+  "halActive": ${_halActive.value},
+  "injectRunning": ${VirtualMicEngine.isRunning()},
+  "injectError": ${VirtualMicEngine.lastError?.let { "\"${it.replace("\"", "'")}\"" } ?: "null"},
+  "engineProduced": ${AppAudioPreview.engineProduced},
+  "injectWritten": ${AppAudioPreview.injectWritten},
+  "engineRate": "${_engineStats.value.replace("\"", "'")}",
+  "injectRate": "${_injectStats.value.replace("\"", "'")}",
+  "engineInfo": "${rawInfo.replace("\"", "'").replace("\n", " ")}",
+  "injectTargets": ${_injectTargets.value.map { "\"${it.name}\"" }},
+  "captureSource": "${_captureSourceName.value}",
+  "rootType": "${_rootType.value}",
+  "notice": "${(_notice.value ?: "").replace("\"", "'").replace("\n", " ")}"
 }
+"""
+                    f.writeText(json)
+                }
+
+                lastInj = AppAudioPreview.injectWritten
+                lastEng = engNow
+                lastT = t
+            }
+        }
+    }
+
+    fun stopInjectStats() {
+        statsJob?.cancel()
+        statsJob = null
+    }
+
+    /**
+     * 逐类自检：对每个已启用的 preset 分别写入测试音并读回。
+     *
+     * 关键：不是只测第一个。之前只测 MIC/VR 就报"通过"，
+     * 而录音机走的是别的 AudioSource，于是出现"微信能听到、录音听不到"。
+     */
+    fun selfTestInject(): String {
+        if (!VirtualMicEngine.isRunning()) return "请先开启注入通道"
+        val targets = _injectTargets.value.toList()
+        if (targets.isEmpty()) return "没有启用任何注入目标"
+
+        val sb = StringBuilder()
+        var passCount = 0
+        for (t in targets) {
+            val rms = testOnePreset(t.preset)
+            val ok = rms > 300
+            if (ok) passCount++
+            val mark = when {
+                rms < 0 -> "❌ 打不开录音"
+                ok -> "✅"
+                rms > 100 -> "⚠️ 偏弱"
+                else -> "❌ 静音"
+            }
+            sb.append("${mark} ${t.label}：")
+            if (rms < 0) sb.append("AudioRecord 初始化失败")
+            else sb.append("RMS=${"%.0f".format(rms)}")
+            sb.append("\n")
+        }
+        sb.append("\n通过 $passCount/${targets.size} 类")
+        if (passCount < targets.size) {
+            sb.append("\n未通过的类别，对应应用会听到原始麦克风。")
+            sb.append("\n若目标 App 正在占用麦克风，请先退出它再测。")
+        }
+        val out = sb.toString().trim()
+        runCatching {
+            val f = java.io.File(getApplication<Application>().filesDir,
+                                "rvc_selftest.txt")
+            f.writeText(out)
+        }
+        return out
+    }
+
+    /** 测单个 preset，返回 RMS；-1 = 打不开录音端。 */
+    private fun testOnePreset(preset: Int): Double {
+        val rate = 48000
+        val minBuf = android.media.AudioRecord.getMinBufferSize(
+            rate,
+            android.media.AudioFormat.CHANNEL_IN_MONO,
+            android.media.AudioFormat.ENCODING_PCM_16BIT,
+        )
+        val rec = try {
+            android.media.AudioRecord(
+                preset, rate,
+                android.media.AudioFormat.CHANNEL_IN_MONO,
+                android.media.AudioFormat.ENCODING_PCM_16BIT,
+                maxOf(minBuf, rate),
+            )
+        } catch (e: Throwable) {
+            return -1.0
+        }
+        if (rec.state != android.media.AudioRecord.STATE_INITIALIZED) {
+            runCatching { rec.release() }
+            return -1.0
+        }
+        return try {
+            rec.startRecording()
+            try { Thread.sleep(120) } catch (_: Throwable) {}
+            val total = rate / 2
+            val buf = ShortArray(total)
+            val writer = Thread { VirtualMicEngine.feedTestTone(rate, 1000.0, 500) }
+            writer.start()
+            var got = 0
+            val deadline = System.currentTimeMillis() + 2000
+            while (got < total && System.currentTimeMillis() < deadline) {
+                val n = rec.read(buf, got, total - got)
+                if (n <= 0) break
+                got += n
+            }
+            runCatching { writer.join(800) }
+            if (got <= 0) 0.0
+            else {
+                var sum = 0.0
+                for (i in 0 until got) sum += buf[i].toDouble() * buf[i]
+                Math.sqrt(sum / got)
+            }
+        } catch (e: Throwable) {
+            0.0
+        } finally {
+            runCatching { rec.stop() }
+            runCatching { rec.release() }
+        }
+    }
+
+}
+

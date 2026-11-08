@@ -13,8 +13,14 @@
     <!-- Android 14+ 麦克风前台服务类型 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- M2 实时变声:麦克风采集 + 音频输出 -->
+    <!-- App 内麦克风试听：RECORD_AUDIO + AudioTrack；不使用 HAL/Root。 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- 虚拟声卡：注册 AudioPolicy 创建注入通道。
+         root/shell 身份下系统不校验此项；保留声明以便非 root 场景尽可通。 -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_ROUTING"
+        tools:ignore="ProtectedPermissions"
+        xmlns:tools="http://schemas.android.com/tools" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- 常驻通知(MIUI 防杀) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
@@ -25,8 +31,11 @@
         android:requestLegacyExternalStorage="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
-        <!-- QNN FastRPC: expose system libcdsprpc.so to app namespace (Android 12+) -->
+        <!-- QNN FastRPC: expose vendor libs to app namespace (Android 12+) -->
         <uses-native-library android:name="libcdsprpc.so" android:required="false" />
+        <uses-native-library android:name="libvmmem.so" android:required="false" />
+        <uses-native-library android:name="libdmabufheap.so" android:required="false" />
+        <uses-native-library android:name="vendor.qti.hardware.dsp-V1-ndk.so" android:required="false" />
 
         <!-- P2:Compose + Miuix 新 UI 入口(launcher) -->
         <activity
@@ -37,6 +46,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 音频引擎保活：切到微信/录音机时不被 MIUI 冻结 -->
+        <service
+            android:name=".RvcAudioService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
     </application>
 

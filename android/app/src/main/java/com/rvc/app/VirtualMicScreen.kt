@@ -1,0 +1,294 @@
+package com.rvc.app
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Switch
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
+
+/**
+ * 虚拟声卡页 —— 采集源 / 注入源 / 生效范围。
+ *
+ * 对照 MicBoost：它的「设置」页把采集源、注入源做成两个下拉，
+ * 但缺「这一步到底做了什么」的解释，新手看不懂为什么要选。
+ * 这里每一段都带一句人话说明 + 当前可用性，选错时给出原因。
+ *
+ * 注入机制（已真机验证）：
+ *   CAPTURE_PRESET 规则 = 「哪一类 AudioRecord 能收到注入」，
+ *   必须和目标 App 实际使用的录音源严格一致，所以要按「目标 App 类型」来选，
+ *   而不是按硬件设备选。
+ */
+@Composable
+fun VirtualMicScreen(
+    contentPadding: PaddingValues,
+    vm: RvcViewModel = viewModel(),
+) {
+    val captureName by vm.captureSourceName.collectAsState()
+    val injectName by vm.injectSourceName.collectAsState()
+    val injectTargets by vm.injectTargets.collectAsState()
+    val injectRunning by vm.injectRunning.collectAsState()
+    val injectOpening by vm.injectOpening.collectAsState()
+    val rootType by vm.rootType.collectAsState()
+
+    var snapshot by remember { mutableStateOf<VirtualMic.Snapshot?>(null) }
+    var showCapture by remember { mutableStateOf(false) }
+    var showTargets by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        vm.refreshGuard()
+        snapshot = vm.probeVirtualMic()
+    }
+
+    LazyColumn(modifier = Modifier.fillMaxSize().padding(contentPadding)) {
+        // ---------- 采集源 ----------
+        item(key = "cap-title") { SmallTitle(text = "采集源") }
+        item(key = "cap-desc") {
+            Card(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text("声音从哪里进来", fontWeight = FontWeight.Medium)
+                    Text(
+                        "默认用系统麦克风。插了 USB 声卡/蓝牙耳麦时，可以在这里固定用哪一个，" +
+                            "避免系统在设备间来回切换导致断音。",
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+            }
+        }
+        item(key = "cap-pick") {
+            Card(
+                modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp),
+                onClick = { showCapture = true },
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("当前采集源", modifier = Modifier.weight(1f))
+                    Text(captureName, fontSize = 12.sp)
+                    Text(" ›", fontSize = 16.sp)
+                }
+            }
+        }
+
+        // ---------- 注入源 ----------
+        item(key = "inj-title") { SmallTitle(text = "注入目标") }
+        item(key = "inj-desc") {
+            Card(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text("谁会听到变声后的声音", fontWeight = FontWeight.Medium)
+                    Text(
+                        "选择要把变声后的声音喂给哪类应用。不同类型的应用调用麦克风的方式不同，" +
+                            "必须对应上才能被识别 —— 这就是为什么会有多个选项。",
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                    Text(
+                        "已默认全开 6 类（普通麦克风 / 语音识别 / 语音通话 / 原始未处理 / " +
+                            "摄像 / 演出录音）。少开一类 = 那一类应用读不到注入，" +
+                            "所以不确定就别关。",
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+            }
+        }
+        item(key = "inj-pick") {
+            Card(
+                modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp),
+                onClick = { showTargets = true },
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("注入到")
+                        Text(injectName, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                    }
+                    Text(" ›", fontSize = 16.sp)
+                }
+            }
+        }
+
+        // ---------- 注入开关 ----------
+        item(key = "inj-switch") {
+            Card(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("启用注入通道")
+                        Text(
+                            text = when {
+                                injectOpening -> "正在建立注入通道…（后台进行，界面可继续操作）"
+                                injectRunning -> "已注册 AudioPolicy，目标应用可读到变声后的声音"
+                                rootType == "none" -> "需要 root 才能注册注入通道"
+                                else -> "开启后注册系统音频策略"
+                            },
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                    Switch(
+                        checked = injectRunning,
+                        enabled = !injectOpening,
+                        onCheckedChange = { on ->
+                            val r = vm.setInjectRunning(on)
+                            if (r != null) notice = r
+                            snapshot = vm.probeVirtualMic()
+                        },
+                    )
+                }
+            }
+        }
+
+        // ---------- 状态 ----------
+        item(key = "st-title") { SmallTitle(text = "通道状态") }
+        item(key = "st") {
+            Card(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    val s = snapshot
+                    Line("root 权限", rootType)
+                    Line("AudioPolicy", if (s?.policy?.registered == true) "已注册" else "未注册")
+                    Line("路由记录", s?.policy?.detail ?: "检测中…")
+                    Line("可用采集源", "${s?.captureSources?.size ?: 0} 路")
+                    Line("可用注入目标", "${s?.injectTargets?.size ?: 0} 路")
+                    if (VirtualMicEngine.lastError != null) {
+                        Text(
+                            "错误：" + VirtualMicEngine.lastError,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        // ---------- 自检 ----------
+        item(key = "test") {
+            Card(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text("连通性自检", fontWeight = FontWeight.Medium)
+                    Text(
+                        "往注入通道写入 1 秒测试音，同时用麦克风通路录回来，" +
+                            "能听到「嘀」说明整条链路是通的。",
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                    TextButton(
+                        text = "开始自检",
+                        modifier = Modifier.padding(top = 8.dp),
+                        onClick = {
+                            notice = vm.selfTestInject()
+                            snapshot = vm.probeVirtualMic()
+                        },
+                    )
+                }
+            }
+        }
+
+        if (notice != null) {
+            item(key = "notice") {
+                Card(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
+                    Text(notice ?: "", fontSize = 12.sp, modifier = Modifier.padding(16.dp))
+                }
+            }
+        }
+
+        item(key = "hint") {
+            Text(
+                "注入不修改系统分区，不写入 /system 或 /vendor；" +
+                    "注销策略后立即恢复原始麦克风。",
+                fontSize = 11.sp,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+            )
+        }
+    }
+
+    // ---------- 采集源选择 ----------
+    if (showCapture) {
+        val caps = snapshot?.captureSources ?: emptyList()
+        OverlayDialog(
+            show = showCapture,
+            title = "选择采集源",
+            onDismissRequest = { showCapture = false },
+        ) {
+            caps.forEach { ep ->
+                TextButton(
+                    text = buildString {
+                        append(ep.name)
+                        if (ep.name == captureName) append("（当前）")
+                        append("\n")
+                        append(ep.detail)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        vm.setCaptureSource(ep)
+                        showCapture = false
+                    },
+                )
+            }
+            if (caps.isEmpty()) {
+                Text("未枚举到设备", fontSize = 12.sp, modifier = Modifier.padding(16.dp))
+            }
+        }
+    }
+
+    // ---------- 注入目标选择 ----------
+    if (showTargets) {
+        OverlayDialog(
+            show = showTargets,
+            title = "选择注入目标",
+            onDismissRequest = { showTargets = false },
+        ) {
+            VirtualMicEngine.Target.entries.forEach { t ->
+                val on = injectTargets.contains(t)
+                TextButton(
+                    text = (if (on) "✓ " else "   ") + t.label,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val next = if (on) injectTargets - t else injectTargets + t
+                        vm.setInjectTargets(next)
+                    },
+                )
+            }
+            TextButton(
+                text = "全部启用",
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { vm.setInjectTargets(VirtualMicEngine.Target.entries.toSet()) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun Line(label: String, value: String) {
+    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text(label, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Text(value, fontSize = 13.sp)
+    }
+}

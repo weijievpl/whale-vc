@@ -1,5 +1,10 @@
 package com.rvc.app
 
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
@@ -35,21 +41,23 @@ import top.yukonga.miuix.kmp.overlay.OverlayDialog
 /**
  * P2.7:变声首页(默认 tab)。
  *
- * - 大开关:开启/关闭变声(HAL 桥接)——日常唯一入口
- * - 当前角色 + 快速切换卡片(点击切换;桥接运行中切角色自动停止并提示)
- * - 参数面板(key/rms/idx/prot/F0/亮度)直接从首页调,下次开启变声时生效
+ * - 大开关:开启/关闭 App 内麦克风试听——日常唯一入口
+ * - 当前角色 + 快速切换卡片(点击切换;试听运行中切角色自动停止并提示)
+ * - 参数面板(key/rms/idx/prot/F0/亮度)直接从首页调,下次开启试听时生效
  */
 @Composable
 fun HomeScreen(
     contentPadding: PaddingValues,
     vm: RvcViewModel = viewModel(),
 ) {
+    val activity = LocalContext.current as? Activity
     val halActive by vm.halActive.collectAsState()
     val roles by vm.roles.collectAsState()
     val currentRoleId by vm.currentRoleId.collectAsState()
     val notice by vm.notice.collectAsState()
 
     val profile by vm.debugProfile.collectAsState()
+    val engineOnnx by vm.engineOnnx.collectAsState()
     val key by vm.debugKey.collectAsState()
     val rms by vm.debugRms.collectAsState()
     val idx by vm.debugIdx.collectAsState()
@@ -74,13 +82,51 @@ fun HomeScreen(
             .fillMaxSize()
             .padding(contentPadding),
     ) {
+        // ---- 引擎选择 ----
+        item(key = "engine") {
+            Card(
+                modifier = Modifier
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 8.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = "ONNX 角色引擎")
+                        Text(
+                            text = if (engineOnnx)
+                                "用 /sdcard/models/胡桃 三个 onnx（HTP/CPU），不需要角色包"
+                            else "用角色包（z_producer/dec_short QNN context binary）",
+                        )
+                    }
+                    Switch(
+                        checked = engineOnnx,
+                        onCheckedChange = { vm.setEngineOnnx(it) },
+                    )
+                }
+            }
+        }
+
         // ---- 大开关 ----
         item(key = "master-switch") {
             Card(
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 8.dp),
-                onClick = { vm.setHalActive(!halActive) },
+                onClick = {
+                    if (halActive || activity == null ||
+                        ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                    ) {
+                        vm.setHalActive(!halActive)
+                    } else {
+                        ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.RECORD_AUDIO), 1001)
+                        vm.postNotice("请在系统弹窗中允许麦克风权限，再点击开启试听")
+                    }
+                },
             ) {
                 Row(
                     modifier = Modifier
@@ -90,17 +136,26 @@ fun HomeScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (halActive) "实时变声 · 运行中" else "实时变声 · 已关闭",
+                            text = if (halActive) "App 内试听 · 运行中" else "App 内试听 · 已关闭",
                         )
                         Text(
-                            text = if (halActive) "系统音频正在走 RVC 变声链路"
-                            else "开启后系统音频走 RVC 变声链路",
+                            text = if (halActive) "麦克风正在经过 RVC 输出到耳机或扬声器"
+                            else "开启后：麦克风 → RVC → 耳机或扬声器（仅本 App）",
                             modifier = Modifier.padding(top = 4.dp),
                         )
                     }
                     Switch(
                         checked = halActive,
-                        onCheckedChange = { vm.setHalActive(it) },
+                        onCheckedChange = { enabled ->
+                            if (!enabled || activity == null ||
+                                ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                            ) {
+                                vm.setHalActive(enabled)
+                            } else {
+                                ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.RECORD_AUDIO), 1001)
+                                vm.postNotice("请在系统弹窗中允许麦克风权限，再点击开启试听")
+                            }
+                        },
                     )
                 }
             }
@@ -170,7 +225,7 @@ fun HomeScreen(
 
         // ---- 参数面板 ----
         item(key = "param-title") {
-            SmallTitle(text = "参数(下次开启变声时生效)")
+            SmallTitle(text = "参数（下次开启试听时生效）")
         }
 
         item(key = "param-key") {

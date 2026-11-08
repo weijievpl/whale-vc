@@ -1,5 +1,3 @@
-import java.util.Properties
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -10,38 +8,26 @@ plugins {
 android {
     namespace = "com.rvc.app"
     compileSdk = 37
+    buildToolsVersion = "35.0.0"
     ndkVersion = "26.3.11579264"
 
     defaultConfig {
         applicationId = "com.rvc.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.1.1a"
+        versionCode = 7
+        versionName = "0.1.2a"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
     }
 
-    signingConfigs {
-        create("release") {
-            // keystore.properties 在 android/ 下(gitignore,不入库)
-            val props = Properties().apply {
-                val f = rootProject.file("keystore.properties")
-                if (f.exists()) f.inputStream().use { load(it) }
-            }
-            storeFile = file(props.getProperty("storeFile"))
-            storePassword = props.getProperty("storePassword")
-            keyAlias = props.getProperty("keyAlias")
-            keyPassword = props.getProperty("keyPassword")
-        }
-    }
-
     buildTypes {
         release {
+            // 未提供 keystore.properties 时使用 Android debug 签名，仅用于本机验证。
+            // 正式发布可在 CI/本地通过 Gradle signing 注入独立签名配置。
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
         }
     }
 
@@ -74,8 +60,9 @@ android {
 // 未设置时让 Chaquopy 走 PATH 里的 python。
 chaquopy {
     defaultConfig {
-        buildPython(System.getenv("RVC_BUILD_PYTHON") ?: "python")
-        version = "3.11"
+        buildPython(System.getenv("RVC_BUILD_PYTHON") ?: "python3.12")
+        // 构建环境现有 Python 3.12；运行时代码为纯 Python + numpy，按 Chaquopy 3.12 打包。
+        version = "3.12"
         pip {
             install("numpy")
         }
@@ -83,6 +70,11 @@ chaquopy {
 }
 
 dependencies {
+    // onnxruntime-android-qnn 1.22.0（含 QNNExecutionProvider）
+    // 原生库直接放在 jniLibs（libonnxruntime.so / libonnxruntime4j_jni.so），
+    // 这里只引 Java 绑定，避免与 aar 内同名 .so 冲突。
+    implementation(files("libs/onnxruntime-qnn-1.22.0.jar"))
+
     // Compose 运行时(Compose Multiplatform 的 androidx 映射,由 Miuix 传递依赖带入,
     // 这里显式声明 android 平台变体)
     implementation("androidx.activity:activity-compose:1.9.3")
@@ -93,7 +85,6 @@ dependencies {
     implementation("androidx.navigationevent:navigationevent-compose:1.1.2")
 
     // Miuix(HyperOS 风格组件库,Apache-2.0)
-    // 0.9.3 = Compose 1.11,需 compileSdk 37 + AGP 8.9.1+;0.9.4 需 AGP 9.1+(Chaquopy 17 上限内选 0.9.3)
     implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.3")
     implementation("top.yukonga.miuix.kmp:miuix-preference-android:0.9.3")
     implementation("top.yukonga.miuix.kmp:miuix-icons-android:0.9.3")

@@ -20,6 +20,13 @@ class RvcCore(applicationContext: Context) {
 
     private val ctx = applicationContext.applicationContext
 
+    companion object {
+        /** 音色索引默认强度。实测（动态 ContentVec 整段口径，gamma/EQ 开）：
+         *  0→0.8507 / 0.20→0.8870(最优) / 0.35→0.8854 / 0.50→0.8829 / 0.75 更差。
+         *  4 万帧子集索引密度只有原始 23%，P9 官方的 0.75 在本机过冲。 */
+        const val DEFAULT_INDEX_RATE = 0.2f
+    }
+
     val prefs = ctx.getSharedPreferences("rvc_prefs", Context.MODE_PRIVATE)
     val filesDir: File get() = ctx.filesDir
 
@@ -107,12 +114,24 @@ class RvcCore(applicationContext: Context) {
     /** 创建流式会话(测延迟/实时链路)。 */
     fun pyStreamCreate(
         profile: Boolean, key: Int, rms: Float, idx: Float, prot: Float,
-        block: Int, nb: Int,
+        block: Int, nb: Int, roleDir: String? = RoleManager.currentRoleDir(filesDir, prefs),
     ) {
         ensurePy()
         py().callAttr("stream_create", nativeLibDir(), filesDir.absolutePath,
             uid(), profile, key, rms, idx, prot, block, nb,
-            RoleManager.currentRoleDir(filesDir, prefs), RoleManager.effectiveSoc())
+            roleDir, RoleManager.effectiveSoc())
+    }
+
+    /** App 内录音试听：48k fp32 输入块 → 40k fp32 输出块。 */
+    fun pyStreamPush(audioBytes: ByteArray): ByteArray {
+        ensurePy()
+        return py().callAttr("stream_push", audioBytes).toJava(ByteArray::class.java)
+    }
+
+    /** 停止试听时释放 Python 侧流状态；不触碰系统音频或 HAL。 */
+    fun pyStreamStop() {
+        if (!Python.isStarted()) return
+        py().callAttr("stream_reset")
     }
 
     /** 测稳态 T_proc,返回毫秒。 */
@@ -121,122 +140,81 @@ class RvcCore(applicationContext: Context) {
         return py().callAttr("stream_measure_latency", 4).toDouble()
     }
 
-    // ---------------- root / 系统工具 ----------------
+    // ---------------- ONNX 角色后端（无需 QNN context binary） ----------------
 
-    /* KernelSU 的 su 在 /data/adb/ksu/bin/su(不在 PATH);Magisk 的 su 在 PATH。
-     * 依次尝试,谁能启动就用谁。 */
-    fun runSu(cmd: String): Pair<Int, String> {
-        val candidates = listOf(
-            "su",
-            "/data/adb/ksu/bin/su",
-            "/system/bin/su",
-            "/system/xbin/su",
-            "/sbin/su"
+    private fun pyOnnx() = Python.getInstance().getModule("onnx_role")
+
+    /** ONNX 角色模型目录（外部存储 /models/胡桃）。 */
+    fun onnxModelDir(): File? = OrtQnnProbe.findModelDir(filesDir)
+
+    /** 创建 ONNX 角色流（hubert/rmvpe 走 HTP，gen 走 ORT）。
+     *  indexRate：音色索引强度，实测最优 0.2（见 onnx_role.py 注释）。 */
+    fun pyOnnxCreate(
+        useQnn: Boolean = true,
+        pitch: Float = 0f,
+        rmsMix: Float = 0.75f,
+        indexRate: Float = DEFAULT_INDEX_RATE,
+    ) {
+        ensurePy()
+        val dir = onnxModelDir() ?: throw RuntimeException("未找到 hutao.onnx（/sdcard/models/胡桃）")
+        pyOnnx().callAttr("create", dir.absolutePath, nativeLibDir(), useQnn, 4, pitch, rmsMix,
+            filesDir.absolutePath, RoleManager.effectiveSoc(),
+            true, true, true, indexRate)
+    }
+
+    /** 48k fp32 输入块 → 40k fp32 输出块（可能为空）。 */
+    fun pyOnnxPush(audioBytes: ByteArray): ByteArray {
+        ensurePy()
+        return try {
+            pyOnnx().callAttr("push", audioBytes).toJava(ByteArray::class.java)
+        } catch (t: Throwable) {
+            // Chaquopy 只给一行消息，把完整堆栈也写进 py 日志方便定位
+            runCatching {
+                pyOnnx().callAttr("log_traceback", t.toString())
+            }
+            throw t
+        }
+    }
+
+    fun pyOnnxFlush(): ByteArray {
+        ensurePy()
+        return pyOnnx().callAttr("flush").toJava(ByteArray::class.java)
+    }
+
+    fun pyOnnxReset() {
+        if (!Python.isStarted()) return
+        pyOnnx().callAttr("reset")
+    }
+
+    fun pyOnnxInfo(): String {
+        ensurePy()
+        return pyOnnx().callAttr("info").toString()
+    }
+
+    // App 内预览不包含 root、HAL、Magisk、重启或系统分区操作。
+
+    /** RNNoise 轻降噪开关（prefs），默认关。 */
+    fun rnNoiseEnabled(): Boolean = prefs.getBoolean("rnnoise_enabled", false)
+
+    /** 机架 JSON：从 prefs 组装（机架关闭返回 null）。 */
+    fun rackJsonSafe(): String? {
+        if (!prefs.getBoolean("rack_enabled", false)) return null
+        val p = EchidnaRack.Params(
+            gateOn = prefs.getBoolean("rack_gate_on", false),
+            gateThresholdDb = prefs.getFloat("rack_gate_th", -50f),
+            eqOn = prefs.getBoolean("rack_eq_on", false) || prefs.getBoolean("rack_hpf_on", true),
+            eqGains = listOf(
+                prefs.getFloat("rack_eq0", 0f), prefs.getFloat("rack_eq1", 0f),
+                prefs.getFloat("rack_eq2", 0f), prefs.getFloat("rack_eq3", 0f),
+                prefs.getFloat("rack_eq4", 0f)),
+            compOn = prefs.getBoolean("rack_comp_on", false),
+            compThresholdDb = prefs.getFloat("rack_comp_th", -24f),
+            compRatio = prefs.getFloat("rack_comp_ratio", 3f),
+            compMakeupDb = prefs.getFloat("rack_comp_makeup", 3f),
+            highpassOn = prefs.getBoolean("rack_hpf_on", true),
+            highpassHz = prefs.getFloat("rack_hpf_hz", 80f),
         )
-        for (su in candidates) {
-            try {
-                val p = ProcessBuilder(su, "-c", cmd).redirectErrorStream(true).start()
-                val out = p.inputStream.bufferedReader().readText()
-                val rc = p.waitFor()
-                return rc to out
-            } catch (t: Throwable) {
-                // 这个 su 不存在/不可执行,试下一个
-            }
-        }
-        return -1 to ""
-    }
-
-    fun hasRoot(): Boolean {
-        val (rc, out) = runSu("id")
-        return rc == 0 && out.contains("uid=0")
-    }
-
-    /* 音频 HAL 方案探测:
-     * AIDL   = 第3代,不加载 audio.primary.*.so,老 wrapper 无效(K80 这种)
-     * HIDL   = 第2代,仍会加载 audio.primary.*.so,wrapper 有效
-     * LEGACY = 第1代,直接加载 audio.primary.*.so,wrapper 有效
-     * UNKNOWN = 探测不到,保守按不支持处理
-     */
-    fun detectHalScheme(): String {
-        val script = """
-            if service list 2>/dev/null | grep -q "android.hardware.audio.core.IModule"; then echo AIDL; exit 0; fi
-            if ls /vendor/lib64/android.hardware.audio.core-*-ndk.so /vendor/lib/android.hardware.audio.core-*-ndk.so 2>/dev/null | head -1 | grep -q .; then echo AIDL; exit 0; fi
-            if ls /vendor/bin/hw/audiohalservice* /vendor/bin/hw/android.hardware.audio.service 2>/dev/null | head -1 | grep -q .; then echo AIDL; exit 0; fi
-            if service list 2>/dev/null | grep -q "android.hardware.audio@"; then echo HIDL; exit 0; fi
-            if grep -l "audio.primary" /proc/[0-9]*/maps 2>/dev/null | head -1 | grep -q .; then echo LEGACY; exit 0; fi
-            if ls /vendor/lib64/hw/audio.primary.*.so /vendor/lib/hw/audio.primary.*.so 2>/dev/null | grep -v 'audio.primary.default.so' | head -1 | grep -q .; then echo LEGACY; exit 0; fi
-            echo UNKNOWN
-        """.trimIndent()
-        val (rc, out) = runSu(script)
-        if (rc != 0) return "UNKNOWN"
-        val line = out.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: "UNKNOWN"
-        return if (line in setOf("AIDL", "HIDL", "LEGACY", "UNKNOWN")) line else "UNKNOWN"
-    }
-
-    /** 读取 CPU/DSP/GPU/电池温度(测延迟时判断热降频)。温度默认毫摄氏度,统一 /1000。 */
-    fun readThermalSummary(): String {
-        val cmd = "for z in /sys/class/thermal/thermal_zone*; do " +
-            "t=\$(cat \$z/temp 2>/dev/null); n=\$(cat \$z/type 2>/dev/null); " +
-            "echo \"\$n:\$t\"; done"
-        val (rc, out) = runSu(cmd)
-        if (rc != 0 || out.isBlank()) return "温度读取失败"
-        var cpu = -1.0
-        var nsp = -1.0
-        var gpu = -1.0
-        var bat = -1.0
-        for (line in out.lineSequence()) {
-            val idx = line.indexOf(':')
-            if (idx <= 0) continue
-            val name = line.substring(0, idx).trim()
-            val v = line.substring(idx + 1).trim().toDoubleOrNull() ?: continue
-            val c = v / 1000.0
-            when {
-                name.startsWith("cpu") -> if (c > cpu) cpu = c
-                name.startsWith("nsp") -> if (c > nsp) nsp = c
-                name.startsWith("gpu") -> if (c > gpu) gpu = c
-                name == "battery" -> bat = c
-            }
-        }
-        val sb = StringBuilder()
-        if (cpu >= 0) sb.append("CPU=").append("%.1f".format(cpu)).append("°C ")
-        if (nsp >= 0) sb.append("DSP=").append("%.1f".format(nsp)).append("°C ")
-        if (gpu >= 0) sb.append("GPU=").append("%.1f".format(gpu)).append("°C ")
-        if (bat >= 0) sb.append("电池=").append("%.1f".format(bat)).append("°C")
-        return sb.toString().trim().ifBlank { "温度读取失败" }
-    }
-
-    /** 已装 HAL 模块版本(Magisk 模块 module.prop)。 */
-    fun moduleInstalledVersion(): String? {
-        val (rc, out) = runSu("grep '^version=' /data/adb/modules/rvc_virtual_mic_hal/module.prop 2>/dev/null")
-        if (rc != 0) return null
-        return out.trim().removePrefix("version=").ifBlank { null }
-    }
-
-    /** 解出 APK 内置的 rvc_module.zip 到外部目录。 */
-    fun copyBundledModuleZip(): File? {
-        return try {
-            val dir = ctx.getExternalFilesDir(null) ?: ctx.filesDir
-            val f = File(dir, "rvc_module.zip")
-            ctx.assets.open("rvc_module.zip").use { input ->
-                f.outputStream().use { output -> input.copyTo(output) }
-            }
-            f
-        } catch (t: Throwable) {
-            null
-        }
-    }
-
-    /* 轻量检测 HAL 模块是否生效:ro.hardware.audio.primary 应为 rvc。
-     * 无需 root,读系统属性即可。 */
-    fun isHalModuleActive(): Boolean {
-        return try {
-            val p = ProcessBuilder("getprop", "ro.hardware.audio.primary").start()
-            val s = p.inputStream.bufferedReader().readText().trim().lowercase()
-            p.waitFor()
-            s.contains("rvc")
-        } catch (t: Throwable) {
-            false
-        }
+        return p.toJson()
     }
 
     // ---------------- 纯工具 ----------------

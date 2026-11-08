@@ -84,9 +84,9 @@ fun DebugScreen(
                 Row(modifier = Modifier.fillMaxWidth()) {
                     ActionButton("设备检测", { vm.runDeviceCheckDebug() }, Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
-                    ActionButton("3模型全检", { vm.runAllModels() }, Modifier.weight(1f))
+                    ActionButton("QNN探针", { vm.runQnnProbe() }, Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
-                    ActionButton("全链路", { vm.runFullChain() }, Modifier.weight(1f))
+                    ActionButton("3模型全检", { vm.runAllModels() }, Modifier.weight(1f))
                 }
             }
             item(key = "action-row2") {
@@ -105,6 +105,15 @@ fun DebugScreen(
                     ActionButton("实时", { vm.runLive() }, Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
                     ActionButton("测延迟", { vm.runLatencyTest() }, Modifier.weight(1f))
+                }
+            }
+            item(key = "action-row4") {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    ActionButton("全链路", { vm.runFullChain() }, Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.weight(1f))
                 }
             }
 
