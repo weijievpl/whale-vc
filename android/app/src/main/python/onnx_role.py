@@ -616,6 +616,9 @@ class OnnxRole:
         self.p_index = files_dir or model_dir
         self.basis = _mel_basis()
         self.t_hub = self.t_f0 = self.t_gen = 0.0
+        # 【v0.3.4】gen 段细分为 CPU 侧 SineGen 与 HTP 侧 fromhar（累计值）
+        self.t_sgen = 0.0
+        self.t_fromhar = 0.0
         # 跨块 f0 历史（供 uv_interp 用）：保留上一块最后 2*T 帧，
         # 保证跨块静音段能被完整插值，而不是两块各自插成不同常数。
         self._f0_hist = np.zeros(0, np.float32)
@@ -1283,6 +1286,11 @@ class OnnxRole:
                                   (16 * spf_out)))).astype(np.float32)
         gen = self.s_gen
         self.t_gen += 0.0
+        # 【v0.3.4】分离计时：gen 段里其实混了两件事 ——
+        #   ① sgen (ORT/CPU)  ② fromhar (QNN/HTP)
+        # B 系列实测 fromhar 单独只有 19~22ms，但状态栏一直报 gen=122ms。
+        # 不分开计时就会误判成"HTP 慢"，实际很可能是 CPU 侧 SineGen 在吃时间。
+        # 与 t_gen 一样是**累计值**，由 info() 除以块数得均值。
         for wi in range(n_win):
             s = starts[wi]
             e = s + WIN                             # 恒为完整 64 帧，无 pad
@@ -1293,13 +1301,17 @@ class OnnxRole:
             _coarse = _f0_to_coarse(fs)
             fs_c = _coarse[None, :]
             if self.gen_htp:
-                # ① CPU: SineGen -> har_pre（几毫秒）
+                # ① CPU: SineGen -> har_pre
+                #    【v0.3.4】单独计时：这一层是 ORT/CPU，不是 HTP。
+                #    历史误判：gen=122ms 被当成"HTP 慢 5 倍"，实际可能是这里。
+                _t_sg = time.time()
                 #    ORT 侧名字保持 ONNX 原名（斜杠形式）
                 _SGEN_OUT = "/dec/m_source/l_sin_gen/Add_3_output_0"
                 _sg = self.s_sgen.run({
                     "nsff0": fs.astype(np.float32)[None, :],
                     "noise_breath": _NOISE_BREATH,
                 })
+                self.t_sgen += time.time() - _t_sg
                 if _SGEN_OUT in _sg:
                     hp = _sg[_SGEN_OUT]
                 else:
@@ -1365,7 +1377,10 @@ class OnnxRole:
                 }
                 if "sid" in _nm:
                     _feed[_nm["sid"]] = np.array([0], np.int32)
+                # 【v0.3.4】单独计时 fromhar（真正的 HTP 段）
+                _t_fh = time.time()
                 out = gs.run(_feed)
+                self.t_fromhar += time.time() - _t_fh
                 audio = np.asarray(out["audio"], np.float32).reshape(-1)[:WIN * spf_out]
             else:
                 # 【v0.1.7】累计 ORT 回落次数；超过 5 次落盘一次警告，
@@ -1903,8 +1918,14 @@ def info():
     if _ROLE is None:
         return "onnx_role: 未创建"
     n = max(1, _ROLE.n_blk)
+    # 【v0.3.4】gen 拆成 sgen(CPU) + fromhar(HTP) 两段输出。
+    # 目的：状态栏一直报 gen=122ms，而 HTP 基线是 19~22ms。不拆开就无法判断
+    # 是"HTP 慢"还是"CPU 侧 SineGen 慢"，会一直修错地方。
+    _tsg = getattr(_ROLE, 't_sgen', 0.0) * 1000 / n
+    _tfh = getattr(_ROLE, 't_fromhar', 0.0) * 1000 / n
     return ("onnx_role: mode=%s init=%.2fs pitch=%.1f rms_mix=%.2f 块数=%d 丢帧=%d "
-            "每块 hub=%.0f f0=%.0f gen=%.0f 合计=%.0fms") % (
+            "每块 hub=%.0f f0=%.0f gen=%.0f(sgen=%.0f+htp=%.0f) 合计=%.0fms") % (
         _ROLE.mode, _ROLE.init_s, _ROLE.pitch, _ROLE.rms_mix, _ROLE.n_blk, _DROPPED,
         _ROLE.t_hub * 1000 / n, _ROLE.t_f0 * 1000 / n, _ROLE.t_gen * 1000 / n,
+        _tsg, _tfh,
         (_ROLE.t_hub + _ROLE.t_f0 + _ROLE.t_gen) * 1000 / n)
