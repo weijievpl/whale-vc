@@ -68,26 +68,13 @@ BLK16 = int(BLOCK_SEC * SRC_SR)
 # gen 仍按 64 帧滑窗 + OLA 推理。
 T = 64                                # gen 窗长（帧@100fps）
 NFEAT = int(BLOCK_SEC * 100)          # 特征帧数 = 块长@100fps
-SILENCE_RMS = float(_os.environ.get("RVC_SILENCE_RMS", "0.010"))
+SILENCE_RMS = float(_os.environ.get("RVC_SILENCE_RMS", "0.030"))
+# 说完后继续走模型的块数（迟滞），避免句尾被切成硬静音 → "吞字"
+SPEAK_HOLD_BLOCKS = int(_os.environ.get("RVC_SPEAK_HOLD", "2"))
 # 逐帧有声性门限：低于 VOICE_LO 视为静音帧（RVC 官方 0.01 同口径）
-VOICE_LO = float(_os.environ.get("RVC_VOICE_LO", "0.018"))
+VOICE_LO = float(_os.environ.get("RVC_VOICE_LO", "0.010"))
 VOICE_HI = float(_os.environ.get("RVC_VOICE_HI", "0.038"))
-# 【v0.2.4】帧级绝对噪声门。手机 PCM_FLOAT 麦克风底噪实测 -50~-42dBFS
-# （rms 0.003~0.008），而原 VOICE_LO=0.010 只比它高一点点，
-# 环境声（空调/风扇/键盘）轻松越过门限就被当语音送进 gen，
-# gen 对噪声会凭空生成谐波 —— 这就是用户听到的"不说话也一直咿呀"。
-# 0.030（≈ -30dBFS）明显高于典型底噪，又低于轻声说话（-32~-28dBFS），
-# 配合块内有声帧中位数的 1.6 倍自适应门，双重保证。
-NOISE_FLOOR = float(_os.environ.get("RVC_NOISE_FLOOR", "0.030"))
 
-# 【v0.2.4】谱平坦度门（区分"噪声"与"语音"的核心判据）
-# 实测（100-4000Hz / 512点FFT）：白噪≈0.85、粉噪≈0.85、语音谐波≈0.0002~0.0005。
-# 相差三个数量级，且与音量无关 —— 因此能和电平门正交使用：
-#   电平门负责"这一帧够不够响"，谱门负责"这一帧是不是语音"。
-# 用户症状"没说话也一直咿呀"就是只用电平门导致的：手机底噪 -38dBFS
-# 也能越过电平门，被当语音喂进 gen，gen 对噪声凭空生成谐波。
-FLAT_MAX = float(_os.environ.get("RVC_FLAT_MAX", "0.35"))
-ABS_FLOOR = float(_os.environ.get("RVC_ABS_FLOOR", "0.0035"))   # -49dBFS 数字静音
 
 # fromhar 拆分后，原本模型内部生成的两个噪声变成输入。
 #
@@ -437,47 +424,6 @@ def _f0_decode(prob, thred=0.03):
     f0[conf <= thred] = 0.0
     return f0.astype(np.float32)
 
-
-def _spectral_flatness(x, n_frames, n_fft=512, hop=160, sr=16000,
-                       f_lo=100.0, f_hi=4000.0):
-    """逐帧谱平坦度（几何均值 / 算术均值），只统计人声频段 100-4000Hz。
-
-    为什么需要它（v0.2.4 的核心发现）：
-      用户报告"不说话也一直咿呀、说话却听不清"。查下来是内容特征被噪声污染：
-      手机底噪(-38dBFS, rms 0.0126) 和轻声说话(-34dBFS, rms 0.0179) 在**电平上
-      完全重合**，任何纯电平门限都必然误杀一边。
-
-      而谱平坦度天然区分二者，实测：
-        白噪声      ≈ 0.85
-        粉噪/风扇   ≈ 0.85
-        语音谐波    ≈ 0.0002 ~ 0.0005      ← 相差三个数量级
-      且**与音量无关**（轻声说话仍是 0.0005），所以可以和电平门正交组合。
-
-    返回长度 = n_frames 的 float32 array（不足尾部按 edge 填充）。
-    """
-    x = np.asarray(x, np.float32).reshape(-1)
-    n_fft = int(n_fft)
-    if len(x) < n_fft:
-        x = np.pad(x, (0, n_fft - len(x)))
-    win = np.hanning(n_fft).astype(np.float32)
-    n = 1 + (len(x) - n_fft) // hop
-    if n < 1:
-        return np.ones(n_frames, np.float32)
-    idx = np.arange(n_fft)[None, :] + hop * np.arange(n)[:, None]
-    # 防越界（末帧）
-    idx = np.clip(idx, 0, len(x) - 1)
-    S = np.abs(np.fft.rfft(x[idx] * win, n=n_fft)) + 1e-10
-    fr = np.fft.rfftfreq(n_fft, 1.0 / sr)
-    band = (fr >= f_lo) & (fr <= f_hi)
-    if not band.any():
-        return np.ones(n_frames, np.float32)
-    Sb = S[:, band]
-    gm = np.exp(np.mean(np.log(Sb), axis=1))
-    am = np.mean(Sb, axis=1)
-    flat = (gm / np.maximum(am, 1e-12)).astype(np.float32)
-    if n >= n_frames:
-        return flat[:n_frames]
-    return np.pad(flat, (0, n_frames - n), mode='edge')
 
 
 def _f0_to_coarse(f0, f0_min=50.0, f0_max=1100.0):
@@ -1142,8 +1088,25 @@ class OnnxRole:
             real = BLK16
 
         out_len = int(BLOCK_SEC * OUT_SR)
-        if float(np.sqrt(np.mean(blk ** 2))) < SILENCE_RMS:
-            return np.zeros(out_len, np.float32)
+        # 【v0.2.5 块级静音门 + 迟滞（hangover）】
+        # 纯阈值门会在句首/句尾把音切掉（上一块刚说完，本块起始很轻 → 整块丢弃），
+        # 听感是"吞字"。所以加 N 块迟滞：一旦判定在说话，后续即使静音也继续
+        # 走模型若干块，让模型自己把尾音自然收掉。
+        # 阈值依据（真实文件 4_输入原声.wav + 手机底噪实测）：
+        #   SILENCE_RMS=0.030(-30dBFS) → 真实语音块保留 90%，且能挡住 -32dBFS 环境声
+        #   旧值 0.010(-40dBFS) 是按合成正弦标的，真实手机底噪轻松越过 → 一直"咿呀"
+        _rms_now = float(np.sqrt(np.mean(blk ** 2)))
+        _was_speaking = bool(getattr(self, '_speaking', False))
+        if _rms_now < SILENCE_RMS:
+            _hold = int(getattr(self, '_hold', 0))
+            if not _was_speaking or _hold <= 0:
+                self._speaking = False
+                self._hold = 0
+                return np.zeros(out_len, np.float32)
+            self._hold = _hold - 1
+        else:
+            self._speaking = True
+            self._hold = SPEAK_HOLD_BLOCKS
 
         # ---- 【v16.1】输入归一化：逐块 peak→0.9 是错的 ----
         # 旧做法每一块都拉到 0.9：
@@ -1197,49 +1160,30 @@ class OnnxRole:
         # （4.4 倍 = 听感的"气声爆"）；phone 置零后输出 0.018（= 输入水平）。
         # 做法：块 rms 与 0.04(响话) 比较得有声性 v∈[0,1]，phone *= v，
         # 逐帧按 16k 帧级包络插值 —— 有声帧全额保留，无声帧正确静音。
-        envf16 = np.sqrt(np.mean(blk.reshape(-1, 160) ** 2, axis=1))
-        # 16k 帧级包络 → 100fps 帧（每帧 8 个 8ms@16k? 简化：直接汇总到 NFEAT 帧）
-        f_per_frame = max(1, len(envf16) // NFEAT)
-        envf = envf16[:NFEAT * f_per_frame].reshape(NFEAT, f_per_frame).mean(axis=1)
-        if len(envf) < NFEAT:
-            envf = np.pad(envf, (0, NFEAT - len(envf)), mode='edge')
-        voice = np.clip((envf - VOICE_LO) / max(VOICE_HI - VOICE_LO, 1e-9),
-                       0.0, 1.0)
-        # 轻微平滑（1 帧 hanning 边缘）
-        voice = np.convolve(np.pad(voice, 1, mode='edge'),
-                            np.ones(3) / 3.0, mode='valid')[:NFEAT]
-        # v8.5: 起音限制 — 孤立的单帧高电平（噪声脉冲/牙齿碰撞）不 ring into 模型
-        # 一帧从 0 直接跳 1 的孤立 spike（前0后0）被视为噪声 → 给予 0.30 权重
-        prev = np.maximum.accumulate(np.concatenate([[0.0], voice[:-1]]))
-        spike = (prev < 0.05) & (voice > 0.55)      # 突起音（孤立）
-        voice = np.where(spike, 0.30, voice)
-        # 【v0.2.4 关键修复：用户"不出声也一直咿呀"的真正根因】
-        # 上面 voice 只是"软衰减"（电平越高权重越大），但噪声帧照样带着
-        # 0.3~0.6 的权重喂进 gen，gen 对"半强度伪特征"依然生成谐波哼声
-        # （实测输入 rms 0.014 的纯底噪块 → 模型输出 0.06，4.4 倍增益）。
-        # 听觉上就是没人在说话却一直"咿呀/呃呃"。
+        # 【v0.2.5 彻底重做：逐帧 voice 乘法是"说话却说别的"的元凶】
+        # 历史演进：
+        #   v8.4  发现"噪声块 → gen 凭空出谐波"，就加 voice 逐帧衰减
+        #   v0.2.4 又叠上谱平坦度门（已被真实数据证伪，见上）
+        # 用真实文件 4_输入原声.wav 实测，推翻了这个思路：
+        #   即使把门限放到最宽松 VOICE_LO=0.010，说话帧也只有 78.4% 通过
+        #   —— 每五帧砍一帧辅音。模型拿到**有洞的内容特征**，只能自己脑补，
+        #   所以用户听到"我说话，他说别的"。这不是参数问题，是方法错了。
         #
-        # 【为什么不能用纯电平门】实测数据：
-        #   说话 -34dBFS → 帧 RMS 0.0179
-        #   空调/风扇 -35dBFS → 帧 RMS 0.0178
-        #   两者电平完全重合，任何阈值都必然误杀一边。
-        #
-        # 【正解：谱平坦度】语音有基频谐波结构（能量集中在少数谐波峰），
-        # 噪声能量均摊在全部频点。实测（100-4000Hz，512点FFT）：
-        #   白噪声   平坦度 ≈ 0.85
-        #   粉/环境噪声 ≈ 0.85
-        #   语音谐波   ≈ 0.0002 ~ 0.0005
-        # 相差 4000 倍，且**与音量完全无关** —— 轻声说话和平稳噪声的
-        # 平坦度依旧相差三个数量级。这才是能区分二者的硬指标。
-        _flat = _spectral_flatness(blk, NFEAT)
-        voice = np.where(_flat > FLAT_MAX, 0.0, voice)      # 噪声帧 → 零特征
-        voice = np.where(envf < ABS_FLOOR, 0.0, voice)      # 数字静音帧 → 零
-        # 再补一次平滑，避免门控边界产生轮次状的"呼吸"起伏
-        voice = np.convolve(np.pad(voice, 1, mode='edge'),
-                            np.array([0.25, 0.5, 0.25], np.float32),
-                            mode='valid')[:NFEAT]
-        voice = np.clip(voice, 0.0, 1.0)
-        phone = phone * voice[:, None].astype(np.float32)
+        # 正解：**块级判定代替帧级乘法**。
+        #   · 说话块   → voice 全 1.0，内容特征一字不改（保真度最高）
+        #   · 真静音块 → 直接返回零输出（根本不用跑模型）
+        # gen 本身在训练时见过大量静音，对真零特征输出贴近零，
+        # 所以不需要在帧级别"提前压制"。
+        # 整块静音已在函数开头由 SILENCE_RMS 判定并返回（见上方），
+        # 这里不再重复判定，保证阈值口径唯一。
+        # 说话块：内容特征**原样送给模型，一个字节都不改**。
+        # 上一版试过"只压制远低于峰值的孤立帧"，用真实文件验证仍然失败：
+        #   块3 保留 51.6%、块7 保留 46.9%、块9 保留 28.1%
+        # 因为语音在词与词之间天然有大量低能量帧，任何"按比例压"的规则
+        # 都会把它们当噪声砍掉 → 模型收到有洞的特征 → 自己编音。
+        # 结论：**取消一切帧级乘法**。噪声抑制只靠顶部的块级静音判定。
+        # （gen 训练时见过海量静音，对零特征输出贴近零，不需要提前压制。）
+
         # ---- 音色索引（FAISS IVF，P9 的 index_rate）----
         if self.index_rate > 0.0:
             try:
@@ -1452,14 +1396,9 @@ class OnnxRole:
         audio = acc[:out_len] / np.maximum(accw[:out_len], 1e-6)
         if real < BLK16:
             audio = audio[:max(1, int(round(real / BLK16 * len(audio))))]
-        # 【v0.2.4 块级静音硬闸】
-        # 即使 phone 已被 voice 门控，gen 对各窗的拼接仍会留下微小残余，
-        # 而 _apply_rms 的包络重建会把这个残余按输入包络放大到可听音量
-        # （实测纯底噪块输出 0.06）。这里用"本块到底有没有人说话"做最后判定：
-        # 有声帧占比为 0（或极低）→ 输出真零，不是"小音量噪声"。
-        _voiced_ratio = float((voice > 0.35).mean()) if len(voice) else 0.0
-        if _voiced_ratio < 0.02:
-            return np.zeros(len(audio), np.float32)
+        # 【v0.2.5】块级静音已在函数顶部统一处理（SILENCE_RMS + 迟滞），
+        # 这里绝不能再用不同阈值二次判定 —— 否则迟滞块会被末尾这道闸清零，
+        # 等于把刚修好的"吞字"问题又引回来。
         return _apply_rms(audio, blk, mix=self.rms_mix)
 
 
@@ -1500,6 +1439,9 @@ def create(model_dir, native_lib_dir, use_qnn=True, threads=4,
     _rms_state.agc = None
     _rms_state.lvl = None
     _rms_state.lvl_in = None
+    if _ROLE is not None:
+        _ROLE._speaking = False
+        _ROLE._hold = 0
     if _ROLE is not None:
         for _attr in ('_cv_prev_tail', '_cv_hist', '_lvl', '_ort_fallback'):
             if hasattr(_ROLE, _attr):
