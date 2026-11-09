@@ -58,10 +58,18 @@ Java_com_rvc_app_RNNoiseDenoiser_nativeProcess(JNIEnv *env, jobject thiz,
     jfloat *out = (*env)->GetFloatArrayElements(env, jout, NULL);
     int produced = 0;
     for (int i = 0; i < len; i++) {
-        c->inbuf[c->inlen++] = in[i];
+        /* 【v0.3.3 关键修复：RNNoise 的量程契约是 int16（±32768），不是 float -1~1】
+         * 官方 rnnoise_process_frame 的注释明确写：
+         *   "The input and output MUST be in the 16-bit range"
+         * 如果直接喂 -1~1 的归一化 float，RNNoise 内部的
+         * pitch/VAD 网络会把它们当成"几乎静音的极小信号"，
+         * 然后按 int16 量程去重建输出 —— 结果被放大几百倍。
+         * 真机实测 pk 恰好收敛到 128.0，正是这类量程错配的典型特征。
+         * 修法：进来先 ×32768，出去再 ÷32768，与官方约定一致。 */
+        c->inbuf[c->inlen++] = in[i] * 32768.0f;
         if (c->inlen == FRAME) {
             rnnoise_process_frame(c->st, c->inbuf, c->inbuf);
-            memcpy(out + produced, c->inbuf, FRAME * sizeof(float));
+            for (int k = 0; k < FRAME; k++) out[produced + k] = c->inbuf[k] / 32768.0f;
             produced += FRAME;
             c->inlen = 0;
         }

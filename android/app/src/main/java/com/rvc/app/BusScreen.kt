@@ -264,7 +264,11 @@ fun BusScreen(
                             modifier = Modifier.padding(top = 4.dp),
                         )
                     }
-                    Text(if (rackEnabled) "开" else "关", fontSize = 12.sp)
+                    Text(
+                        if (rackEnabled) "开" else "关",
+                        fontSize = 12.sp,
+                        color = UiPalette.onOff(rackEnabled),
+                    )
                 }
             }
         }
@@ -293,7 +297,7 @@ fun BusScreen(
 
         item(key = "foot") {
             Text(
-                text = "本机 root：${guard?.rootType ?: "检测中"} · 变声在本机完成，不上传云端",
+                text = "变声全程在本机完成，音频不上传云端",
                 fontSize = 11.sp,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
             )

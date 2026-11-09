@@ -28,10 +28,28 @@ class RNNoiseDenoiser {
         return nativePtr != 0L
     }
 
-    /** 原地降噪：in 48kHz mono float，输出写入 out（需 ≥ frameSize 对齐缓冲）。返回产出样本数。 */
+    /**
+     * 原地降噪：in 48kHz mono float，输出写入 out（需 ≥ frameSize 对齐缓冲）。
+     *
+     * 【v0.3.3 关键修复：RNNoise 的量程契约是 int16（±32768），不是 float -1~1】
+     * 官方 rnnoise_process_frame 的接口说明明确要求输入/输出都在 16-bit 量程。
+     * 之前直接喂 -1~1 的归一化 float → RNNoise 把它们当"极小信号"，
+     * 内部按 int16 量程重建 → 放大几百倍，输出 pk 恰好被压到 128.0。
+     * 真机日志：[gain] 收到 x48 rms=36~51 pk=128.0 就是这么来的。
+     *
+     * 修法：进来 ×32768 再喂 native，出来 ÷32768 还原成 float 量程。
+     * （native 层已编译进预置 .so，只能在这一侧做换算，等效。）
+     */
     fun process(input: FloatArray, out: FloatArray): Int {
         if (nativePtr == 0L) return -1
-        return nativeProcess(input, input.size, out)
+        // ① 升到 int16 量程
+        for (i in input.indices) input[i] = input[i] * 32768f
+        val n = nativeProcess(input, input.size, out)
+        // ② 还原成 float 量程（native 写出的也是 int16 量程）
+        if (n > 0) {
+            for (i in 0 until n) out[i] = out[i] / 32768f
+        }
+        return n
     }
 
     fun reset() {

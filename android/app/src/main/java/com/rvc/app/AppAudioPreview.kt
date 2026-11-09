@@ -151,6 +151,9 @@ object AppAudioPreview {
                 player = track
                 val input = FloatArray(INPUT_BLOCK)
                 var gainProbe = 0
+                // 机架自动体检状态（本会话内有效）
+                var rackBadCount = 0
+                var rackBypassed = false
                 // 轻量降噪（RNNoise）：可选，麦克风先降噪再进机架/RVC
                 val useRNNoise = core.rnNoiseEnabled()
                 var rnn: RNNoiseDenoiser? = null
@@ -212,13 +215,42 @@ object AppAudioPreview {
                         }
                     }
                     if (rack != null && nproc > 0) {
-                        if (rack.process(block, rackOut, nproc)) {
+                        // 先记下机架输入峰值（机架会原地写 rackOut，之后 block 就被换掉了）
+                        var preRackPk = 0.0
+                        for (i in 0 until nproc) {
+                            val v = kotlin.math.abs(block[i]).toDouble()
+                            if (v > preRackPk) preRackPk = v
+                        }
+                        if (rackBypassed) {
+                            // 已判定异常 → 本会话直接跳过机架，不再处理
+                        } else if (rack.process(block, rackOut, nproc)) {
                             block = rackOut
                             if (gainProbe < 8) {
                                 var s = 0.0; var pk = 0.0
                                 for (i in 0 until nproc) { val v = rackOut[i]; s += v.toDouble() * v; if (kotlin.math.abs(v) > pk) pk = kotlin.math.abs(v).toDouble() }
                                 core.logToPy("[gain-k] ③ rack n=$nproc rms=${"%.5f".format(kotlin.math.sqrt(s / nproc))} pk=${"%.5f".format(pk)}")
                                 gainProbe++
+                            }
+                            // 【v0.3.3 机架自动体检：把"猜"换成"自愈"】
+                            // 机架是 Kotlin 侧最后一个可能放大信号的环节
+                            // （makeup gain / EQ / 压缩器姿态都会推高电平）。
+                            // 连续 3 块输出峰值 > 输入峰值×2.5 且 >1.0 → 判定异常，
+                            // 立即旁路并落盘原因，不让削波噪声继续进模型。
+                            var outPk = 0.0
+                            for (i in 0 until nproc) {
+                                val v = kotlin.math.abs(rackOut[i]).toDouble()
+                                if (v > outPk) outPk = v
+                            }
+                            if (preRackPk > 1e-4 && outPk > preRackPk * 2.5 && outPk > 1.0) {
+                                rackBadCount++
+                                if (rackBadCount >= 3) {
+                                    rackBypassed = true
+                                    core.logToPy(
+                                        "[rack] 机架增益异常 in_pk=%.3f -> out_pk=%.3f，已自动旁路"
+                                            .format(preRackPk, outPk))
+                                }
+                            } else {
+                                rackBadCount = 0
                             }
                         }
                     } else if (gainProbe < 8) {

@@ -1716,6 +1716,32 @@ def _push_impl(audio_48k):
         x = np.asarray(audio_48k, np.float32).reshape(-1)
     if len(x) == 0:
         return b""
+    # 【v0.3.3 关键修复：输入量程保护（"咿咿呀呀"的直接根因之一）】
+    # 真机实测（rvc_py.log）：
+    #   [gain] 收到 x48 n=3840 rms=36.30072 pk=128.00000
+    #   [gain] 收到 x48 n=3840 rms=51.20746 pk=128.00000
+    # 而 PCM float 的正常范围是 [-1,1]（语音 rms 0.05~0.2）。
+    # rms 36~51 = 放大了 200~500 倍，且 pk 恰好卡在 128.0 —— 说明上游
+    # （AudioRecord/RNNoise/机架 三者之一）已经把它推到严重削波。
+    # 后果：ContentVec 收到的是被削平的方波，特征全毁 → gen 只能凭空编音，
+    # 这就是用户听到的"咿咿呀呀、听不出在说什么"。
+    #
+    # 这里做**量程归一**而不是简单截断：
+    #   峰值超过 1.5 视为"上游给了错误量程"，整块除以峰值回到 ~0.9。
+    # 这不是掩盖问题——它会同时写日志，把真实幅值记下来供定位；
+    # 但它保证即使上游继续出坏数据，模型也不会收到削波信号。
+    _pk_in = float(np.max(np.abs(x))) if len(x) else 0.0
+    if _pk_in > 1.5:
+        _scale = 0.9 / _pk_in
+        x = (x * _scale).astype(np.float32)
+        try:
+            if _ROLE is not None and getattr(_ROLE, '_range_fix', 0) < 6:
+                _ROLE._range_fix = getattr(_ROLE, '_range_fix', 0) + 1
+                _logln("[range] 上游量程异常 pk=%.3f rms=%.3f → 归一 x%.4f"
+                       % (_pk_in, float(np.sqrt(np.mean(x ** 2))) / max(_scale, 1e-9), _scale))
+        except Exception:
+            pass
+
     # 输入侧降噪 + 48k->16k 抗混叠。
     # 旧代码 x[::3] 无滤波抽取：8k~24kHz 全折叠进 0~8k，
     # 实测混叠残留 23.7% 能量、内容保真度只有 0.0831（几乎全毁 = 听不清）。

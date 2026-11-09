@@ -73,21 +73,32 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---------------- 动作 ----------------
 
-    /** 重扫本地已导入角色 + 当前选中。 */
+    /**
+     * 重扫本地已导入角色 + 当前选中。
+     *
+     * 【v0.3.3 流畅度修复】scanRoles 现在会扫 /sdcard/models 与 /sdcard/源码/模型 两个目录
+     * （为了发现磁盘上已有的模型），这是**磁盘 IO**。之前它在主线程跑，
+     * 每次切到模型页都要走一遍目录树 —— 外部存储慢的时候会明显掉帧。
+     * 改成后台线程扫，结果回主线程写 StateFlow。
+     */
     fun refreshRoles() {
-        _roles.value = RoleManager.scanRoles(core.filesDir)
-        val saved = RoleManager.currentRoleId(core.prefs)
-        // 【v0.3.1】首次进入若从未选过模型，自动选中第一个可用的
-        // （之前 _currentRoleId 为 null → 模型页一张卡片都不高亮，
-        //   用户会以为"没有模型"；而引擎其实一直在用兜底路径跑）
-        val pick = when {
-            saved != null && _roles.value.any { it.modelId == saved } -> saved
-            _roles.value.isNotEmpty() -> _roles.value.first().modelId.also {
-                RoleManager.setCurrentRole(core.prefs, it)
+        viewModelScope.launch(Dispatchers.IO) {
+            val list: List<RoleInfo> = runCatching<List<RoleInfo>> {
+                RoleManager.scanRoles(core.filesDir)
+            }.getOrElse { emptyList() }
+            val saved = RoleManager.currentRoleId(core.prefs)
+            val pick = when {
+                saved != null && list.any { it.modelId == saved } -> saved
+                list.isNotEmpty() -> list.first().modelId.also {
+                    RoleManager.setCurrentRole(core.prefs, it)
+                }
+                else -> null
             }
-            else -> null
+            withContext(Dispatchers.Main) {
+                _roles.value = list
+                _currentRoleId.value = pick
+            }
         }
-        _currentRoleId.value = pick
     }
 
     /** 切换当前角色。若桥接运行中:自动停止并提示需重新开启变声(旧 UI 同逻辑)。 */

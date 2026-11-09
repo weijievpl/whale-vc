@@ -1,11 +1,13 @@
 package com.rvc.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -143,7 +145,16 @@ fun VoiceScreen(
                 Card(
                     modifier = Modifier
                         .padding(horizontal = 12.dp)
-                        .padding(bottom = 8.dp),
+                        .padding(bottom = 8.dp)
+                        // 选中态加一圈主色描边：一眼能看出"现在用的是哪个"，
+                        // 不用去读那小字"使用中"。
+                        .then(
+                            if (selected) Modifier.border(
+                                width = 2.dp,
+                                color = UiPalette.Accent,
+                                shape = RoundedCornerShape(16.dp),
+                            ) else Modifier
+                        ),
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
