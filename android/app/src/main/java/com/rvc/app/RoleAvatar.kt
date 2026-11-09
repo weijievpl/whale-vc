@@ -6,18 +6,24 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
 import java.io.File
 
@@ -55,6 +61,37 @@ object RoleAvatar {
         }?.maxByOrNull { it.lastModified() }
     }
 
+    /**
+     * 按目标尺寸采样解码。
+     *
+     * 【v0.3.4 修：主线程解码导致滑动卡顿】
+     * 旧实现直接 BitmapFactory.decodeFile，两个问题：
+     *   ① 解码是重 IO，放在 Composable 的 remember 里 = 主线程解码
+     *   ② 没有 inSampleSize —— 用户丢一张 4000×3000 的图进来，
+     *      会解出 48MB 的 Bitmap，缩到 52dp 显示，纯浪费且可能 OOM
+     * 这里先只读图头拿尺寸，按 2 的幂次降到不小于目标尺寸，再解码。
+     */
+    fun decodeScaled(f: File, targetPx: Int): android.graphics.Bitmap? {
+        return runCatching {
+            val opts = android.graphics.BitmapFactory.Options().apply {
+                inJustDecodeBounds = true
+            }
+            android.graphics.BitmapFactory.decodeFile(f.absolutePath, opts)
+            if (opts.outWidth <= 0 || opts.outHeight <= 0) return@runCatching null
+            var sample = 1
+            var w = opts.outWidth
+            var h = opts.outHeight
+            while (w / 2 >= targetPx && h / 2 >= targetPx) {
+                w /= 2; h /= 2; sample *= 2
+            }
+            val real = android.graphics.BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+            }
+            android.graphics.BitmapFactory.decodeFile(f.absolutePath, real)
+        }.getOrNull()
+    }
+
     /** 由名字算一个稳定的渐变色（同一角色每次打开颜色一致）。 */
     fun gradientOf(name: String): Pair<Color, Color> {
         val palette = listOf(
@@ -79,16 +116,32 @@ fun RoleAvatarView(
     size: Dp = 52.dp,
     corner: Dp = 14.dp,
 ) {
-    val img = remember(dir?.absolutePath, dir?.lastModified()) {
-        runCatching {
-            val f = RoleAvatar.find(dir) ?: return@runCatching null
-            android.graphics.BitmapFactory.decodeFile(f.absolutePath)?.asImageBitmap()
-        }.getOrNull()
+    // 【v0.3.4】文件定位在 remember 里做（只是 stat + listFiles，微秒级），
+    // 真正的解码交给 produceState 在 IO 线程执行 —— 主线程零解码。
+    // key 带上文件修改时间与目标像素：换图或改尺寸都会重新解码。
+    val file = remember(dir?.absolutePath) { RoleAvatar.find(dir) }
+    val targetPx = with(LocalDensity.current) {
+        size.roundToPx().coerceAtLeast(24)
+    }
+    val img by produceState<ImageBitmap?>(
+        initialValue = null,
+        key1 = file?.absolutePath,
+        key2 = file?.lastModified() ?: 0L,
+        key3 = targetPx,
+    ) {
+        if (file == null) {
+            value = null
+            return@produceState
+        }
+        value = withContext(Dispatchers.IO) {
+            RoleAvatar.decodeScaled(file, targetPx)?.asImageBitmap()
+        }
     }
     val shape = RoundedCornerShape(corner)
-    if (img != null) {
+    val bmp = img
+    if (bmp != null) {
         Image(
-            bitmap = img,
+            bitmap = bmp,
             contentDescription = name,
             contentScale = ContentScale.Crop,
             modifier = Modifier.size(size).clip(shape),

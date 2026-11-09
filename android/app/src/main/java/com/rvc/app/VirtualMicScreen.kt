@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +58,10 @@ fun VirtualMicScreen(
     var showTargets by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
 
+    // 【v0.3.4】probeVirtualMic 改成了 suspend（内部 su + dumpsys，几百毫秒），
+    // 回调里的调用必须以协程触发，否则会阻塞主线程。
+    val scope = rememberCoroutineScope()
+
     LaunchedEffect(Unit) {
         vm.refreshGuard()
         snapshot = vm.probeVirtualMic()
@@ -64,71 +70,68 @@ fun VirtualMicScreen(
     LazyColumn(modifier = Modifier.fillMaxSize().padding(contentPadding)) {
         // ---------- 采集源 ----------
         item(key = "cap-title") { SmallTitle(text = "采集源") }
-        item(key = "cap-desc") {
-            Card(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("声音从哪里进来", fontWeight = FontWeight.Medium)
-                    Text(
-                        "默认用系统麦克风。插了 USB 声卡/蓝牙耳麦时，可以在这里固定用哪一个，" +
-                            "避免系统在设备间来回切换导致断音。",
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                }
-            }
-        }
+        // 【v0.3.4 精简】原来"声音从哪里进来"独立占一张卡（标题+两行说明），
+        // 下面紧接一张"当前采集源"选择卡。两张卡讲的是同一件事，
+        // 而说明文字只是给新手的解释 —— 没必要占掉半屏。
+        // 现在合并：说明作为选择卡的第二行小字，信息一点没少，纵向省约 90dp。
         item(key = "cap-pick") {
             Card(
                 modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp),
                 onClick = { showCapture = true },
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("当前采集源", modifier = Modifier.weight(1f))
-                    Text(captureName, fontSize = 12.sp)
-                    Text(" ›", fontSize = 16.sp)
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("当前采集源", modifier = Modifier.weight(1f))
+                        Text(captureName, fontSize = 12.sp, color = UiPalette.Accent)
+                        Text(" ›", fontSize = 16.sp, color = UiPalette.Idle)
+                    }
+                    Text(
+                        "默认用系统麦克风。插了 USB 声卡/蓝牙耳麦时可以固定用哪一个，" +
+                            "避免系统在设备间来回切换导致断音。",
+                        fontSize = 11.sp,
+                        color = UiPalette.Idle,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
                 }
             }
         }
 
         // ---------- 注入源 ----------
         item(key = "inj-title") { SmallTitle(text = "注入目标") }
-        item(key = "inj-desc") {
-            Card(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("谁会听到变声后的声音", fontWeight = FontWeight.Medium)
-                    Text(
-                        "选择要把变声后的声音喂给哪类应用。不同类型的应用调用麦克风的方式不同，" +
-                            "必须对应上才能被识别 —— 这就是为什么会有多个选项。",
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                    Text(
-                        "已默认全开 6 类（普通麦克风 / 语音识别 / 语音通话 / 原始未处理 / " +
-                            "摄像 / 演出录音）。少开一类 = 那一类应用读不到注入，" +
-                            "所以不确定就别关。",
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                }
-            }
-        }
         item(key = "inj-pick") {
             Card(
                 modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp),
                 onClick = { showTargets = true },
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("注入到")
-                        Text(injectName, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("注入到")
+                            Text(
+                                injectName,
+                                fontSize = 12.sp,
+                                color = UiPalette.Accent,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                        Text(" ›", fontSize = 16.sp, color = UiPalette.Idle)
                     }
-                    Text(" ›", fontSize = 16.sp)
+                    // 【v0.3.4 精简】原说明占一张独立卡（两段共 120 字）。
+                    // 合并到这里，只保留解释"为什么有多个选项"的那句关键信息，
+                    // 把"默认全开、别关"压成一行 —— 结论比原理更重要。
+                    Text(
+                        "不同应用调用麦克风的方式不同，必须对应上才能被识别，" +
+                            "所以有多个选项。已默认全开 6 类，不确定就别关。",
+                        fontSize = 11.sp,
+                        color = UiPalette.Idle,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
                 }
             }
         }
@@ -159,7 +162,7 @@ fun VirtualMicScreen(
                         onCheckedChange = { on ->
                             val r = vm.setInjectRunning(on)
                             if (r != null) notice = r
-                            snapshot = vm.probeVirtualMic()
+                            scope.launch { snapshot = vm.probeVirtualMic() }
                         },
                     )
                 }
@@ -204,7 +207,7 @@ fun VirtualMicScreen(
                         modifier = Modifier.padding(top = 8.dp),
                         onClick = {
                             notice = vm.selfTestInject()
-                            snapshot = vm.probeVirtualMic()
+                            scope.launch { snapshot = vm.probeVirtualMic() }
                         },
                     )
                 }

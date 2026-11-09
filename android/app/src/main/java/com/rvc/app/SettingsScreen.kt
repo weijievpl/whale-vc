@@ -1,7 +1,12 @@
 package com.rvc.app
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
@@ -14,17 +19,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 /**
- * App 内试听版本的设置页。
+ * 设置页（v0.3.4 重写）。
  *
- * 不提供 Magisk、HAL、root、重启或任何系统分区写入入口。共享件和角色均只导入
- * 应用私有目录；变声链路只处理本 App 的麦克风与 AudioTrack 播放。
+ * 历史包袱：这里的文案长期停留在"App 内试听、不注入、不需要 root"那个阶段，
+ * 而功能早就不一样了 —— 注入通道已跑通 6 类录音源，并且强制依赖 root。
+ * 过时文案比没有文案更糟，用户会按错误的预期去排查。
+ *
+ * 现在分两块：
+ *   · 当前能力 / 系统要求 —— 纯信息展示。用 InfoRow（无箭头、无点击态），
+ *     避免"看着能点、点了没反应"的假交互 —— 这是上一版最让人困惑的地方。
+ *   · 可操作项 —— SoC 选择、版本号（5 连击进调试）保留为可点。
+ *
+ * 不提供 Magisk / HAL / root / 重启 / 任何系统分区写入入口。
  */
 @Composable
 fun SettingsScreen(
@@ -46,34 +62,32 @@ fun SettingsScreen(
         //   "不注入微信、QQ、游戏" —— 注入通道已经跑通（L2 闭环验证过）
         //   "不需要 root"          —— 注入必须 root，且现在已经强制要求
         // 换成当前真实能力说明，用户看到才不会误解。
+        // 【v0.3.4 修：假交互】这四行以前用 ArrowPreference 包着，右侧有 "›" 箭头、
+        // 有按压态，但 onClick 是空的 —— 用户点了没反应，只会觉得这个页面"坏"或"多余"。
+        // 它们是纯信息（能力说明/系统要求），改成不可点的展示行，视觉上就不暗示交互了。
         item(key = "cap-title") { SmallTitle(text = "当前能力") }
-        item(key = "cap-chain") {
-            ArrowPreference(
-                title = "声音链路",
-                summary = "麦克风 → 机架 → RVC(HTP) → 扬声器 + 虚拟声卡注入",
-                onClick = {},
-            )
-        }
-        item(key = "cap-inject") {
-            ArrowPreference(
-                title = "注入范围",
-                summary = "语音通话 / 语音识别 / 普通麦克风 / 摄像 / 未处理 等 6 类录音源",
-                onClick = {},
-            )
-        }
-        item(key = "cap-root") {
-            ArrowPreference(
-                title = "Root 要求",
-                summary = "注入通道依赖 root（KernelSU / Magisk 均可）；不修改 /system 与 /vendor",
-                onClick = {},
-            )
-        }
-        item(key = "cap-latency") {
-            ArrowPreference(
-                title = "延迟构成",
-                summary = "块长 0.64s + 步进 0.54s + 推理约 0.22s ≈ 1.3s 端到端",
-                onClick = {},
-            )
+        item(key = "cap-card") {
+            Card(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    InfoRow(
+                        "声音链路",
+                        "麦克风 → 机架 → RVC(HTP) → 扬声器 + 虚拟声卡注入",
+                    )
+                    InfoRow(
+                        "注入范围",
+                        "语音通话 / 语音识别 / 普通麦克风 / 摄像 / 未处理 等 6 类录音源",
+                    )
+                    InfoRow(
+                        "Root 要求",
+                        "注入依赖 root（KernelSU / Magisk 均可）；不修改 /system 与 /vendor",
+                    )
+                    InfoRow(
+                        "延迟构成",
+                        "块长 0.64s + 步进 0.54s + 推理约 0.22s ≈ 1.3s 端到端",
+                        last = true,
+                    )
+                }
+            }
         }
 
         item(key = "device-title") { SmallTitle(text = "设备与模型") }
@@ -85,11 +99,16 @@ fun SettingsScreen(
             )
         }
         item(key = "model-help") {
-            ArrowPreference(
-                title = "共享件与角色包",
-                summary = "请在「模型包」导入与本机 SoC 匹配的共享件，并选择角色",
-                onClick = {},
-            )
+            Card(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    InfoRow(
+                        "模型目录",
+                        "把模型放进 /sdcard/models/<名字>/（需含 hutao.onnx）；" +
+                            "放一张 avatar.png 会自动成为角色头像",
+                        last = true,
+                    )
+                }
+            }
         }
 
         item(key = "about-title") { SmallTitle(text = "关于") }
@@ -143,3 +162,33 @@ private fun appVersion(ctx: android.content.Context): String = runCatching {
     val pi = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
     pi.versionName ?: "未知"
 }.getOrDefault("未知")
+
+/**
+ * 纯信息行（v0.3.4）：左标题 + 右说明，**不可点击、无箭头、无按压态**。
+ *
+ * 存在的理由：设置页原有四行能力说明用 ArrowPreference 包着（带 "›" 箭头），
+ * 但 onClick 是空的。用户看到箭头就会去点，点了没反应 —— 这不是"简洁"，
+ * 是"假交互"。展示性内容就该长得像展示，不该长得像按钮。
+ */
+@Composable
+private fun InfoRow(title: String, value: String, last: Boolean = false) {
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Text(text = title, fontSize = 13.sp)
+        Text(
+            text = value,
+            fontSize = 11.sp,
+            color = UiPalette.Idle,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+        if (!last) {
+            // 0.5dp 细线做行分隔：比留白更清晰地表达"这是一组条目"
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+                    .height(0.5.dp)
+                    .background(UiPalette.Divider),
+            )
+        }
+    }
+}

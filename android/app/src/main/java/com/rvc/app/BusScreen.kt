@@ -1,10 +1,11 @@
 package com.rvc.app
 
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,6 +51,7 @@ fun BusScreen(
     contentPadding: PaddingValues,
     onGoRack: () -> Unit,
     onGoInject: () -> Unit,
+    onGoVoice: () -> Unit = {},
     vm: RvcViewModel = viewModel(),
 ) {
     val halActive by vm.halActive.collectAsState()
@@ -72,6 +74,8 @@ fun BusScreen(
 
     LaunchedEffect(Unit) {
         vm.refreshGuard()
+        // probeVirtualMic 现在是 suspend（内部 su + dumpsys，几百毫秒），
+        // 放在 LaunchedEffect 里天然在 IO 上跑，不会卡首帧。
         snapshot = vm.probeVirtualMic()
         vm.startInjectStats()
     }
@@ -211,86 +215,60 @@ fun BusScreen(
                     StatLine("注入送达", injectStats,
                              if (injectStats.contains("样本/秒") && !injectStats.startsWith("0"))
                                  UiPalette.Ok else UiPalette.Idle)
+                    // 【v0.3.4】耗时明细现在带 sgen/htp 拆分，字符串很长。
+                    // 单行右对齐会折行把卡片挤高，改成"标题一行 + 明细一行"，
+                    // 明细用小字左对齐，读起来也更清楚。
                     if (engineDetail != "—") {
-                        StatLine("每块耗时", engineDetail, UiPalette.Accent)
+                        Text(
+                            text = "每块耗时",
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                        Text(
+                            text = engineDetail,
+                            fontSize = 11.sp,
+                            color = UiPalette.Accent,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
                     }
                     latencyMs?.let { StatLine("实测延迟", "$it ms", UiPalette.Accent) }
                 }
             }
         }
 
-        // ================= 快捷入口 =================
+        // ================= 快捷入口（压缩版） =================
+        // 【v0.3.4 精简】原来这里是三张独立大卡片（当前角色 / 效果机架 / 虚拟声卡），
+        // 每张 72dp 高、共占约 240dp，和底部四个 tab 功能完全重复 ——
+        // 用户要切模型点 tab 就行，这三张卡是纯冗余。
+        // 现在压成一张「一跳即达」卡：三行紧凑信息，各带右侧箭头与状态点。
+        // 同时修掉一个真 bug：原「当前角色」那张的 onClick 是空实现
+        // （注释写着"由上层切换 tab 处理"但并没有人处理），点了完全无反应。
         item(key = "entry-title") { SmallTitle(text = "快捷设置") }
 
-        item(key = "entry-role") {
-            Card(
-                modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp),
-                onClick = { /* 由上层切换 tab 处理 */ },
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("当前角色")
-                        Text(
-                            text = roles.firstOrNull { it.modelId == currentRoleId }?.name
-                                ?: if (engineOnnx) "ONNX 角色（内置胡桃）" else "未选择",
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                    }
-                    Text("${roles.size} 个", fontSize = 12.sp)
-                }
-            }
-        }
-
-        item(key = "entry-rack") {
-            Card(
-                modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp),
-                onClick = onGoRack,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("效果机架")
-                        Text(
-                            text = if (rackEnabled)
-                                "已开启 · 噪声门 / EQ / 压缩"
-                            else "未开启 · 点此调整人声质感",
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                    }
-                    Text(
-                        if (rackEnabled) "开" else "关",
-                        fontSize = 12.sp,
-                        color = UiPalette.onOff(rackEnabled),
+        item(key = "entry") {
+            Card(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
+                Column {
+                    JumpRow(
+                        title = "当前角色",
+                        value = roles.firstOrNull { it.modelId == currentRoleId }?.name
+                            ?: if (engineOnnx) "ONNX 角色（内置胡桃）" else "未选择",
+                        active = roles.isNotEmpty(),
+                        onClick = onGoVoice,
                     )
-                }
-            }
-        }
-
-        item(key = "entry-inject") {
-            Card(
-                modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp),
-                onClick = onGoInject,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("虚拟声卡")
-                        Text(
-                            text = "采集源：$captureName · 注入源：$injectName",
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                    }
-                    Text("›", fontSize = 18.sp)
+                    JumpRow(
+                        title = "效果机架",
+                        value = if (rackEnabled) "已开启 · 噪声门 / EQ / 压缩"
+                                else "未开启 · 点此调整人声质感",
+                        active = rackEnabled,
+                        onClick = onGoRack,
+                    )
+                    JumpRow(
+                        title = "虚拟声卡",
+                        value = "采集：$captureName · 注入：$injectName",
+                        active = injectRunning,
+                        onClick = onGoInject,
+                        last = true,
+                    )
                 }
             }
         }
@@ -365,5 +343,52 @@ private fun StatLine(label: String, value: String, color: Color) {
     ) {
         Text(text = label, fontSize = 13.sp, modifier = Modifier.weight(1f))
         Text(text = value, fontSize = 13.sp, color = color)
+    }
+}
+
+/**
+ * 快捷跳转行（v0.3.4）。
+ *
+ * 把原来三张独立大卡片压成紧凑三行：左侧标题 + 右侧箭头，副标题说明当前值。
+ * 状态用左侧小圆点表达（绿=启用 / 灰=未启用），比"开/关"两个字更省空间也更好扫。
+ */
+@Composable
+private fun JumpRow(
+    title: String,
+    value: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    last: Boolean = false,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            StatusDot(color = if (active) UiPalette.Ok else UiPalette.Idle, small = true)
+            Text(
+                text = title,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(start = 8.dp).weight(1f),
+            )
+            Text("›", fontSize = 18.sp, color = UiPalette.Idle)
+        }
+        Text(
+            text = value,
+            fontSize = 11.sp,
+            color = UiPalette.Idle,
+            modifier = Modifier.padding(start = 20.dp, top = 2.dp),
+        )
+        if (!last) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp)
+                    .height(0.5.dp)
+                    .background(UiPalette.Divider),
+            )
+        }
     }
 }

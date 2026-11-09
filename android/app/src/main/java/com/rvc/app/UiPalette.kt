@@ -30,6 +30,9 @@ object UiPalette {
     /** 强调色（信息、可点击） */
     val Accent = Color(0xFF0A84FF)
 
+    /** 分隔线（列表行之间，要与 Miuix 的暗/亮背景都兼容，所以用低透明度中性色） */
+    val Divider = Color(0x148E8E93)
+
     /** 状态底色（浅色背景上的柔和提示条） */
     val OkBg = Color(0x1A34C759)
     val DangerBg = Color(0x1AFF3B30)

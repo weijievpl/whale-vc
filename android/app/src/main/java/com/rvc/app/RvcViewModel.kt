@@ -892,10 +892,18 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** 探测虚拟声卡能力与设备列表。 */
-    fun probeVirtualMic(): VirtualMic.Snapshot {
+    /**
+     * 探测虚拟声卡能力与设备列表。
+     *
+     * 【v0.3.4 流畅度】这个函数内部会通过 su 执行 `dumpsys audio`（起 root 进程、
+     * 解析输出），实测在主线程上能卡 100~500ms —— 表现为"点进声卡页/总线页先顿一下"。
+     * 现在改为挂起函数，强制调用方在协程里调用，IO 段走 Dispatchers.IO。
+     * 签名从同步改成 suspend 是有意的：让编译器帮我们保证没有漏掉的主线程调用。
+     */
+    suspend fun probeVirtualMic(): VirtualMic.Snapshot {
         val ctx = getApplication<Application>()
         return try {
-            VirtualMic.probe(ctx, _rootType.value)
+            withContext(Dispatchers.IO) { VirtualMic.probe(ctx, _rootType.value) }
         } catch (e: Throwable) {
             VirtualMic.Snapshot(
                 emptyList(), emptyList(),
@@ -1026,9 +1034,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 // 引擎每块耗时明细（gen 是否真的走 HTP，看这里）
+                // 【v0.3.4 流畅度】pyOnnxInfo() 是跨语言调用（Kotlin → Chaquopy → Python），
+                // 实测有 1~5ms 抖动。原来在默认 Main 上下文里每秒调一次，
+                // 会让总线页每秒出现一次细微掉帧。搬到 IO。
                 var rawInfo = "—"
                 if (AppAudioPreview.isRunning()) {
-                    rawInfo = runCatching { core.pyOnnxInfo() }.getOrDefault("—")
+                    rawInfo = runCatching {
+                        withContext(Dispatchers.IO) { core.pyOnnxInfo() }
+                    }.getOrDefault("—")
                     _engineDetail.value = rawInfo.substringAfter("块数=", "—")
                 } else {
                     _engineDetail.value = "—"
@@ -1036,13 +1049,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
                 // 把完整运行状态刷到文件，供外部（root shell / MCP）直接读取。
                 // 这是诊断的核心：UI 上的几行字放不下也说不清，文件里全都有。
-                runCatching {
-                    val f = java.io.File(getApplication<Application>().filesDir,
-                                        "rvc_status.json")
-                    val t2 = java.lang.System.currentTimeMillis()
-                    val json = """
+                // 【v0.3.4 流畅度】文件写入同样不能在主线程 —— 每秒一次 writeText，
+                // 遇到 /data 慢 IO 时会直接卡掉一帧。
+                val statusJson = """
 {
-  "ts": $t2,
+  "ts": ${System.currentTimeMillis()},
   "engineRunning": ${AppAudioPreview.isRunning()},
   "halActive": ${_halActive.value},
   "injectRunning": ${VirtualMicEngine.isRunning()},
@@ -1058,7 +1069,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
   "notice": "${(_notice.value ?: "").replace("\"", "'").replace("\n", " ")}"
 }
 """
-                    f.writeText(json)
+                runCatching {
+                    val f = java.io.File(getApplication<Application>().filesDir,
+                                        "rvc_status.json")
+                    withContext(Dispatchers.IO) { f.writeText(statusJson) }
                 }
 
                 lastInj = AppAudioPreview.injectWritten

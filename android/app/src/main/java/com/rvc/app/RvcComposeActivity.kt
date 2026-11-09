@@ -165,6 +165,7 @@ private fun RvcApp() {
                     contentPadding = contentPadding,
                     onGoRack = { current = RvcTab.RACK.ordinal },
                     onGoInject = { current = RvcTab.VMIC.ordinal },
+                    onGoVoice = { current = RvcTab.VOICE.ordinal },
                 )
                 RvcTab.VOICE -> VoiceScreen(contentPadding)
                 RvcTab.RACK -> RackScreen(contentPadding)

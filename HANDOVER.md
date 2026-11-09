@@ -83,7 +83,74 @@ SPEAK_HOLD_BLOCKS = 2   # 说完后继续走模型的块数
 
 ---
 
-## 三、注入通道（最容易踩坑的部分）
+## 三、完整数据流（一帧音频怎么走完全程）
+
+这一节是接手必读。**每一处都可能是"咿呀/听不清"的来源**，改动任何一段都要对照这里看影响范围。
+
+```
+① 麦克风采集                              AppAudioPreview.kt:191
+   AudioRecord  VOICE_RECOGNITION  48kHz  PCM_FLOAT
+   rec.read(input, 0, 960)   ← INPUT_BLOCK = 960 = 20ms
+   ── 这一段输出必须是 [-1,1]。实测异常值 rms 36~51 / pk 128 就是这里或下一段坏的
+
+② RNNoise 轻降噪（可选，默认关）           AppAudioPreview.kt:207 → RNNoiseDenoiser
+   480 样本/帧；契约是 int16 量程(±32768)，v0.3.3 起进出做 ×32768 / ÷32768
+   若开关打开而量程错 → 放大几百倍 → 后面全程削波
+
+③ 效果机架 Echidna（可选）                  AppAudioPreview.kt:226 → EchidnaRack
+   噪声门/EQ/压缩，native 实现（libech_dsp.so）
+   v0.3.3 加自愈：连续 3 块 out_pk > in_pk*2.5 且 >1.0 → 自动旁路并落盘日志
+
+④ 交给 Python                              AppAudioPreview.kt:262 → core.pyOnnxPush(bytes)
+   ByteArray = float32 小端，长度 nproc*4
+
+⑤ 48k → 16k 抗混叠抽取                      onnx_role._push_impl:1716
+   DF3 降噪路径（_DEN，默认开）内部已含抗混叠抽取
+   无 DF3 时走 _rs.downsample_48k_to_16k（流式 FIR，跨块连续）
+   v0.3.3 兜底：这里若峰值 >1.5 → 整块归一到 0.9，并落盘 [range] 日志
+
+⑥ 攒块 + 滑窗调度                           _push_impl / _add_block:1585
+   BLK16 = 10240 (0.64s)   HOP_IN = 8640    XF_IN = 1600 (0.1s 交叉淡化)
+
+⑦ 单块推理（音质核心）                      onnx_role.block:1086
+   ├─ 块级静音门  blk_rms < SILENCE_RMS(0.030) → 直接返回零，不跑模型
+   ├─ 输入归一    长期 EMA 电平 → 目标 0.12 rms(-18dBFS)，增益限 [0.5, 12]
+   ├─ ContentVec  _hub()  → HTP 20480 (约 73ms) 或 10240 (约 41ms)
+   ├─ 音色索引    rvc_index.mix(phone, index_rate=0.2)
+   ├─ f0 提取     _f0() → rmvpe HTP (约 40ms)，含跨块八度跳变抑制
+   └─ gen         _gen 段：64 帧窗口（0.64s 块恰好 1 个窗）
+      ① sgen  CPU/ORT  hutao_sgen_cpu.onnx  → har_pre
+      ② fromhar HTP  hutao_fromhar_fp32_ctx.bin → audio[25600] @40k
+      （v0.3.4 起这两段分开计时，状态栏显示 gen=N(sgen=X+htp=Y)）
+
+⑧ 逐块音量包络重建                          _apply_rms:446
+   帧级 RMS(64帧) + 两次 hanning 平滑 + 软门限 + 低电平自适应混比
+   固定拐点软限幅（0.80 以下原样，以上 tanh 压到 0.95，与块 peak 无关）
+   AGC 用长期电平参考，不用当前块电平
+
+⑨ OLA 拼接 + 定稿输出                       _emit_final:1611
+   权重 <0.2 置零（防除法放大噪声）  0.2~0.6 归一后线性淡出  ≥0.6 正常归一
+   再叠 P9 谱域扩张(gamma) + 输出 EQ
+
+⑩ 双路输出
+   ├─ 扬声器试听   AppAudioPreview.kt:268  AudioTrack 40kHz float
+   └─ 虚拟注入     VirtualMicEngine.writeRvcOutput → 重采样 40k→48k PCM16 → TCP
+```
+
+### 排查时的分流原则
+
+| 现象 | 先看哪里 | 判据 |
+|---|---|---|
+| 全程削波/破音 | ②③⑤ | `rvc_py.log` 的 `[gain-k]` 三段 rms，哪段跳变就是它 |
+| 静音时也有声 | ⑦ ContentVec + RVC 后处理 | 块级静音门是否生效（`blk_rms` vs 0.030） |
+| 说话听不清/吞字 | ⑦ ContentVec 帧连续性 | 绝不能对 phone 做逐帧乘法门控（已证伪） |
+| 音高乱/八度跳 | ⑦ f0 段 | `_f0_interp_cross_block` + 块内比值检查 |
+| 块边界咔/周期性起伏 | ⑧⑨ | 软限幅是否与块 peak 相关；WS 低权重区是否被放大 |
+| 延迟大 | ⑥⑦ | 块长 + HOP + 推理耗时（当前约 1.30s） |
+
+---
+
+## 四、注入通道（最容易踩坑的部分）
 
 ### 架构
 
@@ -139,7 +206,7 @@ App 旧 deadline             = 12s      ← App 永远先死
 
 ---
 
-## 四、已证伪 / 不要再试的路线
+## 五、已证伪 / 不要再试的路线
 
 | 路线 | 为什么不行 |
 |---|---|
@@ -152,7 +219,7 @@ App 旧 deadline             = 12s      ← App 永远先死
 
 ---
 
-## 五、音质问题现状（重要）
+## 六、音质问题现状（重要）
 
 ### 已确认的真问题
 
@@ -188,7 +255,7 @@ App 旧 deadline             = 12s      ← App 永远先死
 
 ---
 
-## 六、验收体系（L0~L6）
+## 七、验收体系（L0~L6）
 
 ```bash
 # 构建
@@ -214,7 +281,7 @@ python3 /workspace/loop_test/v25_verify.py  # 真实 wav 文件验收
 
 ---
 
-## 七、真机信息
+## 八、真机信息
 
 ```
 设备: 小米 15 Pro（SM8750 / HTP v79）
@@ -240,10 +307,11 @@ helper 目录: /data/data/com.rvc.app/files/vmic/
 
 ---
 
-## 八、版本历史（最近的）
+## 九、版本历史（最近的）
 
 | 版本 | 改了什么 |
 |---|---|
+| v0.3.4a | gen 段拆成 sgen(CPU)+fromhar(HTP) 计时（诊断，不改行为） |
 | v0.3.3a | 量程保护三层 + 机架自愈 + 修 KDoc `/*` 吞代码 |
 | v0.3.2a | UI：root 红绿横条 / 角色头像 / 设置页去过时文案 |
 | v0.3.1a | 模型页空列表（两套路径未打通） |
@@ -255,11 +323,24 @@ helper 目录: /data/data/com.rvc.app/files/vmic/
 
 ---
 
-## 九、接手建议
+## 十、接手建议
 
 1. **先跑一遍 L4/L5**，确认基线没坏
 2. **看 `rvc_py.log` 的 `[gain-k]` 三段**，确认量程问题是否已解
-3. 音频问题优先在 `onnx_role.py` 里找，UI 问题优先在 `BusScreen/VoiceScreen`
-4. 改 `RvcViewModel.kt` 后务必 `compileDebugKotlin`，它的错误会级联成全工程 333 条假错
-5. 任何"看起来像优化"的改动，先用真实 wav 文件验证，别用合成正弦
+3. **gen 耗时先看 `gen=N(sgen=X+htp=Y)`** —— 不要笼统地认为"HTP 慢"，
+   X 大是 CPU 侧 SineGen，Y 大才是 HTP。v0.3.4 之前就是混在一起无法判断
+4. 音频问题优先在 `onnx_role.py` 里找，UI 问题优先在 `BusScreen/VoiceScreen`
+5. 改 `RvcViewModel.kt` 后务必 `compileDebugKotlin`，它的错误会级联成全工程 333 条假错
+6. 任何"看起来像优化"的改动，先用真实 wav 文件验证，别用合成正弦
    —— 合成正弦曾让我误判"语音谱平坦度 0.0002"，浪费了整整一轮
+7. **不要在 KDoc 里写 `/*` 或路径通配**（如 `/sdcard/models/*`）—— 会提前闭合块注释，
+   导致后面几百行代码被当注释，报出一堆完全不相干的"未解析引用"
+8. 改任何一段音频处理，都回头对照第三节的十步数据流，确认影响范围
+
+### 当前最该做的三件事（按优先级）
+
+| 优先级 | 事 | 为什么 |
+|---|---|---|
+| 高 | 真机确认量程三层是否生效 | `[gain-k]` 三段 + `[range]` 日志一读就知道；这决定"咿呀"是否已解 |
+| 高 | 用拆分后的计时定位那 100ms | 决定优化方向是 CPU 侧还是 HTP 侧，方向错了白干 |
+| 中 | CER 自动化 | 现在靠耳朵数错字，同一版本两次测出不同数，决策不可复现 |
