@@ -219,6 +219,34 @@ def l3_invariants():
          "引擎失速自动关闭注入",
          "引擎连续零输出时注入会让对方听静音，必须自动退回真麦克风")
 
+    # E. 【v0.4.0】注入策略必须排除本 App 自己的 uid
+    vme = read(os.path.join(SRC, "VirtualMicEngine.kt"))
+    must("excludeuid=" in vme and "applicationInfo.uid" in vme,
+         "注入策略排除本 App uid（解自举自锁）",
+         "不排除时 App 自己的 AudioRecord 也被接管 → 读到的是自己写的静音，"
+         "RVC 拿不到真实麦克风（真机实测 ①read rms 0.0003~0.008），"
+         "同时锁死麦克风导致录音机报『麦克风使用中无法录音』")
+    must("excludeMixRule" in read("/workspace/vmic_probe/VmicInject.java"),
+         "helper 用 excludeMixRule 而非 RULE_EXCLUDE_UID",
+         "本 ROM 的 addMixRule(RULE_EXCLUDE_UID=32772) 会抛 "
+         "IllegalArgumentException: Illegal rule value，必须走 excludeMixRule(MATCH_UID,uid)")
+
+    # F. 【v0.4.0】输入失效熔断（引擎有输出但麦克风是坏的，是最坏情况）
+    must("SILENT_LIMIT" in preview and "input-dead" in preview,
+         "麦克风全零自动熔断",
+         "引擎会拿近静音特征『编』出声音，失速保护不会触发，"
+         "用户对着『变声在跑』的界面跟空气说话")
+
+    # G. 【v0.4.0】自检必须换 uid
+    must("selfTestByForeignUid" in vme,
+         "连通性自检由独立 uid 读取",
+         "策略已排除本 App uid，进程内自检必然是假阴性（全 RMS=0）")
+
+    # H. 【v0.4.0】isRunning 不能只看 registered
+    must("registered && sinkStream != null" in vme,
+         "isRunning 要求写端存活",
+         "helper 自杀后 registered 仍为 true，UI 会一直谎报『已注册』")
+
     # D2. 前台服务退出必须撤销麦克风身份
     svc = read(os.path.join(SRC, "RvcAudioService.kt"))
     must("stopForeground(STOP_FOREGROUND_REMOVE)" in svc or "stopForeground(true)" in svc,

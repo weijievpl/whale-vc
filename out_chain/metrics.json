@@ -14,14 +14,14 @@
   "output": {
     "tag": "output_40k",
     "win_start_s": 2.38,
-    "rms": 0.26542,
-    "peak": 0.74406,
+    "rms": 0.26575,
+    "peak": 0.74466,
     "clip_ratio": 0.0,
-    "spectral_centroid_hz": 1975.0,
-    "spectral_flatness": 0.101,
-    "silence_ratio": 0.402,
-    "f0_median_hz": 372.1,
-    "f0_voiced_ratio": 0.554
+    "spectral_centroid_hz": 1974.3,
+    "spectral_flatness": 0.1007,
+    "silence_ratio": 0.399,
+    "f0_median_hz": 373.8,
+    "f0_voiced_ratio": 0.555
   },
   "fails": []
 }

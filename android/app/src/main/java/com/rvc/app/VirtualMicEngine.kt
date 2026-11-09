@@ -63,7 +63,20 @@ object VirtualMicEngine {
     @Volatile private var registered = false
     @Volatile var lastError: String? = null
 
-    fun isRunning(): Boolean = registered
+    /**
+     * 注入通道是否**此刻真的**能把声音送到目标应用。
+     *
+     * 为什么不能只看 registered：
+     * 真机实测（v42，20:13）出现过 registered=true 但 helper 已退出 95 秒的情况 ——
+     * helper 因 stop 文件自杀，而 App 内存里的 registered 还是 true，
+     * UI 一直显示「已注册，目标应用会收到变声后的声音」，实际目标应用听到的是静音。
+     * 这是最坏的一种失败：用户以为在变声，对方什么都听不见。
+     *
+     * 判据加一条：写端 socket 必须活着。helper 一死，socket 会进入关闭状态，
+     * 下一次写入立刻抛异常 → write() 会把 registered 置 false 并记录原因。
+     * 这里只做零成本的内存判断（不碰 IO），可以放心在 UI 线程调用。
+     */
+    fun isRunning(): Boolean = registered && sinkStream != null
 
     /** 诊断日志：写到 filesDir/vmic_diag.log，外部 root 可直接 cat。 */
     private var diagDir: String? = null
@@ -161,6 +174,9 @@ object VirtualMicEngine {
             for ((assetName, outName) in listOf(
                 "vmicinject/classes.dex" to "vmic_inject.dex",
                 "vmicinject/env.sh" to "env.sh",
+                // 【v0.4.0】自检用的录音探针：必须由**另一个 uid** 读，
+                // 因为注入策略排除了本 App 的 uid（见 selfTestByForeignUid 注释）。
+                "vmicinject/reconly.dex" to "reconly.dex",
             )) {
                 val out = java.io.File(helperDir, outName)
                 // 【v16.1 修】上一版对旧文件 chmod 444 → 第二次启动覆写直接 EACCES。
@@ -331,6 +347,7 @@ object VirtualMicEngine {
                     "VMIC_STATE_DIR='$dir' " +
                     "CLASSPATH='$dir/vmic_inject.dex' nohup /system/bin/app_process " +
                     "/system/bin VmicInject 0 ${presetList(targets)} app " +
+                    "excludeuid=${ctx.applicationInfo.uid} " +
                     ">>'$bootLog' 2>&1 &"
                 helperProc = ProcessBuilder(su, "-c", run).start()
 
@@ -487,7 +504,17 @@ object VirtualMicEngine {
             fo.write(bytes)
             len
         } catch (e: Throwable) {
-            lastError = "fifo write: ${e.message}"
+            // 【v0.4.0】写失败 = helper 已经不在了（stop 文件自杀 / 被系统杀）。
+            // 这里必须把 registered 撤掉：否则 UI 永远显示「已注册」，
+            // 用户以为在变声，对方听到的是静音 —— 最坏的一种失败。
+            val msg = e.message ?: e.javaClass.simpleName
+            if (registered) {
+                lastError = "注入通道已断开（helper 退出）: $msg"
+                diag("write 失败，判定 helper 已退出: $msg")
+            }
+            registered = false
+            runCatching { sinkStream?.close() }
+            sinkStream = null
             0
         }
     }
@@ -592,5 +619,40 @@ object VirtualMicEngine {
             off += len
         }
         return sent
+    }
+
+    /**
+     * 【v0.4.0 新增】用**另一个 uid** 读回注入内容，用于连通性自检。
+     *
+     * 为什么必须换 uid：
+     *   注入策略里已经 exclude 了本 App 的 uid（这是解决"自举自锁"的必要手段），
+     *   所以本 App 自己的 AudioRecord **永远读不到注入内容** —— 它读到的是真实麦克风。
+     *   如果仍用本 App 去自检，结果必然是 RMS=0（假阴性），用户会以为通道坏了。
+     *
+     * 做法：以 root 身份起一个新的 app_process（uid=0），它不在排除名单里，
+     *      能像微信/录音机一样读到注入内容。这就是最贴近真实场景的验证。
+     *
+     * @return null 表示无法执行（无 root / dex 缺失），否则返回 [类名:RMS] 的解析结果
+     */
+    fun selfTestByForeignUid(preset: Int): Double? {
+        val su = suPath() ?: return null
+        val dir = helperDir.ifEmpty { return null }
+        val rec = java.io.File(dir, "reconly.dex")
+        if (!rec.isFile) return null
+        val cmd = "cd '$dir' && . '$dir/env.sh' && " +
+            "unset LD_LIBRARY_PATH LD_PRELOAD 2>/dev/null; " +
+            "export LD_LIBRARY_PATH=/system/lib64:/system_ext/lib64:/vendor/lib64; " +
+            "CLASSPATH='${rec.absolutePath}' " +
+            "/system/bin/app_process /system/bin RecOnly $preset 2>/dev/null"
+        return try {
+            val p = ProcessBuilder(su, "-c", cmd).redirectErrorStream(true).start()
+            val txt = p.inputStream.bufferedReader().readText()
+            p.waitFor()
+            val m = Regex("rms=([0-9.]+)").find(txt) ?: return null
+            m.groupValues[1].toDoubleOrNull()
+        } catch (t: Throwable) {
+            lastError = "自检执行失败: ${t.message}"
+            null
+        }
     }
 }

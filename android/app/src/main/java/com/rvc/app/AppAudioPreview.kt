@@ -260,6 +260,27 @@ object AppAudioPreview {
                 val STARVE_LIMIT = 8
                 var starvedOut = false
 
+                // ============ 【v0.4.0 新增：输入失效保护】 ============
+                // 上一版只防「引擎零输出」，漏了一种更坏的情况：
+                //   引擎有输出（因为喂进去的近静音特征它照样能"编"出声音），
+                //   但**麦克风读到的是坏数据** —— 于是 starveBlocks 被不断清零，
+                //   失速保护永远不触发，而目标 App 听到的是模型凭空编的"咿咿呀呀"。
+                // 真机证据（v42，20:13）：
+                //   [gain-k] ①read rms=0.00000~0.008  （正常说话 0.05~0.2）
+                //   engineRate 43027 样本/秒           （引擎很"健康"）
+                //   injectWritten 75s / 96s = 78%      （一直在写）
+                //   自检 6 类全 RMS=0                  （目标 App 收到静音）
+                // 根因是注入策略把本 App 自己的 AudioRecord 也接管了（自举自锁），
+                // 采集端拿到的是自己写进去的内容。策略侧已用 excludeMixRule 修掉，
+                // 这里补一层**运行时熔断**：真机上万一又出现，要立刻告诉用户并让路，
+                // 而不是让用户对着"变声在跑"的界面跟空气说话。
+                //
+                // 判据：注入开着、且连续 N 个 20ms 块都近乎全零（|x| < 1e-4）。
+                // 正常的静音环境底噪也有 1e-4~1e-2，精确到 1e-4 以下只有"数字静音"。
+                var silentBlocks = 0
+                val SILENT_LIMIT = 250          // 250 × 20ms = 5s
+                var silentWarned = false
+
                 while (running) {
                     val n = rec.read(input, 0, input.size, AudioRecord.READ_BLOCKING)
                     if (n <= 0) continue
@@ -284,6 +305,30 @@ object AppAudioPreview {
                         }
                         val r = kotlin.math.sqrt(s / n)
                         clipAccum += clipped; clipTotal += n
+                        // ---- 输入失效熔断 ----
+                        if (pk < 1e-4) {
+                            silentBlocks++
+                        } else {
+                            silentBlocks = 0
+                            silentWarned = false
+                        }
+                        if (!silentWarned && silentBlocks >= SILENT_LIMIT &&
+                            VirtualMicEngine.isRunning()) {
+                            silentWarned = true
+                            runCatching {
+                                core.logToPy(
+                                    "[input-dead] 连续 ${silentBlocks} 个块麦克风全零" +
+                                        "（pk<1e-4），判定采集端已被接管/无权限，" +
+                                        "自动关闭注入以免对方听静音"
+                                )
+                            }
+                            runCatching { VirtualMicEngine.release(context) }
+                            onStatus(
+                                "麦克风连续 5 秒读到全零 —— 采集端被占用或没权限，" +
+                                    "已自动关闭注入并恢复原始麦克风。" +
+                                    "请确认没有别的 App 正在录音，然后重试。"
+                            )
+                        }
                         if (dbgCount < 4 || (dbgCount % 50 == 0)) {
                             core.logToPy(
                                 "[gain-k] ①read n=$n rms=${"%.5f".format(r)} " +

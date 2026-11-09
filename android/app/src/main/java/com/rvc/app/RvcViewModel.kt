@@ -396,12 +396,23 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         suspendedByBackground = true
+        // 【v0.4.0 修：麦克风"又被占了"】
+        // 关键判据必须在**还在前台时**读取。
+        // 一旦 App 退到后台，Android 立即进入"后台录音"状态：
+        //   · MIUI 会显示「麦克风使用中」提示并压低/切断其它 App 的录音
+        //   · 系统录音机直接报"麦克风使用中无法录音"（真机截图 20:13 已证）
+        // 之前只靠 stop() 释放，但 stop 是异步的（要等 AudioRecord.read 返回），
+        // 中间那段窗口里麦克风仍被占着，用户切到录音机就会撞上。
+        // 所以先置标记、再立即停 —— 顺序不能反。
         viewModelScope.launch {
             withContext(Dispatchers.IO) { AppAudioPreview.stop() }
             _halActive.value = false
             _notice.value = "已切到后台，麦克风已让给其他应用（回到本页自动恢复）"
             debugLog("[lifecycle] onStop → 释放麦克风（注入未开启）")
         }
+        // 前台服务也要停：foregroundServiceType=microphone 会让系统
+        // 一直认为本 App 在录音，即使 AudioRecord 已经 release。
+        runCatching { RvcAudioService.stop(getApplication()) }
     }
 
     /** Activity.onStart 回调：恢复变声。 */
@@ -1209,14 +1220,15 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 else -> "❌ 静音"
             }
             sb.append("${mark} ${t.label}：")
-            if (rms < 0) sb.append("AudioRecord 初始化失败")
+            if (rms < 0) sb.append("无法自检（需要 root 才能换 uid 读回）")
             else sb.append("RMS=${"%.0f".format(rms)}")
             sb.append("\n")
         }
         sb.append("\n通过 $passCount/${targets.size} 类")
         if (passCount < targets.size) {
             sb.append("\n未通过的类别，对应应用会听到原始麦克风。")
-            sb.append("\n若目标 App 正在占用麦克风，请先退出它再测。")
+            sb.append("\n自检由 root 以独立 uid 读取（和微信/录音机同一视角）；")
+            sb.append("若刚开启注入，请等 1 秒再测。")
         }
         val out = sb.toString().trim()
         runCatching {
@@ -1229,6 +1241,16 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 测单个 preset，返回 RMS；-1 = 打不开录音端。 */
     private fun testOnePreset(preset: Int): Double {
+        // 【v0.4.0 重写】注入策略里排除了本 App 的 uid（解"自举自锁"的必要手段），
+        // 所以本 App 自己录音永远读不到注入内容 —— 旧实现会得到全部 RMS=0 的假阴性，
+        // 用户看到「通过 0/6 类」会以为通道坏了，其实通道是好的。
+        // 现在改为让 root 起一个 uid=0 的探针去读，它和微信/录音机处于同一视角。
+        val viaForeign = VirtualMicEngine.selfTestByForeignUid(preset)
+        if (viaForeign != null) return viaForeign
+
+        // 探针不可用（无 root / dex 未落盘）时退回进程内录音。
+        // 注意：进程内结果此时只反映"真实麦克风"，不能作为注入是否生效的判据，
+        // 所以这里返回一个小负数让 UI 显示"无法自检"而不是误报"静音"。
         val rate = 48000
         val minBuf = android.media.AudioRecord.getMinBufferSize(
             rate,
