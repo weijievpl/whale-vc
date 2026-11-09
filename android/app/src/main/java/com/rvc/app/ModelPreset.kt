@@ -1,0 +1,154 @@
+package com.rvc.app
+
+import android.content.Context
+import android.util.Log
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * 每个模型自带的调试预设（v0.2.8）。
+ *
+ * 设计目标（用户需求原话）：
+ *   「每个模型都有一个内置的，就是已经设置好的调试吧」
+ *   「让更多人适配那个模型而不是手动调」
+ *
+ * 三条原则：
+ *   1. **开箱即用** —— 选中模型就能出效果，不需要用户碰任何滑块。
+ *   2. **按模型独立** —— 每个模型的预设单独存（胡桃的换到别的声音上必然不对）。
+ *   3. **可被自动适配覆盖** —— 用户提供 3 分钟人声后，[VoiceProfiler] 会算出
+ *      针对"这个说话人"的参数，写入 profile 层，优先于 builtin 层。
+ *
+ * 三层来源，优先级从高到低：
+ *   user   —— 用户手动调过（最高，尊重手动）
+ *   auto   —— 3 分钟人声自动适配结果
+ *   builtin —— 内置默认（最低，兜底）
+ */
+data class ModelPreset(
+    /** 变调半音数。0 = 不变调；男→女常用 +12，女→男 -12。 */
+    val key: Int,
+    /** 音量包络混合比 0~1。越小越用模型自己的音量（更"模型音"），越大越贴输入。 */
+    val rms: Float,
+    /** 音色索引强度 0~1。越大越像参考音色，过大在稀疏索引上会过冲。 */
+    val idx: Float,
+    /** 保护/降噪强度 0~1。 */
+    val prot: Float,
+    /** f0 提取方式。 */
+    val f0Method: String = "rmvpe",
+    /** 来源层：builtin / auto / user。 */
+    val source: String = "builtin",
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("key", key); put("rms", rms.toDouble()); put("idx", idx.toDouble())
+        put("prot", prot.toDouble()); put("f0", f0Method); put("src", source)
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): ModelPreset = ModelPreset(
+            key = o.optInt("key", 0),
+            rms = o.optDouble("rms", 0.25).toFloat(),
+            idx = o.optDouble("idx", 0.20).toFloat(),
+            prot = o.optDouble("prot", 0.4).toFloat(),
+            f0Method = o.optString("f0", "rmvpe"),
+            source = o.optString("src", "builtin"),
+        )
+
+        /**
+         * 内置默认：真机实测最优组合。
+         *   idx=0.20  —— 实测扫描：0→0.8507 / 0.20→0.8870 / 0.35→0.8854 / 0.75→掉
+         *               （本机索引是 4 万帧 23% 密度，强混合会拉向过稀邻居）
+         *   rms=0.25  —— P4/P9 官方口径，模型主导 + 包络兜底
+         *   prot=0.4  —— 中等保护，避免气声被放大
+         */
+        val DEFAULT = ModelPreset(0, 0.25f, 0.20f, 0.4f, "rmvpe", "builtin")
+    }
+}
+
+/**
+ * 模型预设存储。
+ *
+ * 文件布局（filesDir/presets/）：
+ *   <modelId>.json          该模型的最终预设（三层合并后的结果，读时直接取）
+ *   <modelId>.auto.json     3 分钟人声自动适配产出的参数
+ *   <modelId>.user.json     用户手动调过的参数
+ *
+ * 合并规则见 [resolve]。
+ */
+object PresetStore {
+    private const val TAG = "PresetStore"
+    private const val DIR = "presets"
+
+    private fun dir(ctx: Context): File {
+        val d = File(ctx.filesDir, DIR)
+        if (!d.exists()) d.mkdirs()
+        return d
+    }
+
+    private fun f(ctx: Context, modelId: String, kind: String) =
+        File(dir(ctx), "$modelId.$kind.json")
+
+    private fun safeId(modelId: String): String =
+        modelId.replace(Regex("[^A-Za-z0-9_.-]"), "_").ifBlank { "default" }
+
+    private fun read(ctx: Context, modelId: String, kind: String): ModelPreset? {
+        val file = f(ctx, safeId(modelId), kind)
+        if (!file.isFile) return null
+        return runCatching {
+            ModelPreset.fromJson(JSONObject(file.readText()))
+        }.onFailure { Log.w(TAG, "读 $kind 失败: $it") }.getOrNull()
+    }
+
+    private fun write(ctx: Context, modelId: String, kind: String, p: ModelPreset) {
+        runCatching {
+            f(ctx, safeId(modelId), kind).writeText(p.toJson().toString(2))
+        }.onFailure { Log.w(TAG, "写 $kind 失败: $it") }
+    }
+
+    /**
+     * 解析当前生效预设：user > auto > builtin。
+     *
+     * 注意：不做字段级合并 —— 一旦用户在 UI 上调过任何一个滑块，
+     * 整份 user 预设生效。字段级合并会产生"key 来自 user、rms 来自 auto"
+     * 这种用户无法理解、也无法复现的组合。
+     */
+    fun resolve(ctx: Context, modelId: String): ModelPreset {
+        read(ctx, modelId, "user")?.let { return it }
+        read(ctx, modelId, "auto")?.let { return it }
+        return ModelPreset.DEFAULT
+    }
+
+    /** 保存用户手动预设（会覆盖 auto 的优先级，但 auto 文件保留）。 */
+    fun saveUser(ctx: Context, modelId: String, p: ModelPreset) {
+        write(ctx, modelId, "user", p.copy(source = "user"))
+    }
+
+    /** 保存自动适配结果。 */
+    fun saveAuto(ctx: Context, modelId: String, p: ModelPreset) {
+        write(ctx, modelId, "auto", p.copy(source = "auto"))
+    }
+
+    /** 恢复默认：同时清掉 user 和 auto。 */
+    fun resetToDefault(ctx: Context, modelId: String) {
+        runCatching { f(ctx, safeId(modelId), "user").delete() }
+        runCatching { f(ctx, safeId(modelId), "auto").delete() }
+    }
+
+    /** 是否有自动适配结果（UI 用来显示"已按你的声音调校"）。 */
+    fun hasAuto(ctx: Context, modelId: String): Boolean =
+        f(ctx, safeId(modelId), "auto").isFile
+
+    /** 是否有用户手动调整。 */
+    fun hasUser(ctx: Context, modelId: String): Boolean =
+        f(ctx, safeId(modelId), "user").isFile
+
+    /** 列出所有已存过预设的模型 id（UI 模型列表用）。 */
+    fun listModelIds(ctx: Context): List<String> {
+        val d = dir(ctx)
+        return (d.listFiles() ?: emptyArray()).mapNotNull { file ->
+            val n = file.name
+            if (!n.endsWith(".json")) return@mapNotNull null
+            n.removeSuffix(".json")
+                .removeSuffix(".auto")
+                .removeSuffix(".user")
+        }.distinct()
+    }
+}

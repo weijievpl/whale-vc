@@ -1037,11 +1037,22 @@ class OnnxRole:
 
     def _f0(self, b16):
         if self.use_htp:
-            # 共享件是 64 帧短窗：输入 64*128
-            mel = _stft_mag(b16, self.basis)
+            # 【v0.2.6 关键修复：f0 全错的根因 —— mel 张量转置错误】
+            # rmvpe ctx 的输入契约是 [1, 128, T]（128=mel 通道，T=时间帧）。
+            # 旧代码写的是 `inp = np.zeros((64, N_MELS)); inp[:n] = mel[:, :n].T`
+            # —— 形状恰好都是 64×128，**不会报错**，但语义完全不同：
+            #     正确：[mel_ch][time]   即 (128, 64)
+            #     旧码：[time][mel_ch]   即 ( 64,128) ← 转置进来的
+            # 于是 QNN 把"时间轴"当"频率轴"读，f0 输出全是垃圾（大量 0 或离谱值）。
+            # 模型收到错误音高 → 正弦激励错乱 → 用户听到的就是"咿咿呀呀/没声音"。
+            # 实测（4_输入原声.wav，PC ORT）：
+            #   正确布局 → f0 = 206 / 318 / 405 / 397 / 288 Hz（全部合理）
+            #   转置布局 → f0 全 0（conf 也低），模型仍输出 rms 0.07 的噪声
+            mel = _stft_mag(b16, self.basis)          # (128, n)
             n = min(64, mel.shape[1])
-            inp = np.zeros((64, N_MELS), np.float32)
-            inp[:n] = mel[:, :n].T
+            inp = np.zeros((N_MELS, 64), np.float32)  # (128, 64) = [mel][time]
+            if n > 0:
+                inp[:, :n] = mel[:, :n]
             if self.gsv.graph_name != 'rmvpe_fp32_64':
                 self.gsv.init(os.path.join(self.files_dir, 'models',
                                            'rmvpe_fp32_64.bin.bin'),
@@ -1396,6 +1407,39 @@ class OnnxRole:
         audio = acc[:out_len] / np.maximum(accw[:out_len], 1e-6)
         if real < BLK16:
             audio = audio[:max(1, int(round(real / BLK16 * len(audio))))]
+        # 【v0.2.5 诊断：把关键中间量落盘，定位"咿咿呀呀"】
+        # 只在第 2~5 块写，避免日志膨胀。
+        try:
+            if 2 <= self.n_blk <= 5:
+                _dbg = {
+                    "blk": int(self.n_blk),
+                    "blk_rms": round(float(np.sqrt(np.mean(blk ** 2))), 5),
+                    "phone": {"shape": list(phone.shape),
+                              "rms": round(float(np.sqrt(np.mean(phone ** 2))), 5),
+                              "absmax": round(float(np.abs(phone).max()), 5),
+                              "nan": int(np.isnan(phone).sum())},
+                    "f0": {"n_voiced": int((f0_blk > 0).sum()),
+                           "min": round(float(f0_blk[f0_blk > 0].min()), 2)
+                                  if (f0_blk > 0).any() else 0,
+                           "med": round(float(np.median(f0_blk[f0_blk > 0])), 2)
+                                  if (f0_blk > 0).any() else 0,
+                           "max": round(float(f0_blk[f0_blk > 0].max()), 2)
+                                  if (f0_blk > 0).any() else 0},
+                    "coarse": {"min": int(_coarse.min()), "max": int(_coarse.max()),
+                               "mean": round(float(_coarse.mean()), 1)},
+                    "gen": {"rms": round(float(np.sqrt(np.mean(audio ** 2))), 5),
+                            "absmax": round(float(np.abs(audio).max()), 5),
+                            "nan": int(np.isnan(audio).sum()),
+                            "accw_zero_frac": round(
+                                float((accw[:out_len] <= 1e-6).mean()), 4)},
+                }
+                import json as _json
+                _logln("[diag] " + _json.dumps(_dbg, ensure_ascii=False))
+        except Exception as _e:
+            try:
+                _logln("[diag] 失败: %r" % (_e,))
+            except Exception:
+                pass
         # 【v0.2.5】块级静音已在函数顶部统一处理（SILENCE_RMS + 迟滞），
         # 这里绝不能再用不同阈值二次判定 —— 否则迟滞块会被末尾这道闸清零，
         # 等于把刚修好的"吞字"问题又引回来。

@@ -572,6 +572,17 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     val latencyMs: StateFlow<String?> = _latencyMs.asStateFlow()
 
     fun setDebugProfile(v: Boolean) { _debugProfile.value = v }
+
+    // ---------- v0.2.8 模型预设 UI 用的读写助手 ----------
+    /** 让 UI 能主动显示一条提示（不触发参数变更）。 */
+    fun showNotice(msg: String) { _notice.value = msg }
+
+    /** 当前参数值（UI 写预设时读，避免直接暴露 StateFlow）。 */
+    fun paramsKey(): Int = _debugKey.value.toIntOrNull() ?: 0
+    fun paramsRms(): Float = _debugRms.value.toFloatOrNull() ?: 0.25f
+    fun paramsIdx(): Float = _debugIdx.value.toFloatOrNull() ?: 0.20f
+    fun paramsProt(): Float = _debugProt.value.toFloatOrNull() ?: 0.4f
+
     fun setDebugKey(v: String) { _debugKey.value = v; onParamsChanged() }
     fun setDebugRms(v: String) { _debugRms.value = v; onParamsChanged() }
     fun setDebugIdx(v: String) { _debugIdx.value = v; onParamsChanged() }

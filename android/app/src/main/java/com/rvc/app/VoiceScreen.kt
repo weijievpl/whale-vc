@@ -1,256 +1,309 @@
 package com.rvc.app
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Slider
-import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 
 /**
- * 变声页：角色选择 + 调音参数。
+ * 变声页（v0.2.8 重构）—— 从"滑块堆"改成"模型卡片列表"。
  *
- * 从原 HomeScreen 拆出来 —— 启用/停止这种「高频动作」上移到总线页，
- * 这里只放「选谁的声音」和「怎么调」两件事，避免一屏塞太多。
- * 同时接管原「模型包」tab 的角色管理入口。
+ * 用户需求原话：
+ *   「我们要弄就弄简单点，把这个页面去掉好了，弄成模型界面」
+ *   「我们以后也要看其他模型都是内置的」
+ *   「每个模型都有一个内置的，就是已经设置好的调试吧」
+ *   「让更多人适配那个模型而不是手动调」
+ *
+ * 设计：
+ *   · 主界面就是**模型卡片列表** —— 点一下直接生效，不需要调任何东西
+ *   · 每张卡片显示：模型名、当前预设来源（内置/已适配/已手动）、四个参数的小字
+ *   · 参数滑块**折叠**在"高级"里 —— 给愿意折腾的人，默认看不到
+ *   · 卡片上直接有「按我的声音调校」按钮 —— 3 分钟录音 → 自动算参数
  */
 @Composable
 fun VoiceScreen(
     contentPadding: PaddingValues,
     vm: RvcViewModel = viewModel(),
 ) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+
     val halActive by vm.halActive.collectAsState()
     val roles by vm.roles.collectAsState()
     val currentRoleId by vm.currentRoleId.collectAsState()
     val notice by vm.notice.collectAsState()
 
-    val profile by vm.debugProfile.collectAsState()
-    val engineOnnx by vm.engineOnnx.collectAsState()
     val key by vm.debugKey.collectAsState()
     val rms by vm.debugRms.collectAsState()
     val idx by vm.debugIdx.collectAsState()
     val prot by vm.debugProt.collectAsState()
-    val f0 by vm.debugF0.collectAsState()
-    val brightness by vm.debugBrightness.collectAsState()
 
-    var showF0Dialog by remember { mutableStateOf(false) }
-    var manageRole by remember { mutableStateOf<RoleInfo?>(null) }
+    // 高级面板展开状态（默认收起 —— 这是"简单点"的核心）
+    var showAdvanced by remember { mutableStateOf(false) }
+    // 调校对话框
+    var showProfile by remember { mutableStateOf(false) }
 
-    // 一次性提示:显示 3 秒后自动清除
-    LaunchedEffect(notice) {
-        if (notice != null) {
-            delay(3000)
-            vm.consumeNotice()
-        }
-    }
-
-    // 注意:不嵌套 Scaffold!外层 RvcApp 的 Scaffold 已提供 contentPadding。
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(contentPadding),
-    ) {
-        // ---- 一次性提示 ----
-        if (notice != null) {
-            item(key = "notice") {
-                Card(
-                    modifier = Modifier
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 8.dp),
-                ) {
-                    Text(
-                        text = notice ?: "",
-                        modifier = Modifier.padding(16.dp),
-                    )
+    LazyColumn(contentPadding = contentPadding) {
+        // ---------- 顶部：状态 ----------
+        item(key = "status") {
+            Card(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(8.dp)
+                                .background(
+                                    if (halActive) Color(0xFF34C759) else Color(0xFF8E8E93),
+                                    CircleShape
+                                )
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (halActive) "变声运行中" else "变声已停止",
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    if (notice != null) {
+                        Text(
+                            notice ?: "",
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
                 }
             }
         }
 
-        // ---- 当前角色 + 快速切换 ----
-        item(key = "role-title") {
-            SmallTitle(text = "当前角色")
+        // ---------- 模型列表（主体） ----------
+        item(key = "title") {
+            Text(
+                "选择模型",
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
         }
+
         if (roles.isEmpty()) {
-            item(key = "role-empty") {
-                Card(
-                    modifier = Modifier
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 12.dp),
-                ) {
-                    Column {
+            item(key = "empty") {
+                Card(modifier = Modifier.padding(horizontal = 12.dp)) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text("还没有可用的模型", fontWeight = FontWeight.Medium)
                         Text(
-                            text = if (engineOnnx)
-                                "当前用内置 ONNX 角色（胡桃），不需要导入角色包"
-                            else "还没有角色包，点下方按钮导入",
-                            modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp),
-                        )
-                        TextButton(
-                            text = "导入角色包",
-                            modifier = Modifier.padding(start = 8.dp, bottom = 8.dp),
-                            onClick = {},
+                            "把模型目录放到 /sdcard/models/<名字>/ 下" +
+                                "（需要 hutao.onnx / rmvpe.onnx / contentvec_10240.onnx）",
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(top = 6.dp),
                         )
                     }
                 }
             }
         } else {
-            items(roles.size, key = { roles[it].modelId }) { i ->
-                val role = roles[i]
+            items(roles, key = { it.modelId }) { role ->
                 val selected = role.modelId == currentRoleId
+                val preset = remember(role.modelId) {
+                    PresetStore.resolve(ctx, role.modelId)
+                }
+                val sourceLabel = when {
+                    PresetStore.hasUser(ctx, role.modelId) -> "已手动调校"
+                    PresetStore.hasAuto(ctx, role.modelId) -> "已按你的声音适配"
+                    else -> "内置预设"
+                }
                 Card(
                     modifier = Modifier
                         .padding(horizontal = 12.dp)
                         .padding(bottom = 8.dp),
-                    onClick = { vm.setCurrentRole(role.modelId) },
                 ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    role.name,
+                                    fontWeight = if (selected) FontWeight.Bold
+                                                 else FontWeight.Medium,
+                                )
+                                Text(
+                                    "$sourceLabel · key ${preset.key} · " +
+                                        "idx ${"%.2f".format(preset.idx)} · " +
+                                        "rms ${"%.2f".format(preset.rms)}",
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.padding(top = 3.dp),
+                                )
+                            }
+                            if (selected) {
+                                Text(
+                                    "使用中",
+                                    fontSize = 11.sp,
+                                    color = Color(0xFF34C759),
+                                )
+                            }
+                        }
+                        Row(modifier = Modifier.padding(top = 8.dp)) {
+                            TextButton(
+                                text = if (selected) "已选中" else "用这个",
+                                onClick = {
+                                    // 切换模型时把该模型自己的预设灌进引擎参数
+                                    val p = PresetStore.resolve(ctx, role.modelId)
+                                    vm.setDebugKey(p.key.toString())
+                                    vm.setDebugRms(p.rms.toString())
+                                    vm.setDebugIdx(p.idx.toString())
+                                    vm.setDebugProt(p.prot.toString())
+                                    vm.setCurrentRole(role.modelId)
+                                },
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            TextButton(
+                                text = "按我的声音调校",
+                                onClick = { showProfile = true },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---------- 高级参数（折叠） ----------
+        item(key = "adv") {
+            Card(modifier = Modifier.padding(horizontal = 12.dp).padding(top = 4.dp)) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = if (selected) "✓ ${role.name} (${role.modelId})" else "${role.name} (${role.modelId})",
-                            modifier = Modifier.weight(1f),
-                        )
+                        Text("高级参数", fontWeight = FontWeight.Medium,
+                             modifier = Modifier.weight(1f))
                         TextButton(
-                            text = "管理",
-                            onClick = { manageRole = role },
+                            text = if (showAdvanced) "收起" else "展开",
+                            onClick = { showAdvanced = !showAdvanced },
+                        )
+                    }
+                    if (showAdvanced) {
+                        ParamSlider("变调 key", key, -12f..12f, 24) {
+                            vm.setDebugKey(it.toString())
+                            saveCurrentManual(ctx, vm, currentRoleId)
+                        }
+                        ParamSlider("音量混合 rms", rms, 0f..1f, 20) {
+                            vm.setDebugRms(it.toString())
+                            saveCurrentManual(ctx, vm, currentRoleId)
+                        }
+                        ParamSlider("音色强度 idx", idx, 0f..1f, 20) {
+                            vm.setDebugIdx(it.toString())
+                            saveCurrentManual(ctx, vm, currentRoleId)
+                        }
+                        ParamSlider("保护强度 prot", prot, 0f..1f, 20) {
+                            vm.setDebugProt(it.toString())
+                            saveCurrentManual(ctx, vm, currentRoleId)
+                        }
+                        Text(
+                            "调过之后就以你为准，不再被自动适配覆盖。",
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(top = 8.dp),
                         )
                     }
                 }
             }
         }
 
-        // ---- 参数面板 ----
-        item(key = "param-title") {
-            SmallTitle(text = "参数（下次开启试听时生效）")
-        }
-
-        item(key = "param-key") {
-            ParamRow(label = "key 变调(半音)", value = key, onChange = { vm.setDebugKey(it) })
-        }
-        item(key = "param-rms") {
-            ParamRow(label = "rms_mix_rate", value = rms, onChange = { vm.setDebugRms(it) })
-        }
-        item(key = "param-idx") {
-            ParamRow(label = "index_rate", value = idx, onChange = { vm.setDebugIdx(it) })
-        }
-        item(key = "param-prot") {
-            ParamRow(label = "protect 0-0.5", value = prot, onChange = { vm.setDebugProt(it) })
-        }
-
-        item(key = "param-f0") {
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 8.dp),
-                onClick = { showF0Dialog = true },
-            ) {
-                Text(
-                    text = "F0 提取器: $f0(点击选择)",
-                    modifier = Modifier.padding(16.dp),
-                )
-            }
-        }
-
-        item(key = "param-bright") {
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 8.dp),
-            ) {
-                Text(
-                    text = "亮度 $brightness / 100",
-                    modifier = Modifier.padding(start = 16.dp, top = 16.dp),
-                )
-                Slider(
-                    value = brightness.toFloat(),
-                    onValueChange = { vm.setDebugBrightness(it.toInt()) },
-                    valueRange = 0f..100f,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .padding(bottom = 8.dp),
-                )
-            }
+        item(key = "hint") {
+            Text(
+                "内置预设是实测最优组合，直接选模型就能用。" +
+                    "如果觉得不像，用「按我的声音调校」录 3 分钟纯人声，会自动算参数。",
+                fontSize = 11.sp,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+            )
         }
     }
 
-    // F0 选择弹窗
-    if (showF0Dialog) {
-        OverlayDialog(
-            show = showF0Dialog,
-            title = "选择 F0 提取器",
-            onDismissRequest = { showF0Dialog = false },
-        ) {
-            listOf("fcpe", "rmvpe", "gf_ref").forEach { m ->
-                TextButton(
-                    text = m + if (m == f0) "(当前)" else "",
-                    onClick = {
-                        vm.setDebugF0(m)
-                        vm.ensureF0(m)
-                        showF0Dialog = false
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-    }
-
-    // 角色管理弹窗
-    manageRole?.let { role ->
-        RoleManageDialog(
-            role = role,
-            onDismiss = { manageRole = null },
+    // ---------- 调校对话框 ----------
+    if (showProfile) {
+        VoiceProfileDialog(
+            onDismiss = { showProfile = false },
+            onResult = { preset, note ->
+                val mid = currentRoleId ?: roles.firstOrNull()?.modelId
+                if (mid != null) {
+                    PresetStore.saveAuto(ctx, mid, preset)
+                    vm.setDebugKey(preset.key.toString())
+                    vm.setDebugRms(preset.rms.toString())
+                    vm.setDebugIdx(preset.idx.toString())
+                    vm.setDebugProt(preset.prot.toString())
+                }
+                vm.showNotice(note)
+                showProfile = false
+            },
         )
     }
 }
 
-/** 参数输入行:标签 + TextField。 */
+/** 用户手动改滑块 → 存成 user 预设（优先级最高，不会再被 auto 覆盖）。 */
+private fun saveCurrentManual(
+    ctx: android.content.Context, vm: RvcViewModel, modelId: String?
+) {
+    if (modelId == null) return
+    val p = ModelPreset(
+        key = vm.paramsKey(), rms = vm.paramsRms(),
+        idx = vm.paramsIdx(), prot = vm.paramsProt(), source = "user",
+    )
+    PresetStore.saveUser(ctx, modelId, p)
+}
+
 @Composable
-private fun ParamRow(label: String, value: String, onChange: (String) -> Unit) {
-    Card(
-        modifier = Modifier
-            .padding(horizontal = 12.dp)
-            .padding(bottom = 8.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(text = label, modifier = Modifier.weight(1f))
-            TextField(
-                value = value,
-                onValueChange = onChange,
-                modifier = Modifier.width(140.dp),
-            )
+private fun ParamSlider(
+    label: String,
+    value: String,
+    range: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    onChange: (Float) -> Unit,
+) {
+    Column(modifier = Modifier.padding(top = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, fontSize = 13.sp, modifier = Modifier.weight(1f))
+            Text(value, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         }
+        Slider(
+            value = value.toFloatOrNull() ?: range.start,
+            onValueChange = { onChange(it) },
+            valueRange = range,
+            steps = steps,
+        )
     }
+}
+
+/** 需要 Box 组件（状态圆点用）。 */
+@Composable
+private fun Box(modifier: Modifier, content: @Composable () -> Unit = {}) {
+    androidx.compose.foundation.layout.Box(modifier = modifier) { content() }
 }
