@@ -85,7 +85,7 @@ fun VoiceScreen(
                             Modifier
                                 .size(8.dp)
                                 .background(
-                                    if (halActive) Color(0xFF34C759) else Color(0xFF8E8E93),
+                                    if (halActive) UiPalette.Ok else UiPalette.Idle,
                                     CircleShape
                                 )
                         )
@@ -150,7 +150,10 @@ fun VoiceScreen(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            // 角色头像：模型目录里放 avatar.png/cover.jpg 就会显示；
+                            // 没放则用名字首字的渐变色块（不再是一行纯文字）。
+                            RoleAvatarView(name = role.name, dir = role.dir)
+                            Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
                                 Text(
                                     role.name,
                                     fontWeight = if (selected) FontWeight.Bold
@@ -168,7 +171,7 @@ fun VoiceScreen(
                                 Text(
                                     "使用中",
                                     fontSize = 11.sp,
-                                    color = Color(0xFF34C759),
+                                    color = UiPalette.Ok,
                                 )
                             }
                         }
@@ -241,7 +244,9 @@ fun VoiceScreen(
         item(key = "hint") {
             Text(
                 "内置预设是实测最优组合，直接选模型就能用。" +
-                    "如果觉得不像，用「按我的声音调校」录 3 分钟纯人声，会自动算参数。",
+                    "如果觉得不像，用「按我的声音调校」录 3 分钟纯人声，会自动算参数。\n\n" +
+                    "想给角色配图：把 avatar.png（或 cover.jpg）放进该模型的文件夹，" +
+                    "例如 /sdcard/models/胡桃/avatar.png ，卡片会自动显示这张图。",
                 fontSize = 11.sp,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
             )

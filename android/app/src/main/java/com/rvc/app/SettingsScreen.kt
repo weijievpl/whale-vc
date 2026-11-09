@@ -33,6 +33,7 @@ fun SettingsScreen(
     onOpenDebug: () -> Unit,
 ) {
     val soc by vm.soc.collectAsState()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     var versionTaps by remember { mutableIntStateOf(0) }
     var showSocDialog by remember { mutableStateOf(false) }
 
@@ -41,18 +42,36 @@ fun SettingsScreen(
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(contentPadding),
     ) {
-        item(key = "preview-title") { SmallTitle(text = "App 内实时试听") }
-        item(key = "preview-info") {
+        // 【v0.3.2 重写】原来的两行全部过时：
+        //   "不注入微信、QQ、游戏" —— 注入通道已经跑通（L2 闭环验证过）
+        //   "不需要 root"          —— 注入必须 root，且现在已经强制要求
+        // 换成当前真实能力说明，用户看到才不会误解。
+        item(key = "cap-title") { SmallTitle(text = "当前能力") }
+        item(key = "cap-chain") {
             ArrowPreference(
-                title = "工作方式",
-                summary = "麦克风 → RVC/QNN → 耳机或扬声器；仅在本 App 内生效",
+                title = "声音链路",
+                summary = "麦克风 → 机架 → RVC(HTP) → 扬声器 + 虚拟声卡注入",
                 onClick = {},
             )
         }
-        item(key = "preview-limit") {
+        item(key = "cap-inject") {
             ArrowPreference(
-                title = "边界说明",
-                summary = "不注入微信、QQ、游戏或系统麦克风；不需要 root、Magisk 或重启",
+                title = "注入范围",
+                summary = "语音通话 / 语音识别 / 普通麦克风 / 摄像 / 未处理 等 6 类录音源",
+                onClick = {},
+            )
+        }
+        item(key = "cap-root") {
+            ArrowPreference(
+                title = "Root 要求",
+                summary = "注入通道依赖 root（KernelSU / Magisk 均可）；不修改 /system 与 /vendor",
+                onClick = {},
+            )
+        }
+        item(key = "cap-latency") {
+            ArrowPreference(
+                title = "延迟构成",
+                summary = "块长 0.64s + 步进 0.54s + 推理约 0.22s ≈ 1.3s 端到端",
                 onClick = {},
             )
         }
@@ -77,7 +96,7 @@ fun SettingsScreen(
         item(key = "about") {
             ArrowPreference(
                 title = "RVC Mobile",
-                summary = "版本 0.1.1a · App 内试听版",
+                summary = "版本 ${appVersion(ctx)} · 实时变声 + 虚拟声卡注入",
                 onClick = {
                     versionTaps++
                     if (versionTaps >= 5) {
@@ -118,3 +137,9 @@ fun SettingsScreen(
         }
     }
 }
+
+/** 从 PackageManager 读版本号，避免依赖 BuildConfig（本工程未开启 buildConfig）。 */
+private fun appVersion(ctx: android.content.Context): String = runCatching {
+    val pi = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+    pi.versionName ?: "未知"
+}.getOrDefault("未知")

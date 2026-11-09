@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -81,6 +82,42 @@ fun BusScreen(
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(contentPadding),
     ) {
+        // ================= root 前置状态（红/绿，一眼可见） =================
+        // 用户要求：「他在未授权的时候是红色，然后授权的时候是绿色 root 之后」
+        // 注入通道完全依赖 root，所以这条必须常驻最顶部，不能藏在设置页里。
+        item(key = "root-banner") {
+            val rt = guard?.rootType
+            val authorized = rt != null && rt != "none" && rt.isNotBlank()
+            Card(
+                modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp, bottom = 8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    StatusDot(color = UiPalette.rootColor(rt))
+                    Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
+                        Text(
+                            text = if (authorized) "Root 已授权" else "Root 未授权",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = UiPalette.rootColor(rt),
+                        )
+                        Text(
+                            text = UiPalette.rootHint(rt),
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
+                    Text(
+                        text = UiPalette.rootLabel(rt),
+                        fontSize = 12.sp,
+                        color = UiPalette.rootColor(rt),
+                    )
+                }
+            }
+        }
+
         // ================= 链路总览 =================
         item(key = "chain-title") { SmallTitle(text = "音频总线") }
 
@@ -159,30 +196,25 @@ fun BusScreen(
         item(key = "stat-row") {
             Card(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    StatLine("音频引擎", if (halActive) "运行中" else "未运行", halActive)
-                    StatLine(
-                        "注入通道",
-                        if (injectRunning) "已注册" else "未注册",
-                        injectRunning,
-                    )
-                    StatLine("引擎输出", engineStats, engineStats.contains("样本/秒") && !engineStats.startsWith("0"))
-                    StatLine("注入送达", injectStats, injectStats.contains("样本/秒") && !injectStats.startsWith("0"))
+                    // 【v0.3.2 精简】删掉三处冗余/占位行：
+                    //   · root —— 已在顶部常驻横条用红/绿显示，这里再列一次是重复
+                    //   · 路由策略 —— 与"注入通道"是同一件事的两种说法
+                    //   · 实测延迟未测时显示"未测"，没有信息量 → 只在有数值时出现
+                    StatLine("音频引擎", if (halActive) "运行中" else "未运行",
+                             if (halActive) UiPalette.Ok else UiPalette.Idle)
+                    StatLine("注入通道",
+                             if (injectRunning) "已注册" else "未启用",
+                             if (injectRunning) UiPalette.Ok else UiPalette.Idle)
+                    StatLine("引擎输出", engineStats,
+                             if (engineStats.contains("样本/秒") && !engineStats.startsWith("0"))
+                                 UiPalette.Ok else UiPalette.Idle)
+                    StatLine("注入送达", injectStats,
+                             if (injectStats.contains("样本/秒") && !injectStats.startsWith("0"))
+                                 UiPalette.Ok else UiPalette.Idle)
                     if (engineDetail != "—") {
-                        StatLine("每块耗时", engineDetail, true)
+                        StatLine("每块耗时", engineDetail, UiPalette.Accent)
                     }
-                    StatLine(
-                        "root",
-                        guard?.rootType ?: "检测中…",
-                        guard != null && guard!!.rootType != "none",
-                    )
-                    StatLine("实测延迟", latencyMs?.let { "$it ms" } ?: "未测", latencyMs != null)
-                    snapshot?.let { s ->
-                        StatLine(
-                            "路由策略",
-                            if (s.policy.registered) "已注册" else "未注册",
-                            s.policy.registered,
-                        )
-                    }
+                    latencyMs?.let { StatLine("实测延迟", "$it ms", UiPalette.Accent) }
                 }
             }
         }
@@ -305,19 +337,29 @@ private fun ChainArrow() {
 
 @Composable
 private fun StatusDot(running: Boolean, small: Boolean = false) {
-    Text(
-        text = if (running) "●" else "○",
-        fontSize = if (small) 12.sp else 16.sp,
-    )
+    StatusDot(color = if (running) UiPalette.Ok else UiPalette.Idle, small = small)
 }
 
 @Composable
-private fun StatLine(label: String, value: String, ok: Boolean) {
+private fun StatusDot(color: Color, small: Boolean = false) {
+    Text(
+        text = "●",
+        fontSize = if (small) 12.sp else 16.sp,
+        color = color,
+    )
+}
+
+/**
+ * 一行「标签 —— 值」。值按状态着色（绿=就绪 / 灰=未启用 / 蓝=信息）。
+ * 颜色从上一层的布尔 ok 演进成直接传色，这样"降级/警告"也能表达。
+ */
+@Composable
+private fun StatLine(label: String, value: String, color: Color) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text = label, fontSize = 13.sp, modifier = Modifier.weight(1f))
-        Text(text = value, fontSize = 13.sp)
+        Text(text = value, fontSize = 13.sp, color = color)
     }
 }
