@@ -32,6 +32,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
@@ -84,13 +85,13 @@ fun VoiceProfileDialog(
     ) {
         Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
             Text(
-                "录一段你自己的声音，越长越准（目标 3 分钟）。" +
-                    "内容随意 —— 正常聊天、念文章都行，不要放音乐。",
+                "录 3 分钟你的真实声音。下面会滚动显示该念什么，" +
+                    "跟着念就行，不用背稿。",
                 fontSize = 13.sp,
             )
             Text(
-                "录完后会从你的声音里量出「基频 / 动态范围 / 噪声底 / 亮度」，" +
-                    "自动算出这个模型最适合你的参数。不用你调任何滑块。",
+                "脚本包含中音/低音/高音/情感起伏/语气词/齿音六段 —— " +
+                    "刻意做得比随手念更全，所以 3 分钟能顶别人 15 秒的效果。",
                 fontSize = 12.sp,
                 modifier = Modifier.padding(top = 8.dp),
             )
@@ -107,6 +108,38 @@ fun VoiceProfileDialog(
             )
             if (msg.isNotEmpty()) {
                 Text(msg, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+
+            // ---------- 朗读引导（录制中才显示） ----------
+            if (phase == "recording") {
+                val cur = VoiceScript.lineAt(elapsed)
+                Spacer(Modifier.height(12.dp))
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        if (cur != null) {
+                            val (sec, line) = cur
+                            Text(
+                                sec.title,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 13.sp,
+                            )
+                            Text(
+                                sec.hint,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                "「$line」",
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                        } else {
+                            Text("录音完成 —— 可以点「停止并分析」", fontSize = 13.sp)
+                        }
+                    }
+                }
             }
 
             Spacer(Modifier.height(12.dp))

@@ -1715,10 +1715,38 @@ def _push_impl(audio_48k):
     # 旧代码 x[::3] 无滤波抽取：8k~24kHz 全折叠进 0~8k，
     # 实测混叠残留 23.7% 能量、内容保真度只有 0.0831（几乎全毁 = 听不清）。
     # DF3 降噪路径内部已是抗混叠抽取（df3_denoiser._down3）。
+    # 【v0.2.9 诊断：定位 blk_rms=3.94 的放大来源】
+    # 真机 diag 显示进入 block() 的 16k 块 rms 高达 3.94，而正常 PCM float
+    # 应在 [-1,1]（语音 rms 0.05~0.2）。这说明某处把信号放大了 20~80 倍。
+    # 逐段打点，一次定位到底在 Kotlin→Python 边界、DF3、还是重采样。
+    try:
+        if not hasattr(_ROLE, '_gain_probe'):
+            _ROLE._gain_probe = 0
+        if _ROLE._gain_probe < 6:
+            _ROLE._gain_probe += 1
+            _rx = float(np.sqrt(np.mean(x ** 2))) if len(x) else 0.0
+            _pk = float(np.abs(x).max()) if len(x) else 0.0
+            _logln("[gain] 收到 x48 n=%d rms=%.5f pk=%.5f" % (len(x), _rx, _pk))
+    except Exception:
+        pass
     if _DEN is not None:
         a16 = _DEN.process(x)              # 48k → DF3 降噪 → 16k
+        try:
+            if _ROLE is not None and _ROLE._gain_probe <= 6 and len(a16):
+                _logln("[gain] DF3 输出 a16 n=%d rms=%.5f pk=%.5f"
+                       % (len(a16), float(np.sqrt(np.mean(a16**2))),
+                          float(np.abs(a16).max())))
+        except Exception:
+            pass
     else:
         a16 = _rs.downsample_48k_to_16k(x)
+        try:
+            if _ROLE is not None and _ROLE._gain_probe <= 6 and len(a16):
+                _logln("[gain] 重采样输出 a16 n=%d rms=%.5f pk=%.5f"
+                       % (len(a16), float(np.sqrt(np.mean(a16**2))),
+                          float(np.abs(a16).max())))
+        except Exception:
+            pass
     if len(a16) == 0:
         return _emit_final()               # DF3 攒块中，暂无输出
     _ACC = np.concatenate([_ACC, a16])

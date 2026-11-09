@@ -118,7 +118,7 @@ class RvcComposeActivity : ComponentActivity() {
 /** 五个 tab 的枚举：总线 / 变声 / 机架 / 声卡 / 设置。 */
 private enum class RvcTab(val label: String, val icon: ImageVector) {
     BUS("总线", MiuixIcons.Home),
-    VOICE("变声", MiuixIcons.Mic),
+    VOICE("模型", MiuixIcons.Mic),
     RACK("机架", MiuixIcons.Tune),
     VMIC("声卡", MiuixIcons.VolumeUp),
     SETTINGS("设置", MiuixIcons.Settings),

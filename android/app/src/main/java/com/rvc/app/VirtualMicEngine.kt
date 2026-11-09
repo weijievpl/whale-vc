@@ -182,12 +182,27 @@ object VirtualMicEngine {
                 // 用纯 /proc 遍历，最稳。
                 // 匹配模式必须带 app_process 前缀：否则 `sh -c "...VmicInject..."`
                 // 这条 shell 自身也会被命中，导致永远判定"还有残留"。
+                // 【v0.2.9 关键修复：policy 槽位泄漏是所有"通道打不开"的总根因】
+                // 实测证据（2026-11-09）：
+                //   · dumpsys audio 里有一个 "6 AudioMix, route flags=0x2" 的策略
+                //     一直挂着 —— 它的宿主是我上一次测试忘记停的 helper 进程
+                //     (PID 21153)，进程活着 → audioserver 永远不会回收该策略。
+                //   · 系统只允许一个这类 LOOP_BACK 策略，所以之后再怎么启动
+                //     都会 registerAudioPolicy rc=-1，且 clearStalePolicies()
+                //     在本 ROM 上拿不到 listAudioPolicies（cleared=-1）。
+                //   · 旧匹配模式 "app_process*VmicInject*" 匹配的是 cmdline 的
+                //     **第一个字段前缀**，而 cmdline 是 "\0" 分隔的：
+                //     "/system/bin/app_process\0/system/bin\0VmicInject\0..."
+                //     tr 成空格后是 " /system/bin/app_process /system/bin VmicInject"
+                //     —— 开头有个空格，所以 app_process* 永远匹配不上！
+                //     这就是"清了场但进程还在"的真正原因。
+                // 正确匹配：直接用 *VmicInject* （VmicProbe/VmicLoop 等探针不受影响）。
                 val alive = "for p in /proc/[0-9]*; do " +
                     "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
-                    "case \"\$c\" in app_process*VmicInject*) exit 0;; esac; done; exit 1"
+                    "case \"\$c\" in *VmicInject*) exit 0;; esac; done; exit 1"
                 val force = "for p in /proc/[0-9]*; do " +
                     "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
-                    "case \"\$c\" in app_process*VmicInject*) " +
+                    "case \"\$c\" in *VmicInject*) " +
                     "kill -9 \${p#/proc/} 2>/dev/null;; esac; done"
                 // 【v0.2.4 重写：注入通道启动失败的完整根因链】
                 // 旧顺序 touch stop → 等 → pkill → 再轮询 → rm stop，
@@ -227,6 +242,12 @@ object VirtualMicEngine {
                     ">/dev/null 2>&1 &"
                 helperProc = ProcessBuilder(su, "-c", run).start()
 
+                // 【v0.2.9】启动后实证校验：16 秒内必须拿到 port。
+                // 失败时把**真实原因**查出来告诉用户，而不是干巴巴的"未就绪"。
+                // 实测确认的两类失败：
+                //   ① dumpsys audio 里还挂着 6-AudioMix 的 LOOP_BACK 策略
+                //      → 系统槽位被占，registerAudioPolicy 永远 rc=-1
+                //   ② helper 进程根本没起来（dex/env/权限问题）
                 val tStart = System.currentTimeMillis()
                 val deadline = tStart + 12000
                 var ready = false
@@ -245,10 +266,36 @@ object VirtualMicEngine {
                     Thread.sleep(200)
                 }
                 if (!ready) {
-                    val dbg = runCatching {
-                        ProcessBuilder(su, "-c", "cat '$status' '$log' 2>/dev/null").start()
-                            .inputStream.bufferedReader().readText()
+                    // 【v0.2.9】失败时做三件事，把"未就绪"变成可操作的信息：
+                    //   1. 读 status/log
+                    //   2. 查进程是否还在
+                    //   3. 查 audioserver 里是否还挂着 LOOP_BACK 策略（真正的元凶）
+                    val diag = runCatching {
+                        ProcessBuilder(su, "-c",
+                            "echo '--status--'; cat '$status' 2>/dev/null; " +
+                            "echo '--log--'; tail -20 '$log' 2>/dev/null; " +
+                            "echo '--proc--'; for p in /proc/[0-9]*; do " +
+                            "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
+                            "case \"\$c\" in *VmicInject*) echo \"alive \${p#/proc/}\";; " +
+                            "esac; done; " +
+                            "echo '--policy--'; dumpsys audio 2>/dev/null | " +
+                            "grep -E '^[1-9] AudioMix' | head -3")
+                            .start().inputStream.bufferedReader().readText()
                     }.getOrDefault("")
+                    val dbg = diag.ifBlank {
+                        runCatching {
+                            ProcessBuilder(su, "-c", "cat '$status' '$log' 2>/dev/null").start()
+                                .inputStream.bufferedReader().readText()
+                        }.getOrDefault("")
+                    }
+                    // 把 LOOP_BACK 策略残留翻译成人话
+                    if (dbg.contains("AudioMix") && Regex("^[1-9] AudioMix", RegexOption.MULTILINE).containsMatchIn(dbg)) {
+                        throw IllegalStateException(
+                            "注入通道被占用：系统里还挂着一个未释放的路由策略。\n" +
+                            "请【重启一次手机】即可彻底恢复（不需重装 App）。\n" +
+                            "技术细节：dumpsys audio 里存在 >0 AudioMix 的 LOOP_BACK 策略，" +
+                            "系统只允许一个，占住后 registerAudioPolicy 永远返回 -1。\n\n" + dbg)
+                    }
                     throw IllegalStateException("helper 未就绪: ${dbg.take(300)}")
                 }
 
@@ -330,12 +377,27 @@ object VirtualMicEngine {
                 //   ④ 残留的 stop 文件还会让新 helper 秒退
                 // 正确顺序：先写 stop 让 helper 自己优雅注销 → 等它真的退出
                 // → 才兜底强杀 → 最后清掉 stop。
+                // 【v0.2.9 关键修复：policy 槽位泄漏是所有"通道打不开"的总根因】
+                // 实测证据（2026-11-09）：
+                //   · dumpsys audio 里有一个 "6 AudioMix, route flags=0x2" 的策略
+                //     一直挂着 —— 它的宿主是我上一次测试忘记停的 helper 进程
+                //     (PID 21153)，进程活着 → audioserver 永远不会回收该策略。
+                //   · 系统只允许一个这类 LOOP_BACK 策略，所以之后再怎么启动
+                //     都会 registerAudioPolicy rc=-1，且 clearStalePolicies()
+                //     在本 ROM 上拿不到 listAudioPolicies（cleared=-1）。
+                //   · 旧匹配模式 "app_process*VmicInject*" 匹配的是 cmdline 的
+                //     **第一个字段前缀**，而 cmdline 是 "\0" 分隔的：
+                //     "/system/bin/app_process\0/system/bin\0VmicInject\0..."
+                //     tr 成空格后是 " /system/bin/app_process /system/bin VmicInject"
+                //     —— 开头有个空格，所以 app_process* 永远匹配不上！
+                //     这就是"清了场但进程还在"的真正原因。
+                // 正确匹配：直接用 *VmicInject* （VmicProbe/VmicLoop 等探针不受影响）。
                 val alive = "for p in /proc/[0-9]*; do " +
                     "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
-                    "case \"\$c\" in app_process*VmicInject*) exit 0;; esac; done; exit 1"
+                    "case \"\$c\" in *VmicInject*) exit 0;; esac; done; exit 1"
                 val force = "for p in /proc/[0-9]*; do " +
                     "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
-                    "case \"\$c\" in app_process*VmicInject*) " +
+                    "case \"\$c\" in *VmicInject*) " +
                     "kill -9 \${p#/proc/} 2>/dev/null;; esac; done"
                 runCatching {
                     ProcessBuilder(su, "-c",
