@@ -314,6 +314,8 @@ helper 目录: /data/data/com.rvc.app/files/vmic/
 
 | 版本 | 改了什么 |
 |---|---|
+| **v0.4.4a** | **helper 生命周期代际门禁**（P0-01）：音频 worker 熔断时的迟到 `release()` 不再误杀新 helper；`release()` 改为一次原子读取 |
+| **v0.4.3a** | **Root Shell 环境净化**（P0-02）：统一 `suExec()` 清 `LD_LIBRARY_PATH`/`LD_PRELOAD`，`dumpsys`/`getprop` 恢复可用 |
 | **v0.4.2a** | **自检 ANR 闪退** + 麦克风被占死 + 注入状态看门狗 |
 | **v0.4.0a** | **注入自举自锁**（一个根因三种表现）+ 输入失效熔断 + 自检换 uid |
 | v0.3.9a | 注入起不来真根因：`LD_LIBRARY_PATH` 被 Chaquopy 污染 → app_process 链接失败 |
