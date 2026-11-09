@@ -1693,6 +1693,11 @@ def _logln(msg):
         pass
 
 
+def klog(msg):
+    """供 Kotlin 侧写诊断（Chaquopy 可直接调用）。与 _logln 同一文件。"""
+    _logln(msg)
+
+
 def _push_impl(audio_48k):
     """48k fp32 块 → 40k fp32（按 0.64s 分块 + 交叉淡化，不足则缓存返回空）。
 

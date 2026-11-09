@@ -144,8 +144,22 @@ class RvcCore(applicationContext: Context) {
 
     private fun pyOnnx() = Python.getInstance().getModule("onnx_role")
 
-    /** ONNX 角色模型目录（外部存储 /models/胡桃）。 */
-    fun onnxModelDir(): File? = OrtQnnProbe.findModelDir(filesDir)
+    /**
+     * ONNX 角色模型目录。
+     *
+     * 【v0.3.1】优先用"当前选中的模型"（可能是 /sdcard/models/任意名字），
+     * 没有再回落到硬编码的 /sdcard/models/胡桃。
+     * 这样模型页点哪个，引擎就加载哪个 —— 之前两套路径不一致，
+     * 会出现"界面显示 A、实际跑 B"的错配。
+     */
+    fun onnxModelDir(): File? {
+        val id = RoleManager.currentRoleId(prefs)
+        if (id != null) {
+            val d = RoleManager.resolveRoleDir(filesDir, id)
+            if (d != null && File(d, "hutao.onnx").isFile) return d
+        }
+        return OrtQnnProbe.findModelDir(filesDir)
+    }
 
     /** 创建 ONNX 角色流（hubert/rmvpe 走 HTP，gen 走 ORT）。
      *  indexRate：音色索引强度，实测最优 0.2（见 onnx_role.py 注释）。 */
@@ -160,6 +174,12 @@ class RvcCore(applicationContext: Context) {
         pyOnnx().callAttr("create", dir.absolutePath, nativeLibDir(), useQnn, 4, pitch, rmsMix,
             filesDir.absolutePath, RoleManager.effectiveSoc(),
             true, true, true, indexRate)
+    }
+
+    /** 【v0.3.1】把 Kotlin 侧诊断写进 rvc_py.log（与 Python 日志同一文件）。 */
+    fun logToPy(msg: String) {
+        runCatching { pyOnnx().callAttr("klog", msg) }
+            .onFailure { runCatching { android.util.Log.i("RvcGain", msg) } }
     }
 
     /** 48k fp32 输入块 → 40k fp32 输出块（可能为空）。 */

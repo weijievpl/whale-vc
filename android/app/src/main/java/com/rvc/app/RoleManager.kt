@@ -90,22 +90,71 @@ object RoleManager {
     fun rolesDir(filesDir: File): File = File(filesDir, "roles").apply { mkdirs() }
 
     fun scanRoles(filesDir: File): List<RoleInfo> {
+        val out = LinkedHashMap<String, RoleInfo>()
+
+        // ① 角色包（filesDir/roles/<id>/manifest.json）
         val dir = rolesDir(filesDir)
-        return dir.listFiles { f -> f.isDirectory }?.mapNotNull { d ->
+        dir.listFiles { f -> f.isDirectory }?.mapNotNull { d ->
             val mf = File(d, "manifest.json")
             if (!mf.isFile) return@mapNotNull null
             try {
                 val j = JSONObject(mf.readText())
-                RoleInfo(
-                    modelId = j.getString("model_id"),
-                    name = j.optString("name", j.getString("model_id")),
-                    dir = d
-                )
+                RoleInfo(j.getString("model_id"),
+                         j.optString("name", j.getString("model_id")), d)
             } catch (e: Exception) {
                 Log.w(TAG, "bad role manifest: $mf", e)
                 null
             }
-        }?.sortedBy { it.name } ?: emptyList()
+        }?.forEach { out[it.modelId] = it }
+
+        // ② 磁盘上已有的模型目录（这才是引擎实际加载的那一份）
+        // 【v0.3.1 修：用户问"模型页为什么没有模型啊？我们不是有个胡桃模型吗"】
+        // 根因：引擎按硬编码路径找模型（OrtQnnProbe.findModelDir 里写死了
+        //   /sdcard/models/胡桃），而模型页只扫 filesDir/roles/ —— 那目录是空的。
+        // 两套路径从来没打通：用户把模型放 /sdcard/models/xxx/ 就能用，
+        // 但界面上一个都不显示，看起来像"没有模型"。
+        // 这里补上磁盘扫描：任何含 hutao.onnx 的目录都算一个可用模型。
+        for (base in listOf(
+            File(android.os.Environment.getExternalStorageDirectory(), "models"),
+            File(android.os.Environment.getExternalStorageDirectory(), "源码/模型"),
+            File(filesDir, "onnx"),
+        )) {
+            if (!base.isDirectory) continue
+            base.listFiles { f -> f.isDirectory }?.forEach { d ->
+                if (!File(d, "hutao.onnx").isFile) return@forEach
+                // id 用 "disk:<目录名>"，但目录名叫"胡桃"时映射回 "hutao"，
+                // 这样之前按 hutao 存的预设（内置/自动/手动）能直接复用，
+                // 不会因为换了个入口就把用户调好的参数丢掉。
+                val key = when (d.name) { "胡桃" -> "hutao"; else -> d.name }
+                val id = "disk:" + key
+                // 去重：/sdcard/models/hutao 和 /sdcard/models/胡桃 是同一个模型
+                // （历史上两个目录名并存），只显示一张卡片，避免列表里出现两个"胡桃"。
+                if (out.containsKey(id)) return@forEach
+                out[id] = RoleInfo(id, d.name, d)
+            }
+        }
+        return out.values.sortedBy { it.name }
+    }
+
+    /** 磁盘模型（disk:<名字>）对应的真实目录；角色包则走 rolesDir。 */
+    fun resolveRoleDir(filesDir: File, modelId: String): File? {
+        if (modelId.startsWith("disk:")) {
+            val name = modelId.removePrefix("disk:")
+            for (base in listOf(
+                File(android.os.Environment.getExternalStorageDirectory(), "models"),
+                File(android.os.Environment.getExternalStorageDirectory(), "源码/模型"),
+                File(filesDir, "onnx"),
+            )) {
+                // 先按原名找，再按"胡桃"别名找（同一模型可能两个目录名并存）
+                for (cand in listOf(name, if (name == "hutao") "胡桃" else "胡桃")) {
+                    val d = File(base, cand)
+                    if (File(d, "hutao.onnx").isFile) return d
+                }
+            }
+            return null
+        }
+        val d = File(rolesDir(filesDir), modelId)
+        return if (File(d, "manifest.json").isFile) d else null
     }
 
     fun currentRoleId(prefs: SharedPreferences): String? =

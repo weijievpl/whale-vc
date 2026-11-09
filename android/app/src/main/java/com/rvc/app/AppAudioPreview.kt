@@ -150,6 +150,7 @@ object AppAudioPreview {
                 recorder = rec
                 player = track
                 val input = FloatArray(INPUT_BLOCK)
+                var gainProbe = 0
                 // 轻量降噪（RNNoise）：可选，麦克风先降噪再进机架/RVC
                 val useRNNoise = core.rnNoiseEnabled()
                 var rnn: RNNoiseDenoiser? = null
@@ -186,14 +187,42 @@ object AppAudioPreview {
                 while (running) {
                     val n = rec.read(input, 0, input.size, AudioRecord.READ_BLOCKING)
                     if (n <= 0) continue
+                    // 【v0.3.1 诊断：定位 pk=128 的放大来源】
+                    // 真机已确认 Python 侧收到的 x48 rms 高达 36~51、pk 恰好 128.0，
+                    // 而正常 PCM float 应在 [-1,1]。放大只可能发生在 Kotlin 内部这三步：
+                    //   rec.read → rnn.process → rack.process
+                    // 逐段打点，一次定位，不再靠猜。
+                    if (gainProbe < 8 && n > 0) {
+                        var s = 0.0; var pk = 0.0
+                        for (i in 0 until n) { val v = input[i]; s += v.toDouble() * v; if (kotlin.math.abs(v) > pk) pk = kotlin.math.abs(v).toDouble() }
+                        val r = kotlin.math.sqrt(s / n)
+                        core.logToPy("[gain-k] ① read n=$n rms=${"%.5f".format(r)} pk=${"%.5f".format(pk)}")
+                    }
                     var block = input
                     var nproc = n
                     if (rnn != null && n > 0) {
                         val m = rnn.process(input, rnnOut)
-                        if (m > 0) { block = rnnOut; nproc = m }
+                        if (m > 0) {
+                            block = rnnOut; nproc = m
+                            if (gainProbe < 8) {
+                                var s = 0.0; var pk = 0.0
+                                for (i in 0 until m) { val v = rnnOut[i]; s += v.toDouble() * v; if (kotlin.math.abs(v) > pk) pk = kotlin.math.abs(v).toDouble() }
+                                core.logToPy("[gain-k] ② rnnoise n=$m rms=${"%.5f".format(kotlin.math.sqrt(s / m))} pk=${"%.5f".format(pk)}")
+                            }
+                        }
                     }
                     if (rack != null && nproc > 0) {
-                        if (rack.process(block, rackOut, nproc)) block = rackOut
+                        if (rack.process(block, rackOut, nproc)) {
+                            block = rackOut
+                            if (gainProbe < 8) {
+                                var s = 0.0; var pk = 0.0
+                                for (i in 0 until nproc) { val v = rackOut[i]; s += v.toDouble() * v; if (kotlin.math.abs(v) > pk) pk = kotlin.math.abs(v).toDouble() }
+                                core.logToPy("[gain-k] ③ rack n=$nproc rms=${"%.5f".format(kotlin.math.sqrt(s / nproc))} pk=${"%.5f".format(pk)}")
+                                gainProbe++
+                            }
+                        }
+                    } else if (gainProbe < 8) {
+                        gainProbe++
                     }
                     val bytes = ByteArray(nproc * 4)
                     ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()

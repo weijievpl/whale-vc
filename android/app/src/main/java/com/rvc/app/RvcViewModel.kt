@@ -76,7 +76,18 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     /** 重扫本地已导入角色 + 当前选中。 */
     fun refreshRoles() {
         _roles.value = RoleManager.scanRoles(core.filesDir)
-        _currentRoleId.value = RoleManager.currentRoleId(core.prefs)
+        val saved = RoleManager.currentRoleId(core.prefs)
+        // 【v0.3.1】首次进入若从未选过模型，自动选中第一个可用的
+        // （之前 _currentRoleId 为 null → 模型页一张卡片都不高亮，
+        //   用户会以为"没有模型"；而引擎其实一直在用兜底路径跑）
+        val pick = when {
+            saved != null && _roles.value.any { it.modelId == saved } -> saved
+            _roles.value.isNotEmpty() -> _roles.value.first().modelId.also {
+                RoleManager.setCurrentRole(core.prefs, it)
+            }
+            else -> null
+        }
+        _currentRoleId.value = pick
     }
 
     /** 切换当前角色。若桥接运行中:自动停止并提示需重新开启变声(旧 UI 同逻辑)。 */
