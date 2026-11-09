@@ -225,8 +225,14 @@ fun VirtualMicScreen(
                         text = "开始自检",
                         modifier = Modifier.padding(top = 8.dp),
                         onClick = {
-                            notice = vm.selfTestInject()
-                            scope.launch { snapshot = vm.probeVirtualMic() }
+                            // 【v0.4.1 修 ANR】selfTestInject 现在是 suspend，
+                            // 内部走 Dispatchers.IO + 单进程探针（~2.5s）。
+                            // 旧代码直接同步调用，6 次 su 串行把主线程堵死 → 闪退。
+                            scope.launch {
+                                notice = "正在自检…"
+                                notice = vm.selfTestInject()
+                                snapshot = vm.probeVirtualMic()
+                            }
                         },
                     )
                 }

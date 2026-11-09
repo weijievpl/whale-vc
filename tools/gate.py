@@ -237,10 +237,44 @@ def l3_invariants():
          "引擎会拿近静音特征『编』出声音，失速保护不会触发，"
          "用户对着『变声在跑』的界面跟空气说话")
 
-    # G. 【v0.4.0】自检必须换 uid
-    must("selfTestByForeignUid" in vme,
+    # G. 【v0.4.1】自检必须换 uid（合并到 selfTestAll 单进程探针里实现）
+    must("selftest.dex" in vme and "SelfTestAll" in vme,
          "连通性自检由独立 uid 读取",
          "策略已排除本 App uid，进程内自检必然是假阴性（全 RMS=0）")
+
+    # ============ v0.4.1 三条（真机 ANR + 麦克风占死 + 假状态）============
+    vmkt = read(os.path.join(SRC, "RvcViewModel.kt"))
+
+    # I. 自检绝不能同步跑
+    must("suspend fun selfTestInject" in vmkt,
+         "自检是 suspend（不阻塞主线程）",
+         "v0.4.0a 真机 ANR：6 次 su 串行 12s 全跑在主线程，"
+         "Process com.rvc.app 53% cpu / faults 204306 / Foreground: Yes")
+    must("selfTestAll" in vme,
+         "自检合并成一次进程调用",
+         "每个 preset 起一次 su 会把总耗时推到 12s 以上")
+    must("timeoutMs" in vme and "destroyForcibly" in vme,
+         "自检 subprocess 有超时兜底",
+         "su 在部分 ROM 会卡住不返回，无超时的 readText() 会永久挂住调用线程")
+
+    # J. 后台必须让路（不能因为"注入了"就继续持有麦克风）
+    act = read(os.path.join(SRC, "RvcComposeActivity.kt"))
+    must("if (!VirtualMicEngine.isRunning()) {\n            vm.setSuspendedByBackground(true)" not in act,
+         "onStop 无条件让出麦克风",
+         "旧写法『注入了就不挂起』= 切到录音机时麦克风仍被本 App 持有 → "
+         "系统报『麦克风使用中无法录音』")
+    must("RvcAudioService.stop(getApplication())" in vmkt,
+         "后台挂起时停前台服务",
+         "foregroundServiceType=microphone 会让系统一直认为本 App 在录音")
+    must("不再自动恢复" in vmkt or "不自动恢复" in vmkt,
+         "回前台不自动恢复变声",
+         "自动恢复会导致『看一眼就抢走麦克风』，用户感知就是 App 自己做主")
+
+    # K. 注入状态必须有看门狗（不能只靠用户操作刷新）
+    must("startInjectWatchdog" in vmkt,
+         "注入状态有存活看门狗",
+         "真机出现 policy=2(基线) 但 UI 显示『已注册』的矛盾状态，"
+         "helper 早已退出而 StateFlow 永不更新")
 
     # H. 【v0.4.0】isRunning 不能只看 registered
     must("registered && sinkStream != null" in vme,

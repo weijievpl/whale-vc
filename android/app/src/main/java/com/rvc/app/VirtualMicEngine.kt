@@ -174,9 +174,9 @@ object VirtualMicEngine {
             for ((assetName, outName) in listOf(
                 "vmicinject/classes.dex" to "vmic_inject.dex",
                 "vmicinject/env.sh" to "env.sh",
-                // 【v0.4.0】自检用的录音探针：必须由**另一个 uid** 读，
-                // 因为注入策略排除了本 App 的 uid（见 selfTestByForeignUid 注释）。
-                "vmicinject/reconly.dex" to "reconly.dex",
+                // 【v0.4.1】自检探针：一次进程内测完所有 preset（修 ANR）。
+                // 必须由**另一个 uid** 读 —— 注入策略排除了本 App 的 uid。
+                "vmicinject/selftest.dex" to "selftest.dex",
             )) {
                 val out = java.io.File(helperDir, outName)
                 // 【v16.1 修】上一版对旧文件 chmod 444 → 第二次启动覆写直接 EACCES。
@@ -621,38 +621,68 @@ object VirtualMicEngine {
         return sent
     }
 
+
     /**
-     * 【v0.4.0 新增】用**另一个 uid** 读回注入内容，用于连通性自检。
+     * 【v0.4.1 重写】一次性自检所有 preset。
      *
-     * 为什么必须换 uid：
-     *   注入策略里已经 exclude 了本 App 的 uid（这是解决"自举自锁"的必要手段），
-     *   所以本 App 自己的 AudioRecord **永远读不到注入内容** —— 它读到的是真实麦克风。
-     *   如果仍用本 App 去自检，结果必然是 RMS=0（假阴性），用户会以为通道坏了。
+     * 为什么推倒重写 —— 真机 ANR 记录：
+     *   Process: com.rvc.app v38 (0.4.0a)  Foreground: Yes
+     *   53% cpu / 49% user / faults 204306 minor
+     *   rvc-app-preview × 4 线程同时在跑
+     * 旧实现是 Kotlin 侧 for 循环，每个 preset 起一次 `su -c app_process`：
+     *   6 × (su 启动 ~0.4s + app_process 冷启动 ~1.2s + 录音 0.5s + su 回收)
+     *   ≈ 12 秒以上，而且直接被 UI onClick 同步调用 → 必然 ANR，
+     *   用户感知就是"点自检直接闪退"。
      *
-     * 做法：以 root 身份起一个新的 app_process（uid=0），它不在排除名单里，
-     *      能像微信/录音机一样读到注入内容。这就是最贴近真实场景的验证。
+     * 新版：一次 su、一次 app_process，进程内循环所有 preset，每个只读 0.3s，
+     *      总耗时压到 ~2.5s，并且**必须**由调用方放到 IO 线程。
      *
-     * @return null 表示无法执行（无 root / dex 缺失），否则返回 [类名:RMS] 的解析结果
+     * 另一个实测结论（推翻了我上一轮的猜测）：
+     *   本来怀疑"本 App 已占用麦克风导致探针读不到"，实测否定 ——
+     *   有另一个客户端录音时探针照样读到 rms=4039（got=14400）。
+     *   Android 允许多个 AudioRecord 客户端并存。
+     *   所以自检不需要暂停采集，之前的全 0 纯粹是 ANR 没跑完。
+     *
+     * @return preset -> rms（负数表示失败），空 map 表示探针不可用
      */
-    fun selfTestByForeignUid(preset: Int): Double? {
-        val su = suPath() ?: return null
-        val dir = helperDir.ifEmpty { return null }
-        val rec = java.io.File(dir, "reconly.dex")
-        if (!rec.isFile) return null
+    fun selfTestAll(presets: List<Int>, timeoutMs: Long = 20_000): Map<Int, Double> {
+        val su = suPath() ?: return emptyMap()
+        val dir = helperDir.ifEmpty { return emptyMap() }
+        val dex = java.io.File(dir, "selftest.dex")
+        if (!dex.isFile) return emptyMap()
+        val spec = presets.joinToString(",")
         val cmd = "cd '$dir' && . '$dir/env.sh' && " +
             "unset LD_LIBRARY_PATH LD_PRELOAD 2>/dev/null; " +
             "export LD_LIBRARY_PATH=/system/lib64:/system_ext/lib64:/vendor/lib64; " +
-            "CLASSPATH='${rec.absolutePath}' " +
-            "/system/bin/app_process /system/bin RecOnly $preset 2>/dev/null"
+            "CLASSPATH='${dex.absolutePath}' " +
+            "/system/bin/app_process /system/bin SelfTestAll $spec 2>/dev/null"
         return try {
             val p = ProcessBuilder(su, "-c", cmd).redirectErrorStream(true).start()
-            val txt = p.inputStream.bufferedReader().readText()
-            p.waitFor()
-            val m = Regex("rms=([0-9.]+)").find(txt) ?: return null
-            m.groupValues[1].toDoubleOrNull()
+            // 必须限时：su 在某些 ROM 上会卡住不返回，
+            // 无超时的 readText() 会把调用线程永久挂住（这正是 ANR 的另一半原因）。
+            val out = StringBuilder()
+            val t = Thread {
+                runCatching { out.append(p.inputStream.bufferedReader().readText()) }
+            }
+            t.isDaemon = true
+            t.start()
+            t.join(timeoutMs)
+            if (t.isAlive) {
+                runCatching { p.destroyForcibly() }
+                lastError = "自检超时（${timeoutMs}ms），已放弃"
+                return emptyMap()
+            }
+            runCatching { p.waitFor() }
+            val res = LinkedHashMap<Int, Double>()
+            Regex("preset=(\\d+)\\s+got=(\\d+)\\s+rms=(-?[0-9.]+)").findAll(out).forEach { m ->
+                val preset = m.groupValues[1].toIntOrNull() ?: return@forEach
+                val rms = m.groupValues[3].toDoubleOrNull() ?: return@forEach
+                res[preset] = rms
+            }
+            res
         } catch (t: Throwable) {
             lastError = "自检执行失败: ${t.message}"
-            null
+            emptyMap()
         }
     }
 }

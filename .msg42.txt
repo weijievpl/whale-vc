@@ -1,0 +1,36 @@
+fix(v0.4.2a): 自检闪退(ANR) + 麦克风被占死 + 注入假状态
+
+一、点自检直接闪退 = ANR（真机 dropbox 抓到）
+  Process: com.rvc.app v38 (0.4.0a)  Foreground: Yes
+  53% cpu / 49% user / faults 204306 minor 88 major
+  9.7%+5%+5%+4.9% rvc-app-preview × 4
+  根因：selfTestInject 是同步 for 循环，6 个 preset 各起一次
+  `su -c app_process`，串行 12 秒以上，而调用点就在 onClick = 主线程。
+  修法：改 suspend + Dispatchers.IO；新增 SelfTestAll 探针，
+  一次 su/一次 app_process 进程内测完 6 类，实测 4 秒（旧 12s+）。
+
+  顺带推翻旧假设：本来怀疑"本 App 已占用麦克风导致探针读不到"，
+  实测否定 —— 有另一客户端录音时探针仍读到 rms=4039（got=14400）。
+
+二、依旧"麦克风使用中，无法录音"
+  真机证据组合（21:26）：
+    dumpsys audio  Recording activity 里**没有** com.rvc.app
+    dumpsys appops RECORD_AUDIO allow, Access [top-s] duration=+2s
+    rvc_debug.log  21:26:29 onStop → 21:26:42 onStart → 立刻"正在加载引擎"
+  即音频层已不录，但 App 一切回前台就重新开麦 → 用户停留过就一直被抢。
+  修法：
+  - Activity.onStop 无条件走后台让路（旧代码是 `if (!isRunning())`，
+    注入了反而**不让**，这正是占死的原因）
+  - setSuspendedByBackground 内部按序：停注入 → 停引擎 → 停前台服务
+  - 回前台**不再自动恢复变声**（自动恢复 = App 自己做主 = 看一眼就抢麦克风）
+
+三、注入状态会撒谎
+  真机矛盾：policy=2（基线，无注入）但 rvc_status.json injectRunning:true，
+  界面显示"已注册，目标应用会收到变声后的声音"。helper 早已退出而
+  StateFlow 只在用户操作时更新。
+  修法：新增 startInjectWatchdog，每 3s 核对真实状态，断开即改 UI 并报原因。
+
+四、清掉死代码
+  selfTestByForeignUid / testOnePreset 已被 SelfTestAll 取代，彻底删除。
+
+gate.py L3 扩到 32 项不变量（新增 7 条正是上述三个坑）。

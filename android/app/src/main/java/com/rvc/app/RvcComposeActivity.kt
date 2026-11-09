@@ -137,10 +137,13 @@ class RvcComposeActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         appInBackground = true
-        // 只在"没有注入目标需要喂"时才让出麦克风
-        if (!VirtualMicEngine.isRunning()) {
-            vm.setSuspendedByBackground(true)
-        }
+        // 【v0.4.1】无条件走"后台让路"流程。
+        // 旧代码写成 `if (!VirtualMicEngine.isRunning())`，意思是：
+        //   注入了 → 不挂起 → 引擎继续持有 AudioRecord → 用户切到录音机 →
+        //   系统报"麦克风使用中无法录音"。
+        // 这正是用户反复报的那件事。现在由 setSuspendedByBackground 内部
+        // 统一处理（停注入 → 停引擎 → 停前台服务），Activity 只负责通知。
+        vm.setSuspendedByBackground(true)
     }
 
     override fun onStart() {

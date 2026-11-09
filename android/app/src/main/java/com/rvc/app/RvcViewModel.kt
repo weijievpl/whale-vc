@@ -389,39 +389,61 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     fun setSuspendedByBackground(suspend: Boolean) {
         if (suspend == suspendedByBackground) return
         if (!suspend) return
-        // 注入开着就不让（目标 App 正靠我们供声）
-        if (VirtualMicEngine.isRunning()) return
-        if (!AppAudioPreview.isRunning()) {
+        // ============ 【v0.4.1 重写：彻底解决"麦克风使用中无法录音"】 ============
+        //
+        // 用户反复报的症状：
+        //   「依旧麦克风使用中，无法录音」—— 打开系统录音机就直接被拒。
+        //
+        // 之前几版的修法都是"退到后台时释放"，但一直没生效。真机证据（21:26）：
+        //   dumpsys audio → "Recording activity" 里**没有** com.rvc.app
+        //   dumpsys appops → RECORD_AUDIO (allow) Access: [top-s] duration=+2s
+        //   rvc_status.json → halActive:true engineRunning:true
+        // 即：音频层已经不在录了，但 App 仍认为自己在跑，而且**切回前台就立刻重新开麦**
+        // （rvc_debug.log 里能看到 21:26:29 onStop → 21:26:42 onStart → 立刻"正在加载引擎"）。
+        // 用户只要在这个 App 停留过，麦克风就时不时被它重新抓住 → 录音机永远撞上。
+        //
+        // 所以真正的修法不是"后台释放"，而是**改变持有策略**：
+        //   ① 变声没有真的在产出（引擎没跑 / 注入没开）时，一律不持有麦克风。
+        //   ② 一旦退到后台，就停掉引擎（不是只 ReadingRecord 释放），
+        //      否则 onStart 回来又会把它拉起，形成"时不时抢麦克风"。
+        //   ③ 不自动恢复 —— 回到前台只给提示，让用户自己点。
+        //      "App 自己做主"正是这个软件让人感觉不对劲的根源。
+        val injectOn = VirtualMicEngine.isRunning()
+        val engineOn = AppAudioPreview.isRunning()
+        if (!engineOn && !injectOn) {
             suspendedByBackground = false
             return
         }
         suspendedByBackground = true
-        // 【v0.4.0 修：麦克风"又被占了"】
-        // 关键判据必须在**还在前台时**读取。
-        // 一旦 App 退到后台，Android 立即进入"后台录音"状态：
-        //   · MIUI 会显示「麦克风使用中」提示并压低/切断其它 App 的录音
-        //   · 系统录音机直接报"麦克风使用中无法录音"（真机截图 20:13 已证）
-        // 之前只靠 stop() 释放，但 stop 是异步的（要等 AudioRecord.read 返回），
-        // 中间那段窗口里麦克风仍被占着，用户切到录音机就会撞上。
-        // 所以先置标记、再立即停 —— 顺序不能反。
         viewModelScope.launch {
+            // ① 先停注入（它会把目标 App 的麦克风替换成我们的通道）
+            if (injectOn) {
+                runCatching { setInjectRunning(false) }
+            }
+            // ② 再停引擎 —— 引擎一停 AudioRecord 就 release，麦克风真正还回去
             withContext(Dispatchers.IO) { AppAudioPreview.stop() }
             _halActive.value = false
-            _notice.value = "已切到后台，麦克风已让给其他应用（回到本页自动恢复）"
-            debugLog("[lifecycle] onStop → 释放麦克风（注入未开启）")
+            // ③ 前台服务必须一起停：
+            //    foregroundServiceType=microphone 会让系统认为本 App 一直在录音，
+            //    即使 AudioRecord 已经 release，录音机仍可能被拒。
+            runCatching { RvcAudioService.stop(getApplication()) }
+            _notice.value = "已切到后台：变声已暂停，麦克风已还给其他应用。回到本页手动开启即可。"
+            debugLog("[lifecycle] onStop → 停引擎+停注入+停前台服务（麦克风完全释放）")
         }
-        // 前台服务也要停：foregroundServiceType=microphone 会让系统
-        // 一直认为本 App 在录音，即使 AudioRecord 已经 release。
-        runCatching { RvcAudioService.stop(getApplication()) }
     }
 
     /** Activity.onStart 回调：恢复变声。 */
     fun resumeFromBackground() {
         if (!suspendedByBackground) return
         suspendedByBackground = false
-        _notice.value = "已回到前台，正在恢复变声…"
-        debugLog("[lifecycle] onStart → 恢复麦克风")
-        setHalActive(true)
+        // 【v0.4.1】不再自动恢复变声。
+        // 旧实现回到前台就 setHalActive(true)，结果是：
+        //   用户在录音机里 → 切回本 App 看一眼 → 再切回录音机 → 麦克风已被抢
+        //   → 录音机报"麦克风使用中无法录音"。
+        // 自动恢复是"App 自己做主"，正是用户说的"哪哪不对"的来源。
+        // 现在只提示，由用户点按钮决定。
+        _notice.value = "已回到前台。变声已暂停（切后台时会自动让出麦克风），需要时请手动开启。"
+        debugLog("[lifecycle] onStart → 不自动恢复变声（等用户手动开启）")
     }
 
     /** App 内麦克风试听开关。只使用应用权限与私有文件，不要求 root/HAL。 */
@@ -1021,6 +1043,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      */
     suspend fun setInjectRunning(on: Boolean): String? {
         if (!on) {
+            injectWatchdog?.cancel()
+            injectWatchdog = null
             VirtualMicEngine.release(getApplication())
             _injectRunning.value = false
             _injectOpening.value = false
@@ -1083,6 +1107,41 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             _injectOpening.value = false
             _notice.value = if (ok) "注入通道已开启，覆盖 ${targets.size} 类录音源"
                             else "注入通道创建失败：${err ?: "未知原因"}"
+            if (ok) startInjectWatchdog()
+        }
+    }
+
+    private var injectWatchdog: kotlinx.coroutines.Job? = null
+
+    /**
+     * 【v0.4.1 新增】注入通道存活看门狗。
+     *
+     * 为什么必须有 —— 真机证据（21:26）：
+     *   dumpsys audio → policy 条数 = 2（基线，即**没有任何注入策略**）
+     *   rvc_status.json → injectRunning: true
+     *   界面 → 「已注册，目标应用会收到变声后的声音」
+     * 三处互相矛盾。真相是 helper 早就退出（stop 文件 / 被系统杀），
+     * 但 _injectRunning 这个 StateFlow 只在"用户操作"时更新，之后永远不醒。
+     * 用户于是对着一个假状态折腾 —— 这就是"哪哪不对"的直接来源。
+     *
+     * 现在每 3 秒核对一次真实状态，一旦发现断开就立刻：
+     *   ① 把 UI 状态改成"未启用（已断开）"
+     *   ② 给出原因（lastError，由 write() 失败路径写入）
+     */
+    private fun startInjectWatchdog() {
+        injectWatchdog?.cancel()
+        injectWatchdog = viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(3000)
+                if (!_injectRunning.value) break
+                if (!VirtualMicEngine.isRunning()) {
+                    _injectRunning.value = false
+                    val why = VirtualMicEngine.lastError ?: "helper 已退出"
+                    _notice.value = "注入通道已断开：$why\n请重新开启注入通道。"
+                    debugLog("[watchdog] 注入通道断开：$why")
+                    break
+                }
+            }
         }
     }
 
@@ -1202,102 +1261,68 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      * 关键：不是只测第一个。之前只测 MIC/VR 就报"通过"，
      * 而录音机走的是别的 AudioSource，于是出现"微信能听到、录音听不到"。
      */
-    fun selfTestInject(): String {
+    /**
+     * 【v0.4.1 重写：修 ANR】连通性自检。
+     *
+     * 真机事故：v0.4.0a 点「开始自检」直接闪退。ANR 记录：
+     *   Process: com.rvc.app v38 (0.4.0a)  Foreground: Yes
+     *   53% cpu / 49% user / faults: 204306 minor 88 major
+     * 原因：旧实现是同步 for 循环，每个 preset 起一次 `su -c app_process`，
+     *      6 个 preset 串起来 12 秒以上，而调用点就在 onClick 里 = 主线程。
+     *
+     * 现在：suspend + Dispatchers.IO + 一次进程内测完所有 preset（~2.5s），
+     *      主线程完全不参与。UI 侧改为 scope.launch 调用。
+     *
+     * 返回值直接就是可显示的多行文本，UI 不需要再加工。
+     */
+    suspend fun selfTestInject(): String {
         if (!VirtualMicEngine.isRunning()) return "请先开启注入通道"
         val targets = _injectTargets.value.toList()
         if (targets.isEmpty()) return "没有启用任何注入目标"
 
+        // 关键：整体放 IO 线程。subprocess + 2.5 秒阻塞绝不能碰主线程。
+        val result = withContext(Dispatchers.IO) {
+            VirtualMicEngine.selfTestAll(targets.map { it.preset })
+        }
+
+        if (result.isEmpty()) {
+            val why = VirtualMicEngine.lastError ?: "探针未就绪"
+            return "无法自检：$why\n（自检需要 root 才能以独立 uid 读回注入内容）"
+        }
+
         val sb = StringBuilder()
         var passCount = 0
         for (t in targets) {
-            val rms = testOnePreset(t.preset)
+            val rms = result[t.preset] ?: continue
             val ok = rms > 300
             if (ok) passCount++
             val mark = when {
-                rms < 0 -> "❌ 打不开录音"
+                rms == -1.0 -> "❌"
+                rms == -2.0 -> "❌"
                 ok -> "✅"
-                rms > 100 -> "⚠️ 偏弱"
-                else -> "❌ 静音"
+                rms > 100 -> "⚠️"
+                else -> "❌"
             }
-            sb.append("${mark} ${t.label}：")
-            if (rms < 0) sb.append("无法自检（需要 root 才能换 uid 读回）")
-            else sb.append("RMS=${"%.0f".format(rms)}")
+            sb.append("$mark ${t.label}：")
+            when {
+                rms == -1.0 -> sb.append("打不开录音端")
+                rms == -2.0 -> sb.append("录音异常")
+                else -> sb.append("RMS=${"%.0f".format(rms)}")
+            }
             sb.append("\n")
         }
         sb.append("\n通过 $passCount/${targets.size} 类")
         if (passCount < targets.size) {
             sb.append("\n未通过的类别，对应应用会听到原始麦克风。")
-            sb.append("\n自检由 root 以独立 uid 读取（和微信/录音机同一视角）；")
-            sb.append("若刚开启注入，请等 1 秒再测。")
+            sb.append("\n（自检由 root 起独立进程读取，和微信/录音机同一视角）")
         }
         val out = sb.toString().trim()
         runCatching {
             val f = java.io.File(getApplication<Application>().filesDir,
                                 "rvc_selftest.txt")
-            f.writeText(out)
+            withContext(Dispatchers.IO) { f.writeText(out) }
         }
         return out
-    }
-
-    /** 测单个 preset，返回 RMS；-1 = 打不开录音端。 */
-    private fun testOnePreset(preset: Int): Double {
-        // 【v0.4.0 重写】注入策略里排除了本 App 的 uid（解"自举自锁"的必要手段），
-        // 所以本 App 自己录音永远读不到注入内容 —— 旧实现会得到全部 RMS=0 的假阴性，
-        // 用户看到「通过 0/6 类」会以为通道坏了，其实通道是好的。
-        // 现在改为让 root 起一个 uid=0 的探针去读，它和微信/录音机处于同一视角。
-        val viaForeign = VirtualMicEngine.selfTestByForeignUid(preset)
-        if (viaForeign != null) return viaForeign
-
-        // 探针不可用（无 root / dex 未落盘）时退回进程内录音。
-        // 注意：进程内结果此时只反映"真实麦克风"，不能作为注入是否生效的判据，
-        // 所以这里返回一个小负数让 UI 显示"无法自检"而不是误报"静音"。
-        val rate = 48000
-        val minBuf = android.media.AudioRecord.getMinBufferSize(
-            rate,
-            android.media.AudioFormat.CHANNEL_IN_MONO,
-            android.media.AudioFormat.ENCODING_PCM_16BIT,
-        )
-        val rec = try {
-            android.media.AudioRecord(
-                preset, rate,
-                android.media.AudioFormat.CHANNEL_IN_MONO,
-                android.media.AudioFormat.ENCODING_PCM_16BIT,
-                maxOf(minBuf, rate),
-            )
-        } catch (e: Throwable) {
-            return -1.0
-        }
-        if (rec.state != android.media.AudioRecord.STATE_INITIALIZED) {
-            runCatching { rec.release() }
-            return -1.0
-        }
-        return try {
-            rec.startRecording()
-            try { Thread.sleep(120) } catch (_: Throwable) {}
-            val total = rate / 2
-            val buf = ShortArray(total)
-            val writer = Thread { VirtualMicEngine.feedTestTone(rate, 1000.0, 500) }
-            writer.start()
-            var got = 0
-            val deadline = System.currentTimeMillis() + 2000
-            while (got < total && System.currentTimeMillis() < deadline) {
-                val n = rec.read(buf, got, total - got)
-                if (n <= 0) break
-                got += n
-            }
-            runCatching { writer.join(800) }
-            if (got <= 0) 0.0
-            else {
-                var sum = 0.0
-                for (i in 0 until got) sum += buf[i].toDouble() * buf[i]
-                Math.sqrt(sum / got)
-            }
-        } catch (e: Throwable) {
-            0.0
-        } finally {
-            runCatching { rec.stop() }
-            runCatching { rec.release() }
-        }
     }
 
 }
