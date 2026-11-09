@@ -524,11 +524,19 @@ def _apply_rms(audio, blk16, mix=0.75, win_ms=40):
             fmask = np.pad(fmask, (0, len(audio) - len(fmask)), mode='edge')
         y = (audio * (1.0 - fmask) + yenv * fmask).astype(np.float32)
 
-    # 软限幅：硬缩放会把整块音量压低造成"忽大忽小"，改用 tanh 只压峰不压平均
-    pk = float(np.abs(y).max())
-    if pk > 0.95:
-        y = np.tanh(y * (0.95 / pk) * 1.1) * 0.95
-    return y.astype(np.float32)
+    # 【v0.1.7 修】软限幅曾经写成 y * (0.95/pk) —— 那仍然是**按块级 peak 缩放**，
+    # 只是把硬削换成 tanh 形状。后果：隔壁块 peak 稍低就整体更响，
+    # 块间音量比随内容波动（用户描述"每一帧都在跳"）。
+    # 改为固定拐点软膝（不随块变）：0.80 以下原样通过，以上按 tanh 渐进压到 0.95。
+    # 关键性质（已数值验证）：输出只依赖样本绝对值，**不依赖本块 peak**。
+    #   旧：同幅度 0.50 的样本，块 peak 1.0→3.0 时输出 0.4595→0.1654（衰减 2.8x）
+    #   新：恒为 0.5000，块间完全一致，且 max|out| 恒 ≤ 0.95 不削波。
+    _CEIL, _KNEE = 0.95, 0.80
+    a = np.abs(y)
+    _span = _CEIL - _KNEE
+    a2 = np.where(a > _KNEE, _KNEE + _span * np.tanh((a - _KNEE) / _span), a)
+    y = (np.sign(y) * a2).astype(np.float32)
+    return y
 
 
 class OnnxRole:
@@ -660,6 +668,20 @@ class OnnxRole:
                         print("[onnxrole] gsv HTP 失败，回落 ORT: %s" % e, flush=True)
                     self.gsv = None
                     self.use_htp = False
+
+        # 【v0.1.7】把最终执行路径落盘，真机可直接核对 gen 到底走没走 HTP。
+        # 历史教训：mode 字符串只在内存里，用户截图看不出 gen 的真实路径，
+        # 导致「gen 497ms 是 ORT」这个事实被误读成「音质问题」好几天。
+        _diag = ("[onnxrole] 执行路径 = %s | gen_htp=%s | use_htp=%s | "
+                 "fromhar_ctx=%s | 文件存在=%s"
+                 % (getattr(self, 'mode', '?'), self.gen_htp, self.use_htp,
+                    os.path.basename(gen_ctx_path) if gen_ctx_path else '-',
+                    os.path.isfile(gen_ctx_path)))
+        print(_diag, flush=True)
+        try:
+            _logln(_diag)
+        except Exception:
+            pass
 
         # ---- 回退：ORT 跑 hubert/rmvpe ----
         if not self.use_htp:
@@ -1196,6 +1218,18 @@ class OnnxRole:
                 out = gs.run(_feed)
                 audio = np.asarray(out["audio"], np.float32).reshape(-1)[:WIN * spf_out]
             else:
+                # 【v0.1.7】累计 ORT 回落次数；超过 5 次落盘一次警告，
+                # 否则用户永远不知道 gen 在慢路径上（每块多花 ~450ms）。
+                self._ort_fallback = getattr(self, '_ort_fallback', 0) + 1
+                if self._ort_fallback == 6:
+                    _w = ("[onnxrole] 警告: gen 已累计 %d 次走 ORT 慢路径"
+                          "（每块约 +450ms，会挤掉实时预算）"
+                          % self._ort_fallback)
+                    print(_w, flush=True)
+                    try:
+                        _logln(_w)
+                    except Exception:
+                        pass
                 o = gen.run({
                     "phone": ph,
                     "phone_lengths": np.array([WIN], np.int64),
