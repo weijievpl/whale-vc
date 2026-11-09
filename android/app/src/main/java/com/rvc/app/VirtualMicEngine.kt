@@ -327,6 +327,25 @@ object VirtualMicEngine {
                                 .inputStream.bufferedReader().readText()
                         }.getOrDefault("")
                     }
+                    // 【v0.3.7 修：诊断全空时用户什么也看不到】
+                    // 真机截图出现：--status-- --log-- --proc-- --policy-- 四个标题
+                    // 后面全空，等于把"失败"两个字翻成二十个字符。
+                    // 原因：`su -c` 在部分 ROM/Shizuku 环境下对复合命令返回空，
+                    // 而且没有兜底文案。
+                    // 现在：真的拿不到任何信息时，给出**可能原因 + 可执行动作**，
+                    // 而不是一串空标题。
+                    if (dbg.isBlank() || dbg.replace(" ", "").replace("\n", "")
+                            .matches(Regex("--status---log---proc---policy--.*"))) {
+                        throw IllegalStateException(
+                            "注入通道启动失败，且无法读取 helper 状态（su 执行返回空）。\n\n" +
+                                "可能原因（按概率排序）：\n" +
+                                "1. root 授权弹窗还没点确认 —— 请在 KernelSU/Magisk 里允许本应用\n" +
+                                "2. 上一次注入没退干净，系统槽位仍被占用 —— 重启手机一次即可\n" +
+                                "3. 部分定制 ROM 限制 app_process —— 查看 /data/data/com.rvc.app/files/vmic/inject.log\n\n" +
+                                "已尝试: 清理旧 helper、删 stop、等待 22 秒\n" +
+                                "诊断命令返回: ${if (dbg.isBlank()) "（空）" else dbg.take(200)}"
+                        )
+                    }
                     // 把 LOOP_BACK 策略残留翻译成人话
                     if (dbg.contains("AudioMix") && Regex("^[1-9] AudioMix", RegexOption.MULTILINE).containsMatchIn(dbg)) {
                         throw IllegalStateException(

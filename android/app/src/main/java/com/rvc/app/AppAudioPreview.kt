@@ -80,6 +80,11 @@ object AppAudioPreview {
             var rec: AudioRecord? = null
             var track: AudioTrack? = null
             var rnnRef: java.lang.ref.WeakReference<RNNoiseDenoiser>? = null
+            // 【v0.3.7】系统音频后处理器（AGC/NS/AEC）—— 必须在 try 外声明，
+            // 因为 finally 里要释放。不释放会导致下次启动 create() 失败。
+            var aec: android.media.audiofx.AcousticEchoCanceler? = null
+            var ns: android.media.audiofx.NoiseSuppressor? = null
+            var agc: android.media.audiofx.AutomaticGainControl? = null
             try {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
                 if (useOnnxRole) {
@@ -151,6 +156,10 @@ object AppAudioPreview {
                 player = track
                 val input = FloatArray(INPUT_BLOCK)
                 var gainProbe = 0
+                // 【v0.3.7】贴顶统计累加器 + 诊断打点计数（见 ①read 处）
+                var clipAccum = 0L
+                var clipTotal = 0L
+                var dbgCount = 0
                 // 机架自动体检状态（本会话内有效）
                 var rackBadCount = 0
                 var rackBypassed = false
@@ -181,6 +190,46 @@ object AppAudioPreview {
                 }
                 val rackOut = FloatArray(INPUT_BLOCK)
                 rec.startRecording()
+
+                // ============ 【v0.3.7 关键修复：禁用系统音频后处理 ============】
+                // 用户症状："咿咿呀呀 / 机械声 / 说话大了才听得见"
+                //
+                // 根因之一（真机日志实测）：
+                //   [gain] 收到 x48 rms=0.38758 pk=0.90000
+                //   rms/pk = 0.43 —— 正常语音应该是 0.10~0.15。
+                //   这个比值说明信号大部分时间**贴着天花板**，已经接近方波。
+                //
+                // 为什么会这样：VOICE_RECOGNITION 这个 AudioSource 在多数机型上
+                // 会强制启用系统级 AGC（自动增益）+ NS（降噪）+ AEC（回声消除）。
+                // 系统 AGC 为了"让远端听清"，会把小声段猛推到接近满幅，
+                // 结果就是：安静处被放大成噪声、说话处被压成方波。
+                // 后面接 RVC 时，模型拿到的是**已经不是自然语音**的信号，
+                // 只能自己脑补 → 用户听到的就是"我说话他说别的"。
+                //
+                // 修法：拿到 AudioRecord 后立即关掉这三项。
+                // 必须在 startRecording() 之后、read() 之前调用才生效。
+                // 关掉后拿到的是麦克风原始信号，RVC 的输入才和训练分布一致。
+                runCatching {
+                    if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) {
+                        aec = android.media.audiofx.AcousticEchoCanceler.create(rec.audioSessionId)
+                        aec?.enabled = false
+                    }
+                    if (android.media.audiofx.NoiseSuppressor.isAvailable()) {
+                        ns = android.media.audiofx.NoiseSuppressor.create(rec.audioSessionId)
+                        ns?.enabled = false
+                    }
+                    if (android.media.audiofx.AutomaticGainControl.isAvailable()) {
+                        agc = android.media.audiofx.AutomaticGainControl.create(rec.audioSessionId)
+                        agc?.enabled = false
+                    }
+                    onStatus("已关闭系统 AGC/降噪/回声消除（保留原始麦克风信号）")
+                    core.logToPy(
+                        "[fx] AEC=${aec != null} NS=${ns != null} AGC=${agc != null} 全部禁用"
+                    )
+                }.onFailure {
+                    // 部分厂商 ROM 会拒绝创建，不致命 —— 记录后继续
+                    core.logToPy("[fx] 关闭系统音效失败: ${it.message}")
+                }
                 track.play()
                 onStatus(if (useOnnxRole)
                     "ONNX 角色试听已启动（每 0.64s 出一段）"
@@ -219,11 +268,30 @@ object AppAudioPreview {
                     // 而正常 PCM float 应在 [-1,1]。放大只可能发生在 Kotlin 内部这三步：
                     //   rec.read → rnn.process → rack.process
                     // 逐段打点，一次定位，不再靠猜。
-                    if (gainProbe < 8 && n > 0) {
-                        var s = 0.0; var pk = 0.0
-                        for (i in 0 until n) { val v = input[i]; s += v.toDouble() * v; if (kotlin.math.abs(v) > pk) pk = kotlin.math.abs(v).toDouble() }
+                    // 【v0.3.7 诊断重做】旧版只在前 8 个块打点，且要手动加日志才生效
+                    // —— 结果用户回传的日志里一条都没有，等于没诊断。
+                    // 现在还统计"贴顶比例"（|x| > 0.95 的样本占比），
+                    // 这是判断"是否被系统 AGC 压成方波"的直接指标：
+                    //   正常语音 < 0.1% ；被压成方波 > 5%
+                    if (n > 0) {
+                        var s = 0.0; var pk = 0.0; var clipped = 0
+                        for (i in 0 until n) {
+                            val v = input[i]
+                            s += v.toDouble() * v
+                            val av = kotlin.math.abs(v)
+                            if (av > pk) pk = av.toDouble()
+                            if (av > 0.95) clipped++
+                        }
                         val r = kotlin.math.sqrt(s / n)
-                        core.logToPy("[gain-k] ① read n=$n rms=${"%.5f".format(r)} pk=${"%.5f".format(pk)}")
+                        clipAccum += clipped; clipTotal += n
+                        if (dbgCount < 4 || (dbgCount % 50 == 0)) {
+                            core.logToPy(
+                                "[gain-k] ①read n=$n rms=${"%.5f".format(r)} " +
+                                    "pk=${"%.5f".format(pk)} clip=${"%.2f".format(100.0 * clipped / n)}% " +
+                                    "累计贴顶=${"%.3f".format(100.0 * clipAccum / clipTotal)}%"
+                            )
+                        }
+                        dbgCount++
                     }
                     var block = input
                     var nproc = n
@@ -333,6 +401,9 @@ object AppAudioPreview {
                 Log.e(TAG, "preview failed", t)
                 onStatus("试听失败：${t.message ?: t.javaClass.simpleName}")
             } finally {
+                runCatching { aec?.release() }
+                runCatching { ns?.release() }
+                runCatching { agc?.release() }
                 runCatching { rec?.stop() }
                 runCatching { rec?.release() }
                 runCatching { track?.pause() }

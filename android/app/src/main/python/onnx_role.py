@@ -1808,13 +1808,43 @@ def _push_impl(audio_48k):
     # 但它保证即使上游继续出坏数据，模型也不会收到削波信号。
     _pk_in = float(np.max(np.abs(x))) if len(x) else 0.0
     if _pk_in > 1.5:
-        _scale = 0.9 / _pk_in
-        x = (x * _scale).astype(np.float32)
+        # 【v0.3.7 关键修复：先剔尖峰，再按 RMS 归一】
+        # 旧实现：_scale = 0.9 / _pk_in —— 用**峰值**做分母。
+        # 问题：一整块 0.64s 里只要有一个尖峰（爆音/键盘声/系统咔哒），
+        # 整块就被按那个尖峰缩放，语音被压到几乎听不见（实测 rms 0.009），
+        # 模型拿到的基本是噪声底 → 只能自己脑补 → "咿呀"。
+        #
+        # 而且单靠 RMS 也不行：一个 pk=128 的尖峰会把整块 RMS 抬到 1.27，
+        # 按 RMS 归一时语音部分又被打到 0.0138（实测），同样不可用。
+        #
+        # 正确做法分两步：
+        #   ① 用 **99 分位**估一个"稳健尺度"，把远超它的尖峰夹掉
+        #      —— 语音的自然峰值就在 p99 附近，尖峰会被削，语音不动
+        #   ② 再按夹过之后的 RMS 归一到 -18dBFS(0.125)，保住动态范围
+        _abs = np.abs(x)
+        _p99 = float(np.percentile(_abs, 99))
+        if _p99 <= 0:
+            _p99 = float(_abs.max()) or 1.0
+        # 上限设为 3 倍 p99：自然语音极少超过这个倍数，超过的都是异常
+        _cap = 3.0 * _p99
+        _n_clipped = int(np.sum(_abs > _cap))
+        if _n_clipped:
+            x = np.clip(x, -_cap, _cap).astype(np.float32)
+        _rms_in = float(np.sqrt(np.mean(x ** 2)))
+        if _rms_in > 0:
+            _scale = float(np.clip(0.125 / _rms_in, 0.02, 8.0))
+            x = (x * _scale).astype(np.float32)
+        # 兜底软限幅（tanh，不硬截，避免产生新的方波边缘）
+        _pk2 = float(np.abs(x).max())
+        if _pk2 > 0.98:
+            x = (0.98 * np.tanh(x / 0.98)).astype(np.float32)
         try:
             if _ROLE is not None and getattr(_ROLE, '_range_fix', 0) < 6:
                 _ROLE._range_fix = getattr(_ROLE, '_range_fix', 0) + 1
-                _logln("[range] 上游量程异常 pk=%.3f rms=%.3f → 归一 x%.4f"
-                       % (_pk_in, float(np.sqrt(np.mean(x ** 2))) / max(_scale, 1e-9), _scale))
+                _logln("[range] 上游量程异常 pk=%.3f rms=%.3f p99=%.4f 夹掉%d样本 "
+                       "→ x%.4f → rms=%.4f pk=%.4f"
+                       % (_pk_in, _rms_in, _p99, _n_clipped, _scale,
+                          float(np.sqrt(np.mean(x ** 2))), float(np.abs(x).max())))
         except Exception:
             pass
 

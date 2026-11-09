@@ -138,6 +138,20 @@ def l2_audio():
         raise Fail("L2 audio_e2e")
     ok("audio_e2e 链路健康度通过")
 
+    # 【v0.3.7】离线全链路：用真实模型跑 contentvec→generator，
+    # 验证"输出的确实是人声"（不是靠耳朵，是靠基频/谱平坦度/削波比例）。
+    # 需要 /tmp/m 下的模型；没有就跳过（不阻断，但明确提示）。
+    if os.path.isfile("/tmp/m/contentvec_fp32.onnx") and \
+            os.path.isfile("/tmp/m/hutao_generator_fp32.onnx"):
+        rc, out = sh("python3 tools/offline_chain.py --max-sec 4", cwd=REPO, timeout=1800)
+        if rc != 0:
+            bad("offline_chain 输出不像人声")
+            print("\n".join(out.strip().splitlines()[-10:]))
+            raise Fail("L2 offline_chain")
+        ok("offline_chain 输出人声量级（基频/平坦度/削波）")
+    else:
+        print("  %s跳过 offline_chain（/tmp/m 无模型，非缺陷）%s" % (YELLOW, RESET))
+
     rc, out = sh("python3 l4_full.py", cwd=LOOP, timeout=900)
     tail = "\n".join(out.strip().splitlines()[-6:])
     if "L4 全量: PASS" not in out:
@@ -230,6 +244,21 @@ def l3_invariants():
     must(_has(py, r"if\s+_pk_in\s*>\s*1\.5"),
          "Python 侧峰值兜底",
          "上游量程异常时整块归一，避免削波进模型")
+
+    # H. 【v0.3.7】量程兜底必须按 RMS 而不是按峰值归一
+    must("np.percentile(_abs, 99)" in py and "0.125 / _rms_in" in py,
+         "量程兜底按 RMS 归一（非按峰值）",
+         "按峰值归一时单个尖峰会主导，语音被压到听不见（实测 rms 0.009 vs 0.125）")
+
+    # I. 【v0.3.7】必须禁用系统 AGC/NS/AEC
+    must("AutomaticGainControl" in preview and "agc?.enabled = false" in preview,
+         "禁用系统 AGC（自动增益）",
+         "系统 AGC 会把近场语音压成近似方波，RVC 收到非自然信号只能脑补 → 咿呀")
+
+    # J. 【v0.3.7】贴顶比例必须可持续观测
+    must("clipAccum" in preview and "累计贴顶" in preview,
+         "贴顶比例持续统计",
+         "旧打点只统计前8块且有 bug，用户回传日志里一条都没有")
 
     if fails:
         raise Fail("L3 (%d 项)" % len(fails))
