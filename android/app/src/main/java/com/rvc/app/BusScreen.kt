@@ -85,6 +85,9 @@ fun BusScreen(
 
     var snapshot by remember { mutableStateOf<VirtualMic.Snapshot?>(null) }
 
+    // 【v0.3.8】setInjectRunning 改为 suspend（内部可能要先起变声）
+    val scopeBus = rememberCoroutineScope()
+
     LaunchedEffect(Unit) {
         vm.refreshGuard()
         // probeVirtualMic 现在是 suspend（内部 su + dumpsys，几百毫秒），
@@ -114,7 +117,7 @@ fun BusScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
                         .background(UiPalette.DangerBg)
-                        .clickable { vm.setInjectRunning(false) }
+                        .clickable { scopeBus.launch { vm.setInjectRunning(false) } }
                         .padding(16.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

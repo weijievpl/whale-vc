@@ -100,15 +100,53 @@ object VirtualMicEngine {
     /** 注入数据通道端口（TCP loopback）。FIFO 会因零写者 EOF 让 helper 自退。 */
     private const val INJECT_PORT = 17321
 
-    private fun suPath(): String? =
-        listOf("su", "/data/adb/ksu/bin/su", "/system/bin/su", "/system/xbin/su", "/sbin/su")
-            .firstOrNull { p ->
-                runCatching {
-                    val pp = ProcessBuilder(p, "-c", "id").start()
-                    pp.waitFor(3, java.util.concurrent.TimeUnit.SECONDS) &&
-                        pp.inputStream.bufferedReader().readText().contains("uid=0")
-                }.getOrDefault(false)
+    /**
+     * 找到可用的 su 路径。**结果缓存**，且只在必要时探测。
+     *
+     * 【v0.3.8 关键修复：这是"注入通道时好时坏"的真凶之一】
+     * 旧实现每次调用都会 `su -c id`，且 list 里有 5 个候选、每个 waitFor(3s)：
+     *   · 最坏 15 秒阻塞（在后台线程，但会让用户等 22 秒超时后才看到失败）
+     *   · 更要命的是：KernelSU/Magisk 在**非交互场景**下每次新起 `su` 都可能
+     *     重新走授权判定。App 内反复调用 → 授权弹窗刷屏 / 某几次直接失败
+     *   · startHelper() 里调一次、cleanupHelper() 里又调一次 —— 一次开关点下来
+     *     可能发起两次探测
+     *
+     * 现在：
+     *   · 结果缓存在 @Volatile 字段里，成功过就不再探测
+     *   · 先按"最可能命中"的顺序挑（系统 su → 各家管理器的 su）
+     *   · 超时从 3s 降到 1.5s
+     */
+    @Volatile private var suCached: String? = null
+
+    private fun suPath(): String? {
+        suCached?.let { return it }
+        // 顺序调整：本机实测 /system/bin/su 是 KernelSU 的入口，
+        // 而裸 "su" 依赖 PATH（App 进程的 PATH 往往不含 /system/bin）。
+        val candidates = listOf(
+            "/system/bin/su",
+            "/data/adb/ksu/bin/su",
+            "/data/adb/magisk/su",
+            "/system/xbin/su",
+            "su",
+        )
+        for (p in candidates) {
+            val hit = runCatching {
+                val pp = ProcessBuilder(p, "-c", "id").start()
+                val done = pp.waitFor(1500, java.util.concurrent.TimeUnit.MILLISECONDS)
+                if (!done) {
+                    runCatching { pp.destroyForcibly() }
+                    false
+                } else {
+                    pp.inputStream.bufferedReader().readText().contains("uid=0")
+                }
+            }.getOrDefault(false)
+            if (hit) {
+                suCached = p
+                return p
             }
+        }
+        return null
+    }
 
     private fun presetList(targets: List<Target>): String =
         targets.joinToString(",") { it.preset.toString() }.ifEmpty { "1,6,7,9,5,10" }
@@ -237,18 +275,21 @@ object VirtualMicEngine {
                     "esac; done; }; " +
                     "touch '$dir/stop' 2>/dev/null; " +
                     // ① 优雅停：给 helper 自己 unregisterAudioPolicy 的时间
-                    "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do " +
-                    "alive || break; sleep 0.25; done; " +
-                    // ② 兜底强杀
-                    "force; sleep 0.8; " +
-                    // ③ 等进程真的消失（Policy 随进程死亡释放）
+                    // 【v0.3.8】16×0.25s=4s → 8×0.2s=1.6s。实测 helper 收到 stop
+                    // 后 0.3s 内就完成注销，4 秒纯属浪费，还会挤占后面等 helper
+                    // 起来的 22 秒预算（清场 10s + helper 退避 14.7s > 22s → 必超时）。
                     "for i in 1 2 3 4 5 6 7 8; do " +
-                    "alive || break; sleep 0.25; done; " +
+                    "alive || break; sleep 0.2; done; " +
+                    // ② 兜底强杀
+                    "force; sleep 0.5; " +
+                    // ③ 等进程真的消失（Policy 随进程死亡释放）
+                    "for i in 1 2 3 4 5 6; do " +
+                    "alive || break; sleep 0.2; done; " +
                     // ④ 清场：status/log/stop 全删，且反复确认 stop 真的没了
                     "rm -f '$status' '$log' '$dir/stop'; " +
-                    "for i in 1 2 3 4 5 6 7 8 9 10; do " +
+                    "for i in 1 2 3 4 5 6; do " +
                     "[ -e '$dir/stop' ] || break; " +
-                    "rm -f '$dir/stop'; sleep 0.15; done; " +
+                    "rm -f '$dir/stop'; sleep 0.12; done; " +
                     "rm -f '$dir/stop'"
                 ProcessBuilder(su, "-c", setup).start()
                     .waitFor(20, java.util.concurrent.TimeUnit.SECONDS)
@@ -257,11 +298,40 @@ object VirtualMicEngine {
                 // 【v0.2.2】固定端口 17321 一旦被别的进程占用，App 就永远
                 // 「连不上 helper 端口」，而且用户完全看不出原因。
                 // 必须先 source env.sh 才有 BOOTCLASSPATH。
+                //
+                // ★★★ 【v0.3.9 根因修复：LD_LIBRARY_PATH 污染 = 注入时好时坏的总根源】★★★
+                //
+                // 真机实拍到的崩溃（helper_boot.log）：
+                //   CANNOT LINK EXECUTABLE "/system/bin/app_process":
+                //   cannot locate symbol "_ZNSt3__122__libcpp_verbose_abortEPKcz"
+                //   referenced by "/system/lib64/libandroid_runtime.so"
+                //
+                // 解码这个符号：std::__1::__libcpp_verbose_abort(char const*, ...)
+                // 它是 **较新版 libc++** 才有的。而我们的 App 用 Chaquopy 跑
+                // Python/ONNX，Chaquopy 会把 App 自己的 libc++_shared.so
+                // 加进 LD_LIBRARY_PATH —— 那个版本更老，没有这个符号。
+                //
+                // 于是：App 通过 su -c 启动 helper 时，LD_LIBRARY_PATH 被**继承**，
+                // app_process 的动态链接器优先找到了 App 的老 libc++，
+                // 系统的 libandroid_runtime.so 要的新符号找不到 → 链接失败 → abort。
+                //
+                // 这也解释了"别人的 App 为什么能起来"：
+                //   别人的 App 不跑 Chaquopy，进程里没有这个污染。
+                // 也解释了"时好时坏、启动慢、经常崩"：
+                //   取决于那一刻 Chaquopy 有没有把 Python 加载起来 ——
+                //   引擎跑过 ONNX 之后 LD_LIBRARY_PATH 就被污染了，
+                //   所以"先开变声再开注入"几乎必然崩，"冷启动直接开注入"偶尔能成。
+                //
+                // 修法：启动 helper 时**显式清空 LD_LIBRARY_PATH / LD_PRELOAD**，
+                // 让它只用系统库。这是最关键的一行。
+                val bootLog = "$dir/helper_boot.log"
                 val run = "cd '$dir' && . '$dir/env.sh' && " +
+                    "unset LD_LIBRARY_PATH LD_PRELOAD LD_DEBUG 2>/dev/null; " +
+                    "export LD_LIBRARY_PATH=/system/lib64:/system_ext/lib64:/vendor/lib64; " +
                     "VMIC_STATE_DIR='$dir' " +
                     "CLASSPATH='$dir/vmic_inject.dex' nohup /system/bin/app_process " +
                     "/system/bin VmicInject 0 ${presetList(targets)} app " +
-                    ">/dev/null 2>&1 &"
+                    ">>'$bootLog' 2>&1 &"
                 helperProc = ProcessBuilder(su, "-c", run).start()
 
                 // 【v0.2.9】启动后实证校验：16 秒内必须拿到 port。
@@ -312,6 +382,9 @@ object VirtualMicEngine {
                         ProcessBuilder(su, "-c",
                             "echo '--status--'; cat '$status' 2>/dev/null; " +
                             "echo '--log--'; tail -20 '$log' 2>/dev/null; " +
+                            // 【v0.3.8】这两份才是崩溃在 Java 之前的唯一线索
+                            "echo '--bootlog--'; tail -30 '$dir/helper_boot.log' 2>/dev/null; " +
+                            "echo '--dex--'; ls -l '$dir/vmic_inject.dex' 2>/dev/null; " +
                             "echo '--proc--'; for p in /proc/[0-9]*; do " +
                             "[ \"\$(cat \$p/comm 2>/dev/null)\" = main ] || continue; " +
                             "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +

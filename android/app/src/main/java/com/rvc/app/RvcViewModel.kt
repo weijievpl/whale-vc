@@ -1008,7 +1008,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      * 打开/关闭注入通道。**非阻塞**：立即返回提示语，实际建立过程在后台线程，
      * 完成后再更新 injectRunning / notice。v15 的 ANR 就是这里同步 sleep 造成的。
      */
-    fun setInjectRunning(on: Boolean): String? {
+    suspend fun setInjectRunning(on: Boolean): String? {
         if (!on) {
             VirtualMicEngine.release(getApplication())
             _injectRunning.value = false
@@ -1023,9 +1023,27 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         // 用户反馈"其他软件根本发不出语音"，一半就是这个组合造成的。
         //
         // 上一版还谎称"目标应用可读到变声后的声音"，误导性极强。现在直接拦。
+        // 【v0.3.8 体验重做：用户不该被要求背操作顺序】
+        //
+        // 上一版这里直接 return 一句"请先开启变声"。用户看到的是：
+        //   开了注入 → 提示失败 → 不知道要先去另一页开变声 → 放弃
+        // 而"先开变声"完全是我们内部实现细节（注入是替换语义，没音源=静音）。
+        //
+        // 现在：自动帮他开变声，开成功后继续建立注入通道。
+        // 只有变声确实起不来（缺模型等）才报错，并且说清楚缺什么。
         if (!AppAudioPreview.isRunning()) {
-            return "请先开启变声（总线页总开关）。注入通道是替换式接入，" +
-                "没有变声音源时目标应用只会听到静音。"
+            _notice.value = "正在先启动变声（注入需要音源）…"
+            setHalActive(true)
+            // 给引擎一点时间越过初始化（模型加载是异步的）
+            var waited = 0
+            while (waited < 6000 && !AppAudioPreview.isRunning()) {
+                kotlinx.coroutines.delay(200)
+                waited += 200
+            }
+            if (!AppAudioPreview.isRunning()) {
+                return "变声启动失败，注入通道无法建立。原因：${_engineDetail.value}\n" +
+                    "请在「模型」页确认已选好模型。"
+            }
         }
         if (_injectOpening.value) return "注入通道正在建立，请稍候"
         // 【v0.3.6】注入开启后不可能处于"后台挂起"状态 —— 清掉标记，

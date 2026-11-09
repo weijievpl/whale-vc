@@ -185,6 +185,7 @@ def l3_invariants():
     preview = read(os.path.join(SRC, "AppAudioPreview.kt"))
     act = read(os.path.join(SRC, "RvcComposeActivity.kt"))
     vm = read(os.path.join(SRC, "RvcViewModel.kt"))
+    vme = read(os.path.join(SRC, "VirtualMicEngine.kt"))
     py = read(os.path.join(PY_DIR, "onnx_role.py"))
 
     # A. 麦克风不得被永久霸占：onStop 必须能让出
@@ -198,7 +199,8 @@ def l3_invariants():
          "否则用户关掉变声后，回前台会被自动重启（App 自己做主）")
 
     # A3. 注入开启后清除挂起标记
-    must("suspendedByBackground = false" in vm.split("fun setInjectRunning")[-1][:1500],
+    _inj_body = vm.split("fun setInjectRunning")[-1][:4000]
+    must("suspendedByBackground = false" in _inj_body,
          "开注入清除挂起标记",
          "避免回前台重复启动引擎")
 
@@ -259,6 +261,13 @@ def l3_invariants():
     must("clipAccum" in preview and "累计贴顶" in preview,
          "贴顶比例持续统计",
          "旧打点只统计前8块且有 bug，用户回传日志里一条都没有")
+
+    # K. 【v0.3.9 最关键】启动 helper 必须清空 LD_LIBRARY_PATH
+    must("unset LD_LIBRARY_PATH" in vme,
+         "启动 helper 前清空 LD_LIBRARY_PATH",
+         "Chaquopy 把 App 自带的旧 libc++ 塞进该变量；su -c 继承后 app_process "
+         "找不到 __libcpp_verbose_abort → CANNOT LINK → abort。"
+         "这是注入通道启动慢/经常崩/起不来的总根源（已双向对照复现）")
 
     if fails:
         raise Fail("L3 (%d 项)" % len(fails))

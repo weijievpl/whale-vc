@@ -175,9 +175,13 @@ fun VirtualMicScreen(
                         checked = injectRunning,
                         enabled = !injectOpening,
                         onCheckedChange = { on ->
-                            val r = vm.setInjectRunning(on)
-                            if (r != null) notice = r
-                            scope.launch { snapshot = vm.probeVirtualMic() }
+                            // setInjectRunning 现在是 suspend：它可能先帮你把变声开起来
+                            // （注入没音源等于让对方听静音）。所以必须走协程。
+                            scope.launch {
+                                val r = vm.setInjectRunning(on)
+                                if (r != null) notice = r
+                                snapshot = vm.probeVirtualMic()
+                            }
                         },
                     )
                 }
