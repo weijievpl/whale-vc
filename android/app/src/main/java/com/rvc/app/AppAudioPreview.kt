@@ -187,6 +187,30 @@ object AppAudioPreview {
                 else
                     "App 内实时试听已启动（首段需等待模型前瞻）")
 
+                // ============ 【v0.3.6 关键修复：不再霸占麦克风】 ============
+                // 用户实测症状："这个软件直接抢了我的麦克风，他自己当麦克风了，
+                //   导致我其他软件根本就发不出语音"
+                //
+                // 根因（两条，缺一不可）：
+                //   ① Activity.onStop() 被刻意留空（原本为了"切走不停引擎"），
+                //      所以 App 退到后台后 AudioRecord 仍然 startRecording。
+                //      Android 的 AudioRecord 是**独占**资源，别的 App 抢不到焦点，
+                //      微信/录音机就录不到声音，或被系统静音。
+                //   ② 注入通道是**替换语义**（AudioPolicy LOOP_BACK 替掉原始麦克风），
+                //      一旦注册成功，目标 App 能且只能收到我们写入的 AudioTrack。
+                //      引擎没产出（模型崩/没启动）→ 目标 App 得到**纯静音**。
+                //
+                // 修复原则（按优先级）：
+                //   A. 只在我们真的能供上声音时才持有麦克风。
+                //   B. 引擎持续供不上 → 主动让路（释放麦克风 + 注销注入）。
+                //
+                // starveBlocks：连续多少块引擎没吐出任何样本。
+                // 0.64s/块，8 块 ≈ 5s —— 正常人说话不会 5s 一片空白，
+                // 足够区分"用户不说话"（块级静音门本来就会返回空）与"引擎坏了"。
+                var starveBlocks = 0
+                val STARVE_LIMIT = 8
+                var starvedOut = false
+
                 while (running) {
                     val n = rec.read(input, 0, input.size, AudioRecord.READ_BLOCKING)
                     if (n <= 0) continue
@@ -261,6 +285,8 @@ object AppAudioPreview {
                         .put(block, 0, nproc)
                     val out = if (useOnnxRole) core.pyOnnxPush(bytes) else core.pyStreamPush(bytes)
                     if (out.isNotEmpty()) {
+                        // 有产出就清零失速计数 —— 说明引擎是活的
+                        starveBlocks = 0
                         engineProduced += (out.size / 4).toLong()
                         val samples = FloatArray(out.size / 4)
                         ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(samples)
@@ -274,6 +300,32 @@ object AppAudioPreview {
                                 samples, OUTPUT_RATE, injectGain,
                             )
                             if (w > 0) injectWritten += w
+                        }
+                    } else {
+                        // 【v0.3.6】引擎这一块没吐出任何东西。
+                        // 注意：用户不说话时块级静音门本来就会返回空，这是**正常**行为，
+                        // 所以不能一空就报故障 —— 必须连续空够久才判定"引擎失速"。
+                        starveBlocks++
+                        if (starveBlocks == STARVE_LIMIT && !starvedOut) {
+                            starvedOut = true
+                            // 连续 8 块（约 5s）零输出 → 判定引擎失速。
+                            // 若此时注入通道还开着，目标 App 正在听的就是**纯静音**，
+                            // 这正是用户报的"其他软件根本发不出语音"。立即让路。
+                            val injectOn = VirtualMicEngine.isRunning()
+                            if (injectOn) {
+                                runCatching { VirtualMicEngine.release(context) }
+                                onStatus(
+                                    "引擎约 5 秒无输出，注入会让对方听到静音 —— " +
+                                        "已自动关闭注入，恢复原始麦克风"
+                                )
+                            } else {
+                                onStatus("引擎约 5 秒无输出，请检查模型是否加载失败")
+                            }
+                            runCatching {
+                                core.logToPy(
+                                    "[starve] 连续 ${STARVE_LIMIT} 块零输出 injectWasOn=$injectOn"
+                                )
+                            }
                         }
                     }
                 }

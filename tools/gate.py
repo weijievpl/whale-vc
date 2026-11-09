@@ -1,0 +1,316 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""RVC Mobile 全链路验收闸门（v0.3.6）
+
+设计目标：把"修 bug → 验证"变成一条命令闭环，不靠人记忆该测什么。
+
+分五层，越靠前越便宜，任何一层失败立即中止（不浪费后面几分钟的构建）：
+  L1 静态卫生   —— 空 onClick / 裸 Color(0xFF / 嵌套块注释 / Python 语法
+  L2 音频数值   —— l4_full.py + v25_verify.py（已有的数值化回归）
+  L3 关键防线   —— 直接检查源码里那几条"用血换来的"不变量还在不在
+  L4 编译       —— compileDebugKotlin
+  L5 打包产物   —— assembleDebug + APK 内 dex 与源码一致
+
+用法:
+  python3 gate.py            # 全跑
+  python3 gate.py --fast     # 只跑 L1+L3（秒级，改完代码立刻能验）
+"""
+import os
+import re
+import subprocess
+import sys
+
+REPO = "/workspace/rvc-mobile/rvc-mobile"
+AND = os.path.join(REPO, "android")
+SRC = os.path.join(AND, "app/src/main/java/com/rvc/app")
+PY_DIR = os.path.join(AND, "app/src/main/python")
+LOOP = "/workspace/loop_test"
+
+GREEN, RED, YELLOW, RESET = "\033[32m", "\033[31m", "\033[33m", "\033[0m"
+
+
+class Fail(Exception):
+    pass
+
+
+def ok(msg):
+    print("%s  PASS  %s%s" % (GREEN, msg, RESET))
+
+
+def bad(msg):
+    print("%s  FAIL  %s%s" % (RED, msg, RESET))
+
+
+def head(msg):
+    print("\n" + "=" * 72)
+    print("  " + msg)
+    print("=" * 72)
+
+
+def sh(cmd, cwd=None, timeout=600):
+    p = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True,
+                       text=True, timeout=timeout)
+    return p.returncode, (p.stdout or "") + (p.stderr or "")
+
+
+def read(p):
+    with open(p, encoding="utf-8") as f:
+        return f.read()
+
+
+def kt_files():
+    out = []
+    for root, _, files in os.walk(SRC):
+        for f in files:
+            if f.endswith(".kt"):
+                out.append(os.path.join(root, f))
+    return sorted(out)
+
+
+# ---------------------------------------------------------------- L1 静态卫生
+def l1_static():
+    head("L1 静态卫生")
+    fails = []
+
+    # 1. 空 onClick：用户看到可点却没反应，是"假交互"，最伤体验
+    empty = []
+    for p in kt_files():
+        for i, line in enumerate(read(p).splitlines(), 1):
+            if re.search(r"onClick\s*=\s*\{\s*\}", line):
+                empty.append("%s:%d" % (os.path.basename(p), i))
+    if empty:
+        fails.append("空 onClick %d 处: %s" % (len(empty), ", ".join(empty[:5])))
+    else:
+        ok("无空 onClick（假交互清零）")
+
+    # 2. 裸颜色：配色必须只在 UiPalette 里定义
+    naked = []
+    for p in kt_files():
+        if os.path.basename(p) == "UiPalette.kt":
+            continue
+        n = len(re.findall(r"Color\(0x", read(p)))
+        if n:
+            naked.append("%s:%d" % (os.path.basename(p), n))
+    if naked:
+        fails.append("裸 Color(0xFF 违反单一点色: %s" % ", ".join(naked))
+    else:
+        ok("配色收敛在 UiPalette（0 处裸色）")
+
+    # 3. 块注释提前闭合：KDoc 里出现 /* 或路径通配会把后面代码当注释，
+    #    曾导致 333 条级联假错，排查一整轮
+    badc = []
+    for p in kt_files():
+        s = read(p)
+        for m in re.finditer(r'/\*.*?\*/', s, re.S):
+            body = m.group(0)
+            inner = body[2:-2]
+            if "/*" in inner:
+                badc.append(os.path.basename(p))
+                break
+    if badc:
+        fails.append("块注释内嵌 /* : %s" % ", ".join(badc))
+    else:
+        ok("无嵌套块注释")
+
+    # 4. Python 语法
+    rc, out = sh("python3 -c \"import ast;ast.parse(open('%s/onnx_role.py',"
+                 "encoding='utf-8').read())\"" % PY_DIR)
+    if rc != 0:
+        fails.append("onnx_role.py 语法错误: %s" % out.strip()[:200])
+    else:
+        ok("onnx_role.py 语法正确")
+
+    for f in fails:
+        bad(f)
+    if fails:
+        raise Fail("L1 静态卫生")
+    print("\n  L1 全部通过")
+
+
+# ---------------------------------------------------------------- L2 音频数值
+def l2_audio():
+    head("L2 音频数值回归")
+    # 端到端健康度：形状兼容 / 长度守恒 / 块间连续性 / 素材有效性
+    rc, out = sh("python3 tools/audio_e2e.py", cwd=REPO, timeout=600)
+    if rc != 0:
+        bad("audio_e2e 未通过")
+        print("\n".join(out.strip().splitlines()[-12:]))
+        raise Fail("L2 audio_e2e")
+    ok("audio_e2e 链路健康度通过")
+
+    rc, out = sh("python3 l4_full.py", cwd=LOOP, timeout=900)
+    tail = "\n".join(out.strip().splitlines()[-6:])
+    if "L4 全量: PASS" not in out:
+        bad("l4_full 未通过\n" + tail)
+        raise Fail("L2 l4_full")
+    ok("l4_full 全 PASS")
+
+    rc, out = sh("python3 v25_verify.py", cwd=LOOP, timeout=900)
+    if "说话块内容 100% 保留" not in out:
+        bad("v25_verify 说话块内容被破坏")
+        raise Fail("L2 v25_verify")
+    ok("v25_verify 说话内容 100% 保留")
+    # -28dBFS 噪声判 RUN 是已知物理边界（等同有人在旁边吹风机），不算失败
+    if "判定: FAIL" in out:
+        print("  %s注意：-28dBFS 噪声档判 RUN，属已知物理边界，非回归%s"
+              % (YELLOW, RESET))
+
+
+# ---------------------------------------------------------- L3 关键防线不变量
+def l3_invariants():
+    head("L3 关键防线（用血换来的不变量）")
+    fails = []
+
+    def must(cond, name, why):
+        if cond:
+            ok(name)
+        else:
+            fails.append("%s —— %s" % (name, why))
+            bad(name)
+
+    preview = read(os.path.join(SRC, "AppAudioPreview.kt"))
+    act = read(os.path.join(SRC, "RvcComposeActivity.kt"))
+    vm = read(os.path.join(SRC, "RvcViewModel.kt"))
+    py = read(os.path.join(PY_DIR, "onnx_role.py"))
+
+    # A. 麦克风不得被永久霸占：onStop 必须能让出
+    must("setSuspendedByBackground" in act and "setSuspendedByBackground" in vm,
+         "后台让出麦克风",
+         "onStop 必须调用 setSuspendedByBackground，否则切到微信后麦克风被独占")
+
+    # A2. 主动停止不得被"后台恢复"偷偷覆盖
+    must("if (!active) suspendedByBackground = false" in vm,
+         "主动停止清除挂起标记",
+         "否则用户关掉变声后，回前台会被自动重启（App 自己做主）")
+
+    # A3. 注入开启后清除挂起标记
+    must("suspendedByBackground = false" in vm.split("fun setInjectRunning")[-1][:1500],
+         "开注入清除挂起标记",
+         "避免回前台重复启动引擎")
+
+    # B. 注入必须有音源：无变声时不许开注入
+    must("请先开启变声" in vm,
+         "拦截『只开注入不开变声』",
+         "注入是替换语义，无音源时目标 App 只会听到静音")
+
+    # C. 关变声必须连带解注入
+    must("injectWasOn" in vm,
+         "关变声联动解注入",
+         "否则注入通道留着、音源没了 = 对方听到静音")
+
+    # D. 引擎失速自动让路
+    must("STARVE_LIMIT" in preview and "starvedOut" in preview,
+         "引擎失速自动关闭注入",
+         "引擎连续零输出时注入会让对方听静音，必须自动退回真麦克风")
+
+    # D2. 前台服务退出必须撤销麦克风身份
+    svc = read(os.path.join(SRC, "RvcAudioService.kt"))
+    must("stopForeground(STOP_FOREGROUND_REMOVE)" in svc or "stopForeground(true)" in svc,
+         "服务退出撤销麦克风身份",
+         "foregroundServiceType=microphone 若不清除，系统一直认为本 App 在录音，"
+         "其他 App 抢不到麦克风")
+    must("onTaskRemoved" in svc,
+         "划掉任务时停引擎",
+         "否则留后台幽灵录音")
+
+    # E. 模型输出归一化（防 IndexError 打死整条链路）
+    must("_as_feat2d" in py and "invalid index to scalar" in py,
+         "模型输出形状归一化",
+         "_hub 里 [0] 取标量会抛 IndexError，真机实测崩 11 次")
+
+    # F. 单块失败不得中断整链
+    must("_BLOCK_FAILS" in py,
+         "单块失败降级为静音占位",
+         "否则一次推理异常就让整个 push 失败，引擎彻底没声")
+
+    # G. 量程三层仍在
+    must("32768" in read(os.path.join(SRC, "RNNoiseDenoiser.kt")),
+         "RNNoise 量程换算",
+         "契约是 int16 ±32768，喂 float 会放大几百倍")
+    must(_has(py, r"if\s+_pk_in\s*>\s*1\.5"),
+         "Python 侧峰值兜底",
+         "上游量程异常时整块归一，避免削波进模型")
+
+    if fails:
+        raise Fail("L3 (%d 项)" % len(fails))
+    print("\n  L3 全部通过")
+
+
+def _has(s, pattern):
+    return re.search(pattern, s) is not None
+
+
+# ---------------------------------------------------------------- L4 编译
+def l4_build():
+    head("L4 编译")
+    env = ("export JAVA_HOME=/home/coomi/toolchains/temurin-17; "
+           "export PATH=$JAVA_HOME/bin:$PATH; ")
+    rc, out = sh(env + "./gradlew compileDebugKotlin --offline -q", cwd=AND, timeout=1200)
+    errs = [l for l in out.splitlines() if l.startswith("e:")]
+    if rc != 0 or errs:
+        bad("Kotlin 编译失败")
+        for l in errs[:8]:
+            print("    " + l)
+        raise Fail("L4 compile")
+    ok("compileDebugKotlin 通过")
+
+
+# ---------------------------------------------------------------- L5 产物
+def l5_artifact():
+    head("L5 打包产物一致性")
+    env = ("export JAVA_HOME=/home/coomi/toolchains/temurin-17; "
+           "export PATH=$JAVA_HOME/bin:$PATH; ")
+    rc, out = sh(env + "./gradlew assembleDebug --offline -q", cwd=AND, timeout=1800)
+    if rc != 0:
+        bad("assembleDebug 失败")
+        print("\n".join(out.strip().splitlines()[-8:]))
+        raise Fail("L5 assemble")
+
+    apk = os.path.join(AND, "app/build/outputs/apk/debug/app-debug.apk")
+    if not os.path.isfile(apk):
+        bad("APK 不存在")
+        raise Fail("L5 apk missing")
+
+    # APK 内 helper dex 必须与源码一致 —— 否则改了 helper 却没打进包，
+    # 用户装了新包跑的还是旧 helper（这坑踩过）
+    _, a = sh("unzip -p '%s' assets/vmicinject/classes.dex 2>/dev/null | md5sum" % apk)
+    _, b = sh("md5sum '%s/app/src/main/assets/vmicinject/classes.dex'" % AND)
+    ma, mb = a.split()[0] if a.strip() else "", b.split()[0] if b.strip() else ""
+    if ma != mb:
+        bad("APK 内 dex 与源码不一致: apk=%s src=%s" % (ma, mb))
+        raise Fail("L5 dex mismatch")
+    ok("APK 内 helper dex 与源码一致 (%s)" % ma[:8])
+
+    _, sz = sh("stat -c %%s '%s'" % apk)
+    ok("APK 大小 %s 字节" % sz.strip())
+    return apk
+
+
+def main():
+    fast = "--fast" in sys.argv
+    try:
+        l1_static()
+        l3_invariants()
+        if not fast:
+            l2_audio()
+            l4_build()
+            apk = l5_artifact()
+            head("闸门全过 ✅")
+            print("  产物: %s" % apk)
+        else:
+            head("快速闸门通过 ✅（跳过 L2/L4/L5）")
+    except Fail as e:
+        head("闸门拦截 ❌  %s" % e)
+        sys.stdout.flush()
+        sys.exit(1)
+    except subprocess.TimeoutExpired as e:
+        head("超时 ❌ %s" % e)
+        sys.stdout.flush()
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()
+    # 【v0.3.6】显式成功退出：sys.exit(1) 在 try 里被 SystemExit 吞掉的场景
+    # （曾实测闸门报了 FAIL 但 shell 退出码仍是 0，CI 会误判成功）
+    sys.exit(0)

@@ -52,6 +52,8 @@ fun VirtualMicScreen(
     val injectRunning by vm.injectRunning.collectAsState()
     val injectOpening by vm.injectOpening.collectAsState()
     val rootType by vm.rootType.collectAsState()
+    // 变声总开关状态（注入是否"有音源"取决于它）
+    val voiceOn by vm.halActive.collectAsState()
 
     var snapshot by remember { mutableStateOf<VirtualMic.Snapshot?>(null) }
     var showCapture by remember { mutableStateOf(false) }
@@ -145,14 +147,27 @@ fun VirtualMicScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("启用注入通道")
+                        // 【v0.3.6 修：谎报状态】上一版这里无论变声开没开都写
+                        // "已注册 AudioPolicy，目标应用可读到变声后的声音"。
+                        // 注入是替换语义 —— 变声没开时目标应用只会收到静音，
+                        // 用户按这行字去微信说话，结果对方什么都听不到。
                         Text(
                             text = when {
                                 injectOpening -> "正在建立注入通道…（后台进行，界面可继续操作）"
-                                injectRunning -> "已注册 AudioPolicy，目标应用可读到变声后的声音"
+                                injectRunning && voiceOn ->
+                                    "已注册，目标应用会收到变声后的声音"
+                                injectRunning && !voiceOn ->
+                                    "⚠ 变声已停但注入还开着 —— 对方会听到静音，请立即关闭"
                                 rootType == "none" -> "需要 root 才能注册注入通道"
-                                else -> "开启后注册系统音频策略"
+                                !voiceOn -> "先开启变声再打开这里（注入是替换式接入，无音源=静音）"
+                                else -> "开启后，微信/QQ 等应用会收到变声后的声音"
                             },
                             fontSize = 12.sp,
+                            color = when {
+                                injectRunning && !voiceOn -> UiPalette.Danger
+                                injectRunning && voiceOn -> UiPalette.Ok
+                                else -> UiPalette.Idle
+                            },
                             modifier = Modifier.padding(top = 4.dp),
                         )
                     }

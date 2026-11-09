@@ -104,6 +104,17 @@ class Gsv:
         perf.gsv_tick_ffi()
         for i in range(n_in):
             name = self.in_name(i)
+            # 【v0.3.6】直接 tensors[name] 一旦缺键就抛裸 KeyError，
+            # 堆栈里只看到一个张量名，完全看不出"到底喂了什么、少的是哪个"。
+            # 真机日志曾出现 KeyError: '_dec_m_source_l_sin_gen_Add_3_output_0'，
+            # 排查时只能靠猜。这里给出双向差集，一次就能定位。
+            if name not in tensors:
+                raise KeyError(
+                    "graph %r 缺少输入 %r\n  期望输入: %r\n  实际提供: %r"
+                    % (self.graph_name or "?",
+                       name,
+                       [self.in_name(k) for k in range(n_in)],
+                       sorted(tensors.keys())))
             arr = np.ascontiguousarray(tensors[name])
             in_ptrs[i] = ctypes.c_void_p(arr.ctypes.data)
         out_bufs = []

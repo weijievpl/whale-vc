@@ -38,6 +38,10 @@ object UiPalette {
     val DangerBg = Color(0x1AFF3B30)
     val WarnBg = Color(0x1AFF9500)
     val AccentBg = Color(0x140A84FF)
+    /** 未启用态铺底（比纯背景略深一点点，让卡片仍有"可点"的存在感） */
+    val IdleBg = Color(0x0F8E8E93)
+    /** 主文字色（与 Miuix 主题正文一致；用于需要显式着色的按钮标题） */
+    val OnSurface = Color(0xFF1C1C1E)
 
     /** root 状态 → 颜色。null=检测中（灰）。 */
     fun rootColor(rootType: String?): Color = when {

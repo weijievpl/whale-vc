@@ -15,8 +15,8 @@ android {
         applicationId = "com.rvc.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 31
-        versionName = "0.3.5a"
+        versionCode = 34
+        versionName = "0.3.6c"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -78,6 +78,10 @@ dependencies {
     // Compose 运行时(Compose Multiplatform 的 androidx 映射,由 Miuix 传递依赖带入,
     // 这里显式声明 android 平台变体)
     implementation("androidx.activity:activity-compose:1.9.3")
+    // 【v0.3.6】页面切换动画（AnimatedContent / fadeIn / slideInVertically）。
+    // 之前靠 Miuix 传递依赖侥幸可用，但 togetherWith 这类 infix 扩展解析不到，
+    // 显式声明让它成为直接依赖，版本对齐 compose bom。
+    implementation("androidx.compose.animation:animation:1.7.6")
     // ViewModel(Compose 集成:viewModel() + collectAsStateWithLifecycle 等)
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     // Miuix 0.9.3 Overlay 组件(OverlayDialog 等)内部 NavigationBackHandler 依赖

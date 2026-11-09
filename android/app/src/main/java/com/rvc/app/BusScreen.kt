@@ -2,6 +2,14 @@ package com.rvc.app
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,10 +31,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -35,6 +45,9 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.icon.extended.Info
 import top.yukonga.miuix.kmp.icon.extended.Reset
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.rememberCoroutineScope
 
 /**
  * 总线首页 —— 把「启动 / 采集源 / 注入源 / 状态」放在同一屏。
@@ -86,6 +99,48 @@ fun BusScreen(
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(contentPadding),
     ) {
+        // ================= 【v0.3.6】静音风险预警（最高优先级） =================
+        // 用户报："这个软件直接抢了我的麦克风，导致我其他软件根本发不出语音"
+        //
+        // 危险组合：注入通道开着，但变声已停 —— 此时目标 App 的录音源被替换成
+        // 我们的 AudioTrack，而我们不写数据 = 对方听到纯静音。
+        // 这个状态必须置顶、必须红色、必须带行动指引，绝不能藏在某一页里。
+        if (injectRunning && !halActive) {
+            item(key = "silence-warn") {
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 12.dp)
+                        .padding(top = 8.dp, bottom = 8.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(UiPalette.DangerBg)
+                        .clickable { vm.setInjectRunning(false) }
+                        .padding(16.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("●", fontSize = 16.sp, color = UiPalette.Danger)
+                        Column(
+                            modifier = Modifier.weight(1f).padding(start = 10.dp),
+                        ) {
+                            Text(
+                                "对方正在听到静音",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = UiPalette.Danger,
+                            )
+                            Text(
+                                "注入通道开着但变声已停。点这里立即恢复原始麦克风。",
+                                fontSize = 12.sp,
+                                color = UiPalette.Danger.copy(alpha = 0.8f),
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                        Text("›", fontSize = 18.sp, color = UiPalette.Danger)
+                    }
+                }
+            }
+        }
+
         // ================= root 前置状态（红/绿，一眼可见） =================
         // 用户要求：「他在未授权的时候是红色，然后授权的时候是绿色 root 之后」
         // 注入通道完全依赖 root，所以这条必须常驻最顶部，不能藏在设置页里。
@@ -158,30 +213,68 @@ fun BusScreen(
         }
 
         // ================= 主开关 =================
+        // 【v0.3.6 体验重做】原来是一张和别的卡一模一样的卡片，只是文字变成
+        // "运行中/已停止"，点下去没有任何反馈 —— 用户根本不知道这是全 App 的主按钮。
+        // 现在：
+        //   · 整块用状态色铺底（停止=中性、运行=绿），一眼看出当前状态
+        //   · 圆点加呼吸动画（只在运行时），暗示"正在工作"
+        //   · 按压有缩放反馈（0.97），让"这一下点到了"有体感
+        //   · 标题用按钮语义的文字（"启动变声" / "停止变声"），不再只是状态描述
         item(key = "master") {
-            Card(
-                modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp),
-                onClick = { vm.setHalActive(!halActive) },
+            val running = halActive
+            val bg by animateColorAsState(
+                targetValue = if (running) UiPalette.OkBg else UiPalette.IdleBg,
+                animationSpec = tween(220),
+                label = "masterBg",
+            )
+            val press = remember { Animatable(1f) }
+            val scope2 = rememberCoroutineScope()
+
+            // Miuix Card 不支持自定义底色，所以自己画一张卡：
+            // 圆角 + 状态色铺底 + 可按压缩放。这样主按钮在视觉上完全区别于
+            // 普通信息卡（那些是白底），一眼就知道"这是要点的东西"。
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 8.dp)
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        scaleX = press.value
+                        scaleY = press.value
+                    }
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(bg)
+                    .clickable {
+                        // 按下反馈：先缩再回弹，比 ripple 更"轻"
+                        scope2.launch {
+                            press.animateTo(0.97f, tween(70))
+                            press.animateTo(1f, tween(120))
+                        }
+                        vm.setHalActive(!running)
+                    }
+                    .padding(18.dp),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (halActive) "运行中" else "已停止",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Medium,
+                            text = if (running) "停止变声" else "启动变声",
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (running) UiPalette.Ok else UiPalette.OnSurface,
                         )
                         Text(
-                            text = if (halActive)
-                                "麦克风 → 变声 → 耳机/注入，实时进行中"
-                            else "点此启动实时变声",
+                            text = if (running)
+                                "正在实时处理：麦克风 → 变声 → 输出"
+                            else "点一下开始（需要麦克风权限）",
                             fontSize = 12.sp,
-                            modifier = Modifier.padding(top = 4.dp),
+                            color = UiPalette.Idle,
+                            modifier = Modifier.padding(top = 6.dp),
                         )
                     }
-                    StatusDot(running = halActive)
+                    BreathingDot(running = running)
                 }
             }
         }
@@ -328,6 +421,36 @@ private fun StatusDot(color: Color, small: Boolean = false) {
         text = "●",
         fontSize = if (small) 12.sp else 16.sp,
         color = color,
+    )
+}
+
+/**
+ * 呼吸圆点（v0.3.6）：运行时缓慢明暗呼吸，停止时静止。
+ *
+ * 为什么加这个：静态圆点"●"在任何页面看起来都像装饰，用户看不出引擎是真在跑
+ * 还是卡住了。呼吸动画是最省的"活着"信号 —— 不占空间、不打断阅读、
+ * 但余光扫到就知道状态。周期 1.6s，够慢，不会让人觉得焦躁。
+ */
+@Composable
+private fun BreathingDot(running: Boolean) {
+    if (!running) {
+        Text(text = "●", fontSize = 16.sp, color = UiPalette.Idle)
+        return
+    }
+    val alpha = rememberInfiniteTransition(label = "breathe")
+    val a by alpha.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.28f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(820, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "breatheAlpha",
+    )
+    Text(
+        text = "●",
+        fontSize = 16.sp,
+        color = UiPalette.Ok.copy(alpha = a),
     )
 }
 

@@ -32,6 +32,42 @@ import aa_resample as _rs
 #   QNN : _dec_m_source_l_sin_gen_Add_3_output_0
 # v16.1 之前我们直接拿 ONNX 名字当 key 喂 gsv_api.run()，
 # 运行时必然 KeyError。这里做一次运行时解析，永不硬编码。
+def _as_feat2d(x, feat=768, where=""):
+    """把任意形状的模型输出安全地变成 [N, feat] 二维特征。
+
+    【v0.3.6 修：真机日志 11 次 IndexError: invalid index to scalar variable】
+    崩溃点在 _hub()：旧代码写 `self.s_hub.run(...)["embed"][0]`，
+    默认输出至少是二维。但 QNN/ORT 在部分 ctx 下会返回：
+      · 一维平铺 [N*768]  —— 这时 [0] 取到的是 np.float32 **标量**
+      · 零维标量          —— 这时 [0] 直接抛 IndexError
+    两种都会让整块推理崩掉，引擎一块声音都出不来。而注入通道还在，
+    目标 App 就只能听到静音 —— 这正是用户报的"其他软件发不出语音"。
+
+    这里统一处理：扁平化 → 校验可整除 → reshape，绝不依赖原始维度。
+    """
+    a = np.asarray(x, np.float32).reshape(-1)
+    if a.size == 0:
+        raise RuntimeError("%s 输出为空" % (where or "model"))
+    if a.size % feat != 0:
+        raise RuntimeError(
+            "%s 输出大小 %d 不是 %d 的整数倍（shape=%r）"
+            % (where or "model", a.size, feat, np.shape(x)))
+    return a.reshape(-1, feat)
+
+
+def _pick_output(out, prefer=("embed",)):
+    """从 session.run 的 dict 里取特征输出；名字不匹配时退回第一个。"""
+    if not isinstance(out, dict):
+        return out
+    for k in prefer:
+        if k in out:
+            return out[k]
+    for k, v in out.items():
+        if any(k.endswith(p) for p in prefer):
+            return v
+    return list(out.values())[0]
+
+
 def _qnn_tensor_name(gsv, candidates):
     """在已加载的 graph 里找到匹配的输入名。
 
@@ -853,7 +889,8 @@ class OnnxRole:
                 emb_full = self.s_cv.run({"wav": np.ascontiguousarray(seg, np.float32)[None]})[0]
             except Exception:
                 # 定长模型 fallback（原逻辑）
-                emb = self.s_cv.run({"source": b16[None, :]})["embed"][0]
+                emb = _as_feat2d(_pick_output(self.s_cv.run({"source": b16[None, :]})),
+                                 where="contentvec(ORT)")
                 e100 = np.repeat(emb, 2, axis=0)
                 if e100.shape[0] < NFEAT:
                     reps = int(np.ceil(NFEAT / max(1, e100.shape[0])))
@@ -945,7 +982,8 @@ class OnnxRole:
             return np.ascontiguousarray(e100[:NFEAT], np.float32)
 
         if self.use_cv:
-            emb = self.s_cv.run({"source": b16[None, :]})["embed"][0]   # [~31,768]
+            emb = _as_feat2d(_pick_output(self.s_cv.run({"source": b16[None, :]})),
+                             where="contentvec(ORT)")
             e100 = np.repeat(emb, 2, axis=0)
             if e100.shape[0] < NFEAT:
                 reps = int(np.ceil(NFEAT / max(1, e100.shape[0])))
@@ -972,7 +1010,8 @@ class OnnxRole:
                 feats.append(arr)
             emb = np.concatenate(feats, axis=0)            # [30*nseg, 768]
         else:
-            emb = self.s_hub.run({"source": b16[None, None, :]})["embed"][0]
+            emb = _as_feat2d(_pick_output(self.s_hub.run({"source": b16[None, None, :]})),
+                             where="hubert(ORT)")
 
         if emb.shape[0] >= NFEAT:
             return np.ascontiguousarray(emb[:NFEAT], np.float32)
@@ -1472,6 +1511,8 @@ _OUT_BASE = 0
 _EMIT = 0            # 已 emit 的全局 40k 采样数
 _END = 0             # 真实输入终点（全局 16k 位置，不含 pad）
 _DROPPED = 0
+# 【v0.3.6】连续推理失败计数：单块失败改为输出静音占位，不再中断整条链路
+_BLOCK_FAILS = 0
 _GAMMA = None        # P9 分段谱域扩张流式实例
 _DEN = None          # DF3 降噪（48k 直进 → 16k 输出）
 _EQ = None           # 输出端频响校正（压 8k+ 毛刺，补 1-3k 人声）
@@ -1584,8 +1625,28 @@ def _fill_gap(start16, end16):
 
 def _add_block(blk, start16):
     """把一个块的输出加进 OLA 累加器（带首尾淡入淡出权重）。"""
-    global _OUT, _WS
-    a = _ROLE.block(blk)                       # 0.64s @40k，含逐块 RMS 包络
+    global _OUT, _WS, _BLOCK_FAILS
+    # 【v0.3.6 关键加固：单块失败不再让整条链路死掉】
+    # 真机日志显示 _hub() 抛 IndexError 后，异常一路冒到 push()，
+    # 整个 push 调用直接失败 —— 引擎一块声音都出不来。
+    # 而注入通道还注册着，目标 App 就只能听到静音（用户报"发不出语音"）。
+    # 现在改为：单块失败 → 输出该块长度的静音占位 → 继续跑下一块。
+    # 这样人声最多丢 0.64s，而不是整个通话彻底没声。
+    try:
+        a = _ROLE.block(blk)                   # 0.64s @40k，含逐块 RMS 包络
+        _BLOCK_FAILS = 0
+    except Exception as e:
+        _BLOCK_FAILS = globals().get('_BLOCK_FAILS', 0) + 1
+        # 只在前几次落盘，避免日志被刷爆（真机曾一次刷 11 份 traceback）
+        if _BLOCK_FAILS <= 3:
+            _logln("[blockfail] 第 %d 次推理失败，本块输出静音以保连通: %r"
+                   % (_BLOCK_FAILS, e))
+        # 连续失败到一定次数就明确记录（供 App 侧 / 用户判断）
+        if _BLOCK_FAILS == 5:
+            _logln("[blockfail] 已连续失败 5 块 —— 引擎实际上没在工作，"
+                   "注入通道此时会让对方听到静音")
+        n_out = int(round(max(1, len(np.asarray(blk).reshape(-1))) / BLK16 * NFEAT * (OUT_SR // 100)))
+        a = np.zeros(n_out, np.float32)
     base = int(round(start16 / SRC_SR * OUT_SR))
     _ensure_out(base + len(a))
 

@@ -76,7 +76,6 @@ class RvcAudioService : Service() {
             .setContentIntent(open)
             .setOngoing(true)
             .build()
-
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 NOTIF_ID, notif,
@@ -88,6 +87,43 @@ class RvcAudioService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    /**
+     * 【v0.3.6 关键修复：服务退出必须彻底让出麦克风】
+     *
+     * 用户报"这个软件直接抢了我的麦克风，其他软件根本发不出语音"。
+     * 除了主引擎在霸占 AudioRecord 之外，还有这条系统级放大器：
+     * 前台服务声明了 FOREGROUND_SERVICE_TYPE_MICROPHONE，系统会把本 App
+     * 当成"正在录音的活跃进程"——**只要服务没死干净，这个身份就一直留着**。
+     *
+     * 之前 stop() 只调 stopService()，如果是被系统杀掉或用户划掉任务，
+     * 走的是 onDestroy 但没有 stopForeground，麦克风身份残留。
+     *
+     * 现在：无论怎么退出（正常停止/被系统回收/任务划掉），都显式
+     * stopForeground(STOP_FOREGROUND_REMOVE)，把通知和麦克风身份一起撤掉。
+     */
+    override fun onDestroy() {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
+        }
+        runCatching {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(NOTIF_ID)
+        }
+        super.onDestroy()
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // 用户从最近任务划掉 App：不要留后台幽灵录音
+        runCatching { AppAudioPreview.stop() }
+        runCatching { stopSelf() }
+        super.onTaskRemoved(rootIntent)
+    }
 
     companion object {
         private const val CHANNEL_ID = "rvc_audio"

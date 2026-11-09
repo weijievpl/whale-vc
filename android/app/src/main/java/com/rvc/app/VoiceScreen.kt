@@ -76,6 +76,8 @@ fun VoiceScreen(
     var showAdvanced by remember { mutableStateOf(false) }
     // 调校对话框
     var showProfile by remember { mutableStateOf(false) }
+    // 【v0.3.6】调校目标：点哪张卡就是哪个模型（旧版错用 currentRoleId）
+    var profileTargetId by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(contentPadding = contentPadding) {
         // ---------- 顶部：状态 ----------
@@ -202,7 +204,16 @@ fun VoiceScreen(
                             Spacer(Modifier.width(8.dp))
                             TextButton(
                                 text = "按我的声音调校",
-                                onClick = { showProfile = true },
+                                // 【v0.3.6 修：调校对象错位】
+                                // 旧实现只写 showProfile = true，而对话框内部用的是
+                                // currentRoleId —— 也就是说：用户点"胡桃"卡片上的
+                                // 调校按钮，实际调的是"当前已选中"的那个模型。
+                                // 如果两者不同，用户会以为调了 A，结果调的是 B，
+                                // 而且调完还自动选中了 B，非常困惑。
+                                onClick = {
+                                    profileTargetId = role.modelId
+                                    showProfile = true
+                                },
                             )
                         }
                     }
@@ -267,18 +278,23 @@ fun VoiceScreen(
     // ---------- 调校对话框 ----------
     if (showProfile) {
         VoiceProfileDialog(
-            onDismiss = { showProfile = false },
+            onDismiss = { showProfile = false; profileTargetId = null },
             onResult = { preset, note ->
-                val mid = currentRoleId ?: roles.firstOrNull()?.modelId
+                // 【v0.3.6】调校结果必须存到"用户点的那张卡"对应的模型，
+                // 而不是当时的 currentRoleId。两者不同会导致调了 A 存到 B。
+                val mid = profileTargetId ?: currentRoleId ?: roles.firstOrNull()?.modelId
                 if (mid != null) {
                     PresetStore.saveAuto(ctx, mid, preset)
                     vm.setDebugKey(preset.key.toString())
                     vm.setDebugRms(preset.rms.toString())
                     vm.setDebugIdx(preset.idx.toString())
                     vm.setDebugProt(preset.prot.toString())
+                    // 调完顺手选中它 —— 用户刚为它调过音，显然是要用它
+                    if (mid != currentRoleId) vm.setCurrentRole(mid)
                 }
                 vm.showNotice(note)
                 showProfile = false
+                profileTargetId = null
             },
         )
     }

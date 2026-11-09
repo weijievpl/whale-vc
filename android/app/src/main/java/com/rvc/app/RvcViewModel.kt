@@ -373,18 +373,75 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _soc.value = RoleManager.effectiveSoc().ifEmpty { null }
     }
 
+    // ==================== 【v0.3.6 后台让出麦克风】 ====================
+    // 用户报的致命问题："这个软件直接抢了我的麦克风，导致其他软件发不出语音"。
+    // Android 的 AudioRecord 是独占资源；本 App 一直在 startRecording，
+    // 切到微信/录音机后对方就抢不到麦克风。
+    //
+    // 修法：注入通道没开时（即没有目标 App 需要喂声音），
+    // 退到后台立刻停引擎释放麦克风，回前台自动恢复。
+    // 注入通道开着则必须保持 —— 那是用户明确要的用法，且已由前台服务保活。
+    @Volatile private var suspendedByBackground = false
+
+    fun isSuspendedByBackground(): Boolean = suspendedByBackground
+
+    /** Activity.onStop 回调：让出麦克风。 */
+    fun setSuspendedByBackground(suspend: Boolean) {
+        if (suspend == suspendedByBackground) return
+        if (!suspend) return
+        // 注入开着就不让（目标 App 正靠我们供声）
+        if (VirtualMicEngine.isRunning()) return
+        if (!AppAudioPreview.isRunning()) {
+            suspendedByBackground = false
+            return
+        }
+        suspendedByBackground = true
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { AppAudioPreview.stop() }
+            _halActive.value = false
+            _notice.value = "已切到后台，麦克风已让给其他应用（回到本页自动恢复）"
+            debugLog("[lifecycle] onStop → 释放麦克风（注入未开启）")
+        }
+    }
+
+    /** Activity.onStart 回调：恢复变声。 */
+    fun resumeFromBackground() {
+        if (!suspendedByBackground) return
+        suspendedByBackground = false
+        _notice.value = "已回到前台，正在恢复变声…"
+        debugLog("[lifecycle] onStart → 恢复麦克风")
+        setHalActive(true)
+    }
+
     /** App 内麦克风试听开关。只使用应用权限与私有文件，不要求 root/HAL。 */
     fun setHalActive(active: Boolean) {
+        // 【v0.3.6 边界修复】用户主动停止变声时，必须清掉"因后台挂起"的标记。
+        // 否则：切后台(挂起=true) → 用户主动停止 → 回前台 → resumeFromBackground()
+        // 会把用户刚关掉的变声又偷偷打开。这是很典型的"App 自己做主"体验事故。
+        if (!active) suspendedByBackground = false
         if (active == AppAudioPreview.isRunning()) {
             _halActive.value = active
             return
         }
         viewModelScope.launch {
             if (!active) {
+                // 【v0.3.6】关变声时必须连带解除注入通道，否则目标 App 会陷入
+                // "注入通道还在，但音源已停" = 纯静音。这是用户报的
+                // "其他软件根本发不出语音"的另一半原因。
+                val injectWasOn = VirtualMicEngine.isRunning()
+                if (injectWasOn) {
+                    VirtualMicEngine.release(getApplication())
+                    _injectRunning.value = false
+                    _injectOpening.value = false
+                }
                 withContext(Dispatchers.IO) { AppAudioPreview.stop() }
                 runCatching { RvcAudioService.stop(getApplication()) }
                 _halActive.value = false
-                _notice.value = "变声已停止，麦克风已释放"
+                _notice.value = if (injectWasOn) {
+                    "变声已停止，注入通道同时关闭（否则对方会听到静音），麦克风已释放"
+                } else {
+                    "变声已停止，麦克风已释放"
+                }
                 return@launch
             }
             val roleDir = RoleManager.currentRoleDir(core.filesDir, core.prefs)
@@ -958,10 +1015,33 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             _injectOpening.value = false
             return "注入通道已关闭，目标应用恢复原始麦克风"
         }
+        // 【v0.3.6 关键修复：注入必须有音源，否则目标 App 听到的是静音】
+        //
+        // 注入通道是**替换语义**（AudioPolicy 把目标 App 的录音源换成我们的
+        // AudioTrack），不是叠加。所以：
+        //   注入开 + 变声关  →  目标 App 只能读我们写进去的东西 = 什么都没写 = 纯静音
+        // 用户反馈"其他软件根本发不出语音"，一半就是这个组合造成的。
+        //
+        // 上一版还谎称"目标应用可读到变声后的声音"，误导性极强。现在直接拦。
+        if (!AppAudioPreview.isRunning()) {
+            return "请先开启变声（总线页总开关）。注入通道是替换式接入，" +
+                "没有变声音源时目标应用只会听到静音。"
+        }
         if (_injectOpening.value) return "注入通道正在建立，请稍候"
+        // 【v0.3.6】注入开启后不可能处于"后台挂起"状态 —— 清掉标记，
+        // 避免回前台时 resumeFromBackground 又走一遍启动流程（重复创建引擎）。
+        suspendedByBackground = false
         _injectOpening.value = true
         _notice.value = "正在建立注入通道…"
         openInjectAsync()
+        return null
+    }
+
+    /** 关闭变声前必须先判断：注入还开着就会变成静音，必须一起关。 */
+    fun canStopVoiceNow(): String? {
+        if (VirtualMicEngine.isRunning()) {
+            return "注入通道还开着。请先关闭注入通道，否则目标应用会听到静音。"
+        }
         return null
     }
 
