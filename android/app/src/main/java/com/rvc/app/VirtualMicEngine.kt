@@ -197,10 +197,19 @@ object VirtualMicEngine {
                 //     —— 开头有个空格，所以 app_process* 永远匹配不上！
                 //     这就是"清了场但进程还在"的真正原因。
                 // 正确匹配：直接用 *VmicInject* （VmicProbe/VmicLoop 等探针不受影响）。
+                // 【v0.3.0 精确匹配：用 comm 而不是 cmdline】
+                // 实测（2026-11-09）：helper（app_process 启动）的 /proc/PID/comm 是 "main"，
+                // 而所有 sh -c 包装层/清理脚本自身的 comm 是 "sh"。
+                // 只按 cmdline 含 "VmicInject" 匹配会把自己的 sh -c 也命中 ——
+                // 结果是 force 把自己杀掉，后面的 `rm -f stop` 永远执行不到，
+                // 于是 stop 残留 → 下一次 helper 起来就秒退（这才是反复失败的完整链条）。
+                // 改用 "comm==main 且 cmdline 含 VmicInject" 双重判定，精确且不会自杀。
                 val alive = "for p in /proc/[0-9]*; do " +
+                    "[ \"\$(cat \$p/comm 2>/dev/null)\" = main ] || continue; " +
                     "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
                     "case \"\$c\" in *VmicInject*) exit 0;; esac; done; exit 1"
                 val force = "for p in /proc/[0-9]*; do " +
+                    "[ \"\$(cat \$p/comm 2>/dev/null)\" = main ] || continue; " +
                     "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
                     "case \"\$c\" in *VmicInject*) " +
                     "kill -9 \${p#/proc/} 2>/dev/null;; esac; done"
@@ -213,15 +222,28 @@ object VirtualMicEngine {
                 //   · App 只看到「helper 未就绪」
                 // 这里改成纯 /proc 遍历（不依赖 pkill），并且**最后一定确认 stop 不存在**，
                 // 因为新 helper 的主循环第一件事就是看 stop —— 残留 = 秒退。
-                val setup = "touch '$dir/stop' 2>/dev/null; " +
+                // 【v0.3.0 修】旧写法用 "sh -c '$alive'" 把整段脚本塞进单引号，
+                // 而 $alive 自己内部就有单引号（tr '\0' ' '）→ 引号嵌套被破坏，
+                // 实际执行的是被截断的残句，"杀进程"这一步从来没成功过。
+                // 改法：把 alive/force 收进 shell 函数，同进程内直接调用，不套引号。
+                val setup = "alive() { for p in /proc/[0-9]*; do " +
+                    "[ \"\$(cat \$p/comm 2>/dev/null)\" = main ] || continue; " +
+                    "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
+                    "case \"\$c\" in *VmicInject*) return 0;; esac; done; return 1; }; " +
+                    "force() { for p in /proc/[0-9]*; do " +
+                    "[ \"\$(cat \$p/comm 2>/dev/null)\" = main ] || continue; " +
+                    "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
+                    "case \"\$c\" in *VmicInject*) kill -9 \${p#/proc/} 2>/dev/null;; " +
+                    "esac; done; }; " +
+                    "touch '$dir/stop' 2>/dev/null; " +
                     // ① 优雅停：给 helper 自己 unregisterAudioPolicy 的时间
                     "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do " +
-                    "sh -c '$alive' || break; sleep 0.25; done; " +
+                    "alive || break; sleep 0.25; done; " +
                     // ② 兜底强杀
-                    "sh -c '$force'; sleep 0.8; " +
+                    "force; sleep 0.8; " +
                     // ③ 等进程真的消失（Policy 随进程死亡释放）
                     "for i in 1 2 3 4 5 6 7 8; do " +
-                    "sh -c '$alive' || break; sleep 0.25; done; " +
+                    "alive || break; sleep 0.25; done; " +
                     // ④ 清场：status/log/stop 全删，且反复确认 stop 真的没了
                     "rm -f '$status' '$log' '$dir/stop'; " +
                     "for i in 1 2 3 4 5 6 7 8 9 10; do " +
@@ -248,22 +270,38 @@ object VirtualMicEngine {
                 //   ① dumpsys audio 里还挂着 6-AudioMix 的 LOOP_BACK 策略
                 //      → 系统槽位被占，registerAudioPolicy 永远 rc=-1
                 //   ② helper 进程根本没起来（dex/env/权限问题）
+                // 【v0.3.0 修：这就是"每次都说 helper 未就绪"的直接原因】
+                // helper 在 registerAudioPolicy 失败时会做 6 次退避重试：
+                //   700 + 1400 + 2100 + 2800 + 3500 + 4200 = 14700ms
+                // 然后才写 status=RETRY / 或最终 READY。
+                // 而 App 只等 12000ms —— 比 helper 早 2.7 秒判死，
+                // 所以哪怕 helper 最终会成功，App 也永远先看到"未就绪"。
+                // 实测（2026-11-09）：手动跑同一命令，8 秒就出 LISTEN；
+                // 但在有 policy 残留时 helper 要走满 14.7s，App 直接超时。
+                // 正确做法：等 22 秒（14.7s 重试 + 建轨 + 余量），
+                // 并且每轮同时读 status 和 log —— 有些 ROM 上 status 写入失败
+                // 但 log 里已经有 "listening port=NNNNN"。
                 val tStart = System.currentTimeMillis()
-                val deadline = tStart + 12000
+                val deadline = tStart + 22000
                 var ready = false
                 var port = 0
                 while (System.currentTimeMillis() < deadline) {
+                    // 同时读 status 与 log：有些情况下 status 没写成（进程被杀在写之前），
+                    // 但 log 里已有 "listening 127.0.0.1:NNNNN"，两个都认。
                     val pb = runCatching {
-                        ProcessBuilder(su, "-c", "cat '$status' 2>/dev/null").start()
+                        ProcessBuilder(su, "-c",
+                            "cat '$status' 2>/dev/null; " +
+                            "echo; echo '###'; tail -6 '$log' 2>/dev/null")
+                            .start()
                     }.getOrNull()
                     val txt = if (pb != null && pb.waitFor(2, java.util.concurrent.TimeUnit.SECONDS))
                         pb.inputStream.bufferedReader().readText() else ""
-                    // 新 helper 会写 "phase=LISTEN tracks=N port=41299"
                     val m = Regex("port=(\\d+)").find(txt)
+                        ?: Regex("listening[^:]*:(\\d+)").find(txt)
                     val p2 = m?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
                     if (p2 > 0) { port = p2; ready = true; break }
                     if (txt.contains("phase=ERROR")) throw IllegalStateException(txt.trim())
-                    Thread.sleep(200)
+                    Thread.sleep(250)
                 }
                 if (!ready) {
                     // 【v0.2.9】失败时做三件事，把"未就绪"变成可操作的信息：
@@ -275,6 +313,7 @@ object VirtualMicEngine {
                             "echo '--status--'; cat '$status' 2>/dev/null; " +
                             "echo '--log--'; tail -20 '$log' 2>/dev/null; " +
                             "echo '--proc--'; for p in /proc/[0-9]*; do " +
+                            "[ \"\$(cat \$p/comm 2>/dev/null)\" = main ] || continue; " +
                             "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
                             "case \"\$c\" in *VmicInject*) echo \"alive \${p#/proc/}\";; " +
                             "esac; done; " +
@@ -392,10 +431,14 @@ object VirtualMicEngine {
                 //     —— 开头有个空格，所以 app_process* 永远匹配不上！
                 //     这就是"清了场但进程还在"的真正原因。
                 // 正确匹配：直接用 *VmicInject* （VmicProbe/VmicLoop 等探针不受影响）。
+                // 【v0.3.0】comm==main 过滤：避免把 sh -c 包装层/本脚本自身当成 helper
+                // （实测 helper 的 comm 是 main，sh 的 comm 是 sh）
                 val alive = "for p in /proc/[0-9]*; do " +
+                    "[ \"\$(cat \$p/comm 2>/dev/null)\" = main ] || continue; " +
                     "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
                     "case \"\$c\" in *VmicInject*) exit 0;; esac; done; exit 1"
                 val force = "for p in /proc/[0-9]*; do " +
+                    "[ \"\$(cat \$p/comm 2>/dev/null)\" = main ] || continue; " +
                     "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
                     "case \"\$c\" in *VmicInject*) " +
                     "kill -9 \${p#/proc/} 2>/dev/null;; esac; done"
