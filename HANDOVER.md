@@ -314,6 +314,7 @@ helper 目录: /data/data/com.rvc.app/files/vmic/
 
 | 版本 | 改了什么 |
 |---|---|
+| **v0.4.5a** | **AppAudioPreview 会话生命周期**（P0-03）：session 代际 + Python 全局 pyLock；停止信号与所有权分离；按代际回收 AudioRecord/worker |
 | **v0.4.4a** | **helper 生命周期代际门禁**（P0-01）：音频 worker 熔断时的迟到 `release()` 不再误杀新 helper；`release()` 改为一次原子读取 |
 | **v0.4.3a** | **Root Shell 环境净化**（P0-02）：统一 `suExec()` 清 `LD_LIBRARY_PATH`/`LD_PRELOAD`，`dumpsys`/`getprop` 恢复可用 |
 | **v0.4.2a** | **自检 ANR 闪退** + 麦克风被占死 + 注入状态看门狗 |
