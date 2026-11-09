@@ -26,6 +26,35 @@ import numpy as np
 
 import aa_resample as _rs
 
+# ============ QNN 张量名解析（v16.2）============
+# QNN 编译会把 ONNX 里的 "/" 全部换成 "_"：
+#   ONNX: /dec/m_source/l_sin_gen/Add_3_output_0
+#   QNN : _dec_m_source_l_sin_gen_Add_3_output_0
+# v16.1 之前我们直接拿 ONNX 名字当 key 喂 gsv_api.run()，
+# 运行时必然 KeyError。这里做一次运行时解析，永不硬编码。
+def _qnn_tensor_name(gsv, candidates):
+    """在已加载的 graph 里找到匹配的输入名。
+
+    candidates: 候选名列表（含 ONNX 原名 / 下划线化名 / 结尾匹配）
+    返回真实名字，找不到时抛带诊断信息的异常。
+    """
+    names = []
+    for i in range(getattr(gsv, 'n_in', 0)):
+        try:
+            names.append(gsv.in_name(i))
+        except Exception:
+            pass
+    norm = lambda x: str(x).replace('/', '_').replace('.', '_')
+    want = [norm(c) for c in candidates]
+    for n in names:
+        nn = norm(n)
+        for w in want:
+            if nn == w or nn.endswith(w) or w.endswith(nn):
+                return n
+    return None      # 由调用方决定必需/可选，不在底层抛异常
+
+
+
 SRC_SR = 16000
 OUT_SR = 40000
 # 块长可调：块越长 ContentVec 特征越接近整段推理（实测 0.64s→余弦0.043，
@@ -1081,24 +1110,73 @@ class OnnxRole:
             fs_c = _coarse[None, :]
             if self.gen_htp:
                 # ① CPU: SineGen -> har_pre（几毫秒）
-                hp = self.s_sgen.run({
+                #    ORT 侧名字保持 ONNX 原名（斜杠形式）
+                _SGEN_OUT = "/dec/m_source/l_sin_gen/Add_3_output_0"
+                _sg = self.s_sgen.run({
                     "nsff0": fs.astype(np.float32)[None, :],
                     "noise_breath": _NOISE_BREATH,
-                })["/dec/m_source/l_sin_gen/Add_3_output_0"]
+                })
+                if _SGEN_OUT in _sg:
+                    hp = _sg[_SGEN_OUT]
+                else:
+                    # 兜底：按"结尾匹配"找输出（不同导出工具命名会变）
+                    hp = None
+                    for k, v in _sg.items():
+                        if k.endswith("l_sin_gen/Add_3_output_0") or \
+                           k.endswith("l_sin_gen_Add_3_output_0"):
+                            hp = v
+                            break
+                    if hp is None:
+                        raise RuntimeError(
+                            "sgen_cpu 输出名不匹配，实际有 %r" % list(_sg.keys()))
                 har = np.ascontiguousarray(hp.reshape(1, -1, 1), np.float32)
                 # ② HTP: fromhar（实测 19~22ms），6 个输入，整型在 ctx 里是 int32。
                 # gsv.init 是「切换活动 graph」，run 前必须确保当前槽就是 fromhar。
                 gs = self.gen_ctx
                 if gs.graph_name != 'hutao_fromhar':
                     gs.init(self._gen_ctx_path, 'hutao_fromhar')
-                out = gs.run({
-                    "phone": ph,
-                    "phone_lengths": np.array([WIN], np.int32),
-                    "pitch": np.ascontiguousarray(_coarse[None, :], np.int32),
-                    "sid": np.array([0], np.int32),
-                    "noise_z": _NOISE_Z,
-                    "/dec/m_source/l_sin_gen/Add_3_output_0": har,
-                })
+                # 【v16.2 关键修复】ctx 里的输入名被 QNN 把 "/" 换成 "_"：
+                #   ONNX: /dec/m_source/l_sin_gen/Add_3_output_0
+                #   QNN : _dec_m_source_l_sin_gen_Add_3_output_0
+                # 硬编码 ONNX 名 → gsv_api.run() 里 dict 查不到 → KeyError。
+                if not hasattr(self, "_fromhar_names") or self._fromhar_names is None:
+                    real = [gs.in_name(i) for i in range(gs.n_in)]
+                    want = {
+                        "phone": ["phone"],
+                        "phone_lengths": ["phone_lengths"],
+                        "pitch": ["pitch"],
+                        "noise_z": ["noise_z"],
+                        "har": ["/dec/m_source/l_sin_gen/Add_3_output_0",
+                                "_dec_m_source_l_sin_gen_Add_3_output_0"],
+                    }
+                    nm, missing = {}, []
+                    for k, cand in want.items():
+                        r = _qnn_tensor_name(gs, cand)
+                        if r is None:
+                            missing.append(k)
+                        else:
+                            nm[k] = r
+                    # sid 是可选输入（有些导出版本没有），有就填
+                    r_sid = _qnn_tensor_name(gs, ["sid"])
+                    if r_sid is not None:
+                        nm["sid"] = r_sid
+                    if missing:
+                        raise RuntimeError(
+                            "fromhar ctx 缺必需输入 %r（真实张量: %r）" % (missing, real))
+                    self._fromhar_names = nm
+                    _logln("[onnxrole] fromhar 输入名解析 OK: %r（真实: %r）" % (nm, real))
+
+                _nm = self._fromhar_names
+                _feed = {
+                    _nm["phone"]: ph,
+                    _nm["phone_lengths"]: np.array([WIN], np.int32),
+                    _nm["pitch"]: np.ascontiguousarray(_coarse[None, :], np.int32),
+                    _nm["noise_z"]: _NOISE_Z,
+                    _nm["har"]: har,
+                }
+                if "sid" in _nm:
+                    _feed[_nm["sid"]] = np.array([0], np.int32)
+                out = gs.run(_feed)
                 audio = np.asarray(out["audio"], np.float32).reshape(-1)[:WIN * spf_out]
             else:
                 o = gen.run({

@@ -93,9 +93,12 @@ object VirtualMicEngine {
     //      启动前先 source env.sh(assets 带一份)。
 
     @Volatile private var helperProc: java.lang.Process? = null
-    @Volatile private var fifoStream: java.io.FileOutputStream? = null
-    @Volatile private var fifoPath: String? = null
+    @Volatile private var sinkStream: java.io.OutputStream? = null
+    @Volatile private var sinkPath: String? = null
     @Volatile private var helperDir: String = ""
+
+    /** 注入数据通道端口（TCP loopback）。FIFO 会因零写者 EOF 让 helper 自退。 */
+    private const val INJECT_PORT = 17321
 
     private fun suPath(): String? =
         listOf("su", "/data/adb/ksu/bin/su", "/system/bin/su", "/system/xbin/su", "/sbin/su")
@@ -134,7 +137,7 @@ object VirtualMicEngine {
                     out.setExecutable(false, false)
                 }
             }
-            fifoPath = "$helperDir/inject.fifo"
+            sinkPath = INJECT_PORT.toString()
             null
         }.getOrElse { "helper 资源落盘失败: ${it.message}" }
     }
@@ -157,21 +160,22 @@ object VirtualMicEngine {
                 stageAssets(ctx)?.let { throw IllegalStateException(it) }
 
                 val dir = helperDir
-                val fifo = fifoPath ?: throw IllegalStateException("fifo 路径为空")
                 val status = "$dir/inject_status.txt"
                 val log = "$dir/inject.log"
 
-                // 清场 + 重建 FIFO（0666 让 root helper 也能读写）
+                // 清场（TCP 模式不再需要 FIFO）
                 val setup = "pkill -f 'VmicInject' 2>/dev/null; sleep 0.5; " +
-                    "rm -f '$status' '$log' '$dir/stop' '$fifo'; " +
-                    "mkfifo '$fifo' && chmod 666 '$fifo'"
+                    "rm -f '$status' '$log' '$dir/stop'"
                 ProcessBuilder(su, "-c", setup).start()
                     .waitFor(6, java.util.concurrent.TimeUnit.SECONDS)
 
-                // 启 helper：必须先 source env.sh 才有 BOOTCLASSPATH
+                // 启 helper：第一个参数是端口（纯数字 → TCP loopback）。
+                // 必须先 source env.sh 才有 BOOTCLASSPATH。
                 val run = "cd '$dir' && . '$dir/env.sh' && " +
+                    "VMIC_STATE_DIR='$dir' " +
                     "CLASSPATH='$dir/vmic_inject.dex' nohup /system/bin/app_process " +
-                    "/system/bin VmicInject '$fifo' ${presetList(targets)} app >/dev/null 2>&1 &"
+                    "/system/bin VmicInject $INJECT_PORT ${presetList(targets)} app " +
+                    ">/dev/null 2>&1 &"
                 helperProc = ProcessBuilder(su, "-c", run).start()
 
                 val deadline = System.currentTimeMillis() + 8000
@@ -182,7 +186,8 @@ object VirtualMicEngine {
                     }.getOrNull()
                     val txt = if (pb != null && pb.waitFor(2, java.util.concurrent.TimeUnit.SECONDS))
                         pb.inputStream.bufferedReader().readText() else ""
-                    if (txt.contains("phase=READY")) { ready = true; break }
+                    if (txt.contains("phase=READY") || txt.contains("phase=LISTEN") ||
+                        txt.contains("phase=RUNNING")) { ready = true; break }
                     if (txt.contains("phase=ERROR")) throw IllegalStateException(txt.trim())
                     Thread.sleep(250)
                 }
@@ -194,9 +199,22 @@ object VirtualMicEngine {
                     throw IllegalStateException("helper 未就绪: ${dbg.take(300)}")
                 }
 
-                fifoStream = java.io.FileOutputStream(fifo)
+                // 连 helper（重试：helper 可能还在 bind）
+                var sock: java.net.Socket? = null
+                val cd = System.currentTimeMillis() + 5000
+                while (System.currentTimeMillis() < cd) {
+                    sock = runCatching {
+                        java.net.Socket("127.0.0.1", INJECT_PORT).also {
+                            it.tcpNoDelay = true
+                        }
+                    }.getOrNull()
+                    if (sock != null) break
+                    Thread.sleep(120)
+                }
+                if (sock == null) throw IllegalStateException("连不上 helper 端口 $INJECT_PORT")
+                sinkStream = sock.getOutputStream()
                 registered = true
-                diag("helper READY presets=${presetList(targets)} fifo=$fifo")
+                diag("helper READY presets=${presetList(targets)} tcp=$INJECT_PORT")
                 ok = true
             } catch (t: Throwable) {
                 err = t.message ?: t.javaClass.simpleName
@@ -219,7 +237,7 @@ object VirtualMicEngine {
 
     /** 写一帧 PCM16 mono（48k）给 helper。 */
     fun write(pcm: ShortArray, offset: Int = 0, len: Int = pcm.size): Int {
-        val fo = fifoStream ?: return if (registered) 0 else -1
+        val fo = sinkStream ?: return if (registered) 0 else -1
         return try {
             val bytes = ByteArray(len * 2)
             for (i in 0 until len) {
@@ -237,8 +255,8 @@ object VirtualMicEngine {
 
     private fun cleanupHelper() {
         registered = false
-        runCatching { fifoStream?.close() }
-        fifoStream = null
+        runCatching { sinkStream?.close() }
+        sinkStream = null
         if (helperDir.isNotEmpty()) {
             val su = suPath()
             if (su != null) {
