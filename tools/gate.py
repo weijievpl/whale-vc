@@ -352,6 +352,46 @@ def l3_invariants():
          "getprop 是 bionic 原生程序，污染下 CANNOT LINK → 静默返回空串 → "
          "effectiveSoc() 为空 → HTP 架构判定 fallback")
 
+    # L. 【v0.4.4 / P0-01】helper 生命周期代际门禁
+    #    旧实现在 cleanupHelper 里**无条件** touch stop + rm status/log，
+    #    而 release() 会被音频 worker 的熔断路径调用 → 旧任务迟到清理杀掉新 helper。
+    must("genSeq" in vme and "ownerGen" in vme and "beginSession" in vme,
+         "helper 生命周期有代际号（generation token）",
+         "没有代际号时，旧清理任务的迟到请求无法与新会话区分 → 误杀新 helper"
+         "（单测用例 A 已复现：helperAlive=false status=false 误杀=1）")
+    must("fun cleanupHelper(gen: Int" in vme,
+         "cleanupHelper 必须带 gen 参数",
+         "无参 cleanupHelper 意味着任何线程都能无条件停 helper —— 这正是竞态通道")
+    no_arg_cleanup = [ln for ln in vme.splitlines()
+                      if "cleanupHelper()" in ln and not ln.lstrip().startswith("//")
+                      and not ln.lstrip().startswith("*")]
+    must(not no_arg_cleanup,
+         "没有无参 cleanupHelper() 调用",
+         "裸调用等于放弃代际门禁"
+         + ("；发现 %d 处: %r" % (len(no_arg_cleanup), no_arg_cleanup[:2])
+            if no_arg_cleanup else ""))
+    must("gen != ownerGen" in vme,
+         "cleanupHelper 在动手前先校验代际",
+         "校验必须在 touch stop / rm status 之前，且必须在 synchronized 内原子完成")
+    must("isOwner(gen)" in vme,
+         "startHelper 有 owner 校验点",
+         "startHelper 与 release 来自不同线程；不校验会让已作废的启动继续 fork helper"
+         "（两个 helper 抢唯一的 LOOP_BACK 策略槽位）")
+    # release 必须"一次原子读取" ownerGen：出现两次即说明存在
+    # 「先判断非 0 → 再读一次作为清理目标」的两步窗口（假bug3 就是这么注入的）
+    rel = vme.split("fun release(", 1)[-1].split('reason = "release")', 1)[0]
+    rel_code = "\n".join(
+        ln for ln in rel.splitlines()
+        if not ln.lstrip().startswith(("//", "*", "/*")))
+    rel_owner_reads = rel_code.count("ownerGen")
+    must("synchronized" in rel_code and rel_owner_reads == 1,
+         "release() 一次原子读取 ownerGen",
+         "分两步读（先判断非 0、再读代际）中间有窗口：新会话刚建立会被当成清理目标 → 误杀。"
+         "实测 ownerGen 在该函数**可执行代码**里被读 %d 次（应=1）" % rel_owner_reads)
+    must("fo === sinkStream" in vme,
+         "write() 失败处理区分代际",
+         "旧线程写失败时无条件置 registered=false 会抹掉新会话的存活标志")
+
     if fails:
         raise Fail("L3 (%d 项)" % len(fails))
     print("\n  L3 全部通过")

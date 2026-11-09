@@ -31,3 +31,10 @@ Thumbs.db
 
 # Shared source backup (huge, not versioned)
 model-builder/shared_src/
+
+# 提交消息临时文件（commit -F 用，曾被 git add -A 误带入历史）
+.msg*.txt
+.m.txt
+
+# 测试产物（每次跑 gate/offline_chain 都会变，不该进版本库）
+out_chain/
