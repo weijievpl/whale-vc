@@ -1,0 +1,31 @@
+fix(v0.4.3a): P0-02 Root Shell 环境净化 —— 建立统一 suExec 入口
+
+问题（审计 P0-02，本轮真机双向对照复现）：
+  Chaquopy 把 App 的 libc++ 目录注入 LD_LIBRARY_PATH，su -c 子进程继承后，
+  bionic 原生程序链接失败：
+    CANNOT LINK EXECUTABLE "dumpsys": cannot locate symbol
+    "_ZTVNSt3__118basic_stringstreamI..."
+  实测影响：dumpsys / getprop 崩溃；cat/tail/ls/id/su 自身（toybox）不受影响。
+
+真机对照（SM8750 / Android 16）：
+  污染 + dumpsys                                          → CANNOT LINK
+  污染 + su -c 'unset LD_LIBRARY_PATH LD_PRELOAD; dumpsys' → 正常
+  污染 + getprop                                          → CANNOT LINK（静默返回空）
+  unset + getprop                                         → SM8750
+  污染 + su -c '...unset...' 启 helper                    → phase=LISTEN tracks=2
+
+修复：
+- VirtualMicEngine 新增 SHELL_ENV_CLEAN + suExec(su, cmd, mergeStderr)
+  7 处 su 调用全部收口（清场/启 helper/就绪轮询/诊断块/兜底读/cleanup/selfTestAll）
+- 删掉硬编码的 export LD_LIBRARY_PATH=/system/lib64:...  —— 按任务要求 4、5，
+  只 unset，保留系统默认动态链接器搜索行为；真机实测仅 unset 已足够
+- DeviceGuard.suExec 同步清理（VirtualMic.readPolicyState 用它跑 dumpsys）
+- RoleManager.detectSoc：getprop 是非 su 子进程，同样被污染 →
+  用 ProcessBuilder.environment() 清掉，只影响该子进程
+
+验证：
+- 诊断块 --policy-- 修复前恒为空（grep -c 返回 0），修复后读到
+  "2 AudioMix, reg:212583070:ap:146"
+- gate.py 新增 4 条不变量并做反向验证（注入假 bug → exit 1，还原 → exit 0）
+
+@- 只改环境清理，未触碰推理层/模型/音频参数

@@ -331,6 +331,27 @@ def l3_invariants():
          "找不到 __libcpp_verbose_abort → CANNOT LINK → abort。"
          "这是注入通道启动慢/经常崩/起不来的总根源（已双向对照复现）")
 
+    # K2. 【v0.4.3 / P0-02】所有 su 调用必须走统一入口，不允许裸 ProcessBuilder
+    must("fun suExec(" in vme and "SHELL_ENV_CLEAN" in vme,
+         "VirtualMicEngine 有统一 suExec 入口",
+         "环境清理散落在各处必然遗漏：v0.4.2a 之前诊断/轮询全都没清，"
+         "dumpsys 在污染下 CANNOT LINK → --policy-- 永远空 → 诊断盲飞")
+    bare_su = [ln for ln in vme.splitlines()
+               if 'ProcessBuilder(su, "-c"' in ln and "SHELL_ENV_CLEAN" not in ln]
+    must(not bare_su,
+         "没有绕过 suExec 的裸 su 调用",
+         "裸调用会继承 Chaquopy 注入的 LD_LIBRARY_PATH"
+         + ("；发现 %d 处: %r" % (len(bare_su), bare_su[:2]) if bare_su else ""))
+    guard = read(os.path.join(SRC, "DeviceGuard.kt"))
+    must("unset LD_LIBRARY_PATH LD_PRELOAD" in guard,
+         "DeviceGuard.suExec 也清理环境",
+         "VirtualMic.readPolicyState 用它跑 dumpsys；不清则 AudioPolicy 永远读不到")
+    role = read(os.path.join(SRC, "RoleManager.kt"))
+    must("cleanEnv" in role,
+         "RoleManager.detectSoc 清理 getprop 子进程环境",
+         "getprop 是 bionic 原生程序，污染下 CANNOT LINK → 静默返回空串 → "
+         "effectiveSoc() 为空 → HTP 架构判定 fallback")
+
     if fails:
         raise Fail("L3 (%d 项)" % len(fails))
     print("\n  L3 全部通过")

@@ -39,20 +39,49 @@ object RoleManager {
         socOverride = soc?.lowercase()?.ifBlank { null }
     }
 
-    /** 探测本机 SoC 型号(小写)。优先 ro.soc.model,回退 ro.board.platform。 */
+    /**
+     * 探测本机 SoC 型号(小写)。优先 ro.soc.model,回退 ro.board.platform。
+     *
+     * 【v0.4.3 / P0-02 修复】`getprop` 是 bionic 原生程序，会被 Chaquopy 注入的
+     * `LD_LIBRARY_PATH` 污染 —— 真机实测：
+     *   LD_LIBRARY_PATH=<app nativeLibraryDir> /system/bin/getprop ro.soc.model
+     *   → CANNOT LINK EXECUTABLE "getprop": cannot locate symbol
+     *     "_ZTVNSt3__118basic_stringstreamI..." referenced by "/system/bin/toolbox"
+     * 结果**静默返回空串**（stderr 被父进程忽略），导致 effectiveSoc() 为空、
+     * HTP 架构判定 fallback。这里不能走 su（探测 SoC 不该需要 root），
+     * 而是给子进程显式清掉这两个变量 —— ProcessBuilder.environment() 可以做到，
+     * 且只影响这一个子进程，不改动 App 自身环境。
+     */
     fun detectSoc(): String {
         return try {
-            val p = ProcessBuilder("getprop", "ro.soc.model").start()
+            val p = ProcessBuilder("getprop", "ro.soc.model")
+                .also { cleanEnv(it) }
+                .start()
             val s = p.inputStream.bufferedReader().readText().trim().lowercase()
             p.waitFor()
             if (s.isNotEmpty()) s else {
-                val p2 = ProcessBuilder("getprop", "ro.board.platform").start()
+                val p2 = ProcessBuilder("getprop", "ro.board.platform")
+                    .also { cleanEnv(it) }
+                    .start()
                 val s2 = p2.inputStream.bufferedReader().readText().trim().lowercase()
                 p2.waitFor()
                 s2
             }
         } catch (t: Throwable) {
             ""
+        }
+    }
+
+    /**
+     * 清掉会让动态链接器行为错乱的环境变量（只作用于该子进程）。
+     * 与 VirtualMicEngine 的 `SHELL_ENV_CLEAN` 同一目的，但这里是 Java 层直接
+     * 改 [ProcessBuilder] 的环境表，不经过 shell，因此不需要引号处理。
+     */
+    private fun cleanEnv(pb: ProcessBuilder) {
+        runCatching {
+            pb.environment().remove("LD_LIBRARY_PATH")
+            pb.environment().remove("LD_PRELOAD")
+            pb.environment().remove("LD_DEBUG")
         }
     }
 

@@ -50,7 +50,19 @@ object DeviceGuard {
 
     // ---------------- 原始探测 ----------------
 
-    /** 执行 su 命令(KSU/Magisk su 路径候选),返回 (rc, output)。 */
+    /**
+     * 执行 su 命令(KSU/Magisk su 路径候选),返回 (rc, output)。
+     *
+     * 【v0.4.3 / P0-02 修复】Chaquopy 会把 App 自己的 libc++ 目录注入
+     * `LD_LIBRARY_PATH`，`su -c` 起的子进程继承它之后，**bionic 原生程序**
+     * （`dumpsys`、`getprop`）会链接失败：
+     *     CANNOT LINK EXECUTABLE "dumpsys": cannot locate symbol
+     *     "_ZTVNSt3__118basic_stringstreamI..."
+     * 真机对照实验确认：污染 → 报错；`unset LD_LIBRARY_PATH LD_PRELOAD` → 正常。
+     *
+     * 这里只做 unset，**不写死任何系统库路径**（保留系统默认搜索行为）。
+     * 注意：toybox 命令（id/ls/cat）不受影响，前置 unset 对它们无副作用。
+     */
     fun suExec(cmd: String): Pair<Int, String> {
         val candidates = listOf(
             "su",
@@ -59,9 +71,10 @@ object DeviceGuard {
             "/system/xbin/su",
             "/sbin/su"
         )
+        val wrapped = "unset LD_LIBRARY_PATH LD_PRELOAD LD_DEBUG 2>/dev/null; " + cmd
         for (su in candidates) {
             try {
-                val p = ProcessBuilder(su, "-c", cmd).redirectErrorStream(true).start()
+                val p = ProcessBuilder(su, "-c", wrapped).redirectErrorStream(true).start()
                 val out = p.inputStream.bufferedReader().readText()
                 val rc = p.waitFor()
                 if (rc == 0 || out.isNotBlank()) return rc to out

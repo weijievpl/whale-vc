@@ -164,6 +164,52 @@ object VirtualMicEngine {
     private fun presetList(targets: List<Target>): String =
         targets.joinToString(",") { it.preset.toString() }.ifEmpty { "1,6,7,9,5,10" }
 
+    // ============ 【v0.4.3 / P0-02】统一 Root Shell 执行入口 ============
+    //
+    // 问题（审计报告 P0-02，真机已复现）：
+    //   Chaquopy 把 App 自己的 libc++_shared.so 目录注入 LD_LIBRARY_PATH，
+    //   `su -c` 起的子进程继承它之后，**Android 原生 bionic 程序**（dumpsys/getprop）
+    //   会优先加载到版本不匹配的 libc++ → 链接失败：
+    //       CANNOT LINK EXECUTABLE "dumpsys": cannot locate symbol
+    //       "_ZTVNSt3__118basic_stringstreamI..."
+    //   而 toybox 程序（cat/tail/ls/id/su 自身）是静态/独立实现，不受影响 ——
+    //   这就是为什么"注入能开，但 dumpsys 的诊断永远为空"。
+    //
+    // 真机对照实验（本轮实测，SM8750 / Android 16）：
+    //   污染环境          → dumpsys 报 CANNOT LINK，getprop 报 CANNOT LINK
+    //   `unset LD_LIBRARY_PATH LD_PRELOAD` → 两者都正常
+    //   显式 export 系统路径 → 也正常，但**没有必要**
+    //
+    // 所以这里只做 unset，**不写死任何库路径**：
+    //   · 保留系统默认的动态链接器搜索行为（任务要求 4、5）
+    //   · 避免 "把某个 ROM 的 /system_ext/lib64 写死" 造成跨机型不兼容
+    //   · LD_PRELOAD 一并清掉：它是另一个能让链接器行为错乱的入口
+    //
+    // 注意：本函数不改变调用方的 stdout 格式、超时与错误处理 ——
+    //       只前置一段环境清理，原命令原样执行。
+    private const val SHELL_ENV_CLEAN = "unset LD_LIBRARY_PATH LD_PRELOAD LD_DEBUG 2>/dev/null; "
+
+    /**
+     * 执行一段需要 Android 系统原生二进制（dumpsys/getprop/...）的 root 命令。
+     *
+     * 与裸 `ProcessBuilder(su,"-c",cmd)` 的唯一区别是：命令前面加了一段
+     * `unset LD_LIBRARY_PATH LD_PRELOAD LD_DEBUG`。命令本身不做任何改写。
+     *
+     * @param su  已探测到的 su 路径
+     * @param cmd 原始命令（调用方自己负责引号/变量；本函数不参与转义）
+     * @param mergeStderr true = 把 stderr 并进 stdout（等价于旧的
+     *        `redirectErrorStream(true)`，必须在 start 前设置，所以放在这里）
+     * @return 起好的 [Process]，仍由调用方决定 waitFor 超时与读取方式
+     */
+    private fun suExec(
+        su: String,
+        cmd: String,
+        mergeStderr: Boolean = false,
+    ): Process = ProcessBuilder(su, "-c", SHELL_ENV_CLEAN + cmd)
+        .also { if (mergeStderr) it.redirectErrorStream(true) }
+        .start()
+
+
     /** 把 dex + env.sh 落到 App 私有目录（同一 uid，无权限问题；root 可读写）。 */
     private fun stageAssets(ctx: Context): String? {
         val dir = ctx.filesDir?.absolutePath ?: return "filesDir 不可用"
@@ -307,7 +353,7 @@ object VirtualMicEngine {
                     "[ -e '$dir/stop' ] || break; " +
                     "rm -f '$dir/stop'; sleep 0.12; done; " +
                     "rm -f '$dir/stop'"
-                ProcessBuilder(su, "-c", setup).start()
+                suExec(su, setup)
                     .waitFor(20, java.util.concurrent.TimeUnit.SECONDS)
 
                 // 启 helper：第一个参数是端口，传 0 = 由系统分配（动态端口）。
@@ -340,16 +386,23 @@ object VirtualMicEngine {
                 //
                 // 修法：启动 helper 时**显式清空 LD_LIBRARY_PATH / LD_PRELOAD**，
                 // 让它只用系统库。这是最关键的一行。
+                //
+                // 【v0.4.3 / P0-02】环境清理已收归 suExec()，此处不再重复拼接。
+                // 同时**删掉**原先硬编码的
+                //   export LD_LIBRARY_PATH=/system/lib64:/system_ext/lib64:/vendor/lib64
+                // 理由（任务要求 4、5：不强制固定路径、保留系统默认搜索行为）：
+                //   · env.sh 本身不设 LD_LIBRARY_PATH，unset 后就回到系统默认；
+                //   · 真机实测"仅 unset / 显式 export 系统路径"两条路都能起 helper
+                //     （phase=LISTEN tracks=2 port=39117, policy 2→3）；
+                //   · 写死路径会把某个 ROM 的目录布局固化进代码，换机型可能反而找不到库。
                 val bootLog = "$dir/helper_boot.log"
                 val run = "cd '$dir' && . '$dir/env.sh' && " +
-                    "unset LD_LIBRARY_PATH LD_PRELOAD LD_DEBUG 2>/dev/null; " +
-                    "export LD_LIBRARY_PATH=/system/lib64:/system_ext/lib64:/vendor/lib64; " +
                     "VMIC_STATE_DIR='$dir' " +
                     "CLASSPATH='$dir/vmic_inject.dex' nohup /system/bin/app_process " +
                     "/system/bin VmicInject 0 ${presetList(targets)} app " +
                     "excludeuid=${ctx.applicationInfo.uid} " +
                     ">>'$bootLog' 2>&1 &"
-                helperProc = ProcessBuilder(su, "-c", run).start()
+                helperProc = suExec(su, run)
 
                 // 【v0.2.9】启动后实证校验：16 秒内必须拿到 port。
                 // 失败时把**真实原因**查出来告诉用户，而不是干巴巴的"未就绪"。
@@ -375,11 +428,12 @@ object VirtualMicEngine {
                 while (System.currentTimeMillis() < deadline) {
                     // 同时读 status 与 log：有些情况下 status 没写成（进程被杀在写之前），
                     // 但 log 里已有 "listening 127.0.0.1:NNNNN"，两个都认。
+                    // 【v0.4.3 / P0-02】走 suExec —— 这里虽然只用了 cat/tail（toybox 不受污染影响），
+                    // 但统一入口可以避免以后有人往这段命令里加 dumpsys 时又踩同一个坑。
                     val pb = runCatching {
-                        ProcessBuilder(su, "-c",
+                        suExec(su,
                             "cat '$status' 2>/dev/null; " +
                             "echo; echo '###'; tail -6 '$log' 2>/dev/null")
-                            .start()
                     }.getOrNull()
                     val txt = if (pb != null && pb.waitFor(2, java.util.concurrent.TimeUnit.SECONDS))
                         pb.inputStream.bufferedReader().readText() else ""
@@ -395,8 +449,13 @@ object VirtualMicEngine {
                     //   1. 读 status/log
                     //   2. 查进程是否还在
                     //   3. 查 audioserver 里是否还挂着 LOOP_BACK 策略（真正的元凶）
+                    //
+                    // 【v0.4.3 / P0-02 关键修复】这一整段原先是裸 ProcessBuilder —— 
+                    // 它内部调用 dumpsys audio，在 Chaquopy 污染下**必然** CANNOT LINK，
+                    // 于是 `--policy--` 永远空，"系统槽位被占"这条最关键的诊断永远不成立，
+                    // 用户只能看到无意义的 `helper 未就绪`。改走 suExec 后 dumpsys 才真的能跑。
                     val diag = runCatching {
-                        ProcessBuilder(su, "-c",
+                        suExec(su,
                             "echo '--status--'; cat '$status' 2>/dev/null; " +
                             "echo '--log--'; tail -20 '$log' 2>/dev/null; " +
                             // 【v0.3.8】这两份才是崩溃在 Java 之前的唯一线索
@@ -409,11 +468,12 @@ object VirtualMicEngine {
                             "esac; done; " +
                             "echo '--policy--'; dumpsys audio 2>/dev/null | " +
                             "grep -E '^[1-9] AudioMix' | head -3")
-                            .start().inputStream.bufferedReader().readText()
+                            .inputStream.bufferedReader().readText()
                     }.getOrDefault("")
                     val dbg = diag.ifBlank {
                         runCatching {
-                            ProcessBuilder(su, "-c", "cat '$status' '$log' 2>/dev/null").start()
+                            // 【v0.4.3 / P0-02】统一入口
+                            suExec(su, "cat '$status' '$log' 2>/dev/null")
                                 .inputStream.bufferedReader().readText()
                         }.getOrDefault("")
                     }
@@ -461,7 +521,8 @@ object VirtualMicEngine {
                 }
                 if (sock == null) {
                     val dbg = runCatching {
-                        ProcessBuilder(su, "-c", "cat '$status' '$log' 2>/dev/null").start()
+                        // 【v0.4.3 / P0-02】统一入口
+                        suExec(su, "cat '$status' '$log' 2>/dev/null")
                             .inputStream.bufferedReader().readText()
                     }.getOrDefault("")
                     throw IllegalStateException(
@@ -562,7 +623,9 @@ object VirtualMicEngine {
                     "case \"\$c\" in *VmicInject*) " +
                     "kill -9 \${p#/proc/} 2>/dev/null;; esac; done"
                 runCatching {
-                    ProcessBuilder(su, "-c",
+                    // 【v0.4.3 / P0-02】统一入口（纯 toybox，无 bionic 程序；
+                    // 走统一入口是为了以后往里加 dumpsys 时不会再踩污染坑）
+                    suExec(su,
                         "touch '$helperDir/stop' 2>/dev/null; " +
                         // ① 给 helper 优雅退出的时间（它每 300ms 检查一次）
                         "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do " +
@@ -578,7 +641,7 @@ object VirtualMicEngine {
                         "[ -e '$helperDir/stop' ] || exit 0; " +
                         "rm -f '$helperDir/stop'; sleep 0.15; done; " +
                         "rm -f '$helperDir/stop'")
-                        .start().waitFor(12, java.util.concurrent.TimeUnit.SECONDS)
+                        .waitFor(12, java.util.concurrent.TimeUnit.SECONDS)
                 }
             }
         }
@@ -651,13 +714,15 @@ object VirtualMicEngine {
         val dex = java.io.File(dir, "selftest.dex")
         if (!dex.isFile) return emptyMap()
         val spec = presets.joinToString(",")
+        // 【v0.4.3 / P0-02】环境清理收归 suExec，这里不再重复 unset / export。
+        // 原代码硬编码 export LD_LIBRARY_PATH=... ，已按任务要求 4、5 移除：
+        //   真机实测"仅 unset"足以让 app_process 正常启动并读取麦克风。
         val cmd = "cd '$dir' && . '$dir/env.sh' && " +
-            "unset LD_LIBRARY_PATH LD_PRELOAD 2>/dev/null; " +
-            "export LD_LIBRARY_PATH=/system/lib64:/system_ext/lib64:/vendor/lib64; " +
             "CLASSPATH='${dex.absolutePath}' " +
             "/system/bin/app_process /system/bin SelfTestAll $spec 2>/dev/null"
         return try {
-            val p = ProcessBuilder(su, "-c", cmd).redirectErrorStream(true).start()
+            // mergeStderr=true 复刻原来的 redirectErrorStream(true) 行为
+            val p = suExec(su, cmd, mergeStderr = true)
             // 必须限时：su 在某些 ROM 上会卡住不返回，
             // 无超时的 readText() 会把调用线程永久挂住（这正是 ANR 的另一半原因）。
             val out = StringBuilder()
