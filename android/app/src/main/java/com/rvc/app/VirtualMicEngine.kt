@@ -164,10 +164,46 @@ object VirtualMicEngine {
                 val log = "$dir/inject.log"
 
                 // 清场（TCP 模式不再需要 FIFO）
-                val setup = "pkill -f 'VmicInject' 2>/dev/null; sleep 0.5; " +
-                    "rm -f '$status' '$log' '$dir/stop'"
+                // 【v0.1.5 修】必须确认 stop 真的被删掉：helper 主循环第一件事就是
+                // `while (!new File(stopPath).exists())`，若上一轮 stop 残留，
+                // helper 建好 ServerSocket 后立刻退出 → App 侧只看到「连不上端口」。
+                // 【v0.1.5 修2】先写 stop 让旧 helper 走"干净注销"路径，
+                // 再 pkill。历史坑：直接 kill -9 会让 AudioPolicy 悬挂，
+                // 下一次 registerAudioPolicy 返回 -1（helper 侧表现为
+                // phase=ERROR error=register rc=-1），App 侧表现为连不上端口。
+                // 【v0.1.5 修3】清场必须等到「旧 helper 进程真的没了」。
+                // 只发 stop 就往下走是错的：旧 helper 还活着 → 它的 AudioPolicy
+                // 仍占着系统槽位 → 新 helper registerAudioPolicy 返回 -1 →
+                // App 侧只看到「连不上端口」，完全看不出真因。
+                // 策略：stop(优雅注销) → 轮询等进程消失(最多 6s) → pkill 兜底 →
+                //      再轮询 → 确认 stop 文件已删。
+                // 注意：不能用 pgrep/pkill 判断（本机 termux 的 pgrep 缺
+                // libprocps.so，且部分 ROM 上 pkill -f 匹配不可靠）。
+                // 用纯 /proc 遍历，最稳。
+                // 匹配模式必须带 app_process 前缀：否则 `sh -c "...VmicInject..."`
+                // 这条 shell 自身也会被命中，导致永远判定"还有残留"。
+                val helperAlive = "for p in /proc/[0-9]*; do " +
+                    "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
+                    "case \"\$c\" in app_process*VmicInject*) exit 0;; esac; done; exit 1"
+                val forceKill = "for p in /proc/[0-9]*; do " +
+                    "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
+                    "case \"\$c\" in app_process*VmicInject*) " +
+                    "kill -9 \${p#/proc/} 2>/dev/null;; esac; done"
+                val setup = "touch '$dir/stop' 2>/dev/null; " +
+                    // ① 等优雅退出（helper 自己 unregisterAudioPolicy）
+                    "for i in 1 2 3 4 5 6 7 8 9 10 11 12; do " +
+                    "sh -c '$helperAlive' || break; sleep 0.5; done; " +
+                    // ② 兜底强杀
+                    "sh -c '$forceKill'; sleep 1.0; " +
+                    // ③ 再等进程真的消失（AudioPolicy 随进程死亡释放）
+                    "for i in 1 2 3 4 5 6; do " +
+                    "sh -c '$helperAlive' || break; sleep 0.5; done; " +
+                    "rm -f '$status' '$log' '$dir/stop'; " +
+                    "for i in 1 2 3 4 5 6 7 8 9 10; do " +
+                    "[ -e '$dir/stop' ] || exit 0; rm -f '$dir/stop'; sleep 0.2; done; " +
+                    "rm -f '$dir/stop'"
                 ProcessBuilder(su, "-c", setup).start()
-                    .waitFor(6, java.util.concurrent.TimeUnit.SECONDS)
+                    .waitFor(20, java.util.concurrent.TimeUnit.SECONDS)
 
                 // 启 helper：第一个参数是端口（纯数字 → TCP loopback）。
                 // 必须先 source env.sh 才有 BOOTCLASSPATH。
@@ -178,7 +214,8 @@ object VirtualMicEngine {
                     ">/dev/null 2>&1 &"
                 helperProc = ProcessBuilder(su, "-c", run).start()
 
-                val deadline = System.currentTimeMillis() + 8000
+                val tStart = System.currentTimeMillis()
+                val deadline = tStart + 8000
                 var ready = false
                 while (System.currentTimeMillis() < deadline) {
                     val pb = runCatching {
@@ -211,7 +248,15 @@ object VirtualMicEngine {
                     if (sock != null) break
                     Thread.sleep(120)
                 }
-                if (sock == null) throw IllegalStateException("连不上 helper 端口 $INJECT_PORT")
+                if (sock == null) {
+                    val dbg = runCatching {
+                        ProcessBuilder(su, "-c", "cat '$status' '$log' 2>/dev/null").start()
+                            .inputStream.bufferedReader().readText()
+                    }.getOrDefault("")
+                    throw IllegalStateException(
+                        "连不上 helper 端口 $INJECT_PORT｜${
+                            dbg.replace("\n", " ").take(260)}")
+                }
                 sinkStream = sock.getOutputStream()
                 registered = true
                 diag("helper READY presets=${presetList(targets)} tcp=$INJECT_PORT")
@@ -263,7 +308,10 @@ object VirtualMicEngine {
                 runCatching {
                     ProcessBuilder(su, "-c",
                         "touch '$helperDir/stop' 2>/dev/null; " +
-                        "pkill -f 'VmicInject' 2>/dev/null; " +
+                        "for p in /proc/[0-9]*; do " +
+                        "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
+                        "case \"\$c\" in app_process*VmicInject*) " +
+                        "kill -9 \${p#/proc/} 2>/dev/null;; esac; done; " +
                         "rm -f '$helperDir/inject.fifo' 2>/dev/null")
                         .start().waitFor(3, java.util.concurrent.TimeUnit.SECONDS)
                 }

@@ -819,18 +819,30 @@ class OnnxRole:
                     cur = np.pad(cur, ((0, 2 - cur.shape[0]), (0, 0)))
                 e100 = np.repeat(cur, 2, axis=0)                       # [62,768]
                 if e100.shape[0] < NFEAT:
-                    reps = int(np.ceil(NFEAT / max(1, e100.shape[0])))
-                    e100 = np.repeat(e100, reps, axis=0)
+                    # 【v0.1.6 修】旧代码用 np.repeat 整体复制：
+                    # 62 帧 → repeat(2) → 124 帧 → 取前 64 = [0..61, 0, 1]
+                    # 块尾 2 帧的时间顺序被打乱（跳回块首内容）。
+                    # 正确做法：复制末帧补齐（与音频推理的 pad 语义一致）。
+                    pad_n = NFEAT - e100.shape[0]
+                    e100 = np.concatenate(
+                        [e100, np.repeat(e100[-1:], pad_n, axis=0)], axis=0)
                 self._cv_hist = b16[-BLK16:].astype(np.float32).copy()
                 if self.verbose and self.n_blk <= 1:
                     print("[onnxrole] v9-HTP 回看式上下文已启用（20480 ctx）", flush=True)
-                # 【v9-2 特征缓存平滑】零算力：与上一块特征尾部做 30% 加权，
-                # 治块边界咬字抖动（transformer 无法跨块 → 边界帧特征噪声大）
+                # 【v0.1.6 修：块间串音根因】
+                # 旧实现 `e100 = 0.85*e100 + 0.15*prev_tail` 里，prev_tail 存的是
+                # **上一块整段 0.64s 的特征**，与当前块时间上完全不重叠 —— 这个
+                # "平滑"实际是把上一块的声音内容以 15% 权重叠进当前块，再逐块递推，
+                # 表现为：没说话也持续有"咿呀/呃呃"的残响（用户实测症状）。
+                # 正确做法：只混合**真正重叠**的那 0.1s（HOP_IN 与 BLK16 之差）。
+                _ov_frames = max(1, int(round(XF_IN / BLK16 * NFEAT)))  # 10 帧
                 prev_tail = getattr(self, "_cv_prev_tail", None)
-                if prev_tail is not None and prev_tail.shape == e100.shape:
-                    # 电脑建议 30/70 试听偏大（尾部在不同窗口位置算出，30% 会糊化）
-                    # 降到 85/15 更稳；SEA 3 微调位
-                    e100 = (0.85 * e100 + 0.15 * prev_tail).astype(np.float32)
+                if (prev_tail is not None and len(prev_tail) >= _ov_frames
+                        and len(e100) >= _ov_frames):
+                    # 上一块尾 _ov_frames 帧 ↔ 当前块首 _ov_frames 帧，这两个区间
+                    # 在音频时间轴上是同一段，混合才有意义（50/50 消接缝）。
+                    e100[:_ov_frames] = (0.5 * e100[:_ov_frames]
+                                         + 0.5 * prev_tail[-_ov_frames:])
                 self._cv_prev_tail = e100.copy()
                 return np.ascontiguousarray(e100[:NFEAT], np.float32)
             if self.gsv.graph_name != getattr(self, "_cv_graph", "contentvec_10240"):
@@ -1140,7 +1152,11 @@ class OnnxRole:
                 #   QNN : _dec_m_source_l_sin_gen_Add_3_output_0
                 # 硬编码 ONNX 名 → gsv_api.run() 里 dict 查不到 → KeyError。
                 if not hasattr(self, "_fromhar_names") or self._fromhar_names is None:
-                    real = [gs.in_name(i) for i in range(gs.n_in)]
+                    # 【v0.1.5 修】变量名不能叫 real —— 它和 block() 开头的
+                    # `real = len(blk)` 同一局部作用域，会把整数覆盖成 list，
+                    # 导致函数末尾 `if real < BLK16` 抛
+                    # TypeError: '<' not supported between instances of 'list' and 'int'
+                    _real_in_names = [gs.in_name(i) for i in range(gs.n_in)]
                     want = {
                         "phone": ["phone"],
                         "phone_lengths": ["phone_lengths"],
@@ -1162,7 +1178,8 @@ class OnnxRole:
                         nm["sid"] = r_sid
                     if missing:
                         raise RuntimeError(
-                            "fromhar ctx 缺必需输入 %r（真实张量: %r）" % (missing, real))
+                            "fromhar ctx 缺必需输入 %r（真实张量: %r）"
+                            % (missing, _real_in_names))
                     self._fromhar_names = nm
                     _logln("[onnxrole] fromhar 输入名解析 OK: %r（真实: %r）" % (nm, real))
 
