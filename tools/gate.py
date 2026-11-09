@@ -392,6 +392,105 @@ def l3_invariants():
          "write() 失败处理区分代际",
          "旧线程写失败时无条件置 registered=false 会抹掉新会话的存活标志")
 
+    # M. 【v0.4.5 / P0-03】AppAudioPreview 会话代际 + Python 全局状态互斥
+    #    onnx_role.py 的推理状态是模块级全局（_ROLE/_ACC/_OUT…），全文件无任何 Lock。
+    #    旧实现的 stop() 置 running=false 就返回，旧 worker 可能正卡在 pyOnnxPush()；
+    #    随后的 start() 立刻 pyOnnxCreate() 重建同一份全局 → 无保护并发写。
+    ap = read(os.path.join(SRC, "AppAudioPreview.kt"))
+    ps = read(os.path.join(SRC, "PreviewSession.kt"))
+    must("pyLock" in ps and "ReentrantLock" in ps,
+         "Python 全局状态有互斥锁",
+         "onnx_role.py 无任何锁；不互斥则两个会话的 create/push 会并发改写同一份全局")
+    must("fun begin(" in ps and "ownerSession" in ps,
+         "每次 start 领 session 代际号",
+         "没有代际号就无法区分「旧 worker 的迟到动作」与「新会话的正常动作」")
+    must("fun endIfOwner" in ps,
+         "旧会话收尾必须校验代际",
+         "旧 worker 无条件 pyOnnxReset() 会把新会话刚 create 好的状态清空 → 突然静音")
+    must("fun endIfOwner" in ps and "abandon(sid)" in ps,
+         "endIfOwner 让位与 reset 在同一临界区",
+         "若 reset 在让位之前，新会话可能在两步之间 create，随后被 reset 清掉")
+    must("PreviewSession.withPy(sid)" in ap,
+         "AppAudioPreview 的 push 走会话门禁",
+         "push 是一次 0.64s 块推理，链路里最长的 Python 占用，必须全程持锁")
+    # 精确计数：create / info / push 三处，共 4 个调用点。
+    # 少一个就说明有 Python 调用绕过了门禁（假bug1 就是把 push 那处退回裸调用）。
+    gate_calls = ap.count("PreviewSession.withPy(sid)")
+    must(gate_calls >= 4,
+         "所有 Python 调用都经会话门禁（应≥4 处）",
+         "实测只找到 %d 处；create/info/push 任何一处绕过都会与另一会话并发改写全局"
+         % gate_calls)
+    must("PreviewSession.isOwner(sid)" in ap and "while (running)" not in ap,
+         "worker 主循环绑定自己的代际",
+         "while(running) 会被新 start 重新置真 → 旧 worker 继续跑 → 两个 worker 抢同一个 AudioRecord")
+    must("PreviewSession.endIfOwner(sid)" in ap,
+         "worker finally 走代际校验收尾",
+         "无条件 reset/清字段会破坏新会话（单测用例 1/3/7 已复现）")
+    must("join(" in ap,
+         "stop/start 会等待旧 worker 退出",
+         "不等待则旧线程还在 push 里，新会话已 create —— 并发窗口敞开")
+    must("Looper.getMainLooper()" in ap,
+         "主线程不 join（防 ANR）",
+         "onDestroy/onCleared 在主线程调 stop()，join 3s 必然 ANR（v15 老毛病）")
+    # 精确：必须真的拿它做判断，而不是只声明一个 val。
+    # start() 与 stop() 各有一处 —— 两处都必须正确（少一处就有一条路径会 ANR）。
+    main_checks = ap.count(
+        "val onMain = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()")
+    must(main_checks >= 2,
+         "start/stop 两处都用真实主线程判断决定是否 join",
+         "实测只有 %d 处；写成 val onMain = false 或漏掉一处，"
+         "主线程就会 join 3s → ANR（v15 老毛病）" % main_checks)
+    must("stateLock" in ap,
+         "资源字段用独立锁，不与 join 共用监视器",
+         "持类监视器 join、而被 join 的线程又要拿同一监视器 = 必然死锁")
+    # 线程/句柄泄漏：真机实测残留过 28 个 rvc-app-preview 线程。
+    # 只 join 一个 worker 字段、只 stop 一个 recorder 字段都盯不住它们。
+    # 注意：必须只统计**可执行代码** —— 这些词在注释里也出现，
+    # 单纯 "in ap" 会让假bug（删掉实现只留注释）照样通关。
+    def code_only(src):
+        return "\n".join(
+            ln for ln in src.splitlines()
+            if not ln.lstrip().startswith(("//", "*", "/*")))
+
+    ap_code = code_only(ap)
+    must("liveWorkers" in ap_code and "liveWorkers.values.toList()" in ap_code,
+         "跟踪所有存活 worker（不只字段那一个）",
+         "真机实测残留 28 个线程；每次 start 只 join 最后一个，其余永远没人收敛")
+    must("holders" in ap_code and "reapAllHolders" in ap_code,
+         "按代际登记 AudioRecord 并可整体回收",
+         "只清 recorder 字段时，旧 worker 阻塞在它自己的 read() 上永远醒不来 —— "
+         "它仍握着麦克风，这正是「麦克风被占用」的加剧因素")
+    # 必须分别出现在 start() 与 stop() 两个函数体里（只数总次数会被"都在 start 里"骗过）
+    start_body = ap_code.split("fun start(", 1)[-1].split("fun stop(", 1)[0]
+    stop_body = ap_code.split("fun stop(", 1)[-1]
+    must("reapAllHolders()" in start_body and "reapAllHolders()" in stop_body,
+         "start 与 stop 都回收全部 AudioRecord",
+         "只数总出现次数会被「两处都在 start 里」骗过；stop 少一处就有一条路径留下卡死线程")
+    # 硬上限必须真的参与比较（不是只声明一个常量）
+    must("MAX_STALE_WORKERS" in ap_code and "pending > MAX_STALE_WORKERS" in ap_code,
+         "残留 worker 硬上限真的参与判定",
+         "真机 wchan=fastrpc_wait_for_completion 证明 interrupt() 打断不了 NPU 调用；"
+         "写成 if(false) 或只声明常量都不会真正拦截，会无限堆积")
+    # 停止信号必须与所有权分离（真机双向实测都踩过）：
+    #   · stop() 里 abandon(sid)     → worker 循环退出，但 finally 失去收尾权 → Python 永不 reset
+    #   · stop() 里什么信号都不发     → 循环条件 isOwner(sid) 永真 → 引擎永不退出、一直占麦克风
+    must("requestStop" in ps and "isStopped" in ps,
+         "停止信号与所有权分离",
+         "用 abandon 做停止会让 finally 失去 reset 权（ONNX session 泄漏）；"
+         "不做停止信号则主循环永不退出（真机实测 utime 持续增长、engineRunning 假真矛盾）")
+    must("!PreviewSession.isStopped(sid)" in ap_code,
+         "worker 主循环检查停止信号",
+         "只查 isOwner(sid) 时 stop() 无法让循环退出")
+    must("PreviewSession.requestStop(sid)" in ap_code,
+         "stop() 真的发出停止信号",
+         "只把本地 session 置 0 不改 ownerSession，循环条件仍为真 → 引擎持续运行")
+    # begin() 必须清掉旧的停止信号：否则 stop 之后的下一次 start 会被立刻判定为
+    # "已要求停止"，worker 一进循环就退出 —— 用户看到的是「点开启毫无反应」。
+    begin_body = ps.split("fun begin(", 1)[-1].split("fun ", 1)[0]
+    must("stopRequested = 0" in begin_body,
+         "begin() 清掉旧的停止信号",
+         "不清则 stop→start 后新会话秒退，表现为「点开启没反应」（单测用例 12）")
+
     if fails:
         raise Fail("L3 (%d 项)" % len(fails))
     print("\n  L3 全部通过")

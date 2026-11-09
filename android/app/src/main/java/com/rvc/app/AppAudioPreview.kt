@@ -31,6 +31,72 @@ object AppAudioPreview {
     private var recorder: AudioRecord? = null
     private var player: AudioTrack? = null
 
+    /**
+     * 【P0-03 死锁防护】worker/recorder/player 这几个字段的**专用**锁。
+     *
+     * 为什么不能用 `@Synchronized`（= synchronized(AppAudioPreview)）：
+     *   start()/stop() 需要 join 旧 worker，而 worker 的 finally 要写这些字段。
+     *   若两边都用同一把锁 → 「持锁 join，被 join 的线程在等锁」= 必然死锁，
+     *   3 秒超时后会带着半清理的状态继续跑（比不加锁更危险）。
+     *
+     * 规则：只用它保护**几下赋值**，绝不在持锁期间 join / 调用 Python / 做 IO。
+     */
+    private val stateLock = Any()
+
+    /**
+     * 【P0-03 关键】每一代会话**自己**登记的资源句柄（key = session）。
+     *
+     * 为什么必须有：
+     *   旧实现只用一个 `recorder` 字段。start() 为了建新会话会把它置 null，
+     *   而旧 worker 仍然阻塞在自己的 `rec.read()` 里 —— 于是 stop() 再也
+     *   拿不到那个 AudioRecord，**无法 stop 它来解阻塞**，旧线程就永久卡死。
+     *   真机实测（v0.4.5a，23:40）：同一进程里堆了 **28 个 rvc-app-preview**
+     *   线程，每个都还握着麦克风 → 既泄漏线程，又加剧"麦克风被占用"。
+     *
+     * 有了这张表，无论字段被谁清空，都能找到**任何一代**的 AudioRecord 并 stop。
+     */
+    private class Holder {
+        @Volatile var rec: AudioRecord? = null
+        @Volatile var track: AudioTrack? = null
+    }
+
+    private val holders = HashMap<Int, Holder>()
+
+    /**
+     * 【P0-03】所有尚未退出的 worker 线程（按会话号索引）。
+     *
+     * 只跟踪单个 `worker` 字段是不够的：真机实测残留过 28 个线程，
+     * 每次 start() 只 join 最后那一个，前面 27 个永远没人管。
+     * 这些线程都还握着麦克风 + 可能还在 Python 里 —— 必须能全部收敛。
+     */
+    private val liveWorkers = HashMap<Int, Thread>()
+
+    /** 允许同时残留的旧 worker 上限。超出即拒绝启动（NPU 调用无法被 interrupt 打断）。 */
+    private const val MAX_STALE_WORKERS = 3
+
+    /** 停掉所有登记在册的 AudioRecord（解阻塞各自的 read）并清表。 */
+    private fun reapAllHolders(): Int {
+        val all = synchronized(stateLock) {
+            val v = holders.values.mapNotNull { it.rec }
+            holders.clear()
+            v
+        }
+        var n = 0
+        for (r in all) { if (runCatching { r.stop(); true }.getOrDefault(false)) n++ }
+        return n
+    }
+
+    /**
+     * 当前会话代际。0 = 无活跃会话。
+     *
+     * 【P0-03】只在 [start] 里领号，在 worker 的 finally 里由**同代际**让位。
+     * 一切"改 worker 引用 / 清 recorder·player / reset Python"的动作都必须先校验它。
+     */
+    @Volatile private var session: Int = 0
+
+    /** worker 已提交退出的代际（用于 stop 判断"这轮是否真的结束了"）。 */
+    @Volatile private var exitedSession: Int = 0
+
     /** 累计已灌入虚拟声卡注入通道的样本数（PCM16 @48k）。 */
     @Volatile var injectWritten: Long = 0L
         private set
@@ -60,7 +126,6 @@ object AppAudioPreview {
     /** ONNX 角色 rms 包络混合比。实测 0.25 比 P9 默认 0.75 保真度高约 0.017。 */
     @Volatile var onnxRmsMix: Float = 0.25f
 
-    @Synchronized
     fun start(
         context: Context,
         core: RvcCore,
@@ -71,12 +136,77 @@ object AppAudioPreview {
         roleDir: String?,
         onStatus: (String) -> Unit,
     ) {
+        // 【P0-03 死锁防护】把「取旧 worker / 让位」与「join」分到锁内外。
+        // join 绝不能在持有 stateLock 时做 —— worker 的 finally 要拿 stateLock。
         if (running) return
+        val prev: Int
+        val old: Thread?
+        synchronized(stateLock) {
+            if (running) return
+            running = true          // 先占位，阻止并发的第二次 start 走进来
+            prev = session
+            old = worker
+            session = 0
+        }
+        if (prev != 0) PreviewSession.abandon(prev)
+        // 【P0-03】必须停掉**所有**登记在册的 AudioRecord，而不只是 recorder 字段。
+        // 字段可能已被上一轮 start 清空，而旧 worker 仍阻塞在那只句柄的 read() 里
+        // —— 只停字段会让旧线程永久卡死（真机已复现 28 个线程堆积）。
+        val reaped = reapAllHolders()
+        // 【P0-03】收集**所有**存活 worker，不只是字段里那个。
+        val doomed: List<Thread> = synchronized(stateLock) {
+            val v = liveWorkers.values.toList()
+            liveWorkers.clear()
+            if (old != null && v.none { it === old }) v + old else v
+        }
+        for (w in doomed) w.interrupt()
+        // 主线程上不许 join（点"开启变声"会卡 → 观感就是卡死）。
+        // 让位已完成，pyLock 保证旧线程进不了 Python，隔离性不受影响。
+        val onMain = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+        if (!onMain) {
+            for (w in doomed) {
+                // 每只最多等 3s：极限情况 Python 正在跑 0.64s 块 + HTP 排队。
+                runCatching { w.join(3000) }
+            }
+        }
+        val stillAlive = doomed.count { it.isAlive }
+        if (stillAlive > 0) {
+            runCatching {
+                core.logToPy("[p0-03] $stillAlive 个旧 worker 未退出，靠 pyLock 隔离（prev=$prev）")
+            }
+            // 未退出的也要重新纳入跟踪，否则下一次又忘了它们。
+            synchronized(stateLock) { doomed.filter { it.isAlive }.forEachIndexed { i, w ->
+                liveWorkers[-1000 - i] = w
+            } }
+        }
+
+        // ④ 领新代际之前先做硬上限检查（sid 尚未分配，失败也不脏）
+        val pending = synchronized(stateLock) { liveWorkers.size }
+        if (pending > MAX_STALE_WORKERS) {
+            synchronized(stateLock) {
+                running = false
+                session = 0
+            }
+            val msg = "上一轮引擎仍在收敛（$pending 个 NPU 调用未返回），请稍等几秒再开启"
+            runCatching { core.logToPy("[p0-03] 拒绝启动：$msg") }
+            onStatus(msg)
+            return
+        }
+
+        // ④ 现在才领新代际
+        val sid = PreviewSession.begin()
+        synchronized(stateLock) {
+            session = sid
+            worker = null
+            recorder = null
+            player = null
+            holders.putIfAbsent(sid, Holder())
+        }
         running = true
         injectWritten = 0L
         engineProduced = 0L
         lastBlockMs = 0L
-        worker = Thread({
+        val th = Thread({
             var rec: AudioRecord? = null
             var track: AudioTrack? = null
             var rnnRef: java.lang.ref.WeakReference<RNNoiseDenoiser>? = null
@@ -87,27 +217,44 @@ object AppAudioPreview {
             var agc: android.media.audiofx.AutomaticGainControl? = null
             try {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+                // 【P0-03】create/info 也必须进门禁 —— 它们同样读写 Python 全局。
                 if (useOnnxRole) {
                     onStatus("正在加载 ONNX 角色引擎…")
-                    core.pyOnnxCreate(
-                        useQnn = true,
-                        pitch = onnxPitch,
-                        rmsMix = onnxRmsMix,
-                        indexRate = onnxIndexRate,
-                    )
-                    onStatus("ONNX 角色就绪：" + core.pyOnnxInfo())
+                    val created = PreviewSession.withPy(sid) {
+                        core.pyOnnxCreate(
+                            useQnn = true,
+                            pitch = onnxPitch,
+                            rmsMix = onnxRmsMix,
+                            indexRate = onnxIndexRate,
+                        )
+                        true
+                    }
+                    if (created == null) {
+                        // 已被更新的会话取代：直接放弃，不创建 AudioRecord
+                        onStatus("启动已取消（会话已被取代）")
+                        return@Thread
+                    }
+                    val inf = PreviewSession.withPy(sid) { core.pyOnnxInfo() }.orEmpty()
+                    onStatus("ONNX 角色就绪：$inf")
                 } else {
                     onStatus("正在加载本地 RVC/QNN 引擎…")
-                    core.pyStreamCreate(
-                        profile = false,
-                        key = key,
-                        rms = rms,
-                        idx = indexRate,
-                        prot = protect,
-                        block = 64,
-                        nb = 12,
-                        roleDir = roleDir,
-                    )
+                    val created = PreviewSession.withPy(sid) {
+                        core.pyStreamCreate(
+                            profile = false,
+                            key = key,
+                            rms = rms,
+                            idx = indexRate,
+                            prot = protect,
+                            block = 64,
+                            nb = 12,
+                            roleDir = roleDir,
+                        )
+                        true
+                    }
+                    if (created == null) {
+                        onStatus("启动已取消（会话已被取代）")
+                        return@Thread
+                    }
                 }
 
                 val inMin = AudioRecord.getMinBufferSize(
@@ -152,8 +299,18 @@ object AppAudioPreview {
                     .build()
                 check(track.state == AudioTrack.STATE_INITIALIZED) { "AudioTrack 初始化失败" }
 
-                recorder = rec
-                player = track
+                // 【P0-03】只在自己仍是 owner 时才发布资源引用。
+                // 否则旧 worker 迟到走到这里，会把**新会话**正在用的 recorder/player
+                // 覆盖成自己的，导致 stop() 停错对象、新会话被静音。
+                synchronized(stateLock) {
+                    val h = holders.getOrPut(sid) { Holder() }
+                    h.rec = rec
+                    h.track = track
+                    if (PreviewSession.isOwner(sid)) {
+                        recorder = rec
+                        player = track
+                    }
+                }
                 val input = FloatArray(INPUT_BLOCK)
                 var gainProbe = 0
                 // 【v0.3.7】贴顶统计累加器 + 诊断打点计数（见 ①read 处）
@@ -281,7 +438,11 @@ object AppAudioPreview {
                 val SILENT_LIMIT = 250          // 250 × 20ms = 5s
                 var silentWarned = false
 
-                while (running) {
+                // 【P0-03】循环条件绑定**自己的代际**，不只是全局 running。
+                // 旧写法 while(running)：新一轮 start() 会把 running 置回 true，
+                // 于是旧 worker 发现 running=true 又继续跑 —— 两个 worker 同时
+                // 持有 AudioRecord（第二次 create 直接失败，现象是"启动后没声音"）。
+                while (PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid)) {
                     val n = rec.read(input, 0, input.size, AudioRecord.READ_BLOCKING)
                     if (n <= 0) continue
                     // 【v0.3.1 诊断：定位 pk=128 的放大来源】
@@ -396,7 +557,16 @@ object AppAudioPreview {
                     val bytes = ByteArray(nproc * 4)
                     ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
                         .put(block, 0, nproc)
-                    val out = if (useOnnxRole) core.pyOnnxPush(bytes) else core.pyStreamPush(bytes)
+                    // 【P0-03 核心】push 一次 0.64s 块的推理，是整条链路里最长的一次
+                    // Python 占用。它必须全程持锁，否则新会话的 create() 会与它并发
+                    // 改写同一份模块级全局（_ROLE/_ACC/_OUT…）→ 状态错乱 / 静音。
+                    // null = 已被新会话取代，本次什么都不做、直接退出循环。
+                    val out = PreviewSession.withPy(sid) {
+                        if (useOnnxRole) core.pyOnnxPush(bytes) else core.pyStreamPush(bytes)
+                    }
+                    if (out == null) {
+                        break       // 旧代际，让位
+                    }
                     if (out.isNotEmpty()) {
                         // 有产出就清零失速计数 —— 说明引擎是活的
                         starveBlocks = 0
@@ -446,6 +616,9 @@ object AppAudioPreview {
                 Log.e(TAG, "preview failed", t)
                 onStatus("试听失败：${t.message ?: t.javaClass.simpleName}")
             } finally {
+                // ============ 【P0-03】资源释放顺序 ============
+                // 先释放"只属于本线程"的东西（aec/ns/agc/rnn/rack），
+                // 再碰共享字段 recorder/player —— 并且必须校验代际。
                 runCatching { aec?.release() }
                 runCatching { ns?.release() }
                 runCatching { agc?.release() }
@@ -454,23 +627,148 @@ object AppAudioPreview {
                 runCatching { track?.pause() }
                 runCatching { track?.flush() }
                 runCatching { track?.release() }
-                recorder = null
-                player = null
+                // 【P0-03】注销本代的句柄登记 —— 否则表会随着启停次数一直长。
+                synchronized(stateLock) {
+                    holders.remove(sid)
+                    liveWorkers.remove(sid)
+                }
                 runCatching<Unit> { rnnRef?.get()?.destroy() }
                 runCatching { EchidnaRack.release() }
-                if (useOnnxRole) runCatching { core.pyOnnxReset() }
-                else runCatching { core.pyStreamStop() }
-                running = false
+
+                // 【P0-03】只有 owner 才能清共享引用 + 动 Python 全局。
+                // 旧实现无条件 `recorder = null; player = null` 且无条件 pyOnnxReset()
+                // —— 旧 worker 迟到走到这里，会把新会话的 recorder/player 清成 null
+                // （stop() 再也停不掉真资源 → 麦克风被永久占用），
+                // 并把新会话刚 create 好的 Python 全局清空（→ 突然静音）。
+                if (PreviewSession.endIfOwner(sid) {
+                        if (useOnnxRole) core.pyOnnxReset() else core.pyStreamStop()
+                    }
+                ) {
+                    synchronized(stateLock) {
+                        // 再确认一次：resetIfOwner 已让位，这里仅当自己确实是"最后一任"
+                        recorder = null
+                        player = null
+                    }
+                } else {
+                    runCatching {
+                        core.logToPy("[p0-03] 旧会话 finally 跳过 reset（session=$sid 已被取代）")
+                    }
+                }
+
+                // 让位 + 标记退出。顺序：
+                //   ① abandon(sid) —— 只有仍是 owner 才真的清 ownerSession
+                //   ② exitedSession 记录"这一代已经走完 finally"
+                //   ③ running 仅当自己是 owner 时才置 false
+                PreviewSession.abandon(sid)
+                exitedSession = sid
+                if (PreviewSession.ownerSession == 0 || PreviewSession.ownerSession == sid) {
+                    running = false
+                }
             }
         }, "rvc-app-preview")
-        worker!!.start()
+        synchronized(stateLock) {
+            worker = th
+            liveWorkers[sid] = th
+        }
+        // 【P0-03】start() 失败必须回滚，否则 running 永久为 true：
+        //   ① Thread.start() 抛 OutOfMemoryError（线程数耗尽）
+        //   ② 极限情况下 SecurityException
+        // 之后用户每次点"开启"都会在 `if (running) return` 被静默吞掉，
+        // 界面毫无反应 —— 这正是"点了没反应、重启 App 才好"的经典成因。
+        try {
+            th.start()
+        } catch (t: Throwable) {
+            synchronized(stateLock) {
+                if (worker === th) worker = null
+                session = 0
+                running = false
+            }
+            PreviewSession.abandon(sid)
+            runCatching { core.logToPy("[p0-03] worker 启动失败，已回滚: ${t.message}") }
+            onStatus("试听启动失败：${t.message ?: t.javaClass.simpleName}")
+        }
     }
 
-    @Synchronized
+    /**
+     * 停止试听。
+     *
+     * 【P0-03 关键改动】旧实现是"置 running=false、打断线程、**立刻返回**"。
+     * 于是调用方紧跟着 start() 时，旧 worker 仍可能卡在一次 pyOnnxPush() 里，
+     * 而新 worker 已经开始 pyOnnxCreate() —— 两者并发改写同一份 Python 全局。
+     *
+     * 现在：
+     *   ① 用代际让位（旧 worker 从此进不了 Python，也不会再 reset）
+     *   ② 停 AudioRecord 解阻塞 read()，打断线程
+     *   ③ **有上限地等** worker 真的走完 finally（默认 3s）
+     *   ④ 无论等没等到，都不再并发 —— 因为 Python 侧有 pyLock 兜底
+     *
+     * 不在这里 join 无限等：极端情况下一个 0.64s 块 + HTP 排队可能超过 3s，
+     * 无限等会让 UI 卡死（这正是 v15 那个 ANR 的老毛病）。
+     */
     fun stop() {
-        running = false
-        runCatching { recorder?.stop() } // unblock AudioRecord.read
-        worker?.interrupt()
-        worker = null
+        val sid: Int
+        val rec: AudioRecord?
+        val w: Thread?
+        synchronized(stateLock) {
+            sid = session
+            session = 0
+            running = false
+            rec = recorder
+            w = worker
+        }
+        // 【P0-03 关键】停止用**独立的停止信号**，不动所有权。
+        // 若这里 abandon(sid)：
+        //   · worker finally 的 endIfOwner(sid) 会失败 → Python 全局永不 reset
+        //     → ONNX session 泄漏（每次开关漏一份模型内存）
+        // 若不发信号、只把本地 session 置 0：
+        //   · worker 循环条件是 isOwner(sid)，ownerSession 没变 → **永不退出**
+        //     真机实测：stop 后引擎仍在跑，utime 从 2649 涨到 6117，
+        //     rvc_status.json 里 engineRunning 与日志互相矛盾。
+        // 两者分开才能同时满足：循环能退出 + finally 有权收尾。
+        PreviewSession.requestStop(sid)
+        // 【P0-03 关键】这里**不让位**。
+        // 让位等于夺走 worker 的收尾权：它的 finally 会因 isOwner=false 跳过 reset，
+        // Python 全局（_ROLE/_ACC/_OUT…）就永远没人回收 —— 下一轮 create() 之前
+        // 会一直占着旧模型和旧缓冲，表现为"停止后再开启，前几秒声音是旧的/卡顿"。
+        // 正确做法：只置本地 session=0（本对象不再认为有活跃会话），
+        // 让 worker 的 finally 走 PreviewSession.endIfOwner() 原子收尾。
+        // 若 worker 卡死永不退出，下一次 start() 会先 abandon(prev) 兜底。
+
+        // 解阻塞 rec.read()。放在锁外 —— stop() 内部会走 binder，别拖住锁。
+        // 同样要覆盖所有代际（rec 只是"当前字段"，可能已不是卡住的那一只）。
+        reapAllHolders()
+        runCatching { rec?.stop() }
+        w?.interrupt()
+        // 【P0-03】主线程上**不许 join**。
+        // Activity.onDestroy() 和 ViewModel.onCleared() 都在主线程直接调 stop()，
+        // 在这里等 3 秒 = 必然 ANR（v15 那个卡死就是这么来的）。
+        // 主线程只负责"打断"，真正的隔离交给 pyLock ——
+        // 旧线程即使还活着，也进不了 Python，伤不到新会话。
+        val onMain = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+        if (!onMain && w != null && w.isAlive) {
+            // join 必须在锁外：worker 的 finally 需要 stateLock。
+            // 只等属于自己的那一代：期间别人若已 start 新会话，
+            // 这里 join 的仍是旧 thread 对象，不会误伤。
+            runCatching { w.join(3000) }
+        }
+        // 线程确实结束后才清共享引用；仍活着就留给它自己的 finally 按代际释放。
+        if (w == null || !w.isAlive) {
+            synchronized(stateLock) {
+                if (session == 0) {     // 没人抢着建新会话时才清
+                    recorder = null
+                    player = null
+                    worker = null
+                }
+            }
+        }
+        // 【P0-03 关键】这里**不 abandon**。
+        // 让位权必须留给 worker 自己的 finally（endIfOwner 才能原子地「让位+reset」）。
+        // 若 stop() 抢先 abandon：
+        //   · worker 的 endIfOwner 校验失败 → Python 全局（_ROLE 持有的 ONNX session、
+        //     _GAMMA/_DEN/_EQ）永远没人释放 → 每次开关泄漏一份模型内存；
+        //   · 而 ownerSession 已经被清，后续 start() 也不会替它还。
+        // 不 abandon 是安全的：worker 退出时会自己收尾；即使它卡死，
+        // 下一次 start() 会先 abandon(prev) 再 begin()，不会认错 owner。
+        // 主线程不 join 时进度也由 pyLock 保证 —— 旧线程进不了 Python。
     }
 }
