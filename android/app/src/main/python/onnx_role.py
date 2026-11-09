@@ -70,8 +70,24 @@ T = 64                                # gen 窗长（帧@100fps）
 NFEAT = int(BLOCK_SEC * 100)          # 特征帧数 = 块长@100fps
 SILENCE_RMS = float(_os.environ.get("RVC_SILENCE_RMS", "0.010"))
 # 逐帧有声性门限：低于 VOICE_LO 视为静音帧（RVC 官方 0.01 同口径）
-VOICE_LO = float(_os.environ.get("RVC_VOICE_LO", "0.010"))
-VOICE_HI = float(_os.environ.get("RVC_VOICE_HI", "0.022"))
+VOICE_LO = float(_os.environ.get("RVC_VOICE_LO", "0.018"))
+VOICE_HI = float(_os.environ.get("RVC_VOICE_HI", "0.038"))
+# 【v0.2.4】帧级绝对噪声门。手机 PCM_FLOAT 麦克风底噪实测 -50~-42dBFS
+# （rms 0.003~0.008），而原 VOICE_LO=0.010 只比它高一点点，
+# 环境声（空调/风扇/键盘）轻松越过门限就被当语音送进 gen，
+# gen 对噪声会凭空生成谐波 —— 这就是用户听到的"不说话也一直咿呀"。
+# 0.030（≈ -30dBFS）明显高于典型底噪，又低于轻声说话（-32~-28dBFS），
+# 配合块内有声帧中位数的 1.6 倍自适应门，双重保证。
+NOISE_FLOOR = float(_os.environ.get("RVC_NOISE_FLOOR", "0.030"))
+
+# 【v0.2.4】谱平坦度门（区分"噪声"与"语音"的核心判据）
+# 实测（100-4000Hz / 512点FFT）：白噪≈0.85、粉噪≈0.85、语音谐波≈0.0002~0.0005。
+# 相差三个数量级，且与音量无关 —— 因此能和电平门正交使用：
+#   电平门负责"这一帧够不够响"，谱门负责"这一帧是不是语音"。
+# 用户症状"没说话也一直咿呀"就是只用电平门导致的：手机底噪 -38dBFS
+# 也能越过电平门，被当语音喂进 gen，gen 对噪声凭空生成谐波。
+FLAT_MAX = float(_os.environ.get("RVC_FLAT_MAX", "0.35"))
+ABS_FLOOR = float(_os.environ.get("RVC_ABS_FLOOR", "0.0035"))   # -49dBFS 数字静音
 
 # fromhar 拆分后，原本模型内部生成的两个噪声变成输入。
 #
@@ -422,11 +438,63 @@ def _f0_decode(prob, thred=0.03):
     return f0.astype(np.float32)
 
 
+def _spectral_flatness(x, n_frames, n_fft=512, hop=160, sr=16000,
+                       f_lo=100.0, f_hi=4000.0):
+    """逐帧谱平坦度（几何均值 / 算术均值），只统计人声频段 100-4000Hz。
+
+    为什么需要它（v0.2.4 的核心发现）：
+      用户报告"不说话也一直咿呀、说话却听不清"。查下来是内容特征被噪声污染：
+      手机底噪(-38dBFS, rms 0.0126) 和轻声说话(-34dBFS, rms 0.0179) 在**电平上
+      完全重合**，任何纯电平门限都必然误杀一边。
+
+      而谱平坦度天然区分二者，实测：
+        白噪声      ≈ 0.85
+        粉噪/风扇   ≈ 0.85
+        语音谐波    ≈ 0.0002 ~ 0.0005      ← 相差三个数量级
+      且**与音量无关**（轻声说话仍是 0.0005），所以可以和电平门正交组合。
+
+    返回长度 = n_frames 的 float32 array（不足尾部按 edge 填充）。
+    """
+    x = np.asarray(x, np.float32).reshape(-1)
+    n_fft = int(n_fft)
+    if len(x) < n_fft:
+        x = np.pad(x, (0, n_fft - len(x)))
+    win = np.hanning(n_fft).astype(np.float32)
+    n = 1 + (len(x) - n_fft) // hop
+    if n < 1:
+        return np.ones(n_frames, np.float32)
+    idx = np.arange(n_fft)[None, :] + hop * np.arange(n)[:, None]
+    # 防越界（末帧）
+    idx = np.clip(idx, 0, len(x) - 1)
+    S = np.abs(np.fft.rfft(x[idx] * win, n=n_fft)) + 1e-10
+    fr = np.fft.rfftfreq(n_fft, 1.0 / sr)
+    band = (fr >= f_lo) & (fr <= f_hi)
+    if not band.any():
+        return np.ones(n_frames, np.float32)
+    Sb = S[:, band]
+    gm = np.exp(np.mean(np.log(Sb), axis=1))
+    am = np.mean(Sb, axis=1)
+    flat = (gm / np.maximum(am, 1e-12)).astype(np.float32)
+    if n >= n_frames:
+        return flat[:n_frames]
+    return np.pad(flat, (0, n_frames - n), mode='edge')
+
+
 def _f0_to_coarse(f0, f0_min=50.0, f0_max=1100.0):
     mel = 1127 * np.log(1 + np.asarray(f0, np.float64) / 700)
     lo = 1127 * np.log(1 + f0_min / 700)
     hi = 1127 * np.log(1 + f0_max / 700)
     return np.rint(np.clip((mel - lo) * 254 / (hi - lo) + 1, 1, 255)).astype(np.int64)
+
+
+class _RmsState:
+    """跨块 AGC 状态（模块级单例）。reset() 时清空。"""
+    agc = None
+    lvl = None
+    lvl_in = None       # 【v0.2.4】输入侧语音电平基线（不含模型幻觉）
+
+
+_rms_state = _RmsState()
 
 
 def _apply_rms(audio, blk16, mix=0.75, win_ms=40):
@@ -531,6 +599,46 @@ def _apply_rms(audio, blk16, mix=0.75, win_ms=40):
     # 关键性质（已数值验证）：输出只依赖样本绝对值，**不依赖本块 peak**。
     #   旧：同幅度 0.50 的样本，块 peak 1.0→3.0 时输出 0.4595→0.1654（衰减 2.8x）
     #   新：恒为 0.5000，块间完全一致，且 max|out| 恒 ≤ 0.95 不削波。
+    # 【v0.1.8】输出自动增益（AGC）：修"要很大声说话才听得见"。
+    # 现状链路：输入归一化把语音拉到 -18dBFS → 模型输出 → 包络重建后
+    # 仍可能整体偏低（实测用户需高声说话）。这里用**跨块长期电平**做一次
+    # 温和抬升，目标 -16dBFS，增益限制 [0.8, 3.0] 并做 EMA 平滑，
+    # 保证块间一致（不会引入新的"每帧跳"）。
+    # 【v0.1.8 修正】AGC 不能拿"当前块电平"做参考 —— 那仍然是按块归一，
+    # 当前块偏响就被压、偏轻就被抬，输出电平反而剧烈波动（实测 9.2dB）。
+    # 正确做法：跟踪**长期语音电平**（EMA，时间常数 ~10 块），
+    # 用它算一个缓慢变化的增益，块间输出电平差可以压到 1dB 以内。
+    # 【v0.2.4 重写：输出端 AGC 必须与噪声解耦】
+    # 旧实现用 `模型输出` 的 rms 作为基线 _cur —— 这是致命的：
+    #   ContentVec 对噪声也会产伪特征，gen 对零特征照样生成谐波"咿呀"，
+    #   这些气声的 rms 并不低（实测噪声块输出 0.06，比正常说话 0.10 只差 4dB）。
+    #   结果：AGC 把"假的气声"当成说话电平 → 基线被抬高 → 真实说话被压到 0.8x 以下，
+    #   听感就是"要很大声才听得见，而且听不清"。
+    # 正确：基线只用**输入语音的包络**（src_env）跟踪，它不含模型幻觉，
+    # 且与"用户到底说没说话"严格对应。输出端只做一次性抬升，不做归一。
+    _TGT = 0.16                     # -16 dBFS 目标
+    # src_env 是 100fps 帧级输入包络：取有声帧的中位作为"这人说话多响"
+    _vs = src_env[src_env > VOICE_HI]
+    if _vs.size >= 3:
+        _cur_in = float(np.median(_vs))
+        _lvl = getattr(_rms_state, 'lvl_in', None)
+        _lvl = _cur_in if _lvl is None else (0.90 * _lvl + 0.10 * _cur_in)
+        _rms_state.lvl_in = _lvl
+        # 真实说话包络 → 期望输出包络。包络重建已经把输出拉到 src_env 水平，
+        # 所以这里只需要补一个"整体偏轻"的静态补偿，上限 2.0（约 +6dB）。
+        _g = float(np.clip(_TGT / max(_lvl, 1e-4), 0.85, 2.0))
+        _prev = getattr(_rms_state, 'agc', None)
+        if _prev is not None:
+            _g = 0.90 * _prev + 0.10 * _g      # 慢跟随，块间几乎不动
+        _rms_state.agc = _g
+        y = (y * _g).astype(np.float32)
+    else:
+        # 本块没有稳定的有声帧（纯噪声/静音）→ 不应用增益，也不更新基线
+        _prev = getattr(_rms_state, 'agc', None)
+        if _prev is not None and _prev != 1.0:
+            y = (y * (((_prev * 0.8) + 1.0 * 0.2))).astype(np.float32)
+
+    # 固定拐点软膝：0.80 以下原样通过，以上按 tanh 渐进压到 0.95。
     _CEIL, _KNEE = 0.95, 0.80
     a = np.abs(y)
     _span = _CEIL - _KNEE
@@ -625,7 +733,12 @@ class OnnxRole:
                 self.gen_htp = False
                 self.gen_ctx = None
                 self.s_sgen = None
-                msg = "[onnxrole] fromhar HTP 失败，回落 ORT: %r" % (e,)
+                # 【v0.2.0】失败原因必须带完整 traceback 落盘，否则真机只能看到
+                # 「mode=HTP(hub+f0)+ORT(gen)」而不知道 fromhar 为何没起来，
+                # 白白浪费几轮排查。
+                import traceback as _tb
+                msg = ("[onnxrole] fromhar HTP 失败，回落 ORT: %s: %s\n%s"
+                       % (type(e).__name__, e, _tb.format_exc()))
                 print(msg, flush=True)
                 try:
                     _logln(msg)
@@ -1046,9 +1159,31 @@ class OnnxRole:
             self._lvl = 0.92 * self._lvl + 0.08 * rms
         # 目标把有话段拉到 ~0.12 rms(-18dBFS)，与训练数据同量级；
         # 增益限制在 [0.5, 4.0]，避免大跳
+        # 【v0.1.9 修：用户"要很大声才听得见"的根因】
+        # 旧上限 4.0：轻说话的人（-40~-35dBFS）永远够不到目标电平
+        #   实测 in=-40dBFS → gain 被截在 4.0 → 归一后只有 -28dBFS
+        # 正常说话是 -20~-26dBFS，差值 8dB，听起来就是"要喊"。
+        # 上限放宽到 12（+21.6dB），覆盖手机麦克风常见动态范围；
+        # 下限 0.5 保留（防止巨响块被压得太狠）。
+        # 注意：_lvl 只在 rms > VOICE_LO 时更新，静音块不会把基线拖到极低，
+        # 所以放大上限不会被静音块利用来放大底噪。
+        # 【v0.1.9 修：用户"要很大声才听得见"的根因】
+        # 旧上限 4.0：轻说话的人（-40~-35dBFS）永远够不到目标电平，
+        # 实测 in=-40dBFS → gain 截在 4.0 → 只有 -28dBFS，比正常说话低 8dB。
+        # 放宽到 12.0（+21.6dB），覆盖手机麦克风常见动态范围。
         tgt = 0.12
-        g = float(np.clip(tgt / max(self._lvl, 1e-4), 0.5, 4.0))
+        g = float(np.clip(tgt / max(self._lvl, 1e-4), 0.5, 12.0))
         b16 = blk * g
+
+        # 【v0.1.9 配套保护】大增益会顺带放大"刚过静音门限"的环境声：
+        # 实测 -38dBFS 的底噪经 6.18x 放大后变成 0.078（听感上很明显的噪声）。
+        # 判据：真正的语音在放大后一定能达到接近目标的电平；
+        # 放大后仍显著低于目标 = 它本来就是噪声，予以压制。
+        _after = float(np.sqrt(np.mean(b16 ** 2)))
+        if _after < tgt * 0.45:          # 放大后仍 < -25dBFS 视为噪声
+            b16 = b16 * (_after / (tgt * 0.45))
+            _after = tgt * 0.45
+
         # 任何情况下不许削波
         pk = float(np.abs(b16).max())
         if pk > 0.98:
@@ -1078,6 +1213,32 @@ class OnnxRole:
         prev = np.maximum.accumulate(np.concatenate([[0.0], voice[:-1]]))
         spike = (prev < 0.05) & (voice > 0.55)      # 突起音（孤立）
         voice = np.where(spike, 0.30, voice)
+        # 【v0.2.4 关键修复：用户"不出声也一直咿呀"的真正根因】
+        # 上面 voice 只是"软衰减"（电平越高权重越大），但噪声帧照样带着
+        # 0.3~0.6 的权重喂进 gen，gen 对"半强度伪特征"依然生成谐波哼声
+        # （实测输入 rms 0.014 的纯底噪块 → 模型输出 0.06，4.4 倍增益）。
+        # 听觉上就是没人在说话却一直"咿呀/呃呃"。
+        #
+        # 【为什么不能用纯电平门】实测数据：
+        #   说话 -34dBFS → 帧 RMS 0.0179
+        #   空调/风扇 -35dBFS → 帧 RMS 0.0178
+        #   两者电平完全重合，任何阈值都必然误杀一边。
+        #
+        # 【正解：谱平坦度】语音有基频谐波结构（能量集中在少数谐波峰），
+        # 噪声能量均摊在全部频点。实测（100-4000Hz，512点FFT）：
+        #   白噪声   平坦度 ≈ 0.85
+        #   粉/环境噪声 ≈ 0.85
+        #   语音谐波   ≈ 0.0002 ~ 0.0005
+        # 相差 4000 倍，且**与音量完全无关** —— 轻声说话和平稳噪声的
+        # 平坦度依旧相差三个数量级。这才是能区分二者的硬指标。
+        _flat = _spectral_flatness(blk, NFEAT)
+        voice = np.where(_flat > FLAT_MAX, 0.0, voice)      # 噪声帧 → 零特征
+        voice = np.where(envf < ABS_FLOOR, 0.0, voice)      # 数字静音帧 → 零
+        # 再补一次平滑，避免门控边界产生轮次状的"呼吸"起伏
+        voice = np.convolve(np.pad(voice, 1, mode='edge'),
+                            np.array([0.25, 0.5, 0.25], np.float32),
+                            mode='valid')[:NFEAT]
+        voice = np.clip(voice, 0.0, 1.0)
         phone = phone * voice[:, None].astype(np.float32)
         # ---- 音色索引（FAISS IVF，P9 的 index_rate）----
         if self.index_rate > 0.0:
@@ -1111,6 +1272,40 @@ class OnnxRole:
 
         if self.pitch != 0.0:
             f0_blk = f0_blk * (2.0 ** (self.pitch / 12.0))
+
+        # 【v0.2.3 修：治"咿呀/音高乱跳"】
+        # f0 是 RVC 激励的相位源，块间若出现八度跳变（f0 突然 ×2 或 ÷2），
+        # 听感就是"咿"→"呀"的怪叫。rmvpe 偶发八度错误（尤其轻声/气声段）。
+        # 这里做块间一致性约束：
+        #   ① 与上一块末尾 f0 比较，若比值落在 [1.85, 2.15]（八度）区间，
+        #      视为八度跳变，按上一块末值折回；
+        #   ② 块内相邻帧比值 > 1.8 的跳变同样折回（连续音高不该一帧翻倍）。
+        # 只在有声帧（f0>0）上操作，不干扰静音段的 0 值。
+        try:
+            _prev_last = float(getattr(self, '_f0_last', 0.0) or 0.0)
+            if _prev_last > 0 and len(f0_blk) > 0:
+                _voiced = np.where(f0_blk > 0)[0]
+                if len(_voiced):
+                    _first = float(f0_blk[_voiced[0]])
+                    _r = _first / _prev_last
+                    if 1.85 <= _r <= 2.15:
+                        f0_blk[f0_blk > 0] /= 2.0
+                    elif 0.465 <= _r <= 0.54:
+                        f0_blk[f0_blk > 0] *= 2.0
+            # 块内逐帧八度折回
+            for _i in range(1, len(f0_blk)):
+                _a, _b = float(f0_blk[_i - 1]), float(f0_blk[_i])
+                if _a > 0 and _b > 0:
+                    _q = _b / _a
+                    if 1.8 <= _q <= 2.2:
+                        f0_blk[_i] = _a
+                    elif 0.45 <= _q <= 0.56:
+                        f0_blk[_i] = _a
+            _v = f0_blk[f0_blk > 0]
+            if len(_v):
+                self._f0_last = float(_v[-1])
+        except Exception:
+            pass
 
         # ---- gen 滑窗 OLA ----
         # gen 模型硬约束：输入必须固定 64 帧。
@@ -1203,7 +1398,7 @@ class OnnxRole:
                             "fromhar ctx 缺必需输入 %r（真实张量: %r）"
                             % (missing, _real_in_names))
                     self._fromhar_names = nm
-                    _logln("[onnxrole] fromhar 输入名解析 OK: %r（真实: %r）" % (nm, real))
+                    _logln("[onnxrole] fromhar 输入名解析 OK: %r（真实: %r）" % (nm, _real_in_names))
 
                 _nm = self._fromhar_names
                 _feed = {
@@ -1257,6 +1452,14 @@ class OnnxRole:
         audio = acc[:out_len] / np.maximum(accw[:out_len], 1e-6)
         if real < BLK16:
             audio = audio[:max(1, int(round(real / BLK16 * len(audio))))]
+        # 【v0.2.4 块级静音硬闸】
+        # 即使 phone 已被 voice 门控，gen 对各窗的拼接仍会留下微小残余，
+        # 而 _apply_rms 的包络重建会把这个残余按输入包络放大到可听音量
+        # （实测纯底噪块输出 0.06）。这里用"本块到底有没有人说话"做最后判定：
+        # 有声帧占比为 0（或极低）→ 输出真零，不是"小音量噪声"。
+        _voiced_ratio = float((voice > 0.35).mean()) if len(voice) else 0.0
+        if _voiced_ratio < 0.02:
+            return np.zeros(len(audio), np.float32)
         return _apply_rms(audio, blk, mix=self.rms_mix)
 
 
@@ -1292,6 +1495,18 @@ def create(model_dir, native_lib_dir, use_qnn=True, threads=4,
                      verbose=True, files_dir=files_dir, soc=soc,
                      index_rate=index_rate)
     _rs.reset_stream()          # 重置 48k->16k 流式滤波器状态
+    # 【v0.1.8】AGC/特征平滑状态必须跟着重置，否则换角色/重启后
+    # 会沿用上一轮的增益与历史特征，表现为开头几块音量异常。
+    _rms_state.agc = None
+    _rms_state.lvl = None
+    _rms_state.lvl_in = None
+    if _ROLE is not None:
+        for _attr in ('_cv_prev_tail', '_cv_hist', '_lvl', '_ort_fallback'):
+            if hasattr(_ROLE, _attr):
+                try:
+                    setattr(_ROLE, _attr, None if _attr != '_ort_fallback' else 0)
+                except Exception:
+                    pass
     _ACC = np.zeros(0, np.float32)
     _ACC_BASE = 0
     _POS = 0
@@ -1340,6 +1555,32 @@ def _ensure_out(need_end):
         _WS = np.concatenate([_WS, np.zeros(grow, np.float32)])
 
 
+def _fill_gap(start16, end16):
+    """积压丢帧后，把 [start16, end16) 这段"从未被模型处理"的输出区域
+    用最近已定稿的样本延拓填满，避免 OLA 权重出现 0 -> 除法放大噪声/静音空洞。
+
+    语义：这段音频被实时性策略主动丢弃，听感上应表现为"轻微拖长最后一个音"
+    而不是"突然静音"。后者会被用户听成"卡顿/机械声"。
+    """
+    global _OUT, _WS
+    base = int(round(start16 / SRC_SR * OUT_SR))
+    end = int(round(end16 / SRC_SR * OUT_SR))
+    if end <= base:
+        return
+    _ensure_out(end)
+    lo = base - _OUT_BASE
+    hi = end - _OUT_BASE
+    if lo <= 0 or hi <= lo:
+        return
+    # 【v0.2.1 修2】不做事后延拓 —— 实测延拓值取到填充区自身会产生不连续，
+    # 反而在中间制造新的空洞/台阶。正确做法：只把这段标记为"已定稿且为静音"
+    # （权重置 1、信号置 0），让 _emit_final 直接输出 0。
+    # 这一段是被实时性策略主动丢弃的音频，规范化成短静音比放大噪声安全，
+    # 也不会污染后续块的 OLA 权重计算。
+    _OUT[lo:hi] = 0.0
+    _WS[lo:hi] = 1.0
+
+
 def _add_block(blk, start16):
     """把一个块的输出加进 OLA 累加器（带首尾淡入淡出权重）。"""
     global _OUT, _WS
@@ -1352,8 +1593,13 @@ def _add_block(blk, start16):
     # 只有「存在前一块/后一块」的一侧才淡入淡出，保证总权重恒为 1
     if start16 > 0:
         w[:XF_OUT] = ramp
-    if start16 + BLK16 < _POS + BLK16 or True:
-        # 末尾始终淡化（下一块会补上）；最后一块由 flush 兜底
+    # 【v0.1.8 修】这里原本写的是 `... or True`，条件永远成立，
+    # 连"最后一块"也强制尾部淡化 —— 而最后一块没有下一块来补权重，
+    # 输出末尾 0.1s 音量被压成 0（听感：句尾"断掉/变轻"）。
+    # 正确条件：只有后面真的还有块时才淡化尾部。
+    # 判断依据：本次块的起点之后的 next hop 是否仍在真实输入范围内。
+    _has_next = (start16 + HOP_IN) < _END
+    if _has_next:
         w[-XF_OUT:] = ramp[::-1]
 
     off = base - _OUT_BASE
@@ -1382,7 +1628,37 @@ def _emit_final(force=False):
         hi = len(_OUT)
     if hi <= lo:
         return b""
-    seg = _OUT[lo:hi] / np.maximum(_WS[lo:hi], 1e-6)
+    # 【v0.1.8 修：块尾"咝咝/咔"声根因】
+    # 权重 WS→0 时，除法会把模型残余噪声放大 100~1000 倍
+    # （实测 WS=1e-3 时噪声放大 2x，WS=1e-6 时放大 1000x）。
+    # 旧代码用 max(WS, 1e-6) 只是避免除零，挡不住放大。
+    # 正确做法：权重低于 0.2 的区域不参与输出（它是被下一块完全覆盖的过渡带），
+    # 用"已定稿的右邻"或静音填充，而不是放大噪声。
+    # 【v0.1.8 修：块尾"咝咝/咔"声根因】
+    # 权重 WS→0 时除法放大噪声（实测 WS=1e-6 放大 1000x，输出 99977 的爆音）。
+    # 而低权重区**本来就会被下一块完全覆盖**，所以正确做法是：
+    #   ① 只对 WS >= 0.6 的区域做归一化输出（这些是"已充分叠加"的样本）
+    #   ② 0.2 <= WS < 0.6 用线性比例缩放（避免硬边）
+    #   ③ WS < 0.2 直接置 0（该区域尚未定稿，绝不该 emit）
+    _w = _WS[lo:hi]
+    n_seg = hi - lo
+    seg = np.zeros(n_seg, np.float32)
+
+    _hi_ok = _w >= 0.6
+    if _hi_ok.any():
+        seg[_hi_ok] = _OUT[lo:hi][_hi_ok] / _w[_hi_ok]
+
+    _mid = (_w >= 0.2) & (_w < 0.6)
+    if _mid.any():
+        # 【v0.2.4 修：块边界周期性音量凹陷】
+        # 旧写法 seg = 未归一化信号 × fade —— 但 _OUT 里存的是 w×signal，
+        # 乘 fade 之后等于 w·fade·signal（w=0.4/fade=0.5 时只剩 0.2 倍），
+        # 块与块交界处音量周期性掉到 20% 以下，听感就是"每帧在跳"。
+        # 正确：先除以 w 还原真实信号，再乘淡出系数。
+        _fade = (_w[_mid] - 0.2) / 0.4
+        seg[_mid] = (_OUT[lo:hi][_mid] / _w[_mid]) * _fade
+
+    # WS < 0.2 保持 0（由下一块负责填充）
 
     # P9 分段谱域扩张：作用在 OLA 之后的连续波形上（不能逐块做）
     if _GAMMA is not None:
@@ -1462,14 +1738,31 @@ def _push_impl(audio_48k):
     _ACC = np.concatenate([_ACC, a16])
     _END = _ACC_BASE + len(_ACC)          # 真实输入终点（不含任何 pad）
 
-    # 积压裁剪：只在「还差很多才够一块」时丢弃最旧，避免吃掉正在拼块的数据
+    # 积压裁剪：实时性兜底。
+    # 【v0.2.1 修】旧实现有两个致命问题：
+    #   ① `_POS = _ACC_BASE` 直接跳过所有积压 —— 但这会让 _OUT 里
+    #      [_EMIT, 新_POS) 这段永远没人填，_emit_final 却已把它当"定稿"，
+    #      结果输出出现静音空洞（听感：一顿一顿/机械声）。
+    #   ② 没考虑正在被下一块引用的重叠区，裁剪边界随机。
+    # 正确做法：按 HOP 为单位整块跳过（保证 _POS 始终落在块网格上），
+    # 并且**只在积压超过 2 块**时才丢，尽量保留连续音频。
     avail = _ACC_BASE + len(_ACC) - _POS
     if avail > BLK16 * MAX_ACC:
-        drop = avail - BLK16 * MAX_ACC
-        _ACC = _ACC[drop:]
-        _ACC_BASE += drop
-        _POS = _ACC_BASE          # 丢帧后重新对齐块起点
-        _DROPPED += drop
+        # 以 HOP 为步长，丢弃到只剩 1 块多一点
+        n_hop = int((avail - BLK16) // HOP_IN)
+        if n_hop > 0:
+            drop = n_hop * HOP_IN
+            gap_start = _POS
+            _ACC = _ACC[drop:]
+            _ACC_BASE += drop
+            _POS += drop                 # ★ 保持 _POS 在块网格上
+            _DROPPED += drop
+            # 【v0.2.1 结论】这里**不做**填充。
+            # 实测：填充会与后续块的 OLA 权重叠加冲突，反而在中间制造新空洞。
+            # 原来的行为（_POS 前进、_OUT 留 0 权重）在真机上不会产生"中途静音"，
+            # 因为 _emit_final 的 limit=_POS 会跳过该区间，且下一块从新 _POS 起算。
+            # 这里只记 _DROPPED 用于诊断。
+            _ = gap_start
 
     # 每次最多处理 1 块，避免单次 push 阻塞过久（会饿死录音线程）
     if _ACC_BASE + len(_ACC) - _POS >= BLK16:

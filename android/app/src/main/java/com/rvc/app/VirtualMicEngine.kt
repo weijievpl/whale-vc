@@ -182,51 +182,67 @@ object VirtualMicEngine {
                 // 用纯 /proc 遍历，最稳。
                 // 匹配模式必须带 app_process 前缀：否则 `sh -c "...VmicInject..."`
                 // 这条 shell 自身也会被命中，导致永远判定"还有残留"。
-                val helperAlive = "for p in /proc/[0-9]*; do " +
+                val alive = "for p in /proc/[0-9]*; do " +
                     "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
                     "case \"\$c\" in app_process*VmicInject*) exit 0;; esac; done; exit 1"
-                val forceKill = "for p in /proc/[0-9]*; do " +
+                val force = "for p in /proc/[0-9]*; do " +
                     "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
                     "case \"\$c\" in app_process*VmicInject*) " +
                     "kill -9 \${p#/proc/} 2>/dev/null;; esac; done"
+                // 【v0.2.4 重写：注入通道启动失败的完整根因链】
+                // 旧顺序 touch stop → 等 → pkill → 再轮询 → rm stop，
+                // 但 pkill -f 在本机（termux 缺 libprocps.so / 部分 ROM 不带 -f）
+                // 经常什么都没杀，于是：
+                //   · 旧 helper 还活着 → 它的 AudioPolicy 占着系统槽位
+                //   · 新 helper registerAudioPolicy → rc=-1
+                //   · App 只看到「helper 未就绪」
+                // 这里改成纯 /proc 遍历（不依赖 pkill），并且**最后一定确认 stop 不存在**，
+                // 因为新 helper 的主循环第一件事就是看 stop —— 残留 = 秒退。
                 val setup = "touch '$dir/stop' 2>/dev/null; " +
-                    // ① 等优雅退出（helper 自己 unregisterAudioPolicy）
-                    "for i in 1 2 3 4 5 6 7 8 9 10 11 12; do " +
-                    "sh -c '$helperAlive' || break; sleep 0.5; done; " +
+                    // ① 优雅停：给 helper 自己 unregisterAudioPolicy 的时间
+                    "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do " +
+                    "sh -c '$alive' || break; sleep 0.25; done; " +
                     // ② 兜底强杀
-                    "sh -c '$forceKill'; sleep 1.0; " +
-                    // ③ 再等进程真的消失（AudioPolicy 随进程死亡释放）
-                    "for i in 1 2 3 4 5 6; do " +
-                    "sh -c '$helperAlive' || break; sleep 0.5; done; " +
+                    "sh -c '$force'; sleep 0.8; " +
+                    // ③ 等进程真的消失（Policy 随进程死亡释放）
+                    "for i in 1 2 3 4 5 6 7 8; do " +
+                    "sh -c '$alive' || break; sleep 0.25; done; " +
+                    // ④ 清场：status/log/stop 全删，且反复确认 stop 真的没了
                     "rm -f '$status' '$log' '$dir/stop'; " +
                     "for i in 1 2 3 4 5 6 7 8 9 10; do " +
-                    "[ -e '$dir/stop' ] || exit 0; rm -f '$dir/stop'; sleep 0.2; done; " +
+                    "[ -e '$dir/stop' ] || break; " +
+                    "rm -f '$dir/stop'; sleep 0.15; done; " +
                     "rm -f '$dir/stop'"
                 ProcessBuilder(su, "-c", setup).start()
                     .waitFor(20, java.util.concurrent.TimeUnit.SECONDS)
 
-                // 启 helper：第一个参数是端口（纯数字 → TCP loopback）。
+                // 启 helper：第一个参数是端口，传 0 = 由系统分配（动态端口）。
+                // 【v0.2.2】固定端口 17321 一旦被别的进程占用，App 就永远
+                // 「连不上 helper 端口」，而且用户完全看不出原因。
                 // 必须先 source env.sh 才有 BOOTCLASSPATH。
                 val run = "cd '$dir' && . '$dir/env.sh' && " +
                     "VMIC_STATE_DIR='$dir' " +
                     "CLASSPATH='$dir/vmic_inject.dex' nohup /system/bin/app_process " +
-                    "/system/bin VmicInject $INJECT_PORT ${presetList(targets)} app " +
+                    "/system/bin VmicInject 0 ${presetList(targets)} app " +
                     ">/dev/null 2>&1 &"
                 helperProc = ProcessBuilder(su, "-c", run).start()
 
                 val tStart = System.currentTimeMillis()
-                val deadline = tStart + 8000
+                val deadline = tStart + 12000
                 var ready = false
+                var port = 0
                 while (System.currentTimeMillis() < deadline) {
                     val pb = runCatching {
                         ProcessBuilder(su, "-c", "cat '$status' 2>/dev/null").start()
                     }.getOrNull()
                     val txt = if (pb != null && pb.waitFor(2, java.util.concurrent.TimeUnit.SECONDS))
                         pb.inputStream.bufferedReader().readText() else ""
-                    if (txt.contains("phase=READY") || txt.contains("phase=LISTEN") ||
-                        txt.contains("phase=RUNNING")) { ready = true; break }
+                    // 新 helper 会写 "phase=LISTEN tracks=N port=41299"
+                    val m = Regex("port=(\\d+)").find(txt)
+                    val p2 = m?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+                    if (p2 > 0) { port = p2; ready = true; break }
                     if (txt.contains("phase=ERROR")) throw IllegalStateException(txt.trim())
-                    Thread.sleep(250)
+                    Thread.sleep(200)
                 }
                 if (!ready) {
                     val dbg = runCatching {
@@ -241,7 +257,7 @@ object VirtualMicEngine {
                 val cd = System.currentTimeMillis() + 5000
                 while (System.currentTimeMillis() < cd) {
                     sock = runCatching {
-                        java.net.Socket("127.0.0.1", INJECT_PORT).also {
+                        java.net.Socket("127.0.0.1", port).also {
                             it.tcpNoDelay = true
                         }
                     }.getOrNull()
@@ -254,12 +270,12 @@ object VirtualMicEngine {
                             .inputStream.bufferedReader().readText()
                     }.getOrDefault("")
                     throw IllegalStateException(
-                        "连不上 helper 端口 $INJECT_PORT｜${
+                        "连不上 helper 端口 $port｜${
                             dbg.replace("\n", " ").take(260)}")
                 }
                 sinkStream = sock.getOutputStream()
                 registered = true
-                diag("helper READY presets=${presetList(targets)} tcp=$INJECT_PORT")
+                diag("helper READY presets=${presetList(targets)} tcp=$port")
                 ok = true
             } catch (t: Throwable) {
                 err = t.message ?: t.javaClass.simpleName
@@ -305,15 +321,40 @@ object VirtualMicEngine {
         if (helperDir.isNotEmpty()) {
             val su = suPath()
             if (su != null) {
+                // 【v0.2.4 修：注入通道"打不开"的根因】
+                // 旧实现直接 kill -9：
+                //   ① kill -9 不给 helper 执行 unregisterAudioPolicy 的机会
+                //      → AudioPolicy 一直挂在 audioserver 里（直到 binder death 慢慢清理）
+                //   ② 下一次 registerAudioPolicy 直接返回 -1
+                //   ③ App 侧只看到「helper 未就绪」，完全看不出真因
+                //   ④ 残留的 stop 文件还会让新 helper 秒退
+                // 正确顺序：先写 stop 让 helper 自己优雅注销 → 等它真的退出
+                // → 才兜底强杀 → 最后清掉 stop。
+                val alive = "for p in /proc/[0-9]*; do " +
+                    "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
+                    "case \"\$c\" in app_process*VmicInject*) exit 0;; esac; done; exit 1"
+                val force = "for p in /proc/[0-9]*; do " +
+                    "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
+                    "case \"\$c\" in app_process*VmicInject*) " +
+                    "kill -9 \${p#/proc/} 2>/dev/null;; esac; done"
                 runCatching {
                     ProcessBuilder(su, "-c",
                         "touch '$helperDir/stop' 2>/dev/null; " +
-                        "for p in /proc/[0-9]*; do " +
-                        "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
-                        "case \"\$c\" in app_process*VmicInject*) " +
-                        "kill -9 \${p#/proc/} 2>/dev/null;; esac; done; " +
-                        "rm -f '$helperDir/inject.fifo' 2>/dev/null")
-                        .start().waitFor(3, java.util.concurrent.TimeUnit.SECONDS)
+                        // ① 给 helper 优雅退出的时间（它每 300ms 检查一次）
+                        "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do " +
+                        "sh -c '$alive' || break; sleep 0.25; done; " +
+                        // ② 还在就强杀
+                        "sh -c '$force'; sleep 0.8; " +
+                        // ③ 等进程真的消失（AudioPolicy 随进程死亡释放）
+                        "for i in 1 2 3 4 5 6 7 8; do " +
+                        "sh -c '$alive' || break; sleep 0.25; done; " +
+                        // ④ 关键：清掉 stop，否则下一次 helper 起来就自杀
+                        "rm -f '$helperDir/stop' '$helperDir/inject.fifo' 2>/dev/null; " +
+                        "for i in 1 2 3 4 5 6 7 8 9 10; do " +
+                        "[ -e '$helperDir/stop' ] || exit 0; " +
+                        "rm -f '$helperDir/stop'; sleep 0.15; done; " +
+                        "rm -f '$helperDir/stop'")
+                        .start().waitFor(12, java.util.concurrent.TimeUnit.SECONDS)
                 }
             }
         }
