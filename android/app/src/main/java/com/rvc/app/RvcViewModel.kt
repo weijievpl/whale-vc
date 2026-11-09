@@ -1205,13 +1205,27 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 // 【v0.3.4 流畅度】pyOnnxInfo() 是跨语言调用（Kotlin → Chaquopy → Python），
                 // 实测有 1~5ms 抖动。原来在默认 Main 上下文里每秒调一次，
                 // 会让总线页每秒出现一次细微掉帧。搬到 IO。
+                //
+                // 【P1-A】不能再裸调 pyOnnxInfo()：
+                //   它是读 Python 模块级全局（_ROLE / _BLOCK_FAILS…），
+                //   与生产 worker 的 push 并发时可能读到半更新状态；
+                //   更关键的是它绕过了 pyLock，破坏"同一时刻只有一个线程在 Python 里"。
+                //   现在借**当前生产会话自己的 sid** 走 withPy 双重 owner 校验：
+                //   · 有会话 → 在 pyLock 内读，与 push 严格串行
+                //   · 无会话 → 直接跳过，保留上一次显示的 _engineDetail（不裸查全局）
+                //   · 会话刚被取代 → withPy 返回 null，同样跳过
+                //   绝不为了读诊断信息而碰/reset Python 状态。
                 var rawInfo = "—"
-                if (AppAudioPreview.isRunning()) {
-                    rawInfo = runCatching {
-                        withContext(Dispatchers.IO) { core.pyOnnxInfo() }
-                    }.getOrDefault("—")
+                // 【P1-A】必须搬到 IO：withOwnerPy 会真实抢 pyLock，
+                // 而 push 一次持有它长达 ~0.64s（一个推理块）。
+                // 在当前（Main）上下文里等锁 = 每秒卡一次主线程。
+                val info = withContext(Dispatchers.IO) {
+                    PreviewSession.withOwnerPy { core.pyOnnxInfo() }
+                }
+                if (info != null && info.isNotEmpty()) {
+                    rawInfo = info
                     _engineDetail.value = rawInfo.substringAfter("块数=", "—")
-                } else {
+                } else if (!AppAudioPreview.isRunning()) {
                     _engineDetail.value = "—"
                 }
 

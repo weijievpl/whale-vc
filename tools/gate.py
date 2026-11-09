@@ -463,6 +463,77 @@ def l3_invariants():
     # 必须分别出现在 start() 与 stop() 两个函数体里（只数总次数会被"都在 start 里"骗过）
     start_body = ap_code.split("fun start(", 1)[-1].split("fun stop(", 1)[0]
     stop_body = ap_code.split("fun stop(", 1)[-1]
+    # ---- 【v0.4.6 / P1-A】AutoProbe 必须走诊断门禁 ----
+    # AutoProbe 由 onCreate 的裸线程触发，与生产 worker 无任何协调。
+    # 裸调 create/push/reset 会重建/清空 _ROLE，正在 push 的生产 worker 立刻静音。
+    # 只加 `if (!isRunning())` 不够：检查与执行是两步，中间生产可 begin()+create()。
+    probe = read(os.path.join(SRC, "AutoProbe.kt"))
+    probe_code = "\n".join(
+        ln for ln in probe.splitlines()
+        if not ln.lstrip().startswith(("//", "*", "/*")))
+    must("acquireDiagLease()" in probe_code and "PreviewSession.acquireDiagLease()" in probe_code,
+         "AutoProbe 走诊断租约",
+         "旧实现裸调 create/push/reset，绕过 pyLock —— 与生产 worker 并发改写同一份 Python 全局")
+    # 拿到租约后必须真的用 lease.py 执行，而不是拿到就丢掉（假bug5）
+    lease_py_calls = probe_code.count("lease.py {")
+    must(lease_py_calls >= 8,
+         "AutoProbe 的 Python 调用都经 lease.py（应≥8 处）",
+         "实测只有 %d 处；拿到租约却不经它执行 = 等于没加锁" % lease_py_calls)
+    bare_probe = [ln for ln in probe_code.splitlines()
+                  if ("core.pyOnnxCreate" in ln or "core.pyOnnxPush" in ln
+                      or "core.pyOnnxReset" in ln) and "lease.py" not in ln]
+    must(not bare_probe,
+         "AutoProbe 没有裸调 create/push/reset",
+         "裸调用等于放弃诊断门禁"
+         + ("；发现 %d 处: %r" % (len(bare_probe), bare_probe[:2]) if bare_probe else ""))
+    must("DiagLease" in ps and "acquireDiagLease" in ps,
+         "诊断租约接口存在",
+         "需要与生产 worker 共用同一把 pyLock 的专用入口")
+    # 租约必须真的用 pyLock（不是另造一把 Mutex）。
+    # 只统计可执行代码：pyLock 在注释里反复出现，纯 "in" 会被假bug2 骗过。
+    lease_body = ps.split("class DiagLease", 1)[-1].split("fun acquireDiagLease", 1)[0]
+    lease_code = "\n".join(
+        ln for ln in lease_body.splitlines()
+        if not ln.lstrip().startswith(("//", "*", "/*")))
+    must("pyLock.lock()" in lease_code and "pyLock.unlock()" in lease_code,
+         "诊断租约与生产共用同一把 pyLock",
+         "自造一把独立 Mutex 只能挡住「诊断之间」，挡不住「诊断 vs 生产」")
+    # 租约与生产必须真的是同一个对象引用：生产中所有 Python 调用都走 withPy→pyLock
+    withpy_body = ps.split("fun <T> withPy(", 1)[-1].split("fun endIfOwner", 1)[0]
+    withpy_code = "\n".join(
+        ln for ln in withpy_body.splitlines()
+        if not ln.lstrip().startswith(("//", "*", "/*")))
+    must("pyLock.lock()" in withpy_code,
+         "生产 withPy 也用的是同一把 pyLock",
+         "两边各自一把锁 = 完全没有互斥（编译/文本检查都看不出来）")
+    # 生产启动必须拒绝而不是阻塞（阻塞 = 主线程 ANR）
+    # 必须真的把它用作 if 条件并伴随拒绝记录 —— 只出现标识符会被
+    # "定义还在、判断被改成 if(false)" 骗过（假bug3 就是这么通关的）
+    must("if (PreviewSession.isDiagActive())" in ap
+         and "PreviewSession.noteStartRejectedByDiag()" in ap,
+         "生产启动在诊断进行时明确拒绝（分支真的生效）",
+         "在 start() 里阻塞等 6 秒诊断 = ANR；必须拒绝并给可操作提示")
+    must("isDiagActive" in ps,
+         "提供诊断活跃状态查询",
+         "生产需要在任何 Python 操作之前判断")
+    # RvcViewModel 的 info 不得裸调
+    vm = read(os.path.join(SRC, "RvcViewModel.kt"))
+    vm_code = "\n".join(
+        ln for ln in vm.splitlines()
+        if not ln.lstrip().startswith(("//", "*", "/*")))
+    must("withOwnerPy" in vm_code,
+         "ViewModel 的 pyOnnxInfo 走会话门禁",
+         "裸调读的是模块级全局，与 push 并发时不安全，且绕过 pyLock")
+    bare_vm = [ln for ln in vm_code.splitlines()
+               if "core.pyOnnxInfo()" in ln and "withOwnerPy" not in ln]
+    must(not bare_vm,
+         "ViewModel 没有裸调 pyOnnxInfo",
+         "无会话时应跳过，而不是直接读全局"
+         + ("；发现 %d 处" % len(bare_vm) if bare_vm else ""))
+    must("withOwnerPy" in ps,
+         "提供按当前会话访问 Python 的入口",
+         "UI 轮询要借生产会话自己的 sid 过 withPy 双重校验")
+
     must("reapAllHolders()" in start_body and "reapAllHolders()" in stop_body,
          "start 与 stop 都回收全部 AudioRecord",
          "只数总出现次数会被「两处都在 start 里」骗过；stop 少一处就有一条路径留下卡死线程")

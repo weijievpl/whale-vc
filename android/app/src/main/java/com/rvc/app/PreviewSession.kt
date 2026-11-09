@@ -114,12 +114,18 @@ object PreviewSession {
     private var pyDepth = 0
     private val statLock = Any()
 
+
+
     /**
      * 领一个新代际并成为 owner。
      *
      * synchronized 而不是纯 AtomicInteger：原子性的要求是
      * 「取号 + 写入 ownerSession」作为一个整体，否则两次并发 start
      * 可能乱序落地（A 拿 1、B 拿 2，A 后写 → owner 回退到 1）。
+     *
+     * 【P1-A 注意】本函数**不**等待诊断事务。
+     * 生产启动必须先用 start() 里的 isDiagActive() 判断并拒绝，
+     * 不能在这里阻塞 —— start() 可能跑在主线程，等 6 秒诊断就是 ANR。
      */
     @Synchronized
     fun begin(): Int {
@@ -129,6 +135,23 @@ object PreviewSession {
         stopRequested = 0      // 新会话自带全新的停止信号位
         return s
     }
+
+    /**
+     * 诊断事务是否正在占用 Python 全局。
+     *
+     * 生产启动应该先问这个：为 true 时**明确拒绝**本次启动，
+     * 而不是阻塞等待 —— start() 由 viewModelScope（可能是主线程）调用，
+     * 在这里等 6 秒的麦克风自检就是 ANR。
+     */
+    fun isDiagActive(): Boolean = diagActive
+
+    /** 生产启动因诊断事务在跑而被拒绝的次数。 */
+    @Volatile
+    var startRejectedByDiag: Int = 0
+        private set
+
+    /** 记录一次"因诊断在跑而拒绝启动"。 */
+    fun noteStartRejectedByDiag() { startRejectedByDiag++ }
 
     /** 某代际是否仍是当前 owner。0 永远不是 owner。 */
     fun isOwner(sid: Int): Boolean = sid != 0 && sid == ownerSession
@@ -227,6 +250,150 @@ object PreviewSession {
         pyEnterTotal = 0
         stopRequested = 0
         synchronized(statLock) { pyDepth = 0 }
+        synchronized(gateLock) { diagActive = false }
+        diagEntered = 0
+        diagSkippedBusy = 0
+        startRejectedByDiag = 0
         seq.set(0)
+    }
+
+    // ==================== 【P1-A】诊断访问门禁 ====================
+    //
+    // 问题：AutoProbe 的 create/push/reset 是**裸调用**，完全绕过 pyLock。
+    // 它们由 RvcComposeActivity.onCreate 的裸线程触发，与生产 worker 无任何协调：
+    //   · 诊断 create 会重建 _ROLE，正在 push 的生产 worker 立刻读到半初始化状态
+    //   · 诊断 reset 会把生产 worker 的 _ROLE 清成 None → 直接静音
+    //
+    // 不能只加 `if (!AppAudioPreview.isRunning())`：
+    //   检查 isRunning() 与真正进入 Python 之间是**两个独立步骤**，
+    //   中间生产会话完全可能 begin()+create() —— 检查通过也没用。
+    //
+    // 正确做法：把「确认没有生产会话」与「取得 Python 独占」做成一个
+    // **持锁后才成立**的条件。见 [acquireDiagLease]。
+    //
+    /** 串行化 ownerSession / diagActive 的读写，避免检查与置位之间的窗口。 */
+    private val gateLock = Any()
+
+    /** 是否有诊断事务正在占用 Python 全局。 */
+    @Volatile
+    private var diagActive: Boolean = false
+
+    /** 诊断事务成功进入的次数（可观测）。 */
+    @Volatile
+    var diagEntered: Int = 0
+        private set
+
+    /** 因生产会话在跑（或另一诊断在跑）而被拒绝/跳过的次数。 */
+    @Volatile
+    var diagSkippedBusy: Int = 0
+        private set
+
+    /**
+     * 以「诊断事务」身份独占 Python 全局并执行一段完整操作。
+     *
+     * 安全条件的成立方式（这是本接口的全部价值所在）：
+     *   ① 先在 gateLock 内确认 `ownerSession == 0` 且 `diagActive == false`，
+     *      并**立刻**置 `diagActive = true` —— 从这一刻起新的诊断进不来；
+     *   ② 再抢 [pyLock]。生产 worker 的每次 push/create 都持这把锁，
+     *      所以本事务与任何生产 Python 操作**严格串行**；
+     *   ③ 拿到 pyLock 之后**再复核一次** `ownerSession == 0`。
+     *      若这期间生产会话已 begin()（窗口极小但存在），立即放弃并释放锁
+     *      —— 绝不碰生产会话的 `_ROLE`。
+     *
+     * 为什么这样就够了：
+     *   · 生产 start() 若发生在 ③ 之前 → 复核失败 → 诊断不执行 → 生产状态完好；
+     *   · 生产 start() 若发生在 ③ 之后 → 它的 create() 会阻塞在 pyLock 上，
+     *     等本诊断把 create/push/reset **整笔**做完才进入 → 生产拿到的是
+     *     reset 之后的干净全局，随即自己 create() 重建 —— 顺序正确，不会并发。
+     *
+     * 事务完整性：block 内部应把 create → push → reset 全部写完。
+     * 即使中途抛异常，`finally` 也保证释放 pyLock 与 diagActive，
+     * 不会把后面的生产启动永久卡死。
+     */
+    /**
+     * 诊断租约：**整笔**诊断事务（可能持续数秒）独占"能碰 Python 全局"的资格。
+     *
+     * 为什么不能简单包一层 pyLock：
+     *   runMicSelfTest 是 create → 6 秒连续 push → reset 的流式事务。
+     *   若整段持 pyLock，生产 start() 会被卡 6 秒以上 → 用户点"开启变声"没反应。
+     *   而若中途放松，生产的 create() 就会插进诊断的 push 序列中间 → 状态必坏。
+     *
+     * 租约把这层矛盾转成"顺序问题"而不是"时长问题"：
+     *   · 租约期间 ownerSession 永远为 0（见 acquireDiagLease）
+     *   · 生产 begin() 不会失败，但 begin 之后它的 create() 必须等租约释放
+     *   · 租约内部每一次 Python 调用仍然单独走 pyLock（互斥粒度不变）
+     *   → 生产拿到的是"诊断已收尾（含 reset）之后的干净全局"，随即自己 create
+     *
+     * 用法（**必须**配 try/finally 或 use）：
+     * ```
+     * val lease = PreviewSession.acquireDiagLease() ?: return "跳过：生产引擎在跑"
+     * try {
+     *     ... create / push / reset ...
+     * } finally {
+     *     lease.close()
+     * }
+     * ```
+     */
+    class DiagLease internal constructor() : AutoCloseable {
+        @Volatile private var closed = false
+
+        /** 租约内执行一次 Python 调用（与生产 worker 共用同一把 pyLock）。 */
+        fun <T> py(block: () -> T): T {
+            pyLock.lock()
+            try {
+                synchronized(statLock) {
+                    val d = ++pyDepth
+                    if (d > pyBusyPeak) pyBusyPeak = d
+                }
+                try {
+                    return block()
+                } finally {
+                    synchronized(statLock) { pyDepth-- }
+                }
+            } finally {
+                pyLock.unlock()
+            }
+        }
+
+        override fun close() {
+            if (closed) return
+            closed = true
+            synchronized(gateLock) { diagActive = false }
+        }
+    }
+
+    /**
+     * 尝试取得诊断租约。
+     *
+     * **检查与置位在同一个 gateLock 临界区内完成** —— 这正是
+     * 「不能只加 if (!isRunning())」的答案：那种写法把检查与执行分成两步，
+     * 中间生产会话可以 begin()+create()，检查通过也没用。
+     *
+     * @return null = 有生产会话在跑（或另一个诊断在跑）→ 调用方必须整笔跳过
+     */
+    fun acquireDiagLease(): DiagLease? {
+        synchronized(gateLock) {
+            if (ownerSession != 0 || diagActive) {
+                diagSkippedBusy++
+                return null
+            }
+            diagActive = true
+            diagEntered++
+            return DiagLease()
+        }
+    }
+
+    /**
+     * 以**当前生产会话**身份读取 Python 状态（供 UI 轮询用）。
+     *
+     * 与 [acquireDiagLease] 的区别：这里不要求"没有会话"，而是要求"确实有会话"，
+     * 并且必须用**它自己的 sid** 过 [withPy] 的双重 owner 校验。
+     *
+     * @return block 的返回值；无活跃会话或已被取代时返回 null（**不执行任何 Python**）
+     */
+    fun <T> withOwnerPy(block: (Int) -> T): T? {
+        val sid = ownerSession
+        if (sid == 0) return null
+        return withPy(sid) { block(sid) }
     }
 }

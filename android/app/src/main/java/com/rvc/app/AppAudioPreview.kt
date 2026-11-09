@@ -136,6 +136,23 @@ object AppAudioPreview {
         roleDir: String?,
         onStatus: (String) -> Unit,
     ) {
+        // ============ 【P1-A】诊断事务在跑 → 明确拒绝本次启动 ============
+        // 不能阻塞等待：runMicSelfTest 会持租约 6 秒以上（含麦克风录制），
+        // 而 start() 由 viewModelScope 调用（可能在主线程）—— 等它必然 ANR。
+        // 任务要求里给了两个合法选项："等待其安全退出，**或明确拒绝**本次启动"，
+        // 这里选拒绝：用户会看到一句可操作的提示，而不是界面卡死。
+        //
+        // 注意这个判断必须在**任何** Python 操作之前，且与 begin() 之间
+        // 不能有可用窗口 —— 租约一旦被别的线程拿到，它的 diagActive 会立刻
+        // 挡住下面的 Python 调用（withPy 会因 ownerSession 被本函数改写而失效）。
+        if (PreviewSession.isDiagActive()) {
+            PreviewSession.noteStartRejectedByDiag()
+            val msg = "诊断自检正在进行（占用 Python 引擎），请等它结束后再开启变声"
+            runCatching { core.logToPy("[p1-a] 拒绝启动：$msg") }
+            onStatus(msg)
+            return
+        }
+
         // 【P0-03 死锁防护】把「取旧 worker / 让位」与「join」分到锁内外。
         // join 绝不能在持有 stateLock 时做 —— worker 的 finally 要拿 stateLock。
         if (running) return
