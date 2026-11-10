@@ -765,6 +765,15 @@ object VirtualMicEngine {
                             dbg.replace("\n", " ").take(260)}")
                 }
                 sinkStream = sock.getOutputStream()
+                // 【P1-G】必须发 VMIC 握手头，否则 helper 在读到第一个样本时就判
+                // 「魔数不对（期望 VMIC）」并立即断连 —— 表现是 App 显示已注册、
+                // 端口也连上了，但一帧数据都进不去，对方听到静音。
+                // 协议：b"VMIC" + 1 字节版本号（helper 侧 MAGIC + VER=1）。
+                runCatching {
+                    sinkStream?.write(byteArrayOf('V'.code.toByte(), 'M'.code.toByte(),
+                        'I'.code.toByte(), 'C'.code.toByte(), 1))
+                    sinkStream?.flush()
+                }.onFailure { throw IllegalStateException("VMIC 握手写失败: $it") }
                 registered = true
                 diag("helper READY presets=${presetList(targets)} tcp=$port gen=$gen")
                 ok = true
