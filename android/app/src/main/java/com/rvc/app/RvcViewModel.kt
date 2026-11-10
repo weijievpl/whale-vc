@@ -1045,6 +1045,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         if (!on) {
             injectWatchdog?.cancel()
             injectWatchdog = null
+            // 【P1-C】作废所有在途的建立请求：否则它们晚一步回调时
+            // 会把刚关掉的通道重新标成 running=true（UI 与真实状态脱节，
+            // 正是"点关闭却还显示已开启"这类问题的来源）。
+            injectReqSeq.invalidateAll()
             VirtualMicEngine.release(getApplication())
             _injectRunning.value = false
             _injectOpening.value = false
@@ -1098,11 +1102,36 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         return null
     }
 
-    /** 后台建立 helper + FIFO，回调里更新状态。 */
+    /** 后台建立 helper。回调里更新状态。
+     *
+     * 【v0.4.10a / P1-C】请求令牌保护：
+     *   openInjectAsync 可能被连续调用（用户连点、切换 target 热重建、看门狗重启）。
+     *   旧实现在回调里无条件下写 _injectRunning / _injectOpening / _notice，
+     *   于是被取代的旧请求若晚一步回调，会把新请求的"正在建立"覆盖成失败提示
+     *   —— 用户看到"创建失败"，实际新请求正在正常进行。
+     *   现在用单调递增的 injectReqSeq 标记"我是第几个请求"，
+     *   回调时只有仍是最新请求才允许改 UI。
+     */
     private fun openInjectAsync() {
         val ctx = getApplication<Application>()
         val targets = _injectTargets.value.ifEmpty { ALL_TARGETS.toSet() }
-        VirtualMicEngine.startHelper(ctx, targets.toList()) { ok, err ->
+        val req = injectReqSeq.next()
+        VirtualMicEngine.startHelper(ctx, targets.toList()) { ok, err, cancelled ->
+            // 被更新请求取代：只允许"复位建立中"，绝不覆盖新请求的提示语与运行态。
+            val latest = injectReqSeq.isLatest(req)
+            if (cancelled) {
+                if (latest) {
+                    _injectOpening.value = false
+                    _injectRunning.value = false
+                    _notice.value = "注入通道建立被新的请求取代，正在重试…"
+                }
+                return@startHelper
+            }
+            if (!latest) {
+                // 迟到的旧请求结果：连 _injectOpening 都不能动，
+                // 那可能是新请求刚置真的。只记诊断。
+                return@startHelper
+            }
             _injectRunning.value = ok
             _injectOpening.value = false
             _notice.value = if (ok) "注入通道已开启，覆盖 ${targets.size} 类录音源"
@@ -1110,6 +1139,13 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             if (ok) startInjectWatchdog()
         }
     }
+
+    /**
+     * 注入请求序号闸门：每发起一次建立请求自增，用于丢弃旧请求的迟到回调。
+     * 用 [RequestSeq]（生产类，有独立单测）而不是就地写个 AtomicInteger ——
+     * 后者无法在 JVM 上单独验证「关闭通道必须作废在途请求」这条语义。
+     */
+    private val injectReqSeq = RequestSeq()
 
     private var injectWatchdog: kotlinx.coroutines.Job? = null
 

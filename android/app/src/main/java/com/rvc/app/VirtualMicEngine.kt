@@ -129,35 +129,99 @@ object VirtualMicEngine {
     //   一切"停 helper / 删 status / 删 stop"的动作都必须携带发起时的代际号，
     //   只有当它仍等于 ownerGen（当前真实在跑的那一代）时才执行。
     //   旧代际的迟到请求一律丢弃 —— 它既不能杀新 helper，也不能碰新会话的文件。
-    @Volatile private var genSeq: Int = 0
-
-    /** 当前有权被清理的代际。0 = 没有存活会话。 */
-    @Volatile private var ownerGen: Int = 0
-
-    /** 最近一次 startHelper 领到的代际（诊断用）。 */
-    @Volatile private var lastStartedGen: Int = 0
 
     /**
-     * 领一个新代际并成为 owner。**必须**在任何实际清理动作之前调用。
+     * 【v0.4.10a / P1-C】helper 生命周期状态机。
      *
-     * 这里用 synchronized 而不是纯 AtomicInteger：
-     *   "取号 + 成为 owner" 必须是一个原子操作，否则两个并发 start 可能
-     *   都拿到号，最后一个覆盖 owner，前一个的清理就会变成"旧代际误杀"。
-     * 临界区极短（两条赋值），不含任何 IO 或阻塞调用，不会成为瓶颈。
+     * 全部「谁有权停谁」的状态转换都委托给 [HelperGen] ——
+     * 它是纯 Kotlin（无 Android 依赖），因此可以在 gate 里用 kotlinc 编一段
+     * driver 反复跑，**直接测生产代码的调用顺序**，而不是测一个同构模型。
+     * 上一轮 P0-01 的教训正在这里：模型测得再漂亮，也没覆盖到
+     * 「begin 之后立刻 cleanup 会把自己作废」这条真实顺序。
+     *
+     * 注意：本类**只改状态、不碰资源**，锁内没有任何 IO；
+     * 十几秒的 su 清场永远在锁外执行。
      */
-    private fun beginSession(): Int = synchronized(this) {
-        val g = genSeq + 1
-        genSeq = g
-        lastStartedGen = g
-        ownerGen = g
-        g
-    }
+    private val life = HelperGen()
+
+    /**
+     * 领一个新代际并成为 owner。
+     *
+     * 【P1-C】生产路径不再直接调用本函数 —— startHelper 走
+     * [HelperGen.beginAfterCleanup]（先清场上一代、再领本代）。
+     * 保留它供 [HelperGen] 内部与诊断使用。
+     */
+    private fun beginSession(): Int = life.begin()
+
+    /**
+     * 【P1-C 新增】原子地「让位」：返回当前 owner 代际，并把 owner 置 0。
+     *
+     * 与 [cleanupHelper] 的区别是这个函数**只改状态、不碰任何资源**，
+     * 因此可以在锁内瞬时完成。让位之后：
+     *   · 该代际的后台线程 isOwner(prev) → false，会自行退出
+     *   · 并发的 release() 读到 ownerGen == 0 → 直接 no-op
+     *     （不会把清理目标指到即将创建的新代际上）
+     *   · 随后由 [cleanupDetached] 独占清理那一代，此时没有任何竞争者
+     */
+    private fun detachOwner(): Int = life.detach()
 
     /**
      * 判断某个代际是否仍有权操作 helper 生命周期。
      * 供 cleanupHelper / 失败路径 / 诊断使用。
      */
-    private fun isOwner(gen: Int): Boolean = synchronized(this) { gen == ownerGen }
+    private fun isOwner(gen: Int): Boolean = life.isOwner(gen)
+
+    /**
+     * 【P1-C 新增】启动请求的终态闸门：保证**每个请求只回调一次**。
+     *
+     * 规则：
+     *   · 同一张票只允许 finish 一次（重复的那次一行 UI 都不许动）
+     *   · 只有仍持有 owner 的代际才允许把错误写进 lastError，
+     *     否则旧请求会覆盖新请求的真实错误
+     *   · 成功但已被取代：必须回收本代 helper，否则留下孤儿进程
+     *     占住系统唯一的 LOOP_BACK 策略槽位（之后谁都起不来）
+     */
+    private fun finishStart(
+        gen: Int,
+        ticket: HelperGen.StartTicket,
+        ok: Boolean,
+        err: String?,
+        cancelled: Boolean,
+        onState: (Boolean, String?, Boolean) -> Unit,
+    ): StartOutcome {
+        // 判定逻辑在 HelperGen.ticketOutcome 里 —— 生产与测试共用同一份实现
+        val outcome = life.ticketOutcome(ticket, ok, err, cancelled)
+        when (outcome) {
+            StartOutcome.SUPPRESSED -> {
+                diag("终态重复回调已抑制（gen=$gen）")
+                return outcome
+            }
+            StartOutcome.DELIVER_CANCELLED -> {
+                if (ok) {
+                    // 成功瞬间已被取代：本代 helper 必须我们来收，
+                    // 否则留下孤儿进程占住系统唯一的 LOOP_BACK 策略槽位。
+                    diag("成功时已被取代，回收本代 helper（gen=$gen）")
+                    cleanupHelper(gen, reason = "成功时已被取代")
+                }
+                onState(false, ERR_SUPERSEDED, true)
+                return outcome
+            }
+            StartOutcome.DELIVER_FAIL -> {
+                // 只有仍是 owner 的失败才配写 lastError，
+                // 否则旧请求会覆盖新请求的真实错误。
+                if (err != null && isOwner(gen)) lastError = err
+                onState(false, err, false)
+                return outcome
+            }
+            StartOutcome.DELIVER_OK -> {
+                onState(true, null, false)
+                return outcome
+            }
+        }
+    }
+
+    /** 被更新请求取代时的统一文案（生产与测试共用同一常量）。 */
+    const val ERR_SUPERSEDED = "已被更新的启动请求取代"
 
 
     /** 注入数据通道端口（TCP loopback）。FIFO 会因零写者 EOF 让 helper 自退。 */
@@ -296,19 +360,47 @@ object VirtualMicEngine {
      * 启动注入通道。**非阻塞**：立即返回，后台线程完成 helper 拉起与字节流建立。
      * @param onState (running, errorMessage)，在后台线程回调。
      */
-    fun startHelper(ctx: Context, targets: List<Target>, onState: (Boolean, String?) -> Unit) {
-        // 【v0.4.4 / P0-01】先领代际号，再清理上一代。
-        // 顺序不能反：若先 cleanup 再领号，旧代际的并发 release() 会趁机
-        // 把我们要新建的这一代也一起停掉（它当时仍认为自己是 owner）。
-        val gen = beginSession()
-        cleanupHelper(gen, reason = "startHelper 前置清场")
+    fun startHelper(
+        ctx: Context,
+        targets: List<Target>,
+        onState: (ok: Boolean, err: String?, cancelled: Boolean) -> Unit,
+    ) {
+        // ============ 【v0.4.10a / P1-C】代际生命周期的正确顺序 ============
+        //
+        // 旧实现（v0.4.4 → v0.4.9a，100% 必现的死锁式 bug）：
+        //     val gen = beginSession()                    // ownerGen = gen
+        //     cleanupHelper(gen, "startHelper 前置清场")   // 认领成功 → ownerGen = 0
+        //   cleanupHelper 的语义是「认领即让位」，于是上一步刚领到的号
+        //   被自己这一步清掉了。后台线程随后 isOwner(gen) 恒为 false →
+        //   三处 return@Thread 全部命中 → onState 永不回调 →
+        //   _injectOpening 永不复位 → 开关永久禁用、文案永久"正在建立注入通道…"。
+        //   真机 vmic_diag.log 里留下 8 条 "启动作废：…（gen=1）"。
+        //
+        // 正确顺序（三步，每步语义单一）：
+        //   ① detachOwner()    —— 只做「让位」，不清理：old → ownerGen=0
+        //   ② cleanupDetached  —— 清掉①让位出来的那一代（ownerGen==0，release 无法插手）
+        //   ③ beginSession()   —— 领本请求的新代际号
+        //
+        // 为什么不能像旧注释担心的那样"先 cleanup 再领号会被 release 趁机停掉"：
+        //   ①之后 ownerGen 已经是 0，并发的 release() 读到 0 直接 no-op（见 release 实现），
+        //   根本不会把目标指到我们即将创建的新代际上。真正会误杀新代际的是
+        //   「先领号再 cleanup」——那才是旧代码的写法。
+        val gen = life.beginAfterCleanup { stale ->
+            cleanupDetached(stale, reason = "startHelper 前置清场")
+        }
         lastError = null
         diagDir = ctx.filesDir?.absolutePath
         RvcResampler.reset()
 
+        // 每个请求一张"终态只发一次"的票（见 finishStart）
+        val ticket = life.newTicket(gen)
+
         Thread({
             var ok = false
             var err: String? = null
+            // 取消 = 本请求被更新的请求（或 release）取代，既不是成功也不是失败。
+            // UI 必须能把「建立中」复位，但不能用取消去覆盖新请求的提示语。
+            var cancelled = false
             try {
                 val su = suPath() ?: throw IllegalStateException("需要 root（未找到可用的 su）")
                 // 【P0-01】落盘前确认自己仍是 owner：
@@ -317,6 +409,7 @@ object VirtualMicEngine {
                 if (!isOwner(gen)) {
                     err = "已被更新的启动请求取代（gen=$gen）"
                     diag("启动作废：$err")
+                    cancelled = true
                     return@Thread
                 }
                 stageAssets(ctx)?.let { throw IllegalStateException(it) }
@@ -471,6 +564,7 @@ object VirtualMicEngine {
                 if (!isOwner(gen)) {
                     err = "已被更新的启动请求取代（gen=$gen，阶段=fork 前）"
                     diag("启动作废：$err")
+                    cancelled = true
                     return@Thread
                 }
                 helperProc = suExec(su, run)
@@ -503,6 +597,7 @@ object VirtualMicEngine {
                     if (!isOwner(gen)) {
                         err = "已被更新的启动请求取代（gen=$gen，阶段=轮询）"
                         diag("启动作废：$err")
+                        cancelled = true
                         return@Thread
                     }
                     // 同时读 status 与 log：有些情况下 status 没写成（进程被杀在写之前），
@@ -621,7 +716,11 @@ object VirtualMicEngine {
                 // 不会把别人刚起来的 helper 停掉。
                 cleanupHelper(gen, reason = "启动失败回滚")
             }
-            onState(ok, err)
+            // 【v0.4.10a / P1-C】三条出口（成功 / 失败 / 被取代）在这里汇合，
+            // 由 finishStart 统一做「只回调一次」与「不覆盖新请求状态」的收尾。
+            // 旧实现在三处 return@Thread 前直接返回，跳过了这一行 →
+            // onState 永不执行 → _injectOpening 永不复位 → 开关永久禁用。
+            finishStart(gen, ticket, ok, err, cancelled, onState)
         }, "vmic-start").start()
     }
 
@@ -629,7 +728,7 @@ object VirtualMicEngine {
     fun installHelper(ctx: Context, targets: List<Target>): String? {
         val latch = java.util.concurrent.CountDownLatch(1)
         val box = arrayOfNulls<String>(1)
-        startHelper(ctx, targets) { _, e -> box[0] = e; latch.countDown() }
+        startHelper(ctx, targets) { _, e, _ -> box[0] = e; latch.countDown() }
         latch.await(20, java.util.concurrent.TimeUnit.SECONDS)
         return box[0]
     }
@@ -687,6 +786,11 @@ object VirtualMicEngine {
      *   ② ownerGen 被原子地置 0      → 重复 cleanup 自然幂等，不会二次执行
      *   ③ 所有文件操作都在这之后     → 旧代际连 rm 都走不到
      *
+     * 【v0.4.10a / P1-C】本函数现在**只负责认领**，真正的清理搬到
+     * [cleanupDetached]。这样"让位"与"清场"两个动作可以分开调用：
+     * startHelper 需要「先让位、再清场、最后才领号」，而 release /
+     * 失败回滚只需要「认领 + 一次清场」。
+     *
      * @param gen    发起者捕获的代际号
      * @param reason 仅用于诊断日志
      * @return true = 真的执行了清理；false = 旧代际请求，已丢弃
@@ -694,19 +798,25 @@ object VirtualMicEngine {
     private fun cleanupHelper(gen: Int, reason: String = ""): Boolean {
         // 第一步：原子地"认领"这次清理。认领失败说明我们是旧代际 → 立即返回，
         // 绝不碰 helperProc / sinkStream / stop / status / log 任何一个。
-        val claimed = synchronized(this) {
-            if (gen != ownerGen) {
-                false
-            } else {
-                ownerGen = 0        // 让位：后续同代际的重复清理会被上面拦掉
-                true
-            }
-        }
+        // 【P1-C】认领委托给 HelperGen.claim()：判断与让位在同一个临界区内完成，
+        // 消除"判断 gen == owner 与置 0 之间"的 TOCTOU 窗口。
+        val claimed = life.claim(gen)
         if (!claimed) {
-            diag("cleanup 已丢弃（旧代际 gen=$gen owner=$ownerGen ${reason}）")
+            diag("cleanup 已丢弃（旧代际 gen=$gen owner=${life.currentOwner} ${reason}）")
             return false
         }
+        cleanupDetached(gen, reason)
+        return true
+    }
 
+    /**
+     * 【P1-C 新增】清理一个**已经被让位**的代际。
+     *
+     * 前置条件：调用者已经通过 [detachOwner] 或 [cleanupHelper] 把 ownerGen
+     * 置 0，因此此刻没有任何并发者能把清理目标指到自己身上。
+     * 这里绝不再读 ownerGen 做判断 —— 那是竞态的入口。
+     */
+    private fun cleanupDetached(gen: Int, reason: String = "") {
         // 从这里开始才是"当前会话独占"的清理区。
         registered = false
         runCatching { sinkStream?.close() }
@@ -775,7 +885,6 @@ object VirtualMicEngine {
         runCatching { helperProc?.destroy() }
         helperProc = null
         diag("cleanup 完成（gen=$gen ${reason}）")
-        return true
     }
 
     /** 关停 helper（公开入口：只有"当前 owner 代际"才能真的停）。
@@ -791,7 +900,7 @@ object VirtualMicEngine {
         // 读 ownerGen —— 中间那段窗口里新会话可能刚 beginSession()，于是第二次读到的
         // 是**新代际**，release 就会把刚起来的新 helper 杀掉。合并成一次读即消除该窗口。
         val g = synchronized(this) {
-            val cur = ownerGen
+            val cur = life.currentOwner
             if (cur == 0) {
                 // 无存活会话：顺手把可能残留的写端清掉（不是生命周期操作，无副作用）
                 registered = false

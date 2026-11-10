@@ -399,10 +399,18 @@ def l3_invariants():
     # L. 【v0.4.4 / P0-01】helper 生命周期代际门禁
     #    旧实现在 cleanupHelper 里**无条件** touch stop + rm status/log，
     #    而 release() 会被音频 worker 的熔断路径调用 → 旧任务迟到清理杀掉新 helper。
-    must("genSeq" in vme and "ownerGen" in vme and "beginSession" in vme,
+    #
+    #    【v0.4.10a / P1-C】代际状态迁移到 HelperGen（纯 Kotlin，可被真实执行测试）。
+    #    因此这里改为在**两边**联合校验：HelperGen 提供状态机，VirtualMicEngine 必须真的
+    #    委托给它，而不是各留一份实现。强度不降低 —— 反而多了一条"不得有第二份实现"。
+    hg_gen = read(os.path.join(SRC, "HelperGen.kt"))
+    must("owner" in hg_gen and "genSeq" in hg_gen and "fun begin" in hg_gen,
          "helper 生命周期有代际号（generation token）",
          "没有代际号时，旧清理任务的迟到请求无法与新会话区分 → 误杀新 helper"
          "（单测用例 A 已复现：helperAlive=false status=false 误杀=1）")
+    must("life.begin" in vme or "life.beginAfterCleanup" in vme,
+         "VirtualMicEngine 委托 HelperGen 取号（不得有第二份实现）",
+         "各留一份实现的话，测的是 HelperGen、跑的是另一份，测试就没意义了")
     must("fun cleanupHelper(gen: Int" in vme,
          "cleanupHelper 必须带 gen 参数",
          "无参 cleanupHelper 意味着任何线程都能无条件停 helper —— 这正是竞态通道")
@@ -414,24 +422,28 @@ def l3_invariants():
          "裸调用等于放弃代际门禁"
          + ("；发现 %d 处: %r" % (len(no_arg_cleanup), no_arg_cleanup[:2])
             if no_arg_cleanup else ""))
-    must("gen != ownerGen" in vme,
-         "cleanupHelper 在动手前先校验代际",
-         "校验必须在 touch stop / rm status 之前，且必须在 synchronized 内原子完成")
+    # 认领必须走 HelperGen.claim（判断与让位同一临界区），且 claim 内部真的做比较
+    must("life.claim(gen)" in vme,
+         "cleanupHelper 通过 HelperGen.claim 原子认领",
+         "自写 synchronized 判断+置0 容易出现 TOCTOU；claim 把两者放进同一临界区")
+    must("gen != owner" in hg_gen,
+         "claim 在动手前先校验代际",
+         "校验必须在 touch stop / rm status 之前，且必须在同一临界区内原子完成")
     must("isOwner(gen)" in vme,
          "startHelper 有 owner 校验点",
          "startHelper 与 release 来自不同线程；不校验会让已作废的启动继续 fork helper"
          "（两个 helper 抢唯一的 LOOP_BACK 策略槽位）")
-    # release 必须"一次原子读取" ownerGen：出现两次即说明存在
+    # release 必须"一次原子读取" owner：出现两次即说明存在
     # 「先判断非 0 → 再读一次作为清理目标」的两步窗口（假bug3 就是这么注入的）
     rel = vme.split("fun release(", 1)[-1].split('reason = "release")', 1)[0]
     rel_code = "\n".join(
         ln for ln in rel.splitlines()
         if not ln.lstrip().startswith(("//", "*", "/*")))
-    rel_owner_reads = rel_code.count("ownerGen")
+    rel_owner_reads = rel_code.count("currentOwner")
     must("synchronized" in rel_code and rel_owner_reads == 1,
-         "release() 一次原子读取 ownerGen",
+         "release() 一次原子读取 owner",
          "分两步读（先判断非 0、再读代际）中间有窗口：新会话刚建立会被当成清理目标 → 误杀。"
-         "实测 ownerGen 在该函数**可执行代码**里被读 %d 次（应=1）" % rel_owner_reads)
+         "实测 currentOwner 在该函数**可执行代码**里被读 %d 次（应=1）" % rel_owner_reads)
     must("fo === sinkStream" in vme,
          "write() 失败处理区分代际",
          "旧线程写失败时无条件置 registered=false 会抹掉新会话的存活标志")
@@ -861,6 +873,93 @@ def l3_invariants():
          "DF3Denoiser.close 链到底层 gsv_ort Session",
          "只置 self._sess=None 的话，DF3 的 Env/Session/Allocator 全部泄漏")
 
+    # N. 【v0.4.10a / P1-C】注入通道启动的代际生命周期
+    #    v0.4.4～v0.4.9a 的真实 bug：startHelper 里
+    #        val gen = beginSession()               // ownerGen = gen
+    #        cleanupHelper(gen, "前置清场")          // 认领即让位 → ownerGen = 0
+    #    后台线程随后 isOwner(gen) 恒 false → 三处 return@Thread 全部命中
+    #    → onState 永不回调 → _injectOpening 永不复位 → 开关永久禁用。
+    #    真机 vmic_diag.log 里有 8 条 "启动作废：…（gen=1）"。
+    hg = read(os.path.join(SRC, "HelperGen.kt"))
+    must("object P1_CLifecycleTest" not in hg and "class HelperGen" in hg,
+         "代际状态机是可测的独立类（非 Android 依赖）",
+         "VirtualMicEngine 是 Android object，JVM 上编不过；"
+         "不抽出来就只能测同构模型，真实调用顺序永远覆盖不到 —— "
+         "P0-01 就是这么漏掉注入通道 100% 起不来的")
+    must("fun beginAfterCleanup" in hg,
+         "存在「先清场、后领号」的原子入口",
+         "这是注入通道能启动的唯一正确顺序：先 begin 再 cleanup 会把自己的号清掉")
+    # 反向核心：beginAfterCleanup 内部必须先 detach+cleanup，最后才 begin
+    bac = hg.split("fun beginAfterCleanup", 1)[-1]
+    bac_body = "\n".join(
+        ln for ln in bac.splitlines()
+        if not ln.lstrip().startswith(("//", "*", "/*")))
+    _i_det = bac_body.find("detach()")
+    _i_clean = bac_body.find("cleanup(")
+    _i_begin = bac_body.find("begin()")
+    must(0 <= _i_det < _i_clean < _i_begin,
+         "beginAfterCleanup 顺序为 detach -> cleanup -> begin",
+         "实测位置 detach@%d cleanup@%d begin@%d；"
+         "顺序错则要么把自己的号清掉（注入打不开），"
+         "要么在清场期间被 release 误杀新一代" % (_i_det, _i_clean, _i_begin))
+
+    vme_code = _strip_doc(vme)
+    # startHelper 绝不能再出现"先 beginSession 再 cleanupHelper(同一 gen)"的写法
+    sh = vme_code.split("fun startHelper(", 1)[-1].split("fun installHelper", 1)[0]
+    must("beginAfterCleanup" in sh,
+         "startHelper 走 beginAfterCleanup（先清场后领号）",
+         "直接 beginSession() 后再 cleanup 是 v0.4.9a 的死因")
+    seq_bad = re.search(r"beginSession\(\)\s*;?\s*(?:[A-Za-z_]\w*\s*=\s*)?cleanup", sh)
+    must(seq_bad is None,
+         "startHelper 内没有「先领号再清场」的顺序",
+         "该顺序会让 cleanup 的认领语义把刚领到的代际清成 0 → "
+         "isOwner(gen) 恒 false → onState 永不回调 → UI 永久建立中"
+         + ("；实际匹配到 %r" % (seq_bad.group(0) if seq_bad else "")))
+    # 每条退出路径都必须经过终态闸门
+    must("finishStart(" in sh,
+         "startHelper 的出口统一走 finishStart",
+         "三处 return@Thread 若绕过终态回调，UI 的 _injectOpening 就永不复位")
+    must(sh.count("finishStart(") == 1,
+         "startHelper 只在汇合点调用一次 finishStart",
+         "多处调用会让同一请求重复回调；实测 %d 处（应=1）" % sh.count("finishStart("))
+    # 三处取消点必须置 cancelled，且不能自己调 onState
+    # 只数真实代码行：注释里也写着 "三处 return@Thread"，纯 grep 会数到 5
+    ret_thread = [
+        ln for ln in sh.splitlines()
+        if "return@Thread" in ln
+        and not ln.lstrip().startswith(("//", "*", "/*"))
+    ]
+    must(len(ret_thread) == 3,
+         "startHelper 仍有 3 处 owner 作废提前返回",
+         "实测 %d 处；删掉说明放弃了 P0-01 的并发保护" % len(ret_thread))
+    must(sh.count("cancelled = true") >= 3,
+         "每处 owner 作废都标记 cancelled",
+         "不标记的话，作废会被 UI 当成「启动失败」显示给用户，"
+         "而真实情况是新请求正在正常进行")
+
+    # 终态判定必须复用同一份实现（生产与测试共用，不能各写一份）
+    must("fun ticketOutcome" in hg,
+         "终态判定在 HelperGen.ticketOutcome（生产与测试共用）",
+         "各写一份的话，测试通过也证明不了生产行为")
+    must("life.ticketOutcome(" in vme_code or "ticketOutcome(ticket" in vme_code,
+         "VirtualMicEngine.finishStart 复用 ticketOutcome",
+         "否则 gate 测的是一份、跑的是另一份")
+    must("StartOutcome.SUPPRESSED" in vme_code,
+         "重复终态被显式抑制",
+         "后台线程有多条出口，不去重会让提示语闪两下，"
+         "迟到的旧请求还会覆盖新请求的状态")
+    must("ERR_SUPERSEDED" in vme_code,
+         "被取代的请求使用统一文案",
+         "各写各的文案会让用户分不清「启动失败」与「被新请求取代」")
+
+    # ViewModel 侧必须有请求序号闸门
+    must("injectReqSeq" in vm and "isLatest" in vm,
+         "ViewModel 用请求序号丢弃迟到的旧回调",
+         "旧请求晚一步回调会把新请求的「正在建立」覆盖成「创建失败」")
+    must("invalidateAll" in vm or "incrementAndGet()" in vm.split("fun setInjectRunning", 1)[-1],
+         "关闭通道时作废在途请求",
+         "否则关闭瞬间正在跑的建立请求晚一步回调，会把通道重新标成已开启")
+
     if fails:
         raise Fail("L3 (%d 项)" % len(fails))
     print("\n  L3 全部通过")
@@ -868,6 +967,68 @@ def l3_invariants():
 
 def _has(s, pattern):
     return re.search(pattern, s) is not None
+
+
+# ------------------------------------------------- L3.5 生命周期真实执行测试
+def l35_lifecycle():
+    """【v0.4.10a / P1-C】用 kotlinc 编一段 driver，跑真实的 HelperGen。
+
+    为什么必须真的跑一遍而不只是静态匹配：
+      P0-01 的教训 —— 静态检查看到 "beginSession" "isOwner" 全都在，
+      测试也全绿，但**真实调用顺序**是错的（begin 之后立刻 cleanup
+      把自己的号清掉），结果注入通道 100% 起不来。
+      这类错误只有"把生产类真跑起来"才能发现。
+    """
+    head("L3.5 helper 生命周期真实执行")
+    fails = []
+
+    # gradle 自带的 kotlinc 组件（与项目 Kotlin 2.0.21 一致，不额外下载）
+    gd = "/root/.gradle/wrapper/dists/gradle-8.13-bin/1bcra4bj697q6136vq0tedrf8/gradle-8.13/lib"
+    if not os.path.isdir(gd):
+        ok("跳过（找不到 gradle 内嵌 kotlinc，非致命）")
+        return
+    cp = ":".join(os.path.join(gd, j) for j in (
+        "kotlin-compiler-embeddable-2.0.21.jar",
+        "kotlin-stdlib-2.0.21.jar",
+        "kotlin-reflect-2.0.21.jar",
+        "kotlin-script-runtime-2.0.21.jar",
+        "kotlin-daemon-embeddable-2.0.21.jar",
+        "trove4j-1.0.20200330.jar",
+        "kotlinx-coroutines-core-jvm-1.6.4.jar",
+        "annotations-24.0.1.jar",
+    ))
+    stdlib = ":".join(os.path.join(gd, j) for j in
+                      ("kotlin-stdlib-2.0.21.jar", "annotations-24.0.1.jar"))
+    work = "/tmp/p1c_gate"
+    sh("rm -rf %s && mkdir -p %s" % (work, work))
+    out_jar = os.path.join(work, "hg.jar")
+
+    env = ("export JAVA_HOME=/home/coomi/toolchains/temurin-17; "
+           "export PATH=$JAVA_HOME/bin:$PATH; ")
+    rc, out = sh(env + "java -Xmx768m -cp '%s' "
+                       "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib "
+                       "-classpath '%s' -d '%s' '%s' '%s'" % (
+                           cp, stdlib, out_jar,
+                           os.path.join(SRC, "HelperGen.kt"),
+                           os.path.join(REPO, "tools", "P1_CLifecycleTest.kt")),
+                 timeout=600)
+    if rc != 0:
+        fails.append("HelperGen + P1_CLifecycleTest 编译失败: %s" % out.strip()[-400:])
+    else:
+        ok("HelperGen + 测试编译通过")
+        rc2, out2 = sh(env + "java -cp '%s:%s' com.rvc.app.P1_CLifecycleTest"
+                       % (out_jar, stdlib), timeout=600)
+        if "RESULT=P1_C_PASS" in out2:
+            n = out2.count("  PASS  ")
+            ok("生命周期真实执行 %d 项全过" % n)
+        else:
+            fails.append("生命周期测试失败:\n%s" % out2.strip()[-1200:])
+
+    for f in fails:
+        bad(f)
+    if fails:
+        raise Fail("L3.5 生命周期")
+    print("\n  L3.5 全部通过")
 
 
 # ---------------------------------------------------------------- L4 编译
@@ -921,6 +1082,7 @@ def main():
     try:
         l1_static()
         l3_invariants()
+        l35_lifecycle()
         if not fast:
             l2_audio()
             l4_build()
