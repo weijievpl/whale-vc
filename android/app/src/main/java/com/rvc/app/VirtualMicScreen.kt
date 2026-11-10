@@ -338,6 +338,9 @@ fun VirtualMicScreen(
             VirtualMicEngine.Target.entries.forEach { t ->
                 val on = injectTargets.contains(t)
                 TextButton(
+                    // 【v0.4.14a / P1-F】把冲突面写进标签，让用户点之前就知道代价。
+                    // MIC 那一类默认不勾，是因为它同时被微信语音/系统录音机使用，
+                    // 覆盖它等于接管这些 App 的麦克风数据源。
                     text = (if (on) "✓ " else "   ") + t.label,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
@@ -347,7 +350,12 @@ fun VirtualMicScreen(
                 )
             }
             TextButton(
-                text = "全部启用",
+                text = "默认组合（不含普通麦克风）",
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { vm.setInjectTargets(VirtualMicEngine.DEFAULT_TARGETS.toSet()) },
+            )
+            TextButton(
+                text = "全部启用（含普通麦克风，冲突面最大）",
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { vm.setInjectTargets(VirtualMicEngine.Target.entries.toSet()) },
             )

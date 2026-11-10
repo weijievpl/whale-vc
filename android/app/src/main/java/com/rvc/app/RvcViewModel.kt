@@ -937,8 +937,15 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     // 虚拟声卡 / 注入通道
     // ============================================================
 
-    /** 全部可覆盖的录音源。少开一类 = 那一类 App 读不到注入。 */
-    private val ALL_TARGETS = VirtualMicEngine.Target.entries.toList()
+    /**
+     * 「空选择」时的兜底集合。
+     *
+     * 【v0.4.14a / P1-F】不能退回"全开"—— 那会把 MIC 又带回来，
+     * 用户明明取消勾选 MIC，一旦注入目标集合为空却被兜底成全开，
+     * 等于静默地把最冲突的那一类源重新覆盖上。兜底只给默认开启的几类。
+     */
+    private val FALLBACK_TARGETS: List<VirtualMicEngine.Target> =
+        VirtualMicEngine.DEFAULT_TARGETS
 
     private val _captureSourceName = MutableStateFlow(
         core.prefs.getString("vm_capture_name", "原始麦克风（默认路由）") ?: "原始麦克风（默认路由）"
@@ -949,11 +956,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     val captureDeviceId: StateFlow<Int> = _captureDeviceId.asStateFlow()
 
     private val _injectTargets = MutableStateFlow(
-        // 默认全开：7 类录音源全覆盖，避免「微信听得到、录音机听不到」。
-        // CAPTURE_PRESET 必须与目标 App 的 AudioSource 严格一致，
-        // 少开一类就等于那一类应用读不到注入。
+        // 【v0.4.14a / P1-F】默认只覆盖非 MIC 源，见 Target.defaultOn 的说明。
+        //   MIC(1) 冲突面最大（微信语音/系统录音机都用它），默认不动。
+        //   CAPTURE_PRESET 必须与目标 App 的 AudioSource 严格一致，
+        //   少开一类就等于那一类应用读不到注入 —— 所以默认值的选择是
+        //   「冲突面」与「覆盖面」之间的权衡，而不是"越多越好"。
+        //   用户若需要覆盖 MIC，在声卡页手动勾选，会写进 prefs 持久化。
         (core.prefs.getStringSet("vm_inject_targets", null)
-            ?: ALL_TARGETS.map { it.name }.toSet())
+            ?: VirtualMicEngine.DEFAULT_TARGETS.map { it.name }.toSet())
             .mapNotNull { n -> VirtualMicEngine.Target.entries.firstOrNull { it.name == n } }
             .toSet()
     )
@@ -1116,7 +1126,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      */
     private fun openInjectAsync() {
         val ctx = getApplication<Application>()
-        val targets = _injectTargets.value.ifEmpty { ALL_TARGETS.toSet() }
+        val targets = _injectTargets.value.ifEmpty { FALLBACK_TARGETS.toSet() }
         val req = injectReqSeq.next()
         VirtualMicEngine.startHelper(ctx, targets.toList()) { ok, err, cancelled ->
             // 被更新请求取代：只允许"复位建立中"，绝不覆盖新请求的提示语与运行态。

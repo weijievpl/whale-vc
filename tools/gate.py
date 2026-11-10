@@ -1111,6 +1111,72 @@ def l3_invariants():
          "按需注入有用户开关",
          "用户必须能选择「常驻（省事）」还是「按需（不打扰别人）」")
 
+    # Q. 【v0.4.14a / P1-F】默认不得覆盖 MIC(1) 源，兜底路径也不许偷偷放回去
+    #
+    # 背景（真机取证 11:31:27）：
+    #   registerAudioPolicy ... Mix:0..5-Typ:r-Rul:2
+    #   6 条 CAPTURE_PRESET mix 里包含 preset=1(MIC)。
+    #   MIC 是最主流的一类录音源（微信语音/系统录音机都用它），
+    #   默认覆盖它 = 默认接管这些 App 的麦克风数据源，冲突面最大。
+    #
+    # 查的是「代码里还有没有写死的全开默认值」—— 光靠 UI 标签约束不住，
+    # 因为兜底分支（空集合、presetList 空列表）会静默把 MIC 加回去，
+    # 用户在界面上根本看不出来。
+    vme = read(os.path.join(SRC, "VirtualMicEngine.kt"))
+    must('MIC(1,' in vme and "defaultOn: Boolean" in vme,
+         "Target 带 defaultOn 开关",
+         "没有这个字段就没法区分「默认覆盖」和「可选覆盖」")
+    must(re.search(r"MIC\(1,[^)]*false\)", vme) is not None,
+         "MIC(1) 默认不覆盖（defaultOn=false）",
+         "MIC 同时被微信语音和系统录音机使用，默认覆盖它冲突面最大")
+    must('"1,6,7,9,5,10"' not in vme,
+         "presetList 没有硬编码全开字面量",
+         "空列表兜底成 1,6,7,9,5,10 会把 MIC 静默加回来，UI 上看不出来")
+
+    # 注意：下面几条必须检查「兜底表达式本身」，不能只查名字在不在。
+    # 反向验证抓出过真实漏检：只要 "DEFAULT_TARGETS" 这个名字还出现在文件里，
+    # 就算把 ifEmpty { DEFAULT_TARGETS } 改成 ifEmpty { Target.entries } 也照样通过
+    # —— 那种检查等于没查。
+
+    # presetList 的兜底必须落到 DEFAULT_TARGETS，不能是 Target.entries 全量
+    pl = re.search(r"private fun presetList\([^)]*\)[^{]*\{(.*?)\n    \}",
+                   vme, re.S)
+    pl_body = pl.group(1) if pl else ""
+    must("DEFAULT_TARGETS" in pl_body,
+         "presetList 空列表兜底用 DEFAULT_TARGETS",
+         "presetList 是传给 root helper 的最终 preset 串；"
+         "兜底退回全量就等于把 MIC 重新覆盖上，且 UI 完全看不出来")
+    must("Target.entries" not in pl_body,
+         "presetList 兜底不得退回 Target.entries（全量）",
+         "Target.entries 含 MIC(1)；用户清空勾选时会被静默加回来")
+
+    # RvcViewModel 的空集合兜底必须落到 FALLBACK_TARGETS，不能是 Target.entries
+    #
+    # 必须锚定到「注入目标」那一行。整个文件里有多个 ifEmpty（soc/uid 等），
+    # 取第一个会拿到 RoleManager.effectiveSoc().ifEmpty { null } —— 检查错对象，
+    # 于是真正的兜底改了也不会报（反向验证抓出过这个假通过）。
+    fb = re.search(r"_injectTargets\.value\.ifEmpty\s*\{([^}]*)\}", vm)
+    fb_body = fb.group(1) if fb else ""
+    must(bool(fb_body),
+         "注入目标集合存在 ifEmpty 兜底分支",
+         "找不到 _injectTargets.value.ifEmpty 说明兜底逻辑被挪走或改名，"
+         "本项检查失锚，需要同步更新 gate")
+    must("FALLBACK_TARGETS" in fb_body,
+         "注入目标的空集合兜底用 FALLBACK_TARGETS",
+         "ifEmpty 退回全量会在用户清空勾选时把 MIC 重新覆盖上")
+    must("Target.entries" not in fb_body,
+         "注入目标兜底不得退回 Target.entries（全量）",
+         "Target.entries 含 MIC(1)；用户清空勾选时会被静默加回来")
+    must("ALL_TARGETS" not in vm,
+         "不存在「全量兜底」的诱惑性常量",
+         "留着 ALL_TARGETS 会让后续改动很容易又退回全开")
+
+    # FALLBACK_TARGETS 必须真的等于 DEFAULT_TARGETS，而不是各自维护一份
+    must(re.search(r"FALLBACK_TARGETS[^=]*=\s*\n?\s*VirtualMicEngine\.DEFAULT_TARGETS", vm)
+         is not None,
+         "FALLBACK_TARGETS 直接引用 DEFAULT_TARGETS",
+         "两处各写一份集合，改一处漏一处就会不一致")
+
     # P. 【v0.4.13a / P0-04】init 块不得引用「声明在它之后」的属性
     #
     # 真机事故（v0.4.12a 打开即闪退）：

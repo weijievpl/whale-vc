@@ -43,15 +43,40 @@ import java.lang.reflect.Method
  */
 object VirtualMicEngine {
 
-    /** 目标 App 常见的录音源。 */
-    enum class Target(val preset: Int, val label: String) {
-        MIC(1, "普通麦克风"),
-        VOICE_RECOGNITION(6, "语音识别（微信/QQ/多数游戏）"),
-        VOICE_COMMUNICATION(7, "语音通话（电话/会议）"),
-        UNPROCESSED(9, "原始未处理"),
-        CAMCORDER(5, "摄像"),
-        VOICE_PERFORMANCE(10, "演出录音"),
+    /**
+     * 目标 App 常见的录音源。
+     *
+     * 【v0.4.14a / P1-F】`defaultOn` 决定「默认要不要覆盖这一类源」。
+     *
+     * 为什么 MIC(1) 默认关掉（这是路线 B 的核心）：
+     *   CAPTURE_PRESET=1 的语义是「哪一类 AudioRecord 能收到注入」，它覆盖的是
+     *   AudioSource.MIC —— 而 MIC 是最"主流"的一类：微信语音、系统录音机、
+     *   大部分第三方录音应用都用它。
+     *
+     *   一旦注册了 preset=1 的 mix，这些 App 的 MIC 采集就全部被我们接管。
+     *   表现就是用户在别的 App 里看到「麦克风被占用」，而我们自己的引擎
+     *   同时也在持有真实麦克风（AppAudioPreview 用 VOICE_RECOGNITION 采集）。
+     *
+     *   真机证据（本机 dumpsys audio，11:31:27）：
+     *     registerAudioPolicy ... Mix:0..5-Typ:r-Rul:2   ← 6 条 CAPTURE_PRESET
+     *   其中包含 preset=1。
+     *
+     *   注意：**这不是说 6 条 mix 会阻塞别人拿 MIC**（早前实测搜狗录音
+     *   `not silenced`，已自我推翻）。真正的问题是「覆盖范围」而不是「独占」：
+     *   我们抢的是数据源，不是硬件。默认不覆盖 MIC，等于默认不动最主流的
+     *   那一类 App，把影响面压到最小；需要时用户可以在界面勾回来。
+     */
+    enum class Target(val preset: Int, val label: String, val defaultOn: Boolean) {
+        MIC(1, "普通麦克风（微信语音/录音机，冲突面最大）", false),
+        VOICE_RECOGNITION(6, "语音识别（多数游戏/语音助手）", true),
+        VOICE_COMMUNICATION(7, "语音通话（电话/会议）", true),
+        UNPROCESSED(9, "原始未处理", true),
+        CAMCORDER(5, "摄像", true),
+        VOICE_PERFORMANCE(10, "演出录音", true),
     }
+
+    /** 默认覆盖的目标集合（MIC 除外）。 */
+    val DEFAULT_TARGETS: List<Target> = Target.entries.filter { it.defaultOn }
 
     private const val RULE_MATCH_CAPTURE_PRESET = 0x2
     private const val ROUTE_FLAG_LOOP_BACK = 0x2
@@ -291,8 +316,17 @@ object VirtualMicEngine {
         return null
     }
 
-    private fun presetList(targets: List<Target>): String =
-        targets.joinToString(",") { it.preset.toString() }.ifEmpty { "1,6,7,9,5,10" }
+    /**
+     * 生成传给 helper 的 preset 列表。
+     *
+     * 【v0.4.14a / P1-F】兜底值不能再是 `1,6,7,9,5,10` —— 那是"全开"，
+     * 包含 preset=1(MIC)。空列表走兜底时会静默把 MIC 重新覆盖上。
+     * 正确做法是退回 [DEFAULT_TARGETS]（不含 MIC）。
+     */
+    private fun presetList(targets: List<Target>): String {
+        val effective = targets.ifEmpty { DEFAULT_TARGETS }
+        return effective.joinToString(",") { it.preset.toString() }
+    }
 
     // ============ 【v0.4.3 / P0-02】统一 Root Shell 执行入口 ============
     //
