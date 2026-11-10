@@ -385,65 +385,67 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     fun isSuspendedByBackground(): Boolean = suspendedByBackground
 
-    /** Activity.onStop 回调：让出麦克风。 */
+    /** Activity.onStop 回调。
+     *
+     * ============ 【v0.4.11a / P1-D】重写：不再切后台就自杀 ============
+     *
+     * 历史：v0.4.1 为了让出麦克风，在这里把引擎 + 注入 + 前台服务**全部停掉**
+     * （见下方旧注释）。它确实解决了「录音机撞上麦克风占用」，但代价是
+     * 这个 App 的核心场景直接作废 —— 变声是为了在微信/游戏里说话，
+     * 而那些场景**必然要求 App 在后台继续工作**。
+     *
+     * 真机证据（2026-11-10 07:54，v0.4.10a）：
+     *   AppOps: RECORD_AUDIO: foreground      ← 只允许前台录音
+     *   topResumedActivity: com.ss.android.ugc.aweme
+     *   dumpsys activity services com.rvc.app → 空（前台服务没在跑）
+     *   rvc_py.log: ①read n=960 rms=0.00000 pk=0.00000   ← 系统给静音
+     * 于是静音门每块都判"没说话" → 返回 np.zeros → UI 报「5 秒无输出」。
+     * 用户听到的是"喂喂喂它听不见"。
+     *
+     * 正确的取舍：
+     *   · 变声正在跑（引擎或注入开着）→ 切后台时**保持前台服务**，
+     *     并声明 FOREGROUND_SERVICE_TYPE_MICROPHONE。
+     *     Android 因此把本进程视为"正在录音的活跃进程"，
+     *     AppOps 从 foreground 升级为前台录音身份，AudioRecord 不再被静音。
+     *   · 变声没在跑 → 什么都不做（本来就没占麦克风）。
+     *   · 用户主动"停止变声" → setHalActive(false) 那条路径**仍然**会停服务，
+     *     "让出麦克风"的诉求在那里满足，不再靠 onStop 兜底。
+     *
+     * 这样两个需求不再冲突：想用录音机就点停止（服务立刻撤掉），
+     * 想在微信里用就保持开启（服务常驻，麦克风权限保住）。
+     */
     fun setSuspendedByBackground(suspend: Boolean) {
         if (suspend == suspendedByBackground) return
         if (!suspend) return
-        // ============ 【v0.4.1 重写：彻底解决"麦克风使用中无法录音"】 ============
-        //
-        // 用户反复报的症状：
-        //   「依旧麦克风使用中，无法录音」—— 打开系统录音机就直接被拒。
-        //
-        // 之前几版的修法都是"退到后台时释放"，但一直没生效。真机证据（21:26）：
-        //   dumpsys audio → "Recording activity" 里**没有** com.rvc.app
-        //   dumpsys appops → RECORD_AUDIO (allow) Access: [top-s] duration=+2s
-        //   rvc_status.json → halActive:true engineRunning:true
-        // 即：音频层已经不在录了，但 App 仍认为自己在跑，而且**切回前台就立刻重新开麦**
-        // （rvc_debug.log 里能看到 21:26:29 onStop → 21:26:42 onStart → 立刻"正在加载引擎"）。
-        // 用户只要在这个 App 停留过，麦克风就时不时被它重新抓住 → 录音机永远撞上。
-        //
-        // 所以真正的修法不是"后台释放"，而是**改变持有策略**：
-        //   ① 变声没有真的在产出（引擎没跑 / 注入没开）时，一律不持有麦克风。
-        //   ② 一旦退到后台，就停掉引擎（不是只 ReadingRecord 释放），
-        //      否则 onStart 回来又会把它拉起，形成"时不时抢麦克风"。
-        //   ③ 不自动恢复 —— 回到前台只给提示，让用户自己点。
-        //      "App 自己做主"正是这个软件让人感觉不对劲的根源。
         val injectOn = VirtualMicEngine.isRunning()
         val engineOn = AppAudioPreview.isRunning()
         if (!engineOn && !injectOn) {
+            // 没在跑 → 本来就不占麦克风，任何额外动作都是多余
             suspendedByBackground = false
             return
         }
         suspendedByBackground = true
-        viewModelScope.launch {
-            // ① 先停注入（它会把目标 App 的麦克风替换成我们的通道）
-            if (injectOn) {
-                runCatching { setInjectRunning(false) }
-            }
-            // ② 再停引擎 —— 引擎一停 AudioRecord 就 release，麦克风真正还回去
-            withContext(Dispatchers.IO) { AppAudioPreview.stop() }
-            _halActive.value = false
-            // ③ 前台服务必须一起停：
-            //    foregroundServiceType=microphone 会让系统认为本 App 一直在录音，
-            //    即使 AudioRecord 已经 release，录音机仍可能被拒。
-            runCatching { RvcAudioService.stop(getApplication()) }
-            _notice.value = "已切到后台：变声已暂停，麦克风已还给其他应用。回到本页手动开启即可。"
-            debugLog("[lifecycle] onStop → 停引擎+停注入+停前台服务（麦克风完全释放）")
-        }
+        // 【P1-D】保持前台服务常驻 —— 这是后台仍能录音的唯一保障。
+        // 引擎与注入都不停：用户就是为了在别的 App 里说话才开的变声。
+        runCatching { RvcAudioService.start(getApplication()) }
+        _notice.value = "已切到后台：变声继续运行（前台服务常驻，麦克风权限保持）"
+        debugLog("[lifecycle] onStop → 保持引擎+注入+前台服务（后台续跑）" +
+            " engineOn=$engineOn injectOn=$injectOn")
     }
 
-    /** Activity.onStart 回调：恢复变声。 */
+    /** Activity.onStart 回调。 */
     fun resumeFromBackground() {
         if (!suspendedByBackground) return
         suspendedByBackground = false
-        // 【v0.4.1】不再自动恢复变声。
-        // 旧实现回到前台就 setHalActive(true)，结果是：
-        //   用户在录音机里 → 切回本 App 看一眼 → 再切回录音机 → 麦克风已被抢
-        //   → 录音机报"麦克风使用中无法录音"。
-        // 自动恢复是"App 自己做主"，正是用户说的"哪哪不对"的来源。
-        // 现在只提示，由用户点按钮决定。
-        _notice.value = "已回到前台。变声已暂停（切后台时会自动让出麦克风），需要时请手动开启。"
-        debugLog("[lifecycle] onStart → 不自动恢复变声（等用户手动开启）")
+        // 【P1-D】后台期间引擎是持续跑的，回前台不需要"恢复"，只需要把状态对齐。
+        // 这里绝不能重新 start()：那会重建 Python 会话 / 重新 create 模型，
+        // 造成"回到 App 就卡一下"的观感。
+        if (AppAudioPreview.isRunning() || VirtualMicEngine.isRunning()) {
+            _notice.value = "已回到前台：变声一直在运行"
+        } else {
+            _notice.value = "已回到前台。需要变声时请手动开启。"
+        }
+        debugLog("[lifecycle] onStart → 不重建引擎（后台未中断）")
     }
 
     /** App 内麦克风试听开关。只使用应用权限与私有文件，不要求 root/HAL。 */

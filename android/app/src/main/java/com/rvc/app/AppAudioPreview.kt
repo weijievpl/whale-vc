@@ -506,6 +506,18 @@ object AppAudioPreview {
                         val r = kotlin.math.sqrt(s / n)
                         clipAccum += clipped; clipTotal += n
                         // ---- 输入失效熔断 ----
+                        // 【P1-D】把"前台/后台"这个决定性因素纳入判定。
+                        // 真机证据（2026-11-10 07:54）：AppOps 把 RECORD_AUDIO 限制为
+                        // foreground，App 一退到后台，系统直接给 AudioRecord 返回静音，
+                        // 读到 rms=0.00000。此时如果笼统报"采集端被占用或没权限"，
+                        // 用户会去反复检查权限，而真正原因是"切后台了"。
+                        val fg = runCatching {
+                            val ai = context.applicationInfo
+                            (context.getSystemService(android.content.Context.ACTIVITY_SERVICE)
+                                as android.app.ActivityManager)
+                                .runningAppProcesses?.firstOrNull { it.pid == android.os.Process.myPid() }
+                                ?.importance == android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+                        }.getOrDefault(false)
                         if (pk < 1e-4) {
                             silentBlocks++
                         } else {
@@ -518,15 +530,22 @@ object AppAudioPreview {
                             runCatching {
                                 core.logToPy(
                                     "[input-dead] 连续 ${silentBlocks} 个块麦克风全零" +
-                                        "（pk<1e-4），判定采集端已被接管/无权限，" +
-                                        "自动关闭注入以免对方听静音"
+                                        "（pk<1e-4）foreground=$fg，" +
+                                        "判定采集端已被接管/无权限/后台静音"
                                 )
                             }
                             runCatching { VirtualMicEngine.release(context) }
                             onStatus(
-                                "麦克风连续 5 秒读到全零 —— 采集端被占用或没权限，" +
-                                    "已自动关闭注入并恢复原始麦克风。" +
-                                    "请确认没有别的 App 正在录音，然后重试。"
+                                if (fg) {
+                                    // 前台还全零 → 才是真正的"被别的 App 占用 / 无权限"
+                                    "麦克风连续 5 秒读到全零 —— 采集端被其他应用占用或权限被拒，" +
+                                        "已自动关闭注入并恢复原始麦克风。请确认没有别的 App 正在录音。"
+                                } else {
+                                    // 后台全零 → 系统限制，不是故障。说清楚，别让用户去查权限。
+                                    "已切到后台：系统把本应用的录音限制为「仅前台」，" +
+                                        "读到的是静音，因此自动关闭了注入。" +
+                                        "需要在使用微信/游戏时变声，请保持前台服务开启后再试。"
+                                }
                             )
                         }
                         if (dbgCount < 4 || (dbgCount % 50 == 0)) {

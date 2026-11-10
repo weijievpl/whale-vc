@@ -130,6 +130,9 @@ object VirtualMic {
             supported = true,
             registered = inProc,
             detail = when {
+                // 【P1-D】-1 = helper 还没报告轨数。绝不能写成 "0 条"：
+                // 用户看到 0 会以为注入根本没建立，而 AudioPolicy 其实已经注册成功。
+                inProc && trackCount < 0 -> "已注册（注入轨数待 helper 回报）$sysNote"
                 inProc -> "已注册 $trackCount 条注入轨$sysNote"
                 err != null -> "注册失败：$err"
                 else -> "未开启（在下方开关启用）"

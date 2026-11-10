@@ -301,18 +301,40 @@ def l3_invariants():
          "自检 subprocess 有超时兜底",
          "su 在部分 ROM 会卡住不返回，无超时的 readText() 会永久挂住调用线程")
 
-    # J. 后台必须让路（不能因为"注入了"就继续持有麦克风）
+    # J. 后台行为 —— 【v0.4.11a / P1-D 重写】
+    #
+    #    历史约束（v0.4.1）：后台必须停引擎+停前台服务，否则录音机撞上麦克风占用。
+    #    但它把核心场景作废了：变声就是为了在微信/游戏里说话，而那些场景
+    #    必然要求 App 在后台继续工作。
+    #
+    #    真机证据（2026-11-10 07:54，v0.4.10a）：
+    #      AppOps: RECORD_AUDIO: foreground
+    #      切后台后 ①read rms=0.00000 → 系统给静音
+    #      → 静音门全判"没说话" → 引擎输出 np.zeros → UI 报「5 秒无输出」
+    #      → 用户以为模型坏了，实际是录音权限被降级
+    #
+    #    新策略：后台续跑（保前台服务 = 保录音身份）；
+    #            "让出麦克风"由用户主动『停止变声』满足，不再靠 onStop 兜底。
+    #    因此这里的不变量方向反转，但**保留'必须能释放'这条底线**。
     act = read(os.path.join(SRC, "RvcComposeActivity.kt"))
-    must("if (!VirtualMicEngine.isRunning()) {\n            vm.setSuspendedByBackground(true)" not in act,
-         "onStop 无条件让出麦克风",
-         "旧写法『注入了就不挂起』= 切到录音机时麦克风仍被本 App 持有 → "
-         "系统报『麦克风使用中无法录音』")
-    must("RvcAudioService.stop(getApplication())" in vmkt,
-         "后台挂起时停前台服务",
-         "foregroundServiceType=microphone 会让系统一直认为本 App 在录音")
-    must("不再自动恢复" in vmkt or "不自动恢复" in vmkt,
-         "回前台不自动恢复变声",
-         "自动恢复会导致『看一眼就抢走麦克风』，用户感知就是 App 自己做主")
+    must("setSuspendedByBackground(true)" in act,
+         "onStop 仍然通知 ViewModel（生命周期事件不能丢）",
+         "丢了 onStop 就没有任何「切后台」的感知点，后续策略无从落地")
+    # 底线：用户停止变声时必须真的停服务、真的还麦克风（这条永远不能删）
+    vm_stop = vm.split("fun setHalActive", 1)[-1].split("fun canStopVoiceNow", 1)[0]
+    must("RvcAudioService.stop(getApplication())" in vm_stop,
+         "用户停止变声时停前台服务（让出麦克风的唯一出口）",
+         "P1-D 之后 onStop 不再兜底释放，如果这里也漏，"
+         "foregroundServiceType=microphone 会让系统一直认为本 App 在录音，"
+         "录音机永远撞上『麦克风使用中』")
+    must("AppAudioPreview.stop()" in vm_stop,
+         "用户停止变声时停引擎",
+         "同上：这是麦克风真正被 release 的地方")
+    must("切换到后台后仍保持变声" in vmkt or "保持前台服务" in vmkt,
+         "切后台保持前台服务（后台续跑）",
+         "没有前台服务时 AppOps 只给 foreground 录音权限，"
+         "AudioRecord 读到全静音 —— 这一条正是上一版用户报"
+         "『开启变声了一直喂喂喂它听不见』的根因")
 
     # K. 注入状态必须有看门狗（不能只靠用户操作刷新）
     must("startInjectWatchdog" in vmkt,
@@ -959,6 +981,56 @@ def l3_invariants():
     must("invalidateAll" in vm or "incrementAndGet()" in vm.split("fun setInjectRunning", 1)[-1],
          "关闭通道时作废在途请求",
          "否则关闭瞬间正在跑的建立请求晚一步回调，会把通道重新标成已开启")
+
+    # O. 【v0.4.11a / P1-D】后台续跑 + 假状态清零
+    #    历史反复：v0.4.1 为"让出麦克风"在 onStop 里把引擎+注入+前台服务全停掉，
+    #    结果核心场景（微信里说话）直接作废。真机证据（2026-11-10 07:54）：
+    #      AppOps: RECORD_AUDIO: foreground
+    #      切后台后 ①read rms=0.00000 → 系统给静音 → 静音门全判"没说话"
+    #      → 引擎输出 np.zeros → UI 报「5 秒无输出」→ 用户以为模型坏了
+    vm_bg = vm.split("fun setSuspendedByBackground", 1)[-1].split("fun resumeFromBackground", 1)[0]
+    vm_bg_code = "\n".join(
+        ln for ln in vm_bg.splitlines()
+        if not ln.lstrip().startswith(("//", "*", "/*")))
+    must("RvcAudioService.start" in vm_bg_code,
+         "切后台时启动/保持前台服务",
+         "没有前台服务时 AppOps 只给 foreground 录音权限，"
+         "AudioRecord 读到的全是静音 —— 用户在微信里说话对方什么都听不到")
+    must("AppAudioPreview.stop()" not in vm_bg_code,
+         "切后台不得停引擎",
+         "变声的存在意义就是在别的 App 里说话；后台停引擎等于把核心功能作废")
+    must("setInjectRunning(false)" not in vm_bg_code,
+         "切后台不得关注入通道",
+         "同上：注入是给目标 App 供声的通路，后台关掉就没声音了")
+
+    # helper 的轨数必须真的解析，不能拿一个恒为 0 的本地字段糊弄 UI
+    must("trackCountReported" in vme,
+         "解析 helper 回报的真实注入轨数",
+         "Kotlin 侧 tracks 字段从不赋值，恒为 0；"
+         "UI 显示「已注册 0 条注入轨」会让用户误判注入没建立")
+    must("tracks=(\\\\d+)" in vme or "tracks=(\\d+)" in vme,
+         "status 里的 tracks=N 被正则提取",
+         "helper 的 status 一直是 READY tracks=%d port=%d，Kotlin 从未解析")
+    must("trackCountReported = -1" in vme,
+         "helper 释放时轨数失效",
+         "不重置会让 UI 沿用上一轮的数字，而实际一条都没有")
+
+    # 后台静音必须与"被占用/无权限"分开报，否则用户会去查错的方向
+    ap_code = _strip_doc(ap)
+    must("IMPORTANCE_FOREGROUND" in ap_code,
+         "输入熔断区分前台/后台",
+         "后台被系统静音与前台被占用是两种完全不同的处置方式，"
+         "混报会让用户反复检查权限却永远修不好")
+    # 光有 IMPORTANCE_FOREGROUND 不够 —— 假bug 只要把结果硬编码成 true 就能骗过。
+    # 必须验证 fg 真的**参与分支**：既要有 fg 的真分支，也要有 else 分支。
+    must(re.search(r"if\s*\(\s*fg\s*\)", ap_code) is not None
+         and re.search(r"if\s*\(\s*fg\s*\)[\s\S]{0,400}?else", ap_code) is not None,
+         "前台/后台走不同的提示分支",
+         "只算出 fg 却不用它分支（或硬编码 fg=true），"
+         "用户切后台时仍会看到『被其他 App 占用』的错误归因")
+    must("仅前台" in ap,
+         "后台静音给出明确的系统限制说明",
+         "文案要直指「系统把录音限制为仅前台」，不能让用户以为模型坏了")
 
     if fails:
         raise Fail("L3 (%d 项)" % len(fails))

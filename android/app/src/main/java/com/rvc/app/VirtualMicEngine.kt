@@ -91,8 +91,24 @@ object VirtualMicEngine {
         }
     }
 
-    /** 当前已创建的注入轨数量（= 生效的录音源类别数）。 */
-    fun trackCount(): Int = tracks.size
+    /**
+     * 当前已创建的注入轨数量（= 生效的录音源类别数）。
+     *
+     * 【v0.4.11a / P1-D】必须区分两个来源：
+     *   · `tracks`（Kotlin 侧）—— 本文件从不给它赋值，永远 0。
+     *     真正建轨的是 helper 进程里的 createAudioTrackSource。
+     *   · `trackCountReported` —— helper 在 status 里写的真实数字。
+     *
+     * 旧实现直接返回 `tracks.size`，于是 UI 恒显示「已注册 0 条注入轨」，
+     * 用户据此判断"注入没建立"，可 AudioPolicy 明明已经注册成功
+     * （dumpsys audio 里有 6 个 Mix）。这个假数字比不显示更糟。
+     *
+     * @return helper 报告的真实轨数；尚未报告时为 -1（UI 应显示"未知"而非 0）
+     */
+    fun trackCount(): Int = if (trackCountReported >= 0) trackCountReported else tracks.size
+
+    /** helper 在 status 里报告的注入轨数。-1 = 还没有报告过。 */
+    @Volatile private var trackCountReported: Int = -1
 
     // ============ Root helper 注入通道（v16）============
     // 【v15 三个 bug 的修正，全部真机取证过】
@@ -614,7 +630,18 @@ object VirtualMicEngine {
                     val m = Regex("port=(\\d+)").find(txt)
                         ?: Regex("listening[^:]*:(\\d+)").find(txt)
                     val p2 = m?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
-                    if (p2 > 0) { port = p2; ready = true; break }
+                    if (p2 > 0) {
+                        port = p2
+                        ready = true
+                        // 【v0.4.11a / P1-D】顺手把 helper 真实建成的注入轨数记下来。
+                        // helper 的 status 里一直有 "tracks=N"（dex 里的
+                        // "READY tracks=%d port=%d" 格式），但 Kotlin 侧从来没解析过，
+                        // 导致 UI 恒显示「已注册 0 条注入轨」—— 用户看到这个数字
+                        // 会以为注入根本没建立，而实际上 AudioPolicy 已经注册成功。
+                        trackCountReported = Regex("tracks=(\\d+)")
+                            .find(txt)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: -1
+                        break
+                    }
                     if (txt.contains("phase=ERROR")) throw IllegalStateException(txt.trim())
                     Thread.sleep(250)
                 }
@@ -819,6 +846,10 @@ object VirtualMicEngine {
     private fun cleanupDetached(gen: Int, reason: String = "") {
         // 从这里开始才是"当前会话独占"的清理区。
         registered = false
+        // 【P1-D】helper 一死，它报告的轨数就失效了。
+        // 不重置的话，UI 会拿着上一轮的 "N 条注入轨" 继续显示，
+        // 而实际一条都没有 —— 又是一个"假状态"。
+        trackCountReported = -1
         runCatching { sinkStream?.close() }
         sinkStream = null
         if (helperDir.isNotEmpty()) {
