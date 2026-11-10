@@ -98,9 +98,13 @@ object AutoProbe {
                 emit("!! 生产引擎正在运行，本次诊断整笔跳过（不触碰 Python 全局）")
                 return sb.toString()
             }
+            // revoked：租约在事务中途被生产会话夺走（P1-A2 的持锁后复核会拦下）。
+            // 一旦置位，本事务必须立刻停手 —— 此时 Python 全局已归生产所有，
+            // 任何残留的 push/reset 都会把它的 _ROLE 清掉（就是"变声突然没声"）。
+            var revoked = false
             try {
                 lease.py { core.pyOnnxCreate(useQnn = true, pitch = 0f, rmsMix = 0.75f) }
-                emit("引擎: " + lease.py { core.pyOnnxInfo() })
+                lease.py { core.pyOnnxInfo() }?.let { emit("引擎: " + it) }
 
                 val inRate = 48000
                 val outRate = 40000
@@ -172,7 +176,15 @@ object AutoProbe {
                 val t0 = System.currentTimeMillis()
                 while (System.currentTimeMillis() - t0 < 6000) {
                     val bytes = queue.poll(200, java.util.concurrent.TimeUnit.MILLISECONDS) ?: continue
+                    // 【P1-A2】lease.py 现在会复核租约与 ownerSession，失效时返回 null
+                    // （= 一个字节都没执行）。此时必须立刻中止整笔诊断，
+                    // 绝不能拿 null 继续跑 —— 那意味着生产已经接管 Python 全局。
                     val out = lease.py { core.pyOnnxPush(bytes) }
+                    if (out == null) {
+                        revoked = true
+                        emit("!! 诊断租约已失效（生产会话已接管 Python 全局），本次诊断中止")
+                        break
+                    }
                     if (out.isNotEmpty()) {
                         val s = FloatArray(out.size / 4)
                         java.nio.ByteBuffer.wrap(out).order(java.nio.ByteOrder.LITTLE_ENDIAN)
@@ -200,8 +212,11 @@ object AutoProbe {
                     .format((outSamples / 40000.0) / kotlin.math.max(1e-6, inSamples / 48000.0)))
                 emit("实时比 %.2f（<1 表示跟不上）"
                     .format((outSamples / 40000.0) / dur))
-                emit(lease.py { core.pyOnnxInfo() })
-                lease.py { core.pyOnnxReset() }
+                // 租约若已失效，绝不能再 reset —— 那会把生产会话的 _ROLE 清成 None
+                if (!revoked) {
+                    lease.py { core.pyOnnxInfo() }?.let { emit(it) }
+                    lease.py { core.pyOnnxReset() }
+                }
             } finally {
                 // 必须无条件释放：即使中途抛异常，也不能让 diagActive 永久为 true
                 // （否则以后每次诊断都被自己挡住，生产 start 也永远等不到干净状态）
@@ -248,11 +263,13 @@ object AutoProbe {
                 emit("!! 生产引擎正在运行，本次诊断整笔跳过（不触碰 Python 全局）")
                 return sb.toString()
             }
+            var revoked = false
             try {
                 val t0 = System.currentTimeMillis()
                 lease.py { core.pyOnnxCreate(useQnn = true, pitch = 0f, rmsMix = 0.75f) }
+                val inf0 = lease.py { core.pyOnnxInfo() } ?: ""
                 emit("create %.2fs  %s".format(
-                    (System.currentTimeMillis() - t0) / 1000.0, lease.py { core.pyOnnxInfo() }))
+                    (System.currentTimeMillis() - t0) / 1000.0, inf0))
 
                 // 合成 0.7s 48k 正弦（440Hz）+ 噪声，模拟人声能量
                 val n = 48000 * 7 / 10
@@ -267,28 +284,43 @@ object AutoProbe {
 
                 // 推 2 次 0.7s（第一次可能只缓存不足一块）
                 val t1 = System.currentTimeMillis()
-                var out = lease.py { core.pyOnnxPush(bytes) }
-                out = lease.py { core.pyOnnxPush(bytes) }
-                val ms = System.currentTimeMillis() - t1
-                emit("push 2×0.7s -> ${out.size} bytes 耗时 ${ms}ms")
-
-                if (out.size >= 4) {
-                    val fb = java.nio.ByteBuffer.wrap(out)
-                        .order(java.nio.ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
-                    var peak = 0f
-                    var sum = 0.0
-                    while (fb.hasRemaining()) {
-                        val v = fb.get()
-                        if (kotlin.math.abs(v) > peak) peak = kotlin.math.abs(v)
-                        sum += v.toDouble() * v
-                    }
-                    val rms = kotlin.math.sqrt(sum / (out.size / 4))
-                    emit("输出 峰值=%.4f RMS=%.4f".format(peak, rms))
+                // 【P1-A2】每次 push 都可能因租约被夺而返回 null —— 必须立刻中止，
+                // 否则拿 null 当 ByteArray 用，或继续 reset 清掉生产的 _ROLE。
+                var out: ByteArray? = lease.py { core.pyOnnxPush(bytes) }
+                if (out == null) {
+                    revoked = true
+                    emit("!! 诊断租约已失效（生产会话已接管 Python 全局），本次诊断中止")
                 } else {
-                    emit("!! 输出为空（块不足 0.64s 属正常，多推几次）")
+                    out = lease.py { core.pyOnnxPush(bytes) }
+                    if (out == null) {
+                        revoked = true
+                        emit("!! 诊断租约已失效（生产会话已接管 Python 全局），本次诊断中止")
+                    }
                 }
-                emit(lease.py { core.pyOnnxInfo() })
-                lease.py { core.pyOnnxReset() }
+                val ms = System.currentTimeMillis() - t1
+                val res = out
+                if (!revoked && res != null) {
+                    emit("push 2×0.7s -> ${res.size} bytes 耗时 ${ms}ms")
+                    if (res.size >= 4) {
+                        val fb = java.nio.ByteBuffer.wrap(res)
+                            .order(java.nio.ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
+                        var peak = 0f
+                        var sum = 0.0
+                        while (fb.hasRemaining()) {
+                            val v = fb.get()
+                            if (kotlin.math.abs(v) > peak) peak = kotlin.math.abs(v)
+                            sum += v.toDouble() * v
+                        }
+                        val rms = kotlin.math.sqrt(sum / (res.size / 4))
+                        emit("输出 峰值=%.4f RMS=%.4f".format(peak, rms))
+                    } else {
+                        emit("!! 输出为空（块不足 0.64s 属正常，多推几次）")
+                    }
+                }
+                if (!revoked) {
+                    lease.py { core.pyOnnxInfo() }?.let { emit(it) }
+                    lease.py { core.pyOnnxReset() }
+                }
             } finally {
                 lease.close()
             }

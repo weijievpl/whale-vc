@@ -117,18 +117,40 @@ object PreviewSession {
 
 
     /**
-     * 领一个新代际并成为 owner。
+     * 【P1-A2 核心】原子地「检查诊断 → 取号 → 成为 owner」。
      *
-     * synchronized 而不是纯 AtomicInteger：原子性的要求是
-     * 「取号 + 写入 ownerSession」作为一个整体，否则两次并发 start
-     * 可能乱序落地（A 拿 1、B 拿 2，A 后写 → owner 回退到 1）。
+     * 为什么必须合成一个函数（时间线 C）：
+     *   旧写法是两段式 —— start() 先在 L148 读 [isDiagActive]，再在 L214 调 [begin]。
+     *   两段之间夹着 reapAllHolders() + join(3000) + 硬上限检查（**数秒**窗口）。
+     *   诊断线程完全可以在中间抢到租约，而 [begin] 无条件写 ownerSession →
+     *   最终 `diagActive == true` 且 `ownerSession != 0`，
+     *   诊断的 reset 会把生产刚建好的 `_ROLE` 清成 None → 静音。
+     *   已用 CountDownLatch 确定性复现（5/5）。
      *
-     * 【P1-A 注意】本函数**不**等待诊断事务。
-     * 生产启动必须先用 start() 里的 isDiagActive() 判断并拒绝，
-     * 不能在这里阻塞 —— start() 可能跑在主线程，等 6 秒诊断就是 ANR。
+     * 现在「查 diagActive」与「写 ownerSession」在**同一个 gateLock 临界区**内，
+     * 中间不释放锁，因此不存在窗口：要么诊断先拿到租约（这里返回 null），
+     * 要么这里先写入 ownerSession（诊断的 acquireDiagLease 随后看到非 0 而拒绝）。
+     *
+     * @return 新会话代际号；null = 诊断事务正在占用 Python 全局 → 调用方必须**完整回滚**
      */
-    @Synchronized
-    fun begin(): Int {
+    fun beginIfNoDiag(): Int? = synchronized(gateLock) {
+        if (diagActive) {
+            startRejectedByDiag++
+            return@synchronized null
+        }
+        nextSessionLocked()
+    }
+
+    /**
+     * 领一个新代际并成为 owner，**不检查诊断**。
+     *
+     * 仅供：① 单测（无诊断并发的场景）② [beginIfNoDiag] 的内部实现。
+     * 生产启动路径必须用 [beginIfNoDiag] —— 用这个等于放弃 P1-A2 的全部保护。
+     */
+    fun begin(): Int = synchronized(gateLock) { nextSessionLocked() }
+
+    /** 必须在持有 gateLock 时调用：取号 + 成为 owner 是一个整体。 */
+    private fun nextSessionLocked(): Int {
         val s = seq.incrementAndGet()
         lastStartedSession = s
         ownerSession = s
@@ -161,12 +183,17 @@ object PreviewSession {
      *
      * 只有 owner 自己能让位。被取代的旧会话调这里会返回 false，
      * 不会把新会话的 owner 抹掉。
+     *
+     * 【P1-A2】**必须用 gateLock，不能用 @Synchronized**。
+     * 旧实现用 `@Synchronized`（= this 监视器），而 [beginIfNoDiag] 用 gateLock
+     * —— 两把锁保护同一个字段，"检查 ownerSession==sid 再清零" 就不是原子的：
+     * 中间可能被 beginIfNoDiag 写入新代际，导致 clear 掉别人的 owner。
+     * 现在 ownerSession 的全部读写都在 gateLock 下，语义才成立。
      */
-    @Synchronized
-    fun abandon(sid: Int): Boolean {
-        if (sid == 0 || ownerSession != sid) return false
+    fun abandon(sid: Int): Boolean = synchronized(gateLock) {
+        if (sid == 0 || ownerSession != sid) return@synchronized false
         ownerSession = 0
-        return true
+        true
     }
 
     /**
@@ -240,20 +267,24 @@ object PreviewSession {
     }
 
     /** 单测用：把全部状态复位。生产路径永不调用。 */
-    @Synchronized
     fun resetForTest() {
-        ownerSession = 0
         lastStartedSession = 0
         pyBusyPeak = 0
         staleRejected = 0
         resetSkipped = 0
         pyEnterTotal = 0
-        stopRequested = 0
         synchronized(statLock) { pyDepth = 0 }
-        synchronized(gateLock) { diagActive = false }
+        synchronized(gateLock) {
+            ownerSession = 0
+            stopRequested = 0
+            diagActive = false
+            diagToken = 0
+        }
         diagEntered = 0
         diagSkippedBusy = 0
+        diagStaleRejected = 0
         startRejectedByDiag = 0
+        synchronized(gateLock) { diagTokenSeq = 0 }
         seq.set(0)
     }
 
@@ -274,9 +305,21 @@ object PreviewSession {
     /** 串行化 ownerSession / diagActive 的读写，避免检查与置位之间的窗口。 */
     private val gateLock = Any()
 
-    /** 是否有诊断事务正在占用 Python 全局。 */
+    /** 是否有诊断事务正在占用 Python 全局。只在 gateLock 下读写。 */
     @Volatile
     private var diagActive: Boolean = false
+
+    /**
+     * 当前有效诊断租约的令牌。0 = 无有效租约。
+     *
+     * 【P1-A2】为什么必须是 token 而不是只看 `diagActive` 布尔值：
+     *   布尔值会被"下一轮租约"复用 —— 上一轮 close() 后新租约置 true，
+     *   上一轮迟到的 `lease.py{}` 看到 true 就会**以新租约的身份**执行 Python，
+     *   把新租约刚 create 好的状态改掉。token 单调递增，旧租约的号永久过期。
+     */
+    @Volatile
+    private var diagToken: Int = 0
+    private var diagTokenSeq: Int = 0
 
     /** 诊断事务成功进入的次数（可观测）。 */
     @Volatile
@@ -286,6 +329,11 @@ object PreviewSession {
     /** 因生产会话在跑（或另一诊断在跑）而被拒绝/跳过的次数。 */
     @Volatile
     var diagSkippedBusy: Int = 0
+        private set
+
+    /** 失效租约尝试执行 Python 而被拦下的次数（P1-A2 新增，可观测）。 */
+    @Volatile
+    var diagStaleRejected: Int = 0
         private set
 
     /**
@@ -334,13 +382,46 @@ object PreviewSession {
      * }
      * ```
      */
-    class DiagLease internal constructor() : AutoCloseable {
+    class DiagLease internal constructor(private val token: Int) : AutoCloseable {
         @Volatile private var closed = false
 
-        /** 租约内执行一次 Python 调用（与生产 worker 共用同一把 pyLock）。 */
-        fun <T> py(block: () -> T): T {
+        /** 本租约是否仍然有效（未被关闭，且 token 仍是当前令牌）。 */
+        fun stillValid(): Boolean = synchronized(gateLock) {
+            !closed && diagActive && diagToken == token
+        }
+
+        /**
+         * 租约内执行一次 Python 调用（与生产 worker 共用同一把 pyLock）。
+         *
+         * 【P1-A2 修复】旧实现只 `pyLock.lock()` 就执行 block —— 完全不复核
+         * 租约是否还有效。于是「失效租约 + 迟到调用」可以照常执行 create/push/reset，
+         * 把生产会话的 `_ROLE` 清掉。注释里写着的"拿到 pyLock 后复核"从未实现。
+         *
+         * 现在三道门：
+         *   ① 抢锁前：租约已失效 → 直接丢弃，连排队都不排（不占锁）
+         *   ② 抢锁后：**重新校验** token 与 `ownerSession`。
+         *      拿锁期间生产可能已经 beginIfNoDiag() 成功（它只碰 gateLock，不碰 pyLock），
+         *      此时必须放弃，否则就是本任务要消灭的串扰。
+         *   ③ 执行期间持 pyLock：此时生产即使已拿到 ownerSession，
+         *      它的 create/push 也只能排在门外 —— 不会并发。
+         *
+         * @return block 的结果；租约失效/生产已接管时返回 null（**未执行任何 Python**）
+         */
+        fun <T> py(block: () -> T): T? {
+            if (!stillValid()) {
+                diagStaleRejected++
+                return null
+            }
             pyLock.lock()
             try {
+                // ② 持锁后复核：租约仍有效 **且** 没有生产会话占位
+                val ok = synchronized(gateLock) {
+                    !closed && diagActive && diagToken == token && ownerSession == 0
+                }
+                if (!ok) {
+                    diagStaleRejected++
+                    return null
+                }
                 synchronized(statLock) {
                     val d = ++pyDepth
                     if (d > pyBusyPeak) pyBusyPeak = d
@@ -358,7 +439,13 @@ object PreviewSession {
         override fun close() {
             if (closed) return
             closed = true
-            synchronized(gateLock) { diagActive = false }
+            synchronized(gateLock) {
+                // 只有令牌仍是自己才清除，避免关掉别人的租约
+                if (diagToken == token) {
+                    diagActive = false
+                    diagToken = 0
+                }
+            }
         }
     }
 
@@ -371,16 +458,17 @@ object PreviewSession {
      *
      * @return null = 有生产会话在跑（或另一个诊断在跑）→ 调用方必须整笔跳过
      */
-    fun acquireDiagLease(): DiagLease? {
-        synchronized(gateLock) {
-            if (ownerSession != 0 || diagActive) {
-                diagSkippedBusy++
-                return null
-            }
-            diagActive = true
-            diagEntered++
-            return DiagLease()
+    fun acquireDiagLease(): DiagLease? = synchronized(gateLock) {
+        if (ownerSession != 0 || diagActive) {
+            diagSkippedBusy++
+            return@synchronized null
         }
+        diagTokenSeq++
+        val t = diagTokenSeq
+        diagToken = t
+        diagActive = true
+        diagEntered++
+        DiagLease(t)
     }
 
     /**

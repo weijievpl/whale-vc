@@ -557,10 +557,78 @@ def l3_invariants():
          "只把本地 session 置 0 不改 ownerSession，循环条件仍为真 → 引擎持续运行")
     # begin() 必须清掉旧的停止信号：否则 stop 之后的下一次 start 会被立刻判定为
     # "已要求停止"，worker 一进循环就退出 —— 用户看到的是「点开启毫无反应」。
-    begin_body = ps.split("fun begin(", 1)[-1].split("fun ", 1)[0]
-    must("stopRequested = 0" in begin_body,
-         "begin() 清掉旧的停止信号",
+    # 【P1-A2】取号逻辑收敛到 nextSessionLocked()（begin 与 beginIfNoDiag 共用），
+    # 所以停止信号的清理必须在那里检查 —— 不能因为搬了位置就把这条门禁弱化掉。
+    next_body = ps.split("private fun nextSessionLocked(", 1)[-1].split("fun ", 1)[0]
+    must("stopRequested = 0" in next_body,
+         "取号时清掉旧的停止信号",
          "不清则 stop→start 后新会话秒退，表现为「点开启没反应」（单测用例 12）")
+    begin_fn_body = ps.split("fun begin(", 1)[-1].split("fun ", 1)[0]
+    must("nextSessionLocked()" in begin_fn_body,
+         "begin() 复用统一的取号实现",
+         "begin 与 beginIfNoDiag 各写一份取号逻辑必然漂移（一处改了另一处忘）")
+
+    # ---- 【v0.4.7 / P1-A2】生产取号与诊断租约的原子性 ----
+    # 时间线 C（已用 CountDownLatch 确定性复现 5/5）：
+    #   start() 先在 L148 读 isDiagActive() → 数秒窗口（reap + join(3000) + 上限检查）
+    #   → 诊断抢到租约 → begin() 无条件写 ownerSession
+    #   → diagActive=true 且 ownerSession!=0，诊断 reset 把生产 _ROLE 清成 None。
+    # 修法：查 diagActive 与写 ownerSession 必须在**同一个 gateLock 临界区**内完成。
+    must("fun beginIfNoDiag()" in ps,
+         "提供原子取号入口 beginIfNoDiag()",
+         "两段式（先 isDiagActive 再 begin）之间夹着 join(3000)，"
+         "窗口有数秒 —— 诊断完全可以在中间抢到租约")
+    beginif_body = ps.split("fun beginIfNoDiag(", 1)[-1].split("fun ", 1)[0]
+    beginif_code = "\n".join(
+        ln for ln in beginif_body.splitlines()
+        if not ln.lstrip().startswith(("//", "*", "/*")))
+    must("synchronized(gateLock)" in beginif_code and "diagActive" in beginif_code,
+         "beginIfNoDiag 在同一 gateLock 内检查 diagActive",
+         "检查与写入分开 = 仍是两段式，时间线 C 依旧成立")
+    must("return@synchronized null" in beginif_code or "return null" in beginif_code,
+         "beginIfNoDiag 在诊断活跃时拒绝并返回 null",
+         "拒绝必须是返回值，不能靠调用方另查一次")
+    # 生产启动必须真的用这个入口
+    must("PreviewSession.beginIfNoDiag()" in ap_code,
+         "AppAudioPreview.start 用 beginIfNoDiag 取号",
+         "仍用 PreviewSession.begin() 等于放弃 P1-A2 的全部保护")
+    # ownerSession 的所有写点都必须在 gateLock 下（不能一半 @Synchronized 一半 gateLock）
+    abandon_body = ps.split("fun abandon(", 1)[-1].split("fun ", 1)[0]
+    abandon_code = "\n".join(
+        ln for ln in abandon_body.splitlines()
+        if not ln.lstrip().startswith(("//", "*", "/*")))
+    must("synchronized(gateLock)" in abandon_code,
+         "abandon 的 ownerSession 读写也在 gateLock 下",
+         "用 @Synchronized（this 监视器）与 beginIfNoDiag 的 gateLock 是两把锁 —— "
+         "「判 ownerSession==sid 再清零」就不再原子，可能清掉别人刚写入的新代际")
+    # 诊断租约必须带令牌 + 持锁后复核（不能只看一个会过期的布尔值）。
+    # 必须检查**令牌真的参与了 py() 的判定**，而不是"字段名还在文件里"——
+    # 假bug5 把 diagToken 从判定里摘掉、只留字段名，纯 "in" 检查就被骗过了。
+    must("DiagLease internal constructor(private val token: Int)" in ps,
+         "诊断租约携带自己的令牌",
+         "租约必须是带号的对象，不能是共享布尔值")
+    # 只查 py() 的函数体：close() 里也有 `diagToken == token`，
+    # 若按整个 class 切片判断，py() 的比对被摘掉也照样通过（假bug5 就是这么骗过去的）。
+    py_fn = lease_code.split("fun <T> py(", 1)[-1].split("override fun close", 1)[0]
+    must("diagToken == token" in py_fn,
+         "lease.py 的判定里真的比对了令牌",
+         "只留字段名不算：判定若不比对令牌，旧租约的迟到调用就会冒充新租约执行 Python")
+    must("ownerSession == 0" in py_fn,
+         "lease.py 抢到 pyLock 后复核 ownerSession==0",
+         "生产 beginIfNoDiag 只碰 gateLock 不碰 pyLock，"
+         "不复核就会出现「诊断 reset 清掉生产 _ROLE」")
+    must(lease_code.count("stillValid()") >= 1 or "diagToken == token" in lease_code,
+         "lease.py 有租约有效性校验",
+         "失效租约不得继续执行 create/push/reset")
+    # AutoProbe 必须处理 lease.py 的 null（租约被夺 → 立刻中止，不得继续 reset）。
+    # 同样不能只查标识符是否存在 —— 必须是 `if (!revoked)` 这种真的参与判断的形式。
+    must("if (!revoked)" in probe_code,
+         "AutoProbe 用 revoked 真的挡住后续 push/reset",
+         "lease.py 返回 null 时若继续 push/reset，会清掉生产会话刚建好的 _ROLE"
+         "（写成 if (true) 就等于没处理）")
+    must(probe_code.count("!= null") >= 2 or probe_code.count("?.") >= 2,
+         "AutoProbe 对 lease.py 的 null 返回做了解引用保护",
+         "py() 在租约失效时返回 null；直接当 ByteArray/String 用会崩")
 
     if fails:
         raise Fail("L3 (%d 项)" % len(fails))

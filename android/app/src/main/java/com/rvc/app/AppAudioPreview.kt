@@ -136,15 +136,17 @@ object AppAudioPreview {
         roleDir: String?,
         onStatus: (String) -> Unit,
     ) {
-        // ============ 【P1-A】诊断事务在跑 → 明确拒绝本次启动 ============
+        // ============ 【P1-A】诊断事务在跑 → 快速拒绝（仅提示，不是安全保障） ============
         // 不能阻塞等待：runMicSelfTest 会持租约 6 秒以上（含麦克风录制），
         // 而 start() 由 viewModelScope 调用（可能在主线程）—— 等它必然 ANR。
         // 任务要求里给了两个合法选项："等待其安全退出，**或明确拒绝**本次启动"，
         // 这里选拒绝：用户会看到一句可操作的提示，而不是界面卡死。
         //
-        // 注意这个判断必须在**任何** Python 操作之前，且与 begin() 之间
-        // 不能有可用窗口 —— 租约一旦被别的线程拿到，它的 diagActive 会立刻
-        // 挡住下面的 Python 调用（withPy 会因 ownerSession 被本函数改写而失效）。
+        // 【P1-A2 重要】这一句**不能**当作最终安全保障：
+        //   它是「读一次 @Volatile 字段」，与下面真正的取号（beginIfNoDiag）
+        //   之间隔着 reapAllHolders + join(3000) + 硬上限检查（数秒窗口）。
+        //   诊断线程完全可以在中间抢到租约。真正原子的是 L214 的 beginIfNoDiag()。
+        //   保留这一句只是为了让用户在绝大多数情况下立刻看到提示、不必等几秒。
         if (PreviewSession.isDiagActive()) {
             PreviewSession.noteStartRejectedByDiag()
             val msg = "诊断自检正在进行（占用 Python 引擎），请等它结束后再开启变声"
@@ -210,8 +212,28 @@ object AppAudioPreview {
             return
         }
 
-        // ④ 现在才领新代际
-        val sid = PreviewSession.begin()
+        // ④ 现在才领新代际 —— 【P1-A2】必须用 beginIfNoDiag()：
+        //   "查 diagActive" 与 "写 ownerSession" 在同一个 gateLock 临界区内完成，
+        //   中间不释放锁。若此刻诊断已抢到租约，这里返回 null，绝不允许
+        //   diagActive 与 ownerSession 同时成立（那就是诊断 reset 清掉生产 _ROLE 的成因）。
+        val sid = PreviewSession.beginIfNoDiag()
+        if (sid == null) {
+            // 走到这里说明窗口真的被撞上了（上面的快速检查通过、但取号时诊断已介入）。
+            // 必须**完整回滚**：running / session / 之前 phase 里的占位全都要复原，
+            // 不能留下"running=true 但永远没有 worker"的死状态
+            // （那会让用户此后每次点开启都被 `if (running) return` 静默吞掉）。
+            synchronized(stateLock) {
+                running = false
+                session = 0
+                worker = null
+                recorder = null
+                player = null
+            }
+            val msg = "诊断自检正在进行（占用 Python 引擎），请等它结束后再开启变声"
+            runCatching { core.logToPy("[p1-a2] beginIfNoDiag 拒绝：诊断租约已生效，已完整回滚") }
+            onStatus(msg)
+            return
+        }
         synchronized(stateLock) {
             session = sid
             worker = null
