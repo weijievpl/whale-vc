@@ -99,6 +99,9 @@ class RVCStream:
         self.F50m = np.zeros((0, 768), np.float32)        # hubert index 混合后(全局 F50 帧)
         self.F50raw = np.zeros((0, 768), np.float32)      # hubert 原始
         self.F50_mixed = np.zeros(0, np.bool_)
+        # 【无界增长修复】F50 三张数组改为滚动窗口, _f50_base = 数组首行对应的绝对 F50 帧号
+        self._f50_base = 0
+        self.F50_KEEP_FRAMES = 512                        # 保留帧数(5.12s), 实际只需 ~30 帧
         self.blk_done = 0                                 # hubert 已算块数
         self.buf = np.zeros(0, np.float32)                # 40k 输出 overlap-add(全局 40k 采样)
         self.wsum = np.zeros(0, np.float32)
@@ -109,7 +112,14 @@ class RVCStream:
         # sine 绝对相位(逐帧累积到"已生成帧数")
         self._sine_done_frames = 0                        # 已生成 sine 的绝对帧数
         self._sine_rad_acc = 0.0                          # 上一帧绝对累积相位
-        self._sine_cache = []                             # 已生成帧的 sine(每帧 upp 采样)
+        # 【无界增长修复】_sine_cache 原来是 [] 且按**绝对帧号**索引, 只增不减:
+        #   1600 B/帧 × 100 帧/s = 156 KB/s ≈ 549 MB/小时, 长通话必 OOM。
+        #   改为保留窗口: cache[fi - _sine_base] 才是绝对第 fi 帧。
+        #   读取范围严格有界(见 _sine_window): fi ∈ [done-110, done-49], 留 320 帧(3.2s)余量;
+        #   裁剪必须在 **list** 上做, 不能用 deque —— deque[i] 是 O(n), 每个窗口 61 次访问会退化成 O(n²)。
+        self._sine_cache = []                             # 已生成帧的 sine(每帧 upp 采样), 滚动窗口
+        self._sine_base = 0                               # _sine_cache[0] 对应的绝对帧号
+        self.SINE_KEEP_FRAMES = 320                       # 保留帧数(3.2s), 实际只需 110
         self._rand_ini = None
         self._sine_rng = np.random.RandomState(0)
         # 统计
@@ -136,6 +146,7 @@ class RVCStream:
         self.F50m = np.zeros((0, 768), np.float32)
         self.F50raw = np.zeros((0, 768), np.float32)
         self.F50_mixed = np.zeros(0, np.bool_)
+        self._f50_base = 0
         self.blk_done = 0
         self.buf = np.zeros(0, np.float32)
         self.wsum = np.zeros(0, np.float32)
@@ -283,15 +294,18 @@ class RVCStream:
                           "hubert_mix_def_t4800")
             o = self._api._execute(self.gsv, {"source": hubert_blocks_at(self.acc, self.blk_done)})
             fb = np.asarray(list(o.values())[0]).reshape(14, 768)
+            # 【无界增长修复】b0 = 绝对 F50 帧号; 数组已按 _f50_base 裁剪, 写入必须用局部下标
             b0 = self.blk_done * 14
-            if b0 + 14 > self.F50m.shape[0]:
-                grow = b0 + 14 - self.F50m.shape[0]
+            b0l = b0 - self._f50_base
+            if b0l + 14 > self.F50m.shape[0]:
+                grow = b0l + 14 - self.F50m.shape[0]
                 self.F50m = np.concatenate([self.F50m, np.zeros((grow, 768), np.float32)], 0)
                 self.F50raw = np.concatenate([self.F50raw, np.zeros((grow, 768), np.float32)], 0)
                 self.F50_mixed = np.concatenate([self.F50_mixed, np.zeros(grow, np.bool_)])
-            self.F50raw[b0:b0 + 14] = fb
-            self.F50m[b0:b0 + 14] = fb
+            self.F50raw[b0l:b0l + 14] = fb
+            self.F50m[b0l:b0l + 14] = fb
             self.blk_done += 1
+            self._trim_f50()
         if self.index_rate > 0 and need_f >= 0:
             if self._iv is None:
                 self._iv = self._api._idx_vecs_full(self.p)      # 768 混合
@@ -301,24 +315,46 @@ class RVCStream:
                 self._iv_cent2 = self._api._ivf_cent2(self.p)
                 self._iv2 = self._api._idx_v2(self.p)            # 768 索引平方和缓存
             # 批量 index_mix(768 空间 IVF): 连续未 mixed 帧段一次调用
-            j = 0
+            # 【无界增长修复】改用绝对帧号: F50 数组已加 _f50_base 偏移, 局部下标 = 绝对号 - base
+            j = self._f50_base
             while j <= need_f:
-                if j < self.F50_mixed.shape[0] and not self.F50_mixed[j]:
+                jj = j - self._f50_base
+                if jj < self.F50_mixed.shape[0] and not self.F50_mixed[jj]:
                     j2 = j
-                    while j2 <= need_f and j2 < self.F50_mixed.shape[0] and not self.F50_mixed[j2]:
+                    while (j2 <= need_f and j2 - self._f50_base < self.F50_mixed.shape[0]
+                           and not self.F50_mixed[j2 - self._f50_base]):
                         j2 += 1
-                    self.F50m[j:j2] = index_mix_ivf(
-                        self.F50m[j:j2], self._iv, self._iv_cent, self._iv_members,
+                    a, b = jj, j2 - self._f50_base
+                    self.F50m[a:b] = index_mix_ivf(
+                        self.F50m[a:b], self._iv, self._iv_cent, self._iv_members,
                         self._iv_offsets, self._iv_cent2, self._iv2, self.index_rate)
-                    self.F50_mixed[j:j2] = True
+                    self.F50_mixed[a:b] = True
                     j = j2
                 else:
                     j += 1
 
+    def _trim_f50(self):
+        """【无界增长修复】F50m / F50raw / F50_mixed 原来只增不减:
+        每块 14 帧 × 768 × float32 × 2 张 + mask ≈ 227 KB/s ≈ 798 MB/小时。
+        读侧下界 = s0/2 - 6(见 _phone_window), 上界 = need_f, 故只需保留固定帧数。
+        护窗取 512 帧(5.12s), 远大于实际需要的 ~30 帧; 裁剪按 14 帧(一个 hubert 块)对齐。"""
+        keep = self.F50_KEEP_FRAMES
+        if self.F50m.shape[0] <= keep:
+            return
+        drop = ((self.F50m.shape[0] - keep) // 14) * 14
+        if drop <= 0:
+            return
+        self.F50m = self.F50m[drop:]
+        self.F50raw = self.F50raw[drop:]
+        self.F50_mixed = self.F50_mixed[drop:]
+        self._f50_base += drop
+
     # ---------------- 窗组装 ----------------
     def _phone_window(self, s0):
         nf50 = self.F50m.shape[0]
-        idxw = np.round((np.arange(s0 - self.R, s0 - self.R + self.WIN)) / 2.0).astype(int).clip(0, nf50 - 1)
+        # 【无界增长修复】绝对帧号减去 base 得局部下标; 下界 max(0, ...-base) 保证不出窗
+        idxw = np.round((np.arange(s0 - self.R, s0 - self.R + self.WIN)) / 2.0).astype(int)
+        idxw = (idxw - self._f50_base).clip(0, nf50 - 1)
         fw = self.F50m[idxw].astype(np.float32)
         if self.protect < 0.5:
             fo = self.F50raw[idxw]
@@ -380,11 +416,17 @@ class RVCStream:
             merge = np.tanh((sine_wav @ w.T + b).reshape(upp))   # [upp]
             self._sine_cache.append(merge.astype(np.float32))
             self._sine_done_frames += 1
+            # 【无界增长修复】裁剪到 SINE_KEEP_FRAMES, 读侧用 _sine_base 偏移
+            if len(self._sine_cache) > self.SINE_KEEP_FRAMES:
+                drop = len(self._sine_cache) - self.SINE_KEEP_FRAMES
+                del self._sine_cache[:drop]
+                self._sine_base += drop
         # 取窗段 [start, start+WIN), 负帧用帧0; FIX: 帧>=224 直接用 cache[fi](全程生成, 与整段 sine_source 一致)
         out = np.zeros(self.WIN * upp, np.float32)
         for k in range(self.WIN):
             fi = start + k
-            src = self._sine_cache[0] if fi < 0 else self._sine_cache[fi]
+            # 【无界增长修复】stop - start = WIN(61) 恒成立, 故 fi - _sine_base ≤ WIN-1 恒在窗口内
+            src = self._sine_cache[self._sine_base] if fi < 0 else self._sine_cache[fi - self._sine_base]
             out[k * upp:(k + 1) * upp] = src
         return out.reshape(1, self.WIN * upp, 1)
 
@@ -486,11 +528,12 @@ class RVCStream:
         self.f0 = np.zeros(0, np.float32); self.f0_i = np.zeros(0, np.float32)
         self.F50m = np.zeros((0, 768), np.float32); self.F50raw = np.zeros((0, 768), np.float32)
         self.F50_mixed = np.zeros(0, np.bool_); self.blk_done = 0
+        self._f50_base = 0
         self.buf = np.zeros(0, np.float32); self.wsum = np.zeros(0, np.float32)
         self.out_base = -self.R * 400
         self._out_hist = np.zeros(0, np.float32); self._out_done = 0
         self._sine_done_frames = 0; self._sine_rad_acc = 0.0
-        self._sine_cache = []; self._rand_ini = None
+        self._sine_cache = []; self._sine_base = 0; self._rand_ini = None
         self._sine_rng = np.random.RandomState(0)
         n = (blocks + 1) * (self.B + self.FUTURE) * 160     # 足够处理 blocks+1 块
         noise = (np.random.RandomState(42).randn(n) * 0.05).astype(np.float32)

@@ -1328,6 +1328,41 @@ def l35_lifecycle():
         else:
             fails.append("按需注入仲裁测试失败:\n%s" % out4.strip()[-1200:])
 
+    # ---- P0-06 流式缓存无界增长（长通话 OOM 根因）----
+    # 三项必须同时成立:
+    #   a) _sine_cache 有裁剪 + _sine_base 偏移（否则 1600B/帧 × 100fps = 549 MB/h）
+    #   b) F50m/F50raw/F50_mixed 有裁剪 + _f50_base 偏移（否则 227 KB/s = 798 MB/h）
+    #   c) 两个等价性测试 + 一个长跑测试真实跑通（数值 bitwise 一致 + 内存恒定）
+    rs_path = os.path.join(REPO, "android/app/src/main/python/rvc_stream.py")
+    rs = read(rs_path)
+    if "SINE_KEEP_FRAMES" not in rs or "_sine_base" not in rs:
+        fails.append("rvc_stream.py: _sine_cache 缺少滚动裁剪（长通话会 OOM，549 MB/h）")
+    else:
+        ok("_sine_cache 有界（SINE_KEEP_FRAMES + _sine_base 偏移）")
+
+    if "F50_KEEP_FRAMES" not in rs or "_f50_base" not in rs:
+        fails.append("rvc_stream.py: F50 三张数组缺少滚动裁剪（长通话会 OOM，798 MB/h）")
+    else:
+        ok("F50m/F50raw/F50_mixed 有界（F50_KEEP_FRAMES + _f50_base 偏移）")
+        # 写入必须用局部下标 b0l，不能用绝对帧号 b0 —— 否则会无限误扩容（我实测踩过）
+        if "b0l = b0 - self._f50_base" not in rs:
+            fails.append("rvc_stream.py: F50 写入未用局部下标 b0l，裁剪后会无限误扩容")
+        else:
+            ok("F50 写入使用局部下标 b0l（避免裁剪后误扩容）")
+
+    # 等价性 + 长跑内存：真实执行，不是查字符串
+    for name in ("_sine_window_equiv_test.py", "_f50_window_equiv_test.py",
+                 "_longrun_bounded_mem_test.py"):
+        tp = os.path.join(REPO, "tools", name)
+        if not os.path.exists(tp):
+            fails.append("缺测试脚本 tools/%s" % name)
+            continue
+        rc, out = sh("python3 '%s'" % tp, timeout=900)
+        if "PASS" in out and rc == 0:
+            ok("%s 通过（数值等价 + 内存有界）" % name)
+        else:
+            fails.append("%s 失败:\n%s" % (name, out.strip()[-800:]))
+
     for f in fails:
         bad(f)
     if fails:
