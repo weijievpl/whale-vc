@@ -51,6 +51,9 @@ fun VirtualMicScreen(
     val injectTargets by vm.injectTargets.collectAsState()
     val injectRunning by vm.injectRunning.collectAsState()
     val injectOpening by vm.injectOpening.collectAsState()
+    // 【P1-E】按需注入：当前是否启用 + 此刻正在为谁注入
+    val injectAuto by vm.injectAuto.collectAsState()
+    val liveTargets by vm.injectTargetsLive.collectAsState()
     val rootType by vm.rootType.collectAsState()
     // 变声总开关状态（注入是否"有音源"取决于它）
     val voiceOn by vm.halActive.collectAsState()
@@ -183,6 +186,45 @@ fun VirtualMicScreen(
                                 snapshot = vm.probeVirtualMic()
                             }
                         },
+                    )
+                }
+            }
+        }
+
+        // ---------- 按需注入 ----------
+        // 【v0.4.12a / P1-E】只在目标 App 真正录音时才接管。
+        // 依据是 root 侧 dumpsys audio 的 RecordActivityMonitor（实测能读到
+        // uid/包名/音频源/是否被静音）。不放这个开关的话，"常驻"与"不打扰别人"
+        // 这两个诉求只能二选一；有了它就能同时满足。
+        item(key = "inj-auto") {
+            Card(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("按需注入")
+                        Text(
+                            text = when {
+                                !injectAuto -> "关闭：注入通道常驻，系统里会一直挂着路由策略"
+                                liveTargets.isNotEmpty() ->
+                                    "正在注入：" + liveTargets.joinToString("、")
+                                !voiceOn -> "开启变声后生效（没有音源时注入也只是静音）"
+                                else -> "开启：只在微信/通话等真正录音时接管，" +
+                                    "其余时间把麦克风完全还给系统"
+                            },
+                            fontSize = 12.sp,
+                            color = when {
+                                !injectAuto -> UiPalette.Idle
+                                liveTargets.isNotEmpty() -> UiPalette.Ok
+                                else -> UiPalette.Idle
+                            },
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                    Switch(
+                        checked = injectAuto,
+                        onCheckedChange = { vm.setInjectAuto(it) },
                     )
                 }
             }

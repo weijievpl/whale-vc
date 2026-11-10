@@ -1,0 +1,204 @@
+package com.rvc.app
+
+/**
+ * 【v0.4.12a / P1-E】按需注入仲裁器。
+ *
+ * ===== 为什么需要它（真机实测，2026-11-10）=====
+ * 旧行为是「用户一开注入 → 立刻注册 6 条 AudioMix 并常驻」。
+ * 但注入只在**目标 App 真的在录音**时才有意义，其余时间它只是挂在系统里，
+ * 既占住唯一的 LOOP_BACK 策略槽位，也把「本机正在被接管」这个状态常态化。
+ *
+ * 实测数据（`dumpsys audio` 的 RecordActivityMonitor，root 可读）：
+ *   11-10 08:23:17 rec update riid:2713367 uid:10318 src:MIC not silenced pack:com.tencent.mm
+ *   11-10 08:24:27 rec update riid:2713391 uid:10327 src:MIC not silenced pack:com.sohu.inputmethod.sogou
+ *   11-10 08:22:26 rec start  riid:2713239 uid:10344 src:VOICE_RECOGNITION not silenced pack:com.rvc.app
+ * 每行都带 uid / 包名 / 音频源 / 是否被静音，且 start/update/stop 齐全 ——
+ * 这就是「谁在录、什么时候停」的权威依据。
+ *
+ * 对照 MicBoost 的做法（`/storage/emulated/0/Download/实时变声_逆向源码/`）：
+ *   `observeRecordings()` 扫录音活动 → 只对目标建 1 条 mix →
+ *   `dropPolicyForPassthrough()` 目标一走立刻注销。
+ * 本类就是把这条策略做成可测的纯 Kotlin 决策逻辑。
+ *
+ * ===== 设计约束 =====
+ *   · 纯函数、无 Android 依赖 —— 能在 JVM 上真跑，而不是"看代码觉得对"。
+ *   · 决策只看"谁在录 + 是否还开着 + 冷却时间"，不产生副作用；
+ *     真正开关注入由 ViewModel 执行。这样决策可以被 40+ 条用例钉死。
+ *   · 自身与输入法永不作为注入目标：
+ *     目标是自己 = 自锁（把自己的采集也接管，等于自己把自己静音）；
+ *     目标是输入法 = 无意义（输入法的录音不走通话/语音链路）。
+ */
+object InjectArbiter {
+
+    /** 一次录音活动记录（来自 RecordActivityMonitor 的一行）。 */
+    data class Rec(
+        val uid: Int,
+        val pkg: String,
+        val src: String,
+        val silenced: Boolean,
+    )
+
+    /** 解析后的单条事件。 */
+    data class Event(val kind: Kind, val rec: Rec) {
+        enum class Kind { START, UPDATE, STOP }
+    }
+
+    /**
+     * 仲裁结果。三种动作必须分开，不能合并成"开/关"二分：
+     *   · [Open]  目标出现 → 需要（重新）建立注入
+     *   · [Keep]  状态不变 → 什么都不做（避免每轮都重建策略）
+     *   · [Close] 目标消失且超过冷却 → 注销策略，把系统还给别人
+     */
+    sealed class Action {
+        data class Open(val presets: Set<Int>, val reason: String) : Action()
+        data class Keep(val reason: String) : Action()
+        data class Close(val reason: String) : Action()
+    }
+
+    /** AudioRecord 音频源名 → CAPTURE_PRESET 值（AudioAttributes 常量）。 */
+    private val SRC_TO_PRESET = mapOf(
+        "MIC" to 1,
+        "VOICE_RECOGNITION" to 6,
+        "VOICE_COMMUNICATION" to 7,
+        "UNPROCESSED" to 9,
+        "CAMCORDER" to 5,
+        "VOICE_PERFORMANCE" to 10,
+        // REMOTE_SUBMIX 在录音活动里出现时同样需要覆盖
+        "REMOTE_SUBMIX" to 8,
+    )
+
+    /** src 名 → preset；未知返回 0。 */
+    fun presetOf(src: String): Int = SRC_TO_PRESET[src.trim().uppercase()] ?: 0
+
+    /**
+     * 解析一行 `dumpsys audio` 的录音事件。
+     *
+     * 实际格式（本机实测）：
+     *   `11-10 08:23:17:086 rec update riid:2713367 uid:10318 session:2713601 src:MIC not silenced pack:com.tencent.mm`
+     *   `11-10 08:23:19:285 rec stop   riid:2713367 uid:10318 ...`
+     * 字段顺序不保证，所以按 key 前缀提取，而不是按下标切分。
+     *
+     * @return 解析成功返回事件；无关行返回 null（不抛异常 —— 系统日志格式会随版本微调）
+     */
+    fun parse(line: String): Event? {
+        if (!line.contains(" rec ")) return null
+        val kind = when {
+            line.contains(" rec start ") -> Event.Kind.START
+            line.contains(" rec update ") -> Event.Kind.UPDATE
+            line.contains(" rec stop ") -> Event.Kind.STOP
+            else -> return null
+        }
+        var uid = -1
+        var pkg = ""
+        var src = ""
+        var silenced = false
+        val tokens = line.trim().split(Regex("\\s+"))
+        for (i in tokens.indices) {
+            val tok = tokens[i]
+            when {
+                tok.startsWith("uid:") -> uid = tok.removePrefix("uid:").toIntOrNull() ?: -1
+                tok.startsWith("src:") -> src = tok.removePrefix("src:")
+                tok.startsWith("pack:") -> pkg = tok.removePrefix("pack:")
+                // 真机格式是 "not silenced" / "silenced" 两种。
+                // 不能只判 tok == "silenced" —— "not silenced" 里的第二个 token
+                // 也叫 "silenced"，会把它误判成被静音（本条由用例 1e 抓到）。
+                tok == "silenced" && (i == 0 || tokens[i - 1] != "not") -> silenced = true
+            }
+        }
+        // 没有 uid 或没有 src 的行不是我们关心的录音活动（例如别的日志混进来）
+        if (uid < 0 || src.isEmpty()) return null
+        return Event(kind, Rec(uid, pkg, src, silenced))
+    }
+
+    /**
+     * 按顺序重放事件，得到「此刻仍在录音的 uid → 最后一条记录」。
+     *
+     * 为什么不直接数 "rec start"：
+     *   同一个 uid 可能反复 start/update/stop（搜狗输入法实测 5 秒一轮），
+     *   只有把整段日志按序重放才能知道**最终**谁还在录。
+     */
+    fun replay(lines: List<String>): Map<Int, Rec> {
+        val live = LinkedHashMap<Int, Rec>()
+        for (raw in lines) {
+            val ev = parse(raw) ?: continue
+            when (ev.kind) {
+                Event.Kind.START, Event.Kind.UPDATE -> live[ev.rec.uid] = ev.rec
+                Event.Kind.STOP -> live.remove(ev.rec.uid)
+            }
+        }
+        return live
+    }
+
+    /** 这些包名不算注入目标（输入法 / 本 App 自己之外的噪声源）。 */
+    private fun isIgnorable(pkg: String): Boolean {
+        if (pkg.isEmpty()) return false
+        val p = pkg.lowercase()
+        return p.contains("inputmethod") || p.endsWith(".ime") ||
+            p.contains("keyboard") || p.contains("wetype") ||
+            p.endsWith(".input") || p.startsWith("input_")
+    }
+
+    /** 从活动列表里挑出真正的注入目标。 */
+    fun targets(active: Map<Int, Rec>, selfUid: Int): List<Rec> =
+        active.values.filter { r ->
+            r.uid > 0 &&
+                r.uid != selfUid &&
+                !isIgnorable(r.pkg)
+        }
+
+    /**
+     * 核心决策。
+     *
+     * @param active       当前仍在录音的 uid → 记录（[replay] 的输出）
+     * @param selfUid      本 App uid —— 永不作目标（否则会把自己的采集一起接管 = 自锁）
+     * @param enabled      用户是否开启了「按需注入」
+     * @param open         当前注入通道是否已经开着
+     * @param openPresets  当前已注册的 preset 集合（用于判断"要不要重建"）
+     * @param nowMs        当前时间
+     * @param lastActiveMs 最近一次"有目标在录音"的时间戳
+     * @param graceMs      目标停止后的冷却；短于它不急着关，避免微信^^发完一句就断
+     */
+    fun decide(
+        active: Map<Int, Rec>,
+        selfUid: Int,
+        enabled: Boolean,
+        open: Boolean,
+        openPresets: Set<Int>,
+        nowMs: Long,
+        lastActiveMs: Long,
+        graceMs: Long = DEFAULT_GRACE_MS,
+    ): Action {
+        if (!enabled) {
+            return if (open) Action.Close("按需注入已关闭") else Action.Keep("未启用")
+        }
+        val t = targets(active, selfUid)
+        if (t.isEmpty()) {
+            if (!open) return Action.Keep("没有目标在录音")
+            return if (nowMs - lastActiveMs >= graceMs) {
+                Action.Close("目标已停止录音超过 ${graceMs}ms")
+            } else {
+                Action.Keep("目标刚停，冷却中")
+            }
+        }
+        // 目标存在：需要覆盖它们用到的 preset
+        val want = t.map { presetOf(it.src) }.filter { it > 0 }.toSet()
+        val presets = if (want.isEmpty()) ALL_PRESETS else want
+        if (!open) {
+            return Action.Open(presets, "目标开始录音：${t.joinToString { it.pkg.ifEmpty { "uid=${it.uid}" } }}")
+        }
+        if (presets != openPresets) {
+            // 目标换了音频源（例如从微信语音切到录音机）→ 规则必须重建
+            return Action.Open(presets, "目标音频源变化 → 重建")
+        }
+        return Action.Keep("目标仍在录音")
+    }
+
+    /** 兜底全集：src 未知时按"全都覆盖"，宁可多盖也不要漏。 */
+    val ALL_PRESETS: Set<Int> = setOf(1, 5, 6, 7, 9, 10)
+
+    /** 目标停止后的冷却时间。 */
+    const val DEFAULT_GRACE_MS = 3000L
+
+    /** 轮询周期。1 秒足够跟上"微信点按住说话"这种秒级动作，又不至于吃 CPU。 */
+    const val POLL_MS = 1000L
+}

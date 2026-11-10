@@ -243,7 +243,12 @@ def l3_invariants():
          "否则用户关掉变声后，回前台会被自动重启（App 自己做主）")
 
     # A3. 注入开启后清除挂起标记
-    _inj_body = vm.split("fun setInjectRunning")[-1][:4000]
+    # 【v0.4.12a / P1-E】原来用「setInjectRunning 之后 4000 字符」切片，
+    # 但后面新增的仲裁器代码把它撑爆了 → 断言失效（不是代码坏了，是断言脆了）。
+    # 改成精确取函数体：从 fun setInjectRunning 到下一个顶层 fun。
+    _inj_rest = vm.split("fun setInjectRunning", 1)[-1]
+    _inj_cut = _inj_rest.find("\n    fun ")
+    _inj_body = _inj_rest if _inj_cut < 0 else _inj_rest[:_inj_cut]
     must("suspendedByBackground = false" in _inj_body,
          "开注入清除挂起标记",
          "避免回前台重复启动引擎")
@@ -1032,6 +1037,58 @@ def l3_invariants():
          "后台静音给出明确的系统限制说明",
          "文案要直指「系统把录音限制为仅前台」，不能让用户以为模型坏了")
 
+    # P. 【v0.4.12a / P1-E】按需注入仲裁
+    #    旧行为：用户一开注入就注册 6 条 mix 并常驻，不管有没有人在录音。
+    #    用户诉求：只在目标 App 真正录音时接管，其余时间把麦克风还回去。
+    ia = read(os.path.join(SRC, "InjectArbiter.kt"))
+    must("object InjectArbiter" in ia,
+         "按需注入决策是独立的纯 Kotlin 类",
+         "放在 ViewModel 里就只能靠设备验证；抽出来后能在 JVM 上真跑用例")
+    must("fun parse(" in ia and "fun replay(" in ia,
+         "能解析并重放 RecordActivityMonitor",
+         "真机 dumpsys audio 的录音事件是唯一权威的「谁在录」来源（实测含 uid/包名/源/静音）")
+    must("fun decide(" in ia,
+         "决策与执行分离",
+         "决策必须可被 40+ 条用例钉死，否则又是「看代码觉得对」")
+    must("uid != selfUid" in ia,
+         "自己永不作注入目标",
+         "把自己当目标会让自己的采集也被接管 → 读到静音（正是"
+         "「喂喂喂它听不见」的机制）。这条是硬底线，任何重构都不能删")
+    must("isIgnorable" in ia,
+         "输入法/键盘被排除在目标之外",
+         "搜狗输入法实测 5 秒一轮录音，若当目标会造成策略被反复重建")
+    must("graceMs" in ia,
+         "目标停止后有冷却期",
+         "微信发完一句话就松手，立刻注销会导致下一句收不到变声")
+
+    must("InjectArbiter.replay(" in vm and "InjectArbiter.decide(" in vm,
+         "ViewModel 使用仲裁器决策（不得另写一套）",
+         "另写一套等于测的和跑的不是同一份代码")
+    # 光有字符串不够 —— 假 bug 只要把 decide 的结果丢掉、另赋一个固定值就能骗过。
+    # 必须验证「action 直接来自 decide」这一形态，而不只是两段字符串都存在。
+    _arb = vm.split("private suspend fun tickArbiter", 1)[-1]
+    _arb_cut = _arb.find("\n    private fun ")
+    _arb_body = _arb if _arb_cut < 0 else _arb[:_arb_cut]
+    must(re.search(r"val\s+action\s*=\s*InjectArbiter\.decide\(", _arb_body) is not None,
+         "tickArbiter 的 action 直接来自 decide（不得覆盖）",
+         "先 decide 再把结果换成一个固定值，等于仲裁从未生效")
+    must("when (action)" in _arb_body,
+         "tickArbiter 真的消费 decide 的返回值",
+         "只调用不消费等于没做仲裁")
+    must("InjectArbiter.Action.Open ->" in _arb_body
+         and "InjectArbiter.Action.Close ->" in _arb_body,
+         "Open / Close 两个分支都有实际动作",
+         "缺任一分支就会出现「该开不开」或「该关不关」")
+    must("startArbiter()" in vm and "stopArbiter()" in vm,
+         "仲裁器有明确的启停",
+         "没有 stop 的话变声关闭后它仍在后台反复跑 su（每次都可能触发 KSU 授权判定）")
+    must("lastActiveMs" in vm,
+         "记录最近一次有目标的时间",
+         "不记录的话无法实现冷却期，只能在目标一停就立刻注销")
+    must("setInjectAuto" in vm,
+         "按需注入有用户开关",
+         "用户必须能选择「常驻（省事）」还是「按需（不打扰别人）」")
+
     if fails:
         raise Fail("L3 (%d 项)" % len(fails))
     print("\n  L3 全部通过")
@@ -1095,6 +1152,27 @@ def l35_lifecycle():
             ok("生命周期真实执行 %d 项全过" % n)
         else:
             fails.append("生命周期测试失败:\n%s" % out2.strip()[-1200:])
+
+    # ---- P1-E 按需注入仲裁（同一把 kotlinc，独立产物）----
+    ia_jar = os.path.join(work, "ia.jar")
+    rc3, out3 = sh(env + "java -Xmx768m -cp '%s' "
+                         "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib "
+                         "-classpath '%s' -d '%s' '%s' '%s'" % (
+                             cp, stdlib, ia_jar,
+                             os.path.join(SRC, "InjectArbiter.kt"),
+                             os.path.join(REPO, "tools", "P1_E_ArbiterTest.kt")),
+                   timeout=600)
+    if rc3 != 0:
+        fails.append("InjectArbiter + P1_E_ArbiterTest 编译失败: %s" % out3.strip()[-400:])
+    else:
+        ok("InjectArbiter + 测试编译通过")
+        rc4, out4 = sh(env + "java -cp '%s:%s' com.rvc.app.P1_E_ArbiterTest"
+                       % (ia_jar, stdlib), timeout=600)
+        if "RESULT=P1_E_PASS" in out4:
+            n = out4.count("  PASS  ")
+            ok("按需注入仲裁真实执行 %d 项全过" % n)
+        else:
+            fails.append("按需注入仲裁测试失败:\n%s" % out4.strip()[-1200:])
 
     for f in fails:
         bad(f)

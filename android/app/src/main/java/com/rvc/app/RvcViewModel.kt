@@ -67,6 +67,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         AppAudioPreview.useOnnxRole = _engineOnnx.value
+        restoreInjectAuto()
         refreshRoles()
         refreshCatalogRoles()
     }
@@ -460,6 +461,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             if (!active) {
+                // 变声停了 → 仲裁器无事可做，先停掉（否则它会在后台继续跑 su）
+                stopArbiter()
                 // 【v0.3.6】关变声时必须连带解除注入通道，否则目标 App 会陷入
                 // "注入通道还在，但音源已停" = 纯静音。这是用户报的
                 // "其他软件根本发不出语音"的另一半原因。
@@ -520,6 +523,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     "引擎启动失败：${_engineDetail.value}"
                 }
+                // 【P1-E】引擎活了才开始仲裁（没音源时注入了也是静音）
+                if (alive) startArbiter()
                 return@launch
             }
             if (roleDir == null) {
@@ -547,6 +552,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 },
             )
             _halActive.value = true
+            // 【P1-E】引擎起来了 → 开始按需注入仲裁
+            startArbiter()
         }
     }
 
@@ -1184,10 +1191,154 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** 连通性自检。 */
+    // ============ 【v0.4.12a / P1-E】按需注入 ============
+    //
+    // 用户诉求：「注入不要一直挂着，需要的时候才占」。
+    // 依据：root 侧 `dumpsys audio` 的 RecordActivityMonitor 能精确看到
+    //   "谁在录音、什么时候停、是否被静音"，格式见 InjectArbiter.parse()。
+    // 决策逻辑全部在 InjectArbiter（纯 Kotlin，有独立用例），这里只做执行。
+
+    /** 按需注入总开关（用户可见）。默认开 —— 它是更安全的一侧。 */
+    private val _injectAuto = MutableStateFlow(true)
+    val injectAuto: StateFlow<Boolean> = _injectAuto.asStateFlow()
+
+    /** 从 prefs 恢复按需注入设置（在 init 里调用一次）。 */
+    private fun restoreInjectAuto() {
+        _injectAuto.value = core.prefs.getBoolean("inject_auto", true)
+    }
+
+    /** 当前正在录音的目标 App（给 UI 显示"正在为谁注入"）。 */
+    private val _injectTargetsLive = MutableStateFlow<List<String>>(emptyList())
+    val injectTargetsLive: StateFlow<List<String>> = _injectTargetsLive.asStateFlow()
+
+    private var arbiterJob: kotlinx.coroutines.Job? = null
+    private var lastActiveMs = 0L
+
+    /** 用户切换「按需注入」。关掉时退回常驻模式（保持原有行为）。 */
+    fun setInjectAuto(on: Boolean) {
+        _injectAuto.value = on
+        core.prefs.edit().putBoolean("inject_auto", on).apply()
+        if (on) startArbiter() else stopArbiter()
+        _notice.value = if (on) {
+            "已开启按需注入：只在微信/通话等真正录音时接管，其余时间把麦克风还给系统"
+        } else {
+            "已关闭按需注入：注入通道常驻（更省事，但系统里会一直挂着路由策略）"
+        }
+        debugLog("[arbiter] setInjectAuto=$on")
+    }
+
+    /**
+     * 启动仲裁轮询。
+     *
+     * 为什么用 while + delay 而不是新的线程：
+     *   轮询本身极轻（1 秒一次 su + 解析几十行文本），
+     *   但**必须**能被 cancel —— 用户关掉变声时要立刻停，
+     *   否则它会在后台一直跑 su（每次 su 都可能触发 KernelSU 授权判定）。
+     */
+    private fun startArbiter() {
+        if (!_injectAuto.value) return
+        arbiterJob?.cancel()
+        arbiterJob = viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(InjectArbiter.POLL_MS)
+                if (!_injectAuto.value) break
+                // 变声没在跑时无需仲裁（没有音源，注入了也只是静音）
+                if (!AppAudioPreview.isRunning()) continue
+                runCatching { tickArbiter() }
+            }
+        }
+    }
+
+    private fun stopArbiter() {
+        arbiterJob?.cancel()
+        arbiterJob = null
+        _injectTargetsLive.value = emptyList()
+    }
+
+    /** 读一次录音活动 → 决策 → 执行。 */
+    private suspend fun tickArbiter() = withContext(Dispatchers.IO) {
+        val selfUid = getApplication<Application>().applicationInfo.uid
+        val active = InjectArbiter.replay(readRecordActivity())
+        val targets = InjectArbiter.targets(active, selfUid)
+        if (targets.isNotEmpty()) lastActiveMs = System.currentTimeMillis()
+        _injectTargetsLive.value = targets.map {
+            it.pkg.ifEmpty { "uid=${it.uid}" } + "（${it.src}）"
+        }
+
+        val open = VirtualMicEngine.isRunning()
+        val action = InjectArbiter.decide(
+            active = active,
+            selfUid = selfUid,
+            enabled = _injectAuto.value,
+            open = open,
+            openPresets = openPresets,
+            nowMs = System.currentTimeMillis(),
+            lastActiveMs = lastActiveMs,
+        )
+        when (action) {
+            is InjectArbiter.Action.Open -> {
+                if (open) {
+                    // 目标换了音频源：先撤再建（策略槽位只有一个，必须让位）
+                    debugLog("[arbiter] ${action.reason} → 重建注入 presets=${action.presets}")
+                    withContext(Dispatchers.Main) { setInjectRunning(false) }
+                    kotlinx.coroutines.delay(120)
+                } else {
+                    debugLog("[arbiter] ${action.reason} → 开启注入 presets=${action.presets}")
+                }
+                withContext(Dispatchers.Main) {
+                    // 只对目标真正用到的 preset 建 mix，不再无脑 6 条
+                    applyArbiterPresets(action.presets)
+                    setInjectRunningSilently(true)
+                }
+            }
+            is InjectArbiter.Action.Close -> {
+                debugLog("[arbiter] ${action.reason} → 关闭注入")
+                withContext(Dispatchers.Main) { setInjectRunningSilently(false) }
+            }
+            is InjectArbiter.Action.Keep -> Unit
+        }
+    }
+
+    /** 仲裁器最近一次建立注入时用的 preset 集合（用于判断"要不要重建"）。 */
+    @Volatile private var openPresets: Set<Int> = emptySet()
+
+    private fun applyArbiterPresets(presets: Set<Int>) {
+        openPresets = presets
+        val targets = VirtualMicEngine.Target.entries.filter { it.preset in presets }.toSet()
+        if (targets.isNotEmpty()) _injectTargets.value = targets
+    }
+
+    /** 仲裁器内部开关注入：不弹提示语（用户没点，不该被通知刷屏）。 */
+    private fun setInjectRunningSilently(on: Boolean) {
+        viewModelScope.launch {
+            runCatching { setInjectRunning(on) }
+        }
+    }
+
+    /**
+     * 读 `dumpsys audio` 里的录音活动段。
+     *
+     * 为什么截取 `Events log: recording activity` 之后到 `AudioDeviceBroker` 之前：
+     *   dumpsys audio 输出很长（>1000 行），全量读会拖慢轮询。
+     *   这一段就是权威的录音事件流，实测包含 start/update/stop、
+     *   uid、包名、音频源、是否被静音。
+     */
+    private fun readRecordActivity(): List<String> {
+        val out = runCatching {
+            val p = ProcessBuilder(
+                "/system/bin/sh", "-c",
+                "su -c 'dumpsys audio 2>/dev/null | sed -n \"/Events log: recording activity/,/AudioDeviceBroker/p\"'"
+            ).redirectErrorStream(true).start()
+            val txt = p.inputStream.bufferedReader().readText()
+            p.waitFor()
+            txt
+        }.getOrDefault("")
+        return out.lines().filter { it.contains(" rec ") }
+    }
+
     /** 注入实时吞吐（每秒刷新）。 */
     private val _injectStats = MutableStateFlow("—")
     val injectStats: StateFlow<String> = _injectStats.asStateFlow()
-
     /** RVC 引擎输出吞吐（不含注入）。为 0 说明模型根本没出声音。 */
     private val _engineStats = MutableStateFlow("—")
     val engineStats: StateFlow<String> = _engineStats.asStateFlow()
