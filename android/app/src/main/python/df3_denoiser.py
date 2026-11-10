@@ -197,4 +197,17 @@ class DF3Denoiser:
         return np.zeros(0, np.float32)
 
     def close(self):
+        """释放底层 ORT Session 及其 Env/MemoryInfo/Allocator。
+
+        【P1-B1】原实现只写 `self._sess = None` —— 引用一丢，
+        gsv_ort.InferenceSession 的 CreateEnv + CreateSession + MemoryInfo/Allocator
+        就再也无人释放（ctypes 指针不走 GC 析构）。
+        必须真的调 gsv_ort.InferenceSession.close()。幂等由它自己保证。
+        """
+        s = getattr(self, '_sess', None)
+        if s is not None:
+            try:
+                s.close()
+            except Exception:
+                pass
         self._sess = None

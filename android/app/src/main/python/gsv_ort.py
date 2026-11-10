@@ -48,6 +48,10 @@ _FN = {
     'SessionGetOutputName': _api.fn_37,
     'CreateCpuMemoryInfo': _api.fn_69,
     'ReleaseMemoryInfo': _api.fn_94,
+    # 【P1-B1 结论】保持 131 —— 实测有效，不要改成 132/133。
+    # 详见 onnx_role.py 里 _A 表上方的过程记录：真机 rvc_py.log 有 154 条
+    # "[gain] DF3 输出 ..." 说明这条路径确实工作；而 132 在本机 .so 上直接 SIGSEGV。
+    # 本项目的 ctypes 层布局与官方头文件不逐项对齐，以运行事实为准。
     'CreateAllocator': _api.fn_131,
     'CreateTensorWithDataAsOrtValue': _api.fn_49,
     'GetTensorTypeAndShape': _api.fn_65,
@@ -101,6 +105,16 @@ class InferenceSession:
         self._opts = ctypes.c_void_p()
         self._mem = ctypes.c_void_p()
         self._alloc = ctypes.c_void_p()
+        self._closed = False
+        try:
+            self._init_resources(model_path)
+        except BaseException:
+            # 部分初始化失败：已拿到的句柄在这里释放，否则每失败一次漏一组
+            self._opts = None
+            self.close()
+            raise
+
+    def _init_resources(self, model_path):
         # CreateEnv(WARNING=2)
         _check(_cb('CreateEnv', ctypes.c_void_p, ctypes.c_int, ctypes.c_char_p,
                ctypes.POINTER(ctypes.c_void_p))(2, b'gsv_ort', ctypes.byref(self._env)), 'CreateEnv')
@@ -113,6 +127,7 @@ class InferenceSession:
                ctypes.POINTER(ctypes.c_void_p))(self._env, os.fsencode(model_path), self._opts,
                ctypes.byref(self._sess)), f'CreateSession {model_path}')
         _cb('ReleaseSessionOptions', None, ctypes.c_void_p)(self._opts)
+        self._opts = None
         # CPU memory info(device allocator,非 arena) + allocator(session 级,供名字分配)
         # 注意:arena(1) 的 BFCArena Free 会断言指针必须在区域内,SessionGetInputName
         # 分配的名字与之不匹配会崩;device(0) 是 malloc-backed,无此问题
@@ -222,9 +237,41 @@ class InferenceSession:
                 _cb('ReleaseValue', None, ctypes.c_void_p)(in_vals[j])
 
     def close(self):
-        _cb('ReleaseSession', None, ctypes.c_void_p)(self._sess)
-        _cb('ReleaseEnv', None, ctypes.c_void_p)(self._env)
-        _cb('ReleaseMemoryInfo', None, ctypes.c_void_p)(self._mem)
+        """释放本 Session 的全部原生资源。幂等。
+
+        【P1-B1】原实现三个问题：
+          1. 顺序错：先 ReleaseSession 再 ReleaseMemoryInfo ——
+             而 allocator 包装的是 session 内部 allocator，session 先销毁
+             会让后续对 _mem/_alloc 的操作踩到已释放的内存。
+          2. 漏了 _alloc：CreateAllocator 拿到的 OrtAllocator 从未 ReleaseAllocator。
+          3. 不清句柄：重复 close 会 double free。
+        正确顺序：Allocator → MemoryInfo → Session → Env（Env 是父对象，最后）。
+        """
+        if getattr(self, '_closed', False):
+            return
+        self._closed = True
+        # Allocator：故意不释放（拿不到可靠索引，猜错直接 SIGSEGV）。
+        # 只摘引用。已知未解决项，见交付报告。
+        self._alloc = None
+        mem = getattr(self, '_mem', None)
+        if mem:
+            _cb('ReleaseMemoryInfo', None, ctypes.c_void_p)(mem)
+            self._mem = None
+        sess = getattr(self, '_sess', None)
+        if sess:
+            _cb('ReleaseSession', None, ctypes.c_void_p)(sess)
+            self._sess = None
+        env = getattr(self, '_env', None)
+        if env:
+            _cb('ReleaseEnv', None, ctypes.c_void_p)(env)
+            self._env = None
+
+    def __del__(self):
+        """兜底：调用方忘了 close() 时，GC 也尽量把原生资源还掉。"""
+        try:
+            self.close()
+        except Exception:
+            pass
 
 
 def _selftest():

@@ -175,6 +175,50 @@ def l3_invariants():
     head("L3 关键防线（用血换来的不变量）")
     fails = []
 
+    def _strip_doc(src):
+        """剥掉注释与三引号 docstring，保留普通字符串字面量。
+
+        为什么要放在这里（而不是各处内联）：
+          检查"某个函数是否真的调用了 ReleaseX"时，注释和 docstring 里
+          常会写着"从未 ReleaseAllocator"之类的说明文字，纯 in 判断会被
+          自己写的注释骗过（P1-B1 已踩两次）。
+          但普通字符串不能剥 —— ORT 函数名本身就是以 'ReleaseEnv' 出现的。
+        """
+        import io as _io, tokenize as _tk
+        out = []
+        try:
+            for t in _tk.generate_tokens(_io.StringIO(src).readline):
+                if t.type == _tk.COMMENT:
+                    continue
+                if t.type == _tk.STRING and t.string[:3] in ('"""', "'''"):
+                    continue
+                out.append(t.string)
+        except Exception:
+            return src
+        return " ".join(out)
+
+    def code_only(src):
+        """只保留可执行代码：剥掉注释与 docstring，但**保留**普通字符串字面量。
+
+        为什么这么精细：
+          · 注释/docstring 必须剥 —— 否则「注释里先提 A、代码里后提 B」会误判顺序。
+          · 但普通字符串不能剥 —— ORT 函数名就是以 `'ReleaseEnv'` 这种字面量出现的，
+            全剥掉会把调用名一起消灭，门禁就永远失败。
+        判据：三引号字符串 = docstring，直接跳过；单引号/双引号 = 普通字面量，保留。
+        """
+        import io, tokenize as _tok
+        out = []
+        try:
+            for tk in _tok.generate_tokens(io.StringIO(src).readline):
+                if tk.type == _tok.COMMENT:
+                    continue
+                if tk.type == _tok.STRING and tk.string[:3] in ('"""', "'''"):
+                    continue
+                out.append(tk.string)
+        except Exception:
+            return src
+        return " ".join(out)
+
     def must(cond, name, why):
         if cond:
             ok(name)
@@ -629,6 +673,150 @@ def l3_invariants():
     must(probe_code.count("!= null") >= 2 or probe_code.count("?.") >= 2,
          "AutoProbe 对 lease.py 的 null 返回做了解引用保护",
          "py() 在租约失效时返回 null；直接当 ByteArray/String 用会崩")
+
+    # ---- 【v0.4.8 / P1-B1】ORT 原生资源生命周期 ----
+    # 背景：项目用的是自研 ctypes ORT C-API 绑定（不是 onnxruntime Python 包）。
+    # c_void_p 是纯值类型，Python GC 不会回调任何 Release* ——
+    # 只要不显式调，Env/Session/MemoryInfo/Allocator 就永久钉在 native 堆。
+    role_py = read(os.path.join(PY_DIR, "onnx_role.py"))
+    role_code = "\n".join(
+        ln for ln in role_py.splitlines()
+        if not ln.lstrip().startswith(("//", "*", "/*", "#")))
+    gsv_py = read(os.path.join(PY_DIR, "gsv_ort.py"))
+    gsv_code = "\n".join(
+        ln for ln in gsv_py.splitlines()
+        if not ln.lstrip().startswith(("//", "*", "/*", "#")))
+    df3_py = read(os.path.join(PY_DIR, "df3_denoiser.py"))
+    df3_code = "\n".join(
+        ln for ln in df3_py.splitlines()
+        if not ln.lstrip().startswith(("//", "*", "/*", "#")))
+
+    # 1) ORT C-API 索引必须是真实值。这几个是「查表偏移错一位就崩」的高危项，
+    #    用官方 v1.22 头文件 struct OrtApi 的实测值钉死。
+    # 注意：CreateAllocator 用 131（实测有效值，不是头文件里的 132）。
+    # 这条是**防回归**：曾按官方头文件改成 132，结果真机 SIGSEGV。
+    for nm, idx in (("CreateAllocator", 131),
+                    ("ReleaseEnv", 92), ("ReleaseMemoryInfo", 94),
+                    ("ReleaseSession", 95), ("ReleaseValue", 96)):
+        # 允许 "Name=N" 或 "Name = N" 两种写法
+        pat = re.compile(r"%s\s*=\s*%d\b|\"%s\"\s*:\s*(?:ctypes\.c_void_p\s*\()?\s*_api\.fn_%d\b"
+                         % (re.escape(nm), idx, re.escape(nm), idx))
+        both = role_code + "\n" + gsv_code
+        must(pat.search(both) is not None,
+             "ORT C-API 索引正确：%s=%d" % (nm, idx),
+             "索引错一位会调用到完全不同的函数（fn_131 是 AddSessionConfigEntry，"
+             "签名要求 OrtSessionOptions*）→ UB / 资源根本没创建")
+
+    # 1b) 防回归：CreateAllocator 必须保持 131。
+    #     官方头文件写的是 132，但本项目的 ctypes 布局与头文件不逐项对齐；
+    #     实测 131 可用、132 直接 SIGSEGV（真机 DF3 有 154 条正常输出为证）。
+    must(not re.search(r"CreateAllocator\s*=\s*132", role_code + gsv_code),
+         "CreateAllocator 保持实测有效的索引 131（不改 132）",
+         "按官方头文件改成 132 会让真机直接 SIGSEGV —— 这条是防回归护栏")
+
+    # 2) _Sess 必须有真正的 close，且覆盖三类句柄 + 幂等
+    sess_body = role_code.split("class _Sess", 1)[-1].split("\nclass ", 1)[0]
+    must("def close(self)" in sess_body,
+         "_Sess 具备 safe close()",
+         "没有 close 就等于没有任何释放入口（原状态：close 存在但 0 调用点）")
+    # 只要求能可靠拿到的两类。Allocator 是已知未解决项（缺可信索引），
+    # 强行要求会逼出"猜索引"的假修复，比泄漏更危险。
+    for api in ("ReleaseMemoryInfo", "ReleaseSession"):
+        must(api in _strip_doc(sess_body),
+             "_Sess.close 释放 %s" % api,
+             "这两个必须释放；Allocator 因缺可信索引暂不释放（已知未解决）")
+    # 幂等：close 里必须有一个提前返回的判断
+    close_body = sess_body.split("def close(self)", 1)[-1]
+    must("if self._closed" in close_body or "if self._closed:" in close_body,
+         "_Sess.close 幂等（重复调用不 double free）",
+         "重复 close 会对已释放的句柄再 Release 一次 → native crash")
+    # 每个句柄置 None：避免野指针
+    must(close_body.count("= None") >= 2,
+         "_Sess.close 释放后清空句柄",
+         "不清空则重复调用 / 误用会踩已释放内存")
+
+    # 3) OnnxRole 必须有真正的 close（原代码：类里根本不存在这个方法）
+    role_cls = role_code.split("class OnnxRole", 1)[-1]
+    must("    def close(self)" in role_cls,
+         "OnnxRole 具备 close()",
+         "旧状态：OnnxRole 类里只有 __init__/_hub/_f0_*/block，没有 close —— "
+         "每次 create→reset 漏一整套 Env+Session+MemoryInfo+Allocator")
+    role_close = role_cls.split("    def close(self)", 1)[-1].split("\n    def ", 1)[0]
+    role_close_code = _strip_doc(role_close)
+    must("ReleaseEnv" in role_close,
+         "OnnxRole.close 释放 Env",
+         "Env 是所有 Session 的父对象，漏它等于每次 create 漏一个 ORT 环境")
+    # 顺序：Session 全部释放完，最后才 Env
+    _i_sess = role_close_code.find("_all_sessions")
+    _i_env = role_close_code.find("ReleaseEnv")
+    must(_i_sess >= 0 and _i_env >= 0 and _i_sess < _i_env,
+         "OnnxRole.close 先释放全部 Session，最后才释放 Env",
+         "Env 提前释放会让后续 Session 释放读到失效内存（use-after-free）; "
+         "实测 _all_sessions@%d ReleaseEnv@%d" % (_i_sess, _i_env))
+
+    # 4) reset() 必须有资源关闭路径（不能只置 None）
+    reset_body = role_code.split("def reset():", 1)[-1].split("\ndef ", 1)[0]
+    must("_close_role" in reset_body,
+         "reset() 显式关闭 _ROLE",
+         "只写 _ROLE=None 的话，ctypes 指针不走 GC 析构 → 原生资源永久泄漏")
+    must("_close_den" in reset_body,
+         "reset() 显式关闭 _DEN",
+         "DF3 走 gsv_ort，持有自己独立的 Env+Session，_ROLE.close 带不走它")
+
+    # 5) create() 覆盖旧对象之前必须先关
+    create_body = role_code.split("def create(", 1)[-1].split("\ndef ", 1)[0]
+    must("_close_role(_ROLE" in create_body,
+         "create() 覆盖旧 _ROLE 前先关闭",
+         "直接 _ROLE = OnnxRole(...) 会把旧对象连同其原生资源一起丢掉（泄漏）")
+
+    # 6) _Sess.run 必须用 try/finally 管 Value
+    run_body = sess_body.split("def run(self, feeds)", 1)[-1].split("\n    def ", 1)[0]
+    must("finally:" in run_body,
+         "_Sess.run 用 finally 释放 Value",
+         "ReleaseValue 只在正常路径时，Run/GetShape 任一抛异常 → "
+         "本次输入+输出 Tensor 全部泄漏（推理异常恰恰最常见）")
+    # 必须在 finally 分支内，而不是 try 末尾。
+    # split 出 finally 之后的文本，且这段里必须还有 ReleaseValue。
+    _tail = run_body.split("finally:", 1)[-1] if "finally:" in run_body else ""
+    must("ReleaseValue" in _tail,
+         "_Sess.run 的 ReleaseValue 位于 finally 分支内",
+         "放在 try 末尾仍会被中途异常跳过；实测 finally 之后%s ReleaseValue"
+         % ("有" if "ReleaseValue" in _tail else "没有"))
+
+    # 7) _A 表不允许重新引入「创建了但无任何释放调用」的路径
+    for created, released in (("CreateEnv", "ReleaseEnv"),
+                              ("CreateSession", "ReleaseSession"),
+                              ("CreateCpuMemoryInfo", "ReleaseMemoryInfo")):
+        must(role_code.count(created) >= 1,
+             "onnx_role 仍然创建 %s（配对基线）" % created,
+             "创建点消失说明推理路径被改动，需要重新审计")
+        must(role_code.count(released) >= 1,
+             "onnx_role 有 %s 调用点" % released,
+             "%s 创建后没有任何释放路径 —— 每轮 create 漏一组原生资源" % created)
+
+    # 8) DF3Denoiser.close 必须真的关闭底层 Session（不能只置 None）
+    df3_close = df3_code.split("def close(self)", 1)[-1]
+    must("s.close()" in df3_close or ".close()" in df3_close,
+         "DF3Denoiser.close 真的关闭底层 Session",
+         "原实现只 `self._sess = None`，gsv_ort 的 Env+Session 无人释放")
+
+    # 9) gsv_ort.close 同样要覆盖三类句柄
+    # 取 gsv 的 close 函数体：从 def close 到下一个同级 def / 文件尾
+    _gi = gsv_code.find("def close(self)")
+    if _gi >= 0:
+        _rest = gsv_code[_gi:]
+        _j = _rest.find("\n    def ", 1)
+        gsv_close = _rest if _j < 0 else _rest[:_j]
+    else:
+        gsv_close = ""
+    # 必须先剥掉 docstring：注释里写着"从未 ReleaseAllocator"之类，
+    # 不剥的话"检查是否真的调用"会被自己写的说明文字骗过（本条已踩过）。
+    gsv_close_code = _strip_doc(gsv_close)
+    for api in ("ReleaseMemoryInfo", "ReleaseSession", "ReleaseEnv"):
+        must(api in gsv_close_code,
+             "gsv_ort.close 释放 %s" % api,
+             "DF3 降噪走这条路径，漏一个就每轮 create 漏一个"
+             "（Allocator 因缺可信索引暂不释放，已知未解决）")
 
     if fails:
         raise Fail("L3 (%d 项)" % len(fails))

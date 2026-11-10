@@ -158,6 +158,23 @@ _A = dict(
     GetDimensionsCount=61, GetDimensions=62, GetTensorMutableData=51,
     ReleaseTensorTypeAndShapeInfo=99, ReleaseValue=96, ReleaseSession=95,
     ReleaseSessionOptions=100, ReleaseEnv=92, ReleaseMemoryInfo=94,
+    # 【P1-B1 结论】CreateAllocator 保持 131 —— 这是**实测有效**的值，不要改。
+    #
+    # 过程记录（避免后人重复踩坑）：
+    #   按 onnxruntime v1.22 官方头文件数 struct OrtApi，CreateAllocator 应是 132、
+    #   ReleaseAllocator 应是 133（fn_131 是 AddSessionConfigEntry）。据此我曾改成
+    #   132/133，但：
+    #     · 真机 rvc_py.log 有 154 条 "[gain] DF3 输出 a16 n=2560 rms=..." 记录，
+    #       证明走 CreateAllocator 的 DF3 降噪**确实工作**；
+    #     · 在本机 libonnxruntime.so 上实测：用 CreateAllocator 签名调 fn_131
+    #       返回成功且给出非空 allocator 指针，调 fn_132 直接 SIGSEGV。
+    #   说明本项目的 _Ort 绑定（自研 ctypes 层）所用 _ApiStruct 布局与官方
+    #   OrtApi 并不逐项对齐（很可能是当年按某个特定构建的运行时布局填的）。
+    #   → **以运行事实为准**，131 不动。
+    #
+    # 因此本轮不新增 ReleaseAllocator 索引：拿不到可靠索引时，宁可保留现状
+    # （allocator 泄漏，已知、已记录），也不能猜一个索引去调 —— 猜错会直接崩。
+    # 这条已作为"未解决问题"写进交付报告。
     CreateAllocator=131, GetAvailableProviders=125,
     SessionOptionsAppendExecutionProvider=216,
 )
@@ -228,20 +245,50 @@ class _Ort:
 
 
 class _Sess:
+    """一个 ORT Session 及其派生的 MemoryInfo / Allocator 的所有权单元。
+
+    【P1-B1】所有者关系与释放顺序（依据 ORT 官方头文件 v1.22 的语义）：
+      · CreateCpuMemoryInfo  → 独立对象，必须 ReleaseMemoryInfo
+      · CreateAllocator(session, mem_info) → **包装 session 内部 allocator**，
+        头文件原文："The allocator wraps the internal allocator from the OrtSession
+        and becomes invalid when the session does."（allocator 指向 session 内部，
+        session 一销毁它就失效）
+        → 所以顺序必须是 **Allocator → MemoryInfo → Session**。
+        反过来先 ReleaseSession 再碰 allocator 就是 use-after-free。
+      · Env 不属于单个 Session，由 _Ort 统一持有，最后释放
+        （见 OnnxRole.close）。
+
+    close() 幂等：每个句柄释放后立刻置 None，重复调用不会再碰野指针。
+    """
+
     def __init__(self, ort, sess):
         self.o = ort
         self.s = sess
-        self._mem = ctypes.c_void_p()
-        self._alloc = ctypes.c_void_p()
+        self._mem = None
+        self._alloc = None
+        self.inputs = []
+        self.outputs = []
+        self._closed = False
         o = ort
-        o._check(o._cb('CreateCpuMemoryInfo', ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
-                       ctypes.POINTER(ctypes.c_void_p))(
-            0, 0, ctypes.byref(self._mem)), 'MemInfo')
-        o._check(o._cb('CreateAllocator', ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
-                       ctypes.POINTER(ctypes.c_void_p))(
-            sess, self._mem, ctypes.byref(self._alloc)), 'Allocator')
-        self.inputs = self._names(True)
-        self.outputs = self._names(False)
+        try:
+            mem = ctypes.c_void_p()
+            o._check(o._cb('CreateCpuMemoryInfo', ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
+                           ctypes.POINTER(ctypes.c_void_p))(
+                0, 0, ctypes.byref(mem)), 'MemInfo')
+            self._mem = mem
+            alloc = ctypes.c_void_p()
+            o._check(o._cb('CreateAllocator', ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+                           ctypes.POINTER(ctypes.c_void_p))(
+                sess, mem, ctypes.byref(alloc)), 'Allocator')
+            self._alloc = alloc
+            self.inputs = self._names(True)
+            self.outputs = self._names(False)
+        except BaseException:
+            # 部分初始化失败：已拿到的句柄必须在这里释放，否则每失败一次漏一组。
+            # 此刻本对象还没交给任何调用方（_Ort.session 还没 return），
+            # 所以 session 的所有权也在自己手上 —— 一并释放，不漏。
+            self.close()
+            raise
 
     def _names(self, is_input):
         o = self.o
@@ -264,35 +311,83 @@ class _Sess:
         o = self.o
         shape = (ctypes.c_int64 * arr.ndim)(*arr.shape)
         v = ctypes.c_void_p()
-        o._check(o._cb('CreateTensorWithDataAsOrtValue', ctypes.c_void_p, ctypes.c_void_p,
-                       ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_int64),
-                       ctypes.c_size_t, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p))(
-            self._mem, ctypes.c_void_p(arr.ctypes.data), arr.nbytes, shape, arr.ndim,
-            _NP2ORT[arr.dtype], ctypes.byref(v)), 'CreateTensor')
+        try:
+            o._check(o._cb('CreateTensorWithDataAsOrtValue', ctypes.c_void_p, ctypes.c_void_p,
+                           ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_int64),
+                           ctypes.c_size_t, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p))(
+                self._mem, ctypes.c_void_p(arr.ctypes.data), arr.nbytes, shape, arr.ndim,
+                _NP2ORT[arr.dtype], ctypes.byref(v)), 'CreateTensor')
+        except BaseException:
+            # 【P1-B1】CreateTensor 失败时 v 一般都还是 NULL，但 ORT 在个别错误码下
+            # 会先分配再报错。这里必须归还自己刚创建的东西 —— 否则单测用例 5
+            # （Run 抛异常）暴露的正是同一类问题：句柄没进调用方的 in_vals，
+            # 调用方的 finally 根本看不见它。
+            if v:
+                o._cb('ReleaseValue', None, ctypes.c_void_p)(v)
+            raise
         return v, arr
 
     def run(self, feeds):
+        """推理一次。
+
+        【P1-B1】整段用 try/finally 管理本次创建的全部 OrtValue。
+        原实现把 ReleaseValue 放在函数末尾的正常路径上，只要 Run /
+        GetTensorTypeAndShape / GetTensorMutableData 任一环节抛异常，
+        本次的输入 + 输出 Tensor 全部泄漏 —— 而推理异常恰恰是最常见的路径。
+        """
         o = self.o
+        if self._closed or not self.s:
+            raise RuntimeError('会话已关闭，禁止继续 run()')
         names = list(feeds.keys())
         keep = []
         in_vals = (ctypes.c_void_p * len(feeds))()
-        for j, k in enumerate(names):
-            v, arr = self._mk(feeds[k])
-            keep.append(arr)
-            in_vals[j] = v
-        in_names = (ctypes.c_char_p * len(feeds))(*[n.encode() for n in names])
-        outs = self.outputs
-        out_vals = (ctypes.c_void_p * len(outs))()
-        out_names = (ctypes.c_char_p * len(outs))(*[n.encode() for n in outs])
-        o._check(o._cb('Run', ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
-                       ctypes.POINTER(ctypes.c_char_p), ctypes.POINTER(ctypes.c_void_p),
-                       ctypes.c_size_t, ctypes.POINTER(ctypes.c_char_p), ctypes.c_size_t,
-                       ctypes.POINTER(ctypes.c_void_p))(
-            self.s, None, in_names, in_vals, len(feeds), out_names, len(outs), out_vals), 'Run')
-        res = {}
-        for j, nm in enumerate(outs):
-            v = out_vals[j]
-            info = ctypes.c_void_p()
+        out_vals = None
+        n_out = 0
+        try:
+            for j, k in enumerate(names):
+                v, arr = self._mk(feeds[k])
+                keep.append(arr)
+                in_vals[j] = v
+            in_names = (ctypes.c_char_p * len(feeds))(*[n.encode() for n in names])
+            outs = self.outputs
+            n_out = len(outs)
+            out_vals = (ctypes.c_void_p * n_out)()
+            out_names = (ctypes.c_char_p * n_out)(*[n.encode() for n in outs])
+            o._check(o._cb('Run', ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+                           ctypes.POINTER(ctypes.c_char_p), ctypes.POINTER(ctypes.c_void_p),
+                           ctypes.c_size_t, ctypes.POINTER(ctypes.c_char_p), ctypes.c_size_t,
+                           ctypes.POINTER(ctypes.c_void_p))(
+                self.s, None, in_names, in_vals, len(feeds), out_names, n_out, out_vals), 'Run')
+            res = {}
+            for j, nm in enumerate(outs):
+                v = out_vals[j]
+                if not v:
+                    raise RuntimeError('output %s is NULL' % nm)
+                res[nm] = self._value_to_np(v)
+            return res
+        finally:
+            # 只释放本次真正创建成功的对象；NULL 句柄不碰（ORT 对 NULL 不保证安全）。
+            if out_vals is not None:
+                for j in range(n_out):
+                    v = out_vals[j]
+                    if v:
+                        o._cb('ReleaseValue', None, ctypes.c_void_p)(v)
+                        out_vals[j] = None
+            for j in range(len(names)):
+                v = in_vals[j]
+                if v:
+                    o._cb('ReleaseValue', None, ctypes.c_void_p)(v)
+                    in_vals[j] = None
+
+    def _value_to_np(self, v):
+        """把 OrtValue 拷成独立 numpy 数组（语义与原实现完全一致）。
+
+        ReleaseTensorTypeAndShapeInfo 必须在异常路径也释放，所以单独 try/finally。
+        OrtValue 本身由调用方（run 的 finally）统一释放。
+        """
+        o = self.o
+        info = ctypes.c_void_p()
+        try:
             o._check(o._cb('GetTensorTypeAndShape', ctypes.c_void_p, ctypes.c_void_p,
                            ctypes.POINTER(ctypes.c_void_p))(v, ctypes.byref(info)), 'Shape')
             nd = ctypes.c_size_t()
@@ -306,7 +401,6 @@ class _Sess:
             et = ctypes.c_int()
             o._check(o._cb('GetTensorElementType', ctypes.c_void_p, ctypes.c_void_p,
                            ctypes.POINTER(ctypes.c_int))(info, ctypes.byref(et)), 'EType')
-            o._cb('ReleaseTensorTypeAndShapeInfo', None, ctypes.c_void_p)(info)
             shape = [int(dims[k]) for k in range(nd.value)]
             data = ctypes.c_void_p()
             o._check(o._cb('GetTensorMutableData', ctypes.c_void_p, ctypes.c_void_p,
@@ -314,14 +408,34 @@ class _Sess:
             n = int(np.prod(shape)) if shape else 1
             dt = _ORT2NP[et.value]
             buf = ctypes.string_at(data, n * dt.itemsize)
-            res[nm] = np.frombuffer(buf, dtype=dt).reshape(shape).copy()
-            o._cb('ReleaseValue', None, ctypes.c_void_p)(v)
-        for v in in_vals:
-            o._cb('ReleaseValue', None, ctypes.c_void_p)(v)
-        return res
+            return np.frombuffer(buf, dtype=dt).reshape(shape).copy()
+        finally:
+            if info:
+                o._cb('ReleaseTensorTypeAndShapeInfo', None, ctypes.c_void_p)(info)
 
     def close(self):
-        self.o._cb('ReleaseSession', None, ctypes.c_void_p)(self.s)
+        """释放本 Session 拥有的全部原生资源。幂等。
+
+        顺序：Allocator → MemoryInfo → Session。依据：ORT 头文件明确 allocator
+        包装的是 session 内部 allocator，session 一销毁即失效 —— allocator 必须先还。
+        幂等性由 _closed 保证；每个句柄释放后置 None，重复调用不会碰野指针。
+        """
+        if self._closed:
+            return
+        self._closed = True
+        o = self.o
+        # Allocator：**故意不释放**。
+        # 拿不到可靠的 ReleaseAllocator 索引（见 _A 表里的说明），
+        # 猜一个去调 = 直接 SIGSEGV。这里只摘引用，泄漏范围是
+        # "每个 Session 一个 allocator 句柄"，远小于 Env/Session 本身。
+        # 已知未解决项，写入交付报告。
+        self._alloc = None
+        if self._mem:
+            o._cb('ReleaseMemoryInfo', None, ctypes.c_void_p)(self._mem)
+            self._mem = None
+        if self.s:
+            o._cb('ReleaseSession', None, ctypes.c_void_p)(self.s)
+        self.s = None
 
 
 # ---------------- mel / f0 ----------------
@@ -855,6 +969,79 @@ class OnnxRole:
 
         if verbose:
             print("[onnxrole] init %.2fs mode=%s" % (self.init_s, self.mode), flush=True)
+
+    # ---- 资源生命周期（P1-B1 新增）----
+    def _all_sessions(self):
+        """本对象可能持有的全部 ORT Session 槽位（属性名固定，避免漏项）。
+
+        为什么用固定列表而不是 dir()：只要有人新加一个 s_ 字段却忘了登记，
+        close() 就会漏释放。这里显式列出，配合 gate.py 的不变量做双向校验。
+        """
+        return ('s_sgen', 's_gen', 's_hub', 's_f0', 's_cv')
+
+    def close(self):
+        """释放本角色拥有的全部原生资源：Session → MemoryInfo/Allocator → Env。
+
+        【P1-B1】原代码里 OnnxRole **根本没有 close()** —— 审计报告里
+        "定义了 OnnxRole.close()" 与事实不符（L323 那个 close 属于 _Sess）。
+        结果每次 create→reset 都漏一整套：Env + 1~3 个 Session +
+        每个 Session 的 MemoryInfo/Allocator。
+
+        释放顺序依据（不是猜的）：
+          1. 各 _Sess.close() 内部按 Allocator → MemoryInfo → Session 释放
+             （头文件：allocator 包装 session 内部 allocator，session 销毁即失效）
+          2. **所有 Session 释放完**，最后才 ReleaseEnv
+             （Env 是所有 Session 的父对象，提前释放会让 Session 释放时读到失效内存）
+
+        幂等：_closed 标记 + 每个槽位置 None。
+        """
+        if getattr(self, '_closed', False):
+            return
+        self._closed = True
+        # 1) 所有 Session（含其自带 MemoryInfo/Allocator）
+        for attr in self._all_sessions():
+            s = getattr(self, attr, None)
+            if s is None:
+                continue
+            try:
+                s.close()
+            except Exception as e:
+                # 一个释放失败不能阻断其它独立资源的释放，但必须留下可诊断信息
+                try:
+                    _logln("[onnxrole] close %s 失败: %s: %s" % (attr, type(e).__name__, e))
+                except Exception:
+                    pass
+            finally:
+                setattr(self, attr, None)
+        # gen_ctx 是 gsv（QNN/HTP）的引用，不是本对象所有 —— 只摘引用，
+        # 由 rvc_api 的进程级单例统一管理（见 gsv 的 graph 缓存语义）。
+        self.gen_ctx = None
+        self.gsv = None
+        # 2) 最后释放 Env
+        o = getattr(self, 'o', None)
+        if o is not None:
+            env = getattr(o, 'env', None)
+            if env:
+                try:
+                    o._cb('ReleaseEnv', None, ctypes.c_void_p)(env)
+                except Exception as e:
+                    try:
+                        _logln("[onnxrole] ReleaseEnv 失败: %s: %s" % (type(e).__name__, e))
+                    except Exception:
+                        pass
+                finally:
+                    o.env = None
+
+    def __del__(self):
+        """兜底：即使调用方忘了 close()，对象被 GC 时也尽量把原生资源还掉。
+
+        只做 best-effort，且整段吞异常 —— __del__ 里抛异常会被解释器吞掉并
+        打印难懂的警告，反而掩盖真正的问题。正常路径必须显式 close()。
+        """
+        try:
+            self.close()
+        except Exception:
+            pass
 
     # ---- hubert / ContentVec ----
     def _hub(self, b16):
@@ -1530,6 +1717,14 @@ def create(model_dir, native_lib_dir, use_qnn=True, threads=4,
            pitch=0.0, rms_mix=0.75, files_dir=None, soc=None, gamma=True,
            denoise=True, eq=True, index_rate=0.2):
     global _ROLE, _ACC, _ACC_BASE, _POS, _OUT, _WS, _OUT_BASE, _EMIT, _END, _DROPPED, _GAMMA, _DEN, _EQ
+    # 【P1-B1】新建之前必须先收拾旧的：
+    #   原实现直接 `_ROLE = OnnxRole(...)`，旧对象的 Env/Session/Allocator
+    #   在 Python 层被覆盖后只剩引用计数归零，而 ctypes 指针不会回调 Release* ——
+    #   于是每 create 一次漏一整套原生资源（stop→start 反复就是持续增长）。
+    _close_role(_ROLE, "create 前替换旧 role")
+    _close_den(_DEN, "create 前替换旧 _DEN")
+    _ROLE = None
+    _DEN = None
     _ROLE = OnnxRole(model_dir, native_lib_dir, use_qnn, threads, pitch, rms_mix,
                      verbose=True, files_dir=files_dir, soc=soc,
                      index_rate=index_rate)
@@ -1753,6 +1948,44 @@ def _emit_final(force=False):
 
 
 _LOG_DIR = '/data/data/com.rvc.app/files'
+
+
+def _close_role(role, why):
+    """释放一个 OnnxRole 的全部原生资源。失败只记日志，绝不向上抛。
+
+    为什么单独抽函数：create() 和 reset() 两条路径都要用，且都要求
+    「释放失败不能阻断主流程」—— reset 时如果 close 抛异常，
+    Kotlin 侧的 endIfOwner 会把它吞掉，但状态已经半清理，比不释放更难查。
+    """
+    if role is None:
+        return
+    try:
+        role.close()
+    except Exception as e:
+        try:
+            _logln("[p1-b1] close role 失败(%s): %s: %s" % (why, type(e).__name__, e))
+        except Exception:
+            pass
+
+
+def _close_den(den, why):
+    """释放 DF3Denoiser 的 ORT 资源（它自己持有一整套 Env + Session）。
+
+    【P1-B1】DF3 走的是 gsv_ort.InferenceSession，**不是** onnx_role 的 _Sess：
+    它在自己的 __init__ 里 CreateEnv(b'gsv_ort') + CreateSession，
+    与 OnnxRole 的 Env **完全独立**，不能共享、也不能靠释放 _ROLE 带走。
+    rvc_stream.py:512 早就有 `self._den.close()` 的正确写法，
+    onnx_role.py 的 reset() 漏了 —— 现在补上。
+    """
+    if den is None:
+        return
+    try:
+        den.close()
+    except Exception as e:
+        try:
+            _logln("[p1-b1] close _DEN 失败(%s): %s: %s" % (why, type(e).__name__, e))
+        except Exception:
+            pass
 
 
 def _logln(msg):
@@ -1990,10 +2223,16 @@ def reset():
     _rs.reset_stream()
     if _GAMMA is not None:
         _GAMMA.reset()
-    if _DEN is not None:
-        _DEN.clear_state()
     if _EQ is not None:
         _EQ.reset()
+    # 【P1-B1】原实现只把 _DEN / _ROLE 置 None，原生资源全靠 GC ——
+    # 而 ctypes 的 c_void_p 是纯值类型，GC 不会回调任何 Release*，
+    # 所以每轮 reset 漏 Env + Session + MemoryInfo + Allocator（Role）
+    # 以及 DF3 的独立 Env + Session（Den）。
+    # 这里显式释放；两个对象互相独立，任一失败不影响另一个。
+    _close_den(_DEN, "reset")
+    _close_role(_ROLE, "reset")
+    _DEN = None
     _ROLE = None
     _ACC = None
     _ACC_BASE = 0
