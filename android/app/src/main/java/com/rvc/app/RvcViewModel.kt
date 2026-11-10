@@ -65,13 +65,6 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _notice.value = if (on) "已切换：ONNX 角色引擎" else "已切换：角色包引擎"
     }
 
-    init {
-        AppAudioPreview.useOnnxRole = _engineOnnx.value
-        restoreInjectAuto()
-        refreshRoles()
-        refreshCatalogRoles()
-    }
-
     // ---------------- 动作 ----------------
 
     /**
@@ -1302,6 +1295,27 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     /** 仲裁器最近一次建立注入时用的 preset 集合（用于判断"要不要重建"）。 */
     @Volatile private var openPresets: Set<Int> = emptySet()
 
+    // ============ 【v0.4.13a / P0-04】初始化必须放在类尾 ============
+    //
+    // 为什么不能放在类头（真机闪退根因，v0.4.12a 打开即崩）：
+    //   Kotlin 的 init 块按**声明顺序**执行 —— 它只会看到"已经初始化过"的属性。
+    //   v0.4.12a 把 init 放在第 68 行，而它调用的 restoreInjectAuto() 里写着
+    //       _injectAuto.value = ...
+    //   而 `_injectAuto` 声明在**第 1202 行** —— init 执行时它还是 null，
+    //   于是 `.value =` 触发 NullPointerException → 进程启动即闪退。
+    //
+    //   这类错误编译器不报（属性是非空类型，但运行时字段尚未赋值），
+    //   只有真机启动才暴露。gate 现在有专门的不变量拦它。
+    //
+    // 放在类尾之后，所有属性（含 _injectAuto / injectReqSeq / openPresets…）
+    // 都已初始化完毕，怎么调用都不会踩到 null。
+    init {
+        AppAudioPreview.useOnnxRole = _engineOnnx.value
+        restoreInjectAuto()
+        refreshRoles()
+        refreshCatalogRoles()
+    }
+
     private fun applyArbiterPresets(presets: Set<Int>) {
         openPresets = presets
         val targets = VirtualMicEngine.Target.entries.filter { it.preset in presets }.toSet()
@@ -1322,15 +1336,22 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      *   dumpsys audio 输出很长（>1000 行），全量读会拖慢轮询。
      *   这一段就是权威的录音事件流，实测包含 start/update/stop、
      *   uid、包名、音频源、是否被静音。
+     *
+     * 【v0.4.13a / P0-05 修复】必须走 DeviceGuard.suExec，不能裸 `su -c`：
+     *   Chaquopy 把 App 的 libc++_shared.so 注入 LD_LIBRARY_PATH，
+     *   子进程继承后 `dumpsys` 是 bionic 原生程序 → 直接
+     *     CANNOT LINK EXECUTABLE "dumpsys": cannot locate symbol ...
+     *   stdout 为空 → 这里返回空列表 → 仲裁器永远看不到任何录音目标 →
+     *   **按需注入在最需要的场景下静默失效**（策略永远不注册）。
+     *   这正是 P0-02 修好的那个坑，P1-E 新写的这条路径又踩了一次。
+     *   DeviceGuard.suExec 内部统一加 `unset LD_LIBRARY_PATH LD_PRELOAD LD_DEBUG`。
      */
     private fun readRecordActivity(): List<String> {
         val out = runCatching {
-            val p = ProcessBuilder(
-                "/system/bin/sh", "-c",
-                "su -c 'dumpsys audio 2>/dev/null | sed -n \"/Events log: recording activity/,/AudioDeviceBroker/p\"'"
-            ).redirectErrorStream(true).start()
-            val txt = p.inputStream.bufferedReader().readText()
-            p.waitFor()
+            val (_, txt) = DeviceGuard.suExec(
+                "timeout 3 dumpsys audio 2>/dev/null | " +
+                    "sed -n \"/Events log: recording activity/,/AudioDeviceBroker/p\""
+            )
             txt
         }.getOrDefault("")
         return out.lines().filter { it.contains(" rec ") }

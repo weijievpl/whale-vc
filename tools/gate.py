@@ -413,6 +413,28 @@ def l3_invariants():
          "没有绕过 suExec 的裸 su 调用",
          "裸调用会继承 Chaquopy 注入的 LD_LIBRARY_PATH"
          + ("；发现 %d 处: %r" % (len(bare_su), bare_su[:2]) if bare_su else ""))
+    # 【v0.4.13a / P0-05】全项目扫描：任何 .kt 都不得自己拼 "su -c"
+    #
+    # 为什么必须扫全项目而不是只看 VirtualMicEngine：
+    #   P1-E 新写的 readRecordActivity() 在 RvcViewModel 里直接
+    #     ProcessBuilder("/system/bin/sh","-c","su -c 'dumpsys audio ...'")
+    #   → dumpsys 在 Chaquopy 污染下 CANNOT LINK → stdout 空 →
+    #     仲裁器永远看不到录音目标 → 按需注入静默失效。
+    #   同一个坑 P0-02 修过一次，新代码又踩第二次，所以必须用 gate 兜住全项目。
+    stray_su = []
+    for p in kt_files():
+        for n, ln in enumerate(read(p).splitlines(), 1):
+            s = ln.strip()
+            if s.startswith(("//", "*", "/*")):
+                continue
+            # 只抓「在 shell 字符串里自己拼 su -c」：候选路径列表（"su",）不算
+            if re.search(r"su\s+-c", ln):
+                stray_su.append("%s:%d" % (os.path.basename(p), n))
+    must(not stray_su,
+         "全项目没有自拼 su -c（一律走 suExec）",
+         "裸 su 继承 LD_LIBRARY_PATH → dumpsys/getprop CANNOT LINK → 静默返回空，"
+         "功能看起来是「没生效」而不是「报错」，极难排查"
+         + ("；发现 %d 处: %r" % (len(stray_su), stray_su[:3]) if stray_su else ""))
     guard = read(os.path.join(SRC, "DeviceGuard.kt"))
     must("unset LD_LIBRARY_PATH LD_PRELOAD" in guard,
          "DeviceGuard.suExec 也清理环境",
@@ -1088,6 +1110,72 @@ def l3_invariants():
     must("setInjectAuto" in vm,
          "按需注入有用户开关",
          "用户必须能选择「常驻（省事）」还是「按需（不打扰别人）」")
+
+    # P. 【v0.4.13a / P0-04】init 块不得引用「声明在它之后」的属性
+    #
+    # 真机事故（v0.4.12a 打开即闪退）：
+    #   Kotlin 的 init 块按**声明顺序**执行。init 在第 68 行调了
+    #   restoreInjectAuto()，而它写的 `_injectAuto` 声明在第 1202 行 ——
+    #   init 执行时字段仍是 null，`.value =` 直接 NPE，进程启动就崩。
+    #
+    #   编译期完全不报（非空类型、字段尚未赋值是运行时的事），
+    #   只有真机冷启动才暴露。所以必须静态拦住：
+    #   init 块（含它直接调用的同类私有函数）能碰到的属性，
+    #   声明行号必须早于 init 块本身。
+    for p in kt_files():
+        src = read(p)
+        lines = src.splitlines()
+        base = os.path.basename(p)
+        # 收集类体内声明的属性：名字 -> 声明行号（1-based）
+        prop_line = {}
+        for i, ln in enumerate(lines, 1):
+            m = re.match(
+                r"\s*(?:@\w+\s+)?(?:private\s+|internal\s+|protected\s+|public\s+)*"
+                r"(?:val|var)\s+([A-Za-z_]\w*)\s*[:=]", ln)
+            if m:
+                prop_line.setdefault(m.group(1), i)
+        if not prop_line:
+            continue
+        # 函数名 -> (起始行, 结束行)，只做同类内的一层展开
+        fn_span = {}
+        for i, ln in enumerate(lines, 1):
+            m = re.match(r"\s*(?:@\w+\s+)?(?:private\s+|internal\s+|protected\s+)*"
+                         r"fun\s+([A-Za-z_]\w*)\s*\(", ln)
+            if m:
+                fn_span.setdefault(m.group(1), [i, i])
+        fn_names = list(fn_span.keys())
+        for i, ln in enumerate(lines, 1):
+            for name in fn_names:
+                if re.search(r"\b%s\s*\(" % re.escape(name), ln):
+                    fn_span[name][1] = max(fn_span[name][1], i)
+        for i, ln in enumerate(lines, 1):
+            if not re.match(r"\s*init\s*\{", ln):
+                continue
+            # init 块文本（到块结束：简单按缩进 + 大括号配平）
+            depth = ln.count("{") - ln.count("}")
+            j = i  # 0-based 下一行
+            body = [ln]
+            while depth > 0 and j < len(lines):
+                body.append(lines[j])
+                depth += lines[j].count("{") - lines[j].count("}")
+                j += 1
+            text = "\n".join(body)
+            # 一层展开：把 init 里直接调用的私有函数体也算进来
+            for name in fn_names:
+                if re.search(r"\b%s\s*\(" % re.escape(name), text):
+                    a, b = fn_span[name]
+                    if a > i:  # 只看声明在 init 之后的函数，避免越界
+                        text += "\n" + "\n".join(lines[a - 1:min(b + 1, len(lines))])
+            touched = set(re.findall(r"\b_[A-Za-z]\w*\b", text))
+            late = sorted(
+                (prop_line[n], n) for n in touched
+                if n in prop_line and prop_line[n] > i)
+            must(not late,
+                 "%s init 块不引用后声明的属性" % base,
+                 "Kotlin 按声明顺序初始化：init(第 %d 行) 用到 %s（声明在第 %s 行）"
+                 "→ 该字段此刻仍是 null，写 .value 必然 NPE，表现为「打开即闪退」。"
+                 "修法：把 init 块移到类尾" % (
+                     i, late[0][1] if late else "", late[0][0] if late else ""))
 
     if fails:
         raise Fail("L3 (%d 项)" % len(fails))
