@@ -691,49 +691,72 @@ def l3_invariants():
         ln for ln in df3_py.splitlines()
         if not ln.lstrip().startswith(("//", "*", "/*", "#")))
 
-    # 1) ORT C-API 索引必须是真实值。这几个是「查表偏移错一位就崩」的高危项，
-    #    用官方 v1.22 头文件 struct OrtApi 的实测值钉死。
-    # 注意：CreateAllocator 用 131（实测有效值，不是头文件里的 132）。
-    # 这条是**防回归**：曾按官方头文件改成 132，结果真机 SIGSEGV。
-    for nm, idx in (("CreateAllocator", 131),
+    # 1) ORT C-API 索引必须与官方 ORT 1.22.0 一致，且**两个 Allocator 索引不得互换**。
+    #    官方（struct OrtApi，已用运行时实测交叉验证）：
+    #       fn_131 = CreateAllocator(session, mem_info, **out)   返回 OrtStatus*
+    #       fn_132 = ReleaseAllocator(alloc)                     void
+    #    这组值是「查表错一位就崩」的高危项，逐项钉死。
+    for nm, idx in (("CreateAllocator", 131), ("ReleaseAllocator", 132),
                     ("ReleaseEnv", 92), ("ReleaseMemoryInfo", 94),
                     ("ReleaseSession", 95), ("ReleaseValue", 96)):
-        # 允许 "Name=N" 或 "Name = N" 两种写法
-        pat = re.compile(r"%s\s*=\s*%d\b|\"%s\"\s*:\s*(?:ctypes\.c_void_p\s*\()?\s*_api\.fn_%d\b"
+        # 允许 "Name=N"（onnx_role._A dict）与 "'Name': _api.fn_N"（gsv_ort._FN）两种写法
+        pat = re.compile(r"%s\s*=\s*%d\b|['\"]%s['\"]\s*:\s*(?:ctypes\.c_void_p\s*\()?\s*_api\.fn_%d\b"
                          % (re.escape(nm), idx, re.escape(nm), idx))
-        both = role_code + "\n" + gsv_code
-        must(pat.search(both) is not None,
-             "ORT C-API 索引正确：%s=%d" % (nm, idx),
-             "索引错一位会调用到完全不同的函数（fn_131 是 AddSessionConfigEntry，"
-             "签名要求 OrtSessionOptions*）→ UB / 资源根本没创建")
+        # 两个文件各自都要登记齐全 —— 只查"两者之一有"会被漏登记骗过
+        n_role = 1 if pat.search(role_code) else 0
+        n_gsv = 1 if pat.search(gsv_code) else 0
+        must(n_role == 1,
+             "onnx_role._A 登记 %s=%d" % (nm, idx),
+             "onnx_role 是主推理链，缺这条索引就调不到该函数")
+        must(n_gsv == 1,
+             "gsv_ort._FN 登记 %s=%d" % (nm, idx),
+             "DF3 降噪走 gsv_ort，缺这条索引同样调不到")
 
-    # 1b) 防回归：CreateAllocator 必须保持 131。
-    #     官方头文件写的是 132，但本项目的 ctypes 布局与头文件不逐项对齐；
-    #     实测 131 可用、132 直接 SIGSEGV（真机 DF3 有 154 条正常输出为证）。
-    must(not re.search(r"CreateAllocator\s*=\s*132", role_code + gsv_code),
-         "CreateAllocator 保持实测有效的索引 131（不改 132）",
-         "按官方头文件改成 132 会让真机直接 SIGSEGV —— 这条是防回归护栏")
+    # 1b) 防回归：两个索引**绝对不能互换**。
+    #     CreateAllocator=132 或 ReleaseAllocator=131 这两种写法都必须被拦住 ——
+    #     它们分别对应"创建时调了释放函数"和"释放时调了创建函数"，都直接崩。
+    both_code = role_code + "\n" + gsv_code
+    must(not re.search(r"CreateAllocator\s*=\s*132|['\"]CreateAllocator['\"]\s*:\s*_api\.fn_132", both_code),
+         "CreateAllocator 未与 ReleaseAllocator 互换（131 未被写成 132）",
+         "CreateAllocator=132 等于把释放函数当创建函数调 → 真机 SIGSEGV")
+    must(not re.search(r"ReleaseAllocator\s*=\s*131|['\"]ReleaseAllocator['\"]\s*:\s*_api\.fn_131", both_code),
+         "ReleaseAllocator 未与 CreateAllocator 互换（132 未被写成 131）",
+         "ReleaseAllocator=131 等于把创建函数当释放函数调 → SIGSEGV 且资源未释放")
 
     # 2) _Sess 必须有真正的 close，且覆盖三类句柄 + 幂等
     sess_body = role_code.split("class _Sess", 1)[-1].split("\nclass ", 1)[0]
     must("def close(self)" in sess_body,
          "_Sess 具备 safe close()",
          "没有 close 就等于没有任何释放入口（原状态：close 存在但 0 调用点）")
-    # 只要求能可靠拿到的两类。Allocator 是已知未解决项（缺可信索引），
-    # 强行要求会逼出"猜索引"的假修复，比泄漏更危险。
-    for api in ("ReleaseMemoryInfo", "ReleaseSession"):
-        must(api in _strip_doc(sess_body),
+    # 三类句柄必须全部释放（Allocator 已于 P1-B3 补齐）
+    sess_close_src = _strip_doc(sess_body)[_strip_doc(sess_body).find("def close"):]
+    for api in ("ReleaseAllocator", "ReleaseMemoryInfo", "ReleaseSession"):
+        must(api in sess_close_src,
              "_Sess.close 释放 %s" % api,
-             "这两个必须释放；Allocator 因缺可信索引暂不释放（已知未解决）")
+             "三类句柄缺一不可：Env 之外的每个 Session 都带 MemoryInfo + Allocator；"
+             "漏 Allocator 就是每轮 create 漏一个原生分配器")
+    # 顺序：Allocator -> MemoryInfo -> Session（不能只看"都出现了"）
+    _ia = sess_close_src.find("ReleaseAllocator")
+    _im = sess_close_src.find("ReleaseMemoryInfo")
+    _is = sess_close_src.find("ReleaseSession")
+    must(0 <= _ia < _im < _is,
+         "_Sess.close 顺序为 Allocator->MemoryInfo->Session",
+         "allocator 包装的是 session 内部 allocator，session 先销毁再 Release 它就是 "
+         "use-after-free；实测顺序 @%d/%d/%d" % (_ia, _im, _is))
     # 幂等：close 里必须有一个提前返回的判断
     close_body = sess_body.split("def close(self)", 1)[-1]
     must("if self._closed" in close_body or "if self._closed:" in close_body,
          "_Sess.close 幂等（重复调用不 double free）",
          "重复 close 会对已释放的句柄再 Release 一次 → native crash")
-    # 每个句柄置 None：避免野指针
-    must(close_body.count("= None") >= 2,
+    # 每个句柄置 None：避免野指针（三类句柄 -> 至少 3 处清空）
+    must(close_body.count("= None") >= 3,
          "_Sess.close 释放后清空句柄",
-         "不清空则重复调用 / 误用会踩已释放内存")
+         "不清空则重复调用 / 误用会踩已释放内存；实测清空次数=%d（应>=3）"
+         % close_body.count("= None"))
+    # 单个释放失败不得阻断其余：close 里要有 try
+    must("try:" in close_body,
+         "_Sess.close 单个资源失败不阻断其余",
+         "某一类 Release 抛异常时，其余独立资源仍必须清理")
 
     # 3) OnnxRole 必须有真正的 close（原代码：类里根本不存在这个方法）
     role_cls = role_code.split("class OnnxRole", 1)[-1]
@@ -812,11 +835,31 @@ def l3_invariants():
     # 必须先剥掉 docstring：注释里写着"从未 ReleaseAllocator"之类，
     # 不剥的话"检查是否真的调用"会被自己写的说明文字骗过（本条已踩过）。
     gsv_close_code = _strip_doc(gsv_close)
-    for api in ("ReleaseMemoryInfo", "ReleaseSession", "ReleaseEnv"):
+    for api in ("ReleaseAllocator", "ReleaseMemoryInfo", "ReleaseSession", "ReleaseEnv"):
         must(api in gsv_close_code,
              "gsv_ort.close 释放 %s" % api,
-             "DF3 降噪走这条路径，漏一个就每轮 create 漏一个"
-             "（Allocator 因缺可信索引暂不释放，已知未解决）")
+             "DF3 降噪走这条路径，漏一个就每轮 create 漏一个原生资源")
+    # 顺序：Allocator -> MemoryInfo -> Session -> Env（Env 最后）
+    _ga = gsv_close_code.find("ReleaseAllocator")
+    _gm = gsv_close_code.find("ReleaseMemoryInfo")
+    _gs = gsv_close_code.find("ReleaseSession")
+    _ge = gsv_close_code.find("ReleaseEnv")
+    must(0 <= _ga < _gm < _gs < _ge,
+         "gsv_ort.close 顺序为 Allocator->MemoryInfo->Session->Env",
+         "顺序错会 use-after-free（allocator 依附 session，Env 是父对象）；"
+         "实测 @%d/%d/%d/%d" % (_ga, _gm, _gs, _ge))
+    # 幂等 + 句柄清空
+    must("_closed" in gsv_close_code,
+         "gsv_ort.close 幂等",
+         "重复 close 会 double free")
+    must(gsv_close_code.count("= None") >= 4,
+         "gsv_ort.close 释放后清空 4 个句柄",
+         "不清空则重复调用会踩已释放内存；实测 %d 处（应>=4）"
+         % gsv_close_code.count("= None"))
+    # DF3 必须真的调到底层 close（不能只置 None）
+    must("s.close()" in df3_code or ".close()" in df3_code.split("def close(self)", 1)[-1],
+         "DF3Denoiser.close 链到底层 gsv_ort Session",
+         "只置 self._sess=None 的话，DF3 的 Env/Session/Allocator 全部泄漏")
 
     if fails:
         raise Fail("L3 (%d 项)" % len(fails))

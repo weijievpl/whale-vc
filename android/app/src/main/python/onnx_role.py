@@ -158,24 +158,24 @@ _A = dict(
     GetDimensionsCount=61, GetDimensions=62, GetTensorMutableData=51,
     ReleaseTensorTypeAndShapeInfo=99, ReleaseValue=96, ReleaseSession=95,
     ReleaseSessionOptions=100, ReleaseEnv=92, ReleaseMemoryInfo=94,
-    # 【P1-B1 结论】CreateAllocator 保持 131 —— 这是**实测有效**的值，不要改。
+    # 【P1-B3 定论】Allocator 两个索引已用真机实测确认，与官方 ORT 1.22.0 一致：
+    #   CreateAllocator  = 131   OrtStatus*(const OrtSession*, const OrtMemoryInfo*, OrtAllocator**)
+    #   ReleaseAllocator = 132   void(OrtAllocator*)
     #
-    # 过程记录（避免后人重复踩坑）：
-    #   按 onnxruntime v1.22 官方头文件数 struct OrtApi，CreateAllocator 应是 132、
-    #   ReleaseAllocator 应是 133（fn_131 是 AddSessionConfigEntry）。据此我曾改成
-    #   132/133，但：
-    #     · 真机 rvc_py.log 有 154 条 "[gain] DF3 输出 a16 n=2560 rms=..." 记录，
-    #       证明走 CreateAllocator 的 DF3 降噪**确实工作**；
-    #     · 在本机 libonnxruntime.so 上实测：用 CreateAllocator 签名调 fn_131
-    #       返回成功且给出非空 allocator 指针，调 fn_132 直接 SIGSEGV。
-    #   说明本项目的 _Ort 绑定（自研 ctypes 层）所用 _ApiStruct 布局与官方
-    #   OrtApi 并不逐项对齐（很可能是当年按某个特定构建的运行时布局填的）。
-    #   → **以运行事实为准**，131 不动。
+    # 证据（不是数头文件数出来的，是在运行时打出来的）：
+    #   ① libonnxruntime.so 上 CreateAllocator 签名调 fn_131 → status=None + 非空 allocator 指针；
+    #   ② 同一个 allocator 句柄用**单参数**签名调 fn_132 → 正常返回、进程 exit=0；
+    #   ③ 完整 create→逆序释放跑 30 轮，零崩溃；
+    #   ④ 真机 rvc_py.log 有 154 条 "[gain] DF3 输出 a16 n=2560 rms=..." 证明这条链真在工作。
     #
-    # 因此本轮不新增 ReleaseAllocator 索引：拿不到可靠索引时，宁可保留现状
-    # （allocator 泄漏，已知、已记录），也不能猜一个索引去调 —— 猜错会直接崩。
-    # 这条已作为"未解决问题"写进交付报告。
-    CreateAllocator=131, GetAvailableProviders=125,
+    # 【踩过的坑，务必别再犯】P1-B1 时我以为 fn_132「调用即 SIGSEGV」，据此把
+    # ReleaseAllocator 判成"索引不可信"而放弃释放。实际是我拿 CreateAllocator 的
+    # **3 参数**签名去调只接受 **1 个参数**的 ReleaseAllocator —— 多传的两个参数
+    # 把寄存器里的东西当指针解引用才崩的。换成正确签名后一切正常。
+    # 教训：判断索引对不对，必须连同**签名**一起验，不能只看"能不能调通"。
+    #
+    # 两个索引**不得互换**：131 是创建、132 是释放。写反 = 立刻崩或静默不释放。
+    CreateAllocator=131, ReleaseAllocator=132, GetAvailableProviders=125,
     SessionOptionsAppendExecutionProvider=216,
 )
 
@@ -416,26 +416,56 @@ class _Sess:
     def close(self):
         """释放本 Session 拥有的全部原生资源。幂等。
 
-        顺序：Allocator → MemoryInfo → Session。依据：ORT 头文件明确 allocator
-        包装的是 session 内部 allocator，session 一销毁即失效 —— allocator 必须先还。
-        幂等性由 _closed 保证；每个句柄释放后置 None，重复调用不会碰野指针。
+        顺序（**不可调换**）：Allocator → MemoryInfo → Session。
+        依据 ORT 官方头文件：allocator 包装的是 session 内部 allocator，
+        "becomes invalid when the session does" —— session 先销毁，
+        allocator 就成了悬空包装器，再去 Release 它属于 use-after-free。
+
+        三条纪律：
+          · 幂等：_closed 标记，重复调用直接返回；
+          · 每个句柄**释放后立即置 None**，重复调用不会碰野指针；
+          · 某一类释放抛异常，**不得阻断**其余独立资源 —— 逐个 try，失败只记日志。
         """
         if self._closed:
             return
         self._closed = True
         o = self.o
-        # Allocator：**故意不释放**。
-        # 拿不到可靠的 ReleaseAllocator 索引（见 _A 表里的说明），
-        # 猜一个去调 = 直接 SIGSEGV。这里只摘引用，泄漏范围是
-        # "每个 Session 一个 allocator 句柄"，远小于 Env/Session 本身。
-        # 已知未解决项，写入交付报告。
-        self._alloc = None
+        # ① Allocator（必须最先 —— 见 docstring）
+        if self._alloc:
+            alloc = self._alloc
+            self._alloc = None          # 先摘引用：即使下面抛异常也不会重复释放
+            try:
+                o._cb('ReleaseAllocator', None, ctypes.c_void_p)(alloc)
+            except Exception as e:
+                try:
+                    _logln("[p1-b3] ReleaseAllocator 失败: %s: %s"
+                           % (type(e).__name__, e))
+                except Exception:
+                    pass
+        # ② MemoryInfo
         if self._mem:
-            o._cb('ReleaseMemoryInfo', None, ctypes.c_void_p)(self._mem)
+            mem = self._mem
             self._mem = None
+            try:
+                o._cb('ReleaseMemoryInfo', None, ctypes.c_void_p)(mem)
+            except Exception as e:
+                try:
+                    _logln("[p1-b3] ReleaseMemoryInfo 失败: %s: %s"
+                           % (type(e).__name__, e))
+                except Exception:
+                    pass
+        # ③ Session（最后）
         if self.s:
-            o._cb('ReleaseSession', None, ctypes.c_void_p)(self.s)
-        self.s = None
+            sess = self.s
+            self.s = None
+            try:
+                o._cb('ReleaseSession', None, ctypes.c_void_p)(sess)
+            except Exception as e:
+                try:
+                    _logln("[p1-b3] ReleaseSession 失败: %s: %s"
+                           % (type(e).__name__, e))
+                except Exception:
+                    pass
 
 
 # ---------------- mel / f0 ----------------

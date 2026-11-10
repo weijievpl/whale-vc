@@ -172,11 +172,11 @@ def t1_normal_create_close():
     r._closed = False
 
     r.close()
-    # Allocator 故意不释放（缺可信索引），所以只校验 MemInfo
-    check(fake.count('CreateAllocator') == 1, f"1: CreateAllocator={fake.count('CreateAllocator')} 应=1")
-    check(fake.count('ReleaseMemoryInfo') == 1, f"1: ReleaseMemoryInfo={fake.count('ReleaseMemoryInfo')} 应=1")
+    for k in ('CreateAllocator', 'ReleaseAllocator', 'ReleaseMemoryInfo'):
+        check(fake.count(k) == 1, f"1: {k} 次数={fake.count(k)} 应=1")
     check(fake.count('ReleaseSession') == 1, f"1: ReleaseSession={fake.count('ReleaseSession')} 应=1")
-    check(not fake.alive['mem'] and not fake.alive['sess'], "1: MemInfo/Session 仍有残留")
+    check(not fake.alive['alloc'] and not fake.alive['mem'] and not fake.alive['sess'],
+          "1: 仍有资源未释放")
     print(f"1. 正常 create→close：Allocator/MemInfo/Session 各配对 1 次 → "
           f"{'OK' if not FAILS else 'FAIL'}")
 
@@ -204,6 +204,8 @@ def t3_release_order():
     r.close()
     rel = [n for n in fake.log if n.startswith('Release')]
     idx = {n: i for i, n in enumerate(rel)}
+    check(idx.get('ReleaseAllocator', 99) < idx.get('ReleaseMemoryInfo', 99),
+          "3: Allocator 应在 MemoryInfo 之前释放")
     check(idx.get('ReleaseMemoryInfo', 99) < idx.get('ReleaseSession', 99),
           "3: MemoryInfo 应在 Session 之前释放")
     check(idx.get('ReleaseSession', 99) < idx.get('ReleaseEnv', 999),
@@ -269,11 +271,15 @@ def t7_create_reset_loop():
         r.s_gen = make_sess(fake)
         r.s_hub = r.s_f0 = r.s_cv = None
         r.close()
+        check(not fake.alive['alloc'], f"7: 第{i}轮 alloc 残留")
         check(not fake.alive['mem'], f"7: 第{i}轮 mem 残留")
         check(not fake.alive['sess'], f"7: 第{i}轮 sess 残留")
     check(fake.count('CreateCpuMemoryInfo') == fake.count('ReleaseMemoryInfo'),
           "7: MemInfo 创建≠释放")
-    print(f"7. 5 轮 create/close：MemInfo "
+    check(fake.count('CreateAllocator') == fake.count('ReleaseAllocator'),
+          f"7: Allocator 创建{fake.count('CreateAllocator')} != 释放{fake.count('ReleaseAllocator')}")
+    print(f"7. 5 轮 create/close：Allocator "
+          f"{fake.count('CreateAllocator')}/{fake.count('ReleaseAllocator')}  MemInfo "
           f"{fake.count('CreateCpuMemoryInfo')}/{fake.count('ReleaseMemoryInfo')}  "
           f"Session {fake.count('CreateSession')}/{fake.count('ReleaseSession')}")
 
@@ -326,8 +332,71 @@ def t10_den_close_real():
           f"{'OK' if called['n']==1 else 'FAIL'}")
 
 
+
+
+def t11_alloc_release_failure_continues():
+    """11. Allocator 释放失败 → 不得阻断 MemInfo/Session 释放。"""
+    fake = setup()
+    s = make_sess(fake)
+    # 让 ReleaseAllocator 抛异常
+    orig_cb = fake._cb
+    def bad_cb(name, restype, *argtypes):
+        f = orig_cb(name, restype, *argtypes)
+        if name == 'ReleaseAllocator':
+            def boom(*a):
+                raise RuntimeError('simulated ReleaseAllocator failure')
+            return boom
+        return f
+    fake._cb = bad_cb
+    s.close()
+    check(not fake.alive['mem'], f"11: Allocator 失败后 MemInfo 未释放 {fake.alive['mem']}")
+    check(not fake.alive['sess'], f"11: Allocator 失败后 Session 未释放 {fake.alive['sess']}")
+    # 重复 close 不得二次释放
+    n = len(fake.log)
+    s.close()
+    check(len(fake.log) == n, "11: 释放失败后重复 close 又动了句柄")
+    print(f"11. Allocator 释放失败 → 其余仍清理=True 幂等=True")
+
+
+def t12_role_repeat_create_reset():
+    """12. _ROLE 重复 create/reset（含旧的先关）不累积。"""
+    fake = setup()
+    roles = []
+    for i in range(5):
+        old = roles[-1] if roles else None
+        if old is not None:
+            old.close()
+        r = onnx_role.OnnxRole.__new__(onnx_role.OnnxRole)
+        r.o = fake; r._closed = False; r.gen_ctx = None
+        r.s_sgen = make_sess(fake); r.s_gen = None
+        r.s_hub = r.s_f0 = r.s_cv = None
+        roles.append(r)
+    roles[-1].close()
+    check(not fake.alive['alloc'], "12: 仍有 allocator 残留")
+    check(not fake.alive['mem'], "12: 仍有 MemInfo 残留")
+    check(not fake.alive['sess'], "12: 仍有 Session 残留")
+    ca, ra = fake.count('CreateAllocator'), fake.count('ReleaseAllocator')
+    check(ca == ra, f"12: Allocator {ca} 创建 vs {ra} 释放 不配对")
+    print(f"12. _ROLE 5 轮 create/reset → Allocator {ca}/{ra} Session "
+          f"{fake.count('CreateSession')}/{fake.count('ReleaseSession')}")
+
+
+def t13_den_repeat():
+    """13. _DEN 重复 create/reset：底层 close 每次都被调到。"""
+    import df3_denoiser
+    calls = {'n': 0}
+    class FakeSess:
+        def close(self): calls['n'] += 1
+    for i in range(3):
+        d = df3_denoiser.DF3Denoiser.__new__(df3_denoiser.DF3Denoiser)
+        d._sess = FakeSess()
+        d.close()
+    check(calls['n'] == 3, f"13: DF3 close 只被调到 {calls['n']} 次（应=3）")
+    print(f"13. _DEN 3 轮 create/reset → 底层 close 调用 {calls['n']} 次 匹配=OK")
+
+
 def main():
-    print("===== P1-B1 资源生命周期单元测试 =====")
+    print("===== P1-B3 资源生命周期单元测试（含 Allocator）=====")
     t1_normal_create_close()
     t2_double_close()
     t3_release_order()
@@ -338,6 +407,9 @@ def main():
     t8_one_release_failure_does_not_block()
     t9_old_object_isolated()
     t10_den_close_real()
+    t11_alloc_release_failure_continues()
+    t12_role_repeat_create_reset()
+    t13_den_repeat()
     print()
     if FAILS:
         for f in FAILS: print("FAIL:", f)

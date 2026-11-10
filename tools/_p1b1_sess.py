@@ -25,7 +25,7 @@ _A = dict(
     GetDimensionsCount=61, GetDimensions=62, GetTensorMutableData=51,
     ReleaseTensorTypeAndShapeInfo=99, ReleaseValue=96, ReleaseSession=95,
     ReleaseSessionOptions=100, ReleaseEnv=92, ReleaseMemoryInfo=94,
-    CreateAllocator=131,
+    CreateAllocator=131, ReleaseAllocator=132,
 )
 
 ORT_FLOAT = 1
@@ -184,8 +184,12 @@ class SessLite:
             return
         self._closed = True
         o = self.o
-        # Allocator 故意不释放（缺可信索引），只摘引用
-        self._alloc = None
+        # Allocator 必须最先释放（依附 session，session 销毁即失效）
+        if self._alloc:
+            a = self._alloc
+            self._alloc = None
+            o._cb('ReleaseAllocator', None, ctypes.c_void_p)(a)
+            o.n_rel_alloc += 1
         if self._mem:
             o._cb('ReleaseMemoryInfo', None, ctypes.c_void_p)(self._mem)
             o.n_rel_mem += 1
