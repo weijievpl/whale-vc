@@ -156,6 +156,7 @@ class RVCStream:
         self._sine_done_frames = 0
         self._sine_rad_acc = 0.0
         self._sine_cache = []
+        self._sine_base = 0
         self._rand_ini = None
         self._sine_rng = np.random.RandomState(0)
         self.proc_times = []
@@ -423,10 +424,22 @@ class RVCStream:
                 self._sine_base += drop
         # 取窗段 [start, start+WIN), 负帧用帧0; FIX: 帧>=224 直接用 cache[fi](全程生成, 与整段 sine_source 一致)
         out = np.zeros(self.WIN * upp, np.float32)
+        # 【防御】fi<0 的语义必须是「绝对第 0 帧」。裁剪后 cache[0] 已不是第 0 帧，
+        # 只有 _sine_base==0 时两者相同；否则要夹到窗口首帧（等同「用最早可得帧」）。
+        # 这一条同时兜住了 clear_state() 忘记重置 _sine_base 的历史 bug（会 IndexError）。
+        neg_idx = max(0, -self._sine_base)
         for k in range(self.WIN):
             fi = start + k
-            # 【无界增长修复】stop - start = WIN(61) 恒成立, 故 fi - _sine_base ≤ WIN-1 恒在窗口内
-            src = self._sine_cache[self._sine_base] if fi < 0 else self._sine_cache[fi - self._sine_base]
+            if fi < 0:
+                li = neg_idx
+            else:
+                li = fi - self._sine_base
+            # 夹到 [0, len-1]，任何越界都不允许静默取错帧
+            if li < 0:
+                li = 0
+            elif li >= len(self._sine_cache):
+                li = len(self._sine_cache) - 1
+            src = self._sine_cache[li]
             out[k * upp:(k + 1) * upp] = src
         return out.reshape(1, self.WIN * upp, 1)
 

@@ -1339,6 +1339,25 @@ def l35_lifecycle():
         fails.append("rvc_stream.py: _sine_cache 缺少滚动裁剪（长通话会 OOM，549 MB/h）")
     else:
         ok("_sine_cache 有界（SINE_KEEP_FRAMES + _sine_base 偏移）")
+        # 【P0-07】clear_state 必须重置 _sine_base。
+        # 我上一轮漏了这条 → 清理后 done_frames=0 但 base 仍是旧值，
+        # fi-base 变负数 → 读 cache[-N] 取到尾部帧（静默出错）；
+        # 一旦 base >= len(cache) 就 IndexError 直接崩。
+        # 同时要求读侧有夹取兜底（防御未来再漏）。
+        cs = rs.split("def clear_state", 1)
+        if len(cs) < 2:
+            fails.append("rvc_stream.py: 找不到 clear_state()")
+        else:
+            body = cs[1].split("def ", 1)[0]
+            if "_sine_base = 0" not in body:
+                fails.append("rvc_stream.py: clear_state() 未重置 _sine_base "
+                             "（清理后读 cache 会 IndexError 或静默取错帧）")
+            else:
+                ok("clear_state() 重置 _sine_base（防清理后取错帧/IndexError）")
+        if "li >= len(self._sine_cache)" not in rs or "li < 0" not in rs:
+            fails.append("rvc_stream.py: _sine_window 读取未做越界夹取兜底")
+        else:
+            ok("_sine_window 读取有越界夹取（不静默取错帧、不 IndexError）")
 
     if "F50_KEEP_FRAMES" not in rs or "_f50_base" not in rs:
         fails.append("rvc_stream.py: F50 三张数组缺少滚动裁剪（长通话会 OOM，798 MB/h）")
