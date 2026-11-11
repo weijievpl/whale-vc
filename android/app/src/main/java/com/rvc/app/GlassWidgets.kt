@@ -49,15 +49,35 @@ import top.yukonga.miuix.kmp.basic.Text
 @Composable
 fun AuroraBackground(modifier: Modifier = Modifier) {
     val reduceMotion = LocalGlassReduceMotion.current
+    // “减弱动效”不能把无限 transition 压成 1ms——那样画面看起来静止，
+    // 但 Choreographer 仍在高频调度，既耗电又违背开关目的。改为静态极光，
+    // 不创建 InfiniteTransition。
+    if (reduceMotion) {
+        Canvas(modifier.fillMaxSize()) {
+            fun staticBlob(cx: Float, cy: Float, r: Float, c: Color) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(c, Color.Transparent), center = Offset(cx, cy), radius = r,
+                    ),
+                    radius = r,
+                    center = Offset(cx, cy),
+                )
+            }
+            staticBlob(-90f, -70f, 340f, GlassPalette.Aurora().c1.copy(alpha = 0.50f))
+            staticBlob(size.width + 110f, 230f, 300f, GlassPalette.Aurora().c2.copy(alpha = 0.40f))
+            staticBlob(size.width * 0.12f, size.height + 70f, 280f, GlassPalette.Aurora().c3.copy(alpha = 0.36f))
+        }
+        return
+    }
     val t = rememberInfiniteTransition(label = "aurora")
     val w1 by t.animateFloat(
-        0f, 1f, infiniteRepeatable(tween(if (reduceMotion) 1 else 17000, easing = LinearEasing), RepeatMode.Reverse),
+        0f, 1f, infiniteRepeatable(tween(17000, easing = LinearEasing), RepeatMode.Reverse),
         label = "a1")
     val w2 by t.animateFloat(
-        0f, 1f, infiniteRepeatable(tween(if (reduceMotion) 1 else 22000, easing = LinearEasing), RepeatMode.Reverse),
+        0f, 1f, infiniteRepeatable(tween(22000, easing = LinearEasing), RepeatMode.Reverse),
         label = "a2")
     val w3 by t.animateFloat(
-        0f, 1f, infiniteRepeatable(tween(if (reduceMotion) 1 else 19000, easing = LinearEasing), RepeatMode.Reverse),
+        0f, 1f, infiniteRepeatable(tween(19000, easing = LinearEasing), RepeatMode.Reverse),
         label = "a3")
     Canvas(modifier.fillMaxSize()) {
         val s = size
