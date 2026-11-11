@@ -1411,7 +1411,7 @@ def l35_lifecycle():
     else:
         ok("减弱动效使用静态极光，不保留高频无限动画")
 
-    if "if (running) androidx.compose.runtime.LaunchedEffect(Unit)" not in widgets_ui or \
+    if "androidx.compose.runtime.LaunchedEffect(running)" not in widgets_ui or \
             "bi = FloatArray(N + 2)" not in widgets_ui:
         fails.append("玻璃 UI: 引擎停止后 WaveCanvas 仍可能保留逐帧循环")
     else:
