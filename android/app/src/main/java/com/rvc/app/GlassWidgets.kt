@@ -311,4 +311,29 @@ fun FlowNode(icon: String, label: String, sub: String, active: Boolean) {
     }
 }
 
+/** 原型 `.ln::after`：运行时沿线路径扫过的一束主题色。 */
+@Composable
+fun FlowConnector(active: Boolean, modifier: Modifier = Modifier) {
+    val reduceMotion = LocalGlassReduceMotion.current
+    val transition = if (active && !reduceMotion) rememberInfiniteTransition(label = "flow-sweep") else null
+    val position = transition?.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing)),
+        label = "flow-position",
+    )?.value ?: 0f
+    Canvas(modifier.height(44.dp)) {
+        val y = size.height / 2f
+        drawLine(GlassPalette.LineStrong, Offset(0f, y), Offset(size.width, y), 2f)
+        if (active) {
+            val x = position * (size.width + 36f) - 18f
+            drawLine(
+                GlassPalette.Aurora().c1.copy(alpha = .9f),
+                Offset(x - 14f, y), Offset(x + 14f, y), 2f,
+                cap = StrokeCap.Round,
+            )
+        }
+    }
+}
+
 private fun accent(): Color = GlassPalette.Aurora().c1

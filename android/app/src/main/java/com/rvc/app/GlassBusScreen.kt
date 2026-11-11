@@ -197,15 +197,15 @@ fun GlassBusScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 FlowNode("🎙", "采集", "48k", active = running)
-                Text("—", color = GlassPalette.Ink3, fontSize = 14.sp)
+                FlowConnector(running, Modifier.weight(1f).padding(horizontal = 4.dp))
                 FlowNode("🎚", "机架", if (rackEnabled) "开" else "关", active = rackEnabled && running)
-                Text("—", color = GlassPalette.Ink3, fontSize = 14.sp)
+                FlowConnector(running, Modifier.weight(1f).padding(horizontal = 4.dp))
                 FlowNode(
                     "〜", "变声",
                     if (inferenceBlockMs > 0L) "${inferenceBlockMs}ms" else "—",
                     active = running,
                 )
-                Text("—", color = GlassPalette.Ink3, fontSize = 14.sp)
+                FlowConnector(running, Modifier.weight(1f).padding(horizontal = 4.dp))
                 FlowNode("🔊", "注入", "×${injectTargets.size}", active = injectRunning)
             }
         }

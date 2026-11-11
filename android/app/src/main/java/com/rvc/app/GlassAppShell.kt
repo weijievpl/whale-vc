@@ -168,9 +168,45 @@ fun GlassAppShell(
             onSelect = { next -> current = next },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
+        // 网页 `.skb`：悬在 tabs 上方的材质快速切换，写入真实持久化状态。
+        GlassSkinQuickSwitch(
+            current = skin,
+            onNext = { next -> vm.setGlassSkin(next) },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .offset(x = (-14).dp, y = (-50).dp),
+        )
     }
     }
 }
+}
+
+
+@Composable
+private fun GlassSkinQuickSwitch(
+    current: String,
+    onNext: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val labels = mapOf("eng" to "工程", "frost" to "磨砂", "liquid" to "液态", "clay" to "哑光")
+    val order = listOf("eng", "frost", "liquid", "clay")
+    Row(
+        modifier = modifier
+            .height(36.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(GlassPalette.Surface.copy(alpha = .82f))
+            .clickable {
+                val index = order.indexOf(current).coerceAtLeast(0)
+                onNext(order[(index + 1) % order.size])
+            }
+            .padding(horizontal = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("◌", fontSize = 17.sp, color = GlassPalette.Ink2)
+        Spacer(Modifier.width(5.dp))
+        Text(labels[current] ?: "磨砂", fontSize = 13.sp, color = GlassPalette.Ink,
+            fontWeight = androidx.compose.ui.text.font.FontWeight(600))
+    }
 }
 
 @Composable
