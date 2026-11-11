@@ -26,6 +26,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.animation.core.snap
@@ -57,6 +58,7 @@ fun GlassModelScreen(
     contentPadding: androidx.compose.foundation.layout.PaddingValues,
     vm: RvcViewModel = viewModel(),
 ) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val roles by vm.roles.collectAsState()
     val reduceMotion = LocalGlassReduceMotion.current
     val currentRoleId by vm.currentRoleId.collectAsState()
@@ -78,6 +80,7 @@ fun GlassModelScreen(
     var rmsVal by remember { mutableFloatStateOf(vm.paramsRms()) }
     var idxVal by remember { mutableFloatStateOf(vm.paramsIdx()) }
     var protVal by remember { mutableFloatStateOf(vm.paramsProt()) }
+    var showProfile by remember { mutableStateOf(false) }
     // 原型 p0 基线（恢复预设用）
     val keyBase = remember { keyVal }
     val rmsBase = remember { rmsVal }
@@ -265,7 +268,7 @@ fun GlassModelScreen(
             }
         }
 
-        // ===== 按我的声音调校（跳旧页入口，功能已有） =====
+        // ===== 按我的声音调校（直接接入真实 VoiceProfiler） =====
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -273,12 +276,37 @@ fun GlassModelScreen(
                 .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
                 .background(GlassPalette.Surface.copy(alpha = 0.30f))
                 .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(GlassPalette.RBtn.dp))
-                .clickable { vm.showNotice("录音调校在「变声」页：右上角「按我的声音调校」") },
+                .clickable(enabled = selRole != null) { showProfile = true },
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("按我的声音调校 · 录 3 分钟纯人声", fontSize = 15.sp, color = GlassPalette.Ink)
         }
+    }
+
+    // 原型同名按钮必须直接启动真实的 3 分钟录音→分析→预设落盘流程，
+    // 不能提示用户再绕去旧页面。调校对象固定为当前轮播选中的角色。
+    if (showProfile) {
+        VoiceProfileDialog(
+            onDismiss = { showProfile = false },
+            onResult = { preset, note ->
+                val role = roles.getOrNull(selIdx)
+                if (role != null) {
+                    PresetStore.saveAuto(ctx, role.modelId, preset)
+                    keyVal = preset.key.toFloat()
+                    rmsVal = preset.rms
+                    idxVal = preset.idx
+                    protVal = preset.prot
+                    vm.setDebugKey(preset.key.toString())
+                    vm.setDebugRms(preset.rms.toString())
+                    vm.setDebugIdx(preset.idx.toString())
+                    vm.setDebugProt(preset.prot.toString())
+                    if (role.modelId != currentRoleId) vm.setCurrentRole(role.modelId)
+                }
+                vm.showNotice(note)
+                showProfile = false
+            },
+        )
     }
 }
 

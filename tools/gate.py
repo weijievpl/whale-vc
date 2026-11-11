@@ -1390,6 +1390,12 @@ def l35_lifecycle():
     else:
         ok("模型恢复预设完整写回四项真实引擎参数")
 
+    if "VoiceProfileDialog(" not in model_ui or "PresetStore.saveAuto" not in model_ui or \
+            "showProfile = true" not in model_ui:
+        fails.append("GlassModelScreen: 按我的声音调校未直连真实录音分析与预设保存")
+    else:
+        ok("模型页按我的声音调校直连真实录音分析与预设保存")
+
     shell_ui = read(os.path.join(SRC, "GlassAppShell.kt"))
     settings_ui = read(os.path.join(SRC, "GlassSettingsScreen.kt"))
     if "vm.glassReduceMotion.collectAsState()" not in shell_ui or \
