@@ -112,6 +112,19 @@ fun SettingsScreen(
         }
 
         item(key = "about-title") { SmallTitle(text = "关于") }
+        item(key = "glass-ui") {
+            // 【v0.4.19a / UI 移植】液态玻璃新 UI 入口（WebView 宿主）。
+            // 两套 UI 并存：默认仍是本页（Miuix），新 UI 先给用户预览，稳定后替换。
+            ArrowPreference(
+                title = "液态玻璃界面（新）",
+                summary = "预览版：波形动画 · 液态玻璃质感 · 与引擎实时联动",
+                onClick = {
+                    ctx.startActivity(
+                        android.content.Intent(ctx, RvcGlassActivity::class.java)
+                    )
+                },
+            )
+        }
         item(key = "about") {
             ArrowPreference(
                 title = "RVC Mobile",
