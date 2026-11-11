@@ -53,6 +53,19 @@ object GlassPalette {
     /** 当前材料皮肤。仅 Settings 修改；所有 Glass* 组件读取它即时换色。 */
     @Volatile var skin: String = "frost"
     @Volatile var themeMode: String = "dark"
+    /** 原网页 `--acc`：随当前使用模型在 700ms 内换色。 */
+    @Volatile var Accent: Color = Color(0xFFFF5A3C)
+        private set
+
+    fun setAccent(color: Color) {
+        Accent = color
+    }
+
+    /** 网页原型 MODELS 的强调色序；索引来自真实角色列表。 */
+    fun accentForRole(index: Int): Color = listOf(
+        Color(0xFFFF5A3C), Color(0xFF5B8CFF), Color(0xFF2FD3A6),
+        Color(0xFFD56BFF), Color(0xFFFFB020),
+    )[index.mod(5)]
 
     fun applySkin(s: String, mode: String) {
         skin = s
@@ -125,7 +138,7 @@ object GlassPalette {
     // ============ frost 极光背景（.bgx 三色球 blur56px + 噪点 7%） ============
     // 原型色值：--acc #ff5a3c / #6a5cff / #12c4b0；运行时 acc 跟随当前角色。
     data class Aurora(
-        val c1: Color = Color(0xFFFF5A3C),
+        val c1: Color = Accent,
         val c2: Color = Color(0xFF6A5CFF),
         val c3: Color = Color(0xFF12C4B0),
     )

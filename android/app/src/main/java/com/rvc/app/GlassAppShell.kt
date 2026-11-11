@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -36,7 +37,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.unit.IntOffset
@@ -99,6 +99,8 @@ fun GlassAppShell(
     val skin by vm.glassSkin.collectAsState()
     val themeMode by vm.glassThemeMode.collectAsState()
     val reduceMotion by vm.glassReduceMotion.collectAsState()
+    val roles by vm.roles.collectAsState()
+    val currentRoleId by vm.currentRoleId.collectAsState()
     val resolvedThemeMode = if (themeMode == "auto") {
         if (isSystemInDarkTheme()) "dark" else "light"
     } else themeMode
@@ -107,6 +109,16 @@ fun GlassAppShell(
         skin,
         resolvedThemeMode,
     )
+    // HTML 的 `--acc` 在换模型时以 .7s 过渡整套强调色。真实角色没有
+    // 自带 UI 色，因此按真实角色列表的稳定位置使用网页原型的色序。
+    val roleIndex = roles.indexOfFirst { it.modelId == currentRoleId }.coerceAtLeast(0)
+    val accentTarget = GlassPalette.accentForRole(roleIndex)
+    val animatedAccent by animateColorAsState(
+        targetValue = accentTarget,
+        animationSpec = tween(if (reduceMotion) 1 else 700),
+        label = "role-accent",
+    )
+    GlassPalette.setAccent(animatedAccent)
     // 设置页的无障碍偏好：关闭时所有页面过渡即时完成。
     val pageFade = if (reduceMotion) 1 else 250
     val pageSlide = if (reduceMotion) 1 else 500
