@@ -2,6 +2,8 @@ package com.rvc.app
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -93,7 +95,7 @@ fun GlassAppShell(
 
     var current by remember { mutableIntStateOf(0) }
     val tabs = GlassTab.entries
-    val pagePadding = PaddingValues(top = 0.dp, bottom = 76.dp)
+    val pagePadding = PaddingValues(top = 6.dp, bottom = 100.dp)
     val skin by vm.glassSkin.collectAsState()
     val themeMode by vm.glassThemeMode.collectAsState()
     val reduceMotion by vm.glassReduceMotion.collectAsState()
@@ -126,15 +128,16 @@ fun GlassAppShell(
                 .background(GlassPalette.Bg),
         ) {
         // 原型 <div class=bgx><i/><i/><i/></div>
-        AuroraBackground(Modifier.fillMaxSize())
+        AuroraBackground(running = vm.halActive.collectAsState().value, modifier = Modifier.fillMaxSize())
 
         AnimatedContent(
             targetState = current,
             transitionSpec = {
                 val forward = targetState > initialState
-                (fadeIn(tween(pageFade)) + slideInHorizontally(tween(pageSlide)) {
+                val easing = CubicBezierEasing(.2f, .8f, .2f, 1f)
+                (fadeIn(tween(pageFade, easing = easing)) + slideInHorizontally(tween(pageSlide, easing = easing)) {
                     if (forward) 22 else -22
-                }) togetherWith (fadeOut(tween(pageFade)) + slideOutHorizontally(tween(pageSlide)) {
+                }) togetherWith (fadeOut(tween(pageFade, easing = easing)) + slideOutHorizontally(tween(pageSlide, easing = easing)) {
                     if (forward) -22 else 22
                 })
             },
@@ -185,12 +188,20 @@ private fun GlassBottomTabs(
     ) {
         // .tabs .pl: width 56 top 8; left = tab 中心 - 28px。
         val tabWidth = maxWidth / 5
+        val indicatorX by animateDpAsState(
+            targetValue = tabWidth * selected + (tabWidth - 56.dp) / 2,
+            animationSpec = tween(
+                if (LocalGlassReduceMotion.current) 1 else 500,
+                easing = CubicBezierEasing(.3f, 1.35f, .5f, 1f),
+            ),
+            label = "tab-indicator",
+        )
         Box(
             modifier = Modifier
                 .width(56.dp)
                 .height(30.dp)
                 .align(Alignment.TopStart)
-                .offset(x = tabWidth * selected + (tabWidth - 56.dp) / 2, y = 8.dp)
+                .offset(x = indicatorX, y = 8.dp)
                 .clip(RoundedCornerShape(15.dp))
                 .background(GlassPalette.Aurora().c1.copy(alpha = 0.17f)),
         )

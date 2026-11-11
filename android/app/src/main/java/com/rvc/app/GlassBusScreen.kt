@@ -81,11 +81,11 @@ fun GlassBusScreen(
     ) {
         // ===== 顶栏 =====
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 20.dp, start = 2.dp, end = 2.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("总线", fontSize = 30.sp, color = GlassPalette.Ink,
-                fontWeight = androidx.compose.ui.text.font.FontWeight(700))
+                fontWeight = androidx.compose.ui.text.font.FontWeight(600))
             Spacer(Modifier.weight(1f))
             GlassChip(
                 "Root · ${vm.rootType.collectAsState().value}",
@@ -133,7 +133,7 @@ fun GlassBusScreen(
             WaveCanvas(
                 inputLevel = inLevel, outputLevel = outLevel,
                 running = running, accent = GlassPalette.Aurora().c1,
-                modifier = Modifier.fillMaxWidth().height(72.dp),
+                modifier = Modifier.fillMaxWidth().height(116.dp),
             )
             // dB 双条
             val animIn by animateFloatAsState(

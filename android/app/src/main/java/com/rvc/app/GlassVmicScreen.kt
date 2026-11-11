@@ -73,9 +73,9 @@ fun GlassVmicScreen(
             .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        Row(modifier = Modifier.fillMaxWidth().padding(top = 20.dp, start = 2.dp, end = 2.dp, bottom = 4.dp)) {
             Text("声卡", fontSize = 30.sp, color = GlassPalette.Ink,
-                fontWeight = androidx.compose.ui.text.font.FontWeight(700))
+                fontWeight = androidx.compose.ui.text.font.FontWeight(600))
         }
 
         // ===== 采集源 =====

@@ -83,6 +83,18 @@ object GlassPalette {
             Warn = Color(0xFFFFB020)
             Danger = Color(0xFFFF4D4F)
         }
+        // 原网页的 clay 会替换全局材质；此前只改 cardSurface，主题切换不完整。
+        if (s == "clay") {
+            if (light) {
+                Bg = Color(0xFFE6E8EE); Surface = Color(0xFFECEEF3); SurfaceAlt = Color(0xFFDFE2EA)
+                Line = Color(0x297882A0); LineStrong = Color(0x427882A0)
+                Ink = Color(0xFF2A2D3A); Ink2 = Color(0xFF6B7186); Ink3 = Color(0xFFA1A6B8)
+            } else {
+                Bg = Color(0xFF1B1D23); Surface = Color(0xFF20222A); SurfaceAlt = Color(0xFF17181D)
+                Line = Color(0x0DFFFFFF); LineStrong = Color(0x1AFFFFFF)
+                Ink = Color(0xFFE9EAF0); Ink2 = Color(0xFF8D92A4); Ink3 = Color(0xFF585D6E)
+            }
+        }
     }
 
     /** frost 卡片表面透明度：原型 color-mix(in srgb, var(--s1) 46%, transparent) */
@@ -93,12 +105,13 @@ object GlassPalette {
     const val TabsAlpha = 0.50f
 
     // ============ 圆角体系（原型 border-radius 实测值） ============
-    // 8=小徽标 12=小卡 14=图标格 16=按钮 18=hero/主按钮 26=大卡
+    // 普通 `.pn` 是 20px；只有模型轮播 `.mc` 是 26px。旧版把所有卡片
+    // 设为 26dp，造成用户反馈的整体过大。
     const val RSm = 12
     const val RIc = 14
     const val RBtn = 16
     const val RHero = 18
-    const val RBig = 26
+    const val RBig = 20
 
     // ============ 动画曲线（原型 cubic-bezier 提取） ============
     // spring 弹性（按钮按压 .3,1.5,.5,1 族）—— Compose 用 tween 近似 + scale

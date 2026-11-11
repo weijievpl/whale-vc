@@ -65,9 +65,9 @@ fun GlassSettingsScreen(
             .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        Row(modifier = Modifier.fillMaxWidth().padding(top = 20.dp, start = 2.dp, end = 2.dp, bottom = 4.dp)) {
             Text("设置", fontSize = 30.sp, color = GlassPalette.Ink,
-                fontWeight = androidx.compose.ui.text.font.FontWeight(700))
+                fontWeight = androidx.compose.ui.text.font.FontWeight(600))
         }
 
         SectionLabel2("端到端延迟")
@@ -85,7 +85,7 @@ fun GlassSettingsScreen(
                 Text(
                     latencyMs?.toIntOrNull()?.let { "%.1f".format(it / 1000f) } ?: "—",
                     fontSize = 40.sp, color = GlassPalette.Ink,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight(700),
+                    fontWeight = androidx.compose.ui.text.font.FontWeight(600),
                 )
                 Spacer(Modifier.width(6.dp))
                 Text("秒", fontSize = 14.sp, color = GlassPalette.Ink3,
