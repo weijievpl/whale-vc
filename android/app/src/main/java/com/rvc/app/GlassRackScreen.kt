@@ -239,9 +239,14 @@ private fun RackSlider(
             )
         }
         top.yukonga.miuix.kmp.basic.Slider(
-            value = value, onValueChange = onWrite,
+            value = value,
+            onValueChange = { onWrite(snapRackStep(it, min, max, step)) },
             valueRange = min..max,
             modifier = Modifier.fillMaxWidth(),
         )
     }
 }
+
+/** 原型 range 的 step 不能在原生滑块上悄悄退化为连续写入。 */
+private fun snapRackStep(value: Float, min: Float, max: Float, step: Float): Float =
+    (min + kotlin.math.round((value - min) / step) * step).coerceIn(min, max)

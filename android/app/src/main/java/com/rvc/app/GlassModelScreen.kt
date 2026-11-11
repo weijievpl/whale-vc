@@ -105,12 +105,19 @@ fun GlassModelScreen(
         // ===== 轮播卡片 =====
         // HTML: .car padding 4px 11%, gap 12px; .mc 78%宽、4:5、高至330px、圆角26px。
         val scopeModel = androidx.compose.runtime.rememberCoroutineScope()
-        LazyRow(
-            state = listState,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 44.dp),
-            modifier = Modifier.fillMaxWidth().height(330.dp),
-        ) {
+        // LazyRow 的 item 横轴约束是无限的，不能在其 item 内调用
+        // fillMaxWidth(0.78f)。先在受限父容器计算网页 `.mc { width:78% }`
+        // 对应的明确 dp 宽度，避免特定 Compose 版本在量测时闪退。
+        BoxWithConstraints(Modifier.fillMaxWidth().height(330.dp)) {
+            val cardWidth = maxWidth * 0.78f
+            LazyRow(
+                state = listState,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    horizontal = (maxWidth - cardWidth) / 2,
+                ),
+                modifier = Modifier.fillMaxSize(),
+            ) {
             items(roles.size) { i ->
                 val r = roles[i]
                 val sel = i == selIdx
@@ -121,9 +128,9 @@ fun GlassModelScreen(
                 val opacity by androidx.compose.animation.core.animateFloatAsState(
                     targetValue = if (sel) 1f else 0.55f,
                     animationSpec = androidx.compose.animation.core.tween(400), label = "model-alpha-$i")
-                BoxWithConstraints(
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth(0.78f)
+                        .width(cardWidth)
                         .fillMaxHeight()
                         .graphicsLayer { scaleX = scale; scaleY = scale; alpha = opacity }
                         .clip(RoundedCornerShape(26.dp))
@@ -167,6 +174,7 @@ fun GlassModelScreen(
                             fontSize = 13.sp, color = GlassPalette.White72)
                     }
                 }
+            }
             }
         }
 
@@ -232,6 +240,11 @@ fun GlassModelScreen(
                         modifier = Modifier.clickable {
                             keyVal = keyBase; rmsVal = rmsBase
                             idxVal = idxBase; protVal = protBase
+                            // 不能只让 Compose 显示恢复；四项必须同步写回真实参数层。
+                            vm.setDebugKey(keyBase.toInt().toString())
+                            vm.setDebugRms("%.2f".format(rmsBase))
+                            vm.setDebugIdx("%.2f".format(idxBase))
+                            vm.setDebugProt("%.2f".format(protBase))
                         })
                 }
             }
@@ -295,13 +308,20 @@ private fun GlassSlider(
         }
         Spacer(Modifier.height(6.dp))
         top.yukonga.miuix.kmp.basic.Slider(
-            value = value, onValueChange = { drag = 1f; onWrite(it) },
+            value = value, onValueChange = {
+                drag = 1f
+                onWrite(snapToStep(it, min, max, step))
+            },
             onValueChangeFinished = { drag = 0f },
             valueRange = min..max,
             modifier = Modifier.fillMaxWidth(),
         )
     }
 }
+
+/** HTML range 的 step 语义：UI 和真正写入的引擎参数必须是同一个离散值。 */
+private fun snapToStep(value: Float, min: Float, max: Float, step: Float): Float =
+    (min + kotlin.math.round((value - min) / step) * step).coerceIn(min, max)
 
 /** HTML `.av.fill`：优先真实角色头像，缺失时才使用网页同款 generated gradient。 */
 @Composable
