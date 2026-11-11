@@ -21,7 +21,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,6 +54,8 @@ fun GlassBusScreen(
     val halActive by vm.halActive.collectAsState()
     val injectRunning by vm.injectRunning.collectAsState()
     val engineStats by vm.engineStats.collectAsState()
+    val inputLevel by vm.inputLevel.collectAsState()
+    val outputLevel by vm.outputLevel.collectAsState()
     val injectStats by vm.injectStats.collectAsState()
     val roles by vm.roles.collectAsState()
     val currentRoleId by vm.currentRoleId.collectAsState()
@@ -64,26 +65,25 @@ fun GlassBusScreen(
     val running = halActive
     val curRole = roles.firstOrNull { it.modelId == currentRoleId } ?: roles.firstOrNull()
 
-    // 每帧读取电平（volatile float，直接读不进 recomposition 热点）
-    var lvIn by remember { mutableLongStateOf(0L) }
-    val inLevel = AppAudioPreview.inputLevel
-    val outLevel = AppAudioPreview.outputLevel
+    // StateFlow 每秒输入真实 RMS；WaveCanvas 在帧循环中平滑插值，保持网页 60fps 的运动感。
+    val inLevel = inputLevel
+    val outLevel = outputLevel
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(contentPadding)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = 16.dp)
             .padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // ===== 顶栏 =====
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("总线", fontSize = 24.sp, color = GlassPalette.Ink,
+            Text("总线", fontSize = 30.sp, color = GlassPalette.Ink,
                 fontWeight = androidx.compose.ui.text.font.FontWeight(700))
             Spacer(Modifier.weight(1f))
             GlassChip(

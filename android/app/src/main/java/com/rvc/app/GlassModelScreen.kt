@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,10 +14,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -26,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -52,8 +58,18 @@ fun GlassModelScreen(
 ) {
     val roles by vm.roles.collectAsState()
     val currentRoleId by vm.currentRoleId.collectAsState()
+    val listState = rememberLazyListState()
     var selIdx by remember { mutableIntStateOf(
         roles.indexOfFirst { it.modelId == currentRoleId }.takeIf { it >= 0 } ?: 0) }
+
+    // 原型 .car：当前使用模型在初次进入时居中；点击某张卡后也滚到中心。
+    LaunchedEffect(roles.size, currentRoleId) {
+        val idx = roles.indexOfFirst { it.modelId == currentRoleId }
+        if (idx >= 0) {
+            selIdx = idx
+            listState.scrollToItem(idx)
+        }
+    }
 
     // 参数滑块（真实值）
     var keyVal by remember { mutableFloatStateOf(vm.paramsKey().toFloat()) }
@@ -72,68 +88,84 @@ fun GlassModelScreen(
             .fillMaxSize()
             .padding(contentPadding)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = 16.dp)
             .padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("模型", fontSize = 24.sp, color = GlassPalette.Ink,
+            Text("模型", fontSize = 30.sp, color = GlassPalette.Ink,
                 fontWeight = androidx.compose.ui.text.font.FontWeight(700))
             Spacer(Modifier.weight(1f))
             GlassChip("${roles.size} 个", ok = roles.isNotEmpty())
         }
 
         // ===== 轮播卡片 =====
-        androidx.compose.foundation.lazy.LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp),
+        // HTML: .car padding 4px 11%, gap 12px; .mc 78%宽、4:5、高至330px、圆角26px。
+        val scopeModel = androidx.compose.runtime.rememberCoroutineScope()
+        LazyRow(
+            state = listState,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 44.dp),
+            modifier = Modifier.fillMaxWidth().height(330.dp),
         ) {
             items(roles.size) { i ->
                 val r = roles[i]
                 val sel = i == selIdx
                 val act = r.modelId == currentRoleId
-                Column(
+                val scale by androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = if (sel) 1f else 0.92f,
+                    animationSpec = androidx.compose.animation.core.tween(400), label = "model-scale-$i")
+                val opacity by androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = if (sel) 1f else 0.55f,
+                    animationSpec = androidx.compose.animation.core.tween(400), label = "model-alpha-$i")
+                BoxWithConstraints(
                     modifier = Modifier
-                        .width(148.dp)
-                        .clip(RoundedCornerShape(GlassPalette.RBig.dp))
-                        .background(
-                            if (sel) GlassPalette.Surface.copy(alpha = 0.62f)
-                            else GlassPalette.Surface.copy(alpha = 0.30f))
-                        .border(
-                            1.dp,
-                            if (act) GlassPalette.Aurora().c1
-                            else if (sel) GlassPalette.LineStrong else GlassPalette.Line,
-                            RoundedCornerShape(GlassPalette.RBig.dp))
+                        .fillMaxWidth(0.78f)
+                        .fillMaxHeight()
+                        .graphicsLayer { scaleX = scale; scaleY = scale; alpha = opacity }
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(GlassPalette.SurfaceAlt)
+                        .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(26.dp))
                         .clickable {
                             selIdx = i
-                            // 原型：轮播居中即选中（vib + ui()）
-                        }
-                        .padding(12.dp),
+                            scopeModel.launch { listState.animateScrollToItem(i) }
+                        },
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(104.dp)
-                            .clip(RoundedCornerShape(GlassPalette.RIc.dp))
-                            .background(GlassPalette.SurfaceAlt.copy(alpha = 0.7f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        // 头像：RoleAvatar 已有查找逻辑；这里先用首字大字
+                    ModelCardArt(r, act)
+                    if (act) {
                         Text(
-                            r.name.take(1),
-                            fontSize = 34.sp,
-                            color = if (act) GlassPalette.Aurora().c1 else GlassPalette.Ink2,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight(700),
+                            "使用中", fontSize = 12.sp,
+                            color = androidx.compose.ui.graphics.Color.White,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight(600),
+                            modifier = Modifier
+                                .padding(12.dp)
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(GlassPalette.Aurora().c1)
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(r.name, fontSize = 15.sp, color = GlassPalette.Ink,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight(600))
-                    Text(if (act) "使用中" else r.modelId.removePrefix("disk:"),
-                        fontSize = 11.sp, color = GlassPalette.Ink3)
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .background(
+                                androidx.compose.ui.graphics.Brush.verticalGradient(
+                                    colors = listOf(
+                                        androidx.compose.ui.graphics.Color.Transparent,
+                                        GlassPalette.OverlayBlack80,
+                                    ),
+                                ),
+                            )
+                            .padding(start = 18.dp, end = 18.dp, top = 56.dp, bottom = 16.dp),
+                    ) {
+                        Text(r.name, fontSize = 24.sp, color = androidx.compose.ui.graphics.Color.White,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight(600))
+                        Text(if (act) "使用中" else r.modelId.removePrefix("disk:"),
+                            fontSize = 13.sp, color = GlassPalette.White72)
+                    }
                 }
             }
         }
@@ -268,5 +300,42 @@ private fun GlassSlider(
             valueRange = min..max,
             modifier = Modifier.fillMaxWidth(),
         )
+    }
+}
+
+/** HTML `.av.fill`：优先真实角色头像，缺失时才使用网页同款 generated gradient。 */
+@Composable
+private fun ModelCardArt(role: RoleInfo, active: Boolean) {
+    val avatar = remember(role.dir.absolutePath) {
+        RoleAvatar.find(role.dir)?.let { file ->
+            runCatching { android.graphics.BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+        }
+    }
+    if (avatar != null) {
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { ctx -> android.widget.ImageView(ctx).apply {
+                scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                setImageBitmap(avatar)
+            } },
+            modifier = Modifier.fillMaxSize(),
+        )
+    } else {
+        val color = if (active) GlassPalette.Aurora().c1 else GlassPalette.Aurora().c2
+        Box(
+            modifier = Modifier.fillMaxSize().background(
+                androidx.compose.ui.graphics.Brush.linearGradient(
+                    listOf(color.copy(alpha = 0.72f), GlassPalette.Bg),
+                ),
+            ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                role.name.take(1).ifBlank { "01" },
+                fontSize = 54.sp,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                fontWeight = androidx.compose.ui.text.font.FontWeight(600),
+                color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.9f),
+            )
+        }
     }
 }

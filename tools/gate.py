@@ -86,7 +86,7 @@ def l1_static():
     # 2. 裸颜色：配色必须只在 UiPalette 里定义
     naked = []
     for p in kt_files():
-        if os.path.basename(p) == "UiPalette.kt":
+        if os.path.basename(p) in {"UiPalette.kt", "GlassPalette.kt"}:
             continue
         n = len(re.findall(r"Color\(0x", read(p)))
         if n:

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -49,8 +50,10 @@ fun GlassSettingsScreen(
     val latencyMs by vm.latencyMs.collectAsState()
     val soc by vm.soc.collectAsState()
     val rootType by vm.rootType.collectAsState()
-
-    // 5 连击进调试（旧页同语义）
+    val themeMode by vm.glassThemeMode.collectAsState()
+    val skin by vm.glassSkin.collectAsState()
+    val motionOff by vm.glassReduceMotion.collectAsState()
+    val lastBlockMs = AppAudioPreview.lastBlockMs
     var taps by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
 
     Column(
@@ -58,12 +61,12 @@ fun GlassSettingsScreen(
             .fillMaxSize()
             .padding(contentPadding)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = 16.dp)
             .padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
-            Text("设置", fontSize = 24.sp, color = GlassPalette.Ink,
+        Row(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            Text("设置", fontSize = 30.sp, color = GlassPalette.Ink,
                 fontWeight = androidx.compose.ui.text.font.FontWeight(700))
         }
 
@@ -82,7 +85,7 @@ fun GlassSettingsScreen(
                 Text(
                     if (latencyMs != null)
                         "%.1f".format((latencyMs!!.toIntOrNull() ?: 1300) / 1000f)
-                    else "1.3",
+                    else "—",
                     fontSize = 40.sp, color = GlassPalette.Ink,
                     fontWeight = androidx.compose.ui.text.font.FontWeight(700),
                 )
@@ -91,15 +94,15 @@ fun GlassSettingsScreen(
                     modifier = Modifier.padding(bottom = 8.dp))
             }
             Spacer(Modifier.height(10.dp))
-            // 三段延迟条：块长 0.64 / 步进 0.54 / 推理 ~0.22（引擎常量，真实）
-            // 三段延迟条（fillMaxWidth 比例 → 视觉近似原型 flex）
+            // 三段延迟条：块长 0.64 / 步进 0.54 / 推理实时耗时。
             Row(
-                modifier = Modifier.fillMaxWidth().height(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.fillMaxWidth().height(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Box(Modifier.fillMaxWidth(0.40f).height(10.dp).clip(RoundedCornerShape(3.dp)).background(GlassPalette.Ink))
-                Box(Modifier.fillMaxWidth(0.56f).height(10.dp).clip(RoundedCornerShape(3.dp)).background(GlassPalette.Ink3))
-                Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(3.dp)).background(GlassPalette.Aurora().c1))
+                LatSeg(0.64f / 1.4f, GlassPalette.Ink)
+                LatSeg(0.54f / 1.4f, GlassPalette.Ink3)
+                LatSeg(((lastBlockMs / 1000f).coerceAtLeast(0.01f)) / 1.4f,
+                    GlassPalette.Aurora().c1)
             }
             Spacer(Modifier.height(12.dp))
             Row {
@@ -107,13 +110,26 @@ fun GlassSettingsScreen(
                 Spacer(Modifier.width(18.dp))
                 Legend("步进", "0.54 s", GlassPalette.Ink3)
                 Spacer(Modifier.width(18.dp))
-                Legend("推理", "0.22 s", GlassPalette.Aurora().c1)
+                Legend("推理", if (lastBlockMs > 0) "${lastBlockMs} ms" else "—", GlassPalette.Aurora().c1)
+            }
+        }
+
+        // ===== 界面材质（网页原型 .sk 四张卡；真实保存偏好） =====
+        SectionLabel2("界面材质")
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SkinCard("eng", "工程", "细线 · 等宽数字", skin, vm::setGlassSkin)
+                SkinCard("frost", "磨砂", "极光背景 · 动态", skin, vm::setGlassSkin)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SkinCard("liquid", "液态", "折射 · 高光流动", skin, vm::setGlassSkin)
+                SkinCard("clay", "哑光软质", "无模糊 · 最省电", skin, vm::setGlassSkin)
             }
         }
 
         SectionLabel2("外观")
 
-        // ===== 深浅色（跟随系统默认，与本 Activity 主题一致） =====
+        // ===== 深浅色：真实写 prefs，Activity 重建后由主题读取 =====
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -124,7 +140,7 @@ fun GlassSettingsScreen(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             listOf("跟随系统", "深色", "浅色").forEachIndexed { i, label ->
-                val on = i == 1   // 磨砂 UI 当前深色实现
+                val on = listOf("auto", "dark", "light")[i] == themeMode
                 Text(
                     label,
                     fontSize = 13.sp,
@@ -136,16 +152,30 @@ fun GlassSettingsScreen(
                             if (on) GlassPalette.SurfaceAlt.copy(alpha = 0.9f)
                             else Color.Transparent)
                         .clickable {
-                            if (i == 0) {
-                                // 版本 5 连击 = 进调试（与旧页一致）
-                                vm.showNotice("深浅色跟随系统主题（磨砂 UI 当前为深色版）")
-                            } else {
-                                vm.showNotice("深浅色跟随系统主题（磨砂 UI 当前为深色版）")
-                            }
+                            vm.setGlassThemeMode(listOf("auto", "dark", "light")[i])
                         }
                         .padding(vertical = 10.dp),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(GlassPalette.RBig.dp))
+                .background(GlassPalette.cardSurface())
+                .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(GlassPalette.RBig.dp))
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("减弱动效", fontSize = 16.sp, color = GlassPalette.Ink,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight(600))
+                Text("关闭大部分动画与过渡", fontSize = 13.sp, color = GlassPalette.Ink3)
+            }
+            GlassSwitch(motionOff) {
+                vm.setGlassReduceMotion(it)
             }
         }
 
@@ -162,7 +192,7 @@ fun GlassSettingsScreen(
             GlassInfoRow("SoC", soc ?: RoleManager.effectiveSoc() ?: "未知")
             GlassInfoRow("Root", rootType)
             GlassInfoRow(
-                "版本", "0.4.21a（5 连击进调试）", last = true,
+                "版本", vm.core.appVersionName() + "（5 连击进调试）", last = true,
                 onClick = {
                     taps++
                     if (taps >= 5) { taps = 0; onOpenDebug() }
@@ -174,6 +204,54 @@ fun GlassSettingsScreen(
 private fun SectionLabel2(label: String) {
     Text(label, fontSize = 13.sp, color = GlassPalette.Ink2,
         modifier = Modifier.padding(horizontal = 4.dp))
+}
+
+/** 原型 `.sk button`：四个材质预设卡。真实状态存于 rvc_prefs。 */
+@Composable
+private fun RowScope.SkinCard(
+    id: String,
+    title: String,
+    sub: String,
+    selected: String,
+    onPick: (String) -> Unit,
+) {
+    val on = id == selected
+    val preview = when (id) {
+        "frost" -> androidx.compose.ui.graphics.Brush.radialGradient(
+            listOf(GlassPalette.Aurora().c1, GlassPalette.Aurora().c2, GlassPalette.SurfaceAlt))
+        "liquid" -> androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(GlassPalette.Aurora().c1, GlassPalette.Aurora().c3))
+        "clay" -> androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(GlassPalette.ClaySurface, GlassPalette.ClayShadow))
+        else -> androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(GlassPalette.SurfaceAlt, GlassPalette.Bg))
+    }
+    Column(
+        modifier = Modifier
+            .weight(1f)
+            .clip(RoundedCornerShape(16.dp))
+            .background(GlassPalette.Surface.copy(alpha = 0.65f))
+            .border(1.dp, if (on) GlassPalette.Aurora().c1 else GlassPalette.LineStrong,
+                RoundedCornerShape(16.dp))
+            .clickable {
+                onPick(id)
+            }
+            .padding(10.dp),
+    ) {
+        Box(Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(10.dp)).background(preview))
+        Spacer(Modifier.height(6.dp))
+        Text(title, fontSize = 15.sp, color = GlassPalette.Ink,
+            fontWeight = androidx.compose.ui.text.font.FontWeight(600))
+        Text(sub, fontSize = 12.sp, color = GlassPalette.Ink3)
+    }
+}
+
+@Composable
+private fun RowScope.LatSeg(weight: Float, color: Color) {
+    Box(
+        Modifier.weight(weight.coerceAtLeast(0.05f)).height(8.dp)
+            .clip(RoundedCornerShape(4.dp)).background(color),
+    )
 }
 
 @Composable

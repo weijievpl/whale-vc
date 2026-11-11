@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,20 +54,27 @@ fun GlassVmicScreen(
     val rootType by vm.rootType.collectAsState()
     val captureName by vm.captureSourceName.collectAsState()
     val halActive by vm.halActive.collectAsState()
+    var snapshot by remember { mutableStateOf<VirtualMic.Snapshot?>(null) }
 
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+
+    // 原型里的“可用采集源 / AudioPolicy / 可用注入目标”不能写死。
+    // 页面进入时做一次真实探测；所有 su/dumpsys 工作封装在 suspend probe 的 IO 段。
+    LaunchedEffect(injectRunning, rootType) {
+        snapshot = vm.probeVirtualMic()
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(contentPadding)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = 16.dp)
             .padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
-            Text("声卡", fontSize = 24.sp, color = GlassPalette.Ink,
+        Row(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            Text("声卡", fontSize = 30.sp, color = GlassPalette.Ink,
                 fontWeight = androidx.compose.ui.text.font.FontWeight(700))
         }
 
@@ -89,7 +98,9 @@ fun GlassVmicScreen(
         ) {
             // 六类目标手动换行（不引 FlowRow —— 版本依赖不稳）
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                VirtualMicEngine.Target.entries.chunked(3).forEach { rowTargets ->
+                // 标签文字比原型宽（中文六类采集源），两列才能在 440dp canvas
+                // 内不挤压、不截断；仍保持原型的 chip 包裹式编排。
+                VirtualMicEngine.Target.entries.chunked(2).forEach { rowTargets ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         rowTargets.forEach { t -> TargetChip(t, injectTargets, vm) }
                     }
@@ -135,13 +146,20 @@ fun GlassVmicScreen(
             InfoRow("root 权限", rootType)
             InfoRow("变声引擎", if (halActive) "运行中" else "未运行",
                 ok = halActive)
-            InfoRow("可用采集源", "8")
-            InfoRow("注入目标", "${injectTargets.size} 类", last = true)
+            InfoRow(
+                "AudioPolicy",
+                snapshot?.policy?.detail ?: "正在读取…",
+                ok = snapshot?.policy?.registered,
+            )
+            InfoRow("可用采集源", snapshot?.captureSources?.size?.let { "$it 路" } ?: "正在读取…")
+            InfoRow("可用注入目标", snapshot?.injectTargets?.size?.let { "$it 路" } ?: "正在读取…", last = true)
         }
 
         // ===== 连通性自检（真实 selfTestInject） =====
         SectionLabel("连通性自检") { }
         var selfTestTxt by remember { mutableStateOf<String?>(null) }
+        var selfTestStage by remember { mutableStateOf(0) }
+        var selfTesting by remember { mutableStateOf(false) }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -150,8 +168,26 @@ fun GlassVmicScreen(
                 .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(GlassPalette.RBig.dp))
                 .padding(16.dp),
         ) {
+            // 原型 .steps：三步状态机；最终 PASS/FAIL 仍以真实 selfTestInject 结果为准。
+            listOf("写入 1 秒测试音", "从麦克风通路录回", "比对波形").forEachIndexed { i, label ->
+                val done = selfTestStage > i
+                val runningStage = selfTesting && selfTestStage == i
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 6.dp)) {
+                    Box(
+                        Modifier.width(22.dp).height(22.dp)
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(if (done) GlassPalette.Ok else if (runningStage) GlassPalette.Aurora().c1 else GlassPalette.Line)
+                    ) {
+                        if (done) Text("✓", color = Color.White, fontSize = 14.sp,
+                            modifier = Modifier.align(Alignment.Center))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Text(label, fontSize = 15.sp,
+                        color = if (done || runningStage) GlassPalette.Ink else GlassPalette.Ink3)
+                }
+            }
             Text(
-                selfTestTxt ?: "逐类写入测试音并录回，听到「嘀」即说明整条链路是通的。",
+                selfTestTxt ?: "听到「嘀」即说明整条链路是通的。",
                 fontSize = 13.sp, color = GlassPalette.Ink2,
             )
             Spacer(Modifier.height(10.dp))
@@ -162,16 +198,24 @@ fun GlassVmicScreen(
                     .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
                     .background(GlassPalette.Surface.copy(alpha = 0.30f))
                     .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(GlassPalette.RBtn.dp))
-                    .clickable {
+                    .clickable(enabled = !selfTesting) {
                         scope.launch(Dispatchers.Main) {
-                            selfTestTxt = "自检中…"
+                            selfTesting = true
+                            // 不伪造网页演示版的逐帧 setTimeout 进度。底层自检是
+                            // 单次独立 root 进程，真实可观察的边界只有“已启动”和
+                            // “已返回”；完成后再把三项标记为真实完成。
+                            selfTestStage = 0
+                            selfTestTxt = "正在执行真实连通性自检…"
                             selfTestTxt = vm.selfTestInject()
+                            selfTestStage = if (selfTestTxt?.contains("通过") == true ||
+                                selfTestTxt?.contains("PASS", ignoreCase = true) == true) 3 else 0
+                            selfTesting = false
                         }
                     },
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(if (selfTestTxt == null) "开始自检" else "重新自检",
+                Text(if (selfTesting) "自检中…" else if (selfTestTxt == null) "开始自检" else "重新自检",
                     fontSize = 15.sp, color = GlassPalette.Ink,
                     fontWeight = androidx.compose.ui.text.font.FontWeight(600))
             }

@@ -175,19 +175,10 @@ private enum class RvcTab(val label: String, val icon: ImageVector) {
 
 @Composable
 private fun RvcApp() {
-    var current by rememberSaveable { mutableIntStateOf(0) }
-    // 调试页:全屏叠在三 tab 之上;返回(左上箭头)即退出,计数重置由 SettingsScreen 处理
+    // 调试页:全屏叠在五页之上。
     var showDebug by rememberSaveable { mutableStateOf(false) }
-    val tabs = RvcTab.entries
 
-    // 【v0.3.6】顶栏状态徽标需要这两个全局状态
     val appVm: RvcViewModel = viewModel()
-    val halActive by appVm.halActive.collectAsState()
-    val injectRunning by appVm.injectRunning.collectAsState()
-
-    // 【v0.4.21a / 磨砂玻璃 UI】整套新 UI 开关（A/B 兜底）。
-    // 读一次 prefs 即可（不走 StateFlow：切换需重启 Activity，成本可接受）。
-    val glass = appVm.core.prefs.getBoolean("glass_bus", true)
 
     // Miuix 0.9.3 Overlay 组件(OverlayDialog 等)内部 NavigationBackHandler 需要
     // LocalNavigationEventDispatcherOwner;此处根部提供(手写导航,无 navigation3 宿主)。
@@ -199,119 +190,16 @@ private fun RvcApp() {
             )
             return@CompositionLocalProvider
         }
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = tabs[current].label,
-                    // 【v0.3.6 体验】顶栏加一个常驻状态徽标。
-                    // 用户在任何一页都应该一眼知道"现在到底在不在变声"，
-                    // 而不是要切回总线页去看。这个信息比标题更重要，所以放顶栏。
-                    actions = {
-                        val running = halActive
-                        val inject = injectRunning
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(end = 14.dp),
-                        ) {
-                            // 变声状态
-                            StatusPill(
-                                text = if (running) "变声中" else "已停止",
-                                color = if (running) UiPalette.Ok else UiPalette.Idle,
-                            )
-                            if (inject) {
-                                Spacer(Modifier.width(6.dp))
-                                // 注入开着且变声停 = 危险，用红色
-                                StatusPill(
-                                    text = "注入",
-                                    color = if (running) UiPalette.Accent else UiPalette.Danger,
-                                )
-                            }
-                        }
-                    },
-                )
-            },
-            bottomBar = {
-                NavigationBar {
-                    tabs.forEachIndexed { index, tab ->
-                        NavigationBarItem(
-                            selected = current == index,
-                            onClick = { current = index },
-                            icon = tab.icon,
-                            label = tab.label,
-                        )
-                    }
-                }
-            },
-        ) { contentPadding ->
-            // 【v0.3.6 体验】原来切 tab 是瞬间硬切，像换了个 App，没有连续感。
-            // 现在用淡入 + 轻微上移的过渡：85ms 极短，既感觉到"切过去了"，
-            // 又不拖沓（长动画在工具类 App 里会被用户嫌慢）。
-            // key 用 tab 序号，切换时重放动画；slideIn 距离只有 12dp，
-            // 避免视觉上"页面飞入"那种廉价感。
-            AnimatedContent(
-                targetState = tabs[current],
-                transitionSpec = {
-                    val dist = 12
-                    fadeIn(
-                        animationSpec = tween(85)
-                    ) + slideInVertically(
-                        animationSpec = tween(110),
-                        initialOffsetY = { it / (100 / dist) }
-                    ) togetherWith fadeOut(
-                        animationSpec = tween(65)
-                    )
-                },
-                label = "tab",
-            ) { tab ->
-                when (tab) {
-                    // 【v0.4.21a / 磨砂玻璃 UI】五页全部走新版。
-                    // prefs "glass_bus"=false 一键回整套旧版（A/B 兜底，
-                    // 不用重新装 APK）。
-                    // v0.4.21a：模型/机架/声卡/设置四页完成磨砂化。
-                    RvcTab.BUS -> if (glass) {
-                        GlassBusScreen(
-                            contentPadding = contentPadding,
-                            onGoModel = { current = RvcTab.VOICE.ordinal },
-                        )
-                    } else {
-                        BusScreen(
-                            contentPadding = contentPadding,
-                            onGoRack = { current = RvcTab.RACK.ordinal },
-                            onGoInject = { current = RvcTab.VMIC.ordinal },
-                            onGoVoice = { current = RvcTab.VOICE.ordinal },
-                        )
-                    }
-                    RvcTab.VOICE -> if (glass) {
-                        GlassModelScreen(contentPadding = contentPadding)
-                    } else {
-                        VoiceScreen(contentPadding)
-                    }
-                    RvcTab.RACK -> if (glass) {
-                        GlassRackScreen(contentPadding = contentPadding)
-                    } else {
-                        RackScreen(contentPadding)
-                    }
-                    RvcTab.VMIC -> if (glass) {
-                        GlassVmicScreen(contentPadding = contentPadding)
-                    } else {
-                        VirtualMicScreen(contentPadding)
-                    }
-                    RvcTab.SETTINGS -> if (glass) {
-                        GlassSettingsScreen(
-                            contentPadding = contentPadding,
-                            onOpenDebug = { showDebug = true },
-                        )
-                    } else {
-                        SettingsScreen(
-                            contentPadding = contentPadding,
-                            onOpenDebug = { showDebug = true },
-                        )
-                    }
-                }
-            }
+        // 【v0.4.23a】严格 1:1 原型复刻：不再套 Miuix Scaffold 顶栏/底栏。
+        // 原型自己的 app/page/tabs 容器由 GlassAppShell 实现。
+        GlassAppShell(
+            showDebug = false,
+            onOpenDebug = { showDebug = true },
+            onCloseDebug = { showDebug = false },
+            vm = appVm,
+        )
         }
     }
-}
 
 /**
  * 顶栏状态徽标（v0.3.6）。

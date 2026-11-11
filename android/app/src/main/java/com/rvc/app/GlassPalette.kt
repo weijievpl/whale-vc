@@ -25,17 +25,65 @@ import androidx.compose.runtime.staticCompositionLocalOf
 object GlassPalette {
 
     // ============ 原型 dark 主题 tokens（data-theme=dark） ============
-    val Bg = Color(0xFF0A0A0C)
-    val Surface = Color(0xFF121215)          // --s1
-    val SurfaceAlt = Color(0xFF1A1A1F)       // --s2
-    val Line = Color(0x12FFFFFF)             // rgba(255,255,255,.07)
-    val LineStrong = Color(0x21FFFFFF)       // rgba(255,255,255,.13)
-    val Ink = Color(0xFFF4F4F6)
-    val Ink2 = Color(0xFF9A9AA5)
-    val Ink3 = Color(0xFF62626D)
-    val Ok = Color(0xFF3DDC84)
-    val Warn = Color(0xFFFFB020)
-    val Danger = Color(0xFFFF4D4F)
+    // 这些是 var 而非固定 dark val：Shell 会观察 ViewModel 的外观 StateFlow，
+    // 每次设置变更都会重组后调用 applySkin，令五页使用同一套真实 token。
+    @Volatile var Bg = Color(0xFF0A0A0C)
+        private set
+    @Volatile var Surface = Color(0xFF121215)       // --s1
+        private set
+    @Volatile var SurfaceAlt = Color(0xFF1A1A1F)    // --s2
+        private set
+    @Volatile var Line = Color(0x12FFFFFF)          // rgba(255,255,255,.07)
+        private set
+    @Volatile var LineStrong = Color(0x21FFFFFF)    // rgba(255,255,255,.13)
+        private set
+    @Volatile var Ink = Color(0xFFF4F4F6)
+        private set
+    @Volatile var Ink2 = Color(0xFF9A9AA5)
+        private set
+    @Volatile var Ink3 = Color(0xFF62626D)
+        private set
+    @Volatile var Ok = Color(0xFF3DDC84)
+        private set
+    @Volatile var Warn = Color(0xFFFFB020)
+        private set
+    @Volatile var Danger = Color(0xFFFF4D4F)
+        private set
+
+    /** 当前材料皮肤。仅 Settings 修改；所有 Glass* 组件读取它即时换色。 */
+    @Volatile var skin: String = "frost"
+    @Volatile var themeMode: String = "dark"
+
+    fun applySkin(s: String, mode: String) {
+        skin = s
+        themeMode = mode
+        val light = mode == "light"
+        if (light) {
+            Bg = Color(0xFFF5F5F7)
+            Surface = Color.White
+            SurfaceAlt = Color(0xFFEFEFF2)
+            Line = Color(0x12000000)
+            LineStrong = Color(0x21000000)
+            Ink = Color(0xFF121216)
+            Ink2 = Color(0xFF686873)
+            Ink3 = Color(0xFFA0A0AA)
+            Ok = Color(0xFF16A34A)
+            Warn = Color(0xFFE69A00)
+            Danger = Color(0xFFDC2626)
+        } else {
+            Bg = Color(0xFF0A0A0C)
+            Surface = Color(0xFF121215)
+            SurfaceAlt = Color(0xFF1A1A1F)
+            Line = Color(0x12FFFFFF)
+            LineStrong = Color(0x21FFFFFF)
+            Ink = Color(0xFFF4F4F6)
+            Ink2 = Color(0xFF9A9AA5)
+            Ink3 = Color(0xFF62626D)
+            Ok = Color(0xFF3DDC84)
+            Warn = Color(0xFFFFB020)
+            Danger = Color(0xFFFF4D4F)
+        }
+    }
 
     /** frost 卡片表面透明度：原型 color-mix(in srgb, var(--s1) 46%, transparent) */
     const val SurfaceAlpha = 0.46f
@@ -70,9 +118,18 @@ object GlassPalette {
     )
 
     /** 磨砂卡片表面：半透明 + 顶部高光描边由 GlassCard 画。 */
-    fun cardSurface(): Color = Surface.copy(alpha = SurfaceAlpha)
+    fun cardSurface(): Color = when (skin) {
+        "eng" -> Surface
+        "liquid" -> Surface.copy(alpha = 0.76f)
+        "clay" -> if (themeMode == "light") Color(0xFFECEEF3) else ClaySurface
+        else -> Surface.copy(alpha = SurfaceAlpha)
+    }
 
-    fun heroSurface(): Color = Surface.copy(alpha = HeroAlpha)
+    fun heroSurface(): Color = when (skin) {
+        "eng" -> Surface
+        "clay" -> if (themeMode == "light") Color(0xFFECEEF3) else ClaySurface
+        else -> Surface.copy(alpha = HeroAlpha)
+    }
 
     /**
      * 极光背景画笔：三个大半径径向渐变叠在 Bg 上。
@@ -105,6 +162,10 @@ object GlassPalette {
 
     /** 顶部内描边高光：rgba(255,255,255,.14) */
     val topGloss: Color = Color(0x24FFFFFF)
+    val OverlayBlack80: Color = Color(0xCC000000)
+    val White72: Color = Color(0xB8FFFFFF)
+    val ClaySurface: Color = Color(0xFF20222A)
+    val ClayShadow: Color = Color(0xFF0E0F12)
 }
 
 /** 主题内可换 acc 色（跟随当前角色），默认胡桃橙。 */

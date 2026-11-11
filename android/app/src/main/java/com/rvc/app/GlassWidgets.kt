@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -127,7 +128,8 @@ fun GlassChip(text: String, ok: Boolean = false) {
 /**
  * 双波形画布：原型 canvas#cv 的 Compose 复刻。
  * 输入波（灰描边）+ 输出波（acc 填充），随真实电平起伏；
- * 静止时保持底噪微动（原型 tg=0.05），引擎停止时不动画。
+ * 值只来自真实 RMS：无输入/无输出时波形收敛到中线，不能为了“好看”
+ * 捏造底噪或随机说话状态。
  */
 @Composable
 fun WaveCanvas(
@@ -143,6 +145,10 @@ fun WaveCanvas(
     var bo by remember { mutableStateOf(FloatArray(N + 2)) }
     var env by remember { mutableStateOf(0f) }
     var phase by remember { mutableStateOf(0f) }
+    // LaunchedEffect 的协程不应捕获首次组合时的旧 RMS；用 updated state
+    // 确保每帧实际读取 ViewModel 刚推送的电平。
+    val latestInput by rememberUpdatedState(inputLevel.coerceIn(0f, 1f))
+    val latestOutput by rememberUpdatedState(outputLevel.coerceIn(0f, 1f))
 
     // 每帧推进：env 追目标电平，缓冲滚动
     androidx.compose.runtime.LaunchedEffect(running) {
@@ -151,7 +157,7 @@ fun WaveCanvas(
             androidx.compose.runtime.withFrameNanos { t: Long ->
                 val dt = if (last == 0L) 0f else (t - last) / 1_000_000_000f
                 last = t
-                val target = if (running) (inputLevel * 0.9f + 0.08f) else 0.05f
+                val target = if (running) latestInput else 0f
                 env += (target - env) * 0.5f
                 phase += dt * 13f
                 while (phase >= 1f) {
@@ -162,7 +168,9 @@ fun WaveCanvas(
                     // 输出 = 输入延迟 8 格 ×0.92（原型 bo.push(bi[N-8]*.92)）
                     val ob = bo.copyOf()
                     System.arraycopy(ob, 1, bo, 0, ob.size - 1)
-                    bo[ob.size - 1] = bi[bi.size - 9] * 0.92f * (0.7f + outputLevel * 3f).coerceAtMost(1.6f)
+                    // 输入与输出各自来自真实 RMS，输出仍保留原型约 8 格的
+                    // 时间滞后视觉（对应引擎流水线），但不改变幅度来源。
+                    bo[ob.size - 1] = bi[bi.size - 9] * 0.92f * latestOutput
                 }
             }
         }

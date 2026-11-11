@@ -120,6 +120,9 @@ object AppAudioPreview {
     @Volatile var outputLevel: Float = 0f
         private set
 
+    /** UI 每秒刷新时调用，采样值保持只读、不会影响推理。 */
+    fun liveLevels(): Pair<Float, Float> = inputLevel to outputLevel
+
     /** 灌进注入通道的额外增益。1.0 = 与本地扬声器同音量。 */
     @Volatile var injectGain: Float = 1.0f
 

@@ -61,12 +61,12 @@ fun GlassRackScreen(
             .fillMaxSize()
             .padding(contentPadding)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = 16.dp)
             .padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
-            Text("机架", fontSize = 24.sp, color = GlassPalette.Ink,
+        Row(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            Text("机架", fontSize = 30.sp, color = GlassPalette.Ink,
                 fontWeight = androidx.compose.ui.text.font.FontWeight(700))
         }
 
@@ -114,23 +114,28 @@ fun GlassRackScreen(
         }
 
         // ===== 模块展开卡（仅 rackEnabled 时可交互） =====
-        GlassModuleCard("高通滤波", "去低频轰隆声", rackEnabled && hpOn,
-            onToggle = { vm.setHighpassOn(it) }) {
+        GlassModuleCard("高通滤波", "去低频轰隆声", hpOn,
+            enabled = rackEnabled, onToggle = { vm.setHighpassOn(it) }) {
             RackSlider("切频", hpHz, 20f, 300f, 5f, unit = " Hz", dec = 0,
                 onWrite = { vm.setHighpassHz(it) })
         }
-        GlassModuleCard("噪声门", "安静时自动静音", rackEnabled && gateOn,
-            onToggle = { vm.setGateOn(it) }) {
+        GlassModuleCard("噪声门", "安静时自动静音", gateOn,
+            enabled = rackEnabled, onToggle = { vm.setGateOn(it) }) {
             RackSlider("门限", gateTh, -60f, 0f, 1f, unit = " dB", dec = 0,
                 onWrite = { vm.setGateThresholdDb(it) })
         }
-        GlassModuleCard("均衡器", "五段音色修饰", rackEnabled && eqOn,
-            onToggle = { vm.setEqOn(it) }) {
-            Text("五段 EQ 在旧机架页可精调（0.4.20a 暂保留入口）",
-                fontSize = 12.sp, color = GlassPalette.Ink3)
+        GlassModuleCard("均衡器", "五段音色修饰", eqOn,
+            enabled = rackEnabled, onToggle = { vm.setEqOn(it) }) {
+            val gains by vm.eqGains.collectAsState()
+            val labels = listOf("低频", "中低", "中频", "中高", "高频")
+            labels.forEachIndexed { i, label ->
+                RackSlider(label, gains.getOrElse(i) { 0f }, -12f, 12f, 0.5f,
+                    unit = " dB", dec = 1, showPlus = true,
+                    onWrite = { vm.setEqGain(i, it) })
+            }
         }
-        GlassModuleCard("压缩器", "小声放大、大声压平", rackEnabled && compOn,
-            onToggle = { vm.setCompOn(it) }) {
+        GlassModuleCard("压缩器", "小声放大、大声压平", compOn,
+            enabled = rackEnabled, onToggle = { vm.setCompOn(it) }) {
             RackSlider("门限", compTh, -60f, 0f, 1f, unit = " dB", dec = 0,
                 onWrite = { vm.setCompThresholdDb(it) })
             RackSlider("压缩比", compRatio, 1f, 10f, 0.5f, unit = ":1", dec = 1,
@@ -186,6 +191,7 @@ private fun ChainArrow() {
 @Composable
 private fun GlassModuleCard(
     title: String, sub: String, on: Boolean,
+    enabled: Boolean = true,
     onToggle: (Boolean) -> Unit,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
@@ -202,13 +208,13 @@ private fun GlassModuleCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 15.sp, color = if (on) GlassPalette.Ink else GlassPalette.Ink3,
+                Text(title, fontSize = 16.sp, color = if (enabled) GlassPalette.Ink else GlassPalette.Ink3,
                     fontWeight = androidx.compose.ui.text.font.FontWeight(600))
-                Text(sub, fontSize = 12.sp, color = GlassPalette.Ink3)
+                Text(sub, fontSize = 13.sp, color = GlassPalette.Ink3)
             }
-            GlassSwitch(on, onToggle)
+            if (enabled) GlassSwitch(on, onToggle) else GlassSwitch(false) { }
         }
-        if (on) {
+        if (on && enabled) {
             Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp), content = content)
         }
     }

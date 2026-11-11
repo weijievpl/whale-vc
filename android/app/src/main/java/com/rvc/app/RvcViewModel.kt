@@ -25,6 +25,41 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     val core = RvcCore(application)
 
+    // ---------------- 1:1 UI 外观状态 ----------------
+    // 不能只在 Settings Composable 里 remember + 写 prefs：那样其它页面不会
+    // 立即重组。统一由 ViewModel 的 StateFlow 作为单一真相，prefs 只负责持久化。
+    private val _glassSkin = MutableStateFlow(
+        core.prefs.getString("glass_skin", "frost") ?: "frost"
+    )
+    val glassSkin: StateFlow<String> = _glassSkin.asStateFlow()
+
+    private val _glassThemeMode = MutableStateFlow(
+        core.prefs.getString("glass_theme_mode", "dark") ?: "dark"
+    )
+    val glassThemeMode: StateFlow<String> = _glassThemeMode.asStateFlow()
+
+    private val _glassReduceMotion = MutableStateFlow(
+        core.prefs.getBoolean("glass_reduce_motion", false)
+    )
+    val glassReduceMotion: StateFlow<Boolean> = _glassReduceMotion.asStateFlow()
+
+    fun setGlassSkin(value: String) {
+        if (value !in setOf("eng", "frost", "liquid", "clay")) return
+        _glassSkin.value = value
+        core.prefs.edit().putString("glass_skin", value).apply()
+    }
+
+    fun setGlassThemeMode(value: String) {
+        if (value !in setOf("auto", "dark", "light")) return
+        _glassThemeMode.value = value
+        core.prefs.edit().putString("glass_theme_mode", value).apply()
+    }
+
+    fun setGlassReduceMotion(value: Boolean) {
+        _glassReduceMotion.value = value
+        core.prefs.edit().putBoolean("glass_reduce_motion", value).apply()
+    }
+
     // ---------------- 角色(① 转化脚本角色:本地已导入) ----------------
 
     private val _roles = MutableStateFlow<List<RoleInfo>>(emptyList())
@@ -1382,6 +1417,12 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val _engineStats = MutableStateFlow("—")
     val engineStats: StateFlow<String> = _engineStats.asStateFlow()
 
+    /** 【v0.4.23a】原型总线双波形的真实 RMS（0..1，不再由 Canvas 伪造）。 */
+    private val _inputLevel = MutableStateFlow(0f)
+    val inputLevel: StateFlow<Float> = _inputLevel.asStateFlow()
+    private val _outputLevel = MutableStateFlow(0f)
+    val outputLevel: StateFlow<Float> = _outputLevel.asStateFlow()
+
     /** 每块耗时明细（hub/f0/gen），用于确认 gen 是否走 HTP。 */
     private val _engineDetail = MutableStateFlow("—")
     val engineDetail: StateFlow<String> = _engineDetail.asStateFlow()
@@ -1399,6 +1440,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 kotlinx.coroutines.delay(1000)
                 val t = System.currentTimeMillis()
                 val dt = (t - lastT).coerceAtLeast(1)
+                // 【v0.4.23a】网页总线双波形的真实 RMS（不再由 Canvas 伪造）。
+                val levels = AppAudioPreview.liveLevels()
+                _inputLevel.value = levels.first
+                _outputLevel.value = levels.second
 
                 if (!AppAudioPreview.isRunning()) {
                     _injectStats.value = "引擎未运行"
