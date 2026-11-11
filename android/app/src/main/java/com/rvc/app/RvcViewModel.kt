@@ -478,6 +478,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             val roleDir = RoleManager.currentRoleDir(core.filesDir, core.prefs)
             // ONNX 角色模式：不需要角色包/共享件，只要 /sdcard/models/胡桃 三个 onnx
             if (AppAudioPreview.useOnnxRole) {
+                // 【v0.4.18a / S3 重装自愈】先查存储权限再报"缺模型"：
+                // 权限被拒时所有目录候选都落空，报"缺模型"会误导用户去找模型。
+                core.storageAccessProblem()?.let { problem ->
+                    _halActive.value = false
+                    _notice.value = problem
+                    debugLog(problem)
+                    return@launch
+                }
                 if (core.onnxModelDir() == null) {
                     _halActive.value = false
                     _notice.value = "缺 ONNX 模型：/sdcard/models/胡桃/{hubert768v2,rmvpe,hutao}.onnx"

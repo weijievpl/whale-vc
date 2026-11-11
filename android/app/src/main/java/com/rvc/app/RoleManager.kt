@@ -151,13 +151,15 @@ object RoleManager {
             if (!base.isDirectory) continue
             base.listFiles { f -> f.isDirectory }?.forEach { d ->
                 if (!File(d, "hutao.onnx").isFile) return@forEach
-                // id 用 "disk:<目录名>"，但目录名叫"胡桃"时映射回 "hutao"，
-                // 这样之前按 hutao 存的预设（内置/自动/手动）能直接复用，
-                // 不会因为换了个入口就把用户调好的参数丢掉。
-                val key = when (d.name) { "胡桃" -> "hutao"; else -> d.name }
-                val id = "disk:" + key
-                // 去重：/sdcard/models/hutao 和 /sdcard/models/胡桃 是同一个模型
-                // （历史上两个目录名并存），只显示一张卡片，避免列表里出现两个"胡桃"。
+                // id 用 "disk:<目录名>"。
+                // 【v0.4.18a / S1 修】不再把"胡桃"映射成 "hutao"——那个映射是
+                // 为了让老预设复用，但实际后果是 /sdcard/models/hutao（旧残缺
+                // 目录）和 /sdcard/models/胡桃（新完整目录）撞成同一个 ID，
+                // 而扫描顺序先命中英文目录，导致引擎永远加载文件不全的那份
+                // （真机实证：报 hubert768v2.onnx 不存在，重试无效）。
+                // 现在每个目录都是独立卡片，名字只用于显示。
+                val id = "disk:" + d.name
+                // 去重只针对【同一路径】重复出现（理论上不会发生，防御性保留）。
                 if (out.containsKey(id)) return@forEach
                 out[id] = RoleInfo(id, d.name, d)
             }
@@ -174,13 +176,32 @@ object RoleManager {
                 File(android.os.Environment.getExternalStorageDirectory(), "源码/模型"),
                 File(filesDir, "onnx"),
             )) {
-                // 先按原名找，再按"胡桃"别名找（同一模型可能两个目录名并存）
-                for (cand in listOf(name, if (name == "hutao") "胡桃" else "胡桃")) {
+                // 先按原名找。
+                // 【v0.4.18a / S1 修】原 alias 表达式 `listOf(name, if (name ==
+                // "hutao") "胡桃" else "胡桃")` 两个分支恒为 "胡桃"，纯死代码；
+                // 而且它让 disk:胡桃 有机会解析到英文 hutao 目录（文件不全的那份）。
+                // 现在只按原名精确匹配，选哪个目录就加载哪个目录。
+                for (cand in listOf(name)) {
                     val d = File(base, cand)
                     if (File(d, "hutao.onnx").isFile) return d
                 }
             }
-            return null
+            // 【v0.4.18a / S1 补】原名没找到 → 退回"所有候选目录里文件最全的
+            // 那一份"。ONNX 引擎需要 hutao.onnx + hubert768v2.onnx + rmvpe.onnx
+            // 三个文件（onnx_role.py create()），旧目录往往只塞了 hutao.onnx。
+            // 按命中数排序取最高，避免再次加载残缺目录。
+            val bases = listOf(
+                File(android.os.Environment.getExternalStorageDirectory(), "models"),
+                File(android.os.Environment.getExternalStorageDirectory(), "源码/模型"),
+                File(filesDir, "onnx"),
+            )
+            return bases.filter { it.isDirectory }
+                .flatMap { it.listFiles { f -> f.isDirectory }?.toList() ?: emptyList() }
+                .filter { File(it, "hutao.onnx").isFile }
+                .maxByOrNull { d ->
+                    listOf("hubert768v2.onnx", "rmvpe.onnx", "contentvec_10240.onnx", "contentvec.onnx")
+                        .count { File(d, it).isFile }
+                }
         }
         val d = File(rolesDir(filesDir), modelId)
         return if (File(d, "manifest.json").isFile) d else null

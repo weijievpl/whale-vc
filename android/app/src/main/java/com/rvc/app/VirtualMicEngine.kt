@@ -661,8 +661,12 @@ object VirtualMicEngine {
                     }.getOrNull()
                     val txt = if (pb != null && pb.waitFor(2, java.util.concurrent.TimeUnit.SECONDS))
                         pb.inputStream.bufferedReader().readText() else ""
-                    val m = Regex("port=(\\d+)").find(txt)
-                        ?: Regex("listening[^:]*:(\\d+)").find(txt)
+                    // 【v0.4.18a / S2 修】取【最后一次】port= 匹配而不是第一个：
+                    // status 可能是上一代的残留（真机实证 port=34037），而 log
+                    // tail 里才是本代 helper 的最新 listening 端口。第一个匹配
+                    // 会稳定读到旧端口。findAll + last = 时间上最新的值。
+                    val m = Regex("port=(\\d+)").findAll(txt).lastOrNull()
+                        ?: Regex("listening[^:]*:(\\d+)").findAll(txt).lastOrNull()
                     val p2 = m?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
                     if (p2 > 0) {
                         port = p2
@@ -743,8 +747,18 @@ object VirtualMicEngine {
                 }
 
                 // 连 helper（重试：helper 可能还在 bind）
+                // 【v0.4.18a / S2 修：端口竞态】真机实证（2026-11-11 02:56）：
+                //   上一代 helper 的 status 里残留 port=34037，新 helper 实际
+                //   listening 44345。App 从轮询读到旧端口 → 连 5 秒全失败 →
+                //   报"连不上"→ cleanupHelper 把【已经健康的 helper】杀掉。
+                //   修法两层：
+                //   ① 连接失败时重读 status/log 取最新 port 再试一轮（helper
+                //      的 status 写入晚于 listen，轮询窗口内可能拿到旧值）；
+                //   ② 整个重试期间【不写 stop 文件、不杀进程】—— 端口连不上
+                //      大概率是我们读错了端口，而不是 helper 坏了。
                 var sock: java.net.Socket? = null
                 val cd = System.currentTimeMillis() + 5000
+                var refreshedOnce = false   // S2：是否已因旧端口重取过一次
                 while (System.currentTimeMillis() < cd) {
                     sock = runCatching {
                         java.net.Socket("127.0.0.1", port).also {
@@ -753,6 +767,30 @@ object VirtualMicEngine {
                     }.getOrNull()
                     if (sock != null) break
                     Thread.sleep(120)
+                    // 5 秒窗口过半仍连不上 → 重读 status/log 拿最新端口。
+                    if (!refreshedOnce && System.currentTimeMillis() > tStart + (deadline - tStart) / 2 + 5000) {
+                        refreshedOnce = true
+                        val txt2 = runCatching {
+                            suExec(su, "cat '$status' 2>/dev/null; echo; tail -4 '$log' 2>/dev/null")
+                                .inputStream.bufferedReader().readText()
+                        }.getOrDefault("")
+                        val m2 = Regex("port=(\\d+)").find(txt2)
+                            ?: Regex("listening[^:]*:(\\d+)").find(txt2)
+                        val pNew = m2?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+                        if (pNew > 0 && pNew != port) {
+                            diag("端口竞态：$port 连不上，status 现报 $pNew，改连新端口")
+                            port = pNew
+                            // 用新端口重置整个重试窗口
+                            val cd2 = System.currentTimeMillis() + 5000
+                            while (System.currentTimeMillis() < cd2 && sock == null) {
+                                sock = runCatching {
+                                    java.net.Socket("127.0.0.1", port).also { it.tcpNoDelay = true }
+                                }.getOrNull()
+                                if (sock == null) Thread.sleep(120)
+                            }
+                            break
+                        }
+                    }
                 }
                 if (sock == null) {
                     val dbg = runCatching {
@@ -760,9 +798,14 @@ object VirtualMicEngine {
                         suExec(su, "cat '$status' '$log' 2>/dev/null")
                             .inputStream.bufferedReader().readText()
                     }.getOrDefault("")
+                    // 【v0.4.18a / S2】失败信息里给出双端口对照，方便一眼看出
+                    // "App 连的"和"helper 实际 listening"不一致。
+                    val actual = Regex("listening[^:]*:(\\d+)").find(dbg)
+                        ?.groupValues?.getOrNull(1)
                     throw IllegalStateException(
-                        "连不上 helper 端口 $port｜${
-                            dbg.replace("\n", " ").take(260)}")
+                        "连不上 helper 端口 $port" +
+                            (actual?.let { "（helper 日志显示实际监听 $it）" } ?: "") +
+                            "｜${dbg.replace("\n", " ").take(260)}")
                 }
                 sinkStream = sock.getOutputStream()
                 // 【P1-G】必须发 VMIC 握手头，否则 helper 在读到第一个样本时就判
