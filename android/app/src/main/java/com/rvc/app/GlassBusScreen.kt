@@ -196,17 +196,17 @@ fun GlassBusScreen(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                FlowNode("🎙", "采集", "48k", active = running)
+                FlowNode("mic", "采集", "48k", active = running)
                 FlowConnector(running, Modifier.weight(1f).padding(horizontal = 4.dp))
-                FlowNode("🎚", "机架", if (rackEnabled) "开" else "关", active = rackEnabled && running)
+                FlowNode("sliders", "机架", if (rackEnabled) "开" else "关", active = rackEnabled && running)
                 FlowConnector(running, Modifier.weight(1f).padding(horizontal = 4.dp))
                 FlowNode(
-                    "〜", "变声",
+                    "wave", "变声",
                     if (inferenceBlockMs > 0L) "${inferenceBlockMs}ms" else "—",
                     active = running,
                 )
                 FlowConnector(running, Modifier.weight(1f).padding(horizontal = 4.dp))
-                FlowNode("🔊", "注入", "×${injectTargets.size}", active = injectRunning)
+                FlowNode("speaker", "注入", "×${injectTargets.size}", active = injectRunning)
             }
         }
 

@@ -303,11 +303,63 @@ fun FlowNode(icon: String, label: String, sub: String, active: Boolean) {
                     RoundedCornerShape(GlassPalette.RIc.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            Text(icon, fontSize = 18.sp, color = if (active) accent() else GlassPalette.Ink2)
+            FlowGlyph(icon, if (active) accent() else GlassPalette.Ink2)
         }
         Spacer(Modifier.height(4.dp))
         Text(label, fontSize = 12.sp, color = GlassPalette.Ink)
         Text(sub, fontSize = 10.sp, color = GlassPalette.Ink3)
+    }
+}
+
+/**
+ * 网页首页的 SVG 图标是 1.7px round stroke，不是 emoji。之前用 emoji 会随
+ * 系统字体变形、占位和色彩都不受控，因此改为原生 Canvas 的同类线性 glyph。
+ */
+@Composable
+private fun FlowGlyph(kind: String, color: Color) {
+    Canvas(Modifier.width(22.dp).height(22.dp)) {
+        val stroke = Stroke(width = 1.7f, cap = StrokeCap.Round)
+        val w = size.width
+        val h = size.height
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
+            drawLine(color, Offset(x1, y1), Offset(x2, y2), 1.7f, cap = StrokeCap.Round)
+        when (kind) {
+            "mic" -> {
+                drawRoundRect(color, topLeft = Offset(w * .36f, h * .12f),
+                    size = androidx.compose.ui.geometry.Size(w * .28f, h * .48f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * .14f), style = stroke)
+                line(w * .22f, h * .49f, w * .22f, h * .55f)
+                line(w * .78f, h * .49f, w * .78f, h * .55f)
+                line(w * .22f, h * .55f, w * .22f, h * .55f)
+                drawArc(color, 0f, 180f, false, Offset(w * .22f, h * .38f),
+                    androidx.compose.ui.geometry.Size(w * .56f, h * .42f), style = stroke)
+                line(w * .5f, h * .80f, w * .5f, h * .94f)
+                line(w * .34f, h * .94f, w * .66f, h * .94f)
+            }
+            "sliders" -> {
+                line(w * .15f, h * .30f, w * .72f, h * .30f); line(w * .84f, h * .30f, w * .92f, h * .30f)
+                line(w * .15f, h * .72f, w * .27f, h * .72f); line(w * .43f, h * .72f, w * .92f, h * .72f)
+                drawCircle(color, radius = w * .10f, center = Offset(w * .77f, h * .30f), style = stroke)
+                drawCircle(color, radius = w * .10f, center = Offset(w * .35f, h * .72f), style = stroke)
+            }
+            "wave" -> {
+                line(w * .10f, h * .50f, w * .18f, h * .50f); line(w * .31f, h * .32f, w * .31f, h * .68f)
+                line(w * .48f, h * .14f, w * .48f, h * .86f); line(w * .65f, h * .32f, w * .65f, h * .68f)
+                line(w * .82f, h * .41f, w * .82f, h * .59f); line(w * .90f, h * .50f, w * .93f, h * .50f)
+            }
+            else -> {
+                // speaker
+                val p = Path().apply {
+                    moveTo(w * .14f, h * .40f); lineTo(w * .34f, h * .40f); lineTo(w * .60f, h * .20f)
+                    lineTo(w * .60f, h * .80f); lineTo(w * .34f, h * .60f); lineTo(w * .14f, h * .60f); close()
+                }
+                drawPath(p, color, style = stroke)
+                drawArc(color, -55f, 110f, false, Offset(w * .53f, h * .30f),
+                    androidx.compose.ui.geometry.Size(w * .30f, h * .40f), style = stroke)
+                drawArc(color, -55f, 110f, false, Offset(w * .54f, h * .12f),
+                    androidx.compose.ui.geometry.Size(w * .43f, h * .76f), style = stroke)
+            }
+        }
     }
 }
 
