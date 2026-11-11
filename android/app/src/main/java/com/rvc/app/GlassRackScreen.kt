@@ -148,14 +148,21 @@ fun GlassRackScreen(
 
 /** 原型 .sw 开关（药丸滑块） */
 @Composable
-fun GlassSwitch(on: Boolean, onChange: (Boolean) -> Unit) {
+fun GlassSwitch(
+    on: Boolean,
+    enabled: Boolean = true,
+    onChange: (Boolean) -> Unit,
+) {
     Box(
         modifier = Modifier
             .width(46.dp)
             .height(27.dp)
             .clip(RoundedCornerShape(99.dp))
-            .background(if (on) GlassPalette.Ok else GlassPalette.LineStrong)
-            .clickable { onChange(!on) }
+            .background(
+                (if (on) GlassPalette.Ok else GlassPalette.LineStrong)
+                    .copy(alpha = if (enabled) 1f else 0.45f)
+            )
+            .clickable(enabled = enabled) { onChange(!on) }
             .padding(3.dp),
         contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
@@ -212,7 +219,7 @@ private fun GlassModuleCard(
                     fontWeight = androidx.compose.ui.text.font.FontWeight(600))
                 Text(sub, fontSize = 13.sp, color = GlassPalette.Ink3)
             }
-            if (enabled) GlassSwitch(on, onToggle) else GlassSwitch(false) { }
+            GlassSwitch(on = on, enabled = enabled, onChange = onToggle)
         }
         if (on && enabled) {
             Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp), content = content)

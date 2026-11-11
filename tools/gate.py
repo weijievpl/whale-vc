@@ -1425,6 +1425,15 @@ def l35_lifecycle():
     else:
         ok("原生壳托管 root 守卫与实时统计生命周期")
 
+    rack_ui = read(os.path.join(SRC, "GlassRackScreen.kt"))
+    vmic_ui = read(os.path.join(SRC, "GlassVmicScreen.kt"))
+    if "enabled: Boolean = true" not in rack_ui or \
+            ".clickable(enabled = enabled)" not in rack_ui or \
+            "GlassSwitch(on = false, enabled = false" not in vmic_ui:
+        fails.append("玻璃 UI: 禁用状态的开关仍可能可点但没有实际动作")
+    else:
+        ok("禁用状态的开关不可点击，不保留空动作")
+
     bus_ui = read(os.path.join(SRC, "GlassBusScreen.kt"))
     settings_ui = read(os.path.join(SRC, "GlassSettingsScreen.kt"))
     vm_ui = read(os.path.join(SRC, "RvcViewModel.kt"))

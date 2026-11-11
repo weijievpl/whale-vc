@@ -133,7 +133,7 @@ fun GlassVmicScreen(
             }
             if (injectOpening) {
                 // 建立中：开关暂不可点（保持布局稳定，下轮回调会切真实态）
-                GlassSwitch(false, onChange = { })
+                GlassSwitch(on = false, enabled = false, onChange = { })
             } else {
                 GlassSwitch(injectRunning) { on ->
                     scope.launch(Dispatchers.Main) { vm.setInjectRunning(on) }
