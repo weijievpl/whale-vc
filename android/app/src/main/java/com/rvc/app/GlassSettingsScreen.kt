@@ -83,9 +83,7 @@ fun GlassSettingsScreen(
         ) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
-                    if (latencyMs != null)
-                        "%.1f".format((latencyMs!!.toIntOrNull() ?: 1300) / 1000f)
-                    else "—",
+                    latencyMs?.toIntOrNull()?.let { "%.1f".format(it / 1000f) } ?: "—",
                     fontSize = 40.sp, color = GlassPalette.Ink,
                     fontWeight = androidx.compose.ui.text.font.FontWeight(700),
                 )

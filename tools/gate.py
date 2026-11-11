@@ -1472,6 +1472,21 @@ def l35_lifecycle():
     else:
         ok("原生五页关键控件均连接真实 ViewModel/引擎入口")
 
+    # v61 真机曾因 "%.{}f" 被 Java Formatter 解成非法 precision=123 而
+    # 模型页崩溃。动态精度必须以 "%.") + dec + "f" 的合法形式构造。
+    all_kt = "\n".join(read(p) for p in kt_files())
+    if "%.{}f" in all_kt or '"%.{"' in all_kt:
+        fails.append("Kotlin 存在非法动态格式串 %.{}f（会触发 IllegalFormatPrecisionException）")
+    elif '"%." + dec + "f"' not in model_ui or '"%." + dec + "f"' not in rack_ui:
+        fails.append("Glass 滑块未使用已验证的合法动态精度格式串")
+    else:
+        ok("Glass 动态精度格式串合法，防止 IllegalFormatPrecisionException")
+
+    if "?: 1300" in settings_ui:
+        fails.append("GlassSettingsScreen: 延迟读值异常时伪造 1.3s，不符合真实数据")
+    else:
+        ok("设置延迟无真实读值时显示 —，不伪造 1.3s")
+
     # 等价性 + 长跑内存：真实执行，不是查字符串
     for name in ("_sine_window_equiv_test.py", "_f50_window_equiv_test.py",
                  "_longrun_bounded_mem_test.py"):
