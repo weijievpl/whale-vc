@@ -1406,6 +1406,17 @@ def l35_lifecycle():
     else:
         ok("原生壳托管 root 守卫与实时统计生命周期")
 
+    bus_ui = read(os.path.join(SRC, "GlassBusScreen.kt"))
+    settings_ui = read(os.path.join(SRC, "GlassSettingsScreen.kt"))
+    vm_ui = read(os.path.join(SRC, "RvcViewModel.kt"))
+    if "inferenceBlockMs" not in bus_ui or "inferenceBlockMs" not in settings_ui or \
+            "_inferenceBlockMs.value = AppAudioPreview.lastBlockMs" not in vm_ui:
+        fails.append("玻璃 UI: 推理耗时未统一连接真实实时状态流")
+    elif 'FlowNode("〜", "变声", "0.22s"' in bus_ui:
+        fails.append("GlassBusScreen: 变声节点仍写死 0.22s")
+    else:
+        ok("总线/设置推理耗时统一使用真实实时状态流")
+
     # 等价性 + 长跑内存：真实执行，不是查字符串
     for name in ("_sine_window_equiv_test.py", "_f50_window_equiv_test.py",
                  "_longrun_bounded_mem_test.py"):

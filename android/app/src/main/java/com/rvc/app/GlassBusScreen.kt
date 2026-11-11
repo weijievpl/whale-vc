@@ -56,6 +56,7 @@ fun GlassBusScreen(
     val engineStats by vm.engineStats.collectAsState()
     val inputLevel by vm.inputLevel.collectAsState()
     val outputLevel by vm.outputLevel.collectAsState()
+    val inferenceBlockMs by vm.inferenceBlockMs.collectAsState()
     val injectStats by vm.injectStats.collectAsState()
     val roles by vm.roles.collectAsState()
     val currentRoleId by vm.currentRoleId.collectAsState()
@@ -199,7 +200,11 @@ fun GlassBusScreen(
                 Text("—", color = GlassPalette.Ink3, fontSize = 14.sp)
                 FlowNode("🎚", "机架", if (rackEnabled) "开" else "关", active = rackEnabled && running)
                 Text("—", color = GlassPalette.Ink3, fontSize = 14.sp)
-                FlowNode("〜", "变声", "0.22s", active = running)
+                FlowNode(
+                    "〜", "变声",
+                    if (inferenceBlockMs > 0L) "${inferenceBlockMs}ms" else "—",
+                    active = running,
+                )
                 Text("—", color = GlassPalette.Ink3, fontSize = 14.sp)
                 FlowNode("🔊", "注入", "×${injectTargets.size}", active = injectRunning)
             }

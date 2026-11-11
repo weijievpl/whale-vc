@@ -1423,6 +1423,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val _outputLevel = MutableStateFlow(0f)
     val outputLevel: StateFlow<Float> = _outputLevel.asStateFlow()
 
+    /** 最近一次真实 RVC 推理块耗时，供总线/设置两页使用。 */
+    private val _inferenceBlockMs = MutableStateFlow(0L)
+    val inferenceBlockMs: StateFlow<Long> = _inferenceBlockMs.asStateFlow()
+
     /** 每块耗时明细（hub/f0/gen），用于确认 gen 是否走 HTP。 */
     private val _engineDetail = MutableStateFlow("—")
     val engineDetail: StateFlow<String> = _engineDetail.asStateFlow()
@@ -1444,6 +1448,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 val levels = AppAudioPreview.liveLevels()
                 _inputLevel.value = levels.first
                 _outputLevel.value = levels.second
+                _inferenceBlockMs.value = AppAudioPreview.lastBlockMs
 
                 if (!AppAudioPreview.isRunning()) {
                     _injectStats.value = "引擎未运行"

@@ -50,10 +50,10 @@ fun GlassSettingsScreen(
     val latencyMs by vm.latencyMs.collectAsState()
     val soc by vm.soc.collectAsState()
     val rootType by vm.rootType.collectAsState()
+    val lastBlockMs by vm.inferenceBlockMs.collectAsState()
     val themeMode by vm.glassThemeMode.collectAsState()
     val skin by vm.glassSkin.collectAsState()
     val motionOff by vm.glassReduceMotion.collectAsState()
-    val lastBlockMs = AppAudioPreview.lastBlockMs
     var taps by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
 
     Column(
