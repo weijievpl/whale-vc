@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -95,6 +96,7 @@ fun GlassAppShell(
     val pageFade = if (reduceMotion) 1 else 250
     val pageSlide = if (reduceMotion) 1 else 500
 
+    CompositionLocalProvider(LocalGlassReduceMotion provides reduceMotion) {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -150,6 +152,7 @@ fun GlassAppShell(
             onSelect = { next -> current = next },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
+    }
     }
 }
 }

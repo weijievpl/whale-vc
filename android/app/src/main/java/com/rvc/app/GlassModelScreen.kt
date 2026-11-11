@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.animation.core.snap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +58,7 @@ fun GlassModelScreen(
     vm: RvcViewModel = viewModel(),
 ) {
     val roles by vm.roles.collectAsState()
+    val reduceMotion = LocalGlassReduceMotion.current
     val currentRoleId by vm.currentRoleId.collectAsState()
     val listState = rememberLazyListState()
     var selIdx by remember { mutableIntStateOf(
@@ -124,10 +126,10 @@ fun GlassModelScreen(
                 val act = r.modelId == currentRoleId
                 val scale by androidx.compose.animation.core.animateFloatAsState(
                     targetValue = if (sel) 1f else 0.92f,
-                    animationSpec = androidx.compose.animation.core.tween(400), label = "model-scale-$i")
+                    animationSpec = if (reduceMotion) snap() else androidx.compose.animation.core.tween(400), label = "model-scale-$i")
                 val opacity by androidx.compose.animation.core.animateFloatAsState(
                     targetValue = if (sel) 1f else 0.55f,
-                    animationSpec = androidx.compose.animation.core.tween(400), label = "model-alpha-$i")
+                    animationSpec = if (reduceMotion) snap() else androidx.compose.animation.core.tween(400), label = "model-alpha-$i")
                 Box(
                     modifier = Modifier
                         .width(cardWidth)

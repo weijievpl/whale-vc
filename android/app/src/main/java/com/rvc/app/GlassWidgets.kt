@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,15 +48,16 @@ import top.yukonga.miuix.kmp.basic.Text
 /** 极光背景层：三色球 + 呼吸漂移动画（原型 d1/d2/d3 17s/22s/19s）。 */
 @Composable
 fun AuroraBackground(modifier: Modifier = Modifier) {
+    val reduceMotion = LocalGlassReduceMotion.current
     val t = rememberInfiniteTransition(label = "aurora")
     val w1 by t.animateFloat(
-        0f, 1f, infiniteRepeatable(tween(17000, easing = LinearEasing), RepeatMode.Reverse),
+        0f, 1f, infiniteRepeatable(tween(if (reduceMotion) 1 else 17000, easing = LinearEasing), RepeatMode.Reverse),
         label = "a1")
     val w2 by t.animateFloat(
-        0f, 1f, infiniteRepeatable(tween(22000, easing = LinearEasing), RepeatMode.Reverse),
+        0f, 1f, infiniteRepeatable(tween(if (reduceMotion) 1 else 22000, easing = LinearEasing), RepeatMode.Reverse),
         label = "a2")
     val w3 by t.animateFloat(
-        0f, 1f, infiniteRepeatable(tween(19000, easing = LinearEasing), RepeatMode.Reverse),
+        0f, 1f, infiniteRepeatable(tween(if (reduceMotion) 1 else 19000, easing = LinearEasing), RepeatMode.Reverse),
         label = "a3")
     Canvas(modifier.fillMaxSize()) {
         val s = size

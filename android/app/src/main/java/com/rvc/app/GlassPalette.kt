@@ -172,3 +172,6 @@ object GlassPalette {
 data class GlassTheme(val accent: Color = Color(0xFFFF5A3C))
 
 val LocalGlassTheme = staticCompositionLocalOf { GlassTheme() }
+
+/** 设置页“减弱动效”的组合局部状态，供极光、轮播等持续动效统一读取。 */
+val LocalGlassReduceMotion = staticCompositionLocalOf { false }

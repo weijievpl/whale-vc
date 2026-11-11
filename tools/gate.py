@@ -1369,6 +1369,35 @@ def l35_lifecycle():
         else:
             ok("F50 写入使用局部下标 b0l（避免裁剪后误扩容）")
 
+    # ---- Compose 原生 1:1 UI：防已踩过的 UI 回归 ----
+    # 这不是审美断言，而是两个已出现过的功能性故障：
+    #   ① LazyRow item 横轴无限约束 + fillMaxWidth(fraction) 会真机崩溃；
+    #   ② “恢复预设”只改 UI 局部状态，底层引擎参数未恢复。
+    model_ui = read(os.path.join(SRC, "GlassModelScreen.kt"))
+    if "val cardWidth = maxWidth * 0.78f" not in model_ui or \
+            ".width(cardWidth)" not in model_ui:
+        fails.append("GlassModelScreen: 轮播卡未在受限父容器计算明确 78% 宽度")
+    elif ".fillMaxWidth(0.78f)" in model_ui:
+        fails.append("GlassModelScreen: LazyRow 内仍存在 fillMaxWidth(0.78f) 无限约束风险")
+    else:
+        ok("模型轮播使用受限容器的明确 78% 卡片宽度")
+
+    restore_anchor = model_ui.split('Text("恢复预设"', 1)
+    restore_body = restore_anchor[1].split('})', 1)[0] if len(restore_anchor) > 1 else ""
+    if not all(x in restore_body for x in (
+        "vm.setDebugKey", "vm.setDebugRms", "vm.setDebugIdx", "vm.setDebugProt")):
+        fails.append("GlassModelScreen: 恢复预设未完整写回四项真实引擎参数")
+    else:
+        ok("模型恢复预设完整写回四项真实引擎参数")
+
+    shell_ui = read(os.path.join(SRC, "GlassAppShell.kt"))
+    settings_ui = read(os.path.join(SRC, "GlassSettingsScreen.kt"))
+    if "vm.glassReduceMotion.collectAsState()" not in shell_ui or \
+            "vm.setGlassReduceMotion" not in settings_ui:
+        fails.append("玻璃 UI: 减弱动效未通过 ViewModel StateFlow 实时生效")
+    else:
+        ok("减弱动效通过 ViewModel StateFlow 实时生效")
+
     # 等价性 + 长跑内存：真实执行，不是查字符串
     for name in ("_sine_window_equiv_test.py", "_f50_window_equiv_test.py",
                  "_longrun_bounded_mem_test.py"):
