@@ -1497,38 +1497,6 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         statsJob = null
     }
 
-    // ============ 【v0.4.19a / UI 移植】WebView 桥接入口 ============
-    // 仅薄包装既有入口（setHalActive / setInjectRunning），不含新业务逻辑。
-    // RvcGlassActivity 的 JS 桥通过它们控制引擎，状态读取走 StateFlow。
-
-    /** JS 桥：启动变声（引擎 + 前台服务），等价于 UI 的试听开关打开。 */
-    fun startBridge() {
-        viewModelScope.launch(Dispatchers.Main) {
-            runCatching { setHalActive(true) }
-        }
-    }
-
-    /** JS 桥：停止变声，等价于试听开关关闭。 */
-    fun stopBridge() {
-        viewModelScope.launch(Dispatchers.Main) {
-            runCatching { setHalActive(false) }
-        }
-    }
-
-    /** JS 桥：开启注入通道。 */
-    fun startInjectBridge() {
-        viewModelScope.launch(Dispatchers.Main) {
-            runCatching { setInjectRunning(true) }
-        }
-    }
-
-    /** JS 桥：关闭注入通道。 */
-    fun stopInjectBridge() {
-        viewModelScope.launch(Dispatchers.Main) {
-            runCatching { setInjectRunning(false) }
-        }
-    }
-
     /**
      * 逐类自检：对每个已启用的 preset 分别写入测试音并读回。
      *

@@ -47,12 +47,6 @@
             </intent-filter>
         </activity>
 
-        <!-- 【v0.4.19a / UI 移植】液态玻璃 UI（HTML 原型）宿主，从设置页进入 -->
-        <activity
-            android:name=".RvcGlassActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|keyboardHidden" />
-
         <!-- 音频引擎保活：切到微信/录音机时不被 MIUI 冻结 -->
         <service
             android:name=".RvcAudioService"
