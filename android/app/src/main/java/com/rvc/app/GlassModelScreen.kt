@@ -255,7 +255,7 @@ private fun GlassSlider(
             Spacer(Modifier.weight(1f))
             Text(
                 (if (showPlus && value > 0) "+" else "") +
-                    "%.{}f".format(dec).format(value),
+                    ("%." + dec + "f").format(value),
                 fontSize = 13.sp,
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                 color = if (drag > 0f) GlassPalette.Aurora().c1 else GlassPalette.Ink2,

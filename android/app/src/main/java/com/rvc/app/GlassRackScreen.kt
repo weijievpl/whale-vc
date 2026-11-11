@@ -226,7 +226,7 @@ private fun RackSlider(
             Spacer(Modifier.weight(1f))
             Text(
                 (if (showPlus && value > 0) "+" else "") +
-                    "%.{}f".format(dec).format(value) + unit,
+                    ("%." + dec + "f").format(value) + unit,
                 fontSize = 13.sp,
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                 color = GlassPalette.Ink2,
