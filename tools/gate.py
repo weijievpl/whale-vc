@@ -1411,6 +1411,12 @@ def l35_lifecycle():
     else:
         ok("减弱动效使用静态极光，不保留高频无限动画")
 
+    if "if (running) androidx.compose.runtime.LaunchedEffect(Unit)" not in widgets_ui or \
+            "bi = FloatArray(N + 2)" not in widgets_ui:
+        fails.append("玻璃 UI: 引擎停止后 WaveCanvas 仍可能保留逐帧循环")
+    else:
+        ok("引擎停止后 WaveCanvas 取消逐帧循环并归零")
+
     # 原型壳替代旧 BusScreen 后仍必须接起全局真实状态源；否则 UI 虽能编译，
     # 但 root/吞吐/RMS 永远停在初始值，属于“假真实数据”。
     if "vm.refreshGuard()" not in shell_ui or "vm.startInjectStats()" not in shell_ui or \

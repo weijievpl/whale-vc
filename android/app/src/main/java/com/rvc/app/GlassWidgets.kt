@@ -172,8 +172,9 @@ fun WaveCanvas(
     val latestInput by rememberUpdatedState(inputLevel.coerceIn(0f, 1f))
     val latestOutput by rememberUpdatedState(outputLevel.coerceIn(0f, 1f))
 
-    // 每帧推进：env 追目标电平，缓冲滚动
-    androidx.compose.runtime.LaunchedEffect(running) {
+    // 每帧推进只在真实引擎运行时存在。原先即使 running=false 仍无限
+    // withFrameNanos 循环，空闲首页也持续占用 Choreographer；停机则清空波形。
+    if (running) androidx.compose.runtime.LaunchedEffect(Unit) {
         var last = 0L
         while (true) {
             androidx.compose.runtime.withFrameNanos { t: Long ->
@@ -195,6 +196,13 @@ fun WaveCanvas(
                     bo[ob.size - 1] = bi[bi.size - 9] * 0.92f * latestOutput
                 }
             }
+        }
+    } else {
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            env = 0f
+            phase = 0f
+            bi = FloatArray(N + 2)
+            bo = FloatArray(N + 2)
         }
     }
 
