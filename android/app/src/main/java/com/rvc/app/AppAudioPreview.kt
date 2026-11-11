@@ -109,6 +109,17 @@ object AppAudioPreview {
     @Volatile var lastBlockMs: Long = 0L
         private set
 
+    /**
+     * 【v0.4.20a / 磨砂 UI】输入/输出实时电平（RMS，0..1 float）。
+     * 供 UI 波形动画与 dB 条读取 —— 原型（RVC Mobile.html）首页的双波形 +
+     * 输入/输出电平条需要真实数据源，这里在每块采集/输出时顺带写入。
+     * 写入频率 = 采集块频率（~75Hz@48k/640），@Volatile 单写多读足够。
+     */
+    @Volatile var inputLevel: Float = 0f
+        private set
+    @Volatile var outputLevel: Float = 0f
+        private set
+
     /** 灌进注入通道的额外增益。1.0 = 与本地扬声器同音量。 */
     @Volatile var injectGain: Float = 1.0f
 
@@ -505,6 +516,8 @@ object AppAudioPreview {
                         }
                         val r = kotlin.math.sqrt(s / n)
                         clipAccum += clipped; clipTotal += n
+                        // 【v0.4.20a / 磨砂 UI】暴露输入电平给波形动画
+                        inputLevel = r.toFloat()
                         // ---- 输入失效熔断 ----
                         // 【P1-D】把"前台/后台"这个决定性因素纳入判定。
                         // 真机证据（2026-11-10 07:54）：AppOps 把 RECORD_AUDIO 限制为
@@ -631,6 +644,12 @@ object AppAudioPreview {
                         engineProduced += (out.size / 4).toLong()
                         val samples = FloatArray(out.size / 4)
                         ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(samples)
+                        // 【v0.4.20a / 磨砂 UI】暴露输出电平给波形动画
+                        runCatching {
+                            var so = 0.0
+                            for (v in samples) so += v.toDouble() * v
+                            outputLevel = kotlin.math.sqrt(so / samples.size).toFloat()
+                        }
                         // ① 本地扬声器播放（原有的试听通路）
                         track.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
                         // ② 同时灌进虚拟声卡注入通道（若已开启）

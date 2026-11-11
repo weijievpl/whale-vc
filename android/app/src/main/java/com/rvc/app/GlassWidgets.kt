@@ -1,0 +1,276 @@
+package com.rvc.app
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.TextStyle
+import top.yukonga.miuix.kmp.basic.Text
+
+/**
+ * 【v0.4.20a / 磨砂玻璃 UI】通用组件库。
+ * 全部按原型（RVC Mobile.html frost 皮肤）规格实现，数据一律真实接入。
+ */
+
+/** 极光背景层：三色球 + 呼吸漂移动画（原型 d1/d2/d3 17s/22s/19s）。 */
+@Composable
+fun AuroraBackground(modifier: Modifier = Modifier) {
+    val t = rememberInfiniteTransition(label = "aurora")
+    val w1 by t.animateFloat(
+        0f, 1f, infiniteRepeatable(tween(17000, easing = LinearEasing), RepeatMode.Reverse),
+        label = "a1")
+    val w2 by t.animateFloat(
+        0f, 1f, infiniteRepeatable(tween(22000, easing = LinearEasing), RepeatMode.Reverse),
+        label = "a2")
+    val w3 by t.animateFloat(
+        0f, 1f, infiniteRepeatable(tween(19000, easing = LinearEasing), RepeatMode.Reverse),
+        label = "a3")
+    Canvas(modifier.fillMaxSize()) {
+        val s = size
+        fun blob(cx: Float, cy: Float, r: Float, c: Color, k: Float) {
+            // 呼吸 = 半径与中心做小幅漂移（原型 animation alternate）
+            val ox = (k - 0.5f) * s.width * 0.18f
+            val oy = (k - 0.5f) * s.height * 0.12f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(c, Color.Transparent),
+                    center = Offset(cx + ox, cy + oy), radius = r,
+                ),
+                radius = r, center = Offset(cx + ox, cy + oy),
+            )
+        }
+        blob(-90f, -70f, 340f, GlassPalette.Aurora().c1.copy(alpha = 0.50f), w1)
+        blob(s.width + 110f, 230f, 300f, GlassPalette.Aurora().c2.copy(alpha = 0.40f), w2)
+        blob(s.width * 0.12f, s.height + 70f, 280f, GlassPalette.Aurora().c3.copy(alpha = 0.36f), w3)
+    }
+}
+
+/**
+ * 磨砂卡片：半透明表面 + 1px 亮边框 + 顶部高光。
+ * 等价原型 `[data-skin=frost] .pn` 规则。
+ */
+@Composable
+fun GlassCard(
+    modifier: Modifier = Modifier,
+    alpha: Float = GlassPalette.SurfaceAlpha,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    androidx.compose.foundation.layout.Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(GlassPalette.RBig.dp))
+            .background(GlassPalette.Surface.copy(alpha = alpha))
+            .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(GlassPalette.RBig.dp))
+            .padding(16.dp),
+        content = content,
+    )
+}
+
+/** 状态点：原型 .dot / .dot.ok */
+@Composable
+fun StatusDot(ok: Boolean, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .width(7.dp).height(7.dp)
+            .clip(CircleShape)
+            .background(if (ok) GlassPalette.Ok else GlassPalette.Ink3),
+    )
+}
+
+/** chip 徽标（顶栏 Root · KernelSU 等） */
+@Composable
+fun GlassChip(text: String, ok: Boolean = false) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(99.dp))
+            .background(GlassPalette.Surface.copy(alpha = GlassPalette.SurfaceAlpha))
+            .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(99.dp))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StatusDot(ok)
+        Spacer(Modifier.width(6.dp))
+        Text(text, fontSize = 13.sp, color = GlassPalette.Ink2)
+    }
+}
+
+/**
+ * 双波形画布：原型 canvas#cv 的 Compose 复刻。
+ * 输入波（灰描边）+ 输出波（acc 填充），随真实电平起伏；
+ * 静止时保持底噪微动（原型 tg=0.05），引擎停止时不动画。
+ */
+@Composable
+fun WaveCanvas(
+    inputLevel: Float,
+    outputLevel: Float,
+    running: Boolean,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    // 环形缓冲与原型一致 N=44
+    val N = 44
+    var bi by remember { mutableStateOf(FloatArray(N + 2)) }
+    var bo by remember { mutableStateOf(FloatArray(N + 2)) }
+    var env by remember { mutableStateOf(0f) }
+    var phase by remember { mutableStateOf(0f) }
+
+    // 每帧推进：env 追目标电平，缓冲滚动
+    androidx.compose.runtime.LaunchedEffect(running) {
+        var last = 0L
+        while (true) {
+            androidx.compose.runtime.withFrameNanos { t: Long ->
+                val dt = if (last == 0L) 0f else (t - last) / 1_000_000_000f
+                last = t
+                val target = if (running) (inputLevel * 0.9f + 0.08f) else 0.05f
+                env += (target - env) * 0.5f
+                phase += dt * 13f
+                while (phase >= 1f) {
+                    phase -= 1f
+                    val nb = bi.copyOf()
+                    System.arraycopy(nb, 1, bi, 0, nb.size - 1)
+                    bi[nb.size - 1] = env
+                    // 输出 = 输入延迟 8 格 ×0.92（原型 bo.push(bi[N-8]*.92)）
+                    val ob = bo.copyOf()
+                    System.arraycopy(ob, 1, bo, 0, ob.size - 1)
+                    bo[ob.size - 1] = bi[bi.size - 9] * 0.92f * (0.7f + outputLevel * 3f).coerceAtMost(1.6f)
+                }
+            }
+        }
+    }
+
+    Canvas(modifier) {
+        val mid = size.height / 2
+        val dx = size.width / (N - 1)
+        val lineCol = GlassPalette.LineStrong
+        // 中线
+        drawLine(lineCol, Offset(0f, mid), Offset(size.width, mid), 1f)
+        fun shape(buf: FloatArray, sc: Float, fill: Boolean, col: Color, alpha: Float) {
+            val p = Path()
+            val pts = buf.mapIndexed { i, v ->
+                // phase 让波形缓慢横向滚动（原型 pos += dt*13）
+                val x = ((i - phase + N) % (N + 1) - 1) * dx
+                Offset(x, mid - (v * sc).coerceAtLeast(1.5f).toFloat())
+            }
+            p.moveTo(pts.first().x, mid - buf[0] * sc)
+            for (i in 1 until pts.size - 1) {
+                p.quadraticBezierTo(
+                    pts[i].x, mid - buf[i] * sc,
+                    (pts[i].x + pts[i + 1].x) / 2, mid - (buf[i] + buf[i + 1]) / 2 * sc,
+                )
+            }
+            p.lineTo(pts.last().x, mid + buf.last() * sc)
+            for (i in pts.size - 2 downTo 1) {
+                p.quadraticBezierTo(
+                    pts[i].x, mid + buf[i] * sc,
+                    (pts[i].x + pts[i - 1].x) / 2, mid + (buf[i] + buf[i - 1]) / 2 * sc,
+                )
+            }
+            p.close()
+            if (fill) {
+                drawPath(p, col.copy(alpha = 0.92f * alpha))
+            } else {
+                drawPath(p, col.copy(alpha = 0.8f * alpha),
+                    style = Stroke(width = 1.3f, cap = StrokeCap.Round))
+            }
+        }
+        shape(bi, size.height * 0.42f, false, GlassPalette.Ink2, 1f)
+        shape(bo, size.height * 0.42f, true, accent, 1f)
+    }
+}
+
+/** dB 文案：原型 db(v) */
+fun levelToDb(v: Float): String =
+    if (v > 0.03f) "%.1f dB".format(20 * kotlin.math.log10(v * 0.7 + 1e-9))
+    else "−∞ dB"
+
+/** 电平条：原型 .bar/.bar i（scaleX 动画由调用处用 animateFloatAsState） */
+@Composable
+fun LevelBar(level: Float, accent: Boolean) {
+    androidx.compose.animation.core.rememberInfiniteTransition(label = "lb")
+    val frac = level.coerceIn(0f, 1f)
+    Box(
+        modifier = Modifier
+            .height(6.dp)
+            .fillMaxSize()
+            .clip(RoundedCornerShape(3.dp))
+            .background(GlassPalette.Line),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize(frac.coerceAtLeast(0.02f))
+                .clip(RoundedCornerShape(3.dp))
+                .background(if (accent) GlassPalette.Ok else GlassPalette.Ink3),
+        )
+    }
+}
+
+/** 状态格（原型 .st 2×2）：四个真实状态 */
+@Composable
+fun StatusTile(label: String, value: String, on: Boolean) {
+    androidx.compose.foundation.layout.Column(
+        modifier = Modifier.padding(vertical = 8.dp),
+    ) {
+        Text(label, fontSize = 12.sp, color = GlassPalette.Ink3)
+        Spacer(Modifier.height(3.dp))
+        Text(
+            value, fontSize = 14.sp,
+            style = TextStyle(fontFamily = FontFamily.Monospace),
+            color = if (on) GlassPalette.Ok else GlassPalette.Ink2,
+        )
+    }
+}
+
+/** 流程图节点（原型 .flow：采集→机架→变声→注入） */
+@Composable
+fun FlowNode(icon: String, label: String, sub: String, active: Boolean) {
+    androidx.compose.foundation.layout.Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(44.dp).height(44.dp)
+                .clip(RoundedCornerShape(GlassPalette.RIc.dp))
+                .background(GlassPalette.SurfaceAlt.copy(alpha = 0.8f))
+                .border(1.dp, if (active) accent() else GlassPalette.cardBorder,
+                    RoundedCornerShape(GlassPalette.RIc.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(icon, fontSize = 18.sp, color = if (active) accent() else GlassPalette.Ink2)
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(label, fontSize = 12.sp, color = GlassPalette.Ink)
+        Text(sub, fontSize = 10.sp, color = GlassPalette.Ink3)
+    }
+}
+
+private fun accent(): Color = GlassPalette.Aurora().c1

@@ -1,0 +1,113 @@
+package com.rvc.app
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.runtime.staticCompositionLocalOf
+
+/**
+ * 【v0.4.20a / 磨砂玻璃 UI】设计 tokens。
+ *
+ * 依据：`RVC Mobile.html` 原型（用户选定 frost 磨砂皮肤）的 CSS 变量逐条
+ * 映射到 Compose。dark 主题数值直接取原型 `:root[data-theme="dark"]`。
+ *
+ * 还原策略（Compose 侧的能力边界，诚实声明）：
+ *   · backdrop-filter blur → Compose 无系统级背景模糊（API 31+ 的
+ *     RenderEffect 可对自身内容模糊，不能模糊身后内容）。用
+ *     "半透明表面色 + 顶部 1px 高光描边 + 大阴影" 三件套模拟磨砂卡片。
+ *     极光背景（bgx 三个 blur(56px) 色球）画在最底层，穿过半透明卡片
+ *     时视觉上接近磨砂透光。
+ *   · 卡片透明度 46%（color-mix 46%）→ surfaceAlpha = 0.46f。
+ */
+object GlassPalette {
+
+    // ============ 原型 dark 主题 tokens（data-theme=dark） ============
+    val Bg = Color(0xFF0A0A0C)
+    val Surface = Color(0xFF121215)          // --s1
+    val SurfaceAlt = Color(0xFF1A1A1F)       // --s2
+    val Line = Color(0x12FFFFFF)             // rgba(255,255,255,.07)
+    val LineStrong = Color(0x21FFFFFF)       // rgba(255,255,255,.13)
+    val Ink = Color(0xFFF4F4F6)
+    val Ink2 = Color(0xFF9A9AA5)
+    val Ink3 = Color(0xFF62626D)
+    val Ok = Color(0xFF3DDC84)
+    val Warn = Color(0xFFFFB020)
+    val Danger = Color(0xFFFF4D4F)
+
+    /** frost 卡片表面透明度：原型 color-mix(in srgb, var(--s1) 46%, transparent) */
+    const val SurfaceAlpha = 0.46f
+    /** hero 卡片 36% */
+    const val HeroAlpha = 0.36f
+    /** 底部导航 50% */
+    const val TabsAlpha = 0.50f
+
+    // ============ 圆角体系（原型 border-radius 实测值） ============
+    // 8=小徽标 12=小卡 14=图标格 16=按钮 18=hero/主按钮 26=大卡
+    const val RSm = 12
+    const val RIc = 14
+    const val RBtn = 16
+    const val RHero = 18
+    const val RBig = 26
+
+    // ============ 动画曲线（原型 cubic-bezier 提取） ============
+    // spring 弹性（按钮按压 .3,1.5,.5,1 族）—— Compose 用 tween 近似 + scale
+    const val DurFast = 120          // 按压反馈
+    const val DurMid = 250           // 卡片/开关
+    const val DurPage = 500          // 页面切换 .2,.8,.2,1
+    const val DurRise = 550          // 内容升入 .55s rise
+    /** 页面切换曲线 (.2,.8,.2,1) 近似 */
+    const val EasePage = 220
+
+    // ============ frost 极光背景（.bgx 三色球 blur56px + 噪点 7%） ============
+    // 原型色值：--acc #ff5a3c / #6a5cff / #12c4b0；运行时 acc 跟随当前角色。
+    data class Aurora(
+        val c1: Color = Color(0xFFFF5A3C),
+        val c2: Color = Color(0xFF6A5CFF),
+        val c3: Color = Color(0xFF12C4B0),
+    )
+
+    /** 磨砂卡片表面：半透明 + 顶部高光描边由 GlassCard 画。 */
+    fun cardSurface(): Color = Surface.copy(alpha = SurfaceAlpha)
+
+    fun heroSurface(): Color = Surface.copy(alpha = HeroAlpha)
+
+    /**
+     * 极光背景画笔：三个大半径径向渐变叠在 Bg 上。
+     * 原型用 blur(56px) 的实色圆；Compose 用 radial gradient 中心到透明
+     * 近似（无 blur pass，但视觉等效）。
+     */
+    fun auroraBrush(a: Aurora = Aurora()): Brush = Brush.radialGradient(
+        colors = listOf(a.c1.copy(alpha = 0.55f), Color.Transparent),
+        center = Offset(0f, -40f),
+        radius = 620f,
+        tileMode = TileMode.Decal,
+    )
+
+    fun auroraBrush2(a: Aurora = Aurora()): Brush = Brush.radialGradient(
+        colors = listOf(a.c2.copy(alpha = 0.42f), Color.Transparent),
+        center = Offset(1000f, 700f),
+        radius = 560f,
+        tileMode = TileMode.Decal,
+    )
+
+    fun auroraBrush3(a: Aurora = Aurora()): Brush = Brush.radialGradient(
+        colors = listOf(a.c3.copy(alpha = 0.38f), Color.Transparent),
+        center = Offset(380f, 2400f),
+        radius = 520f,
+        tileMode = TileMode.Decal,
+    )
+
+    /** 卡片边框：原型 color-mix(ink 12%) → LineStrong */
+    val cardBorder: Color = LineStrong
+
+    /** 顶部内描边高光：rgba(255,255,255,.14) */
+    val topGloss: Color = Color(0x24FFFFFF)
+}
+
+/** 主题内可换 acc 色（跟随当前角色），默认胡桃橙。 */
+data class GlassTheme(val accent: Color = Color(0xFFFF5A3C))
+
+val LocalGlassTheme = staticCompositionLocalOf { GlassTheme() }

@@ -260,12 +260,22 @@ private fun RvcApp() {
                 label = "tab",
             ) { tab ->
                 when (tab) {
-                    RvcTab.BUS -> BusScreen(
-                        contentPadding = contentPadding,
-                        onGoRack = { current = RvcTab.RACK.ordinal },
-                        onGoInject = { current = RvcTab.VMIC.ordinal },
-                        onGoVoice = { current = RvcTab.VOICE.ordinal },
-                    )
+                    // 【v0.4.20a / 磨砂玻璃 UI】总线页默认走新版 GlassBusScreen。
+                    // prefs "glass_bus"=false 可一键回旧版（用户反馈兜底，
+                    // 不用重新装 APK 切换）。
+                    RvcTab.BUS -> if (appVm.core.prefs.getBoolean("glass_bus", true)) {
+                        GlassBusScreen(
+                            contentPadding = contentPadding,
+                            onGoModel = { current = RvcTab.VOICE.ordinal },
+                        )
+                    } else {
+                        BusScreen(
+                            contentPadding = contentPadding,
+                            onGoRack = { current = RvcTab.RACK.ordinal },
+                            onGoInject = { current = RvcTab.VMIC.ordinal },
+                            onGoVoice = { current = RvcTab.VOICE.ordinal },
+                        )
+                    }
                     RvcTab.VOICE -> VoiceScreen(contentPadding)
                     RvcTab.RACK -> RackScreen(contentPadding)
                     RvcTab.VMIC -> VirtualMicScreen(contentPadding)
