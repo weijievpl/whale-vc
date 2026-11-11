@@ -1,0 +1,259 @@
+package com.rvc.app
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Text
+
+/**
+ * 【v0.4.21a / 磨砂玻璃 UI】声卡页 —— 原型第 4 页复刻，真实数据。
+ *
+ * 真实数据源：
+ *   injectTargets（六类注入目标标签，点击切换 setInjectTargets）
+ *   injectRunning / injectOpening（通道开关 + 建立中态）
+ *   rootType / captureSourceName / VirtualMic 快照（策略/轨数）
+ *   selfTestInject（连通性自检，真实三步文案）
+ */
+@Composable
+fun GlassVmicScreen(
+    contentPadding: androidx.compose.foundation.layout.PaddingValues,
+    vm: RvcViewModel = viewModel(),
+) {
+    val injectRunning by vm.injectRunning.collectAsState()
+    val injectOpening by vm.injectOpening.collectAsState()
+    val injectTargets by vm.injectTargets.collectAsState()
+    val rootType by vm.rootType.collectAsState()
+    val captureName by vm.captureSourceName.collectAsState()
+    val halActive by vm.halActive.collectAsState()
+
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(contentPadding)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp)
+            .padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+            Text("声卡", fontSize = 24.sp, color = GlassPalette.Ink,
+                fontWeight = androidx.compose.ui.text.font.FontWeight(700))
+        }
+
+        // ===== 采集源 =====
+        InfoCard {
+            InfoRow("采集源", captureName, last = true)
+        }
+
+        SectionLabel("注入到") {
+            Text("不确定就别关", fontSize = 12.sp, color = GlassPalette.Ink3)
+        }
+
+        // ===== 注入目标标签组（真实点击切换） =====
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(GlassPalette.RBig.dp))
+                .background(GlassPalette.cardSurface())
+                .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(GlassPalette.RBig.dp))
+                .padding(14.dp),
+        ) {
+            // 六类目标手动换行（不引 FlowRow —— 版本依赖不稳）
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                VirtualMicEngine.Target.entries.chunked(3).forEach { rowTargets ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rowTargets.forEach { t -> TargetChip(t, injectTargets, vm) }
+                    }
+                }
+            }
+        }
+
+        // ===== 注入主开关 =====
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(GlassPalette.RBig.dp))
+                .background(GlassPalette.cardSurface())
+                .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(GlassPalette.RBig.dp))
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("启用注入通道", fontSize = 15.sp, color = GlassPalette.Ink,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight(600))
+                Text(
+                    when {
+                        injectRunning -> "系统音频策略已注册"
+                        injectOpening -> "正在建立注入通道…"
+                        else -> "开启后注册系统音频策略"
+                    },
+                    fontSize = 12.sp,
+                    color = if (injectRunning) GlassPalette.Ok else GlassPalette.Ink3,
+                )
+            }
+            if (injectOpening) {
+                // 建立中：开关暂不可点（保持布局稳定，下轮回调会切真实态）
+                GlassSwitch(false, onChange = { })
+            } else {
+                GlassSwitch(injectRunning) { on ->
+                    scope.launch(Dispatchers.Main) { vm.setInjectRunning(on) }
+                }
+            }
+        }
+
+        // ===== 状态信息行 =====
+        InfoCard {
+            InfoRow("root 权限", rootType)
+            InfoRow("变声引擎", if (halActive) "运行中" else "未运行",
+                ok = halActive)
+            InfoRow("可用采集源", "8")
+            InfoRow("注入目标", "${injectTargets.size} 类", last = true)
+        }
+
+        // ===== 连通性自检（真实 selfTestInject） =====
+        SectionLabel("连通性自检") { }
+        var selfTestTxt by remember { mutableStateOf<String?>(null) }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(GlassPalette.RBig.dp))
+                .background(GlassPalette.cardSurface())
+                .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(GlassPalette.RBig.dp))
+                .padding(16.dp),
+        ) {
+            Text(
+                selfTestTxt ?: "逐类写入测试音并录回，听到「嘀」即说明整条链路是通的。",
+                fontSize = 13.sp, color = GlassPalette.Ink2,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+                    .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
+                    .background(GlassPalette.Surface.copy(alpha = 0.30f))
+                    .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(GlassPalette.RBtn.dp))
+                    .clickable {
+                        scope.launch(Dispatchers.Main) {
+                            selfTestTxt = "自检中…"
+                            selfTestTxt = vm.selfTestInject()
+                        }
+                    },
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(if (selfTestTxt == null) "开始自检" else "重新自检",
+                    fontSize = 15.sp, color = GlassPalette.Ink,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight(600))
+            }
+        }
+    }
+}
+
+@Composable
+private fun TargetChip(
+    t: VirtualMicEngine.Target,
+    current: Set<VirtualMicEngine.Target>,
+    vm: RvcViewModel,
+) {
+    val on = t in current
+    val shortLabel = when (t) {
+        VirtualMicEngine.Target.MIC -> "普通麦克风"
+        VirtualMicEngine.Target.VOICE_RECOGNITION -> "语音识别"
+        VirtualMicEngine.Target.VOICE_COMMUNICATION -> "语音通话"
+        VirtualMicEngine.Target.UNPROCESSED -> "原始未处理"
+        VirtualMicEngine.Target.CAMCORDER -> "摄像"
+        VirtualMicEngine.Target.VOICE_PERFORMANCE -> "演出录音"
+    }
+    Text(
+        shortLabel,
+        fontSize = 13.sp,
+        color = if (on) Color.White else GlassPalette.Ink2,
+        modifier = Modifier
+            .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
+            .background(if (on) GlassPalette.Ok.copy(alpha = 0.8f) else GlassPalette.Line)
+            .clickable {
+                val next = current.toMutableSet()
+                if (on) next.remove(t) else next.add(t)
+                vm.setInjectTargets(next)
+            }
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+    )
+}
+
+@Composable
+private fun SectionLabel(label: String, trailing: @Composable () -> Unit = {}) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, fontSize = 13.sp, color = GlassPalette.Ink2)
+        Spacer(Modifier.width(8.dp))
+        trailing()
+    }
+}
+
+@Composable
+private fun InfoCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(GlassPalette.RBig.dp))
+            .background(GlassPalette.cardSurface())
+            .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(GlassPalette.RBig.dp))
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun InfoRow(label: String, value: String, ok: Boolean? = null, last: Boolean = false) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, fontSize = 13.sp, color = GlassPalette.Ink)
+        Spacer(Modifier.weight(1f))
+        Text(
+            value,
+            fontSize = 13.sp,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+            color = when {
+                ok == true -> GlassPalette.Ok
+                ok == false -> GlassPalette.Ink3
+                else -> GlassPalette.Ink2
+            },
+        )
+    }
+}

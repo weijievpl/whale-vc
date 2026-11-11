@@ -185,6 +185,10 @@ private fun RvcApp() {
     val halActive by appVm.halActive.collectAsState()
     val injectRunning by appVm.injectRunning.collectAsState()
 
+    // 【v0.4.21a / 磨砂玻璃 UI】整套新 UI 开关（A/B 兜底）。
+    // 读一次 prefs 即可（不走 StateFlow：切换需重启 Activity，成本可接受）。
+    val glass = appVm.core.prefs.getBoolean("glass_bus", true)
+
     // Miuix 0.9.3 Overlay 组件(OverlayDialog 等)内部 NavigationBackHandler 需要
     // LocalNavigationEventDispatcherOwner;此处根部提供(手写导航,无 navigation3 宿主)。
     val navOwner = rememberNavigationEventDispatcherOwner(enabled = true, parent = null)
@@ -260,10 +264,11 @@ private fun RvcApp() {
                 label = "tab",
             ) { tab ->
                 when (tab) {
-                    // 【v0.4.20a / 磨砂玻璃 UI】总线页默认走新版 GlassBusScreen。
-                    // prefs "glass_bus"=false 可一键回旧版（用户反馈兜底，
-                    // 不用重新装 APK 切换）。
-                    RvcTab.BUS -> if (appVm.core.prefs.getBoolean("glass_bus", true)) {
+                    // 【v0.4.21a / 磨砂玻璃 UI】五页全部走新版。
+                    // prefs "glass_bus"=false 一键回整套旧版（A/B 兜底，
+                    // 不用重新装 APK）。
+                    // v0.4.21a：模型/机架/声卡/设置四页完成磨砂化。
+                    RvcTab.BUS -> if (glass) {
                         GlassBusScreen(
                             contentPadding = contentPadding,
                             onGoModel = { current = RvcTab.VOICE.ordinal },
@@ -276,15 +281,32 @@ private fun RvcApp() {
                             onGoVoice = { current = RvcTab.VOICE.ordinal },
                         )
                     }
-                    RvcTab.VOICE -> VoiceScreen(contentPadding)
-                    RvcTab.RACK -> RackScreen(contentPadding)
-                    RvcTab.VMIC -> VirtualMicScreen(contentPadding)
-                    RvcTab.SETTINGS -> SettingsScreen(
-                        contentPadding = contentPadding,
-                        onOpenDebug = {
-                            showDebug = true
-                        },
-                    )
+                    RvcTab.VOICE -> if (glass) {
+                        GlassModelScreen(contentPadding = contentPadding)
+                    } else {
+                        VoiceScreen(contentPadding)
+                    }
+                    RvcTab.RACK -> if (glass) {
+                        GlassRackScreen(contentPadding = contentPadding)
+                    } else {
+                        RackScreen(contentPadding)
+                    }
+                    RvcTab.VMIC -> if (glass) {
+                        GlassVmicScreen(contentPadding = contentPadding)
+                    } else {
+                        VirtualMicScreen(contentPadding)
+                    }
+                    RvcTab.SETTINGS -> if (glass) {
+                        GlassSettingsScreen(
+                            contentPadding = contentPadding,
+                            onOpenDebug = { showDebug = true },
+                        )
+                    } else {
+                        SettingsScreen(
+                            contentPadding = contentPadding,
+                            onOpenDebug = { showDebug = true },
+                        )
+                    }
                 }
             }
         }
