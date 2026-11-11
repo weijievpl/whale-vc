@@ -1398,6 +1398,14 @@ def l35_lifecycle():
     else:
         ok("减弱动效通过 ViewModel StateFlow 实时生效")
 
+    # 原型壳替代旧 BusScreen 后仍必须接起全局真实状态源；否则 UI 虽能编译，
+    # 但 root/吞吐/RMS 永远停在初始值，属于“假真实数据”。
+    if "vm.refreshGuard()" not in shell_ui or "vm.startInjectStats()" not in shell_ui or \
+            "vm.stopInjectStats()" not in shell_ui:
+        fails.append("GlassAppShell: 未托管 root 守卫与实时统计生命周期")
+    else:
+        ok("原生壳托管 root 守卫与实时统计生命周期")
+
     # 等价性 + 长跑内存：真实执行，不是查字符串
     for name in ("_sine_window_equiv_test.py", "_f50_window_equiv_test.py",
                  "_longrun_bounded_mem_test.py"):

@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -76,6 +78,17 @@ fun GlassAppShell(
     if (showDebug) {
         DebugScreen(onClose = onCloseDebug)
         return
+    }
+
+    // 旧总线页在进入时负责启动这些真实状态源；改成原型自己的 app/page/tabs
+    // 外壳后必须把职责上移，否则五页会显示“检测中”及永不刷新的吞吐/RMS。
+    // Shell 生命周期覆盖五个 tab，切页不重启循环，销毁时才取消，避免泄漏。
+    LaunchedEffect(Unit) {
+        vm.refreshGuard()
+        vm.startInjectStats()
+    }
+    DisposableEffect(vm) {
+        onDispose { vm.stopInjectStats() }
     }
 
     var current by remember { mutableIntStateOf(0) }
