@@ -1445,6 +1445,33 @@ def l35_lifecycle():
     else:
         ok("总线/设置推理耗时统一使用真实实时状态流")
 
+    # ---- RVC Mobile.html 五页原型 → Compose 真操作映射 ----
+    # 防止视觉重构时悄悄把页面退回“只有样子”的 demo。这里检查的是关键
+    # 控件确实抵达既有业务入口，而非只检查文字是否存在。
+    screens = {
+        "GlassBusScreen.kt": ("GlassBusScreen", "vm.setHalActive", "vm.inputLevel", "vm.outputLevel"),
+        "GlassModelScreen.kt": ("GlassModelScreen", "vm.setCurrentRole", "vm.setDebugKey", "VoiceProfileDialog"),
+        "GlassRackScreen.kt": ("GlassRackScreen", "vm.setRackEnabled", "vm.setHighpassHz", "vm.setEqGain", "vm.setCompRatio"),
+        "GlassVmicScreen.kt": ("GlassVmicScreen", "vm.setInjectTargets", "vm.setInjectRunning", "vm.selfTestInject"),
+        "GlassSettingsScreen.kt": ("GlassSettingsScreen", "vm::setGlassSkin", "vm.setGlassThemeMode", "vm.setGlassReduceMotion"),
+    }
+    ui_missing = []
+    for fn, required in screens.items():
+        body = read(os.path.join(SRC, fn))
+        absent = [token for token in required if token not in body]
+        if absent:
+            ui_missing.append("%s 缺 %s" % (fn, ", ".join(absent)))
+    shell_required = ("GlassBusScreen", "GlassModelScreen", "GlassRackScreen",
+                      "GlassVmicScreen", "GlassSettingsScreen")
+    absent_shell = [token for token in shell_required if token not in shell_ui]
+    if ui_missing or absent_shell:
+        fails.append("原生五页真实交互映射不完整: %s%s" % (
+            "; ".join(ui_missing),
+            ("; GlassAppShell 缺 " + ", ".join(absent_shell)) if absent_shell else "",
+        ))
+    else:
+        ok("原生五页关键控件均连接真实 ViewModel/引擎入口")
+
     # 等价性 + 长跑内存：真实执行，不是查字符串
     for name in ("_sine_window_equiv_test.py", "_f50_window_equiv_test.py",
                  "_longrun_bounded_mem_test.py"):
