@@ -195,11 +195,11 @@ fun GlassModelScreen(
                     CameraBadge(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(10.dp)
-                            .clickable {
-                                avatarTargetId = r.modelId
-                                avatarPicker.launch(arrayOf("image/png", "image/jpeg", "image/webp"))
-                            },
+                            .padding(10.dp),
+                        onClick = {
+                            avatarTargetId = r.modelId
+                            avatarPicker.launch(arrayOf("image/png", "image/jpeg", "image/webp"))
+                        },
                     )
                     androidx.compose.animation.AnimatedVisibility(
                         visible = act,
@@ -523,12 +523,29 @@ private fun HtmlRange(
 }
 
 @Composable
-private fun CameraBadge(modifier: Modifier = Modifier) {
+private fun CameraBadge(
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val reduceMotion = LocalGlassReduceMotion.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    // `.cam` 是模型图片入口，不应只是一枚静态图标；轻微缩放让用户知道点中
+    // 的是独立按钮，同时不干扰整张模型卡的选中/居中手势。
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) .92f else 1f,
+        animationSpec = if (reduceMotion) snap() else tween(
+            220, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.5f, .5f, 1f),
+        ),
+        label = "model-camera-press",
+    )
     Canvas(
         modifier = modifier
             .size(34.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(androidx.compose.foundation.shape.CircleShape)
-            .background(Color.Black.copy(alpha = .40f)),
+            .background(Color.Black.copy(alpha = .40f))
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
     ) {
         val stroke = Stroke(1.7.dp.toPx())
         val w = size.width
