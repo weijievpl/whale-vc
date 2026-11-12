@@ -1,6 +1,7 @@
 package com.rvc.app
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -8,6 +9,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -37,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.unit.IntOffset
@@ -162,20 +165,24 @@ fun GlassAppShell(
             label = "glass-page",
             modifier = Modifier.fillMaxSize(),
         ) { index ->
-            when (tabs[index]) {
-                GlassTab.BUS -> GlassBusScreen(
-                    contentPadding = pagePadding,
-                    onGoModel = { current = GlassTab.MODEL.ordinal },
-                    vm = vm,
-                )
-                GlassTab.MODEL -> GlassModelScreen(contentPadding = pagePadding, vm = vm)
-                GlassTab.RACK -> GlassRackScreen(contentPadding = pagePadding, vm = vm)
-                GlassTab.VMIC -> GlassVmicScreen(contentPadding = pagePadding, vm = vm)
-                GlassTab.SETTINGS -> GlassSettingsScreen(
-                    contentPadding = pagePadding,
-                    onOpenDebug = onOpenDebug,
-                    vm = vm,
-                )
+            // 网页的每页 children 有 45ms 错峰 rise。这里把整页视作稳定路由
+            // 单元，避免真实 RMS/吞吐刷新时让单个控件反复播放入场。
+            GlassPageRise(index, reduceMotion) {
+                when (tabs[index]) {
+                    GlassTab.BUS -> GlassBusScreen(
+                        contentPadding = pagePadding,
+                        onGoModel = { current = GlassTab.MODEL.ordinal },
+                        vm = vm,
+                    )
+                    GlassTab.MODEL -> GlassModelScreen(contentPadding = pagePadding, vm = vm)
+                    GlassTab.RACK -> GlassRackScreen(contentPadding = pagePadding, vm = vm)
+                    GlassTab.VMIC -> GlassVmicScreen(contentPadding = pagePadding, vm = vm)
+                    GlassTab.SETTINGS -> GlassSettingsScreen(
+                        contentPadding = pagePadding,
+                        onOpenDebug = onOpenDebug,
+                        vm = vm,
+                    )
+                }
             }
         }
 
@@ -191,6 +198,22 @@ fun GlassAppShell(
 }
 }
 
+@Composable
+private fun GlassPageRise(route: Int, reduceMotion: Boolean, content: @Composable () -> Unit) {
+    AnimatedVisibility(
+        visible = true,
+        enter = fadeIn(tween(if (reduceMotion) 1 else 250, delayMillis = if (reduceMotion) 0 else route * 18)) +
+            slideInVertically(
+                animationSpec = tween(
+                    if (reduceMotion) 1 else 500,
+                    delayMillis = if (reduceMotion) 0 else route * 18,
+                    easing = CubicBezierEasing(.2f, .8f, .2f, 1f),
+                ),
+                initialOffsetY = { 10 },
+            ),
+        label = "page-rise-$route",
+    ) { content() }
+}
 
 @Composable
 private fun GlassBottomTabs(
@@ -238,6 +261,14 @@ private fun GlassBottomTabs(
         Row(modifier = Modifier.fillMaxSize()) {
             tabs.forEachIndexed { index, tab ->
                 val on = index == selected
+                val iconScale by androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = if (on) 1.1f else 1f,
+                    animationSpec = tween(
+                        if (LocalGlassReduceMotion.current) 1 else 450,
+                        easing = CubicBezierEasing(.3f, 1.8f, .5f, 1f),
+                    ),
+                    label = "tab-icon-$index",
+                )
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -253,7 +284,10 @@ private fun GlassBottomTabs(
                             painter = rememberVectorPainter(tab.icon),
                             contentDescription = tab.label,
                             tint = if (on) GlassPalette.Aurora().c1 else GlassPalette.Ink3,
-                            modifier = Modifier.width(if (on) 24.dp else 22.dp).height(if (on) 24.dp else 22.dp),
+                            modifier = Modifier
+                                .width(22.dp)
+                                .height(22.dp)
+                                .graphicsLayer { scaleX = iconScale; scaleY = iconScale },
                         )
                         Spacer(Modifier.height(3.dp))
                         Text(

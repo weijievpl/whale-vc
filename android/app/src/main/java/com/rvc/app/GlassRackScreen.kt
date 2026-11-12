@@ -1,6 +1,9 @@
 package com.rvc.app
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -26,6 +30,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -88,13 +98,13 @@ fun GlassRackScreen(
         }
 
         // ===== pills 链路 =====
-        Row(
+        androidx.compose.foundation.layout.FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .glassMaterialCard()
                 .padding(horizontal = 12.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             GlassPill("输入", true)
             ChainArrow()
@@ -109,35 +119,47 @@ fun GlassRackScreen(
             GlassPill("输出", rackEnabled)
         }
 
-        // ===== 模块展开卡（仅 rackEnabled 时可交互） =====
-        GlassModuleCard("高通滤波", "去低频轰隆声", hpOn,
-            enabled = rackEnabled, onToggle = { vm.setHighpassOn(it) }) {
-            RackSlider("切频", hpHz, 20f, 300f, 5f, unit = " Hz", dec = 0,
-                onWrite = { vm.setHighpassHz(it) })
-        }
-        GlassModuleCard("噪声门", "安静时自动静音", gateOn,
-            enabled = rackEnabled, onToggle = { vm.setGateOn(it) }) {
-            RackSlider("门限", gateTh, -60f, 0f, 1f, unit = " dB", dec = 0,
-                onWrite = { vm.setGateThresholdDb(it) })
-        }
-        GlassModuleCard("均衡器", "五段音色修饰", eqOn,
-            enabled = rackEnabled, onToggle = { vm.setEqOn(it) }) {
-            val gains by vm.eqGains.collectAsState()
-            val labels = listOf("低频", "中低", "中频", "中高", "高频")
-            labels.forEachIndexed { i, label ->
-                RackSlider(label, gains.getOrElse(i) { 0f }, -12f, 12f, 0.5f,
-                    unit = " dB", dec = 1, showPlus = true,
-                    onWrite = { vm.setEqGain(i, it) })
+        // 网页 #mods 是一个连续机架容器，不是四张散卡。总机架旁路时仍保留
+        // 当前已展开参数，只降透明度并禁止修改，方便用户做 A/B 对比。
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .glassMaterialCard()
+                .animateContentSize()
+                .then(if (rackEnabled) Modifier else Modifier.graphicsLayer { alpha = .35f }),
+        ) {
+            GlassModuleSection("高通滤波", "去低频轰隆声", hpOn,
+                enabled = rackEnabled, onToggle = { vm.setHighpassOn(it) }) {
+                RackSlider("切频", hpHz, 20f, 300f, 5f, unit = " Hz", dec = 0,
+                    onWrite = { vm.setHighpassHz(it) })
             }
-        }
-        GlassModuleCard("压缩器", "小声放大、大声压平", compOn,
-            enabled = rackEnabled, onToggle = { vm.setCompOn(it) }) {
-            RackSlider("门限", compTh, -60f, 0f, 1f, unit = " dB", dec = 0,
-                onWrite = { vm.setCompThresholdDb(it) })
-            RackSlider("压缩比", compRatio, 1f, 10f, 0.5f, unit = ":1", dec = 1,
-                onWrite = { vm.setCompRatio(it) })
-            RackSlider("补偿", compMakeup, 0f, 12f, 0.5f, unit = " dB", dec = 1, showPlus = true,
-                onWrite = { vm.setCompMakeupDb(it) })
+            RackDivider()
+            GlassModuleSection("噪声门", "安静时自动静音", gateOn,
+                enabled = rackEnabled, onToggle = { vm.setGateOn(it) }) {
+                RackSlider("门限", gateTh, -60f, 0f, 1f, unit = " dB", dec = 0,
+                    onWrite = { vm.setGateThresholdDb(it) })
+            }
+            RackDivider()
+            GlassModuleSection("均衡器", "五段音色修饰", eqOn,
+                enabled = rackEnabled, onToggle = { vm.setEqOn(it) }) {
+                val gains by vm.eqGains.collectAsState()
+                val labels = listOf("低频", "中低", "中频", "中高", "高频")
+                labels.forEachIndexed { i, label ->
+                    RackSlider(label, gains.getOrElse(i) { 0f }, -12f, 12f, 0.5f,
+                        unit = " dB", dec = 1, showPlus = true,
+                        onWrite = { vm.setEqGain(i, it) })
+                }
+            }
+            RackDivider()
+            GlassModuleSection("压缩器", "小声放大、大声压平", compOn,
+                enabled = rackEnabled, onToggle = { vm.setCompOn(it) }) {
+                RackSlider("门限", compTh, -60f, 0f, 1f, unit = " dB", dec = 0,
+                    onWrite = { vm.setCompThresholdDb(it) })
+                RackSlider("压缩比", compRatio, 1f, 10f, 0.5f, unit = ":1", dec = 1,
+                    onWrite = { vm.setCompRatio(it) })
+                RackSlider("补偿", compMakeup, 0f, 12f, 0.5f, unit = " dB", dec = 1, showPlus = true,
+                    onWrite = { vm.setCompMakeupDb(it) })
+            }
         }
     }
 }
@@ -152,24 +174,37 @@ fun GlassSwitch(
     Box(
         modifier = Modifier
             .width(48.dp)
-            .height(28.dp)
-            .clip(RoundedCornerShape(99.dp))
-            .background(
-                // 原型 .sw.on 使用 --acc，不是成功绿；开关应随当前模型主题色变化。
-                (if (on) GlassPalette.Aurora().c1 else GlassPalette.LineStrong)
-                    .copy(alpha = if (enabled) 1f else 0.45f)
-            )
-            .clickable(enabled = enabled) { onChange(!on) }
-            .padding(3.dp),
-        contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
+            .height(48.dp)
+            .semantics {
+                role = Role.Switch
+                stateDescription = if (on) "已开启" else "已关闭"
+            }
+            .clickable(enabled = enabled) { onChange(!on) },
+        contentAlignment = Alignment.Center,
     ) {
         Box(
             Modifier
-                .width(22.dp)
-                .height(22.dp)
-                .clip(androidx.compose.foundation.shape.CircleShape)
-                .background(Color.White),
-        )
+                .width(48.dp)
+                .height(28.dp)
+                .clip(RoundedCornerShape(99.dp))
+                .background((if (on) GlassPalette.Aurora().c1 else GlassPalette.LineStrong)
+                    .copy(alpha = if (enabled) 1f else .45f)),
+        ) {
+            val x by animateDpAsState(
+                targetValue = if (on) 23.dp else 3.dp,
+                animationSpec = tween(450, easing = CubicBezierEasing(.3f, 1.5f, .5f, 1f)),
+                label = "switch-thumb",
+            )
+            Box(
+                Modifier
+                    .offset(x = x, y = 3.dp)
+                    .width(22.dp)
+                    .height(22.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .shadow(2.dp, androidx.compose.foundation.shape.CircleShape)
+                    .background(Color.White),
+            )
+        }
     }
 }
 
@@ -194,17 +229,14 @@ private fun ChainArrow() {
 
 /** 原型 .mod 展开卡：标题 + 开关 + 展开内容（开才显示滑块） */
 @Composable
-private fun GlassModuleCard(
+private fun GlassModuleSection(
     title: String, sub: String, on: Boolean,
     enabled: Boolean = true,
     onToggle: (Boolean) -> Unit,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .glassMaterialCard()
-            .animateContentSize(),
+        modifier = Modifier.fillMaxWidth().animateContentSize(),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -217,11 +249,14 @@ private fun GlassModuleCard(
             }
             GlassSwitch(on = on, enabled = enabled, onChange = onToggle)
         }
-        if (on && enabled) {
+        if (on) {
             Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp), content = content)
         }
     }
 }
+
+@Composable
+private fun RackDivider() = Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.Line))
 
 @Composable
 private fun RackSlider(
