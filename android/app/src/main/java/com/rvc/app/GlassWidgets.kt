@@ -447,6 +447,32 @@ fun StatusTile(label: String, value: String, on: Boolean) {
 /** 流程图节点（原型 .flow：采集→机架→变声→注入） */
 @Composable
 fun FlowNode(icon: String, label: String, sub: String, active: Boolean) {
+    val reduceMotion = LocalGlassReduceMotion.current
+    // 网页 `.ic` 对图标、边框和底材统一使用 .5s transition；总线真实运行态
+    // 变化时四个节点应像同一条链路被唤醒，而不是逐个硬跳。
+    val nodeBorder by animateColorAsState(
+        targetValue = if (active) accent() else GlassPalette.cardBorder,
+        animationSpec = if (reduceMotion) snap() else tween(500),
+        label = "flow-node-border-$label",
+    )
+    val nodeBackground by animateColorAsState(
+        targetValue = if (active) {
+            androidx.compose.ui.graphics.lerp(
+                GlassPalette.Surface,
+                GlassPalette.Aurora().c1,
+                .13f,
+            )
+        } else {
+            GlassPalette.SurfaceAlt.copy(alpha = .8f)
+        },
+        animationSpec = if (reduceMotion) snap() else tween(500),
+        label = "flow-node-background-$label",
+    )
+    val nodeIconColor by animateColorAsState(
+        targetValue = if (active) accent() else GlassPalette.Ink2,
+        animationSpec = if (reduceMotion) snap() else tween(500),
+        label = "flow-node-icon-$label",
+    )
     androidx.compose.foundation.layout.Column(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -454,12 +480,12 @@ fun FlowNode(icon: String, label: String, sub: String, active: Boolean) {
             modifier = Modifier
                 .width(44.dp).height(44.dp)
                 .clip(RoundedCornerShape(GlassPalette.RIc.dp))
-                .background(GlassPalette.SurfaceAlt.copy(alpha = 0.8f))
-                .border(1.dp, if (active) accent() else GlassPalette.cardBorder,
+                .background(nodeBackground)
+                .border(1.dp, nodeBorder,
                     RoundedCornerShape(GlassPalette.RIc.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            FlowGlyph(icon, if (active) accent() else GlassPalette.Ink2)
+            FlowGlyph(icon, nodeIconColor)
         }
         Spacer(Modifier.height(4.dp))
         Text(label, fontSize = 13.sp, color = GlassPalette.Ink)
