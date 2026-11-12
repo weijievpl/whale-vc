@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +34,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -193,6 +196,11 @@ fun GlassBusScreen(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                BusActionGlyph(
+                    running = running,
+                    color = if (running) Color.White else GlassPalette.Bg,
+                )
+                Spacer(Modifier.width(10.dp))
                 Text(
                     if (running) "停止变声" else "启动变声",
                     fontSize = 17.sp,
@@ -268,6 +276,29 @@ fun GlassBusScreen(
 }
 
 private fun formatSigned(value: Int): String = if (value > 0) "+$value" else value.toString()
+
+/** 原型 #i-play / #i-stop：按钮状态由真实 halActive 决定，图标不承担控制逻辑。 */
+@Composable
+private fun BusActionGlyph(running: Boolean, color: Color) {
+    Canvas(Modifier.width(22.dp).height(22.dp)) {
+        if (running) {
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(size.width * .25f, size.height * .25f),
+                size = androidx.compose.ui.geometry.Size(size.width * .50f, size.height * .50f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
+            )
+        } else {
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(size.width * .30f, size.height * .18f)
+                lineTo(size.width * .78f, size.height * .50f)
+                lineTo(size.width * .30f, size.height * .82f)
+                close()
+            }
+            drawPath(path, color)
+        }
+    }
+}
 
 /** 原型 `.m`：标签/数值同行，4dp 电平条占下一整行。 */
 @Composable
