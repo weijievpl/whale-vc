@@ -86,11 +86,12 @@ fun GlassSettingsScreen(
             .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 20.dp, start = 2.dp, end = 2.dp, bottom = 4.dp)) {
+        GlassEntrance(0) { Row(modifier = Modifier.fillMaxWidth().padding(top = 20.dp, start = 2.dp, end = 2.dp, bottom = 4.dp)) {
             Text("设置", fontSize = 30.sp, color = GlassPalette.Ink,
                 fontWeight = androidx.compose.ui.text.font.FontWeight(600))
-        }
+        } }
 
+        GlassEntrance(1) { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionLabel2("端到端延迟")
 
         // ===== 延迟分解卡（原型 .lat 三色条） =====
@@ -130,8 +131,10 @@ fun GlassSettingsScreen(
             LatencyInfoRow("步进", "0.54 s", GlassPalette.Ink3)
             LatencyInfoRow("推理", if (lastBlockMs > 0) "${lastBlockMs} ms" else "—", GlassPalette.Aurora().c1, last = true)
         }
+        } }
 
         // ===== 界面材质（网页原型 .sk 四张卡；真实保存偏好） =====
+        GlassEntrance(2) { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionLabel2("界面材质")
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // 移除液态后不再留下第二行半张空卡，三种材质并排，减少页面纵向体积。
@@ -141,7 +144,9 @@ fun GlassSettingsScreen(
                 SkinCard("clay", "哑光软质", "无模糊 · 最省电", skin, vm::setGlassSkin)
             }
         }
+        } }
 
+        GlassEntrance(3) { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionLabel2("外观")
 
         // ===== 深浅色：真实写 prefs，Activity 重建后由主题读取 =====
@@ -153,6 +158,7 @@ fun GlassSettingsScreen(
             HtmlSegmentedTheme(themeMode = themeMode, reduceMotion = motionOff) { mode ->
                 vm.setGlassThemeMode(mode)
             }
+        }
         }
 
         Row(
@@ -170,8 +176,9 @@ fun GlassSettingsScreen(
             GlassSwitch(motionOff) {
                 vm.setGlassReduceMotion(it)
             }
-        }
+        } }
 
+        GlassEntrance(4) { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionLabel2("设备")
 
         Column(
@@ -187,7 +194,9 @@ fun GlassSettingsScreen(
                 onClick = {
                     taps++
                     if (taps >= 5) { taps = 0; onOpenDebug() }
-                })        }
+                })
+        }
+        } }
     }
 }
 
