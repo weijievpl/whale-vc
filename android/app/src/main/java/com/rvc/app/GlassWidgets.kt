@@ -221,9 +221,16 @@ fun Modifier.glassMaterialCard(
 fun Modifier.glassTabsMaterial(): Modifier = when (GlassPalette.skin) {
     "frost" -> background(GlassPalette.Bg.copy(alpha = GlassPalette.TabsAlpha))
         .border(1.dp, GlassPalette.Line, RoundedCornerShape(0.dp))
-    "clay" -> shadow(8.dp, RoundedCornerShape(0.dp), ambientColor = GlassPalette.ClayShadow.copy(alpha = .62f), spotColor = GlassPalette.ClayShadow)
+    // 原型 clay tabs 是脱离屏幕边缘的 34dp 软质胶囊。此前外层先 clip 再画
+    // 直角 shadow，阴影会被切掉，且边缘仍显得像普通底栏。
+    "clay" -> shadow(
+        8.dp,
+        RoundedCornerShape(34.dp),
+        ambientColor = GlassPalette.ClayShadow.copy(alpha = .62f),
+        spotColor = GlassPalette.ClayShadow,
+    ).clip(RoundedCornerShape(34.dp))
         .background(GlassPalette.Bg)
-        .border(1.dp, GlassPalette.Line, RoundedCornerShape(0.dp))
+        .border(1.dp, GlassPalette.Line, RoundedCornerShape(34.dp))
     else -> background(GlassPalette.Bg.copy(alpha = .92f))
         .border(1.dp, GlassPalette.Line, RoundedCornerShape(0.dp))
 }

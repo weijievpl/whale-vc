@@ -265,7 +265,6 @@ private fun GlassBottomTabs(
                 if (clay) Modifier
                     .padding(horizontal = 14.dp, vertical = 12.dp)
                     .height(68.dp)
-                    .clip(RoundedCornerShape(34.dp))
                 else Modifier.height(66.dp),
             )
             .glassTabsMaterial(),
