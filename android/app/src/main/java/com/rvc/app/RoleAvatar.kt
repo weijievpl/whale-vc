@@ -42,8 +42,8 @@ import java.io.File
  * 这样"贴图"的操作对用户来说就是：把图丢进 /sdcard/models/胡桃/ 即可。
  */
 object RoleAvatar {
-    private val EXTS = listOf("png", "jpg", "jpeg", "webp")
-    private val PREFER = listOf("avatar", "cover", "icon", "portrait")
+    val EXTS = listOf("png", "jpg", "jpeg", "webp")
+    val PREFER = listOf("avatar", "cover", "icon", "portrait")
 
     /** 在模型目录里找头像文件；找不到返回 null。 */
     fun find(dir: File?): File? {

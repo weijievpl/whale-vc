@@ -51,6 +51,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
@@ -76,6 +78,7 @@ fun GlassModelScreen(
     val roles by vm.roles.collectAsState()
     val reduceMotion = LocalGlassReduceMotion.current
     val currentRoleId by vm.currentRoleId.collectAsState()
+    val avatarRevision by vm.avatarRevision.collectAsState()
     val listState = rememberLazyListState()
     var selIdx by remember { mutableIntStateOf(
         roles.indexOfFirst { it.modelId == currentRoleId }.takeIf { it >= 0 } ?: 0) }
@@ -95,6 +98,12 @@ fun GlassModelScreen(
     var idxVal by remember { mutableFloatStateOf(vm.paramsIdx()) }
     var protVal by remember { mutableFloatStateOf(vm.paramsProt()) }
     var showProfile by remember { mutableStateOf(false) }
+    var avatarTargetId by remember { mutableStateOf<String?>(null) }
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val target = avatarTargetId
+        if (uri != null && target != null) vm.importRoleAvatar(target, uri)
+        avatarTargetId = null
+    }
     // 原型 p0 基线（恢复预设用）
     val keyBase = remember { keyVal }
     val rmsBase = remember { rmsVal }
@@ -167,14 +176,17 @@ fun GlassModelScreen(
                             scopeModel.launch { listState.animateScrollToItem(i) }
                         },
                 ) {
-                    ModelCardArt(r, act)
-                    // HTML `.cam`：34dp 深色半透明圆形相机浮钮。这里保留为
-                    // 视觉标识，真实头像修改仍由现有模型管理入口负责，避免 UI
-                    // 复刻引入一个没有落盘路径的假点击。
+                    ModelCardArt(r, act, avatarRevision)
+                    // HTML `.cam` 是给模型设置图片的入口：选择一张图片后写到
+                    // 该角色目录 avatar.*，再由 RoleAvatar 的已有加载链路显示。
                     CameraBadge(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(10.dp),
+                            .padding(10.dp)
+                            .clickable {
+                                avatarTargetId = r.modelId
+                                avatarPicker.launch(arrayOf("image/png", "image/jpeg", "image/webp"))
+                            },
                     )
                     androidx.compose.animation.AnimatedVisibility(
                         visible = act,
@@ -457,8 +469,8 @@ private fun snapToStep(value: Float, min: Float, max: Float, step: Float): Float
 
 /** HTML `.av.fill`：优先真实角色头像，缺失时才使用网页同款 generated gradient。 */
 @Composable
-private fun ModelCardArt(role: RoleInfo, active: Boolean) {
-    val avatar = remember(role.dir.absolutePath) {
+private fun ModelCardArt(role: RoleInfo, active: Boolean, avatarRevision: Long) {
+    val avatar = remember(role.dir.absolutePath, avatarRevision) {
         RoleAvatar.find(role.dir)?.let { file ->
             runCatching { android.graphics.BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
         }

@@ -65,6 +65,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val _roles = MutableStateFlow<List<RoleInfo>>(emptyList())
     val roles: StateFlow<List<RoleInfo>> = _roles.asStateFlow()
 
+    private val _avatarRevision = MutableStateFlow(0L)
+    val avatarRevision: StateFlow<Long> = _avatarRevision.asStateFlow()
+
     private val _currentRoleId = MutableStateFlow<String?>(null)
     val currentRoleId: StateFlow<String?> = _currentRoleId.asStateFlow()
 
@@ -163,6 +166,24 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val ok = RoleManager.renameRole(core.filesDir, modelId, newName)
         if (ok) refreshRoles()
         return ok
+    }
+
+    /** 模型页相机入口：SAF 图片落为角色目录 avatar.*，再通知轮播刷新缩略图。 */
+    fun importRoleAvatar(modelId: String, uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                RoleManager.importAvatar(getApplication(), uri, core.filesDir, modelId)
+            }.onSuccess { name ->
+                withContext(Dispatchers.Main) {
+                    _avatarRevision.value++
+                    _notice.value = "头像已更新：$name"
+                }
+            }.onFailure { error ->
+                withContext(Dispatchers.Main) {
+                    _notice.value = "头像导入失败：${error.message ?: "未知错误"}"
+                }
+            }
+        }
     }
 
     // ---------------- 一次性提示(跨页全局,如首页/模型包共用) ----------------

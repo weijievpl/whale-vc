@@ -6,6 +6,7 @@ import android.net.Uri
 import android.util.Log
 import org.json.JSONObject
 import java.io.File
+import android.webkit.MimeTypeMap
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
@@ -244,6 +245,39 @@ object RoleManager {
         } catch (e: Exception) {
             Log.w(TAG, "rename role failed: $modelId", e)
             false
+        }
+    }
+
+    /**
+     * 把 SAF 选中的图片作为角色卡头像落到该角色的私有目录。
+     * 玻璃模型页的相机不是装饰：写入 avatar.* 后，RoleAvatar 的既有优先级会
+     * 立即使用它，且不会让用户手工找 Android 私有路径。
+     */
+    fun importAvatar(context: Context, uri: Uri, filesDir: File, modelId: String): String {
+        val root = rolesDir(filesDir).canonicalFile
+        val dir = File(root, modelId).canonicalFile
+        require(dir.path.startsWith(root.path + File.separator) && File(dir, "manifest.json").isFile) {
+            "目标角色不存在"
+        }
+        val mime = context.contentResolver.getType(uri).orEmpty()
+        require(mime.startsWith("image/")) { "请选择图片文件" }
+        val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+            ?.lowercase()
+            ?.takeIf { it in setOf("png", "jpg", "jpeg", "webp") } ?: "png"
+        val temp = File(dir, ".avatar-import-${System.nanoTime()}.$ext")
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                temp.outputStream().use { output -> input.copyTo(output) }
+            } ?: error("无法读取所选图片")
+            require(temp.length() > 0L) { "所选图片为空" }
+            RoleAvatar.PREFER.forEach { base ->
+                RoleAvatar.EXTS.forEach { old -> File(dir, "$base.$old").delete() }
+            }
+            val target = File(dir, "avatar.$ext")
+            require(temp.renameTo(target)) { "保存头像失败" }
+            return target.name
+        } finally {
+            temp.delete()
         }
     }
 
