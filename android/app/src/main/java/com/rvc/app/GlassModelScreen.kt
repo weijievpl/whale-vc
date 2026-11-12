@@ -35,6 +35,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -124,9 +127,13 @@ fun GlassModelScreen(
         // LazyRow 的 item 横轴约束是无限的，不能在其 item 内调用
         // fillMaxWidth(0.78f)。先在受限父容器计算网页 `.mc { width:78% }`
         // 对应的明确 dp 宽度，避免特定 Compose 版本在量测时闪退。
-        // 原型 4:5 + max-height:330；小屏上此前固定 330dp 会压迫下方内容。
+        // 原型 `.mc` 是 4:5 且 max-height:330。此前外层固定 318dp 后让
+        // 卡片 fillMaxHeight，实际被拉成近似正方形，是模型页“不像网页”的主因。
+        // 先按 78% 计算宽度，再按 max-height 反推最大 264dp 宽，始终保留 4:5。
         BoxWithConstraints(Modifier.fillMaxWidth().height(318.dp)) {
-            val cardWidth = maxWidth * 0.78f
+            val baseCardWidth = maxWidth * 0.78f
+            val cardWidth = minOf(baseCardWidth, 264.dp)
+            val cardHeight = cardWidth * 1.25f
             LazyRow(
                 state = listState,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -148,7 +155,7 @@ fun GlassModelScreen(
                 Box(
                     modifier = Modifier
                         .width(cardWidth)
-                        .fillMaxHeight()
+                        .height(cardHeight)
                         .graphicsLayer { scaleX = scale; scaleY = scale; alpha = opacity }
                         .clip(RoundedCornerShape(26.dp))
                         .background(GlassPalette.SurfaceAlt)
@@ -167,7 +174,15 @@ fun GlassModelScreen(
                             .align(Alignment.TopEnd)
                             .padding(10.dp),
                     )
-                    if (act) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = act,
+                        enter = fadeIn(tween(if (reduceMotion) 1 else 180)) + scaleIn(
+                            initialScale = .8f,
+                            animationSpec = if (reduceMotion) snap() else tween(
+                                400, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.5f, .5f, 1f),
+                            ),
+                        ),
+                    ) {
                         Text(
                             "使用中", fontSize = 12.sp,
                             color = androidx.compose.ui.graphics.Color.White,

@@ -1374,8 +1374,15 @@ def l35_lifecycle():
     #   ① LazyRow item 横轴无限约束 + fillMaxWidth(fraction) 会真机崩溃；
     #   ② “恢复预设”只改 UI 局部状态，底层引擎参数未恢复。
     model_ui = read(os.path.join(SRC, "GlassModelScreen.kt"))
-    if "val cardWidth = maxWidth * 0.78f" not in model_ui or \
-            ".width(cardWidth)" not in model_ui:
+    # 网页 `.mc` 同时有 78% 宽、4:5 和 max-height:330 三个约束；窄屏可直接
+    # 用 cardWidth，宽屏会由 cardHeight 回推 bounded 宽度。两种显式受限写法
+    # 都是有效复刻，不能再因只接受旧变量名把正确的 4:5 修复挡在 Gate 外。
+    has_legacy_width = "val cardWidth = maxWidth * 0.78f" in model_ui and \
+        ".width(cardWidth)" in model_ui
+    has_bounded_width = "val baseCardWidth = maxWidth * 0.78f" in model_ui and \
+        "val cardWidth = minOf(baseCardWidth, 264.dp)" in model_ui and \
+        ".width(cardWidth)" in model_ui
+    if not (has_legacy_width or has_bounded_width):
         fails.append("GlassModelScreen: 轮播卡未在受限父容器计算明确 78% 宽度")
     elif ".fillMaxWidth(0.78f)" in model_ui:
         fails.append("GlassModelScreen: LazyRow 内仍存在 fillMaxWidth(0.78f) 无限约束风险")
