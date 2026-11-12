@@ -299,6 +299,8 @@ private fun RowScope.SkinCard(
     onPick: (String) -> Unit,
 ) {
     val on = id == selected
+    val clay = GlassPalette.skin == "clay"
+    val cardShape = RoundedCornerShape(16.dp)
     val interaction = remember(id) { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -321,13 +323,31 @@ private fun RowScope.SkinCard(
         animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(300),
         label = "skin-card-border-$id",
     )
+    val selectedRing by animateColorAsState(
+        targetValue = if (on) GlassPalette.Aurora().c1.copy(alpha = .72f) else Color.Transparent,
+        animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(300),
+        label = "skin-card-ring-$id",
+    )
     Column(
         modifier = Modifier
             .weight(1f)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(16.dp))
+            // 网页切到 clay 后 `.sk button` 也属于浮起软质实体；此前选择
+            // 卡仍是普通平面描边，预览卡与实际选中的暖棕界面割裂。
+            .then(
+                if (clay) Modifier.shadow(
+                    6.dp,
+                    cardShape,
+                    ambientColor = GlassPalette.ClayShadow.copy(alpha = .45f),
+                    spotColor = GlassPalette.ClayShadow.copy(alpha = .62f),
+                ) else Modifier,
+            )
+            .clip(cardShape)
             .background(cardBackground)
-            .border(1.dp, cardBorder, RoundedCornerShape(16.dp))
+            .border(1.dp, cardBorder, cardShape)
+            // `.sk button.on` 还有一层 inset accent ring；不要只靠改边框色，
+            // 否则暖棕实体卡在选中时缺少网页那种贴合感。
+            .border(1.dp, selectedRing, cardShape)
             .clickable(interactionSource = interaction, indication = null) {
                 onPick(id)
             }
