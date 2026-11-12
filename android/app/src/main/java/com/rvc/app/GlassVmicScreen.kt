@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateDpAsState
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -299,6 +300,20 @@ private fun TargetChip(
         animationSpec = tween(220, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.4f, .5f, 1f)),
         label = "target-chip-press-${t.name}",
     )
+    // 原型 `.tg button::before` 的短标记并不是突然出现：宽度和右边距都在
+    // 300ms 内从 0 推到 8px，tag 的文字会被平顺推开。
+    val markerWidth by animateDpAsState(
+        targetValue = if (on) 8.dp else 0.dp,
+        animationSpec = tween(if (LocalGlassReduceMotion.current) 1 else 300,
+            easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.4f, .5f, 1f)),
+        label = "target-marker-width-${t.name}",
+    )
+    val markerGap by animateDpAsState(
+        targetValue = if (on) 8.dp else 0.dp,
+        animationSpec = tween(if (LocalGlassReduceMotion.current) 1 else 300,
+            easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.4f, .5f, 1f)),
+        label = "target-marker-gap-${t.name}",
+    )
     val shortLabel = when (t) {
         VirtualMicEngine.Target.MIC -> "普通麦克风"
         VirtualMicEngine.Target.VOICE_RECOGNITION -> "语音识别"
@@ -326,14 +341,12 @@ private fun TargetChip(
             .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (on) {
-            Box(
-                Modifier.width(8.dp).height(8.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(GlassPalette.Aurora().c1),
-            )
-            Spacer(Modifier.width(8.dp))
-        }
+        Box(
+            Modifier.width(markerWidth).height(8.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(GlassPalette.Aurora().c1),
+        )
+        Spacer(Modifier.width(markerGap))
         Text(shortLabel, fontSize = 13.sp, color = if (on) GlassPalette.Ink else GlassPalette.Ink3)
     }
 }
