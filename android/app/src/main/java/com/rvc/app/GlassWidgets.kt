@@ -196,7 +196,14 @@ fun Modifier.glassMaterialCard(
     frostAlpha: Float = GlassPalette.SurfaceAlpha,
 ): Modifier =
     when (GlassPalette.skin) {
-        "frost" -> clip(shape)
+        // 原型 frost `.pn` 同时有 1px 内高光与 0 18px 40px -24px 的
+        // 软阴影。此前只画描边，卡片会像平面描边而缺少悬浮层次。
+        "frost" -> shadow(
+            elevation = 18.dp,
+            shape = shape,
+            ambientColor = Color.Black.copy(alpha = .26f),
+            spotColor = Color.Black.copy(alpha = .55f),
+        ).clip(shape)
             .background(GlassPalette.Surface.copy(alpha = frostAlpha))
             .border(1.dp, GlassPalette.topGloss, shape)
             .border(1.dp, GlassPalette.cardBorder, shape)
