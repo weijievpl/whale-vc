@@ -1,5 +1,6 @@
 package com.rvc.app
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -209,6 +210,13 @@ fun GlassModelScreen(
                             ),
                         ),
                     ) {
+                        // 网页 `.bd` 会随 `--acc` 在模型切换后平滑变色，不能
+                        // 在 Shell 的 700ms 强调色过渡期间硬切颜色。
+                        val badgeColor by animateColorAsState(
+                            targetValue = GlassPalette.Aurora().c1,
+                            animationSpec = if (reduceMotion) snap() else tween(300),
+                            label = "model-active-badge-${r.modelId}",
+                        )
                         Text(
                             "使用中", fontSize = 12.sp,
                             color = androidx.compose.ui.graphics.Color.White,
@@ -216,7 +224,7 @@ fun GlassModelScreen(
                             modifier = Modifier
                                 .padding(12.dp)
                                 .clip(RoundedCornerShape(99.dp))
-                                .background(GlassPalette.Aurora().c1)
+                                .background(badgeColor)
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                         )
                     }
