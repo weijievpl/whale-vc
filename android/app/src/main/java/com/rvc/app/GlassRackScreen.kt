@@ -252,7 +252,15 @@ private fun GlassModuleSection(
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth().animateContentSize(),
+        // 网页 `.mb` 以 400ms/.2,.8,.2,1 从 0fr 展开；默认
+        // animateContentSize 使用弹簧，会让参数区出现额外回弹，不像原型。
+        modifier = Modifier.fillMaxWidth().animateContentSize(
+            animationSpec = if (LocalGlassReduceMotion.current) {
+                androidx.compose.animation.core.snap()
+            } else {
+                tween(400, easing = CubicBezierEasing(.2f, .8f, .2f, 1f))
+            },
+        ),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
