@@ -275,6 +275,18 @@ private fun GlassBottomTabs(
             ),
             label = "tab-indicator",
         )
+        // 原型 `.tabs .pl` 的背景来自会随模型切换平滑变化的 `--acc`；位置
+        // 已经以 500ms 滑动，颜色也要以 300ms 追随，否则切模型时底栏会闪色。
+        val indicatorColor by animateColorAsState(
+            targetValue = if (clay) GlassPalette.SurfaceAlt
+            else GlassPalette.Aurora().c1.copy(alpha = 0.17f),
+            animationSpec = if (LocalGlassReduceMotion.current) {
+                androidx.compose.animation.core.snap()
+            } else {
+                tween(300)
+            },
+            label = "tab-indicator-color",
+        )
         Box(
             modifier = Modifier
                 .width(indicatorWidth)
@@ -282,10 +294,7 @@ private fun GlassBottomTabs(
                 .align(Alignment.TopStart)
                 .offset(x = indicatorX, y = if (clay) 6.dp else 8.dp)
                 .clip(RoundedCornerShape(if (clay) 28.dp else 15.dp))
-                .background(
-                    if (clay) GlassPalette.SurfaceAlt
-                    else GlassPalette.Aurora().c1.copy(alpha = 0.17f),
-                ),
+                .background(indicatorColor),
         )
         Row(modifier = Modifier.fillMaxSize()) {
             tabs.forEachIndexed { index, tab ->
@@ -337,8 +346,9 @@ private fun GlassBottomTabs(
                             tab.label,
                             fontSize = 11.sp,
                             color = tabTint,
-                            fontWeight = if (on) androidx.compose.ui.text.font.FontWeight(600)
-                            else androidx.compose.ui.text.font.FontWeight(500),
+                            // 网页 `.tabs button.on` 只变色，字重始终 500；选中态
+                            // 再加粗会让文字跳位，也破坏原型紧凑的底栏节奏。
+                            fontWeight = androidx.compose.ui.text.font.FontWeight(500),
                         )
                     }
                 }
