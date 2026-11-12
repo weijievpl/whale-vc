@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -102,6 +103,32 @@ fun AuroraBackground(running: Boolean, modifier: Modifier = Modifier) {
 }
 
 /**
+ * 三种材质各自使用不同的表面逻辑：
+ * - frost: 半透明、顶边高光，背景极光会透进来；
+ * - eng: 实色、细线、零阴影，像仪器面板；
+ * - clay: 不透明暖色、双向柔影，强调软质按压感。
+ *
+ * 统一放在这里，避免每页各写一套导致切材质时只换了颜色没有换质感。
+ */
+fun Modifier.glassMaterialCard(
+    shape: RoundedCornerShape = RoundedCornerShape(GlassPalette.RBig.dp),
+    frostAlpha: Float = GlassPalette.SurfaceAlpha,
+): Modifier =
+    when (GlassPalette.skin) {
+        "frost" -> clip(shape)
+            .background(GlassPalette.Surface.copy(alpha = frostAlpha))
+            .border(1.dp, GlassPalette.topGloss, shape)
+            .border(1.dp, GlassPalette.cardBorder, shape)
+        "clay" -> shadow(10.dp, shape, ambientColor = GlassPalette.ClayShadow.copy(alpha = .72f), spotColor = GlassPalette.ClayShadow)
+            .clip(shape)
+            .background(GlassPalette.Surface)
+            .border(1.dp, GlassPalette.Line, shape)
+        else -> clip(shape)
+            .background(GlassPalette.Surface)
+            .border(1.dp, GlassPalette.LineStrong, shape)
+    }
+
+/**
  * 磨砂卡片：半透明表面 + 1px 亮边框 + 顶部高光。
  * 等价原型 `[data-skin=frost] .pn` 规则。
  */
@@ -113,15 +140,7 @@ fun GlassCard(
 ) {
     androidx.compose.foundation.layout.Column(
         modifier = modifier
-            .clip(RoundedCornerShape(GlassPalette.RBig.dp))
-            // cardSurface() 在 frost 下已带 46% alpha；旧写法再次 copy(alpha)
-            // 实际变成约 21%，导致卡片像一层过亮/过花的薄膜。这里仅对 frost
-            // 使用调用方指定的一次透明度，工程/哑光仍使用各自不透明表面。
-            .background(
-                if (GlassPalette.skin == "frost") GlassPalette.Surface.copy(alpha = alpha)
-                else GlassPalette.cardSurface(),
-            )
-            .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(GlassPalette.RBig.dp))
+            .glassMaterialCard(frostAlpha = alpha)
             .padding(16.dp),
         content = content,
     )

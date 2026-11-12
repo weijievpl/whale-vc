@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.runtime.staticCompositionLocalOf
 
 /**
@@ -67,6 +68,15 @@ object GlassPalette {
         Color(0xFFD56BFF), Color(0xFFFFB020),
     )[index.mod(5)]
 
+    /**
+     * 当前材质展示的强调色。哑光保留模型换色，但向陶土琥珀收敛，避免在棕色
+     * 底材上突然跳出高饱和蓝紫；工程和磨砂保持模型原色。
+     */
+    fun displayAccent(): Color = when (skin) {
+        "clay" -> lerp(Accent, Color(0xFFD98655), 0.42f)
+        else -> Accent
+    }
+
     fun applySkin(s: String, mode: String) {
         skin = s
         themeMode = mode
@@ -96,16 +106,19 @@ object GlassPalette {
             Warn = Color(0xFFFFB020)
             Danger = Color(0xFFFF4D4F)
         }
-        // 原网页的 clay 会替换全局材质；此前只改 cardSurface，主题切换不完整。
+        // 哑光软质不应只是“工程灰换个名字”：采用低饱和陶土/可可色阶，
+        // 同时把边线、文字、轨道全部移到同一暖色系，和 frost 明确区分。
         if (s == "clay") {
             if (light) {
-                Bg = Color(0xFFE6E8EE); Surface = Color(0xFFECEEF3); SurfaceAlt = Color(0xFFDFE2EA)
-                Line = Color(0x297882A0); LineStrong = Color(0x427882A0)
-                Ink = Color(0xFF2A2D3A); Ink2 = Color(0xFF6B7186); Ink3 = Color(0xFFA1A6B8)
+                Bg = Color(0xFFE9DED4); Surface = Color(0xFFF3E9E1); SurfaceAlt = Color(0xFFE1D0C2)
+                Line = Color(0x292E1B12); LineStrong = Color(0x423D271C)
+                Ink = Color(0xFF34241E); Ink2 = Color(0xFF765D50); Ink3 = Color(0xFFAC9182)
+                Ok = Color(0xFF3C8D63); Warn = Color(0xFFC48135); Danger = Color(0xFFC25045)
             } else {
-                Bg = Color(0xFF1B1D23); Surface = Color(0xFF20222A); SurfaceAlt = Color(0xFF17181D)
-                Line = Color(0x0DFFFFFF); LineStrong = Color(0x1AFFFFFF)
-                Ink = Color(0xFFE9EAF0); Ink2 = Color(0xFF8D92A4); Ink3 = Color(0xFF585D6E)
+                Bg = Color(0xFF201713); Surface = Color(0xFF2B201B); SurfaceAlt = Color(0xFF17100E)
+                Line = Color(0x12FFE9DB); LineStrong = Color(0x24FFE9DB)
+                Ink = Color(0xFFF5E7DE); Ink2 = Color(0xFFC5AAA0); Ink3 = Color(0xFF785D54)
+                Ok = Color(0xFF72C494); Warn = Color(0xFFE4A85D); Danger = Color(0xFFFF8879)
             }
         }
     }
@@ -138,7 +151,7 @@ object GlassPalette {
     // ============ frost 极光背景（.bgx 三色球 blur56px + 噪点 7%） ============
     // 原型色值：--acc #ff5a3c / #6a5cff / #12c4b0；运行时 acc 跟随当前角色。
     data class Aurora(
-        val c1: Color = Accent,
+        val c1: Color = displayAccent(),
         val c2: Color = Color(0xFF6A5CFF),
         val c3: Color = Color(0xFF12C4B0),
     )
@@ -146,13 +159,13 @@ object GlassPalette {
     /** 磨砂卡片表面：半透明 + 顶部高光描边由 GlassCard 画。 */
     fun cardSurface(): Color = when (skin) {
         "eng" -> Surface
-        "clay" -> if (themeMode == "light") Color(0xFFECEEF3) else ClaySurface
+        "clay" -> Surface
         else -> Surface.copy(alpha = SurfaceAlpha)
     }
 
     fun heroSurface(): Color = when (skin) {
         "eng" -> Surface
-        "clay" -> if (themeMode == "light") Color(0xFFECEEF3) else ClaySurface
+        "clay" -> Surface
         else -> Surface.copy(alpha = HeroAlpha)
     }
 
@@ -189,8 +202,9 @@ object GlassPalette {
     val topGloss: Color = Color(0x24FFFFFF)
     val OverlayBlack80: Color = Color(0xCC000000)
     val White72: Color = Color(0xB8FFFFFF)
-    val ClaySurface: Color = Color(0xFF20222A)
-    val ClayShadow: Color = Color(0xFF0E0F12)
+    val ClayPreviewLight: Color = Color(0xFF5A3526)
+    val ClayPreviewDark: Color = Color(0xFF21130E)
+    val ClayShadow: Color = Color(0x80301008)
 }
 
 /** 主题内可换 acc 色（跟随当前角色），默认胡桃橙。 */

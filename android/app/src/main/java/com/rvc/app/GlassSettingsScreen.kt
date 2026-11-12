@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -218,7 +219,7 @@ private fun RowScope.SkinCard(
         "frost" -> androidx.compose.ui.graphics.Brush.radialGradient(
             listOf(GlassPalette.Aurora().c1, GlassPalette.Aurora().c2, GlassPalette.SurfaceAlt))
         "clay" -> androidx.compose.ui.graphics.Brush.linearGradient(
-            listOf(GlassPalette.ClaySurface, GlassPalette.ClayShadow))
+            listOf(GlassPalette.ClayPreviewLight, GlassPalette.ClayPreviewDark))
         else -> androidx.compose.ui.graphics.Brush.linearGradient(
             listOf(GlassPalette.SurfaceAlt, GlassPalette.Bg))
     }
@@ -226,7 +227,10 @@ private fun RowScope.SkinCard(
         modifier = Modifier
             .weight(1f)
             .clip(RoundedCornerShape(16.dp))
-            .background(GlassPalette.Surface.copy(alpha = 0.65f))
+            .background(
+                if (id == "frost") GlassPalette.Surface.copy(alpha = 0.65f)
+                else GlassPalette.Surface,
+            )
             .border(1.dp, if (on) GlassPalette.Aurora().c1 else GlassPalette.LineStrong,
                 RoundedCornerShape(16.dp))
             .clickable {
