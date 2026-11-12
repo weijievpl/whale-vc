@@ -348,12 +348,6 @@ private fun TargetChip(
     val interaction = remember(t) { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val reduceMotion = LocalGlassReduceMotion.current
-    val pressScale by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (pressed) .95f else 1f,
-        animationSpec = if (reduceMotion) snap() else tween(
-            220, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.4f, .5f, 1f)),
-        label = "target-chip-press-${t.name}",
-    )
     // 原型 `.tg button::before` 的短标记并不是突然出现：宽度和右边距都在
     // 300ms 内从 0 推到 8px，tag 的文字会被平顺推开。
     val markerWidth by animateDpAsState(
@@ -391,32 +385,45 @@ private fun TargetChip(
         animationSpec = if (reduceMotion) snap() else tween(300),
         label = "target-chip-text-${t.name}",
     )
+    // 原型 `.tg button` 是 9px 上下视觉 padding，不是 48px 高的肥大
+    // pill。Android 的可访问性热区放在外层保持 48dp，里面的可见“胶囊”
+    // 单独使用网页规格，避免整组标签显得像一排系统按钮。
+    val visualScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed) .95f else 1f,
+        animationSpec = if (reduceMotion) snap() else tween(
+            220, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.4f, .5f, 1f)),
+        label = "target-chip-visual-press-${t.name}",
+    )
     Row(
         modifier = Modifier
-            // 标签视觉高度沿用网页 9dp padding，但交互热区不小于 Android 48dp。
+            // 热区不小于 Android 48dp，视觉实体不随之被撑大。
             .defaultMinSize(minHeight = 48.dp)
             .semantics { role = Role.Checkbox; this.selected = on }
-            .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
-            .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
-            // 原型 .tg button.on：主题色只轻铺底，同时保留轮廓与左侧短标记。
-            .border(1.dp, chipBorder,
-                RoundedCornerShape(GlassPalette.RBtn.dp))
-            .background(chipBackground)
             .clickable(interactionSource = interaction, indication = null) {
                 val next = current.toMutableSet()
                 if (on) next.remove(t) else next.add(t)
                 vm.setInjectTargets(next)
-            }
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier.width(markerWidth).height(8.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(GlassPalette.Aurora().c1),
-        )
-        Spacer(Modifier.width(markerGap))
-        Text(shortLabel, fontSize = 13.sp, color = chipTextColor)
+        Row(
+            modifier = Modifier
+                .graphicsLayer { scaleX = visualScale; scaleY = visualScale }
+                .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
+                // 原型 .tg button.on：主题色只轻铺底，同时保留轮廓与左侧短标记。
+                .border(1.dp, chipBorder, RoundedCornerShape(GlassPalette.RBtn.dp))
+                .background(chipBackground)
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.width(markerWidth).height(8.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(GlassPalette.Aurora().c1),
+            )
+            Spacer(Modifier.width(markerGap))
+            Text(shortLabel, fontSize = 13.sp, color = chipTextColor)
+        }
     }
 }
 
