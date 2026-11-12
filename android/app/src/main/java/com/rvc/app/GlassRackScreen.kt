@@ -77,13 +77,13 @@ fun GlassRackScreen(
             .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 20.dp, start = 2.dp, end = 2.dp, bottom = 4.dp)) {
+        GlassEntrance(0) { Row(modifier = Modifier.fillMaxWidth().padding(top = 20.dp, start = 2.dp, end = 2.dp, bottom = 4.dp)) {
             Text("机架", fontSize = 30.sp, color = GlassPalette.Ink,
                 fontWeight = androidx.compose.ui.text.font.FontWeight(600))
-        }
+        } }
 
         // ===== 总开关卡 =====
-        Row(
+        GlassEntrance(1) { Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .glassMaterialCard()
@@ -97,10 +97,10 @@ fun GlassRackScreen(
                     fontSize = 12.sp, color = GlassPalette.Ink3)
             }
             GlassSwitch(rackEnabled) { vm.setRackEnabled(it) }
-        }
+        } }
 
         // ===== pills 链路 =====
-        androidx.compose.foundation.layout.FlowRow(
+        GlassEntrance(2) { androidx.compose.foundation.layout.FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .glassMaterialCard()
@@ -119,11 +119,11 @@ fun GlassRackScreen(
             GlassPill("压缩", rackEnabled && compOn)
             ChainArrow()
             GlassPill("输出", rackEnabled)
-        }
+        } }
 
         // 网页 #mods 是一个连续机架容器，不是四张散卡。总机架旁路时仍保留
         // 当前已展开参数，只降透明度并禁止修改，方便用户做 A/B 对比。
-        Column(
+        GlassEntrance(3) { Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .glassMaterialCard()
@@ -164,7 +164,7 @@ fun GlassRackScreen(
                 RackSlider("补偿", compMakeup, 0f, 12f, 0.5f, unit = " dB", dec = 1, showPlus = true,
                     onWrite = { vm.setCompMakeupDb(it) })
             }
-        }
+        } }
     }
 }
 
