@@ -79,6 +79,13 @@ fun GlassRackScreen(
     val compTh by vm.compThresholdDb.collectAsState()
     val compRatio by vm.compRatio.collectAsState()
     val compMakeup by vm.compMakeupDb.collectAsState()
+    // 网页 `#mods` 以 .3s opacity 表达总机架旁路；直接赋 alpha 会让整块
+    // 参数区在开关切换时闪断，也失去原型的“保留参数、暂不可调”层次。
+    val rackContentAlpha by animateFloatAsState(
+        targetValue = if (rackEnabled) 1f else .35f,
+        animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(300),
+        label = "rack-content-alpha",
+    )
 
     Column(
         modifier = Modifier
@@ -140,7 +147,7 @@ fun GlassRackScreen(
                 .fillMaxWidth()
                 .glassMaterialCard()
                 .animateContentSize()
-                .then(if (rackEnabled) Modifier else Modifier.graphicsLayer { alpha = .35f }),
+                .graphicsLayer { alpha = rackContentAlpha },
         ) {
             GlassModuleSection("高通滤波", "去低频轰隆声", hpOn,
                 enabled = rackEnabled, onToggle = { vm.setHighpassOn(it) }) {
