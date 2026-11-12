@@ -210,10 +210,23 @@ private fun HtmlSegmentedTheme(
     val modes = listOf("auto", "dark", "light")
     val labels = listOf("跟随系统", "深色", "浅色")
     val selected = modes.indexOf(themeMode).coerceAtLeast(0)
+    val clay = GlassPalette.skin == "clay"
+    val outerShape = RoundedCornerShape(GlassPalette.RIc.dp)
+    val thumbShape = RoundedCornerShape(11.dp)
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(GlassPalette.RIc.dp))
+            // 网页 clay `.seg` 是内凹轨道；此前仅换色，少了 ins 层次，主题
+            // 切换控件仍像普通扁平 segmented control。
+            .then(
+                if (clay) Modifier.shadow(
+                    3.dp,
+                    outerShape,
+                    ambientColor = GlassPalette.ClayShadow.copy(alpha = .38f),
+                    spotColor = GlassPalette.ClayShadow.copy(alpha = .52f),
+                ) else Modifier,
+            )
+            .clip(outerShape)
             .background(GlassPalette.SurfaceAlt)
             .padding(4.dp),
     ) {
@@ -228,9 +241,16 @@ private fun HtmlSegmentedTheme(
                 .width(segment)
                 .height(40.dp)
                 .offset(x = x)
-                .clip(RoundedCornerShape(11.dp))
+                .clip(thumbShape)
                 .background(GlassPalette.Surface)
-                .shadow(2.dp, RoundedCornerShape(11.dp)),
+                .then(
+                    if (clay) Modifier.shadow(
+                        3.dp,
+                        thumbShape,
+                        ambientColor = GlassPalette.ClayShadow.copy(alpha = .34f),
+                        spotColor = GlassPalette.ClayShadow.copy(alpha = .48f),
+                    ) else Modifier.shadow(2.dp, thumbShape),
+                ),
         )
         Row(Modifier.fillMaxWidth()) {
             labels.forEachIndexed { index, label ->
