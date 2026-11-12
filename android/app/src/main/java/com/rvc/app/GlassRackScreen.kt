@@ -1,6 +1,7 @@
 package com.rvc.app
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -194,6 +195,13 @@ fun GlassSwitch(
         else tween(180, easing = CubicBezierEasing(.3f, 1.5f, .5f, 1f)),
         label = "switch-press",
     )
+    // 原型 `.sw` 背景以 300ms 改变；开关位置已经缓动，底色也不能硬切。
+    val trackColor by animateColorAsState(
+        targetValue = (if (on) GlassPalette.Aurora().c1 else GlassPalette.LineStrong)
+            .copy(alpha = if (enabled) 1f else .45f),
+        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(300),
+        label = "switch-track-color",
+    )
     Box(
         modifier = Modifier
             .width(48.dp)
@@ -212,8 +220,7 @@ fun GlassSwitch(
                 .width(48.dp)
                 .height(28.dp)
                 .clip(RoundedCornerShape(99.dp))
-                .background((if (on) GlassPalette.Aurora().c1 else GlassPalette.LineStrong)
-                    .copy(alpha = if (enabled) 1f else .45f)),
+                .background(trackColor),
         ) {
             val x by animateDpAsState(
                 targetValue = if (on) 23.dp else 3.dp,
@@ -236,14 +243,26 @@ fun GlassSwitch(
 
 @Composable
 private fun GlassPill(label: String, on: Boolean) {
+    val reduceMotion = LocalGlassReduceMotion.current
+    // 原型 `.fp` 的前景/背景共用 .35s transition；真实机架状态变化时不应硬跳。
+    val pillTextColor by animateColorAsState(
+        targetValue = if (on) GlassPalette.Ink else GlassPalette.Ink3,
+        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(350),
+        label = "rack-pill-text-$label",
+    )
+    val pillBackground by animateColorAsState(
+        targetValue = if (on) GlassPalette.Aurora().c1.copy(alpha = .17f) else GlassPalette.SurfaceAlt,
+        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(350),
+        label = "rack-pill-background-$label",
+    )
     Text(
         label,
         fontSize = 13.sp,
-        color = if (on) GlassPalette.Ink else GlassPalette.Ink3,
+        color = pillTextColor,
         modifier = Modifier
             .clip(RoundedCornerShape(99.dp))
             // 网页 .fp.on = 主题色 17% 混入 s2，并非不透明绿色标签。
-            .background(if (on) GlassPalette.Aurora().c1.copy(alpha = .17f) else GlassPalette.SurfaceAlt)
+            .background(pillBackground)
             .padding(horizontal = 12.dp, vertical = 6.dp),
     )
 }
