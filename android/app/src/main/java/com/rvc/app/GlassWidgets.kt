@@ -484,6 +484,8 @@ fun StatusTile(label: String, value: String, on: Boolean) {
 @Composable
 fun FlowNode(icon: String, label: String, sub: String, active: Boolean) {
     val reduceMotion = LocalGlassReduceMotion.current
+    val clay = GlassPalette.skin == "clay"
+    val nodeShape = RoundedCornerShape(GlassPalette.RIc.dp)
     // 网页 `.ic` 对图标、边框和底材统一使用 .5s transition；总线真实运行态
     // 变化时四个节点应像同一条链路被唤醒，而不是逐个硬跳。
     val nodeBorder by animateColorAsState(
@@ -499,7 +501,9 @@ fun FlowNode(icon: String, label: String, sub: String, active: Boolean) {
                 .13f,
             )
         } else {
-            GlassPalette.SurfaceAlt.copy(alpha = .8f)
+            // 网页 clay `.ic` 是浮起 s1 小实体；沿用 s2 会把流程节点压成
+            // 背景槽，和暖棕底栏/开关的材质语言相冲突。
+            if (clay) GlassPalette.Surface else GlassPalette.SurfaceAlt.copy(alpha = .8f)
         },
         animationSpec = if (reduceMotion) snap() else tween(500),
         label = "flow-node-background-$label",
@@ -515,10 +519,22 @@ fun FlowNode(icon: String, label: String, sub: String, active: Boolean) {
         Box(
             modifier = Modifier
                 .width(44.dp).height(44.dp)
-                .clip(RoundedCornerShape(GlassPalette.RIc.dp))
+                .then(
+                    if (clay && active) Modifier.shadow(
+                        3.dp,
+                        nodeShape,
+                        ambientColor = GlassPalette.ClayShadow.copy(alpha = .34f),
+                        spotColor = GlassPalette.Aurora().c1.copy(alpha = .42f),
+                    ) else if (clay) Modifier.shadow(
+                        3.dp,
+                        nodeShape,
+                        ambientColor = GlassPalette.ClayShadow.copy(alpha = .32f),
+                        spotColor = GlassPalette.ClayShadow.copy(alpha = .48f),
+                    ) else Modifier,
+                )
+                .clip(nodeShape)
                 .background(nodeBackground)
-                .border(1.dp, nodeBorder,
-                    RoundedCornerShape(GlassPalette.RIc.dp)),
+                .border(1.dp, nodeBorder, nodeShape),
             contentAlignment = Alignment.Center,
         ) {
             FlowGlyph(icon, nodeIconColor)
