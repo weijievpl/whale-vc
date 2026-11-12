@@ -11,6 +11,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -290,6 +292,13 @@ private fun TargetChip(
     vm: RvcViewModel,
 ) {
     val on = t in current
+    val interaction = remember(t) { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed) .95f else 1f,
+        animationSpec = tween(220, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.4f, .5f, 1f)),
+        label = "target-chip-press-${t.name}",
+    )
     val shortLabel = when (t) {
         VirtualMicEngine.Target.MIC -> "普通麦克风"
         VirtualMicEngine.Target.VOICE_RECOGNITION -> "语音识别"
@@ -303,12 +312,13 @@ private fun TargetChip(
             // 标签视觉高度沿用网页 9dp padding，但交互热区不小于 Android 48dp。
             .defaultMinSize(minHeight = 48.dp)
             .semantics { role = Role.Checkbox; this.selected = on }
+            .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
             .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
             // 原型 .tg button.on：主题色只轻铺底，同时保留轮廓与左侧短标记。
             .border(1.dp, if (on) GlassPalette.Aurora().c1.copy(alpha = .55f) else GlassPalette.LineStrong,
                 RoundedCornerShape(GlassPalette.RBtn.dp))
             .background(if (on) GlassPalette.Aurora().c1.copy(alpha = .11f) else Color.Transparent)
-            .clickable {
+            .clickable(interactionSource = interaction, indication = null) {
                 val next = current.toMutableSet()
                 if (on) next.remove(t) else next.add(t)
                 vm.setInjectTargets(next)

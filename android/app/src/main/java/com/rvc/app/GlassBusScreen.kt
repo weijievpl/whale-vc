@@ -6,6 +6,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -164,15 +167,25 @@ fun GlassBusScreen(
             }
             // 启停主按钮（原型 .go）
             val scope = androidx.compose.runtime.rememberCoroutineScope()
+            val goInteraction = androidx.compose.runtime.remember { MutableInteractionSource() }
+            val goPressed by goInteraction.collectIsPressedAsState()
+            val goScale by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (goPressed) .97f else 1f,
+                animationSpec = androidx.compose.animation.core.tween(
+                    250, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.5f, .5f, 1f),
+                ),
+                label = "bus-go-press",
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(58.dp)
+                    .graphicsLayer { scaleX = goScale; scaleY = goScale }
                     .clip(RoundedCornerShape(GlassPalette.RHero.dp))
                     .background(
                         if (running) GlassPalette.Aurora().c1 else GlassPalette.Ink
                     )
-                    .clickable {
+                    .clickable(interactionSource = goInteraction, indication = null) {
                         scope.launch(Dispatchers.Main) { vm.setHalActive(!running) }
                     },
                 horizontalArrangement = Arrangement.Center,

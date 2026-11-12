@@ -7,6 +7,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -173,15 +175,24 @@ fun GlassSwitch(
     enabled: Boolean = true,
     onChange: (Boolean) -> Unit,
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed) .94f else 1f,
+        animationSpec = tween(180, easing = CubicBezierEasing(.3f, 1.5f, .5f, 1f)),
+        label = "switch-press",
+    )
     Box(
         modifier = Modifier
             .width(48.dp)
             .height(48.dp)
+            .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
             .semantics {
                 role = Role.Switch
                 stateDescription = if (on) "已开启" else "已关闭"
             }
-            .clickable(enabled = enabled) { onChange(!on) },
+                        // .clickable(enabled = enabled) 的禁用语义必须保留；interactionSource 只用于按压动画。
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled) { onChange(!on) },
         contentAlignment = Alignment.Center,
     ) {
         Box(
