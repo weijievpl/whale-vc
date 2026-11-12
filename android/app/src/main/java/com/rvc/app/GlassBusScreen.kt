@@ -174,12 +174,27 @@ fun GlassBusScreen(
             val scope = androidx.compose.runtime.rememberCoroutineScope()
             val goInteraction = androidx.compose.runtime.remember { MutableInteractionSource() }
             val goPressed by goInteraction.collectIsPressedAsState()
+            val reduceMotion = LocalGlassReduceMotion.current
             val goScale by androidx.compose.animation.core.animateFloatAsState(
                 targetValue = if (goPressed) .97f else 1f,
-                animationSpec = androidx.compose.animation.core.tween(
-                    250, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.5f, .5f, 1f),
-                ),
+                animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else {
+                    androidx.compose.animation.core.tween(
+                        250, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.5f, .5f, 1f),
+                    )
+                },
                 label = "bus-go-press",
+            )
+            // 原型 `.go` 在 run 状态变换时以 .35s 改变背景和文字颜色；状态仍
+            // 完全由真实 halActive 派生，动画只消除异步回调到达时的硬切。
+            val goBackground by animateColorAsState(
+                targetValue = if (running) GlassPalette.Aurora().c1 else GlassPalette.Ink,
+                animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(350),
+                label = "bus-go-background",
+            )
+            val goContentColor by animateColorAsState(
+                targetValue = if (running) Color.White else GlassPalette.Bg,
+                animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(350),
+                label = "bus-go-content",
             )
             Row(
                 modifier = Modifier
@@ -187,9 +202,7 @@ fun GlassBusScreen(
                     .height(58.dp)
                     .graphicsLayer { scaleX = goScale; scaleY = goScale }
                     .clip(RoundedCornerShape(GlassPalette.RHero.dp))
-                    .background(
-                        if (running) GlassPalette.Aurora().c1 else GlassPalette.Ink
-                    )
+                    .background(goBackground)
                     .clickable(interactionSource = goInteraction, indication = null) {
                         scope.launch(Dispatchers.Main) { vm.setHalActive(!running) }
                     },
@@ -198,13 +211,13 @@ fun GlassBusScreen(
             ) {
                 BusActionGlyph(
                     running = running,
-                    color = if (running) Color.White else GlassPalette.Bg,
+                    color = goContentColor,
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
                     if (running) "停止变声" else "启动变声",
                     fontSize = 17.sp,
-                    color = if (running) Color.White else GlassPalette.Bg,
+                    color = goContentColor,
                     fontWeight = androidx.compose.ui.text.font.FontWeight(600),
                 )
             }
