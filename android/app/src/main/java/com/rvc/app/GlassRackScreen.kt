@@ -214,7 +214,7 @@ fun GlassSwitch(
 private fun GlassPill(label: String, on: Boolean) {
     Text(
         label,
-        fontSize = 11.sp,
+        fontSize = 13.sp,
         color = if (on) GlassPalette.Ink else GlassPalette.Ink3,
         modifier = Modifier
             .clip(RoundedCornerShape(99.dp))

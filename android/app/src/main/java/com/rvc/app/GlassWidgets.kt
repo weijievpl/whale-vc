@@ -316,7 +316,8 @@ fun LevelBar(level: Float, accent: Boolean) {
     val frac = level.coerceIn(0f, 1f)
     Box(
         modifier = Modifier
-            .height(6.dp)
+            // 原型 `.bar` 是 4px；此前 6dp 会把总线双电平区撑高、显得笨重。
+            .height(4.dp)
             .fillMaxSize()
             .clip(RoundedCornerShape(3.dp))
             .background(GlassPalette.Line),
@@ -334,7 +335,8 @@ fun LevelBar(level: Float, accent: Boolean) {
 @Composable
 fun StatusTile(label: String, value: String, on: Boolean) {
     androidx.compose.foundation.layout.Column(
-        modifier = Modifier.padding(vertical = 8.dp),
+        // 对齐 `.st > div { padding:14px 16px }`，状态格不能贴外框。
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Text(label, fontSize = 12.sp, color = GlassPalette.Ink3)
         Spacer(Modifier.height(3.dp))
@@ -364,8 +366,8 @@ fun FlowNode(icon: String, label: String, sub: String, active: Boolean) {
             FlowGlyph(icon, if (active) accent() else GlassPalette.Ink2)
         }
         Spacer(Modifier.height(4.dp))
-        Text(label, fontSize = 12.sp, color = GlassPalette.Ink)
-        Text(sub, fontSize = 10.sp, color = GlassPalette.Ink3)
+        Text(label, fontSize = 13.sp, color = GlassPalette.Ink)
+        Text(sub, fontSize = 11.sp, color = GlassPalette.Ink3)
     }
 }
 
