@@ -176,10 +176,23 @@ fun GlassModelScreen(
                 val opacity by androidx.compose.animation.core.animateFloatAsState(
                     targetValue = if (sel) 1f else 0.55f,
                     animationSpec = if (reduceMotion) snap() else androidx.compose.animation.core.tween(400), label = "model-alpha-$i")
+                // 原型 `.mc` 有 0 22px 40px -22px 阴影；选中卡才以完整阴影
+                // 浮出，相邻预览卡因 .92 缩放/低透明度不会抢走视觉中心。
+                val cardShadowAlpha by androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = if (sel) .55f else .20f,
+                    animationSpec = if (reduceMotion) snap() else tween(400),
+                    label = "model-shadow-$i",
+                )
                 Box(
                     modifier = Modifier
                         .width(cardWidth)
                         .height(cardHeight)
+                        .shadow(
+                            elevation = 22.dp,
+                            shape = RoundedCornerShape(26.dp),
+                            ambientColor = Color.Black.copy(alpha = cardShadowAlpha * .55f),
+                            spotColor = Color.Black.copy(alpha = cardShadowAlpha),
+                        )
                         .graphicsLayer { scaleX = scale; scaleY = scale; alpha = opacity }
                         .clip(RoundedCornerShape(26.dp))
                         .background(GlassPalette.SurfaceAlt)
