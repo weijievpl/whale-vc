@@ -334,6 +334,14 @@ private fun RackSlider(
     onWrite: (Float) -> Unit,
 ) {
     var dragging by remember { mutableStateOf(false) }
+    val reduceMotion = LocalGlassReduceMotion.current
+    // 原型 `.sl output` 拖动时以 .2s 进入强调色；机架参数写入真实 Flow
+    // 的频率较高，用颜色过渡可以避免读数随每次采样突跳。
+    val valueColor by animateColorAsState(
+        targetValue = if (dragging) GlassPalette.Aurora().c1 else GlassPalette.Ink2,
+        animationSpec = if (reduceMotion) snap() else tween(200),
+        label = "rack-slider-value-$label",
+    )
     Column(Modifier.padding(vertical = 6.dp)) {
         Row {
             Text(label, fontSize = 13.sp, color = GlassPalette.Ink)
@@ -343,7 +351,7 @@ private fun RackSlider(
                     ("%." + dec + "f").format(value) + unit,
                 fontSize = 13.sp,
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                color = if (dragging) GlassPalette.Aurora().c1 else GlassPalette.Ink2,
+                color = valueColor,
             )
         }
         // 对齐网页 input[type=range]：30dp 热区、4dp 轨、22dp thumb；

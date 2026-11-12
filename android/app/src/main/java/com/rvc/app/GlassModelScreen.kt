@@ -457,6 +457,14 @@ private fun GlassSlider(
     onWrite: (Float) -> Unit,
 ) {
     var drag by remember { mutableFloatStateOf(0f) }
+    val reduceMotion = LocalGlassReduceMotion.current
+    // 网页 `.sl output` 在拖动时以 .2s 切到 accent；真实参数更新很频繁，
+    // 不能让等宽数字的色彩硬跳。
+    val valueColor by animateColorAsState(
+        targetValue = if (drag > 0f) GlassPalette.Aurora().c1 else GlassPalette.Ink2,
+        animationSpec = if (reduceMotion) snap() else tween(200),
+        label = "model-slider-value-$sub",
+    )
     Column(Modifier.padding(vertical = 7.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, fontSize = 13.sp, color = GlassPalette.Ink)
@@ -468,7 +476,7 @@ private fun GlassSlider(
                     ("%." + dec + "f").format(value),
                 fontSize = 13.sp,
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                color = if (drag > 0f) GlassPalette.Aurora().c1 else GlassPalette.Ink2,
+                color = valueColor,
             )
         }
         Spacer(Modifier.height(2.dp))
