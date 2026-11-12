@@ -258,6 +258,12 @@ fun GlassModelScreen(
             horizontalArrangement = Arrangement.Center,
         ) {
             roles.forEachIndexed { i, _ ->
+                // HTML `.dots i` 同时过渡宽度和背景；模型切换后的强调色不能硬跳。
+                val dotColor by animateColorAsState(
+                    targetValue = if (i == selIdx) GlassPalette.Aurora().c1 else GlassPalette.LineStrong,
+                    animationSpec = if (reduceMotion) snap() else tween(300),
+                    label = "model-dot-color-$i",
+                )
                 Box(
                     modifier = Modifier
                         .padding(horizontal = 3.dp)
@@ -270,9 +276,7 @@ fun GlassModelScreen(
                         )
                         .height(6.dp)
                         .clip(RoundedCornerShape(3.dp))
-                        .background(
-                            if (i == selIdx) GlassPalette.Aurora().c1
-                            else GlassPalette.LineStrong),
+                        .background(dotColor),
                 )
             }
         } }
@@ -290,15 +294,26 @@ fun GlassModelScreen(
             ),
             label = "model-use-press",
         )
+        // 网页 `.btn` 在使用状态变化时平滑过渡 surface/ink2；状态仍只来自
+        // currentRoleId，避免异步回调到达时出现突兀闪色。
+        val useBackground by animateColorAsState(
+            targetValue = if (isAct) GlassPalette.SurfaceAlt.copy(alpha = 0.7f)
+            else GlassPalette.Aurora().c1,
+            animationSpec = if (reduceMotion) snap() else tween(300),
+            label = "model-use-background",
+        )
+        val useTextColor by animateColorAsState(
+            targetValue = if (isAct) GlassPalette.Ink3 else Color.White,
+            animationSpec = if (reduceMotion) snap() else tween(300),
+            label = "model-use-text",
+        )
         GlassEntrance(3) { Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(50.dp)
                 .graphicsLayer { scaleX = useScale; scaleY = useScale }
                 .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
-                .background(
-                    if (isAct) GlassPalette.SurfaceAlt.copy(alpha = 0.7f)
-                    else GlassPalette.Aurora().c1)
+                .background(useBackground)
                 .clickable(interactionSource = useInteraction, indication = null, enabled = !isAct && selRole != null) {
                     scope.launch(Dispatchers.Main) { selRole?.let { vm.setCurrentRole(it.modelId) } }
                 },
@@ -308,7 +323,7 @@ fun GlassModelScreen(
             Text(
                 if (isAct) "当前使用中" else "使用「${selRole?.name ?: "-"}」",
                 fontSize = 15.sp,
-                color = if (isAct) GlassPalette.Ink3 else androidx.compose.ui.graphics.Color.White,
+                color = useTextColor,
                 fontWeight = androidx.compose.ui.text.font.FontWeight(600),
             )
         } }
