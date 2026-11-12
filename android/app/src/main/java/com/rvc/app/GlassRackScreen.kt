@@ -248,7 +248,16 @@ fun GlassSwitch(
                     .width(22.dp)
                     .height(22.dp)
                     .clip(androidx.compose.foundation.shape.CircleShape)
-                    .shadow(2.dp, androidx.compose.foundation.shape.CircleShape)
+                    // clay 的 thumb 属于“凸起实体”，网页用 sh2（比卡片短、
+                    // 更紧的双向阴影）；通用 2dp 阴影会让暖棕开关仍像系统控件。
+                    .then(
+                        if (clay) Modifier.shadow(
+                            4.dp,
+                            androidx.compose.foundation.shape.CircleShape,
+                            ambientColor = GlassPalette.ClayShadow.copy(alpha = .56f),
+                            spotColor = GlassPalette.ClayShadow,
+                        ) else Modifier.shadow(2.dp, androidx.compose.foundation.shape.CircleShape),
+                    )
                     // 网页 clay `.sw::after` 的关闭态为 s1，而开启态明确提亮为
                     // 白色：这是哑光开关“从内凹轨道抬起”的关键对比。此前两个
                     // 状态都用 Surface，导致开启时缺少原型的精致高光层次。
