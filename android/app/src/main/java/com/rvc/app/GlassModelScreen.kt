@@ -310,7 +310,9 @@ fun GlassModelScreen(
         // 网页 `.btn` 在使用状态变化时平滑过渡 surface/ink2；状态仍只来自
         // currentRoleId，避免异步回调到达时出现突兀闪色。
         val useBackground by animateColorAsState(
-            targetValue = if (isAct) GlassPalette.SurfaceAlt.copy(alpha = 0.7f)
+            // 原型 `.btn.pri.cur` 退回 s1 实底而不是浅一层 s2；否则“当前
+            // 使用中”会和参数卡混在一起，主操作的状态边界不够清楚。
+            targetValue = if (isAct) GlassPalette.Surface
             else GlassPalette.Aurora().c1,
             animationSpec = if (reduceMotion) snap() else tween(300),
             label = "model-use-background",
@@ -320,6 +322,13 @@ fun GlassModelScreen(
             animationSpec = if (reduceMotion) snap() else tween(300),
             label = "model-use-text",
         )
+        val useBorder by animateColorAsState(
+            // `.btn.pri` 是无边框主题按钮；`.btn.pri.cur` 才恢复网页的 ln2
+            // 描边。将这条边单独过渡，避免真实 currentRoleId 回调时轮廓硬跳。
+            targetValue = if (isAct) GlassPalette.LineStrong else Color.Transparent,
+            animationSpec = if (reduceMotion) snap() else tween(300),
+            label = "model-use-border",
+        )
         GlassEntrance(3) { Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -327,6 +336,7 @@ fun GlassModelScreen(
                 .graphicsLayer { scaleX = useScale; scaleY = useScale }
                 .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
                 .background(useBackground)
+                .border(1.dp, useBorder, RoundedCornerShape(GlassPalette.RBtn.dp))
                 .clickable(interactionSource = useInteraction, indication = null, enabled = !isAct && selRole != null) {
                     scope.launch(Dispatchers.Main) { selRole?.let { vm.setCurrentRole(it.modelId) } }
                 },

@@ -275,10 +275,13 @@ private fun GlassBottomTabs(
         val indicatorWidth = if (clay) 62.dp else 56.dp
         val indicatorX by animateDpAsState(
             targetValue = tabWidth * selected + (tabWidth - indicatorWidth) / 2,
-            animationSpec = tween(
-                if (LocalGlassReduceMotion.current) 1 else 500,
-                easing = CubicBezierEasing(.3f, 1.35f, .5f, 1f),
-            ),
+            // 不能以 1ms tween 假装关闭动效：仍会走一次调度且和其它 snap
+            // 控件不同步。正常模式严格复刻网页 500ms pill 位移。
+            animationSpec = if (LocalGlassReduceMotion.current) {
+                androidx.compose.animation.core.snap()
+            } else {
+                tween(500, easing = CubicBezierEasing(.3f, 1.35f, .5f, 1f))
+            },
             label = "tab-indicator",
         )
         // 原型 `.tabs .pl` 的背景来自会随模型切换平滑变化的 `--acc`；位置
@@ -311,17 +314,22 @@ private fun GlassBottomTabs(
                 // pill 尚在滑行时瞬间变色，造成状态栏显得生硬。
                 val tabTint by animateColorAsState(
                     targetValue = if (on) GlassPalette.Aurora().c1 else GlassPalette.Ink3,
-                    animationSpec = tween(if (LocalGlassReduceMotion.current) 1 else 300),
+                    animationSpec = if (LocalGlassReduceMotion.current) {
+                        androidx.compose.animation.core.snap()
+                    } else {
+                        tween(300)
+                    },
                     label = "tab-tint-$index",
                 )
                 val iconScale by androidx.compose.animation.core.animateFloatAsState(
                     // 网页 tabs 的点击态会先缩到 .88，再回到选中态 1.1；
                     // 之前只有选中动画，手指落下时底栏没有“按到”的反馈。
                     targetValue = if (pressed) .88f else if (on) 1.1f else 1f,
-                    animationSpec = tween(
-                        if (LocalGlassReduceMotion.current) 1 else 450,
-                        easing = CubicBezierEasing(.3f, 1.8f, .5f, 1f),
-                    ),
+                    animationSpec = if (LocalGlassReduceMotion.current) {
+                        androidx.compose.animation.core.snap()
+                    } else {
+                        tween(450, easing = CubicBezierEasing(.3f, 1.8f, .5f, 1f))
+                    },
                     label = "tab-icon-$index",
                 )
                 Box(
