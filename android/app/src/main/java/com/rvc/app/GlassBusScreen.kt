@@ -92,21 +92,23 @@ fun GlassBusScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // ===== 顶栏 =====
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 20.dp, start = 2.dp, end = 2.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("总线", fontSize = 30.sp, color = GlassPalette.Ink,
-                fontWeight = androidx.compose.ui.text.font.FontWeight(600))
-            Spacer(Modifier.weight(1f))
-            GlassChip(
-                "Root · ${vm.rootType.collectAsState().value}",
-                ok = true,
-            )
+        GlassEntrance(0) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 20.dp, start = 2.dp, end = 2.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("总线", fontSize = 30.sp, color = GlassPalette.Ink,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight(600))
+                Spacer(Modifier.weight(1f))
+                GlassChip(
+                    "Root · ${vm.rootType.collectAsState().value}",
+                    ok = true,
+                )
+            }
         }
 
         // ===== hero 卡（角色 + 波形 + 启停按钮） =====
-        Column(
+        GlassEntrance(1) { Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .shadow(
@@ -198,11 +200,11 @@ fun GlassBusScreen(
                     fontWeight = androidx.compose.ui.text.font.FontWeight(600),
                 )
             }
-        }
+        } }
 
         // ===== 流程图（采集→机架→变声→注入，真实状态上色） =====
         val rackEnabled by vm.rackEnabled.collectAsState()
-        Column(
+        GlassEntrance(2) { Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .glassMaterialCard()
@@ -225,10 +227,10 @@ fun GlassBusScreen(
                 FlowConnector(running, Modifier.weight(1f).padding(horizontal = 4.dp))
                 FlowNode("speaker", "注入", "×${injectTargets.size}", active = running)
             }
-        }
+        } }
 
         // ===== 状态 2×2 格（真实数据） =====
-        Column(
+        GlassEntrance(3) { Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .glassMaterialCard(),
@@ -260,7 +262,7 @@ fun GlassBusScreen(
                         }, on = running && injectRunning)
                 }
             }
-        }
+        } }
 
     }
 }

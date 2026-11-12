@@ -130,14 +130,16 @@ fun GlassModelScreen(
             .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 20.dp, start = 2.dp, end = 2.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("模型", fontSize = 30.sp, color = GlassPalette.Ink,
-                fontWeight = androidx.compose.ui.text.font.FontWeight(600))
-            Spacer(Modifier.weight(1f))
-            GlassChip("${roles.size} 个", ok = roles.isNotEmpty())
+        GlassEntrance(0) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 20.dp, start = 2.dp, end = 2.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("模型", fontSize = 30.sp, color = GlassPalette.Ink,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight(600))
+                Spacer(Modifier.weight(1f))
+                GlassChip("${roles.size} 个", ok = roles.isNotEmpty())
+            }
         }
 
         // ===== 轮播卡片 =====
@@ -151,7 +153,7 @@ fun GlassModelScreen(
         // 先按 78% 计算宽度，再按 max-height 反推最大 264dp 宽，始终保留 4:5。
         // `.car` 自身还有 4px/10px 上下内边距；留出 344dp 才不会裁掉
         // 330dp 卡片的阴影、缩放相邻项与底部遮罩。
-        BoxWithConstraints(Modifier.fillMaxWidth().height(344.dp)) {
+        GlassEntrance(1) { BoxWithConstraints(Modifier.fillMaxWidth().height(344.dp)) {
             val baseCardWidth = maxWidth * 0.78f
             val cardWidth = minOf(baseCardWidth, 264.dp)
             val cardHeight = cardWidth * 1.25f
@@ -240,10 +242,10 @@ fun GlassModelScreen(
                 }
             }
             }
-        }
+        } }
 
         // dots（选中指示）
-        Row(
+        GlassEntrance(2) { Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center,
         ) {
@@ -265,7 +267,7 @@ fun GlassModelScreen(
                             else GlassPalette.LineStrong),
                 )
             }
-        }
+        } }
 
         // ===== 使用按钮 =====
         val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -280,7 +282,7 @@ fun GlassModelScreen(
             ),
             label = "model-use-press",
         )
-        Row(
+        GlassEntrance(3) { Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(50.dp)
@@ -301,10 +303,10 @@ fun GlassModelScreen(
                 color = if (isAct) GlassPalette.Ink3 else androidx.compose.ui.graphics.Color.White,
                 fontWeight = androidx.compose.ui.text.font.FontWeight(600),
             )
-        }
+        } }
 
         // ===== 参数卡 =====
-        Column(
+        GlassEntrance(4) { Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .glassMaterialCard()
@@ -339,7 +341,7 @@ fun GlassModelScreen(
             GlassSlider("保护强度", "prot", protVal, 0f, 0.5f, 0.05f, dec = 2) {
                 protVal = it; vm.setDebugProt("%.2f".format(it))
             }
-        }
+        } }
 
         // ===== 按我的声音调校（直接接入真实 VoiceProfiler） =====
         Row(

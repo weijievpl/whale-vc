@@ -6,7 +6,11 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -46,6 +50,30 @@ import top.yukonga.miuix.kmp.basic.Text
  * 【v0.4.20a / 磨砂玻璃 UI】通用组件库。
  * 全部按原型（RVC Mobile.html frost 皮肤）规格实现，数据一律真实接入。
  */
+
+/**
+ * 网页 `.page.on > *` 的入场层：每个顶级稳定区块按 45ms 递增，使用原型
+ * 550ms/.2,.8,.2,1 的 rise。不要包裹逐帧刷新的 RMS/吞吐子节点，避免真实
+ * 状态更新时重播动效；仅供页面的标题、卡片、固定分区使用。
+ */
+@Composable
+fun GlassEntrance(index: Int, content: @Composable () -> Unit) {
+    val reduceMotion = LocalGlassReduceMotion.current
+    AnimatedVisibility(
+        visible = true,
+        enter = fadeIn(
+            animationSpec = if (reduceMotion) snap() else tween(550, delayMillis = index * 45),
+        ) + slideInVertically(
+            animationSpec = if (reduceMotion) snap() else tween(
+                550,
+                delayMillis = index * 45,
+                easing = androidx.compose.animation.core.CubicBezierEasing(.2f, .8f, .2f, 1f),
+            ),
+            initialOffsetY = { 10 },
+        ),
+        label = "glass-entrance-$index",
+    ) { content() }
+}
 
 /** 极光背景层：三色球 + 呼吸漂移动画（原型 d1/d2/d3 17s/22s/19s）。 */
 @Composable
@@ -112,7 +140,7 @@ fun AppAmbientGlow(running: Boolean, modifier: Modifier = Modifier) {
     val targetAlpha = if (running) .90f else .60f
     val alpha by animateFloatAsState(
         targetValue = targetAlpha,
-        animationSpec = tween(if (LocalGlassReduceMotion.current) 1 else 1000),
+        animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(1000),
         label = "app-ambient-glow",
     )
     Canvas(modifier) {
