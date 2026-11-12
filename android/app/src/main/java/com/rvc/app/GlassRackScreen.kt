@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -196,9 +197,15 @@ fun GlassSwitch(
         label = "switch-press",
     )
     // 原型 `.sw` 背景以 300ms 改变；开关位置已经缓动，底色也不能硬切。
+    val clay = GlassPalette.skin == "clay"
+    val targetTrackColor = when {
+        clay && on -> lerp(GlassPalette.SurfaceAlt, GlassPalette.Aurora().c1, .75f)
+        clay -> GlassPalette.SurfaceAlt
+        on -> GlassPalette.Aurora().c1
+        else -> GlassPalette.LineStrong
+    }.copy(alpha = if (enabled) 1f else .45f)
     val trackColor by animateColorAsState(
-        targetValue = (if (on) GlassPalette.Aurora().c1 else GlassPalette.LineStrong)
-            .copy(alpha = if (enabled) 1f else .45f),
+        targetValue = targetTrackColor,
         animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(300),
         label = "switch-track-color",
     )
@@ -235,7 +242,9 @@ fun GlassSwitch(
                     .height(22.dp)
                     .clip(androidx.compose.foundation.shape.CircleShape)
                     .shadow(2.dp, androidx.compose.foundation.shape.CircleShape)
-                    .background(Color.White),
+                    // 网页 clay `.sw::after` 用 s1 与小号双向阴影，不是纯白
+                    // 玻璃珠；暖棕材质下沿用 Surface 才有软质实体感。
+                    .background(if (clay) GlassPalette.Surface else Color.White),
             )
         }
     }
