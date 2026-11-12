@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
@@ -234,10 +235,17 @@ private fun HtmlSegmentedTheme(
         Row(Modifier.fillMaxWidth()) {
             labels.forEachIndexed { index, label ->
                 val active = index == selected
+                // 网页 `.seg button` 以 .3s 变色；滑块已经在移动，文字若硬切会
+                // 显得先于材质/主题状态落位。
+                val segmentTextColor by animateColorAsState(
+                    targetValue = if (active) GlassPalette.Ink else GlassPalette.Ink3,
+                    animationSpec = if (reduceMotion) snap() else tween(300),
+                    label = "theme-segment-text-$index",
+                )
                 Text(
                     label,
                     fontSize = 14.sp,
-                    color = if (active) GlassPalette.Ink else GlassPalette.Ink3,
+                    color = segmentTextColor,
                     fontWeight = if (active) androidx.compose.ui.text.font.FontWeight(600)
                     else androidx.compose.ui.text.font.FontWeight.Normal,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -280,17 +288,26 @@ private fun RowScope.SkinCard(
         ),
         label = "skin-card-press-$id",
     )
+    // 原型 `.sk button` 有 .3s transition；选择态的细边框/底材应跟随真实
+    // glassSkin 偏好平滑切换，而不是点下去后一帧跳变。
+    val cardBackground by animateColorAsState(
+        targetValue = if (id == "frost") GlassPalette.Surface.copy(alpha = 0.65f)
+        else GlassPalette.Surface,
+        animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(300),
+        label = "skin-card-background-$id",
+    )
+    val cardBorder by animateColorAsState(
+        targetValue = if (on) GlassPalette.Aurora().c1 else GlassPalette.LineStrong,
+        animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(300),
+        label = "skin-card-border-$id",
+    )
     Column(
         modifier = Modifier
             .weight(1f)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(16.dp))
-            .background(
-                if (id == "frost") GlassPalette.Surface.copy(alpha = 0.65f)
-                else GlassPalette.Surface,
-            )
-            .border(1.dp, if (on) GlassPalette.Aurora().c1 else GlassPalette.LineStrong,
-                RoundedCornerShape(16.dp))
+            .background(cardBackground)
+            .border(1.dp, cardBorder, RoundedCornerShape(16.dp))
             .clickable(interactionSource = interaction, indication = null) {
                 onPick(id)
             }
