@@ -578,12 +578,21 @@ private fun CameraBadge(
         ),
         label = "model-camera-press",
     )
+    // `.cam` 是黑色半透明浮层；在明亮头像上仅靠 40% 黑底容易丢失边缘。
+    // 用与网页背景无关的低透明白描边模拟 8px backdrop blur 后的分界，且
+    // 只作为视觉层，图片导入仍由 onClick 的真实 SAF 流程完成。
+    val rimColor by animateColorAsState(
+        targetValue = if (pressed) Color.White.copy(alpha = .48f) else Color.White.copy(alpha = .24f),
+        animationSpec = if (reduceMotion) snap() else tween(180),
+        label = "model-camera-rim",
+    )
     Canvas(
         modifier = modifier
             .size(34.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(androidx.compose.foundation.shape.CircleShape)
             .background(Color.Black.copy(alpha = .40f))
+            .border(.8.dp, rimColor, androidx.compose.foundation.shape.CircleShape)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
     ) {
         val stroke = Stroke(1.7.dp.toPx())
