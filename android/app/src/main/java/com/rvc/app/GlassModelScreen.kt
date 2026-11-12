@@ -411,13 +411,21 @@ fun GlassModelScreen(
             animationSpec = if (reduceMotion) snap() else tween(300),
             label = "model-profile-text",
         )
+        val profileBackground by animateColorAsState(
+            // `.btn` 是 s1 实底；此前 30% Surface 在 frost 下会变成过透的
+            // 卡片内又一层玻璃，按钮的可操作边界比网页弱很多。
+            targetValue = if (selRole == null) GlassPalette.Surface.copy(alpha = .55f)
+            else GlassPalette.Surface,
+            animationSpec = if (reduceMotion) snap() else tween(300),
+            label = "model-profile-background",
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(50.dp)
                 .graphicsLayer { scaleX = profileScale; scaleY = profileScale }
                 .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
-                .background(GlassPalette.Surface.copy(alpha = 0.30f))
+                .background(profileBackground)
                 .border(1.dp, profileBorder, RoundedCornerShape(GlassPalette.RBtn.dp))
                 .clickable(interactionSource = profileInteraction, indication = null, enabled = selRole != null) {
                     showProfile = true
