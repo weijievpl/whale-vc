@@ -267,12 +267,24 @@ fun GlassVmicScreen(
 @Composable
 private fun SelfTestSpinner(modifier: Modifier = Modifier) {
     val motionOff = LocalGlassReduceMotion.current
+    if (motionOff) {
+        androidx.compose.foundation.Canvas(modifier.width(18.dp).height(18.dp)) {
+            drawArc(
+                color = GlassPalette.Aurora().c1,
+                startAngle = -80f,
+                sweepAngle = 285f,
+                useCenter = false,
+                style = Stroke(1.8.dp.toPx()),
+            )
+        }
+        return
+    }
     val t = rememberInfiniteTransition(label = "self-test-spinner")
     val angle by t.animateFloat(
         initialValue = 0f,
-        targetValue = if (motionOff) 0f else 360f,
+        targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            tween(if (motionOff) 1 else 800, easing = LinearEasing),
+            tween(800, easing = LinearEasing),
             RepeatMode.Restart,
         ),
         label = "self-test-angle",
