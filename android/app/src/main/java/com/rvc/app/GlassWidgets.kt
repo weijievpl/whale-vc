@@ -162,10 +162,18 @@ fun GlassCard(
 fun StatusDot(ok: Boolean, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
-            .width(7.dp).height(7.dp)
+            // 网页 ok 点有 3px 外扩光环；先画 13dp 的低透明底，再把 7dp
+            // 实点居中，避免用阴影在浅色主题中产生脏边。
+            .width(if (ok) 13.dp else 7.dp).height(if (ok) 13.dp else 7.dp)
             .clip(CircleShape)
-            .background(if (ok) GlassPalette.Ok else GlassPalette.Ink3),
-    )
+            .background(if (ok) GlassPalette.Ok.copy(alpha = .22f) else Color.Transparent),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.width(7.dp).height(7.dp).clip(CircleShape)
+                .background(if (ok) GlassPalette.Ok else GlassPalette.Ink3),
+        )
+    }
 }
 
 /** chip 徽标（顶栏 Root · KernelSU 等） */
@@ -179,11 +187,11 @@ fun GlassChip(text: String, ok: Boolean = false) {
                 else GlassPalette.Surface,
             )
             .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(99.dp))
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         StatusDot(ok)
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(7.dp))
         Text(text, fontSize = 13.sp, color = GlassPalette.Ink2)
     }
 }

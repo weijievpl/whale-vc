@@ -43,6 +43,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.viewmodel.compose.viewModel
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -143,8 +147,12 @@ fun GlassSettingsScreen(
         // ===== 深浅色：真实写 prefs，Activity 重建后由主题读取 =====
         // 原型 `.seg`：底层 s2、4dp 内边距、真实移动的 1/3 宽滑块。
         // 旧版只是给选中文字染底色，缺了整个分段控件最显眼的层次。
-        HtmlSegmentedTheme(themeMode = themeMode, reduceMotion = motionOff) { mode ->
-            vm.setGlassThemeMode(mode)
+        Box(
+            Modifier.fillMaxWidth().glassMaterialCard().padding(6.dp),
+        ) {
+            HtmlSegmentedTheme(themeMode = themeMode, reduceMotion = motionOff) { mode ->
+                vm.setGlassThemeMode(mode)
+            }
         }
 
         Row(
@@ -226,9 +234,12 @@ private fun HtmlSegmentedTheme(
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .height(40.dp)
+                        // 网页可见选择块是 40px；Android 点按热区扩大到 48dp，
+                        // 不牺牲视觉比例，也不留下难点的小目标。
+                        .height(48.dp)
+                        .semantics { role = Role.Tab; this.selected = active }
                         .clickable { onPick(modes[index]) }
-                        .padding(top = 10.dp),
+                        .padding(top = 14.dp),
                 )
             }
         }
