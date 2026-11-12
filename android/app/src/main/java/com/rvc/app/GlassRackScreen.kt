@@ -177,9 +177,11 @@ fun GlassSwitch(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val reduceMotion = LocalGlassReduceMotion.current
     val pressScale by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (pressed) .94f else 1f,
-        animationSpec = tween(180, easing = CubicBezierEasing(.3f, 1.5f, .5f, 1f)),
+        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap()
+        else tween(180, easing = CubicBezierEasing(.3f, 1.5f, .5f, 1f)),
         label = "switch-press",
     )
     Box(
@@ -205,7 +207,8 @@ fun GlassSwitch(
         ) {
             val x by animateDpAsState(
                 targetValue = if (on) 23.dp else 3.dp,
-                animationSpec = tween(450, easing = CubicBezierEasing(.3f, 1.5f, .5f, 1f)),
+                animationSpec = if (reduceMotion) androidx.compose.animation.core.snap()
+                else tween(450, easing = CubicBezierEasing(.3f, 1.5f, .5f, 1f)),
                 label = "switch-thumb",
             )
             Box(
