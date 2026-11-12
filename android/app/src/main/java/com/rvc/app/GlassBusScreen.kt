@@ -186,20 +186,45 @@ fun GlassBusScreen(
             )
             // 原型 `.go` 在 run 状态变换时以 .35s 改变背景和文字颜色；状态仍
             // 完全由真实 halActive 派生，动画只消除异步回调到达时的硬切。
+            val clay = GlassPalette.skin == "clay"
             val goBackground by animateColorAsState(
-                targetValue = if (running) GlassPalette.Aurora().c1 else GlassPalette.Ink,
+                // 网页 clay `.go` 停止态是浮起 s1，而 frost/engineering 才以
+                // Ink 作为深色主按钮。沿用 Ink 会让暖棕主题突然出现黑色块。
+                targetValue = when {
+                    running -> GlassPalette.Aurora().c1
+                    clay -> GlassPalette.Surface
+                    else -> GlassPalette.Ink
+                },
                 animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(350),
                 label = "bus-go-background",
             )
             val goContentColor by animateColorAsState(
-                targetValue = if (running) Color.White else GlassPalette.Bg,
+                targetValue = when {
+                    running -> Color.White
+                    clay -> GlassPalette.Ink
+                    else -> GlassPalette.Bg
+                },
                 animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(350),
                 label = "bus-go-content",
+            )
+            val goShadow by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (clay && running) 12f else if (clay) 7f else 0f,
+                animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(350),
+                label = "bus-go-clay-shadow",
             )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(58.dp)
+                    .then(
+                        if (clay) Modifier.shadow(
+                            goShadow.dp,
+                            RoundedCornerShape(GlassPalette.RHero.dp),
+                            ambientColor = GlassPalette.ClayShadow.copy(alpha = .62f),
+                            spotColor = if (running) GlassPalette.Aurora().c1.copy(alpha = .46f)
+                            else GlassPalette.ClayShadow,
+                        ) else Modifier,
+                    )
                     .graphicsLayer { scaleX = goScale; scaleY = goScale }
                     .clip(RoundedCornerShape(GlassPalette.RHero.dp))
                     .background(goBackground)
