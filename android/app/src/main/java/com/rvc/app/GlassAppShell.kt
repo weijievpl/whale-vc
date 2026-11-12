@@ -46,6 +46,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -290,6 +294,7 @@ private fun GlassBottomTabs(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxSize()
+                        .semantics { role = Role.Tab; this.selected = on }
                         .clickable { onSelect(index) },
                     contentAlignment = Alignment.TopCenter,
                 ) {

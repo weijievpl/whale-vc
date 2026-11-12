@@ -140,7 +140,9 @@ fun GlassRackScreen(
                     onWrite = { vm.setGateThresholdDb(it) })
             }
             RackDivider()
-            GlassModuleSection("均衡器", "五段音色修饰", eqOn,
+            // 引擎仍保留真实五段参数；首页级信息架构对齐网页，避免把实现细节
+            // 误当作用户任务标题。
+            GlassModuleSection("均衡器", "调音色", eqOn,
                 enabled = rackEnabled, onToggle = { vm.setEqOn(it) }) {
                 val gains by vm.eqGains.collectAsState()
                 val labels = listOf("低频", "中低", "中频", "中高", "高频")

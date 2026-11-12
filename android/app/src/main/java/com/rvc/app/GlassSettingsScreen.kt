@@ -180,7 +180,7 @@ fun GlassSettingsScreen(
             GlassInfoRow("SoC", soc ?: RoleManager.effectiveSoc() ?: "未知")
             GlassInfoRow("Root", rootType)
             GlassInfoRow(
-                "版本", vm.core.appVersionName() + "（5 连击进调试）", last = true,
+                "版本", vm.core.appVersionName(), last = true,
                 onClick = {
                     taps++
                     if (taps >= 5) { taps = 0; onOpenDebug() }
