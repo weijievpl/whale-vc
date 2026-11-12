@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -94,15 +95,13 @@ fun GlassVmicScreen(
                 .glassMaterialCard()
                 .padding(14.dp),
         ) {
-            // 六类目标手动换行（不引 FlowRow —— 版本依赖不稳）
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // 标签文字比原型宽（中文六类采集源），两列才能在 440dp canvas
-                // 内不挤压、不截断；仍保持原型的 chip 包裹式编排。
-                VirtualMicEngine.Target.entries.chunked(2).forEach { rowTargets ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        rowTargets.forEach { t -> TargetChip(t, injectTargets, vm) }
-                    }
-                }
+            // 原型 `.tg` 是按内容自然换行；不用固定两列，宽屏与字体放大时都能
+            // 保留 chip 自己的尺寸和左侧短标记。
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                VirtualMicEngine.Target.entries.forEach { t -> TargetChip(t, injectTargets, vm) }
             }
         }
 
@@ -180,9 +179,17 @@ fun GlassVmicScreen(
                         color = if (done || runningStage) GlassPalette.Ink else GlassPalette.Ink3)
                 }
             }
+            val selfPassed = selfTestTxt?.contains("通过") == true ||
+                selfTestTxt?.contains("PASS", ignoreCase = true) == true
+            val selfFailed = selfTestTxt != null && !selfTesting && !selfPassed
             Text(
                 selfTestTxt ?: "听到「嘀」即说明整条链路是通的。",
-                fontSize = 13.sp, color = GlassPalette.Ink2,
+                fontSize = 13.sp,
+                color = when {
+                    selfPassed -> GlassPalette.Ok
+                    selfFailed -> GlassPalette.Danger
+                    else -> GlassPalette.Ink2
+                },
             )
             Spacer(Modifier.height(10.dp))
             Row(
@@ -194,6 +201,11 @@ fun GlassVmicScreen(
                     .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(GlassPalette.RBtn.dp))
                     .clickable(enabled = !selfTesting) {
                         scope.launch(Dispatchers.Main) {
+                            if (!injectRunning) {
+                                selfTestStage = 0
+                                selfTestTxt = "请先在上方启用注入通道。"
+                                return@launch
+                            }
                             selfTesting = true
                             // 不伪造网页演示版的逐帧 setTimeout 进度。底层自检是
                             // 单次独立 root 进程，真实可观察的边界只有“已启动”和
