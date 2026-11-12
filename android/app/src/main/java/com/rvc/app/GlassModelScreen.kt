@@ -1,6 +1,7 @@
 package com.rvc.app
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.animation.core.animateDpAsState
@@ -47,17 +49,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.layout.ContentScale
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
 
 /**
@@ -483,17 +488,24 @@ private fun snapToStep(value: Float, min: Float, max: Float, step: Float): Float
 /** HTML `.av.fill`：优先真实角色头像，缺失时才使用网页同款 generated gradient。 */
 @Composable
 private fun ModelCardArt(role: RoleInfo, active: Boolean, avatarRevision: Long) {
-    val avatar = remember(role.dir.absolutePath, avatarRevision) {
-        RoleAvatar.find(role.dir)?.let { file ->
-            runCatching { android.graphics.BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+    // 头像可能是相册里的原图；不能在轮播的主线程 composition 中 decode，
+    // 否则点相机换图时会直接卡住 tab/动画。用既有采样解码器落到 IO。
+    val avatarFile = remember(role.dir.absolutePath, avatarRevision) { RoleAvatar.find(role.dir) }
+    val avatar by produceState<android.graphics.Bitmap?>(
+        initialValue = null,
+        key1 = avatarFile?.absolutePath,
+        key2 = avatarFile?.lastModified() ?: 0L,
+        key3 = avatarRevision,
+    ) {
+        value = avatarFile?.let { file ->
+            withContext(Dispatchers.IO) { RoleAvatar.decodeScaled(file, 720) }
         }
     }
     if (avatar != null) {
-        androidx.compose.ui.viewinterop.AndroidView(
-            factory = { ctx -> android.widget.ImageView(ctx).apply {
-                scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
-                setImageBitmap(avatar)
-            } },
+        Image(
+            bitmap = avatar!!.asImageBitmap(),
+            contentDescription = "${role.name} 的头像",
+            contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
         )
     } else {
