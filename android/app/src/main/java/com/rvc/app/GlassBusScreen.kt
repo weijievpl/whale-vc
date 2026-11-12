@@ -129,15 +129,15 @@ fun GlassBusScreen(
                     .clickable { onGoModel() },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .width(40.dp)
-                        .height(40.dp)
-                        .clip(RoundedCornerShape(GlassPalette.RSm.dp))
-                        .background(GlassPalette.Aurora().c1.copy(alpha = .22f)),
-                    contentAlignment = Alignment.Center,
-                ) { Text("♪", fontSize = 20.sp, color = GlassPalette.Ink) }
-                Spacer(Modifier.width(10.dp))
+                // 原型首页 #rav 与模型轮播共用同一角色视觉，不应退回音乐符号。
+                // 真实头像存在就裁切显示；不存在才走 RoleAvatar 的名字渐变回退。
+                RoleAvatarView(
+                    name = curRole?.name ?: "?",
+                    dir = curRole?.dir,
+                    size = 40.dp,
+                    corner = GlassPalette.RSm.dp,
+                )
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(curRole?.name ?: "未选择模型", fontSize = 16.sp,
                         color = GlassPalette.Ink,
