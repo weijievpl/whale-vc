@@ -128,7 +128,13 @@ fun GlassAppShell(
     val accentTarget = GlassPalette.accentForRole(roleIndex)
     val animatedAccent by animateColorAsState(
         targetValue = accentTarget,
-        animationSpec = tween(if (reduceMotion) 1 else 700),
+        // 网页根变量 `--acc` 在正常状态 700ms 过渡；减弱动效不应仍创建
+        // 1ms animation，直接 snap 才能让整套强调色（底栏/卡片/流程）同时落位。
+        animationSpec = if (reduceMotion) {
+            androidx.compose.animation.core.snap()
+        } else {
+            tween(700)
+        },
         label = "role-accent",
     )
     GlassPalette.setAccent(animatedAccent)
