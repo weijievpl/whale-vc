@@ -92,15 +92,17 @@ fun GlassVmicScreen(
             .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 20.dp, start = 2.dp, end = 2.dp, bottom = 4.dp)) {
+        GlassEntrance(0) { Row(modifier = Modifier.fillMaxWidth().padding(top = 20.dp, start = 2.dp, end = 2.dp, bottom = 4.dp)) {
             Text("声卡", fontSize = 30.sp, color = GlassPalette.Ink,
                 fontWeight = androidx.compose.ui.text.font.FontWeight(600))
-        }
+        } }
 
+        GlassEntrance(1) { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // ===== 采集源 =====
         InfoCard {
             InfoRow("采集源", captureName, last = true)
         }
+        } }
 
         SectionLabel("注入到") {
             Text("不确定就别关", fontSize = 12.sp, color = GlassPalette.Ink3)
@@ -124,7 +126,7 @@ fun GlassVmicScreen(
         }
 
         // ===== 注入主开关 =====
-        Row(
+        GlassEntrance(2) { Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .glassMaterialCard()
@@ -152,10 +154,10 @@ fun GlassVmicScreen(
                     scope.launch(Dispatchers.Main) { vm.setInjectRunning(on) }
                 }
             }
-        }
+        } }
 
         // ===== 状态信息行 =====
-        InfoCard {
+        GlassEntrance(3) { InfoCard {
             InfoRow("root 权限", rootType)
             InfoRow("变声引擎", if (halActive) "运行中" else "未运行",
                 ok = halActive)
@@ -166,9 +168,10 @@ fun GlassVmicScreen(
             )
             InfoRow("可用采集源", snapshot?.captureSources?.size?.let { "$it 路" } ?: "正在读取…")
             InfoRow("可用注入目标", snapshot?.injectTargets?.size?.let { "$it 路" } ?: "正在读取…", last = true)
-        }
+        } }
 
         // ===== 连通性自检（真实 selfTestInject） =====
+        GlassEntrance(4) { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionLabel("连通性自检") { }
         var selfTestTxt by remember { mutableStateOf<String?>(null) }
         var selfTestStage by remember { mutableStateOf(0) }
@@ -256,8 +259,9 @@ fun GlassVmicScreen(
                     fontSize = 15.sp, color = GlassPalette.Ink,
                     fontWeight = androidx.compose.ui.text.font.FontWeight(600))
             }
-        }
+        } }
     }
+}
 
 /** 原型 `.s.r i` 的旋转描边：仅在真实自检已开始但还未返回时显示。 */
 @Composable
