@@ -130,8 +130,9 @@ fun GlassAppShell(
             .background(GlassPalette.Bg),
         contentAlignment = Alignment.Center,
     ) {
-        // 原型 .app：max-width:440px；平板/大屏居中且外框圆角。
-        val wide = maxWidth > 520.dp
+        // 网页原型的 `.app` 是无条件 max-width:440px。此前以 520dp 才收窄，
+        // 使 441~520dp 的手机/分屏里所有元素被整体放大，是“布局太大”的主因。
+        val wide = maxWidth > 440.dp
         Box(
             modifier = Modifier
                 .then(if (wide) Modifier.width(440.dp) else Modifier.fillMaxWidth())
@@ -139,8 +140,13 @@ fun GlassAppShell(
                 .clip(if (wide) RoundedCornerShape(32.dp) else RoundedCornerShape(0.dp))
                 .background(GlassPalette.Bg),
         ) {
-        // 原型 <div class=bgx><i/><i/><i/></div>
-        AuroraBackground(running = vm.halActive.collectAsState().value, modifier = Modifier.fillMaxSize())
+        // 原型 bgx 只属于 frost；工程/哑光材质保持干净底色，不能让极光穿透。
+        if (skin == "frost") {
+            AuroraBackground(
+                running = vm.halActive.collectAsState().value,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
 
         AnimatedContent(
             targetState = current,
@@ -180,47 +186,11 @@ fun GlassAppShell(
             onSelect = { next -> current = next },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
-        // 网页 `.skb`：悬在 tabs 上方的材质快速切换，写入真实持久化状态。
-        GlassSkinQuickSwitch(
-            current = skin,
-            onNext = { next -> vm.setGlassSkin(next) },
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .offset(x = (-14).dp, y = (-50).dp),
-        )
     }
     }
 }
 }
 
-
-@Composable
-private fun GlassSkinQuickSwitch(
-    current: String,
-    onNext: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    // 用户明确取消液态玻璃；快捷入口只循环仍保留的三种材质。
-    val labels = mapOf("eng" to "工程", "frost" to "磨砂", "clay" to "哑光")
-    val order = listOf("eng", "frost", "clay")
-    Row(
-        modifier = modifier
-            .height(36.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(GlassPalette.Surface.copy(alpha = .82f))
-            .clickable {
-                val index = order.indexOf(current).coerceAtLeast(0)
-                onNext(order[(index + 1) % order.size])
-            }
-            .padding(horizontal = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("◌", fontSize = 17.sp, color = GlassPalette.Ink2)
-        Spacer(Modifier.width(5.dp))
-        Text(labels[current] ?: "磨砂", fontSize = 13.sp, color = GlassPalette.Ink,
-            fontWeight = androidx.compose.ui.text.font.FontWeight(600))
-    }
-}
 
 @Composable
 private fun GlassBottomTabs(

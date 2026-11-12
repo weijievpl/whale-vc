@@ -98,7 +98,7 @@ fun GlassBusScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(GlassPalette.RHero.dp))
-                .background(GlassPalette.Surface.copy(alpha = GlassPalette.HeroAlpha))
+                .background(GlassPalette.heroSurface())
                 .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(GlassPalette.RHero.dp))
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

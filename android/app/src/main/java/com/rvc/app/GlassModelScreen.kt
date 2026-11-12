@@ -113,7 +113,8 @@ fun GlassModelScreen(
         // LazyRow 的 item 横轴约束是无限的，不能在其 item 内调用
         // fillMaxWidth(0.78f)。先在受限父容器计算网页 `.mc { width:78% }`
         // 对应的明确 dp 宽度，避免特定 Compose 版本在量测时闪退。
-        BoxWithConstraints(Modifier.fillMaxWidth().height(330.dp)) {
+        // 原型 4:5 + max-height:330；小屏上此前固定 330dp 会压迫下方内容。
+        BoxWithConstraints(Modifier.fillMaxWidth().height(318.dp)) {
             val cardWidth = maxWidth * 0.78f
             LazyRow(
                 state = listState,

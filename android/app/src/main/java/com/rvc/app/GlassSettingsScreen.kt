@@ -114,13 +114,11 @@ fun GlassSettingsScreen(
 
         // ===== 界面材质（网页原型 .sk 四张卡；真实保存偏好） =====
         SectionLabel2("界面材质")
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // 移除液态后不再留下第二行半张空卡，三种材质并排，减少页面纵向体积。
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SkinCard("eng", "工程", "细线 · 等宽数字", skin, vm::setGlassSkin)
                 SkinCard("frost", "磨砂", "极光背景 · 动态", skin, vm::setGlassSkin)
-            }
-            // 用户取消液态玻璃，保留哑光软质作为第三个真实可选材质。
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SkinCard("clay", "哑光软质", "无模糊 · 最省电", skin, vm::setGlassSkin)
             }
         }
@@ -142,12 +140,14 @@ fun GlassSettingsScreen(
                 Text(
                     label,
                     fontSize = 13.sp,
-                    color = if (on) Color.White else GlassPalette.Ink2,
+                    // 浅色主题下白字落在浅色 selected pill 上对比不足；原型的
+                    // 选中态是当前 ink 色而不是固定白字。
+                    color = if (on) GlassPalette.Ink else GlassPalette.Ink2,
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
                         .background(
-                            if (on) GlassPalette.SurfaceAlt.copy(alpha = 0.9f)
+                            if (on) GlassPalette.Surface.copy(alpha = 0.92f)
                             else Color.Transparent)
                         .clickable {
                             vm.setGlassThemeMode(listOf("auto", "dark", "light")[i])
@@ -236,9 +236,9 @@ private fun RowScope.SkinCard(
     ) {
         Box(Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(10.dp)).background(preview))
         Spacer(Modifier.height(6.dp))
-        Text(title, fontSize = 15.sp, color = GlassPalette.Ink,
+        Text(title, fontSize = 14.sp, color = GlassPalette.Ink,
             fontWeight = androidx.compose.ui.text.font.FontWeight(600))
-        Text(sub, fontSize = 12.sp, color = GlassPalette.Ink3)
+        Text(sub, fontSize = 11.sp, color = GlassPalette.Ink3)
     }
 }
 

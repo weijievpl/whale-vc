@@ -63,9 +63,9 @@ fun AuroraBackground(running: Boolean, modifier: Modifier = Modifier) {
                     center = Offset(cx, cy),
                 )
             }
-            staticBlob(-90f, -70f, 340f, GlassPalette.Aurora().c1.copy(alpha = 0.50f))
-            staticBlob(size.width + 110f, 230f, 300f, GlassPalette.Aurora().c2.copy(alpha = 0.40f))
-            staticBlob(size.width * 0.12f, size.height + 70f, 280f, GlassPalette.Aurora().c3.copy(alpha = 0.36f))
+            staticBlob(-90f, -70f, 340f, GlassPalette.Aurora().c1.copy(alpha = 0.38f))
+            staticBlob(size.width + 110f, 230f, 300f, GlassPalette.Aurora().c2.copy(alpha = 0.31f))
+            staticBlob(size.width * 0.12f, size.height + 70f, 280f, GlassPalette.Aurora().c3.copy(alpha = 0.28f))
         }
         return
     }
@@ -93,9 +93,11 @@ fun AuroraBackground(running: Boolean, modifier: Modifier = Modifier) {
                 radius = r, center = Offset(cx + ox, cy + oy),
             )
         }
-        blob(-90f, -70f, 340f, GlassPalette.Aurora().c1.copy(alpha = 0.50f), w1)
-        blob(s.width + 110f, 230f, 300f, GlassPalette.Aurora().c2.copy(alpha = 0.40f), w2)
-        blob(s.width * 0.12f, s.height + 70f, 280f, GlassPalette.Aurora().c3.copy(alpha = 0.36f), w3)
+        // 卡片要能读，极光只做氛围而不是一层高饱和底图；运行中仍通过周期
+        // 由 17/22/19 秒收敛至 9 秒来表达真实引擎状态。
+        blob(-90f, -70f, 340f, GlassPalette.Aurora().c1.copy(alpha = 0.38f), w1)
+        blob(s.width + 110f, 230f, 300f, GlassPalette.Aurora().c2.copy(alpha = 0.31f), w2)
+        blob(s.width * 0.12f, s.height + 70f, 280f, GlassPalette.Aurora().c3.copy(alpha = 0.28f), w3)
     }
 }
 
@@ -112,7 +114,13 @@ fun GlassCard(
     androidx.compose.foundation.layout.Column(
         modifier = modifier
             .clip(RoundedCornerShape(GlassPalette.RBig.dp))
-            .background(GlassPalette.cardSurface().copy(alpha = alpha))
+            // cardSurface() 在 frost 下已带 46% alpha；旧写法再次 copy(alpha)
+            // 实际变成约 21%，导致卡片像一层过亮/过花的薄膜。这里仅对 frost
+            // 使用调用方指定的一次透明度，工程/哑光仍使用各自不透明表面。
+            .background(
+                if (GlassPalette.skin == "frost") GlassPalette.Surface.copy(alpha = alpha)
+                else GlassPalette.cardSurface(),
+            )
             .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(GlassPalette.RBig.dp))
             .padding(16.dp),
         content = content,
