@@ -261,13 +261,27 @@ fun GlassVmicScreen(
                 250, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.5f, .5f, 1f)),
             label = "self-test-button-press",
         )
+        // 原型独立 `.btn` 是 s1 实底；30% Surface 在 frost 下会融进步骤卡，
+        // 让“开始自检”看似一段说明文字而不是下一步动作。disabled 的视觉
+        // 仍交给真实 selfTesting 状态降低对比，不能借此伪造不可用逻辑。
+        val selfTestButtonBackground by animateColorAsState(
+            targetValue = if (selfTesting) GlassPalette.Surface.copy(alpha = .55f)
+            else GlassPalette.Surface,
+            animationSpec = if (reduceMotion) snap() else tween(300),
+            label = "self-test-button-background",
+        )
+        val selfTestButtonTextColor by animateColorAsState(
+            targetValue = if (selfTesting) GlassPalette.Ink3 else GlassPalette.Ink,
+            animationSpec = if (reduceMotion) snap() else tween(300),
+            label = "self-test-button-text",
+        )
         Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)
                     .graphicsLayer { scaleX = selfTestScale; scaleY = selfTestScale }
                     .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
-                    .background(GlassPalette.Surface.copy(alpha = 0.30f))
+                    .background(selfTestButtonBackground)
                     .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(GlassPalette.RBtn.dp))
                     .clickable(interactionSource = selfTestInteraction, indication = null, enabled = !selfTesting) {
                         scope.launch(Dispatchers.Main) {
@@ -292,7 +306,7 @@ fun GlassVmicScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(if (selfTesting) "自检中…" else if (selfTestTxt == null) "开始自检" else "重新自检",
-                    fontSize = 15.sp, color = GlassPalette.Ink,
+                    fontSize = 15.sp, color = selfTestButtonTextColor,
                     fontWeight = androidx.compose.ui.text.font.FontWeight(600))
             }
         } }
