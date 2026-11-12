@@ -8,6 +8,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -311,22 +312,24 @@ private fun TargetChip(
     val on = t in current
     val interaction = remember(t) { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val reduceMotion = LocalGlassReduceMotion.current
     val pressScale by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (pressed) .95f else 1f,
-        animationSpec = tween(220, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.4f, .5f, 1f)),
+        animationSpec = if (reduceMotion) snap() else tween(
+            220, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.4f, .5f, 1f)),
         label = "target-chip-press-${t.name}",
     )
     // 原型 `.tg button::before` 的短标记并不是突然出现：宽度和右边距都在
     // 300ms 内从 0 推到 8px，tag 的文字会被平顺推开。
     val markerWidth by animateDpAsState(
         targetValue = if (on) 8.dp else 0.dp,
-        animationSpec = tween(if (LocalGlassReduceMotion.current) 1 else 300,
+        animationSpec = if (reduceMotion) snap() else tween(300,
             easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.4f, .5f, 1f)),
         label = "target-marker-width-${t.name}",
     )
     val markerGap by animateDpAsState(
         targetValue = if (on) 8.dp else 0.dp,
-        animationSpec = tween(if (LocalGlassReduceMotion.current) 1 else 300,
+        animationSpec = if (reduceMotion) snap() else tween(300,
             easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.4f, .5f, 1f)),
         label = "target-marker-gap-${t.name}",
     )
@@ -338,6 +341,21 @@ private fun TargetChip(
         VirtualMicEngine.Target.CAMCORDER -> "摄像"
         VirtualMicEngine.Target.VOICE_PERFORMANCE -> "演出录音"
     }
+    val chipBorder by animateColorAsState(
+        targetValue = if (on) GlassPalette.Aurora().c1.copy(alpha = .55f) else GlassPalette.LineStrong,
+        animationSpec = if (reduceMotion) snap() else tween(300),
+        label = "target-chip-border-${t.name}",
+    )
+    val chipBackground by animateColorAsState(
+        targetValue = if (on) GlassPalette.Aurora().c1.copy(alpha = .11f) else Color.Transparent,
+        animationSpec = if (reduceMotion) snap() else tween(300),
+        label = "target-chip-background-${t.name}",
+    )
+    val chipTextColor by animateColorAsState(
+        targetValue = if (on) GlassPalette.Ink else GlassPalette.Ink3,
+        animationSpec = if (reduceMotion) snap() else tween(300),
+        label = "target-chip-text-${t.name}",
+    )
     Row(
         modifier = Modifier
             // 标签视觉高度沿用网页 9dp padding，但交互热区不小于 Android 48dp。
@@ -346,9 +364,9 @@ private fun TargetChip(
             .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
             .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
             // 原型 .tg button.on：主题色只轻铺底，同时保留轮廓与左侧短标记。
-            .border(1.dp, if (on) GlassPalette.Aurora().c1.copy(alpha = .55f) else GlassPalette.LineStrong,
+            .border(1.dp, chipBorder,
                 RoundedCornerShape(GlassPalette.RBtn.dp))
-            .background(if (on) GlassPalette.Aurora().c1.copy(alpha = .11f) else Color.Transparent)
+            .background(chipBackground)
             .clickable(interactionSource = interaction, indication = null) {
                 val next = current.toMutableSet()
                 if (on) next.remove(t) else next.add(t)
@@ -363,7 +381,7 @@ private fun TargetChip(
                 .background(GlassPalette.Aurora().c1),
         )
         Spacer(Modifier.width(markerGap))
-        Text(shortLabel, fontSize = 13.sp, color = if (on) GlassPalette.Ink else GlassPalette.Ink3)
+        Text(shortLabel, fontSize = 13.sp, color = chipTextColor)
     }
 }
 
