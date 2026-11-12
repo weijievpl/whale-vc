@@ -472,13 +472,20 @@ private fun ModelCardArt(role: RoleInfo, active: Boolean) {
     } else {
         val color = if (active) GlassPalette.Aurora().c1 else GlassPalette.Aurora().c2
         Box(
-            modifier = Modifier.fillMaxSize().background(
-                androidx.compose.ui.graphics.Brush.linearGradient(
-                    listOf(color.copy(alpha = 0.72f), GlassPalette.Bg),
-                ),
-            ),
+            modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
+            // 原型 `.av.gen` 不是纯色占位：上左高光叠在由角色 accent 推导的深色底材。
+            Box(
+                Modifier.fillMaxSize().background(
+                    androidx.compose.ui.graphics.Brush.linearGradient(
+                        listOf(color.copy(alpha = .54f), GlassPalette.Bg),
+                        start = Offset(0f, 0f),
+                        end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
+                    ),
+                ),
+            )
+            ModelFallbackFlame(color, LocalGlassReduceMotion.current)
             Text(
                 role.name.take(1).ifBlank { "01" },
                 fontSize = 54.sp,
@@ -487,5 +494,52 @@ private fun ModelCardArt(role: RoleInfo, active: Boolean) {
                 color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.9f),
             )
         }
+    }
+}
+
+/** 原型内置头像的火焰/花瓣语汇；只用于真实头像缺失的视觉回退。 */
+@Composable
+private fun ModelFallbackFlame(color: Color, reduceMotion: Boolean) {
+    val stretch by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (reduceMotion) 1f else 1.06f,
+        animationSpec = if (reduceMotion) snap() else androidx.compose.animation.core.tween(
+            1100, easing = androidx.compose.animation.core.FastOutSlowInEasing,
+        ),
+        label = "role-flame-stretch",
+    )
+    Canvas(Modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        drawCircle(
+            brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                listOf(color.copy(alpha = .72f), Color.Transparent),
+                center = Offset(w * .25f, h * .15f), radius = maxOf(w, h) * .95f,
+            ),
+            radius = maxOf(w, h) * .95f,
+            center = Offset(w * .25f, h * .15f),
+        )
+        drawCircle(
+            color.copy(alpha = .28f), radius = w * .31f, center = Offset(w * .5f, h * .40f),
+            style = Stroke(1.5.dp.toPx()),
+        )
+        listOf(.18f to .20f, .77f to .15f, .72f to .46f, .26f to .54f).forEach { (x, y) ->
+            drawCircle(color.copy(alpha = .38f), radius = w * .035f, center = Offset(w * x, h * y))
+        }
+        val cx = w * .5f
+        val base = h * .77f
+        val flame = androidx.compose.ui.graphics.Path().apply {
+            moveTo(cx, base - h * .34f * stretch)
+            cubicTo(cx + w * .10f, base - h * .19f, cx + w * .13f, base - h * .06f, cx + w * .10f, base)
+            cubicTo(cx + w * .06f, base + h * .06f, cx - w * .07f, base + h * .06f, cx - w * .11f, base)
+            cubicTo(cx - w * .13f, base - h * .08f, cx - w * .05f, base - h * .20f, cx, base - h * .34f * stretch)
+            close()
+        }
+        drawPath(
+            flame,
+            androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(color.copy(alpha = .98f), color.copy(alpha = .35f)),
+                startY = base - h * .34f, endY = base + h * .04f,
+            ),
+        )
     }
 }
