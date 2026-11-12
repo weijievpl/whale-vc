@@ -565,6 +565,14 @@ private fun FlowGlyph(kind: String, color: Color) {
 @Composable
 fun FlowConnector(active: Boolean, delayMillis: Int = 0, modifier: Modifier = Modifier) {
     val reduceMotion = LocalGlassReduceMotion.current
+    // `.ln` 的基线也属于运行态反馈：网页运行时三条链路一起转为强调色，
+    // 扫光只是其上的短暂高亮。先做 300ms 基线变色，再叠 1.4s 扫光。
+    val lineColor by animateColorAsState(
+        targetValue = if (active) GlassPalette.Aurora().c1.copy(alpha = .50f)
+        else GlassPalette.LineStrong,
+        animationSpec = if (reduceMotion) snap() else tween(300),
+        label = "flow-line-color-$delayMillis",
+    )
     val transition = if (active && !reduceMotion) rememberInfiniteTransition(label = "flow-sweep") else null
     val position = transition?.animateFloat(
         initialValue = 0f,
@@ -578,7 +586,7 @@ fun FlowConnector(active: Boolean, delayMillis: Int = 0, modifier: Modifier = Mo
     )?.value ?: 0f
     Canvas(modifier.height(44.dp)) {
         val y = size.height / 2f
-        drawLine(GlassPalette.LineStrong, Offset(0f, y), Offset(size.width, y), 2f)
+        drawLine(lineColor, Offset(0f, y), Offset(size.width, y), 2f)
         if (active) {
             val x = position * (size.width + 36f) - 18f
             drawLine(
