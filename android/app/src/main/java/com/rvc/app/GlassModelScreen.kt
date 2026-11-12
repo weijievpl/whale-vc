@@ -4,6 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.AnimatedVisibility
@@ -261,15 +264,25 @@ fun GlassModelScreen(
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         val selRole = roles.getOrNull(selIdx)
         val isAct = selRole != null && selRole.modelId == currentRoleId
+        val useInteraction = remember(selRole?.modelId) { MutableInteractionSource() }
+        val usePressed by useInteraction.collectIsPressedAsState()
+        val useScale by animateFloatAsState(
+            targetValue = if (usePressed) .97f else 1f,
+            animationSpec = if (reduceMotion) snap() else tween(
+                250, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.5f, .5f, 1f),
+            ),
+            label = "model-use-press",
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(50.dp)
+                .graphicsLayer { scaleX = useScale; scaleY = useScale }
                 .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
                 .background(
                     if (isAct) GlassPalette.SurfaceAlt.copy(alpha = 0.7f)
                     else GlassPalette.Aurora().c1)
-                .clickable(enabled = !isAct && selRole != null) {
+                .clickable(interactionSource = useInteraction, indication = null, enabled = !isAct && selRole != null) {
                     scope.launch(Dispatchers.Main) { selRole?.let { vm.setCurrentRole(it.modelId) } }
                 },
             horizontalArrangement = Arrangement.Center,

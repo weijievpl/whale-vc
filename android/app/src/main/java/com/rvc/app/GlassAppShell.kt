@@ -15,6 +15,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -282,8 +284,12 @@ private fun GlassBottomTabs(
         Row(modifier = Modifier.fillMaxSize()) {
             tabs.forEachIndexed { index, tab ->
                 val on = index == selected
+                val interaction = remember(index) { MutableInteractionSource() }
+                val pressed by interaction.collectIsPressedAsState()
                 val iconScale by androidx.compose.animation.core.animateFloatAsState(
-                    targetValue = if (on) 1.1f else 1f,
+                    // 网页 tabs 的点击态会先缩到 .88，再回到选中态 1.1；
+                    // 之前只有选中动画，手指落下时底栏没有“按到”的反馈。
+                    targetValue = if (pressed) .88f else if (on) 1.1f else 1f,
                     animationSpec = tween(
                         if (LocalGlassReduceMotion.current) 1 else 450,
                         easing = CubicBezierEasing(.3f, 1.8f, .5f, 1f),
@@ -295,7 +301,7 @@ private fun GlassBottomTabs(
                         .weight(1f)
                         .fillMaxSize()
                         .semantics { role = Role.Tab; this.selected = on }
-                        .clickable { onSelect(index) },
+                        .clickable(interactionSource = interaction, indication = null) { onSelect(index) },
                     contentAlignment = Alignment.TopCenter,
                 ) {
                     androidx.compose.foundation.layout.Column(
