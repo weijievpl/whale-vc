@@ -367,18 +367,42 @@ fun GlassModelScreen(
         } }
 
         // ===== 按我的声音调校（直接接入真实 VoiceProfiler） =====
+        val profileInteraction = remember { MutableInteractionSource() }
+        val profilePressed by profileInteraction.collectIsPressedAsState()
+        val profileScale by animateFloatAsState(
+            targetValue = if (profilePressed) .97f else 1f,
+            animationSpec = if (reduceMotion) snap() else tween(
+                250, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.5f, .5f, 1f),
+            ),
+            label = "model-profile-press",
+        )
+        // 原型所有 `.btn` 共用 transform/background/color/border 的过渡语汇；
+        // 此入口此前是唯一没有按压回弹的可操作按钮，显得像静态说明条。
+        val profileBorder by animateColorAsState(
+            targetValue = if (selRole == null) GlassPalette.Line else GlassPalette.LineStrong,
+            animationSpec = if (reduceMotion) snap() else tween(300),
+            label = "model-profile-border",
+        )
+        val profileTextColor by animateColorAsState(
+            targetValue = if (selRole == null) GlassPalette.Ink3 else GlassPalette.Ink,
+            animationSpec = if (reduceMotion) snap() else tween(300),
+            label = "model-profile-text",
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(50.dp)
+                .graphicsLayer { scaleX = profileScale; scaleY = profileScale }
                 .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
                 .background(GlassPalette.Surface.copy(alpha = 0.30f))
-                .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(GlassPalette.RBtn.dp))
-                .clickable(enabled = selRole != null) { showProfile = true },
+                .border(1.dp, profileBorder, RoundedCornerShape(GlassPalette.RBtn.dp))
+                .clickable(interactionSource = profileInteraction, indication = null, enabled = selRole != null) {
+                    showProfile = true
+                },
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("按我的声音调校 · 录 3 分钟纯人声", fontSize = 15.sp, color = GlassPalette.Ink)
+            Text("按我的声音调校 · 录 3 分钟纯人声", fontSize = 15.sp, color = profileTextColor)
         }
     }
 
