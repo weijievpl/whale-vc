@@ -140,7 +140,7 @@ fun GlassBusScreen(
                         color = GlassPalette.Ink,
                         fontWeight = androidx.compose.ui.text.font.FontWeight(600))
                     Text(
-                        curRole?.modelId?.removePrefix("disk:") ?: "去模型页选择",
+                        if (curRole == null) "去模型页选择" else "key ${formatSigned(vm.paramsKey())} · idx ${"%.2f".format(vm.paramsIdx())} · rms ${"%.2f".format(vm.paramsRms())}",
                         fontSize = 12.sp, color = GlassPalette.Ink3,
                     )
                 }
@@ -202,7 +202,7 @@ fun GlassBusScreen(
             ) {
                 FlowNode("mic", "采集", "48k", active = running)
                 FlowConnector(running, Modifier.weight(1f).padding(horizontal = 4.dp))
-                FlowNode("sliders", "机架", if (rackEnabled) "开" else "关", active = rackEnabled && running)
+                FlowNode("sliders", "机架", if (rackEnabled) "开" else "关", active = running)
                 FlowConnector(running, Modifier.weight(1f).padding(horizontal = 4.dp))
                 FlowNode(
                     "wave", "变声",
@@ -210,7 +210,7 @@ fun GlassBusScreen(
                     active = running,
                 )
                 FlowConnector(running, Modifier.weight(1f).padding(horizontal = 4.dp))
-                FlowNode("speaker", "注入", "×${injectTargets.size}", active = injectRunning)
+                FlowNode("speaker", "注入", "×${injectTargets.size}", active = running)
             }
         }
 
@@ -249,17 +249,10 @@ fun GlassBusScreen(
             }
         }
 
-        // ===== 采集源信息行 =====
-        GlassCard {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("采集源", fontSize = 13.sp, color = GlassPalette.Ink2)
-                Text(captureName, fontSize = 13.sp,
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                    color = GlassPalette.Ink2, textAlign = androidx.compose.ui.text.style.TextAlign.End)
-            }
-        }
     }
 }
+
+private fun formatSigned(value: Int): String = if (value > 0) "+$value" else value.toString()
 
 /** 原型 `.m`：标签/数值同行，4dp 电平条占下一整行。 */
 @Composable

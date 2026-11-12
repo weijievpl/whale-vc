@@ -130,7 +130,9 @@ fun GlassModelScreen(
         // 原型 `.mc` 是 4:5 且 max-height:330。此前外层固定 318dp 后让
         // 卡片 fillMaxHeight，实际被拉成近似正方形，是模型页“不像网页”的主因。
         // 先按 78% 计算宽度，再按 max-height 反推最大 264dp 宽，始终保留 4:5。
-        BoxWithConstraints(Modifier.fillMaxWidth().height(318.dp)) {
+        // `.car` 自身还有 4px/10px 上下内边距；留出 344dp 才不会裁掉
+        // 330dp 卡片的阴影、缩放相邻项与底部遮罩。
+        BoxWithConstraints(Modifier.fillMaxWidth().height(344.dp)) {
             val baseCardWidth = maxWidth * 0.78f
             val cardWidth = minOf(baseCardWidth, 264.dp)
             val cardHeight = cardWidth * 1.25f
