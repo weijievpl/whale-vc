@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,6 +39,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -295,6 +300,9 @@ private fun TargetChip(
     }
     Row(
         modifier = Modifier
+            // 标签视觉高度沿用网页 9dp padding，但交互热区不小于 Android 48dp。
+            .defaultMinSize(minHeight = 48.dp)
+            .semantics { role = Role.Checkbox; this.selected = on }
             .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
             // 原型 .tg button.on：主题色只轻铺底，同时保留轮廓与左侧短标记。
             .border(1.dp, if (on) GlassPalette.Aurora().c1.copy(alpha = .55f) else GlassPalette.LineStrong,
