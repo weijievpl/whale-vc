@@ -192,7 +192,8 @@ fun GlassVmicScreen(
                     Box(
                         Modifier.width(22.dp).height(22.dp)
                             .clip(androidx.compose.foundation.shape.CircleShape)
-                            .background(if (done) GlassPalette.Ok else GlassPalette.Line)
+                            .background(if (done) GlassPalette.Ok else Color.Transparent)
+                            .then(if (done) Modifier else Modifier.border(1.5.dp, GlassPalette.LineStrong, androidx.compose.foundation.shape.CircleShape))
                     ) {
                         if (runningStage) SelfTestSpinner(Modifier.align(Alignment.Center))
                         if (done) Text("✓", color = Color.White, fontSize = 14.sp,
@@ -212,11 +213,12 @@ fun GlassVmicScreen(
                     else -> GlassPalette.Ink2
                 },
             )
-            Spacer(Modifier.height(10.dp))
-            Row(
+        }
+        // 网页中自检步骤卡与开始按钮是两个层级；按钮留在卡外，反馈更明确。
+        Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(46.dp)
+                    .height(50.dp)
                     .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
                     .background(GlassPalette.Surface.copy(alpha = 0.30f))
                     .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(GlassPalette.RBtn.dp))
@@ -248,7 +250,6 @@ fun GlassVmicScreen(
             }
         }
     }
-}
 
 /** 原型 `.s.r i` 的旋转描边：仅在真实自检已开始但还未返回时显示。 */
 @Composable
@@ -344,23 +345,24 @@ private fun InfoCard(content: @Composable androidx.compose.foundation.layout.Col
 
 @Composable
 private fun InfoRow(label: String, value: String, ok: Boolean? = null, last: Boolean = false) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, fontSize = 13.sp, color = GlassPalette.Ink)
-        Spacer(Modifier.weight(1f))
-        Text(
-            value,
-            fontSize = 13.sp,
-            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-            color = when {
-                ok == true -> GlassPalette.Ok
-                ok == false -> GlassPalette.Ink3
-                else -> GlassPalette.Ink2
-            },
-        )
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, fontSize = 13.sp, color = GlassPalette.Ink)
+            Spacer(Modifier.weight(1f))
+            Text(
+                value,
+                fontSize = 13.sp,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                color = when {
+                    ok == true -> GlassPalette.Ok
+                    ok == false -> GlassPalette.Ink3
+                    else -> GlassPalette.Ink2
+                },
+            )
+        }
+        if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.Line))
     }
 }

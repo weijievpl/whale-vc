@@ -224,7 +224,7 @@ private fun GlassPill(label: String, on: Boolean) {
 
 @Composable
 private fun ChainArrow() {
-    Text("·", fontSize = 12.sp, color = GlassPalette.Ink3)
+    Box(Modifier.width(8.dp).height(1.dp).background(GlassPalette.LineStrong))
 }
 
 /** 原型 .mod 展开卡：标题 + 开关 + 展开内容（开才显示滑块） */
