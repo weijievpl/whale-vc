@@ -275,14 +275,27 @@ fun StatusDot(ok: Boolean, modifier: Modifier = Modifier) {
 /** chip 徽标（顶栏 Root · KernelSU 等） */
 @Composable
 fun GlassChip(text: String, ok: Boolean = false) {
+    val frost = GlassPalette.skin == "frost"
+    val shape = RoundedCornerShape(99.dp)
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(99.dp))
+            // 网页 chip 不是只有半透明底色：frost 同时有内高光与一枚很轻
+            // 的卡片阴影，顶栏才能从极光背景中抬起，而非像普通文字标签。
+            .then(
+                if (frost) Modifier.shadow(
+                    6.dp,
+                    shape,
+                    ambientColor = Color.Black.copy(alpha = .18f),
+                    spotColor = Color.Black.copy(alpha = .34f),
+                ) else Modifier,
+            )
+            .clip(shape)
             .background(
-                if (GlassPalette.skin == "frost") GlassPalette.Surface.copy(alpha = GlassPalette.SurfaceAlpha)
+                if (frost) GlassPalette.Surface.copy(alpha = GlassPalette.SurfaceAlpha)
                 else GlassPalette.Surface,
             )
-            .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(99.dp))
+            .border(1.dp, if (frost) GlassPalette.topGloss else GlassPalette.cardBorder, shape)
+            .border(1.dp, GlassPalette.cardBorder, shape)
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
