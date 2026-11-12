@@ -402,20 +402,36 @@ fun levelToDb(v: Float): String =
 /** 电平条：原型 .bar/.bar i（scaleX 动画由调用处用 animateFloatAsState） */
 @Composable
 fun LevelBar(level: Float, accent: Boolean) {
-    val frac = level.coerceIn(0f, 1f)
+    // 原型 `.bar` 是固定的绿→黄→红安全刻度，实时电平通过上层 s2 遮罩的
+    // 90ms linear 位移显示。此前把电平直接画成一段色块，丢失了最关键的量程感。
+    val reduceMotion = LocalGlassReduceMotion.current
+    val coverFraction by animateFloatAsState(
+        targetValue = (1f - level.coerceIn(0f, 1f)),
+        animationSpec = if (reduceMotion) snap() else tween(90, easing = LinearEasing),
+        label = "level-cover-${if (accent) "output" else "input"}",
+    )
     Box(
         modifier = Modifier
             // 原型 `.bar` 是 4px；此前 6dp 会把总线双电平区撑高、显得笨重。
             .height(4.dp)
             .fillMaxSize()
             .clip(RoundedCornerShape(3.dp))
-            .background(GlassPalette.Line),
+            .background(
+                Brush.horizontalGradient(
+                    colorStops = arrayOf(
+                        0f to GlassPalette.Ok,
+                        .60f to GlassPalette.Ok,
+                        .85f to GlassPalette.Warn,
+                        1f to GlassPalette.Danger,
+                    ),
+                ),
+            ),
     ) {
         Box(
             modifier = Modifier
-                .fillMaxSize(frac.coerceAtLeast(0.02f))
-                .clip(RoundedCornerShape(3.dp))
-                .background(if (accent) GlassPalette.Ok else GlassPalette.Ink3),
+                .fillMaxSize(coverFraction)
+                .align(Alignment.CenterEnd)
+                .background(GlassPalette.SurfaceAlt),
         )
     }
 }
