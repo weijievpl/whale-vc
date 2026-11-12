@@ -433,7 +433,17 @@ private fun HtmlRange(
     onWrite: (Float) -> Unit,
 ) {
     var widthPx by remember { mutableIntStateOf(0) }
+    var dragging by remember { mutableStateOf(false) }
     val accent = GlassPalette.Aurora().c1
+    // 网页 range thumb 在按住时从 22px 放大到 1.25 倍；缩放只影响绘制，
+    // 轨道坐标和真实参数映射保持不变。
+    val thumbScale by animateFloatAsState(
+        targetValue = if (dragging) 1.25f else 1f,
+        animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(
+            250, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.6f, .5f, 1f),
+        ),
+        label = "range-thumb-scale",
+    )
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
@@ -446,9 +456,9 @@ private fun HtmlRange(
                     onWrite(min + (max - min) * pct)
                 }
                 detectDragGestures(
-                    onDragStart = { pos -> onDragState(true); writeAt(pos.x) },
-                    onDragEnd = { onDragState(false) },
-                    onDragCancel = { onDragState(false) },
+                    onDragStart = { pos -> dragging = true; onDragState(true); writeAt(pos.x) },
+                    onDragEnd = { dragging = false; onDragState(false) },
+                    onDragCancel = { dragging = false; onDragState(false) },
                     onDrag = { change, _ -> change.consume(); writeAt(change.position.x) },
                 )
             },
@@ -458,8 +468,9 @@ private fun HtmlRange(
         val thumbX = size.width * pct
         drawLine(GlassPalette.LineStrong, Offset(0f, y), Offset(size.width, y), 4.dp.toPx())
         drawLine(accent, Offset(0f, y), Offset(thumbX, y), 4.dp.toPx())
-        drawCircle(Color.White, radius = 11.dp.toPx(), center = Offset(thumbX, y))
-        drawCircle(GlassPalette.LineStrong, radius = 11.dp.toPx(), center = Offset(thumbX, y),
+        val thumbRadius = 11.dp.toPx() * thumbScale
+        drawCircle(Color.White, radius = thumbRadius, center = Offset(thumbX, y))
+        drawCircle(GlassPalette.LineStrong, radius = thumbRadius, center = Offset(thumbX, y),
             style = Stroke(0.7.dp.toPx()))
     }
 }
