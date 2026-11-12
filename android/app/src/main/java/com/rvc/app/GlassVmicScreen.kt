@@ -232,20 +232,31 @@ private fun TargetChip(
         VirtualMicEngine.Target.CAMCORDER -> "摄像"
         VirtualMicEngine.Target.VOICE_PERFORMANCE -> "演出录音"
     }
-    Text(
-        shortLabel,
-        fontSize = 13.sp,
-        color = if (on) Color.White else GlassPalette.Ink2,
+    Row(
         modifier = Modifier
             .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
-            .background(if (on) GlassPalette.Ok.copy(alpha = 0.8f) else GlassPalette.Line)
+            // 原型 .tg button.on：主题色只轻铺底，同时保留轮廓与左侧短标记。
+            .border(1.dp, if (on) GlassPalette.Aurora().c1.copy(alpha = .55f) else GlassPalette.LineStrong,
+                RoundedCornerShape(GlassPalette.RBtn.dp))
+            .background(if (on) GlassPalette.Aurora().c1.copy(alpha = .11f) else Color.Transparent)
             .clickable {
                 val next = current.toMutableSet()
                 if (on) next.remove(t) else next.add(t)
                 vm.setInjectTargets(next)
             }
             .padding(horizontal = 14.dp, vertical = 9.dp),
-    )
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (on) {
+            Box(
+                Modifier.width(8.dp).height(8.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(GlassPalette.Aurora().c1),
+            )
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(shortLabel, fontSize = 13.sp, color = if (on) GlassPalette.Ink else GlassPalette.Ink3)
+    }
 }
 
 @Composable

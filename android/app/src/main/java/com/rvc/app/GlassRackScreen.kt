@@ -151,11 +151,12 @@ fun GlassSwitch(
 ) {
     Box(
         modifier = Modifier
-            .width(46.dp)
-            .height(27.dp)
+            .width(48.dp)
+            .height(28.dp)
             .clip(RoundedCornerShape(99.dp))
             .background(
-                (if (on) GlassPalette.Ok else GlassPalette.LineStrong)
+                // 原型 .sw.on 使用 --acc，不是成功绿；开关应随当前模型主题色变化。
+                (if (on) GlassPalette.Aurora().c1 else GlassPalette.LineStrong)
                     .copy(alpha = if (enabled) 1f else 0.45f)
             )
             .clickable(enabled = enabled) { onChange(!on) }
@@ -164,8 +165,8 @@ fun GlassSwitch(
     ) {
         Box(
             Modifier
-                .width(21.dp)
-                .height(21.dp)
+                .width(22.dp)
+                .height(22.dp)
                 .clip(androidx.compose.foundation.shape.CircleShape)
                 .background(Color.White),
         )
@@ -177,11 +178,12 @@ private fun GlassPill(label: String, on: Boolean) {
     Text(
         label,
         fontSize = 11.sp,
-        color = if (on) Color.White else GlassPalette.Ink3,
+        color = if (on) GlassPalette.Ink else GlassPalette.Ink3,
         modifier = Modifier
             .clip(RoundedCornerShape(99.dp))
-            .background(if (on) GlassPalette.Ok.copy(alpha = 0.85f) else GlassPalette.Line)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            // 网页 .fp.on = 主题色 17% 混入 s2，并非不透明绿色标签。
+            .background(if (on) GlassPalette.Aurora().c1.copy(alpha = .17f) else GlassPalette.SurfaceAlt)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
     )
 }
 
