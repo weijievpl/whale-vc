@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
@@ -38,6 +39,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontFamily
 import androidx.lifecycle.viewmodel.compose.viewModel
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -91,7 +93,10 @@ fun GlassSettingsScreen(
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     latencyMs?.toIntOrNull()?.let { "%.1f".format(it / 1000f) } ?: "—",
-                    fontSize = 40.sp, color = GlassPalette.Ink,
+                    // 原型 .big 是 46px 等宽且略收紧，延迟是设置页的视觉锚点。
+                    fontSize = 46.sp, color = GlassPalette.Ink,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = (-.04).sp,
                     fontWeight = androidx.compose.ui.text.font.FontWeight(600),
                 )
                 Spacer(Modifier.width(6.dp))
@@ -104,10 +109,10 @@ fun GlassSettingsScreen(
                 modifier = Modifier.fillMaxWidth().height(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                LatSeg(0.64f / 1.4f, GlassPalette.Ink)
-                LatSeg(0.54f / 1.4f, GlassPalette.Ink3)
+                LatSeg(0.64f / 1.4f, GlassPalette.Ink, motionOff)
+                LatSeg(0.54f / 1.4f, GlassPalette.Ink3, motionOff)
                 LatSeg(((lastBlockMs / 1000f).coerceAtLeast(0.01f)) / 1.4f,
-                    GlassPalette.Aurora().c1)
+                    GlassPalette.Aurora().c1, motionOff)
             }
             Spacer(Modifier.height(12.dp))
             Row {
@@ -275,9 +280,16 @@ private fun RowScope.SkinCard(
 }
 
 @Composable
-private fun RowScope.LatSeg(weight: Float, color: Color) {
+private fun RowScope.LatSeg(weight: Float, color: Color, reduceMotion: Boolean) {
+    // 网页 `.lat i` 在进入时从左向右生长；这里不伪造延迟值，仅动画真实
+    // 分段自身的已计算比例。减弱动效时立即落位。
+    val visibleWeight by animateFloatAsState(
+        targetValue = weight.coerceAtLeast(.05f),
+        animationSpec = if (reduceMotion) snap() else tween(900, delayMillis = 150),
+        label = "latency-segment",
+    )
     Box(
-        Modifier.weight(weight.coerceAtLeast(0.05f)).height(8.dp)
+        Modifier.weight(visibleWeight).height(8.dp)
             .clip(RoundedCornerShape(4.dp)).background(color),
     )
 }
