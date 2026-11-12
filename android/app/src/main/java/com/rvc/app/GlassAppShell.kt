@@ -165,12 +165,18 @@ fun GlassAppShell(
                 .clip(if (desktop) RoundedCornerShape(32.dp) else RoundedCornerShape(0.dp))
                 .background(GlassPalette.Bg),
         ) {
-        // 原型 bgx 只属于 frost；工程/哑光材质保持干净底色，不能让极光穿透。
-        if (skin == "frost") {
-            AuroraBackground(
-                running = vm.halActive.collectAsState().value,
+        // 网页有两层背景语言：工程皮肤只保留 app::before 的单束环境光；
+        // frost 才叠三色极光和细颗粒。哑光保持纯底，不能让光穿过软质表面。
+        val engineRunning = vm.halActive.collectAsState().value
+        when (skin) {
+            "eng" -> AppAmbientGlow(
+                running = engineRunning,
                 modifier = Modifier.fillMaxSize(),
             )
+            "frost" -> {
+                AuroraBackground(running = engineRunning, modifier = Modifier.fillMaxSize())
+                FrostGrain(modifier = Modifier.fillMaxSize())
+            }
         }
 
         AnimatedContent(
@@ -312,7 +318,9 @@ private fun GlassBottomTabs(
                     contentAlignment = Alignment.TopCenter,
                 ) {
                     androidx.compose.foundation.layout.Column(
-                        modifier = Modifier.padding(top = if (clay) 12.dp else 10.dp),
+                        // 原型 tabs button 是 top 12 + icon 22 + gap 5；此前
+                        // 10 + 3 会令标签整体上浮 4dp，底栏显得松散且不像网页。
+                        modifier = Modifier.padding(top = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Icon(
@@ -324,7 +332,7 @@ private fun GlassBottomTabs(
                                 .height(22.dp)
                                 .graphicsLayer { scaleX = iconScale; scaleY = iconScale },
                         )
-                        Spacer(Modifier.height(3.dp))
+                        Spacer(Modifier.height(5.dp))
                         Text(
                             tab.label,
                             fontSize = 11.sp,

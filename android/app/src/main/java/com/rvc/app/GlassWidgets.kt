@@ -3,6 +3,7 @@ package com.rvc.app
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -99,6 +100,58 @@ fun AuroraBackground(running: Boolean, modifier: Modifier = Modifier) {
         blob(-90f, -70f, 340f, GlassPalette.Aurora().c1.copy(alpha = 0.38f), w1)
         blob(s.width + 110f, 230f, 300f, GlassPalette.Aurora().c2.copy(alpha = 0.31f), w2)
         blob(s.width * 0.12f, s.height + 70f, 280f, GlassPalette.Aurora().c3.copy(alpha = 0.28f), w3)
+    }
+}
+
+/**
+ * 原型 `.app::before`：工程皮肤不使用三色球，而是在顶部保留一束随运行态
+ * 增亮的强调色环境光。它只反映真实 halActive，不额外创建持续动画。
+ */
+@Composable
+fun AppAmbientGlow(running: Boolean, modifier: Modifier = Modifier) {
+    val targetAlpha = if (running) .90f else .60f
+    val alpha by animateFloatAsState(
+        targetValue = targetAlpha,
+        animationSpec = tween(if (LocalGlassReduceMotion.current) 1 else 1000),
+        label = "app-ambient-glow",
+    )
+    Canvas(modifier) {
+        val radius = size.width * .92f
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(GlassPalette.Aurora().c1.copy(alpha = alpha * .30f), Color.Transparent),
+                center = Offset(size.width * .5f, -70.dp.toPx()),
+                radius = radius,
+            ),
+            radius = radius,
+            center = Offset(size.width * .5f, -70.dp.toPx()),
+        )
+    }
+}
+
+/**
+ * frost 原型 `.bgx::after` 的 7% 细颗粒。用稳定的稀疏像素阵列替代 SVG
+ * turbulence，避免每帧随机噪点抖动和额外位图分配；只在 frost 背景层绘制。
+ */
+@Composable
+fun FrostGrain(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val step = 7.dp.toPx()
+        var y = 0f
+        var row = 0
+        while (y < size.height) {
+            var x = if (row % 2 == 0) 0f else step * .5f
+            var col = 0
+            while (x < size.width) {
+                // 固定 hash，保持纹理可复现，也不会在重组时“闪雪花”。
+                val visible = ((row * 17 + col * 31) % 11) < 3
+                if (visible) drawCircle(Color.White.copy(alpha = .035f), radius = .55.dp.toPx(), center = Offset(x, y))
+                x += step
+                col++
+            }
+            y += step
+            row++
+        }
     }
 }
 
