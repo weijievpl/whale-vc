@@ -1,5 +1,6 @@
 package com.rvc.app
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -422,6 +423,13 @@ fun LevelBar(level: Float, accent: Boolean) {
 /** 状态格（原型 .st 2×2）：四个真实状态 */
 @Composable
 fun StatusTile(label: String, value: String, on: Boolean) {
+    // 网页 `.st b` 是 transition:color .3s；状态从未运行/未注入切到绿色时
+    // 不能瞬跳，否则实时状态栏会显得生硬。
+    val valueColor by animateColorAsState(
+        targetValue = if (on) GlassPalette.Ok else GlassPalette.Ink2,
+        animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(300),
+        label = "status-tile-color-$label",
+    )
     androidx.compose.foundation.layout.Column(
         // 对齐 `.st > div { padding:14px 16px }`，状态格不能贴外框。
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -431,7 +439,7 @@ fun StatusTile(label: String, value: String, on: Boolean) {
         Text(
             value, fontSize = 14.sp,
             style = TextStyle(fontFamily = FontFamily.Monospace),
-            color = if (on) GlassPalette.Ok else GlassPalette.Ink2,
+            color = valueColor,
         )
     }
 }

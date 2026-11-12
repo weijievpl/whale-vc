@@ -392,6 +392,16 @@ private fun InfoCard(content: @Composable androidx.compose.foundation.layout.Col
 
 @Composable
 private fun InfoRow(label: String, value: String, ok: Boolean? = null, last: Boolean = false) {
+    val valueColor by animateColorAsState(
+        targetValue = when {
+            ok == true -> GlassPalette.Ok
+            ok == false -> GlassPalette.Ink3
+            else -> GlassPalette.Ink2
+        },
+        animationSpec = if (LocalGlassReduceMotion.current) androidx.compose.animation.core.snap()
+        else tween(300),
+        label = "info-row-color-$label",
+    )
     Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -403,11 +413,7 @@ private fun InfoRow(label: String, value: String, ok: Boolean? = null, last: Boo
                 value,
                 fontSize = 13.sp,
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                color = when {
-                    ok == true -> GlassPalette.Ok
-                    ok == false -> GlassPalette.Ink3
-                    else -> GlassPalette.Ink2
-                },
+                color = valueColor,
             )
         }
         if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.Line))
