@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.AnimatedVisibility
@@ -557,13 +558,21 @@ private fun ModelCardArt(role: RoleInfo, active: Boolean, avatarRevision: Long) 
 /** 原型内置头像的火焰/花瓣语汇；只用于真实头像缺失的视觉回退。 */
 @Composable
 private fun ModelFallbackFlame(color: Color, reduceMotion: Boolean) {
-    val stretch by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (reduceMotion) 1f else 1.06f,
-        animationSpec = if (reduceMotion) snap() else androidx.compose.animation.core.tween(
-            1100, easing = androidx.compose.animation.core.FastOutSlowInEasing,
-        ),
-        label = "role-flame-stretch",
-    )
+    // 原型 `.fl` 是 2.2s 的无限 alternate 呼吸，不是一次性的入场拉伸。
+    // 减弱动效时不要创建 transition，避免“视觉静止但仍在耗帧”。
+    val stretch = if (reduceMotion) 1f else {
+        val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "role-flame-pulse")
+        val value by pulse.animateFloat(
+            initialValue = .90f,
+            targetValue = 1.12f,
+            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                androidx.compose.animation.core.tween(2200, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                androidx.compose.animation.core.RepeatMode.Reverse,
+            ),
+            label = "role-flame-stretch",
+        )
+        value
+    }
     Canvas(Modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
