@@ -180,13 +180,14 @@ fun GlassVmicScreen(
         val selfPassed = selfTestTxt?.contains("通过") == true ||
             selfTestTxt?.contains("PASS", ignoreCase = true) == true
         val selfFailed = selfTestTxt != null && !selfTesting && !selfPassed
+        val reduceMotion = LocalGlassReduceMotion.current
         val diagBorder by animateColorAsState(
             targetValue = when {
                 selfPassed -> GlassPalette.Ok.copy(alpha = .55f)
                 selfFailed -> GlassPalette.Danger.copy(alpha = .60f)
                 else -> GlassPalette.cardBorder
             },
-            animationSpec = tween(if (LocalGlassReduceMotion.current) 1 else 280),
+            animationSpec = if (reduceMotion) snap() else tween(280),
             label = "self-test-border",
         )
         Column(
@@ -200,41 +201,75 @@ fun GlassVmicScreen(
             listOf("写入 1 秒测试音", "从麦克风通路录回", "比对波形").forEachIndexed { i, label ->
                 val done = selfTestStage > i
                 val runningStage = selfTesting && selfTestStage == i
+                // 原型 `.s` 对文字和圆环都以 .3s 响应状态；真实自检只有
+                // 已启动/已返回两个可靠边界，仍可让这两个边界平顺落位。
+                val stepTextColor by animateColorAsState(
+                    targetValue = if (done || runningStage) GlassPalette.Ink else GlassPalette.Ink3,
+                    animationSpec = if (reduceMotion) snap() else tween(300),
+                    label = "self-test-step-text-$i",
+                )
+                val stepFillColor by animateColorAsState(
+                    targetValue = if (done) GlassPalette.Ok else Color.Transparent,
+                    animationSpec = if (reduceMotion) snap() else tween(300),
+                    label = "self-test-step-fill-$i",
+                )
+                val stepBorderColor by animateColorAsState(
+                    targetValue = when {
+                        done -> GlassPalette.Ok
+                        runningStage -> GlassPalette.Aurora().c1
+                        else -> GlassPalette.LineStrong
+                    },
+                    animationSpec = if (reduceMotion) snap() else tween(300),
+                    label = "self-test-step-border-$i",
+                )
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 6.dp)) {
                     Box(
                         Modifier.width(22.dp).height(22.dp)
                             .clip(androidx.compose.foundation.shape.CircleShape)
-                            .background(if (done) GlassPalette.Ok else Color.Transparent)
-                            .then(if (done) Modifier else Modifier.border(1.5.dp, GlassPalette.LineStrong, androidx.compose.foundation.shape.CircleShape))
+                            .background(stepFillColor)
+                            .border(1.5.dp, stepBorderColor, androidx.compose.foundation.shape.CircleShape)
                     ) {
                         if (runningStage) SelfTestSpinner(Modifier.align(Alignment.Center))
                         if (done) Text("✓", color = Color.White, fontSize = 14.sp,
                             modifier = Modifier.align(Alignment.Center))
                     }
                     Spacer(Modifier.width(12.dp))
-                    Text(label, fontSize = 15.sp,
-                        color = if (done || runningStage) GlassPalette.Ink else GlassPalette.Ink3)
+                    Text(label, fontSize = 15.sp, color = stepTextColor)
                 }
             }
-            Text(
-                selfTestTxt ?: "听到「嘀」即说明整条链路是通的。",
-                fontSize = 13.sp,
-                color = when {
+            val messageColor by animateColorAsState(
+                targetValue = when {
                     selfPassed -> GlassPalette.Ok
                     selfFailed -> GlassPalette.Danger
                     else -> GlassPalette.Ink2
                 },
+                animationSpec = if (reduceMotion) snap() else tween(300),
+                label = "self-test-message-color",
+            )
+            Text(
+                selfTestTxt ?: "听到「嘀」即说明整条链路是通的。",
+                fontSize = 13.sp,
+                color = messageColor,
             )
         }
         // 网页中自检步骤卡与开始按钮是两个层级；按钮留在卡外，反馈更明确。
+        val selfTestInteraction = remember { MutableInteractionSource() }
+        val selfTestPressed by selfTestInteraction.collectIsPressedAsState()
+        val selfTestScale by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (selfTestPressed) .97f else 1f,
+            animationSpec = if (reduceMotion) snap() else tween(
+                250, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.5f, .5f, 1f)),
+            label = "self-test-button-press",
+        )
         Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)
+                    .graphicsLayer { scaleX = selfTestScale; scaleY = selfTestScale }
                     .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
                     .background(GlassPalette.Surface.copy(alpha = 0.30f))
                     .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(GlassPalette.RBtn.dp))
-                    .clickable(enabled = !selfTesting) {
+                    .clickable(interactionSource = selfTestInteraction, indication = null, enabled = !selfTesting) {
                         scope.launch(Dispatchers.Main) {
                             if (!injectRunning) {
                                 selfTestStage = 0
