@@ -286,6 +286,13 @@ private fun GlassBottomTabs(
                 val on = index == selected
                 val interaction = remember(index) { MutableInteractionSource() }
                 val pressed by interaction.collectIsPressedAsState()
+                // 网页 tabs 的文字/图标颜色有 .3s transition；直接 if/on 会在
+                // pill 尚在滑行时瞬间变色，造成状态栏显得生硬。
+                val tabTint by animateColorAsState(
+                    targetValue = if (on) GlassPalette.Aurora().c1 else GlassPalette.Ink3,
+                    animationSpec = tween(if (LocalGlassReduceMotion.current) 1 else 300),
+                    label = "tab-tint-$index",
+                )
                 val iconScale by androidx.compose.animation.core.animateFloatAsState(
                     // 网页 tabs 的点击态会先缩到 .88，再回到选中态 1.1；
                     // 之前只有选中动画，手指落下时底栏没有“按到”的反馈。
@@ -311,7 +318,7 @@ private fun GlassBottomTabs(
                         Icon(
                             painter = rememberVectorPainter(tab.icon),
                             contentDescription = tab.label,
-                            tint = if (on) GlassPalette.Aurora().c1 else GlassPalette.Ink3,
+                            tint = tabTint,
                             modifier = Modifier
                                 .width(22.dp)
                                 .height(22.dp)
@@ -321,7 +328,7 @@ private fun GlassBottomTabs(
                         Text(
                             tab.label,
                             fontSize = 11.sp,
-                            color = if (on) GlassPalette.Aurora().c1 else GlassPalette.Ink3,
+                            color = tabTint,
                             fontWeight = if (on) androidx.compose.ui.text.font.FontWeight(600)
                             else androidx.compose.ui.text.font.FontWeight(500),
                         )
