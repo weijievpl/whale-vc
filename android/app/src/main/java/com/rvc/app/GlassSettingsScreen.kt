@@ -121,14 +121,11 @@ fun GlassSettingsScreen(
                 LatSeg(((lastBlockMs / 1000f).coerceAtLeast(0.01f)) / 1.4f,
                     GlassPalette.Aurora().c1, motionOff)
             }
-            Spacer(Modifier.height(12.dp))
-            Row {
-                Legend("块长", "0.64 s", GlassPalette.Ink)
-                Spacer(Modifier.width(18.dp))
-                Legend("步进", "0.54 s", GlassPalette.Ink3)
-                Spacer(Modifier.width(18.dp))
-                Legend("推理", if (lastBlockMs > 0) "${lastBlockMs} ms" else "—", GlassPalette.Aurora().c1)
-            }
+            // 网页是三条完整 kv 行，不是横向图例；窄屏也能稳定阅读。
+            Spacer(Modifier.height(8.dp))
+            LatencyInfoRow("块长", "0.64 s", GlassPalette.Ink)
+            LatencyInfoRow("步进", "0.54 s", GlassPalette.Ink3)
+            LatencyInfoRow("推理", if (lastBlockMs > 0) "${lastBlockMs} ms" else "—", GlassPalette.Aurora().c1, last = true)
         }
 
         // ===== 界面材质（网页原型 .sk 四张卡；真实保存偏好） =====
@@ -345,14 +342,15 @@ private fun RowScope.LatSeg(weight: Float, color: Color, reduceMotion: Boolean) 
 }
 
 @Composable
-private fun Legend(label: String, value: String, color: Color) {
+private fun LatencyInfoRow(label: String, value: String, color: Color, last: Boolean = false) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(8.dp).height(8.dp).clip(RoundedCornerShape(2.dp)).background(color))
-        Spacer(Modifier.width(5.dp))
-        Text("$label ", fontSize = 12.sp, color = GlassPalette.Ink2)
-        Text(value, fontSize = 12.sp, color = GlassPalette.Ink2,
-            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+        Box(Modifier.width(8.dp).height(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(color))
+        Spacer(Modifier.width(9.dp))
+        Text(label, fontSize = 15.sp, color = GlassPalette.Ink)
+        Spacer(Modifier.weight(1f))
+        Text(value, fontSize = 13.sp, color = GlassPalette.Ink2, fontFamily = FontFamily.Monospace)
     }
+    if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.Line).padding(top = 8.dp))
 }
 
 @Composable
