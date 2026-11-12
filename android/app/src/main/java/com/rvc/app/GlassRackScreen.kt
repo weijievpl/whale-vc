@@ -270,6 +270,7 @@ fun GlassSwitch(
 @Composable
 private fun GlassPill(label: String, on: Boolean) {
     val reduceMotion = LocalGlassReduceMotion.current
+    val clay = GlassPalette.skin == "clay"
     // 原型 `.fp` 的前景/背景共用 .35s transition；真实机架状态变化时不应硬跳。
     val pillTextColor by animateColorAsState(
         targetValue = if (on) GlassPalette.Ink else GlassPalette.Ink3,
@@ -277,16 +278,42 @@ private fun GlassPill(label: String, on: Boolean) {
         label = "rack-pill-text-$label",
     )
     val pillBackground by animateColorAsState(
-        targetValue = if (on) GlassPalette.Aurora().c1.copy(alpha = .17f) else GlassPalette.SurfaceAlt,
+        // clay 的未激活 pill 是浮起的 s1；激活后网页使用内凹 ins，而不是
+        // frost/engineering 共用的半透明强调底。先保留强调色语义，再将它向
+        // Surface 收敛，令暖棕效果链像同一块软质机架的一部分。
+        targetValue = when {
+            clay && on -> androidx.compose.ui.graphics.lerp(
+                GlassPalette.Surface,
+                GlassPalette.Aurora().c1,
+                .13f,
+            )
+            clay -> GlassPalette.Surface
+            on -> GlassPalette.Aurora().c1.copy(alpha = .17f)
+            else -> GlassPalette.SurfaceAlt
+        },
         animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(350),
         label = "rack-pill-background-$label",
     )
+    val pillShape = RoundedCornerShape(99.dp)
     Text(
         label,
         fontSize = 13.sp,
         color = pillTextColor,
         modifier = Modifier
-            .clip(RoundedCornerShape(99.dp))
+            .then(
+                if (clay && on) Modifier.shadow(
+                    3.dp,
+                    pillShape,
+                    ambientColor = GlassPalette.ClayShadow.copy(alpha = .40f),
+                    spotColor = GlassPalette.ClayShadow.copy(alpha = .56f),
+                ) else if (clay) Modifier.shadow(
+                    3.dp,
+                    pillShape,
+                    ambientColor = GlassPalette.ClayShadow.copy(alpha = .30f),
+                    spotColor = GlassPalette.ClayShadow.copy(alpha = .42f),
+                ) else Modifier,
+            )
+            .clip(pillShape)
             // 网页 .fp.on = 主题色 17% 混入 s2，并非不透明绿色标签。
             .background(pillBackground)
             .padding(horizontal = 12.dp, vertical = 6.dp),
