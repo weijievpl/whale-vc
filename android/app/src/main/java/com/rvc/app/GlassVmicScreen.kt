@@ -1,5 +1,13 @@
 package com.rvc.app
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +35,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -155,10 +165,23 @@ fun GlassVmicScreen(
         var selfTestTxt by remember { mutableStateOf<String?>(null) }
         var selfTestStage by remember { mutableStateOf(0) }
         var selfTesting by remember { mutableStateOf(false) }
+        val selfPassed = selfTestTxt?.contains("通过") == true ||
+            selfTestTxt?.contains("PASS", ignoreCase = true) == true
+        val selfFailed = selfTestTxt != null && !selfTesting && !selfPassed
+        val diagBorder by animateColorAsState(
+            targetValue = when {
+                selfPassed -> GlassPalette.Ok.copy(alpha = .55f)
+                selfFailed -> GlassPalette.Danger.copy(alpha = .60f)
+                else -> GlassPalette.cardBorder
+            },
+            animationSpec = tween(if (LocalGlassReduceMotion.current) 1 else 280),
+            label = "self-test-border",
+        )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .glassMaterialCard()
+                .border(1.dp, diagBorder, RoundedCornerShape(GlassPalette.RBig.dp))
                 .padding(16.dp),
         ) {
             // 原型 .steps：三步状态机；最终 PASS/FAIL 仍以真实 selfTestInject 结果为准。
@@ -169,8 +192,9 @@ fun GlassVmicScreen(
                     Box(
                         Modifier.width(22.dp).height(22.dp)
                             .clip(androidx.compose.foundation.shape.CircleShape)
-                            .background(if (done) GlassPalette.Ok else if (runningStage) GlassPalette.Aurora().c1 else GlassPalette.Line)
+                            .background(if (done) GlassPalette.Ok else GlassPalette.Line)
                     ) {
+                        if (runningStage) SelfTestSpinner(Modifier.align(Alignment.Center))
                         if (done) Text("✓", color = Color.White, fontSize = 14.sp,
                             modifier = Modifier.align(Alignment.Center))
                     }
@@ -179,9 +203,6 @@ fun GlassVmicScreen(
                         color = if (done || runningStage) GlassPalette.Ink else GlassPalette.Ink3)
                 }
             }
-            val selfPassed = selfTestTxt?.contains("通过") == true ||
-                selfTestTxt?.contains("PASS", ignoreCase = true) == true
-            val selfFailed = selfTestTxt != null && !selfTesting && !selfPassed
             Text(
                 selfTestTxt ?: "听到「嘀」即说明整条链路是通的。",
                 fontSize = 13.sp,
@@ -226,6 +247,33 @@ fun GlassVmicScreen(
                     fontWeight = androidx.compose.ui.text.font.FontWeight(600))
             }
         }
+    }
+}
+
+/** 原型 `.s.r i` 的旋转描边：仅在真实自检已开始但还未返回时显示。 */
+@Composable
+private fun SelfTestSpinner(modifier: Modifier = Modifier) {
+    val motionOff = LocalGlassReduceMotion.current
+    val t = rememberInfiniteTransition(label = "self-test-spinner")
+    val angle by t.animateFloat(
+        initialValue = 0f,
+        targetValue = if (motionOff) 0f else 360f,
+        animationSpec = infiniteRepeatable(
+            tween(if (motionOff) 1 else 800, easing = LinearEasing),
+            RepeatMode.Restart,
+        ),
+        label = "self-test-angle",
+    )
+    androidx.compose.foundation.Canvas(
+        modifier.width(18.dp).height(18.dp).graphicsLayer { rotationZ = angle },
+    ) {
+        drawArc(
+            color = GlassPalette.Aurora().c1,
+            startAngle = -80f,
+            sweepAngle = 285f,
+            useCenter = false,
+            style = Stroke(1.8.dp.toPx()),
+        )
     }
 }
 
