@@ -233,9 +233,7 @@ fun GlassModelScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(GlassPalette.RBig.dp))
-                .background(GlassPalette.cardSurface())
-                .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(GlassPalette.RBig.dp))
+                .glassMaterialCard()
                 .padding(16.dp),
         ) {
             Row(Modifier.fillMaxWidth()) {

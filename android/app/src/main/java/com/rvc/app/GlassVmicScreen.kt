@@ -91,9 +91,7 @@ fun GlassVmicScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(GlassPalette.RBig.dp))
-                .background(GlassPalette.cardSurface())
-                .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(GlassPalette.RBig.dp))
+                .glassMaterialCard()
                 .padding(14.dp),
         ) {
             // 六类目标手动换行（不引 FlowRow —— 版本依赖不稳）
@@ -112,9 +110,7 @@ fun GlassVmicScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(GlassPalette.RBig.dp))
-                .background(GlassPalette.cardSurface())
-                .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(GlassPalette.RBig.dp))
+                .glassMaterialCard()
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -163,9 +159,7 @@ fun GlassVmicScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(GlassPalette.RBig.dp))
-                .background(GlassPalette.cardSurface())
-                .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(GlassPalette.RBig.dp))
+                .glassMaterialCard()
                 .padding(16.dp),
         ) {
             // 原型 .steps：三步状态机；最终 PASS/FAIL 仍以真实 selfTestInject 结果为准。
@@ -271,9 +265,7 @@ private fun InfoCard(content: @Composable androidx.compose.foundation.layout.Col
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(GlassPalette.RBig.dp))
-            .background(GlassPalette.cardSurface())
-            .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(GlassPalette.RBig.dp))
+            .glassMaterialCard()
             .padding(horizontal = 16.dp, vertical = 8.dp),
         content = content,
     )

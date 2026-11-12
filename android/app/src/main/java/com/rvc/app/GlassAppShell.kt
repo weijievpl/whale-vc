@@ -199,16 +199,24 @@ private fun GlassBottomTabs(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val clay = GlassPalette.skin == "clay"
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(66.dp)
-            .background(GlassPalette.Bg.copy(alpha = GlassPalette.TabsAlpha)),
+            .then(
+                if (clay) Modifier
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .height(68.dp)
+                    .clip(RoundedCornerShape(34.dp))
+                else Modifier.height(66.dp),
+            )
+            .glassTabsMaterial(),
     ) {
         // .tabs .pl: width 56 top 8; left = tab 中心 - 28px。
         val tabWidth = maxWidth / 5
+        val indicatorWidth = if (clay) 62.dp else 56.dp
         val indicatorX by animateDpAsState(
-            targetValue = tabWidth * selected + (tabWidth - 56.dp) / 2,
+            targetValue = tabWidth * selected + (tabWidth - indicatorWidth) / 2,
             animationSpec = tween(
                 if (LocalGlassReduceMotion.current) 1 else 500,
                 easing = CubicBezierEasing(.3f, 1.35f, .5f, 1f),
@@ -217,12 +225,15 @@ private fun GlassBottomTabs(
         )
         Box(
             modifier = Modifier
-                .width(56.dp)
-                .height(30.dp)
+                .width(indicatorWidth)
+                .height(if (clay) 56.dp else 30.dp)
                 .align(Alignment.TopStart)
-                .offset(x = indicatorX, y = 8.dp)
-                .clip(RoundedCornerShape(15.dp))
-                .background(GlassPalette.Aurora().c1.copy(alpha = 0.17f)),
+                .offset(x = indicatorX, y = if (clay) 6.dp else 8.dp)
+                .clip(RoundedCornerShape(if (clay) 28.dp else 15.dp))
+                .background(
+                    if (clay) GlassPalette.SurfaceAlt
+                    else GlassPalette.Aurora().c1.copy(alpha = 0.17f),
+                ),
         )
         Row(modifier = Modifier.fillMaxSize()) {
             tabs.forEachIndexed { index, tab ->
@@ -235,7 +246,7 @@ private fun GlassBottomTabs(
                     contentAlignment = Alignment.TopCenter,
                 ) {
                     androidx.compose.foundation.layout.Column(
-                        modifier = Modifier.padding(top = 10.dp),
+                        modifier = Modifier.padding(top = if (clay) 12.dp else 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Icon(

@@ -177,9 +177,7 @@ fun GlassBusScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(GlassPalette.RBig.dp))
-                .background(GlassPalette.cardSurface())
-                .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(GlassPalette.RBig.dp))
+                .glassMaterialCard()
                 .padding(vertical = 14.dp, horizontal = 14.dp),
         ) {
             Row(
@@ -205,9 +203,7 @@ fun GlassBusScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(GlassPalette.RBig.dp))
-                .background(GlassPalette.cardSurface())
-                .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(GlassPalette.RBig.dp)),
+                .glassMaterialCard(),
         ) {
             Row(Modifier.fillMaxWidth()) {
                 Box(Modifier.weight(1f).border(width = 0.dp, color = Color.Transparent)) {

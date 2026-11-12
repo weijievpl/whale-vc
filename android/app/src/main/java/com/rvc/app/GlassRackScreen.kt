@@ -74,9 +74,7 @@ fun GlassRackScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(GlassPalette.RBig.dp))
-                .background(GlassPalette.cardSurface())
-                .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(GlassPalette.RBig.dp))
+                .glassMaterialCard()
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -93,9 +91,7 @@ fun GlassRackScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(GlassPalette.RBig.dp))
-                .background(GlassPalette.cardSurface())
-                .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(GlassPalette.RBig.dp))
+                .glassMaterialCard()
                 .padding(horizontal = 12.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -205,9 +201,7 @@ private fun GlassModuleCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(GlassPalette.RBig.dp))
-            .background(GlassPalette.cardSurface())
-            .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(GlassPalette.RBig.dp))
+            .glassMaterialCard()
             .animateContentSize(),
     ) {
         Row(

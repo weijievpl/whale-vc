@@ -77,9 +77,7 @@ fun GlassSettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(GlassPalette.RBig.dp))
-                .background(GlassPalette.cardSurface())
-                .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(GlassPalette.RBig.dp))
+                .glassMaterialCard()
                 .padding(16.dp),
         ) {
             Row(verticalAlignment = Alignment.Bottom) {
@@ -130,9 +128,7 @@ fun GlassSettingsScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(GlassPalette.RBig.dp))
-                .background(GlassPalette.cardSurface())
-                .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(GlassPalette.RBig.dp))
+                .glassMaterialCard()
                 .padding(6.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -162,9 +158,7 @@ fun GlassSettingsScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(GlassPalette.RBig.dp))
-                .background(GlassPalette.cardSurface())
-                .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(GlassPalette.RBig.dp))
+                .glassMaterialCard()
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -183,9 +177,7 @@ fun GlassSettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(GlassPalette.RBig.dp))
-                .background(GlassPalette.cardSurface())
-                .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(GlassPalette.RBig.dp))
+                .glassMaterialCard()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
             GlassInfoRow("SoC", soc ?: RoleManager.effectiveSoc() ?: "未知")

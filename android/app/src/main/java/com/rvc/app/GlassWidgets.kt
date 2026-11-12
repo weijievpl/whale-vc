@@ -128,6 +128,17 @@ fun Modifier.glassMaterialCard(
             .border(1.dp, GlassPalette.LineStrong, shape)
     }
 
+/** 原型 tabs：磨砂为半透明底栏，工程为细线面板，哑光用独立软质底座。 */
+fun Modifier.glassTabsMaterial(): Modifier = when (GlassPalette.skin) {
+    "frost" -> background(GlassPalette.Bg.copy(alpha = GlassPalette.TabsAlpha))
+        .border(1.dp, GlassPalette.Line, RoundedCornerShape(0.dp))
+    "clay" -> shadow(8.dp, RoundedCornerShape(0.dp), ambientColor = GlassPalette.ClayShadow.copy(alpha = .62f), spotColor = GlassPalette.ClayShadow)
+        .background(GlassPalette.Bg)
+        .border(1.dp, GlassPalette.Line, RoundedCornerShape(0.dp))
+    else -> background(GlassPalette.Bg.copy(alpha = .92f))
+        .border(1.dp, GlassPalette.Line, RoundedCornerShape(0.dp))
+}
+
 /**
  * 磨砂卡片：半透明表面 + 1px 亮边框 + 顶部高光。
  * 等价原型 `[data-skin=frost] .pn` 规则。
@@ -163,7 +174,10 @@ fun GlassChip(text: String, ok: Boolean = false) {
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(99.dp))
-            .background(GlassPalette.Surface.copy(alpha = GlassPalette.SurfaceAlpha))
+            .background(
+                if (GlassPalette.skin == "frost") GlassPalette.Surface.copy(alpha = GlassPalette.SurfaceAlpha)
+                else GlassPalette.Surface,
+            )
             .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(99.dp))
             .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
