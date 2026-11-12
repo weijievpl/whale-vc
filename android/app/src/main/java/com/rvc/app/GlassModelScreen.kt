@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -96,7 +97,7 @@ fun GlassModelScreen(
         val idx = roles.indexOfFirst { it.modelId == currentRoleId }
         if (idx >= 0) {
             selIdx = idx
-            listState.scrollToItem(idx)
+            listState.scrollToItemCentered(idx)
         }
     }
 
@@ -181,7 +182,7 @@ fun GlassModelScreen(
                         .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(26.dp))
                         .clickable {
                             selIdx = i
-                            scopeModel.launch { listState.animateScrollToItem(i) }
+                            scopeModel.launch { listState.animateScrollToItemCentered(i) }
                         },
                 ) {
                     ModelCardArt(r, act, avatarRevision)
@@ -484,6 +485,23 @@ private fun CameraBadge(modifier: Modifier = Modifier) {
 /** HTML range 的 step 语义：UI 和真正写入的引擎参数必须是同一个离散值。 */
 private fun snapToStep(value: Float, min: Float, max: Float, step: Float): Float =
     (min + kotlin.math.round((value - min) / step) * step).coerceIn(min, max)
+
+/** 原网页点击卡片用 scrollIntoView({ inline: "center" })；LazyRow 默认只对齐起点。 */
+private suspend fun LazyListState.animateScrollToItemCentered(index: Int) {
+    if (layoutInfo.visibleItemsInfo.none { it.index == index }) scrollToItem(index)
+    val item = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return
+    val target = layoutInfo.viewportStartOffset +
+        (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset - item.size) / 2
+    animateScrollToItem(index, item.offset - target)
+}
+
+private suspend fun LazyListState.scrollToItemCentered(index: Int) {
+    scrollToItem(index)
+    val item = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return
+    val target = layoutInfo.viewportStartOffset +
+        (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset - item.size) / 2
+    scrollToItem(index, item.offset - target)
+}
 
 /** HTML `.av.fill`：优先真实角色头像，缺失时才使用网页同款 generated gradient。 */
 @Composable
