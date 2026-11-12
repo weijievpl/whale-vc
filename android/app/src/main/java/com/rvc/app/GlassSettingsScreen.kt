@@ -34,6 +34,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.Color
@@ -248,14 +251,6 @@ private fun RowScope.SkinCard(
     onPick: (String) -> Unit,
 ) {
     val on = id == selected
-    val preview = when (id) {
-        "frost" -> androidx.compose.ui.graphics.Brush.radialGradient(
-            listOf(GlassPalette.Aurora().c1, GlassPalette.Aurora().c2, GlassPalette.SurfaceAlt))
-        "clay" -> androidx.compose.ui.graphics.Brush.linearGradient(
-            listOf(GlassPalette.ClayPreviewLight, GlassPalette.ClayPreviewDark))
-        else -> androidx.compose.ui.graphics.Brush.linearGradient(
-            listOf(GlassPalette.SurfaceAlt, GlassPalette.Bg))
-    }
     Column(
         modifier = Modifier
             .weight(1f)
@@ -271,11 +266,55 @@ private fun RowScope.SkinCard(
             }
             .padding(10.dp),
     ) {
-        Box(Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(10.dp)).background(preview))
+        // 网页材质卡的 36px preview 不是简单换色；这里把工程网格、磨砂
+        // 极光与哑光双向阴影各自画出来，让选择前就能感知材质差异。
+        SkinPreview(id, Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(10.dp)))
         Spacer(Modifier.height(6.dp))
         Text(title, fontSize = 14.sp, color = GlassPalette.Ink,
             fontWeight = androidx.compose.ui.text.font.FontWeight(600))
         Text(sub, fontSize = 11.sp, color = GlassPalette.Ink3)
+    }
+}
+
+@Composable
+private fun SkinPreview(id: String, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        when (id) {
+            "frost" -> {
+                drawRect(GlassPalette.SurfaceAlt)
+                drawCircle(
+                    brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                        listOf(GlassPalette.Aurora().c1.copy(alpha = .92f), Color.Transparent),
+                        center = Offset(size.width * .20f, size.height * .30f), radius = size.width * .62f,
+                    ),
+                    radius = size.width * .62f, center = Offset(size.width * .20f, size.height * .30f),
+                )
+                drawCircle(
+                    brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                        listOf(GlassPalette.Aurora().c2.copy(alpha = .72f), Color.Transparent),
+                        center = Offset(size.width * .85f, size.height * .72f), radius = size.width * .55f,
+                    ),
+                    radius = size.width * .55f, center = Offset(size.width * .85f, size.height * .72f),
+                )
+            }
+            "clay" -> {
+                drawRoundRect(GlassPalette.Surface, cornerRadius = androidx.compose.ui.geometry.CornerRadius(10.dp.toPx()))
+                // 不用 RenderEffect 做重阴影；preview 内用两条低对比边缘提示哑光凹凸。
+                drawLine(GlassPalette.ClayPreviewLight.copy(alpha = .55f), Offset(4.dp.toPx(), 4.dp.toPx()),
+                    Offset(size.width - 4.dp.toPx(), 4.dp.toPx()), 1.dp.toPx())
+                drawLine(GlassPalette.ClayPreviewDark.copy(alpha = .65f), Offset(4.dp.toPx(), size.height - 4.dp.toPx()),
+                    Offset(size.width - 4.dp.toPx(), size.height - 4.dp.toPx()), 2.dp.toPx())
+            }
+            else -> {
+                drawRect(GlassPalette.SurfaceAlt)
+                val step = 7.dp.toPx()
+                var x = 0f
+                while (x <= size.width) { drawLine(GlassPalette.LineStrong, Offset(x, 0f), Offset(x, size.height), .6.dp.toPx()); x += step }
+                var y = 0f
+                while (y <= size.height) { drawLine(GlassPalette.LineStrong, Offset(0f, y), Offset(size.width, y), .6.dp.toPx()); y += step }
+            }
+        }
+        drawRoundRect(GlassPalette.cardBorder, cornerRadius = androidx.compose.ui.geometry.CornerRadius(10.dp.toPx()), style = Stroke(.8.dp.toPx()))
     }
 }
 
