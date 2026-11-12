@@ -249,9 +249,10 @@ fun GlassSwitch(
                     .height(22.dp)
                     .clip(androidx.compose.foundation.shape.CircleShape)
                     .shadow(2.dp, androidx.compose.foundation.shape.CircleShape)
-                    // 网页 clay `.sw::after` 用 s1 与小号双向阴影，不是纯白
-                    // 玻璃珠；暖棕材质下沿用 Surface 才有软质实体感。
-                    .background(if (clay) GlassPalette.Surface else Color.White),
+                    // 网页 clay `.sw::after` 的关闭态为 s1，而开启态明确提亮为
+                    // 白色：这是哑光开关“从内凹轨道抬起”的关键对比。此前两个
+                    // 状态都用 Surface，导致开启时缺少原型的精致高光层次。
+                    .background(if (clay && !on) GlassPalette.Surface else Color.White),
             )
         }
     }
