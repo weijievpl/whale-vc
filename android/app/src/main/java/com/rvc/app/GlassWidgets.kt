@@ -563,13 +563,17 @@ private fun FlowGlyph(kind: String, color: Color) {
 
 /** 原型 `.ln::after`：运行时沿线路径扫过的一束主题色。 */
 @Composable
-fun FlowConnector(active: Boolean, modifier: Modifier = Modifier) {
+fun FlowConnector(active: Boolean, delayMillis: Int = 0, modifier: Modifier = Modifier) {
     val reduceMotion = LocalGlassReduceMotion.current
     val transition = if (active && !reduceMotion) rememberInfiniteTransition(label = "flow-sweep") else null
     val position = transition?.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing)),
+        // 网页后三段连线分别延后 .2s / .4s 扫过，传递方向才清晰，而不是
+        // 三条光束同时闪烁。
+        animationSpec = infiniteRepeatable(
+            tween(1400, delayMillis = delayMillis, easing = LinearEasing),
+        ),
         label = "flow-position",
     )?.value ?: 0f
     Canvas(modifier.height(44.dp)) {
