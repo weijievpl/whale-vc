@@ -13,6 +13,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -39,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -140,11 +143,20 @@ fun GlassAppShell(
         // 网页原型的 `.app` 是无条件 max-width:440px。此前以 520dp 才收窄，
         // 使 441~520dp 的手机/分屏里所有元素被整体放大，是“布局太大”的主因。
         val wide = maxWidth > 440.dp
+        // 网页只在 >=520px 时把 app 变成带圆角与外投影的桌面画布；
+        // 441–519dp 仍只是 440dp 宽的全高窗口，不能提前套桌面卡片样式。
+        val desktop = maxWidth >= 520.dp
         Box(
             modifier = Modifier
                 .then(if (wide) Modifier.width(440.dp) else Modifier.fillMaxWidth())
-                .fillMaxSize()
-                .clip(if (wide) RoundedCornerShape(32.dp) else RoundedCornerShape(0.dp))
+                .then(if (desktop) Modifier.height(minOf(maxHeight, 860.dp)) else Modifier.fillMaxHeight())
+                .then(
+                    if (desktop) Modifier
+                        .shadow(40.dp, RoundedCornerShape(32.dp), ambientColor = GlassPalette.OverlayBlack80, spotColor = GlassPalette.OverlayBlack80)
+                        .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(32.dp))
+                    else Modifier,
+                )
+                .clip(if (desktop) RoundedCornerShape(32.dp) else RoundedCornerShape(0.dp))
                 .background(GlassPalette.Bg),
         ) {
         // 原型 bgx 只属于 frost；工程/哑光材质保持干净底色，不能让极光穿透。
