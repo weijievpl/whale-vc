@@ -1,5 +1,6 @@
 package com.rvc.app
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,10 +12,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -29,11 +32,19 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -148,6 +159,14 @@ fun GlassModelScreen(
                         },
                 ) {
                     ModelCardArt(r, act)
+                    // HTML `.cam`：34dp 深色半透明圆形相机浮钮。这里保留为
+                    // 视觉标识，真实头像修改仍由现有模型管理入口负责，避免 UI
+                    // 复刻引入一个没有落盘路径的假点击。
+                    CameraBadge(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(10.dp),
+                    )
                     if (act) {
                         Text(
                             "使用中", fontSize = 12.sp,
@@ -193,7 +212,13 @@ fun GlassModelScreen(
                 Box(
                     modifier = Modifier
                         .padding(horizontal = 3.dp)
-                        .width(if (i == selIdx) 20.dp else 6.dp)
+                        .width(
+                            animateDpAsState(
+                                if (i == selIdx) 20.dp else 6.dp,
+                                animationSpec = if (reduceMotion) snap() else tween(400),
+                                label = "model-dot-$i",
+                            ).value,
+                        )
                         .height(6.dp)
                         .clip(RoundedCornerShape(3.dp))
                         .background(
@@ -335,16 +360,77 @@ private fun GlassSlider(
                 color = if (drag > 0f) GlassPalette.Aurora().c1 else GlassPalette.Ink2,
             )
         }
-        Spacer(Modifier.height(6.dp))
-        top.yukonga.miuix.kmp.basic.Slider(
-            value = value, onValueChange = {
-                drag = 1f
-                onWrite(snapToStep(it, min, max, step))
-            },
-            onValueChangeFinished = { drag = 0f },
-            valueRange = min..max,
-            modifier = Modifier.fillMaxWidth(),
+        Spacer(Modifier.height(2.dp))
+        // 原型 range: 高 30、轨道 4、thumb 22；Miuix 的默认轨道与拇指
+        // 规格不同，因此只替换视觉和手势层，仍把离散值写回同一真实参数入口。
+        HtmlRange(
+            value = value,
+            min = min,
+            max = max,
+            onDragState = { drag = if (it) 1f else 0f },
+            onWrite = { onWrite(snapToStep(it, min, max, step)) },
         )
+    }
+}
+
+@Composable
+private fun HtmlRange(
+    value: Float,
+    min: Float,
+    max: Float,
+    onDragState: (Boolean) -> Unit,
+    onWrite: (Float) -> Unit,
+) {
+    var widthPx by remember { mutableIntStateOf(0) }
+    val accent = GlassPalette.Aurora().c1
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(30.dp)
+            .onSizeChanged { widthPx = it.width }
+            .pointerInput(min, max, widthPx) {
+                fun writeAt(x: Float) {
+                    if (widthPx <= 0) return
+                    val pct = (x / widthPx).coerceIn(0f, 1f)
+                    onWrite(min + (max - min) * pct)
+                }
+                detectDragGestures(
+                    onDragStart = { pos -> onDragState(true); writeAt(pos.x) },
+                    onDragEnd = { onDragState(false) },
+                    onDragCancel = { onDragState(false) },
+                    onDrag = { change, _ -> change.consume(); writeAt(change.position.x) },
+                )
+            },
+    ) {
+        val pct = ((value - min) / (max - min)).coerceIn(0f, 1f)
+        val y = size.height / 2f
+        val thumbX = size.width * pct
+        drawLine(GlassPalette.LineStrong, Offset(0f, y), Offset(size.width, y), 4.dp.toPx())
+        drawLine(accent, Offset(0f, y), Offset(thumbX, y), 4.dp.toPx())
+        drawCircle(Color.White, radius = 11.dp.toPx(), center = Offset(thumbX, y))
+        drawCircle(GlassPalette.LineStrong, radius = 11.dp.toPx(), center = Offset(thumbX, y),
+            style = Stroke(0.7.dp.toPx()))
+    }
+}
+
+@Composable
+private fun CameraBadge(modifier: Modifier = Modifier) {
+    Canvas(
+        modifier = modifier
+            .size(34.dp)
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .background(Color.Black.copy(alpha = .40f)),
+    ) {
+        val stroke = Stroke(1.7.dp.toPx())
+        val w = size.width
+        val h = size.height
+        val c = Color.White
+        drawRoundRect(c, topLeft = Offset(w * .20f, h * .31f),
+            size = androidx.compose.ui.geometry.Size(w * .60f, h * .43f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()), style = stroke)
+        drawLine(c, Offset(w * .37f, h * .31f), Offset(w * .45f, h * .20f), stroke.width)
+        drawLine(c, Offset(w * .45f, h * .20f), Offset(w * .60f, h * .20f), stroke.width)
+        drawCircle(c, radius = w * .12f, center = Offset(w * .50f, h * .52f), style = stroke)
     }
 }
 

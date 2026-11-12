@@ -5,6 +5,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -12,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +33,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -125,34 +133,10 @@ fun GlassSettingsScreen(
         SectionLabel2("外观")
 
         // ===== 深浅色：真实写 prefs，Activity 重建后由主题读取 =====
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .glassMaterialCard()
-                .padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            listOf("跟随系统", "深色", "浅色").forEachIndexed { i, label ->
-                val on = listOf("auto", "dark", "light")[i] == themeMode
-                Text(
-                    label,
-                    fontSize = 13.sp,
-                    // 浅色主题下白字落在浅色 selected pill 上对比不足；原型的
-                    // 选中态是当前 ink 色而不是固定白字。
-                    color = if (on) GlassPalette.Ink else GlassPalette.Ink2,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
-                        .background(
-                            if (on) GlassPalette.Surface.copy(alpha = 0.92f)
-                            else Color.Transparent)
-                        .clickable {
-                            vm.setGlassThemeMode(listOf("auto", "dark", "light")[i])
-                        }
-                        .padding(vertical = 10.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
-            }
+        // 原型 `.seg`：底层 s2、4dp 内边距、真实移动的 1/3 宽滑块。
+        // 旧版只是给选中文字染底色，缺了整个分段控件最显眼的层次。
+        HtmlSegmentedTheme(themeMode = themeMode, reduceMotion = motionOff) { mode ->
+            vm.setGlassThemeMode(mode)
         }
 
         Row(
@@ -188,6 +172,58 @@ fun GlassSettingsScreen(
                     taps++
                     if (taps >= 5) { taps = 0; onOpenDebug() }
                 })        }
+    }
+}
+
+@Composable
+private fun HtmlSegmentedTheme(
+    themeMode: String,
+    reduceMotion: Boolean,
+    onPick: (String) -> Unit,
+) {
+    val modes = listOf("auto", "dark", "light")
+    val labels = listOf("跟随系统", "深色", "浅色")
+    val selected = modes.indexOf(themeMode).coerceAtLeast(0)
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(GlassPalette.RIc.dp))
+            .background(GlassPalette.SurfaceAlt)
+            .padding(4.dp),
+    ) {
+        val segment = (maxWidth - 8.dp) / 3
+        val x by animateDpAsState(
+            targetValue = segment * selected,
+            animationSpec = if (reduceMotion) snap() else tween(450),
+            label = "theme-segment",
+        )
+        Box(
+            modifier = Modifier
+                .width(segment)
+                .height(40.dp)
+                .offset(x = x)
+                .clip(RoundedCornerShape(11.dp))
+                .background(GlassPalette.Surface)
+                .shadow(2.dp, RoundedCornerShape(11.dp)),
+        )
+        Row(Modifier.fillMaxWidth()) {
+            labels.forEachIndexed { index, label ->
+                val active = index == selected
+                Text(
+                    label,
+                    fontSize = 14.sp,
+                    color = if (active) GlassPalette.Ink else GlassPalette.Ink3,
+                    fontWeight = if (active) androidx.compose.ui.text.font.FontWeight(600)
+                    else androidx.compose.ui.text.font.FontWeight.Normal,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                        .clickable { onPick(modes[index]) }
+                        .padding(top = 10.dp),
+                )
+            }
+        }
     }
 }
 
