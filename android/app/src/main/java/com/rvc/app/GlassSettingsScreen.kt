@@ -3,6 +3,8 @@ package com.rvc.app
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.animation.core.animateDpAsState
@@ -33,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
@@ -259,9 +262,19 @@ private fun RowScope.SkinCard(
     onPick: (String) -> Unit,
 ) {
     val on = id == selected
+    val interaction = remember(id) { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) .96f else 1f,
+        animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(
+            300, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.4f, .5f, 1f),
+        ),
+        label = "skin-card-press-$id",
+    )
     Column(
         modifier = Modifier
             .weight(1f)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(16.dp))
             .background(
                 if (id == "frost") GlassPalette.Surface.copy(alpha = 0.65f)
@@ -269,7 +282,7 @@ private fun RowScope.SkinCard(
             )
             .border(1.dp, if (on) GlassPalette.Aurora().c1 else GlassPalette.LineStrong,
                 RoundedCornerShape(16.dp))
-            .clickable {
+            .clickable(interactionSource = interaction, indication = null) {
                 onPick(id)
             }
             .padding(10.dp),
