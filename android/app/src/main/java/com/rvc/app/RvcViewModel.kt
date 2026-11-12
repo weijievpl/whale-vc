@@ -44,7 +44,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     val glassReduceMotion: StateFlow<Boolean> = _glassReduceMotion.asStateFlow()
 
     fun setGlassSkin(value: String) {
-        if (value !in setOf("eng", "frost", "liquid", "clay")) return
+        if (value !in setOf("eng", "frost", "clay")) return
         _glassSkin.value = value
         core.prefs.edit().putString("glass_skin", value).apply()
     }

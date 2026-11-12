@@ -119,8 +119,8 @@ fun GlassSettingsScreen(
                 SkinCard("eng", "工程", "细线 · 等宽数字", skin, vm::setGlassSkin)
                 SkinCard("frost", "磨砂", "极光背景 · 动态", skin, vm::setGlassSkin)
             }
+            // 用户取消液态玻璃，保留哑光软质作为第三个真实可选材质。
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SkinCard("liquid", "液态", "折射 · 高光流动", skin, vm::setGlassSkin)
                 SkinCard("clay", "哑光软质", "无模糊 · 最省电", skin, vm::setGlassSkin)
             }
         }
@@ -217,8 +217,6 @@ private fun RowScope.SkinCard(
     val preview = when (id) {
         "frost" -> androidx.compose.ui.graphics.Brush.radialGradient(
             listOf(GlassPalette.Aurora().c1, GlassPalette.Aurora().c2, GlassPalette.SurfaceAlt))
-        "liquid" -> androidx.compose.ui.graphics.Brush.linearGradient(
-            listOf(GlassPalette.Aurora().c1, GlassPalette.Aurora().c3))
         "clay" -> androidx.compose.ui.graphics.Brush.linearGradient(
             listOf(GlassPalette.ClaySurface, GlassPalette.ClayShadow))
         else -> androidx.compose.ui.graphics.Brush.linearGradient(

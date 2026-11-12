@@ -146,7 +146,6 @@ object GlassPalette {
     /** 磨砂卡片表面：半透明 + 顶部高光描边由 GlassCard 画。 */
     fun cardSurface(): Color = when (skin) {
         "eng" -> Surface
-        "liquid" -> Surface.copy(alpha = 0.76f)
         "clay" -> if (themeMode == "light") Color(0xFFECEEF3) else ClaySurface
         else -> Surface.copy(alpha = SurfaceAlpha)
     }

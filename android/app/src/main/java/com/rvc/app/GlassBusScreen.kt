@@ -103,20 +103,22 @@ fun GlassBusScreen(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // 角色条
+            // 网页 `.role` 本身没有第二层卡片或额外内边距：仅 40dp 头像、12dp
+            // 间距与内容，避免此前 Compose 多出一层 58dp 高的“角色小卡”。
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(GlassPalette.RSm.dp))
-                    .background(GlassPalette.SurfaceAlt.copy(alpha = 0.5f))
-                    .clickable { onGoModel() }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .clickable { onGoModel() },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    "🙂",
-                    fontSize = 22.sp,
-                )
+                Box(
+                    modifier = Modifier
+                        .width(40.dp)
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(GlassPalette.RSm.dp))
+                        .background(GlassPalette.Aurora().c1.copy(alpha = .22f)),
+                    contentAlignment = Alignment.Center,
+                ) { Text("♪", fontSize = 20.sp, color = GlassPalette.Ink) }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(curRole?.name ?: "未选择模型", fontSize = 16.sp,
@@ -135,26 +137,15 @@ fun GlassBusScreen(
                 running = running, accent = GlassPalette.Aurora().c1,
                 modifier = Modifier.fillMaxWidth().height(116.dp),
             )
-            // dB 双条
+            // 网页 `.mm` 是两列并排，而非两行。该点会直接决定 hero 的高度和
+            // 视觉密度；每列内部仍只展示真实 RMS。
             val animIn by animateFloatAsState(
                 inLevel.coerceIn(0f, 1f), tween(GlassPalette.DurFast), label = "in")
             val animOut by animateFloatAsState(
                 outLevel.coerceIn(0f, 1f), tween(GlassPalette.DurFast), label = "out")
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("输入", fontSize = 12.sp, color = GlassPalette.Ink2, modifier = Modifier.width(34.dp))
-                Text(levelToDb(inLevel), fontSize = 12.sp,
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                    color = if (running) GlassPalette.Ok else GlassPalette.Ink3)
-                Spacer(Modifier.width(8.dp))
-                Box(Modifier.weight(1f)) { LevelBar(animIn, accent = false) }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("输出", fontSize = 12.sp, color = GlassPalette.Ink2, modifier = Modifier.width(34.dp))
-                Text(levelToDb(outLevel), fontSize = 12.sp,
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                    color = if (running) GlassPalette.Ok else GlassPalette.Ink3)
-                Spacer(Modifier.width(8.dp))
-                Box(Modifier.weight(1f)) { LevelBar(animOut, accent = true) }
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                BusMeter("输入", levelToDb(inLevel), animIn, running, false, Modifier.weight(1f))
+                BusMeter("输出", levelToDb(outLevel), animOut, running, true, Modifier.weight(1f))
             }
             // 启停主按钮（原型 .go）
             val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -189,7 +180,7 @@ fun GlassBusScreen(
                 .clip(RoundedCornerShape(GlassPalette.RBig.dp))
                 .background(GlassPalette.cardSurface())
                 .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(GlassPalette.RBig.dp))
-                .padding(vertical = 14.dp, horizontal = 10.dp),
+                .padding(vertical = 14.dp, horizontal = 14.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -218,22 +209,22 @@ fun GlassBusScreen(
                 .background(GlassPalette.cardSurface())
                 .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(GlassPalette.RBig.dp)),
         ) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
-                Box(Modifier.weight(1f)) {
+            Row(Modifier.fillMaxWidth()) {
+                Box(Modifier.weight(1f).border(width = 0.dp, color = Color.Transparent)) {
                     StatusTile("音频引擎",
                         if (running) "运行中" else "未运行", on = running)
                 }
-                Box(Modifier.weight(1f)) {
+                Box(Modifier.weight(1f).border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(0.dp))) {
                     StatusTile("注入通道",
                         if (injectRunning) "已注册" else "未启用", on = injectRunning)
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
+            Row(Modifier.fillMaxWidth().border(0.dp, Color.Transparent)) {
                 Box(Modifier.weight(1f)) {
                     StatusTile("引擎输出",
                         if (running) engineStats else "未运行", on = running)
                 }
-                Box(Modifier.weight(1f)) {
+                Box(Modifier.weight(1f).border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(0.dp))) {
                     StatusTile("注入送达",
                         when {
                             !running -> "引擎未运行"
@@ -253,5 +244,29 @@ fun GlassBusScreen(
                     color = GlassPalette.Ink2, textAlign = androidx.compose.ui.text.style.TextAlign.End)
             }
         }
+    }
+}
+
+/** 原型 `.m`：标签/数值同行，4dp 电平条占下一整行。 */
+@Composable
+private fun BusMeter(
+    label: String,
+    db: String,
+    level: Float,
+    running: Boolean,
+    accent: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, fontSize = 12.sp, color = GlassPalette.Ink2)
+            Text(
+                db,
+                fontSize = 12.sp,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                color = if (running) GlassPalette.Ink else GlassPalette.Ink3,
+            )
+        }
+        LevelBar(level, accent)
     }
 }

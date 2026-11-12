@@ -200,8 +200,9 @@ private fun GlassSkinQuickSwitch(
     onNext: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val labels = mapOf("eng" to "工程", "frost" to "磨砂", "liquid" to "液态", "clay" to "哑光")
-    val order = listOf("eng", "frost", "liquid", "clay")
+    // 用户明确取消液态玻璃；快捷入口只循环仍保留的三种材质。
+    val labels = mapOf("eng" to "工程", "frost" to "磨砂", "clay" to "哑光")
+    val order = listOf("eng", "frost", "clay")
     Row(
         modifier = modifier
             .height(36.dp)
