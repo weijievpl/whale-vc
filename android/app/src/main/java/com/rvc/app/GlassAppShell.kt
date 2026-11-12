@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -125,6 +126,9 @@ fun GlassAppShell(
     // 设置页的无障碍偏好：关闭时所有页面过渡即时完成。
     val pageFade = if (reduceMotion) 1 else 250
     val pageSlide = if (reduceMotion) 1 else 500
+    // slideIn/Out 的 offset lambda 单位是像素。直接返回 22 在 xxhdpi 上
+    // 只有约 7dp，远小于网页的 22px 视觉位移。
+    val pageSlidePx = with(LocalDensity.current) { 22.dp.roundToPx() }
 
     CompositionLocalProvider(LocalGlassReduceMotion provides reduceMotion) {
     BoxWithConstraints(
@@ -157,9 +161,9 @@ fun GlassAppShell(
                 val forward = targetState > initialState
                 val easing = CubicBezierEasing(.2f, .8f, .2f, 1f)
                 (fadeIn(tween(pageFade, easing = easing)) + slideInHorizontally(tween(pageSlide, easing = easing)) {
-                    if (forward) 22 else -22
+                    if (forward) pageSlidePx else -pageSlidePx
                 }) togetherWith (fadeOut(tween(pageFade, easing = easing)) + slideOutHorizontally(tween(pageSlide, easing = easing)) {
-                    if (forward) -22 else 22
+                    if (forward) -pageSlidePx else pageSlidePx
                 })
             },
             label = "glass-page",
@@ -202,11 +206,12 @@ fun GlassAppShell(
 private fun GlassPageRise(route: Int, reduceMotion: Boolean, content: @Composable () -> Unit) {
     AnimatedVisibility(
         visible = true,
-        enter = fadeIn(tween(if (reduceMotion) 1 else 250, delayMillis = if (reduceMotion) 0 else route * 18)) +
+        // route 不是子元素序号，不能拿它让整页逐页累加延迟；否则设置页
+        // 会比总线页明显更慢，和网页一致的导航过渡感相反。
+        enter = fadeIn(tween(if (reduceMotion) 1 else 250)) +
             slideInVertically(
                 animationSpec = tween(
                     if (reduceMotion) 1 else 500,
-                    delayMillis = if (reduceMotion) 0 else route * 18,
                     easing = CubicBezierEasing(.2f, .8f, .2f, 1f),
                 ),
                 initialOffsetY = { 10 },
