@@ -1,5 +1,6 @@
 package com.rvc.app
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -26,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,6 +68,12 @@ fun GlassBusScreen(
 
     val running = halActive
     val curRole = roles.firstOrNull { it.modelId == currentRoleId } ?: roles.firstOrNull()
+    // 原型 body.run .hero：边框与环境光以 600ms 进入；只由真实引擎状态驱动。
+    val heroBorder by animateColorAsState(
+        targetValue = if (running) GlassPalette.Aurora().c1.copy(alpha = .45f) else GlassPalette.cardBorder,
+        animationSpec = tween(if (LocalGlassReduceMotion.current) 1 else 600),
+        label = "hero-border",
+    )
 
     // StateFlow 每秒输入真实 RMS；WaveCanvas 在帧循环中平滑插值，保持网页 60fps 的运动感。
     val inLevel = inputLevel
@@ -97,9 +106,15 @@ fun GlassBusScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .shadow(
+                    elevation = if (running) 18.dp else 0.dp,
+                    shape = RoundedCornerShape(GlassPalette.RHero.dp),
+                    ambientColor = GlassPalette.Aurora().c1.copy(alpha = .24f),
+                    spotColor = GlassPalette.Aurora().c1.copy(alpha = .34f),
+                )
                 .clip(RoundedCornerShape(GlassPalette.RHero.dp))
                 .background(GlassPalette.heroSurface())
-                .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(GlassPalette.RHero.dp))
+                .border(1.dp, heroBorder, RoundedCornerShape(GlassPalette.RHero.dp))
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -206,21 +221,24 @@ fun GlassBusScreen(
                 .glassMaterialCard(),
         ) {
             Row(Modifier.fillMaxWidth()) {
-                Box(Modifier.weight(1f).border(width = 0.dp, color = Color.Transparent)) {
+                Box(Modifier.weight(1f)) {
                     StatusTile("音频引擎",
                         if (running) "运行中" else "未运行", on = running)
                 }
-                Box(Modifier.weight(1f).border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(0.dp))) {
+                Box(Modifier.width(1.dp).fillMaxHeight().background(GlassPalette.cardBorder))
+                Box(Modifier.weight(1f)) {
                     StatusTile("注入通道",
                         if (injectRunning) "已注册" else "未启用", on = injectRunning)
                 }
             }
-            Row(Modifier.fillMaxWidth().border(0.dp, Color.Transparent)) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.cardBorder))
+            Row(Modifier.fillMaxWidth()) {
                 Box(Modifier.weight(1f)) {
                     StatusTile("引擎输出",
                         if (running) engineStats else "未运行", on = running)
                 }
-                Box(Modifier.weight(1f).border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(0.dp))) {
+                Box(Modifier.width(1.dp).fillMaxHeight().background(GlassPalette.cardBorder))
+                Box(Modifier.weight(1f)) {
                     StatusTile("注入送达",
                         when {
                             !running -> "引擎未运行"

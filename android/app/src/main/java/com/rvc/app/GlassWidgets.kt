@@ -284,6 +284,16 @@ fun WaveCanvas(
         }
         shape(bi, size.height * 0.42f, false, GlassPalette.Ink2, 1f)
         shape(bo, size.height * 0.42f, true, accent, 1f)
+        // 对齐网页 canvas 的 destination-in 两侧羽化。用与当前背景相融的
+        // 覆盖渐变近似，避免真实波形在 0/100% 边缘显得生硬。
+        drawRect(
+            brush = Brush.horizontalGradient(
+                0f to GlassPalette.Bg.copy(alpha = .92f),
+                .13f to Color.Transparent,
+                .87f to Color.Transparent,
+                1f to GlassPalette.Bg.copy(alpha = .92f),
+            ),
+        )
     }
 }
 
@@ -295,7 +305,6 @@ fun levelToDb(v: Float): String =
 /** 电平条：原型 .bar/.bar i（scaleX 动画由调用处用 animateFloatAsState） */
 @Composable
 fun LevelBar(level: Float, accent: Boolean) {
-    androidx.compose.animation.core.rememberInfiniteTransition(label = "lb")
     val frac = level.coerceIn(0f, 1f)
     Box(
         modifier = Modifier
