@@ -3,10 +3,14 @@ package com.rvc.app
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +31,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,6 +45,10 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -288,6 +298,7 @@ private fun RackSlider(
     unit: String, dec: Int = 0, showPlus: Boolean = false,
     onWrite: (Float) -> Unit,
 ) {
+    var dragging by remember { mutableStateOf(false) }
     Column(Modifier.padding(vertical = 6.dp)) {
         Row {
             Text(label, fontSize = 13.sp, color = GlassPalette.Ink)
@@ -297,15 +308,68 @@ private fun RackSlider(
                     ("%." + dec + "f").format(value) + unit,
                 fontSize = 13.sp,
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                color = GlassPalette.Ink2,
+                color = if (dragging) GlassPalette.Aurora().c1 else GlassPalette.Ink2,
             )
         }
-        top.yukonga.miuix.kmp.basic.Slider(
+        // 对齐网页 input[type=range]：30dp 热区、4dp 轨、22dp thumb；
+        // Miuix Slider 的材质和 thumb 尺寸不等价，改用同类 Canvas 手势层，
+        // 仍通过 onWrite 回写同一个真实离散机架参数。
+        RackHtmlRange(
             value = value,
-            onValueChange = { onWrite(snapRackStep(it, min, max, step)) },
+            min = min,
+            max = max,
+            onDragState = { dragging = it },
+            onWrite = { onWrite(snapRackStep(it, min, max, step)) },
             valueRange = min..max,
-            modifier = Modifier.fillMaxWidth(),
         )
+    }
+}
+
+@Composable
+private fun RackHtmlRange(
+    value: Float,
+    min: Float,
+    max: Float,
+    onDragState: (Boolean) -> Unit,
+    onWrite: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+) {
+    var widthPx by remember { mutableIntStateOf(0) }
+    var dragging by remember { mutableStateOf(false) }
+    val thumbScale by animateFloatAsState(
+        targetValue = if (dragging) 1.25f else 1f,
+        animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(
+            250, easing = CubicBezierEasing(.3f, 1.6f, .5f, 1f),
+        ),
+        label = "rack-range-thumb-scale",
+    )
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(30.dp)
+            .onSizeChanged { widthPx = it.width }
+            .pointerInput(min, max, widthPx) {
+                fun writeAt(x: Float) {
+                    if (widthPx <= 0) return
+                    onWrite(min + (max - min) * (x / widthPx).coerceIn(0f, 1f))
+                }
+                detectDragGestures(
+                    onDragStart = { pos -> dragging = true; onDragState(true); writeAt(pos.x) },
+                    onDragEnd = { dragging = false; onDragState(false) },
+                    onDragCancel = { dragging = false; onDragState(false) },
+                    onDrag = { change, _ -> change.consume(); writeAt(change.position.x) },
+                )
+            },
+    ) {
+        val pct = ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start)).coerceIn(0f, 1f)
+        val y = size.height / 2f
+        val thumbX = size.width * pct
+        val accent = GlassPalette.Aurora().c1
+        drawLine(GlassPalette.LineStrong, Offset(0f, y), Offset(size.width, y), 4.dp.toPx())
+        drawLine(accent, Offset(0f, y), Offset(thumbX, y), 4.dp.toPx())
+        val radius = 11.dp.toPx() * thumbScale
+        drawCircle(Color.White, radius, Offset(thumbX, y))
+        drawCircle(GlassPalette.LineStrong, radius, Offset(thumbX, y), style = Stroke(.7.dp.toPx()))
     }
 }
 
