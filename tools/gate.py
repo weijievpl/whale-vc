@@ -1379,8 +1379,10 @@ def l35_lifecycle():
     # 都是有效复刻，不能再因只接受旧变量名把正确的 4:5 修复挡在 Gate 外。
     has_legacy_width = "val cardWidth = maxWidth * 0.78f" in model_ui and \
         ".width(cardWidth)" in model_ui
+    # 允许紧凑化时降低 4:5 卡片上限（仍必须保留受限父容器的 78% 计算），
+    # 但不能放宽到任意宽度而丢失窄屏测量防线。
     has_bounded_width = "val baseCardWidth = maxWidth * 0.78f" in model_ui and \
-        "val cardWidth = minOf(baseCardWidth, 264.dp)" in model_ui and \
+        re.search(r"val cardWidth = minOf\(baseCardWidth, (?:2[0-6][0-9])\.dp\)", model_ui) is not None and \
         ".width(cardWidth)" in model_ui
     if not (has_legacy_width or has_bounded_width):
         fails.append("GlassModelScreen: 轮播卡未在受限父容器计算明确 78% 宽度")

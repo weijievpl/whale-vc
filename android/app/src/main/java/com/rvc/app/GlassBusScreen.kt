@@ -111,7 +111,7 @@ fun GlassBusScreen(
                 modifier = Modifier.fillMaxWidth().padding(top = 16.dp, start = 2.dp, end = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("总线", fontSize = 30.sp, color = GlassPalette.Ink,
+                Text("总线", fontSize = GlassPalette.Compact.PageTitle.sp, color = GlassPalette.Ink,
                     fontWeight = androidx.compose.ui.text.font.FontWeight(600))
                 Spacer(Modifier.weight(1f))
                 GlassChip(
@@ -260,7 +260,7 @@ fun GlassBusScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .height(GlassPalette.Compact.PrimaryButtonHeight.dp)
                     .then(
                         if (clay) Modifier.shadow(
                             goShadow.dp,
@@ -286,7 +286,7 @@ fun GlassBusScreen(
                 Spacer(Modifier.width(10.dp))
                 Text(
                     if (running) "停止变声" else "启动变声",
-                    fontSize = 16.sp,
+                    fontSize = 15.sp,
                     color = goContentColor,
                     fontWeight = androidx.compose.ui.text.font.FontWeight(600),
                 )

@@ -87,7 +87,7 @@ fun GlassSettingsScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         GlassEntrance(0) { Row(modifier = Modifier.fillMaxWidth().padding(top = 16.dp, start = 2.dp, end = 2.dp, bottom = 2.dp)) {
-            Text("设置", fontSize = 30.sp, color = GlassPalette.Ink,
+            Text("设置", fontSize = GlassPalette.Compact.PageTitle.sp, color = GlassPalette.Ink,
                 fontWeight = androidx.compose.ui.text.font.FontWeight(600))
         } }
 
@@ -110,7 +110,7 @@ fun GlassSettingsScreen(
                 Text(
                     latencyMs?.toIntOrNull()?.let { "%.1f".format(it / 1000f) } ?: "—",
                     // 原型 .big 是 46px 等宽且略收紧，延迟是设置页的视觉锚点。
-                    fontSize = 46.sp, color = GlassPalette.Ink,
+                    fontSize = 40.sp, color = GlassPalette.Ink,
                     fontFamily = FontFamily.Monospace,
                     letterSpacing = (-.04).sp,
                     fontWeight = androidx.compose.ui.text.font.FontWeight(600),
@@ -231,7 +231,7 @@ private fun HtmlSegmentedTheme(
             )
             .clip(outerShape)
             .background(GlassPalette.SurfaceAlt)
-            .height(48.dp)
+            .height(44.dp)
             .padding(4.dp),
     ) {
         val segment = (maxWidth - 8.dp) / 3
@@ -243,7 +243,7 @@ private fun HtmlSegmentedTheme(
         Box(
             modifier = Modifier
                 .width(segment)
-                .height(40.dp)
+                .height(36.dp)
                 .offset(x = x)
                 // shadow 必须在 clip/background 之前：Compose Modifier 是外层
                 // 先应用，原来的顺序会把 clay 选中滑块的软影裁在自身内容内，
@@ -262,7 +262,7 @@ private fun HtmlSegmentedTheme(
                 .background(GlassPalette.selectionSurface())
                 .border(1.dp, GlassPalette.selectionRim(), thumbShape),
         )
-        Row(Modifier.fillMaxWidth().height(40.dp)) {
+        Row(Modifier.fillMaxWidth().height(36.dp)) {
             labels.forEachIndexed { index, label ->
                 val active = index == selected
                 // 网页 `.seg button` 以 .3s 变色；滑块已经在移动，文字若硬切会

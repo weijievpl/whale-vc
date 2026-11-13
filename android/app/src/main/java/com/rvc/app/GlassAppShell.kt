@@ -92,18 +92,18 @@ private enum class GlassTab(val label: String, val icon: ImageVector) {
  * 所有六种 skin × theme 组合共享本体尺寸、项目槽位、indicator 形状和动效。
  */
 internal object GlassBottomNavGeometry {
-    val BarHeight: Dp = 66.dp
+    val BarHeight: Dp = 64.dp
     val HorizontalInset: Dp = 12.dp
     val BottomOffset: Dp = (-10).dp
     val IndicatorWidth: Dp = 60.dp
     // 图标22 + 间距4 + 标签约13 = 39dp；选中框必须是完整背景而非只框住
     // 图标。56dp / top5 保留上下对称缓冲，且所有 tab 走同一定位公式。
-    val IndicatorHeight: Dp = 56.dp
+    val IndicatorHeight: Dp = 54.dp
     val IndicatorTop: Dp = 5.dp
     val IndicatorRadius: Dp = 16.dp
     val ContainerRadius: Dp = 20.dp
     val IconSize: Dp = 22.dp
-    val ItemTop: Dp = 8.dp
+    val ItemTop: Dp = 7.dp
     val IconLabelGap: Dp = 4.dp
     val LabelSize = 11.sp
 }

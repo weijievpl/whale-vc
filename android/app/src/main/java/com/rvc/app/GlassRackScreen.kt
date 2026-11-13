@@ -96,7 +96,7 @@ fun GlassRackScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         GlassEntrance(0) { Row(modifier = Modifier.fillMaxWidth().padding(top = 16.dp, start = 2.dp, end = 2.dp, bottom = 2.dp)) {
-            Text("机架", fontSize = 30.sp, color = GlassPalette.Ink,
+            Text("机架", fontSize = GlassPalette.Compact.PageTitle.sp, color = GlassPalette.Ink,
                 fontWeight = androidx.compose.ui.text.font.FontWeight(600))
         } }
 
@@ -208,12 +208,8 @@ fun GlassSwitch(
     )
     // 原型 `.sw` 背景以 300ms 改变；开关位置已经缓动，底色也不能硬切。
     val clay = GlassPalette.skin == "clay"
-    val targetTrackColor = when {
-        clay && on -> lerp(GlassPalette.SurfaceAlt, GlassPalette.Aurora().c1, .75f)
-        clay -> GlassPalette.SurfaceAlt
-        on -> GlassPalette.Aurora().c1
-        else -> GlassPalette.LineStrong
-    }.copy(alpha = if (enabled) 1f else .45f)
+    // 开启态仍有明确强调，但先由二级表面托住，避免深色模式变成刺眼橙色胶囊。
+    val targetTrackColor = GlassPalette.switchTrack(on).copy(alpha = if (enabled) 1f else .45f)
     val trackColor by animateColorAsState(
         targetValue = targetTrackColor,
         animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(300),
@@ -464,7 +460,7 @@ private fun RackHtmlRange(
         drawLine(accent, Offset(0f, y), Offset(thumbX, y), trackWidth, cap = androidx.compose.ui.graphics.StrokeCap.Round)
         // 命中层仍为30dp，仅收紧可见 thumb，避免参数区显得像系统大控件。
         val radius = 9.dp.toPx() * thumbScale
-        drawCircle(if (clay) GlassPalette.Surface else GlassPalette.Ink.copy(alpha = .88f), radius, Offset(thumbX, y))
+        drawCircle(if (clay) GlassPalette.Surface else GlassPalette.sliderThumb(), radius, Offset(thumbX, y))
         drawCircle(GlassPalette.LineStrong, radius, Offset(thumbX, y), style = Stroke(.7.dp.toPx()))
     }
 }

@@ -94,7 +94,7 @@ fun GlassVmicScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         GlassEntrance(0) { Row(modifier = Modifier.fillMaxWidth().padding(top = 16.dp, start = 2.dp, end = 2.dp, bottom = 2.dp)) {
-            Text("声卡", fontSize = 30.sp, color = GlassPalette.Ink,
+            Text("声卡", fontSize = GlassPalette.Compact.PageTitle.sp, color = GlassPalette.Ink,
                 fontWeight = androidx.compose.ui.text.font.FontWeight(600))
         } }
 
@@ -302,7 +302,7 @@ fun GlassVmicScreen(
         Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
+                    .height(GlassPalette.Compact.SecondaryButtonHeight.dp)
                     .then(
                         if (selfTestClay) Modifier.shadow(
                             selfTestClayElevation,

@@ -29,6 +29,19 @@ import androidx.compose.runtime.staticCompositionLocalOf
  */
 object GlassPalette {
 
+    /** 全局紧凑几何基线；Hero 与轮播可单独放大，普通控件不再各自漂移。 */
+    object Compact {
+        const val PageHorizontal = 16
+        const val CardPadding = 16
+        const val SectionGap = 10
+        const val CardRadius = 16
+        const val ButtonRadius = 12
+        const val ControlRadius = 10
+        const val PageTitle = 28
+        const val PrimaryButtonHeight = 48
+        const val SecondaryButtonHeight = 44
+    }
+
     // ============ 原型 dark 主题 tokens（data-theme=dark） ============
     // 这些是 var 而非固定 dark val：Shell 会观察 ViewModel 的外观 StateFlow，
     // 每次设置变更都会重组后调用 applySkin，令五页使用同一套真实 token。
@@ -149,11 +162,11 @@ object GlassPalette {
     // ============ 圆角体系（原型 border-radius 实测值） ============
     // 普通 `.pn` 是 20px；只有模型轮播 `.mc` 是 26px。旧版把所有卡片
     // 设为 26dp，造成用户反馈的整体过大。
-    const val RSm = 12
-    const val RIc = 14
-    const val RBtn = 16
-    const val RHero = 18
-    const val RBig = 20
+    const val RSm = 10
+    const val RIc = 12
+    const val RBtn = Compact.ButtonRadius
+    const val RHero = 16
+    const val RBig = Compact.CardRadius
 
     // ============ 动画曲线（原型 cubic-bezier 提取） ============
     // spring 弹性（按钮按压 .3,1.5,.5,1 族）—— Compose 用 tween 近似 + scale
@@ -267,6 +280,16 @@ object GlassPalette {
     )
 
     fun selectionRim(): Color = displayAccent().copy(alpha = if (themeMode == "light") .48f else .58f)
+
+    /** Switch 轨道以二级表面为基底，避免深色里整块高饱和强调色。 */
+    fun switchTrack(on: Boolean): Color = when {
+        !on -> SurfaceAlt
+        skin == "clay" -> lerp(SurfaceAlt, displayAccent(), .56f)
+        else -> lerp(SurfaceAlt, displayAccent(), if (themeMode == "light") .52f else .64f)
+    }
+
+    /** 深浅主题均可读的滑块拇指；避免深色下纯白大圆点。 */
+    fun sliderThumb(): Color = if (themeMode == "light") SurfaceAlt else Ink.copy(alpha = .88f)
 }
 
 /** 主题内可换 acc 色（跟随当前角色），默认胡桃橙。 */

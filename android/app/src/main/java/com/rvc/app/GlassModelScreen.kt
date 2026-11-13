@@ -139,7 +139,7 @@ fun GlassModelScreen(
                 modifier = Modifier.fillMaxWidth().padding(top = 16.dp, start = 2.dp, end = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("模型", fontSize = 30.sp, color = GlassPalette.Ink,
+                Text("模型", fontSize = GlassPalette.Compact.PageTitle.sp, color = GlassPalette.Ink,
                     fontWeight = androidx.compose.ui.text.font.FontWeight(600))
                 Spacer(Modifier.weight(1f))
                 GlassChip("${roles.size} 个", ok = roles.isNotEmpty())
@@ -157,9 +157,9 @@ fun GlassModelScreen(
         // 先按 78% 计算宽度，再按 max-height 反推最大 264dp 宽，始终保留 4:5。
         // `.car` 自身还有 4px/10px 上下内边距；留出 344dp 才不会裁掉
         // 330dp 卡片的阴影、缩放相邻项与底部遮罩。
-        GlassEntrance(1) { BoxWithConstraints(Modifier.fillMaxWidth().height(344.dp)) {
+        GlassEntrance(1) { BoxWithConstraints(Modifier.fillMaxWidth().height(324.dp)) {
             val baseCardWidth = maxWidth * 0.78f
-            val cardWidth = minOf(baseCardWidth, 264.dp)
+            val cardWidth = minOf(baseCardWidth, 248.dp)
             val cardHeight = cardWidth * 1.25f
             LazyRow(
                 state = listState,
@@ -191,22 +191,22 @@ fun GlassModelScreen(
                         .width(cardWidth)
                         .height(cardHeight)
                         .shadow(
-                            elevation = 22.dp,
-                            shape = RoundedCornerShape(26.dp),
+                            elevation = 18.dp,
+                            shape = RoundedCornerShape(22.dp),
                             ambientColor = Color.Black.copy(alpha = cardShadowAlpha * .55f),
                             spotColor = Color.Black.copy(alpha = cardShadowAlpha),
                         )
                         .graphicsLayer { scaleX = scale; scaleY = scale; alpha = opacity }
-                        .clip(RoundedCornerShape(26.dp))
+                        .clip(RoundedCornerShape(22.dp))
                         // 模型轮播是唯一需要保留沉浸式图片底材的容器；frost
                         // 不再先铺一张实色 SurfaceAlt，否则图片、渐变和玻璃会
                         // 叠成三层矩形。只使用当前材质的一条轮廓。
                         .then(
                             if (GlassPalette.skin == "frost") Modifier.frostBackdrop(
-                                RoundedCornerShape(26.dp), GlassPalette.frostRim(), FrostLevel.Hero,
+                                RoundedCornerShape(22.dp), GlassPalette.frostRim(), FrostLevel.Hero,
                             ) else Modifier
                                 .background(GlassPalette.SurfaceAlt)
-                                .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(26.dp)),
+                                .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(22.dp)),
                         )
                         .clickable {
                             selIdx = i
@@ -273,8 +273,11 @@ fun GlassModelScreen(
                             fontWeight = androidx.compose.ui.text.font.FontWeight(600))
                         // “使用中”已由左上 badge 承担；底部只保留模型标识，避免
                         // 同一状态在一张卡里重复出现两次。
-                        Text(r.modelId.removePrefix("disk:"),
-                            fontSize = 13.sp, color = GlassPalette.White72)
+                        Text(
+                            r.modelId.removePrefix("disk:").takeUnless { it.equals(r.name, ignoreCase = true) }
+                                ?: "已导入角色",
+                            fontSize = 13.sp, color = GlassPalette.White72,
+                        )
                     }
                 }
             }
@@ -358,7 +361,7 @@ fun GlassModelScreen(
         GlassEntrance(3) { Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
+                .height(GlassPalette.Compact.SecondaryButtonHeight.dp)
                 .then(
                     if (clay) Modifier.shadow(
                         useClayElevation,
@@ -482,7 +485,7 @@ fun GlassModelScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
+                .height(GlassPalette.Compact.SecondaryButtonHeight.dp)
                 .then(
                     if (profileClay) Modifier.shadow(
                         profileClayElevation,
@@ -634,7 +637,7 @@ private fun HtmlRange(
         drawLine(accent, Offset(0f, y), Offset(thumbX, y), trackWidth, cap = androidx.compose.ui.graphics.StrokeCap.Round)
         // 保留30dp命中区，视觉 thumb 从22dp收敛到18dp，避免深色界面满屏白球。
         val thumbRadius = 9.dp.toPx() * thumbScale
-        drawCircle(if (clay) GlassPalette.Surface else GlassPalette.Ink.copy(alpha = .88f), radius = thumbRadius, center = Offset(thumbX, y))
+        drawCircle(if (clay) GlassPalette.Surface else GlassPalette.sliderThumb(), radius = thumbRadius, center = Offset(thumbX, y))
         drawCircle(GlassPalette.LineStrong, radius = thumbRadius, center = Offset(thumbX, y),
             style = Stroke(0.7.dp.toPx()))
     }
