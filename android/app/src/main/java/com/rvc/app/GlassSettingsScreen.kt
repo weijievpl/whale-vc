@@ -241,8 +241,9 @@ private fun HtmlSegmentedTheme(
                 .width(segment)
                 .height(40.dp)
                 .offset(x = x)
-                .clip(thumbShape)
-                .background(GlassPalette.Surface)
+                // shadow 必须在 clip/background 之前：Compose Modifier 是外层
+                // 先应用，原来的顺序会把 clay 选中滑块的软影裁在自身内容内，
+                // 看起来像普通平面块而不是网页的 s1 凸起实体。
                 .then(
                     if (clay) Modifier.shadow(
                         3.dp,
@@ -250,7 +251,9 @@ private fun HtmlSegmentedTheme(
                         ambientColor = GlassPalette.ClayShadow.copy(alpha = .34f),
                         spotColor = GlassPalette.ClayShadow.copy(alpha = .48f),
                     ) else Modifier.shadow(2.dp, thumbShape),
-                ),
+                )
+                .clip(thumbShape)
+                .background(GlassPalette.Surface),
         )
         Row(Modifier.fillMaxWidth()) {
             labels.forEachIndexed { index, label ->
