@@ -198,8 +198,9 @@ fun Modifier.glassMaterialCard(
     frostAlpha: Float = GlassPalette.SurfaceAlpha,
 ): Modifier =
     when (GlassPalette.skin) {
-        // 原型 frost `.pn` 同时有 1px 内高光与 0 18px 40px -24px 的
-        // 软阴影。此前只画描边，卡片会像平面描边而缺少悬浮层次。
+        // CSS frost 只有一条 1px border（top color 更亮），不是两条叠加的
+        // Compose border。旧实现连续调用两次 border，会留下约 2dp 的白边，
+        // 真机浅色磨砂下尤为像一整块厚白框。
         "frost" -> shadow(
             elevation = 18.dp,
             shape = shape,
@@ -207,7 +208,6 @@ fun Modifier.glassMaterialCard(
             spotColor = Color.Black.copy(alpha = .55f),
         ).clip(shape)
             .background(GlassPalette.Surface.copy(alpha = frostAlpha))
-            .border(1.dp, GlassPalette.topGloss, shape)
             .border(1.dp, GlassPalette.cardBorder, shape)
         "clay" -> shadow(10.dp, shape, ambientColor = GlassPalette.ClayShadow.copy(alpha = .72f), spotColor = GlassPalette.ClayShadow)
             .clip(shape)
@@ -227,10 +227,9 @@ fun Modifier.glassTabsMaterial(): Modifier = when (GlassPalette.skin) {
         ambientColor = Color.Black.copy(alpha = .22f),
         spotColor = Color.Black.copy(alpha = .55f),
     ).clip(RoundedCornerShape(26.dp))
-        // 原型 frost tabs 不是纯背景色：透明深色基底 + 两层白色高光，
-        // 直接用 Bg 50% 在浅色主题会退成一整块白按钮。
+        // CSS frost tabs 的边线同样只有一条：顶部色更亮由系统合成阴影表达，
+        // 不再叠两条 Compose border 造成厚白描边。
         .background(GlassPalette.Surface.copy(alpha = GlassPalette.TabsAlpha))
-        .border(1.dp, GlassPalette.topGloss, RoundedCornerShape(26.dp))
         .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(26.dp))
     // 原型 clay tabs 是脱离屏幕边缘的 34dp 软质胶囊。此前外层先 clip 再画
     // 直角 shadow，阴影会被切掉，且边缘仍显得像普通底栏。
