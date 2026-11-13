@@ -494,7 +494,7 @@ private fun TargetChip(
 @Composable
 private fun SectionLabel(label: String, trailing: @Composable () -> Unit = {}) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = (-2).dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, fontSize = 13.sp, color = GlassPalette.Ink2)
