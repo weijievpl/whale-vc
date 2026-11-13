@@ -182,10 +182,14 @@ fun GlassVmicScreen(
             selfTestTxt?.contains("PASS", ignoreCase = true) == true
         val selfFailed = selfTestTxt != null && !selfTesting && !selfPassed
         val reduceMotion = LocalGlassReduceMotion.current
+        val diagClay = GlassPalette.skin == "clay"
         val diagBorder by animateColorAsState(
             targetValue = when {
-                selfPassed -> GlassPalette.Ok.copy(alpha = .55f)
-                selfFailed -> GlassPalette.Danger.copy(alpha = .60f)
+                // clay `.pn` 没有常态 border；仅当真实自检得到明确结果时才
+                // 给一圈状态色，避免暖棕卡刚去掉通用轮廓又被诊断卡补回来。
+                selfPassed -> GlassPalette.Ok.copy(alpha = if (diagClay) .72f else .55f)
+                selfFailed -> GlassPalette.Danger.copy(alpha = if (diagClay) .76f else .60f)
+                diagClay -> Color.Transparent
                 else -> GlassPalette.cardBorder
             },
             animationSpec = if (reduceMotion) snap() else tween(280),
@@ -195,7 +199,10 @@ fun GlassVmicScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .glassMaterialCard()
-                .border(1.dp, diagBorder, RoundedCornerShape(GlassPalette.RBig.dp))
+                .then(
+                    if (diagClay && !selfPassed && !selfFailed) Modifier
+                    else Modifier.border(1.dp, diagBorder, RoundedCornerShape(GlassPalette.RBig.dp)),
+                )
                 // 网页 `#chkc` 将步骤和消息各自负责 padding：steps=6/16/14，
                 // msg=0/16/16。统一 16dp 会抹掉步骤卡顶端更紧凑的呼吸感。
                 .padding(top = 6.dp),
