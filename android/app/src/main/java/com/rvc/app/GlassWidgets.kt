@@ -500,7 +500,9 @@ fun StatusTile(label: String, value: String, on: Boolean) {
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Text(label, fontSize = 12.sp, color = GlassPalette.Ink3)
-        Spacer(Modifier.height(3.dp))
+        // 网页 `.st > div` 是 flex column gap:6px；此前3dp把标题和值挤在
+        // 一起，使2×2状态格不像原型的清晰两层信息。
+        Spacer(Modifier.height(6.dp))
         Text(
             value, fontSize = 14.sp,
             style = TextStyle(fontFamily = FontFamily.Monospace),
