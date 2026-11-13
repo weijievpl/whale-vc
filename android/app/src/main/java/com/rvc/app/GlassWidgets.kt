@@ -550,6 +550,9 @@ fun FlowNode(icon: String, label: String, sub: String, active: Boolean) {
         label = "flow-node-icon-$label",
     )
     androidx.compose.foundation.layout.Column(
+        // 网页 `.nd` 固定 width:56px；不能让文字长度决定节点宽度，否则四段
+        // 流程和三根 connector 会在中文标签下被挤压得不均匀。
+        modifier = Modifier.width(56.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
