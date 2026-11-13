@@ -386,9 +386,22 @@ fun GlassModelScreen(
                 Text("参数 · ${selRole?.name ?: "-"}", fontSize = 16.sp, color = GlassPalette.Ink,
                     fontWeight = androidx.compose.ui.text.font.FontWeight(600))
                 Spacer(Modifier.weight(1f))
+                val resetInteraction = remember { MutableInteractionSource() }
+                val resetPressed by resetInteraction.collectIsPressedAsState()
+                val resetAlpha by animateFloatAsState(
+                    targetValue = if (dirty) 1f else 0f,
+                    animationSpec = if (reduceMotion) snap() else tween(300),
+                    label = "model-reset-alpha",
+                )
                 if (dirty) {
                     Text("恢复预设", fontSize = 13.sp, color = GlassPalette.Aurora().c1,
-                        modifier = Modifier.clickable {
+                        modifier = Modifier
+                            .graphicsLayer {
+                                alpha = resetAlpha
+                                scaleX = if (resetPressed) .94f else 1f
+                                scaleY = if (resetPressed) .94f else 1f
+                            }
+                            .clickable(interactionSource = resetInteraction, indication = null) {
                             keyVal = keyBase; rmsVal = rmsBase
                             idxVal = idxBase; protVal = protBase
                             // 不能只让 Compose 显示恢复；四项必须同步写回真实参数层。
