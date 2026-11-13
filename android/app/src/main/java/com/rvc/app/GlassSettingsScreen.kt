@@ -425,14 +425,19 @@ private fun RowScope.LatSeg(weight: Float, color: Color, reduceMotion: Boolean) 
 
 @Composable
 private fun LatencyInfoRow(label: String, value: String, color: Color, last: Boolean = false) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(8.dp).height(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(color))
-        Spacer(Modifier.width(9.dp))
-        Text(label, fontSize = 15.sp, color = GlassPalette.Ink)
-        Spacer(Modifier.weight(1f))
-        Text(value, fontSize = 13.sp, color = GlassPalette.Ink2, fontFamily = FontFamily.Monospace)
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.width(8.dp).height(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(color))
+            Spacer(Modifier.width(9.dp))
+            Text(label, fontSize = 15.sp, color = GlassPalette.Ink)
+            Spacer(Modifier.weight(1f))
+            Text(value, fontSize = 13.sp, color = GlassPalette.Ink2, fontFamily = FontFamily.Monospace)
+        }
+        if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.Line))
     }
-    if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.Line).padding(top = 8.dp))
 }
 
 @Composable
