@@ -286,7 +286,7 @@ private fun GlassBottomTabs(
         // 原型 `.tabs .pl` 的背景来自会随模型切换平滑变化的 `--acc`；位置
         // 已经以 500ms 滑动，颜色也要以 300ms 追随，否则切模型时底栏会闪色。
         val indicatorColor by animateColorAsState(
-            targetValue = if (clay) GlassPalette.SurfaceAlt
+            targetValue = if (clay) GlassPalette.Bg
             else GlassPalette.Aurora().c1.copy(alpha = 0.17f),
             animationSpec = if (LocalGlassReduceMotion.current) {
                 androidx.compose.animation.core.snap()
@@ -302,7 +302,17 @@ private fun GlassBottomTabs(
                 .align(Alignment.TopStart)
                 .offset(x = indicatorX, y = if (clay) 6.dp else 8.dp)
                 .clip(RoundedCornerShape(if (clay) 28.dp else 15.dp))
-                .background(indicatorColor),
+                .background(indicatorColor)
+                // Compose 没有网页的 backdrop/inset box-shadow；用低透明暗
+                // 描边保留 clay pill 与底座之间的凹槽边界，避免选中项像亮色
+                // 浮块。磨砂/工程维持无轮廓的强调色 pill。
+                .then(
+                    if (clay) Modifier.border(
+                        1.dp,
+                        GlassPalette.ClayShadow.copy(alpha = .52f),
+                        RoundedCornerShape(28.dp),
+                    ) else Modifier,
+                ),
         )
         Row(modifier = Modifier.fillMaxSize()) {
             tabs.forEachIndexed { index, tab ->
