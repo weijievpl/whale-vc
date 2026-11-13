@@ -111,14 +111,31 @@ fun GlassBusScreen(
         }
 
         // ===== hero 卡（角色 + 波形 + 启停按钮） =====
+        val heroClay = GlassPalette.skin == "clay"
+        val heroElevation by androidx.compose.animation.core.animateDpAsState(
+            targetValue = when {
+                running -> 18.dp
+                heroClay -> 10.dp
+                else -> 0.dp
+            },
+            animationSpec = if (LocalGlassReduceMotion.current) {
+                androidx.compose.animation.core.snap()
+            } else {
+                tween(600)
+            },
+            label = "hero-elevation",
+        )
         GlassEntrance(1) { Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .shadow(
-                    elevation = if (running) 18.dp else 0.dp,
+                    elevation = heroElevation,
                     shape = RoundedCornerShape(GlassPalette.RHero.dp),
-                    ambientColor = GlassPalette.Aurora().c1.copy(alpha = .24f),
-                    spotColor = GlassPalette.Aurora().c1.copy(alpha = .34f),
+                    ambientColor = if (heroClay) GlassPalette.ClayShadow.copy(alpha = .62f)
+                    else GlassPalette.Aurora().c1.copy(alpha = .24f),
+                    spotColor = if (running) GlassPalette.Aurora().c1.copy(alpha = .34f)
+                    else if (heroClay) GlassPalette.ClayShadow
+                    else Color.Transparent,
                 )
                 .clip(RoundedCornerShape(GlassPalette.RHero.dp))
                 .background(GlassPalette.heroSurface())
