@@ -375,9 +375,12 @@ fun GlassModelScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .glassMaterialCard()
-                .padding(16.dp),
+                // 原型参数 `.pn` 为 h16、顶部不统一塞16：ph 自身 14/0/4，
+                // slider 再各自 8px。统一 padding 会把标题与首个 slider
+                // 整体压低，模型页显得比网页臃肿。
+                .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
         ) {
-            Row(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp)) {
                 Text("参数 · ${selRole?.name ?: "-"}", fontSize = 14.sp, color = GlassPalette.Ink)
                 Spacer(Modifier.weight(1f))
                 if (dirty) {
