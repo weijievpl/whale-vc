@@ -276,6 +276,7 @@ fun StatusDot(ok: Boolean, modifier: Modifier = Modifier) {
 @Composable
 fun GlassChip(text: String, ok: Boolean = false) {
     val frost = GlassPalette.skin == "frost"
+    val clay = GlassPalette.skin == "clay"
     val shape = RoundedCornerShape(99.dp)
     Row(
         modifier = Modifier
@@ -287,6 +288,11 @@ fun GlassChip(text: String, ok: Boolean = false) {
                     shape,
                     ambientColor = Color.Black.copy(alpha = .18f),
                     spotColor = Color.Black.copy(alpha = .34f),
+                ) else if (clay) Modifier.shadow(
+                    3.dp,
+                    shape,
+                    ambientColor = GlassPalette.ClayShadow.copy(alpha = .34f),
+                    spotColor = GlassPalette.ClayShadow.copy(alpha = .50f),
                 ) else Modifier,
             )
             .clip(shape)
@@ -294,8 +300,13 @@ fun GlassChip(text: String, ok: Boolean = false) {
                 if (frost) GlassPalette.Surface.copy(alpha = GlassPalette.SurfaceAlpha)
                 else GlassPalette.Surface,
             )
-            .border(1.dp, if (frost) GlassPalette.topGloss else GlassPalette.cardBorder, shape)
-            .border(1.dp, GlassPalette.cardBorder, shape)
+            .then(
+                if (clay) Modifier else Modifier.border(
+                    1.dp,
+                    if (frost) GlassPalette.topGloss else GlassPalette.cardBorder,
+                    shape,
+                ).border(1.dp, GlassPalette.cardBorder, shape),
+            )
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
