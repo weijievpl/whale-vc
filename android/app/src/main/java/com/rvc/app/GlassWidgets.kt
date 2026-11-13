@@ -257,18 +257,35 @@ fun GlassCard(
 /** 状态点：原型 .dot / .dot.ok */
 @Composable
 fun StatusDot(ok: Boolean, modifier: Modifier = Modifier) {
+    // 网页 `.dot` 有 .3s transition；状态点尺寸在 ok 时扩到13dp，若直接切换
+    // 会把 chip 内文本瞬间推开。用真实 ok 状态驱动半径，避免假心跳动画。
+    val ringSize by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (ok) 13.dp else 7.dp,
+        animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(300),
+        label = "status-dot-ring",
+    )
+    val dotColor by animateColorAsState(
+        targetValue = if (ok) GlassPalette.Ok else GlassPalette.Ink3,
+        animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(300),
+        label = "status-dot-color",
+    )
+    val ringColor by animateColorAsState(
+        targetValue = if (ok) GlassPalette.Ok.copy(alpha = .22f) else Color.Transparent,
+        animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(300),
+        label = "status-dot-ring-color",
+    )
     Box(
         modifier = modifier
             // 网页 ok 点有 3px 外扩光环；先画 13dp 的低透明底，再把 7dp
             // 实点居中，避免用阴影在浅色主题中产生脏边。
-            .width(if (ok) 13.dp else 7.dp).height(if (ok) 13.dp else 7.dp)
+            .width(ringSize).height(ringSize)
             .clip(CircleShape)
-            .background(if (ok) GlassPalette.Ok.copy(alpha = .22f) else Color.Transparent),
+            .background(ringColor),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             Modifier.width(7.dp).height(7.dp).clip(CircleShape)
-                .background(if (ok) GlassPalette.Ok else GlassPalette.Ink3),
+                .background(dotColor),
         )
     }
 }
