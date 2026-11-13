@@ -138,9 +138,6 @@ fun GlassAppShell(
         label = "role-accent",
     )
     GlassPalette.setAccent(animatedAccent)
-    // 设置页的无障碍偏好：关闭时所有页面过渡即时完成。
-    val pageFade = if (reduceMotion) 1 else 250
-    val pageSlide = if (reduceMotion) 1 else 500
     // slideIn/Out 的 offset lambda 单位是像素。直接返回 22 在 xxhdpi 上
     // 只有约 7dp，远小于网页的 22px 视觉位移。
     val pageSlidePx = with(LocalDensity.current) { 22.dp.roundToPx() }
@@ -190,11 +187,35 @@ fun GlassAppShell(
             transitionSpec = {
                 val forward = targetState > initialState
                 val easing = CubicBezierEasing(.2f, .8f, .2f, 1f)
-                (fadeIn(tween(pageFade, easing = easing)) + slideInHorizontally(tween(pageSlide, easing = easing)) {
-                    if (forward) pageSlidePx else -pageSlidePx
-                }) togetherWith (fadeOut(tween(pageFade, easing = easing)) + slideOutHorizontally(tween(pageSlide, easing = easing)) {
-                    if (forward) -pageSlidePx else pageSlidePx
-                })
+                val enterFade = if (reduceMotion) {
+                    fadeIn(androidx.compose.animation.core.snap())
+                } else {
+                    fadeIn(tween(250, easing = easing))
+                }
+                val enterSlide = if (reduceMotion) {
+                    slideInHorizontally(androidx.compose.animation.core.snap()) {
+                        if (forward) pageSlidePx else -pageSlidePx
+                    }
+                } else {
+                    slideInHorizontally(tween(500, easing = easing)) {
+                        if (forward) pageSlidePx else -pageSlidePx
+                    }
+                }
+                val exitFade = if (reduceMotion) {
+                    fadeOut(androidx.compose.animation.core.snap())
+                } else {
+                    fadeOut(tween(250, easing = easing))
+                }
+                val exitSlide = if (reduceMotion) {
+                    slideOutHorizontally(androidx.compose.animation.core.snap()) {
+                        if (forward) -pageSlidePx else pageSlidePx
+                    }
+                } else {
+                    slideOutHorizontally(tween(500, easing = easing)) {
+                        if (forward) -pageSlidePx else pageSlidePx
+                    }
+                }
+                (enterFade + enterSlide) togetherWith (exitFade + exitSlide)
             },
             label = "glass-page",
             modifier = Modifier.fillMaxSize(),
