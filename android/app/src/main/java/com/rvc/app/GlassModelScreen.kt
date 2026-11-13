@@ -298,10 +298,13 @@ fun GlassModelScreen(
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         val selRole = roles.getOrNull(selIdx)
         val isAct = selRole != null && selRole.modelId == currentRoleId
+        val clay = GlassPalette.skin == "clay"
         val useInteraction = remember(selRole?.modelId) { MutableInteractionSource() }
         val usePressed by useInteraction.collectIsPressedAsState()
         val useScale by animateFloatAsState(
-            targetValue = if (usePressed) .97f else 1f,
+            // 网页 clay `.btn:active` 改为内凹而非缩放；至少先避免在暖棕
+            // 软质实体上沿用 frost 的 .97 压缩，保持三种材质的按压语汇分开。
+            targetValue = if (usePressed && !clay) .97f else 1f,
             animationSpec = if (reduceMotion) snap() else tween(
                 250, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.5f, .5f, 1f),
             ),
@@ -312,7 +315,9 @@ fun GlassModelScreen(
         val useBackground by animateColorAsState(
             // 原型 `.btn.pri.cur` 退回 s1 实底而不是浅一层 s2；否则“当前
             // 使用中”会和参数卡混在一起，主操作的状态边界不够清楚。
-            targetValue = if (isAct) GlassPalette.Surface
+            targetValue = if (isAct) {
+                if (clay && usePressed) GlassPalette.SurfaceAlt else GlassPalette.Surface
+            }
             else GlassPalette.Aurora().c1,
             animationSpec = if (reduceMotion) snap() else tween(300),
             label = "model-use-background",
@@ -329,10 +334,24 @@ fun GlassModelScreen(
             animationSpec = if (reduceMotion) snap() else tween(300),
             label = "model-use-border",
         )
+        val useClayElevation by animateDpAsState(
+            targetValue = if (clay && usePressed) 0.dp else 6.dp,
+            animationSpec = if (reduceMotion) snap() else tween(180),
+            label = "model-use-clay-press",
+        )
         GlassEntrance(3) { Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(50.dp)
+                .then(
+                    if (clay) Modifier.shadow(
+                        useClayElevation,
+                        RoundedCornerShape(GlassPalette.RBtn.dp),
+                        ambientColor = GlassPalette.ClayShadow.copy(alpha = .44f),
+                        spotColor = if (isAct) GlassPalette.ClayShadow
+                        else GlassPalette.Aurora().c1.copy(alpha = .42f),
+                    ) else Modifier,
+                )
                 .graphicsLayer { scaleX = useScale; scaleY = useScale }
                 .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
                 .background(useBackground)
