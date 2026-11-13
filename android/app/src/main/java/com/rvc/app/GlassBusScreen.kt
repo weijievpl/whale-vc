@@ -77,7 +77,11 @@ fun GlassBusScreen(
     // 原型 body.run .hero：边框与环境光以 600ms 进入；只由真实引擎状态驱动。
     val heroBorder by animateColorAsState(
         targetValue = if (running) GlassPalette.Aurora().c1.copy(alpha = .45f) else GlassPalette.cardBorder,
-        animationSpec = tween(if (LocalGlassReduceMotion.current) 1 else 600),
+        animationSpec = if (LocalGlassReduceMotion.current) {
+            androidx.compose.animation.core.snap()
+        } else {
+            tween(600)
+        },
         label = "hero-border",
     )
 
