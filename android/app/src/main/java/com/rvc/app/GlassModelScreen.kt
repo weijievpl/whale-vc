@@ -60,6 +60,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -211,6 +215,7 @@ fun GlassModelScreen(
                             // 48dp 无形热区比网页 34dp 图标向外扩 7dp；保持
                             // 可见圆钮仍落在原型 top/right=10dp 的位置。
                             .padding(3.dp),
+                        contentDescription = "为${r.name}设置图片",
                         onClick = {
                             avatarTargetId = r.modelId
                             avatarPicker.launch(arrayOf("image/png", "image/jpeg", "image/webp"))
@@ -628,6 +633,7 @@ private fun HtmlRange(
 @Composable
 private fun CameraBadge(
     modifier: Modifier = Modifier,
+    contentDescription: String,
     onClick: () -> Unit,
 ) {
     val reduceMotion = LocalGlassReduceMotion.current
@@ -652,12 +658,18 @@ private fun CameraBadge(
     )
     Canvas(
         modifier = modifier
-            .size(34.dp)
+            // 视觉圆钮保持网页 34dp；外层命中区提升到 Android 最小 48dp。
+            .size(48.dp)
+            .semantics {
+                role = Role.Button
+                this.contentDescription = contentDescription
+            }
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(7.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(androidx.compose.foundation.shape.CircleShape)
             .background(Color.Black.copy(alpha = .40f))
-            .border(.8.dp, rimColor, androidx.compose.foundation.shape.CircleShape)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            .border(.8.dp, rimColor, androidx.compose.foundation.shape.CircleShape),
     ) {
         val stroke = Stroke(1.7.dp.toPx())
         val w = size.width
