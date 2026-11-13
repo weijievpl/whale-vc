@@ -364,9 +364,11 @@ private fun RowScope.SkinCard(
         // 极光与哑光双向阴影各自画出来，让选择前就能感知材质差异。
         SkinPreview(id, Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(10.dp)))
         Spacer(Modifier.height(6.dp))
-        Text(title, fontSize = 14.sp, color = GlassPalette.Ink,
+        // 网页 `.sk button` 标题是15px，small 为12px；之前14/11会让三张
+        // 材质卡在紧凑布局里显得偏轻、与其它15px控制项不在同一层级。
+        Text(title, fontSize = 15.sp, color = GlassPalette.Ink,
             fontWeight = androidx.compose.ui.text.font.FontWeight(600))
-        Text(sub, fontSize = 11.sp, color = GlassPalette.Ink3)
+        Text(sub, fontSize = 12.sp, color = GlassPalette.Ink3)
     }
 }
 
