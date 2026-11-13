@@ -380,6 +380,7 @@ private fun TargetChip(
     val interaction = remember(t) { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val reduceMotion = LocalGlassReduceMotion.current
+    val clay = GlassPalette.skin == "clay"
     // 原型 `.tg button::before` 的短标记并不是突然出现：宽度和右边距都在
     // 300ms 内从 0 推到 8px，tag 的文字会被平顺推开。
     val markerWidth by animateDpAsState(
@@ -408,7 +409,12 @@ private fun TargetChip(
         label = "target-chip-border-${t.name}",
     )
     val chipBackground by animateColorAsState(
-        targetValue = if (on) GlassPalette.Aurora().c1.copy(alpha = .11f) else Color.Transparent,
+        targetValue = when {
+            clay && on -> GlassPalette.SurfaceAlt
+            clay -> GlassPalette.Surface
+            on -> GlassPalette.Aurora().c1.copy(alpha = .11f)
+            else -> Color.Transparent
+        },
         animationSpec = if (reduceMotion) snap() else tween(300),
         label = "target-chip-background-${t.name}",
     )
@@ -421,10 +427,15 @@ private fun TargetChip(
     // pill。Android 的可访问性热区放在外层保持 48dp，里面的可见“胶囊”
     // 单独使用网页规格，避免整组标签显得像一排系统按钮。
     val visualScale by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (pressed) .95f else 1f,
+        targetValue = if (pressed && !clay) .95f else 1f,
         animationSpec = if (reduceMotion) snap() else tween(
             220, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.4f, .5f, 1f)),
         label = "target-chip-visual-press-${t.name}",
+    )
+    val clayElevation by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (clay && (on || pressed)) 0.dp else 3.dp,
+        animationSpec = if (reduceMotion) snap() else tween(220),
+        label = "target-chip-clay-press-${t.name}",
     )
     Row(
         modifier = Modifier
@@ -441,6 +452,14 @@ private fun TargetChip(
         Row(
             modifier = Modifier
                 .graphicsLayer { scaleX = visualScale; scaleY = visualScale }
+                .then(
+                    if (clay) Modifier.shadow(
+                        clayElevation,
+                        RoundedCornerShape(GlassPalette.RBtn.dp),
+                        ambientColor = GlassPalette.ClayShadow.copy(alpha = .34f),
+                        spotColor = GlassPalette.ClayShadow.copy(alpha = .50f),
+                    ) else Modifier,
+                )
                 .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
                 // 原型 .tg button.on：主题色只轻铺底，同时保留轮廓与左侧短标记。
                 .border(1.dp, chipBorder, RoundedCornerShape(GlassPalette.RBtn.dp))
