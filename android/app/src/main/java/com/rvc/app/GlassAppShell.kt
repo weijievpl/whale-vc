@@ -96,15 +96,14 @@ internal object GlassBottomNavGeometry {
     val HorizontalInset: Dp = 12.dp
     val BottomOffset: Dp = (-10).dp
     val IndicatorWidth: Dp = 60.dp
-    // 选中背景必须同时覆盖 22dp 图标与 11sp 标签；v208 的 40dp 高度只到
-    // 标签上缘，最后一个 tab 看起来像橙框压字。这里以 54dp / top 6dp 留出
-    // 上下各 6dp 的等量缓冲，不依赖负 offset 修补单个 tab。
-    val IndicatorHeight: Dp = 54.dp
-    val IndicatorTop: Dp = 6.dp
+    // 图标22 + 间距4 + 标签约13 = 39dp；选中框必须是完整背景而非只框住
+    // 图标。56dp / top5 保留上下对称缓冲，且所有 tab 走同一定位公式。
+    val IndicatorHeight: Dp = 56.dp
+    val IndicatorTop: Dp = 5.dp
     val IndicatorRadius: Dp = 16.dp
     val ContainerRadius: Dp = 20.dp
     val IconSize: Dp = 22.dp
-    val ItemTop: Dp = 9.dp
+    val ItemTop: Dp = 8.dp
     val IconLabelGap: Dp = 4.dp
     val LabelSize = 11.sp
 }

@@ -103,12 +103,12 @@ fun GlassBusScreen(
             .padding(contentPadding)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // ===== 顶栏 =====
         GlassEntrance(0) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 20.dp, start = 2.dp, end = 2.dp, bottom = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 16.dp, start = 2.dp, end = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("总线", fontSize = 30.sp, color = GlassPalette.Ink,
@@ -203,7 +203,7 @@ fun GlassBusScreen(
             WaveCanvas(
                 inputLevel = inLevel, outputLevel = outLevel,
                 running = running, accent = GlassPalette.Aurora().c1,
-                modifier = Modifier.fillMaxWidth().height(116.dp),
+                modifier = Modifier.fillMaxWidth().height(104.dp),
             )
             // 网页 `.mm` 是两列并排，而非两行。该点会直接决定 hero 的高度和
             // 视觉密度；每列内部仍只展示真实 RMS。
@@ -238,7 +238,7 @@ fun GlassBusScreen(
                 targetValue = when {
                     running -> GlassPalette.Aurora().c1
                     clay -> GlassPalette.Surface
-                    else -> GlassPalette.Ink
+                    else -> GlassPalette.Aurora().c1.copy(alpha = .78f)
                 },
                 animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(350),
                 label = "bus-go-background",
@@ -247,7 +247,7 @@ fun GlassBusScreen(
                 targetValue = when {
                     running -> Color.White
                     clay -> GlassPalette.Ink
-                    else -> GlassPalette.Bg
+                    else -> Color.White
                 },
                 animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(350),
                 label = "bus-go-content",
@@ -260,7 +260,7 @@ fun GlassBusScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(58.dp)
+                    .height(52.dp)
                     .then(
                         if (clay) Modifier.shadow(
                             goShadow.dp,
@@ -286,7 +286,7 @@ fun GlassBusScreen(
                 Spacer(Modifier.width(10.dp))
                 Text(
                     if (running) "停止变声" else "启动变声",
-                    fontSize = 17.sp,
+                    fontSize = 16.sp,
                     color = goContentColor,
                     fontWeight = androidx.compose.ui.text.font.FontWeight(600),
                 )

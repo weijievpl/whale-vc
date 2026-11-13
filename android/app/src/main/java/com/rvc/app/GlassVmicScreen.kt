@@ -91,14 +91,14 @@ fun GlassVmicScreen(
             .padding(contentPadding)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        GlassEntrance(0) { Row(modifier = Modifier.fillMaxWidth().padding(top = 20.dp, start = 2.dp, end = 2.dp, bottom = 4.dp)) {
+        GlassEntrance(0) { Row(modifier = Modifier.fillMaxWidth().padding(top = 16.dp, start = 2.dp, end = 2.dp, bottom = 2.dp)) {
             Text("声卡", fontSize = 30.sp, color = GlassPalette.Ink,
                 fontWeight = androidx.compose.ui.text.font.FontWeight(600))
         } }
 
-        GlassEntrance(1) { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        GlassEntrance(1) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // ===== 采集源 =====
         InfoCard {
             InfoRow("采集源", captureName, last = true)
@@ -174,7 +174,7 @@ fun GlassVmicScreen(
         } }
 
         // ===== 连通性自检（真实 selfTestInject） =====
-        GlassEntrance(4) { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        GlassEntrance(4) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionLabel("连通性自检") { }
         var selfTestTxt by remember { mutableStateOf<String?>(null) }
         var selfTestStage by remember { mutableStateOf(0) }

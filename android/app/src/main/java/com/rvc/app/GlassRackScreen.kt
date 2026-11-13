@@ -93,9 +93,9 @@ fun GlassRackScreen(
             .padding(contentPadding)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        GlassEntrance(0) { Row(modifier = Modifier.fillMaxWidth().padding(top = 20.dp, start = 2.dp, end = 2.dp, bottom = 4.dp)) {
+        GlassEntrance(0) { Row(modifier = Modifier.fillMaxWidth().padding(top = 16.dp, start = 2.dp, end = 2.dp, bottom = 2.dp)) {
             Text("机架", fontSize = 30.sp, color = GlassPalette.Ink,
                 fontWeight = androidx.compose.ui.text.font.FontWeight(600))
         } }
@@ -234,13 +234,13 @@ fun GlassSwitch(
     ) {
         Box(
             Modifier
-                .width(48.dp)
-                .height(28.dp)
+                .width(46.dp)
+                .height(26.dp)
                 .clip(RoundedCornerShape(99.dp))
                 .background(trackColor),
         ) {
             val x by animateDpAsState(
-                targetValue = if (on) 23.dp else 3.dp,
+                targetValue = if (on) 22.dp else 3.dp,
                 animationSpec = if (reduceMotion) androidx.compose.animation.core.snap()
                 else tween(450, easing = CubicBezierEasing(.3f, 1.5f, .5f, 1f)),
                 label = "switch-thumb",
@@ -248,8 +248,8 @@ fun GlassSwitch(
             Box(
                 Modifier
                     .offset(x = x, y = 3.dp)
-                    .width(22.dp)
-                    .height(22.dp)
+                    .width(20.dp)
+                    .height(20.dp)
                     .clip(androidx.compose.foundation.shape.CircleShape)
                     // clay 的 thumb 属于“凸起实体”，网页用 sh2（比卡片短、
                     // 更紧的双向阴影）；通用 2dp 阴影会让暖棕开关仍像系统控件。
@@ -266,7 +266,7 @@ fun GlassSwitch(
                     // 网页 clay `.sw::after` 的关闭态为 s1，而开启态明确提亮为
                     // 白色：这是哑光开关“从内凹轨道抬起”的关键对比。此前两个
                     // 状态都用 Surface，导致开启时缺少原型的精致高光层次。
-                    .background(if (clay && !on) GlassPalette.Surface else Color.White),
+                    .background(if (clay && !on) GlassPalette.Surface else GlassPalette.Ink.copy(alpha = .88f)),
             )
         }
     }
@@ -462,8 +462,9 @@ private fun RackHtmlRange(
             drawLine(GlassPalette.LineStrong, Offset(0f, y), Offset(size.width, y), trackWidth)
         }
         drawLine(accent, Offset(0f, y), Offset(thumbX, y), trackWidth, cap = androidx.compose.ui.graphics.StrokeCap.Round)
-        val radius = 11.dp.toPx() * thumbScale
-        drawCircle(if (clay) GlassPalette.Surface else Color.White, radius, Offset(thumbX, y))
+        // 命中层仍为30dp，仅收紧可见 thumb，避免参数区显得像系统大控件。
+        val radius = 9.dp.toPx() * thumbScale
+        drawCircle(if (clay) GlassPalette.Surface else GlassPalette.Ink.copy(alpha = .88f), radius, Offset(thumbX, y))
         drawCircle(GlassPalette.LineStrong, radius, Offset(thumbX, y), style = Stroke(.7.dp.toPx()))
     }
 }

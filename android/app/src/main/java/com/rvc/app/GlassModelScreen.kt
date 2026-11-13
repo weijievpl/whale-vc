@@ -132,11 +132,11 @@ fun GlassModelScreen(
             .padding(contentPadding)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         GlassEntrance(0) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 20.dp, start = 2.dp, end = 2.dp, bottom = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 16.dp, start = 2.dp, end = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("模型", fontSize = 30.sp, color = GlassPalette.Ink,
@@ -271,7 +271,9 @@ fun GlassModelScreen(
                     ) {
                         Text(r.name, fontSize = 24.sp, color = androidx.compose.ui.graphics.Color.White,
                             fontWeight = androidx.compose.ui.text.font.FontWeight(600))
-                        Text(if (act) "使用中" else r.modelId.removePrefix("disk:"),
+                        // “使用中”已由左上 badge 承担；底部只保留模型标识，避免
+                        // 同一状态在一张卡里重复出现两次。
+                        Text(r.modelId.removePrefix("disk:"),
                             fontSize = 13.sp, color = GlassPalette.White72)
                     }
                 }
@@ -630,8 +632,9 @@ private fun HtmlRange(
             drawLine(GlassPalette.LineStrong, Offset(0f, y), Offset(size.width, y), trackWidth)
         }
         drawLine(accent, Offset(0f, y), Offset(thumbX, y), trackWidth, cap = androidx.compose.ui.graphics.StrokeCap.Round)
-        val thumbRadius = 11.dp.toPx() * thumbScale
-        drawCircle(if (clay) GlassPalette.Surface else Color.White, radius = thumbRadius, center = Offset(thumbX, y))
+        // 保留30dp命中区，视觉 thumb 从22dp收敛到18dp，避免深色界面满屏白球。
+        val thumbRadius = 9.dp.toPx() * thumbScale
+        drawCircle(if (clay) GlassPalette.Surface else GlassPalette.Ink.copy(alpha = .88f), radius = thumbRadius, center = Offset(thumbX, y))
         drawCircle(GlassPalette.LineStrong, radius = thumbRadius, center = Offset(thumbX, y),
             style = Stroke(0.7.dp.toPx()))
     }

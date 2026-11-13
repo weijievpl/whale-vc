@@ -84,14 +84,14 @@ fun GlassSettingsScreen(
             .padding(contentPadding)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        GlassEntrance(0) { Row(modifier = Modifier.fillMaxWidth().padding(top = 20.dp, start = 2.dp, end = 2.dp, bottom = 4.dp)) {
+        GlassEntrance(0) { Row(modifier = Modifier.fillMaxWidth().padding(top = 16.dp, start = 2.dp, end = 2.dp, bottom = 2.dp)) {
             Text("设置", fontSize = 30.sp, color = GlassPalette.Ink,
                 fontWeight = androidx.compose.ui.text.font.FontWeight(600))
         } }
 
-        GlassEntrance(1) { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        GlassEntrance(1) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionLabel2("端到端延迟")
 
         // ===== 延迟分解卡（原型 .lat 三色条） =====
@@ -180,7 +180,7 @@ fun GlassSettingsScreen(
             }
         } }
 
-        GlassEntrance(4) { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        GlassEntrance(4) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionLabel2("设备")
 
         Column(

@@ -35,21 +35,21 @@ object GlassPalette {
     // 所有 token 都必须是 Compose Snapshot 状态。旧版只有 skin/themeMode 是
     // state，Bg/Surface/Ink 等仍是普通全局变量；切换主题后父壳虽然重组，
     // 参数未变的子页可能被 Compose 跳过，从而继续保留上一套白色或旧色。
-    var Bg: Color by mutableStateOf(Color(0xFF0A0A0C))
+    var Bg: Color by mutableStateOf(Color(0xFF0D0F13))
         private set
-    var Surface: Color by mutableStateOf(Color(0xFF121215))       // --s1
+    var Surface: Color by mutableStateOf(Color(0xFF15171C))       // --s1
         private set
-    var SurfaceAlt: Color by mutableStateOf(Color(0xFF1A1A1F))    // --s2
+    var SurfaceAlt: Color by mutableStateOf(Color(0xFF1D2027))    // --s2
         private set
     var Line: Color by mutableStateOf(Color(0x12FFFFFF))          // rgba(255,255,255,.07)
         private set
     var LineStrong: Color by mutableStateOf(Color(0x21FFFFFF))    // rgba(255,255,255,.13)
         private set
-    var Ink: Color by mutableStateOf(Color(0xFFF4F4F6))
+    var Ink: Color by mutableStateOf(Color(0xFFF1F2F5))
         private set
-    var Ink2: Color by mutableStateOf(Color(0xFF9A9AA5))
+    var Ink2: Color by mutableStateOf(Color(0xFFA6A8B2))
         private set
-    var Ink3: Color by mutableStateOf(Color(0xFF62626D))
+    var Ink3: Color by mutableStateOf(Color(0xFF727580))
         private set
     var Ok: Color by mutableStateOf(Color(0xFF3DDC84))
         private set
@@ -107,14 +107,16 @@ object GlassPalette {
                 Warn = Color(0xFFE69A00)
                 Danger = Color(0xFFDC2626)
             } else {
-                Bg = Color(0xFF0A0A0C)
-                Surface = Color(0xFF121215)
-                SurfaceAlt = Color(0xFF1A1A1F)
+                // 深色不是纯黑叠纯白：使用带极轻蓝灰的三级中性色，让实时
+                // 音频控制台的卡片、控件槽与页面底能够自然分层。
+                Bg = Color(0xFF0D0F13)
+                Surface = Color(0xFF15171C)
+                SurfaceAlt = Color(0xFF1D2027)
                 Line = Color(0x12FFFFFF)
                 LineStrong = Color(0x21FFFFFF)
-                Ink = Color(0xFFF4F4F6)
-                Ink2 = Color(0xFF9A9AA5)
-                Ink3 = Color(0xFF62626D)
+                Ink = Color(0xFFF1F2F5)
+                Ink2 = Color(0xFFA6A8B2)
+                Ink3 = Color(0xFF727580)
                 Ok = Color(0xFF3DDC84)
                 Warn = Color(0xFFFFB020)
                 Danger = Color(0xFFFF4D4F)
