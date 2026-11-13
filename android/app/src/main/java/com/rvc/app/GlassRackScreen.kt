@@ -347,7 +347,9 @@ private fun GlassModuleSection(
         ),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            // 连续机架内各 `.mh` 仍是网页规格 h16/v14；此前沿用16四边会
+            // 让四个模块头累计膨胀8dp以上，打开参数时尤其不像原型。
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
@@ -358,7 +360,9 @@ private fun GlassModuleSection(
             GlassSwitch(on = on, enabled = enabled, onChange = onToggle)
         }
         if (on) {
-            Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp), content = content)
+            // 网页 `.mb .in > div` 是 h16/b8；12dp 底部会使每个模块参数区
+            // 额外拖长，压缩器/均衡器尤为明显。
+            Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), content = content)
         }
     }
 }
