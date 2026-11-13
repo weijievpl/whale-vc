@@ -100,9 +100,14 @@ fun GlassSettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .glassMaterialCard()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                // 原型延迟 `.pn` 是数字区自身 top16，卡片只额外保留 bottom6；
+                // 用通用v14会让46px数字顶端距离过近、底部又比网页更松。
+                .padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
         ) {
-            Row(verticalAlignment = Alignment.Bottom) {
+            Row(
+                modifier = Modifier.padding(top = 16.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
                 Text(
                     latencyMs?.toIntOrNull()?.let { "%.1f".format(it / 1000f) } ?: "—",
                     // 原型 .big 是 46px 等宽且略收紧，延迟是设置页的视觉锚点。
@@ -115,7 +120,7 @@ fun GlassSettingsScreen(
                 Text("秒", fontSize = 14.sp, color = GlassPalette.Ink3,
                     modifier = Modifier.padding(bottom = 8.dp))
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(14.dp))
             // 三段延迟条：块长 0.64 / 步进 0.54 / 推理实时耗时。
             Row(
                 modifier = Modifier.fillMaxWidth().height(8.dp),
