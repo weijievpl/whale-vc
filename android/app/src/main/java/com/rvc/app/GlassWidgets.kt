@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -257,10 +258,11 @@ fun GlassCard(
 /** 状态点：原型 .dot / .dot.ok */
 @Composable
 fun StatusDot(ok: Boolean, modifier: Modifier = Modifier) {
-    // 网页 `.dot` 有 .3s transition；状态点尺寸在 ok 时扩到13dp，若直接切换
-    // 会把 chip 内文本瞬间推开。用真实 ok 状态驱动半径，避免假心跳动画。
-    val ringSize by androidx.compose.animation.core.animateDpAsState(
-        targetValue = if (ok) 13.dp else 7.dp,
+    // 网页的 .dot 本体始终 7px；ok 外扩是 box-shadow，不参与 flex 布局。
+    // 之前把外环扩成13dp layout，会在状态切换时把 chip 文本推开，反而偏离
+    // 原型。这里在固定7dp本体外 drawBehind，几何与网页 shadow 一致。
+    val ringRadius by animateFloatAsState(
+        targetValue = if (ok) 6.5f else 3.5f,
         animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(300),
         label = "status-dot-ring",
     )
@@ -276,17 +278,20 @@ fun StatusDot(ok: Boolean, modifier: Modifier = Modifier) {
     )
     Box(
         modifier = modifier
-            // 网页 ok 点有 3px 外扩光环；先画 13dp 的低透明底，再把 7dp
-            // 实点居中，避免用阴影在浅色主题中产生脏边。
-            .width(ringSize).height(ringSize)
+            .width(7.dp).height(7.dp)
+            .drawBehind {
+                drawCircle(
+                    color = ringColor,
+                    radius = ringRadius.dp.toPx(),
+                    center = center,
+                )
+            }
             .clip(CircleShape)
-            .background(ringColor),
+            .background(dotColor),
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            Modifier.width(7.dp).height(7.dp).clip(CircleShape)
-                .background(dotColor),
-        )
+        // 内容为空：本体与外环由同一个 Canvas-backed modifier 绘制，避免
+        // 外环成为会改变 Row 宽度的真实子节点。
     }
 }
 
