@@ -28,6 +28,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.animation.core.snap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -155,10 +156,18 @@ fun GlassBusScreen(
         ) {
             // 网页 `.role` 本身没有第二层卡片或额外内边距：仅 40dp 头像、12dp
             // 间距与内容，避免此前 Compose 多出一层 58dp 高的“角色小卡”。
+            val roleInteraction = remember { MutableInteractionSource() }
+            val rolePressed by roleInteraction.collectIsPressedAsState()
+            val roleScale by animateFloatAsState(
+                targetValue = if (rolePressed) .98f else 1f,
+                animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(180),
+                label = "bus-role-press",
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onGoModel() },
+                    .graphicsLayer { scaleX = roleScale; scaleY = roleScale }
+                    .clickable(interactionSource = roleInteraction, indication = null) { onGoModel() },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // 原型首页 #rav 与模型轮播共用同一角色视觉，不应退回音乐符号。
