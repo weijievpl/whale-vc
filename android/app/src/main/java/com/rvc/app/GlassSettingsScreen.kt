@@ -151,35 +151,32 @@ fun GlassSettingsScreen(
         }
         } }
 
-        GlassEntrance(3) { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionLabel2("外观")
+        // 外观区必须是一个连续的纵向信息组。旧结构把主题 Box 提前关掉，
+        // “减弱动效”行落到外层，入场/测量时会与前一个区块争抢空间。
+        GlassEntrance(3) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionLabel2("外观")
 
-        // ===== 深浅色：真实写 prefs，Activity 重建后由主题读取 =====
-        // 原型 `.seg`：底层 s2、4dp 内边距、真实移动的 1/3 宽滑块。
-        // 旧版只是给选中文字染底色，缺了整个分段控件最显眼的层次。
-        // `.seg` 本身就是一层 s2 轨道加一层移动 thumb；外层再套玻璃卡会
-        // 形成截图里的“白卡内又有白矩形”。保留它自身的两层结构即可。
-        Box(Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .glassMaterialCard(frostLevel = FrostLevel.Card)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("减弱动效", fontSize = 16.sp, color = GlassPalette.Ink,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight(600))
+                    Spacer(Modifier.height(2.dp))
+                    Text("关闭大部分动画与过渡效果。", fontSize = 13.sp, color = GlassPalette.Ink3)
+                }
+                // 视觉轨道 48×28，外层热区由 GlassSwitch 保持 48dp；不再用
+                // offset 或固定父高度，字体放大时文字会自然占据更多行高。
+                GlassSwitch(motionOff) { vm.setGlassReduceMotion(it) }
+            }
+
+            // 主题选择独立成下方完整一行，不能与开关卡共享 Row / Box 约束。
             HtmlSegmentedTheme(themeMode = themeMode, reduceMotion = motionOff) { mode ->
                 vm.setGlassThemeMode(mode)
-            }
-        }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .glassMaterialCard()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("减弱动效", fontSize = 16.sp, color = GlassPalette.Ink,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight(600))
-                Text("关闭大部分动画与过渡", fontSize = 13.sp, color = GlassPalette.Ink3)
-            }
-            GlassSwitch(motionOff) {
-                vm.setGlassReduceMotion(it)
             }
         } }
 
@@ -256,7 +253,9 @@ private fun HtmlSegmentedTheme(
                         thumbShape,
                         ambientColor = GlassPalette.ClayShadow.copy(alpha = .34f),
                         spotColor = GlassPalette.ClayShadow.copy(alpha = .48f),
-                    ) else Modifier.shadow(2.dp, thumbShape),
+                    // Frost 的主题 thumb 是 Level 1 控件，不使用外投影；原先
+                    // 2dp 灰影在浅色模糊背景上会被放大成一圈脏灰弧。
+                    ) else if (GlassPalette.skin == "frost") Modifier else Modifier.shadow(2.dp, thumbShape),
                 )
                 .clip(thumbShape)
                 .background(GlassPalette.Surface),

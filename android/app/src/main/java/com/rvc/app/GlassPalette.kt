@@ -221,6 +221,8 @@ object GlassPalette {
     val ClayShadow: Color = Color(0x80301008)
     /** frost 网页规则 --gt：深色磨砂表面的烟熏底。 */
     val FrostSmoke: Color = Color(0x5708080C)
+    /** Hero 允许更深的烟熏以保证实时波形/主操作的对比，不靠额外外阴影。 */
+    val FrostHeroSmoke: Color = Color(0x6808080C)
     /** 浅色 frost 不是纯白实体卡：用低透明白雾把模糊背景收敛到可读对比。 */
     val FrostLightVeil: Color = Color(0x66FFFFFF)
     /** 浅色 frost 的网页 --gb/--gbt 高光边；避免沿用深色的黑色分隔线。 */
@@ -233,6 +235,8 @@ object GlassPalette {
     fun frostRim(): Color = if (themeMode == "light") FrostLightRim else cardBorder
     fun frostSheenTop(): Color = if (themeMode == "light") FrostLightSheenTop else FrostDarkSheenTop
     fun frostSheenBottom(): Color = if (themeMode == "light") FrostLightSheenBottom else FrostDarkSheenBottom
+    /** Level 1：普通控制不画 rim、不模糊整块背景，只给足够的可读性底色。 */
+    fun frostControlSurface(): Color = if (themeMode == "light") Color(0x73FFFFFF) else Color(0x2EFFFFFF)
 }
 
 /** 主题内可换 acc 色（跟随当前角色），默认胡桃橙。 */

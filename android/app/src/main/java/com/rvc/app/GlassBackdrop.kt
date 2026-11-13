@@ -95,6 +95,7 @@ private fun DrawScope.drawOutlineStroke(outline: Outline, color: Color, stroke: 
 fun Modifier.frostBackdrop(
     shape: Shape,
     rimColor: Color = GlassPalette.cardBorder,
+    frostLevel: FrostLevel = FrostLevel.Card,
 ): Modifier {
     val backdrop = LocalGlassBackdrop.current
     var origin = remember { Offset.Zero }
@@ -110,20 +111,28 @@ fun Modifier.frostBackdrop(
                 }
                 // 两个主题都必须有独立的表面层：深色用烟熏底维持对比，浅色用
                 // 白雾收敛极光和文字。此前浅色完全透明，背景色球会穿透成杂乱白块。
-                drawRect(
-                    if (GlassPalette.themeMode == "dark") GlassPalette.FrostSmoke
-                    else GlassPalette.FrostLightVeil,
-                )
-                drawRect(
-                    Brush.linearGradient(
-                        listOf(GlassPalette.frostSheenTop(), GlassPalette.frostSheenBottom()),
-                        start = Offset.Zero,
-                        end = Offset(size.width, size.height),
-                    ),
-                )
+                val surface = when (frostLevel) {
+                    FrostLevel.Control -> GlassPalette.frostControlSurface()
+                    FrostLevel.Card -> if (GlassPalette.themeMode == "dark") GlassPalette.FrostSmoke
+                    else GlassPalette.FrostLightVeil
+                    FrostLevel.Hero -> if (GlassPalette.themeMode == "dark") GlassPalette.FrostHeroSmoke
+                    else GlassPalette.FrostLightVeil
+                }
+                drawRect(surface)
+                if (frostLevel != FrostLevel.Control) {
+                    drawRect(
+                        Brush.linearGradient(
+                            listOf(GlassPalette.frostSheenTop(), GlassPalette.frostSheenBottom()),
+                            start = Offset.Zero,
+                            end = Offset(size.width, size.height),
+                        ),
+                    )
+                }
             }
             // 一个 frost 表面只有一条 rim。调用方如有运行态强调色，传入同一条
             // 边的颜色，而不是在这个 modifier 外再叠一层 border。
-            drawOutlineStroke(outline, rimColor, Stroke(1.dp.toPx()))
+            if (frostLevel != FrostLevel.Control) {
+                drawOutlineStroke(outline, rimColor, Stroke(1.dp.toPx()))
+            }
         }
 }

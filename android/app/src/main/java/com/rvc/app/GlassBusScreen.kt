@@ -155,6 +155,7 @@ fun GlassBusScreen(
                     if (GlassPalette.skin == "frost") Modifier.frostBackdrop(
                         RoundedCornerShape(GlassPalette.RHero.dp),
                         heroBorder,
+                        FrostLevel.Hero,
                     ) else Modifier
                         .background(GlassPalette.heroSurface())
                         .border(1.dp, heroBorder, RoundedCornerShape(GlassPalette.RHero.dp)),

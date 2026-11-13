@@ -203,7 +203,7 @@ fun GlassModelScreen(
                         // 叠成三层矩形。只使用当前材质的一条轮廓。
                         .then(
                             if (GlassPalette.skin == "frost") Modifier.frostBackdrop(
-                                RoundedCornerShape(26.dp), GlassPalette.frostRim(),
+                                RoundedCornerShape(26.dp), GlassPalette.frostRim(), FrostLevel.Hero,
                             ) else Modifier
                                 .background(GlassPalette.SurfaceAlt)
                                 .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(26.dp)),

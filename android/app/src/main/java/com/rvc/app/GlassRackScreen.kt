@@ -259,7 +259,9 @@ fun GlassSwitch(
                             androidx.compose.foundation.shape.CircleShape,
                             ambientColor = GlassPalette.ClayShadow.copy(alpha = .56f),
                             spotColor = GlassPalette.ClayShadow,
-                        ) else Modifier.shadow(2.dp, androidx.compose.foundation.shape.CircleShape),
+                        // Frost 的开关 thumb 只需纯白实体与轨道对比；小阴影在
+                        // 模糊场景会泛成灰色圆弧，工程皮肤仍保留原有轻阴影。
+                        ) else if (GlassPalette.skin == "frost") Modifier else Modifier.shadow(2.dp, androidx.compose.foundation.shape.CircleShape),
                     )
                     // 网页 clay `.sw::after` 的关闭态为 s1，而开启态明确提亮为
                     // 白色：这是哑光开关“从内凹轨道抬起”的关键对比。此前两个

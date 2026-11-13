@@ -185,6 +185,16 @@ fun FrostGrain(modifier: Modifier = Modifier) {
     }
 }
 
+/** Frost 表面按信息层级而非“所有东西都玻璃化”区分。 */
+enum class FrostLevel {
+    /** 普通按钮、chip、分段控件：只做轻表面区分，不制造外发灰弧。 */
+    Control,
+    /** 参数分组与信息卡：保留单 rim 和很轻的分离阴影。 */
+    Card,
+    /** Hero / 模型展示：由具体页面提供状态光，不在通用组件叠第二层阴影。 */
+    Hero,
+}
+
 /**
  * 三种材质各自使用不同的表面逻辑：
  * - frost: 半透明、顶边高光，背景极光会透进来；
@@ -198,17 +208,31 @@ fun Modifier.glassMaterialCard(
     shape: RoundedCornerShape = RoundedCornerShape(GlassPalette.RBig.dp),
     frostAlpha: Float = GlassPalette.SurfaceAlpha,
     frostRim: Color = GlassPalette.frostRim(),
+    frostLevel: FrostLevel = FrostLevel.Card,
 ): Modifier =
     when (GlassPalette.skin) {
         // 与参考包一致：真实模糊背景先按卡片位置裁取，再叠烟熏表面。单条
         // 1dp rim 由 frostBackdrop 绘制，避免 v204 前的双白边回归。
-        "frost" -> shadow(
-            elevation = 18.dp,
-            shape = shape,
-            ambientColor = Color.Black.copy(alpha = .26f),
-            spotColor = Color.Black.copy(alpha = .55f),
-        ).clip(shape)
-            .frostBackdrop(shape, frostRim)
+        "frost" -> {
+            // v206 对每张普通卡沿用了 18dp 的 Hero 阴影。连续列表中这些大
+            // 阴影会相互叠加为用户看到的灰色弧。卡片层改为 5dp，控制层为零。
+            val elevation = when (frostLevel) {
+                FrostLevel.Control -> 0.dp
+                FrostLevel.Card -> 5.dp
+                FrostLevel.Hero -> 0.dp
+            }
+            Modifier
+                .then(
+                    if (elevation > 0.dp) shadow(
+                        elevation,
+                        shape,
+                        ambientColor = Color.Black.copy(alpha = .10f),
+                        spotColor = Color.Black.copy(alpha = .18f),
+                    ) else Modifier,
+                )
+                .clip(shape)
+                .frostBackdrop(shape, frostRim, frostLevel)
+        }
         "clay" -> shadow(10.dp, shape, ambientColor = GlassPalette.ClayShadow.copy(alpha = .72f), spotColor = GlassPalette.ClayShadow)
             .clip(shape)
             .background(GlassPalette.Surface)
@@ -225,12 +249,12 @@ fun Modifier.glassTabsMaterial(): Modifier = when (GlassPalette.skin) {
     "frost" -> {
         val shape = RoundedCornerShape(26.dp)
         shadow(
-            18.dp,
+            6.dp,
             shape,
-            ambientColor = Color.Black.copy(alpha = .22f),
-            spotColor = Color.Black.copy(alpha = .55f),
+            ambientColor = Color.Black.copy(alpha = .10f),
+            spotColor = Color.Black.copy(alpha = .18f),
         ).clip(shape)
-            .frostBackdrop(shape)
+            .frostBackdrop(shape, frostLevel = FrostLevel.Card)
     }
     // 原型 clay tabs 是脱离屏幕边缘的 34dp 软质胶囊。此前外层先 clip 再画
     // 直角 shadow，阴影会被切掉，且边缘仍显得像普通底栏。
@@ -315,12 +339,7 @@ fun GlassChip(text: String, ok: Boolean = false) {
             // 网页 chip 不是只有半透明底色：frost 同时有内高光与一枚很轻
             // 的卡片阴影，顶栏才能从极光背景中抬起，而非像普通文字标签。
             .then(
-                if (frost) Modifier.shadow(
-                    6.dp,
-                    shape,
-                    ambientColor = Color.Black.copy(alpha = .18f),
-                    spotColor = Color.Black.copy(alpha = .34f),
-                ) else if (clay) Modifier.shadow(
+                if (clay) Modifier.shadow(
                     3.dp,
                     shape,
                     ambientColor = GlassPalette.ClayShadow.copy(alpha = .34f),
@@ -329,9 +348,9 @@ fun GlassChip(text: String, ok: Boolean = false) {
             )
             .clip(shape)
             .then(
-                // chip 也属于 frost 表面，必须走同一条背景/单 rim 策略；旧版
-                // 先画半透明白底再画两条 border，正是截图里的小白块与厚边来源。
-                if (frost) Modifier.frostBackdrop(shape, GlassPalette.frostRim())
+                // chip 是轻量控件，不应继承 Card 的 blur/rim/shadow 三件套；
+                // 只保留透明底和文字对比，避免每个顶部 chip 外圈出现灰弧。
+                if (frost) Modifier.background(GlassPalette.frostControlSurface())
                 else Modifier.background(GlassPalette.Surface)
                     .then(if (clay) Modifier else Modifier.border(1.dp, GlassPalette.cardBorder, shape)),
             )
