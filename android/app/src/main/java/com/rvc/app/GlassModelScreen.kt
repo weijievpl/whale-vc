@@ -208,7 +208,9 @@ fun GlassModelScreen(
                     CameraBadge(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(10.dp),
+                            // 48dp 无形热区比网页 34dp 图标向外扩 7dp；保持
+                            // 可见圆钮仍落在原型 top/right=10dp 的位置。
+                            .padding(3.dp),
                         onClick = {
                             avatarTargetId = r.modelId
                             avatarPicker.launch(arrayOf("image/png", "image/jpeg", "image/webp"))
