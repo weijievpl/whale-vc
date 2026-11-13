@@ -83,8 +83,7 @@ fun GlassSettingsScreen(
             .fillMaxSize()
             .padding(contentPadding)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
-            .padding(bottom = 24.dp),
+            .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         GlassEntrance(0) { Row(modifier = Modifier.fillMaxWidth().padding(top = 20.dp, start = 2.dp, end = 2.dp, bottom = 4.dp)) {
@@ -158,9 +157,9 @@ fun GlassSettingsScreen(
         // ===== 深浅色：真实写 prefs，Activity 重建后由主题读取 =====
         // 原型 `.seg`：底层 s2、4dp 内边距、真实移动的 1/3 宽滑块。
         // 旧版只是给选中文字染底色，缺了整个分段控件最显眼的层次。
-        Box(
-            Modifier.fillMaxWidth().glassMaterialCard().padding(6.dp),
-        ) {
+        // `.seg` 本身就是一层 s2 轨道加一层移动 thumb；外层再套玻璃卡会
+        // 形成截图里的“白卡内又有白矩形”。保留它自身的两层结构即可。
+        Box(Modifier.fillMaxWidth()) {
             HtmlSegmentedTheme(themeMode = themeMode, reduceMotion = motionOff) { mode ->
                 vm.setGlassThemeMode(mode)
             }
@@ -336,11 +335,6 @@ private fun RowScope.SkinCard(
         animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(300),
         label = "skin-card-border-$id",
     )
-    val selectedRing by animateColorAsState(
-        targetValue = if (on) GlassPalette.Aurora().c1.copy(alpha = .72f) else Color.Transparent,
-        animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(300),
-        label = "skin-card-ring-$id",
-    )
     Column(
         modifier = Modifier
             .weight(1f)
@@ -357,10 +351,9 @@ private fun RowScope.SkinCard(
             )
             .clip(cardShape)
             .background(cardBackground)
+            // 选中态只改变唯一 rim 的颜色，不再叠第二条 inset border；浅色
+            // 下两条亮线会合成厚白边，反而掩盖材质预览。
             .border(1.dp, cardBorder, cardShape)
-            // `.sk button.on` 还有一层 inset accent ring；不要只靠改边框色，
-            // 否则暖棕实体卡在选中时缺少网页那种贴合感。
-            .border(1.dp, selectedRing, cardShape)
             .clickable(interactionSource = interaction, indication = null) {
                 onPick(id)
             }

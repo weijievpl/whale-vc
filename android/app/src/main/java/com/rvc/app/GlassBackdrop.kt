@@ -10,6 +10,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -91,7 +92,10 @@ private fun DrawScope.drawOutlineStroke(outline: Outline, color: Color, stroke: 
 
 /** 在 frost 表面下绘制正确位置的已模糊背景，并加网页对应的烟熏/高光层。 */
 @Composable
-fun Modifier.frostBackdrop(shape: Shape): Modifier {
+fun Modifier.frostBackdrop(
+    shape: Shape,
+    rimColor: Color = GlassPalette.cardBorder,
+): Modifier {
     val backdrop = LocalGlassBackdrop.current
     var origin = remember { Offset.Zero }
     return onGloballyPositioned { origin = it.positionInRoot() }
@@ -104,9 +108,22 @@ fun Modifier.frostBackdrop(shape: Shape): Modifier {
                 } else {
                     drawRect(GlassPalette.Surface.copy(alpha = .72f))
                 }
-                // 深色 frost 的网页烟熏底；浅色为透明，只保留自然背景和高光。
-                if (GlassPalette.themeMode == "dark") drawRect(GlassPalette.FrostSmoke)
+                // 两个主题都必须有独立的表面层：深色用烟熏底维持对比，浅色用
+                // 白雾收敛极光和文字。此前浅色完全透明，背景色球会穿透成杂乱白块。
+                drawRect(
+                    if (GlassPalette.themeMode == "dark") GlassPalette.FrostSmoke
+                    else GlassPalette.FrostLightVeil,
+                )
+                drawRect(
+                    Brush.linearGradient(
+                        listOf(GlassPalette.frostSheenTop(), GlassPalette.frostSheenBottom()),
+                        start = Offset.Zero,
+                        end = Offset(size.width, size.height),
+                    ),
+                )
             }
-            drawOutlineStroke(outline, GlassPalette.cardBorder, Stroke(1.dp.toPx()))
+            // 一个 frost 表面只有一条 rim。调用方如有运行态强调色，传入同一条
+            // 边的颜色，而不是在这个 modifier 外再叠一层 border。
+            drawOutlineStroke(outline, rimColor, Stroke(1.dp.toPx()))
         }
 }

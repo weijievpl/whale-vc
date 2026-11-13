@@ -131,8 +131,7 @@ fun GlassModelScreen(
             .fillMaxSize()
             .padding(contentPadding)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
-            .padding(bottom = 24.dp),
+            .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         GlassEntrance(0) {
@@ -199,8 +198,16 @@ fun GlassModelScreen(
                         )
                         .graphicsLayer { scaleX = scale; scaleY = scale; alpha = opacity }
                         .clip(RoundedCornerShape(26.dp))
-                        .background(GlassPalette.SurfaceAlt)
-                        .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(26.dp))
+                        // 模型轮播是唯一需要保留沉浸式图片底材的容器；frost
+                        // 不再先铺一张实色 SurfaceAlt，否则图片、渐变和玻璃会
+                        // 叠成三层矩形。只使用当前材质的一条轮廓。
+                        .then(
+                            if (GlassPalette.skin == "frost") Modifier.frostBackdrop(
+                                RoundedCornerShape(26.dp), GlassPalette.frostRim(),
+                            ) else Modifier
+                                .background(GlassPalette.SurfaceAlt)
+                                .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(26.dp)),
+                        )
                         .clickable {
                             selIdx = i
                             scopeModel.launch { listState.animateScrollToItemCentered(i) }

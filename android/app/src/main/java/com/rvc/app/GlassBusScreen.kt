@@ -102,8 +102,7 @@ fun GlassBusScreen(
             .fillMaxSize()
             .padding(contentPadding)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
-            .padding(bottom = 24.dp),
+            .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // ===== 顶栏 =====
@@ -149,8 +148,17 @@ fun GlassBusScreen(
                     else Color.Transparent,
                 )
                 .clip(RoundedCornerShape(GlassPalette.RHero.dp))
-                .background(GlassPalette.heroSurface())
-                .border(1.dp, heroBorder, RoundedCornerShape(GlassPalette.RHero.dp))
+                // Hero 与普通 frost 卡共享同一材质管线。旧版在共享模糊
+                // Surface 上又单独补了一张半透明背景和第二条 border，导致
+                // 截图里的“卡里再套一张白卡”。
+                .then(
+                    if (GlassPalette.skin == "frost") Modifier.frostBackdrop(
+                        RoundedCornerShape(GlassPalette.RHero.dp),
+                        heroBorder,
+                    ) else Modifier
+                        .background(GlassPalette.heroSurface())
+                        .border(1.dp, heroBorder, RoundedCornerShape(GlassPalette.RHero.dp)),
+                )
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

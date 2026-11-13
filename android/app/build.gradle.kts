@@ -15,8 +15,8 @@ android {
         applicationId = "com.rvc.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 205
-        versionName = "0.4.165a"
+        versionCode = 206
+        versionName = "0.4.166a"
 
         ndk {
             abiFilters += listOf("arm64-v8a")

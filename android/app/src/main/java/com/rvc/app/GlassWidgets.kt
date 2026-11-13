@@ -197,6 +197,7 @@ fun FrostGrain(modifier: Modifier = Modifier) {
 fun Modifier.glassMaterialCard(
     shape: RoundedCornerShape = RoundedCornerShape(GlassPalette.RBig.dp),
     frostAlpha: Float = GlassPalette.SurfaceAlpha,
+    frostRim: Color = GlassPalette.frostRim(),
 ): Modifier =
     when (GlassPalette.skin) {
         // 与参考包一致：真实模糊背景先按卡片位置裁取，再叠烟熏表面。单条
@@ -207,7 +208,7 @@ fun Modifier.glassMaterialCard(
             ambientColor = Color.Black.copy(alpha = .26f),
             spotColor = Color.Black.copy(alpha = .55f),
         ).clip(shape)
-            .frostBackdrop(shape)
+            .frostBackdrop(shape, frostRim)
         "clay" -> shadow(10.dp, shape, ambientColor = GlassPalette.ClayShadow.copy(alpha = .72f), spotColor = GlassPalette.ClayShadow)
             .clip(shape)
             .background(GlassPalette.Surface)
@@ -327,16 +328,12 @@ fun GlassChip(text: String, ok: Boolean = false) {
                 ) else Modifier,
             )
             .clip(shape)
-            .background(
-                if (frost) GlassPalette.Surface.copy(alpha = GlassPalette.SurfaceAlpha)
-                else GlassPalette.Surface,
-            )
             .then(
-                if (clay) Modifier else Modifier.border(
-                    1.dp,
-                    if (frost) GlassPalette.topGloss else GlassPalette.cardBorder,
-                    shape,
-                ).border(1.dp, GlassPalette.cardBorder, shape),
+                // chip 也属于 frost 表面，必须走同一条背景/单 rim 策略；旧版
+                // 先画半透明白底再画两条 border，正是截图里的小白块与厚边来源。
+                if (frost) Modifier.frostBackdrop(shape, GlassPalette.frostRim())
+                else Modifier.background(GlassPalette.Surface)
+                    .then(if (clay) Modifier else Modifier.border(1.dp, GlassPalette.cardBorder, shape)),
             )
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,

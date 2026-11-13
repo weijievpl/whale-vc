@@ -221,6 +221,18 @@ object GlassPalette {
     val ClayShadow: Color = Color(0x80301008)
     /** frost 网页规则 --gt：深色磨砂表面的烟熏底。 */
     val FrostSmoke: Color = Color(0x5708080C)
+    /** 浅色 frost 不是纯白实体卡：用低透明白雾把模糊背景收敛到可读对比。 */
+    val FrostLightVeil: Color = Color(0x66FFFFFF)
+    /** 浅色 frost 的网页 --gb/--gbt 高光边；避免沿用深色的黑色分隔线。 */
+    val FrostLightRim: Color = Color(0xB3FFFFFF)
+    val FrostDarkSheenTop: Color = Color(0x24FFFFFF)
+    val FrostDarkSheenBottom: Color = Color(0x08FFFFFF)
+    val FrostLightSheenTop: Color = Color(0x52FFFFFF)
+    val FrostLightSheenBottom: Color = Color(0x12FFFFFF)
+
+    fun frostRim(): Color = if (themeMode == "light") FrostLightRim else cardBorder
+    fun frostSheenTop(): Color = if (themeMode == "light") FrostLightSheenTop else FrostDarkSheenTop
+    fun frostSheenBottom(): Color = if (themeMode == "light") FrostLightSheenBottom else FrostDarkSheenBottom
 }
 
 /** 主题内可换 acc 色（跟随当前角色），默认胡桃橙。 */

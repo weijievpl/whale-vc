@@ -108,7 +108,10 @@ fun GlassAppShell(
 
     var current by remember { mutableIntStateOf(0) }
     val tabs = GlassTab.entries
-    val pagePadding = PaddingValues(top = 6.dp, bottom = 100.dp)
+    // 页面只为悬浮 tabs 的可见本体留空间；旧 100dp 再叠每页 24dp 尾部 padding，
+    // 在手势导航设备形成明显的底部大空白。tabs 高 66dp、上浮 10dp，内容尾部
+    // 只需 76dp 即可不被遮挡。
+    val pagePadding = PaddingValues(top = 6.dp, bottom = 76.dp)
     val skin by vm.glassSkin.collectAsState()
     val themeMode by vm.glassThemeMode.collectAsState()
     val reduceMotion by vm.glassReduceMotion.collectAsState()
