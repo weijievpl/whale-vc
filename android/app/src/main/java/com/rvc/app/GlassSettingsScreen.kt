@@ -231,6 +231,7 @@ private fun HtmlSegmentedTheme(
             )
             .clip(outerShape)
             .background(GlassPalette.SurfaceAlt)
+            .height(48.dp)
             .padding(4.dp),
     ) {
         val segment = (maxWidth - 8.dp) / 3
@@ -258,34 +259,36 @@ private fun HtmlSegmentedTheme(
                     ) else if (GlassPalette.skin == "frost") Modifier else Modifier.shadow(2.dp, thumbShape),
                 )
                 .clip(thumbShape)
-                .background(GlassPalette.Surface),
+                .background(GlassPalette.selectionSurface())
+                .border(1.dp, GlassPalette.selectionRim(), thumbShape),
         )
-        Row(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().height(40.dp)) {
             labels.forEachIndexed { index, label ->
                 val active = index == selected
                 // 网页 `.seg button` 以 .3s 变色；滑块已经在移动，文字若硬切会
                 // 显得先于材质/主题状态落位。
                 val segmentTextColor by animateColorAsState(
-                    targetValue = if (active) GlassPalette.Ink else GlassPalette.Ink3,
+                    // 未选项也必须可读；Ink3 是说明文字层级，不能用于可操作 tab。
+                    targetValue = if (active) GlassPalette.Ink else GlassPalette.Ink2,
                     animationSpec = if (reduceMotion) snap() else tween(300),
                     label = "theme-segment-text-$index",
                 )
-                Text(
-                    label,
-                    fontSize = 14.sp,
-                    color = segmentTextColor,
-                    fontWeight = if (active) androidx.compose.ui.text.font.FontWeight(600)
-                    else androidx.compose.ui.text.font.FontWeight.Normal,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                Box(
                     modifier = Modifier
                         .weight(1f)
-                        // 网页可见选择块是 40px；Android 点按热区扩大到 48dp，
-                        // 不牺牲视觉比例，也不留下难点的小目标。
-                        .height(48.dp)
                         .semantics { role = Role.Tab; this.selected = active }
-                        .clickable { onPick(modes[index]) }
-                        .padding(top = 14.dp),
-                )
+                        .clickable { onPick(modes[index]) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        fontSize = 14.sp,
+                        color = segmentTextColor,
+                        fontWeight = if (active) androidx.compose.ui.text.font.FontWeight(600)
+                        else androidx.compose.ui.text.font.FontWeight.Normal,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                }
             }
         }
     }
@@ -324,13 +327,17 @@ private fun RowScope.SkinCard(
     // 原型 `.sk button` 有 .3s transition；选择态的细边框/底材应跟随真实
     // glassSkin 偏好平滑切换，而不是点下去后一帧跳变。
     val cardBackground by animateColorAsState(
-        targetValue = if (id == "frost") GlassPalette.Surface.copy(alpha = 0.65f)
-        else GlassPalette.Surface,
+        targetValue = when {
+            on -> GlassPalette.selectionSurface()
+            id == "frost" -> GlassPalette.Surface.copy(alpha = 0.65f)
+            else -> GlassPalette.Surface
+        },
         animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(300),
         label = "skin-card-background-$id",
     )
     val cardBorder by animateColorAsState(
-        targetValue = if (on) GlassPalette.Aurora().c1 else GlassPalette.LineStrong,
+        // 统一 1dp rim：选中用半透明强调色，而非突兀的实色粗橙框。
+        targetValue = if (on) GlassPalette.selectionRim() else GlassPalette.LineStrong,
         animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(300),
         label = "skin-card-border-$id",
     )
@@ -392,12 +399,23 @@ private fun SkinPreview(id: String, modifier: Modifier = Modifier) {
                 )
             }
             "clay" -> {
-                drawRoundRect(GlassPalette.Surface, cornerRadius = androidx.compose.ui.geometry.CornerRadius(10.dp.toPx()))
-                // 不用 RenderEffect 做重阴影；preview 内用两条低对比边缘提示哑光凹凸。
-                drawLine(GlassPalette.ClayPreviewLight.copy(alpha = .55f), Offset(4.dp.toPx(), 4.dp.toPx()),
-                    Offset(size.width - 4.dp.toPx(), 4.dp.toPx()), 1.dp.toPx())
-                drawLine(GlassPalette.ClayPreviewDark.copy(alpha = .65f), Offset(4.dp.toPx(), size.height - 4.dp.toPx()),
-                    Offset(size.width - 4.dp.toPx(), size.height - 4.dp.toPx()), 2.dp.toPx())
+                // 哑光不是两条不可解释的黑线：以低光泽暖色圆角块 + 很轻的
+                // 上亮下暗层表达软质压实感，尺寸与其它两张 preview 一致。
+                val inset = 4.dp.toPx()
+                val corner = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx())
+                drawRoundRect(GlassPalette.SurfaceAlt, cornerRadius = corner)
+                drawRoundRect(
+                    GlassPalette.ClayPreviewLight.copy(alpha = .30f),
+                    topLeft = Offset(inset, inset),
+                    size = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height * .42f),
+                    cornerRadius = corner,
+                )
+                drawRoundRect(
+                    GlassPalette.ClayPreviewDark.copy(alpha = .28f),
+                    topLeft = Offset(inset, size.height * .54f),
+                    size = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height * .30f),
+                    cornerRadius = corner,
+                )
             }
             else -> {
                 drawRect(GlassPalette.SurfaceAlt)

@@ -256,6 +256,15 @@ object GlassPalette {
         "clay" -> displayAccent()
         else -> Aurora().c1
     }
+
+    /** 设置页所有“已选中”控件共用克制的强调面，而不是粗橙描边。 */
+    fun selectionSurface(): Color = lerp(
+        Surface,
+        displayAccent(),
+        if (themeMode == "light") .10f else .15f,
+    )
+
+    fun selectionRim(): Color = displayAccent().copy(alpha = if (themeMode == "light") .48f else .58f)
 }
 
 /** 主题内可换 acc 色（跟随当前角色），默认胡桃橙。 */

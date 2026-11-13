@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +30,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -93,13 +96,16 @@ internal object GlassBottomNavGeometry {
     val HorizontalInset: Dp = 12.dp
     val BottomOffset: Dp = (-10).dp
     val IndicatorWidth: Dp = 60.dp
-    val IndicatorHeight: Dp = 40.dp
-    val IndicatorTop: Dp = 7.dp
+    // 选中背景必须同时覆盖 22dp 图标与 11sp 标签；v208 的 40dp 高度只到
+    // 标签上缘，最后一个 tab 看起来像橙框压字。这里以 54dp / top 6dp 留出
+    // 上下各 6dp 的等量缓冲，不依赖负 offset 修补单个 tab。
+    val IndicatorHeight: Dp = 54.dp
+    val IndicatorTop: Dp = 6.dp
     val IndicatorRadius: Dp = 16.dp
     val ContainerRadius: Dp = 20.dp
     val IconSize: Dp = 22.dp
-    val ItemTop: Dp = 12.dp
-    val IconLabelGap: Dp = 5.dp
+    val ItemTop: Dp = 9.dp
+    val IconLabelGap: Dp = 4.dp
     val LabelSize = 11.sp
 }
 
@@ -128,10 +134,12 @@ fun GlassAppShell(
 
     var current by remember { mutableIntStateOf(0) }
     val tabs = GlassTab.entries
-    // 页面只为悬浮 tabs 的可见本体留空间；旧 100dp 再叠每页 24dp 尾部 padding，
-    // 在手势导航设备形成明显的底部大空白。tabs 高 66dp、上浮 10dp，内容尾部
-    // 只需 76dp 即可不被遮挡。
-    val pagePadding = PaddingValues(top = 6.dp, bottom = 76.dp)
+    // 页面只为悬浮 tabs 的可见本体与真实系统手势区留空间。安全区由同一份
+    // navigationBars inset 参与计算：不能靠把整个 tabs 再额外塞大 padding。
+    val systemNavBottom = with(LocalDensity.current) {
+        WindowInsets.navigationBars.getBottom(this).toDp()
+    }
+    val pagePadding = PaddingValues(top = 6.dp, bottom = 76.dp + systemNavBottom)
     val skin by vm.glassSkin.collectAsState()
     val themeMode by vm.glassThemeMode.collectAsState()
     val reduceMotion by vm.glassReduceMotion.collectAsState()
@@ -318,6 +326,9 @@ private fun GlassBottomTabs(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
+            // 内容本体仍保持 66dp；inset 是导航栏外的系统手势安全空间，防止
+            // 选中框与手势横条竞争，不会把选中框压低或改变五项几何。
+            .navigationBarsPadding()
             // 皮肤不得改变底栏几何：外边距、可见本体高度和底部安全距离统一。
             // 不同皮肤只由 glassTabsMaterial / palette 提供表面、边线与阴影。
             .padding(horizontal = GlassBottomNavGeometry.HorizontalInset)
