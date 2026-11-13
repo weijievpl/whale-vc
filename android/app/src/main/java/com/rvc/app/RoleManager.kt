@@ -254,27 +254,45 @@ object RoleManager {
      * 立即使用它，且不会让用户手工找 Android 私有路径。
      */
     fun importAvatar(context: Context, uri: Uri, filesDir: File, modelId: String): String {
-        val root = rolesDir(filesDir).canonicalFile
-        val dir = File(root, modelId).canonicalFile
-        require(dir.path.startsWith(root.path + File.separator) && File(dir, "manifest.json").isFile) {
-            "目标角色不存在"
-        }
-        val mime = context.contentResolver.getType(uri).orEmpty()
-        require(mime.startsWith("image/")) { "请选择图片文件" }
+        // 玻璃页同时展示两类真实模型：私有 role 包和 /sdcard/models 下的
+        // disk:<目录名>。旧实现只接受带 manifest 的私有角色，胡桃属于磁盘模型
+        // 时会在真正复制图片前就报“目标角色不存在”，于是相机按钮看似无效。
+        val dir = resolveRoleDir(filesDir, modelId)?.canonicalFile
+            ?: error("目标模型目录不存在")
+        if (!dir.isDirectory) error("目标模型目录不可用")
+
+        val resolver = context.contentResolver
+        val mime = resolver.getType(uri).orEmpty().lowercase()
+        val nameExt = uri.lastPathSegment
+            ?.substringAfterLast('.', missingDelimiterValue = "")
+            ?.lowercase()
         val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
             ?.lowercase()
-            ?.takeIf { it in setOf("png", "jpg", "jpeg", "webp") } ?: "png"
+            ?.takeIf { it in RoleAvatar.EXTS }
+            ?: nameExt?.takeIf { it in RoleAvatar.EXTS }
+            ?: "jpg"
+        // 部分图库 Provider 会给 application/octet-stream；以可解码的 bitmap
+        // 为最终准入条件，不因不可靠 MIME 把一张正常图片拒在选择器之后。
         val temp = File(dir, ".avatar-import-${System.nanoTime()}.$ext")
         try {
-            context.contentResolver.openInputStream(uri)?.use { input ->
+            resolver.openInputStream(uri)?.use { input ->
                 temp.outputStream().use { output -> input.copyTo(output) }
             } ?: error("无法读取所选图片")
             require(temp.length() > 0L) { "所选图片为空" }
-            RoleAvatar.PREFER.forEach { base ->
-                RoleAvatar.EXTS.forEach { old -> File(dir, "$base.$old").delete() }
-            }
+            val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeFile(temp.absolutePath, opts)
+            require(opts.outWidth > 0 && opts.outHeight > 0) { "所选文件不是可读取的图片" }
+
             val target = File(dir, "avatar.$ext")
+            // 先完成新文件的原子替换，再清理旧头像；失败时不会把旧头像删掉。
+            if (target.exists()) target.delete()
             require(temp.renameTo(target)) { "保存头像失败" }
+            RoleAvatar.PREFER.forEach { base ->
+                RoleAvatar.EXTS.forEach { old ->
+                    val candidate = File(dir, "$base.$old")
+                    if (candidate.canonicalFile != target.canonicalFile) candidate.delete()
+                }
+            }
             return target.name
         } finally {
             temp.delete()

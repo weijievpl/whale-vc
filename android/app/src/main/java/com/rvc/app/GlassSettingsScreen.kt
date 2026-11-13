@@ -296,9 +296,10 @@ private fun HtmlSegmentedTheme(
 @Composable
 private fun SectionLabel2(label: String) {
     Text(label, fontSize = 13.sp, color = GlassPalette.Ink2,
-        // 网页 `.lb` 有 margin: 8px 6px -2px；Column gap 已负责区块间距，
-        // 这里补相对紧凑的上/下微调，避免 label 像普通正文贴在卡片上。
-        modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = (-2).dp))
+        // Compose 的 PaddingValues 明确禁止负值；网页的 margin-bottom:-2px
+        // 不能直接搬过来，否则进入设置页会抛 IllegalArgumentException。
+        // 保持上方 8dp 的标签节奏，底部交给外层 12dp section gap 收敛。
+        modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 8.dp))
 }
 
 /** 原型 `.sk button`：四个材质预设卡。真实状态存于 rvc_prefs。 */

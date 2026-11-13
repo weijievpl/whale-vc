@@ -498,7 +498,10 @@ private fun TargetChip(
 @Composable
 private fun SectionLabel(label: String, trailing: @Composable () -> Unit = {}) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = (-2).dp),
+        // Compose 的 PaddingValues 明确禁止负值；网页的 margin-bottom:-2px
+        // 不能直接搬过来，否则进入声卡页会抛 IllegalArgumentException。
+        // 保持上方 8dp 的标签节奏，底部交给外层 12dp section gap 收敛。
+        modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, fontSize = 13.sp, color = GlassPalette.Ink2)
