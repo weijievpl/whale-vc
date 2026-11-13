@@ -142,7 +142,13 @@ fun GlassAppShell(
     // 只有约 7dp，远小于网页的 22px 视觉位移。
     val pageSlidePx = with(LocalDensity.current) { 22.dp.roundToPx() }
 
-    CompositionLocalProvider(LocalGlassReduceMotion provides reduceMotion) {
+    // Frost 的背景模糊状态由页面 Shell 统一提供：背景只记录/模糊一次，卡片与底栏
+    // 只按自身坐标裁取，避免每个控件单独开 RenderEffect 导致发热和颜色不一致。
+    val glassBackdrop = rememberGlassBackdrop()
+    CompositionLocalProvider(
+        LocalGlassReduceMotion provides reduceMotion,
+        LocalGlassBackdrop provides glassBackdrop,
+    ) {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -176,7 +182,11 @@ fun GlassAppShell(
                 running = engineRunning,
                 modifier = Modifier.fillMaxSize(),
             )
-            "frost" -> {
+            "frost" -> Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .recordGlassBackdrop(glassBackdrop),
+            ) {
                 AuroraBackground(running = engineRunning, modifier = Modifier.fillMaxSize())
                 FrostGrain(modifier = Modifier.fillMaxSize())
             }

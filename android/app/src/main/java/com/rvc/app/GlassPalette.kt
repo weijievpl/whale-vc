@@ -219,6 +219,8 @@ object GlassPalette {
     val ClayPreviewLight: Color = Color(0xFF5A3526)
     val ClayPreviewDark: Color = Color(0xFF21130E)
     val ClayShadow: Color = Color(0x80301008)
+    /** frost 网页规则 --gt：深色磨砂表面的烟熏底。 */
+    val FrostSmoke: Color = Color(0x5708080C)
 }
 
 /** 主题内可换 acc 色（跟随当前角色），默认胡桃橙。 */

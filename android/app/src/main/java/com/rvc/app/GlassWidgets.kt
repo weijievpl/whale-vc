@@ -193,22 +193,21 @@ fun FrostGrain(modifier: Modifier = Modifier) {
  *
  * 统一放在这里，避免每页各写一套导致切材质时只换了颜色没有换质感。
  */
+@Composable
 fun Modifier.glassMaterialCard(
     shape: RoundedCornerShape = RoundedCornerShape(GlassPalette.RBig.dp),
     frostAlpha: Float = GlassPalette.SurfaceAlpha,
 ): Modifier =
     when (GlassPalette.skin) {
-        // CSS frost 只有一条 1px border（top color 更亮），不是两条叠加的
-        // Compose border。旧实现连续调用两次 border，会留下约 2dp 的白边，
-        // 真机浅色磨砂下尤为像一整块厚白框。
+        // 与参考包一致：真实模糊背景先按卡片位置裁取，再叠烟熏表面。单条
+        // 1dp rim 由 frostBackdrop 绘制，避免 v204 前的双白边回归。
         "frost" -> shadow(
             elevation = 18.dp,
             shape = shape,
             ambientColor = Color.Black.copy(alpha = .26f),
             spotColor = Color.Black.copy(alpha = .55f),
         ).clip(shape)
-            .background(GlassPalette.Surface.copy(alpha = frostAlpha))
-            .border(1.dp, GlassPalette.cardBorder, shape)
+            .frostBackdrop(shape)
         "clay" -> shadow(10.dp, shape, ambientColor = GlassPalette.ClayShadow.copy(alpha = .72f), spotColor = GlassPalette.ClayShadow)
             .clip(shape)
             .background(GlassPalette.Surface)
@@ -220,17 +219,18 @@ fun Modifier.glassMaterialCard(
     }
 
 /** 原型 tabs：磨砂为半透明底栏，工程为细线面板，哑光用独立软质底座。 */
+@Composable
 fun Modifier.glassTabsMaterial(): Modifier = when (GlassPalette.skin) {
-    "frost" -> shadow(
-        18.dp,
-        RoundedCornerShape(26.dp),
-        ambientColor = Color.Black.copy(alpha = .22f),
-        spotColor = Color.Black.copy(alpha = .55f),
-    ).clip(RoundedCornerShape(26.dp))
-        // CSS frost tabs 的边线同样只有一条：顶部色更亮由系统合成阴影表达，
-        // 不再叠两条 Compose border 造成厚白描边。
-        .background(GlassPalette.Surface.copy(alpha = GlassPalette.TabsAlpha))
-        .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(26.dp))
+    "frost" -> {
+        val shape = RoundedCornerShape(26.dp)
+        shadow(
+            18.dp,
+            shape,
+            ambientColor = Color.Black.copy(alpha = .22f),
+            spotColor = Color.Black.copy(alpha = .55f),
+        ).clip(shape)
+            .frostBackdrop(shape)
+    }
     // 原型 clay tabs 是脱离屏幕边缘的 34dp 软质胶囊。此前外层先 clip 再画
     // 直角 shadow，阴影会被切掉，且边缘仍显得像普通底栏。
     "clay" -> shadow(
