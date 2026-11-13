@@ -216,7 +216,7 @@ fun GlassModelScreen(
                     )
                     androidx.compose.animation.AnimatedVisibility(
                         visible = act,
-                        enter = fadeIn(tween(if (reduceMotion) 1 else 180)) + scaleIn(
+                        enter = fadeIn(if (reduceMotion) snap() else tween(180)) + scaleIn(
                             initialScale = .8f,
                             animationSpec = if (reduceMotion) snap() else tween(
                                 400, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.5f, .5f, 1f),

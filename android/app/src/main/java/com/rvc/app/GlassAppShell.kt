@@ -238,12 +238,17 @@ private fun GlassPageRise(route: Int, reduceMotion: Boolean, content: @Composabl
         visible = true,
         // route 不是子元素序号，不能拿它让整页逐页累加延迟；否则设置页
         // 会比总线页明显更慢，和网页一致的导航过渡感相反。
-        enter = fadeIn(tween(if (reduceMotion) 1 else 250)) +
+        enter = fadeIn(if (reduceMotion) {
+            androidx.compose.animation.core.snap()
+        } else {
+            tween(250)
+        }) +
             slideInVertically(
-                animationSpec = tween(
-                    if (reduceMotion) 1 else 500,
-                    easing = CubicBezierEasing(.2f, .8f, .2f, 1f),
-                ),
+                animationSpec = if (reduceMotion) {
+                    androidx.compose.animation.core.snap()
+                } else {
+                    tween(500, easing = CubicBezierEasing(.2f, .8f, .2f, 1f))
+                },
                 initialOffsetY = { 10 },
             ),
         label = "page-rise-$route",
