@@ -486,7 +486,9 @@ private fun TargetChip(
                     .background(GlassPalette.Aurora().c1),
             )
             Spacer(Modifier.width(markerGap))
-            Text(shortLabel, fontSize = 13.sp, color = chipTextColor)
+            // 网页 `.tg button` 是14px；触控热区已与视觉 pill 分离后，文字
+            // 不必再为了压高度降到13sp，恢复原型的可读性与标签重量。
+            Text(shortLabel, fontSize = 14.sp, color = chipTextColor)
         }
     }
 }
