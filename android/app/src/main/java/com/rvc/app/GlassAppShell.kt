@@ -286,16 +286,19 @@ private fun GlassBottomTabs(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            // Frost 与网页一致是悬浮 12dp 边距、66dp 高、26dp 圆角胶囊；
-            // 原来沿用工程皮肤的贴边直角底栏，材质切换不完整。
+            // 外边距不能通过 vertical padding 包住 height 实现：那会把 frost
+            // 66dp 胶囊的总高度膨胀成 86dp。用视觉本体高度 + 向上位移留出
+            // 底距，尺寸仍严格保持网页的 66/68dp。
             .then(
                 when {
                     clay -> Modifier
-                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .padding(horizontal = 14.dp)
                         .height(68.dp)
+                        .offset(y = (-12).dp)
                     GlassPalette.skin == "frost" -> Modifier
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .padding(horizontal = 12.dp)
                         .height(66.dp)
+                        .offset(y = (-10).dp)
                     else -> Modifier.height(66.dp)
                 },
             )

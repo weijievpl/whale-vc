@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.staticCompositionLocalOf
 
 /**
@@ -86,47 +87,52 @@ object GlassPalette {
     }
 
     fun applySkin(s: String, mode: String) {
-        skin = s
-        themeMode = mode
-        val light = mode == "light"
-        if (light) {
-            Bg = Color(0xFFF5F5F7)
-            Surface = Color.White
-            SurfaceAlt = Color(0xFFEFEFF2)
-            Line = Color(0x12000000)
-            LineStrong = Color(0x21000000)
-            Ink = Color(0xFF121216)
-            Ink2 = Color(0xFF686873)
-            Ink3 = Color(0xFFA0A0AA)
-            Ok = Color(0xFF16A34A)
-            Warn = Color(0xFFE69A00)
-            Danger = Color(0xFFDC2626)
-        } else {
-            Bg = Color(0xFF0A0A0C)
-            Surface = Color(0xFF121215)
-            SurfaceAlt = Color(0xFF1A1A1F)
-            Line = Color(0x12FFFFFF)
-            LineStrong = Color(0x21FFFFFF)
-            Ink = Color(0xFFF4F4F6)
-            Ink2 = Color(0xFF9A9AA5)
-            Ink3 = Color(0xFF62626D)
-            Ok = Color(0xFF3DDC84)
-            Warn = Color(0xFFFFB020)
-            Danger = Color(0xFFFF4D4F)
-        }
-        // 哑光软质不应只是“工程灰换个名字”：采用低饱和陶土/可可色阶，
-        // 同时把边线、文字、轨道全部移到同一暖色系，和 frost 明确区分。
-        if (s == "clay") {
+        // 一个主题切换会同时改十余个 token。若逐项写入，每一次写入都可能
+        // 触发读到该 token 的组件重组，形成“先白后恢复”的中间帧；网页 CSS
+        // 变量是同一次 style 变更落位的，这里用 mutable snapshot 复刻原子语义。
+        Snapshot.withMutableSnapshot {
+            skin = s
+            themeMode = mode
+            val light = mode == "light"
             if (light) {
-                Bg = Color(0xFFE9DED4); Surface = Color(0xFFF3E9E1); SurfaceAlt = Color(0xFFE1D0C2)
-                Line = Color(0x292E1B12); LineStrong = Color(0x423D271C)
-                Ink = Color(0xFF34241E); Ink2 = Color(0xFF765D50); Ink3 = Color(0xFFAC9182)
-                Ok = Color(0xFF3C8D63); Warn = Color(0xFFC48135); Danger = Color(0xFFC25045)
+                Bg = Color(0xFFF5F5F7)
+                Surface = Color.White
+                SurfaceAlt = Color(0xFFEFEFF2)
+                Line = Color(0x12000000)
+                LineStrong = Color(0x21000000)
+                Ink = Color(0xFF121216)
+                Ink2 = Color(0xFF686873)
+                Ink3 = Color(0xFFA0A0AA)
+                Ok = Color(0xFF16A34A)
+                Warn = Color(0xFFE69A00)
+                Danger = Color(0xFFDC2626)
             } else {
-                Bg = Color(0xFF201713); Surface = Color(0xFF2B201B); SurfaceAlt = Color(0xFF17100E)
-                Line = Color(0x12FFE9DB); LineStrong = Color(0x24FFE9DB)
-                Ink = Color(0xFFF5E7DE); Ink2 = Color(0xFFC5AAA0); Ink3 = Color(0xFF785D54)
-                Ok = Color(0xFF72C494); Warn = Color(0xFFE4A85D); Danger = Color(0xFFFF8879)
+                Bg = Color(0xFF0A0A0C)
+                Surface = Color(0xFF121215)
+                SurfaceAlt = Color(0xFF1A1A1F)
+                Line = Color(0x12FFFFFF)
+                LineStrong = Color(0x21FFFFFF)
+                Ink = Color(0xFFF4F4F6)
+                Ink2 = Color(0xFF9A9AA5)
+                Ink3 = Color(0xFF62626D)
+                Ok = Color(0xFF3DDC84)
+                Warn = Color(0xFFFFB020)
+                Danger = Color(0xFFFF4D4F)
+            }
+            // 哑光软质不应只是“工程灰换个名字”：采用低饱和陶土/可可色阶，
+            // 同时把边线、文字、轨道全部移到同一暖色系，和 frost 明确区分。
+            if (s == "clay") {
+                if (light) {
+                    Bg = Color(0xFFE9DED4); Surface = Color(0xFFF3E9E1); SurfaceAlt = Color(0xFFE1D0C2)
+                    Line = Color(0x292E1B12); LineStrong = Color(0x423D271C)
+                    Ink = Color(0xFF34241E); Ink2 = Color(0xFF765D50); Ink3 = Color(0xFFAC9182)
+                    Ok = Color(0xFF3C8D63); Warn = Color(0xFFC48135); Danger = Color(0xFFC25045)
+                } else {
+                    Bg = Color(0xFF201713); Surface = Color(0xFF2B201B); SurfaceAlt = Color(0xFF17100E)
+                    Line = Color(0x12FFE9DB); LineStrong = Color(0x24FFE9DB)
+                    Ink = Color(0xFFF5E7DE); Ink2 = Color(0xFFC5AAA0); Ink3 = Color(0xFF785D54)
+                    Ok = Color(0xFF72C494); Warn = Color(0xFFE4A85D); Danger = Color(0xFFFF8879)
+                }
             }
         }
     }
