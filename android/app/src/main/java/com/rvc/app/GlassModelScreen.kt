@@ -411,8 +411,9 @@ fun GlassModelScreen(
         // ===== 按我的声音调校（直接接入真实 VoiceProfiler） =====
         val profileInteraction = remember { MutableInteractionSource() }
         val profilePressed by profileInteraction.collectIsPressedAsState()
+        val profileClay = GlassPalette.skin == "clay"
         val profileScale by animateFloatAsState(
-            targetValue = if (profilePressed) .97f else 1f,
+            targetValue = if (profilePressed && !profileClay) .97f else 1f,
             animationSpec = if (reduceMotion) snap() else tween(
                 250, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.5f, .5f, 1f),
             ),
@@ -433,15 +434,31 @@ fun GlassModelScreen(
         val profileBackground by animateColorAsState(
             // `.btn` 是 s1 实底；此前 30% Surface 在 frost 下会变成过透的
             // 卡片内又一层玻璃，按钮的可操作边界比网页弱很多。
-            targetValue = if (selRole == null) GlassPalette.Surface.copy(alpha = .55f)
-            else GlassPalette.Surface,
+            targetValue = when {
+                selRole == null -> GlassPalette.Surface.copy(alpha = .55f)
+                profileClay && profilePressed -> GlassPalette.SurfaceAlt
+                else -> GlassPalette.Surface
+            },
             animationSpec = if (reduceMotion) snap() else tween(300),
             label = "model-profile-background",
+        )
+        val profileClayElevation by animateDpAsState(
+            targetValue = if (profileClay && profilePressed) 0.dp else 6.dp,
+            animationSpec = if (reduceMotion) snap() else tween(180),
+            label = "model-profile-clay-press",
         )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(50.dp)
+                .then(
+                    if (profileClay) Modifier.shadow(
+                        profileClayElevation,
+                        RoundedCornerShape(GlassPalette.RBtn.dp),
+                        ambientColor = GlassPalette.ClayShadow.copy(alpha = .44f),
+                        spotColor = GlassPalette.ClayShadow,
+                    ) else Modifier,
+                )
                 .graphicsLayer { scaleX = profileScale; scaleY = profileScale }
                 .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
                 .background(profileBackground)
