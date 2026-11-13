@@ -73,10 +73,17 @@ fun GlassBusScreen(
     val captureName by vm.captureSourceName.collectAsState()
 
     val running = halActive
+    val heroClay = GlassPalette.skin == "clay"
     val curRole = roles.firstOrNull { it.modelId == currentRoleId } ?: roles.firstOrNull()
     // 原型 body.run .hero：边框与环境光以 600ms 进入；只由真实引擎状态驱动。
     val heroBorder by animateColorAsState(
-        targetValue = if (running) GlassPalette.Aurora().c1.copy(alpha = .45f) else GlassPalette.cardBorder,
+        // clay `.pn` 明确没有 border；运行态的强调色仍由环境光和流程状态
+        // 表达，不能把工程/磨砂的卡片轮廓带进软质 Hero。
+        targetValue = when {
+            heroClay -> Color.Transparent
+            running -> GlassPalette.Aurora().c1.copy(alpha = .45f)
+            else -> GlassPalette.cardBorder
+        },
         animationSpec = if (LocalGlassReduceMotion.current) {
             androidx.compose.animation.core.snap()
         } else {
@@ -115,7 +122,6 @@ fun GlassBusScreen(
         }
 
         // ===== hero 卡（角色 + 波形 + 启停按钮） =====
-        val heroClay = GlassPalette.skin == "clay"
         val heroElevation by androidx.compose.animation.core.animateDpAsState(
             targetValue = when {
                 running -> 18.dp
