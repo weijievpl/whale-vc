@@ -125,7 +125,9 @@ fun GlassRackScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .glassMaterialCard()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
+                // 网页 `.pills` 是 h16/v14；此前 12×12 使整条效果链贴边且
+                // 比总开关/模块容器更紧，破坏连续机架的统一留白。
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
