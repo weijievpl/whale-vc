@@ -186,7 +186,9 @@ fun GlassSettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .glassMaterialCard()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                // 设备卡同网页 `.pn` 一样直接容纳 `.kv`，行自身已有 14dp
+                // 垂直节奏，不应再叠一层 8dp 容器留白。
+                .padding(horizontal = 16.dp),
         ) {
             GlassInfoRow("SoC", soc ?: RoleManager.effectiveSoc() ?: "未知")
             GlassInfoRow("Root", rootType)

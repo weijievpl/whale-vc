@@ -496,7 +496,9 @@ private fun InfoCard(content: @Composable androidx.compose.foundation.layout.Col
         modifier = Modifier
             .fillMaxWidth()
             .glassMaterialCard()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            // 原型 `.pn > .kv` 没有额外纵向容器 padding；每个 kv 自己承担
+            // 14px 高度。保留这里的 8dp 会令首尾行变成 22dp，卡片比网页松。
+            .padding(horizontal = 16.dp),
         content = content,
     )
 }
