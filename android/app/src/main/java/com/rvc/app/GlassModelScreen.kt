@@ -557,6 +557,7 @@ private fun HtmlRange(
     var widthPx by remember { mutableIntStateOf(0) }
     var dragging by remember { mutableStateOf(false) }
     val accent = GlassPalette.Aurora().c1
+    val clay = GlassPalette.skin == "clay"
     // 网页 range thumb 在按住时从 22px 放大到 1.25 倍；缩放只影响绘制，
     // 轨道坐标和真实参数映射保持不变。
     val thumbScale by animateFloatAsState(
@@ -588,10 +589,17 @@ private fun HtmlRange(
         val pct = ((value - min) / (max - min)).coerceIn(0f, 1f)
         val y = size.height / 2f
         val thumbX = size.width * pct
-        drawLine(GlassPalette.LineStrong, Offset(0f, y), Offset(size.width, y), 4.dp.toPx())
-        drawLine(accent, Offset(0f, y), Offset(thumbX, y), 4.dp.toPx())
+        val trackWidth = if (clay) 8.dp.toPx() else 4.dp.toPx()
+        if (clay) {
+            // 网页 clay track 更厚且是内凹 s2；先画暗槽再铺进度，保留实体
+            // thumb 浮在槽上的空间关系。
+            drawLine(GlassPalette.SurfaceAlt, Offset(0f, y), Offset(size.width, y), trackWidth, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        } else {
+            drawLine(GlassPalette.LineStrong, Offset(0f, y), Offset(size.width, y), trackWidth)
+        }
+        drawLine(accent, Offset(0f, y), Offset(thumbX, y), trackWidth, cap = androidx.compose.ui.graphics.StrokeCap.Round)
         val thumbRadius = 11.dp.toPx() * thumbScale
-        drawCircle(Color.White, radius = thumbRadius, center = Offset(thumbX, y))
+        drawCircle(if (clay) GlassPalette.Surface else Color.White, radius = thumbRadius, center = Offset(thumbX, y))
         drawCircle(GlassPalette.LineStrong, radius = thumbRadius, center = Offset(thumbX, y),
             style = Stroke(0.7.dp.toPx()))
     }

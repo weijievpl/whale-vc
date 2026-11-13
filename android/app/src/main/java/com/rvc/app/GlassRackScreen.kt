@@ -416,6 +416,7 @@ private fun RackHtmlRange(
 ) {
     var widthPx by remember { mutableIntStateOf(0) }
     var dragging by remember { mutableStateOf(false) }
+    val clay = GlassPalette.skin == "clay"
     val thumbScale by animateFloatAsState(
         targetValue = if (dragging) 1.25f else 1f,
         animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(
@@ -445,10 +446,15 @@ private fun RackHtmlRange(
         val y = size.height / 2f
         val thumbX = size.width * pct
         val accent = GlassPalette.Aurora().c1
-        drawLine(GlassPalette.LineStrong, Offset(0f, y), Offset(size.width, y), 4.dp.toPx())
-        drawLine(accent, Offset(0f, y), Offset(thumbX, y), 4.dp.toPx())
+        val trackWidth = if (clay) 8.dp.toPx() else 4.dp.toPx()
+        if (clay) {
+            drawLine(GlassPalette.SurfaceAlt, Offset(0f, y), Offset(size.width, y), trackWidth, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        } else {
+            drawLine(GlassPalette.LineStrong, Offset(0f, y), Offset(size.width, y), trackWidth)
+        }
+        drawLine(accent, Offset(0f, y), Offset(thumbX, y), trackWidth, cap = androidx.compose.ui.graphics.StrokeCap.Round)
         val radius = 11.dp.toPx() * thumbScale
-        drawCircle(Color.White, radius, Offset(thumbX, y))
+        drawCircle(if (clay) GlassPalette.Surface else Color.White, radius, Offset(thumbX, y))
         drawCircle(GlassPalette.LineStrong, radius, Offset(thumbX, y), style = Stroke(.7.dp.toPx()))
     }
 }
