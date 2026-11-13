@@ -515,10 +515,15 @@ private fun InfoRow(label: String, value: String, ok: Boolean? = null, last: Boo
     )
     Column(Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                // 声卡状态卡直接映射网页 `.kv`：14×16 节奏、15px 标签、
+                // 13px mono 值。此前 8dp/13sp 让 AudioPolicy 等状态挤成
+                // 调试列表，而不是原型的信息卡。
+                .padding(vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(label, fontSize = 13.sp, color = GlassPalette.Ink)
+            Text(label, fontSize = 15.sp, color = GlassPalette.Ink)
             Spacer(Modifier.weight(1f))
             Text(
                 value,
