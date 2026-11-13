@@ -40,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
@@ -255,8 +256,9 @@ fun GlassVmicScreen(
         // 网页中自检步骤卡与开始按钮是两个层级；按钮留在卡外，反馈更明确。
         val selfTestInteraction = remember { MutableInteractionSource() }
         val selfTestPressed by selfTestInteraction.collectIsPressedAsState()
+        val selfTestClay = GlassPalette.skin == "clay"
         val selfTestScale by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = if (selfTestPressed) .97f else 1f,
+            targetValue = if (selfTestPressed && !selfTestClay) .97f else 1f,
             animationSpec = if (reduceMotion) snap() else tween(
                 250, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.5f, .5f, 1f)),
             label = "self-test-button-press",
@@ -265,8 +267,11 @@ fun GlassVmicScreen(
         // 让“开始自检”看似一段说明文字而不是下一步动作。disabled 的视觉
         // 仍交给真实 selfTesting 状态降低对比，不能借此伪造不可用逻辑。
         val selfTestButtonBackground by animateColorAsState(
-            targetValue = if (selfTesting) GlassPalette.Surface.copy(alpha = .55f)
-            else GlassPalette.Surface,
+            targetValue = when {
+                selfTesting -> GlassPalette.Surface.copy(alpha = .55f)
+                selfTestClay && selfTestPressed -> GlassPalette.SurfaceAlt
+                else -> GlassPalette.Surface
+            },
             animationSpec = if (reduceMotion) snap() else tween(300),
             label = "self-test-button-background",
         )
@@ -275,10 +280,23 @@ fun GlassVmicScreen(
             animationSpec = if (reduceMotion) snap() else tween(300),
             label = "self-test-button-text",
         )
+        val selfTestClayElevation by androidx.compose.animation.core.animateDpAsState(
+            targetValue = if (selfTestClay && selfTestPressed) 0.dp else 6.dp,
+            animationSpec = if (reduceMotion) snap() else tween(180),
+            label = "self-test-clay-press",
+        )
         Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)
+                    .then(
+                        if (selfTestClay) Modifier.shadow(
+                            selfTestClayElevation,
+                            RoundedCornerShape(GlassPalette.RBtn.dp),
+                            ambientColor = GlassPalette.ClayShadow.copy(alpha = .44f),
+                            spotColor = GlassPalette.ClayShadow,
+                        ) else Modifier,
+                    )
                     .graphicsLayer { scaleX = selfTestScale; scaleY = selfTestScale }
                     .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
                     .background(selfTestButtonBackground)
