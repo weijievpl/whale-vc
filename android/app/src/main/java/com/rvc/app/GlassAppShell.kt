@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import top.yukonga.miuix.kmp.basic.Icon
@@ -81,6 +82,25 @@ private enum class GlassTab(val label: String, val icon: ImageVector) {
     RACK("机架", MiuixIcons.Tune),
     VMIC("声卡", MiuixIcons.VolumeUp),
     SETTINGS("设置", MiuixIcons.Settings),
+}
+
+/**
+ * v208：底栏结构是全局不变量，皮肤只能改变表面 token。
+ * 所有六种 skin × theme 组合共享本体尺寸、项目槽位、indicator 形状和动效。
+ */
+internal object GlassBottomNavGeometry {
+    val BarHeight: Dp = 66.dp
+    val HorizontalInset: Dp = 12.dp
+    val BottomOffset: Dp = (-10).dp
+    val IndicatorWidth: Dp = 60.dp
+    val IndicatorHeight: Dp = 40.dp
+    val IndicatorTop: Dp = 7.dp
+    val IndicatorRadius: Dp = 16.dp
+    val ContainerRadius: Dp = 20.dp
+    val IconSize: Dp = 22.dp
+    val ItemTop: Dp = 12.dp
+    val IconLabelGap: Dp = 5.dp
+    val LabelSize = 11.sp
 }
 
 @Composable
@@ -295,57 +315,21 @@ private fun GlassBottomTabs(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val clay = GlassPalette.skin == "clay"
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            // 外边距不能通过 vertical padding 包住 height 实现：那会把 frost
-            // 66dp 胶囊的总高度膨胀成 86dp。用视觉本体高度 + 向上位移留出
-            // 底距，尺寸仍严格保持网页的 66/68dp。
-            .then(
-                when {
-                    clay -> Modifier
-                        .padding(horizontal = 14.dp)
-                        .height(68.dp)
-                        .offset(y = (-12).dp)
-                    GlassPalette.skin == "frost" -> Modifier
-                        .padding(horizontal = 12.dp)
-                        .height(66.dp)
-                        .offset(y = (-10).dp)
-                    else -> Modifier.height(66.dp)
-                },
-            )
+            // 皮肤不得改变底栏几何：外边距、可见本体高度和底部安全距离统一。
+            // 不同皮肤只由 glassTabsMaterial / palette 提供表面、边线与阴影。
+            .padding(horizontal = GlassBottomNavGeometry.HorizontalInset)
+            .height(GlassBottomNavGeometry.BarHeight)
+            .offset(y = GlassBottomNavGeometry.BottomOffset)
             .glassTabsMaterial(),
     ) {
-        // .tabs .pl: width 56 top 8; left = tab 中心 - 28px。
-        val tabWidth = maxWidth / 5
-        val frost = GlassPalette.skin == "frost"
-        // 网页 frost `.tabs .pl`：60×52、top=7、19dp；工程保留 56×30，
-        // clay 则是 62×56 的内凹槽。不能让三种材质共享同一 pill 几何。
-        val indicatorWidth = when {
-            clay -> 62.dp
-            frost -> 60.dp
-            else -> 56.dp
-        }
-        val indicatorHeight = when {
-            clay -> 56.dp
-            frost -> 52.dp
-            else -> 30.dp
-        }
-        val indicatorTop = when {
-            clay -> 6.dp
-            frost -> 7.dp
-            else -> 8.dp
-        }
-        val indicatorRadius = when {
-            clay -> 28.dp
-            frost -> 19.dp
-            else -> 15.dp
-        }
+        val nav = GlassBottomNavGeometry
+        val tabWidth = maxWidth / tabs.size
         val indicatorX by animateDpAsState(
-            targetValue = tabWidth * selected + (tabWidth - indicatorWidth) / 2,
-            // 不能以 1ms tween 假装关闭动效：仍会走一次调度且和其它 snap
-            // 控件不同步。正常模式严格复刻网页 500ms pill 位移。
+            targetValue = tabWidth * selected + (tabWidth - nav.IndicatorWidth) / 2,
+            // 不同材质不能拥有不同的切换运动；减弱动效时统一 snap。
             animationSpec = if (LocalGlassReduceMotion.current) {
                 androidx.compose.animation.core.snap()
             } else {
@@ -353,11 +337,8 @@ private fun GlassBottomTabs(
             },
             label = "tab-indicator",
         )
-        // 原型 `.tabs .pl` 的背景来自会随模型切换平滑变化的 `--acc`；位置
-        // 已经以 500ms 滑动，颜色也要以 300ms 追随，否则切模型时底栏会闪色。
         val indicatorColor by animateColorAsState(
-            targetValue = if (clay) GlassPalette.Bg
-            else GlassPalette.Aurora().c1.copy(alpha = 0.17f),
+            targetValue = GlassPalette.bottomNavIndicatorSurface(),
             animationSpec = if (LocalGlassReduceMotion.current) {
                 androidx.compose.animation.core.snap()
             } else {
@@ -367,37 +348,22 @@ private fun GlassBottomTabs(
         )
         Box(
             modifier = Modifier
-                .width(indicatorWidth)
-                .height(indicatorHeight)
+                .width(nav.IndicatorWidth)
+                .height(nav.IndicatorHeight)
                 .align(Alignment.TopStart)
-                .offset(x = indicatorX, y = indicatorTop)
-                .clip(RoundedCornerShape(indicatorRadius))
+                .offset(x = indicatorX, y = nav.IndicatorTop)
+                .clip(RoundedCornerShape(nav.IndicatorRadius))
                 .background(indicatorColor)
-                // Compose 没有网页的 backdrop/inset box-shadow；用低透明暗
-                // 描边保留 clay pill 与底座之间的凹槽边界，避免选中项像亮色
-                // 浮块。磨砂/工程维持无轮廓的强调色 pill。
-                .then(
-                    if (clay) Modifier.border(
-                        1.dp,
-                        GlassPalette.ClayShadow.copy(alpha = .52f),
-                        RoundedCornerShape(indicatorRadius),
-                    ) else if (frost) Modifier.shadow(
-                        1.dp,
-                        RoundedCornerShape(indicatorRadius),
-                        ambientColor = androidx.compose.ui.graphics.Color.White.copy(alpha = .18f),
-                        spotColor = androidx.compose.ui.graphics.Color.Transparent,
-                    ) else Modifier,
-                ),
+                // 一致的矩形轮廓，只允许材质 token 改变轻边线颜色。
+                .border(1.dp, GlassPalette.bottomNavIndicatorRim(), RoundedCornerShape(nav.IndicatorRadius)),
         )
         Row(modifier = Modifier.fillMaxSize()) {
             tabs.forEachIndexed { index, tab ->
                 val on = index == selected
                 val interaction = remember(index) { MutableInteractionSource() }
                 val pressed by interaction.collectIsPressedAsState()
-                // 网页 tabs 的文字/图标颜色有 .3s transition；直接 if/on 会在
-                // pill 尚在滑行时瞬间变色，造成状态栏显得生硬。
                 val tabTint by animateColorAsState(
-                    targetValue = if (on) GlassPalette.Aurora().c1 else GlassPalette.Ink3,
+                    targetValue = if (on) GlassPalette.bottomNavSelectedTint() else GlassPalette.Ink3,
                     animationSpec = if (LocalGlassReduceMotion.current) {
                         androidx.compose.animation.core.snap()
                     } else {
@@ -406,8 +372,6 @@ private fun GlassBottomTabs(
                     label = "tab-tint-$index",
                 )
                 val iconScale by androidx.compose.animation.core.animateFloatAsState(
-                    // 网页 tabs 的点击态会先缩到 .88，再回到选中态 1.1；
-                    // 之前只有选中动画，手指落下时底栏没有“按到”的反馈。
                     targetValue = if (pressed) .88f else if (on) 1.1f else 1f,
                     animationSpec = if (LocalGlassReduceMotion.current) {
                         androidx.compose.animation.core.snap()
@@ -425,9 +389,7 @@ private fun GlassBottomTabs(
                     contentAlignment = Alignment.TopCenter,
                 ) {
                     androidx.compose.foundation.layout.Column(
-                        // 原型 tabs button 是 top 12 + icon 22 + gap 5；此前
-                        // 10 + 3 会令标签整体上浮 4dp，底栏显得松散且不像网页。
-                        modifier = Modifier.padding(top = 12.dp),
+                        modifier = Modifier.padding(top = nav.ItemTop),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Icon(
@@ -435,17 +397,15 @@ private fun GlassBottomTabs(
                             contentDescription = tab.label,
                             tint = tabTint,
                             modifier = Modifier
-                                .width(22.dp)
-                                .height(22.dp)
+                                .width(nav.IconSize)
+                                .height(nav.IconSize)
                                 .graphicsLayer { scaleX = iconScale; scaleY = iconScale },
                         )
-                        Spacer(Modifier.height(5.dp))
+                        Spacer(Modifier.height(nav.IconLabelGap))
                         Text(
                             tab.label,
-                            fontSize = 11.sp,
+                            fontSize = nav.LabelSize,
                             color = tabTint,
-                            // 网页 `.tabs button.on` 只变色，字重始终 500；选中态
-                            // 再加粗会让文字跳位，也破坏原型紧凑的底栏节奏。
                             fontWeight = androidx.compose.ui.text.font.FontWeight(500),
                         )
                     }

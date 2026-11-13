@@ -237,6 +237,25 @@ object GlassPalette {
     fun frostSheenBottom(): Color = if (themeMode == "light") FrostLightSheenBottom else FrostDarkSheenBottom
     /** Level 1：普通控制不画 rim、不模糊整块背景，只给足够的可读性底色。 */
     fun frostControlSurface(): Color = if (themeMode == "light") Color(0x73FFFFFF) else Color(0x2EFFFFFF)
+
+    /** v208：底栏选中矩形的表面 token；几何由全局 Geometry 固定。 */
+    fun bottomNavIndicatorSurface(): Color = when (skin) {
+        "clay" -> if (themeMode == "light") Color(0x99F8EEE7) else Color(0x99241712)
+        "frost" -> Aurora().c1.copy(alpha = if (themeMode == "light") .13f else .17f)
+        else -> Aurora().c1.copy(alpha = if (themeMode == "light") .11f else .17f)
+    }
+
+    /** 仅颜色随材质变化，三种皮肤都画同一条 1dp 轮廓。 */
+    fun bottomNavIndicatorRim(): Color = when (skin) {
+        "clay" -> ClayShadow.copy(alpha = .42f)
+        "frost" -> if (themeMode == "light") FrostLightRim.copy(alpha = .76f) else Color.White.copy(alpha = .13f)
+        else -> LineStrong
+    }
+
+    fun bottomNavSelectedTint(): Color = when (skin) {
+        "clay" -> displayAccent()
+        else -> Aurora().c1
+    }
 }
 
 /** 主题内可换 acc 色（跟随当前角色），默认胡桃橙。 */

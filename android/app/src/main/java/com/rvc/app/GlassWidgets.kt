@@ -243,11 +243,14 @@ fun Modifier.glassMaterialCard(
             .border(1.dp, GlassPalette.LineStrong, shape)
     }
 
-/** 原型 tabs：磨砂为半透明底栏，工程为细线面板，哑光用独立软质底座。 */
+/**
+ * v208：底栏三种皮肤共享同一个几何容器；这里只有材质绘制的差别。
+ * 选中矩形的位置/尺寸/圆角由 GlassAppShell 的 Geometry 单点定义，不能在此分叉。
+ */
 @Composable
 fun Modifier.glassTabsMaterial(): Modifier = when (GlassPalette.skin) {
     "frost" -> {
-        val shape = RoundedCornerShape(26.dp)
+        val shape = RoundedCornerShape(GlassBottomNavGeometry.ContainerRadius)
         shadow(
             6.dp,
             shape,
@@ -256,18 +259,18 @@ fun Modifier.glassTabsMaterial(): Modifier = when (GlassPalette.skin) {
         ).clip(shape)
             .frostBackdrop(shape, frostLevel = FrostLevel.Card)
     }
-    // 原型 clay tabs 是脱离屏幕边缘的 34dp 软质胶囊。此前外层先 clip 再画
-    // 直角 shadow，阴影会被切掉，且边缘仍显得像普通底栏。
+    // 哑光保留软质表面与阴影，但不得另行改成 34dp 胶囊。
     "clay" -> shadow(
         8.dp,
-        RoundedCornerShape(34.dp),
+        RoundedCornerShape(GlassBottomNavGeometry.ContainerRadius),
         ambientColor = GlassPalette.ClayShadow.copy(alpha = .62f),
         spotColor = GlassPalette.ClayShadow,
-    ).clip(RoundedCornerShape(34.dp))
+    ).clip(RoundedCornerShape(GlassBottomNavGeometry.ContainerRadius))
         .background(GlassPalette.Bg)
-        .border(1.dp, GlassPalette.Line, RoundedCornerShape(34.dp))
-    else -> background(GlassPalette.Bg.copy(alpha = .92f))
-        .border(1.dp, GlassPalette.Line, RoundedCornerShape(0.dp))
+        .border(1.dp, GlassPalette.Line, RoundedCornerShape(GlassBottomNavGeometry.ContainerRadius))
+    else -> clip(RoundedCornerShape(GlassBottomNavGeometry.ContainerRadius))
+        .background(GlassPalette.Bg.copy(alpha = .92f))
+        .border(1.dp, GlassPalette.Line, RoundedCornerShape(GlassBottomNavGeometry.ContainerRadius))
 }
 
 /**
