@@ -381,9 +381,9 @@ private fun RackSlider(
         animationSpec = if (reduceMotion) snap() else tween(200),
         label = "rack-slider-value-$label",
     )
-    Column(Modifier.padding(vertical = 6.dp)) {
-        Row {
-            Text(label, fontSize = 13.sp, color = GlassPalette.Ink)
+    Column(Modifier.padding(vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, fontSize = 14.sp, color = GlassPalette.Ink)
             Spacer(Modifier.weight(1f))
             Text(
                 (if (showPlus && value > 0) "+" else "") +

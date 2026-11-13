@@ -522,10 +522,12 @@ private fun GlassSlider(
         animationSpec = if (reduceMotion) snap() else tween(200),
         label = "model-slider-value-$sub",
     )
-    Column(Modifier.padding(vertical = 7.dp)) {
+    // 网页 `.sl` 是 8px 上下、label 14px、small 左距6px；此前模型
+    // slider 使用 7/13/4，四行累计会明显比原型更紧。
+    Column(Modifier.padding(vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, fontSize = 13.sp, color = GlassPalette.Ink)
-            Spacer(Modifier.width(4.dp))
+            Text(label, fontSize = 14.sp, color = GlassPalette.Ink)
+            Spacer(Modifier.width(6.dp))
             Text(sub, fontSize = 11.sp, color = GlassPalette.Ink3)
             Spacer(Modifier.weight(1f))
             Text(
