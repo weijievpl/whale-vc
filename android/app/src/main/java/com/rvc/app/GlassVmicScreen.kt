@@ -196,7 +196,9 @@ fun GlassVmicScreen(
                 .fillMaxWidth()
                 .glassMaterialCard()
                 .border(1.dp, diagBorder, RoundedCornerShape(GlassPalette.RBig.dp))
-                .padding(16.dp),
+                // 网页 `#chkc` 将步骤和消息各自负责 padding：steps=6/16/14，
+                // msg=0/16/16。统一 16dp 会抹掉步骤卡顶端更紧凑的呼吸感。
+                .padding(top = 6.dp),
         ) {
             // 原型 .steps：三步状态机；最终 PASS/FAIL 仍以真实 selfTestInject 结果为准。
             listOf("写入 1 秒测试音", "从麦克风通路录回", "比对波形").forEachIndexed { i, label ->
@@ -223,7 +225,10 @@ fun GlassVmicScreen(
                     animationSpec = if (reduceMotion) snap() else tween(300),
                     label = "self-test-step-border-$i",
                 )
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 6.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                ) {
                     Box(
                         Modifier.width(22.dp).height(22.dp)
                             .clip(androidx.compose.foundation.shape.CircleShape)
@@ -251,6 +256,7 @@ fun GlassVmicScreen(
                 selfTestTxt ?: "听到「嘀」即说明整条链路是通的。",
                 fontSize = 13.sp,
                 color = messageColor,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
             )
         }
         // 网页中自检步骤卡与开始按钮是两个层级；按钮留在卡外，反馈更明确。
