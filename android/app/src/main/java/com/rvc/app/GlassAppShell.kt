@@ -137,7 +137,7 @@ fun GlassAppShell(
         },
         label = "role-accent",
     )
-    GlassPalette.setAccent(animatedAccent)
+    GlassPalette.updateAccent(animatedAccent)
     // slideIn/Out 的 offset lambda 单位是像素。直接返回 22 在 xxhdpi 上
     // 只有约 7dp，远小于网页的 22px 视觉位移。
     val pageSlidePx = with(LocalDensity.current) { 22.dp.roundToPx() }
@@ -220,24 +220,23 @@ fun GlassAppShell(
             label = "glass-page",
             modifier = Modifier.fillMaxSize(),
         ) { index ->
-            // 网页的每页 children 有 45ms 错峰 rise。这里把整页视作稳定路由
-            // 单元，避免真实 RMS/吞吐刷新时让单个控件反复播放入场。
-            GlassPageRise(index, reduceMotion) {
-                when (tabs[index]) {
-                    GlassTab.BUS -> GlassBusScreen(
-                        contentPadding = pagePadding,
-                        onGoModel = { current = GlassTab.MODEL.ordinal },
-                        vm = vm,
-                    )
-                    GlassTab.MODEL -> GlassModelScreen(contentPadding = pagePadding, vm = vm)
-                    GlassTab.RACK -> GlassRackScreen(contentPadding = pagePadding, vm = vm)
-                    GlassTab.VMIC -> GlassVmicScreen(contentPadding = pagePadding, vm = vm)
-                    GlassTab.SETTINGS -> GlassSettingsScreen(
-                        contentPadding = pagePadding,
-                        onOpenDebug = onOpenDebug,
-                        vm = vm,
-                    )
-                }
+            // AnimatedContent 已经完整复刻网页 .page 的 250ms fade + 500ms 位移。
+            // 各 screen 内的 GlassEntrance 才负责 `.page.on > *` 的 45ms 错峰；
+            // 再叠一层整页 rise 会让两套淡入同时跑，真机上看成主题/叙述特效重合。
+            when (tabs[index]) {
+                GlassTab.BUS -> GlassBusScreen(
+                    contentPadding = pagePadding,
+                    onGoModel = { current = GlassTab.MODEL.ordinal },
+                    vm = vm,
+                )
+                GlassTab.MODEL -> GlassModelScreen(contentPadding = pagePadding, vm = vm)
+                GlassTab.RACK -> GlassRackScreen(contentPadding = pagePadding, vm = vm)
+                GlassTab.VMIC -> GlassVmicScreen(contentPadding = pagePadding, vm = vm)
+                GlassTab.SETTINGS -> GlassSettingsScreen(
+                    contentPadding = pagePadding,
+                    onOpenDebug = onOpenDebug,
+                    vm = vm,
+                )
             }
         }
 
@@ -287,17 +286,46 @@ private fun GlassBottomTabs(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
+            // Frost 与网页一致是悬浮 12dp 边距、66dp 高、26dp 圆角胶囊；
+            // 原来沿用工程皮肤的贴边直角底栏，材质切换不完整。
             .then(
-                if (clay) Modifier
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
-                    .height(68.dp)
-                else Modifier.height(66.dp),
+                when {
+                    clay -> Modifier
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .height(68.dp)
+                    GlassPalette.skin == "frost" -> Modifier
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .height(66.dp)
+                    else -> Modifier.height(66.dp)
+                },
             )
             .glassTabsMaterial(),
     ) {
         // .tabs .pl: width 56 top 8; left = tab 中心 - 28px。
         val tabWidth = maxWidth / 5
-        val indicatorWidth = if (clay) 62.dp else 56.dp
+        val frost = GlassPalette.skin == "frost"
+        // 网页 frost `.tabs .pl`：60×52、top=7、19dp；工程保留 56×30，
+        // clay 则是 62×56 的内凹槽。不能让三种材质共享同一 pill 几何。
+        val indicatorWidth = when {
+            clay -> 62.dp
+            frost -> 60.dp
+            else -> 56.dp
+        }
+        val indicatorHeight = when {
+            clay -> 56.dp
+            frost -> 52.dp
+            else -> 30.dp
+        }
+        val indicatorTop = when {
+            clay -> 6.dp
+            frost -> 7.dp
+            else -> 8.dp
+        }
+        val indicatorRadius = when {
+            clay -> 28.dp
+            frost -> 19.dp
+            else -> 15.dp
+        }
         val indicatorX by animateDpAsState(
             targetValue = tabWidth * selected + (tabWidth - indicatorWidth) / 2,
             // 不能以 1ms tween 假装关闭动效：仍会走一次调度且和其它 snap
@@ -324,10 +352,10 @@ private fun GlassBottomTabs(
         Box(
             modifier = Modifier
                 .width(indicatorWidth)
-                .height(if (clay) 56.dp else 30.dp)
+                .height(indicatorHeight)
                 .align(Alignment.TopStart)
-                .offset(x = indicatorX, y = if (clay) 6.dp else 8.dp)
-                .clip(RoundedCornerShape(if (clay) 28.dp else 15.dp))
+                .offset(x = indicatorX, y = indicatorTop)
+                .clip(RoundedCornerShape(indicatorRadius))
                 .background(indicatorColor)
                 // Compose 没有网页的 backdrop/inset box-shadow；用低透明暗
                 // 描边保留 clay pill 与底座之间的凹槽边界，避免选中项像亮色
@@ -336,7 +364,12 @@ private fun GlassBottomTabs(
                     if (clay) Modifier.border(
                         1.dp,
                         GlassPalette.ClayShadow.copy(alpha = .52f),
-                        RoundedCornerShape(28.dp),
+                        RoundedCornerShape(indicatorRadius),
+                    ) else if (frost) Modifier.shadow(
+                        1.dp,
+                        RoundedCornerShape(indicatorRadius),
+                        ambientColor = androidx.compose.ui.graphics.Color.White.copy(alpha = .18f),
+                        spotColor = androidx.compose.ui.graphics.Color.Transparent,
                     ) else Modifier,
                 ),
         )

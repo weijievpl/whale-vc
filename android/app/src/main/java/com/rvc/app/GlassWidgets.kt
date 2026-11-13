@@ -221,8 +221,17 @@ fun Modifier.glassMaterialCard(
 
 /** 原型 tabs：磨砂为半透明底栏，工程为细线面板，哑光用独立软质底座。 */
 fun Modifier.glassTabsMaterial(): Modifier = when (GlassPalette.skin) {
-    "frost" -> background(GlassPalette.Bg.copy(alpha = GlassPalette.TabsAlpha))
-        .border(1.dp, GlassPalette.Line, RoundedCornerShape(0.dp))
+    "frost" -> shadow(
+        18.dp,
+        RoundedCornerShape(26.dp),
+        ambientColor = Color.Black.copy(alpha = .22f),
+        spotColor = Color.Black.copy(alpha = .55f),
+    ).clip(RoundedCornerShape(26.dp))
+        // 原型 frost tabs 不是纯背景色：透明深色基底 + 两层白色高光，
+        // 直接用 Bg 50% 在浅色主题会退成一整块白按钮。
+        .background(GlassPalette.Surface.copy(alpha = GlassPalette.TabsAlpha))
+        .border(1.dp, GlassPalette.topGloss, RoundedCornerShape(26.dp))
+        .border(1.dp, GlassPalette.cardBorder, RoundedCornerShape(26.dp))
     // 原型 clay tabs 是脱离屏幕边缘的 34dp 软质胶囊。此前外层先 clip 再画
     // 直角 shadow，阴影会被切掉，且边缘仍显得像普通底栏。
     "clay" -> shadow(

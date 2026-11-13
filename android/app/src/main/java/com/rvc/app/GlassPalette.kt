@@ -7,6 +7,9 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 
 /**
@@ -28,37 +31,42 @@ object GlassPalette {
     // ============ 原型 dark 主题 tokens（data-theme=dark） ============
     // 这些是 var 而非固定 dark val：Shell 会观察 ViewModel 的外观 StateFlow，
     // 每次设置变更都会重组后调用 applySkin，令五页使用同一套真实 token。
-    @Volatile var Bg = Color(0xFF0A0A0C)
+    // 所有 token 都必须是 Compose Snapshot 状态。旧版只有 skin/themeMode 是
+    // state，Bg/Surface/Ink 等仍是普通全局变量；切换主题后父壳虽然重组，
+    // 参数未变的子页可能被 Compose 跳过，从而继续保留上一套白色或旧色。
+    var Bg: Color by mutableStateOf(Color(0xFF0A0A0C))
         private set
-    @Volatile var Surface = Color(0xFF121215)       // --s1
+    var Surface: Color by mutableStateOf(Color(0xFF121215))       // --s1
         private set
-    @Volatile var SurfaceAlt = Color(0xFF1A1A1F)    // --s2
+    var SurfaceAlt: Color by mutableStateOf(Color(0xFF1A1A1F))    // --s2
         private set
-    @Volatile var Line = Color(0x12FFFFFF)          // rgba(255,255,255,.07)
+    var Line: Color by mutableStateOf(Color(0x12FFFFFF))          // rgba(255,255,255,.07)
         private set
-    @Volatile var LineStrong = Color(0x21FFFFFF)    // rgba(255,255,255,.13)
+    var LineStrong: Color by mutableStateOf(Color(0x21FFFFFF))    // rgba(255,255,255,.13)
         private set
-    @Volatile var Ink = Color(0xFFF4F4F6)
+    var Ink: Color by mutableStateOf(Color(0xFFF4F4F6))
         private set
-    @Volatile var Ink2 = Color(0xFF9A9AA5)
+    var Ink2: Color by mutableStateOf(Color(0xFF9A9AA5))
         private set
-    @Volatile var Ink3 = Color(0xFF62626D)
+    var Ink3: Color by mutableStateOf(Color(0xFF62626D))
         private set
-    @Volatile var Ok = Color(0xFF3DDC84)
+    var Ok: Color by mutableStateOf(Color(0xFF3DDC84))
         private set
-    @Volatile var Warn = Color(0xFFFFB020)
+    var Warn: Color by mutableStateOf(Color(0xFFFFB020))
         private set
-    @Volatile var Danger = Color(0xFFFF4D4F)
+    var Danger: Color by mutableStateOf(Color(0xFFFF4D4F))
         private set
 
     /** 当前材料皮肤。仅 Settings 修改；所有 Glass* 组件读取它即时换色。 */
-    @Volatile var skin: String = "frost"
-    @Volatile var themeMode: String = "dark"
+    var skin: String by mutableStateOf("frost")
+        private set
+    var themeMode: String by mutableStateOf("dark")
+        private set
     /** 原网页 `--acc`：随当前使用模型在 700ms 内换色。 */
-    @Volatile var Accent: Color = Color(0xFFFF5A3C)
+    var Accent: Color by mutableStateOf(Color(0xFFFF5A3C))
         private set
 
-    fun setAccent(color: Color) {
+    fun updateAccent(color: Color) {
         Accent = color
     }
 
