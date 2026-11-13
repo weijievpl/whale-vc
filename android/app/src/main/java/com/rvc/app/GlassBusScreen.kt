@@ -290,7 +290,9 @@ fun GlassBusScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .glassMaterialCard()
-                .padding(vertical = 14.dp, horizontal = 14.dp),
+                // 网页 `.flow` 是 top16 / horizontal14 / bottom14；此前两侧
+                // 对称14会让第一排节点相对 Hero 少2dp 顶部呼吸。
+                .padding(start = 14.dp, top = 16.dp, end = 14.dp, bottom = 14.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
