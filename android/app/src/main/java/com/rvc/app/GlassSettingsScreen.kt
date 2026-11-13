@@ -100,7 +100,7 @@ fun GlassSettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .glassMaterialCard()
-                .padding(16.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
         ) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(

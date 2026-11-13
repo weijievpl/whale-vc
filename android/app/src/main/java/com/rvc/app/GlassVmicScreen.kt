@@ -132,7 +132,7 @@ fun GlassVmicScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .glassMaterialCard()
-                .padding(16.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {

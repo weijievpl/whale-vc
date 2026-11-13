@@ -106,7 +106,9 @@ fun GlassRackScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .glassMaterialCard()
-                .padding(16.dp),
+                // 网页 `.mh` 是 14px×16px，不是四边统一 16；缩短纵向可让
+                // 总开关卡回到原型紧凑高度，同时不压缩右侧 48dp 热区。
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
