@@ -575,7 +575,9 @@ fun FlowNode(icon: String, label: String, sub: String, active: Boolean) {
         ) {
             FlowGlyph(icon, nodeIconColor)
         }
-        Spacer(Modifier.height(4.dp))
+        // 网页 `.nd` 以 gap:7px 串联44px图标、13px标题和11px副值；4dp
+        // 会让流程节点标签贴得过近，削弱总线流程的呼吸感。
+        Spacer(Modifier.height(7.dp))
         Text(label, fontSize = 13.sp, color = GlassPalette.Ink)
         Text(sub, fontSize = 11.sp, color = GlassPalette.Ink3)
     }
