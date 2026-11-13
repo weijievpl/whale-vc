@@ -440,17 +440,22 @@ private fun GlassInfoRow(
     label: String, value: String, last: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp)
-            .let { if (onClick != null) it.clickable { onClick() } else it },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, fontSize = 13.sp, color = GlassPalette.Ink)
-        Spacer(Modifier.weight(1f))
-        Text(value, fontSize = 13.sp,
-            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-            color = GlassPalette.Ink2)
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                // 网页 `.kv` 是 14px 上下空间，设置设备卡之前只有 8dp，
+                // 三行信息挤在一起且没有网页的分隔节奏。
+                .padding(vertical = 14.dp)
+                .let { if (onClick != null) it.clickable { onClick() } else it },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, fontSize = 15.sp, color = GlassPalette.Ink)
+            Spacer(Modifier.weight(1f))
+            Text(value, fontSize = 13.sp,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                color = GlassPalette.Ink2)
+        }
+        if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.Line))
     }
 }
