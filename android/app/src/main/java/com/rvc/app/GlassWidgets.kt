@@ -211,7 +211,8 @@ fun Modifier.glassMaterialCard(
         "clay" -> shadow(10.dp, shape, ambientColor = GlassPalette.ClayShadow.copy(alpha = .72f), spotColor = GlassPalette.ClayShadow)
             .clip(shape)
             .background(GlassPalette.Surface)
-            .border(1.dp, GlassPalette.Line, shape)
+        // 网页 clay `.pn` 用双向柔影定义边界，明确 border=0；保留这条
+        // 通用描边会让所有暖棕卡都像工程面板，抵消了前面细化的软质层次。
         else -> clip(shape)
             .background(GlassPalette.Surface)
             .border(1.dp, GlassPalette.LineStrong, shape)
