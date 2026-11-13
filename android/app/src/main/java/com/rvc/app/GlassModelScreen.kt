@@ -380,8 +380,9 @@ fun GlassModelScreen(
                 // 整体压低，模型页显得比网页臃肿。
                 .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
         ) {
-            Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp)) {
-                Text("参数 · ${selRole?.name ?: "-"}", fontSize = 14.sp, color = GlassPalette.Ink)
+            Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("参数 · ${selRole?.name ?: "-"}", fontSize = 16.sp, color = GlassPalette.Ink,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight(600))
                 Spacer(Modifier.weight(1f))
                 if (dirty) {
                     Text("恢复预设", fontSize = 13.sp, color = GlassPalette.Aurora().c1,
@@ -396,7 +397,6 @@ fun GlassModelScreen(
                         })
                 }
             }
-            Spacer(Modifier.height(10.dp))
             GlassSlider("变调", "key", keyVal, -12f, 12f, 1f, showPlus = true, dec = 0) {
                 keyVal = it; vm.setDebugKey(it.toInt().toString())
             }
