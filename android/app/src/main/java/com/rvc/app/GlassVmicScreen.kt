@@ -115,7 +115,9 @@ fun GlassVmicScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .glassMaterialCard()
-                .padding(14.dp),
+                // 网页 `.tg` 是 h16/v14；对称14会使左右比同页 InfoCard
+                // 少2dp，标签云与其它声卡卡片边缘对不齐。
+                .padding(horizontal = 16.dp, vertical = 14.dp),
         ) {
             // 原型 `.tg` 是按内容自然换行；不用固定两列，宽屏与字体放大时都能
             // 保留 chip 自己的尺寸和左侧短标记。
