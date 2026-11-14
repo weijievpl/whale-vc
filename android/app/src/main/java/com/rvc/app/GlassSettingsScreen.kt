@@ -125,16 +125,9 @@ fun GlassSettingsScreen(
                 Spacer(Modifier.height(8.dp))
             } else Spacer(Modifier.height(14.dp))
             // 这是构成参考而非线性求和：块长与步进本身会重叠。
-            Row(
-                modifier = Modifier.fillMaxWidth().height(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                LatSeg(0.64f / 1.4f, GlassPalette.Ink, motionOff)
-                LatSeg(0.54f / 1.4f, GlassPalette.Ink3, motionOff)
-                LatSeg(((lastBlockMs / 1000f).coerceAtLeast(0.01f)) / 1.4f,
-                    GlassPalette.Aurora().c1, motionOff)
-            }
-            Text("构成参考：块长与步进重叠；总延迟还受推理与系统缓冲影响", fontSize = 11.sp, color = GlassPalette.Ink3)
+            LatencyTimeline(lastBlockMs = lastBlockMs, reduceMotion = motionOff)
+            Spacer(Modifier.height(8.dp))
+            Text("时间轴示意：步进叠在块长内，推理位于块末；总延迟还受系统缓冲影响", fontSize = 11.sp, color = GlassPalette.Ink3)
             // 网页是三条完整 kv 行，不是横向图例；窄屏也能稳定阅读。
             Spacer(Modifier.height(8.dp))
             LatencyInfoRow("块长", "0.64 s", GlassPalette.Ink)
@@ -432,6 +425,37 @@ private fun SkinPreview(id: String, modifier: Modifier = Modifier) {
             }
         }
         drawRoundRect(GlassPalette.cardBorder, cornerRadius = androidx.compose.ui.geometry.CornerRadius(10.dp.toPx()), style = Stroke(.8.dp.toPx()))
+    }
+}
+
+/** 块长与步进并非串联：用重叠时间轴避免三段首尾相加的误导。 */
+@Composable
+private fun LatencyTimeline(lastBlockMs: Long, reduceMotion: Boolean) {
+    val inferenceWeight = ((lastBlockMs / 1000f).coerceAtLeast(.01f) / 1.4f).coerceAtMost(.22f)
+    Box(Modifier.fillMaxWidth().height(18.dp)) {
+        // 块长是整段底轨。
+        Box(
+            Modifier.fillMaxWidth(.64f / 1.4f).height(8.dp)
+                .align(Alignment.TopStart)
+                .clip(RoundedCornerShape(4.dp))
+                .background(GlassPalette.Ink.copy(alpha = .74f)),
+        )
+        // 步进在块长内重叠开始，而不是接在块长尾部。
+        Box(
+            Modifier.fillMaxWidth(.54f / 1.4f).height(8.dp)
+                .align(Alignment.TopStart)
+                .offset(x = 26.dp, y = 5.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(GlassPalette.Ink2.copy(alpha = .86f)),
+        )
+        // 推理位于当前块末尾；未测量时保持淡色，不伪造耗时。
+        Box(
+            Modifier.fillMaxWidth(inferenceWeight).height(8.dp)
+                .align(Alignment.TopStart)
+                .offset(x = 170.dp, y = 10.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(GlassPalette.Primary.copy(alpha = if (lastBlockMs > 0) .92f else .30f)),
+        )
     }
 }
 

@@ -655,7 +655,7 @@ private fun HtmlRange(
                 cap = androidx.compose.ui.graphics.StrokeCap.Round)
         }
         // 保留30dp命中区，视觉 thumb 从22dp收敛到18dp，避免深色界面满屏白球。
-        val thumbRadius = 9.dp.toPx() * thumbScale
+        val thumbRadius = 11.dp.toPx() * thumbScale
         drawCircle(if (clay) GlassPalette.Surface else GlassPalette.sliderThumb(), radius = thumbRadius, center = Offset(thumbX, y))
         drawCircle(GlassPalette.LineStrong, radius = thumbRadius, center = Offset(thumbX, y),
             style = Stroke(0.7.dp.toPx()))

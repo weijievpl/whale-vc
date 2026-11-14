@@ -105,9 +105,13 @@ fun GlassVmicScreen(
         }
         } }
 
-        SectionLabel("选择要覆盖的录音源") {
-            Text("普通麦克风默认关闭，避免影响微信与录音机", fontSize = 12.sp, color = GlassPalette.Ink3)
-        }
+        SectionLabel("选择要覆盖的录音源") { }
+        Text(
+            "普通麦克风默认关闭，避免影响微信与录音机。",
+            fontSize = 12.sp,
+            color = GlassPalette.Ink2,
+            modifier = Modifier.padding(horizontal = 6.dp),
+        )
 
         // ===== 注入目标标签组（真实点击切换） =====
         Column(

@@ -292,13 +292,14 @@ object GlassPalette {
 
     /** Switch 轨道以二级表面为基底，避免深色里整块高饱和强调色。 */
     fun switchTrack(on: Boolean): Color = when {
-        !on -> SurfaceAlt
+        // 关闭态必须显式偏浅，不能再让深色拇指/暗轨道反过来像“已开启”。
+        !on -> if (themeMode == "light") Color(0xFFD9D9E0) else Color(0xFF3A3D46)
         skin == "clay" -> lerp(SurfaceAlt, displayAccent(), .56f)
         else -> lerp(SurfaceAlt, displayAccent(), if (themeMode == "light") .52f else .64f)
     }
 
     /** 深浅主题均可读的滑块拇指；避免深色下纯白大圆点。 */
-    fun sliderThumb(): Color = if (themeMode == "light") SurfaceAlt else Ink.copy(alpha = .88f)
+    fun sliderThumb(): Color = Color.White
 }
 
 /** 主题内可换 acc 色（跟随当前角色），默认胡桃橙。 */

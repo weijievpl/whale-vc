@@ -264,7 +264,7 @@ fun GlassSwitch(
                     // 网页 clay `.sw::after` 的关闭态为 s1，而开启态明确提亮为
                     // 白色：这是哑光开关“从内凹轨道抬起”的关键对比。此前两个
                     // 状态都用 Surface，导致开启时缺少原型的精致高光层次。
-                    .background(if (clay && !on) GlassPalette.Surface else GlassPalette.Ink.copy(alpha = .88f)),
+                    .background(Color.White.copy(alpha = if (enabled) 1f else .45f)),
             )
         }
     }
@@ -461,7 +461,7 @@ private fun RackHtmlRange(
         }
         drawLine(accent, Offset(0f, y), Offset(thumbX, y), trackWidth, cap = androidx.compose.ui.graphics.StrokeCap.Round)
         // 命中层仍为30dp，仅收紧可见 thumb，避免参数区显得像系统大控件。
-        val radius = 9.dp.toPx() * thumbScale
+        val radius = 11.dp.toPx() * thumbScale
         drawCircle(if (clay) GlassPalette.Surface else GlassPalette.sliderThumb(), radius, Offset(thumbX, y))
         drawCircle(GlassPalette.LineStrong, radius, Offset(thumbX, y), style = Stroke(.7.dp.toPx()))
     }
