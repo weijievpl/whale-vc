@@ -61,6 +61,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -270,24 +271,18 @@ fun GlassModelScreen(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .fillMaxWidth()
-                            .background(
-                                androidx.compose.ui.graphics.Brush.verticalGradient(
-                                    colors = listOf(
-                                        androidx.compose.ui.graphics.Color.Transparent,
-                                        GlassPalette.OverlayBlack80,
-                                    ),
-                                ),
-                            )
+.background(CoverScrim)
                             .padding(start = 18.dp, end = 18.dp, top = 56.dp, bottom = 16.dp),
                     ) {
-                        Text(r.name, fontSize = 24.sp, color = androidx.compose.ui.graphics.Color.White,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight(600))
+                        Text(r.name, fontSize = 24.sp, color = CoverTextPrimary,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight(600), maxLines = 2,
+                            overflow = TextOverflow.Ellipsis)
                         // “使用中”已由左上 badge 承担；底部只保留模型标识，避免
                         // 同一状态在一张卡里重复出现两次。
                         Text(
                             r.modelId.removePrefix("disk:").takeUnless { it.equals(r.name, ignoreCase = true) }
                                 ?: "已导入角色",
-                            fontSize = 13.sp, color = GlassPalette.glassInkSecondary(),
+                            fontSize = 13.sp, color = CoverTextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -383,7 +378,7 @@ fun GlassModelScreen(
                     ) else Modifier,
                 )
                 .graphicsLayer { scaleX = useScale; scaleY = useScale }
-                .then(if (GlassPalette.skin == "frost" && isAct) Modifier.glassSmall(RoundedCornerShape(16.dp), selected = true) else Modifier)
+                .then(if (GlassPalette.skin == "frost" && isAct) Modifier.glassSmall(RoundedCornerShape(16.dp), selected = false) else Modifier)
                 .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
                 .background(useBackground)
                 .border(1.dp, useBorder, RoundedCornerShape(GlassPalette.RBtn.dp))

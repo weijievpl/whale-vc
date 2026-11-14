@@ -142,7 +142,9 @@ fun GlassAppShell(
     val safeInsets = WindowInsets.safeDrawing
     val safeTop = with(density) { safeInsets.getTop(this).toDp() }
     val safeBottom = with(density) { safeInsets.getBottom(this).toDp() }
-    val pagePadding = PaddingValues(top = safeTop + 6.dp, bottom = GlassBottomNavGeometry.BarHeight + 28.dp + safeBottom)
+    // The page viewport ends exactly at the tab bar's top. Its own bottom padding is
+    // only reading clearance; content cannot render under tab labels.
+    val pagePadding = PaddingValues(top = safeTop + 6.dp, bottom = 28.dp)
     val skin by vm.glassSkin.collectAsState()
     val themeMode by vm.glassThemeMode.collectAsState()
     val reduceMotion by vm.glassReduceMotion.collectAsState()
@@ -261,7 +263,10 @@ fun GlassAppShell(
                 (enterFade + enterSlide) togetherWith (exitFade + exitSlide)
             },
             label = "glass-page",
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = GlassBottomNavGeometry.BarHeight + safeBottom + 8.dp)
+                .fadeBottomEdge(40.dp),
         ) { index ->
             // AnimatedContent 已经完整复刻网页 .page 的 250ms fade + 500ms 位移。
             // 各 screen 内的 GlassEntrance 才负责 `.page.on > *` 的 45ms 错峰；

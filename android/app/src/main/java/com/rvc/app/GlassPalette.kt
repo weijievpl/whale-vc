@@ -290,9 +290,13 @@ object GlassPalette {
     fun glassInkPrimary(): Color = if (themeMode == "light") Color(0xFF14161F) else Color(0xFFF1F2F5)
     fun glassInkSecondary(): Color = if (themeMode == "light") Color(0xC74A5068) else Color(0xFFC6CAD6)
 
-    /** 选择态只允许 14% 珊瑚填充和 50% 珊瑚描边。 */
-    fun selectedGlassFill(): Color = Primary.copy(alpha = .14f)
-    fun selectedGlassRim(): Color = Primary.copy(alpha = .50f)
+    /** V3 inset shade avoids hard-coded colors in drawing code. */
+    fun glassInsetShade(): Color = if (themeMode == "light") Color(0x0F20284A) else Color.White.copy(alpha = .035f)
+    fun glassInsetTopShade(): Color = Color(0x1420284A)
+
+    /** V3 selected glass is a clean white surface with a coral precision rim. */
+    fun selectedGlassFill(): Color = Color.White.copy(alpha = .55f)
+    fun selectedGlassRim(): Color = Primary
 
     fun switchTrack(on: Boolean): Color = when {
         // 关闭态必须显式偏浅，不能再让深色拇指/暗轨道反过来像“已开启”。

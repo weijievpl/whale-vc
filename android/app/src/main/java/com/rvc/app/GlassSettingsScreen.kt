@@ -117,8 +117,7 @@ fun GlassSettingsScreen(
                     fontWeight = androidx.compose.ui.text.font.FontWeight(600),
                 )
                 Spacer(Modifier.width(6.dp))
-                Text("秒", fontSize = 14.sp, color = GlassPalette.Ink3,
-                    modifier = Modifier.padding(bottom = 8.dp))
+                Text("秒", fontSize = 14.sp, color = GlassPalette.Ink3)
             }
             if (latencyMs == null) {
                 Text("未测量 · 延迟由块长、推理与系统缓冲共同决定", fontSize = 12.sp, color = GlassPalette.Ink3)
@@ -353,11 +352,10 @@ private fun RowScope.SkinCard(
                     spotColor = GlassPalette.ClayShadow.copy(alpha = .62f),
                 ) else Modifier,
             )
+            .then(if (GlassPalette.skin == "frost") Modifier.glassMaterialCard(cardShape, frostLevel = FrostLevel.Card) else Modifier)
             .clip(cardShape)
-            .background(cardBackground)
-            // 选中态只改变唯一 rim 的颜色，不再叠第二条 inset border；浅色
-            // 下两条亮线会合成厚白边，反而掩盖材质预览。
-            .border(1.dp, cardBorder, cardShape)
+            .background(if (GlassPalette.skin == "frost") Color.Transparent else cardBackground)
+            .then(if (on) Modifier.glassSelected(cardShape) else Modifier.border(1.dp, cardBorder, cardShape))
             .clickable(interactionSource = interaction, indication = null) {
                 onPick(id)
             }
@@ -431,31 +429,25 @@ private fun SkinPreview(id: String, modifier: Modifier = Modifier) {
 /** 块长与步进并非串联：用重叠时间轴避免三段首尾相加的误导。 */
 @Composable
 private fun LatencyTimeline(lastBlockMs: Long, reduceMotion: Boolean) {
-    val inferenceWeight = ((lastBlockMs / 1000f).coerceAtLeast(.01f) / 1.4f).coerceAtMost(.22f)
-    Box(Modifier.fillMaxWidth().height(18.dp)) {
-        // 块长是整段底轨。
-        Box(
-            Modifier.fillMaxWidth(.64f / 1.4f).height(8.dp)
-                .align(Alignment.TopStart)
-                .clip(RoundedCornerShape(4.dp))
-                .background(GlassPalette.Ink.copy(alpha = .74f)),
-        )
-        // 步进在块长内重叠开始，而不是接在块长尾部。
-        Box(
-            Modifier.fillMaxWidth(.54f / 1.4f).height(8.dp)
-                .align(Alignment.TopStart)
-                .offset(x = 26.dp, y = 5.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(GlassPalette.Ink2.copy(alpha = .86f)),
-        )
-        // 推理位于当前块末尾；未测量时保持淡色，不伪造耗时。
-        Box(
-            Modifier.fillMaxWidth(inferenceWeight).height(8.dp)
-                .align(Alignment.TopStart)
-                .offset(x = 170.dp, y = 10.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(GlassPalette.Primary.copy(alpha = if (lastBlockMs > 0) .92f else .30f)),
-        )
+    // Real units drive every position: 640ms block, 540ms hop overlaps from t=0,
+    // inference begins at the block end. No hard-coded dp offsets.
+    val blockMs = 640f
+    val hopMs = 540f
+    val inferenceMs = lastBlockMs.coerceAtLeast(0L).toFloat()
+    val totalMs = (blockMs + inferenceMs).coerceAtLeast(760f)
+    BoxWithConstraints(Modifier.fillMaxWidth().height(24.dp)) {
+        fun fraction(ms: Float) = (ms / totalMs).coerceIn(.04f, 1f)
+        val blockWidth = maxWidth * fraction(blockMs)
+        val hopWidth = maxWidth * fraction(hopMs)
+        val inferenceWidth = maxWidth * fraction(if (inferenceMs > 0f) inferenceMs else 40f)
+        val inferenceStart = maxWidth * fraction(blockMs)
+        Box(Modifier.width(blockWidth).height(7.dp).align(Alignment.TopStart)
+            .clip(RoundedCornerShape(4.dp)).background(GlassPalette.Ink.copy(alpha = .22f)))
+        Box(Modifier.width(hopWidth).height(7.dp).align(Alignment.TopStart)
+            .clip(RoundedCornerShape(4.dp)).background(GlassPalette.Ink2.copy(alpha = .34f)))
+        Box(Modifier.width(inferenceWidth).height(7.dp).align(Alignment.TopStart)
+            .offset(x = inferenceStart, y = 11.dp).clip(RoundedCornerShape(4.dp))
+            .background(GlassPalette.Primary.copy(alpha = if (inferenceMs > 0f) .58f else .22f)))
     }
 }
 

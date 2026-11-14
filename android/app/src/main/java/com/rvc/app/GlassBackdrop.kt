@@ -9,6 +9,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -35,43 +39,52 @@ fun Modifier.frostBackdrop(
     frostLevel: FrostLevel = FrostLevel.Card,
 ): Modifier {
     val light = GlassPalette.themeMode == "light"
-    val hero = frostLevel == FrostLevel.Hero
-    val control = frostLevel == FrostLevel.Control
-    // V2-safe glass: no coordinate state, no RenderEffect and no background redraw.
-    val fillTop = if (light) Color.White.copy(alpha = if (hero) .62f else if (control) .52f else .56f) else Color.White.copy(alpha = if (hero) .15f else .11f)
-    val fillBottom = if (light) Color.White.copy(alpha = if (hero) .44f else if (control) .35f else .40f) else Color.White.copy(alpha = if (hero) .07f else .045f)
-    val shadowTint = if (light) GlassPalette.Primary.copy(alpha = if (hero) .15f else .10f) else Color.Black.copy(alpha = .32f)
-    val elevation = when (frostLevel) { FrostLevel.Control -> 0.dp; FrostLevel.Card -> 8.dp; FrostLevel.Hero -> 10.dp }
+    // V3 layers: Hero / Card / Inset / Bar. Keep the API FrostLevel so callers remain
+    // geometry-only; no coordinate state, RenderEffect, or backdrop redraw is involved.
+    val level = when (frostLevel) {
+        FrostLevel.Hero -> GlassLevel.Hero
+        FrostLevel.Control -> GlassLevel.Inset
+        FrostLevel.Card -> GlassLevel.Card
+        FrostLevel.Bar -> GlassLevel.Bar
+    }
+    val fillTop = if (light) Color.White.copy(alpha = level.fillTop) else Color.White.copy(alpha = level.fillTop * .16f)
+    val fillBottom = if (light) Color.White.copy(alpha = level.fillBottom) else Color.White.copy(alpha = level.fillBottom * .16f)
+    val shadowTint = if (light) GlassPalette.Primary.copy(alpha = .10f) else Color.Black.copy(alpha = .32f)
+    val elevation = when (level) { GlassLevel.Hero -> 10.dp; GlassLevel.Card -> 8.dp; GlassLevel.Bar -> 8.dp; else -> 0.dp }
     return this
         .debugBounds("glass-card", BuildConfig.DEBUG)
         .then(if (elevation > 0.dp) Modifier.shadow(elevation, shape, ambientColor = shadowTint, spotColor = shadowTint) else Modifier)
         .clip(shape)
         .drawBehind {
-            // V2 items 3–6: translucent fill, diagonal sheen, deterministic noise, inner glow and two-tone rim.
-            drawRect(Brush.verticalGradient(listOf(fillTop, fillBottom)))
-            drawRect(Brush.linearGradient(listOf(Color.Transparent, Color.White.copy(alpha = if (light) .13f else .08f), Color.Transparent), Offset.Zero, Offset(size.width, size.height)))
-            val step = 12.dp.toPx()
-            var row = 0; var y = step / 2
-            while (y < size.height) { var x = if (row % 2 == 0) step / 2 else step
-                var col = 0
-                while (x < size.width) { if ((row * 17 + col * 11) % 23 == 0) drawCircle(Color.White.copy(alpha = if (light) .022f else .03f), .4.dp.toPx(), Offset(x,y)); x += step; col++ }
-                y += step; row++
+            val radius = level.radius.toPx()
+            if (level == GlassLevel.Inset) {
+                // Inset is deliberately dark and quiet: no white card, no plastic bevel.
+                drawRect(if (light) GlassPalette.glassInsetShade() else Color.White.copy(alpha = .035f))
+                drawRect(Brush.verticalGradient(listOf(GlassPalette.glassInsetTopShade(), Color.Transparent), endY = 7.dp.toPx()))
+                drawLine(Color.White.copy(alpha = if (light) .48f else .16f), Offset.Zero, Offset(size.width, 0f), 1.dp.toPx())
+            } else {
+                drawRect(Brush.verticalGradient(listOf(fillTop, fillBottom)))
+                // diagonal highlight, sparse deterministic noise, then directional (not uniform) edge light
+                drawRect(Brush.linearGradient(listOf(Color.Transparent, Color.White.copy(alpha = if (light) .12f else .07f), Color.Transparent), Offset.Zero, Offset(size.width, size.height)))
+                val step = 12.dp.toPx(); var row = 0; var y = step / 2
+                while (y < size.height) { var x = if (row % 2 == 0) step / 2 else step; var col = 0
+                    while (x < size.width) { if ((row * 17 + col * 11) % 23 == 0) drawCircle(Color.White.copy(alpha = if (light) .022f else .03f), .4.dp.toPx(), Offset(x, y)); x += step; col++ }; y += step; row++ }
+                drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = if (light) .16f else .08f), Color.Transparent), endY = 7.dp.toPx()), size = androidx.compose.ui.geometry.Size(size.width, 7.dp.toPx()))
+                drawRect(Brush.horizontalGradient(listOf(Color.White.copy(alpha = if (light) .10f else .06f), Color.Transparent), endX = 6.dp.toPx()), size = androidx.compose.ui.geometry.Size(6.dp.toPx(), size.height))
+                drawRoundRect(Brush.linearGradient(listOf(Color.White.copy(alpha = if (light) .88f else .30f), Color.Transparent, rimColor.copy(alpha = if (light) .34f else .14f)), Offset.Zero, Offset(size.width, size.height)), cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius), style = Stroke(1.25.dp.toPx()))
             }
-            val radius = when (frostLevel) { FrostLevel.Hero -> 28.dp.toPx(); FrostLevel.Control -> 16.dp.toPx(); FrostLevel.Card -> 22.dp.toPx() }
-            drawRoundRect(Color.White.copy(alpha = if (light) .09f else .055f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius), style = Stroke(7.dp.toPx()))
-            drawRoundRect(Brush.linearGradient(listOf(Color.White.copy(alpha = if (light) .88f else .30f), Color.Transparent, rimColor.copy(alpha = if (light) .34f else .14f)), Offset.Zero, Offset(size.width,size.height)), cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius), style = Stroke(1.25.dp.toPx()))
-            drawLine(Color.White.copy(alpha = if (light) .58f else .22f), Offset(14.dp.toPx(), .5.dp.toPx()), Offset(size.width - 14.dp.toPx(), .5.dp.toPx()), 1.dp.toPx())
         }
 }
 
-/** Frost 小块：统一经玻璃根节点绘制，不叠实色 Surface。 */
+/** V3 Inset / selected surface. Selection is white 55% + a precise coral 1.5dp rim. */
 @Composable
 fun Modifier.glassSmall(shape: Shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), selected: Boolean = false): Modifier =
     frostBackdrop(shape, frostLevel = FrostLevel.Control)
-        .drawBehind {
-            if (selected) drawRoundRect(GlassPalette.selectedGlassFill(), cornerRadius = androidx.compose.ui.geometry.CornerRadius(16.dp.toPx()))
-        }
-        .then(if (selected) Modifier.border(1.dp, GlassPalette.selectedGlassRim(), shape) else Modifier)
+        .then(if (selected) Modifier.glassSelected(shape) else Modifier)
+
+fun Modifier.glassSelected(shape: Shape): Modifier =
+    background(Color.White.copy(alpha = .55f), shape)
+        .border(1.5.dp, GlassPalette.Primary, shape)
 
 /** 固定珊瑚主操作面：不透明渐变、高光与轻染色外光，禁用态由调用方 alpha 处理。 */
 fun Modifier.primaryCoralSurface(shape: Shape): Modifier =
@@ -82,6 +95,27 @@ fun Modifier.primaryCoralSurface(shape: Shape): Modifier =
             drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = .22f), Color.Transparent), endY = size.height * .52f))
             drawLine(Color.White.copy(alpha = .45f), Offset(12.dp.toPx(), .5.dp.toPx()), Offset(size.width - 12.dp.toPx(), .5.dp.toPx()), 1.dp.toPx())
         }
+
+
+/** The page viewport fades out before the fixed bar; content never reaches tab labels. */
+fun Modifier.fadeBottomEdge(height: Dp = 40.dp): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            drawRect(
+                brush = Brush.verticalGradient(
+                    listOf(Color.Black, Color.Transparent),
+                    startY = (size.height - height.toPx()).coerceAtLeast(0f),
+                    endY = size.height,
+                ),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+
+/** Cover typography never inherits the ordinary light-theme ink. */
+val CoverTextPrimary: Color = Color.White
+val CoverTextSecondary: Color = Color.White.copy(alpha = .82f)
+val CoverScrim: Brush get() = Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .55f)))
 
 /** 底栏前景渐隐：不裁切滚动页，仅在导航上方建立可读性过渡。 */
 @Composable

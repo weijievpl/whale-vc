@@ -122,6 +122,7 @@ fun GlassVmicScreen(
                 // 少2dp，标签云与其它声卡卡片边缘对不齐。
                 .padding(horizontal = 16.dp, vertical = 14.dp),
         ) {
+            // This card deliberately has the same 16dp start/end inset as every InfoCard.
             // 原型 `.tg` 是按内容自然换行；不用固定两列，宽屏与字体放大时都能
             // 保留 chip 自己的尺寸和左侧短标记。
             FlowRow(
@@ -481,6 +482,7 @@ private fun TargetChip(
                 )
                 .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
                 // 原型 .tg button.on：主题色只轻铺底，同时保留轮廓与左侧短标记。
+                .then(if (on && GlassPalette.skin == "frost") Modifier.glassSelected(RoundedCornerShape(GlassPalette.RBtn.dp)) else Modifier)
                 .border(1.dp, chipBorder, RoundedCornerShape(GlassPalette.RBtn.dp))
                 .background(chipBackground)
                 .padding(horizontal = 14.dp, vertical = 9.dp),

@@ -96,6 +96,7 @@ fun AuroraBackground(running: Boolean, modifier: Modifier = Modifier) {
                 )
             }
             staticBlob(size.width * .14f, size.height * .14f, size.width * .88f, GlassPalette.Aurora().c1.copy(alpha = .52f))
+            staticBlob(size.width * .58f, size.height * .54f, size.width * .54f, GlassPalette.Primary.copy(alpha = .30f))
             staticBlob(size.width * .88f, size.height * .43f, size.width * .84f, GlassPalette.Aurora().c2.copy(alpha = .43f))
             staticBlob(size.width * .22f, size.height * .74f, size.width * .92f, GlassPalette.Aurora().c3.copy(alpha = .39f))
             staticBlob(size.width * .86f, size.height * .92f, size.width * .70f, GlassPalette.Aurora().c1.copy(alpha = .30f))
@@ -129,6 +130,7 @@ fun AuroraBackground(running: Boolean, modifier: Modifier = Modifier) {
         // 卡片要能读，极光只做氛围而不是一层高饱和底图；运行中仍通过周期
         // 由 17/22/19 秒收敛至 9 秒来表达真实引擎状态。
         blob(s.width * .14f, s.height * .14f, s.width * .88f, GlassPalette.Aurora().c1.copy(alpha = .52f), w1)
+        blob(s.width * .58f, s.height * .54f, s.width * .54f, GlassPalette.Primary.copy(alpha = .30f), w3)
         blob(s.width * .88f, s.height * .43f, s.width * .84f, GlassPalette.Aurora().c2.copy(alpha = .43f), w2)
         blob(s.width * .22f, s.height * .74f, s.width * .92f, GlassPalette.Aurora().c3.copy(alpha = .39f), w3)
         blob(s.width * .86f, s.height * .92f, s.width * .70f, GlassPalette.Aurora().c1.copy(alpha = .30f), w2)
@@ -188,13 +190,11 @@ fun FrostGrain(modifier: Modifier = Modifier) {
 }
 
 /** Frost 表面按信息层级而非“所有东西都玻璃化”区分。 */
-enum class FrostLevel {
-    /** 普通按钮、chip、分段控件：只做轻表面区分，不制造外发灰弧。 */
-    Control,
-    /** 参数分组与信息卡：保留单 rim 和很轻的分离阴影。 */
-    Card,
-    /** Hero / 模型展示：由具体页面提供状态光，不在通用组件叠第二层阴影。 */
-    Hero,
+enum class FrostLevel { Control, Card, Hero, Bar }
+
+/** V3 surface hierarchy. Geometry is shared; material only changes rendering tokens. */
+enum class GlassLevel(val radius: androidx.compose.ui.unit.Dp, val fillTop: Float, val fillBottom: Float) {
+    Hero(28.dp, .66f, .46f), Card(22.dp, .56f, .38f), Inset(14.dp, 0f, 0f), Bar(28.dp, .88f, .82f),
 }
 
 /**
@@ -226,7 +226,7 @@ fun Modifier.glassMaterialCard(
 fun Modifier.glassTabsMaterial(): Modifier {
     val shape = RoundedCornerShape(GlassBottomNavGeometry.ContainerRadius)
     return when (GlassPalette.skin) {
-        "frost" -> Modifier.frostBackdrop(shape, frostLevel = FrostLevel.Card)
+        "frost" -> Modifier.frostBackdrop(shape, frostLevel = FrostLevel.Bar)
         "clay" -> shadow(8.dp, shape, ambientColor = GlassPalette.ClayShadow.copy(alpha = .55f), spotColor = GlassPalette.ClayShadow)
             .clip(shape).background(GlassPalette.Bg)
         else -> clip(shape).background(GlassPalette.Bg.copy(alpha = .94f)).border(.5.dp, GlassPalette.Line, shape)
