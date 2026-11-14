@@ -88,8 +88,8 @@ fun GlassVmicScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(contentPadding)
             .verticalScroll(rememberScrollState())
+            .padding(contentPadding)
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -232,7 +232,7 @@ fun GlassVmicScreen(
                 val stepBorderColor by animateColorAsState(
                     targetValue = when {
                         done -> GlassPalette.Ok
-                        runningStage -> GlassPalette.Aurora().c1
+                        runningStage -> GlassPalette.Primary
                         else -> GlassPalette.LineStrong
                     },
                     animationSpec = if (reduceMotion) snap() else tween(300),
@@ -357,7 +357,7 @@ private fun SelfTestSpinner(modifier: Modifier = Modifier) {
     if (motionOff) {
         androidx.compose.foundation.Canvas(modifier.width(18.dp).height(18.dp)) {
             drawArc(
-                color = GlassPalette.Aurora().c1,
+                color = GlassPalette.Primary,
                 startAngle = -80f,
                 sweepAngle = 285f,
                 useCenter = false,
@@ -380,7 +380,7 @@ private fun SelfTestSpinner(modifier: Modifier = Modifier) {
         modifier.width(18.dp).height(18.dp).graphicsLayer { rotationZ = angle },
     ) {
         drawArc(
-            color = GlassPalette.Aurora().c1,
+            color = GlassPalette.Primary,
             startAngle = -80f,
             sweepAngle = 285f,
             useCenter = false,
@@ -423,7 +423,7 @@ private fun TargetChip(
         VirtualMicEngine.Target.VOICE_PERFORMANCE -> "演出录音"
     }
     val chipBorder by animateColorAsState(
-        targetValue = if (on) GlassPalette.Aurora().c1.copy(alpha = .55f) else GlassPalette.LineStrong,
+        targetValue = if (on) GlassPalette.selectedGlassRim() else GlassPalette.LineStrong,
         animationSpec = if (reduceMotion) snap() else tween(300),
         label = "target-chip-border-${t.name}",
     )
@@ -431,7 +431,7 @@ private fun TargetChip(
         targetValue = when {
             clay && on -> GlassPalette.SurfaceAlt
             clay -> GlassPalette.Surface
-            on -> GlassPalette.Aurora().c1.copy(alpha = .11f)
+            on -> GlassPalette.selectedGlassFill()
             else -> Color.Transparent
         },
         animationSpec = if (reduceMotion) snap() else tween(300),
@@ -489,7 +489,7 @@ private fun TargetChip(
             Box(
                 Modifier.width(markerWidth).height(8.dp)
                     .clip(RoundedCornerShape(4.dp))
-                    .background(GlassPalette.Aurora().c1),
+                    .background(GlassPalette.Primary),
             )
             Spacer(Modifier.width(markerGap))
             // 网页 `.tg button` 是14px；触控热区已与视觉 pill 分离后，文字

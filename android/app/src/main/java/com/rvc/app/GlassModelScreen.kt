@@ -140,8 +140,8 @@ fun GlassModelScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(contentPadding)
             .verticalScroll(rememberScrollState())
+            .padding(contentPadding)
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -251,7 +251,7 @@ fun GlassModelScreen(
                         // 网页 `.bd` 会随 `--acc` 在模型切换后平滑变色，不能
                         // 在 Shell 的 700ms 强调色过渡期间硬切颜色。
                         val badgeColor by animateColorAsState(
-                            targetValue = GlassPalette.Aurora().c1,
+                            targetValue = GlassPalette.Primary,
                             animationSpec = if (reduceMotion) snap() else tween(300),
                             label = "model-active-badge-${r.modelId}",
                         )
@@ -287,7 +287,7 @@ fun GlassModelScreen(
                         Text(
                             r.modelId.removePrefix("disk:").takeUnless { it.equals(r.name, ignoreCase = true) }
                                 ?: "已导入角色",
-                            fontSize = 13.sp, color = GlassPalette.White72,
+                            fontSize = 13.sp, color = GlassPalette.glassInkSecondary(),
                         )
                     }
                 }
@@ -303,7 +303,7 @@ fun GlassModelScreen(
             roles.forEachIndexed { i, _ ->
                 // HTML `.dots i` 同时过渡宽度和背景；模型切换后的强调色不能硬跳。
                 val dotColor by animateColorAsState(
-                    targetValue = if (i == selIdx) GlassPalette.Aurora().c1 else GlassPalette.LineStrong,
+                    targetValue = if (i == selIdx) GlassPalette.Primary else GlassPalette.LineStrong,
                     animationSpec = if (reduceMotion) snap() else tween(300),
                     label = "model-dot-color-$i",
                 )
@@ -379,10 +379,11 @@ fun GlassModelScreen(
                         RoundedCornerShape(GlassPalette.RBtn.dp),
                         ambientColor = GlassPalette.ClayShadow.copy(alpha = .44f),
                         spotColor = if (isAct) GlassPalette.ClayShadow
-                        else GlassPalette.Aurora().c1.copy(alpha = .42f),
+                        else GlassPalette.Primary.copy(alpha = .42f),
                     ) else Modifier,
                 )
                 .graphicsLayer { scaleX = useScale; scaleY = useScale }
+                .then(if (GlassPalette.skin == "frost" && isAct) Modifier.glassSmall(RoundedCornerShape(16.dp), selected = true) else Modifier)
                 .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
                 .background(useBackground)
                 .border(1.dp, useBorder, RoundedCornerShape(GlassPalette.RBtn.dp))
@@ -422,7 +423,7 @@ fun GlassModelScreen(
                     label = "model-reset-alpha",
                 )
                 if (dirty) {
-                    Text("恢复预设", fontSize = 13.sp, color = GlassPalette.Aurora().c1,
+                    Text("恢复预设", fontSize = 13.sp, color = GlassPalette.Primary,
                         modifier = Modifier
                             .graphicsLayer {
                                 alpha = resetAlpha
@@ -506,8 +507,9 @@ fun GlassModelScreen(
                     ) else Modifier,
                 )
                 .graphicsLayer { scaleX = profileScale; scaleY = profileScale }
+                .then(if (GlassPalette.skin == "frost") Modifier.glassSmall(RoundedCornerShape(16.dp), selected = false) else Modifier)
                 .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
-                .background(profileBackground)
+                .background(profileBackground.copy(alpha = if (GlassPalette.skin == "frost") .16f else profileBackground.alpha))
                 .border(1.dp, profileBorder, RoundedCornerShape(GlassPalette.RBtn.dp))
                 .clickable(interactionSource = profileInteraction, indication = null, enabled = selRole != null) {
                     showProfile = true
@@ -561,7 +563,7 @@ private fun GlassSlider(
     // 网页 `.sl output` 在拖动时以 .2s 切到 accent；真实参数更新很频繁，
     // 不能让等宽数字的色彩硬跳。
     val valueColor by animateColorAsState(
-        targetValue = if (drag > 0f) GlassPalette.Aurora().c1 else GlassPalette.Ink2,
+        targetValue = if (drag > 0f) GlassPalette.Primary else GlassPalette.Ink2,
         animationSpec = if (reduceMotion) snap() else tween(200),
         label = "model-slider-value-$sub",
     )
@@ -604,7 +606,7 @@ private fun HtmlRange(
 ) {
     var widthPx by remember { mutableIntStateOf(0) }
     var dragging by remember { mutableStateOf(false) }
-    val accent = GlassPalette.Aurora().c1
+    val accent = GlassPalette.Primary
     val clay = GlassPalette.skin == "clay"
     // 网页 range thumb 在按住时从 22px 放大到 1.25 倍；缩放只影响绘制，
     // 轨道坐标和真实参数映射保持不变。
@@ -761,7 +763,7 @@ private fun ModelCardArt(role: RoleInfo, active: Boolean, avatarRevision: Long) 
             modifier = Modifier.fillMaxSize(),
         )
     } else {
-        val color = if (active) GlassPalette.Aurora().c1 else GlassPalette.Aurora().c2
+        val color = if (active) GlassPalette.Primary else GlassPalette.Aurora().c2
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,

@@ -91,8 +91,8 @@ fun GlassRackScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(contentPadding)
             .verticalScroll(rememberScrollState())
+            .padding(contentPadding)
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -283,11 +283,11 @@ private fun GlassPill(label: String, on: Boolean) {
         targetValue = when {
             clay && on -> androidx.compose.ui.graphics.lerp(
                 GlassPalette.Surface,
-                GlassPalette.Aurora().c1,
+                GlassPalette.Primary,
                 .13f,
             )
             clay -> GlassPalette.Surface
-            on -> GlassPalette.Aurora().c1.copy(alpha = .17f)
+            on -> GlassPalette.Primary.copy(alpha = .17f)
             else -> GlassPalette.SurfaceAlt
         },
         animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(350),
@@ -378,7 +378,7 @@ private fun RackSlider(
     // 原型 `.sl output` 拖动时以 .2s 进入强调色；机架参数写入真实 Flow
     // 的频率较高，用颜色过渡可以避免读数随每次采样突跳。
     val valueColor by animateColorAsState(
-        targetValue = if (dragging) GlassPalette.Aurora().c1 else GlassPalette.Ink2,
+        targetValue = if (dragging) GlassPalette.Primary else GlassPalette.Ink2,
         animationSpec = if (reduceMotion) snap() else tween(200),
         label = "rack-slider-value-$label",
     )
@@ -448,7 +448,7 @@ private fun RackHtmlRange(
         val pct = ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start)).coerceIn(0f, 1f)
         val y = size.height / 2f
         val thumbX = size.width * pct
-        val accent = GlassPalette.Aurora().c1
+        val accent = GlassPalette.Primary
         val trackWidth = if (clay) 8.dp.toPx() else 4.dp.toPx()
         if (clay) {
             drawLine(GlassPalette.SurfaceAlt, Offset(0f, y), Offset(size.width, y), trackWidth, cap = androidx.compose.ui.graphics.StrokeCap.Round)

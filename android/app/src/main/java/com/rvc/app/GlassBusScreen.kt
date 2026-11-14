@@ -101,8 +101,8 @@ fun GlassBusScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(contentPadding)
             .verticalScroll(rememberScrollState())
+            .padding(contentPadding)
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -277,8 +277,7 @@ fun GlassBusScreen(
                         ) else Modifier,
                     )
                     .graphicsLayer { scaleX = goScale; scaleY = goScale }
-                    .clip(RoundedCornerShape(GlassPalette.RHero.dp))
-                    .background(goBackground)
+                    .then(if (!clay) Modifier.primaryCoralSurface(RoundedCornerShape(GlassPalette.RHero.dp)) else Modifier.clip(RoundedCornerShape(GlassPalette.RHero.dp)).background(goBackground))
                     .clickable(interactionSource = goInteraction, indication = null) {
                         scope.launch(Dispatchers.Main) { vm.setHalActive(!running) }
                     },

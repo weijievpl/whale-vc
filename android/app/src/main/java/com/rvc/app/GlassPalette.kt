@@ -286,6 +286,14 @@ object GlassPalette {
     fun selectionRim(): Color = displayAccent().copy(alpha = if (themeMode == "light") .48f else .58f)
 
     /** Switch 轨道以二级表面为基底，避免深色里整块高饱和强调色。 */
+    /** 玻璃卡内的文字层级：浅色满足彩色背景上的可读对比，深色保持柔和亮度。 */
+    fun glassInkPrimary(): Color = if (themeMode == "light") Color(0xFF14161F) else Color(0xFFF1F2F5)
+    fun glassInkSecondary(): Color = if (themeMode == "light") Color(0xC74A5068) else Color(0xFFC6CAD6)
+
+    /** 选择态只允许 14% 珊瑚填充和 50% 珊瑚描边。 */
+    fun selectedGlassFill(): Color = Primary.copy(alpha = .14f)
+    fun selectedGlassRim(): Color = Primary.copy(alpha = .50f)
+
     fun switchTrack(on: Boolean): Color = when {
         // 关闭态必须显式偏浅，不能再让深色拇指/暗轨道反过来像“已开启”。
         !on -> if (themeMode == "light") Color(0xFFD9D9E0) else Color(0xFF3A3D46)

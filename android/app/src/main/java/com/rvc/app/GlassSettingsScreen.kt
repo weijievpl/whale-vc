@@ -81,8 +81,8 @@ fun GlassSettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(contentPadding)
             .verticalScroll(rememberScrollState())
+            .padding(contentPadding)
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -132,7 +132,7 @@ fun GlassSettingsScreen(
             Spacer(Modifier.height(8.dp))
             LatencyInfoRow("块长", "0.64 s", GlassPalette.Ink)
             LatencyInfoRow("步进", "0.54 s", GlassPalette.Ink3)
-            LatencyInfoRow("推理", if (lastBlockMs > 0) "${lastBlockMs} ms" else "—", GlassPalette.Aurora().c1, last = true)
+            LatencyInfoRow("推理", if (lastBlockMs > 0) "${lastBlockMs} ms" else "—", GlassPalette.Primary, last = true)
         }
         } }
 
@@ -228,7 +228,7 @@ private fun HtmlSegmentedTheme(
                 ) else Modifier,
             )
             .clip(outerShape)
-            .background(GlassPalette.SurfaceAlt)
+            .then(if (GlassPalette.skin == "frost") Modifier.glassSmall(outerShape) else Modifier.background(GlassPalette.SurfaceAlt))
             .height(44.dp)
             .padding(4.dp),
     ) {
@@ -257,8 +257,8 @@ private fun HtmlSegmentedTheme(
                     ) else if (GlassPalette.skin == "frost") Modifier else Modifier.shadow(2.dp, thumbShape),
                 )
                 .clip(thumbShape)
-                .background(GlassPalette.selectionSurface())
-                .border(1.dp, GlassPalette.selectionRim(), thumbShape),
+                .then(if (GlassPalette.skin == "frost") Modifier.glassSmall(thumbShape, selected = true) else Modifier.background(GlassPalette.selectedGlassFill()))
+                .border(1.dp, GlassPalette.selectedGlassRim(), thumbShape),
         )
         Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
             labels.forEachIndexed { index, label ->
@@ -335,7 +335,7 @@ private fun RowScope.SkinCard(
     )
     val cardBorder by animateColorAsState(
         // 统一 1dp rim：选中用半透明强调色，而非突兀的实色粗橙框。
-        targetValue = if (on) GlassPalette.selectionRim() else GlassPalette.LineStrong,
+        targetValue = if (on) GlassPalette.selectedGlassRim() else GlassPalette.LineStrong,
         animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(300),
         label = "skin-card-border-$id",
     )
@@ -383,7 +383,7 @@ private fun SkinPreview(id: String, modifier: Modifier = Modifier) {
                 drawRect(GlassPalette.SurfaceAlt)
                 drawCircle(
                     brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                        listOf(GlassPalette.Aurora().c1.copy(alpha = .92f), Color.Transparent),
+                        listOf(GlassPalette.Primary.copy(alpha = .92f), Color.Transparent),
                         center = Offset(size.width * .20f, size.height * .30f), radius = size.width * .62f,
                     ),
                     radius = size.width * .62f, center = Offset(size.width * .20f, size.height * .30f),
