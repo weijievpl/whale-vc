@@ -135,7 +135,7 @@ object VirtualMic {
                 inProc && trackCount < 0 -> "已注册（注入轨数待 helper 回报）$sysNote"
                 inProc -> "已注册 $trackCount 条注入轨$sysNote"
                 err != null -> "注册失败：$err"
-                else -> "未开启（在下方开关启用）"
+                else -> "未开启（请在上方开关启用）"
             },
         )
     }

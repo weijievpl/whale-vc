@@ -70,6 +70,11 @@ object GlassPalette {
         private set
     var Danger: Color by mutableStateOf(Color(0xFFFF4D4F))
         private set
+    /** 全 App 唯一主色：主按钮不再随着模型强调色各自变成不同橙色。 */
+    var Primary: Color by mutableStateOf(Color(0xFFEC6A4A))
+        private set
+    var Info: Color by mutableStateOf(Color(0xFF5B7CF0))
+        private set
 
     /** 当前材料皮肤。仅 Settings 修改；所有 Glass* 组件读取它即时换色。 */
     var skin: String by mutableStateOf("frost")
@@ -108,7 +113,7 @@ object GlassPalette {
             themeMode = mode
             val light = mode == "light"
             if (light) {
-                Bg = Color(0xFFF5F5F7)
+                Bg = Color(0xFFF6F5F8)
                 Surface = Color.White
                 SurfaceAlt = Color(0xFFEFEFF2)
                 Line = Color(0x12000000)
@@ -119,6 +124,7 @@ object GlassPalette {
                 Ok = Color(0xFF16A34A)
                 Warn = Color(0xFFE69A00)
                 Danger = Color(0xFFDC2626)
+                Primary = Color(0xFFEC6A4A); Info = Color(0xFF5B7CF0)
             } else {
                 // 深色不是纯黑叠纯白：使用带极轻蓝灰的三级中性色，让实时
                 // 音频控制台的卡片、控件槽与页面底能够自然分层。
@@ -133,6 +139,7 @@ object GlassPalette {
                 Ok = Color(0xFF3DDC84)
                 Warn = Color(0xFFFFB020)
                 Danger = Color(0xFFFF4D4F)
+                Primary = Color(0xFFEC6A4A); Info = Color(0xFF5B7CF0)
             }
             // 哑光软质不应只是“工程灰换个名字”：采用低饱和陶土/可可色阶，
             // 同时把边线、文字、轨道全部移到同一暖色系，和 frost 明确区分。
@@ -142,11 +149,13 @@ object GlassPalette {
                     Line = Color(0x292E1B12); LineStrong = Color(0x423D271C)
                     Ink = Color(0xFF34241E); Ink2 = Color(0xFF765D50); Ink3 = Color(0xFFAC9182)
                     Ok = Color(0xFF3C8D63); Warn = Color(0xFFC48135); Danger = Color(0xFFC25045)
+                    Primary = Color(0xFFC96749); Info = Color(0xFF6279AF)
                 } else {
                     Bg = Color(0xFF201713); Surface = Color(0xFF2B201B); SurfaceAlt = Color(0xFF17100E)
                     Line = Color(0x12FFE9DB); LineStrong = Color(0x24FFE9DB)
                     Ink = Color(0xFFF5E7DE); Ink2 = Color(0xFFC5AAA0); Ink3 = Color(0xFF785D54)
                     Ok = Color(0xFF72C494); Warn = Color(0xFFE4A85D); Danger = Color(0xFFFF8879)
+                    Primary = Color(0xFFD98655); Info = Color(0xFF8CA4D4)
                 }
             }
         }

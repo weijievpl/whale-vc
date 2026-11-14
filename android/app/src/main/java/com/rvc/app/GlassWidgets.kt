@@ -688,8 +688,9 @@ fun FlowConnector(active: Boolean, delayMillis: Int = 0, modifier: Modifier = Mo
         ),
         label = "flow-position",
     )?.value ?: 0f
-    Canvas(modifier.height(44.dp)) {
-        val y = size.height / 2f
+    Canvas(modifier.height(75.dp)) {
+        // 节点 = 44 图标 + 7 间隔 + 标题/副值；连线固定经过图标中心(22dp)，不随文字落到底部。
+        val y = 22.dp.toPx()
         drawLine(lineColor, Offset(0f, y), Offset(size.width, y), 2f)
         if (active) {
             val x = position * (size.width + 36f) - 18f

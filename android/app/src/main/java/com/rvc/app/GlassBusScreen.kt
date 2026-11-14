@@ -328,7 +328,7 @@ fun GlassBusScreen(
                     active = voiceActive,
                 )
                 FlowConnector(injectActive, delayMillis = 400, modifier = Modifier.weight(1f).padding(horizontal = 4.dp))
-                FlowNode("speaker", "注入", "×${injectTargets.size}", active = injectActive)
+                FlowNode("speaker", "注入", "×${injectTargets.size} 类", active = injectActive)
             }
         } }
 

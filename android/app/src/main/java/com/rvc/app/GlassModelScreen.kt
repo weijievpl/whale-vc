@@ -348,7 +348,7 @@ fun GlassModelScreen(
             targetValue = if (isAct) {
                 if (clay && usePressed) GlassPalette.SurfaceAlt else GlassPalette.Surface
             }
-            else GlassPalette.Aurora().c1,
+            else GlassPalette.Primary,
             animationSpec = if (reduceMotion) snap() else tween(300),
             label = "model-use-background",
         )

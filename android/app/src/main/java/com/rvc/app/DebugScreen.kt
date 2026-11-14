@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -36,6 +37,11 @@ fun DebugScreen(
     onClose: () -> Unit,
     vm: RvcViewModel = viewModel(),
 ) {
+    var showGallery by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    if (showGallery) {
+        GlassUiGallery(onClose = { showGallery = false })
+        return
+    }
     val latencyMs by vm.latencyMs.collectAsState()
     val logLines by vm.logLines.collectAsState()
 
@@ -79,6 +85,9 @@ fun DebugScreen(
 
             // ---- 动作按钮 ----
             item(key = "action-title") { SmallTitle(text = "测试") }
+            item(key = "ui-gallery") {
+                TextButton(text = "UI Gallery（六种材质/主题）", onClick = { showGallery = true })
+            }
 
             item(key = "action-row1") {
                 Row(modifier = Modifier.fillMaxWidth()) {
