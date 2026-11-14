@@ -113,7 +113,7 @@ fun GlassBusScreen(
             val voiceActive = captureActive
             val injectActive = voiceActive && injectRunning && injectTargets.isNotEmpty()
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 16.dp, start = 2.dp, end = 2.dp, bottom = 2.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, start = 2.dp, end = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("总线", fontSize = GlassPalette.Compact.PageTitle.sp, color = GlassPalette.Ink,

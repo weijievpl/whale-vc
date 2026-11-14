@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -95,7 +96,7 @@ fun GlassRackScreen(
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        GlassEntrance(0) { Row(modifier = Modifier.fillMaxWidth().padding(top = 16.dp, start = 2.dp, end = 2.dp, bottom = 2.dp)) {
+        GlassEntrance(0) { Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp, start = 2.dp, end = 2.dp, bottom = 2.dp)) {
             Text("机架", fontSize = GlassPalette.Compact.PageTitle.sp, color = GlassPalette.Ink,
                 fontWeight = androidx.compose.ui.text.font.FontWeight(600))
         } }
@@ -120,15 +121,16 @@ fun GlassRackScreen(
         } }
 
         // ===== pills 链路 =====
-        GlassEntrance(2) { androidx.compose.foundation.layout.FlowRow(
+        GlassEntrance(2) { Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .glassMaterialCard()
                 // 网页 `.pills` 是 h16/v14；此前 12×12 使整条效果链贴边且
                 // 比总开关/模块容器更紧，破坏连续机架的统一留白。
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             GlassPill("输入", true)
             ChainArrow()

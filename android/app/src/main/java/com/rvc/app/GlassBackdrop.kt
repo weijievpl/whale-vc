@@ -8,6 +8,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
@@ -100,15 +101,13 @@ fun Modifier.frostBackdrop(
     val backdrop = LocalGlassBackdrop.current
     var origin = remember { Offset.Zero }
     return onGloballyPositioned { origin = it.positionInRoot() }
+        .clip(shape)
         .drawBehind {
             val outline = shape.createOutline(size, layoutDirection, this)
             val path = Path().apply { addOutline(outline) }
             clipPath(path) {
-                if (backdrop?.supported == true) {
-                    translate(-origin.x, -origin.y) { drawLayer(backdrop.blurred) }
-                } else {
-                    drawRect(GlassPalette.Surface.copy(alpha = .72f))
-                }
+                // 不绘制共享 RenderEffect 裁片：部分设备会把它扩展到内容 padding，
+                // 导致磨砂卡内部出现没有圆角的直角矩形色块。
                 // 两个主题都必须有独立的表面层：深色用烟熏底维持对比，浅色用
                 // 白雾收敛极光和文字。此前浅色完全透明，背景色球会穿透成杂乱白块。
                 val surface = when (frostLevel) {

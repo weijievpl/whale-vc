@@ -38,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
@@ -70,6 +71,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.distinctUntilChanged
 import top.yukonga.miuix.kmp.basic.Text
 
 /**
@@ -107,6 +109,15 @@ fun GlassModelScreen(
         }
     }
 
+    // 手势滑动仅改变预览中心卡；currentRoleId 仍只由“使用”按钮写入。
+    LaunchedEffect(listState, roles.size) {
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            val center = (layout.viewportStartOffset + layout.viewportEndOffset) / 2
+            layout.visibleItemsInfo.minByOrNull { kotlin.math.abs((it.offset + it.size / 2) - center) }?.index
+        }.distinctUntilChanged().collect { index -> if (index != null) selIdx = index }
+    }
+
     // 参数滑块（真实值）
     var keyVal by remember { mutableFloatStateOf(vm.paramsKey().toFloat()) }
     var rmsVal by remember { mutableFloatStateOf(vm.paramsRms()) }
@@ -136,7 +147,7 @@ fun GlassModelScreen(
     ) {
         GlassEntrance(0) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 16.dp, start = 2.dp, end = 2.dp, bottom = 2.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, start = 2.dp, end = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("模型", fontSize = GlassPalette.Compact.PageTitle.sp, color = GlassPalette.Ink,
@@ -157,15 +168,15 @@ fun GlassModelScreen(
         // 先按 78% 计算宽度，再按 max-height 反推最大 264dp 宽，始终保留 4:5。
         // `.car` 自身还有 4px/10px 上下内边距；留出 344dp 才不会裁掉
         // 330dp 卡片的阴影、缩放相邻项与底部遮罩。
-        GlassEntrance(1) { BoxWithConstraints(Modifier.fillMaxWidth().height(324.dp)) {
+        GlassEntrance(1) { BoxWithConstraints(Modifier.fillMaxWidth().height(204.dp)) {
             val baseCardWidth = maxWidth * 0.78f
-            val cardWidth = minOf(baseCardWidth, 248.dp)
+            val cardWidth = minOf(baseCardWidth, 152.dp)
             val cardHeight = cardWidth * 1.25f
             LazyRow(
                 state = listState,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    horizontal = (maxWidth - cardWidth) / 2,
+                    horizontal = 8.dp,
                 ),
                 modifier = Modifier.fillMaxSize(),
             ) {

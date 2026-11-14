@@ -86,7 +86,7 @@ fun GlassSettingsScreen(
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        GlassEntrance(0) { Row(modifier = Modifier.fillMaxWidth().padding(top = 16.dp, start = 2.dp, end = 2.dp, bottom = 2.dp)) {
+        GlassEntrance(0) { Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp, start = 2.dp, end = 2.dp, bottom = 2.dp)) {
             Text("设置", fontSize = GlassPalette.Compact.PageTitle.sp, color = GlassPalette.Ink,
                 fontWeight = androidx.compose.ui.text.font.FontWeight(600))
         } }
@@ -196,7 +196,7 @@ fun GlassSettingsScreen(
                 // 垂直节奏，不应再叠一层 8dp 容器留白。
                 .padding(horizontal = 16.dp),
         ) {
-            GlassInfoRow("SoC", soc ?: RoleManager.effectiveSoc() ?: "未知")
+            GlassInfoRow("SoC", (soc ?: RoleManager.effectiveSoc() ?: "未知").let { if (it.equals("sm8750", true)) "骁龙 8 Elite（sm8750）" else it })
             GlassInfoRow("Root", rootType)
             GlassInfoRow(
                 "版本", vm.core.appVersionName(), last = true,
@@ -267,7 +267,7 @@ private fun HtmlSegmentedTheme(
                 .background(GlassPalette.selectionSurface())
                 .border(1.dp, GlassPalette.selectionRim(), thumbShape),
         )
-        Row(Modifier.fillMaxWidth().height(36.dp)) {
+        Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
             labels.forEachIndexed { index, label ->
                 val active = index == selected
                 // 网页 `.seg button` 以 .3s 变色；滑块已经在移动，文字若硬切会
