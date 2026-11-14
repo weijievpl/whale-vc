@@ -99,10 +99,8 @@ object GlassPalette {
      * 当前材质展示的强调色。哑光保留模型换色，但向陶土琥珀收敛，避免在棕色
      * 底材上突然跳出高饱和蓝紫；工程和磨砂保持模型原色。
      */
-    fun displayAccent(): Color = when (skin) {
-        "clay" -> lerp(Accent, Color(0xFFD98655), 0.42f)
-        else -> Accent
-    }
+    /** 角色色仅用于 Aurora/封面；所有可操作控件固定使用珊瑚主色。 */
+    fun displayAccent(): Color = Primary
 
     fun applySkin(s: String, mode: String) {
         // 一个主题切换会同时改十余个 token。若逐项写入，每一次写入都可能
@@ -189,7 +187,7 @@ object GlassPalette {
     // ============ frost 极光背景（.bgx 三色球 blur56px + 噪点 7%） ============
     // 原型色值：--acc #ff5a3c / #6a5cff / #12c4b0；运行时 acc 跟随当前角色。
     data class Aurora(
-        val c1: Color = displayAccent(),
+        val c1: Color = Accent,
         val c2: Color = Color(0xFF6A5CFF),
         val c3: Color = Color(0xFF12C4B0),
     )
@@ -276,10 +274,7 @@ object GlassPalette {
         else -> LineStrong
     }
 
-    fun bottomNavSelectedTint(): Color = when (skin) {
-        "clay" -> displayAccent()
-        else -> Aurora().c1
-    }
+    fun bottomNavSelectedTint(): Color = Primary
 
     /** 设置页所有“已选中”控件共用克制的强调面，而不是粗橙描边。 */
     fun selectionSurface(): Color = lerp(

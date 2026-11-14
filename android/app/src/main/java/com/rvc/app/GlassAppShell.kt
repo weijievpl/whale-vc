@@ -289,12 +289,21 @@ fun GlassAppShell(
             modifier = Modifier.align(Alignment.BottomCenter),
         )
         // 原型 .tabs：height=66、top highlight pill（pl）跟随 tab 位置。
-        GlassBottomTabs(
-            tabs = tabs,
-            selected = current,
-            onSelect = { next -> current = next },
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(start = GlassBottomNavGeometry.HorizontalInset, end = GlassBottomNavGeometry.HorizontalInset, bottom = 8.dp)
+                .height(GlassBottomNavGeometry.BarHeight),
+        ) {
+            GlassBottomTabs(
+                tabs = tabs,
+                selected = current,
+                onSelect = { next -> current = next },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
     }
 }
@@ -331,16 +340,9 @@ private fun GlassBottomTabs(
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(
+        // 只接收 Shell 提供的固定 64dp 底部槽位；绝不能在这里再扩展 insets，
+        // 否则点击 Box 会被测量成全屏并吞掉页面交互。
         modifier = modifier
-            .fillMaxWidth()
-            // 内容本体仍保持 66dp；inset 是导航栏外的系统手势安全空间，防止
-            // 选中框与手势横条竞争，不会把选中框压低或改变五项几何。
-            .navigationBarsPadding()
-            // 皮肤不得改变底栏几何：外边距、可见本体高度和底部安全距离统一。
-            // 不同皮肤只由 glassTabsMaterial / palette 提供表面、边线与阴影。
-            .padding(horizontal = GlassBottomNavGeometry.HorizontalInset)
-            .height(GlassBottomNavGeometry.BarHeight)
-            .offset(y = GlassBottomNavGeometry.BottomOffset)
             .glassTabsMaterial()
             .debugBounds("bottom-nav", BuildConfig.DEBUG),
     ) {

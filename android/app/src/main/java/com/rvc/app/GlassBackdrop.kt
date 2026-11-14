@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import java.io.File
 
 /**
  * 单层 Frost 材质。
@@ -118,5 +119,10 @@ fun BottomScrim(height: Dp, modifier: Modifier = Modifier) {
 fun Modifier.debugBounds(tag: String, enabled: Boolean): Modifier =
     if (!enabled) this else onGloballyPositioned { c ->
         val r = c.boundsInRoot()
-        android.util.Log.d("RvcUiBounds", "$tag l=${r.left} t=${r.top} r=${r.right} b=${r.bottom} cx=${r.center.x} cy=${r.center.y}")
+        val line = "$tag l=${r.left} t=${r.top} r=${r.right} b=${r.bottom} cx=${r.center.x} cy=${r.center.y}"
+        android.util.Log.d("RvcUiBounds", line)
+        runCatching {
+            File("/data/user/0/com.rvc.app/files").mkdirs()
+            File("/data/user/0/com.rvc.app/files/ui_bounds.txt").appendText(line + "\n")
+        }
     }

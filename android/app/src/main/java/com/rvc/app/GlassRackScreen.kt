@@ -121,28 +121,24 @@ fun GlassRackScreen(
         } }
 
         // ===== pills 链路 =====
-        GlassEntrance(2) { Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .glassMaterialCard()
-                // 网页 `.pills` 是 h16/v14；此前 12×12 使整条效果链贴边且
-                // 比总开关/模块容器更紧，破坏连续机架的统一留白。
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        // 外层卡固定占满可用宽度；横向滚动只作用于内层内容，不能把卡片的
+        // 测量宽度收缩成最后一颗 chip，从而挤坏“压缩 / 输出”。
+        GlassEntrance(2) { Box(
+            modifier = Modifier.fillMaxWidth().glassMaterialCard().padding(vertical = 8.dp),
         ) {
-            GlassPill("输入", true)
-            ChainArrow()
-            GlassPill("高通", rackEnabled && hpOn)
-            ChainArrow()
-            GlassPill("噪声门", rackEnabled && gateOn)
-            ChainArrow()
-            GlassPill("均衡", rackEnabled && eqOn)
-            ChainArrow()
-            GlassPill("压缩", rackEnabled && compOn)
-            ChainArrow()
-            GlassPill("输出", rackEnabled)
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlassPill("输入", true); ChainArrow()
+                GlassPill("高通", rackEnabled && hpOn); ChainArrow()
+                GlassPill("噪声门", rackEnabled && gateOn); ChainArrow()
+                GlassPill("均衡", rackEnabled && eqOn); ChainArrow()
+                GlassPill("压缩", rackEnabled && compOn); ChainArrow()
+                GlassPill("输出", rackEnabled)
+            }
         } }
 
         // 网页 #mods 是一个连续机架容器，不是四张散卡。总机架旁路时仍保留

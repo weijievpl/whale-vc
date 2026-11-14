@@ -83,7 +83,7 @@ fun GlassBusScreen(
         // 表达，不能把工程/磨砂的卡片轮廓带进软质 Hero。
         targetValue = when {
             heroClay -> Color.Transparent
-            running -> GlassPalette.Aurora().c1.copy(alpha = .45f)
+            running -> GlassPalette.Primary.copy(alpha = .45f)
             else -> GlassPalette.cardBorder
         },
         animationSpec = if (LocalGlassReduceMotion.current) {
@@ -147,8 +147,8 @@ fun GlassBusScreen(
                     elevation = heroElevation,
                     shape = RoundedCornerShape(GlassPalette.RHero.dp),
                     ambientColor = if (heroClay) GlassPalette.ClayShadow.copy(alpha = .62f)
-                    else GlassPalette.Aurora().c1.copy(alpha = .24f),
-                    spotColor = if (running) GlassPalette.Aurora().c1.copy(alpha = .34f)
+                    else GlassPalette.Primary.copy(alpha = .24f),
+                    spotColor = if (running) GlassPalette.Primary.copy(alpha = .34f)
                     else if (heroClay) GlassPalette.ClayShadow
                     else Color.Transparent,
                 )
@@ -208,7 +208,7 @@ fun GlassBusScreen(
             // 波形
             WaveCanvas(
                 inputLevel = inLevel, outputLevel = outLevel,
-                running = running, accent = GlassPalette.Aurora().c1,
+                running = running, accent = GlassPalette.Primary,
                 modifier = Modifier.fillMaxWidth().height(104.dp),
             )
             // 网页 `.mm` 是两列并排，而非两行。该点会直接决定 hero 的高度和
@@ -242,9 +242,9 @@ fun GlassBusScreen(
                 // 网页 clay `.go` 停止态是浮起 s1，而 frost/engineering 才以
                 // Ink 作为深色主按钮。沿用 Ink 会让暖棕主题突然出现黑色块。
                 targetValue = when {
-                    running -> GlassPalette.Aurora().c1
+                    running -> GlassPalette.Primary
                     clay -> GlassPalette.Surface
-                    else -> GlassPalette.Aurora().c1.copy(alpha = .78f)
+                    else -> GlassPalette.Primary.copy(alpha = .78f)
                 },
                 animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(350),
                 label = "bus-go-background",
@@ -272,7 +272,7 @@ fun GlassBusScreen(
                             goShadow.dp,
                             RoundedCornerShape(GlassPalette.RHero.dp),
                             ambientColor = GlassPalette.ClayShadow.copy(alpha = .62f),
-                            spotColor = if (running) GlassPalette.Aurora().c1.copy(alpha = .46f)
+                            spotColor = if (running) GlassPalette.Primary.copy(alpha = .46f)
                             else GlassPalette.ClayShadow,
                         ) else Modifier,
                     )
