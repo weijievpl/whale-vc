@@ -189,7 +189,7 @@ fun GlassModelScreen(
                     targetValue = if (sel) 1f else 0.92f,
                     animationSpec = if (reduceMotion) snap() else androidx.compose.animation.core.tween(400), label = "model-scale-$i")
                 val opacity by androidx.compose.animation.core.animateFloatAsState(
-                    targetValue = if (sel) 1f else 0.55f,
+                    targetValue = if (sel) 1f else 0.88f,
                     animationSpec = if (reduceMotion) snap() else androidx.compose.animation.core.tween(400), label = "model-alpha-$i")
                 // 原型 `.mc` 有 0 22px 40px -22px 阴影；选中卡才以完整阴影
                 // 浮出，相邻预览卡因 .92 缩放/低透明度不会抢走视觉中心。
@@ -204,21 +204,21 @@ fun GlassModelScreen(
                         .height(cardHeight)
                         .shadow(
                             elevation = 18.dp,
-                            shape = RoundedCornerShape(22.dp),
+                            shape = RoundedCornerShape(28.dp),
                             ambientColor = Color.Black.copy(alpha = cardShadowAlpha * .55f),
                             spotColor = Color.Black.copy(alpha = cardShadowAlpha),
                         )
                         .graphicsLayer { scaleX = scale; scaleY = scale; alpha = opacity }
-                        .clip(RoundedCornerShape(22.dp))
+                        .clip(RoundedCornerShape(28.dp))
                         // 模型轮播是唯一需要保留沉浸式图片底材的容器；frost
                         // 不再先铺一张实色 SurfaceAlt，否则图片、渐变和玻璃会
                         // 叠成三层矩形。只使用当前材质的一条轮廓。
                         .then(
                             if (GlassPalette.skin == "frost") Modifier.frostBackdrop(
-                                RoundedCornerShape(22.dp), GlassPalette.frostRim(), FrostLevel.Hero,
+                                RoundedCornerShape(28.dp), GlassPalette.frostRim(), FrostLevel.Hero,
                             ) else Modifier
                                 .background(GlassPalette.SurfaceAlt)
-                                .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(22.dp)),
+                                .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(28.dp)),
                         )
                         .clickable {
                             selIdx = i
@@ -348,14 +348,14 @@ fun GlassModelScreen(
             label = "model-use-background",
         )
         val useTextColor by animateColorAsState(
-            targetValue = if (isAct) GlassPalette.Ink3 else Color.White,
+            targetValue = if (isAct) GlassPalette.Ink2 else Color.White,
             animationSpec = if (reduceMotion) snap() else tween(300),
             label = "model-use-text",
         )
         val useBorder by animateColorAsState(
             // `.btn.pri` 是无边框主题按钮；`.btn.pri.cur` 才恢复网页的 ln2
             // 描边。将这条边单独过渡，避免真实 currentRoleId 回调时轮廓硬跳。
-            targetValue = if (isAct) GlassPalette.LineStrong else Color.Transparent,
+            targetValue = Color.Transparent,
             animationSpec = if (reduceMotion) snap() else tween(300),
             label = "model-use-border",
         )
@@ -378,7 +378,7 @@ fun GlassModelScreen(
                     ) else Modifier,
                 )
                 .graphicsLayer { scaleX = useScale; scaleY = useScale }
-                .then(if (GlassPalette.skin == "frost" && isAct) Modifier.glassSmall(RoundedCornerShape(16.dp), selected = false) else Modifier)
+                .then(if (GlassPalette.skin == "frost" && isAct) Modifier.glassSmall(RoundedCornerShape(50.dp), selected = false) else Modifier)
                 .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
                 .background(useBackground)
                 .border(1.dp, useBorder, RoundedCornerShape(GlassPalette.RBtn.dp))
@@ -502,7 +502,7 @@ fun GlassModelScreen(
                     ) else Modifier,
                 )
                 .graphicsLayer { scaleX = profileScale; scaleY = profileScale }
-                .then(if (GlassPalette.skin == "frost") Modifier.glassSmall(RoundedCornerShape(16.dp), selected = false) else Modifier)
+                .then(if (GlassPalette.skin == "frost") Modifier.glassSmall(RoundedCornerShape(50.dp), selected = false) else Modifier)
                 .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
                 .background(profileBackground.copy(alpha = if (GlassPalette.skin == "frost") .16f else profileBackground.alpha))
                 .border(1.dp, profileBorder, RoundedCornerShape(GlassPalette.RBtn.dp))

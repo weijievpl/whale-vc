@@ -170,10 +170,12 @@ object GlassPalette {
     // 普通 `.pn` 是 20px；只有模型轮播 `.mc` 是 26px。旧版把所有卡片
     // 设为 26dp，造成用户反馈的整体过大。
     const val RSm = 10
-    const val RIc = 12
-    const val RBtn = Compact.ButtonRadius
-    const val RHero = 16
-    const val RBig = Compact.CardRadius
+    /** All interactive controls share a full capsule silhouette. */
+    const val RIc = 50
+    const val RBtn = 50
+    /** Hero / cover cards remain large rounded rectangles, never capsules. */
+    const val RHero = 30
+    const val RBig = 24
 
     // ============ 动画曲线（原型 cubic-bezier 提取） ============
     // spring 弹性（按钮按压 .3,1.5,.5,1 族）—— Compose 用 tween 近似 + scale

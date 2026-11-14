@@ -143,6 +143,14 @@ fun GlassRackScreen(
             }
         } }
 
+        if (!rackEnabled) {
+            Text("开启效果机架后可调整", fontSize = 12.sp, color = GlassPalette.glassInkSecondary(),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50.dp))
+                    .glassSmall(RoundedCornerShape(50.dp))
+                    .padding(horizontal = 12.dp, vertical = 7.dp))
+        }
+
         // 网页 #mods 是一个连续机架容器，不是四张散卡。总机架旁路时仍保留
         // 当前已展开参数，只降透明度并禁止修改，方便用户做 A/B 对比。
         GlassEntrance(3) { Column(

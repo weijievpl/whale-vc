@@ -50,7 +50,7 @@ fun Modifier.frostBackdrop(
     val fillTop = if (light) Color.White.copy(alpha = level.fillTop) else Color.White.copy(alpha = level.fillTop * .16f)
     val fillBottom = if (light) Color.White.copy(alpha = level.fillBottom) else Color.White.copy(alpha = level.fillBottom * .16f)
     val shadowTint = if (light) GlassPalette.Primary.copy(alpha = .10f) else Color.Black.copy(alpha = .32f)
-    val elevation = when (level) { GlassLevel.Hero -> 10.dp; GlassLevel.Card -> 8.dp; GlassLevel.Bar -> 8.dp; else -> 0.dp }
+    val elevation = when (level) { GlassLevel.Hero -> 6.dp; GlassLevel.Card -> 4.dp; GlassLevel.Bar -> 4.dp; else -> 0.dp }
     return this
         .debugBounds("glass-card", BuildConfig.DEBUG)
         .then(if (elevation > 0.dp) Modifier.shadow(elevation, shape, ambientColor = shadowTint, spotColor = shadowTint) else Modifier)
@@ -88,7 +88,7 @@ fun Modifier.glassSelected(shape: Shape): Modifier =
 
 /** 固定珊瑚主操作面：不透明渐变、高光与轻染色外光，禁用态由调用方 alpha 处理。 */
 fun Modifier.primaryCoralSurface(shape: Shape): Modifier =
-    shadow(8.dp, shape, ambientColor = GlassPalette.Primary.copy(alpha = .22f), spotColor = GlassPalette.Primary.copy(alpha = .20f))
+    shadow(6.dp, shape, ambientColor = GlassPalette.Primary.copy(alpha = .12f), spotColor = GlassPalette.Primary.copy(alpha = .10f))
         .clip(shape)
         .background(Brush.verticalGradient(listOf(GlassPalette.Primary.copy(alpha = .94f), GlassPalette.Primary)))
         .drawBehind {

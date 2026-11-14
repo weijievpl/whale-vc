@@ -299,7 +299,7 @@ fun GlassAppShell(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(start = GlassBottomNavGeometry.HorizontalInset, end = GlassBottomNavGeometry.HorizontalInset, bottom = 8.dp)
+                .padding(start = GlassBottomNavGeometry.HorizontalInset, end = GlassBottomNavGeometry.HorizontalInset, bottom = 10.dp)
                 .height(GlassBottomNavGeometry.BarHeight),
         ) {
             GlassBottomTabs(
@@ -354,12 +354,12 @@ private fun GlassBottomTabs(
         val nav = GlassBottomNavGeometry
         val tabWidth = maxWidth / tabs.size
         val indicatorX by animateDpAsState(
-            targetValue = tabWidth * selected + (tabWidth - nav.IndicatorWidth) / 2,
+            targetValue = tabWidth * selected + 4.dp,
             // 不同材质不能拥有不同的切换运动；减弱动效时统一 snap。
             animationSpec = if (LocalGlassReduceMotion.current) {
                 androidx.compose.animation.core.snap()
             } else {
-                tween(500, easing = CubicBezierEasing(.3f, 1.35f, .5f, 1f))
+                tween(280, easing = CubicBezierEasing(.3f, 1.18f, .5f, 1f))
             },
             label = "tab-indicator",
         )
@@ -374,7 +374,7 @@ private fun GlassBottomTabs(
         )
         Box(
             modifier = Modifier
-                .width(nav.IndicatorWidth)
+                .width(tabWidth - 8.dp)
                 .height(nav.IndicatorHeight)
                 .align(Alignment.TopStart)
                 .offset(x = indicatorX, y = nav.IndicatorTop)

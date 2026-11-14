@@ -123,13 +123,13 @@ fun GlassVmicScreen(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
         ) {
             // This card deliberately has the same 16dp start/end inset as every InfoCard.
-            // 原型 `.tg` 是按内容自然换行；不用固定两列，宽屏与字体放大时都能
-            // 保留 chip 自己的尺寸和左侧短标记。
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                VirtualMicEngine.Target.entries.forEach { t -> TargetChip(t, injectTargets, vm) }
+            // Six targets are a stable 3×2 grid: equal-width capsules prevent a lone short
+            // label from changing the card rhythm on narrow screens.
+            VirtualMicEngine.Target.entries.toList().chunked(2).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { t -> TargetChip(t, injectTargets, vm, Modifier.weight(1f)) }
+                }
+                if (row !== VirtualMicEngine.Target.entries.toList().chunked(2).last()) Spacer(Modifier.height(8.dp))
             }
         }
 
@@ -395,6 +395,7 @@ private fun TargetChip(
     t: VirtualMicEngine.Target,
     current: Set<VirtualMicEngine.Target>,
     vm: RvcViewModel,
+    modifier: Modifier = Modifier,
 ) {
     val on = t in current
     val interaction = remember(t) { MutableInteractionSource() }
@@ -458,8 +459,8 @@ private fun TargetChip(
         label = "target-chip-clay-press-${t.name}",
     )
     Row(
-        modifier = Modifier
-            // 热区不小于 Android 48dp，视觉实体不随之被撑大。
+        modifier = modifier
+            // 热区不小于 Android 48dp，视觉实体不随之被撑大.
             .defaultMinSize(minHeight = 48.dp)
             .semantics { role = Role.Checkbox; this.selected = on }
             .clickable(interactionSource = interaction, indication = null) {

@@ -311,7 +311,7 @@ private fun RowScope.SkinCard(
 ) {
     val on = id == selected
     val clay = GlassPalette.skin == "clay"
-    val cardShape = RoundedCornerShape(16.dp)
+    val cardShape = RoundedCornerShape(24.dp)
     val interaction = remember(id) { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(

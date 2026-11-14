@@ -194,7 +194,7 @@ enum class FrostLevel { Control, Card, Hero, Bar }
 
 /** V3 surface hierarchy. Geometry is shared; material only changes rendering tokens. */
 enum class GlassLevel(val radius: androidx.compose.ui.unit.Dp, val fillTop: Float, val fillBottom: Float) {
-    Hero(28.dp, .66f, .46f), Card(22.dp, .56f, .38f), Inset(14.dp, 0f, 0f), Bar(28.dp, .88f, .82f),
+    Hero(30.dp, .66f, .46f), Card(24.dp, .56f, .38f), Inset(16.dp, 0f, 0f), Bar(32.dp, .55f, .42f),
 }
 
 /**
@@ -508,11 +508,11 @@ fun StatusTile(label: String, value: String, on: Boolean) {
 fun FlowNode(icon: String, label: String, sub: String, active: Boolean) {
     val reduceMotion = LocalGlassReduceMotion.current
     val clay = GlassPalette.skin == "clay"
-    val nodeShape = RoundedCornerShape(GlassPalette.RIc.dp)
+    val nodeShape = CircleShape
     // 网页 `.ic` 对图标、边框和底材统一使用 .5s transition；总线真实运行态
     // 变化时四个节点应像同一条链路被唤醒，而不是逐个硬跳。
     val nodeBorder by animateColorAsState(
-        targetValue = if (active) accent() else GlassPalette.cardBorder,
+        targetValue = if (active) GlassPalette.Primary else GlassPalette.cardBorder,
         animationSpec = if (reduceMotion) snap() else tween(500),
         label = "flow-node-border-$label",
     )
@@ -520,7 +520,7 @@ fun FlowNode(icon: String, label: String, sub: String, active: Boolean) {
         targetValue = if (active) {
             androidx.compose.ui.graphics.lerp(
                 GlassPalette.Surface,
-                GlassPalette.Aurora().c1,
+                GlassPalette.Primary,
                 .13f,
             )
         } else {
@@ -532,7 +532,7 @@ fun FlowNode(icon: String, label: String, sub: String, active: Boolean) {
         label = "flow-node-background-$label",
     )
     val nodeIconColor by animateColorAsState(
-        targetValue = if (active) accent() else GlassPalette.Ink2,
+        targetValue = if (active) GlassPalette.Primary else GlassPalette.Ink2,
         animationSpec = if (reduceMotion) snap() else tween(500),
         label = "flow-node-icon-$label",
     )
@@ -544,7 +544,7 @@ fun FlowNode(icon: String, label: String, sub: String, active: Boolean) {
     ) {
         Box(
             modifier = Modifier
-                .width(44.dp).height(44.dp)
+                .width(56.dp).height(56.dp)
                 .then(
                     if (clay && active) Modifier.shadow(
                         3.dp,
@@ -632,7 +632,7 @@ fun FlowConnector(active: Boolean, delayMillis: Int = 0, modifier: Modifier = Mo
     // `.ln` 的基线也属于运行态反馈：网页运行时三条链路一起转为强调色，
     // 扫光只是其上的短暂高亮。先做 300ms 基线变色，再叠 1.4s 扫光。
     val lineColor by animateColorAsState(
-        targetValue = if (active) GlassPalette.Aurora().c1.copy(alpha = .50f)
+        targetValue = if (active) GlassPalette.Primary.copy(alpha = .50f)
         else GlassPalette.LineStrong,
         animationSpec = if (reduceMotion) snap() else tween(300),
         label = "flow-line-color-$delayMillis",
@@ -655,7 +655,7 @@ fun FlowConnector(active: Boolean, delayMillis: Int = 0, modifier: Modifier = Mo
         if (active) {
             val x = position * (size.width + 36f) - 18f
             drawLine(
-                GlassPalette.Aurora().c1.copy(alpha = .9f),
+                GlassPalette.Primary.copy(alpha = .9f),
                 Offset(x - 14f, y), Offset(x + 14f, y), 2f,
                 cap = StrokeCap.Round,
             )
