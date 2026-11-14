@@ -31,8 +31,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -40,7 +38,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
@@ -145,7 +142,7 @@ fun GlassAppShell(
     val safeInsets = WindowInsets.safeDrawing
     val safeTop = with(density) { safeInsets.getTop(this).toDp() }
     val safeBottom = with(density) { safeInsets.getBottom(this).toDp() }
-    val pagePadding = PaddingValues(top = safeTop + 6.dp, bottom = 76.dp + safeBottom)
+    val pagePadding = PaddingValues(top = safeTop + 6.dp, bottom = GlassBottomNavGeometry.BarHeight + 28.dp + safeBottom)
     val skin by vm.glassSkin.collectAsState()
     val themeMode by vm.glassThemeMode.collectAsState()
     val reduceMotion by vm.glassReduceMotion.collectAsState()
@@ -188,13 +185,7 @@ fun GlassAppShell(
     // 只有约 7dp，远小于网页的 22px 视觉位移。
     val pageSlidePx = with(LocalDensity.current) { 22.dp.roundToPx() }
 
-    // Frost 的背景模糊状态由页面 Shell 统一提供：背景只记录/模糊一次，卡片与底栏
-    // 只按自身坐标裁取，避免每个控件单独开 RenderEffect 导致发热和颜色不一致。
-    val glassBackdrop = rememberGlassBackdrop()
-    CompositionLocalProvider(
-        LocalGlassReduceMotion provides reduceMotion,
-        LocalGlassBackdrop provides glassBackdrop,
-    ) {
+    CompositionLocalProvider(LocalGlassReduceMotion provides reduceMotion) {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -228,11 +219,7 @@ fun GlassAppShell(
                 running = engineRunning,
                 modifier = Modifier.fillMaxSize(),
             )
-            "frost" -> Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .recordGlassBackdrop(glassBackdrop),
-            ) {
+            "frost" -> Box(Modifier.fillMaxSize()) {
                 AuroraBackground(running = engineRunning, modifier = Modifier.fillMaxSize())
                 FrostGrain(modifier = Modifier.fillMaxSize())
             }
@@ -296,6 +283,11 @@ fun GlassAppShell(
             }
         }
 
+        // 渐隐层让页面内容视觉上滚到底栏之后，而不是被一条硬边截断。
+        BottomScrim(
+            height = GlassBottomNavGeometry.BarHeight + 36.dp,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
         // 原型 .tabs：height=66、top highlight pill（pl）跟随 tab 位置。
         GlassBottomTabs(
             tabs = tabs,
@@ -349,7 +341,8 @@ private fun GlassBottomTabs(
             .padding(horizontal = GlassBottomNavGeometry.HorizontalInset)
             .height(GlassBottomNavGeometry.BarHeight)
             .offset(y = GlassBottomNavGeometry.BottomOffset)
-            .glassTabsMaterial(),
+            .glassTabsMaterial()
+            .debugBounds("bottom-nav", BuildConfig.DEBUG),
     ) {
         val nav = GlassBottomNavGeometry
         val tabWidth = maxWidth / tabs.size

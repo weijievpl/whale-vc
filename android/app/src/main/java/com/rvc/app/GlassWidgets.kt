@@ -95,9 +95,10 @@ fun AuroraBackground(running: Boolean, modifier: Modifier = Modifier) {
                     center = Offset(cx, cy),
                 )
             }
-            staticBlob(-90f, -70f, 340f, GlassPalette.Aurora().c1.copy(alpha = 0.38f))
-            staticBlob(size.width + 110f, 230f, 300f, GlassPalette.Aurora().c2.copy(alpha = 0.31f))
-            staticBlob(size.width * 0.12f, size.height + 70f, 280f, GlassPalette.Aurora().c3.copy(alpha = 0.28f))
+            staticBlob(size.width * .14f, size.height * .14f, size.width * .88f, GlassPalette.Aurora().c1.copy(alpha = .52f))
+            staticBlob(size.width * .88f, size.height * .43f, size.width * .84f, GlassPalette.Aurora().c2.copy(alpha = .43f))
+            staticBlob(size.width * .22f, size.height * .74f, size.width * .92f, GlassPalette.Aurora().c3.copy(alpha = .39f))
+            staticBlob(size.width * .86f, size.height * .92f, size.width * .70f, GlassPalette.Aurora().c1.copy(alpha = .30f))
         }
         return
     }
@@ -127,9 +128,10 @@ fun AuroraBackground(running: Boolean, modifier: Modifier = Modifier) {
         }
         // 卡片要能读，极光只做氛围而不是一层高饱和底图；运行中仍通过周期
         // 由 17/22/19 秒收敛至 9 秒来表达真实引擎状态。
-        blob(-90f, -70f, 340f, GlassPalette.Aurora().c1.copy(alpha = 0.38f), w1)
-        blob(s.width + 110f, 230f, 300f, GlassPalette.Aurora().c2.copy(alpha = 0.31f), w2)
-        blob(s.width * 0.12f, s.height + 70f, 280f, GlassPalette.Aurora().c3.copy(alpha = 0.28f), w3)
+        blob(s.width * .14f, s.height * .14f, s.width * .88f, GlassPalette.Aurora().c1.copy(alpha = .52f), w1)
+        blob(s.width * .88f, s.height * .43f, s.width * .84f, GlassPalette.Aurora().c2.copy(alpha = .43f), w2)
+        blob(s.width * .22f, s.height * .74f, s.width * .92f, GlassPalette.Aurora().c3.copy(alpha = .39f), w3)
+        blob(s.width * .86f, s.height * .92f, s.width * .70f, GlassPalette.Aurora().c1.copy(alpha = .30f), w2)
     }
 }
 
@@ -209,68 +211,26 @@ fun Modifier.glassMaterialCard(
     frostAlpha: Float = GlassPalette.SurfaceAlpha,
     frostRim: Color = GlassPalette.frostRim(),
     frostLevel: FrostLevel = FrostLevel.Card,
-): Modifier =
-    when (GlassPalette.skin) {
-        // 与参考包一致：真实模糊背景先按卡片位置裁取，再叠烟熏表面。单条
-        // 1dp rim 由 frostBackdrop 绘制，避免 v204 前的双白边回归。
-        "frost" -> {
-            // v206 对每张普通卡沿用了 18dp 的 Hero 阴影。连续列表中这些大
-            // 阴影会相互叠加为用户看到的灰色弧。卡片层改为 5dp，控制层为零。
-            val elevation = when (frostLevel) {
-                FrostLevel.Control -> 0.dp
-                FrostLevel.Card -> 5.dp
-                FrostLevel.Hero -> 0.dp
-            }
-            Modifier
-                .then(
-                    if (elevation > 0.dp) shadow(
-                        elevation,
-                        shape,
-                        ambientColor = Color.Black.copy(alpha = .10f),
-                        spotColor = Color.Black.copy(alpha = .18f),
-                    ) else Modifier,
-                )
-                .clip(shape)
-                .frostBackdrop(shape, frostRim, frostLevel)
-        }
-        "clay" -> shadow(10.dp, shape, ambientColor = GlassPalette.ClayShadow.copy(alpha = .72f), spotColor = GlassPalette.ClayShadow)
-            .clip(shape)
-            .background(GlassPalette.Surface)
-        // 网页 clay `.pn` 用双向柔影定义边界，明确 border=0；保留这条
-        // 通用描边会让所有暖棕卡都像工程面板，抵消了前面细化的软质层次。
-        else -> clip(shape)
-            .background(GlassPalette.Surface)
-            .border(1.dp, GlassPalette.LineStrong, shape)
-    }
+): Modifier = when (GlassPalette.skin) {
+    "frost" -> Modifier.frostBackdrop(shape, frostRim, frostLevel)
+    "clay" -> shadow(10.dp, shape, ambientColor = GlassPalette.ClayShadow.copy(alpha = .52f), spotColor = GlassPalette.ClayShadow)
+        .clip(shape).background(GlassPalette.Surface)
+    else -> clip(shape).background(GlassPalette.Surface).border(.5.dp, GlassPalette.LineStrong, shape)
+}
 
 /**
  * v208：底栏三种皮肤共享同一个几何容器；这里只有材质绘制的差别。
  * 选中矩形的位置/尺寸/圆角由 GlassAppShell 的 Geometry 单点定义，不能在此分叉。
  */
 @Composable
-fun Modifier.glassTabsMaterial(): Modifier = when (GlassPalette.skin) {
-    "frost" -> {
-        val shape = RoundedCornerShape(GlassBottomNavGeometry.ContainerRadius)
-        shadow(
-            6.dp,
-            shape,
-            ambientColor = Color.Black.copy(alpha = .10f),
-            spotColor = Color.Black.copy(alpha = .18f),
-        ).clip(shape)
-            .frostBackdrop(shape, frostLevel = FrostLevel.Card)
+fun Modifier.glassTabsMaterial(): Modifier {
+    val shape = RoundedCornerShape(GlassBottomNavGeometry.ContainerRadius)
+    return when (GlassPalette.skin) {
+        "frost" -> Modifier.frostBackdrop(shape, frostLevel = FrostLevel.Card)
+        "clay" -> shadow(8.dp, shape, ambientColor = GlassPalette.ClayShadow.copy(alpha = .55f), spotColor = GlassPalette.ClayShadow)
+            .clip(shape).background(GlassPalette.Bg)
+        else -> clip(shape).background(GlassPalette.Bg.copy(alpha = .94f)).border(.5.dp, GlassPalette.Line, shape)
     }
-    // 哑光保留软质表面与阴影，但不得另行改成 34dp 胶囊。
-    "clay" -> shadow(
-        8.dp,
-        RoundedCornerShape(GlassBottomNavGeometry.ContainerRadius),
-        ambientColor = GlassPalette.ClayShadow.copy(alpha = .62f),
-        spotColor = GlassPalette.ClayShadow,
-    ).clip(RoundedCornerShape(GlassBottomNavGeometry.ContainerRadius))
-        .background(GlassPalette.Bg)
-        .border(1.dp, GlassPalette.Line, RoundedCornerShape(GlassBottomNavGeometry.ContainerRadius))
-    else -> clip(RoundedCornerShape(GlassBottomNavGeometry.ContainerRadius))
-        .background(GlassPalette.Bg.copy(alpha = .92f))
-        .border(1.dp, GlassPalette.Line, RoundedCornerShape(GlassBottomNavGeometry.ContainerRadius))
 }
 
 /**
