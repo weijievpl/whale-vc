@@ -634,7 +634,15 @@ private fun HtmlRange(
         } else {
             drawLine(GlassPalette.LineStrong, Offset(0f, y), Offset(size.width, y), trackWidth)
         }
-        drawLine(accent, Offset(0f, y), Offset(thumbX, y), trackWidth, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        // 变调是 -12..+12 的双向参数：进度必须以零点为中心，而不是从最左端伪装成单向量。
+        val zeroX = if (min < 0f && max > 0f) size.width * (-min / (max - min)) else 0f
+        if (min < 0f && max > 0f) {
+            drawLine(accent, Offset(zeroX, y), Offset(thumbX, y), trackWidth,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        } else {
+            drawLine(accent, Offset(0f, y), Offset(thumbX, y), trackWidth,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        }
         // 保留30dp命中区，视觉 thumb 从22dp收敛到18dp，避免深色界面满屏白球。
         val thumbRadius = 9.dp.toPx() * thumbScale
         drawCircle(if (clay) GlassPalette.Surface else GlassPalette.sliderThumb(), radius = thumbRadius, center = Offset(thumbX, y))

@@ -417,9 +417,9 @@ fun WaveCanvas(
                     // 输出 = 输入延迟 8 格 ×0.92（原型 bo.push(bi[N-8]*.92)）
                     val ob = bo.copyOf()
                     System.arraycopy(ob, 1, bo, 0, ob.size - 1)
-                    // 输入与输出各自来自真实 RMS，输出仍保留原型约 8 格的
-                    // 时间滞后视觉（对应引擎流水线），但不改变幅度来源。
-                    bo[ob.size - 1] = bi[bi.size - 9] * 0.92f * latestOutput
+                    // 输出使用独立真实 RMS 包络，不能以输入波形缩放伪造输出；
+                    // 否则输入已静音时会错误抹掉引擎尚存的真实输出尾音。
+                    bo[ob.size - 1] = latestOutput
                 }
             }
         }

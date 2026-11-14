@@ -32,12 +32,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -51,6 +55,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import android.app.Activity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -133,12 +140,12 @@ fun GlassAppShell(
 
     var current by remember { mutableIntStateOf(0) }
     val tabs = GlassTab.entries
-    // 页面只为悬浮 tabs 的可见本体与真实系统手势区留空间。安全区由同一份
-    // navigationBars inset 参与计算：不能靠把整个 tabs 再额外塞大 padding。
-    val systemNavBottom = with(LocalDensity.current) {
-        WindowInsets.navigationBars.getBottom(this).toDp()
-    }
-    val pagePadding = PaddingValues(top = 6.dp, bottom = 76.dp + systemNavBottom)
+    // Shell 是唯一消费 edge-to-edge 安全区的地方，子页面不能重复追加状态栏/底栏 inset。
+    val density = LocalDensity.current
+    val safeInsets = WindowInsets.safeDrawing
+    val safeTop = with(density) { safeInsets.getTop(this).toDp() }
+    val safeBottom = with(density) { safeInsets.getBottom(this).toDp() }
+    val pagePadding = PaddingValues(top = safeTop + 6.dp, bottom = 76.dp + safeBottom)
     val skin by vm.glassSkin.collectAsState()
     val themeMode by vm.glassThemeMode.collectAsState()
     val reduceMotion by vm.glassReduceMotion.collectAsState()
@@ -152,6 +159,15 @@ fun GlassAppShell(
         skin,
         resolvedThemeMode,
     )
+    // Glass 主题不等于 XML 宿主主题；切换时必须同步状态栏/导航栏图标的明暗。
+    val view = LocalView.current
+    SideEffect {
+        val activity = view.context as? Activity ?: return@SideEffect
+        WindowCompat.getInsetsController(activity.window, view).apply {
+            isAppearanceLightStatusBars = resolvedThemeMode == "light"
+            isAppearanceLightNavigationBars = resolvedThemeMode == "light"
+        }
+    }
     // HTML 的 `--acc` 在换模型时以 .7s 过渡整套强调色。真实角色没有
     // 自带 UI 色，因此按真实角色列表的稳定位置使用网页原型的色序。
     val roleIndex = roles.indexOfFirst { it.modelId == currentRoleId }.coerceAtLeast(0)

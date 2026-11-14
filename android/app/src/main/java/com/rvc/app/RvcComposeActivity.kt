@@ -3,6 +3,7 @@ package com.rvc.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 // 【v0.3.6】页面切换过渡：AnimatedContent + fade/slide + togetherWith
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -25,6 +26,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import top.yukonga.miuix.kmp.basic.NavigationBar
@@ -74,6 +77,8 @@ class RvcComposeActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // targetSdk 35 下明确接管 edge-to-edge；Insets 只在 Glass Shell 统一消费。
+        enableEdgeToEdge()
         // 启动自检（filesDir/autorun_probe 存在时执行，结果写 probe_result.txt）
         runCatching {
             Thread {
@@ -179,11 +184,19 @@ private fun RvcApp() {
     var showDebug by rememberSaveable { mutableStateOf(false) }
 
     val appVm: RvcViewModel = viewModel()
+    // 仅钳制本 App Compose 控制台，避免系统 1.3x 字号撑破固定精密控件的几何。
+    val density = LocalDensity.current
+    val compactDensity = remember(density.density, density.fontScale) {
+        Density(density.density, density.fontScale.coerceAtMost(1.15f))
+    }
 
     // Miuix 0.9.3 Overlay 组件(OverlayDialog 等)内部 NavigationBackHandler 需要
     // LocalNavigationEventDispatcherOwner;此处根部提供(手写导航,无 navigation3 宿主)。
     val navOwner = rememberNavigationEventDispatcherOwner(enabled = true, parent = null)
-    CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides navOwner) {
+    CompositionLocalProvider(
+        LocalNavigationEventDispatcherOwner provides navOwner,
+        LocalDensity provides compactDensity,
+    ) {
         if (showDebug) {
             DebugScreen(
                 onClose = { showDebug = false },

@@ -105,8 +105,8 @@ fun GlassVmicScreen(
         }
         } }
 
-        SectionLabel("注入到") {
-            Text("不确定就别关", fontSize = 12.sp, color = GlassPalette.Ink3)
+        SectionLabel("选择要覆盖的录音源") {
+            Text("普通麦克风默认关闭，避免影响微信与录音机", fontSize = 12.sp, color = GlassPalette.Ink3)
         }
 
         // ===== 注入目标标签组（真实点击切换） =====
@@ -143,7 +143,7 @@ fun GlassVmicScreen(
                     when {
                         injectRunning -> "系统音频策略已注册"
                         injectOpening -> "正在建立注入通道…"
-                        else -> "开启后注册系统音频策略"
+                        else -> "未开启：打开后注册系统音频策略"
                     },
                     fontSize = 12.sp,
                     color = if (injectRunning) GlassPalette.Ok else GlassPalette.Ink3,
@@ -170,7 +170,8 @@ fun GlassVmicScreen(
                 ok = snapshot?.policy?.registered,
             )
             InfoRow("可用采集源", snapshot?.captureSources?.size?.let { "$it 路" } ?: "正在读取…")
-            InfoRow("可用注入目标", snapshot?.injectTargets?.size?.let { "$it 路" } ?: "正在读取…", last = true)
+            InfoRow("系统注入端点", snapshot?.injectTargets?.size?.let { "$it 路" } ?: "正在读取…")
+              InfoRow("已选择覆盖源", "${injectTargets.size} 类", last = true)
         } }
 
         // ===== 连通性自检（真实 selfTestInject） =====

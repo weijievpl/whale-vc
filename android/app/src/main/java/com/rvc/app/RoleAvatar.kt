@@ -115,19 +115,18 @@ fun RoleAvatarView(
     dir: File?,
     size: Dp = 52.dp,
     corner: Dp = 14.dp,
+    revision: Long = 0L,
 ) {
     // 【v0.3.4】文件定位在 remember 里做（只是 stat + listFiles，微秒级），
     // 真正的解码交给 produceState 在 IO 线程执行 —— 主线程零解码。
     // key 带上文件修改时间与目标像素：换图或改尺寸都会重新解码。
-    val file = remember(dir?.absolutePath) { RoleAvatar.find(dir) }
+    val file = remember(dir?.absolutePath, revision) { RoleAvatar.find(dir) }
     val targetPx = with(LocalDensity.current) {
         size.roundToPx().coerceAtLeast(24)
     }
     val img by produceState<ImageBitmap?>(
         initialValue = null,
-        key1 = file?.absolutePath,
-        key2 = file?.lastModified() ?: 0L,
-        key3 = targetPx,
+        key1 = listOf(file?.absolutePath, file?.lastModified() ?: 0L, targetPx, revision),
     ) {
         if (file == null) {
             value = null

@@ -71,6 +71,7 @@ fun GlassBusScreen(
     val roles by vm.roles.collectAsState()
     val currentRoleId by vm.currentRoleId.collectAsState()
     val injectTargets by vm.injectTargets.collectAsState()
+    val avatarRevision by vm.avatarRevision.collectAsState()
     val captureName by vm.captureSourceName.collectAsState()
 
     val running = halActive
@@ -107,6 +108,10 @@ fun GlassBusScreen(
     ) {
         // ===== 顶栏 =====
         GlassEntrance(0) {
+            val captureActive = running
+            // 机架可以旁路，变声仍可运行；因此不能再把四个节点都错误地绑定到 halActive。
+            val voiceActive = captureActive
+            val injectActive = voiceActive && injectRunning && injectTargets.isNotEmpty()
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 16.dp, start = 2.dp, end = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -186,6 +191,7 @@ fun GlassBusScreen(
                     dir = curRole?.dir,
                     size = 40.dp,
                     corner = GlassPalette.RSm.dp,
+                    revision = avatarRevision,
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
@@ -303,22 +309,26 @@ fun GlassBusScreen(
                 // 对称14会让第一排节点相对 Hero 少2dp 顶部呼吸。
                 .padding(start = 14.dp, top = 16.dp, end = 14.dp, bottom = 14.dp),
         ) {
+            val captureActive = running
+            // 机架可以旁路，变声仍可运行；因此不能再把四个节点都错误地绑定到 halActive。
+            val voiceActive = captureActive
+            val injectActive = voiceActive && injectRunning && injectTargets.isNotEmpty()
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                FlowNode("mic", "采集", "48k", active = running)
-                FlowConnector(running, delayMillis = 0, modifier = Modifier.weight(1f).padding(horizontal = 4.dp))
-                FlowNode("sliders", "机架", if (rackEnabled) "开" else "关", active = running)
-                FlowConnector(running, delayMillis = 200, modifier = Modifier.weight(1f).padding(horizontal = 4.dp))
+                FlowNode("mic", "采集", "48k", active = captureActive)
+                FlowConnector(captureActive, delayMillis = 0, modifier = Modifier.weight(1f).padding(horizontal = 4.dp))
+                FlowNode("sliders", "机架", if (rackEnabled) "开" else "旁路", active = captureActive && rackEnabled)
+                FlowConnector(voiceActive, delayMillis = 200, modifier = Modifier.weight(1f).padding(horizontal = 4.dp))
                 FlowNode(
                     "wave", "变声",
                     if (inferenceBlockMs > 0L) "${inferenceBlockMs}ms" else "—",
-                    active = running,
+                    active = voiceActive,
                 )
-                FlowConnector(running, delayMillis = 400, modifier = Modifier.weight(1f).padding(horizontal = 4.dp))
-                FlowNode("speaker", "注入", "×${injectTargets.size}", active = running)
+                FlowConnector(injectActive, delayMillis = 400, modifier = Modifier.weight(1f).padding(horizontal = 4.dp))
+                FlowNode("speaker", "注入", "×${injectTargets.size}", active = injectActive)
             }
         } }
 

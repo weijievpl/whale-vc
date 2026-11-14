@@ -110,7 +110,8 @@ fun GlassSettingsScreen(
                 Text(
                     latencyMs?.toIntOrNull()?.let { "%.1f".format(it / 1000f) } ?: "—",
                     // 原型 .big 是 46px 等宽且略收紧，延迟是设置页的视觉锚点。
-                    fontSize = 40.sp, color = GlassPalette.Ink,
+                    fontSize = if (latencyMs == null) 20.sp else 40.sp,
+                    color = if (latencyMs == null) GlassPalette.Ink3 else GlassPalette.Ink,
                     fontFamily = FontFamily.Monospace,
                     letterSpacing = (-.04).sp,
                     fontWeight = androidx.compose.ui.text.font.FontWeight(600),
@@ -119,8 +120,11 @@ fun GlassSettingsScreen(
                 Text("秒", fontSize = 14.sp, color = GlassPalette.Ink3,
                     modifier = Modifier.padding(bottom = 8.dp))
             }
-            Spacer(Modifier.height(14.dp))
-            // 三段延迟条：块长 0.64 / 步进 0.54 / 推理实时耗时。
+            if (latencyMs == null) {
+                Text("未测量 · 延迟由块长、推理与系统缓冲共同决定", fontSize = 12.sp, color = GlassPalette.Ink3)
+                Spacer(Modifier.height(8.dp))
+            } else Spacer(Modifier.height(14.dp))
+            // 这是构成参考而非线性求和：块长与步进本身会重叠。
             Row(
                 modifier = Modifier.fillMaxWidth().height(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -130,6 +134,7 @@ fun GlassSettingsScreen(
                 LatSeg(((lastBlockMs / 1000f).coerceAtLeast(0.01f)) / 1.4f,
                     GlassPalette.Aurora().c1, motionOff)
             }
+            Text("构成参考：块长与步进重叠；总延迟还受推理与系统缓冲影响", fontSize = 11.sp, color = GlassPalette.Ink3)
             // 网页是三条完整 kv 行，不是横向图例；窄屏也能稳定阅读。
             Spacer(Modifier.height(8.dp))
             LatencyInfoRow("块长", "0.64 s", GlassPalette.Ink)

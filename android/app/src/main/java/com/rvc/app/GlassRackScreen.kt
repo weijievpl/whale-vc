@@ -82,7 +82,7 @@ fun GlassRackScreen(
     // 网页 `#mods` 以 .3s opacity 表达总机架旁路；直接赋 alpha 会让整块
     // 参数区在开关切换时闪断，也失去原型的“保留参数、暂不可调”层次。
     val rackContentAlpha by animateFloatAsState(
-        targetValue = if (rackEnabled) 1f else .35f,
+        targetValue = if (rackEnabled) 1f else .58f,
         animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(300),
         label = "rack-content-alpha",
     )
