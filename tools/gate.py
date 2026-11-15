@@ -1421,7 +1421,7 @@ def l35_lifecycle():
 
     shell_ui = read(os.path.join(SRC, "GlassAppShell.kt"))
     settings_ui = read(os.path.join(SRC, "GlassSettingsScreen.kt"))
-    if "vm.glassReduceMotion.collectAsState()" not in shell_ui or \
+    if "vm.glassReduceMotion.collectAsStateWithLifecycle()" not in shell_ui or \
             "vm.setGlassReduceMotion" not in settings_ui:
         fails.append("玻璃 UI: 减弱动效未通过 ViewModel StateFlow 实时生效")
     else:
