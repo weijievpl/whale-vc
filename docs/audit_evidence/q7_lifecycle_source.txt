@@ -1,0 +1,659 @@
+## lifecycle core
+    //
+    // 修法：注入通道没开时（即没有目标 App 需要喂声音），
+    // 退到后台立刻停引擎释放麦克风，回前台自动恢复。
+    // 注入通道开着则必须保持 —— 那是用户明确要的用法，且已由前台服务保活。
+    @Volatile private var suspendedByBackground = false
+
+    fun isSuspendedByBackground(): Boolean = suspendedByBackground
+
+    /** Activity.onStop 回调。
+     *
+     * ============ 【v0.4.11a / P1-D】重写：不再切后台就自杀 ============
+     *
+     * 历史：v0.4.1 为了让出麦克风，在这里把引擎 + 注入 + 前台服务**全部停掉**
+     * （见下方旧注释）。它确实解决了「录音机撞上麦克风占用」，但代价是
+     * 这个 App 的核心场景直接作废 —— 变声是为了在微信/游戏里说话，
+     * 而那些场景**必然要求 App 在后台继续工作**。
+     *
+     * 真机证据（2026-11-10 07:54，v0.4.10a）：
+     *   AppOps: RECORD_AUDIO: foreground      ← 只允许前台录音
+     *   topResumedActivity: com.ss.android.ugc.aweme
+     *   dumpsys activity services com.rvc.app → 空（前台服务没在跑）
+     *   rvc_py.log: ①read n=960 rms=0.00000 pk=0.00000   ← 系统给静音
+     * 于是静音门每块都判"没说话" → 返回 np.zeros → UI 报「5 秒无输出」。
+     * 用户听到的是"喂喂喂它听不见"。
+     *
+     * 正确的取舍：
+     *   · 变声正在跑（引擎或注入开着）→ 切后台时**保持前台服务**，
+     *     并声明 FOREGROUND_SERVICE_TYPE_MICROPHONE。
+     *     Android 因此把本进程视为"正在录音的活跃进程"，
+     *     AppOps 从 foreground 升级为前台录音身份，AudioRecord 不再被静音。
+     *   · 变声没在跑 → 什么都不做（本来就没占麦克风）。
+     *   · 用户主动"停止变声" → setHalActive(false) 那条路径**仍然**会停服务，
+     *     "让出麦克风"的诉求在那里满足，不再靠 onStop 兜底。
+     *
+     * 这样两个需求不再冲突：想用录音机就点停止（服务立刻撤掉），
+     * 想在微信里用就保持开启（服务常驻，麦克风权限保住）。
+     */
+    fun setSuspendedByBackground(suspend: Boolean) {
+          RvcDiagnostics.record("ViewModel.setSuspendedByBackground suspend=$suspend")
+        if (suspend == suspendedByBackground) return
+        if (!suspend) return
+        val injectOn = VirtualMicEngine.isRunning()
+        val engineOn = AppAudioPreview.isRunning()
+        if (!engineOn && !injectOn) {
+            // 没在跑 → 本来就不占麦克风，任何额外动作都是多余
+            suspendedByBackground = false
+            return
+        }
+        suspendedByBackground = true
+        // 【P1-D】保持前台服务常驻 —— 这是后台仍能录音的唯一保障。
+        // 引擎与注入都不停：用户就是为了在别的 App 里说话才开的变声。
+        runCatching { RvcAudioService.start(getApplication()) }
+        _notice.value = "已切到后台：变声继续运行（前台服务常驻，麦克风权限保持）"
+        debugLog("[lifecycle] onStop → 保持引擎+注入+前台服务（后台续跑）" +
+            " engineOn=$engineOn injectOn=$injectOn")
+    }
+
+    /** Foreground must not reuse a stale native/audio state after background process pressure. */
+    fun reconcileAfterForeground() {
+        val engineActual = AppAudioPreview.isRunning()
+        val injectActual = VirtualMicEngine.isRunning()
+        val uiEngine = _halActive.value
+        val uiInject = _injectRunning.value
+        RvcDiagnostics.record("foreground reconcile uiEngine=$uiEngine actualEngine=$engineActual uiInject=$uiInject actualInject=$injectActual")
+        if ((uiEngine && !engineActual) || (uiInject && !injectActual)) {
+            _halActive.value = false
+            _injectRunning.value = false
+            _injectOpening.value = false
+            _notice.value = "后台状态已失效，已安全回落为停止"
+            RvcDiagnostics.record("状态回落 Stopped: stale audio/native handle avoided")
+        }
+    }
+
+    /** Activity.onStart 回调。 */
+    fun resumeFromBackground() {
+        if (!suspendedByBackground) return
+        suspendedByBackground = false
+        // 【P1-D】后台期间引擎是持续跑的，回前台不需要"恢复"，只需要把状态对齐。
+        // 这里绝不能重新 start()：那会重建 Python 会话 / 重新 create 模型，
+        // 造成"回到 App 就卡一下"的观感。
+        if (AppAudioPreview.isRunning() || VirtualMicEngine.isRunning()) {
+            _notice.value = "已回到前台：变声一直在运行"
+        } else {
+            _notice.value = "已回到前台。需要变声时请手动开启。"
+        }
+        debugLog("[lifecycle] onStart → 不重建引擎（后台未中断）")
+    }
+
+    /** App 内麦克风试听开关。只使用应用权限与私有文件，不要求 root/HAL。 */
+    fun setHalActive(active: Boolean) {
+          RvcDiagnostics.record("ViewModel.setHalActive active=$active")
+        // 【v0.3.6 边界修复】用户主动停止变声时，必须清掉"因后台挂起"的标记。
+        // 否则：切后台(挂起=true) → 用户主动停止 → 回前台 → resumeFromBackground()
+        // 会把用户刚关掉的变声又偷偷打开。这是很典型的"App 自己做主"体验事故。
+        if (!active) suspendedByBackground = false
+        if (active == AppAudioPreview.isRunning()) {
+            _halActive.value = active
+            return
+        }
+        viewModelScope.launch {
+            if (!active) {
+                // 变声停了 → 仲裁器无事可做，先停掉（否则它会在后台继续跑 su）
+                stopArbiter()
+                // 【v0.3.6】关变声时必须连带解除注入通道，否则目标 App 会陷入
+                // "注入通道还在，但音源已停" = 纯静音。这是用户报的
+                // "其他软件根本发不出语音"的另一半原因。
+                val injectWasOn = VirtualMicEngine.isRunning()
+                if (injectWasOn) {
+                    VirtualMicEngine.release(getApplication())
+                    _injectRunning.value = false
+                    _injectOpening.value = false
+                }
+                withContext(Dispatchers.IO) { AppAudioPreview.stop() }
+                runCatching { RvcAudioService.stop(getApplication()) }
+                _halActive.value = false
+                _notice.value = if (injectWasOn) {
+                    "变声已停止，注入通道同时关闭（否则对方会听到静音），麦克风已释放"
+                } else {
+                    "变声已停止，麦克风已释放"
+                }
+                return@launch
+            }
+            val roleDir = RoleManager.currentRoleDir(core.filesDir, core.prefs)
+            // ONNX 角色模式：不需要角色包/共享件，只要 /sdcard/models/胡桃 三个 onnx
+            if (AppAudioPreview.useOnnxRole) {
+                // 【v0.4.18a / S3 重装自愈】先查存储权限再报"缺模型"：
+                // 权限被拒时所有目录候选都落空，报"缺模型"会误导用户去找模型。
+                core.storageAccessProblem()?.let { problem ->
+                    _halActive.value = false
+                    _notice.value = problem
+                    debugLog(problem)
+                    return@launch
+                }
+                if (core.onnxModelDir() == null) {
+                    _halActive.value = false
+                    _notice.value = "缺 ONNX 模型：/sdcard/models/胡桃/{hubert768v2,rmvpe,hutao}.onnx"
+                    return@launch
+                }
+                // 先拉前台服务，防止切到微信后进程被冻结
+                runCatching { RvcAudioService.start(getApplication()) }
+                val p = params()
+                AppAudioPreview.onnxPitch = p.key.toFloat()
+                AppAudioPreview.onnxIndexRate = p.idx
+                AppAudioPreview.onnxRmsMix = p.rms
+                AppAudioPreview.start(
+                    context = getApplication(),
+                    core = core,
+                    key = p.key,
+                    rms = p.rms,
+                    indexRate = p.idx,
+                    protect = p.prot,
+                    roleDir = null,
+                    // 关键：引擎可能启动后几秒内失败退出（模型缺失/QNN 初始化失败等）。
+                    // 之前这里只写内存日志、且无条件把 halActive 设为 true，
+                    // 导致 UI 显示"运行中"但实际引擎已死，用户完全看不到错误。
+                    onStatus = { msg ->
+                        debugLog(msg)
+                        _notice.value = msg
+                        _halActive.value = AppAudioPreview.isRunning()
+                        _engineDetail.value = msg
+                    },
+                )
+                // 等 200ms 让引擎越过初始化阶段，再读真实状态
+                kotlinx.coroutines.delay(200)
+                val alive = AppAudioPreview.isRunning()
+                _halActive.value = alive
+                _notice.value = if (alive) {
+                    "ONNX 角色试听已启动"
+                } else {
+                    "引擎启动失败：${_engineDetail.value}"
+                }
+                // 【P1-E】引擎活了才开始仲裁（没音源时注入了也是静音）
+                if (alive) startArbiter()
+                return@launch
+            }
+            if (roleDir == null) {
+                _halActive.value = false
+                _notice.value = "请先在「模型包」导入并选择角色（或改用 ONNX 角色模式）"
+                return@launch
+            }
+            if (!RoleManager.isSharedReady(core.filesDir)) {
+                _halActive.value = false
+                _notice.value = "请先在「模型包」导入本机 SoC 对应的共享件"
+                return@launch
+            }
+            val p = params()
+            AppAudioPreview.start(
+                context = getApplication(),
+                core = core,
+                key = p.key,
+                rms = p.rms,
+                indexRate = p.idx,
+                protect = p.prot,
+                roleDir = roleDir,
+                onStatus = { msg ->
+                    _notice.value = msg
+                    _halActive.value = AppAudioPreview.isRunning()
+                },
+            )
+            _halActive.value = true
+            // 【P1-E】引擎起来了 → 开始按需注入仲裁
+
+## preview lifecycle
+    /** ONNX 角色 rms 包络混合比。实测 0.25 比 P9 默认 0.75 保真度高约 0.017。 */
+    @Volatile var onnxRmsMix: Float = 0.25f
+
+    fun start(
+        context: Context,
+        core: RvcCore,
+        key: Int,
+        rms: Float,
+        indexRate: Float,
+        protect: Float,
+        roleDir: String?,
+        onStatus: (String) -> Unit,
+    ) {
+        // ============ 【P1-A】诊断事务在跑 → 快速拒绝（仅提示，不是安全保障） ============
+        // 不能阻塞等待：runMicSelfTest 会持租约 6 秒以上（含麦克风录制），
+        // 而 start() 由 viewModelScope 调用（可能在主线程）—— 等它必然 ANR。
+        // 任务要求里给了两个合法选项："等待其安全退出，**或明确拒绝**本次启动"，
+        // 这里选拒绝：用户会看到一句可操作的提示，而不是界面卡死。
+        //
+        // 【P1-A2 重要】这一句**不能**当作最终安全保障：
+        //   它是「读一次 @Volatile 字段」，与下面真正的取号（beginIfNoDiag）
+        //   之间隔着 reapAllHolders + join(3000) + 硬上限检查（数秒窗口）。
+        //   诊断线程完全可以在中间抢到租约。真正原子的是 L214 的 beginIfNoDiag()。
+        //   保留这一句只是为了让用户在绝大多数情况下立刻看到提示、不必等几秒。
+        if (PreviewSession.isDiagActive()) {
+            PreviewSession.noteStartRejectedByDiag()
+            val msg = "诊断自检正在进行（占用 Python 引擎），请等它结束后再开启变声"
+            runCatching { core.logToPy("[p1-a] 拒绝启动：$msg") }
+            onStatus(msg)
+            return
+        }
+
+        // 【P0-03 死锁防护】把「取旧 worker / 让位」与「join」分到锁内外。
+        // join 绝不能在持有 stateLock 时做 —— worker 的 finally 要拿 stateLock。
+        RvcDiagnostics.record("AppAudioPreview.start requested")
+        if (running) return
+        val prev: Int
+        val old: Thread?
+        synchronized(stateLock) {
+            if (running) return
+            running = true          // 先占位，阻止并发的第二次 start 走进来
+            prev = session
+            old = worker
+            session = 0
+        }
+        if (prev != 0) PreviewSession.abandon(prev)
+        // 【P0-03】必须停掉**所有**登记在册的 AudioRecord，而不只是 recorder 字段。
+        // 字段可能已被上一轮 start 清空，而旧 worker 仍阻塞在那只句柄的 read() 里
+        // —— 只停字段会让旧线程永久卡死（真机已复现 28 个线程堆积）。
+        val reaped = reapAllHolders()
+        // 【P0-03】收集**所有**存活 worker，不只是字段里那个。
+        val doomed: List<Thread> = synchronized(stateLock) {
+            val v = liveWorkers.values.toList()
+            liveWorkers.clear()
+            if (old != null && v.none { it === old }) v + old else v
+        }
+        for (w in doomed) w.interrupt()
+        // 主线程上不许 join（点"开启变声"会卡 → 观感就是卡死）。
+        // 让位已完成，pyLock 保证旧线程进不了 Python，隔离性不受影响。
+        val onMain = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+        if (!onMain) {
+            for (w in doomed) {
+                // 每只最多等 3s：极限情况 Python 正在跑 0.64s 块 + HTP 排队。
+                runCatching { w.join(3000) }
+            }
+        }
+        val stillAlive = doomed.count { it.isAlive }
+        if (stillAlive > 0) {
+            runCatching {
+                core.logToPy("[p0-03] $stillAlive 个旧 worker 未退出，靠 pyLock 隔离（prev=$prev）")
+            }
+            // 未退出的也要重新纳入跟踪，否则下一次又忘了它们。
+            synchronized(stateLock) { doomed.filter { it.isAlive }.forEachIndexed { i, w ->
+                liveWorkers[-1000 - i] = w
+            } }
+        }
+
+        // ④ 领新代际之前先做硬上限检查（sid 尚未分配，失败也不脏）
+        val pending = synchronized(stateLock) { liveWorkers.size }
+        if (pending > MAX_STALE_WORKERS) {
+            synchronized(stateLock) {
+                running = false
+                session = 0
+            }
+            val msg = "上一轮引擎仍在收敛（$pending 个 NPU 调用未返回），请稍等几秒再开启"
+            runCatching { core.logToPy("[p0-03] 拒绝启动：$msg") }
+            onStatus(msg)
+            return
+        }
+
+        // ④ 现在才领新代际 —— 【P1-A2】必须用 beginIfNoDiag()：
+     * 现在：
+     *   ① 用代际让位（旧 worker 从此进不了 Python，也不会再 reset）
+     *   ② 停 AudioRecord 解阻塞 read()，打断线程
+     *   ③ **有上限地等** worker 真的走完 finally（默认 3s）
+     *   ④ 无论等没等到，都不再并发 —— 因为 Python 侧有 pyLock 兜底
+     *
+     * 不在这里 join 无限等：极端情况下一个 0.64s 块 + HTP 排队可能超过 3s，
+     * 无限等会让 UI 卡死（这正是 v15 那个 ANR 的老毛病）。
+     */
+    fun stop() {
+        RvcDiagnostics.record("AppAudioPreview.stop requested")
+        val sid: Int
+        val rec: AudioRecord?
+        val w: Thread?
+        synchronized(stateLock) {
+            sid = session
+            session = 0
+            running = false
+            rec = recorder
+            w = worker
+        }
+        // 【P0-03 关键】停止用**独立的停止信号**，不动所有权。
+        // 若这里 abandon(sid)：
+        //   · worker finally 的 endIfOwner(sid) 会失败 → Python 全局永不 reset
+        //     → ONNX session 泄漏（每次开关漏一份模型内存）
+        // 若不发信号、只把本地 session 置 0：
+        //   · worker 循环条件是 isOwner(sid)，ownerSession 没变 → **永不退出**
+        //     真机实测：stop 后引擎仍在跑，utime 从 2649 涨到 6117，
+        //     rvc_status.json 里 engineRunning 与日志互相矛盾。
+        // 两者分开才能同时满足：循环能退出 + finally 有权收尾。
+        PreviewSession.requestStop(sid)
+        // 【P0-03 关键】这里**不让位**。
+        // 让位等于夺走 worker 的收尾权：它的 finally 会因 isOwner=false 跳过 reset，
+        // Python 全局（_ROLE/_ACC/_OUT…）就永远没人回收 —— 下一轮 create() 之前
+        // 会一直占着旧模型和旧缓冲，表现为"停止后再开启，前几秒声音是旧的/卡顿"。
+        // 正确做法：只置本地 session=0（本对象不再认为有活跃会话），
+        // 让 worker 的 finally 走 PreviewSession.endIfOwner() 原子收尾。
+        // 若 worker 卡死永不退出，下一次 start() 会先 abandon(prev) 兜底。
+
+        // 解阻塞 rec.read()。放在锁外 —— stop() 内部会走 binder，别拖住锁。
+        // 同样要覆盖所有代际（rec 只是"当前字段"，可能已不是卡住的那一只）。
+        reapAllHolders()
+        runCatching { rec?.stop() }
+        w?.interrupt()
+        // 【P0-03】主线程上**不许 join**。
+        // Activity.onDestroy() 和 ViewModel.onCleared() 都在主线程直接调 stop()，
+        // 在这里等 3 秒 = 必然 ANR（v15 那个卡死就是这么来的）。
+        // 主线程只负责"打断"，真正的隔离交给 pyLock ——
+        // 旧线程即使还活着，也进不了 Python，伤不到新会话。
+        val onMain = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+        if (!onMain && w != null && w.isAlive) {
+            // join 必须在锁外：worker 的 finally 需要 stateLock。
+            // 只等属于自己的那一代：期间别人若已 start 新会话，
+            // 这里 join 的仍是旧 thread 对象，不会误伤。
+            runCatching { w.join(3000) }
+        }
+        // 线程确实结束后才清共享引用；仍活着就留给它自己的 finally 按代际释放。
+        if (w == null || !w.isAlive) {
+            synchronized(stateLock) {
+                if (session == 0) {     // 没人抢着建新会话时才清
+                    recorder = null
+                    player = null
+                    worker = null
+                }
+            }
+        }
+        // 【P0-03 关键】这里**不 abandon**。
+        // 让位权必须留给 worker 自己的 finally（endIfOwner 才能原子地「让位+reset」）。
+        // 若 stop() 抢先 abandon：
+        //   · worker 的 endIfOwner 校验失败 → Python 全局（_ROLE 持有的 ONNX session、
+        //     _GAMMA/_DEN/_EQ）永远没人释放 → 每次开关泄漏一份模型内存；
+        //   · 而 ownerSession 已经被清，后续 start() 也不会替它还。
+        // 不 abandon 是安全的：worker 退出时会自己收尾；即使它卡死，
+        // 下一次 start() 会先 abandon(prev) 再 begin()，不会认错 owner。
+        // 主线程不 join 时进度也由 pyLock 保证 —— 旧线程进不了 Python。
+
+## service
+package com.rvc.app
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+
+/**
+ * 音频引擎保活服务。
+ *
+ * 为什么必须有它：
+ *   MIUI 在 App 进入后台后会冻结进程（日志实测：
+ *   "com.rvc.app/10344(31763): visible->invisible... invisible->background"），
+ *   冻结后 RVC 推理线程停摆、注入通道写入阻塞，
+ *   微信/录音机读到的是静音或原始麦克风。
+ *
+ * 有前台服务（FOREGROUND_SERVICE_MICROPHONE 类型）之后，
+ * 系统把进程视为"正在录音"的活跃进程，不会冻结。
+ */
+class RvcAudioService : Service() {
+
+    override fun onCreate() {
+        super.onCreate()
+        RvcDiagnostics.record("ForegroundService.onCreate")
+        startAsForeground()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+          RvcDiagnostics.record("ForegroundService.onStartCommand action=${intent?.action}")
+        if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        startAsForeground()
+        // 被系统杀掉后自动重启，保证变声不中断
+        return START_STICKY
+    }
+
+    private fun startAsForeground() {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val ch = NotificationChannel(
+                CHANNEL_ID,
+                "变声运行中",
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = "保持音频引擎在后台运行"
+                setShowBadge(false)
+            }
+            nm.createNotificationChannel(ch)
+        }
+
+        val open = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, RvcComposeActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+
+        val notif = builder
+            .setContentTitle("变声运行中")
+            .setContentText("麦克风 → 变声 → 注入，后台保持运行")
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIF_ID, notif,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
+            )
+        } else {
+            startForeground(NOTIF_ID, notif)
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    /**
+     * 【v0.3.6 关键修复：服务退出必须彻底让出麦克风】
+     *
+     * 用户报"这个软件直接抢了我的麦克风，其他软件根本发不出语音"。
+     * 除了主引擎在霸占 AudioRecord 之外，还有这条系统级放大器：
+     * 前台服务声明了 FOREGROUND_SERVICE_TYPE_MICROPHONE，系统会把本 App
+     * 当成"正在录音的活跃进程"——**只要服务没死干净，这个身份就一直留着**。
+     *
+     * 之前 stop() 只调 stopService()，如果是被系统杀掉或用户划掉任务，
+     * 走的是 onDestroy 但没有 stopForeground，麦克风身份残留。
+     *
+     * 现在：无论怎么退出（正常停止/被系统回收/任务划掉），都显式
+     * stopForeground(STOP_FOREGROUND_REMOVE)，把通知和麦克风身份一起撤掉。
+     */
+    override fun onDestroy() {
+        RvcDiagnostics.record("ForegroundService.onDestroy")
+        RvcDiagnostics.flushTimeline("ForegroundService.onDestroy")
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
+        }
+        runCatching {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(NOTIF_ID)
+        }
+        super.onDestroy()
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // 用户从最近任务划掉 App：不要留后台幽灵录音
+        runCatching { AppAudioPreview.stop() }
+        runCatching { stopSelf() }
+        super.onTaskRemoved(rootIntent)
+    }
+
+    companion object {
+        private const val CHANNEL_ID = "rvc_audio"
+        private const val NOTIF_ID = 1001
+        const val ACTION_STOP = "com.rvc.app.STOP_AUDIO"
+
+        fun start(ctx: Context) {
+            val i = Intent(ctx, RvcAudioService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                ctx.startForegroundService(i)
+            } else {
+                ctx.startService(i)
+            }
+        }
+
+        fun stop(ctx: Context) {
+            runCatching { ctx.stopService(Intent(ctx, RvcAudioService::class.java)) }
+        }
+    }
+}
+
+## diagnostics
+package com.rvc.app
+
+import android.app.ActivityManager
+import android.app.Application
+import android.content.Context
+import android.os.Build
+import android.media.AudioManager
+import android.content.Intent
+import androidx.core.content.FileProvider
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+
+/**
+ * Small, process-local crash/lifecycle flight recorder. It never controls audio or
+ * inference; it only preserves evidence before Android kills this process.
+ */
+object RvcDiagnostics {
+    private const val MAX_EVENTS = 200
+    private val lock = ReentrantLock()
+    private val events = ArrayDeque<String>(MAX_EVENTS)
+    @Volatile private var app: Application? = null
+
+    fun install(application: Application) {
+        app = application
+        record("Application.onCreate pid=${android.os.Process.myPid()}")
+        exportHistoricalExitReasons(application)
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            writeCrash("uncaught thread=${thread.name}", throwable)
+            previous?.uncaughtException(thread, throwable)
+        }
+    }
+
+    fun record(event: String) {
+        val line = "${stamp()} $event"
+        lock.withLock {
+            if (events.size == MAX_EVENTS) events.removeFirst()
+            events.addLast(line)
+        }
+    }
+
+    fun flushTimeline(reason: String) {
+        val context = app ?: return
+        val body = buildString {
+            append("reason=").append(reason).append('\n')
+            append(snapshot())
+        }
+        writeBoth(context, "lifecycle_timeline.txt", body)
+    }
+
+    fun latestExitSummary(context: Context): String {
+        val file = File("/sdcard/RVC_UI_Audit/exit_info.txt")
+        return file.takeIf { it.isFile }?.readLines()?.firstOrNull()?.take(120) ?: "暂无历史退出记录"
+    }
+
+    fun exportBundle(context: Context): Boolean = runCatching {
+        val outDir = File(context.cacheDir, "diagnostics").apply { mkdirs() }
+        val zip = File(outDir, "rvc_diagnostics.zip")
+        ZipOutputStream(zip.outputStream()).use { zos ->
+            listOf("exit_info.txt", "last_crash.txt", "lifecycle_timeline.txt").forEach { name ->
+                val src = File("/sdcard/RVC_UI_Audit/$name")
+                zos.putNextEntry(ZipEntry(name))
+                if (src.isFile) src.inputStream().use { it.copyTo(zos) }
+                zos.closeEntry()
+            }
+        }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", zip)
+        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+            type = "application/zip"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }, "导出 RVC 诊断").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    }.getOrDefault(false)
+
+    fun recordAudioEnvironment(context: Context) {
+        val am = context.getSystemService(AudioManager::class.java)
+        record("audio micMute=${am.isMicrophoneMute} mode=${am.mode}")
+    }
+
+    private fun exportHistoricalExitReasons(application: Application) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val text = buildString {
+            val am = application.getSystemService(ActivityManager::class.java)
+            val entries = runCatching {
+                am.getHistoricalProcessExitReasons(application.packageName, 0, 5)
+            }.getOrDefault(emptyList())
+            if (entries.isEmpty()) append("no historical process exit reasons\n")
+            entries.forEachIndexed { index, info ->
+                append("#").append(index)
+                    .append(" reason=").append(info.reason)
+                    .append(" subreason=").append(info.description ?: "")
+                    .append(" status=").append(info.status)
+                    .append(" timestamp=").append(info.timestamp)
+                    .append('\n')
+                runCatching {
+                    info.traceInputStream?.bufferedReader()?.use { it.readText().take(4096) }
+                }.getOrNull()?.takeIf { it.isNotBlank() }?.let {
+                    append("trace:\n").append(it).append('\n')
+                }
+            }
+        }
+        writeBoth(application, "exit_info.txt", text)
+    }
+
+    private fun writeCrash(prefix: String, throwable: Throwable) {
+        val context = app ?: return
+        val text = buildString {
+            append(prefix).append('\n')
+            append(android.util.Log.getStackTraceString(throwable)).append('\n')
+            append("timeline:\n").append(snapshot())
+        }
+        writeBoth(context, "last_crash.txt", text)
+    }
+
+    private fun snapshot(): String = lock.withLock { events.joinToString("\n", postfix = "\n") }
+    private fun stamp(): String = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
+
+    private fun writeBoth(context: Context, name: String, body: String) {
+        runCatching { File(context.filesDir, name).writeText(body) }
+        runCatching {
+            val out = File("/sdcard/RVC_UI_Audit/$name")
+            out.parentFile?.mkdirs(); out.writeText(body)
+        }
+    }
+}
+
+class RvcApplication : Application() {
+    override fun onCreate() { super.onCreate(); RvcDiagnostics.install(this) }
+    override fun onTrimMemory(level: Int) { RvcDiagnostics.record("Application.onTrimMemory level=$level"); super.onTrimMemory(level) }
+}

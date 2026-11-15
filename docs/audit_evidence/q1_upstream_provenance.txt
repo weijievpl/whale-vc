@@ -1,0 +1,118 @@
+## git origin and baseline
+origin	https://github.com/riorgord/rvc-mobile.git (fetch)
+origin	https://github.com/riorgord/rvc-mobile.git (push)
+281 /tmp/audit_git_all.tsv
+e4937b9e8decf0c3bec188679fde45601d30272b	2026-08-24	存档1：拆分之前
+108b2261dfeb59020ec1fe23f93b30728cad5fd9	2026-08-24	存档点2: jielaide ②拆分进 App(z_producer+dec_short)+ ②拆分/模拟按钮
+e0daa5a0a4e95577b39cdfbf45c55c46b15bd72a	2026-08-25	存档点3: 压缩优化一(fcpe默认预载+index_mix降维搜256+原始混+rms向量化+profiling开关+runLive接f0)
+05382f0efccda83c74cb3d44d55f3c69b1235c60	2026-08-25	存档点4: index_mix回768精确+v2常量缓存(BLAS 49.5G发现)+interp/rms全向量化+ph/gen细分计时+BLAS探针
+8abbd125180632dd208da8688bf9119473c40176	2026-09-01	存档点 9月1日
+d7d1f6eefbb19791ebad37a2ee37463f2e732ce7	2026-09-02	未作多线程的降噪，k50u要换架构了
+9f4dec806c057811a48ebbd3d13920693e6cce28	2026-09-17	在不改架构的情况下通过优化管线解决了在8+上的延迟问题
+a1be64e5937b8d9e3e3bdd89325fee0ace812d66	2026-09-17	播放日志:空等改为真实欠播计数
+c393eb0839dfc94df0228aa1a059d17404d56f6a	2026-09-18	P0: 集成 GlassMic 注入核心(LSPosed 模块骨架 + SILENCE/REAL_MIC 验证链路)
+1f9bec65d9cf5b2d0f260e8aa57cc52625ca97e6	2026-09-19	检查点: 微信语音修复 + native hook 移植 + LSPosed 动态作用域
+75c174ab34ed93039296fea8570d54ba90a996d8	2026-09-21	检查点: HAL桥接 v0.1 可用(微信实时变声链路 + root中继 + 动态静音 + 代际丢弃)
+bf69b90ca90f3006aeae4e7ccf7a11120bcfeb3c	2026-09-21	清理:移除 GlassMic/LSPosed 注入旧代码和依赖,只保留 HAL 桥接路线
+d1767d6a62cfef11e69bf235bccb93d50544bd01	2026-09-21	Add model-builder: RVC pth+index -> phone role pack zip
+ffc026a90d7472bc928cbe68b895e04bed4c5387	2026-09-21	Fix convert.py cross-platform QNN step; add naiqiawang configs
+d2943d5a457e583deffd380a89301edfee6b53c6	2026-09-21	Role pack loading: SAF import + shared.zip download + Python role_dir
+a0591781a885eb38981b7e6e8a1a005615674931	2026-09-21	Slim APK: drop role/legacy QNN files from assets; arch check on import
+244bbb1f9902c7b77b3c3086dbeafcd42c898350	2026-09-21	Fix role import: write manifest.json into role dir
+20385999a43b14375a776385de21da333da0e884	2026-09-21	Fix role switch stuck on first model + silence leak after pause
+8a6b89d8c60539dc4e69f8af8dc7608076013202	2026-09-21	Add one-tap HAL module install/update from bundled assets
+db92e22b3399f335660924939bba53346f08ae9d	2026-09-21	Rename app display label to RVC Mobile
+9bc8b89df0dfaabc500a0096caa11ef536480afe	2026-09-21	Slim APK: remove shared models/periphery from assets; real download URLs
+51c7aad99d394c0b735f6ac5ef6b93f159386881	2026-09-21	Add online catalog: Catalog.kt, dynamic SoC detect, online library UI
+18a3fdf658e41dec8fe9006513a81d7ca21c657c	2026-09-22	Add official license texts and NOTICE for shared components
+385d5c87c3b27400a53dee9cede34358e192c51b	2026-09-22	Include LICENSES in shared.zip build; update catalog sha256/size
+a3d0d01d5a90193188002ea6abf32b38c7aa7d5d	2026-09-23	Add release materials: README, LICENSE(GPL-3.0), third-party notices, release checklist, dual license
+3424f22c2c10e8dadc18f1ef6bde820f0e39dc7c	2026-09-23	Drop dual-license plan; keep pure GPL-3.0 open source
+6f8885ae65a0ff8da5871358ce9d493b958d76ed	2026-09-23	Expand third-party notices with APK runtime dependencies
+f7c33fc35368e81f95e1a5cb06da6c16396993c2	2026-09-23	Add QNN AI Stack license and SDK notice; clarify Qualcomm redistribution terms
+bac354d29a020a96eec18d8704feebdd5e39aca1	2026-09-23	Clarify Qualcomm vendor libs provenance in third-party notices (SDK-shipped, redistributable)
+4e18e8c77e5daf475bc7feea503b5352b6e4e682	2026-09-23	Remove unused TorchGate spectral-gating libtg.so (dead code; replaced by DeepFilterNet3)
+a02ec40ba80ef8825d1d2bf1b4810236c03aad21	2026-09-24	App多设备: SoC识别弹窗+手动选择, 下载走catalog, rmvpe改用64, 模型包version
+71ad837a00b4fa11ca310d0f9c0f5214a4fcf9c2	2026-09-24	QNN运行时多arch打包: jniLibs增V73/V75/V79/V81 Stub+Skel, 删无用assets/hexagon-v69, preload全arch
+0a8cf0bf2fc33f6ee040b94bcddf6c6116ac0d63	2026-09-24	模型版本管理: shared_manifest持久化+最低版本门槛+在线更新检测, catalog解析app_min_version
+23bbf6ae2214d9ae406e458b3793ce6dcc64e2c9	2026-09-24	防重复下载: 共享件已就绪且版本最新时跳过下载
+2d1f7db7401077e8364592633764903237682af1	2026-09-24	角色包8 Elite编译配置: htp_cfg_8e(V79)+naiqiawang/jielaide 8e配置
+744b7dd95b44d31d1648f7e6f29e9405ad29dd8d	2026-09-24	HAL开局漏原声诊断: App日志(reset/filler/空输出/首块输出)+内置模块v0.3-debuglog
+8e4fc23512bfa7ea4b817a0ff273717e00b40918	2026-09-24	恢复 libgsv HTP burst: 修复延迟回退(410ms->180ms); 测延迟打印温度; 移除 V69 全量 backend 精简包
+26cb87789fa16ce9aec679bbe875199be784a7c0	2026-09-25	使用系统 libcdsprpc 修复 K80 QNN 14001
+61de9bcd60d4a5b1add93cfd993179e0fe136166	2026-09-26	rvc_app: HAL scheme detection + KSU/Magisk su path fallback
+db759b3933c3d982bf9eeeebbb3c91567b666298	2026-09-27	设备兼容性拦截:三档判定(红/黄/绿)+ 设备检测测试按钮 + App 版本 0.1.0b
+61fad6ca8c4210c82dece27b545da4c199bb5669	2026-09-27	黄档弹窗改 10s 倒计时(开屏广告样式)+ README 设备兼容性/安装拦截表
+24e9b6a1a159527f4fa262628bb90367700dfd45	2026-09-27	release 签名配置: keystore.properties(gitignore) + signingConfigs.release
+c16d92617f86cbf5aae58576ecc9207b9b7fe4b1	2026-09-28	P0/P0.5: Compose+Miuix 构建链升级与冒烟验证
+bcee7d0d2af2b28d703ad80fdc2a5800e8a12e1a	2026-09-28	P1: 业务逻辑抽取到 RvcCore(为 Compose 化铺路)
+9d60d725297e49ab8ee2c403b69f815842ce8fa0	2026-09-28	P2.1: Compose+Miuix 新 UI 骨架(三 tab 导航 + launcher 切换)
+b849d75fb8f6c218abf6ba7c30e654cae7d9e869	2026-09-28	P2.2: 角色 tab(转化脚本角色 + 自己的角色库)
+a4f63e0bf536eed3497a966de767f7c85e0ea977	2026-09-28	P2.3: 在线库 tab(共享件状态/下载/导入/在线角色)
+affaa44128992e5e9798a032c2dc40276cddd0c6	2026-09-28	P2.4: 设置 tab(HAL 桥接开关/安装模块/SoC/关于)+ 修复嵌套 Scaffold 顶栏遮挡 + 弹窗按钮布局与返回键兜底
+e3436c74188a3545d4e64cecfba84b303b970f3e	2026-09-28	P2.5: 调试页(版本号 5 连击进入)+ 参数面板 + 动作按钮 + 日志流 + 延迟 + SoC 弹窗 + YELLOW 倒计时
+f3ec357224d4d4d0c07b164586963519e004130a	2026-09-28	P2.6: 旧 MainActivity 退役(manifest 移除声明,代码留档)+ 全量回归
+439b90735101b8c76fa523149eda1204a824218f	2026-09-28	P2.7: UI 排布重构——变声首页(大开关+参数)+ 模型包合并 + 调试页只留测试
+1f17217ce2b22da31d2949e4a61125a88fa21733	2026-09-28	fix: 参数调整真正生效(HAL 桥接启动读首页参数)+ 改参数即停(像切模型)
+2c51045801606c5f63abac0828b5c3d0c623bc52	2026-09-28	0.1.1a: 角色管理(重命名/删除)+ 在线角色库刷新 + 版本号
+83ccfb57d697d11278acba1cd16570ab5e81be22	2026-09-28	开源准备: 补第三方许可(Miuix/AndroidX)+ RELEASE 清单 + 构建说明;QNN 头文件移出仓库;删本地 trustStore
+f10e4ab4d0a95f3e27d7024de16ef67d2b7b9c33	2026-09-28	建仓清理: 剔除死代码/脚手架/个人配置,Chaquopy Python 路径改环境变量
+2b23c48462dbe5c9ce0845c6f71046a813f4138d	2026-09-28	README: 补致谢(蓝色大肥鱼 + RVC-Project)
+0f48126584b7d60afb1782a713dd35b367d062c0	2026-09-28	README: 致谢注明蓝色大肥鱼=DeepSeek
+19becc0c3a94c790721fdbb723efd8f7d52ce89e	2026-09-28	README: 许可/红线措辞软化(对外友好版,去掉点名厂商/作者)
+bb5b9afe7e3c928b378041214e367f5dc1365bed	2026-11-08	feat: 五栏 UI + 虚拟声卡注入 + 变声链路完整落地
+57629977b5e448c6b93440ed07482aac798ef3f3	2026-11-08	feat(py): ONNX/QNN 推理链 + v9.1 特征平滑 + HTP 加速
+def87b736678bfa7ba1a96e2f5820072d55b11da	2026-11-08	feat(native): root helper 注入载荷 + JNI 库 + QNN 依赖
+a678bf139f3d7d75095ae0d159f46309af894a23	2026-11-08	chore: 移除不再使用的 rvc_module.zip 资产
+21ac7f5364eafaa37ce4a9ad57c399e23675d6a3	2026-11-08	docs: 开发与调试手册（注入 helper 五条约束 / 真机验证步骤 / 文件地图 / 已知边界）
+e8002b3947274dbc1fc8469b20fb5bdb680c8578	2026-11-08	fix: 注入可覆写 + 幻觉音/机械声三个根因（v0.1.3a）
+efacb66d9018cceffb9c1075e66a5bb5c7d0e222	2026-11-09	fix(v0.1.4a): 全链路闭环 —— QNN 张量名解析 + TCP 注入通道 + 工程规范
+64ce1a113b3be2f34f14ee84f944064edc344fb1	2026-11-09	fix(v0.1.6a): 块间串音 + 特征时序 + 注入清场三个真根因
+c54bf46e390c900898b23e9072497ec97642f4f8	2026-11-09	fix(v0.1.7a): 软限幅块间跳变 + gen 路径落盘诊断
+d201e969149ad560771c63359c27ddcd2c01eb57	2026-11-09	fix(v0.2.4a): 噪声幻觉 + 注入通道打不开 —— 三个根因
+25d24b20e41711b05150d4227dd8c44d4228cc30	2026-11-09	fix(v0.2.5a): 推翻上一版方案 —— 注入 rc=-1 与"说话却说别的"两个真根因
+165af553881751e43eaa35aafd68113b81f82886	2026-11-09	fix(v0.2.8a): f0 转置错误（咿呀根因）+ 模型界面 + 声音自动适配
+6c952b0f7a7270df5d8407b2d737de76d827e97d	2026-11-09	fix(v0.2.9a): 注入通道真根因（进程没杀到）+ 3分钟朗读脚本
+09ab27cc3eec752356ea42d09f0fe7bd9e1cefae	2026-11-09	fix(v0.3.0a): 注入通道真正闭环 —— App 比 helper 早死 2.7 秒
+24cc77ba9ee0bd4df650e301d4d9ff66eed3858e	2026-11-09	fix(v0.3.1a): 模型页空列表 —— 两套模型路径从未打通
+a438e4c594dc9f41b5adab74614f109bce76fe5a	2026-11-09	feat(v0.3.2a): UI 优化 —— root 红绿状态 + 角色头像 + 设置页去过时文案
+eec0b3f1aa264cf387dba9e375f4ba0aa245d45e	2026-11-09	fix(v0.3.3a): 音频量程三层防护 + HANDOVER 交接文档
+1f3119fee4355eb1f74fe3800bfbf8a75a8270d8	2026-11-09	diag(v0.3.4a): gen 段耗时拆成 sgen(CPU) + fromhar(HTP)
+d4d385f6a84bdc9070736fcb1bbfa3a81c74f678	2026-11-09	feat(v0.3.5a): UI 精简 + 流畅度 + HANDOVER 数据流章节
+a80f38328797fc3e332d6d56c6248b76faff66bc	2026-11-09	docs: HANDOVER 版本号更新到 0.3.5a + 行号漂移提醒 + 版本历史补一条
+64a32a9b432a685ab3984a80a4b4de926652d093	2026-11-09	fix(v0.3.6c): 麦克风霸占彻底修复 + 三项崩溃修复 + 验证闭环
+7599175357b1e231dca05fec55493c6dba562d92	2026-11-09	fix(v0.3.7a): 音质根因 —— 系统 AGC + 按峰值归一 + 可验证的音质闸门
+## original root commits
+e4937b9e8decf0c3bec188679fde45601d30272b	2026-08-24	存档1：拆分之前
+108b2261dfeb59020ec1fe23f93b30728cad5fd9	2026-08-24	存档点2: jielaide ②拆分进 App(z_producer+dec_short)+ ②拆分/模拟按钮
+e0daa5a0a4e95577b39cdfbf45c55c46b15bd72a	2026-08-25	存档点3: 压缩优化一(fcpe默认预载+index_mix降维搜256+原始混+rms向量化+profiling开关+runLive接f0)
+05382f0efccda83c74cb3d44d55f3c69b1235c60	2026-08-25	存档点4: index_mix回768精确+v2常量缓存(BLAS 49.5G发现)+interp/rms全向量化+ph/gen细分计时+BLAS探针
+8abbd125180632dd208da8688bf9119473c40176	2026-09-01	存档点 9月1日
+d7d1f6eefbb19791ebad37a2ee37463f2e732ce7	2026-09-02	未作多线程的降噪，k50u要换架构了
+9f4dec806c057811a48ebbd3d13920693e6cce28	2026-09-17	在不改架构的情况下通过优化管线解决了在8+上的延迟问题
+a1be64e5937b8d9e3e3bdd89325fee0ace812d66	2026-09-17	播放日志:空等改为真实欠播计数
+c393eb0839dfc94df0228aa1a059d17404d56f6a	2026-09-18	P0: 集成 GlassMic 注入核心(LSPosed 模块骨架 + SILENCE/REAL_MIC 验证链路)
+1f9bec65d9cf5b2d0f260e8aa57cc52625ca97e6	2026-09-19	检查点: 微信语音修复 + native hook 移植 + LSPosed 动态作用域
+75c174ab34ed93039296fea8570d54ba90a996d8	2026-09-21	检查点: HAL桥接 v0.1 可用(微信实时变声链路 + root中继 + 动态静音 + 代际丢弃)
+bf69b90ca90f3006aeae4e7ccf7a11120bcfeb3c	2026-09-21	清理:移除 GlassMic/LSPosed 注入旧代码和依赖,只保留 HAL 桥接路线
+d1767d6a62cfef11e69bf235bccb93d50544bd01	2026-09-21	Add model-builder: RVC pth+index -> phone role pack zip
+ffc026a90d7472bc928cbe68b895e04bed4c5387	2026-09-21	Fix convert.py cross-platform QNN step; add naiqiawang configs
+d2943d5a457e583deffd380a89301edfee6b53c6	2026-09-21	Role pack loading: SAF import + shared.zip download + Python role_dir
+a0591781a885eb38981b7e6e8a1a005615674931	2026-09-21	Slim APK: drop role/legacy QNN files from assets; arch check on import
+244bbb1f9902c7b77b3c3086dbeafcd42c898350	2026-09-21	Fix role import: write manifest.json into role dir
+20385999a43b14375a776385de21da333da0e884	2026-09-21	Fix role switch stuck on first model + silence leak after pause
+8a6b89d8c60539dc4e69f8af8dc7608076013202	2026-09-21	Add one-tap HAL module install/update from bundled assets
+db92e22b3399f335660924939bba53346f08ae9d	2026-09-21	Rename app display label to RVC Mobile
+9bc8b89df0dfaabc500a0096caa11ef536480afe	2026-09-21	Slim APK: remove shared models/periphery from assets; real download URLs
+51c7aad99d394c0b735f6ac5ef6b93f159386881	2026-09-21	Add online catalog: Catalog.kt, dynamic SoC detect, online library UI
+18a3fdf658e41dec8fe9006513a81d7ca21c657c	2026-09-22	Add official license texts and NOTICE for shared components
+385d5c87c3b27400a53dee9cede34358e192c51b	2026-09-22	Include LICENSES in shared.zip build; update catalog sha256/size
+a3d0d01d5a90193188002ea6abf32b38c7aa7d5d	2026-09-23	Add release materials: README, LICENSE(GPL-3.0), third-party notices, release checklist, dual license
+3424f22c2c10e8dadc18f1ef6bde820f0e39dc7c	2026-09-23	Drop dual-license plan; keep pure GPL-3.0 open source
+6f8885ae65a0ff8da5871358ce9d493b958d76ed	2026-09-23	Expand third-party notices with APK runtime dependencies
+f7c33fc35368e81f95e1a5cb06da6c16396993c2	2026-09-23	Add QNN AI Stack license and SDK notice; clarify Qualcomm redistribution terms
+bac354d29a020a96eec18d8704feebdd5e39aca1	2026-09-23	Clarify Qualcomm vendor libs provenance in third-party notices (SDK-shipped, redistributable)
+4e18e8c77e5daf475bc7feea503b5352b6e4e682	2026-09-23	Remove unused TorchGate spectral-gating libtg.so (dead code; replaced by DeepFilterNet3)
+## blame backend initial files
+    696 author Coomi Agent
+    160 author coomi

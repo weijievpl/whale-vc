@@ -1,0 +1,21 @@
+APK=android/app/build/outputs/apk/debug/app-debug.apk
+166020850	
+18120344	lib/arm64-v8a/libonnxruntime.so
+16113780	classes.dex
+14244984	classes4.dex
+12322384	lib/arm64-v8a/libQnnHtpV81Skel.so
+12170373	assets/chaquopy/requirements-common.imy
+11491912	lib/arm64-v8a/libQnnHtpV79Skel.so
+11314428	lib/arm64-v8a/libQnnHtpV75Skel.so
+11308048	lib/arm64-v8a/libQnnHtpV69Skel.so
+11277560	lib/arm64-v8a/libQnnHtpV73Skel.so
+6698808	lib/arm64-v8a/libpython3.12.so
+5602320	lib/arm64-v8a/librnnoise.so
+4320326	assets/chaquopy/stdlib-common.imy
+3931536	lib/arm64-v8a/libQnnSystem.so
+3721048	lib/arm64-v8a/libcrypto_python.so
+3664480	lib/arm64-v8a/libQnnHtp.so
+1830716	classes3.dex
+1496361	assets/chaquopy/stdlib-arm64-v8a.imy
+1423696	lib/arm64-v8a/libc++_shared.so
+1032696	lib/arm64-v8a/libQnnHtpNetRunExtensions.so

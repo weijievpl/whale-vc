@@ -1,0 +1,14 @@
+## python packages
+## model selected hashes
+-- /sdcard/models/胡桃/hutao.onnx
+110898929 /sdcard/models/胡桃/hutao.onnx
+dd2e51b616a75ad6b7233bffad419a38afe22f4bda1479fd0eb229a2c86e17e6  /sdcard/models/胡桃/hutao.onnx
+-- /sdcard/models/胡桃/hubert768v2.onnx
+378353327 /sdcard/models/胡桃/hubert768v2.onnx
+1c9eda8aa057724ce6e218d601e86a952c977863a420cb880962658c9bb87ea9  /sdcard/models/胡桃/hubert768v2.onnx
+-- /sdcard/models/胡桃/rmvpe.onnx
+361688443 /sdcard/models/胡桃/rmvpe.onnx
+5370e71ac80af8b4b7c793d27efd51fd8bf962de3a7ede0766dac0befa3660fd  /sdcard/models/胡桃/rmvpe.onnx
+-- /sdcard/源码/模型/胡桃/胡桃.index
+547476299 /sdcard/源码/模型/胡桃/胡桃.index
+a82683562974be2a033ec1d990a8e2d1440d6e774e0f76c01b1f0287d4693de9  /sdcard/源码/模型/胡桃/胡桃.index

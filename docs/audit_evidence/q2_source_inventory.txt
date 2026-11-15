@@ -1,0 +1,100 @@
+## python sources
+android/app/src/main/python/__pycache__/aa_resample.cpython-312.pyc
+android/app/src/main/python/__pycache__/df3_denoiser.cpython-312.pyc
+android/app/src/main/python/__pycache__/eq_fix.cpython-312.pyc
+android/app/src/main/python/__pycache__/gsv_ort.cpython-312.pyc
+android/app/src/main/python/__pycache__/onnx_role.cpython-312.pyc
+android/app/src/main/python/__pycache__/p9_gamma.cpython-312.pyc
+android/app/src/main/python/__pycache__/rvc_index.cpython-312.pyc
+android/app/src/main/python/__pycache__/rvc_periphery.cpython-312.pyc
+android/app/src/main/python/aa_resample.py
+android/app/src/main/python/df3_denoiser.py
+android/app/src/main/python/eq_fix.py
+android/app/src/main/python/gsv_api.py
+android/app/src/main/python/gsv_ort.py
+android/app/src/main/python/onnx_diag.py
+android/app/src/main/python/onnx_epctx.py
+android/app/src/main/python/onnx_gen_bench.py
+android/app/src/main/python/onnx_gen_htp.py
+android/app/src/main/python/onnx_judge.py
+android/app/src/main/python/onnx_qnn_matrix.py
+android/app/src/main/python/onnx_role.py
+android/app/src/main/python/p9_gamma.py
+android/app/src/main/python/perf.py
+android/app/src/main/python/qnn_shared_test.py
+android/app/src/main/python/rvc_api.py
+android/app/src/main/python/rvc_index.py
+android/app/src/main/python/rvc_periphery.py
+android/app/src/main/python/rvc_stream.py
+## kotlin backend classes
+AppAudioPreview.kt
+AutoProbe.kt
+BusScreen.kt
+Catalog.kt
+DebugScreen.kt
+DeviceGuard.kt
+EchidnaRack.kt
+GlassAppShell.kt
+GlassBackdrop.kt
+GlassBusScreen.kt
+GlassDesignSystem.kt
+GlassModelScreen.kt
+GlassPalette.kt
+GlassRackScreen.kt
+GlassSettingsScreen.kt
+GlassVmicScreen.kt
+GlassWidgets.kt
+HalRvcBridge.kt
+HelperGen.kt
+HelperLifecycle.kt
+HomeScreen.kt
+InjectArbiter.kt
+ModelPackScreen.kt
+ModelPreset.kt
+OrtQnnProbe.kt
+PreviewSession.kt
+RNNoiseDenoiser.kt
+RackScreen.kt
+RoleAvatar.kt
+RoleManageDialog.kt
+RoleManager.kt
+RvcAudioService.kt
+RvcComposeActivity.kt
+RvcCore.kt
+RvcDiagnostics.kt
+RvcResampler.kt
+RvcViewModel.kt
+SettingsScreen.kt
+SharedDownloader.kt
+UiAudit.kt
+UiPalette.kt
+VirtualMic.kt
+VirtualMicEngine.kt
+VirtualMicScreen.kt
+VoiceProfileDialog.kt
+VoiceProfiler.kt
+VoiceScreen.kt
+VoiceScript.kt
+## assets
+688128	android/app/src/main/assets/testdata/gf_phone.bin
+368640	android/app/src/main/assets/testdata/rmvpe_ref.bin
+358400	android/app/src/main/assets/testdata/gya_ref_audio.raw
+358400	android/app/src/main/assets/testdata/gf_sine.bin
+172032	android/app/src/main/assets/testdata/gf_rnd.bin
+172032	android/app/src/main/assets/testdata/gf_pitch_emb.bin
+143360	android/app/src/main/assets/testdata/gya_audio.raw
+131072	android/app/src/main/assets/testdata/gya_mel_t.bin
+43008	android/app/src/main/assets/testdata/hubert_ref.bin
+19200	android/app/src/main/assets/testdata/hb7.bin
+19200	android/app/src/main/assets/testdata/hb6.bin
+19200	android/app/src/main/assets/testdata/hb5.bin
+19200	android/app/src/main/assets/testdata/hb4.bin
+19200	android/app/src/main/assets/testdata/hb3.bin
+19200	android/app/src/main/assets/testdata/hb2.bin
+19200	android/app/src/main/assets/testdata/hb1.bin
+19200	android/app/src/main/assets/testdata/hb0.bin
+12772	android/app/src/main/assets/vmicinject/classes.dex
+4464	android/app/src/main/assets/vmicinject/env.sh
+3164	android/app/src/main/assets/vmicinject/selftest.dex
+1024	android/app/src/main/assets/testdata/gf_speaker_emb.bin
+4	android/app/src/main/assets/testdata/gf_phone_lengths.bin

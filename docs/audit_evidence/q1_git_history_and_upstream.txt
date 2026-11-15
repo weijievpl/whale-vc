@@ -1,0 +1,364 @@
+## git log full
+883549f (HEAD -> v221-wip) audit-only: initialize backend audit baseline
+cbaadc4 fix(v223): retain Frost card width and hide inactive policy row
+3cc8fa6 fix(v223): complete audit capture and clean vmic settings UI
+1333421 v223 gate accept lifecycle-aware Compose state collectors
+9a2104d v223 fix debug audit launcher lifecycle
+3622675 v223 H1-H5 connect debug UI audit workflow
+f236bd4 v223 B3-B15 C2-C4 D1-D5 E1-E5 visual system and gallery
+28eb8f6 v223 A1-A4 lifecycle diagnostics and foreground reconciliation
+f8b6e5f fix(v222): add exit diagnostics and correct level meter
+5f604b2 build(v221): embed source revision and audit checker
+5e34e58 wip(v221): UI audit, pill nav, theme tokens (APK not yet built)
+c01f03f (main) feat(v0.4.179a): 统一胶囊导航与控件形状
+8aa4d8b fix(v0.4.178a): 修正玻璃层级与底栏遮挡
+a60d25a feat(v0.4.177a): 收敛玻璃控件与珊瑚强调色
+6793728 fix(v0.4.176b): 限定底栏命中区域
+9fddedb feat(v0.4.176a): 重构单层磨砂材质
+c3190f1 fix(v0.4.175a): 统一控件状态与时间轴
+aa91a17 feat(v0.4.174a): 增加统一组件调试画廊
+3477c35 fix(v0.4.173a): 收敛磨砂层与紧凑模型布局
+eacd3d2 fix(v0.4.172a): 修复全局边距与真实状态呈现
+fe7c631 feat(v0.4.171a): 建立紧凑控制台尺寸体系
+fc9183d fix(v0.4.170a): 收敛深色控制台与全局控件密度
+568a724 fix(v0.4.169a): 收敛设置选择态与底栏安全区
+c52960d fix(v0.4.168a): 统一全局底部导航栏结构
+535117b fix(v0.4.167a): 收敛磨砂控件层级与设置布局
+8a885a5 fix(v0.4.166a): 收敛玻璃层级与底部空间
+6ea6761 feat(v0.4.165a): 迁移磨砂共享背景模糊
+5ff3c09 fix(v0.4.164a): 收敛磨砂卡片与底栏单边框
+b74ac3b fix(v0.4.163a): 修复磨砂底栏高度与主题原子切换
+2e7419c fix(v0.4.162a): 收敛主题同步与磨砂底栏动效
+bcea740 fix(v0.4.161a): 修复玻璃页崩溃与磁盘模型头像导入
+1178fa6 release(v0.4.160a): 交付 v200 网页细节收敛
+404c67d feat(v0.4.159a): 对齐总线流程节点固定宽度
+7cfbe60 feat(v0.4.158a): 对齐设置延迟数字区内边距
+4b23868 feat(v0.4.157a): 对齐声卡注入标签容器内边距
+81dbfab feat(v0.4.156a): 对齐总线流程容器内边距
+3588eab feat(v0.4.155a): 对齐声卡注入标签字级
+cf1cde0 feat(v0.4.154a): 对齐总线流程节点标签间距
+d6354fa fix(v0.4.153a): 修正状态点光环布局模型
+e48ccfc feat(v0.4.152a): 对齐总线状态格内部间距
+2b46b8d feat(v0.4.151a): 平滑顶栏状态点反馈
+9d6a286 feat(v0.4.150a): 对齐材质选择卡文字层级
+053dceb feat(v0.4.149a): 对齐设置声卡分区标签节奏
+5ab7550 feat(v0.4.148a): 补齐模型相机入口语义
+33c4b2f feat(v0.4.147a): 细化模型恢复预设入口反馈
+e19bad2 feat(v0.4.146a): 细化总线角色入口按压反馈
+76ef2f9 feat(v0.4.145a): 扩大模型相机功能热区
+f2ca0e5 feat(v0.4.144a): 收敛暖棕自检状态轮廓
+88bb07b feat(v0.4.143a): 去除暖棕总线 Hero 工程轮廓
+ada8369 feat(v0.4.142a): 去除暖棕通用卡片工程边框
+5d3975c feat(v0.4.141a): 对齐机架效果链容器节奏
+61245af feat(v0.4.140a): 对齐模型参数标题层级
+bc7bcd9 feat(v0.4.139a): 收紧机架模块内边距
+ae6da9e feat(v0.4.138a): 对齐模型机架滑块行节奏
+a6e8744 feat(v0.4.137a): 对齐模型参数卡内边距
+7a50250 feat(v0.4.136a): 对齐开关行垂直节奏
+7ba8494 feat(v0.4.135a): 对齐声卡自检步骤卡内边距
+5c3dc41 feat(v0.4.134a): 收紧信息卡首尾留白
+481ee83 feat(v0.4.133a): 对齐设置延迟明细行节奏
+c75e734 feat(v0.4.132a): 对齐声卡状态信息行节奏
+113e3b3 fix(v0.4.131a): 减弱动效下即时切换页面
+ac38088 fix(v0.4.130a): 减弱动效下禁用残留入场动画
+47729e0 fix(v0.4.129a): 减弱动效下立即切换 Hero 边框
+3eeac4f feat(v0.4.128a): 对齐设置设备信息行节奏
+f7f70b8 fix(v0.4.127a): 修正暖棕主题滑块阴影层次
+6eaa5e3 feat(v0.4.126a): 对齐暖棕顶栏状态材质
+e100883 feat(v0.4.125a): 对齐暖棕模型机架滑块材质
+0ea03d2 feat(v0.4.124a): 细化暖棕总线 Hero 层次
+dd51add feat(v0.4.123a): 对齐暖棕底栏选中凹槽
+f6b0163 feat(v0.4.122a): 对齐暖棕注入标签材质
+7fb9c4f feat(v0.4.121a): 对齐暖棕自检按钮按压
+da17b82 feat(v0.4.120a): 对齐暖棕调校按钮按压
+f4b5e7e feat(v0.4.119a): 细化暖棕模型按钮按压层次
+e899be6 feat(v0.4.118a): 细化暖棕总线流程节点
+38bb1af feat(v0.4.117a): 细化暖棕材质选择卡层次
+2d75351 feat(v0.4.116a): 对齐暖棕总线主按钮材质
+f47b056 feat(v0.4.115a): 细化暖棕主题分段材质
+90af89b feat(v0.4.114a): 细化磨砂顶栏状态材质
+53ad514 feat(v0.4.113a): 细化暖棕机架链路材质
+e51d864 feat(v0.4.112a): 收敛声卡自检按钮材质
+8237ab6 feat(v0.4.111a): 收紧注入标签视觉密度
+4b4f83f feat(v0.4.110a): 细化模型相机焦点层
+0dd3d95 feat(v0.4.109a): 收敛模型调校按钮材质
+84e73c0 feat(v0.4.108a): 修正暖棕悬浮底栏材质
+aeb4333 feat(v0.4.107a): 强化暖棕开关实体层次
+f66405d feat(v0.4.106a): 细化暖棕开关开启层次
+2058315 feat(v0.4.105a): 对齐主按钮与底栏状态细节
+5770c5d feat(v0.4.104a): 平滑总线连线运行反馈
+835317a fix(v0.4.103a): 减弱动效时立即切换强调色
+0faadb7 feat(v0.4.102a): 平滑滑块读数反馈
+fdbd284 feat(v0.4.101a): 细化模型轮播浮层层次
+9883651 feat(v0.4.100a): 细化模型相机入口反馈
+851a2b0 feat(v0.4.99a): 平滑机架旁路反馈
+0a27122 feat(v0.4.98a): 细化模型调校入口反馈
+125123b feat(v0.4.97a): 对齐总线流程扫光时序
+20b7a88 feat(v0.4.96a): 还原总线电平量程语义
+99c64d0 feat(v0.4.95a): 平滑总线流程节点状态
+5569a5e feat(v0.4.94a): 细化声卡自检状态反馈
+bf9cd1e feat(v0.4.93a): 平滑注入目标标签状态
+56cc81a feat(v0.4.92a): 细化暖棕开关材质
+1c52efc feat(v0.4.91a): 平滑总线主按钮状态
+f9fb6da feat(v0.4.90a): 平滑设置主题材质切换
+3376a89 feat(v0.4.89a): 平滑机架状态反馈
+16115e9 feat(v0.4.88a): 对齐底栏状态栏动画
+6b021d4 feat(v0.4.87a): 平滑模型选择状态过渡
+ab9de01 feat(v0.4.86a): 平滑模型使用徽标色彩
+9e8dc4f feat(v0.4.85a): 平滑状态值颜色反馈
+53f5b66 feat(v0.4.84a): 细化磨砂卡片悬浮层次
+7967d91 fix(v0.4.83a): 减弱动效停止自检旋转调度
+1376eda feat(v0.4.82a): 对齐总线主按钮状态图标
+ef8ad0f feat(v0.4.81a): 统一机架网页规格滑块
+25ccb7a feat(v0.4.80a): 还原滑块按住反馈
+0250e60 feat(v0.4.79a): 对齐机架模块展开曲线
+b6ca47b feat(v0.4.78a): 还原设置分区错峰入场
+5caf5f0 feat(v0.4.77a): 还原声卡分区错峰入场
+51d1404 feat(v0.4.76a): 还原机架分区错峰入场
+7960886 feat(v0.4.75a): 还原页面分区错峰入场
+10e69f8 feat(v0.4.74a): 细化背景与底栏节奏
+e374698 feat(v0.4.73a): 统一总线角色头像
+041e4ea fix(v0.4.72a): 减弱动效覆盖机架开关
+d2a6f12 feat(v0.4.71a): 还原材质卡按压反馈
+d08af99 feat(v0.4.70a): 还原模型占位头像呼吸
+54caf8a feat(v0.4.69a): 平滑底栏状态色过渡
+06aac15 feat(v0.4.68a): 还原注入标签标记过渡
+4a8ac24 feat(v0.4.67a): 对齐模型轮播居中逻辑
+0be0c8c perf(v0.4.66a): 异步加载模型头像
+8b0ec2c feat(v0.4.65a): 对齐控件按压回弹
+e885833 feat(v0.4.64a): 补齐模型相机与底栏按压反馈
+3494e65 feat(v0.4.62a): 接通模型头像相机入口
+9e10906 feat(v0.4.61a): 收敛总线与机架排版密度
+030b610 release(v0.4.60a): 交付 v100 网页细节收敛
+ff3a091 feat(v0.4.59a): 完成可触达性细节审计
+9aa10a7 feat(v0.4.58a): 收敛导航与信息语汇
+3384655 feat(v0.4.57a): 收敛模型与总线结构
+79a6df4 feat(v0.4.56a): 对齐诊断与机架细节
+80c05d2 feat(v0.4.55a): 还原设置延迟信息层级
+4a0c784 feat(v0.4.54a): 收敛交互密度与微观状态
+57b32a3 feat(v0.4.53a): 对齐桌面画布容器
+ed28177 feat(v0.4.52a): 细化设置材质预览
+538eeb8 fix(v0.4.51a): 修正跨页动效物理尺寸
+1892629 feat(v0.4.50a): 完善声卡自检状态反馈
+1fad5d2 feat(v0.4.49a): 临摹模型生成头像材质
+2fa5f59 feat(v0.4.48a): 对齐模型轮播比例与徽标动效
+a635998 feat(v0.4.47a): 收敛设置延迟视觉层级
+650ddea feat(v0.4.46a): 收敛声卡诊断与目标标签
+ee1b700 feat(v0.4.45a): 收敛机架结构与导航反馈
+2a6159a feat(v0.4.44a): 收敛总线运行态与波形细节
+a271dd2 feat(v0.4.43a): 临摹模型与主题控件细节
+87f126e feat(v0.4.42a): 临摹主题开关与注入标签细节
+46c6c3b feat(v0.4.41a): 全页统一网页材质细节
+965647a feat(v0.4.40a): 强化暖棕哑光与材质层次
+c0972cd feat(v0.4.39a): 收敛主题背景并移除快捷材质切换
+5084a8c feat(v0.4.38a): 总线密度对齐并移除液态材质
+06e68c1 feat(v0.4.37a): 首页线性图标对齐网页原型
+17c0576 chore(v0.4.36a/vc76): 网页主题色动效版本号
+6cc15d7 feat(ui): 当前模型驱动全局主题色
+1836658 feat(v0.4.35a): 补齐网页流程扫描与材质快捷切换
+69e8132 feat(v0.4.34a): 对齐网页动效主题与紧凑布局
+509df47 fix(v0.4.33a): 磨砂UI延迟真实值与格式化门禁
+6b4ca17 test: 固化原生五页真实交互映射门禁
+67e176b fix(v0.4.32a): 原生开关禁用态不可点击
+0858d60 fix(v0.4.31a): 波形停机按状态取消帧协程
+df4d760 fix(v0.4.30a): 空闲总线波形停止帧循环
+e970d53 fix(v0.4.29a): 减弱动效停止极光帧调度
+962b473 feat(v0.4.28a): 模型页直连真实语音调校
+aa9981d fix(v0.4.27a): 原生界面推理耗时实时化
+c79baf4 fix(v0.4.26a): 原生壳恢复真实状态生命周期
+3e24d3b fix(v0.4.25a): 减弱动效全局生效并固化UI门禁
+48ae8af fix(v0.4.24a): 原生模型轮播约束与参数写回
+4a2aeec feat(v0.4.23a): Compose原生五页1比1磨砂复刻
+a2fbf7f fix(v0.4.22a/vc62): GlassSlider/GlassRackSlider 格式化字符串崩溃（IllegalFormatPrecisionException）
+4807d6f feat(v0.4.21a/vc61): 磨砂玻璃五页全套（模型轮播/机架/声卡/设置，全部真实数据接入）
+3b20c06 feat(v0.4.20a/vc60): 磨砂玻璃总线页（Compose 原生重写 + 真实电平/状态接入，A/B 开关兜底）
+2697269 revert(v0.4.19a): 撤销 WebView 路线，改为 Compose 原生磨砂重写
+95a8f26 feat(v0.4.19a): 液态玻璃 UI 移植（WebView 宿主 + JS 桥接真实引擎状态）
+f83edcd fix(v0.4.18a): S1 模型目录去重+完整度选择 / S2 helper端口竞态 / S3 重装权限自愈引导
+3128e53 chore(v0.4.17a/vc57): 版本号升至 v57
+b091eaf fix(v0.4.16a): P1-G App 侧连上 helper 后必须发 VMIC 握手头
+0394203 fix(v0.4.15a): P0-07 clear_state 漏重置 _sine_base（清理后 IndexError/静默取错帧）
+b540dea fix(v0.4.15a): P0-06 流式缓存无界增长（长通话 OOM）
+cbf95c6 feat(v0.4.14a): P1-F 默认不覆盖 MIC 源 —— 把最冲突的一类交给用户显式选择
+7ee14d3 fix(v0.4.13a): P0-04 打开即闪退 + P0-05 按需注入静默失效
+2b7609c feat(v0.4.12a): P1-E 按需注入 —— 只在目标 App 真正录音时接管
+0b3e683 fix(v0.4.11a): P1-D 后台续跑 —— 修复切到微信后麦克风被系统静音
+bbc4c9a fix(v0.4.10a): P1-C 注入通道无法启动 —— 代际顺序修正 + 启动终态收尾
+e88a4de fix(v0.4.9a): P1-B3 补齐 ORT Allocator 释放（清掉 P1-B1 遗留的最后一类句柄泄漏）
+f03ee4e fix(v0.4.8a): P1-B1 ORT 原生资源生命周期修复（Env/Session/MemoryInfo 显式释放）
+645158b docs: HANDOVER 补 v0.4.7a (P1-A2)
+e7f92cf fix(v0.4.7a): P1-A2 生产启动与诊断租约的原子化 —— 消除时间线 C 竞态
+8347b85 docs: HANDOVER 补 v0.4.6a (P1-A)
+85a3777 fix(v0.4.6a): P1-A AutoProbe 诊断入口纳入 Python 全局互斥（不再绕过 P0-03）
+de179b2 docs: HANDOVER 补 v0.4.5a (P0-03)
+5bf351e fix(v0.4.5a): P0-03 AppAudioPreview 会话生命周期抢态 —— 代际隔离 + Python 全局互斥
+8405353 docs: HANDOVER 补 v0.4.3a / v0.4.4a 版本历史
+da7b2b9 fix(v0.4.4a): P0-01 helper 生命周期代际门禁 —— 消除跨线程误杀
+70fd958 fix(v0.4.3a): P0-02 Root Shell 环境净化 —— 建立统一 suExec 入口
+ba7c6c7 docs: HANDOVER 补 v0.4.2a
+d09d49e fix(v0.4.2a): 自检闪退(ANR) + 麦克风被占死 + 注入假状态
+8644b3c docs: HANDOVER 补 v0.3.6c~v0.4.0a 版本历史
+a9b088d fix(v0.4.0a): 注入自举自锁 —— 一个根因三种表现
+f9dcdf9 fix(v0.3.9a): 注入通道起不来的真正根因 —— LD_LIBRARY_PATH 污染
+7599175 fix(v0.3.7a): 音质根因 —— 系统 AGC + 按峰值归一 + 可验证的音质闸门
+64a32a9 fix(v0.3.6c): 麦克风霸占彻底修复 + 三项崩溃修复 + 验证闭环
+a80f383 docs: HANDOVER 版本号更新到 0.3.5a + 行号漂移提醒 + 版本历史补一条
+d4d385f feat(v0.3.5a): UI 精简 + 流畅度 + HANDOVER 数据流章节
+1f3119f diag(v0.3.4a): gen 段耗时拆成 sgen(CPU) + fromhar(HTP)
+eec0b3f fix(v0.3.3a): 音频量程三层防护 + HANDOVER 交接文档
+a438e4c feat(v0.3.2a): UI 优化 —— root 红绿状态 + 角色头像 + 设置页去过时文案
+24cc77b fix(v0.3.1a): 模型页空列表 —— 两套模型路径从未打通
+09ab27c fix(v0.3.0a): 注入通道真正闭环 —— App 比 helper 早死 2.7 秒
+6c952b0 fix(v0.2.9a): 注入通道真根因（进程没杀到）+ 3分钟朗读脚本
+165af55 fix(v0.2.8a): f0 转置错误（咿呀根因）+ 模型界面 + 声音自动适配
+25d24b2 fix(v0.2.5a): 推翻上一版方案 —— 注入 rc=-1 与"说话却说别的"两个真根因
+d201e96 fix(v0.2.4a): 噪声幻觉 + 注入通道打不开 —— 三个根因
+c54bf46 fix(v0.1.7a): 软限幅块间跳变 + gen 路径落盘诊断
+64ce1a1 fix(v0.1.6a): 块间串音 + 特征时序 + 注入清场三个真根因
+efacb66 fix(v0.1.4a): 全链路闭环 —— QNN 张量名解析 + TCP 注入通道 + 工程规范
+e8002b3 fix: 注入可覆写 + 幻觉音/机械声三个根因（v0.1.3a）
+21ac7f5 docs: 开发与调试手册（注入 helper 五条约束 / 真机验证步骤 / 文件地图 / 已知边界）
+a678bf1 (tag: v0.1.2a) chore: 移除不再使用的 rvc_module.zip 资产
+def87b7 feat(native): root helper 注入载荷 + JNI 库 + QNN 依赖
+5762997 feat(py): ONNX/QNN 推理链 + v9.1 特征平滑 + HTP 加速
+bb5b9af feat: 五栏 UI + 虚拟声卡注入 + 变声链路完整落地
+19becc0 (tag: v0.1.1a, origin/main, origin/HEAD) README: 许可/红线措辞软化(对外友好版,去掉点名厂商/作者)
+0f48126 README: 致谢注明蓝色大肥鱼=DeepSeek
+2b23c48 README: 补致谢(蓝色大肥鱼 + RVC-Project)
+f10e4ab 建仓清理: 剔除死代码/脚手架/个人配置,Chaquopy Python 路径改环境变量
+83ccfb5 开源准备: 补第三方许可(Miuix/AndroidX)+ RELEASE 清单 + 构建说明;QNN 头文件移出仓库;删本地 trustStore
+2c51045 0.1.1a: 角色管理(重命名/删除)+ 在线角色库刷新 + 版本号
+1f17217 fix: 参数调整真正生效(HAL 桥接启动读首页参数)+ 改参数即停(像切模型)
+439b907 P2.7: UI 排布重构——变声首页(大开关+参数)+ 模型包合并 + 调试页只留测试
+f3ec357 P2.6: 旧 MainActivity 退役(manifest 移除声明,代码留档)+ 全量回归
+e3436c7 P2.5: 调试页(版本号 5 连击进入)+ 参数面板 + 动作按钮 + 日志流 + 延迟 + SoC 弹窗 + YELLOW 倒计时
+affaa44 P2.4: 设置 tab(HAL 桥接开关/安装模块/SoC/关于)+ 修复嵌套 Scaffold 顶栏遮挡 + 弹窗按钮布局与返回键兜底
+a4f63e0 P2.3: 在线库 tab(共享件状态/下载/导入/在线角色)
+b849d75 P2.2: 角色 tab(转化脚本角色 + 自己的角色库)
+9d60d72 P2.1: Compose+Miuix 新 UI 骨架(三 tab 导航 + launcher 切换)
+bcee7d0 P1: 业务逻辑抽取到 RvcCore(为 Compose 化铺路)
+c16d926 P0/P0.5: Compose+Miuix 构建链升级与冒烟验证
+24e9b6a release 签名配置: keystore.properties(gitignore) + signingConfigs.release
+61fad6c 黄档弹窗改 10s 倒计时(开屏广告样式)+ README 设备兼容性/安装拦截表
+db759b3 设备兼容性拦截:三档判定(红/黄/绿)+ 设备检测测试按钮 + App 版本 0.1.0b
+61de9bc rvc_app: HAL scheme detection + KSU/Magisk su path fallback
+26cb877 使用系统 libcdsprpc 修复 K80 QNN 14001
+8e4fc23 恢复 libgsv HTP burst: 修复延迟回退(410ms->180ms); 测延迟打印温度; 移除 V69 全量 backend 精简包
+744b7dd HAL开局漏原声诊断: App日志(reset/filler/空输出/首块输出)+内置模块v0.3-debuglog
+2d1f7db 角色包8 Elite编译配置: htp_cfg_8e(V79)+naiqiawang/jielaide 8e配置
+23bbf6a 防重复下载: 共享件已就绪且版本最新时跳过下载
+0a8cf0b 模型版本管理: shared_manifest持久化+最低版本门槛+在线更新检测, catalog解析app_min_version
+71ad837 QNN运行时多arch打包: jniLibs增V73/V75/V79/V81 Stub+Skel, 删无用assets/hexagon-v69, preload全arch
+a02ec40 App多设备: SoC识别弹窗+手动选择, 下载走catalog, rmvpe改用64, 模型包version
+4e18e8c Remove unused TorchGate spectral-gating libtg.so (dead code; replaced by DeepFilterNet3)
+bac354d Clarify Qualcomm vendor libs provenance in third-party notices (SDK-shipped, redistributable)
+f7c33fc Add QNN AI Stack license and SDK notice; clarify Qualcomm redistribution terms
+6f8885a Expand third-party notices with APK runtime dependencies
+3424f22 Drop dual-license plan; keep pure GPL-3.0 open source
+a3d0d01 Add release materials: README, LICENSE(GPL-3.0), third-party notices, release checklist, dual license
+385d5c8 Include LICENSES in shared.zip build; update catalog sha256/size
+18a3fdf Add official license texts and NOTICE for shared components
+51c7aad Add online catalog: Catalog.kt, dynamic SoC detect, online library UI
+9bc8b89 Slim APK: remove shared models/periphery from assets; real download URLs
+db92e22 Rename app display label to RVC Mobile
+8a6b89d Add one-tap HAL module install/update from bundled assets
+2038599 Fix role switch stuck on first model + silence leak after pause
+244bbb1 Fix role import: write manifest.json into role dir
+a059178 Slim APK: drop role/legacy QNN files from assets; arch check on import
+d2943d5 Role pack loading: SAF import + shared.zip download + Python role_dir
+ffc026a Fix convert.py cross-platform QNN step; add naiqiawang configs
+d1767d6 Add model-builder: RVC pth+index -> phone role pack zip
+bf69b90 清理:移除 GlassMic/LSPosed 注入旧代码和依赖,只保留 HAL 桥接路线
+75c174a 检查点: HAL桥接 v0.1 可用(微信实时变声链路 + root中继 + 动态静音 + 代际丢弃)
+1f9bec6 检查点: 微信语音修复 + native hook 移植 + LSPosed 动态作用域
+c393eb0 P0: 集成 GlassMic 注入核心(LSPosed 模块骨架 + SILENCE/REAL_MIC 验证链路)
+a1be64e 播放日志:空等改为真实欠播计数
+9f4dec8 在不改架构的情况下通过优化管线解决了在8+上的延迟问题
+d7d1f6e 未作多线程的降噪，k50u要换架构了
+8abbd12 存档点 9月1日
+05382f0 存档点4: index_mix回768精确+v2常量缓存(BLAS 49.5G发现)+interp/rms全向量化+ph/gen细分计时+BLAS探针
+e0daa5a 存档点3: 压缩优化一(fcpe默认预载+index_mix降维搜256+原始混+rms向量化+profiling开关+runLive接f0)
+108b226 存档点2: jielaide ②拆分进 App(z_producer+dec_short)+ ②拆分/模拟按钮
+e4937b9 存档1：拆分之前
+
+## remotes
+origin	https://github.com/riorgord/rvc-mobile.git (fetch)
+origin	https://github.com/riorgord/rvc-mobile.git (push)
+
+## source audit candidates
+
+## upstream markers
+./README.md:122:- 镜像:抱脸 `riorgord/rvc-mobile-share`、魔塔 `rirogord/rvc-mobile-share`
+./RELEASE.md:31:  - [ ] RVC 预训练底模(lj1995/VoiceConversionWebUI,仅研究用)→ 需自训底模才可二次分发(见记忆 rvc-mobile-compose-ui.md)
+./android/app/src/main/java/com/rvc/app/Catalog.kt:12: * 索引文件放在 rvc-mobile-share 仓库根目录(魔塔/抱脸各一份),App 先拉这个小 JSON,
+./android/app/src/main/java/com/rvc/app/Catalog.kt:59:            "https://huggingface.co/riorgord/rvc-mobile-share/resolve/main/catalog.json", true),
+./android/app/src/main/java/com/rvc/app/Catalog.kt:61:            "https://www.modelscope.cn/models/rirogord/rvc-mobile-share/resolve/master/catalog.json", true)
+./android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:613:                // 若已不是 owner，绝不 fork 新 helper —— 否则会出现两个 helper
+./android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:616:                    err = "已被更新的启动请求取代（gen=$gen，阶段=fork 前）"
+./model-builder/catalog.json:22:        "huggingface": "https://huggingface.co/riorgord/rvc-mobile-share/resolve/main/shared-v69-42.zip",
+./model-builder/catalog.json:23:        "modelscope": "https://www.modelscope.cn/models/rirogord/rvc-mobile-share/resolve/master/shared-v69-42.zip"
+./model-builder/catalog.json:35:        "huggingface": "https://huggingface.co/riorgord/rvc-mobile-share/resolve/main/shared-v69-36.zip",
+./model-builder/catalog.json:36:        "modelscope": "https://www.modelscope.cn/models/rirogord/rvc-mobile-share/resolve/master/shared-v69-36.zip"
+./model-builder/catalog.json:48:        "huggingface": "https://huggingface.co/riorgord/rvc-mobile-share/resolve/main/shared-v73-43.zip",
+./model-builder/catalog.json:49:        "modelscope": "https://www.modelscope.cn/models/rirogord/rvc-mobile-share/resolve/master/shared-v73-43.zip"
+./model-builder/catalog.json:61:        "huggingface": "https://huggingface.co/riorgord/rvc-mobile-share/resolve/main/shared-v75-57.zip",
+./model-builder/catalog.json:62:        "modelscope": "https://www.modelscope.cn/models/rirogord/rvc-mobile-share/resolve/master/shared-v75-57.zip"
+./model-builder/catalog.json:74:        "huggingface": "https://huggingface.co/riorgord/rvc-mobile-share/resolve/main/shared-v79-69.zip",
+./model-builder/catalog.json:75:        "modelscope": "https://www.modelscope.cn/models/rirogord/rvc-mobile-share/resolve/master/shared-v79-69.zip"
+./model-builder/catalog.json:87:        "huggingface": "https://huggingface.co/riorgord/rvc-mobile-share/resolve/main/shared-v81-87.zip",
+./model-builder/catalog.json:88:        "modelscope": "https://www.modelscope.cn/models/rirogord/rvc-mobile-share/resolve/master/shared-v81-87.zip"
+./DEVELOPMENT.md:27:cd /workspace/rvc-mobile/rvc-mobile/android
+./DEVELOPMENT.md:53:cp clsN/classes.dex /workspace/rvc-mobile/rvc-mobile/android/app/src/main/assets/vmicinject/classes.dex
+./DEVELOPMENT.md:117:rvc-mobile/rvc-mobile/android/app/src/main/
+./LOOP_VERIFY.md:13:cd /workspace/rvc-mobile/rvc-mobile/android
+./LOOP_VERIFY.md:20:cd /workspace/rvc-mobile/rvc-mobile/android/app/src/main/python
+./HANDOVER.md:26:/workspace/rvc-mobile/rvc-mobile/          # 仓库根（git）
+./HANDOVER.md:267:cd /workspace/rvc-mobile/rvc-mobile/android && ./gradlew assembleDebug --offline
+./tools/gate.py:23:REPO = "/workspace/rvc-mobile/rvc-mobile"
+./tools/gate.py:497:         "startHelper 与 release 来自不同线程；不校验会让已作废的启动继续 fork helper"
+./tools/audio_e2e.py:93:        wav = "/workspace/rvc-mobile/rvc-mobile/test/4_输入原声.wav"
+./tools/offline_chain.py:174:    ap.add_argument("--out", default="/workspace/rvc-mobile/rvc-mobile/out_chain")
+./tools/offline_chain.py:180:        "/workspace/rvc-mobile/rvc-mobile/test/4_输入原声.wav",
+./tools/P1_B1ResourceTest.py:16:sys.path.insert(0, '/workspace/rvc-mobile/rvc-mobile/android/app/src/main/python')
+./tools/P1_C_ReverseVerify.py:15:REPO = "/workspace/rvc-mobile/rvc-mobile"
+./tools/P1_D_ReverseVerify.py:11:REPO = "/workspace/rvc-mobile/rvc-mobile"
+./tools/P1_E_ReverseVerify.py:12:REPO = "/workspace/rvc-mobile/rvc-mobile"
+./tools/P0_04_ReverseVerify.py:20:REPO = "/workspace/rvc-mobile/rvc-mobile"
+./tools/P1_F_ReverseVerify.py:20:REPO = "/workspace/rvc-mobile/rvc-mobile"
+./docs/audit_evidence/q1_git_history_and_upstream.txt:285:origin	https://github.com/riorgord/rvc-mobile.git (fetch)
+./docs/audit_evidence/q1_git_history_and_upstream.txt:286:origin	https://github.com/riorgord/rvc-mobile.git (push)
+./docs/audit_evidence/q1_git_history_and_upstream.txt:290:## upstream markers
+./docs/audit_evidence/q1_git_history_and_upstream.txt:291:./README.md:122:- 镜像:抱脸 `riorgord/rvc-mobile-share`、魔塔 `rirogord/rvc-mobile-share`
+./docs/audit_evidence/q1_git_history_and_upstream.txt:292:./RELEASE.md:31:  - [ ] RVC 预训练底模(lj1995/VoiceConversionWebUI,仅研究用)→ 需自训底模才可二次分发(见记忆 rvc-mobile-compose-ui.md)
+./docs/audit_evidence/q1_git_history_and_upstream.txt:293:./android/app/src/main/java/com/rvc/app/Catalog.kt:12: * 索引文件放在 rvc-mobile-share 仓库根目录(魔塔/抱脸各一份),App 先拉这个小 JSON,
+./docs/audit_evidence/q1_git_history_and_upstream.txt:294:./android/app/src/main/java/com/rvc/app/Catalog.kt:59:            "https://huggingface.co/riorgord/rvc-mobile-share/resolve/main/catalog.json", true),
+./docs/audit_evidence/q1_git_history_and_upstream.txt:295:./android/app/src/main/java/com/rvc/app/Catalog.kt:61:            "https://www.modelscope.cn/models/rirogord/rvc-mobile-share/resolve/master/catalog.json", true)
+./docs/audit_evidence/q1_git_history_and_upstream.txt:296:./android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:613:                // 若已不是 owner，绝不 fork 新 helper —— 否则会出现两个 helper
+./docs/audit_evidence/q1_git_history_and_upstream.txt:297:./android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:616:                    err = "已被更新的启动请求取代（gen=$gen，阶段=fork 前）"
+./docs/audit_evidence/q1_git_history_and_upstream.txt:298:./model-builder/catalog.json:22:        "huggingface": "https://huggingface.co/riorgord/rvc-mobile-share/resolve/main/shared-v69-42.zip",
+./docs/audit_evidence/q1_git_history_and_upstream.txt:299:./model-builder/catalog.json:23:        "modelscope": "https://www.modelscope.cn/models/rirogord/rvc-mobile-share/resolve/master/shared-v69-42.zip"
+./docs/audit_evidence/q1_git_history_and_upstream.txt:300:./model-builder/catalog.json:35:        "huggingface": "https://huggingface.co/riorgord/rvc-mobile-share/resolve/main/shared-v69-36.zip",
+./docs/audit_evidence/q1_git_history_and_upstream.txt:301:./model-builder/catalog.json:36:        "modelscope": "https://www.modelscope.cn/models/rirogord/rvc-mobile-share/resolve/master/shared-v69-36.zip"
+./docs/audit_evidence/q1_git_history_and_upstream.txt:302:./model-builder/catalog.json:48:        "huggingface": "https://huggingface.co/riorgord/rvc-mobile-share/resolve/main/shared-v73-43.zip",
+./docs/audit_evidence/q1_git_history_and_upstream.txt:303:./model-builder/catalog.json:49:        "modelscope": "https://www.modelscope.cn/models/rirogord/rvc-mobile-share/resolve/master/shared-v73-43.zip"
+./docs/audit_evidence/q1_git_history_and_upstream.txt:304:./model-builder/catalog.json:61:        "huggingface": "https://huggingface.co/riorgord/rvc-mobile-share/resolve/main/shared-v75-57.zip",
+./docs/audit_evidence/q1_git_history_and_upstream.txt:305:./model-builder/catalog.json:62:        "modelscope": "https://www.modelscope.cn/models/rirogord/rvc-mobile-share/resolve/master/shared-v75-57.zip"
+./docs/audit_evidence/q1_git_history_and_upstream.txt:306:./model-builder/catalog.json:74:        "huggingface": "https://huggingface.co/riorgord/rvc-mobile-share/resolve/main/shared-v79-69.zip",
+./docs/audit_evidence/q1_git_history_and_upstream.txt:307:./model-builder/catalog.json:75:        "modelscope": "https://www.modelscope.cn/models/rirogord/rvc-mobile-share/resolve/master/shared-v79-69.zip"
+./docs/audit_evidence/q1_git_history_and_upstream.txt:308:./model-builder/catalog.json:87:        "huggingface": "https://huggingface.co/riorgord/rvc-mobile-share/resolve/main/shared-v81-87.zip",
+./docs/audit_evidence/q1_git_history_and_upstream.txt:309:./model-builder/catalog.json:88:        "modelscope": "https://www.modelscope.cn/models/rirogord/rvc-mobile-share/resolve/master/shared-v81-87.zip"
+./docs/audit_evidence/q1_git_history_and_upstream.txt:310:./DEVELOPMENT.md:27:cd /workspace/rvc-mobile/rvc-mobile/android
+./docs/audit_evidence/q1_git_history_and_upstream.txt:311:./DEVELOPMENT.md:53:cp clsN/classes.dex /workspace/rvc-mobile/rvc-mobile/android/app/src/main/assets/vmicinject/classes.dex
+./docs/audit_evidence/q1_git_history_and_upstream.txt:312:./DEVELOPMENT.md:117:rvc-mobile/rvc-mobile/android/app/src/main/
+./docs/audit_evidence/q1_git_history_and_upstream.txt:313:./LOOP_VERIFY.md:13:cd /workspace/rvc-mobile/rvc-mobile/android
+./docs/audit_evidence/q1_git_history_and_upstream.txt:314:./LOOP_VERIFY.md:20:cd /workspace/rvc-mobile/rvc-mobile/android/app/src/main/python
+./docs/audit_evidence/q1_git_history_and_upstream.txt:315:./HANDOVER.md:26:/workspace/rvc-mobile/rvc-mobile/          # 仓库根（git）
+./docs/audit_evidence/q1_git_history_and_upstream.txt:316:./HANDOVER.md:267:cd /workspace/rvc-mobile/rvc-mobile/android && ./gradlew assembleDebug --offline
+./docs/audit_evidence/q1_git_history_and_upstream.txt:317:./tools/gate.py:23:REPO = "/workspace/rvc-mobile/rvc-mobile"
+./docs/audit_evidence/q1_git_history_and_upstream.txt:318:./tools/gate.py:497:         "startHelper 与 release 来自不同线程；不校验会让已作废的启动继续 fork helper"
+./docs/audit_evidence/q1_git_history_and_upstream.txt:319:./tools/audio_e2e.py:93:        wav = "/workspace/rvc-mobile/rvc-mobile/test/4_输入原声.wav"
+./docs/audit_evidence/q1_git_history_and_upstream.txt:320:./tools/offline_chain.py:174:    ap.add_argument("--out", default="/workspace/rvc-mobile/rvc-mobile/out_chain")
+./docs/audit_evidence/q1_git_history_and_upstream.txt:321:./tools/offline_chain.py:180:        "/workspace/rvc-mobile/rvc-mobile/test/4_输入原声.wav",
+./docs/audit_evidence/q1_git_history_and_upstream.txt:322:./tools/P1_B1ResourceTest.py:16:sys.path.insert(0, '/workspace/rvc-mobile/rvc-mobile/android/app/src/main/python')
+./docs/audit_evidence/q1_git_history_and_upstream.txt:323:./tools/P1_C_ReverseVerify.py:15:REPO = "/workspace/rvc-mobile/rvc-mobile"
+./docs/audit_evidence/q1_git_history_and_upstream.txt:324:./tools/P1_D_ReverseVerify.py:11:REPO = "/workspace/rvc-mobile/rv

@@ -1,0 +1,178 @@
+== toolchain ==
+plugins {
+    id("com.android.application") version "8.13.0" apply false
+    id("org.jetbrains.kotlin.android") version "2.4.20" apply false
+    id("org.jetbrains.kotlin.plugin.compose") version "2.4.20" apply false
+    id("com.chaquo.python") version "17.0.0" apply false
+}
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("com.chaquo.python")
+}
+
+/** Build metadata shown in Settings so screenshots can be tied to the exact APK source. */
+fun gitBuildMetadata(): String = try {
+    val repo = rootProject.projectDir.parentFile
+    val revision = ProcessBuilder("git", "rev-parse", "--short=8", "HEAD")
+        .directory(repo).redirectErrorStream(true).start()
+        .inputStream.bufferedReader().readText().trim()
+    val dirty = ProcessBuilder("git", "status", "--porcelain")
+        .directory(repo).redirectErrorStream(true).start()
+        .inputStream.bufferedReader().readText().isNotBlank()
+    if (revision.isBlank()) "unknown" else revision + if (dirty) "+dirty" else ""
+} catch (_: Exception) {
+    "unknown"
+}
+
+val gitBuildMetadata = gitBuildMetadata()
+
+android {
+    namespace = "com.rvc.app"
+    compileSdk = 37
+    buildToolsVersion = "35.0.0"
+    ndkVersion = "26.3.11579264"
+
+    defaultConfig {
+        applicationId = "com.rvc.app"
+        minSdk = 29
+        targetSdk = 35
+        versionCode = 222
+        versionName = "0.4.181a"
+        buildConfigField("String", "GIT_BUILD_METADATA", "\"$gitBuildMetadata\"")
+
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    buildTypes {
+        release {
+            // 未提供 keystore.properties 时使用 Android debug 签名，仅用于本机验证。
+            // 正式发布可在 CI/本地通过 Gradle signing 注入独立签名配置。
+            isMinifyEnabled = false
+        }
+    }
+
+    // QNN 的 so 需要真实落盘文件(dlopen + ADSP_LIBRARY_PATH 找 skel),
+    // 关闭压缩打包模式(so 仅 ~23MB,无负担)
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlin {
+        compilerOptions {
+            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        }
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+}
+
+// Chaquopy 17+ 顶层扩展(16→17:AGP 8.13 支持,Python 3.11 保留)
+// Python 解释器路径:优先读环境变量 RVC_BUILD_PYTHON(避免个人绝对路径入库);
+// 未设置时让 Chaquopy 走 PATH 里的 python。
+chaquopy {
+    defaultConfig {
+        buildPython(System.getenv("RVC_BUILD_PYTHON") ?: "python3.12")
+        // 构建环境现有 Python 3.12；运行时代码为纯 Python + numpy，按 Chaquopy 3.12 打包。
+        version = "3.12"
+        pip {
+            install("numpy")
+        }
+    }
+}
+
+dependencies {
+    // onnxruntime-android-qnn 1.22.0（含 QNNExecutionProvider）
+    // 原生库直接放在 jniLibs（libonnxruntime.so / libonnxruntime4j_jni.so），
+    // 这里只引 Java 绑定，避免与 aar 内同名 .so 冲突。
+    implementation(files("libs/onnxruntime-qnn-1.22.0.jar"))
+
+    // Compose 运行时(Compose Multiplatform 的 androidx 映射,由 Miuix 传递依赖带入,
+    // 这里显式声明 android 平台变体)
+    implementation("androidx.activity:activity-compose:1.9.3")
+    // 【v0.3.6】页面切换动画（AnimatedContent / fadeIn / slideInVertically）。
+    // 之前靠 Miuix 传递依赖侥幸可用，但 togetherWith 这类 infix 扩展解析不到，
+    // 显式声明让它成为直接依赖，版本对齐 compose bom。
+    implementation("androidx.compose.animation:animation:1.7.6")
+    // ViewModel(Compose 集成:viewModel() + collectAsStateWithLifecycle 等)
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    // Miuix 0.9.3 Overlay 组件(OverlayDialog 等)内部 NavigationBackHandler 依赖
+    // LocalNavigationEventDispatcherOwner;显式声明以在根组件提供(版本与 miuix 传递一致)
+    implementation("androidx.navigationevent:navigationevent-compose:1.1.2")
+
+    // Miuix(HyperOS 风格组件库,Apache-2.0)
+    implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.3")
+    implementation("top.yukonga.miuix.kmp:miuix-preference-android:0.9.3")
+    implementation("top.yukonga.miuix.kmp:miuix-icons-android:0.9.3")
+}
+== gradle properties ==
+org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
+android.useAndroidX=true
+android.nonTransitiveRClass=true
+android.suppressUnsupportedCompileSdk=37
+org.gradle.java.home=/home/coomi/toolchains/temurin-17
+org.gradle.daemon=false
+android.overrideVersionCheck=true
+android.aapt2FromMavenOverride=/home/coomi/toolchains/qemu-user/aapt2-override/aapt2
+== sdk/local properties ==
+sdk.dir=/opt/mini-sdk
+== tool versions ==
+openjdk version "17.0.20.1" 2026-08-18
+OpenJDK Runtime Environment Temurin-17.0.20.1+1 (build 17.0.20.1+1)
+OpenJDK 64-Bit Server VM Temurin-17.0.20.1+1 (build 17.0.20.1+1, mixed mode, sharing)
+
+ERROR: JAVA_HOME is not set and no 'java' command could be found in your PATH.
+
+Please set the JAVA_HOME variable in your environment to match the
+location of your Java installation.
+
+== aapt2 ==
+Android Asset Packaging Tool (aapt) 2.20-13719691
+== native unique source ==
+18120344	android/app/src/main/jniLibs/arm64-v8a/libonnxruntime.so
+12322384	android/app/src/main/jniLibs/arm64-v8a/libQnnHtpV81Skel.so
+11491912	android/app/src/main/jniLibs/arm64-v8a/libQnnHtpV79Skel.so
+11314428	android/app/src/main/jniLibs/arm64-v8a/libQnnHtpV75Skel.so
+11308048	android/app/src/main/jniLibs/arm64-v8a/libQnnHtpV69Skel.so
+11277560	android/app/src/main/jniLibs/arm64-v8a/libQnnHtpV73Skel.so
+5602320	android/app/src/main/jniLibs/arm64-v8a/librnnoise.so
+3931536	android/app/src/main/jniLibs/arm64-v8a/libQnnSystem.so
+3664480	android/app/src/main/jniLibs/arm64-v8a/libQnnHtp.so
+1423696	android/app/src/main/jniLibs/arm64-v8a/libc++_shared.so
+1032696	android/app/src/main/jniLibs/arm64-v8a/libQnnHtpNetRunExtensions.so
+771024	android/app/src/main/jniLibs/arm64-v8a/libQnnHtpV81Stub.so
+747896	android/app/src/main/jniLibs/arm64-v8a/libQnnHtpV79Stub.so
+747896	android/app/src/main/jniLibs/arm64-v8a/libQnnHtpV75Stub.so
+747896	android/app/src/main/jniLibs/arm64-v8a/libQnnHtpV73Stub.so
+741008	android/app/src/main/jniLibs/arm64-v8a/libQnnHtpV69Stub.so
+712784	android/app/src/main/jniLibs/arm64-v8a/libc++.so
+711216	android/app/src/main/jniLibs/arm64-v8a/libhidlbase.so
+343200	android/app/src/main/jniLibs/arm64-v8a/libprocessgroup.so
+251280	android/app/src/main/jniLibs/arm64-v8a/libbase.so
+211792	android/app/src/main/jniLibs/arm64-v8a/libech_dsp.so
+116872	android/app/src/main/jniLibs/arm64-v8a/libutils.so
+100456	android/app/src/main/jniLibs/arm64-v8a/libonnxruntime4j_jni.so
+87504	android/app/src/main/jniLibs/arm64-v8a/libdmabufheap.so
+69880	android/app/src/main/jniLibs/arm64-v8a/libcutils.so
+62280	android/app/src/main/jniLibs/arm64-v8a/liblog.so
+20584	android/app/src/main/jniLibs/arm64-v8a/libgsv_qnn.so
+15608	android/app/src/main/jniLibs/arm64-v8a/libcgrouprc.so
+10872	android/app/src/main/jniLibs/arm64-v8a/libvndksupport.so
+10848	android/app/src/main/jniLibs/arm64-v8a/libhardware.so
+10512	android/app/src/main/jniLibs/arm64-v8a/libhwbinder.so
+10512	android/app/src/main/jniLibs/arm64-v8a/libhidltransport.so
+10024	android/app/src/main/jniLibs/arm64-v8a/libdl_android.so
+6664	android/app/src/main/jniLibs/arm64-v8a/log_bridge.so

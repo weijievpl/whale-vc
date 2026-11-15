@@ -1,0 +1,745 @@
+## relevant constants
+94:SRC_SR = 16000
+95:OUT_SR = 40000
+100:BLOCK_SEC = float(_os.environ.get("RVC_BLOCK_SEC", "0.64"))
+101:BLK16 = int(BLOCK_SEC * SRC_SR)
+105:T = 64                                # gen 窗长（帧@100fps）
+106:NFEAT = int(BLOCK_SEC * 100)          # 特征帧数 = 块长@100fps
+107:SILENCE_RMS = float(_os.environ.get("RVC_SILENCE_RMS", "0.030"))
+109:SPEAK_HOLD_BLOCKS = int(_os.environ.get("RVC_SPEAK_HOLD", "2"))
+111:VOICE_LO = float(_os.environ.get("RVC_VOICE_LO", "0.010"))
+112:VOICE_HI = float(_os.environ.get("RVC_VOICE_HI", "0.038"))
+128:_NP_RNG = np.random.default_rng(20251108)
+129:_NOISE_STREAM = _NP_RNG.standard_normal(25600).astype(np.float32)
+130:_NOISE_Z = np.ascontiguousarray(_NOISE_STREAM[:12288].reshape(1, 192, 64))
+131:_NOISE_BREATH = np.ascontiguousarray(_NOISE_STREAM.reshape(1, 25600, 1))
+134:HUB_IN = 4800
+135:HUB_OUT_FRAMES = 30
+136:HUB_FEAT = 768
+140:SOC_TO_HTP = {
+146:_CENTS = 20.0 * np.arange(360) + 1997.3794084376191
+150:_A = dict(
+472:_BASIS = None
+515:    _BASIS = basis
+531:    S = np.abs(np.fft.rfft(frames, n=N_FFT)).T.astype(np.float32)
+587:    T = prob.shape[0]
+745:    _TGT = 0.16                     # -16 dBFS 目标
+1532:        WIN = T                                     # 64 帧
+1533:        STRIDE = 48                                 # 常规重叠 16 帧
+1565:                _SGEN_OUT = "/dec/m_source/l_sin_gen/Add_3_output_0"
+1721:_ROLE = None
+1722:_ACC = None          # 未消费的 16k 输入（_ACC[0] 对应全局位置 _ACC_BASE）
+1723:_ACC_BASE = 0
+1724:_POS = 0             # 下一个待处理块的全局 16k 起点
+1725:_OUT = None          # 40k 输出累加器（_OUT[0] 对应全局 40k 位置 _OUT_BASE）
+1726:_WS = None
+1727:_OUT_BASE = 0
+1728:_EMIT = 0            # 已 emit 的全局 40k 采样数
+1729:_END = 0             # 真实输入终点（全局 16k 位置，不含 pad）
+1730:_DROPPED = 0
+1732:_BLOCK_FAILS = 0
+1733:_GAMMA = None        # P9 分段谱域扩张流式实例
+1734:_DEN = None          # DF3 降噪（48k 直进 → 16k 输出）
+1735:_EQ = None           # 输出端频响校正（压 8k+ 毛刺，补 1-3k 人声）
+1736:MAX_ACC = 3          # 最多积压 3 块（1.92s），超出丢最旧
+1741:XF_IN = 1600                 # 16k 域 0.1s
+1742:HOP_IN = BLK16 - XF_IN       # 8640
+1743:XF_OUT = int(round(XF_IN / SRC_SR * OUT_SR))   # 4000
+1756:    _ROLE = None
+1757:    _DEN = None
+1758:    _ROLE = OnnxRole(model_dir, native_lib_dir, use_qnn, threads, pitch, rms_mix,
+1777:    _ACC = np.zeros(0, np.float32)
+1778:    _ACC_BASE = 0
+1779:    _POS = 0
+1780:    _OUT = np.zeros(0, np.float32)
+1781:    _WS = np.zeros(0, np.float32)
+1782:    _OUT_BASE = 0
+1783:    _EMIT = 0
+1784:    _END = 0
+1785:    _DROPPED = 0
+1786:    _GAMMA = None
+1790:            _GAMMA = p9_gamma.StreamGamma()
+1792:            _GAMMA = None
+1793:    _DEN = None
+1797:            _DEN = DF3Denoiser(native_lib_dir, files_dir or model_dir)
+1801:            _DEN = None
+1803:    _EQ = None
+1807:            _EQ = eq_fix.StreamEQ()
+1810:            _EQ = None
+1821:        _OUT = np.concatenate([_OUT, np.zeros(grow, np.float32)])
+1822:        _WS = np.concatenate([_WS, np.zeros(grow, np.float32)])
+1862:        _BLOCK_FAILS = 0
+1864:        _BLOCK_FAILS = globals().get('_BLOCK_FAILS', 0) + 1
+1968:    _EMIT = limit
+1973:        _OUT = _OUT[keep_from:].copy()
+1974:        _WS = _WS[keep_from:].copy()
+1975:        _OUT_BASE = _EMIT
+1980:_LOG_DIR = '/data/data/com.rvc.app/files'
+2152:    _ACC = np.concatenate([_ACC, a16])
+2153:    _END = _ACC_BASE + len(_ACC)          # 真实输入终点（不含任何 pad）
+2170:            _ACC = _ACC[drop:]
+2179:            _ = gap_start
+2190:            _ACC = _ACC[used:]
+2191:            _ACC_BASE = _POS
+2196:_LAST_TB = ''
+2214:        _LAST_TB = _tb.format_exc()
+2227:    _ACC = np.zeros(0, np.float32)
+2228:    _ACC_BASE = _POS
+2265:    _DEN = None
+2266:    _ROLE = None
+2267:    _ACC = None
+2268:    _ACC_BASE = 0
+2269:    _POS = 0
+2270:    _OUT = None
+2271:    _WS = None
+2272:    _OUT_BASE = 0
+2273:    _EMIT = 0
+2274:    _DROPPED = 0
+
+## creation/session/generator
+    """hubert/rmvpe 走 gsv(HTP)，gen 走 ORT(CPU)。"""
+
+    def __init__(self, model_dir, native_lib_dir, use_qnn=True,
+                 threads=4, pitch=0.0, rms_mix=0.75, verbose=False,
+                 files_dir=None, soc=None, index_rate=0.2):
+        self.model_dir = model_dir
+        self.pitch = float(pitch)
+        self.rms_mix = float(rms_mix)
+        self.verbose = verbose
+        # 音色索引强度（0 = 关闭）。
+        # 实测扫描（动态 ContentVec 整段口径，5s 样本，内容是 gamma/EQ 开）：
+        #   rate 0    0.8507
+        #   rate 0.20 0.8870  ← 最优
+        #   rate 0.35 0.8854
+        #   rate 0.50 0.8829
+        #   rate 0.75 0.8x    ← P9 官方默认值在本机 4 万帧子集索引上过冲
+        # 原因：P9 官方索引是 17.3 万帧全覆盖，我们抽样 4 万帧（23% 密度），
+        # 强混合会把特征拉向过稀的邻居，反而掉保真度。等换满血索引后再上调。
+        self.index_rate = float(index_rate)
+        self.p_index = files_dir or model_dir
+        self.basis = _mel_basis()
+        self.t_hub = self.t_f0 = self.t_gen = 0.0
+        # 【v0.3.4】gen 段细分为 CPU 侧 SineGen 与 HTP 侧 fromhar（累计值）
+        self.t_sgen = 0.0
+        self.t_fromhar = 0.0
+        # 跨块 f0 历史（供 uv_interp 用）：保留上一块最后 2*T 帧，
+        # 保证跨块静音段能被完整插值，而不是两块各自插成不同常数。
+        self._f0_hist = np.zeros(0, np.float32)
+        # 上一块最后一个有效（有声）f0，用于块首静音的插值锚点
+        self._f0_anchor = 0.0
+        self.n_blk = 0
+        self.mode = 'unknown'
+
+        soc = soc or os.environ.get('RVC_SOC', 'sm8750')
+        files_dir = files_dir or model_dir
+        self.files_dir = files_dir        # _f0 里切 rmvpe graph 需要
+
+        so = os.path.join(native_lib_dir, "libonnxruntime.so")
+        if not os.path.isfile(so):
+            raise RuntimeError("缺 libonnxruntime.so: %s" % so)
+        self.o = _Ort(so)
+
+        # ---- gen：优先 HTP fromhar，回落 ORT ----
+        # 实测（本机）：hutao.onnx 走 ORT-CPU 每窗 748ms，0.64s 块要 2 个窗
+        # → 约 1.5s，而块预算只有 640ms，每块必丢帧，输出是残留拼接，
+        # 表现就是「只有轻微变声、听不出是模型产物」。
+        # B 系列实测 hutao 在 HTP 上只要 19~22ms（快 34 倍）。
+        #
+        # HTP 路径的硬约束：Sin 算子在 HTP 上是错的（cos 0.397），
+        # 纯多项式或相位折叠都修不好，唯一可靠解是把 sin_gen 拆到 CPU：
+        #   nsff0 + noise_breath --(sgen_cpu.onnx, ORT ~几ms)--> har_pre
+        #   phone/phone_lengths/pitch/sid/noise_z + har_pre --(fromhar ctx, HTP)--> audio
+        # 拆分重拼 vs 原模型：max|D| = 0（逐位相同），cos 0.9997。
+        self._cv_path = None
+        self._cv_graph = 'contentvec_20480'
+        self._gen_ctx_path = None
+        self.s_gen = None            # HTP 模式下不用
+        self.s_sgen = None           # CPU 侧 SineGen
+        self.gen_htp = False
+        self.gen_ctx = None
+
+        gen_ctx_path = os.path.join(files_dir, 'models', 'hutao_fromhar_fp32_ctx.bin')
+        gen_sgen_path = os.path.join(files_dir, 'models', 'hutao_sgen_cpu.onnx')
+        t0 = time.time()
+        if use_qnn and os.path.isfile(gen_ctx_path) and os.path.isfile(gen_sgen_path):
+            try:
+                import rvc_api
+                # 【v16.1 修】原来这里读 self.gsv，但它在这一行之后才被初始化，
+                # 必然拿到 None → 每次都另建一个 gsv 实例（多占 ~200MB 且可能
+                # 与后续 hubert/rmvpe 的 gsv 冲突）。改为：谁先建谁持有，后面复用。
+                gs = getattr(self, 'gsv', None)
+                if gs is None:
+                    gs = rvc_api.init(native_lib_dir, files_dir, os.getuid(),
+                                      False, role_dir=None, dsp_soc=soc)
+                    self.gsv = gs
+                    self._gsv_owned_gen = gs
+                else:
+                    self._gsv_owned_gen = None
+                gs.init(gen_ctx_path, 'hutao_fromhar')
+                self.gen_ctx = gs
+                self._gen_ctx_path = gen_ctx_path
+                self.gen_htp = True
+                self.s_sgen = self.o.session(gen_sgen_path, threads)
+                print("[onnxrole] gen = HTP(fromhar) + ORT(sgen)", flush=True)
+            except Exception as e:
+                self.gen_htp = False
+                self.gen_ctx = None
+                self.s_sgen = None
+                # 【v0.2.0】失败原因必须带完整 traceback 落盘，否则真机只能看到
+                # 「mode=HTP(hub+f0)+ORT(gen)」而不知道 fromhar 为何没起来，
+                # 白白浪费几轮排查。
+                import traceback as _tb
+                msg = ("[onnxrole] fromhar HTP 失败，回落 ORT: %s: %s\n%s"
+                       % (type(e).__name__, e, _tb.format_exc()))
+                print(msg, flush=True)
+                try:
+                    _logln(msg)
+                except Exception:
+                    pass
+
+        if not self.gen_htp:
+            gen = os.path.join(model_dir, "hutao.onnx")
+            if not os.path.isfile(gen):
+                raise RuntimeError("缺 hutao.onnx: %s" % gen)
+            self.s_gen = self.o.session(gen, threads)
+        self.init_s = time.time() - t0
+
+        # ---- hubert / rmvpe: gsv 共享件（HTP）----
+        # 【v16.1 修】如果 gen 块已经建好并复用了 gsv，这里必须保留它，
+        # 否则 self.gsv=None 会把 gen 用的实例清掉（原 bug：gen 永远回落 ORT）。
+        _keep_gs = self.gsv if self.gen_htp else None
+        self.gsv = _keep_gs
+        self.use_htp = False
+        if use_qnn:
+            hub = os.path.join(files_dir, 'models', 'hubert_mix_def_t4800.bin')
+            rmv = os.path.join(files_dir, 'models', 'rmvpe_fp32_64.bin.bin')
+            if os.path.isfile(hub) and os.path.isfile(rmv):
+                try:
+                    import rvc_api
+                    t0 = time.time()
+                    if self.gsv is None:
+                        self.gsv = rvc_api.init(native_lib_dir, files_dir, os.getuid(),
+                                                False, role_dir=None, dsp_soc=soc)
+                    self.gsv.init(hub, 'hubert_mix_def_t4800')
+                    self.hub_n_in = self.gsv.n_in
+                    self.gsv.init(rmv, 'rmvpe_fp32_64')
+                    self.f0_n_in = self.gsv.n_in
+                    self.use_htp = True
+                    self.init_s += time.time() - t0
+                    self.mode = ('HTP(hub+f0+gen) + ORT(sgen)' if self.gen_htp
+                                 else 'HTP(hub+f0) + ORT(gen)')
+                except Exception as e:
+                    if verbose:
+                        print("[onnxrole] gsv HTP 失败，回落 ORT: %s" % e, flush=True)
+                    self.gsv = None
+                    self.use_htp = False
+
+        # 【v0.1.7】把最终执行路径落盘，真机可直接核对 gen 到底走没走 HTP。
+        # 历史教训：mode 字符串只在内存里，用户截图看不出 gen 的真实路径，
+        # 导致「gen 497ms 是 ORT」这个事实被误读成「音质问题」好几天。
+        _diag = ("[onnxrole] 执行路径 = %s | gen_htp=%s | use_htp=%s | "
+                 "fromhar_ctx=%s | 文件存在=%s"
+                 % (getattr(self, 'mode', '?'), self.gen_htp, self.use_htp,
+                    os.path.basename(gen_ctx_path) if gen_ctx_path else '-',
+                    os.path.isfile(gen_ctx_path)))
+        print(_diag, flush=True)
+        try:
+            _logln(_diag)
+        except Exception:
+            pass
+
+        # ---- 回退：ORT 跑 hubert/rmvpe ----
+        if not self.use_htp:
+            self.s_hub = self.o.session(os.path.join(model_dir, "hubert768v2.onnx"), threads)
+            self.s_f0 = self.o.session(os.path.join(model_dir, "rmvpe.onnx"), threads)
+            self.mode = 'ORT(CPU) 全部'
+
+        # ---- 特征提取器（音质命门）----
+        # hubert768v2.onnx 输出与 ContentVec 特征空间余弦仅 0.0169（实测），
+        # 用它喂生成模型必然含糊不清。ContentVec 与 P4 参考谱重心/平坦度几乎一致
+        # （2971/0.0087 vs 2908/0.0086）。优先用 ContentVec，缺失才回落。
+        self.s_hub = self.s_hub if not self.use_htp else None
+        self.s_cv = None
+        self.use_cv = False
+        self.cv_htp = False
+        self._cv_hist = None          # v9 回看式上下文：上一块音频
+        self.cv_path = _find_contentvec(files_dir) or _find_contentvec(model_dir)
+        # ---- ContentVec 优先走 HTP 20480（v9 回看的算力宅园）----
+        # 实测：10240 HTP 41ms / 20480 HTP 73ms / CPU ORT 20480 ~600ms
+        # v9 回看需要 20480 输入；用 20480 ctx 才能让 HTP 分支直接启用回看，
+        # 释放的 ~530ms 空白给未来扩展。ctx 真机验证 cos 0.99766 / 23.3dB。
+        self.cv20480 = False
+        if self.use_htp and self.gsv is not None:
+            cv20480 = os.path.join(files_dir, 'models', 'contentvec_20480_ctx.bin')
+            cv10240 = os.path.join(files_dir, 'models', 'contentvec_10240.bin')
+            if os.path.isfile(cv20480):
+                try:
+                    self.gsv.init(cv20480, 'contentvec_20480')
+                    self._cv_path = cv20480
+                    self._cv_graph = 'contentvec_20480'
+                    self.cv_n_in = self.gsv.n_in          # 20480
+                    self.use_cv = True
+                    self.cv_htp = True
+                    self.cv20480 = True
+                    self.mode += ' + ContentVec(HTP-20480,v9)'
+                    if verbose:
+                        print("[onnxrole] ContentVec HTP 20480 ctx 已挂载（v9 回看 ready）", flush=True)
+                except Exception as e:
+                    self.cv_htp = False
+                    self.cv20480 = False
+                    if verbose:
+                        print("[onnxrole] 20480 ctx 失败(%s)，试 10240" % e, flush=True)
+            if not self.cv_htp and os.path.isfile(cv10240):
+                try:
+                    self.gsv.init(cv10240, 'contentvec_10240')
+                    self._cv_path = cv10240
+                    self._cv_graph = 'contentvec_10240'
+                    self.cv_n_in = self.gsv.n_in
+                    self.use_cv = True
+                    self.cv_htp = True
+                    self.mode += ' + ContentVec(HTP)'
+                    if verbose:
+                        print("[onnxrole] ContentVec HTP 10240 ctx 已挂载", flush=True)
+                except Exception as e:
+                    self.cv_htp = False
+                    if verbose:
+                        print("[onnxrole] ContentVec HTP 失败,回落 ORT: %s" % e, flush=True)
+        if self.use_cv and not self.cv_htp:
+            try:
+                self.s_cv = self.o.session(self.cv_path, threads)
+                self.use_cv = True
+                self.mode += ' + ContentVec'
+                if verbose:
+                    print("[onnxrole] ContentVec: %s" % self.cv_path, flush=True)
+            except Exception as e:
+                self.s_cv = None
+                if verbose:
+                    print("[onnxrole] ContentVec 加载失败: %s" % e, flush=True)
+        else:
+            if verbose:
+                print("[onnxrole] 警告: 未找到 ContentVec，hubert 特征空间不对，音质会含糊",
+                      flush=True)
+
+        if verbose:
+            print("[onnxrole] init %.2fs mode=%s" % (self.init_s, self.mode), flush=True)
+
+    # ---- 资源生命周期（P1-B1 新增）----
+    def _all_sessions(self):
+        """本对象可能持有的全部 ORT Session 槽位（属性名固定，避免漏项）。
+
+        为什么用固定列表而不是 dir()：只要有人新加一个 s_ 字段却忘了登记，
+        close() 就会漏释放。这里显式列出，配合 gate.py 的不变量做双向校验。
+        """
+        return ('s_sgen', 's_gen', 's_hub', 's_f0', 's_cv')
+
+    def close(self):
+        """释放本角色拥有的全部原生资源：Session → MemoryInfo/Allocator → Env。
+
+        【P1-B1】原代码里 OnnxRole **根本没有 close()** —— 审计报告里
+        "定义了 OnnxRole.close()" 与事实不符（L323 那个 close 属于 _Sess）。
+        结果每次 create→reset 都漏一整套：Env + 1~3 个 Session +
+        每个 Session 的 MemoryInfo/Allocator。
+
+        释放顺序依据（不是猜的）：
+          1. 各 _Sess.close() 内部按 Allocator → MemoryInfo → Session 释放
+             （头文件：allocator 包装 session 内部 allocator，session 销毁即失效）
+          2. **所有 Session 释放完**，最后才 ReleaseEnv
+             （Env 是所有 Session 的父对象，提前释放会让 Session 释放时读到失效内存）
+
+        幂等：_closed 标记 + 每个槽位置 None。
+        """
+        if getattr(self, '_closed', False):
+            return
+        self._closed = True
+
+        return _f0_decode(prob, thred=0.03)
+
+    def block(self, blk16):
+        """长块特征 + gen 64 帧滑窗推理 + 子窗 OLA。
+
+        架构（gen 模型固定 64 帧输入，无法改）：
+          1. ContentVec/rmvpe 对整块（BLOCK_SEC，默认 1.28s）一次推理
+             → layer_norm 统计量与整段接近（实测余弦 0.043→0.186）
+          2. gen 按 64 帧（0.64s）滑窗切片，stride=48 帧（重叠 16 帧）
+          3. 子窗输出在 100fps 帧域用 hann² 权重 OLA 混合，消除子窗边界
+        """
+        self.n_blk += 1
+        blk = np.asarray(blk16, np.float32).reshape(-1)
+        real = len(blk)
+        if real < BLK16:
+            blk = np.pad(blk, (0, BLK16 - real))
+        else:
+            blk = blk[:BLK16]
+            real = BLK16
+
+        out_len = int(BLOCK_SEC * OUT_SR)
+        # 【v0.2.5 块级静音门 + 迟滞（hangover）】
+        # 纯阈值门会在句首/句尾把音切掉（上一块刚说完，本块起始很轻 → 整块丢弃），
+        # 听感是"吞字"。所以加 N 块迟滞：一旦判定在说话，后续即使静音也继续
+        # 走模型若干块，让模型自己把尾音自然收掉。
+        # 阈值依据（真实文件 4_输入原声.wav + 手机底噪实测）：
+        #   SILENCE_RMS=0.030(-30dBFS) → 真实语音块保留 90%，且能挡住 -32dBFS 环境声
+        #   旧值 0.010(-40dBFS) 是按合成正弦标的，真实手机底噪轻松越过 → 一直"咿呀"
+        _rms_now = float(np.sqrt(np.mean(blk ** 2)))
+        _was_speaking = bool(getattr(self, '_speaking', False))
+        if _rms_now < SILENCE_RMS:
+            _hold = int(getattr(self, '_hold', 0))
+            if not _was_speaking or _hold <= 0:
+                self._speaking = False
+                self._hold = 0
+                return np.zeros(out_len, np.float32)
+            self._hold = _hold - 1
+        else:
+            self._speaking = True
+            self._hold = SPEAK_HOLD_BLOCKS
+
+        # ---- 【v16.1】输入归一化：逐块 peak→0.9 是错的 ----
+        # 旧做法每一块都拉到 0.9：
+        #   ① 轻声块被拉满 → 说话轻声也变响、环境噪声被放大成"语音"
+        #   ② 块与块增益不同 → 输出音量逐块跳变（用户描述"每一帧都在跳"）
+        #   ③ RVC/P9 官方根本不这么做，直接把原始音频喂 hubert
+        # 改为：用长期语音电平做稳健归一（EMA + 限幅），块间一致。
+        rms = float(np.sqrt(np.mean(blk ** 2)))
+        if not hasattr(self, '_lvl'):
+            self._lvl = max(rms, 0.02)          # 初始按 -34dBFS
+        # 只在"有声块"更新电平基线，静音块不拖低它
+        if rms > VOICE_LO:
+            self._lvl = 0.92 * self._lvl + 0.08 * rms
+        # 目标把有话段拉到 ~0.12 rms(-18dBFS)，与训练数据同量级；
+        # 增益限制在 [0.5, 4.0]，避免大跳
+        # 【v0.1.9 修：用户"要很大声才听得见"的根因】
+        # 旧上限 4.0：轻说话的人（-40~-35dBFS）永远够不到目标电平
+        #   实测 in=-40dBFS → gain 被截在 4.0 → 归一后只有 -28dBFS
+        # 正常说话是 -20~-26dBFS，差值 8dB，听起来就是"要喊"。
+        # 上限放宽到 12（+21.6dB），覆盖手机麦克风常见动态范围；
+        # 下限 0.5 保留（防止巨响块被压得太狠）。
+        # 注意：_lvl 只在 rms > VOICE_LO 时更新，静音块不会把基线拖到极低，
+        # 所以放大上限不会被静音块利用来放大底噪。
+        # 【v0.1.9 修：用户"要很大声才听得见"的根因】
+        # 旧上限 4.0：轻说话的人（-40~-35dBFS）永远够不到目标电平，
+        # 实测 in=-40dBFS → gain 截在 4.0 → 只有 -28dBFS，比正常说话低 8dB。
+        # 放宽到 12.0（+21.6dB），覆盖手机麦克风常见动态范围。
+        tgt = 0.12
+        g = float(np.clip(tgt / max(self._lvl, 1e-4), 0.5, 12.0))
+        b16 = blk * g
+
+        # 【v0.1.9 配套保护】大增益会顺带放大"刚过静音门限"的环境声：
+        # 实测 -38dBFS 的底噪经 6.18x 放大后变成 0.078（听感上很明显的噪声）。
+        # 判据：真正的语音在放大后一定能达到接近目标的电平；
+        # 放大后仍显著低于目标 = 它本来就是噪声，予以压制。
+        _after = float(np.sqrt(np.mean(b16 ** 2)))
+        if _after < tgt * 0.45:          # 放大后仍 < -25dBFS 视为噪声
+            b16 = b16 * (_after / (tgt * 0.45))
+            _after = tgt * 0.45
+
+        # 任何情况下不许削波
+        pk = float(np.abs(b16).max())
+        if pk > 0.98:
+            b16 = b16 * (0.98 / pk)
+
+        t0 = time.time()
+        phone = self._hub(b16)                      # [NFEAT, 768]
+        # ---- 【v8.4】无声段 phone 衰减（修"气声爆/撕裂"根因）----
+        # ContentVec 在无语音段仍输出接近响声幅度的伪特征（帧范数只差 10%），
+        # 喂 gen 会凭空生成谐波哼声：实测输入 rms 0.014 的气声块，模型输出 0.060
+        # （4.4 倍 = 听感的"气声爆"）；phone 置零后输出 0.018（= 输入水平）。
+        # 做法：块 rms 与 0.04(响话) 比较得有声性 v∈[0,1]，phone *= v，
+        # 逐帧按 16k 帧级包络插值 —— 有声帧全额保留，无声帧正确静音。
+        # 【v0.2.5 彻底重做：逐帧 voice 乘法是"说话却说别的"的元凶】
+        # 历史演进：
+        #   v8.4  发现"噪声块 → gen 凭空出谐波"，就加 voice 逐帧衰减
+        #   v0.2.4 又叠上谱平坦度门（已被真实数据证伪，见上）
+        # 用真实文件 4_输入原声.wav 实测，推翻了这个思路：
+        #   即使把门限放到最宽松 VOICE_LO=0.010，说话帧也只有 78.4% 通过
+        #   —— 每五帧砍一帧辅音。模型拿到**有洞的内容特征**，只能自己脑补，
+        #   所以用户听到"我说话，他说别的"。这不是参数问题，是方法错了。
+        #
+        # 正解：**块级判定代替帧级乘法**。
+        #   · 说话块   → voice 全 1.0，内容特征一字不改（保真度最高）
+        #   · 真静音块 → 直接返回零输出（根本不用跑模型）
+        # gen 本身在训练时见过大量静音，对真零特征输出贴近零，
+        # 所以不需要在帧级别"提前压制"。
+        # 整块静音已在函数开头由 SILENCE_RMS 判定并返回（见上方），
+        # 这里不再重复判定，保证阈值口径唯一。
+        # 说话块：内容特征**原样送给模型，一个字节都不改**。
+        # 上一版试过"只压制远低于峰值的孤立帧"，用真实文件验证仍然失败：
+        #   块3 保留 51.6%、块7 保留 46.9%、块9 保留 28.1%
+        # 因为语音在词与词之间天然有大量低能量帧，任何"按比例压"的规则
+        # 都会把它们当噪声砍掉 → 模型收到有洞的特征 → 自己编音。
+        # 结论：**取消一切帧级乘法**。噪声抑制只靠顶部的块级静音判定。
+        # （gen 训练时见过海量静音，对零特征输出贴近零，不需要提前压制。）
+
+        # ---- 音色索引（FAISS IVF，P9 的 index_rate）----
+        if self.index_rate > 0.0:
+            try:
+                import rvc_index
+                phone = rvc_index.mix(phone, self.index_rate, 8, 2, self.p_index)
+            except Exception as e:
+                if self.verbose:
+                    print("[onnxrole] 索引混合失败(跳过): %s" % e, flush=True)
+                self.index_rate = 0.0
+        self.t_hub += time.time() - t0
+
+        t0 = time.time()
+        f0 = self._f0(b16)                          # [~NFEAT] rmvpe 输出
+        self.t_f0 += time.time() - t0
+
+        if len(f0) >= NFEAT:
+            f0_blk = f0[:NFEAT]
+        else:
+            f0_blk = np.pad(f0, (0, NFEAT - len(f0)))
+
+        # f0 后处理（跨块，防崩坏，详见 _f0_interp_cross_block）
+        f0_blk = self._f0_interp_cross_block(f0_blk)
+
+        # f0 轻量平滑（官方 f0_smooth=3）
+        if len(f0_blk) >= 3:
+            k = 3
+            kern = np.ones(k, np.float32) / k
+            f0_blk = np.convolve(np.pad(f0_blk, (k // 2, k - 1 - k // 2), mode='edge'),
+                                 kern, mode='valid')[:len(f0_blk)]
+
+        if self.pitch != 0.0:
+            f0_blk = f0_blk * (2.0 ** (self.pitch / 12.0))
+
+        # 【v0.2.3 修：治"咿呀/音高乱跳"】
+        # f0 是 RVC 激励的相位源，块间若出现八度跳变（f0 突然 ×2 或 ÷2），
+        # 听感就是"咿"→"呀"的怪叫。rmvpe 偶发八度错误（尤其轻声/气声段）。
+        # 这里做块间一致性约束：
+        #   ① 与上一块末尾 f0 比较，若比值落在 [1.85, 2.15]（八度）区间，
+        #      视为八度跳变，按上一块末值折回；
+        #   ② 块内相邻帧比值 > 1.8 的跳变同样折回（连续音高不该一帧翻倍）。
+        # 只在有声帧（f0>0）上操作，不干扰静音段的 0 值。
+        try:
+            _prev_last = float(getattr(self, '_f0_last', 0.0) or 0.0)
+            if _prev_last > 0 and len(f0_blk) > 0:
+                _voiced = np.where(f0_blk > 0)[0]
+                if len(_voiced):
+                    _first = float(f0_blk[_voiced[0]])
+                    _r = _first / _prev_last
+                    if 1.85 <= _r <= 2.15:
+                        f0_blk[f0_blk > 0] /= 2.0
+                    elif 0.465 <= _r <= 0.54:
+                        f0_blk[f0_blk > 0] *= 2.0
+            # 块内逐帧八度折回
+            for _i in range(1, len(f0_blk)):
+                _a, _b = float(f0_blk[_i - 1]), float(f0_blk[_i])
+                if _a > 0 and _b > 0:
+                    _q = _b / _a
+                    if 1.8 <= _q <= 2.2:
+                        f0_blk[_i] = _a
+                    elif 0.45 <= _q <= 0.56:
+                        f0_blk[_i] = _a
+            _v = f0_blk[f0_blk > 0]
+            if len(_v):
+                self._f0_last = float(_v[-1])
+        except Exception:
+            pass
+
+        # ---- gen 滑窗 OLA ----
+        # gen 模型硬约束：输入必须固定 64 帧。
+        # 旧调度 [0, STRIDE, 2*STRIDE, ...] 在 NFEAT 不整除 STRIDE 时
+        # 最后一窗不足 64 帧，要靠「末帧复制」pad —— 模型输入一半是假的，
+        # 块尾质量必然劣化（1.28s 块实测：最后一窗 32 真 + 32 pad）。
+        # 新调度：窗口起点 = 0, STRIDE, 2*STRIDE, ..., 强制补一个 NFEAT-WIN
+        # 使最后一窗永远完整。重叠不均由 OLA 权重归一兜底（输出除以 accw，
+        # 只要求覆盖无空洞，不要求权重和恒为 1）。
+        WIN = T                                     # 64 帧
+        STRIDE = 48                                 # 常规重叠 16 帧
+        starts = list(range(0, NFEAT - WIN + 1, STRIDE))
+        if starts[-1] != NFEAT - WIN:
+            starts.append(NFEAT - WIN)
+        n_win = len(starts)
+        spf_out = OUT_SR // 100                     # 每帧 400 样本 @40k
+        acc = np.zeros(NFEAT * spf_out + spf_out, np.float32)
+        accw = np.zeros_like(acc)
+        ramp = (0.5 * (1 - np.cos(np.pi * np.arange(16 * spf_out) /
+                                  (16 * spf_out)))).astype(np.float32)
+        gen = self.s_gen
+        self.t_gen += 0.0
+        # 【v0.3.4】分离计时：gen 段里其实混了两件事 ——
+        #   ① sgen (ORT/CPU)  ② fromhar (QNN/HTP)
+        # B 系列实测 fromhar 单独只有 19~22ms，但状态栏一直报 gen=122ms。
+        # 不分开计时就会误判成"HTP 慢"，实际很可能是 CPU 侧 SineGen 在吃时间。
+        # 与 t_gen 一样是**累计值**，由 info() 除以块数得均值。
+        for wi in range(n_win):
+            s = starts[wi]
+            e = s + WIN                             # 恒为完整 64 帧，无 pad
+            ph = np.ascontiguousarray(phone[s:e][None], np.float32)
+            fs = np.ascontiguousarray(f0_blk[s:e], np.float32)
+            # _f0_to_coarse 返回 int64（ORT 模型要求）；ctx 里整型是 int32，
+            # 实测维度：pitch 64*4=256B、phone_lengths/sid 各 4B —— 确认 int32。
+            _coarse = _f0_to_coarse(fs)
+            fs_c = _coarse[None, :]
+            if self.gen_htp:
+                # ① CPU: SineGen -> har_pre
+                #    【v0.3.4】单独计时：这一层是 ORT/CPU，不是 HTP。
+                #    历史误判：gen=122ms 被当成"HTP 慢 5 倍"，实际可能是这里。
+                _t_sg = time.time()
+                #    ORT 侧名字保持 ONNX 原名（斜杠形式）
+                _SGEN_OUT = "/dec/m_source/l_sin_gen/Add_3_output_0"
+                _sg = self.s_sgen.run({
+                    "nsff0": fs.astype(np.float32)[None, :],
+                    "noise_breath": _NOISE_BREATH,
+                })
+                self.t_sgen += time.time() - _t_sg
+                if _SGEN_OUT in _sg:
+                    hp = _sg[_SGEN_OUT]
+                else:
+                    # 兜底：按"结尾匹配"找输出（不同导出工具命名会变）
+                    hp = None
+                    for k, v in _sg.items():
+                        if k.endswith("l_sin_gen/Add_3_output_0") or \
+                           k.endswith("l_sin_gen_Add_3_output_0"):
+                            hp = v
+                            break
+                    if hp is None:
+                        raise RuntimeError(
+                            "sgen_cpu 输出名不匹配，实际有 %r" % list(_sg.keys()))
+                har = np.ascontiguousarray(hp.reshape(1, -1, 1), np.float32)
+                # ② HTP: fromhar（实测 19~22ms），6 个输入，整型在 ctx 里是 int32。
+                # gsv.init 是「切换活动 graph」，run 前必须确保当前槽就是 fromhar。
+                gs = self.gen_ctx
+                if gs.graph_name != 'hutao_fromhar':
+                    gs.init(self._gen_ctx_path, 'hutao_fromhar')
+                # 【v16.2 关键修复】ctx 里的输入名被 QNN 把 "/" 换成 "_"：
+                #   ONNX: /dec/m_source/l_sin_gen/Add_3_output_0
+                #   QNN : _dec_m_source_l_sin_gen_Add_3_output_0
+                # 硬编码 ONNX 名 → gsv_api.run() 里 dict 查不到 → KeyError。
+                if not hasattr(self, "_fromhar_names") or self._fromhar_names is None:
+                    # 【v0.1.5 修】变量名不能叫 real —— 它和 block() 开头的
+                    # `real = len(blk)` 同一局部作用域，会把整数覆盖成 list，
+                    # 导致函数末尾 `if real < BLK16` 抛
+                    # TypeError: '<' not supported between instances of 'list' and 'int'
+                    _real_in_names = [gs.in_name(i) for i in range(gs.n_in)]
+                    want = {
+                        "phone": ["phone"],
+                        "phone_lengths": ["phone_lengths"],
+                        "pitch": ["pitch"],
+                        "noise_z": ["noise_z"],
+                        "har": ["/dec/m_source/l_sin_gen/Add_3_output_0",
+                                "_dec_m_source_l_sin_gen_Add_3_output_0"],
+                    }
+                    nm, missing = {}, []
+                    for k, cand in want.items():
+                        r = _qnn_tensor_name(gs, cand)
+                        if r is None:
+                            missing.append(k)
+                        else:
+                            nm[k] = r
+                    # sid 是可选输入（有些导出版本没有），有就填
+                    r_sid = _qnn_tensor_name(gs, ["sid"])
+                    if r_sid is not None:
+                        nm["sid"] = r_sid
+                    if missing:
+                        raise RuntimeError(
+                            "fromhar ctx 缺必需输入 %r（真实张量: %r）"
+                            % (missing, _real_in_names))
+                    self._fromhar_names = nm
+                    _logln("[onnxrole] fromhar 输入名解析 OK: %r（真实: %r）" % (nm, _real_in_names))
+
+                _nm = self._fromhar_names
+                _feed = {
+                    _nm["phone"]: ph,
+                    _nm["phone_lengths"]: np.array([WIN], np.int32),
+                    _nm["pitch"]: np.ascontiguousarray(_coarse[None, :], np.int32),
+                    _nm["noise_z"]: _NOISE_Z,
+                    _nm["har"]: har,
+                }
+                if "sid" in _nm:
+                    _feed[_nm["sid"]] = np.array([0], np.int32)
+                # 【v0.3.4】单独计时 fromhar（真正的 HTP 段）
+                _t_fh = time.time()
+                out = gs.run(_feed)
+                self.t_fromhar += time.time() - _t_fh
+                audio = np.asarray(out["audio"], np.float32).reshape(-1)[:WIN * spf_out]
+            else:
+                # 【v0.1.7】累计 ORT 回落次数；超过 5 次落盘一次警告，
+                # 否则用户永远不知道 gen 在慢路径上（每块多花 ~450ms）。
+                self._ort_fallback = getattr(self, '_ort_fallback', 0) + 1
+                if self._ort_fallback == 6:
+                    _w = ("[onnxrole] 警告: gen 已累计 %d 次走 ORT 慢路径"
+                          "（每块约 +450ms，会挤掉实时预算）"
+                          % self._ort_fallback)
+                    print(_w, flush=True)
+                    try:
+                        _logln(_w)
+                    except Exception:
+                        pass
+                o = gen.run({
+                    "phone": ph,
+                    "phone_lengths": np.array([WIN], np.int64),
+                    "pitch": fs_c,
+                    "nsff0": fs.astype(np.float32)[None, :],
+                    "sid": np.array([0], np.int64),
+                })
+                audio = np.asarray(o["audio"], np.float32).reshape(-1)[:WIN * spf_out]
+            base = s * spf_out
+            w = np.ones(len(audio), np.float32)
+            # 与前窗的重叠区 = s - starts[wi-1]（首个窗无前重叠）
+            if wi > 0:
+                n_ov = min(len(audio), (s - starts[wi - 1]) * spf_out,
+                           16 * spf_out)
+                w[:n_ov] = ramp[:n_ov]
+            # 与后窗的重叠区 = starts[wi+1] - s（末窗无后重叠）
+            if wi < n_win - 1:
+                n_ov = min(len(audio), (starts[wi + 1] - s) * spf_out,
+                           16 * spf_out)
+                w[-n_ov:] = ramp[::-1][:n_ov]
+            acc[base:base + len(audio)] += audio * w
+            accw[base:base + len(audio)] += w
+        self.t_gen += time.time() - t0
+
+        audio = acc[:out_len] / np.maximum(accw[:out_len], 1e-6)
+        if real < BLK16:
+            audio = audio[:max(1, int(round(real / BLK16 * len(audio))))]
+        # 【v0.2.5 诊断：把关键中间量落盘，定位"咿咿呀呀"】
+        # 只在第 2~5 块写，避免日志膨胀。
+        try:
+            if 2 <= self.n_blk <= 5:
+                _dbg = {
+                    "blk": int(self.n_blk),
+                    "blk_rms": round(float(np.sqrt(np.mean(blk ** 2))), 5),
+                    "phone": {"shape": list(phone.shape),
+                              "rms": round(float(np.sqrt(np.mean(phone ** 2))), 5),
+                              "absmax": round(float(np.abs(phone).max()), 5),
+                              "nan": int(np.isnan(phone).sum())},
+                    "f0": {"n_voiced": int((f0_blk > 0).sum()),
+                           "min": round(float(f0_blk[f0_blk > 0].min()), 2)
+                                  if (f0_blk > 0).any() else 0,
+                           "med": round(float(np.median(f0_blk[f0_blk > 0])), 2)
+                                  if (f0_blk > 0).any() else 0,
+                           "max": round(float(f0_blk[f0_blk > 0].max()), 2)
+                                  if (f0_blk > 0).any() else 0},
+                    "coarse": {"min": int(_coarse.min()), "max": int(_coarse.max()),
+                               "mean": round(float(_coarse.mean()), 1)},
+                    "gen": {"rms": round(float(np.sqrt(np.mean(audio ** 2))), 5),
+                            "absmax": round(float(np.abs(audio).max()), 5),
+                            "nan": int(np.isnan(audio).sum()),
+                            "accw_zero_frac": round(
+                                float((accw[:out_len] <= 1e-6).mean()), 4)},
+                }
+                import json as _json
+                _logln("[diag] " + _json.dumps(_dbg, ensure_ascii=False))
+        except Exception as _e:
+            try:
+                _logln("[diag] 失败: %r" % (_e,))
+            except Exception:
+                pass
+        # 【v0.2.5】块级静音已在函数顶部统一处理（SILENCE_RMS + 迟滞），
+        # 这里绝不能再用不同阈值二次判定 —— 否则迟滞块会被末尾这道闸清零，
+        # 等于把刚修好的"吞字"问题又引回来。
+        return _apply_rms(audio, blk, mix=self.rms_mix)
+
+
+# ---------------- 全局单例 ----------------
+_ROLE = None
+_ACC = None          # 未消费的 16k 输入（_ACC[0] 对应全局位置 _ACC_BASE）
+_ACC_BASE = 0
+_POS = 0             # 下一个待处理块的全局 16k 起点
+_OUT = None          # 40k 输出累加器（_OUT[0] 对应全局 40k 位置 _OUT_BASE）
+_WS = None
+_OUT_BASE = 0
+_EMIT = 0            # 已 emit 的全局 40k 采样数
+_END = 0             # 真实输入终点（全局 16k 位置，不含 pad）
+_DROPPED = 0

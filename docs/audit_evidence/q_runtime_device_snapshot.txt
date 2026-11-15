@@ -1,0 +1,365 @@
+## identity
+2410DPN6CC
+haotian
+16
+36
+SM8750
+sun
+## battery
+Current Battery Service state:
+  AC powered: false
+  USB powered: false
+  Wireless powered: false
+  Dock powered: false
+  Max charging current: 0
+ Time when the latest updated value of the Max charging current was sent via battery changed broadcast: +3d21h18m52s220ms
+  Max charging voltage: 0
+  Charge counter: 4096000
+  status: 3
+  health: 2
+  present: true
+  level: 87
+  scale: 100
+  voltage: 4152
+ Time when the latest updated value of the voltage was sent via battery changed broadcast: +3d21h57m18s269ms
+ The last voltage value sent via the battery changed broadcast: 4133
+  temperature: 341
+  technology: Li-poly
+  Charging state: 0
+  Charging policy: 0
+  Capacity level: 4
+MiuiBatteryService first usage time:
+  mSetBatteryUsageTimeCount=1
+  mNtpTime=1762983107573
+  mParseNtpTime=20251113
+## thermal
+IsStatusOverride: false
+ThermalEventListeners:
+	callbacks: 4
+	killed: false
+	broadcasts count: -1
+ThermalStatusListeners:
+	callbacks: 16
+	killed: false
+	broadcasts count: -1
+Thermal Status: 0
+Cached temperatures:
+	Temperature{mValue=37.3, mType=2, mName=battery, mStatus=0}
+	Temperature{mValue=63.3, mType=0, mName=CPU0, mStatus=0}
+	Temperature{mValue=62.1, mType=0, mName=CPU1, mStatus=0}
+	Temperature{mValue=63.7, mType=0, mName=CPU2, mStatus=0}
+	Temperature{mValue=62.1, mType=0, mName=CPU3, mStatus=0}
+	Temperature{mValue=64.1, mType=0, mName=CPU4, mStatus=0}
+	Temperature{mValue=62.5, mType=0, mName=CPU5, mStatus=0}
+	Temperature{mValue=60.6, mType=0, mName=CPU6, mStatus=0}
+	Temperature{mValue=62.9, mType=0, mName=CPU7, mStatus=0}
+	Temperature{mValue=53.4, mType=1, mName=GPU0, mStatus=0}
+	Temperature{mValue=54.2, mType=1, mName=GPU1, mStatus=0}
+	Temperature{mValue=54.2, mType=1, mName=GPU2, mStatus=0}
+	Temperature{mValue=53.4, mType=1, mName=GPU3, mStatus=0}
+	Temperature{mValue=56.5, mType=1, mName=GPU4, mStatus=0}
+	Temperature{mValue=56.1, mType=1, mName=GPU5, mStatus=0}
+	Temperature{mValue=54.2, mType=1, mName=GPU6, mStatus=0}
+	Temperature{mValue=54.6, mType=1, mName=GPU7, mStatus=0}
+	Temperature{mValue=0.152, mType=7, mName=ibat, mStatus=0}
+	Temperature{mValue=51.5, mType=9, mName=nsp0, mStatus=0}
+	Temperature{mValue=51.5, mType=9, mName=nsp1, mStatus=0}
+	Temperature{mValue=51.2, mType=9, mName=nsp2, mStatus=0}
+	Temperature{mValue=53.1, mType=9, mName=nsp3, mStatus=0}
+	Temperature{mValue=52.3, mType=9, mName=nsp4, mStatus=0}
+	Temperature{mValue=51.9, mType=9, mName=nsp5, mStatus=0}
+	Temperature{mValue=51.9, mType=9, mName=nsp6, mStatus=0}
+	Temperature{mValue=45.979, mType=3, mName=skin, mStatus=0}
+	Temperature{mValue=31.0, mType=8, mName=socd, mStatus=0}
+	Temperature{mValue=3.776, mType=6, mName=vbat, mStatus=0}
+HAL Ready: true
+HAL connection:
+	ThermalHAL AIDL 3  connected: yes
+Current temperatures from HAL:
+	Temperature{mValue=34.3, mType=2, mName=battery, mStatus=0}
+	Temperature{mValue=43.8, mType=9, mName=nsp6, mStatus=0}
+	Temperature{mValue=43.0, mType=9, mName=nsp5, mStatus=0}
+	Temperature{mValue=43.8, mType=9, mName=nsp4, mStatus=0}
+	Temperature{mValue=44.2, mType=9, mName=nsp3, mStatus=0}
+	Temperature{mValue=43.0, mType=9, mName=nsp1, mStatus=0}
+	Temperature{mValue=45.3, mType=1, mName=GPU6, mStatus=0}
+	Temperature{mValue=46.5, mType=1, mName=GPU4, mStatus=0}
+	Temperature{mValue=44.2, mType=1, mName=GPU2, mStatus=0}
+	Temperature{mValue=13.0, mType=8, mName=socd, mStatus=0}
+	Temperature{mValue=49.8, mType=0, mName=CPU5, mStatus=0}
+	Temperature{mValue=50.5, mType=0, mName=CPU4, mStatus=0}
+	Temperature{mValue=44.6, mType=1, mName=GPU3, mStatus=0}
+	Temperature{mValue=4.136, mType=6, mName=vbat, mStatus=0}
+	Temperature{mValue=49.8, mType=0, mName=CPU1, mStatus=0}
+	Temperature{mValue=43.0, mType=9, mName=nsp0, mStatus=0}
+	Temperature{mValue=47.8, mType=0, mName=CPU6, mStatus=0}
+	Temperature{mValue=46.5, mType=1, mName=GPU5, mStatus=0}
+	Temperature{mValue=0.08, mType=7, mName=ibat, mStatus=0}
+	Temperature{mValue=50.5, mType=0, mName=CPU2, mStatus=0}
+	Temperature{mValue=37.242, mType=3, mName=skin, mStatus=0}
+	Temperature{mValue=44.6, mType=1, mName=GPU0, mStatus=0}
+	Temperature{mValue=44.6, mType=1, mName=GPU1, mStatus=0}
+	Temperature{mValue=50.2, mType=0, mName=CPU0, mStatus=0}
+	Temperature{mValue=43.0, mType=9, mName=nsp2, mStatus=0}
+	Temperature{mValue=48.6, mType=0, mName=CPU7, mStatus=0}
+	Temperature{mValue=45.3, mType=1, mName=GPU7, mStatus=0}
+	Temperature{mValue=48.6, mType=0, mName=CPU3, mStatus=0}
+Current cooling devices from HAL:
+	CoolingDevice{mValue=0, mType=2, mName=thermal-pause-2}
+	CoolingDevice{mValue=0, mType=9, mName=display-fps}
+	CoolingDevice{mValue=0, mType=2, mName=thermal-pause-1}
+	CoolingDevice{mValue=0, mType=1, mName=battery}
+	CoolingDevice{mValue=0, mType=2, mName=cpufreq-cpu0}
+	CoolingDevice{mValue=0, mType=2, mName=thermal-pause-80}
+	CoolingDevice{mValue=0, mType=2, mName=thermal-pause-4}
+	CoolingDevice{mValue=0, mType=5, mName=cdsp_hw}
+	CoolingDevice{mValue=0, mType=2, mName=thermal-pause-20}
+	CoolingDevice{mValue=2, mType=3, mName=gpu}
+	CoolingDevice{mValue=0, mType=2, mName=thermal-pause-10}
+	CoolingDevice{mValue=0, mType=2, mName=cpufreq-cpu6}
+	CoolingDevice{mValue=0, mType=2, mName=thermal-pause-8}
+	CoolingDevice{mValue=0, mType=2, mName=thermal-pause-40}
+	CoolingDevice{mValue=0, mType=5, mName=cdsp}
+Temperature static thresholds from HAL:
+	TemperatureThreshold{mType=2, mName=battery, mHotThrottlingThresholds=[NaN, NaN, NaN, 80.0, NaN, NaN, 90.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=9, mName=nsp6, mHotThrottlingThresholds=[NaN, NaN, NaN, 105.0, NaN, NaN, 125.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=9, mName=nsp5, mHotThrottlingThresholds=[NaN, NaN, NaN, 105.0, NaN, NaN, 125.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=9, mName=nsp4, mHotThrottlingThresholds=[NaN, NaN, NaN, 105.0, NaN, NaN, 125.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=9, mName=nsp3, mHotThrottlingThresholds=[NaN, NaN, NaN, 105.0, NaN, NaN, 125.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=9, mName=nsp1, mHotThrottlingThresholds=[NaN, NaN, NaN, 105.0, NaN, NaN, 125.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=1, mName=GPU6, mHotThrottlingThresholds=[NaN, NaN, NaN, 105.0, NaN, NaN, 125.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=1, mName=GPU4, mHotThrottlingThresholds=[NaN, NaN, NaN, 105.0, NaN, NaN, 125.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=1, mName=GPU2, mHotThrottlingThresholds=[NaN, NaN, NaN, 105.0, NaN, NaN, 125.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=8, mName=socd, mHotThrottlingThresholds=[NaN, NaN, NaN, 90.0, NaN, NaN, 99.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=0, mName=CPU5, mHotThrottlingThresholds=[NaN, NaN, NaN, 105.0, NaN, NaN, 125.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=0, mName=CPU4, mHotThrottlingThresholds=[NaN, NaN, NaN, 105.0, NaN, NaN, 125.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=1, mName=GPU3, mHotThrottlingThresholds=[NaN, NaN, NaN, 105.0, NaN, NaN, 125.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=6, mName=vbat, mHotThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN], mColdThrottlingThresholds=[NaN, NaN, NaN, 3.2, NaN, NaN, 3.0]}
+	TemperatureThreshold{mType=0, mName=CPU1, mHotThrottlingThresholds=[NaN, NaN, NaN, 105.0, NaN, NaN, 125.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=9, mName=nsp0, mHotThrottlingThresholds=[NaN, NaN, NaN, 105.0, NaN, NaN, 125.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=0, mName=CPU6, mHotThrottlingThresholds=[NaN, NaN, NaN, 105.0, NaN, NaN, 125.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=1, mName=GPU5, mHotThrottlingThresholds=[NaN, NaN, NaN, 105.0, NaN, NaN, 125.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=7, mName=ibat, mHotThrottlingThresholds=[NaN, NaN, NaN, 13.5, NaN, NaN, 15.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=0, mName=CPU2, mHotThrottlingThresholds=[NaN, NaN, NaN, 105.0, NaN, NaN, 125.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=3, mName=skin, mHotThrottlingThresholds=[NaN, 48.0, 49.0, 50.0, 60.0, 61.0, 90.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=1, mName=GPU0, mHotThrottlingThresholds=[NaN, NaN, NaN, 105.0, NaN, NaN, 125.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=1, mName=GPU1, mHotThrottlingThresholds=[NaN, NaN, NaN, 105.0, NaN, NaN, 125.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=0, mName=CPU0, mHotThrottlingThresholds=[NaN, NaN, NaN, 105.0, NaN, NaN, 125.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=9, mName=nsp2, mHotThrottlingThresholds=[NaN, NaN, NaN, 105.0, NaN, NaN, 125.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=0, mName=CPU7, mHotThrottlingThresholds=[NaN, NaN, NaN, 105.0, NaN, NaN, 125.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=1, mName=GPU7, mHotThrottlingThresholds=[NaN, NaN, NaN, 105.0, NaN, NaN, 125.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+	TemperatureThreshold{mType=0, mName=CPU3, mHotThrottlingThresholds=[NaN, NaN, NaN, 105.0, NaN, NaN, 125.0], mColdThrottlingThresholds=[NaN, NaN, NaN, NaN, NaN, NaN, NaN]}
+Temperature headroom thresholds:
+[NaN, 0.93333334, 0.96666664, 1.0, 1.3333334, 1.3666667, 2.3333333]
+## cpu policy
+-- /sys/devices/system/cpu/cpufreq/policy0
+1785600
+1996800
+556800
+-- /sys/devices/system/cpu/cpufreq/policy6
+1017600
+1958400
+1017600
+## app memory/process
+CANNOT LINK EXECUTABLE "pidof": library "libprocps.so" not found: needed by main executable
+No process found for: com.rvc.app
+## audio
+Start begin: 11-12 01:19:35.182
+Start end:   11-12 01:19:39.988
+Now:         11-15 23:01:21.841
+Notification Clients:
+   pid    uid  name
+  2593   1013  media
+  2966   1041  audioserver
+  3328   1000  android.uid.system
+  4362  10139  com.miui.home
+  4684   1002  android.uid.bluetooth
+  5177   1001  android.uid.phone
+  5277   1000  android.uid.system
+  5519   1002  android.uid.bluetooth
+  8674   1000  android.uid.system
+  8868   1000  android.uid.system
+  9586  10165  com.miui.screenshot
+ 10040  10186  com.miui.voicetrigger
+ 11328  10175  com.milink.service
+ 12926   1000  android.uid.system
+ 13489  10143  com.android.camera
+ 17108  10276  com.xiaomi.mibrain.speech
+ 17396  10175  com.milink.service
+ 18198  10311  com.ss.android.ugc.aweme
+ 18386   1000  android.uid.system
+ 23877  10318  com.tencent.mm
+ 31734  10148  android.uid.qtiphone
+ 32061  10327  com.sohu.inputmethod.sogou
+Global session refs:
+  session  cnt     pid    uid  name
+     8921    1    4362  10139  com.miui.home
+     9977    1    5177   1001  android.uid.phone
+    12529    2    2966   1041  audioserver
+    13225    2    2966   1041  audioserver
+    16097    2    2966   1041  audioserver
+    16209    2    2966   1041  audioserver
+    16265    2    2966   1041  audioserver
+    16625    2    2966   1041  audioserver
+    16713    2    2966   1041  audioserver
+    16729    2    2966   1041  audioserver
+    16745    2    2966   1041  audioserver
+    16761    2    2966   1041  audioserver
+    16777    2    2966   1041  audioserver
+    16793    2    2966   1041  audioserver
+    16809    2    2966   1041  audioserver
+    16825    2    2966   1041  audioserver
+    16841    2    2966   1041  audioserver
+    16889    2    2966   1041  audioserver
+    16905    2    2966   1041  audioserver
+    16921    2    2966   1041  audioserver
+    16937    2    2966   1041  audioserver
+    16953    2    2966   1041  audioserver
+    16969    2    2966   1041  audioserver
+    16985    2    2966   1041  audioserver
+    17001    2    2966   1041  audioserver
+    17017    2    2966   1041  audioserver
+    17033    2    2966   1041  audioserver
+    17049    2    2966   1041  audioserver
+    17065    2    2966   1041  audioserver
+    17097    2    2966   1041  audioserver
+    17113    2    2966   1041  audioserver
+    17129    2    2966   1041  audioserver
+    17145    2    2966   1041  audioserver
+    17377    2    2966   1041  audioserver
+    24673    2    2966   1041  audioserver
+    24753    2    2966   1041  audioserver
+    24769    2    2966   1041  audioserver
+    24785    2    2966   1041  audioserver
+    24801    2    2966   1041  audioserver
+    24817    2    2966   1041  audioserver
+    24833    2    2966   1041  audioserver
+    24849    2    2966   1041  audioserver
+    24865    2    2966   1041  audioserver
+    24881    2    2966   1041  audioserver
+    24977    2    2966   1041  audioserver
+    24993    2    2966   1041  audioserver
+    25009    2    2966   1041  audioserver
+    25025    2    2966   1041  audioserver
+    25041    2    2966   1041  audioserver
+    25057    2    2966   1041  audioserver
+    25073    2    2966   1041  audioserver
+    25089    2    2966   1041  audioserver
+    25177    2    2966   1041  audioserver
+    25265    2    2966   1041  audioserver
+    25281    2    2966   1041  audioserver
+    25297    2    2966   1041  audioserver
+    25313    2    2966   1041  audioserver
+    25329    2    2966   1041  audioserver
+    25345    2    2966   1041  audioserver
+    25361    2    2966   1041  audioserver
+    25377    2    2966   1041  audioserver
+    25393    2    2966   1041  audioserver
+    25409    2    2966   1041  audioserver
+    25425    2    2966   1041  audioserver
+    25441    2    2966   1041  audioserver
+    25457    2    2966   1041  audioserver
+    25473    2    2966   1041  audioserver
+    25489    2    2966   1041  audioserver
+    25505    2    2966   1041  audioserver
+    25569    2    2966   1041  audioserver
+    25585    2    2966   1041  audioserver
+    25673    2    2966   1041  audioserver
+    25689    2    2966   1041  audioserver
+    25705    2    2966   1041  audioserver
+    25721    2    2966   1041  audioserver
+    25737    2    2966   1041  audioserver
+    25753    2    2966   1041  audioserver
+    25769    2    2966   1041  audioserver
+    25785    2    2966   1041  audioserver
+    25801    2    2966   1041  audioserver
+    25873    2    2966   1041  audioserver
+    25889    2    2966   1041  audioserver
+    25905    2    2966   1041  audioserver
+    25921    2    2966   1041  audioserver
+    25937    2    2966   1041  audioserver
+    25953    2    2966   1041  audioserver
+    25969    2    2966   1041  audioserver
+    25985    2    2966   1041  audioserver
+    26001    2    2966   1041  audioserver
+    26017    2    2966   1041  audioserver
+    26033    2    2966   1041  audioserver
+    26049    2    2966   1041  audioserver
+    26065    2    2966   1041  audioserver
+    26081    2    2966   1041  audioserver
+    26161    2    2966   1041  audioserver
+    26193    2    2966   1041  audioserver
+    26225    2    2966   1041  audioserver
+    26241    2    2966   1041  audioserver
+    26257    2    2966   1041  audioserver
+    26273    2    2966   1041  audioserver
+    26297    2    2966   1041  audioserver
+    26313    2    2966   1041  audioserver
+    26329    2    2966   1041  audioserver
+    26353    2    2966   1041  audioserver
+    26369    2    2966   1041  audioserver
+    26393    2    2966   1041  audioserver
+    26409    2    2966   1041  audioserver
+    26433    2    2966   1041  audioserver
+    26449    2    2966   1041  audioserver
+    26465    2    2966   1041  audioserver
+    26489    2    2966   1041  audioserver
+    26505    2    2966   1041  audioserver
+    26521    2    2966   1041  audioserver
+    26537    2    2966   1041  audioserver
+    26569    2    2966   1041  audioserver
+    26585    2    2966   1041  audioserver
+    26601    2    2966   1041  audioserver
+    26673    2    2966   1041  audioserver
+    26689    2    2966   1041  audioserver
+    26705    2    2966   1041  audioserver
+    26721    2    2966   1041  audioserver
+    26737    2    2966   1041  audioserver
+    26753    2    2966   1041  audioserver
+    26769    2    2966   1041  audioserver
+    26785    2    2966   1041  audioserver
+    26801    2    2966   1041  audioserver
+    26817    2    2966   1041  audioserver
+    26865    2    2966   1041  audioserver
+    26889    2    2966   1041  audioserver
+    26937    2    2966   1041  audioserver
+    26961    2    2966   1041  audioserver
+    26993    2    2966   1041  audioserver
+    27009    2    2966   1041  audioserver
+    27025    2    2966   1041  audioserver
+    27057    2    2966   1041  audioserver
+    27073    2    2966   1041  audioserver
+    27089    2    2966   1041  audioserver
+    27105    2    2966   1041  audioserver
+    27121    2    2966   1041  audioserver
+    27169    2    2966   1041  audioserver
+    27185    2    2966   1041  audioserver
+    27201    2    2966   1041  audioserver
+    27217    2    2966   1041  audioserver
+    27233    2    2966   1041  audioserver
+    27249    2    2966   1041  audioserver
+    27265    2    2966   1041  audioserver
+    27281    2    2966   1041  audioserver
+    27297    2    2966   1041  audioserver
+    27313    2    2966   1041  audioserver
+    27337    2    2966   1041  audioserver
+    27353    2    2966   1041  audioserver
+## exit diagnostics
+-- /sdcard/RVC_UI_Audit/exit_info.txt
+#0 reason=16 subreason=stop com.rvc.app due to installPackageLI status=0 timestamp=1794771260662
+#1 reason=10 subreason=[FORCE STOP] stop com.rvc.app due to SwipeUpClean status=0 timestamp=1794768414883
+#2 reason=10 subreason=[FORCE STOP] stop com.rvc.app due to SwipeUpClean status=0 timestamp=1794765427571
+#3 reason=16 subreason=stop com.rvc.app due to installPackageLI status=0 timestamp=1794764467760
+#4 reason=10 subreason=[FORCE STOP] stop com.rvc.app due to SwipeUpClean status=0 timestamp=1794760587319
+-- /sdcard/RVC_UI_Audit/last_crash.txt
+MISSING
+-- /sdcard/RVC_UI_Audit/lifecycle_timeline.txt
+reason=Activity.onStop
+2026-11-15 20:46:20.760 Application.onCreate pid=27449
+2026-11-15 20:46:20.782 Activity.onCreate
+2026-11-15 20:46:20.800 Activity.onStart
+2026-11-15 20:46:20.824 Activity.onResume
+2026-11-15 20:46:20.825 audio micMute=false mode=0
+2026-11-15 20:46:20.826 foreground reconcile uiEngine=false actualEngine=false uiInject=false actualInject=false
+2026-11-15 20:46:52.933 Activity.onPause
+2026-11-15 20:46:52.969 Activity.onStop

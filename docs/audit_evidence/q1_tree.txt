@@ -1,0 +1,206 @@
+## tree -L3
+.
+├── .gitignore
+├── DEVELOPMENT.md
+├── ENGINEERING.md
+├── HANDOVER.md
+├── LICENSE
+├── LOOP_VERIFY.md
+├── NOTICE
+├── README.md
+├── RELEASE.md
+├── THIRD_PARTY_NOTICES.md
+├── a_before.png
+├── android
+│   ├── .kotlin
+│   │   └── sessions
+│   ├── app
+│   │   ├── build.gradle.kts
+│   │   ├── libs
+│   │   └── src
+│   ├── build.gradle.kts
+│   ├── gradle
+│   │   └── wrapper
+│   ├── gradle.properties
+│   ├── gradlew
+│   ├── gradlew.bat
+│   ├── local.properties
+│   └── settings.gradle.kts
+├── audit_input
+│   ├── P01.png
+│   ├── P02.png
+│   ├── P03.png
+│   ├── P04.png
+│   ├── P05.png
+│   ├── P06.png
+│   ├── P07.png
+│   ├── P08.png
+│   ├── P09.png
+│   ├── P10.png
+│   ├── P11.png
+│   ├── P12.png
+│   ├── P13.png
+│   ├── P14.png
+│   ├── P15.png
+│   ├── P16.png
+│   ├── P17.png
+│   ├── P18.png
+│   ├── P19.png
+│   ├── P20.png
+│   ├── P21.png
+│   ├── P22.png
+│   ├── P23.png
+│   ├── P24.png
+│   ├── P25.png
+│   ├── P26.png
+│   ├── P27.png
+│   ├── P28.png
+│   ├── P29.png
+│   ├── P30.png
+│   ├── P31.png
+│   └── P32.png
+├── audit_progress.md
+├── audit_task_plan.md
+├── docs
+│   ├── BACKEND_AUDIT.md
+│   ├── GlassMic_技术研究.md
+│   ├── RVC_MOBILE_HTML_1TO1_SPEC.md
+│   └── audit_evidence
+│       ├── README.md
+│       └── q1_tree.txt
+├── findings.md
+├── l4_full.py
+├── model-builder
+│   ├── .gitignore
+│   ├── LICENSES
+│   │   ├── AGPL-3.0.txt
+│   │   ├── Apache-2.0.txt
+│   │   ├── GPL-3.0.txt
+│   │   ├── MIT.txt
+│   │   ├── NOTICE.md
+│   │   ├── QNN-SDK-NOTICE.txt
+│   │   └── QTI-AI-Stack-License.txt
+│   ├── README.md
+│   ├── build_index.py
+│   ├── build_shared.py
+│   ├── catalog.json
+│   ├── check_env.sh
+│   ├── config.yaml
+│   ├── convert.py
+│   ├── export_onnx.py
+│   ├── htp_cfg
+│   │   ├── README.md
+│   │   ├── dec_short_T61.backend.json
+│   │   ├── dec_short_T61.htp.json
+│   │   ├── z_producer.backend.json
+│   │   └── z_producer.htp.json
+│   ├── pack_role.py
+│   ├── scripts
+│   │   └── rvc_hubert.py
+│   └── setup.sh
+├── native
+│   └── build_gsv.bat
+├── out_chain
+│   ├── full_out.wav
+│   ├── in64.wav
+│   ├── in_ref.wav
+│   ├── metrics.json
+│   ├── out64.wav
+│   └── out_raw.wav
+├── progress.md
+├── task_plan.md
+├── test
+│   └── 4_输入原声.wav
+├── tools
+│   ├── P0_04_ReverseVerify.py
+│   ├── P1_B1LoopTest.py
+│   ├── P1_B1ResourceTest.py
+│   ├── P1_CLifecycleTest.kt
+│   ├── P1_C_ReverseVerify.py
+│   ├── P1_D_ReverseVerify.py
+│   ├── P1_E_ArbiterTest.kt
+│   ├── P1_E_ReverseVerify.py
+│   ├── P1_F_ReverseVerify.py
+│   ├── __pycache__
+│   │   ├── _p1b1_sess.cpython-312.pyc
+│   │   └── offline_chain.cpython-312.pyc
+│   ├── _f50_window_equiv_test.py
+│   ├── _longrun_bounded_mem_test.py
+│   ├── _p1b1_sess.py
+│   ├── _sine_window_equiv_test.py
+│   ├── audio_e2e.py
+│   ├── gate.py
+│   ├── offline_chain.py
+│   └── ui_audit_check.py
+├── tools_l4_audio.py
+├── v215_bus.png
+├── v215_final_bus.png
+├── v215_model.png
+├── v215_settings.png
+├── v215_settings_scroll.png
+├── v216_bounds.txt
+├── v216_bus.png
+├── v216_model.png
+├── v216_rack.png
+├── v216_settings.png
+├── v216_vmic.png
+├── v216m1_bus.png
+├── v216m1_model.png
+├── v216m1_rack.png
+├── v216m1_settings.png
+├── v216m1_vmic.png
+├── v217_bounds.txt
+├── v217_bus.png
+├── v217_bus_after_tab.png
+├── v217_bus_before.png
+├── v217_final_bus.png
+├── v217_model_after_slider.png
+├── v217_model_before.png
+├── v217_rack_after_switch.png
+├── v217_rack_before.png
+├── v217_rack_before_switch.png
+├── v217_restored_bus.png
+├── v217_rollback_bus.png
+├── v217_vmic_after_chip.png
+├── v217_vmic_before.png
+├── v217final_bus_after_tab.png
+├── v217final_model_after_slider.png
+├── v217final_model_before.png
+├── v217final_rack_after_switch.png
+├── v217final_rack_before.png
+├── v217final_vmic_after_chip.png
+├── v217final_vmic_before.png
+├── v218_bus.png
+├── v218_bus2.png
+├── v218_bus_before.png
+└── v219_bus.png
+
+21 directories, 154 files
+
+## top-level
+./.git
+./.git/branches
+./.git/hooks
+./.git/info
+./.git/logs
+./.git/objects
+./.git/refs
+./android
+./android/.gradle
+./android/.kotlin
+./android/app
+./android/build
+./android/gradle
+./audit_input
+./audit_v222
+./docs
+./docs/audit_evidence
+./model-builder
+./model-builder/LICENSES
+./model-builder/htp_cfg
+./model-builder/scripts
+./native
+./out_chain
+./test
+./tools
+./tools/__pycache__

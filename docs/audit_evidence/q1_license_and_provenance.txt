@@ -1,0 +1,448 @@
+### README.md
+# RVC Mobile
+
+自研 RVC 实时变声引擎(Android)。通过 Magisk/KernelSU 虚拟 HAL 把系统麦克风接管成“可编程麦克风”,App 内加载角色包(RVC 模型)实时变声,可注入微信/QQ/游戏等任意使用系统麦克风的应用。
+
+> 状态:开发中。当前仓库为 App 工程 + 模型打包脚本,不包含任何未授权音源。
+
+## 致谢
+
+- 感谢**蓝色大肥鱼(DeepSeek)**的辛勤付出(本项目大量代码与调试工作由其协助完成)。
+- RVC 推理/训练代码来自 RVC-Project(Retrieval-based-Voice-Conversion-WebUI,MIT),完整第三方许可见 `THIRD_PARTY_NOTICES.md`。
+
+## 特性
+
+- 虚拟 HAL 麦克风(`audio.primary.rvc.so` 包装器 + `rvc_relay` 开机自启)
+- 实时 RVC 流式推理(QNN/HTP NPU 加速)
+- 角色包:单 zip 导入/导出,本地管理
+- 共享件(hubert/rmvpe/fcpe/df3r + periphery)首启在线下载,支持抱脸/魔塔双镜像
+- catalog.json 在线索引:按设备 SoC 自动过滤可用资源
+
+## 设备兼容性与安装拦截
+
+> 两个维度分开看:catalog 的 `devices` 表 = **NPU 推理支持**(哪些 SoC 有编译好的共享件);下表 = **HAL 安装门槛**(系统环境是否符合机架机制)。两者都满足才能完整使用。
+
+### 已验证基线(开发机实测)
+
+| 项目 | 要求 |
+|---|---|
+| 机型 | Redmi K50 Ultra(22081212C) |
+| SoC / NPU | SM8475(骁龙 8+ Gen 1)/ QNN HTP V69 |
+| 音频 HAL | Legacy / HIDL(存在 `audio.primary.*.so`) |
+| 内核 | 官方内核(如 `5.10.81-android12-...`) |
+| 系统 | Android 12(SDK 31)/ MIUI 13 |
+| Root | Magisk |
+
+### 安装拦截策略(App 内保守判定)
+
+点击「安装/更新 HAL 模块」时按以下顺序判定,不满足条件会弹窗拦截:
+
+| 档位 | 判定条件 | 表现 |
+|---|---|---|
+| 🟢 放行 | 官方内核 + Magisk + 存在 `audio.primary.*.so` + Android 12 | 直接安装 |
+| 🟡 风险确认 | KernelSU;或 Android 非 12;或音频 HAL 无法确认 | 弹窗 + 10 秒倒计时 + 勾选「我已阅读并理解上述风险」后放行 |
+| 🔴 拦截 | 无 root;或非官方内核(如 `-Jianke-Jiangnan` 昵称后缀);或 AIDL core(无 `audio.primary.*.so`) | 仅「退出」,不可跳过 |
+
+> 非官方内核 / 官改 ROM 会导致音频驱动加载异常,机架无法工作;AIDL core 不加载
+> `audio.primary.*.so`,HAL 包装器无效。为保护用户,这类设备一律拦截安装。
+
+### NPU 共享件支持(按 SoC 过滤)
+
+| SoC | soc_id | HTP 版本 | 设备示例 | 状态 |
+|---|---|---|---|---|
+| sm8475 | 42 | V69 | 骁龙 8+ Gen 1 | ✅ 已实测(K50U) |
+| sm8450 | 36 | V69 | 骁龙 8 Gen 1 | ⚠ 已编译,未实测 |
+| sm8550 | 43 | V73 | 骁龙 8 Gen 2 | ⚠ 已编译,未实测 |
+| sm8650 | 57 | V75 | 骁龙 8 Gen 3 | ⚠ 已编译,未实测 |
+| sm8750 | 69 | V79 | 骁龙 8 Elite | ⚠ 已编译,未实测 |
+| sm8850 | 87 | V81 | 骁龙 8 Elite Gen 5 | ⚠ 已编译,未实测 |
+
+## 仓库结构
+
+```
+android/                 Android App 工程
+  app/src/main/assets/     APK 内置资源(hexagon-v69 / testdata / rvc_module.zip)
+  app/src/main/java/...    Kotlin 源码
+model-builder/            RVC 模型转换/打包工具
+  build_shared.py          shared.zip 打包脚本(含 LICENSES)
+  convert.py               ONNX -> QNN DLC 转换
+  shared_src/              共享件源文件(不入库,gitignore)
+  LICENSES/               许可证文本(随 shared.zip 分发)
+LICENSE                   App 代码许可证(GPL-3.0)
+THIRD_PARTY_NOTICES.md    第三方组件与许可声明
+docs/                     发布与合规文档
+```
+
+## 构建
+
+### 环境要求
+
+| 依赖 | 版本 | 说明 |
+|---|---|---|
+| JDK | 17+ | 建议 JDK 21 |
+| Android SDK | compileSdk 37 | ANDROID_HOME 指向 SDK |
+| Gradle | 8.13 | 仓库自带 wrapper(`android/gradle/wrapper`) |
+| AGP | 8.13 | 见 `android/settings.gradle.kts` |
+| Chaquopy 构建 Python | 3.11 | 本地 Python,Chaquopy 17 用;构建前设 `RVC_BUILD_PYTHON=<python 绝对路径>`(如不设则走 PATH) |
+| QNN SDK | 2.47+ | 仅 native 层编译需要头文件(见下) |
+
+### 编译 QNN 头文件(仅 native/ 需要)
+
+`native/qnn_include/`(QNN SDK 头文件)因 QTI 许可**不随本仓库分发**。构建 `libgsv_qnn.so` 前:
+
+```bash
+# 从你的 QNN SDK 安装目录拷贝头文件树
+# SDK 解包后通常在 <sdk>/include/QNN/ 下
+cp -r <qnn-sdk>/include/QNN/* native/qnn_include/
+```
+
+> 只编译 Android APK(不含 native 层改动)不需要这一步;`libgsv_qnn.so` 预编译产物随 `jniLibs/` 分发。
+
+### 构建 APK
+
+```bash
+cd android
+./gradlew clean :app:assembleDebug
+# 注意:删除/变更 assets 里的大文件后必须 clean 重建,否则 APK 会虚胖
+```
+
+### 共享件打包
+
+```bash
+# 共享件源文件(model-builder/shared_src/)不入库,需从授权来源准备:
+#   models/hubert_mix_def_t4800.bin / rmvpe / fcpe / df3r 等(见 THIRD_PARTY_NOTICES.md)
+python model-builder/build_shared.py \
+  --assets model-builder/shared_src \
+  --out <staging> \
+  --zip <output>/shared-v69-42.zip
+```
+
+## 在线目录(catalog)
+
+- 索引文件:`catalog.json`(仓库根目录)
+- 镜像:抱脸 `riorgord/rvc-mobile-share`、魔塔 `rirogord/rvc-mobile-share`
+- App 流程:拉取 catalog → 识别本机 SoC → 过滤可用 shared/roles → 下载 + SHA256 校验
+- 当前 `roles` 为空:角色包只在获得干净授权/从零训练后才会收录
+
+## 许可
+
+- App 代码:**GPL-3.0**(见 `LICENSE`)
+- 共享件:MIT + Apache-2.0 混合(详见 `THIRD_PARTY_NOTICES.md`)
+- 角色包:仅收录有明确授权/版权干净的模型。
+
+## 红线
+
+- 不收录、不传播任何未经授权的音源训练和编译好的模型
+### NOTICE
+RVC App - 实时变声机架
+========================
+
+本项目包含来自 GlassMic (https://github.com/Xposed-Modules-Repo/io.mo.glassmic)
+的代码,该部分以 GNU General Public License v3.0 (GPL-3.0) 授权。
+
+GlassMic 版权声明(按 GPL-3.0 要求保留):
+  GlassMic - 虚拟麦克风与 Android 音频链路测试模块
+  (c) GlassMic 作者及贡献者,仓库见上方链接。
+  本作品基于 GPL-3.0 发布。
+
+因此,本项目整体以 GPL-3.0 授权发布(包含本 NOTICE 与根目录 LICENSE)。
+若您修改或再分发本项目,必须:
+  - 保留本 NOTICE 与 LICENSE;
+  - 以 GPL-3.0 开源您的修改;
+  - 注明对 GlassMic 代码的修改之处。
+
+其余为本项目自研部分(RVC 引擎、UI、注入整合),随本项目一并按 GPL-3.0 提供。
+### THIRD_PARTY_NOTICES.md
+# Third-Party Notices
+
+本文件列出 RVC Mobile 分发物中涉及的主要第三方组件与许可。完整许可证原文见 `model-builder/LICENSES/`。
+
+> 本文档由项目维护者整理,不构成法律意见。
+
+## App 代码
+
+| 组件 | 来源 | 许可证 | 版权 |
+|---|---|---|---|
+| RVC 推理/训练代码 | RVC-Project/Retrieval-based-Voice-Conversion-WebUI | MIT | Copyright (c) 2023 liujing04, 源文雨, Ftps |
+| RVC Mobile 自有代码 | 本项目 | GPL-3.0 | RVC Mobile 作者 |
+
+## 共享件(shared.zip)
+
+| 组件 | 来源 | 许可证 | 版权 |
+|---|---|---|---|
+| models/hubert_mix_def_t4800.bin | RVC-Project / fairseq HuBERT | MIT | Copyright (c) 2023 liujing04, 源文雨, Ftps; fairseq (c) 2019 Facebook |
+| models/rmvpe_fp32_64.bin.bin | Dream-High/RMVPE | Apache-2.0 | 见 Apache-2.0.txt |
+| models/fcpe_256.bin | CNChTu/FCPE | MIT | Copyright (c) 2023 CN_ChiTu |
+| models/df3r_T18_emb.onnx | Rikorose/DeepFilterNet | MIT | Copyright (c) 2021 Hendrik Schröter |
+| periphery/* | RVC-Project/Retrieval-based-Voice-Conversion-WebUI | MIT | Copyright (c) 2023 liujing04, 源文雨, Ftps |
+
+## 不随本仓库分发的组件
+
+以下组件**不包含在本仓库/APK/catalog 中**,仅供用户本地自行处理时知悉:
+
+| 组件 | 说明 |
+|---|---|
+| RVC 预训练底模(G/D) | 来自 lj1995/VoiceConversionWebUI,其 LICENSE 含「仅供研究使用」条款。基于它全量微调的模型被视为衍生作品,不建议再分发/商用 |
+| 游戏厂/未授权音源 | 米哈游、NEXON、库洛、鹰角、SHIFT UP 等一律不收录 |
+| CC-BY-NC 模型 | 语雀作者那批(CC-BY-NC + 禁二次配布)只允许本地导入 |
+
+## APK 运行依赖
+
+| 组件 | 来源 | 许可证 | 说明 |
+|---|---|---|---|
+| Miuix(ui / preference / icons) | yukonga/Miuix | Apache-2.0 | HyperOS 风格 Compose 组件库(0.9.3,UI 全部基于它) |
+| androidx.activity:activity-compose | AndroidX | Apache-2.0 | Compose Activity 集成 |
+| androidx.lifecycle:lifecycle-viewmodel-compose | AndroidX | Apache-2.0 | ViewModel + Compose 集成 |
+| androidx.navigationevent:navigationevent-compose | AndroidX | Apache-2.0 | Overlay 组件返回事件分发 |
+| Compose Multiplatform(org.jetbrains.compose) | JetBrains | Apache-2.0 | Compose 运行时/基础组件(1.11.1) |
+| numpy | NumPy 项目 | BSD-3-Clause | Python 运行时数组计算 |
+| Chaquopy 运行时 | chaquo/chaquopy | MIT | Python 嵌入运行时 |
+| ONNX Runtime | microsoft/onnxruntime | MIT | `libonnxruntime.so` |
+| LLVM libc++ | LLVM 项目 | Apache-2.0 + LLVM 例外 | `libc++.so` |
+| Android 平台库(AOSP) | Android Open Source Project | Apache-2.0 | libbase / cutils / hardware / hidl / log / utils 等 |
+| Qualcomm QNN/HTP 运行时 | Qualcomm | 专有(QTI AI Stack License) | libQnnHtp* / libQnnSystem / assets/hexagon-v69/*(来自 QNN SDK) |
+| Qualcomm vendor 依赖 | Qualcomm QNN SDK | 专有(QTI AI Stack License) | libcdsprpc / libqti_dsp / libvmmem(来自 QNN SDK lib/aarch64-android,非设备镜像提取) |
+| Kotlin 标准库 | JetBrains | Apache-2.0 | 随 APK |
+| libgsv_qnn.so | 本项目 | GPL-3.0 | 自有 QNN 推理封装 |
+
+> **Qualcomm 分发说明**:
+> - `libQnnHtp*`、`libQnnSystem`、`assets/hexagon-v69/*` 来自 **QNN SDK**,受 **QTI AI Stack License** 约束。该许可**允许以对象码形式、作为应用的一部分分发/再许可**,但**禁止单独分发**;同时不得反编译/移除版权声明,并需遵守出口管制等条款。
+> - **Hexagon SDK(社区版)** 是另一份更严格的协议,明确禁止再分发;本项目分发物中的 hexagon-v69 文件来自 QNN SDK 而非 Hexagon SDK。
+> - 本 APK 打包的 `libcdsprpc.so`、`libqti_dsp.so`、`libvmmem.so` 均来自 **QNN SDK**(与 SDK 哈希一致),受 **QTI AI Stack License** 覆盖,允许作为应用一部分分发/再许可。
+> - **不打包**从其他设备镜像提取的 vendor 库(如 /vendor/lib64/libcdsprpc.so 等),此类文件再分发许可不明。
+> - 完整清单以构建配置为准,若有遗漏以各依赖自带许可证为准。
+### model-builder/README.md
+# RVC 模型转换手册（rvc-model-builder）
+
+把**官方整合包微调好的 RVC 模型**（`.pth` + `.index`）批量转换成手机端可用的**角色包**（QNN context binary + 音色索引 + manifest）。
+
+本手册同时写给三类人/AI 看：**Windows 傻瓜用户**、**技术用户**、**本地 Agent / AI 开发者**。
+请先读第 1 章，对号入座，再按对应路径走。
+
+---
+
+## 1. 三条路径，先对号入座
+
+| 你是哪种人 | 走哪条 |
+|---|---|
+| Windows 用户，不想装任何东西 | **第 2 章**：网页 AI 当老师 → 装本地 Agent → 把本手册丢给本地 Agent |
+| 技术用户（Ubuntu / WSL2 / Docker） | **第 4、5、6 章**：自己装环境、自己跑 |
+| AI / 本地 Agent（有命令行执行能力） | **第 3、4、5、6 章**：按执行规范照做 |
+
+> 无论哪条路，**最终都是在本机执行转换**，不是云端跑。第 2 章只是帮你把“谁来敲命令”外包给本地 Agent。
+
+---
+
+## 2. Windows 傻瓜路径：网页 AI 当老师
+
+你不需要懂 Linux、不需要装 WSL/Docker 到能自己用。你的角色只是“把老师请来、把活交给本地 Agent”。
+
+### 2.1 打开任意网页 AI（豆包都行）
+
+复制下面这段，发给它：
+
+```text
+请手把手教我在 Windows 上安装一个本地 agent 框架：
+1. 要免费或便宜、安装省事、能执行命令行操作的；
+2. 需要配置 API 密钥/令牌的话，教我去生成、配置好；
+3. 装好后告诉我，怎么把我手上的一份操作手册（Markdown 文件）交给它，让它照着自动执行。
+
+过程中请一步一步来，我完全不懂技术，每次只让我做一个动作，并告诉我为什么要做。
+```
+
+### 2.2 老师装好后
+
+把**本手册（README.md）整个文件**丢给本地 Agent，对它说：
+
+```text
+请严格按照这份手册执行：先做环境侦察（第 4 章），再准备环境（第 5 章），
+然后按第 6 章把模型转成角色包。遇到需要我授权的（管理员、重启）就停下来提示我。
+模型文件在：<在这里写你的 .pth 和 .index 路径>
+```
+
+### 2.3 你需要配合的点（仅这些）
+
+- 管理员授权弹窗：点“允许”
+- 需要重启 Windows：照做，重启后重新打开 Agent 继续
+- 下载 QNN SDK 需要注册 Qualcomm 账号：按 Agent 给的链接去注册（免费）
+
+> 你不需要记住任何命令。所有“听不懂”的都让 Agent 解释。
+
+---
+
+## 3. 给本地 Agent / AI 的执行规范（硬性）
+
+如果你是 AI 或本地 Agent，请遵守以下纪律，否则容易白跑：
+
+1. **第一件事必须是环境侦察（第 4 章）**，不许跳过、不许假设。
+2. **`check_env.sh` 只当交叉验证**，它的输出可能是错的；以第 4 章你自己跑出来的事实为准。
+3. **每一步执行完要自检**：预期输出对不上 → 停下来，贴日志，不硬猜。
+4. **失败时**：把完整错误贴给用户，并给出 2~3 个可能原因和处理建议，而不是自己乱改配置重试。
+5. **拿不准就问用户**，特别是：SDK 实际路径、是否 WSL、模型文件路径、是否愿意花时间下载大文件。
+6. 每完成一个大阶段，输出一行小结：`[阶段] 完成/失败，下一步是 ...`，方便用户追踪。
+
+---
+
+## 4. 环境侦察清单（必做）
+
+> 目的：搞清楚“我现在到底在什么环境里跑”。**先跑下面这些，把输出看完再往下走。**
+
+```bash
+# 4.1 这是什么系统？
+uname -a
+cat /etc/os-release
+
+# 4.2 是不是 WSL？（有 microsoft 字样就是 WSL）
+grep -i microsoft /proc/version
+
+# 4.3 能不能用 Docker？
+docker --version 2>/dev/null
+
+# 4.4 QNN SDK 在哪？环境变量有没有？
+echo "QNN_SDK_ROOT=$QNN_SDK_ROOT"
+which qnn-context-binary-generator 2>/dev/null
+which snpe-onnx-to-dlc 2>/dev/null
+ls -d /home/*/qnn_sdk /opt/qnn* /mnt/*/qnn* 2>/dev/null
+
+# 4.5 Python / 依赖
+python3 --version
+pip3 list 2>/dev/null | grep -iE "onnx|torch|numpy"
+
+# 4.6 当前目录、磁盘空间、权限
+pwd
+df -h .
+id
+```
+
+### 4.2 怎么判断“我在哪种环境”
+
+| 看到什么 | 结论 |
+|---|---|
+| `/proc/version` 里有 `microsoft` | **WSL2**，路径按 `/mnt/c/...`、`/mnt/d/...` 走 |
+| `/etc/os-release` 是 Ubuntu 22.04，且不是 WSL | **Ubuntu 原生** |
+| `docker --version` 有输出、当前在容器里（`/proc/1/cgroup` 有 docker 字样） | **Docker 容器** |
+| 以上都不是 | 停下，问用户怎么装 |
+
+> 侦察完把结论写下来：`当前环境 = <Ubuntu原生 / WSL2 / Docker>`，`SDK = <有/没有，路径>`，`Python = <版本>`。
+
+---
+
+## 5. 环境准备
+
+### 5.1 Ubuntu 22.04 原生
+
+直接跳到 5.4。
+
+### 5.2 Windows → WSL2（推荐给 Windows 用户）
+
+在 **PowerShell（管理员）** 里执行：
+
+```powershell
+wsl --install -d Ubuntu-22.04
+```
+
+- 首次会要求**重启一次**。
+- 重启后打开“Ubuntu”开始菜单项，完成用户名/密码设置。
+- 进入 WSL 后，后续所有命令都在 WSL 终端里跑（路径形如 `/mnt/d/...`）。
+
+### 5.3 Docker（备选，已有 Docker 的人）
+
+```bash
+docker run -it --rm -v "$(pwd):/work" ubuntu:22.04 bash
+apt-get update && apt-get install -y python3 python3-pip unzip curl
+```
+
+### 5.4 QNN SDK 2.47
+
+- **下载地址**：Qualcomm 开发者官网（需免费注册账号）。搜索关键字：`Qualcomm AI Engine Direct (QNN) SDK`，选择 **Linux x86_64** 版本 **2.47**。
+- 下载后解压到一个固定目录，例如：
+  ```bash
+  mkdir -p ~/qnn_sdk && tar -xzf qnn-sdk-2.47-linux-x86_64.tar.gz -C ~/qnn_sdk
+  ```
+- **每次转换前都要加载环境**（把路径换成你实际的）：
+  ```bash
+  source ~/qnn_sdk/bin/envsetup.sh
+  ```
+  或者设环境变量：
+  ```bash
+  export QNN_SDK_ROOT=~/qnn_sdk
+  ```
+- 自检：`which qnn-context-binary-generator` 有输出即 OK。
+
+> 备注：2.47 只是当前验证过的版本。以后适配新soc可能要换 SDK 版本，届时在本手册追加“版本对照表”。
+
+### 5.5 Python 依赖
+
+```bash
+python3 -m pip install --upgrade pip
+python3 -m pip install numpy onnx onnxruntime torch
+```
+
+> `torch` 只用于 `.pth → ONNX` 导出那一步。
+
+---
+
+## 6. 转换流程（核心）
+
+> 通用流程：`.pth → ONNX → DLC → QNN .bin`，再处理索引，最后组装角色包。
+> 详细已验证命令以 `mobile_prep/onnx/` 下现有脚本为参照（本工具会逐步把这些脚本的参数化）。
+
+### 6.1 `.pth` → ONNX
+
+```bash
+python3 scripts/export_onnx.py --pth /path/to/G_xxxx.pth --out ./out/model.onnx
+```
+
+- 提取模型里的生成器（net_g）权重，导出 ONNX。
+- 导出参数（输入形状、动态轴等）见 `config.yaml`。
+- 预期输出：`model.onnx` 生成，且 `onnx.checker` 通过。
+
+> ⚠️ 这一步依赖 RVC 官方导出逻辑，不同模型（v2/v3、蒸馏版）细节可能不同。先跑，失败贴日志。
+
+### 6.2 ONNX → DLC
+
+```bash
+snpe-onnx-to-dlc --input_network ./out/model.onnx \
+  --float_bitwidth 32 \
+  -d phone 1,224,768 \
+  -d rnd 1,192,224 \
+  --output_path ./out/model.dlc
+```
+
+> 输入名和形状**按模型实际定义写**（上面的 phone/rnd 只是例子，来自已验证的 jielaide 脚本）。
+
+### 6.3 DLC → QNN context binary（角色件）
+
+```bash
+qnn-context-binary-generator \
+  --dlc_path ./out/model.dlc \
+  --backend $QNN_SDK_ROOT/lib/x86_64-linux-clang/libQnnHtp.so \
+  --config_file ./htp_cfg/backend_extensions.json \
+  --binary_file ./out/model.sm8475.bin \
+  --output_dir ./out
+```
+
+- `--binary_file` 的名字带架构后缀，例如 `dec_short_t61.sm8475.bin`。
+- `htp_cfg/` 下是已验证的 HTP 配置（backend_extensions.json + htp_config.json），后续按架构扩展。
+- 预期输出：`model.sm8475.bin.bin`（注意可能带 `.bin.bin` 双后缀，App 侧就是按这个名加载的）。
+
+### 6.4 索引处理（音色索引）
+
+```bash
+python3 scripts/build_index.py --index /path/to/xxx.index --out ./out/
+```
+
+### model-builder/LICENSES/NOTICE.md
+# RVC Mobile Shared Components — 组件许可声明
+
+本包(shared-v69-42.zip)由以下开源组件组成，各自保留原许可证与版权声明。
+
+| 组件 | 来源 | 许可证 | 版权 |
+|------|------|--------|------|
+| models/hubert_mix_def_t4800.bin | RVC-Project/Retrieval-based-Voice-Conversion-WebUI / fairseq HuBERT | MIT | Copyright (c) 2023 liujing04, 源文雨, Ftps; fairseq (c) 2019 Facebook |
+| models/rmvpe_fp32_64.bin.bin | Dream-High/RMVPE | Apache-2.0 | 见 Apache-2.0.txt |
+| models/fcpe_256.bin | CNChTu/FCPE | MIT | Copyright (c) 2023 CN_ChiTu |
+| models/df3r_T18_emb.onnx | Rikorose/DeepFilterNet | MIT | Copyright (c) 2021 Hendrik Schröter |
+| periphery/* | RVC-Project/Retrieval-based-Voice-Conversion-WebUI | MIT | Copyright (c) 2023 liujing04, 源文雨, Ftps |
+
+完整许可证原文见同目录 `MIT.txt`、`Apache-2.0.txt`。

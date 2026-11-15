@@ -1,0 +1,254 @@
+## onnx role relevant
+android/app/src/main/python/onnx_role.py:2:"""ONNX 角色后端 v2：hubert/rmvpe 走 HTP（gsv 预编译件），gen 走 ORT。
+android/app/src/main/python/onnx_role.py:5:  - 设备自带 QNN 共享件在 HTP 上：hubert 9ms / rmvpe 31ms
+android/app/src/main/python/onnx_role.py:6:  - ORT 的 ONNX 路径（QNN EP 也接不上 HTP）：hubert 80ms / rmvpe 48ms
+android/app/src/main/python/onnx_role.py:27:import aa_resample as _rs
+android/app/src/main/python/onnx_role.py:38:    【v0.3.6 修：真机日志 11 次 IndexError: invalid index to scalar variable】
+android/app/src/main/python/onnx_role.py:169:    #   ④ 真机 rvc_py.log 有 154 条 "[gain] DF3 输出 a16 n=2560 rms=..." 证明这条链真在工作。
+android/app/src/main/python/onnx_role.py:476:    """定位 ContentVec ONNX。它决定音质：hubert768v2 的特征空间与 ContentVec
+android/app/src/main/python/onnx_role.py:536:def _f0_uv_interp(f0, silence_frames=20, fade=3):
+android/app/src/main/python/onnx_role.py:546:    3) 归零段首尾各 fade 帧(3帧=30ms) 线性渐变 → 避免硬阶跃刺耳
+android/app/src/main/python/onnx_role.py:565:                for k in range(1, fade + 1):
+android/app/src/main/python/onnx_role.py:569:                    out[j] = target * k / (fade + 1)
+android/app/src/main/python/onnx_role.py:573:                for k in range(1, fade + 1):
+android/app/src/main/python/onnx_role.py:577:                    out[j] = prev * (fade + 1 - k) / (fade + 1)
+android/app/src/main/python/onnx_role.py:623:_rms_state = _RmsState()
+android/app/src/main/python/onnx_role.py:626:def _apply_rms(audio, blk16, mix=0.75, win_ms=40):
+android/app/src/main/python/onnx_role.py:689:    # rms_mix_rate 语义（RVC 标准）：0 = 完全用模型自己的音量，1 = 完全用输入包络。
+android/app/src/main/python/onnx_role.py:738:    # 旧实现用 `模型输出` 的 rms 作为基线 _cur —— 这是致命的：
+android/app/src/main/python/onnx_role.py:740:    #   这些气声的 rms 并不低（实测噪声块输出 0.06，比正常说话 0.10 只差 4dB）。
+android/app/src/main/python/onnx_role.py:750:        _lvl = getattr(_rms_state, 'lvl_in', None)
+android/app/src/main/python/onnx_role.py:752:        _rms_state.lvl_in = _lvl
+android/app/src/main/python/onnx_role.py:756:        _prev = getattr(_rms_state, 'agc', None)
+android/app/src/main/python/onnx_role.py:759:        _rms_state.agc = _g
+android/app/src/main/python/onnx_role.py:763:        _prev = getattr(_rms_state, 'agc', None)
+android/app/src/main/python/onnx_role.py:777:    """hubert/rmvpe 走 gsv(HTP)，gen 走 ORT(CPU)。"""
+android/app/src/main/python/onnx_role.py:780:                 threads=4, pitch=0.0, rms_mix=0.75, verbose=False,
+android/app/src/main/python/onnx_role.py:781:                 files_dir=None, soc=None, index_rate=0.2):
+android/app/src/main/python/onnx_role.py:784:        self.rms_mix = float(rms_mix)
+android/app/src/main/python/onnx_role.py:795:        self.index_rate = float(index_rate)
+android/app/src/main/python/onnx_role.py:796:        self.p_index = files_dir or model_dir
+android/app/src/main/python/onnx_role.py:812:        self.files_dir = files_dir        # _f0 里切 rmvpe graph 需要
+android/app/src/main/python/onnx_role.py:846:                # 与后续 hubert/rmvpe 的 gsv 冲突）。改为：谁先建谁持有，后面复用。
+android/app/src/main/python/onnx_role.py:884:        # ---- hubert / rmvpe: gsv 共享件（HTP）----
+android/app/src/main/python/onnx_role.py:891:            hub = os.path.join(files_dir, 'models', 'hubert_mix_def_t4800.bin')
+android/app/src/main/python/onnx_role.py:892:            rmv = os.path.join(files_dir, 'models', 'rmvpe_fp32_64.bin.bin')
+android/app/src/main/python/onnx_role.py:900:                    self.gsv.init(hub, 'hubert_mix_def_t4800')
+android/app/src/main/python/onnx_role.py:902:                    self.gsv.init(rmv, 'rmvpe_fp32_64')
+android/app/src/main/python/onnx_role.py:928:        # ---- 回退：ORT 跑 hubert/rmvpe ----
+android/app/src/main/python/onnx_role.py:930:            self.s_hub = self.o.session(os.path.join(model_dir, "hubert768v2.onnx"), threads)
+android/app/src/main/python/onnx_role.py:931:            self.s_f0 = self.o.session(os.path.join(model_dir, "rmvpe.onnx"), threads)
+android/app/src/main/python/onnx_role.py:935:        # hubert768v2.onnx 输出与 ContentVec 特征空间余弦仅 0.0169（实测），
+android/app/src/main/python/onnx_role.py:997:                print("[onnxrole] 警告: 未找到 ContentVec，hubert 特征空间不对，音质会含糊",
+android/app/src/main/python/onnx_role.py:1076:    # ---- hubert / ContentVec ----
+android/app/src/main/python/onnx_role.py:1092:            · hubert HTP 分段（无 CV）→ 原逻辑
+android/app/src/main/python/onnx_role.py:1220:                if self.gsv.graph_name != 'hubert_mix_def_t4800':
+android/app/src/main/python/onnx_role.py:1222:                                               'hubert_mix_def_t4800.bin'),
+android/app/src/main/python/onnx_role.py:1223:                                  'hubert_mix_def_t4800')
+android/app/src/main/python/onnx_role.py:1231:                             where="hubert(ORT)")
+android/app/src/main/python/onnx_role.py:1238:    # ---- rmvpe ----
+android/app/src/main/python/onnx_role.py:1254:                # 这样 _f0_uv_interp 的段首 fade 能正确作用到本块开头。
+android/app/src/main/python/onnx_role.py:1300:            # rmvpe ctx 的输入契约是 [1, 128, T]（128=mel 通道，T=时间帧）。
+android/app/src/main/python/onnx_role.py:1309:            #   转置布局 → f0 全 0（conf 也低），模型仍输出 rms 0.07 的噪声
+android/app/src/main/python/onnx_role.py:1315:            if self.gsv.graph_name != 'rmvpe_fp32_64':
+android/app/src/main/python/onnx_role.py:1317:                                           'rmvpe_fp32_64.bin.bin'),
+android/app/src/main/python/onnx_role.py:1318:                              'rmvpe_fp32_64')
+android/app/src/main/python/onnx_role.py:1346:          1. ContentVec/rmvpe 对整块（BLOCK_SEC，默认 1.28s）一次推理
+android/app/src/main/python/onnx_role.py:1368:        _rms_now = float(np.sqrt(np.mean(blk ** 2)))
+android/app/src/main/python/onnx_role.py:1370:        if _rms_now < SILENCE_RMS:
+android/app/src/main/python/onnx_role.py:1385:        #   ③ RVC/P9 官方根本不这么做，直接把原始音频喂 hubert
+android/app/src/main/python/onnx_role.py:1387:        rms = float(np.sqrt(np.mean(blk ** 2)))
+android/app/src/main/python/onnx_role.py:1389:            self._lvl = max(rms, 0.02)          # 初始按 -34dBFS
+android/app/src/main/python/onnx_role.py:1391:        if rms > VOICE_LO:
+android/app/src/main/python/onnx_role.py:1392:            self._lvl = 0.92 * self._lvl + 0.08 * rms
+android/app/src/main/python/onnx_role.py:1393:        # 目标把有话段拉到 ~0.12 rms(-18dBFS)，与训练数据同量级；
+android/app/src/main/python/onnx_role.py:1401:        # 注意：_lvl 只在 rms > VOICE_LO 时更新，静音块不会把基线拖到极低，
+android/app/src/main/python/onnx_role.py:1429:        # 喂 gen 会凭空生成谐波哼声：实测输入 rms 0.014 的气声块，模型输出 0.060
+android/app/src/main/python/onnx_role.py:1431:        # 做法：块 rms 与 0.04(响话) 比较得有声性 v∈[0,1]，phone *= v，
+android/app/src/main/python/onnx_role.py:1457:        # ---- 音色索引（FAISS IVF，P9 的 index_rate）----
+android/app/src/main/python/onnx_role.py:1458:        if self.index_rate > 0.0:
+android/app/src/main/python/onnx_role.py:1460:                import rvc_index
+android/app/src/main/python/onnx_role.py:1461:                phone = rvc_index.mix(phone, self.index_rate, 8, 2, self.p_index)
+android/app/src/main/python/onnx_role.py:1465:                self.index_rate = 0.0
+android/app/src/main/python/onnx_role.py:1469:        f0 = self._f0(b16)                          # [~NFEAT] rmvpe 输出
+android/app/src/main/python/onnx_role.py:1492:        # 听感就是"咿"→"呀"的怪叫。rmvpe 偶发八度错误（尤其轻声/气声段）。
+android/app/src/main/python/onnx_role.py:1687:                    "blk_rms": round(float(np.sqrt(np.mean(blk ** 2))), 5),
+android/app/src/main/python/onnx_role.py:1689:                              "rms": round(float(np.sqrt(np.mean(phone ** 2))), 5),
+android/app/src/main/python/onnx_role.py:1701:                    "gen": {"rms": round(float(np.sqrt(np.mean(audio ** 2))), 5),
+android/app/src/main/python/onnx_role.py:1717:        return _apply_rms(audio, blk, mix=self.rms_mix)
+android/app/src/main/python/onnx_role.py:1738:# 块间交叉淡化：hop = BLK - XF_IN。
+android/app/src/main/python/onnx_role.py:1746:def create(model_dir, native_lib_dir, use_qnn=True, threads=4,
+android/app/src/main/python/onnx_role.py:1747:           pitch=0.0, rms_mix=0.75, files_dir=None, soc=None, gamma=True,
+android/app/src/main/python/onnx_role.py:1748:           denoise=True, eq=True, index_rate=0.2):
+android/app/src/main/python/onnx_role.py:1758:    _ROLE = OnnxRole(model_dir, native_lib_dir, use_qnn, threads, pitch, rms_mix,
+android/app/src/main/python/onnx_role.py:1760:                     index_rate=index_rate)
+android/app/src/main/python/onnx_role.py:1764:    _rms_state.agc = None
+android/app/src/main/python/onnx_role.py:1765:    _rms_state.lvl = None
+android/app/src/main/python/onnx_role.py:1766:    _rms_state.lvl_in = None
+android/app/src/main/python/onnx_role.py:1887:    # 判断依据：本次块的起点之后的 next hop 是否仍在真实输入范围内。
+android/app/src/main/python/onnx_role.py:1941:        # 旧写法 seg = 未归一化信号 × fade —— 但 _OUT 里存的是 w×signal，
+android/app/src/main/python/onnx_role.py:1942:        # 乘 fade 之后等于 w·fade·signal（w=0.4/fade=0.5 时只剩 0.2 倍），
+android/app/src/main/python/onnx_role.py:1945:        _fade = (_w[_mid] - 0.2) / 0.4
+android/app/src/main/python/onnx_role.py:1946:        seg[_mid] = (_OUT[lo:hi][_mid] / _w[_mid]) * _fade
+android/app/src/main/python/onnx_role.py:2004:    【P1-B1】DF3 走的是 gsv_ort.InferenceSession，**不是** onnx_role 的 _Sess：
+android/app/src/main/python/onnx_role.py:2060:    #   [gain] 收到 x48 n=3840 rms=36.30072 pk=128.00000
+android/app/src/main/python/onnx_role.py:2061:    #   [gain] 收到 x48 n=3840 rms=51.20746 pk=128.00000
+android/app/src/main/python/onnx_role.py:2062:    # 而 PCM float 的正常范围是 [-1,1]（语音 rms 0.05~0.2）。
+android/app/src/main/python/onnx_role.py:2063:    # rms 36~51 = 放大了 200~500 倍，且 pk 恰好卡在 128.0 —— 说明上游
+android/app/src/main/python/onnx_role.py:2077:        # 整块就被按那个尖峰缩放，语音被压到几乎听不见（实测 rms 0.009），
+android/app/src/main/python/onnx_role.py:2096:        _rms_in = float(np.sqrt(np.mean(x ** 2)))
+android/app/src/main/python/onnx_role.py:2097:        if _rms_in > 0:
+android/app/src/main/python/onnx_role.py:2098:            _scale = float(np.clip(0.125 / _rms_in, 0.02, 8.0))
+android/app/src/main/python/onnx_role.py:2107:                _logln("[range] 上游量程异常 pk=%.3f rms=%.3f p99=%.4f 夹掉%d样本 "
+android/app/src/main/python/onnx_role.py:2108:                       "→ x%.4f → rms=%.4f pk=%.4f"
+android/app/src/main/python/onnx_role.py:2109:                       % (_pk_in, _rms_in, _p99, _n_clipped, _scale,
+android/app/src/main/python/onnx_role.py:2118:    # 【v0.2.9 诊断：定位 blk_rms=3.94 的放大来源】
+android/app/src/main/python/onnx_role.py:2119:    # 真机 diag 显示进入 block() 的 16k 块 rms 高达 3.94，而正常 PCM float
+android/app/src/main/python/onnx_role.py:2120:    # 应在 [-1,1]（语音 rms 0.05~0.2）。这说明某处把信号放大了 20~80 倍。
+android/app/src/main/python/onnx_role.py:2129:            _logln("[gain] 收到 x48 n=%d rms=%.5f pk=%.5f" % (len(x), _rx, _pk))
+android/app/src/main/python/onnx_role.py:2136:                _logln("[gain] DF3 输出 a16 n=%d rms=%.5f pk=%.5f"
+android/app/src/main/python/onnx_role.py:2145:                _logln("[gain] 重采样输出 a16 n=%d rms=%.5f pk=%.5f"
+android/app/src/main/python/onnx_role.py:2166:        n_hop = int((avail - BLK16) // HOP_IN)
+android/app/src/main/python/onnx_role.py:2167:        if n_hop > 0:
+android/app/src/main/python/onnx_role.py:2168:            drop = n_hop * HOP_IN
+android/app/src/main/python/onnx_role.py:2207:def push(audio_48k):
+android/app/src/main/python/onnx_role.py:2251:def reset():
+android/app/src/main/python/onnx_role.py:2286:    return ("onnx_role: mode=%s init=%.2fs pitch=%.1f rms_mix=%.2f 块数=%d 丢帧=%d "
+android/app/src/main/python/onnx_role.py:2288:        _ROLE.mode, _ROLE.init_s, _ROLE.pitch, _ROLE.rms_mix, _ROLE.n_blk, _DROPPED,
+android/app/src/main/python/rvc_stream.py:3:状态跨块保留: f0 滚动缓存 + sine 绝对相位 + hubert F50 缓存 + overlap-add 输出缓冲。
+android/app/src/main/python/rvc_stream.py:35:                           f0_uv_interp, hubert_blocks_at, index_mix,
+android/app/src/main/python/rvc_stream.py:36:                           index_mix_ivf, _rms, interp_linear_1d)
+android/app/src/main/python/rvc_stream.py:55:                 f0_up_key=0, rms_mix_rate=0.75, index_rate=0.75, protect=0.33,
+android/app/src/main/python/rvc_stream.py:57:        """future: 启动/稳态未来(dec 帧, 默认30=300ms, 覆盖 hubert 块粒度 280ms)。
+android/app/src/main/python/rvc_stream.py:79:        self.rms_mix_rate = rms_mix_rate
+android/app/src/main/python/rvc_stream.py:80:        self.index_rate = index_rate
+android/app/src/main/python/rvc_stream.py:81:        self.protect = protect
+android/app/src/main/python/rvc_stream.py:91:        # index 缓存
+android/app/src/main/python/rvc_stream.py:99:        self.F50m = np.zeros((0, 768), np.float32)        # hubert index 混合后(全局 F50 帧)
+android/app/src/main/python/rvc_stream.py:100:        self.F50raw = np.zeros((0, 768), np.float32)      # hubert 原始
+android/app/src/main/python/rvc_stream.py:105:        self.blk_done = 0                                 # hubert 已算块数
+android/app/src/main/python/rvc_stream.py:109:        self._out_hist = np.zeros(0, np.float32)          # 原始输出(未 rms)累积, 滚动裁剪留最近 2s
+android/app/src/main/python/rvc_stream.py:110:        self._out_done = 0                                # 已输出 40k 采样数(全局, rms 定位用)
+android/app/src/main/python/rvc_stream.py:111:        self.RMS_HIST = 2 * 40000                         # _out_hist 保留上限(2s, rms 慢变够用)
+android/app/src/main/python/rvc_stream.py:175:    def push(self, audio_48k):
+android/app/src/main/python/rvc_stream.py:187:            import aa_resample
+android/app/src/main/python/rvc_stream.py:188:            audio_16k = aa_resample.downsample_48k_to_16k(audio_48k)
+android/app/src/main/python/rvc_stream.py:224:        self._ensure_hubert(s0); t2 = time.perf_counter()
+android/app/src/main/python/rvc_stream.py:269:        self.gsv.init(os.path.join(self.p, "models", "rmvpe_fp32_%d.bin.bin" % self.f0_win),
+android/app/src/main/python/rvc_stream.py:270:                      "rmvpe_fp32_%d" % self.f0_win)
+android/app/src/main/python/rvc_stream.py:287:    # ---------------- hubert 增量(按需算块) ----------------
+android/app/src/main/python/rvc_stream.py:288:    def _ensure_hubert(self, s0):
+android/app/src/main/python/rvc_stream.py:294:            self.gsv.init(os.path.join(self.p, "models", "hubert_mix_def_t4800.bin"),
+android/app/src/main/python/rvc_stream.py:295:                          "hubert_mix_def_t4800")
+android/app/src/main/python/rvc_stream.py:296:            o = self._api._execute(self.gsv, {"source": hubert_blocks_at(self.acc, self.blk_done)})
+android/app/src/main/python/rvc_stream.py:310:        if self.index_rate > 0 and need_f >= 0:
+android/app/src/main/python/rvc_stream.py:318:            # 批量 index_mix(768 空间 IVF): 连续未 mixed 帧段一次调用
+android/app/src/main/python/rvc_stream.py:329:                    self.F50m[a:b] = index_mix_ivf(
+android/app/src/main/python/rvc_stream.py:331:                        self._iv_offsets, self._iv_cent2, self._iv2, self.index_rate)
+android/app/src/main/python/rvc_stream.py:341:        护窗取 512 帧(5.12s), 远大于实际需要的 ~30 帧; 裁剪按 14 帧(一个 hubert 块)对齐。"""
+android/app/src/main/python/rvc_stream.py:360:        if self.protect < 0.5:
+android/app/src/main/python/rvc_stream.py:362:            pff = np.full(self.WIN, self.protect, np.float32)
+android/app/src/main/python/rvc_stream.py:488:    def _rms_gain(self, seg_len, n_before_out):
+android/app/src/main/python/rvc_stream.py:489:        """当前段(B*400)的滞后 rms 增益, O(窗口) 不随历史增长。
+android/app/src/main/python/rvc_stream.py:490:        rms1=输入侧当前段对应 16k 位置±1s 窗, rms2=已输出原始 _out_hist 最近 2s。
+android/app/src/main/python/rvc_stream.py:491:        与整段 change_rms 同参数(帧长=采样率,hop=半帧), 慢变包络近似(听感等价)。"""
+android/app/src/main/python/rvc_stream.py:493:        r = self.rms_mix_rate
+android/app/src/main/python/rvc_stream.py:501:        rms1 = _rms(self.acc[lo1:hi1], sr1, sr1 // 2)
+android/app/src/main/python/rvc_stream.py:502:        rms2 = _rms(self._out_hist, sr2, sr2 // 2)
+android/app/src/main/python/rvc_stream.py:503:        g1 = interp_linear_1d(rms1, seg_len)
+android/app/src/main/python/rvc_stream.py:504:        g2 = np.maximum(interp_linear_1d(rms2, seg_len), 1e-3)   # 官方实时版下限 1e-3,防增益爆炸
+android/app/src/main/python/rvc_stream.py:508:        """当前块 37 帧的 40k 输出段: 全局 (s0)*400 .. (s0+B)*400。含滞后 rms 匹配。"""
+android/app/src/main/python/rvc_stream.py:518:        gain = self._rms_gain(len(seg), self._out_done)
+android/app/src/main/python/rvc_stream.py:521:        # 追加原始段到 rms 历史, 滚动裁剪留最近 2s
+android/app/src/main/python/rvc_stream.py:536:        返回 dict {block_ms, f0_ms, hubert_ms, zdec_ms}——NPU 推理耗时与输入内容无关,
+android/app/src/main/python/rvc_index.py:4:与 rvc_periphery.index_mix_ivf 数学等价，但把逐帧 Python 循环改成整块向量化,
+android/app/src/main/python/rvc_index.py:25:def load_index(base):
+android/app/src/main/python/rvc_index.py:46:def reset_cache():
+android/app/src/main/python/rvc_index.py:56:    c = load_index(base) if base else (_CACHE if _CACHE.get("ok") else None)
+android/app/src/main/python/gsv_ort.py:5:提供与 onnxruntime.InferenceSession 兼容的接口:
+android/app/src/main/python/gsv_ort.py:6:  sess = gsv_ort.InferenceSession(model_path)
+android/app/src/main/python/gsv_ort.py:99:class InferenceSession:
+android/app/src/main/python/gsv_ort.py:100:    """onnxruntime.InferenceSession 兼容接口(CPU,单线程)"""
+android/app/src/main/python/gsv_ort.py:102:    def __init__(self, model_path, providers=None, sess_options=None):
+android/app/src/main/python/gsv_ort.py:103:        _ = providers, sess_options
+## Kotlin audio relevant
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:6:import android.media.AudioRecord
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:7:import android.media.AudioTrack
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:15: * App 内试听链路：48k 麦克风 -> RVCStream(Python/QNN) -> 40k AudioTrack。
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:25:    private const val INPUT_RATE = 48_000
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:26:    private const val OUTPUT_RATE = 40_000
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:27:    private const val INPUT_BLOCK = 960 // 20ms @ 48k，避免 AudioRecord 大块堆积
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:31:    private var recorder: AudioRecord? = null
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:32:    private var player: AudioTrack? = null
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:52:     *   拿不到那个 AudioRecord，**无法 stop 它来解阻塞**，旧线程就永久卡死。
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:56:     * 有了这张表，无论字段被谁清空，都能找到**任何一代**的 AudioRecord 并 stop。
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:59:        @Volatile var rec: AudioRecord? = null
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:60:        @Volatile var track: AudioTrack? = null
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:77:    /** 停掉所有登记在册的 AudioRecord（解阻塞各自的 read）并清表。 */
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:186:        // 【P0-03】必须停掉**所有**登记在册的 AudioRecord，而不只是 recorder 字段。
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:264:            var rec: AudioRecord? = null
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:265:            var track: AudioTrack? = null
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:287:                        // 已被更新的会话取代：直接放弃，不创建 AudioRecord
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:314:                val inMin = AudioRecord.getMinBufferSize(
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:315:                    INPUT_RATE,
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:318:                ).coerceAtLeast(INPUT_BLOCK * 4)
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:319:                rec = AudioRecord.Builder()
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:323:                            .setSampleRate(INPUT_RATE)
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:328:                    .setBufferSizeInBytes(maxOf(inMin * 2, INPUT_BLOCK * 8))
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:330:                check(rec.state == AudioRecord.STATE_INITIALIZED) { "AudioRecord 初始化失败" }
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:332:                val outMin = AudioTrack.getMinBufferSize(
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:333:                    OUTPUT_RATE,
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:336:                ).coerceAtLeast(OUTPUT_RATE / 10 * 4)
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:337:                track = AudioTrack.Builder()
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:346:                            .setSampleRate(OUTPUT_RATE)
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:351:                    .setTransferMode(AudioTrack.MODE_STREAM)
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:352:                    .setBufferSizeInBytes(maxOf(outMin * 2, OUTPUT_RATE / 5 * 4))
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:354:                check(track.state == AudioTrack.STATE_INITIALIZED) { "AudioTrack 初始化失败" }
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:368:                val input = FloatArray(INPUT_BLOCK)
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:390:                val rnnOut = FloatArray(INPUT_BLOCK + 480)
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:395:                    if (EchidnaRack.ensureEngine(INPUT_RATE, 1, rackJson)) {
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:402:                val rackOut = FloatArray(INPUT_BLOCK)
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:403:                rec.startRecording()
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:420:                // 修法：拿到 AudioRecord 后立即关掉这三项。
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:421:                // 必须在 startRecording() 之后、read() 之前调用才生效。
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:444:                track.play()
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:456:                //      所以 App 退到后台后 AudioRecord 仍然 startRecording。
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:457:                //      Android 的 AudioRecord 是**独占**资源，别的 App 抢不到焦点，
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:460:                //      一旦注册成功，目标 App 能且只能收到我们写入的 AudioTrack。
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:484:                // 根因是注入策略把本 App 自己的 AudioRecord 也接管了（自举自锁），
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:498:                // 持有 AudioRecord（第二次 create 直接失败，现象是"启动后没声音"）。
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:500:                    val n = rec.read(input, 0, input.size, AudioRecord.READ_BLOCKING)
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:528:                        // foreground，App 一退到后台，系统直接给 AudioRecord 返回静音，
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:658:                        track.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:661:                        //    writeRvcOutput 内部做重采样 + 软削波。
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:663:                            val w = VirtualMicEngine.writeRvcOutput(
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:664:                                samples, OUTPUT_RATE, injectGain,
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:782:     *   ② 停 AudioRecord 解阻塞 read()，打断线程
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:792:        val rec: AudioRecord?
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:421:        // App 内模式：状态只反映本 App 的 AudioRecord -> RVC -> AudioTrack 会话。
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:428:    // Android 的 AudioRecord 是独占资源；本 App 一直在 startRecording，
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:459:     *     AppOps 从 foreground 升级为前台录音身份，AudioRecord 不再被静音。
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:461:     *   · 用户主动"停止变声" → setHalActive(false) 那条路径**仍然**会停服务，
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:519:    fun setHalActive(active: Boolean) {
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:520:          RvcDiagnostics.record("ViewModel.setHalActive active=$active")
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:570:                val p = params()
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:615:            val p = params()
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:835:    private fun params(): DebugParams = DebugParams(
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:909:    /** 模拟实时:参考音频 → 实时链路 → AudioTrack 播放(40k)。 */
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:911:        val p = params()
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:931:    /** M2 实时:录音 2.24s(16k)→ 变声 → AudioTrack 播放(40k)。调用前需已授权麦克风。 */
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:933:        val p = params()
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:942:                    val minBuf = android.media.AudioRecord.getMinBufferSize(
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:944:                    val rec = android.media.AudioRecord(android.media.MediaRecorder.AudioSource.MIC, sr,
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:947:                    if (rec.state != android.media.AudioRecord.STATE_INITIALIZED) {
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:950:                    rec.startRecording()
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:954:                        val r = rec.read(buf, rd, n - rd, android.media.AudioRecord.READ_BLOCKING)
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:980:    /** 播放 40k float PCM(AudioTrack MODE_STATIC)。 */
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:982:        val tr = android.media.AudioTrack.Builder()
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:991:            .setTransferMode(android.media.AudioTrack.MODE_STATIC)
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:993:        tr.write(outF, 0, outF.size, android.media.AudioTrack.WRITE_BLOCKING)
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:994:        tr.play()
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:1000:        val p = params()
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:1154:        // AudioTrack），不是叠加。所以：
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:1169:            setHalActive(true)
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:1346:        val active = InjectArbiter.replay(readRecordActivity())

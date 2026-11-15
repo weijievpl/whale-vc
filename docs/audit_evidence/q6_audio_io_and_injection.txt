@@ -1,0 +1,494 @@
+## audio I/O source blocks
+                            idx = indexRate,
+                            prot = protect,
+                            block = 64,
+                            nb = 12,
+                            roleDir = roleDir,
+                        )
+                        true
+                    }
+                    if (created == null) {
+                        onStatus("启动已取消（会话已被取代）")
+                        return@Thread
+                    }
+                }
+
+                val inMin = AudioRecord.getMinBufferSize(
+                    INPUT_RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_FLOAT,
+                ).coerceAtLeast(INPUT_BLOCK * 4)
+                rec = AudioRecord.Builder()
+                    .setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setSampleRate(INPUT_RATE)
+                            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                            .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                            .build(),
+                    )
+                    .setBufferSizeInBytes(maxOf(inMin * 2, INPUT_BLOCK * 8))
+                    .build()
+                check(rec.state == AudioRecord.STATE_INITIALIZED) { "AudioRecord 初始化失败" }
+
+                val outMin = AudioTrack.getMinBufferSize(
+                    OUTPUT_RATE,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_FLOAT,
+                ).coerceAtLeast(OUTPUT_RATE / 10 * 4)
+                track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build(),
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setSampleRate(OUTPUT_RATE)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                            .build(),
+                    )
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .setBufferSizeInBytes(maxOf(outMin * 2, OUTPUT_RATE / 5 * 4))
+                    .build()
+                check(track.state == AudioTrack.STATE_INITIALIZED) { "AudioTrack 初始化失败" }
+
+                // 【P0-03】只在自己仍是 owner 时才发布资源引用。
+                // 否则旧 worker 迟到走到这里，会把**新会话**正在用的 recorder/player
+                // 覆盖成自己的，导致 stop() 停错对象、新会话被静音。
+                synchronized(stateLock) {
+                    val h = holders.getOrPut(sid) { Holder() }
+                    h.rec = rec
+                    h.track = track
+                    if (PreviewSession.isOwner(sid)) {
+                        recorder = rec
+                        player = track
+                    }
+                }
+                val input = FloatArray(INPUT_BLOCK)
+                var gainProbe = 0
+                // 【v0.3.7】贴顶统计累加器 + 诊断打点计数（见 ①read 处）
+                var clipAccum = 0L
+                var clipTotal = 0L
+                var dbgCount = 0
+                // 机架自动体检状态（本会话内有效）
+                var rackBadCount = 0
+                var rackBypassed = false
+                // 轻量降噪（RNNoise）：可选，麦克风先降噪再进机架/RVC
+                val useRNNoise = core.rnNoiseEnabled()
+                var rnn: RNNoiseDenoiser? = null
+                if (useRNNoise && RNNoiseDenoiser.load()) {
+                    val d = RNNoiseDenoiser()
+                    if (d.create()) {
+                        rnn = d
+                        rnnRef = java.lang.ref.WeakReference(d)
+                        onStatus("RNNoise 轻降噪已启用")
+                    } else {
+                        onStatus("RNNoise 引擎创建失败，本次不启用")
+                    }
+                }
+                val rnnOut = FloatArray(INPUT_BLOCK + 480)
+                // 效果机架（Echidna DSP）：开启时建引擎，麦克风先过机架再进 RVC
+                val rackJson = core.rackJsonSafe()
+                var rack: EchidnaRack? = null
+                if (rackJson != null && EchidnaRack.load()) {
+                    if (EchidnaRack.ensureEngine(INPUT_RATE, 1, rackJson)) {
+                        rack = EchidnaRack
+                        onStatus("效果机架已启用（门/EQ/压缩）")
+                    } else {
+                        onStatus("机架引擎创建失败，本次不启用机架")
+                    }
+                }
+                val rackOut = FloatArray(INPUT_BLOCK)
+                rec.startRecording()
+
+                // ============ 【v0.3.7 关键修复：禁用系统音频后处理 ============】
+                // 用户症状："咿咿呀呀 / 机械声 / 说话大了才听得见"
+                //
+                // 根因之一（真机日志实测）：
+                //   [gain] 收到 x48 rms=0.38758 pk=0.90000
+                //   rms/pk = 0.43 —— 正常语音应该是 0.10~0.15。
+                //   这个比值说明信号大部分时间**贴着天花板**，已经接近方波。
+                //
+                // 为什么会这样：VOICE_RECOGNITION 这个 AudioSource 在多数机型上
+                // 会强制启用系统级 AGC（自动增益）+ NS（降噪）+ AEC（回声消除）。
+                // 系统 AGC 为了"让远端听清"，会把小声段猛推到接近满幅，
+                // 结果就是：安静处被放大成噪声、说话处被压成方波。
+                // 后面接 RVC 时，模型拿到的是**已经不是自然语音**的信号，
+                // 只能自己脑补 → 用户听到的就是"我说话他说别的"。
+                //
+                // 修法：拿到 AudioRecord 后立即关掉这三项。
+                // 必须在 startRecording() 之后、read() 之前调用才生效。
+                // 关掉后拿到的是麦克风原始信号，RVC 的输入才和训练分布一致。
+                runCatching {
+                    if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) {
+                        aec = android.media.audiofx.AcousticEchoCanceler.create(rec.audioSessionId)
+                        aec?.enabled = false
+                    }
+                    if (android.media.audiofx.NoiseSuppressor.isAvailable()) {
+                        ns = android.media.audiofx.NoiseSuppressor.create(rec.audioSessionId)
+                        ns?.enabled = false
+                    }
+                    if (android.media.audiofx.AutomaticGainControl.isAvailable()) {
+                        agc = android.media.audiofx.AutomaticGainControl.create(rec.audioSessionId)
+                        agc?.enabled = false
+                    }
+                    onStatus("已关闭系统 AGC/降噪/回声消除（保留原始麦克风信号）")
+                    core.logToPy(
+                        "[fx] AEC=${aec != null} NS=${ns != null} AGC=${agc != null} 全部禁用"
+                    )
+                }.onFailure {
+                    // 部分厂商 ROM 会拒绝创建，不致命 —— 记录后继续
+                    core.logToPy("[fx] 关闭系统音效失败: ${it.message}")
+                }
+                track.play()
+                onStatus(if (useOnnxRole)
+                    "ONNX 角色试听已启动（每 0.64s 出一段）"
+                else
+                    "App 内实时试听已启动（首段需等待模型前瞻）")
+
+                // ============ 【v0.3.6 关键修复：不再霸占麦克风】 ============
+                // 用户实测症状："这个软件直接抢了我的麦克风，他自己当麦克风了，
+                //   导致我其他软件根本就发不出语音"
+                //
+                // 根因（两条，缺一不可）：
+                //   ① Activity.onStop() 被刻意留空（原本为了"切走不停引擎"），
+                //      所以 App 退到后台后 AudioRecord 仍然 startRecording。
+                //      Android 的 AudioRecord 是**独占**资源，别的 App 抢不到焦点，
+                //      微信/录音机就录不到声音，或被系统静音。
+                //   ② 注入通道是**替换语义**（AudioPolicy LOOP_BACK 替掉原始麦克风），
+                //      一旦注册成功，目标 App 能且只能收到我们写入的 AudioTrack。
+                //      引擎没产出（模型崩/没启动）→ 目标 App 得到**纯静音**。
+                //
+                // 修复原则（按优先级）：
+                //   A. 只在我们真的能供上声音时才持有麦克风。
+                //   B. 引擎持续供不上 → 主动让路（释放麦克风 + 注销注入）。
+                //
+                // starveBlocks：连续多少块引擎没吐出任何样本。
+                // 0.64s/块，8 块 ≈ 5s —— 正常人说话不会 5s 一片空白，
+                // 足够区分"用户不说话"（块级静音门本来就会返回空）与"引擎坏了"。
+                var starveBlocks = 0
+
+                var starveBlocks = 0
+                val STARVE_LIMIT = 8
+                var starvedOut = false
+
+                // ============ 【v0.4.0 新增：输入失效保护】 ============
+                // 上一版只防「引擎零输出」，漏了一种更坏的情况：
+                //   引擎有输出（因为喂进去的近静音特征它照样能"编"出声音），
+                //   但**麦克风读到的是坏数据** —— 于是 starveBlocks 被不断清零，
+                //   失速保护永远不触发，而目标 App 听到的是模型凭空编的"咿咿呀呀"。
+                // 真机证据（v42，20:13）：
+                //   [gain-k] ①read rms=0.00000~0.008  （正常说话 0.05~0.2）
+                //   engineRate 43027 样本/秒           （引擎很"健康"）
+                //   injectWritten 75s / 96s = 78%      （一直在写）
+                //   自检 6 类全 RMS=0                  （目标 App 收到静音）
+                // 根因是注入策略把本 App 自己的 AudioRecord 也接管了（自举自锁），
+                // 采集端拿到的是自己写进去的内容。策略侧已用 excludeMixRule 修掉，
+                // 这里补一层**运行时熔断**：真机上万一又出现，要立刻告诉用户并让路，
+                // 而不是让用户对着"变声在跑"的界面跟空气说话。
+                //
+                // 判据：注入开着、且连续 N 个 20ms 块都近乎全零（|x| < 1e-4）。
+                // 正常的静音环境底噪也有 1e-4~1e-2，精确到 1e-4 以下只有"数字静音"。
+                var silentBlocks = 0
+                val SILENT_LIMIT = 250          // 250 × 20ms = 5s
+                var silentWarned = false
+
+                // 【P0-03】循环条件绑定**自己的代际**，不只是全局 running。
+                // 旧写法 while(running)：新一轮 start() 会把 running 置回 true，
+                // 于是旧 worker 发现 running=true 又继续跑 —— 两个 worker 同时
+                // 持有 AudioRecord（第二次 create 直接失败，现象是"启动后没声音"）。
+                while (PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid)) {
+                    val n = rec.read(input, 0, input.size, AudioRecord.READ_BLOCKING)
+                    if (n <= 0) continue
+                    // 【v0.3.1 诊断：定位 pk=128 的放大来源】
+                    // 真机已确认 Python 侧收到的 x48 rms 高达 36~51、pk 恰好 128.0，
+                    // 而正常 PCM float 应在 [-1,1]。放大只可能发生在 Kotlin 内部这三步：
+                    //   rec.read → rnn.process → rack.process
+                    // 逐段打点，一次定位，不再靠猜。
+                    // 【v0.3.7 诊断重做】旧版只在前 8 个块打点，且要手动加日志才生效
+                    // —— 结果用户回传的日志里一条都没有，等于没诊断。
+                    // 现在还统计"贴顶比例"（|x| > 0.95 的样本占比），
+                    // 这是判断"是否被系统 AGC 压成方波"的直接指标：
+                    //   正常语音 < 0.1% ；被压成方波 > 5%
+                    if (n > 0) {
+                        var s = 0.0; var pk = 0.0; var clipped = 0
+                        for (i in 0 until n) {
+                            val v = input[i]
+                            s += v.toDouble() * v
+                            val av = kotlin.math.abs(v)
+                            if (av > pk) pk = av.toDouble()
+                            if (av > 0.95) clipped++
+                        }
+                        val r = kotlin.math.sqrt(s / n)
+                        clipAccum += clipped; clipTotal += n
+                        // 【v0.4.20a / 磨砂 UI】暴露输入电平给波形动画
+                        inputLevel = r.toFloat()
+                        // ---- 输入失效熔断 ----
+                        // 【P1-D】把"前台/后台"这个决定性因素纳入判定。
+                        // 真机证据（2026-11-10 07:54）：AppOps 把 RECORD_AUDIO 限制为
+                        // foreground，App 一退到后台，系统直接给 AudioRecord 返回静音，
+                        // 读到 rms=0.00000。此时如果笼统报"采集端被占用或没权限"，
+                        // 用户会去反复检查权限，而真正原因是"切后台了"。
+                        val fg = runCatching {
+                            val ai = context.applicationInfo
+                            (context.getSystemService(android.content.Context.ACTIVITY_SERVICE)
+                                as android.app.ActivityManager)
+                                .runningAppProcesses?.firstOrNull { it.pid == android.os.Process.myPid() }
+                                ?.importance == android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+                        }.getOrDefault(false)
+                        if (pk < 1e-4) {
+                            silentBlocks++
+                        } else {
+                            silentBlocks = 0
+                            silentWarned = false
+                        }
+                        if (!silentWarned && silentBlocks >= SILENT_LIMIT &&
+                            VirtualMicEngine.isRunning()) {
+                            silentWarned = true
+                            runCatching {
+                                core.logToPy(
+                                    "[input-dead] 连续 ${silentBlocks} 个块麦克风全零" +
+                                        "（pk<1e-4）foreground=$fg，" +
+                                        "判定采集端已被接管/无权限/后台静音"
+                                )
+                            }
+                            runCatching { VirtualMicEngine.release(context) }
+                            onStatus(
+                                if (fg) {
+                                    // 前台还全零 → 才是真正的"被别的 App 占用 / 无权限"
+                                    "麦克风连续 5 秒读到全零 —— 采集端被其他应用占用或权限被拒，" +
+                                        "已自动关闭注入并恢复原始麦克风。请确认没有别的 App 正在录音。"
+                                } else {
+                                    // 后台全零 → 系统限制，不是故障。说清楚，别让用户去查权限。
+                                    "已切到后台：系统把本应用的录音限制为「仅前台」，" +
+                                        "读到的是静音，因此自动关闭了注入。" +
+                                        "需要在使用微信/游戏时变声，请保持前台服务开启后再试。"
+                                }
+                            )
+                        }
+                        if (dbgCount < 4 || (dbgCount % 50 == 0)) {
+                            core.logToPy(
+                                "[gain-k] ①read n=$n rms=${"%.5f".format(r)} " +
+                                    "pk=${"%.5f".format(pk)} clip=${"%.2f".format(100.0 * clipped / n)}% " +
+                                    "累计贴顶=${"%.3f".format(100.0 * clipAccum / clipTotal)}%"
+                            )
+                        }
+                        dbgCount++
+                    }
+                    var block = input
+                    var nproc = n
+                    if (rnn != null && n > 0) {
+                        val m = rnn.process(input, rnnOut)
+                        if (m > 0) {
+                            block = rnnOut; nproc = m
+                            if (gainProbe < 8) {
+                                var s = 0.0; var pk = 0.0
+                                for (i in 0 until m) { val v = rnnOut[i]; s += v.toDouble() * v; if (kotlin.math.abs(v) > pk) pk = kotlin.math.abs(v).toDouble() }
+                                core.logToPy("[gain-k] ② rnnoise n=$m rms=${"%.5f".format(kotlin.math.sqrt(s / m))} pk=${"%.5f".format(pk)}")
+                            }
+                        }
+                    }
+                    if (rack != null && nproc > 0) {
+                        // 先记下机架输入峰值（机架会原地写 rackOut，之后 block 就被换掉了）
+                        var preRackPk = 0.0
+                        for (i in 0 until nproc) {
+                            val v = kotlin.math.abs(block[i]).toDouble()
+                            if (v > preRackPk) preRackPk = v
+                        }
+                        if (rackBypassed) {
+                            // 已判定异常 → 本会话直接跳过机架，不再处理
+                        } else if (rack.process(block, rackOut, nproc)) {
+                            block = rackOut
+                            if (gainProbe < 8) {
+                                var s = 0.0; var pk = 0.0
+                                for (i in 0 until nproc) { val v = rackOut[i]; s += v.toDouble() * v; if (kotlin.math.abs(v) > pk) pk = kotlin.math.abs(v).toDouble() }
+                                core.logToPy("[gain-k] ③ rack n=$nproc rms=${"%.5f".format(kotlin.math.sqrt(s / nproc))} pk=${"%.5f".format(pk)}")
+                                gainProbe++
+                            }
+                            // 【v0.3.3 机架自动体检：把"猜"换成"自愈"】
+                            // 机架是 Kotlin 侧最后一个可能放大信号的环节
+                            // （makeup gain / EQ / 压缩器姿态都会推高电平）。
+                            // 连续 3 块输出峰值 > 输入峰值×2.5 且 >1.0 → 判定异常，
+                            // 立即旁路并落盘原因，不让削波噪声继续进模型。
+                            var outPk = 0.0
+                            for (i in 0 until nproc) {
+                                val v = kotlin.math.abs(rackOut[i]).toDouble()
+                                if (v > outPk) outPk = v
+                            }
+                            if (preRackPk > 1e-4 && outPk > preRackPk * 2.5 && outPk > 1.0) {
+                                rackBadCount++
+                                if (rackBadCount >= 3) {
+                                    rackBypassed = true
+                                    core.logToPy(
+                                        "[rack] 机架增益异常 in_pk=%.3f -> out_pk=%.3f，已自动旁路"
+                                            .format(preRackPk, outPk))
+                                }
+                            } else {
+                                rackBadCount = 0
+                            }
+                        }
+                    } else if (gainProbe < 8) {
+                        gainProbe++
+                    }
+                    val bytes = ByteArray(nproc * 4)
+                    ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
+                        .put(block, 0, nproc)
+                    // 【P0-03 核心】push 一次 0.64s 块的推理，是整条链路里最长的一次
+                    // Python 占用。它必须全程持锁，否则新会话的 create() 会与它并发
+                    // 改写同一份模块级全局（_ROLE/_ACC/_OUT…）→ 状态错乱 / 静音。
+                    // null = 已被新会话取代，本次什么都不做、直接退出循环。
+                    val out = PreviewSession.withPy(sid) {
+                        if (useOnnxRole) core.pyOnnxPush(bytes) else core.pyStreamPush(bytes)
+                    }
+                    if (out == null) {
+                        break       // 旧代际，让位
+                    }
+                    if (out.isNotEmpty()) {
+                        // 有产出就清零失速计数 —— 说明引擎是活的
+                        starveBlocks = 0
+                        engineProduced += (out.size / 4).toLong()
+                        val samples = FloatArray(out.size / 4)
+                        ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(samples)
+                        // 【v0.4.20a / 磨砂 UI】暴露输出电平给波形动画
+                        runCatching {
+                            var so = 0.0
+                            for (v in samples) so += v.toDouble() * v
+                            outputLevel = kotlin.math.sqrt(so / samples.size).toFloat()
+                        }
+                        // ① 本地扬声器播放（原有的试听通路）
+                        track.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
+                        // ② 同时灌进虚拟声卡注入通道（若已开启）
+                        //    RVC 输出是 40k float，注入通道是 48k PCM16，
+                        //    writeRvcOutput 内部做重采样 + 软削波。
+                        if (VirtualMicEngine.isRunning()) {
+                            val w = VirtualMicEngine.writeRvcOutput(
+                                samples, OUTPUT_RATE, injectGain,
+                            )
+                            if (w > 0) injectWritten += w
+                        }
+                    } else {
+                        // 【v0.3.6】引擎这一块没吐出任何东西。
+                        // 注意：用户不说话时块级静音门本来就会返回空，这是**正常**行为，
+                        // 所以不能一空就报故障 —— 必须连续空够久才判定"引擎失速"。
+                        starveBlocks++
+                        if (starveBlocks == STARVE_LIMIT && !starvedOut) {
+                            starvedOut = true
+                            // 连续 8 块（约 5s）零输出 → 判定引擎失速。
+                            // 若此时注入通道还开着，目标 App 正在听的就是**纯静音**，
+                            // 这正是用户报的"其他软件根本发不出语音"。立即让路。
+                            val injectOn = VirtualMicEngine.isRunning()
+                            if (injectOn) {
+                                runCatching { VirtualMicEngine.release(context) }
+                                onStatus(
+                                    "引擎约 5 秒无输出，注入会让对方听到静音 —— " +
+                                        "已自动关闭注入，恢复原始麦克风"
+                                )
+                            } else {
+                                onStatus("引擎约 5 秒无输出，请检查模型是否加载失败")
+                            }
+                            runCatching {
+                                core.logToPy(
+                                    "[starve] 连续 ${STARVE_LIMIT} 块零输出 injectWasOn=$injectOn"
+                                )
+                            }
+                        }
+                    }
+                }
+            } catch (t: Throwable) {
+                Log.e(TAG, "preview failed", t)
+                onStatus("试听失败：${t.message ?: t.javaClass.simpleName}")
+            } finally {
+                // ============ 【P0-03】资源释放顺序 ============
+                // 先释放"只属于本线程"的东西（aec/ns/agc/rnn/rack），
+                // 再碰共享字段 recorder/player —— 并且必须校验代际。
+                runCatching { aec?.release() }
+                runCatching { ns?.release() }
+                runCatching { agc?.release() }
+                runCatching { rec?.stop() }
+                runCatching { rec?.release() }
+                runCatching { track?.pause() }
+                runCatching { track?.flush() }
+                runCatching { track?.release() }
+                // 【P0-03】注销本代的句柄登记 —— 否则表会随着启停次数一直长。
+                synchronized(stateLock) {
+                    holders.remove(sid)
+                    liveWorkers.remove(sid)
+                }
+                runCatching<Unit> { rnnRef?.get()?.destroy() }
+                runCatching { EchidnaRack.release() }
+
+                // 【P0-03】只有 owner 才能清共享引用 + 动 Python 全局。
+                // 旧实现无条件 `recorder = null; player = null` 且无条件 pyOnnxReset()
+
+## virtual mic snapshots
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:14: *  - AudioPolicy（LOOP_BACK|RENDER）+ createAudioTrackSource 需要 root，
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:38:    /** AudioPolicy 注入通道状态。 */
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:39:    data class PolicyState(
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:41:        val registered: Boolean,     // 当前是否已注册
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:46:    data class Snapshot(
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:99:     * 读取 AudioPolicy 注册情况。
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:101:     * 第一优先：进程内真实状态（VirtualMicEngine.registered）。
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:110:            return PolicyState(false, false, "系统版本不支持 AudioPolicy")
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:120:            val (rc, out) = DeviceGuard.suExec(
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:121:                "dumpsys audio 2>/dev/null | grep -c 'registerAudioPolicy' || echo 0"
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:131:            registered = inProc,
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:134:                // 用户看到 0 会以为注入根本没建立，而 AudioPolicy 其实已经注册成功。
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:165:                detail = "注册 AudioPolicy 后创建，目标 App 无需改设置",
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:181:            append(if (pol.registered) "已注册" else "未注册")
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:25: * 3. createAudioTrackSource 只接受 MIX_TYPE_RECORDERS(1)
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:36: * 5. 一个 AudioPolicy 可以 addMix 多条 AudioMix，一次注册全部生效。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:42: * [writeRvcOutput] 负责这两步转换，并做削波保护。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:61:     *     registerAudioPolicy ... Mix:0..5-Typ:r-Rul:2   ← 6 条 CAPTURE_PRESET
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:88:    @Volatile private var registered = false
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:94:     * 为什么不能只看 registered：
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:95:     * 真机实测（v42，20:13）出现过 registered=true 但 helper 已退出 95 秒的情况 ——
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:96:     * helper 因 stop 文件自杀，而 App 内存里的 registered 还是 true，
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:101:     * 下一次写入立刻抛异常 → write() 会把 registered 置 false 并记录原因。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:104:    fun isRunning(): Boolean = registered && sinkStream != null
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:124:     *     真正建轨的是 helper 进程里的 createAudioTrackSource。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:128:     * 用户据此判断"注入没建立"，可 AudioPolicy 明明已经注册成功
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:368:    private fun suExec(
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:477:                // 再 pkill。历史坑：直接 kill -9 会让 AudioPolicy 悬挂，
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:478:                // 下一次 registerAudioPolicy 返回 -1（helper 侧表现为
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:479:                // phase=ERROR error=register rc=-1），App 侧表现为连不上端口。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:481:                // 只发 stop 就往下走是错的：旧 helper 还活着 → 它的 AudioPolicy
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:482:                // 仍占着系统槽位 → 新 helper registerAudioPolicy 返回 -1 →
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:497:                //     都会 registerAudioPolicy rc=-1，且 clearStalePolicies()
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:526:                //   · 旧 helper 还活着 → 它的 AudioPolicy 占着系统槽位
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:527:                //   · 新 helper registerAudioPolicy → rc=-1
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:545:                    // ① 优雅停：给 helper 自己 unregisterAudioPolicy 的时间
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:562:                suExec(su, setup)
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:596:                // 【v0.4.3 / P0-02】环境清理已收归 suExec()，此处不再重复拼接。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:614:                // 抢同一个 AudioPolicy 槽位（系统只允许一个 LOOP_BACK 策略）。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:621:                helperProc = suExec(su, run)
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:627:                //      → 系统槽位被占，registerAudioPolicy 永远 rc=-1
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:630:                // helper 在 registerAudioPolicy 失败时会做 6 次退避重试：
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:656:                    // 【v0.4.3 / P0-02】走 suExec —— 这里虽然只用了 cat/tail（toybox 不受污染影响），
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:659:                        suExec(su,
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:679:                        // 会以为注入根本没建立，而实际上 AudioPolicy 已经注册成功。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:696:                    // 用户只能看到无意义的 `helper 未就绪`。改走 suExec 后 dumpsys 才真的能跑。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:698:                        suExec(su,
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:716:                            suExec(su, "cat '$status' '$log' 2>/dev/null")
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:745:                            "系统只允许一个，占住后 registerAudioPolicy 永远返回 -1。\n\n" + dbg)
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:775:                            suExec(su, "cat '$status' 2>/dev/null; echo; tail -4 '$log' 2>/dev/null")
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:799:                        suExec(su, "cat '$status' '$log' 2>/dev/null")
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:821:                registered = true
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:852:        val fo = sinkStream ?: return if (registered) 0 else -1
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:864:            // 这里必须把 registered 撤掉：否则 UI 永远显示「已注册」，
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:873:                if (registered) {
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:877:                registered = false
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:935:        registered = false
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:947:                //   ① kill -9 不给 helper 执行 unregisterAudioPolicy 的机会
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:948:                //      → AudioPolicy 一直挂在 audioserver 里（直到 binder death 慢慢清理）
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:949:                //   ② 下一次 registerAudioPolicy 直接返回 -1
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:960:                //     都会 registerAudioPolicy rc=-1，且 clearStalePolicies()
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:983:                    suExec(su,
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:990:                        // ③ 等进程真的消失（AudioPolicy 随进程死亡释放）
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:1025:                registered = false
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:1042:    fun writeRvcOutput(src: FloatArray, srcRate: Int = 40_000, gain: Float = 1.0f): Int {
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:1043:        if (!registered || src.isEmpty()) return if (registered) 0 else -1
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:1100:        // 【v0.4.3 / P0-02】环境清理收归 suExec，这里不再重复 unset / export。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:1108:            val p = suExec(su, cmd, mergeStderr = true)

@@ -1,0 +1,54 @@
+## all backend named commits
+f8b6e5f fix(v222): add exit diagnostics and correct level meter
+4a2aeec feat(v0.4.23a): Compose原生五页1比1磨砂复刻
+3b20c06 feat(v0.4.20a/vc60): 磨砂玻璃总线页（Compose 原生重写 + 真实电平/状态接入，A/B 开关兜底）
+f83edcd fix(v0.4.18a): S1 模型目录去重+完整度选择 / S2 helper端口竞态 / S3 重装权限自愈引导
+b091eaf fix(v0.4.16a): P1-G App 侧连上 helper 后必须发 VMIC 握手头
+0394203 fix(v0.4.15a): P0-07 clear_state 漏重置 _sine_base（清理后 IndexError/静默取错帧）
+b540dea fix(v0.4.15a): P0-06 流式缓存无界增长（长通话 OOM）
+cbf95c6 feat(v0.4.14a): P1-F 默认不覆盖 MIC 源 —— 把最冲突的一类交给用户显式选择
+0b3e683 fix(v0.4.11a): P1-D 后台续跑 —— 修复切到微信后麦克风被系统静音
+bbc4c9a fix(v0.4.10a): P1-C 注入通道无法启动 —— 代际顺序修正 + 启动终态收尾
+e88a4de fix(v0.4.9a): P1-B3 补齐 ORT Allocator 释放（清掉 P1-B1 遗留的最后一类句柄泄漏）
+f03ee4e fix(v0.4.8a): P1-B1 ORT 原生资源生命周期修复（Env/Session/MemoryInfo 显式释放）
+e7f92cf fix(v0.4.7a): P1-A2 生产启动与诊断租约的原子化 —— 消除时间线 C 竞态
+85a3777 fix(v0.4.6a): P1-A AutoProbe 诊断入口纳入 Python 全局互斥（不再绕过 P0-03）
+5bf351e fix(v0.4.5a): P0-03 AppAudioPreview 会话生命周期抢态 —— 代际隔离 + Python 全局互斥
+da7b2b9 fix(v0.4.4a): P0-01 helper 生命周期代际门禁 —— 消除跨线程误杀
+70fd958 fix(v0.4.3a): P0-02 Root Shell 环境净化 —— 建立统一 suExec 入口
+d09d49e fix(v0.4.2a): 自检闪退(ANR) + 麦克风被占死 + 注入假状态
+a9b088d fix(v0.4.0a): 注入自举自锁 —— 一个根因三种表现
+f9dcdf9 fix(v0.3.9a): 注入通道起不来的真正根因 —— LD_LIBRARY_PATH 污染
+7599175 fix(v0.3.7a): 音质根因 —— 系统 AGC + 按峰值归一 + 可验证的音质闸门
+64a32a9 fix(v0.3.6c): 麦克风霸占彻底修复 + 三项崩溃修复 + 验证闭环
+1f3119f diag(v0.3.4a): gen 段耗时拆成 sgen(CPU) + fromhar(HTP)
+eec0b3f fix(v0.3.3a): 音频量程三层防护 + HANDOVER 交接文档
+24cc77b fix(v0.3.1a): 模型页空列表 —— 两套模型路径从未打通
+09ab27c fix(v0.3.0a): 注入通道真正闭环 —— App 比 helper 早死 2.7 秒
+6c952b0 fix(v0.2.9a): 注入通道真根因（进程没杀到）+ 3分钟朗读脚本
+165af55 fix(v0.2.8a): f0 转置错误（咿呀根因）+ 模型界面 + 声音自动适配
+25d24b2 fix(v0.2.5a): 推翻上一版方案 —— 注入 rc=-1 与"说话却说别的"两个真根因
+d201e96 fix(v0.2.4a): 噪声幻觉 + 注入通道打不开 —— 三个根因
+c54bf46 fix(v0.1.7a): 软限幅块间跳变 + gen 路径落盘诊断
+64ce1a1 fix(v0.1.6a): 块间串音 + 特征时序 + 注入清场三个真根因
+efacb66 fix(v0.1.4a): 全链路闭环 —— QNN 张量名解析 + TCP 注入通道 + 工程规范
+e8002b3 fix: 注入可覆写 + 幻觉音/机械声三个根因（v0.1.3a）
+5762997 feat(py): ONNX/QNN 推理链 + v9.1 特征平滑 + HTP 加速
+bb5b9af feat: 五栏 UI + 虚拟声卡注入 + 变声链路完整落地
+f10e4ab 建仓清理: 剔除死代码/脚手架/个人配置,Chaquopy Python 路径改环境变量
+26cb877 使用系统 libcdsprpc 修复 K80 QNN 14001
+71ad837 QNN运行时多arch打包: jniLibs增V73/V75/V79/V81 Stub+Skel, 删无用assets/hexagon-v69, preload全arch
+a02ec40 App多设备: SoC识别弹窗+手动选择, 下载走catalog, rmvpe改用64, 模型包version
+4e18e8c Remove unused TorchGate spectral-gating libtg.so (dead code; replaced by DeepFilterNet3)
+2038599 Fix role switch stuck on first model + silence leak after pause
+a059178 Slim APK: drop role/legacy QNN files from assets; arch check on import
+d2943d5 Role pack loading: SAF import + shared.zip download + Python role_dir
+75c174a 检查点: HAL桥接 v0.1 可用(微信实时变声链路 + root中继 + 动态静音 + 代际丢弃)
+9f4dec8 在不改架构的情况下通过优化管线解决了在8+上的延迟问题
+d7d1f6e 未作多线程的降噪，k50u要换架构了
+8abbd12 存档点 9月1日
+05382f0 存档点4: index_mix回768精确+v2常量缓存(BLAS 49.5G发现)+interp/rms全向量化+ph/gen细分计时+BLAS探针
+e0daa5a 存档点3: 压缩优化一(fcpe默认预载+index_mix降维搜256+原始混+rms向量化+profiling开关+runLive接f0)
+108b226 存档点2: jielaide ②拆分进 App(z_producer+dec_short)+ ②拆分/模拟按钮
+e4937b9 存档1：拆分之前
+## source audit files
