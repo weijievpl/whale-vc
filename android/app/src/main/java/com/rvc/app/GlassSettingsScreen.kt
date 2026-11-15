@@ -192,8 +192,6 @@ fun GlassSettingsScreen(
         ) {
             GlassInfoRow("SoC", (soc ?: RoleManager.effectiveSoc() ?: "未知").let { if (it.equals("sm8750", true)) "骁龙 8 Elite（sm8750）" else it })
             GlassInfoRow("Root", rootType)
-            GlassInfoRow("诊断", RvcDiagnostics.latestExitSummary(vm.core.appContext), onClick = { RvcDiagnostics.exportBundle(vm.core.appContext) })
-            Text("导出诊断", fontSize = 12.sp, color = GlassPalette.Primary, modifier = Modifier.fillMaxWidth().clickable { RvcDiagnostics.exportBundle(vm.core.appContext) }.padding(vertical = 8.dp))
             GlassInfoRow(
                 "版本", "${vm.core.appVersionName()} · ${BuildConfig.GIT_BUILD_METADATA}", last = true,
                 onClick = {

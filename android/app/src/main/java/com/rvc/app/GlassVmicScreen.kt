@@ -149,7 +149,7 @@ fun GlassVmicScreen(
                     when {
                         injectRunning -> "系统音频策略已注册"
                         injectOpening -> "正在建立注入通道…"
-                        else -> "未开启：打开后注册系统音频策略"
+                        else -> "未启用"
                     },
                     fontSize = 12.sp,
                     color = if (injectRunning) GlassPalette.Ok else GlassPalette.Ink3,
@@ -330,7 +330,7 @@ fun GlassVmicScreen(
                         scope.launch(Dispatchers.Main) {
                             if (!injectRunning) {
                                 selfTestStage = 0
-                                selfTestTxt = "请先在上方启用注入通道。"
+                                selfTestTxt = "请先启用注入通道。"
                                 return@launch
                             }
                             selfTesting = true

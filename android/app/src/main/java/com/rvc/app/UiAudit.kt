@@ -9,6 +9,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import java.io.File
@@ -39,8 +41,8 @@ object UiAuditController {
             delay(300)
             for (step in tour) {
                 steps.emit(step)
-                delay(600)
-                capture(activity, step)
+                delay(650)
+                captureAwait(activity, step)
             }
             exportBounds(activity)
         }
@@ -51,7 +53,7 @@ object UiAuditController {
         File(activity.filesDir, "ui_bounds.txt").delete()
     }
 
-    private fun capture(activity: Activity, step: UiAuditStep) {
+    private suspend fun captureAwait(activity: Activity, step: UiAuditStep) = suspendCancellableCoroutine<Unit> { cont ->
         val root = activity.window.decorView
         val bitmap = Bitmap.createBitmap(root.width.coerceAtLeast(1), root.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         PixelCopy.request(activity.window, bitmap, { result ->
@@ -62,13 +64,12 @@ object UiAuditController {
                 val privateOut = File(activity.filesDir, "ui_audit/tour/$name")
                 privateOut.parentFile?.mkdirs()
                 privateOut.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                // Some rooted/debug devices grant this path. Failure falls back to the private audit folder.
                 runCatching {
                     val publicOut = File("/sdcard/RVC_UI_Audit/tour/$name")
-                    publicOut.parentFile?.mkdirs()
-                    privateOut.copyTo(publicOut, overwrite = true)
+                    publicOut.parentFile?.mkdirs(); privateOut.copyTo(publicOut, overwrite = true)
                 }
             }
+            if (cont.isActive) cont.resume(Unit)
         }, Handler(Looper.getMainLooper()))
     }
 
