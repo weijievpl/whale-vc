@@ -223,6 +223,7 @@ private fun RvcApp() {
         if (showDebug) {
             DebugScreen(
                 onClose = { showDebug = false },
+                onRunUiAudit = { showDebug = false; UiAuditController.start(this@RvcComposeActivity) },
             )
             return@CompositionLocalProvider
         }
