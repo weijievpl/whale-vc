@@ -1,4 +1,5 @@
 package com.rvc.app
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -36,17 +37,17 @@ fun RackScreen(
     contentPadding: PaddingValues,
     vm: RvcViewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
 ) {
-    val rackEnabled by vm.rackEnabled.collectAsState()
-    val gateOn by vm.gateOn.collectAsState()
-    val gateTh by vm.gateThresholdDb.collectAsState()
-    val eqOn by vm.eqOn.collectAsState()
-    val eqGains by vm.eqGains.collectAsState()
-    val compOn by vm.compOn.collectAsState()
-    val compTh by vm.compThresholdDb.collectAsState()
-    val compRatio by vm.compRatio.collectAsState()
-    val compMakeup by vm.compMakeupDb.collectAsState()
-    val hpfOn by vm.highpassOn.collectAsState()
-    val hpfHz by vm.highpassHz.collectAsState()
+    val rackEnabled by vm.rackEnabled.collectAsStateWithLifecycle()
+    val gateOn by vm.gateOn.collectAsStateWithLifecycle()
+    val gateTh by vm.gateThresholdDb.collectAsStateWithLifecycle()
+    val eqOn by vm.eqOn.collectAsStateWithLifecycle()
+    val eqGains by vm.eqGains.collectAsStateWithLifecycle()
+    val compOn by vm.compOn.collectAsStateWithLifecycle()
+    val compTh by vm.compThresholdDb.collectAsStateWithLifecycle()
+    val compRatio by vm.compRatio.collectAsStateWithLifecycle()
+    val compMakeup by vm.compMakeupDb.collectAsStateWithLifecycle()
+    val hpfOn by vm.highpassOn.collectAsStateWithLifecycle()
+    val hpfHz by vm.highpassHz.collectAsStateWithLifecycle()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(contentPadding),

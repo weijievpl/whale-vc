@@ -1,4 +1,5 @@
 package com.rvc.app
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -140,11 +141,11 @@ fun GlassAppShell(
     // The page viewport ends exactly at the tab bar's top. Its own bottom padding is
     // only reading clearance; content cannot render under tab labels.
     val pagePadding = PaddingValues(top = safeTop + 6.dp, bottom = 28.dp)
-    val skin by vm.glassSkin.collectAsState()
-    val themeMode by vm.glassThemeMode.collectAsState()
-    val reduceMotion by vm.glassReduceMotion.collectAsState()
-    val roles by vm.roles.collectAsState()
-    val currentRoleId by vm.currentRoleId.collectAsState()
+    val skin by vm.glassSkin.collectAsStateWithLifecycle()
+    val themeMode by vm.glassThemeMode.collectAsStateWithLifecycle()
+    val reduceMotion by vm.glassReduceMotion.collectAsStateWithLifecycle()
+    val roles by vm.roles.collectAsStateWithLifecycle()
+    val currentRoleId by vm.currentRoleId.collectAsStateWithLifecycle()
     val resolvedThemeMode = if (themeMode == "auto") {
         if (isSystemInDarkTheme()) "dark" else "light"
     } else themeMode
@@ -210,7 +211,7 @@ fun GlassAppShell(
         ) {
         // 网页有两层背景语言：工程皮肤只保留 app::before 的单束环境光；
         // frost 才叠三色极光和细颗粒。哑光保持纯底，不能让光穿过软质表面。
-        val engineRunning = vm.halActive.collectAsState().value
+        val engineRunning = vm.halActive.collectAsStateWithLifecycle().value
         when (skin) {
             "eng" -> AppAmbientGlow(
                 running = engineRunning,

@@ -1,4 +1,5 @@
 package com.rvc.app
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -69,13 +70,13 @@ fun GlassSettingsScreen(
     onOpenDebug: () -> Unit = {},
     vm: RvcViewModel = viewModel(),
 ) {
-    val latencyMs by vm.latencyMs.collectAsState()
-    val soc by vm.soc.collectAsState()
-    val rootType by vm.rootType.collectAsState()
-    val lastBlockMs by vm.inferenceBlockMs.collectAsState()
-    val themeMode by vm.glassThemeMode.collectAsState()
-    val skin by vm.glassSkin.collectAsState()
-    val motionOff by vm.glassReduceMotion.collectAsState()
+    val latencyMs by vm.latencyMs.collectAsStateWithLifecycle()
+    val soc by vm.soc.collectAsStateWithLifecycle()
+    val rootType by vm.rootType.collectAsStateWithLifecycle()
+    val lastBlockMs by vm.inferenceBlockMs.collectAsStateWithLifecycle()
+    val themeMode by vm.glassThemeMode.collectAsStateWithLifecycle()
+    val skin by vm.glassSkin.collectAsStateWithLifecycle()
+    val motionOff by vm.glassReduceMotion.collectAsStateWithLifecycle()
     var taps by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
 
     Column(
@@ -191,7 +192,8 @@ fun GlassSettingsScreen(
         ) {
             GlassInfoRow("SoC", (soc ?: RoleManager.effectiveSoc() ?: "未知").let { if (it.equals("sm8750", true)) "骁龙 8 Elite（sm8750）" else it })
             GlassInfoRow("Root", rootType)
-            GlassInfoRow("诊断", RvcDiagnostics.latestExitSummary(vm.core.appContext))
+            GlassInfoRow("诊断", RvcDiagnostics.latestExitSummary(vm.core.appContext), onClick = { RvcDiagnostics.exportBundle(vm.core.appContext) })
+            Text("导出诊断", fontSize = 12.sp, color = GlassPalette.Primary, modifier = Modifier.fillMaxWidth().clickable { RvcDiagnostics.exportBundle(vm.core.appContext) }.padding(vertical = 8.dp))
             GlassInfoRow(
                 "版本", "${vm.core.appVersionName()} · ${BuildConfig.GIT_BUILD_METADATA}", last = true,
                 onClick = {

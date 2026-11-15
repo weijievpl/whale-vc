@@ -4,6 +4,11 @@ import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.os.Build
+import android.media.AudioManager
+import android.content.Intent
+import androidx.core.content.FileProvider
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -50,8 +55,31 @@ object RvcDiagnostics {
     }
 
     fun latestExitSummary(context: Context): String {
-        val file = File(context.filesDir, "exit_info.txt")
+        val file = File("/sdcard/RVC_UI_Audit/exit_info.txt")
         return file.takeIf { it.isFile }?.readLines()?.firstOrNull()?.take(120) ?: "暂无历史退出记录"
+    }
+
+    fun exportBundle(context: Context): Boolean = runCatching {
+        val outDir = File(context.cacheDir, "diagnostics").apply { mkdirs() }
+        val zip = File(outDir, "rvc_diagnostics.zip")
+        ZipOutputStream(zip.outputStream()).use { zos ->
+            listOf("exit_info.txt", "last_crash.txt", "lifecycle_timeline.txt").forEach { name ->
+                val src = File("/sdcard/RVC_UI_Audit/$name")
+                zos.putNextEntry(ZipEntry(name))
+                if (src.isFile) src.inputStream().use { it.copyTo(zos) }
+                zos.closeEntry()
+            }
+        }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", zip)
+        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+            type = "application/zip"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }, "导出 RVC 诊断").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    }.getOrDefault(false)
+
+    fun recordAudioEnvironment(context: Context) {
+        val am = context.getSystemService(AudioManager::class.java)
+        record("audio micMute=${am.isMicrophoneMute} mode=${am.mode}")
     }
 
     private fun exportHistoricalExitReasons(application: Application) {
@@ -102,8 +130,6 @@ object RvcDiagnostics {
 }
 
 class RvcApplication : Application() {
-    override fun onCreate() {
-        super.onCreate()
-        RvcDiagnostics.install(this)
-    }
+    override fun onCreate() { super.onCreate(); RvcDiagnostics.install(this) }
+    override fun onTrimMemory(level: Int) { RvcDiagnostics.record("Application.onTrimMemory level=$level"); super.onTrimMemory(level) }
 }

@@ -1,4 +1,5 @@
 package com.rvc.app
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -38,20 +39,20 @@ fun ModelPackScreen(
     contentPadding: PaddingValues,
     vm: RvcViewModel = viewModel(),
 ) {
-    val roles by vm.roles.collectAsState()
-    val currentRoleId by vm.currentRoleId.collectAsState()
-    val importResult by vm.importResult.collectAsState()
+    val roles by vm.roles.collectAsStateWithLifecycle()
+    val currentRoleId by vm.currentRoleId.collectAsStateWithLifecycle()
+    val importResult by vm.importResult.collectAsStateWithLifecycle()
 
-    val catalogRoles by vm.catalogRoles.collectAsState()
-    val catalogLoading by vm.catalogLoading.collectAsState()
-    val catalogError by vm.catalogError.collectAsState()
+    val catalogRoles by vm.catalogRoles.collectAsStateWithLifecycle()
+    val catalogLoading by vm.catalogLoading.collectAsStateWithLifecycle()
+    val catalogError by vm.catalogError.collectAsStateWithLifecycle()
 
-    val sharedStatus by vm.sharedStatus.collectAsState()
-    val downloadState by vm.downloadState.collectAsState()
-    val downloadProgress by vm.downloadProgress.collectAsState()
-    val downloading by vm.downloading.collectAsState()
-    val sharedImportResult by vm.sharedImportResult.collectAsState()
-    val onlineRoles by vm.onlineRoles.collectAsState()
+    val sharedStatus by vm.sharedStatus.collectAsStateWithLifecycle()
+    val downloadState by vm.downloadState.collectAsStateWithLifecycle()
+    val downloadProgress by vm.downloadProgress.collectAsStateWithLifecycle()
+    val downloading by vm.downloading.collectAsStateWithLifecycle()
+    val sharedImportResult by vm.sharedImportResult.collectAsStateWithLifecycle()
+    val onlineRoles by vm.onlineRoles.collectAsStateWithLifecycle()
 
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()

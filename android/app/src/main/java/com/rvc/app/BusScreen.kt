@@ -1,4 +1,5 @@
 package com.rvc.app
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -67,21 +68,21 @@ fun BusScreen(
     onGoVoice: () -> Unit = {},
     vm: RvcViewModel = viewModel(),
 ) {
-    val halActive by vm.halActive.collectAsState()
-    val notice by vm.notice.collectAsState()
-    val roles by vm.roles.collectAsState()
-    val currentRoleId by vm.currentRoleId.collectAsState()
-    val rackEnabled by vm.rackEnabled.collectAsState()
-    val latencyMs by vm.latencyMs.collectAsState()
-    val engineOnnx by vm.engineOnnx.collectAsState()
-    val captureName by vm.captureSourceName.collectAsState()
-    val injectName by vm.injectSourceName.collectAsState()
-    val injectRunning by vm.injectRunning.collectAsState()
-    val injectStats by vm.injectStats.collectAsState()
-    val engineStats by vm.engineStats.collectAsState()
-    val engineDetail by vm.engineDetail.collectAsState()
+    val halActive by vm.halActive.collectAsStateWithLifecycle()
+    val notice by vm.notice.collectAsStateWithLifecycle()
+    val roles by vm.roles.collectAsStateWithLifecycle()
+    val currentRoleId by vm.currentRoleId.collectAsStateWithLifecycle()
+    val rackEnabled by vm.rackEnabled.collectAsStateWithLifecycle()
+    val latencyMs by vm.latencyMs.collectAsStateWithLifecycle()
+    val engineOnnx by vm.engineOnnx.collectAsStateWithLifecycle()
+    val captureName by vm.captureSourceName.collectAsStateWithLifecycle()
+    val injectName by vm.injectSourceName.collectAsStateWithLifecycle()
+    val injectRunning by vm.injectRunning.collectAsStateWithLifecycle()
+    val injectStats by vm.injectStats.collectAsStateWithLifecycle()
+    val engineStats by vm.engineStats.collectAsStateWithLifecycle()
+    val engineDetail by vm.engineDetail.collectAsStateWithLifecycle()
 
-    val guard by vm.guard.collectAsState()
+    val guard by vm.guard.collectAsStateWithLifecycle()
 
     var snapshot by remember { mutableStateOf<VirtualMic.Snapshot?>(null) }
 

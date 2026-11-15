@@ -484,6 +484,22 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             " engineOn=$engineOn injectOn=$injectOn")
     }
 
+    /** Foreground must not reuse a stale native/audio state after background process pressure. */
+    fun reconcileAfterForeground() {
+        val engineActual = AppAudioPreview.isRunning()
+        val injectActual = VirtualMicEngine.isRunning()
+        val uiEngine = _halActive.value
+        val uiInject = _injectRunning.value
+        RvcDiagnostics.record("foreground reconcile uiEngine=$uiEngine actualEngine=$engineActual uiInject=$uiInject actualInject=$injectActual")
+        if ((uiEngine && !engineActual) || (uiInject && !injectActual)) {
+            _halActive.value = false
+            _injectRunning.value = false
+            _injectOpening.value = false
+            _notice.value = "后台状态已失效，已安全回落为停止"
+            RvcDiagnostics.record("状态回落 Stopped: stale audio/native handle avoided")
+        }
+    }
+
     /** Activity.onStart 回调。 */
     fun resumeFromBackground() {
         if (!suspendedByBackground) return

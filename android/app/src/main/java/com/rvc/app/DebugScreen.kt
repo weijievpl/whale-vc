@@ -1,4 +1,5 @@
 package com.rvc.app
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -43,8 +44,8 @@ fun DebugScreen(
         GlassUiGallery(onClose = { showGallery = false })
         return
     }
-    val latencyMs by vm.latencyMs.collectAsState()
-    val logLines by vm.logLines.collectAsState()
+    val latencyMs by vm.latencyMs.collectAsStateWithLifecycle()
+    val logLines by vm.logLines.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
         vm.refreshLatency()

@@ -1,4 +1,5 @@
 package com.rvc.app
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
@@ -69,12 +70,12 @@ fun GlassVmicScreen(
     contentPadding: androidx.compose.foundation.layout.PaddingValues,
     vm: RvcViewModel = viewModel(),
 ) {
-    val injectRunning by vm.injectRunning.collectAsState()
-    val injectOpening by vm.injectOpening.collectAsState()
-    val injectTargets by vm.injectTargets.collectAsState()
-    val rootType by vm.rootType.collectAsState()
-    val captureName by vm.captureSourceName.collectAsState()
-    val halActive by vm.halActive.collectAsState()
+    val injectRunning by vm.injectRunning.collectAsStateWithLifecycle()
+    val injectOpening by vm.injectOpening.collectAsStateWithLifecycle()
+    val injectTargets by vm.injectTargets.collectAsStateWithLifecycle()
+    val rootType by vm.rootType.collectAsStateWithLifecycle()
+    val captureName by vm.captureSourceName.collectAsStateWithLifecycle()
+    val halActive by vm.halActive.collectAsStateWithLifecycle()
     var snapshot by remember { mutableStateOf<VirtualMic.Snapshot?>(null) }
 
     val scope = androidx.compose.runtime.rememberCoroutineScope()

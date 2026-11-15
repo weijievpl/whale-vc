@@ -1,4 +1,5 @@
 package com.rvc.app
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.animateColorAsState
@@ -72,16 +73,16 @@ fun GlassRackScreen(
     contentPadding: androidx.compose.foundation.layout.PaddingValues,
     vm: RvcViewModel = viewModel(),
 ) {
-    val rackEnabled by vm.rackEnabled.collectAsState()
-    val hpOn by vm.highpassOn.collectAsState()
-    val hpHz by vm.highpassHz.collectAsState()
-    val gateOn by vm.gateOn.collectAsState()
-    val gateTh by vm.gateThresholdDb.collectAsState()
-    val eqOn by vm.eqOn.collectAsState()
-    val compOn by vm.compOn.collectAsState()
-    val compTh by vm.compThresholdDb.collectAsState()
-    val compRatio by vm.compRatio.collectAsState()
-    val compMakeup by vm.compMakeupDb.collectAsState()
+    val rackEnabled by vm.rackEnabled.collectAsStateWithLifecycle()
+    val hpOn by vm.highpassOn.collectAsStateWithLifecycle()
+    val hpHz by vm.highpassHz.collectAsStateWithLifecycle()
+    val gateOn by vm.gateOn.collectAsStateWithLifecycle()
+    val gateTh by vm.gateThresholdDb.collectAsStateWithLifecycle()
+    val eqOn by vm.eqOn.collectAsStateWithLifecycle()
+    val compOn by vm.compOn.collectAsStateWithLifecycle()
+    val compTh by vm.compThresholdDb.collectAsStateWithLifecycle()
+    val compRatio by vm.compRatio.collectAsStateWithLifecycle()
+    val compMakeup by vm.compMakeupDb.collectAsStateWithLifecycle()
     // 网页 `#mods` 以 .3s opacity 表达总机架旁路；直接赋 alpha 会让整块
     // 参数区在开关切换时闪断，也失去原型的“保留参数、暂不可调”层次。
     val rackContentAlpha by animateFloatAsState(
@@ -176,7 +177,7 @@ fun GlassRackScreen(
             // 误当作用户任务标题。
             GlassModuleSection("均衡器", "调音色", eqOn,
                 enabled = rackEnabled, onToggle = { vm.setEqOn(it) }) {
-                val gains by vm.eqGains.collectAsState()
+                val gains by vm.eqGains.collectAsStateWithLifecycle()
                 val labels = listOf("低频", "中低", "中频", "中高", "高频")
                 labels.forEachIndexed { i, label ->
                     RackSlider(label, gains.getOrElse(i) { 0f }, -12f, 12f, 0.5f,

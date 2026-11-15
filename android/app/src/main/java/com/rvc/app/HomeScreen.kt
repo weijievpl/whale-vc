@@ -1,4 +1,5 @@
 package com.rvc.app
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import android.Manifest
 import android.app.Activity
@@ -51,19 +52,19 @@ fun HomeScreen(
     vm: RvcViewModel = viewModel(),
 ) {
     val activity = LocalContext.current as? Activity
-    val halActive by vm.halActive.collectAsState()
-    val roles by vm.roles.collectAsState()
-    val currentRoleId by vm.currentRoleId.collectAsState()
-    val notice by vm.notice.collectAsState()
+    val halActive by vm.halActive.collectAsStateWithLifecycle()
+    val roles by vm.roles.collectAsStateWithLifecycle()
+    val currentRoleId by vm.currentRoleId.collectAsStateWithLifecycle()
+    val notice by vm.notice.collectAsStateWithLifecycle()
 
-    val profile by vm.debugProfile.collectAsState()
-    val engineOnnx by vm.engineOnnx.collectAsState()
-    val key by vm.debugKey.collectAsState()
-    val rms by vm.debugRms.collectAsState()
-    val idx by vm.debugIdx.collectAsState()
-    val prot by vm.debugProt.collectAsState()
-    val f0 by vm.debugF0.collectAsState()
-    val brightness by vm.debugBrightness.collectAsState()
+    val profile by vm.debugProfile.collectAsStateWithLifecycle()
+    val engineOnnx by vm.engineOnnx.collectAsStateWithLifecycle()
+    val key by vm.debugKey.collectAsStateWithLifecycle()
+    val rms by vm.debugRms.collectAsStateWithLifecycle()
+    val idx by vm.debugIdx.collectAsStateWithLifecycle()
+    val prot by vm.debugProt.collectAsStateWithLifecycle()
+    val f0 by vm.debugF0.collectAsStateWithLifecycle()
+    val brightness by vm.debugBrightness.collectAsStateWithLifecycle()
 
     var showF0Dialog by remember { mutableStateOf(false) }
     var manageRole by remember { mutableStateOf<RoleInfo?>(null) }

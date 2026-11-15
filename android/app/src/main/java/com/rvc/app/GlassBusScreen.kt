@@ -1,4 +1,5 @@
 package com.rvc.app
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -61,18 +62,18 @@ fun GlassBusScreen(
     onGoModel: () -> Unit,
     vm: RvcViewModel = viewModel(),
 ) {
-    val halActive by vm.halActive.collectAsState()
-    val injectRunning by vm.injectRunning.collectAsState()
-    val engineStats by vm.engineStats.collectAsState()
-    val inputLevel by vm.inputLevel.collectAsState()
-    val outputLevel by vm.outputLevel.collectAsState()
-    val inferenceBlockMs by vm.inferenceBlockMs.collectAsState()
-    val injectStats by vm.injectStats.collectAsState()
-    val roles by vm.roles.collectAsState()
-    val currentRoleId by vm.currentRoleId.collectAsState()
-    val injectTargets by vm.injectTargets.collectAsState()
-    val avatarRevision by vm.avatarRevision.collectAsState()
-    val captureName by vm.captureSourceName.collectAsState()
+    val halActive by vm.halActive.collectAsStateWithLifecycle()
+    val injectRunning by vm.injectRunning.collectAsStateWithLifecycle()
+    val engineStats by vm.engineStats.collectAsStateWithLifecycle()
+    val inputLevel by vm.inputLevel.collectAsStateWithLifecycle()
+    val outputLevel by vm.outputLevel.collectAsStateWithLifecycle()
+    val inferenceBlockMs by vm.inferenceBlockMs.collectAsStateWithLifecycle()
+    val injectStats by vm.injectStats.collectAsStateWithLifecycle()
+    val roles by vm.roles.collectAsStateWithLifecycle()
+    val currentRoleId by vm.currentRoleId.collectAsStateWithLifecycle()
+    val injectTargets by vm.injectTargets.collectAsStateWithLifecycle()
+    val avatarRevision by vm.avatarRevision.collectAsStateWithLifecycle()
+    val captureName by vm.captureSourceName.collectAsStateWithLifecycle()
 
     val running = halActive
     val heroClay = GlassPalette.skin == "clay"
@@ -121,7 +122,7 @@ fun GlassBusScreen(
                     fontWeight = androidx.compose.ui.text.font.FontWeight(600))
                 Spacer(Modifier.weight(1f))
                 GlassChip(
-                    "Root · ${vm.rootType.collectAsState().value}",
+                    "Root · ${vm.rootType.collectAsStateWithLifecycle().value}",
                     ok = true,
                 )
             }
@@ -300,7 +301,7 @@ fun GlassBusScreen(
         } }
 
         // ===== 流程图（采集→机架→变声→注入，真实状态上色） =====
-        val rackEnabled by vm.rackEnabled.collectAsState()
+        val rackEnabled by vm.rackEnabled.collectAsStateWithLifecycle()
         GlassEntrance(2) { Column(
             modifier = Modifier
                 .fillMaxWidth()

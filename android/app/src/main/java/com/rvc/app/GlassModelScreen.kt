@@ -1,4 +1,5 @@
 package com.rvc.app
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
@@ -93,10 +94,10 @@ fun GlassModelScreen(
     vm: RvcViewModel = viewModel(),
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val roles by vm.roles.collectAsState()
+    val roles by vm.roles.collectAsStateWithLifecycle()
     val reduceMotion = LocalGlassReduceMotion.current
-    val currentRoleId by vm.currentRoleId.collectAsState()
-    val avatarRevision by vm.avatarRevision.collectAsState()
+    val currentRoleId by vm.currentRoleId.collectAsStateWithLifecycle()
+    val avatarRevision by vm.avatarRevision.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     var selIdx by remember { mutableIntStateOf(
         roles.indexOfFirst { it.modelId == currentRoleId }.takeIf { it >= 0 } ?: 0) }

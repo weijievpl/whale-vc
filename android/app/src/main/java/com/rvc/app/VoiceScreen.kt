@@ -1,4 +1,5 @@
 package com.rvc.app
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -62,15 +63,15 @@ fun VoiceScreen(
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val halActive by vm.halActive.collectAsState()
-    val roles by vm.roles.collectAsState()
-    val currentRoleId by vm.currentRoleId.collectAsState()
-    val notice by vm.notice.collectAsState()
+    val halActive by vm.halActive.collectAsStateWithLifecycle()
+    val roles by vm.roles.collectAsStateWithLifecycle()
+    val currentRoleId by vm.currentRoleId.collectAsStateWithLifecycle()
+    val notice by vm.notice.collectAsStateWithLifecycle()
 
-    val key by vm.debugKey.collectAsState()
-    val rms by vm.debugRms.collectAsState()
-    val idx by vm.debugIdx.collectAsState()
-    val prot by vm.debugProt.collectAsState()
+    val key by vm.debugKey.collectAsStateWithLifecycle()
+    val rms by vm.debugRms.collectAsStateWithLifecycle()
+    val idx by vm.debugIdx.collectAsStateWithLifecycle()
+    val prot by vm.debugProt.collectAsStateWithLifecycle()
 
     // 高级面板展开状态（默认收起 —— 这是"简单点"的核心）
     var showAdvanced by remember { mutableStateOf(false) }

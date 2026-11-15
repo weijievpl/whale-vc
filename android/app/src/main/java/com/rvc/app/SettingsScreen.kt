@@ -1,4 +1,5 @@
 package com.rvc.app
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -48,7 +49,7 @@ fun SettingsScreen(
     vm: RvcViewModel = viewModel(),
     onOpenDebug: () -> Unit,
 ) {
-    val soc by vm.soc.collectAsState()
+    val soc by vm.soc.collectAsStateWithLifecycle()
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var versionTaps by remember { mutableIntStateOf(0) }
     var showSocDialog by remember { mutableStateOf(false) }

@@ -1,4 +1,5 @@
 package com.rvc.app
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -46,17 +47,17 @@ fun VirtualMicScreen(
     contentPadding: PaddingValues,
     vm: RvcViewModel = viewModel(),
 ) {
-    val captureName by vm.captureSourceName.collectAsState()
-    val injectName by vm.injectSourceName.collectAsState()
-    val injectTargets by vm.injectTargets.collectAsState()
-    val injectRunning by vm.injectRunning.collectAsState()
-    val injectOpening by vm.injectOpening.collectAsState()
+    val captureName by vm.captureSourceName.collectAsStateWithLifecycle()
+    val injectName by vm.injectSourceName.collectAsStateWithLifecycle()
+    val injectTargets by vm.injectTargets.collectAsStateWithLifecycle()
+    val injectRunning by vm.injectRunning.collectAsStateWithLifecycle()
+    val injectOpening by vm.injectOpening.collectAsStateWithLifecycle()
     // 【P1-E】按需注入：当前是否启用 + 此刻正在为谁注入
-    val injectAuto by vm.injectAuto.collectAsState()
-    val liveTargets by vm.injectTargetsLive.collectAsState()
-    val rootType by vm.rootType.collectAsState()
+    val injectAuto by vm.injectAuto.collectAsStateWithLifecycle()
+    val liveTargets by vm.injectTargetsLive.collectAsStateWithLifecycle()
+    val rootType by vm.rootType.collectAsStateWithLifecycle()
     // 变声总开关状态（注入是否"有音源"取决于它）
-    val voiceOn by vm.halActive.collectAsState()
+    val voiceOn by vm.halActive.collectAsStateWithLifecycle()
 
     var snapshot by remember { mutableStateOf<VirtualMic.Snapshot?>(null) }
     var showCapture by remember { mutableStateOf(false) }

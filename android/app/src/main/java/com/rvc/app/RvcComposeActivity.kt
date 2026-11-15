@@ -164,6 +164,23 @@ class RvcComposeActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        RvcDiagnostics.record("Activity.onResume")
+        RvcDiagnostics.recordAudioEnvironment(applicationContext)
+        vm.reconcileAfterForeground()
+    }
+
+    override fun onPause() {
+        RvcDiagnostics.record("Activity.onPause")
+        super.onPause()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        RvcDiagnostics.record("Activity.onSaveInstanceState")
+        super.onSaveInstanceState(outState)
+    }
+
     /** 真正退出（划掉任务）时才释放资源，避免麦克风被永久占用。 */
     override fun onDestroy() {
         RvcDiagnostics.record("Activity.onDestroy finishing=$isFinishing")
