@@ -505,7 +505,7 @@ fun GlassModelScreen(
                 .graphicsLayer { scaleX = profileScale; scaleY = profileScale }
                 .then(if (GlassPalette.skin == "frost") Modifier.glassSmall(GlassPalette.PillShape, selected = false) else Modifier)
                 .clip(GlassPalette.PillShape)
-                .background(profileBackground.copy(alpha = if (GlassPalette.skin == "frost") .16f else profileBackground.alpha))
+                .background(if (selRole == null) profileBackground.copy(alpha = .55f) else GlassPalette.frostControlSurface())
                 .border(1.dp, profileBorder, GlassPalette.PillShape)
                 .clickable(interactionSource = profileInteraction, indication = null, enabled = selRole != null) {
                     showProfile = true
@@ -776,10 +776,9 @@ private fun ModelCardArt(role: RoleInfo, active: Boolean, avatarRevision: Long) 
                     ),
                 ),
             )
-            ModelFallbackFlame(color, LocalGlassReduceMotion.current)
             Text(
                 role.name.take(1).ifBlank { "01" },
-                fontSize = 54.sp,
+                fontSize = 42.sp,
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                 fontWeight = androidx.compose.ui.text.font.FontWeight(600),
                 color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.9f),
@@ -789,56 +788,6 @@ private fun ModelCardArt(role: RoleInfo, active: Boolean, avatarRevision: Long) 
 }
 
 /** 原型内置头像的火焰/花瓣语汇；只用于真实头像缺失的视觉回退。 */
+/** Intentionally empty: cover art is now generated gradient + wordmark only. */
 @Composable
-private fun ModelFallbackFlame(color: Color, reduceMotion: Boolean) {
-    // 原型 `.fl` 是 2.2s 的无限 alternate 呼吸，不是一次性的入场拉伸。
-    // 减弱动效时不要创建 transition，避免“视觉静止但仍在耗帧”。
-    val stretch = if (reduceMotion) 1f else {
-        val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "role-flame-pulse")
-        val value by pulse.animateFloat(
-            initialValue = .90f,
-            targetValue = 1.12f,
-            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                androidx.compose.animation.core.tween(2200, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                androidx.compose.animation.core.RepeatMode.Reverse,
-            ),
-            label = "role-flame-stretch",
-        )
-        value
-    }
-    Canvas(Modifier.fillMaxSize()) {
-        val w = size.width
-        val h = size.height
-        drawCircle(
-            brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                listOf(color.copy(alpha = .72f), Color.Transparent),
-                center = Offset(w * .25f, h * .15f), radius = maxOf(w, h) * .95f,
-            ),
-            radius = maxOf(w, h) * .95f,
-            center = Offset(w * .25f, h * .15f),
-        )
-        drawCircle(
-            color.copy(alpha = .28f), radius = w * .31f, center = Offset(w * .5f, h * .40f),
-            style = Stroke(1.5.dp.toPx()),
-        )
-        listOf(.18f to .20f, .77f to .15f, .72f to .46f, .26f to .54f).forEach { (x, y) ->
-            drawCircle(color.copy(alpha = .38f), radius = w * .035f, center = Offset(w * x, h * y))
-        }
-        val cx = w * .5f
-        val base = h * .77f
-        val flame = androidx.compose.ui.graphics.Path().apply {
-            moveTo(cx, base - h * .34f * stretch)
-            cubicTo(cx + w * .10f, base - h * .19f, cx + w * .13f, base - h * .06f, cx + w * .10f, base)
-            cubicTo(cx + w * .06f, base + h * .06f, cx - w * .07f, base + h * .06f, cx - w * .11f, base)
-            cubicTo(cx - w * .13f, base - h * .08f, cx - w * .05f, base - h * .20f, cx, base - h * .34f * stretch)
-            close()
-        }
-        drawPath(
-            flame,
-            androidx.compose.ui.graphics.Brush.verticalGradient(
-                listOf(color.copy(alpha = .98f), color.copy(alpha = .35f)),
-                startY = base - h * .34f, endY = base + h * .04f,
-            ),
-        )
-    }
-}
+private fun ModelFallbackFlame(color: Color, reduceMotion: Boolean) = Unit

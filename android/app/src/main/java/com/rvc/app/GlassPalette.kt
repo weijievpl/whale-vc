@@ -293,7 +293,7 @@ object GlassPalette {
     /** Switch 轨道以二级表面为基底，避免深色里整块高饱和强调色。 */
     /** 玻璃卡内的文字层级：浅色满足彩色背景上的可读对比，深色保持柔和亮度。 */
     fun glassInkPrimary(): Color = if (themeMode == "light") Color(0xFF14161F) else Color(0xFFF1F2F5)
-    fun glassInkSecondary(): Color = if (themeMode == "light") Color(0xC74A5068) else Color(0xFFC6CAD6)
+    fun glassInkSecondary(): Color = if (themeMode == "light") Color(0xC74A5068) else Color.White.copy(alpha = .70f)
 
     /** V3 inset shade avoids hard-coded colors in drawing code. */
     fun shadowIndigo(): Color = Color(0xFF2B2F6B)

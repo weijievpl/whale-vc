@@ -45,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -133,6 +134,13 @@ fun GlassAppShell(
 
     var current by remember { mutableIntStateOf(0) }
     val tabs = GlassTab.entries
+    LaunchedEffect(Unit) {
+        UiAuditController.steps.collectLatest { step ->
+            vm.setGlassSkin(step.skin)
+            vm.setGlassThemeMode(step.theme)
+            current = step.tab
+        }
+    }
     // Shell 是唯一消费 edge-to-edge 安全区的地方，子页面不能重复追加状态栏/底栏 inset。
     val density = LocalDensity.current
     val safeInsets = WindowInsets.safeDrawing
@@ -262,7 +270,7 @@ fun GlassAppShell(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(bottom = GlassBottomNavGeometry.BarHeight + safeBottom + 8.dp)
-                .fadeTopEdge(24.dp)
+                .fadeTopEdge(safeTop + 24.dp)
                 .fadeBottomEdge(40.dp),
         ) { index ->
             // AnimatedContent 已经完整复刻网页 .page 的 250ms fade + 500ms 位移。
@@ -284,6 +292,10 @@ fun GlassAppShell(
                 )
             }
         }
+
+        // Paint-only status scrim keeps scrolled content out of status-bar/dynamic-island area.
+        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(safeTop + 28.dp).background(
+            androidx.compose.ui.graphics.Brush.verticalGradient(listOf(GlassPalette.Bg.copy(alpha = .85f), androidx.compose.ui.graphics.Color.Transparent))))
 
         // 渐隐层让页面内容视觉上滚到底栏之后，而不是被一条硬边截断。
         BottomScrim(
@@ -351,7 +363,7 @@ private fun GlassBottomTabs(
         val nav = GlassBottomNavGeometry
         val tabWidth = maxWidth / tabs.size
         val indicatorX by animateDpAsState(
-            targetValue = tabWidth * selected + 4.dp,
+            targetValue = tabWidth * selected + 2.dp,
             // 不同材质不能拥有不同的切换运动；减弱动效时统一 snap。
             animationSpec = if (LocalGlassReduceMotion.current) {
                 androidx.compose.animation.core.snap()
@@ -371,7 +383,7 @@ private fun GlassBottomTabs(
         )
         Box(
             modifier = Modifier
-                .width(tabWidth - 8.dp)
+                .width(tabWidth - 4.dp)
                 .height(nav.IndicatorHeight)
                 .align(Alignment.TopStart)
                 .offset(x = indicatorX, y = nav.IndicatorTop)

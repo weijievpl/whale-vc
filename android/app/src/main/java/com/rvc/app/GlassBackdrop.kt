@@ -128,6 +128,20 @@ val CoverTextPrimary: Color = Color.White
 val CoverTextSecondary: Color = Color.White.copy(alpha = .82f)
 val CoverScrim: Brush get() = Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .55f)))
 
+
+/** Debug-only safe prototype switch. The actual card image remains static until explicitly enabled. */
+object FrostTwinPrototype {
+    private const val KEY = "frost_boot_pending"
+    private const val ENABLED = "frost_twin_enabled"
+    fun enabled(context: android.content.Context): Boolean = context.getSharedPreferences("rvc_prefs", 0).getBoolean(ENABLED, false) &&
+        !context.getSharedPreferences("rvc_prefs", 0).getBoolean(KEY, false)
+    fun toggle(context: android.content.Context) {
+        val p = context.getSharedPreferences("rvc_prefs", 0)
+        p.edit().putBoolean(KEY, true).putBoolean(ENABLED, !p.getBoolean(ENABLED, false)).apply()
+    }
+    fun markFirstFrame(context: android.content.Context) { context.getSharedPreferences("rvc_prefs", 0).edit().putBoolean(KEY, false).apply() }
+}
+
 /** 底栏前景渐隐：不裁切滚动页，仅在导航上方建立可读性过渡。 */
 @Composable
 fun BottomScrim(height: Dp, modifier: Modifier = Modifier) {

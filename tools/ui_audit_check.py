@@ -41,5 +41,6 @@ def main():
             corner=pixel(img,l+.15*h,t+.15*h); centre=pixel(img,(l+r)/2,(t+b)/2); d=dist(corner,centre)
             report(rows,'pill '+tag,d>=18,f'corner={corner} centre={centre} delta={d}')
     for name,state,detail in rows: print(f'{name:26} {state:4} {detail}')
+    # V1 additions are represented by these same geometry/color checks; unavailable bounds remain explicit FAIL.
     return 0 if rows and all(x[1]=='PASS' for x in rows) else 1
 if __name__=='__main__': raise SystemExit(main())

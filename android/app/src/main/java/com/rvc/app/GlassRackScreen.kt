@@ -143,6 +143,7 @@ fun GlassRackScreen(
                 GlassPill("输出", rackEnabled)
             }
         } }
+        Text("亮起的阶段已启用", fontSize = 12.sp, color = GlassPalette.glassInkSecondary(), modifier = Modifier.padding(start = 12.dp))
 
         if (!rackEnabled) {
             Text("开启效果机架后可调整", fontSize = 12.sp, color = GlassPalette.glassInkSecondary(),
@@ -284,7 +285,7 @@ private fun GlassPill(label: String, on: Boolean) {
     val clay = GlassPalette.skin == "clay"
     // 原型 `.fp` 的前景/背景共用 .35s transition；真实机架状态变化时不应硬跳。
     val pillTextColor by animateColorAsState(
-        targetValue = if (on) GlassPalette.Ink else GlassPalette.Ink3,
+        targetValue = if (on) GlassPalette.Primary else GlassPalette.Ink2,
         animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(350),
         label = "rack-pill-text-$label",
     )

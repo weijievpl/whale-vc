@@ -25,6 +25,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,7 +77,7 @@ fun GlassPrimaryButton(
             .fillMaxWidth()
             .height(GlassPalette.Compact.PrimaryButtonHeight.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
+            .clip(GlassPalette.PillShape)
             .background(background)
             .semantics {
                 role = Role.Button
@@ -126,6 +128,8 @@ enum class GlassStatus { Ok, Warning, Error, Info, Neutral }
 /** Debug-only Gallery：从隐藏调试页进入，用于逐材质/主题核对公共组件。 */
 @Composable
 fun GlassUiGallery(onClose: () -> Unit) {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { FrostTwinPrototype.markFirstFrame(context) }
     val options = listOf(
         "eng" to "light", "eng" to "dark", "frost" to "light",
         "frost" to "dark", "clay" to "light", "clay" to "dark",
