@@ -28,6 +28,7 @@ class RvcCore(applicationContext: Context) {
     }
 
     val prefs = ctx.getSharedPreferences("rvc_prefs", Context.MODE_PRIVATE)
+    val appContext: Context get() = ctx
     val filesDir: File get() = ctx.filesDir
 
     // ---------------- Python 桥 ----------------

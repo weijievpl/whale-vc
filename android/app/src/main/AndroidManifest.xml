@@ -25,6 +25,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
+        android:name=".RvcApplication"
         android:label="RVC Mobile"
         android:icon="@mipmap/ic_launcher"
         android:extractNativeLibs="true"

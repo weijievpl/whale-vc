@@ -171,6 +171,7 @@ object AppAudioPreview {
 
         // 【P0-03 死锁防护】把「取旧 worker / 让位」与「join」分到锁内外。
         // join 绝不能在持有 stateLock 时做 —— worker 的 finally 要拿 stateLock。
+        RvcDiagnostics.record("AppAudioPreview.start requested")
         if (running) return
         val prev: Int
         val old: Thread?
@@ -786,6 +787,7 @@ object AppAudioPreview {
      * 无限等会让 UI 卡死（这正是 v15 那个 ANR 的老毛病）。
      */
     fun stop() {
+        RvcDiagnostics.record("AppAudioPreview.stop requested")
         val sid: Int
         val rec: AudioRecord?
         val w: Thread?

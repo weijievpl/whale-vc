@@ -99,8 +99,8 @@ internal object GlassBottomNavGeometry {
     val BarHeight: Dp = 64.dp
     val HorizontalInset: Dp = 20.dp
     // Each selected surface is its actual slot width minus symmetric 4dp gutters.
-    val IndicatorHeight: Dp = 52.dp
-    val IndicatorTop: Dp = 6.dp
+    val IndicatorHeight: Dp = 46.dp
+    val IndicatorTop: Dp = 9.dp
     val IconSize: Dp = 24.dp
     val ItemTop: Dp = 7.dp
     val IconLabelGap: Dp = 4.dp

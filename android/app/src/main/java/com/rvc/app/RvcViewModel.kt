@@ -465,6 +465,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      * 想在微信里用就保持开启（服务常驻，麦克风权限保住）。
      */
     fun setSuspendedByBackground(suspend: Boolean) {
+          RvcDiagnostics.record("ViewModel.setSuspendedByBackground suspend=$suspend")
         if (suspend == suspendedByBackground) return
         if (!suspend) return
         val injectOn = VirtualMicEngine.isRunning()
@@ -500,6 +501,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     /** App 内麦克风试听开关。只使用应用权限与私有文件，不要求 root/HAL。 */
     fun setHalActive(active: Boolean) {
+          RvcDiagnostics.record("ViewModel.setHalActive active=$active")
         // 【v0.3.6 边界修复】用户主动停止变声时，必须清掉"因后台挂起"的标记。
         // 否则：切后台(挂起=true) → 用户主动停止 → 回前台 → resumeFromBackground()
         // 会把用户刚关掉的变声又偷偷打开。这是很典型的"App 自己做主"体验事故。

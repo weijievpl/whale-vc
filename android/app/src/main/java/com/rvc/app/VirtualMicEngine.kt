@@ -415,6 +415,7 @@ object VirtualMicEngine {
         targets: List<Target>,
         onState: (ok: Boolean, err: String?, cancelled: Boolean) -> Unit,
     ) {
+        RvcDiagnostics.record("VirtualMicEngine.startHelper targets=${targets.size}")
         // ============ 【v0.4.10a / P1-C】代际生命周期的正确顺序 ============
         //
         // 旧实现（v0.4.4 → v0.4.9a，100% 必现的死锁式 bug）：
@@ -1012,6 +1013,7 @@ object VirtualMicEngine {
      * 传下去的号必然与 ownerGen 不符，清理自然被丢弃。
      */
     fun release(ctx: Context? = null) {
+        RvcDiagnostics.record("VirtualMicEngine.release")
         // 【P0-01】必须**一次原子读取** ownerGen 并据此决定动作。
         // 旧写法是两步：先 synchronized 判断 ownerGen != 0，出了临界区再 synchronized
         // 读 ownerGen —— 中间那段窗口里新会话可能刚 beginSession()，于是第二次读到的

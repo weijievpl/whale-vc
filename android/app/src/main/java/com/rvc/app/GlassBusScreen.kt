@@ -95,8 +95,9 @@ fun GlassBusScreen(
     )
 
     // StateFlow 每秒输入真实 RMS；WaveCanvas 在帧循环中平滑插值，保持网页 60fps 的运动感。
-    val inLevel = inputLevel
-    val outLevel = outputLevel
+    // A stopped engine must never render stale RMS/peak values from the previous run.
+    val inLevel = if (running) inputLevel else 0f
+    val outLevel = if (running) outputLevel else 0f
 
     Column(
         modifier = Modifier
@@ -277,7 +278,7 @@ fun GlassBusScreen(
                         ) else Modifier,
                     )
                     .graphicsLayer { scaleX = goScale; scaleY = goScale }
-                    .then(if (!clay) Modifier.primaryCoralSurface(RoundedCornerShape(GlassPalette.RHero.dp)) else Modifier.clip(RoundedCornerShape(GlassPalette.RHero.dp)).background(goBackground))
+                    .clip(GlassPalette.PillShape).background(goBackground)
                     .clickable(interactionSource = goInteraction, indication = null) {
                         scope.launch(Dispatchers.Main) { vm.setHalActive(!running) }
                     },

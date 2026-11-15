@@ -77,6 +77,7 @@ class RvcComposeActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        RvcDiagnostics.record("Activity.onCreate")
         // targetSdk 35 下明确接管 edge-to-edge；Insets 只在 Glass Shell 统一消费。
         enableEdgeToEdge()
         // 启动自检（filesDir/autorun_probe 存在时执行，结果写 probe_result.txt）
@@ -140,6 +141,8 @@ class RvcComposeActivity : ComponentActivity() {
      *     回到前台再自动恢复。
      */
     override fun onStop() {
+        RvcDiagnostics.record("Activity.onStop")
+        RvcDiagnostics.flushTimeline("Activity.onStop")
         super.onStop()
         appInBackground = true
         // 【v0.4.1】无条件走"后台让路"流程。
@@ -153,6 +156,7 @@ class RvcComposeActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        RvcDiagnostics.record("Activity.onStart")
         appInBackground = false
         // 如果是因为切后台被挂起，回到前台自动恢复
         if (vm.isSuspendedByBackground()) {
@@ -162,6 +166,8 @@ class RvcComposeActivity : ComponentActivity() {
 
     /** 真正退出（划掉任务）时才释放资源，避免麦克风被永久占用。 */
     override fun onDestroy() {
+        RvcDiagnostics.record("Activity.onDestroy finishing=$isFinishing")
+        RvcDiagnostics.flushTimeline("Activity.onDestroy")
         if (isFinishing) {
             runCatching { AppAudioPreview.stop() }
         }

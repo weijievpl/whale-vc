@@ -27,10 +27,12 @@ class RvcAudioService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        RvcDiagnostics.record("ForegroundService.onCreate")
         startAsForeground()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+          RvcDiagnostics.record("ForegroundService.onStartCommand action=${intent?.action}")
         if (intent?.action == ACTION_STOP) {
             stopSelf()
             return START_NOT_STICKY
@@ -103,6 +105,8 @@ class RvcAudioService : Service() {
      * stopForeground(STOP_FOREGROUND_REMOVE)，把通知和麦克风身份一起撤掉。
      */
     override fun onDestroy() {
+        RvcDiagnostics.record("ForegroundService.onDestroy")
+        RvcDiagnostics.flushTimeline("ForegroundService.onDestroy")
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
