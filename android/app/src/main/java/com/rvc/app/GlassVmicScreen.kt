@@ -170,14 +170,12 @@ fun GlassVmicScreen(
             InfoRow("root 权限", rootType)
             InfoRow("变声引擎", if (halActive) "运行中" else "未运行",
                 ok = halActive)
-            InfoRow(
-                "AudioPolicy",
-                snapshot?.policy?.let { if (it.registered) "已注册" else "未注册" } ?: "正在读取…",
-                ok = snapshot?.policy?.registered,
-            )
-            snapshot?.policy?.detail?.takeIf { it.isNotBlank() }?.let { detail ->
-                Text(detail.replace("系统日志", "详情"), fontSize = 12.sp, color = GlassPalette.glassInkSecondary(),
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp))
+            snapshot?.policy?.takeIf { it.registered }?.let { policy ->
+                InfoRow("AudioPolicy", "已注册", ok = true)
+                policy.detail.takeIf { it.isNotBlank() }?.let { detail ->
+                    Text(detail.replace("系统日志", "详情"), fontSize = 12.sp, color = GlassPalette.glassInkSecondary(),
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp))
+                }
             }
             InfoRow("可用采集源", snapshot?.captureSources?.size?.let { "$it 路" } ?: "正在读取…")
             InfoRow("系统注入端点", snapshot?.injectTargets?.size?.let { "$it 路" } ?: "正在读取…")
@@ -212,8 +210,7 @@ fun GlassVmicScreen(
                 .fillMaxWidth()
                 .glassMaterialCard()
                 .then(
-                    if (diagClay && !selfPassed && !selfFailed) Modifier
-                    else Modifier.border(1.dp, diagBorder, RoundedCornerShape(GlassPalette.RBig.dp)),
+                    if (selfPassed || selfFailed) Modifier.border(1.dp, diagBorder, RoundedCornerShape(GlassPalette.RBig.dp)) else Modifier,
                 )
                 // 网页 `#chkc` 将步骤和消息各自负责 padding：steps=6/16/14，
                 // msg=0/16/16。统一 16dp 会抹掉步骤卡顶端更紧凑的呼吸感。

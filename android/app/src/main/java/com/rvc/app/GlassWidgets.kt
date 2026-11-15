@@ -212,10 +212,11 @@ fun Modifier.glassMaterialCard(
     frostRim: Color = GlassPalette.frostRim(),
     frostLevel: FrostLevel = FrostLevel.Card,
 ): Modifier = when (GlassPalette.skin) {
-    "frost" -> Modifier.frostBackdrop(shape, frostRim, frostLevel)
-    "clay" -> shadow(10.dp, shape, ambientColor = GlassPalette.ClayShadow.copy(alpha = .52f), spotColor = GlassPalette.ClayShadow)
+    // Keep the receiver chain: the old Modifier.frostBackdrop() discarded fillMaxWidth.
+    "frost" -> this.frostBackdrop(shape, frostRim, frostLevel)
+    "clay" -> this.shadow(10.dp, shape, ambientColor = GlassPalette.ClayShadow.copy(alpha = .52f), spotColor = GlassPalette.ClayShadow)
         .clip(shape).background(GlassPalette.Surface)
-    else -> clip(shape).background(GlassPalette.Surface).border(.5.dp, GlassPalette.LineStrong, shape)
+    else -> this.clip(shape).background(GlassPalette.Surface).border(.5.dp, GlassPalette.LineStrong, shape)
 }
 
 /**
