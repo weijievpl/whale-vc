@@ -81,7 +81,8 @@ fun GlassPrimaryButton(
                 role = Role.Button
                 contentDescription = statusDescription ?: text
             }
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick),
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
+            .debugBounds("primary-button", BuildConfig.DEBUG),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {

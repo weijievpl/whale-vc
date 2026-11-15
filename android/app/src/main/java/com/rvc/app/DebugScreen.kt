@@ -35,6 +35,7 @@ import top.yukonga.miuix.kmp.basic.TopAppBar
 @Composable
 fun DebugScreen(
     onClose: () -> Unit,
+    onRunUiAudit: () -> Unit = {},
     vm: RvcViewModel = viewModel(),
 ) {
     var showGallery by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -87,6 +88,9 @@ fun DebugScreen(
             item(key = "action-title") { SmallTitle(text = "测试") }
             item(key = "ui-gallery") {
                 TextButton(text = "UI Gallery（六种材质/主题）", onClick = { showGallery = true })
+            }
+            item(key = "ui-audit") {
+                TextButton(text = "UI 巡检（截图 3×2×5）", onClick = onRunUiAudit)
             }
 
             item(key = "action-row1") {

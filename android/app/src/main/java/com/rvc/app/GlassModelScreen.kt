@@ -262,7 +262,7 @@ fun GlassModelScreen(
                             fontWeight = androidx.compose.ui.text.font.FontWeight(600),
                             modifier = Modifier
                                 .padding(12.dp)
-                                .clip(RoundedCornerShape(99.dp))
+                                .clip(GlassPalette.PillShape)
                                 .background(badgeColor)
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                         )
@@ -274,7 +274,7 @@ fun GlassModelScreen(
 .background(CoverScrim)
                             .padding(start = 18.dp, end = 18.dp, top = 56.dp, bottom = 16.dp),
                     ) {
-                        Text(r.name, fontSize = 24.sp, color = CoverTextPrimary,
+                        Text(r.name.replace('_', ' '), fontSize = 24.sp, color = CoverTextPrimary,
                             fontWeight = androidx.compose.ui.text.font.FontWeight(600), maxLines = 2,
                             overflow = TextOverflow.Ellipsis)
                         // “使用中”已由左上 badge 承担；底部只保留模型标识，避免
@@ -371,17 +371,17 @@ fun GlassModelScreen(
                 .then(
                     if (clay) Modifier.shadow(
                         useClayElevation,
-                        RoundedCornerShape(GlassPalette.RBtn.dp),
+                        GlassPalette.PillShape,
                         ambientColor = GlassPalette.ClayShadow.copy(alpha = .44f),
                         spotColor = if (isAct) GlassPalette.ClayShadow
                         else GlassPalette.Primary.copy(alpha = .42f),
                     ) else Modifier,
                 )
                 .graphicsLayer { scaleX = useScale; scaleY = useScale }
-                .then(if (GlassPalette.skin == "frost" && isAct) Modifier.glassSmall(RoundedCornerShape(50.dp), selected = false) else Modifier)
-                .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
+                .then(if (GlassPalette.skin == "frost" && isAct) Modifier.glassSmall(GlassPalette.PillShape, selected = false) else Modifier)
+                .clip(GlassPalette.PillShape)
                 .background(useBackground)
-                .border(1.dp, useBorder, RoundedCornerShape(GlassPalette.RBtn.dp))
+                .border(1.dp, useBorder, GlassPalette.PillShape)
                 .clickable(interactionSource = useInteraction, indication = null, enabled = !isAct && selRole != null) {
                     scope.launch(Dispatchers.Main) { selRole?.let { vm.setCurrentRole(it.modelId) } }
                 },
@@ -496,23 +496,25 @@ fun GlassModelScreen(
                 .then(
                     if (profileClay) Modifier.shadow(
                         profileClayElevation,
-                        RoundedCornerShape(GlassPalette.RBtn.dp),
+                        GlassPalette.PillShape,
                         ambientColor = GlassPalette.ClayShadow.copy(alpha = .44f),
                         spotColor = GlassPalette.ClayShadow,
                     ) else Modifier,
                 )
                 .graphicsLayer { scaleX = profileScale; scaleY = profileScale }
-                .then(if (GlassPalette.skin == "frost") Modifier.glassSmall(RoundedCornerShape(50.dp), selected = false) else Modifier)
-                .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
+                .then(if (GlassPalette.skin == "frost") Modifier.glassSmall(GlassPalette.PillShape, selected = false) else Modifier)
+                .clip(GlassPalette.PillShape)
                 .background(profileBackground.copy(alpha = if (GlassPalette.skin == "frost") .16f else profileBackground.alpha))
-                .border(1.dp, profileBorder, RoundedCornerShape(GlassPalette.RBtn.dp))
+                .border(1.dp, profileBorder, GlassPalette.PillShape)
                 .clickable(interactionSource = profileInteraction, indication = null, enabled = selRole != null) {
                     showProfile = true
                 },
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("按我的声音调校 · 录 3 分钟纯人声", fontSize = 15.sp, color = profileTextColor)
+            Text("🎙  按我的声音调校", fontSize = 15.sp, color = profileTextColor)
+              Spacer(Modifier.width(8.dp))
+              Text("约 3 分钟", fontSize = 12.sp, color = GlassPalette.glassInkSecondary())
         }
     }
 

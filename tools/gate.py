@@ -112,6 +112,20 @@ def l1_static():
     else:
         ok("无嵌套块注释")
 
+    # 3.5. Pill controls must not reintroduce numeric 50dp/99dp corner shortcuts.
+    pill_files = {"GlassAppShell.kt", "GlassWidgets.kt", "GlassDesignSystem.kt", "GlassSettingsScreen.kt", "GlassVmicScreen.kt", "GlassModelScreen.kt"}
+    pill_bad = []
+    for p in kt_files():
+        if os.path.basename(p) not in pill_files:
+            continue
+        for i, line in enumerate(read(p).splitlines(), 1):
+            if re.search(r"RoundedCornerShape\(\s*(?:50|99)\.dp\s*\)", line):
+                pill_bad.append("%s:%d" % (os.path.basename(p), i))
+    if pill_bad:
+        fails.append("胶囊必须引用 GlassPalette.PillShape: %s" % ", ".join(pill_bad[:8]))
+    else:
+        ok("胶囊控件统一引用 PillShape")
+
     # 4. Python 语法
     rc, out = sh("python3 -c \"import ast;ast.parse(open('%s/onnx_role.py',"
                  "encoding='utf-8').read())\"" % PY_DIR)

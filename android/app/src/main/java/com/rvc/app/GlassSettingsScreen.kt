@@ -172,6 +172,7 @@ fun GlassSettingsScreen(
             }
 
             // 主题选择独立成下方完整一行，不能与开关卡共享 Row / Box 约束。
+            Text("主题", fontSize = 13.sp, color = GlassPalette.Ink2, modifier = Modifier.padding(start = 6.dp))
             HtmlSegmentedTheme(themeMode = themeMode, reduceMotion = motionOff) { mode ->
                 vm.setGlassThemeMode(mode)
             }
@@ -194,7 +195,7 @@ fun GlassSettingsScreen(
                 "版本", vm.core.appVersionName(), last = true,
                 onClick = {
                     taps++
-                    if (taps >= 5) { taps = 0; onOpenDebug() }
+                    if (taps >= 5 && BuildConfig.DEBUG) { taps = 0; onOpenDebug() }
                 })
         }
         } }
@@ -211,8 +212,8 @@ private fun HtmlSegmentedTheme(
     val labels = listOf("跟随系统", "深色", "浅色")
     val selected = modes.indexOf(themeMode).coerceAtLeast(0)
     val clay = GlassPalette.skin == "clay"
-    val outerShape = RoundedCornerShape(GlassPalette.RIc.dp)
-    val thumbShape = RoundedCornerShape(11.dp)
+    val outerShape = GlassPalette.PillShape
+    val thumbShape = GlassPalette.PillShape
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
@@ -266,7 +267,7 @@ private fun HtmlSegmentedTheme(
                 // 显得先于材质/主题状态落位。
                 val segmentTextColor by animateColorAsState(
                     // 未选项也必须可读；Ink3 是说明文字层级，不能用于可操作 tab。
-                    targetValue = if (active) GlassPalette.Ink else GlassPalette.Ink2,
+                    targetValue = if (active) GlassPalette.selectedGlassText() else GlassPalette.Ink2,
                     animationSpec = if (reduceMotion) snap() else tween(300),
                     label = "theme-segment-text-$index",
                 )

@@ -49,7 +49,7 @@ fun Modifier.frostBackdrop(
     }
     val fillTop = if (light) Color.White.copy(alpha = level.fillTop) else Color.White.copy(alpha = level.fillTop * .16f)
     val fillBottom = if (light) Color.White.copy(alpha = level.fillBottom) else Color.White.copy(alpha = level.fillBottom * .16f)
-    val shadowTint = if (light) GlassPalette.Primary.copy(alpha = .10f) else Color.Black.copy(alpha = .32f)
+    val shadowTint = GlassPalette.shadowIndigo().copy(alpha = if (level == GlassLevel.Hero) .10f else .08f)
     val elevation = when (level) { GlassLevel.Hero -> 6.dp; GlassLevel.Card -> 4.dp; GlassLevel.Bar -> 4.dp; else -> 0.dp }
     return this
         .debugBounds("glass-card", BuildConfig.DEBUG)
@@ -78,13 +78,13 @@ fun Modifier.frostBackdrop(
 
 /** V3 Inset / selected surface. Selection is white 55% + a precise coral 1.5dp rim. */
 @Composable
-fun Modifier.glassSmall(shape: Shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), selected: Boolean = false): Modifier =
+fun Modifier.glassSmall(shape: Shape = GlassPalette.PillShape, selected: Boolean = false): Modifier =
     frostBackdrop(shape, frostLevel = FrostLevel.Control)
         .then(if (selected) Modifier.glassSelected(shape) else Modifier)
 
 fun Modifier.glassSelected(shape: Shape): Modifier =
-    background(Color.White.copy(alpha = .55f), shape)
-        .border(1.5.dp, GlassPalette.Primary, shape)
+    background(GlassPalette.selectedGlassFill(), shape)
+        .border(1.5.dp, GlassPalette.selectedGlassRim(), shape)
 
 /** 固定珊瑚主操作面：不透明渐变、高光与轻染色外光，禁用态由调用方 alpha 处理。 */
 fun Modifier.primaryCoralSurface(shape: Shape): Modifier =
@@ -108,6 +108,17 @@ fun Modifier.fadeBottomEdge(height: Dp = 40.dp): Modifier =
                     startY = (size.height - height.toPx()).coerceAtLeast(0f),
                     endY = size.height,
                 ),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+
+/** Top fade preserves a readable status-bar transition while the list scrolls. */
+fun Modifier.fadeTopEdge(height: Dp = 24.dp): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            drawRect(
+                brush = Brush.verticalGradient(listOf(Color.Transparent, Color.Black), 0f, height.toPx()),
                 blendMode = BlendMode.DstIn,
             )
         }

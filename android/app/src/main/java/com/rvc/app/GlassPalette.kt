@@ -4,9 +4,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -30,6 +30,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 object GlassPalette {
 
     /** 全局紧凑几何基线；Hero 与轮播可单独放大，普通控件不再各自漂移。 */
+    /** One full capsule shape for every interactive control. */
+    val PillShape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(percent = 50)
+
     object Compact {
         const val PageHorizontal = 16
         const val CardPadding = 16
@@ -264,16 +267,16 @@ object GlassPalette {
 
     /** v208：底栏选中矩形的表面 token；几何由全局 Geometry 固定。 */
     fun bottomNavIndicatorSurface(): Color = when (skin) {
-        "clay" -> if (themeMode == "light") Color(0x99F8EEE7) else Color(0x99241712)
-        "frost" -> Aurora().c1.copy(alpha = if (themeMode == "light") .13f else .17f)
-        else -> Aurora().c1.copy(alpha = if (themeMode == "light") .11f else .17f)
+        "clay" -> if (themeMode == "light") glassInsetShade() else Color.White.copy(alpha = .06f)
+        "eng" -> if (themeMode == "light") SurfaceAlt else Color.White.copy(alpha = .08f)
+        else -> if (themeMode == "light") Color.White.copy(alpha = .75f) else Primary.copy(alpha = .18f)
     }
 
     /** 仅颜色随材质变化，三种皮肤都画同一条 1dp 轮廓。 */
     fun bottomNavIndicatorRim(): Color = when (skin) {
-        "clay" -> ClayShadow.copy(alpha = .42f)
-        "frost" -> if (themeMode == "light") FrostLightRim.copy(alpha = .76f) else Color.White.copy(alpha = .13f)
-        else -> LineStrong
+        "clay" -> Color.Transparent
+        "eng" -> LineStrong
+        else -> Primary.copy(alpha = if (themeMode == "light") .30f else .40f)
     }
 
     fun bottomNavSelectedTint(): Color = Primary
@@ -293,18 +296,23 @@ object GlassPalette {
     fun glassInkSecondary(): Color = if (themeMode == "light") Color(0xC74A5068) else Color(0xFFC6CAD6)
 
     /** V3 inset shade avoids hard-coded colors in drawing code. */
+    fun shadowIndigo(): Color = Color(0xFF2B2F6B)
+    fun switchThumb(): Color = if (themeMode == "light") Color.White else Color(0xFFE8E8EE)
+
     fun glassInsetShade(): Color = if (themeMode == "light") Color(0x0F20284A) else Color.White.copy(alpha = .035f)
     fun glassInsetTopShade(): Color = Color(0x1420284A)
 
     /** V3 selected glass is a clean white surface with a coral precision rim. */
-    fun selectedGlassFill(): Color = Color.White.copy(alpha = .55f)
-    fun selectedGlassRim(): Color = Primary
+    fun selectedGlassFill(): Color = if (themeMode == "light") Color.White.copy(alpha = .72f)
+        else Primary.copy(alpha = .18f)
+    fun selectedGlassRim(): Color = if (themeMode == "light") Primary else Primary.copy(alpha = .85f)
+    fun selectedGlassText(): Color = if (themeMode == "light") glassInkPrimary() else Color.White
 
     fun switchTrack(on: Boolean): Color = when {
         // 关闭态必须显式偏浅，不能再让深色拇指/暗轨道反过来像“已开启”。
         !on -> if (themeMode == "light") Color(0xFFD9D9E0) else Color(0xFF3A3D46)
-        skin == "clay" -> lerp(SurfaceAlt, displayAccent(), .56f)
-        else -> lerp(SurfaceAlt, displayAccent(), if (themeMode == "light") .52f else .64f)
+        skin == "clay" -> Primary
+        else -> Primary
     }
 
     /** 深浅主题均可读的滑块拇指；避免深色下纯白大圆点。 */

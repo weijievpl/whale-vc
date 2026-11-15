@@ -171,9 +171,13 @@ fun GlassVmicScreen(
                 ok = halActive)
             InfoRow(
                 "AudioPolicy",
-                snapshot?.policy?.detail ?: "正在读取…",
+                snapshot?.policy?.let { if (it.registered) "已注册" else "未注册" } ?: "正在读取…",
                 ok = snapshot?.policy?.registered,
             )
+            snapshot?.policy?.detail?.takeIf { it.isNotBlank() }?.let { detail ->
+                Text(detail.replace("系统日志", "详情"), fontSize = 12.sp, color = GlassPalette.glassInkSecondary(),
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp))
+            }
             InfoRow("可用采集源", snapshot?.captureSources?.size?.let { "$it 路" } ?: "正在读取…")
             InfoRow("系统注入端点", snapshot?.injectTargets?.size?.let { "$it 路" } ?: "正在读取…")
               InfoRow("已选择覆盖源", "${injectTargets.size} 类", last = true)
@@ -312,15 +316,15 @@ fun GlassVmicScreen(
                     .then(
                         if (selfTestClay) Modifier.shadow(
                             selfTestClayElevation,
-                            RoundedCornerShape(GlassPalette.RBtn.dp),
+                            GlassPalette.PillShape,
                             ambientColor = GlassPalette.ClayShadow.copy(alpha = .44f),
                             spotColor = GlassPalette.ClayShadow,
                         ) else Modifier,
                     )
                     .graphicsLayer { scaleX = selfTestScale; scaleY = selfTestScale }
-                    .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
+                    .clip(GlassPalette.PillShape)
                     .background(selfTestButtonBackground)
-                    .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(GlassPalette.RBtn.dp))
+                    .border(1.dp, GlassPalette.LineStrong, GlassPalette.PillShape)
                     .clickable(interactionSource = selfTestInteraction, indication = null, enabled = !selfTesting) {
                         scope.launch(Dispatchers.Main) {
                             if (!injectRunning) {
@@ -440,7 +444,7 @@ private fun TargetChip(
         label = "target-chip-background-${t.name}",
     )
     val chipTextColor by animateColorAsState(
-        targetValue = if (on) GlassPalette.Ink else GlassPalette.Ink3,
+        targetValue = if (on) GlassPalette.selectedGlassText() else GlassPalette.Ink3,
         animationSpec = if (reduceMotion) snap() else tween(300),
         label = "target-chip-text-${t.name}",
     )
@@ -467,7 +471,8 @@ private fun TargetChip(
                 val next = current.toMutableSet()
                 if (on) next.remove(t) else next.add(t)
                 vm.setInjectTargets(next)
-            },
+            }
+            .debugBounds("inject-chip-${t.name}", BuildConfig.DEBUG),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -476,15 +481,15 @@ private fun TargetChip(
                 .then(
                     if (clay) Modifier.shadow(
                         clayElevation,
-                        RoundedCornerShape(GlassPalette.RBtn.dp),
+                        GlassPalette.PillShape,
                         ambientColor = GlassPalette.ClayShadow.copy(alpha = .34f),
                         spotColor = GlassPalette.ClayShadow.copy(alpha = .50f),
                     ) else Modifier,
                 )
-                .clip(RoundedCornerShape(GlassPalette.RBtn.dp))
+                .clip(GlassPalette.PillShape)
                 // 原型 .tg button.on：主题色只轻铺底，同时保留轮廓与左侧短标记。
-                .then(if (on && GlassPalette.skin == "frost") Modifier.glassSelected(RoundedCornerShape(GlassPalette.RBtn.dp)) else Modifier)
-                .border(1.dp, chipBorder, RoundedCornerShape(GlassPalette.RBtn.dp))
+                .then(if (on && GlassPalette.skin == "frost") Modifier.glassSelected(GlassPalette.PillShape) else Modifier)
+                .border(1.dp, chipBorder, GlassPalette.PillShape)
                 .background(chipBackground)
                 .padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,

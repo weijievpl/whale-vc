@@ -97,16 +97,11 @@ private enum class GlassTab(val label: String, val icon: ImageVector) {
  */
 internal object GlassBottomNavGeometry {
     val BarHeight: Dp = 64.dp
-    val HorizontalInset: Dp = 12.dp
-    val BottomOffset: Dp = (-10).dp
-    val IndicatorWidth: Dp = 60.dp
-    // 图标22 + 间距4 + 标签约13 = 39dp；选中框必须是完整背景而非只框住
-    // 图标。56dp / top5 保留上下对称缓冲，且所有 tab 走同一定位公式。
-    val IndicatorHeight: Dp = 54.dp
-    val IndicatorTop: Dp = 5.dp
-    val IndicatorRadius: Dp = 16.dp
-    val ContainerRadius: Dp = 20.dp
-    val IconSize: Dp = 22.dp
+    val HorizontalInset: Dp = 20.dp
+    // Each selected surface is its actual slot width minus symmetric 4dp gutters.
+    val IndicatorHeight: Dp = 52.dp
+    val IndicatorTop: Dp = 6.dp
+    val IconSize: Dp = 24.dp
     val ItemTop: Dp = 7.dp
     val IconLabelGap: Dp = 4.dp
     val LabelSize = 11.sp
@@ -266,6 +261,7 @@ fun GlassAppShell(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(bottom = GlassBottomNavGeometry.BarHeight + safeBottom + 8.dp)
+                .fadeTopEdge(24.dp)
                 .fadeBottomEdge(40.dp),
         ) { index ->
             // AnimatedContent 已经完整复刻网页 .page 的 250ms fade + 500ms 位移。
@@ -378,10 +374,10 @@ private fun GlassBottomTabs(
                 .height(nav.IndicatorHeight)
                 .align(Alignment.TopStart)
                 .offset(x = indicatorX, y = nav.IndicatorTop)
-                .clip(RoundedCornerShape(nav.IndicatorRadius))
+                .clip(GlassPalette.PillShape)
                 .background(indicatorColor)
-                // 一致的矩形轮廓，只允许材质 token 改变轻边线颜色。
-                .border(1.dp, GlassPalette.bottomNavIndicatorRim(), RoundedCornerShape(nav.IndicatorRadius)),
+                .border(1.dp, GlassPalette.bottomNavIndicatorRim(), GlassPalette.PillShape)
+                .debugBounds("nav-indicator", BuildConfig.DEBUG),
         )
         Row(modifier = Modifier.fillMaxSize()) {
             tabs.forEachIndexed { index, tab ->

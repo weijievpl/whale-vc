@@ -233,7 +233,8 @@ fun GlassSwitch(
                 stateDescription = if (on) "已开启" else "已关闭"
             }
                         // .clickable(enabled = enabled) 的禁用语义必须保留；interactionSource 只用于按压动画。
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled) { onChange(!on) },
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled) { onChange(!on) }
+              .debugBounds("switch", BuildConfig.DEBUG),
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -270,7 +271,7 @@ fun GlassSwitch(
                     // 网页 clay `.sw::after` 的关闭态为 s1，而开启态明确提亮为
                     // 白色：这是哑光开关“从内凹轨道抬起”的关键对比。此前两个
                     // 状态都用 Surface，导致开启时缺少原型的精致高光层次。
-                    .background(Color.White.copy(alpha = if (enabled) 1f else .45f)),
+                    .background(GlassPalette.switchThumb().copy(alpha = if (enabled) 1f else .45f)),
             )
         }
     }

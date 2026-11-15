@@ -224,7 +224,7 @@ fun Modifier.glassMaterialCard(
  */
 @Composable
 fun Modifier.glassTabsMaterial(): Modifier {
-    val shape = RoundedCornerShape(GlassBottomNavGeometry.ContainerRadius)
+    val shape = GlassPalette.PillShape
     return when (GlassPalette.skin) {
         "frost" -> Modifier.frostBackdrop(shape, frostLevel = FrostLevel.Bar)
         "clay" -> shadow(8.dp, shape, ambientColor = GlassPalette.ClayShadow.copy(alpha = .55f), spotColor = GlassPalette.ClayShadow)
@@ -296,7 +296,7 @@ fun StatusDot(ok: Boolean, modifier: Modifier = Modifier) {
 fun GlassChip(text: String, ok: Boolean = false) {
     val frost = GlassPalette.skin == "frost"
     val clay = GlassPalette.skin == "clay"
-    val shape = RoundedCornerShape(99.dp)
+    val shape = GlassPalette.PillShape
     Row(
         modifier = Modifier
             // 网页 chip 不是只有半透明底色：frost 同时有内高光与一枚很轻
@@ -426,10 +426,10 @@ fun WaveCanvas(
         // 覆盖渐变近似，避免真实波形在 0/100% 边缘显得生硬。
         drawRect(
             brush = Brush.horizontalGradient(
-                0f to GlassPalette.Bg.copy(alpha = .92f),
+                0f to Color.Transparent,
                 .13f to Color.Transparent,
                 .87f to Color.Transparent,
-                1f to GlassPalette.Bg.copy(alpha = .92f),
+                1f to Color.Transparent,
             ),
         )
     }
@@ -454,25 +454,16 @@ fun LevelBar(level: Float, accent: Boolean) {
     Box(
         modifier = Modifier
             // 原型 `.bar` 是 4px；此前 6dp 会把总线双电平区撑高、显得笨重。
-            .height(4.dp)
+            .height(8.dp)
             .fillMaxSize()
-            .clip(RoundedCornerShape(3.dp))
-            .background(
-                Brush.horizontalGradient(
-                    colorStops = arrayOf(
-                        0f to GlassPalette.Ok,
-                        .60f to GlassPalette.Ok,
-                        .85f to GlassPalette.Warn,
-                        1f to GlassPalette.Danger,
-                    ),
-                ),
-            ),
+            .clip(GlassPalette.PillShape)
+            .background(GlassPalette.LineStrong),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize(coverFraction)
                 .align(Alignment.CenterEnd)
-                .background(GlassPalette.SurfaceAlt),
+                .background(Brush.horizontalGradient(listOf(GlassPalette.Primary.copy(alpha = .72f), GlassPalette.Primary))),
         )
     }
 }
