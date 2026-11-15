@@ -5,6 +5,22 @@ plugins {
     id("com.chaquo.python")
 }
 
+/** Build metadata shown in Settings so screenshots can be tied to the exact APK source. */
+fun gitBuildMetadata(): String = try {
+    val repo = rootProject.projectDir.parentFile
+    val revision = ProcessBuilder("git", "rev-parse", "--short=8", "HEAD")
+        .directory(repo).redirectErrorStream(true).start()
+        .inputStream.bufferedReader().readText().trim()
+    val dirty = ProcessBuilder("git", "status", "--porcelain")
+        .directory(repo).redirectErrorStream(true).start()
+        .inputStream.bufferedReader().readText().isNotBlank()
+    if (revision.isBlank()) "unknown" else revision + if (dirty) "+dirty" else ""
+} catch (_: Exception) {
+    "unknown"
+}
+
+val gitBuildMetadata = gitBuildMetadata()
+
 android {
     namespace = "com.rvc.app"
     compileSdk = 37
@@ -17,6 +33,7 @@ android {
         targetSdk = 35
         versionCode = 221
         versionName = "0.4.180a"
+        buildConfigField("String", "GIT_BUILD_METADATA", "\"$gitBuildMetadata\"")
 
         ndk {
             abiFilters += listOf("arm64-v8a")
