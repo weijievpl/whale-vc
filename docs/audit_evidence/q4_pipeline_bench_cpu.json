@@ -1,0 +1,145 @@
+{
+ "device": "PRoot on SM8750 (aarch64), CPUExecutionProvider only",
+ "ort": "1.30.0",
+ "numpy": "2.5.4",
+ "block_sec": 0.64,
+ "blk16": 10240,
+ "hop16": 8640,
+ "hubert_create_ms": 1377.76,
+ "hubert_providers": [
+  "CPUExecutionProvider"
+ ],
+ "hubert_inputs": [
+  [
+   "source",
+   [
+    1,
+    1,
+    "time"
+   ],
+   "tensor(float)"
+  ]
+ ],
+ "hubert_outputs": [
+  [
+   "embed",
+   [
+    "Addembed_dim_0",
+    "time",
+    768
+   ],
+   "tensor(float)"
+  ]
+ ],
+ "rmvpe_create_ms": 417.63,
+ "rmvpe_providers": [
+  "CPUExecutionProvider"
+ ],
+ "rmvpe_inputs": [
+  [
+   "input",
+   [
+    1,
+    128,
+    "time"
+   ],
+   "tensor(float)"
+  ]
+ ],
+ "rmvpe_outputs": [
+  [
+   "output",
+   [
+    "Sigmoidoutput_dim_0",
+    "Sigmoidoutput_dim_1",
+    360
+   ],
+   "tensor(float)"
+  ]
+ ],
+ "hutao_create_ms": 133.27,
+ "hutao_providers": [
+  "CPUExecutionProvider"
+ ],
+ "hutao_inputs": [
+  [
+   "phone",
+   [
+    1,
+    64,
+    768
+   ],
+   "tensor(float)"
+  ],
+  [
+   "phone_lengths",
+   [
+    1
+   ],
+   "tensor(int64)"
+  ],
+  [
+   "pitch",
+   [
+    1,
+    64
+   ],
+   "tensor(int64)"
+  ],
+  [
+   "nsff0",
+   [
+    1,
+    64
+   ],
+   "tensor(float)"
+  ],
+  [
+   "sid",
+   [
+    1
+   ],
+   "tensor(int64)"
+  ]
+ ],
+ "hutao_outputs": [
+  [
+   "audio",
+   [
+    25600
+   ],
+   "tensor(float)"
+  ],
+  [
+   "sr",
+   [
+    1
+   ],
+   "tensor(int32)"
+  ]
+ ],
+ "hubert": {
+  "n": 15,
+  "p50_ms": 105.65,
+  "p95_ms": 112.42,
+  "max_ms": 112.75,
+  "min_ms": 99.47
+ },
+ "rmvpe": {
+  "n": 15,
+  "p50_ms": 219.56,
+  "p95_ms": 231.08,
+  "max_ms": 231.53,
+  "min_ms": 198.77
+ },
+ "hutao": {
+  "n": 15,
+  "p50_ms": 638.78,
+  "p95_ms": 670.61,
+  "max_ms": 677.92,
+  "min_ms": 497.52
+ },
+ "total_p50_ms": 963.99,
+ "rtf_p50": 1.506,
+ "budget_ms": 640.0
+}

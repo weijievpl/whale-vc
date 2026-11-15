@@ -1,0 +1,7 @@
+onnx True
+onnxruntime True
+numpy True
+scipy True
+librosa True
+resemblyzer False
+soundfile True

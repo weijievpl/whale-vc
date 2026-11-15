@@ -1,0 +1,18 @@
+== app files ==
+ls: cannot access '/data/data/com.rvc.app/files': No such file or directory
+== rvc_status.json ==
+cat: /data/data/com.rvc.app/files/rvc_status.json: No such file or directory
+== rvc_selftest.txt ==
+cat: /data/data/com.rvc.app/files/rvc_selftest.txt: No such file or directory
+== presets ==
+ls: cannot access '/data/data/com.rvc.app/files/presets': No such file or directory
+-- /data/data/com.rvc.app/files/presets/*
+cat: '/data/data/com.rvc.app/files/presets/*': No such file or directory
+== roles ==
+ls: cannot access '/data/data/com.rvc.app/files/roles': No such file or directory
+== py log timings (last 60 lines) ==
+tail: cannot open '/data/data/com.rvc.app/files/rvc_py.log' for reading: No such file or directory
+== py log: timing fields ==
+grep: /data/data/com.rvc.app/files/rvc_py.log: No such file or directory
+== debug log tail 40 ==
+tail: cannot open '/data/data/com.rvc.app/files/rvc_debug.log' for reading: No such file or directory

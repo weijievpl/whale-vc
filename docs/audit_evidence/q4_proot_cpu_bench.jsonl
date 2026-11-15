@@ -1,0 +1,14 @@
+Error in cpuinfo: failed to parse the list of possible processors in /sys/devices/system/cpu/possible
+Error in cpuinfo: failed to parse the list of present processors in /sys/devices/system/cpu/present
+Error in cpuinfo: failed to parse both lists of possible and present processors
+onnxruntime cpuid_info warning: Failed to initialize PyTorch cpuinfo library. May cause CPU EP performance degradation due to undetected CPU features.
+onnxruntime cpuid_info warning: Unknown CPU vendor. cpuinfo_vendor value: 0
+Error in cpuinfo: failed to parse the list of possible processors in /sys/devices/system/cpu/possible
+Error in cpuinfo: failed to parse the list of present processors in /sys/devices/system/cpu/present
+Error in cpuinfo: failed to parse both lists of possible and present processors
+onnxruntime warning: cpuinfo_initialize failed. May cause CPU EP performance degradation due to undetected CPU features.
+[0;93m2026-11-15 22:08:12.232184801 [W:onnxruntime:Default, telemetry.cc:800 operator()] Failed to persist telemetry device ID; using an in-memory identifier[m
+[0;93m2026-11-15 22:08:18.723567611 [W:onnxruntime:, graph.cc:5607 CleanUnusedInitializersAndNodeArgs] Removing initializer 'proj.bias'. It is not used by any node and should be removed from the model.[m
+{"model": "hutao.onnx", "provider": ["CPUExecutionProvider"], "create_ms": 360.3191140573472, "n": 8, "runs_ms": [643.9135929686017, 659.777030989062, 658.6954680387862, 654.6971869538538, 651.3453119550832, 632.7715620282106, 635.7506769709289, 656.069896009285], "p50_ms": 653.0212494544685, "p95_ms": 659.777030989062, "max_ms": 659.777030989062, "outputs": [[25600], [1]]}
+{"model": "hubert768v2.onnx", "provider": ["CPUExecutionProvider"], "create_ms": 649.9295309768058, "n": 8, "runs_ms": [248.32546897232533, 199.57593700382859, 165.4082810273394, 97.25395799614489, 97.07213600631803, 98.71937503339723, 96.61125001730397, 97.56093705072999], "p50_ms": 98.14015604206361, "p95_ms": 248.32546897232533, "max_ms": 248.32546897232533, "outputs": [[1, 32, 768]]}
+{"model": "rmvpe.onnx", "provider": ["CPUExecutionProvider"], "create_ms": 173.96114498842508, "n": 8, "runs_ms": [213.30291603226215, 207.91432302212343, 209.94359400356188, 204.64416698087007, 211.0890619806014, 209.13276099599898, 207.53885403973982, 209.21151101356372], "p50_ms": 209.17213600478135, "p95_ms": 213.30291603226215, "max_ms": 213.30291603226215, "outputs": [[1, 256, 360]]}

@@ -1,0 +1,254 @@
+== Q3 streaming constants (source) ==
+grep: android/app/src/main/python/{onnx_role.py,rvc_stream.py}: No such file or directory
+
+== Q3 latency measurement existence ==
+grep: android/app/src/main/java/com/rvc/app/{RvcViewModel.kt,GlassSettingsScreen.kt,RvcCore.kt}: No such file or directory
+android/app/src/main/python/gsv_ort.py:142:    def get_inputs(self):
+android/app/src/main/python/gsv_ort.py:146:    def get_outputs(self):
+android/app/src/main/python/rvc_api.py:125:    t_init = time.perf_counter()
+android/app/src/main/python/rvc_api.py:128:        out_tag, time.perf_counter() - t_init,
+
+== Q4 thread config ==
+
+== Q2 provider selection branch ==
+    _span = _CEIL - _KNEE
+    a2 = np.where(a > _KNEE, _KNEE + _span * np.tanh((a - _KNEE) / _span), a)
+    y = (np.sign(y) * a2).astype(np.float32)
+    return y
+
+
+class OnnxRole:
+    """hubert/rmvpe 走 gsv(HTP)，gen 走 ORT(CPU)。"""
+
+    def __init__(self, model_dir, native_lib_dir, use_qnn=True,
+                 threads=4, pitch=0.0, rms_mix=0.75, verbose=False,
+                 files_dir=None, soc=None, index_rate=0.2):
+        self.model_dir = model_dir
+        self.pitch = float(pitch)
+        self.rms_mix = float(rms_mix)
+        self.verbose = verbose
+        # 音色索引强度（0 = 关闭）。
+        # 实测扫描（动态 ContentVec 整段口径，5s 样本，内容是 gamma/EQ 开）：
+        #   rate 0    0.8507
+        #   rate 0.20 0.8870  ← 最优
+        #   rate 0.35 0.8854
+        #   rate 0.50 0.8829
+        #   rate 0.75 0.8x    ← P9 官方默认值在本机 4 万帧子集索引上过冲
+        # 原因：P9 官方索引是 17.3 万帧全覆盖，我们抽样 4 万帧（23% 密度），
+        # 强混合会把特征拉向过稀的邻居，反而掉保真度。等换满血索引后再上调。
+        self.index_rate = float(index_rate)
+        self.p_index = files_dir or model_dir
+        self.basis = _mel_basis()
+        self.t_hub = self.t_f0 = self.t_gen = 0.0
+        # 【v0.3.4】gen 段细分为 CPU 侧 SineGen 与 HTP 侧 fromhar（累计值）
+        self.t_sgen = 0.0
+        self.t_fromhar = 0.0
+        # 跨块 f0 历史（供 uv_interp 用）：保留上一块最后 2*T 帧，
+        # 保证跨块静音段能被完整插值，而不是两块各自插成不同常数。
+        self._f0_hist = np.zeros(0, np.float32)
+        # 上一块最后一个有效（有声）f0，用于块首静音的插值锚点
+        self._f0_anchor = 0.0
+        self.n_blk = 0
+        self.mode = 'unknown'
+
+        soc = soc or os.environ.get('RVC_SOC', 'sm8750')
+        files_dir = files_dir or model_dir
+        self.files_dir = files_dir        # _f0 里切 rmvpe graph 需要
+
+        so = os.path.join(native_lib_dir, "libonnxruntime.so")
+        if not os.path.isfile(so):
+            raise RuntimeError("缺 libonnxruntime.so: %s" % so)
+        self.o = _Ort(so)
+
+        # ---- gen：优先 HTP fromhar，回落 ORT ----
+        # 实测（本机）：hutao.onnx 走 ORT-CPU 每窗 748ms，0.64s 块要 2 个窗
+        # → 约 1.5s，而块预算只有 640ms，每块必丢帧，输出是残留拼接，
+        # 表现就是「只有轻微变声、听不出是模型产物」。
+        # B 系列实测 hutao 在 HTP 上只要 19~22ms（快 34 倍）。
+        #
+        # HTP 路径的硬约束：Sin 算子在 HTP 上是错的（cos 0.397），
+        # 纯多项式或相位折叠都修不好，唯一可靠解是把 sin_gen 拆到 CPU：
+        #   nsff0 + noise_breath --(sgen_cpu.onnx, ORT ~几ms)--> har_pre
+        #   phone/phone_lengths/pitch/sid/noise_z + har_pre --(fromhar ctx, HTP)--> audio
+        # 拆分重拼 vs 原模型：max|D| = 0（逐位相同），cos 0.9997。
+        self._cv_path = None
+        self._cv_graph = 'contentvec_20480'
+        self._gen_ctx_path = None
+        self.s_gen = None            # HTP 模式下不用
+        self.s_sgen = None           # CPU 侧 SineGen
+        self.gen_htp = False
+        self.gen_ctx = None
+
+        gen_ctx_path = os.path.join(files_dir, 'models', 'hutao_fromhar_fp32_ctx.bin')
+        gen_sgen_path = os.path.join(files_dir, 'models', 'hutao_sgen_cpu.onnx')
+        t0 = time.time()
+        if use_qnn and os.path.isfile(gen_ctx_path) and os.path.isfile(gen_sgen_path):
+            try:
+                import rvc_api
+                # 【v16.1 修】原来这里读 self.gsv，但它在这一行之后才被初始化，
+                # 必然拿到 None → 每次都另建一个 gsv 实例（多占 ~200MB 且可能
+                # 与后续 hubert/rmvpe 的 gsv 冲突）。改为：谁先建谁持有，后面复用。
+                gs = getattr(self, 'gsv', None)
+                if gs is None:
+                    gs = rvc_api.init(native_lib_dir, files_dir, os.getuid(),
+                                      False, role_dir=None, dsp_soc=soc)
+                    self.gsv = gs
+                    self._gsv_owned_gen = gs
+                else:
+                    self._gsv_owned_gen = None
+                gs.init(gen_ctx_path, 'hutao_fromhar')
+                self.gen_ctx = gs
+                self._gen_ctx_path = gen_ctx_path
+                self.gen_htp = True
+                self.s_sgen = self.o.session(gen_sgen_path, threads)
+                print("[onnxrole] gen = HTP(fromhar) + ORT(sgen)", flush=True)
+            except Exception as e:
+                self.gen_htp = False
+                self.gen_ctx = None
+                self.s_sgen = None
+                # 【v0.2.0】失败原因必须带完整 traceback 落盘，否则真机只能看到
+                # 「mode=HTP(hub+f0)+ORT(gen)」而不知道 fromhar 为何没起来，
+                # 白白浪费几轮排查。
+                import traceback as _tb
+                msg = ("[onnxrole] fromhar HTP 失败，回落 ORT: %s: %s\n%s"
+                       % (type(e).__name__, e, _tb.format_exc()))
+                print(msg, flush=True)
+                try:
+                    _logln(msg)
+                except Exception:
+                    pass
+
+        if not self.gen_htp:
+            gen = os.path.join(model_dir, "hutao.onnx")
+            if not os.path.isfile(gen):
+                raise RuntimeError("缺 hutao.onnx: %s" % gen)
+            self.s_gen = self.o.session(gen, threads)
+        self.init_s = time.time() - t0
+
+        # ---- hubert / rmvpe: gsv 共享件（HTP）----
+        # 【v16.1 修】如果 gen 块已经建好并复用了 gsv，这里必须保留它，
+        # 否则 self.gsv=None 会把 gen 用的实例清掉（原 bug：gen 永远回落 ORT）。
+        _keep_gs = self.gsv if self.gen_htp else None
+        self.gsv = _keep_gs
+        self.use_htp = False
+        if use_qnn:
+            hub = os.path.join(files_dir, 'models', 'hubert_mix_def_t4800.bin')
+            rmv = os.path.join(files_dir, 'models', 'rmvpe_fp32_64.bin.bin')
+            if os.path.isfile(hub) and os.path.isfile(rmv):
+                try:
+                    import rvc_api
+                    t0 = time.time()
+                    if self.gsv is None:
+                        self.gsv = rvc_api.init(native_lib_dir, files_dir, os.getuid(),
+                                                False, role_dir=None, dsp_soc=soc)
+                    self.gsv.init(hub, 'hubert_mix_def_t4800')
+                    self.hub_n_in = self.gsv.n_in
+                    self.gsv.init(rmv, 'rmvpe_fp32_64')
+                    self.f0_n_in = self.gsv.n_in
+                    self.use_htp = True
+                    self.init_s += time.time() - t0
+                    self.mode = ('HTP(hub+f0+gen) + ORT(sgen)' if self.gen_htp
+                                 else 'HTP(hub+f0) + ORT(gen)')
+                except Exception as e:
+                    if verbose:
+                        print("[onnxrole] gsv HTP 失败，回落 ORT: %s" % e, flush=True)
+                    self.gsv = None
+                    self.use_htp = False
+
+        # 【v0.1.7】把最终执行路径落盘，真机可直接核对 gen 到底走没走 HTP。
+        # 历史教训：mode 字符串只在内存里，用户截图看不出 gen 的真实路径，
+        # 导致「gen 497ms 是 ORT」这个事实被误读成「音质问题」好几天。
+        _diag = ("[onnxrole] 执行路径 = %s | gen_htp=%s | use_htp=%s | "
+                 "fromhar_ctx=%s | 文件存在=%s"
+                 % (getattr(self, 'mode', '?'), self.gen_htp, self.use_htp,
+                    os.path.basename(gen_ctx_path) if gen_ctx_path else '-',
+                    os.path.isfile(gen_ctx_path)))
+        print(_diag, flush=True)
+        try:
+            _logln(_diag)
+        except Exception:
+            pass
+
+        # ---- 回退：ORT 跑 hubert/rmvpe ----
+        if not self.use_htp:
+            self.s_hub = self.o.session(os.path.join(model_dir, "hubert768v2.onnx"), threads)
+            self.s_f0 = self.o.session(os.path.join(model_dir, "rmvpe.onnx"), threads)
+            self.mode = 'ORT(CPU) 全部'
+
+        # ---- 特征提取器（音质命门）----
+        # hubert768v2.onnx 输出与 ContentVec 特征空间余弦仅 0.0169（实测），
+        # 用它喂生成模型必然含糊不清。ContentVec 与 P4 参考谱重心/平坦度几乎一致
+        # （2971/0.0087 vs 2908/0.0086）。优先用 ContentVec，缺失才回落。
+        self.s_hub = self.s_hub if not self.use_htp else None
+        self.s_cv = None
+        self.use_cv = False
+        self.cv_htp = False
+        self._cv_hist = None          # v9 回看式上下文：上一块音频
+        self.cv_path = _find_contentvec(files_dir) or _find_contentvec(model_dir)
+        # ---- ContentVec 优先走 HTP 20480（v9 回看的算力宅园）----
+        # 实测：10240 HTP 41ms / 20480 HTP 73ms / CPU ORT 20480 ~600ms
+        # v9 回看需要 20480 输入；用 20480 ctx 才能让 HTP 分支直接启用回看，
+        # 释放的 ~530ms 空白给未来扩展。ctx 真机验证 cos 0.99766 / 23.3dB。
+        self.cv20480 = False
+        if self.use_htp and self.gsv is not None:
+            cv20480 = os.path.join(files_dir, 'models', 'contentvec_20480_ctx.bin')
+            cv10240 = os.path.join(files_dir, 'models', 'contentvec_10240.bin')
+            if os.path.isfile(cv20480):
+                try:
+                    self.gsv.init(cv20480, 'contentvec_20480')
+                    self._cv_path = cv20480
+                    self._cv_graph = 'contentvec_20480'
+                    self.cv_n_in = self.gsv.n_in          # 20480
+                    self.use_cv = True
+                    self.cv_htp = True
+                    self.cv20480 = True
+                    self.mode += ' + ContentVec(HTP-20480,v9)'
+                    if verbose:
+                        print("[onnxrole] ContentVec HTP 20480 ctx 已挂载（v9 回看 ready）", flush=True)
+                except Exception as e:
+                    self.cv_htp = False
+                    self.cv20480 = False
+                    if verbose:
+                        print("[onnxrole] 20480 ctx 失败(%s)，试 10240" % e, flush=True)
+            if not self.cv_htp and os.path.isfile(cv10240):
+                try:
+                    self.gsv.init(cv10240, 'contentvec_10240')
+                    self._cv_path = cv10240
+                    self._cv_graph = 'contentvec_10240'
+                    self.cv_n_in = self.gsv.n_in
+                    self.use_cv = True
+                    self.cv_htp = True
+                    self.mode += ' + ContentVec(HTP)'
+                    if verbose:
+                        print("[onnxrole] ContentVec HTP 10240 ctx 已挂载", flush=True)
+                except Exception as e:
+                    self.cv_htp = False
+                    if verbose:
+                        print("[onnxrole] ContentVec HTP 失败,回落 ORT: %s" % e, flush=True)
+        if self.use_cv and not self.cv_htp:
+            try:
+                self.s_cv = self.o.session(self.cv_path, threads)
+                self.use_cv = True
+                self.mode += ' + ContentVec'
+                if verbose:
+                    print("[onnxrole] ContentVec: %s" % self.cv_path, flush=True)
+            except Exception as e:
+                self.s_cv = None
+                if verbose:
+                    print("[onnxrole] ContentVec 加载失败: %s" % e, flush=True)
+        else:
+            if verbose:
+                print("[onnxrole] 警告: 未找到 ContentVec，hubert 特征空间不对，音质会含糊",
+                      flush=True)
+
+        if verbose:
+            print("[onnxrole] init %.2fs mode=%s" % (self.init_s, self.mode), flush=True)
+
+    # ---- 资源生命周期（P1-B1 新增）----
+    def _all_sessions(self):
+        """本对象可能持有的全部 ORT Session 槽位（属性名固定，避免漏项）。
+
+        为什么用固定列表而不是 dir()：只要有人新加一个 s_ 字段却忘了登记，
+        close() 就会漏释放。这里显式列出，配合 gate.py 的不变量做双向校验。
+        """
+        return ('s_sgen', 's_gen', 's_hub', 's_f0', 's_cv')

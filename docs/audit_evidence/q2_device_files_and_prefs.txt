@@ -1,0 +1,11 @@
+== filesDir ==
+ls: cannot access '/data/user/0/com.rvc.app/files': No such file or directory
+== files/models ==
+ls: cannot access '/data/user/0/com.rvc.app/files/models': No such file or directory
+== periphery ==
+== roles ==
+ls: cannot access '/data/user/0/com.rvc.app/files/roles': No such file or directory
+== prefs ==
+cat: /data/user/0/com.rvc.app/shared_prefs/rvc_prefs.xml: No such file or directory
+== py log tail ==
+tail: cannot open '/data/user/0/com.rvc.app/files/rvc_py.log' for reading: No such file or directory

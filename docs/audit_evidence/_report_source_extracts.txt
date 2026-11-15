@@ -1,0 +1,215 @@
+===== docs/audit_evidence/q1_{tree,language_stats,native_inventory,apk_top20,build_chain}.txt
+===== docs/audit_evidence/q2_{index_and_parameters,runtime_models,onnx_role_core}.txt
+===== docs/audit_evidence/q6_audio_io_and_injection.txt
+## audio I/O source blocks
+                            idx = indexRate,
+                            prot = protect,
+                            block = 64,
+                            nb = 12,
+                            roleDir = roleDir,
+                        )
+                        true
+                    }
+                    if (created == null) {
+                        onStatus("启动已取消（会话已被取代）")
+                        return@Thread
+                    }
+                }
+
+                val inMin = AudioRecord.getMinBufferSize(
+                    INPUT_RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_FLOAT,
+                ).coerceAtLeast(INPUT_BLOCK * 4)
+                rec = AudioRecord.Builder()
+                    .setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setSampleRate(INPUT_RATE)
+                            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                            .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                            .build(),
+                    )
+                    .setBufferSizeInBytes(maxOf(inMin * 2, INPUT_BLOCK * 8))
+                    .build()
+                check(rec.state == AudioRecord.STATE_INITIALIZED) { "AudioRecord 初始化失败" }
+
+                val outMin = AudioTrack.getMinBufferSize(
+                    OUTPUT_RATE,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_FLOAT,
+                ).coerceAtLeast(OUTPUT_RATE / 10 * 4)
+                track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build(),
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setSampleRate(OUTPUT_RATE)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                            .build(),
+                    )
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .setBufferSizeInBytes(maxOf(outMin * 2, OUTPUT_RATE / 5 * 4))
+                    .build()
+                check(track.state == AudioTrack.STATE_INITIALIZED) { "AudioTrack 初始化失败" }
+
+                // 【P0-03】只在自己仍是 owner 时才发布资源引用。
+                // 否则旧 worker 迟到走到这里，会把**新会话**正在用的 recorder/player
+                // 覆盖成自己的，导致 stop() 停错对象、新会话被静音。
+                synchronized(stateLock) {
+                    val h = holders.getOrPut(sid) { Holder() }
+                    h.rec = rec
+                    h.track = track
+                    if (PreviewSession.isOwner(sid)) {
+                        recorder = rec
+                        player = track
+                    }
+                }
+                val input = FloatArray(INPUT_BLOCK)
+                var gainProbe = 0
+                // 【v0.3.7】贴顶统计累加器 + 诊断打点计数（见 ①read 处）
+                var clipAccum = 0L
+                var clipTotal = 0L
+                var dbgCount = 0
+                // 机架自动体检状态（本会话内有效）
+                var rackBadCount = 0
+                var rackBypassed = false
+                // 轻量降噪（RNNoise）：可选，麦克风先降噪再进机架/RVC
+                val useRNNoise = core.rnNoiseEnabled()
+                var rnn: RNNoiseDenoiser? = null
+                if (useRNNoise && RNNoiseDenoiser.load()) {
+                    val d = RNNoiseDenoiser()
+                    if (d.create()) {
+                        rnn = d
+                        rnnRef = java.lang.ref.WeakReference(d)
+                        onStatus("RNNoise 轻降噪已启用")
+                    } else {
+                        onStatus("RNNoise 引擎创建失败，本次不启用")
+                    }
+                }
+                val rnnOut = FloatArray(INPUT_BLOCK + 480)
+                // 效果机架（Echidna DSP）：开启时建引擎，麦克风先过机架再进 RVC
+                val rackJson = core.rackJsonSafe()
+                var rack: EchidnaRack? = null
+                if (rackJson != null && EchidnaRack.load()) {
+                    if (EchidnaRack.ensureEngine(INPUT_RATE, 1, rackJson)) {
+                        rack = EchidnaRack
+                        onStatus("效果机架已启用（门/EQ/压缩）")
+                    } else {
+                        onStatus("机架引擎创建失败，本次不启用机架")
+                    }
+                }
+                val rackOut = FloatArray(INPUT_BLOCK)
+                rec.startRecording()
+
+                // ============ 【v0.3.7 关键修复：禁用系统音频后处理 ============】
+                // 用户症状："咿咿呀呀 / 机械声 / 说话大了才听得见"
+                //
+                // 根因之一（真机日志实测）：
+                //   [gain] 收到 x48 rms=0.38758 pk=0.90000
+                //   rms/pk = 0.43 —— 正常语音应该是 0.10~0.15。
+                //   这个比值说明信号大部分时间**贴着天花板**，已经接近方波。
+                //
+                // 为什么会这样：VOICE_RECOGNITION 这个 AudioSource 在多数机型上
+                // 会强制启用系统级 AGC（自动增益）+ NS（降噪）+ AEC（回声消除）。
+                // 系统 AGC 为了"让远端听清"，会把小声段猛推到接近满幅，
+                // 结果就是：安静处被放大成噪声、说话处被压成方波。
+                // 后面接 RVC 时，模型拿到的是**已经不是自然语音**的信号，
+                // 只能自己脑补 → 用户听到的就是"我说话他说别的"。
+===== docs/audit_evidence/q8_models_persistence_catalog.txt
+## role/model persistence
+android/app/src/main/java/com/rvc/app/RoleManager.kt:4:import android.content.SharedPreferences
+android/app/src/main/java/com/rvc/app/RoleManager.kt:11:import java.util.zip.ZipInputStream
+android/app/src/main/java/com/rvc/app/RoleManager.kt:13:/** 角色信息(从 filesDir/roles/<model_id>/manifest.json 读)。 */
+android/app/src/main/java/com/rvc/app/RoleManager.kt:20: *   filesDir/roles/<model_id>/  —— 角色包解压根目录(含 manifest.json)
+android/app/src/main/java/com/rvc/app/RoleManager.kt:23: * 导入流程:SAF 选 zip → 读 manifest → 逐文件 SHA256 校验 → 解压。
+android/app/src/main/java/com/rvc/app/RoleManager.kt:61:            val s = p.inputStream.bufferedReader().readText().trim().lowercase()
+android/app/src/main/java/com/rvc/app/RoleManager.kt:67:                val s2 = p2.inputStream.bufferedReader().readText().trim().lowercase()
+android/app/src/main/java/com/rvc/app/RoleManager.kt:89:    /** 共享件最小集合(shared.zip manifest 里应包含这些)。 */
+android/app/src/main/java/com/rvc/app/RoleManager.kt:102:    /** 当前 App 能接受的最低共享件版本(manifest.version)。低于它禁止预载/推理。 */
+android/app/src/main/java/com/rvc/app/RoleManager.kt:105:    /** 已装共享件的 manifest 存档名(解压时从 shared.zip 里单独存出来)。 */
+android/app/src/main/java/com/rvc/app/RoleManager.kt:106:    const val SHARED_MANIFEST = "shared_manifest.json"
+android/app/src/main/java/com/rvc/app/RoleManager.kt:115:            Log.w(TAG, "bad shared manifest", e)
+android/app/src/main/java/com/rvc/app/RoleManager.kt:125:        // ① 角色包（filesDir/roles/<id>/manifest.json）
+android/app/src/main/java/com/rvc/app/RoleManager.kt:128:            val mf = File(d, "manifest.json")
+android/app/src/main/java/com/rvc/app/RoleManager.kt:135:                Log.w(TAG, "bad role manifest: $mf", e)
+android/app/src/main/java/com/rvc/app/RoleManager.kt:208:        return if (File(d, "manifest.json").isFile) d else null
+android/app/src/main/java/com/rvc/app/RoleManager.kt:211:    fun currentRoleId(prefs: SharedPreferences): String? =
+android/app/src/main/java/com/rvc/app/RoleManager.kt:212:        prefs.getString(PREF_ROLE, null)
+android/app/src/main/java/com/rvc/app/RoleManager.kt:214:    fun currentRoleDir(filesDir: File, prefs: SharedPreferences): String? {
+android/app/src/main/java/com/rvc/app/RoleManager.kt:215:        val id = currentRoleId(prefs) ?: return null
+android/app/src/main/java/com/rvc/app/RoleManager.kt:217:        return if (File(dir, "manifest.json").isFile) dir.absolutePath else null
+android/app/src/main/java/com/rvc/app/RoleManager.kt:220:    fun setCurrentRole(prefs: SharedPreferences, id: String?) {
+android/app/src/main/java/com/rvc/app/RoleManager.kt:221:        prefs.edit().putString(PREF_ROLE, id).apply()
+android/app/src/main/java/com/rvc/app/RoleManager.kt:225:    fun deleteRole(filesDir: File, prefs: SharedPreferences, modelId: String): Boolean {
+android/app/src/main/java/com/rvc/app/RoleManager.kt:229:        if (ok && currentRoleId(prefs) == modelId) {
+android/app/src/main/java/com/rvc/app/RoleManager.kt:230:            setCurrentRole(prefs, null)
+android/app/src/main/java/com/rvc/app/RoleManager.kt:235:    /** 重命名角色(只改 manifest.json 的 name,不动 model_id/目录名)。 */
+android/app/src/main/java/com/rvc/app/RoleManager.kt:238:        val mf = File(dir, "manifest.json")
+android/app/src/main/java/com/rvc/app/RoleManager.kt:242:            j.put("name", newName.trim())
+android/app/src/main/java/com/rvc/app/RoleManager.kt:258:        // disk:<目录名>。旧实现只接受带 manifest 的私有角色，胡桃属于磁盘模型
+android/app/src/main/java/com/rvc/app/RoleManager.kt:278:            resolver.openInputStream(uri)?.use { input ->
+android/app/src/main/java/com/rvc/app/RoleManager.kt:279:                temp.outputStream().use { output -> input.copyTo(output) }
+android/app/src/main/java/com/rvc/app/RoleManager.kt:307:        val ins = context.contentResolver.openInputStream(uri)
+android/app/src/main/java/com/rvc/app/RoleManager.kt:311:            ins.use { input -> tmp.outputStream().use { input.copyTo(it) } }
+android/app/src/main/java/com/rvc/app/RoleManager.kt:320:        val manifest = readManifest(zip)
+android/app/src/main/java/com/rvc/app/RoleManager.kt:321:        checkArch(manifest)
+android/app/src/main/java/com/rvc/app/RoleManager.kt:322:        val type = manifest.optString("type", "role")
+android/app/src/main/java/com/rvc/app/RoleManager.kt:324:            extractShared(zip, filesDir, manifest)
+android/app/src/main/java/com/rvc/app/RoleManager.kt:327:            val modelId = manifest.getString("model_id")
+android/app/src/main/java/com/rvc/app/RoleManager.kt:331:            extractVerified(zip, dest, manifest)
+android/app/src/main/java/com/rvc/app/RoleManager.kt:337:        ZipInputStream(zip.inputStream().buffered()).use { zis ->
+android/app/src/main/java/com/rvc/app/RoleManager.kt:340:                if (e.name == "manifest.json" || e.name.endsWith("/manifest.json")) {
+android/app/src/main/java/com/rvc/app/RoleManager.kt:346:        throw RuntimeException("zip 里没有 manifest.json")
+android/app/src/main/java/com/rvc/app/RoleManager.kt:356:    private fun extractShared(zip: File, filesDir: File, manifest: JSONObject) {
+android/app/src/main/java/com/rvc/app/RoleManager.kt:357:        val expected = readExpected(manifest)
+android/app/src/main/java/com/rvc/app/RoleManager.kt:358:        ZipInputStream(zip.inputStream().buffered()).use { zis ->
+android/app/src/main/java/com/rvc/app/RoleManager.kt:363:                    if (name != "manifest.json" && expected.containsKey(name)) {
+android/app/src/main/java/com/rvc/app/RoleManager.kt:366:                        zis.copyTo(out.outputStream())
+android/app/src/main/java/com/rvc/app/RoleManager.kt:374:        File(filesDir, SHARED_MANIFEST).writeText(manifest.toString())
+android/app/src/main/java/com/rvc/app/RoleManager.kt:377:    private fun extractVerified(zip: File, dest: File, manifest: JSONObject) {
+android/app/src/main/java/com/rvc/app/RoleManager.kt:378:        val expected = readExpected(manifest)
+android/app/src/main/java/com/rvc/app/RoleManager.kt:379:        ZipInputStream(zip.inputStream().buffered()).use { zis ->
+android/app/src/main/java/com/rvc/app/RoleManager.kt:384:                    // manifest.json 也要写进角色目录,App 靠它识别/列出角色
+android/app/src/main/java/com/rvc/app/RoleManager.kt:385:                    if (name == "manifest.json" || expected.containsKey(name)) {
+android/app/src/main/java/com/rvc/app/RoleManager.kt:388:                        zis.copyTo(out.outputStream())
+android/app/src/main/java/com/rvc/app/RoleManager.kt:397:    private fun readExpected(manifest: JSONObject): Map<String, String> {
+android/app/src/main/java/com/rvc/app/RoleManager.kt:398:        val arr = manifest.getJSONArray("files")
+android/app/src/main/java/com/rvc/app/RoleManager.kt:416:        f.inputStream().use { ins ->
+android/app/src/main/java/com/rvc/app/ModelPreset.kt:41:        put("key", key); put("rms", rms.toDouble()); put("idx", idx.toDouble())
+android/app/src/main/java/com/rvc/app/ModelPreset.kt:42:        put("prot", prot.toDouble()); put("f0", f0Method); put("src", source)
+android/app/src/main/java/com/rvc/app/ModelPreset.kt:120:    fun saveUser(ctx: Context, modelId: String, p: ModelPreset) {
+android/app/src/main/java/com/rvc/app/ModelPreset.kt:125:    fun saveAuto(ctx: Context, modelId: String, p: ModelPreset) {
+android/app/src/main/java/com/rvc/app/RvcCore.kt:30:    val prefs = ctx.getSharedPreferences("rvc_prefs", Context.MODE_PRIVATE)
+android/app/src/main/java/com/rvc/app/RvcCore.kt:48:    fun pyPreloadDefault() {
+android/app/src/main/java/com/rvc/app/RvcCore.kt:50:        py().callAttr("preload_default", nativeLibDir(), filesDir.absolutePath,
+android/app/src/main/java/com/rvc/app/RvcCore.kt:118:        block: Int, nb: Int, roleDir: String? = RoleManager.currentRoleDir(filesDir, prefs),
+android/app/src/main/java/com/rvc/app/RvcCore.kt:123:            roleDir, RoleManager.effectiveSoc())
+android/app/src/main/java/com/rvc/app/RvcCore.kt:157:        val id = RoleManager.currentRoleId(prefs)
+android/app/src/main/java/com/rvc/app/RvcCore.kt:186:     *  indexRate：音色索引强度，实测最优 0.2（见 onnx_role.py 注释）。 */
+android/app/src/main/java/com/rvc/app/RvcCore.kt:191:        indexRate: Float = DEFAULT_INDEX_RATE,
+android/app/src/main/java/com/rvc/app/RvcCore.kt:197:            true, true, true, indexRate)
+android/app/src/main/java/com/rvc/app/RvcCore.kt:237:    /** RNNoise 轻降噪开关（prefs），默认关。 */
+android/app/src/main/java/com/rvc/app/RvcCore.kt:238:    fun rnNoiseEnabled(): Boolean = prefs.getBoolean("rnnoise_enabled", false)
+android/app/src/main/java/com/rvc/app/RvcCore.kt:240:    /** 机架 JSON：从 prefs 组装（机架关闭返回 null）。 */
+android/app/src/main/java/com/rvc/app/RvcCore.kt:242:        if (!prefs.getBoolean("rack_enabled", false)) return null
+android/app/src/main/java/com/rvc/app/RvcCore.kt:244:            gateOn = prefs.getBoolean("rack_gate_on", false),
+android/app/src/main/java/com/rvc/app/RvcCore.kt:245:            gateThresholdDb = prefs.getFloat("rack_gate_th", -50f),
+android/app/src/main/java/com/rvc/app/RvcCore.kt:246:            eqOn = prefs.getBoolean("rack_eq_on", false) || prefs.getBoolean("rack_hpf_on", true),
+android/app/src/main/java/com/rvc/app/RvcCore.kt:248:                prefs.getFloat("rack_eq0", 0f), prefs.getFloat("rack_eq1", 0f),
+android/app/src/main/java/com/rvc/app/RvcCore.kt:249:                prefs.getFloat("rack_eq2", 0f), prefs.getFloat("rack_eq3", 0f),
+android/app/src/main/java/com/rvc/app/RvcCore.kt:250:                prefs.getFloat("rack_eq4", 0f)),
+android/app/src/main/java/com/rvc/app/RvcCore.kt:251:            compOn = prefs.getBoolean("rack_comp_on", false),
+android/app/src/main/java/com/rvc/app/RvcCore.kt:252:            compThresholdDb = prefs.getFloat("rack_comp_th", -24f),
+android/app/src/main/java/com/rvc/app/RvcCore.kt:253:            compRatio = prefs.getFloat("rack_comp_ratio", 3f),
+android/app/src/main/java/com/rvc/app/RvcCore.kt:254:            compMakeupDb = prefs.getFloat("rack_comp_makeup", 3f),
+android/app/src/main/java/com/rvc/app/RvcCore.kt:255:            highpassOn = prefs.getBoolean("rack_hpf_on", true),
+android/app/src/main/java/com/rvc/app/RvcCore.kt:256:            highpassHz = prefs.getFloat("rack_hpf_hz", 80f),
+android/app/src/main/java/com/rvc/app/RvcCore.kt:291:                ctx.assets.open(full).use { ins -> child.outputStream().use { ins.copyTo(it) } }
+
+## catalog

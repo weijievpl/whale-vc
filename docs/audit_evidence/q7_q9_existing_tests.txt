@@ -1,0 +1,57 @@
+## lifecycle test
+usage: P1_B1LoopTest.py <N> <model.onnx> <libonnxruntime.so>
+loop_rc=2
+===== P1-B3 资源生命周期单元测试（含 Allocator）=====
+1. 正常 create→close：Allocator/MemInfo/Session 各配对 1 次 → OK
+2. 重复 close 幂等：第二次调用 0 个释放函数 → OK
+3. 释放顺序 ['ReleaseAllocator', 'ReleaseMemoryInfo', 'ReleaseSession', 'ReleaseEnv'] → OK
+4. 构造中途 CreateAllocator 失败 → Session/MemInfo 已回收=True
+5. Run 异常路径：创建 1 个 Value，释放 1 个 → OK
+6. close 后 run() 被拒绝 → OK
+7. 5 轮 create/close：Allocator 10/10  MemInfo 10/10  Session 10/10
+8. 单个 Session 释放失败 → 其余仍被处理=True
+9. 旧对象 close 不影响新对象 → OK
+10. DF3Denoiser.close 真实释放底层 Session（次数=1）→ OK
+11. Allocator 释放失败 → 其余仍清理=True 幂等=True
+12. _ROLE 5 轮 create/reset → Allocator 5/5 Session 5/5
+13. _DEN 3 轮 create/reset → 底层 close 调用 3 次 匹配=OK
+
+RESULT=PASS
+resource_rc=0
+已从生产源码抽取 _sine_window（第 380–444 行，3299 字节）
+生产源码含裁剪语句: True
+块数: 648
+REF(无裁剪) cache:  23988 帧 ≈   36.6 MB
+NEW(生产实现) cache:    320 帧 (峰值 320) ≈ 500 KB
+NEW _sine_base: 23668
+数值不一致块数: 0
+
+结论: PASS —— 数值 bitwise 一致且内存有界
+sine_rc=0
+已从生产源码抽取 _trim_f50（第 337–351 行）
+生产源码写入侧使用局部下标 b0l: True
+块数: 1200
+REF(无裁剪) 行数:  16800 ≈   98.4 MB
+NEW(生产实现) 行数:    518 (峰值 518) ≈ 3108 KB
+NEW _f50_base: 16282
+数值不一致块数: 0
+
+结论: PASS —— 窗口内容一致且内存有界
+f50_rc=0
+块数: 24000  ≈ 148.0 分钟
+
+      块     旧 sine      旧 F50    新 sine    新 F50       旧合计      新合计
+      0       0.1M       0.1M        2K      84K      0.1M    0.08M
+   3000     169.4M     246.2M      500K    3108K    415.6M    3.52M
+   6000     338.8M     492.3M      500K    3108K    831.1M    3.52M
+   9000     508.2M     738.4M      500K    3108K   1246.5M    3.52M
+  12000     677.5M     984.5M      500K    3108K   1662.0M    3.52M
+  15000     846.9M    1230.6M      500K    3108K   2077.5M    3.52M
+  18000    1016.3M    1476.6M      500K    3108K   2492.9M    3.52M
+  21000    1185.7M    1722.7M      500K    3108K   2908.4M    3.52M
+
+终态 旧实现: 3324 MB   新实现: 3.52 MB   (节省 943×)
+F50 行数峰值: 518 (上限 512+14)
+
+结论: PASS —— 长跑内存恒定
+memory_rc=0

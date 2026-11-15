@@ -1,0 +1,206 @@
+## virtual mic source key lines
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:3:import android.content.Context
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:4:import android.media.AudioDeviceInfo
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:5:import android.media.AudioManager
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:6:import android.os.Build
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:14: *  - AudioPolicy（LOOP_BACK|RENDER）+ createAudioTrackSource 需要 root，
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:38:    /** AudioPolicy 注入通道状态。 */
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:40:        val supported: Boolean,      // 系统是否有对应 API
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:99:     * 读取 AudioPolicy 注册情况。
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:110:            return PolicyState(false, false, "系统版本不支持 AudioPolicy")
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:121:                "dumpsys audio 2>/dev/null | grep -c 'registerAudioPolicy' || echo 0"
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:130:            supported = true,
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:133:                // 【P1-D】-1 = helper 还没报告轨数。绝不能写成 "0 条"：
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:134:                // 用户看到 0 会以为注入根本没建立，而 AudioPolicy 其实已经注册成功。
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:135:                inProc && trackCount < 0 -> "已注册（注入轨数待 helper 回报）$sysNote"
+android/app/src/main/java/com/rvc/app/VirtualMic.kt:165:                detail = "注册 AudioPolicy 后创建，目标 App 无需改设置",
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:3:import android.content.Context
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:4:import android.media.AudioFormat
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:5:import android.media.AudioManager
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:6:import android.media.AudioTrack
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:7:import java.lang.reflect.Constructor
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:8:import java.lang.reflect.Method
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:17: * 1. AudioMixingRule 的 rule 值
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:20: * 2. AudioMix.setRouteFlags 必须是 ROUTE_FLAG_LOOP_BACK(0x2)
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:25: * 3. createAudioTrackSource 只接受 MIX_TYPE_RECORDERS(1)
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:28: * 4. 【最重要】CAPTURE_PRESET 的语义是「哪一类 AudioRecord 能收到注入」
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:30: *      rule=MIC(1)      + AudioRecord(MIC)      → RMS 4936 ✅
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:31: *      rule=MIC(1)      + AudioRecord(VR)       → RMS 49   ✗
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:32: *      rule=VR(6)       + AudioRecord(VR)       → RMS 4936 ✅
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:33: *      rule=SUBMIX(8)   + AudioRecord(SUBMIX)   → RMS 0    ✗
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:36: * 5. 一个 AudioPolicy 可以 addMix 多条 AudioMix，一次注册全部生效。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:52:     *   CAPTURE_PRESET=1 的语义是「哪一类 AudioRecord 能收到注入」，它覆盖的是
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:61:     *     registerAudioPolicy ... Mix:0..5-Typ:r-Rul:2   ← 6 条 CAPTURE_PRESET
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:79:    val DEFAULT_TARGETS: List<Target> = Target.entries.filter { it.defaultOn }
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:84:    /** 注入通道固定格式（与 AudioMix 里声明的保持一致）。 */
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:95:     * 真机实测（v42，20:13）出现过 registered=true 但 helper 已退出 95 秒的情况 ——
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:96:     * helper 因 stop 文件自杀，而 App 内存里的 registered 还是 true，
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:100:     * 判据加一条：写端 socket 必须活着。helper 一死，socket 会进入关闭状态，
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:124:     *     真正建轨的是 helper 进程里的 createAudioTrackSource。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:125:     *   · `trackCountReported` —— helper 在 status 里写的真实数字。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:128:     * 用户据此判断"注入没建立"，可 AudioPolicy 明明已经注册成功
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:131:     * @return helper 报告的真实轨数；尚未报告时为 -1（UI 应显示"未知"而非 0）
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:133:    fun trackCount(): Int = if (trackCountReported >= 0) trackCountReported else tracks.size
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:135:    /** helper 在 status 里报告的注入轨数。-1 = 还没有报告过。 */
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:136:    @Volatile private var trackCountReported: Int = -1
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:138:    // ============ Root helper 注入通道（v16）============
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:145:    // bug3 helper 起不来: `su -c` 不继承 BOOTCLASSPATH(实测为空)，
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:149:    @Volatile private var helperProc: java.lang.Process? = null
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:152:    @Volatile private var helperDir: String = ""
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:154:    // ============ 【v0.4.4 / P0-01】helper 生命周期代际号 ============
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:162:    //     T1  线程 A : 拿到 su、开始 22 秒就绪轮询（helper 已在跑）
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:164:    //     T3  线程 A : 轮询读到空 status → 抛 "helper 未就绪"
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:170:    //   一切"停 helper / 删 status / 删 stop"的动作都必须携带发起时的代际号，
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:172:    //   旧代际的迟到请求一律丢弃 —— 它既不能杀新 helper，也不能碰新会话的文件。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:175:     * 【v0.4.10a / P1-C】helper 生命周期状态机。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:210:     * 判断某个代际是否仍有权操作 helper 生命周期。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:222:     *   · 成功但已被取代：必须回收本代 helper，否则留下孤儿进程
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:242:                    // 成功瞬间已被取代：本代 helper 必须我们来收，
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:244:                    diag("成功时已被取代，回收本代 helper（gen=$gen）")
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:268:    /** 注入数据通道端口（TCP loopback）。FIFO 会因零写者 EOF 让 helper 自退。 */
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:320:     * 生成传给 helper 的 preset 列表。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:324:     * 正确做法是退回 [DEFAULT_TARGETS]（不含 MIC）。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:327:        val effective = targets.ifEmpty { DEFAULT_TARGETS }
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:345:    //   显式 export 系统路径 → 也正常，但**没有必要**
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:380:        helperDir = "$dir/vmic"
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:382:            val d = java.io.File(helperDir)
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:391:                val out = java.io.File(helperDir, outName)
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:406:        }.getOrElse { "helper 资源落盘失败: ${it.message}" }
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:410:     * 启动注入通道。**非阻塞**：立即返回，后台线程完成 helper 拉起与字节流建立。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:468:                val dir = helperDir
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:473:                // 【v0.1.5 修】必须确认 stop 真的被删掉：helper 主循环第一件事就是
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:475:                // helper 建好 ServerSocket 后立刻退出 → App 侧只看到「连不上端口」。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:476:                // 【v0.1.5 修2】先写 stop 让旧 helper 走"干净注销"路径，
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:477:                // 再 pkill。历史坑：直接 kill -9 会让 AudioPolicy 悬挂，
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:478:                // 下一次 registerAudioPolicy 返回 -1（helper 侧表现为
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:480:                // 【v0.1.5 修3】清场必须等到「旧 helper 进程真的没了」。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:481:                // 只发 stop 就往下走是错的：旧 helper 还活着 → 它的 AudioPolicy
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:482:                // 仍占着系统槽位 → 新 helper registerAudioPolicy 返回 -1 →
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:493:                //   · dumpsys audio 里有一个 "6 AudioMix, route flags=0x2" 的策略
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:494:                //     一直挂着 —— 它的宿主是我上一次测试忘记停的 helper 进程
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:497:                //     都会 registerAudioPolicy rc=-1，且 clearStalePolicies()
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:507:                // 实测（2026-11-09）：helper（app_process 启动）的 /proc/PID/comm 是 "main"，
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:511:                // 于是 stop 残留 → 下一次 helper 起来就秒退（这才是反复失败的完整链条）。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:526:                //   · 旧 helper 还活着 → 它的 AudioPolicy 占着系统槽位
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:527:                //   · 新 helper registerAudioPolicy → rc=-1
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:528:                //   · App 只看到「helper 未就绪」
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:530:                // 因为新 helper 的主循环第一件事就是看 stop —— 残留 = 秒退。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:545:                    // ① 优雅停：给 helper 自己 unregisterAudioPolicy 的时间
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:546:                    // 【v0.3.8】16×0.25s=4s → 8×0.2s=1.6s。实测 helper 收到 stop
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:547:                    // 后 0.3s 内就完成注销，4 秒纯属浪费，还会挤占后面等 helper
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:548:                    // 起来的 22 秒预算（清场 10s + helper 退避 14.7s > 22s → 必超时）。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:565:                // 启 helper：第一个参数是端口，传 0 = 由系统分配（动态端口）。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:567:                // 「连不上 helper 端口」，而且用户完全看不出原因。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:572:                // 真机实拍到的崩溃（helper_boot.log）：
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:582:                // 于是：App 通过 su -c 启动 helper 时，LD_LIBRARY_PATH 被**继承**，
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:593:                // 修法：启动 helper 时**显式清空 LD_LIBRARY_PATH / LD_PRELOAD**，
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:598:                //   export LD_LIBRARY_PATH=/system/lib64:/system_ext/lib64:/vendor/lib64
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:601:                //   · 真机实测"仅 unset / 显式 export 系统路径"两条路都能起 helper
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:602:                //     （phase=LISTEN tracks=2 port=39117, policy 2→3）；
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:604:                val bootLog = "$dir/helper_boot.log"
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:613:                // 若已不是 owner，绝不 fork 新 helper —— 否则会出现两个 helper
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:614:                // 抢同一个 AudioPolicy 槽位（系统只允许一个 LOOP_BACK 策略）。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:621:                helperProc = suExec(su, run)
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:623:                // 【v0.2.9】启动后实证校验：16 秒内必须拿到 port。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:626:                //   ① dumpsys audio 里还挂着 6-AudioMix 的 LOOP_BACK 策略
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:627:                //      → 系统槽位被占，registerAudioPolicy 永远 rc=-1
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:628:                //   ② helper 进程根本没起来（dex/env/权限问题）
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:629:                // 【v0.3.0 修：这就是"每次都说 helper 未就绪"的直接原因】
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:630:                // helper 在 registerAudioPolicy 失败时会做 6 次退避重试：
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:633:                // 而 App 只等 12000ms —— 比 helper 早 2.7 秒判死，
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:634:                // 所以哪怕 helper 最终会成功，App 也永远先看到"未就绪"。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:636:                // 但在有 policy 残留时 helper 要走满 14.7s，App 直接超时。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:639:                // 但 log 里已经有 "listening port=NNNNN"。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:643:                var port = 0
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:665:                    // 【v0.4.18a / S2 修】取【最后一次】port= 匹配而不是第一个：
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:666:                    // status 可能是上一代的残留（真机实证 port=34037），而 log
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:667:                    // tail 里才是本代 helper 的最新 listening 端口。第一个匹配
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:669:                    val m = Regex("port=(\\d+)").findAll(txt).lastOrNull()
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:673:                        port = p2
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:675:                        // 【v0.4.11a / P1-D】顺手把 helper 真实建成的注入轨数记下来。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:676:                        // helper 的 status 里一直有 "tracks=N"（dex 里的
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:677:                        // "READY tracks=%d port=%d" 格式），但 Kotlin 侧从来没解析过，
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:679:                        // 会以为注入根本没建立，而实际上 AudioPolicy 已经注册成功。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:680:                        trackCountReported = Regex("tracks=(\\d+)")
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:696:                    // 用户只能看到无意义的 `helper 未就绪`。改走 suExec 后 dumpsys 才真的能跑。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:702:                            "echo '--bootlog--'; tail -30 '$dir/helper_boot.log' 2>/dev/null; " +
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:710:                            "grep -E '^[1-9] AudioMix' | head -3")
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:730:                            "注入通道启动失败，且无法读取 helper 状态（su 执行返回空）。\n\n" +
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:735:                                "已尝试: 清理旧 helper、删 stop、等待 22 秒\n" +
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:740:                    if (dbg.contains("AudioMix") && Regex("^[1-9] AudioMix", RegexOption.MULTILINE).containsMatchIn(dbg)) {
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:744:                            "技术细节：dumpsys audio 里存在 >0 AudioMix 的 LOOP_BACK 策略，" +
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:745:                            "系统只允许一个，占住后 registerAudioPolicy 永远返回 -1。\n\n" + dbg)
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:747:                    throw IllegalStateException("helper 未就绪: ${dbg.take(300)}")
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:750:                // 连 helper（重试：helper 可能还在 bind）
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:752:                //   上一代 helper 的 status 里残留 port=34037，新 helper 实际
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:754:                //   报"连不上"→ cleanupHelper 把【已经健康的 helper】杀掉。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:756:                //   ① 连接失败时重读 status/log 取最新 port 再试一轮（helper
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:759:                //      大概率是我们读错了端口，而不是 helper 坏了。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:765:                        java.net.Socket("127.0.0.1", port).also {
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:778:                        val m2 = Regex("port=(\\d+)").find(txt2)
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:781:                        if (pNew > 0 && pNew != port) {
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:782:                            diag("端口竞态：$port 连不上，status 现报 $pNew，改连新端口")
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:783:                            port = pNew
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:788:                                    java.net.Socket("127.0.0.1", port).also { it.tcpNoDelay = true }
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:803:                    // "App 连的"和"helper 实际 listening"不一致。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:807:                        "连不上 helper 端口 $port" +
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:808:                            (actual?.let { "（helper 日志显示实际监听 $it）" } ?: "") +
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:812:                // 【P1-G】必须发 VMIC 握手头，否则 helper 在读到第一个样本时就判
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:815:                // 协议：b"VMIC" + 1 字节版本号（helper 侧 MAGIC + VER=1）。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:822:                diag("helper READY presets=${presetList(targets)} tcp=$port gen=$gen")
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:827:                diag("helper 启动失败: $err（gen=$gen）")
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:830:                // 不会把别人刚起来的 helper 停掉。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:850:    /** 写一帧 PCM16 mono（48k）给 helper。 */
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:863:            // 【v0.4.0】写失败 = helper 已经不在了（stop 文件自杀 / 被系统杀）。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:874:                    lastError = "注入通道已断开（helper 退出）: $msg"
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:875:                    diag("write 失败，判定 helper 已退出: $msg")
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:888:     * 清理 helper。**必须带代际号**。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:895:     *   会杀掉刚起来的新 helper、并删掉它的状态文件。单测已复现（用例 A）：
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:896:     *     helperAlive=false status=false 误杀=1
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:914:        // 绝不碰 helperProc / sinkStream / stop / status / log 任何一个。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:936:        // 【P1-D】helper 一死，它报告的轨数就失效了。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:939:        trackCountReported = -1
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:942:        if (helperDir.isNotEmpty()) {
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:947:                //   ① kill -9 不给 helper 执行 unregisterAudioPolicy 的机会
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:948:                //      → AudioPolicy 一直挂在 audioserver 里（直到 binder death 慢慢清理）
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:949:                //   ② 下一次 registerAudioPolicy 直接返回 -1
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:950:                //   ③ App 侧只看到「helper 未就绪」，完全看不出真因
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:951:                //   ④ 残留的 stop 文件还会让新 helper 秒退
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:952:                // 正确顺序：先写 stop 让 helper 自己优雅注销 → 等它真的退出
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:956:                //   · dumpsys audio 里有一个 "6 AudioMix, route flags=0x2" 的策略
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:957:                //     一直挂着 —— 它的宿主是我上一次测试忘记停的 helper 进程
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:960:                //     都会 registerAudioPolicy rc=-1，且 clearStalePolicies()
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:969:                // 【v0.3.0】comm==main 过滤：避免把 sh -c 包装层/本脚本自身当成 helper
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:970:                // （实测 helper 的 comm 是 main，sh 的 comm 是 sh）
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:984:                        "touch '$helperDir/stop' 2>/dev/null; " +
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:985:                        // ① 给 helper 优雅退出的时间（它每 300ms 检查一次）
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:990:                        // ③ 等进程真的消失（AudioPolicy 随进程死亡释放）
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:993:                        // ④ 关键：清掉 stop，否则下一次 helper 起来就自杀
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:994:                        "rm -f '$helperDir/stop' '$helperDir/inject.fifo' 2>/dev/null; " +
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:996:                        "[ -e '$helperDir/stop' ] || exit 0; " +
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:997:                        "rm -f '$helperDir/stop'; sleep 0.15; done; " +
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:998:                        "rm -f '$helperDir/stop'")
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:1003:        runCatching { helperProc?.destroy() }
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:1004:        helperProc = null
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:1008:    /** 关停 helper（公开入口：只有"当前 owner 代际"才能真的停）。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:1010:     * 【v0.4.4 / P0-01】release() 原先无参，任何线程随时调都能停 helper ——
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:1020:        // 是**新代际**，release 就会把刚起来的新 helper 杀掉。合并成一次读即消除该窗口。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:1039:     * 把 RVC 输出（float32 @[srcRate]）重采样到 48k PCM16 并发给 helper。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:1051:     * 需调用方自行打开 AudioRecord 验证是否被目标录音源读到。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:1089:     *   Android 允许多个 AudioRecord 客户端并存。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:1096:        val dir = helperDir.ifEmpty { return emptyMap() }
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:1100:        // 【v0.4.3 / P0-02】环境清理收归 suExec，这里不再重复 unset / export。
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:1101:        // 原代码硬编码 export LD_LIBRARY_PATH=... ，已按任务要求 4、5 移除：
+
+## helper asset env
+export ANDROID_ROOT=/system
+export ANDROID_ASSETS=/system/app
+export ANDROID_DATA=/data
+export ANDROID_STORAGE=/storage
+export ANDROID_ART_ROOT=/apex/com.android.art
+export ANDROID_I18N_ROOT=/apex/com.android.i18n
+export ANDROID_TZDATA_ROOT=/apex/com.android.tzdata
+export EXTERNAL_STORAGE=/sdcard
+export ASEC_MOUNTPOINT=/mnt/asec
+export BOOTCLASSPATH=/apex/com.android.art/javalib/core-oj.jar:/apex/com.android.art/javalib/core-libart.jar:/apex/com.android.art/javalib/okhttp.jar:/apex/com.android.art/javalib/bouncycastle.jar:/apex/com.android.art/javalib/apache-xml.jar:/system/framework/framework.jar:/system/framework/framework-graphics.jar:/system/framework/framework-location.jar:/system/framework/ext.jar:/system/framework/telephony-common.jar:/system/framework/voip-common.jar:/system/framework/ims-common.jar:/system/framework/framework-ondeviceintelligence-platform.jar:/system/framework/framework-nfc.jar:/system/framework/tcmiface.jar:/system/framework/telephony-ext.jar:/system/framework/QPerformance.jar:/system/framework/UxPerformance.jar:/system/framework/WfdCommon.jar:/system_ext/framework/miui-framework.jar:/system_ext/framework/miui-telephony-common.jar:/system_ext/framework/miui-enterprise-sdk.jar:/system_ext/framework/xiaomi-framework.jar:/system_ext/framework/xm-telephony-common.jar:/system_ext/framework/xm-telephony-base.jar:/system_ext/framework/vendor.xiaomi.hardware.videoservice-V9-java.jar:/apex/com.android.i18n/javalib/core-icu4j.jar:/apex/com.android.adservices/javalib/framework-adservices.jar:/apex/com.android.adservices/javalib/framework-sdksandbox.jar:/apex/com.android.appsearch/javalib/framework-appsearch.jar:/apex/com.android.bt/javalib/framework-bluetooth.jar:/apex/com.android.configinfrastructure/javalib/framework-configinfrastructure.jar:/apex/com.android.conscrypt/javalib/conscrypt.jar:/apex/com.android.crashrecovery/javalib/framework-crashrecovery.jar:/apex/com.android.devicelock/javalib/framework-devicelock.jar:/apex/com.android.healthfitness/javalib/framework-healthfitness.jar:/apex/com.android.ipsec/javalib/android.net.ipsec.ike.jar:/apex/com.android.media/javalib/updatable-media.jar:/apex/com.android.mediaprovider/javalib/framework-mediaprovider.jar:/apex/com.android.mediaprovider/javalib/framework-pdf.jar:/apex/com.android.mediaprovider/javalib/framework-pdf-v.jar:/apex/com.android.mediaprovider/javalib/framework-photopicker.jar:/apex/com.android.ondevicepersonalization/javalib/framework-ondevicepersonalization.jar:/apex/com.android.os.statsd/javalib/framework-statsd.jar:/apex/com.android.permission/javalib/framework-permission.jar:/apex/com.android.permission/javalib/framework-permission-s.jar:/apex/com.android.profiling/javalib/framework-profiling.jar:/apex/com.android.scheduling/javalib/framework-scheduling.jar:/apex/com.android.sdkext/javalib/framework-sdkextensions.jar:/apex/com.android.tethering/javalib/framework-connectivity.jar:/apex/com.android.tethering/javalib/framework-connectivity-b.jar:/apex/com.android.tethering/javalib/framework-connectivity-t.jar:/apex/com.android.tethering/javalib/framework-tethering.jar:/apex/com.android.uwb/javalib/framework-ranging.jar:/apex/com.android.uwb/javalib/framework-uwb.jar:/apex/com.android.virt/javalib/framework-virtualization.jar:/apex/com.android.wifi/javalib/framework-wifi.jar
+export DEX2OATBOOTCLASSPATH=/apex/com.android.art/javalib/core-oj.jar:/apex/com.android.art/javalib/core-libart.jar:/apex/com.android.art/javalib/okhttp.jar:/apex/com.android.art/javalib/bouncycastle.jar:/apex/com.android.art/javalib/apache-xml.jar:/system/framework/framework.jar:/system/framework/framework-graphics.jar:/system/framework/framework-location.jar:/system/framework/ext.jar:/system/framework/telephony-common.jar:/system/framework/voip-common.jar:/system/framework/ims-common.jar:/system/framework/framework-ondeviceintelligence-platform.jar:/system/framework/framework-nfc.jar:/system/framework/tcmiface.jar:/system/framework/telephony-ext.jar:/system/framework/QPerformance.jar:/system/framework/UxPerformance.jar:/system/framework/WfdCommon.jar:/system_ext/framework/miui-framework.jar:/system_ext/framework/miui-telephony-common.jar:/system_ext/framework/miui-enterprise-sdk.jar:/system_ext/framework/xiaomi-framework.jar:/system_ext/framework/xm-telephony-common.jar:/system_ext/framework/xm-telephony-base.jar:/system_ext/framework/vendor.xiaomi.hardware.videoservice-V9-java.jar:/apex/com.android.i18n/javalib/core-icu4j.jar

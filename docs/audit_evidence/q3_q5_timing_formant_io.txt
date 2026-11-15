@@ -1,0 +1,240 @@
+## q3 runtime status and timing candidates
+android/app/src/main/python/onnx_role.py:798:        self.t_hub = self.t_f0 = self.t_gen = 0.0
+android/app/src/main/python/onnx_role.py:821:        # → 约 1.5s，而块预算只有 640ms，每块必丢帧，输出是残留拼接，
+android/app/src/main/python/onnx_role.py:882:        self.init_s = time.time() - t0
+android/app/src/main/python/onnx_role.py:905:                    self.init_s += time.time() - t0
+android/app/src/main/python/onnx_role.py:1001:            print("[onnxrole] init %.2fs mode=%s" % (self.init_s, self.mode), flush=True)
+android/app/src/main/python/onnx_role.py:1466:        self.t_hub += time.time() - t0
+android/app/src/main/python/onnx_role.py:1470:        self.t_f0 += time.time() - t0
+android/app/src/main/python/onnx_role.py:1544:        self.t_gen += 0.0
+android/app/src/main/python/onnx_role.py:1549:        # 与 t_gen 一样是**累计值**，由 info() 除以块数得均值。
+android/app/src/main/python/onnx_role.py:1676:        self.t_gen += time.time() - t0
+android/app/src/main/python/onnx_role.py:1730:_DROPPED = 0
+android/app/src/main/python/onnx_role.py:1749:    global _ROLE, _ACC, _ACC_BASE, _POS, _OUT, _WS, _OUT_BASE, _EMIT, _END, _DROPPED, _GAMMA, _DEN, _EQ
+android/app/src/main/python/onnx_role.py:1785:    _DROPPED = 0
+android/app/src/main/python/onnx_role.py:1826:    """积压丢帧后，把 [start16, end16) 这段"从未被模型处理"的输出区域
+android/app/src/main/python/onnx_role.py:2049:    global _ROLE, _ACC, _ACC_BASE, _POS, _END, _DROPPED, _DEN
+android/app/src/main/python/onnx_role.py:2173:            _DROPPED += drop
+android/app/src/main/python/onnx_role.py:2178:            # 这里只记 _DROPPED 用于诊断。
+android/app/src/main/python/onnx_role.py:2252:    global _ROLE, _ACC, _ACC_BASE, _POS, _OUT, _WS, _OUT_BASE, _EMIT, _END, _DROPPED, _GAMMA, _DEN, _EQ
+android/app/src/main/python/onnx_role.py:2274:    _DROPPED = 0
+android/app/src/main/python/onnx_role.py:2286:    return ("onnx_role: mode=%s init=%.2fs pitch=%.1f rms_mix=%.2f 块数=%d 丢帧=%d "
+android/app/src/main/python/onnx_role.py:2288:        _ROLE.mode, _ROLE.init_s, _ROLE.pitch, _ROLE.rms_mix, _ROLE.n_blk, _DROPPED,
+android/app/src/main/python/onnx_role.py:2289:        _ROLE.t_hub * 1000 / n, _ROLE.t_f0 * 1000 / n, _ROLE.t_gen * 1000 / n,
+android/app/src/main/python/onnx_role.py:2291:        (_ROLE.t_hub + _ROLE.t_f0 + _ROLE.t_gen) * 1000 / n)
+
+## q5 formant and automation
+android/app/src/main/java/com/rvc/app/EchidnaRack.kt:131:            sb.append("\"formant\":{\"enabled\":false},")
+android/app/src/main/java/com/rvc/app/ModelPreset.kt:18: *   3. **可被自动适配覆盖** —— 用户提供 3 分钟人声后，[VoiceProfiler] 会算出
+android/app/src/main/java/com/rvc/app/VoiceProfiler.kt:42:object VoiceProfiler {
+android/app/src/main/java/com/rvc/app/VoiceProfiler.kt:43:    private const val TAG = "VoiceProfiler"
+android/app/src/main/java/com/rvc/app/VoiceProfiler.kt:204:     * @param modelF0Center 目标模型"舒服"的基频中心（Hz）。
+android/app/src/main/java/com/rvc/app/VoiceProfiler.kt:208:    fun toPreset(a: Analysis, modelF0Center: Float = 210f,
+android/app/src/main/java/com/rvc/app/VoiceProfiler.kt:213:        val semis = (12.0 * ln(modelF0Center.toDouble() / a.f0Median) / ln(2.0)).toFloat()
+android/app/src/main/java/com/rvc/app/VoiceProfileDialog.kt:45: *   录音（默认 180s，可提前结束）→ 16k 重采样 → [VoiceProfiler.analyze]
+android/app/src/main/java/com/rvc/app/VoiceProfileDialog.kt:46: *   → [VoiceProfiler.toPreset] → 存成该模型的 auto 预设
+android/app/src/main/java/com/rvc/app/VoiceProfileDialog.kt:253:    val a = VoiceProfiler.analyze(a16)
+android/app/src/main/java/com/rvc/app/VoiceProfileDialog.kt:255:    return VoiceProfiler.toPreset(a)
+android/app/src/main/java/com/rvc/app/GlassModelScreen.kt:89: *   · 「按我的声音调校」入口（VoiceProfiler 已有功能，跳旧页）
+android/app/src/main/java/com/rvc/app/GlassModelScreen.kt:454:        // ===== 按我的声音调校（直接接入真实 VoiceProfiler） =====
+
+## resampler implementation
+package com.rvc.app
+
+/**
+ * RVC 输出（float32 @ 源采样率）→ 注入通道（PCM16 @ 48k）的转换器。
+ *
+ * 抽成独立类的原因：这段是纯数学，必须能脱离 Android 框架单独验证。
+ * 实测验证结果（与整段一次性处理对照，3 秒混合信号）：
+ *   BLK=25600 → cos 1.0000000000  maxdiff 6.6e-13
+ *   BLK=12800 → cos 1.0000000000  maxdiff 6.6e-13
+ *   BLK= 6400 → cos 1.0000000000  maxdiff 6.6e-13
+ *   BLK= 3200 → cos 1.0000000000  maxdiff 6.6e-13
+ *   BLK= 1600 → cos 1.0000000000  maxdiff 6.6e-13
+ *   BLK=  480 → cos 1.0000000000  maxdiff 6.6e-13
+ * 即：任意分块大小结果一致，无累计漂移。
+ *
+ * 关键设计（踩过的坑）：
+ *  - 不要用「相对相位 + 块末补偿」记账。那样遇到某些块长会丢样本
+ *    （实测 BLK=12800/3200 时 maxdiff 达 0.17~0.38，长度少 1）。
+ *  - 必须用【绝对时间轴】：nextAbs 记录下一个输出点在全局源坐标中的位置，
+ *    blockStart 记录当前块首样本的全局索引。这样任何块长都精确。
+ */
+object RvcResampler {
+
+    const val INJECT_RATE = 48_000
+
+    /** 下一个输出点在全局源坐标中的位置（绝对，不重置）。 */
+    private var nextAbs = 0.0
+    private var blockStart = 0L
+    private var prev = 0f
+    private var hasPrev = false
+
+    /** 开始新的流时重置状态。 */
+    fun reset() {
+        nextAbs = 0.0
+        blockStart = 0L
+        prev = 0f
+        hasPrev = false
+    }
+
+    /**
+     * 处理一块 RVC 输出。
+     *
+     * @param src    float 样本
+     * @param srcRate 源采样率（RVC 输出 40000）
+     * @param gain   额外增益
+     * @return PCM16 @ 48k
+     */
+    fun process(src: FloatArray, srcRate: Int = 40_000, gain: Float = 1f): ShortArray {
+        if (src.isEmpty()) return ShortArray(0)
+        if (srcRate == INJECT_RATE) {
+            blockStart += src.size
+            prev = src[src.size - 1]
+            hasPrev = true
+            return ShortArray(src.size) { clampToShort(src[it] * gain) }
+        }
+
+        val ratio = srcRate.toDouble() / INJECT_RATE
+        val n = src.size
+        // ext[0] = 上一块末样本（对应全局 blockStart-1），ext[1..n] = 本块
+        val ext = FloatArray(n + 1)
+        ext[0] = if (hasPrev) prev else src[0]
+        System.arraycopy(src, 0, ext, 1, n)
+        val base = blockStart - 1
+
+        val tmp = ShortArray(estimateCount(n, ratio) + 2)
+        var count = 0
+        var p = nextAbs
+        while (true) {
+            val rel = p - base
+            if (rel < 0) { p += ratio; continue }
+            val i = rel.toInt()
+            if (i + 1 >= ext.size) break
+            val frac = (rel - i).toFloat()
+            val a = ext[i]
+            val b = ext[i + 1]
+            val v = a + (b - a) * frac
+            if (count < tmp.size) tmp[count++] = clampToShort(v * gain)
+            p += ratio
+        }
+        nextAbs = p
+        blockStart += n
+        prev = src[n - 1]
+        hasPrev = true
+        return if (count == tmp.size) tmp else tmp.copyOf(count)
+    }
+
+    private fun estimateCount(n: Int, ratio: Double): Int =
+        (n / ratio).toInt().coerceAtLeast(0)
+
+    /**
+     * float → PCM16，带软膝削波。
+     * 0.95 以上做平滑压缩，避免 |x|>1 时硬截断产生爆音。
+     */
+    fun clampToShort(v: Float): Short {
+        var x = v
+        val a = if (x < 0) -x else x
+        if (a > 0.95f) {
+            val sign = if (x < 0) -1f else 1f
+            val over = a - 0.95f
+            x = sign * (0.95f + over / (1f + over * 4f))
+        }
+        val s = (x * 32767f).toInt()
+        return when {
+            s > 32767 -> 32767.toShort()
+            s < -32768 -> (-32768).toShort()
+            else -> s.toShort()
+        }
+    }
+}
+
+## audio rack and denoiser
+package com.rvc.app
+
+/**
+ * RNNoise 轻量降噪（Xiph v0.2 移植，Clarifae 后端同源）。
+ *
+ * 链路位置：麦克风输入 → RNNoise(轻降噪) → RVC(HTP) → 机架(Echidna)。
+ * 固定 48kHz mono float 处理；采样率不匹配由调用侧重采样。
+ * 每块处理 480 样本（10ms），CPU <2ms/块，零模型依赖（权重编译进 so）。
+ *
+ * 与 DF3 的关系：DF3 是重度档（ONNX），RNNoise 是轻量档（C 常驻），
+ * 组成轻/重双档降噪，UI 上单选。
+ */
+class RNNoiseDenoiser {
+
+    @Volatile
+    private var nativePtr: Long = 0
+
+    val available: Boolean
+        get() = runCatching {
+            ensureLoaded()
+            true
+        }.getOrDefault(false)
+
+    fun create(): Boolean {
+        ensureLoaded()
+        if (nativePtr != 0L) return true
+        nativePtr = nativeCreate()
+        return nativePtr != 0L
+    }
+
+    /**
+     * 原地降噪：in 48kHz mono float，输出写入 out（需 ≥ frameSize 对齐缓冲）。
+     *
+     * 【v0.3.3 关键修复：RNNoise 的量程契约是 int16（±32768），不是 float -1~1】
+     * 官方 rnnoise_process_frame 的接口说明明确要求输入/输出都在 16-bit 量程。
+     * 之前直接喂 -1~1 的归一化 float → RNNoise 把它们当"极小信号"，
+     * 内部按 int16 量程重建 → 放大几百倍，输出 pk 恰好被压到 128.0。
+     * 真机日志：[gain] 收到 x48 rms=36~51 pk=128.0 就是这么来的。
+     *
+     * 修法：进来 ×32768 再喂 native，出来 ÷32768 还原成 float 量程。
+     * （native 层已编译进预置 .so，只能在这一侧做换算，等效。）
+     */
+    fun process(input: FloatArray, out: FloatArray): Int {
+        if (nativePtr == 0L) return -1
+        // ① 升到 int16 量程
+        for (i in input.indices) input[i] = input[i] * 32768f
+        val n = nativeProcess(input, input.size, out)
+        // ② 还原成 float 量程（native 写出的也是 int16 量程）
+        if (n > 0) {
+            for (i in 0 until n) out[i] = out[i] / 32768f
+        }
+        return n
+    }
+
+    fun reset() {
+        if (nativePtr != 0L) nativeReset()
+    }
+
+    fun destroy() {
+        if (nativePtr != 0L) {
+            nativeDestroy()
+            nativePtr = 0
+        }
+    }
+
+    companion object {
+        @Volatile private var loaded = false
+
+        fun load(): Boolean =
+            runCatching {
+                System.loadLibrary("rnnoise")
+                loaded = true
+            }.isSuccess
+
+        private fun ensureLoaded() {
+            if (!loaded) load()
+        }
+    }
+
+    private external fun nativeCreate(): Long
+    private external fun nativeDestroy()
+    private external fun nativeReset()
+    private external fun nativeProcess(input: FloatArray, len: Int, out: FloatArray): Int
+
+    init {
+        ensureLoaded()
+    }
+}

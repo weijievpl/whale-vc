@@ -1,0 +1,766 @@
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[fx] AEC=true NS=true AGC=false 全部禁用
+[gain-k] ①read n=960 rms=0.00000 pk=0.00000 clip=0.00% 累计贴顶=0.000%
+[gain] 收到 x48 n=3840 rms=0.00000 pk=0.00000
+[gain] 重采样输出 a16 n=1280 rms=0.00000 pk=0.00000
+[gain-k] ①read n=960 rms=0.00000 pk=0.00000 clip=0.00% 累计贴顶=0.000%
+[gain] 收到 x48 n=3840 rms=0.00000 pk=0.00000
+[gain] 重采样输出 a16 n=1280 rms=0.00000 pk=0.00000
+[gain-k] ①read n=960 rms=0.00000 pk=0.00000 clip=0.00% 累计贴顶=0.000%
+[gain] 收到 x48 n=3840 rms=0.00000 pk=0.00000
+[gain] 重采样输出 a16 n=1280 rms=0.00000 pk=0.00000
+[gain-k] ①read n=960 rms=0.00031 pk=0.00098 clip=0.00% 累计贴顶=0.000%
+[range] 上游量程异常 pk=128.000 rms=21.500 p99=104.0000 夹掉0样本 → x0.0200 → rms=0.2328 pk=0.9695
+[gain] 收到 x48 n=3840 rms=0.23284 pk=0.96951
+[gain] 重采样输出 a16 n=1280 rms=0.01740 pk=0.53598
+[range] 上游量程异常 pk=128.000 rms=52.247 p99=112.0000 夹掉0样本 → x0.0200 → rms=0.6165 pk=0.9695
+[gain] 收到 x48 n=3840 rms=0.61652 pk=0.96951
+[gain] 重采样输出 a16 n=1280 rms=0.03484 pk=0.53433
+[range] 上游量程异常 pk=80.000 rms=38.016 p99=71.0000 夹掉0样本 → x0.0200 → rms=0.4998 pk=0.9079
+[gain] 收到 x48 n=3840 rms=0.49977 pk=0.90791
+[gain] 重采样输出 a16 n=1280 rms=0.15221 pk=0.43940
+[range] 上游量程异常 pk=112.000 rms=40.736 p99=80.0000 夹掉0样本 → x0.0200 → rms=0.5220 pk=0.9599
+[gain] 重采样输出 a16 n=1280 rms=0.33021 pk=0.50792
+[range] 上游量程异常 pk=128.000 rms=58.050 p99=128.0000 夹掉0样本 → x0.0200 → rms=0.6254 pk=0.9695
+[gain] 重采样输出 a16 n=1280 rms=0.41578 pk=0.62569
+[range] 上游量程异常 pk=128.000 rms=58.202 p99=128.0000 夹掉0样本 → x0.0200 → rms=0.6181 pk=0.9695
+[gain] 重采样输出 a16 n=1280 rms=0.31424 pk=0.63223
+[gain] 重采样输出 a16 n=1280 rms=0.27980 pk=0.60677
+[gain] 重采样输出 a16 n=1280 rms=0.33350 pk=0.62801
+[gain] 重采样输出 a16 n=1280 rms=0.27182 pk=0.60260
+[gain] 重采样输出 a16 n=1280 rms=0.29694 pk=0.61442
+[gain] 重采样输出 a16 n=1280 rms=0.25457 pk=0.62787
+[gain] 重采样输出 a16 n=1280 rms=0.27905 pk=0.60107
+[diag] {"blk": 2, "blk_rms": 0.31322, "phone": {"shape": [64, 768], "rms": 0.21493, "absmax": 1.65372, "nan": 0}, "f0": {"n_voiced": 0, "min": 0, "med": 0, "max": 0}, "coarse": {"min": 1, "max": 1, "mean": 1.0}, "gen": {"rms": 0.03753, "absmax": 0.20887, "nan": 0, "accw_zero_frac": 0.0}}
+[gain] 重采样输出 a16 n=1280 rms=0.24709 pk=0.59448
+[gain] 重采样输出 a16 n=1280 rms=0.20326 pk=0.59130
+[gain] 重采样输出 a16 n=1280 rms=0.23965 pk=0.59776
+[gain] 重采样输出 a16 n=1280 rms=0.25390 pk=0.55992
+[gain] 重采样输出 a16 n=1280 rms=0.28496 pk=0.57182
+[gain] 重采样输出 a16 n=1280 rms=0.29511 pk=0.60155
+[gain] 重采样输出 a16 n=1280 rms=0.27770 pk=0.62028
+[diag] {"blk": 3, "blk_rms": 0.26021, "phone": {"shape": [64, 768], "rms": 0.2158, "absmax": 1.39905, "nan": 0}, "f0": {"n_voiced": 31, "min": 16.55, "med": 200.01, "max": 217.58}, "coarse": {"min": 1, "max": 60, "mean": 20.6}, "gen": {"rms": 0.06156, "absmax": 0.43182, "nan": 0, "accw_zero_frac": 0.0}}
+[gain] 重采样输出 a16 n=1280 rms=0.24539 pk=0.61001
+[gain] 重采样输出 a16 n=1280 rms=0.27297 pk=0.60130
+[gain] 重采样输出 a16 n=1280 rms=0.24697 pk=0.58879
+[gain] 重采样输出 a16 n=1280 rms=0.26230 pk=0.61208
+[gain] 重采样输出 a16 n=1280 rms=0.23557 pk=0.64595
+[gain] 重采样输出 a16 n=1280 rms=0.25725 pk=0.63373
+[gain] 重采样输出 a16 n=1280 rms=0.26351 pk=0.63876
+[diag] {"blk": 4, "blk_rms": 0.26257, "phone": {"shape": [64, 768], "rms": 0.21119, "absmax": 1.36874, "nan": 0}, "f0": {"n_voiced": 5, "min": 66.46, "med": 132.93, "max": 201.3}, "coarse": {"min": 1, "max": 54, "mean": 3.3}, "gen": {"rms": 0.03172, "absmax": 0.45155, "nan": 0, "accw_zero_frac": 0.0}}
+[gain] 重采样输出 a16 n=1280 rms=0.28228 pk=0.67855
+[gain] 重采样输出 a16 n=1280 rms=0.30295 pk=0.66191
+[gain] 重采样输出 a16 n=1280 rms=0.30709 pk=0.64055
+[gain] 重采样输出 a16 n=1280 rms=0.26866 pk=0.60114
+[gain] 重采样输出 a16 n=1280 rms=0.26424 pk=0.64780
+[gain] 重采样输出 a16 n=1280 rms=0.34248 pk=0.65947
+[diag] {"blk": 5, "blk_rms": 0.28738, "phone": {"shape": [64, 768], "rms": 0.21036, "absmax": 1.29668, "nan": 0}, "f0": {"n_voiced": 4, "min": 8.31, "med": 49.85, "max": 66.46}, "coarse": {"min": 1, "max": 7, "mean": 1.1}, "gen": {"rms": 0.03397, "absmax": 0.17058, "nan": 0, "accw_zero_frac": 0.0}}
+[gain] 重采样输出 a16 n=1280 rms=0.29757 pk=0.63183
+[gain] 重采样输出 a16 n=1280 rms=0.32589 pk=0.65639
+[gain] 重采样输出 a16 n=1280 rms=0.29905 pk=0.60442
+[gain] 重采样输出 a16 n=1280 rms=0.25671 pk=0.59479
+[gain] 重采样输出 a16 n=1280 rms=0.34529 pk=0.60813
+[gain] 重采样输出 a16 n=1280 rms=0.32003 pk=0.64062
+[gain] 重采样输出 a16 n=1280 rms=0.26154 pk=0.61156
+[onnxrole] 警告: gen 已累计 6 次走 ORT 慢路径（每块约 +450ms，会挤掉实时预算）
+[gain] 重采样输出 a16 n=1280 rms=0.26018 pk=0.62305
+[gain] 重采样输出 a16 n=1280 rms=0.26861 pk=0.62996
+[gain] 重采样输出 a16 n=1280 rms=0.30208 pk=0.61103
+[gain] 重采样输出 a16 n=1280 rms=0.27484 pk=0.67665
+[gain] 重采样输出 a16 n=1280 rms=0.31180 pk=0.70467
+[gain] 重采样输出 a16 n=1280 rms=0.32504 pk=0.66514
+[gain] 重采样输出 a16 n=1280 rms=0.32907 pk=0.64403
+[gain] 重采样输出 a16 n=1280 rms=0.29874 pk=0.69285
+[gain-k] ①read n=960 rms=0.00019 pk=0.00058 clip=0.00% 累计贴顶=0.000%
+[gain] 重采样输出 a16 n=1280 rms=0.26221 pk=0.66299
+[gain] 重采样输出 a16 n=1280 rms=0.26401 pk=0.66308
+[gain] 重采样输出 a16 n=1280 rms=0.26703 pk=0.61193
+[gain] 重采样输出 a16 n=1280 rms=0.28119 pk=0.59820
+[gain] 重采样输出 a16 n=1280 rms=0.27087 pk=0.63662
+[gain] 重采样输出 a16 n=1280 rms=0.29470 pk=0.60974
+[gain] 重采样输出 a16 n=1280 rms=0.27829 pk=0.64007
+[gain] 重采样输出 a16 n=1280 rms=0.31357 pk=0.62117
+[gain] 重采样输出 a16 n=1280 rms=0.33779 pk=0.59624
+[gain] 重采样输出 a16 n=1280 rms=0.29617 pk=0.59108
+[gain] 重采样输出 a16 n=1280 rms=0.28707 pk=0.60300
+[gain] 重采样输出 a16 n=1280 rms=0.24072 pk=0.66080
+[gain] 重采样输出 a16 n=1280 rms=0.28458 pk=0.68424
+[gain] 重采样输出 a16 n=1280 rms=0.25538 pk=0.63743
+[gain] 重采样输出 a16 n=1280 rms=0.27819 pk=0.61617
+[gain] 重采样输出 a16 n=1280 rms=0.24063 pk=0.56901
+[gain] 重采样输出 a16 n=1280 rms=0.23721 pk=0.61301
+[gain] 重采样输出 a16 n=1280 rms=0.21394 pk=0.57114
+[gain] 重采样输出 a16 n=1280 rms=0.26387 pk=0.59370
+[gain] 重采样输出 a16 n=1280 rms=0.30669 pk=0.63518
+[gain] 重采样输出 a16 n=1280 rms=0.30745 pk=0.62026
+[gain] 重采样输出 a16 n=1280 rms=0.30346 pk=0.59930
+[gain] 重采样输出 a16 n=1280 rms=0.25383 pk=0.62917
+[gain] 重采样输出 a16 n=1280 rms=0.26549 pk=0.61731
+[gain] 重采样输出 a16 n=1280 rms=0.25481 pk=0.61580
+[gain] 重采样输出 a16 n=1280 rms=0.21959 pk=0.57482
+[gain] 重采样输出 a16 n=1280 rms=0.22005 pk=0.59273
+[gain] 重采样输出 a16 n=1280 rms=0.24904 pk=0.56882
+[gain] 重采样输出 a16 n=1280 rms=0.28613 pk=0.61687
+[gain] 重采样输出 a16 n=1280 rms=0.27220 pk=0.60233
+[gain] 重采样输出 a16 n=1280 rms=0.27622 pk=0.61830
+[gain] 重采样输出 a16 n=1280 rms=0.25009 pk=0.62215
+[gain] 重采样输出 a16 n=1280 rms=0.31992 pk=0.60756
+[gain] 重采样输出 a16 n=1280 rms=0.34845 pk=0.58455
+[gain] 重采样输出 a16 n=1280 rms=0.31856 pk=0.61219
+[gain] 重采样输出 a16 n=1280 rms=0.32732 pk=0.60212
+[gain] 重采样输出 a16 n=1280 rms=0.26282 pk=0.58823
+[gain] 重采样输出 a16 n=1280 rms=0.31512 pk=0.63639
+[gain] 重采样输出 a16 n=1280 rms=0.34549 pk=0.62656
+[gain] 重采样输出 a16 n=1280 rms=0.32270 pk=0.61488
+[gain] 重采样输出 a16 n=1280 rms=0.29579 pk=0.59555
+[gain] 重采样输出 a16 n=1280 rms=0.32848 pk=0.60461
+[gain] 重采样输出 a16 n=1280 rms=0.26753 pk=0.65746
+[gain] 重采样输出 a16 n=1280 rms=0.25103 pk=0.63036
+[gain] 重采样输出 a16 n=1280 rms=0.27131 pk=0.62281
+[gain] 重采样输出 a16 n=1280 rms=0.25422 pk=0.60343
+[gain] 重采样输出 a16 n=1280 rms=0.30222 pk=0.60735
+[gain] 重采样输出 a16 n=1280 rms=0.28799 pk=0.67384
+[gain] 重采样输出 a16 n=1280 rms=0.25851 pk=0.60020
+[gain] 重采样输出 a16 n=1280 rms=0.30556 pk=0.63715
+[gain-k] ①read n=960 rms=0.00017 pk=0.00046 clip=0.00% 累计贴顶=0.000%
+[gain] 重采样输出 a16 n=1280 rms=0.31165 pk=0.62213
+[gain] 重采样输出 a16 n=1280 rms=0.27553 pk=0.59660
+[gain] 重采样输出 a16 n=1280 rms=0.24385 pk=0.60458
+[gain] 重采样输出 a16 n=1280 rms=0.27222 pk=0.60307
+[gain] 重采样输出 a16 n=1280 rms=0.25077 pk=0.59874
+[gain] 重采样输出 a16 n=1280 rms=0.28797 pk=0.60516
+[gain] 重采样输出 a16 n=1280 rms=0.24485 pk=0.58449
+[gain] 重采样输出 a16 n=1280 rms=0.27943 pk=0.60902
+[gain] 重采样输出 a16 n=1280 rms=0.25725 pk=0.58747
+[gain] 重采样输出 a16 n=1280 rms=0.28935 pk=0.61240
+[gain] 重采样输出 a16 n=1280 rms=0.23617 pk=0.59118
+[gain] 重采样输出 a16 n=1280 rms=0.26661 pk=0.62962
+[gain] 重采样输出 a16 n=1280 rms=0.26535 pk=0.60527
+[gain] 重采样输出 a16 n=1280 rms=0.23872 pk=0.60212
+[gain] 重采样输出 a16 n=1280 rms=0.25874 pk=0.58340
+[gain] 重采样输出 a16 n=1280 rms=0.23600 pk=0.58267
+[gain] 重采样输出 a16 n=1280 rms=0.28369 pk=0.61325
+[gain] 重采样输出 a16 n=1280 rms=0.22987 pk=0.57434
+[gain] 重采样输出 a16 n=1280 rms=0.22088 pk=0.60225
+[gain] 重采样输出 a16 n=1280 rms=0.25707 pk=0.64701
+[gain] 重采样输出 a16 n=1280 rms=0.32276 pk=0.60671
+[gain] 重采样输出 a16 n=1280 rms=0.32147 pk=0.61746
+[gain] 重采样输出 a16 n=1280 rms=0.29466 pk=0.61471
+[gain] 重采样输出 a16 n=1280 rms=0.29690 pk=0.61222
+[gain] 重采样输出 a16 n=1280 rms=0.30869 pk=0.61586
+[gain] 重采样输出 a16 n=1280 rms=0.29337 pk=0.63556
+[gain] 重采样输出 a16 n=1280 rms=0.28839 pk=0.63409
+[gain] 重采样输出 a16 n=1280 rms=0.29507 pk=0.66074
+[gain] 重采样输出 a16 n=1280 rms=0.29273 pk=0.69422
+[gain] 重采样输出 a16 n=1280 rms=0.29611 pk=0.64446
+[gain] 重采样输出 a16 n=1280 rms=0.29222 pk=0.67277
+[gain] 重采样输出 a16 n=1280 rms=0.29564 pk=0.63476
+[gain] 重采样输出 a16 n=1280 rms=0.29021 pk=0.67650
+[gain] 重采样输出 a16 n=1280 rms=0.29209 pk=0.64527
+[gain] 重采样输出 a16 n=1280 rms=0.27454 pk=0.64916
+[gain] 重采样输出 a16 n=1280 rms=0.29013 pk=0.62847
+[gain] 重采样输出 a16 n=1280 rms=0.36743 pk=0.61155
+[gain] 重采样输出 a16 n=1280 rms=0.36093 pk=0.67882
+[gain] 重采样输出 a16 n=1280 rms=0.33789 pk=0.63579
+[gain] 重采样输出 a16 n=1280 rms=0.34223 pk=0.64984
+[gain] 重采样输出 a16 n=1280 rms=0.26794 pk=0.64787
+[gain] 重采样输出 a16 n=1280 rms=0.32792 pk=0.63223
+[gain] 重采样输出 a16 n=1280 rms=0.38816 pk=0.61059
+[gain] 重采样输出 a16 n=1280 rms=0.36171 pk=0.59435
+[gain] 重采样输出 a16 n=1280 rms=0.34628 pk=0.57624
+[gain] 重采样输出 a16 n=1280 rms=0.27821 pk=0.62845
+[gain] 重采样输出 a16 n=1280 rms=0.33902 pk=0.62016
+[gain] 重采样输出 a16 n=1280 rms=0.29098 pk=0.61249
+[gain] 重采样输出 a16 n=1280 rms=0.30223 pk=0.60780
+[gain] 重采样输出 a16 n=1280 rms=0.33826 pk=0.65230
+[gain-k] ①read n=960 rms=0.00016 pk=0.00046 clip=0.00% 累计贴顶=0.000%
+[gain] 重采样输出 a16 n=1280 rms=0.27153 pk=0.61467
+[gain] 重采样输出 a16 n=1280 rms=0.27243 pk=0.63087
+[gain] 重采样输出 a16 n=1280 rms=0.25521 pk=0.59915
+[gain] 重采样输出 a16 n=1280 rms=0.21683 pk=0.61042
+[gain] 重采样输出 a16 n=1280 rms=0.22023 pk=0.61460
+[gain] 重采样输出 a16 n=1280 rms=0.25196 pk=0.63009
+[gain] 重采样输出 a16 n=1280 rms=0.28667 pk=0.65487
+[gain] 重采样输出 a16 n=1280 rms=0.28937 pk=0.60896
+[gain] 重采样输出 a16 n=1280 rms=0.33483 pk=0.60151
+[gain] 重采样输出 a16 n=1280 rms=0.28974 pk=0.62886
+[gain] 重采样输出 a16 n=1280 rms=0.34366 pk=0.60995
+[gain] 重采样输出 a16 n=1280 rms=0.33607 pk=0.60771
+[gain] 重采样输出 a16 n=1280 rms=0.27245 pk=0.61328
+[gain] 重采样输出 a16 n=1280 rms=0.28198 pk=0.64869
+[gain] 重采样输出 a16 n=1280 rms=0.33571 pk=0.68626
+[gain] 重采样输出 a16 n=1280 rms=0.30940 pk=0.63818
+[gain] 重采样输出 a16 n=1280 rms=0.32216 pk=0.65244
+[gain] 重采样输出 a16 n=1280 rms=0.25131 pk=0.60185
+[gain] 重采样输出 a16 n=1280 rms=0.23106 pk=0.62725
+[gain] 重采样输出 a16 n=1280 rms=0.29525 pk=0.61668
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[fx] AEC=true NS=true AGC=false 全部禁用
+[gain-k] ①read n=960 rms=0.00000 pk=0.00000 clip=0.00% 累计贴顶=0.000%
+[gain] 收到 x48 n=3840 rms=0.00000 pk=0.00000
+[gain] 重采样输出 a16 n=1280 rms=0.00000 pk=0.00000
+[gain-k] ①read n=960 rms=0.00000 pk=0.00000 clip=0.00% 累计贴顶=0.000%
+[gain] 收到 x48 n=3840 rms=0.00000 pk=0.00000
+[gain] 重采样输出 a16 n=1280 rms=0.00000 pk=0.00000
+[gain-k] ①read n=960 rms=0.00000 pk=0.00000 clip=0.00% 累计贴顶=0.000%
+[gain] 收到 x48 n=3840 rms=0.00000 pk=0.00000
+[gain] 重采样输出 a16 n=1280 rms=0.00000 pk=0.00000
+[gain-k] ①read n=960 rms=0.00049 pk=0.00089 clip=0.00% 累计贴顶=0.000%
+[range] 上游量程异常 pk=128.000 rms=35.496 p99=96.0000 夹掉0样本 → x0.0200 → rms=0.4397 pk=0.9695
+[gain] 收到 x48 n=3840 rms=0.43969 pk=0.96951
+[gain] 重采样输出 a16 n=1280 rms=0.11048 pk=0.60186
+[range] 上游量程异常 pk=128.000 rms=45.243 p99=116.0000 夹掉0样本 → x0.0200 → rms=0.5525 pk=0.9695
+[gain] 收到 x48 n=3840 rms=0.55250 pk=0.96951
+[gain] 重采样输出 a16 n=1280 rms=0.20500 pk=0.57740
+[range] 上游量程异常 pk=112.000 rms=39.091 p99=80.0000 夹掉0样本 → x0.0200 → rms=0.5033 pk=0.9599
+[gain] 收到 x48 n=3840 rms=0.50332 pk=0.95993
+[gain] 重采样输出 a16 n=1280 rms=0.25141 pk=0.46890
+[range] 上游量程异常 pk=128.000 rms=47.529 p99=118.4400 夹掉0样本 → x0.0200 → rms=0.5607 pk=0.9695
+[gain] 重采样输出 a16 n=1280 rms=0.35107 pk=0.60723
+[range] 上游量程异常 pk=128.000 rms=55.858 p99=128.0000 夹掉0样本 → x0.0200 → rms=0.6020 pk=0.9695
+[gain] 重采样输出 a16 n=1280 rms=0.36579 pk=0.60684
+[range] 上游量程异常 pk=128.000 rms=54.943 p99=128.0000 夹掉0样本 → x0.0200 → rms=0.5996 pk=0.9695
+[gain] 重采样输出 a16 n=1280 rms=0.33607 pk=0.59743
+[gain] 重采样输出 a16 n=1280 rms=0.32445 pk=0.61283
+[gain] 重采样输出 a16 n=1280 rms=0.30323 pk=0.60894
+[gain] 重采样输出 a16 n=1280 rms=0.23393 pk=0.57794
+[gain] 重采样输出 a16 n=1280 rms=0.22076 pk=0.60714
+[gain] 重采样输出 a16 n=1280 rms=0.24040 pk=0.59876
+[gain] 重采样输出 a16 n=1280 rms=0.25090 pk=0.63173
+[diag] {"blk": 2, "blk_rms": 0.29092, "phone": {"shape": [64, 768], "rms": 0.21943, "absmax": 1.45405, "nan": 0}, "f0": {"n_voiced": 8, "min": 8.91, "med": 26.72, "max": 44.28}, "coarse": {"min": 1, "max": 1, "mean": 1.0}, "gen": {"rms": 0.03159, "absmax": 0.1299, "nan": 0, "accw_zero_frac": 0.0}}
+[gain] 重采样输出 a16 n=1280 rms=0.24048 pk=0.59746
+[gain] 重采样输出 a16 n=1280 rms=0.22916 pk=0.58675
+[gain] 重采样输出 a16 n=1280 rms=0.23188 pk=0.57245
+[gain] 重采样输出 a16 n=1280 rms=0.27173 pk=0.62713
+[gain] 重采样输出 a16 n=1280 rms=0.30249 pk=0.58001
+[gain] 重采样输出 a16 n=1280 rms=0.22107 pk=0.64773
+[gain] 重采样输出 a16 n=1280 rms=0.23530 pk=0.61421
+[diag] {"blk": 3, "blk_rms": 0.24853, "phone": {"shape": [64, 768], "rms": 0.21459, "absmax": 1.41652, "nan": 0}, "f0": {"n_voiced": 4, "min": 3.32, "med": 19.92, "max": 26.57}, "coarse": {"min": 1, "max": 1, "mean": 1.0}, "gen": {"rms": 0.03949, "absmax": 0.28348, "nan": 0, "accw_zero_frac": 0.0}}
+[gain] 重采样输出 a16 n=1280 rms=0.23484 pk=0.60014
+[gain] 重采样输出 a16 n=1280 rms=0.25291 pk=0.59873
+[gain] 重采样输出 a16 n=1280 rms=0.25532 pk=0.58182
+[gain] 重采样输出 a16 n=1280 rms=0.28339 pk=0.63656
+[gain] 重采样输出 a16 n=1280 rms=0.23374 pk=0.63229
+[gain] 重采样输出 a16 n=1280 rms=0.26408 pk=0.60315
+[gain] 重采样输出 a16 n=1280 rms=0.28688 pk=0.59102
+[diag] {"blk": 4, "blk_rms": 0.25026, "phone": {"shape": [64, 768], "rms": 0.2119, "absmax": 1.48888, "nan": 0}, "f0": {"n_voiced": 4, "min": 1.66, "med": 9.96, "max": 13.28}, "coarse": {"min": 1, "max": 1, "mean": 1.0}, "gen": {"rms": 0.04198, "absmax": 0.20383, "nan": 0, "accw_zero_frac": 0.0}}
+[gain] 重采样输出 a16 n=1280 rms=0.22604 pk=0.56920
+[gain] 重采样输出 a16 n=1280 rms=0.15351 pk=0.51333
+[gain] 重采样输出 a16 n=1280 rms=0.26065 pk=0.67911
+[gain] 重采样输出 a16 n=1280 rms=0.26011 pk=0.61918
+[gain] 重采样输出 a16 n=1280 rms=0.24637 pk=0.57694
+[gain] 重采样输出 a16 n=1280 rms=0.26637 pk=0.60957
+[diag] {"blk": 5, "blk_rms": 0.24848, "phone": {"shape": [64, 768], "rms": 0.21298, "absmax": 1.30229, "nan": 0}, "f0": {"n_voiced": 4, "min": 0.21, "med": 1.25, "max": 1.66}, "coarse": {"min": 1, "max": 1, "mean": 1.0}, "gen": {"rms": 0.04717, "absmax": 0.34418, "nan": 0, "accw_zero_frac": 0.0}}
+[gain] 重采样输出 a16 n=1280 rms=0.24617 pk=0.57882
+[gain] 重采样输出 a16 n=1280 rms=0.26732 pk=0.61140
+[gain] 重采样输出 a16 n=1280 rms=0.23487 pk=0.63084
+[gain] 重采样输出 a16 n=1280 rms=0.29578 pk=0.61004
+[gain] 重采样输出 a16 n=1280 rms=0.24519 pk=0.61976
+[gain] 重采样输出 a16 n=1280 rms=0.25835 pk=0.61497
+[gain] 重采样输出 a16 n=1280 rms=0.23234 pk=0.58751
+[onnxrole] 警告: gen 已累计 6 次走 ORT 慢路径（每块约 +450ms，会挤掉实时预算）
+[gain] 重采样输出 a16 n=1280 rms=0.26865 pk=0.61563
+[gain] 重采样输出 a16 n=1280 rms=0.28405 pk=0.59763
+[gain] 重采样输出 a16 n=1280 rms=0.28763 pk=0.61240
+[gain] 重采样输出 a16 n=1280 rms=0.25627 pk=0.58478
+[gain] 重采样输出 a16 n=1280 rms=0.26675 pk=0.60106
+[gain] 重采样输出 a16 n=1280 rms=0.31688 pk=0.62626
+[gain] 重采样输出 a16 n=1280 rms=0.30993 pk=0.59395
+[gain] 重采样输出 a16 n=1280 rms=0.28652 pk=0.60961
+[gain-k] ①read n=960 rms=0.00017 pk=0.00037 clip=0.00% 累计贴顶=0.000%
+[gain] 重采样输出 a16 n=1280 rms=0.28721 pk=0.64288
+[gain] 重采样输出 a16 n=1280 rms=0.28714 pk=0.60487
+[gain] 重采样输出 a16 n=1280 rms=0.25806 pk=0.59581
+[gain] 重采样输出 a16 n=1280 rms=0.25427 pk=0.61542
+[gain] 重采样输出 a16 n=1280 rms=0.30083 pk=0.60066
+[gain] 重采样输出 a16 n=1280 rms=0.23972 pk=0.60402
+[gain] 重采样输出 a16 n=1280 rms=0.32247 pk=0.61985
+[gain] 重采样输出 a16 n=1280 rms=0.28322 pk=0.60052
+[gain] 重采样输出 a16 n=1280 rms=0.27970 pk=0.61989
+[gain] 重采样输出 a16 n=1280 rms=0.29555 pk=0.43669
+[gain] 重采样输出 a16 n=1280 rms=0.27190 pk=0.60345
+[gain] 重采样输出 a16 n=1280 rms=0.39163 pk=0.61654
+[gain] 重采样输出 a16 n=1280 rms=0.34111 pk=0.66017
+[gain] 重采样输出 a16 n=1280 rms=0.31346 pk=0.58916
+[gain] 重采样输出 a16 n=1280 rms=0.30590 pk=0.60436
+[gain] 重采样输出 a16 n=1280 rms=0.32929 pk=0.58125
+[gain] 重采样输出 a16 n=1280 rms=0.24579 pk=0.58798
+[gain] 重采样输出 a16 n=1280 rms=0.19435 pk=0.58920
+[gain] 重采样输出 a16 n=1280 rms=0.30473 pk=0.59351
+[gain] 重采样输出 a16 n=1280 rms=0.36648 pk=0.60710
+[gain] 重采样输出 a16 n=1280 rms=0.27979 pk=0.61882
+[gain] 重采样输出 a16 n=1280 rms=0.26341 pk=0.58656
+[gain] 重采样输出 a16 n=1280 rms=0.30293 pk=0.62681
+[gain] 重采样输出 a16 n=1280 rms=0.26604 pk=0.63131
+[gain] 重采样输出 a16 n=1280 rms=0.28911 pk=0.62433
+[gain] 重采样输出 a16 n=1280 rms=0.38952 pk=0.59676
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[fx] AEC=true NS=true AGC=false 全部禁用
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[p0-03] 1 个旧 worker 未退出，靠 pyLock 隔离（prev=0）
+[fx] AEC=true NS=true AGC=false 全部禁用
+[p0-03] 旧会话 finally 跳过 reset（session=2 已被取代）
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[fx] AEC=true NS=true AGC=false 全部禁用
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[fx] AEC=true NS=true AGC=false 全部禁用
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[fx] AEC=true NS=true AGC=false 全部禁用
+[gain-k] ①read n=960 rms=0.00000 pk=0.00000 clip=0.00% 累计贴顶=0.000%
+[gain] 收到 x48 n=3840 rms=0.00000 pk=0.00000
+[gain] 重采样输出 a16 n=1280 rms=0.00000 pk=0.00000
+[gain-k] ①read n=960 rms=0.00000 pk=0.00000 clip=0.00% 累计贴顶=0.000%
+[gain] 收到 x48 n=3840 rms=0.00000 pk=0.00000
+[gain] 重采样输出 a16 n=1280 rms=0.00000 pk=0.00000
+[gain-k] ①read n=960 rms=0.00000 pk=0.00000 clip=0.00% 累计贴顶=0.000%
+[gain] 收到 x48 n=3840 rms=0.00000 pk=0.00000
+[gain] 重采样输出 a16 n=1280 rms=0.00000 pk=0.00000
+[gain-k] ①read n=960 rms=0.00036 pk=0.00186 clip=0.00% 累计贴顶=0.000%
+[range] 上游量程异常 pk=128.000 rms=26.417 p99=112.0000 夹掉0样本 → x0.0200 → rms=0.2946 pk=0.9695
+[gain] 收到 x48 n=3840 rms=0.29465 pk=0.96951
+[gain] 重采样输出 a16 n=1280 rms=0.15606 pk=0.64165
+[range] 上游量程异常 pk=128.000 rms=51.587 p99=128.0000 夹掉0样本 → x0.0200 → rms=0.5801 pk=0.9695
+[gain] 收到 x48 n=3840 rms=0.58013 pk=0.96951
+[gain] 重采样输出 a16 n=1280 rms=0.30955 pk=0.63744
+[range] 上游量程异常 pk=128.000 rms=50.296 p99=128.0000 夹掉0样本 → x0.0200 → rms=0.5696 pk=0.9695
+[gain] 收到 x48 n=3840 rms=0.56962 pk=0.96951
+[gain] 重采样输出 a16 n=1280 rms=0.30778 pk=0.61923
+[range] 上游量程异常 pk=128.000 rms=50.736 p99=128.0000 夹掉0样本 → x0.0200 → rms=0.5750 pk=0.9695
+[gain] 重采样输出 a16 n=1280 rms=0.30560 pk=0.64886
+[range] 上游量程异常 pk=128.000 rms=50.985 p99=128.0000 夹掉0样本 → x0.0200 → rms=0.5719 pk=0.9695
+[gain] 重采样输出 a16 n=1280 rms=0.30903 pk=0.69125
+[range] 上游量程异常 pk=128.000 rms=49.123 p99=128.0000 夹掉0样本 → x0.0200 → rms=0.5639 pk=0.9695
+[gain] 重采样输出 a16 n=1280 rms=0.29963 pk=0.68317
+[gain] 重采样输出 a16 n=1280 rms=0.30202 pk=0.64581
+[gain] 重采样输出 a16 n=1280 rms=0.29855 pk=0.66923
+[gain] 重采样输出 a16 n=1280 rms=0.29610 pk=0.63023
+[gain] 重采样输出 a16 n=1280 rms=0.30119 pk=0.58957
+[gain] 重采样输出 a16 n=1280 rms=0.26434 pk=0.64270
+[gain] 重采样输出 a16 n=1280 rms=0.25476 pk=0.60837
+[diag] {"blk": 2, "blk_rms": 0.29515, "phone": {"shape": [64, 768], "rms": 0.21241, "absmax": 1.50577, "nan": 0}, "f0": {"n_voiced": 0, "min": 0, "med": 0, "max": 0}, "coarse": {"min": 1, "max": 1, "mean": 1.0}, "gen": {"rms": 0.05789, "absmax": 0.28595, "nan": 0, "accw_zero_frac": 0.0}}
+[gain] 重采样输出 a16 n=1280 rms=0.27353 pk=0.59998
+[gain] 重采样输出 a16 n=1280 rms=0.24931 pk=0.58091
+[gain] 重采样输出 a16 n=1280 rms=0.32277 pk=0.59486
+[gain] 重采样输出 a16 n=1280 rms=0.27473 pk=0.59820
+[gain] 重采样输出 a16 n=1280 rms=0.26955 pk=0.65170
+[gain] 重采样输出 a16 n=1280 rms=0.28987 pk=0.60246
+[gain] 重采样输出 a16 n=1280 rms=0.25098 pk=0.60526
+[diag] {"blk": 3, "blk_rms": 0.27611, "phone": {"shape": [64, 768], "rms": 0.21493, "absmax": 1.38617, "nan": 0}, "f0": {"n_voiced": 5, "min": 8.81, "med": 26.43, "max": 44.05}, "coarse": {"min": 1, "max": 1, "mean": 1.0}, "gen": {"rms": 0.04532, "absmax": 0.28686, "nan": 0, "accw_zero_frac": 0.0}}
+[gain] 重采样输出 a16 n=1280 rms=0.28387 pk=0.60176
+[gain] 重采样输出 a16 n=1280 rms=0.27408 pk=0.60168
+[gain] 重采样输出 a16 n=1280 rms=0.26109 pk=0.57282
+[gain] 重采样输出 a16 n=1280 rms=0.26901 pk=0.57173
+[gain] 重采样输出 a16 n=1280 rms=0.26019 pk=0.60181
+[gain] 重采样输出 a16 n=1280 rms=0.27533 pk=0.55947
+[gain] 重采样输出 a16 n=1280 rms=0.28579 pk=0.61546
+[diag] {"blk": 4, "blk_rms": 0.27054, "phone": {"shape": [64, 768], "rms": 0.21567, "absmax": 1.36586, "nan": 0}, "f0": {"n_voiced": 4, "min": 3.3, "med": 19.82, "max": 26.43}, "coarse": {"min": 1, "max": 1, "mean": 1.0}, "gen": {"rms": 0.04843, "absmax": 0.27764, "nan": 0, "accw_zero_frac": 0.0}}
+[gain] 重采样输出 a16 n=1280 rms=0.30419 pk=0.60098
+[gain] 重采样输出 a16 n=1280 rms=0.31894 pk=0.62416
+[gain] 重采样输出 a16 n=1280 rms=0.27193 pk=0.62403
+[gain] 重采样输出 a16 n=1280 rms=0.28601 pk=0.59990
+[gain] 重采样输出 a16 n=1280 rms=0.26016 pk=0.58977
+[gain] 重采样输出 a16 n=1280 rms=0.27375 pk=0.60399
+[diag] {"blk": 5, "blk_rms": 0.28507, "phone": {"shape": [64, 768], "rms": 0.21445, "absmax": 1.44628, "nan": 0}, "f0": {"n_voiced": 4, "min": 36.44, "med": 54.67, "max": 72.89}, "coarse": {"min": 1, "max": 10, "mean": 1.2}, "gen": {"rms": 0.05399, "absmax": 0.22943, "nan": 0, "accw_zero_frac": 0.0}}
+[gain] 重采样输出 a16 n=1280 rms=0.25083 pk=0.60388
+[gain] 重采样输出 a16 n=1280 rms=0.23562 pk=0.60187
+[gain] 重采样输出 a16 n=1280 rms=0.24952 pk=0.62730
+[gain] 重采样输出 a16 n=1280 rms=0.29539 pk=0.60589
+[gain] 重采样输出 a16 n=1280 rms=0.31383 pk=0.62372
+[gain] 重采样输出 a16 n=1280 rms=0.28399 pk=0.60616
+[gain] 重采样输出 a16 n=1280 rms=0.31305 pk=0.62341
+[onnxrole] 警告: gen 已累计 6 次走 ORT 慢路径（每块约 +450ms，会挤掉实时预算）
+[gain] 重采样输出 a16 n=1280 rms=0.31737 pk=0.62421
+[gain] 重采样输出 a16 n=1280 rms=0.25333 pk=0.60908
+[gain] 重采样输出 a16 n=1280 rms=0.32902 pk=0.62946
+[gain] 重采样输出 a16 n=1280 rms=0.27758 pk=0.62162
+[gain] 重采样输出 a16 n=1280 rms=0.27675 pk=0.62276
+[gain] 重采样输出 a16 n=1280 rms=0.28793 pk=0.59593
+[gain] 重采样输出 a16 n=1280 rms=0.27305 pk=0.61374
+[gain] 重采样输出 a16 n=1280 rms=0.30160 pk=0.61278
+[gain-k] ①read n=960 rms=0.00033 pk=0.00085 clip=0.00% 累计贴顶=0.000%
+[gain] 重采样输出 a16 n=1280 rms=0.31242 pk=0.58831
+[gain] 重采样输出 a16 n=1280 rms=0.31120 pk=0.61886
+[gain] 重采样输出 a16 n=1280 rms=0.27004 pk=0.58522
+[gain] 重采样输出 a16 n=1280 rms=0.24384 pk=0.62078
+[gain] 重采样输出 a16 n=1280 rms=0.29338 pk=0.60649
+[gain] 重采样输出 a16 n=1280 rms=0.31914 pk=0.61423
+[gain] 重采样输出 a16 n=1280 rms=0.26066 pk=0.61478
+[gain] 重采样输出 a16 n=1280 rms=0.26290 pk=0.61733
+[gain] 重采样输出 a16 n=1280 rms=0.26081 pk=0.61108
+[gain] 重采样输出 a16 n=1280 rms=0.32819 pk=0.59750
+[gain] 重采样输出 a16 n=1280 rms=0.31336 pk=0.59394
+[gain] 重采样输出 a16 n=1280 rms=0.31579 pk=0.59616
+[gain] 重采样输出 a16 n=1280 rms=0.27594 pk=0.61370
+[gain] 重采样输出 a16 n=1280 rms=0.28499 pk=0.64843
+[gain] 重采样输出 a16 n=1280 rms=0.30174 pk=0.61908
+[gain] 重采样输出 a16 n=1280 rms=0.26194 pk=0.65511
+[gain] 重采样输出 a16 n=1280 rms=0.25140 pk=0.60490
+[gain] 重采样输出 a16 n=1280 rms=0.26442 pk=0.60274
+[gain] 重采样输出 a16 n=1280 rms=0.23933 pk=0.58518
+[gain] 重采样输出 a16 n=1280 rms=0.28272 pk=0.61803
+[gain] 重采样输出 a16 n=1280 rms=0.28402 pk=0.62139
+[gain] 重采样输出 a16 n=1280 rms=0.24949 pk=0.58971
+[gain] 重采样输出 a16 n=1280 rms=0.28748 pk=0.59644
+[gain] 重采样输出 a16 n=1280 rms=0.26933 pk=0.62290
+[gain] 重采样输出 a16 n=1280 rms=0.27583 pk=0.60117
+[gain] 重采样输出 a16 n=1280 rms=0.28323 pk=0.59490
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[fx] AEC=true NS=true AGC=false 全部禁用
+[gain-k] ①read n=960 rms=0.00000 pk=0.00000 clip=0.00% 累计贴顶=0.000%
+[gain] 收到 x48 n=3840 rms=0.00000 pk=0.00000
+[gain] 重采样输出 a16 n=1280 rms=0.00000 pk=0.00000
+[gain-k] ①read n=960 rms=0.00000 pk=0.00000 clip=0.00% 累计贴顶=0.000%
+[gain] 收到 x48 n=3840 rms=0.00000 pk=0.00000
+[gain] 重采样输出 a16 n=1280 rms=0.00000 pk=0.00000
+[gain-k] ①read n=960 rms=0.00000 pk=0.00000 clip=0.00% 累计贴顶=0.000%
+[gain] 收到 x48 n=3840 rms=0.00000 pk=0.00000
+[gain] 重采样输出 a16 n=1280 rms=0.00000 pk=0.00000
+[gain-k] ①read n=960 rms=0.01195 pk=0.05350 clip=0.00% 累计贴顶=0.000%
+[range] 上游量程异常 pk=128.000 rms=33.571 p99=128.0000 夹掉0样本 → x0.0200 → rms=0.3714 pk=0.9695
+[gain] 收到 x48 n=3840 rms=0.37139 pk=0.96951
+[gain] 重采样输出 a16 n=1280 rms=0.19722 pk=0.80499
+[range] 上游量程异常 pk=128.000 rms=60.070 p99=128.0000 夹掉0样本 → x0.0200 → rms=0.6537 pk=0.9695
+[gain] 收到 x48 n=3840 rms=0.65366 pk=0.96951
+[gain] 重采样输出 a16 n=1280 rms=0.32651 pk=0.83184
+[range] 上游量程异常 pk=128.000 rms=60.170 p99=128.0000 夹掉0样本 → x0.0200 → rms=0.6420 pk=0.9695
+[gain] 收到 x48 n=3840 rms=0.64203 pk=0.96951
+[gain] 重采样输出 a16 n=1280 rms=0.32635 pk=0.89612
+[range] 上游量程异常 pk=128.000 rms=59.803 p99=128.0000 夹掉0样本 → x0.0200 → rms=0.6446 pk=0.9695
+[gain] 重采样输出 a16 n=1280 rms=0.32512 pk=0.84289
+[range] 上游量程异常 pk=128.000 rms=59.741 p99=128.0000 夹掉0样本 → x0.0200 → rms=0.6451 pk=0.9695
+[gain] 重采样输出 a16 n=1280 rms=0.33299 pk=0.85153
+[range] 上游量程异常 pk=128.000 rms=59.293 p99=128.0000 夹掉0样本 → x0.0200 → rms=0.6408 pk=0.9695
+[gain] 重采样输出 a16 n=1280 rms=0.32613 pk=0.82766
+[gain] 重采样输出 a16 n=1280 rms=0.30579 pk=0.87617
+[gain] 重采样输出 a16 n=1280 rms=0.29334 pk=0.81684
+[gain] 重采样输出 a16 n=1280 rms=0.21954 pk=0.57315
+[gain] 重采样输出 a16 n=1280 rms=0.20838 pk=0.61450
+[gain] 重采样输出 a16 n=1280 rms=0.20392 pk=0.56373
+[gain] 重采样输出 a16 n=1280 rms=0.21784 pk=0.55484
+[diag] {"blk": 2, "blk_rms": 0.27192, "phone": {"shape": [64, 768], "rms": 0.21187, "absmax": 1.36861, "nan": 0}, "f0": {"n_voiced": 37, "min": 44.03, "med": 114.7, "max": 658.88}, "coarse": {"min": 1, "max": 173, "mean": 25.6}, "gen": {"rms": 0.04483, "absmax": 0.27285, "nan": 0, "accw_zero_frac": 0.0}}
+[gain] 重采样输出 a16 n=1280 rms=0.29184 pk=0.52687
+[gain] 重采样输出 a16 n=1280 rms=0.30678 pk=0.54452
+[gain] 重采样输出 a16 n=1280 rms=0.27653 pk=0.63670
+[gain] 重采样输出 a16 n=1280 rms=0.27440 pk=0.62806
+[gain] 重采样输出 a16 n=1280 rms=0.25451 pk=0.64443
+[gain] 重采样输出 a16 n=1280 rms=0.29732 pk=0.71722
+[gain] 重采样输出 a16 n=1280 rms=0.29414 pk=0.79089
+[diag] {"blk": 3, "blk_rms": 0.27179, "phone": {"shape": [64, 768], "rms": 0.21322, "absmax": 1.2957, "nan": 0}, "f0": {"n_voiced": 43, "min": 11.03, "med": 139.2, "max": 442.16}, "coarse": {"min": 1, "max": 123, "mean": 29.1}, "gen": {"rms": 0.05462, "absmax": 0.41269, "nan": 0, "accw_zero_frac": 0.0}}
+[gain] 重采样输出 a16 n=1280 rms=0.30388 pk=0.82736
+[gain] 重采样输出 a16 n=1280 rms=0.29031 pk=0.75107
+[gain] 重采样输出 a16 n=1280 rms=0.29721 pk=0.65408
+[gain] 重采样输出 a16 n=1280 rms=0.34211 pk=0.92895
+[gain] 重采样输出 a16 n=1280 rms=0.34444 pk=0.84389
+[gain] 重采样输出 a16 n=1280 rms=0.32181 pk=0.87202
+[gain] 重采样输出 a16 n=1280 rms=0.31134 pk=0.85300
+[diag] {"blk": 4, "blk_rms": 0.31191, "phone": {"shape": [64, 768], "rms": 0.20784, "absmax": 1.08139, "nan": 0}, "f0": {"n_voiced": 64, "min": 92.67, "med": 110.9, "max": 132.69}, "coarse": {"min": 17, "max": 31, "mean": 25.4}, "gen": {"rms": 0.043, "absmax": 0.3116, "nan": 0, "accw_zero_frac": 0.0}}
+[gain] 重采样输出 a16 n=1280 rms=0.29585 pk=0.80906
+[gain] 重采样输出 a16 n=1280 rms=0.28521 pk=0.64436
+[gain] 重采样输出 a16 n=1280 rms=0.29158 pk=0.67906
+[gain] 重采样输出 a16 n=1280 rms=0.29265 pk=0.62994
+[gain] 重采样输出 a16 n=1280 rms=0.28215 pk=0.62334
+[gain] 重采样输出 a16 n=1280 rms=0.29596 pk=0.63892
+[diag] {"blk": 5, "blk_rms": 0.29733, "phone": {"shape": [64, 768], "rms": 0.20781, "absmax": 1.44915, "nan": 0}, "f0": {"n_voiced": 64, "min": 100.55, "med": 106.13, "max": 108.81}, "coarse": {"min": 20, "max": 23, "mean": 21.6}, "gen": {"rms": 0.04119, "absmax": 0.34003, "nan": 0, "accw_zero_frac": 0.0}}
+[gain] 重采样输出 a16 n=1280 rms=0.28946 pk=0.61838
+[gain] 重采样输出 a16 n=1280 rms=0.29694 pk=0.63376
+[gain] 重采样输出 a16 n=1280 rms=0.29324 pk=0.78797
+[gain] 重采样输出 a16 n=1280 rms=0.32743 pk=0.86538
+[gain] 重采样输出 a16 n=1280 rms=0.34332 pk=0.85867
+[gain] 重采样输出 a16 n=1280 rms=0.32369 pk=0.86304
+[gain] 重采样输出 a16 n=1280 rms=0.32994 pk=0.85868
+[onnxrole] 警告: gen 已累计 6 次走 ORT 慢路径（每块约 +450ms，会挤掉实时预算）
+[gain] 重采样输出 a16 n=1280 rms=0.33277 pk=0.81718
+[gain] 重采样输出 a16 n=1280 rms=0.31806 pk=0.86976
+[gain] 重采样输出 a16 n=1280 rms=0.29966 pk=0.83496
+[gain] 重采样输出 a16 n=1280 rms=0.28584 pk=0.77329
+[gain] 重采样输出 a16 n=1280 rms=0.29169 pk=0.67040
+[gain] 重采样输出 a16 n=1280 rms=0.29779 pk=0.66167
+[gain] 重采样输出 a16 n=1280 rms=0.28963 pk=0.73995
+[gain] 重采样输出 a16 n=1280 rms=0.29272 pk=0.61849
+[gain-k] ①read n=960 rms=0.00475 pk=0.01462 clip=0.00% 累计贴顶=0.000%
+[gain] 重采样输出 a16 n=1280 rms=0.29316 pk=0.65115
+[gain] 重采样输出 a16 n=1280 rms=0.29267 pk=0.64851
+[gain] 重采样输出 a16 n=1280 rms=0.29207 pk=0.62524
+[gain] 重采样输出 a16 n=1280 rms=0.28399 pk=0.63488
+[gain] 重采样输出 a16 n=1280 rms=0.29126 pk=0.62725
+[gain] 重采样输出 a16 n=1280 rms=0.30308 pk=0.62369
+[gain] 重采样输出 a16 n=1280 rms=0.29310 pk=0.79469
+[gain] 重采样输出 a16 n=1280 rms=0.29765 pk=0.81227
+[gain] 重采样输出 a16 n=1280 rms=0.29780 pk=0.85193
+[gain] 重采样输出 a16 n=1280 rms=0.29330 pk=0.61637
+[gain] 重采样输出 a16 n=1280 rms=0.29877 pk=0.70033
+[gain] 重采样输出 a16 n=1280 rms=0.29524 pk=0.62654
+[gain] 重采样输出 a16 n=1280 rms=0.29891 pk=0.85448
+[gain] 重采样输出 a16 n=1280 rms=0.30232 pk=0.83562
+[gain] 重采样输出 a16 n=1280 rms=0.29409 pk=0.84163
+[gain] 重采样输出 a16 n=1280 rms=0.31944 pk=0.83861
+[gain] 重采样输出 a16 n=1280 rms=0.29552 pk=0.83733
+[gain] 重采样输出 a16 n=1280 rms=0.30400 pk=0.84158
+[gain] 重采样输出 a16 n=1280 rms=0.29351 pk=0.79376
+[gain] 重采样输出 a16 n=1280 rms=0.31295 pk=0.81946
+[gain] 重采样输出 a16 n=1280 rms=0.29777 pk=0.79903
+[gain] 重采样输出 a16 n=1280 rms=0.29589 pk=0.65974
+[gain] 重采样输出 a16 n=1280 rms=0.27975 pk=0.65780
+[gain] 重采样输出 a16 n=1280 rms=0.28474 pk=0.65146
+[gain] 重采样输出 a16 n=1280 rms=0.28139 pk=0.61850
+[gain] 重采样输出 a16 n=1280 rms=0.29110 pk=0.64090
+[gain] 重采样输出 a16 n=1280 rms=0.30212 pk=0.64514
+[gain] 重采样输出 a16 n=1280 rms=0.29424 pk=0.63406
+[gain] 重采样输出 a16 n=1280 rms=0.29257 pk=0.79131
+[gain] 重采样输出 a16 n=1280 rms=0.29821 pk=0.83469
+[gain] 重采样输出 a16 n=1280 rms=0.30046 pk=0.82097
+[gain] 重采样输出 a16 n=1280 rms=0.32507 pk=0.88110
+[gain] 重采样输出 a16 n=1280 rms=0.31878 pk=0.85315
+[gain] 重采样输出 a16 n=1280 rms=0.31466 pk=0.92053
+[gain] 重采样输出 a16 n=1280 rms=0.29929 pk=0.87308
+[gain] 重采样输出 a16 n=1280 rms=0.29985 pk=0.85287
+[gain] 重采样输出 a16 n=1280 rms=0.30093 pk=0.67352
+[gain] 重采样输出 a16 n=1280 rms=0.29003 pk=0.65565
+[gain] 重采样输出 a16 n=1280 rms=0.29299 pk=0.63145
+[gain] 重采样输出 a16 n=1280 rms=0.29477 pk=0.62983
+[gain] 重采样输出 a16 n=1280 rms=0.29101 pk=0.62266
+[gain] 重采样输出 a16 n=1280 rms=0.29816 pk=0.73340
+[gain] 重采样输出 a16 n=1280 rms=0.30646 pk=0.77525
+[gain] 重采样输出 a16 n=1280 rms=0.29783 pk=0.81171
+[gain] 重采样输出 a16 n=1280 rms=0.31224 pk=0.87886
+[gain] 重采样输出 a16 n=1280 rms=0.29953 pk=0.87221
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
+[fx] AEC=true NS=true AGC=false 全部禁用
+[01:28:11] 正在加载 ONNX 角色引擎…
+[01:28:12] 试听失败：RuntimeError: [ORT 1] CreateSession hutao.onnx: Load model from /storage/emulated/0/models/hutao/hutao.onnx failed:system error number 13
+[01:29:15] [lifecycle] onStop → 保持引擎+注入+前台服务（后台续跑） engineOn=false injectOn=true
+[01:29:44] [lifecycle] onStart → 不重建引擎（后台未中断）
+[01:30:01] [lifecycle] onStop → 保持引擎+注入+前台服务（后台续跑） engineOn=false injectOn=true
+[01:30:06] [lifecycle] onStart → 不重建引擎（后台未中断）
+[01:44:32] 正在加载 ONNX 角色引擎…
+[01:44:32] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao/hubert768v2.onnx failed. File doesn't exist
+[02:46:36] 正在加载 ONNX 角色引擎…
+[02:46:36] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao/hubert768v2.onnx failed. File doesn't exist
+[02:46:38] 正在加载 ONNX 角色引擎…
+[02:46:38] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao/hubert768v2.onnx failed. File doesn't exist
+[02:55:39] 正在加载 ONNX 角色引擎…
+[02:55:43] ONNX 角色就绪：onnx_role: mode=ORT(CPU) 全部 init=0.53s pitch=0.0 rms_mix=0.25 块数=0 丢帧=0 每块 hub=0 f0=0 gen=0(sgen=0+htp=0) 合计=0ms
+[02:55:43] 已关闭系统 AGC/降噪/回声消除（保留原始麦克风信号）
+[02:55:43] ONNX 角色试听已启动（每 0.64s 出一段）
+[02:56:24] [lifecycle] onStop → 保持引擎+注入+前台服务（后台续跑） engineOn=true injectOn=false
+[02:56:24] [lifecycle] onStart → 不重建引擎（后台未中断）
+[13:10:43] 正在加载 ONNX 角色引擎…
+[13:10:43] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[15:20:18] 正在加载 ONNX 角色引擎…
+[15:20:19] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[19:07:00] 正在加载 ONNX 角色引擎…
+[19:07:00] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[19:07:03] 正在加载 ONNX 角色引擎…
+[19:07:03] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[19:07:03] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[19:07:03] 正在加载 ONNX 角色引擎…
+[19:07:03] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[19:07:04] 正在加载 ONNX 角色引擎…
+[19:07:04] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[19:07:04] 正在加载 ONNX 角色引擎…
+[19:07:04] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[19:07:05] 正在加载 ONNX 角色引擎…
+[19:07:05] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[19:07:06] 正在加载 ONNX 角色引擎…
+[19:07:07] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[19:07:07] 正在加载 ONNX 角色引擎…
+[19:07:07] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[19:07:09] 正在加载 ONNX 角色引擎…
+[19:07:09] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[19:07:14] 正在加载 ONNX 角色引擎…
+[19:07:15] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[19:07:15] 正在加载 ONNX 角色引擎…
+[19:07:15] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[19:07:15] 正在加载 ONNX 角色引擎…
+[19:07:15] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[19:07:16] 正在加载 ONNX 角色引擎…
+[19:07:16] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[19:07:16] 正在加载 ONNX 角色引擎…
+[19:07:16] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[19:07:28] [lifecycle] onStop → 保持引擎+注入+前台服务（后台续跑） engineOn=false injectOn=true
+[19:23:39] 正在加载 ONNX 角色引擎…
+[19:23:40] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[10:25:39] 正在加载 ONNX 角色引擎…
+[10:25:40] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[10:25:53] 调试页已打开
+[14:26:16] 正在加载 ONNX 角色引擎…
+[14:26:16] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[20:09:12] 正在加载 ONNX 角色引擎…
+[20:09:13] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[20:25:40] 正在加载 ONNX 角色引擎…
+[20:25:40] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[20:25:44] 正在加载 ONNX 角色引擎…
+[20:25:45] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[20:25:45] 正在加载 ONNX 角色引擎…
+[20:25:45] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[07:27:04] 调试页已打开
+[07:27:14] 正在加载 ONNX 角色引擎…
+[07:27:14] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[07:27:18] 正在加载 ONNX 角色引擎…
+[07:27:18] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[07:27:23] 正在加载 ONNX 角色引擎…
+[07:27:23] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[11:33:48] 正在加载 ONNX 角色引擎…
+[11:33:49] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[15:36:31] 正在加载 ONNX 角色引擎…
+[15:36:32] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[15:36:35] 正在加载 ONNX 角色引擎…
+[15:36:35] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[02:41:56] 正在加载 ONNX 角色引擎…
+[02:41:57] 试听失败：RuntimeError: [ORT 3] CreateSession hubert768v2.onnx: Load model from /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed:Load model /storage/emulated/0/models/hutao_broken_old/hubert768v2.onnx failed. File doesn't exist
+[03:06:24] 正在加载 ONNX 角色引擎…
+[03:06:25] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[03:06:26] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[03:06:26] ONNX 角色就绪：onnx_role: mode=ORT(CPU) 全部 init=0.33s pitch=0.0 rms_mix=0.25 块数=0 丢帧=0 每块 hub=0 f0=0 gen=0(sgen=0+htp=0) 合计=0ms
+[03:06:26] 已关闭系统 AGC/降噪/回声消除（保留原始麦克风信号）
+[03:06:26] ONNX 角色试听已启动（每 0.64s 出一段）
+[03:06:27] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[03:06:28] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[03:06:29] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[03:06:31] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[03:06:32] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[03:06:33] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[03:06:34] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[03:06:35] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[03:06:36] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[03:06:37] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[03:06:38] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[18:50:56] 正在加载 ONNX 角色引擎…
+[18:50:58] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[18:50:59] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[18:50:59] ONNX 角色就绪：onnx_role: mode=ORT(CPU) 全部 init=0.41s pitch=0.0 rms_mix=0.25 块数=0 丢帧=0 每块 hub=0 f0=0 gen=0(sgen=0+htp=0) 合计=0ms
+[18:50:59] 已关闭系统 AGC/降噪/回声消除（保留原始麦克风信号）
+[18:51:00] ONNX 角色试听已启动（每 0.64s 出一段）
+[18:51:09] 正在加载 ONNX 角色引擎…
+[18:51:10] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[18:51:11] ONNX 角色就绪：onnx_role: mode=ORT(CPU) 全部 init=0.41s pitch=0.0 rms_mix=0.25 块数=0 丢帧=0 每块 hub=0 f0=0 gen=0(sgen=0+htp=0) 合计=0ms
+[18:51:12] 正在加载 ONNX 角色引擎…
+[18:51:12] 已关闭系统 AGC/降噪/回声消除（保留原始麦克风信号）
+[18:51:12] ONNX 角色试听已启动（每 0.64s 出一段）
+[18:51:13] ONNX 角色就绪：onnx_role: mode=ORT(CPU) 全部 init=0.39s pitch=0.0 rms_mix=0.25 块数=0 丢帧=0 每块 hub=0 f0=0 gen=0(sgen=0+htp=0) 合计=0ms
+[18:51:13] 已关闭系统 AGC/降噪/回声消除（保留原始麦克风信号）
+[18:51:13] ONNX 角色试听已启动（每 0.64s 出一段）
+[18:51:14] 正在加载 ONNX 角色引擎…
+[18:51:15] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[18:51:16] ONNX 角色就绪：onnx_role: mode=ORT(CPU) 全部 init=0.36s pitch=0.0 rms_mix=0.25 块数=0 丢帧=0 每块 hub=0 f0=0 gen=0(sgen=0+htp=0) 合计=0ms
+[18:51:16] 已关闭系统 AGC/降噪/回声消除（保留原始麦克风信号）
+[18:51:16] ONNX 角色试听已启动（每 0.64s 出一段）
+[19:04:43] 正在加载 ONNX 角色引擎…
+[19:04:46] ONNX 角色就绪：onnx_role: mode=ORT(CPU) 全部 init=0.43s pitch=0.0 rms_mix=0.25 块数=0 丢帧=0 每块 hub=0 f0=0 gen=0(sgen=0+htp=0) 合计=0ms
+[19:04:46] 已关闭系统 AGC/降噪/回声消除（保留原始麦克风信号）
+[19:04:46] ONNX 角色试听已启动（每 0.64s 出一段）
+[19:06:50] [lifecycle] onStop → 保持引擎+注入+前台服务（后台续跑） engineOn=false injectOn=true
+[13:22:32] 调试页已打开
+[13:22:54] 调试页已打开
+[13:26:15] 正在加载 ONNX 角色引擎…
+[13:26:16] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[13:26:17] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[13:26:17] ONNX 角色就绪：onnx_role: mode=ORT(CPU) 全部 init=0.35s pitch=0.0 rms_mix=0.25 块数=0 丢帧=0 每块 hub=0 f0=0 gen=0(sgen=0+htp=0) 合计=0ms
+[13:26:17] 已关闭系统 AGC/降噪/回声消除（保留原始麦克风信号）
+[13:26:17] ONNX 角色试听已启动（每 0.64s 出一段）
+[13:26:18] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[13:26:19] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[13:26:20] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[13:26:21] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[13:26:22] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[13:26:23] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[13:26:24] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[13:26:25] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[13:26:27] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[13:26:28] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[13:26:29] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[13:26:30] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[13:26:31] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[13:28:04] [lifecycle] onStop → 保持引擎+注入+前台服务（后台续跑） engineOn=false injectOn=true
+[18:54:53] 调试页已打开
+[18:55:58] 调试页已打开
+[18:56:11] 正在加载 ONNX 角色引擎…
+[18:56:12] [arbiter] 目标开始录音：com.miui.voicetrigger → 开启注入 presets=[1, 5, 6, 7, 9, 10]
+[18:56:14] ONNX 角色就绪：onnx_role: mode=ORT(CPU) 全部 init=0.44s pitch=0.0 rms_mix=0.25 块数=0 丢帧=0 每块 hub=0 f0=0 gen=0(sgen=0+htp=0) 合计=0ms
+[18:56:14] 已关闭系统 AGC/降噪/回声消除（保留原始麦克风信号）
+[18:56:14] ONNX 角色试听已启动（每 0.64s 出一段）
+
+{
+  "ts": 1794765374042,
+  "engineRunning": false,
+  "halActive": true,
+  "injectRunning": false,
+  "injectError": null,
+  "engineProduced": 0,
+  "injectWritten": 0,
+  "engineRate": "0 样本/秒（模型还没产出，可能在等首个 0.64s 块）",
+  "injectRate": "通道未开启",
+  "engineInfo": "onnx_role: mode=ORT(CPU) 全部 init=0.44s pitch=0.0 rms_mix=0.25 块数=0 丢帧=0 每块 hub=0 f0=0 gen=0(sgen=0+htp=0) 合计=0ms",
+  "injectTargets": ["MIC", "VOICE_RECOGNITION", "VOICE_COMMUNICATION", "UNPROCESSED", "CAMCORDER", "VOICE_PERFORMANCE"],
+  "captureSource": "原始麦克风（默认路由）",
+  "rootType": "ksu",
+  "notice": "正在建立注入通道…"
+}
+❌ 普通麦克风（微信语音/录音机，冲突面最大）：RMS=49
+❌ 语音识别（多数游戏/语音助手）：RMS=6
+❌ 语音通话（电话/会议）：RMS=0
+❌ 原始未处理：RMS=20
+❌ 摄像：RMS=3
+❌ 演出录音：RMS=59
+
+通过 0/6 类
+未通过的类别，对应应用会听到原始麦克风。
+（自检由 root 起独立进程读取，和微信/录音机同一视角）[1794356931] helper READY presets=6,7,9,5,10 tcp=44345 gen=1
+[1794357025] cleanup 完成（gen=1 release）
+[1794362172] helper 启动失败: 连不上 helper 端口 44345｜phase=LISTEN tracks=5 port=34037[inject:app] start uid=0 presets=6,7,9,5,10 [inject:app] excludeMixRule(uid=10347) 已加 [inject:app] READY tracks=5 [inject:app] listening 127.0.0.1:44345 [inject:app] client connected [inject:app] client closed [inject:app] stop （gen=1）
+[1794362173] cleanup 完成（gen=1 启动失败回滚）
+[1794399068] helper 启动失败: 连不上 helper 端口 46451｜（gen=1）
+[1794399069] cleanup 完成（gen=1 启动失败回滚）
+[1794420444] helper READY presets=1,6,7,9,5,10 tcp=44297 gen=1
+[1794622006] helper READY presets=1,6,7,9,5,10 tcp=36211 gen=1
+[1794622026] cleanup 完成（gen=1 release）
+[1794678679] helper READY presets=1,6,7,9,5,10 tcp=36041 gen=1
+[1794678709] cleanup 完成（gen=1 release）
+[1794679504] helper READY presets=6,7,9,5,10 tcp=37833 gen=1
+[1794745597] helper READY presets=1,6,7,9,5,10 tcp=36641 gen=1
+[1794765394] helper READY presets=1,6,7,9,5,10 tcp=39559 gen=1
+[1794765424] cleanup 完成（gen=1 release）
+Killed 
+Killed 
+Killed 
+Terminated 
+Killed 
+Killed 
+Killed 
+Killed 
+Killed 
+[inject:app] client closed
+[inject:app] stop file detected

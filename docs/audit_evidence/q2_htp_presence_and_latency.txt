@@ -1,0 +1,161 @@
+== HTP ctx files required ==
+838:        gen_ctx_path = os.path.join(files_dir, 'models', 'hutao_fromhar_fp32_ctx.bin')
+839:        gen_sgen_path = os.path.join(files_dir, 'models', 'hutao_sgen_cpu.onnx')
+891:            hub = os.path.join(files_dir, 'models', 'hubert_mix_def_t4800.bin')
+892:            rmv = os.path.join(files_dir, 'models', 'rmvpe_fp32_64.bin.bin')
+950:            cv20480 = os.path.join(files_dir, 'models', 'contentvec_20480_ctx.bin')
+951:            cv10240 = os.path.join(files_dir, 'models', 'contentvec_10240.bin')
+1221:                    self.gsv.init(os.path.join(files_dir, 'models',
+1316:                self.gsv.init(os.path.join(self.files_dir, 'models',
+
+== do they exist in repo? ==
+(none above = absent)
+
+== rvc_api.init / gsv module ==
+# -*- coding: utf-8 -*-
+"""RVC App M1a: unsigned PD 激活 + 3 模型(hubert/rmvpe/gen)单模型推理验证。
+复用 GSV 的 libgsv_qnn.so 常驻封装(通用:任意 bin + graph_name,multi-slot 缓存)。
+profile 开关 → /sdcard/rvc_exp (默认关)。
+"""
+import ctypes
+import os
+import time
+
+import numpy as np
+
+from gsv_api import Gsv
+
+_STATE = {}
+
+# 当前激活角色目录(角色包解压后的根目录)。None = 旧行为(全部文件从 files_dir 读)。
+# 角色件(models/*.bin.bin、testdata/gf_*、periphery/索引)优先从这里读；
+# 共享件(hubert/rmvpe/fcpe/df3r、mel/emb/sine/cent_table/proj)不在角色包里，
+# _loc 自动回退到 files_dir。
+_ROLE_DIR = None
+
+_TYPE_DT = {0x32: np.int32, 0x64: np.int64, 0x216: np.float16, 0x232: np.float32}
+
+
+def set_role_dir(d):
+    """设置/清除当前角色目录(None = 清除,回退 files_dir 全量)。"""
+    global _ROLE_DIR
+    _ROLE_DIR = d
+
+
+def _loc(base, rel):
+    """角色件优先从 role_dir 读,否则回退 base(files_dir)。rel 用正斜杠相对路径。"""
+    if _ROLE_DIR:
+        cand = os.path.join(_ROLE_DIR, *rel.split("/"))
+        if os.path.isfile(cand):
+            return cand
+    return os.path.join(base, *rel.split("/"))
+
+
+def _preload(lib_dir):
+    """bionic 启动时缓存搜索路径,setenv LD_LIBRARY_PATH 对已缓存路径无效
+    → 必须按 soname 主动 dlopen(GSV 验证)。2.47 无 CalculatorStub,用 V69Stub。
+    libqti_dsp/libvmmem/libcdsprpc 不再手动加载:系统 libcdsprpc 由 AndroidManifest
+    <uses-native-library> 暴露,这里跳过。"""
+    order = ["libhidlbase.so",
+             "libhidltransport.so", "libhwbinder.so", "libhardware.so",
+             "libutils.so", "liblog.so", "libcutils.so", "libdmabufheap.so",
+             "libbase.so", "libc++.so", "libc++_shared.so",
+             "libQnnHtpV69Stub.so", "libQnnHtpV69CalculatorStub.so",
+             "libQnnHtpV73Stub.so", "libQnnHtpV73CalculatorStub.so",
+             "libQnnHtpV75Stub.so", "libQnnHtpV75CalculatorStub.so",
+             "libQnnHtpV79Stub.so", "libQnnHtpV79CalculatorStub.so",
+             "libQnnHtpV81Stub.so", "libQnnHtpV81CalculatorStub.so",
+             "libQnnHtpNetRunExtensions.so",
+             "vendor.qti.hardware.dsp@1.0.so"]
+    for name in order:
+        p = os.path.join(lib_dir, name)
+        if os.path.exists(p):
+            try:
+                ctypes.CDLL(p, mode=ctypes.RTLD_GLOBAL)
+
+== gsv_ort providers ==
+5:提供与 onnxruntime.InferenceSession 兼容的接口:
+6:  sess = gsv_ort.InferenceSession(model_path)
+41:    'CreateSessionOptions': _api.fn_10,
+42:    'ReleaseSessionOptions': _api.fn_100,
+43:    'SetSessionGraphOptimizationLevel': _api.fn_23,
+44:    'CreateSession': _api.fn_7,
+45:    'SessionGetInputCount': _api.fn_30,
+46:    'SessionGetInputName': _api.fn_36,
+47:    'SessionGetOutputCount': _api.fn_31,
+48:    'SessionGetOutputName': _api.fn_37,
+66:    'ReleaseSession': _api.fn_95,
+99:class InferenceSession:
+100:    """onnxruntime.InferenceSession 兼容接口(CPU,单线程)"""
+102:    def __init__(self, model_path, providers=None, sess_options=None):
+103:        _ = providers, sess_options
+122:        # SessionOptions + graph opt level ORT_ENABLE_ALL=99
+123:        _check(_cb('CreateSessionOptions', ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))(
+124:               ctypes.byref(self._opts)), 'CreateSessionOptions')
+125:        _check(_cb('SetSessionGraphOptimizationLevel', ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int)(
+126:               self._opts, 99), 'SetSessionGraphOptimizationLevel')
+127:        _check(_cb('CreateSession', ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p,
+129:               ctypes.byref(self._sess)), f'CreateSession {model_path}')
+130:        _cb('ReleaseSessionOptions', None, ctypes.c_void_p)(self._opts)
+133:        # 注意:arena(1) 的 BFCArena Free 会断言指针必须在区域内,SessionGetInputName
+151:        f = _cb('SessionGetInputCount' if is_input else 'SessionGetOutputCount',
+154:        g = _cb('SessionGetInputName' if is_input else 'SessionGetOutputName',
+241:        """释放本 Session 的全部原生资源。幂等。
+244:          1. 顺序错：先 ReleaseSession 再 ReleaseMemoryInfo ——
+252:          Allocator -> MemoryInfo -> Session -> Env
+253:        Env 是所有 Session 的父对象，必须最后；allocator 依附 session，必须最先。
+
+== runLatencyTest body ==
+    }
+
+    /** 延迟自测:合成音频推入测稳态 T_proc,结果持久化。
+     * 测延迟固定 idx=0(纯 NPU T_proc,不依赖索引资源)。 */
+    fun runLatencyTest() {
+        val p = params()
+        debugLog("测延迟 (key=${p.key} rms=%.2f idx=0 prot=%.2f)…".format(p.rms, p.prot))
+        viewModelScope.launch {
+            try {
+                val ms = withContext(Dispatchers.IO) {
+                    core.pyStreamCreate(_debugProfile.value, p.key, p.rms, 0f, p.prot, 64, 12)
+                    core.pyStreamMeasureLatency()
+                }
+                val s = "%.0f".format(ms)
+                core.prefs.edit().putString("latency_measured_ms", s).apply()
+                _latencyMs.value = s
+                debugLog("实测推理耗时 = $s ms（不含模型前瞻与音频缓冲）")
+            } catch (e: Throwable) {
+                debugLog("测延迟失败: $e")
+            }
+        }
+
+== py latency measurement (rvc_api) ==
+125:    t_init = time.perf_counter()
+128:        out_tag, time.perf_counter() - t_init,
+132:    t0 = time.perf_counter()
+134:    dt = (time.perf_counter() - t0) * 1000
+213:    t0 = time.perf_counter()
+216:    t_ass = (time.perf_counter() - t0) * 1000
+226:    t0 = time.perf_counter()
+231:    t_mel = (time.perf_counter() - t0) * 1000
+237:    t0 = time.perf_counter()
+247:    t_dsp = (time.perf_counter() - t0) * 1000
+272:    t0 = time.perf_counter()
+274:    t_gen = (time.perf_counter() - t0) * 1000
+340:    t0 = time.perf_counter()
+348:    t_zp = (time.perf_counter() - t0) * 1000
+364:        t0 = time.perf_counter()
+370:        t_dec += time.perf_counter() - t0
+397:    t0 = time.perf_counter()
+443:        t_f0 = (time.perf_counter() - t0) * 1000
+457:        t_ph = (time.perf_counter() - t0) * 1000
+480:    t_zp = (time.perf_counter() - t0) * 1000
+492:        t1 = time.perf_counter()
+497:        t_dec += time.perf_counter() - t1
+544:    t0 = time.perf_counter()
+551:    dt = (time.perf_counter() - t0) * 1000
+741:    t0 = time.perf_counter()
+766:    _tm.append(("mel+f0(%s)" % f0_method, time.perf_counter()))
+776:    _tm.append(("f0post", time.perf_counter()))
+782:    _tm.append(("ph:init", time.perf_counter()))
+789:    _tm.append(("ph:hubert", time.perf_counter()))
+794:    _tm.append(("ph:idxmix", time.perf_counter()))

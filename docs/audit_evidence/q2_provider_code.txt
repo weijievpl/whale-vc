@@ -1,0 +1,523 @@
+## QNN provider code
+package com.rvc.app
+
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtSession
+import android.util.Log
+import java.io.File
+import java.nio.FloatBuffer
+import java.nio.LongBuffer
+
+/**
+ * QNN/HTP 探针 + 基准（App 进程内）。
+ *
+ * 已确认（2026-11-07 实测）：
+ *  - App 进程里 libQnnHtpV79Stub.so / libcdsprpc.so 都能正常 dlopen
+ *    （Termux 里会因 libunwindstack 缺 Xzs_Construct 失败）
+ *  - QNN EP session 能创建，推理 467ms vs CPU 900ms → HTP 真实生效
+ *
+ * 本文件负责把 QNN 的各种加速开关逐个测出来，给 Python 侧定参数。
+ */
+object OrtQnnProbe {
+
+    private const val TAG = "OrtQnnProbe"
+
+    data class Result(
+        val ok: Boolean,
+        val providers: List<String>,
+        val createMs: Long,
+        val runsMs: List<Long>,
+        val htpLoaded: List<String>,
+        val message: String,
+    ) {
+        val avgMs: Long get() = if (runsMs.isEmpty()) 0 else runsMs.average().toLong()
+    }
+
+    /** 本机 HTP 架构后缀（sm8750 → V79）。 */
+    fun socSuffix(): String = when (RoleManager.effectiveSoc().lowercase()) {
+        "sm8475", "sm8450" -> "V69"
+        "sm8550" -> "V73"
+        "sm8650" -> "V75"
+        "sm8750" -> "V79"
+        "sm8850" -> "V81"
+        else -> "V79"
+    }
+
+    fun loadedQnnLibsPublic(): List<String> = loadedQnnLibs()
+
+    private fun loadedQnnLibs(): List<String> = try {
+        File("/proc/self/maps").readLines()
+            .mapNotNull { it.split(Regex("\\s+")).lastOrNull() }
+            .filter {
+                it.contains("Qnn", true) || it.contains("cdsprpc", true) ||
+                    it.contains("vmmem", true) || it.contains("adsprpc", true)
+            }
+            .distinct()
+            .sorted()
+    } catch (e: Throwable) {
+        emptyList()
+    }
+
+    /** 模型目录候选（外部存储 → app 私有）。 */
+    fun findModelDir(filesDir: File? = null): File? {
+        val cands = buildList {
+            add(File(android.os.Environment.getExternalStorageDirectory(), "models/胡桃"))
+            add(File(android.os.Environment.getExternalStorageDirectory(), "源码/模型/胡桃"))
+            if (filesDir != null) add(File(filesDir, "onnx"))
+        }
+        return cands.firstOrNull { File(it, "hutao.onnx").isFile }
+    }
+
+    // ---------------------------------------------------------------- 推理
+
+    /** 用固定形状跑 hutao.onnx：先 warmup 次不计，再计 timed 次。 */
+    private fun runHutao(
+        env: OrtEnvironment, session: OrtSession,
+        out: MutableList<Long>, warmup: Int, timed: Int,
+    ) {
+        val n = 64
+        repeat(warmup + timed) { idx ->
+            val feeds = HashMap<String, OnnxTensor>()
+            try {
+                feeds["phone"] = OnnxTensor.createTensor(
+                    env, FloatBuffer.wrap(FloatArray(n * 768) { 0.01f }),
+                    longArrayOf(1, n.toLong(), 768))
+                feeds["phone_lengths"] = OnnxTensor.createTensor(
+                    env, LongBuffer.wrap(longArrayOf(n.toLong())), longArrayOf(1))
+                feeds["pitch"] = OnnxTensor.createTensor(
+                    env, LongBuffer.wrap(LongArray(n) { 60L }), longArrayOf(1, n.toLong()))
+                feeds["nsff0"] = OnnxTensor.createTensor(
+                    env, FloatBuffer.wrap(FloatArray(n) { 200f }), longArrayOf(1, n.toLong()))
+                feeds["sid"] = OnnxTensor.createTensor(
+                    env, LongBuffer.wrap(longArrayOf(0L)), longArrayOf(1))
+                val t0 = System.currentTimeMillis()
+                session.run(feeds).use { r -> r.size() }
+                val dt = System.currentTimeMillis() - t0
+                if (idx >= warmup) out.add(dt)
+            } finally {
+                feeds.values.forEach { runCatching { it.close() } }
+            }
+        }
+    }
+
+    /** CPU 基线（8 线程）。 */
+    fun probeCpu(modelDir: File, threads: Int = 8): Result {
+        val model = File(modelDir, "hutao.onnx")
+        if (!model.isFile) {
+            return Result(false, emptyList(), 0, emptyList(), loadedQnnLibs(),
+                "缺模型: ${model.absolutePath}")
+        }
+        val env = OrtEnvironment.getEnvironment()
+        val so = OrtSession.SessionOptions()
+        val session: OrtSession
+        val createMs: Long
+        try {
+            so.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            so.setIntraOpNumThreads(threads)
+            val t0 = System.currentTimeMillis()
+            session = env.createSession(model.absolutePath, so)
+            createMs = System.currentTimeMillis() - t0
+        } catch (t: Throwable) {
+            runCatching { so.close() }
+            return Result(false, emptyList(), 0, emptyList(), loadedQnnLibs(),
+                "CPU session 失败: ${t.message}")
+        } finally {
+            runCatching { so.close() }
+        }
+        val runs = ArrayList<Long>()
+        try {
+            runHutao(env, session, runs, warmup = 1, timed = 3)
+        } catch (t: Throwable) {
+            return Result(false, emptyList(), createMs, runs, loadedQnnLibs(),
+                "CPU 推理失败: ${t.message}")
+        } finally {
+            runCatching { session.close() }
+        }
+        return Result(true, emptyList(), createMs, runs, emptyQnnLibs, "CPU threads=$threads")
+    }
+
+    private val emptyQnnLibs: List<String> = emptyList()
+
+    /** QNN 一次（默认参数）。 */
+    fun probe(modelDir: File, nativeLibDir: String): Result =
+        probeWith(modelDir, nativeLibDir, qnnOpts(nativeLibDir), "QNN 默认")
+
+    /** 构造 QNN provider 选项。 */
+    fun qnnOpts(
+        nativeLibDir: String,
+        fp16: Boolean = true,
+        perfMode: String = "burst",
+        cacheDir: File? = null,
+        graphOpt: Boolean = true,
+    ): Map<String, String> {
+        val m = LinkedHashMap<String, String>()
+        m["backend_path"] = File(nativeLibDir, "libQnnHtp.so").absolutePath
+        m["htp_performance_mode"] = perfMode
+        m["rpc_control_latency"] = "100"
+        if (fp16) m["enable_htp_fp16_precision"] = "1"
+        if (graphOpt) m["htp_graph_finalization_optimization_mode"] = "3"
+        if (cacheDir != null) {
+            m["qnn_context_cache_enable"] = "1"
+            m["qnn_context_cache_path"] = File(cacheDir, "ctxcache").absolutePath
+        }
+        return m
+    }
+
+    /** QNN 带自定义选项。 */
+    fun probeWith(
+        modelDir: File, nativeLibDir: String,
+        opts: Map<String, String>, label: String,
+        warmup: Int = 2, timed: Int = 4,
+    ): Result {
+        val model = File(modelDir, "hutao.onnx")
+        if (!model.isFile) {
+            return Result(false, emptyList(), 0, emptyList(), loadedQnnLibs(),
+                "缺模型: ${model.absolutePath}")
+        }
+        val env = try {
+            OrtEnvironment.getEnvironment()
+        } catch (t: Throwable) {
+            return Result(false, emptyList(), 0, emptyList(), loadedQnnLibs(),
+                "ORT 初始化失败: ${t.message}")
+        }
+        val providers = try {
+            OrtEnvironment.getAvailableProviders().map { it.name }
+        } catch (t: Throwable) {
+            emptyList()
+        }
+        if (!providers.contains("QNN")) {
+            return Result(false, providers, 0, emptyList(), loadedQnnLibs(),
+                "libonnxruntime.so 不含 QNN EP（providers=$providers）")
+        }
+
+        val so = OrtSession.SessionOptions()
+        var session: OrtSession? = null
+        val createMs: Long
+        try {
+            so.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            so.setIntraOpNumThreads(4)
+            so.addQnn(opts)
+            val t0 = System.currentTimeMillis()
+            session = env.createSession(model.absolutePath, so)
+            createMs = System.currentTimeMillis() - t0
+        } catch (t: Throwable) {
+            runCatching { so.close() }
+            return Result(false, providers, 0, emptyList(), loadedQnnLibs(),
+                "$label session 失败(${socSuffix()}): ${t.message}")
+        } finally {
+            runCatching { so.close() }
+        }
+
+        val runs = ArrayList<Long>()
+        try {
+            runHutao(env, session, runs, warmup, timed)
+        } catch (t: Throwable) {
+            runCatching { session!!.close() }
+            return Result(false, providers, createMs, runs, loadedQnnLibs(),
+                "$label 推理失败: ${t.message}")
+        }
+        runCatching { session!!.close() }
+
+        val libs = loadedQnnLibs()
+        val stub = libs.any { it.contains(socSuffix(), true) }
+        val msg = "$label providers=$providers create=${createMs}ms runs=$runs " +
+            "HTP=${if (stub) "已加载" else "未确认"}"
+        Log.i(TAG, msg)
+        return Result(true, providers, createMs, runs, libs, msg)
+    }
+
+    /** 多种 QNN 配置横扫，返回可读报告。 */
+    fun sweep(modelDir: File, nativeLibDir: String, cacheDir: File): String {
+        val sb = StringBuilder()
+        sb.append("=== QNN 参数扫描 ===\n")
+
+        val cpu = runCatching { probeCpu(modelDir, 8) }
+            .getOrElse { Result(false, emptyList(), 0, emptyList(), emptyList(),
+                "异常:" + it.message) }
+        sb.append("CPU(8线程) : create=${cpu.createMs}ms runs=${cpu.runsMs} avg=${cpu.avgMs}ms\n")
+
+        data class Case(val name: String, val opts: Map<String, String>)
+        val cases = listOf(
+            Case("QNN fp16+burst", qnnOpts(nativeLibDir, fp16 = true, perfMode = "burst")),
+            Case("QNN fp32+burst", qnnOpts(nativeLibDir, fp16 = false, perfMode = "burst")),
+            Case("QNN fp16+sustained", qnnOpts(nativeLibDir, fp16 = true, perfMode = "sustained_high_performance")),
+            Case("QNN fp16+burst+cache", qnnOpts(nativeLibDir, fp16 = true, perfMode = "burst", cacheDir = cacheDir)),
+        )
+        for (c in cases) {
+            val r = runCatching { probeWith(modelDir, nativeLibDir, c.opts, c.name) }
+                .getOrElse { Result(false, emptyList(), 0, emptyList(), emptyList(),
+                    "异常:" + it.message) }
+            sb.append("${c.name} : ok=${r.ok} create=${r.createMs}ms runs=${r.runsMs} avg=${r.avgMs}ms\n")
+            if (!r.ok) sb.append("    └ ${r.message}\n")
+        }
+        sb.append("已加载: ").append(loadedQnnLibs().joinToString(" | "))
+        return sb.toString()
+    }
+}
+
+## onnx diagnostics
+# -*- coding: utf-8 -*-
+"""细粒度诊断：3 模型 × (CPU/QNN) + block() 分段耗时。
+
+要回答两个问题：
+  1) QNN 到底有没有比 CPU 快（同线程数、同进程、交替测）
+  2) onnx_role.block() 里 gen 段 4916ms 的时间花在哪
+"""
+import os
+import time
+
+import numpy as np
+
+MD = '/storage/emulated/0/models/胡桃'
+
+
+def _feeds_gen():
+    return {
+        'phone': np.zeros((1, 64, 768), np.float32) + 0.01,
+        'phone_lengths': np.array([64], np.int64),
+        'pitch': np.full((1, 64), 60, np.int64),
+        'nsff0': np.full((1, 64), 200.0, np.float32),
+        'sid': np.array([0], np.int64),
+    }
+
+
+def _feeds_hub():
+    return {'source': np.zeros((1, 1, 16000), np.float32) + 0.01}
+
+
+def _feeds_f0():
+    return {'input': np.zeros((1, 128, 256), np.float32) + 0.1}
+
+
+CASES = [
+    ('hubert768v2.onnx', _feeds_hub),
+    ('rmvpe.onnx', _feeds_f0),
+    ('hutao.onnx', _feeds_gen),
+]
+
+
+def _bench(o, model, feeds_fn, opts, threads, n=3):
+    feeds = feeds_fn()
+    t0 = time.time()
+    s = o.session(os.path.join(MD, model), opts, threads)
+    ct = time.time() - t0
+    s.run(feeds)
+    ts = []
+    for _ in range(n):
+        t0 = time.time()
+        s.run(feeds)
+        ts.append((time.time() - t0) * 1000)
+    s.close()
+    return ct, ts
+
+
+def main_text(native_lib_dir, threads=8):
+    import onnx_role as R
+    out = []
+    try:
+        o = R._Ort(os.path.join(native_lib_dir, 'libonnxruntime.so'))
+        htp = os.path.join(native_lib_dir, 'libQnnHtp.so')
+        qnn = {
+            'backend_path': htp,
+            'htp_performance_mode': 'burst',
+            'rpc_control_latency': '100',
+            'enable_htp_fp16_precision': '1',
+            'htp_graph_finalization_optimization_mode': '3',
+        }
+        out.append('ORT %s threads=%d' % (o.ver, threads))
+        out.append('providers=%s' % o.providers())
+
+        # 交替测，避免热节流偏差
+        for model, ff in CASES:
+            for tag, opts in [('CPU', None), ('QNN', qnn)]:
+                try:
+                    ct, ts = _bench(o, model, ff, opts, threads)
+                    out.append('%-18s %-3s create=%.2fs runs=%s avg=%.0fms'
+                               % (model, tag, ct, [round(v) for v in ts],
+                                  float(np.mean(ts))))
+                except Exception as e:
+                    out.append('%-18s %-3s FAIL %s' % (model, tag, str(e)[:200]))
+
+        # block() 分段
+        out.append('--- block() 分段 ---')
+        role = R.OnnxRole(MD, native_lib_dir, use_qnn=True, threads=threads,
+                          pitch=0.0, rms_mix=0.75, verbose=False)
+        blk = (np.random.randn(R.BLK16).astype(np.float32) * 0.05)
+        # 预热一次
+        role.block(blk)
+        for i in range(3):
+            role.t_hub = role.t_f0 = role.t_gen = 0.0
+            t0 = time.time()
+            y = role.block(blk)
+            tot = (time.time() - t0) * 1000
+            out.append('blk%d total=%.0fms hub=%.0f f0=%.0f gen=%.0f peak=%.3f'
+                       % (i, tot, role.t_hub * 1000, role.t_f0 * 1000,
+                          role.t_gen * 1000, float(np.abs(y).max())))
+        out.append('providers: ' + role.providers)
+    except Exception as e:
+        import traceback
+        out.append('ERR ' + repr(e))
+        out.append(traceback.format_exc())
+    return '\n'.join(out)
+
+
+if __name__ == '__main__':
+    import sys
+    print(main_text(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 8))
+
+## ep context
+# -*- coding: utf-8 -*-
+"""决定性实验：用 ep.context_enable 让 QNN EP 把 hutao.onnx 编译成 EPContext。
+
+来源：qai_appbuilder 2.51.40 的 qnncontext.py::_build_qnn_session 证实
+  so.add_session_config_entry("ep.context_enable", "1")
+  so.add_session_config_entry("ep.context_file_path", "<model>_ctx.onnx")
+是 QNN EP 编译并序列化 HTP 图的官方路径。
+
+之前只试了 qnn_context_cache_enable（那是 ORT 的缓存层，不是 EP 编译），
+所以 HTP 从未真正被激活。
+
+注意：qnncontext.py 明确说不要设 enable_htp_graph_finalization_optimization_level
+和不要关 ORT 图优化（会破坏 layout transformer 对 nhwc 节点的协调）。
+"""
+import os
+import time
+
+import numpy as np
+
+MD = '/storage/emulated/0/models/胡桃'
+
+
+def _feeds():
+    return {
+        'phone': np.zeros((1, 64, 768), np.float32) + 0.01,
+        'phone_lengths': np.array([64], np.int64),
+        'pitch': np.full((1, 64), 60, np.int64),
+        'nsff0': np.full((1, 64), 200.0, np.float32),
+        'sid': np.array([0], np.int64),
+    }
+
+
+def _libs():
+    try:
+        return sorted({l.split()[-1] for l in open('/proc/self/maps')
+                       if any(k in l for k in ('Qnn', 'cdsprpc', 'vmmem'))})
+    except Exception:
+        return []
+
+
+def main_text(native_lib_dir, out_dir, threads=4):
+    import ctypes
+    import onnx_role as R
+    out = []
+    o = R._Ort(os.path.join(native_lib_dir, 'libonnxruntime.so'))
+    htp = os.path.join(native_lib_dir, 'libQnnHtp.so')
+    model = os.path.join(MD, 'hutao.onnx')
+    f = _feeds()
+    os.makedirs(out_dir, exist_ok=True)
+    out.append('ORT %s' % o.ver)
+
+    # CPU 基线
+    s = o.session(model, threads)
+    s.run(f)
+    ts = []
+    for _ in range(3):
+        t0 = time.time()
+        s.run(f)
+        ts.append((time.time() - t0) * 1000)
+    cpu = float(np.mean(ts))
+    out.append('CPU avg=%.0fms' % cpu)
+    s.close()
+
+    ctx_path = os.path.join(out_dir, 'hutao_ctx.onnx')
+
+    def make_session(extra):
+        so = ctypes.c_void_p()
+        o._check(o._cb('CreateSessionOptions', ctypes.c_void_p,
+                       ctypes.POINTER(ctypes.c_void_p))(ctypes.byref(so)), 'opts')
+        o._check(o._cb('SetIntraOpNumThreads', ctypes.c_void_p,
+                       ctypes.c_void_p, ctypes.c_int)(so, threads), 'th')
+        d = {'backend_path': htp}
+        d.update(extra)
+        n = len(d)
+        keys = (ctypes.c_char_p * n)(*[k.encode() for k in d])
+        vals = (ctypes.c_char_p * n)(*[str(v).encode() for v in d.values()])
+        o._check(o._cb('SessionOptionsAppendExecutionProvider', ctypes.c_void_p,
+                       ctypes.c_void_p, ctypes.c_char_p,
+                       ctypes.POINTER(ctypes.c_char_p),
+                       ctypes.POINTER(ctypes.c_char_p), ctypes.c_size_t)(
+            so, b'QNNExecutionProvider', keys, vals, n), 'EP')
+        sess = ctypes.c_void_p()
+        o._check(o._cb('CreateSession', ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p,
+                       ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))(
+            o.env, os.fsencode(model), so, ctypes.byref(sess)), 'CreateSession')
+        o._cb('ReleaseSessionOptions', None, ctypes.c_void_p)(so)
+        return R._Sess(o, sess)
+
+    # 1) 编译：ep.context_enable
+    try:
+        t0 = time.time()
+        s1 = make_session({
+            'ep.context_enable': '1',
+            'ep.context_file_path': ctx_path,
+        })
+        ct = time.time() - t0
+        out.append('EPContext 编译 create=%.2fs' % ct)
+        s1.run(f)
+        ts = []
+        for _ in range(3):
+            t0 = time.time()
+            s1.run(f)
+            ts.append((time.time() - t0) * 1000)
+        avg = float(np.mean(ts))
+        out.append('EPContext 首次运行 avg=%.0fms gain=%.2fx %s'
+                   % (avg, cpu / max(1e-6, avg), [round(v) for v in ts]))
+        s1.close()
+        out.append('ctx 文件: %s (%d KB)'
+                   % (os.path.isfile(ctx_path),
+                      os.path.getsize(ctx_path) // 1024 if os.path.isfile(ctx_path) else 0))
+    except Exception as e:
+        out.append('EPContext FAIL %s' % str(e)[:500])
+
+    # 2) 加载已编译的 ctx（二次启动路径）
+    if os.path.isfile(ctx_path):
+        try:
+            so = ctypes.c_void_p()
+            o._check(o._cb('CreateSessionOptions', ctypes.c_void_p,
+                           ctypes.POINTER(ctypes.c_void_p))(ctypes.byref(so)), 'opts2')
+            o._check(o._cb('SetIntraOpNumThreads', ctypes.c_void_p,
+                           ctypes.c_void_p, ctypes.c_int)(so, threads), 'th2')
+            d = {'backend_path': htp}
+            n = len(d)
+            keys = (ctypes.c_char_p * n)(*[k.encode() for k in d])
+            vals = (ctypes.c_char_p * n)(*[str(v).encode() for v in d.values()])
+            o._check(o._cb('SessionOptionsAppendExecutionProvider', ctypes.c_void_p,
+                           ctypes.c_void_p, ctypes.c_char_p,
+                           ctypes.POINTER(ctypes.c_char_p),
+                           ctypes.POINTER(ctypes.c_char_p), ctypes.c_size_t)(
+                so, b'QNNExecutionProvider', keys, vals, n), 'EP2')
+            sess = ctypes.c_void_p()
+            t0 = time.time()
+            o._check(o._cb('CreateSession', ctypes.c_void_p, ctypes.c_void_p,
+                           ctypes.c_char_p, ctypes.c_void_p,
+                           ctypes.POINTER(ctypes.c_void_p))(
+                o.env, os.fsencode(ctx_path), so, ctypes.byref(sess)), 'load ctx')
+            ct = time.time() - t0
+            s2 = R._Sess(o, sess)
+            s2.run(f)
+            ts = []
+            for _ in range(3):
+                t0 = time.time()
+                s2.run(f)
+                ts.append((time.time() - t0) * 1000)
+            avg = float(np.mean(ts))
+            out.append('加载 ctx create=%.2fs avg=%.0fms gain=%.2fx %s'
+                       % (ct, avg, cpu / max(1e-6, avg), [round(v) for v in ts]))
+            s2.close()
+            o._cb('ReleaseSessionOptions', None, ctypes.c_void_p)(so)
+        except Exception as e:
+            out.append('加载 ctx FAIL %s' % str(e)[:400])
+
+    out.append('libs: ' + (' | '.join(_libs()) or '无'))
+    return '\n'.join(out)

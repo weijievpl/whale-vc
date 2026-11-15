@@ -1,0 +1,39 @@
+{
+ "reference": {
+  "path": "docs/audit_evidence/q5_offline_in_ref_16k.wav",
+  "sr_in": 16000,
+  "samples": 319200
+ },
+ "candidate": {
+  "path": "docs/audit_evidence/q5_offline_out_40k.wav",
+  "sr_in": 40000,
+  "samples": 319200
+ },
+ "aligned_samples": 319200,
+ "rms": {
+  "reference": 0.11777335405349731,
+  "candidate": 0.10194434225559235
+ },
+ "peak": {
+  "reference": 0.801300048828125,
+  "candidate": 0.75634765625
+ },
+ "f0_median_hz": {
+  "reference": 177.8,
+  "candidate": 215.1
+ },
+ "f0_voiced_ratio": {
+  "reference": 0.919,
+  "candidate": 0.871
+ },
+ "f0_abs_diff_median_hz": 15.8,
+ "spectral_cosine": 0.9639,
+ "spectral_centroid_hz": {
+  "reference": 5092.8,
+  "candidate": 3660.8
+ },
+ "timbre_embedding_cosine": 0.9716,
+ "resemblyzer_cosine": null,
+ "resemblyzer_note": "ModuleNotFoundError: No module named 'resemblyzer'",
+ "plot": "docs/audit_evidence/q5_compare/compare.png"
+}

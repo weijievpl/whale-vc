@@ -1,0 +1,64 @@
+== AudioTrack/AudioRecord tuning: performance mode present? ==
+NONE (no performance mode / no AAudio / no low-latency request)
+
+== exact audio format constants ==
+25:    private const val INPUT_RATE = 48_000
+26:    private const val OUTPUT_RATE = 40_000
+27:    private const val INPUT_BLOCK = 960 // 20ms @ 48k，避免 AudioRecord 大块堆积
+315:                    INPUT_RATE,
+316:                    AudioFormat.CHANNEL_IN_MONO,
+317:                    AudioFormat.ENCODING_PCM_FLOAT,
+318:                ).coerceAtLeast(INPUT_BLOCK * 4)
+323:                            .setSampleRate(INPUT_RATE)
+324:                            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+325:                            .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+328:                    .setBufferSizeInBytes(maxOf(inMin * 2, INPUT_BLOCK * 8))
+333:                    OUTPUT_RATE,
+334:                    AudioFormat.CHANNEL_OUT_MONO,
+335:                    AudioFormat.ENCODING_PCM_FLOAT,
+336:                ).coerceAtLeast(OUTPUT_RATE / 10 * 4)
+340:                            .setUsage(AudioAttributes.USAGE_MEDIA)
+341:                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+346:                            .setSampleRate(OUTPUT_RATE)
+347:                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+348:                            .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+352:                    .setBufferSizeInBytes(maxOf(outMin * 2, OUTPUT_RATE / 5 * 4))
+368:                val input = FloatArray(INPUT_BLOCK)
+390:                val rnnOut = FloatArray(INPUT_BLOCK + 480)
+395:                    if (EchidnaRack.ensureEngine(INPUT_RATE, 1, rackJson)) {
+402:                val rackOut = FloatArray(INPUT_BLOCK)
+664:                                samples, OUTPUT_RATE, injectGain,
+
+== Process.setThreadPriority ==
+273:                Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+
+== disable AGC/NS/AEC ==
+269:            var aec: android.media.audiofx.AcousticEchoCanceler? = null
+270:            var ns: android.media.audiofx.NoiseSuppressor? = null
+271:            var agc: android.media.audiofx.AutomaticGainControl? = null
+424:                    if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) {
+425:                        aec = android.media.audiofx.AcousticEchoCanceler.create(rec.audioSessionId)
+428:                    if (android.media.audiofx.NoiseSuppressor.isAvailable()) {
+429:                        ns = android.media.audiofx.NoiseSuppressor.create(rec.audioSessionId)
+432:                    if (android.media.audiofx.AutomaticGainControl.isAvailable()) {
+433:                        agc = android.media.audiofx.AutomaticGainControl.create(rec.audioSessionId)
+
+== inject write path: 40k->48k resample + gain ==
+42: * [writeRvcOutput] 负责这两步转换，并做削波保护。
+104:    fun isRunning(): Boolean = registered && sinkStream != null
+150:    @Volatile private var sinkStream: java.io.OutputStream? = null
+444:        RvcResampler.reset()
+811:                sinkStream = sock.getOutputStream()
+817:                    sinkStream?.write(byteArrayOf('V'.code.toByte(), 'M'.code.toByte(),
+819:                    sinkStream?.flush()
+852:        val fo = sinkStream ?: return if (registered) 0 else -1
+871:            val current = synchronized(this) { fo === sinkStream }
+878:                runCatching { sinkStream?.close() }
+879:                sinkStream = null
+914:        // 绝不碰 helperProc / sinkStream / stop / status / log 任何一个。
+940:        runCatching { sinkStream?.close() }
+941:        sinkStream = null
+1026:                runCatching { sinkStream?.close() }
+1027:                sinkStream = null
+1042:    fun writeRvcOutput(src: FloatArray, srcRate: Int = 40_000, gain: Float = 1.0f): Int {
+1044:        val dst = RvcResampler.process(src, srcRate, gain)

@@ -1,0 +1,21 @@
+== distinct authors ==
+    213 Coomi Agent <agent@local>
+     58 riorgord <232190527+riorgord@users.noreply.github.com>
+      8 coomi <coomi@local>
+      3 coomi <c@c>
+
+== blame sample on onnx_role.py ==
+   2147 author Coomi Agent
+    144 author coomi
+
+== blame sample on rvc_stream.py ==
+    494 author riorgord
+     70 author coomi
+      4 author Coomi Agent
+
+== blame sample on AppAudioPreview.kt ==
+    696 author Coomi Agent
+    160 author coomi
+
+== is upstream reachable ==
+19becc0c3a94c790721fdbb723efd8f7d52ce89e	refs/heads/main

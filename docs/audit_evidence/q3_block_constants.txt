@@ -1,0 +1,117 @@
+== q3 block/hop constants in onnx_role.py ==
+            if nn == w or nn.endswith(w) or w.endswith(nn):
+                return n
+    return None      # 由调用方决定必需/可选，不在底层抛异常
+
+
+
+SRC_SR = 16000
+OUT_SR = 40000
+# 块长可调：块越长 ContentVec 特征越接近整段推理（实测 0.64s→余弦0.043，
+# 1.28s→0.186，2.56s→0.610，5.12s→0.882），音质越好，但延迟同比例增加。
+# 用环境变量 RVC_BLOCK_SEC 覆盖（Kotlin 侧按性能/场景设置）。
+import os as _os
+BLOCK_SEC = float(_os.environ.get("RVC_BLOCK_SEC", "0.64"))
+BLK16 = int(BLOCK_SEC * SRC_SR)
+# gen 模型硬约束：输入固定 64 帧（0.64s）。块长加大的意义是让 ContentVec 的
+# layer_norm/注意力看到更长的上下文（实测余弦 0.64s→0.043, 1.28s→0.186），
+# gen 仍按 64 帧滑窗 + OLA 推理。
+T = 64                                # gen 窗长（帧@100fps）
+NFEAT = int(BLOCK_SEC * 100)          # 特征帧数 = 块长@100fps
+SILENCE_RMS = float(_os.environ.get("RVC_SILENCE_RMS", "0.030"))
+# 说完后继续走模型的块数（迟滞），避免句尾被切成硬静音 → "吞字"
+SPEAK_HOLD_BLOCKS = int(_os.environ.get("RVC_SPEAK_HOLD", "2"))
+# 逐帧有声性门限：低于 VOICE_LO 视为静音帧（RVC 官方 0.01 同口径）
+VOICE_LO = float(_os.environ.get("RVC_VOICE_LO", "0.010"))
+VOICE_HI = float(_os.environ.get("RVC_VOICE_HI", "0.038"))
+
+
+# fromhar 拆分后，原本模型内部生成的两个噪声变成输入。
+#
+# 已验证的性质（B7 参考值反推）：
+#   用 sgen_cpu.onnx + 这两个噪声跑出的 har_pre，与 B7 的 fromhar_ref/har_pre.raw
+#   余弦 0.9999999、maxdiff 1.5e-08 —— 说明它们就是模型内部的噪声。
+#   两者是同一个标准正态随机流的前缀（噪声本身只影响音色的细微随机性，
+
+== rvc_stream.py block constants ==
+def _causal_interp(f0):
+    """因果后向保持插值: unvoiced(0) 帧用左侧最近 voiced 值, 开头无则 0。
+    历史稳定(只依赖已算帧, 不随未来变化)——流式 sine/pe 一致性的关键。"""
+    out = f0.copy()
+    last = 0.0
+    for i in range(len(f0)):
+        v = f0[i]
+        if v > 0:
+            last = v
+        else:
+            out[i] = last
+    return out
+
+class RVCStream:
+    def __init__(self, native_lib_dir, files_dir, uid, profile=False,
+                 f0_up_key=0, rms_mix_rate=0.75, index_rate=0.75, protect=0.33,
+                 f0_win=64, future=30, f0_smooth=3, denoise=True, role_dir=None):
+        """future: 启动/稳态未来(dec 帧, 默认30=300ms, 覆盖 hubert 块粒度 280ms)。
+        f0_smooth: f0_i 轻量滑动平均核宽(>1 启用, 降块边界/暂估跳变去"电"; 1=关)。
+        denoise: 输入侧 DeepFilterNet3 降噪(onnxruntime, 48k 直进 → 下采样 16k 给 RVC,
+                 压平稳底噪/治"嗡嗡声变声化", 替代旧 TorchGate 谱门控)。
+        role_dir: 角色包解压根目录;None = 全从 files_dir 读(旧行为)。"""
+        import rvc_api
+        self._api = rvc_api
+        self.p = files_dir
+        global _LOG_PATH
+        _LOG_PATH = os.path.join(self.p, "rvc_prof.log")  # App 私有目录,卸载随清
+        self.gsv = rvc_api.init(native_lib_dir, files_dir, uid, profile, role_dir=role_dir)
+        # 输入侧降噪(DF3 onnxruntime: 48k 直进 → 16k 输出, 块级流式 +20ms lookahead)
+        self._den = DF3Denoiser(native_lib_dir, files_dir) if denoise else None
+        # 常量
+        self.T, self.R, self.B, self.WIN = 224, 12, 37, 61
+        self.F0_POST = 12
+        self.F0_PRE = f0_win - self.B - self.F0_POST     # 64 -> 15
+        self.f0_win = f0_win
+        self.FUTURE = future                              # dec 帧
+        self.f0_smooth = f0_smooth
+        # 参数
+        self.f0_up_key = f0_up_key
+        self.rms_mix_rate = rms_mix_rate
+        self.index_rate = index_rate
+        self.protect = protect
+        # 外围数据
+        self.mel_basis = np.fromfile(os.path.join(files_dir, "periphery", "mel_basis.bin"),
+                                     np.float32).reshape(128, 513)
+        self.emb = np.load(os.path.join(files_dir, "periphery", "emb_params.npz"))
+        with open(os.path.join(files_dir, "periphery", "sine_params.json")) as fp:
+            self.sine_params = json.load(fp)
+        self.g = np.fromfile(self._api._loc(files_dir, "testdata/gf_speaker_emb.bin"), np.float32)
+        self.rnd = np.fromfile(self._api._loc(files_dir, "testdata/gf_rnd.bin"), np.float32)
+        self.rnd2 = self.rnd.reshape(1, 224, 192)
+        # index 缓存
+        self._iv = None
+        self._iv2 = None
+        # 流式状态
+        self.acc = np.zeros(0, np.float32)                # 累积 16k 音频
+        self.s0 = 0                                       # 下一个 dec 块起点(全局 dec 帧)
+        self.f0 = np.zeros(0, np.float32)                 # 原始 f0(全局 dec 帧粒度)
+        self.f0_i = np.zeros(0, np.float32)               # uv_interp 后 f0(因果, 每块重插)
+        self.F50m = np.zeros((0, 768), np.float32)        # hubert index 混合后(全局 F50 帧)
+        self.F50raw = np.zeros((0, 768), np.float32)      # hubert 原始
+        self.F50_mixed = np.zeros(0, np.bool_)
+        # 【无界增长修复】F50 三张数组改为滚动窗口, _f50_base = 数组首行对应的绝对 F50 帧号
+        self._f50_base = 0
+        self.F50_KEEP_FRAMES = 512                        # 保留帧数(5.12s), 实际只需 ~30 帧
+        self.blk_done = 0                                 # hubert 已算块数
+        self.buf = np.zeros(0, np.float32)                # 40k 输出 overlap-add(全局 40k 采样)
+        self.wsum = np.zeros(0, np.float32)
+        self.out_base = -self.R * 400                     # buf[0] 对应全局 40k 位置(-PAD0)
+        self._out_hist = np.zeros(0, np.float32)          # 原始输出(未 rms)累积, 滚动裁剪留最近 2s
+        self._out_done = 0                                # 已输出 40k 采样数(全局, rms 定位用)
+        self.RMS_HIST = 2 * 40000                         # _out_hist 保留上限(2s, rms 慢变够用)
+        # sine 绝对相位(逐帧累积到"已生成帧数")
+        self._sine_done_frames = 0                        # 已生成 sine 的绝对帧数
+        self._sine_rad_acc = 0.0                          # 上一帧绝对累积相位
+        # 【无界增长修复】_sine_cache 原来是 [] 且按**绝对帧号**索引, 只增不减:
+        #   1600 B/帧 × 100 帧/s = 156 KB/s ≈ 549 MB/小时, 长通话必 OOM。
+        #   改为保留窗口: cache[fi - _sine_base] 才是绝对第 fi 帧。
+        #   读取范围严格有界(见 _sine_window): fi ∈ [done-110, done-49], 留 320 帧(3.2s)余量;
+        #   裁剪必须在 **list** 上做, 不能用 deque —— deque[i] 是 O(n), 每个窗口 61 次访问会退化成 O(n²)。
+        self._sine_cache = []                             # 已生成帧的 sine(每帧 upp 采样), 滚动窗口

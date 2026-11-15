@@ -1,0 +1,27 @@
+{
+  "input": {
+    "tag": "input_16k",
+    "win_start_s": 2.39,
+    "rms": 0.29782,
+    "peak": 0.79881,
+    "clip_ratio": 0.0,
+    "spectral_centroid_hz": 1701.8,
+    "spectral_flatness": 0.2468,
+    "silence_ratio": 0.172,
+    "f0_median_hz": 290.9,
+    "f0_voiced_ratio": 0.916
+  },
+  "output": {
+    "tag": "output_40k",
+    "win_start_s": 7.04,
+    "rms": 0.25285,
+    "peak": 0.74729,
+    "clip_ratio": 0.0,
+    "spectral_centroid_hz": 2968.2,
+    "spectral_flatness": 0.1843,
+    "silence_ratio": 0.306,
+    "f0_median_hz": 354.0,
+    "f0_voiced_ratio": 0.833
+  },
+  "fails": []
+}

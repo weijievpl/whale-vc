@@ -1,0 +1,102 @@
+## gate inventory
+82:        fails.append("空 onClick %d 处: %s" % (len(empty), ", ".join(empty[:5])))
+84:        ok("无空 onClick（假交互清零）")
+95:        fails.append("裸 Color(0xFF 违反单一点色: %s" % ", ".join(naked))
+97:        ok("配色收敛在 UiPalette（0 处裸色）")
+111:        fails.append("块注释内嵌 /* : %s" % ", ".join(badc))
+113:        ok("无嵌套块注释")
+125:        fails.append("胶囊必须引用 GlassPalette.PillShape: %s" % ", ".join(pill_bad[:8]))
+127:        ok("胶囊控件统一引用 PillShape")
+133:        fails.append("onnx_role.py 语法错误: %s" % out.strip()[:200])
+135:        ok("onnx_role.py 语法正确")
+153:    ok("audio_e2e 链路健康度通过")
+165:        ok("offline_chain 输出人声量级（基频/平坦度/削波）")
+174:    ok("l4_full 全 PASS")
+180:    ok("v25_verify 说话内容 100% 保留")
+238:            ok(name)
+240:            fails.append("%s —— %s" % (name, why))
+1285:        ok("跳过（找不到 gradle 内嵌 kotlinc，非致命）")
+1313:        fails.append("HelperGen + P1_CLifecycleTest 编译失败: %s" % out.strip()[-400:])
+1315:        ok("HelperGen + 测试编译通过")
+1320:            ok("生命周期真实执行 %d 项全过" % n)
+1322:            fails.append("生命周期测试失败:\n%s" % out2.strip()[-1200:])
+1334:        fails.append("InjectArbiter + P1_E_ArbiterTest 编译失败: %s" % out3.strip()[-400:])
+1336:        ok("InjectArbiter + 测试编译通过")
+1341:            ok("按需注入仲裁真实执行 %d 项全过" % n)
+1343:            fails.append("按需注入仲裁测试失败:\n%s" % out4.strip()[-1200:])
+1353:        fails.append("rvc_stream.py: _sine_cache 缺少滚动裁剪（长通话会 OOM，549 MB/h）")
+1355:        ok("_sine_cache 有界（SINE_KEEP_FRAMES + _sine_base 偏移）")
+1363:            fails.append("rvc_stream.py: 找不到 clear_state()")
+1367:                fails.append("rvc_stream.py: clear_state() 未重置 _sine_base "
+1370:                ok("clear_state() 重置 _sine_base（防清理后取错帧/IndexError）")
+1372:            fails.append("rvc_stream.py: _sine_window 读取未做越界夹取兜底")
+1374:            ok("_sine_window 读取有越界夹取（不静默取错帧、不 IndexError）")
+1377:        fails.append("rvc_stream.py: F50 三张数组缺少滚动裁剪（长通话会 OOM，798 MB/h）")
+1379:        ok("F50m/F50raw/F50_mixed 有界（F50_KEEP_FRAMES + _f50_base 偏移）")
+1382:            fails.append("rvc_stream.py: F50 写入未用局部下标 b0l，裁剪后会无限误扩容")
+1384:            ok("F50 写入使用局部下标 b0l（避免裁剪后误扩容）")
+1402:        fails.append("GlassModelScreen: 轮播卡未在受限父容器计算明确 78% 宽度")
+1404:        fails.append("GlassModelScreen: LazyRow 内仍存在 fillMaxWidth(0.78f) 无限约束风险")
+1406:        ok("模型轮播使用受限容器的明确 78% 卡片宽度")
+1412:        fails.append("GlassModelScreen: 恢复预设未完整写回四项真实引擎参数")
+1414:        ok("模型恢复预设完整写回四项真实引擎参数")
+1418:        fails.append("GlassModelScreen: 按我的声音调校未直连真实录音分析与预设保存")
+1420:        ok("模型页按我的声音调校直连真实录音分析与预设保存")
+1426:        fails.append("玻璃 UI: 减弱动效未通过 ViewModel StateFlow 实时生效")
+1428:        ok("减弱动效通过 ViewModel StateFlow 实时生效")
+1433:        fails.append("玻璃 UI: 减弱动效仍以高频无限动画模拟静止，存在耗电回归")
+1435:        ok("减弱动效使用静态极光，不保留高频无限动画")
+1439:        fails.append("玻璃 UI: 引擎停止后 WaveCanvas 仍可能保留逐帧循环")
+1441:        ok("引擎停止后 WaveCanvas 取消逐帧循环并归零")
+1447:        fails.append("GlassAppShell: 未托管 root 守卫与实时统计生命周期")
+1449:        ok("原生壳托管 root 守卫与实时统计生命周期")
+1456:        fails.append("玻璃 UI: 禁用状态的开关仍可能可点但没有实际动作")
+1458:        ok("禁用状态的开关不可点击，不保留空动作")
+1465:        fails.append("玻璃 UI: 推理耗时未统一连接真实实时状态流")
+1467:        fails.append("GlassBusScreen: 变声节点仍写死 0.22s")
+1469:        ok("总线/设置推理耗时统一使用真实实时状态流")
+1491:        fails.append("原生五页真实交互映射不完整: %s%s" % (
+1496:        ok("原生五页关键控件均连接真实 ViewModel/引擎入口")
+1502:        fails.append("Kotlin 存在非法动态格式串 %.{}f（会触发 IllegalFormatPrecisionException）")
+1504:        fails.append("Glass 滑块未使用已验证的合法动态精度格式串")
+1506:        ok("Glass 动态精度格式串合法，防止 IllegalFormatPrecisionException")
+1509:        fails.append("GlassSettingsScreen: 延迟读值异常时伪造 1.3s，不符合真实数据")
+1511:        ok("设置延迟无真实读值时显示 —，不伪造 1.3s")
+1518:            fails.append("缺测试脚本 tools/%s" % name)
+1522:            ok("%s 通过（数值等价 + 内存有界）" % name)
+1524:            fails.append("%s 失败:\n%s" % (name, out.strip()[-800:]))
+1545:    ok("compileDebugKotlin 通过")
+1572:    ok("APK 内 helper dex 与源码一致 (%s)" % ma[:8])
+1575:    ok("APK 大小 %s 字节" % sz.strip())
+
+## test files
+P1_B1LoopTest.py
+P1_B1ResourceTest.py
+P1_CLifecycleTest.kt
+P1_E_ArbiterTest.kt
+_f50_window_equiv_test.py
+_longrun_bounded_mem_test.py
+_sine_window_equiv_test.py
+
+## Android tests
+android/app/src/main/assets/vmicinject/selftest.dex
+android/app/src/main/assets/testdata/gf_phone.bin
+android/app/src/main/assets/testdata/gf_phone_lengths.bin
+android/app/src/main/assets/testdata/gf_pitch_emb.bin
+android/app/src/main/assets/testdata/gf_rnd.bin
+android/app/src/main/assets/testdata/gf_sine.bin
+android/app/src/main/assets/testdata/gf_speaker_emb.bin
+android/app/src/main/assets/testdata/gya_audio.raw
+android/app/src/main/assets/testdata/gya_mel_t.bin
+android/app/src/main/assets/testdata/gya_ref_audio.raw
+android/app/src/main/assets/testdata/hb0.bin
+android/app/src/main/assets/testdata/hb1.bin
+android/app/src/main/assets/testdata/hb2.bin
+android/app/src/main/assets/testdata/hb3.bin
+android/app/src/main/assets/testdata/hb4.bin
+android/app/src/main/assets/testdata/hb5.bin
+android/app/src/main/assets/testdata/hb6.bin
+android/app/src/main/assets/testdata/hb7.bin
+android/app/src/main/assets/testdata/hubert_ref.bin
+android/app/src/main/assets/testdata/rmvpe_ref.bin
+android/app/src/main/python/qnn_shared_test.py

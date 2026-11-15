@@ -1,0 +1,4 @@
+hutao audio samples = 25600 => seconds @40k = 0.64 | sr tensor = [40000]
+hubert source=10240 -> embed (1, 32, 768)  (= 32 frames @ 50.0 fps)
+hubert source=20480 -> embed (1, 64, 768)  (= 64 frames @ 50.0 fps)
+hubert providers ['CPUExecutionProvider']

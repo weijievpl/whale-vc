@@ -1,0 +1,180 @@
+== streaming constants lines ==
+94:SRC_SR = 16000
+101:BLK16 = int(BLOCK_SEC * SRC_SR)
+107:SILENCE_RMS = float(_os.environ.get("RVC_SILENCE_RMS", "0.030"))
+111:VOICE_LO = float(_os.environ.get("RVC_VOICE_LO", "0.010"))
+112:VOICE_HI = float(_os.environ.get("RVC_VOICE_HI", "0.038"))
+1086:          实现：左侧留一块历史（BLK16=10240）拼成 20480 一次推理，
+1726:_WS = None
+1741:XF_IN = 1600                 # 16k 域 0.1s
+1742:HOP_IN = BLK16 - XF_IN       # 8640
+1743:XF_OUT = int(round(XF_IN / SRC_SR * OUT_SR))   # 4000
+1781:    _WS = np.zeros(0, np.float32)
+1822:        _WS = np.concatenate([_WS, np.zeros(grow, np.float32)])
+1974:        _WS = _WS[keep_from:].copy()
+2271:    _WS = None
+
+== onnx_role function list (top-level defs) ==
+35:def _as_feat2d(x, feat=768, where=""):
+58:def _pick_output(out, prefer=("embed",)):
+71:def _qnn_tensor_name(gsv, candidates):
+128:_NP_RNG = np.random.default_rng(20251108)
+129:_NOISE_STREAM = _NP_RNG.standard_normal(25600).astype(np.float32)
+130:_NOISE_Z = np.ascontiguousarray(_NOISE_STREAM[:12288].reshape(1, 192, 64))
+131:_NOISE_BREATH = np.ascontiguousarray(_NOISE_STREAM.reshape(1, 25600, 1))
+146:_CENTS = 20.0 * np.arange(360) + 1997.3794084376191
+150:_A = dict(
+192:class _ApiStruct(ctypes.Structure):
+196:class _ApiBase(ctypes.Structure):
+200:class _Ort:
+247:class _Sess:
+472:_BASIS = None
+475:def _find_contentvec(*dirs):
+490:def _mel_basis():
+519:def _stft_mag(x, basis):
+536:def _f0_uv_interp(f0, silence_frames=20, fade=3):
+581:def _f0_decode(prob, thred=0.03):
+609:def _f0_to_coarse(f0, f0_min=50.0, f0_max=1100.0):
+616:class _RmsState:
+626:def _apply_rms(audio, blk16, mix=0.75, win_ms=40):
+776:class OnnxRole:
+1721:_ROLE = None
+1722:_ACC = None          # 未消费的 16k 输入（_ACC[0] 对应全局位置 _ACC_BASE）
+1723:_ACC_BASE = 0
+1724:_POS = 0             # 下一个待处理块的全局 16k 起点
+1725:_OUT = None          # 40k 输出累加器（_OUT[0] 对应全局 40k 位置 _OUT_BASE）
+1726:_WS = None
+1727:_OUT_BASE = 0
+1728:_EMIT = 0            # 已 emit 的全局 40k 采样数
+1729:_END = 0             # 真实输入终点（全局 16k 位置，不含 pad）
+1730:_DROPPED = 0
+1732:_BLOCK_FAILS = 0
+1733:_GAMMA = None        # P9 分段谱域扩张流式实例
+1734:_DEN = None          # DF3 降噪（48k 直进 → 16k 输出）
+1735:_EQ = None           # 输出端频响校正（压 8k+ 毛刺，补 1-3k 人声）
+1746:def create(model_dir, native_lib_dir, use_qnn=True, threads=4,
+1815:def _ensure_out(need_end):
+1825:def _fill_gap(start16, end16):
+1851:def _add_block(blk, start16):
+1897:def _emit_final(force=False):
+1980:_LOG_DIR = '/data/data/com.rvc.app/files'
+1983:def _close_role(role, why):
+2001:def _close_den(den, why):
+2021:def _logln(msg):
+2035:def klog(msg):
+2040:def _push_impl(audio_48k):
+2196:_LAST_TB = ''
+2199:def log_traceback(note=""):
+2207:def push(audio_48k):
+2220:def flush():
+2251:def reset():
+2277:def info():
+
+== gsv/qnn availability probe in python ==
+2:"""ONNX 角色后端 v2：hubert/rmvpe 走 HTP（gsv 预编译件），gen 走 ORT。
+5:  - 设备自带 QNN 共享件在 HTP 上：hubert 9ms / rmvpe 31ms
+6:  - ORT 的 ONNX 路径（QNN EP 也接不上 HTP）：hubert 80ms / rmvpe 48ms
+29:# ============ QNN 张量名解析（v16.2）============
+30:# QNN 编译会把 ONNX 里的 "/" 全部换成 "_"：
+32:#   QNN : _dec_m_source_l_sin_gen_Add_3_output_0
+33:# v16.1 之前我们直接拿 ONNX 名字当 key 喂 gsv_api.run()，
+40:    默认输出至少是二维。但 QNN/ORT 在部分 ctx 下会返回：
+71:def _qnn_tensor_name(gsv, candidates):
+78:    for i in range(getattr(gsv, 'n_in', 0)):
+80:            names.append(gsv.in_name(i))
+133:# gsv 共享件：4800 样本 = 0.3s@16k，输出 14 帧 768 维（F50）
+140:SOC_TO_HTP = {
+523:    （幅度谱）。虽对 f0 判定影响小，但保持与官方/gsv 预编译件一致。
+777:    """hubert/rmvpe 走 gsv(HTP)，gen 走 ORT(CPU)。"""
+799:        # 【v0.3.4】gen 段细分为 CPU 侧 SineGen 与 HTP 侧 fromhar（累计值）
+819:        # ---- gen：优先 HTP fromhar，回落 ORT ----
+823:        # B 系列实测 hutao 在 HTP 上只要 19~22ms（快 34 倍）。
+825:        # HTP 路径的硬约束：Sin 算子在 HTP 上是错的（cos 0.397），
+828:        #   phone/phone_lengths/pitch/sid/noise_z + har_pre --(fromhar ctx, HTP)--> audio
+833:        self.s_gen = None            # HTP 模式下不用
+844:                # 【v16.1 修】原来这里读 self.gsv，但它在这一行之后才被初始化，
+845:                # 必然拿到 None → 每次都另建一个 gsv 实例（多占 ~200MB 且可能
+846:                # 与后续 hubert/rmvpe 的 gsv 冲突）。改为：谁先建谁持有，后面复用。
+847:                gs = getattr(self, 'gsv', None)
+849:                    gs = rvc_api.init(native_lib_dir, files_dir, os.getuid(),
+851:                    self.gsv = gs
+852:                    self._gsv_owned_gen = gs
+854:                    self._gsv_owned_gen = None
+855:                gs.init(gen_ctx_path, 'hutao_fromhar')
+860:                print("[onnxrole] gen = HTP(fromhar) + ORT(sgen)", flush=True)
+866:                # 「mode=HTP(hub+f0)+ORT(gen)」而不知道 fromhar 为何没起来，
+869:                msg = ("[onnxrole] fromhar HTP 失败，回落 ORT: %s: %s\n%s"
+884:        # ---- hubert / rmvpe: gsv 共享件（HTP）----
+885:        # 【v16.1 修】如果 gen 块已经建好并复用了 gsv，这里必须保留它，
+886:        # 否则 self.gsv=None 会把 gen 用的实例清掉（原 bug：gen 永远回落 ORT）。
+887:        _keep_gs = self.gsv if self.gen_htp else None
+888:        self.gsv = _keep_gs
+889:        self.use_htp = False
+897:                    if self.gsv is None:
+898:                        self.gsv = rvc_api.init(native_lib_dir, files_dir, os.getuid(),
+900:                    self.gsv.init(hub, 'hubert_mix_def_t4800')
+901:                    self.hub_n_in = self.gsv.n_in
+902:                    self.gsv.init(rmv, 'rmvpe_fp32_64')
+903:                    self.f0_n_in = self.gsv.n_in
+904:                    self.use_htp = True
+906:                    self.mode = ('HTP(hub+f0+gen) + ORT(sgen)' if self.gen_htp
+907:                                 else 'HTP(hub+f0) + ORT(gen)')
+910:                        print("[onnxrole] gsv HTP 失败，回落 ORT: %s" % e, flush=True)
+911:                    self.gsv = None
+912:                    self.use_htp = False
+914:        # 【v0.1.7】把最终执行路径落盘，真机可直接核对 gen 到底走没走 HTP。
+917:        _diag = ("[onnxrole] 执行路径 = %s | gen_htp=%s | use_htp=%s | "
+919:                 % (getattr(self, 'mode', '?'), self.gen_htp, self.use_htp,
+929:        if not self.use_htp:
+938:        self.s_hub = self.s_hub if not self.use_htp else None
+944:        # ---- ContentVec 优先走 HTP 20480（v9 回看的算力宅园）----
+945:        # 实测：10240 HTP 41ms / 20480 HTP 73ms / CPU ORT 20480 ~600ms
+946:        # v9 回看需要 20480 输入；用 20480 ctx 才能让 HTP 分支直接启用回看，
+949:        if self.use_htp and self.gsv is not None:
+
+== device htp skel libs present in APK jniLibs ==
+ 
+3664480 libQnnHtp.so
+1032696 libQnnHtpNetRunExtensions.so
+11308048 libQnnHtpV69Skel.so
+741008 libQnnHtpV69Stub.so
+11277560 libQnnHtpV73Skel.so
+747896 libQnnHtpV73Stub.so
+11314428 libQnnHtpV75Skel.so
+747896 libQnnHtpV75Stub.so
+11491912 libQnnHtpV79Skel.so
+747896 libQnnHtpV79Stub.so
+12322384 libQnnHtpV81Skel.so
+771024 libQnnHtpV81Stub.so
+3931536 libQnnSystem.so
+251280 libbase.so
+712784 libc++.so
+1423696 libc++_shared.so
+15608 libcgrouprc.so
+69880 libcutils.so
+10024 libdl_android.so
+87504 libdmabufheap.so
+211792 libech_dsp.so
+20584 libgsv_qnn.so
+10848 libhardware.so
+711216 libhidlbase.so
+10512 libhidltransport.so
+10512 libhwbinder.so
+62280 liblog.so
+18120344 libonnxruntime.so
+100456 libonnxruntime4j_jni.so
+343200 libprocessgroup.so
+5602320 librnnoise.so
+116872 libutils.so
+10872 libvndksupport.so
+6664 log_bridge.so
+
+== solver/log files on device ==
+total 923
+-rw-rw----. 1 10245 1023 743869 Nov 14 01:47 a_before.png
+drwxrws---. 2 10245 1023   3452 Nov 15 22:06 backend_audit
+-rw-rw----. 1 10245 1023 184169 Nov 15 17:55 bounds.json
+-rw-rw----. 1 10245 1023    512 Nov 15 19:46 exit_info.txt
+-rw-rw----. 1 10245 1023    448 Nov 15 19:46 lifecycle_timeline.txt
+drwxrws---. 2 10245 1023   3452 Nov 15 17:55 tour
+ls: cannot access '/sdcard/rvc_exp': No such file or directory

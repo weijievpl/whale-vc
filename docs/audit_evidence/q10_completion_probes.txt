@@ -1,0 +1,275 @@
+== audit completion runtime probes ==
+2026-11-15T22:25:37+00:00
+== git status --short ==
+?? .audit_model_tmp/
+?? audit_v222/
+?? docs/audit_evidence/_report_source_extracts.txt
+?? docs/audit_evidence/q10_completion_probes.txt
+?? docs/audit_evidence/q1_commit_classification.tsv
+?? docs/audit_evidence/q1_q10_claims_and_backend_commits.txt
+?? docs/audit_evidence/q2_onnx_metadata.txt
+?? docs/audit_evidence/q2_provider_code.txt
+?? docs/audit_evidence/q2_python_module_probe.txt
+?? docs/audit_evidence/q3_q5_offline_chain.txt
+?? docs/audit_evidence/q3_q5_timing_formant_io.txt
+?? docs/audit_evidence/q4_proot_cpu_bench.jsonl
+?? docs/audit_evidence/q5_voice_profiler.txt
+?? docs/audit_evidence/q6_injection_mechanism.txt
+?? docs/audit_evidence/q6_runtime_status_and_vmic.txt
+?? docs/audit_evidence/q7_q9_existing_tests.txt
+?? docs/audit_evidence/q8_models_persistence_catalog.txt
+?? docs/audit_evidence/q9_test_inventory.txt
+?? docs/audit_evidence/q_runtime_app_logs.txt
+?? tools/audit_onnx_cpu_bench.py
+== Android audit files visible through shell ==
+-- /sdcard/RVC_UI_Audit/exit_info.txt
+512 /sdcard/RVC_UI_Audit/exit_info.txt
+#0 reason=16 subreason=stop com.rvc.app due to installPackageLI status=0 timestamp=1794771260662
+#1 reason=10 subreason=[FORCE STOP] stop com.rvc.app due to SwipeUpClean status=0 timestamp=1794768414883
+#2 reason=10 subreason=[FORCE STOP] stop com.rvc.app due to SwipeUpClean status=0 timestamp=1794765427571
+#3 reason=16 subreason=stop com.rvc.app due to installPackageLI status=0 timestamp=1794764467760
+#4 reason=10 subreason=[FORCE STOP] stop com.rvc.app due to SwipeUpClean status=0 timestamp=1794760587319
+-- /sdcard/RVC_UI_Audit/last_crash.txt
+MISSING
+-- /sdcard/RVC_UI_Audit/lifecycle_timeline.txt
+448 /sdcard/RVC_UI_Audit/lifecycle_timeline.txt
+reason=Activity.onStop
+2026-11-15 20:46:20.760 Application.onCreate pid=27449
+2026-11-15 20:46:20.782 Activity.onCreate
+2026-11-15 20:46:20.800 Activity.onStart
+2026-11-15 20:46:20.824 Activity.onResume
+2026-11-15 20:46:20.825 audio micMute=false mode=0
+2026-11-15 20:46:20.826 foreground reconcile uiEngine=false actualEngine=false uiInject=false actualInject=false
+2026-11-15 20:46:52.933 Activity.onPause
+2026-11-15 20:46:52.969 Activity.onStop
+== configured model paths ==
+grep: android/app/src/main/{java,python}: No such file or directory
+== provider code ==
+android/app/src/main/python/onnx_role.py:2:"""ONNX 角色后端 v2：hubert/rmvpe 走 HTP（gsv 预编译件），gen 走 ORT。
+android/app/src/main/python/onnx_role.py:5:  - 设备自带 QNN 共享件在 HTP 上：hubert 9ms / rmvpe 31ms
+android/app/src/main/python/onnx_role.py:6:  - ORT 的 ONNX 路径（QNN EP 也接不上 HTP）：hubert 80ms / rmvpe 48ms
+android/app/src/main/python/onnx_role.py:33:# v16.1 之前我们直接拿 ONNX 名字当 key 喂 gsv_api.run()，
+android/app/src/main/python/onnx_role.py:71:def _qnn_tensor_name(gsv, candidates):
+android/app/src/main/python/onnx_role.py:78:    for i in range(getattr(gsv, 'n_in', 0)):
+android/app/src/main/python/onnx_role.py:80:            names.append(gsv.in_name(i))
+android/app/src/main/python/onnx_role.py:133:# gsv 共享件：4800 样本 = 0.3s@16k，输出 14 帧 768 维（F50）
+android/app/src/main/python/onnx_role.py:140:SOC_TO_HTP = {
+android/app/src/main/python/onnx_role.py:523:    （幅度谱）。虽对 f0 判定影响小，但保持与官方/gsv 预编译件一致。
+android/app/src/main/python/onnx_role.py:777:    """hubert/rmvpe 走 gsv(HTP)，gen 走 ORT(CPU)。"""
+android/app/src/main/python/onnx_role.py:799:        # 【v0.3.4】gen 段细分为 CPU 侧 SineGen 与 HTP 侧 fromhar（累计值）
+android/app/src/main/python/onnx_role.py:819:        # ---- gen：优先 HTP fromhar，回落 ORT ----
+android/app/src/main/python/onnx_role.py:823:        # B 系列实测 hutao 在 HTP 上只要 19~22ms（快 34 倍）。
+android/app/src/main/python/onnx_role.py:825:        # HTP 路径的硬约束：Sin 算子在 HTP 上是错的（cos 0.397），
+android/app/src/main/python/onnx_role.py:828:        #   phone/phone_lengths/pitch/sid/noise_z + har_pre --(fromhar ctx, HTP)--> audio
+android/app/src/main/python/onnx_role.py:833:        self.s_gen = None            # HTP 模式下不用
+android/app/src/main/python/onnx_role.py:844:                # 【v16.1 修】原来这里读 self.gsv，但它在这一行之后才被初始化，
+android/app/src/main/python/onnx_role.py:845:                # 必然拿到 None → 每次都另建一个 gsv 实例（多占 ~200MB 且可能
+android/app/src/main/python/onnx_role.py:846:                # 与后续 hubert/rmvpe 的 gsv 冲突）。改为：谁先建谁持有，后面复用。
+android/app/src/main/python/onnx_role.py:847:                gs = getattr(self, 'gsv', None)
+android/app/src/main/python/onnx_role.py:851:                    self.gsv = gs
+android/app/src/main/python/onnx_role.py:852:                    self._gsv_owned_gen = gs
+android/app/src/main/python/onnx_role.py:854:                    self._gsv_owned_gen = None
+android/app/src/main/python/onnx_role.py:860:                print("[onnxrole] gen = HTP(fromhar) + ORT(sgen)", flush=True)
+android/app/src/main/python/onnx_role.py:866:                # 「mode=HTP(hub+f0)+ORT(gen)」而不知道 fromhar 为何没起来，
+android/app/src/main/python/onnx_role.py:869:                msg = ("[onnxrole] fromhar HTP 失败，回落 ORT: %s: %s\n%s"
+android/app/src/main/python/onnx_role.py:884:        # ---- hubert / rmvpe: gsv 共享件（HTP）----
+android/app/src/main/python/onnx_role.py:885:        # 【v16.1 修】如果 gen 块已经建好并复用了 gsv，这里必须保留它，
+android/app/src/main/python/onnx_role.py:886:        # 否则 self.gsv=None 会把 gen 用的实例清掉（原 bug：gen 永远回落 ORT）。
+android/app/src/main/python/onnx_role.py:887:        _keep_gs = self.gsv if self.gen_htp else None
+android/app/src/main/python/onnx_role.py:888:        self.gsv = _keep_gs
+android/app/src/main/python/onnx_role.py:897:                    if self.gsv is None:
+android/app/src/main/python/onnx_role.py:898:                        self.gsv = rvc_api.init(native_lib_dir, files_dir, os.getuid(),
+android/app/src/main/python/onnx_role.py:900:                    self.gsv.init(hub, 'hubert_mix_def_t4800')
+android/app/src/main/python/onnx_role.py:901:                    self.hub_n_in = self.gsv.n_in
+android/app/src/main/python/onnx_role.py:902:     grep: android/app/src/main/java/com/rvc/app/{RvcCore.kt,AppAudioPreview.kt}: No such file or directory
+               self.gsv.init(rmv, 'rmvpe_fp32_64')
+android/app/src/main/python/onnx_role.py:903:                    self.f0_n_in = self.gsv.n_in
+android/app/src/main/python/onnx_role.py:906:                    self.mode = ('HTP(hub+f0+gen) + ORT(sgen)' if self.gen_htp
+android/app/src/main/python/onnx_role.py:907:                                 else 'HTP(hub+f0) + ORT(gen)')
+android/app/src/main/python/onnx_role.py:910:                        print("[onnxrole] gsv HTP 失败，回落 ORT: %s" % e, flush=True)
+android/app/src/main/python/onnx_role.py:911:                    self.gsv = None
+android/app/src/main/python/onnx_role.py:914:        # 【v0.1.7】把最终执行路径落盘，真机可直接核对 gen 到底走没走 HTP。
+android/app/src/main/python/onnx_role.py:944:        # ---- ContentVec 优先走 HTP 20480（v9 回看的算力宅园）----
+android/app/src/main/python/onnx_role.py:945:        # 实测：10240 HTP 41ms / 20480 HTP 73ms / CPU ORT 20480 ~600ms
+android/app/src/main/python/onnx_role.py:946:        # v9 回看需要 20480 输入；用 20480 ctx 才能让 HTP 分支直接启用回看，
+android/app/src/main/python/onnx_role.py:949:        if self.use_htp and self.gsv is not None:
+android/app/src/main/python/onnx_role.py:954:                    self.gsv.init(cv20480, 'contentvec_20480')
+android/app/src/main/python/onnx_role.py:957:                    self.cv_n_in = self.gsv.n_in          # 20480
+android/app/src/main/python/onnx_role.py:961:                    self.mode += ' + ContentVec(HTP-20480,v9)'
+android/app/src/main/python/onnx_role.py:963:                        print("[onnxrole] ContentVec HTP 20480 ctx 已挂载（v9 回看 ready）", flush=True)
+android/app/src/main/python/onnx_role.py:971:                    self.gsv.init(cv10240, 'contentvec_10240')
+android/app/src/main/python/onnx_role.py:974:                    self.cv_n_in = self.gsv.n_in
+android/app/src/main/python/onnx_role.py:977:                    self.mode += ' + ContentVec(HTP)'
+android/app/src/main/python/onnx_role.py:979:                        print("[onnxrole] ContentVec HTP 10240 ctx 已挂载", flush=True)
+android/app/src/main/python/onnx_role.py:983:                        print("[onnxrole] ContentVec HTP 失败,回落 ORT: %s" % e, flush=True)
+android/app/src/main/python/onnx_role.py:1046:        # gen_ctx 是 gsv（QNN/HTP）的引用，不是本对象所有 —— 只摘引用，
+android/app/src/main/python/onnx_role.py:1047:        # 由 rvc_api 的进程级单例统一管理（见 gsv 的 graph 缓存语义）。
+android/app/src/main/python/onnx_role.py:1049:        self.gsv = None
+android/app/src/main/python/onnx_role.py:1090:            · cv_htp（HTP ctx 定长 10240）不支持 20480 → 走原逻辑（待电脑出 20480 ctx）
+android/app/src/main/python/onnx_role.py:1092:            · hubert HTP 分段（无 CV）→ 原逻辑
+android/app/src/main/python/onnx_role.py:1130:        # ---------- v0：HTP ContentVec（定长 10240） ----------
+android/app/src/main/python/onnx_role.py:1132:            # 【v9-HTP】20480 ctx 已挂载时，走"历史+当前"20480 输入 + 精确取帧。
+android/app/src/main/python/onnx_role.py:1144:                if self.gsv.graph_name != getattr(self, "_cv_graph", "contentvec_20480"):
+android/app/src/main/python/onnx_role.py:1145:                    self.gsv.init(self._cv_path, getattr(self, "_cv_graph", "contentvec_20480"))
+android/app/src/main/python/onnx_role.py:1146:                o = self.gsv.run({self.gsv.in_name(0): np.ascontiguousarray(
+android/app/src/main/python/onnx_role.py:1148:                # gsv_api.run 输出一维平铺（gsv_out_bytes//itemsize），
+android/app/src/main/python/onnx_role.py:1169:                    print("[onnxrole] v9-HTP 回看式上下文已启用（20480 ctx）", flush=True)
+android/app/src/main/python/onnx_role.py:1186:            if self.gsv.graph_name != getattr(self, "_cv_graph", "contentvec_10240"):
+android/app/src/main/python/onnx_role.py:1187:                self.gsv.init(self._cv_path, getattr(self, "_cv_graph", "contentvec_10240"))
+android/app/src/main/python/onnx_role.py:1188:            _eo = self.gsv.run({self.gsv.in_name(0): np.ascontiguousarray(
+android/app/src/main/python/onnx_role.py:1220:                if self.gsv.graph_name != 'hubert_mix_def_t4800':
+android/app/src/main/python/onnx_role.py:1221:                    self.gsv.init(os.path.join(files_dir, 'models',
+android/app/src/main/python/onnx_role.py:1224:                o = self.gsv.run({self.gsv.in_name(0): np.ascontiguousarray(seg, np.float32)})
+android/app/src/main/python/onnx_role.py:1315:            if self.gsv.graph_name != 'rmvpe_fp32_64':
+android/app/src/main/python/onnx_role.py:1316:                self.gsv.init(os.path.join(self.files_dir, 'models',
+android/app/src/main/python/onnx_role.py:1319:            o = self.gsv.run({self.gsv.in_name(0): inp.reshape(-1)})
+android/app/src/main/python/onnx_role.py:1546:        #   ① sgen (ORT/CPU)  ② fromhar (QNN/HTP)
+android/app/src/main/python/onnx_role.py:1548:        # 不分开计时就会误判成"HTP 慢"，实际很可能是 CPU 侧 SineGen 在吃时间。
+android/app/src/main/python/onnx_role.py:1561:                #    【v0.3.4】单独计时：这一层是 ORT/CPU，不是 HTP。
+android/app/src/main/python/onnx_role.py:1562:                #    历史误判：gen=122ms 被当成"HTP 慢 5 倍"，实际可能是这里。
+android/app/src/main/python/onnx_role.py:1585:                # ② HTP: fromhar（实测 19~22ms），6 个输入，整型在 ctx 里是 int32。
+android/app/src/main/python/onnx_role.py:1586:                # gsv.init 是「切换活动 graph」，run 前必须确保当前槽就是 fromhar。
+android/app/src/main/python/onnx_role.py:1593:                # 硬编码 ONNX 名 → gsv_api.run() 里 dict 查不到 → KeyError。
+android/app/src/main/python/onnx_role.py:1636:                # 【v0.3.4】单独计时 fromhar（真正的 HTP 段）
+android/app/src/main/python/onnx_role.py:2004:    【P1-B1】DF3 走的是 gsv_ort.InferenceSession，**不是** onnx_role 的 _Sess：
+android/app/src/main/python/onnx_role.py:2005:    它在自己的 __init__ 里 CreateEnv(b'gsv_ort') + CreateSession，
+android/app/src/main/python/onnx_role.py:2281:    # 【v0.3.4】gen 拆成 sgen(CPU) + fromhar(HTP) 两段输出。
+android/app/src/main/python/onnx_role.py:2282:    # 目的：状态栏一直报 gen=122ms，而 HTP 基线是 19~22ms。不拆开就无法判断
+android/app/src/main/python/onnx_role.py:2283:    # 是"HTP 慢"还是"CPU 侧 SineGen 慢"，会一直修错地方。
+== audio configuration ==
+6:import android.media.AudioRecord
+7:import android.media.AudioTrack
+15: * App 内试听链路：48k 麦克风 -> RVCStream(Python/QNN) -> 40k AudioTrack。
+25:    private const val INPUT_RATE = 48_000
+26:    private const val OUTPUT_RATE = 40_000
+27:    private const val INPUT_BLOCK = 960 // 20ms @ 48k，避免 AudioRecord 大块堆积
+31:    private var recorder: AudioRecord? = null
+32:    private var player: AudioTrack? = null
+52:     *   拿不到那个 AudioRecord，**无法 stop 它来解阻塞**，旧线程就永久卡死。
+56:     * 有了这张表，无论字段被谁清空，都能找到**任何一代**的 AudioRecord 并 stop。
+59:        @Volatile var rec: AudioRecord? = null
+60:        @Volatile var track: AudioTrack? = null
+77:    /** 停掉所有登记在册的 AudioRecord（解阻塞各自的 read）并清表。 */
+186:        // 【P0-03】必须停掉**所有**登记在册的 AudioRecord，而不只是 recorder 字段。
+264:            var rec: AudioRecord? = null
+265:            var track: AudioTrack? = null
+287:                        // 已被更新的会话取代：直接放弃，不创建 AudioRecord
+314:                val inMin = AudioRecord.getMinBufferSize(
+315:                    INPUT_RATE,
+318:                ).coerceAtLeast(INPUT_BLOCK * 4)
+319:                rec = AudioRecord.Builder()
+320:                    .setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+323:                            .setSampleRate(INPUT_RATE)
+328:                    .setBufferSizeInBytes(maxOf(inMin * 2, INPUT_BLOCK * 8))
+330:                check(rec.state == AudioRecord.STATE_INITIALIZED) { "AudioRecord 初始化失败" }
+332:                val outMin = AudioTrack.getMinBufferSize(
+333:                    OUTPUT_RATE,
+336:                ).coerceAtLeast(OUTPUT_RATE / 10 * 4)
+337:                track = AudioTrack.Builder()
+346:                            .setSampleRate(OUTPUT_RATE)
+351:                    .setTransferMode(AudioTrack.MODE_STREAM)
+352:                    .setBufferSizeInBytes(maxOf(outMin * 2, OUTPUT_RATE / 5 * 4))
+354:                check(track.state == AudioTrack.STATE_INITIALIZED) { "AudioTrack 初始化失败" }
+368:                val input = FloatArray(INPUT_BLOCK)
+390:                val rnnOut = FloatArray(INPUT_BLOCK + 480)
+395:                    if (EchidnaRack.ensureEngine(INPUT_RATE, 1, rackJson)) {
+402:                val rackOut = FloatArray(INPUT_BLOCK)
+413:                // 为什么会这样：VOICE_RECOGNITION 这个 AudioSource 在多数机型上
+420:                // 修法：拿到 AudioRecord 后立即关掉这三项。
+456:                //      所以 App 退到后台后 AudioRecord 仍然 startRecording。
+457:                //      Android 的 AudioRecord 是**独占**资源，别的 App 抢不到焦点，
+460:                //      一旦注册成功，目标 App 能且只能收到我们写入的 AudioTrack。
+484:                // 根因是注入策略把本 App 自己的 AudioRecord 也接管了（自举自锁），
+498:                // 持有 AudioRecord（第二次 create 直接失败，现象是"启动后没声音"）。
+500:                    val n = rec.read(input, 0, input.size, AudioRecord.READ_BLOCKING)
+528:                        // foreground，App 一退到后台，系统直接给 AudioRecord 返回静音，
+658:                        track.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
+664:                                samples, OUTPUT_RATE, injectGain,
+782:     *   ② 停 AudioRecord 解阻塞 read()，打断线程
+792:        val rec: AudioRecord?
+== lifecycle collection ==
+android/app/src/main/java/com/rvc/app/GlassAppShell.kt:2:import androidx.lifecycle.compose.collectAsStateWithLifecycle
+android/app/src/main/java/com/rvc/app/GlassAppShell.kt:152:    val skin by vm.glassSkin.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassAppShell.kt:153:    val themeMode by vm.glassThemeMode.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassAppShell.kt:154:    val reduceMotion by vm.glassReduceMotion.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassAppShell.kt:155:    val roles by vm.roles.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassAppShell.kt:156:    val currentRoleId by vm.currentRoleId.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassAppShell.kt:222:        val engineRunning = vm.halActive.collectAsStateWithLifecycle().value
+android/app/src/main/java/com/rvc/app/GlassBusScreen.kt:2:import androidx.lifecycle.compose.collectAsStateWithLifecycle
+android/app/src/main/java/com/rvc/app/GlassBusScreen.kt:65:    val halActive by vm.halActive.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassBusScreen.kt:66:    val injectRunning by vm.injectRunning.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassBusScreen.kt:67:    val engineStats by vm.engineStats.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassBusScreen.kt:68:    val inputLevel by vm.inputLevel.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassBusScreen.kt:69:    val outputLevel by vm.outputLevel.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassBusScreen.kt:70:    val inferenceBlockMs by vm.inferenceBlockMs.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassBusScreen.kt:71:    val injectStats by vm.injectStats.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassBusScreen.kt:72:    val roles by vm.roles.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassBusScreen.kt:73:    val currentRoleId by vm.currentRoleId.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassBusScreen.kt:74:    val injectTargets by vm.injectTargets.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassBusScreen.kt:75:    val avatarRevision by vm.avatarRevision.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassBusScreen.kt:76:    val captureName by vm.captureSourceName.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassBusScreen.kt:125:                    "Root · ${vm.rootType.collectAsStateWithLifecycle().value}",
+android/app/src/main/java/com/rvc/app/GlassBusScreen.kt:304:        val rackEnabled by vm.rackEnabled.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassModelScreen.kt:2:import androidx.lifecycle.compose.collectAsStateWithLifecycle
+android/app/src/main/java/com/rvc/app/GlassModelScreen.kt:97:    val roles by vm.roles.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassModelScreen.kt:99:    val currentRoleId by vm.currentRoleId.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassModelScreen.kt:100:    val avatarRevision by vm.avatarRevision.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassRackScreen.kt:2:import androidx.lifecycle.compose.collectAsStateWithLifecycle
+android/app/src/main/java/com/rvc/app/GlassRackScreen.kt:76:    val rackEnabled by vm.rackEnabled.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassRackScreen.kt:77:    val hpOn by vm.highpassOn.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassRackScreen.kt:78:    val hpHz by vm.highpassHz.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassRackScreen.kt:79:    val gateOn by vm.gateOn.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassRackScreen.kt:80:    val gateTh by vm.gateThresholdDb.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassRackScreen.kt:81:    val eqOn by vm.eqOn.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassRackScreen.kt:82:    val compOn by vm.compOn.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassRackScreen.kt:83:    val compTh by vm.compThresholdDb.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassRackScreen.kt:84:    val compRatio by vm.compRatio.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassRackScreen.kt:85:    val compMakeup by vm.compMakeupDb.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassRackScreen.kt:181:                val gains by vm.eqGains.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassSettingsScreen.kt:2:import androidx.lifecycle.compose.collectAsStateWithLifecycle
+android/app/src/main/java/com/rvc/app/GlassSettingsScreen.kt:73:    val latencyMs by vm.latencyMs.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassSettingsScreen.kt:74:    val soc by vm.soc.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassSettingsScreen.kt:75:    val rootType by vm.rootType.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassSettingsScreen.kt:76:    val lastBlockMs by vm.inferenceBlockMs.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassSettingsScreen.kt:77:    val themeMode by vm.glassThemeMode.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassSettingsScreen.kt:78:    val skin by vm.glassSkin.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassSettingsScreen.kt:79:    val motionOff by vm.glassReduceMotion.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassVmicScreen.kt:2:import androidx.lifecycle.compose.collectAsStateWithLifecycle
+android/app/src/main/java/com/rvc/app/GlassVmicScreen.kt:73:    val injectRunning by vm.injectRunning.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassVmicScreen.kt:74:    val injectOpening by vm.injectOpening.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassVmicScreen.kt:75:    val injectTargets by vm.injectTargets.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassVmicScreen.kt:76:    val rootType by vm.rootType.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassVmicScreen.kt:77:    val captureName by vm.captureSourceName.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassVmicScreen.kt:78:    val halActive by vm.halActive.collectAsStateWithLifecycle()
+== external reference availability ==
+/usr/bin/ssh
+288044 /workspace/vmic_test/test1k.wav
+2880044 /workspace/vmic_test/beep60.wav
+2486396 /workspace/rvc/ht_src.wav
+51244 /workspace/rvc/ht_out.wav
+544044 /workspace/rvc/ht_out2.wav
+1072044 /workspace/rvc/ht_out3.wav
+1072044 /workspace/rvc/ht_out4.wav
+1072044 /workspace/rvc/ht_out5.wav
+51244 /workspace/rvc/probe_fixed.wav
+1243180 /workspace/rvc/ht_vocal.wav
+1243180 /workspace/rvc/ht_inst.wav
+1072044 /workspace/rvc/ht_out6.wav
+1072044 /workspace/rvc/ht_out7.wav
+1177644 /workspace/rvc/ht_out8.wav
+1127604 /workspace/rvc/ht_out9.wav
+1127604 /workspace/rvc/ht_out10.wav
+1127604 /workspace/rvc/ht_out11.wav
+1127604 /workspace/rvc/ht_out12.wav
+1127604 /workspace/rvc/ht_out13.wav
+153644 /workspace/rvc/selfconv.wav
+169388 /workspace/rvc/selfconv_src.wav
+1126444 /workspace/rvc/pt_out1.wav
+1126444 /workspace/rvc/pt_out2.wav
+320044 /workspace/rvc/d2_idx075_melpow.wav
+320044 /workspace/rvc/d2_idx075_melmag.wav
+320044 /workspace/rvc/d2_idx000_melmag.wav
+320044 /workspace/rvc/d2_idx075_melmag_protect.wav
+1126444 /workspace/rvc/f_降噪_idx075_gate.wav
+1126444 /workspace/rvc/f_不降噪_idx075_gate.wav
+1126444 /workspace/rvc/f_不降噪_idx000_gate.wav

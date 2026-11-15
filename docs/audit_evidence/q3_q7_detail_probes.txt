@@ -1,0 +1,132 @@
+== Q3 streaming constants ==
+android/app/src/main/python/onnx_role.py:536:def _f0_uv_interp(f0, silence_frames=20, fade=3):
+android/app/src/main/python/onnx_role.py:546:    3) 归零段首尾各 fade 帧(3帧=30ms) 线性渐变 → 避免硬阶跃刺耳
+android/app/src/main/python/onnx_role.py:565:                for k in range(1, fade + 1):
+android/app/src/main/python/onnx_role.py:569:                    out[j] = target * k / (fade + 1)
+android/app/src/main/python/onnx_role.py:573:                for k in range(1, fade + 1):
+android/app/src/main/python/onnx_role.py:577:                    out[j] = prev * (fade + 1 - k) / (fade + 1)
+android/app/src/main/python/onnx_role.py:832:        self._gen_ctx_path = None
+android/app/src/main/python/onnx_role.py:836:        self.gen_ctx = None
+android/app/src/main/python/onnx_role.py:838:        gen_ctx_path = os.path.join(files_dir, 'models', 'hutao_fromhar_fp32_ctx.bin')
+android/app/src/main/python/onnx_role.py:841:        if use_qnn and os.path.isfile(gen_ctx_path) and os.path.isfile(gen_sgen_path):
+android/app/src/main/python/onnx_role.py:855:                gs.init(gen_ctx_path, 'hutao_fromhar')
+android/app/src/main/python/onnx_role.py:856:                self.gen_ctx = gs
+android/app/src/main/python/onnx_role.py:857:                self._gen_ctx_path = gen_ctx_path
+android/app/src/main/python/onnx_role.py:863:                self.gen_ctx = None
+android/app/src/main/python/onnx_role.py:918:                 "fromhar_ctx=%s | 文件存在=%s"
+android/app/src/main/python/onnx_role.py:920:                    os.path.basename(gen_ctx_path) if gen_ctx_path else '-',
+android/app/src/main/python/onnx_role.py:921:                    os.path.isfile(gen_ctx_path)))
+android/app/src/main/python/onnx_role.py:950:            cv20480 = os.path.join(files_dir, 'models', 'contentvec_20480_ctx.bin')
+android/app/src/main/python/onnx_role.py:1046:        # gen_ctx 是 gsv（QNN/HTP）的引用，不是本对象所有 —— 只摘引用，
+android/app/src/main/python/onnx_role.py:1048:        self.gen_ctx = None
+android/app/src/main/python/onnx_role.py:1254:                # 这样 _f0_uv_interp 的段首 fade 能正确作用到本块开头。
+android/app/src/main/python/onnx_role.py:1587:                gs = self.gen_ctx
+android/app/src/main/python/onnx_role.py:1589:                    gs.init(self._gen_ctx_path, 'hutao_fromhar')
+android/app/src/main/python/onnx_role.py:1738:# 块间交叉淡化：hop = BLK - XF_IN。
+android/app/src/main/python/onnx_role.py:1887:    # 判断依据：本次块的起点之后的 next hop 是否仍在真实输入范围内。
+android/app/src/main/python/onnx_role.py:1941:        # 旧写法 seg = 未归一化信号 × fade —— 但 _OUT 里存的是 w×signal，
+android/app/src/main/python/onnx_role.py:1942:        # 乘 fade 之后等于 w·fade·signal（w=0.4/fade=0.5 时只剩 0.2 倍），
+android/app/src/main/python/onnx_role.py:1945:        _fade = (_w[_mid] - 0.2) / 0.4
+android/app/src/main/python/onnx_role.py:1946:        seg[_mid] = (_OUT[lo:hi][_mid] / _w[_mid]) * _fade
+android/app/src/main/python/onnx_role.py:2166:        n_hop = int((avail - BLK16) // HOP_IN)
+android/app/src/main/python/onnx_role.py:2167:        if n_hop > 0:
+android/app/src/main/python/onnx_role.py:2168:            drop = n_hop * HOP_IN
+android/app/src/main/python/rvc_stream.py:491:        与整段 change_rms 同参数(帧长=采样率,hop=半帧), 慢变包络近似(听感等价)。"""
+
+== Q3 latency code ==
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:767:    private val _latencyMs = MutableStateFlow<String?>(null)
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:768:    val latencyMs: StateFlow<String?> = _latencyMs.asStateFlow()
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:806:    fun refreshLatency() {
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:807:        _latencyMs.value = core.prefs.getString("latency_measured_ms", null)
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:999:    fun runLatencyTest() {
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:1009:                core.prefs.edit().putString("latency_measured_ms", s).apply()
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:1010:                _latencyMs.value = s
+android/app/src/main/java/com/rvc/app/GlassSettingsScreen.kt:62: *   latencyMs（真实测量延迟，prefs latency_measured_ms）
+android/app/src/main/java/com/rvc/app/GlassSettingsScreen.kt:73:    val latencyMs by vm.latencyMs.collectAsStateWithLifecycle()
+android/app/src/main/java/com/rvc/app/GlassSettingsScreen.kt:112:                    latencyMs?.toIntOrNull()?.let { "%.1f".format(it / 1000f) } ?: "—",
+android/app/src/main/java/com/rvc/app/GlassSettingsScreen.kt:114:                    fontSize = if (latencyMs == null) 20.sp else 40.sp,
+android/app/src/main/java/com/rvc/app/GlassSettingsScreen.kt:115:                    color = if (latencyMs == null) GlassPalette.Ink3 else GlassPalette.Ink,
+android/app/src/main/java/com/rvc/app/GlassSettingsScreen.kt:123:            if (latencyMs == null) {
+
+== Q4 threads ==
+android/app/src/main/python/onnx_role.py:228:    def session(self, path, threads=4):
+android/app/src/main/python/onnx_role.py:236:                             ctypes.c_void_p, ctypes.c_int)(opts, threads), 'IntraOp')
+android/app/src/main/python/onnx_role.py:780:                 threads=4, pitch=0.0, rms_mix=0.75, verbose=False,
+android/app/src/main/python/onnx_role.py:859:                self.s_sgen = self.o.session(gen_sgen_path, threads)
+android/app/src/main/python/onnx_role.py:881:            self.s_gen = self.o.session(gen, threads)
+android/app/src/main/python/onnx_role.py:930:            self.s_hub = self.o.session(os.path.join(model_dir, "hubert768v2.onnx"), threads)
+android/app/src/main/python/onnx_role.py:931:            self.s_f0 = self.o.session(os.path.join(model_dir, "rmvpe.onnx"), threads)
+android/app/src/main/python/onnx_role.py:986:                self.s_cv = self.o.session(self.cv_path, threads)
+android/app/src/main/python/onnx_role.py:1746:def create(model_dir, native_lib_dir, use_qnn=True, threads=4,
+android/app/src/main/python/onnx_role.py:1758:    _ROLE = OnnxRole(model_dir, native_lib_dir, use_qnn, threads, pitch, rms_mix,
+
+== Q5 key mapping into python ==
+33:# v16.1 之前我们直接拿 ONNX 名字当 key 喂 gsv_api.run()，
+689:    # rms_mix_rate 语义（RVC 标准）：0 = 完全用模型自己的音量，1 = 完全用输入包络。
+780:                 threads=4, pitch=0.0, rms_mix=0.75, verbose=False,
+781:                 files_dir=None, soc=None, index_rate=0.2):
+783:        self.pitch = float(pitch)
+784:        self.rms_mix = float(rms_mix)
+795:        self.index_rate = float(index_rate)
+828:        #   phone/phone_lengths/pitch/sid/noise_z + har_pre --(fromhar ctx, HTP)--> audio
+1457:        # ---- 音色索引（FAISS IVF，P9 的 index_rate）----
+1458:        if self.index_rate > 0.0:
+1461:                phone = rvc_index.mix(phone, self.index_rate, 8, 2, self.p_index)
+1465:                self.index_rate = 0.0
+1487:        if self.pitch != 0.0:
+1488:            f0_blk = f0_blk * (2.0 ** (self.pitch / 12.0))
+1556:            # 实测维度：pitch 64*4=256B、phone_lengths/sid 各 4B —— 确认 int32。
+1603:                        "pitch": ["pitch"],
+1630:                    _nm["pitch"]: np.ascontiguousarray(_coarse[None, :], np.int32),
+1657:                    "pitch": fs_c,
+1717:        return _apply_rms(audio, blk, mix=self.rms_mix)
+1747:           pitch=0.0, rms_mix=0.75, files_dir=None, soc=None, gamma=True,
+1748:           denoise=True, eq=True, index_rate=0.2):
+1758:    _ROLE = OnnxRole(model_dir, native_lib_dir, use_qnn, threads, pitch, rms_mix,
+1760:                     index_rate=index_rate)
+2286:    return ("onnx_role: mode=%s init=%.2fs pitch=%.1f rms_mix=%.2f 块数=%d 丢帧=%d "
+2288:        _ROLE.mode, _ROLE.init_s, _ROLE.pitch, _ROLE.rms_mix, _ROLE.n_blk, _DROPPED,
+
+== Q6 target presets ==
+320:                    .setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+328:                    .setBufferSizeInBytes(maxOf(inMin * 2, INPUT_BLOCK * 8))
+352:                    .setBufferSizeInBytes(maxOf(outMin * 2, OUTPUT_RATE / 5 * 4))
+413:                // 为什么会这样：VOICE_RECOGNITION 这个 AudioSource 在多数机型上
+
+== Q7 threads created ==
+android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:263:        val th = Thread({
+android/app/src/main/java/com/rvc/app/GlassModelScreen.kt:753:            withContext(Dispatchers.IO) { RoleAvatar.decodeScaled(file, 720) }
+android/app/src/main/java/com/rvc/app/HalRvcBridge.kt:117:        readerThread = Thread({ runReader() }, "rvc-hal-reader")
+android/app/src/main/java/com/rvc/app/HalRvcBridge.kt:118:        procThread = Thread({ runProcessor(appCtx) }, "rvc-hal-proc")
+android/app/src/main/java/com/rvc/app/HalRvcBridge.kt:218:        fillerThread = Thread({
+android/app/src/main/java/com/rvc/app/RoleAvatar.kt:135:        value = withContext(Dispatchers.IO) {
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:117:        viewModelScope.launch(Dispatchers.IO) {
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:173:        viewModelScope.launch(Dispatchers.IO) {
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:208:                val id = withContext(Dispatchers.IO) {
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:226:            val (roles, err) = withContext(Dispatchers.IO) {
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:283:            val result = withContext(Dispatchers.IO) {
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:331:                withContext(Dispatchers.IO) {
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:350:            withContext(Dispatchers.IO) {
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:369:            val result = withContext(Dispatchers.IO) {
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:542:                withContext(Dispatchers.IO) { AppAudioPreview.stop() }
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:794:            withContext(Dispatchers.IO) { AppAudioPreview.stop() }
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:820:                withContext(Dispatchers.IO) { core.pyInitF0(m) }
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:847:                debugLog("$resTag: " + withContext(Dispatchers.IO) { block() })
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:858:            val guard = withContext(Dispatchers.IO) { DeviceGuard.evaluate() }
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:870:                val r = withContext(Dispatchers.IO) {
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:917:                val outBytes = withContext(Dispatchers.IO) {
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:939:                val outBytes = withContext(Dispatchers.IO) {
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:1004:                val ms = withContext(Dispatchers.IO) {
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:1069:                val g = withContext(Dispatchers.IO) { DeviceGuard.evaluate() }
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:1084:     * 现在改为挂起函数，强制调用方在协程里调用，IO 段走 Dispatchers.IO。
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:1090:            withContext(Dispatchers.IO) { VirtualMic.probe(ctx, _rootType.value) }
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:1344:    private suspend fun tickArbiter() = withContext(Dispatchers.IO) {
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:1539:                val info = withContext(Dispatchers.IO) {
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:1574:                    withContext(Dispatchers.IO) { f.writeText(statusJson) }
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:1604:     * 现在：suspend + Dispatchers.IO + 一次进程内测完所有 preset（~2.5s），
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:1615:        val result = withContext(Dispatchers.IO) {
+android/app/src/main/java/com/rvc/app/RvcViewModel.kt:1654:            withContext(Dispatchers.IO) { f.writeText(out) }
+android/app/src/main/java/com/rvc/app/VirtualMicEngine.kt:449:        Thread({
+android/app/src/main/java/com/rvc/app/VirtualMicScreen.kt:272:                            // 内部走 Dispatchers.IO + 单进程探针（~2.5s）。
+android/app/src/main/java/com/rvc/app/VoiceProfileDialog.kt:168:                                val preset = withContext(Dispatchers.Default) {
+android/app/src/main/java/com/rvc/app/VoiceProfileDialog.kt:219:): FloatArray = withContext(Dispatchers.IO) {

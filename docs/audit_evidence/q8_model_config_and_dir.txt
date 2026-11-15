@@ -1,0 +1,11 @@
+{
+  "name": "胡桃",
+  "sr": 40000,
+  "version": "v2",
+  "f0": 1,
+  "feat_dim": 768,
+  "frames": 64
+}
+total 478260
+-rw-rw----. 1 10245 1023 378353321 Nov  3 05:51 hubert.onnx
+-rw-rw----. 1 10245 1023 110898929 Nov  3 05:50 hutao.onnx

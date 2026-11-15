@@ -1,0 +1,32 @@
+== su probe ==
+uid=0(root) gid=0(root) groups=0(root),1077,3003,9997,20692,50692,99909997
+== app installed ==
+bash: line 1: pm: command not found
+== app running ==
+== model dir ==
+total 155
+-rw-rw----. 1 10245 1023  14966 Nov  3 10:39 VirtualMic-Injection-1.0.0.zip
+-rw-rw----. 1 10245 1023 132264 Nov  3 10:39 audio-router-1.4.1.zip
+drwxrws---. 2 10245 1023   3452 Nov  3 05:51 hutao_broken_old
+drwxrws---. 2 10245 1023   3452 Nov  7 12:42 胡桃
+== model files ==
+378626417 /sdcard/models/胡桃/contentvec_10240.onnx
+378353327 /sdcard/models/胡桃/hubert768v2.onnx
+378353323 /sdcard/models/胡桃/hubert768.onnx
+378353321 /sdcard/models/胡桃/hubert.onnx
+378353321 /sdcard/models/hutao_broken_old/hubert.onnx
+361688443 /sdcard/models/胡桃/rmvpe.onnx
+110898929 /sdcard/models/胡桃/hutao.onnx
+110898929 /sdcard/models/hutao_broken_old/hutao.onnx
+132264 /sdcard/models/audio-router-1.4.1.zip
+14966 /sdcard/models/VirtualMic-Injection-1.0.0.zip
+102 /sdcard/models/胡桃/config.json
+== SOURCE_AUDIT ==
+ls: cannot access 'SOURCE_AUDIT.md': No such file or directory
+== android test dirs ==
+== git commit count ==
+282
+== gate check count ==
+69
+== gate total lines ==
+1607 tools/gate.py

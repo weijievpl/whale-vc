@@ -1,0 +1,283 @@
+commit	date	class	subject
+e784162f45364ce527fef2728877648a809233a4	2026-11-15	other	audit-only: Q1 baseline evidence collection
+883549fccdb59a65da7c410e1ee8078ac99d740c	2026-11-15	other	audit-only: initialize backend audit baseline
+cbaadc4627c672d198c07e8c4bd1000ab3f83751	2026-11-15	other	fix(v223): retain Frost card width and hide inactive policy row
+3cc8fa6ab12c420d2b400dbed389f8e953bf8dd2	2026-11-15	injection/root,ui	fix(v223): complete audit capture and clean vmic settings UI
+1333421736260e7e72c4ca0877ef57c2e97057ca	2026-11-15	ui	v223 gate accept lifecycle-aware Compose state collectors
+9a2104d5bfb168a103883c6cd688b208a10604d6	2026-11-15	other	v223 fix debug audit launcher lifecycle
+362267528ec97e82948f384a53bc15778154bab9	2026-11-15	ui	v223 H1-H5 connect debug UI audit workflow
+f236bd433455359ec4c99ed690ceb94b169bc552	2026-11-15	injection/root	v223 B3-B15 C2-C4 D1-D5 E1-E5 visual system and gallery
+28eb8f68c3fa78401041651f8bd62b0d9c1a388a	2026-11-15	other	v223 A1-A4 lifecycle diagnostics and foreground reconciliation
+f8b6e5fd835fbbc844e463931a8e5dd1d4529035	2026-11-15	other	fix(v222): add exit diagnostics and correct level meter
+5f604b294172eb484324facf7090aaf44efd1881	2026-11-15	build/release,ui	build(v221): embed source revision and audit checker
+5e34e58c7cc610b768e10214714056a066d23eb4	2026-11-15	ui	wip(v221): UI audit, pill nav, theme tokens (APK not yet built)
+c01f03ffb347cf483b735a4877a49e19e6c489bb	2026-11-14	other	feat(v0.4.179a): 统一胶囊导航与控件形状
+8aa4d8b47d79f94e362f4c7f373a4dbb45b9f40e	2026-11-14	ui	fix(v0.4.178a): 修正玻璃层级与底栏遮挡
+a60d25a8af5b597a3b0e55257090ddb48d5855a0	2026-11-14	other	feat(v0.4.177a): 收敛玻璃控件与珊瑚强调色
+6793728918c0b13a270e70c0ceae4f05fc094ebd	2026-11-14	ui	fix(v0.4.176b): 限定底栏命中区域
+9fddedbde05e84a5192cda6ed3a85da4d137f779	2026-11-14	other	feat(v0.4.176a): 重构单层磨砂材质
+c3190f1945c27f3e620348c1d3cc5b2d957613ee	2026-11-14	other	fix(v0.4.175a): 统一控件状态与时间轴
+aa91a17df78865bc4d093fccbe02644b7f2350b2	2026-11-14	other	feat(v0.4.174a): 增加统一组件调试画廊
+3477c35b13d4e5dca281b975101fba19704ab474	2026-11-14	inference/audio/model,ui	fix(v0.4.173a): 收敛磨砂层与紧凑模型布局
+eacd3d2dadacb11479530577325a1743822ded12	2026-11-14	other	fix(v0.4.172a): 修复全局边距与真实状态呈现
+fe7c631dc77a09c271c330e1483d12dca6c12709	2026-11-13	other	feat(v0.4.171a): 建立紧凑控制台尺寸体系
+fc9183d8b902fe806f51db5c91f5e84d2ed03ca9	2026-11-13	other	fix(v0.4.170a): 收敛深色控制台与全局控件密度
+568a724fda7890f43489c93b425e9cc3963da785	2026-11-13	ui	fix(v0.4.169a): 收敛设置选择态与底栏安全区
+c52960dce07269b1a69293a711cc5c831ad879f8	2026-11-13	other	fix(v0.4.168a): 统一全局底部导航栏结构
+535117b967ffa575859468c31f88fcb4c8d8f111	2026-11-13	ui	fix(v0.4.167a): 收敛磨砂控件层级与设置布局
+8a885a51fe2d5fe85a028318b08fd01bc9c2be4a	2026-11-13	other	fix(v0.4.166a): 收敛玻璃层级与底部空间
+6ea6761c4acffc40c0b9bf8c5d35a8aeea17ebcf	2026-11-13	other	feat(v0.4.165a): 迁移磨砂共享背景模糊
+5ff3c09f30e8689169418405aebd4abf747d00a9	2026-11-13	ui	fix(v0.4.164a): 收敛磨砂卡片与底栏单边框
+b74ac3b9dfa122fabe17d2b8d0ff2fef4bade0be	2026-11-13	ui	fix(v0.4.163a): 修复磨砂底栏高度与主题原子切换
+2e7419c0de4a1fefd8b891c33a225600e626d992	2026-11-13	ui	fix(v0.4.162a): 收敛主题同步与磨砂底栏动效
+bcea7407c475fb3ca5085e916546cf76d75d4ec7	2026-11-13	inference/audio/model	fix(v0.4.161a): 修复玻璃页崩溃与磁盘模型头像导入
+1178fa63d1a1d96b7d52aa22d9824420117fbf4a	2026-11-13	build/release,ui	release(v0.4.160a): 交付 v200 网页细节收敛
+404c67dd43801048b52aaabce37e2f050791e249	2026-11-13	other	feat(v0.4.159a): 对齐总线流程节点固定宽度
+7cfbe60cdf32b20607006dfc25d2828272a3740f	2026-11-13	inference/audio/model,ui	feat(v0.4.158a): 对齐设置延迟数字区内边距
+4b238688b07feb364f29f13d9cca7551382d74a5	2026-11-13	injection/root	feat(v0.4.157a): 对齐声卡注入标签容器内边距
+81dbfabadbbfab95269a9a22e645bbce6dcc3732	2026-11-13	other	feat(v0.4.156a): 对齐总线流程容器内边距
+3588eabf4b17d10f631c5a2a5f08731b4a5ec793	2026-11-13	injection/root	feat(v0.4.155a): 对齐声卡注入标签字级
+cf1cde0dfb3a80227e3e6cfc82364abc1a39fdba	2026-11-13	other	feat(v0.4.154a): 对齐总线流程节点标签间距
+d6354faf7e71c7ff608d26f77130d23e75576d97	2026-11-13	inference/audio/model,ui	fix(v0.4.153a): 修正状态点光环布局模型
+e48ccfc6dab16cfce7d3660f92c3d62282e278fb	2026-11-13	other	feat(v0.4.152a): 对齐总线状态格内部间距
+2b46b8dc1d93f4191abbe97512aa6f8b6acc0090	2026-11-13	other	feat(v0.4.151a): 平滑顶栏状态点反馈
+9d6a28602fa1d8c3334759ee34002f197cab2a27	2026-11-13	other	feat(v0.4.150a): 对齐材质选择卡文字层级
+053dceb65036e259620b0adf0b724daa528215db	2026-11-13	ui	feat(v0.4.149a): 对齐设置声卡分区标签节奏
+5ab75509a32ce891583016bb61a5134284875674	2026-11-13	inference/audio/model	feat(v0.4.148a): 补齐模型相机入口语义
+33c4b2fe4433eecb2eb5b92b44a2bc651619aa51	2026-11-13	inference/audio/model	feat(v0.4.147a): 细化模型恢复预设入口反馈
+e19bad25b37a0b4c86fd0c14c1673661833a1020	2026-11-13	other	feat(v0.4.146a): 细化总线角色入口按压反馈
+76ef2f94c7e4d4bc2fc2adc1007cff22d0434a98	2026-11-13	inference/audio/model	feat(v0.4.145a): 扩大模型相机功能热区
+f2ca0e5ef6302bc54a9804e8e3004470dd93b6bc	2026-11-13	other	feat(v0.4.144a): 收敛暖棕自检状态轮廓
+88bb07b947c7a1978074ec602c9306369d545281	2026-11-13	docs	feat(v0.4.143a): 去除暖棕总线 Hero 工程轮廓
+ada8369697d345e60ff1b2ff176c12a82f11ccb5	2026-11-13	docs	feat(v0.4.142a): 去除暖棕通用卡片工程边框
+5d3975c6d93f8d627e19d5db2e0e1bb5f13eaee4	2026-11-13	other	feat(v0.4.141a): 对齐机架效果链容器节奏
+61245af2f1cd56626cd635ebe2e3a999f924c34d	2026-11-13	inference/audio/model	feat(v0.4.140a): 对齐模型参数标题层级
+bc7bcd92f437d351621cf703b7dc7dff173a8ca4	2026-11-13	other	feat(v0.4.139a): 收紧机架模块内边距
+ae6da9e877dbe1e46861f124c00295e6eedcb519	2026-11-13	inference/audio/model	feat(v0.4.138a): 对齐模型机架滑块行节奏
+a6e87449e1e44c364f6f89e12b315fa1635f4e25	2026-11-13	inference/audio/model	feat(v0.4.137a): 对齐模型参数卡内边距
+7a50250ae69b3f63581c40cb6f6aac383b6ef9db	2026-11-13	other	feat(v0.4.136a): 对齐开关行垂直节奏
+7ba8494598b74a1b77a6de0a35683c84ec2bb4d2	2026-11-13	other	feat(v0.4.135a): 对齐声卡自检步骤卡内边距
+5c3dc41d300a24f8f461786caf3257b50cff161f	2026-11-13	other	feat(v0.4.134a): 收紧信息卡首尾留白
+481ee83a0f5168d088c4a6affeacdc5de3031331	2026-11-13	inference/audio/model,ui	feat(v0.4.133a): 对齐设置延迟明细行节奏
+c75e7344f52609444d143b6804ac6bb88660fac5	2026-11-13	other	feat(v0.4.132a): 对齐声卡状态信息行节奏
+113e3b3b533c6e0fa8fec614a9d82d9e3af04199	2026-11-13	ui	fix(v0.4.131a): 减弱动效下即时切换页面
+ac380881e54a99a8cf5fe9ef5ff5c480ff59826a	2026-11-13	other	fix(v0.4.130a): 减弱动效下禁用残留入场动画
+47729e05ba7c996fa5d86773967b0c576f28ff99	2026-11-13	other	fix(v0.4.129a): 减弱动效下立即切换 Hero 边框
+3eeac4fa7406ade1a8d1dce5c9490bec48f7880e	2026-11-13	ui	feat(v0.4.128a): 对齐设置设备信息行节奏
+f7f70b8ea37c9c284cecb82c61dbdb1526709f5a	2026-11-13	ui	fix(v0.4.127a): 修正暖棕主题滑块阴影层次
+6eaa5e379e85ac8abc93f29cdcd7ca9132fe70cb	2026-11-13	other	feat(v0.4.126a): 对齐暖棕顶栏状态材质
+e1008833b8c53424144d0a5681488287f8bb2880	2026-11-13	inference/audio/model	feat(v0.4.125a): 对齐暖棕模型机架滑块材质
+0ea03d26f68c61a49a790ca4ac5ae8bb156a7b51	2026-11-13	other	feat(v0.4.124a): 细化暖棕总线 Hero 层次
+dd51addb993eeb1a79fd1ce9ea68854f09093a55	2026-11-13	ui	feat(v0.4.123a): 对齐暖棕底栏选中凹槽
+f6b01634e7992c16786850544b2367cbdb9d5c09	2026-11-13	injection/root	feat(v0.4.122a): 对齐暖棕注入标签材质
+7fb9c4f7b7908c73151a56840b6627e3933cbdde	2026-11-13	ui	feat(v0.4.121a): 对齐暖棕自检按钮按压
+da17b82fac874156163ec25bc188e9e56b108789	2026-11-13	ui	feat(v0.4.120a): 对齐暖棕调校按钮按压
+f4b5e7e666fd202b6c0f5eda6194fc040856498f	2026-11-13	inference/audio/model,ui	feat(v0.4.119a): 细化暖棕模型按钮按压层次
+e899be6b78d7731a6d9eb2dbc2dd45268b5709cc	2026-11-12	other	feat(v0.4.118a): 细化暖棕总线流程节点
+38bb1af8243ac51ff23af3fc8252e51ffd697674	2026-11-12	other	feat(v0.4.117a): 细化暖棕材质选择卡层次
+2d753511ce24756d4ba881e39563a926285dc154	2026-11-12	ui	feat(v0.4.116a): 对齐暖棕总线主按钮材质
+f47b056eeee2c0eedc390cc31e5af757c526c89f	2026-11-12	ui	feat(v0.4.115a): 细化暖棕主题分段材质
+90af89b66162ec82ac57fd02f2df5f524450f202	2026-11-12	other	feat(v0.4.114a): 细化磨砂顶栏状态材质
+53ad5141685f51b961b7fd5275229ed6b585937c	2026-11-12	other	feat(v0.4.113a): 细化暖棕机架链路材质
+e51d864e9fb9ac3b49a5723303772faf8dad9e6e	2026-11-12	ui	feat(v0.4.112a): 收敛声卡自检按钮材质
+8237ab6e5acba4a1b0bfba44f108e8b709f09453	2026-11-12	injection/root	feat(v0.4.111a): 收紧注入标签视觉密度
+4b4f83fd0a3aa19a050ca4465a2c55a3a15002bc	2026-11-12	inference/audio/model	feat(v0.4.110a): 细化模型相机焦点层
+0dd3d953ef753ce5a4fe233a7b563c7249228154	2026-11-12	inference/audio/model,ui	feat(v0.4.109a): 收敛模型调校按钮材质
+84e73c0872772bfc9bfab7f3b686e701719491a3	2026-11-12	ui	feat(v0.4.108a): 修正暖棕悬浮底栏材质
+aeb4333e2cbac60a177d83926b0ee07171287be6	2026-11-12	other	feat(v0.4.107a): 强化暖棕开关实体层次
+f66405d763e0d2fa2223d3e3df4cbe8eb6561336	2026-11-12	other	feat(v0.4.106a): 细化暖棕开关开启层次
+2058315088a28888abc07a5094c1bb5e72088b67	2026-11-12	ui	feat(v0.4.105a): 对齐主按钮与底栏状态细节
+5770c5d14065b210fe79f4f13ea585ffce759013	2026-11-12	other	feat(v0.4.104a): 平滑总线连线运行反馈
+835317a4d617448c6aa9dc61aab4033f7cf62081	2026-11-12	other	fix(v0.4.103a): 减弱动效时立即切换强调色
+0faadb7dcab0b95ddf1d727773411a21ac17ad50	2026-11-12	other	feat(v0.4.102a): 平滑滑块读数反馈
+fdbd284c5ff5376d439c8c1d970d5e6aa8ce0e5a	2026-11-12	inference/audio/model	feat(v0.4.101a): 细化模型轮播浮层层次
+9883651529d39d22bc323228206f734e4b4bf032	2026-11-12	inference/audio/model	feat(v0.4.100a): 细化模型相机入口反馈
+851a2b093386c46514d3bc4c72e27ab199295d4f	2026-11-12	other	feat(v0.4.99a): 平滑机架旁路反馈
+0a271226ab4e48c17db32dfe0642f79396963c63	2026-11-12	inference/audio/model	feat(v0.4.98a): 细化模型调校入口反馈
+125123bc2415eadbbafc8e9edd496dc3e5e74d47	2026-11-12	other	feat(v0.4.97a): 对齐总线流程扫光时序
+20b7a8810999a333c21cd00ed18449fcdaa69642	2026-11-12	other	feat(v0.4.96a): 还原总线电平量程语义
+99c64d0524d6f4196ef167edfe995f4063dedea0	2026-11-12	other	feat(v0.4.95a): 平滑总线流程节点状态
+5569a5e74f8518e95b9c6b9561da9a876967cb8f	2026-11-12	other	feat(v0.4.94a): 细化声卡自检状态反馈
+bf9cd1e02e80d7729be74c175c511346d5e2b36f	2026-11-12	injection/root	feat(v0.4.93a): 平滑注入目标标签状态
+56cc81a37e9f599a4df40b8a4761ee591bc6052f	2026-11-12	other	feat(v0.4.92a): 细化暖棕开关材质
+1c52efc5e387c64ef9fbbeb3b72b1e42df48665a	2026-11-12	ui	feat(v0.4.91a): 平滑总线主按钮状态
+f9fb6dac2b9f5730b7df988d825288ad817ead33	2026-11-12	ui	feat(v0.4.90a): 平滑设置主题材质切换
+3376a89b21a0bc34cc786ee5be0b6250cedecf04	2026-11-12	other	feat(v0.4.89a): 平滑机架状态反馈
+16115e93693a7c49b772a241ec22f0662217aedb	2026-11-12	ui	feat(v0.4.88a): 对齐底栏状态栏动画
+6b021d4edf1163e1f47dbdc7d87e34cdc6bc6934	2026-11-12	inference/audio/model	feat(v0.4.87a): 平滑模型选择状态过渡
+ab9de0119f957e388cd95652fb3b39db25c3090a	2026-11-12	inference/audio/model	feat(v0.4.86a): 平滑模型使用徽标色彩
+9e8dc4f8b33552d5fd584840d1495ce7637eee5b	2026-11-12	other	feat(v0.4.85a): 平滑状态值颜色反馈
+53f5b6685647bfcf4ba2ba752e558652d8857cc0	2026-11-12	other	feat(v0.4.84a): 细化磨砂卡片悬浮层次
+7967d915f1ebf721049ee97599aaf8530d61b031	2026-11-12	other	fix(v0.4.83a): 减弱动效停止自检旋转调度
+1376edaa78f805d64bd1594b1c00698314b5eb46	2026-11-12	ui	feat(v0.4.82a): 对齐总线主按钮状态图标
+ef8ad0fb6a4a812a17c8d6b8d6d8debc28fdba2f	2026-11-12	ui	feat(v0.4.81a): 统一机架网页规格滑块
+25ccb7ab7f435e7555dd1a96f7c32b67d0750342	2026-11-12	other	feat(v0.4.80a): 还原滑块按住反馈
+0250e60523ec75864c7c7a1e011916dde1778b33	2026-11-12	other	feat(v0.4.79a): 对齐机架模块展开曲线
+b6ca47b0012c78ba16dbd5d34e4063e801df903d	2026-11-12	ui	feat(v0.4.78a): 还原设置分区错峰入场
+5caf5f0fadde8888c9b97bde3e58c45990b19083	2026-11-12	other	feat(v0.4.77a): 还原声卡分区错峰入场
+51d1404f29e83856105ff82ed137c12661974dc2	2026-11-12	other	feat(v0.4.76a): 还原机架分区错峰入场
+796088671dae44e78bcd7bc82d651e8e5c0382c3	2026-11-12	ui	feat(v0.4.75a): 还原页面分区错峰入场
+10e69f89fb96b848bf7f0751ccbe47db0f677756	2026-11-12	ui	feat(v0.4.74a): 细化背景与底栏节奏
+e3746981c2650f0c559facf054bdecdd61f02cc1	2026-11-12	other	feat(v0.4.73a): 统一总线角色头像
+041e4eac4a1118cd0136c70a2bece4c5400b1779	2026-11-12	other	fix(v0.4.72a): 减弱动效覆盖机架开关
+d2a6f121c8c06338cdb9282d54ade764763f36ff	2026-11-12	other	feat(v0.4.71a): 还原材质卡按压反馈
+d08af994523f0385172ee7517cd2918708b02535	2026-11-12	inference/audio/model	feat(v0.4.70a): 还原模型占位头像呼吸
+54caf8a30ec5aba74da91a314002ec096db10f96	2026-11-12	ui	feat(v0.4.69a): 平滑底栏状态色过渡
+06aac15b0b766aa6d46700e73b6ce18416f3d7d9	2026-11-12	injection/root	feat(v0.4.68a): 还原注入标签标记过渡
+4a8ac244afdb166262c951d48278ae6114dfc11d	2026-11-12	inference/audio/model	feat(v0.4.67a): 对齐模型轮播居中逻辑
+0be0c8c5af1d3436d2af67c42ca02270c25edb55	2026-11-12	inference/audio/model	perf(v0.4.66a): 异步加载模型头像
+8b0ec2c392e97e9478a6ce448247dd5f31581291	2026-11-12	other	feat(v0.4.65a): 对齐控件按压回弹
+e885833af0b475929f742e521402a8685b355798	2026-11-12	inference/audio/model,ui	feat(v0.4.64a): 补齐模型相机与底栏按压反馈
+3494e6575c12d94f47db34217d13bcc4ea22ed86	2026-11-12	inference/audio/model	feat(v0.4.62a): 接通模型头像相机入口
+9e10906e53708ae5f3b66c8924b4338703e6b7cf	2026-11-12	other	feat(v0.4.61a): 收敛总线与机架排版密度
+030b6104bfa3e9c6086a4560a617f62af8a7bdaa	2026-11-12	build/release,ui	release(v0.4.60a): 交付 v100 网页细节收敛
+ff3a091b62b1520806e4bbf1b1bcef731125aa17	2026-11-12	other	feat(v0.4.59a): 完成可触达性细节审计
+9aa10a79b0469580fde4887a59634523564b74c4	2026-11-12	other	feat(v0.4.58a): 收敛导航与信息语汇
+338465594fb87769deaa144bb7cb7180470e5c18	2026-11-12	inference/audio/model	feat(v0.4.57a): 收敛模型与总线结构
+79a6df44790ec89785702b9c49914c341a1e7b53	2026-11-12	other	feat(v0.4.56a): 对齐诊断与机架细节
+80c05d272dbcbdea6e4f3dae8a2c2295bf050c3a	2026-11-12	inference/audio/model,ui	feat(v0.4.55a): 还原设置延迟信息层级
+4a0c784fce3e8d2ee6e9a75aa5821f939aac7938	2026-11-12	other	feat(v0.4.54a): 收敛交互密度与微观状态
+57b32a358f2e4c2e9040cfcbd4478487c50c8041	2026-11-12	other	feat(v0.4.53a): 对齐桌面画布容器
+ed281771db6c9db8fd16d86cba4fe929f6237d7e	2026-11-12	ui	feat(v0.4.52a): 细化设置材质预览
+538eeb82e1161440b24ca54bf7f82ab705d77489	2026-11-12	other	fix(v0.4.51a): 修正跨页动效物理尺寸
+1892629193e97d4ed79ac5665c4d35bcd7fa2a25	2026-11-12	other	feat(v0.4.50a): 完善声卡自检状态反馈
+1fad5d21a86f52b37eecef86c4fd45475e1b3f19	2026-11-12	inference/audio/model	feat(v0.4.49a): 临摹模型生成头像材质
+2fa5f5924770ee7f9e653abe5ddf4dcc4d3a43ed	2026-11-12	inference/audio/model	feat(v0.4.48a): 对齐模型轮播比例与徽标动效
+a635998ca5bd948a7bb09c353c38f3a931b160e5	2026-11-12	inference/audio/model,ui	feat(v0.4.47a): 收敛设置延迟视觉层级
+650ddeac6da79c7f2ed209b1554c11b9b60e85d3	2026-11-12	other	feat(v0.4.46a): 收敛声卡诊断与目标标签
+ee1b7003a428571870ae0daae1f1c93d756bf78f	2026-11-12	other	feat(v0.4.45a): 收敛机架结构与导航反馈
+2a6159af84a41d2fef38b1a4384047c3e2f12bb6	2026-11-12	other	feat(v0.4.44a): 收敛总线运行态与波形细节
+a271dd266e5c78e4d15b0ae43434a88513bd94c0	2026-11-12	inference/audio/model,ui	feat(v0.4.43a): 临摹模型与主题控件细节
+87f126e56fb13ce94445dcabb341ff1580943bc8	2026-11-12	injection/root,ui	feat(v0.4.42a): 临摹主题开关与注入标签细节
+46c6c3b6ee8ddf3e3774b66bc8890c2c4f0d72d8	2026-11-12	ui	feat(v0.4.41a): 全页统一网页材质细节
+965647a16eddf72aeca6c427048a7b16c381d24a	2026-11-12	other	feat(v0.4.40a): 强化暖棕哑光与材质层次
+c0972cdc4b183f6c0b909bc78e71227d5cc92635	2026-11-12	ui	feat(v0.4.39a): 收敛主题背景并移除快捷材质切换
+5084a8c5319fde13f286ea3eadb13715cff3b2f5	2026-11-12	other	feat(v0.4.38a): 总线密度对齐并移除液态材质
+06e68c163ce5a23d86a3808b3f0e646c071f6421	2026-11-11	ui	feat(v0.4.37a): 首页线性图标对齐网页原型
+17c05769f2fa92582c7634e072ce15bd9f4f8d2e	2026-11-11	build/release,ui	chore(v0.4.36a/vc76): 网页主题色动效版本号
+6cc15d7954b7ce74a465b425eb12428756ee9871	2026-11-11	inference/audio/model,ui	feat(ui): 当前模型驱动全局主题色
+1836658624df57a63bb21d2035fb6fa98ede3e7c	2026-11-11	ui	feat(v0.4.35a): 补齐网页流程扫描与材质快捷切换
+69e8132c42f7ba5ead3bda14fe4cfab63549599f	2026-11-11	ui	feat(v0.4.34a): 对齐网页动效主题与紧凑布局
+509df471a3dc89d4059b647abdc30eebfa2ef96f	2026-11-11	inference/audio/model,ui	fix(v0.4.33a): 磨砂UI延迟真实值与格式化门禁
+6b4ca172c4ef13319df589de3f3358d7d4260dd8	2026-11-11	other	test: 固化原生五页真实交互映射门禁
+67e176bbecb9416906357008b45b2f765f8b2586	2026-11-11	other	fix(v0.4.32a): 原生开关禁用态不可点击
+0858d602f6575eb776ccf5a7aefdb90b633ffc5b	2026-11-11	other	fix(v0.4.31a): 波形停机按状态取消帧协程
+df4d76081691368ace68d290d48419bec72378d0	2026-11-11	other	fix(v0.4.30a): 空闲总线波形停止帧循环
+e970d5347fde1449c1b0abf32ba3b254143985d1	2026-11-11	other	fix(v0.4.29a): 减弱动效停止极光帧调度
+962b473fdb7b4e29bfcdfd5936d85561e46459b4	2026-11-11	inference/audio/model	feat(v0.4.28a): 模型页直连真实语音调校
+aa9981de95fda61defc5fc8334e323f12a51b391	2026-11-11	inference/audio/model	fix(v0.4.27a): 原生界面推理耗时实时化
+c79baf4a3d9cefc8e18bc1a177cd0e88a78ce312	2026-11-11	other	fix(v0.4.26a): 原生壳恢复真实状态生命周期
+3e24d3bf4a25a87e91560af45fa2938916f99bdc	2026-11-11	ui	fix(v0.4.25a): 减弱动效全局生效并固化UI门禁
+48ae8aff617b4d72160e24fa61cdf10f5ce0214b	2026-11-11	inference/audio/model	fix(v0.4.24a): 原生模型轮播约束与参数写回
+4a2aeec04abc70beea84502f62e4c5e1cde640d1	2026-11-11	ui	feat(v0.4.23a): Compose原生五页1比1磨砂复刻
+a2fbf7f29c4063926f2eb7ced92d1faa07016c2a	2026-11-11	ui	fix(v0.4.22a/vc62): GlassSlider/GlassRackSlider 格式化字符串崩溃（IllegalFormatPrecisionException）
+4807d6fcdd95f2e732bad1a573d87ed4004e726a	2026-11-11	inference/audio/model,ui	feat(v0.4.21a/vc61): 磨砂玻璃五页全套（模型轮播/机架/声卡/设置，全部真实数据接入）
+3b20c06d5938927dbd3bf5cf46118710009609d3	2026-11-11	ui	feat(v0.4.20a/vc60): 磨砂玻璃总线页（Compose 原生重写 + 真实电平/状态接入，A/B 开关兜底）
+26972699778e5b60707368f7d4d28ae1025f78d3	2026-11-11	ui	revert(v0.4.19a): 撤销 WebView 路线，改为 Compose 原生磨砂重写
+95a8f26d78d152b06d13beb6fc432824f9c95045	2026-11-11	ui	feat(v0.4.19a): 液态玻璃 UI 移植（WebView 宿主 + JS 桥接真实引擎状态）
+f83edcd6a2b0838e9dccb3b563e23cff08dac36f	2026-11-11	inference/audio/model,injection/root	fix(v0.4.18a): S1 模型目录去重+完整度选择 / S2 helper端口竞态 / S3 重装权限自愈引导
+3128e5319fde9fbc3a607cb6d2f4ac35e3678708	2026-11-11	build/release	chore(v0.4.17a/vc57): 版本号升至 v57
+b091eafda5e1099aa5306d85fecc2ee9498db6b1	2026-11-10	injection/root	fix(v0.4.16a): P1-G App 侧连上 helper 后必须发 VMIC 握手头
+039420321e7166df305afb81b127331f6384971d	2026-11-10	inference/audio/model	fix(v0.4.15a): P0-07 clear_state 漏重置 _sine_base（清理后 IndexError/静默取错帧）
+b540deac2a5dc47c108eee0e216b878cae7a514a	2026-11-10	other	fix(v0.4.15a): P0-06 流式缓存无界增长（长通话 OOM）
+cbf95c6d63ba15d3179736d5891fc35ec1474ee1	2026-11-10	injection/root	feat(v0.4.14a): P1-F 默认不覆盖 MIC 源 —— 把最冲突的一类交给用户显式选择
+7ee14d31080a93508684b83f2962e268e1d3445c	2026-11-10	injection/root	fix(v0.4.13a): P0-04 打开即闪退 + P0-05 按需注入静默失效
+2b7609cb71e57d29dae35d16f28b5f39cc0838ad	2026-11-10	injection/root	feat(v0.4.12a): P1-E 按需注入 —— 只在目标 App 真正录音时接管
+0b3e683b2fa124da8411376369245abcedda3201	2026-11-10	injection/root	fix(v0.4.11a): P1-D 后台续跑 —— 修复切到微信后麦克风被系统静音
+bbc4c9a08869d19e2904d3c63b488f8df33f91df	2026-11-10	injection/root	fix(v0.4.10a): P1-C 注入通道无法启动 —— 代际顺序修正 + 启动终态收尾
+e88a4dec7c0613750cf9bfa030fb486967bba1c2	2026-11-10	other	fix(v0.4.9a): P1-B3 补齐 ORT Allocator 释放（清掉 P1-B1 遗留的最后一类句柄泄漏）
+f03ee4eb72145cfe506e064324b56ba5d656c921	2026-11-10	other	fix(v0.4.8a): P1-B1 ORT 原生资源生命周期修复（Env/Session/MemoryInfo 显式释放）
+645158b3d3267b89eefdbdff88aa64d500719080	2026-11-10	docs	docs: HANDOVER 补 v0.4.7a (P1-A2)
+e7f92cfec84da7064c5811c9b6447269fe7bffdb	2026-11-10	other	fix(v0.4.7a): P1-A2 生产启动与诊断租约的原子化 —— 消除时间线 C 竞态
+8347b8524002dbfc00f49cdab000fe53f834052b	2026-11-09	docs	docs: HANDOVER 补 v0.4.6a (P1-A)
+85a377709a880e1e6bc8a99703156bf39103df63	2026-11-09	other	fix(v0.4.6a): P1-A AutoProbe 诊断入口纳入 Python 全局互斥（不再绕过 P0-03）
+de179b2a6e9ef973398a546a7f965a3a54dd013c	2026-11-09	docs	docs: HANDOVER 补 v0.4.5a (P0-03)
+5bf351ebbb091f5e78bdb64b200511f9267265ca	2026-11-09	inference/audio/model	fix(v0.4.5a): P0-03 AppAudioPreview 会话生命周期抢态 —— 代际隔离 + Python 全局互斥
+8405353a89615316e1159e8451aeaf293143031c	2026-11-09	build/release,docs	docs: HANDOVER 补 v0.4.3a / v0.4.4a 版本历史
+da7b2b957467399b34ef899b2387975fc02b1607	2026-11-09	injection/root	fix(v0.4.4a): P0-01 helper 生命周期代际门禁 —— 消除跨线程误杀
+70fd9585b1de02aa3dd1411f37ed0c842c54c37d	2026-11-09	injection/root	fix(v0.4.3a): P0-02 Root Shell 环境净化 —— 建立统一 suExec 入口
+ba7c6c7fd4ff7f8d1e98d06ebdc45180c216c3e3	2026-11-09	docs	docs: HANDOVER 补 v0.4.2a
+d09d49ec3620fa7de85d902ca87a5d9eedafaa79	2026-11-09	injection/root	fix(v0.4.2a): 自检闪退(ANR) + 麦克风被占死 + 注入假状态
+8644b3c8d46876c8aa224a613e2b4ec5014bce49	2026-11-09	build/release,docs	docs: HANDOVER 补 v0.3.6c~v0.4.0a 版本历史
+a9b088db44213aa36b3df5e5296f621debcf9e95	2026-11-09	injection/root	fix(v0.4.0a): 注入自举自锁 —— 一个根因三种表现
+f9dcdf96d9c012c69538069e243d673faf2d2df8	2026-11-09	injection/root	fix(v0.3.9a): 注入通道起不来的真正根因 —— LD_LIBRARY_PATH 污染
+7599175357b1e231dca05fec55493c6dba562d92	2026-11-09	inference/audio/model	fix(v0.3.7a): 音质根因 —— 系统 AGC + 按峰值归一 + 可验证的音质闸门
+64a32a9b432a685ab3984a80a4b4de926652d093	2026-11-09	injection/root	fix(v0.3.6c): 麦克风霸占彻底修复 + 三项崩溃修复 + 验证闭环
+a80f38328797fc3e332d6d56c6248b76faff66bc	2026-11-09	build/release,docs	docs: HANDOVER 版本号更新到 0.3.5a + 行号漂移提醒 + 版本历史补一条
+d4d385f6a84bdc9070736fcb1bbfa3a81c74f678	2026-11-09	ui,docs	feat(v0.3.5a): UI 精简 + 流畅度 + HANDOVER 数据流章节
+1f3119fee4355eb1f74fe3800bfbf8a75a8270d8	2026-11-09	inference/audio/model	diag(v0.3.4a): gen 段耗时拆成 sgen(CPU) + fromhar(HTP)
+eec0b3f1aa264cf387dba9e375f4ba0aa245d45e	2026-11-09	docs	fix(v0.3.3a): 音频量程三层防护 + HANDOVER 交接文档
+a438e4c594dc9f41b5adab74614f109bce76fe5a	2026-11-09	injection/root,ui	feat(v0.3.2a): UI 优化 —— root 红绿状态 + 角色头像 + 设置页去过时文案
+24cc77ba9ee0bd4df650e301d4d9ff66eed3858e	2026-11-09	inference/audio/model	fix(v0.3.1a): 模型页空列表 —— 两套模型路径从未打通
+09ab27cc3eec752356ea42d09f0fe7bd9e1cefae	2026-11-09	injection/root	fix(v0.3.0a): 注入通道真正闭环 —— App 比 helper 早死 2.7 秒
+6c952b0f7a7270df5d8407b2d737de76d827e97d	2026-11-09	injection/root	fix(v0.2.9a): 注入通道真根因（进程没杀到）+ 3分钟朗读脚本
+165af553881751e43eaa35aafd68113b81f82886	2026-11-09	inference/audio/model,ui	fix(v0.2.8a): f0 转置错误（咿呀根因）+ 模型界面 + 声音自动适配
+25d24b20e41711b05150d4227dd8c44d4228cc30	2026-11-09	injection/root	fix(v0.2.5a): 推翻上一版方案 —— 注入 rc=-1 与"说话却说别的"两个真根因
+d201e969149ad560771c63359c27ddcd2c01eb57	2026-11-09	injection/root	fix(v0.2.4a): 噪声幻觉 + 注入通道打不开 —— 三个根因
+c54bf46e390c900898b23e9072497ec97642f4f8	2026-11-09	inference/audio/model	fix(v0.1.7a): 软限幅块间跳变 + gen 路径落盘诊断
+64ce1a113b3be2f34f14ee84f944064edc344fb1	2026-11-09	injection/root	fix(v0.1.6a): 块间串音 + 特征时序 + 注入清场三个真根因
+efacb66d9018cceffb9c1075e66a5bb5c7d0e222	2026-11-09	inference/audio/model,injection/root,docs	fix(v0.1.4a): 全链路闭环 —— QNN 张量名解析 + TCP 注入通道 + 工程规范
+e8002b3947274dbc1fc8469b20fb5bdb680c8578	2026-11-08	injection/root	fix: 注入可覆写 + 幻觉音/机械声三个根因（v0.1.3a）
+21ac7f5364eafaa37ce4a9ad57c399e23675d6a3	2026-11-08	injection/root,docs	docs: 开发与调试手册（注入 helper 五条约束 / 真机验证步骤 / 文件地图 / 已知边界）
+a678bf139f3d7d75095ae0d159f46309af894a23	2026-11-08	inference/audio/model,build/release	chore: 移除不再使用的 rvc_module.zip 资产
+def87b736678bfa7ba1a96e2f5820072d55b11da	2026-11-08	inference/audio/model,injection/root	feat(native): root helper 注入载荷 + JNI 库 + QNN 依赖
+57629977b5e448c6b93440ed07482aac798ef3f3	2026-11-08	inference/audio/model	feat(py): ONNX/QNN 推理链 + v9.1 特征平滑 + HTP 加速
+bb5b9afe7e3c928b378041214e367f5dc1365bed	2026-11-08	injection/root,ui	feat: 五栏 UI + 虚拟声卡注入 + 变声链路完整落地
+19becc0c3a94c790721fdbb723efd8f7d52ce89e	2026-09-28	docs	README: 许可/红线措辞软化(对外友好版,去掉点名厂商/作者)
+0f48126584b7d60afb1782a713dd35b367d062c0	2026-09-28	docs	README: 致谢注明蓝色大肥鱼=DeepSeek
+2b23c48462dbe5c9ce0845c6f71046a813f4138d	2026-09-28	inference/audio/model,docs	README: 补致谢(蓝色大肥鱼 + RVC-Project)
+f10e4ab4d0a95f3e27d7024de16ef67d2b7b9c33	2026-09-28	other	建仓清理: 剔除死代码/脚手架/个人配置,Chaquopy Python 路径改环境变量
+83ccfb57d697d11278acba1cd16570ab5e81be22	2026-09-28	inference/audio/model,build/release,ui	开源准备: 补第三方许可(Miuix/AndroidX)+ RELEASE 清单 + 构建说明;QNN 头文件移出仓库;删本地 trustStore
+2c51045801606c5f63abac0828b5c3d0c623bc52	2026-09-28	build/release	0.1.1a: 角色管理(重命名/删除)+ 在线角色库刷新 + 版本号
+1f17217ce2b22da31d2949e4a61125a88fa21733	2026-09-28	inference/audio/model,injection/root	fix: 参数调整真正生效(HAL 桥接启动读首页参数)+ 改参数即停(像切模型)
+439b90735101b8c76fa523149eda1204a824218f	2026-09-28	inference/audio/model,ui	P2.7: UI 排布重构——变声首页(大开关+参数)+ 模型包合并 + 调试页只留测试
+f3ec357224d4d4d0c07b164586963519e004130a	2026-09-28	other	P2.6: 旧 MainActivity 退役(manifest 移除声明,代码留档)+ 全量回归
+e3436c74188a3545d4e64cecfba84b303b970f3e	2026-09-28	inference/audio/model,build/release,ui	P2.5: 调试页(版本号 5 连击进入)+ 参数面板 + 动作按钮 + 日志流 + 延迟 + SoC 弹窗 + YELLOW 倒计时
+affaa44128992e5e9798a032c2dc40276cddd0c6	2026-09-28	injection/root,ui	P2.4: 设置 tab(HAL 桥接开关/安装模块/SoC/关于)+ 修复嵌套 Scaffold 顶栏遮挡 + 弹窗按钮布局与返回键兜底
+a4f63e0bf536eed3497a966de767f7c85e0ea977	2026-09-28	other	P2.3: 在线库 tab(共享件状态/下载/导入/在线角色)
+b849d75fb8f6c218abf6ba7c30e654cae7d9e869	2026-09-28	other	P2.2: 角色 tab(转化脚本角色 + 自己的角色库)
+9d60d725297e49ab8ee2c403b69f815842ce8fa0	2026-09-28	ui	P2.1: Compose+Miuix 新 UI 骨架(三 tab 导航 + launcher 切换)
+bcee7d0d2af2b28d703ad80fdc2a5800e8a12e1a	2026-09-28	inference/audio/model,ui	P1: 业务逻辑抽取到 RvcCore(为 Compose 化铺路)
+c16d92617f86cbf5aae58576ecc9207b9b7fe4b1	2026-09-28	build/release,ui	P0/P0.5: Compose+Miuix 构建链升级与冒烟验证
+24e9b6a1a159527f4fa262628bb90367700dfd45	2026-09-27	build/release	release 签名配置: keystore.properties(gitignore) + signingConfigs.release
+61fad6ca8c4210c82dece27b545da4c199bb5669	2026-09-27	docs	黄档弹窗改 10s 倒计时(开屏广告样式)+ README 设备兼容性/安装拦截表
+db759b3933c3d982bf9eeeebbb3c91567b666298	2026-09-27	build/release,ui	设备兼容性拦截:三档判定(红/黄/绿)+ 设备检测测试按钮 + App 版本 0.1.0b
+61de9bcd60d4a5b1add93cfd993179e0fe136166	2026-09-26	inference/audio/model,injection/root	rvc_app: HAL scheme detection + KSU/Magisk su path fallback
+26cb87789fa16ce9aec679bbe875199be784a7c0	2026-09-25	inference/audio/model	使用系统 libcdsprpc 修复 K80 QNN 14001
+8e4fc23512bfa7ea4b817a0ff273717e00b40918	2026-09-24	inference/audio/model	恢复 libgsv HTP burst: 修复延迟回退(410ms->180ms); 测延迟打印温度; 移除 V69 全量 backend 精简包
+744b7dd95b44d31d1648f7e6f29e9405ad29dd8d	2026-09-24	injection/root	HAL开局漏原声诊断: App日志(reset/filler/空输出/首块输出)+内置模块v0.3-debuglog
+2d1f7db7401077e8364592633764903237682af1	2026-09-24	inference/audio/model	角色包8 Elite编译配置: htp_cfg_8e(V79)+naiqiawang/jielaide 8e配置
+23bbf6ae2214d9ae406e458b3793ce6dcc64e2c9	2026-09-24	build/release	防重复下载: 共享件已就绪且版本最新时跳过下载
+0a8cf0bf2fc33f6ee040b94bcddf6c6116ac0d63	2026-09-24	inference/audio/model,build/release	模型版本管理: shared_manifest持久化+最低版本门槛+在线更新检测, catalog解析app_min_version
+71ad837a00b4fa11ca310d0f9c0f5214a4fcf9c2	2026-09-24	inference/audio/model	QNN运行时多arch打包: jniLibs增V73/V75/V79/V81 Stub+Skel, 删无用assets/hexagon-v69, preload全arch
+a02ec40ba80ef8825d1d2bf1b4810236c03aad21	2026-09-24	inference/audio/model	App多设备: SoC识别弹窗+手动选择, 下载走catalog, rmvpe改用64, 模型包version
+4e18e8c77e5daf475bc7feea503b5352b6e4e682	2026-09-23	other	Remove unused TorchGate spectral-gating libtg.so (dead code; replaced by DeepFilterNet3)
+bac354d29a020a96eec18d8704feebdd5e39aca1	2026-09-23	docs	Clarify Qualcomm vendor libs provenance in third-party notices (SDK-shipped, redistributable)
+f7c33fc35368e81f95e1a5cb06da6c16396993c2	2026-09-23	inference/audio/model,docs	Add QNN AI Stack license and SDK notice; clarify Qualcomm redistribution terms
+6f8885ae65a0ff8da5871358ce9d493b958d76ed	2026-09-23	docs	Expand third-party notices with APK runtime dependencies
+3424f22c2c10e8dadc18f1ef6bde820f0e39dc7c	2026-09-23	docs	Drop dual-license plan; keep pure GPL-3.0 open source
+a3d0d01d5a90193188002ea6abf32b38c7aa7d5d	2026-09-23	build/release,docs	Add release materials: README, LICENSE(GPL-3.0), third-party notices, release checklist, dual license
+385d5c87c3b27400a53dee9cede34358e192c51b	2026-09-22	build/release,ui,docs	Include LICENSES in shared.zip build; update catalog sha256/size
+18a3fdf658e41dec8fe9006513a81d7ca21c657c	2026-09-22	docs	Add official license texts and NOTICE for shared components
+51c7aad99d394c0b735f6ac5ef6b93f159386881	2026-09-21	injection/root,ui	Add online catalog: Catalog.kt, dynamic SoC detect, online library UI
+9bc8b89df0dfaabc500a0096caa11ef536480afe	2026-09-21	inference/audio/model	Slim APK: remove shared models/periphery from assets; real download URLs
+db92e22b3399f335660924939bba53346f08ae9d	2026-09-21	inference/audio/model	Rename app display label to RVC Mobile
+8a6b89d8c60539dc4e69f8af8dc7608076013202	2026-09-21	injection/root	Add one-tap HAL module install/update from bundled assets
+20385999a43b14375a776385de21da333da0e884	2026-09-21	inference/audio/model	Fix role switch stuck on first model + silence leak after pause
+244bbb1f9902c7b77b3c3086dbeafcd42c898350	2026-09-21	inference/audio/model	Fix role import: write manifest.json into role dir
+a0591781a885eb38981b7e6e8a1a005615674931	2026-09-21	inference/audio/model	Slim APK: drop role/legacy QNN files from assets; arch check on import
+d2943d5a457e583deffd380a89301edfee6b53c6	2026-09-21	inference/audio/model	Role pack loading: SAF import + shared.zip download + Python role_dir
+ffc026a90d7472bc928cbe68b895e04bed4c5387	2026-09-21	inference/audio/model	Fix convert.py cross-platform QNN step; add naiqiawang configs
+d1767d6a62cfef11e69bf235bccb93d50544bd01	2026-09-21	inference/audio/model,build/release,ui	Add model-builder: RVC pth+index -> phone role pack zip
+bf69b90ca90f3006aeae4e7ccf7a11120bcfeb3c	2026-09-21	injection/root,ui	清理:移除 GlassMic/LSPosed 注入旧代码和依赖,只保留 HAL 桥接路线
+75c174ab34ed93039296fea8570d54ba90a996d8	2026-09-21	injection/root	检查点: HAL桥接 v0.1 可用(微信实时变声链路 + root中继 + 动态静音 + 代际丢弃)
+1f9bec65d9cf5b2d0f260e8aa57cc52625ca97e6	2026-09-19	other	检查点: 微信语音修复 + native hook 移植 + LSPosed 动态作用域
+c393eb0839dfc94df0228aa1a059d17404d56f6a	2026-09-18	injection/root,ui	P0: 集成 GlassMic 注入核心(LSPosed 模块骨架 + SILENCE/REAL_MIC 验证链路)
+a1be64e5937b8d9e3e3bdd89325fee0ace812d66	2026-09-17	other	播放日志:空等改为真实欠播计数
+9f4dec806c057811a48ebbd3d13920693e6cce28	2026-09-17	inference/audio/model	在不改架构的情况下通过优化管线解决了在8+上的延迟问题
+d7d1f6eefbb19791ebad37a2ee37463f2e732ce7	2026-09-02	inference/audio/model	未作多线程的降噪，k50u要换架构了
+8abbd125180632dd208da8688bf9119473c40176	2026-09-01	other	存档点 9月1日
+05382f0efccda83c74cb3d44d55f3c69b1235c60	2026-08-25	inference/audio/model	存档点4: index_mix回768精确+v2常量缓存(BLAS 49.5G发现)+interp/rms全向量化+ph/gen细分计时+BLAS探针
+e0daa5a0a4e95577b39cdfbf45c55c46b15bd72a	2026-08-25	inference/audio/model	存档点3: 压缩优化一(fcpe默认预载+index_mix降维搜256+原始混+rms向量化+profiling开关+runLive接f0)
+108b2261dfeb59020ec1fe23f93b30728cad5fd9	2026-08-24	ui	存档点2: jielaide ②拆分进 App(z_producer+dec_short)+ ②拆分/模拟按钮
+e4937b9e8decf0c3bec188679fde45601d30272b	2026-08-24	other	存档1：拆分之前

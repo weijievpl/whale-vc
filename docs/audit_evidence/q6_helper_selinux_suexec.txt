@@ -1,0 +1,58 @@
+== helper SELinux/process ==
+145:    // bug3 helper 起不来: `su -c` 不继承 BOOTCLASSPATH(实测为空)，
+146:    //      app_process 加载 framework 失败 → ClassNotFoundException → SIGABRT。
+489:                // 匹配模式必须带 app_process 前缀：否则 `sh -c "...VmicInject..."`
+499:                //   · 旧匹配模式 "app_process*VmicInject*" 匹配的是 cmdline 的
+501:                //     "/system/bin/app_process\0/system/bin\0VmicInject\0..."
+502:                //     tr 成空格后是 " /system/bin/app_process /system/bin VmicInject"
+503:                //     —— 开头有个空格，所以 app_process* 永远匹配不上！
+507:                // 实测（2026-11-09）：helper（app_process 启动）的 /proc/PID/comm 是 "main"，
+568:                // 必须先 source env.sh 才有 BOOTCLASSPATH。
+573:                //   CANNOT LINK EXECUTABLE "/system/bin/app_process":
+583:                // app_process 的动态链接器优先找到了 App 的老 libc++，
+607:                    "CLASSPATH='$dir/vmic_inject.dex' nohup /system/bin/app_process " +
+734:                                "3. 部分定制 ROM 限制 app_process —— 查看 /data/data/com.rvc.app/files/vmic/inject.log\n\n" +
+962:                //   · 旧匹配模式 "app_process*VmicInject*" 匹配的是 cmdline 的
+964:                //     "/system/bin/app_process\0/system/bin\0VmicInject\0..."
+965:                //     tr 成空格后是 " /system/bin/app_process /system/bin VmicInject"
+966:                //     —— 开头有个空格，所以 app_process* 永远匹配不上！
+1078:     * 旧实现是 Kotlin 侧 for 循环，每个 preset 起一次 `su -c app_process`：
+1079:     *   6 × (su 启动 ~0.4s + app_process 冷启动 ~1.2s + 录音 0.5s + su 回收)
+1083:     * 新版：一次 su、一次 app_process，进程内循环所有 preset，每个只读 0.3s，
+
+== suExec impl ==
+    fun suExec(cmd: String): Pair<Int, String> {
+        val candidates = listOf(
+            "su",
+            "/data/adb/ksu/bin/su",
+            "/system/bin/su",
+            "/system/xbin/su",
+            "/sbin/su"
+        )
+        val wrapped = "unset LD_LIBRARY_PATH LD_PRELOAD LD_DEBUG 2>/dev/null; " + cmd
+        for (su in candidates) {
+            try {
+                val p = ProcessBuilder(su, "-c", wrapped).redirectErrorStream(true).start()
+                val out = p.inputStream.bufferedReader().readText()
+                val rc = p.waitFor()
+                if (rc == 0 || out.isNotBlank()) return rc to out
+            } catch (t: Throwable) {
+                // 这个 su 不存在/不可执行,试下一个
+            }
+        }
+        return -1 to ""
+    }
+
+== helper presets mix count ==
+18: *    RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET = 0x2（不是 0x1，0x1 是 USAGE，属玩家规则）
+20: * 2. AudioMix.setRouteFlags 必须是 ROUTE_FLAG_LOOP_BACK(0x2)
+21: *    不能带 ROUTE_FLAG_RENDER(0x1)：
+22: *      - RENDER 要求必须指定 device，且对 MIX_TYPE_RECORDERS 直接抛异常
+25: * 3. createAudioTrackSource 只接受 MIX_TYPE_RECORDERS(1)
+26: *    而 MIX_TYPE_RECORDERS 只能由 CAPTURE_PRESET 规则产生 —— 所以 1+2 是唯一组合。
+28: * 4. 【最重要】CAPTURE_PRESET 的语义是「哪一类 AudioRecord 能收到注入」
+36: * 5. 一个 AudioPolicy 可以 addMix 多条 AudioMix，一次注册全部生效。
+52:     *   CAPTURE_PRESET=1 的语义是「哪一类 AudioRecord 能收到注入」，它覆盖的是
+61:     *     registerAudioPolicy ... Mix:0..5-Typ:r-Rul:2   ← 6 条 CAPTURE_PRESET
+81:    private const val RULE_MATCH_CAPTURE_PRESET = 0x2
+82:    private const val ROUTE_FLAG_LOOP_BACK = 0x2

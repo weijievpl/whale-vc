@@ -1,0 +1,23 @@
+--- .audit_model_tmp/hutao.onnx bytes= 110898929 sha256= dd2e51b616a75ad6b7233bffad419a38afe22f4bda1479fd0eb229a2c86e17e6
+ir 8 opsets [('', 17)] nodes 3274
+input
+  phone elem_type 1 shape [1, 64, 768]
+  phone_lengths elem_type 7 shape [1]
+  pitch elem_type 7 shape [1, 64]
+  nsff0 elem_type 1 shape [1, 64]
+  sid elem_type 7 shape [1]
+output
+  audio elem_type 1 shape ['Gatheraudio_dim_0']
+  sr elem_type 6 shape [1]
+--- .audit_model_tmp/hubert768v2.onnx bytes= 378353327 sha256= 1c9eda8aa057724ce6e218d601e86a952c977863a420cb880962658c9bb87ea9
+ir 7 opsets [('', 13)] nodes 1499
+input
+  source elem_type 1 shape [1, 1, 'time']
+output
+  embed elem_type 1 shape ['Addembed_dim_0', 'time', 768]
+--- .audit_model_tmp/rmvpe.onnx bytes= 361688443 sha256= 5370e71ac80af8b4b7c793d27efd51fd8bf962de3a7ede0766dac0befa3660fd
+ir 5 opsets [('', 10)] nodes 351
+input
+  input elem_type 1 shape [1, 128, 'time']
+output
+  output elem_type 1 shape ['Sigmoidoutput_dim_0', 'Sigmoidoutput_dim_1', 'time']

@@ -1,0 +1,47 @@
+## current status
+
+{
+  "ts": 1794765374042,
+  "engineRunning": false,
+  "halActive": true,
+  "injectRunning": false,
+  "injectError": null,
+  "engineProduced": 0,
+  "injectWritten": 0,
+  "engineRate": "0 样本/秒（模型还没产出，可能在等首个 0.64s 块）",
+  "injectRate": "通道未开启",
+  "engineInfo": "onnx_role: mode=ORT(CPU) 全部 init=0.44s pitch=0.0 rms_mix=0.25 块数=0 丢帧=0 每块 hub=0 f0=0 gen=0(sgen=0+htp=0) 合计=0ms",
+  "injectTargets": ["MIC", "VOICE_RECOGNITION", "VOICE_COMMUNICATION", "UNPROCESSED", "CAMCORDER", "VOICE_PERFORMANCE"],
+  "captureSource": "原始麦克风（默认路由）",
+  "rootType": "ksu",
+  "notice": "正在建立注入通道…"
+}
+## vmic diag
+[1794356931] helper READY presets=6,7,9,5,10 tcp=44345 gen=1
+[1794357025] cleanup 完成（gen=1 release）
+[1794362172] helper 启动失败: 连不上 helper 端口 44345｜phase=LISTEN tracks=5 port=34037[inject:app] start uid=0 presets=6,7,9,5,10 [inject:app] excludeMixRule(uid=10347) 已加 [inject:app] READY tracks=5 [inject:app] listening 127.0.0.1:44345 [inject:app] client connected [inject:app] client closed [inject:app] stop （gen=1）
+[1794362173] cleanup 完成（gen=1 启动失败回滚）
+[1794399068] helper 启动失败: 连不上 helper 端口 46451｜（gen=1）
+[1794399069] cleanup 完成（gen=1 启动失败回滚）
+[1794420444] helper READY presets=1,6,7,9,5,10 tcp=44297 gen=1
+[1794622006] helper READY presets=1,6,7,9,5,10 tcp=36211 gen=1
+[1794622026] cleanup 完成（gen=1 release）
+[1794678679] helper READY presets=1,6,7,9,5,10 tcp=36041 gen=1
+[1794678709] cleanup 完成（gen=1 release）
+[1794679504] helper READY presets=6,7,9,5,10 tcp=37833 gen=1
+[1794745597] helper READY presets=1,6,7,9,5,10 tcp=36641 gen=1
+[1794765394] helper READY presets=1,6,7,9,5,10 tcp=39559 gen=1
+[1794765424] cleanup 完成（gen=1 release）
+## helper boot
+Killed 
+Killed 
+Killed 
+Terminated 
+Killed 
+Killed 
+Killed 
+Killed 
+Killed 
+## inject log
+[inject:app] client closed
+[inject:app] stop file detected

@@ -1,0 +1,373 @@
+## commits backend summary candidates
+3cc8fa6 2026-11-15 fix(v223): complete audit capture and clean vmic settings UI
+28eb8f6 2026-11-15 v223 A1-A4 lifecycle diagnostics and foreground reconciliation
+f8b6e5f 2026-11-15 fix(v222): add exit diagnostics and correct level meter
+aa91a17 2026-11-14 feat(v0.4.174a): 增加统一组件调试画廊
+3494e65 2026-11-12 feat(v0.4.62a): 接通模型头像相机入口
+5084a8c 2026-11-12 feat(v0.4.38a): 总线密度对齐并移除液态材质
+aa9981d 2026-11-11 fix(v0.4.27a): 原生界面推理耗时实时化
+4a2aeec 2026-11-11 feat(v0.4.23a): Compose原生五页1比1磨砂复刻
+3b20c06 2026-11-11 feat(v0.4.20a/vc60): 磨砂玻璃总线页（Compose 原生重写 + 真实电平/状态接入，A/B 开关兜底）
+2697269 2026-11-11 revert(v0.4.19a): 撤销 WebView 路线，改为 Compose 原生磨砂重写
+95a8f26 2026-11-11 feat(v0.4.19a): 液态玻璃 UI 移植（WebView 宿主 + JS 桥接真实引擎状态）
+f83edcd 2026-11-11 fix(v0.4.18a): S1 模型目录去重+完整度选择 / S2 helper端口竞态 / S3 重装权限自愈引导
+b091eaf 2026-11-10 fix(v0.4.16a): P1-G App 侧连上 helper 后必须发 VMIC 握手头
+0394203 2026-11-10 fix(v0.4.15a): P0-07 clear_state 漏重置 _sine_base（清理后 IndexError/静默取错帧）
+b540dea 2026-11-10 fix(v0.4.15a): P0-06 流式缓存无界增长（长通话 OOM）
+cbf95c6 2026-11-10 feat(v0.4.14a): P1-F 默认不覆盖 MIC 源 —— 把最冲突的一类交给用户显式选择
+7ee14d3 2026-11-10 fix(v0.4.13a): P0-04 打开即闪退 + P0-05 按需注入静默失效
+2b7609c 2026-11-10 feat(v0.4.12a): P1-E 按需注入 —— 只在目标 App 真正录音时接管
+0b3e683 2026-11-10 fix(v0.4.11a): P1-D 后台续跑 —— 修复切到微信后麦克风被系统静音
+bbc4c9a 2026-11-10 fix(v0.4.10a): P1-C 注入通道无法启动 —— 代际顺序修正 + 启动终态收尾
+e88a4de 2026-11-10 fix(v0.4.9a): P1-B3 补齐 ORT Allocator 释放（清掉 P1-B1 遗留的最后一类句柄泄漏）
+f03ee4e 2026-11-10 fix(v0.4.8a): P1-B1 ORT 原生资源生命周期修复（Env/Session/MemoryInfo 显式释放）
+e7f92cf 2026-11-10 fix(v0.4.7a): P1-A2 生产启动与诊断租约的原子化 —— 消除时间线 C 竞态
+85a3777 2026-11-09 fix(v0.4.6a): P1-A AutoProbe 诊断入口纳入 Python 全局互斥（不再绕过 P0-03）
+5bf351e 2026-11-09 fix(v0.4.5a): P0-03 AppAudioPreview 会话生命周期抢态 —— 代际隔离 + Python 全局互斥
+da7b2b9 2026-11-09 fix(v0.4.4a): P0-01 helper 生命周期代际门禁 —— 消除跨线程误杀
+70fd958 2026-11-09 fix(v0.4.3a): P0-02 Root Shell 环境净化 —— 建立统一 suExec 入口
+d09d49e 2026-11-09 fix(v0.4.2a): 自检闪退(ANR) + 麦克风被占死 + 注入假状态
+a9b088d 2026-11-09 fix(v0.4.0a): 注入自举自锁 —— 一个根因三种表现
+f9dcdf9 2026-11-09 fix(v0.3.9a): 注入通道起不来的真正根因 —— LD_LIBRARY_PATH 污染
+7599175 2026-11-09 fix(v0.3.7a): 音质根因 —— 系统 AGC + 按峰值归一 + 可验证的音质闸门
+64a32a9 2026-11-09 fix(v0.3.6c): 麦克风霸占彻底修复 + 三项崩溃修复 + 验证闭环
+d4d385f 2026-11-09 feat(v0.3.5a): UI 精简 + 流畅度 + HANDOVER 数据流章节
+1f3119f 2026-11-09 diag(v0.3.4a): gen 段耗时拆成 sgen(CPU) + fromhar(HTP)
+eec0b3f 2026-11-09 fix(v0.3.3a): 音频量程三层防护 + HANDOVER 交接文档
+24cc77b 2026-11-09 fix(v0.3.1a): 模型页空列表 —— 两套模型路径从未打通
+09ab27c 2026-11-09 fix(v0.3.0a): 注入通道真正闭环 —— App 比 helper 早死 2.7 秒
+6c952b0 2026-11-09 fix(v0.2.9a): 注入通道真根因（进程没杀到）+ 3分钟朗读脚本
+165af55 2026-11-09 fix(v0.2.8a): f0 转置错误（咿呀根因）+ 模型界面 + 声音自动适配
+25d24b2 2026-11-09 fix(v0.2.5a): 推翻上一版方案 —— 注入 rc=-1 与"说话却说别的"两个真根因
+d201e96 2026-11-09 fix(v0.2.4a): 噪声幻觉 + 注入通道打不开 —— 三个根因
+c54bf46 2026-11-09 fix(v0.1.7a): 软限幅块间跳变 + gen 路径落盘诊断
+64ce1a1 2026-11-09 fix(v0.1.6a): 块间串音 + 特征时序 + 注入清场三个真根因
+efacb66 2026-11-09 fix(v0.1.4a): 全链路闭环 —— QNN 张量名解析 + TCP 注入通道 + 工程规范
+e8002b3 2026-11-08 fix: 注入可覆写 + 幻觉音/机械声三个根因（v0.1.3a）
+5762997 2026-11-08 feat(py): ONNX/QNN 推理链 + v9.1 特征平滑 + HTP 加速
+bb5b9af 2026-11-08 feat: 五栏 UI + 虚拟声卡注入 + 变声链路完整落地
+f10e4ab 2026-09-28 建仓清理: 剔除死代码/脚手架/个人配置,Chaquopy Python 路径改环境变量
+2c51045 2026-09-28 0.1.1a: 角色管理(重命名/删除)+ 在线角色库刷新 + 版本号
+1f17217 2026-09-28 fix: 参数调整真正生效(HAL 桥接启动读首页参数)+ 改参数即停(像切模型)
+439b907 2026-09-28 P2.7: UI 排布重构——变声首页(大开关+参数)+ 模型包合并 + 调试页只留测试
+e3436c7 2026-09-28 P2.5: 调试页(版本号 5 连击进入)+ 参数面板 + 动作按钮 + 日志流 + 延迟 + SoC 弹窗 + YELLOW 倒计时
+affaa44 2026-09-28 P2.4: 设置 tab(HAL 桥接开关/安装模块/SoC/关于)+ 修复嵌套 Scaffold 顶栏遮挡 + 弹窗按钮布局与返回键兜底
+a4f63e0 2026-09-28 P2.3: 在线库 tab(共享件状态/下载/导入/在线角色)
+b849d75 2026-09-28 P2.2: 角色 tab(转化脚本角色 + 自己的角色库)
+26cb877 2026-09-25 使用系统 libcdsprpc 修复 K80 QNN 14001
+71ad837 2026-09-24 QNN运行时多arch打包: jniLibs增V73/V75/V79/V81 Stub+Skel, 删无用assets/hexagon-v69, preload全arch
+a02ec40 2026-09-24 App多设备: SoC识别弹窗+手动选择, 下载走catalog, rmvpe改用64, 模型包version
+4e18e8c 2026-09-23 Remove unused TorchGate spectral-gating libtg.so (dead code; replaced by DeepFilterNet3)
+2038599 2026-09-21 Fix role switch stuck on first model + silence leak after pause
+a059178 2026-09-21 Slim APK: drop role/legacy QNN files from assets; arch check on import
+d2943d5 2026-09-21 Role pack loading: SAF import + shared.zip download + Python role_dir
+75c174a 2026-09-21 检查点: HAL桥接 v0.1 可用(微信实时变声链路 + root中继 + 动态静音 + 代际丢弃)
+9f4dec8 2026-09-17 在不改架构的情况下通过优化管线解决了在8+上的延迟问题
+d7d1f6e 2026-09-02 未作多线程的降噪，k50u要换架构了
+8abbd12 2026-09-01 存档点 9月1日
+05382f0 2026-08-25 存档点4: index_mix回768精确+v2常量缓存(BLAS 49.5G发现)+interp/rms全向量化+ph/gen细分计时+BLAS探针
+e0daa5a 2026-08-25 存档点3: 压缩优化一(fcpe默认预载+index_mix降维搜256+原始混+rms向量化+profiling开关+runLive接f0)
+108b226 2026-08-24 存档点2: jielaide ②拆分进 App(z_producer+dec_short)+ ②拆分/模拟按钮
+e4937b9 2026-08-24 存档1：拆分之前
+
+## prior claims without raw runtime evidence markers
+HANDOVER.md:13:- 处理：RVC（retrieval-based voice conversion）模型，跑在高通 HTP（NPU）上
+HANDOVER.md:32:│   │   ├── jniLibs/arm64-v8a/              # 预编译 .so（QNN/ORT/ech_dsp/rnnoise）
+HANDOVER.md:65:            ├─ ContentVec(HTP 20480) → phone [64,768]
+HANDOVER.md:66:            ├─ rmvpe(HTP) → f0 → 八度跳变抑制
+HANDOVER.md:68:            └─ _apply_rms() 包络重建 + AGC + 软膝限幅
+HANDOVER.md:96:   rec.read(input, 0, 960)   ← INPUT_BLOCK = 960 = 20ms
+HANDOVER.md:97:   ── 这一段输出必须是 [-1,1]。实测异常值 rms 36~51 / pk 128 就是这里或下一段坏的
+HANDOVER.md:119:   ├─ 块级静音门  blk_rms < SILENCE_RMS(0.030) → 直接返回零，不跑模型
+HANDOVER.md:120:   ├─ 输入归一    长期 EMA 电平 → 目标 0.12 rms(-18dBFS)，增益限 [0.5, 12]
+HANDOVER.md:121:   ├─ ContentVec  _hub()  → HTP 20480 (约 73ms) 或 10240 (约 41ms)
+HANDOVER.md:123:   ├─ f0 提取     _f0() → rmvpe HTP (约 40ms)，含跨块八度跳变抑制
+HANDOVER.md:126:      ② fromhar HTP  hutao_fromhar_fp32_ctx.bin → audio[25600] @40k
+HANDOVER.md:129:⑧ 逐块音量包络重建                          _apply_rms:446
+HANDOVER.md:147:| 全程削波/破音 | ②③⑤ | `rvc_py.log` 的 `[gain-k]` 三段 rms，哪段跳变就是它 |
+HANDOVER.md:148:| 静音时也有声 | ⑦ ContentVec + RVC 后处理 | 块级静音门是否生效（`blk_rms` vs 0.030） |
+HANDOVER.md:152:| 延迟大 | ⑥⑦ | 块长 + HOP + 推理耗时（当前约 1.30s） |
+HANDOVER.md:199:- 验证：`dumpsys audio | grep -c "AudioMix, reg"`，基线应为 **2**。
+HANDOVER.md:218:| 纯电平门限区分噪声/轻声 | 实测：说话 -34dBFS 帧 rms 0.0179，空调 -35dBFS 帧 rms 0.0178，**完全重合** |
+HANDOVER.md:220:| 内置 Termux 跑推理 | 拿不到 HTP，退回 CPU 后延迟从 1.3s → 5s+，得不偿失 |
+HANDOVER.md:232:[gain] 收到 x48 rms=36.30072 pk=128.00000
+HANDOVER.md:233:[gain] 收到 x48 rms=51.20746 pk=128.00000
+HANDOVER.md:236:正常 PCM float 应在 `[-1, 1]`（语音 rms 0.05~0.2）。**放大了 200~500 倍**，
+HANDOVER.md:250:**尚未验证**：真机上这三层是否真的解决了"咿咿呀呀"。需要看新日志里的
+HANDOVER.md:255:- `gen=122ms`（B 系列实测 HTP 应 19~22ms，差 5 倍）—— 疑似 QNN 图槽切换开销
+HANDOVER.md:257:- 块的 `blk_rms` 诊断仍在，仅供参考
+HANDOVER.md:290:设备: 小米 15 Pro（SM8750 / HTP v79）
+HANDOVER.md:295:  ├── contentvec_20480_ctx.bin      (HTP, cos 0.99766)
+HANDOVER.md:296:  ├── hutao_fromhar_fp32_ctx.bin    (HTP, cos 0.99971 定版)
+HANDOVER.md:326:| v0.3.6c | 麦克风霸占第一轮（onStop 按需让出）+ `_hub()` 崩溃修复 |
+HANDOVER.md:328:| v0.3.4a | gen 段拆成 sgen(CPU)+fromhar(HTP) 计时（诊断，不改行为） |
+HANDOVER.md:344:3. **gen 耗时先看 `gen=N(sgen=X+htp=Y)`** —— 不要笼统地认为"HTP 慢"，
+HANDOVER.md:345:   X 大是 CPU 侧 SineGen，Y 大才是 HTP。v0.3.4 之前就是混在一起无法判断
+HANDOVER.md:348:6. 任何"看起来像优化"的改动，先用真实 wav 文件验证，别用合成正弦
+HANDOVER.md:359:| 高 | 用拆分后的计时定位那 100ms | 决定优化方向是 CPU 侧还是 HTP 侧，方向错了白干 |
+DEVELOPMENT.md:3:> 这份文档只回答一件事：**改完代码后，怎么验证它真的在真机上跑通了**。
+DEVELOPMENT.md:11:1. **验证必须走 App 的真实 uid 路径**，不能用 root 探针代替
+DEVELOPMENT.md:47:export PLATFORM=/opt/mini-sdk/platforms/android-36/android.jar
+DEVELOPMENT.md:60:| 启动命令必须前置 `source env.sh` | `su -c` **不继承** `BOOTCLASSPATH`（实测为空）→ `ClassNotFoundException: VmicInject` → SIGABRT rc=134 |
+DEVELOPMENT.md:66:### 2.3 真机手工验证（不经 App）
+DEVELOPMENT.md:131:    ├── onnx_role.py       # HTP(hub+f0) + ORT(gen) + ContentVec(HTP-20480)
+DEVELOPMENT.md:167:- **sinpoly 路线已证伪**（cos 0.8141）。HTP 的 Sin 实现与 CPU 不同，多项式替换也救不回。
+DEVELOPMENT.md:168:- **fromhar 是定版路径**（cos 0.99971 / +27.99dB）：`sgen_cpu.onnx`(ORT) → `hutao_fromhar`(HTP)。
+ENGINEERING.md:6:> 结论先写在这里：过去几轮的问题不是某个 bug 难，而是**验证方式只在单点闭环**。
+ENGINEERING.md:7:> 每次只验证"我改的那一行能跑"，没有验证"整条链路在新代码下仍然成立"。
+ENGINEERING.md:23:| L5 | **回归** | 我这次改的东西，没把别的已验证项弄坏吧？ | 跑一遍下面的验收清单 |
+ENGINEERING.md:34:| `gsv` 初始化顺序 → gen 从未走 HTP | **L2**（没核对产物，只信代码意图） |
+ENGINEERING.md:35:| `KeyError: sin_gen` | **L2**（硬编码 ONNX 名，QNN 已改名） |
+ENGINEERING.md:38:**八条里六条是 L2/L3/L4 的验证缺失，不是逻辑写错。** 这就是"东拼西凑"的技术定义。
+ENGINEERING.md:44:任何跨进程/跨框架的标识符（QNN 张量名、文件路径、环境变量），
+ENGINEERING.md:47:### 已踩实例：QNN 张量名转换
+ENGINEERING.md:53:# QNN 编译进 ctx 后的真实名字（"/" 全部变 "_"）
+ENGINEERING.md:89:# 完整元数据（含 dims/dtype）
+ENGINEERING.md:130:### 手工验证一串
+ENGINEERING.md:158:**root 探针能过 ≠ App 能过。** 这几条差异已被实测证实：
+ENGINEERING.md:169:su 10344 -c '<你的验证命令>'
+ENGINEERING.md:190:- [ ] 总线页 `gen` < 100ms（确认走 HTP 而非 ORT）
+ENGINEERING.md:198:- [ ] 延迟实测
+ENGINEERING.md:206:| contentvec 10240 HTP | 41ms | 真机 |
+ENGINEERING.md:207:| contentvec 20480 HTP | 73ms | 真机 |
+ENGINEERING.md:208:| rmvpe fp32 t64 | 57ms | 真机 |
+ENGINEERING.md:209:| hutao fromhar HTP | 19~22ms | 真机 |
+ENGINEERING.md:211:| ContentVec 上下文上限 | 20480（VTCM 8MB 墙） | 编译实测 |
+ENGINEERING.md:212:| 40960/81920 | 需 67MB/128MB，无解 | 编译实测 |
+docs/GlassMic_技术研究.md:16:| 核心差异在哪 | GlassMic 的信号源是**离线文件**，天然非实时；我们的信号源是**活人实时说话**，对延迟极其敏感 |
+docs/GlassMic_技术研究.md:99:    val ms = frames.toLong() * 1000L / sampleRate
+docs/GlassMic_技术研究.md:100:    if (ms > 0) runCatching { Thread.sleep(ms) }
+docs/GlassMic_技术研究.md:132:| 延迟要求 | 宽松（听录音，慢一点无所谓） | **严格**（说话要即时听到） |
+docs/GlassMic_技术研究.md:140:pipe 有 32KB 缓冲（`F_SETPIPE_SZ 32768`，约 320ms @48k 单声道 PCM16）。
+docs/GlassMic_技术研究.md:145:如果推理链的吞吐低于实时（比如 HTP 抖动、模型换块、GC），
+docs/GlassMic_技术研究.md:158:const val PRIME_BYTES = 48_000 * 2 * 40 / 1000 // 40ms 预充
+docs/GlassMic_技术研究.md:159:const val TARGET_BYTES = ... * 60 / 1000       // 60ms 目标水位
+docs/GlassMic_技术研究.md:160:const val HIGH_BYTES  = ... * 200 / 1000       // 200ms 上限，超过丢最旧
+docs/GlassMic_技术研究.md:167:> 欠载时补静音并进入「预充」状态…积压超过 HIGH_BYTES 时丢掉最旧的数据把延迟钉住。
+docs/GlassMic_技术研究.md:195:| native AAudio hook | 我们暂时可以只做 Java 层，先验证微信 |
+docs/GlassMic_技术研究.md:199:1. **最小验证**（不动 RVC 代码）
+docs/GlassMic_技术研究.md:202:   装到微信上验证：按住说话，对面能不能听到 440Hz。
+docs/GlassMic_技术研究.md:207:   验证延迟、断续、pipe 水位。
+docs/GlassMic_技术研究.md:248:2. 必须写 native hook 才能覆盖大部分 App（Java 层只够验证）
+docs/GlassMic_技术研究.md:266:2. LSPosed 路线的最小验证（4.3 第 1 步）**不需要改我们任何代码**，
+docs/GlassMic_技术研究.md:267:   可以先花一天验证「这条路在你机器上成不成」，再决定要不要投入。
+docs/GlassMic_技术研究.md:274:- **中期**：花 1 天做 4.3 第 1 步的最小验证。成了再谈迁移。
+docs/GlassMic_技术研究.md:275:- **长期**：如果验证通过，按 4.3 的三步走，**从零写代码**避开 GPL。
+docs/GlassMic_技术研究.md:281:已实施并验证：
+docs/RVC_MOBILE_HTML_1TO1_SPEC.md:10:- 每页切换：目标页从水平 `±22px` 进入，`500ms cubic(.2,.8,.2,1)`；opacity `250ms`。
+docs/RVC_MOBILE_HTML_1TO1_SPEC.md:11:- 页面进入内容 stagger：`rise` = `550ms cubic(.2,.8,.2,1)`，从 `translateY(10px)` + 0 opacity 起，子元素 45ms 递增。
+docs/RVC_MOBILE_HTML_1TO1_SPEC.md:25:- params：`debugKey/debugRms/debugIdx/debugProt` 和对应 `setDebug*`。
+docs/RVC_MOBILE_HTML_1TO1_SPEC.md:47:1. 所有页面可进入、返回、切换，无崩溃。
+docs/audit_evidence/q1_tree.txt:81:│   │   ├── QNN-SDK-NOTICE.txt
+docs/audit_evidence/q1_git_history_and_upstream.txt:32:bcea740 fix(v0.4.161a): 修复玻璃页崩溃与磁盘模型头像导入
+docs/audit_evidence/q1_git_history_and_upstream.txt:35:7cfbe60 feat(v0.4.158a): 对齐设置延迟数字区内边距
+docs/audit_evidence/q1_git_history_and_upstream.txt:60:481ee83 feat(v0.4.133a): 对齐设置延迟明细行节奏
+docs/audit_evidence/q1_git_history_and_upstream.txt:137:80c05d2 feat(v0.4.55a): 还原设置延迟信息层级
+docs/audit_evidence/q1_git_history_and_upstream.txt:145:a635998 feat(v0.4.47a): 收敛设置延迟视觉层级
+docs/audit_evidence/q1_git_history_and_upstream.txt:160:509df47 fix(v0.4.33a): 磨砂UI延迟真实值与格式化门禁
+docs/audit_evidence/q1_git_history_and_upstream.txt:172:a2fbf7f fix(v0.4.22a/vc62): GlassSlider/GlassRackSlider 格式化字符串崩溃（IllegalFormatPrecisionException）
+docs/audit_evidence/q1_git_history_and_upstream.txt:203:7599175 fix(v0.3.7a): 音质根因 —— 系统 AGC + 按峰值归一 + 可验证的音质闸门
+docs/audit_evidence/q1_git_history_and_upstream.txt:204:64a32a9 fix(v0.3.6c): 麦克风霸占彻底修复 + 三项崩溃修复 + 验证闭环
+docs/audit_evidence/q1_git_history_and_upstream.txt:207:1f3119f diag(v0.3.4a): gen 段耗时拆成 sgen(CPU) + fromhar(HTP)
+docs/audit_evidence/q1_git_history_and_upstream.txt:218:efacb66 fix(v0.1.4a): 全链路闭环 —— QNN 张量名解析 + TCP 注入通道 + 工程规范
+docs/audit_evidence/q1_git_history_and_upstream.txt:220:21ac7f5 docs: 开发与调试手册（注入 helper 五条约束 / 真机验证步骤 / 文件地图 / 已知边界）
+docs/audit_evidence/q1_git_history_and_upstream.txt:222:def87b7 feat(native): root helper 注入载荷 + JNI 库 + QNN 依赖
+docs/audit_evidence/q1_git_history_and_upstream.txt:223:5762997 feat(py): ONNX/QNN 推理链 + v9.1 特征平滑 + HTP 加速
+docs/audit_evidence/q1_git_history_and_upstream.txt:229:83ccfb5 开源准备: 补第三方许可(Miuix/AndroidX)+ RELEASE 清单 + 构建说明;QNN 头文件移出仓库;删本地 trustStore
+docs/audit_evidence/q1_git_history_and_upstream.txt:234:e3436c7 P2.5: 调试页(版本号 5 连击进入)+ 参数面板 + 动作按钮 + 日志流 + 延迟 + SoC 弹窗 + YELLOW 倒计时
+docs/audit_evidence/q1_git_history_and_upstream.txt:240:c16d926 P0/P0.5: Compose+Miuix 构建链升级与冒烟验证
+docs/audit_evidence/q1_git_history_and_upstream.txt:245:26cb877 使用系统 libcdsprpc 修复 K80 QNN 14001
+docs/audit_evidence/q1_git_history_and_upstream.txt:246:8e4fc23 恢复 libgsv HTP burst: 修复延迟回退(410ms->180ms); 测延迟打印温度; 移除 V69 全量 backend 精简包
+docs/audit_evidence/q1_git_history_and_upstream.txt:251:71ad837 QNN运行时多arch打包: jniLibs增V73/V75/V79/V81 Stub+Skel, 删无用assets/hexagon-v69, preload全arch
+docs/audit_evidence/q1_git_history_and_upstream.txt:255:f7c33fc Add QNN AI Stack license and SDK notice; clarify Qualcomm redistribution terms
+docs/audit_evidence/q1_git_history_and_upstream.txt:267:a059178 Slim APK: drop role/legacy QNN files from assets; arch check on import
+docs/audit_evidence/q1_git_history_and_upstream.txt:269:ffc026a Fix convert.py cross-platform QNN step; add naiqiawang configs
+docs/audit_evidence/q1_git_history_and_upstream.txt:274:c393eb0 P0: 集成 GlassMic 注入核心(LSPosed 模块骨架 + SILENCE/REAL_MIC 验证链路)
+docs/audit_evidence/q1_git_history_and_upstream.txt:276:9f4dec8 在不改架构的情况下通过优化管线解决了在8+上的延迟问题
+docs/audit_evidence/q1_git_history_and_upstream.txt:279:05382f0 存档点4: index_mix回768精确+v2常量缓存(BLAS 49.5G发现)+interp/rms全向量化+ph/gen细分计时+BLAS探针
+docs/audit_evidence/q1_git_history_and_upstream.txt:280:e0daa5a 存档点3: 压缩优化一(fcpe默认预载+index_mix降维搜256+原始混+rms向量化+profiling开关+runLive接f0)
+docs/audit_evidence/q1_build_chain.txt:52:            // 未提供 keystore.properties 时使用 Android debug 签名，仅用于本机验证。
+docs/audit_evidence/q1_build_chain.txt:58:    // QNN 的 so 需要真实落盘文件(dlopen + ADSP_LIBRARY_PATH 找 skel),
+docs/audit_evidence/q1_build_chain.txt:98:    // onnxruntime-android-qnn 1.22.0（含 QNNExecutionProvider）
+docs/audit_evidence/q2_model_inventory_workspace.txt:18:71843	./android/.gradle/8.14.4/checksums/sha1-checksums.bin
+docs/audit_evidence/q2_model_inventory_workspace.txt:21:41497	./android/.gradle/8.14.4/checksums/md5-checksums.bin
+docs/audit_evidence/q1_upstream_provenance.txt:7:e0daa5a0a4e95577b39cdfbf45c55c46b15bd72a	2026-08-25	存档点3: 压缩优化一(fcpe默认预载+index_mix降维搜256+原始混+rms向量化+profiling开关+runLive接f0)
+docs/audit_evidence/q1_upstream_provenance.txt:8:05382f0efccda83c74cb3d44d55f3c69b1235c60	2026-08-25	存档点4: index_mix回768精确+v2常量缓存(BLAS 49.5G发现)+interp/rms全向量化+ph/gen细分计时+BLAS探针
+docs/audit_evidence/q1_upstream_provenance.txt:11:9f4dec806c057811a48ebbd3d13920693e6cce28	2026-09-17	在不改架构的情况下通过优化管线解决了在8+上的延迟问题
+docs/audit_evidence/q1_upstream_provenance.txt:13:c393eb0839dfc94df0228aa1a059d17404d56f6a	2026-09-18	P0: 集成 GlassMic 注入核心(LSPosed 模块骨架 + SILENCE/REAL_MIC 验证链路)
+docs/audit_evidence/q1_upstream_provenance.txt:18:ffc026a90d7472bc928cbe68b895e04bed4c5387	2026-09-21	Fix convert.py cross-platform QNN step; add naiqiawang configs
+docs/audit_evidence/q1_upstream_provenance.txt:20:a0591781a885eb38981b7e6e8a1a005615674931	2026-09-21	Slim APK: drop role/legacy QNN files from assets; arch check on import
+docs/audit_evidence/q1_upstream_provenance.txt:32:f7c33fc35368e81f95e1a5cb06da6c16396993c2	2026-09-23	Add QNN AI Stack license and SDK notice; clarify Qualcomm redistribution terms
+docs/audit_evidence/q1_upstream_provenance.txt:36:71ad837a00b4fa11ca310d0f9c0f5214a4fcf9c2	2026-09-24	QNN运行时多arch打包: jniLibs增V73/V75/V79/V81 Stub+Skel, 删无用assets/hexagon-v69, preload全arch
+docs/audit_evidence/q1_upstream_provenance.txt:41:8e4fc23512bfa7ea4b817a0ff273717e00b40918	2026-09-24	恢复 libgsv HTP burst: 修复延迟回退(410ms->180ms); 测延迟打印温度; 移除 V69 全量 backend 精简包
+docs/audit_evidence/q1_upstream_provenance.txt:42:26cb87789fa16ce9aec679bbe875199be784a7c0	2026-09-25	使用系统 libcdsprpc 修复 K80 QNN 14001
+docs/audit_evidence/q1_upstream_provenance.txt:47:c16d92617f86cbf5aae58576ecc9207b9b7fe4b1	2026-09-28	P0/P0.5: Compose+Miuix 构建链升级与冒烟验证
+docs/audit_evidence/q1_upstream_provenance.txt:53:e3436c74188a3545d4e64cecfba84b303b970f3e	2026-09-28	P2.5: 调试页(版本号 5 连击进入)+ 参数面板 + 动作按钮 + 日志流 + 延迟 + SoC 弹窗 + YELLOW 倒计时
+docs/audit_evidence/q1_upstream_provenance.txt:58:83ccfb57d697d11278acba1cd16570ab5e81be22	2026-09-28	开源准备: 补第三方许可(Miuix/AndroidX)+ RELEASE 清单 + 构建说明;QNN 头文件移出仓库;删本地 trustStore
+docs/audit_evidence/q1_upstream_provenance.txt:64:57629977b5e448c6b93440ed07482aac798ef3f3	2026-11-08	feat(py): ONNX/QNN 推理链 + v9.1 特征平滑 + HTP 加速
+docs/audit_evidence/q1_upstream_provenance.txt:65:def87b736678bfa7ba1a96e2f5820072d55b11da	2026-11-08	feat(native): root helper 注入载荷 + JNI 库 + QNN 依赖
+docs/audit_evidence/q1_upstream_provenance.txt:67:21ac7f5364eafaa37ce4a9ad57c399e23675d6a3	2026-11-08	docs: 开发与调试手册（注入 helper 五条约束 / 真机验证步骤 / 文件地图 / 已知边界）
+docs/audit_evidence/q1_upstream_provenance.txt:69:efacb66d9018cceffb9c1075e66a5bb5c7d0e222	2026-11-09	fix(v0.1.4a): 全链路闭环 —— QNN 张量名解析 + TCP 注入通道 + 工程规范
+docs/audit_evidence/q1_upstream_provenance.txt:80:1f3119fee4355eb1f74fe3800bfbf8a75a8270d8	2026-11-09	diag(v0.3.4a): gen 段耗时拆成 sgen(CPU) + fromhar(HTP)
+docs/audit_evidence/q1_upstream_provenance.txt:83:64a32a9b432a685ab3984a80a4b4de926652d093	2026-11-09	fix(v0.3.6c): 麦克风霸占彻底修复 + 三项崩溃修复 + 验证闭环
+docs/audit_evidence/q1_upstream_provenance.txt:84:7599175357b1e231dca05fec55493c6dba562d92	2026-11-09	fix(v0.3.7a): 音质根因 —— 系统 AGC + 按峰值归一 + 可验证的音质闸门
+docs/audit_evidence/q1_upstream_provenance.txt:88:e0daa5a0a4e95577b39cdfbf45c55c46b15bd72a	2026-08-25	存档点3: 压缩优化一(fcpe默认预载+index_mix降维搜256+原始混+rms向量化+profiling开关+runLive接f0)
+docs/audit_evidence/q1_upstream_provenance.txt:89:05382f0efccda83c74cb3d44d55f3c69b1235c60	2026-08-25	存档点4: index_mix回768精确+v2常量缓存(BLAS 49.5G发现)+interp/rms全向量化+ph/gen细分计时+BLAS探针
+docs/audit_evidence/q1_upstream_provenance.txt:92:9f4dec806c057811a48ebbd3d13920693e6cce28	2026-09-17	在不改架构的情况下通过优化管线解决了在8+上的延迟问题
+docs/audit_evidence/q1_upstream_provenance.txt:94:c393eb0839dfc94df0228aa1a059d17404d56f6a	2026-09-18	P0: 集成 GlassMic 注入核心(LSPosed 模块骨架 + SILENCE/REAL_MIC 验证链路)
+docs/audit_evidence/q1_upstream_provenance.txt:99:ffc026a90d7472bc928cbe68b895e04bed4c5387	2026-09-21	Fix convert.py cross-platform QNN step; add naiqiawang configs
+docs/audit_evidence/q1_upstream_provenance.txt:101:a0591781a885eb38981b7e6e8a1a005615674931	2026-09-21	Slim APK: drop role/legacy QNN files from assets; arch check on import
+docs/audit_evidence/q1_upstream_provenance.txt:113:f7c33fc35368e81f95e1a5cb06da6c16396993c2	2026-09-23	Add QNN AI Stack license and SDK notice; clarify Qualcomm redistribution terms
+docs/audit_evidence/q1_license_and_provenance.txt:16:- 实时 RVC 流式推理(QNN/HTP NPU 加速)
+docs/audit_evidence/q1_license_and_provenance.txt:25:### 已验证基线(开发机实测)
+docs/audit_evidence/q1_license_and_provenance.txt:30:| SoC / NPU | SM8475(骁龙 8+ Gen 1)/ QNN HTP V69 |
+docs/audit_evidence/q1_license_and_provenance.txt:51:| SoC | soc_id | HTP 版本 | 设备示例 | 状态 |
+docs/audit_evidence/q1_license_and_provenance.txt:53:| sm8475 | 42 | V69 | 骁龙 8+ Gen 1 | ✅ 已实测(K50U) |
+docs/audit_evidence/q1_license_and_provenance.txt:54:| sm8450 | 36 | V69 | 骁龙 8 Gen 1 | ⚠ 已编译,未实测 |
+docs/audit_evidence/q1_license_and_provenance.txt:55:| sm8550 | 43 | V73 | 骁龙 8 Gen 2 | ⚠ 已编译,未实测 |
+docs/audit_evidence/q1_license_and_provenance.txt:56:| sm8650 | 57 | V75 | 骁龙 8 Gen 3 | ⚠ 已编译,未实测 |
+docs/audit_evidence/q1_license_and_provenance.txt:57:| sm8750 | 69 | V79 | 骁龙 8 Elite | ⚠ 已编译,未实测 |
+docs/audit_evidence/q1_license_and_provenance.txt:58:| sm8850 | 87 | V81 | 骁龙 8 Elite Gen 5 | ⚠ 已编译,未实测 |
+docs/audit_evidence/q1_license_and_provenance.txt:68:  convert.py               ONNX -> QNN DLC 转换
+docs/audit_evidence/q1_license_and_provenance.txt:87:| QNN SDK | 2.47+ | 仅 native 层编译需要头文件(见下) |
+docs/audit_evidence/q1_license_and_provenance.txt:89:### 编译 QNN 头文件(仅 native/ 需要)
+docs/audit_evidence/q1_license_and_provenance.txt:91:`native/qnn_include/`(QNN SDK 头文件)因 QTI 许可**不随本仓库分发**。构建 `libgsv_qnn.so` 前:
+docs/audit_evidence/q1_license_and_provenance.txt:94:# 从你的 QNN SDK 安装目录拷贝头文件树
+docs/audit_evidence/q1_license_and_provenance.txt:95:# SDK 解包后通常在 <sdk>/include/QNN/ 下
+docs/audit_evidence/q1_license_and_provenance.txt:96:cp -r <qnn-sdk>/include/QNN/* native/qnn_include/
+docs/audit_evidence/q1_license_and_provenance.txt:203:| Qualcomm QNN/HTP 运行时 | Qualcomm | 专有(QTI AI Stack License) | libQnnHtp* / libQnnSystem / assets/hexagon-v69/*(来自 QNN SDK) |
+docs/audit_evidence/q1_license_and_provenance.txt:204:| Qualcomm vendor 依赖 | Qualcomm QNN SDK | 专有(QTI AI Stack License) | libcdsprpc / libqti_dsp / libvmmem(来自 QNN SDK lib/aarch64-android,非设备镜像提取) |
+docs/audit_evidence/q1_license_and_provenance.txt:206:| libgsv_qnn.so | 本项目 | GPL-3.0 | 自有 QNN 推理封装 |
+docs/audit_evidence/q1_license_and_provenance.txt:209:> - `libQnnHtp*`、`libQnnSystem`、`assets/hexagon-v69/*` 来自 **QNN SDK**,受 **QTI AI Stack License** 约束。该许可**允许以对象码形式、作为应用的一部分分发/再许可**,但**禁止单独分发**;同时不得反编译/移除版权声明,并需遵守出口管制等条款。
+docs/audit_evidence/q1_license_and_provenance.txt:210:> - **Hexagon SDK(社区版)** 是另一份更严格的协议,明确禁止再分发;本项目分发物中的 hexagon-v69 文件来自 QNN SDK 而非 Hexagon SDK。
+docs/audit_evidence/q1_license_and_provenance.txt:211:> - 本 APK 打包的 `libcdsprpc.so`、`libqti_dsp.so`、`libvmmem.so` 均来自 **QNN SDK**(与 SDK 哈希一致),受 **QTI AI Stack License** 覆盖,允许作为应用一部分分发/再许可。
+docs/audit_evidence/q1_license_and_provenance.txt:217:把**官方整合包微调好的 RVC 模型**（`.pth` + `.index`）批量转换成手机端可用的**角色包**（QNN context binary + 音色索引 + manifest）。
+docs/audit_evidence/q1_license_and_provenance.txt:267:- 下载 QNN SDK 需要注册 Qualcomm 账号：按 Agent 给的链接去注册（免费）
+docs/audit_evidence/q1_license_and_provenance.txt:278:2. **`check_env.sh` 只当交叉验证**，它的输出可能是错的；以第 4 章你自己跑出来的事实为准。
+docs/audit_evidence/q1_license_and_provenance.txt:301:# 4.4 QNN SDK 在哪？环境变量有没有？
+docs/audit_evidence/q1_license_and_provenance.txt:302:echo "QNN_SDK_ROOT=$QNN_SDK_ROOT"
+docs/audit_evidence/q1_license_and_provenance.txt:355:### 5.4 QNN SDK 2.47
+docs/audit_evidence/q1_license_and_provenance.txt:357:- **下载地址**：Qualcomm 开发者官网（需免费注册账号）。搜索关键字：`Qualcomm AI Engine Direct (QNN) SDK`，选择 **Linux x86_64** 版本 **2.47**。
+docs/audit_evidence/q1_license_and_provenance.txt:368:  export QNN_SDK_ROOT=~/qnn_sdk
+docs/audit_evidence/q1_license_and_provenance.txt:372:> 备注：2.47 只是当前验证过的版本。以后适配新soc可能要换 SDK 版本，届时在本手册追加“版本对照表”。
+docs/audit_evidence/q1_license_and_provenance.txt:387:> 通用流程：`.pth → ONNX → DLC → QNN .bin`，再处理索引，最后组装角色包。
+docs/audit_evidence/q1_license_and_provenance.txt:388:> 详细已验证命令以 `mobile_prep/onnx/` 下现有脚本为参照（本工具会逐步把这些脚本的参数化）。
+docs/audit_evidence/q1_license_and_provenance.txt:412:> 输入名和形状**按模型实际定义写**（上面的 phone/rnd 只是例子，来自已验证的 jielaide 脚本）。
+docs/audit_evidence/q1_license_and_provenance.txt:414:### 6.3 DLC → QNN context binary（角色件）
+docs/audit_evidence/q1_license_and_provenance.txt:419:  --backend $QNN_SDK_ROOT/lib/x86_64-linux-clang/libQnnHtp.so \
+docs/audit_evidence/q1_license_and_provenance.txt:426:- `htp_cfg/` 下是已验证的 HTP 配置（backend_extensions.json + htp_config.json），后续按架构扩展。
+docs/audit_evidence/q1_backend_history.txt:22:7599175 fix(v0.3.7a): 音质根因 —— 系统 AGC + 按峰值归一 + 可验证的音质闸门
+docs/audit_evidence/q1_backend_history.txt:23:64a32a9 fix(v0.3.6c): 麦克风霸占彻底修复 + 三项崩溃修复 + 验证闭环
+docs/audit_evidence/q1_backend_history.txt:24:1f3119f diag(v0.3.4a): gen 段耗时拆成 sgen(CPU) + fromhar(HTP)
+docs/audit_evidence/q1_backend_history.txt:34:efacb66 fix(v0.1.4a): 全链路闭环 —— QNN 张量名解析 + TCP 注入通道 + 工程规范
+docs/audit_evidence/q1_backend_history.txt:36:5762997 feat(py): ONNX/QNN 推理链 + v9.1 特征平滑 + HTP 加速
+docs/audit_evidence/q1_backend_history.txt:39:26cb877 使用系统 libcdsprpc 修复 K80 QNN 14001
+docs/audit_evidence/q1_backend_history.txt:40:71ad837 QNN运行时多arch打包: jniLibs增V73/V75/V79/V81 Stub+Skel, 删无用assets/hexagon-v69, preload全arch
+docs/audit_evidence/q1_backend_history.txt:44:a059178 Slim APK: drop role/legacy QNN files from assets; arch check on import
+docs/audit_evidence/q1_backend_history.txt:47:9f4dec8 在不改架构的情况下通过优化管线解决了在8+上的延迟问题
+docs/audit_evidence/q1_backend_history.txt:50:05382f0 存档点4: index_mix回768精确+v2常量缓存(BLAS 49.5G发现)+interp/rms全向量化+ph/gen细分计时+BLAS探针
+docs/audit_evidence/q1_backend_history.txt:51:e0daa5a 存档点3: 压缩优化一(fcpe默认预载+index_mix降维搜256+原始混+rms向量化+profiling开关+runLive接f0)
+docs/audit_evidence/q2_pipeline_grep.txt:2:android/app/src/main/python/onnx_role.py:2:"""ONNX 角色后端 v2：hubert/rmvpe 走 HTP（gsv 预编译件），gen 走 ORT。
+docs/audit_evidence/q2_pipeline_grep.txt:3:android/app/src/main/python/onnx_role.py:5:  - 设备自带 QNN 共享件在 HTP 上：hubert 9ms / rmvpe 31ms
+docs/audit_evidence/q2_pipeline_grep.txt:4:android/app/src/main/python/onnx_role.py:6:  - ORT 的 ONNX 路径（QNN EP 也接不上 HTP）：hubert 80ms / rmvpe 48ms
+docs/audit_evidence/q2_pipeline_grep.txt:7:android/app/src/main/python/onnx_role.py:169:    #   ④ 真机 rvc_py.log 有 154 条 "[gain] DF3 输出 a16 n=2560 rms=..." 证明这条链真在工作。
+docs/audit_evidence/q2_pipeline_grep.txt:10:android/app/src/main/python/onnx_role.py:546:    3) 归零段首尾各 fade 帧(3帧=30ms) 线性渐变 → 避免硬阶跃刺耳
+docs/audit_evidence/q2_pipeline_grep.txt:15:android/app/src/main/python/onnx_role.py:623:_rms_state = _RmsState()
+docs/audit_evidence/q2_pipeline_grep.txt:16:android/app/src/main/python/onnx_role.py:626:def _apply_rms(audio, blk16, mix=0.75, win_ms=40):
+docs/audit_evidence/q2_pipeline_grep.txt:17:android/app/src/main/python/onnx_role.py:689:    # rms_mix_rate 语义（RVC 标准）：0 = 完全用模型自己的音量，1 = 完全用输入包络。
+docs/audit_evidence/q2_pipeline_grep.txt:18:android/app/src/main/python/onnx_role.py:738:    # 旧实现用 `模型输出` 的 rms 作为基线 _cur —— 这是致命的：
+docs/audit_evidence/q2_pipeline_grep.txt:19:android/app/src/main/python/onnx_role.py:740:    #   这些气声的 rms 并不低（实测噪声块输出 0.06，比正常说话 0.10 只差 4dB）。
+docs/audit_evidence/q2_pipeline_grep.txt:20:android/app/src/main/python/onnx_role.py:750:        _lvl = getattr(_rms_state, 'lvl_in', None)
+docs/audit_evidence/q2_pipeline_grep.txt:21:android/app/src/main/python/onnx_role.py:752:        _rms_state.lvl_in = _lvl
+docs/audit_evidence/q2_pipeline_grep.txt:22:android/app/src/main/python/onnx_role.py:756:        _prev = getattr(_rms_state, 'agc', None)
+docs/audit_evidence/q2_pipeline_grep.txt:23:android/app/src/main/python/onnx_role.py:759:        _rms_state.agc = _g
+docs/audit_evidence/q2_pipeline_grep.txt:24:android/app/src/main/python/onnx_role.py:763:        _prev = getattr(_rms_state, 'agc', None)
+docs/audit_evidence/q2_pipeline_grep.txt:25:android/app/src/main/python/onnx_role.py:777:    """hubert/rmvpe 走 gsv(HTP)，gen 走 ORT(CPU)。"""
+docs/audit_evidence/q2_pipeline_grep.txt:26:android/app/src/main/python/onnx_role.py:780:                 threads=4, pitch=0.0, rms_mix=0.75, verbose=False,
+docs/audit_evidence/q2_pipeline_grep.txt:28:android/app/src/main/python/onnx_role.py:784:        self.rms_mix = float(rms_mix)
+docs/audit_evidence/q2_pipeline_grep.txt:33:android/app/src/main/python/onnx_role.py:884:        # ---- hubert / rmvpe: gsv 共享件（HTP）----
+docs/audit_evidence/q2_pipeline_grep.txt:41:android/app/src/main/python/onnx_role.py:935:        # hubert768v2.onnx 输出与 ContentVec 特征空间余弦仅 0.0169（实测），
+docs/audit_evidence/q2_pipeline_grep.txt:44:android/app/src/main/python/onnx_role.py:1092:            · hubert HTP 分段（无 CV）→ 原逻辑
+docs/audit_evidence/q2_pipeline_grep.txt:52:android/app/src/main/python/onnx_role.py:1309:            #   转置布局 → f0 全 0（conf 也低），模型仍输出 rms 0.07 的噪声
+docs/audit_evidence/q2_pipeline_grep.txt:57:android/app/src/main/python/onnx_role.py:1368:        _rms_now = float(np.sqrt(np.mean(blk ** 2)))
+docs/audit_evidence/q2_pipeline_grep.txt:58:android/app/src/main/python/onnx_role.py:1370:        if _rms_now < SILENCE_RMS:
+docs/audit_evidence/q2_pipeline_grep.txt:60:android/app/src/main/python/onnx_role.py:1387:        rms = float(np.sqrt(np.mean(blk ** 2)))
+docs/audit_evidence/q2_pipeline_grep.txt:61:android/app/src/main/python/onnx_role.py:1389:            self._lvl = max(rms, 0.02)          # 初始按 -34dBFS
+docs/audit_evidence/q2_pipeline_grep.txt:62:android/app/src/main/python/onnx_role.py:1391:        if rms > VOICE_LO:
+docs/audit_evidence/q2_pipeline_grep.txt:63:android/app/src/main/python/onnx_role.py:1392:            self._lvl = 0.92 * self._lvl + 0.08 * rms
+docs/audit_evidence/q2_pipeline_grep.txt:64:android/app/src/main/python/onnx_role.py:1393:        # 目标把有话段拉到 ~0.12 rms(-18dBFS)，与训练数据同量级；
+docs/audit_evidence/q2_pipeline_grep.txt:65:android/app/src/main/python/onnx_role.py:1401:        # 注意：_lvl 只在 rms > VOICE_LO 时更新，静音块不会把基线拖到极低，
+docs/audit_evidence/q2_pipeline_grep.txt:66:android/app/src/main/python/onnx_role.py:1429:        # 喂 gen 会凭空生成谐波哼声：实测输入 rms 0.014 的气声块，模型输出 0.060
+docs/audit_evidence/q2_pipeline_grep.txt:67:android/app/src/main/python/onnx_role.py:1431:        # 做法：块 rms 与 0.04(响话) 比较得有声性 v∈[0,1]，phone *= v，
+docs/audit_evidence/q2_pipeline_grep.txt:75:android/app/src/main/python/onnx_role.py:1687:                    "blk_rms": round(float(np.sqrt(np.mean(blk ** 2))), 5),
+docs/audit_evidence/q2_pipeline_grep.txt:76:android/app/src/main/python/onnx_role.py:1689:                              "rms": round(float(np.sqrt(np.mean(phone ** 2))), 5),
+docs/audit_evidence/q2_pipeline_grep.txt:77:android/app/src/main/python/onnx_role.py:1701:                    "gen": {"rms": round(float(np.sqrt(np.mean(audio ** 2))), 5),
+docs/audit_evidence/q2_pipeline_grep.txt:78:android/app/src/main/python/onnx_role.py:1717:        return _apply_rms(audio, blk, mix=self.rms_mix)
+docs/audit_evidence/q2_pipeline_grep.txt:81:android/app/src/main/python/onnx_role.py:1747:           pitch=0.0, rms_mix=0.75, files_dir=None, soc=None, gamma=True,
+docs/audit_evidence/q2_pipeline_grep.txt:83:android/app/src/main/python/onnx_role.py:1758:    _ROLE = OnnxRole(model_dir, native_lib_dir, use_qnn, threads, pitch, rms_mix,
+docs/audit_evidence/q2_pipeline_grep.txt:85:android/app/src/main/python/onnx_role.py:1764:    _rms_state.agc = None
+docs/audit_evidence/q2_pipeline_grep.txt:86:android/app/src/main/python/onnx_role.py:1765:    _rms_state.lvl = None
+docs/audit_evidence/q2_pipeline_grep.txt:87:android/app/src/main/python/onnx_role.py:1766:    _rms_state.lvl_in = None
+docs/audit_evidence/q2_pipeline_grep.txt:94:android/app/src/main/python/onnx_role.py:2060:    #   [gain] 收到 x48 n=3840 rms=36.30072 pk=128.00000
+docs/audit_evidence/q2_pipeline_grep.txt:95:android/app/src/main/python/onnx_role.py:2061:    #   [gain] 收到 x48 n=3840 rms=51.20746 pk=128.00000
+docs/audit_evidence/q2_pipeline_grep.txt:96:android/app/src/main/python/onnx_role.py:2062:    # 而 PCM float 的正常范围是 [-1,1]（语音 rms 0.05~0.2）。
+docs/audit_evidence/q2_pipeline_grep.txt:97:android/app/src/main/python/onnx_role.py:2063:    # rms 36~51 = 放大了 200~500 倍，且 pk 恰好卡在 128.0 —— 说明上游
+docs/audit_evidence/q2_pipeline_grep.txt:98:android/app/src/main/python/onnx_role.py:2077:        # 整块就被按那个尖峰缩放，语音被压到几乎听不见（实测 rms 0.009），
+docs/audit_evidence/q2_pipeline_grep.txt:99:android/app/src/main/python/onnx_role.py:2096:        _rms_in = float(np.sqrt(np.mean(x ** 2)))
+docs/audit_evidence/q2_pipeline_grep.txt:100:android/app/src/main/python/onnx_role.py:2097:        if _rms_in > 0:
+docs/audit_evidence/q2_pipeline_grep.txt:101:android/app/src/main/python/onnx_role.py:2098:            _scale = float(np.clip(0.125 / _rms_in, 0.02, 8.0))
+docs/audit_evidence/q2_pipeline_grep.txt:102:android/app/src/main/python/onnx_role.py:2107:                _logln("[range] 上游量程异常 pk=%.3f rms=%.3f p99=%.4f 夹掉%d样本 "
+docs/audit_evidence/q2_pipeline_grep.txt:103:android/app/src/main/python/onnx_role.py:2108:                       "→ x%.4f → rms=%.4f pk=%.4f"
+docs/audit_evidence/q2_pipeline_grep.txt:104:android/app/src/main/python/onnx_role.py:2109:                       % (_pk_in, _rms_in, _p99, _n_clipped, _scale,
+docs/audit_evidence/q2_pipeline_grep.txt:105:android/app/src/main/python/onnx_role.py:2118:    # 【v0.2.9 诊断：定位 blk_rms=3.94 的放大来源】
+docs/audit_evidence/q2_pipeline_grep.txt:106:android/app/src/main/python/onnx_role.py:2119:    # 真机 diag 显示进入 block() 的 16k 块 rms 高达 3.94，而正常 PCM float
+docs/audit_evidence/q2_pipeline_grep.txt:107:android/app/src/main/python/onnx_role.py:2120:    # 应在 [-1,1]（语音 rms 0.05~0.2）。这说明某处把信号放大了 20~80 倍。
+docs/audit_evidence/q2_pipeline_grep.txt:108:android/app/src/main/python/onnx_role.py:2129:            _logln("[gain] 收到 x48 n=%d rms=%.5f pk=%.5f" % (len(x), _rx, _pk))
+docs/audit_evidence/q2_pipeline_grep.txt:109:android/app/src/main/python/onnx_role.py:2136:                _logln("[gain] DF3 输出 a16 n=%d rms=%.5f pk=%.5f"
+docs/audit_evidence/q2_pipeline_grep.txt:110:android/app/src/main/python/onnx_role.py:2145:                _logln("[gain] 重采样输出 a16 n=%d rms=%.5f pk=%.5f"
+docs/audit_evidence/q2_pipeline_grep.txt:116:android/app/src/main/python/onnx_role.py:2286:    return ("onnx_role: mode=%s init=%.2fs pitch=%.1f rms_mix=%.2f 块数=%d 丢帧=%d "
+docs/audit_evidence/q2_pipeline_grep.txt:117:android/app/src/main/python/onnx_role.py:2288:        _ROLE.mode, _ROLE.init_s, _ROLE.pitch, _ROLE.rms_mix, _ROLE.n_blk, _DROPPED,
+docs/audit_evidence/q2_pipeline_grep.txt:120:android/app/src/main/python/rvc_stream.py:36:                           index_mix_ivf, _rms, interp_linear_1d)
+docs/audit_evidence/q2_pipeline_grep.txt:121:android/app/src/main/python/rvc_stream.py:55:                 f0_up_key=0, rms_mix_rate=0.75, index_rate=0.75, protect=0.33,
+docs/audit_evidence/q2_pipeline_grep.txt:122:android/app/src/main/python/rvc_stream.py:57:        """future: 启动/稳态未来(dec 帧, 默认30=300ms, 覆盖 hubert 块粒度 280ms)。
+docs/audit_evidence/q2_pipeline_grep.txt:123:android/app/src/main/python/rvc_stream.py:79:        self.rms_mix_rate = rms_mix_rate
+docs/audit_evidence/q2_pipeline_grep.txt:130:android/app/src/main/python/rvc_stream.py:109:        self._out_hist = np.zeros(0, np.float32)          # 原始输出(未 rms)累积, 滚动裁剪留最近 2s
+docs/audit_evidence/q2_pipeline_grep.txt:131:android/app/src/main/python/rvc_stream.py:110:        self._out_done = 0                                # 已输出 40k 采样数(全局, rms 定位用)
+docs/audit_evidence/q2_pipeline_grep.txt:132:android/app/src/main/python/rvc_stream.py:111:        self.RMS_HIST = 2 * 40000                         # _out_hist 保留上限(2s, rms 慢变够用)
+docs/audit_evidence/q2_pipeline_grep.txt:151:android/app/src/main/python/rvc_stream.py:488:    def _rms_gain(self, seg_len, n_before_out):
+docs/audit_evidence/q2_pipeline_grep.txt:152:android/app/src/main/python/rvc_stream.py:489:        """当前段(B*400)的滞后 rms 增益, O(窗口) 不随历史增长。
+docs/audit_evidence/q2_pipeline_grep.txt:153:android/app/src/main/python/rvc_stream.py:490:        rms1=输入侧当前段对应 16k 位置±1s 窗, rms2=已输出原始 _out_hist 最近 2s。
+docs/audit_evidence/q2_pipeline_grep.txt:154:android/app/src/main/python/rvc_stream.py:491:        与整段 change_rms 同参数(帧长=采样率,hop=半帧), 慢变包络近似(听感等价)。"""
+docs/audit_evidence/q2_pipeline_grep.txt:155:android/app/src/main/python/rvc_stream.py:493:        r = self.rms_mix_rate
+docs/audit_evidence/q2_pipeline_grep.txt:156:android/app/src/main/python/rvc_stream.py:501:        rms1 = _rms(self.acc[lo1:hi1], sr1, sr1 // 2)
+docs/audit_evidence/q2_pipeline_grep.txt:157:android/app/src/main/python/rvc_stream.py:502:        rms2 = _rms(self._out_hist, sr2, sr2 // 2)
+docs/audit_evidence/q2_pipeline_grep.txt:158:android/app/src/main/python/rvc_stream.py:503:        g1 = interp_linear_1d(rms1, seg_len)
+docs/audit_evidence/q2_pipeline_grep.txt:159:android/app/src/main/python/rvc_stream.py:504:        g2 = np.maximum(interp_linear_1d(rms2, seg_len), 1e-3)   # 官方实时版下限 1e-3,防增益爆炸
+docs/audit_evidence/q2_pipeline_grep.txt:160:android/app/src/main/python/rvc_stream.py:508:        """当前块 37 帧的 40k 输出段: 全局 (s0)*400 .. (s0+B)*400。含滞后 rms 匹配。"""
+docs/audit_evidence/q2_pipeline_grep.txt:161:android/app/src/main/python/rvc_stream.py:518:        gain = self._rms_gain(len(seg), self._out_done)
+docs/audit_evidence/q2_pipeline_grep.txt:162:android/app/src/main/python/rvc_stream.py:521:        # 追加原始段到 rms 历史, 滚动裁剪留最近 2s
+docs/audit_evidence/q2_pipeline_grep.txt:163:android/app/src/main/python/rvc_stream.py:536:        返回 dict {block_ms, f0_ms, hubert_ms, zdec_ms}——NPU 推理耗时与输入内容无关,
+docs/audit_evidence/q2_pipeline_grep.txt:177:android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:15: * App 内试听链路：48k 麦克风 -> RVCStream(Python/QNN) -> 40k AudioTrack。
+docs/audit_evidence/q2_pipeline_grep.txt:180:android/app/src/main/java/com/rvc/app/AppAudioPreview.kt:27:    private const val INPUT_BLOCK = 960 // 20ms @ 48k，避免 AudioRecord 大块堆积
+docs/audit_evidence/q2_pipeline_grep.txt:234:android/app/src/main/java/com/rvc/app/RvcViewModel.kt:570:                val p = params()
+docs/audit_evidence/q2_pipeline_grep.txt:235:android/app/src/main/java/com/rvc/app/RvcViewModel.kt:615:            val p = params()
+docs/audit_evidence/q2_pipeline_grep.txt:236:android/app/src/main/java/com/rvc/app/RvcViewModel.kt:835:    private fun params(): DebugParams = DebugParams(
+docs/audit_evidence/q2_pipeline_grep.txt:238:android/app/src/main/java/com/rvc/app/RvcViewModel.kt:911:        val p = params()
+docs/audit_evidence/q2_pipeline_grep.txt:240:android/app/src/main/java/com/rvc/app/RvcViewModel.kt:933:        val p = params()
+docs/audit_evidence/q2_pipeline_grep.txt:251:android/app/src/main/java/com/rvc/app/RvcViewModel.kt:1000:        val p = params()
+docs/audit_evidence/q2_onnx_role_core.txt:19:140:SOC_TO_HTP = {
+docs/audit_evidence/q2_onnx_role_core.txt:50:1758:    _ROLE = OnnxRole(model_dir, native_lib_dir, use_qnn, threads, pitch, rms_mix,
+docs/audit_evidence/q2_onnx_role_core.txt:100:    """hubert/rmvpe 走 gsv(HTP)，gen 走 ORT(CPU)。"""
+docs/audit_evidence/q2_onnx_role_core.txt:103:                 threads=4, pitch=0.0, rms_mix=0.75, verbose=False,
+docs/audit_evidence/q2_onnx_role_core.txt:107:        self.rms_mix = float(rms_mix)
+docs/audit_evidence/q2_onnx_role_core.txt:110:        # 实测扫描（动态 ContentVec 整段口径，5s 样本，内容是 gamma/EQ 开）：
+docs/audit_evidence/q2_onnx_role_core.txt:122:        # 【v0.3.4】gen 段细分为 CPU 侧 SineGen 与 HTP 侧 fromhar（累计值）
+docs/audit_evidence/q2_onnx_role_core.txt:142:        # ---- gen：优先 HTP fromhar，回落 ORT ----
+docs/audit_evidence/q2_onnx_role_core.txt:143:        # 实测（本机）：hutao.onnx 走 ORT-CPU 每窗 748ms，0.64s 块要 2 个窗
+docs/audit_evidence/q2_onnx_role_core.txt:144:        # → 约 1.5s，而块预算只有 640ms，每块必丢帧，输出是残留拼接，
+docs/audit_evidence/q2_onnx_role_core.txt:146:        # B 系列实测 hutao 在 HTP 上只要 19~22ms（快 34 倍）。
+docs/audit_evidence/q2_onnx_role_core.txt:148:        # HTP 路径的硬约束：Sin 算子在 HTP 上是错的（cos 0.397），
+docs/audit_evidence/q2_onnx_role_core.txt:150:        #   nsff0 + noise_breath --(sgen_cpu.onnx, ORT ~几ms)--> har_pre
+docs/audit_evidence/q2_onnx_role_core.txt:151:        #   phone/phone_lengths/pitch/sid/noise_z + har_pre --(fromhar ctx, HTP)--> audio
+docs/audit_evidence/q2_onnx_role_core.txt:156:        self.s_gen = None            # HTP 模式下不用
+docs/audit_evidence/q2_onnx_role_core.txt:183:                print("[onnxrole] gen = HTP(fromhar) + ORT(sgen)", flush=True)

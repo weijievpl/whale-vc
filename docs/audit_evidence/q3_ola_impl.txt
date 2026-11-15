@@ -1,0 +1,78 @@
+== Streaming OLA/crossfade implementation in onnx_role.py (v2 role path) ==
+def _add_block(blk, start16):
+    """把一个块的输出加进 OLA 累加器（带首尾淡入淡出权重）。"""
+    global _OUT, _WS, _BLOCK_FAILS
+    # 【v0.3.6 关键加固：单块失败不再让整条链路死掉】
+    # 真机日志显示 _hub() 抛 IndexError 后，异常一路冒到 push()，
+    # 整个 push 调用直接失败 —— 引擎一块声音都出不来。
+    # 而注入通道还注册着，目标 App 就只能听到静音（用户报"发不出语音"）。
+    # 现在改为：单块失败 → 输出该块长度的静音占位 → 继续跑下一块。
+    # 这样人声最多丢 0.64s，而不是整个通话彻底没声。
+    try:
+        a = _ROLE.block(blk)                   # 0.64s @40k，含逐块 RMS 包络
+        _BLOCK_FAILS = 0
+    except Exception as e:
+        _BLOCK_FAILS = globals().get('_BLOCK_FAILS', 0) + 1
+        # 只在前几次落盘，避免日志被刷爆（真机曾一次刷 11 份 traceback）
+        if _BLOCK_FAILS <= 3:
+            _logln("[blockfail] 第 %d 次推理失败，本块输出静音以保连通: %r"
+                   % (_BLOCK_FAILS, e))
+        # 连续失败到一定次数就明确记录（供 App 侧 / 用户判断）
+        if _BLOCK_FAILS == 5:
+            _logln("[blockfail] 已连续失败 5 块 —— 引擎实际上没在工作，"
+                   "注入通道此时会让对方听到静音")
+        n_out = int(round(max(1, len(np.asarray(blk).reshape(-1))) / BLK16 * NFEAT * (OUT_SR // 100)))
+        a = np.zeros(n_out, np.float32)
+    base = int(round(start16 / SRC_SR * OUT_SR))
+    _ensure_out(base + len(a))
+
+    w = np.ones(len(a), np.float32)
+    ramp = (0.5 * (1 - np.cos(np.pi * np.arange(XF_OUT) / XF_OUT))).astype(np.float32)
+    # 只有「存在前一块/后一块」的一侧才淡入淡出，保证总权重恒为 1
+    if start16 > 0:
+        w[:XF_OUT] = ramp
+    # 【v0.1.8 修】这里原本写的是 `... or True`，条件永远成立，
+    # 连"最后一块"也强制尾部淡化 —— 而最后一块没有下一块来补权重，
+    # 输出末尾 0.1s 音量被压成 0（听感：句尾"断掉/变轻"）。
+    # 正确条件：只有后面真的还有块时才淡化尾部。
+    # 判断依据：本次块的起点之后的 next hop 是否仍在真实输入范围内。
+    _has_next = (start16 + HOP_IN) < _END
+    if _has_next:
+        w[-XF_OUT:] = ramp[::-1]
+
+    off = base - _OUT_BASE
+    _OUT[off:off + len(a)] += a * w
+    _WS[off:off + len(a)] += w
+
+
+def _emit_final(force=False):
+    """输出已定稿的样本。位置 p 定稿条件：所有未来块起点都 >= p。
+
+    P9 分段谱域扩张必须作用在「已完成 OLA 的连续波形」上，
+
+== weight window XF_IN ==
+_WS = None
+_OUT_BASE = 0
+_EMIT = 0            # 已 emit 的全局 40k 采样数
+_END = 0             # 真实输入终点（全局 16k 位置，不含 pad）
+_DROPPED = 0
+# 【v0.3.6】连续推理失败计数：单块失败改为输出静音占位，不再中断整条链路
+_BLOCK_FAILS = 0
+_GAMMA = None        # P9 分段谱域扩张流式实例
+_DEN = None          # DF3 降噪（48k 直进 → 16k 输出）
+_EQ = None           # 输出端频响校正（压 8k+ 毛刺，补 1-3k 人声）
+MAX_ACC = 3          # 最多积压 3 块（1.92s），超出丢最旧
+
+# 块间交叉淡化：hop = BLK - XF_IN。
+# 各块独立生成时边界必然不连续（模型无跨块状态），
+# 实测内容保真度 0.8275 -> 0.8453（叠加淡化后），且消除爆音。
+XF_IN = 1600                 # 16k 域 0.1s
+HOP_IN = BLK16 - XF_IN       # 8640
+XF_OUT = int(round(XF_IN / SRC_SR * OUT_SR))   # 4000
+
+
+def create(model_dir, native_lib_dir, use_qnn=True, threads=4,
+           pitch=0.0, rms_mix=0.75, files_dir=None, soc=None, gamma=True,
+           denoise=True, eq=True, index_rate=0.2):
+    global _ROLE, _ACC, _ACC_BASE, _POS, _OUT, _WS, _OUT_BASE, _EMIT, _END, _DROPPED, _GAMMA, _DEN, _EQ
+    # 【P1-B1】新建之前必须先收拾旧的：
