@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Density
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
@@ -207,6 +208,7 @@ private fun RvcApp() {
     var showDebug by rememberSaveable { mutableStateOf(false) }
 
     val appVm: RvcViewModel = viewModel()
+    val activityForAudit = LocalContext.current as? android.app.Activity
     // 仅钳制本 App Compose 控制台，避免系统 1.3x 字号撑破固定精密控件的几何。
     val density = LocalDensity.current
     val compactDensity = remember(density.density, density.fontScale) {
@@ -223,7 +225,7 @@ private fun RvcApp() {
         if (showDebug) {
             DebugScreen(
                 onClose = { showDebug = false },
-                onRunUiAudit = { showDebug = false; UiAuditController.start(this@RvcComposeActivity) },
+                onRunUiAudit = { activityForAudit?.let { activity -> showDebug = false; UiAuditController.start(activity) } },
             )
             return@CompositionLocalProvider
         }
