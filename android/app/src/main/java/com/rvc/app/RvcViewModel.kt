@@ -1016,9 +1016,23 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         )
         append('\n')
         append("\n=== rvc_status.json ===\n")
+        // 【v224.3 修】这个文件只有「变声运行中」才被每秒刷新。引擎没跑时
+        // 它留在磁盘上的是**上次运行时的旧内容** —— 上一份报告就因此出现
+        // 自相矛盾：同页 halActive=false 而这里 halActive=true。
+        // 这里必须标出「这条是什么时候写的、还说不上当前状态」。
         runCatching {
             val f = File(core.filesDir, "rvc_status.json")
-            append(if (f.isFile) f.readText() else "(不存在)")
+            if (!f.isFile) { append("(不存在)\n"); return@runCatching }
+            val ageMs = System.currentTimeMillis() - f.lastModified()
+            append("(文件 mtime=").append(
+                java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US)
+                    .format(java.util.Date(f.lastModified())))
+                .append("，距今 ").append(ageMs / 1000).append(" s)\n")
+            if (!AppAudioPreview.isRunning()) {
+                append("⚠ 引擎当前未运行：以下是**上次运行**留下的旧快照，")
+                append("不代表现在；当前真实状态见本文件开头几行。\n")
+            }
+            append(f.readText())
         }
         append('\n')
         append("\n=== block_timings.jsonl 尾部 ===\n")
