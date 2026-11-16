@@ -321,6 +321,34 @@ class RvcCore(applicationContext: Context) {
         prefs.edit().putInt("capture_audio_source", src).apply()
     }
 
+    /**
+     * 【v233】采集编码格式，默认 PCM16。
+     *
+     * 【为什么必须改回 PCM16 —— 这是一次可复现的 A/B】
+     * 同一台机、同一分钟、同一个 source，只换编码：
+     *
+     *   VOICE_RECOGNITION + PCM_16BIT  → rms=0.0040  pk=0.026  静音帧 100%
+     *   VOICE_RECOGNITION + PCM_FLOAT  → rms=0.2571  pk=1.0585 静音帧  3.9%
+     *                                    （平坦度0.727、峰度2.84 = 近高斯稳态噪声）
+     *
+     * 而 v232 的 6-source 探针全部用 PCM16，六个源都能录到人声：
+     *   MIC 0.0461 / UNPROCESSED 0.0114 / VOICE_RECOGNITION 0.0040 …
+     *
+     * 硬件侧证据（dumpsys media.audio_policy）：
+     *   内置麦克风 built_in_mic@bottom 的 input profile 只有
+     *   PCM_16_BIT / PCM_24_BIT_PACKED / PCM_32_BIT —— **没有 PCM_FLOAT**。
+     *   全系统仅 USB 输入/输出设备声明了 PCM_FLOAT。
+     *
+     * 也就是说：以 ENCODING_PCM_FLOAT 请求采集时，AudioFlinger 必须
+     * 在 HAL 之上做一次格式转换。这台 ROM 上那条转换路径产出的不是
+     * 麦克风信号，而是响亮、全天候无静音的稳态噪声 —— 正是用户听到的
+     * "爆炸声/全是高音"的源头。
+     *
+     * 所以采集端固定用 PCM16（HAL 原生格式，零转换），在 Kotlin 侧
+     * 再转 float 送进引擎。数值精度对此处的 RVC 输入完全够（16bit ≈ 96dB）。
+     */
+    fun captureEncoding(): Int = android.media.AudioFormat.ENCODING_PCM_16BIT
+
     /** 机架 JSON：从 prefs 组装（机架关闭返回 null）。 */
     fun rackJsonSafe(): String? {
         if (!prefs.getBoolean("rack_enabled", false)) return null

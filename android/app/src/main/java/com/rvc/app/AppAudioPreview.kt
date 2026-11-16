@@ -163,6 +163,8 @@ object AppAudioPreview {
     data class PathProbe(
         val inRate: Int, val inBufFrames: Int, val inSource: String, val inTsText: String,
         val outRate: Int, val outBufFrames: Int, val underrunCount: Int, val outTsText: String,
+        /** 【v233】实际采集编码名（PCM16 / FLOAT）。空字符串表示引擎未运行。 */
+        val inEncoding: String = "",
     )
 
     fun probeAudioPath(): PathProbe {
@@ -176,6 +178,17 @@ object AppAudioPreview {
         val outBuf = runCatching { trk?.bufferSizeInFrames ?: 0 }.getOrDefault(0)
         val under = runCatching { trk?.underrunCount ?: -1 }.getOrDefault(-1)
         val src = runCatching { rec?.audioSource?.toString() ?: "?" }.getOrDefault("?")
+        // 【v233】同时报告实际编码 —— 这是"响亮噪声"的根因变量
+        val encName = runCatching {
+            when (rec?.format?.encoding) {
+                AudioFormat.ENCODING_PCM_16BIT -> "PCM16"
+                AudioFormat.ENCODING_PCM_FLOAT -> "FLOAT"
+                AudioFormat.ENCODING_PCM_8BIT -> "PCM8"
+                AudioFormat.ENCODING_PCM_24BIT_PACKED -> "PCM24"
+                AudioFormat.ENCODING_PCM_32BIT -> "PCM32"
+                else -> "?(${rec?.format?.encoding})"
+            }
+        }.getOrDefault("?")
 
         fun tsText(t: AudioTrack?): String {
             if (t == null) return "无音轨"
@@ -196,7 +209,7 @@ object AppAudioPreview {
                 "ok frame=${ts.framePosition} nano=${ts.nanoTime}"
             } else "不可用（rc=$rc）"
         }
-        return PathProbe(inRate, inBuf, src, tsIn(rec), outRate, outBuf, under, tsText(trk))
+        return PathProbe(inRate, inBuf, src, tsIn(rec), outRate, outBuf, under, tsText(trk), encName)
     }
 
     /** 引擎选择：true=ONNX 角色（HTP/CPU，无需角色包），false=旧 QNN 角色包链路。 */
@@ -382,10 +395,27 @@ object AppAudioPreview {
                     }
                 }
 
+                // 【v233 关键修复：采集编码必须用 HAL 原生的 PCM16】
+                //
+                // 【可复现的 A/B，同一台机、同一分钟、同一个 source】
+                //   VOICE_RECOGNITION + PCM_16BIT → rms=0.0040 pk=0.026  静音帧 100%
+                //   VOICE_RECOGNITION + PCM_FLOAT → rms=0.2571 pk=1.0585 静音帧  3.9%
+                //                                   平坦度0.727 峰度2.84 = 近高斯稳态噪声
+                //
+                // 【硬件侧事实】dumpsys media.audio_policy：
+                //   built_in_mic@bottom 的 input profile 只有
+                //   PCM_16_BIT / PCM_24_BIT_PACKED / PCM_32_BIT，**没有 PCM_FLOAT**；
+                //   全系统只有 USB 输入/输出设备声明了 PCM_FLOAT。
+                //
+                // 结论：以 ENCODING_PCM_FLOAT 请求采集时，AudioFlinger 必须在 HAL
+                // 之上做格式转换，而这条 ROM 上的转换路径产出的是响亮、全天候
+                // 无静音的稳态噪声 —— 用户听到的"爆炸声/全是高音"就来自这里。
+                // 改用 HAL 原生 PCM16（零转换），在 Kotlin 侧转 float 再送引擎。
+                val capEnc = core.captureEncoding()
                 val inMin = AudioRecord.getMinBufferSize(
                     INPUT_RATE,
                     AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_FLOAT,
+                    capEnc,
                 ).coerceAtLeast(INPUT_BLOCK * 4)
                 // 【v232】不再硬编码 VOICE_RECOGNITION。
                 // 实测同一台机器：系统录音机用 MIC 拿到真实人声，
@@ -398,12 +428,13 @@ object AppAudioPreview {
                         AudioFormat.Builder()
                             .setSampleRate(INPUT_RATE)
                             .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
-                            .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                            .setEncoding(capEnc)
                             .build(),
                     )
-                    .setBufferSizeInBytes(maxOf(inMin * 2, INPUT_BLOCK * 8))
+                    .setBufferSizeInBytes(maxOf(inMin * 2, INPUT_BLOCK * 8 * 4))
                     .build()
                 check(rec.state == AudioRecord.STATE_INITIALIZED) { "AudioRecord 初始化失败" }
+                val capIsFloat = capEnc == AudioFormat.ENCODING_PCM_FLOAT
 
                 val outMin = AudioTrack.getMinBufferSize(
                     OUTPUT_RATE,
@@ -584,13 +615,27 @@ object AppAudioPreview {
                 var silentBlocks = 0
                 val SILENT_LIMIT = 250          // 250 × 20ms = 5s
                 var silentWarned = false
+                // 【v233】PCM16 读取缓冲。采集已改为 HAL 原生 PCM16（见上方注释），
+                // 在这里转成 float 再走后续链路 —— 下游（RNNoise/机架/引擎）全部不变。
+                val pcm16 = ShortArray(INPUT_BLOCK)
 
                 // 【P0-03】循环条件绑定**自己的代际**，不只是全局 running。
                 // 旧写法 while(running)：新一轮 start() 会把 running 置回 true，
                 // 于是旧 worker 发现 running=true 又继续跑 —— 两个 worker 同时
                 // 持有 AudioRecord（第二次 create 直接失败，现象是"启动后没声音"）。
                 while (PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid)) {
-                    val n = rec.read(input, 0, input.size, AudioRecord.READ_BLOCKING)
+                    // 【v233】按实际编码读取：PCM16 → 显式转 float（1/32768）；
+                    // FLOAT → 直接读。两者最终都落到同一个 input 数组，
+                    // 下游处理逻辑完全一致。
+                    val n: Int = if (capIsFloat) {
+                        rec.read(input, 0, input.size, AudioRecord.READ_BLOCKING)
+                    } else {
+                        val m = rec.read(pcm16, 0, pcm16.size)
+                        if (m > 0) {
+                            for (i in 0 until m) input[i] = pcm16[i] / 32768.0f
+                        }
+                        m
+                    }
                     if (n <= 0) continue
                     // 【v0.3.1 诊断：定位 pk=128 的放大来源】
                     // 真机已确认 Python 侧收到的 x48 rms 高达 36~51、pk 恰好 128.0，
@@ -661,6 +706,7 @@ object AppAudioPreview {
                                     "[vad] t=${System.currentTimeMillis()} n=$n " +
                                         "rms=${"%.4f".format(r)} pk=${"%.4f".format(pk)} " +
                                         "zcr=${"%.4f".format(zcr)} kurt=${"%.2f".format(kurt)} " +
+                                        "src=${sourceName(capSrc)} enc=${if (capIsFloat) "FLOAT" else "PCM16"} " +
                                         "recDev=${runCatching { rec.routedDevice?.productName }.getOrNull()}"
                                 )
                             }

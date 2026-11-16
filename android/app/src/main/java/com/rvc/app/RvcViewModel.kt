@@ -751,6 +751,42 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     val probeBusy: StateFlow<Boolean> = _probeBusy.asStateFlow()
 
     /**
+     * 【v233】采集源 × 编码格式 矩阵探测：分离 source 与 encoding 两个变量。
+     *
+     * 背景：v232 用 PCM16 测 6 个 source 全部正常（VOICE_RECOGNITION 甚至全静音），
+     * 但引擎用 PCM_FLOAT 采集同一 source 得到的是响亮稳态噪声。
+     * 所以要验证的不是 source，而是 encoding。
+     */
+    fun runCaptureFormatProbe() {
+        if (_probeBusy.value) return
+        if (AppAudioPreview.isRunning()) {
+            _probeStatus.value = "请先停止变声：AudioRecord 独占，两个同时开会互相静音"
+            return
+        }
+        _probeBusy.value = true
+        viewModelScope.launch {
+            try {
+                val outDir = File("/sdcard/RVC_UI_Audit").apply { mkdirs() }
+                _probeStatus.value = "录制中… 3 个 source × 2 种编码 × 3 s，请持续说话"
+                val rs = withContext(Dispatchers.IO) {
+                    CaptureFormatProbe.runAll(File(outDir, "format_probe"), 3.0)
+                }
+                val txt = CaptureFormatProbe.format(rs)
+                withContext(Dispatchers.IO) {
+                    runCatching { File(outDir, "audio_format_probe.txt").writeText(txt) }
+                }
+                _probeStatus.value = txt
+                debugLog("编码矩阵探测完成")
+            } catch (t: Throwable) {
+                _probeStatus.value = "探测失败: $t"
+                debugLog("编码矩阵探测失败: $t")
+            } finally {
+                _probeBusy.value = false
+            }
+        }
+    }
+
+    /**
      * 依次用 6 种 AudioSource 各录 3 秒，当场算出"有没有基音/音节包络"，
      * 直接判定哪个源能拿到真实人声。结果写 /sdcard/RVC_UI_Audit/audio_source_probe.txt。
      *
@@ -910,7 +946,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                             append("in  rate=").append(h.inRate)
                                 .append(" bufFrames=").append(h.inBufFrames)
                                 .append(" (%.1f ms)".format(h.inBufFrames * 1000.0 / h.inRate))
-                                .append(" src=").append(h.inSource).append('\n')
+                                .append(" src=").append(h.inSource)
+                                .append(" enc=").append(h.inEncoding).append('\n')
                             append("out rate=").append(h.outRate)
                                 .append(" bufFrames=").append(h.outBufFrames)
                                 .append(" (%.1f ms)".format(h.outBufFrames * 1000.0 / h.outRate))

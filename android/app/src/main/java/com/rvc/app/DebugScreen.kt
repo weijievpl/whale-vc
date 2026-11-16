@@ -119,6 +119,53 @@ fun DebugScreen(
                 }
             }
 
+            // ---- 【v233】采集源 × 编码格式 矩阵探测 ----
+            // 背景：v232 用 PCM16 测 6 个 source 都正常，但引擎用 PCM_FLOAT
+            // 采同一 source 得到的是响亮稳态噪声。真正要分离的是 encoding。
+            item(key = "fmtprobe-title") { SmallTitle(text = "编码格式探测（关键）") }
+
+            item(key = "fmtprobe-desc") {
+                Card(
+                    modifier = Modifier
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 8.dp),
+                ) {
+                    Text(
+                        text = "先停止变声，点开始后持续说话（1→20 循环）。\n" +
+                            "3 个 source × 2 种编码（PCM16 / FLOAT）× 3 s。\n" +
+                            "目的：验证「响亮噪声」是来自 AudioSource 还是 ENCODING_PCM_FLOAT。\n" +
+                            "结果：/sdcard/RVC_UI_Audit/audio_format_probe.txt",
+                        modifier = Modifier.padding(16.dp),
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+
+            item(key = "fmtprobe-run") {
+                val busy by vm.probeBusy.collectAsStateWithLifecycle()
+                val st by vm.probeStatus.collectAsStateWithLifecycle()
+                Column {
+                    ActionButton(
+                        if (busy) "录制中…（请持续说话）" else "编码格式 A/B 探测",
+                        { if (!busy) vm.runCaptureFormatProbe() },
+                        Modifier.fillMaxWidth(),
+                    )
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp)
+                            .padding(bottom = 8.dp),
+                    ) {
+                        Text(
+                            text = st,
+                            modifier = Modifier.padding(16.dp),
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            fontSize = 10.sp,
+                        )
+                    }
+                }
+            }
+
             // ---- 【v232】采集源 A/B 探测 ----
             // 存在的理由：真机已确认"系统录音机(MIC)能录到人声、本 App
             // (VOICE_RECOGNITION)只能录到稳态噪声"。这个按钮在同一进程里
