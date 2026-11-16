@@ -935,16 +935,36 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 设备 / SoC / 权限 / 内存 快照（纯只读）。 */
     private fun deviceSnapshot(): String = buildString {
-        fun prop(k: String): String = runCatching {
-            val p = ProcessBuilder("getprop", k).start()
-            val s = p.inputStream.bufferedReader().readText().trim()
-            p.waitFor(); s
-        }.getOrDefault("")
+        // 【v224.3 修】`getprop` 是 bionic 原生程序，会被 Chaquopy 注入的
+        // LD_LIBRARY_PATH 污染 → cannot locate symbol → **静默返回空串**。
+        // RoleManager.detectSoc() 早就修过这个坑（cleanEnv），但我这里重写了
+        // 一个没清环境的版本，结果上一份报告里 ro.product.model / ro.soc.model
+        // 等 7 个字段全是空的 —— 证据链上直接缺了"这是哪台机器"。
+        // 这里同样清环境；取不到再退 SystemProperties 反射。
+        fun prop(k: String): String {
+            val viaExec = runCatching {
+                val pb = ProcessBuilder("getprop", k)
+                pb.environment().remove("LD_LIBRARY_PATH")
+                pb.environment().remove("LD_PRELOAD")
+                pb.environment().remove("LD_DEBUG")
+                val p = pb.start()
+                val s = p.inputStream.bufferedReader().readText().trim()
+                p.waitFor()
+                s
+            }.getOrDefault("")
+            if (viaExec.isNotEmpty()) return viaExec
+            return runCatching {
+                val cls = Class.forName("android.os.SystemProperties")
+                val m = cls.getMethod("get", String::class.java)
+                (m.invoke(null, k) as? String)?.trim() ?: ""
+            }.getOrDefault("")
+        }
         append("=== 设备 ===\n")
         listOf("ro.product.model", "ro.product.manufacturer", "ro.build.version.release",
                "ro.build.version.sdk", "ro.soc.model", "ro.board.platform",
-               "ro.build.version.security_patch").forEach {
-            append("%-34s = %s\n".format(it, prop(it)))
+               "ro.build.version.security_patch", "ro.build.version.incremental",
+               "ro.product.cpu.abi").forEach {
+            append("%-34s = %s\n".format(it, prop(it).ifBlank { "(取不到)" }))
         }
         append("\n=== 运行时 ===\n")
         append("effectiveSoc = ").append(RoleManager.effectiveSoc()).append('\n')
