@@ -802,9 +802,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
     }
 
-    /** 调试页打开时:恢复上次实测延迟。 */
+    /** 调试页打开时:恢复上次**真正的端到端**延迟（M2 回环测量的结果）。
+     *
+     * 【v223.3 / M3】只读 `latency_e2e_ms`。旧的 `latency_measured_ms` 存的
+     * 是"每块处理耗时"，不是端到端，若继续读会在"端到端延迟"标题下
+     * 显示一个偏小的数（真机实测 964 ms 会被当成总延迟，实际远大于此）。
+     * 因此这里不再回退到旧键；没有端到端测量就显示 "—"。 */
     fun refreshLatency() {
-        _latencyMs.value = core.prefs.getString("latency_measured_ms", null)
+        _latencyMs.value = core.prefs.getString("latency_e2e_ms", null)
     }
 
     // F0 提取器加载去重(fcpe/rmvpe/gf_ref)
@@ -994,23 +999,27 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         tr.play()
     }
 
-    /** 延迟自测:合成音频推入测稳态 T_proc,结果持久化。
-     * 测延迟固定 idx=0(纯 NPU T_proc,不依赖索引资源)。 */
+    /** 每块处理耗时自测：合成音频推入测稳态 T_proc，结果持久化。
+     *
+     *  【v223.3 / M3】口径纠正：这个数**不是端到端延迟**，
+     *  只是「每块推理要多久」。设置页标题已改成"端到端延迟"，
+     *  因此这里结果不再写进 `latency_measured_ms`（那会被当成端到端显示）。
+     *  想显示端到端，必须先有 M2 的脉冲回环测量。
+     *  测延迟固定 idx=0(纯 NPU T_proc,不依赖索引资源)。 */
     fun runLatencyTest() {
         val p = params()
-        debugLog("测延迟 (key=${p.key} rms=%.2f idx=0 prot=%.2f)…".format(p.rms, p.prot))
+        debugLog("测每块处理耗时 (key=${p.key} rms=%.2f idx=0 prot=%.2f)…".format(p.rms, p.prot))
         viewModelScope.launch {
             try {
                 val ms = withContext(Dispatchers.IO) {
                     core.pyStreamCreate(_debugProfile.value, p.key, p.rms, 0f, p.prot, 64, 12)
                     core.pyStreamMeasureLatency()
                 }
-                val s = "%.0f".format(ms)
-                core.prefs.edit().putString("latency_measured_ms", s).apply()
-                _latencyMs.value = s
-                debugLog("实测推理耗时 = $s ms（不含模型前瞻与音频缓冲）")
+                // 【v223.3 / M3】写独立键，不再冒充端到端延迟。
+                core.prefs.edit().putString("block_proc_ms", "%.0f".format(ms)).apply()
+                debugLog("实测每块处理耗时 = %.0f ms（不含模型前瞻与音频缓冲，不是端到端延迟）".format(ms))
             } catch (e: Throwable) {
-                debugLog("测延迟失败: $e")
+                debugLog("测每块处理耗时失败: $e")
             }
         }
     }

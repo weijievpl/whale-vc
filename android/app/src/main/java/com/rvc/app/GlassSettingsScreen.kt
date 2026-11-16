@@ -121,7 +121,8 @@ fun GlassSettingsScreen(
                 Text("秒", fontSize = 14.sp, color = GlassPalette.Ink3)
             }
             if (latencyMs == null) {
-                Text("未测量 · 延迟由块长、推理与系统缓冲共同决定", fontSize = 12.sp, color = GlassPalette.Ink3)
+                Text("未测量 · 此格只显示端到端实测值，没有就不猜",
+                    fontSize = 12.sp, color = GlassPalette.Ink3)
                 Spacer(Modifier.height(8.dp))
             } else Spacer(Modifier.height(14.dp))
             // 这是构成参考而非线性求和：块长与步进本身会重叠。
@@ -132,7 +133,14 @@ fun GlassSettingsScreen(
             Spacer(Modifier.height(8.dp))
             LatencyInfoRow("块长", "0.64 s", GlassPalette.Ink)
             LatencyInfoRow("步进", "0.54 s", GlassPalette.Ink3)
-            LatencyInfoRow("推理", if (lastBlockMs > 0) "${lastBlockMs} ms" else "—", GlassPalette.Primary, last = true)
+            // 【v223.3 / M3】口径写清楚：这是"每块处理耗时"，不是端到端延迟。
+            // 之前这里只写"推理"，与上方"端到端延迟"标题混在一起，
+            // 容易被当成延迟总量读。
+            LatencyInfoRow(
+                "每块处理耗时",
+                if (lastBlockMs > 0) "${lastBlockMs} ms" else "—",
+                GlassPalette.Primary, last = true,
+            )
         }
         } }
 
