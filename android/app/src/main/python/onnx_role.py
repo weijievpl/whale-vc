@@ -2706,9 +2706,13 @@ def offline_run(wav_path, n_blocks=60, model_dir=None, native_lib_dir=None,
         try:
             curvs = getattr(r, '_f0_curves', None)
             if curvs:
-                res['f0_curves'] = curvs[-want:][:60]
-        except Exception:
-            pass
+                # 【v229.1 修】这里原来用了 `want`，但 `want` 在下面才定义 →
+                # NameError 被 except 吞掉，结果 f0_curves 永远为空，
+                # 用户点 A/B 得到"没有 f0_curves（旧版本 APK？）"的假象。
+                # 直接用 target_blocks，它是本函数已经算好的值。
+                res['f0_curves'] = curvs[-max(1, target_blocks):][:60]
+        except Exception as _e:
+            res['f0_curves_error'] = repr(_e)
 
         # ---- 5) 统计 ----
         rows = getattr(r, 'blk_rows', None) or []

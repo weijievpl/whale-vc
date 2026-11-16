@@ -886,19 +886,21 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                         else f.readText().takeLast(1_500_000)
                     }.getOrElse { "读取失败: $it" }
                 }
-                // 【v228】模型**实际收到**的输入波形。这是唯一能直接看出
-                // "进模型的到底是不是人声"的证据：正常语音有音节包络与静音段，
-                // 直流是一条粗直线，削波是方波，噪声则能量均匀无包络。
-                // zip 里放 wav（约 1.2 MB），我在本地可以做频谱与包络分析。
+                // 【v229.1 修】模型实际收到的输入波形。
+                //
+                // 【这是什么 bug】v229 把写出路径改成了每会话独立的
+                // `in_raw_<epoch_ms>.wav`，但这里仍然只找旧的固定名
+                // `rvc_in_dump.wav` —— 结果三份 zip（A/B/C）里的
+                // 09_in_wave.wav MD5 完全相同（be7bedce...），
+                // 装的是同一个旧文件，等于完全没导出本次录音。
+                // 现在按修改时间取最新的 in_raw_*.wav。
                 steps += "09_in_wave.txt" to withContext(Dispatchers.IO) {
                     runCatching {
-                        val f = listOf(
-                            File(core.filesDir, "rvc_in_dump.wav"),
-                            File("/sdcard/RVC_UI_Audit/rvc_in_dump.wav"),
-                        ).firstOrNull { it.isFile }
-                        if (f == null) "rvc_in_dump.wav 不存在（本版之前没跑过变声）\n"
+                        val f = latestRawCapture()
+                        if (f == null) "没有任何原始采集文件（in_raw_*.wav）\n"
                         else buildString {
                             append("file=").append(f.absolutePath).append('\n')
+                            append("mtime=").append(java.util.Date(f.lastModified())).append('\n')
                             append("bytes=").append(f.length()).append('\n')
                             append("时长≈").append("%.2f".format(
                                 (f.length() - 44) / 2.0 / 16000.0)).append(" s @16k mono PCM16\n")
@@ -935,12 +937,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 steps.add(0, "00_SUMMARY.txt" to head)
 
                 withContext(Dispatchers.IO) {
-                    // 【v228】除了文本条目，还要把原始输入 wav 打进 zip。
-                    // 文本条目统一按 UTF-8 写；wav 走独立分支，按字节写。
-                    val wavSrc = listOf(
-                        File(core.filesDir, "rvc_in_dump.wav"),
-                        File("/sdcard/RVC_UI_Audit/rvc_in_dump.wav"),
-                    ).firstOrNull { it.isFile }
+                    // 【v229.1 修】同样改成取最新的 in_raw_*.wav。
+                    val wavSrc = latestRawCapture()
                     listOf(sdcardZip, cacheZip).forEach { dst ->
                         runCatching {
                             java.util.zip.ZipOutputStream(dst.outputStream()).use { zos ->
@@ -1288,14 +1286,26 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** 找最近一份原始采集（优先 32-bit float raw，其次 wav）。 */
-    private fun findRawCapture(): File? = runCatching {
+    private fun findRawCapture(): File? = latestRawCapture()
+
+    /**
+     * 【v229.1】取最新的原始采集 wav。
+     *
+     * 为什么单独抽出来：v229 把写出名改成了每会话独立的 `in_raw_<ts>.wav`，
+     * 但一键自检仍在找旧的 `rvc_in_dump.wav` → 三份 zip 的 09_in_wave.wav
+     * MD5 完全一样，等于没导出。这里统一走"按 mtime 取最新"，
+     * 两处调用（打包 / A/B）共用同一逻辑，避免再次分叉。
+     */
+    internal fun latestRawCapture(): File? = runCatching {
         val dirs = listOf(core.filesDir, File("/sdcard/RVC_UI_Audit"))
         val cands = ArrayList<File>()
         dirs.forEach { d ->
             d.listFiles()?.forEach { f ->
                 val n = f.name
-                if ((n.startsWith("in_raw_") && n.endsWith(".wav")) ||
-                    n == "rvc_in_dump.wav") cands.add(f)
+                if (f.isFile && f.length() > 44 &&
+                    ((n.startsWith("in_raw_") && n.endsWith(".wav")) ||
+                        n == "rvc_in_dump.wav")
+                ) cands.add(f)
             }
         }
         cands.maxByOrNull { it.lastModified() }
