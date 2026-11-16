@@ -552,6 +552,8 @@ fun GlassModelScreen(
     if (showProfile) {
         VoiceProfileDialog(
             onDismiss = { showProfile = false },
+            // 【v223.3 / P5】把当前模型目录传下去，调校才能读到 config.json 的 f0_center。
+            modelDir = roles.getOrNull(selIdx)?.dir,
             onResult = { preset, note ->
                 val role = roles.getOrNull(selIdx)
                 if (role != null) {

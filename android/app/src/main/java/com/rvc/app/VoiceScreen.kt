@@ -280,6 +280,8 @@ fun VoiceScreen(
     if (showProfile) {
         VoiceProfileDialog(
             onDismiss = { showProfile = false; profileTargetId = null },
+            // 【v223.3 / P5】目标模型的目录（不是当前选中），用于读 config.json 的 f0_center。
+            modelDir = roles.firstOrNull { it.modelId == (profileTargetId ?: currentRoleId) }?.dir,
             onResult = { preset, note ->
                 // 【v0.3.6】调校结果必须存到"用户点的那张卡"对应的模型，
                 // 而不是当时的 currentRoleId。两者不同会导致调了 A 存到 B。

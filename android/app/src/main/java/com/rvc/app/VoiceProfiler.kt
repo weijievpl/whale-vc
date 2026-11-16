@@ -42,6 +42,32 @@ import kotlin.math.sqrt
 object VoiceProfiler {
     private const val TAG = "VoiceProfiler"
 
+    /**
+     * 【v223.3 / P5】模型 f0 中心的**经验默认值**，不是模型元数据。
+     * 依据：胡桃这类女声模型的听感中点约 210 Hz；男声模型约 120 Hz。
+     * 模型目录的 `config.json` 可用 `"f0_center": <Hz>` 覆盖（见 [resolveF0Center]）。
+     */
+    const val DEFAULT_F0_CENTER = 210f
+
+    /**
+     * 读模型的 f0 中心：优先 `config.json` 的 `f0_center`，否则用经验默认值。
+     *
+     * 只读文件，不写、不改模型。找不到/解析失败一律回退默认值，
+     * 不允许因为配置缺失让调校流程失败。
+     */
+    fun resolveF0Center(modelDir: java.io.File?): Float {
+        val d = modelDir ?: return DEFAULT_F0_CENTER
+        val f = java.io.File(d, "config.json")
+        if (!f.isFile) return DEFAULT_F0_CENTER
+        return try {
+            val j = org.json.JSONObject(f.readText())
+            val v = j.optDouble("f0_center", Double.NaN)
+            if (v.isNaN() || v <= 0.0 || v > 1000.0) DEFAULT_F0_CENTER else v.toFloat()
+        } catch (t: Throwable) {
+            DEFAULT_F0_CENTER
+        }
+    }
+
     data class Analysis(
         /** 基频中位（Hz），无声返回 0。 */
         val f0Median: Float,
@@ -202,10 +228,19 @@ object VoiceProfiler {
      * 把分析结果映射成该模型的预设参数。
      *
      * @param modelF0Center 目标模型"舒服"的基频中心（Hz）。
-     *        胡桃这类女声模型约 210Hz；男声模型约 120Hz。取 210 为默认。
+     *
+     * 【v223.3 / P5】口径修正：210 Hz **是经验值，不是模型元数据**。
+     * 实测 `config.json` 只有 `{name, sr, version, f0, feat_dim, frames}`，
+     * 里面没有任何训练集 f0 统计；RVC 的 `.pth` 也不导出该字段。
+     * 所以 210 这个数来自"胡桃这类女声模型的听感中点"，属于人工标定。
+     *
+     * 覆盖方式：在模型目录的 `config.json` 里加 `"f0_center": 180`，
+     * 由 [resolveF0Center] 读取；没有该键时用 [DEFAULT_F0_CENTER]。
+     * 引擎推理路径完全不读这个值，它只影响"按我的声音调校"算出的 key。
+     *
      * @param base 该模型的内置预设（作为起点，只在需要时改动）
      */
-    fun toPreset(a: Analysis, modelF0Center: Float = 210f,
+    fun toPreset(a: Analysis, modelF0Center: Float = DEFAULT_F0_CENTER,
                  base: ModelPreset = ModelPreset.DEFAULT): ModelPreset {
         if (!a.usable || a.f0Median <= 0f) return base
 

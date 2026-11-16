@@ -53,6 +53,8 @@ import java.io.File
 fun VoiceProfileDialog(
     onDismiss: () -> Unit,
     onResult: (ModelPreset, String) -> Unit,
+    /** 【v223.3 / P5】当前模型目录：用于读 `config.json` 的 `f0_center`。 */
+    modelDir: java.io.File? = null,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -166,7 +168,7 @@ fun VoiceProfileDialog(
                                 }
                                 phase = "analyzing"
                                 val preset = withContext(Dispatchers.Default) {
-                                    buildPreset(pcm)
+                                    buildPreset(pcm, modelDir)
                                 }
                                 if (preset == null) {
                                     phase = "idle"
@@ -248,9 +250,13 @@ private suspend fun recordBlocking(
     arr
 }
 
-/** 分析并生成预设（跑在后台线程）。 */
-private fun buildPreset(a16: FloatArray): ModelPreset? {
+/** 分析并生成预设（跑在后台线程）。
+ *
+ * 【v223.3 / P5】f0 中心从模型目录的 `config.json` 读（`f0_center`），
+ * 没有就用 VoiceProfiler.DEFAULT_F0_CENTER（经验值 210Hz）。
+ * 这里不读就不改：config 缺失时行为与之前完全一致。 */
+private fun buildPreset(a16: FloatArray, modelDir: java.io.File?): ModelPreset? {
     val a = VoiceProfiler.analyze(a16)
     if (!a.usable) return null
-    return VoiceProfiler.toPreset(a)
+    return VoiceProfiler.toPreset(a, VoiceProfiler.resolveF0Center(modelDir))
 }
