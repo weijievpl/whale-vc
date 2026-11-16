@@ -1527,6 +1527,10 @@ class OnnxRole:
                         _sil += 1
                     _nfr += 1
                 self._e0_raw["in_silence"] = round(_sil / float(_nfr), 4) if _nfr else 0.0
+                # 【v234】回灌/量程异常的累计计数，随块落盘，自检报告可直接读。
+                self._e0_raw["range_bad_n"] = int(getattr(self, '_range_bad_blocks', 0))
+                self._e0_raw["range_bad_pk"] = round(
+                    float(getattr(self, '_range_bad_peak', 0.0)), 2)
             except Exception:
                 pass
         except Exception:
@@ -2855,6 +2859,33 @@ def _push_impl(audio_48k):
         x = np.asarray(audio_48k, np.float32).reshape(-1)
     if len(x) == 0:
         return b""
+    # 【v234 决定性取证】Kotlin→Python 边界到底收到了什么。
+    # 真机事故（2026-11-16 22:05，v233）：
+    #   Kotlin [gain-k] ①read n=960 rms=0.0031 pk=0.0149   ← 正常语音量级
+    #   Python [range] 上游量程异常 pk=128.000 rms=33.941  ← 同一个块
+    # 同一个 960 样本块，从 0.0031 变成 33.9（约 11000 倍），且 pk 恰好 128.000。
+    # 128 是 PCM16 满量程 32768/256 的商 —— 高度怀疑字节被当成了另一种类型。
+    # 这里把「收到的字节数 / 前 4 个 float / 前 4 个 int16」都打出来，
+    # 一次定位，不再靠推。
+    try:
+        if _ROLE is not None and getattr(_ROLE, '_wire_probe', 0) < 3:
+            _ROLE._wire_probe = getattr(_ROLE, '_wire_probe', 0) + 1
+            _raw = audio_48k if isinstance(audio_48k, (bytes, bytearray)) else None
+            if _raw is not None:
+                _b = bytes(_raw)
+                _as_f = np.frombuffer(_b[:16], np.float32) if len(_b) >= 16 else np.zeros(0, np.float32)
+                _as_i = np.frombuffer(_b[:16], np.int16) if len(_b) >= 16 else np.zeros(0, np.int16)
+                _logln("[wire] bytes=%d  as_float32=%s  as_int16=%s  x.len=%d x.rms=%.5f x.pk=%.3f"
+                       % (len(_b),
+                          np.array2string(_as_f, precision=6, suppress_small=False)[:80],
+                          str(_as_i.tolist()),
+                          len(x), float(np.sqrt(np.mean(x ** 2))), float(np.abs(x).max())))
+            else:
+                _logln("[wire] 非 bytes（%s）len=%d x.rms=%.5f"
+                       % (type(audio_48k).__name__, len(x),
+                          float(np.sqrt(np.mean(x ** 2)))))
+    except Exception:
+        pass
     # 【v0.3.3 关键修复：输入量程保护（"咿咿呀呀"的直接根因之一）】
     # 真机实测（rvc_py.log）：
     #   [gain] 收到 x48 n=3840 rms=36.30072 pk=128.00000
@@ -2910,6 +2941,16 @@ def _push_impl(audio_48k):
                           float(np.sqrt(np.mean(x ** 2))), float(np.abs(x).max())))
         except Exception:
             pass
+    # 【v234】把量程异常计数挂到 _ROLE，由 block() 写进 block_diag，
+    # 这样自检报告能直接看到"上游坏数据出现过多少次"，不必翻滚动日志。
+    try:
+        if _ROLE is not None:
+            _ROLE._range_bad_blocks = getattr(_ROLE, '_range_bad_blocks', 0) + (
+                1 if _pk_in > 1.5 else 0)
+            _ROLE._range_bad_peak = max(
+                getattr(_ROLE, '_range_bad_peak', 0.0), float(_pk_in))
+    except Exception:
+        pass
 
     # 输入侧降噪 + 48k->16k 抗混叠。
     # 旧代码 x[::3] 无滤波抽取：8k~24kHz 全折叠进 0~8k，

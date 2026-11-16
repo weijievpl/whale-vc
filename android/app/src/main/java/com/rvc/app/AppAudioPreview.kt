@@ -532,10 +532,31 @@ object AppAudioPreview {
                 // 修法：拿到 AudioRecord 后立即关掉这三项。
                 // 必须在 startRecording() 之后、read() 之前调用才生效。
                 // 关掉后拿到的是麦克风原始信号，RVC 的输入才和训练分布一致。
+                //
+                // 【v234 关键修正：外放时**必须保留 AEC**】
+                // 真机事故（2026-11-16 22:05，v233）：
+                //   [e4-route] rec_dev=15/2410DPN6CC/bottom  track_dev=2/2410DPN6CC/
+                //   15 = AUDIO_DEVICE_IN_BUILTIN_MIC（底部麦克风）
+                //    2 = AUDIO_DEVICE_OUT_SPEAKER（外放）
+                // 采集与播放走的是"同一台手机的底部麦克风 + 外放"。
+                // 结果采集波形（in_raw_*.f32）在 0.28s（引擎开始出声）瞬间从 0
+                // 跳到 rms 0.245，之后全程恒定 0.29~0.34、无一帧静音、
+                // 平坦度 0.750、峰度 2.65 —— 这不是说话，是**自激回灌**：
+                //   引擎输出 → 外放 → 底部麦克风 → 再进引擎 → 再输出 → …
+                // 而这段代码恰好把所有 AEC（回声消除）关掉了，回流没有任何抑制。
+                //
+                // 所以策略改为按路由决定：
+                //   · 输出是外放/听筒（会在物理上回到麦克风）→ **保留 AEC**
+                //   · 输出是耳机/蓝牙（物理隔离）→ 关掉 AEC 拿原始信号
+                // NS/AGC 仍然一律关（它们会改变语音的自然动态，hurt RVC 输入）。
+                val outDevType = runCatching { track.routedDevice?.type ?: -1 }.getOrDefault(-1)
+                val speakerLike = outDevType == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER ||
+                    outDevType == android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
                 runCatching {
                     if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) {
                         aec = android.media.audiofx.AcousticEchoCanceler.create(rec.audioSessionId)
-                        aec?.enabled = false
+                        // 外放时必须开着，否则自己的声音会被录回来形成自激
+                        aec?.enabled = speakerLike
                     }
                     if (android.media.audiofx.NoiseSuppressor.isAvailable()) {
                         ns = android.media.audiofx.NoiseSuppressor.create(rec.audioSessionId)
@@ -545,13 +566,20 @@ object AppAudioPreview {
                         agc = android.media.audiofx.AutomaticGainControl.create(rec.audioSessionId)
                         agc?.enabled = false
                     }
-                    onStatus("已关闭系统 AGC/降噪/回声消除（保留原始麦克风信号）")
+                    onStatus(
+                        if (speakerLike)
+                            "输出走外放 → 已启用回声消除（防止自己的声音被录回来）"
+                        else
+                            "输出走耳机 → 已关闭系统 AGC/降噪/回声消除（保留原始麦克风信号）"
+                    )
                     core.logToPy(
-                        "[fx] AEC=${aec != null} NS=${ns != null} AGC=${agc != null} 全部禁用"
+                        "[fx] AEC=${aec?.enabled} NS=${ns?.enabled} AGC=${agc?.enabled} " +
+                            "outDev=$outDevType speakerLike=$speakerLike " +
+                            "（可用 AEC=${android.media.audiofx.AcousticEchoCanceler.isAvailable()}）"
                     )
                 }.onFailure {
                     // 部分厂商 ROM 会拒绝创建，不致命 —— 记录后继续
-                    core.logToPy("[fx] 关闭系统音效失败: ${it.message}")
+                    core.logToPy("[fx] 设置系统音效失败: ${it.message}")
                 }
                 track.play()
                 // 【v232 / E4-1】记录采集与播放实际路由到的设备。
@@ -615,6 +643,14 @@ object AppAudioPreview {
                 var silentBlocks = 0
                 val SILENT_LIMIT = 250          // 250 × 20ms = 5s
                 var silentWarned = false
+                // 【v234】回灌自激检测：外放时引擎输出会被自己的麦克风录回。
+                // 判据（真机实测的自激特征）：连续多块满足
+                //   · rms 恒定在 0.2~0.4（不随说话起伏）
+                //   · 无一帧静音（<1%）
+                //   · 平坦度 > 0.6（宽带，不是人声）
+                // 一旦命中就自动降低播放音量并提示，避免越滚越响。
+                var echoScore = 0
+                var echoWarned = false
                 // 【v233】PCM16 读取缓冲。采集已改为 HAL 原生 PCM16（见上方注释），
                 // 在这里转成 float 再走后续链路 —— 下游（RNNoise/机架/引擎）全部不变。
                 val pcm16 = ShortArray(INPUT_BLOCK)
@@ -711,6 +747,37 @@ object AppAudioPreview {
                                 )
                             }
                             vaCount++
+                            // 【v234】回灌自激判定：rms 恒定在 0.2~0.4、宽带(zcr 高)、
+                            // 且这一块几乎没有静音帧 —— 三条同时成立就累计。
+                            // 说话时 rms 会大幅起伏、必有大段静音，所以不会误判。
+                            var zeroFrames = 0
+                            var totFrames = 0
+                            var kk = 0
+                            while (kk + 160 <= n) {
+                                var ss = 0.0
+                                for (j in 0 until 160) ss += input[kk + j] * input[kk + j]
+                                if (kk > 0) { /* no-op */ }
+                                if (kotlin.math.sqrt(ss / 160) < 0.01) zeroFrames++
+                                totFrames++
+                                kk += 160
+                            }
+                            val silFrac = if (totFrames > 0) zeroFrames.toDouble() / totFrames else 1.0
+                            val echoLike = r in 0.18..0.45 && zcr > 0.10 && silFrac < 0.02
+                            if (echoLike) echoScore++ else if (echoScore > 0) echoScore--
+                            if (!echoWarned && echoScore >= 8 && speakerLike) {
+                                echoWarned = true
+                                // 直接压下播放音量，切断自激的增益环
+                                runCatching { track.setVolume(0.25f) }
+                                core.logToPy(
+                                    "[echo] 检测到自激回灌（echoScore=$echoScore rms=%.3f zcr=%.3f " +
+                                        "sil=%.2f%%）→ 已把本地播放音量降到 25%%".format(
+                                            r, zcr, silFrac * 100)
+                                )
+                                onStatus(
+                                    "检测到外放声音被麦克风录回（自激）。已自动降低播放音量。" +
+                                        "建议改用耳机，变声质量会明显更好。"
+                                )
+                            }
                         }
                         if (pk < 1e-4) {
                             silentBlocks++
