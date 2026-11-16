@@ -47,6 +47,13 @@ def reset_cache():
     _CACHE.clear()
 
 
+def loaded(base):
+    """索引是否真的加载成功（P1）。load_index 缺分片时静默返回 None，
+    上层无法区分「没开」和「开了但没件」。这个函数给出确定答案。"""
+    c = load_index(base) if base else (_CACHE if _CACHE.get("ok") else None)
+    return c is not None
+
+
 def mix(feats, rate=0.75, k=8, m=2, base=None):
     """feats [T,768] fp32 → 索引混合后 [T,768]。
 

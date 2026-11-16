@@ -793,6 +793,14 @@ class OnnxRole:
         # 原因：P9 官方索引是 17.3 万帧全覆盖，我们抽样 4 万帧（23% 密度），
         # 强混合会把特征拉向过稀的邻居，反而掉保真度。等换满血索引后再上调。
         self.index_rate = float(index_rate)
+        # 【v223.3 / P1】参数真实生效状态。两个都是"UI 有、后端无"的历史遗留：
+        #   · protect：ONNX 角色路径里 grep 计数 0，滑块纯粹安慰剂；
+        #   · index：缺 periphery/ 分片时 mix() 静默 no-op。
+        # 位仍保留（不改业务逻辑），但把真相暴露给 UI，由 UI 置灰并写原因。
+        self.index_loaded = False
+        self.prot_effective = False
+        # 【v223.3 / M1】逐块耗时环形缓冲（Debug 落盘，见 _dump_timings）
+        self.blk_ms = []
         self.p_index = files_dir or model_dir
         self.basis = _mel_basis()
         self.t_hub = self.t_f0 = self.t_gen = 0.0
@@ -1349,6 +1357,7 @@ class OnnxRole:
           3. 子窗输出在 100fps 帧域用 hann² 权重 OLA 混合，消除子窗边界
         """
         self.n_blk += 1
+        _t_blk0 = time.time()
         blk = np.asarray(blk16, np.float32).reshape(-1)
         real = len(blk)
         if real < BLK16:
@@ -1459,10 +1468,15 @@ class OnnxRole:
             try:
                 import rvc_index
                 phone = rvc_index.mix(phone, self.index_rate, 8, 2, self.p_index)
+                # 【v223.3 / P1】记录索引到底有没有生效，供 info() 输出。
+                # mix() 在缺 periphery/ 时静默返回原特征，用户调 idx 滑块
+                # 什么都不会发生，却看不出原因。
+                self.index_loaded = bool(rvc_index.loaded(self.p_index))
             except Exception as e:
                 if self.verbose:
                     print("[onnxrole] 索引混合失败(跳过): %s" % e, flush=True)
                 self.index_rate = 0.0
+                self.index_loaded = False
         self.t_hub += time.time() - t0
 
         t0 = time.time()
@@ -1711,6 +1725,15 @@ class OnnxRole:
                 _logln("[diag] 失败: %r" % (_e,))
             except Exception:
                 pass
+        # 【v223.3 / M1】逐块耗时落盘（Debug 构建启用；Release 由调用方不写）。
+        # 只保留最近 240 块（约 2 分钟），用于 p50/p95 与劣化观察。
+        # 只读记录，不参与任何数值计算。
+        try:
+            self.blk_ms.append((int(self.n_blk), round((time.time() - _t_blk0) * 1000.0, 1)))
+            if len(self.blk_ms) > 240:
+                del self.blk_ms[:len(self.blk_ms) - 240]
+        except Exception:
+            pass
         # 【v0.2.5】块级静音已在函数顶部统一处理（SILENCE_RMS + 迟滞），
         # 这里绝不能再用不同阈值二次判定 —— 否则迟滞块会被末尾这道闸清零，
         # 等于把刚修好的"吞字"问题又引回来。
@@ -2037,6 +2060,17 @@ def klog(msg):
     _logln(msg)
 
 
+def block_timings():
+    """【v223.3 / M1】返回最近 blocks 的逐块耗时（列表 [(块号, ms)]）。
+
+    只读接口，供 Kotlin 在 Debug 构建下落盘；不参与任何推理数值。
+    """
+    r = _ROLE
+    if r is None:
+        return []
+    return list(getattr(r, 'blk_ms', []))
+
+
 def _push_impl(audio_48k):
     """48k fp32 块 → 40k fp32（按 0.64s 分块 + 交叉淡化，不足则缓存返回空）。
 
@@ -2283,9 +2317,16 @@ def info():
     # 是"HTP 慢"还是"CPU 侧 SineGen 慢"，会一直修错地方。
     _tsg = getattr(_ROLE, 't_sgen', 0.0) * 1000 / n
     _tfh = getattr(_ROLE, 't_fromhar', 0.0) * 1000 / n
+    # 【v223.3 / P1】把「参数是否真的生效」写进状态串。
+    # index_loaded：periphery/ 分片是否加载成功（缺则 idx 滑块无效）
+    # prot_effective：protect 在当前推理路径是否真的被使用（ONNX 角色路径 = False）
+    _idx = "1" if getattr(_ROLE, 'index_loaded', False) else "0"
+    _prot = "1" if getattr(_ROLE, 'prot_effective', False) else "0"
     return ("onnx_role: mode=%s init=%.2fs pitch=%.1f rms_mix=%.2f 块数=%d 丢帧=%d "
-            "每块 hub=%.0f f0=%.0f gen=%.0f(sgen=%.0f+htp=%.0f) 合计=%.0fms") % (
+            "每块 hub=%.0f f0=%.0f gen=%.0f(sgen=%.0f+htp=%.0f) 合计=%.0fms "
+            "index_loaded=%s prot_effective=%s") % (
         _ROLE.mode, _ROLE.init_s, _ROLE.pitch, _ROLE.rms_mix, _ROLE.n_blk, _DROPPED,
         _ROLE.t_hub * 1000 / n, _ROLE.t_f0 * 1000 / n, _ROLE.t_gen * 1000 / n,
         _tsg, _tfh,
-        (_ROLE.t_hub + _ROLE.t_f0 + _ROLE.t_gen) * 1000 / n)
+        (_ROLE.t_hub + _ROLE.t_f0 + _ROLE.t_gen) * 1000 / n,
+        _idx, _prot)
