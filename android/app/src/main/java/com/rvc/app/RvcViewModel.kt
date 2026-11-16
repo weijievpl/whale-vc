@@ -1470,6 +1470,22 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val _engineDetail = MutableStateFlow("—")
     val engineDetail: StateFlow<String> = _engineDetail.asStateFlow()
 
+    /**
+     * 【v223.3 / P1】参数真实生效状态。
+     *
+     * indexLoaded=false：`periphery/` 六件分片缺失 → `rvc_index.mix()` 静默返回
+     *   原特征，"音色强度"滑块调了等于没调。
+     * protEffective=false：`protect` 在 ONNX 角色路径里根本没有被使用，
+     *   滑块纯安慰剂。
+     *
+     * 只做状态呈现：从这里读 engineInfo 的两个字段，UI 据此把滑块置灰并写原因。
+     * 不改任何业务逻辑、不改 selfTestInject 之类返回值。
+     */
+    private val _indexLoaded = MutableStateFlow<Boolean?>(null)
+    val indexLoaded: StateFlow<Boolean?> = _indexLoaded.asStateFlow()
+    private val _protEffective = MutableStateFlow<Boolean?>(null)
+    val protEffective: StateFlow<Boolean?> = _protEffective.asStateFlow()
+
     private var statsJob: kotlinx.coroutines.Job? = null
 
     /** 开启吞吐统计（总线页可见时调用）。 */
@@ -1542,8 +1558,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 if (info != null && info.isNotEmpty()) {
                     rawInfo = info
                     _engineDetail.value = rawInfo.substringAfter("块数=", "—")
+                    // 【v223.3 / P1】解析引擎自报的参数生效状态。
+                    // 用 indexOf 而非 split，避免状态串里其他字段含同样字样时误判。
+                    rawInfo.indexOf("index_loaded=1").let { _indexLoaded.value = it >= 0 }
+                    rawInfo.indexOf("prot_effective=1").let { _protEffective.value = it >= 0 }
                 } else if (!AppAudioPreview.isRunning()) {
                     _engineDetail.value = "—"
+                    _indexLoaded.value = null
+                    _protEffective.value = null
                 }
 
                 // 把完整运行状态刷到文件，供外部（root shell / MCP）直接读取。

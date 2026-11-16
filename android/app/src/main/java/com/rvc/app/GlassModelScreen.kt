@@ -97,6 +97,10 @@ fun GlassModelScreen(
     val roles by vm.roles.collectAsStateWithLifecycle()
     val reduceMotion = LocalGlassReduceMotion.current
     val currentRoleId by vm.currentRoleId.collectAsStateWithLifecycle()
+    // 【v223.3 / P1】引擎自报的参数生效状态（null = 未知/引擎未运行）。
+    // 只用于呈现：false 时把对应滑块置灰并写原因。
+    val idxLoaded by vm.indexLoaded.collectAsStateWithLifecycle()
+    val protOk by vm.protEffective.collectAsStateWithLifecycle()
     val avatarRevision by vm.avatarRevision.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     var selIdx by remember { mutableIntStateOf(
@@ -443,10 +447,14 @@ fun GlassModelScreen(
             GlassSlider("音量混合", "rms", rmsVal, 0f, 1f, 0.05f, dec = 2) {
                 rmsVal = it; vm.setDebugRms("%.2f".format(it))
             }
-            GlassSlider("音色强度", "idx", idxVal, 0f, 1f, 0.05f, dec = 2) {
+            GlassSlider("音色强度", "idx", idxVal, 0f, 1f, 0.05f, dec = 2,
+                disabled = idxLoaded == false,
+                disabledReason = "索引未加载，此值当前不影响输出") {
                 idxVal = it; vm.setDebugIdx("%.2f".format(it))
             }
-            GlassSlider("保护强度", "prot", protVal, 0f, 0.5f, 0.05f, dec = 2) {
+            GlassSlider("保护强度", "prot", protVal, 0f, 0.5f, 0.05f, dec = 2,
+                disabled = protOk == false,
+                disabledReason = "当前推理路径未使用该参数") {
                 protVal = it; vm.setDebugProt("%.2f".format(it))
             }
         } }
@@ -554,6 +562,9 @@ private fun GlassSlider(
     label: String, sub: String, value: Float,
     min: Float, max: Float, step: Float,
     showPlus: Boolean = false, dec: Int = 0,
+    // 【v223.3 / P1】参数未生效时置灰并写原因（不隐藏、不删除，只降存在感）。
+    disabled: Boolean = false,
+    disabledReason: String? = null,
     onWrite: (Float) -> Unit,
 ) {
     var drag by remember { mutableFloatStateOf(0f) }
@@ -565,32 +576,47 @@ private fun GlassSlider(
         animationSpec = if (reduceMotion) snap() else tween(200),
         label = "model-slider-value-$sub",
     )
+    val contentAlpha = if (disabled) 0.45f else 1f
     // 网页 `.sl` 是 8px 上下、label 14px、small 左距6px；此前模型
     // slider 使用 7/13/4，四行累计会明显比原型更紧。
     Column(Modifier.padding(vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, fontSize = 14.sp, color = GlassPalette.Ink)
+            Text(label, fontSize = 14.sp,
+                color = GlassPalette.Ink.copy(alpha = contentAlpha))
             Spacer(Modifier.width(6.dp))
-            Text(sub, fontSize = 11.sp, color = GlassPalette.Ink3)
+            Text(sub, fontSize = 11.sp,
+                color = GlassPalette.Ink3.copy(alpha = contentAlpha))
             Spacer(Modifier.weight(1f))
             Text(
                 (if (showPlus && value > 0) "+" else "") +
                     ("%." + dec + "f").format(value),
                 fontSize = 13.sp,
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                color = valueColor,
+                color = valueColor.copy(alpha = contentAlpha),
             )
+            if (disabled) {
+                Spacer(Modifier.width(6.dp))
+                Text("不生效", fontSize = 10.sp, color = GlassPalette.Ink3.copy(alpha = .75f))
+            }
         }
         Spacer(Modifier.height(2.dp))
-        // 原型 range: 高 30、轨道 4、thumb 22；Miuix 的默认轨道与拇指
-        // 规格不同，因此只替换视觉和手势层，仍把离散值写回同一真实参数入口。
-        HtmlRange(
-            value = value,
-            min = min,
-            max = max,
-            onDragState = { drag = if (it) 1f else 0f },
-            onWrite = { onWrite(snapToStep(it, min, max, step)) },
-        )
+        Box(Modifier.graphicsLayer { alpha = contentAlpha }) {
+            // 原型 range: 高 30、轨道 4、thumb 22；Miuix 的默认轨道与拇指
+            // 规格不同，因此只替换视觉和手势层，仍把离散值写回同一真实参数入口。
+            HtmlRange(
+                value = value,
+                min = min,
+                max = max,
+                onDragState = { drag = if (it) 1f else 0f },
+                onWrite = { if (!disabled) onWrite(snapToStep(it, min, max, step)) },
+            )
+        }
+        // 【v223.3 / P1】原因写在下行小字，不遮挡也不换行。
+        if (disabled && disabledReason != null) {
+            Text(disabledReason, fontSize = 11.sp,
+                color = GlassPalette.Ink3.copy(alpha = .85f),
+                modifier = Modifier.padding(top = 1.dp))
+        }
     }
 }
 
