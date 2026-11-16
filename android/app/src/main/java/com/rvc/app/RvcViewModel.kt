@@ -1124,9 +1124,16 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("  ctx_src=").append(o.optString("ctx_src", "?")).append('\n')
         sb.append("样本=").append(File(o.optString("wav", "")).name)
         sb.append("  ").append(o.optDouble("wav_sec", 0.0)).append("s")
-        sb.append("  块=").append(o.optInt("n_blocks_done", 0))
-        sb.append('/').append(o.optInt("n_blocks_requested", 0))
-        sb.append("  丢帧=").append(o.optInt("dropped", 0)).append('\n')
+        // 三个数分别是什么，必须写清：请求 / 实喂 / 真实走了完整推理。
+        // v224.2 的 "块=60/60" 是虚报：后 26 秒全是 pad 零，零块被静音门
+        // 直接 return，但计数器照加。
+        sb.append("  喂=").append(o.optInt("n_blocks_fed", o.optInt("n_blocks_done", 0)))
+        sb.append("  推理=").append(o.optInt("n_blocks_inferred", 0))
+        sb.append("  请求=").append(o.optInt("n_blocks_requested", 0)).append('\n')
+        val dropNote = o.optString("dropped_note", "")
+        sb.append("丢帧=").append(o.optInt("dropped", 0))
+        if (dropNote.isNotBlank()) sb.append("（").append(dropNote).append("）")
+        sb.append('\n')
         val st = o.optJSONObject("stats")
         fun row(name: String): String {
             val s = st?.optJSONObject(name) ?: return "$name=—"
@@ -1136,8 +1143,15 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("p50/p95/max ms:\n  ")
         sb.append(listOf("total", "hub", "f0", "gen", "sgen", "fromhar", "other")
             .joinToString("\n  ") { row(it) })
+        // 分段自洽：other 若为明显负值，说明有段重复计时（历史 bug 已修）
+        val otherP50 = st?.optJSONObject("other")?.optDouble("p50", 0.0) ?: 0.0
+        if (otherP50 < -5.0) {
+            sb.append("\n⚠ 分段计时不自洽（other=").append("%.0f".format(otherP50))
+                .append("ms < 0）：有段被重复计入，本轮数字仅供参考")
+        }
         sb.append("\nRTF(p50)=").append(o.optDouble("rtf_p50", 0.0))
         sb.append("  预算=").append(o.optDouble("budget_ms", 0.0)).append("ms")
+        sb.append("  步进=").append(o.optDouble("hop_ms", 0.0)).append("ms")
         sb.toString()
     }.getOrElse { json.take(1200) }
 

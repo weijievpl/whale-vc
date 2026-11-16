@@ -1634,7 +1634,14 @@ class OnnxRole:
         ramp = (0.5 * (1 - np.cos(np.pi * np.arange(16 * spf_out) /
                                   (16 * spf_out)))).astype(np.float32)
         gen = self.s_gen
-        self.t_gen += 0.0
+        # 【v224.3 / B1 修】这里原本是 `self.t_gen += 0.0`（空转）。
+        # 而 t_gen 的结算在循环之后用的是 `time.time() - t0`，那个 t0 是
+        # **f0 开始之前**取的时间戳（第 1561 行）——于是 t_gen 实际把
+        # 整段 f0 也算了进去，导致：
+        #   · gen 虚高一个 f0 的量（实测 104.0 里含 32.9）
+        #   · other = total-(hub+f0+gen) 恒为负（实测 -32.8 ≈ -f0）
+        # 现在显式取本段起点，gen 只含 [滑窗准备 + sgen + fromhar + OLA]。
+        _t_gen = time.time()
         # 【v0.3.4】分离计时：gen 段里其实混了两件事 ——
         #   ① sgen (ORT/CPU)  ② fromhar (QNN/HTP)
         # B 系列实测 fromhar 单独只有 19~22ms，但状态栏一直报 gen=122ms。
@@ -1766,7 +1773,7 @@ class OnnxRole:
                 w[-n_ov:] = ramp[::-1][:n_ov]
             acc[base:base + len(audio)] += audio * w
             accw[base:base + len(audio)] += w
-        self.t_gen += time.time() - t0
+        self.t_gen += time.time() - _t_gen
 
         audio = acc[:out_len] / np.maximum(accw[:out_len], 1e-6)
         if real < BLK16:
@@ -2302,32 +2309,49 @@ def offline_run(wav_path, n_blocks=60, model_dir=None, native_lib_dir=None,
                              for k, v in cs.items()}
 
         # ---- 4) 逐块喂：每块 0.64s @48k = 30720 样本 ----
+        # 【v224.3 修三处会骗人的记账】
+        #  ① 原来 pad 到 n_blocks：14.09s 的样本 + 60 次喂 = 38.4s，后 26s
+        #     全是零。零块在 SILENCE_RMS 门直接 return，不写 blk_rows，
+        #     但 done 仍累加 → 报"块=60/60"虚高。现在只喂真实音频。
+        #  ② 每次喂 0.64s 而 HOP_IN=0.54s → 每喂一次积压 +0.1s，
+        #     11 次后越过 MAX_ACC=3 就整块丢弃 → dropped=86400。
+        #     这是**喂法造成的**，不是引擎缺陷（实时路径 20ms 粒度实测 0 丢帧）。
+        #     现在按 HOP 步进喂，让"喂入速率 == 消费速率"。
+        #  ③ 报告里区分「请求块数 / 实喂块数 / 真实推理块数」。
         BLK48 = 30720
+        HOP48 = int(round(HOP_IN / float(SRC_SR) * 48000.0))   # 8640@16k → 25920@48k
         n = max(1, int(n_blocks))
         res['n_blocks_requested'] = n
-        # Chaquopy 边界：真实 App 是一块一块传 ByteArray 的。
-        # 这里刻意也按块传，让 Chaquopy 开销进入测量（否则会低估）。
-        done = 0
+        # 真实可喂块数：从 0 起按 HOP 步进，末块要能放下 BLK48
+        max_feed = 0 if len(a) < BLK48 else 1 + (len(a) - BLK48) // HOP48
+        n_feed = min(n, max_feed)
+        res['n_blocks_feedable'] = max_feed
+        res['n_blocks_fed'] = n_feed
+        drop0 = int(_DROPPED)
         t_push_total = 0.0
-        for i in range(n):
-            pos = i * BLK48
-            if pos + BLK48 > len(a):
-                a = np.concatenate([a, np.zeros(pos + BLK48 - len(a), np.float32)])
+        for i in range(n_feed):
+            pos = i * HOP48
             seg = np.ascontiguousarray(a[pos:pos + BLK48], np.float32)
+            if len(seg) < BLK48:
+                break
             t0 = _time.time()
             out = push(seg.tobytes())
             t_push_total += _time.time() - t0
-            done += 1
             res.setdefault('out_bytes_total', 0)
             res['out_bytes_total'] += len(out) if out else 0
-        res['n_blocks_done'] = done
+        res['n_blocks_done'] = n_feed
         res['push_wall_s'] = round(t_push_total, 3)
 
         # ---- 5) 统计 ----
         rows = getattr(r, 'blk_rows', None) or []
-        res['blocks'] = rows[-n:] if len(rows) > n else rows
-        res['dropped'] = int(_DROPPED)
+        # 只取本次离线跑产生的行（create() 已重置 blk_rows，这里再兜底截尾）
+        res['blocks'] = rows[-n_feed:] if len(rows) > n_feed else rows
+        res['n_blocks_inferred'] = len(res['blocks'])
+        res['dropped'] = int(_DROPPED) - drop0
+        res['dropped_note'] = ('本次离线喂法丢帧；实时路径按 20ms 粒度喂入时实测 0 丢帧'
+                               if res['dropped'] > 0 else '无丢帧')
         res['budget_ms'] = round(BLOCK_SEC * 1000.0, 1)
+        res['hop_ms'] = round(HOP_IN / float(SRC_SR) * 1000.0, 1)
 
         def _stat(vals):
             if not vals:
@@ -2354,13 +2378,17 @@ def offline_run(wav_path, n_blocks=60, model_dir=None, native_lib_dir=None,
             tot = res['stats']['total']
             if tot and tot['p50'] > 0:
                 res['rtf_p50'] = round(tot['p50'] / (BLOCK_SEC * 1000.0), 3)
-            # "其它" = 合计 - 五个分级之和。这是 Python/Chaquopy/前后处理的
-            # 合并开销，也是本轮 B2 想要的那个数。
+            # "其它" = 合计 - 三个主段之和。这是 Python/numpy 前后处理与 OLA
+            # 的合并开销。负值说明某段重复计入了别人的时间（v224.3 前 t_gen
+            # 把 f0 也算了进去，导致此处恒为 -f0），已修，正常应 ≥ -5ms。
             others = []
             for b in res['blocks']:
                 parts = (b[2] or 0) + (b[3] or 0) + (b[4] or 0)
                 others.append(b[1] - parts)
             res['stats']['other'] = _stat(others)
+            # 分级自洽校验：三段之和不得显著超过合计（否则说明重复计时）
+            _ot = res['stats']['other']
+            res['stage_sum_ok'] = bool(_ot and _ot['p50'] > -5.0)
 
         res['ok'] = True
     except Exception as e:
