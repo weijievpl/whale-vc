@@ -31,8 +31,8 @@ android {
         applicationId = "com.rvc.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 222
-        versionName = "0.4.181a"
+        versionCode = 224
+        versionName = "0.4.182a"
         buildConfigField("String", "GIT_BUILD_METADATA", "\"$gitBuildMetadata\"")
 
         ndk {

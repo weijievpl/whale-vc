@@ -1,6 +1,7 @@
 package com.rvc.app
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -72,6 +73,52 @@ fun DebugScreen(
                 .fillMaxSize()
                 .padding(contentPadding),
         ) {
+            // ---- 【v224.2】一键自检：一个按钮跑完全部并打包 ----
+            // 存在的理由：此前要拿全数据得分别点「检查 / 部署 / 离线跑 60 块 /
+            // 音频路径 / 设备检测 / 导出诊断」六个入口，少点一个就少一块证据。
+            item(key = "onepass-title") { SmallTitle(text = "一键自检（推荐）") }
+
+            item(key = "onepass-desc") {
+                Card(
+                    modifier = Modifier
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 8.dp),
+                ) {
+                    Text(
+                        text = "跑完 7 步（共享件→离线 60 块→设备→引擎→音频路径→" +
+                            "诊断→环境），打完 zip 后自动拉起分享。\n" +
+                            "不需要说话、不需要前台、不需要注入。约 30~120 s。",
+                        modifier = Modifier.padding(16.dp),
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+
+            item(key = "onepass-run") {
+                val busy by vm.onePassBusy.collectAsStateWithLifecycle()
+                val st by vm.onePassStatus.collectAsStateWithLifecycle()
+                Column {
+                    ActionButton(
+                        if (busy) "运行中…" else "一键自检 + 打包 zip",
+                        { if (!busy) vm.runOnePass() },
+                        Modifier.fillMaxWidth(),
+                    )
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp)
+                            .padding(bottom = 8.dp),
+                    ) {
+                        Text(
+                            text = st,
+                            modifier = Modifier.padding(16.dp),
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            fontSize = 11.sp,
+                        )
+                    }
+                }
+            }
+
             // ---- 参数提示 ----
             item(key = "param-hint") {
                 Card(

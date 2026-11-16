@@ -70,9 +70,22 @@ object RvcDiagnostics {
                 zos.closeEntry()
             }
         }
+        shareZip(context, zip)
+    }.getOrDefault(false)
+
+    /**
+     * 【v224.2 / 一键自检】把任意 zip 用系统分享发出去。
+     *
+     * 抽出来是因为「导出诊断」只能发固定的三件套，而一键自检要把
+     * 8 个文件（离线跑 / 设备 / 引擎 / 音频路径 / 环境快照）一起发。
+     * 文件必须落在 cacheDir/diagnostics/ 下 —— 那是 FileProvider 唯一的授权路径
+     * （见 res/xml/diagnostic_paths.xml），放别处会抛 IllegalArgumentException。
+     */
+    fun shareZip(context: Context, zip: File): Boolean = runCatching {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", zip)
         context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-            type = "application/zip"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            type = "application/zip"; putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }, "导出 RVC 诊断").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true
     }.getOrDefault(false)

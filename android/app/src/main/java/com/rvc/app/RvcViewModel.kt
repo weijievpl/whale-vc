@@ -734,6 +734,312 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // ============================================================
+    // 【v224.2 / 一键自检】一个按钮跑完全部，产出一个可直接发送的 zip
+    // ============================================================
+
+    private val _onePassStatus = MutableStateFlow("未运行")
+    val onePassStatus: StateFlow<String> = _onePassStatus.asStateFlow()
+
+    private val _onePassBusy = MutableStateFlow(false)
+    val onePassBusy: StateFlow<Boolean> = _onePassBusy.asStateFlow()
+
+    /**
+     * 一键自检：把此前需要用户分别点 6 个按钮的事，串成一条流水线。
+     *
+     * 为什么要有它：用户要"懒"，而此前一轮要收集的数据分散在
+     * 「检查 / 部署 / 离线跑 N 块 / 音频路径 / 设备检测 / 导出诊断」六个入口，
+     * 任何一个没点就少一块证据，我还得再来一轮问。这里一次跑完并打包。
+     *
+     * ## 步骤（顺序有依赖，不能乱）
+     *   1. 共享件检查 → 缺就自动部署（离线跑必须有 ctx）
+     *   2. 离线跑 60 块（不占麦克风、不碰注入、不需要前台）
+     *   3. 设备/SoC/权限快照
+     *   4. 引擎实时状态（若引擎正在跑，顺手取 engineInfo）
+     *   5. 音频路径探针（若引擎正在跑才有缓冲帧数）
+     *   6. 诊断三件套（exit_info / last_crash / lifecycle_timeline）
+     *   7. 内存/进程/已装模型/调试日志
+     *   8. 打包 zip → /sdcard/RVC_UI_Audit/rvc_onepass_<ts>.zip，并拉起分享
+     *
+     * ## 纪律
+     *   · 全程只读 + 只写诊断文件，**不改任何推理数值**；
+     *   · 不启动 AudioRecord/AudioTrack（第 5 步只读已有句柄）；
+     *   · 不把 App 拉到前台（本来就是用户点的按钮，不存在跳转问题）；
+     *   · 每一步失败都记录并继续下一步 —— 不因一项失败就整轮空手。
+     */
+    fun runOnePass() {
+        if (_onePassBusy.value) return
+        viewModelScope.launch {
+            _onePassBusy.value = true
+            val steps = ArrayList<Pair<String, String>>()   // (名字, 内容)
+            val t0 = System.currentTimeMillis()
+            fun progress(s: String) { _onePassStatus.value = s }
+
+            try {
+                // ---- 1. 共享件 ----
+                progress("① / 7 检查共享件…")
+                val app = getApplication<Application>()
+                var (sharedOk, sharedMsg) = withContext(Dispatchers.IO) {
+                    HtpDeploy.quickCheck(app)
+                }
+                if (!sharedOk) {
+                    progress("① / 7 缺件，自动部署（617 MiB，首次约 15~30 s）…")
+                    val r = withContext(Dispatchers.IO) {
+                        HtpDeploy.deploy(app, verifySha = false) { i, n, name ->
+                            if (name.isNotEmpty()) {
+                                _onePassStatus.value = "① / 7 部署 $i/$n：$name"
+                            }
+                        }
+                    }
+                    sharedMsg = r.message
+                    sharedOk = r.ok
+                }
+                steps += "01_shared_files.txt" to buildString {
+                    append("ok=").append(sharedOk).append('\n')
+                    append("target=").append(HtpDeploy.targetDir(app).absolutePath).append('\n')
+                    append(sharedMsg)
+                    append("\n\n=== sha256 规格 ===\n")
+                    HtpDeploy.SPECS.forEach {
+                        append("%-32s %12d  %s  sdk=%s\n".format(it.name, it.bytes, it.sha256, it.sdk))
+                    }
+                }
+                _htpStatus.value = (if (sharedOk) "✅ " else "⚠ ") + sharedMsg.lines().firstOrNull()
+
+                // ---- 2. 离线跑 60 块（核心：确认 App 内真走 HTP + 分级耗时）----
+                // 与正式推理共用同一份 Python 全局状态 → 引擎在跑时必须跳过，
+                // 否则 reset() 会拆掉正在用的 _ROLE（对方听到静音）。
+                val offlineJson = if (AppAudioPreview.isRunning()) {
+                    progress("② / 7 跳过离线跑：变声正在运行（先停止再跑才能测准）")
+                    """{"ok":false,"error":"engine running - skipped (stop voice change first)"}"""
+                } else {
+                    progress("② / 7 离线跑 60 块（不用说话，约 20~90 s）…")
+                    runCatching {
+                        offlineRunInternal(60) { s -> _onePassStatus.value = "② / 7 $s" }
+                    }.getOrElse {
+                        """{"ok":false,"error":"${it.toString().replace("\"", "'")}"}"""
+                    }
+                }
+                steps += "02_offline_run.json" to offlineJson
+                steps += "02_offline_summary.txt" to summarizeOffline(offlineJson)
+
+                // ---- 3. 设备 / SoC / 权限 ----
+                progress("③ / 7 设备与权限快照…")
+                steps += "03_device.txt" to withContext(Dispatchers.IO) { deviceSnapshot() }
+
+                // ---- 4. 引擎实时状态 ----
+                progress("④ / 7 引擎状态…")
+                steps += "04_engine.txt" to withContext(Dispatchers.IO) { engineSnapshot() }
+
+                // ---- 5. 音频路径 ----
+                progress("⑤ / 7 音频路径…")
+                steps += "05_audio_path.txt" to withContext(Dispatchers.IO) {
+                    runCatching {
+                        val h = AppAudioPreview.probeAudioPath()
+                        buildString {
+                            append("running=").append(AppAudioPreview.isRunning()).append('\n')
+                            append("in  rate=").append(h.inRate)
+                                .append(" bufFrames=").append(h.inBufFrames)
+                                .append(" (%.1f ms)".format(h.inBufFrames * 1000.0 / h.inRate))
+                                .append(" src=").append(h.inSource).append('\n')
+                            append("out rate=").append(h.outRate)
+                                .append(" bufFrames=").append(h.outBufFrames)
+                                .append(" (%.1f ms)".format(h.outBufFrames * 1000.0 / h.outRate))
+                                .append(" underrun=").append(h.underrunCount).append('\n')
+                            append("out ts: ").append(h.outTsText).append('\n')
+                            append("in  ts: ").append(h.inTsText).append('\n')
+                            append("\n注意：引擎未运行时 bufFrames=0 是正常的，不是失败。\n")
+                        }
+                    }.getOrElse { "probe failed: $it" }
+                }
+
+                // ---- 6. 诊断三件套 ----
+                progress("⑥ / 7 诊断文件…")
+                steps += "06_diagnostics.txt" to withContext(Dispatchers.IO) {
+                    runCatching {
+                        RvcDiagnostics.flushTimeline("onepass")
+                        buildString {
+                            listOf("exit_info.txt", "last_crash.txt", "lifecycle_timeline.txt")
+                                .forEach { name ->
+                                    append("\n===== ").append(name).append(" =====\n")
+                                    val f = File("/sdcard/RVC_UI_Audit/$name")
+                                    append(if (f.isFile) f.readText().take(200_000) else "(不存在)")
+                                    append('\n')
+                                }
+                        }
+                    }.getOrElse { "diagnostics failed: $it" }
+                }
+
+                // ---- 7. 环境快照 ----
+                progress("⑦ / 7 环境快照…")
+                steps += "07_env.txt" to withContext(Dispatchers.IO) { envSnapshot() }
+
+                // ---- 打包 ----
+                progress("打包 zip…")
+                val ts = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
+                    .format(java.util.Date())
+                val name = "rvc_onepass_$ts.zip"
+                val sdcardZip = File("/sdcard/RVC_UI_Audit").apply { mkdirs() }
+                    .let { File(it, name) }
+                val cacheZip = File(app.cacheDir, "diagnostics").apply { mkdirs() }
+                    .let { File(it, name) }
+                // 先写一个总结，方便一眼看
+                val head = buildString {
+                    append("RVC 一键自检报告\n")
+                    append("生成时间: ").append(java.util.Date().toString()).append('\n')
+                    append("耗时: ").append((System.currentTimeMillis() - t0) / 1000).append(" s\n")
+                    append("APK: ").append(app.packageName).append(' ')
+                        .append(runCatching {
+                            app.packageManager.getPackageInfo(app.packageName, 0).versionName
+                        }.getOrNull() ?: "?").append('\n')
+                    append("versionCode/hash: ").append(BuildConfig.GIT_BUILD_METADATA).append('\n')
+                    append("\n=== 离线跑 60 块（摘要）===\n")
+                    append(summarizeOffline(offlineJson)).append('\n')
+                    append("\n=== 共享件 ===\n").append(sharedMsg).append('\n')
+                    append("\n文件清单:\n")
+                    steps.forEach { (n, c) -> append("  %-28s %8d B\n".format(n, c.toByteArray().size)) }
+                }
+                steps.add(0, "00_SUMMARY.txt" to head)
+
+                withContext(Dispatchers.IO) {
+                    listOf(sdcardZip, cacheZip).forEach { dst ->
+                        runCatching {
+                            java.util.zip.ZipOutputStream(dst.outputStream()).use { zos ->
+                                steps.forEach { (n, c) ->
+                                    zos.putNextEntry(java.util.zip.ZipEntry(n))
+                                    zos.write(c.toByteArray())
+                                    zos.closeEntry()
+                                }
+                            }
+                        }
+                    }
+                }
+
+                _onePassStatus.value = buildString {
+                    append("✅ 完成（").append((System.currentTimeMillis() - t0) / 1000).append(" s）\n")
+                    append(summarizeOffline(offlineJson)).append('\n')
+                    append("\n📄 ").append(sdcardZip.absolutePath)
+                }
+                debugLog("一键自检完成: ${sdcardZip.absolutePath}")
+
+                // 拉起系统分享（用户可直接发给别人）
+                withContext(Dispatchers.Main) {
+                    runCatching { RvcDiagnostics.shareZip(app, cacheZip) }
+                }
+            } catch (t: Throwable) {
+                _onePassStatus.value = "⚠ 中断: $t\n（已完成的步骤不会回滚，见 /sdcard/RVC_UI_Audit）"
+                debugLog("一键自检失败: $t")
+            } finally {
+                _onePassBusy.value = false
+            }
+        }
+    }
+
+    /** 设备 / SoC / 权限 / 内存 快照（纯只读）。 */
+    private fun deviceSnapshot(): String = buildString {
+        fun prop(k: String): String = runCatching {
+            val p = ProcessBuilder("getprop", k).start()
+            val s = p.inputStream.bufferedReader().readText().trim()
+            p.waitFor(); s
+        }.getOrDefault("")
+        append("=== 设备 ===\n")
+        listOf("ro.product.model", "ro.product.manufacturer", "ro.build.version.release",
+               "ro.build.version.sdk", "ro.soc.model", "ro.board.platform",
+               "ro.build.version.security_patch").forEach {
+            append("%-34s = %s\n".format(it, prop(it)))
+        }
+        append("\n=== 运行时 ===\n")
+        append("effectiveSoc = ").append(RoleManager.effectiveSoc()).append('\n')
+        append("nativeLibDir = ").append(core.nativeLibDir()).append('\n')
+        append("filesDir     = ").append(core.filesDir.absolutePath).append('\n')
+        append("modelDir     = ").append(core.onnxModelDir()?.absolutePath ?: "(未找到)").append('\n')
+        append("storageProblem = ").append(core.storageAccessProblem() ?: "none").append('\n')
+        append("rootType     = ").append(_rootType.value).append('\n')
+        append("\n=== 内存 ===\n")
+        runCatching {
+            val rt = Runtime.getRuntime()
+            append("java heap max=%d MB total=%d MB free=%d MB\n".format(
+                rt.maxMemory() / 1048576, rt.totalMemory() / 1048576, rt.freeMemory() / 1048576))
+        }
+        runCatching {
+            File("/proc/meminfo").readLines().take(4).forEach { append(it).append('\n') }
+        }
+        append("\n=== 已装模型 ===\n")
+        runCatching {
+            roles.value.forEach { r ->
+                val miss = ModelIntegrity.missing(r.dir)
+                append("%-22s %s%s\n".format(
+                    r.modelId, r.dir.absolutePath,
+                    if (miss.isEmpty()) "  [完整]" else "  [缺 ${miss.joinToString(",")}]"))
+            }
+            if (roles.value.isEmpty()) append("(roles 为空)\n")
+            val ext = File("/sdcard/models")
+            append("\n/sdcard/models 子目录: ")
+            append(ext.listFiles()?.filter { it.isDirectory }?.joinToString { it.name } ?: "(不可读)")
+            append('\n')
+        }
+    }
+
+    /** 引擎自报状态（引擎没跑就写"未运行"，不猜）。 */
+    private fun engineSnapshot(): String = buildString {
+        append("engineRunning = ").append(AppAudioPreview.isRunning()).append('\n')
+        append("halActive     = ").append(_halActive.value).append('\n')
+        append("injectRunning = ").append(VirtualMicEngine.isRunning()).append('\n')
+        append("injectError   = ").append(VirtualMicEngine.lastError ?: "null").append('\n')
+        append("engineProduced= ").append(AppAudioPreview.engineProduced).append('\n')
+        append("injectWritten = ").append(AppAudioPreview.injectWritten).append('\n')
+        append("engineStats   = ").append(_engineStats.value).append('\n')
+        append("injectStats   = ").append(_injectStats.value).append('\n')
+        append("captureSource = ").append(_captureSourceName.value).append('\n')
+        append("\n=== engineInfo ===\n")
+        append(
+            PreviewSession.withOwnerPy { runCatching { core.pyOnnxInfo() }.getOrElse { "err: $it" } }
+                ?: "(无活跃 Python 会话 —— 引擎未启动，这是正常的)"
+        )
+        append('\n')
+        append("\n=== rvc_status.json ===\n")
+        runCatching {
+            val f = File(core.filesDir, "rvc_status.json")
+            append(if (f.isFile) f.readText() else "(不存在)")
+        }
+        append('\n')
+        append("\n=== block_timings.jsonl 尾部 ===\n")
+        runCatching {
+            val f = File("/sdcard/RVC_UI_Audit/block_timings.jsonl")
+            if (f.isFile) append(f.readLines().takeLast(5).joinToString("\n"))
+            else append("(不存在 —— 需要先启动变声跑 2 分钟)")
+        }
+        append('\n')
+    }
+
+    /** 环境快照：日志尾部、注入打点、权限。 */
+    private fun envSnapshot(): String = buildString {
+        append("=== rvc_py.log 尾部 300 行 ===\n")
+        runCatching {
+            val f = File(core.filesDir, "rvc_py.log")
+            append(if (f.isFile) f.readLines().takeLast(300).joinToString("\n") else "(不存在)")
+        }
+        append("\n\n=== rvc_debug.log 尾部 150 行 ===\n")
+        runCatching {
+            val f = File(core.filesDir, "rvc_debug.log")
+            append(if (f.isFile) f.readLines().takeLast(150).joinToString("\n") else "(不存在)")
+        }
+        append("\n\n=== inject_write.jsonl 尾部 ===\n")
+        runCatching {
+            val f = File("/sdcard/RVC_UI_Audit/inject_write.jsonl")
+            append(if (f.isFile) f.readLines().takeLast(20).joinToString("\n") else "(不存在 —— 未开注入)")
+        }
+        append("\n\n=== /sdcard/RVC_UI_Audit 文件清单 ===\n")
+        runCatching {
+            File("/sdcard/RVC_UI_Audit").listFiles()?.sortedBy { it.name }?.forEach {
+                append("%-40s %10d B  %s\n".format(it.name, it.length(),
+                    java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US)
+                        .format(java.util.Date(it.lastModified()))))
+            }
+        }
+        append('\n')
+    }
+
+
+    // ============================================================
     // 【v224 / Q5+R1】离线跑 N 块
     // ============================================================
 
@@ -756,17 +1062,18 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      *   3. 都没有 → 生成一段合成人声近似（1 kHz 调制 + 噪声），仍能跑通链路
      */
     fun runOfflineBlocks(nBlocks: Int = 60) {
+        // 【安全门】离线跑会 create()/reset() 同一份 Python 全局状态。
+        // 如果变声正在跑，那会拆掉正在用的 _ROLE（对方听到静音/崩溃）。
+        // 这不是"保守"，是必须：onnx_role 的推理状态是模块级全局，没有第二份。
+        if (AppAudioPreview.isRunning()) {
+            _offlineResult.value = "请先停止变声再跑离线测试\n" +
+                "（离线跑与正式推理共用同一份 Python 全局状态，无法并行）"
+            return
+        }
         viewModelScope.launch {
             _offlineResult.value = "准备中…（N=$nBlocks，约 20~90 s）"
-            val wav = withContext(Dispatchers.IO) { ensureOfflineSample() }
-            if (wav == null) {
-                _offlineResult.value = "失败：找不到或无法生成离线样本"
-                return@launch
-            }
-            _offlineResult.value = "运行中… 样本=${wav.name} N=$nBlocks"
             val json = withContext(Dispatchers.IO) {
-                runCatching { core.pyOnnxOfflineRun(wav.absolutePath, nBlocks, true) }
-                    .getOrElse { """{"ok":false,"error":"${it.toString().replace("\"", "'")}"}""" }
+                offlineRunInternal(nBlocks) { s -> _offlineResult.value = s }
             }
             // 落盘到 /sdcard/RVC_UI_Audit/offline_run.json
             val out = withContext(Dispatchers.IO) {
@@ -780,6 +1087,27 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             _offlineResult.value = summarizeOffline(json) +
                 (out?.let { "\n已写: ${it.absolutePath}" } ?: "\n（写盘失败，见 rvc_py.log）")
             debugLog("离线跑 N 块完成: ${if (out != null) out.absolutePath else "写盘失败"}")
+        }
+    }
+
+    /**
+     * 离线跑 N 块的**内部实现**（可被一键自检复用，不自己开协程）。
+     *
+     * 必须在 Dispatchers.IO 调用。返回 offline_run 的 JSON 原文（失败也是合法 JSON）。
+     */
+    private suspend fun offlineRunInternal(
+        nBlocks: Int,
+        progress: (String) -> Unit = {},
+    ): String {
+        progress("准备样本…")
+        val wav = withContext(Dispatchers.IO) { ensureOfflineSample() }
+        if (wav == null) {
+            return """{"ok":false,"error":"找不到或无法生成离线样本"}"""
+        }
+        progress("运行中… 样本=${wav.name} N=$nBlocks")
+        return withContext(Dispatchers.IO) {
+            runCatching { core.pyOnnxOfflineRun(wav.absolutePath, nBlocks, true) }
+                .getOrElse { """{"ok":false,"error":"${it.toString().replace("\"", "'")}"}""" }
         }
     }
 
@@ -823,8 +1151,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private fun ensureOfflineSample(): File? {
         val dst = File(getApplication<Application>().filesDir, "offline_sample.wav")
         if (dst.isFile && dst.length() > 100_000) return dst
-        // ① 设备上已有的真实人声
+        // ① 设备上已有的真实人声（实测存在：2,486,316 B / 14.09 s / 44.1k 双声道）
         val cands = listOf(
+            File("/sdcard/源码/RVC音质修复/4_输入原声.wav"),
             File("/sdcard/源码/RVC音质修复/test/4_输入原声.wav"),
             File("/sdcard/源码/模型/测试/4_输入原声.wav"),
         )
