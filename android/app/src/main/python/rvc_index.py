@@ -23,23 +23,53 @@ def _load(base, name, dtype=np.float32, shape=None):
 
 
 def load_index(base):
-    """加载 periphery 下的 IVF 索引件；缺任一返回 None。"""
+    """加载 periphery 下的 IVF 索引件；缺任一返回 None。
+
+    【v223.3 / P2】文件名兼容：`model-builder/build_index.py` 产出的是
+    `naiqiawang_idx.bin` + `ivf_*.bin` 一套，而 App 读的是 `nq_*.bin` 一套。
+    两套内容同源（都是 768 维 faiss IVF 展开）但名字不同，历史上导致
+    「脚本跑完了、App 还是说索引没加载」。这里按顺序找两套，先 nq_ 后 ivf_，
+    任何一个存在就用，不再依赖人工改名。
+    """
     if "ok" in _CACHE:
         return _CACHE if _CACHE["ok"] else None
+
+    # (逻辑名, [候选文件名...], dtype, shape)
+    spec = [
+        ("idx", ["nq_idx.bin", "naiqiawang_idx.bin"], np.float32, (-1, 768)),
+        ("cent", ["nq_cent768.bin", "ivf_cent768.bin"], np.float32, (-1, 768)),
+        ("members", ["nq_members.bin", "ivf_members.bin"], np.int32, None),
+        ("offsets", ["nq_offsets.bin", "ivf_offsets.bin"], np.int32, None),
+        ("cent2", ["nq_cent2.bin", "ivf_cent2.bin"], np.float32, None),
+        # idx2 没有 ivf_ 对应件；缺失时由 idx 现场算（见下）
+        ("idx2", ["nq_idx2.bin"], np.float32, None),
+    ]
+    got = {}
     try:
-        idx = _load(base, "nq_idx.bin", np.float32, (-1, 768))
-        cent = _load(base, "nq_cent768.bin", np.float32, (-1, 768))
-        members = _load(base, "nq_members.bin", np.int32)
-        offsets = _load(base, "nq_offsets.bin", np.int32)
-        cent2 = _load(base, "nq_cent2.bin", np.float32)
-        idx2 = _load(base, "nq_idx2.bin", np.float32)
+        for key, names, dt, sh in spec:
+            got[key] = None
+            for n in names:
+                v = _load(base, n, dt, sh)
+                if v is not None:
+                    got[key] = v
+                    break
     except Exception:
-        idx = cent = members = offsets = cent2 = idx2 = None
-    if any(x is None for x in (idx, cent, members, offsets, cent2, idx2)):
+        got = {k: None for k in got}
+
+    idx = got.get("idx")
+    if idx is None or got.get("cent") is None or got.get("members") is None \
+            or got.get("offsets") is None or got.get("cent2") is None:
         _CACHE["ok"] = False
         return None
-    _CACHE.update(ok=True, idx=idx, cent=cent, members=members,
-                  offsets=offsets, cent2=cent2, idx2=idx2)
+
+    idx2 = got.get("idx2")
+    if idx2 is None:
+        # 没有独立 idx2 分片时用 idx 的平方和补齐（与 build_index 的定义一致，
+        # 实测 max|diff| = 0.0）。这样 ivf_* 一套也能直接跑。
+        idx2 = np.sum(idx * idx, axis=1).astype(np.float32)
+
+    _CACHE.update(ok=True, idx=idx, cent=got["cent"], members=got["members"],
+                  offsets=got["offsets"], cent2=got["cent2"], idx2=idx2)
     return _CACHE
 
 
