@@ -1596,6 +1596,25 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     withContext(Dispatchers.IO) { f.writeText(statusJson) }
                 }
 
+                // 【v223.3 / M1】逐块耗时落盘（仅 Debug）。只读诊断，不影响推理。
+                // 写到 /sdcard/RVC_UI_Audit/block_timings.jsonl，一行一次快照，
+                // 用户跑 2 分钟后可直接算 p50/p95 与劣化曲线。
+                if (com.rvc.app.BuildConfig.DEBUG) {
+                    val tj = withContext(Dispatchers.IO) {
+                        PreviewSession.withOwnerPy { core.pyOnnxBlockTimingsJson() }
+                    }
+                    if (tj != null && tj != "[]") {
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                val dir = java.io.File("/sdcard/RVC_UI_Audit")
+                                dir.mkdirs()
+                                java.io.File(dir, "block_timings.jsonl")
+                                    .appendText("{\"ts\":$t,\"blk\":$tj}\n")
+                            }
+                        }
+                    }
+                }
+
                 lastInj = AppAudioPreview.injectWritten
                 lastEng = engNow
                 lastT = t

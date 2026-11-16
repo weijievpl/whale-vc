@@ -2071,6 +2071,19 @@ def block_timings():
     return list(getattr(r, 'blk_ms', []))
 
 
+def block_timings_json():
+    """【v223.3 / M1】同 block_timings，但直接返回 JSON 字符串。
+
+    Chaquopy 侧把 Python list[tuple] 转 Kotlin 需要逐元素反射，
+    容易在类型上出错；这里在 Python 里拼好，Kotlin 只负责写文件。
+    """
+    import json as _json
+    try:
+        return _json.dumps(block_timings(), ensure_ascii=False)
+    except Exception:
+        return "[]"
+
+
 def _push_impl(audio_48k):
     """48k fp32 块 → 40k fp32（按 0.64s 分块 + 交叉淡化，不足则缓存返回空）。
 

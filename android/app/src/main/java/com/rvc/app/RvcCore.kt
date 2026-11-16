@@ -240,6 +240,22 @@ class RvcCore(applicationContext: Context) {
         return pyOnnx().callAttr("info").toString()
     }
 
+    /**
+     * 【v223.3 / M1】逐块耗时的 JSON 字符串（`[[块号, ms], ...]`），仅 Debug 调用。
+     *
+     * 只读：不参与任何数值计算。由 ViewModel 落盘到
+     * `/sdcard/RVC_UI_Audit/block_timings.jsonl`，用户跑 2 分钟后可直接读
+     * p50/p95 与劣化曲线。
+     */
+    fun pyOnnxBlockTimingsJson(): String {
+        ensurePy()
+        return try {
+            pyOnnx().callAttr("block_timings_json").toString()
+        } catch (t: Throwable) {
+            "[]"
+        }
+    }
+
     // App 内预览不包含 root、HAL、Magisk、重启或系统分区操作。
 
     /** RNNoise 轻降噪开关（prefs），默认关。 */
