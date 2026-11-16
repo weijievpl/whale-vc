@@ -1531,3 +1531,28 @@ fromhar 输出与 CPU 参考 cos 0.9997088。
 - 音色指纹余弦 **0.999821**
 - fromhar **两次独立运行逐字节相同**；而 `hutao.onnx` CPU 路径同一输入连续 5 次 waveform cos 仅 0.11~0.27
 - A/B 试听：`/sdcard/RVC_UI_Audit/backend_audit/audio_ab/`
+
+---
+
+## 第四份附录：第三轮（v224）—— 把 HTP 接进 App
+
+**`docs/BACKEND_AUDIT_ROUND3.md`**
+
+本轮六件事：
+
+1. **A1** 部署 617.4 MiB 共享件：`HtpDeploy` 增量复制 + sha256，不静默回退。
+2. **A2 关键结论**：**四个 ctx 在 2.47 运行库下全部加载成功（rc=0）**，
+   包括两个 2.40 编译的（contentvec_20480 / fromhar）。
+   **不需要在 PC 上重新生成任何东西**，A5 不适用。
+3. **B3 更正上一轮错误**：`fromhar` 是 **194.4 ms，不是 330 μs**。
+   330 来自 `Accelerator (execute) time`，该字段在 detailed 级别下 `unit=1`
+   （非时间）。已给出完整字节布局 + 墙钟交叉验证（178~194 ms）。
+4. **B2 更正 RTF**：上一轮 306.8 ms / RTF 0.479 拿 hubert（不被调用）冒充了
+   ContentVec。真实路径是 `cv 73.3 + rmvpe 82.8 + sgen 6.9 + fromhar 194.4
+   = 357.4 ms`，**RTF 0.558**。
+5. **D2 更正代码注释**：`onnx_role.py` 里"0.64s→0.043 / 1.28s→0.186"是错的。
+   用真正的 ContentVec 实测（n=651）为 **0.6744**。旧数字已删除。
+6. **D1 关键认知**：块长与上下文长度是两件事。块长决定延迟（可变）；
+   上下文长度由 **ctx 的固定输入尺寸**决定（编译期常量，不可运行时调）。
+
+仍等用户：App 内 `mode=HTP` 验证、逐块耗时、端到端延迟、注入覆盖、闪退取证。
