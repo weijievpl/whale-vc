@@ -2313,43 +2313,60 @@ def offline_run(wav_path, n_blocks=60, model_dir=None, native_lib_dir=None,
         #  ① 原来 pad 到 n_blocks：14.09s 的样本 + 60 次喂 = 38.4s，后 26s
         #     全是零。零块在 SILENCE_RMS 门直接 return，不写 blk_rows，
         #     但 done 仍累加 → 报"块=60/60"虚高。现在只喂真实音频。
-        #  ② 每次喂 0.64s 而 HOP_IN=0.54s → 每喂一次积压 +0.1s，
-        #     11 次后越过 MAX_ACC=3 就整块丢弃 → dropped=86400。
-        #     这是**喂法造成的**，不是引擎缺陷（实时路径 20ms 粒度实测 0 丢帧）。
-        #     现在按 HOP 步进喂，让"喂入速率 == 消费速率"。
-        #  ③ 报告里区分「请求块数 / 实喂块数 / 真实推理块数」。
+        #  ② 上一版改成"按 HOP 步进、每次仍送一整块 0.64s"，但送进去的是
+        #     10240@16k 而消费只推进 8640 → 每 push 净积压 1600，3 次后越限，
+        #     仍会丢（实测 dropped=34560 = 4×8640，与模拟逐位吻合）。
+        #     **根因是粒度，不是步进**：真实路径每次只送 20ms（960@48k），
+        #     积压峰值仅 10240，实测 0 丢帧。现在离线也按 20ms 喂。
+        #  ③ 报告里区分「请求 / 可喂 / 实喂 / 真实推理」四个数。
         BLK48 = 30720
         HOP48 = int(round(HOP_IN / float(SRC_SR) * 48000.0))   # 8640@16k → 25920@48k
         n = max(1, int(n_blocks))
         res['n_blocks_requested'] = n
-        # 真实可喂块数：从 0 起按 HOP 步进，末块要能放下 BLK48
         max_feed = 0 if len(a) < BLK48 else 1 + (len(a) - BLK48) // HOP48
-        n_feed = min(n, max_feed)
         res['n_blocks_feedable'] = max_feed
-        res['n_blocks_fed'] = n_feed
+
+        # 只喂够产生 min(n, max_feed) 块所需的时长，粒度 = 实时路径的 20ms
+        CHUNK48 = int(round(48000 * 0.020))            # 960@48k = 20ms
+        target_blocks = min(n, max_feed)
+        need_48 = BLK48 + max(0, target_blocks - 1) * HOP48 if target_blocks > 0 else 0
+        need_48 = min(need_48, len(a))
+        res['n_blocks_target'] = target_blocks
+        res['feed_chunk_48k'] = CHUNK48
+
         drop0 = int(_DROPPED)
         t_push_total = 0.0
-        for i in range(n_feed):
-            pos = i * HOP48
-            seg = np.ascontiguousarray(a[pos:pos + BLK48], np.float32)
-            if len(seg) < BLK48:
+        pushes = 0
+        pos = 0
+        while pos < need_48:
+            seg = np.ascontiguousarray(a[pos:pos + CHUNK48], np.float32)
+            if len(seg) == 0:
                 break
             t0 = _time.time()
             out = push(seg.tobytes())
             t_push_total += _time.time() - t0
+            pushes += 1
             res.setdefault('out_bytes_total', 0)
             res['out_bytes_total'] += len(out) if out else 0
-        res['n_blocks_done'] = n_feed
+            pos += CHUNK48
+        res['n_pushes'] = pushes
+        res['n_blocks_fed'] = target_blocks       # 兼容旧字段名
+        res['n_blocks_done'] = target_blocks
         res['push_wall_s'] = round(t_push_total, 3)
+        res['push_wall_per_block_ms'] = round(t_push_total * 1000.0 / max(1, target_blocks), 1)
 
         # ---- 5) 统计 ----
         rows = getattr(r, 'blk_rows', None) or []
         # 只取本次离线跑产生的行（create() 已重置 blk_rows，这里再兜底截尾）
-        res['blocks'] = rows[-n_feed:] if len(rows) > n_feed else rows
+        want = max(1, target_blocks)
+        res['blocks'] = rows[-want:] if len(rows) > want else rows
         res['n_blocks_inferred'] = len(res['blocks'])
         res['dropped'] = int(_DROPPED) - drop0
-        res['dropped_note'] = ('本次离线喂法丢帧；实时路径按 20ms 粒度喂入时实测 0 丢帧'
-                               if res['dropped'] > 0 else '无丢帧')
+        # v225.1：离线喂入粒度已与实时路径一致（每次 20ms），
+        # 所以正常应恒为 0。非 0 说明机器太慢跟不上，值得单独关注。
+        res['dropped_note'] = ('⚠ 丢帧非 0：喂入粒度已与实时路径一致（20ms），'
+                               '说明处理速度跟不上积压，需查 CPU 抢占/热降频'
+                               if res['dropped'] > 0 else '无丢帧（与实时路径同粒度）')
         res['budget_ms'] = round(BLOCK_SEC * 1000.0, 1)
         res['hop_ms'] = round(HOP_IN / float(SRC_SR) * 1000.0, 1)
         # 【v224.3 修口径】真实吞吐预算是 HOP，不是 BLOCK。

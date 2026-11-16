@@ -1158,12 +1158,17 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("  ctx_src=").append(o.optString("ctx_src", "?")).append('\n')
         sb.append("样本=").append(File(o.optString("wav", "")).name)
         sb.append("  ").append(o.optDouble("wav_sec", 0.0)).append("s")
-        // 三个数分别是什么，必须写清：请求 / 实喂 / 真实走了完整推理。
-        // v224.2 的 "块=60/60" 是虚报：后 26 秒全是 pad 零，零块被静音门
-        // 直接 return，但计数器照加。
-        sb.append("  喂=").append(o.optInt("n_blocks_fed", o.optInt("n_blocks_done", 0)))
-        sb.append("  推理=").append(o.optInt("n_blocks_inferred", 0))
-        sb.append("  请求=").append(o.optInt("n_blocks_requested", 0)).append('\n')
+        // 四个数分别是什么，必须写清：
+        //   请求 = 用户要的块数；可喂 = 样本够支撑多少块；
+        //   实喂 = 实际喂了几块；推理 = 真正走完完整推理的块（静音块不记）。
+        sb.append("  请求=").append(o.optInt("n_blocks_requested", 0))
+        sb.append(" 可喂=").append(o.optInt("n_blocks_feedable", 0))
+        sb.append(" 实喂=").append(o.optInt("n_blocks_target", o.optInt("n_blocks_fed", 0)))
+        sb.append(" 推理=").append(o.optInt("n_blocks_inferred", 0)).append('\n')
+        val chunk = o.optInt("feed_chunk_48k", 0)
+        if (chunk > 0) {
+            sb.append("喂入粒度=").append(chunk).append("@48k（与实时路径一致的 20ms）\n")
+        }
         val dropNote = o.optString("dropped_note", "")
         sb.append("丢帧=").append(o.optInt("dropped", 0))
         if (dropNote.isNotBlank()) sb.append("（").append(dropNote).append("）")
