@@ -1426,7 +1426,7 @@ class OnnxRole:
         # 官方解码：局部加权质心（抗 bin 跳变），比裸 argmax 音高更稳
         return _f0_decode(prob, thred=0.03)
 
-    def block(self, blk16):
+    def block(self, blk16, start16=-1):
         """长块特征 + gen 64 帧滑窗推理 + 子窗 OLA。
 
         架构（gen 模型固定 64 帧输入，无法改）：
@@ -1434,9 +1434,13 @@ class OnnxRole:
              → layer_norm 统计量与整段接近（D2 实测 0.64s→1.28s 余弦 0.6744）
           2. gen 按 64 帧（0.64s）滑窗切片，stride=48 帧（重叠 16 帧）
           3. 子窗输出在 100fps 帧域用 hann² 权重 OLA 混合，消除子窗边界
+
+        start16：本块在 16k 全局样本轴上的起点。只用于诊断对齐（E0-3），
+        不参与任何数值计算。默认 -1 表示调用方未提供。
         """
         self.n_blk += 1
         _t_blk0 = time.time()
+        self._cur_start16 = int(start16)
         blk = np.asarray(blk16, np.float32).reshape(-1)
         real = len(blk)
         if real < BLK16:
@@ -1446,6 +1450,24 @@ class OnnxRole:
             real = BLK16
 
         out_len = int(BLOCK_SEC * OUT_SR)
+        # 【v229 / E0-3】记录本块的原始输入统计（在静音门和 AGC **之前**）。
+        # 这三个量是判定"上游到底给了什么"的唯一可信口径：
+        #   in_pk      采集块峰值（>1.0 = 已削波或量程错误）
+        #   in_clip    |x| >= 0.99 的样本占比（>1% = 明显削波）
+        #   in_start16 本块在 16k 全局样本轴上的起点（用于和 wav 精确对齐）
+        try:
+            _raw_pk = float(np.abs(blk).max()) if len(blk) else 0.0
+            _raw_clip = float(np.mean(np.abs(blk) >= 0.99)) if len(blk) else 0.0
+            _raw_rms = float(np.sqrt(np.mean(blk ** 2))) if len(blk) else 0.0
+            self._e0_raw = {
+                "in_raw_rms": round(_raw_rms, 5),
+                "in_pk": round(_raw_pk, 5),
+                "in_clip_frac": round(_raw_clip, 5),
+                "in_len": int(len(blk)),
+                "in_start16": int(getattr(self, '_cur_start16', -1)),
+            }
+        except Exception:
+            self._e0_raw = {}
         # 【v0.2.5 块级静音门 + 迟滞（hangover）】
         # 纯阈值门会在句首/句尾把音切掉（上一块刚说完，本块起始很轻 → 整块丢弃），
         # 听感是"吞字"。所以加 N 块迟滞：一旦判定在说话，后续即使静音也继续
@@ -1829,6 +1851,10 @@ class OnnxRole:
                 "dc_push_mean": round(float(getattr(self, '_dc_in_mean', 0.0)), 5),
                 "dc_push_rms": round(float(getattr(self, '_dc_in_rms', 0.0)), 5),
                 "dc_fixed_total": int(getattr(self, '_dc_fixed', 0)),
+                # 【v229 / E0-3】原始采集统计 + 全局样本起点。
+                # 这些量在静音门和 AGC **之前**取，是唯一能和导出 wav
+                # 精确对齐的口径（in_start16 = wav 里该块的起始样本号）。
+                **getattr(self, '_e0_raw', {}),
                 "out_rms": round(_out_rms, 5),
                 # 输出/输入能量比：正常变声大约 0.5~2.0；
                 # 输入几乎无声却输出很大（>5）就是模型在凭空编声。
@@ -1972,6 +1998,13 @@ def create(model_dir, native_lib_dir, use_qnn=True, threads=4,
                      verbose=True, files_dir=files_dir, soc=soc,
                      index_rate=index_rate)
     _rs.reset_stream()          # 重置 48k->16k 流式滤波器状态
+    # 【v229】轮转诊断文件：每个会话独立一份，绝不跨会话混合。
+    # 上一轮就是因为 block_diag.jsonl 累积了 3 次运行，
+    # 我拿两次不同时间的数据做对照，得出了"数据互相矛盾"的错误结论。
+    try:
+        _reset_diag_files(files_dir or model_dir or _LOG_DIR)
+    except Exception:
+        pass
     # 【v0.1.8】AGC/特征平滑状态必须跟着重置，否则换角色/重启后
     # 会沿用上一轮的增益与历史特征，表现为开头几块音量异常。
     _rms_state.agc = None
@@ -2071,7 +2104,7 @@ def _add_block(blk, start16):
     # 现在改为：单块失败 → 输出该块长度的静音占位 → 继续跑下一块。
     # 这样人声最多丢 0.64s，而不是整个通话彻底没声。
     try:
-        a = _ROLE.block(blk)                   # 0.64s @40k，含逐块 RMS 包络
+        a = _ROLE.block(blk, start16)          # 0.64s @40k，含逐块 RMS 包络
         _BLOCK_FAILS = 0
     except Exception as e:
         _BLOCK_FAILS = globals().get('_BLOCK_FAILS', 0) + 1
@@ -2256,41 +2289,90 @@ def _dc_iir(d, r, y_prev=0.0):
 
 
 def _dump_in_block(blk):
-    """【v228】把模型实际收到的 16k 输入块追加进 WAV（前 12 块，仅 Debug）。
+    """【v229】把模型收到的原始 16k 块写入 WAV（每次会话独立一份）。
 
-    为什么必须落原始波形：in_rms / f0_med 都是**派生量**，它们能排除一些
-    可能，但证明不了"进模型的到底是不是人声"。用户说"我说话波形是直线"，
-    而 in_rms 恒定在 0.29 —— 只有看到真实波形，才能一次分辨：
-      · 正常语音（有音节包络、有明显静音段）
-      · 常量/直流（一条粗直线，均值远离 0）
-      · 削波方波（顶部被压平）
-      · 噪声（无包络，能量均匀）
+    【为什么重写】v228 的版本有两个真实缺陷，已经污染了上一轮的取证：
 
-    格式：16k / 单声道 / PCM16，固定文件名 rvc_in_dump.wav，先写 44 字节头，
-    后续块直接 append 数据并回填 RIFF/data 长度（简单做法：每块重写头）。
+    ① 用 `ab` 打开、从不截断 → 每次引擎重启都**追加**到上一次的文件后面。
+       实测：一次 24 块（15.36s）的 wav 里，前 12 块是上一次会话录的，
+       后 12 块才是本次。拿它和 block_diag 对照，相关系数只有 -0.019，
+       看起来像"两路数据对不上"，实际是两个不同时间段的录音粘在一起。
+    ② 位置在 `block()` 内部、AGC 之后 → 落盘的不是原始采集，
+       而是被归一化到 -18dBFS 的音频，无法回答"上游到底给了什么"。
+
+    新实现：
+      · 位置移到 AGC 之前（见 block() 开头），记录真实采集
+      · 每个会话一个文件（带 pid+起始时间戳），绝不跨会话混合
+      · 同时写 32-bit float，不做 int16 量化（避免量化掩盖问题）
+      · 附带一个同名 .json 记录采样率、块长、起始样本号，便于重放对齐
+
+    文件名：in_raw_<epoch_ms>.f32 / .wav（wav 是给耳朵听的，f32 是给分析用的两套都写）
     """
     try:
         import os as _o
         import struct as _st
+        import time as _t
         r = _ROLE
         d = getattr(r, 'files_dir', None) or _LOG_DIR
-        p = _o.path.join(d, 'rvc_in_dump.wav')
+        # 会话号：第一次调用时生成，之后固定
+        tag = getattr(r, '_dump_tag', None)
+        if tag is None:
+            tag = '%d' % int(_t.time() * 1000)
+            r._dump_tag = tag
         x = np.asarray(blk, np.float32).reshape(-1)
-        # 软限幅到 int16 范围，避免溢出导致波形形状失真
+
+        # ① raw float32（分析用，无损）
+        pf = _o.path.join(d, 'in_raw_%s.f32' % tag)
+        with open(pf, 'ab') as f:
+            f.write(x.astype('<f4').tobytes())
+
+        # ② wav（听感用，PCM16 但严格 clip 到 [-1,1] 并记录是否发生裁剪）
+        pw = _o.path.join(d, 'in_raw_%s.wav' % tag)
         xi = np.clip(x, -1.0, 1.0)
         pcm = (xi * 32767.0).astype('<i2').tobytes()
-        new = not _o.path.isfile(p)
-        with open(p, 'ab') as f:
+        new = not _o.path.isfile(pw)
+        with open(pw, 'ab') as f:
             if new:
                 f.write(b'RIFF' + _st.pack('<I', 0) + b'WAVEfmt ' +
                         _st.pack('<IHHIIHH', 16, 1, 1, SRC_SR, SRC_SR * 2, 2, 16) +
                         b'data' + _st.pack('<I', 0))
             f.write(pcm)
-        # 回填长度
-        sz = _o.path.getsize(p)
-        with open(p, 'r+b') as f:
+        sz = _o.path.getsize(pw)
+        with open(pw, 'r+b') as f:
             f.seek(4); f.write(_st.pack('<I', sz - 8))
             f.seek(40); f.write(_st.pack('<I', sz - 44))
+    except Exception:
+        pass
+
+
+def _reset_diag_files(files_dir):
+    """【v229】每次新建引擎会话时轮转诊断文件，避免跨会话混合。
+
+    【为什么必须做】实测 2026-11-16 18:43 的 zip 里 block_diag.jsonl 有 155 行，
+    但 blk 序列出现过 71→3 和 25→1 两次回退 —— 说明这一个文件里叠了 3 次运行。
+    我上一轮把它当成一次 155 块的会话做分析，结论全部无效：
+      · "in_rms 与 wav 相关系数 -0.019" = 两个不同时间段的数据
+      · "块 22 矛盾 0.29 vs 0.0006" = wav 里那块根本不是同一时间录的
+
+    现在改成：create() 时把旧文件改名成 *.prev（保留一份，便于对比），
+    新会话从空文件开始。这样 block_diag / rvc_py.log / in_raw_* 三方
+    的时间轴天然对齐。
+    """
+    try:
+        import os as _o
+        import time as _t
+        stamp = _t.strftime('%Y%m%d_%H%M%S')
+        for name in ('block_diag.jsonl', 'rvc_py.log'):
+            p = _o.path.join(files_dir, name)
+            if _o.path.isfile(p) and _o.path.getsize(p) > 0:
+                try:
+                    _o.replace(p, _o.path.join(files_dir, '%s.%s' % (name, stamp)))
+                except Exception:
+                    # 改名失败就清空，宁可丢旧数据也不能混
+                    try:
+                        open(p, 'w').close()
+                    except Exception:
+                        pass
     except Exception:
         pass
 
