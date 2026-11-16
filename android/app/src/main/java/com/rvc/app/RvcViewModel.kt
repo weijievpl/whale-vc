@@ -1701,6 +1701,19 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val targets = _injectTargets.value.toList()
         if (targets.isEmpty()) return "没有启用任何注入目标"
 
+        // 【v223.3 / I2】自检必须"引擎真的在产出"才有意义。
+        // 之前 0/6 全红的真机数据里，同一时刻 engineProduced=0、injectWritten=0，
+        // 目标端读到的只是噪声底（RMS 3~59，而门限是 300）——
+        // 那不是"覆盖不了"，是根本没有信号可覆盖。没有信号的 0/6 会误导判断，
+        // 所以这里直接拦下并说明要做什么。（返回值仍是纯文本，格式沿用原有约定。）
+        val produced = AppAudioPreview.engineProduced
+        val written = AppAudioPreview.injectWritten
+        if (produced <= 0L || written <= 0L) {
+            return "请先启动变声并说几句话，再点自检\n" +
+                "（现在引擎输出 $produced 样本、注入写入 $written 样本，" +
+                "没有信号时自检结果必然是 0）"
+        }
+
         // 关键：整体放 IO 线程。subprocess + 2.5 秒阻塞绝不能碰主线程。
         val result = withContext(Dispatchers.IO) {
             VirtualMicEngine.selfTestAll(targets.map { it.preset })
