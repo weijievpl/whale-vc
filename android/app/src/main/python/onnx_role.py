@@ -2352,6 +2352,11 @@ def offline_run(wav_path, n_blocks=60, model_dir=None, native_lib_dir=None,
                                if res['dropped'] > 0 else '无丢帧')
         res['budget_ms'] = round(BLOCK_SEC * 1000.0, 1)
         res['hop_ms'] = round(HOP_IN / float(SRC_SR) * 1000.0, 1)
+        # 【v224.3 修口径】真实吞吐预算是 HOP，不是 BLOCK。
+        # 每 HOP_IN（0.54s）到达一块新音频，必须在 0.54s 内算完，
+        # 否则积压（积压超 MAX_ACC 就丢块）。用 BLOCK=0.64s 当分母会把
+        # RTF 低估 15%（0.205 vs 真实 0.244），余量虚高 100ms。
+        res['budget_hop_ms'] = res['hop_ms']
 
         def _stat(vals):
             if not vals:
@@ -2377,7 +2382,10 @@ def offline_run(wav_path, n_blocks=60, model_dir=None, native_lib_dir=None,
             }
             tot = res['stats']['total']
             if tot and tot['p50'] > 0:
-                res['rtf_p50'] = round(tot['p50'] / (BLOCK_SEC * 1000.0), 3)
+                # 真实 RTF 用 HOP 作分母（见上方 budget_hop_ms 的说明）
+                res['rtf_p50'] = round(tot['p50'] / (HOP_IN / float(SRC_SR) * 1000.0), 3)
+                res['rtf_p50_block_basis'] = round(tot['p50'] / (BLOCK_SEC * 1000.0), 3)
+                res['margin_ms'] = round(HOP_IN / float(SRC_SR) * 1000.0 - tot['p50'], 1)
             # "其它" = 合计 - 三个主段之和。这是 Python/numpy 前后处理与 OLA
             # 的合并开销。负值说明某段重复计入了别人的时间（v224.3 前 t_gen
             # 把 f0 也算了进去，导致此处恒为 -f0），已修，正常应 ≥ -5ms。

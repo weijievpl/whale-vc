@@ -1183,9 +1183,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             sb.append("\n⚠ 分段计时不自洽（other=").append("%.0f".format(otherP50))
                 .append("ms < 0）：有段被重复计入，本轮数字仅供参考")
         }
+        // 真实吞吐预算是 HOP（每 0.54s 来一块），不是 BLOCK（0.64s）。
         sb.append("\nRTF(p50)=").append(o.optDouble("rtf_p50", 0.0))
-        sb.append("  预算=").append(o.optDouble("budget_ms", 0.0)).append("ms")
-        sb.append("  步进=").append(o.optDouble("hop_ms", 0.0)).append("ms")
+            .append("（分母=步进，真实吞吐口径）")
+        sb.append("  步进预算=").append(o.optDouble("budget_hop_ms", o.optDouble("hop_ms", 0.0))).append("ms")
+        sb.append("  余量=").append("%.0f".format(o.optDouble("margin_ms", 0.0))).append("ms")
         sb.toString()
     }.getOrElse { json.take(1200) }
 
