@@ -442,6 +442,8 @@ object AppAudioPreview {
                 var clipAccum = 0L
                 var clipTotal = 0L
                 var dbgCount = 0
+                // 【v231】采集侧语音活动判定的打点计数（见 [vad]）
+                var vaCount = 0
                 // 机架自动体检状态（本会话内有效）
                 var rackBadCount = 0
                 var rackBypassed = false
@@ -606,6 +608,44 @@ object AppAudioPreview {
                                 .runningAppProcesses?.firstOrNull { it.pid == android.os.Process.myPid() }
                                 ?.importance == android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
                         }.getOrDefault(false)
+                        // ---- 【v231 / 决定性取证：采集到的到底是不是人声】----
+                        // 为什么必须在 Kotlin 侧也判一次：连续几轮我只看 Python 侧的
+                        // in_rms / f0，而这两个都是**派生量**，无法区分「说话」与
+                        // 「稳态噪声」。真机实测（2026-11-16 20:37 的 live_capture.wav）：
+                        //   谱平坦度 p50 = 0.695（真人语音 0.46，白噪声 ≈1.0）
+                        //   峰度        = 2.68（高斯=3.0，语音 >4）
+                        //   20ms 帧 rms 最低 0.09，全程没有一帧静音（说话必有词间静音）
+                        //   VAD 判为人声的帧 = 0 / 476
+                        // 也就是说：麦克风拿到的是近似高斯的稳态噪声，不是语音。
+                        // 这里用同样三个量在设备上直接算，不必等回传 wav。
+                        runCatching {
+                            var cross = 0
+                            var prev = input[0]
+                            for (i in 1 until n) {
+                                if ((prev >= 0f) != (input[i] >= 0f)) cross++
+                                prev = input[i]
+                            }
+                            // 过零率（8k 语音典型 0.05~0.15，宽带噪声 >0.15）
+                            val zcr = cross.toDouble() / n
+                            // 峰度：语音 >4（尖峰），高斯 ≈3，本机实测 2.68
+                            var m2 = 0.0; var m4 = 0.0
+                            for (i in 0 until n) {
+                                val d = (input[i] - r).toDouble()
+                                val d2 = d * d
+                                m2 += d2; m4 += d2 * d2
+                            }
+                            m2 /= n; m4 /= n
+                            val kurt = if (m2 > 1e-12) m4 / (m2 * m2) else 0.0
+                            if (vaCount < 8 || vaCount % 200 == 0) {
+                                core.logToPy(
+                                    "[vad] t=${System.currentTimeMillis()} n=$n " +
+                                        "rms=${"%.4f".format(r)} pk=${"%.4f".format(pk)} " +
+                                        "zcr=${"%.4f".format(zcr)} kurt=${"%.2f".format(kurt)} " +
+                                        "recDev=${runCatching { rec.routedDevice?.productName }.getOrNull()}"
+                                )
+                            }
+                            vaCount++
+                        }
                         if (pk < 1e-4) {
                             silentBlocks++
                             // 【v229 / E5-1 / E5-2】全零读数时记录时间戳与系统态。
