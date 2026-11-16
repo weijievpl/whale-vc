@@ -2841,6 +2841,59 @@ def offline_run(wav_path, n_blocks=60, model_dir=None, native_lib_dir=None,
 
 
 
+def _to_f32_block(audio_48k):
+    """【v235 关键修复】把 Kotlin 传来的音频块**正确地**还原成 float32。
+
+    ── 这是一个纯类型边界 bug，曾让整条链路彻底失效 ──
+    真机证据（2026-11-16 22:46，v234）：
+        [wire] 非 bytes（jarray('B')）len=3840 x.rms=0.00000
+        [vad]  Kotlin 侧 rms=0.0013 pk=0.0060        ← 真实麦克风（正常语音量级）
+        [range] Python 侧 pk=128.000 rms=35.411      ← 同一个块，被放大 ~27000 倍
+
+    Kotlin 用 ByteArray 打包 960 个 float32（= 3840 字节）传进来，
+    但 Chaquopy 把它变成 **jarray('B')** 而不是 bytes，于是原来的判断
+        if isinstance(audio_48k, (bytes, bytearray)):   → False
+   走进了 else 分支：
+        x = np.asarray(audio_48k, np.float32)           → 3840 个 0..255 的**字节值**
+    结果：长度 4 倍膨胀、数值变成 0~255（峰值典型落在 0x80=128）、
+    后续再被当成 48k 音频去重采样 → 模型收到的永远是宽带噪声。
+    这就是"我不说话它也有噪声、我说话它听不见"的唯一根因。
+
+    现在按类型逐条正确处理：
+      · bytes / bytearray        → 直接按 float32 解包
+      · jarray('B') / array('b') → 取出字节再按 float32 解包（本次真凶）
+      · numpy 数组               → 已经是数值，直接转 float32
+    """
+    # ① numpy 数组：已经是数值语义，不要走字节解包
+    if isinstance(audio_48k, np.ndarray):
+        return np.asarray(audio_48k, np.float32).reshape(-1)
+    # ② bytes / bytearray：标准路径
+    if isinstance(audio_48k, (bytes, bytearray)):
+        return np.frombuffer(bytes(audio_48k), np.float32).copy()
+    # ③ Chaquopy 的 jarray('B') / 标准库 array：元素是 0..255 的字节值
+    #    必须先把「元素值」拼成字节串，再按 float32 解释。
+    try:
+        import array as _array
+        if isinstance(audio_48k, _array.array):
+            return np.frombuffer(audio_48k.tobytes(), np.float32).copy()
+    except Exception:
+        pass
+    # jarray 来自 java 包；用 tobytes()（Chaquopy 的 jarray 支持）或 bytes()
+    try:
+        if hasattr(audio_48k, 'tobytes'):
+            return np.frombuffer(audio_48k.tobytes(), np.float32).copy()
+    except Exception:
+        pass
+    try:
+        # 逐元素取 int 再拼字节（最保守，但只在前面都失败时才走）
+        _bs = bytes(int(v) & 0xFF for v in audio_48k)
+        return np.frombuffer(_bs, np.float32).copy()
+    except Exception:
+        pass
+    # ④ 兜底：真的一列数值（例如调用方直接给了 list[float]）
+    return np.asarray(audio_48k, np.float32).reshape(-1)
+
+
 def _push_impl(audio_48k):
     """48k fp32 块 → 40k fp32（按 0.64s 分块 + 交叉淡化，不足则缓存返回空）。
 
@@ -2853,12 +2906,20 @@ def _push_impl(audio_48k):
     global _ROLE, _ACC, _ACC_BASE, _POS, _END, _DROPPED, _DEN
     if _ROLE is None:
         raise RuntimeError("onnx role not created")
-    if isinstance(audio_48k, (bytes, bytearray)):
-        x = np.frombuffer(bytes(audio_48k), np.float32)
-    else:
-        x = np.asarray(audio_48k, np.float32).reshape(-1)
+    x = _to_f32_block(audio_48k)
     if len(x) == 0:
         return b""
+    # 【v235】解包后自检：正常语音块 rms 在 0.001~0.3、pk < 1.5。
+    # 若解包错了（例如又把 jarray 当数值），rms 会是几十、pk 会是 128/255。
+    # 这里直接把它记进日志，一眼能分辨"是解包错还是信号本身坏"。
+    try:
+        if _ROLE is not None and getattr(_ROLE, '_unpack_probe', 0) < 3:
+            _ROLE._unpack_probe = getattr(_ROLE, '_unpack_probe', 0) + 1
+            _logln("[unpack] type=%s → n=%d rms=%.5f pk=%.4f"
+                   % (type(audio_48k).__name__, len(x),
+                      float(np.sqrt(np.mean(x ** 2))), float(np.abs(x).max())))
+    except Exception:
+        pass
     # 【v234 决定性取证】Kotlin→Python 边界到底收到了什么。
     # 真机事故（2026-11-16 22:05，v233）：
     #   Kotlin [gain-k] ①read n=960 rms=0.0031 pk=0.0149   ← 正常语音量级

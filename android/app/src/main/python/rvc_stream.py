@@ -9,6 +9,35 @@ import time
 import ctypes as _ct
 import numpy as np
 
+
+def _to_f32_block(audio):
+    """【v235】把 Kotlin 传来的音频块正确还原成 float32。
+
+    Chaquopy 会把 Kotlin 的 ByteArray 变成 jarray('B')（元素是 0..255 的字节值），
+    直接 np.asarray 会得到"字节值序列"而不是 float32，长度还会变成 4 倍。
+    这里与 onnx_role._to_f32_block 保持同一套判断顺序。
+    """
+    if isinstance(audio, np.ndarray):
+        return np.asarray(audio, np.float32).reshape(-1)
+    if isinstance(audio, (bytes, bytearray)):
+        return np.frombuffer(bytes(audio), np.float32).copy()
+    try:
+        import array as _array
+        if isinstance(audio, _array.array):
+            return np.frombuffer(audio.tobytes(), np.float32).copy()
+    except Exception:
+        pass
+    try:
+        if hasattr(audio, 'tobytes'):
+            return np.frombuffer(audio.tobytes(), np.float32).copy()
+    except Exception:
+        pass
+    try:
+        return np.frombuffer(bytes(int(v) & 0xFF for v in audio), np.float32).copy()
+    except Exception:
+        pass
+    return np.asarray(audio, np.float32).reshape(-1)
+
 # ---- logcat 写入 (App python 环境有 liblog.so, 日志进 logcat 供 adb 查看) ----
 _lblog = None
 for _l in ("liblog.so", "/system/lib64/liblog.so", "/vendor/lib64/liblog.so"):
@@ -175,7 +204,10 @@ class RVCStream:
     def push(self, audio_48k):
         """追加 48k 音频(录音), 输入侧 DF3 降噪 → 下采样 16k → RVC 处理, 返回 40k 变声块(可能空)。
         LATLOG: 每秒打印一次当前实际延时(= 已输入秒 - 已输出秒, 反映时间堆积)。"""
-        audio_48k = np.asarray(audio_48k, np.float32)
+        # 【v235】同 onnx_role._to_f32_block：Chaquopy 会把 ByteArray 变成
+        # jarray('B')，直接 np.asarray 会得到 0..255 的字节值而不是 float32。
+        # 这里统一走同一个解包函数，避免两条通路行为不一致。
+        audio_48k = _to_f32_block(audio_48k)
         self._in_total += len(audio_48k)              # 原始输入(48k 计数, 延时统计含降噪缓存)
         if self._dump:
             self._dump_b["pre"] = np.concatenate([self._dump_b["pre"], audio_48k])
