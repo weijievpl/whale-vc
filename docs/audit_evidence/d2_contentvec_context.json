@@ -1,10 +1,61 @@
 {
- "n": 651,
- "mean": 0.6744,
- "p10": 0.3427,
- "p50": 0.7322,
- "p90": 0.906,
- "model_short": "contentvec_10240.onnx (0.64s)",
- "model_long": "contentvec_20480_ctx.bin (1.28s)",
- "wav_sec": 14.09
+ "wav": "4_输入原声.wav(16k mono)",
+ "wav_sec": 14.09,
+ "hop_samples": 10240,
+ "hop_sec": 0.64,
+ "short_win": {
+  "samples": 10240,
+  "sec": 0.64,
+  "windows": 22,
+  "frames_per_win": 31
+ },
+ "long_win": {
+  "samples": 20480,
+  "sec": 1.28,
+  "windows": 21,
+  "frames_per_win": 63,
+  "take": 31
+ },
+ "same_frame_cos": {
+  "n": 651,
+  "mean": 0.6744,
+  "p10": 0.3427,
+  "p50": 0.7322,
+  "p90": 0.906,
+  "min": -0.0365,
+  "max": 0.9682
+ },
+ "self_consistency": {
+  "064": {
+   "n": 630,
+   "mean": 0.4961,
+   "p10": 0.1385,
+   "p50": 0.5443,
+   "p90": 0.7609
+  },
+  "128": {
+   "n": 620,
+   "mean": 0.6072,
+   "p10": 0.1271,
+   "p50": 0.737,
+   "p90": 0.8616
+  },
+  "note": "同档内同一帧在相邻窗重算的余弦；越小=对窗位置越敏感。064 用 hop=5120 重跑才可自比。"
+ },
+ "by_window_position": {
+  "edge_frames_0_3_28_30": {
+   "n": 147,
+   "mean": 0.5844,
+   "p10": 0.1651
+  },
+  "mid_frames_4_27": {
+   "n": 504,
+   "mean": 0.7006,
+   "p10": 0.4527
+  }
+ },
+ "frame_norm": {
+  "064_mean": 8.539,
+  "128_mean": 8.574
+ }
 }
