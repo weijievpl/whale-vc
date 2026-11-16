@@ -1449,6 +1449,37 @@ class OnnxRole:
             blk = blk[:BLK16]
             real = BLK16
 
+        # 【v229 / E4-2】回灌检测：本块输入与上一块**输出**的归一化互相关。
+        #
+        # 原理：如果扬声器的声音被麦克风录回来，那么本块输入里会含有
+        # 上一块输出的延迟副本。用归一化互相关扫描 0~800ms 的延迟，
+        # 峰值显著（>0.3）就说明存在声学回灌。
+        # 这是"我说的不是我说的话，而是引擎自己在说"最直接的证据。
+        try:
+            _prev = getattr(self, '_prev_out16', None)
+            if _prev is not None and len(_prev) >= 800 and len(blk) >= 800:
+                _a = blk[:min(len(blk), 10240)]
+                _a = _a - _a.mean()
+                _na = float(np.sqrt(np.sum(_a * _a))) + 1e-9
+                _best = 0.0
+                _best_lag = -1
+                # 输出是 40k，输入是 16k；统一到 16k 再比
+                for _lag in range(0, min(len(_prev) - len(_a), 12800), 160):
+                    _b = _prev[_lag:_lag + len(_a)]
+                    if len(_b) < len(_a):
+                        break
+                    _b = _b - _b.mean()
+                    _nb = float(np.sqrt(np.sum(_b * _b))) + 1e-9
+                    _r = float(np.sum(_a * _b) / (_na * _nb))
+                    if abs(_r) > abs(_best):
+                        _best = _r
+                        _best_lag = _lag
+                self._e4_corr = round(_best, 3)
+                self._e4_lag = int(_best_lag)
+        except Exception:
+            self._e4_corr = 0.0
+            self._e4_lag = -1
+
         out_len = int(BLOCK_SEC * OUT_SR)
         # 【v229 / E0-3】记录本块的原始输入统计（在静音门和 AGC **之前**）。
         # 这三个量是判定"上游到底给了什么"的唯一可信口径：
@@ -1590,6 +1621,17 @@ class OnnxRole:
             f0_blk = np.pad(f0, (0, NFEAT - len(f0)))
 
         # f0 后处理（跨块，防崩坏，详见 _f0_interp_cross_block）
+        # 【v229 / E1】记录平滑前的 f0，用于区分"RMVPE 没判出"与"平滑算坏了"。
+        # 3 点 box 平滑会把「少量有声帧 + 大量 0」平均成远低于 RMVPE 理论下限
+        # (31.7Hz) 的假音高 —— 实测 f0_med 中位数 11.7Hz 就是这么来的。
+        try:
+            _fv_pre = f0_blk[f0_blk > 0]
+            self._f0_pre_med = float(np.median(_fv_pre)) if len(_fv_pre) else 0.0
+            self._f0_pre_n = int(len(_fv_pre))
+        except Exception:
+            self._f0_pre_med = 0.0
+            self._f0_pre_n = 0
+
         f0_blk = self._f0_interp_cross_block(f0_blk)
 
         # f0 轻量平滑（官方 f0_smooth=3）
@@ -1865,6 +1907,13 @@ class OnnxRole:
                 "f0_min": round(float(_fv.min()), 1) if len(_fv) else 0.0,
                 "f0_max": round(float(_fv.max()), 1) if len(_fv) else 0.0,
                 "ph_rms": round(_ph_rms, 4),
+                # 【v229 / E1】平滑前口径 + 完整 f0 曲线（用于 HTP vs CPU 对拍）
+                "f0_pre_n": int(getattr(self, '_f0_pre_n', 0)),
+                "f0_pre_med": round(float(getattr(self, '_f0_pre_med', 0.0)), 1),
+                # 【v229 / E4-2】回灌检测：本块输入与上一块输出的最佳归一化互相关。
+                # e4_corr > 0.3 且 e4_lag 落在合理的声学往返延迟内 → 采到了自己的输出。
+                "e4_corr": round(float(getattr(self, '_e4_corr', 0.0)), 3),
+                "e4_lag": int(getattr(self, '_e4_lag', -1)),
                 "ph_absmax": round(float(np.abs(phone).max()), 3),
                 "ph_nan": int(np.isnan(phone).sum()),
                 "out_nan": int(np.isnan(audio).sum()),
@@ -1886,6 +1935,24 @@ class OnnxRole:
             if getattr(self, '_wav_dump_n', 0) < 12:
                 _dump_in_block(blk)
                 self._wav_dump_n = getattr(self, '_wav_dump_n', 0) + 1
+        except Exception:
+            pass
+        # 【v229 / E1】完整 f0 曲线（离线 A/B 对拍用）
+        try:
+            _curves = getattr(self, '_f0_curves', None)
+            if _curves is None:
+                _curves = []
+                self._f0_curves = _curves
+            if len(_curves) < 120:
+                _curves.append({
+                    "i": int(self.n_blk),
+                    "n": int((f0_blk > 0).sum()),
+                    "npre": int(getattr(self, '_f0_pre_n', 0)),
+                    "med": round(float(np.median(f0_blk[f0_blk > 0])), 1)
+                           if (f0_blk > 0).any() else 0.0,
+                    "medpre": round(float(getattr(self, '_f0_pre_med', 0.0)), 1),
+                    "c": [round(float(v), 1) for v in f0_blk[:64]],
+                })
         except Exception:
             pass
         try:
@@ -1950,6 +2017,12 @@ class OnnxRole:
                 del self.blk_rows[:len(self.blk_rows) - 240]
         except Exception:
             pass
+        # 【v229 / E4-2】保存本块输出（降到 16k），供下一块做回灌互相关。
+        try:
+            _o16 = audio[::3][:12800].astype(np.float32)
+            self._prev_out16 = _o16
+        except Exception:
+            self._prev_out16 = None
         # 【v0.2.5】块级静音已在函数顶部统一处理（SILENCE_RMS + 迟滞），
         # 这里绝不能再用不同阈值二次判定 —— 否则迟滞块会被末尾这道闸清零，
         # 等于把刚修好的"吞字"问题又引回来。
@@ -2029,6 +2102,14 @@ def create(model_dir, native_lib_dir, use_qnn=True, threads=4,
     _EMIT = 0
     _END = 0
     _DROPPED = 0
+    # 【v229 / E1】每次 create 重置 f0 曲线缓存与 wav 计数，
+    # 避免离线 A/B 两次运行的曲线混在一起。
+    try:
+        _ROLE._f0_curves = []
+        _ROLE._wav_dump_n = 0
+        _ROLE._dump_tag = None
+    except Exception:
+        pass
     _GAMMA = None
     if gamma:
         try:
@@ -2612,6 +2693,22 @@ def offline_run(wav_path, n_blocks=60, model_dir=None, native_lib_dir=None,
         res['n_blocks_done'] = target_blocks
         res['push_wall_s'] = round(t_push_total, 3)
         res['push_wall_per_block_ms'] = round(t_push_total * 1000.0 / max(1, target_blocks), 1)
+
+        # ---- 4b) 【v229 / E1】导出每块的 f0 全景，用于 HTP vs CPU 对拍 ----
+        # 之前只有汇总统计（f0_voiced p50=4 之类），无法回答
+        # "是 HTP 路径算错了，还是输入本身就没音高"。
+        # 这里把每块的 f0 原始曲线完整带出来：
+        #   f0_curve  64 个 float（0 = 无声帧）
+        #   nvoiced   有效帧数
+        #   nvoiced_pre 平滑前的有效帧数（RMVPE 真实判定）
+        #   med/med_pre 平滑后/前的中位数
+        # 同一份输入在 HTP 与 CPU 各跑一次，逐块比对这三组数即可定性。
+        try:
+            curvs = getattr(r, '_f0_curves', None)
+            if curvs:
+                res['f0_curves'] = curvs[-want:][:60]
+        except Exception:
+            pass
 
         # ---- 5) 统计 ----
         rows = getattr(r, 'blk_rows', None) or []

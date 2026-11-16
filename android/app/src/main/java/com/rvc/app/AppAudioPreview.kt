@@ -126,6 +126,18 @@ object AppAudioPreview {
     /** 灌进注入通道的额外增益。1.0 = 与本地扬声器同音量。 */
     @Volatile var injectGain: Float = 1.0f
 
+    /**
+     * 【v229 / E4-3】输出静音自检开关。
+     *
+     * 存在的唯一目的：验证"回灌"假设。
+     * 开启后引擎照常推理、照常写注入通道，但**不往本地扬声器播放**。
+     * 如果此时麦克风采到的输入从"高音"变回"正常男声"，
+     * 就证明之前采到的内容里有引擎自己的输出（扬声器→麦克风的声学回灌）。
+     *
+     * 只读一个 @Volatile 布尔，不参与任何数值计算。
+     */
+    @Volatile var muteLocalPlayback: Boolean = false
+
     fun isRunning(): Boolean = running
 
     /**
@@ -413,6 +425,18 @@ object AppAudioPreview {
                     }
                 }
                 val input = FloatArray(INPUT_BLOCK)
+                // 【v229 / E4-1】记录采集与播放实际路由到的设备。
+                // 这是判断"回灌"的关键证据：如果采集端路由到 speaker 或
+                // 与输出端是同一个设备，引擎自己的输出就会录进输入。
+                runCatching {
+                    val rd = rec.routedDevice
+                    val td = track.routedDevice
+                    core.logToPy(
+                        "[e4-route] rec_dev=${rd?.type}/${rd?.productName}/${rd?.address} " +
+                            "track_dev=${td?.type}/${td?.productName}/${td?.address} " +
+                            "src=VOICE_RECOGNITION"
+                    )
+                }
                 var gainProbe = 0
                 // 【v0.3.7】贴顶统计累加器 + 诊断打点计数（见 ①read 处）
                 var clipAccum = 0L
@@ -584,6 +608,26 @@ object AppAudioPreview {
                         }.getOrDefault(false)
                         if (pk < 1e-4) {
                             silentBlocks++
+                            // 【v229 / E5-1 / E5-2】全零读数时记录时间戳与系统态。
+                            // 关键区分：是"系统把我的录音静音了"（isClientSilenced），
+                            // 还是"麦克风有信号但读到了 0"（设备/权限问题）。
+                            // 只在前 20 次落盘，避免日志被刷爆。
+                            if (silentBlocks <= 20) {
+                                val silenced = runCatching {
+                                    val am = context.getSystemService(
+                                        android.content.Context.AUDIO_SERVICE)
+                                        as android.media.AudioManager
+                                    am.activeRecordingConfigurations.any {
+                                        it.clientAudioSource == MediaRecorder.AudioSource.VOICE_RECOGNITION &&
+                                            it.isClientSilenced
+                                    }
+                                }.getOrDefault(false)
+                                core.logToPy(
+                                    "[e5-zero] t=${System.currentTimeMillis()} " +
+                                        "n=${silentBlocks} recState=${rec.recordingState} " +
+                                        "silenced=$silenced fg=$fg"
+                                )
+                            }
                         } else {
                             silentBlocks = 0
                             silentWarned = false
@@ -702,7 +746,11 @@ object AppAudioPreview {
                             outputLevel = kotlin.math.sqrt(so / samples.size).toFloat()
                         }
                         // ① 本地扬声器播放（原有的试听通路）
-                        track.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
+                        // 【v229 / E4-3】静音自检时跳过本地播放，但保留注入。
+                        // 这样能单独验证"扬声器→麦克风"这条声学回灌路径。
+                        if (!muteLocalPlayback) {
+                            track.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
+                        }
                         // ② 同时灌进虚拟声卡注入通道（若已开启）
                         //    RVC 输出是 40k float，注入通道是 48k PCM16，
                         //    writeRvcOutput 内部做重采样 + 软削波。

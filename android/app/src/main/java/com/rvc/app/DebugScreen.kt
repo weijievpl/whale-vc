@@ -246,6 +246,45 @@ fun DebugScreen(
                     ActionButton("跑 120 块", { vm.runOfflineBlocks(120) }, Modifier.weight(1f))
                 }
             }
+            // 【v229 / E1】同输入 A/B：同一份 wav 分别走 HTP 与 ORT CPU，
+            // 逐块比对 f0 有效帧数与音高曲线。
+            // 判据：若 CPU 得到 >=30/64 而 HTP 只有 ~4/64 → HTP 路径问题；
+            //       若两者都低 → 输入本身没音高（回到采集/削波问题）。
+            item(key = "ab-title") { SmallTitle(text = "同输入 A/B（HTP vs CPU）") }
+            item(key = "ab-buttons") {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    ActionButton("A/B 跑 40 块", { vm.runF0Ab(40) }, Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    ActionButton("A/B 用原始采集", { vm.runF0AbOnRawCapture(40) }, Modifier.weight(1.3f))
+                }
+            }
+            item(key = "ab-out") {
+                val ab by vm.f0AbResult.collectAsStateWithLifecycle()
+                if (ab.isNotBlank()) {
+                    Card(
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp)
+                            .padding(bottom = 8.dp),
+                    ) {
+                        Text(
+                            text = ab,
+                            modifier = Modifier.padding(16.dp),
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            fontSize = 11.sp,
+                        )
+                    }
+                }
+            }
+            // 【v229 / E4-3】输出静音自检：引擎照常推理与注入，但不外放。
+            // 若静音后采到的输入从高音变回正常男声 → 声学回灌成立。
+            item(key = "mute-title") { SmallTitle(text = "E4-3 输出静音自检（验证回灌）") }
+            item(key = "mute-btn") {
+                val muted by vm.mutePlayback.collectAsStateWithLifecycle()
+                ActionButton(
+                    if (muted) "外放：已静音（点此恢复）" else "外放：正常（点此静音）",
+                    { vm.setMutePlayback(!muted) },
+                )
+            }
             item(key = "offline-out") {
                 val off by vm.offlineResult.collectAsStateWithLifecycle()
                 Card(

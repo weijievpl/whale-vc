@@ -1246,6 +1246,159 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val _offlineResult = MutableStateFlow("未运行")
     val offlineResult: StateFlow<String> = _offlineResult.asStateFlow()
 
+    // ============ 【v229 / E1】同输入 A/B：HTP vs CPU ============
+    //
+    // 【为什么必须做这个实验】
+    // v228 的真机数据显示 f0_voiced 中位只有 4/64，而导出 wav 用 YIN
+    // 测出的是清晰的 60-133Hz 男声。有两种互斥的可能：
+    //   (a) HTP 路径（rmvpe ctx）算错了 —— 音高在 HTP 上就丢了
+    //   (b) 输入本身有问题 —— 音高在进 RMVPE 之前就没了
+    // 之前所有诊断都无法区分这两者，因为它们都只测了一条路径。
+    //
+    // 现在：同一份 wav、同一段代码、只切 use_qnn 一个开关，各跑一遍。
+    // 比较每块的 f0 有效帧数与音高中位数。
+    //   若 CPU >= 30/64 而 HTP ~4/64  → (a) HTP 路径问题
+    //   若两者都低                    → (b) 输入问题
+    private val _f0AbResult = MutableStateFlow("")
+    val f0AbResult: StateFlow<String> = _f0AbResult.asStateFlow()
+
+    // 【v229 / E4-3】输出静音自检开关（Debug 页控制）。
+    private val _mutePlayback = MutableStateFlow(false)
+    val mutePlayback: StateFlow<Boolean> = _mutePlayback.asStateFlow()
+
+    fun setMutePlayback(on: Boolean) {
+        _mutePlayback.value = on
+        AppAudioPreview.muteLocalPlayback = on
+        debugLog("[E4-3] 输出静音自检 = $on（引擎照常推理与注入，只是不外放）")
+    }
+
+    /** 用内置样本跑 A/B。 */
+    fun runF0Ab(nBlocks: Int = 40) {
+        viewModelScope.launch { runF0AbInner(null, nBlocks) }
+    }
+
+    /**
+     * 用**上一次实时会话落盘的原始采集**跑 A/B。
+     *
+     * 这一点很关键：内置样本是干净录音，可能测不出真实链路上的问题。
+     * 能证明"到底是不是 HTP 算错"的，必须是真机上真正被麦克风采到的那段音频。
+     */
+    fun runF0AbOnRawCapture(nBlocks: Int = 40) {
+        viewModelScope.launch { runF0AbInner(findRawCapture(), nBlocks) }
+    }
+
+    /** 找最近一份原始采集（优先 32-bit float raw，其次 wav）。 */
+    private fun findRawCapture(): File? = runCatching {
+        val dirs = listOf(core.filesDir, File("/sdcard/RVC_UI_Audit"))
+        val cands = ArrayList<File>()
+        dirs.forEach { d ->
+            d.listFiles()?.forEach { f ->
+                val n = f.name
+                if ((n.startsWith("in_raw_") && n.endsWith(".wav")) ||
+                    n == "rvc_in_dump.wav") cands.add(f)
+            }
+        }
+        cands.maxByOrNull { it.lastModified() }
+    }.getOrNull()
+
+    private suspend fun runF0AbInner(wavOverride: File?, nBlocks: Int) {
+        if (AppAudioPreview.isRunning()) {
+            _f0AbResult.value = "请先停止变声再跑 A/B\n（离线跑与正式推理共用同一份 Python 全局状态，无法并行）"
+            return
+        }
+        _f0AbResult.value = "准备中…"
+        val wav = withContext(Dispatchers.IO) { wavOverride ?: ensureOfflineSample() }
+        if (wav == null) {
+            _f0AbResult.value = "找不到可用样本（既没有原始采集，也生成不了内置样本）"
+            return
+        }
+        _f0AbResult.value = "样本=${wav.name}\n正在跑 HTP…（约 20~60 s）"
+
+        val htp = withContext(Dispatchers.IO) {
+            runCatching { core.pyOnnxOfflineRun(wav.absolutePath, nBlocks, true) }
+                .getOrElse { """{"ok":false,"error":"${it.toString().replace("\"", "'")}"}""" }
+        }
+        _f0AbResult.value = "样本=${wav.name}\nHTP 完成，正在跑 CPU…（约 30~90 s）"
+        val cpu = withContext(Dispatchers.IO) {
+            runCatching { core.pyOnnxOfflineRun(wav.absolutePath, nBlocks, false) }
+                .getOrElse { """{"ok":false,"error":"${it.toString().replace("\"", "'")}"}""" }
+        }
+        val report = buildString {
+            append("样本=").append(wav.name).append("  N=").append(nBlocks).append('\n')
+            append(compareAb(htp, cpu))
+        }
+        _f0AbResult.value = report
+        withContext(Dispatchers.IO) {
+            runCatching {
+                File("/sdcard/RVC_UI_Audit").mkdirs()
+                File("/sdcard/RVC_UI_Audit/f0_ab.json").writeText(
+                    "{\"sample\":\"${wav.name}\",\"htp\":$htp,\"cpu\":$cpu}")
+                File("/sdcard/RVC_UI_Audit/f0_ab.txt").writeText(report)
+            }
+        }
+    }
+
+    /** 把两次 offline_run 的 JSON 压成一张对拍表。 */
+    private fun compareAb(htpJson: String, cpuJson: String): String = runCatching {
+        val h = JSONObject(htpJson)
+        val c = JSONObject(cpuJson)
+        val sb = StringBuilder()
+        if (!h.optBoolean("ok", false)) sb.append("HTP 失败: ").append(h.optString("error", "?"))
+        if (!c.optBoolean("ok", false)) sb.append("CPU 失败: ").append(c.optString("error", "?"))
+        if (!h.optBoolean("ok", false) || !c.optBoolean("ok", false)) return@runCatching sb.toString()
+
+        // 从 f0_curves 里取每块的 n（平滑后有效帧）/ npre（平滑前有效帧）
+        fun curves(o: JSONObject): List<JSONObject> {
+            val a = o.optJSONArray("f0_curves") ?: return emptyList()
+            return (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+        }
+        val hc = curves(h)
+        val cc = curves(c)
+        if (hc.isEmpty() || cc.isEmpty()) {
+            sb.append("没有 f0_curves（旧版本 APK？）\n")
+        } else {
+            sb.append("HTP mode=").append(h.optString("mode", "?")).append('\n')
+            sb.append("CPU mode=").append(c.optString("mode", "?")).append('\n')
+            sb.append("样本源=").append(File(h.optString("wav", "")).name)
+                .append("  ").append(h.optDouble("wav_sec", 0.0)).append("s\n\n")
+            sb.append("blk  HTP n/npre/med     CPU n/npre/med\n")
+            val n = minOf(hc.size, cc.size, 40)
+            var hSum = 0; var cSum = 0; var hRaw = 0; var cRaw = 0
+            for (i in 0 until n) {
+                val a = hc[i]; val b = cc[i]
+                hSum += a.optInt("n", 0); cSum += b.optInt("n", 0)
+                hRaw += a.optInt("npre", 0); cRaw += b.optInt("npre", 0)
+                sb.append("%3d   %2d/%2d/%-7.1f   %2d/%2d/%-7.1f\n".format(
+                    i + 1,
+                    a.optInt("n", 0), a.optInt("npre", 0), a.optDouble("med", 0.0),
+                    b.optInt("n", 0), b.optInt("npre", 0), b.optDouble("med", 0.0)))
+            }
+            val hAvg = hSum.toDouble() / n
+            val cAvg = cSum.toDouble() / n
+            val hRawAvg = hRaw.toDouble() / n
+            val cRawAvg = cRaw.toDouble() / n
+            sb.append("\n平均有效帧/64  HTP=%.1f  CPU=%.1f".format(hAvg, cAvg))
+            sb.append("   （平滑前 HTP=%.1f CPU=%.1f）\n".format(hRawAvg, cRawAvg))
+            sb.append("\n判定: ")
+            sb.append(
+                when {
+                    cAvg >= 30 && hAvg < 10 ->
+                        "CPU 正常而 HTP 失效 → **HTP 路径问题**（rmvpe ctx 输出/布局/精度）"
+                    cAvg < 10 && hAvg < 10 ->
+                        "两条路径都失效 → **输入本身没音高**（回查采集/削波，不是 HTP）"
+                    cAvg >= 30 && hAvg >= 30 ->
+                        "两条路径都正常 → 实时链路上的 f0 丢失另有原因（AGC/静音门/喂块）"
+                    else -> "介于之间（HTP=%.1f CPU=%.1f），需要逐块看 med 曲线".format(hAvg, cAvg)
+                }
+            )
+            sb.append('\n')
+        }
+        sb.append("\nHTP 每块合计 p50=").append(h.optJSONObject("stats")?.optJSONObject("total")?.optDouble("p50", -1.0)).append(" ms")
+        sb.append("  CPU p50=").append(c.optJSONObject("stats")?.optJSONObject("total")?.optDouble("p50", -1.0)).append(" ms")
+        sb.append("\n已写: /sdcard/RVC_UI_Audit/f0_ab.txt 与 f0_ab.json")
+        sb.toString()
+    }.getOrElse { "解析失败: $it" }
+
     /**
      * 离线跑 N 块：固定 wav → 不经过麦克风/注入 → 逐级耗时。
      *
