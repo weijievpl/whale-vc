@@ -1043,7 +1043,38 @@ object VirtualMicEngine {
         if (!registered || src.isEmpty()) return if (registered) 0 else -1
         val dst = RvcResampler.process(src, srcRate, gain)
         if (dst.isEmpty()) return 0
-        return write(dst)
+        // 【v224 / C2】注入侧打点：write 前后各取一次 elapsedRealtimeNanos，
+        // 每 128 帧落盘一行到 /sdcard/RVC_UI_Audit/inject_write.jsonl（仅 Debug）。
+        // 用途：算"App 产出这一块"到"helper 把它写进 AudioTrack"这之间的
+        // 用户态排队时长。这是端到端延迟里唯一能不含系统音频路径就测出来的一段。
+        val t0 = android.os.SystemClock.elapsedRealtimeNanos()
+        val n = write(dst)
+        val t1 = android.os.SystemClock.elapsedRealtimeNanos()
+        try {
+            injectWriteSeq++
+            if (injectWriteSeq and 0x7F == 1L || n <= 0) {
+                injectTrace("{\"seq\":$injectWriteSeq,\"samples\":${dst.size}," +
+                    "\"written\":$n,\"t0\":$t0,\"t1\":$t1,\"durUs\":${(t1 - t0) / 1000}}")
+            }
+        } catch (_: Throwable) {
+        }
+        return n
+    }
+
+    /** 注入写点序号（诊断用，仅自增）。 */
+    @Volatile private var injectWriteSeq: Long = 0L
+
+    /**
+     * 追加一行到 /sdcard/RVC_UI_Audit/inject_write.jsonl（仅 Debug）。
+     * 写失败一律吞掉：诊断绝不允许影响音频主路径。
+     */
+    private fun injectTrace(line: String) {
+        if (!com.rvc.app.BuildConfig.DEBUG) return
+        runCatching {
+            val f = java.io.File("/sdcard/RVC_UI_Audit/inject_write.jsonl")
+            f.parentFile?.mkdirs()
+            f.appendText(line + "\n")
+        }
     }
 
     /**
