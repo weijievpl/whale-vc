@@ -129,14 +129,20 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             withContext(Dispatchers.Main) {
                 _roles.value = list
                 _currentRoleId.value = pick
+                // 【v223.3 / P4】启动/刷新时载入当前模型的已保存参数。
+                restoreParams(pick)
             }
         }
     }
 
     /** 切换当前角色。若桥接运行中:自动停止并提示需重新开启变声(旧 UI 同逻辑)。 */
     fun setCurrentRole(id: String) {
+        // 【v223.3 / P4】换模型前先把旧模型的四项参数存好，再载入新模型的值。
+        // 顺序不能反：persistParams() 读的是 _currentRoleId。
+        persistParams()
         RoleManager.setCurrentRole(core.prefs, id)
         _currentRoleId.value = id
+        restoreParams(id)
         if (AppAudioPreview.isRunning()) {
             AppAudioPreview.stop()
             _halActive.value = false
@@ -779,12 +785,46 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     fun paramsIdx(): Float = _debugIdx.value.toFloatOrNull() ?: 0.20f
     fun paramsProt(): Float = _debugProt.value.toFloatOrNull() ?: 0.4f
 
-    fun setDebugKey(v: String) { _debugKey.value = v; onParamsChanged() }
-    fun setDebugRms(v: String) { _debugRms.value = v; onParamsChanged() }
-    fun setDebugIdx(v: String) { _debugIdx.value = v; onParamsChanged() }
-    fun setDebugProt(v: String) { _debugProt.value = v; onParamsChanged() }
+    fun setDebugKey(v: String) { _debugKey.value = v; persistParams(); onParamsChanged() }
+    fun setDebugRms(v: String) { _debugRms.value = v; persistParams(); onParamsChanged() }
+    fun setDebugIdx(v: String) { _debugIdx.value = v; persistParams(); onParamsChanged() }
+    fun setDebugProt(v: String) { _debugProt.value = v; persistParams(); onParamsChanged() }
     fun setDebugF0(v: String) { _debugF0.value = v; onParamsChanged() }
     fun setDebugBrightness(v: Int) { _debugBrightness.value = v; onParamsChanged() }
+
+    // ============================================================
+    // 【v223.3 / P4】参数按模型持久化
+    //
+    // 之前 key/rms/idx/prot 只活在 StateFlow 里，进程一重启就回默认，
+    // 用户每调一次都要重调（真机反馈过）。这里按当前模型 id 分键存：
+    //   rvc_par_<modelId>_key / _rms / _idx / _prot
+    // 只读写 prefs，不改任何推理路径；模型切换时先存旧的、再载新的。
+    // ============================================================
+    private fun paramPrefKey(modelId: String?, name: String): String? {
+        val mid = modelId ?: return null
+        return "rvc_par_${mid}_$name"
+    }
+
+    /** 把当前四项写回当前模型的 prefs。 */
+    private fun persistParams() {
+        val mid = _currentRoleId.value ?: return
+        val e = core.prefs.edit()
+        paramPrefKey(mid, "key")?.let { e.putString(it, _debugKey.value) }
+        paramPrefKey(mid, "rms")?.let { e.putString(it, _debugRms.value) }
+        paramPrefKey(mid, "idx")?.let { e.putString(it, _debugIdx.value) }
+        paramPrefKey(mid, "prot")?.let { e.putString(it, _debugProt.value) }
+        e.apply()
+    }
+
+    /** 从指定模型的 prefs 载入四项；没有记录则保持当前值不动。 */
+    private fun restoreParams(mid: String?) {
+        if (mid == null) return
+        val p = core.prefs
+        paramPrefKey(mid, "key")?.let { p.getString(it, null) }?.let { _debugKey.value = it }
+        paramPrefKey(mid, "rms")?.let { p.getString(it, null) }?.let { _debugRms.value = it }
+        paramPrefKey(mid, "idx")?.let { p.getString(it, null) }?.let { _debugIdx.value = it }
+        paramPrefKey(mid, "prot")?.let { p.getString(it, null) }?.let { _debugProt.value = it }
+    }
 
     // 参数一变立刻触发:若桥接运行中自动停止(和切模型一样),
     // 提示需重新开启变声;改完由用户自己点开开关。
