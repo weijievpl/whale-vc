@@ -743,6 +743,56 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val _onePassBusy = MutableStateFlow(false)
     val onePassBusy: StateFlow<Boolean> = _onePassBusy.asStateFlow()
 
+    // ---------- 【v232】采集源 A/B 探测 ----------
+    private val _probeStatus = MutableStateFlow("未运行")
+    val probeStatus: StateFlow<String> = _probeStatus.asStateFlow()
+
+    private val _probeBusy = MutableStateFlow(false)
+    val probeBusy: StateFlow<Boolean> = _probeBusy.asStateFlow()
+
+    /**
+     * 依次用 6 种 AudioSource 各录 3 秒，当场算出"有没有基音/音节包络"，
+     * 直接判定哪个源能拿到真实人声。结果写 /sdcard/RVC_UI_Audit/audio_source_probe.txt。
+     *
+     * 必须在引擎停止时跑（AudioRecord 独占，两个同时开会互相静音）。
+     */
+    fun runCaptureSourceProbe() {
+        if (_probeBusy.value) return
+        if (AppAudioPreview.isRunning()) {
+            _probeStatus.value = "请先停止变声：AudioRecord 独占，两个同时开会互相静音"
+            return
+        }
+        _probeBusy.value = true
+        viewModelScope.launch {
+            try {
+                val app = getApplication<Application>()
+                val outDir = File("/sdcard/RVC_UI_Audit").apply { mkdirs() }
+                _probeStatus.value = "录制中… 6 个 source × 3 s，请持续说话（从 1 数到 20 循环）"
+                val rs = withContext(Dispatchers.IO) {
+                    CaptureSourceProbe.runAll(File(outDir, "source_probe"), 3.0)
+                }
+                val txt = CaptureSourceProbe.format(rs)
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        File(outDir, "audio_source_probe.txt").writeText(txt)
+                    }
+                }
+                // 自动采纳第一个可用源，省得用户再手动切
+                val win = rs.firstOrNull { it.ok }
+                if (win != null) {
+                    core.setCaptureAudioSource(win.source)
+                }
+                _probeStatus.value = txt
+                debugLog("采集源探测完成: 可用=${win?.name ?: "无"}")
+            } catch (t: Throwable) {
+                _probeStatus.value = "探测失败: $t"
+                debugLog("采集源探测失败: $t")
+            } finally {
+                _probeBusy.value = false
+            }
+        }
+    }
+
     /**
      * 一键自检：把此前需要用户分别点 6 个按钮的事，串成一条流水线。
      *
@@ -828,6 +878,27 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 // ---- 4. 引擎实时状态 ----
                 progress("④ / 7 引擎状态…")
                 steps += "04_engine.txt" to withContext(Dispatchers.IO) { engineSnapshot() }
+
+                // ---- 【v232】采集源 A/B 探测 ----
+                // 【为什么放进自检】前几轮我一直在分析"导出的 wav 里是什么"，
+                // 却从没验证过"这个 App 的采集源本身能不能拿到人声"。
+                // 真机已确认：同一分钟里系统录音机(src=MIC)拿到真实人声，
+                // 本 App(src=VOICE_RECOGNITION)拿到稳态噪声。这里一次性把
+                // 6 个 source 全测一遍，把结论钉死在证据里，不再靠推。
+                if (AppAudioPreview.isRunning()) {
+                    steps += "04b_source_probe.txt" to
+                        "跳过：变声正在运行（AudioRecord 独占，探测会互相静音）\n"
+                } else {
+                    progress("④b / 7 采集源 A/B 探测（6 个 source × 3 s，请说话）…")
+                    steps += "04b_source_probe.txt" to runCatching {
+                        val rs = withContext(Dispatchers.IO) {
+                            CaptureSourceProbe.runAll(
+                                File("/sdcard/RVC_UI_Audit/source_probe"), 3.0,
+                            )
+                        }
+                        CaptureSourceProbe.format(rs)
+                    }.getOrElse { "探测失败: $it\n" }
+                }
 
                 // ---- 5. 音频路径 ----
                 progress("⑤ / 7 音频路径…")
@@ -1133,7 +1204,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
         append("块数 = ").append(recs.size).append('\n')
         append(stat("in_rms")).append('\n')
-        // 【v228】直流分量。in_rms 恒定而语音强弱无关 = DC 主导。
+        // 【v232】输入"是不是人声"的四项判据（标定值见 onnx_role.block 的注释）
+        append(stat("in_flat50")).append("   ← 谱平坦度：语音<0.60（系统录音机实测0.448），噪声0.727\n")
+        append(stat("in_kurt")).append("   ← 峰度：语音>5（录音机23.3），高斯噪声≈3\n")
+        append(stat("in_silence")).append("   ← 20ms 静音帧占比：说话必有词间停顿（录音机45.7%）\n")
         append(stat("in_mean")).append('\n')
         append(stat("dc_ratio")).append('\n')
         append(stat("ac_rms")).append('\n')
@@ -1184,10 +1258,34 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         // 一句话结论
         val inP50 = inP50r
         val actP50 = col("out_act").sorted().let { if (it.isEmpty()) 0.0 else it[it.size / 2] }
+        // 【v232】先把"输入本身是不是人声"判掉，再谈下游。
+        // 这是前几轮一直缺的一步：我反复检查 f0/out_act，却从没验证
+        // "进模型的那段信号到底有没有人的语音结构"。
+        val flatP50 = col("in_flat50").sorted().let { if (it.isEmpty()) -1.0 else it[it.size / 2] }
+        val kurtP50 = col("in_kurt").sorted().let { if (it.isEmpty()) 0.0 else it[it.size / 2] }
+        val silP50 = col("in_silence").sorted().let { if (it.isEmpty()) 0.0 else it[it.size / 2] }
+        var voicePass = 0
+        if (flatP50 in 0.01..0.60) voicePass++
+        if (kurtP50 > 5.0) voicePass++
+        if (silP50 > 0.03) voicePass++
+        val looksVoice = voicePass >= 2
+        append(String.format(
+            "【输入是否人声】平坦度p50=%.3f（语音<0.60）  峰度p50=%.2f（语音>5）  " +
+                "静音率p50=%.1f%%（说话必有停顿）  → %s\n",
+            flatP50, kurtP50, silP50 * 100,
+            if (looksVoice) "像语音（$voicePass/3）" else "不像语音（$voicePass/3）＝稳态噪声",
+        ))
         append("\n结论: ")
         append(
             when {
                 nanBad > 0 -> "存在 NaN，推理数值链路有错"
+                // 新增：输入不是人声，这是根因层
+                !looksVoice && flatP50 > 0 ->
+                    "进模型的是稳态噪声，不是人声（平坦度 %.2f 接近白噪声、峰度 %.1f 接近高斯、" +
+                        "静音帧仅 %.1f%%）。根因在**采集链路**，不在模型：同一分钟里系统录音机" +
+                        "（src=MIC）能录到你说的话，本 App（src=VOICE_RECOGNITION）拿到的全是噪声。" +
+                        "已加 04b_source_probe.txt 做 6 个 AudioSource 的 A/B，结论以它为准。"
+                        .format(flatP50, kurtP50, silP50 * 100)
                 dcP50 > 0.7 -> "信号被直流分量主导（dc_ratio=%.2f，ac_rms 仅 %.4f）".format(dcP50, acP50) +
                     " → 进入模型的不是语音，音高/内容必然全错"
                 inP50 < 0.005 && actP50 > 5 -> "输入近乎无声但输出很大 → 模型在凭空造声（自激/采集异常）"

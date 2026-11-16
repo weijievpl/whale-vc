@@ -1497,6 +1497,38 @@ class OnnxRole:
                 "in_len": int(len(blk)),
                 "in_start16": int(getattr(self, '_cur_start16', -1)),
             }
+            # 【v232】输入"是不是人声"的四项判据（同一份信号，当场算）。
+            # 前几轮我只看 in_rms / f0_voiced，这两个都是派生量，区分不了
+            # "说话" 与 "稳态噪声"。真机标定值（同一台机、同一分钟）：
+            #   系统录音机 src=MIC            平坦度0.448 峰度23.28 基音0.509 静音45.7%
+            #   RVC       src=VOICE_RECOGNITION 平坦度0.727 峰度2.84  基音0.231 静音3.9%
+            try:
+                _x = blk.astype(np.float64)
+                _F = 1024
+                if len(_x) >= _F:
+                    _fl = []
+                    for _i in range(0, len(_x) - _F, 512):
+                        _s = _x[_i:_i + _F] * np.hanning(_F)
+                        _S = np.abs(np.fft.rfft(_s)) + 1e-20
+                        _fl.append(float(np.exp(np.mean(np.log(_S))) / np.mean(_S)))
+                    self._e0_raw["in_flat50"] = round(float(np.percentile(_fl, 50)), 4) if _fl else -1.0
+                else:
+                    self._e0_raw["in_flat50"] = -1.0
+                _m = float(_x.mean())
+                _v = float(np.var(_x))
+                self._e0_raw["in_kurt"] = round(
+                    float(np.mean((_x - _m) ** 4) / (_v * _v)) if _v > 1e-18 else 0.0, 3)
+                # 静音帧占比（20ms 帧 rms < 0.01）
+                _fr = int(0.02 * SRC_SR)
+                _sil = _nfr = 0
+                for _i in range(0, max(0, len(_x) - _fr), _fr):
+                    _r = float(np.sqrt(np.mean(_x[_i:_i + _fr] ** 2)))
+                    if _r < 0.01:
+                        _sil += 1
+                    _nfr += 1
+                self._e0_raw["in_silence"] = round(_sil / float(_nfr), 4) if _nfr else 0.0
+            except Exception:
+                pass
         except Exception:
             self._e0_raw = {}
         # 【v0.2.5 块级静音门 + 迟滞（hangover）】

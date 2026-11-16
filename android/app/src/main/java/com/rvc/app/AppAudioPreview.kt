@@ -22,6 +22,18 @@ import java.nio.ByteOrder
  */
 object AppAudioPreview {
     private const val TAG = "RvcAppPreview"
+    /** 【v232】AudioSource 数字 → 可读名，便于日志直接对照。 */
+    private fun sourceName(s: Int): String = when (s) {
+        0 -> "DEFAULT"
+        1 -> "MIC"
+        6 -> "VOICE_RECOGNITION"
+        7 -> "VOICE_COMMUNICATION"
+        5 -> "CAMCORDER"
+        9 -> "UNPROCESSED"
+        10 -> "VOICE_PERFORMANCE"
+        else -> "OTHER($s)"
+    }
+
     private const val INPUT_RATE = 48_000
     private const val OUTPUT_RATE = 40_000
     private const val INPUT_BLOCK = 960 // 20ms @ 48k，避免 AudioRecord 大块堆积
@@ -375,8 +387,13 @@ object AppAudioPreview {
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_FLOAT,
                 ).coerceAtLeast(INPUT_BLOCK * 4)
+                // 【v232】不再硬编码 VOICE_RECOGNITION。
+                // 实测同一台机器：系统录音机用 MIC 拿到真实人声，
+                // RVC 用 VOICE_RECOGNITION 拿到的是稳态噪声（无基音、无音节包络）。
+                // 详见 RvcCore.captureAudioSource() 的注释与被测数字。
+                val capSrc = core.captureAudioSource()
                 rec = AudioRecord.Builder()
-                    .setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+                    .setAudioSource(capSrc)
                     .setAudioFormat(
                         AudioFormat.Builder()
                             .setSampleRate(INPUT_RATE)
@@ -425,18 +442,9 @@ object AppAudioPreview {
                     }
                 }
                 val input = FloatArray(INPUT_BLOCK)
-                // 【v229 / E4-1】记录采集与播放实际路由到的设备。
-                // 这是判断"回灌"的关键证据：如果采集端路由到 speaker 或
-                // 与输出端是同一个设备，引擎自己的输出就会录进输入。
-                runCatching {
-                    val rd = rec.routedDevice
-                    val td = track.routedDevice
-                    core.logToPy(
-                        "[e4-route] rec_dev=${rd?.type}/${rd?.productName}/${rd?.address} " +
-                            "track_dev=${td?.type}/${td?.productName}/${td?.address} " +
-                            "src=VOICE_RECOGNITION"
-                    )
-                }
+                // 【v232】[e4-route] 移到 rec.startRecording() 之后（见下方）。
+                // 旧位置在 startRecording() 之前，routedDevice 必然为 null，
+                // 于是这条唯一能证明"到底用了哪个麦克风"的日志一直是空的。
                 var gainProbe = 0
                 // 【v0.3.7】贴顶统计累加器 + 诊断打点计数（见 ①read 处）
                 var clipAccum = 0L
@@ -515,6 +523,18 @@ object AppAudioPreview {
                     core.logToPy("[fx] 关闭系统音效失败: ${it.message}")
                 }
                 track.play()
+                // 【v232 / E4-1】记录采集与播放实际路由到的设备。
+                // 必须在 rec.startRecording() **之后**读 —— 启动前 routedDevice 为 null。
+                // 这是判断"到底用了哪个麦克风 / 是否回灌"的唯一可信证据。
+                runCatching {
+                    val rd = rec.routedDevice
+                    val td = track.routedDevice
+                    core.logToPy(
+                        "[e4-route] rec_dev=${rd?.type}/${rd?.productName}/${rd?.address} " +
+                            "track_dev=${td?.type}/${td?.productName}/${td?.address} " +
+                            "src=$capSrc name=${sourceName(capSrc)}"
+                    )
+                }
                 onStatus(if (useOnnxRole)
                     "ONNX 角色试听已启动（每 0.64s 出一段）"
                 else

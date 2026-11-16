@@ -119,6 +119,54 @@ fun DebugScreen(
                 }
             }
 
+            // ---- 【v232】采集源 A/B 探测 ----
+            // 存在的理由：真机已确认"系统录音机(MIC)能录到人声、本 App
+            // (VOICE_RECOGNITION)只能录到稳态噪声"。这个按钮在同一进程里
+            // 只切换 AudioSource，逐个实测并给出人声判据，把结论钉死。
+            item(key = "srcprobe-title") { SmallTitle(text = "采集源探测（说话时点）") }
+
+            item(key = "srcprobe-desc") {
+                Card(
+                    modifier = Modifier
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 8.dp),
+                ) {
+                    Text(
+                        text = "先停止变声，然后点开始，持续说话（1→20 循环）。\n" +
+                            "6 个 AudioSource 各录 3 s，当场算平坦度/峰度/基音/静音率，" +
+                            "判定哪个源能拿到你的真实人声。\n" +
+                            "结果：/sdcard/RVC_UI_Audit/audio_source_probe.txt（也会进一键自检的 zip）",
+                        modifier = Modifier.padding(16.dp),
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+
+            item(key = "srcprobe-run") {
+                val busy by vm.probeBusy.collectAsStateWithLifecycle()
+                val st by vm.probeStatus.collectAsStateWithLifecycle()
+                Column {
+                    ActionButton(
+                        if (busy) "录制中…（请持续说话）" else "采集源 A/B 探测",
+                        { if (!busy) vm.runCaptureSourceProbe() },
+                        Modifier.fillMaxWidth(),
+                    )
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp)
+                            .padding(bottom = 8.dp),
+                    ) {
+                        Text(
+                            text = st,
+                            modifier = Modifier.padding(16.dp),
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            fontSize = 10.sp,
+                        )
+                    }
+                }
+            }
+
             // ---- 参数提示 ----
             item(key = "param-hint") {
                 Card(

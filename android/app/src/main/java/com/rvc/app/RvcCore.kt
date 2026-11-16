@@ -292,6 +292,35 @@ class RvcCore(applicationContext: Context) {
     /** RNNoise 轻降噪开关（prefs），默认关。 */
     fun rnNoiseEnabled(): Boolean = prefs.getBoolean("rnnoise_enabled", false)
 
+    /**
+     * 【v232】采集用的 AudioSource，默认 MIC=1。
+     *
+     * 【为什么必须是 MIC，而不是 VOICE_RECOGNITION】
+     * 真机证据（2026-11-16 21:11，同一台机器、同一分钟、同一支麦克风）：
+     *
+     *   com.android.soundrecorder  src:MIC               → 你的真实人声
+     *     rms=0.076 谱平坦度=0.448 峰度=23.28 基音=228.6Hz(ac=0.509) 100ms能量起伏=1.14
+     *
+     *   com.rvc.app                src:VOICE_RECOGNITION → 稳态噪声
+     *     rms=0.257 谱平坦度=0.727 峰度=2.84  基音=1000Hz(ac=0.231)  100ms能量起伏=0.30
+     *
+     * VOICE_RECOGNITION 本该是"最干净"的源（AOSP CDD 要求该源默认关闭
+     * NS/AGC，且给出 100Hz–4kHz ±3dB 的平坦响应目标），但这台 HyperOS
+     * 设备上它返回的是近似高斯的宽带噪声：没有音节包络、没有基音、
+     * 全程无一帧静音。RVC 的 F0/ContentVec 拿这种输入判不出基频，
+     * 生成器只能靠先验编音 —— 这就是用户听到的"爆炸声/全是高音"。
+     *
+     * 改成 MIC 后与系统录音机完全同源，才可能拿到同样的信号。
+     * 保留 prefs 覆盖，方便调试页做 A/B 实测再定案。
+     */
+    fun captureAudioSource(): Int = prefs.getInt(
+        "capture_audio_source", android.media.MediaRecorder.AudioSource.MIC,
+    )
+
+    fun setCaptureAudioSource(src: Int) {
+        prefs.edit().putInt("capture_audio_source", src).apply()
+    }
+
     /** 机架 JSON：从 prefs 组装（机架关闭返回 null）。 */
     fun rackJsonSafe(): String? {
         if (!prefs.getBoolean("rack_enabled", false)) return null
