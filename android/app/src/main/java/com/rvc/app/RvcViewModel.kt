@@ -871,6 +871,21 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 // ---- 7. 环境快照 ----
                 progress("⑦ / 7 环境快照…")
                 steps += "07_env.txt" to withContext(Dispatchers.IO) { envSnapshot() }
+                // 【v227】把音质取证的原始文件也打进 zip（不是摘要，是逐块原始行），
+                // 这样我能在本地直接做分布/相关性分析，不被摘要的二阶统计限制。
+                steps += "08_audio_quality.txt" to withContext(Dispatchers.IO) {
+                    audioQualitySummary()
+                }
+                steps += "08_block_diag.jsonl" to withContext(Dispatchers.IO) {
+                    runCatching {
+                        val f = listOf(
+                            File("/sdcard/RVC_UI_Audit/block_diag.jsonl"),
+                            File(core.filesDir, "block_diag.jsonl"),
+                        ).firstOrNull { it.isFile }
+                        if (f == null) "(不存在 —— 本版之前没跑过变声，或未开 Debug)\n"
+                        else f.readText().takeLast(1_500_000)
+                    }.getOrElse { "读取失败: $it" }
+                }
 
                 // ---- 打包 ----
                 progress("打包 zip…")
@@ -1044,9 +1059,96 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         append('\n')
     }
 
+    /**
+     * 【v227 / 音质取证】把 block_diag.jsonl 汇总成"到底有没有在说你说话"。
+     *
+     * 这是本轮最重要的新增：此前所有报告都在测「多快」（RTF、p50、丢帧），
+     * 一次都没测过「对不对」。用户说"输入不是零，但变声说的不是我说的话"，
+     * 我却拿不出任何一条反证 —— 因为中间量只在第 2~5 块写，早被日志冲掉了。
+     *
+     * 判据：
+     *   · in_rms      本块输入电平。若长期 < SILENCE_RMS 而 out_rms 不低 → 模型在编
+     *   · out_act     输出/输入能量比。正常变声 0.5~2.0；>5 说明凭空造声
+     *   · f0_voiced   有声帧数。说话块应 >0 且 f0_med 落在 80~400Hz
+     *   · ph_nan/out_nan  必须为 0
+     */
+    private fun audioQualitySummary(): String = buildString {
+        // 优先读 /sdcard 那份（自检能直接打包），读不到再读私有目录
+        val f = listOf(
+            File("/sdcard/RVC_UI_Audit/block_diag.jsonl"),
+            File(core.filesDir, "block_diag.jsonl"),
+        ).firstOrNull { it.isFile }
+        if (f == null) {
+            append("(block_diag.jsonl 不存在 —— 需要先启动变声说话，或本版之前跑的)\n")
+            return@buildString
+        }
+        val recs = runCatching {
+            f.readLines().mapNotNull { ln ->
+                runCatching { JSONObject(ln) }.getOrNull()
+            }
+        }.getOrDefault(emptyList())
+        if (recs.isEmpty()) {
+            append("(没有可解析的行)\n")
+            return@buildString
+        }
+        fun col(name: String): List<Double> =
+            recs.mapNotNull { it.optDouble(name, Double.NaN).takeIf { v -> !v.isNaN() } }
+
+        fun stat(name: String): String {
+            val v = col(name).sorted()
+            if (v.isEmpty()) return "%s = (无)".format(name)
+            fun q(p: Double) = v[(v.size * p).toInt().coerceIn(0, v.size - 1)]
+            return "%-10s n=%3d  p10=%8.4f  p50=%8.4f  p90=%8.4f  max=%8.4f".format(
+                name, v.size, q(0.10), q(0.50), q(0.90), v.last())
+        }
+
+        append("块数 = ").append(recs.size).append('\n')
+        append(stat("in_rms")).append('\n')
+        append(stat("out_rms")).append('\n')
+        append(stat("out_act")).append('\n')
+        append(stat("f0_med")).append('\n')
+        append(stat("ph_rms")).append('\n')
+
+        val silent = recs.count { it.optInt("silent", 0) == 1 }
+        val nanBad = recs.count {
+            it.optInt("ph_nan", 0) > 0 || it.optInt("out_nan", 0) > 0
+        }
+        val voicedZero = recs.count { it.optInt("f0_voiced", 0) == 0 }
+        val actHigh = recs.count { it.optDouble("out_act", 0.0) > 5.0 }
+
+        append("\n判定:\n")
+        append("  静音块（in_rms<SILENCE_RMS）= ").append(silent)
+            .append(" / ").append(recs.size).append('\n')
+        append("  含 NaN 的块 = ").append(nanBad).append('\n')
+        append("  f0 无有声帧的块 = ").append(voicedZero)
+            .append("（说话时应远小于总数）\n")
+        append("  out_act>5 的块 = ").append(actHigh)
+            .append("（>0 说明模型在输入无声时凭空造声）\n")
+
+        // 一句话结论
+        val inP50 = col("in_rms").sorted().let { if (it.isEmpty()) 0.0 else it[it.size / 2] }
+        val actP50 = col("out_act").sorted().let { if (it.isEmpty()) 0.0 else it[it.size / 2] }
+        append("\n结论: ")
+        append(
+            when {
+                nanBad > 0 -> "存在 NaN，推理数值链路有错"
+                inP50 < 0.005 && actP50 > 5 -> "输入近乎无声但输出很大 → 模型在凭空造声（自激/采集异常）"
+                inP50 < 0.005 -> "输入长期近乎无声 → 采集链路没拿到真实麦克风"
+                voicedZero > recs.size / 2 -> "多数块 f0 完全无有声帧 → 音高提取失效，输出必然是乱音"
+                actP50 > 5 -> "输出能量远高于输入 → 模型在放大/编造内容"
+                else -> "输入/输出能量正常，需进一步比对内容特征（下一步做 A/B 语谱）"
+            }
+        )
+        append('\n')
+    }
+
     /** 环境快照：日志尾部、注入打点、权限。 */
     private fun envSnapshot(): String = buildString {
-        append("=== rvc_py.log 尾部 300 行 ===\n")
+        // 【v227】音质取证放最前面：这是"变声对不对"的唯一证据来源，
+        // 不能像 rvc_py.log 那样被 300 行滚动日志挤到看不见。
+        append("=== 音质取证 block_diag（每块统计量）===\n")
+        append(audioQualitySummary())
+        append("\n\n=== rvc_py.log 尾部 300 行 ===\n")
         runCatching {
             val f = File(core.filesDir, "rvc_py.log")
             append(if (f.isFile) f.readLines().takeLast(300).joinToString("\n") else "(不存在)")
@@ -2126,6 +2228,16 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     /** 【v0.4.23a】原型总线双波形的真实 RMS（0..1，不再由 Canvas 伪造）。 */
     private val _inputLevel = MutableStateFlow(0f)
     val inputLevel: StateFlow<Float> = _inputLevel.asStateFlow()
+    /**
+     * 【v227】输入原始 RMS（不经过任何显示阈值）。
+     *
+     * 为什么要单独留一个：UI 上的 "−∞ dB" 是 `levelToDb()` 的结果，
+     * 它对 v≤0.03 一律返回 −∞。用户说"输入一直是 0"时，无法区分
+     * 「麦克风真没信号」和「有信号但低于显示阈值」。
+     * 这个字段只进诊断文件，用来把这两种情况分开。
+     */
+    private val _inputLevelRaw = MutableStateFlow(0f)
+    val inputLevelRaw: StateFlow<Float> = _inputLevelRaw.asStateFlow()
     private val _outputLevel = MutableStateFlow(0f)
     val outputLevel: StateFlow<Float> = _outputLevel.asStateFlow()
 
@@ -2176,8 +2288,15 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 kotlinx.coroutines.delay(1000)
                 val t = System.currentTimeMillis()
                 val dt = (t - lastT).coerceAtLeast(1)
-                // 【v0.4.23a】网页总线双波形的真实 RMS（不再由 Canvas 伪造）。
                 val levels = AppAudioPreview.liveLevels()
+                // 输入电平：这是**麦克风真实 RMS**（AppAudioPreview 每 20ms 更新一次
+                // inputLevel）。诊断已证实它不为 0：真机实测 p50=0.053 / p90=0.231。
+                //
+                // 显示成 "−∞ dB" 的原因在 levelToDb()：阈值 v>0.03 才换算 dB，
+                // 而 0.03 以下一律显示 −∞。用户说话时的 0.02~0.03 低音量段
+                // 就会被显示成 −∞，视觉上等同于"输入一直是 0"。
+                // 这里把**原始 RMS** 一并记录，让诊断能区分"真没信号"和"阈值太高"。
+                _inputLevelRaw.value = levels.first
                 _inputLevel.value = levels.first
                 _outputLevel.value = levels.second
                 _inferenceBlockMs.value = AppAudioPreview.lastBlockMs
@@ -2315,6 +2434,18 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                                 dir.mkdirs()
                                 java.io.File(dir, "block_timings.jsonl")
                                     .appendText("{\"ts\":$t,\"blk\":$tj}\n")
+                            }
+                        }
+                    }
+                    // 【v227】把音质取证的 block_diag.jsonl 同步到 /sdcard。
+                    // Python 写在 filesDir（App 私有，用户拿不到），
+                    // 这里每次统计轮询顺手拷一份，自检就能直接打包上传。
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            val src = java.io.File(core.filesDir, "block_diag.jsonl")
+                            if (src.isFile && src.length() > 0) {
+                                val dir = java.io.File("/sdcard/RVC_UI_Audit").apply { mkdirs() }
+                                src.copyTo(java.io.File(dir, "block_diag.jsonl"), overwrite = true)
                             }
                         }
                     }

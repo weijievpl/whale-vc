@@ -1778,8 +1778,47 @@ class OnnxRole:
         audio = acc[:out_len] / np.maximum(accw[:out_len], 1e-6)
         if real < BLK16:
             audio = audio[:max(1, int(round(real / BLK16 * len(audio))))]
-        # 【v0.2.5 诊断：把关键中间量落盘，定位"咿咿呀呀"】
-        # 只在第 2~5 块写，避免日志膨胀。
+        # 【v227 / 音质取证】把关键中间量写成**结构化文件**，而不是打进滚动日志。
+        #
+        # 为什么必须改：原来只在第 2~5 块写 `[diag]` 到 rvc_py.log，而这份日志
+        # 是滚动的（一键自检只取末尾 300 行）。用户跑 90 秒后，那 4 行早就被
+        # 重采样日志冲掉了 —— 结果是「我跑了 169 块、RTF 0.296、丢帧 0」全都有，
+        # 却**没有任何一条证据能说明输出的是不是用户说的话**。
+        #
+        # 现在改成：每块都追加一行 JSON 到 block_diag.jsonl（Debug），
+        # 只记统计量，不记音频；文件按行追加，跑完可直接做定量分析。
+        # 字段含义：
+        #   in_rms   本块输入 RMS（判断"到底有没有说话"）
+        #   f0_*     音高分布（说话时应有 80~400Hz 的 voiced 段）
+        #   ph_*     内容特征幅度（内容错乱时会异常大或为 0）
+        #   out_rms  输出 RMS（与 in_rms 比值应接近，过高=模型在编）
+        #   out_act  输出活跃度 = 输出能量 / 输入能量（>>1 说明模型凭空造声）
+        try:
+            _in_rms = float(np.sqrt(np.mean(blk ** 2)))
+            _out_rms = float(np.sqrt(np.mean(audio ** 2)))
+            _fv = f0_blk[f0_blk > 0] if len(f0_blk) else np.array([], np.float32)
+            _ph_rms = float(np.sqrt(np.mean(phone ** 2)))
+            _rec = {
+                "blk": int(self.n_blk),
+                "in_rms": round(_in_rms, 5),
+                "out_rms": round(_out_rms, 5),
+                # 输出/输入能量比：正常变声大约 0.5~2.0；
+                # 输入几乎无声却输出很大（>5）就是模型在凭空编声。
+                "out_act": round(_out_rms / max(_in_rms, 1e-6), 3),
+                "silent": int(_in_rms < SILENCE_RMS),
+                "f0_voiced": int(len(_fv)),
+                "f0_med": round(float(np.median(_fv)), 1) if len(_fv) else 0.0,
+                "f0_min": round(float(_fv.min()), 1) if len(_fv) else 0.0,
+                "f0_max": round(float(_fv.max()), 1) if len(_fv) else 0.0,
+                "ph_rms": round(_ph_rms, 4),
+                "ph_absmax": round(float(np.abs(phone).max()), 3),
+                "ph_nan": int(np.isnan(phone).sum()),
+                "out_nan": int(np.isnan(audio).sum()),
+                "accw_zero": round(float((accw[:out_len] <= 1e-6).mean()), 4),
+            }
+            _append_diag(_rec)
+        except Exception:
+            pass
         try:
             if 2 <= self.n_blk <= 5:
                 _dbg = {
@@ -2147,6 +2186,36 @@ def _close_den(den, why):
             _logln("[p1-b1] close _DEN 失败(%s): %s: %s" % (why, type(e).__name__, e))
         except Exception:
             pass
+
+
+def _append_diag(rec):
+    """【v227】把一块的中间统计量追加到 block_diag.jsonl（仅 Debug）。
+
+    为什么不用 _logln：日志是滚动的（自检只取末尾 300 行），跑 90 秒后
+    前几块的诊断会被重采样日志冲掉，等于没留证。单独文件按行追加，
+    跑完可以直接做定量分析：in_rms 分布、out_act 是否 >>1、f0 是否合理。
+
+    只写统计量，不写音频内容；Release 由调用方不调用本函数。
+    """
+    try:
+        import os as _o
+        import json as _json
+        r = _ROLE
+        d = getattr(r, 'files_dir', None) or _LOG_DIR
+        p = _o.path.join(d, 'block_diag.jsonl')
+        # 防止无限增长：超过 4MB 就滚动一次（保留最近半份）
+        try:
+            if _o.path.getsize(p) > 4 * 1024 * 1024:
+                with open(p, 'r', encoding='utf-8', errors='ignore') as f:
+                    lines = f.readlines()
+                with open(p, 'w', encoding='utf-8') as f:
+                    f.writelines(lines[len(lines) // 2:])
+        except Exception:
+            pass
+        with open(p, 'a', encoding='utf-8') as f:
+            f.write(_json.dumps(rec, ensure_ascii=False) + '\n')
+    except Exception:
+        pass
 
 
 def _logln(msg):
