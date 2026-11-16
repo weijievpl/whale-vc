@@ -93,14 +93,21 @@ def _qnn_tensor_name(gsv, candidates):
 
 SRC_SR = 16000
 OUT_SR = 40000
-# 块长可调：块越长 ContentVec 特征越接近整段推理（实测 0.64s→余弦0.043，
-# 1.28s→0.186，2.56s→0.610，5.12s→0.882），音质越好，但延迟同比例增加。
-# 用环境变量 RVC_BLOCK_SEC 覆盖（Kotlin 侧按性能/场景设置）。
+# 块长可调（RVC_BLOCK_SEC），但**默认 0.64s 不要动**：加块长会同时抬高延迟与
+# 生成器窗口数。真正决定"特征看到多少历史"的是 ContentVec ctx 的输入尺寸
+# （10240=0.64s / 20480=1.28s），它是编译进 ctx 的固定值，改不了。
+#
+# 【v224 / D2 更正】这里原先写着"0.64s→余弦0.043，1.28s→0.186，2.56s→0.610，
+# 5.12s→0.882"。本轮用真正的 ContentVec 重做同一实验，实测 0.64s vs 1.28s
+# 同位帧余弦是 **0.6744**（n=651），与那组数字差一个量级 —— 那组数字来源不明
+# （不是 hubert768v2，也不是 ContentVec），**已删除，不要再引用**。
+# 权威数据：docs/audit_evidence/d2_contentvec_context.json
 import os as _os
 BLOCK_SEC = float(_os.environ.get("RVC_BLOCK_SEC", "0.64"))
 BLK16 = int(BLOCK_SEC * SRC_SR)
 # gen 模型硬约束：输入固定 64 帧（0.64s）。块长加大的意义是让 ContentVec 的
-# layer_norm/注意力看到更长的上下文（实测余弦 0.64s→0.043, 1.28s→0.186），
+# layer_norm/注意力看到更长的上下文；该收益的权威数字见 D2 实测 0.6744
+# （0.64s vs 1.28s 同位帧余弦），不要引用旧注释里那组 0.043/0.186。
 # gen 仍按 64 帧滑窗 + OLA 推理。
 T = 64                                # gen 窗长（帧@100fps）
 NFEAT = int(BLOCK_SEC * 100)          # 特征帧数 = 块长@100fps
@@ -1424,7 +1431,7 @@ class OnnxRole:
 
         架构（gen 模型固定 64 帧输入，无法改）：
           1. ContentVec/rmvpe 对整块（BLOCK_SEC，默认 1.28s）一次推理
-             → layer_norm 统计量与整段接近（实测余弦 0.043→0.186）
+             → layer_norm 统计量与整段接近（D2 实测 0.64s→1.28s 余弦 0.6744）
           2. gen 按 64 帧（0.64s）滑窗切片，stride=48 帧（重叠 16 帧）
           3. 子窗输出在 100fps 帧域用 hann² 权重 OLA 混合，消除子窗边界
         """
@@ -2438,6 +2445,12 @@ def info():
     # prot_effective：protect 在当前推理路径是否真的被使用（ONNX 角色路径 = False）
     _idx = "1" if getattr(_ROLE, 'index_loaded', False) else "0"
     _prot = "1" if getattr(_ROLE, 'prot_effective', False) else "0"
+    # 【v224 / D1】特征上下文到底用了几秒。这不是可由 RVC_BLOCK_SEC 调的参数，
+    # 而是 ContentVec ctx 的输入尺寸决定的固定档位：
+    #   cv20480=True  → 20480 样本 = 1.28 s（v9 回看：历史块 + 当前块）
+    #   cv20480=False → 10240 样本 = 0.64 s
+    _ctx_src = ('1.28s(20480)' if getattr(_ROLE, 'cv20480', False)
+                else '0.64s(10240)')
     # 【v224 / A2/A3】ctx 加载摘要：成功几个 / 失败几个 + 各 ctx 的编译 SDK。
     # UI 和 rvc_status.json 都吃这一行，不允许"静默回退"——
     # 回退必须能看见，否则用户以为自己在跑 HTP。
@@ -2449,10 +2462,11 @@ def info():
         for k, e in _cs.items()) or "none"
     # QNN 运行库的版本：从 nativeLibDir 里扫一次（缓存），用来判断"2.40 ctx 在
     # 2.47 运行库下是否可行"这类兼容问题。
-    return ("onnx_role: mode=%s feat=%s init=%.2fs pitch=%.1f rms_mix=%.2f 块数=%d 丢帧=%d "
+    return ("onnx_role: mode=%s feat=%s ctx_src=%s init=%.2fs pitch=%.1f rms_mix=%.2f "
+            "块数=%d 丢帧=%d "
             "每块 hub=%.0f f0=%.0f gen=%.0f(sgen=%.0f+htp=%.0f) 合计=%.0fms "
             "index_loaded=%s prot_effective=%s ctx_ok=%d/%d [%s]") % (
-        _ROLE.mode, getattr(_ROLE, 'feat_name', '?'), _ROLE.init_s, _ROLE.pitch,
+        _ROLE.mode, getattr(_ROLE, 'feat_name', '?'), _ctx_src, _ROLE.init_s, _ROLE.pitch,
         _ROLE.rms_mix, _ROLE.n_blk, _DROPPED,
         _ROLE.t_hub * 1000 / n, _ROLE.t_f0 * 1000 / n, _ROLE.t_gen * 1000 / n,
         _tsg, _tfh,

@@ -1724,6 +1724,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
   "mode": "${modeField(rawInfo)}",
   "feat": "${featField(rawInfo)}",
   "ctxOk": ${ctxOkField(rawInfo)},
+  "ctxSrc": "${ctxSrcField(rawInfo)}",
   "injectTargets": ${_injectTargets.value.map { "\"${it.name}\"" }},
   "captureSource": "${_captureSourceName.value}",
   "rootType": "${_rootType.value}",
@@ -1866,6 +1867,15 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val i = info.indexOf("feat=")
         if (i < 0) return "?"
         val rest = info.substring(i + 5)
+        val end = rest.indexOf(' ')
+        return (if (end > 0) rest.substring(0, end) else rest).trim()
+    }
+
+    /** 特征上下文档位：1.28s(20480) / 0.64s(10240)。解析不到给 "?"。 */
+    private fun ctxSrcField(info: String): String {
+        val i = info.indexOf("ctx_src=")
+        if (i < 0) return "?"
+        val rest = info.substring(i + 8)
         val end = rest.indexOf(' ')
         return (if (end > 0) rest.substring(0, end) else rest).trim()
     }
