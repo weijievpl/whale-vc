@@ -14,6 +14,43 @@ import java.util.zip.ZipInputStream
 data class RoleInfo(val modelId: String, val name: String, val dir: File)
 
 /**
+ * 【v223.3 / P3】模型目录完整性。
+ *
+ * 真机事故：`/sdcard/models/hutao_broken_old/` 只有 `hutao.onnx` + `hubert.onnx`，
+ * 缺 `hubert768v2.onnx` / `rmvpe.onnx` / `contentvec_*.onnx`，被模型页当作
+ * 正常卡片列出，用户点选后引擎在 `onnx_role.create()` 里抛
+ * `Load model ... hubert768v2.onnx failed: File doesn't exist`。
+ * 模型页当时没有任何"不完整"标识，用户完全看不出区别。
+ *
+ * 这里只做只读扫描：列出每个目录实际缺哪些必需件，让 UI 标注并禁止选中。
+ * 不改加载逻辑、不改任何数值路径。
+ */
+object ModelIntegrity {
+    /** 引擎 create() 至少要有的特征提取器之一（onnx_role 里 _find_contentvec 的候选）。 */
+    private val FEATURE_ANY = listOf(
+        "contentvec_10240.onnx", "contentvec.onnx", "hubert768v2.onnx",
+    )
+    /** 必需件（必须全部存在）。 */
+    private val REQUIRED = listOf("hutao.onnx", "rmvpe.onnx")
+
+    /** 返回缺失项；空列表 = 完整。 */
+    fun missing(dir: File): List<String> {
+        val miss = ArrayList<String>()
+        for (f in REQUIRED) if (!File(dir, f).isFile) miss += f
+        if (FEATURE_ANY.none { File(dir, it).isFile }) miss += FEATURE_ANY.joinToString(" / ")
+        return miss
+    }
+
+    fun isComplete(dir: File): Boolean = missing(dir).isEmpty()
+
+    /** 给 UI 看的一句话原因。 */
+    fun reason(dir: File): String? {
+        val m = missing(dir)
+        return if (m.isEmpty()) null else "缺 " + m.joinToString("、")
+    }
+}
+
+/**
  * 角色包/共享件管理。
  *
  * 目录约定:

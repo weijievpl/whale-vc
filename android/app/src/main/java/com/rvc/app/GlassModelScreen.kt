@@ -289,6 +289,19 @@ fun GlassModelScreen(
                                 ?: "已导入角色",
                             fontSize = 13.sp, color = CoverTextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
+                        // 【v223.3 / P3】不完整目录（例如 hutao_broken_old 缺
+                        // hubert768v2/rmvpe）在这里标出来，点选后引擎才不会
+                        // 抛 File doesn't exist 而没有解释。
+                        val missReason = remember(r.dir.absolutePath) {
+                            ModelIntegrity.reason(r.dir)
+                        }
+                        if (missReason != null) {
+                            Text(
+                                "不完整 · $missReason",
+                                fontSize = 11.sp, color = CoverTextSecondary,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -330,6 +343,10 @@ fun GlassModelScreen(
         val isAct = selRole != null && selRole.modelId == currentRoleId
         val clay = GlassPalette.skin == "clay"
         val useInteraction = remember(selRole?.modelId) { MutableInteractionSource() }
+        // 【v223.3 / P3】不完整的模型目录不允许选中（引擎 create() 必然失败）。
+        val selIncomplete = remember(selRole?.dir?.absolutePath) {
+            selRole?.dir?.let { !ModelIntegrity.isComplete(it) } ?: false
+        }
         val usePressed by useInteraction.collectIsPressedAsState()
         val useScale by animateFloatAsState(
             // 网页 clay `.btn:active` 改为内凹而非缩放；至少先避免在暖棕
@@ -387,14 +404,17 @@ fun GlassModelScreen(
                 .clip(GlassPalette.PillShape)
                 .background(useBackground)
                 .border(1.dp, useBorder, GlassPalette.PillShape)
-                .clickable(interactionSource = useInteraction, indication = null, enabled = !isAct && selRole != null) {
+                .clickable(interactionSource = useInteraction, indication = null,
+                    enabled = !isAct && selRole != null && !selIncomplete) {
                     scope.launch(Dispatchers.Main) { selRole?.let { vm.setCurrentRole(it.modelId) } }
                 },
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                if (isAct) "当前使用中" else "使用「${selRole?.name ?: "-"}」",
+                if (isAct) "当前使用中"
+                else if (selIncomplete) "模型不完整，无法使用"
+                else "使用「${selRole?.name ?: "-"}」",
                 fontSize = 15.sp,
                 color = useTextColor,
                 fontWeight = androidx.compose.ui.text.font.FontWeight(600),
