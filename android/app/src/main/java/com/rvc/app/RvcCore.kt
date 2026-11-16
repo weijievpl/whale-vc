@@ -183,16 +183,24 @@ class RvcCore(applicationContext: Context) {
     }
 
     /** 创建 ONNX 角色流（hubert/rmvpe 走 HTP，gen 走 ORT）。
-     *  indexRate：音色索引强度，实测最优 0.2（见 onnx_role.py 注释）。 */
+     *  indexRate：音色索引强度，实测最优 0.2（见 onnx_role.py 注释）。
+     *
+     *  threads 默认 6：H5 实测（PRoot CPU EP，真实尺寸张量，warmup 后 7 次采样）
+     *  intra-op 2/3/4/6/8 线程的三段合计 p50 = 704 / 881 / 737 / **524** / 800 ms。
+     *  6 线程比原来的 4 线程快 29%（对应 docs/audit_evidence/h5_cpu_tuning.json）。
+     *  8 线程反而变慢（大核只有 2 个，超订会争抢）。这条对 CPU 回退路径有效；
+     *  HTP 路径下 ORT 只跑 sgen，影响可忽略。
+     */
     fun pyOnnxCreate(
         useQnn: Boolean = true,
         pitch: Float = 0f,
         rmsMix: Float = 0.75f,
         indexRate: Float = DEFAULT_INDEX_RATE,
+        threads: Int = 6,
     ) {
         ensurePy()
         val dir = onnxModelDir() ?: throw RuntimeException("未找到 hutao.onnx（/sdcard/models/胡桃）")
-        pyOnnx().callAttr("create", dir.absolutePath, nativeLibDir(), useQnn, 4, pitch, rmsMix,
+        pyOnnx().callAttr("create", dir.absolutePath, nativeLibDir(), useQnn, threads, pitch, rmsMix,
             filesDir.absolutePath, RoleManager.effectiveSoc(),
             true, true, true, indexRate)
     }

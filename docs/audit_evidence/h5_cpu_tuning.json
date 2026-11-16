@@ -1,0 +1,310 @@
+{
+ "cases": [
+  "hubert768v2.onnx",
+  "rmvpe.onnx",
+  "hutao.onnx"
+ ],
+ "n": 7,
+ "rows": [
+  {
+   "threads": 2,
+   "opt": "ALL",
+   "arena": true,
+   "spin": null,
+   "hubert768v2.onnx": {
+    "create_ms": 837.9,
+    "n": 7,
+    "p50": 72.4,
+    "p95": 90.3,
+    "min": 69.5,
+    "max": 90.3
+   },
+   "rmvpe.onnx": {
+    "create_ms": 361.1,
+    "n": 7,
+    "p50": 159.4,
+    "p95": 179.8,
+    "min": 133.6,
+    "max": 179.8
+   },
+   "hutao.onnx": {
+    "create_ms": 194.7,
+    "n": 7,
+    "p50": 472.3,
+    "p95": 486.3,
+    "min": 431.5,
+    "max": 486.3
+   }
+  },
+  {
+   "threads": 3,
+   "opt": "ALL",
+   "arena": true,
+   "spin": null,
+   "hubert768v2.onnx": {
+    "create_ms": 383.5,
+    "n": 7,
+    "p50": 93.8,
+    "p95": 100.2,
+    "min": 92.9,
+    "max": 100.2
+   },
+   "rmvpe.onnx": {
+    "create_ms": 246.2,
+    "n": 7,
+    "p50": 201.0,
+    "p95": 210.1,
+    "min": 198.5,
+    "max": 210.1
+   },
+   "hutao.onnx": {
+    "create_ms": 169.8,
+    "n": 7,
+    "p50": 586.0,
+    "p95": 597.8,
+    "min": 577.3,
+    "max": 597.8
+   }
+  },
+  {
+   "threads": 4,
+   "opt": "ALL",
+   "arena": true,
+   "spin": null,
+   "hubert768v2.onnx": {
+    "create_ms": 424.9,
+    "n": 7,
+    "p50": 74.0,
+    "p95": 82.2,
+    "min": 72.3,
+    "max": 82.2
+   },
+   "rmvpe.onnx": {
+    "create_ms": 203.4,
+    "n": 7,
+    "p50": 159.1,
+    "p95": 163.8,
+    "min": 156.8,
+    "max": 163.8
+   },
+   "hutao.onnx": {
+    "create_ms": 150.8,
+    "n": 7,
+    "p50": 504.2,
+    "p95": 526.1,
+    "min": 467.9,
+    "max": 526.1
+   }
+  },
+  {
+   "threads": 6,
+   "opt": "ALL",
+   "arena": true,
+   "spin": null,
+   "hubert768v2.onnx": {
+    "create_ms": 303.6,
+    "n": 7,
+    "p50": 61.4,
+    "p95": 68.8,
+    "min": 53.6,
+    "max": 68.8
+   },
+   "rmvpe.onnx": {
+    "create_ms": 171.8,
+    "n": 7,
+    "p50": 129.4,
+    "p95": 131.8,
+    "min": 125.9,
+    "max": 131.8
+   },
+   "hutao.onnx": {
+    "create_ms": 155.7,
+    "n": 7,
+    "p50": 332.9,
+    "p95": 389.0,
+    "min": 321.8,
+    "max": 389.0
+   }
+  },
+  {
+   "threads": 8,
+   "opt": "ALL",
+   "arena": true,
+   "spin": null,
+   "hubert768v2.onnx": {
+    "create_ms": 379.6,
+    "n": 7,
+    "p50": 82.6,
+    "p95": 115.6,
+    "min": 60.5,
+    "max": 115.6
+   },
+   "rmvpe.onnx": {
+    "create_ms": 145.0,
+    "n": 7,
+    "p50": 216.6,
+    "p95": 411.5,
+    "min": 119.7,
+    "max": 411.5
+   },
+   "hutao.onnx": {
+    "create_ms": 148.5,
+    "n": 7,
+    "p50": 500.3,
+    "p95": 520.8,
+    "min": 407.2,
+    "max": 520.8
+   }
+  },
+  {
+   "threads": 4,
+   "opt": "ALL/arena",
+   "arena": true,
+   "spin": null,
+   "hubert768v2.onnx": {
+    "create_ms": 336.7,
+    "n": 7,
+    "p50": 86.3,
+    "p95": 89.6,
+    "min": 82.4,
+    "max": 89.6
+   },
+   "rmvpe.onnx": {
+    "create_ms": 189.8,
+    "n": 7,
+    "p50": 161.9,
+    "p95": 165.7,
+    "min": 161.3,
+    "max": 165.7
+   },
+   "hutao.onnx": {
+    "create_ms": 177.0,
+    "n": 7,
+    "p50": 462.1,
+    "p95": 464.9,
+    "min": 448.5,
+    "max": 464.9
+   }
+  },
+  {
+   "threads": 4,
+   "opt": "ALL/no-arena",
+   "arena": false,
+   "spin": null,
+   "hubert768v2.onnx": {
+    "create_ms": 390.6,
+    "n": 7,
+    "p50": 75.0,
+    "p95": 76.7,
+    "min": 71.2,
+    "max": 76.7
+   },
+   "rmvpe.onnx": {
+    "create_ms": 190.9,
+    "n": 7,
+    "p50": 171.7,
+    "p95": 179.2,
+    "min": 164.4,
+    "max": 179.2
+   },
+   "hutao.onnx": {
+    "create_ms": 192.1,
+    "n": 7,
+    "p50": 480.6,
+    "p95": 512.5,
+    "min": 464.1,
+    "max": 512.5
+   }
+  },
+  {
+   "threads": 4,
+   "opt": "ALL/nospin",
+   "arena": true,
+   "spin": false,
+   "hubert768v2.onnx": {
+    "create_ms": 402.4,
+    "n": 7,
+    "p50": 87.6,
+    "p95": 98.2,
+    "min": 84.7,
+    "max": 98.2
+   },
+   "rmvpe.onnx": {
+    "create_ms": 208.8,
+    "n": 7,
+    "p50": 170.2,
+    "p95": 172.8,
+    "min": 166.5,
+    "max": 172.8
+   },
+   "hutao.onnx": {
+    "create_ms": 183.2,
+    "n": 7,
+    "p50": 575.5,
+    "p95": 586.6,
+    "min": 504.4,
+    "max": 586.6
+   }
+  },
+  {
+   "threads": 4,
+   "opt": "BASIC/arena",
+   "arena": true,
+   "spin": null,
+   "hubert768v2.onnx": {
+    "create_ms": 476.2,
+    "n": 7,
+    "p50": 94.3,
+    "p95": 100.5,
+    "min": 91.2,
+    "max": 100.5
+   },
+   "rmvpe.onnx": {
+    "create_ms": 279.4,
+    "n": 7,
+    "p50": 190.2,
+    "p95": 205.1,
+    "min": 156.6,
+    "max": 205.1
+   },
+   "hutao.onnx": {
+    "create_ms": 151.5,
+    "n": 7,
+    "p50": 556.6,
+    "p95": 589.7,
+    "min": 540.0,
+    "max": 589.7
+   }
+  },
+  {
+   "threads": 4,
+   "opt": "DISABLE/arena",
+   "arena": true,
+   "spin": null,
+   "hubert768v2.onnx": {
+    "create_ms": 384.9,
+    "n": 7,
+    "p50": 89.5,
+    "p95": 93.0,
+    "min": 83.7,
+    "max": 93.0
+   },
+   "rmvpe.onnx": {
+    "create_ms": 307.7,
+    "n": 7,
+    "p50": 203.8,
+    "p95": 210.5,
+    "min": 201.9,
+    "max": 210.5
+   },
+   "hutao.onnx": {
+    "create_ms": 383.5,
+    "n": 7,
+    "p50": 578.6,
+    "p95": 595.1,
+    "min": 533.1,
+    "max": 595.1
+   }
+  }
+ ]
+}
