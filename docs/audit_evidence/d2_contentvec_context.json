@@ -1,0 +1,10 @@
+{
+ "n": 651,
+ "mean": 0.6744,
+ "p10": 0.3427,
+ "p50": 0.7322,
+ "p90": 0.906,
+ "model_short": "contentvec_10240.onnx (0.64s)",
+ "model_long": "contentvec_20480_ctx.bin (1.28s)",
+ "wav_sec": 14.09
+}
