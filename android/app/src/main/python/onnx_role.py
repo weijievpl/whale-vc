@@ -2398,7 +2398,12 @@ def _dump_in_block(blk):
         # 会话号：第一次调用时生成，之后固定
         tag = getattr(r, '_dump_tag', None)
         if tag is None:
-            tag = '%d' % int(_t.time() * 1000)
+            # 【v231】离线跑与实时共用同一个 block()，都会写 in_raw_*。
+            # 若不加区分，一键自检里后启动的离线会话会把实时采集"挤"成最新文件，
+            # 造成"导出的 wav 是离线样本"（实测事故，详见 latestRawCapture 注释）。
+            # 这里给离线会话打 `off_` 前缀，Kotlin 侧据此排除。
+            _pre = 'off_' if getattr(r, '_is_offline', False) else ''
+            tag = '%s%d' % (_pre, int(_t.time() * 1000))
             r._dump_tag = tag
         x = np.asarray(blk, np.float32).reshape(-1)
 
@@ -2636,6 +2641,12 @@ def offline_run(wav_path, n_blocks=60, model_dir=None, native_lib_dir=None,
                files_dir or model_dir, None, True, True, True, index_rate)
 
         r = _ROLE
+        # 【v231】标记本会话是离线采样：_dump_in_block 据此给文件名加 off_ 前缀，
+        # 免得离线样本的 dump 被当成用户的麦克风录音（实测事故）。
+        try:
+            r._is_offline = True
+        except Exception:
+            pass
         res['mode'] = getattr(r, 'mode', '?')
         res['feat'] = getattr(r, 'feat_name', '?')
         res['ctx_src'] = ('1.28s(20480)' if getattr(r, 'cv20480', False)

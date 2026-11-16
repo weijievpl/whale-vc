@@ -1297,15 +1297,30 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      * 两处调用（打包 / A/B）共用同一逻辑，避免再次分叉。
      */
     internal fun latestRawCapture(): File? = runCatching {
+        // 【v231 关键修复：必须只认「实时麦克风采集」，不能取最新文件】
+        //
+        // 真机事故（2026-11-16 20:37）：一键自检的第 ② 步是「离线跑 60 块」，
+        // 而 offline_run 内部同样调 create()+push()，因此它也走 block()，
+        // 也写 in_raw_<ts>.wav。它比实时会话晚 11 秒启动，于是「取 mtime 最新」
+        // 取到的是**离线样本(test/4_输入原声.wav)的 dump**，而不是用户的麦克风。
+        //
+        // 后果极严重：我连续几轮把这份"往生堂素材"当成"用户的输入"分析，
+        // 得出 in_rms 恒定、pk/rms=3.0、f0 判不出等结论 —— 用户当场指出
+        // 「这个音频好像还是往生堂的」。那份文件里根本没有他数的 1~20。
+        //
+        // 现在按来源区分：离线会话由 onnx_role 在 tag 上带 `off_` 前缀，
+        // 一律排除；只剩实时会话的文件才是有效取证。
         val dirs = listOf(core.filesDir, File("/sdcard/RVC_UI_Audit"))
         val cands = ArrayList<File>()
         dirs.forEach { d ->
             d.listFiles()?.forEach { f ->
                 val n = f.name
-                if (f.isFile && f.length() > 44 &&
-                    ((n.startsWith("in_raw_") && n.endsWith(".wav")) ||
-                        n == "rvc_in_dump.wav")
-                ) cands.add(f)
+                if (!f.isFile || f.length() <= 44) return@forEach
+                val isCapture = (n.startsWith("in_raw_") && n.endsWith(".wav")) ||
+                    n == "rvc_in_dump.wav"
+                if (!isCapture) return@forEach
+                if (n.contains("_off_")) return@forEach      // 离线样本的 dump，排除
+                cands.add(f)
             }
         }
         cands.maxByOrNull { it.lastModified() }
