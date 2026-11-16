@@ -392,25 +392,32 @@ fun WaveCanvas(
         val lineCol = GlassPalette.LineStrong
         // 中线
         drawLine(lineCol, Offset(0f, mid), Offset(size.width, mid), 1f)
-        fun shape(buf: FloatArray, sc: Float, fill: Boolean, col: Color, alpha: Float) {
+        fun shape(
+            buf: FloatArray,
+            sc: Float,
+            fill: Boolean,
+            col: Color,
+            alpha: Float,
+            disp: (Float) -> Float,
+        ) {
             val p = Path()
             val pts = buf.mapIndexed { i, v ->
                 // phase 让波形缓慢横向滚动（原型 pos += dt*13）
                 val x = ((i - phase + N) % (N + 1) - 1) * dx
-                Offset(x, mid - (v * sc).coerceAtLeast(1.5f).toFloat())
+                Offset(x, mid - (disp(v) * sc).coerceAtLeast(1.5f).toFloat())
             }
-            p.moveTo(pts.first().x, mid - buf[0] * sc)
+            p.moveTo(pts.first().x, mid - disp(buf[0]) * sc)
             for (i in 1 until pts.size - 1) {
                 p.quadraticBezierTo(
-                    pts[i].x, mid - buf[i] * sc,
-                    (pts[i].x + pts[i + 1].x) / 2, mid - (buf[i] + buf[i + 1]) / 2 * sc,
+                    pts[i].x, mid - disp(buf[i]) * sc,
+                    (pts[i].x + pts[i + 1].x) / 2, mid - (disp(buf[i]) + disp(buf[i + 1])) / 2 * sc,
                 )
             }
-            p.lineTo(pts.last().x, mid + buf.last() * sc)
+            p.lineTo(pts.last().x, mid + disp(buf.last()) * sc)
             for (i in pts.size - 2 downTo 1) {
                 p.quadraticBezierTo(
-                    pts[i].x, mid + buf[i] * sc,
-                    (pts[i].x + pts[i - 1].x) / 2, mid + (buf[i] + buf[i - 1]) / 2 * sc,
+                    pts[i].x, mid + disp(buf[i]) * sc,
+                    (pts[i].x + pts[i - 1].x) / 2, mid + (disp(buf[i]) + disp(buf[i - 1])) / 2 * sc,
                 )
             }
             p.close()
@@ -421,8 +428,20 @@ fun WaveCanvas(
                     style = Stroke(width = 1.3f, cap = StrokeCap.Round))
             }
         }
-        shape(bi, size.height * 0.42f, false, GlassPalette.Ink2, 1f)
-        shape(bo, size.height * 0.42f, true, accent, 1f)
+        // 【v228】波形纵向增益。
+        // 原实现直接用 *0.42 画，而真实语音 RMS 只有 0.05~0.2 ——
+        // 0.15 * 0.42 = 0.063，在 200px 高的画布上只有 12px，
+        // 视觉上就是一条贴着中线的直线（用户原话"我说话他都是一个直线"）。
+        // 这里加一个基于 dB 的显示增益：把 -40dBFS(0.01) 映射到 0.08 高度，
+        // 把 -20dBFS(0.1) 映射到 0.8 高度。只影响**显示**，不碰任何音频数据。
+        fun dispGain(v: Float): Float {
+            val db: Double = 20.0 * kotlin.math.log10(v.coerceAtLeast(1e-6f))
+            // -60dB → 0，-20dB → 1，线性映射后开方提升小信号可见度
+            val norm: Double = ((db + 60.0) / 40.0).coerceIn(0.0, 1.0)
+            return kotlin.math.sqrt(norm.toFloat())
+        }
+        shape(bi, size.height * 0.42f, false, GlassPalette.Ink2, 1f, ::dispGain)
+        shape(bo, size.height * 0.42f, true, accent, 1f, ::dispGain)
         // 对齐网页 canvas 的 destination-in 两侧羽化。用与当前背景相融的
         // 覆盖渐变近似，避免真实波形在 0/100% 边缘显得生硬。
         drawRect(
@@ -436,9 +455,20 @@ fun WaveCanvas(
     }
 }
 
-/** dB 文案：原型 db(v) */
+/** dB 文案：原型 db(v)
+ *
+ * 【v228 修】原阈值 v>0.03 才换算 dB，低于一律显示 "−∞ dB"。
+ * 真机实测说话时 20ms 电平中位数只有 0.053、轻声段 0.01~0.03 ——
+ * 也就是说用户正常说话时，界面上大部分时间都是 **−∞**，
+ * 叠加波形只看每秒一次的快照，看起来就是"我说话他是一条直线"。
+ * 这不是"采集没信号"（block_diag 的 in_rms 证明有信号），
+ * 而是显示阈值把真实信号切掉了。
+ *
+ * 正确口径：以 -60dBFS 作为显示下限（16bit 动态范围的下沿），
+ * 低于它才是真正的无声。0.001 对应 -60dB，与人耳可闻下限一致。
+ */
 fun levelToDb(v: Float): String =
-    if (v > 0.03f) "%.1f dB".format(20 * kotlin.math.log10(v * 0.7 + 1e-9))
+    if (v > 0.001f) "%.1f dB".format(20 * kotlin.math.log10(v + 1e-9))
     else "−∞ dB"
 
 /** 电平条：原型 .bar/.bar i（scaleX 动画由调用处用 animateFloatAsState） */

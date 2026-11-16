@@ -886,6 +886,26 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                         else f.readText().takeLast(1_500_000)
                     }.getOrElse { "读取失败: $it" }
                 }
+                // 【v228】模型**实际收到**的输入波形。这是唯一能直接看出
+                // "进模型的到底是不是人声"的证据：正常语音有音节包络与静音段，
+                // 直流是一条粗直线，削波是方波，噪声则能量均匀无包络。
+                // zip 里放 wav（约 1.2 MB），我在本地可以做频谱与包络分析。
+                steps += "09_in_wave.txt" to withContext(Dispatchers.IO) {
+                    runCatching {
+                        val f = listOf(
+                            File(core.filesDir, "rvc_in_dump.wav"),
+                            File("/sdcard/RVC_UI_Audit/rvc_in_dump.wav"),
+                        ).firstOrNull { it.isFile }
+                        if (f == null) "rvc_in_dump.wav 不存在（本版之前没跑过变声）\n"
+                        else buildString {
+                            append("file=").append(f.absolutePath).append('\n')
+                            append("bytes=").append(f.length()).append('\n')
+                            append("时长≈").append("%.2f".format(
+                                (f.length() - 44) / 2.0 / 16000.0)).append(" s @16k mono PCM16\n")
+                            append("（原始 wav 已单独放进 zip：09_in_wave.wav）\n")
+                        }
+                    }.getOrElse { "读取失败: $it" }
+                }
 
                 // ---- 打包 ----
                 progress("打包 zip…")
@@ -915,12 +935,23 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 steps.add(0, "00_SUMMARY.txt" to head)
 
                 withContext(Dispatchers.IO) {
+                    // 【v228】除了文本条目，还要把原始输入 wav 打进 zip。
+                    // 文本条目统一按 UTF-8 写；wav 走独立分支，按字节写。
+                    val wavSrc = listOf(
+                        File(core.filesDir, "rvc_in_dump.wav"),
+                        File("/sdcard/RVC_UI_Audit/rvc_in_dump.wav"),
+                    ).firstOrNull { it.isFile }
                     listOf(sdcardZip, cacheZip).forEach { dst ->
                         runCatching {
                             java.util.zip.ZipOutputStream(dst.outputStream()).use { zos ->
                                 steps.forEach { (n, c) ->
                                     zos.putNextEntry(java.util.zip.ZipEntry(n))
                                     zos.write(c.toByteArray())
+                                    zos.closeEntry()
+                                }
+                                if (wavSrc != null) {
+                                    zos.putNextEntry(java.util.zip.ZipEntry("09_in_wave.wav"))
+                                    wavSrc.inputStream().use { it.copyTo(zos) }
                                     zos.closeEntry()
                                 }
                             }
@@ -1104,6 +1135,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
         append("块数 = ").append(recs.size).append('\n')
         append(stat("in_rms")).append('\n')
+        // 【v228】直流分量。in_rms 恒定而语音强弱无关 = DC 主导。
+        append(stat("in_mean")).append('\n')
+        append(stat("dc_ratio")).append('\n')
+        append(stat("ac_rms")).append('\n')
         append(stat("out_rms")).append('\n')
         append(stat("out_act")).append('\n')
         append(stat("f0_med")).append('\n')
@@ -1115,6 +1150,24 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
         val voicedZero = recs.count { it.optInt("f0_voiced", 0) == 0 }
         val actHigh = recs.count { it.optDouble("out_act", 0.0) > 5.0 }
+        // 【v228】DC 判据：dc_ratio 中位数 > 0.7 说明信号能量主要在直流上
+        val dcP50 = col("dc_ratio").sorted().let { if (it.isEmpty()) 0.0 else it[it.size / 2] }
+        val acP50 = col("ac_rms").sorted().let { if (it.isEmpty()) 0.0 else it[it.size / 2] }
+        val inP50r = col("in_rms").sorted().let { if (it.isEmpty()) 0.0 else it[it.size / 2] }
+        val inCv = run {
+            val v = col("in_rms")
+            if (v.size < 2) 0.0 else {
+                val m = v.average()
+                if (m <= 0) 0.0 else kotlin.math.sqrt(v.sumOf { (it - m) * (it - m) } / v.size) / m
+            }
+        }
+        // f0 理论下限：RMVPE 的 cents 从 1997.379 起，f0 = 10*2^(cents/1200) = 31.7Hz。
+        // 实测中位数低于这个值，只能是平滑把 0 和非 0 平均出来的假音高。
+        val f0P50 = col("f0_med").sorted().let { if (it.isEmpty()) 0.0 else it[it.size / 2] }
+        val f0BelowFloor = recs.count {
+            val v = it.optDouble("f0_med", 0.0)
+            v > 0 && v < 31.7
+        }
 
         append("\n判定:\n")
         append("  静音块（in_rms<SILENCE_RMS）= ").append(silent)
@@ -1122,18 +1175,29 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         append("  含 NaN 的块 = ").append(nanBad).append('\n')
         append("  f0 无有声帧的块 = ").append(voicedZero)
             .append("（说话时应远小于总数）\n")
+        append("  f0 中位数低于 RMVPE 理论下限 31.7Hz 的块 = ").append(f0BelowFloor).append('\n')
         append("  out_act>5 的块 = ").append(actHigh)
             .append("（>0 说明模型在输入无声时凭空造声）\n")
+        append("  dc_ratio 中位数 = ").append("%.3f".format(dcP50))
+            .append("（>0.7 = 信号能量主要在直流上）\n")
+        append("  in_rms 变异系数 = ").append("%.3f".format(inCv))
+            .append("（真实说话应 >0.5）\n")
 
         // 一句话结论
-        val inP50 = col("in_rms").sorted().let { if (it.isEmpty()) 0.0 else it[it.size / 2] }
+        val inP50 = inP50r
         val actP50 = col("out_act").sorted().let { if (it.isEmpty()) 0.0 else it[it.size / 2] }
         append("\n结论: ")
         append(
             when {
                 nanBad > 0 -> "存在 NaN，推理数值链路有错"
+                dcP50 > 0.7 -> "信号被直流分量主导（dc_ratio=%.2f，ac_rms 仅 %.4f）".format(dcP50, acP50) +
+                    " → 进入模型的不是语音，音高/内容必然全错"
                 inP50 < 0.005 && actP50 > 5 -> "输入近乎无声但输出很大 → 模型在凭空造声（自激/采集异常）"
                 inP50 < 0.005 -> "输入长期近乎无声 → 采集链路没拿到真实麦克风"
+                inCv < 0.15 && inP50 > 0.05 -> "in_rms 几乎不随说话变化（变异 %.2f）".format(inCv) +
+                    " → 输入不是自然语音，检查直流/削波/常量信号"
+                f0P50 in 0.01..31.6 -> "f0 中位数 %.1fHz 低于 RMVPE 理论下限 31.7Hz".format(f0P50) +
+                    " → 音高提取失效，输出必然是乱音"
                 voicedZero > recs.size / 2 -> "多数块 f0 完全无有声帧 → 音高提取失效，输出必然是乱音"
                 actP50 > 5 -> "输出能量远高于输入 → 模型在放大/编造内容"
                 else -> "输入/输出能量正常，需进一步比对内容特征（下一步做 A/B 语谱）"

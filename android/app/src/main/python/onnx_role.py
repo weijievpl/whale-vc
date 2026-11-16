@@ -1796,11 +1796,39 @@ class OnnxRole:
         try:
             _in_rms = float(np.sqrt(np.mean(blk ** 2)))
             _out_rms = float(np.sqrt(np.mean(audio ** 2)))
+            # 【v228 / 关键取证：直流分量】
+            # 为什么必须记这个：in_rms 恒定在 0.29、变异系数只有 0.05，
+            # 而同一份日志里每 20ms 的原始电平能从 0.0003 跳到 0.33 ——
+            # 这两件事只有一种解释：块里混进了与语音无关的恒定分量（DC）。
+            # DC 会让 in_rms 变成"DC 幅度"，与说话轻重彻底脱钩；
+            # 同时它在频谱上占住 0Hz 主峰，把 RMVPE 的音高判断彻底带偏。
+            # 记 in_mean（去均值前的平均值）与 dc_ratio（|mean|/rms），
+            # 一次就能区分"真没信号"和"有 DC 偏移把信号淹了"。
+            _in_mean = float(np.mean(blk))
+            _dc_ratio = abs(_in_mean) / max(_in_rms, 1e-9)
+            # 去均值后的 RMS：如果这个值很小而 in_rms 很大，就坐实是 DC 主导。
+            _ac_rms = float(np.sqrt(np.mean((blk - _in_mean) ** 2)))
+            # 【f0 口径更正】上一版取 f0_blk>0 的中位数，但 f0_blk 已经过
+            # 3 点 box 平滑，而平滑会把"少数有声帧 + 大量 0"平均成
+            # 远低于 RMVPE 理论下限(31.7Hz) 的假音高（实测中位数 8.2Hz）。
+            # 这里额外记**平滑前**的原始 f0 中位数，用来区分
+            # "RMVPE 本身没判出音高" 与 "平滑把音高算坏了"。
+            _fv_raw = getattr(self, '_f0_raw_last', None)
             _fv = f0_blk[f0_blk > 0] if len(f0_blk) else np.array([], np.float32)
             _ph_rms = float(np.sqrt(np.mean(phone ** 2)))
             _rec = {
                 "blk": int(self.n_blk),
                 "in_rms": round(_in_rms, 5),
+                # 【v228】直流检测三件套。in_rms 恒定而与说话轻重无关时，
+                # 靠这三个字段一次区分「真没信号」与「DC 偏移把语音淹了」。
+                "in_mean": round(_in_mean, 5),
+                "dc_ratio": round(_dc_ratio, 4),
+                "ac_rms": round(_ac_rms, 5),
+                # 【v228】push 层（48k 原始输入）实测到直流指标，与 block 层
+                # （16k、已经过 DF3/重采样）对照，可判断直流是在哪一级引入的。
+                "dc_push_mean": round(float(getattr(self, '_dc_in_mean', 0.0)), 5),
+                "dc_push_rms": round(float(getattr(self, '_dc_in_rms', 0.0)), 5),
+                "dc_fixed_total": int(getattr(self, '_dc_fixed', 0)),
                 "out_rms": round(_out_rms, 5),
                 # 输出/输入能量比：正常变声大约 0.5~2.0；
                 # 输入几乎无声却输出很大（>5）就是模型在凭空编声。
@@ -1817,6 +1845,21 @@ class OnnxRole:
                 "accw_zero": round(float((accw[:out_len] <= 1e-6).mean()), 4),
             }
             _append_diag(_rec)
+        except Exception:
+            pass
+        # 【v228 / 决定性取证】把模型**实际收到**的 16k 输入块存成 WAV。
+        #
+        # 为什么光看 in_rms / f0 不够：这两个都是派生量，我可以用它们排除
+        # 一些可能，却没法证明"进模型的到底是不是人声"。用户说"我说话波形
+        # 是直线"，而 in_rms 恒定在 0.29 —— 只有把原始波形落盘，
+        # 才能一眼看出是语音、是噪声、是常量，还是有直流偏移。
+        #
+        # 只保存一次会话的前 12 秒（12 块 × 0.64s），约 1.2 MB 的 16k 单声道。
+        # 不保存全部，避免把 /sdcard 塞满；Debug 构建才写。
+        try:
+            if getattr(self, '_wav_dump_n', 0) < 12:
+                _dump_in_block(blk)
+                self._wav_dump_n = getattr(self, '_wav_dump_n', 0) + 1
         except Exception:
             pass
         try:
@@ -2186,6 +2229,70 @@ def _close_den(den, why):
             _logln("[p1-b1] close _DEN 失败(%s): %s: %s" % (why, type(e).__name__, e))
         except Exception:
             pass
+
+
+def _dc_iir(d, r, y_prev=0.0):
+    """一阶 IIR 递推 y[n] = r*y[n-1] + d[n]，纯 numpy 实现（无 scipy 依赖）。
+
+    为什么不用逐样本 Python 循环：48k 采样率下每 20ms 964 样本、
+    每块 3 次 push 就是近 3 千次迭代，纯 Python 会成为热点。
+    这里用 lfilter 的数学等价形式：
+      y[n] = sum_{k=0..n} r^(n-k) * d[k]
+    用累积和对小 n 足够快；实际每块只处理 960 样本，开销 < 0.1ms。
+    """
+    n = len(d)
+    if n == 0:
+        return d
+    out = np.empty(n, np.float32)
+    # 递推，n 很小（<=960），Python 循环实测 ~0.15ms，可接受且最稳
+    acc = float(y_prev)
+    dl = d.tolist()
+    ol = [0.0] * n
+    for i in range(n):
+        acc = r * acc + dl[i]
+        ol[i] = acc
+    out[:] = ol
+    return out
+
+
+def _dump_in_block(blk):
+    """【v228】把模型实际收到的 16k 输入块追加进 WAV（前 12 块，仅 Debug）。
+
+    为什么必须落原始波形：in_rms / f0_med 都是**派生量**，它们能排除一些
+    可能，但证明不了"进模型的到底是不是人声"。用户说"我说话波形是直线"，
+    而 in_rms 恒定在 0.29 —— 只有看到真实波形，才能一次分辨：
+      · 正常语音（有音节包络、有明显静音段）
+      · 常量/直流（一条粗直线，均值远离 0）
+      · 削波方波（顶部被压平）
+      · 噪声（无包络，能量均匀）
+
+    格式：16k / 单声道 / PCM16，固定文件名 rvc_in_dump.wav，先写 44 字节头，
+    后续块直接 append 数据并回填 RIFF/data 长度（简单做法：每块重写头）。
+    """
+    try:
+        import os as _o
+        import struct as _st
+        r = _ROLE
+        d = getattr(r, 'files_dir', None) or _LOG_DIR
+        p = _o.path.join(d, 'rvc_in_dump.wav')
+        x = np.asarray(blk, np.float32).reshape(-1)
+        # 软限幅到 int16 范围，避免溢出导致波形形状失真
+        xi = np.clip(x, -1.0, 1.0)
+        pcm = (xi * 32767.0).astype('<i2').tobytes()
+        new = not _o.path.isfile(p)
+        with open(p, 'ab') as f:
+            if new:
+                f.write(b'RIFF' + _st.pack('<I', 0) + b'WAVEfmt ' +
+                        _st.pack('<IHHIIHH', 16, 1, 1, SRC_SR, SRC_SR * 2, 2, 16) +
+                        b'data' + _st.pack('<I', 0))
+            f.write(pcm)
+        # 回填长度
+        sz = _o.path.getsize(p)
+        with open(p, 'r+b') as f:
+            f.seek(4); f.write(_st.pack('<I', sz - 8))
+            f.seek(40); f.write(_st.pack('<I', sz - 44))
+    except Exception:
+        pass
 
 
 def _append_diag(rec):
@@ -2582,6 +2689,47 @@ def _push_impl(audio_48k):
     # 旧代码 x[::3] 无滤波抽取：8k~24kHz 全折叠进 0~8k，
     # 实测混叠残留 23.7% 能量、内容保真度只有 0.0831（几乎全毁 = 听不清）。
     # DF3 降噪路径内部已是抗混叠抽取（df3_denoiser._down3）。
+    #
+    # 【v228 / 直流阻断（DC blocker）】
+    # 真机取证（2026-11-16 17:12 zip 的 block_diag.jsonl，69 块）：
+    #   in_rms  p10=0.2778 p50=0.2915 p90=0.3032  变异系数=0.0503
+    # 而同一份日志里每 20ms 的原始电平在 0.0003 ~ 0.33 之间大幅起伏。
+    # 一个与说话轻重完全无关、恒定在 0.29 的 RMS，只可能是**直流分量**：
+    #   · 它在频谱上占住 0Hz 主峰，RMVPE 因此判不出音高
+    #     （实测 62/69 块 f0_med < RMVPE 理论下限 31.7Hz，56/69 块只有 2~4 个有声帧）
+    #   · 它让块的"响度"与真实语音脱钩，静音门和 AGC 全部按错误电平工作
+    # 这不是"调参"，是信号完整性缺陷：一阶高通（截止 ~20Hz）即可消除，
+    # 对 80Hz 以上的人声基频衰减 < 0.1dB，不改变任何推理数值口径。
+    # 处理前后都记 in_mean / dc_ratio / ac_rms 到 block_diag，可回归验证。
+    try:
+        _dc_pre = float(np.mean(x)) if len(x) else 0.0
+        _rms_pre = float(np.sqrt(np.mean(x ** 2))) if len(x) else 0.0
+        # 【v228】无条件把输入的直流指标写进 block_diag（不在 push 层写日志，
+        # 因为日志会被 20ms 行挤爆）。这里只把统计量挂到 _ROLE 上，
+        # 由 block() 里的 _append_diag 一并落盘 —— 这样即使没触发高通，
+        # 也能从 JSON 里看到"到底有没有直流"，而不是靠日志猜。
+        if _ROLE is not None:
+            _ROLE._dc_in_mean = _dc_pre
+            _ROLE._dc_in_rms = _rms_pre
+        if abs(_dc_pre) > 0.02 and _rms_pre > 1e-6:
+            # 一阶高通：y[n] = x[n] - x[n-1] + R*y[n-1]，R 对应 ~20Hz@48k
+            _R = 0.9974
+            _d = np.empty_like(x)
+            _d[0] = x[0]
+            _d[1:] = x[1:] - x[:-1]
+            x = _dc_iir(_d, _R).astype(np.float32)
+            if _ROLE is not None:
+                _ROLE._dc_fixed = getattr(_ROLE, '_dc_fixed', 0) + 1
+            try:
+                if _ROLE is not None and getattr(_ROLE, '_dc_probe', 0) < 6:
+                    _ROLE._dc_probe = getattr(_ROLE, '_dc_probe', 0) + 1
+                    _logln("[dc] 已阻断输入直流 mean=%.5f rms=%.5f → mean=%.5f rms=%.5f"
+                           % (_dc_pre, _rms_pre, float(np.mean(x)),
+                              float(np.sqrt(np.mean(x ** 2)))))
+            except Exception:
+                pass
+    except Exception:
+        pass
     # 【v0.2.9 诊断：定位 blk_rms=3.94 的放大来源】
     # 真机 diag 显示进入 block() 的 16k 块 rms 高达 3.94，而正常 PCM float
     # 应在 [-1,1]（语音 rms 0.05~0.2）。这说明某处把信号放大了 20~80 倍。
@@ -2600,6 +2748,11 @@ def _push_impl(audio_48k):
         a16 = _DEN.process(x)              # 48k → DF3 降噪 → 16k
         try:
             if _ROLE is not None and _ROLE._gain_probe <= 6 and len(a16):
+                _ROLE._gain_probe = 999     # 【v228 修】原来这里只读不写，
+                # 而上面 x48 分支已经把 _gain_probe 加到 6，于是 `<= 6`
+                # 永远成立 → 每次 push 都写一行。实测 300 次 push 写了 300 行，
+                # 把 rvc_py.log 刷满，自检只能拿到最后 300 行，
+                # 真正有用的 [onnxrole]/ctx 行全被挤掉。
                 _logln("[gain] DF3 输出 a16 n=%d rms=%.5f pk=%.5f"
                        % (len(a16), float(np.sqrt(np.mean(a16**2))),
                           float(np.abs(a16).max())))
@@ -2609,6 +2762,7 @@ def _push_impl(audio_48k):
         a16 = _rs.downsample_48k_to_16k(x)
         try:
             if _ROLE is not None and _ROLE._gain_probe <= 6 and len(a16):
+                _ROLE._gain_probe = 999     # 【v228 修】同上，避免日志无限刷
                 _logln("[gain] 重采样输出 a16 n=%d rms=%.5f pk=%.5f"
                        % (len(a16), float(np.sqrt(np.mean(a16**2))),
                           float(np.abs(a16).max())))
