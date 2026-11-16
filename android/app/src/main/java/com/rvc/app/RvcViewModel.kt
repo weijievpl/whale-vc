@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import org.json.JSONObject
 
 /**
  * P2:Compose 新 UI 的 ViewModel。
@@ -731,6 +732,151 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             debugLog("HTP 校验: ${if (ok) "全部匹配" else msg}")
         }
     }
+
+    // ============================================================
+    // 【v224 / Q5+R1】离线跑 N 块
+    // ============================================================
+
+    private val _offlineResult = MutableStateFlow("未运行")
+    val offlineResult: StateFlow<String> = _offlineResult.asStateFlow()
+
+    /**
+     * 离线跑 N 块：固定 wav → 不经过麦克风/注入 → 逐级耗时。
+     *
+     * 为什么这个按钮很重要：它是**唯一**能在以下约束下确认 App 内真走 HTP 的手段：
+     *   · 不占麦克风（不需要用户说话）
+     *   · 不需要 App 在前台（可在调试页点完就切走）
+     *   · 不依赖注入通道（不需要 root helper）
+     * 而且它走的是与正式启动**完全相同**的链路（`create()` + `push()`），
+     * 所以耗时里含 Python/Chaquopy 与前后处理开销 —— 这正是 B2 想拆的那部分。
+     *
+     * 音频来源优先级：
+     *   1. `/sdcard/源码/RVC音质修复/test/4_输入原声.wav`（14.09 s，44.1k 双声道人声）
+     *   2. `filesDir/offline_sample.wav`（用户第一次点按钮时从 assets 或 test/ 拷入）
+     *   3. 都没有 → 生成一段合成人声近似（1 kHz 调制 + 噪声），仍能跑通链路
+     */
+    fun runOfflineBlocks(nBlocks: Int = 60) {
+        viewModelScope.launch {
+            _offlineResult.value = "准备中…（N=$nBlocks，约 20~90 s）"
+            val wav = withContext(Dispatchers.IO) { ensureOfflineSample() }
+            if (wav == null) {
+                _offlineResult.value = "失败：找不到或无法生成离线样本"
+                return@launch
+            }
+            _offlineResult.value = "运行中… 样本=${wav.name} N=$nBlocks"
+            val json = withContext(Dispatchers.IO) {
+                runCatching { core.pyOnnxOfflineRun(wav.absolutePath, nBlocks, true) }
+                    .getOrElse { """{"ok":false,"error":"${it.toString().replace("\"", "'")}"}""" }
+            }
+            // 落盘到 /sdcard/RVC_UI_Audit/offline_run.json
+            val out = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dir = File("/sdcard/RVC_UI_Audit").apply { mkdirs() }
+                    val f = File(dir, "offline_run.json")
+                    f.writeText(json)
+                    f
+                }.getOrNull()
+            }
+            _offlineResult.value = summarizeOffline(json) +
+                (out?.let { "\n已写: ${it.absolutePath}" } ?: "\n（写盘失败，见 rvc_py.log）")
+            debugLog("离线跑 N 块完成: ${if (out != null) out.absolutePath else "写盘失败"}")
+        }
+    }
+
+    /** 把 offline_run 的 JSON 压成几行给人看；解析失败就原样返回。 */
+    private fun summarizeOffline(json: String): String = runCatching {
+        val o = JSONObject(json)
+        if (!o.optBoolean("ok", false)) {
+            return@runCatching "失败: " + o.optString("error", "未知")
+        }
+        val sb = StringBuilder()
+        sb.append("mode=").append(o.optString("mode", "?"))
+        sb.append("  feat=").append(o.optString("feat", "?"))
+        sb.append("  ctx=").append(o.optString("ctx_ok", "?"))
+        sb.append("  ctx_src=").append(o.optString("ctx_src", "?")).append('\n')
+        sb.append("样本=").append(File(o.optString("wav", "")).name)
+        sb.append("  ").append(o.optDouble("wav_sec", 0.0)).append("s")
+        sb.append("  块=").append(o.optInt("n_blocks_done", 0))
+        sb.append('/').append(o.optInt("n_blocks_requested", 0))
+        sb.append("  丢帧=").append(o.optInt("dropped", 0)).append('\n')
+        val st = o.optJSONObject("stats")
+        fun row(name: String): String {
+            val s = st?.optJSONObject(name) ?: return "$name=—"
+            return "%s %.0f/%.0f/%.0f" .format(
+                name, s.optDouble("p50", 0.0), s.optDouble("p95", 0.0), s.optDouble("max", 0.0))
+        }
+        sb.append("p50/p95/max ms:\n  ")
+        sb.append(listOf("total", "hub", "f0", "gen", "sgen", "fromhar", "other")
+            .joinToString("\n  ") { row(it) })
+        sb.append("\nRTF(p50)=").append(o.optDouble("rtf_p50", 0.0))
+        sb.append("  预算=").append(o.optDouble("budget_ms", 0.0)).append("ms")
+        sb.toString()
+    }.getOrElse { json.take(1200) }
+
+    /**
+     * 保证有一个可读的离线样本。优先用设备上已有的真实人声；
+     * 都没有就合成一段（仍是 16k 单声道 wav，链路完全能跑）。
+     *
+     * 为什么不一上来就用 assets：14 s 双声道 44.1k 的 wav 有 2.4 MB，
+     * 塞进 APK 会让包体再涨 2.4 MB，而设备上已有多份同源素材。
+     */
+    private fun ensureOfflineSample(): File? {
+        val dst = File(getApplication<Application>().filesDir, "offline_sample.wav")
+        if (dst.isFile && dst.length() > 100_000) return dst
+        // ① 设备上已有的真实人声
+        val cands = listOf(
+            File("/sdcard/源码/RVC音质修复/test/4_输入原声.wav"),
+            File("/sdcard/源码/模型/测试/4_输入原声.wav"),
+        )
+        for (c in cands) {
+            if (c.isFile && c.length() > 100_000) {
+                runCatching {
+                    c.inputStream().use { i -> dst.outputStream().use { o -> i.copyTo(o) } }
+                    return dst
+                }
+            }
+        }
+        // ② 合成：浊音（基频滑动 120→180 Hz + 谐波）+ 周期性静音，接近说话
+        return runCatching {
+            val sr = 16000
+            val n = sr * 10
+            val pcm = ShortArray(n)
+            var phase = 0.0
+            for (i in 0 until n) {
+                val t = i / sr.toDouble()
+                val f0 = 120.0 + 60.0 * kotlin.math.sin(2 * Math.PI * 0.35 * t)
+                phase += 2 * Math.PI * f0 / sr
+                val env = if ((t.mod(2.4)) < 1.5) 1.0 else 0.05
+                var v = 0.0
+                for (h in 1..6) v += kotlin.math.sin(phase * h) / h
+                v = v / 2.4 * env * 0.35
+                pcm[i] = (v.coerceIn(-1.0, 1.0) * 32000).toInt().toShort()
+            }
+            val bos = java.io.ByteArrayOutputStream()
+            android.media.AudioRecord::class.java  // 仅确保类可用，不实例化
+            writeWav16(bos, pcm, sr)
+            dst.writeBytes(bos.toByteArray())
+            dst
+        }.getOrNull()
+    }
+
+    /** 最小 PCM16 单声道 WAV 写入（44 字节头）。 */
+    private fun writeWav16(out: java.io.ByteArrayOutputStream, pcm: ShortArray, sr: Int) {
+        fun le32(v: Int) = byteArrayOf(
+            (v and 0xFF).toByte(), ((v shr 8) and 0xFF).toByte(),
+            ((v shr 16) and 0xFF).toByte(), ((v shr 24) and 0xFF).toByte())
+        fun le16(v: Int) = byteArrayOf((v and 0xFF).toByte(), ((v shr 8) and 0xFF).toByte())
+        val dataBytes = pcm.size * 2
+        out.write("RIFF".toByteArray()); out.write(le32(36 + dataBytes))
+        out.write("WAVE".toByteArray())
+        out.write("fmt ".toByteArray()); out.write(le32(16))
+        out.write(le16(1)); out.write(le16(1))
+        out.write(le32(sr)); out.write(le32(sr * 2))
+        out.write(le16(2)); out.write(le16(16))
+        out.write("data".toByteArray()); out.write(le32(dataBytes))
+        for (s in pcm) { out.write(s.toInt() and 0xFF); out.write((s.toInt() shr 8) and 0xFF) }
+    }
+
 
     private val _debugKey = MutableStateFlow("0")
     val debugKey: StateFlow<String> = _debugKey.asStateFlow()
@@ -1607,6 +1753,16 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val _engineDetail = MutableStateFlow("—")
     val engineDetail: StateFlow<String> = _engineDetail.asStateFlow()
 
+    // 【v224 / R2】执行路径三字段。全部从 engineInfo 解析，不新增业务状态。
+    // 目的是让 UI 能一眼判断"真在跑 HTP 还是回退到 CPU"，并且失败时能说出
+    // 缺什么/错什么码，而不是只显示一个模糊的"运行中"。
+    private val _engineMode = MutableStateFlow<String?>(null)
+    val engineMode: StateFlow<String?> = _engineMode.asStateFlow()
+    private val _engineCtxOk = MutableStateFlow<String?>(null)
+    val engineCtxOk: StateFlow<String?> = _engineCtxOk.asStateFlow()
+    private val _engineFailReason = MutableStateFlow<String?>(null)
+    val engineFailReason: StateFlow<String?> = _engineFailReason.asStateFlow()
+
     /**
      * 【v223.3 / P1】参数真实生效状态。
      *
@@ -1699,10 +1855,34 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     // 用 indexOf 而非 split，避免状态串里其他字段含同样字样时误判。
                     rawInfo.indexOf("index_loaded=1").let { _indexLoaded.value = it >= 0 }
                     rawInfo.indexOf("prot_effective=1").let { _protEffective.value = it >= 0 }
+                    // 【v224 / R2】解析执行路径三字段。
+                    // 失败原因优先级：ctx_ok 不全 → 缺哪个 ctx；否则看 mode 里是否 CPU。
+                    _engineMode.value = modeField(rawInfo).takeIf { it != "?" }
+                    _engineCtxOk.value = ctxOkField(rawInfo).trim('"').takeIf { it != "null" }
+                    _engineFailReason.value = run {
+                        val cs = _engineCtxOk.value
+                        if (cs != null) {
+                            val p = cs.split('/')
+                            val ok = p.getOrNull(0)?.toIntOrNull() ?: 0
+                            val tot = p.getOrNull(1)?.toIntOrNull() ?: 0
+                            if (tot > 0 && ok < tot) {
+                                // 从 ctx_ok=3/4 [hubert:OK/764ms,fromhar:FAIL/528ms] 里
+                                // 找出 FAIL 的那个名字
+                                val m = Regex("\\[([^\\]]*FAIL[^\\]]*)\\]").find(rawInfo)
+                                val names = m?.groupValues?.getOrNull(1)
+                                    ?.split(',')?.filter { it.contains("FAIL") }
+                                    ?.joinToString(", ") { it.substringBefore(':') }
+                                if (!names.isNullOrBlank()) "缺 $names" else "有 ctx 未加载"
+                            } else null
+                        } else null
+                    }
                 } else if (!AppAudioPreview.isRunning()) {
                     _engineDetail.value = "—"
                     _indexLoaded.value = null
                     _protEffective.value = null
+                    _engineMode.value = null
+                    _engineCtxOk.value = null
+                    _engineFailReason.value = null
                 }
 
                 // 把完整运行状态刷到文件，供外部（root shell / MCP）直接读取。

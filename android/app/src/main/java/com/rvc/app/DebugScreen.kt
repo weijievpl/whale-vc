@@ -186,6 +186,35 @@ fun DebugScreen(
                 }
             }
 
+            // ---- 【v224 / Q5+R1】离线跑 N 块 ----
+            // 这是唯一不用麦克风、不用前台、不用注入就能确认
+            // "App 内是否真走 HTP" 的手段。走的是与正式启动完全相同的链路。
+            item(key = "offline-title") { SmallTitle(text = "离线跑 N 块（不用麦克风）") }
+            item(key = "offline-buttons") {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    ActionButton("跑 20 块", { vm.runOfflineBlocks(20) }, Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    ActionButton("跑 60 块", { vm.runOfflineBlocks(60) }, Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    ActionButton("跑 120 块", { vm.runOfflineBlocks(120) }, Modifier.weight(1f))
+                }
+            }
+            item(key = "offline-out") {
+                val off by vm.offlineResult.collectAsStateWithLifecycle()
+                Card(
+                    modifier = Modifier
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 8.dp),
+                ) {
+                    Text(
+                        text = off,
+                        modifier = Modifier.padding(16.dp),
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        fontSize = 11.sp,
+                    )
+                }
+            }
+
             // ---- 延迟显示 ----
             item(key = "latency-title") { SmallTitle(text = "延迟") }
             item(key = "latency") {

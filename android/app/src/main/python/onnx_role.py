@@ -2194,6 +2194,194 @@ def block_timings_json():
         return "[]"
 
 
+def offline_run(wav_path, n_blocks=60, model_dir=None, native_lib_dir=None,
+                files_dir=None, use_qnn=True, pitch=0.0, rms_mix=0.25,
+                index_rate=0.0):
+    """【v224 / Q5+R1】离线跑 N 块：固定 wav → 不经过麦克风/注入 → 逐级耗时。
+
+    ## 为什么需要它
+
+    上一轮要验证"App 内是否真走 HTP"必须让用户启动变声（占麦克风、要前台、
+    还要注入通道），任何一步失败就什么也测不到。而且那种路径混入了
+    AudioRecord 抖动、注入排队、系统调度，无法把"App 内的推理开销"
+    与"容器里 qnn-net-run 的开销"分开。
+
+    这个函数走**完全相同的推理链路**（`_push_impl` → `block()` → 同样的
+    ContentVec/rmvpe/sgen/fromhar），只是把输入从麦克风换成一段 wav，
+    输出丢掉。所以得到的耗时里包含：
+      · Python 侧前后处理（重采样 48k→16k、AGC、DF3、EQ、gamma、OLA）
+      · Chaquopy 跨界开销（Kotlin 传 ByteArray → Python 解 bytes）
+      · QNN/ORT 实际推理
+    唯一不含的是音频设备 I/O 与注入。
+
+    ## 参数
+    wav_path       : 任一波形文件（16k/44.1k/48k、单/双声道都行，内部重采样）
+    n_blocks       : 要吃多少块（每块 0.64 s 音频 = 30720 样本 @48k）
+    use_qnn        : True 时尝试 HTP（与正式启动同一开关）
+
+    ## 返回
+    JSON 字符串：
+    {
+      "ok": bool, "error": str|null,
+      "mode": "HTP(...)/ORT(CPU)", "feat": "contentvec_20480(HTP)",
+      "ctx_ok": "4/4", "ctx_src": "1.28s(20480)",
+      "wav": path, "wav_sec": 14.09, "n_blocks_requested": 60,
+      "n_blocks_done": 60, "dropped": 0,
+      "blocks": [[块号, 合计ms, hub, f0, gen, sgen, fromhar, 丢帧], ...],
+      "stats": {"total": {"p50":..,"p95":..,"max":..,"n":..}, "hub": {...}, ...},
+      "budget_ms": 640.0, "rtf_p50": 0.558,
+      "chaquopy_overhead_ms": 说明字段
+    }
+
+    设计约束（纪律）：
+      · **不改任何推理数值** —— 只调 `create()` + `push()`，与正式路径同源；
+      · **不启动 AudioRecord/AudioTrack**，不动注入通道；
+      · 测量结束立刻 `reset()`，避免把离线 session 泄漏给正式启动。
+    """
+    import json as _json
+    import time as _time
+
+    global _ROLE
+    res = {'ok': False, 'error': None, 'blocks': [], 'stats': {}}
+    t_all0 = _time.time()
+    try:
+        # ---- 1) 读 wav（不依赖 scipy：手写 PCM16/float32 解析）----
+        import wave as _wave
+        with _wave.open(wav_path, 'rb') as w:
+            sr = w.getframerate()
+            nch = w.getnchannels()
+            sw = w.getsampwidth()
+            raw = w.readframes(w.getnframes())
+        if sw == 2:
+            a = np.frombuffer(raw, dtype='<i2').astype(np.float32) / 32768.0
+        elif sw == 4:
+            a = np.frombuffer(raw, dtype='<f4').astype(np.float32)
+        else:
+            raise RuntimeError('不支持的采样位宽 %d（只支持 16/32 bit）' % sw)
+        if nch > 1:
+            a = a.reshape(-1, nch).mean(axis=1)
+        wav_sec = len(a) / float(sr)
+        res['wav'] = wav_path
+        res['wav_sec'] = round(wav_sec, 2)
+        res['wav_sr'] = sr
+        res['wav_ch'] = nch
+
+        # ---- 2) 重采样到 48k（App 的输入采样率）----
+        IN_SR = 48000
+        if sr != IN_SR and len(a) > 1:
+            idx = np.linspace(0, len(a) - 1, int(round(len(a) * IN_SR / float(sr))))
+            a = np.interp(idx, np.arange(len(a)), a).astype(np.float32)
+        # 归一化量程（真实麦克风 rms 约 0.05~0.2，这里对齐到相近水平）
+        pk = float(np.abs(a).max()) if len(a) else 0.0
+        if pk > 1.5:
+            a = a / pk * 0.9
+        elif pk > 0 and pk < 0.02:
+            a = a * (0.1 / pk)
+
+        # ---- 3) 建 role（与正式启动同一入口）----
+        if model_dir is None or native_lib_dir is None:
+            raise RuntimeError('offline_run 需要 model_dir 与 native_lib_dir')
+        # 先清掉可能存在的旧 session，避免两个 role 抢 QNN 资源
+        try:
+            reset()
+        except Exception:
+            pass
+        create(model_dir, native_lib_dir, use_qnn, 6, pitch, rms_mix,
+               files_dir or model_dir, None, True, True, True, index_rate)
+
+        r = _ROLE
+        res['mode'] = getattr(r, 'mode', '?')
+        res['feat'] = getattr(r, 'feat_name', '?')
+        res['ctx_src'] = ('1.28s(20480)' if getattr(r, 'cv20480', False)
+                          else '0.64s(10240)')
+        cs = getattr(r, 'ctx_status', {}) or {}
+        okn = sum(1 for e in cs.values() if e.get('ok'))
+        res['ctx_ok'] = '%d/%d' % (okn, len(cs))
+        res['ctx_detail'] = {k: {'ok': v.get('ok'), 'ms': v.get('ms'),
+                                 'sdk': v.get('sdk'), 'err': v.get('err')}
+                             for k, v in cs.items()}
+
+        # ---- 4) 逐块喂：每块 0.64s @48k = 30720 样本 ----
+        BLK48 = 30720
+        n = max(1, int(n_blocks))
+        res['n_blocks_requested'] = n
+        # Chaquopy 边界：真实 App 是一块一块传 ByteArray 的。
+        # 这里刻意也按块传，让 Chaquopy 开销进入测量（否则会低估）。
+        done = 0
+        t_push_total = 0.0
+        for i in range(n):
+            pos = i * BLK48
+            if pos + BLK48 > len(a):
+                a = np.concatenate([a, np.zeros(pos + BLK48 - len(a), np.float32)])
+            seg = np.ascontiguousarray(a[pos:pos + BLK48], np.float32)
+            t0 = _time.time()
+            out = push(seg.tobytes())
+            t_push_total += _time.time() - t0
+            done += 1
+            res.setdefault('out_bytes_total', 0)
+            res['out_bytes_total'] += len(out) if out else 0
+        res['n_blocks_done'] = done
+        res['push_wall_s'] = round(t_push_total, 3)
+
+        # ---- 5) 统计 ----
+        rows = getattr(r, 'blk_rows', None) or []
+        res['blocks'] = rows[-n:] if len(rows) > n else rows
+        res['dropped'] = int(_DROPPED)
+        res['budget_ms'] = round(BLOCK_SEC * 1000.0, 1)
+
+        def _stat(vals):
+            if not vals:
+                return None
+            v = sorted(vals)
+            return {
+                'n': len(v),
+                'p50': round(v[len(v) // 2], 1),
+                'p95': round(v[min(len(v) - 1, int(len(v) * 0.95))], 1),
+                'max': round(v[-1], 1),
+                'mean': round(sum(v) / len(v), 1),
+            }
+
+        # rows 字段：[块号, 合计, hub, f0, gen, sgen, fromhar, 丢帧]
+        if res['blocks']:
+            res['stats'] = {
+                'total': _stat([b[1] for b in res['blocks']]),
+                'hub': _stat([b[2] for b in res['blocks']]),
+                'f0': _stat([b[3] for b in res['blocks']]),
+                'gen': _stat([b[4] for b in res['blocks']]),
+                'sgen': _stat([b[5] for b in res['blocks']]),
+                'fromhar': _stat([b[6] for b in res['blocks']]),
+            }
+            tot = res['stats']['total']
+            if tot and tot['p50'] > 0:
+                res['rtf_p50'] = round(tot['p50'] / (BLOCK_SEC * 1000.0), 3)
+            # "其它" = 合计 - 五个分级之和。这是 Python/Chaquopy/前后处理的
+            # 合并开销，也是本轮 B2 想要的那个数。
+            others = []
+            for b in res['blocks']:
+                parts = (b[2] or 0) + (b[3] or 0) + (b[4] or 0)
+                others.append(b[1] - parts)
+            res['stats']['other'] = _stat(others)
+
+        res['ok'] = True
+    except Exception as e:
+        import traceback as _tb
+        res['error'] = '%s: %s' % (type(e).__name__, e)
+        res['traceback'] = _tb.format_exc()
+        try:
+            _logln('[offline_run] 失败: %s' % res['error'])
+            _logln(res['traceback'])
+        except Exception:
+            pass
+    finally:
+        try:
+            reset()
+        except Exception:
+            pass
+        res['elapsed_s'] = round(_time.time() - t_all0, 2)
+    return _json.dumps(res, ensure_ascii=False)
+
+
+
 def _push_impl(audio_48k):
     """48k fp32 块 → 40k fp32（按 0.64s 分块 + 交叉淡化，不足则缓存返回空）。
 

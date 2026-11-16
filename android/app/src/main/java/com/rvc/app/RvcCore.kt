@@ -256,6 +256,37 @@ class RvcCore(applicationContext: Context) {
         }
     }
 
+    /**
+     * 【v224 / Q5+R1】离线跑 N 块：固定 wav → 不经过麦克风/注入 → 逐级耗时。
+     *
+     * 用途：在不占用麦克风、不需要前台、不依赖注入通道的前提下，
+     * 确认 App 内是否真的走 HTP，并给出"容器 vs App"的差值归因所需的
+     * 逐级数字（含 Python/Chaquopy 与前后处理）。
+     *
+     * 必须在后台线程调用（单块 0.3~1.5 s，N=60 要 20~90 s）。
+     *
+     * @return Python 侧 `offline_run()` 返回的 JSON 字符串；失败时返回
+     *         一个含 `{"ok":false,"error":...}` 的最小 JSON。
+     */
+    fun pyOnnxOfflineRun(
+        wavPath: String,
+        nBlocks: Int = 60,
+        useQnn: Boolean = true,
+    ): String {
+        ensurePy()
+        val dir = onnxModelDir() ?: return """{"ok":false,"error":"未找到 hutao.onnx"}"""
+        return try {
+            pyOnnx().callAttr(
+                "offline_run",
+                wavPath, nBlocks, dir.absolutePath, nativeLibDir(),
+                filesDir.absolutePath, useQnn, 0.0, 0.25, 0.0,
+            ).toString()
+        } catch (t: Throwable) {
+            runCatching { pyOnnx().callAttr("log_traceback", t.toString()) }
+            """{"ok":false,"error":"${t.toString().replace("\"", "'")}"}"""
+        }
+    }
+
     // App 内预览不包含 root、HAL、Magisk、重启或系统分区操作。
 
     /** RNNoise 轻降噪开关（prefs），默认关。 */
