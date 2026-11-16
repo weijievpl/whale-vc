@@ -1516,3 +1516,18 @@ sh tools/audit_device_snapshot.sh /sdcard/RVC_UI_Audit/backend_audit
 
 第二轮核心结论：**HTP 复活成功，RTF 0.479**（306.8 ms/块 vs 640 ms 预算），
 fromhar 输出与 CPU 参考 cos 0.9997088。
+
+
+---
+
+## 第三份附录：HTP 启用后的音质实测
+
+**`docs/BACKEND_AUDIT_Q5_AUDIO.md`**
+
+回答"上 HTP 音质会不会变"，全部实测：
+
+- 模型权重/结构 **一个字节没改**（`git diff e784162..HEAD -- *.onnx` 为空）
+- HTP vs ORT fp32 参考：**cos 0.9997088 / SNR 32.36 dB / LSD p50 0.225 dB / 电平 −0.283 dB / 延迟 0 样本**
+- 音色指纹余弦 **0.999821**
+- fromhar **两次独立运行逐字节相同**；而 `hutao.onnx` CPU 路径同一输入连续 5 次 waveform cos 仅 0.11~0.27
+- A/B 试听：`/sdcard/RVC_UI_Audit/backend_audit/audio_ab/`
