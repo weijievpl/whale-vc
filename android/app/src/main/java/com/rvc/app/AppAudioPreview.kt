@@ -128,6 +128,53 @@ object AppAudioPreview {
 
     fun isRunning(): Boolean = running
 
+    /**
+     * 【v224 / C2】音频路径分段测量：只读系统回报，不碰音频数据。
+     *
+     * 为什么必须先做这一步：C1 的端到端脉冲回环要算 Δt = t_out - t_in，
+     * 但"t_out"到底是什么时刻，取决于 AudioTrack 的时间戳是否可靠。
+     * 若 framePosition 不递增或 nanoTime 不单调，Δt 就没有意义。
+     * 这里先把底层可观测性确认清楚，再让用户做回环。
+     */
+    data class PathProbe(
+        val inRate: Int, val inBufFrames: Int, val inSource: String, val inTsText: String,
+        val outRate: Int, val outBufFrames: Int, val underrunCount: Int, val outTsText: String,
+    )
+
+    fun probeAudioPath(): PathProbe {
+        val (rec, trk) = synchronized(stateLock) {
+            val h = holders.values.lastOrNull()
+            if (h == null) null to null else h.rec to h.track
+        }
+        val inRate = rec?.sampleRate ?: 48000
+        val outRate = trk?.sampleRate ?: 40000
+        val inBuf = runCatching { rec?.bufferSizeInFrames ?: 0 }.getOrDefault(0)
+        val outBuf = runCatching { trk?.bufferSizeInFrames ?: 0 }.getOrDefault(0)
+        val under = runCatching { trk?.underrunCount ?: -1 }.getOrDefault(-1)
+        val src = runCatching { rec?.audioSource?.toString() ?: "?" }.getOrDefault("?")
+
+        fun tsText(t: AudioTrack?): String {
+            if (t == null) return "无音轨"
+            val ts = android.media.AudioTimestamp()
+            return if (runCatching { t.getTimestamp(ts) }.getOrDefault(false)) {
+                "ok frame=${ts.framePosition} nano=${ts.nanoTime} (距现在 ${
+                    (System.nanoTime() - ts.nanoTime) / 1_000_000} ms)"
+            } else "不可用（getTimestamp 返回 false）"
+        }
+        fun tsIn(t: AudioRecord?): String {
+            if (t == null) return "无录音端"
+            val ts = android.media.AudioTimestamp()
+            // AudioRecord.getTimestamp 返回 int（AudioRecord.SUCCESS=0），不是 Boolean。
+            val rc = runCatching {
+                t.getTimestamp(ts, android.media.AudioTimestamp.TIMEBASE_MONOTONIC)
+            }.getOrDefault(-1)
+            return if (rc == AudioRecord.SUCCESS) {
+                "ok frame=${ts.framePosition} nano=${ts.nanoTime}"
+            } else "不可用（rc=$rc）"
+        }
+        return PathProbe(inRate, inBuf, src, tsIn(rec), outRate, outBuf, under, tsText(trk))
+    }
+
     /** 引擎选择：true=ONNX 角色（HTP/CPU，无需角色包），false=旧 QNN 角色包链路。 */
     @Volatile var useOnnxRole: Boolean = true
 

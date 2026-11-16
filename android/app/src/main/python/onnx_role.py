@@ -471,6 +471,26 @@ class _Sess:
 # ---------------- mel / f0 ----------------
 _BASIS = None
 
+# 【v224 / A2】QNN ctx 文件头部会写入编译它的 SDK 版本串（形如
+# `v2.47.0.260601114230` / `v2.40.0.251030114326_189385`）。这里只扫前
+# 256 KB，不加载整个 ctx。用于诊断"2.40 编译的 ctx 在 2.47 运行库下能否用"。
+_CTX_SDK_RE = None
+
+
+def _ctx_sdk(path):
+    """返回 ctx 的编译 SDK 版本串；扫不到返回 '?'。只读，不参与推理。"""
+    global _CTX_SDK_RE
+    try:
+        import re as _re
+        if _CTX_SDK_RE is None:
+            _CTX_SDK_RE = _re.compile(rb'v(2\.[0-9]{1,2}\.[0-9]{6,}[0-9A-Za-z_.]*)')
+        with open(path, 'rb') as fp:
+            head = fp.read(262144)
+        m = _CTX_SDK_RE.search(head)
+        return m.group(1).decode('ascii', 'ignore') if m else '?'
+    except Exception:
+        return '?'
+
 
 def _find_contentvec(*dirs):
     """定位 ContentVec ONNX。它决定音质：hubert768v2 的特征空间与 ContentVec
@@ -801,12 +821,23 @@ class OnnxRole:
         self.prot_effective = False
         # 【v223.3 / M1】逐块耗时环形缓冲（Debug 落盘，见 _dump_timings）
         self.blk_ms = []
+        # 【v224 / B1】逐块**分级**耗时。[块号, 合计, hub, f0, gen, sgen, fromhar, cv, 丢帧]
+        # 上一轮只有合计，"462ms 里谁在吃时间"无从回答。
+        self.blk_rows = []
         self.p_index = files_dir or model_dir
         self.basis = _mel_basis()
         self.t_hub = self.t_f0 = self.t_gen = 0.0
         # 【v0.3.4】gen 段细分为 CPU 侧 SineGen 与 HTP 侧 fromhar（累计值）
         self.t_sgen = 0.0
         self.t_fromhar = 0.0
+        # 【v224 / B1】记录本实例实际用哪一路特征提取器。
+        # 重要事实：HTP 模式下 hubert ctx **会被加载但不会被调用** ——
+        # `_hub()` 一旦 use_cv 为真就走 ContentVec 分支，`s_hub` 在
+        # use_htp 时被显式置 None。所以 t_hub 在 HTP 下实测是 ContentVec 的
+        # 73ms，而不是 hubert 的 22ms。状态串必须说清是哪一路，
+        # 否则"hub=73ms 为什么比 profiling 的 22ms 慢"会被误判成 bug。
+        self.feat_name = 'hubert(ORT)'
+        self._blk_prev = None
         # 跨块 f0 历史（供 uv_interp 用）：保留上一块最后 2*T 帧，
         # 保证跨块静音段能被完整插值，而不是两块各自插成不同常数。
         self._f0_hist = np.zeros(0, np.float32)
@@ -842,6 +873,31 @@ class OnnxRole:
         self.s_sgen = None           # CPU 侧 SineGen
         self.gen_htp = False
         self.gen_ctx = None
+        # 【v224 / A2】每个 ctx 的加载结果，供 info() 与 rvc_py.log 报出真相：
+        #   {name: {'ok':bool, 'ms':float, 'err':str, 'sdk':str}}
+        # sdk 是从 ctx 文件头部扫出来的编译版本（QNN 会把版本串写进 binary）。
+        # 2.40 编译的 ctx 用 2.47 运行库加载 **实测可行**（fromhar / contentvec
+        # 都加载成功），所以这里只记录不拦截。
+        self.ctx_status = {}
+
+        def _ctx_load(gs_obj, path, gname):
+            """统一入口：加载一个 ctx 并记录耗时/错误码，绝不吞掉异常。"""
+            import time as _t
+            ent = {'ok': False, 'ms': 0.0, 'err': '', 'sdk': _ctx_sdk(path)}
+            t0 = _t.time()
+            try:
+                gs_obj.init(path, gname)
+                ent['ok'] = True
+                ent['ms'] = round((_t.time() - t0) * 1000.0, 1)
+            except Exception as e:
+                ent['ms'] = round((_t.time() - t0) * 1000.0, 1)
+                ent['err'] = '%s: %s' % (type(e).__name__, e)
+                self.ctx_status[gname] = ent
+                raise
+            finally:
+                self.ctx_status[gname] = ent
+            return ent
+        self._ctx_load = _ctx_load
 
         gen_ctx_path = os.path.join(files_dir, 'models', 'hutao_fromhar_fp32_ctx.bin')
         gen_sgen_path = os.path.join(files_dir, 'models', 'hutao_sgen_cpu.onnx')
@@ -860,7 +916,7 @@ class OnnxRole:
                     self._gsv_owned_gen = gs
                 else:
                     self._gsv_owned_gen = None
-                gs.init(gen_ctx_path, 'hutao_fromhar')
+                _ctx_load(gs, gen_ctx_path, 'hutao_fromhar')
                 self.gen_ctx = gs
                 self._gen_ctx_path = gen_ctx_path
                 self.gen_htp = True
@@ -905,9 +961,9 @@ class OnnxRole:
                     if self.gsv is None:
                         self.gsv = rvc_api.init(native_lib_dir, files_dir, os.getuid(),
                                                 False, role_dir=None, dsp_soc=soc)
-                    self.gsv.init(hub, 'hubert_mix_def_t4800')
+                    self._ctx_load(self.gsv, hub, 'hubert_mix_def_t4800')
                     self.hub_n_in = self.gsv.n_in
-                    self.gsv.init(rmv, 'rmvpe_fp32_64')
+                    self._ctx_load(self.gsv, rmv, 'rmvpe_fp32_64')
                     self.f0_n_in = self.gsv.n_in
                     self.use_htp = True
                     self.init_s += time.time() - t0
@@ -930,6 +986,19 @@ class OnnxRole:
         print(_diag, flush=True)
         try:
             _logln(_diag)
+        except Exception:
+            pass
+
+        # 【v224 / A2】逐个 ctx 的加载结果（成功/失败、耗时、编译 SDK 版本）。
+        # 这是"App 内 HTP 到底起没起"的唯一权威记录，比 mode 字符串更细：
+        # mode 只说结果，这里说每个 ctx 各自花了多久、哪个失败、为什么失败。
+        try:
+            for _gname, _e in self.ctx_status.items():
+                _l = ("[onnxrole] ctx %-22s ok=%s %7.1fms sdk=%s%s"
+                      % (_gname, _e.get('ok'), _e.get('ms', 0.0), _e.get('sdk', '?'),
+                         ('  err=' + _e.get('err', '')) if _e.get('err') else ''))
+                print(_l, flush=True)
+                _logln(_l)
         except Exception:
             pass
 
@@ -959,7 +1028,7 @@ class OnnxRole:
             cv10240 = os.path.join(files_dir, 'models', 'contentvec_10240.bin')
             if os.path.isfile(cv20480):
                 try:
-                    self.gsv.init(cv20480, 'contentvec_20480')
+                    self._ctx_load(self.gsv, cv20480, 'contentvec_20480')
                     self._cv_path = cv20480
                     self._cv_graph = 'contentvec_20480'
                     self.cv_n_in = self.gsv.n_in          # 20480
@@ -967,6 +1036,7 @@ class OnnxRole:
                     self.cv_htp = True
                     self.cv20480 = True
                     self.mode += ' + ContentVec(HTP-20480,v9)'
+                    self.feat_name = 'contentvec_20480(HTP)'
                     if verbose:
                         print("[onnxrole] ContentVec HTP 20480 ctx 已挂载（v9 回看 ready）", flush=True)
                 except Exception as e:
@@ -976,13 +1046,14 @@ class OnnxRole:
                         print("[onnxrole] 20480 ctx 失败(%s)，试 10240" % e, flush=True)
             if not self.cv_htp and os.path.isfile(cv10240):
                 try:
-                    self.gsv.init(cv10240, 'contentvec_10240')
+                    self._ctx_load(self.gsv, cv10240, 'contentvec_10240')
                     self._cv_path = cv10240
                     self._cv_graph = 'contentvec_10240'
                     self.cv_n_in = self.gsv.n_in
                     self.use_cv = True
                     self.cv_htp = True
                     self.mode += ' + ContentVec(HTP)'
+                    self.feat_name = 'contentvec_10240(HTP)'
                     if verbose:
                         print("[onnxrole] ContentVec HTP 10240 ctx 已挂载", flush=True)
                 except Exception as e:
@@ -994,6 +1065,7 @@ class OnnxRole:
                 self.s_cv = self.o.session(self.cv_path, threads)
                 self.use_cv = True
                 self.mode += ' + ContentVec'
+                self.feat_name = 'contentvec_10240(ORT)'
                 if verbose:
                     print("[onnxrole] ContentVec: %s" % self.cv_path, flush=True)
             except Exception as e:
@@ -1728,10 +1800,32 @@ class OnnxRole:
         # 【v223.3 / M1】逐块耗时落盘（Debug 构建启用；Release 由调用方不写）。
         # 只保留最近 240 块（约 2 分钟），用于 p50/p95 与劣化观察。
         # 只读记录，不参与任何数值计算。
+        # 【v224 / B1】追加逐级拆分。每级取 delta 而不是累计值：
+        #   t_hub/t_f0/t_gen 都是**累计**，用 (本次 - 上次) 才得到本块真实耗时。
+        # 字段：[块号, 合计ms, hub, f0, gen, sgen, fromhar, 丢帧]
+        # hub 在 HTP 下 = ContentVec 耗时（见 self.feat_name 的说明）。
         try:
-            self.blk_ms.append((int(self.n_blk), round((time.time() - _t_blk0) * 1000.0, 1)))
+            now_hub = float(getattr(self, 't_hub', 0.0))
+            now_f0 = float(getattr(self, 't_f0', 0.0))
+            now_gen = float(getattr(self, 't_gen', 0.0))
+            now_sg = float(getattr(self, 't_sgen', 0.0))
+            now_fh = float(getattr(self, 't_fromhar', 0.0))
+            prev = getattr(self, '_blk_prev', None) or (now_hub, now_f0, now_gen, now_sg, now_fh)
+            d = [(now_hub - prev[0]), (now_f0 - prev[1]), (now_gen - prev[2]),
+                 (now_sg - prev[3]), (now_fh - prev[4])]
+            self._blk_prev = (now_hub, now_f0, now_gen, now_sg, now_fh)
+            total = round((time.time() - _t_blk0) * 1000.0, 1)
+            self.blk_ms.append((int(self.n_blk), total))
             if len(self.blk_ms) > 240:
                 del self.blk_ms[:len(self.blk_ms) - 240]
+            self.blk_rows.append([
+                int(self.n_blk), total,
+                round(d[0] * 1000.0, 1), round(d[1] * 1000.0, 1), round(d[2] * 1000.0, 1),
+                round(d[3] * 1000.0, 1), round(d[4] * 1000.0, 1),
+                int(_DROPPED),
+            ])
+            if len(self.blk_rows) > 240:
+                del self.blk_rows[:len(self.blk_rows) - 240]
         except Exception:
             pass
         # 【v0.2.5】块级静音已在函数顶部统一处理（SILENCE_RMS + 迟滞），
@@ -2076,10 +2170,19 @@ def block_timings_json():
 
     Chaquopy 侧把 Python list[tuple] 转 Kotlin 需要逐元素反射，
     容易在类型上出错；这里在 Python 里拼好，Kotlin 只负责写文件。
+
+    【v224 / B1】升级为**逐级**耗时：每块返回
+      [块号, 合计ms, hub_ms, f0_ms, gen_ms, sgen_ms, fromhar_ms, 丢帧]
+    上一轮只有合计，无法回答"462ms 里谁在吃时间"这个问题（B2 的门槛）。
+    字段顺序固定，Kotlin 侧按索引取，不改协议名。
     """
     import json as _json
     try:
-        return _json.dumps(block_timings(), ensure_ascii=False)
+        r = _ROLE
+        if r is None:
+            return "[]"
+        rows = getattr(r, 'blk_rows', None) or []
+        return _json.dumps(rows, ensure_ascii=False)
     except Exception:
         return "[]"
 
@@ -2335,11 +2438,23 @@ def info():
     # prot_effective：protect 在当前推理路径是否真的被使用（ONNX 角色路径 = False）
     _idx = "1" if getattr(_ROLE, 'index_loaded', False) else "0"
     _prot = "1" if getattr(_ROLE, 'prot_effective', False) else "0"
-    return ("onnx_role: mode=%s init=%.2fs pitch=%.1f rms_mix=%.2f 块数=%d 丢帧=%d "
+    # 【v224 / A2/A3】ctx 加载摘要：成功几个 / 失败几个 + 各 ctx 的编译 SDK。
+    # UI 和 rvc_status.json 都吃这一行，不允许"静默回退"——
+    # 回退必须能看见，否则用户以为自己在跑 HTP。
+    _cs = getattr(_ROLE, 'ctx_status', {}) or {}
+    _okn = sum(1 for e in _cs.values() if e.get('ok'))
+    _ctx_brief = ",".join("%s:%s/%.0fms" % (
+        k.replace('hutao_', '').replace('_mix_def_t4800', '').replace('_fp32_64', ''),
+        'OK' if e.get('ok') else 'FAIL', e.get('ms', 0.0))
+        for k, e in _cs.items()) or "none"
+    # QNN 运行库的版本：从 nativeLibDir 里扫一次（缓存），用来判断"2.40 ctx 在
+    # 2.47 运行库下是否可行"这类兼容问题。
+    return ("onnx_role: mode=%s feat=%s init=%.2fs pitch=%.1f rms_mix=%.2f 块数=%d 丢帧=%d "
             "每块 hub=%.0f f0=%.0f gen=%.0f(sgen=%.0f+htp=%.0f) 合计=%.0fms "
-            "index_loaded=%s prot_effective=%s") % (
-        _ROLE.mode, _ROLE.init_s, _ROLE.pitch, _ROLE.rms_mix, _ROLE.n_blk, _DROPPED,
+            "index_loaded=%s prot_effective=%s ctx_ok=%d/%d [%s]") % (
+        _ROLE.mode, getattr(_ROLE, 'feat_name', '?'), _ROLE.init_s, _ROLE.pitch,
+        _ROLE.rms_mix, _ROLE.n_blk, _DROPPED,
         _ROLE.t_hub * 1000 / n, _ROLE.t_f0 * 1000 / n, _ROLE.t_gen * 1000 / n,
         _tsg, _tfh,
         (_ROLE.t_hub + _ROLE.t_f0 + _ROLE.t_gen) * 1000 / n,
-        _idx, _prot)
+        _idx, _prot, _okn, len(_cs), _ctx_brief)

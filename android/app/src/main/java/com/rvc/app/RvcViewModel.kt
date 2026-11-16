@@ -687,6 +687,51 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     // 调试参数(会话级,与旧 UI 默认一致;不持久化)
     private val _debugProfile = MutableStateFlow(false)
     val debugProfile: StateFlow<Boolean> = _debugProfile.asStateFlow()
+
+    // 【v224 / A1】HTP 共享件部署状态（调试页显示）
+    private val _htpStatus = MutableStateFlow("未检查（点「检查」看 5 个 ctx 是否就位）")
+    val htpStatus: StateFlow<String> = _htpStatus.asStateFlow()
+
+    /** 只读：5 个共享件是否齐全且大小正确（秒级）。 */
+    fun htpQuickCheck() {
+        viewModelScope.launch {
+            val (ok, msg) = withContext(Dispatchers.IO) {
+                HtpDeploy.quickCheck(getApplication())
+            }
+            _htpStatus.value = (if (ok) "✅ " else "⚠ ") + msg +
+                "\n目标目录: " + HtpDeploy.targetDir(getApplication()).absolutePath
+            debugLog("HTP 检查: ${if (ok) "齐全" else msg}")
+        }
+    }
+
+    /** 部署：从 /sdcard/models/胡桃 增量复制到 filesDir/models/，逐文件 sha256。 */
+    fun htpDeploy() {
+        viewModelScope.launch {
+            _htpStatus.value = "部署中…（617 MiB，首次约 15~30 s）"
+            val r = withContext(Dispatchers.IO) {
+                HtpDeploy.deploy(getApplication(), verifySha = true) { i, n, name ->
+                    if (name.isNotEmpty()) {
+                        _htpStatus.value = "部署中 $i/$n：$name"
+                    }
+                }
+            }
+            _htpStatus.value = (if (r.ok) "✅ 部署完成\n" else "⚠ 部署未全部成功\n") + r.message
+            debugLog("HTP 部署: ok=${r.ok} 复制 ${r.copied.size} 跳过 ${r.skipped.size} 失败 ${r.bad.size}")
+        }
+    }
+
+    /** 全量 sha256 校验（慢，8~15 s）。 */
+    fun htpVerify() {
+        viewModelScope.launch {
+            _htpStatus.value = "校验中（sha256，约 8~15 s）…"
+            val (ok, msg) = withContext(Dispatchers.IO) {
+                HtpDeploy.fullVerify(getApplication())
+            }
+            _htpStatus.value = (if (ok) "✅ " else "⚠ ") + msg
+            debugLog("HTP 校验: ${if (ok) "全部匹配" else msg}")
+        }
+    }
+
     private val _debugKey = MutableStateFlow("0")
     val debugKey: StateFlow<String> = _debugKey.asStateFlow()
     // 实测 0.25 优于 P9 默认 0.75（动态 ContentVec 口径 0.8909 vs 0.8742）
@@ -1063,6 +1108,49 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    /**
+     * 【v224 / C2】音频路径分段测量（不需要端到端脉冲）。
+     *
+     * 只读系统回报的三个量，不注入任何信号、不改音频链路：
+     *   · AudioTrack.getBufferSizeInFrames()  输出缓冲帧数 → 当前缓冲深度
+     *   · AudioTrack.getUnderrunCount()       欠载次数 → 实时性是否够（B2 的"丢帧"侧证）
+     *   · AudioRecord.getBufferSizeInFrames() 采集缓冲帧数
+     *   · AudioTrack.getTimestamp()/AudioRecord.getTimestamp() 帧位置 ↔ nanoTime
+     *     的映射 → 可反推 HAL 侧已消费到哪一帧。
+     *
+     * 这是 C1 脉冲回环的**前置**：先确认系统回报的时间戳可用（framePosition 递增、
+     * nanoTime 单调），否则 C1 的 Δt 无从解释。
+     */
+    fun runAudioPathProbe() {
+        debugLog("音频路径分段测量（只读系统回报）…")
+        viewModelScope.launch {
+            val sb = StringBuilder()
+            try {
+                val h = withContext(Dispatchers.IO) { AppAudioPreview.probeAudioPath() }
+                sb.append("采集: rate=").append(h.inRate)
+                    .append(" bufFrames=").append(h.inBufFrames)
+                    .append(" (").append("%.1f".format(h.inBufFrames * 1000.0 / h.inRate)).append(" ms)")
+                    .append(" src=").append(h.inSource).append('\n')
+                sb.append("输出: rate=").append(h.outRate)
+                    .append(" bufFrames=").append(h.outBufFrames)
+                    .append(" (").append("%.1f".format(h.outBufFrames * 1000.0 / h.outRate)).append(" ms)")
+                    .append(" underrun=").append(h.underrunCount).append('\n')
+                sb.append("输出时间戳: ").append(h.outTsText).append('\n')
+                sb.append("采集时间戳: ").append(h.inTsText).append('\n')
+                sb.append("-> 仅缓冲部分合计 ").append(
+                    "%.1f".format(h.inBufFrames * 1000.0 / h.inRate +
+                                  h.outBufFrames * 1000.0 / h.outRate)).append(" ms（不含推理与系统音频路径）")
+            } catch (e: Throwable) {
+                sb.append("测量失败: ").append(e.toString())
+            }
+            _audioPath.value = sb.toString()
+            debugLog(sb.toString())
+        }
+    }
+
+    private val _audioPath = MutableStateFlow("未测量（点「音频路径」）")
+    val audioPath: StateFlow<String> = _audioPath.asStateFlow()
 
     // ============================================================
     // 虚拟声卡 / 注入通道
@@ -1633,6 +1721,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
   "engineRate": "${_engineStats.value.replace("\"", "'")}",
   "injectRate": "${_injectStats.value.replace("\"", "'")}",
   "engineInfo": "${rawInfo.replace("\"", "'").replace("\n", " ")}",
+  "mode": "${modeField(rawInfo)}",
+  "feat": "${featField(rawInfo)}",
+  "ctxOk": ${ctxOkField(rawInfo)},
   "injectTargets": ${_injectTargets.value.map { "\"${it.name}\"" }},
   "captureSource": "${_captureSourceName.value}",
   "rootType": "${_rootType.value}",
@@ -1757,6 +1848,35 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             withContext(Dispatchers.IO) { f.writeText(out) }
         }
         return out
+    }
+
+    // ---- 【v224 / A3】从 engineInfo 里抽取机器可读字段 ----
+    // 目的：让 rvc_status.json 能直接被 grep（`"mode": "HTP(...)"`），
+    // 不必让用户去解那一长串中文。UI 上的中文说明保留不动。
+    private fun modeField(info: String): String {
+        val i = info.indexOf("mode=")
+        if (i < 0) return "?"
+        val rest = info.substring(i + 5)
+        val end = listOf(rest.indexOf(" feat="), rest.indexOf(" init="))
+            .filter { it > 0 }.minOrNull() ?: rest.length
+        return rest.substring(0, end).trim()
+    }
+
+    private fun featField(info: String): String {
+        val i = info.indexOf("feat=")
+        if (i < 0) return "?"
+        val rest = info.substring(i + 5)
+        val end = rest.indexOf(' ')
+        return (if (end > 0) rest.substring(0, end) else rest).trim()
+    }
+
+    /** 返回 "ok/total" 的 JSON 数字对形式，例如 4/4 → `"4/4"`。解析不到给 null。 */
+    private fun ctxOkField(info: String): String {
+        val i = info.indexOf("ctx_ok=")
+        if (i < 0) return "null"
+        val rest = info.substring(i + 7).trim()
+        val m = Regex("^(\\d+)/(\\d+)").find(rest) ?: return "null"
+        return "\"${m.groupValues[1]}/${m.groupValues[2]}\""
     }
 
 }

@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
@@ -128,6 +129,60 @@ fun DebugScreen(
                     Spacer(Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
                     Spacer(Modifier.weight(1f))
+                }
+            }
+
+            // ---- 【v224 / A1】HTP 共享件部署 ----
+            // 5 个 ctx 合计 617 MiB，不能进 APK，必须从 /sdcard/models/ 复制到
+            // filesDir/models/（QNN 只能 mmap 私有目录，FUSE 上慢到不可用）。
+            item(key = "htp-title") { SmallTitle(text = "HTP 共享件") }
+            item(key = "htp-status") {
+                val ctxStatus by vm.htpStatus.collectAsStateWithLifecycle()
+                Card(
+                    modifier = Modifier
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 8.dp),
+                ) {
+                    Text(
+                        text = ctxStatus,
+                        modifier = Modifier.padding(16.dp),
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        fontSize = 11.sp,
+                    )
+                }
+            }
+            item(key = "htp-buttons") {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    ActionButton("检查", { vm.htpQuickCheck() }, Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    ActionButton("部署", { vm.htpDeploy() }, Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    ActionButton("校验", { vm.htpVerify() }, Modifier.weight(1f))
+                }
+            }
+
+            // ---- 【v224 / C2】音频路径分段测量 ----
+            item(key = "apath-title") { SmallTitle(text = "音频路径（只读系统回报）") }
+            item(key = "apath-btn") {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    ActionButton("音频路径", { vm.runAudioPathProbe() }, Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.weight(2f))
+                }
+            }
+            item(key = "apath-out") {
+                val ap by vm.audioPath.collectAsStateWithLifecycle()
+                Card(
+                    modifier = Modifier
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 8.dp),
+                ) {
+                    Text(
+                        text = ap,
+                        modifier = Modifier.padding(16.dp),
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        fontSize = 11.sp,
+                    )
                 }
             }
 
