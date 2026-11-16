@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -74,6 +75,11 @@ fun GlassBusScreen(
     val injectTargets by vm.injectTargets.collectAsStateWithLifecycle()
     val avatarRevision by vm.avatarRevision.collectAsStateWithLifecycle()
     val captureName by vm.captureSourceName.collectAsStateWithLifecycle()
+    // 【v224 / R2】执行路径（HTP / CPU + 失败原因）。来源是引擎自报的 engineInfo，
+    // 不新增业务状态，只是把已有字符串解析成三个字段。
+    val engineMode by vm.engineMode.collectAsStateWithLifecycle()
+    val engineCtxOk by vm.engineCtxOk.collectAsStateWithLifecycle()
+    val engineFailReason by vm.engineFailReason.collectAsStateWithLifecycle()
 
     val running = halActive
     val heroClay = GlassPalette.skin == "clay"
@@ -366,12 +372,86 @@ fun GlassBusScreen(
                         }, on = running && injectRunning)
                 }
             }
+            // 【v224 / R2】执行路径一行：必须一眼看出是不是真在跑 HTP，
+            // 以及四个 ctx 都加载成功没有。失败要说清缺什么/错什么码，
+            // 不允许只显示一个模糊的"运行中"。
+            // 组件链：GlassAppShell → GlassBusScreen → EngineModeLine
+            Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.cardBorder))
+            EngineModeLine(
+                mode = engineMode,
+                ctxOk = engineCtxOk,
+                failReason = engineFailReason,
+            )
         } }
 
     }
 }
 
 private fun formatSigned(value: Int): String = if (value > 0) "+$value" else value.toString()
+
+/**
+ * 【v224 / R2】执行路径一行。
+ *
+ * 显示规则（必须能一眼判断"到底在跑什么"）：
+ *   · HTP 且四个 ctx 全 OK  → 「mode=HTP（ctxOk=4/4）」＋ 珊瑚色
+ *   · HTP 但 ctx 不全        → 「mode=HTP（ctxOk=3/4）· 缺 xxx」＋ 琥珀色
+ *   · CPU 回退              → 「mode=CPU（原因：…）」＋ 危险色
+ *   · 引擎未运行            → 「未运行」＋ 弱化色
+ *
+ * 为什么不做成自动推断：引擎自报的 mode 字符串本身已经包含 `HTP(...)` /
+ * `ORT(CPU)`，再叠加推断规则容易与真实状态脱节（v219/v220 的教训）。
+ * 这里只做**忠实呈现**，不猜。
+ */
+@Composable
+private fun EngineModeLine(mode: String?, ctxOk: String?, failReason: String?) {
+    val isHtp = mode?.contains("HTP", ignoreCase = true) == true
+    val isCpu = mode?.contains("CPU", ignoreCase = true) == true
+    val parts = ctxOk?.split('/')
+    val okCount = parts?.getOrNull(0)?.toIntOrNull() ?: -1
+    val totCount = parts?.getOrNull(1)?.toIntOrNull() ?: -1
+    val allCtxOk = okCount >= 0 && okCount == totCount
+
+    var text: String
+    var color: androidx.compose.ui.graphics.Color
+    if (mode == null) {
+        text = "执行路径 —（引擎未启动）"
+        color = GlassPalette.Ink3
+    } else if (isHtp && allCtxOk) {
+        text = "mode=HTP（ctxOk=$ctxOk）"
+        color = GlassPalette.Primary
+    } else if (isHtp && ctxOk != null) {
+        text = "mode=HTP（ctxOk=$ctxOk）" + (failReason?.let { " · $it" } ?: " · 有 ctx 未加载")
+        color = GlassPalette.Warn
+    } else if (isHtp) {
+        text = "mode=HTP"
+        color = GlassPalette.Primary
+    } else if (isCpu) {
+        text = "mode=CPU（原因：" + (failReason ?: "HTP ctx 不可用") + "）"
+        color = GlassPalette.Danger
+    } else {
+        text = "mode=$mode"
+        color = GlassPalette.Ink3
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Canvas(Modifier.width(7.dp).height(7.dp)) {
+            drawCircle(color)
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = text,
+            fontSize = 11.5.sp,
+            color = color,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 2,
+        )
+    }
+}
 
 /** 原型 #i-play / #i-stop：按钮状态由真实 halActive 决定，图标不承担控制逻辑。 */
 @Composable
