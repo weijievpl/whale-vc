@@ -1505,3 +1505,14 @@ sh tools/audit_device_snapshot.sh /sdcard/RVC_UI_Audit/backend_audit
 
 - 仓库内：`docs/BACKEND_AUDIT.md`（本文件）+ `docs/audit_evidence/`（全部原始输出）
 - 手机：`/sdcard/RVC_UI_Audit/backend_audit/`（同一份证据副本 + 设备侧原始日志）
+
+---
+
+## 第二轮附录
+
+本轮（H/M/P/I/C）的报告在 **`docs/BACKEND_AUDIT_ROUND2.md`**。
+第一轮的内容保持原样不改，冲突处以第二轮为准（例如 CPU 基准：第一轮 963.99 ms 偏高，
+第二轮实测 737.3 ms @ 4 线程 / 523.7 ms @ 6 线程）。
+
+第二轮核心结论：**HTP 复活成功，RTF 0.479**（306.8 ms/块 vs 640 ms 预算），
+fromhar 输出与 CPU 参考 cos 0.9997088。
