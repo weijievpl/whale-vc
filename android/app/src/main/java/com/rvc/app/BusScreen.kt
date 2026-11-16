@@ -328,7 +328,12 @@ fun BusScreen(
                             modifier = Modifier.padding(top = 2.dp),
                         )
                     }
-                    latencyMs?.let { StatLine("实测延迟", "$it ms", UiPalette.Accent) }
+                    latencyMs?.let { StatLine("端到端延迟", "$it ms", UiPalette.Accent) }
+                    if (latencyMs == null) {
+                        // 【v224 / C3】没有端到端实测值时明确写"—"并标来源，
+                        // 不拿"每块处理耗时"冒充（上一轮就是这么误导的）。
+                        StatLine("端到端延迟", "—（未做脉冲回环）", UiPalette.Idle)
+                    }
                 }
             }
         }

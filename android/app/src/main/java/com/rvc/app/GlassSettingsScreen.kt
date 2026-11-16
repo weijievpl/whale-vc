@@ -131,6 +131,8 @@ fun GlassSettingsScreen(
             Text("时间轴示意：步进叠在块长内，推理位于块末；总延迟还受系统缓冲影响", fontSize = 11.sp, color = GlassPalette.Ink3)
             // 网页是三条完整 kv 行，不是横向图例；窄屏也能稳定阅读。
             Spacer(Modifier.height(8.dp))
+            // 【v224 / C3】每行标明"来源"：是实测、是常量、还是系统回报。
+            // 上一轮只写数字不写来源，导致"0.64 s"被当成实测延迟读。
             LatencyInfoRow("块长", "0.64 s", GlassPalette.Ink)
             LatencyInfoRow("步进", "0.54 s", GlassPalette.Ink3)
             // 【v223.3 / M3】口径写清楚：这是"每块处理耗时"，不是端到端延迟。
@@ -141,6 +143,9 @@ fun GlassSettingsScreen(
                 if (lastBlockMs > 0) "${lastBlockMs} ms" else "—",
                 GlassPalette.Primary, last = true,
             )
+            Spacer(Modifier.height(6.dp))
+            Text("来源：块长/步进=代码常量 BLOCK_SEC/HOP_IN；每块处理耗时=App 内实测；" +
+                 "端到端=脉冲回环（本轮未测）", fontSize = 10.sp, color = GlassPalette.Ink3)
         }
         } }
 
