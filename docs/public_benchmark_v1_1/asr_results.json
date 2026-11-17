@@ -1,0 +1,584 @@
+{
+  "model": "openai/whisper-tiny",
+  "inference": "CPU float32, threads4, greedy num_beams1, no sampling, transcribe, explicit language, max_new_tokens440; <=30s",
+  "versions": {
+    "transformers": "5.22.1",
+    "torch": "2.15.0+cpu",
+    "numpy": "2.5.4"
+  },
+  "model_files_sha256": {
+    "config.json": "ffdccec4f3211f4c63310f2b7098f309fe70f3952cedc5e4d11e43f5b2379b98",
+    "special_tokens_map.json": "e67ae3a0aaa99abcd9f187138e12db1f65c16a14761c50ef10eef2c174a7a691",
+    "preprocessor_config.json": "9b5cd03a36fbb8a627c64d98a5b5b126ead95a77720723944487311f0110b666",
+    "normalizer.json": "bf1c507dc8724ca9cf9903640dacfb69dae2f00edee4f21ceba106a7392f26dd",
+    "added_tokens.json": "9715fd2243b6f06a5858b5e32950d2853f73dd5bc201aafcf76f5082a2d8acd1",
+    "merges.txt": "2df2990a395e35e8dfbc7511e08c12d56018d8d04691e0133e5d63b21e154dc6",
+    "generation_config.json": "a5d5325911f16e74001a72fa13d6e208eee51548f994646de1f4b4cc8b35b512",
+    "tokenizer_config.json": "2a4c4281cf9f51ac6ccc406fdc711a087afe6530f671fa7b80953edc498275ce",
+    "tokenizer.json": "27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566",
+    "vocab.json": "8f680bba319e01a653d2e8a5dbc17a9157179e0576e6ce74ce0c06356c6e24f9",
+    "model.safetensors": "7ebd0e69e78190ffe1438491fa05cc1f5c1aa3a4c4db3bc1723adbb551ea2395"
+  },
+  "results": [
+    {
+      "id": "fleurs_cmn_hans_cn_10026684690566417990",
+      "language": "cmn_hans_cn",
+      "input": {
+        "text": "这并不是告别这是一个偏胶的结束也是新偏胶的开始",
+        "scores": {
+          "normalized_reference": "这并不是告别 这是一个篇章的结束 也是新篇章的开始",
+          "normalized_hypothesis": "这并不是告别这是一个偏胶的结束也是新偏胶的开始",
+          "cer": 0.17391304347826086,
+          "character_edits": 4,
+          "reference_characters": 23,
+          "wer": null,
+          "wer_note": "UNKNOWN: no pinned word tokenizer"
+        }
+      },
+      "output": {
+        "text": "你",
+        "scores": {
+          "normalized_reference": "这并不是告别 这是一个篇章的结束 也是新篇章的开始",
+          "normalized_hypothesis": "你",
+          "cer": 1.0,
+          "character_edits": 23,
+          "reference_characters": 23,
+          "wer": null,
+          "wer_note": "UNKNOWN: no pinned word tokenizer"
+        }
+      }
+    },
+    {
+      "id": "fleurs_cmn_hans_cn_10040380210557600780",
+      "language": "cmn_hans_cn",
+      "input": {
+        "text": "蓋家等元素属于金属, 迎合金等元素, 当然也是金属。",
+        "scores": {
+          "normalized_reference": "钙 钾等元素属于金属 银和金等元素当然也是金属",
+          "normalized_hypothesis": "蓋家等元素属于金属 迎合金等元素 当然也是金属",
+          "cer": 0.19047619047619047,
+          "character_edits": 4,
+          "reference_characters": 21,
+          "wer": null,
+          "wer_note": "UNKNOWN: no pinned word tokenizer"
+        }
+      },
+      "output": {
+        "text": "你",
+        "scores": {
+          "normalized_reference": "钙 钾等元素属于金属 银和金等元素当然也是金属",
+          "normalized_hypothesis": "你",
+          "cer": 1.0,
+          "character_edits": 21,
+          "reference_characters": 21,
+          "wer": null,
+          "wer_note": "UNKNOWN: no pinned word tokenizer"
+        }
+      }
+    },
+    {
+      "id": "fleurs_de_de_10014044777125235464",
+      "language": "de_de",
+      "input": {
+        "text": " Wenn Sie den Film das Vermechtnis der Tempelritter gesehen haben, denken Sie vielleicht das auf der Rückseite der Unabhängig-Veizerklärung eine Schatzkarte gezeichnet wurde.",
+        "scores": {
+          "normalized_reference": "wenn sie den film das vermächtnis der tempelritter gesehen haben denken sie vielleicht dass auf die rückseite der unabhängigkeitserklärung eine schatzkarte gezeichnet wurde",
+          "normalized_hypothesis": "wenn sie den film das vermechtnis der tempelritter gesehen haben denken sie vielleicht das auf der rückseite der unabhängig veizerklärung eine schatzkarte gezeichnet wurde",
+          "cer": 0.04666666666666667,
+          "character_edits": 7,
+          "reference_characters": 150,
+          "wer": 0.21739130434782608,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      },
+      "output": {
+        "text": " Wenn Sie den Sinn das nicht nicht sehen können, würde ich mich nicht sehen. Dann können Sie vielleicht das auf der Ritzleiter der Gunaklinien sehen.",
+        "scores": {
+          "normalized_reference": "wenn sie den film das vermächtnis der tempelritter gesehen haben denken sie vielleicht dass auf die rückseite der unabhängigkeitserklärung eine schatzkarte gezeichnet wurde",
+          "normalized_hypothesis": "wenn sie den sinn das nicht nicht sehen können würde ich mich nicht sehen dann können sie vielleicht das auf der ritzleiter der gunaklinien sehen",
+          "cer": 0.6066666666666667,
+          "character_edits": 91,
+          "reference_characters": 150,
+          "wer": 0.8695652173913043,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      }
+    },
+    {
+      "id": "fleurs_de_de_10030056357041867775",
+      "language": "de_de",
+      "input": {
+        "text": " Es leben noch viele Männer und Frauen, die ihre Zeit, die überlebt haben und viele weitere mit angehörigen die dort ermordet wurden oder sich zu tote Arbeiten, Juden und nicht Juden gleichermaßen.",
+        "scores": {
+          "normalized_reference": "es leben noch viele männer und frauen die ihre zeit hier überlebt haben und viele weitere mit angehörigen die dort ermordet wurden oder sich zu tode arbeiteten juden und nichtjuden gleichermassen",
+          "normalized_hypothesis": "es leben noch viele männer und frauen die ihre zeit die überlebt haben und viele weitere mit angehörigen die dort ermordet wurden oder sich zu tote arbeiten juden und nicht juden gleichermassen",
+          "cer": 0.030303030303030304,
+          "character_edits": 5,
+          "reference_characters": 165,
+          "wer": 0.16129032258064516,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      },
+      "output": {
+        "text": " Es leben noch viele Männern von die hat seit ihrem Verlebt haben und die Leweiter mit angerährigen die dort im Arletragen, oder sich zu toter Arperteten, die wundern nicht juden gleichermaßen.",
+        "scores": {
+          "normalized_reference": "es leben noch viele männer und frauen die ihre zeit hier überlebt haben und viele weitere mit angehörigen die dort ermordet wurden oder sich zu tode arbeiteten juden und nichtjuden gleichermassen",
+          "normalized_hypothesis": "es leben noch viele männern von die hat seit ihrem verlebt haben und die leweiter mit angerährigen die dort im arletragen oder sich zu toter arperteten die wundern nicht juden gleichermassen",
+          "cer": 0.24242424242424243,
+          "character_edits": 40,
+          "reference_characters": 165,
+          "wer": 0.5806451612903226,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      }
+    },
+    {
+      "id": "fleurs_en_us_1003119935936341070",
+      "language": "en_us",
+      "input": {
+        "text": " However, due to the slow communication channels, styles in the West could lag behind by 25 to 30 years.",
+        "scores": {
+          "normalized_reference": "however due to the slow communication channels styles in the west could lag behind by 25 to 30 year",
+          "normalized_hypothesis": "however due to the slow communication channels styles in the west could lag behind by 25 to 30 years",
+          "cer": 0.012345679012345678,
+          "character_edits": 1,
+          "reference_characters": 81,
+          "wer": 0.05263157894736842,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      },
+      "output": {
+        "text": " you",
+        "scores": {
+          "normalized_reference": "however due to the slow communication channels styles in the west could lag behind by 25 to 30 year",
+          "normalized_hypothesis": "you",
+          "cer": 0.9629629629629629,
+          "character_edits": 78,
+          "reference_characters": 81,
+          "wer": 1.0,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      }
+    },
+    {
+      "id": "fleurs_en_us_10233995782544396174",
+      "language": "en_us",
+      "input": {
+        "text": " Many people don't think about them as senators because they have feathers and can fly.",
+        "scores": {
+          "normalized_reference": "many people don't think about them as dinosaurs because they have feathers and can fly",
+          "normalized_hypothesis": "many people don't think about them as senators because they have feathers and can fly",
+          "cer": 0.08450704225352113,
+          "character_edits": 6,
+          "reference_characters": 71,
+          "wer": 0.06666666666666667,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      },
+      "output": {
+        "text": " you",
+        "scores": {
+          "normalized_reference": "many people don't think about them as dinosaurs because they have feathers and can fly",
+          "normalized_hypothesis": "you",
+          "cer": 0.9577464788732394,
+          "character_edits": 68,
+          "reference_characters": 71,
+          "wer": 1.0,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      }
+    },
+    {
+      "id": "fleurs_es_419_1008205615316519958",
+      "language": "es_419",
+      "input": {
+        "text": " Fue tanta la cantidad de gente que se concentró que no todos pudieron acceder al funeral en la plaza de San Pedro.",
+        "scores": {
+          "normalized_reference": "fue tanta la cantidad de gente que se concentró que no todos pudieron acceder al funeral en la plaza de san pedro",
+          "normalized_hypothesis": "fue tanta la cantidad de gente que se concentró que no todos pudieron acceder al funeral en la plaza de san pedro",
+          "cer": 0.0,
+          "character_edits": 0,
+          "reference_characters": 92,
+          "wer": 0.0,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      },
+      "output": {
+        "text": " Fue tanta la cantidad de gente que se concentró, tiene todo puera hacia él a funcionirar en la plaza de San Pedro.",
+        "scores": {
+          "normalized_reference": "fue tanta la cantidad de gente que se concentró que no todos pudieron acceder al funeral en la plaza de san pedro",
+          "normalized_hypothesis": "fue tanta la cantidad de gente que se concentró tiene todo puera hacia él a funcionirar en la plaza de san pedro",
+          "cer": 0.21739130434782608,
+          "character_edits": 20,
+          "reference_characters": 92,
+          "wer": 0.3181818181818182,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      }
+    },
+    {
+      "id": "fleurs_es_419_10084850086754329587",
+      "language": "es_419",
+      "input": {
+        "text": " Esto parece tener sentido, ya que en la tierra no se percibe su movimiento, ¿sierto?",
+        "scores": {
+          "normalized_reference": "esto parece tener sentido ya que en la tierra no se percibe su movimiento cierto",
+          "normalized_hypothesis": "esto parece tener sentido ya que en la tierra no se percibe su movimiento sierto",
+          "cer": 0.015151515151515152,
+          "character_edits": 1,
+          "reference_characters": 66,
+          "wer": 0.06666666666666667,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      },
+      "output": {
+        "text": " Esto por este de me extendió. Ya que la diorra no se percibes un movimiento. ¿Sierta?",
+        "scores": {
+          "normalized_reference": "esto parece tener sentido ya que en la tierra no se percibe su movimiento cierto",
+          "normalized_hypothesis": "esto por este de me extendió ya que la diorra no se percibes un movimiento sierta",
+          "cer": 0.2727272727272727,
+          "character_edits": 18,
+          "reference_characters": 66,
+          "wer": 0.6666666666666666,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      }
+    },
+    {
+      "id": "fleurs_fr_fr_10138021779681596478",
+      "language": "fr_fr",
+      "input": {
+        "text": " Il ajoutait qu'on le devrait se prendre en valeur de monnaie d'assumer des obligations qui n'est pas sur un style de développement, de responsabilité et leur capacité.",
+        "scores": {
+          "normalized_reference": "il a ajouté qu on ne devrait cependant pas leur demander d'assumer des obligations qui dépassent leur stade de développement leur responsabilité et leurs capacités",
+          "normalized_hypothesis": "il ajoutait qu'on le devrait se prendre en valeur de monnaie d'assumer des obligations qui n'est pas sur un style de développement de responsabilité et leur capacité",
+          "cer": 0.2536231884057971,
+          "character_edits": 35,
+          "reference_characters": 138,
+          "wer": 0.72,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      },
+      "output": {
+        "text": " ...",
+        "scores": {
+          "normalized_reference": "il a ajouté qu on ne devrait cependant pas leur demander d'assumer des obligations qui dépassent leur stade de développement leur responsabilité et leurs capacités",
+          "normalized_hypothesis": "",
+          "cer": 1.0,
+          "character_edits": 138,
+          "reference_characters": 138,
+          "wer": 1.0,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      }
+    },
+    {
+      "id": "fleurs_fr_fr_10174413140250646001",
+      "language": "fr_fr",
+      "input": {
+        "text": " Jean-Carlo, Fittier là, a perdu le contrôle de sa voiture et a terminé la course peu après le démarrage.",
+        "scores": {
+          "normalized_reference": "giancarlo fisichella a perdu le contrôle de sa voiture et a terminé la course peu après le démarrage",
+          "normalized_hypothesis": "jean carlo fittier là a perdu le contrôle de sa voiture et a terminé la course peu après le démarrage",
+          "cer": 0.0963855421686747,
+          "character_edits": 8,
+          "reference_characters": 83,
+          "wer": 0.2222222222222222,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      },
+      "output": {
+        "text": " ...",
+        "scores": {
+          "normalized_reference": "giancarlo fisichella a perdu le contrôle de sa voiture et a terminé la course peu après le démarrage",
+          "normalized_hypothesis": "",
+          "cer": 1.0,
+          "character_edits": 83,
+          "reference_characters": 83,
+          "wer": 1.0,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      }
+    },
+    {
+      "id": "fleurs_it_it_10011138801715101183",
+      "language": "it_it",
+      "input": {
+        "text": " Sottel ponte, lo spazzi inverti care libbero è di 15 metri. La costruzione terminata nella gostra è il 2011, ma la apertura altra affico è avvenuta solo nel marzo 2017.",
+        "scores": {
+          "normalized_reference": "sotto il ponte lo spazio in verticale libero è di 15 metri la costruzione è terminata nell'agosto del 2011 ma l'apertura al traffico è avvenuta solo nel marzo 2017",
+          "normalized_hypothesis": "sottel ponte lo spazzi inverti care libbero è di 15 metri la costruzione terminata nella gostra è il 2011 ma la apertura altra affico è avvenuta solo nel marzo 2017",
+          "cer": 0.09774436090225563,
+          "character_edits": 13,
+          "reference_characters": 133,
+          "wer": 0.5172413793103449,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      },
+      "output": {
+        "text": " Sottel font, l'espaccia in lefti gale di brun e di 15 m. La costruzione termina attana la costruzione di 11.000. Ma la basturata raffico è voluta su un'alma su domine di scettere.",
+        "scores": {
+          "normalized_reference": "sotto il ponte lo spazio in verticale libero è di 15 metri la costruzione è terminata nell'agosto del 2011 ma l'apertura al traffico è avvenuta solo nel marzo 2017",
+          "normalized_hypothesis": "sottel font l'espaccia in lefti gale di brun e di 15 m la costruzione termina attana la costruzione di 11 000 ma la basturata raffico è voluta su un'alma su domine di scettere",
+          "cer": 0.5112781954887218,
+          "character_edits": 68,
+          "reference_characters": 133,
+          "wer": 0.9310344827586207,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      }
+    },
+    {
+      "id": "fleurs_it_it_10017896147709177739",
+      "language": "it_it",
+      "input": {
+        "text": " Se avete visto il film il mistero dei templari, potreste pensare che su retro della dichiarazione di independence si ha disegnata una mappa del tesoro.",
+        "scores": {
+          "normalized_reference": "se avete visto il film il mistero dei templari potreste pensare che sul retro della dichiarazione d'indipendenza sia disegnata una mappa del tesoro",
+          "normalized_hypothesis": "se avete visto il film il mistero dei templari potreste pensare che su retro della dichiarazione di independence si ha disegnata una mappa del tesoro",
+          "cer": 0.04838709677419355,
+          "character_edits": 6,
+          "reference_characters": 124,
+          "wer": 0.21739130434782608,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      },
+      "output": {
+        "text": " Se avete visto un film in mistero dei templari, potreste pensare che sull'retra della dichiarazione di indipendenza si ha disegnato una mappa del tesoro.",
+        "scores": {
+          "normalized_reference": "se avete visto il film il mistero dei templari potreste pensare che sul retro della dichiarazione d'indipendenza sia disegnata una mappa del tesoro",
+          "normalized_hypothesis": "se avete visto un film in mistero dei templari potreste pensare che sull'retra della dichiarazione di indipendenza si ha disegnato una mappa del tesoro",
+          "cer": 0.06451612903225806,
+          "character_edits": 8,
+          "reference_characters": 124,
+          "wer": 0.391304347826087,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      }
+    },
+    {
+      "id": "fleurs_ja_jp_10112379500600537933",
+      "language": "ja_jp",
+      "input": {
+        "text": "バルセーの公園は片上に下がったスペンコリス。エクハンスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下が",
+        "scores": {
+          "normalized_reference": "バルセロナの公用語はカタルーニャ語とスペイン語です 約半数がカタルーニャ語を好み 大多数がカタルーニャ語を理解し ほぼ全員がスペイン語を知っています",
+          "normalized_hypothesis": "バルセーの公園は片上に下がったスペンコリス エクハンスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下がったスペンコリスが片上に下が",
+          "cer": 5.971830985915493,
+          "character_edits": 424,
+          "reference_characters": 71,
+          "wer": null,
+          "wer_note": "UNKNOWN: no pinned word tokenizer"
+        }
+      },
+      "output": {
+        "text": "バレシェーの考えが、片手ルネマドスピンゴです。エクハンスウェイが風にいたこのように、大助数が片手ルネゴー理解し、おもぜえいがスピンゴースっています。",
+        "scores": {
+          "normalized_reference": "バルセロナの公用語はカタルーニャ語とスペイン語です 約半数がカタルーニャ語を好み 大多数がカタルーニャ語を理解し ほぼ全員がスペイン語を知っています",
+          "normalized_hypothesis": "バレシェーの考えが 片手ルネマドスピンゴです エクハンスウェイが風にいたこのように 大助数が片手ルネゴー理解し おもぜえいがスピンゴースっています",
+          "cer": 0.7605633802816901,
+          "character_edits": 54,
+          "reference_characters": 71,
+          "wer": null,
+          "wer_note": "UNKNOWN: no pinned word tokenizer"
+        }
+      }
+    },
+    {
+      "id": "fleurs_ja_jp_10174984673310355687",
+      "language": "ja_jp",
+      "input": {
+        "text": "その長いあごには70ポン以上の数度違いはかならび、公開にはウェスのシレツがあり、つまりここを通ったら、ネイメチャはないということになります。",
+        "scores": {
+          "normalized_reference": "その長い顎には70本以上の鋭い歯が並び 口蓋には別の歯列があり つまりここを通ったら逃げ道はないということになります",
+          "normalized_hypothesis": "その長いあごには70ポン以上の数度違いはかならび 公開にはウェスのシレツがあり つまりここを通ったら ネイメチャはないということになります",
+          "cer": 0.42857142857142855,
+          "character_edits": 24,
+          "reference_characters": 56,
+          "wer": null,
+          "wer_note": "UNKNOWN: no pinned word tokenizer"
+        }
+      },
+      "output": {
+        "text": "その名前は7セットオイジャンが正当たりはまだび公外に編みすの知りすがあり、つまりここを通ったら、ネイウィジャンはないと言うことになります。",
+        "scores": {
+          "normalized_reference": "その長い顎には70本以上の鋭い歯が並び 口蓋には別の歯列があり つまりここを通ったら逃げ道はないということになります",
+          "normalized_hypothesis": "その名前は7セットオイジャンが正当たりはまだび公外に編みすの知りすがあり つまりここを通ったら ネイウィジャンはないと言うことになります",
+          "cer": 0.625,
+          "character_edits": 35,
+          "reference_characters": 56,
+          "wer": null,
+          "wer_note": "UNKNOWN: no pinned word tokenizer"
+        }
+      }
+    },
+    {
+      "id": "fleurs_ko_kr_10015989594226850325",
+      "language": "ko_kr",
+      "input": {
+        "text": " 다름이 수직강격은 15m입니다. 공사는 2021년 8월에 마무리되었으며, 해당 다리에 통행금지는 2017년 3월까지입니다.",
+        "scores": {
+          "normalized_reference": "다리 밑 수직 간격은 15미터이며 공사는 2011년 8월에 마무리되었으며 해당 다리의 통행금지는 2017년 3월까지이다",
+          "normalized_hypothesis": "다름이 수직강격은 15m입니다 공사는 2021년 8월에 마무리되었으며 해당 다리에 통행금지는 2017년 3월까지입니다",
+          "cer": 0.20754716981132076,
+          "character_edits": 11,
+          "reference_characters": 53,
+          "wer": 0.5714285714285714,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      },
+      "output": {
+        "text": " 수고하셨습니다.",
+        "scores": {
+          "normalized_reference": "다리 밑 수직 간격은 15미터이며 공사는 2011년 8월에 마무리되었으며 해당 다리의 통행금지는 2017년 3월까지이다",
+          "normalized_hypothesis": "수고하셨습니다",
+          "cer": 0.9622641509433962,
+          "character_edits": 51,
+          "reference_characters": 53,
+          "wer": 1.0,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      }
+    },
+    {
+      "id": "fleurs_ko_kr_10107840715193359973",
+      "language": "ko_kr",
+      "input": {
+        "text": " 겨울에 부파이트 애를 건너경을에는 빙판에 통과하면서 꽤 끊찍한 소음이 발생하기 때문에 계시를 위치를 확인하는 것이 좋다.",
+        "scores": {
+          "normalized_reference": "겨울에 북발트해를 건널 경우에는 빙판을 통과하면서 꽤 끔찍한 소음이 발생하기 때문에 객실의 위치를 확인하는 것이 좋다",
+          "normalized_hypothesis": "겨울에 부파이트 애를 건너경을에는 빙판에 통과하면서 꽤 끊찍한 소음이 발생하기 때문에 계시를 위치를 확인하는 것이 좋다",
+          "cer": 0.22,
+          "character_edits": 11,
+          "reference_characters": 50,
+          "wer": 0.375,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      },
+      "output": {
+        "text": " 수고하셨습니다.",
+        "scores": {
+          "normalized_reference": "겨울에 북발트해를 건널 경우에는 빙판을 통과하면서 꽤 끔찍한 소음이 발생하기 때문에 객실의 위치를 확인하는 것이 좋다",
+          "normalized_hypothesis": "수고하셨습니다",
+          "cer": 0.96,
+          "character_edits": 48,
+          "reference_characters": 50,
+          "wer": 1.0,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      }
+    },
+    {
+      "id": "fleurs_pt_br_10008174856218516817",
+      "language": "pt_br",
+      "input": {
+        "text": " Segundo informações, eles estavam na casa dos 20 anos. Em uma declaração Biber disse que, embora eu não tivesse presente, nem diretamente envolvido neste trágico incidente, meus pensamentos e orações estão com a família da vítima.",
+        "scores": {
+          "normalized_reference": "segundo informações ele estava na casa dos 20 anos em uma declaração bieber disse que embora eu não estivesse presente nem diretamente envolvido neste trágico incidente meus pensamentos e orações estão com a família da vítima",
+          "normalized_hypothesis": "segundo informações eles estavam na casa dos 20 anos em uma declaração biber disse que embora eu não tivesse presente nem diretamente envolvido neste trágico incidente meus pensamentos e orações estão com a família da vítima",
+          "cer": 0.02631578947368421,
+          "character_edits": 5,
+          "reference_characters": 190,
+          "wer": 0.1111111111111111,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      },
+      "output": {
+        "text": " Segundo informações, eles estavam na casa dos 20 anos. Em uma declaração, libera disse, embora eu não tivesse presente, ainda era também devolvido a mesma.",
+        "scores": {
+          "normalized_reference": "segundo informações ele estava na casa dos 20 anos em uma declaração bieber disse que embora eu não estivesse presente nem diretamente envolvido neste trágico incidente meus pensamentos e orações estão com a família da vítima",
+          "normalized_hypothesis": "segundo informações eles estavam na casa dos 20 anos em uma declaração libera disse embora eu não tivesse presente ainda era também devolvido a mesma",
+          "cer": 0.4368421052631579,
+          "character_edits": 83,
+          "reference_characters": 190,
+          "wer": 0.5555555555555556,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      }
+    },
+    {
+      "id": "fleurs_pt_br_10047022047800689031",
+      "language": "pt_br",
+      "input": {
+        "text": " Construida pelos egípios nos séculos três antes de Cristo, a grande pirâmide é uma das muitas grandes estruturas da pirâmide e construídas para fomar faraós mortos.",
+        "scores": {
+          "normalized_reference": "construída pelos egípcios no século 3 a c a grande pirâmide é uma das muitas grandes estruturas de pirâmide construídas para honrar faraós mortos",
+          "normalized_hypothesis": "construida pelos egípios nos séculos três antes de cristo a grande pirâmide é uma das muitas grandes estruturas da pirâmide e construídas para fomar faraós mortos",
+          "cer": 0.19672131147540983,
+          "character_edits": 24,
+          "reference_characters": 122,
+          "wer": 0.4583333333333333,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      },
+      "output": {
+        "text": " Da pelos enjipes, você é com 3 anos, declisto. A grande pirana de é uma das muitas glensas estupidas da piranha de costuídas para roar farons mortos.",
+        "scores": {
+          "normalized_reference": "construída pelos egípcios no século 3 a c a grande pirâmide é uma das muitas grandes estruturas de pirâmide construídas para honrar faraós mortos",
+          "normalized_hypothesis": "da pelos enjipes você é com 3 anos declisto a grande pirana de é uma das muitas glensas estupidas da piranha de costuídas para roar farons mortos",
+          "cer": 0.4180327868852459,
+          "character_edits": 51,
+          "reference_characters": 122,
+          "wer": 0.7083333333333334,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      }
+    },
+    {
+      "id": "fleurs_ru_ru_10002861505982796062",
+      "language": "ru_ru",
+      "input": {
+        "text": " Модогаскар намного больше других и является самобытным континентом, в то, что касается дикой природы.",
+        "scores": {
+          "normalized_reference": "мадагаскар намного больше других и является самобытным континентом в том что касается дикой природы",
+          "normalized_hypothesis": "модогаскар намного больше других и является самобытным континентом в то что касается дикой природы",
+          "cer": 0.03488372093023256,
+          "character_edits": 3,
+          "reference_characters": 86,
+          "wer": 0.14285714285714285,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      },
+      "output": {
+        "text": " Нем концинетом в то, чтобы",
+        "scores": {
+          "normalized_reference": "мадагаскар намного больше других и является самобытным континентом в том что касается дикой природы",
+          "normalized_hypothesis": "нем концинетом в то чтобы",
+          "cer": 0.7790697674418605,
+          "character_edits": 67,
+          "reference_characters": 86,
+          "wer": 0.9285714285714286,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      }
+    },
+    {
+      "id": "fleurs_ru_ru_10011799110630615565",
+      "language": "ru_ru",
+      "input": {
+        "text": " В различных местах Рима были установлены большей, телевизионные экраны, с помощью которых люди могли наблюдать с ремонией.",
+        "scores": {
+          "normalized_reference": "в различных местах рима были установлены большие телевизионные экраны с помощью которых люди могли наблюдать за церемонией",
+          "normalized_hypothesis": "в различных местах рима были установлены большей телевизионные экраны с помощью которых люди могли наблюдать с ремонией",
+          "cer": 0.05660377358490566,
+          "character_edits": 6,
+          "reference_characters": 106,
+          "wer": 0.17647058823529413,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      },
+      "output": {
+        "text": " СПОКОЙНАЯ МУЗЫКА",
+        "scores": {
+          "normalized_reference": "в различных местах рима были установлены большие телевизионные экраны с помощью которых люди могли наблюдать за церемонией",
+          "normalized_hypothesis": "спокойная музыка",
+          "cer": 0.9245283018867925,
+          "character_edits": 98,
+          "reference_characters": 106,
+          "wer": 1.0,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      }
+    }
+  ]
+}

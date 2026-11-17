@@ -1,0 +1,13 @@
+{
+  "source_revision": "f757fe5cbf77661e8b610ebba3a474b7e7539e39",
+  "worktree_status": "",
+  "local_apk_sha256": "728882ec425da4167cb70ceb886b746e5a1fd6a4caa706de80d047c0819f671c",
+  "source_sha256": "885d8c09e62b4db53e9fc6845beda4842866352b9eb5a49530f8683d0f27c6f0",
+  "conditions": "Android actual model WAV replay, no microphone/playback/injection; not end-to-end latency",
+  "failed_attempts": [
+    "IEEE_FLOAT source WAV not supported by wave: fixed runner RIFF reader, no input changes",
+    "Chaquopy __file__ is virtual, final hash failed after all20 conversions; recovered individual result files and progress, no rerun"
+  ],
+  "manual_acceptance": "PENDING",
+  "target_training_language_capacity": "UNKNOWN"
+}

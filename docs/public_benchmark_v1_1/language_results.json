@@ -1,0 +1,182 @@
+[
+  {
+    "language": "cmn_hans_cn",
+    "n": 2,
+    "input_CER": 0.18181818181818182,
+    "input_WER_macro": "UNKNOWN: CJK no word tokenizer",
+    "output_CER": 1.0,
+    "output_WER_macro": "UNKNOWN: CJK no word tokenizer",
+    "delta_CER": 0.8181818181818181,
+    "clipped_fraction_max": 0.0,
+    "zero_20ms_frames": 933,
+    "F0_jump_candidates_over600c": 0,
+    "octave_candidates": 0,
+    "dropped16": 0,
+    "duration_delta_s": [
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "language": "de_de",
+    "n": 2,
+    "input_CER": 0.0380952380952381,
+    "input_WER_macro": 0.18934081346423562,
+    "output_CER": 0.4158730158730159,
+    "output_WER_macro": 0.7251051893408135,
+    "delta_CER": 0.37777777777777777,
+    "clipped_fraction_max": 0.0,
+    "zero_20ms_frames": 292,
+    "F0_jump_candidates_over600c": 132,
+    "octave_candidates": 104,
+    "dropped16": 0,
+    "duration_delta_s": [
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "language": "en_us",
+    "n": 2,
+    "input_CER": 0.046052631578947366,
+    "input_WER_macro": 0.05964912280701754,
+    "output_CER": 0.9605263157894737,
+    "output_WER_macro": 1.0,
+    "delta_CER": 0.9144736842105263,
+    "clipped_fraction_max": 0.0,
+    "zero_20ms_frames": 744,
+    "F0_jump_candidates_over600c": 0,
+    "octave_candidates": 0,
+    "dropped16": 0,
+    "duration_delta_s": [
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "language": "es_419",
+    "n": 2,
+    "input_CER": 0.006329113924050633,
+    "input_WER_macro": 0.03333333333333333,
+    "output_CER": 0.24050632911392406,
+    "output_WER_macro": 0.49242424242424243,
+    "delta_CER": 0.23417721518987342,
+    "clipped_fraction_max": 0.0,
+    "zero_20ms_frames": 274,
+    "F0_jump_candidates_over600c": 60,
+    "octave_candidates": 38,
+    "dropped16": 0,
+    "duration_delta_s": [
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "language": "fr_fr",
+    "n": 2,
+    "input_CER": 0.19457013574660634,
+    "input_WER_macro": 0.4711111111111111,
+    "output_CER": 1.0,
+    "output_WER_macro": 1.0,
+    "delta_CER": 0.8054298642533937,
+    "clipped_fraction_max": 0.0,
+    "zero_20ms_frames": 774,
+    "F0_jump_candidates_over600c": 0,
+    "octave_candidates": 0,
+    "dropped16": 0,
+    "duration_delta_s": [
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "language": "it_it",
+    "n": 2,
+    "input_CER": 0.07392996108949416,
+    "input_WER_macro": 0.36731634182908546,
+    "output_CER": 0.29571984435797666,
+    "output_WER_macro": 0.6611694152923538,
+    "delta_CER": 0.22178988326848248,
+    "clipped_fraction_max": 0.0,
+    "zero_20ms_frames": 164,
+    "F0_jump_candidates_over600c": 165,
+    "octave_candidates": 83,
+    "dropped16": 0,
+    "duration_delta_s": [
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "language": "ja_jp",
+    "n": 2,
+    "input_CER": 3.52755905511811,
+    "input_WER_macro": "UNKNOWN: CJK no word tokenizer",
+    "output_CER": 0.7007874015748031,
+    "output_WER_macro": "UNKNOWN: CJK no word tokenizer",
+    "delta_CER": -2.826771653543307,
+    "clipped_fraction_max": 0.0,
+    "zero_20ms_frames": 242,
+    "F0_jump_candidates_over600c": 256,
+    "octave_candidates": 98,
+    "dropped16": 0,
+    "duration_delta_s": [
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "language": "ko_kr",
+    "n": 2,
+    "input_CER": 0.21359223300970873,
+    "input_WER_macro": 0.4732142857142857,
+    "output_CER": 0.9611650485436893,
+    "output_WER_macro": 1.0,
+    "delta_CER": 0.7475728155339806,
+    "clipped_fraction_max": 0.0,
+    "zero_20ms_frames": 1251,
+    "F0_jump_candidates_over600c": 0,
+    "octave_candidates": 0,
+    "dropped16": 0,
+    "duration_delta_s": [
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "language": "pt_br",
+    "n": 2,
+    "input_CER": 0.09294871794871795,
+    "input_WER_macro": 0.2847222222222222,
+    "output_CER": 0.42948717948717946,
+    "output_WER_macro": 0.6319444444444444,
+    "delta_CER": 0.3365384615384615,
+    "clipped_fraction_max": 0.0,
+    "zero_20ms_frames": 474,
+    "F0_jump_candidates_over600c": 87,
+    "octave_candidates": 55,
+    "dropped16": 0,
+    "duration_delta_s": [
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "language": "ru_ru",
+    "n": 2,
+    "input_CER": 0.046875,
+    "input_WER_macro": 0.15966386554621848,
+    "output_CER": 0.859375,
+    "output_WER_macro": 0.9642857142857143,
+    "delta_CER": 0.8125,
+    "clipped_fraction_max": 0.0,
+    "zero_20ms_frames": 850,
+    "F0_jump_candidates_over600c": 13,
+    "octave_candidates": 0,
+    "dropped16": 0,
+    "duration_delta_s": [
+      0.0,
+      0.0
+    ]
+  }
+]
