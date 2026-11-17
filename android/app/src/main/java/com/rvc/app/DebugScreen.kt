@@ -391,6 +391,20 @@ fun DebugScreen(
                     }
                 }
             }
+            // 【v237 / R5】ContentVec 同样必须数值对拍，不能因为 HTP 快就默认正确。
+            item(key = "raw-cv-title") { SmallTitle(text = "ContentVec 原始特征对拍（HTP vs CPU）") }
+            item(key = "raw-cv-run") {
+                val cvRaw by vm.cvRawDumpResult.collectAsStateWithLifecycle()
+                Column {
+                    ActionButton("Dump ContentVec embedding", { vm.runContentVecRawTensorDump() }, Modifier.fillMaxWidth())
+                    if (cvRaw.isNotBlank()) Card(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp),
+                    ) {
+                        Text(cvRaw, Modifier.padding(16.dp),
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 10.sp)
+                    }
+                }
+            }
             // 【v229 / E4-3】输出静音自检：引擎照常推理与注入，但不外放。
             // 若静音后采到的输入从高音变回正常男声 → 声学回灌成立。
             item(key = "mute-title") { SmallTitle(text = "E4-3 输出静音自检（验证回灌）") }

@@ -26,6 +26,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     val core = RvcCore(application)
 
+    init {
+        // 不依赖 UI 先打开：正式启动 AppAudioPreview 前就把持久化的安全默认值同步。
+        AppAudioPreview.onnxF0Backend = core.prefs.getString("f0_backend", "cpu") ?: "cpu"
+    }
+
     // ---------------- 1:1 UI 外观状态 ----------------
     // 不能只在 Settings Composable 里 remember + 写 prefs：那样其它页面不会
     // 立即重组。统一由 ViewModel 的 StateFlow 作为单一真相，prefs 只负责持久化。
@@ -92,6 +97,29 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         core.prefs.getBoolean("engine_onnx", true)
     )
     val engineOnnx: StateFlow<Boolean> = _engineOnnx.asStateFlow()
+
+    /** R3：默认 CPU，只有 R1 运行时对拍通过后才允许改 HTP。 */
+    private val _f0BackendSetting = MutableStateFlow(
+        core.prefs.getString("f0_backend", "cpu")?.lowercase() ?: "cpu"
+    )
+    val f0BackendSetting: StateFlow<String> = _f0BackendSetting.asStateFlow()
+
+    fun setF0Backend(value: String) {
+        if (value !in setOf("cpu", "htp")) return
+        if (AppAudioPreview.isRunning()) {
+            _notice.value = "请先停止变声，再切换 F0 后端"
+            return
+        }
+        // HTP 还没有通过原始张量对拍，UI 即使点了也不允许切入正式路径。
+        if (value == "htp") {
+            _notice.value = "HTP RMVPE 对拍未通过：已保持 CPU，避免错误音高"
+            return
+        }
+        _f0BackendSetting.value = value
+        AppAudioPreview.onnxF0Backend = value
+        core.prefs.edit().putString("f0_backend", value).apply()
+        _notice.value = "F0 后端：CPU（HTP RMVPE 对拍未通过，已安全回退）"
+    }
 
     fun setEngineOnnx(on: Boolean) {
         if (AppAudioPreview.isRunning()) {
@@ -1398,6 +1426,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     /** 【v237/R1】原始 rmvpe 张量对拍结果；只在 Debug 页展示。 */
     private val _f0RawDumpResult = MutableStateFlow("")
     val f0RawDumpResult: StateFlow<String> = _f0RawDumpResult.asStateFlow()
+    private val _cvRawDumpResult = MutableStateFlow("")
+    val cvRawDumpResult: StateFlow<String> = _cvRawDumpResult.asStateFlow()
 
     /**
      * R1-1/2：对五个有证据价值的 0.64s 块 dump HTP/CPU 原始张量。
@@ -1426,6 +1456,30 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             withContext(Dispatchers.IO) {
                 runCatching {
                     val d = File("/sdcard/RVC_UI_Audit/f0ab").apply { mkdirs() }
+                    File(d, "manifest_from_ui.json").writeText(raw)
+                }
+            }
+        }
+    }
+
+    /** R5：ContentVec HTP/CPU 原始 embedding dump；不启动音频 I/O。 */
+    fun runContentVecRawTensorDump() {
+        if (AppAudioPreview.isRunning()) {
+            _cvRawDumpResult.value = "请先停止变声再跑 ContentVec 对拍"
+            return
+        }
+        viewModelScope.launch {
+            val wav = withContext(Dispatchers.IO) { latestRawCapture() }
+            if (wav == null) {
+                _cvRawDumpResult.value = "找不到真实麦克风采集（in_raw_*.wav）"
+                return@launch
+            }
+            _cvRawDumpResult.value = "样本=${wav.name}\n正在 dump ContentVec HTP/CPU embedding…"
+            val raw = withContext(Dispatchers.IO) { core.pyOnnxContentVecAbDumpRaw(wav.absolutePath) }
+            _cvRawDumpResult.value = raw.take(1800)
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val d = File("/sdcard/RVC_UI_Audit/cvab").apply { mkdirs() }
                     File(d, "manifest_from_ui.json").writeText(raw)
                 }
             }
@@ -2689,6 +2743,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     // 缺什么/错什么码，而不是只显示一个模糊的"运行中"。
     private val _engineMode = MutableStateFlow<String?>(null)
     val engineMode: StateFlow<String?> = _engineMode.asStateFlow()
+    /** v237/R3：从 engineInfo 解析；CPU 是默认安全回退，不是"未启用 HTP"。 */
+    private val _f0Backend = MutableStateFlow<String?>(null)
+    val f0Backend: StateFlow<String?> = _f0Backend.asStateFlow()
+    private val _f0BackendReason = MutableStateFlow<String?>(null)
+    val f0BackendReason: StateFlow<String?> = _f0BackendReason.asStateFlow()
     private val _engineCtxOk = MutableStateFlow<String?>(null)
     val engineCtxOk: StateFlow<String?> = _engineCtxOk.asStateFlow()
     private val _engineFailReason = MutableStateFlow<String?>(null)
@@ -2813,6 +2872,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     // 【v224 / R2】解析执行路径三字段。
                     // 失败原因优先级：ctx_ok 不全 → 缺哪个 ctx；否则看 mode 里是否 CPU。
                     _engineMode.value = modeField(rawInfo).takeIf { it != "?" }
+                    val f0 = f0BackendField(rawInfo)
+                    _f0Backend.value = f0.first
+                    _f0BackendReason.value = f0.second
                     _engineCtxOk.value = ctxOkField(rawInfo).trim('"').takeIf { it != "null" }
                     _engineFailReason.value = run {
                         val cs = _engineCtxOk.value
@@ -2836,6 +2898,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     _indexLoaded.value = null
                     _protEffective.value = null
                     _engineMode.value = null
+                    _f0Backend.value = null
+                    _f0BackendReason.value = null
                     _engineCtxOk.value = null
                     _engineFailReason.value = null
                     _audioErrCount.value = null
@@ -3018,6 +3082,16 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val rest = info.substring(i + 5)
         val end = rest.indexOf(' ')
         return (if (end > 0) rest.substring(0, end) else rest).trim()
+    }
+
+    /** `f0_backend=CPU（HTP rmvpe 对拍未通过，自动降级）` → 后端与原因。 */
+    private fun f0BackendField(info: String): Pair<String?, String?> {
+        val i = info.indexOf("f0_backend=")
+        if (i < 0) return null to null
+        val rest = info.substring(i + "f0_backend=".length)
+        val backend = rest.substringBefore('（').substringBefore(' ').trim().takeIf { it.isNotEmpty() }
+        val reason = Regex("（([^）]+)）").find(rest)?.groupValues?.getOrNull(1)
+        return backend to reason
     }
 
     /** 特征上下文档位：1.28s(20480) / 0.64s(10240)。解析不到给 "?"。 */

@@ -224,6 +224,9 @@ object AppAudioPreview {
     /** ONNX 角色 rms 包络混合比。实测 0.25 比 P9 默认 0.75 保真度高约 0.017。 */
     @Volatile var onnxRmsMix: Float = 0.25f
 
+    /** 【v237/R3】F0 默认 CPU：HTP rmvpe 对拍未通过前不得作为正式路径。 */
+    @Volatile var onnxF0Backend: String = "cpu"
+
     fun start(
         context: Context,
         core: RvcCore,
@@ -364,6 +367,7 @@ object AppAudioPreview {
                             pitch = onnxPitch,
                             rmsMix = onnxRmsMix,
                             indexRate = onnxIndexRate,
+                            f0Backend = onnxF0Backend,
                         )
                         true
                     }

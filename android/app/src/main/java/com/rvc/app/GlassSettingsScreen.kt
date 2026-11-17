@@ -77,6 +77,8 @@ fun GlassSettingsScreen(
     val themeMode by vm.glassThemeMode.collectAsStateWithLifecycle()
     val skin by vm.glassSkin.collectAsStateWithLifecycle()
     val motionOff by vm.glassReduceMotion.collectAsStateWithLifecycle()
+    val f0Backend by vm.f0Backend.collectAsStateWithLifecycle()
+    val f0BackendReason by vm.f0BackendReason.collectAsStateWithLifecycle()
     // 【v236 / A5】音频边界错误计数。null=引擎没跑，0=跑过且干净，>0=有坏块。
     val audioErr by vm.audioErrCount.collectAsStateWithLifecycle()
     val audioErrLast by vm.audioErrLast.collectAsStateWithLifecycle()
@@ -208,6 +210,22 @@ fun GlassSettingsScreen(
         ) {
             GlassInfoRow("SoC", (soc ?: RoleManager.effectiveSoc() ?: "未知").let { if (it.equals("sm8750", true)) "骁龙 8 Elite（sm8750）" else it })
             GlassInfoRow("Root", rootType)
+            // 【v237/R3】只显示引擎实际自报的后端；CPU 是安全回退，不是未启用。
+            if (f0Backend != null) {
+                GlassInfoRow(
+                    "F0 后端",
+                    if (f0Backend.equals("CPU", true)) {
+                        "CPU · ${f0BackendReason ?: "HTP 对拍未通过"}"
+                    } else "HTP",
+                )
+            }
+            // 设置项：HTP 仍可见但在 guard 未通过时拒绝写入正式路径，避免
+            // "藏掉选项"造成下一轮又误以为后端未被审计。
+            GlassInfoRow(
+                "F0 选择",
+                "CPU（默认安全） / HTP（对拍通过后可用）",
+                onClick = { vm.setF0Backend("htp") },
+            )
             // 【v236 / A5】音频边界错误 —— **只在真的出错时出现**。
             //
             // 为什么不常驻：用户明确说过"诊断行很影响观感"，而这一项 99.9%

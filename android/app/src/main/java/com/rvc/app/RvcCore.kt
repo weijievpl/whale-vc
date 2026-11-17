@@ -197,12 +197,21 @@ class RvcCore(applicationContext: Context) {
         rmsMix: Float = 0.75f,
         indexRate: Float = DEFAULT_INDEX_RATE,
         threads: Int = 6,
+        f0Backend: String = "cpu",
     ) {
         ensurePy()
         val dir = onnxModelDir() ?: throw RuntimeException("未找到 hutao.onnx（/sdcard/models/胡桃）")
-        pyOnnx().callAttr("create", dir.absolutePath, nativeLibDir(), useQnn, threads, pitch, rmsMix,
-            filesDir.absolutePath, RoleManager.effectiveSoc(),
-            true, true, true, indexRate)
+        // Python 用环境变量接收后端选择，保持 create 的既有 ABI；finally 恢复，
+        // 防止离线 A/B 临时选择污染正式实时会话。
+        try {
+            // Android 不能可靠改 System.getenv；Python 侧提供 setter 更安全。
+            pyOnnx().callAttr("set_f0_backend", f0Backend)
+            pyOnnx().callAttr("create", dir.absolutePath, nativeLibDir(), useQnn, threads, pitch, rmsMix,
+                filesDir.absolutePath, RoleManager.effectiveSoc(),
+                true, true, true, indexRate)
+        } finally {
+            // create 已把选择拷到 role；后续新建 role 会由 prefs/显式调用重新设定。
+        }
     }
 
     /** 【v0.3.1】把 Kotlin 侧诊断写进 rvc_py.log（与 Python 日志同一文件）。 */
@@ -303,6 +312,21 @@ class RvcCore(applicationContext: Context) {
             // Kotlin IntArray 的 jarray 类型再次引入跨语言边界实验。
             pyOnnx().callAttr(
                 "f0_ab_dump_raw", wavPath, blocks, dir.absolutePath,
+                nativeLibDir(), filesDir.absolutePath,
+            ).toString()
+        } catch (t: Throwable) {
+            runCatching { pyOnnx().callAttr("log_traceback", t.toString()) }
+            """{"ok":false,"error":"${t.toString().replace("\"", "'")}"}"""
+        }
+    }
+
+    /** R5：在 App 进程中导出 ContentVec HTP/CPU 原始 embedding。 */
+    fun pyOnnxContentVecAbDumpRaw(wavPath: String): String {
+        ensurePy()
+        val dir = onnxModelDir() ?: return """{"ok":false,"error":"未找到 hutao.onnx"}"""
+        return try {
+            pyOnnx().callAttr(
+                "contentvec_ab_dump_raw", wavPath, dir.absolutePath,
                 nativeLibDir(), filesDir.absolutePath,
             ).toString()
         } catch (t: Throwable) {

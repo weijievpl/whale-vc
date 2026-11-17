@@ -1014,6 +1014,18 @@ class OnnxRole:
             self.s_hub = self.o.session(os.path.join(model_dir, "hubert768v2.onnx"), threads)
             self.s_f0 = self.o.session(os.path.join(model_dir, "rmvpe.onnx"), threads)
             self.mode = 'ORT(CPU) 全部'
+            self.f0_backend = 'cpu'
+        else:
+            # 【v237 / R3】F0 单独走 ORT CPU，hub/contentvec/fromhar 保持 HTP。
+            # 这不是猜测性修复：R1 前的 CPU/YIN 对拍已证明 HTP rmvpe 输出错误。
+            # 默认 CPU，除非 prefs/调用方明确用已验证的 HTP。s_f0 单独存在，
+            # _f0() 根据 f0_backend 选择它，绝不让 use_htp 同时控制两个语义。
+            self.f0_backend = _F0_BACKEND_REQUEST
+            if self.f0_backend not in ('cpu', 'htp'):
+                self.f0_backend = 'cpu'
+            self.s_f0 = self.o.session(os.path.join(model_dir, "rmvpe.onnx"), 6)
+            if self.f0_backend == 'cpu':
+                self.mode = self.mode.replace('HTP(hub+f0+gen)', 'HTP(hub+gen)+ORT(f0)')
 
         # ---- 特征提取器（音质命门）----
         # hubert768v2.onnx 输出与 ContentVec 特征空间余弦仅 0.0169（实测），
@@ -1083,6 +1095,21 @@ class OnnxRole:
             if verbose:
                 print("[onnxrole] 警告: 未找到 ContentVec，hubert 特征空间不对，音质会含糊",
                       flush=True)
+
+        # 【v237 / R4】运行时守卫：即使有人把 prefs/代码设成 HTP F0，也先让固定
+        # 220Hz 信号和 CPU 对拍。超过 8% Hz 或 20% 有声帧差即强制 CPU。
+        # 这不是布局猜测；两边都按各自固定契约直跑，比较的是输出数值。
+        if self.use_htp:
+            _guard_ok = _f0_guard(self, model_dir)
+            if self.f0_backend == 'htp' and not _guard_ok:
+                self.f0_backend = 'cpu'
+                self.mode = self.mode.replace('HTP(hub+f0+gen)', 'HTP(hub+gen)+ORT(f0)')
+                _logln('[f0-guard] ' + _F0_GUARD_REASON)
+            elif _guard_ok:
+                _logln('[f0-guard] PASS ' + _F0_GUARD_REASON)
+            else:
+                # CPU 已是默认；仍记录失败，engineInfo 会明确说出原因。
+                _logln('[f0-guard] FAIL ' + _F0_GUARD_REASON)
 
         if verbose:
             print("[onnxrole] init %.2fs mode=%s" % (self.init_s, self.mode), flush=True)
@@ -1382,7 +1409,10 @@ class OnnxRole:
         return seq
 
     def _f0(self, b16):
-        if self.use_htp:
+        # 【v237 / R3】HTP rmvpe 已在真实男声同输入对拍中失真（CPU=119Hz，HTP=450~1010Hz）。
+        # 默认固定走 CPU；HTP 仅保留给 R1 对拍/明确实验开关，不能再由
+        # `use_htp` 偷偷决定。ContentVec/fromhar 仍可并行留在 HTP。
+        if self.use_htp and getattr(self, 'f0_backend', 'htp') == 'htp':
             # 【v0.2.6 关键修复：f0 全错的根因 —— mel 张量转置错误】
             # rmvpe ctx 的输入契约是 [1, 128, T]（128=mel 通道，T=时间帧）。
             # 旧代码写的是 `inp = np.zeros((64, N_MELS)); inp[:n] = mel[:, :n].T`
@@ -2091,6 +2121,62 @@ _DROPPED = 0
 _AUDIO_ERRORS = 0
 _AUDIO_ERROR_LAST = ''
 _AUDIO_ERROR_FIRST_TS = 0.0
+# 【v237/R3】由 Kotlin 在 create 前显式设定；默认 CPU，避免 ctx/SDK 更换后静默回坏 F0。
+_F0_BACKEND_REQUEST = 'cpu'
+# R4 运行时守卫的最终结论（写入 engineInfo；每次 create 会更新）。
+_F0_GUARD_REASON = '未运行'
+
+
+def set_f0_backend(name='cpu'):
+    """设置**下一次 create** 使用的 F0 后端。只接受 cpu/htp。"""
+    global _F0_BACKEND_REQUEST
+    name = str(name).lower()
+    _F0_BACKEND_REQUEST = name if name in ('cpu', 'htp') else 'cpu'
+    return _F0_BACKEND_REQUEST
+
+
+def _f0_guard(role, model_dir):
+    """R4：用固定 220Hz 正弦做 HTP↔CPU 启动对拍，失败即禁止 HTP F0。
+
+    这是 guard，不是"选更好听的布局"：两条路径都按各自固定契约直接 decode，
+    比较的是可测的 f0 中位与有声帧数。男声片段 guard 需要额外资产，当前没有
+    可随 APK 分发的授权样本，因此本轮只把 220Hz 合成正弦作为运行时硬门；
+    真实男声 5 块原始张量对拍由 R1 Debug 工具产出并留档。
+    """
+    global _F0_GUARD_REASON
+    if not (getattr(role, 'use_htp', False) and getattr(role, 'gsv', None)):
+        _F0_GUARD_REASON = 'HTP ctx 不可用，CPU'
+        return False
+    try:
+        n = BLK16
+        t = np.arange(n, dtype=np.float32) / float(SRC_SR)
+        test = (0.1 * np.sin(2 * np.pi * 220.0 * t)).astype(np.float32)
+        mel = _stft_mag(test, role.basis)
+        inp = np.zeros((N_MELS, 64), np.float32)
+        inp[:, :min(64, mel.shape[1])] = mel[:, :min(64, mel.shape[1])]
+        # CPU 固定 [1,128,64]；无需临时改 role 的 f0_backend。
+        cpu_raw = np.asarray(role.s_f0.run({'input': inp[None]})['output'], np.float32)
+        cpu_prob = cpu_raw.reshape(-1, 360)
+        cpu_f = _f0_decode(cpu_prob)
+        # HTP 固定按现有 ctx 的线性 buffer 接收；R1 会额外保存 raw 做完整判定。
+        gs = role.gsv
+        if gs.graph_name != 'rmvpe_fp32_64':
+            gs.init(os.path.join(role.files_dir, 'models', 'rmvpe_fp32_64.bin.bin'), 'rmvpe_fp32_64')
+        hraw = np.asarray(list(gs.run({gs.in_name(0): inp.reshape(-1)}).values())[0], np.float32)
+        hprob = hraw.reshape(-1, 360)
+        h_f = _f0_decode(hprob)
+        cv, hv = cpu_f[cpu_f > 0], h_f[h_f > 0]
+        cm = float(np.median(cv)) if len(cv) else 0.0
+        hm = float(np.median(hv)) if len(hv) else 0.0
+        n_delta = abs(len(cv) - len(hv)) / max(1, len(cv))
+        hz_delta = abs(hm - cm) / max(cm, 1e-6)
+        ok = cm > 0 and hm > 0 and hz_delta <= .08 and n_delta <= .20
+        _F0_GUARD_REASON = ('220Hz guard CPU=%.1f HTP=%.1f Δ=%.1f%% frames=%d/%d%s' %
+                            (cm, hm, hz_delta * 100, len(cv), len(hv), '' if ok else ' → CPU'))
+        return ok
+    except Exception as e:
+        _F0_GUARD_REASON = 'guard异常 %s: %s → CPU' % (type(e).__name__, e)
+        return False
 # 【v0.3.6】连续推理失败计数：单块失败改为输出静音占位，不再中断整条链路
 _BLOCK_FAILS = 0
 _GAMMA = None        # P9 分段谱域扩张流式实例
@@ -2768,6 +2854,74 @@ def f0_ab_dump_raw(wav_path, blocks, model_dir, native_lib_dir, files_dir,
         except Exception:
             pass
     return _json.dumps(res, ensure_ascii=False)
+
+
+def contentvec_ab_dump_raw(wav_path, model_dir, native_lib_dir, files_dir,
+                           out_dir='/sdcard/RVC_UI_Audit/cvab'):
+    """【v237/R5】同一 20480 输入下 ContentVec HTP↔ORT 原始特征对拍。
+
+    HTP ctx 的输入在正式路径中强制 float16（见 _hub:1256），CPU ONNX 接收
+    float32；本函数保存两份**实际输入**，并明确记录这一差异。输出都按 768
+    维重排，帧数由元素数/768 反推；不根据音质/结果猜 layout。
+    """
+    import json as _json
+    import os as _os
+    import traceback as _tb
+    out = {'ok': False, 'error': None, 'out_dir': out_dir}
+    try:
+        import wave as _wave
+        _os.makedirs(out_dir, exist_ok=True)
+        with _wave.open(wav_path, 'rb') as w:
+            sr, ch, sw = w.getframerate(), w.getnchannels(), w.getsampwidth()
+            raw = w.readframes(w.getnframes())
+        x = (np.frombuffer(raw, '<i2').astype(np.float32) / 32768.0 if sw == 2
+             else np.frombuffer(raw, '<f4').astype(np.float32))
+        if ch > 1: x = x.reshape(-1, ch).mean(axis=1)
+        if sr != SRC_SR:
+            n = int(round(len(x) * SRC_SR / sr))
+            x = np.interp(np.arange(n) * sr / SRC_SR, np.arange(len(x)), x).astype(np.float32)
+        # 固定 20480：正式 HTP ctx 契约；短 wav 右补零，避免改 shape。
+        seg = x[:20480]
+        if len(seg) < 20480: seg = np.pad(seg, (0, 20480-len(seg)))
+        role = _ROLE
+        if role is None:
+            create(model_dir, native_lib_dir, True, 6, 0.0, 0.25,
+                   files_dir, None, True, True, True, 0.0)
+            role = _ROLE
+        if not (getattr(role, 'cv_htp', False) and getattr(role, 'gsv', None)):
+            raise RuntimeError('ContentVec HTP ctx 不可用')
+        cpu_path = _find_contentvec(model_dir) or _find_contentvec(files_dir)
+        if not cpu_path:
+            cpu_path = '/sdcard/models/胡桃/contentvec_10240.onnx'
+        if not _os.path.isfile(cpu_path):
+            raise RuntimeError('缺 ContentVec ONNX: %s' % cpu_path)
+        s_cpu = role.o.session(cpu_path, 6)
+        # ① 实际 HTP 输入：float16；② CPU 输入：同值转 float32。
+        h_in = np.ascontiguousarray(seg.astype(np.float16))
+        c_in = np.ascontiguousarray(seg.astype(np.float32))
+        h_in.tofile(_os.path.join(out_dir, 'input_htp_f16.raw'))
+        c_in.tofile(_os.path.join(out_dir, 'input_cpu_f32.raw'))
+        gs = role.gsv
+        if gs.graph_name != 'contentvec_20480':
+            gs.init(_os.path.join(files_dir, 'models', 'contentvec_20480_ctx.bin'), 'contentvec_20480')
+        meta = [{'name': gs.out_name(i), 'bytes': int(gs._lib.gsv_out_bytes(i)),
+                 'type_id': int(gs._lib.gsv_out_type(i))} for i in range(gs.n_out)]
+        hraw = np.asarray(list(gs.run({gs.in_name(0): h_in}).values())[0], np.float32)
+        # CPU dynamic ContentVec 的公开输入名 wav；若模型接口不同，明确失败不猜。
+        cname = s_cpu.get_inputs()[0].name
+        craw = np.asarray(s_cpu.run(None, {cname: c_in[None]})[0], np.float32)
+        hraw.astype('<f4').tofile(_os.path.join(out_dir, 'htp_embed.f32'))
+        craw.astype('<f4').tofile(_os.path.join(out_dir, 'cpu_embed.f32'))
+        out.update(ok=True, input_samples=20480, htp_input_dtype='float16',
+                   cpu_input_dtype='float32', htp_out_meta=meta,
+                   htp_elements=int(hraw.size), htp_frames_from_768=int(hraw.size // 768),
+                   cpu_shape=list(craw.shape), cpu_elements=int(craw.size),
+                   cpu_frames_from_768=int(craw.size // 768), cpu_model=cpu_path,
+                   htp_min=float(hraw.min()), htp_max=float(hraw.max()),
+                   cpu_min=float(craw.min()), cpu_max=float(craw.max()))
+    except Exception as e:
+        out['error'] = '%s: %s\\n%s' % (type(e).__name__, e, _tb.format_exc())
+    return _json.dumps(out, ensure_ascii=False)
 
 
 def offline_run(wav_path, n_blocks=60, model_dir=None, native_lib_dir=None,
@@ -3585,11 +3739,14 @@ def info():
         _AUDIO_ERRORS,
         ("（最近: %s）" % _AUDIO_ERROR_LAST) if _AUDIO_ERROR_LAST else "",
     ))
-    return ("onnx_role: mode=%s feat=%s ctx_src=%s init=%.2fs pitch=%.1f rms_mix=%.2f "
+    _f0be = getattr(_ROLE, 'f0_backend', 'cpu').upper()
+    _f0why = (_F0_GUARD_REASON if _f0be == 'CPU' and getattr(_ROLE, 'use_htp', False)
+              else 'CPU fallback')
+    return ("onnx_role: mode=%s f0_backend=%s（%s） feat=%s ctx_src=%s init=%.2fs pitch=%.1f rms_mix=%.2f "
             "块数=%d 丢帧=%d "
             "每块 hub=%.0f f0=%.0f gen=%.0f(sgen=%.0f+htp=%.0f) 合计=%.0fms "
             "index_loaded=%s prot_effective=%s ctx_ok=%d/%d [%s] %s") % (
-        _ROLE.mode, getattr(_ROLE, 'feat_name', '?'), _ctx_src, _ROLE.init_s, _ROLE.pitch,
+        _ROLE.mode, _f0be, _f0why, getattr(_ROLE, 'feat_name', '?'), _ctx_src, _ROLE.init_s, _ROLE.pitch,
         _ROLE.rms_mix, _ROLE.n_blk, _DROPPED,
         _ROLE.t_hub * 1000 / n, _ROLE.t_f0 * 1000 / n, _ROLE.t_gen * 1000 / n,
         _tsg, _tfh,
