@@ -12,6 +12,7 @@ ContentVec、CPU RMVPE 与同源动态轴 generator；它刻意不做 AGC、RMS/
 import argparse, hashlib, json, os, sys, wave
 import numpy as np
 from ab2_metrics import boundary_spike_ratio
+from audit_e1_ref_f0 import yin_f0
 
 SR_IN, SR_OUT, FRAMES, HOP_OUT = 16000, 40000, 64, 21600
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -61,9 +62,15 @@ def mel_basis():
 def metrics(x,sr,bounds=()):
     x=np.asarray(x,np.float32).reshape(-1);d=np.abs(np.diff(x)) if len(x)>1 else np.zeros(1)
     N=min(16384,len(x));sp=np.abs(np.fft.rfft(x[:N]*np.hanning(N)))+1e-12;hz=np.fft.rfftfreq(N,1/sr)
+    # Independent block-level YIN: this is an observable descriptor, not a claim
+    # that the converted voice must equal the microphone F0.
+    win=max(1024,int(.64*sr));hop=max(1,int(.54*sr)); fy=[]
+    for st in range(0,max(0,len(x)-win+1),hop):
+        f,_=yin_f0(x[st:st+win],sr)
+        if f>0: fy.append(f)
     return {'samples':int(len(x)),'seconds':round(len(x)/sr,5),'rms':round(float(np.sqrt(np.mean(x*x))),7),
       'peak':round(float(np.max(np.abs(x))),7),'delta_max':round(float(d.max()),7),'delta_p9999':round(float(np.percentile(d,99.99)),7),
-      'spectral_centroid_hz':round(float((sp*hz).sum()/sp.sum()),3),
+      'spectral_centroid_hz':round(float((sp*hz).sum()/sp.sum()),3),'yin_f0_median_hz':round(float(np.median(fy)),3) if fy else 0.0,
       'boundary_spike_ratios':[{'sample':int(b),'ratio':round(float(boundary_spike_ratio(x,b)),4)} for b in bounds if 0<b<len(x)]}
 
 
@@ -90,14 +97,18 @@ def main():
  mel=mel[:,:n_mel]
  prob=rm.run(None,{rm.get_inputs()[0].name:mel[None].astype(np.float32)})[0].reshape(-1,360); f0=decode_f0(prob,R)
  T=min(len(phone),len(f0)); phone=phone[:T];f0=f0[:T]
- # 50% generator overlap: fixed noise stream; equal-power Hann OLA avoids arbitrary gap/AGC.
- rng=np.random.default_rng(20251108);out=np.zeros(T*400,np.float32);wt=np.zeros_like(out);step=32
+ # 50% generator overlap, with the same fixed noise_z contract as production.
+ noise_stream=np.random.default_rng(20251108).standard_normal(25600).astype(np.float32)
+ noise_z=np.ascontiguousarray(noise_stream[:12288].reshape(1,192,64))
+ out=np.zeros(T*400,np.float32);wt=np.zeros_like(out);step=32
  for st in range(0,max(1,T-FRAMES+1),step):
   ph=phone[st:st+FRAMES]
   ff=f0[st:st+FRAMES]
   if len(ph)<FRAMES:
    ph=np.pad(ph,((0,FRAMES-len(ph)),(0,0)),mode='edge');ff=np.pad(ff,(0,FRAMES-len(ff)),mode='edge')
-  z=rng.standard_normal((1,192,FRAMES),dtype=np.float32)
+  # Production uses the same fixed noise_z for each 64-frame window.
+  # Reuse exactly that seed/prefix; differing random inputs would invalidate AB.
+  z=noise_z
   y=gen.run(None,{'phone':ph[None].astype(np.float32),'phone_lengths':np.array([FRAMES],np.int64),'pitch':f0_coarse(ff,R)[None],'nsff0':ff[None].astype(np.float32),'sid':np.array([0],np.int64),'noise':z})[0].reshape(-1)
   w=np.hanning(len(y)).astype(np.float32);base=st*400;out[base:base+len(y)]+=y*w;wt[base:base+len(y)]+=w
  out=out[:T*400]/np.maximum(wt[:T*400],1e-6)
