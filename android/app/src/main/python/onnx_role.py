@@ -633,6 +633,18 @@ def _f0_decode(prob, thred=0.03):
 
 
 
+def _apply_octave_continuity(f0, previous_hz=0.0):
+    """保留 RMVPE 已解码的 F0；不以相邻块音高猜测并整体翻八度。
+
+    相邻发音可自然相差一个八度（v241 真机原始 109Hz 块紧跟约219Hz 块）。
+    旧逻辑把这种情况当作错误，将整块乘/除 2，直接改变了送给生成器的
+    ``nsff0`` 与 ``pitch``。跨块平滑只允许处理无声帧衔接（由
+    ``_f0_interp_cross_block`` 负责），不再篡改有声帧的音高语义。
+    ``previous_hz`` 保留参数仅为了让调用点和回归测试显式表达该约束。
+    """
+    return np.asarray(f0, np.float32).copy()
+
+
 def _f0_to_coarse(f0, f0_min=50.0, f0_max=1100.0):
     mel = 1127 * np.log(1 + np.asarray(f0, np.float64) / 700)
     lo = 1127 * np.log(1 + f0_min / 700)
@@ -1813,39 +1825,16 @@ class OnnxRole:
         if self.pitch != 0.0:
             f0_blk = f0_blk * (2.0 ** (self.pitch / 12.0))
 
-        # 【v0.2.3 修：治"咿呀/音高乱跳"】
-        # f0 是 RVC 激励的相位源，块间若出现八度跳变（f0 突然 ×2 或 ÷2），
-        # 听感就是"咿"→"呀"的怪叫。rmvpe 偶发八度错误（尤其轻声/气声段）。
-        # 这里做块间一致性约束：
-        #   ① 与上一块末尾 f0 比较，若比值落在 [1.85, 2.15]（八度）区间，
-        #      视为八度跳变，按上一块末值折回；
-        #   ② 块内相邻帧比值 > 1.8 的跳变同样折回（连续音高不该一帧翻倍）。
-        # 只在有声帧（f0>0）上操作，不干扰静音段的 0 值。
-        try:
-            _prev_last = float(getattr(self, '_f0_last', 0.0) or 0.0)
-            if _prev_last > 0 and len(f0_blk) > 0:
-                _voiced = np.where(f0_blk > 0)[0]
-                if len(_voiced):
-                    _first = float(f0_blk[_voiced[0]])
-                    _r = _first / _prev_last
-                    if 1.85 <= _r <= 2.15:
-                        f0_blk[f0_blk > 0] /= 2.0
-                    elif 0.465 <= _r <= 0.54:
-                        f0_blk[f0_blk > 0] *= 2.0
-            # 块内逐帧八度折回
-            for _i in range(1, len(f0_blk)):
-                _a, _b = float(f0_blk[_i - 1]), float(f0_blk[_i])
-                if _a > 0 and _b > 0:
-                    _q = _b / _a
-                    if 1.8 <= _q <= 2.2:
-                        f0_blk[_i] = _a
-                    elif 0.45 <= _q <= 0.56:
-                        f0_blk[_i] = _a
-            _v = f0_blk[f0_blk > 0]
-            if len(_v):
-                self._f0_last = float(_v[-1])
-        except Exception:
-            pass
+        # 【v242 / 真机契约取证修正】不得用上一块 F0 猜当前块的八度。
+        # v241 b007 的 RMVPE 原始中位=109.3Hz、独立 YIN=101.3Hz，
+        # 但旧启发式仅因 b006 尾部约219Hz 就把 b007 整块改写为约252Hz。
+        # 此处只保留已经由 _f0_interp_cross_block 做好的无声帧衔接；有声帧
+        # 的音高语义由 RMVPE 决定，不再整体 ×2/÷2。
+        f0_blk = _apply_octave_continuity(
+            f0_blk, previous_hz=float(getattr(self, '_f0_last', 0.0) or 0.0))
+        _v = f0_blk[f0_blk > 0]
+        if len(_v):
+            self._f0_last = float(_v[-1])
 
         # ---- gen 滑窗 OLA ----
         # gen 模型硬约束：输入必须固定 64 帧。
