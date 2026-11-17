@@ -370,6 +370,27 @@ fun DebugScreen(
                     }
                 }
             }
+            // 【v237 / R1】保存同一 mel 下 HTP/CPU 的原始概率张量；不依据
+            // "哪个 f0 多"挑布局，后续离线脚本只用余弦/argmax 比较。
+            item(key = "raw-f0-title") { SmallTitle(text = "RMVPE 原始张量对拍（HTP vs CPU）") }
+            item(key = "raw-f0-run") {
+                val raw by vm.f0RawDumpResult.collectAsStateWithLifecycle()
+                Column {
+                    ActionButton("Dump 5 块原始张量", { vm.runF0RawTensorDump() }, Modifier.fillMaxWidth())
+                    if (raw.isNotBlank()) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp),
+                        ) {
+                            Text(
+                                text = raw,
+                                modifier = Modifier.padding(16.dp),
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                fontSize = 10.sp,
+                            )
+                        }
+                    }
+                }
+            }
             // 【v229 / E4-3】输出静音自检：引擎照常推理与注入，但不外放。
             // 若静音后采到的输入从高音变回正常男声 → 声学回灌成立。
             item(key = "mute-title") { SmallTitle(text = "E4-3 输出静音自检（验证回灌）") }

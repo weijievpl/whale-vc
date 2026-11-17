@@ -2596,6 +2596,180 @@ def block_timings_json():
         return "[]"
 
 
+def f0_ab_dump_raw(wav_path, blocks, model_dir, native_lib_dir, files_dir,
+                   out_dir='/sdcard/RVC_UI_Audit/f0ab'):
+    """【v237 / R1】HTP 版 rmvpe 最小对拍：dump 真张量，不做任何推断。
+
+    ## 为什么必须做成"设备内 dump"
+
+    容器里能跑 ORT CPU 的 rmvpe.onnx，但跑不了 QNN ctx（需要 libQnnHtp +
+    DSP）。R1 要问的是"HTP 到底吐了什么"，只有 App 进程里能回答。
+    所以这个函数**在设备上**：
+      ① 用与正式路径**完全相同**的 `_stft_mag` 生成 mel（同 dtype 同布局），
+         并在填进 (128,64) 缓冲**之后**把它原样存盘 —— 存的是"实际喂进去的东西"，
+         不是"我以为喂进去的东西"；
+      ② 把同一份 (128,64) 送 HTP ctx，输出张量原样存盘；
+      ③ 把同一份 (128,64) 送 ORT CPU rmvpe.onnx，输出张量原样存盘；
+      ④ 记录两侧的**元数据**：dtype、字节数、元素数。
+         注意 libgsv_qnn.so 只导出 gsv_out_bytes / gsv_out_type，
+         **没有 shape/dims 符号**（nm -D 已确认），所以形状只能由
+         "元素数 = 360 * T" 反推 T，不能靠猜排列。
+
+    ## 纪律（第六条规则）
+
+    输出布局**只能由元数据定**。本函数不做任何"哪种解出有声帧多就用哪种"
+    的启发式；它只把 raw 存下来，排列问题留给离线脚本逐一尝试并报告
+    每种变换的余弦 —— 让数据说话，不让猜测说话。
+
+    返回 JSON 字符串（Kotlin 侧只负责写盘与回显）。
+    """
+    import json as _json
+    import os as _os
+    import traceback as _tb
+
+    res = {'ok': False, 'error': None, 'blocks': [], 'out_dir': out_dir}
+    try:
+        import wave as _wave
+        _os.makedirs(out_dir, exist_ok=True)
+
+        # ---- 读 wav（16k 单声道 float32 内部表示）----
+        with _wave.open(wav_path, 'rb') as w:
+            sr = w.getframerate()
+            nch = w.getnchannels()
+            sw = w.getsampwidth()
+            raw = w.readframes(w.getnframes())
+        if sw == 2:
+            a = np.frombuffer(raw, dtype='<i2').astype(np.float32) / 32768.0
+        elif sw == 4:
+            a = np.frombuffer(raw, dtype='<f4').astype(np.float32)
+        else:
+            raise RuntimeError('不支持的采样宽度 %d' % sw)
+        if nch > 1:
+            a = a.reshape(-1, nch).mean(axis=1)
+        if sr != SRC_SR:
+            n16 = int(round(len(a) * SRC_SR / sr))
+            a = np.interp(np.arange(n16) * sr / SRC_SR,
+                          np.arange(len(a)), a).astype(np.float32)
+        res['wav'] = wav_path
+        res['wav_sec'] = round(len(a) / float(SRC_SR), 2)
+
+        # ---- 准备两个后端 ----
+        role = _ROLE
+        # Debug 对拍不依赖先启动实时变声：若当前无 role，在同一 App 进程内
+        # 建一份与正式 HTP 路径相同的 role。它只读取 wav，不启动 AudioRecord/
+        # AudioTrack/注入；调用方已要求实时会话停止，避免抢模块级全局状态。
+        if role is None:
+            create(model_dir, native_lib_dir, True, 6, 0.0, 0.25,
+                   files_dir, None, True, True, True, 0.0)
+            role = _ROLE
+        basis = role.basis if getattr(role, 'basis', None) is not None else _mel_basis()
+
+        # CPU：同一份 rmvpe.onnx
+        cpu_path = _os.path.join(model_dir, 'rmvpe.onnx')
+        if not _os.path.isfile(cpu_path):
+            alt = '/sdcard/models/胡桃/rmvpe.onnx'
+            cpu_path = alt if _os.path.isfile(alt) else cpu_path
+        s_cpu = None
+        if _os.path.isfile(cpu_path):
+            s_cpu = role.o.session(cpu_path, 4)
+        res['cpu_model'] = cpu_path if s_cpu is not None else None
+
+        htp_ok = bool(getattr(role, 'use_htp', False) and getattr(role, 'gsv', None))
+        res['htp_available'] = htp_ok
+        gsv = getattr(role, 'gsv', None)
+
+        # Kotlin 以逗号文本传入，避免实验入口再引入 IntArray→jarray 的
+        # 跨语言歧义。也允许 Python 直接调用时传 list。
+        if isinstance(blocks, str):
+            blocks = [int(x.strip()) for x in blocks.split(',') if x.strip()]
+        else:
+            blocks = [int(x) for x in blocks]
+        for bi in blocks:
+            bi = int(bi)
+            st = bi * BLK16
+            seg = a[st:st + BLK16]
+            if len(seg) == 0:
+                continue
+            if len(seg) < BLK16:
+                seg = np.pad(seg, (0, BLK16 - len(seg)))
+            item = {'blk': bi, 'start16': st,
+                    'in_rms': round(float(np.sqrt(np.mean(seg ** 2))), 5)}
+
+            # ---- ① mel：与 _f0() 的 HTP 分支逐字一致 ----
+            mel = _stft_mag(seg, basis)                 # (128, n)
+            n = min(64, mel.shape[1])
+            inp = np.zeros((N_MELS, 64), np.float32)
+            if n > 0:
+                inp[:, :n] = mel[:, :n]
+            # 存"实际喂进去的东西"
+            item['mel_shape'] = list(inp.shape)
+            item['mel_dtype'] = str(inp.dtype)
+            item['mel_valid_cols'] = int(n)
+            item['mel_min'] = round(float(inp.min()), 6)
+            item['mel_max'] = round(float(inp.max()), 6)
+            item['mel_mean'] = round(float(inp.mean()), 6)
+            tag = 'blk%03d' % bi
+            inp.astype('<f4').tofile(_os.path.join(out_dir, 'mel_%s.f32' % tag))
+
+            # ---- ② HTP ----
+            if htp_ok:
+                try:
+                    if gsv.graph_name != 'rmvpe_fp32_64':
+                        gsv.init(_os.path.join(files_dir, 'models',
+                                               'rmvpe_fp32_64.bin.bin'),
+                                 'rmvpe_fp32_64')
+                    # 元数据：输出字节数 + dtype（libgsv 只有这两个符号）
+                    n_out = gsv.n_out
+                    meta = []
+                    for i in range(n_out):
+                        meta.append({
+                            'name': gsv.out_name(i),
+                            'bytes': int(gsv._lib.gsv_out_bytes(i)),
+                            'type_id': int(gsv._lib.gsv_out_type(i)),
+                        })
+                    item['htp_out_meta'] = meta
+                    o = gsv.run({gsv.in_name(0): inp.reshape(-1)})
+                    hraw = np.asarray(list(o.values())[0], np.float32)
+                    item['htp_n_elems'] = int(hraw.size)
+                    item['htp_dtype'] = 'float32(推断,gsv_out_type=%d)' % (
+                        meta[0]['type_id'] if meta else -1)
+                    item['htp_min'] = round(float(hraw.min()), 6)
+                    item['htp_max'] = round(float(hraw.max()), 6)
+                    item['htp_mean'] = round(float(hraw.mean()), 6)
+                    # T 由 元素数/360 定（360 是 RMVPE 固定 bin 数，与 _CENTS 长度一致）
+                    item['htp_T_from_meta'] = int(hraw.size // 360)
+                    hraw.astype('<f4').tofile(
+                        _os.path.join(out_dir, 'htp_%s.f32' % tag))
+                except Exception as e:
+                    item['htp_error'] = '%s: %s' % (type(e).__name__, e)
+
+            # ---- ③ CPU ----
+            if s_cpu is not None:
+                try:
+                    o2 = s_cpu.run(None, {'input': inp[None].astype(np.float32)})
+                    craw = np.asarray(o2[0], np.float32)
+                    item['cpu_shape'] = list(craw.shape)
+                    item['cpu_n_elems'] = int(craw.size)
+                    item['cpu_min'] = round(float(craw.min()), 6)
+                    item['cpu_max'] = round(float(craw.max()), 6)
+                    item['cpu_mean'] = round(float(craw.mean()), 6)
+                    craw.astype('<f4').tofile(
+                        _os.path.join(out_dir, 'cpu_%s.f32' % tag))
+                except Exception as e:
+                    item['cpu_error'] = '%s: %s' % (type(e).__name__, e)
+
+            res['blocks'].append(item)
+
+        res['ok'] = True
+    except Exception as e:
+        res['error'] = '%s: %s\n%s' % (type(e).__name__, e, _tb.format_exc())
+        try:
+            _logln('[f0ab] ' + res['error'])
+        except Exception:
+            pass
+    return _json.dumps(res, ensure_ascii=False)
+
+
 def offline_run(wav_path, n_blocks=60, model_dir=None, native_lib_dir=None,
                 files_dir=None, use_qnn=True, pitch=0.0, rms_mix=0.25,
                 index_rate=0.0):

@@ -1395,6 +1395,64 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val _f0AbResult = MutableStateFlow("")
     val f0AbResult: StateFlow<String> = _f0AbResult.asStateFlow()
 
+    /** 【v237/R1】原始 rmvpe 张量对拍结果；只在 Debug 页展示。 */
+    private val _f0RawDumpResult = MutableStateFlow("")
+    val f0RawDumpResult: StateFlow<String> = _f0RawDumpResult.asStateFlow()
+
+    /**
+     * R1-1/2：对五个有证据价值的 0.64s 块 dump HTP/CPU 原始张量。
+     *
+     * 块索引是最近真实采集 in_raw_1794867334251.f32 内按 0.64s 排列的段：
+     * 0、1 = 正常男声；4、8、10 = App 曾报 952/1010/760Hz 或 CPU 判静音的
+     * 对应时段。真正的选段及统计写入 Python 的 f0ab/manifest.json；这里
+     * 不据听感挑选，不做"哪个结果更像"的分支。
+     */
+    fun runF0RawTensorDump() {
+        if (AppAudioPreview.isRunning()) {
+            _f0RawDumpResult.value = "请先停止变声再跑原始张量对拍\n（对拍会切换同一份 QNN graph）"
+            return
+        }
+        viewModelScope.launch {
+            val wav = withContext(Dispatchers.IO) { latestRawCapture() }
+            if (wav == null) {
+                _f0RawDumpResult.value = "找不到真实麦克风采集（in_raw_*.wav）"
+                return@launch
+            }
+            _f0RawDumpResult.value = "样本=${wav.name}\n正在 App 进程 dump HTP/CPU 原始张量…"
+            val raw = withContext(Dispatchers.IO) {
+                core.pyOnnxF0AbDumpRaw(wav.absolutePath, intArrayOf(0, 1, 4, 8, 10))
+            }
+            _f0RawDumpResult.value = summarizeF0RawDump(raw)
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val d = File("/sdcard/RVC_UI_Audit/f0ab").apply { mkdirs() }
+                    File(d, "manifest_from_ui.json").writeText(raw)
+                }
+            }
+        }
+    }
+
+    private fun summarizeF0RawDump(raw: String): String = runCatching {
+        val o = JSONObject(raw)
+        if (!o.optBoolean("ok", false)) return@runCatching "失败: ${o.optString("error", "未知")}" 
+        val rows = o.optJSONArray("blocks")
+        buildString {
+            append("已写 /sdcard/RVC_UI_Audit/f0ab/\n")
+            append("HTP可用=").append(o.optBoolean("htp_available", false))
+                .append("  CPU=").append(File(o.optString("cpu_model", "—")).name).append('\n')
+            for (i in 0 until (rows?.length() ?: 0)) {
+                val r = rows!!.optJSONObject(i) ?: continue
+                append("blk").append(r.optInt("blk"))
+                    .append(" rms=").append(r.optDouble("in_rms", 0.0))
+                    .append(" mel=").append(r.optJSONArray("mel_shape"))
+                    .append(" HTP=").append(r.optInt("htp_n_elems", 0))
+                    .append(" CPU=").append(r.optJSONArray("cpu_shape"))
+                    .append('\n')
+            }
+            append("随后从 zip 导出 f0ab/ 目录；不要只截图本页。")
+        }
+    }.getOrElse { "对拍结果解析失败: $it\n${raw.take(600)}" }
+
     // 【v229 / E4-3】输出静音自检开关（Debug 页控制）。
     private val _mutePlayback = MutableStateFlow(false)
     val mutePlayback: StateFlow<Boolean> = _mutePlayback.asStateFlow()

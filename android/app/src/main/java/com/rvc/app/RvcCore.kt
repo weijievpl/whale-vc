@@ -287,6 +287,30 @@ class RvcCore(applicationContext: Context) {
         }
     }
 
+    /**
+     * 【v237 / R1】在 App 进程内执行 rmvpe HTP↔CPU 原始张量对拍。
+     *
+     * 不能用 Termux：QNN ctx 需要 App 的 nativeLibraryDir、SELinux 上下文与
+     * DSP stub。Python 侧只 dump 实际张量及运行时 bytes/type 元数据；不修改
+     * 推理参数，也不启动麦克风、播放或注入。
+     */
+    fun pyOnnxF0AbDumpRaw(wavPath: String, blockIndices: IntArray): String {
+        ensurePy()
+        val dir = onnxModelDir() ?: return """{"ok":false,"error":"未找到 hutao.onnx"}"""
+        val blocks = blockIndices.joinToString(",")
+        return try {
+            // Chaquopy 的 Python list 由字符串 JSON 在 Python 端解，避免把
+            // Kotlin IntArray 的 jarray 类型再次引入跨语言边界实验。
+            pyOnnx().callAttr(
+                "f0_ab_dump_raw", wavPath, blocks, dir.absolutePath,
+                nativeLibDir(), filesDir.absolutePath,
+            ).toString()
+        } catch (t: Throwable) {
+            runCatching { pyOnnx().callAttr("log_traceback", t.toString()) }
+            """{"ok":false,"error":"${t.toString().replace("\"", "'")}"}"""
+        }
+    }
+
     // App 内预览不包含 root、HAL、Magisk、重启或系统分区操作。
 
     /** RNNoise 轻降噪开关（prefs），默认关。 */
