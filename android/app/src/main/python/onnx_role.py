@@ -656,6 +656,10 @@ _rms_state = _RmsState()
 # _emit_final() 的全局 OLA/gamma/EQ/最终限幅。正常实时链路保持 None，不写盘。
 _STAGE_PROBE = None
 
+# 【v241 / generator 契约取证】只由 gen_contract_probe 启用。每个记录都来自
+# block() 即将调用 fromhar 的真实输入与刚返回的真实输出，绝不另写一套推理。
+_GEN_PROBE = None
+
 
 def _probe_take(name, audio):
     """把阶段波形追加给离线取证；不参与推理、异常也绝不能影响音频输出。"""
@@ -668,6 +672,58 @@ def _probe_take(name, audio):
             p[name].append(x)
     except Exception:
         pass
+
+
+def _array_brief(x):
+    """原始张量旁的可读统计，便于先定位哪一个输入在坏窗口前发生跳变。"""
+    a = np.asarray(x)
+    f = a.astype(np.float32, copy=False).reshape(-1)
+    d = np.abs(np.diff(f)) if len(f) > 1 else np.zeros(1, np.float32)
+    return {
+        'shape': list(a.shape), 'dtype': str(a.dtype), 'n': int(a.size),
+        'min': round(float(f.min()), 7) if len(f) else 0.0,
+        'max': round(float(f.max()), 7) if len(f) else 0.0,
+        'mean': round(float(f.mean()), 7) if len(f) else 0.0,
+        'rms': round(float(np.sqrt(np.mean(f * f))), 7) if len(f) else 0.0,
+        'nan': int(np.isnan(f).sum()),
+        'delta_max': round(float(d.max()), 7),
+        'delta_p999': round(float(np.percentile(d, 99.9)), 7),
+    }
+
+
+def _genprobe_take(block_no, window_no, phone, nsff0, pitch, har, audio):
+    """写一个 generator 窗口的真实 5 输入+输出；Debug 取证失败不得影响播放。"""
+    p = _GEN_PROBE
+    if p is None:
+        return
+    try:
+        import os as _o
+        # 限 24 窗，真实 7 秒输入只会有 12~14 窗，仍避免长录音写爆私有存储。
+        rows = p['records']
+        if len(rows) >= 24:
+            return
+        tag = 'b%03d_w%02d' % (int(block_no), int(window_no))
+        arrays = {
+            'phone': np.asarray(phone, np.float32),
+            'nsff0': np.asarray(nsff0, np.float32),
+            'pitch': np.asarray(pitch, np.int32),
+            'har': np.asarray(har, np.float32),
+            'audio': np.asarray(audio, np.float32),
+        }
+        files, stats = {}, {}
+        for name, arr in arrays.items():
+            fn = '%s_%s.%s' % (tag, name, 'i32' if name == 'pitch' else 'f32')
+            path = _o.path.join(p['dir'], fn)
+            np.ascontiguousarray(arr).tofile(path)
+            files[name] = fn
+            stats[name] = _array_brief(arr)
+        rows.append({
+            'block': int(block_no), 'window': int(window_no), 'tag': tag,
+            'files': files, 'stats': stats,
+            'f0_voiced': int(np.count_nonzero(np.asarray(nsff0) > 0)),
+        })
+    except Exception as e:
+        p.setdefault('errors', []).append('%s: %s' % (type(e).__name__, e))
 
 
 def _stage_stats(x, sr=OUT_SR):
@@ -1936,6 +1992,9 @@ class OnnxRole:
                     "sid": np.array([0], np.int64),
                 })
                 audio = np.asarray(o["audio"], np.float32).reshape(-1)[:WIN * spf_out]
+                har = np.zeros((1, WIN * spf_out, 1), np.float32)
+            # v241: 在实际生产调用边界保存输入/输出，不改变 feed 或音频路径。
+            _genprobe_take(self.n_blk, wi, ph, fs, _coarse[None, :], har, audio)
             # 阶段 0：单个 Synthesizer 窗口的原始输出，尚未经过任何窗口/块 OLA。
             _probe_take('gen_raw', audio)
             base = s * spf_out
@@ -3330,6 +3389,52 @@ def gamma_ab_probe(wav_path, n_blocks=60, model_dir=None, native_lib_dir=None,
     }
     with open(_os.path.join(out_root, 'gamma_ab.json'), 'w') as f:
         _json.dump(result, f, ensure_ascii=False, indent=2)
+    return _json.dumps(result, ensure_ascii=False)
+
+
+def gen_contract_probe(wav_path, n_blocks=60, model_dir=None, native_lib_dir=None,
+                       files_dir=None, out_dir='/sdcard/RVC_UI_Audit/gen_contract'):
+    """【v241】导出真实 generator 窗口的 phone/f0/pitch/har/audio 契约证据。
+
+    这是观察，不是修复：复用 offline_run 的 20ms 喂入与 production block()，
+    只在 fromhar 调用边界复制已经存在的张量。用于回答毛刺是否和某个输入的
+    非法范围、NaN、F0 阶跃或 HTP 输出本身同时出现。
+    """
+    import json as _json
+    import os as _os
+    global _GEN_PROBE
+    try:
+        if _os.path.isdir(out_dir):
+            for name in _os.listdir(out_dir):
+                try:
+                    _os.unlink(_os.path.join(out_dir, name))
+                except Exception:
+                    pass
+        else:
+            _os.makedirs(out_dir)
+        _GEN_PROBE = {'dir': out_dir, 'records': [], 'errors': []}
+        raw = offline_run(wav_path, n_blocks, model_dir, native_lib_dir,
+                          files_dir, True, 0.0, 0.25, 0.0)
+        run = _json.loads(raw)
+        probe = _GEN_PROBE
+        manifest = {
+            'ok': bool(run.get('ok')), 'source_wav': wav_path,
+            'mode': run.get('mode'), 'feature_backend': run.get('feat'),
+            'invariant': 'records are captured immediately at real generator call boundary',
+            'run': {k: run.get(k) for k in ('stats', 'dropped', 'n_blocks_inferred',
+                                             'rtf_p50', 'margin_ms', 'f0_curves')},
+            'records': probe['records'], 'errors': probe.get('errors', []),
+        }
+        mp = _os.path.join(out_dir, 'manifest.json')
+        with open(mp, 'w') as f:
+            _json.dump(manifest, f, ensure_ascii=False, indent=2)
+        result = {'ok': bool(manifest['ok']), 'out_dir': out_dir, 'manifest': mp,
+                  'records': len(probe['records']), 'errors': probe.get('errors', []),
+                  'mode': run.get('mode')}
+    except Exception as e:
+        result = {'ok': False, 'error': '%s: %s' % (type(e).__name__, e), 'out_dir': out_dir}
+    finally:
+        _GEN_PROBE = None
     return _json.dumps(result, ensure_ascii=False)
 
 

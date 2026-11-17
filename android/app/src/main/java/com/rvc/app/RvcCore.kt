@@ -338,6 +338,25 @@ class RvcCore(applicationContext: Context) {
         }
     }
 
+    /** 【v241】导出生产 generator 调用边界的真实输入/输出张量；不录音、不播放。 */
+    fun pyOnnxGenContractProbe(wavPath: String, nBlocks: Int = 60): String {
+        ensurePy()
+        val dir = onnxModelDir() ?: return """{"ok":false,"error":"未找到 hutao.onnx"}"""
+        val out = File("/sdcard/RVC_UI_Audit/gen_contract").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        return try {
+            pyOnnx().callAttr(
+                "gen_contract_probe", wavPath, nBlocks, dir.absolutePath, nativeLibDir(),
+                filesDir.absolutePath, out.absolutePath,
+            ).toString()
+        } catch (t: Throwable) {
+            runCatching { pyOnnx().callAttr("log_traceback", t.toString()) }
+            """{"ok":false,"error":"${t.toString().replace("\"", "'")}"}"""
+        }
+    }
+
     /**
      * 【v237 / R1】在 App 进程内执行 rmvpe HTP↔CPU 原始张量对拍。
      *

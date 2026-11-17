@@ -1778,6 +1778,39 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** 【v241】定位 generator 原始毛刺：导出已有真实录音的窗口输入/输出张量。 */
+    fun runGenContractProbe() {
+        if (AppAudioPreview.isRunning()) {
+            _offlineResult.value = "请先停止变声再跑 generator 契约取证\n（诊断会独占 Python 推理状态）"
+            return
+        }
+        viewModelScope.launch {
+            _offlineResult.value = "准备真实录音…"
+            val wav = withContext(Dispatchers.IO) { latestRawCapture() }
+            if (wav == null) {
+                _offlineResult.value = "找不到实时麦克风原始录音（in_raw_*.wav）"
+                return@launch
+            }
+            _offlineResult.value = "导出 generator 真正输入/输出中…\n不会启动麦克风、播放或注入"
+            val json = withContext(Dispatchers.IO) {
+                runCatching { core.pyOnnxGenContractProbe(wav.absolutePath, 60) }
+                    .getOrElse { """{"ok":false,"error":"${it.toString().replace("\"", "'")}"}""" }
+            }
+            val out = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dir = File("/sdcard/RVC_UI_Audit/gen_contract").apply { mkdirs() }
+                    File(dir, "gen_contract_ui.json").apply { writeText(json) }
+                }.getOrNull()
+            }
+            _offlineResult.value = if (runCatching { JSONObject(json).optBoolean("ok") }.getOrDefault(false)) {
+                "generator 契约取证完成\n目录：/sdcard/RVC_UI_Audit/gen_contract/" +
+                    (out?.let { "\n结果：${it.absolutePath}" } ?: "")
+            } else {
+                "generator 契约取证失败：$json"
+            }
+        }
+    }
+
     /**
      * 离线跑 N 块的**内部实现**（可被一键自检复用，不自己开协程）。
      *
