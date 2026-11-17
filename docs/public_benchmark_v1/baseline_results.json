@@ -1,0 +1,13 @@
+{
+  "status": "UNKNOWN_NOT_RUN",
+  "reason": "No RVC outputs generated in this dataset-establishment round; no fixed ASR model/target reference installed for this benchmark",
+  "n_expected": 200,
+  "n_rvc_outputs": 0,
+  "wer": "UNKNOWN",
+  "cer": "UNKNOWN",
+  "f0_stability": "UNKNOWN: input proxy measurements are not RVC baseline",
+  "continuity": "UNKNOWN: actual block timeline required",
+  "speaker_similarity": "UNKNOWN",
+  "input_health_file": "input_health_results.json",
+  "manifest_sha256": "0ad33b301cb35fc67c188d1c180992d66113b768ea2f3a2cffdf9346e97d8dac"
+}

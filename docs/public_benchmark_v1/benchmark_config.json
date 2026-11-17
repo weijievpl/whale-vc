@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "name": "RVC Public Multilingual V1",
+  "manifest_sha256": "0ad33b301cb35fc67c188d1c180992d66113b768ea2f3a2cffdf9346e97d8dac",
+  "stress_manifest_sha256": "6ae58cb8a8ce1125b4c45ca9d3bb4736c18dc1c853a8b722914072d57ed2a1e5",
+  "status": "DATA_FROZEN_METRICS_PARTIAL_NOT_ACCEPTED",
+  "core_n": 200,
+  "stress_n": 20,
+  "languages": [
+    "cmn_hans_cn",
+    "de_de",
+    "en_us",
+    "es_419",
+    "fr_fr",
+    "it_it",
+    "ja_jp",
+    "ko_kr",
+    "pt_br",
+    "ru_ru"
+  ],
+  "input_policy": "original WAV bytes preserved; 16k mono; no denoising/no normalization",
+  "conversion": {
+    "engine_revision": "UNKNOWN: must pin per run",
+    "model_sha256": "UNKNOWN: must pin per run",
+    "target_reference_sha256": "UNKNOWN",
+    "key": 0,
+    "index_rate": 0,
+    "rms_mix": 0.25,
+    "protect": "UNKNOWN: record effective state",
+    "output_sr": 40000,
+    "output_format": "WAV float32 master + PCM16 listening copy",
+    "loudness_normalize": false
+  },
+  "fairness": {
+    "single_variable": true,
+    "immutable_output_run_directory": true,
+    "require_run_metadata": true,
+    "partition": "sentence-id SHA256 bucket, shared across languages; 116 development / 84 holdout",
+    "holdout_policy": "no tuning on holdout; retire V1 acceptance if repeatedly exposed; FLEURS public benchmark may be in ASR training"
+  },
+  "asr": {
+    "status": "UNKNOWN_NOT_RUN",
+    "recommended": "pinned multilingual Whisper model plus source-audio ASR control; model revision/hash required",
+    "normalization": "NFKC casefold; accents and ё retained; intra-word apostrophes retained; punctuation separated; zh/ja CER primary; Korean eojeol WER+CER; numbers not expanded",
+    "limitations": "number spelling, contractions and Japanese script variants can still count as errors; publish raw and normalized text; native review required"
+  },
+  "f0": {
+    "method": "window-compensated NACF proxy",
+    "ground_truth": false
+  },
+  "boundary_policy": "require actual engine time mapping; never assume 540ms on unknown engine",
+  "manual_required": [
+    "transcript listening verification",
+    "phoneme/consonant loss",
+    "tremor perception",
+    "electrical/metallic/watery artifacts",
+    "target character timbre"
+  ],
+  "python": "3.12.3"
+}
