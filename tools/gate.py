@@ -144,6 +144,22 @@ def l1_static():
 # ---------------------------------------------------------------- L2 音频数值
 def l2_audio():
     head("L2 音频数值回归")
+    # 【v236 / A3】音频块类型边界回归 —— **真实执行**，不是 grep。
+    #
+    # 为什么必须是 L2 第一项：
+    #   2026-11-16 的 jarray('B') 事故让模型三周没收到过音频，
+    #   而 L2/L3 全部绿灯 —— 因为没有任何检查去喂"跨语言真实对象"。
+    #   这个测试用 array('B') / 自定义 FakeJArray 模拟 Chaquopy 的编组结果，
+    #   直接断言 bytes/bytearray/memoryview/array/jarray/ndarray 六种类型
+    #   都解包成 n=960、值域 [-1,1]；长度非 4 倍数与"字节值当数值"必须报错。
+    #   跑一次 <1 秒，任何回退都会立刻红。
+    rc, out = sh("python3 tools/test_audio_block_types.py", cwd=REPO, timeout=120)
+    if rc != 0:
+        bad("音频块类型边界回归未通过（jarray('B') 事故防线）")
+        print("\n".join(out.strip().splitlines()[-20:]))
+        raise Fail("L2 audio_block_types")
+    ok("音频块类型边界（6 种传入类型 + 2 类拒绝条件）")
+
     # 端到端健康度：形状兼容 / 长度守恒 / 块间连续性 / 素材有效性
     rc, out = sh("python3 tools/audio_e2e.py", cwd=REPO, timeout=600)
     if rc != 0:
@@ -165,6 +181,28 @@ def l2_audio():
         ok("offline_chain 输出人声量级（基频/平坦度/削波）")
     else:
         print("  %s跳过 offline_chain（/tmp/m 无模型，非缺陷）%s" % (YELLOW, RESET))
+
+    # 【v236 / A4】端到端音频健康检查 —— 回答"输出是不是和输入对应的语音"。
+    #
+    # 为什么必须新增：offline_chain 只检查"响度量级/基频范围/削波比例"，
+    # 这些都是**绝对量**，噪声也能通过。2026-11-16 的 jarray 事故里，
+    # 模型收到的是字节流、输出是噪声，但离线检查全绿 —— 因为噪声的
+    # RMS 和谱平坦度同样"在范围内"。
+    # 本检查的三条断言全是对着**输入↔输出的对应关系**：
+    #   ① out_rms/in_rms ≥ 0.20 且 p99.99/rms < 12（不是被爆音撑起的能量）
+    #   ② 输入有声块里 f0_voiced ≥30/64 的块 ≥80%（听清的地方它听清了）
+    #   ③ |输出f0中位 − 输入f0中位| / 输入f0中位 < 35%（没跑调）
+    # 阈值依据逐条写在 tools/audio_health_check.py 文件头。
+    if os.path.isfile("/tmp/m/contentvec_fp32.onnx") and \
+            os.path.isfile("/tmp/m/hutao_generator_fp32.onnx"):
+        rc, out = sh("python3 tools/audio_health_check.py", cwd=REPO, timeout=1800)
+        if rc != 0:
+            bad("A4 音频健康检查未通过（输出不像与输入对应的语音）")
+            print("\n".join(out.strip().splitlines()[-25:]))
+            raise Fail("L2 audio_health_check")
+        ok("A4 音频健康检查：非静音 / f0覆盖 / f0匹配 三条全 PASS")
+    else:
+        print("  %s跳过 audio_health_check（/tmp/m 无模型，非缺陷）%s" % (YELLOW, RESET))
 
     rc, out = sh("python3 l4_full.py", cwd=LOOP, timeout=900)
     tail = "\n".join(out.strip().splitlines()[-6:])
