@@ -2652,6 +2652,18 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val _protEffective = MutableStateFlow<Boolean?>(null)
     val protEffective: StateFlow<Boolean?> = _protEffective.asStateFlow()
 
+    /**
+     * 【v236 / A5】音频边界错误计数（来自 engineInfo 的 audio_err=N）。
+     *
+     * 为什么单独露出来：这是"Kotlin 传给 Python 的东西 Python 解释不了"的
+     * 计数，等于链路的硬故障指示灯。非 0 就说明输入可能又变成字节流了。
+     * null = 引擎没在跑（无数据），0 = 跑过且没报错。
+     */
+    private val _audioErrCount = MutableStateFlow<Int?>(null)
+    val audioErrCount: StateFlow<Int?> = _audioErrCount.asStateFlow()
+    private val _audioErrLast = MutableStateFlow("")
+    val audioErrLast: StateFlow<String> = _audioErrLast.asStateFlow()
+
     private var statsJob: kotlinx.coroutines.Job? = null
 
     /** 开启吞吐统计（总线页可见时调用）。 */
@@ -2735,6 +2747,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     // 用 indexOf 而非 split，避免状态串里其他字段含同样字样时误判。
                     rawInfo.indexOf("index_loaded=1").let { _indexLoaded.value = it >= 0 }
                     rawInfo.indexOf("prot_effective=1").let { _protEffective.value = it >= 0 }
+                    // 【v236 / A5】音频边界错误：直接取自 engineInfo，不做二次推导。
+                    audioErrField(rawInfo).let { (n, last) ->
+                        _audioErrCount.value = n
+                        _audioErrLast.value = last
+                    }
                     // 【v224 / R2】解析执行路径三字段。
                     // 失败原因优先级：ctx_ok 不全 → 缺哪个 ctx；否则看 mode 里是否 CPU。
                     _engineMode.value = modeField(rawInfo).takeIf { it != "?" }
@@ -2763,6 +2780,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     _engineMode.value = null
                     _engineCtxOk.value = null
                     _engineFailReason.value = null
+                    _audioErrCount.value = null
+                    _audioErrLast.value = ""
                 }
 
                 // 把完整运行状态刷到文件，供外部（root shell / MCP）直接读取。
@@ -2959,6 +2978,28 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val rest = info.substring(i + 7).trim()
         val m = Regex("^(\\d+)/(\\d+)").find(rest) ?: return "null"
         return "\"${m.groupValues[1]}/${m.groupValues[2]}\""
+    }
+
+    /**
+     * 【v236 / A5】从 engineInfo 里取出音频错误计数与最近原因。
+     *
+     * 为什么必须显示到 UI 而不是只写日志：
+     *   `[wire] 非 bytes（jarray('B')）` 这行在日志里存在了三周没人处理，
+     *   因为日志会被每 20ms 一条的 `[gain]` 冲掉，而且措辞看起来像普通诊断。
+     *   把它变成 engineInfo 里一个**始终存在**的字段，UI 才会被动展示，
+     *   用户/我也才有机会在出问题的那一秒看到它。
+     *
+     * 返回 (次数, 最近原因)。解析不到返回 (0, "") —— 表示"引擎没报过错"，
+     * 而不是"未知"，因为 info() 现在无条件带这个字段。
+     */
+    private fun audioErrField(info: String): Pair<Int, String> {
+        val i = info.indexOf("audio_err=")
+        if (i < 0) return 0 to ""
+        val rest = info.substring(i + 10)
+        val m = Regex("^(\\d+)").find(rest) ?: return 0 to ""
+        val n = m.groupValues[1].toIntOrNull() ?: 0
+        val rm = Regex("（最近: ([^）]*)）").find(rest)
+        return n to (rm?.groupValues?.get(1) ?: "")
     }
 
 }

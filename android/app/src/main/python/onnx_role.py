@@ -2076,6 +2076,21 @@ _OUT_BASE = 0
 _EMIT = 0            # 已 emit 的全局 40k 采样数
 _END = 0             # 真实输入终点（全局 16k 位置，不含 pad）
 _DROPPED = 0
+# 【v236 / A5】跨语言边界的"解包失败"计数，进程级、跨 role 重建不清零。
+#
+# ── 为什么这行日志存在了三周没人发现（A5 要求解释）──
+#   ① 它只在前 3 个块打印（`_wire_probe < 3`），跑起来 60ms 就滚出视野；
+#   ② 它走 `_logln`，和每 20ms 一条的 `[gain]` 共用一个文件，
+#      一个会话几万行，而 rvc_py.log 只保留尾部 → 现场早被冲掉；
+#   ③ 措辞是"非 bytes（jarray('B')）"，读起来像诊断信息而不是错误，
+#      没人会为一条中性描述停下来；
+#   ④ 最关键：当时链路上**没有任何"输入是否像音频"的断言**。
+#      下游 [range] 把 pk=128 的坏数据"归一化"后继续跑，看起来一切正常。
+#      一个只被记录、不被断言的异常，等于不存在。
+#   现在：计数常驻，`info()` 每行都带，UI 诊断行直接展示（见 info 尾部）。
+_AUDIO_ERRORS = 0
+_AUDIO_ERROR_LAST = ''
+_AUDIO_ERROR_FIRST_TS = 0.0
 # 【v0.3.6】连续推理失败计数：单块失败改为输出静音占位，不再中断整条链路
 _BLOCK_FAILS = 0
 _GAMMA = None        # P9 分段谱域扩张流式实例
@@ -2841,6 +2856,17 @@ def offline_run(wav_path, n_blocks=60, model_dir=None, native_lib_dir=None,
 
 
 
+class AudioBlockTypeError(ValueError):
+    """【v236】音频块类型/长度不可解释时抛这个，**不允许静默截断**。
+
+    为什么必须抛而不是 pad/截断：
+      这个函数的上一版（v235 之前）在类型判断上静默走错分支，
+      把 960 个 float32 当成 3840 个字节值喂进模型，整整三周没人发现。
+      静默容错是根因之一 —— 长度不是 4 的倍数时，唯一正确的行为是
+      大声失败，而不是自己截一段凑合用。
+    """
+
+
 def _to_f32_block(audio_48k):
     """【v235 关键修复】把 Kotlin 传来的音频块**正确地**还原成 float32。
 
@@ -2866,32 +2892,123 @@ def _to_f32_block(audio_48k):
     """
     # ① numpy 数组：已经是数值语义，不要走字节解包
     if isinstance(audio_48k, np.ndarray):
-        return np.asarray(audio_48k, np.float32).reshape(-1)
-    # ② bytes / bytearray：标准路径
-    if isinstance(audio_48k, (bytes, bytearray)):
-        return np.frombuffer(bytes(audio_48k), np.float32).copy()
+        return _check_float_range(np.asarray(audio_48k, np.float32).reshape(-1),
+                                  audio_48k)
+    # ② bytes / bytearray / memoryview：标准路径（必须先验长度）
+    if isinstance(audio_48k, (bytes, bytearray, memoryview)):
+        return _unpack_bytes(np.frombuffer(bytes(audio_48k), np.uint8))
     # ③ Chaquopy 的 jarray('B') / 标准库 array：元素是 0..255 的字节值
     #    必须先把「元素值」拼成字节串，再按 float32 解释。
+    #
+    #    【v236 重要】这里的 except 只能吞"探测型"异常（例如没有该属性）。
+    #    AudioBlockTypeError 必须原样抛出 —— 第一版就是被 `except Exception: pass`
+    #    吞掉了长度错误，静默退到兜底分支，等于把刚加的防线又拆了。
     try:
         import array as _array
-        if isinstance(audio_48k, _array.array):
-            return np.frombuffer(audio_48k.tobytes(), np.float32).copy()
+        _is_std_array = isinstance(audio_48k, _array.array)
     except Exception:
-        pass
-    # jarray 来自 java 包；用 tobytes()（Chaquopy 的 jarray 支持）或 bytes()
+        _is_std_array = False
+    if _is_std_array:
+        return _unpack_bytes(np.frombuffer(audio_48k.tobytes(), np.uint8))
+
+    # jarray 来自 java 包；用 tobytes()（Chaquopy 的 jarray 支持）
+    if hasattr(audio_48k, 'tobytes'):
+        try:
+            _tb = audio_48k.tobytes()
+        except Exception:
+            _tb = None
+        if _tb is not None:
+            return _unpack_bytes(np.frombuffer(_tb, np.uint8))
+
+    # 逐元素取 int 再拼字节（最保守，但只在前面都失败时才走）
     try:
-        if hasattr(audio_48k, 'tobytes'):
-            return np.frombuffer(audio_48k.tobytes(), np.float32).copy()
-    except Exception:
-        pass
-    try:
-        # 逐元素取 int 再拼字节（最保守，但只在前面都失败时才走）
         _bs = bytes(int(v) & 0xFF for v in audio_48k)
-        return np.frombuffer(_bs, np.float32).copy()
+    except Exception:
+        _bs = None
+    if _bs is not None:
+        return _unpack_bytes(np.frombuffer(_bs, np.uint8))
+
+    # ④ 兜底：真的一列数值（例如调用方直接给了 list[float]）
+    return _check_float_range(
+        np.asarray(audio_48k, np.float32).reshape(-1), audio_48k)
+
+
+def _check_float_range(arr, src):
+    """【v236】值域守卫：float 音频块一旦出现 pk>2 就报错。
+
+    这是本次 jarray bug 的**签名**：3840 个 0..255 的字节值被当成数值，
+    真机日志表现就是 `[range] 上游量程异常 pk=128.000 rms=35~50`。
+    正常 float 音频（PCM 归一化）满量程是 1.0，即使上游有 +3dB 余量
+    也不会超过 2.0。所以 pk>2 只可能是"语义搞错了"，不是"音量太大"。
+    """
+    if arr.size and float(np.abs(arr).max()) > 2.0:
+        raise AudioBlockTypeError(
+            "音频块值域异常：pk=%.1f（正常 float 音频应 ≤1.0）。"
+            "这通常意味着「字节值被当成数值」—— 也就是 jarray('B') 走了数值分支。"
+            "长度=%d，类型=%s" % (float(np.abs(arr).max()), arr.size,
+                                 type(src).__name__))
+    return arr
+
+
+def _guess_len(obj):
+    """坏块兜底：猜出这一块**本该有多少样本**，好填等长静音保持时间轴连续。
+
+    实时链路每块固定 20ms @48k = 960 样本。若能从字节数反推就用反推值
+    （bytes 类输入长度必是 n*4），否则直接按 960 处理。
+    """
+    try:
+        n = len(obj)
+        if isinstance(obj, (bytes, bytearray, memoryview)):
+            return max(1, n // 4)          # 每样本 4 字节
+        if isinstance(obj, np.ndarray):
+            return max(1, int(obj.size))
+        # array('B') / jarray('B')：元素是字节
+        return max(1, n // 4)
+    except Exception:
+        return 960
+
+
+def _unpack_bytes(u8):
+    """uint8 字节流 → float32。长度必须是 4 的倍数，否则明确报错。
+
+    【为什么单独抽出来】bytes / memoryview / array('B') / jarray('B')
+    四条路径最终都汇到这里，保证"长度校验"只写一次、行为完全一致。
+    """
+    n = int(u8.size)
+    if n == 0:
+        return np.zeros(0, np.float32)
+    if n % 4 != 0:
+        raise AudioBlockTypeError(
+            "音频块字节数 %d 不是 4 的倍数，无法按 float32 解包。"
+            "这一定是上游打包错了（每样本 4 字节），拒绝静默截断。" % n)
+    return np.frombuffer(u8.tobytes(), np.float32).copy()
+
+
+def _note_audio_error(reason):
+    """【v236 / A5】记录一次跨语言边界/值域的音频错误。
+
+    与原来的 _logln 的区别：
+      · 计数是**进程级**（模块全局），role 重建不清零 —— 这是硬件/协议级
+        问题的指标，不该随一次 start/stop 归零；
+      · 首次发生时间保留，便于和 [e4-route]/[vad] 对时间轴；
+      · 每次仍写日志（前 5 次 + 之后每 500 次一条），避免刷屏但不静默；
+      · info() 把它带进 engineInfo，设置页诊断行直接可读。
+    """
+    global _AUDIO_ERRORS, _AUDIO_ERROR_LAST, _AUDIO_ERROR_FIRST_TS
+    _AUDIO_ERRORS += 1
+    _AUDIO_ERROR_LAST = reason
+    if _AUDIO_ERROR_FIRST_TS <= 0:
+        import time as _t
+        _AUDIO_ERROR_FIRST_TS = _t.time()
+    # 报红：前缀统一为 AUDIO-ERROR，方便 grep / 诊断页聚合
+    if _AUDIO_ERRORS <= 5 or (_AUDIO_ERRORS % 500 == 0):
+        _logln("[AUDIO-ERROR] #%d 坏块已丢弃并替换为静音（不喂模型）: %s"
+               % (_AUDIO_ERRORS, reason))
+    try:
+        if _ROLE is not None:
+            _ROLE._bad_blocks = _AUDIO_ERRORS
     except Exception:
         pass
-    # ④ 兜底：真的一列数值（例如调用方直接给了 list[float]）
-    return np.asarray(audio_48k, np.float32).reshape(-1)
 
 
 def _push_impl(audio_48k):
@@ -2906,7 +3023,37 @@ def _push_impl(audio_48k):
     global _ROLE, _ACC, _ACC_BASE, _POS, _END, _DROPPED, _DEN
     if _ROLE is None:
         raise RuntimeError("onnx role not created")
-    x = _to_f32_block(audio_48k)
+    # 【v236 / A2】运行时断言：坏块不喂模型，替换成等长静音，其余块继续。
+    #
+    # 为什么不能"出错就抛给 Kotlin"：这块坏的是**单个 20ms 块**，
+    # 抛异常会让整个预览线程退出（用户看到"启动后没声音"），
+    # 而实际上后面每块都可能是好的。正确策略是丢一块、继续跑。
+    #
+    # 为什么替换成静音而不是直接 return b""：_push_impl 内部维护
+    # _ACC 累积缓冲与 _POS 采样轴，长度必须连续，直接 return 会让
+    # 时间轴错位、输出越来越晚。填零既保持长度、又保证模型收不到坏数据。
+    _bad_reason = None
+    try:
+        x = _to_f32_block(audio_48k)
+    except AudioBlockTypeError as _e:
+        # 类型/长度/值域不可解释 —— 这是"上游打包错了"，必须报红
+        _bad_reason = str(_e)
+        x = np.zeros(_guess_len(audio_48k), np.float32)
+    except Exception as _e:
+        _bad_reason = "%s: %s" % (type(_e).__name__, _e)
+        x = np.zeros(_guess_len(audio_48k), np.float32)
+    if _bad_reason is not None:
+        _note_audio_error("解包失败: %s" % _bad_reason)
+    # 值域断言（A2 的主体）：float 音频 pk>4 不可能是正常信号。
+    # 这里用 4.0 而不是 2.0 —— 2.0 是 _to_f32_block 的"语义错误"阈值，
+    # 4.0 是"即使上游有增益余量也绝无可能"的物理上限。
+    try:
+        _pk_chk = float(np.abs(x).max()) if len(x) else 0.0
+        if _pk_chk > 4.0:
+            _note_audio_error("pk=%.2f > 4.0（float 音频不可能这么大）" % _pk_chk)
+            x = np.zeros(len(x), np.float32)
+    except Exception:
+        pass
     if len(x) == 0:
         return b""
     # 【v235】解包后自检：正常语音块 rms 在 0.001~0.3、pk < 1.5。
@@ -2920,31 +3067,34 @@ def _push_impl(audio_48k):
                       float(np.sqrt(np.mean(x ** 2))), float(np.abs(x).max())))
     except Exception:
         pass
-    # 【v234 决定性取证】Kotlin→Python 边界到底收到了什么。
-    # 真机事故（2026-11-16 22:05，v233）：
-    #   Kotlin [gain-k] ①read n=960 rms=0.0031 pk=0.0149   ← 正常语音量级
-    #   Python [range] 上游量程异常 pk=128.000 rms=33.941  ← 同一个块
-    # 同一个 960 样本块，从 0.0031 变成 33.9（约 11000 倍），且 pk 恰好 128.000。
-    # 128 是 PCM16 满量程 32768/256 的商 —— 高度怀疑字节被当成了另一种类型。
-    # 这里把「收到的字节数 / 前 4 个 float / 前 4 个 int16」都打出来，
-    # 一次定位，不再靠推。
+    # 【v236 / A5】把原 [wire] 探针从"聊胜于无的诊断"升级成**真正的错误项**。
+    #
+    # 原版（v234）只做一件事：前 3 个块打印一行 `[wire] 非 bytes（jarray('B')）`。
+    # 它存在了三周没被处理，原因见 _note_audio_error 的注释（滚掉 + 措辞中性 +
+    # 没有断言）。现在改成三条硬规则：
+    #   ① 类型不是 bytes/bytearray/memoryview/array/jarray/ndarray 之一
+    #      → **这就是协议违约**，计入 _AUDIO_ERRORS（进程级），不再只是打印；
+    #   ② jarray / array('B') 是 **Chaquopy 的正常编组结果**，不是错误
+    #      —— 但要写一条 INFO 说明"本次走的是哪条解包路径"，便于事后核对；
+    #   ③ 解包后的值域/长度异常由上面 A2 的断言捕获，不在这里重复判。
     try:
-        if _ROLE is not None and getattr(_ROLE, '_wire_probe', 0) < 3:
+        _tname = type(audio_48k).__name__
+        _known = isinstance(audio_48k, (bytes, bytearray, memoryview, np.ndarray))
+        if not _known:
+            # array.array / jarray：看有没有 itemsize==1 的缓冲区接口
+            try:
+                _mv = memoryview(audio_48k)
+                _known = (_mv.itemsize == 1)
+            except Exception:
+                _known = False
+        if not _known:
+            _note_audio_error(
+                "跨语言边界收到不可解释类型 %s（len=%d）" % (_tname, len(x)))
+        elif getattr(_ROLE, '_wire_probe', 0) < 3:
             _ROLE._wire_probe = getattr(_ROLE, '_wire_probe', 0) + 1
-            _raw = audio_48k if isinstance(audio_48k, (bytes, bytearray)) else None
-            if _raw is not None:
-                _b = bytes(_raw)
-                _as_f = np.frombuffer(_b[:16], np.float32) if len(_b) >= 16 else np.zeros(0, np.float32)
-                _as_i = np.frombuffer(_b[:16], np.int16) if len(_b) >= 16 else np.zeros(0, np.int16)
-                _logln("[wire] bytes=%d  as_float32=%s  as_int16=%s  x.len=%d x.rms=%.5f x.pk=%.3f"
-                       % (len(_b),
-                          np.array2string(_as_f, precision=6, suppress_small=False)[:80],
-                          str(_as_i.tolist()),
-                          len(x), float(np.sqrt(np.mean(x ** 2))), float(np.abs(x).max())))
-            else:
-                _logln("[wire] 非 bytes（%s）len=%d x.rms=%.5f"
-                       % (type(audio_48k).__name__, len(x),
-                          float(np.sqrt(np.mean(x ** 2)))))
+            _logln("[wire] type=%s n=%d rms=%.5f pk=%.4f（解包路径正常）"
+                   % (_tname, len(x),
+                      float(np.sqrt(np.mean(x ** 2))), float(np.abs(x).max())))
     except Exception:
         pass
     # 【v0.3.3 关键修复：输入量程保护（"咿咿呀呀"的直接根因之一）】
@@ -3254,13 +3404,20 @@ def info():
         for k, e in _cs.items()) or "none"
     # QNN 运行库的版本：从 nativeLibDir 里扫一次（缓存），用来判断"2.40 ctx 在
     # 2.47 运行库下是否可行"这类兼容问题。
+    # 【v236 / A5】音频错误必须出现在 engineInfo 里 —— 这是"设置页诊断行
+    # 能看到"的唯一可靠通路（UI 直接展示 engineInfo）。若为 0 也写明，
+    # 因为"没报过错"本身就是一条结论，不该靠沉默表示。
+    _aerr = ("audio_err=%d%s" % (
+        _AUDIO_ERRORS,
+        ("（最近: %s）" % _AUDIO_ERROR_LAST) if _AUDIO_ERROR_LAST else "",
+    ))
     return ("onnx_role: mode=%s feat=%s ctx_src=%s init=%.2fs pitch=%.1f rms_mix=%.2f "
             "块数=%d 丢帧=%d "
             "每块 hub=%.0f f0=%.0f gen=%.0f(sgen=%.0f+htp=%.0f) 合计=%.0fms "
-            "index_loaded=%s prot_effective=%s ctx_ok=%d/%d [%s]") % (
+            "index_loaded=%s prot_effective=%s ctx_ok=%d/%d [%s] %s") % (
         _ROLE.mode, getattr(_ROLE, 'feat_name', '?'), _ctx_src, _ROLE.init_s, _ROLE.pitch,
         _ROLE.rms_mix, _ROLE.n_blk, _DROPPED,
         _ROLE.t_hub * 1000 / n, _ROLE.t_f0 * 1000 / n, _ROLE.t_gen * 1000 / n,
         _tsg, _tfh,
         (_ROLE.t_hub + _ROLE.t_f0 + _ROLE.t_gen) * 1000 / n,
-        _idx, _prot, _okn, len(_cs), _ctx_brief)
+        _idx, _prot, _okn, len(_cs), _ctx_brief, _aerr)

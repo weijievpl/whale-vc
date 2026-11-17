@@ -77,6 +77,9 @@ fun GlassSettingsScreen(
     val themeMode by vm.glassThemeMode.collectAsStateWithLifecycle()
     val skin by vm.glassSkin.collectAsStateWithLifecycle()
     val motionOff by vm.glassReduceMotion.collectAsStateWithLifecycle()
+    // 【v236 / A5】音频边界错误计数。null=引擎没跑，0=跑过且干净，>0=有坏块。
+    val audioErr by vm.audioErrCount.collectAsStateWithLifecycle()
+    val audioErrLast by vm.audioErrLast.collectAsStateWithLifecycle()
     var taps by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
 
     Column(
@@ -205,6 +208,21 @@ fun GlassSettingsScreen(
         ) {
             GlassInfoRow("SoC", (soc ?: RoleManager.effectiveSoc() ?: "未知").let { if (it.equals("sm8750", true)) "骁龙 8 Elite（sm8750）" else it })
             GlassInfoRow("Root", rootType)
+            // 【v236 / A5】音频边界错误 —— **只在真的出错时出现**。
+            //
+            // 为什么不常驻：用户明确说过"诊断行很影响观感"，而这一项 99.9%
+            // 的时间是 0（健康）。常驻一个永远显示"0 次"的行，只会稀释
+            // 真正需要看的 SoC / Root / 版本三行。
+            // 但一旦非 0，它必须显眼：这意味着 Kotlin→Python 的音频块
+            // 又解释不了了（jarray 事故的签名），模型收到的不是人声。
+            // 这正是"存在三周没人发现"要反过来修的：从沉默改成必现。
+            val audioErrN = audioErr ?: 0
+            if (audioErrN > 0) {
+                GlassInfoRow(
+                    "音频错误",
+                    "本次 $audioErrN 块（$audioErrLast）",
+                )
+            }
             GlassInfoRow(
                 "版本", "${vm.core.appVersionName()} · ${BuildConfig.GIT_BUILD_METADATA}", last = true,
                 onClick = {
