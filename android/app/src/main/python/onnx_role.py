@@ -1037,61 +1037,34 @@ class OnnxRole:
         self.cv_htp = False
         self._cv_hist = None          # v9 回看式上下文：上一块音频
         self.cv_path = _find_contentvec(files_dir) or _find_contentvec(model_dir)
-        # ---- ContentVec 优先走 HTP 20480（v9 回看的算力宅园）----
-        # 实测：10240 HTP 41ms / 20480 HTP 73ms / CPU ORT 20480 ~600ms
-        # v9 回看需要 20480 输入；用 20480 ctx 才能让 HTP 分支直接启用回看，
-        # 释放的 ~530ms 空白给未来扩展。ctx 真机验证 cos 0.99766 / 23.3dB。
+        # ---- 【v239】ContentVec 强制 ORT CPU，HTP ctx 已被 raw 对拍证伪 ----
+        #
+        # v238 真机 raw 对拍（同一真实采集）：
+        #   contentvec_20480_ctx.bin vs contentvec_10240.onnx
+        #   逐帧 cosine mean=0.7406 / p10=0.6234 / p50=0.7952
+        # 这不是 fp16 的正常误差（合格线 >=0.99），HTP 特征不可再送 generator。
+        # 不能因为 fromhar 仍走 HTP 就顺手让 ContentVec 也走 HTP：两个 ctx 的
+        # 正确性独立。此处明确保留 fromhar HTP，而把 ContentVec 切成 ORT CPU。
+        #
+        # 使用外部模型目录已有的固定形状 contentvec_10240.onnx。它是标准 50fps
+        # [1,10240] -> [1,31,768]；_hub 的 fallback 会 ×2 到 RVC 所需 100fps。
+        # 预计只增加特征阶段差值；实际 p50/p95/RTF 由 v239 离线跑输出，不预报成功。
         self.cv20480 = False
-        if self.use_htp and self.gsv is not None:
-            cv20480 = os.path.join(files_dir, 'models', 'contentvec_20480_ctx.bin')
-            cv10240 = os.path.join(files_dir, 'models', 'contentvec_10240.bin')
-            if os.path.isfile(cv20480):
-                try:
-                    self._ctx_load(self.gsv, cv20480, 'contentvec_20480')
-                    self._cv_path = cv20480
-                    self._cv_graph = 'contentvec_20480'
-                    self.cv_n_in = self.gsv.n_in          # 20480
-                    self.use_cv = True
-                    self.cv_htp = True
-                    self.cv20480 = True
-                    self.mode += ' + ContentVec(HTP-20480,v9)'
-                    self.feat_name = 'contentvec_20480(HTP)'
-                    if verbose:
-                        print("[onnxrole] ContentVec HTP 20480 ctx 已挂载（v9 回看 ready）", flush=True)
-                except Exception as e:
-                    self.cv_htp = False
-                    self.cv20480 = False
-                    if verbose:
-                        print("[onnxrole] 20480 ctx 失败(%s)，试 10240" % e, flush=True)
-            if not self.cv_htp and os.path.isfile(cv10240):
-                try:
-                    self._ctx_load(self.gsv, cv10240, 'contentvec_10240')
-                    self._cv_path = cv10240
-                    self._cv_graph = 'contentvec_10240'
-                    self.cv_n_in = self.gsv.n_in
-                    self.use_cv = True
-                    self.cv_htp = True
-                    self.mode += ' + ContentVec(HTP)'
-                    self.feat_name = 'contentvec_10240(HTP)'
-                    if verbose:
-                        print("[onnxrole] ContentVec HTP 10240 ctx 已挂载", flush=True)
-                except Exception as e:
-                    self.cv_htp = False
-                    if verbose:
-                        print("[onnxrole] ContentVec HTP 失败,回落 ORT: %s" % e, flush=True)
-        if self.use_cv and not self.cv_htp:
+        if self.cv_path and os.path.isfile(self.cv_path):
             try:
                 self.s_cv = self.o.session(self.cv_path, threads)
                 self.use_cv = True
-                self.mode += ' + ContentVec'
+                self.cv_htp = False
+                self.mode += ' + ContentVec(ORT-10240)'
                 self.feat_name = 'contentvec_10240(ORT)'
                 if verbose:
-                    print("[onnxrole] ContentVec: %s" % self.cv_path, flush=True)
+                    print("[onnxrole] ContentVec ORT（HTP ctx 对拍未通过）: %s" % self.cv_path, flush=True)
             except Exception as e:
                 self.s_cv = None
+                self.use_cv = False
                 if verbose:
                     print("[onnxrole] ContentVec 加载失败: %s" % e, flush=True)
-        else:
+        if not self.use_cv:
             if verbose:
                 print("[onnxrole] 警告: 未找到 ContentVec，hubert 特征空间不对，音质会含糊",
                       flush=True)
@@ -1209,7 +1182,7 @@ class OnnxRole:
         b16 = np.asarray(b16, np.float32).reshape(-1)
 
         # ---------- v9：ORT 动态 ContentVec ----------
-        if self.use_cv and not self.cv_htp and not self.use_htp:
+        if self.use_cv and not self.cv_htp:
             hist = getattr(self, "_cv_hist", None)
             if hist is not None and len(hist) == BLK16:
                 seg = np.concatenate([hist, b16[:BLK16]])
