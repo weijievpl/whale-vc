@@ -650,6 +650,75 @@ class _RmsState:
 _rms_state = _RmsState()
 
 
+# 【v239 / 音质取证】仅由 `offline_stage_probe()` 临时启用。
+# 不能依赖日志去重建波形：日志会滚动且看不到第一次出现毛刺的阶段。
+# 采样点严格位于真实生产路径：block() 的 gen/块内 OLA/RMS，以及
+# _emit_final() 的全局 OLA/gamma/EQ/最终限幅。正常实时链路保持 None，不写盘。
+_STAGE_PROBE = None
+
+
+def _probe_take(name, audio):
+    """把阶段波形追加给离线取证；不参与推理、异常也绝不能影响音频输出。"""
+    p = _STAGE_PROBE
+    if p is None or name not in p:
+        return
+    try:
+        x = np.asarray(audio, np.float32).reshape(-1).copy()
+        if len(x):
+            p[name].append(x)
+    except Exception:
+        pass
+
+
+def _stage_stats(x, sr=OUT_SR):
+    """阶段指标：能量、峰值、抗单点相邻跳变、频谱平坦度和块边界跳变。"""
+    x = np.asarray(x, np.float32).reshape(-1)
+    if not len(x):
+        return {'samples': 0, 'seconds': 0.0, 'rms': 0.0, 'peak': 0.0,
+                'delta_p9999': 0.0, 'delta_max': 0.0, 'flatness': 0.0,
+                'boundaries': []}
+    d = np.abs(np.diff(x)) if len(x) > 1 else np.zeros(1, np.float32)
+    # 以生产 HOP 的输出位置定义边界；每侧 20ms，记录边界两采样阶跃和两侧 RMS。
+    hop = int(round(HOP_IN / float(SRC_SR) * sr))
+    side = int(round(0.020 * sr))
+    boundaries = []
+    for b in range(hop, len(x), hop):
+        lo, hi = max(0, b - side), min(len(x), b + side)
+        left, right = x[lo:b], x[b:hi]
+        boundaries.append({
+            'sample': int(b),
+            'jump': round(float(abs(x[b] - x[b - 1])), 7),
+            'left_rms': round(float(np.sqrt(np.mean(left * left))) if len(left) else 0.0, 7),
+            'right_rms': round(float(np.sqrt(np.mean(right * right))) if len(right) else 0.0, 7),
+        })
+    # 频谱平坦度使用整段 Hann rFFT；它是定位用指标，不作为音质结论的唯一依据。
+    if len(x) >= 256:
+        w = np.hanning(len(x)).astype(np.float32)
+        mag = np.abs(np.fft.rfft(x * w)) + 1e-12
+        flat = float(np.exp(np.mean(np.log(mag))) / np.mean(mag))
+    else:
+        flat = 0.0
+    return {
+        'samples': int(len(x)), 'seconds': round(len(x) / float(sr), 5),
+        'rms': round(float(np.sqrt(np.mean(x * x))), 7),
+        'peak': round(float(np.max(np.abs(x))), 7),
+        'delta_p9999': round(float(np.percentile(d, 99.99)), 7),
+        'delta_max': round(float(np.max(d)), 7),
+        'flatness': round(flat, 7), 'boundaries': boundaries,
+    }
+
+
+def _write_f32_wav(path, x, sr=OUT_SR):
+    """标准 float32 WAV；不量化，以免把取证时的尖峰藏进 PCM16 截断。"""
+    import wave as _wave
+    a = np.ascontiguousarray(np.asarray(x, np.float32).reshape(-1))
+    with _wave.open(path, 'wb') as w:
+        w.setnchannels(1)
+        w.setsampwidth(4)
+        w.setframerate(int(sr))
+        w.writeframes(a.tobytes())
+
+
 def _apply_rms(audio, blk16, mix=0.75, win_ms=40):
     """音量包络重建：严格复刻 P4 定版 rvc_infer.py 的 infer_block 包络段。
 
@@ -1181,24 +1250,29 @@ class OnnxRole:
         """
         b16 = np.asarray(b16, np.float32).reshape(-1)
 
-        # ---------- v9：ORT 动态 ContentVec ----------
+        # ---------- ORT ContentVec ----------
         if self.use_cv and not self.cv_htp:
             hist = getattr(self, "_cv_hist", None)
             if hist is not None and len(hist) == BLK16:
                 seg = np.concatenate([hist, b16[:BLK16]])
             else:
                 seg = np.concatenate([np.zeros(BLK16, np.float32), b16[:BLK16]])
-            # 动态 shape ContentVec（wav 输入）—— 若 s_cv 实为定长则抛异常走 fallback
+            # 优先兼容动态导出的 ContentVec；当前手机上的正式模型是定长
+            # `source:[1,10240] -> embed:[1,31,768]`，会走 fallback。
             try:
                 emb_full = self.s_cv.run({"wav": np.ascontiguousarray(seg, np.float32)[None]})[0]
             except Exception:
-                # 定长模型 fallback（原逻辑）
+                # 定长模型：不能把 31 帧简单 repeat 后再「整段重复」补到 64 帧。
+                # 原实现 62 帧不足时 repeat 全数组得到 [0..61,0,1]，块尾突然回跳
+                # 到块首内容；这是可直接由代码证明的时间轴错误，会制造块尾异响。
+                # 正确语义是复制最后一帧补齐，保持时间单调。
                 emb = _as_feat2d(_pick_output(self.s_cv.run({"source": b16[None, :]})),
                                  where="contentvec(ORT)")
                 e100 = np.repeat(emb, 2, axis=0)
                 if e100.shape[0] < NFEAT:
-                    reps = int(np.ceil(NFEAT / max(1, e100.shape[0])))
-                    e100 = np.repeat(e100, reps, axis=0)
+                    e100 = np.concatenate([
+                        e100, np.repeat(e100[-1:], NFEAT - e100.shape[0], axis=0)
+                    ], axis=0)
                 self._cv_hist = b16[-BLK16:].astype(np.float32).copy()
                 return np.ascontiguousarray(e100[:NFEAT], np.float32)
             f0_frame = (len(seg) - BLK16) // 320                    # 当前块首帧 @50fps
@@ -1862,6 +1936,8 @@ class OnnxRole:
                     "sid": np.array([0], np.int64),
                 })
                 audio = np.asarray(o["audio"], np.float32).reshape(-1)[:WIN * spf_out]
+            # 阶段 0：单个 Synthesizer 窗口的原始输出，尚未经过任何窗口/块 OLA。
+            _probe_take('gen_raw', audio)
             base = s * spf_out
             w = np.ones(len(audio), np.float32)
             # 与前窗的重叠区 = s - starts[wi-1]（首个窗无前重叠）
@@ -1878,9 +1954,11 @@ class OnnxRole:
             accw[base:base + len(audio)] += w
         self.t_gen += time.time() - _t_gen
 
+        # 阶段 A：生成器子窗重叠相加后的块内波形（尚未做 RMS 包络）。
         audio = acc[:out_len] / np.maximum(accw[:out_len], 1e-6)
         if real < BLK16:
             audio = audio[:max(1, int(round(real / BLK16 * len(audio))))]
+        _probe_take('gen_ola', audio)
         # 【v227 / 音质取证】把关键中间量写成**结构化文件**，而不是打进滚动日志。
         #
         # 为什么必须改：原来只在第 2~5 块写 `[diag]` 到 rvc_py.log，而这份日志
@@ -2065,7 +2143,10 @@ class OnnxRole:
         # 【v0.2.5】块级静音已在函数顶部统一处理（SILENCE_RMS + 迟滞），
         # 这里绝不能再用不同阈值二次判定 —— 否则迟滞块会被末尾这道闸清零，
         # 等于把刚修好的"吞字"问题又引回来。
-        return _apply_rms(audio, blk, mix=self.rms_mix)
+        # 阶段 B：块级 RMS 包络重建后，仍未经过跨块 OLA/gamma/EQ/限幅。
+        audio_rms = _apply_rms(audio, blk, mix=self.rms_mix)
+        _probe_take('rms', audio_rms)
+        return audio_rms
 
 
 # ---------------- 全局单例 ----------------
@@ -2384,12 +2465,16 @@ def _emit_final(force=False):
 
     # WS < 0.2 保持 0（由下一块负责填充）
 
+    # 阶段 C：跨块 OLA 定稿后、所有后处理之前。
+    _probe_take('global_ola', seg)
+
     # P9 分段谱域扩张：作用在 OLA 之后的连续波形上（不能逐块做）
     if _GAMMA is not None:
         g = _GAMMA.process(seg)
         if len(g) < len(seg):
             g = np.concatenate([g, np.zeros(len(seg) - len(g), np.float32)])
         seg = g[:len(seg)]
+    _probe_take('gamma', seg)
 
     # 输出端频响校正：压 8k+ 毛刺（实测比 P9 官方多 73%），补 1-3k 人声核心。
     # 必须作用在 OLA 之后的连续波形，且跨块保持状态。
@@ -2398,10 +2483,12 @@ def _emit_final(force=False):
         if len(e) < len(seg):
             e = np.concatenate([e, np.zeros(len(seg) - len(e), np.float32)])
         seg = e[:len(seg)]
+    _probe_take('eq', seg)
 
     pk = float(np.abs(seg).max()) if len(seg) else 0.0
     if pk > 0.98:
         seg = np.tanh(seg * (0.98 / pk) * 1.1) * 0.98
+    _probe_take('final', seg)
     _EMIT = limit
 
     # 回收已定稿的内存，防止无限增长
@@ -2906,7 +2993,7 @@ def contentvec_ab_dump_raw(wav_path, model_dir, native_lib_dir, files_dir,
 
 def offline_run(wav_path, n_blocks=60, model_dir=None, native_lib_dir=None,
                 files_dir=None, use_qnn=True, pitch=0.0, rms_mix=0.25,
-                index_rate=0.0):
+                index_rate=0.0, stage_out_dir=None):
     """【v224 / Q5+R1】离线跑 N 块：固定 wav → 不经过麦克风/注入 → 逐级耗时。
 
     ## 为什么需要它
@@ -2951,7 +3038,7 @@ def offline_run(wav_path, n_blocks=60, model_dir=None, native_lib_dir=None,
     import json as _json
     import time as _time
 
-    global _ROLE
+    global _ROLE, _STAGE_PROBE
     res = {'ok': False, 'error': None, 'blocks': [], 'stats': {}}
     t_all0 = _time.time()
     try:
@@ -2998,6 +3085,12 @@ def offline_run(wav_path, n_blocks=60, model_dir=None, native_lib_dir=None,
             pass
         create(model_dir, native_lib_dir, use_qnn, 6, pitch, rms_mix,
                files_dir or model_dir, None, True, True, True, index_rate)
+
+        # 【v239】可选逐阶段取证。None 是普通离线跑，完全不触发任何额外复制。
+        if stage_out_dir:
+            _STAGE_PROBE = {k: [] for k in (
+                'gen_raw', 'gen_ola', 'rms', 'global_ola', 'gamma', 'eq', 'final'
+            )}
 
         r = _ROLE
         # 【v231】标记本会话是离线采样：_dump_in_block 据此给文件名加 off_ 前缀，
@@ -3058,6 +3151,11 @@ def offline_run(wav_path, n_blocks=60, model_dir=None, native_lib_dir=None,
             res.setdefault('out_bytes_total', 0)
             res['out_bytes_total'] += len(out) if out else 0
             pos += CHUNK48
+        # 普通实时路径由后续输入推进定稿；离线 probe 需要显式 flush 尾部，
+        # 否则最后 0.1s 的各阶段不会进入证据文件。
+        if stage_out_dir:
+            tail = _emit_final(force=True)
+            res['out_bytes_total'] += len(tail) if tail else 0
         res['n_pushes'] = pushes
         res['n_blocks_fed'] = target_blocks       # 兼容旧字段名
         res['n_blocks_done'] = target_blocks
@@ -3155,6 +3253,38 @@ def offline_run(wav_path, n_blocks=60, model_dir=None, native_lib_dir=None,
         except Exception:
             pass
     finally:
+        # 取证写盘必须发生在 reset 之前。每个阶段独立 WAV，绝不重采样/量化。
+        if stage_out_dir and _STAGE_PROBE is not None:
+            try:
+                import os as _os
+                import json as _json
+                _os.makedirs(stage_out_dir, exist_ok=True)
+                stage_files, stage_metrics = {}, {}
+                for _name, _chunks in _STAGE_PROBE.items():
+                    _x = (np.concatenate(_chunks).astype(np.float32)
+                          if _chunks else np.zeros(0, np.float32))
+                    _p = _os.path.join(stage_out_dir, '%s.f32.wav' % _name)
+                    _write_f32_wav(_p, _x, OUT_SR)
+                    stage_files[_name] = _p
+                    stage_metrics[_name] = _stage_stats(_x, OUT_SR)
+                _manifest = {
+                    'ok': bool(res.get('ok')), 'source_wav': wav_path,
+                    'mode': res.get('mode'), 'feature_backend': res.get('feat'),
+                    'f0_backend': getattr(_ROLE, 'f0_backend', '?') if _ROLE else '?',
+                    'sample_rate': OUT_SR, 'stages': stage_files,
+                    'metrics': stage_metrics,
+                    'note': ('Each stage is captured in the production execution path; '
+                             'gen_raw is per generator window and other stages are concatenated stream segments.'),
+                }
+                _mp = _os.path.join(stage_out_dir, 'manifest.json')
+                with open(_mp, 'w') as _f:
+                    _json.dump(_manifest, _f, ensure_ascii=False, indent=2)
+                res['stage_probe'] = {'dir': stage_out_dir, 'manifest': _mp,
+                                      'stages': list(stage_files.keys())}
+            except Exception as _e:
+                res['stage_probe_error'] = '%s: %s' % (type(_e).__name__, _e)
+            finally:
+                _STAGE_PROBE = None
         try:
             reset()
         except Exception:

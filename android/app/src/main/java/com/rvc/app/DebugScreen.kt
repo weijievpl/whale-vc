@@ -341,6 +341,15 @@ fun DebugScreen(
                     ActionButton("跑 120 块", { vm.runOfflineBlocks(120) }, Modifier.weight(1f))
                 }
             }
+            // 【v239】只读最近真实麦克风录音，在生产链路每个处理边界导出 float32 WAV。
+            // 不启动前台、不重录、不注入；用于定位爆音首次出现的位置。
+            item(key = "stage-probe") {
+                ActionButton(
+                    "逐阶段 WAV 取证（最近真实录音）",
+                    { vm.runStageProbe() },
+                    Modifier.fillMaxWidth(),
+                )
+            }
             // 【v229 / E1】同输入 A/B：同一份 wav 分别走 HTP 与 ORT CPU，
             // 逐块比对 f0 有效帧数与音高曲线。
             // 判据：若 CPU 得到 >=30/64 而 HTP 只有 ~4/64 → HTP 路径问题；

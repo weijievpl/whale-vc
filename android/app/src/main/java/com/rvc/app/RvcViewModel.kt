@@ -1715,6 +1715,36 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** 【v239】逐阶段声音取证：复用最近真实麦克风录音，绝不占用前台音频或注入。 */
+    fun runStageProbe() {
+        if (AppAudioPreview.isRunning()) {
+            _offlineResult.value = "请先停止变声再跑逐阶段取证\n（它会重建同一份 Python 全局引擎）"
+            return
+        }
+        viewModelScope.launch {
+            _offlineResult.value = "准备真实录音…"
+            val wav = withContext(Dispatchers.IO) { latestRawCapture() }
+            if (wav == null) {
+                _offlineResult.value = "找不到实时麦克风原始录音（in_raw_*.wav）\n请先正常说话一次，再停止变声。"
+                return@launch
+            }
+            _offlineResult.value = "逐阶段取证中… 样本=${wav.name}\n不会启动麦克风、播放或注入"
+            val json = withContext(Dispatchers.IO) {
+                runCatching { core.pyOnnxStageProbe(wav.absolutePath, 60) }
+                    .getOrElse { """{"ok":false,"error":"${it.toString().replace("\"", "'")}"}""" }
+            }
+            val out = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dir = File("/sdcard/RVC_UI_Audit/stage_probe").apply { mkdirs() }
+                    File(dir, "offline_stage_probe.json").apply { writeText(json) }
+                }.getOrNull()
+            }
+            _offlineResult.value = summarizeOffline(json) +
+                "\n逐阶段 WAV：/sdcard/RVC_UI_Audit/stage_probe/" +
+                (out?.let { "\n结果：${it.absolutePath}" } ?: "\n结果写盘失败，见 rvc_py.log")
+        }
+    }
+
     /**
      * 离线跑 N 块的**内部实现**（可被一键自检复用，不自己开协程）。
      *

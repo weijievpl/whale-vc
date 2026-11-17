@@ -297,6 +297,29 @@ class RvcCore(applicationContext: Context) {
     }
 
     /**
+     * 【v239】与 [pyOnnxOfflineRun] 使用同一条生产推理链，但在 Python 内部真实
+     * 捕获每一个后处理边界的 float32 WAV。只供 Debug 取证，绝不启动麦克风/播放/注入。
+     */
+    fun pyOnnxStageProbe(wavPath: String, nBlocks: Int = 60): String {
+        ensurePy()
+        val dir = onnxModelDir() ?: return """{"ok":false,"error":"未找到 hutao.onnx"}"""
+        val out = File("/sdcard/RVC_UI_Audit/stage_probe").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        return try {
+            pyOnnx().callAttr(
+                "offline_run",
+                wavPath, nBlocks, dir.absolutePath, nativeLibDir(),
+                filesDir.absolutePath, true, 0.0, 0.25, 0.0, out.absolutePath,
+            ).toString()
+        } catch (t: Throwable) {
+            runCatching { pyOnnx().callAttr("log_traceback", t.toString()) }
+            """{"ok":false,"error":"${t.toString().replace("\"", "'")}"}"""
+        }
+    }
+
+    /**
      * 【v237 / R1】在 App 进程内执行 rmvpe HTP↔CPU 原始张量对拍。
      *
      * 不能用 Termux：QNN ctx 需要 App 的 nativeLibraryDir、SELinux 上下文与
