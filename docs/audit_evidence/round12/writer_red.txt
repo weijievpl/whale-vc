@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  File "/workspace/rvc-mobile/rvc-mobile/tools/test_diagnostic_writer.py", line 4, in <module>
+    from diagnostic_capture import AsyncCapture
+ImportError: cannot import name 'AsyncCapture' from 'diagnostic_capture' (/workspace/rvc-mobile/rvc-mobile/android/app/src/main/python/diagnostic_capture.py)

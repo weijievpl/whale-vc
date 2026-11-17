@@ -9,6 +9,11 @@ import onnx_role as R
 from diagnostic_capture import Capture
 
 class Tests(unittest.TestCase):
+ def setUp(self):R.set_diagnostic_mode("on")
+ def tearDown(self):
+  c=getattr(R._ROLE,"_diagnostic_capture",None)
+  if c:c.close(wait=True)
+  R.set_diagnostic_mode("off")
  def test_continuous_stream_and_window_metadata(self):
   for win,hop in [(10240,8640),(800,200),(960,960),(1024,333)]:
    with tempfile.TemporaryDirectory() as d:
@@ -57,7 +62,8 @@ class Tests(unittest.TestCase):
      x=np.random.default_rng(11).normal(0,.06,10240).astype(np.float32)
      outs.append(r.block(x,0));feeds.append(calls)
      if enabled:
-      rows=[json.loads(z) for z in pathlib.Path(r._diagnostic_capture.events).read_text().splitlines()]
+      r._diagnostic_capture.close(wait=True)
+      rows=[json.loads(z) for z in pathlib.Path(str(pathlib.Path(d)/('capture_'+r._diagnostic_capture.tag+'.jsonl'))).read_text().splitlines()]
       self.assertTrue(any(z['kind']=='agc' for z in rows));self.assertTrue(any(z['kind']=='gate' and z['sent_to_model'] for z in rows))
    np.testing.assert_array_equal(outs[0],outs[1])
    for a,b in zip(feeds[0],feeds[1]):
@@ -76,6 +82,8 @@ class Tests(unittest.TestCase):
    y=r.block(x,0)
    self.assertFalse(y.any())
    c=r._diagnostic_capture
+   c.close(wait=True)
+   c.events=str(pathlib.Path(d)/('capture_'+c.tag+'.jsonl'))
    rows=[json.loads(s) for s in pathlib.Path(c.events).read_text().splitlines()]
    row=[z for z in rows if z['kind']=='gate'][-1]
    self.assertTrue(row['gate_closed']);self.assertFalse(row['sent_to_model'])
@@ -96,6 +104,8 @@ class Tests(unittest.TestCase):
      R._diag_stream=original_diag if enabled else lambda *a,**k:None
      outputs=[R.push(x[i:i+960].tobytes()) for i in range(0,len(x),960)]
      if enabled:
+      r._diagnostic_capture.close(wait=True)
+      r._diagnostic_capture.events=str(pathlib.Path(d)/('capture_'+r._diagnostic_capture.tag+'.jsonl'))
       captured=np.fromfile(r._diagnostic_capture.path('engine_input'),'<f4')
       self.assertEqual(len(captured),len(x)//3)
       events=[json.loads(z) for z in pathlib.Path(r._diagnostic_capture.events).read_text().splitlines()]

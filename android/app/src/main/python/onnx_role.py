@@ -2605,20 +2605,33 @@ def _dc_iir(d, r, y_prev=0.0):
     return out
 
 
+_DIAGNOSTIC_MODE = "off"
+_LAST_DIAGNOSTIC_CAPTURE = None
+
+
+def set_diagnostic_mode(mode="off"):
+    global _DIAGNOSTIC_MODE
+    if mode not in ("off", "on", "fail"):
+        raise ValueError("diagnostic mode must be off/on/fail")
+    _DIAGNOSTIC_MODE = mode
+    return mode
+
+
 def _diag_capture(role):
     """Lazily allocate observation files; no model/session or sample mutation."""
     c = getattr(role, '_diagnostic_capture', None)
     if c is None:
-        from diagnostic_capture import Capture
+        from diagnostic_capture import AsyncCapture
         prefix = 'off_' if getattr(role, '_is_offline', False) else ''
-        c = Capture(role.files_dir, prefix + str(time.time_ns()), SRC_SR, BLK16, HOP_IN)
+        c = AsyncCapture(role.files_dir, prefix + str(time.time_ns()), SRC_SR, BLK16, HOP_IN,
+                         fail_writes=(_DIAGNOSTIC_MODE == "fail"))
         role._diagnostic_capture = c
     return c
 
 
 def _diag_stream(stage, audio, sr, start=None):
     try:
-        if _ROLE is None:
+        if _ROLE is None or _DIAGNOSTIC_MODE == 'off':
             return
         c = _diag_capture(_ROLE)
         c.append(stage, audio, sr, c.ends.get(stage, 0) if start is None else start)
@@ -2627,6 +2640,8 @@ def _diag_stream(stage, audio, sr, start=None):
 
 
 def _diag_window(role, start, count, gate_closed, model_audio=None, kind='window'):
+    if _DIAGNOSTIC_MODE == 'off':
+        return
     try:
         _diag_capture(role).window(role.n_blk, int(start), int(count),
                                    bool(gate_closed), model_audio, kind)
@@ -3887,6 +3902,15 @@ def flush():
 
 def reset():
     global _ROLE, _ACC, _ACC_BASE, _POS, _OUT, _WS, _OUT_BASE, _EMIT, _END, _DROPPED, _GAMMA, _DEN, _EQ
+    # Diagnostic shutdown never joins the writer on the audio path.
+    global _LAST_DIAGNOSTIC_CAPTURE
+    try:
+        c = getattr(_ROLE, '_diagnostic_capture', None)
+        if c is not None:
+            c.close(wait=False)
+            _LAST_DIAGNOSTIC_CAPTURE = c
+    except Exception:
+        pass
     _rs.reset_stream()
     if _GAMMA is not None:
         _GAMMA.reset()
