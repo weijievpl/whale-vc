@@ -1,0 +1,16 @@
+{
+  "input": "/sdcard/RVC_UI_Audit/recording_compare/recorder_16k.wav",
+  "input_file_sha256": "446c45be62da50f14879795661153c89488776fabac253756a5fcd75b126d362",
+  "input_samples": 300992,
+  "legacy_export_samples": 348160,
+  "legacy_export_sha256": "475d13febcd4ed5d55d539ff8a0b5527c7bdd44b523af55b67876c6466dc0da0",
+  "expected_f32_sha256": "b0eb3610597357acd353882707e554c95c7d468e8c5e5e99c3c5cf3c890d502b",
+  "new_export_samples": 300992,
+  "new_export_sha256": "b0eb3610597357acd353882707e554c95c7d468e8c5e5e99c3c5cf3c890d502b",
+  "exact_array_equal": true,
+  "missing_samples": 0,
+  "duplicated_samples": 0,
+  "output": "/sdcard/RVC_UI_Audit/round11/run_1794946588018160679/capture_real_engine_input.f32",
+  "metadata": "/sdcard/RVC_UI_Audit/round11/run_1794946588018160679/capture_real.jsonl",
+  "note": "real recorder replay test, not a newly installed App capture; old/new hash differs because legacy duplicates overlap and truncates tail"
+}

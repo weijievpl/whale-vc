@@ -1687,6 +1687,7 @@ class OnnxRole:
         # 阈值依据（真实文件 4_输入原声.wav + 手机底噪实测）：
         #   SILENCE_RMS=0.030(-30dBFS) → 真实语音块保留 90%，且能挡住 -32dBFS 环境声
         #   旧值 0.010(-40dBFS) 是按合成正弦标的，真实手机底噪轻松越过 → 一直"咿呀"
+        _diag_window(self, start16, real, False, kind='window')
         _rms_now = float(np.sqrt(np.mean(blk ** 2)))
         _was_speaking = bool(getattr(self, '_speaking', False))
         if _rms_now < SILENCE_RMS:
@@ -1694,6 +1695,7 @@ class OnnxRole:
             if not _was_speaking or _hold <= 0:
                 self._speaking = False
                 self._hold = 0
+                _diag_window(self, start16, real, True, kind='gate')
                 return np.zeros(out_len, np.float32)
             self._hold = _hold - 1
         else:
@@ -1729,6 +1731,7 @@ class OnnxRole:
         tgt = 0.12
         g = float(np.clip(tgt / max(self._lvl, 1e-4), 0.5, 12.0))
         b16 = blk * g
+        _diag_window(self, start16, real, False, b16, kind='agc')
 
         # 【v0.1.9 配套保护】大增益会顺带放大"刚过静音门限"的环境声：
         # 实测 -38dBFS 的底噪经 6.18x 放大后变成 0.078（听感上很明显的噪声）。
@@ -1743,6 +1746,8 @@ class OnnxRole:
         pk = float(np.abs(b16).max())
         if pk > 0.98:
             b16 = b16 * (0.98 / pk)
+
+        _diag_window(self, start16, real, False, b16, kind='gate')
 
         t0 = time.time()
         phone = self._hub(b16)                      # [NFEAT, 768]
@@ -2085,21 +2090,6 @@ class OnnxRole:
                 "accw_zero": round(float((accw[:out_len] <= 1e-6).mean()), 4),
             }
             _append_diag(_rec)
-        except Exception:
-            pass
-        # 【v228 / 决定性取证】把模型**实际收到**的 16k 输入块存成 WAV。
-        #
-        # 为什么光看 in_rms / f0 不够：这两个都是派生量，我可以用它们排除
-        # 一些可能，却没法证明"进模型的到底是不是人声"。用户说"我说话波形
-        # 是直线"，而 in_rms 恒定在 0.29 —— 只有把原始波形落盘，
-        # 才能一眼看出是语音、是噪声、是常量，还是有直流偏移。
-        #
-        # 只保存一次会话的前 12 秒（12 块 × 0.64s），约 1.2 MB 的 16k 单声道。
-        # 不保存全部，避免把 /sdcard 塞满；Debug 构建才写。
-        try:
-            if getattr(self, '_wav_dump_n', 0) < 12:
-                _dump_in_block(blk)
-                self._wav_dump_n = getattr(self, '_wav_dump_n', 0) + 1
         except Exception:
             pass
         # 【v229 / E1】完整 f0 曲线（离线 A/B 对拍用）
@@ -2615,66 +2605,33 @@ def _dc_iir(d, r, y_prev=0.0):
     return out
 
 
-def _dump_in_block(blk):
-    """【v229】把模型收到的原始 16k 块写入 WAV（每次会话独立一份）。
+def _diag_capture(role):
+    """Lazily allocate observation files; no model/session or sample mutation."""
+    c = getattr(role, '_diagnostic_capture', None)
+    if c is None:
+        from diagnostic_capture import Capture
+        prefix = 'off_' if getattr(role, '_is_offline', False) else ''
+        c = Capture(role.files_dir, prefix + str(time.time_ns()), SRC_SR, BLK16, HOP_IN)
+        role._diagnostic_capture = c
+    return c
 
-    【为什么重写】v228 的版本有两个真实缺陷，已经污染了上一轮的取证：
 
-    ① 用 `ab` 打开、从不截断 → 每次引擎重启都**追加**到上一次的文件后面。
-       实测：一次 24 块（15.36s）的 wav 里，前 12 块是上一次会话录的，
-       后 12 块才是本次。拿它和 block_diag 对照，相关系数只有 -0.019，
-       看起来像"两路数据对不上"，实际是两个不同时间段的录音粘在一起。
-    ② 位置在 `block()` 内部、AGC 之后 → 落盘的不是原始采集，
-       而是被归一化到 -18dBFS 的音频，无法回答"上游到底给了什么"。
-
-    新实现：
-      · 位置移到 AGC 之前（见 block() 开头），记录真实采集
-      · 每个会话一个文件（带 pid+起始时间戳），绝不跨会话混合
-      · 同时写 32-bit float，不做 int16 量化（避免量化掩盖问题）
-      · 附带一个同名 .json 记录采样率、块长、起始样本号，便于重放对齐
-
-    文件名：in_raw_<epoch_ms>.f32 / .wav（wav 是给耳朵听的，f32 是给分析用的两套都写）
-    """
+def _diag_stream(stage, audio, sr, start=None):
     try:
-        import os as _o
-        import struct as _st
-        import time as _t
-        r = _ROLE
-        d = getattr(r, 'files_dir', None) or _LOG_DIR
-        # 会话号：第一次调用时生成，之后固定
-        tag = getattr(r, '_dump_tag', None)
-        if tag is None:
-            # 【v231】离线跑与实时共用同一个 block()，都会写 in_raw_*。
-            # 若不加区分，一键自检里后启动的离线会话会把实时采集"挤"成最新文件，
-            # 造成"导出的 wav 是离线样本"（实测事故，详见 latestRawCapture 注释）。
-            # 这里给离线会话打 `off_` 前缀，Kotlin 侧据此排除。
-            _pre = 'off_' if getattr(r, '_is_offline', False) else ''
-            tag = '%s%d' % (_pre, int(_t.time() * 1000))
-            r._dump_tag = tag
-        x = np.asarray(blk, np.float32).reshape(-1)
+        if _ROLE is None:
+            return
+        c = _diag_capture(_ROLE)
+        c.append(stage, audio, sr, c.ends.get(stage, 0) if start is None else start)
+    except Exception as e:
+        _logln('[diagnostic ERROR] stream %s: %r' % (stage, e))
 
-        # ① raw float32（分析用，无损）
-        pf = _o.path.join(d, 'in_raw_%s.f32' % tag)
-        with open(pf, 'ab') as f:
-            f.write(x.astype('<f4').tobytes())
 
-        # ② wav（听感用，PCM16 但严格 clip 到 [-1,1] 并记录是否发生裁剪）
-        pw = _o.path.join(d, 'in_raw_%s.wav' % tag)
-        xi = np.clip(x, -1.0, 1.0)
-        pcm = (xi * 32767.0).astype('<i2').tobytes()
-        new = not _o.path.isfile(pw)
-        with open(pw, 'ab') as f:
-            if new:
-                f.write(b'RIFF' + _st.pack('<I', 0) + b'WAVEfmt ' +
-                        _st.pack('<IHHIIHH', 16, 1, 1, SRC_SR, SRC_SR * 2, 2, 16) +
-                        b'data' + _st.pack('<I', 0))
-            f.write(pcm)
-        sz = _o.path.getsize(pw)
-        with open(pw, 'r+b') as f:
-            f.seek(4); f.write(_st.pack('<I', sz - 8))
-            f.seek(40); f.write(_st.pack('<I', sz - 44))
-    except Exception:
-        pass
+def _diag_window(role, start, count, gate_closed, model_audio=None, kind='window'):
+    try:
+        _diag_capture(role).window(role.n_blk, int(start), int(count),
+                                   bool(gate_closed), model_audio, kind)
+    except Exception as e:
+        _logln('[diagnostic ERROR] block: %r' % e)
 
 
 def _reset_diag_files(files_dir):
@@ -3614,6 +3571,7 @@ def _push_impl(audio_48k):
     except Exception as _e:
         _bad_reason = "%s: %s" % (type(_e).__name__, _e)
         x = np.zeros(_guess_len(audio_48k), np.float32)
+    _diag_stream('capture_input_48k', x, 48000)
     if _bad_reason is not None:
         _note_audio_error("解包失败: %s" % _bad_reason)
     # 值域断言（A2 的主体）：float 音频 pk>4 不可能是正常信号。
@@ -3820,6 +3778,7 @@ def _push_impl(audio_48k):
             pass
     if len(a16) == 0:
         return _emit_final()               # DF3 攒块中，暂无输出
+    _diag_stream('engine_input', a16, SRC_SR, _END)
     _ACC = np.concatenate([_ACC, a16])
     _END = _ACC_BASE + len(_ACC)          # 真实输入终点（不含任何 pad）
 

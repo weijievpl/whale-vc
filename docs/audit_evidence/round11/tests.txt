@@ -1,0 +1,17 @@
+......
+----------------------------------------------------------------------
+Ran 6 tests in 1.709s
+
+OK
+................
+----------------------------------------------------------------------
+Ran 16 tests in 0.004s
+
+OK
+被测文件: /workspace/rvc-mobile/rvc-mobile/android/app/src/main/python/onnx_role.py
+.
+----------------------------------------------------------------------
+Ran 1 test in 0.097s
+
+OK
+PASS gamma stream contract: exact concat matches oneshot; zero padding is destructive
