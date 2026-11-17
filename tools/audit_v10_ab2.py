@@ -104,7 +104,7 @@ def main():
  write_wav(os.path.join(a.out,'ref_whole_key0_idx0_rms025_prot0.wav'),out,SR_OUT)
  write_wav(os.path.join(a.out,'00_input_16k.wav'),x,SR_IN);write_wav(os.path.join(a.out,'00_input_48k.wav'),resample_linear(x,SR_IN,48000),48000)
  # stage WAVs copied as named analyses; they are production run, not re-rendered.
- stage_map={'gen_ola.f32.wav':'stream_OLAonly.wav','rms.f32.wav':'stream_noGamma_noEQ_noLimiter.wav','global_ola.f32.wav':'stream_noGamma_noEQ_noLimiter_postGlobalOLA.wav','gamma.f32.wav':'stream_noEQ_noLimiter.wav','eq.f32.wav':'stream_noLimiter.wav','final.f32.wav':'stream_full.wav'}
+ stage_map={'gen_ola.f32.wav':'02_stream_genOLA_noRMS_noGlobalOLA_noGamma_noEQ_noLimiter.wav','rms.f32.wav':'03_stream_RMSonly_noGlobalOLA_noGamma_noEQ_noLimiter.wav','global_ola.f32.wav':'04_stream_RMS_globalOLA_noGamma_noEQ_noLimiter.wav','gamma.f32.wav':'05_stream_RMS_globalOLA_gamma_noEQ_noLimiter.wav','eq.f32.wav':'06_stream_RMS_globalOLA_gamma_EQ_noLimiter.wav','final.f32.wav':'07_stream_full.wav'}
  rows={'reference':metrics(out,SR_OUT,range(HOP_OUT,len(out),HOP_OUT))}
  for src,dst in stage_map.items():
   p=os.path.join(a.stage_dir,src)
