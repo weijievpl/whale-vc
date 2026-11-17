@@ -1,0 +1,233 @@
+
+========================================================================
+  L1 静态卫生
+========================================================================
+[32m  PASS  无空 onClick（假交互清零）[0m
+[32m  PASS  配色收敛在 UiPalette（0 处裸色）[0m
+[32m  PASS  无嵌套块注释[0m
+[32m  PASS  胶囊控件统一引用 PillShape[0m
+[32m  PASS  onnx_role.py 语法正确[0m
+
+  L1 全部通过
+
+========================================================================
+  L3 关键防线（用血换来的不变量）
+========================================================================
+[32m  PASS  后台让出麦克风[0m
+[32m  PASS  主动停止清除挂起标记[0m
+[32m  PASS  开注入清除挂起标记[0m
+[32m  PASS  拦截『只开注入不开变声』[0m
+[32m  PASS  关变声联动解注入[0m
+[32m  PASS  引擎失速自动关闭注入[0m
+[32m  PASS  注入策略排除本 App uid（解自举自锁）[0m
+[32m  PASS  helper 用 excludeMixRule 而非 RULE_EXCLUDE_UID[0m
+[32m  PASS  麦克风全零自动熔断[0m
+[32m  PASS  连通性自检由独立 uid 读取[0m
+[32m  PASS  自检是 suspend（不阻塞主线程）[0m
+[32m  PASS  自检合并成一次进程调用[0m
+[32m  PASS  自检 subprocess 有超时兜底[0m
+[32m  PASS  onStop 仍然通知 ViewModel（生命周期事件不能丢）[0m
+[32m  PASS  用户停止变声时停前台服务（让出麦克风的唯一出口）[0m
+[32m  PASS  用户停止变声时停引擎[0m
+[32m  PASS  切后台保持前台服务（后台续跑）[0m
+[32m  PASS  注入状态有存活看门狗[0m
+[32m  PASS  isRunning 要求写端存活[0m
+[32m  PASS  服务退出撤销麦克风身份[0m
+[32m  PASS  划掉任务时停引擎[0m
+[32m  PASS  模型输出形状归一化[0m
+[32m  PASS  单块失败降级为静音占位[0m
+[32m  PASS  RNNoise 量程换算[0m
+[32m  PASS  Python 侧峰值兜底[0m
+[32m  PASS  量程兜底按 RMS 归一（非按峰值）[0m
+[32m  PASS  禁用系统 AGC（自动增益）[0m
+[32m  PASS  贴顶比例持续统计[0m
+[32m  PASS  启动 helper 前清空 LD_LIBRARY_PATH[0m
+[32m  PASS  VirtualMicEngine 有统一 suExec 入口[0m
+[32m  PASS  没有绕过 suExec 的裸 su 调用[0m
+[32m  PASS  全项目没有自拼 su -c（一律走 suExec）[0m
+[32m  PASS  DeviceGuard.suExec 也清理环境[0m
+[32m  PASS  RoleManager.detectSoc 清理 getprop 子进程环境[0m
+[32m  PASS  helper 生命周期有代际号（generation token）[0m
+[32m  PASS  VirtualMicEngine 委托 HelperGen 取号（不得有第二份实现）[0m
+[32m  PASS  cleanupHelper 必须带 gen 参数[0m
+[32m  PASS  没有无参 cleanupHelper() 调用[0m
+[32m  PASS  cleanupHelper 通过 HelperGen.claim 原子认领[0m
+[32m  PASS  claim 在动手前先校验代际[0m
+[32m  PASS  startHelper 有 owner 校验点[0m
+[32m  PASS  release() 一次原子读取 owner[0m
+[32m  PASS  write() 失败处理区分代际[0m
+[32m  PASS  Python 全局状态有互斥锁[0m
+[32m  PASS  每次 start 领 session 代际号[0m
+[32m  PASS  旧会话收尾必须校验代际[0m
+[32m  PASS  endIfOwner 让位与 reset 在同一临界区[0m
+[32m  PASS  AppAudioPreview 的 push 走会话门禁[0m
+[32m  PASS  所有 Python 调用都经会话门禁（应≥4 处）[0m
+[32m  PASS  worker 主循环绑定自己的代际[0m
+[32m  PASS  worker finally 走代际校验收尾[0m
+[32m  PASS  stop/start 会等待旧 worker 退出[0m
+[32m  PASS  主线程不 join（防 ANR）[0m
+[32m  PASS  start/stop 两处都用真实主线程判断决定是否 join[0m
+[32m  PASS  资源字段用独立锁，不与 join 共用监视器[0m
+[32m  PASS  跟踪所有存活 worker（不只字段那一个）[0m
+[32m  PASS  按代际登记 AudioRecord 并可整体回收[0m
+[32m  PASS  AutoProbe 走诊断租约[0m
+[32m  PASS  AutoProbe 的 Python 调用都经 lease.py（应≥8 处）[0m
+[32m  PASS  AutoProbe 没有裸调 create/push/reset[0m
+[32m  PASS  诊断租约接口存在[0m
+[32m  PASS  诊断租约与生产共用同一把 pyLock[0m
+[32m  PASS  生产 withPy 也用的是同一把 pyLock[0m
+[32m  PASS  生产启动在诊断进行时明确拒绝（分支真的生效）[0m
+[32m  PASS  提供诊断活跃状态查询[0m
+[32m  PASS  ViewModel 的 pyOnnxInfo 走会话门禁[0m
+[32m  PASS  ViewModel 没有裸调 pyOnnxInfo[0m
+[32m  PASS  提供按当前会话访问 Python 的入口[0m
+[32m  PASS  start 与 stop 都回收全部 AudioRecord[0m
+[32m  PASS  残留 worker 硬上限真的参与判定[0m
+[32m  PASS  停止信号与所有权分离[0m
+[32m  PASS  worker 主循环检查停止信号[0m
+[32m  PASS  stop() 真的发出停止信号[0m
+[32m  PASS  取号时清掉旧的停止信号[0m
+[32m  PASS  begin() 复用统一的取号实现[0m
+[32m  PASS  提供原子取号入口 beginIfNoDiag()[0m
+[32m  PASS  beginIfNoDiag 在同一 gateLock 内检查 diagActive[0m
+[32m  PASS  beginIfNoDiag 在诊断活跃时拒绝并返回 null[0m
+[32m  PASS  AppAudioPreview.start 用 beginIfNoDiag 取号[0m
+[32m  PASS  abandon 的 ownerSession 读写也在 gateLock 下[0m
+[32m  PASS  诊断租约携带自己的令牌[0m
+[32m  PASS  lease.py 的判定里真的比对了令牌[0m
+[32m  PASS  lease.py 抢到 pyLock 后复核 ownerSession==0[0m
+[32m  PASS  lease.py 有租约有效性校验[0m
+[32m  PASS  AutoProbe 用 revoked 真的挡住后续 push/reset[0m
+[32m  PASS  AutoProbe 对 lease.py 的 null 返回做了解引用保护[0m
+[32m  PASS  onnx_role._A 登记 CreateAllocator=131[0m
+[32m  PASS  gsv_ort._FN 登记 CreateAllocator=131[0m
+[32m  PASS  onnx_role._A 登记 ReleaseAllocator=132[0m
+[32m  PASS  gsv_ort._FN 登记 ReleaseAllocator=132[0m
+[32m  PASS  onnx_role._A 登记 ReleaseEnv=92[0m
+[32m  PASS  gsv_ort._FN 登记 ReleaseEnv=92[0m
+[32m  PASS  onnx_role._A 登记 ReleaseMemoryInfo=94[0m
+[32m  PASS  gsv_ort._FN 登记 ReleaseMemoryInfo=94[0m
+[32m  PASS  onnx_role._A 登记 ReleaseSession=95[0m
+[32m  PASS  gsv_ort._FN 登记 ReleaseSession=95[0m
+[32m  PASS  onnx_role._A 登记 ReleaseValue=96[0m
+[32m  PASS  gsv_ort._FN 登记 ReleaseValue=96[0m
+[32m  PASS  CreateAllocator 未与 ReleaseAllocator 互换（131 未被写成 132）[0m
+[32m  PASS  ReleaseAllocator 未与 CreateAllocator 互换（132 未被写成 131）[0m
+[32m  PASS  _Sess 具备 safe close()[0m
+[32m  PASS  _Sess.close 释放 ReleaseAllocator[0m
+[32m  PASS  _Sess.close 释放 ReleaseMemoryInfo[0m
+[32m  PASS  _Sess.close 释放 ReleaseSession[0m
+[32m  PASS  _Sess.close 顺序为 Allocator->MemoryInfo->Session[0m
+[32m  PASS  _Sess.close 幂等（重复调用不 double free）[0m
+[32m  PASS  _Sess.close 释放后清空句柄[0m
+[32m  PASS  _Sess.close 单个资源失败不阻断其余[0m
+[32m  PASS  OnnxRole 具备 close()[0m
+[32m  PASS  OnnxRole.close 释放 Env[0m
+[32m  PASS  OnnxRole.close 先释放全部 Session，最后才释放 Env[0m
+[32m  PASS  reset() 显式关闭 _ROLE[0m
+[32m  PASS  reset() 显式关闭 _DEN[0m
+[32m  PASS  create() 覆盖旧 _ROLE 前先关闭[0m
+[32m  PASS  _Sess.run 用 finally 释放 Value[0m
+[32m  PASS  _Sess.run 的 ReleaseValue 位于 finally 分支内[0m
+[32m  PASS  onnx_role 仍然创建 CreateEnv（配对基线）[0m
+[32m  PASS  onnx_role 有 ReleaseEnv 调用点[0m
+[32m  PASS  onnx_role 仍然创建 CreateSession（配对基线）[0m
+[32m  PASS  onnx_role 有 ReleaseSession 调用点[0m
+[32m  PASS  onnx_role 仍然创建 CreateCpuMemoryInfo（配对基线）[0m
+[32m  PASS  onnx_role 有 ReleaseMemoryInfo 调用点[0m
+[32m  PASS  DF3Denoiser.close 真的关闭底层 Session[0m
+[32m  PASS  gsv_ort.close 释放 ReleaseAllocator[0m
+[32m  PASS  gsv_ort.close 释放 ReleaseMemoryInfo[0m
+[32m  PASS  gsv_ort.close 释放 ReleaseSession[0m
+[32m  PASS  gsv_ort.close 释放 ReleaseEnv[0m
+[32m  PASS  gsv_ort.close 顺序为 Allocator->MemoryInfo->Session->Env[0m
+[32m  PASS  gsv_ort.close 幂等[0m
+[32m  PASS  gsv_ort.close 释放后清空 4 个句柄[0m
+[32m  PASS  DF3Denoiser.close 链到底层 gsv_ort Session[0m
+[32m  PASS  代际状态机是可测的独立类（非 Android 依赖）[0m
+[32m  PASS  存在「先清场、后领号」的原子入口[0m
+[32m  PASS  beginAfterCleanup 顺序为 detach -> cleanup -> begin[0m
+[32m  PASS  startHelper 走 beginAfterCleanup（先清场后领号）[0m
+[32m  PASS  startHelper 内没有「先领号再清场」的顺序[0m
+[32m  PASS  startHelper 的出口统一走 finishStart[0m
+[32m  PASS  startHelper 只在汇合点调用一次 finishStart[0m
+[32m  PASS  startHelper 仍有 3 处 owner 作废提前返回[0m
+[32m  PASS  每处 owner 作废都标记 cancelled[0m
+[32m  PASS  终态判定在 HelperGen.ticketOutcome（生产与测试共用）[0m
+[32m  PASS  VirtualMicEngine.finishStart 复用 ticketOutcome[0m
+[32m  PASS  重复终态被显式抑制[0m
+[32m  PASS  被取代的请求使用统一文案[0m
+[32m  PASS  ViewModel 用请求序号丢弃迟到的旧回调[0m
+[32m  PASS  关闭通道时作废在途请求[0m
+[32m  PASS  切后台时启动/保持前台服务[0m
+[32m  PASS  切后台不得停引擎[0m
+[32m  PASS  切后台不得关注入通道[0m
+[32m  PASS  解析 helper 回报的真实注入轨数[0m
+[32m  PASS  status 里的 tracks=N 被正则提取[0m
+[32m  PASS  helper 释放时轨数失效[0m
+[32m  PASS  输入熔断区分前台/后台[0m
+[32m  PASS  前台/后台走不同的提示分支[0m
+[32m  PASS  后台静音给出明确的系统限制说明[0m
+[32m  PASS  按需注入决策是独立的纯 Kotlin 类[0m
+[32m  PASS  能解析并重放 RecordActivityMonitor[0m
+[32m  PASS  决策与执行分离[0m
+[32m  PASS  自己永不作注入目标[0m
+[32m  PASS  输入法/键盘被排除在目标之外[0m
+[32m  PASS  目标停止后有冷却期[0m
+[32m  PASS  ViewModel 使用仲裁器决策（不得另写一套）[0m
+[32m  PASS  tickArbiter 的 action 直接来自 decide（不得覆盖）[0m
+[32m  PASS  tickArbiter 真的消费 decide 的返回值[0m
+[32m  PASS  Open / Close 两个分支都有实际动作[0m
+[32m  PASS  仲裁器有明确的启停[0m
+[32m  PASS  记录最近一次有目标的时间[0m
+[32m  PASS  按需注入有用户开关[0m
+[32m  PASS  Target 带 defaultOn 开关[0m
+[32m  PASS  MIC(1) 默认不覆盖（defaultOn=false）[0m
+[32m  PASS  presetList 没有硬编码全开字面量[0m
+[32m  PASS  presetList 空列表兜底用 DEFAULT_TARGETS[0m
+[32m  PASS  presetList 兜底不得退回 Target.entries（全量）[0m
+[32m  PASS  注入目标集合存在 ifEmpty 兜底分支[0m
+[32m  PASS  注入目标的空集合兜底用 FALLBACK_TARGETS[0m
+[32m  PASS  注入目标兜底不得退回 Target.entries（全量）[0m
+[32m  PASS  不存在「全量兜底」的诱惑性常量[0m
+[32m  PASS  FALLBACK_TARGETS 直接引用 DEFAULT_TARGETS[0m
+[32m  PASS  EchidnaRack.kt init 块不引用后声明的属性[0m
+[32m  PASS  RNNoiseDenoiser.kt init 块不引用后声明的属性[0m
+[32m  PASS  RvcViewModel.kt init 块不引用后声明的属性[0m
+[32m  PASS  RvcViewModel.kt init 块不引用后声明的属性[0m
+
+  L3 全部通过
+
+========================================================================
+  L3.5 helper 生命周期真实执行
+========================================================================
+[32m  PASS  HelperGen + 测试编译通过[0m
+[32m  PASS  生命周期真实执行 42 项全过[0m
+[32m  PASS  InjectArbiter + 测试编译通过[0m
+[32m  PASS  按需注入仲裁真实执行 39 项全过[0m
+[32m  PASS  _sine_cache 有界（SINE_KEEP_FRAMES + _sine_base 偏移）[0m
+[32m  PASS  clear_state() 重置 _sine_base（防清理后取错帧/IndexError）[0m
+[32m  PASS  _sine_window 读取有越界夹取（不静默取错帧、不 IndexError）[0m
+[32m  PASS  F50m/F50raw/F50_mixed 有界（F50_KEEP_FRAMES + _f50_base 偏移）[0m
+[32m  PASS  F50 写入使用局部下标 b0l（避免裁剪后误扩容）[0m
+[32m  PASS  模型轮播使用受限容器的明确 78% 卡片宽度[0m
+[32m  PASS  模型恢复预设完整写回四项真实引擎参数[0m
+[32m  PASS  模型页按我的声音调校直连真实录音分析与预设保存[0m
+[32m  PASS  减弱动效通过 ViewModel StateFlow 实时生效[0m
+[32m  PASS  减弱动效使用静态极光，不保留高频无限动画[0m
+[32m  PASS  引擎停止后 WaveCanvas 取消逐帧循环并归零[0m
+[32m  PASS  原生壳托管 root 守卫与实时统计生命周期[0m
+[32m  PASS  禁用状态的开关不可点击，不保留空动作[0m
+[32m  PASS  总线/设置推理耗时统一使用真实实时状态流[0m
+[32m  PASS  原生五页关键控件均连接真实 ViewModel/引擎入口[0m
+[32m  PASS  Glass 动态精度格式串合法，防止 IllegalFormatPrecisionException[0m
+[32m  PASS  设置延迟无真实读值时显示 —，不伪造 1.3s[0m
+[32m  PASS  _sine_window_equiv_test.py 通过（数值等价 + 内存有界）[0m
+[32m  PASS  _f50_window_equiv_test.py 通过（数值等价 + 内存有界）[0m
+[32m  PASS  _longrun_bounded_mem_test.py 通过（数值等价 + 内存有界）[0m
+
+  L3.5 全部通过
+
+========================================================================
+  快速闸门通过 ✅（跳过 L2/L4/L5）
+========================================================================

@@ -1,0 +1,395 @@
+{
+  "off": {
+    "ok": true,
+    "mode": "HTP(hub+gen)+ORT(f0) + ORT(sgen) + ContentVec(ORT-10240)",
+    "push_ms": {
+      "p50": 0.076562,
+      "p95": 0.11135379999999999,
+      "p99": 252.30579763999987
+    },
+    "block_ms": {
+      "n": 18,
+      "p50": 238.5,
+      "p95": 273.0,
+      "max": 273.0,
+      "mean": 241.4
+    },
+    "dropped": 0,
+    "max_backlog16": 9920,
+    "max_output_accumulator": 4000,
+    "capture_complete": null,
+    "capture_error": null,
+    "write_ms_p50_p95_p99": [],
+    "hashes_match": true,
+    "stream_checks": []
+  },
+  "on": {
+    "ok": true,
+    "mode": "HTP(hub+gen)+ORT(f0) + ORT(sgen) + ContentVec(ORT-10240)",
+    "push_ms": {
+      "p50": 0.238229,
+      "p95": 0.7135307999999999,
+      "p99": 267.97713767999994
+    },
+    "block_ms": {
+      "n": 18,
+      "p50": 249.5,
+      "p95": 307.9,
+      "max": 307.9,
+      "mean": 255.4
+    },
+    "dropped": 0,
+    "max_backlog16": 9920,
+    "max_output_accumulator": 4000,
+    "capture_complete": true,
+    "capture_error": "",
+    "write_ms_p50_p95_p99": [
+      0.158672,
+      1.5117658999999988,
+      4.21689552
+    ],
+    "hashes_match": true,
+    "stream_checks": [
+      {
+        "stage": "capture_input_48k",
+        "samples": 523200,
+        "sha256": "d9ee0d495977ff6d254ff4771d47576086c42a5a793ed643c22b20f39b2715f5",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "engine_input",
+        "samples": 174400,
+        "sha256": "a0730901bf804ebb14d532df923e97cdf329beb02dacc5a8179ef658dc5b7fa1",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "agc_block_000003",
+        "samples": 10240,
+        "sha256": "b7f897e55d632f0b2a6565181e29217d8089c0534c44ebb99c9e38eae17cae03",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "model_block_000003",
+        "samples": 10240,
+        "sha256": "b7f897e55d632f0b2a6565181e29217d8089c0534c44ebb99c9e38eae17cae03",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "agc_block_000004",
+        "samples": 10240,
+        "sha256": "daeccd2a73a302e61ba63bb50192f7bdbc94050b9fee1d5b9518dfbdcad1b208",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "model_block_000004",
+        "samples": 10240,
+        "sha256": "daeccd2a73a302e61ba63bb50192f7bdbc94050b9fee1d5b9518dfbdcad1b208",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "agc_block_000005",
+        "samples": 10240,
+        "sha256": "1ed1d33e30ae583e890f2fd9010fddf6701ebefe315b09bf923b5148a81c1e78",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "model_block_000005",
+        "samples": 10240,
+        "sha256": "1ed1d33e30ae583e890f2fd9010fddf6701ebefe315b09bf923b5148a81c1e78",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "agc_block_000006",
+        "samples": 10240,
+        "sha256": "3653f4e88697c77bcb17c2f82dddd8388db40af72c2e37390d8ef2ba426a9fd6",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "model_block_000006",
+        "samples": 10240,
+        "sha256": "3653f4e88697c77bcb17c2f82dddd8388db40af72c2e37390d8ef2ba426a9fd6",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "agc_block_000007",
+        "samples": 10240,
+        "sha256": "7f74eeb1f148d37d274466e3b6cd1ddeb80215d0c81e25dee626408af875d6a2",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "model_block_000007",
+        "samples": 10240,
+        "sha256": "7f74eeb1f148d37d274466e3b6cd1ddeb80215d0c81e25dee626408af875d6a2",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "agc_block_000008",
+        "samples": 10240,
+        "sha256": "95d6fc246ea3c7d8aa1b60ecdf6d512e97c0c9e43f5245fd7f1d395c59704d78",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "model_block_000008",
+        "samples": 10240,
+        "sha256": "95d6fc246ea3c7d8aa1b60ecdf6d512e97c0c9e43f5245fd7f1d395c59704d78",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "agc_block_000009",
+        "samples": 10240,
+        "sha256": "7d916d02d03e934c727085daf959b7bc9f6f54c963aee3e7e9ccf34066accc57",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "model_block_000009",
+        "samples": 10240,
+        "sha256": "7d916d02d03e934c727085daf959b7bc9f6f54c963aee3e7e9ccf34066accc57",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "agc_block_000010",
+        "samples": 10240,
+        "sha256": "26439ba7c2e561565ab0c89d89edfeaa64d736143bc7ea4dde2a5232fa14db7b",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "model_block_000010",
+        "samples": 10240,
+        "sha256": "26439ba7c2e561565ab0c89d89edfeaa64d736143bc7ea4dde2a5232fa14db7b",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "agc_block_000011",
+        "samples": 10240,
+        "sha256": "b6dc80069cd3b3c1e440b095dda79eae66b97dd0bcc6800ebfa0321d65f1c5e0",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "model_block_000011",
+        "samples": 10240,
+        "sha256": "b6dc80069cd3b3c1e440b095dda79eae66b97dd0bcc6800ebfa0321d65f1c5e0",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "agc_block_000012",
+        "samples": 10240,
+        "sha256": "ef30cf03e1d8df1c5f4475398085664db1e45ffc854ce4e241542b537c17b589",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "model_block_000012",
+        "samples": 10240,
+        "sha256": "ef30cf03e1d8df1c5f4475398085664db1e45ffc854ce4e241542b537c17b589",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "agc_block_000013",
+        "samples": 10240,
+        "sha256": "1bf445529028caab339a30c9002eac8996d76ab005177bc64918d8b8276add84",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "model_block_000013",
+        "samples": 10240,
+        "sha256": "1bf445529028caab339a30c9002eac8996d76ab005177bc64918d8b8276add84",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "agc_block_000014",
+        "samples": 10240,
+        "sha256": "28add3d321acd279ed61cf1fa848f47b34535e56bc389b8297464a86c7551937",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "model_block_000014",
+        "samples": 10240,
+        "sha256": "28add3d321acd279ed61cf1fa848f47b34535e56bc389b8297464a86c7551937",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "agc_block_000015",
+        "samples": 10240,
+        "sha256": "26dc5b49e778a92466f819a16adbe7ab6959ec9bc5d6dbf6db3a402b63eca2cd",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "model_block_000015",
+        "samples": 10240,
+        "sha256": "26dc5b49e778a92466f819a16adbe7ab6959ec9bc5d6dbf6db3a402b63eca2cd",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "agc_block_000016",
+        "samples": 10240,
+        "sha256": "86cd40fdc0a3f09aaf36f860a8330d0a9369874909cda1a3e241d890c4f99dba",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "model_block_000016",
+        "samples": 10240,
+        "sha256": "86cd40fdc0a3f09aaf36f860a8330d0a9369874909cda1a3e241d890c4f99dba",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "agc_block_000017",
+        "samples": 10240,
+        "sha256": "6e79404b70b738f24c6d0c8c3e5280ddc1eef8e25b538c74004eb87ed8c2772e",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "model_block_000017",
+        "samples": 10240,
+        "sha256": "6e79404b70b738f24c6d0c8c3e5280ddc1eef8e25b538c74004eb87ed8c2772e",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "agc_block_000018",
+        "samples": 10240,
+        "sha256": "b9009757db7baa459647050a4db339529ebab390afe254d97b1b141e891f06a6",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "model_block_000018",
+        "samples": 10240,
+        "sha256": "b9009757db7baa459647050a4db339529ebab390afe254d97b1b141e891f06a6",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "agc_block_000019",
+        "samples": 10240,
+        "sha256": "f7585759190cc17c473ec668bb17259b1f9f560e4fc37b825a7f96080b37ae3e",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "model_block_000019",
+        "samples": 10240,
+        "sha256": "f7585759190cc17c473ec668bb17259b1f9f560e4fc37b825a7f96080b37ae3e",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "agc_block_000020",
+        "samples": 10240,
+        "sha256": "fbf0314cdcc331e5c02e09b059836f82e9beecad5efb775ca10b806c76b9f5e1",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      },
+      {
+        "stage": "model_block_000020",
+        "samples": 10240,
+        "sha256": "fbf0314cdcc331e5c02e09b059836f82e9beecad5efb775ca10b806c76b9f5e1",
+        "matches_memory": true,
+        "wav_format": 3,
+        "wav_data_identical": true
+      }
+    ],
+    "events": {
+      "stream": 1126,
+      "window": 20,
+      "gate": 20,
+      "agc": 18
+    },
+    "gate_closed_n": 2,
+    "timeline_contiguous": true
+  },
+  "fail": {
+    "ok": true,
+    "mode": "HTP(hub+gen)+ORT(f0) + ORT(sgen) + ContentVec(ORT-10240)",
+    "push_ms": {
+      "p50": 0.094635,
+      "p95": 0.22804159999999998,
+      "p99": 327.62088743999954
+    },
+    "block_ms": {
+      "n": 18,
+      "p50": 264.1,
+      "p95": 414.6,
+      "max": 414.6,
+      "mean": 292.1
+    },
+    "dropped": 0,
+    "max_backlog16": 9920,
+    "max_output_accumulator": 4000,
+    "capture_complete": false,
+    "capture_error": "OSError('simulated diagnostic disk write failure')",
+    "write_ms_p50_p95_p99": [
+      0.025052,
+      0.025052,
+      0.025052
+    ],
+    "hashes_match": true,
+    "stream_checks": []
+  }
+}

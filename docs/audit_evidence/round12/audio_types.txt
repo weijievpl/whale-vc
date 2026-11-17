@@ -1,0 +1,6 @@
+................
+----------------------------------------------------------------------
+Ran 16 tests in 0.003s
+
+OK
+被测文件: /workspace/rvc-mobile/rvc-mobile/android/app/src/main/python/onnx_role.py
