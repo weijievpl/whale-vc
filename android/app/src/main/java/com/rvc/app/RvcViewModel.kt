@@ -1745,6 +1745,39 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** 【v240】单变量 gamma 对照：同一真实录音连续双跑，除 gamma 外完全不变。 */
+    fun runGammaAbProbe() {
+        if (AppAudioPreview.isRunning()) {
+            _offlineResult.value = "请先停止变声再跑 gamma 对照\n（诊断会独占 Python 推理状态）"
+            return
+        }
+        viewModelScope.launch {
+            _offlineResult.value = "准备真实录音…"
+            val wav = withContext(Dispatchers.IO) { latestRawCapture() }
+            if (wav == null) {
+                _offlineResult.value = "找不到实时麦克风原始录音（in_raw_*.wav）"
+                return@launch
+            }
+            _offlineResult.value = "gamma 开/关单变量双跑中…\n不会启动麦克风、播放或注入"
+            val json = withContext(Dispatchers.IO) {
+                runCatching { core.pyOnnxGammaAbProbe(wav.absolutePath, 60) }
+                    .getOrElse { """{"ok":false,"error":"${it.toString().replace("\"", "'")}"}""" }
+            }
+            val out = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dir = File("/sdcard/RVC_UI_Audit/gamma_ab").apply { mkdirs() }
+                    File(dir, "gamma_ab_ui.json").apply { writeText(json) }
+                }.getOrNull()
+            }
+            _offlineResult.value = if (runCatching { JSONObject(json).optBoolean("ok") }.getOrDefault(false)) {
+                "gamma 开/关双跑完成\n目录：/sdcard/RVC_UI_Audit/gamma_ab/" +
+                    (out?.let { "\n结果：${it.absolutePath}" } ?: "")
+            } else {
+                "gamma 双跑失败：$json"
+            }
+        }
+    }
+
     /**
      * 离线跑 N 块的**内部实现**（可被一键自检复用，不自己开协程）。
      *

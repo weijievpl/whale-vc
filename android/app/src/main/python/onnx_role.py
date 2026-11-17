@@ -2468,21 +2468,22 @@ def _emit_final(force=False):
     # 阶段 C：跨块 OLA 定稿后、所有后处理之前。
     _probe_take('global_ola', seg)
 
+    # P9 分段谱域扩张与 EQ 都带 2048 样本前瞻；`process()` 因而**合法地**
+    # 返回短于输入的已定稿片段。旧代码把短返回补零到输入长度，再在随后调用
+    # 中丢弃真正延迟到达的样本：每次 emit 都凭空塞入静音/跳变，正是断续与
+    # 爆音的可复现根因。这里必须让输出长度自然缩短，AudioTrack 侧接受真正
+    # 已定稿的连续流；收尾由 flush() 把两个处理器的剩余尾巴依次吐完。
     # P9 分段谱域扩张：作用在 OLA 之后的连续波形上（不能逐块做）
     if _GAMMA is not None:
         g = _GAMMA.process(seg)
-        if len(g) < len(seg):
-            g = np.concatenate([g, np.zeros(len(seg) - len(g), np.float32)])
-        seg = g[:len(seg)]
+        seg = g
     _probe_take('gamma', seg)
 
     # 输出端频响校正：压 8k+ 毛刺（实测比 P9 官方多 73%），补 1-3k 人声核心。
     # 必须作用在 OLA 之后的连续波形，且跨块保持状态。
     if _EQ is not None:
         e = _EQ.process(seg)
-        if len(e) < len(seg):
-            e = np.concatenate([e, np.zeros(len(seg) - len(e), np.float32)])
-        seg = e[:len(seg)]
+        seg = e
     _probe_take('eq', seg)
 
     pk = float(np.abs(seg).max()) if len(seg) else 0.0
@@ -2993,7 +2994,7 @@ def contentvec_ab_dump_raw(wav_path, model_dir, native_lib_dir, files_dir,
 
 def offline_run(wav_path, n_blocks=60, model_dir=None, native_lib_dir=None,
                 files_dir=None, use_qnn=True, pitch=0.0, rms_mix=0.25,
-                index_rate=0.0, stage_out_dir=None):
+                index_rate=0.0, stage_out_dir=None, gamma=True):
     """【v224 / Q5+R1】离线跑 N 块：固定 wav → 不经过麦克风/注入 → 逐级耗时。
 
     ## 为什么需要它
@@ -3084,7 +3085,8 @@ def offline_run(wav_path, n_blocks=60, model_dir=None, native_lib_dir=None,
         except Exception:
             pass
         create(model_dir, native_lib_dir, use_qnn, 6, pitch, rms_mix,
-               files_dir or model_dir, None, True, True, True, index_rate)
+               files_dir or model_dir, None, bool(gamma), True, True, index_rate)
+        res['gamma_enabled'] = bool(gamma)
 
         # 【v239】可选逐阶段取证。None 是普通离线跑，完全不触发任何额外复制。
         if stage_out_dir:
@@ -3151,10 +3153,10 @@ def offline_run(wav_path, n_blocks=60, model_dir=None, native_lib_dir=None,
             res.setdefault('out_bytes_total', 0)
             res['out_bytes_total'] += len(out) if out else 0
             pos += CHUNK48
-        # 普通实时路径由后续输入推进定稿；离线 probe 需要显式 flush 尾部，
-        # 否则最后 0.1s 的各阶段不会进入证据文件。
+        # 普通实时路径由后续输入推进定稿；离线 probe 必须走完整 flush()，
+        # 让 gamma/EQ 的前瞻尾部按正确顺序进入最终音频与取证文件。
         if stage_out_dir:
-            tail = _emit_final(force=True)
+            tail = flush()
             res['out_bytes_total'] += len(tail) if tail else 0
         res['n_pushes'] = pushes
         res['n_blocks_fed'] = target_blocks       # 兼容旧字段名
@@ -3291,6 +3293,44 @@ def offline_run(wav_path, n_blocks=60, model_dir=None, native_lib_dir=None,
             pass
         res['elapsed_s'] = round(_time.time() - t_all0, 2)
     return _json.dumps(res, ensure_ascii=False)
+
+
+def gamma_ab_probe(wav_path, n_blocks=60, model_dir=None, native_lib_dir=None,
+                   files_dir=None, out_root='/sdcard/RVC_UI_Audit/gamma_ab'):
+    """【v240 / 单变量实验】同一输入仅切 gamma 开关，分别跑完整生产链。
+
+    ContentVec、F0、SineGen、fromhar、RMS、EQ、块调度全部保持不变。每次
+    `offline_run` 自建/释放独立 role，避免任何流式状态从 gamma-on 泄漏到 off。
+    此函数只作 Debug 取证，不改变正式实时默认配置。
+    """
+    import json as _json
+    import os as _os
+    _os.makedirs(out_root, exist_ok=True)
+    runs = {}
+    for name, enabled in (('gamma_on', True), ('gamma_off', False)):
+        out = _os.path.join(out_root, name)
+        try:
+            if _os.path.isdir(out):
+                for f in _os.listdir(out):
+                    try:
+                        _os.unlink(_os.path.join(out, f))
+                    except Exception:
+                        pass
+            else:
+                _os.makedirs(out)
+            raw = offline_run(wav_path, n_blocks, model_dir, native_lib_dir,
+                              files_dir, True, 0.0, 0.25, 0.0, out, enabled)
+            runs[name] = _json.loads(raw)
+        except Exception as e:
+            runs[name] = {'ok': False, 'error': '%s: %s' % (type(e).__name__, e)}
+    result = {
+        'ok': bool(runs.get('gamma_on', {}).get('ok')) and bool(runs.get('gamma_off', {}).get('ok')),
+        'source_wav': wav_path, 'out_root': out_root,
+        'invariant': 'same input; only gamma=True/False differs', 'runs': runs,
+    }
+    with open(_os.path.join(out_root, 'gamma_ab.json'), 'w') as f:
+        _json.dump(result, f, ensure_ascii=False, indent=2)
+    return _json.dumps(result, ensure_ascii=False)
 
 
 
@@ -3771,16 +3811,23 @@ def flush():
 
     head = _emit_final()
     total40 = int(round(_END / SRC_SR * OUT_SR))
-    # P9 gamma 内部有约 2*NFFT 的前瞻，收尾时把剩余样本吐出来
+    # 依次排空有状态的后处理器。注意不能直接把 gamma tail append 到输出：
+    # 它仍必须通过 EQ；EQ 自己也有前瞻，再由 EQ.flush() 吐出最终尾部。
     if _GAMMA is not None:
         tail = _GAMMA.flush(total40)
         if len(tail):
             if _EQ is not None:
                 tail = _EQ.process(tail)
-            head = head + tail.astype(np.float32).tobytes()
+            if len(tail):
+                _probe_take('gamma', tail)
+                _probe_take('eq', tail)
+                _probe_take('final', tail)
+                head = head + tail.astype(np.float32).tobytes()
     if _EQ is not None:
         tail2 = _EQ.flush(total40)
         if len(tail2):
+            _probe_take('eq', tail2)
+            _probe_take('final', tail2)
             head = head + tail2.astype(np.float32).tobytes()
     return head
 

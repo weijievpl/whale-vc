@@ -350,6 +350,13 @@ fun DebugScreen(
                     Modifier.fillMaxWidth(),
                 )
             }
+            item(key = "gamma-ab") {
+                ActionButton(
+                    "gamma 开/关单变量对照（最近真实录音）",
+                    { vm.runGammaAbProbe() },
+                    Modifier.fillMaxWidth(),
+                )
+            }
             // 【v229 / E1】同输入 A/B：同一份 wav 分别走 HTP 与 ORT CPU，
             // 逐块比对 f0 有效帧数与音高曲线。
             // 判据：若 CPU 得到 >=30/64 而 HTP 只有 ~4/64 → HTP 路径问题；

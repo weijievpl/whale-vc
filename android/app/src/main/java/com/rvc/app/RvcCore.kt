@@ -319,6 +319,25 @@ class RvcCore(applicationContext: Context) {
         }
     }
 
+    /** 【v240】同一真实录音只切 gamma 开/关的双跑；不动实时引擎配置。 */
+    fun pyOnnxGammaAbProbe(wavPath: String, nBlocks: Int = 60): String {
+        ensurePy()
+        val dir = onnxModelDir() ?: return """{"ok":false,"error":"未找到 hutao.onnx"}"""
+        val out = File("/sdcard/RVC_UI_Audit/gamma_ab").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        return try {
+            pyOnnx().callAttr(
+                "gamma_ab_probe", wavPath, nBlocks, dir.absolutePath, nativeLibDir(),
+                filesDir.absolutePath, out.absolutePath,
+            ).toString()
+        } catch (t: Throwable) {
+            runCatching { pyOnnx().callAttr("log_traceback", t.toString()) }
+            """{"ok":false,"error":"${t.toString().replace("\"", "'")}"}"""
+        }
+    }
+
     /**
      * 【v237 / R1】在 App 进程内执行 rmvpe HTP↔CPU 原始张量对拍。
      *
