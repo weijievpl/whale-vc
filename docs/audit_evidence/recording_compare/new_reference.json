@@ -1,0 +1,105 @@
+{
+  "input": {
+    "path": "/sdcard/RVC_UI_Audit/recording_compare/recorder_16k.wav",
+    "sha256": "446c45be62da50f14879795661153c89488776fabac253756a5fcd75b126d362",
+    "seconds_used": 10.0
+  },
+  "models": {
+    "contentvec_fp32": {
+      "path": "/workspace/rvc/onnx/contentvec_fp32.onnx",
+      "sha256": "443d506f425e9049dcab623be9c4fc01251082461b152dbb274f013f47c7f4e3"
+    },
+    "hutao_generator": {
+      "path": "/workspace/rvc/onnx/hutao_generator_fp32.onnx",
+      "sha256": "9fc6a8d6717de015b8a9daa63ea5e5f90e65978d7d91b1c27b27358e63392fd8"
+    },
+    "rmvpe": {
+      "path": "/sdcard/models/胡桃/rmvpe.onnx",
+      "sha256": "5370e71ac80af8b4b7c793d27efd51fd8bf962de3a7ede0766dac0befa3660fd"
+    }
+  },
+  "reference_contract": "CPU dynamic ContentVec + CPU RMVPE full segment; dynamic generator 64-frame windows, 50% Hann OLA; no app AGC/RMS/gamma/EQ/limiter",
+  "stream_contract": "existing App production stage capture; stage variants are causal prefixes, not independent reruns",
+  "metrics": {
+    "reference": {
+      "samples": 384000,
+      "seconds": 9.6,
+      "rms": 0.069139,
+      "peak": 0.9366603,
+      "delta_max": 0.4797149,
+      "delta_p9999": 0.3216048,
+      "spectral_centroid_hz": 3820.758,
+      "yin_f0_median_hz": 98.408,
+      "boundary_spike_ratios": [
+        {
+          "sample": 21600,
+          "ratio": 2.1158
+        },
+        {
+          "sample": 43200,
+          "ratio": 1.0761
+        },
+        {
+          "sample": 64800,
+          "ratio": 1.6172
+        },
+        {
+          "sample": 86400,
+          "ratio": 1.0917
+        },
+        {
+          "sample": 108000,
+          "ratio": 1.3917
+        },
+        {
+          "sample": 129600,
+          "ratio": 1.2319
+        },
+        {
+          "sample": 151200,
+          "ratio": 1.1044
+        },
+        {
+          "sample": 172800,
+          "ratio": 6.9232
+        },
+        {
+          "sample": 194400,
+          "ratio": 1.8707
+        },
+        {
+          "sample": 216000,
+          "ratio": 0.428
+        },
+        {
+          "sample": 237600,
+          "ratio": 0.3303
+        },
+        {
+          "sample": 259200,
+          "ratio": 0.6634
+        },
+        {
+          "sample": 280800,
+          "ratio": 0.4149
+        },
+        {
+          "sample": 302400,
+          "ratio": 0.5765
+        },
+        {
+          "sample": 324000,
+          "ratio": 0.924
+        },
+        {
+          "sample": 345600,
+          "ratio": 0.7695
+        },
+        {
+          "sample": 367200,
+          "ratio": 3.6119
+        }
+      ]
+    }
+  }
+}

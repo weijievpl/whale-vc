@@ -1,0 +1,59 @@
+{
+  "source": "/sdcard/RVC_UI_Audit/stage_probe/input_real.wav",
+  "rows": [
+    {
+      "sample": 10240,
+      "overlap_samples": 1600,
+      "identical": true
+    },
+    {
+      "sample": 20480,
+      "overlap_samples": 1600,
+      "identical": true
+    },
+    {
+      "sample": 30720,
+      "overlap_samples": 1600,
+      "identical": true
+    },
+    {
+      "sample": 40960,
+      "overlap_samples": 1600,
+      "identical": true
+    },
+    {
+      "sample": 51200,
+      "overlap_samples": 1600,
+      "identical": true
+    },
+    {
+      "sample": 61440,
+      "overlap_samples": 1600,
+      "identical": true
+    },
+    {
+      "sample": 71680,
+      "overlap_samples": 1600,
+      "identical": true
+    },
+    {
+      "sample": 81920,
+      "overlap_samples": 1600,
+      "identical": true
+    },
+    {
+      "sample": 92160,
+      "overlap_samples": 1600,
+      "identical": true
+    },
+    {
+      "sample": 102400,
+      "overlap_samples": 1600,
+      "identical": true
+    }
+  ],
+  "stored_seconds": 7.04,
+  "deduplicated_seconds": 6.04,
+  "removed_samples": 16000,
+  "note": "legacy diagnostic reconstruction only; not newly recorded microphone data"
+}

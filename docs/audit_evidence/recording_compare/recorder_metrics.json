@@ -1,0 +1,18 @@
+{
+  "source": "/workspace/inbox/2026\u5e7411\u670817\u65e5 20\u70b939\u5206.m4a",
+  "sha256": "f32b2cdcfd2ae8656e359d6bf19946dbfaa6cea8585e2c0304491ab711144631",
+  "sr": 48000,
+  "samples": 902976,
+  "seconds": 18.812,
+  "rms": 0.05902644246816635,
+  "peak": 0.4836287498474121,
+  "nonfinite": 0,
+  "frame20ms_rms_p10_p50_p90": [
+    0.0026253307471051815,
+    0.03452097065746784,
+    0.10028281733393671
+  ],
+  "frames_lt001_fraction": 0.24574468085106382,
+  "exact_zero_samples": 6144,
+  "sample_delta_max": 0.43570345640182495
+}
