@@ -2832,8 +2832,12 @@ def f0_ab_dump_raw(wav_path, blocks, model_dir, native_lib_dir, files_dir,
             # ---- ③ CPU ----
             if s_cpu is not None:
                 try:
-                    o2 = s_cpu.run(None, {'input': inp[None].astype(np.float32)})
-                    craw = np.asarray(o2[0], np.float32)
+                    # `_Sess.run` 是项目自写 ORT 包装，签名是 run(feeds)，
+                    # 不是 onnxruntime.InferenceSession.run(None, feeds)。
+                    # 第一版诊断把两者混用，HTP 已 dump 而 CPU raw 全失败；
+                    # 这是诊断工具 bug，不是 CPU 模型错误。
+                    o2 = s_cpu.run({'input': inp[None].astype(np.float32)})
+                    craw = np.asarray(list(o2.values())[0], np.float32)
                     item['cpu_shape'] = list(craw.shape)
                     item['cpu_n_elems'] = int(craw.size)
                     item['cpu_min'] = round(float(craw.min()), 6)
@@ -2907,9 +2911,12 @@ def contentvec_ab_dump_raw(wav_path, model_dir, native_lib_dir, files_dir,
         meta = [{'name': gs.out_name(i), 'bytes': int(gs._lib.gsv_out_bytes(i)),
                  'type_id': int(gs._lib.gsv_out_type(i))} for i in range(gs.n_out)]
         hraw = np.asarray(list(gs.run({gs.in_name(0): h_in}).values())[0], np.float32)
-        # CPU dynamic ContentVec 的公开输入名 wav；若模型接口不同，明确失败不猜。
-        cname = s_cpu.get_inputs()[0].name
-        craw = np.asarray(s_cpu.run(None, {cname: c_in[None]})[0], np.float32)
+        # CPU 模型优先用与 HTP 同输入尺寸的 contentvec_10240.onnx；20480 ctx
+        # 与 10240 ONNX 不能直接同帧比较，所以先只喂前 10240 样本，对齐 [31,768]。
+        # 项目 `_Sess` 没有 get_inputs；名称已在 session 初始化时保存为 inputs。
+        cpu_in = c_in[:10240]
+        cname = s_cpu.inputs[0]
+        craw = np.asarray(list(s_cpu.run({cname: cpu_in[None]}).values())[0], np.float32)
         hraw.astype('<f4').tofile(_os.path.join(out_dir, 'htp_embed.f32'))
         craw.astype('<f4').tofile(_os.path.join(out_dir, 'cpu_embed.f32'))
         out.update(ok=True, input_samples=20480, htp_input_dtype='float16',
