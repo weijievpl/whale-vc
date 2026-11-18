@@ -120,8 +120,8 @@ fun DebugScreen(
             }
 
             // Public benchmark is Debug-only. It deliberately uses a fixed
-            // lifecycle → one sample → three samples gate, rather than a batch
-            // action, so no 116/84 run can begin before evidence is reviewed.
+            // lifecycle → one sample → three samples → development gate. Holdout
+            // deliberately has no App action and remains independent.
             if (BuildConfig.DEBUG) {
                 item(key = "benchmark-title") { SmallTitle(text = "公开基准真机入口（Debug）") }
                 item(key = "benchmark-desc") {
@@ -132,7 +132,8 @@ fun DebugScreen(
                     ) {
                         Text(
                             text = "不启动麦克风、播放、注入或新页面。\n" +
-                                "顺序必须是：最小生命周期 → 单段真实 RVC → 三段真实 RVC。\n" +
+                                "顺序必须是：最小生命周期 → 单段真实 RVC → 三段真实 RVC → 116 段 development。\n" +
+                                "holdout 没有入口，必须在 development 结果审查后另行处理。\n" +
                                 "结果写入 App 私有目录和 /sdcard/RVC_UI_Audit/public_benchmark_v1/baseline_run/inapp_debug/。",
                             modifier = Modifier.padding(16.dp),
                             fontSize = 12.sp,
@@ -155,6 +156,11 @@ fun DebugScreen(
                         ActionButton(
                             "开始三段真实基准测试",
                             { if (!busy) vm.runBenchmarkThree() },
+                            Modifier.fillMaxWidth(),
+                        )
+                        ActionButton(
+                            "开始 116 段 development 基准测试",
+                            { if (!busy) vm.runBenchmarkDevelopment() },
                             Modifier.fillMaxWidth(),
                         )
                     }

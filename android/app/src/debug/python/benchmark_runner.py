@@ -245,3 +245,60 @@ def run_single(model_dir, native_lib_dir, files_dir, task_id):
 
 def run_three(model_dir, native_lib_dir, files_dir, task_id):
     return run(json.dumps(THREE_IDS), model_dir, native_lib_dir, files_dir, task_id)
+
+
+def run_development(model_dir, native_lib_dir, files_dir, task_id):
+    """Run only the frozen development partition, checkpointing every sample.
+
+    Holdout rows are deliberately never selected here. A task interruption still
+    leaves each finished sample's result.json and the root progress.json on
+    disk, so a partial run is observable rather than being reported as success.
+    """
+    rows = [json.loads(line) for line in open(MANIFEST, encoding="utf-8")]
+    development = [row for row in rows
+                   if row.get("benchmark_partition") == "development"]
+    if len(development) != 116:
+        raise RuntimeError("expected 116 development samples, found %d" % len(development))
+    holdout = [row for row in rows
+               if row.get("benchmark_partition") == "holdout"]
+    if len(holdout) != 84:
+        raise RuntimeError("expected 84 holdout samples, found %d" % len(holdout))
+
+    out_root = os.path.join(OUT_ROOT, task_id)
+    os.makedirs(out_root, exist_ok=True)
+    results = []
+    for position, row in enumerate(development, 1):
+        result = _one(row, model_dir, native_lib_dir, files_dir, out_root)
+        results.append(result)
+        # Atomic replacement prevents a half-written checkpoint if the process
+        # is killed while this Debug-only task runs in the background.
+        progress = {
+            "task_id": task_id,
+            "partition": "development",
+            "expected_samples": len(development),
+            "completed_samples": position,
+            "holdout_selected": 0,
+            "latest_id": row["id"],
+            "latest_status": result["status"],
+            "results": results,
+        }
+        tmp = os.path.join(out_root, "progress.json.tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(progress, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, os.path.join(out_root, "progress.json"))
+
+    root = {
+        "task_id": task_id,
+        "partition": "development",
+        "expected_samples": len(development),
+        "completed_samples": len(results),
+        "holdout_selected": 0,
+        "ok": all(result["status"] == "OK" for result in results),
+        "n": len(results),
+        "out_root": out_root,
+        "statuses": [result["status"] for result in results],
+        "results": results,
+    }
+    with open(os.path.join(out_root, "results.json"), "w", encoding="utf-8") as f:
+        json.dump(root, f, ensure_ascii=False, indent=2)
+    return json.dumps(root, ensure_ascii=False)

@@ -724,6 +724,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         "fleurs_en_us_10235738076911595987",
         "fleurs_ja_jp_10112379500600537933",
     ))
+    fun runBenchmarkDevelopment() = runBenchmarkTask("development", emptyList())
 
     private fun runBenchmarkTask(kind: String, ids: List<String>) {
         if (_benchmarkBusy.value) return
@@ -763,6 +764,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 val raw = withContext(Dispatchers.IO) {
                     if (kind == "minimal") {
                         JSONObject().put("ok", true).put("mode", "lifecycle_only").toString()
+                    } else if (kind == "development") {
+                        val lease = PreviewSession.acquireDiagLease() ?: error("Python session busy")
+                        try {
+                            lease.py { core.pyBenchmarkDevelopmentRun(taskId) }
+                                ?: error("Diagnostic lease revoked before benchmark execution")
+                        } finally {
+                            lease.close()
+                        }
                     } else {
                         val lease = PreviewSession.acquireDiagLease() ?: error("Python session busy")
                         try {
