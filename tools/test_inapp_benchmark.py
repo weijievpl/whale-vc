@@ -73,6 +73,13 @@ class InAppBenchmarkContractTest(unittest.TestCase):
         ):
             self.assertIn(sample_id, runner)
 
+    def test_call_counter_restores_monkey_patched_methods_after_each_sample(self):
+        """Per-sample counters must not chain wrappers across the three-run task."""
+        runner = RUNNER.read_text(encoding="utf-8")
+        self.assertIn('return counts, restore', runner)
+        self.assertIn('counts, restore_calls = _wrap_calls(role)', runner)
+        self.assertIn('restore_calls()', runner)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -84,22 +84,33 @@ def _wrap_calls(role):
     role._f0 = counted_f0
     # Generator can be HTP fromhar or ORT generator. Count real run invocations.
     if getattr(role, "gen_htp", False) and getattr(role, "gen_ctx", None) is not None:
-        original = role.gen_ctx.run
+        gen_owner = role.gen_ctx
+        original = gen_owner.run
 
         def counted_gen(feeds):
             counts["generator_calls"] += 1
             return original(feeds)
 
-        role.gen_ctx.run = counted_gen
+        gen_owner.run = counted_gen
     else:
-        original = role.s_gen.run
+        gen_owner = role.s_gen
+        original = gen_owner.run
 
         def counted_gen(feeds):
             counts["generator_calls"] += 1
             return original(feeds)
 
-        role.s_gen.run = counted_gen
-    return counts
+        gen_owner.run = counted_gen
+
+    def restore():
+        # gsv's QNN context is cached across role instances. Without restoring
+        # this method, each later benchmark sample wraps the previous wrapper
+        # and reports inflated generator counts (for example 55 vs 13).
+        role._hub = hub
+        role._f0 = f0
+        gen_owner.run = original
+
+    return counts, restore
 
 
 def _one(row, model_dir, native_lib_dir, files_dir, out_root):
@@ -119,6 +130,7 @@ def _one(row, model_dir, native_lib_dir, files_dir, out_root):
         "warnings": [],
     }
     started = time.time()
+    restore_calls = None
     try:
         result["input_sha256"] = _sha(source)
         if result["input_sha256"] != row["checksum"]:
@@ -142,7 +154,7 @@ def _one(row, model_dir, native_lib_dir, files_dir, out_root):
         R.create(model_dir, native_lib_dir, True, 6, 0.0, 0.25,
                  files_dir, None, True, True, True, 0.0)
         role = R._ROLE
-        counts = _wrap_calls(role)
+        counts, restore_calls = _wrap_calls(role)
         chunks = []
         for pos in range(0, len(x48), 960):
             out = R.push(np.ascontiguousarray(x48[pos:pos + 960]).tobytes())
@@ -190,6 +202,11 @@ def _one(row, model_dir, native_lib_dir, files_dir, out_root):
         result.update({"status": "FAILED_EXCEPTION", "traceback": traceback.format_exc()})
     finally:
         result["elapsed_s"] = round(time.time() - started, 3)
+        if restore_calls is not None:
+            try:
+                restore_calls()
+            except Exception:
+                result.setdefault("warnings", []).append("benchmark call counter restore failed")
         try:
             R.reset()
         except Exception:
