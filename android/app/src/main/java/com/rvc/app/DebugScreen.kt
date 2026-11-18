@@ -119,6 +119,64 @@ fun DebugScreen(
                 }
             }
 
+            // Public benchmark is Debug-only. It deliberately uses a fixed
+            // lifecycle → one sample → three samples gate, rather than a batch
+            // action, so no 116/84 run can begin before evidence is reviewed.
+            if (BuildConfig.DEBUG) {
+                item(key = "benchmark-title") { SmallTitle(text = "公开基准真机入口（Debug）") }
+                item(key = "benchmark-desc") {
+                    Card(
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp)
+                            .padding(bottom = 8.dp),
+                    ) {
+                        Text(
+                            text = "不启动麦克风、播放、注入或新页面。\n" +
+                                "顺序必须是：最小生命周期 → 单段真实 RVC → 三段真实 RVC。\n" +
+                                "结果写入 App 私有目录和 /sdcard/RVC_UI_Audit/public_benchmark_v1/baseline_run/inapp_debug/。",
+                            modifier = Modifier.padding(16.dp),
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+                item(key = "benchmark-buttons") {
+                    val busy by vm.benchmarkBusy.collectAsStateWithLifecycle()
+                    Column {
+                        ActionButton(
+                            if (busy) "基准运行中…" else "开始基准最小生命周期验证",
+                            { if (!busy) vm.runBenchmarkMinimal() },
+                            Modifier.fillMaxWidth(),
+                        )
+                        ActionButton(
+                            "开始单段真实基准测试",
+                            { if (!busy) vm.runBenchmarkSingle() },
+                            Modifier.fillMaxWidth(),
+                        )
+                        ActionButton(
+                            "开始三段真实基准测试",
+                            { if (!busy) vm.runBenchmarkThree() },
+                            Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+                item(key = "benchmark-status") {
+                    val st by vm.benchmarkStatus.collectAsStateWithLifecycle()
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp)
+                            .padding(bottom = 8.dp),
+                    ) {
+                        Text(
+                            text = st,
+                            modifier = Modifier.padding(16.dp),
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            fontSize = 10.sp,
+                        )
+                    }
+                }
+            }
+
             // ---- 【v233】采集源 × 编码格式 矩阵探测 ----
             // 背景：v232 用 PCM16 测 6 个 source 都正常，但引擎用 PCM_FLOAT
             // 采同一 source 得到的是响亮稳态噪声。真正要分离的是 encoding。

@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -681,6 +683,112 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // App 内模式不包含 HAL/Magisk 安装、root 或重启功能。
+
+    // ============================================================
+    // Debug-only public FLEURS benchmark: lifecycle -> single -> three.
+    // It is intentionally separate from audio settings and production UI.
+    // ============================================================
+    private val _benchmarkStatus = MutableStateFlow("未运行（先执行最小生命周期验证）")
+    val benchmarkStatus: StateFlow<String> = _benchmarkStatus.asStateFlow()
+    private val _benchmarkBusy = MutableStateFlow(false)
+    val benchmarkBusy: StateFlow<Boolean> = _benchmarkBusy.asStateFlow()
+
+    init {
+        recoverInterruptedBenchmarkIfAny()
+    }
+
+    private fun recoverInterruptedBenchmarkIfAny() {
+        val active = File(core.filesDir, "benchmark_inapp_active.json")
+        if (!active.isFile) return
+        runCatching {
+            val prior = JSONObject(active.readText())
+            val taskDir = File(prior.getString("result_dir"))
+            val record = JSONObject(prior.toString()).apply {
+                put("state", "INTERRUPTED")
+                put("wall_ms", System.currentTimeMillis())
+                put("thread", Thread.currentThread().name)
+                put("error", "App process restarted before FINISHED/FAILED")
+            }
+            taskDir.mkdirs()
+            File(taskDir, "task_state.jsonl").appendText(record.toString() + "\n")
+            File(core.filesDir, "benchmark_inapp_latest.json").writeText(record.toString() + "\n")
+            active.delete()
+            _benchmarkStatus.value = "INTERRUPTED\n任务=${prior.optString("task_id")}\nApp 在完成前被终止"
+        }
+    }
+
+    fun runBenchmarkMinimal() = runBenchmarkTask("minimal", emptyList())
+    fun runBenchmarkSingle() = runBenchmarkTask("single", listOf("fleurs_cmn_hans_cn_10026684690566417990"))
+    fun runBenchmarkThree() = runBenchmarkTask("three", listOf(
+        "fleurs_cmn_hans_cn_10026684690566417990",
+        "fleurs_en_us_1003119935936341070",
+        "fleurs_ja_jp_10112379500600537933",
+    ))
+
+    private fun runBenchmarkTask(kind: String, ids: List<String>) {
+        if (_benchmarkBusy.value) return
+        if (AppAudioPreview.isRunning()) {
+            _benchmarkStatus.value = "请先停止变声：基准与实时预览共用 onnx_role 全局状态"
+            return
+        }
+        _benchmarkBusy.value = true
+        viewModelScope.launch {
+            val taskId = UUID.randomUUID().toString()
+            val taskDir = File("/sdcard/RVC_UI_Audit/public_benchmark_v1/baseline_run/inapp_debug", taskId)
+            val startedWall = System.currentTimeMillis()
+            fun state(name: String, error: String? = null, detail: String? = null) {
+                val record = JSONObject().apply {
+                    put("task_id", taskId); put("kind", kind); put("state", name)
+                    put("wall_ms", System.currentTimeMillis()); put("thread", Thread.currentThread().name)
+                    put("result_dir", taskDir.absolutePath); put("error", error ?: JSONObject.NULL)
+                    put("detail", detail ?: JSONObject.NULL)
+                }
+                runCatching {
+                    taskDir.mkdirs()
+                    File(taskDir, "task_state.jsonl").appendText(record.toString() + "\n")
+                    File(core.filesDir, "benchmark_inapp_latest.json").writeText(record.toString() + "\n")
+                    if (name == "START" || name == "RUNNING") {
+                        File(core.filesDir, "benchmark_inapp_active.json").writeText(record.toString() + "\n")
+                    } else if (name == "FINISHED" || name == "FAILED") {
+                        File(core.filesDir, "benchmark_inapp_active.json").delete()
+                    }
+                }
+                _benchmarkStatus.value = "$name\n任务=$taskId\n结果=$taskDir" +
+                    (detail?.let { "\n$it" } ?: "") + (error?.let { "\n$error" } ?: "")
+                debugLog("基准[$kind] $name task=$taskId")
+            }
+            try {
+                state("START")
+                state("RUNNING")
+                val raw = withContext(Dispatchers.IO) {
+                    if (kind == "minimal") {
+                        JSONObject().put("ok", true).put("mode", "lifecycle_only").toString()
+                    } else {
+                        val lease = PreviewSession.acquireDiagLease() ?: error("Python session busy")
+                        try {
+                            lease.py { core.pyBenchmarkRun(JSONArray(ids).toString(), taskId) }
+                                ?: error("Diagnostic lease revoked before benchmark execution")
+                        } finally {
+                            lease.close()
+                        }
+                    }
+                }
+                val parsed = JSONObject(raw)
+                if (!parsed.optBoolean("ok", true) && kind != "minimal") {
+                    error(parsed.optString("error", "benchmark runner returned failure"))
+                }
+                val statuses = parsed.optJSONArray("statuses")
+                val allOk = kind == "minimal" || (statuses != null &&
+                    (0 until statuses.length()).all { statuses.optString(it) == "OK" })
+                if (!allOk) error("样本未全部通过: ${statuses ?: "missing statuses"}")
+                state("FINISHED", detail = "耗时=${System.currentTimeMillis() - startedWall}ms\n$raw")
+            } catch (t: Throwable) {
+                state("FAILED", error = t.stackTraceToString())
+            } finally {
+                _benchmarkBusy.value = false
+            }
+        }
+    }
 
     // ---------------- 调试页(P2.5) ----------------
 

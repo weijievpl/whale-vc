@@ -396,6 +396,25 @@ class RvcCore(applicationContext: Context) {
         }
     }
 
+    /**
+     * Debug-only public benchmark bridge. It loads the current selected model
+     * through the same resolution logic as the live App and delegates actual
+     * inference to packaged Debug Python, which in turn calls production
+     * onnx_role.create/push/flush/reset.
+     */
+    fun pyBenchmarkRun(idsJson: String, taskId: String): String {
+        ensurePy()
+        val dir = onnxModelDir() ?: return """{"ok":false,"error":"未找到 hutao.onnx"}"""
+        return try {
+            Python.getInstance().getModule("benchmark_runner").callAttr(
+                "run", idsJson, dir.absolutePath, nativeLibDir(), filesDir.absolutePath, taskId,
+            ).toString()
+        } catch (t: Throwable) {
+            runCatching { pyOnnx().callAttr("log_traceback", t.toString()) }
+            """{"ok":false,"error":"${t.toString().replace("\"", "'")}"}"""
+        }
+    }
+
     // App 内预览不包含 root、HAL、Magisk、重启或系统分区操作。
 
     /** RNNoise 轻降噪开关（prefs），默认关。 */
