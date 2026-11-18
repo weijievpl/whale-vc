@@ -1,0 +1,102 @@
+{
+  "base": {
+    "info": "onnx_role: mode=HTP(hub+gen)+ORT(f0) + ORT(sgen) + ContentVec(ORT-10240) f0_backend=CPU（220Hz guard CPU=222.5 HTP=0.0 Δ=100.0% frames=64/0 → CPU） feat=contentvec_10240(ORT) ctx_src=0.64s(10240) init=1.73s pitch=0.0 rms_mix=0.25 块数=0 丢帧=0 每块 hub=0 f0=0 gen=0(sgen=0+htp=0) 合计=0ms index_loaded=0 prot_effective=0 ctx_ok=3/3 [fromhar:OK/520ms,hubert:OK/507ms,rmvpe:OK/541ms] audio_err=0",
+    "denoise_requested": true,
+    "denoise_actual": false,
+    "gamma_actual": true,
+    "eq_actual": true,
+    "role_parameters": {
+      "pitch": "0.0",
+      "index_rate": "0.0",
+      "rms_mix": "0.25",
+      "f0_backend": "'cpu'",
+      "gen_htp": "True",
+      "cv_htp": "False",
+      "use_cv": "True",
+      "index_loaded": "False"
+    },
+    "files": {
+      "/sdcard/models/胡桃/config.json": {
+        "size": 102,
+        "sha256": "679b365b8e40205c69ee52aa18231c5172fe5fa35cc001d93c41a970c2a1e179"
+      },
+      "/sdcard/models/胡桃/hutao.onnx": {
+        "size": 110898929,
+        "sha256": "dd2e51b616a75ad6b7233bffad419a38afe22f4bda1479fd0eb229a2c86e17e6"
+      },
+      "/sdcard/models/胡桃/rmvpe.onnx": {
+        "size": 361688443,
+        "sha256": "5370e71ac80af8b4b7c793d27efd51fd8bf962de3a7ede0766dac0befa3660fd"
+      },
+      "/sdcard/models/胡桃/contentvec_10240.onnx": {
+        "size": 378626417,
+        "sha256": "c4dcbc5cae5e178675a570787f884ab5d5bb722f9a3c3d23a59417884a7cce40"
+      },
+      "/data/user/0/com.rvc.app/files/models/hutao_fromhar_fp32_ctx.bin": {
+        "size": 60067840,
+        "sha256": "662344a1eeeb2128602a25ac0be89c1387bd55163a585c0be6820be6c008bb6c"
+      },
+      "/data/user/0/com.rvc.app/files/models/hutao_sgen_cpu.onnx": {
+        "size": 359669,
+        "sha256": "d2183ba55d835772ff751008253afb95ab97851d38a74d66c0ff9a6b8c55e4c5"
+      },
+      "/data/user/0/com.rvc.app/files/models/df3r_T18_emb.onnx": {
+        "status": "MISSING"
+      }
+    }
+  },
+  "experiments": {
+    "gate": {
+      "input": "frozen V1.1 nine zero outputs, original bytes verified",
+      "variable": "SILENCE_RMS original vs 0; no normalization"
+    },
+    "generator": {
+      "input": "captured identical feeds",
+      "variable": "same weights CPU cut graph vs HTP fromhar"
+    },
+    "speaker": {
+      "variable": "sid0 vs sid1 counterfactual only"
+    },
+    "frontend": {
+      "input": {
+        "id": "fleurs_de_de_10014044777125235464",
+        "dataset_name": "google/fleurs",
+        "dataset_version": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+        "split": "test",
+        "language": "de_de",
+        "speaker_id": null,
+        "speaker_id_note": "not provided in official TSV",
+        "gender": "MALE",
+        "original_file_id": "10014044777125235464.wav",
+        "original_sentence_id": "1849",
+        "original_text": "Wenn Sie den Film „Das Vermächtnis der Tempelritter“ gesehen haben, denken Sie vielleicht, dass auf die Rückseite der Unabhängigkeitserklärung eine Schatzkarte gezeichnet wurde.",
+        "official_normalized_text": "wenn sie den film das vermächtnis der tempelritter gesehen haben denken sie vielleicht dass auf die rückseite der unabhängigkeitserklärung eine schatzkarte gezeichnet wurde",
+        "original_duration": 12.42,
+        "original_sample_rate": 16000,
+        "sample_count": 198720,
+        "license": "CC-BY-4.0",
+        "checksum": "13041e21e6a44d30da9595905fbb4367056191a513245b84e64a13449c8d08ea",
+        "path": "audio/de_de/10014044777125235464.wav",
+        "source_url": "https://huggingface.co/datasets/google/fleurs/resolve/70bb2e84b976b7e960aa89f1c648e09c59f894dd/data/de_de/audio/test.tar.gz",
+        "archive_member": "test/10014044777125235464.wav",
+        "metadata_path": "sources/de_de_test.tsv",
+        "metadata_sha256": "82fab72c58a347345675c238f2492bb997105a4ab45d69e2a2b34ed29082fa97",
+        "role": "core",
+        "quality_status": "format/nonfinite/range/nonzero checked; perceptual cleanliness UNKNOWN",
+        "benchmark_partition": "development"
+      },
+      "variables_independent": [
+        "cross-block F0 interp bypass",
+        "RMS bypass"
+      ]
+    },
+    "reference": {
+      "single_variable": false,
+      "reason": "whole features/F0 and multiple removed processors"
+    }
+  },
+  "asr": {
+    "metadata": "asr_results.json",
+    "invalid_files": "*_INVALID_HEADER.json excluded"
+  }
+}

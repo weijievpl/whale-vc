@@ -1,0 +1,170 @@
+[
+  {
+    "original": "device/fleurs_cmn_hans_cn_10026684690566417990/baseline/output.wav",
+    "corrected": "device/fleurs_cmn_hans_cn_10026684690566417990/baseline/output.corrected_float32.wav",
+    "original_sha256": "7ded75a2c841c3face4c3ceb5e67fd5282040bc7a92c5c72551000ce83bd9614",
+    "corrected_sha256": "786e34c8f78ba2ecc14b169e217c7e34b09bad56726bcd16ddf2e49cce302302",
+    "data_payload_unchanged": true
+  },
+  {
+    "original": "device/fleurs_cmn_hans_cn_10026684690566417990/gate_bypass/output.wav",
+    "corrected": "device/fleurs_cmn_hans_cn_10026684690566417990/gate_bypass/output.corrected_float32.wav",
+    "original_sha256": "abc759104ee5004da55b9ff81e74fa832aa22de5ae46a0ba91f660b6515f2e2f",
+    "corrected_sha256": "3d1539c186f40b7f27e88e62f981de477fb49617c4e247c81d0dfe0dae288710",
+    "data_payload_unchanged": true
+  },
+  {
+    "original": "device/fleurs_cmn_hans_cn_10040380210557600780/baseline/output.wav",
+    "corrected": "device/fleurs_cmn_hans_cn_10040380210557600780/baseline/output.corrected_float32.wav",
+    "original_sha256": "507de719c49ac3c3b920871ad1c89f0ee711c22825b1554b3b9b8b487e1cc960",
+    "corrected_sha256": "40e946f894db5d83b83ae020a3c06fb66abddf5efb3d5ddd6adaf16daf9020fa",
+    "data_payload_unchanged": true
+  },
+  {
+    "original": "device/fleurs_cmn_hans_cn_10040380210557600780/gate_bypass/output.wav",
+    "corrected": "device/fleurs_cmn_hans_cn_10040380210557600780/gate_bypass/output.corrected_float32.wav",
+    "original_sha256": "e0b881df71a62073bd9937e5cfec25c83583d96dff107d8d3e25702f578af78f",
+    "corrected_sha256": "ab204f6cb0340649778da603bd97d41ad0b581c34c2adc41c3afe1fde980f75a",
+    "data_payload_unchanged": true
+  },
+  {
+    "original": "device/fleurs_en_us_1003119935936341070/baseline/output.wav",
+    "corrected": "device/fleurs_en_us_1003119935936341070/baseline/output.corrected_float32.wav",
+    "original_sha256": "c1d3958c313530c321bae42be24f3c04516e5c796d71005fdbd0e96a05148e9a",
+    "corrected_sha256": "6a9d04b5aff6b4973376c80134817ec706c3a87d983079f7ab305d87d51033f1",
+    "data_payload_unchanged": true
+  },
+  {
+    "original": "device/fleurs_en_us_1003119935936341070/gate_bypass/output.wav",
+    "corrected": "device/fleurs_en_us_1003119935936341070/gate_bypass/output.corrected_float32.wav",
+    "original_sha256": "648b6ad29c3c15b1ad394f3bd7983b440d1c764c618df4949473bd84e321a659",
+    "corrected_sha256": "b6d33f4233c25c648b4b567aed1eb7a72aa2fdba5ef9262d9458d4ecf1d66a00",
+    "data_payload_unchanged": true
+  },
+  {
+    "original": "device/fleurs_en_us_10233995782544396174/baseline/output.wav",
+    "corrected": "device/fleurs_en_us_10233995782544396174/baseline/output.corrected_float32.wav",
+    "original_sha256": "2cc2d11ad63b3717d5831d2f9827979133320354c7d2744526097610e45bf5ad",
+    "corrected_sha256": "00b68a9f4816e5d3eb80d5f89a66addb121676c22df1f1bc6793233b9802b4f9",
+    "data_payload_unchanged": true
+  },
+  {
+    "original": "device/fleurs_en_us_10233995782544396174/gate_bypass/output.wav",
+    "corrected": "device/fleurs_en_us_10233995782544396174/gate_bypass/output.corrected_float32.wav",
+    "original_sha256": "e705c440063597b01617e872bb34b35e4f111915b1d0b8074342dc19fd16bd42",
+    "corrected_sha256": "b574cfb3c7524c0c1adda7cd191ee87b28a9440d7b35783c4e342f376f9aadf3",
+    "data_payload_unchanged": true
+  },
+  {
+    "original": "device/fleurs_fr_fr_10138021779681596478/baseline/output.wav",
+    "corrected": "device/fleurs_fr_fr_10138021779681596478/baseline/output.corrected_float32.wav",
+    "original_sha256": "507de719c49ac3c3b920871ad1c89f0ee711c22825b1554b3b9b8b487e1cc960",
+    "corrected_sha256": "40e946f894db5d83b83ae020a3c06fb66abddf5efb3d5ddd6adaf16daf9020fa",
+    "data_payload_unchanged": true
+  },
+  {
+    "original": "device/fleurs_fr_fr_10138021779681596478/gate_bypass/output.wav",
+    "corrected": "device/fleurs_fr_fr_10138021779681596478/gate_bypass/output.corrected_float32.wav",
+    "original_sha256": "e1e549e568ddaf5458fc43801083527132cdbb3c9eed1aec4fbc00eb04a858ac",
+    "corrected_sha256": "a725168027fa72cc29488ddc64dd66ee751e046c0903ccddbaa2a67108f3f2e7",
+    "data_payload_unchanged": true
+  },
+  {
+    "original": "device/fleurs_fr_fr_10174413140250646001/baseline/output.wav",
+    "corrected": "device/fleurs_fr_fr_10174413140250646001/baseline/output.corrected_float32.wav",
+    "original_sha256": "4731342ec9ac7e5b7dca24e4499c67d3ce49b7ed0fb9ee3adab5974d555934d1",
+    "corrected_sha256": "edbcd50abbd9d36c4563a9edf2561b9f7c8b966f2b30ca23f8ef41afe44a16c8",
+    "data_payload_unchanged": true
+  },
+  {
+    "original": "device/fleurs_fr_fr_10174413140250646001/gate_bypass/output.wav",
+    "corrected": "device/fleurs_fr_fr_10174413140250646001/gate_bypass/output.corrected_float32.wav",
+    "original_sha256": "04c33589fa99ba555de7dbd465a8a713463ad9422c95a11bdde2ad1fc39a1914",
+    "corrected_sha256": "e8a6c2f05624f9c55e70d0f3f106695208a6ac6b4a2edde3f07a0c2c8cd7f757",
+    "data_payload_unchanged": true
+  },
+  {
+    "original": "device/fleurs_ko_kr_10015989594226850325/baseline/output.wav",
+    "corrected": "device/fleurs_ko_kr_10015989594226850325/baseline/output.corrected_float32.wav",
+    "original_sha256": "7a4cbec4af0611c4935337b60820b29c3cd22f6955d251b066c3387e2ff3a961",
+    "corrected_sha256": "0e8cec7cac080ec281d78e6b48fc28878b23d9c92a6f22414926ef8202f9e85d",
+    "data_payload_unchanged": true
+  },
+  {
+    "original": "device/fleurs_ko_kr_10015989594226850325/gate_bypass/output.wav",
+    "corrected": "device/fleurs_ko_kr_10015989594226850325/gate_bypass/output.corrected_float32.wav",
+    "original_sha256": "6da5e8bee554030346fee2ed1dfb838809cc5d10d2c75d8ea2a17cfd98a8d25b",
+    "corrected_sha256": "e4e90701390498bdeb5c0f97eb20fe5d3385b54daba6874f541a4f49585c3250",
+    "data_payload_unchanged": true
+  },
+  {
+    "original": "device/fleurs_ko_kr_10107840715193359973/baseline/output.wav",
+    "corrected": "device/fleurs_ko_kr_10107840715193359973/baseline/output.corrected_float32.wav",
+    "original_sha256": "83dd300dcc7e5faf594144765424702ee74344be62f1b30c70a66a6b16e51d42",
+    "corrected_sha256": "2c9f03485594a9c0bd739e4f1159b1d2222018317081b3228d8d08cc5900f073",
+    "data_payload_unchanged": true
+  },
+  {
+    "original": "device/fleurs_ko_kr_10107840715193359973/gate_bypass/output.wav",
+    "corrected": "device/fleurs_ko_kr_10107840715193359973/gate_bypass/output.corrected_float32.wav",
+    "original_sha256": "6823e8a793626d5a135bc3dac6df68e1f21cc6d02ca4fc580d915c4305615f2c",
+    "corrected_sha256": "d57c8d910d48a2e1e5ec69c74aea6e768347f5d860038afed20ff7bc99592d29",
+    "data_payload_unchanged": true
+  },
+  {
+    "original": "device/fleurs_ru_ru_10011799110630615565/baseline/output.wav",
+    "corrected": "device/fleurs_ru_ru_10011799110630615565/baseline/output.corrected_float32.wav",
+    "original_sha256": "9545dc54ab45743204379f2f72195c327f07313ecda9e416921bdbe481ee5e6c",
+    "corrected_sha256": "c21d3813f5b1dc056e87a87b76f5e67711f1d99ad91aeefda4d117f6fca28b1c",
+    "data_payload_unchanged": true
+  },
+  {
+    "original": "device/fleurs_ru_ru_10011799110630615565/gate_bypass/output.wav",
+    "corrected": "device/fleurs_ru_ru_10011799110630615565/gate_bypass/output.corrected_float32.wav",
+    "original_sha256": "12f8a3103f3e0f02a8e6761b165111317ceaf469cab4ad07ab83d339f125a96f",
+    "corrected_sha256": "da85fb95ece71e5b7756cd7069693690a7e19b75f7b4588285ee2adad9e088bb",
+    "data_payload_unchanged": true
+  },
+  {
+    "original": "frontend/baseline.wav",
+    "corrected": "frontend/baseline.corrected_float32.wav",
+    "original_sha256": "e5395b91d90539abe9bd4e63c54a77bdc40f4c0dcfdeb59abf0c023c2fb264f8",
+    "corrected_sha256": "5c5dfd277845167051e0d11153bd5d3f2b382e753d4e551345112b87e9cb3e2e",
+    "data_payload_unchanged": true
+  },
+  {
+    "original": "frontend/no_f0_cross_interp.wav",
+    "corrected": "frontend/no_f0_cross_interp.corrected_float32.wav",
+    "original_sha256": "9a97f7a7f91ec5d56e09765aff32e364a94d991d4e3757356fc03d67b0078755",
+    "corrected_sha256": "c115651af34dae3fda0c124eee2cd21c05d1ce6222b658fa7b5e92f3615cd250",
+    "data_payload_unchanged": true
+  },
+  {
+    "original": "frontend/no_rms.wav",
+    "corrected": "frontend/no_rms.corrected_float32.wav",
+    "original_sha256": "3b345a0511dc131a824284fd186df6e39ebe94fa173b318c6659a09cc57ccf7a",
+    "corrected_sha256": "97d9345f45503a3b676eb791268aa932911c27807722fcf6576de3a37e710ab8",
+    "data_payload_unchanged": true
+  },
+  {
+    "original": "generator/app_baseline.wav",
+    "corrected": "generator/app_baseline.corrected_float32.wav",
+    "original_sha256": "e5395b91d90539abe9bd4e63c54a77bdc40f4c0dcfdeb59abf0c023c2fb264f8",
+    "corrected_sha256": "5c5dfd277845167051e0d11153bd5d3f2b382e753d4e551345112b87e9cb3e2e",
+    "data_payload_unchanged": true
+  },
+  {
+    "original": "generator_cpu/app_baseline.wav",
+    "corrected": "generator_cpu/app_baseline.corrected_float32.wav",
+    "original_sha256": "d16364cacc29cf6fbcf9812046a4d97a774ce994bd2d6caeb1adc4ac51447ad3",
+    "corrected_sha256": "d3436a40e971dd13148e3761945720742401f141dd7967adbd5469b1e2ea67fc",
+    "data_payload_unchanged": true
+  },
+  {
+    "original": "stage/baseline.wav",
+    "corrected": "stage/baseline.corrected_float32.wav",
+    "original_sha256": "e5395b91d90539abe9bd4e63c54a77bdc40f4c0dcfdeb59abf0c023c2fb264f8",
+    "corrected_sha256": "5c5dfd277845167051e0d11153bd5d3f2b382e753d4e551345112b87e9cb3e2e",
+    "data_payload_unchanged": true
+  }
+]

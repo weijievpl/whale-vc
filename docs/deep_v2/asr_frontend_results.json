@@ -1,0 +1,80 @@
+[
+  {
+    "file": "00_original.wav",
+    "text": " Wenn Sie den Film das Vermechtnis der Tempelritter gesehen haben, denken Sie vielleicht das auf der Rückseite der Unabhängig-Veizerklärung eine Schatzkarte gezeichnet wurde.",
+    "scores": {
+      "normalized_reference": "wenn sie den film das vermächtnis der tempelritter gesehen haben denken sie vielleicht dass auf die rückseite der unabhängigkeitserklärung eine schatzkarte gezeichnet wurde",
+      "normalized_hypothesis": "wenn sie den film das vermechtnis der tempelritter gesehen haben denken sie vielleicht das auf der rückseite der unabhängig veizerklärung eine schatzkarte gezeichnet wurde",
+      "cer": 0.04666666666666667,
+      "character_edits": 7,
+      "reference_characters": 150,
+      "wer": 0.21739130434782608,
+      "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+    }
+  },
+  {
+    "file": "01_app_HTP.wav",
+    "text": " Wenn Sie den Sinn das nicht nicht sehen können, würde ich mich nicht sehen. Dann können Sie vielleicht das auf der Ritzleiter der Gunaklinien sehen.",
+    "scores": {
+      "normalized_reference": "wenn sie den film das vermächtnis der tempelritter gesehen haben denken sie vielleicht dass auf die rückseite der unabhängigkeitserklärung eine schatzkarte gezeichnet wurde",
+      "normalized_hypothesis": "wenn sie den sinn das nicht nicht sehen können würde ich mich nicht sehen dann können sie vielleicht das auf der ritzleiter der gunaklinien sehen",
+      "cer": 0.6066666666666667,
+      "character_edits": 91,
+      "reference_characters": 150,
+      "wer": 0.8695652173913043,
+      "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+    }
+  },
+  {
+    "file": "02_app_CPU_generator_EXPERIMENT.wav",
+    "text": " Wenn Sie den Sinn das nicht nicht sehen können, würde ich. Dann können Sie vielleicht das auf der Ritzleiter der Gunnarchen nicht sehen.",
+    "scores": {
+      "normalized_reference": "wenn sie den film das vermächtnis der tempelritter gesehen haben denken sie vielleicht dass auf die rückseite der unabhängigkeitserklärung eine schatzkarte gezeichnet wurde",
+      "normalized_hypothesis": "wenn sie den sinn das nicht nicht sehen können würde ich dann können sie vielleicht das auf der ritzleiter der gunnarchen nicht sehen",
+      "cer": 0.56,
+      "character_edits": 84,
+      "reference_characters": 150,
+      "wer": 0.7391304347826086,
+      "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+    }
+  },
+  {
+    "file": "03_no_F0_cross_interp_EXPERIMENT.wav",
+    "text": " Wenn die Dünschen das den Echnis der Kempel, dann können Sie vielleicht das oftmals leid, da tun auch den Echnis.",
+    "scores": {
+      "normalized_reference": "wenn sie den film das vermächtnis der tempelritter gesehen haben denken sie vielleicht dass auf die rückseite der unabhängigkeitserklärung eine schatzkarte gezeichnet wurde",
+      "normalized_hypothesis": "wenn die dünschen das den echnis der kempel dann können sie vielleicht das oftmals leid da tun auch den echnis",
+      "cer": 0.6,
+      "character_edits": 90,
+      "reference_characters": 150,
+      "wer": 0.8260869565217391,
+      "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+    }
+  },
+  {
+    "file": "04_no_RMS_EXPERIMENT.wav",
+    "text": " Wenn Sie den Fiend das Verneignis der Kempel ... Dann können Sie vielleicht das auf der Riseite doch noch hinzfetzen.",
+    "scores": {
+      "normalized_reference": "wenn sie den film das vermächtnis der tempelritter gesehen haben denken sie vielleicht dass auf die rückseite der unabhängigkeitserklärung eine schatzkarte gezeichnet wurde",
+      "normalized_hypothesis": "wenn sie den fiend das verneignis der kempel dann können sie vielleicht das auf der riseite doch noch hinzfetzen",
+      "cer": 0.5333333333333333,
+      "character_edits": 80,
+      "reference_characters": 150,
+      "wer": 0.6086956521739131,
+      "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+    }
+  },
+  {
+    "file": "05_whole_reference_NOT_single_variable.wav",
+    "text": " Wie sie, den finden das vermehnt, ist der Temperritte ihr sehen haben. Denken Sie vielleicht das oft ruhigseite der Unheimlich-Heitsagierung einer Schatzkarte gezeichnet wurde.",
+    "scores": {
+      "normalized_reference": "wenn sie den film das vermächtnis der tempelritter gesehen haben denken sie vielleicht dass auf die rückseite der unabhängigkeitserklärung eine schatzkarte gezeichnet wurde",
+      "normalized_hypothesis": "wie sie den finden das vermehnt ist der temperritte ihr sehen haben denken sie vielleicht das oft ruhigseite der unheimlich heitsagierung einer schatzkarte gezeichnet wurde",
+      "cer": 0.2733333333333333,
+      "character_edits": 41,
+      "reference_characters": 150,
+      "wer": 0.6086956521739131,
+      "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+    }
+  }
+]

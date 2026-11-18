@@ -1,0 +1,476 @@
+[
+  {
+    "unix": 1794959134,
+    "cpu_max_c": 66.8,
+    "battery_c": 37.7,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959165,
+    "cpu_max_c": 76.8,
+    "battery_c": 37.9,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959195,
+    "cpu_max_c": 76.0,
+    "battery_c": 38.1,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959226,
+    "cpu_max_c": 80.7,
+    "battery_c": 38.6,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959256,
+    "cpu_max_c": 86.1,
+    "battery_c": 39.1,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959287,
+    "cpu_max_c": 64.1,
+    "battery_c": 39.7,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959317,
+    "cpu_max_c": 64.1,
+    "battery_c": 39.5,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959347,
+    "cpu_max_c": 64.1,
+    "battery_c": 39.3,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959377,
+    "cpu_max_c": 64.1,
+    "battery_c": 39.0,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959408,
+    "cpu_max_c": 64.1,
+    "battery_c": 38.8,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959438,
+    "cpu_max_c": 64.1,
+    "battery_c": 38.7,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959468,
+    "cpu_max_c": 64.1,
+    "battery_c": 38.8,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959499,
+    "cpu_max_c": 64.1,
+    "battery_c": 38.9,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959529,
+    "cpu_max_c": 64.1,
+    "battery_c": 38.8,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959559,
+    "cpu_max_c": 64.1,
+    "battery_c": 38.9,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959589,
+    "cpu_max_c": 64.1,
+    "battery_c": 38.9,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959619,
+    "cpu_max_c": 64.1,
+    "battery_c": 39.0,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959650,
+    "cpu_max_c": 64.1,
+    "battery_c": 38.9,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959680,
+    "cpu_max_c": 64.1,
+    "battery_c": 38.9,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959710,
+    "cpu_max_c": 64.1,
+    "battery_c": 38.9,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959740,
+    "cpu_max_c": 79.1,
+    "battery_c": 39.0,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959770,
+    "cpu_max_c": 78.0,
+    "battery_c": 39.1,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959801,
+    "cpu_max_c": 64.1,
+    "battery_c": 39.4,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959831,
+    "cpu_max_c": 64.1,
+    "battery_c": 39.3,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959861,
+    "cpu_max_c": 64.1,
+    "battery_c": 39.0,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959891,
+    "cpu_max_c": 64.1,
+    "battery_c": 38.9,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959922,
+    "cpu_max_c": 64.1,
+    "battery_c": 38.8,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959952,
+    "cpu_max_c": 64.1,
+    "battery_c": 38.6,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794959982,
+    "cpu_max_c": 65.6,
+    "battery_c": 38.6,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960012,
+    "cpu_max_c": 64.1,
+    "battery_c": 38.7,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960042,
+    "cpu_max_c": 64.1,
+    "battery_c": 38.7,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960073,
+    "cpu_max_c": 64.1,
+    "battery_c": 38.7,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960103,
+    "cpu_max_c": 71.8,
+    "battery_c": 38.7,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960133,
+    "cpu_max_c": 64.1,
+    "battery_c": 38.7,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960164,
+    "cpu_max_c": 64.1,
+    "battery_c": 38.7,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960194,
+    "cpu_max_c": 64.1,
+    "battery_c": 37.8,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960224,
+    "cpu_max_c": 64.1,
+    "battery_c": 37.5,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960255,
+    "cpu_max_c": 64.1,
+    "battery_c": 37.5,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960285,
+    "cpu_max_c": 64.1,
+    "battery_c": 36.9,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960316,
+    "cpu_max_c": 64.1,
+    "battery_c": 36.9,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960346,
+    "cpu_max_c": 64.1,
+    "battery_c": 36.9,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960376,
+    "cpu_max_c": 73.3,
+    "battery_c": 36.9,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960406,
+    "cpu_max_c": 64.1,
+    "battery_c": 36.9,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960437,
+    "cpu_max_c": 64.1,
+    "battery_c": 36.7,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960467,
+    "cpu_max_c": 64.1,
+    "battery_c": 36.7,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960497,
+    "cpu_max_c": 64.1,
+    "battery_c": 36.7,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960528,
+    "cpu_max_c": 64.1,
+    "battery_c": 36.7,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960558,
+    "cpu_max_c": 64.1,
+    "battery_c": 36.7,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960588,
+    "cpu_max_c": 75.7,
+    "battery_c": 35.9,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960618,
+    "cpu_max_c": 64.1,
+    "battery_c": 35.9,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960649,
+    "cpu_max_c": 64.1,
+    "battery_c": 35.6,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960679,
+    "cpu_max_c": 96.1,
+    "battery_c": 35.6,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960709,
+    "cpu_max_c": 64.1,
+    "battery_c": 35.6,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960739,
+    "cpu_max_c": 64.1,
+    "battery_c": 35.6,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960769,
+    "cpu_max_c": 64.1,
+    "battery_c": 35.6,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960799,
+    "cpu_max_c": 64.1,
+    "battery_c": 35.6,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960830,
+    "cpu_max_c": 64.1,
+    "battery_c": 34.9,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960860,
+    "cpu_max_c": 79.5,
+    "battery_c": 34.6,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960890,
+    "cpu_max_c": 74.9,
+    "battery_c": 35.0,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960920,
+    "cpu_max_c": 83.0,
+    "battery_c": 35.0,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960950,
+    "cpu_max_c": 64.1,
+    "battery_c": 35.0,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794960980,
+    "cpu_max_c": 64.1,
+    "battery_c": 35.7,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794961011,
+    "cpu_max_c": 64.1,
+    "battery_c": 35.7,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794961041,
+    "cpu_max_c": 64.1,
+    "battery_c": 35.7,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794961071,
+    "cpu_max_c": 64.1,
+    "battery_c": 34.9,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794961101,
+    "cpu_max_c": 64.1,
+    "battery_c": 34.9,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794961131,
+    "cpu_max_c": 64.1,
+    "battery_c": 34.9,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794961161,
+    "cpu_max_c": 64.1,
+    "battery_c": 34.9,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794961192,
+    "cpu_max_c": 64.1,
+    "battery_c": 34.9,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794961222,
+    "cpu_max_c": 71.8,
+    "battery_c": 34.0,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794961252,
+    "cpu_max_c": 64.1,
+    "battery_c": 34.0,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794961282,
+    "cpu_max_c": 64.1,
+    "battery_c": 34.0,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794961312,
+    "cpu_max_c": 64.1,
+    "battery_c": 34.0,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794961342,
+    "cpu_max_c": 64.1,
+    "battery_c": 33.9,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794961373,
+    "cpu_max_c": 64.1,
+    "battery_c": 33.9,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794961403,
+    "cpu_max_c": 64.1,
+    "battery_c": 33.9,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794961433,
+    "cpu_max_c": 64.1,
+    "battery_c": 33.9,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794961463,
+    "cpu_max_c": 64.1,
+    "battery_c": 33.3,
+    "thermal_status": 0
+  },
+  {
+    "unix": 1794961493,
+    "cpu_max_c": 64.1,
+    "battery_c": 33.3,
+    "thermal_status": 0
+  }
+]

@@ -1,0 +1,168 @@
+{
+  "model": "openai/whisper-tiny",
+  "inference": "CPU float32, threads4, greedy num_beams1, no sampling, transcribe, explicit language, max_new_tokens440; <=30s",
+  "versions": {
+    "transformers": "5.22.1",
+    "torch": "2.15.0+cpu",
+    "numpy": "2.5.4"
+  },
+  "model_files_sha256": {
+    "config.json": "ffdccec4f3211f4c63310f2b7098f309fe70f3952cedc5e4d11e43f5b2379b98",
+    "special_tokens_map.json": "e67ae3a0aaa99abcd9f187138e12db1f65c16a14761c50ef10eef2c174a7a691",
+    "preprocessor_config.json": "9b5cd03a36fbb8a627c64d98a5b5b126ead95a77720723944487311f0110b666",
+    "normalizer.json": "bf1c507dc8724ca9cf9903640dacfb69dae2f00edee4f21ceba106a7392f26dd",
+    "added_tokens.json": "9715fd2243b6f06a5858b5e32950d2853f73dd5bc201aafcf76f5082a2d8acd1",
+    "merges.txt": "2df2990a395e35e8dfbc7511e08c12d56018d8d04691e0133e5d63b21e154dc6",
+    "generation_config.json": "a5d5325911f16e74001a72fa13d6e208eee51548f994646de1f4b4cc8b35b512",
+    "tokenizer_config.json": "2a4c4281cf9f51ac6ccc406fdc711a087afe6530f671fa7b80953edc498275ce",
+    "tokenizer.json": "27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566",
+    "vocab.json": "8f680bba319e01a653d2e8a5dbc17a9157179e0576e6ce74ce0c06356c6e24f9",
+    "model.safetensors": "7ebd0e69e78190ffe1438491fa05cc1f5c1aa3a4c4db3bc1723adbb551ea2395"
+  },
+  "results": [
+    {
+      "id": "fleurs_cmn_hans_cn_10026684690566417990",
+      "language": "cmn_hans_cn",
+      "output": {
+        "text": "这并不是告贫这席一个偏赵的结束也是新偏赵的开始",
+        "scores": {
+          "normalized_reference": "这并不是告别 这是一个篇章的结束 也是新篇章的开始",
+          "normalized_hypothesis": "这并不是告贫这席一个偏赵的结束也是新偏赵的开始",
+          "cer": 0.2608695652173913,
+          "character_edits": 6,
+          "reference_characters": 23,
+          "wer": null,
+          "wer_note": "UNKNOWN: no pinned word tokenizer"
+        }
+      }
+    },
+    {
+      "id": "fleurs_cmn_hans_cn_10040380210557600780",
+      "language": "cmn_hans_cn",
+      "output": {
+        "text": "改叫我本元素一金属英和金本元素当然也是金属",
+        "scores": {
+          "normalized_reference": "钙 钾等元素属于金属 银和金等元素当然也是金属",
+          "normalized_hypothesis": "改叫我本元素一金属英和金本元素当然也是金属",
+          "cer": 0.38095238095238093,
+          "character_edits": 8,
+          "reference_characters": 21,
+          "wer": null,
+          "wer_note": "UNKNOWN: no pinned word tokenizer"
+        }
+      }
+    },
+    {
+      "id": "fleurs_en_us_1003119935936341070",
+      "language": "en_us",
+      "output": {
+        "text": " However, due to the slow communication, the styles in the west could lag behind by 25 to 30 years.",
+        "scores": {
+          "normalized_reference": "however due to the slow communication channels styles in the west could lag behind by 25 to 30 year",
+          "normalized_hypothesis": "however due to the slow communication the styles in the west could lag behind by 25 to 30 years",
+          "cer": 0.08641975308641975,
+          "character_edits": 7,
+          "reference_characters": 81,
+          "wer": 0.10526315789473684,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      }
+    },
+    {
+      "id": "fleurs_en_us_10233995782544396174",
+      "language": "en_us",
+      "output": {
+        "text": " Maybe we'll be gonna bother Mr. Heshan if he is a hale, thank you.",
+        "scores": {
+          "normalized_reference": "many people don't think about them as dinosaurs because they have feathers and can fly",
+          "normalized_hypothesis": "maybe we'll be gonna bother mr heshan if he is a hale thank you",
+          "cer": 0.676056338028169,
+          "character_edits": 48,
+          "reference_characters": 71,
+          "wer": 1.0,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      }
+    },
+    {
+      "id": "fleurs_fr_fr_10138021779681596478",
+      "language": "fr_fr",
+      "output": {
+        "text": " Que la joutée comme une dove ne peut se prendre en valeur de mon aide à signaler les amigations qui dépassent l'Ouestaine de dignement, puis à responsabilité.",
+        "scores": {
+          "normalized_reference": "il a ajouté qu on ne devrait cependant pas leur demander d'assumer des obligations qui dépassent leur stade de développement leur responsabilité et leurs capacités",
+          "normalized_hypothesis": "que la joutée comme une dove ne peut se prendre en valeur de mon aide à signaler les amigations qui dépassent l'ouestaine de dignement puis à responsabilité",
+          "cer": 0.5144927536231884,
+          "character_edits": 71,
+          "reference_characters": 138,
+          "wer": 1.04,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      }
+    },
+    {
+      "id": "fleurs_fr_fr_10174413140250646001",
+      "language": "fr_fr",
+      "output": {
+        "text": " Je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que",
+        "scores": {
+          "normalized_reference": "giancarlo fisichella a perdu le contrôle de sa voiture et a terminé la course peu après le démarrage",
+          "normalized_hypothesis": "je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que je vous ai dit que",
+          "cer": 14.27710843373494,
+          "character_edits": 1185,
+          "reference_characters": 83,
+          "wer": 24.444444444444443,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      }
+    },
+    {
+      "id": "fleurs_ko_kr_10015989594226850325",
+      "language": "ko_kr",
+      "output": {
+        "text": " 다리미 수직 강격을 15mAh 공사는 2020년 8월에 마무리되었으며, 해당 다리에 통해 근지는 2020년 3월까지 있다.",
+        "scores": {
+          "normalized_reference": "다리 밑 수직 간격은 15미터이며 공사는 2011년 8월에 마무리되었으며 해당 다리의 통행금지는 2017년 3월까지이다",
+          "normalized_hypothesis": "다리미 수직 강격을 15mah 공사는 2020년 8월에 마무리되었으며 해당 다리에 통해 근지는 2020년 3월까지 있다",
+          "cer": 0.2830188679245283,
+          "character_edits": 15,
+          "reference_characters": 53,
+          "wer": 0.7857142857142857,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      }
+    },
+    {
+      "id": "fleurs_ko_kr_10107840715193359973",
+      "language": "ko_kr",
+      "output": {
+        "text": " 겨울에 복할 지해질 거네기와는 빈판을 통과하면서, 그의 끊찍한 소미 발생하게 때문에 대수대에 위치해 확인한 것이죠.",
+        "scores": {
+          "normalized_reference": "겨울에 북발트해를 건널 경우에는 빙판을 통과하면서 꽤 끔찍한 소음이 발생하기 때문에 객실의 위치를 확인하는 것이 좋다",
+          "normalized_hypothesis": "겨울에 복할 지해질 거네기와는 빈판을 통과하면서 그의 끊찍한 소미 발생하게 때문에 대수대에 위치해 확인한 것이죠",
+          "cer": 0.5,
+          "character_edits": 25,
+          "reference_characters": 50,
+          "wer": 0.8125,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      }
+    },
+    {
+      "id": "fleurs_ru_ru_10011799110630615565",
+      "language": "ru_ru",
+      "output": {
+        "text": " Бразлижь, что их местахарима будет с самого и на большейте визионная экрана, с помощью которых люди могли на блюбезе с ремонии.",
+        "scores": {
+          "normalized_reference": "в различных местах рима были установлены большие телевизионные экраны с помощью которых люди могли наблюдать за церемонией",
+          "normalized_hypothesis": "бразлижь что их местахарима будет с самого и на большейте визионная экрана с помощью которых люди могли на блюбезе с ремонии",
+          "cer": 0.3113207547169811,
+          "character_edits": 33,
+          "reference_characters": 106,
+          "wer": 0.9411764705882353,
+          "wer_note": "whitespace words; Korean eojeol; normalization-v1"
+        }
+      }
+    }
+  ]
+}
