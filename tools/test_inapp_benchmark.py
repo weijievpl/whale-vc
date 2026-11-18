@@ -54,6 +54,25 @@ class InAppBenchmarkContractTest(unittest.TestCase):
         ):
             self.assertIn(token, runner)
 
+    def test_seed_samples_are_not_known_gate_rejected_low_level_clips(self):
+        """Stage-B/C smoke samples must prove inference before gate research.
+
+        The old seed set included a Chinese clip whose every 640 ms window is
+        below the unchanged production SILENCE_RMS=0.03 gate. That is a valid
+        benchmark failure, but it cannot satisfy the prerequisite that the
+        launcher demonstrably reaches all three models. Keep the low-level
+        clips frozen for later gate metrics; use fixed development clips with
+        known pre-gate RMS above the production threshold for the smoke gate.
+        """
+        runner = RUNNER.read_text(encoding="utf-8")
+        self.assertIn('SINGLE_ID = "fleurs_cmn_hans_cn_10112798408996336578"', runner)
+        for sample_id in (
+            "fleurs_cmn_hans_cn_10112798408996336578",
+            "fleurs_en_us_10235738076911595987",
+            "fleurs_ja_jp_10112379500600537933",
+        ):
+            self.assertIn(sample_id, runner)
+
 
 if __name__ == "__main__":
     unittest.main()

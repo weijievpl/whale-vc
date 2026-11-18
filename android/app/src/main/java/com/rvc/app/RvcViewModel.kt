@@ -718,10 +718,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun runBenchmarkMinimal() = runBenchmarkTask("minimal", emptyList())
-    fun runBenchmarkSingle() = runBenchmarkTask("single", listOf("fleurs_cmn_hans_cn_10026684690566417990"))
+    fun runBenchmarkSingle() = runBenchmarkTask("single", listOf("fleurs_cmn_hans_cn_10112798408996336578"))
     fun runBenchmarkThree() = runBenchmarkTask("three", listOf(
-        "fleurs_cmn_hans_cn_10026684690566417990",
-        "fleurs_en_us_1003119935936341070",
+        "fleurs_cmn_hans_cn_10112798408996336578",
+        "fleurs_en_us_10235738076911595987",
         "fleurs_ja_jp_10112379500600537933",
     ))
 

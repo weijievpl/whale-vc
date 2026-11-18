@@ -17,10 +17,10 @@ import numpy as np
 BASE = "/sdcard/RVC_UI_Audit/public_benchmark_v1"
 MANIFEST = os.path.join(BASE, "dataset_manifest.jsonl")
 OUT_ROOT = os.path.join(BASE, "baseline_run", "inapp_debug")
-SINGLE_ID = "fleurs_cmn_hans_cn_10026684690566417990"
+SINGLE_ID = "fleurs_cmn_hans_cn_10112798408996336578"
 THREE_IDS = (
     SINGLE_ID,
-    "fleurs_en_us_1003119935936341070",
+    "fleurs_en_us_10235738076911595987",
     "fleurs_ja_jp_10112379500600537933",
 )
 
