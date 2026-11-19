@@ -114,6 +114,60 @@ NFEAT = int(BLOCK_SEC * 100)          # 特征帧数 = 块长@100fps
 SILENCE_RMS = float(_os.environ.get("RVC_SILENCE_RMS", "0.030"))
 # 说完后继续走模型的块数（迟滞），避免句尾被切成硬静音 → "吞字"
 SPEAK_HOLD_BLOCKS = int(_os.environ.get("RVC_SPEAK_HOLD", "2"))
+
+
+class RelativeNoiseGate:
+    """Debug-only experimental block gate, deliberately evaluated before AGC.
+
+    The noise floor is a rolling minimum over about two seconds (four 540 ms
+    hops). Measuring before AGC is intentional: AGC raises both ambient noise
+    and quiet speech toward its target, so post-AGC RMS cannot distinguish
+    them reliably. The gate opens at max(3*N, 0.002), then stays open for one
+    540 ms hop after falling below 1.5*N (which satisfies the requested
+    >=400 ms release hold at the current scheduler granularity).
+    """
+    def __init__(self, history_hops=4):
+        self.history_hops = max(1, int(history_hops))
+        self._noise = []
+        self.open = False
+        self._release_hops = 0
+        self.threshold = 0.002
+        self.noise_floor = 0.0
+
+    def decide(self, rms):
+        rms = max(0.0, float(rms))
+        # Only blocks regarded as closed update the noise estimate. This avoids
+        # a spoken phrase inflating N and immediately closing the gate.
+        if not self.open:
+            self._noise.append(rms)
+            if len(self._noise) > self.history_hops:
+                self._noise.pop(0)
+            self.noise_floor = min(self._noise) if self._noise else 0.0
+        self.threshold = max(3.0 * self.noise_floor, 0.002)
+        if not self.open:
+            if rms > self.threshold:
+                self.open = True
+                self._release_hops = 0
+                return True
+            return False
+        if rms < 1.5 * self.noise_floor:
+            # HOP_IN/SRC_SR is 540ms. One retained hop is the smallest
+            # scheduler-aligned duration that meets the requested 400ms.
+            if self._release_hops < 1:
+                self._release_hops += 1
+                return True
+            self.open = False
+            self._release_hops = 0
+            self._noise.append(rms)
+            if len(self._noise) > self.history_hops:
+                self._noise.pop(0)
+            self.noise_floor = min(self._noise)
+            self.threshold = max(3.0 * self.noise_floor, 0.002)
+            return False
+        self._release_hops = 0
+        return True
+
+
 # 逐帧有声性门限：低于 VOICE_LO 视为静音帧（RVC 官方 0.01 同口径）
 VOICE_LO = float(_os.environ.get("RVC_VOICE_LO", "0.010"))
 VOICE_HI = float(_os.environ.get("RVC_VOICE_HI", "0.038"))
@@ -942,7 +996,8 @@ class OnnxRole:
 
     def __init__(self, model_dir, native_lib_dir, use_qnn=True,
                  threads=4, pitch=0.0, rms_mix=0.75, verbose=False,
-                 files_dir=None, soc=None, index_rate=0.2):
+                 files_dir=None, soc=None, index_rate=0.2,
+                 experimental_relative_gate=False):
         self.model_dir = model_dir
         self.pitch = float(pitch)
         self.rms_mix = float(rms_mix)
@@ -957,6 +1012,16 @@ class OnnxRole:
         # 原因：P9 官方索引是 17.3 万帧全覆盖，我们抽样 4 万帧（23% 密度），
         # 强混合会把特征拉向过稀的邻居，反而掉保真度。等换满血索引后再上调。
         self.index_rate = float(index_rate)
+        # v243 / Round13 experiment: explicitly opt-in only. Release/default
+        # sessions preserve the existing absolute SILENCE_RMS behavior.
+        self.experimental_relative_gate = bool(experimental_relative_gate)
+        self._relative_gate = RelativeNoiseGate() if self.experimental_relative_gate else None
+        self.gate_mode = 'adaptive' if self.experimental_relative_gate else 'current'
+        self.gate_open_blocks = 0
+        self.gate_closed_blocks = 0
+        self.gate_last_rms = 0.0
+        self.gate_last_noise = 0.0
+        self.gate_last_threshold = SILENCE_RMS
         # 【v223.3 / P1】参数真实生效状态。两个都是"UI 有、后端无"的历史遗留：
         #   · protect：ONNX 角色路径里 grep 计数 0，滑块纯粹安慰剂；
         #   · index：缺 periphery/ 分片时 mix() 静默 no-op。
@@ -1689,18 +1754,38 @@ class OnnxRole:
         #   旧值 0.010(-40dBFS) 是按合成正弦标的，真实手机底噪轻松越过 → 一直"咿呀"
         _diag_window(self, start16, real, False, kind='window')
         _rms_now = float(np.sqrt(np.mean(blk ** 2)))
-        _was_speaking = bool(getattr(self, '_speaking', False))
-        if _rms_now < SILENCE_RMS:
-            _hold = int(getattr(self, '_hold', 0))
-            if not _was_speaking or _hold <= 0:
-                self._speaking = False
-                self._hold = 0
+        # Round13 A3. The adaptive gate deliberately remains pre-AGC: AGC
+        # targets speech at ~0.12 and would erase the physical noise/speech
+        # contrast which this estimate needs. Default remains the production
+        # absolute threshold; adaptive is a separately persisted Debug choice.
+        if self._relative_gate is not None:
+            _gate_open = bool(self._relative_gate.decide(_rms_now))
+            self.gate_last_rms = _rms_now
+            self.gate_last_noise = float(self._relative_gate.noise_floor)
+            self.gate_last_threshold = float(self._relative_gate.threshold)
+            if not _gate_open:
+                self.gate_closed_blocks += 1
                 _diag_window(self, start16, real, True, kind='gate')
                 return np.zeros(out_len, np.float32)
-            self._hold = _hold - 1
+            self.gate_open_blocks += 1
         else:
-            self._speaking = True
-            self._hold = SPEAK_HOLD_BLOCKS
+            _was_speaking = bool(getattr(self, '_speaking', False))
+            if _rms_now < SILENCE_RMS:
+                _hold = int(getattr(self, '_hold', 0))
+                if not _was_speaking or _hold <= 0:
+                    self._speaking = False
+                    self._hold = 0
+                    self.gate_closed_blocks += 1
+                    _diag_window(self, start16, real, True, kind='gate')
+                    return np.zeros(out_len, np.float32)
+                self._hold = _hold - 1
+            else:
+                self._speaking = True
+                self._hold = SPEAK_HOLD_BLOCKS
+            self.gate_open_blocks += 1
+            self.gate_last_rms = _rms_now
+            self.gate_last_noise = 0.0
+            self.gate_last_threshold = SILENCE_RMS
 
         # ---- 【v16.1】输入归一化：逐块 peak→0.9 是错的 ----
         # 旧做法每一块都拉到 0.9：
@@ -2286,7 +2371,8 @@ XF_OUT = int(round(XF_IN / SRC_SR * OUT_SR))   # 4000
 
 def create(model_dir, native_lib_dir, use_qnn=True, threads=4,
            pitch=0.0, rms_mix=0.75, files_dir=None, soc=None, gamma=True,
-           denoise=True, eq=True, index_rate=0.2):
+           denoise=True, eq=True, index_rate=0.2,
+           experimental_relative_gate=False, experimental_index_dir=None):
     global _ROLE, _ACC, _ACC_BASE, _POS, _OUT, _WS, _OUT_BASE, _EMIT, _END, _DROPPED, _GAMMA, _DEN, _EQ
     # 【P1-B1】新建之前必须先收拾旧的：
     #   原实现直接 `_ROLE = OnnxRole(...)`，旧对象的 Env/Session/Allocator
@@ -2298,7 +2384,12 @@ def create(model_dir, native_lib_dir, use_qnn=True, threads=4,
     _DEN = None
     _ROLE = OnnxRole(model_dir, native_lib_dir, use_qnn, threads, pitch, rms_mix,
                      verbose=True, files_dir=files_dir, soc=soc,
-                     index_rate=index_rate)
+                     index_rate=index_rate,
+                     experimental_relative_gate=experimental_relative_gate)
+    if experimental_index_dir:
+        # Debug-only alternate base. It must be an isolated directory holding
+        # `periphery/`; never copy its shards into the production model dir.
+        _ROLE.p_index = str(experimental_index_dir)
     _rs.reset_stream()          # 重置 48k->16k 流式滤波器状态
     # 【v229】轮转诊断文件：每个会话独立一份，绝不跨会话混合。
     # 上一轮就是因为 block_diag.jsonl 累积了 3 次运行，
@@ -3974,15 +4065,23 @@ def info():
         ("（最近: %s）" % _AUDIO_ERROR_LAST) if _AUDIO_ERROR_LAST else "",
     ))
     _f0be = getattr(_ROLE, 'f0_backend', 'cpu').upper()
+    _gate = ("gate=%s open=%d closed=%d rms=%.4f N=%.4f th=%.4f" % (
+        getattr(_ROLE, 'gate_mode', 'current'),
+        int(getattr(_ROLE, 'gate_open_blocks', 0)),
+        int(getattr(_ROLE, 'gate_closed_blocks', 0)),
+        float(getattr(_ROLE, 'gate_last_rms', 0.0)),
+        float(getattr(_ROLE, 'gate_last_noise', 0.0)),
+        float(getattr(_ROLE, 'gate_last_threshold', SILENCE_RMS)),
+    ))
     _f0why = (_F0_GUARD_REASON if _f0be == 'CPU' and getattr(_ROLE, 'use_htp', False)
               else 'CPU fallback')
     return ("onnx_role: mode=%s f0_backend=%s（%s） feat=%s ctx_src=%s init=%.2fs pitch=%.1f rms_mix=%.2f "
             "块数=%d 丢帧=%d "
             "每块 hub=%.0f f0=%.0f gen=%.0f(sgen=%.0f+htp=%.0f) 合计=%.0fms "
-            "index_loaded=%s prot_effective=%s ctx_ok=%d/%d [%s] %s") % (
+            "index_loaded=%s prot_effective=%s %s ctx_ok=%d/%d [%s] %s") % (
         _ROLE.mode, _f0be, _f0why, getattr(_ROLE, 'feat_name', '?'), _ctx_src, _ROLE.init_s, _ROLE.pitch,
         _ROLE.rms_mix, _ROLE.n_blk, _DROPPED,
         _ROLE.t_hub * 1000 / n, _ROLE.t_f0 * 1000 / n, _ROLE.t_gen * 1000 / n,
         _tsg, _tfh,
         (_ROLE.t_hub + _ROLE.t_f0 + _ROLE.t_gen) * 1000 / n,
-        _idx, _prot, _okn, len(_cs), _ctx_brief, _aerr)
+        _idx, _prot, _gate, _okn, len(_cs), _ctx_brief, _aerr)

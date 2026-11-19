@@ -31,9 +31,61 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     init {
         // 不依赖 UI 先打开：正式启动 AppAudioPreview 前就把持久化的安全默认值同步。
         AppAudioPreview.onnxF0Backend = core.prefs.getString("f0_backend", "cpu") ?: "cpu"
+        AppAudioPreview.onnxExperimentalRelativeGate = BuildConfig.DEBUG && core.prefs.getBoolean("exp_r13_adaptive_gate", false)
+        AppAudioPreview.onnxExperimentalIndex = BuildConfig.DEBUG && core.prefs.getBoolean("exp_r13_index", false)
     }
 
     // ---------------- 1:1 UI 外观状态 ----------------
+    // Round13 Debug-only experimental controls. They are persisted only so an
+    // explicit user opt-in survives activity recreation; production defaults remain false.
+    private val _experimentalAdaptiveGate = MutableStateFlow(
+        BuildConfig.DEBUG && core.prefs.getBoolean("exp_r13_adaptive_gate", false)
+    )
+    val experimentalAdaptiveGate: StateFlow<Boolean> = _experimentalAdaptiveGate.asStateFlow()
+    private val _experimentalIndex = MutableStateFlow(
+        BuildConfig.DEBUG && core.prefs.getBoolean("exp_r13_index", false)
+    )
+    val experimentalIndex: StateFlow<Boolean> = _experimentalIndex.asStateFlow()
+
+    fun setExperimentalAdaptiveGate(on: Boolean) {
+        if (!BuildConfig.DEBUG) return
+        if (AppAudioPreview.isRunning()) { _notice.value = "请先停止变声，再切换门限实验"; return }
+        _experimentalAdaptiveGate.value = on
+        AppAudioPreview.onnxExperimentalRelativeGate = on
+        core.prefs.edit().putBoolean("exp_r13_adaptive_gate", on).apply()
+        _notice.value = if (on) "实验门限：自适应（下次启动生效）" else "门限：当前正式阈值（下次启动生效）"
+    }
+
+    fun setExperimentalIndex(on: Boolean) {
+        if (!BuildConfig.DEBUG) return
+        if (AppAudioPreview.isRunning()) { _notice.value = "请先停止变声，再切换索引实验"; return }
+        viewModelScope.launch(Dispatchers.IO) {
+            val dst = File(core.filesDir, "rvc_experiments/index_round13/periphery")
+            val src = File("/sdcard/RVC_UI_Audit/idx_ab/shards/periphery")
+            val ok = if (!on) true else stageExperimentalIndex(src, dst)
+            withContext(Dispatchers.Main) {
+                if (!ok) { _notice.value = "索引实验未开启：缺少或无法复制独立分片"; return@withContext }
+                _experimentalIndex.value = on
+                AppAudioPreview.onnxExperimentalIndex = on
+                core.prefs.edit().putBoolean("exp_r13_index", on).apply()
+                _notice.value = if (on) "索引：开（实验，下次启动生效）" else "索引：关（下次启动生效）"
+            }
+        }
+    }
+
+    private fun stageExperimentalIndex(src: File, dst: File): Boolean {
+        val required = listOf("nq_idx.bin", "nq_cent768.bin", "nq_members.bin", "nq_offsets.bin", "nq_cent2.bin", "nq_idx2.bin")
+        if (!required.all { File(src, it).isFile }) return false
+        dst.mkdirs()
+        return try {
+            for (name in required) {
+                val from = File(src, name); val to = File(dst, name)
+                if (!to.isFile || to.length() != from.length()) from.inputStream().use { input -> to.outputStream().use { input.copyTo(it) } }
+            }
+            required.all { File(dst, it).isFile && File(dst, it).length() == File(src, it).length() }
+        } catch (_: Throwable) { false }
+    }
+
     // 不能只在 Settings Composable 里 remember + 写 prefs：那样其它页面不会
     // 立即重组。统一由 ViewModel 的 StateFlow 作为单一真相，prefs 只负责持久化。
     private val _glassSkin = MutableStateFlow(

@@ -82,6 +82,8 @@ fun GlassSettingsScreen(
     // 【v236 / A5】音频边界错误计数。null=引擎没跑，0=跑过且干净，>0=有坏块。
     val audioErr by vm.audioErrCount.collectAsStateWithLifecycle()
     val audioErrLast by vm.audioErrLast.collectAsStateWithLifecycle()
+    val experimentalAdaptiveGate by vm.experimentalAdaptiveGate.collectAsStateWithLifecycle()
+    val experimentalIndex by vm.experimentalIndex.collectAsStateWithLifecycle()
     var taps by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
 
     Column(
@@ -226,6 +228,28 @@ fun GlassSettingsScreen(
                 "CPU（默认安全） / HTP（对拍通过后可用）",
                 onClick = { vm.setF0Backend("htp") },
             )
+            if (BuildConfig.DEBUG) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("门限：自适应（实验）", fontSize = 14.sp, color = GlassPalette.Ink)
+                        Text("默认当前阈值；开=相对底噪门限，仅下次启动生效", fontSize = 11.sp, color = GlassPalette.Ink3)
+                    }
+                    GlassSwitch(experimentalAdaptiveGate) { vm.setExperimentalAdaptiveGate(it) }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("索引：开（实验）", fontSize = 14.sp, color = GlassPalette.Ink)
+                        Text("独立 4 万帧分片；默认关闭，复制失败不会启动", fontSize = 11.sp, color = GlassPalette.Ink3)
+                    }
+                    GlassSwitch(experimentalIndex) { vm.setExperimentalIndex(it) }
+                }
+            }
             // 【v236 / A5】音频边界错误 —— **只在真的出错时出现**。
             //
             // 为什么不常驻：用户明确说过"诊断行很影响观感"，而这一项 99.9%
