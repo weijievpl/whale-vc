@@ -61,7 +61,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         if (AppAudioPreview.isRunning()) { _notice.value = "请先停止变声，再切换索引实验"; return }
         viewModelScope.launch(Dispatchers.IO) {
             val dst = File(core.filesDir, "rvc_experiments/index_round13/periphery")
-            val src = File("/sdcard/RVC_UI_Audit/idx_ab/shards/periphery")
+            val src = File("/sdcard/RVC_UI_Audit/round13/index_verified/periphery")
             val ok = if (!on) true else stageExperimentalIndex(src, dst)
             withContext(Dispatchers.Main) {
                 if (!ok) { _notice.value = "索引实验未开启：缺少或无法复制独立分片"; return@withContext }
