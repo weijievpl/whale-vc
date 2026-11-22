@@ -15,19 +15,27 @@ sp=sherpa_onnx.SpeakerEmbeddingExtractor(sherpa_onnx.SpeakerEmbeddingExtractorCo
 def e3(x):st=sp.create_stream();st.accept_waveform(SR,x);st.input_finished();return np.asarray(sp.compute(st),np.float32)
 def ew(x):
  with torch.no_grad():return wm(torch.from_numpy(x)[None]).embeddings[0].numpy()
-def find_app(sid):
- hits=list(pathlib.Path('/sdcard/RVC_UI_Audit/public_benchmark_v1/baseline_run/inapp_debug').glob(f'*/{sid}/converted.wav'))
- if not hits:return None
- # prefer a nonzero file with expected wav format, newest only if valid
- return max(hits,key=lambda p:p.stat().st_mtime)
+def app_lookup():
+ # Results are kept in multiple task directories. Prefer evidence whose own
+ # result.json says OK and output_all_zero=false; do not pick a gated WAV by
+ # directory mtime.
+ out={}
+ for f in pathlib.Path('/sdcard/RVC_UI_Audit/public_benchmark_v1/baseline_run/inapp_debug').glob('*/results.json'):
+  try: rows=json.load(open(f)).get('results',[])
+  except Exception: continue
+  for r in rows:
+   p=pathlib.Path(r.get('output_path',''))
+   if r.get('status')=='OK' and not r.get('output_all_zero',True) and p.is_file():
+    out[r['id']]=p
+ return out
 def pitch(x):
  return sig.resample(sig.resample_poly(x,1,2),len(x)).astype('float32')
 def main():
- runs=json.load(open(ADD/'add_back_manifest.json'))['runs'];target=load(TARGET,100);segs=[target[s:s+56000] for s in range(0,len(target)-56000+1,40000)]
+ runs=json.load(open(ADD/'add_back_manifest.json'))['runs'];apps=app_lookup();target=load(TARGET,100);segs=[target[s:s+56000] for s in range(0,len(target)-56000+1,40000)]
  t3=np.mean([e3(x) for x in segs],0);tw=np.mean([ew(x) for x in segs],0)
  rows=[];missing=[]
  for r in runs:
-  sid=r['sample_id'];src=load(r['input']);ref=load(ADD/f'R0__{sid}.wav');app=find_app(sid)
+  sid=r['sample_id'];src=load(r['input']);ref=load(ADD/f'R0__{sid}.wav');app=apps.get(sid)
   if app is None:missing.append(sid);continue
   appx=load(app);px=pitch(src);base3=e3(src);basew=ew(src)
   for name,y in [('reference_R0',ref),('app_real',appx),('pitch_only',px),('source',src)]:
