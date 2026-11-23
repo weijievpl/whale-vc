@@ -769,6 +769,20 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Round15-cont5: gate policy for the Debug benchmark. Debug-only; the
+     *  production engine is not touched. "adaptive" drives an existing Debug
+     *  option; "adaptive_x5" / "g6" are recorded as UNSUPPORTED_IN_APP
+     *  because they have no engine switch (never simulated). */
+    private val _benchmarkGatePolicy = MutableStateFlow("current")
+    val benchmarkGatePolicy: StateFlow<String> = _benchmarkGatePolicy.asStateFlow()
+
+    fun setBenchmarkGatePolicy(policy: String) {
+        if (!BuildConfig.DEBUG) return
+        if (_benchmarkBusy.value) { _benchmarkStatus.value = "基准运行中，不能切换门策略"; return }
+        if (policy !in listOf("current", "adaptive", "adaptive_g6", "g6", "adaptive_x5")) return
+        _benchmarkGatePolicy.value = policy
+    }
+
     fun runBenchmarkMinimal() = runBenchmarkTask("minimal", emptyList())
     fun runBenchmarkSingle() = runBenchmarkTask("single", listOf("fleurs_cmn_hans_cn_10112798408996336578"))
     fun runBenchmarkThree() = runBenchmarkTask("three", listOf(
@@ -779,6 +793,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     fun runBenchmarkDevelopment() = runBenchmarkTask("development", emptyList())
 
     private fun runBenchmarkTask(kind: String, ids: List<String>) {
+        val gatePolicy = _benchmarkGatePolicy.value
         if (_benchmarkBusy.value) return
         if (AppAudioPreview.isRunning()) {
             _benchmarkStatus.value = "请先停止变声：基准与实时预览共用 onnx_role 全局状态"
@@ -792,6 +807,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             fun state(name: String, error: String? = null, detail: String? = null) {
                 val record = JSONObject().apply {
                     put("task_id", taskId); put("kind", kind); put("state", name)
+                    put("gate_policy", gatePolicy)
                     put("wall_ms", System.currentTimeMillis()); put("thread", Thread.currentThread().name)
                     put("result_dir", taskDir.absolutePath); put("error", error ?: JSONObject.NULL)
                     put("detail", detail ?: JSONObject.NULL)
@@ -819,7 +835,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     } else if (kind == "development") {
                         val lease = PreviewSession.acquireDiagLease() ?: error("Python session busy")
                         try {
-                            lease.py { core.pyBenchmarkDevelopmentRun(taskId) }
+                            lease.py { core.pyBenchmarkDevelopmentRun(taskId, gatePolicy) }
                                 ?: error("Diagnostic lease revoked before benchmark execution")
                         } finally {
                             lease.close()
@@ -827,7 +843,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         val lease = PreviewSession.acquireDiagLease() ?: error("Python session busy")
                         try {
-                            lease.py { core.pyBenchmarkRun(JSONArray(ids).toString(), taskId) }
+                            lease.py { core.pyBenchmarkRun(JSONArray(ids).toString(), taskId, gatePolicy) }
                                 ?: error("Diagnostic lease revoked before benchmark execution")
                         } finally {
                             lease.close()

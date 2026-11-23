@@ -140,6 +140,31 @@ fun DebugScreen(
                         )
                     }
                 }
+                item(key = "benchmark-gate-policy") {
+                    val policy by vm.benchmarkGatePolicy.collectAsStateWithLifecycle()
+                    val busy by vm.benchmarkBusy.collectAsStateWithLifecycle()
+                    Column {
+                        Text(
+                            text = "门策略：$policy（仅 Debug；不改正式引擎）",
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            fontSize = 12.sp,
+                        )
+                        val rules = listOf(
+                            "current" to "当前正式门 0.030",
+                            "adaptive" to "自适应门（Round13）",
+                            "g6" to "当前门+G6 提前量（后处理）",
+                            "adaptive_g6" to "自适应门+G6 提前量（后处理）",
+                        )
+                        // Horizontal row keeps the vertical footprint inside a LazyColumn item.
+                        rules.forEach { (id, label) ->
+                            ActionButton(
+                                (if (policy == id) "● " else "○ ") + label,
+                                { if (!busy) vm.setBenchmarkGatePolicy(id) },
+                                Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
                 item(key = "benchmark-buttons") {
                     val busy by vm.benchmarkBusy.collectAsStateWithLifecycle()
                     Column {

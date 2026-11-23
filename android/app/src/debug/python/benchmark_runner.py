@@ -17,6 +17,9 @@ import numpy as np
 BASE = "/sdcard/RVC_UI_Audit/public_benchmark_v1"
 MANIFEST = os.path.join(BASE, "dataset_manifest.jsonl")
 OUT_ROOT = os.path.join(BASE, "baseline_run", "inapp_debug")
+# Round15-cont5: one directory per gate policy, schema-compatible with the
+# 116-row development baseline (id/status/block_timings/calls/...).
+HIST_ROOT = "/sdcard/RVC_UI_Audit/round15_auto_eval/device_runs"
 SINGLE_ID = "fleurs_cmn_hans_cn_10112798408996336578"
 THREE_IDS = (
     SINGLE_ID,
@@ -113,7 +116,99 @@ def _wrap_calls(role):
     return counts, restore
 
 
-def _one(row, model_dir, native_lib_dir, files_dir, out_root):
+# Round15-cont5: gate-policy names understood by this Debug runner only.
+# The production engine is NOT modified; adaptive switches an existing
+# Debug-only option, and 'adaptive_x5' / 'g6' are recorded as unavailable
+# instead of being faked. See GATE_POLICY_NOTES.
+GATE_POLICIES = ("current", "adaptive", "adaptive_x5", "g6", "adaptive_g6")
+GATE_POLICY_NOTES = {
+    "current": "production absolute gate SILENCE_RMS=0.030, 2-block hangover",
+    "adaptive": "Round13 RelativeNoiseGate, DBG switch exp_r13_adaptive_gate",
+    "adaptive_x5": "NOT RUNNABLE in-App: X5 moves the gate to the output stage, "
+                   "which the production engine does not expose. No switch exists; "
+                   "reported as UNSUPPORTED_IN_APP rather than simulated.",
+    "g6": "Debug-only output-side gate with look-ahead. Runs the SAME production "
+          "push/flush with the production gate left at 0.030 (so gated blocks are "
+          "dropped exactly as in production), then applies its own 10 ms/200 ms "
+          "gain curve with 100 ms look-ahead AFTER flush. This differs from the "
+          "offline G6 (which bypasses the production gate); results are therefore "
+          "labelled g6_post_gate and are NOT directly comparable to gate_ab3.",
+    "adaptive_g6": "Round13 RelativeNoiseGate + the same post-flush look-ahead "
+                   "gain (g6_post_gate). This is the App-side counterpart of the "
+                   "offline X5/G6 family; the gate itself is the existing Debug "
+                   "option exp_r13_adaptive_gate, nothing new.",
+}
+
+
+def _thermal():
+    """Read-only temperature sampling. Missing sysfs values stay null."""
+    out = {"t": time.time(), "cpu_hal": None, "battery": None, "thermal_status": None}
+    try:
+        import glob
+        vals = {}
+        for p in glob.glob("/sys/class/thermal/thermal_zone*"):
+            try:
+                with open(os.path.join(p, "type")) as f:
+                    name = f.read().strip()
+                with open(os.path.join(p, "temp")) as f:
+                    v = int(f.read().strip())
+                vals[name] = v / 1000.0
+            except Exception:
+                continue
+        if vals:
+            out["zones"] = vals
+            for k, v in vals.items():
+                if "cpu" in k.lower() and ("hal" in k.lower() or "mtktscpu" in k.lower()):
+                    out["cpu_hal"] = max(out["cpu_hal"] or -1e9, v)
+            if out["cpu_hal"] is None:
+                out["cpu_hal"] = max(vals.values())
+    except Exception:
+        pass
+    try:
+        with open("/sys/class/power_supply/battery/temp") as f:
+            out["battery"] = int(f.read().strip()) / 10.0
+    except Exception:
+        pass
+    return out
+
+
+def _apply_g6(x16, y, delta=0.100, hang=0.300, atk=0.010, rel=0.200, floor_db=-40.0):
+    """Debug-only look-ahead output gate applied to the finished 40 kHz stream.
+
+    Activity is taken from the RAW 16 kHz input (20 ms RMS vs a 3x noise floor
+    tracked on quiet frames) and widened by 100 ms of look-ahead + 300 ms
+    hangover, then smoothed with 10 ms attack / 200 ms release. The gain curve
+    is the only thing this adds; it does not touch model weights or parameters.
+    """
+    n_out = int(len(y) // 400)
+    fr = []
+    for i in range(n_out):
+        seg = x16[i * 320:(i + 1) * 320]
+        fr.append(float(np.sqrt(np.mean(seg ** 2))) if len(seg) else 0.0)
+    fr = np.asarray(fr, np.float32)
+    if not len(fr):
+        return y
+    nz = np.percentile(fr, 10)
+    thr = max(3.0 * float(nz), 0.002)
+    act = (fr > thr).astype(np.float32)
+    lag = int(round(delta / 0.020)); hold = int(round(hang / 0.020))
+    ctrl = np.zeros_like(act)
+    for i in range(len(act)):
+        j0 = min(len(act), i + lag + 1)
+        ctrl[i] = act[max(0, i - hold):j0].max() if j0 > 0 else 0.0
+    a = 1 - np.exp(-0.020 / atk); r = 1 - np.exp(-0.020 / rel)
+    cur = float(ctrl[0]); g = np.empty_like(ctrl)
+    for i, v in enumerate(ctrl):
+        cur = cur + (v - cur) * (a if v > cur else r)
+        g[i] = cur
+    fl = 10 ** (floor_db / 20.0)
+    g = fl + (1 - fl) * g
+    t = np.arange(len(y)) / 40000.0
+    gg = np.interp(t, np.arange(len(g)) * 0.020, g, left=g[0], right=g[-1])
+    return (y * gg).astype(np.float32)
+
+
+def _one(row, model_dir, native_lib_dir, files_dir, out_root, gate_policy="current"):
     import onnx_role as R
     sample_id = row["id"]
     source = os.path.join(BASE, row["path"])
@@ -127,8 +222,16 @@ def _one(row, model_dir, native_lib_dir, files_dir, out_root):
         "input_sha256_expected": row["checksum"],
         "execution": "RvcCore -> Chaquopy -> benchmark_runner -> onnx_role.create/push/flush",
         "status": "STARTED",
+        "gate_policy": gate_policy,
+        "gate_policy_note": GATE_POLICY_NOTES.get(gate_policy, "unknown policy"),
         "warnings": [],
     }
+    if gate_policy not in GATE_POLICIES:
+        result.update({"status": "UNSUPPORTED_IN_APP", "skipped": True,
+                       "error": "unknown gate policy"})
+        with open(os.path.join(dest, "result.json"), "w", encoding="utf-8") as f:
+            json.dump(result, f, ensure_ascii=False, indent=2)
+        return result
     started = time.time()
     restore_calls = None
     try:
@@ -140,10 +243,10 @@ def _one(row, model_dir, native_lib_dir, files_dir, out_root):
         with open(source, "rb") as src_f, open(input_copy, "wb") as dst_f:
             dst_f.write(src_f.read())
         result["input_copy_path"] = input_copy
+        x16 = _read_wav(source)
         result["input_copy_sha256"] = _sha(input_copy)
         if result["input_copy_sha256"] != result["input_sha256"]:
             raise RuntimeError("input copy checksum mismatch")
-        x16 = _read_wav(source)
         # Match App capture ingestion rate/format: 48k mono float32, 20ms chunks.
         x48 = np.repeat(x16, 3).astype(np.float32)
         R.reset()
@@ -152,7 +255,8 @@ def _one(row, model_dir, native_lib_dir, files_dir, out_root):
         # rms_mix=0.25, index=0, CPU F0; gamma/EQ enabled; no model override.
         R.set_f0_backend("cpu")
         R.create(model_dir, native_lib_dir, True, 6, 0.0, 0.25,
-                 files_dir, None, True, True, True, 0.0)
+                 files_dir, None, True, True, True, 0.0,
+                 experimental_relative_gate=(gate_policy in ("adaptive", "adaptive_g6")))
         role = R._ROLE
         counts, restore_calls = _wrap_calls(role)
         chunks = []
@@ -164,6 +268,12 @@ def _one(row, model_dir, native_lib_dir, files_dir, out_root):
         if tail:
             chunks.append(np.frombuffer(tail, "<f4").copy())
         y = np.concatenate(chunks) if chunks else np.zeros(0, np.float32)
+        if gate_policy in ("g6", "adaptive_g6"):
+            # Debug-only look-ahead output gain, applied to the finished stream.
+            y = _apply_g6(x16, y)
+            result["gate_policy_effective"] = "g6_post_gate"
+            result.setdefault("warnings", []).append(
+                "G6 gain applied AFTER the production gate; already-dropped blocks stay dropped")
         output = os.path.join(dest, "converted.wav")
         _write_pcm16(output, y)
         all_zero = bool(not np.any(y))
@@ -193,6 +303,12 @@ def _one(row, model_dir, native_lib_dir, files_dir, out_root):
             "block_timings": list(getattr(role, "blk_rows", [])),
             "inferred_blocks": inferred,
             "engine_info": R.info(),
+            "gate_mode_effective": getattr(role, "gate_mode", "?"),
+            "gate_open_blocks": int(getattr(role, "gate_open_blocks", 0)),
+            "gate_closed_blocks": int(getattr(role, "gate_closed_blocks", 0)),
+            "gate_last_rms": float(getattr(role, "gate_last_rms", 0.0)),
+            "gate_last_noise": float(getattr(role, "gate_last_noise", 0.0)),
+            "gate_last_threshold": float(getattr(role, "gate_last_threshold", 0.0)),
             "gate_inference": (
                 "no ContentVec calls: audio was gated before model" if not counts["contentvec_calls"]
                 else "entered model"
@@ -211,12 +327,22 @@ def _one(row, model_dir, native_lib_dir, files_dir, out_root):
             R.reset()
         except Exception:
             result.setdefault("warnings", []).append("onnx_role.reset failed")
+    # Round15-cont5 D1: keep a schema-compatible baseline copy so the 116-row
+    # comparison can be aggregated without re-running. Written only on success.
+    try:
+        if result.get("status") == "OK":
+            hist = os.path.join(HIST_ROOT, gate_policy)
+            os.makedirs(hist, exist_ok=True)
+            with open(os.path.join(hist, sample_id + ".json"), "w", encoding="utf-8") as f:
+                json.dump(result, f, ensure_ascii=False, indent=1)
+    except Exception:
+        result.setdefault("warnings", []).append("baseline copy failed")
     with open(os.path.join(dest, "result.json"), "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False, indent=2)
     return result
 
 
-def run(ids_json, model_dir, native_lib_dir, files_dir, task_id):
+def run(ids_json, model_dir, native_lib_dir, files_dir, task_id, gate_policy="current"):
     rows = [json.loads(line) for line in open(MANIFEST, encoding="utf-8")]
     ids = tuple(json.loads(ids_json))
     by_id = {row["id"]: row for row in rows}
@@ -225,9 +351,11 @@ def run(ids_json, model_dir, native_lib_dir, files_dir, task_id):
         raise RuntimeError("manifest missing sample ids: %r" % missing)
     out_root = os.path.join(OUT_ROOT, task_id)
     os.makedirs(out_root, exist_ok=True)
-    results = [_one(by_id[sample_id], model_dir, native_lib_dir, files_dir, out_root) for sample_id in ids]
+    results = [_one(by_id[sample_id], model_dir, native_lib_dir, files_dir, out_root, gate_policy)
+               for sample_id in ids]
     root = {
         "task_id": task_id,
+        "gate_policy": gate_policy,
         "ok": all(result["status"] == "OK" for result in results),
         "n": len(results),
         "out_root": out_root,
@@ -247,7 +375,7 @@ def run_three(model_dir, native_lib_dir, files_dir, task_id):
     return run(json.dumps(THREE_IDS), model_dir, native_lib_dir, files_dir, task_id)
 
 
-def run_development(model_dir, native_lib_dir, files_dir, task_id):
+def run_development(model_dir, native_lib_dir, files_dir, task_id, gate_policy="current"):
     """Run only the frozen development partition, checkpointing every sample.
 
     Holdout rows are deliberately never selected here. A task interruption still
@@ -266,15 +394,41 @@ def run_development(model_dir, native_lib_dir, files_dir, task_id):
 
     out_root = os.path.join(OUT_ROOT, task_id)
     os.makedirs(out_root, exist_ok=True)
+    # Resume: samples already written for this exact gate policy are skipped, so
+    # a thermal stop can be continued without redoing finished work.
+    hist = os.path.join(HIST_ROOT, gate_policy)
     results = []
+    done_ids = set()
+    if os.path.isdir(hist):
+        for name in os.listdir(hist):
+            if name.endswith(".json"):
+                done_ids.add(name[:-5])
+    therm_path = os.path.join(out_root, "thermal.jsonl")
+    thermal = []
+    last_t = 0.0
+    stop_reason = None
     for position, row in enumerate(development, 1):
-        result = _one(row, model_dir, native_lib_dir, files_dir, out_root)
+        now = time.time()
+        if now - last_t >= 30.0:
+            last_t = now
+            t = _thermal()
+            thermal.append(t)
+            with open(therm_path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(t) + "\n")
+            if t.get("cpu_hal") is not None and t["cpu_hal"] > 85.0:
+                stop_reason = "THERMAL_STOP cpu_hal=%.1f" % t["cpu_hal"]
+                break
+        if row["id"] in done_ids:
+            results.append({"id": row["id"], "status": "RESUMED_SKIPPED"})
+            continue
+        result = _one(row, model_dir, native_lib_dir, files_dir, out_root, gate_policy)
         results.append(result)
         # Atomic replacement prevents a half-written checkpoint if the process
         # is killed while this Debug-only task runs in the background.
         progress = {
             "task_id": task_id,
             "partition": "development",
+            "gate_policy": gate_policy,
             "expected_samples": len(development),
             "completed_samples": position,
             "holdout_selected": 0,
@@ -290,6 +444,10 @@ def run_development(model_dir, native_lib_dir, files_dir, task_id):
     root = {
         "task_id": task_id,
         "partition": "development",
+        "gate_policy": gate_policy,
+        "stop_reason": stop_reason,
+        "thermal_samples": len(thermal),
+        "thermal_max_cpu_hal": max([t.get("cpu_hal") or 0.0 for t in thermal] or [0.0]),
         "expected_samples": len(development),
         "completed_samples": len(results),
         "holdout_selected": 0,
