@@ -2222,6 +2222,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setDebugProfile(v: Boolean) { _debugProfile.value = v }
 
+    // 【C4 / 实验开关】注入底噪（默认关，会话内生效，不持久化）
+    private val _injectComfort = MutableStateFlow(false)
+    val injectComfort: StateFlow<Boolean> = _injectComfort.asStateFlow()
+    fun setInjectComfort(v: Boolean) {
+        _injectComfort.value = v
+        VirtualMicEngine.comfortNoiseEnabled = v
+    }
+
     // ---------- v0.2.8 模型预设 UI 用的读写助手 ----------
     /** 让 UI 能主动显示一条提示（不触发参数变更）。 */
     fun showNotice(msg: String) { _notice.value = msg }

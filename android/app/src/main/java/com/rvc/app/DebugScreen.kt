@@ -94,6 +94,26 @@ fun DebugScreen(
                 }
             }
 
+            // ---- 【C4 / 实验开关】注入底噪（默认关）----
+            item(key = "inject-comfort") {
+                val comfort by vm.injectComfort.collectAsStateWithLifecycle()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = "注入底噪（实验：防目标 App 判静音，-60 dBFS 粉噪）",
+                        fontSize = 12.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        text = if (comfort) "开（点击关闭）" else "关（点击开启）",
+                        onClick = { vm.setInjectComfort(!comfort) },
+                    )
+                }
+            }
+
             item(key = "onepass-run") {
                 val busy by vm.onePassBusy.collectAsStateWithLifecycle()
                 val st by vm.onePassStatus.collectAsStateWithLifecycle()

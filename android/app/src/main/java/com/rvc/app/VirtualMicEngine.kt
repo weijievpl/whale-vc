@@ -1,5 +1,6 @@
 package com.rvc.app
 
+import kotlin.math.roundToInt
 import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -41,6 +42,43 @@ import java.lang.reflect.Method
  * RVC 输出是 float32 @ 40000Hz，注入通道要求 PCM16 @ 48000Hz。
  * [writeRvcOutput] 负责这两步转换，并做削波保护。
  */
+
+/**
+ * 【C4 / 实验开关】注入底噪（默认关）。
+ * 语义参考 mobile-rvc ShellAudioService.ComfortNoise（MIT）：目标 App 把
+ * "全零注入流"判为"麦克风被抢"而中止录音；垫一层 -60 dBFS RMS 的粉噪
+ * （Paul Kellet economy 滤波 + xorshift 白噪源）可防止中断。
+ * 仅注入通道使用；Debug 开关控制，默认关闭。
+ */
+class InjectComfortNoise(private val levelDb: Double = -60.0) {
+    private var seed = 0x2F6E2B1
+    private var b0 = 0f; private var b1 = 0f; private var b2 = 0f
+    private val gain: Float
+
+    init {
+        var sum = 0.0
+        val n = 48000
+        repeat(n) { val v = raw(); sum += v.toDouble() * v }
+        gain = (Math.pow(10.0, levelDb / 20.0) / Math.sqrt(sum / n)).toFloat()
+    }
+
+    private fun raw(): Float {
+        var x = seed
+        x = x xor (x shl 13)
+        x = x xor (x ushr 17)
+        x = x xor (x shl 5)
+        seed = x
+        val white = x * (1f / 2147483648f)
+        b0 = 0.99765f * b0 + white * 0.0990460f
+        b1 = 0.96300f * b1 + white * 0.2965164f
+        b2 = 0.57000f * b2 + white * 1.0526913f
+        return b0 + b1 + b2 + white * 0.1848f
+    }
+
+    /** 下一帧：已标定到 levelDb RMS 的粉噪样本（float，±1 满量程口径）。 */
+    fun next(): Float = raw() * gain
+}
+
 object VirtualMicEngine {
 
     /**
@@ -101,6 +139,10 @@ object VirtualMicEngine {
      * 下一次写入立刻抛异常 → write() 会把 registered 置 false 并记录原因。
      * 这里只做零成本的内存判断（不碰 IO），可以放心在 UI 线程调用。
      */
+    /** 【C4】注入底噪开关（Debug，默认关，重启引擎后仍为关）。 */
+    @Volatile var comfortNoiseEnabled: Boolean = false
+    private val comfortNoise: InjectComfortNoise = InjectComfortNoise(-60.0)
+
     fun isRunning(): Boolean = registered && sinkStream != null
 
     /** 诊断日志：写到 filesDir/vmic_diag.log，外部 root 可直接 cat。 */
@@ -1043,6 +1085,18 @@ object VirtualMicEngine {
         if (!registered || src.isEmpty()) return if (registered) 0 else -1
         val dst = RvcResampler.process(src, srcRate, gain)
         if (dst.isEmpty()) return 0
+        // 【C4】注入底噪（Debug 开关，默认关）：给注入流垫 -60 dBFS 粉噪，
+        // 防"全零注入流被目标 App 判为麦克风被抢而中止"。有信号时叠加在信号之下。
+        if (comfortNoiseEnabled) {
+            for (i in dst.indices) {
+                val v = dst[i] + (comfortNoise.next() * 32767f)
+                dst[i] = when {
+                    v > 32767f -> 32767.toShort()
+                    v < -32768f -> (-32768).toShort()
+                    else -> v.roundToInt().toShort()
+                }
+            }
+        }
         // 【v224 / C2】注入侧打点：write 前后各取一次 elapsedRealtimeNanos，
         // 每 128 帧落盘一行到 /sdcard/RVC_UI_Audit/inject_write.jsonl（仅 Debug）。
         // 用途：算"App 产出这一块"到"helper 把它写进 AudioTrack"这之间的
