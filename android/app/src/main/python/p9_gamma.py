@@ -40,17 +40,29 @@ def _gamma_map(segs=None):
 
 
 def _gamma_frame(seg, gmap, todo, energy_comp=True):
+    # 【P2-a 数字静音短路】帧峰值 < 1e-6：不扩张、不补偿，直接按窗返回。
+    # 依据（2026-11-26 复核）：peak 退化到 +1e-12 时，energy_comp 理论上可把
+    # 近零残留每帧最高放大大 GAMMA_MAX_BOOST（8×）。
+    # 实测：纯 gamma/EQ/限幅链（合成语音+全零或 1e-6 残留）远场静音 = 精确 0，
+    # 边界 100ms 为合法 OLA 窗衰减——交接文档所述"60–80 dB 放大"未在纯链复现，
+    # 此守卫为纵深防御，对正常信号（帧峰值远大于 1e-6）零影响。
+    if float(np.max(np.abs(seg))) < 1e-6:
+        return seg * _WIN
     S = np.fft.rfft(seg * _WIN)
     mag = np.abs(S)
     if todo.any():
         ii = np.where(todo)[0]
         o = mag[ii]
-        peak = float(np.max(o)) + 1e-12
+        peak = float(np.max(o))
+        if peak < 1e-6:
+            # 增益下限：高频峰值过低的帧不做归一化扩张（不再用 1e-12 当 peak）
+            return seg * _WIN
         new = (o / peak) ** gmap[ii] * peak
         if energy_comp:
-            e_b = float(np.sqrt((o ** 2).sum()) + 1e-12)
-            e_a = float(np.sqrt((new ** 2).sum()) + 1e-12)
-            new = new * min(max(e_b / e_a, 1.0), GAMMA_MAX_BOOST)
+            e_b = float(np.sqrt((o ** 2).sum()))
+            e_a = float(np.sqrt((new ** 2).sum()))
+            comp = 1.0 if e_a <= 0.0 else min(max(e_b / e_a, 1.0), GAMMA_MAX_BOOST)
+            new = new * comp
         mag[ii] = new
     return np.fft.irfft(mag * np.exp(1j * np.angle(S)), NFFT) * _WIN
 

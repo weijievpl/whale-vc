@@ -1550,7 +1550,8 @@ def l35_lifecycle():
 
     # 等价性 + 长跑内存：真实执行，不是查字符串
     for name in ("_sine_window_equiv_test.py", "_f50_window_equiv_test.py",
-                 "_longrun_bounded_mem_test.py"):
+                 "_longrun_bounded_mem_test.py",
+                 "test_digital_silence_short_circuit.py"):
         tp = os.path.join(REPO, "tools", name)
         if not os.path.exists(tp):
             fails.append("缺测试脚本 tools/%s" % name)
