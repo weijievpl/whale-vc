@@ -162,11 +162,16 @@ def render_policy(x, cv, rm, gen, vad_sess, policy):
         # adaptive (relative-noise) gate, which only ever closes on real
         # silence because it never sees spoken blocks while open.
         openk = [True] * len(bs)
+    elif policy == 'X5F':
+        openk = [True] * len(bs)
+    elif policy.startswith('OFF'):
+        # 【C2 官方式门】模型始终运行；输入级 10ms 帧置零在 render 循环内做
+        openk = [True] * len(bs)
     else:
         raise ValueError(policy)
 
     g5 = policy.startswith('G5')
-    g5c = policy in ('X5', 'X6')
+    g5c = policy in ('X5', 'X6', 'X5F')
     # X6 uses the real production AGC rule: update the long-term level
     # baseline only on blocks above VOICE_LO, then normalise to 0.12.
     agc_prod = policy == 'X6'
@@ -182,6 +187,23 @@ def render_policy(x, cv, rm, gen, vad_sess, policy):
         raw = np.pad(raw, (0, BLK - real)) if real < BLK else raw
         out = np.zeros(W * FRAME, np.float32)
         r = b['rms']
+        # 【C2 官方式门】10ms 帧输入置零（AGC 前），模型始终运行。
+        # 语义来自官方 realtime_gui（mobile-rvc rt_pipeline.py:430-437 /
+        # rvc_engine.cpp:600-601）：帧 RMS(dB) < threshold → 该帧输入置零，
+        # 不跳过推理。OFF45/OFF50/OFF55/OFF60 = 阈值 -45/-50/-55/-60 dBFS。
+        official = policy.startswith('OFF')
+        if official:
+            fr = SR // 100          # 160 样本 = 10ms
+            nf10 = (real + fr - 1) // fr
+            db = [20 * math.log10(max(float(np.sqrt(np.mean(raw[j*fr:(j+1)*fr] ** 2))), 1e-5))
+                  for j in range(nf10)]
+            thr_db = -float(policy[3:])   # OFF45 → -45 dBFS（修复：原误写成 +45）
+            raw2 = raw.copy()
+            for j in range(nf10):
+                if db[j] < thr_db:
+                    raw2[j * fr:(j + 1) * fr] = 0
+            raw = raw2
+            k = True                # 模型始终运行
         # AGC state identical to production: it only updates on voiced blocks.
         lvl = max(r, .02) if lvl is None else lvl
         if agc_prod:
@@ -250,9 +272,19 @@ def render_policy(x, cv, rm, gen, vad_sess, policy):
                 idx = a0 + j
                 if 0 <= idx < len(grid):
                     grid[idx] = max(grid[idx], float(v))
-        g = gain_curve(grid)
-        y = y * np.pad(g, (0, max(0, len(y) - len(g))))[:len(y)]
-    y = ab.limiter(ab.eq_fix.eq_oneshot(ab.p9_gamma.piecewise_gamma_oneshot(y)))
+        if policy == 'X5F':
+            pass  # 增益在后处理之后应用（见函数尾部）
+        else:
+            g = gain_curve(grid)
+            y = y * np.pad(g, (0, max(0, len(y) - len(g))))[:len(y)]
+    if policy == 'X5F':
+        # 【D4 迭代1】后处理先做，增益最后做：post-leak 实测把数字静音再注入
+        # 10-28dB，先后处理后增益才能真正压住远场残留。
+        gpost = gain_curve(grid)
+        y = ab.limiter(ab.eq_fix.eq_oneshot(ab.p9_gamma.piecewise_gamma_oneshot(y)))
+        y = y * np.pad(gpost, (0, max(0, len(y) - len(gpost))))[:len(y)]
+    else:
+        y = ab.limiter(ab.eq_fix.eq_oneshot(ab.p9_gamma.piecewise_gamma_oneshot(y)))
     return y, per, time.time() - t0
 
 

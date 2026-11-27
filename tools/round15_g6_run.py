@@ -18,15 +18,59 @@ Chunked + checkpointed; holdout untouched; App not imported here.
 import argparse, json, math, pathlib, sys, time, hashlib
 import numpy as np, soundfile as sf
 ROOT = pathlib.Path('/sdcard/RVC_UI_Audit/round15_auto_eval')
-OUT = ROOT / 'gate_ab3'
+OUT = ROOT / 'gate_c2'  # C2/D 新目录（旧 gate_ab3 的 ckpt 策略集不同）
 CK = OUT / 'ckpt'
 sys.path.insert(0, '/workspace/rvc-mobile/rvc-mobile/tools')
+# ---- librosa shim（proot ARM numba JIT 崩溃；只提供 add_back 用到的 mel/stft）----
+import types as _t
+def _htk_mel(sr, n_fft, n_mels=128, fmin=30.0, fmax=8000.0, htk=True, norm=None, **kw):
+    f0m = 1127.0 * np.log(1.0 + fmin / 700.0)
+    f1m = 1127.0 * np.log(1.0 + fmax / 700.0)
+    pts = f0m + np.linspace(0, 1, n_mels + 2) * (f1m - f0m)
+    hz = 700.0 * (np.exp(pts / 1127.0) - 1.0)
+    freqs = np.fft.rfftfreq(n_fft, 1.0 / sr)
+    fm = 1127.0 * np.log(1.0 + freqs / 700.0)
+    b = np.zeros((n_mels, len(freqs)), np.float32)
+    for i in range(n_mels):
+        lo, ce, hi = hz[i], hz[i + 1], hz[i + 2]
+        up = (freqs - lo) / (ce - lo)
+        dn = (hi - freqs) / (hi - ce)
+        b[i] = np.maximum(0.0, np.minimum(up, dn))
+    return b
+def _stft(y, n_fft=1024, hop_length=160, win_length=1024, center=True, window='hann', **kw):
+    y = np.asarray(y, np.float64)
+    if center:
+        y = np.pad(y, n_fft // 2, mode='reflect')
+    w = np.hanning(win_length + 1)[:win_length]
+    n = 1 + (len(y) - n_fft) // hop_length
+    out = np.zeros((1 + n_fft // 2, n), complex)
+    for i in range(n):
+        s = y[i * hop_length:i * hop_length + win_length]
+        out[:, i] = np.fft.rfft(s * w)
+    return out
+_lib = _t.ModuleType('librosa'); _fil = _t.ModuleType('librosa.filters')
+_utl = _t.ModuleType('librosa.util')
+_fil.mel = _htk_mel; _lib.filters = _fil; _lib.stft = _stft
+_utl.__getattr__ = lambda name: (lambda *a, **k: None)
+_lib.__getattr__ = lambda name: _t.ModuleType('librosa.' + name)
+sys.modules['librosa'] = _lib; sys.modules['librosa.filters'] = _fil
+sys.modules['librosa.util'] = _utl
+# ---- shim 结束 ----
+
 import round15_gate_metrics2 as gm
 import round15_g5v2 as g2
 import round15_g6 as g6
-from round15_g5v2_chunk import load_wav, BASE, REPS, CV, RM, GEN
+from round15_g5v2_chunk import load_wav as _chunk_load_wav, BASE, REPS, CV, RM, GEN
 
-POLS = ['G0', 'G1', 'G5a', 'G5b', 'G5c', 'X5']
+def load_wav(p):
+    """兼容两种签名：chunk 版只收 1 参；调用方传统上传 (BASE / path)。"""
+    try:
+        return _chunk_load_wav(p)
+    except TypeError:
+        return _chunk_load_wav(BASE / p)
+
+
+POLS = ['G0', 'G1', 'X5', 'OFF45', 'OFF50', 'OFF55', 'OFF60']  # C2/D 组合
 G6V = {
     'G6a': dict(delta=0.100, hang=0.300, use_vad=False),
     'G6b': dict(delta=0.100, hang=0.300, use_vad=True),
