@@ -6,3 +6,11 @@ A1+A2｜完成｜commit f61c58a + 本条｜2026-11-26T14:04:51+01:00
 A3｜完成（修复中性：max 0.04dB；远场噪声归 D/X5）｜handover/a3_before.json a3_after.json｜2026-11-26T14:04:51+01:00
 A4｜完成（idx 0.20 是 UI 预设默认，index_loaded=0 时 mix() 旁路=实际 0；与冻结语义一致）｜VERIFY_BASELINE.md A4 节｜2026-11-26T14:04:51+01:00
 B｜完成（clone ea8a22f MIT；REF_NOTES.md 十问+借鉴清单）｜handover/REF_NOTES.md｜2026-11-26T14:28:52+01:00
+C3｜完成（root 并发压制 App 全部 source；root 双实例互不影响）｜tools/c3_capture_race/｜2026-11-26T16:15:51+01:00
+C4｜代码完成+装机（实测待做）｜commit e49b6c7｜2026-11-26T16:38:40+01:00
+F1｜完成（结论 UNKNOWN：两 PTH 均为裸权重 fp16 包，无 config/info/来源记录）｜handover/FINAL_REPORT.md F1 节｜2026-11-26T17:11:44+01:00
+F4｜完成（pc_reference.py 语法校验过；打包至 /sdcard/RVC_UI_Audit/pc_package/ 含 README 一条命令说明）｜2026-11-26T21:50:02+01:00
+C2/D｜完成（7 策略×24 段聚合；D4 未达标如实记录）｜handover/c2d_aggregate.json｜2026-11-27T01:02:10+01:00
+E4｜完成（0 处旧 collectAsState()，14 文件已用 WithLifecycle——现状即达标）｜grep 证据｜2026-11-27T01:20:02+01:00
+E2｜延后（用户选择最后再跑；脚本 /tmp/e2_stress.sh 已就绪）｜/tmp/e2_stress.sh｜2026-11-27T01:20:02+01:00
+G｜待机（用户正在使用手机变声 App，G1/G2 需占用麦克风，避免互抢）｜-｜2026-11-27T01:20:02+01:00
