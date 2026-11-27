@@ -18,3 +18,4 @@ G1/G2/G3｜完成（mix 全匹配；无绕开）｜tools/g_vmic/G2_G3_结论.md 
 G4｜完成（clean 构建 v243 + 交接包 v243 + FINAL_REPORT 终稿）｜/sdcard/RVC_UI_Audit/RVC_HANDOVER_BUNDLE_v243.tar.gz｜2026-11-27T02:22:25+01:00
 E1｜阻塞（真屏被用户使用中；副屏 input 注入被 HyperOS 拒绝；「测延迟」按钮已找到但需前台）｜FINAL_REPORT.md E 节｜2026-11-27T03:09:33+01:00
 G4｜最终 APK 装机+分发完成（v243 d88ec956）｜/sdcard/源码/RVC音质修复/ + RVC_UI_Audit/｜2026-11-27T03:09:33+01:00
+F6｜完成（最小版 n=1 工程口径；像不像仍冻结）｜handover/f6_ref_chain_onnx/｜2026-11-27T04:07:40+01:00
