@@ -16,3 +16,5 @@ E2｜延后（用户选择最后再跑；脚本 /tmp/e2_stress.sh 已就绪）�
 G｜待机（用户正在使用手机变声 App，G1/G2 需占用麦克风，避免互抢）｜-｜2026-11-27T01:20:02+01:00
 G1/G2/G3｜完成（mix 全匹配；无绕开）｜tools/g_vmic/G2_G3_结论.md + g_experiments/｜2026-11-27T01:47:51+01:00
 G4｜完成（clean 构建 v243 + 交接包 v243 + FINAL_REPORT 终稿）｜/sdcard/RVC_UI_Audit/RVC_HANDOVER_BUNDLE_v243.tar.gz｜2026-11-27T02:22:25+01:00
+E1｜阻塞（真屏被用户使用中；副屏 input 注入被 HyperOS 拒绝；「测延迟」按钮已找到但需前台）｜FINAL_REPORT.md E 节｜2026-11-27T03:09:33+01:00
+G4｜最终 APK 装机+分发完成（v243 d88ec956）｜/sdcard/源码/RVC音质修复/ + RVC_UI_Audit/｜2026-11-27T03:09:33+01:00
