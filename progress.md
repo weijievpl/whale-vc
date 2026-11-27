@@ -19,3 +19,5 @@ G4｜完成（clean 构建 v243 + 交接包 v243 + FINAL_REPORT 终稿）｜/sdc
 E1｜阻塞（真屏被用户使用中；副屏 input 注入被 HyperOS 拒绝；「测延迟」按钮已找到但需前台）｜FINAL_REPORT.md E 节｜2026-11-27T03:09:33+01:00
 G4｜最终 APK 装机+分发完成（v243 d88ec956）｜/sdcard/源码/RVC音质修复/ + RVC_UI_Audit/｜2026-11-27T03:09:33+01:00
 F6｜完成（最小版 n=1 工程口径；像不像仍冻结）｜handover/f6_ref_chain_onnx/｜2026-11-27T04:07:40+01:00
+C4 实测｜完成｜tools/c4_comfort_noise/实测记录.md｜2026-11-27T16:08:44+01:00
+F2 续｜完成（index_loaded=1 实测；恢复默认）｜VERIFY_BASELINE.md F2 续｜2026-11-27T17:04:31+01:00
