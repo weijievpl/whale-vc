@@ -42,3 +42,10 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 - **稳定性发现**：引擎在前台重压（抖音 1.7GB+）下被系统 LMK 杀死，root helper（VmicInject）变孤儿残留占着 AudioPolicy——已手动清理。待修项：App 死亡时 helper 孤儿回收/自愈（参考 mobile-rvc"shell 服务被杀自动重启"）。
 - **内存实测**：系统 15GB，free 293MB 时 RVC 引擎被杀。大户：抖音 2.1GB / system_server+SystemUI 1GB / dsh 环境 630MB。RVC 引擎 RSS 未进前 18（~百 MB 级）。
 - **OPT-A.2**：rmvpe.onnx 只接受 time=32/64（导出常量写死），0.25 块 mel 24 帧必崩 → _f0 对齐 32/64；0.25 全链路离线跑通（真机 RTF 估算 ~0.75，暂不启用，留作实验档）。
+
+## 2026-11-28 OPT-C.2 孤儿自愈轮（commit f2b35c0）
+- **问题**：App 被系统 LMK 杀死时，root 注入 helper 变孤儿残留（86MB + AudioPolicy 槽位）。
+- **修复**：Kotlin 启动 helper 前写 `vmic/app_pid` 锚点；helper 守护线程每 2s 检查 `/proc/<pid>`，App 死→selfCleanupNow（轨道释放+status 删除）→退出，AudioPolicy 经 binder 死亡自动回收。
+- **真机验证**：手动锚定死 pid → helper listening → 2s 检出 → 自愈退出，全链路 OK。
+- **顺手修**：rmvpe.onnx 只接受 mel time=32/64（导出常量写死），0.25 块 24 帧必崩 → _f0 对齐 32/64，0.25 全链路离线跑通（实验档，未启用）。
+- **调试教训**：手动 spawn helper 必须带 `VMIC_STATE_DIR`，否则日志/pid 锚点目录错位造成"自愈不触发"假象；pkill -f 会误杀含关键字的 ssh 会话。
