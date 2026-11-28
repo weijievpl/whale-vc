@@ -23,3 +23,10 @@ C4 实测｜完成｜tools/c4_comfort_noise/实测记录.md｜2026-11-27T16:08:4
 F2 续｜完成（index_loaded=1 实测；恢复默认）｜VERIFY_BASELINE.md F2 续｜2026-11-27T17:04:31+01:00
 F2 恢复｜完成（门限自适应→关、索引开关→关，均副屏截图确认；实验分片已清）｜设置页截图 idxs.png｜2026-11-27T20:51:12+01:00
 E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓→mel_basis.bin 已补✓→emb_params.npz 已补✓→gf_speaker_emb.bin 缺失（全库搜索无果，前任环境未保留））｜rvc_debug.log 23:06-23:28 三次失败记录｜2026-11-27
+
+## 2026-11-28 OPT-A/B 自主优化轮（commit 33c4fda → dc515b6）
+- **OPT-A 半块流式（onnx_role）**：`RVC_BLOCK_SEC=0.32`（Debug 开关）。gen 仍消费固定 64 帧 HTP 窗口（32 帧特征历史+32 帧当前块，f0 全局帧环形缓存对齐），模型/ctx 零改动。离线验证：0.64 回归逐位等价（成品相关 0.99972=噪声水平），0.32 输出提前 ~275ms（互相关对齐），包络相关 0.72。**预先发现并修复**：hutao.onnx 图内 RandomNormalLike×2+RandomUniformLike×1（离线非确定性根源，端上 HTP ctx 本用固定噪声）。
+- **真机验证（小米 15 Pro / 8 Elite / HTP ctxOk=3/3）**：0.32 半块引擎实时率 **101.6%**（输出 40657/40000 样本/秒，91s 无积压），注入持续送达，无丢块。
+- **OPT-B**：设置页"块长/步进"硬编码 0.64/0.54 显示 bug 修复（曾误导排查两轮）；Debug 新增"流式块长 B / 流式前瞻 FUTURE / 测量流引擎延迟"（针对角色包模式 RVCStream 路径，默认 37/12=原版，未改默认行为）。
+- **教训记录**：① scp 漏 `-P 2222` 静默失败→装了旧包（已改用带核对的安装流程）；② AutoProbe 诊断写 block_diag 用默认 0.64，曾误判"引擎没切半块"——以 opt_a_trace.log + logcat RvcOptA 为准。
+- **待办**：①真机每块耗时（需有声输入/用户说话）；②端到端脉冲回环；③音质 A/B 试听（UNKNOWN，未验证）；④B=25/20 前沿矩阵实测；⑤验证 OPT-B 的 RVCStream 路径参数化（pyStreamCreate 已接 prefs stream_b/stream_future，未实测）。
