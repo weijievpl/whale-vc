@@ -30,3 +30,9 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 - **OPT-B**：设置页"块长/步进"硬编码 0.64/0.54 显示 bug 修复（曾误导排查两轮）；Debug 新增"流式块长 B / 流式前瞻 FUTURE / 测量流引擎延迟"（针对角色包模式 RVCStream 路径，默认 37/12=原版，未改默认行为）。
 - **教训记录**：① scp 漏 `-P 2222` 静默失败→装了旧包（已改用带核对的安装流程）；② AutoProbe 诊断写 block_diag 用默认 0.64，曾误判"引擎没切半块"——以 opt_a_trace.log + logcat RvcOptA 为准。
 - **待办**：①真机每块耗时（需有声输入/用户说话）；②端到端脉冲回环；③音质 A/B 试听（UNKNOWN，未验证）；④B=25/20 前沿矩阵实测；⑤验证 OPT-B 的 RVCStream 路径参数化（pyStreamCreate 已接 prefs stream_b/stream_future，未实测）。
+
+## 2026-11-28 OPT-C 注入防漏音轮（helper DEX 重建）
+- VmicInject.java 三处修复（借鉴 mobile-rvc 防漏音三板斧）：启动填满缓冲 / 待命垫静音 / 断开清残留+重新垫满。
+- 真机验证：inject.log 6 轨各 prefill 7688B；注入送达计数 50274 样本/秒（待命垫底生效）；引擎输出 104.7% 实时率。
+- 编译链恢复：javac(1.17) + /opt/mini-sdk/build-tools/35.0.0/d8 → assets/vmicinject/classes.dex（13336B）。
+- 待验收：首句漏音改善需真人语音消息场景 A/B（用户试听）。
