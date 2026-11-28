@@ -2386,8 +2386,10 @@ def set_block_sec(sec):
     """
     global BLOCK_SEC, BLK16, NFEAT, HISTF, HIST16, CV_HIST16, _HOLD_BLOCKS, HOP_IN, XF_OUT
     sec = float(sec)
-    if sec not in (0.64, 0.32):
-        raise ValueError("block_sec 仅支持 0.64 / 0.32, got %r" % sec)
+    # 【RTF 实测矩阵 2026-11-28】0.64: RTF 0.46(最优) | 0.48: ~0.83(可行,收益小)
+    # | 0.32: ~1.18 超预算不可行(已回滚)。0.25 结构通但更紧。默认 0.64。
+    if sec not in (0.64, 0.48, 0.32, 0.25):
+        raise ValueError("block_sec 仅支持 0.64 / 0.48 / 0.32 / 0.25, got %r" % sec)
     BLOCK_SEC = sec
     BLK16 = int(BLOCK_SEC * SRC_SR)
     NFEAT = int(BLOCK_SEC * 100)
