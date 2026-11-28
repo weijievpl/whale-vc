@@ -141,8 +141,11 @@ fun GlassSettingsScreen(
             Spacer(Modifier.height(8.dp))
             // 【v224 / C3】每行标明"来源"：是实测、是常量、还是系统回报。
             // 上一轮只写数字不写来源，导致"0.64 s"被当成实测延迟读。
-            LatencyInfoRow("块长", "0.64 s", GlassPalette.Ink)
-            LatencyInfoRow("步进", "0.54 s", GlassPalette.Ink3)
+            // 【OPT-A 修】块长/步进改为读用户设置（此前硬编码 0.64/0.54，
+            // 半块模式启动后这里仍显示 0.64，误导排查——trace 与 UI 打架两轮）。
+            val _blkSec = try { blockSecHalf.toDouble() } catch (_: Throwable) { 0.64 }
+            LatencyInfoRow("块长", "%.2f s".format(_blkSec), GlassPalette.Ink)
+            LatencyInfoRow("步进", "%.2f s".format(_blkSec - 0.10), GlassPalette.Ink3)
             // 【v223.3 / M3】口径写清楚：这是"每块处理耗时"，不是端到端延迟。
             // 之前这里只写"推理"，与上方"端到端延迟"标题混在一起，
             // 容易被当成延迟总量读。
