@@ -49,3 +49,8 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 - **真机验证**：手动锚定死 pid → helper listening → 2s 检出 → 自愈退出，全链路 OK。
 - **顺手修**：rmvpe.onnx 只接受 mel time=32/64（导出常量写死），0.25 块 24 帧必崩 → _f0 对齐 32/64，0.25 全链路离线跑通（实验档，未启用）。
 - **调试教训**：手动 spawn helper 必须带 `VMIC_STATE_DIR`，否则日志/pid 锚点目录错位造成"自愈不触发"假象；pkill -f 会误杀含关键字的 ssh 会话。
+
+## 2026-11-28 最终交付报告
+- 交付报告：/workspace/handover/DELIVERY_OPT.md（任务书 12 项全对照；音质=UNKNOWN 待试听验收）。
+- 优化链 6 commit：33c4fda(A) → 79afabe(B) → dc515b6(B.1) → f826149(A.2) → 339371d(C) → f2b35c0(C.2)。
+- 注意：设备上安装的 APK（067a81b4）assets 尚未含孤儿自愈 DEX（已单独推送到 vmic/ 目录生效）；下次构建自动带上。
