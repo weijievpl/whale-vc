@@ -36,3 +36,9 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 - 真机验证：inject.log 6 轨各 prefill 7688B；注入送达计数 50274 样本/秒（待命垫底生效）；引擎输出 104.7% 实时率。
 - 编译链恢复：javac(1.17) + /opt/mini-sdk/build-tools/35.0.0/d8 → assets/vmicinject/classes.dex（13336B）。
 - 待验收：首句漏音改善需真人语音消息场景 A/B（用户试听）。
+
+## 2026-11-28 内存纪律 + 稳定性发现
+- **用户指令（长期生效）**：测试→立即清理→循环。测试会话结束后立刻杀 RVC 引擎/注入 helper/离线 bench 进程，不让内存常驻。
+- **稳定性发现**：引擎在前台重压（抖音 1.7GB+）下被系统 LMK 杀死，root helper（VmicInject）变孤儿残留占着 AudioPolicy——已手动清理。待修项：App 死亡时 helper 孤儿回收/自愈（参考 mobile-rvc"shell 服务被杀自动重启"）。
+- **内存实测**：系统 15GB，free 293MB 时 RVC 引擎被杀。大户：抖音 2.1GB / system_server+SystemUI 1GB / dsh 环境 630MB。RVC 引擎 RSS 未进前 18（~百 MB 级）。
+- **OPT-A.2**：rmvpe.onnx 只接受 time=32/64（导出常量写死），0.25 块 mel 24 帧必崩 → _f0 对齐 32/64；0.25 全链路离线跑通（真机 RTF 估算 ~0.75，暂不启用，留作实验档）。
