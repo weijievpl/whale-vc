@@ -1417,11 +1417,14 @@ class OnnxRole:
                 # 首块/失败后都能自恢复（否则 _cv_hist 永远建立不起来）。
                 _cv_hist_old = getattr(self, "_cv_hist", None)
                 if HISTF > 0:
-                    if _cv_hist_old is not None and len(_cv_hist_old) == BLK16:
+                    # 窗口跨度 = GEN_WIN*160 = 10240 = HIST16 + BLK16。
+                    # 历史段长度必须用 HIST16（0.32 时恰好 == BLK16，掩盖了
+                    # 早期实现用 BLK16 的 bug；0.25/0.16 会喂出 20480 被拒）。
+                    if _cv_hist_old is not None and len(_cv_hist_old) == HIST16:
                         _cv_in = np.concatenate([_cv_hist_old, b16[:BLK16]])
                     else:
                         _cv_in = np.concatenate(
-                            [np.zeros(BLK16, np.float32), b16[:BLK16]])
+                            [np.zeros(HIST16, np.float32), b16[:BLK16]])
                 else:
                     _cv_in = b16
                 emb = _as_feat2d(_pick_output(
@@ -1432,7 +1435,8 @@ class OnnxRole:
                     e100 = np.concatenate([
                         e100, np.repeat(e100[-1:], GEN_WIN - e100.shape[0], axis=0)
                     ], axis=0)
-                self._cv_hist = b16[-BLK16:].astype(np.float32).copy()
+                self._cv_hist = (b16[-HIST16:] if HIST16 > 0
+                                 else b16[-BLK16:]).astype(np.float32).copy()
                 return np.ascontiguousarray(e100[:GEN_WIN], np.float32)
             # 【OPT-A】gen 窗口 = seg 的最后 HIST16+BLK16 个样本（10240）。
             # 0.64s 时 _w0=(20480-10240)//320=32，与原 f0_frame+31 完全一致。
@@ -1666,6 +1670,13 @@ class OnnxRole:
             if n_mel < 4:
                 mel = np.pad(mel, ((0, 0), (0, 4 - mel.shape[1])))
                 n_mel = 4
+            # 【OPT-A 修】rmvpe.onnx 内部 Reshape 为常量（导出写死），
+            # 实测只接受 time=32 / 64（0.64/0.32 块恰好 32 帧达标，掩盖约束；
+            # 0.25 块出 24 帧 → decoder Concat 1 vs 2 崩）。对齐到 32/64。
+            n_mel_t = 32 if n_mel <= 32 else 64
+            if n_mel != n_mel_t:
+                mel = np.pad(mel, ((0, 0), (0, n_mel_t - mel.shape[1])))
+            n_mel = n_mel_t
             mel = np.ascontiguousarray(mel[:, :n_mel][None], np.float32)
             raw = np.asarray(self.s_f0.run({"input": mel})["output"], np.float32)
             prob = raw.reshape(-1, 360) if raw.size % 360 == 0 else raw.reshape(-1, raw.shape[-1])
