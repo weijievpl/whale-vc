@@ -1107,7 +1107,7 @@ _DBG = {"in_peak": 0.0, "in_clip": 0, "out_peak": 0.0, "out_clip": 0}
 
 def stream_create(native_lib_dir, files_dir, uid, profile=False,
                   f0_up_key=0, rms_mix_rate=0.75, index_rate=0.75, protect=0.33,
-                  f0_win=64, future=30, role_dir=None, dsp_soc=None):
+                  f0_win=64, future=30, role_dir=None, dsp_soc=None, block_b=None):
     """创建/重建 RVCStream 全局单例(真流式状态机)。参数变化时重建。
     role_dir: 角色包解压根目录;None = 全从 files_dir 读(旧行为)。
     dsp_soc: 本机 SoC(如 sm8750),libgsv 据此选 V79 Stub。
@@ -1131,7 +1131,8 @@ def stream_create(native_lib_dir, files_dir, uid, profile=False,
     _STREAM = RVCStream(native_lib_dir, files_dir, uid, profile=profile,
                         f0_up_key=f0_up_key, rms_mix_rate=rms_mix_rate,
                         index_rate=index_rate, protect=protect,
-                        f0_win=f0_win, future=future, role_dir=role_dir)
+                        f0_win=f0_win, future=future, role_dir=role_dir,
+                        block_b=block_b)
     _STATE["loaded_role_dir"] = role_dir
     return True
 

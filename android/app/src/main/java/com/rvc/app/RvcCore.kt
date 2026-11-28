@@ -118,9 +118,13 @@ class RvcCore(applicationContext: Context) {
         block: Int, nb: Int, roleDir: String? = RoleManager.currentRoleDir(filesDir, prefs),
     ) {
         ensurePy()
+        // 【OPT-B】流式块长/前瞻可调（Debug prefs，默认 37/12=原版行为）
+        val streamB = prefs.getInt("stream_b", 37)
+        val streamFuture = if (nb == 12) prefs.getInt("stream_future", 12) else nb
+        android.util.Log.i("RvcOptA", "pyStreamCreate B=" + streamB + " future=" + streamFuture)
         py().callAttr("stream_create", nativeLibDir(), filesDir.absolutePath,
-            uid(), profile, key, rms, idx, prot, block, nb,
-            roleDir, RoleManager.effectiveSoc())
+            uid(), profile, key, rms, idx, prot, block, streamFuture,
+            roleDir, RoleManager.effectiveSoc(), streamB)
     }
 
     /** App 内录音试听：48k fp32 输入块 → 40k fp32 输出块。 */
@@ -212,7 +216,9 @@ class RvcCore(applicationContext: Context) {
             // Android 不能可靠改 System.getenv；Python 侧提供 setter 更安全。
             pyOnnx().callAttr("set_f0_backend", f0Backend)
             // 【OPT-A】块长：0.64=原版全块 / 0.32=半块流式（set_block_sec 校验）
+            android.util.Log.i("RvcOptA", "pyOnnxCreate blockSec=" + blockSec)
             pyOnnx().callAttr("set_block_sec", blockSec)
+            android.util.Log.i("RvcOptA", "set_block_sec done")
             pyOnnx().callAttr("create", dir.absolutePath, nativeLibDir(), useQnn, threads, pitch, rmsMix,
                 filesDir.absolutePath, RoleManager.effectiveSoc(),
                 true, true, true, indexRate, expGate,

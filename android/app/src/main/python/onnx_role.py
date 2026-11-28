@@ -2391,6 +2391,11 @@ def set_block_sec(sec):
                      "半块流式" if HISTF else "原版全块"))
     print(msg, flush=True)
     _logln(msg)
+    try:
+        with open(_o.path.join(_LOG_DIR, 'opt_a_trace.log'), 'a') as _tf:
+            _tf.write('[set_block_sec] sec=%r blk16=%d histf=%d\n' % (sec, BLK16, HISTF))
+    except Exception:
+        pass
     return True
 
 
@@ -2512,6 +2517,14 @@ def create(model_dir, native_lib_dir, use_qnn=True, threads=4,
     _EMIT = 0
     _END = 0
     _DROPPED = 0
+    try:
+        import os as _o2
+        with open(_o2.path.join(_LOG_DIR, 'opt_a_trace.log'), 'a') as _tf:
+            _tf.write('[create] BLOCK_SEC=%r BLK16=%d NFEAT=%d HISTF=%d mode=%s\n'
+                      % (BLOCK_SEC, BLK16, NFEAT, HISTF,
+                         getattr(_ROLE, 'mode', '?')))
+    except Exception:
+        pass
     # 【v229 / E1】每次 create 重置 f0 曲线缓存与 wav 计数，
     # 避免离线 A/B 两次运行的曲线混在一起。
     try:

@@ -261,6 +261,22 @@ fun GlassSettingsScreen(
                     }
                     GlassSwitch(blockSecHalf == "0.32") { vm.setBlockSec(if (it) "0.32" else "0.64") }
                 }
+                // 【OPT-B】生产流引擎(RVCStream)块长/前瞻 + 实时延迟测量
+                GlassInfoRow(
+                    "流式块长 B（帧）",
+                    "当前 %d · 点击 37→30→25→20 循环；延迟≈(B+前瞻)×10ms".format(vm.streamBSetting),
+                    onClick = { vm.setStreamB(vm.streamBSetting - if (vm.streamBSetting <= 20) -17 else 5) },
+                )
+                GlassInfoRow(
+                    "流式前瞻 FUTURE（帧）",
+                    "当前 %d · 点击 12→8→6→4 循环；越小越快、边界质量风险越大".format(vm.streamFutureSetting),
+                    onClick = { vm.setStreamFuture(vm.streamFutureSetting - if (vm.streamFutureSetting <= 4) -8 else 2) },
+                )
+                GlassInfoRow(
+                    "测量流引擎延迟",
+                    "需引擎运行中；实测稳态每块处理耗时 T_proc",
+                    onClick = { vm.measureStreamLatency() },
+                )
             }
             // 【v236 / A5】音频边界错误 —— **只在真的出错时出现**。
             //

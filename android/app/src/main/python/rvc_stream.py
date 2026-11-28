@@ -82,7 +82,8 @@ def _causal_interp(f0):
 class RVCStream:
     def __init__(self, native_lib_dir, files_dir, uid, profile=False,
                  f0_up_key=0, rms_mix_rate=0.75, index_rate=0.75, protect=0.33,
-                 f0_win=64, future=30, f0_smooth=3, denoise=True, role_dir=None):
+                 f0_win=64, future=30, f0_smooth=3, denoise=True, role_dir=None,
+                 block_b=None):
         """future: 启动/稳态未来(dec 帧, 默认30=300ms, 覆盖 hubert 块粒度 280ms)。
         f0_smooth: f0_i 轻量滑动平均核宽(>1 启用, 降块边界/暂估跳变去"电"; 1=关)。
         denoise: 输入侧 DeepFilterNet3 降噪(onnxruntime, 48k 直进 → 下采样 16k 给 RVC,
@@ -97,7 +98,11 @@ class RVCStream:
         # 输入侧降噪(DF3 onnxruntime: 48k 直进 → 16k 输出, 块级流式 +20ms lookahead)
         self._den = DF3Denoiser(native_lib_dir, files_dir) if denoise else None
         # 常量
-        self.T, self.R, self.B, self.WIN = 224, 12, 37, 61
+        # 【OPT-B】B 可调（dec 步进=发射粒度）：37=原版。调小 → 延迟 (B+FUTURE)*10ms
+        # 降低、窗口重叠更多（连续性更好）、dec 调用更频（HTP 有余量）。
+        # 下限 20 帧：保证 WIN(61) 窗口重叠 >= 24 帧且 F0_PRE 仍为正。
+        _b = 37 if block_b is None else int(block_b)
+        self.T, self.R, self.B, self.WIN = 224, 12, max(20, min(37, _b)), 61
         self.F0_POST = 12
         self.F0_PRE = f0_win - self.B - self.F0_POST     # 64 -> 15
         self.f0_win = f0_win

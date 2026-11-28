@@ -166,6 +166,42 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     )
     val blockSecSetting: StateFlow<String> = _blockSecSetting.asStateFlow()
 
+    // ---- 【OPT-B】流式块长/前瞻（生产 RVCStream 路径） ----
+    val streamBSetting: Int get() = core.prefs.getInt("stream_b", 37)
+    val streamFutureSetting: Int get() = core.prefs.getInt("stream_future", 12)
+
+    fun setStreamB(v: Int) {
+        if (AppAudioPreview.isRunning()) {
+            _notice.value = "请先停止变声，再切换流式块长"; return
+        }
+        val v2 = if (v < 20) 37 else v   // 37→30→25→20 循环，20 以下回 37
+        core.prefs.edit().putInt("stream_b", v2).apply()
+        _notice.value = "流式块长 B=$v2 帧（下次启动生效；延迟≈(B+前瞻)×10ms）"
+    }
+
+    fun setStreamFuture(v: Int) {
+        if (AppAudioPreview.isRunning()) {
+            _notice.value = "请先停止变声，再切换前瞻"; return
+        }
+        val v2 = if (v < 4) 12 else v   // 12→8→6→4 循环
+        core.prefs.edit().putInt("stream_future", v2).apply()
+        _notice.value = "流式前瞻 FUTURE=$v2 帧（下次启动生效）"
+    }
+
+    /** 实测流引擎稳态 T_proc（需引擎已启动；向流内喂 4 块合成音频）。 */
+    fun measureStreamLatency() {
+        if (!AppAudioPreview.isRunning()) {
+            _notice.value = "请先启动变声，再测量"; return
+        }
+        _notice.value = "测量中…"
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+            val ms = runCatching { core.pyStreamMeasureLatency() }
+                .getOrElse { -1.0 }
+            _notice.value = if (ms < 0) "测量失败（流未就绪）"
+                            else "流引擎 T_proc=%.0f ms（B=%d 前瞻=%d）".format(ms, streamBSetting, streamFutureSetting)
+        }
+    }
+
     fun setBlockSec(value: String) {
         if (value !in setOf("0.64", "0.32")) return
         if (AppAudioPreview.isRunning()) {
