@@ -644,6 +644,12 @@ object VirtualMicEngine {
                 //     （phase=LISTEN tracks=2 port=39117, policy 2→3）；
                 //   · 写死路径会把某个 ROM 的目录布局固化进代码，换机型可能反而找不到库。
                 val bootLog = "$dir/helper_boot.log"
+                // 【OPT-C.2 孤儿自愈】把本 App 的 pid 写进 vmic 目录：
+                // helper 周期检查 /proc/<pid> 是否还在；App 被系统 LMK 杀死后
+                // helper 会自我退出并释放 AudioPolicy（实测发现过孤儿 helper
+                // 长期残留——root 进程不参与 LMK，必须自愈）。
+                val appPidSetup = "echo ${android.os.Process.myPid()} > '$dir/app_pid'"
+                suExec(su, appPidSetup)
                 val run = "cd '$dir' && . '$dir/env.sh' && " +
                     "VMIC_STATE_DIR='$dir' " +
                     "CLASSPATH='$dir/vmic_inject.dex' nohup /system/bin/app_process " +
