@@ -22,3 +22,4 @@ F6｜完成（最小版 n=1 工程口径；像不像仍冻结）｜handover/f6_r
 C4 实测｜完成｜tools/c4_comfort_noise/实测记录.md｜2026-11-27T16:08:44+01:00
 F2 续｜完成（index_loaded=1 实测；恢复默认）｜VERIFY_BASELINE.md F2 续｜2026-11-27T17:04:31+01:00
 F2 恢复｜完成（门限自适应→关、索引开关→关，均副屏截图确认；实验分片已清）｜设置页截图 idxs.png｜2026-11-27T20:51:12+01:00
+E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓→mel_basis.bin 已补✓→emb_params.npz 已补✓→gf_speaker_emb.bin 缺失（全库搜索无果，前任环境未保留））｜rvc_debug.log 23:06-23:28 三次失败记录｜2026-11-27

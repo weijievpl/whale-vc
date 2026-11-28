@@ -227,6 +227,9 @@ object AppAudioPreview {
     /** 【v237/R3】F0 默认 CPU：HTP rmvpe 对拍未通过前不得作为正式路径。 */
     @Volatile var onnxF0Backend: String = "cpu"
 
+    /** 【OPT-A】块长秒数：0.64=原版 / 0.32=半块流式（Debug 可切换）。 */
+    @Volatile var onnxBlockSec: String = "0.64"
+
     /** Round13 Debug-only experiments; both are false in release/default sessions. */
     @Volatile var onnxExperimentalRelativeGate: Boolean = false
     @Volatile var onnxExperimentalIndex: Boolean = false
@@ -372,6 +375,7 @@ object AppAudioPreview {
                             rmsMix = onnxRmsMix,
                             indexRate = onnxIndexRate,
                             f0Backend = onnxF0Backend,
+                            blockSec = onnxBlockSec,
                             experimentalRelativeGate = onnxExperimentalRelativeGate,
                             experimentalIndex = onnxExperimentalIndex,
                         )

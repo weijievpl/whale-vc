@@ -198,6 +198,7 @@ class RvcCore(applicationContext: Context) {
         indexRate: Float = DEFAULT_INDEX_RATE,
         threads: Int = 6,
         f0Backend: String = "cpu",
+        blockSec: String = "0.64",
         experimentalRelativeGate: Boolean = false,
         experimentalIndex: Boolean = false,
     ) {
@@ -210,6 +211,8 @@ class RvcCore(applicationContext: Context) {
         try {
             // Android 不能可靠改 System.getenv；Python 侧提供 setter 更安全。
             pyOnnx().callAttr("set_f0_backend", f0Backend)
+            // 【OPT-A】块长：0.64=原版全块 / 0.32=半块流式（set_block_sec 校验）
+            pyOnnx().callAttr("set_block_sec", blockSec)
             pyOnnx().callAttr("create", dir.absolutePath, nativeLibDir(), useQnn, threads, pitch, rmsMix,
                 filesDir.absolutePath, RoleManager.effectiveSoc(),
                 true, true, true, indexRate, expGate,

@@ -31,6 +31,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     init {
         // 不依赖 UI 先打开：正式启动 AppAudioPreview 前就把持久化的安全默认值同步。
         AppAudioPreview.onnxF0Backend = core.prefs.getString("f0_backend", "cpu") ?: "cpu"
+        // 【OPT-A】块长偏好同步到运行时（默认 0.64 原版）
+        AppAudioPreview.onnxBlockSec = core.prefs.getString("block_sec", "0.64") ?: "0.64"
         AppAudioPreview.onnxExperimentalRelativeGate = BuildConfig.DEBUG && core.prefs.getBoolean("exp_r13_adaptive_gate", false)
         AppAudioPreview.onnxExperimentalIndex = BuildConfig.DEBUG && core.prefs.getBoolean("exp_r13_index", false)
     }
@@ -157,6 +159,25 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         core.prefs.getString("f0_backend", "cpu")?.lowercase() ?: "cpu"
     )
     val f0BackendSetting: StateFlow<String> = _f0BackendSetting.asStateFlow()
+
+    /** 【OPT-A】块长设置：0.64=原版全块 / 0.32=半块流式。 */
+    private val _blockSecSetting = MutableStateFlow(
+        core.prefs.getString("block_sec", "0.64") ?: "0.64"
+    )
+    val blockSecSetting: StateFlow<String> = _blockSecSetting.asStateFlow()
+
+    fun setBlockSec(value: String) {
+        if (value !in setOf("0.64", "0.32")) return
+        if (AppAudioPreview.isRunning()) {
+            _notice.value = "请先停止变声，再切换块长"
+            return
+        }
+        _blockSecSetting.value = value
+        AppAudioPreview.onnxBlockSec = value
+        core.prefs.edit().putString("block_sec", value).apply()
+        _notice.value = if (value == "0.32") "块长：0.32s（半块流式，延迟更低）"
+                        else "块长：0.64s（原版全块）"
+    }
 
     fun setF0Backend(value: String) {
         if (value !in setOf("cpu", "htp")) return

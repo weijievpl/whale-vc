@@ -83,6 +83,7 @@ fun GlassSettingsScreen(
     val audioErr by vm.audioErrCount.collectAsStateWithLifecycle()
     val audioErrLast by vm.audioErrLast.collectAsStateWithLifecycle()
     val experimentalAdaptiveGate by vm.experimentalAdaptiveGate.collectAsStateWithLifecycle()
+    val blockSecHalf by vm.blockSecSetting.collectAsStateWithLifecycle()
     val experimentalIndex by vm.experimentalIndex.collectAsStateWithLifecycle()
     var taps by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
 
@@ -248,6 +249,17 @@ fun GlassSettingsScreen(
                         Text("独立 4 万帧分片；默认关闭，复制失败不会启动", fontSize = 11.sp, color = GlassPalette.Ink3)
                     }
                     GlassSwitch(experimentalIndex) { vm.setExperimentalIndex(it) }
+                }
+                // 【OPT-A】块长切换：0.64=原版全块 / 0.32=半块流式
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("块长：0.32s 半块流式", fontSize = 14.sp, color = GlassPalette.Ink)
+                        Text("关=0.64s 原版；开=低延迟半块，仅下次启动生效", fontSize = 11.sp, color = GlassPalette.Ink3)
+                    }
+                    GlassSwitch(blockSecHalf == "0.32") { vm.setBlockSec(if (it) "0.32" else "0.64") }
                 }
             }
             // 【v236 / A5】音频边界错误 —— **只在真的出错时出现**。

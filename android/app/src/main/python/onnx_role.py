@@ -111,9 +111,20 @@ BLK16 = int(BLOCK_SEC * SRC_SR)
 # gen 仍按 64 帧滑窗 + OLA 推理。
 T = 64                                # gen 窗长（帧@100fps）
 NFEAT = int(BLOCK_SEC * 100)          # 特征帧数 = 块长@100fps
+# 【OPT-A 半块流式】BLOCK_SEC < 0.64 时启用：gen 仍消费固定 64 帧（T）窗口，
+# 窗口 = HISTF 帧历史特征 + NFEAT 帧当前块特征；每块只发射当前块对应的后
+# NFEAT 帧音频。模型与 HTP ctx 完全不动（仍是 64 帧固定输入）。
+# HISTF=0（默认 0.64s 块）时以下全部退化为原行为，逐字节等价。
+GEN_WIN = T
+HISTF = max(0, GEN_WIN - NFEAT)       # 0.64s→0；0.32s→32
+HIST16 = HISTF * 160                  # 窗口历史段对应样本数 @16k（0.32s→5120）
+CV_SEG16 = 20480                      # ContentVec 输入总长（含回看上下文）
+CV_HIST16 = CV_SEG16 - BLK16          # v9 回看历史（0.64s→10240；0.32s→15360）
 SILENCE_RMS = float(_os.environ.get("RVC_SILENCE_RMS", "0.030"))
 # 说完后继续走模型的块数（迟滞），避免句尾被切成硬静音 → "吞字"
 SPEAK_HOLD_BLOCKS = int(_os.environ.get("RVC_SPEAK_HOLD", "2"))
+# 【OPT-A】迟滞块数按块长缩放，保持实际 hangover 时长不变（默认 2 块 × 0.64s）
+_HOLD_BLOCKS = max(1, int(round(SPEAK_HOLD_BLOCKS * (0.64 / BLOCK_SEC))))
 
 
 class RelativeNoiseGate:
@@ -1036,6 +1047,7 @@ class OnnxRole:
         self.p_index = files_dir or model_dir
         self.basis = _mel_basis()
         self.t_hub = self.t_f0 = self.t_gen = 0.0
+        self._gen_f0_tail = None              # 【OPT-A】半块模式 f0 窗口历史
         # 【v0.3.4】gen 段细分为 CPU 侧 SineGen 与 HTP 侧 fromhar（累计值）
         self.t_sgen = 0.0
         self.t_fromhar = 0.0
@@ -1386,40 +1398,59 @@ class OnnxRole:
         # ---------- ORT ContentVec ----------
         if self.use_cv and not self.cv_htp:
             hist = getattr(self, "_cv_hist", None)
-            if hist is not None and len(hist) == BLK16:
+            if hist is not None and len(hist) == CV_HIST16:
                 seg = np.concatenate([hist, b16[:BLK16]])
             else:
-                seg = np.concatenate([np.zeros(BLK16, np.float32), b16[:BLK16]])
+                seg = np.concatenate([np.zeros(CV_HIST16, np.float32), b16[:BLK16]])
             # 优先兼容动态导出的 ContentVec；当前手机上的正式模型是定长
             # `source:[1,10240] -> embed:[1,31,768]`，会走 fallback。
             try:
                 emb_full = self.s_cv.run({"wav": np.ascontiguousarray(seg, np.float32)[None]})[0]
             except Exception:
                 # 定长模型：不能把 31 帧简单 repeat 后再「整段重复」补到 64 帧。
-                # 原实现 62 帧不足时 repeat 全数组得到 [0..61,0,1]，块尾突然回跳
+                # 原实现 62 帧不足时 repeat 全数组得到 [0..61, 0, 1]
+                # 块尾突然回跳
                 # 到块首内容；这是可直接由代码证明的时间轴错误，会制造块尾异响。
                 # 正确语义是复制最后一帧补齐，保持时间单调。
-                emb = _as_feat2d(_pick_output(self.s_cv.run({"source": b16[None, :]})),
-                                 where="contentvec(ORT)")
+                # 【OPT-A】半块模式：喂「窗口跨度」（上一块尾 BLK16 + 本块），
+                # 定长 10240 输入恰好覆盖 gen 窗口语义。历史缺失时补零，
+                # 首块/失败后都能自恢复（否则 _cv_hist 永远建立不起来）。
+                _cv_hist_old = getattr(self, "_cv_hist", None)
+                if HISTF > 0:
+                    if _cv_hist_old is not None and len(_cv_hist_old) == BLK16:
+                        _cv_in = np.concatenate([_cv_hist_old, b16[:BLK16]])
+                    else:
+                        _cv_in = np.concatenate(
+                            [np.zeros(BLK16, np.float32), b16[:BLK16]])
+                else:
+                    _cv_in = b16
+                emb = _as_feat2d(_pick_output(
+                    self.s_cv.run({"source": np.ascontiguousarray(_cv_in, np.float32)[None, :]})),
+                    where="contentvec(ORT)")
                 e100 = np.repeat(emb, 2, axis=0)
-                if e100.shape[0] < NFEAT:
+                if e100.shape[0] < GEN_WIN:
                     e100 = np.concatenate([
-                        e100, np.repeat(e100[-1:], NFEAT - e100.shape[0], axis=0)
+                        e100, np.repeat(e100[-1:], GEN_WIN - e100.shape[0], axis=0)
                     ], axis=0)
                 self._cv_hist = b16[-BLK16:].astype(np.float32).copy()
-                return np.ascontiguousarray(e100[:NFEAT], np.float32)
-            f0_frame = (len(seg) - BLK16) // 320                    # 当前块首帧 @50fps
-            cur = emb_full[f0_frame:f0_frame + 31]
+                return np.ascontiguousarray(e100[:GEN_WIN], np.float32)
+            # 【OPT-A】gen 窗口 = seg 的最后 HIST16+BLK16 个样本（10240）。
+            # 0.64s 时 _w0=(20480-10240)//320=32，与原 f0_frame+31 完全一致。
+            _wspan = HIST16 + BLK16                      # gen 窗口覆盖样本数
+            _w0 = (len(seg) - _wspan) // 320             # 窗口首帧 @50fps
+            cur = emb_full[_w0:]
             if cur.shape[0] < 2:
                 cur = np.pad(cur, ((0, 2 - cur.shape[0]), (0, 0)))
             e100 = np.repeat(cur, 2, axis=0)
-            if e100.shape[0] < NFEAT:
-                reps = int(np.ceil(NFEAT / max(1, e100.shape[0])))
-                e100 = np.repeat(e100, reps, axis=0)
-            self._cv_hist = b16[-BLK16:].astype(np.float32).copy()
+            if e100.shape[0] < GEN_WIN:
+                # 复制末帧补齐，保持时间单调（不用整体 repeat，防时间轴回跳）
+                pad_n = GEN_WIN - e100.shape[0]
+                e100 = np.concatenate(
+                    [e100, np.repeat(e100[-1:], pad_n, axis=0)], axis=0)
+            self._cv_hist = seg[-CV_HIST16:].astype(np.float32).copy()
             if self.verbose and self.n_blk <= 1:
                 print("[onnxrole] v9 回看式上下文已启用 (20240→20480, 当前块31帧)", flush=True)
-            return np.ascontiguousarray(e100[:NFEAT], np.float32)
+            return np.ascontiguousarray(e100[:GEN_WIN], np.float32)
 
         # ---------- v0：HTP ContentVec（定长 10240） ----------
         if self.use_cv and self.cv_htp:
@@ -1430,11 +1461,11 @@ class OnnxRole:
             # 同位帧"实测余弦 0.73~0.84（v9_lookback.py 的对齐就是这个公式）。
             if self.cv20480:
                 hist = getattr(self, "_cv_hist", None)
-                hist16 = hist if hist is not None else np.zeros(BLK16, np.float32)
-                if len(hist16) < BLK16:
+                hist16 = hist if hist is not None else np.zeros(CV_HIST16, np.float32)
+                if len(hist16) < CV_HIST16:
                     hist16 = np.concatenate(
-                        [np.zeros(BLK16 - len(hist16), np.float32), hist16])
-                seg = np.concatenate([hist16[-BLK16:], b16[:BLK16]])   # 20480
+                        [np.zeros(CV_HIST16 - len(hist16), np.float32), hist16])
+                seg = np.concatenate([hist16[-CV_HIST16:], b16[:BLK16]])   # 20480
                 if self.gsv.graph_name != getattr(self, "_cv_graph", "contentvec_20480"):
                     self.gsv.init(self._cv_path, getattr(self, "_cv_graph", "contentvec_20480"))
                 o = self.gsv.run({self.gsv.in_name(0): np.ascontiguousarray(
@@ -1445,20 +1476,22 @@ class OnnxRole:
                 if _ev.size % 768 != 0:
                     raise RuntimeError("contentvec ctx 输出不是 768 的整数倍: %d" % _ev.size)
                 emb = _ev.reshape(-1, 768)                             # [63,768]
-                f0_frame = BLK16 // 320                                # =32
-                cur = emb[f0_frame:f0_frame + 31]
+                # 【OPT-A】窗口首帧：seg 内窗口跨度（HIST16+BLK16=10240）起点。
+                # 0.64s 时 = (20480-10240)//320 = 32，与原 BLK16//320 一致。
+                _w0 = (len(seg) - (HIST16 + BLK16)) // 320
+                cur = emb[_w0:]
                 if cur.shape[0] < 2:
                     cur = np.pad(cur, ((0, 2 - cur.shape[0]), (0, 0)))
                 e100 = np.repeat(cur, 2, axis=0)                       # [62,768]
-                if e100.shape[0] < NFEAT:
+                if e100.shape[0] < GEN_WIN:
                     # 【v0.1.6 修】旧代码用 np.repeat 整体复制：
                     # 62 帧 → repeat(2) → 124 帧 → 取前 64 = [0..61, 0, 1]
                     # 块尾 2 帧的时间顺序被打乱（跳回块首内容）。
                     # 正确做法：复制末帧补齐（与音频推理的 pad 语义一致）。
-                    pad_n = NFEAT - e100.shape[0]
+                    pad_n = GEN_WIN - e100.shape[0]
                     e100 = np.concatenate(
                         [e100, np.repeat(e100[-1:], pad_n, axis=0)], axis=0)
-                self._cv_hist = b16[-BLK16:].astype(np.float32).copy()
+                self._cv_hist = seg[-CV_HIST16:].astype(np.float32).copy()
                 if self.verbose and self.n_blk <= 1:
                     print("[onnxrole] v9-HTP 回看式上下文已启用（20480 ctx）", flush=True)
                 # 【v0.1.6 修：块间串音根因】
@@ -1469,14 +1502,18 @@ class OnnxRole:
                 # 正确做法：只混合**真正重叠**的那 0.1s（HOP_IN 与 BLK16 之差）。
                 _ov_frames = max(1, int(round(XF_IN / BLK16 * NFEAT)))  # 10 帧
                 prev_tail = getattr(self, "_cv_prev_tail", None)
-                if (prev_tail is not None and len(prev_tail) >= _ov_frames
+                # 【OPT-A】半块模式窗口自带 HIST16 历史，跨窗特征错位（前窗尾
+                # 与本窗首在时间轴上不再同段），prev_tail 50/50 混合语义失效，
+                # 只在 0.64s 模式（HISTF=0）保留。
+                if (HISTF == 0 and prev_tail is not None
+                        and len(prev_tail) >= _ov_frames
                         and len(e100) >= _ov_frames):
                     # 上一块尾 _ov_frames 帧 ↔ 当前块首 _ov_frames 帧，这两个区间
                     # 在音频时间轴上是同一段，混合才有意义（50/50 消接缝）。
                     e100[:_ov_frames] = (0.5 * e100[:_ov_frames]
                                          + 0.5 * prev_tail[-_ov_frames:])
                 self._cv_prev_tail = e100.copy()
-                return np.ascontiguousarray(e100[:NFEAT], np.float32)
+                return np.ascontiguousarray(e100[:GEN_WIN], np.float32)
             if self.gsv.graph_name != getattr(self, "_cv_graph", "contentvec_10240"):
                 self.gsv.init(self._cv_path, getattr(self, "_cv_graph", "contentvec_10240"))
             _eo = self.gsv.run({self.gsv.in_name(0): np.ascontiguousarray(
@@ -1781,7 +1818,7 @@ class OnnxRole:
                 self._hold = _hold - 1
             else:
                 self._speaking = True
-                self._hold = SPEAK_HOLD_BLOCKS
+                self._hold = _HOLD_BLOCKS   # 【OPT-A】按块长缩放保持时长
             self.gate_open_blocks += 1
             self.gate_last_rms = _rms_now
             self.gate_last_noise = 0.0
@@ -1926,6 +1963,26 @@ class OnnxRole:
         if len(_v):
             self._f0_last = float(_v[-1])
 
+        # ---- 【OPT-A】f0 窗口组装：gen 窗口 = HISTF 帧历史 f0 + 当前块 f0 ----
+        # 注意对齐：块步进 HOP_IN=22 帧 < HISTF=32 帧，窗口历史的最早 10 帧
+        # 不在上一块里，必须用全局帧号（160 样本/帧）从近几块的缓存里取。
+        if HISTF > 0:
+            g0 = int(round(start16 / 160.0)) if start16 is not None and start16 >= 0 else None
+            f0_hist = np.zeros(HISTF, np.float32)
+            if g0 is not None:
+                _ring = getattr(self, '_f0_ring', None) or []
+                _lo = g0 - HISTF
+                for gi in range(_lo, g0):
+                    for (_gb, _arr) in reversed(_ring):
+                        _k = gi - _gb
+                        if 0 <= _k < len(_arr):
+                            f0_hist[gi - _lo] = _arr[_k]
+                            break
+                self._f0_ring = (_ring + [(g0, f0_blk)])[-4:]
+            f0_gen = np.concatenate([f0_hist, f0_blk])[:GEN_WIN]
+        else:
+            f0_gen = f0_blk
+
         # ---- gen 滑窗 OLA ----
         # gen 模型硬约束：输入必须固定 64 帧。
         # 旧调度 [0, STRIDE, 2*STRIDE, ...] 在 NFEAT 不整除 STRIDE 时
@@ -1936,12 +1993,14 @@ class OnnxRole:
         # 只要求覆盖无空洞，不要求权重和恒为 1）。
         WIN = T                                     # 64 帧
         STRIDE = 48                                 # 常规重叠 16 帧
-        starts = list(range(0, NFEAT - WIN + 1, STRIDE))
-        if starts[-1] != NFEAT - WIN:
-            starts.append(NFEAT - WIN)
+        # 【OPT-A】窗口总数按 GEN_WIN（64）算；半块模式 phone/f0_gen 均已
+        # 组装成 GEN_WIN 帧。0.64s 时 GEN_WIN==NFEAT，行为不变。
+        starts = list(range(0, GEN_WIN - WIN + 1, STRIDE))
+        if starts[-1] != GEN_WIN - WIN:
+            starts.append(GEN_WIN - WIN)
         n_win = len(starts)
         spf_out = OUT_SR // 100                     # 每帧 400 样本 @40k
-        acc = np.zeros(NFEAT * spf_out + spf_out, np.float32)
+        acc = np.zeros(GEN_WIN * spf_out + spf_out, np.float32)
         accw = np.zeros_like(acc)
         ramp = (0.5 * (1 - np.cos(np.pi * np.arange(16 * spf_out) /
                                   (16 * spf_out)))).astype(np.float32)
@@ -1963,7 +2022,7 @@ class OnnxRole:
             s = starts[wi]
             e = s + WIN                             # 恒为完整 64 帧，无 pad
             ph = np.ascontiguousarray(phone[s:e][None], np.float32)
-            fs = np.ascontiguousarray(f0_blk[s:e], np.float32)
+            fs = np.ascontiguousarray(f0_gen[s:e], np.float32)
             # _f0_to_coarse 返回 int64（ORT 模型要求）；ctx 里整型是 int32，
             # 实测维度：pitch 64*4=256B、phone_lengths/sid 各 4B —— 确认 int32。
             _coarse = _f0_to_coarse(fs)
@@ -2093,7 +2152,9 @@ class OnnxRole:
         self.t_gen += time.time() - _t_gen
 
         # 阶段 A：生成器子窗重叠相加后的块内波形（尚未做 RMS 包络）。
-        audio = acc[:out_len] / np.maximum(accw[:out_len], 1e-6)
+        # 【OPT-A】只发射当前块对应的后 NFEAT 帧（跳过窗口历史段）
+        _o0 = HISTF * spf_out
+        audio = acc[_o0:_o0 + out_len] / np.maximum(accw[_o0:_o0 + out_len], 1e-6)
         if real < BLK16:
             audio = audio[:max(1, int(round(real / BLK16 * len(audio))))]
         _probe_take('gen_ola', audio)
@@ -2304,6 +2365,35 @@ _F0_BACKEND_REQUEST = 'cpu'
 _F0_GUARD_REASON = '未运行'
 
 
+def set_block_sec(sec):
+    """【OPT-A 半块流式】运行时切换块长：0.64=原版 / 0.32=半块流式。
+
+    半块模式：gen 仍消费固定 64 帧（T）窗口，窗口 = HISTF(32) 帧历史特征
+    + NFEAT(32) 帧当前块特征，每块只发射当前块对应的音频。模型权重、
+    ONNX 图与 HTP ctx 完全不动。
+    必须在 create() 之前调用（本函数只改模块常量，create 会重置全部状态）。
+    """
+    global BLOCK_SEC, BLK16, NFEAT, HISTF, HIST16, CV_HIST16, _HOLD_BLOCKS, HOP_IN, XF_OUT
+    sec = float(sec)
+    if sec not in (0.64, 0.32):
+        raise ValueError("block_sec 仅支持 0.64 / 0.32, got %r" % sec)
+    BLOCK_SEC = sec
+    BLK16 = int(BLOCK_SEC * SRC_SR)
+    NFEAT = int(BLOCK_SEC * 100)
+    HISTF = max(0, GEN_WIN - NFEAT)
+    HIST16 = HISTF * 160
+    CV_HIST16 = CV_SEG16 - BLK16
+    _HOLD_BLOCKS = max(1, int(round(SPEAK_HOLD_BLOCKS * (0.64 / BLOCK_SEC))))
+    HOP_IN = BLK16 - XF_IN
+    XF_OUT = int(round(XF_IN / SRC_SR * OUT_SR))
+    msg = ("[onnxrole] set_block_sec(%s): BLK16=%d HOP_IN=%d NFEAT=%d HISTF=%d "
+           "(%s)" % (sec, BLK16, HOP_IN, NFEAT, HISTF,
+                     "半块流式" if HISTF else "原版全块"))
+    print(msg, flush=True)
+    _logln(msg)
+    return True
+
+
 def set_f0_backend(name='cpu'):
     """设置**下一次 create** 使用的 F0 后端。只接受 cpu/htp。"""
     global _F0_BACKEND_REQUEST
@@ -2407,7 +2497,7 @@ def create(model_dir, native_lib_dir, use_qnn=True, threads=4,
         _ROLE._speaking = False
         _ROLE._hold = 0
     if _ROLE is not None:
-        for _attr in ('_cv_prev_tail', '_cv_hist', '_lvl', '_ort_fallback'):
+        for _attr in ('_cv_prev_tail', '_cv_hist', '_gen_f0_tail', '_f0_ring', '_lvl', '_ort_fallback'):
             if hasattr(_ROLE, _attr):
                 try:
                     setattr(_ROLE, _attr, None if _attr != '_ort_fallback' else 0)
