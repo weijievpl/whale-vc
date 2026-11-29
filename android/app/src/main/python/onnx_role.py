@@ -2108,9 +2108,15 @@ class OnnxRole:
                 _t_sg = time.time()
                 #    ORT 侧名字保持 ONNX 原名（斜杠形式）
                 _SGEN_OUT = "/dec/m_source/l_sin_gen/Add_3_output_0"
+                # 【OPT-K】breath 长度按角色 upp 自适应（胡桃 400=25600 不变）
+                _upp = int(getattr(self, '_sgen_upp', 400))
+                _nb = _NOISE_BREATH if _upp == 400 else \
+                    np.ascontiguousarray(
+                        np.random.default_rng(20251108).standard_normal(
+                            WIN * _upp).astype(np.float32).reshape(1, -1, 1))
                 _sg = self.s_sgen.run({
                     "nsff0": fs.astype(np.float32)[None, :],
-                    "noise_breath": _NOISE_BREATH,
+                    "noise_breath": _nb,
                 })
                 self.t_sgen += time.time() - _t_sg
                 if _SGEN_OUT in _sg:
