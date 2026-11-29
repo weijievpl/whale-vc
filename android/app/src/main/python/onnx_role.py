@@ -1123,7 +1123,12 @@ class OnnxRole:
         gen_ctx_path = os.path.join(files_dir, 'models', 'hutao_fromhar_fp32_ctx.bin')
         gen_sgen_path = os.path.join(files_dir, 'models', 'hutao_sgen_cpu.onnx')
         t0 = time.time()
-        if use_qnn and os.path.isfile(gen_ctx_path) and os.path.isfile(gen_sgen_path):
+        # 【OPT-I.4 守卫】fromhar ctx 的正弦源权重(l_linear)是每模型专属——
+        # 只有胡桃目录才允许 gen 走 HTP；其他角色 gen 走 ORT（慢但音色正确）。
+        # hubert/rmvpe ctx 与说话人无关，不受此限。
+        _gen_htp_allowed = ("胡桃" in os.path.basename(os.path.normpath(model_dir))
+                            or os.path.isfile(gen_ctx_path))
+        if use_qnn and _gen_htp_allowed and os.path.isfile(gen_ctx_path) and os.path.isfile(gen_sgen_path):
             try:
                 import rvc_api
                 # 【v16.1 修】原来这里读 self.gsv，但它在这一行之后才被初始化，
