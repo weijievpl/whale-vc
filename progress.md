@@ -174,3 +174,4 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 - R42 烟测结论：牢大主启动路径守卫真机生效（日志实锤 gen=ORT 慢路径，未误用胡桃 ctx）✓；静音期输出 104% 无异常；BusScreen mode=HTP 显示口径对混合路径不精确（cosmetic，不修）。APP 已停，零残留。
 - R43：设备默认角色切回胡桃（pref current_role_id disk:牢大→disk:胡桃）——避免主人拿起手机直接用到慢路径角色。牢大保留为可选角色（ctx 编译后即实时）。
 - R44：DELIVERY_OPT.md 更新至 R44 状态（含 PC 编译交接指引）。
+- R45：交接包补漏——kobe_fromhar_engine.onnx.data(114MB 权重)漏拷已补；README 加"必须同目录"警告。解释：1.8MB=纯图结构, 114MB=权重(ONNX 外部数据拆分)。
