@@ -2434,6 +2434,45 @@ _F0_BACKEND_REQUEST = 'cpu'
 _F0_GUARD_REASON = '未运行'
 
 
+def prepare_role(model_dir, native_lib_dir, use_qnn=True, threads=6,
+                 pitch=0.0, rms_mix=0.75, files_dir=None, soc=None,
+                 index_rate=0.0, verbose=False):
+    """【热切换 MVP】后台构建新角色实例，不碰全局 _ROLE / push 流程。
+
+    同步调用（调用方 Kotlin 在自己的后台线程跑，1-2s）。失败抛异常由调用方
+    回退旧的"停止重启"路径。构建成功后用 swap_role() 原子换入。
+    """
+    return OnnxRole(model_dir, native_lib_dir, use_qnn, threads, pitch, rms_mix,
+                    verbose=verbose, files_dir=files_dir, soc=soc,
+                    index_rate=index_rate)
+
+
+def swap_role(new_role):
+    """【热切换 MVP】块边界原子换入新角色。
+
+    OLA 累加器（_ACC/_OUT/_WS/_POS）是模块级全局——换 _ROLE 天然无缝；
+    块间交叉淡化（_add_block 的 ramp 权重）自动掩盖接缝。
+    新角色从干净状态起（speaking/lvl/f0 历史重置），换音色语义正确。
+    失败（new_role=None）回退旧行为。
+    """
+    global _ROLE
+    old = _ROLE
+    if new_role is None:
+        return False
+    try:
+        old.close()
+    except Exception:
+        pass
+    _ROLE = new_role
+    _rms_state.agc = None
+    _rms_state.lvl = None
+    try:
+        _logln("[onnxrole] 热切换完成: %s" % getattr(new_role, 'mode', '?'))
+    except Exception:
+        pass
+    return True
+
+
 def set_block_sec(sec):
     """【OPT-A 半块流式】运行时切换块长：0.64=原版 / 0.32=半块流式。
 
