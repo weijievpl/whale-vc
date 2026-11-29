@@ -168,3 +168,6 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 - R41 破案：引擎无 bug！fresh create 下双渲染 corr=1.0（phone/f0 逐块一致）。R38 假异常=stage_lsd 同进程连跑 5 变体的跨 create 污染（fresh vs 其产物 corr 仅 0.077）→ ps_full_zeronoise 等多变体产物不可作回归参考。
 - **连带复核项**：torch 裁决的 A1/A2 也是同进程连渲染——A2 重渲染 fresh 后重验裁决。
 - 规则新增：**参考渲染必须 fresh 进程单 create**。
+- R41 复核完成：A1/A2 fresh 重渲染与旧渲染逐位一致（LSD 0.8111/0.9614 不变）→ **torch 裁决确认：gamma/EQ 保留，现配置客观最优**（A1 对参考全频段更近）。A1fresh vs A2fresh corr 0.9951（gamma/EQ 的影响集中在高频，听感差异本就细微）。
+- stage_lsd 的多变体产物（ps_full_zeronoise/ps_minimal 等）确认为污染件，仅保留作内部相对比较，不作回归参考。**规则：参考渲染必须 fresh 进程单 create**（已写进交接规范）。
+- 至此：gamma/EQ 悬案正式结案（无需试听），R38 假异常结案（引擎无 bug）。
