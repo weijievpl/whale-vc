@@ -157,3 +157,8 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 - **裁决：gamma/EQ 保留**——A1(现配置) vs A2(关闭) 对 torch 参考逐频段全胜（总LSD 0.81 vs 0.96，6-12k 1.63 vs 1.99，SNR -6.44 vs -6.83，包络 corr 0.793 vs 0.785）。之前"0.67×过头"结论被推翻（ONNX 参考自身网格偏差）。
 - 法则最终形态：**离我们引擎最近的"模型本声"= torch 原版整段推理**，LSD/SNR 对其最小化 = 音质最优。试听不再必需。
 - 现配置确立为"客观最优配置"，记录 torch_ref_hutao.wav 为永久锚点。
+## 2026-11-29 OPT-K 牢大 HTP 化第1期（PC 编译交接包就绪）
+- 生成器拆分：sgen(显式 breath 噪声, 输出名匹配引擎后缀匹配)+fromhar(4 输入, ε 烤入, sid=0 烤入, upp=480)。
+- 拆分对拍：vs torch 原图 LSD 0.186 ≈ 噪声差异基线 0.174 → 结构正确；ONNX 确定性自差 0。
+- 交接包：/sdcard/Download/DSH-Go/牢大ctx编译包/（kobe_fromhar_engine.onnx + hutao_sgen_cpu.onnx + README 编译/验证命令）。PC 编译产物放 /sdcard/models/牢大/models/hutao_fromhar_fp32_ctx.bin 即自动 HTP。
+- 引擎守卫放宽：角色目录存在专属 ctx 即允许该角色 gen HTP。
