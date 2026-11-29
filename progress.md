@@ -113,3 +113,4 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 ## 2026-11-29 OPT-I 热切换 MVP Python 侧（commit e45ddac）
 - prepare_role（后台构建新 OnnxRole，不碰 push 流程）+ swap_role（原子换入；OLA 累加器是模块级全局，换 _ROLE 天然无缝，现有块间交叉淡化自动掩盖接缝）。
 - 下轮：Kotlin 接线（setCurrentRole 分支：isRunning → 线程内 prepare+swap，失败回退旧停止路径）+ 离线验证 swap 后 push 不断流。
+- **离线验证通过**：swap_ok=True，swap 前后输出 rms 0.036/0.048（同量级无断崖），总输出 151200 样本健康，push 不断流。
