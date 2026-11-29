@@ -171,3 +171,4 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 - R41 复核完成：A1/A2 fresh 重渲染与旧渲染逐位一致（LSD 0.8111/0.9614 不变）→ **torch 裁决确认：gamma/EQ 保留，现配置客观最优**（A1 对参考全频段更近）。A1fresh vs A2fresh corr 0.9951（gamma/EQ 的影响集中在高频，听感差异本就细微）。
 - stage_lsd 的多变体产物（ps_full_zeronoise/ps_minimal 等）确认为污染件，仅保留作内部相对比较，不作回归参考。**规则：参考渲染必须 fresh 进程单 create**（已写进交接规范）。
 - 至此：gamma/EQ 悬案正式结案（无需试听），R38 假异常结案（引擎无 bug）。
+- R42 烟测结论：牢大主启动路径守卫真机生效（日志实锤 gen=ORT 慢路径，未误用胡桃 ctx）✓；静音期输出 104% 无异常；BusScreen mode=HTP 显示口径对混合路径不精确（cosmetic，不修）。APP 已停，零残留。
