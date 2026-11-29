@@ -100,3 +100,12 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 - 修回退缺陷：任一路失败只重跑失败路（原实现双跑 hub → 白耗 + 重复写 _cv_hist 状态，t_hub 翻倍实锤，状态错位是音质风险）。
 - 并行改为默认关（RVC_PARALLEL_F0=1 显式开启）：真机 T_proc 疑似变差（410 vs 315ms，负载混杂），待空闲复测后再定去留。
 - t_f0=0 归因：回退路径 f0 二次失败时异常短路 t_f0 行（会计问题），修复后自然消失。
+
+## 2026-11-29 热切换设计稿（吸纳 MicMask alpha.10，待实现）
+- 现状：setCurrentRole → AppAudioPreview.stop() → 用户手动重启（中断 + 手动操作）。
+- 设计（Python 侧为主，Kotlin 只改 setCurrentRole 分支）：
+  1. `prepare_role(model_dir,...)`：后台线程构建新 OnnxRole 实例（不碰全局 _ROLE/push 流程），完成放 _ROLE_PENDING；失败保留旧引擎并提示。
+  2. `swap_role()`：push 块边界原子换 _ROLE=pending；接缝用现有 XF_OUT 交叉淡化掩盖（MVP 不做状态接管——新 role 从干净状态起，块边界+淡化掩盖）。
+  3. Kotlin：setCurrentRole 若 isRunning → 调 prepare+swap（新线程），不停止；失败回退现行为。
+  4. 保护：phone_dim/图签名不同时 prepare 失败 → 回退旧"停止重启"路径；换角色参数(key/rms/idx)随新 role create 传入。
+- 预期收益：换音色零中断（体验对标 MicMask）；风险低（失败自动回退旧路径，可整体 revert）。
