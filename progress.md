@@ -146,3 +146,4 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 - R27：index 接入方案定稿——需写 faiss IVF-Flat 二进制解析器（IwFl 头→idx/cent/members/offsets/cent2/idx2 六分件，见 rvc_index.load_index spec），产出放 /sdcard/models/牢大/periphery/。风险：解析错=无声污染音色→必须先用 faiss（pip install faiss-cpu）交叉验证解析结果再接引擎。下轮以充足上下文实施。
 - R28：faiss-cpu 1.10.0 已装——index 转换的交叉验证工具就绪，下轮实施 tongyong.index 六分件转换（faiss 读→写引擎分件→faiss 重建交叉验证）。
 - R29：牢大 index 接入完成——tongyong.index(91680 帧) 重训 256 簇 IVF → 80000 帧(87% 密度, 超胡桃 46%) 六分件写入 /sdcard/models/牢大/periphery/；交叉验证 loaded=True + mix 实际生效。
+- R30：抓到主启动路径漏网 bug——pyOnnxCreate 的 useQnn=true 让牢大在真机用了胡桃 fromhar ctx（正弦源错权）且输出率 53.5%。加引擎侧守卫（胡桃目录才允许 gen HTP），重建安装 ff09d63e 后继版本。牢大真机实时化仍需专属 fromhar ctx 编译（PC QNN SDK 门控）。
