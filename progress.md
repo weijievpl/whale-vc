@@ -178,3 +178,4 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 - 交接包公网链接已生成并验证: https://files.catbox.moe/c0b8vw.zip (65.1MB, catbox 永久, 含 README+双件+权重)。提醒: 公网链接任何人可下载, 注意外传范围。
 - R46：gofile 直链攻坚放弃（wt 混淆 JS node 执行+解码遍历均未吐出 token，时间盒到）。两条 30 秒近路已给用户（PC curl 推 catbox / 手机浏览器直下）。部署全自动化已就绪：SHA-256 校验→解压→放置→qnn-net-run 真机自检→副屏热切换实测。
 - R47：部署脚本 tools/deploy_kobe_ctx.sh 入库（SHA 校验→解压→放置→qnn-net-run 真机自检一条命令）。ctx 包到达后: sh tools/deploy_kobe_ctx.sh <zip> 即完成全部部署。
+- R48：ctx 包未到（下载目录无今日新文件）。稳态待命：部署脚本就绪，文件到达即一条命令部署。
