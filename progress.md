@@ -109,3 +109,7 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
   3. Kotlin：setCurrentRole 若 isRunning → 调 prepare+swap（新线程），不停止；失败回退现行为。
   4. 保护：phone_dim/图签名不同时 prepare 失败 → 回退旧"停止重启"路径；换角色参数(key/rms/idx)随新 role create 传入。
 - 预期收益：换音色零中断（体验对标 MicMask）；风险低（失败自动回退旧路径，可整体 revert）。
+
+## 2026-11-29 OPT-I 热切换 MVP Python 侧（commit e45ddac）
+- prepare_role（后台构建新 OnnxRole，不碰 push 流程）+ swap_role（原子换入；OLA 累加器是模块级全局，换 _ROLE 天然无缝，现有块间交叉淡化自动掩盖接缝）。
+- 下轮：Kotlin 接线（setCurrentRole 分支：isRunning → 线程内 prepare+swap，失败回退旧停止路径）+ 离线验证 swap 后 push 不断流。
