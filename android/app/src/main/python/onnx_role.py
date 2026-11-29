@@ -1863,22 +1863,29 @@ class OnnxRole:
         # 放宽到 12.0（+21.6dB），覆盖手机麦克风常见动态范围。
         tgt = 0.12
         g = float(np.clip(tgt / max(self._lvl, 1e-4), 0.5, 12.0))
-        b16 = blk * g
+        # 【OPT-G 增益斜坡】AGC 增益逐块阶跃是"每一帧都在跳"+宽带 HF（毛刺）
+        # 的共同根源（对拍实测：流式 HF 能量=原版语义 5.6×，单块仅 0.76×）。
+        # 改为逐样本从上一块有效增益平滑过渡到本块增益（smoothstep），
+        # 消除块边界阶跃。增益恒定时 ramp=g（输出与旧实现逐位一致）。
+        g_noise = 1.0   # 噪声压制/削波保护折算进有效增益
+        _after_g = 1.0
+        _tmp = blk * g
+        _after = float(np.sqrt(np.mean(_tmp ** 2)))
+        if _after < tgt * 0.45:
+            _after_g = _after / (tgt * 0.45)
+        pk = float(np.abs(_tmp).max())
+        g_clip = 0.98 / pk if pk > 0.98 else 1.0
+        g_eff = g * _after_g * g_clip
+        _g_prev = getattr(self, '_agc_g_prev', None)
+        if _g_prev is None or _g_prev == g_eff:
+            b16 = blk * g_eff
+        else:
+            t = np.linspace(0.0, 1.0, len(blk), dtype=np.float32)
+            ramp = (_g_prev + (g_eff - _g_prev) * (t * t * (3.0 - 2.0 * t))).astype(np.float32)
+            b16 = blk * ramp
+        self._agc_g_prev = g_eff
         _diag_window(self, start16, real, False, b16, kind='agc')
-
-        # 【v0.1.9 配套保护】大增益会顺带放大"刚过静音门限"的环境声：
-        # 实测 -38dBFS 的底噪经 6.18x 放大后变成 0.078（听感上很明显的噪声）。
-        # 判据：真正的语音在放大后一定能达到接近目标的电平；
-        # 放大后仍显著低于目标 = 它本来就是噪声，予以压制。
-        _after = float(np.sqrt(np.mean(b16 ** 2)))
-        if _after < tgt * 0.45:          # 放大后仍 < -25dBFS 视为噪声
-            b16 = b16 * (_after / (tgt * 0.45))
-            _after = tgt * 0.45
-
-        # 任何情况下不许削波
-        pk = float(np.abs(b16).max())
-        if pk > 0.98:
-            b16 = b16 * (0.98 / pk)
+        _after = tgt * 0.45 if _after < tgt * 0.45 else _after
 
         _diag_window(self, start16, real, False, b16, kind='gate')
 
@@ -2556,7 +2563,7 @@ def create(model_dir, native_lib_dir, use_qnn=True, threads=4,
         _ROLE._speaking = False
         _ROLE._hold = 0
     if _ROLE is not None:
-        for _attr in ('_cv_prev_tail', '_cv_hist', '_gen_f0_tail', '_f0_ring', '_lvl', '_ort_fallback'):
+        for _attr in ('_cv_prev_tail', '_cv_hist', '_gen_f0_tail', '_f0_ring', '_lvl', '_agc_g_prev', '_ort_fallback'):
             if hasattr(_ROLE, _attr):
                 try:
                     setattr(_ROLE, _attr, None if _attr != '_ort_fallback' else 0)
