@@ -5,6 +5,7 @@
     import onnx_role
     role = onnx_role.create(...)
 """
+import os as _os
 import numpy as np
 import onnxruntime as _ort
 
@@ -13,7 +14,6 @@ class _PySess:
     """模拟 onnx_role._Sess 的最小接口：n_in / in_name / run。"""
 
     def __init__(self, path, threads=4):
-        import os as _os
         threads = int(_os.environ.get("RVC_ORT_THREADS", threads))
         so = _ort.SessionOptions()
         so.intra_op_num_threads = threads
@@ -36,6 +36,10 @@ class _PySess:
                     if nframes is None:
                         f0v = feed.get("nsff0")
                         nframes = int(np.asarray(f0v).shape[-1]) if f0v is not None else 64
+                    if _os.environ.get("RVC_NOISE_ZEROS") == "1":
+                        v = np.zeros((1, 192, nframes), np.float32)
+                        arrs.append(np.ascontiguousarray(v))
+                        continue
                     rng = np.random.default_rng(20251108)
                     base = rng.standard_normal(192 * 25600).astype(np.float32)
                     need = 192 * nframes
