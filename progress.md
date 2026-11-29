@@ -163,3 +163,4 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 - 交接包：/sdcard/Download/DSH-Go/牢大ctx编译包/（kobe_fromhar_engine.onnx + hutao_sgen_cpu.onnx + README 编译/验证命令）。PC 编译产物放 /sdcard/models/牢大/models/hutao_fromhar_fp32_ctx.bin 即自动 HTP。
 - 引擎守卫放宽：角色目录存在专属 ctx 即允许该角色 gen HTP。
 - R38 异常登记：同链（全链路零噪声）4s 渲染 vs R23 前段 corr=0.4539 但 rms 比 1.011——疑似输出时序错位（非电平/内容差异）。两侧已存盘（ps_full_r38.npy / ps_full_zeronoise.npy），下轮首要排查：①互相关扫滞后确认错位量 ②定位来源（OPT-K.2 只动 HTP 路径，离线应无涉，需证实）③门控/AGC 状态时序。**在查清前不要构建正式版**。
+- R39 定位：分歧从第 1 块即存在（[0s] corr 0.112→[2s] ≈0），rms/包络完全一致——特征=ε 噪声实现不同（若双侧都真为零应相关 ~0.999）。疑点：OPT-J 引擎 noise feed 与 shim autofill 的交互（可能是 R23 渲染时引擎未喂 noise 而由 shim 补，R38 时引擎自喂——两者的"零"语义是否一致需查）。下轮第一步：monkeypatch 打印实际喂入 gen 的 noise 范数。查清前保持 R38 疑冻状态。
