@@ -1862,7 +1862,12 @@ class OnnxRole:
         # 实测 in=-40dBFS → gain 截在 4.0 → 只有 -28dBFS，比正常说话低 8dB。
         # 放宽到 12.0（+21.6dB），覆盖手机麦克风常见动态范围。
         tgt = 0.12
-        g = float(np.clip(tgt / max(self._lvl, 1e-4), 0.5, 12.0))
+        # 【对拍调试】RVC_AGC_OFF=1 时跳过 AGC（原版语义：无输入归一，
+        # 响度交给 rms_mix_rate 包络匹配）。仅用于对拍测量，不默认启用。
+        if _os.environ.get("RVC_AGC_OFF") == "1":
+            g = 1.0
+        else:
+            g = float(np.clip(tgt / max(self._lvl, 1e-4), 0.5, 12.0))
         # 【OPT-G 增益斜坡】AGC 增益逐块阶跃是"每一帧都在跳"+宽带 HF（毛刺）
         # 的共同根源（对拍实测：流式 HF 能量=原版语义 5.6×，单块仅 0.76×）。
         # 改为逐样本从上一块有效增益平滑过渡到本块增益（smoothstep），
