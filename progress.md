@@ -165,3 +165,6 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 - R38 异常登记：同链（全链路零噪声）4s 渲染 vs R23 前段 corr=0.4539 但 rms 比 1.011——疑似输出时序错位（非电平/内容差异）。两侧已存盘（ps_full_r38.npy / ps_full_zeronoise.npy），下轮首要排查：①互相关扫滞后确认错位量 ②定位来源（OPT-K.2 只动 HTP 路径，离线应无涉，需证实）③门控/AGC 状态时序。**在查清前不要构建正式版**。
 - R39 定位：分歧从第 1 块即存在（[0s] corr 0.112→[2s] ≈0），rms/包络完全一致——特征=ε 噪声实现不同（若双侧都真为零应相关 ~0.999）。疑点：OPT-J 引擎 noise feed 与 shim autofill 的交互（可能是 R23 渲染时引擎未喂 noise 而由 shim 补，R38 时引擎自喂——两者的"零"语义是否一致需查）。下轮第一步：monkeypatch 打印实际喂入 gen 的 noise 范数。查清前保持 R38 疑冻状态。
 - R40（本轮封顶）探针定音：gen feed ε=0.0 确认生效——排除噪声假设，矛盾仍在（两次同链零噪声渲染从第 1 块波形去相关、rms 一致）。下一班头号任务：dump 两次渲染的 gen 输入（phone/f0）逐块对比，定位输入层差异源（候选：f0 mel 对齐/AGC _lvl 初值/gamma FFT 帧长）。查清前 R38 疑冻维持。
+- R41 破案：引擎无 bug！fresh create 下双渲染 corr=1.0（phone/f0 逐块一致）。R38 假异常=stage_lsd 同进程连跑 5 变体的跨 create 污染（fresh vs 其产物 corr 仅 0.077）→ ps_full_zeronoise 等多变体产物不可作回归参考。
+- **连带复核项**：torch 裁决的 A1/A2 也是同进程连渲染——A2 重渲染 fresh 后重验裁决。
+- 规则新增：**参考渲染必须 fresh 进程单 create**。
