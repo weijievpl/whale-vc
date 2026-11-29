@@ -139,3 +139,4 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 - **明确用户门控项**：①试听验收 ②牢大专属 fromhar ctx 编译（设备只有 qnn-net-run 无编译器，需 PC QNN SDK——编译后牢大可 HTP 实时）③空闲时段 T_proc 复测+长稳。
 - 设备零残留贯穿全程；27 个 commit 全部可独立回滚。
 - R22：零噪声约定回归基线建立（baseline_hutao_zeronoise.npy，13 块 0 丢帧）——未来所有音质回归统一参照。设备晨检：62.9°C（持续高温），零 RVC 残留。
+- R23（零噪声约定干净重测）：生产链路 vs minimal 相关 0.9765 / rms 1.30×（rmsmix 恢复了 AGC 的响度减半）；**HF vs 原版语义 5.59×过剩 → 0.67×略欠**——OPT-G 治根后 gamma/EQ 高频压制轻微过头（听感 UNKNOWN，试听裁决是否减配 gamma/EQ）。
