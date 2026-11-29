@@ -175,3 +175,4 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 - R43：设备默认角色切回胡桃（pref current_role_id disk:牢大→disk:胡桃）——避免主人拿起手机直接用到慢路径角色。牢大保留为可选角色（ctx 编译后即实时）。
 - R44：DELIVERY_OPT.md 更新至 R44 状态（含 PC 编译交接指引）。
 - R45：交接包补漏——kobe_fromhar_engine.onnx.data(114MB 权重)漏拷已补；README 加"必须同目录"警告。解释：1.8MB=纯图结构, 114MB=权重(ONNX 外部数据拆分)。
+- 交接包公网链接已生成并验证: https://files.catbox.moe/c0b8vw.zip (65.1MB, catbox 永久, 含 README+双件+权重)。提醒: 公网链接任何人可下载, 注意外传范围。
