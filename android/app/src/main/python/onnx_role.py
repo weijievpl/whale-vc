@@ -2442,12 +2442,14 @@ def prepare_role(model_dir, native_lib_dir, use_qnn=True, threads=6,
     同步调用（调用方 Kotlin 在自己的后台线程跑，1-2s）。失败抛异常由调用方
     回退旧的"停止重启"路径。构建成功后用 swap_role() 原子换入。
     """
-    return OnnxRole(model_dir, native_lib_dir, use_qnn, threads, pitch, rms_mix,
-                    verbose=verbose, files_dir=files_dir, soc=soc,
-                    index_rate=index_rate)
+    global _ROLE_PENDING
+    _ROLE_PENDING = OnnxRole(model_dir, native_lib_dir, use_qnn, threads, pitch, rms_mix,
+                             verbose=verbose, files_dir=files_dir, soc=soc,
+                             index_rate=index_rate)
+    return True
 
 
-def swap_role(new_role):
+def swap_role():
     """【热切换 MVP】块边界原子换入新角色。
 
     OLA 累加器（_ACC/_OUT/_WS/_POS）是模块级全局——换 _ROLE 天然无缝；
@@ -2455,8 +2457,9 @@ def swap_role(new_role):
     新角色从干净状态起（speaking/lvl/f0 历史重置），换音色语义正确。
     失败（new_role=None）回退旧行为。
     """
-    global _ROLE
-    old = _ROLE
+    global _ROLE, _ROLE_PENDING
+    new_role = _ROLE_PENDING
+    _ROLE_PENDING = None
     if new_role is None:
         return False
     try:

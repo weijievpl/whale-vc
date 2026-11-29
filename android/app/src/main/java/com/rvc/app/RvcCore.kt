@@ -239,7 +239,7 @@ class RvcCore(applicationContext: Context) {
 
     /** 【OPT-I 热切换】原子换入新角色。 */
     fun pyOnnxSwapRole(): Boolean =
-        pyOnnx().callAttr("swap_role", pyOnnx().callAttr("_ROLE")).toJava(Boolean::class.java)
+        pyOnnx().callAttr("swap_role").toJava(Boolean::class.java)
 
     /** 【v0.3.1】把 Kotlin 侧诊断写进 rvc_py.log（与 Python 日志同一文件）。 */
     fun logToPy(msg: String) {
