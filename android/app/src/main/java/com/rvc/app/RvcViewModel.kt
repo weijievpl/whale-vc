@@ -284,9 +284,23 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _currentRoleId.value = id
         restoreParams(id)
         if (AppAudioPreview.isRunning()) {
-            AppAudioPreview.stop()
-            _halActive.value = false
-            _notice.value = "角色已切换，试听已停止，请重新开启"
+            // 【OPT-I 热切换】运行中不停止：后台 prepare 新角色 → swap_role 原子换入，
+            // push 不断流（离线验证通过）。失败回退旧的"停止重启"路径。
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+                val ok = runCatching {
+                    PreviewSession.withOwnerPy {
+                        core.pyOnnxPrepareRole()
+                        core.pyOnnxSwapRole()
+                    }
+                }.getOrElse { false }
+                if (ok == true) {
+                    _notice.value = "角色已热切换（无中断）"
+                } else {
+                    AppAudioPreview.stop()
+                    _halActive.value = false
+                    _notice.value = "热切换失败，试听已停止，请重新开启"
+                }
+            }
         }
     }
 

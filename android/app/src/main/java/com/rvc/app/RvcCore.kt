@@ -228,6 +228,19 @@ class RvcCore(applicationContext: Context) {
         }
     }
 
+    /** 【OPT-I 热切换】构建新角色实例（不碰当前 push 流程）。 */
+    fun pyOnnxPrepareRole(): Boolean {
+        val dir = onnxModelDir() ?: throw RuntimeException("未找到 hutao.onnx")
+        ensurePy()
+        pyOnnx().callAttr("prepare_role", dir.absolutePath, nativeLibDir(), true, 6, 0f, 0.25f,
+            filesDir.absolutePath, RoleManager.effectiveSoc(), 0f)
+        return true
+    }
+
+    /** 【OPT-I 热切换】原子换入新角色。 */
+    fun pyOnnxSwapRole(): Boolean =
+        pyOnnx().callAttr("swap_role", pyOnnx().callAttr("_ROLE")).toJava(Boolean::class.java)
+
     /** 【v0.3.1】把 Kotlin 侧诊断写进 rvc_py.log（与 Python 日志同一文件）。 */
     fun logToPy(msg: String) {
         runCatching { pyOnnx().callAttr("klog", msg) }
