@@ -144,3 +144,4 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 - R25：设备晨检零残留（RVC/helper 0 进程），56°C 缓降；等待项：试听 A/B（主人）、T_proc 空闲复测、长稳。
 - R26：tongyong.index 头确认为标准 faiss IVF-Flat（IwFl）——可走 rvc_index 转换接入牢大（下轮任务，需建 periphery 分片）。
 - R27：index 接入方案定稿——需写 faiss IVF-Flat 二进制解析器（IwFl 头→idx/cent/members/offsets/cent2/idx2 六分件，见 rvc_index.load_index spec），产出放 /sdcard/models/牢大/periphery/。风险：解析错=无声污染音色→必须先用 faiss（pip install faiss-cpu）交叉验证解析结果再接引擎。下轮以充足上下文实施。
+- R28：faiss-cpu 1.10.0 已装——index 转换的交叉验证工具就绪，下轮实施 tongyong.index 六分件转换（faiss 读→写引擎分件→faiss 重建交叉验证）。
