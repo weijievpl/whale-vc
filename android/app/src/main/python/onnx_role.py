@@ -1883,7 +1883,47 @@ class OnnxRole:
         _diag_window(self, start16, real, False, b16, kind='gate')
 
         t0 = time.time()
-        phone = self._hub(b16)                      # [NFEAT, 768]
+        # 【OPT-E 并行】hub(ContentVec/HTP) 与 f0(rmvpe/CPU) 互不依赖、只读 b16，
+        # 顺序执行浪费了一个 CPU 集群。并行执行（ONNX/ctypes 推理都释放 GIL，
+        # 可真正并行）。等价性：两路结果与顺序完全一致（纯函数，无共享状态写冲突
+        # —— _hub 只写 _cv_hist/_cv_prev_tail，_f0 只写 _f0_hist/_f0_anchor）。
+        # 失败自动回退顺序路径。开关 RVC_PARALLEL_F0=0 可禁用。
+        _par = _os.environ.get("RVC_PARALLEL_F0", "1") != "0"
+        phone = None
+        f0 = None
+        _hub_err = None
+        if _par:
+            import threading as _th
+            _err_hub = []
+
+            def _run_hub():
+                nonlocal phone
+                try:
+                    phone = self._hub(b16)
+                except Exception as _e:
+                    _err_hub.append(_e)
+
+            def _run_f0():
+                nonlocal f0
+                try:
+                    f0 = self._f0(b16)
+                except Exception as _e:
+                    _err_hub.append(('f0', _e))
+
+            _th1 = _th.Thread(target=_run_hub)
+            _th2 = _th.Thread(target=_run_f0)
+            _th1.start(); _th2.start()
+            _th1.join(); _th2.join()
+            if _err_hub:
+                # 任一路失败：记日志，两路都重跑一次顺序路径兜底
+                try:
+                    _logln("[OPT-E] 并行推理异常，回退顺序路径: %r" % (_err_hub,))
+                except Exception:
+                    pass
+                phone = self._hub(b16)
+                f0 = self._f0(b16)
+        else:
+            phone = self._hub(b16)                      # [NFEAT, 768]
         # ---- 【v8.4】无声段 phone 衰减（修"气声爆/撕裂"根因）----
         # ContentVec 在无语音段仍输出接近响声幅度的伪特征（帧范数只差 10%），
         # 喂 gen 会凭空生成谐波哼声：实测输入 rms 0.014 的气声块，模型输出 0.060
@@ -1931,7 +1971,8 @@ class OnnxRole:
         self.t_hub += time.time() - t0
 
         t0 = time.time()
-        f0 = self._f0(b16)                          # [~NFEAT] rmvpe 输出
+        if f0 is None:
+            f0 = self._f0(b16)                      # [~NFEAT] rmvpe 输出
         self.t_f0 += time.time() - t0
 
         if len(f0) >= NFEAT:
