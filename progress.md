@@ -172,3 +172,4 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 - stage_lsd 的多变体产物（ps_full_zeronoise/ps_minimal 等）确认为污染件，仅保留作内部相对比较，不作回归参考。**规则：参考渲染必须 fresh 进程单 create**（已写进交接规范）。
 - 至此：gamma/EQ 悬案正式结案（无需试听），R38 假异常结案（引擎无 bug）。
 - R42 烟测结论：牢大主启动路径守卫真机生效（日志实锤 gen=ORT 慢路径，未误用胡桃 ctx）✓；静音期输出 104% 无异常；BusScreen mode=HTP 显示口径对混合路径不精确（cosmetic，不修）。APP 已停，零残留。
+- R43：设备默认角色切回胡桃（pref current_role_id disk:牢大→disk:胡桃）——避免主人拿起手机直接用到慢路径角色。牢大保留为可选角色（ctx 编译后即实时）。
