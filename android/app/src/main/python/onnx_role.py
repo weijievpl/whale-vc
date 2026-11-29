@@ -2675,6 +2675,18 @@ def _add_block(blk, start16):
     # 这样人声最多丢 0.64s，而不是整个通话彻底没声。
     try:
         a = _ROLE.block(blk, start16)          # 0.64s @40k，含逐块 RMS 包络
+        # 【OPT-H 断流软处理（借鉴 MicMask）】失败恢复后的第一个成功块，
+        # 头部 5ms 淡入——消除恢复瞬间的"咔"声（上一有效块与静音占位之间的
+        # 硬接缝）。正常连续成功路径不受影响（_BLOCK_FAILS==0）。
+        if globals().get('_BLOCK_FAILS', 0) > 0 and len(a) > 0:
+            _fade = int(0.005 * OUT_SR)
+            if 0 < _fade < len(a):
+                a = a.copy()
+                a[:_fade] *= np.linspace(0.0, 1.0, _fade, dtype=np.float32)
+            try:
+                _logln("[blockfail] 恢复：本块头部 5ms 淡入（消咔声）")
+            except Exception:
+                pass
         _BLOCK_FAILS = 0
     except Exception as e:
         _BLOCK_FAILS = globals().get('_BLOCK_FAILS', 0) + 1
