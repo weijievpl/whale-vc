@@ -180,3 +180,4 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 - R47：部署脚本 tools/deploy_kobe_ctx.sh 入库（SHA 校验→解压→放置→qnn-net-run 真机自检一条命令）。ctx 包到达后: sh tools/deploy_kobe_ctx.sh <zip> 即完成全部部署。
 - R48：ctx 包未到（下载目录无今日新文件）。稳态待命：部署脚本就绪，文件到达即一条命令部署。
 - R50：ctx 包仍未到。稳态持续（部署脚本+防呆自测就绪）。
+- R51：稳态（ctx 未到）。
