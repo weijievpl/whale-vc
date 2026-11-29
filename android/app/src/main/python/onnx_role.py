@@ -2177,7 +2177,14 @@ class OnnxRole:
                 _t_fh = time.time()
                 out = gs.run(_feed)
                 self.t_fromhar += time.time() - _t_fh
-                audio = np.asarray(out["audio"], np.float32).reshape(-1)[:WIN * spf_out]
+                audio = np.asarray(out["audio"], np.float32).reshape(-1)
+                # 【OPT-J 48k 模型支持】生成器输出率按图自适应（400/帧=40k，
+                # 480/帧=48k），非 40k 时重采样到 OUT_SR（40k 模型零变化）。
+                _spf_actual = len(audio) // max(1, (e - s))
+                if _spf_actual != spf_out and _spf_actual > 0:
+                    audio = _rs.resample(audio[:WIN * _spf_actual],
+                                         _spf_actual * 100, spf_out * 100)
+                audio = np.asarray(audio, np.float32)[:WIN * spf_out]
             else:
                 # 【v0.1.7】累计 ORT 回落次数；超过 5 次落盘一次警告，
                 # 否则用户永远不知道 gen 在慢路径上（每块多花 ~450ms）。
@@ -2191,14 +2198,37 @@ class OnnxRole:
                         _logln(_w)
                     except Exception:
                         pass
-                o = gen.run({
+                _gen_feed = {
                     "phone": ph,
                     "phone_lengths": np.array([WIN], np.int64),
                     "pitch": fs_c,
                     "nsff0": fs.astype(np.float32)[None, :],
                     "sid": np.array([0], np.int64),
-                })
-                audio = np.asarray(o["audio"], np.float32).reshape(-1)[:WIN * spf_out]
+                }
+                # 【OPT-J】图声明显式 noise 输入（如新导出模型）时补固定种子噪声
+                # （与 HTP ctx 固定噪声语义一致，离线/端上行为一致）
+                try:
+                    _gen_names = [gen.in_name(i) for i in range(gen.n_in)]
+                except Exception:
+                    _gen_names = []
+                if "noise" in _gen_names and "noise" not in _gen_feed:
+                    _nrng = getattr(self, '_noise_rng', None)
+                    if _nrng is None:
+                        _nrng = np.random.default_rng(20251108)
+                        self._noise_rng = _nrng
+                    _nf = ph.shape[1]
+                    if _os.environ.get("RVC_NOISE_ZEROS") == "1":
+                        _gen_feed["noise"] = np.zeros((1, 192, _nf), np.float32)
+                    else:
+                        _gen_feed["noise"] = np.ascontiguousarray(
+                            _nrng.standard_normal(192 * _nf).astype(np.float32).reshape(1, 192, _nf))
+                o = gen.run(_gen_feed)
+                audio = np.asarray(o["audio"], np.float32).reshape(-1)
+                _spf_actual = len(audio) // max(1, (e - s))
+                if _spf_actual != spf_out and _spf_actual > 0:
+                    audio = _rs.resample(audio[:WIN * _spf_actual],
+                                         _spf_actual * 100, spf_out * 100)
+                audio = np.asarray(audio, np.float32)[:WIN * spf_out]
                 har = np.zeros((1, WIN * spf_out, 1), np.float32)
             # v241: 在实际生产调用边界保存输入/输出，不改变 feed 或音频路径。
             _genprobe_take(self.n_blk, wi, ph, fs, _coarse[None, :], har, audio)
