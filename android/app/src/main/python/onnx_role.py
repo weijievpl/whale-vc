@@ -1900,7 +1900,9 @@ class OnnxRole:
         # 可真正并行）。等价性：两路结果与顺序完全一致（纯函数，无共享状态写冲突
         # —— _hub 只写 _cv_hist/_cv_prev_tail，_f0 只写 _f0_hist/_f0_anchor）。
         # 失败自动回退顺序路径。开关 RVC_PARALLEL_F0=0 可禁用。
-        _par = _os.environ.get("RVC_PARALLEL_F0", "1") != "0"
+        # 【默认关】真机 T_proc 疑似变差(410 vs 315ms, 负载混杂待复测)；
+        # 回退路径曾双跑 hub（t_hub 翻倍实锤）。验证后再开。
+        _par = _os.environ.get("RVC_PARALLEL_F0", "0") != "0"
         phone = None
         f0 = None
         _hub_err = None
@@ -1927,13 +1929,16 @@ class OnnxRole:
             _th1.start(); _th2.start()
             _th1.join(); _th2.join()
             if _err_hub:
-                # 任一路失败：记日志，两路都重跑一次顺序路径兜底
+                # 【修】只重跑失败的那一路——双跑会浪费一次推理且重复写
+                # _cv_hist 等状态（t_hub 翻倍实锤），状态错位是音质风险。
                 try:
-                    _logln("[OPT-E] 并行推理异常，回退顺序路径: %r" % (_err_hub,))
+                    _logln("[OPT-E] 并行推理异常，单路回退: %r" % (_err_hub,))
                 except Exception:
                     pass
-                phone = self._hub(b16)
-                f0 = self._f0(b16)
+                if phone is None:
+                    phone = self._hub(b16)
+                if f0 is None:
+                    f0 = self._f0(b16)
         else:
             phone = self._hub(b16)                      # [NFEAT, 768]
         # ---- 【v8.4】无声段 phone 衰减（修"气声爆/撕裂"根因）----
