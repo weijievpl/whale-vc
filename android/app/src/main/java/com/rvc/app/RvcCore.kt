@@ -232,7 +232,11 @@ class RvcCore(applicationContext: Context) {
     fun pyOnnxPrepareRole(): Boolean {
         val dir = onnxModelDir() ?: throw RuntimeException("未找到 hutao.onnx")
         ensurePy()
-        pyOnnx().callAttr("prepare_role", dir.absolutePath, nativeLibDir(), true, 6, 0f, 0.25f,
+        // 【正确性修复】fromhar HTP ctx 是按胡桃权重编译的（正弦源 l_linear
+        // 是每模型专属）——非胡桃角色禁用 gen HTP，否则正弦源用错模型的权重。
+        // use_qnn=false → gen 走 ORT（慢但正确）；胡桃正式路径不受影响。
+        val isHutao = dir.absolutePath.contains("胡桃")
+        pyOnnx().callAttr("prepare_role", dir.absolutePath, nativeLibDir(), isHutao, 6, 0f, 0.25f,
             filesDir.absolutePath, RoleManager.effectiveSoc(), 0f)
         return true
     }
