@@ -30,6 +30,7 @@
 - **注入防漏音三板斧**：启动填满缓冲 / 待命垫静音 / 断开清残留（防首句漏本音）
 - **孤儿 helper 自愈**：App 被系统回收后，Root helper 2 秒内自检退出并释放音频策略
 - **AGC 增益斜坡**：块内逐样本平滑过渡，消除块级增益跳变（真机实测宽带毛刺 −24%）
+- **应用内更新**：设置页「检查更新」→ 下载（GitHub 多镜像回退）→ SHA-256 校验 → 拉起安装器
 - **对拍体系**：见下节
 
 ### 音质判据（不需要人耳试听）
@@ -63,6 +64,13 @@
 3. 「模型」页导入音色：把标准 RVC 目录（`hutao.onnx` + `hubert768v2.onnx` + `rmvpe.onnx` + `contentvec_10240.onnx` + 可选 `periphery/` 索引）放到 `/sdcard/models/<音色名>/`
 4. 回到「总线」页点「启动变声」→ 「注入」开关打开，目标应用即可收到变声后的声音
 5. 调试页：设置页「版本」行连点 5 次进入（块长实验档、流引擎参数、公开基准入口）
+6. 更新：设置页「检查更新」（读仓库根 `update.json` / Release 资产；仓库需公开，
+   或在 prefs 里设 `update_url` 指向自建源）
+
+## 版本与更新日志
+
+见 [CHANGELOG.md](CHANGELOG.md)。发布流程：改 `versionName`/`versionCode` →
+构建 → 建 Release 并上传 APK 与 `update.json` → 更新仓库根 `update.json`。
 
 ---
 
