@@ -216,3 +216,9 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 - 诊断工具：新增 `set_gen_htp(on)` 开关（onnx_role）+ prefs["gen_htp"] + 基准侧标志文件 `files/gen_htp_off.flag`（存在即强制生成器走 ORT）。用于「胡桃 HTP vs ORT 音质 A/B」，判断生产路径是否也缺高频。
 - 本轮 A/B 未跑完（手机操作被用户暂停），标志文件已删除、App 已停，生产路径保持 HTP 原状。
 - 下一步：跑基准两次（带/不带标志）对比 6–12kHz 能量比。
+
+## 2026-11-30 胡桃 HTP vs ORT A/B（未完成，原因记录）
+- 诊断开关链路已验证可用（prefs + 基准标志文件 → 强制 gen 走 ORT）。
+- **阻塞**：ORT 全链内存 ~950MB，跑基准时被 lowmemorykiller 杀死（logcat 实锤：`Kill 'com.rvc.app' ... to free 947088kB rss`，reason swap low/thrashing）。设备当时 free 仅 229MB。
+- 结论：**该 A/B 只能在内存空闲时做**；也侧面印证 HTP 的必要性（ORT 路线的内存/速度都不适合实时）。
+- 清理：标志文件、残留 benchmark_inapp_active.json 已删，App 已停。
