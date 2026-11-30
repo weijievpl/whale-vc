@@ -39,6 +39,10 @@ fun UpdateRow(customUrl: String? = null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     // 自定义更新源：prefs["update_url"]（本机联调 / 自建源），参数优先
+    val prefs = remember {
+        ctx.getSharedPreferences("rvc_prefs", android.content.Context.MODE_PRIVATE)
+    }
+    var skipVer by remember { mutableStateOf(prefs.getString("update_skip_version", null)) }
     val override = customUrl ?: remember {
         runCatching {
             ctx.getSharedPreferences("rvc_prefs", android.content.Context.MODE_PRIVATE)
@@ -68,8 +72,13 @@ fun UpdateRow(customUrl: String? = null) {
                             is Updater.Result.Newer -> {
                                 pending = r.info
                                 progress = 0f
-                                showDialog = true
-                                status = "发现新版本 ${r.info.version}"
+                                if (r.info.version == skipVer) {
+                                    showDialog = false
+                                    status = "已跳过 ${r.info.version}（点此重新检查）"
+                                } else {
+                                    showDialog = true
+                                    status = "发现新版本 ${r.info.version}"
+                                }
                             }
                             is Updater.Result.Fail -> status = r.msg
                         }
@@ -154,6 +163,17 @@ fun UpdateRow(customUrl: String? = null) {
                                 downloading = false
                             }
                         }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TextButton(
+                    text = "跳过此版本",
+                    onClick = {
+                        if (downloading) return@TextButton
+                        prefs.edit().putString("update_skip_version", info.version).apply()
+                        skipVer = info.version
+                        showDialog = false
+                        status = "已跳过 ${info.version}"
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
