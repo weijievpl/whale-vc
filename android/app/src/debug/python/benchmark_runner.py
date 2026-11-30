@@ -28,6 +28,25 @@ THREE_IDS = (
 )
 
 
+def _gsv_profile():
+    """把 perf 里累计的 gsv 三段耗时摊成每 run 毫秒（诊断用，失败不影响基准）。"""
+    try:
+        import perf
+        out = {}
+        for g, v in (perf.REPORT.get("gsv", {}).get("by_graph", {}) or {}).items():
+            n = max(1, int(v.get("runs", 0)))
+            out[g] = {
+                "runs": n,
+                "ffi_ms": round(v.get("ffi_s", 0.0) * 1000.0 / n, 2),
+                "alloc_ms": round(v.get("alloc_s", 0.0) * 1000.0 / n, 2),
+                "execute_ms": round(v.get("execute_s", 0.0) * 1000.0 / n, 2),
+                "total_ms": round(v.get("total_s", 0.0) * 1000.0 / n, 2),
+            }
+        return out
+    except Exception as e:
+        return {"error": repr(e)}
+
+
 def _sha(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -335,6 +354,10 @@ def _one(row, model_dir, native_lib_dir, files_dir, out_root, gate_policy="curre
             "output_nonfinite": int(not np.isfinite(y).all()),
             "calls": counts,
             "block_timings": list(getattr(role, "blk_rows", [])),
+            # 【诊断】gsv(QNN) 每次 run 的三段分解：ffi(名字/类型查询) /
+            # alloc(输出缓冲) / execute(真正进 NPU)。用来判断 fromhar 那 ~76ms
+            # 到底是 NPU 慢还是 Python 包装慢——只有 execute 占大头才需要重编 ctx。
+            "gsv_profile": _gsv_profile(),
             "inferred_blocks": inferred,
             "engine_info": R.info(),
             "gate_mode_effective": getattr(role, "gate_mode", "?"),
