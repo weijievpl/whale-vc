@@ -1,0 +1,116 @@
+<!doctype html><html><head><meta charset='utf-8'><style>
+*{box-sizing:border-box;-webkit-font-smoothing:antialiased}
+html,body{margin:0;height:100%}
+body{width:360px;height:800px;overflow:hidden;font-family:"Noto Sans CJK SC",sans-serif}
+.screen{position:relative;height:100%;padding:0 14px 96px;display:flex;flex-direction:column;gap:12px}
+header{display:flex;align-items:center;justify-content:space-between;padding:18px 4px 4px}
+h1{margin:0;font-size:30px;letter-spacing:-.5px}
+.pill{display:flex;align-items:center;gap:6px;font-size:12px;padding:6px 12px;border-radius:999px}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block}
+.card{position:relative;padding:16px;display:flex;flex-direction:column;gap:12px}
+.row{display:flex;align-items:center;gap:12px}
+.avatar{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;font-size:19px;font-weight:600}
+.who{flex:1;min-width:0}
+.name{font-size:18px;font-weight:600}
+.meta{font-size:11.5px;margin-top:2px}
+.chev{font-size:22px;opacity:.5}
+.hr{height:1px}
+.meters{display:flex;gap:14px}
+.meter{flex:1;display:flex;flex-direction:column;gap:6px;font-size:11px}
+.meter span{opacity:.65}
+.meter b{font-size:12px;font-weight:500;text-align:right;margin-top:-18px}
+.meter i{display:block;height:5px;border-radius:3px;background:currentColor;opacity:.28}
+.meter::after{content:"";display:block;height:5px;border-radius:3px;margin-top:-5px}
+.cta{height:52px;border:0;border-radius:16px;font-size:16.5px;font-weight:600;display:flex;
+     align-items:center;justify-content:center;gap:8px;letter-spacing:.5px}
+.cta em{font-style:normal;font-size:13px}
+.chain{flex-direction:row;align-items:flex-start;justify-content:space-between;padding:18px 10px}
+.node{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12.5px}
+.node .ic{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-size:17px;margin-bottom:2px}
+.node b{font-weight:600}
+.node s{text-decoration:none;font-size:10.5px;opacity:.55}
+.link{flex:0 0 14px;height:1px;margin-top:22px}
+.status{display:grid;grid-template-columns:1fr 1fr;gap:14px 10px}
+.kv{display:flex;flex-direction:column;gap:3px;font-size:11px}
+.kv b{font-size:13.5px;font-weight:500}
+.path{grid-column:1/-1;display:flex;align-items:center;gap:6px;font-size:10.5px;opacity:.7;
+      padding-top:10px}
+.path i{width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.5}
+nav{position:absolute;left:12px;right:12px;bottom:12px;height:66px;display:flex;
+    align-items:center;justify-content:space-around;border-radius:22px}
+nav a{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10.5px;
+      text-decoration:none;width:56px;padding:6px 0;border-radius:14px}
+.nic{font-size:16px;line-height:1}
+
+body{background:#0a1017;color:#eef4fb}
+.screen{background:#0a1017}
+h1{font-weight:700;font-size:28px}
+.pill{background:#141d29;border:1px solid #1e2a3a;color:#9fb2c8}
+.dot{background:#3ddc97}
+.card{background:#111924;border:1px solid #1c2735;border-radius:16px}
+.avatar{background:#1c2735;color:#cfe3f7}
+.name{color:#f2f7ff}
+.meta{color:#7d8fa5}
+.hr{background:#1c2735}
+.meter{color:#8ea3ba}
+.meter i{background:#3b82f6}
+.meter::after{background:#1c2735}
+.cta{background:#3b82f6;color:#fff;border-radius:14px}
+.chain .ic{background:#151f2c;border:1px solid #1e2a3a;color:#9fb2c8}
+.link{background:#1e2a3a}
+.node s{color:#6c7f95}
+.status .kv span{color:#7d8fa5}
+nav{background:#111924;border:1px solid #1c2735}
+nav a{color:#7d8fa5}
+nav a.on{color:#60a5fa;background:#16202e}
+</style></head><body>
+<div class="screen">
+  <header>
+    <h1>总线</h1>
+    <span class="pill"><i class="dot"></i>Root · ksu</span>
+  </header>
+
+  <section class="card hero">
+    <div class="row">
+      <div class="avatar">胡</div>
+      <div class="who">
+        <div class="name">胡桃</div>
+        <div class="meta">key 0 · idx 0.95 · rms 0.25</div>
+      </div>
+      <div class="chev">›</div>
+    </div>
+    <div class="hr"></div>
+    <div class="meters">
+      <div class="meter"><span>输入</span><b>−∞ dB</b><i style="width:0%"></i></div>
+      <div class="meter"><span>输出</span><b>−∞ dB</b><i style="width:0%"></i></div>
+    </div>
+    <button class="cta"><em>▶</em>启动变声</button>
+  </section>
+
+  <section class="card chain">
+    <div class="node"><div class="ic">🎙</div><b>采集</b><s>48k</s></div>
+    <div class="link"></div>
+    <div class="node"><div class="ic">⚙</div><b>机架</b><s>旁路</s></div>
+    <div class="link"></div>
+    <div class="node"><div class="ic">〰</div><b>变声</b><s>—</s></div>
+    <div class="link"></div>
+    <div class="node"><div class="ic">🔈</div><b>注入</b><s>×5 类</s></div>
+  </section>
+
+  <section class="card status">
+    <div class="kv"><span>音频引擎</span><b>未运行</b></div>
+    <div class="kv"><span>注入通道</span><b>未启用</b></div>
+    <div class="kv"><span>引擎输出</span><b>未运行</b></div>
+    <div class="kv"><span>注入送达</span><b>引擎未运行</b></div>
+    <div class="path"><i></i>执行路径 —（引擎未启动）</div>
+  </section>
+
+  <nav>
+    <a class="on"><div class="nic">⌂</div>总线</a>
+    <a><div class="nic">◎</div>模型</a>
+    <a><div class="nic">⇄</div>机架</a>
+    <a><div class="nic">◔</div>声卡</a>
+    <a><div class="nic">⚙</div>设置</a>
+  </nav>
+</div>
+</body></html>
