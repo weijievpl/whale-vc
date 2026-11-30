@@ -1,9 +1,9 @@
 {
-  "tag": "v0.4.203",
-  "version": "0.4.203",
-  "notes": "### 修复\n- **高频偏闷**：输出 EQ 的 6kHz 以上衰减是按\"AGC 块级阶跃造成宽带毛刺\"时期标定的；\n  该根因已由 AGC 斜坡修复，而实测真机 HTP 在 6kHz 以上本就比 CPU 参考少约 40%，\n  旧值把声音进一步压闷。重新标定后（6-8k 0、8-14k −1.5dB、14-20k −8dB）：\n  | 频段 | 旧 | 新 | 目标(CPU 参考) |\n  |---|---|---|---|\n  | 6–12 kHz | 0.59× | **0.91×** | 1.00× |\n  | 12–20 kHz | 0.57× | **1.02×** | 1.00× |\n  （0–6kHz 未受影响：0.94 / 0.87 / 0.95）\n\n### 新增（开发侧）\n- 支持 `am start --ez open_debug true` 直达调试页，便于自动化跑基准。\n\n- 待办：胡桃 HTP/ORT 音质 A/B（需设备内存空闲；ORT 全链约 950MB，会被 LMK 杀）\n- 待办：48k 音色（牢大）专属 fromhar ctx —— 现有 ctx 真机高频仅 17%，需重编",
-  "apk_url": "https://github.com/weijievpl/whale-vc/releases/download/v0.4.203/app-debug.apk",
-  "size": 98569559,
-  "sha256": "cf9408a9c878497e63f3a1759220081073cb6bfac28376b9b6249467e0365a47",
+  "tag": "v0.4.204",
+  "version": "0.4.204",
+  "notes": "### 新增\n- **首次启动引导**：三步上手（准备模型 → 授予 Root → 启动变声并打开注入），只显示一次。\n  解决\"装上不知道要先放模型/开 Root/手动开注入，结果没声音\"的问题。\n\n### 文档\n- 新增 `docs/ROADMAP.md`：当前基线数字、三层音质判据（含踩坑规则）、已知问题表、下一步清单。",
+  "apk_url": "https://github.com/weijievpl/whale-vc/releases/download/v0.4.204/app-debug.apk",
+  "size": 98586243,
+  "sha256": "0f914c7fcd74c1d3907ae96a4b3ad33ab3d0003239b347b3f3ed02f099db9d05",
   "page_url": "https://github.com/weijievpl/whale-vc/releases"
 }
