@@ -204,3 +204,5 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 - 待验证：安装成功路径（需仓库公开 + 真实 HTTPS 下载后由用户点系统安装器）。
 - 产品化 2：应用名统一为「鲸变」（AndroidManifest label + 设置页关于标题）；设置页新增「GitHub 仓库」「发布与更新日志」两行外链。
 - 注意：pm install 后系统会把 App 拉起到主屏，必须 force-stop 避免打扰用户（已执行）。
+- 发布 **v0.4.201**（versionCode 244）：Release 已建，APK 94.0MB + update.json 均已上传；设备已安装并核对 versionName=0.4.201 / versionCode=244。
+- update.json 已指向 v0.4.201（tag/version/size/sha256/notes），仓库公开后「检查更新」即可真实拉取。

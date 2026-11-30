@@ -1,9 +1,9 @@
 {
-  "tag": "v0.4.200a-nightly2",
-  "version": "0.4.200a",
-  "notes": "当前发布版本。设置页 →「检查更新」可在此后自动获取新版本。",
-  "apk_url": "https://github.com/weijievpl/whale-vc/releases/download/v0.4.200a-nightly2/app-debug.apk",
-  "size": 100752819,
-  "sha256": "174e7f2823f75b5aa236dbe58b9853c651d9e07807c37759fcc8980b7b82b9be",
+  "tag": "v0.4.201",
+  "version": "0.4.201",
+  "notes": "· 新增应用内更新：设置页「检查更新」可检查/下载/校验/安装新版本\n· 应用更名「鲸变 WhaleVC」，设置页新增仓库与发布页入口\n· 胡桃音色基线：0.64s 块，真机实测 RTF 0.46\n· 多音色零中断热切换、任意 RVC .pth 接入（含 48k）\n· 注入防漏音三板斧 + 孤儿 helper 自愈\n· AGC 增益斜坡：宽带毛刺真机 -24%",
+  "apk_url": "https://github.com/weijievpl/whale-vc/releases/download/v0.4.201/app-debug.apk",
+  "size": 98564943,
+  "sha256": "a80b56189c67b6f7ac25b1a4b81ca366aa62d1520aeef4b1e5f163fa955aad9f",
   "page_url": "https://github.com/weijievpl/whale-vc/releases"
 }
