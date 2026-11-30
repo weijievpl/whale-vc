@@ -193,3 +193,4 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 - **处置**：ctx 已改名 .pending_verify 撤出角色目录（牢大维持 ORT 慢路径，音色正确）；头号待查项=核对 qnn-net-run 实际收到的输入（echo 输入特征统计 vs PC 端）。查清前不启用。
 - R46b：GitHub 上线——设备授权流完成（weijievpl），私有仓库 weijievpl/rvc-mobile 已建，v221-wip 全部 483 提交推送成功（打包 40MB）。此后每日小步更新。token 存 /tmp/gh_token.txt（重启失效需重新授权）。
 - R47b：GitHub Release v0.4.200a-nightly1 已发布（APK 96.1MB 附上）；仓库简介更新为当前状态（围绕 App 升级、每日更新）。
+- R48b：项目更名 **鲸变 WhaleVC**，仓库改为 weijievpl/whale-vc；README 全量重写为当前真实状态（小米15Pro/SM8750/V79 实测基线、热切换、48k 接入、音质法则、已知限制、红线），替换掉旧的 HAL/K50U/Magisk 时代描述。旧 URL 由 GitHub 自动重定向。
