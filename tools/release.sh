@@ -85,7 +85,7 @@ tok, repo, tag, title, apk = sys.argv[1:6]
 H = {"Authorization": "Bearer " + tok, "Accept": "application/vnd.github+json"}
 notes = open("update.json", encoding="utf-8").read()
 notes = json.loads(notes)["notes"]
-body = json.dumps({"tag_name": tag, "target_commitish": "v221-wip",
+body = json.dumps({"tag_name": tag, "target_commitish": "main",
                    "name": title, "body": notes, "draft": False, "prerelease": False}).encode()
 req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases", data=body, method="POST")
 for k, v in H.items(): req.add_header(k, v)

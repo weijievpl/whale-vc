@@ -43,7 +43,7 @@ object Updater {
     const val REPO = "whale-vc"
     const val REPO_URL = "https://github.com/$OWNER/$REPO"
     const val RELEASES_URL = "$REPO_URL/releases"
-    private const val BRANCH = "v221-wip"
+    private const val BRANCH = "main"
 
     private const val RELEASE_CHANNEL = "$REPO_URL/releases/latest/download/update.json"
     private const val RAW_CHANNEL =
