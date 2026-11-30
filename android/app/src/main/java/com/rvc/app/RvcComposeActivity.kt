@@ -205,7 +205,15 @@ private enum class RvcTab(val label: String, val icon: ImageVector) {
 @Composable
 private fun RvcApp() {
     // 调试页:全屏叠在五页之上。
-    var showDebug by rememberSaveable { mutableStateOf(false) }
+    // 【自动化友好】支持 `am start --ez open_debug true` 直达调试页：
+    // 自动跑基准/自检时不必再走"设置页版本行连点 5 次"。
+    val _actCtx = androidx.compose.ui.platform.LocalContext.current
+    var showDebug by rememberSaveable {
+        mutableStateOf(
+            (_actCtx as? android.app.Activity)
+                ?.intent?.getBooleanExtra("open_debug", false) == true
+        )
+    }
 
     val appVm: RvcViewModel = viewModel()
     val activityForAudit = LocalContext.current as? android.app.Activity
