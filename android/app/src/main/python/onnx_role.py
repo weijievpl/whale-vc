@@ -2455,6 +2455,7 @@ _OUT_BASE = 0
 _EMIT = 0            # 已 emit 的全局 40k 采样数
 _END = 0             # 真实输入终点（全局 16k 位置，不含 pad）
 _DROPPED = 0
+_IN16 = 0            # 累计推入的 16k 采样数（引擎延迟口径用）
 # 【v236 / A5】跨语言边界的"解包失败"计数，进程级、跨 role 重建不清零。
 #
 # ── 为什么这行日志存在了三周没人发现（A5 要求解释）──
@@ -4169,6 +4170,7 @@ def _push_impl(audio_48k):
         return _emit_final()               # DF3 攒块中，暂无输出
     _diag_stream('engine_input', a16, SRC_SR, _END)
     _ACC = np.concatenate([_ACC, a16])
+    globals()['_IN16'] = globals().get('_IN16', 0) + int(len(a16))
     _END = _ACC_BASE + len(_ACC)          # 真实输入终点（不含任何 pad）
 
     # 积压裁剪：实时性兜底。
@@ -4309,6 +4311,22 @@ def reset():
     _DROPPED = 0
 
 
+def _engine_latency_ms():
+    """引擎侧延迟：已消费输入时长 - 已发射输出时长（毫秒）。
+
+    口径：_POS 是已处理到的 16k 采样位置，_EMIT 是已交付给调用方的 40k 采样数。
+    两者之差 = 引擎内部缓冲（整块 + OLA + gamma/EQ 前瞻）造成的滞后。
+    **不含** AudioRecord 采集缓冲、注入通道/系统混音缓冲——那些在 App/系统层。
+    """
+    try:
+        _in = globals().get('_IN16', 0)
+        if _in <= 0:
+            return 0.0
+        return max(0.0, (_in / float(SRC_SR) - _EMIT / float(OUT_SR)) * 1000.0)
+    except Exception:
+        return 0.0
+
+
 def info():
     if _ROLE is None:
         return "onnx_role: 未创建"
@@ -4359,11 +4377,11 @@ def info():
     _f0why = (_F0_GUARD_REASON if _f0be == 'CPU' and getattr(_ROLE, 'use_htp', False)
               else 'CPU fallback')
     return ("onnx_role: mode=%s f0_backend=%s（%s） feat=%s ctx_src=%s init=%.2fs pitch=%.1f rms_mix=%.2f "
-            "块数=%d 丢帧=%d "
+            "引擎延迟=%.0fms 块数=%d 丢帧=%d "
             "每块 hub=%.0f f0=%.0f gen=%.0f(sgen=%.0f+htp=%.0f) 合计=%.0fms "
             "index_loaded=%s prot_effective=%s %s ctx_ok=%d/%d [%s] %s") % (
         _ROLE.mode, _f0be, _f0why, getattr(_ROLE, 'feat_name', '?'), _ctx_src, _ROLE.init_s, _ROLE.pitch,
-        _ROLE.rms_mix, _ROLE.n_blk, _DROPPED,
+        _ROLE.rms_mix, _engine_latency_ms(), _ROLE.n_blk, _DROPPED,
         _ROLE.t_hub * 1000 / n, _ROLE.t_f0 * 1000 / n, _ROLE.t_gen * 1000 / n,
         _tsg, _tfh,
         (_ROLE.t_hub + _ROLE.t_f0 + _ROLE.t_gen) * 1000 / n,

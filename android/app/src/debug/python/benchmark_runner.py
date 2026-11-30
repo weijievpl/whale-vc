@@ -254,6 +254,15 @@ def _one(row, model_dir, native_lib_dir, files_dir, out_root, gate_policy="curre
         # Exact current production snapshot: QNN enabled; 6 threads; key=0,
         # rms_mix=0.25, index=0, CPU F0; gamma/EQ enabled; no model override.
         R.set_f0_backend("cpu")
+        # 【诊断】files/block_sec.txt 里的值（如 0.32）用于基准测不同块长。
+        try:
+            import os as _os3
+            _bp = _os3.path.join(files_dir, "block_sec.txt")
+            if _os3.path.isfile(_bp):
+                _sec = float(open(_bp).read().strip())
+                R.set_block_sec(_sec)
+        except Exception:
+            pass
         # 【诊断】存在 gen_htp_off.flag 时强制生成器走 ORT，用于 HTP/ORT 音质 A/B。
         try:
             import os as _os2
