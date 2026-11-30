@@ -296,6 +296,8 @@ fun GlassSettingsScreen(
                     "本次 $audioErrN 块（$audioErrLast）",
                 )
             }
+            // 应用内更新：检查 → 更新说明 → 下载（多镜像 + SHA-256）→ 系统安装器
+            UpdateRow()
             GlassInfoRow(
                 "版本", "${vm.core.appVersionName()} · ${BuildConfig.GIT_BUILD_METADATA}", last = true,
                 onClick = {

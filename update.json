@@ -1,0 +1,9 @@
+{
+  "tag": "v0.4.200a-nightly2",
+  "version": "0.4.200a",
+  "notes": "当前发布版本。设置页 →「检查更新」可在此后自动获取新版本。",
+  "apk_url": "https://github.com/weijievpl/whale-vc/releases/download/v0.4.200a-nightly2/app-debug.apk",
+  "size": 100752819,
+  "sha256": "174e7f2823f75b5aa236dbe58b9853c651d9e07807c37759fcc8980b7b82b9be",
+  "page_url": "https://github.com/weijievpl/whale-vc/releases"
+}

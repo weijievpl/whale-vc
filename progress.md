@@ -194,3 +194,11 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 - R46b：GitHub 上线——设备授权流完成（weijievpl），私有仓库 weijievpl/rvc-mobile 已建，v221-wip 全部 483 提交推送成功（打包 40MB）。此后每日小步更新。token 存 /tmp/gh_token.txt（重启失效需重新授权）。
 - R47b：GitHub Release v0.4.200a-nightly1 已发布（APK 96.1MB 附上）；仓库简介更新为当前状态（围绕 App 升级、每日更新）。
 - R48b：项目更名 **鲸变 WhaleVC**，仓库改为 weijievpl/whale-vc；README 全量重写为当前真实状态（小米15Pro/SM8750/V79 实测基线、热切换、48k 接入、音质法则、已知限制、红线），替换掉旧的 HAL/K50U/Magisk 时代描述。旧 URL 由 GitHub 自动重定向。
+
+## 2026-11-30 产品化：应用内更新（真实应用必备）
+- 新增 `update/Updater.kt`：检查（自定义源 → Release 资产 → 仓库根 update.json → 3 个国内镜像依次回退）、版本比较（支持 0.4.200a/v0.4.201/1.2.3-beta2）、下载（多源回退 + 进度）、SHA-256 强校验、系统安装器拉起（无「安装未知应用」权限先跳设置）。
+- 新增 `UpdateRow.kt`：设置页「检查更新」行 + 内联展开面板（**不用弹窗**：PopupWindow 在虚拟屏/多窗口下会被立刻取消焦点而消失，实测踩到）。
+- 清单：加 `REQUEST_INSTALL_PACKAGES`、`networkSecurityConfig`（仅回环允许明文，供本机联调）；FileProvider 增加 `cache/updates/`。
+- 仓库根新增 `update.json`（跟随发布信息）。
+- **真机全链路验证**：本机回环源 → 检查到 0.4.201 → 面板显示版本/说明/96.1MB/校验提示 → 下载 0→100% → SHA-256 不符时正确拒绝，并优先报「SHA-256 校验失败」而非镜像 5xx。
+- 待验证：安装成功路径（需仓库公开 + 真实 HTTPS 下载后由用户点系统安装器）。
