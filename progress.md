@@ -206,3 +206,10 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 - 注意：pm install 后系统会把 App 拉起到主屏，必须 force-stop 避免打扰用户（已执行）。
 - 发布 **v0.4.201**（versionCode 244）：Release 已建，APK 94.0MB + update.json 均已上传；设备已安装并核对 versionName=0.4.201 / versionCode=244。
 - update.json 已指向 v0.4.201（tag/version/size/sha256/notes），仓库公开后「检查更新」即可真实拉取。
+
+## 2026-11-30 牢大 ctx 真机验证结论（不可用，已撤出）
+- 能加载能执行（必须设 `ADSP_LIBRARY_PATH`，否则 Device Creation failure；胡桃好 ctx 对照同样失败 → 环境问题非 ctx 问题）。
+- **数值不可接受**：HTP vs ORT 的 6–12kHz 能量只有 **17%**，包络相关 **−0.30**（ONNX 自身两次为 +0.73），ZCR 约一半。→ 不是噪声实现差异，是执行层缺陷。
+- 判定：ctx 暂不可用，已改名 `.pending_verify` 撤出角色目录；牢大继续走 ORT（音色正确、会丢块）。
+- 已产出 `/sdcard/Download/DSH-Go/牢大ctx验证报告.md`：含全部实测数字 + 四条排查方向（har 布局 / noise_convs 需改多相形式 / Pad→Identity 插入位置 / 噪声替换已排除）+ 手机端复现命令。
+- 顺带发现待核实项：胡桃 ctx 用旧素材对照也偏差极大（LSD 0.74），但**素材是否配套未核实**，不作结论；建议 PC 侧重做胡桃自检包（生产路径必须确认）。
