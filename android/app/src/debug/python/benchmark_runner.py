@@ -278,7 +278,17 @@ def _one(row, model_dir, native_lib_dir, files_dir, out_root, gate_policy="curre
             R.set_gen_htp(not _off)
         except Exception:
             pass
-        R.create(model_dir, native_lib_dir, True, 6, 0.0, 0.25,
+        # 【诊断】files/threads.txt：ORT intra-op 线程数扫描（默认 6）。
+        # 只影响 CPU 侧 ORT 会话（ContentVec / rmvpe），模型与权重不动。
+        _nthr = 6
+        try:
+            import os as _os5
+            _tp = _os5.path.join(files_dir, "threads.txt")
+            if _os5.path.isfile(_tp):
+                _nthr = max(1, min(8, int(open(_tp).read().strip())))
+        except Exception:
+            pass
+        R.create(model_dir, native_lib_dir, True, _nthr, 0.0, 0.25,
                  files_dir, None, True, True, True, 0.0,
                  experimental_relative_gate=(gate_policy in ("adaptive", "adaptive_g6")))
         role = R._ROLE

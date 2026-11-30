@@ -1906,8 +1906,16 @@ class OnnxRole:
         # 可真正并行）。等价性：两路结果与顺序完全一致（纯函数，无共享状态写冲突
         # —— _hub 只写 _cv_hist/_cv_prev_tail，_f0 只写 _f0_hist/_f0_anchor）。
         # 失败自动回退顺序路径。开关 RVC_PARALLEL_F0=0 可禁用。
-        # 【默认关】真机 T_proc 疑似变差(410 vs 315ms, 负载混杂待复测)；
-        # 回退路径曾双跑 hub（t_hub 翻倍实锤）。验证后再开。
+        # 【2026-11-30 真机定论：默认关，且不该开】
+        #   FLEURS 同段、同一份模型、连续两次跑（先关后开）：
+        #     串行   p50 213.9ms（hub 73 / f0 50 / gen 88）
+        #     并行   p50 321.4ms（hub 230 / f0 219 / gen 88）
+        #   并行把两路各自拖慢约 2 倍，总时间反而多 50%。原因很实在：
+        #   ContentVec(ORT) 与 rmvpe(ORT) **都跑在 CPU 上且各自已经吃满核**，
+        #   叠起来只是互相抢核 + 调度开销，不存在"空着的 CPU 集群"。
+        #   顺带一个重要副产品：两者输出**逐位相同**（两次跑 converted.wav 的
+        #   sha256 都是 6e17c4cc…），所以并行/串行在音质上等价——可以放心关。
+        #   要真正并行只有一条路：把 hub 或 f0 挪到 HTP（需 PC 重编 ctx）。
         _par = (_PARALLEL_F0 if _PARALLEL_F0 is not None
                 else _os.environ.get("RVC_PARALLEL_F0", "0") != "0")
         phone = None
@@ -2561,17 +2569,31 @@ def set_gen_htp(on):
 
 
 def set_block_sec(sec):
-    """【OPT-A 半块流式】运行时切换块长：0.64=原版 / 0.32=半块流式。
+    """【OPT-A 半块流式】运行时切换块长。
 
-    半块模式：gen 仍消费固定 64 帧（T）窗口，窗口 = HISTF(32) 帧历史特征
-    + NFEAT(32) 帧当前块特征，每块只发射当前块对应的音频。模型权重、
-    ONNX 图与 HTP ctx 完全不动。
+    **只有 0.64 可用。** 0.48 / 0.32 / 0.25 实测是坏的，不是"稍差"。
+
+    【2026-11-30 真机定论 · FLEURS 同段 A/B，同一份输入、同一份模型】
+      0.64s 块：T_proc p50 213.9ms（hub 73 / f0 50 / gen 88），RTF 0.33
+      0.48s 块：T_proc p50 264.3ms（hub 109 / f0 68 / gen 82），RTF 0.55
+      两段输出对拍：corr = -0.17，LSD = 12.5 dB，rms 差 +19%
+    结论有两层：
+      ① 半块流式路径产出的不是同一段音频（内容都对不上），不是可接受的音质
+         折中——历史特征与当前块特征的拼接位置错位，模型拿到的是错的时间轴。
+      ② 即使不看音质，半块也更慢：ContentVec 的 10240 定长窗口与 0.64s 块严格
+         对齐，块变短反而落到非对齐形状 → 单块 73ms 涨到 109ms，块数还更多。
+    所以 0.64 是唯一稳定基线：块长由 ContentVec 的定长输入窗口决定，不是可以
+    随手调的性能旋钮。要真降延迟只能改模型/ctx（需 PC 侧重编译）。
     必须在 create() 之前调用（本函数只改模块常量，create 会重置全部状态）。
     """
     global BLOCK_SEC, BLK16, NFEAT, HISTF, HIST16, CV_HIST16, _HOLD_BLOCKS, HOP_IN, XF_OUT
     sec = float(sec)
-    # 【RTF 实测矩阵 2026-11-28】0.64: RTF 0.46(最优) | 0.48: ~0.83(可行,收益小)
-    # | 0.32: ~1.18 超预算不可行(已回滚)。0.25 结构通但更紧。默认 0.64。
+    if sec != 0.64 and _os.environ.get("RVC_ALLOW_EXPERIMENTAL_BLOCK", "0") == "0":
+        # 不静默降级：明确拒绝，让调用方看到"这不是可调项"。
+        raise ValueError(
+            "block_sec=%r 已实测不可用（输出与 0.64 对不上: corr -0.17 / LSD 12.5dB，"
+            "且更慢 264 vs 214ms）。只有 0.64 是稳定基线；"
+            "确要复现实验请设 RVC_ALLOW_EXPERIMENTAL_BLOCK=1。" % sec)
     if sec not in (0.64, 0.48, 0.32, 0.25):
         raise ValueError("block_sec 仅支持 0.64 / 0.48 / 0.32 / 0.25, got %r" % sec)
     BLOCK_SEC = sec
