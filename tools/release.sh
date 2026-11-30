@@ -107,5 +107,6 @@ PY
 echo "== 5/5 提交并推送 =="
 git add update.json android/app/build.gradle.kts CHANGELOG.md 2>/dev/null || true
 git commit -q -m "release: $TAG" || echo "   （无变更可提交）"
-git push origin HEAD 2>&1 | tail -1
+REMOTE="${GH_REMOTE:-gh}"   # 默认推到 gh（origin 可能是历史上游）
+git push "$REMOTE" HEAD 2>&1 | tail -1
 echo "== 完成：$TAG =="
