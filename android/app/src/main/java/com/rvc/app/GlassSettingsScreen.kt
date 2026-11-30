@@ -298,6 +298,28 @@ fun GlassSettingsScreen(
             }
             // 应用内更新：检查 → 更新说明 → 下载（多镜像 + SHA-256）→ 系统安装器
             UpdateRow()
+            // 项目入口：仓库 / 发布页（真实应用该有的“关于”链接）
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            GlassInfoRow("GitHub 仓库", "github.com/weijievpl/whale-vc", onClick = {
+                runCatching {
+                    ctx.startActivity(
+                        android.content.Intent(
+                            android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse("https://github.com/weijievpl/whale-vc"),
+                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+            })
+            GlassInfoRow("发布与更新日志", "releases", onClick = {
+                runCatching {
+                    ctx.startActivity(
+                        android.content.Intent(
+                            android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse("https://github.com/weijievpl/whale-vc/releases"),
+                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+            })
             GlassInfoRow(
                 "版本", "${vm.core.appVersionName()} · ${BuildConfig.GIT_BUILD_METADATA}", last = true,
                 onClick = {

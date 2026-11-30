@@ -28,7 +28,7 @@
 
     <application
         android:name=".RvcApplication"
-        android:label="RVC Mobile"
+        android:label="鲸变"
         android:icon="@mipmap/ic_launcher"
         android:extractNativeLibs="true"
         android:requestLegacyExternalStorage="true"

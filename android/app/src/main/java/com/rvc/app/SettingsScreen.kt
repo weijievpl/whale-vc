@@ -115,8 +115,8 @@ fun SettingsScreen(
         item(key = "about-title") { SmallTitle(text = "关于") }
         item(key = "about") {
             ArrowPreference(
-                title = "RVC Mobile",
-                summary = "版本 ${appVersion(ctx)} · 实时变声 + 虚拟声卡注入",
+                title = "鲸变 WhaleVC",
+                summary = "版本 ${appVersion(ctx)} · 实时变声 · NPU 加速 · 注入任意录音应用",
                 onClick = {
                     versionTaps++
                     if (versionTaps >= 5) {
