@@ -228,3 +228,14 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 - 新增 `CHANGELOG.md`（0.4.201 与 0.4.200a 记录 + 待办）；README 补「应用内更新」与「发布流程」。
 - 新增 `tools/release.sh`：改版本号 → 构建 → 建 Release → 传 APK/update.json → 提交推送（支持 --dry-run，已干跑验证）。
 - 仓库状态核对：weijievpl/whale-vc（私有）、默认分支 main、最新 Release v0.4.201（APK 94.0MB + update.json）、仓库根 update.json 版本一致。
+
+## 2026-11-30 仓库公开 + 自动更新端到端真机验证（通过）
+- 仓库改为 **public**（weijievpl/whale-vc），默认分支 main。
+- 发布 **v0.4.202**（versionCode 245）：新增「跳过此版本」；`tools/release.sh` 一次跑完（改版本→构建→建 Release→传 APK/update.json），仅最后 push 因 origin 是旧上游而失败 → 已把脚本 remote 改为可配置（默认 gh）。
+- **真机端到端验证（真实 GitHub，非本地源）**：
+  1. 检查更新 → 「发现新版本 0.4.202」，说明从 CHANGELOG 自动提取，显示 94.0 MB + SHA-256 已启用
+  2. 下载 → 0%→100%，落地 `cache/updates/whalevc-v0.4.202.apk` 98,569,111 B
+  3. SHA-256 与 update.json **完全一致**（f9ad01d06a5b1189…）
+  4. install() 检测到无「安装未知应用」权限 → 正确跳转系统授权页（设计行为）
+  5. 用 root 安装该下载产物 → versionName 0.4.202 / versionCode 245 ✓
+- 结论：应用内更新链路**全通**（检查/下载/校验/安装意图）。
