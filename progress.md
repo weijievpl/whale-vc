@@ -192,3 +192,4 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 - ❌ **真机 HTP 输出 vs PC ORT 参考：数值不符**——波形 cos -0.18（相位敏感可解释）、但谱域 LSD 0.2586、低频 0.44/1-3k 1.17、ZCR 减半（259 vs 484）——超出数值噪声合理范围，疑似输入喂入形状/顺序问题（qnn-net-run 对 [1,64,768] phone.raw 的解析顺序）或 HTP 内部精度。
 - **处置**：ctx 已改名 .pending_verify 撤出角色目录（牢大维持 ORT 慢路径，音色正确）；头号待查项=核对 qnn-net-run 实际收到的输入（echo 输入特征统计 vs PC 端）。查清前不启用。
 - R46b：GitHub 上线——设备授权流完成（weijievpl），私有仓库 weijievpl/rvc-mobile 已建，v221-wip 全部 483 提交推送成功（打包 40MB）。此后每日小步更新。token 存 /tmp/gh_token.txt（重启失效需重新授权）。
+- R47b：GitHub Release v0.4.200a-nightly1 已发布（APK 96.1MB 附上）；仓库简介更新为当前状态（围绕 App 升级、每日更新）。
