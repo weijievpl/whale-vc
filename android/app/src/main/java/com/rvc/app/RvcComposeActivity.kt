@@ -230,6 +230,19 @@ private fun RvcApp() {
         LocalNavigationEventDispatcherOwner provides navOwner,
         LocalDensity provides compactDensity,
     ) {
+        // 首次启动引导（只显示一次；prefs onboarded）
+        val _prefs = androidx.compose.ui.platform.LocalContext.current
+            .getSharedPreferences("rvc_prefs", android.content.Context.MODE_PRIVATE)
+        var onboarded by androidx.compose.runtime.remember {
+            androidx.compose.runtime.mutableStateOf(_prefs.getBoolean("onboarded", false))
+        }
+        if (!onboarded) {
+            OnboardingScreen(onDone = {
+                _prefs.edit().putBoolean("onboarded", true).apply()
+                onboarded = true
+            })
+            return@CompositionLocalProvider
+        }
         if (showDebug) {
             DebugScreen(
                 onClose = { showDebug = false },
