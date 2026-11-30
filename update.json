@@ -1,9 +1,9 @@
 {
-  "tag": "v0.4.206",
-  "version": "0.4.206",
-  "notes": "本轮只加观测，不动声音路径。\n\n### 诊断：gen 那 88 ms 到底花在哪\n基准结果新增 `gsv_profile`，把 QNN 每次 `run` 拆成三段：\n\n| 阶段 | 每块耗时 |\n|---|---|\n| ffi（名字/类型查询） | 0.06 ms |\n| alloc（输出缓冲分配） | 0.02 ms |\n| **execute（真正进 NPU）** | **88.57 ms** |\n\n包装开销只占 0.1%——\"gen 慢是因为 Python 包装慢\"这个猜测被否掉了，88 ms 就是\nHTP 跑这个 ctx 的真实时间。要降只能重编 ctx（改性能模式/布局），本机做不了。\n\n### 顺带算清一笔账：rmvpe 重编也没用\nF0 的 220 Hz guard 那一次 HTP 执行本身要 **56.7 ms**，比 CPU 的 **50 ms** 还慢。\n就算把 rmvpe ctx 修好了（现在输出恒为 0 Hz），挪到 HTP 也不会更快。以后不必在这上面\n花功夫。\n\n### 环境记录（重要）\n本轮后半段手机内存吃紧（15 GB 用掉 14.4 GB、swap 11 GB，抖音/QQ 在后台跑），\n**同一份配置**的单块最小耗时从 205 ms 涨到 499 ms。所以性能数字必须在干净环境下取，\n否则会把\"机器忙\"误判成\"代码退步\"。性能测量纪律见 `docs/ROADMAP.md` §7。",
-  "apk_url": "https://github.com/weijievpl/whale-vc/releases/download/v0.4.206/app-debug.apk",
-  "size": 98591087,
-  "sha256": "358c53450988a55a4901cfc7fd21a0a4227901daaa11949c7cfabb991d5737fd",
+  "tag": "v0.4.207",
+  "version": "0.4.207",
+  "notes": "### 新增：应用图标\n原来是「蓝底 + 两个白三角」的占位图，换成正式图标：\n\n- **自适应图标**：深海蓝渐变底（上暗下亮）+ 白色鲸鱼剪影（尾鳍分叉、腹部高光、眼睛）+ 喷水气泡。\n- **主题图标（Android 13+）**：附了单色层，系统会按壁纸取色，开启\"主题图标\"时不再显示成一块方块。\n- **状态栏图标**：常驻通知的小图标从系统麦克风换成同款鲸鱼剪影（白色单色，符合系统规范）。\n- 全部矢量，不依赖位图，任意屏幕密度都不糊；APK 没变大（反而少了几个无用位图）。\n\n画图标时顺手写了个**矢量预览器**（`tools/icon_preview.py`）：只支持本图标用到的\n`M/L/H/V/C/A/Z`，用 numpy 做 4x 超采样扫描线填充，自己写 PNG，不依赖 PIL/cairo。\n改完图标先在电脑上看一眼再打包，不用装到手机上试。",
+  "apk_url": "https://github.com/weijievpl/whale-vc/releases/download/v0.4.207/app-debug.apk",
+  "size": 98594120,
+  "sha256": "ec4e2e161bd5e7d220ccda439213386891fd2125671478d0ce876ed0e5fa5fce",
   "page_url": "https://github.com/weijievpl/whale-vc/releases"
 }
