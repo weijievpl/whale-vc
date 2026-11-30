@@ -254,6 +254,13 @@ def _one(row, model_dir, native_lib_dir, files_dir, out_root, gate_policy="curre
         # Exact current production snapshot: QNN enabled; 6 threads; key=0,
         # rms_mix=0.25, index=0, CPU F0; gamma/EQ enabled; no model override.
         R.set_f0_backend("cpu")
+        # 【诊断】存在 gen_htp_off.flag 时强制生成器走 ORT，用于 HTP/ORT 音质 A/B。
+        try:
+            import os as _os2
+            _off = _os2.path.isfile(_os2.path.join(files_dir, "gen_htp_off.flag"))
+            R.set_gen_htp(not _off)
+        except Exception:
+            pass
         R.create(model_dir, native_lib_dir, True, 6, 0.0, 0.25,
                  files_dir, None, True, True, True, 0.0,
                  experimental_relative_gate=(gate_policy in ("adaptive", "adaptive_g6")))

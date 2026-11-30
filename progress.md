@@ -213,3 +213,6 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 - 判定：ctx 暂不可用，已改名 `.pending_verify` 撤出角色目录；牢大继续走 ORT（音色正确、会丢块）。
 - 已产出 `/sdcard/Download/DSH-Go/牢大ctx验证报告.md`：含全部实测数字 + 四条排查方向（har 布局 / noise_convs 需改多相形式 / Pad→Identity 插入位置 / 噪声替换已排除）+ 手机端复现命令。
 - 顺带发现待核实项：胡桃 ctx 用旧素材对照也偏差极大（LSD 0.74），但**素材是否配套未核实**，不作结论；建议 PC 侧重做胡桃自检包（生产路径必须确认）。
+- 诊断工具：新增 `set_gen_htp(on)` 开关（onnx_role）+ prefs["gen_htp"] + 基准侧标志文件 `files/gen_htp_off.flag`（存在即强制生成器走 ORT）。用于「胡桃 HTP vs ORT 音质 A/B」，判断生产路径是否也缺高频。
+- 本轮 A/B 未跑完（手机操作被用户暂停），标志文件已删除、App 已停，生产路径保持 HTP 原状。
+- 下一步：跑基准两次（带/不带标志）对比 6–12kHz 能量比。

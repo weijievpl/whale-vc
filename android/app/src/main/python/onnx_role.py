@@ -1126,8 +1126,9 @@ class OnnxRole:
         # 【OPT-I.4 守卫】fromhar ctx 的正弦源权重(l_linear)是每模型专属——
         # 只有胡桃目录才允许 gen 走 HTP；其他角色 gen 走 ORT（慢但音色正确）。
         # hubert/rmvpe ctx 与说话人无关，不受此限。
-        _gen_htp_allowed = ("胡桃" in os.path.basename(os.path.normpath(model_dir))
-                            or os.path.isfile(gen_ctx_path))
+        _gen_htp_allowed = (("胡桃" in os.path.basename(os.path.normpath(model_dir))
+                             or os.path.isfile(gen_ctx_path))
+                            and _GEN_HTP_OVERRIDE is not False)
         if use_qnn and _gen_htp_allowed and os.path.isfile(gen_ctx_path) and os.path.isfile(gen_sgen_path):
             try:
                 import rvc_api
@@ -2514,6 +2515,19 @@ def swap_role():
         _logln("[onnxrole] 热切换完成: %s" % getattr(new_role, 'mode', '?'))
     except Exception:
         pass
+    return True
+
+
+_GEN_HTP_OVERRIDE = None   # None=按角色守卫; False=强制 gen 走 ORT(诊断用)
+
+
+def set_gen_htp(on):
+    """诊断开关：False 时强制生成器走 ORT（用于 HTP/ORT 音质 A/B）。"""
+    global _GEN_HTP_OVERRIDE
+    _GEN_HTP_OVERRIDE = bool(on)
+    msg = "[onnxrole] set_gen_htp(%s)" % on
+    print(msg, flush=True)
+    _logln(msg)
     return True
 
 
