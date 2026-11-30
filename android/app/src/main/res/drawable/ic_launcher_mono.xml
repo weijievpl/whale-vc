@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 主题图标（Android 13+ 单色层）：只有鲸鱼剪影，系统按壁纸取色。
+     只取 alpha，所以这里统一用纯白。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M38,61 L30,61 L22,48 L27,61 L22,74 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M82,62 C82,52 74,46 62,46 C48,46 38,54 38,62 C38,70 48,76 62,76 C74,76 82,72 82,62 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M58,70 C54,76 54,80 58,81 C62,79 65,74 66,71 Z" />
+</vector>

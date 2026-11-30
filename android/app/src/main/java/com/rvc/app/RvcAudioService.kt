@@ -74,7 +74,7 @@ class RvcAudioService : Service() {
         val notif = builder
             .setContentTitle("变声运行中")
             .setContentText("麦克风 → 变声 → 注入，后台保持运行")
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setSmallIcon(com.rvc.app.R.drawable.ic_stat_whale)
             .setContentIntent(open)
             .setOngoing(true)
             .build()

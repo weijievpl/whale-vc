@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 常驻通知栏小图标（状态栏用）。Android 规定只能是白色剪影，
+     系统会自己做着色，所以这里全部 #FFFFFF，且不留细节（24dp 太小）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 尾鳍 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M8,10.6 C5.6,9.2 3.6,7.2 2.4,4.8 C4.6,6.6 6.8,8.2 8.8,9.6 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M8,13.4 C5.6,14.8 3.6,16.8 2.4,19.2 C4.6,17.4 6.8,15.8 8.8,14.4 Z" />
+    <!-- 身体 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M22,12.2 C22,8.9 19,6.8 15,6.8 C10.6,6.8 8,9.4 8,12.2 C8,15 10.6,17.6 15,17.6 C19,17.6 22,15.5 22,12.2 Z" />
+</vector>
