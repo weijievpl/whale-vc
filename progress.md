@@ -222,3 +222,9 @@ E1 测延迟｜阻塞（缺测试环境文件链：df3r_T18_emb.onnx 已补✓�
 - **阻塞**：ORT 全链内存 ~950MB，跑基准时被 lowmemorykiller 杀死（logcat 实锤：`Kill 'com.rvc.app' ... to free 947088kB rss`，reason swap low/thrashing）。设备当时 free 仅 229MB。
 - 结论：**该 A/B 只能在内存空闲时做**；也侧面印证 HTP 的必要性（ORT 路线的内存/速度都不适合实时）。
 - 清理：标志文件、残留 benchmark_inapp_active.json 已删，App 已停。
+
+## 2026-11-30 仓库规范化
+- 分支：`v221-wip` → **`main`**（远端默认分支已切换，旧分支已删）；`update/Updater.kt` 的更新源与 `tools/release.sh` 的 target_commitish 同步改为 main。
+- 新增 `CHANGELOG.md`（0.4.201 与 0.4.200a 记录 + 待办）；README 补「应用内更新」与「发布流程」。
+- 新增 `tools/release.sh`：改版本号 → 构建 → 建 Release → 传 APK/update.json → 提交推送（支持 --dry-run，已干跑验证）。
+- 仓库状态核对：weijievpl/whale-vc（私有）、默认分支 main、最新 Release v0.4.201（APK 94.0MB + update.json）、仓库根 update.json 版本一致。
