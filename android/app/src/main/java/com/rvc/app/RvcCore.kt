@@ -217,6 +217,8 @@ class RvcCore(applicationContext: Context) {
             pyOnnx().callAttr("set_f0_backend", f0Backend)
             // 诊断开关：prefs["gen_htp"]=false 时强制生成器走 ORT（HTP/ORT 音质 A/B 用）
             pyOnnx().callAttr("set_gen_htp", prefs.getBoolean("gen_htp", true))
+            // 【OPT-E】hub/f0 并行（prefs parallel_f0，默认关，待实测后决定）
+            pyOnnx().callAttr("set_parallel_f0", prefs.getBoolean("parallel_f0", false))
             // 【OPT-A】块长：0.64=原版全块 / 0.32=半块流式（set_block_sec 校验）
             android.util.Log.i("RvcOptA", "pyOnnxCreate blockSec=" + blockSec)
             pyOnnx().callAttr("set_block_sec", blockSec)

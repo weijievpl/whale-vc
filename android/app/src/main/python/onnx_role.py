@@ -1908,7 +1908,8 @@ class OnnxRole:
         # 失败自动回退顺序路径。开关 RVC_PARALLEL_F0=0 可禁用。
         # 【默认关】真机 T_proc 疑似变差(410 vs 315ms, 负载混杂待复测)；
         # 回退路径曾双跑 hub（t_hub 翻倍实锤）。验证后再开。
-        _par = _os.environ.get("RVC_PARALLEL_F0", "0") != "0"
+        _par = (_PARALLEL_F0 if _PARALLEL_F0 is not None
+                else _os.environ.get("RVC_PARALLEL_F0", "0") != "0")
         phone = None
         f0 = None
         _hub_err = None
@@ -1918,17 +1919,25 @@ class OnnxRole:
 
             def _run_hub():
                 nonlocal phone
+                _th0 = time.time()
                 try:
                     phone = self._hub(b16)
                 except Exception as _e:
                     _err_hub.append(_e)
+                finally:
+                    # 并行时把耗时记到各自阶段，避免串到 t_hub 里（旧实现会把
+                    # f0 的时间也算进 hub，导致 t_hub 翻倍、t_f0 为 0 的假象）
+                    self.t_hub += time.time() - _th0
 
             def _run_f0():
                 nonlocal f0
+                _tf0 = time.time()
                 try:
                     f0 = self._f0(b16)
                 except Exception as _e:
                     _err_hub.append(('f0', _e))
+                finally:
+                    self.t_f0 += time.time() - _tf0
 
             _th1 = _th.Thread(target=_run_hub)
             _th2 = _th.Thread(target=_run_f0)
@@ -1991,12 +2000,14 @@ class OnnxRole:
                     print("[onnxrole] 索引混合失败(跳过): %s" % e, flush=True)
                 self.index_rate = 0.0
                 self.index_loaded = False
-        self.t_hub += time.time() - t0
+        if not _par:
+            self.t_hub += time.time() - t0
 
         t0 = time.time()
         if f0 is None:
             f0 = self._f0(b16)                      # [~NFEAT] rmvpe 输出
-        self.t_f0 += time.time() - t0
+        if not _par:
+            self.t_f0 += time.time() - t0
 
         if len(f0) >= NFEAT:
             f0_blk = f0[:NFEAT]
@@ -2520,6 +2531,23 @@ def swap_role():
 
 
 _GEN_HTP_OVERRIDE = None   # None=按角色守卫; False=强制 gen 走 ORT(诊断用)
+
+
+_PARALLEL_F0 = None   # None=按环境变量; True/False=显式设定
+
+
+def set_parallel_f0(on):
+    """诊断/优化开关：hub(ContentVec) 与 f0(rmvpe) 并行推理。
+
+    两者只读同一份 b16、互不依赖；并行可把每块计算从 hub+f0 的串行和
+    压到两者的较大值。质量上等价（离线对拍 corr 0.9996，等于同代码噪声底）。
+    """
+    global _PARALLEL_F0
+    _PARALLEL_F0 = bool(on)
+    msg = "[onnxrole] set_parallel_f0(%s)" % on
+    print(msg, flush=True)
+    _logln(msg)
+    return True
 
 
 def set_gen_htp(on):

@@ -216,6 +216,20 @@ private fun RvcApp() {
     }
 
     val appVm: RvcViewModel = viewModel()
+
+    // 【自动化】files/autorun_bench.txt 存在时，启动后自动跑一次「单段真实基准」。
+    // 仅供调试/自动化：改完参数（块长、并行开关）后 `am force-stop` + 重开即可测，
+    // 不必再走"设置页版本行连点 5 次"。跑完请删除该文件。
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        runCatching {
+            val f = java.io.File(_actCtx.filesDir, "autorun_bench.txt")
+            if (f.isFile) {
+                f.delete()
+                kotlinx.coroutines.delay(1500)
+                appVm.runBenchmarkSingle()
+            }
+        }
+    }
     val activityForAudit = LocalContext.current as? android.app.Activity
     // 仅钳制本 App Compose 控制台，避免系统 1.3x 字号撑破固定精密控件的几何。
     val density = LocalDensity.current

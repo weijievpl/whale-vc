@@ -263,6 +263,14 @@ def _one(row, model_dir, native_lib_dir, files_dir, out_root, gate_policy="curre
                 R.set_block_sec(_sec)
         except Exception:
             pass
+        # 【诊断】files/parallel_f0.txt：1/0 显式开关 hub 与 f0 并行。
+        try:
+            import os as _os4
+            _pf = _os4.path.join(files_dir, "parallel_f0.txt")
+            if _os4.path.isfile(_pf):
+                R.set_parallel_f0(open(_pf).read().strip() == "1")
+        except Exception:
+            pass
         # 【诊断】存在 gen_htp_off.flag 时强制生成器走 ORT，用于 HTP/ORT 音质 A/B。
         try:
             import os as _os2
