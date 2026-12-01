@@ -25,10 +25,10 @@
 export JAVA_HOME=/home/coomi/toolchains/temurin-17
 export PATH=$JAVA_HOME/bin:$PATH
 cd /workspace/rvc-mobile/rvc-mobile/android
-./gradlew assembleDebug --offline
+./gradlew assembleProdDebug --offline
 ```
 
-产物：`android/app/build/outputs/apk/debug/app-debug.apk`
+产物：`android/app/build/outputs/apk/prod/debug/app-prod-debug.apk`
 
 交付：复制到 `/storage/emulated/0/源码/RVC音质修复/`（**用 termux 环境**，proot 写不进 `/storage`）
 

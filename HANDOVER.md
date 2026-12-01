@@ -264,7 +264,7 @@ App 旧 deadline             = 12s      ← App 永远先死
 # 构建
 export JAVA_HOME=/home/coomi/toolchains/temurin-17
 export PATH=$JAVA_HOME/bin:$PATH
-cd /workspace/rvc-mobile/rvc-mobile/android && ./gradlew assembleDebug --offline
+cd /workspace/rvc-mobile/rvc-mobile/android && ./gradlew assembleProdDebug --offline
 
 # 静态
 python3 -c "import ast; ast.parse(open('android/app/src/main/python/onnx_role.py').read())"

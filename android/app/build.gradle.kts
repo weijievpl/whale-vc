@@ -34,9 +34,28 @@ android {
         versionCode = 251
         versionName = "0.4.208"
         buildConfigField("String", "GIT_BUILD_METADATA", "\"$gitBuildMetadata\"")
+        buildConfigField("boolean", "DESIGN_BUILD", "false")
 
         ndk {
             abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    // ── 发行版本 ────────────────────────────────────────────────────────────
+    // prod   : 正式版，包名 com.rvc.app，与用户日常使用的那只共存
+    // design : UI 改造专用，包名不同 → 可以和正式版同时装在一台手机上，
+    //          互不覆盖。功能完全一样（真引擎、真数据），只是图标标题不同。
+    flavorDimensions += "edition"
+    productFlavors {
+        create("prod") {
+            dimension = "edition"
+        }
+        create("design") {
+            dimension = "edition"
+            applicationId = "com.whalevc.design"
+            versionNameSuffix = "-ui"
+            resValue("string", "app_name", "鲸变 UI")
+            buildConfigField("boolean", "DESIGN_BUILD", "true")
         }
     }
 

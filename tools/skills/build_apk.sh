@@ -7,9 +7,9 @@ REPO=/workspace/rvc-mobile/rvc-mobile
 cd "$REPO/android"
 
 [ -x ./gradlew ] || chmod +x ./gradlew
-./gradlew :app:assembleDebug --offline --max-workers=1 --no-daemon
+./gradlew :app:assembleProdDebug --offline --max-workers=1 --no-daemon
 
-APK="$REPO/android/app/build/outputs/apk/debug/app-debug.apk"
+APK="$REPO/android/app/build/outputs/apk/prod/debug/app-prod-debug.apk"
 ls -l "$APK"
 
 # 经 root ssh 通道安装（system_server 读不了 /sdcard，必须 /data/local/tmp）

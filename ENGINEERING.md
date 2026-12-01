@@ -177,7 +177,7 @@ su 10344 -c '<你的验证命令>'
 
 ### 红（一条不过就不许发版）
 
-- [ ] `./gradlew assembleDebug` 0 error
+- [ ] `./gradlew assembleProdDebug` 0 error
 - [ ] `rvc_py.log` 最新 100 行**没有 Traceback**
 - [ ] `rvc_debug.log` 最新 20 行**没有"失败"**
 - [ ] helper `phase` 能到 `LISTEN`（不是 `IDLE`/`ERROR`）

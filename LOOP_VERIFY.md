@@ -11,7 +11,7 @@
 export JAVA_HOME=/home/coomi/toolchains/temurin-17
 export PATH=$JAVA_HOME/bin:$PATH
 cd /workspace/rvc-mobile/rvc-mobile/android
-./gradlew assembleDebug --offline 2>&1 | grep -E "^e:|BUILD"
+./gradlew assembleProdDebug --offline 2>&1 | grep -E "^e:|BUILD"
 # 期望：BUILD SUCCESSFUL
 ```
 

@@ -98,7 +98,7 @@ docs/                       审计与实验记录
 
 ```bash
 cd android
-./gradlew clean :app:assembleDebug
+./gradlew clean :app:assembleProdDebug
 ```
 
 > 删除或变更 assets 里的大文件后必须 `clean` 重建，否则 APK 会虚胖。

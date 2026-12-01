@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 应用名。design 变体会在 build.gradle.kts 里用 resValue 覆盖成「鲸变 UI」。 -->
+    <string name="app_name">鲸变</string>
+</resources>

@@ -21,7 +21,7 @@ DRY=0
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 GRADLE="$REPO_DIR/android/app/build.gradle.kts"
-APK="$REPO_DIR/android/app/build/outputs/apk/debug/app-debug.apk"
+APK="$REPO_DIR/android/app/build/outputs/apk/prod/debug/app-prod-debug.apk"
 OWNER_REPO="weijievpl/whale-vc"
 TAG="v$VER"
 
@@ -39,7 +39,7 @@ else
 fi
 
 echo "== 2/5 构建 =="
-( cd android && ./gradlew :app:assembleDebug --offline --max-workers=1 --no-daemon -q )
+( cd android && ./gradlew :app:assembleProdDebug --offline --max-workers=1 --no-daemon -q )
 [ -f "$APK" ] || { echo "构建产物不存在: $APK"; exit 1; }
 SIZE=$(stat -c%s "$APK")
 SHA=$(sha256sum "$APK" | cut -d' ' -f1)
