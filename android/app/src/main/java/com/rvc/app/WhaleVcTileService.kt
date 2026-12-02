@@ -43,8 +43,8 @@ class WhaleVcTileService : TileService() {
             }
             val appCtx = applicationContext
             Thread({
-                runCatching { VirtualMicEngine.release(appCtx) }
                 runCatching { AppAudioPreview.stop() }
+                runCatching { VirtualMicEngine.release(appCtx) }
                 runCatching { RvcAudioService.stop(appCtx) }
                 runCatching { syncTile() }
             }, "whalevc-tile-stop").apply { isDaemon = true }.start()

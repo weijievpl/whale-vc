@@ -3337,6 +3337,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 _inferenceBlockMs.value = AppAudioPreview.lastBlockMs
 
                 if (!AppAudioPreview.isRunning()) {
+                    if (_halActive.value) {
+                        _halActive.value = false
+                        stopArbiter()
+                    }
+                    if (_injectRunning.value && !VirtualMicEngine.isRunning()) {
+                        _injectRunning.value = false
+                        _injectOpening.value = false
+                    }
                     _injectStats.value = "引擎未运行"
                     _engineStats.value = "未运行"
                     lastInj = AppAudioPreview.injectWritten
@@ -3348,9 +3356,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 val engNow = AppAudioPreview.engineProduced
                 val engRate = (engNow - lastEng) * 1000L / dt
                 _engineStats.value = when {
-                    engNow == 0L -> "0 样本/秒（模型还没产出，可能在等首个 0.64s 块）"
-                    engRate == 0L -> "0 样本/秒（已产出 ${engNow / 40000}s，当前停顿）"
-                    else -> "${engRate} 样本/秒 · 累计 ${engNow / 40000}s"
+                    engNow == 0L -> "等待首块…"
+                    engRate == 0L -> "停顿 · 累计 ${engNow / 40000}s"
+                    else -> "${"%.1f".format(engRate / 1000.0)}k/s · ${engNow / 40000}s"
                 }
 
                 if (!VirtualMicEngine.isRunning()) {
@@ -3359,9 +3367,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     val injNow = AppAudioPreview.injectWritten
                     val injRate = (injNow - lastInj) * 1000L / dt
                     _injectStats.value = when {
-                        injNow == 0L -> "0 样本/秒（引擎没输出，注入到的是静音）"
-                        injRate == 0L -> "0 样本/秒（已送 ${injNow / 48000}s，当前停顿）"
-                        else -> "$injRate 样本/秒 · 累计 ${injNow / 48000}s"
+                        injNow == 0L -> "等待音频…"
+                        injRate == 0L -> "停顿 · ${injNow / 48000}s"
+                        else -> "${"%.1f".format(injRate / 1000.0)}k/s · ${injNow / 48000}s"
                     }
                 }
 

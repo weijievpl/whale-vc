@@ -129,13 +129,26 @@ object InjectArbiter {
         return live
     }
 
-    /** 这些包名不算注入目标（输入法 / 本 App 自己之外的噪声源）。 */
+    /** 绝不应作为变声注入目标的系统保留音频源（如小爱同学常驻 HOTWORD 唤醒词）。 */
+    private val IGNORED_SOURCES = setOf(
+        "HOTWORD",
+        "AUDIO_SOURCE_HOTWORD",
+        "ECHO_REFERENCE",
+        "VOICE_DOWNLINK",
+        "VOICE_UPLINK",
+        "FM_TUNER",
+    )
+
+    /** 这些包名不算注入目标（输入法 / 系统语音唤醒 / 本 App 自己之外的噪声源）。 */
     private fun isIgnorable(pkg: String): Boolean {
         if (pkg.isEmpty()) return false
         val p = pkg.lowercase()
         return p.contains("inputmethod") || p.endsWith(".ime") ||
             p.contains("keyboard") || p.contains("wetype") ||
-            p.endsWith(".input") || p.startsWith("input_")
+            p.endsWith(".input") || p.startsWith("input_") ||
+            p.contains("voicetrigger") || p.contains("soundtrigger") ||
+            p.contains("voiceinteraction") || p.contains("hotword") ||
+            p == "com.google.android.googlequicksearchbox"
     }
 
     /** 从活动列表里挑出真正的注入目标。 */
@@ -143,6 +156,7 @@ object InjectArbiter {
         active.values.filter { r ->
             r.uid > 0 &&
                 r.uid != selfUid &&
+                r.src.trim().uppercase() !in IGNORED_SOURCES &&
                 !isIgnorable(r.pkg)
         }
 

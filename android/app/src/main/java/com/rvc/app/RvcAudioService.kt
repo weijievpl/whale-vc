@@ -28,28 +28,26 @@ class RvcAudioService : Service() {
     override fun onCreate() {
         super.onCreate()
         RvcDiagnostics.record("ForegroundService.onCreate")
-        startAsForeground()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         RvcDiagnostics.record("ForegroundService.onStartCommand action=${intent?.action}")
         if (intent?.action == ACTION_STOP) {
-            val appCtx = applicationContext
-            Thread({
-                runCatching { VirtualMicEngine.release(appCtx) }
-                runCatching { AppAudioPreview.stop() }
-                WhaleVcTileService.requestSync(appCtx)
-            }, "whalevc-notif-stop").apply { isDaemon = true }.start()
+            stopEverythingAsync(applicationContext)
             stopSelf()
             return START_NOT_STICKY
         }
-        startAsForeground()
+        val ok = startAsForeground()
+        if (!ok) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         WhaleVcTileService.requestSync(this)
-        // 被系统杀掉后自动重启，保证变声不中断
-        return START_STICKY
+        // Android 14+ 禁止后台重启 microphone FGS；使用 START_NOT_STICKY 防止被系统回收后后台自启抛 SecurityException
+        return START_NOT_STICKY
     }
 
-    private fun startAsForeground() {
+    private fun startAsForeground(): Boolean {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val ch = NotificationChannel(
@@ -70,9 +68,10 @@ class RvcAudioService : Service() {
             },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val stopPending = PendingIntent.getService(
+        // 使用 BroadcastReceiver 接收通知栏「停止变声」，在 Android 14–16 后台态也 100% 可达
+        val stopPending = PendingIntent.getBroadcast(
             this, 1,
-            Intent(this, RvcAudioService::class.java).apply { action = ACTION_STOP },
+            Intent(this, RvcStopReceiver::class.java).apply { action = ACTION_STOP },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
@@ -97,13 +96,21 @@ class RvcAudioService : Service() {
             )
             .setOngoing(true)
             .build()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIF_ID, notif,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
-            )
-        } else {
-            startForeground(NOTIF_ID, notif)
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIF_ID, notif,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
+                )
+            } else {
+                startForeground(NOTIF_ID, notif)
+            }
+            true
+        } catch (t: Throwable) {
+            // Android 14–16 处于非 TOP_APP 豁免态（如副屏/后台/分屏切换瞬间）启动
+            // microphone FGS 会抛 SecurityException；降级跳过保活而不崩溃进程。
+            RvcDiagnostics.record("ForegroundService.startForeground denied: ${t.javaClass.simpleName}: ${t.message}")
+            false
         }
     }
 
@@ -111,17 +118,6 @@ class RvcAudioService : Service() {
 
     /**
      * 【v0.3.6 关键修复：服务退出必须彻底让出麦克风】
-     *
-     * 用户报"这个软件直接抢了我的麦克风，其他软件根本发不出语音"。
-     * 除了主引擎在霸占 AudioRecord 之外，还有这条系统级放大器：
-     * 前台服务声明了 FOREGROUND_SERVICE_TYPE_MICROPHONE，系统会把本 App
-     * 当成"正在录音的活跃进程"——**只要服务没死干净，这个身份就一直留着**。
-     *
-     * 之前 stop() 只调 stopService()，如果是被系统杀掉或用户划掉任务，
-     * 走的是 onDestroy 但没有 stopForeground，麦克风身份残留。
-     *
-     * 现在：无论怎么退出（正常停止/被系统回收/任务划掉），都显式
-     * stopForeground(STOP_FOREGROUND_REMOVE)，把通知和麦克风身份一起撤掉。
      */
     override fun onDestroy() {
         RvcDiagnostics.record("ForegroundService.onDestroy")
@@ -144,8 +140,8 @@ class RvcAudioService : Service() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         // 用户从最近任务划掉 App：不要留后台幽灵录音
-        runCatching { VirtualMicEngine.release(applicationContext) }
         runCatching { AppAudioPreview.stop() }
+        runCatching { VirtualMicEngine.release(applicationContext) }
         runCatching { stopSelf() }
         WhaleVcTileService.requestSync(this)
         super.onTaskRemoved(rootIntent)
@@ -158,15 +154,37 @@ class RvcAudioService : Service() {
 
         fun start(ctx: Context) {
             val i = Intent(ctx, RvcAudioService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                ctx.startForegroundService(i)
-            } else {
-                ctx.startService(i)
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    ctx.startForegroundService(i)
+                } else {
+                    ctx.startService(i)
+                }
+            }.onFailure {
+                RvcDiagnostics.record("ForegroundService.start failed: ${it.javaClass.simpleName}: ${it.message}")
             }
         }
 
         fun stop(ctx: Context) {
             runCatching { ctx.stopService(Intent(ctx, RvcAudioService::class.java)) }
+        }
+
+        internal fun stopEverythingAsync(appCtx: Context) {
+            Thread({
+                runCatching { AppAudioPreview.stop() }
+                runCatching { VirtualMicEngine.release(appCtx) }
+                runCatching { stop(appCtx) }
+                WhaleVcTileService.requestSync(appCtx)
+            }, "whalevc-notif-stop").apply { isDaemon = true }.start()
+        }
+    }
+}
+
+/** 通知栏「停止变声」快捷广播接收器：后台态同样 100% 可达，不触发后台启动服务限制。 */
+class RvcStopReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action == RvcAudioService.ACTION_STOP) {
+            RvcAudioService.stopEverythingAsync(context.applicationContext)
         }
     }
 }

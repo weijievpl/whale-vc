@@ -72,6 +72,11 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <!-- 通知栏「停止变声」广播接收器（后台态同样可达，不触发后台启动服务限制） -->
+        <receiver
+            android:name=".RvcStopReceiver"
+            android:exported="false" />
+
         <!-- 系统控制中心快捷磁贴：运行中一键停机，未运行时拉起前台开启 -->
         <service
             android:name=".WhaleVcTileService"
