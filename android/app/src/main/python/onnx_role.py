@@ -2965,7 +2965,21 @@ def _emit_final(force=False):
     return seg.astype(np.float32).tobytes()
 
 
-_LOG_DIR = '/data/data/com.rvc.app/files'
+def _resolve_log_dir():
+    """App 私有 files 目录。包名随 flavor 变化（com.whalevc.app / .design），不能写死。
+    Chaquopy 会把 HOME 设为 filesDir；兜底从本文件路径（解压在 filesDir/chaquopy/ 下）推断。"""
+    import os as _os
+    h = _os.environ.get('HOME') or ''
+    if h.endswith('/files') and _os.path.isdir(h):
+        return h
+    p = _os.path.abspath(__file__)
+    i = p.find('/files/')
+    if i > 0:
+        return p[:i + 6]
+    return h or '/data/local/tmp'
+
+
+_LOG_DIR = _resolve_log_dir()
 
 
 def _close_role(role, why):

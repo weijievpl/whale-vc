@@ -779,7 +779,7 @@ object VirtualMicEngine {
                                 "可能原因（按概率排序）：\n" +
                                 "1. root 授权弹窗还没点确认 —— 请在 KernelSU/Magisk 里允许本应用\n" +
                                 "2. 上一次注入没退干净，系统槽位仍被占用 —— 重启手机一次即可\n" +
-                                "3. 部分定制 ROM 限制 app_process —— 查看 /data/data/com.rvc.app/files/vmic/inject.log\n\n" +
+                                "3. 部分定制 ROM 限制 app_process —— 查看 /data/data/${ctx.packageName}/files/vmic/inject.log\n\n" +
                                 "已尝试: 清理旧 helper、删 stop、等待 22 秒\n" +
                                 "诊断命令返回: ${if (dbg.isBlank()) "（空）" else dbg.take(200)}"
                         )

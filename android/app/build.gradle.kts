@@ -28,11 +28,11 @@ android {
     ndkVersion = "26.3.11579264"
 
     defaultConfig {
-        applicationId = "com.rvc.app"
+        applicationId = "com.whalevc.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 251
-        versionName = "0.4.208"
+        versionCode = 252
+        versionName = "0.5.0"
         buildConfigField("String", "GIT_BUILD_METADATA", "\"$gitBuildMetadata\"")
         buildConfigField("boolean", "DESIGN_BUILD", "false")
 
@@ -42,9 +42,9 @@ android {
     }
 
     // ── 发行版本 ────────────────────────────────────────────────────────────
-    // prod   : 正式版，包名 com.rvc.app，与用户日常使用的那只共存
-    // design : UI 改造专用，包名不同 → 可以和正式版同时装在一台手机上，
-    //          互不覆盖。功能完全一样（真引擎、真数据），只是图标标题不同。
+    // prod   : 正式版，包名 com.whalevc.app，应用名「鲸变」
+    // design : UI/功能并行测试版，包名 com.whalevc.design，应用名「鲸变 UI」，
+    //          可与正式版同时安装在一台手机上，互不覆盖。
     flavorDimensions += "edition"
     productFlavors {
         create("prod") {

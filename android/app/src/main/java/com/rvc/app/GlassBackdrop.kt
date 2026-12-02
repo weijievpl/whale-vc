@@ -428,7 +428,8 @@ fun Modifier.debugBounds(tag: String, enabled: Boolean): Modifier =
         val line = "$tag l=${r.left} t=${r.top} r=${r.right} b=${r.bottom} cx=${r.center.x} cy=${r.center.y}"
         android.util.Log.d("RvcUiBounds", line)
         runCatching {
-            File("/data/user/0/com.rvc.app/files").mkdirs()
-            File("/data/user/0/com.rvc.app/files/ui_bounds.txt").appendText(line + "\n")
+            val base = File("/data/user/0/${BuildConfig.APPLICATION_ID}/files")
+            base.mkdirs()
+            File(base, "ui_bounds.txt").appendText(line + "\n")
         }
     }

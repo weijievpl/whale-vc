@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <instrumentation android:name="com.rvc.app.DiagnosticAuditInstrumentation"
-        android:targetPackage="com.rvc.app" android:functionalTest="true" />
+        android:targetPackage="${applicationId}" android:functionalTest="true" />
     <!-- Debug-only: normal Activity launch route for benchmark diagnostics. -->
     <application>
         <activity

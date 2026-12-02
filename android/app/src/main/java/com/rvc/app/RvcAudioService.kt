@@ -150,7 +150,7 @@ class RvcAudioService : Service() {
     companion object {
         private const val CHANNEL_ID = "rvc_audio"
         private const val NOTIF_ID = 1001
-        const val ACTION_STOP = "com.rvc.app.STOP_AUDIO"
+        const val ACTION_STOP = "${BuildConfig.APPLICATION_ID}.STOP_AUDIO"
 
         fun start(ctx: Context) {
             val i = Intent(ctx, RvcAudioService::class.java)
