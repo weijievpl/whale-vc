@@ -346,6 +346,50 @@ fun GlassOfflineConvertDialog(
                 )
             }
 
+            // 外部模型读取权限前置检测（返回前台自动刷新）
+            var permTick by remember { mutableStateOf(0) }
+            val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            DisposableEffect(lifecycleOwner) {
+                val obs = androidx.lifecycle.LifecycleEventObserver { _, ev ->
+                    if (ev == androidx.lifecycle.Lifecycle.Event.ON_RESUME) permTick++
+                }
+                lifecycleOwner.lifecycle.addObserver(obs)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+            }
+            val missingAllFiles = remember(permTick, currentRoleId) { vm.core.needsAllFilesAccess() }
+            if (missingAllFiles && state.error == null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(wellShape)
+                        .background(GlassPalette.Warn.copy(alpha = .11f))
+                        .border(.7.dp, GlassPalette.Warn.copy(alpha = .32f), wellShape)
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "读取 /sdcard/models 模型需开启「所有文件访问」权限",
+                        fontSize = 11.5.sp,
+                        color = GlassPalette.Warn,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "去授权",
+                        fontSize = 11.5.sp,
+                        color = Color.White,
+                        fontWeight = FontWeight(700),
+                        modifier = Modifier
+                            .clip(GlassPalette.PillShape)
+                            .background(GlassPalette.Warn)
+                            .clickable {
+                                runCatching { ctx.startActivity(vm.core.allFilesAccessIntent()) }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
             // 进度区（转换中显示）
             if (state.running) {
                 Column(
@@ -398,24 +442,48 @@ fun GlassOfflineConvertDialog(
                 }
             }
 
-            // 错误提示
+            // 错误提示（若为存储权限不足，附带一键跳转授权按钮）
             state.error?.let { err ->
-                Row(
+                val needStoragePerm = vm.core.needsAllFilesAccess() ||
+                    err.contains("所有文件访问") ||
+                    err.contains("error number 13") ||
+                    err.contains("EACCES")
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(wellShape)
                         .background(GlassPalette.Danger.copy(alpha = .11f))
                         .border(.7.dp, GlassPalette.Danger.copy(alpha = .32f), wellShape)
-                        .clickable { vm.clearOfflineConvertError() }
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
                         text = err,
                         fontSize = 12.sp,
                         color = GlassPalette.Danger,
-                        modifier = Modifier.weight(1f),
                     )
+                    if (needStoragePerm) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(GlassPalette.Danger.copy(alpha = .16f))
+                                .border(.8.dp, GlassPalette.Danger.copy(alpha = .45f), RoundedCornerShape(10.dp))
+                                .clickable {
+                                    vm.clearOfflineConvertError()
+                                    runCatching { ctx.startActivity(vm.core.allFilesAccessIntent()) }
+                                }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "前往开启「所有文件访问」权限",
+                                fontSize = 12.5.sp,
+                                color = GlassPalette.Danger,
+                                fontWeight = FontWeight(700),
+                            )
+                        }
+                    }
                 }
             }
 

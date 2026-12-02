@@ -167,24 +167,63 @@ class RvcCore(applicationContext: Context) {
     }
 
     /**
-     * 【v0.4.18a / S3 重装自愈】诊断外部模型存储的可达性。
-     * 卸载重装后 uid 变化 → MANAGE_EXTERNAL_STORAGE（"所有文件访问"）作废，
-     * File.isDirectory 对 /sdcard/models 直接返回 false，所有目录候选全部
-     * 落空，用户只会看到一个 `system error number 13`，完全不知道去哪授权。
-     * 真机实证（2026-11-11 01:28）：权限被拒 → 引擎挂 → 视频无声。
-     * 返回 null = 存储可达；否则返回给用户看的引导文案。
+     * 【v0.4.18a / S3 重装自愈 + Android 11+ FUSE 修复】诊断外部模型存储的可达性。
+     * Android 11+ 上仅靠 `File.canRead()` 会误判通过（FUSE 允许 stat/readdir 目录），
+     * 但 C++ ONNX Runtime open(`.onnx`) 时仍会抛 `errno 13 (EACCES)`。
+     * 因此当选中的模型位于外部存储（非应用私有 filesDir）时，必须显式校验
+     * `Environment.isExternalStorageManager()` 并试读 1 字节。
+     * 返回 null = 存储可读；否则返回给用户看的引导文案。
      */
+    fun needsAllFilesAccess(): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return false
+        if (android.os.Environment.isExternalStorageManager()) return false
+        val dir = onnxModelDir() ?: return true
+        val inPrivate = runCatching {
+            dir.canonicalPath.startsWith(filesDir.canonicalPath)
+        }.getOrDefault(false)
+        return !inPrivate
+    }
+
     fun storageAccessProblem(): String? {
+        if (needsAllFilesAccess()) {
+            return "缺少「所有文件访问」权限，无法读取外部模型文件（/sdcard/models）。请点击下方按钮前往授权后重试。"
+        }
+        val dir = onnxModelDir()
+        if (dir != null) {
+            val probe = listOf("rmvpe.onnx", "hutao.onnx")
+                .map { File(dir, it) }
+                .firstOrNull { it.isFile }
+            if (probe != null) {
+                val readable = runCatching {
+                    probe.inputStream().use { it.read() }
+                    true
+                }.getOrDefault(false)
+                if (!readable) {
+                    return "无法读取模型文件 ${probe.name}（系统拒绝访问 EACCES）。请确认已开启「所有文件访问」权限后重试。"
+                }
+            }
+        }
         val models = File(
             android.os.Environment.getExternalStorageDirectory(), "models")
-        // 目录存在但不可读 → 典型的"所有文件访问"被收回
         if (models.exists() && !models.canRead()) {
-            return "模型目录 /sdcard/models 无法读取 —— 卸载重装会让「所有文件访问」" +
-                "权限失效。请到 系统设置 → 应用 → RVC变声 → 权限 → 打开「文件和媒体」/" +
-                "「所有文件访问」，然后重新点击变声开关。"
+            return "模型目录 /sdcard/models 无法读取，请开启「所有文件访问」权限后重试。"
         }
         return null
     }
+
+    /** 构造直达本应用「所有文件访问权限」设置页的 Intent（API 30+）。 */
+    fun allFilesAccessIntent(): android.content.Intent =
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            android.content.Intent(
+                android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                android.net.Uri.parse("package:${ctx.packageName}"),
+            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        } else {
+            android.content.Intent(
+                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                android.net.Uri.parse("package:${ctx.packageName}"),
+            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
 
     /** 创建 ONNX 角色流（hubert/rmvpe 走 HTP，gen 走 ORT）。
      *  indexRate：音色索引强度，实测最优 0.2（见 onnx_role.py 注释）。
