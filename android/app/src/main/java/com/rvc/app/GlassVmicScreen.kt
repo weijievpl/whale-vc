@@ -80,6 +80,9 @@ fun GlassVmicScreen(
     val injectRunning by vm.injectRunning.collectAsStateWithLifecycle()
     val injectOpening by vm.injectOpening.collectAsStateWithLifecycle()
     val injectTargets by vm.injectTargets.collectAsStateWithLifecycle()
+    val injectAuto by vm.injectAuto.collectAsStateWithLifecycle()
+    val injectComfort by vm.injectComfort.collectAsStateWithLifecycle()
+    val liveTargets by vm.injectTargetsLive.collectAsStateWithLifecycle()
     val rootType by vm.rootType.collectAsStateWithLifecycle()
     val captureName by vm.captureSourceName.collectAsStateWithLifecycle()
     val halActive by vm.halActive.collectAsStateWithLifecycle()
@@ -202,40 +205,100 @@ fun GlassVmicScreen(
             }
         }
 
-        // ===== 注入主开关 =====
+        // ===== 注入主开关与路由保护 =====
         GlassEntrance(2) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .glassMaterialCard()
                     .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                VmicIconBadge("route", active = injectRunning)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "启用注入通道",
-                        fontSize = 15.5.sp,
-                        color = GlassPalette.Ink,
-                        fontWeight = FontWeight(700),
-                    )
-                    Text(
-                        text = when {
-                            injectRunning -> "系统音频策略已注册"
-                            injectOpening -> "正在建立注入通道…"
-                            else -> "未启用 · 开启后可注入虚拟麦克风"
-                        },
-                        fontSize = 12.sp,
-                        color = if (injectRunning) GlassPalette.Ok else GlassPalette.Ink3,
-                    )
-                }
-                if (injectOpening) {
-                    GlassSwitch(on = false, enabled = false, onChange = { })
-                } else {
-                    GlassSwitch(injectRunning) { on ->
-                        scope.launch(Dispatchers.Main) { vm.setInjectRunning(on) }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VmicIconBadge("route", active = injectRunning)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "启用注入通道",
+                            fontSize = 15.5.sp,
+                            color = GlassPalette.Ink,
+                            fontWeight = FontWeight(700),
+                        )
+                        Text(
+                            text = when {
+                                injectRunning -> "系统音频策略已注册"
+                                injectOpening -> "正在建立注入通道…"
+                                else -> "未启用 · 开启后可注入虚拟麦克风"
+                            },
+                            fontSize = 12.sp,
+                            color = if (injectRunning) GlassPalette.Ok else GlassPalette.Ink3,
+                        )
                     }
+                    if (injectOpening) {
+                        GlassSwitch(on = false, enabled = false, onChange = { })
+                    } else {
+                        GlassSwitch(on = injectRunning, onChange = { on ->
+                            scope.launch(Dispatchers.Main) { vm.setInjectRunning(on) }
+                        })
+                    }
+                }
+
+                Box(Modifier.fillMaxWidth().height(.8.dp).background(GlassPalette.Line))
+
+                // 按需注入（仅在目标应用录音时接管）
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "按需注入",
+                            fontSize = 14.sp,
+                            color = GlassPalette.Ink,
+                            fontWeight = FontWeight(600),
+                        )
+                        val autoSub = when {
+                            !injectAuto -> "关闭 · 策略常驻挂载"
+                            liveTargets.isNotEmpty() -> "正在接管：${liveTargets.joinToString(" / ")}"
+                            else -> "仅在微信/游戏录音时接管，空闲归还麦克风"
+                        }
+                        Text(
+                            text = autoSub,
+                            fontSize = 11.5.sp,
+                            color = if (injectAuto && liveTargets.isNotEmpty()) GlassPalette.Ok else GlassPalette.Ink3,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    GlassSwitch(on = injectAuto, onChange = { vm.setInjectAuto(it) })
+                }
+
+                Box(Modifier.fillMaxWidth().height(.8.dp).background(GlassPalette.Line))
+
+                // 防静音断流底噪（-60 dBFS 粉噪）
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "防静音断流底噪",
+                            fontSize = 14.sp,
+                            color = GlassPalette.Ink,
+                            fontWeight = FontWeight(600),
+                        )
+                        Text(
+                            text = "注入流垫入 -60 dBFS 粉噪，防止静音时被对方判为断麦",
+                            fontSize = 11.5.sp,
+                            color = GlassPalette.Ink3,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    GlassSwitch(on = injectComfort, onChange = { vm.setInjectComfort(it) })
                 }
             }
         }
@@ -246,6 +309,16 @@ fun GlassVmicScreen(
                 val rootOk = rootType.isNotBlank() && !rootType.equals("none", ignoreCase = true) && rootType != "无"
                 InfoRow("Root 权限", rootType, ok = rootOk)
                 InfoRow("变声引擎", if (halActive) "运行中" else "未运行", ok = halActive)
+                val adpfOn = AppAudioPreview.adpfActive
+                InfoRow(
+                    "ADPF 性能调度",
+                    when {
+                        adpfOn -> "大核会话已绑定"
+                        halActive -> "普通音频调度"
+                        else -> "待机（启动后自动绑定）"
+                    },
+                    ok = adpfOn,
+                )
                 snapshot?.policy?.takeIf { it.registered }?.let { policy ->
                     InfoRow("AudioPolicy", "已注册", ok = true)
                     policy.detail.takeIf { it.isNotBlank() }?.let { detail ->

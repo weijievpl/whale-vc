@@ -2293,12 +2293,23 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setDebugProfile(v: Boolean) { _debugProfile.value = v }
 
-    // 【C4 / 实验开关】注入底噪（默认关，会话内生效，不持久化）
+    // 【C4 / 路由保护】注入防断流底噪（-60 dBFS 粉噪，持久化到 prefs，默认关）
     private val _injectComfort = MutableStateFlow(false)
     val injectComfort: StateFlow<Boolean> = _injectComfort.asStateFlow()
+    private fun restoreInjectComfort() {
+        val on = core.prefs.getBoolean("inject_comfort", false)
+        _injectComfort.value = on
+        VirtualMicEngine.comfortNoiseEnabled = on
+    }
     fun setInjectComfort(v: Boolean) {
         _injectComfort.value = v
         VirtualMicEngine.comfortNoiseEnabled = v
+        core.prefs.edit().putBoolean("inject_comfort", v).apply()
+        _notice.value = if (v) {
+            "已开启防静音断流底噪（-60 dBFS 粉噪，人耳不可闻）"
+        } else {
+            "已关闭注入防断流底噪"
+        }
     }
 
     // ---------- v0.2.8 模型预设 UI 用的读写助手 ----------
@@ -2342,14 +2353,35 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         e.apply()
     }
 
-    /** 从指定模型的 prefs 载入四项；没有记录则保持当前值不动。 */
+    /**
+     * 从指定模型的 prefs 载入四项；首次选中（无手动记录）时按
+     * PresetStore.resolve(user > auto > filename > builtin) 载入预设，
+     * 自动识别如 `胡桃_p+12`、`御姐_-4st` 等文件名变调标签。
+     */
     private fun restoreParams(mid: String?) {
         if (mid == null) return
         val p = core.prefs
-        paramPrefKey(mid, "key")?.let { p.getString(it, null) }?.let { _debugKey.value = it }
-        paramPrefKey(mid, "rms")?.let { p.getString(it, null) }?.let { _debugRms.value = it }
-        paramPrefKey(mid, "idx")?.let { p.getString(it, null) }?.let { _debugIdx.value = it }
-        paramPrefKey(mid, "prot")?.let { p.getString(it, null) }?.let { _debugProt.value = it }
+        val savedKey = paramPrefKey(mid, "key")?.let { p.getString(it, null) }
+        val savedRms = paramPrefKey(mid, "rms")?.let { p.getString(it, null) }
+        val savedIdx = paramPrefKey(mid, "idx")?.let { p.getString(it, null) }
+        val savedProt = paramPrefKey(mid, "prot")?.let { p.getString(it, null) }
+        if (savedKey != null || savedRms != null || savedIdx != null || savedProt != null) {
+            savedKey?.let { _debugKey.value = it }
+            savedRms?.let { _debugRms.value = it }
+            savedIdx?.let { _debugIdx.value = it }
+            savedProt?.let { _debugProt.value = it }
+            return
+        }
+        val displayName = _roles.value.firstOrNull { it.modelId == mid }?.name
+        val preset = PresetStore.resolve(getApplication(), mid, displayName)
+        _debugKey.value = preset.key.toString()
+        _debugRms.value = "%.2f".format(preset.rms)
+        _debugIdx.value = "%.2f".format(preset.idx)
+        _debugProt.value = "%.2f".format(preset.prot)
+        if (preset.source == "filename") {
+            val sign = if (preset.key >= 0) "+" else ""
+            _notice.value = "已从模型名自动识别变调 ${sign}${preset.key} 半音（手动调整后自动记住）"
+        }
     }
 
     // 参数一变立刻触发:若桥接运行中自动停止(和切模型一样),
@@ -3022,6 +3054,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     init {
         AppAudioPreview.useOnnxRole = _engineOnnx.value
         restoreInjectAuto()
+        restoreInjectComfort()
         refreshRoles()
         refreshCatalogRoles()
     }

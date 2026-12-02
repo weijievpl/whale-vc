@@ -32,12 +32,19 @@ class RvcAudioService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-          RvcDiagnostics.record("ForegroundService.onStartCommand action=${intent?.action}")
+        RvcDiagnostics.record("ForegroundService.onStartCommand action=${intent?.action}")
         if (intent?.action == ACTION_STOP) {
+            val appCtx = applicationContext
+            Thread({
+                runCatching { VirtualMicEngine.release(appCtx) }
+                runCatching { AppAudioPreview.stop() }
+                WhaleVcTileService.requestSync(appCtx)
+            }, "whalevc-notif-stop").apply { isDaemon = true }.start()
             stopSelf()
             return START_NOT_STICKY
         }
         startAsForeground()
+        WhaleVcTileService.requestSync(this)
         // 被系统杀掉后自动重启，保证变声不中断
         return START_STICKY
     }
@@ -63,6 +70,11 @@ class RvcAudioService : Service() {
             },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val stopPending = PendingIntent.getService(
+            this, 1,
+            Intent(this, RvcAudioService::class.java).apply { action = ACTION_STOP },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
 
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, CHANNEL_ID)
@@ -76,6 +88,13 @@ class RvcAudioService : Service() {
             .setContentText("麦克风 → 变声 → 注入，后台保持运行")
             .setSmallIcon(com.rvc.app.R.drawable.ic_stat_whale)
             .setContentIntent(open)
+            .addAction(
+                Notification.Action.Builder(
+                    null,
+                    "停止变声",
+                    stopPending,
+                ).build(),
+            )
             .setOngoing(true)
             .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -119,13 +138,16 @@ class RvcAudioService : Service() {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.cancel(NOTIF_ID)
         }
+        WhaleVcTileService.requestSync(this)
         super.onDestroy()
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         // 用户从最近任务划掉 App：不要留后台幽灵录音
+        runCatching { VirtualMicEngine.release(applicationContext) }
         runCatching { AppAudioPreview.stop() }
         runCatching { stopSelf() }
+        WhaleVcTileService.requestSync(this)
         super.onTaskRemoved(rootIntent)
     }
 

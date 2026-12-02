@@ -868,6 +868,7 @@ object VirtualMicEngine {
                 }.onFailure { throw IllegalStateException("VMIC 握手写失败: $it") }
                 registered = true
                 diag("helper READY presets=${presetList(targets)} tcp=$port gen=$gen")
+                WhaleVcTileService.requestSync(ctx)
                 ok = true
             } catch (t: Throwable) {
                 err = t.message ?: t.javaClass.simpleName
@@ -980,70 +981,57 @@ object VirtualMicEngine {
      */
     private fun cleanupDetached(gen: Int, reason: String = "") {
         // 从这里开始才是"当前会话独占"的清理区。
+        val wasRegistered = registered
+        val streamToFlush = sinkStream
         registered = false
         // 【P1-D】helper 一死，它报告的轨数就失效了。
         // 不重置的话，UI 会拿着上一轮的 "N 条注入轨" 继续显示，
         // 而实际一条都没有 —— 又是一个"假状态"。
         trackCountReported = -1
-        runCatching { sinkStream?.close() }
+        // 【借鉴 mobile-rvc】停机冲刷（Submix flush）：在断开 TCP 注入流前写入 ~120ms 零静音，
+        // 冲掉 AudioPolicy/Submix 残留尾帧，避免微信/游戏在断开瞬间复读残音或产生爆音。
+        if (wasRegistered && streamToFlush != null) {
+            runCatching {
+                val silenceBytes = ByteArray((INJECT_RATE * 120 / 1000) * 2) // 120ms @48k PCM16
+                streamToFlush.write(silenceBytes)
+                streamToFlush.flush()
+            }
+        }
+        runCatching { streamToFlush?.close() }
         sinkStream = null
         if (helperDir.isNotEmpty()) {
             val su = suPath()
             if (su != null) {
-                // 【v0.2.4 修：注入通道"打不开"的根因】
-                // 旧实现直接 kill -9：
-                //   ① kill -9 不给 helper 执行 unregisterAudioPolicy 的机会
-                //      → AudioPolicy 一直挂在 audioserver 里（直到 binder death 慢慢清理）
-                //   ② 下一次 registerAudioPolicy 直接返回 -1
-                //   ③ App 侧只看到「helper 未就绪」，完全看不出真因
-                //   ④ 残留的 stop 文件还会让新 helper 秒退
-                // 正确顺序：先写 stop 让 helper 自己优雅注销 → 等它真的退出
-                // → 才兜底强杀 → 最后清掉 stop。
-                // 【v0.2.9 关键修复：policy 槽位泄漏是所有"通道打不开"的总根因】
-                // 实测证据（2026-11-09）：
-                //   · dumpsys audio 里有一个 "6 AudioMix, route flags=0x2" 的策略
-                //     一直挂着 —— 它的宿主是我上一次测试忘记停的 helper 进程
-                //     (PID 21153)，进程活着 → audioserver 永远不会回收该策略。
-                //   · 系统只允许一个这类 LOOP_BACK 策略，所以之后再怎么启动
-                //     都会 registerAudioPolicy rc=-1，且 clearStalePolicies()
-                //     在本 ROM 上拿不到 listAudioPolicies（cleared=-1）。
-                //   · 旧匹配模式 "app_process*VmicInject*" 匹配的是 cmdline 的
-                //     **第一个字段前缀**，而 cmdline 是 "\0" 分隔的：
-                //     "/system/bin/app_process\0/system/bin\0VmicInject\0..."
-                //     tr 成空格后是 " /system/bin/app_process /system/bin VmicInject"
-                //     —— 开头有个空格，所以 app_process* 永远匹配不上！
-                //     这就是"清了场但进程还在"的真正原因。
-                // 正确匹配：直接用 *VmicInject* （VmicProbe/VmicLoop 等探针不受影响）。
-                // 【v0.3.0】comm==main 过滤：避免把 sh -c 包装层/本脚本自身当成 helper
-                // （实测 helper 的 comm 是 main，sh 的 comm 是 sh）
-                val alive = "for p in /proc/[0-9]*; do " +
+                // 【根因修复】原实现用 `sh -c '$alive'` / `sh -c '$force'`，
+                // 但内部含 `tr '\0' ' '` 单引号嵌套，导致 shell 截断、清场轮询和强杀失效，
+                // 残留孤儿 helper 占住唯一 LOOP_BACK AudioPolicy 槽位。
+                // 改为与 startHelper() 一致的同进程 shell 函数定义，彻底消除单引号嵌套。
+                val teardown = "alive() { for p in /proc/[0-9]*; do " +
                     "[ \"\$(cat \$p/comm 2>/dev/null)\" = main ] || continue; " +
                     "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
-                    "case \"\$c\" in *VmicInject*) exit 0;; esac; done; exit 1"
-                val force = "for p in /proc/[0-9]*; do " +
+                    "case \"\$c\" in *VmicInject*) return 0;; esac; done; return 1; }; " +
+                    "force() { for p in /proc/[0-9]*; do " +
                     "[ \"\$(cat \$p/comm 2>/dev/null)\" = main ] || continue; " +
                     "c=\$(tr '\\0' ' ' < \$p/cmdline 2>/dev/null); " +
-                    "case \"\$c\" in *VmicInject*) " +
-                    "kill -9 \${p#/proc/} 2>/dev/null;; esac; done"
+                    "case \"\$c\" in *VmicInject*) kill -9 \${p#/proc/} 2>/dev/null;; " +
+                    "esac; done; }; " +
+                    "touch '$helperDir/stop' 2>/dev/null; " +
+                    // ① 给 helper 优雅注销 AudioPolicy 的时间（每 300ms 检查一次）
+                    "for i in 1 2 3 4 5 6 7 8 9 10 11 12; do " +
+                    "alive || break; sleep 0.25; done; " +
+                    // ② 还在就兜底强杀
+                    "force; sleep 0.5; " +
+                    // ③ 等进程彻底消失（AudioPolicy 随进程死亡释放）
+                    "for i in 1 2 3 4 5 6; do " +
+                    "alive || break; sleep 0.2; done; " +
+                    // ④ 彻底清掉 stop，避免下一次 helper 启动秒退
+                    "rm -f '$helperDir/stop' '$helperDir/inject.fifo' 2>/dev/null; " +
+                    "for i in 1 2 3 4 5 6; do " +
+                    "[ -e '$helperDir/stop' ] || exit 0; " +
+                    "rm -f '$helperDir/stop'; sleep 0.12; done; " +
+                    "rm -f '$helperDir/stop'"
                 runCatching {
-                    // 【v0.4.3 / P0-02】统一入口（纯 toybox，无 bionic 程序；
-                    // 走统一入口是为了以后往里加 dumpsys 时不会再踩污染坑）
-                    suExec(su,
-                        "touch '$helperDir/stop' 2>/dev/null; " +
-                        // ① 给 helper 优雅退出的时间（它每 300ms 检查一次）
-                        "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do " +
-                        "sh -c '$alive' || break; sleep 0.25; done; " +
-                        // ② 还在就强杀
-                        "sh -c '$force'; sleep 0.8; " +
-                        // ③ 等进程真的消失（AudioPolicy 随进程死亡释放）
-                        "for i in 1 2 3 4 5 6 7 8; do " +
-                        "sh -c '$alive' || break; sleep 0.25; done; " +
-                        // ④ 关键：清掉 stop，否则下一次 helper 起来就自杀
-                        "rm -f '$helperDir/stop' '$helperDir/inject.fifo' 2>/dev/null; " +
-                        "for i in 1 2 3 4 5 6 7 8 9 10; do " +
-                        "[ -e '$helperDir/stop' ] || exit 0; " +
-                        "rm -f '$helperDir/stop'; sleep 0.15; done; " +
-                        "rm -f '$helperDir/stop'")
+                    suExec(su, teardown)
                         .waitFor(12, java.util.concurrent.TimeUnit.SECONDS)
                 }
             }
@@ -1078,9 +1066,11 @@ object VirtualMicEngine {
         }
         if (g == 0) {
             diag("release 忽略（无存活会话）")
+            if (ctx != null) WhaleVcTileService.requestSync(ctx)
             return
         }
         cleanupHelper(g, reason = "release")
+        if (ctx != null) WhaleVcTileService.requestSync(ctx)
     }
 
     /**

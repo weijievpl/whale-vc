@@ -32,31 +32,72 @@ object SharedDownloader {
     /** 探测默认两个源,返回可达且延迟最低的;都不可达返回 null。 */
     fun probeAndPick(): Source? = probeAndPick(availableSources())
 
-    /** 探测任意源列表,返回可达且延迟最低的;都不可达返回 null。 */
+    /**
+     * 真正并行探测任意源列表，返回最快可达源；都不可达返回 null。
+     *
+     * 旧实现是串行 for 循环：若列表首项（如 HuggingFace）在国内超时 5s，
+     * 会白等 5s 才测 ModelScope。改为并发探测 + 首达短窗口竞速（180ms 内取最低延迟），
+     * 国内网络下拉取模型广场目录可从 ~5s 降到 ~250ms。
+     */
     fun probeAndPick(sources: List<Source>): Source? {
+        if (sources.isEmpty()) return null
+        if (sources.size == 1) {
+            val s = sources.first()
+            return if (probeOne(s) != null) s else null
+        }
+        val lock = Any()
         var best: Source? = null
         var bestMs = Long.MAX_VALUE
+        val firstHit = java.util.concurrent.CountDownLatch(1)
+        val allDone = java.util.concurrent.CountDownLatch(sources.size)
+
         for (s in sources) {
-            try {
-                val t0 = System.nanoTime()
-                val conn = URL(s.url).openConnection() as HttpURLConnection
-                conn.requestMethod = "HEAD"
-                conn.connectTimeout = CONNECT_TIMEOUT_MS
-                conn.readTimeout = CONNECT_TIMEOUT_MS
-                conn.instanceFollowRedirects = true
-                val code = conn.responseCode
-                val ms = (System.nanoTime() - t0) / 1_000_000
-                conn.disconnect()
-                Log.i(TAG, "probe ${s.name} code=$code ms=$ms")
-                if (code in 200..399 && ms < bestMs) {
-                    bestMs = ms
-                    best = s
+            Thread({
+                try {
+                    val ms = probeOne(s)
+                    if (ms != null) {
+                        synchronized(lock) {
+                            if (ms < bestMs) {
+                                bestMs = ms
+                                best = s
+                            }
+                        }
+                        firstHit.countDown()
+                    }
+                } finally {
+                    allDone.countDown()
                 }
-            } catch (e: Exception) {
-                Log.w(TAG, "probe ${s.name} failed: $e")
-            }
+            }, "whalevc-probe-${s.name}").apply { isDaemon = true }.start()
         }
-        return best
+
+        // 等首个可达源（最长 CONNECT_TIMEOUT_MS + 300ms）；拿到首达后再给兄弟镜像 180ms 竞速
+        if (firstHit.await(CONNECT_TIMEOUT_MS + 300L, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+            allDone.await(180L, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } else {
+            allDone.await(200L, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }
+        return synchronized(lock) { best }
+    }
+
+    private fun probeOne(s: Source): Long? {
+        var conn: HttpURLConnection? = null
+        return try {
+            val t0 = System.nanoTime()
+            conn = URL(s.url).openConnection() as HttpURLConnection
+            conn.requestMethod = "HEAD"
+            conn.connectTimeout = CONNECT_TIMEOUT_MS
+            conn.readTimeout = CONNECT_TIMEOUT_MS
+            conn.instanceFollowRedirects = true
+            val code = conn.responseCode
+            val ms = (System.nanoTime() - t0) / 1_000_000
+            Log.i(TAG, "probe ${s.name} code=$code ms=$ms")
+            if (code in 200..399) ms else null
+        } catch (e: Exception) {
+            Log.w(TAG, "probe ${s.name} failed: $e")
+            null
+        } finally {
+            try { conn?.disconnect() } catch (_: Exception) {}
+        }
     }
 
     /**

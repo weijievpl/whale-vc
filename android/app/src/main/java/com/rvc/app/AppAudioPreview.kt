@@ -6,7 +6,10 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.os.Build
+import android.os.PerformanceHintManager
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -119,6 +122,10 @@ object AppAudioPreview {
 
     /** RVC 每块推理耗时（毫秒），用于判断是否跑得动。 */
     @Volatile var lastBlockMs: Long = 0L
+        private set
+
+    /** ADPF 性能提示会话是否已绑定大核调度（API 31+）。 */
+    @Volatile var adpfActive: Boolean = false
         private set
 
     /**
@@ -354,10 +361,12 @@ object AppAudioPreview {
         injectWritten = 0L
         engineProduced = 0L
         lastBlockMs = 0L
+        adpfActive = false
         val th = Thread({
             var rec: AudioRecord? = null
             var track: AudioTrack? = null
             var rnnRef: java.lang.ref.WeakReference<RNNoiseDenoiser>? = null
+            var adpfSession: PerformanceHintManager.Session? = null
             // 【v0.3.7】系统音频后处理器（AGC/NS/AEC）—— 必须在 try 外声明，
             // 因为 finally 里要释放。不释放会导致下次启动 create() 失败。
             var aec: android.media.audiofx.AcousticEchoCanceler? = null
@@ -365,6 +374,30 @@ object AppAudioPreview {
             var agc: android.media.audiofx.AutomaticGainControl? = null
             try {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+                // 【ADPF 大核调度会话（API 31+，借鉴 mobile-rvc）】
+                // 向 Android PerformanceHintManager 申报音频推理线程与块预算目标，
+                // 防止切后台 / 微信前台时 HyperOS 将推理线程降频到能效小核引起延迟抖动。
+                // 注意：只在真正发生模型推理的块上报耗时，避免 0.1ms 缓冲帧把均值拉低误导降频。
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    runCatching {
+                        val phm = context.getSystemService(PerformanceHintManager::class.java)
+                        val targetNs = when {
+                            !useOnnxRole -> 300_000_000L
+                            onnxBlockSec == "0.32" -> 240_000_000L
+                            else -> 480_000_000L
+                        }
+                        adpfSession = phm?.createHintSession(intArrayOf(Process.myTid()), targetNs)
+                        adpfActive = adpfSession != null
+                        core.logToPy(
+                            "[adpf] active=$adpfActive tid=${Process.myTid()} " +
+                                "targetMs=${targetNs / 1_000_000L} preferredRate=${phm?.preferredUpdateRateNanos}"
+                        )
+                    }.onFailure {
+                        adpfActive = false
+                        core.logToPy("[adpf] 创建失败（已回退普通调度）: ${it.message}")
+                    }
+                }
+                WhaleVcTileService.requestSync(context)
                 // 【P0-03】create/info 也必须进门禁 —— 它们同样读写 Python 全局。
                 if (useOnnxRole) {
                     onStatus("正在加载 ONNX 角色引擎…")
@@ -914,11 +947,21 @@ object AppAudioPreview {
                     // Python 占用。它必须全程持锁，否则新会话的 create() 会与它并发
                     // 改写同一份模块级全局（_ROLE/_ACC/_OUT…）→ 状态错乱 / 静音。
                     // null = 已被新会话取代，本次什么都不做、直接退出循环。
+                    val tPush0 = SystemClock.elapsedRealtimeNanos()
                     val out = PreviewSession.withPy(sid) {
                         if (useOnnxRole) core.pyOnnxPush(bytes) else core.pyStreamPush(bytes)
                     }
+                    val pushNs = SystemClock.elapsedRealtimeNanos() - tPush0
                     if (out == null) {
                         break       // 旧代际，让位
+                    }
+                    // 仅在真正触发神经网络推理的块上报 ADPF 与更新耗时（排除 <10ms 的纯积攒/静音短路帧，
+                    // 避免把均值拉低到 0.2ms 误导调度器把线程挪到小核）。
+                    if (pushNs >= 10_000_000L) {
+                        lastBlockMs = (pushNs / 1_000_000L).coerceAtLeast(1L)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && adpfSession != null) {
+                            runCatching { adpfSession?.reportActualWorkDuration(pushNs) }
+                        }
                     }
                     if (out.isNotEmpty()) {
                         // 有产出就清零失速计数 —— 说明引擎是活的
@@ -980,8 +1023,12 @@ object AppAudioPreview {
                 onStatus("试听失败：${t.message ?: t.javaClass.simpleName}")
             } finally {
                 // ============ 【P0-03】资源释放顺序 ============
-                // 先释放"只属于本线程"的东西（aec/ns/agc/rnn/rack），
+                // 先释放"只属于本线程"的东西（adpf/aec/ns/agc/rnn/rack），
                 // 再碰共享字段 recorder/player —— 并且必须校验代际。
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    runCatching { adpfSession?.close() }
+                }
+                adpfSession = null
                 runCatching { aec?.release() }
                 runCatching { ns?.release() }
                 runCatching { agc?.release() }
@@ -1026,7 +1073,9 @@ object AppAudioPreview {
                 exitedSession = sid
                 if (PreviewSession.ownerSession == 0 || PreviewSession.ownerSession == sid) {
                     running = false
+                    adpfActive = false
                 }
+                WhaleVcTileService.requestSync(context)
             }
         }, "rvc-app-preview")
         synchronized(stateLock) {

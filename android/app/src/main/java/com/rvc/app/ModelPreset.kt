@@ -60,6 +60,29 @@ data class ModelPreset(
          *   prot=0.4  —— 中等保护，避免气声被放大
          */
         val DEFAULT = ModelPreset(0, 0.25f, 0.20f, 0.4f, "rmvpe", "builtin")
+
+        private val PITCH_TAG_REGEX = Regex(
+            "(?:^|[_\\-\\s(（\\[])(?:p|pitch)([+-]?\\d{1,2})(?=$|[_\\-\\s)）\\].,])",
+            RegexOption.IGNORE_CASE,
+        )
+        private val ST_TAG_REGEX = Regex(
+            "(?:^|[_\\-\\s(（\\[])([+-]\\d{1,2})st(?=$|[_\\-\\s)）\\].,])",
+            RegexOption.IGNORE_CASE,
+        )
+
+        /**
+         * 借鉴 rvc-ui-：从模型名/目录名识别半音提示（如 `胡桃_p+12`、`御姐_p-4`、`萝莉_+12st`）。
+         * 严格边界匹配，避免把 `v2 / 40k / fp16 / 10240` 等误判为变调值；仅接受 -24..+24。
+         */
+        fun parsePitchHint(nameOrId: String?): Int? {
+            if (nameOrId.isNullOrBlank()) return null
+            val cleaned = nameOrId.removePrefix("disk:")
+            val raw = PITCH_TAG_REGEX.find(cleaned)?.groupValues?.getOrNull(1)
+                ?: ST_TAG_REGEX.find(cleaned)?.groupValues?.getOrNull(1)
+                ?: return null
+            val semitones = raw.toIntOrNull() ?: return null
+            return semitones.takeIf { it in -24..24 }
+        }
     }
 }
 
@@ -104,15 +127,20 @@ object PresetStore {
     }
 
     /**
-     * 解析当前生效预设：user > auto > builtin。
+     * 解析当前生效预设：user > auto > filename > builtin。
      *
      * 注意：不做字段级合并 —— 一旦用户在 UI 上调过任何一个滑块，
      * 整份 user 预设生效。字段级合并会产生"key 来自 user、rms 来自 auto"
      * 这种用户无法理解、也无法复现的组合。
      */
-    fun resolve(ctx: Context, modelId: String): ModelPreset {
+    fun resolve(ctx: Context, modelId: String, displayName: String? = null): ModelPreset {
         read(ctx, modelId, "user")?.let { return it }
         read(ctx, modelId, "auto")?.let { return it }
+        val hintedPitch = ModelPreset.parsePitchHint(displayName)
+            ?: ModelPreset.parsePitchHint(modelId)
+        if (hintedPitch != null) {
+            return ModelPreset.DEFAULT.copy(key = hintedPitch, source = "filename")
+        }
         return ModelPreset.DEFAULT
     }
 
