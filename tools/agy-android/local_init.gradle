@@ -1,0 +1,17 @@
+allprojects {
+    afterEvaluate {
+        if (plugins.hasPlugin("com.android.application")) {
+            def androidExt = extensions.findByName("android")
+            if (androidExt != null) {
+                androidExt.sourceSets.getByName("main").assets.srcDir(
+                    "/data/user/0/com.agy/files/.gemini/antigravity-app/scratch/prebuilt_chaquopy/assets"
+                )
+            }
+            tasks.configureEach { t ->
+                if (t.name.contains("Python") && !t.name.contains("JniLibs")) {
+                    t.enabled = false
+                }
+            }
+        }
+    }
+}
