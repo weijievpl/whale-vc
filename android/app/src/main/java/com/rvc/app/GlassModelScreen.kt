@@ -45,9 +45,14 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -91,27 +96,59 @@ import top.yukonga.miuix.kmp.basic.Text
 @Composable
 fun GlassModelScreen(
     contentPadding: androidx.compose.foundation.layout.PaddingValues,
+    onGoBus: () -> Unit = {},
     vm: RvcViewModel = viewModel(),
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    val halActive by vm.halActive.collectAsStateWithLifecycle()
+    val injectRunning by vm.injectRunning.collectAsStateWithLifecycle()
     val roles by vm.roles.collectAsStateWithLifecycle()
     val reduceMotion = LocalGlassReduceMotion.current
     val currentRoleId by vm.currentRoleId.collectAsStateWithLifecycle()
     // 【v223.3 / P1】引擎自报的参数生效状态（null = 未知/引擎未运行）。
-    // 只用于呈现：false 时把对应滑块置灰并写原因。
     val idxLoaded by vm.indexLoaded.collectAsStateWithLifecycle()
     val protOk by vm.protEffective.collectAsStateWithLifecycle()
     val avatarRevision by vm.avatarRevision.collectAsStateWithLifecycle()
-    val listState = rememberLazyListState()
-    var selIdx by remember { mutableIntStateOf(
-        roles.indexOfFirst { it.modelId == currentRoleId }.takeIf { it >= 0 } ?: 0) }
+    val catalogRoles by vm.catalogRoles.collectAsStateWithLifecycle()
+    val catalogLoading by vm.catalogLoading.collectAsStateWithLifecycle()
+    val catalogError by vm.catalogError.collectAsStateWithLifecycle()
+    val onlineRoles by vm.onlineRoles.collectAsStateWithLifecycle()
+    val downloading by vm.downloading.collectAsStateWithLifecycle()
+    val downloadProgress by vm.downloadProgress.collectAsStateWithLifecycle()
+    val downloadState by vm.downloadState.collectAsStateWithLifecycle()
+    val importResult by vm.importResult.collectAsStateWithLifecycle()
 
-    // 原型 .car：当前使用模型在初次进入时居中；点击某张卡后也滚到中心。
-    LaunchedEffect(roles.size, currentRoleId) {
+    var subTab by remember { mutableIntStateOf(0) } // 0=我的模型, 1=模型广场
+    var filterIdx by remember { mutableIntStateOf(0) } // 0=全部, 1=内置/已装, 2=云端
+    var manageTarget by remember { mutableStateOf<RoleInfo?>(null) }
+
+    val listState = rememberLazyListState()
+    var selIdx by remember {
+        mutableIntStateOf(roles.indexOfFirst { it.modelId == currentRoleId }.takeIf { it >= 0 } ?: 0)
+    }
+
+    // 首次切到「模型广场」时静默拉取在线目录
+    LaunchedEffect(subTab) {
+        if (subTab == 1 && catalogRoles.isEmpty() && onlineRoles.isEmpty() && !catalogLoading) {
+            vm.refreshCatalogRoles()
+            vm.refreshOnlineRoles()
+        }
+    }
+
+    LaunchedEffect(importResult) {
+        val msg = importResult
+        if (!msg.isNullOrBlank()) {
+            vm.postNotice(msg)
+            vm.consumeImportResult()
+        }
+    }
+
+    // 当前使用模型在初次进入或回到「我的模型」时居中
+    LaunchedEffect(roles.size, currentRoleId, subTab) {
         val idx = roles.indexOfFirst { it.modelId == currentRoleId }
         if (idx >= 0) {
             selIdx = idx
-            listState.scrollToItemCentered(idx)
+            if (subTab == 0) listState.scrollToItemCentered(idx)
         }
     }
 
@@ -121,7 +158,9 @@ fun GlassModelScreen(
             val layout = listState.layoutInfo
             val center = (layout.viewportStartOffset + layout.viewportEndOffset) / 2
             layout.visibleItemsInfo.minByOrNull { kotlin.math.abs((it.offset + it.size / 2) - center) }?.index
-        }.distinctUntilChanged().collect { index -> if (index != null) selIdx = index }
+        }.distinctUntilChanged().collect { index ->
+            if (index != null && index in roles.indices) selIdx = index
+        }
     }
 
     // 参数滑块（真实值）
@@ -136,12 +175,52 @@ fun GlassModelScreen(
         if (uri != null && target != null) vm.importRoleAvatar(target, uri)
         avatarTargetId = null
     }
-    // 原型 p0 基线（恢复预设用）
+    val importZipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.importRole(uri)
+    }
     val keyBase = remember { keyVal }
     val rmsBase = remember { rmsVal }
     val idxBase = remember { idxVal }
     val protBase = remember { protVal }
     val dirty = keyVal != keyBase || rmsVal != rmsBase || idxVal != idxBase || protVal != protBase
+
+    val installedIds = remember(roles) { roles.map { it.modelId }.toSet() }
+    val (cloudItems, showingSamples) = remember(onlineRoles, catalogRoles, installedIds) {
+        buildCloudHubItems(onlineRoles, catalogRoles, installedIds)
+    }
+    val localHubItems = remember(roles, currentRoleId) {
+        roles.map { r ->
+            val src = guessRoleSource(r)
+            val miss = ModelIntegrity.reason(r.dir)
+            ModelHubItem(
+                id = r.modelId,
+                name = r.name,
+                tag = miss?.let { "缺少模型文件" }
+                    ?: if (src == ModelSource.BuiltIn) "内置角色 · 48kHz" else "已导入角色",
+                meta = if (r.modelId == currentRoleId) "当前使用中" else r.modelId.removePrefix("disk:"),
+                source = src,
+                accentHex = 0xFFFF5A3C,
+                localRole = r,
+                incompleteReason = miss,
+            )
+        }
+    }
+
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val selRole = roles.getOrNull(selIdx)
+
+    fun launchZipImport() {
+        importZipPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+    }
+
+    fun handleCloudDownload(item: ModelHubItem) {
+        val pair = item.onlineEntry
+        if (pair != null) {
+            vm.downloadOnlineRole(pair.first, pair.second)
+        } else {
+            vm.postNotice("「${item.name}」为云端广场示例，联网同步目录或点「+ 导入」使用本地 .zip")
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -151,413 +230,550 @@ fun GlassModelScreen(
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        // ===== 顶栏：标题 + 全局引擎状态 + 导入 =====
         GlassEntrance(0) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp, start = 2.dp, end = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("模型", fontSize = GlassPalette.Compact.PageTitle.sp, color = GlassPalette.Ink,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight(600))
+                Text(
+                    text = if (subTab == 1) "模型广场" else "模型",
+                    fontSize = GlassPalette.Compact.PageTitle.sp,
+                    color = GlassPalette.Ink,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight(700),
+                )
                 Spacer(Modifier.weight(1f))
-                GlassChip("${roles.size} 个", ok = roles.isNotEmpty())
+                GlobalEnginePill(running = halActive, fault = halActive && !injectRunning, onClick = onGoBus)
+                ModelActionPill(text = "+ 导入", accent = true, onClick = ::launchZipImport)
             }
         }
 
-        // ===== 轮播卡片 =====
-        // HTML: .car padding 4px 11%, gap 12px; .mc 78%宽、4:5、高至330px、圆角26px。
-        val scopeModel = androidx.compose.runtime.rememberCoroutineScope()
-        // LazyRow 的 item 横轴约束是无限的，不能在其 item 内调用
-        // fillMaxWidth(0.78f)。先在受限父容器计算网页 `.mc { width:78% }`
-        // 对应的明确 dp 宽度，避免特定 Compose 版本在量测时闪退。
-        // 原型 `.mc` 是 4:5 且 max-height:330。此前外层固定 318dp 后让
-        // 卡片 fillMaxHeight，实际被拉成近似正方形，是模型页“不像网页”的主因。
-        // 先按 78% 计算宽度，再按 max-height 反推最大 264dp 宽，始终保留 4:5。
-        // `.car` 自身还有 4px/10px 上下内边距；留出 344dp 才不会裁掉
-        // 330dp 卡片的阴影、缩放相邻项与底部遮罩。
-        GlassEntrance(1) { BoxWithConstraints(Modifier.fillMaxWidth().height(204.dp)) {
-            val baseCardWidth = maxWidth * 0.78f
-            val cardWidth = minOf(baseCardWidth, 152.dp)
-            val cardHeight = cardWidth * 1.25f
-            LazyRow(
-                state = listState,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    horizontal = 8.dp,
-                ),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-            items(roles.size) { i ->
-                val r = roles[i]
-                val sel = i == selIdx
-                val act = r.modelId == currentRoleId
-                val scale by androidx.compose.animation.core.animateFloatAsState(
-                    targetValue = if (sel) 1f else 0.92f,
-                    animationSpec = if (reduceMotion) snap() else androidx.compose.animation.core.tween(400), label = "model-scale-$i")
-                val opacity by androidx.compose.animation.core.animateFloatAsState(
-                    targetValue = if (sel) 1f else 0.88f,
-                    animationSpec = if (reduceMotion) snap() else androidx.compose.animation.core.tween(400), label = "model-alpha-$i")
-                // 原型 `.mc` 有 0 22px 40px -22px 阴影；选中卡才以完整阴影
-                // 浮出，相邻预览卡因 .92 缩放/低透明度不会抢走视觉中心。
-                val cardShadowAlpha by androidx.compose.animation.core.animateFloatAsState(
-                    targetValue = if (sel) .55f else .20f,
-                    animationSpec = if (reduceMotion) snap() else tween(400),
-                    label = "model-shadow-$i",
-                )
-                Box(
-                    modifier = Modifier
-                        .width(cardWidth)
-                        .height(cardHeight)
-                        .shadow(
-                            elevation = 18.dp,
-                            shape = RoundedCornerShape(28.dp),
-                            ambientColor = Color.Black.copy(alpha = cardShadowAlpha * .55f),
-                            spotColor = Color.Black.copy(alpha = cardShadowAlpha),
-                        )
-                        .graphicsLayer { scaleX = scale; scaleY = scale; alpha = opacity }
-                        .clip(RoundedCornerShape(28.dp))
-                        // 模型轮播是唯一需要保留沉浸式图片底材的容器；frost
-                        // 不再先铺一张实色 SurfaceAlt，否则图片、渐变和玻璃会
-                        // 叠成三层矩形。只使用当前材质的一条轮廓。
-                        .then(
-                            if (GlassPalette.skin == "frost") Modifier.frostBackdrop(
-                                RoundedCornerShape(28.dp), GlassPalette.frostRim(), FrostLevel.Hero,
-                            ) else Modifier
-                                .background(GlassPalette.SurfaceAlt)
-                                .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(28.dp)),
-                        )
-                        .clickable {
-                            selIdx = i
-                            scopeModel.launch { listState.animateScrollToItemCentered(i) }
-                        },
-                ) {
-                    ModelCardArt(r, act, avatarRevision)
-                    // HTML `.cam` 是给模型设置图片的入口：选择一张图片后写到
-                    // 该角色目录 avatar.*，再由 RoleAvatar 的已有加载链路显示。
-                    CameraBadge(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            // 48dp 无形热区比网页 34dp 图标向外扩 7dp；保持
-                            // 可见圆钮仍落在原型 top/right=10dp 的位置。
-                            .padding(3.dp),
-                        contentDescription = "为${r.name}设置图片",
-                        onClick = {
-                            avatarTargetId = r.modelId
-                            avatarPicker.launch(arrayOf("image/png", "image/jpeg", "image/webp"))
-                        },
-                    )
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = act,
-                        enter = fadeIn(if (reduceMotion) snap() else tween(180)) + scaleIn(
-                            initialScale = .8f,
-                            animationSpec = if (reduceMotion) snap() else tween(
-                                400, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.5f, .5f, 1f),
-                            ),
-                        ),
+        // ===== 双分页切换条：我的模型 ｜ 模型广场 =====
+        ModelDualSubTab(
+            selectedTab = subTab,
+            ownedCount = roles.size,
+            reduceMotion = reduceMotion,
+            onSelect = { subTab = it },
+        )
+
+        AnimatedContent(
+            targetState = subTab,
+            transitionSpec = {
+                val forward = targetState > initialState
+                val enter = (if (reduceMotion) fadeIn(snap()) else fadeIn(tween(180))) +
+                    slideInHorizontally(GlassMotion.soft(reduceMotion)) { w -> if (forward) w / 10 else -w / 10 }
+                val exit = (if (reduceMotion) fadeOut(snap()) else fadeOut(tween(140))) +
+                    slideOutHorizontally(GlassMotion.soft(reduceMotion)) { w -> if (forward) -w / 12 else w / 12 }
+                enter togetherWith exit
+            },
+            label = "model-subtab-content",
+        ) { activeSubTab ->
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (activeSubTab == 0) {
+            // ===== 我的模型：居中角色轮播 =====
+            GlassEntrance(1) {
+                BoxWithConstraints(Modifier.fillMaxWidth().height(216.dp)) {
+                    val baseCardWidth = maxWidth * 0.62f
+                    val cardWidth = minOf(baseCardWidth, 166.dp)
+                    val cardHeight = cardWidth * 1.24f
+                    val sidePad = ((maxWidth - cardWidth) / 2).coerceAtLeast(8.dp)
+                    val cardCorner = if (GlassPalette.skin == "eng") 16.dp else 26.dp
+                    LazyRow(
+                        state = listState,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = sidePad),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxSize(),
                     ) {
-                        // 网页 `.bd` 会随 `--acc` 在模型切换后平滑变色，不能
-                        // 在 Shell 的 700ms 强调色过渡期间硬切颜色。
-                        val badgeColor by animateColorAsState(
-                            targetValue = GlassPalette.Primary,
+                        items(roles.size) { i ->
+                            val r = roles[i]
+                            val sel = i == selIdx
+                            val act = r.modelId == currentRoleId
+                            val src = guessRoleSource(r)
+                            val scale by animateFloatAsState(
+                                targetValue = if (sel) 1f else 0.90f,
+                                animationSpec = if (reduceMotion) snap() else tween(320),
+                                label = "model-scale-$i",
+                            )
+                            val opacity by animateFloatAsState(
+                                targetValue = if (sel) 1f else 0.80f,
+                                animationSpec = if (reduceMotion) snap() else tween(320),
+                                label = "model-alpha-$i",
+                            )
+                            val cardShadowAlpha by animateFloatAsState(
+                                targetValue = if (sel) .45f else .16f,
+                                animationSpec = if (reduceMotion) snap() else tween(320),
+                                label = "model-shadow-$i",
+                            )
+                            val cardShape = RoundedCornerShape(cardCorner)
+                            Box(
+                                modifier = Modifier
+                                    .width(cardWidth)
+                                    .height(cardHeight)
+                                    .shadow(
+                                        elevation = if (sel) 14.dp else 5.dp,
+                                        shape = cardShape,
+                                        ambientColor = Color.Black.copy(alpha = cardShadowAlpha * .55f),
+                                        spotColor = if (act) GlassPalette.Primary.copy(alpha = .35f) else Color.Black.copy(alpha = cardShadowAlpha),
+                                    )
+                                    .graphicsLayer { scaleX = scale; scaleY = scale; alpha = opacity }
+                                    .clip(cardShape)
+                                    .then(
+                                        if (GlassPalette.skin == "frost") Modifier.frostBackdrop(
+                                            cardShape, if (act) GlassPalette.Primary.copy(alpha = .75f) else GlassPalette.frostRim(), FrostLevel.Hero,
+                                        ) else Modifier
+                                            .background(GlassPalette.SurfaceAlt)
+                                            .border(if (act) 1.5.dp else 1.dp, if (act) GlassPalette.Primary else GlassPalette.LineStrong, cardShape),
+                                    )
+                                    .then(if (act && GlassPalette.skin == "frost") Modifier.border(1.5.dp, GlassPalette.Primary.copy(alpha = .85f), cardShape) else Modifier)
+                                    .clickable {
+                                        selIdx = i
+                                        scope.launch { listState.animateScrollToItemCentered(i) }
+                                    },
+                            ) {
+                                ModelCardArt(r, act, avatarRevision)
+                                CameraBadge(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(4.dp),
+                                    contentDescription = "为${r.name}设置图片",
+                                    onClick = {
+                                        avatarTargetId = r.modelId
+                                        avatarPicker.launch(arrayOf("image/png", "image/jpeg", "image/webp"))
+                                    },
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .padding(12.dp)
+                                        .height(28.dp)
+                                        .clip(GlassPalette.PillShape)
+                                        .background(if (act) GlassPalette.Primary else Color.Black.copy(alpha = .44f))
+                                        .padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    if (act) {
+                                        Box(
+                                            Modifier
+                                                .size(5.dp)
+                                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                                .background(Color.White),
+                                        )
+                                    }
+                                    Text(
+                                        text = if (act) "使用中" else src.label,
+                                        fontSize = 11.sp,
+                                        color = Color.White,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight(700),
+                                    )
+                                }
+                                Column(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .fillMaxWidth()
+                                        .background(CoverScrim)
+                                        .padding(start = 16.dp, end = 16.dp, top = 48.dp, bottom = 14.dp),
+                                ) {
+                                    Text(
+                                        r.name.replace('_', ' '),
+                                        fontSize = 24.sp,
+                                        color = CoverTextPrimary,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight(600),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        r.modelId.removePrefix("disk:").takeUnless { it.equals(r.name, ignoreCase = true) }
+                                            ?: if (src == ModelSource.BuiltIn) "内置角色" else "已导入角色",
+                                        fontSize = 13.sp,
+                                        color = CoverTextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    val missReason = remember(r.dir.absolutePath) { ModelIntegrity.reason(r.dir) }
+                                    if (missReason != null) {
+                                        Text(
+                                            "模型文件不完整",
+                                            fontSize = 11.sp,
+                                            color = GlassPalette.Warn,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // dots（选中指示）
+            GlassEntrance(2) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    roles.forEachIndexed { i, _ ->
+                        val dotColor by animateColorAsState(
+                            targetValue = if (i == selIdx) GlassPalette.Primary else GlassPalette.LineStrong,
                             animationSpec = if (reduceMotion) snap() else tween(300),
-                            label = "model-active-badge-${r.modelId}",
+                            label = "model-dot-color-$i",
                         )
-                        Text(
-                            "使用中", fontSize = 12.sp,
-                            color = androidx.compose.ui.graphics.Color.White,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight(600),
+                        Box(
                             modifier = Modifier
-                                .padding(12.dp)
-                                .clip(GlassPalette.PillShape)
-                                .background(badgeColor)
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                .padding(horizontal = 3.dp)
+                                .width(
+                                    animateDpAsState(
+                                        if (i == selIdx) 20.dp else 6.dp,
+                                        animationSpec = if (reduceMotion) snap() else tween(400),
+                                        label = "model-dot-$i",
+                                    ).value,
+                                )
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(dotColor),
                         )
                     }
-                    Column(
+                }
+            }
+
+            // ===== 使用按钮 + 右侧管理按钮 =====
+            val isAct = selRole != null && selRole.modelId == currentRoleId
+            val clay = GlassPalette.skin == "clay"
+            val btnShape = if (GlassPalette.skin == "eng") RoundedCornerShape(12.dp) else GlassPalette.PillShape
+            val useInteraction = remember(selRole?.modelId) { MutableInteractionSource() }
+            val selIncomplete = remember(selRole?.dir?.absolutePath) {
+                selRole?.dir?.let { !ModelIntegrity.isComplete(it) } ?: false
+            }
+            val usePressed by useInteraction.collectIsPressedAsState()
+            val useScale by animateFloatAsState(
+                targetValue = if (usePressed && !clay) .97f else 1f,
+                animationSpec = if (reduceMotion) snap() else tween(
+                    250, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.5f, .5f, 1f),
+                ),
+                label = "model-use-press",
+            )
+            val useBackground by animateColorAsState(
+                targetValue = if (isAct) {
+                    if (clay && usePressed) GlassPalette.SurfaceAlt else GlassPalette.Surface
+                } else GlassPalette.Primary,
+                animationSpec = if (reduceMotion) snap() else tween(300),
+                label = "model-use-background",
+            )
+            val useClayElevation by animateDpAsState(
+                targetValue = if (clay && usePressed) 0.dp else 6.dp,
+                animationSpec = if (reduceMotion) snap() else tween(180),
+                label = "model-use-clay-press",
+            )
+            GlassEntrance(3) {
+                val useEnabled = !isAct && selRole != null && !selIncomplete
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
                         modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .fillMaxWidth()
-.background(CoverScrim)
-                            .padding(start = 18.dp, end = 18.dp, top = 56.dp, bottom = 16.dp),
+                            .weight(1f)
+                            .height(GlassPalette.Compact.SecondaryButtonHeight.dp)
+                            .then(
+                                if (clay) Modifier.shadow(
+                                    useClayElevation,
+                                    btnShape,
+                                    ambientColor = GlassPalette.ClayShadow.copy(alpha = .44f),
+                                    spotColor = if (isAct) GlassPalette.ClayShadow else GlassPalette.Primary.copy(alpha = .42f),
+                                ) else Modifier,
+                            )
+                            .graphicsLayer { scaleX = useScale; scaleY = useScale }
+                            .then(
+                                when {
+                                    useEnabled -> Modifier.primaryCoralSurface(btnShape)
+                                    GlassPalette.skin == "frost" -> Modifier
+                                        .clip(btnShape)
+                                        .background(GlassPalette.frostControlSurface())
+                                        .border(1.dp, GlassPalette.frostOuterOutline(), btnShape)
+                                    else -> Modifier.clip(btnShape).background(useBackground).border(1.dp, GlassPalette.LineStrong, btnShape)
+                                },
+                            )
+                            .clickable(
+                                interactionSource = useInteraction,
+                                indication = null,
+                                enabled = useEnabled,
+                            ) {
+                                scope.launch(Dispatchers.Main) { selRole?.let { vm.setCurrentRole(it.modelId) } }
+                            },
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(r.name.replace('_', ' '), fontSize = 24.sp, color = CoverTextPrimary,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight(600), maxLines = 2,
-                            overflow = TextOverflow.Ellipsis)
-                        // “使用中”已由左上 badge 承担；底部只保留模型标识，避免
-                        // 同一状态在一张卡里重复出现两次。
-                        Text(
-                            r.modelId.removePrefix("disk:").takeUnless { it.equals(r.name, ignoreCase = true) }
-                                ?: "已导入角色",
-                            fontSize = 13.sp, color = CoverTextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                        // 【v223.3 / P3】不完整目录（例如 hutao_broken_old 缺
-                        // hubert768v2/rmvpe）在这里标出来，点选后引擎才不会
-                        // 抛 File doesn't exist 而没有解释。
-                        val missReason = remember(r.dir.absolutePath) {
-                            ModelIntegrity.reason(r.dir)
+                        if (isAct) {
+                            Canvas(Modifier.size(14.dp)) {
+                                val p = androidx.compose.ui.graphics.Path().apply {
+                                    moveTo(size.width * .16f, size.height * .52f)
+                                    lineTo(size.width * .42f, size.height * .76f)
+                                    lineTo(size.width * .84f, size.height * .26f)
+                                }
+                                drawPath(
+                                    p,
+                                    GlassPalette.Ok,
+                                    style = Stroke(
+                                        1.8.dp.toPx(),
+                                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                                        join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                                    ),
+                                )
+                            }
+                            Spacer(Modifier.width(7.dp))
                         }
-                        if (missReason != null) {
+                        Text(
+                            text = if (isAct) "当前使用中"
+                            else if (selIncomplete) "模型不完整，无法使用"
+                            else "使用「${selRole?.name ?: "-"}」",
+                            fontSize = 15.sp,
+                            color = if (useEnabled) Color.White else GlassPalette.Ink2,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight(600),
+                        )
+                    }
+                    if (selRole != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(GlassPalette.Compact.SecondaryButtonHeight.dp)
+                                .clip(btnShape)
+                                .background(GlassPalette.pillFloatingSurface())
+                                .border(1.dp, GlassPalette.wellBorder(), btnShape)
+                                .clickable { manageTarget = selRole },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("⋯", fontSize = 16.sp, color = GlassPalette.Ink2, fontWeight = androidx.compose.ui.text.font.FontWeight(700))
+                        }
+                    }
+                }
+            }
+
+            // ===== 参数卡 =====
+            GlassEntrance(4) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .glassMaterialCard()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "参数 · ${selRole?.name?.replace('_', ' ') ?: "-"}",
+                            fontSize = 15.5.sp,
+                            color = GlassPalette.Ink,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight(700),
+                        )
+                        Spacer(Modifier.weight(1f))
+                        val resetInteraction = remember { MutableInteractionSource() }
+                        val resetPressed by resetInteraction.collectIsPressedAsState()
+                        val resetAlpha by animateFloatAsState(
+                            targetValue = if (dirty) 1f else 0f,
+                            animationSpec = if (reduceMotion) snap() else tween(240),
+                            label = "model-reset-alpha",
+                        )
+                        if (dirty) {
                             Text(
-                                "不完整 · $missReason",
-                                fontSize = 11.sp, color = CoverTextSecondary,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                text = "恢复预设",
+                                fontSize = 11.5.sp,
+                                color = GlassPalette.Primary,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight(600),
+                                modifier = Modifier
+                                    .graphicsLayer {
+                                        alpha = resetAlpha
+                                        scaleX = if (resetPressed) .94f else 1f
+                                        scaleY = if (resetPressed) .94f else 1f
+                                    }
+                                    .clip(GlassPalette.PillShape)
+                                    .background(GlassPalette.primarySoft())
+                                    .border(.8.dp, GlassPalette.primaryRim(), GlassPalette.PillShape)
+                                    .clickable(interactionSource = resetInteraction, indication = null) {
+                                        keyVal = keyBase; rmsVal = rmsBase
+                                        idxVal = idxBase; protVal = protBase
+                                        vm.setDebugKey(keyBase.toInt().toString())
+                                        vm.setDebugRms("%.2f".format(rmsBase))
+                                        vm.setDebugIdx("%.2f".format(idxBase))
+                                        vm.setDebugProt("%.2f".format(protBase))
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
                             )
                         }
                     }
+                    GlassSlider("变调", "key", keyVal, -12f, 12f, 1f, showPlus = true, dec = 0, showSteppers = true) {
+                        keyVal = it; vm.setDebugKey(it.toInt().toString())
+                    }
+                    GlassSlider("音量混合", "rms", rmsVal, 0f, 1f, 0.05f, dec = 2) {
+                        rmsVal = it; vm.setDebugRms("%.2f".format(it))
+                    }
+                    GlassSlider(
+                        "音色强度", "idx", idxVal, 0f, 1f, 0.05f, dec = 2,
+                        disabled = idxLoaded == false,
+                        disabledReason = "索引未加载，此值当前不影响输出",
+                    ) {
+                        idxVal = it; vm.setDebugIdx("%.2f".format(it))
+                    }
+                    GlassSlider(
+                        "保护强度", "prot", protVal, 0f, 0.5f, 0.05f, dec = 2,
+                        disabled = protOk == false,
+                        disabledReason = "当前推理路径未使用该参数",
+                    ) {
+                        protVal = it; vm.setDebugProt("%.2f".format(it))
+                    }
                 }
             }
-            }
-        } }
 
-        // dots（选中指示）
-        GlassEntrance(2) { Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            roles.forEachIndexed { i, _ ->
-                // HTML `.dots i` 同时过渡宽度和背景；模型切换后的强调色不能硬跳。
-                val dotColor by animateColorAsState(
-                    targetValue = if (i == selIdx) GlassPalette.Primary else GlassPalette.LineStrong,
-                    animationSpec = if (reduceMotion) snap() else tween(300),
-                    label = "model-dot-color-$i",
-                )
+            // ===== 按我的声音调校（直接接入真实 VoiceProfiler） =====
+            val profileInteraction = remember { MutableInteractionSource() }
+            val profilePressed by profileInteraction.collectIsPressedAsState()
+            val profileClay = GlassPalette.skin == "clay"
+            val profileShape = if (GlassPalette.skin == "eng") RoundedCornerShape(12.dp) else GlassPalette.PillShape
+            val profileScale by animateFloatAsState(
+                targetValue = if (profilePressed && !profileClay) .97f else 1f,
+                animationSpec = if (reduceMotion) snap() else tween(
+                    220, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.5f, .5f, 1f),
+                ),
+                label = "model-profile-press",
+            )
+            val profileBorder by animateColorAsState(
+                targetValue = if (selRole == null) GlassPalette.Line else GlassPalette.primaryRim(),
+                animationSpec = if (reduceMotion) snap() else tween(260),
+                label = "model-profile-border",
+            )
+            val profileTextColor by animateColorAsState(
+                targetValue = if (selRole == null) GlassPalette.Ink3 else GlassPalette.Ink,
+                animationSpec = if (reduceMotion) snap() else tween(260),
+                label = "model-profile-text",
+            )
+            val profileBackground by animateColorAsState(
+                targetValue = when {
+                    selRole == null -> GlassPalette.Surface.copy(alpha = .55f)
+                    profileClay && profilePressed -> GlassPalette.SurfaceAlt
+                    else -> GlassPalette.Surface
+                },
+                animationSpec = if (reduceMotion) snap() else tween(260),
+                label = "model-profile-background",
+            )
+            val profileClayElevation by animateDpAsState(
+                targetValue = if (profileClay && profilePressed) 0.dp else 6.dp,
+                animationSpec = if (reduceMotion) snap() else tween(180),
+                label = "model-profile-clay-press",
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .then(
+                        if (profileClay) Modifier.shadow(
+                            profileClayElevation,
+                            profileShape,
+                            ambientColor = GlassPalette.ClayShadow.copy(alpha = .44f),
+                            spotColor = GlassPalette.ClayShadow,
+                        ) else Modifier,
+                    )
+                    .graphicsLayer { scaleX = profileScale; scaleY = profileScale }
+                    .then(if (GlassPalette.skin == "frost") Modifier.glassSmall(profileShape, selected = false) else Modifier)
+                    .clip(profileShape)
+                    .background(if (selRole == null) profileBackground.copy(alpha = .55f) else GlassPalette.pillFloatingSurface())
+                    .border(1.dp, profileBorder, profileShape)
+                    .clickable(interactionSource = profileInteraction, indication = null, enabled = selRole != null) {
+                        showProfile = true
+                    }
+                    .padding(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Box(
                     modifier = Modifier
-                        .padding(horizontal = 3.dp)
-                        .width(
-                            animateDpAsState(
-                                if (i == selIdx) 20.dp else 6.dp,
-                                animationSpec = if (reduceMotion) snap() else tween(400),
-                                label = "model-dot-$i",
-                            ).value,
-                        )
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(dotColor),
+                        .size(26.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(GlassPalette.primarySoft()),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ProfileMicGlyph(if (selRole == null) GlassPalette.Ink3 else GlassPalette.Primary)
+                }
+                Spacer(Modifier.width(9.dp))
+                Text(
+                    text = "按我的声音调校",
+                    fontSize = 14.5.sp,
+                    color = profileTextColor,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight(600),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "约 3 分钟",
+                    fontSize = 11.sp,
+                    color = GlassPalette.Ink2,
+                    modifier = Modifier
+                        .clip(GlassPalette.PillShape)
+                        .background(GlassPalette.wellBackground())
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
                 )
             }
-        } }
-
-        // ===== 使用按钮 =====
-        val scope = androidx.compose.runtime.rememberCoroutineScope()
-        val selRole = roles.getOrNull(selIdx)
-        val isAct = selRole != null && selRole.modelId == currentRoleId
-        val clay = GlassPalette.skin == "clay"
-        val useInteraction = remember(selRole?.modelId) { MutableInteractionSource() }
-        // 【v223.3 / P3】不完整的模型目录不允许选中（引擎 create() 必然失败）。
-        val selIncomplete = remember(selRole?.dir?.absolutePath) {
-            selRole?.dir?.let { !ModelIntegrity.isComplete(it) } ?: false
-        }
-        val usePressed by useInteraction.collectIsPressedAsState()
-        val useScale by animateFloatAsState(
-            // 网页 clay `.btn:active` 改为内凹而非缩放；至少先避免在暖棕
-            // 软质实体上沿用 frost 的 .97 压缩，保持三种材质的按压语汇分开。
-            targetValue = if (usePressed && !clay) .97f else 1f,
-            animationSpec = if (reduceMotion) snap() else tween(
-                250, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.5f, .5f, 1f),
-            ),
-            label = "model-use-press",
-        )
-        // 网页 `.btn` 在使用状态变化时平滑过渡 surface/ink2；状态仍只来自
-        // currentRoleId，避免异步回调到达时出现突兀闪色。
-        val useBackground by animateColorAsState(
-            // 原型 `.btn.pri.cur` 退回 s1 实底而不是浅一层 s2；否则“当前
-            // 使用中”会和参数卡混在一起，主操作的状态边界不够清楚。
-            targetValue = if (isAct) {
-                if (clay && usePressed) GlassPalette.SurfaceAlt else GlassPalette.Surface
-            }
-            else GlassPalette.Primary,
-            animationSpec = if (reduceMotion) snap() else tween(300),
-            label = "model-use-background",
-        )
-        val useTextColor by animateColorAsState(
-            targetValue = if (isAct) GlassPalette.Ink2 else Color.White,
-            animationSpec = if (reduceMotion) snap() else tween(300),
-            label = "model-use-text",
-        )
-        val useBorder by animateColorAsState(
-            // `.btn.pri` 是无边框主题按钮；`.btn.pri.cur` 才恢复网页的 ln2
-            // 描边。将这条边单独过渡，避免真实 currentRoleId 回调时轮廓硬跳。
-            targetValue = Color.Transparent,
-            animationSpec = if (reduceMotion) snap() else tween(300),
-            label = "model-use-border",
-        )
-        val useClayElevation by animateDpAsState(
-            targetValue = if (clay && usePressed) 0.dp else 6.dp,
-            animationSpec = if (reduceMotion) snap() else tween(180),
-            label = "model-use-clay-press",
-        )
-        GlassEntrance(3) { Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(GlassPalette.Compact.SecondaryButtonHeight.dp)
-                .then(
-                    if (clay) Modifier.shadow(
-                        useClayElevation,
-                        GlassPalette.PillShape,
-                        ambientColor = GlassPalette.ClayShadow.copy(alpha = .44f),
-                        spotColor = if (isAct) GlassPalette.ClayShadow
-                        else GlassPalette.Primary.copy(alpha = .42f),
-                    ) else Modifier,
-                )
-                .graphicsLayer { scaleX = useScale; scaleY = useScale }
-                .then(if (GlassPalette.skin == "frost" && isAct) Modifier.glassSmall(GlassPalette.PillShape, selected = false) else Modifier)
-                .clip(GlassPalette.PillShape)
-                .background(useBackground)
-                .border(1.dp, useBorder, GlassPalette.PillShape)
-                .clickable(interactionSource = useInteraction, indication = null,
-                    enabled = !isAct && selRole != null && !selIncomplete) {
-                    scope.launch(Dispatchers.Main) { selRole?.let { vm.setCurrentRole(it.modelId) } }
-                },
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                if (isAct) "当前使用中"
-                else if (selIncomplete) "模型不完整，无法使用"
-                else "使用「${selRole?.name ?: "-"}」",
-                fontSize = 15.sp,
-                color = useTextColor,
-                fontWeight = androidx.compose.ui.text.font.FontWeight(600),
+        } else {
+            // ===== 模型广场：筛选 + 云端同步状态 + 双列海报网格 + 本地导入 =====
+            ModelFilterRow(
+                filters = listOf("全部", "内置/已装", "云端"),
+                selectedIndex = filterIdx,
+                loading = catalogLoading,
+                onSelect = { filterIdx = it },
+                onRefresh = { vm.refreshCatalogRoles(); vm.refreshOnlineRoles() },
             )
-        } }
-
-        // ===== 参数卡 =====
-        GlassEntrance(4) { Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .glassMaterialCard()
-                // 原型参数 `.pn` 为 h16、顶部不统一塞16：ph 自身 14/0/4，
-                // slider 再各自 8px。统一 padding 会把标题与首个 slider
-                // 整体压低，模型页显得比网页臃肿。
-                .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-        ) {
-            Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("参数 · ${selRole?.name ?: "-"}", fontSize = 16.sp, color = GlassPalette.Ink,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight(600))
-                Spacer(Modifier.weight(1f))
-                val resetInteraction = remember { MutableInteractionSource() }
-                val resetPressed by resetInteraction.collectIsPressedAsState()
-                val resetAlpha by animateFloatAsState(
-                    targetValue = if (dirty) 1f else 0f,
-                    animationSpec = if (reduceMotion) snap() else tween(300),
-                    label = "model-reset-alpha",
-                )
-                if (dirty) {
-                    Text("恢复预设", fontSize = 13.sp, color = GlassPalette.Primary,
-                        modifier = Modifier
-                            .graphicsLayer {
-                                alpha = resetAlpha
-                                scaleX = if (resetPressed) .94f else 1f
-                                scaleY = if (resetPressed) .94f else 1f
-                            }
-                            .clickable(interactionSource = resetInteraction, indication = null) {
-                            keyVal = keyBase; rmsVal = rmsBase
-                            idxVal = idxBase; protVal = protBase
-                            // 不能只让 Compose 显示恢复；四项必须同步写回真实参数层。
-                            vm.setDebugKey(keyBase.toInt().toString())
-                            vm.setDebugRms("%.2f".format(rmsBase))
-                            vm.setDebugIdx("%.2f".format(idxBase))
-                            vm.setDebugProt("%.2f".format(protBase))
-                        })
+            ModelDownloadBanner(
+                downloading = downloading,
+                progress = downloadProgress,
+                statusText = downloadState,
+                catalogError = catalogError,
+                showingSamples = showingSamples,
+            )
+            val shown = remember(filterIdx, localHubItems, cloudItems) {
+                when (filterIdx) {
+                    1 -> localHubItems
+                    2 -> cloudItems
+                    else -> localHubItems + cloudItems
                 }
             }
-            GlassSlider("变调", "key", keyVal, -12f, 12f, 1f, showPlus = true, dec = 0) {
-                keyVal = it; vm.setDebugKey(it.toInt().toString())
-            }
-            GlassSlider("音量混合", "rms", rmsVal, 0f, 1f, 0.05f, dec = 2) {
-                rmsVal = it; vm.setDebugRms("%.2f".format(it))
-            }
-            GlassSlider("音色强度", "idx", idxVal, 0f, 1f, 0.05f, dec = 2,
-                disabled = idxLoaded == false,
-                disabledReason = "索引未加载，此值当前不影响输出") {
-                idxVal = it; vm.setDebugIdx("%.2f".format(it))
-            }
-            GlassSlider("保护强度", "prot", protVal, 0f, 0.5f, 0.05f, dec = 2,
-                disabled = protOk == false,
-                disabledReason = "当前推理路径未使用该参数") {
-                protVal = it; vm.setDebugProt("%.2f".format(it))
-            }
-        } }
-
-        // ===== 按我的声音调校（直接接入真实 VoiceProfiler） =====
-        val profileInteraction = remember { MutableInteractionSource() }
-        val profilePressed by profileInteraction.collectIsPressedAsState()
-        val profileClay = GlassPalette.skin == "clay"
-        val profileScale by animateFloatAsState(
-            targetValue = if (profilePressed && !profileClay) .97f else 1f,
-            animationSpec = if (reduceMotion) snap() else tween(
-                250, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.5f, .5f, 1f),
-            ),
-            label = "model-profile-press",
-        )
-        // 原型所有 `.btn` 共用 transform/background/color/border 的过渡语汇；
-        // 此入口此前是唯一没有按压回弹的可操作按钮，显得像静态说明条。
-        val profileBorder by animateColorAsState(
-            targetValue = if (selRole == null) GlassPalette.Line else GlassPalette.LineStrong,
-            animationSpec = if (reduceMotion) snap() else tween(300),
-            label = "model-profile-border",
-        )
-        val profileTextColor by animateColorAsState(
-            targetValue = if (selRole == null) GlassPalette.Ink3 else GlassPalette.Ink,
-            animationSpec = if (reduceMotion) snap() else tween(300),
-            label = "model-profile-text",
-        )
-        val profileBackground by animateColorAsState(
-            // `.btn` 是 s1 实底；此前 30% Surface 在 frost 下会变成过透的
-            // 卡片内又一层玻璃，按钮的可操作边界比网页弱很多。
-            targetValue = when {
-                selRole == null -> GlassPalette.Surface.copy(alpha = .55f)
-                profileClay && profilePressed -> GlassPalette.SurfaceAlt
-                else -> GlassPalette.Surface
-            },
-            animationSpec = if (reduceMotion) snap() else tween(300),
-            label = "model-profile-background",
-        )
-        val profileClayElevation by animateDpAsState(
-            targetValue = if (profileClay && profilePressed) 0.dp else 6.dp,
-            animationSpec = if (reduceMotion) snap() else tween(180),
-            label = "model-profile-clay-press",
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(GlassPalette.Compact.SecondaryButtonHeight.dp)
-                .then(
-                    if (profileClay) Modifier.shadow(
-                        profileClayElevation,
-                        GlassPalette.PillShape,
-                        ambientColor = GlassPalette.ClayShadow.copy(alpha = .44f),
-                        spotColor = GlassPalette.ClayShadow,
-                    ) else Modifier,
-                )
-                .graphicsLayer { scaleX = profileScale; scaleY = profileScale }
-                .then(if (GlassPalette.skin == "frost") Modifier.glassSmall(GlassPalette.PillShape, selected = false) else Modifier)
-                .clip(GlassPalette.PillShape)
-                .background(if (selRole == null) profileBackground.copy(alpha = .55f) else GlassPalette.frostControlSurface())
-                .border(1.dp, profileBorder, GlassPalette.PillShape)
-                .clickable(interactionSource = profileInteraction, indication = null, enabled = selRole != null) {
-                    showProfile = true
+            ModelHubGrid(
+                items = shown,
+                currentRoleId = currentRoleId,
+                avatarRevision = avatarRevision,
+                downloading = downloading,
+                onUseLocal = { r ->
+                    vm.setCurrentRole(r.modelId)
+                    subTab = 0
                 },
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("🎙  按我的声音调校", fontSize = 15.sp, color = profileTextColor)
-              Spacer(Modifier.width(8.dp))
-              Text("约 3 分钟", fontSize = 12.sp, color = GlassPalette.glassInkSecondary())
+                onManageLocal = { manageTarget = it },
+                onDownloadCloud = ::handleCloudDownload,
+            )
+            ImportLocalZipCard(onClick = ::launchZipImport)
+        }
+            }
         }
     }
 
-    // 原型同名按钮必须直接启动真实的 3 分钟录音→分析→预设落盘流程，
-    // 不能提示用户再绕去旧页面。调校对象固定为当前轮播选中的角色。
+    manageTarget?.let { role ->
+        RoleManageDialog(
+            role = role,
+            isCurrent = role.modelId == currentRoleId,
+            onDismiss = { manageTarget = null },
+            onChangeCover = {
+                avatarTargetId = role.modelId
+                avatarPicker.launch(arrayOf("image/png", "image/jpeg", "image/webp"))
+            },
+            onDelete = { vm.deleteRole(role.modelId) },
+        )
+    }
+
     if (showProfile) {
         VoiceProfileDialog(
             onDismiss = { showProfile = false },
-            // 【v223.3 / P5】把当前模型目录传下去，调校才能读到 config.json 的 f0_center。
-            modelDir = roles.getOrNull(selIdx)?.dir,
+            modelDir = selRole?.dir,
             onResult = { preset, note ->
-                val role = roles.getOrNull(selIdx)
-                if (role != null) {
-                    PresetStore.saveAuto(ctx, role.modelId, preset)
+                if (selRole != null) {
+                    PresetStore.saveAuto(ctx, selRole.modelId, preset)
                     keyVal = preset.key.toFloat()
                     rmsVal = preset.rms
                     idxVal = preset.idx
@@ -566,7 +782,7 @@ fun GlassModelScreen(
                     vm.setDebugRms(preset.rms.toString())
                     vm.setDebugIdx(preset.idx.toString())
                     vm.setDebugProt(preset.prot.toString())
-                    if (role.modelId != currentRoleId) vm.setCurrentRole(role.modelId)
+                    if (selRole.modelId != currentRoleId) vm.setCurrentRole(selRole.modelId)
                 }
                 vm.showNotice(note)
                 showProfile = false
@@ -575,47 +791,92 @@ fun GlassModelScreen(
     }
 }
 
+@Composable
+private fun ProfileMicGlyph(color: Color) {
+    Canvas(Modifier.size(14.dp)) {
+        val w = size.width
+        val h = size.height
+        val sw = 1.5.dp.toPx()
+        val stroke = Stroke(sw, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        drawRoundRect(
+            color,
+            topLeft = Offset(w * .34f, h * .10f),
+            size = androidx.compose.ui.geometry.Size(w * .32f, h * .48f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * .16f),
+            style = stroke,
+        )
+        drawArc(
+            color, 0f, 180f, false,
+            topLeft = Offset(w * .20f, h * .34f),
+            size = androidx.compose.ui.geometry.Size(w * .60f, h * .42f),
+            style = stroke,
+        )
+        drawLine(color, Offset(w * .50f, h * .76f), Offset(w * .50f, h * .92f), sw, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        drawLine(color, Offset(w * .32f, h * .92f), Offset(w * .68f, h * .92f), sw, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+    }
+}
+
 /**
- * 原型 .sl 滑块复刻：label + 值（等宽字体）+ 轨道。
- * 写入走 vm.setDebugXxx（onParamsChanged 自动停旧会话，语义与旧页一致）。
+ * 参数滑块：label + 英文微标 + 可选 −/+ 精细步进器 + 等宽数值 + 精密内凹滑槽。
  */
 @Composable
 private fun GlassSlider(
     label: String, sub: String, value: Float,
     min: Float, max: Float, step: Float,
     showPlus: Boolean = false, dec: Int = 0,
-    // 【v223.3 / P1】参数未生效时置灰并写原因（不隐藏、不删除，只降存在感）。
+    showSteppers: Boolean = false,
     disabled: Boolean = false,
     disabledReason: String? = null,
     onWrite: (Float) -> Unit,
 ) {
     var drag by remember { mutableFloatStateOf(0f) }
     val reduceMotion = LocalGlassReduceMotion.current
-    // 网页 `.sl output` 在拖动时以 .2s 切到 accent；真实参数更新很频繁，
-    // 不能让等宽数字的色彩硬跳。
     val valueColor by animateColorAsState(
-        targetValue = if (drag > 0f) GlassPalette.Primary else GlassPalette.Ink2,
-        animationSpec = if (reduceMotion) snap() else tween(200),
+        targetValue = if (drag > 0f) GlassPalette.Primary else GlassPalette.Ink,
+        animationSpec = if (reduceMotion) snap() else tween(180),
         label = "model-slider-value-$sub",
     )
     val contentAlpha = if (disabled) 0.45f else 1f
-    // 网页 `.sl` 是 8px 上下、label 14px、small 左距6px；此前模型
-    // slider 使用 7/13/4，四行累计会明显比原型更紧。
-    Column(Modifier.padding(vertical = 8.dp)) {
+    Column(Modifier.padding(vertical = 7.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, fontSize = 14.sp,
-                color = GlassPalette.Ink.copy(alpha = contentAlpha))
-            Spacer(Modifier.width(6.dp))
-            Text(sub, fontSize = 11.sp,
-                color = GlassPalette.Ink3.copy(alpha = contentAlpha))
-            Spacer(Modifier.weight(1f))
             Text(
-                (if (showPlus && value > 0) "+" else "") +
+                text = label,
+                fontSize = 14.sp,
+                color = GlassPalette.Ink.copy(alpha = contentAlpha),
+                fontWeight = androidx.compose.ui.text.font.FontWeight(500),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = sub.uppercase(),
+                fontSize = 10.sp,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                color = GlassPalette.Ink3.copy(alpha = contentAlpha),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(GlassPalette.wellBackground())
+                    .padding(horizontal = 5.dp, vertical = 1.dp),
+            )
+            Spacer(Modifier.weight(1f))
+            if (showSteppers && !disabled) {
+                PitchStepperButton("−", enabled = value > min) {
+                    onWrite(snapToStep(value - step, min, max, step))
+                }
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                text = (if (showPlus && value > 0) "+" else "") +
                     ("%." + dec + "f").format(value),
                 fontSize = 13.sp,
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                fontWeight = androidx.compose.ui.text.font.FontWeight(600),
                 color = valueColor.copy(alpha = contentAlpha),
             )
+            if (showSteppers && !disabled) {
+                Spacer(Modifier.width(6.dp))
+                PitchStepperButton("+", enabled = value < max) {
+                    onWrite(snapToStep(value + step, min, max, step))
+                }
+            }
             if (disabled) {
                 Spacer(Modifier.width(6.dp))
                 Text("不生效", fontSize = 10.sp, color = GlassPalette.Ink3.copy(alpha = .75f))
@@ -623,8 +884,6 @@ private fun GlassSlider(
         }
         Spacer(Modifier.height(2.dp))
         Box(Modifier.graphicsLayer { alpha = contentAlpha }) {
-            // 原型 range: 高 30、轨道 4、thumb 22；Miuix 的默认轨道与拇指
-            // 规格不同，因此只替换视觉和手势层，仍把离散值写回同一真实参数入口。
             HtmlRange(
                 value = value,
                 min = min,
@@ -633,12 +892,36 @@ private fun GlassSlider(
                 onWrite = { if (!disabled) onWrite(snapToStep(it, min, max, step)) },
             )
         }
-        // 【v223.3 / P1】原因写在下行小字，不遮挡也不换行。
         if (disabled && disabledReason != null) {
-            Text(disabledReason, fontSize = 11.sp,
+            Text(
+                text = disabledReason,
+                fontSize = 11.sp,
                 color = GlassPalette.Ink3.copy(alpha = .85f),
-                modifier = Modifier.padding(top = 1.dp))
+                modifier = Modifier.padding(top = 1.dp),
+            )
         }
+    }
+}
+
+@Composable
+private fun PitchStepperButton(symbol: String, enabled: Boolean, onClick: () -> Unit) {
+    val shape = androidx.compose.foundation.shape.CircleShape
+    Box(
+        modifier = Modifier
+            .size(24.dp)
+            .clip(shape)
+            .background(GlassPalette.wellBackground())
+            .border(.8.dp, GlassPalette.wellBorder(), shape)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = symbol,
+            fontSize = 13.sp,
+            color = if (enabled) GlassPalette.Ink else GlassPalette.Ink3,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+            fontWeight = androidx.compose.ui.text.font.FontWeight(700),
+        )
     }
 }
 
@@ -654,24 +937,26 @@ private fun HtmlRange(
     var dragging by remember { mutableStateOf(false) }
     val accent = GlassPalette.Primary
     val clay = GlassPalette.skin == "clay"
-    // 网页 range thumb 在按住时从 22px 放大到 1.25 倍；缩放只影响绘制，
-    // 轨道坐标和真实参数映射保持不变。
+    val grooveBg = GlassPalette.wellBackground()
+    val grooveBorder = GlassPalette.wellBorder()
     val thumbScale by animateFloatAsState(
-        targetValue = if (dragging) 1.25f else 1f,
+        targetValue = if (dragging) 1.18f else 1f,
         animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(
-            250, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.6f, .5f, 1f),
+            200, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.6f, .5f, 1f),
         ),
         label = "range-thumb-scale",
     )
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(30.dp)
+            .height(32.dp)
             .onSizeChanged { widthPx = it.width }
             .pointerInput(min, max, widthPx) {
                 fun writeAt(x: Float) {
                     if (widthPx <= 0) return
-                    val pct = (x / widthPx).coerceIn(0f, 1f)
+                    val pad = 10.dp.toPx()
+                    val usable = (widthPx - pad * 2f).coerceAtLeast(1f)
+                    val pct = ((x - pad) / usable).coerceIn(0f, 1f)
                     onWrite(min + (max - min) * pct)
                 }
                 detectDragGestures(
@@ -682,31 +967,61 @@ private fun HtmlRange(
                 )
             },
     ) {
+        val pad = 10.dp.toPx()
+        val trackLen = (size.width - pad * 2f).coerceAtLeast(1f)
         val pct = ((value - min) / (max - min)).coerceIn(0f, 1f)
         val y = size.height / 2f
-        val thumbX = size.width * pct
-        val trackWidth = if (clay) 8.dp.toPx() else 4.dp.toPx()
-        if (clay) {
-            // 网页 clay track 更厚且是内凹 s2；先画暗槽再铺进度，保留实体
-            // thumb 浮在槽上的空间关系。
-            drawLine(GlassPalette.SurfaceAlt, Offset(0f, y), Offset(size.width, y), trackWidth, cap = androidx.compose.ui.graphics.StrokeCap.Round)
-        } else {
-            drawLine(GlassPalette.LineStrong, Offset(0f, y), Offset(size.width, y), trackWidth)
+        val thumbX = pad + trackLen * pct
+        val trackH = if (clay) 8.dp.toPx() else 6.dp.toPx()
+
+        // 精细刻度线
+        for (t in 0..4) {
+            val tx = pad + trackLen * (t / 4f)
+            drawLine(grooveBorder, Offset(tx, y + trackH * .8f), Offset(tx, y + trackH * 1.45f), 1.dp.toPx())
         }
-        // 变调是 -12..+12 的双向参数：进度必须以零点为中心，而不是从最左端伪装成单向量。
-        val zeroX = if (min < 0f && max > 0f) size.width * (-min / (max - min)) else 0f
-        if (min < 0f && max > 0f) {
-            drawLine(accent, Offset(zeroX, y), Offset(thumbX, y), trackWidth,
-                cap = androidx.compose.ui.graphics.StrokeCap.Round)
-        } else {
-            drawLine(accent, Offset(0f, y), Offset(thumbX, y), trackWidth,
-                cap = androidx.compose.ui.graphics.StrokeCap.Round)
+
+        // 内凹滑槽
+        drawRoundRect(
+            color = grooveBg,
+            topLeft = Offset(pad, y - trackH / 2f),
+            size = androidx.compose.ui.geometry.Size(trackLen, trackH),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(trackH / 2f),
+        )
+        drawRoundRect(
+            color = grooveBorder,
+            topLeft = Offset(pad, y - trackH / 2f),
+            size = androidx.compose.ui.geometry.Size(trackLen, trackH),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(trackH / 2f),
+            style = Stroke(.7.dp.toPx()),
+        )
+
+        val bipolar = min < 0f && max > 0f
+        val zeroX = if (bipolar) pad + trackLen * (-min / (max - min)) else pad
+        val fillLeft = minOf(zeroX, thumbX)
+        val fillW = kotlin.math.abs(thumbX - zeroX)
+        if (fillW > 1f) {
+            drawRoundRect(
+                brush = androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(accent.copy(alpha = .76f), accent)),
+                topLeft = Offset(fillLeft, y - trackH / 2f),
+                size = androidx.compose.ui.geometry.Size(fillW, trackH),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(trackH / 2f),
+            )
         }
-        // 保留30dp命中区，视觉 thumb 从22dp收敛到18dp，避免深色界面满屏白球。
-        val thumbRadius = 11.dp.toPx() * thumbScale
-        drawCircle(if (clay) GlassPalette.Surface else GlassPalette.sliderThumb(), radius = thumbRadius, center = Offset(thumbX, y))
-        drawCircle(GlassPalette.LineStrong, radius = thumbRadius, center = Offset(thumbX, y),
-            style = Stroke(0.7.dp.toPx()))
+        if (bipolar) {
+            drawLine(
+                GlassPalette.Ink3.copy(alpha = .72f),
+                Offset(zeroX, y - trackH * 1.35f),
+                Offset(zeroX, y - trackH * .55f),
+                1.4.dp.toPx(),
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            )
+        }
+
+        val thumbRadius = 10.dp.toPx() * thumbScale
+        drawCircle(Color.Black.copy(alpha = .14f), radius = thumbRadius + 1.dp.toPx(), center = Offset(thumbX, y + 1.dp.toPx()))
+        drawCircle(GlassPalette.sliderThumb(), radius = thumbRadius, center = Offset(thumbX, y))
+        drawCircle(if (dragging) accent else grooveBorder, radius = thumbRadius, center = Offset(thumbX, y), style = Stroke(1.1.dp.toPx()))
+        drawCircle(accent, radius = thumbRadius * .28f, center = Offset(thumbX, y))
     }
 }
 
@@ -738,29 +1053,30 @@ private fun CameraBadge(
     )
     Canvas(
         modifier = modifier
-            // 视觉圆钮保持网页 34dp；外层命中区提升到 Android 最小 48dp。
-            .size(48.dp)
+            // 外层 44dp 命中区 + 8dp 内边距 = 28dp 可见圆钮；配合外层 4dp 间距，
+            // 与左上角 12dp/高28dp 的「使用中」徽标达成 0dp 级水平对称。
+            .size(44.dp)
             .semantics {
                 role = Role.Button
                 this.contentDescription = contentDescription
             }
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(7.dp)
+            .padding(8.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(androidx.compose.foundation.shape.CircleShape)
-            .background(Color.Black.copy(alpha = .40f))
+            .background(Color.Black.copy(alpha = .42f))
             .border(.8.dp, rimColor, androidx.compose.foundation.shape.CircleShape),
     ) {
-        val stroke = Stroke(1.7.dp.toPx())
+        val stroke = Stroke(1.55.dp.toPx())
         val w = size.width
         val h = size.height
         val c = Color.White
-        drawRoundRect(c, topLeft = Offset(w * .20f, h * .31f),
-            size = androidx.compose.ui.geometry.Size(w * .60f, h * .43f),
+        drawRoundRect(c, topLeft = Offset(w * .20f, h * .32f),
+            size = androidx.compose.ui.geometry.Size(w * .60f, h * .42f),
             cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()), style = stroke)
-        drawLine(c, Offset(w * .37f, h * .31f), Offset(w * .45f, h * .20f), stroke.width)
-        drawLine(c, Offset(w * .45f, h * .20f), Offset(w * .60f, h * .20f), stroke.width)
-        drawCircle(c, radius = w * .12f, center = Offset(w * .50f, h * .52f), style = stroke)
+        drawLine(c, Offset(w * .37f, h * .32f), Offset(w * .45f, h * .21f), stroke.width)
+        drawLine(c, Offset(w * .45f, h * .21f), Offset(w * .60f, h * .21f), stroke.width)
+        drawCircle(c, radius = w * .12f, center = Offset(w * .50f, h * .53f), style = stroke)
     }
 }
 
@@ -768,28 +1084,24 @@ private fun CameraBadge(
 private fun snapToStep(value: Float, min: Float, max: Float, step: Float): Float =
     (min + kotlin.math.round((value - min) / step) * step).coerceIn(min, max)
 
-/** 原网页点击卡片用 scrollIntoView({ inline: "center" })；LazyRow 默认只对齐起点。 */
+/** 配合对称 sidePad，滚动到 scrollOffset = 0 即可让首/中/末任意卡片严格水平居中。 */
 private suspend fun LazyListState.animateScrollToItemCentered(index: Int) {
-    if (layoutInfo.visibleItemsInfo.none { it.index == index }) scrollToItem(index)
-    val item = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return
-    val target = layoutInfo.viewportStartOffset +
-        (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset - item.size) / 2
-    animateScrollToItem(index, item.offset - target)
+    animateScrollToItem(index, 0)
 }
 
 private suspend fun LazyListState.scrollToItemCentered(index: Int) {
-    scrollToItem(index)
-    val item = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return
-    val target = layoutInfo.viewportStartOffset +
-        (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset - item.size) / 2
-    scrollToItem(index, item.offset - target)
+    scrollToItem(index, 0)
 }
 
-/** HTML `.av.fill`：优先真实角色头像，缺失时才使用网页同款 generated gradient。 */
+/** HTML `.av.fill`：优先真实角色头像，缺失时绘制带声波同心环的高级渐变封面。 */
 @Composable
-private fun ModelCardArt(role: RoleInfo, active: Boolean, avatarRevision: Long) {
-    // 头像可能是相册里的原图；不能在轮播的主线程 composition 中 decode，
-    // 否则点相机换图时会直接卡住 tab/动画。用既有采样解码器落到 IO。
+internal fun ModelCardArt(
+    role: RoleInfo,
+    active: Boolean,
+    avatarRevision: Long,
+    glyphSize: androidx.compose.ui.unit.TextUnit = 40.sp,
+    glyphBottomPadding: androidx.compose.ui.unit.Dp = 22.dp,
+) {
     val avatarFile = remember(role.dir.absolutePath, avatarRevision) { RoleAvatar.find(role.dir) }
     val avatar by produceState<android.graphics.Bitmap?>(
         initialValue = null,
@@ -810,32 +1122,38 @@ private fun ModelCardArt(role: RoleInfo, active: Boolean, avatarRevision: Long) 
         )
     } else {
         val color = if (active) GlassPalette.Primary else GlassPalette.Aurora().c2
+        val baseEnd = if (GlassPalette.themeMode == "light") Color(0xFF2B2E3C) else Color(0xFF10131C)
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
-            // 原型 `.av.gen` 不是纯色占位：上左高光叠在由角色 accent 推导的深色底材。
             Box(
                 Modifier.fillMaxSize().background(
                     androidx.compose.ui.graphics.Brush.linearGradient(
-                        listOf(color.copy(alpha = .54f), GlassPalette.Bg),
+                        listOf(color.copy(alpha = .66f), baseEnd),
                         start = Offset(0f, 0f),
                         end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
                     ),
                 ),
             )
+            // 极淡声波同心环水印，增强无图封面的声学层次感
+            Canvas(Modifier.fillMaxSize()) {
+                val c = Offset(size.width * .5f, if (glyphBottomPadding > 0.dp) size.height * .44f else size.height * .5f)
+                drawCircle(Color.White.copy(alpha = .08f), radius = size.minDimension * .34f, center = c, style = Stroke(1.dp.toPx()))
+                drawCircle(Color.White.copy(alpha = .05f), radius = size.minDimension * .52f, center = c, style = Stroke(1.dp.toPx()))
+            }
             Text(
                 role.name.take(1).ifBlank { "01" },
-                fontSize = 42.sp,
+                fontSize = glyphSize,
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                fontWeight = androidx.compose.ui.text.font.FontWeight(600),
-                color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.9f),
+                fontWeight = androidx.compose.ui.text.font.FontWeight(700),
+                color = Color.White.copy(alpha = 0.92f),
+                modifier = Modifier.padding(bottom = glyphBottomPadding),
             )
         }
     }
 }
 
-/** 原型内置头像的火焰/花瓣语汇；只用于真实头像缺失的视觉回退。 */
 /** Intentionally empty: cover art is now generated gradient + wordmark only. */
 @Composable
 private fun ModelFallbackFlame(color: Color, reduceMotion: Boolean) = Unit

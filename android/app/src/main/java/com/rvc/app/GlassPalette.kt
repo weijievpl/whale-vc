@@ -114,49 +114,56 @@ object GlassPalette {
             themeMode = mode
             val light = mode == "light"
             if (light) {
-                Bg = Color(0xFFF6F5F8)
+                Bg = Color(0xFFEEF3FA)
                 Surface = Color.White
-                SurfaceAlt = Color(0xFFEFEFF2)
-                Line = Color(0x12000000)
-                LineStrong = Color(0x21000000)
-                Ink = Color(0xFF121216)
-                Ink2 = Color(0xFF686873)
-                Ink3 = Color(0xFFA0A0AA)
+                SurfaceAlt = Color(0xFFEAEFF8)
+                Line = Color(0x13162038)
+                LineStrong = Color(0x22162038)
+                Ink = Color(0xFF111521)
+                Ink2 = Color(0xFF5D6478)
+                Ink3 = Color(0xFF939BAE)
                 Ok = Color(0xFF16A34A)
                 Warn = Color(0xFFE69A00)
                 Danger = Color(0xFFDC2626)
                 Primary = Color(0xFFEC6A4A); Info = Color(0xFF5B7CF0)
             } else {
-                // 深色不是纯黑叠纯白：使用带极轻蓝灰的三级中性色，让实时
-                // 音频控制台的卡片、控件槽与页面底能够自然分层。
-                Bg = Color(0xFF0D0F13)
-                Surface = Color(0xFF15171C)
-                SurfaceAlt = Color(0xFF1D2027)
-                Line = Color(0x12FFFFFF)
-                LineStrong = Color(0x21FFFFFF)
-                Ink = Color(0xFFF1F2F5)
-                Ink2 = Color(0xFFA6A8B2)
-                Ink3 = Color(0xFF727580)
+                Bg = Color(0xFF0A0D16)
+                Surface = Color(0xFF141824)
+                SurfaceAlt = Color(0xFF1C2232)
+                Line = Color(0x14FFFFFF)
+                LineStrong = Color(0x26FFFFFF)
+                Ink = Color(0xFFF3F5FA)
+                Ink2 = Color(0xFFAAB0C0)
+                Ink3 = Color(0xFF767D90)
                 Ok = Color(0xFF3DDC84)
                 Warn = Color(0xFFFFB020)
                 Danger = Color(0xFFFF4D4F)
                 Primary = Color(0xFFEC6A4A); Info = Color(0xFF5B7CF0)
             }
-            // 哑光软质不应只是“工程灰换个名字”：采用低饱和陶土/可可色阶，
-            // 同时把边线、文字、轨道全部移到同一暖色系，和 frost 明确区分。
+            if (s == "eng") {
+                if (light) {
+                    Bg = Color(0xFFEEEFF4); Surface = Color(0xFFFFFFFF); SurfaceAlt = Color(0xFFE5E7F0)
+                    Line = Color(0x16141A29); LineStrong = Color(0x2A141A29)
+                    Ink = Color(0xFF11131A); Ink2 = Color(0xFF585E70); Ink3 = Color(0xFF8C92A4)
+                } else {
+                    Bg = Color(0xFF0A0C10); Surface = Color(0xFF13161E); SurfaceAlt = Color(0xFF1C202B)
+                    Line = Color(0x16FFFFFF); LineStrong = Color(0x2AFFFFFF)
+                    Ink = Color(0xFFF2F4F8); Ink2 = Color(0xFFA4AAB8); Ink3 = Color(0xFF6E7484)
+                }
+            }
             if (s == "clay") {
                 if (light) {
-                    Bg = Color(0xFFE9DED4); Surface = Color(0xFFF3E9E1); SurfaceAlt = Color(0xFFE1D0C2)
-                    Line = Color(0x292E1B12); LineStrong = Color(0x423D271C)
-                    Ink = Color(0xFF34241E); Ink2 = Color(0xFF765D50); Ink3 = Color(0xFFAC9182)
+                    Bg = Color(0xFFE8DDD2); Surface = Color(0xFFF4EBE3); SurfaceAlt = Color(0xFFDFCEBF)
+                    Line = Color(0x203B2418); LineStrong = Color(0x3643281A)
+                    Ink = Color(0xFF34241E); Ink2 = Color(0xFF745B4E); Ink3 = Color(0xFFA88D7E)
                     Ok = Color(0xFF3C8D63); Warn = Color(0xFFC48135); Danger = Color(0xFFC25045)
                     Primary = Color(0xFFC96749); Info = Color(0xFF6279AF)
                 } else {
-                    Bg = Color(0xFF201713); Surface = Color(0xFF2B201B); SurfaceAlt = Color(0xFF17100E)
-                    Line = Color(0x12FFE9DB); LineStrong = Color(0x24FFE9DB)
-                    Ink = Color(0xFFF5E7DE); Ink2 = Color(0xFFC5AAA0); Ink3 = Color(0xFF785D54)
+                    Bg = Color(0xFF1C1410); Surface = Color(0xFF2B201A); SurfaceAlt = Color(0xFF140E0B)
+                    Line = Color(0x1AFFE8DA); LineStrong = Color(0x30FFE8DA)
+                    Ink = Color(0xFFF6EAE1); Ink2 = Color(0xFFD0B6AA); Ink3 = Color(0xFF967A6F)
                     Ok = Color(0xFF72C494); Warn = Color(0xFFE4A85D); Danger = Color(0xFFFF8879)
-                    Primary = Color(0xFFD98655); Info = Color(0xFF8CA4D4)
+                    Primary = Color(0xFFDF8556); Info = Color(0xFF8CA4D4)
                 }
             }
         }
@@ -236,8 +243,8 @@ object GlassPalette {
         tileMode = TileMode.Decal,
     )
 
-    /** 卡片边框：原型 color-mix(ink 12%) → LineStrong */
-    val cardBorder: Color = LineStrong
+    /** 卡片边框：原型 color-mix(ink 12%) → LineStrong（必须动态读取，否则切浅色会滞留深色白边） */
+    val cardBorder: Color get() = LineStrong
 
     /** 顶部内描边高光：rgba(255,255,255,.14) */
     val topGloss: Color = Color(0x24FFFFFF)
@@ -246,37 +253,105 @@ object GlassPalette {
     val ClayPreviewLight: Color = Color(0xFF5A3526)
     val ClayPreviewDark: Color = Color(0xFF21130E)
     val ClayShadow: Color = Color(0x80301008)
-    /** frost 网页规则 --gt：深色磨砂表面的烟熏底。 */
-    val FrostSmoke: Color = Color(0x5708080C)
-    /** Hero 允许更深的烟熏以保证实时波形/主操作的对比，不靠额外外阴影。 */
-    val FrostHeroSmoke: Color = Color(0x6808080C)
+    /** frost 网页规则 --gt：深色磨砂玻璃的通透烟熏底（允许极光柔和透色）。 */
+    val FrostSmoke: Color = Color(0x68121724)
+    /** Hero 与底栏采用稍稳的烟熏玻璃，保证波形与按钮高可读同时保留玻璃通透感。 */
+    val FrostHeroSmoke: Color = Color(0x82131927)
+    val FrostBarSmoke: Color = Color(0x9C141A28)
     /** 浅色 frost 不是纯白实体卡：用低透明白雾把模糊背景收敛到可读对比。 */
-    val FrostLightVeil: Color = Color(0x66FFFFFF)
-    /** 浅色 frost 的网页 --gb/--gbt 高光边；避免沿用深色的黑色分隔线。 */
-    val FrostLightRim: Color = Color(0xB3FFFFFF)
-    val FrostDarkSheenTop: Color = Color(0x24FFFFFF)
-    val FrostDarkSheenBottom: Color = Color(0x08FFFFFF)
-    val FrostLightSheenTop: Color = Color(0x52FFFFFF)
-    val FrostLightSheenBottom: Color = Color(0x12FFFFFF)
+    val FrostLightVeil: Color = Color(0x5EFFFFFF)
+    /** 浅色 frost 的高光玻璃边；避免沿用深色的黑色分隔线。 */
+    val FrostLightRim: Color = Color(0xE0FFFFFF)
+    val FrostDarkSheenTop: Color = Color(0x2EFFFFFF)
+    val FrostDarkSheenBottom: Color = Color(0x0AFFFFFF)
+    val FrostLightSheenTop: Color = Color(0x66FFFFFF)
+    val FrostLightSheenBottom: Color = Color(0x18FFFFFF)
 
-    fun frostRim(): Color = if (themeMode == "light") FrostLightRim else cardBorder
+    fun frostRim(): Color = if (themeMode == "light") FrostLightRim else Color(0x3DFFFFFF)
+    fun frostHeroRim(): Color = if (themeMode == "light") Color(0xF5FFFFFF) else Color(0x4DFFFFFF)
+    fun frostOuterOutline(): Color = if (themeMode == "light") Color(0x1618223C) else Color(0x22FFFFFF)
     fun frostSheenTop(): Color = if (themeMode == "light") FrostLightSheenTop else FrostDarkSheenTop
     fun frostSheenBottom(): Color = if (themeMode == "light") FrostLightSheenBottom else FrostDarkSheenBottom
     /** Level 1：普通控制不画 rim、不模糊整块背景，只给足够的可读性底色。 */
-    fun frostControlSurface(): Color = if (themeMode == "light") Color(0x73FFFFFF) else Color(0x2EFFFFFF)
+    fun frostControlSurface(): Color = if (themeMode == "light") Color(0x88FFFFFF) else Color(0x26FFFFFF)
+
+    /** 语义柔底与细边 token：用于状态卡、链路节点徽标与微标签。 */
+    fun okSoft(): Color = Ok.copy(alpha = if (themeMode == "light") .11f else .16f)
+    fun okRim(): Color = Ok.copy(alpha = if (themeMode == "light") .36f else .46f)
+    fun warnSoft(): Color = Warn.copy(alpha = if (themeMode == "light") .12f else .16f)
+    fun warnRim(): Color = Warn.copy(alpha = if (themeMode == "light") .38f else .48f)
+    fun dangerSoft(): Color = Danger.copy(alpha = if (themeMode == "light") .11f else .17f)
+    fun dangerRim(): Color = Danger.copy(alpha = if (themeMode == "light") .40f else .52f)
+    fun primarySoft(): Color = Primary.copy(alpha = if (themeMode == "light") .12f else .18f)
+    fun primaryRim(): Color = Primary.copy(alpha = if (themeMode == "light") .38f else .48f)
+
+    /** 内凹仪器槽（WaveScope / DSP 曲线 / 参数微芯片 / 延迟时间轴） */
+    fun wellBackground(): Color = when {
+        skin == "clay" && themeMode == "light" -> Color(0xFFE0D1C4)
+        skin == "clay" -> Color(0xFF16100D)
+        skin == "eng" && themeMode == "light" -> Color(0xFFF0F1F5)
+        skin == "eng" -> Color(0xFF0E1016)
+        themeMode == "light" -> Color(0x1218223C)
+        else -> Color(0x66080A10)
+    }
+
+    fun wellBorder(): Color = when {
+        skin == "clay" && themeMode == "light" -> Color(0x243B2318)
+        skin == "clay" -> Color(0x1FFFE8DA)
+        themeMode == "light" -> Color(0x1818223C)
+        else -> Color(0x1CFFFFFF)
+    }
+
+    fun wellTopShade(): Color = if (themeMode == "light") Color(0x161B2340) else Color(0x52000000)
+
+    /** Hero 启停主按钮的双态高对比渐变 token */
+    fun heroStartTop(): Color = lerp(Primary, Color.White, .14f)
+    fun heroStartBottom(): Color = lerp(Primary, Color(0xFF7A1E0A), .10f)
+    fun heroStopTop(): Color = when {
+        skin == "clay" && themeMode == "light" -> Color(0xFF3E2921)
+        skin == "clay" -> Color(0xFF432820)
+        themeMode == "light" -> Color(0xFF1F2330)
+        else -> Color(0xFF282026)
+    }
+    fun heroStopBottom(): Color = when {
+        skin == "clay" && themeMode == "light" -> Color(0xFF281A14)
+        skin == "clay" -> Color(0xFF2B1813)
+        themeMode == "light" -> Color(0xFF12151E)
+        else -> Color(0xFF191419)
+    }
+    fun heroStopRim(): Color = if (themeMode == "light") Color(0x2EFFFFFF) else Primary.copy(alpha = .58f)
+
+    /** 三材质独立圆角语言：工程采用精密仪器收紧圆角，磨砂与哑光保留柔和圆润 */
+    fun heroRadius(): Int = if (skin == "eng") 18 else RHero
+    fun cardRadius(): Int = if (skin == "eng") 14 else RBig
+    fun wellRadius(): Int = if (skin == "eng") 10 else 16
+
+    /** 浮起胶囊底色（WaveScope 待命胶囊、角色区圆形箭头等），杜绝冷白色渗入暖陶土 */
+    fun pillFloatingSurface(): Color = when {
+        skin == "clay" && themeMode == "light" -> Color(0xFFFAF3EC)
+        skin == "clay" -> Color(0xFF342620)
+        skin == "eng" && themeMode == "light" -> Color.White
+        skin == "eng" -> Color(0xFF1E222C)
+        themeMode == "light" -> Color.White.copy(alpha = .82f)
+        else -> Color(0xCC181C26)
+    }
+
+    /** 哑光软质顶边暖陶高光倒角 */
+    fun clayBevelTop(): Color = if (themeMode == "light") Color(0xCCFFFBF6) else Color(0x24FFE8DA)
+    fun clayBevelBottom(): Color = if (themeMode == "light") Color(0x1E462718) else Color(0x40090504)
 
     /** v208：底栏选中矩形的表面 token；几何由全局 Geometry 固定。 */
     fun bottomNavIndicatorSurface(): Color = when (skin) {
-        "clay" -> if (themeMode == "light") glassInsetShade() else Color.White.copy(alpha = .06f)
-        "eng" -> if (themeMode == "light") SurfaceAlt else Color.White.copy(alpha = .08f)
-        else -> if (themeMode == "light") Color.White.copy(alpha = .75f) else Primary.copy(alpha = .18f)
+        "clay" -> if (themeMode == "light") Color(0xFFDFCEBF) else Color(0xFF3A2B24)
+        "eng" -> if (themeMode == "light") Color(0xFFE9EBF2) else Color(0xFF1E232F)
+        else -> if (themeMode == "light") Color.White.copy(alpha = .86f) else Primary.copy(alpha = .22f)
     }
 
     /** 仅颜色随材质变化，三种皮肤都画同一条 1dp 轮廓。 */
     fun bottomNavIndicatorRim(): Color = when (skin) {
-        "clay" -> Color.Transparent
-        "eng" -> LineStrong
-        else -> Primary.copy(alpha = if (themeMode == "light") .30f else .40f)
+        "clay" -> Primary.copy(alpha = if (themeMode == "light") .32f else .44f)
+        "eng" -> Primary.copy(alpha = if (themeMode == "light") .42f else .55f)
+        else -> Primary.copy(alpha = if (themeMode == "light") .34f else .46f)
     }
 
     fun bottomNavSelectedTint(): Color = Primary
@@ -290,33 +365,47 @@ object GlassPalette {
 
     fun selectionRim(): Color = displayAccent().copy(alpha = if (themeMode == "light") .48f else .58f)
 
-    /** Switch 轨道以二级表面为基底，避免深色里整块高饱和强调色。 */
     /** 玻璃卡内的文字层级：浅色满足彩色背景上的可读对比，深色保持柔和亮度。 */
-    fun glassInkPrimary(): Color = if (themeMode == "light") Color(0xFF14161F) else Color(0xFFF1F2F5)
-    fun glassInkSecondary(): Color = if (themeMode == "light") Color(0xC74A5068) else Color.White.copy(alpha = .70f)
+    fun glassInkPrimary(): Color = if (themeMode == "light") Ink else Color(0xFFF1F2F5)
+    fun glassInkSecondary(): Color = if (themeMode == "light") Ink2 else Color.White.copy(alpha = .70f)
 
     /** V3 inset shade avoids hard-coded colors in drawing code. */
     fun shadowIndigo(): Color = Color(0xFF2B2F6B)
-    fun switchThumb(): Color = if (themeMode == "light") Color.White else Color(0xFFE8E8EE)
+    fun switchThumb(): Color = when {
+        skin == "clay" && themeMode == "light" -> Color(0xFFFFFBF7)
+        skin == "clay" -> Color(0xFFF4E6DC)
+        themeMode == "light" -> Color.White
+        else -> Color(0xFFF3F4F8)
+    }
 
-    fun glassInsetShade(): Color = if (themeMode == "light") Color(0x0F20284A) else Color.White.copy(alpha = .035f)
+    fun glassInsetShade(): Color = if (themeMode == "light") Color(0x0F20284A) else Color.White.copy(alpha = .045f)
     fun glassInsetTopShade(): Color = Color(0x1420284A)
 
-    /** V3 selected glass is a clean white surface with a coral precision rim. */
-    fun selectedGlassFill(): Color = if (themeMode == "light") Color.White.copy(alpha = .72f)
-        else Primary.copy(alpha = .18f)
+    /** 选中态填充：按三种材质独立调色，哑光绝不出现刺眼冷白。 */
+    fun selectedGlassFill(): Color = when {
+        skin == "clay" && themeMode == "light" -> Color(0xFFFAF3EC)
+        skin == "clay" -> Color(0xFF3A2A22)
+        skin == "eng" && themeMode == "light" -> Color.White
+        skin == "eng" -> Color(0xFF1E2330)
+        themeMode == "light" -> Color.White.copy(alpha = .82f)
+        else -> Primary.copy(alpha = .20f)
+    }
     fun selectedGlassRim(): Color = if (themeMode == "light") Primary else Primary.copy(alpha = .85f)
-    fun selectedGlassText(): Color = if (themeMode == "light") glassInkPrimary() else Color.White
+    fun selectedGlassText(): Color = if (themeMode == "light") Ink else Color.White
 
     fun switchTrack(on: Boolean): Color = when {
-        // 关闭态必须显式偏浅，不能再让深色拇指/暗轨道反过来像“已开启”。
-        !on -> if (themeMode == "light") Color(0xFFD9D9E0) else Color(0xFF3A3D46)
-        skin == "clay" -> Primary
+        !on && skin == "clay" -> if (themeMode == "light") Color(0xFFD5C3B4) else Color(0xFF3C2D26)
+        !on -> if (themeMode == "light") Color(0xFFD4D7E2) else Color(0xFF323642)
         else -> Primary
     }
 
-    /** 深浅主题均可读的滑块拇指；避免深色下纯白大圆点。 */
-    fun sliderThumb(): Color = Color.White
+    /** 深浅主题均可读的滑块拇指；哑光同步暖象牙色。 */
+    fun sliderThumb(): Color = when {
+        skin == "clay" && themeMode == "light" -> Color(0xFFFFFBF7)
+        skin == "clay" -> Color(0xFFF4E6DC)
+        themeMode == "light" -> Color.White
+        else -> Color(0xFFF5F6FA)
+    }
 }
 
 /** 主题内可换 acc 色（跟随当前角色），默认胡桃橙。 */
@@ -326,3 +415,18 @@ val LocalGlassTheme = staticCompositionLocalOf { GlassTheme() }
 
 /** 设置页“减弱动效”的组合局部状态，供极光、轮播等持续动效统一读取。 */
 val LocalGlassReduceMotion = staticCompositionLocalOf { false }
+
+/** 全应用统一的 120Hz 物理弹簧曲线，确保切页、开关、胶囊滑动可打断且零生硬感。 */
+object GlassMotion {
+    fun <T> snappy(reduceMotion: Boolean): androidx.compose.animation.core.FiniteAnimationSpec<T> =
+        if (reduceMotion) androidx.compose.animation.core.snap()
+        else androidx.compose.animation.core.spring(dampingRatio = 0.80f, stiffness = 540f)
+
+    fun <T> soft(reduceMotion: Boolean): androidx.compose.animation.core.FiniteAnimationSpec<T> =
+        if (reduceMotion) androidx.compose.animation.core.snap()
+        else androidx.compose.animation.core.spring(dampingRatio = 0.88f, stiffness = 430f)
+
+    fun <T> press(reduceMotion: Boolean): androidx.compose.animation.core.FiniteAnimationSpec<T> =
+        if (reduceMotion) androidx.compose.animation.core.snap()
+        else androidx.compose.animation.core.spring(dampingRatio = 0.68f, stiffness = 680f)
+}

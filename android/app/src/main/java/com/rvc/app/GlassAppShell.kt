@@ -99,13 +99,14 @@ private enum class GlassTab(val label: String, val icon: ImageVector) {
  */
 internal object GlassBottomNavGeometry {
     val BarHeight: Dp = 64.dp
-    val HorizontalInset: Dp = 20.dp
-    // Each selected surface is its actual slot width minus symmetric 4dp gutters.
-    val IndicatorHeight: Dp = 46.dp
-    val IndicatorTop: Dp = 9.dp
-    val IconSize: Dp = 24.dp
-    val ItemTop: Dp = 7.dp
-    val IconLabelGap: Dp = 4.dp
+    val HorizontalInset: Dp = 18.dp
+    // True concentric capsule: outer R=32dp, inner R=26dp -> symmetric 6dp gap on top/bottom/left/right.
+    val IndicatorHeight: Dp = 52.dp
+    val IndicatorTop: Dp = 6.dp
+    val IndicatorSideInset: Dp = 6.dp
+    val IconSize: Dp = 22.dp
+    val ItemTop: Dp = 11.dp
+    val IconLabelGap: Dp = 3.dp
     val LabelSize = 11.sp
 }
 
@@ -219,12 +220,17 @@ fun GlassAppShell(
         ) {
         // 网页有两层背景语言：工程皮肤只保留 app::before 的单束环境光；
         // frost 才叠三色极光和细颗粒。哑光保持纯底，不能让光穿过软质表面。
-        val engineRunning = vm.halActive.collectAsStateWithLifecycle().value
+        val engineRunning by vm.halActive.collectAsStateWithLifecycle()
+        val injectRunning by vm.injectRunning.collectAsStateWithLifecycle()
+        val engineFault = engineRunning && !injectRunning
         when (skin) {
-            "eng" -> AppAmbientGlow(
-                running = engineRunning,
-                modifier = Modifier.fillMaxSize(),
-            )
+            "eng" -> Box(Modifier.fillMaxSize()) {
+                EngGridBackdrop(modifier = Modifier.fillMaxSize())
+                AppAmbientGlow(
+                    running = engineRunning,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
             "frost" -> Box(Modifier.fillMaxSize()) {
                 AuroraBackground(running = engineRunning, modifier = Modifier.fillMaxSize())
                 FrostGrain(modifier = Modifier.fillMaxSize())
@@ -235,34 +241,22 @@ fun GlassAppShell(
             targetState = current,
             transitionSpec = {
                 val forward = targetState > initialState
-                val easing = CubicBezierEasing(.2f, .8f, .2f, 1f)
+                val shiftPx = (pageSlidePx * 0.72f).toInt()
                 val enterFade = if (reduceMotion) {
                     fadeIn(androidx.compose.animation.core.snap())
                 } else {
-                    fadeIn(tween(250, easing = easing))
+                    fadeIn(tween(190, easing = androidx.compose.animation.core.FastOutSlowInEasing))
                 }
-                val enterSlide = if (reduceMotion) {
-                    slideInHorizontally(androidx.compose.animation.core.snap()) {
-                        if (forward) pageSlidePx else -pageSlidePx
-                    }
-                } else {
-                    slideInHorizontally(tween(500, easing = easing)) {
-                        if (forward) pageSlidePx else -pageSlidePx
-                    }
+                val enterSlide = slideInHorizontally(GlassMotion.soft(reduceMotion)) {
+                    if (forward) shiftPx else -shiftPx
                 }
                 val exitFade = if (reduceMotion) {
                     fadeOut(androidx.compose.animation.core.snap())
                 } else {
-                    fadeOut(tween(250, easing = easing))
+                    fadeOut(tween(150, easing = androidx.compose.animation.core.FastOutSlowInEasing))
                 }
-                val exitSlide = if (reduceMotion) {
-                    slideOutHorizontally(androidx.compose.animation.core.snap()) {
-                        if (forward) -pageSlidePx else pageSlidePx
-                    }
-                } else {
-                    slideOutHorizontally(tween(500, easing = easing)) {
-                        if (forward) -pageSlidePx else pageSlidePx
-                    }
+                val exitSlide = slideOutHorizontally(GlassMotion.soft(reduceMotion)) {
+                    if (forward) -shiftPx / 2 else shiftPx / 2
                 }
                 (enterFade + enterSlide) togetherWith (exitFade + exitSlide)
             },
@@ -270,8 +264,7 @@ fun GlassAppShell(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(bottom = GlassBottomNavGeometry.BarHeight + safeBottom + 8.dp)
-                .fadeTopEdge(safeTop + 24.dp)
-                .fadeBottomEdge(40.dp),
+                .fadeVerticalEdges(topHeight = safeTop + 24.dp, bottomHeight = 40.dp),
         ) { index ->
             // AnimatedContent 已经完整复刻网页 .page 的 250ms fade + 500ms 位移。
             // 各 screen 内的 GlassEntrance 才负责 `.page.on > *` 的 45ms 错峰；
@@ -280,14 +273,29 @@ fun GlassAppShell(
                 GlassTab.BUS -> GlassBusScreen(
                     contentPadding = pagePadding,
                     onGoModel = { current = GlassTab.MODEL.ordinal },
+                    onGoRack = { current = GlassTab.RACK.ordinal },
+                    onGoVmic = { current = GlassTab.VMIC.ordinal },
                     vm = vm,
                 )
-                GlassTab.MODEL -> GlassModelScreen(contentPadding = pagePadding, vm = vm)
-                GlassTab.RACK -> GlassRackScreen(contentPadding = pagePadding, vm = vm)
-                GlassTab.VMIC -> GlassVmicScreen(contentPadding = pagePadding, vm = vm)
+                GlassTab.MODEL -> GlassModelScreen(
+                    contentPadding = pagePadding,
+                    onGoBus = { current = GlassTab.BUS.ordinal },
+                    vm = vm,
+                )
+                GlassTab.RACK -> GlassRackScreen(
+                    contentPadding = pagePadding,
+                    onGoBus = { current = GlassTab.BUS.ordinal },
+                    vm = vm,
+                )
+                GlassTab.VMIC -> GlassVmicScreen(
+                    contentPadding = pagePadding,
+                    onGoBus = { current = GlassTab.BUS.ordinal },
+                    vm = vm,
+                )
                 GlassTab.SETTINGS -> GlassSettingsScreen(
                     contentPadding = pagePadding,
                     onOpenDebug = onOpenDebug,
+                    onGoBus = { current = GlassTab.BUS.ordinal },
                     vm = vm,
                 )
             }
@@ -314,6 +322,8 @@ fun GlassAppShell(
             GlassBottomTabs(
                 tabs = tabs,
                 selected = current,
+                engineRunning = engineRunning,
+                engineFault = engineFault,
                 onSelect = { next -> current = next },
                 modifier = Modifier.fillMaxSize(),
             )
@@ -350,11 +360,13 @@ private fun GlassPageRise(route: Int, reduceMotion: Boolean, content: @Composabl
 private fun GlassBottomTabs(
     tabs: List<GlassTab>,
     selected: Int,
+    engineRunning: Boolean,
+    engineFault: Boolean,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(
-        // 只接收 Shell 提供的固定 64dp 底部槽位；绝不能在这里再扩展 insets，
+        // 只接收 Shell 提供的固定底部槽位；绝不能在这里再扩展 insets，
         // 否则点击 Box 会被测量成全屏并吞掉页面交互。
         modifier = modifier
             .glassTabsMaterial()
@@ -362,31 +374,23 @@ private fun GlassBottomTabs(
     ) {
         val nav = GlassBottomNavGeometry
         val tabWidth = maxWidth / tabs.size
+        val reduceMotion = LocalGlassReduceMotion.current
         val indicatorX by animateDpAsState(
-            targetValue = tabWidth * selected + 2.dp,
-            // 不同材质不能拥有不同的切换运动；减弱动效时统一 snap。
-            animationSpec = if (LocalGlassReduceMotion.current) {
-                androidx.compose.animation.core.snap()
-            } else {
-                tween(280, easing = CubicBezierEasing(.3f, 1.18f, .5f, 1f))
-            },
+            targetValue = tabWidth * selected + nav.IndicatorSideInset,
+            animationSpec = GlassMotion.snappy(reduceMotion),
             label = "tab-indicator",
         )
         val indicatorColor by animateColorAsState(
             targetValue = GlassPalette.bottomNavIndicatorSurface(),
-            animationSpec = if (LocalGlassReduceMotion.current) {
-                androidx.compose.animation.core.snap()
-            } else {
-                tween(300)
-            },
+            animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(220),
             label = "tab-indicator-color",
         )
         Box(
             modifier = Modifier
-                .width(tabWidth - 4.dp)
+                .width(tabWidth - nav.IndicatorSideInset * 2)
                 .height(nav.IndicatorHeight)
                 .align(Alignment.TopStart)
-                .offset(x = indicatorX, y = nav.IndicatorTop)
+                .offset { IntOffset(indicatorX.roundToPx(), nav.IndicatorTop.roundToPx()) }
                 .clip(GlassPalette.PillShape)
                 .background(indicatorColor)
                 .border(1.dp, GlassPalette.bottomNavIndicatorRim(), GlassPalette.PillShape)
@@ -398,21 +402,13 @@ private fun GlassBottomTabs(
                 val interaction = remember(index) { MutableInteractionSource() }
                 val pressed by interaction.collectIsPressedAsState()
                 val tabTint by animateColorAsState(
-                    targetValue = if (on) GlassPalette.bottomNavSelectedTint() else GlassPalette.Ink3,
-                    animationSpec = if (LocalGlassReduceMotion.current) {
-                        androidx.compose.animation.core.snap()
-                    } else {
-                        tween(300)
-                    },
+                    targetValue = if (on) GlassPalette.bottomNavSelectedTint() else GlassPalette.Ink2,
+                    animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(200),
                     label = "tab-tint-$index",
                 )
                 val iconScale by androidx.compose.animation.core.animateFloatAsState(
-                    targetValue = if (pressed) .88f else if (on) 1.1f else 1f,
-                    animationSpec = if (LocalGlassReduceMotion.current) {
-                        androidx.compose.animation.core.snap()
-                    } else {
-                        tween(450, easing = CubicBezierEasing(.3f, 1.8f, .5f, 1f))
-                    },
+                    targetValue = if (pressed) .90f else if (on) 1.06f else 1f,
+                    animationSpec = GlassMotion.press(reduceMotion),
                     label = "tab-icon-$index",
                 )
                 Box(
@@ -421,27 +417,44 @@ private fun GlassBottomTabs(
                         .fillMaxSize()
                         .semantics { role = Role.Tab; this.selected = on }
                         .clickable(interactionSource = interaction, indication = null) { onSelect(index) },
-                    contentAlignment = Alignment.TopCenter,
+                    contentAlignment = Alignment.Center,
                 ) {
                     androidx.compose.foundation.layout.Column(
-                        modifier = Modifier.padding(top = nav.ItemTop),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Icon(
-                            painter = rememberVectorPainter(tab.icon),
-                            contentDescription = tab.label,
-                            tint = tabTint,
-                            modifier = Modifier
-                                .width(nav.IconSize)
-                                .height(nav.IconSize)
-                                .graphicsLayer { scaleX = iconScale; scaleY = iconScale },
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                painter = rememberVectorPainter(tab.icon),
+                                contentDescription = tab.label,
+                                tint = tabTint,
+                                modifier = Modifier
+                                    .width(nav.IconSize)
+                                    .height(nav.IconSize)
+                                    .graphicsLayer { scaleX = iconScale; scaleY = iconScale },
+                            )
+                            if (tab == GlassTab.BUS && engineRunning) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 3.dp, y = (-2).dp)
+                                        .width(7.dp)
+                                        .height(7.dp)
+                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                        .background(if (engineFault) GlassPalette.Danger else GlassPalette.Ok)
+                                        .border(
+                                            1.dp,
+                                            if (GlassPalette.themeMode == "light") androidx.compose.ui.graphics.Color.White else GlassPalette.Bg,
+                                            androidx.compose.foundation.shape.CircleShape,
+                                        ),
+                                )
+                            }
+                        }
                         Spacer(Modifier.height(nav.IconLabelGap))
                         Text(
                             tab.label,
                             fontSize = nav.LabelSize,
                             color = tabTint,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight(500),
+                            fontWeight = androidx.compose.ui.text.font.FontWeight(if (on) 600 else 500),
                         )
                     }
                 }

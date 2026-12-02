@@ -1,8 +1,8 @@
 package com.rvc.app
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-import androidx.compose.animation.animateContentSize
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -25,15 +26,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,55 +41,68 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import top.yukonga.miuix.kmp.basic.Text
+import kotlin.math.ln
+import kotlin.math.pow
 
 /**
- * 【v0.4.21a / 磨砂玻璃 UI】机架页 —— 原型第 3 页复刻，真实数据。
+ * 【磨砂玻璃 UI · 细节精修版】机架页（真实 DSP 数据与实时曲线呈现）。
  *
  * 真实数据源（全部已有，零新增业务）：
  *   rackEnabled / highpassOn+highpassHz / gateOn+gateThresholdDb /
- *   eqOn / compOn+compThresholdDb+compRatio+compMakeupDb
- * pills（输入→高通→噪声门→均衡→压缩→输出）按各模块真实开关上色。
+ *   eqOn+eqGains / compOn+compThresholdDb+compRatio+compMakeupDb
  */
 @Composable
 fun GlassRackScreen(
     contentPadding: androidx.compose.foundation.layout.PaddingValues,
+    onGoBus: () -> Unit = {},
     vm: RvcViewModel = viewModel(),
 ) {
+    val halActive by vm.halActive.collectAsStateWithLifecycle()
+    val injectRunning by vm.injectRunning.collectAsStateWithLifecycle()
     val rackEnabled by vm.rackEnabled.collectAsStateWithLifecycle()
     val hpOn by vm.highpassOn.collectAsStateWithLifecycle()
     val hpHz by vm.highpassHz.collectAsStateWithLifecycle()
     val gateOn by vm.gateOn.collectAsStateWithLifecycle()
     val gateTh by vm.gateThresholdDb.collectAsStateWithLifecycle()
     val eqOn by vm.eqOn.collectAsStateWithLifecycle()
+    val eqGains by vm.eqGains.collectAsStateWithLifecycle()
     val compOn by vm.compOn.collectAsStateWithLifecycle()
     val compTh by vm.compThresholdDb.collectAsStateWithLifecycle()
     val compRatio by vm.compRatio.collectAsStateWithLifecycle()
     val compMakeup by vm.compMakeupDb.collectAsStateWithLifecycle()
-    // 网页 `#mods` 以 .3s opacity 表达总机架旁路；直接赋 alpha 会让整块
-    // 参数区在开关切换时闪断，也失去原型的“保留参数、暂不可调”层次。
+
     val rackContentAlpha by animateFloatAsState(
-        targetValue = if (rackEnabled) 1f else .58f,
-        animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(300),
+        targetValue = if (rackEnabled) 1f else .68f,
+        animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(260),
         label = "rack-content-alpha",
     )
+    val activeModuleCount = listOf(hpOn, gateOn, eqOn, compOn).count { it }
 
     Column(
         modifier = Modifier
@@ -99,108 +112,241 @@ fun GlassRackScreen(
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        GlassEntrance(0) { Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp, start = 2.dp, end = 2.dp, bottom = 2.dp)) {
-            Text("机架", fontSize = GlassPalette.Compact.PageTitle.sp, color = GlassPalette.Ink,
-                fontWeight = androidx.compose.ui.text.font.FontWeight(600))
-        } }
-
-        // ===== 总开关卡 =====
-        GlassEntrance(1) { Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .glassMaterialCard()
-                // 网页 `.mh` 是 14px×16px，不是四边统一 16；缩短纵向可让
-                // 总开关卡回到原型紧凑高度，同时不压缩右侧 48dp 热区。
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("效果机架", fontSize = 15.sp, color = GlassPalette.Ink,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight(600))
-                Text("麦克风先过机架再变声，人声更干净更大声",
-                    fontSize = 12.sp, color = GlassPalette.Ink3)
-            }
-            GlassSwitch(rackEnabled) { vm.setRackEnabled(it) }
-        } }
-
-        // ===== pills 链路 =====
-        // 外层卡固定占满可用宽度；横向滚动只作用于内层内容，不能把卡片的
-        // 测量宽度收缩成最后一颗 chip，从而挤坏“压缩 / 输出”。
-        GlassEntrance(2) { Box(
-            modifier = Modifier.fillMaxWidth().glassMaterialCard().padding(vertical = 8.dp),
-        ) {
+        GlassEntrance(0) {
             Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, start = 2.dp, end = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                GlassPill("输入", true); ChainArrow()
-                GlassPill("高通", rackEnabled && hpOn); ChainArrow()
-                GlassPill("噪声门", rackEnabled && gateOn); ChainArrow()
-                GlassPill("均衡", rackEnabled && eqOn); ChainArrow()
-                GlassPill("压缩", rackEnabled && compOn); ChainArrow()
-                GlassPill("输出", rackEnabled)
+                Text(
+                    text = "机架",
+                    fontSize = GlassPalette.Compact.PageTitle.sp,
+                    color = GlassPalette.Ink,
+                    fontWeight = FontWeight(700),
+                )
+                Spacer(Modifier.weight(1f))
+                GlobalEnginePill(
+                    running = halActive,
+                    fault = halActive && !injectRunning,
+                    onClick = onGoBus,
+                )
             }
-        } }
-        Text("亮起的阶段已启用", fontSize = 12.sp, color = GlassPalette.glassInkSecondary(), modifier = Modifier.padding(start = 12.dp))
-
-        if (!rackEnabled) {
-            Text("开启效果机架后可调整", fontSize = 12.sp, color = GlassPalette.glassInkSecondary(),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50.dp))
-                    .glassSmall(RoundedCornerShape(50.dp))
-                    .padding(horizontal = 12.dp, vertical = 7.dp))
         }
 
-        // 网页 #mods 是一个连续机架容器，不是四张散卡。总机架旁路时仍保留
-        // 当前已展开参数，只降透明度并禁止修改，方便用户做 A/B 对比。
-        GlassEntrance(3) { Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .glassMaterialCard()
-                .animateContentSize()
-                .graphicsLayer { alpha = rackContentAlpha },
-        ) {
-            GlassModuleSection("高通滤波", "去低频轰隆声", hpOn,
-                enabled = rackEnabled, onToggle = { vm.setHighpassOn(it) }) {
-                RackSlider("切频", hpHz, 20f, 300f, 5f, unit = " Hz", dec = 0,
-                    onWrite = { vm.setHighpassHz(it) })
+        // ===== 总开关卡 =====
+        GlassEntrance(1) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .glassMaterialCard()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RackModuleIcon("master", active = rackEnabled)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Text(
+                            text = "效果机架",
+                            fontSize = 15.5.sp,
+                            color = GlassPalette.Ink,
+                            fontWeight = FontWeight(700),
+                        )
+                        Text(
+                            text = if (rackEnabled) "已串联" else "已旁路",
+                            fontSize = 10.sp,
+                            color = if (rackEnabled) GlassPalette.Ok else GlassPalette.Ink3,
+                            fontWeight = FontWeight(600),
+                            modifier = Modifier
+                                .clip(GlassPalette.PillShape)
+                                .background(if (rackEnabled) GlassPalette.okSoft() else GlassPalette.wellBackground())
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                    }
+                    Text(
+                        text = "人声先过机架再变声，更干净通透",
+                        fontSize = 12.sp,
+                        color = GlassPalette.Ink3,
+                        maxLines = 1,
+                    )
+                }
+                GlassSwitch(rackEnabled) { vm.setRackEnabled(it) }
             }
-            RackDivider()
-            GlassModuleSection("噪声门", "安静时自动静音", gateOn,
-                enabled = rackEnabled, onToggle = { vm.setGateOn(it) }) {
-                RackSlider("门限", gateTh, -60f, 0f, 1f, unit = " dB", dec = 0,
-                    onWrite = { vm.setGateThresholdDb(it) })
-            }
-            RackDivider()
-            // 引擎仍保留真实五段参数；首页级信息架构对齐网页，避免把实现细节
-            // 误当作用户任务标题。
-            GlassModuleSection("均衡器", "调音色", eqOn,
-                enabled = rackEnabled, onToggle = { vm.setEqOn(it) }) {
-                val gains by vm.eqGains.collectAsStateWithLifecycle()
-                val labels = listOf("低频", "中低", "中频", "中高", "高频")
-                labels.forEachIndexed { i, label ->
-                    RackSlider(label, gains.getOrElse(i) { 0f }, -12f, 12f, 0.5f,
-                        unit = " dB", dec = 1, showPlus = true,
-                        onWrite = { vm.setEqGain(i, it) })
+        }
+
+        // ===== 信号链顺序胶囊卡 =====
+        GlassEntrance(2) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .glassMaterialCard()
+                    .padding(vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "效果链顺序",
+                        fontSize = 12.sp,
+                        color = GlassPalette.Ink2,
+                        fontWeight = FontWeight(600),
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = if (rackEnabled) "$activeModuleCount / 4 模块开启" else "直通旁路中",
+                        fontSize = 11.sp,
+                        color = if (rackEnabled) GlassPalette.Primary else GlassPalette.Ink3,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight(600),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fadeHorizontalEnd(24.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(start = 16.dp, end = 24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        GlassPill("输入", true); ChainArrow(true)
+                        GlassPill("高通", rackEnabled && hpOn); ChainArrow(rackEnabled && hpOn)
+                        GlassPill("噪声门", rackEnabled && gateOn); ChainArrow(rackEnabled && gateOn)
+                        GlassPill("均衡", rackEnabled && eqOn); ChainArrow(rackEnabled && eqOn)
+                        GlassPill("压缩", rackEnabled && compOn); ChainArrow(rackEnabled && compOn)
+                        GlassPill("输出", rackEnabled)
+                    }
                 }
             }
-            RackDivider()
-            GlassModuleSection("压缩器", "小声放大、大声压平", compOn,
-                enabled = rackEnabled, onToggle = { vm.setCompOn(it) }) {
-                RackSlider("门限", compTh, -60f, 0f, 1f, unit = " dB", dec = 0,
-                    onWrite = { vm.setCompThresholdDb(it) })
-                RackSlider("压缩比", compRatio, 1f, 10f, 0.5f, unit = ":1", dec = 1,
-                    onWrite = { vm.setCompRatio(it) })
-                RackSlider("补偿", compMakeup, 0f, 12f, 0.5f, unit = " dB", dec = 1, showPlus = true,
-                    onWrite = { vm.setCompMakeupDb(it) })
+        }
+
+        if (!rackEnabled) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .glassWell(RoundedCornerShape(GlassPalette.wellRadius().dp))
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Canvas(Modifier.size(14.dp)) {
+                    val sw = 1.4.dp.toPx()
+                    drawCircle(GlassPalette.Ink3, radius = size.minDimension * .42f, style = Stroke(sw))
+                    drawLine(GlassPalette.Ink3, Offset(size.width * .5f, size.height * .44f), Offset(size.width * .5f, size.height * .72f), sw, cap = StrokeCap.Round)
+                    drawCircle(GlassPalette.Ink3, radius = .85.dp.toPx(), center = Offset(size.width * .5f, size.height * .29f))
+                }
+                Text(
+                    text = "机架当前处于旁路状态，开启上方「效果机架」后即可实时生效与调参",
+                    fontSize = 11.5.sp,
+                    color = GlassPalette.Ink2,
+                )
             }
-        } }
+        }
+
+        // ===== 连续 DSP 模块容器 =====
+        GlassEntrance(3) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .glassMaterialCard()
+                    .animateContentSize()
+                    .graphicsLayer { alpha = rackContentAlpha },
+            ) {
+                GlassModuleSection(
+                    kind = "hpf",
+                    title = "高通滤波",
+                    sub = "去低频轰隆声与喷麦",
+                    summary = "${hpHz.toInt()} Hz",
+                    on = hpOn,
+                    enabled = rackEnabled,
+                    onToggle = { vm.setHighpassOn(it) },
+                ) {
+                    HpfCurvePreview(cutoffHz = hpHz)
+                    Spacer(Modifier.height(6.dp))
+                    RackSlider(
+                        "切频", hpHz, 20f, 300f, 5f, unit = " Hz", dec = 0,
+                        onWrite = { vm.setHighpassHz(it) },
+                    )
+                }
+                RackDivider()
+                GlassModuleSection(
+                    kind = "gate",
+                    title = "噪声门",
+                    sub = "安静时自动压低环境底噪",
+                    summary = "${gateTh.toInt()} dB",
+                    on = gateOn,
+                    enabled = rackEnabled,
+                    onToggle = { vm.setGateOn(it) },
+                ) {
+                    GateCurvePreview(thresholdDb = gateTh)
+                    Spacer(Modifier.height(6.dp))
+                    RackSlider(
+                        "门限", gateTh, -60f, 0f, 1f, unit = " dB", dec = 0,
+                        onWrite = { vm.setGateThresholdDb(it) },
+                    )
+                }
+                RackDivider()
+                GlassModuleSection(
+                    kind = "eq",
+                    title = "均衡器",
+                    sub = "五段人声频谱塑形",
+                    summary = "5 段",
+                    on = eqOn,
+                    enabled = rackEnabled,
+                    onToggle = { vm.setEqOn(it) },
+                ) {
+                    EqCurvePreview(gains = eqGains)
+                    Spacer(Modifier.height(6.dp))
+                    val labels = listOf("低频", "中低", "中频", "中高", "高频")
+                    labels.forEachIndexed { i, label ->
+                        RackSlider(
+                            label, eqGains.getOrElse(i) { 0f }, -12f, 12f, 0.5f,
+                            unit = " dB", dec = 1, showPlus = true,
+                            onWrite = { vm.setEqGain(i, it) },
+                        )
+                    }
+                }
+                RackDivider()
+                GlassModuleSection(
+                    kind = "comp",
+                    title = "压缩器",
+                    sub = "小声放大、大声压平防破音",
+                    summary = "${"%.1f".format(compRatio)}:1",
+                    on = compOn,
+                    enabled = rackEnabled,
+                    onToggle = { vm.setCompOn(it) },
+                ) {
+                    CompCurvePreview(thresholdDb = compTh, ratio = compRatio, makeupDb = compMakeup)
+                    Spacer(Modifier.height(6.dp))
+                    RackSlider(
+                        "门限", compTh, -60f, 0f, 1f, unit = " dB", dec = 0,
+                        onWrite = { vm.setCompThresholdDb(it) },
+                    )
+                    RackSlider(
+                        "压缩比", compRatio, 1f, 10f, 0.5f, unit = ":1", dec = 1,
+                        onWrite = { vm.setCompRatio(it) },
+                    )
+                    RackSlider(
+                        "补偿", compMakeup, 0f, 12f, 0.5f, unit = " dB", dec = 1, showPlus = true,
+                        onWrite = { vm.setCompMakeupDb(it) },
+                    )
+                }
+            }
+        }
     }
 }
 
-/** 原型 .sw 开关（药丸滑块） */
+/** 精致内凹触感开关（全 App 共用：机架 / 声卡 / 设置 / Gallery） */
 @Composable
 fun GlassSwitch(
     on: Boolean,
@@ -210,70 +356,104 @@ fun GlassSwitch(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val reduceMotion = LocalGlassReduceMotion.current
-    val pressScale by androidx.compose.animation.core.animateFloatAsState(
+    val clay = GlassPalette.skin == "clay"
+    val light = GlassPalette.themeMode == "light"
+
+    val pressScale by animateFloatAsState(
         targetValue = if (pressed) .94f else 1f,
-        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap()
-        else tween(180, easing = CubicBezierEasing(.3f, 1.5f, .5f, 1f)),
+        animationSpec = GlassMotion.press(reduceMotion),
         label = "switch-press",
     )
-    // 原型 `.sw` 背景以 300ms 改变；开关位置已经缓动，底色也不能硬切。
-    val clay = GlassPalette.skin == "clay"
-    // 开启态仍有明确强调，但先由二级表面托住，避免深色模式变成刺眼橙色胶囊。
-    val targetTrackColor = GlassPalette.switchTrack(on).copy(alpha = if (enabled) 1f else .45f)
-    val trackColor by animateColorAsState(
-        targetValue = targetTrackColor,
-        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(300),
-        label = "switch-track-color",
+    val trackTop by animateColorAsState(
+        targetValue = (if (on) GlassPalette.heroStartTop() else GlassPalette.switchTrack(false))
+            .copy(alpha = if (enabled) 1f else .45f),
+        animationSpec = if (reduceMotion) snap() else tween(200),
+        label = "switch-track-top",
     )
+    val trackBottom by animateColorAsState(
+        targetValue = (if (on) GlassPalette.heroStartBottom() else lerp(GlassPalette.switchTrack(false), Color.Black, if (light) .06f else .14f))
+            .copy(alpha = if (enabled) 1f else .45f),
+        animationSpec = if (reduceMotion) snap() else tween(200),
+        label = "switch-track-bottom",
+    )
+    val thumbX by animateDpAsState(
+        targetValue = if (on) 23.dp else 3.dp,
+        animationSpec = GlassMotion.snappy(reduceMotion),
+        label = "switch-thumb-x",
+    )
+
     Box(
         modifier = Modifier
-            .width(48.dp)
+            .width(50.dp)
             .height(48.dp)
             .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
             .semantics {
                 role = Role.Switch
                 stateDescription = if (on) "已开启" else "已关闭"
             }
-                        // .clickable(enabled = enabled) 的禁用语义必须保留；interactionSource 只用于按压动画。
             .clickable(interactionSource = interaction, indication = null, enabled = enabled) { onChange(!on) }
-              .debugBounds("switch", BuildConfig.DEBUG),
+            .debugBounds("switch", BuildConfig.DEBUG),
         contentAlignment = Alignment.Center,
     ) {
+        val pill = RoundedCornerShape(99.dp)
         Box(
-            Modifier
-                .width(46.dp)
-                .height(26.dp)
-                .clip(RoundedCornerShape(99.dp))
-                .background(trackColor),
+            modifier = Modifier
+                .width(48.dp)
+                .height(28.dp)
+                .clip(pill)
+                .background(Brush.verticalGradient(listOf(trackTop, trackBottom)))
+                .border(
+                    width = .9.dp,
+                    color = if (on) GlassPalette.Primary.copy(alpha = .55f) else GlassPalette.wellBorder(),
+                    shape = pill,
+                )
+                .drawBehind {
+                    // 非纯色轨道状态标：左端 "I"（开启） / 右端 "○"（关闭）
+                    if (on) {
+                        drawLine(
+                            color = Color.White.copy(alpha = .72f),
+                            start = Offset(11.dp.toPx(), size.height * .32f),
+                            end = Offset(11.dp.toPx(), size.height * .68f),
+                            strokeWidth = 1.6.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        )
+                    } else {
+                        drawCircle(
+                            color = if (light) Color(0x4518223C) else Color(0x52FFFFFF),
+                            radius = 3.2.dp.toPx(),
+                            center = Offset(size.width - 11.dp.toPx(), size.height * .5f),
+                            style = Stroke(1.3.dp.toPx()),
+                        )
+                    }
+                },
         ) {
-            val x by animateDpAsState(
-                targetValue = if (on) 22.dp else 3.dp,
-                animationSpec = if (reduceMotion) androidx.compose.animation.core.snap()
-                else tween(450, easing = CubicBezierEasing(.3f, 1.5f, .5f, 1f)),
-                label = "switch-thumb",
-            )
             Box(
-                Modifier
-                    .offset(x = x, y = 3.dp)
-                    .width(20.dp)
-                    .height(20.dp)
-                    .clip(androidx.compose.foundation.shape.CircleShape)
-                    // clay 的 thumb 属于“凸起实体”，网页用 sh2（比卡片短、
-                    // 更紧的双向阴影）；通用 2dp 阴影会让暖棕开关仍像系统控件。
+                modifier = Modifier
+                    .offset { androidx.compose.ui.unit.IntOffset(thumbX.roundToPx(), 3.dp.roundToPx()) }
+                    .size(22.dp)
                     .then(
                         if (clay) Modifier.shadow(
-                            4.dp,
-                            androidx.compose.foundation.shape.CircleShape,
+                            4.dp, CircleShape,
                             ambientColor = GlassPalette.ClayShadow.copy(alpha = .56f),
                             spotColor = GlassPalette.ClayShadow,
-                        // Frost 的开关 thumb 只需纯白实体与轨道对比；小阴影在
-                        // 模糊场景会泛成灰色圆弧，工程皮肤仍保留原有轻阴影。
-                        ) else if (GlassPalette.skin == "frost") Modifier else Modifier.shadow(2.dp, androidx.compose.foundation.shape.CircleShape),
+                        ) else Modifier.shadow(
+                            2.5.dp, CircleShape,
+                            ambientColor = Color.Black.copy(alpha = .24f),
+                            spotColor = Color.Black.copy(alpha = .28f),
+                        ),
                     )
-                    // 网页 clay `.sw::after` 的关闭态为 s1，而开启态明确提亮为
-                    // 白色：这是哑光开关“从内凹轨道抬起”的关键对比。此前两个
-                    // 状态都用 Surface，导致开启时缺少原型的精致高光层次。
-                    .background(GlassPalette.switchThumb().copy(alpha = if (enabled) 1f else .45f)),
+                    .clip(CircleShape)
+                    .background(GlassPalette.switchThumb().copy(alpha = if (enabled) 1f else .55f))
+                    .drawBehind {
+                        // 开启态拇指中心珊瑚微点，增强机械质感
+                        if (on && enabled) {
+                            drawCircle(
+                                color = GlassPalette.Primary.copy(alpha = .75f),
+                                radius = 2.6.dp.toPx(),
+                                center = center,
+                            )
+                        }
+                    },
             )
         }
     }
@@ -283,96 +463,460 @@ fun GlassSwitch(
 private fun GlassPill(label: String, on: Boolean) {
     val reduceMotion = LocalGlassReduceMotion.current
     val clay = GlassPalette.skin == "clay"
-    // 原型 `.fp` 的前景/背景共用 .35s transition；真实机架状态变化时不应硬跳。
     val pillTextColor by animateColorAsState(
         targetValue = if (on) GlassPalette.Primary else GlassPalette.Ink2,
-        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(350),
+        animationSpec = if (reduceMotion) snap() else tween(260),
         label = "rack-pill-text-$label",
     )
     val pillBackground by animateColorAsState(
-        // clay 的未激活 pill 是浮起的 s1；激活后网页使用内凹 ins，而不是
-        // frost/engineering 共用的半透明强调底。先保留强调色语义，再将它向
-        // Surface 收敛，令暖棕效果链像同一块软质机架的一部分。
         targetValue = when {
-            clay && on -> androidx.compose.ui.graphics.lerp(
-                GlassPalette.Surface,
-                GlassPalette.Primary,
-                .13f,
-            )
+            clay && on -> lerp(GlassPalette.Surface, GlassPalette.Primary, .14f)
             clay -> GlassPalette.Surface
-            on -> GlassPalette.Primary.copy(alpha = .17f)
-            else -> GlassPalette.SurfaceAlt
+            on -> GlassPalette.primarySoft()
+            else -> GlassPalette.wellBackground()
         },
-        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(350),
+        animationSpec = if (reduceMotion) snap() else tween(260),
         label = "rack-pill-background-$label",
     )
+    val pillBorder by animateColorAsState(
+        targetValue = if (on) GlassPalette.primaryRim() else GlassPalette.wellBorder(),
+        animationSpec = if (reduceMotion) snap() else tween(260),
+        label = "rack-pill-border-$label",
+    )
     val pillShape = RoundedCornerShape(99.dp)
-    Text(
-        label,
-        fontSize = 13.sp,
-        color = pillTextColor,
+    Row(
         modifier = Modifier
             .then(
-                if (clay && on) Modifier.shadow(
-                    3.dp,
-                    pillShape,
-                    ambientColor = GlassPalette.ClayShadow.copy(alpha = .40f),
-                    spotColor = GlassPalette.ClayShadow.copy(alpha = .56f),
-                ) else if (clay) Modifier.shadow(
-                    3.dp,
-                    pillShape,
-                    ambientColor = GlassPalette.ClayShadow.copy(alpha = .30f),
-                    spotColor = GlassPalette.ClayShadow.copy(alpha = .42f),
+                if (clay) Modifier.shadow(
+                    3.dp, pillShape,
+                    ambientColor = GlassPalette.ClayShadow.copy(alpha = .34f),
+                    spotColor = GlassPalette.ClayShadow.copy(alpha = .48f),
                 ) else Modifier,
             )
             .clip(pillShape)
-            // 网页 .fp.on = 主题色 17% 混入 s2，并非不透明绿色标签。
             .background(pillBackground)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-    )
+            .border(.8.dp, pillBorder, pillShape)
+            .padding(horizontal = 10.dp, vertical = 5.5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(
+            Modifier
+                .size(5.dp)
+                .clip(CircleShape)
+                .background(if (on) GlassPalette.Primary else GlassPalette.Ink3.copy(alpha = .45f)),
+        )
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            color = pillTextColor,
+            fontWeight = FontWeight(if (on) 600 else 500),
+        )
+    }
 }
 
 @Composable
-private fun ChainArrow() {
-    Box(Modifier.width(8.dp).height(1.dp).background(GlassPalette.LineStrong))
+private fun ChainArrow(active: Boolean) {
+    val col = if (active) GlassPalette.Primary.copy(alpha = .75f) else GlassPalette.Ink3.copy(alpha = .45f)
+    Canvas(Modifier.size(10.dp)) {
+        val p = Path().apply {
+            moveTo(size.width * .28f, size.height * .20f)
+            lineTo(size.width * .72f, size.height * .50f)
+            lineTo(size.width * .28f, size.height * .80f)
+        }
+        drawPath(p, col, style = Stroke(1.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
 }
 
-/** 原型 .mod 展开卡：标题 + 开关 + 展开内容（开才显示滑块） */
+/** DSP 模块线性向量图标徽章（高通 / 噪声门 / 均衡器 / 压缩器 / 总机架） */
+@Composable
+private fun RackModuleIcon(kind: String, active: Boolean) {
+    val shape = RoundedCornerShape(10.dp)
+    val bg = if (active) GlassPalette.primarySoft() else GlassPalette.wellBackground()
+    val rim = if (active) GlassPalette.primaryRim() else GlassPalette.wellBorder()
+    val tint = if (active) GlassPalette.Primary else GlassPalette.Ink3
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(shape)
+            .background(bg)
+            .border(.8.dp, rim, shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(18.dp)) {
+            val w = size.width
+            val h = size.height
+            val sw = 1.65.dp.toPx()
+            val stroke = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            when (kind) {
+                "hpf" -> {
+                    // 高通曲线图标
+                    val p = Path().apply {
+                        moveTo(w * .10f, h * .82f)
+                        lineTo(w * .38f, h * .28f)
+                        lineTo(w * .90f, h * .28f)
+                    }
+                    drawPath(p, tint, style = stroke)
+                    drawCircle(tint, radius = 2.dp.toPx(), center = Offset(w * .38f, h * .28f))
+                }
+                "gate" -> {
+                    // 噪声门阶跃门限图标
+                    drawLine(tint.copy(alpha = .45f), Offset(w * .10f, h * .55f), Offset(w * .90f, h * .55f), 1.dp.toPx())
+                    val p = Path().apply {
+                        moveTo(w * .10f, h * .82f)
+                        lineTo(w * .45f, h * .82f)
+                        lineTo(w * .45f, h * .22f)
+                        lineTo(w * .90f, h * .22f)
+                    }
+                    drawPath(p, tint, style = stroke)
+                }
+                "eq" -> {
+                    // 三柱均衡器图标
+                    drawLine(tint, Offset(w * .20f, h * .16f), Offset(w * .20f, h * .84f), sw, cap = StrokeCap.Round)
+                    drawLine(tint, Offset(w * .50f, h * .16f), Offset(w * .50f, h * .84f), sw, cap = StrokeCap.Round)
+                    drawLine(tint, Offset(w * .80f, h * .16f), Offset(w * .80f, h * .84f), sw, cap = StrokeCap.Round)
+                    drawCircle(tint, radius = 2.4.dp.toPx(), center = Offset(w * .20f, h * .64f))
+                    drawCircle(tint, radius = 2.4.dp.toPx(), center = Offset(w * .50f, h * .34f))
+                    drawCircle(tint, radius = 2.4.dp.toPx(), center = Offset(w * .80f, h * .54f))
+                }
+                "comp" -> {
+                    // 压缩器拐点曲线图标
+                    val p = Path().apply {
+                        moveTo(w * .12f, h * .86f)
+                        lineTo(w * .54f, h * .44f)
+                        lineTo(w * .88f, h * .30f)
+                    }
+                    drawPath(p, tint, style = stroke)
+                    drawCircle(tint, radius = 2.2.dp.toPx(), center = Offset(w * .54f, h * .44f))
+                }
+                else -> {
+                    // 总机架双推子图标
+                    drawLine(tint, Offset(w * .14f, h * .34f), Offset(w * .86f, h * .34f), sw, cap = StrokeCap.Round)
+                    drawLine(tint, Offset(w * .14f, h * .68f), Offset(w * .86f, h * .68f), sw, cap = StrokeCap.Round)
+                    drawCircle(tint, radius = 2.5.dp.toPx(), center = Offset(w * .64f, h * .34f))
+                    drawCircle(tint, radius = 2.5.dp.toPx(), center = Offset(w * .36f, h * .68f))
+                }
+            }
+        }
+    }
+}
+
+/** 高通滤波响应曲线（真实跟随 cutoffHz 20..300Hz，纯数据驱动，无空闲帧动画） */
+@Composable
+private fun HpfCurvePreview(cutoffHz: Float) {
+    val gridCol = GlassPalette.Line
+    val accent = GlassPalette.Primary
+    val wellShape = RoundedCornerShape(GlassPalette.wellRadius().dp)
+    val fMin = 20f
+    val fMax = 2000f
+    fun freqFrac(f: Float): Float = (ln(f / fMin) / ln(fMax / fMin)).coerceIn(0f, 1f)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(74.dp)
+            .glassWell(wellShape),
+    ) {
+        Canvas(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 19.dp)) {
+            val w = size.width
+            val h = size.height
+            fun freqToX(f: Float): Float = freqFrac(f) * w
+
+            // 对数网格线与下方刻度文案一一精准对齐
+            listOf(100f, 300f, 1000f).forEach { f ->
+                val gx = freqToX(f)
+                drawLine(gridCol, Offset(gx, 0f), Offset(gx, h), .8.dp.toPx())
+            }
+            val topY = h * .20f
+            val botY = h * .92f
+            drawLine(gridCol, Offset(0f, topY), Offset(w, topY), .8.dp.toPx())
+
+            val curve = Path()
+            val fill = Path()
+            val steps = 48
+            for (i in 0..steps) {
+                val frac = i.toFloat() / steps
+                val freq = fMin * (fMax / fMin).pow(frac)
+                val ratio = cutoffHz / freq
+                val mag = 1f / kotlin.math.sqrt(1f + ratio.pow(4))
+                val db = (20.0 * kotlin.math.log10(mag.coerceAtLeast(0.01f).toDouble())).toFloat().coerceIn(-30f, 0f)
+                val y = topY + (-db / 30f) * (botY - topY)
+                val x = frac * w
+                if (i == 0) {
+                    curve.moveTo(x, y)
+                    fill.moveTo(x, h)
+                    fill.lineTo(x, y)
+                } else {
+                    curve.lineTo(x, y)
+                    fill.lineTo(x, y)
+                }
+            }
+            fill.lineTo(w, h)
+            fill.close()
+
+            drawPath(
+                fill,
+                Brush.verticalGradient(listOf(accent.copy(alpha = .28f), accent.copy(alpha = .02f))),
+            )
+            drawPath(curve, accent, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+
+            val cx = freqToX(cutoffHz)
+            val cy = topY + (3f / 30f) * (botY - topY)
+            drawLine(
+                accent.copy(alpha = .55f),
+                Offset(cx, cy), Offset(cx, h),
+                1.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())),
+            )
+            drawCircle(accent, radius = 3.5.dp.toPx(), center = Offset(cx, cy))
+            drawCircle(Color.White, radius = 1.6.dp.toPx(), center = Offset(cx, cy))
+        }
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 12.dp, bottom = 3.dp),
+        ) {
+            val w = maxWidth
+            Text("20Hz", fontSize = 9.sp, color = GlassPalette.Ink3, fontFamily = FontFamily.Monospace, modifier = Modifier.align(Alignment.CenterStart))
+            Text(
+                "100Hz", fontSize = 9.sp, color = GlassPalette.Ink3, fontFamily = FontFamily.Monospace,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.width(34.dp).offset(x = (w * freqFrac(100f) - 17.dp).coerceAtLeast(24.dp)),
+            )
+            Text(
+                "300Hz", fontSize = 9.sp, color = GlassPalette.Ink3, fontFamily = FontFamily.Monospace,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.width(34.dp).offset(x = w * freqFrac(300f) - 17.dp),
+            )
+            Text("2kHz", fontSize = 9.sp, color = GlassPalette.Ink3, fontFamily = FontFamily.Monospace, modifier = Modifier.align(Alignment.CenterEnd))
+        }
+    }
+}
+
+/** 噪声门传输曲线（真实跟随 thresholdDb -60..0 dB） */
+@Composable
+private fun GateCurvePreview(thresholdDb: Float) {
+    val gridCol = GlassPalette.Line
+    val accent = GlassPalette.Primary
+    val wellShape = RoundedCornerShape(GlassPalette.wellRadius().dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .glassWell(wellShape),
+    ) {
+        Canvas(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp)) {
+            val w = size.width
+            val h = size.height
+            drawLine(
+                gridCol, Offset(0f, h), Offset(w, 0f), 1.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())),
+            )
+            val pct = ((thresholdDb + 60f) / 60f).coerceIn(0.05f, 0.95f)
+            val kx = w * pct
+            val ky = h * (1f - pct)
+
+            drawRect(
+                color = GlassPalette.Ink3.copy(alpha = .08f),
+                topLeft = Offset.Zero,
+                size = Size(kx, h),
+            )
+            val p = Path().apply {
+                moveTo(0f, h * .96f)
+                lineTo(kx * .92f, h * .94f)
+                lineTo(kx, ky)
+                lineTo(w, 0f)
+            }
+            drawPath(p, accent, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawLine(
+                accent.copy(alpha = .5f), Offset(kx, 0f), Offset(kx, h), 1.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())),
+            )
+            drawCircle(accent, radius = 3.5.dp.toPx(), center = Offset(kx, ky))
+            drawCircle(Color.White, radius = 1.6.dp.toPx(), center = Offset(kx, ky))
+        }
+        Text(
+            text = "门限 ${thresholdDb.toInt()} dB",
+            fontSize = 9.5.sp,
+            color = GlassPalette.Ink3,
+            fontFamily = FontFamily.Monospace,
+            modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 10.dp, vertical = 5.dp),
+        )
+    }
+}
+
+/** 5 段均衡器频谱曲线（节点与底部 5 列文案严格同心对齐） */
+@Composable
+private fun EqCurvePreview(gains: List<Float>) {
+    val gridCol = GlassPalette.Line
+    val accent = GlassPalette.Primary
+    val wellShape = RoundedCornerShape(GlassPalette.wellRadius().dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(74.dp)
+            .glassWell(wellShape),
+    ) {
+        Canvas(Modifier.fillMaxSize().padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 20.dp)) {
+            val w = size.width
+            val h = size.height
+            val midY = h / 2f
+            drawLine(gridCol, Offset(0f, midY), Offset(w, midY), 1.dp.toPx())
+
+            // 五等分槽中心 (i + 0.5) / 5f，与下方 5 个 weight(1f) 居中标签达成 0px 级对齐
+            val pts = List(5) { i ->
+                val g = gains.getOrElse(i) { 0f }.coerceIn(-12f, 12f)
+                Offset(w * ((i + 0.5f) / 5f), midY - (g / 12f) * (h * .44f))
+            }
+            val curve = Path().apply {
+                moveTo(0f, pts[0].y)
+                lineTo(pts[0].x, pts[0].y)
+                for (i in 0 until pts.size - 1) {
+                    val midX = (pts[i].x + pts[i + 1].x) / 2f
+                    cubicTo(midX, pts[i].y, midX, pts[i + 1].y, pts[i + 1].x, pts[i + 1].y)
+                }
+                lineTo(w, pts.last().y)
+            }
+            val fill = Path().apply {
+                addPath(curve)
+                lineTo(w, midY)
+                lineTo(0f, midY)
+                close()
+            }
+            drawPath(fill, accent.copy(alpha = .18f))
+            drawPath(curve, accent, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+            pts.forEach { pt ->
+                drawLine(gridCol, Offset(pt.x, 0f), Offset(pt.x, h), .7.dp.toPx())
+                drawCircle(accent, radius = 3.2.dp.toPx(), center = pt)
+                drawCircle(Color.White, radius = 1.4.dp.toPx(), center = pt)
+            }
+        }
+        Row(
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp),
+        ) {
+            listOf("低", "中低", "中", "中高", "高").forEach {
+                Text(
+                    text = it,
+                    fontSize = 9.sp,
+                    color = GlassPalette.Ink3,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+/** 压缩器传输曲线（真实跟随 thresholdDb / ratio / makeupDb） */
+@Composable
+private fun CompCurvePreview(thresholdDb: Float, ratio: Float, makeupDb: Float) {
+    val gridCol = GlassPalette.Line
+    val accent = GlassPalette.Primary
+    val wellShape = RoundedCornerShape(GlassPalette.wellRadius().dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .glassWell(wellShape),
+    ) {
+        Canvas(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp)) {
+            val w = size.width
+            val h = size.height
+            fun dbToX(db: Float) = ((db + 60f) / 60f).coerceIn(0f, 1f) * w
+            fun dbToY(db: Float) = h - ((db + 60f) / 60f).coerceIn(0f, 1f) * h
+
+            // 1:1 参考对角线
+            drawLine(
+                gridCol, Offset(0f, h), Offset(w, 0f), 1.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())),
+            )
+            val safeRatio = ratio.coerceAtLeast(1f)
+            val outAtMin = (-60f + makeupDb).coerceIn(-60f, 0f)
+            val outAtTh = (thresholdDb + makeupDb).coerceIn(-60f, 0f)
+            val outAtMax = (thresholdDb + (0f - thresholdDb) / safeRatio + makeupDb).coerceIn(-60f, 0f)
+
+            val p = Path().apply {
+                moveTo(dbToX(-60f), dbToY(outAtMin))
+                lineTo(dbToX(thresholdDb), dbToY(outAtTh))
+                lineTo(dbToX(0f), dbToY(outAtMax))
+            }
+            drawPath(p, accent, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            val kx = dbToX(thresholdDb)
+            val ky = dbToY(outAtTh)
+            drawCircle(accent, radius = 3.5.dp.toPx(), center = Offset(kx, ky))
+            drawCircle(Color.White, radius = 1.6.dp.toPx(), center = Offset(kx, ky))
+        }
+        Text(
+            text = "${thresholdDb.toInt()}dB · ${"%.1f".format(ratio)}:1 · +${"%.1f".format(makeupDb)}dB",
+            fontSize = 9.5.sp,
+            color = GlassPalette.Ink3,
+            fontFamily = FontFamily.Monospace,
+            modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 10.dp, vertical = 5.dp),
+        )
+    }
+}
+
+/** 展开式 DSP 模块卡：向量图标 + 标题/说明 + 参数摘要胶囊 + 开关 + 展开参数/曲线 */
 @Composable
 private fun GlassModuleSection(
-    title: String, sub: String, on: Boolean,
+    kind: String,
+    title: String,
+    sub: String,
+    summary: String,
+    on: Boolean,
     enabled: Boolean = true,
     onToggle: (Boolean) -> Unit,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     Column(
-        // 网页 `.mb` 以 400ms/.2,.8,.2,1 从 0fr 展开；默认
-        // animateContentSize 使用弹簧，会让参数区出现额外回弹，不像原型。
         modifier = Modifier.fillMaxWidth().animateContentSize(
-            animationSpec = if (LocalGlassReduceMotion.current) {
-                androidx.compose.animation.core.snap()
-            } else {
-                tween(400, easing = CubicBezierEasing(.2f, .8f, .2f, 1f))
-            },
+            animationSpec = if (LocalGlassReduceMotion.current) snap()
+            else tween(320, easing = CubicBezierEasing(.2f, .8f, .2f, 1f)),
         ),
     ) {
         Row(
-            // 连续机架内各 `.mh` 仍是网页规格 h16/v14；此前沿用16四边会
-            // 让四个模块头累计膨胀8dp以上，打开参数时尤其不像原型。
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 16.sp, color = if (enabled) GlassPalette.Ink else GlassPalette.Ink3,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight(600))
-                Text(sub, fontSize = 13.sp, color = GlassPalette.Ink3)
+            RackModuleIcon(kind, active = enabled && on)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Text(
+                        text = title,
+                        fontSize = 15.5.sp,
+                        color = if (enabled) GlassPalette.Ink else GlassPalette.Ink3,
+                        fontWeight = FontWeight(600),
+                    )
+                    Text(
+                        text = summary,
+                        fontSize = 10.5.sp,
+                        color = if (enabled && on) GlassPalette.Primary else GlassPalette.Ink3,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight(600),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (enabled && on) GlassPalette.primarySoft() else GlassPalette.wellBackground())
+                            .padding(horizontal = 6.dp, vertical = 1.5.dp),
+                    )
+                }
+                Text(sub, fontSize = 12.sp, color = GlassPalette.Ink3)
             }
             GlassSwitch(on = on, enabled = enabled, onChange = onToggle)
         }
         if (on) {
-            // 网页 `.mb .in > div` 是 h16/b8；12dp 底部会使每个模块参数区
-            // 额外拖长，压缩器/均衡器尤为明显。
-            Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), content = content)
+            Column(
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 10.dp),
+                content = content,
+            )
         }
     }
 }
@@ -388,28 +932,24 @@ private fun RackSlider(
 ) {
     var dragging by remember { mutableStateOf(false) }
     val reduceMotion = LocalGlassReduceMotion.current
-    // 原型 `.sl output` 拖动时以 .2s 进入强调色；机架参数写入真实 Flow
-    // 的频率较高，用颜色过渡可以避免读数随每次采样突跳。
     val valueColor by animateColorAsState(
-        targetValue = if (dragging) GlassPalette.Primary else GlassPalette.Ink2,
-        animationSpec = if (reduceMotion) snap() else tween(200),
+        targetValue = if (dragging) GlassPalette.Primary else GlassPalette.Ink,
+        animationSpec = if (reduceMotion) snap() else tween(180),
         label = "rack-slider-value-$label",
     )
-    Column(Modifier.padding(vertical = 8.dp)) {
+    Column(Modifier.padding(vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, fontSize = 14.sp, color = GlassPalette.Ink)
+            Text(label, fontSize = 13.5.sp, color = GlassPalette.Ink, fontWeight = FontWeight(500))
             Spacer(Modifier.weight(1f))
             Text(
-                (if (showPlus && value > 0) "+" else "") +
+                text = (if (showPlus && value > 0) "+" else "") +
                     ("%." + dec + "f").format(value) + unit,
-                fontSize = 13.sp,
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                fontSize = 12.5.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight(600),
                 color = valueColor,
             )
         }
-        // 对齐网页 input[type=range]：30dp 热区、4dp 轨、22dp thumb；
-        // Miuix Slider 的材质和 thumb 尺寸不等价，改用同类 Canvas 手势层，
-        // 仍通过 onWrite 回写同一个真实离散机架参数。
         RackHtmlRange(
             value = value,
             min = min,
@@ -433,22 +973,27 @@ private fun RackHtmlRange(
     var widthPx by remember { mutableIntStateOf(0) }
     var dragging by remember { mutableStateOf(false) }
     val clay = GlassPalette.skin == "clay"
+    val grooveBg = GlassPalette.wellBackground()
+    val grooveBorder = GlassPalette.wellBorder()
     val thumbScale by animateFloatAsState(
-        targetValue = if (dragging) 1.25f else 1f,
+        targetValue = if (dragging) 1.18f else 1f,
         animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(
-            250, easing = CubicBezierEasing(.3f, 1.6f, .5f, 1f),
+            200, easing = CubicBezierEasing(.3f, 1.6f, .5f, 1f),
         ),
         label = "rack-range-thumb-scale",
     )
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(30.dp)
+            .height(32.dp)
             .onSizeChanged { widthPx = it.width }
             .pointerInput(min, max, widthPx) {
                 fun writeAt(x: Float) {
                     if (widthPx <= 0) return
-                    onWrite(min + (max - min) * (x / widthPx).coerceIn(0f, 1f))
+                    val pad = 10.dp.toPx()
+                    val usable = (widthPx - pad * 2f).coerceAtLeast(1f)
+                    val pct = ((x - pad) / usable).coerceIn(0f, 1f)
+                    onWrite(min + (max - min) * pct)
                 }
                 detectDragGestures(
                     onDragStart = { pos -> dragging = true; onDragState(true); writeAt(pos.x) },
@@ -458,24 +1003,66 @@ private fun RackHtmlRange(
                 )
             },
     ) {
+        val pad = 10.dp.toPx()
+        val trackLen = (size.width - pad * 2f).coerceAtLeast(1f)
         val pct = ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start)).coerceIn(0f, 1f)
         val y = size.height / 2f
-        val thumbX = size.width * pct
+        val thumbX = pad + trackLen * pct
         val accent = GlassPalette.Primary
-        val trackWidth = if (clay) 8.dp.toPx() else 4.dp.toPx()
-        if (clay) {
-            drawLine(GlassPalette.SurfaceAlt, Offset(0f, y), Offset(size.width, y), trackWidth, cap = androidx.compose.ui.graphics.StrokeCap.Round)
-        } else {
-            drawLine(GlassPalette.LineStrong, Offset(0f, y), Offset(size.width, y), trackWidth)
+        val trackH = if (clay) 8.dp.toPx() else 6.dp.toPx()
+
+        // 精细刻度线
+        for (t in 0..4) {
+            val tx = pad + trackLen * (t / 4f)
+            drawLine(grooveBorder, Offset(tx, y + trackH * .8f), Offset(tx, y + trackH * 1.45f), 1.dp.toPx())
         }
-        drawLine(accent, Offset(0f, y), Offset(thumbX, y), trackWidth, cap = androidx.compose.ui.graphics.StrokeCap.Round)
-        // 命中层仍为30dp，仅收紧可见 thumb，避免参数区显得像系统大控件。
-        val radius = 11.dp.toPx() * thumbScale
-        drawCircle(if (clay) GlassPalette.Surface else GlassPalette.sliderThumb(), radius, Offset(thumbX, y))
-        drawCircle(GlassPalette.LineStrong, radius, Offset(thumbX, y), style = Stroke(.7.dp.toPx()))
+
+        // 内凹滑槽
+        drawRoundRect(
+            color = grooveBg,
+            topLeft = Offset(pad, y - trackH / 2f),
+            size = Size(trackLen, trackH),
+            cornerRadius = CornerRadius(trackH / 2f),
+        )
+        drawRoundRect(
+            color = grooveBorder,
+            topLeft = Offset(pad, y - trackH / 2f),
+            size = Size(trackLen, trackH),
+            cornerRadius = CornerRadius(trackH / 2f),
+            style = Stroke(.7.dp.toPx()),
+        )
+
+        // 双极/单极活性填充
+        val bipolar = min < 0f && max > 0f
+        val startX = if (bipolar) pad + trackLen * (-min / (max - min)) else pad
+        val fillLeft = minOf(startX, thumbX)
+        val fillW = kotlin.math.abs(thumbX - startX)
+        if (fillW > 1f) {
+            drawRoundRect(
+                brush = Brush.horizontalGradient(listOf(accent.copy(alpha = .76f), accent)),
+                topLeft = Offset(fillLeft, y - trackH / 2f),
+                size = Size(fillW, trackH),
+                cornerRadius = CornerRadius(trackH / 2f),
+            )
+        }
+        if (bipolar) {
+            drawLine(
+                GlassPalette.Ink3.copy(alpha = .65f),
+                Offset(startX, y - trackH * 1.25f),
+                Offset(startX, y - trackH * .55f),
+                1.2.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+        }
+
+        // 精密旋钮拇指
+        val radius = 10.dp.toPx() * thumbScale
+        drawCircle(Color.Black.copy(alpha = .14f), radius + 1.dp.toPx(), Offset(thumbX, y + 1.dp.toPx()))
+        drawCircle(GlassPalette.sliderThumb(), radius, Offset(thumbX, y))
+        drawCircle(if (dragging) accent else grooveBorder, radius, Offset(thumbX, y), style = Stroke(1.1.dp.toPx()))
+        drawCircle(accent, radius * .28f, Offset(thumbX, y))
     }
 }
 
-/** 原型 range 的 step 不能在原生滑块上悄悄退化为连续写入。 */
 private fun snapRackStep(value: Float, min: Float, max: Float, step: Float): Float =
     (min + kotlin.math.round((value - min) / step) * step).coerceIn(min, max)

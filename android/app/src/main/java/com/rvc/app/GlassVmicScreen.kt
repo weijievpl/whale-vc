@@ -1,16 +1,18 @@
 package com.rvc.app
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
-
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,36 +21,46 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -57,17 +69,12 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
 
 /**
- * 【v0.4.21a / 磨砂玻璃 UI】声卡页 —— 原型第 4 页复刻，真实数据。
- *
- * 真实数据源：
- *   injectTargets（六类注入目标标签，点击切换 setInjectTargets）
- *   injectRunning / injectOpening（通道开关 + 建立中态）
- *   rootType / captureSourceName / VirtualMic 快照（策略/轨数）
- *   selfTestInject（连通性自检，真实三步文案）
+ * 【磨砂玻璃 UI · 细节精修版】声卡页（真实数据）。
  */
 @Composable
 fun GlassVmicScreen(
     contentPadding: androidx.compose.foundation.layout.PaddingValues,
+    onGoBus: () -> Unit = {},
     vm: RvcViewModel = viewModel(),
 ) {
     val injectRunning by vm.injectRunning.collectAsStateWithLifecycle()
@@ -76,12 +83,11 @@ fun GlassVmicScreen(
     val rootType by vm.rootType.collectAsStateWithLifecycle()
     val captureName by vm.captureSourceName.collectAsStateWithLifecycle()
     val halActive by vm.halActive.collectAsStateWithLifecycle()
+    val inputLevel by vm.inputLevel.collectAsStateWithLifecycle()
     var snapshot by remember { mutableStateOf<VirtualMic.Snapshot?>(null) }
 
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
 
-    // 原型里的“可用采集源 / AudioPolicy / 可用注入目标”不能写死。
-    // 页面进入时做一次真实探测；所有 su/dumpsys 工作封装在 suspend probe 的 IO 段。
     LaunchedEffect(injectRunning, rootType) {
         snapshot = vm.probeVirtualMic()
     }
@@ -94,277 +100,459 @@ fun GlassVmicScreen(
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        GlassEntrance(0) { Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp, start = 2.dp, end = 2.dp, bottom = 2.dp)) {
-            Text("声卡", fontSize = GlassPalette.Compact.PageTitle.sp, color = GlassPalette.Ink,
-                fontWeight = androidx.compose.ui.text.font.FontWeight(600))
-        } }
-
-        GlassEntrance(1) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // ===== 采集源 =====
-        InfoCard {
-            InfoRow("采集源", captureName, last = true)
+        GlassEntrance(0) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, start = 2.dp, end = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "声卡",
+                    fontSize = GlassPalette.Compact.PageTitle.sp,
+                    color = GlassPalette.Ink,
+                    fontWeight = FontWeight(700),
+                )
+                Spacer(Modifier.weight(1f))
+                GlobalEnginePill(
+                    running = halActive,
+                    fault = halActive && !injectRunning,
+                    onClick = onGoBus,
+                )
+            }
         }
-        } }
 
-        SectionLabel("选择要覆盖的录音源") { }
+        // ===== 采集源硬件卡（含 48 kHz 标签与实时采集电平条） =====
+        GlassEntrance(1) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .glassMaterialCard()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VmicIconBadge("mic", active = halActive)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("采集源", fontSize = 12.sp, color = GlassPalette.Ink3, fontWeight = FontWeight(500))
+                        Text(
+                            text = captureName,
+                            fontSize = 15.sp,
+                            color = GlassPalette.Ink,
+                            fontWeight = FontWeight(600),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        text = "48 kHz",
+                        fontSize = 10.5.sp,
+                        color = if (halActive) GlassPalette.Ok else GlassPalette.Ink2,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight(700),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(if (halActive) GlassPalette.okSoft() else GlassPalette.wellBackground())
+                            .border(.8.dp, if (halActive) GlassPalette.okRim() else GlassPalette.wellBorder(), RoundedCornerShape(7.dp))
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+                LevelBar(level = if (halActive) inputLevel else 0f, accent = false, segments = 20)
+            }
+        }
+
+        // ===== 注入目标标签组 =====
+        SectionLabel("选择要覆盖的录音源") {
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "已选 ${injectTargets.size} / ${VirtualMicEngine.Target.entries.size} 类",
+                fontSize = 11.sp,
+                color = if (injectTargets.isNotEmpty()) GlassPalette.Primary else GlassPalette.Ink3,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight(600),
+                modifier = Modifier
+                    .clip(GlassPalette.PillShape)
+                    .background(if (injectTargets.isNotEmpty()) GlassPalette.primarySoft() else GlassPalette.wellBackground())
+                    .padding(horizontal = 8.dp, vertical = 2.5.dp),
+            )
+        }
         Text(
-            "普通麦克风默认关闭，避免影响微信与录音机。",
+            text = "普通麦克风默认关闭，避免影响微信与系统录音机。",
             fontSize = 12.sp,
             color = GlassPalette.Ink2,
             modifier = Modifier.padding(horizontal = 6.dp),
         )
 
-        // ===== 注入目标标签组（真实点击切换） =====
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .glassMaterialCard()
-                // 网页 `.tg` 是 h16/v14；对称14会使左右比同页 InfoCard
-                // 少2dp，标签云与其它声卡卡片边缘对不齐。
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            // This card deliberately has the same 16dp start/end inset as every InfoCard.
-            // Six targets are a stable 3×2 grid: equal-width capsules prevent a lone short
-            // label from changing the card rhythm on narrow screens.
-            VirtualMicEngine.Target.entries.toList().chunked(2).forEach { row ->
+            val rows = VirtualMicEngine.Target.entries.toList().chunked(2)
+            rows.forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { t -> TargetChip(t, injectTargets, vm, Modifier.weight(1f)) }
                 }
-                if (row !== VirtualMicEngine.Target.entries.toList().chunked(2).last()) Spacer(Modifier.height(8.dp))
             }
         }
 
         // ===== 注入主开关 =====
-        GlassEntrance(2) { Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .glassMaterialCard()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("启用注入通道", fontSize = 15.sp, color = GlassPalette.Ink,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight(600))
-                Text(
-                    when {
-                        injectRunning -> "系统音频策略已注册"
-                        injectOpening -> "正在建立注入通道…"
-                        else -> "未启用"
-                    },
-                    fontSize = 12.sp,
-                    color = if (injectRunning) GlassPalette.Ok else GlassPalette.Ink3,
-                )
-            }
-            if (injectOpening) {
-                // 建立中：开关暂不可点（保持布局稳定，下轮回调会切真实态）
-                GlassSwitch(on = false, enabled = false, onChange = { })
-            } else {
-                GlassSwitch(injectRunning) { on ->
-                    scope.launch(Dispatchers.Main) { vm.setInjectRunning(on) }
-                }
-            }
-        } }
-
-        // ===== 状态信息行 =====
-        GlassEntrance(3) { InfoCard {
-            InfoRow("root 权限", rootType)
-            InfoRow("变声引擎", if (halActive) "运行中" else "未运行",
-                ok = halActive)
-            snapshot?.policy?.takeIf { it.registered }?.let { policy ->
-                InfoRow("AudioPolicy", "已注册", ok = true)
-                policy.detail.takeIf { it.isNotBlank() }?.let { detail ->
-                    Text(detail.replace("系统日志", "详情"), fontSize = 12.sp, color = GlassPalette.glassInkSecondary(),
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp))
-                }
-            }
-            InfoRow("可用采集源", snapshot?.captureSources?.size?.let { "$it 路" } ?: "正在读取…")
-            InfoRow("系统注入端点", snapshot?.injectTargets?.size?.let { "$it 路" } ?: "正在读取…")
-              InfoRow("已选择覆盖源", "${injectTargets.size} 类", last = true)
-        } }
-
-        // ===== 连通性自检（真实 selfTestInject） =====
-        GlassEntrance(4) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SectionLabel("连通性自检") { }
-        var selfTestTxt by remember { mutableStateOf<String?>(null) }
-        var selfTestStage by remember { mutableStateOf(0) }
-        var selfTesting by remember { mutableStateOf(false) }
-        val selfPassed = selfTestTxt?.contains("通过") == true ||
-            selfTestTxt?.contains("PASS", ignoreCase = true) == true
-        val selfFailed = selfTestTxt != null && !selfTesting && !selfPassed
-        val reduceMotion = LocalGlassReduceMotion.current
-        val diagClay = GlassPalette.skin == "clay"
-        val diagBorder by animateColorAsState(
-            targetValue = when {
-                // clay `.pn` 没有常态 border；仅当真实自检得到明确结果时才
-                // 给一圈状态色，避免暖棕卡刚去掉通用轮廓又被诊断卡补回来。
-                selfPassed -> GlassPalette.Ok.copy(alpha = if (diagClay) .72f else .55f)
-                selfFailed -> GlassPalette.Danger.copy(alpha = if (diagClay) .76f else .60f)
-                diagClay -> Color.Transparent
-                else -> GlassPalette.cardBorder
-            },
-            animationSpec = if (reduceMotion) snap() else tween(280),
-            label = "self-test-border",
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .glassMaterialCard()
-                .then(
-                    if (selfPassed || selfFailed) Modifier.border(1.dp, diagBorder, RoundedCornerShape(GlassPalette.RBig.dp)) else Modifier,
-                )
-                // 网页 `#chkc` 将步骤和消息各自负责 padding：steps=6/16/14，
-                // msg=0/16/16。统一 16dp 会抹掉步骤卡顶端更紧凑的呼吸感。
-                .padding(top = 6.dp),
-        ) {
-            // 原型 .steps：三步状态机；最终 PASS/FAIL 仍以真实 selfTestInject 结果为准。
-            listOf("写入 1 秒测试音", "从麦克风通路录回", "比对波形").forEachIndexed { i, label ->
-                val done = selfTestStage > i
-                val runningStage = selfTesting && selfTestStage == i
-                // 原型 `.s` 对文字和圆环都以 .3s 响应状态；真实自检只有
-                // 已启动/已返回两个可靠边界，仍可让这两个边界平顺落位。
-                val stepTextColor by animateColorAsState(
-                    targetValue = if (done || runningStage) GlassPalette.Ink else GlassPalette.Ink3,
-                    animationSpec = if (reduceMotion) snap() else tween(300),
-                    label = "self-test-step-text-$i",
-                )
-                val stepFillColor by animateColorAsState(
-                    targetValue = if (done) GlassPalette.Ok else Color.Transparent,
-                    animationSpec = if (reduceMotion) snap() else tween(300),
-                    label = "self-test-step-fill-$i",
-                )
-                val stepBorderColor by animateColorAsState(
-                    targetValue = when {
-                        done -> GlassPalette.Ok
-                        runningStage -> GlassPalette.Primary
-                        else -> GlassPalette.LineStrong
-                    },
-                    animationSpec = if (reduceMotion) snap() else tween(300),
-                    label = "self-test-step-border-$i",
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-                ) {
-                    Box(
-                        Modifier.width(22.dp).height(22.dp)
-                            .clip(androidx.compose.foundation.shape.CircleShape)
-                            .background(stepFillColor)
-                            .border(1.5.dp, stepBorderColor, androidx.compose.foundation.shape.CircleShape)
-                    ) {
-                        if (runningStage) SelfTestSpinner(Modifier.align(Alignment.Center))
-                        if (done) Text("✓", color = Color.White, fontSize = 14.sp,
-                            modifier = Modifier.align(Alignment.Center))
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Text(label, fontSize = 15.sp, color = stepTextColor)
-                }
-            }
-            val messageColor by animateColorAsState(
-                targetValue = when {
-                    selfPassed -> GlassPalette.Ok
-                    selfFailed -> GlassPalette.Danger
-                    else -> GlassPalette.Ink2
-                },
-                animationSpec = if (reduceMotion) snap() else tween(300),
-                label = "self-test-message-color",
-            )
-            Text(
-                selfTestTxt ?: "听到「嘀」即说明整条链路是通的。",
-                fontSize = 13.sp,
-                color = messageColor,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-            )
-        }
-        // 网页中自检步骤卡与开始按钮是两个层级；按钮留在卡外，反馈更明确。
-        val selfTestInteraction = remember { MutableInteractionSource() }
-        val selfTestPressed by selfTestInteraction.collectIsPressedAsState()
-        val selfTestClay = GlassPalette.skin == "clay"
-        val selfTestScale by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = if (selfTestPressed && !selfTestClay) .97f else 1f,
-            animationSpec = if (reduceMotion) snap() else tween(
-                250, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.5f, .5f, 1f)),
-            label = "self-test-button-press",
-        )
-        // 原型独立 `.btn` 是 s1 实底；30% Surface 在 frost 下会融进步骤卡，
-        // 让“开始自检”看似一段说明文字而不是下一步动作。disabled 的视觉
-        // 仍交给真实 selfTesting 状态降低对比，不能借此伪造不可用逻辑。
-        val selfTestButtonBackground by animateColorAsState(
-            targetValue = when {
-                selfTesting -> GlassPalette.Surface.copy(alpha = .55f)
-                selfTestClay && selfTestPressed -> GlassPalette.SurfaceAlt
-                else -> GlassPalette.Surface
-            },
-            animationSpec = if (reduceMotion) snap() else tween(300),
-            label = "self-test-button-background",
-        )
-        val selfTestButtonTextColor by animateColorAsState(
-            targetValue = if (selfTesting) GlassPalette.Ink3 else GlassPalette.Ink,
-            animationSpec = if (reduceMotion) snap() else tween(300),
-            label = "self-test-button-text",
-        )
-        val selfTestClayElevation by androidx.compose.animation.core.animateDpAsState(
-            targetValue = if (selfTestClay && selfTestPressed) 0.dp else 6.dp,
-            animationSpec = if (reduceMotion) snap() else tween(180),
-            label = "self-test-clay-press",
-        )
-        Row(
+        GlassEntrance(2) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(GlassPalette.Compact.SecondaryButtonHeight.dp)
-                    .then(
-                        if (selfTestClay) Modifier.shadow(
-                            selfTestClayElevation,
-                            GlassPalette.PillShape,
-                            ambientColor = GlassPalette.ClayShadow.copy(alpha = .44f),
-                            spotColor = GlassPalette.ClayShadow,
-                        ) else Modifier,
-                    )
-                    .graphicsLayer { scaleX = selfTestScale; scaleY = selfTestScale }
-                    .clip(GlassPalette.PillShape)
-                    .background(selfTestButtonBackground)
-                    .border(1.dp, GlassPalette.LineStrong, GlassPalette.PillShape)
-                    .clickable(interactionSource = selfTestInteraction, indication = null, enabled = !selfTesting) {
-                        scope.launch(Dispatchers.Main) {
-                            if (!injectRunning) {
-                                selfTestStage = 0
-                                selfTestTxt = "请先启用注入通道。"
-                                return@launch
-                            }
-                            selfTesting = true
-                            // 不伪造网页演示版的逐帧 setTimeout 进度。底层自检是
-                            // 单次独立 root 进程，真实可观察的边界只有“已启动”和
-                            // “已返回”；完成后再把三项标记为真实完成。
-                            selfTestStage = 0
-                            selfTestTxt = "正在执行真实连通性自检…"
-                            selfTestTxt = vm.selfTestInject()
-                            selfTestStage = if (selfTestTxt?.contains("通过") == true ||
-                                selfTestTxt?.contains("PASS", ignoreCase = true) == true) 3 else 0
-                            selfTesting = false
-                        }
-                    },
-                horizontalArrangement = Arrangement.Center,
+                    .glassMaterialCard()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(if (selfTesting) "自检中…" else if (selfTestTxt == null) "开始自检" else "重新自检",
-                    fontSize = 15.sp, color = selfTestButtonTextColor,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight(600))
+                VmicIconBadge("route", active = injectRunning)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "启用注入通道",
+                        fontSize = 15.5.sp,
+                        color = GlassPalette.Ink,
+                        fontWeight = FontWeight(700),
+                    )
+                    Text(
+                        text = when {
+                            injectRunning -> "系统音频策略已注册"
+                            injectOpening -> "正在建立注入通道…"
+                            else -> "未启用 · 开启后可注入虚拟麦克风"
+                        },
+                        fontSize = 12.sp,
+                        color = if (injectRunning) GlassPalette.Ok else GlassPalette.Ink3,
+                    )
+                }
+                if (injectOpening) {
+                    GlassSwitch(on = false, enabled = false, onChange = { })
+                } else {
+                    GlassSwitch(injectRunning) { on ->
+                        scope.launch(Dispatchers.Main) { vm.setInjectRunning(on) }
+                    }
+                }
             }
-        } }
+        }
+
+        // ===== 状态信息行 =====
+        GlassEntrance(3) {
+            InfoCard {
+                val rootOk = rootType.isNotBlank() && !rootType.equals("none", ignoreCase = true) && rootType != "无"
+                InfoRow("Root 权限", rootType, ok = rootOk)
+                InfoRow("变声引擎", if (halActive) "运行中" else "未运行", ok = halActive)
+                snapshot?.policy?.takeIf { it.registered }?.let { policy ->
+                    InfoRow("AudioPolicy", "已注册", ok = true)
+                    policy.detail.takeIf { it.isNotBlank() }?.let { detail ->
+                        Text(
+                            text = detail.replace("系统日志", "详情"),
+                            fontSize = 12.sp,
+                            color = GlassPalette.glassInkSecondary(),
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                    }
+                }
+                InfoRow("可用采集源", snapshot?.captureSources?.size?.let { "$it 路" } ?: "正在读取…")
+                InfoRow("系统注入端点", snapshot?.injectTargets?.size?.let { "$it 路" } ?: "正在读取…")
+                InfoRow("已选择覆盖源", "${injectTargets.size} 类", last = true)
+            }
+        }
+
+        // ===== 连通性自检（真实 selfTestInject） =====
+        GlassEntrance(4) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                var selfTestTxt by remember { mutableStateOf<String?>(null) }
+                var selfTestStage by remember { mutableStateOf(0) }
+                var selfTesting by remember { mutableStateOf(false) }
+                val selfPassed = selfTestTxt?.contains("通过") == true ||
+                    selfTestTxt?.contains("PASS", ignoreCase = true) == true
+                val selfFailed = selfTestTxt != null && !selfTesting && !selfPassed
+                val reduceMotion = LocalGlassReduceMotion.current
+                val diagClay = GlassPalette.skin == "clay"
+
+                SectionLabel("连通性自检") {
+                    if (selfPassed || selfFailed) {
+                        Spacer(Modifier.weight(1f))
+                        val badgeColor = if (selfPassed) GlassPalette.Ok else GlassPalette.Danger
+                        Text(
+                            text = if (selfPassed) "PASS · 通过" else "FAIL · 异常",
+                            fontSize = 10.5.sp,
+                            color = badgeColor,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight(700),
+                            modifier = Modifier
+                                .clip(GlassPalette.PillShape)
+                                .background(badgeColor.copy(alpha = .14f))
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+
+                val diagBorder by animateColorAsState(
+                    targetValue = when {
+                        selfPassed -> GlassPalette.Ok.copy(alpha = if (diagClay) .72f else .55f)
+                        selfFailed -> GlassPalette.Danger.copy(alpha = if (diagClay) .76f else .60f)
+                        diagClay -> Color.Transparent
+                        else -> GlassPalette.cardBorder
+                    },
+                    animationSpec = if (reduceMotion) snap() else tween(260),
+                    label = "self-test-border",
+                )
+                val cardShape = RoundedCornerShape(GlassPalette.cardRadius().dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .glassMaterialCard()
+                        .then(
+                            if (selfPassed || selfFailed) Modifier.border(1.2.dp, diagBorder, cardShape) else Modifier,
+                        )
+                        .padding(top = 10.dp, bottom = 14.dp),
+                ) {
+                    val steps = listOf("写入 1 秒测试音", "从麦克风通路录回", "比对波形特征")
+                    steps.forEachIndexed { i, label ->
+                        val done = selfTestStage > i
+                        val runningStage = selfTesting && selfTestStage == i
+                        val stepTextColor by animateColorAsState(
+                            targetValue = if (done || runningStage) GlassPalette.Ink else GlassPalette.Ink2,
+                            animationSpec = if (reduceMotion) snap() else tween(260),
+                            label = "self-test-step-text-$i",
+                        )
+                        val stepFillColor by animateColorAsState(
+                            targetValue = if (done) GlassPalette.Ok else GlassPalette.wellBackground(),
+                            animationSpec = if (reduceMotion) snap() else tween(260),
+                            label = "self-test-step-fill-$i",
+                        )
+                        val stepBorderColor by animateColorAsState(
+                            targetValue = when {
+                                done -> GlassPalette.Ok
+                                runningStage -> GlassPalette.Primary
+                                else -> GlassPalette.wellBorder()
+                            },
+                            animationSpec = if (reduceMotion) snap() else tween(260),
+                            label = "self-test-step-border-$i",
+                        )
+                        Column(Modifier.padding(horizontal = 16.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(vertical = 6.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(stepFillColor)
+                                        .border(1.3.dp, stepBorderColor, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    when {
+                                        runningStage -> SelfTestSpinner()
+                                        done -> Canvas(Modifier.size(11.dp)) {
+                                            val p = Path().apply {
+                                                moveTo(size.width * .16f, size.height * .52f)
+                                                lineTo(size.width * .42f, size.height * .76f)
+                                                lineTo(size.width * .84f, size.height * .26f)
+                                            }
+                                            drawPath(p, Color.White, style = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                                        }
+                                        else -> Text(
+                                            text = "${i + 1}",
+                                            fontSize = 11.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight(700),
+                                            color = GlassPalette.Ink3,
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    text = label,
+                                    fontSize = 14.5.sp,
+                                    color = stepTextColor,
+                                    fontWeight = FontWeight(if (done || runningStage) 600 else 500),
+                                )
+                            }
+                            if (i < steps.lastIndex) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(start = 11.5.dp)
+                                        .width(1.dp)
+                                        .height(8.dp)
+                                        .background(if (done) GlassPalette.Ok.copy(alpha = .55f) else GlassPalette.Line),
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    val messageColor by animateColorAsState(
+                        targetValue = when {
+                            selfPassed -> GlassPalette.Ok
+                            selfFailed -> GlassPalette.Danger
+                            else -> GlassPalette.Ink2
+                        },
+                        animationSpec = if (reduceMotion) snap() else tween(260),
+                        label = "self-test-message-color",
+                    )
+                    Text(
+                        text = selfTestTxt ?: "听到「嘀」即说明整条注入与回环通路畅通。",
+                        fontSize = 12.5.sp,
+                        color = messageColor,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .glassWell()
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                    )
+                }
+
+                // 自检操作按钮
+                val selfTestInteraction = remember { MutableInteractionSource() }
+                val selfTestPressed by selfTestInteraction.collectIsPressedAsState()
+                val selfTestClay = GlassPalette.skin == "clay"
+                val selfTestBtnShape = if (GlassPalette.skin == "eng") RoundedCornerShape(12.dp) else GlassPalette.PillShape
+                val selfTestScale by animateFloatAsState(
+                    targetValue = if (selfTestPressed && !selfTestClay) .97f else 1f,
+                    animationSpec = if (reduceMotion) snap() else tween(
+                        200, easing = CubicBezierEasing(.3f, 1.5f, .5f, 1f),
+                    ),
+                    label = "self-test-button-press",
+                )
+                val selfTestButtonBackground by animateColorAsState(
+                    targetValue = when {
+                        selfTesting -> GlassPalette.Surface.copy(alpha = .55f)
+                        selfTestClay && selfTestPressed -> GlassPalette.SurfaceAlt
+                        GlassPalette.skin == "frost" -> GlassPalette.frostControlSurface()
+                        else -> GlassPalette.Surface
+                    },
+                    animationSpec = if (reduceMotion) snap() else tween(260),
+                    label = "self-test-button-background",
+                )
+                val selfTestButtonTextColor by animateColorAsState(
+                    targetValue = if (selfTesting) GlassPalette.Ink3 else GlassPalette.Ink,
+                    animationSpec = if (reduceMotion) snap() else tween(260),
+                    label = "self-test-button-text",
+                )
+                val selfTestClayElevation by animateDpAsState(
+                    targetValue = if (selfTestClay && selfTestPressed) 0.dp else 6.dp,
+                    animationSpec = if (reduceMotion) snap() else tween(180),
+                    label = "self-test-clay-press",
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .then(
+                            if (selfTestClay) Modifier.shadow(
+                                selfTestClayElevation,
+                                selfTestBtnShape,
+                                ambientColor = GlassPalette.ClayShadow.copy(alpha = .44f),
+                                spotColor = GlassPalette.ClayShadow,
+                            ) else Modifier,
+                        )
+                        .graphicsLayer { scaleX = selfTestScale; scaleY = selfTestScale }
+                        .clip(selfTestBtnShape)
+                        .background(selfTestButtonBackground)
+                        .border(1.dp, if (selfTesting) GlassPalette.Line else GlassPalette.primaryRim(), selfTestBtnShape)
+                        .clickable(interactionSource = selfTestInteraction, indication = null, enabled = !selfTesting) {
+                            scope.launch(Dispatchers.Main) {
+                                if (!injectRunning) {
+                                    selfTestStage = 0
+                                    selfTestTxt = "请先启用注入通道。"
+                                    return@launch
+                                }
+                                selfTesting = true
+                                selfTestStage = 0
+                                selfTestTxt = "正在执行真实连通性自检…"
+                                selfTestTxt = vm.selfTestInject()
+                                selfTestStage = if (selfTestTxt?.contains("通过") == true ||
+                                    selfTestTxt?.contains("PASS", ignoreCase = true) == true
+                                ) 3 else 0
+                                selfTesting = false
+                            }
+                        },
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (selfTesting) "自检中…" else if (selfTestTxt == null) "开始自检" else "重新自检",
+                        fontSize = 15.sp,
+                        color = selfTestButtonTextColor,
+                        fontWeight = FontWeight(600),
+                    )
+                }
+            }
+        }
     }
 }
 
-/** 原型 `.s.r i` 的旋转描边：仅在真实自检已开始但还未返回时显示。 */
+@Composable
+private fun VmicIconBadge(kind: String, active: Boolean) {
+    val shape = RoundedCornerShape(if (GlassPalette.skin == "eng") 8.dp else 10.dp)
+    val bg = if (active) GlassPalette.okSoft() else GlassPalette.wellBackground()
+    val rim = if (active) GlassPalette.okRim() else GlassPalette.wellBorder()
+    val tint = if (active) GlassPalette.Ok else GlassPalette.Ink2
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(shape)
+            .background(bg)
+            .border(.8.dp, rim, shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(18.dp)) {
+            val w = size.width
+            val h = size.height
+            val sw = 1.65.dp.toPx()
+            val stroke = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            if (kind == "mic") {
+                drawRoundRect(
+                    tint,
+                    topLeft = Offset(w * .34f, h * .10f),
+                    size = Size(w * .32f, h * .46f),
+                    cornerRadius = CornerRadius(w * .16f),
+                    style = stroke,
+                )
+                drawArc(
+                    tint, 0f, 180f, false,
+                    topLeft = Offset(w * .20f, h * .34f),
+                    size = Size(w * .60f, h * .40f),
+                    style = stroke,
+                )
+                drawLine(tint, Offset(w * .50f, h * .74f), Offset(w * .50f, h * .92f), sw, cap = StrokeCap.Round)
+                drawLine(tint, Offset(w * .32f, h * .92f), Offset(w * .68f, h * .92f), sw, cap = StrokeCap.Round)
+            } else {
+                val p = Path().apply {
+                    moveTo(w * .12f, h * .38f)
+                    lineTo(w * .34f, h * .38f)
+                    lineTo(w * .58f, h * .18f)
+                    lineTo(w * .58f, h * .82f)
+                    lineTo(w * .34f, h * .62f)
+                    lineTo(w * .12f, h * .62f)
+                    close()
+                }
+                drawPath(p, tint, style = stroke)
+                drawArc(tint, -52f, 104f, false, Offset(w * .54f, h * .28f), Size(w * .30f, h * .44f), style = stroke)
+            }
+        }
+    }
+}
+
 @Composable
 private fun SelfTestSpinner(modifier: Modifier = Modifier) {
     val motionOff = LocalGlassReduceMotion.current
     if (motionOff) {
-        androidx.compose.foundation.Canvas(modifier.width(18.dp).height(18.dp)) {
+        Canvas(modifier.size(16.dp)) {
             drawArc(
                 color = GlassPalette.Primary,
                 startAngle = -80f,
                 sweepAngle = 285f,
                 useCenter = false,
-                style = Stroke(1.8.dp.toPx()),
+                style = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round),
             )
         }
         return
@@ -373,21 +561,16 @@ private fun SelfTestSpinner(modifier: Modifier = Modifier) {
     val angle by t.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            tween(800, easing = LinearEasing),
-            RepeatMode.Restart,
-        ),
+        animationSpec = infiniteRepeatable(tween(800, easing = LinearEasing), RepeatMode.Restart),
         label = "self-test-angle",
     )
-    androidx.compose.foundation.Canvas(
-        modifier.width(18.dp).height(18.dp).graphicsLayer { rotationZ = angle },
-    ) {
+    Canvas(modifier.size(16.dp).graphicsLayer { rotationZ = angle }) {
         drawArc(
             color = GlassPalette.Primary,
             startAngle = -80f,
             sweepAngle = 285f,
             useCenter = false,
-            style = Stroke(1.8.dp.toPx()),
+            style = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round),
         )
     }
 }
@@ -404,20 +587,7 @@ private fun TargetChip(
     val pressed by interaction.collectIsPressedAsState()
     val reduceMotion = LocalGlassReduceMotion.current
     val clay = GlassPalette.skin == "clay"
-    // 原型 `.tg button::before` 的短标记并不是突然出现：宽度和右边距都在
-    // 300ms 内从 0 推到 8px，tag 的文字会被平顺推开。
-    val markerWidth by animateDpAsState(
-        targetValue = if (on) 8.dp else 0.dp,
-        animationSpec = if (reduceMotion) snap() else tween(300,
-            easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.4f, .5f, 1f)),
-        label = "target-marker-width-${t.name}",
-    )
-    val markerGap by animateDpAsState(
-        targetValue = if (on) 8.dp else 0.dp,
-        animationSpec = if (reduceMotion) snap() else tween(300,
-            easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.4f, .5f, 1f)),
-        label = "target-marker-gap-${t.name}",
-    )
+    val chipShape = if (GlassPalette.skin == "eng") RoundedCornerShape(10.dp) else GlassPalette.PillShape
     val shortLabel = when (t) {
         VirtualMicEngine.Target.MIC -> "普通麦克风"
         VirtualMicEngine.Target.VOICE_RECOGNITION -> "语音识别"
@@ -427,43 +597,37 @@ private fun TargetChip(
         VirtualMicEngine.Target.VOICE_PERFORMANCE -> "演出录音"
     }
     val chipBorder by animateColorAsState(
-        targetValue = if (on) GlassPalette.selectedGlassRim() else GlassPalette.LineStrong,
-        animationSpec = if (reduceMotion) snap() else tween(300),
+        targetValue = if (on) GlassPalette.selectedGlassRim() else GlassPalette.wellBorder(),
+        animationSpec = if (reduceMotion) snap() else tween(240),
         label = "target-chip-border-${t.name}",
     )
     val chipBackground by animateColorAsState(
         targetValue = when {
-            clay && on -> GlassPalette.SurfaceAlt
-            clay -> GlassPalette.Surface
             on -> GlassPalette.selectedGlassFill()
-            else -> Color.Transparent
+            clay -> GlassPalette.Surface
+            else -> GlassPalette.wellBackground()
         },
-        animationSpec = if (reduceMotion) snap() else tween(300),
+        animationSpec = if (reduceMotion) snap() else tween(240),
         label = "target-chip-background-${t.name}",
     )
     val chipTextColor by animateColorAsState(
-        targetValue = if (on) GlassPalette.selectedGlassText() else GlassPalette.Ink3,
-        animationSpec = if (reduceMotion) snap() else tween(300),
+        targetValue = if (on) GlassPalette.selectedGlassText() else GlassPalette.Ink2,
+        animationSpec = if (reduceMotion) snap() else tween(240),
         label = "target-chip-text-${t.name}",
     )
-    // 原型 `.tg button` 是 9px 上下视觉 padding，不是 48px 高的肥大
-    // pill。Android 的可访问性热区放在外层保持 48dp，里面的可见“胶囊”
-    // 单独使用网页规格，避免整组标签显得像一排系统按钮。
-    val visualScale by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (pressed && !clay) .95f else 1f,
-        animationSpec = if (reduceMotion) snap() else tween(
-            220, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.4f, .5f, 1f)),
+    val visualScale by animateFloatAsState(
+        targetValue = if (pressed && !clay) .96f else 1f,
+        animationSpec = if (reduceMotion) snap() else tween(180, easing = CubicBezierEasing(.3f, 1.4f, .5f, 1f)),
         label = "target-chip-visual-press-${t.name}",
     )
-    val clayElevation by androidx.compose.animation.core.animateDpAsState(
+    val clayElevation by animateDpAsState(
         targetValue = if (clay && (on || pressed)) 0.dp else 3.dp,
-        animationSpec = if (reduceMotion) snap() else tween(220),
+        animationSpec = if (reduceMotion) snap() else tween(200),
         label = "target-chip-clay-press-${t.name}",
     )
     Row(
         modifier = modifier
-            // 热区不小于 Android 48dp，视觉实体不随之被撑大.
-            .defaultMinSize(minHeight = 48.dp)
+            .defaultMinSize(minHeight = 46.dp)
             .semantics { role = Role.Checkbox; this.selected = on }
             .clickable(interactionSource = interaction, indication = null) {
                 val next = current.toMutableSet()
@@ -475,46 +639,66 @@ private fun TargetChip(
     ) {
         Row(
             modifier = Modifier
+                .fillMaxWidth()
                 .graphicsLayer { scaleX = visualScale; scaleY = visualScale }
                 .then(
                     if (clay) Modifier.shadow(
                         clayElevation,
-                        GlassPalette.PillShape,
+                        chipShape,
                         ambientColor = GlassPalette.ClayShadow.copy(alpha = .34f),
                         spotColor = GlassPalette.ClayShadow.copy(alpha = .50f),
                     ) else Modifier,
                 )
-                .clip(GlassPalette.PillShape)
-                // 原型 .tg button.on：主题色只轻铺底，同时保留轮廓与左侧短标记。
-                .then(if (on && GlassPalette.skin == "frost") Modifier.glassSelected(GlassPalette.PillShape) else Modifier)
-                .border(1.dp, chipBorder, GlassPalette.PillShape)
+                .clip(chipShape)
                 .background(chipBackground)
-                .padding(horizontal = 14.dp, vertical = 9.dp),
+                .border(if (on) 1.3.dp else .9.dp, chipBorder, chipShape)
+                .padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            // 非纯色选中态圆标：选中 = 珊瑚实心圆+白色✓；未选 = 浅空心环
             Box(
-                Modifier.width(markerWidth).height(8.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(GlassPalette.Primary),
+                modifier = Modifier
+                    .size(17.dp)
+                    .clip(CircleShape)
+                    .background(if (on) GlassPalette.Primary else Color.Transparent)
+                    .border(
+                        width = 1.2.dp,
+                        color = if (on) GlassPalette.Primary else GlassPalette.Ink3.copy(alpha = .45f),
+                        shape = CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (on) {
+                    Canvas(Modifier.size(9.dp)) {
+                        val p = Path().apply {
+                            moveTo(size.width * .16f, size.height * .52f)
+                            lineTo(size.width * .42f, size.height * .76f)
+                            lineTo(size.width * .84f, size.height * .26f)
+                        }
+                        drawPath(p, Color.White, style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    }
+                }
+            }
+            Text(
+                text = shortLabel,
+                fontSize = 13.5.sp,
+                color = chipTextColor,
+                fontWeight = FontWeight(if (on) 600 else 500),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.width(markerGap))
-            // 网页 `.tg button` 是14px；触控热区已与视觉 pill 分离后，文字
-            // 不必再为了压高度降到13sp，恢复原型的可读性与标签重量。
-            Text(shortLabel, fontSize = 14.sp, color = chipTextColor)
         }
     }
 }
 
 @Composable
-private fun SectionLabel(label: String, trailing: @Composable () -> Unit = {}) {
+private fun SectionLabel(label: String, trailing: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {}) {
     Row(
-        // Compose 的 PaddingValues 明确禁止负值；网页的 margin-bottom:-2px
-        // 不能直接搬过来，否则进入声卡页会抛 IllegalArgumentException。
-        // 保持上方 8dp 的标签节奏，底部交给外层 12dp section gap 收敛。
-        modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, fontSize = 13.sp, color = GlassPalette.Ink2)
+        Text(label, fontSize = 13.sp, color = GlassPalette.Ink2, fontWeight = FontWeight(600))
         Spacer(Modifier.width(8.dp))
         trailing()
     }
@@ -526,8 +710,6 @@ private fun InfoCard(content: @Composable androidx.compose.foundation.layout.Col
         modifier = Modifier
             .fillMaxWidth()
             .glassMaterialCard()
-            // 原型 `.pn > .kv` 没有额外纵向容器 padding；每个 kv 自己承担
-            // 14px 高度。保留这里的 8dp 会令首尾行变成 22dp，卡片比网页松。
             .padding(horizontal = 16.dp),
         content = content,
     )
@@ -541,26 +723,32 @@ private fun InfoRow(label: String, value: String, ok: Boolean? = null, last: Boo
             ok == false -> GlassPalette.Ink3
             else -> GlassPalette.Ink2
         },
-        animationSpec = if (LocalGlassReduceMotion.current) androidx.compose.animation.core.snap()
-        else tween(300),
+        animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(260),
         label = "info-row-color-$label",
     )
     Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                // 声卡状态卡直接映射网页 `.kv`：14×16 节奏、15px 标签、
-                // 13px mono 值。此前 8dp/13sp 让 AudioPolicy 等状态挤成
-                // 调试列表，而不是原型的信息卡。
-                .padding(vertical = 14.dp),
+                .padding(vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(label, fontSize = 15.sp, color = GlassPalette.Ink)
+            Text(label, fontSize = 14.5.sp, color = GlassPalette.Ink, fontWeight = FontWeight(500))
             Spacer(Modifier.weight(1f))
+            if (ok != null) {
+                Box(
+                    Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(if (ok) GlassPalette.Ok else GlassPalette.Ink3.copy(alpha = .5f)),
+                )
+                Spacer(Modifier.width(7.dp))
+            }
             Text(
-                value,
+                text = value,
                 fontSize = 13.sp,
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight(if (ok == true) 600 else 500),
                 color = valueColor,
             )
         }
