@@ -107,6 +107,8 @@ chaquopy {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+
     // onnxruntime-android-qnn 1.22.0（含 QNNExecutionProvider）
     // 原生库直接放在 jniLibs（libonnxruntime.so / libonnxruntime4j_jni.so），
     // 这里只引 Java 绑定，避免与 aar 内同名 .so 冲突。

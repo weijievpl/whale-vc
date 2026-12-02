@@ -61,6 +61,8 @@ object ModelIntegrity {
  */
 object RoleManager {
     private const val TAG = "RoleManager"
+    private const val MAX_MANIFEST_BYTES = 256 * 1024
+    private const val MAX_MANIFEST_FILES = 4096
     const val PREF_ROLE = "current_role_id"
 
     /** 用户手动选择的 SoC(识别失败时弹窗选择后写入)。优先于自动探测。 */
@@ -155,6 +157,7 @@ object RoleManager {
     }
 
     fun rolesDir(filesDir: File): File = File(filesDir, "roles").apply { mkdirs() }
+
 
     fun scanRoles(filesDir: File): List<RoleInfo> {
         val out = LinkedHashMap<String, RoleInfo>()
@@ -361,11 +364,34 @@ object RoleManager {
             extractShared(zip, filesDir, manifest)
             "shared"
         } else {
-            val modelId = manifest.getString("model_id")
-            val dest = File(rolesDir(filesDir), modelId)
-            if (dest.exists()) dest.deleteRecursively()
-            dest.mkdirs()
-            extractVerified(zip, dest, manifest)
+            val modelId = ArchivePathSafety.validateModelId(manifest.getString("model_id"))
+            val root = rolesDir(filesDir).canonicalFile
+            val dest = ArchivePathSafety.resolveContained(root, modelId)
+            // Extract and verify in a fresh staging directory first. A malformed or
+            // corrupt update must never delete the currently installed working role.
+            val staging = File(root, ".import-${System.currentTimeMillis()}-${Thread.currentThread().id}")
+            require(!staging.exists()) { "导入暂存目录冲突，请重试" }
+            require(staging.mkdirs()) { "无法创建音色导入暂存目录" }
+            try {
+                extractVerified(zip, staging, manifest)
+                val installedManifest = JSONObject(File(staging, "manifest.json").readText())
+                require(ArchivePathSafety.validateModelId(installedManifest.getString("model_id")) == modelId) {
+                    "音色包内 manifest 与导入目录不一致"
+                }
+                if (dest.exists()) {
+                    val backup = File(root, ".backup-${modelId}-${System.currentTimeMillis()}")
+                    require(dest.renameTo(backup)) { "无法暂存旧音色目录" }
+                    if (!staging.renameTo(dest)) {
+                        backup.renameTo(dest)
+                        error("无法切换新音色目录")
+                    }
+                    backup.deleteRecursively()
+                } else {
+                    require(staging.renameTo(dest)) { "无法安装音色目录" }
+                }
+            } finally {
+                if (staging.exists()) staging.deleteRecursively()
+            }
             modelId
         }
     }
@@ -374,13 +400,28 @@ object RoleManager {
         ZipInputStream(zip.inputStream().buffered()).use { zis ->
             var e = zis.nextEntry
             while (e != null) {
-                if (e.name == "manifest.json" || e.name.endsWith("/manifest.json")) {
-                    return JSONObject(zis.readBytes().toString(Charsets.UTF_8))
+                if (e.name == "manifest.json") {
+                    val bytes = zis.readBoundedBytes(MAX_MANIFEST_BYTES)
+                    return JSONObject(bytes.toString(Charsets.UTF_8))
                 }
                 e = zis.nextEntry
             }
         }
-        throw RuntimeException("zip 里没有 manifest.json")
+        throw RuntimeException("zip 根目录没有 manifest.json")
+    }
+
+    private fun java.io.InputStream.readBoundedBytes(maxBytes: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream(minOf(maxBytes, 8 * 1024))
+        val buf = ByteArray(8 * 1024)
+        var total = 0
+        while (true) {
+            val n = read(buf)
+            if (n < 0) break
+            total += n
+            require(total <= maxBytes) { "manifest.json 超过 ${maxBytes / 1024} KiB 限制" }
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
     }
 
     private fun checkArch(m: JSONObject) {
@@ -392,15 +433,21 @@ object RoleManager {
 
     private fun extractShared(zip: File, filesDir: File, manifest: JSONObject) {
         val expected = readExpected(manifest)
+        // shared.zip 写入的是 App 私有根目录，不能让一个伪造清单覆盖偏好设置、
+        // 日志或其他文件；目前共享件包只允许这些固定的模型/周边文件。
+        val allowed = REQUIRED_SHARED.toSet()
+        require(expected.isNotEmpty() && expected.keys.all { it in allowed }) {
+            "共享件清单包含未授权路径"
+        }
         ZipInputStream(zip.inputStream().buffered()).use { zis ->
             var e = zis.nextEntry
             while (e != null) {
                 if (!e.isDirectory) {
                     val name = e.name
                     if (name != "manifest.json" && expected.containsKey(name)) {
-                        val out = File(filesDir, name)
+                        val out = ArchivePathSafety.resolveContained(filesDir, name)
                         out.parentFile?.mkdirs()
-                        zis.copyTo(out.outputStream())
+                        out.outputStream().use { output -> zis.copyTo(output) }
                     }
                 }
                 e = zis.nextEntry
@@ -418,11 +465,12 @@ object RoleManager {
             while (e != null) {
                 if (!e.isDirectory) {
                     val name = e.name
-                    // manifest.json 也要写进角色目录,App 靠它识别/列出角色
+                    // manifest.json 也要写进角色目录,App 靠它识别/列出角色。
+                    // 所有目标都做 canonical containment 校验，防 ZIP Slip。
                     if (name == "manifest.json" || expected.containsKey(name)) {
-                        val out = File(dest, name)
+                        val out = ArchivePathSafety.resolveContained(dest, name)
                         out.parentFile?.mkdirs()
-                        zis.copyTo(out.outputStream())
+                        out.outputStream().use { output -> zis.copyTo(output) }
                     }
                 }
                 e = zis.nextEntry
@@ -433,18 +481,26 @@ object RoleManager {
 
     private fun readExpected(manifest: JSONObject): Map<String, String> {
         val arr = manifest.getJSONArray("files")
+        require(arr.length() in 1..MAX_MANIFEST_FILES) { "manifest 文件数量无效" }
         val map = HashMap<String, String>(arr.length())
         for (i in 0 until arr.length()) {
             val f = arr.getJSONObject(i)
-            map[f.getString("name")] = f.getString("sha256")
+            val name = f.getString("name")
+            // 预先验证整份清单，确保发现坏路径时尚未写入任何目标。
+            ArchivePathSafety.validateRelativePath(name)
+            val sha = f.getString("sha256")
+            require(sha.matches(Regex("[0-9a-fA-F]{64}"))) { "文件校验值格式错误: $name" }
+            require(map.put(name, sha) == null) { "文件清单重复: $name" }
         }
         return map
     }
 
     private fun verifyFiles(root: File, expected: Map<String, String>) {
-        val missing = expected.keys.filter { !File(root, it).isFile }
+        val missing = expected.keys.filter { !ArchivePathSafety.resolveContained(root, it).isFile }
         if (missing.isNotEmpty()) throw RuntimeException("解压后缺文件: ${missing.joinToString()}")
-        val bad = expected.filter { (name, sha) -> sha256(File(root, name)) != sha }.keys
+        val bad = expected.filter { (name, sha) ->
+            sha256(ArchivePathSafety.resolveContained(root, name)) != sha
+        }.keys
         if (bad.isNotEmpty()) throw RuntimeException("SHA256 校验失败: ${bad.joinToString()}")
     }
 

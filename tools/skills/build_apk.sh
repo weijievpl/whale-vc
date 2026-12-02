@@ -18,7 +18,13 @@ scp -q -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -P 2222 \
 ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p 2222 localhost '
 chmod 644 /data/local/tmp/rvc.apk
 pm install -r -d /data/local/tmp/rvc.apk
-dumpsys package com.rvc.app | grep -E "versionName|versionCode" | head -2
+PKG=com.whalevc.app
+PKG_INFO=$(dumpsys package "$PKG" | grep -E "versionName|versionCode" || true)
+if [ -z "$PKG_INFO" ]; then
+    echo "ERROR: production package $PKG is not installed or has no version metadata" >&2
+    exit 1
+fi
+printf "%s\\n" "$PKG_INFO" | head -2
 md5sum /data/local/tmp/rvc.apk'
 echo "== 版本哈希（应与 git rev-parse --short=8 HEAD 一致）=="
 cd "$REPO" && git rev-parse --short=8 HEAD
