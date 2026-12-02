@@ -206,19 +206,55 @@ fun GlassBusScreen(
                     Text(curRole?.name ?: "未选择模型", fontSize = 16.sp,
                         color = GlassPalette.Ink,
                         fontWeight = androidx.compose.ui.text.font.FontWeight(600))
-                    Text(
-                        if (curRole == null) "去模型页选择" else "key ${formatSigned(vm.paramsKey())} · idx ${"%.2f".format(vm.paramsIdx())} · rms ${"%.2f".format(vm.paramsRms())}",
-                        fontSize = 12.sp, color = GlassPalette.Ink3,
-                    )
+                    if (curRole == null) {
+                        Text("去模型页选择", fontSize = 12.sp, color = GlassPalette.Ink3)
+                    } else {
+                        Box(Modifier.padding(top = 5.dp)) {
+                            ProParamChips(
+                                key = formatSigned(vm.paramsKey()),
+                                idx = "%.2f".format(vm.paramsIdx()),
+                                rms = "%.2f".format(vm.paramsRms()),
+                            )
+                        }
+                    }
                 }
                 Text("›", fontSize = 18.sp, color = GlassPalette.Ink3)
             }
             // 波形
-            WaveCanvas(
-                inputLevel = inLevel, outputLevel = outLevel,
-                running = running, accent = GlassPalette.Primary,
-                modifier = Modifier.fillMaxWidth().height(104.dp),
-            )
+            // 原型：波形不是一个裸画布，而是**内凹玻璃槽**；未运行时槽还在，
+            // 中间浮一颗「引擎待命」胶囊——空态不该看起来像坏了。
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(104.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(GlassPro.wellBackground())
+                    .border(1.dp, GlassPro.wellBorder(), RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                WaveCanvas(
+                    inputLevel = inLevel, outputLevel = outLevel,
+                    running = running, accent = GlassPalette.Primary,
+                    modifier = Modifier.fillMaxWidth().height(104.dp),
+                )
+                if (!running) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                if (GlassPalette.themeMode == "light") Color(0xF2FFFFFF)
+                                else Color(0x33FFFFFF)
+                            )
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                    ) {
+                        Text(
+                            "引擎待命 · 点击下方启动变声",
+                            fontSize = 12.sp,
+                            color = GlassPalette.Ink2,
+                        )
+                    }
+                }
+            }
             // 网页 `.mm` 是两列并排，而非两行。该点会直接决定 hero 的高度和
             // 视觉密度；每列内部仍只展示真实 RMS。
             val animIn by animateFloatAsState(
@@ -250,7 +286,9 @@ fun GlassBusScreen(
                 // 网页 clay `.go` 停止态是浮起 s1，而 frost/engineering 才以
                 // Ink 作为深色主按钮。沿用 Ink 会让暖棕主题突然出现黑色块。
                 targetValue = when {
-                    running -> GlassPalette.Primary
+                    // 原型：运行中切成"深色沉稳停机条"，与未运行的暖珊瑚彻底区分，
+                    // 眯眼/灰度下也能一眼看出状态（不只是换个色号）。
+                    running -> if (clay) GlassPalette.Ink else Color(0xFF14161F)
                     clay -> GlassPalette.Surface
                     else -> GlassPalette.Primary.copy(alpha = .78f)
                 },
@@ -496,6 +534,6 @@ private fun BusMeter(
                 color = if (running) GlassPalette.Ink else GlassPalette.Ink3,
             )
         }
-        LevelBar(level, accent)
+        ProVuBar(level, accent)
     }
 }
