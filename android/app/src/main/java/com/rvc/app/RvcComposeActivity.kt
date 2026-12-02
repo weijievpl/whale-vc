@@ -118,30 +118,53 @@ class RvcComposeActivity : ComponentActivity() {
                 RvcApp()
             }
         }
-        handleQuickStartIntent(intent)
+        handleIncomingIntent(intent)
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleQuickStartIntent(intent)
+        handleIncomingIntent(intent)
     }
 
     /**
-     * 处理控制中心快捷磁贴拉起的前台开启请求。
-     * 先消费 extra 防屏幕旋转重复触发，再校验录音权限，合法启动前台麦克风服务。
+     * 统一处理外部拉起意图：
+     *   1) 控制中心快捷磁贴的前台开启请求（EXTRA_QUICK_START）
+     *   2) 微信/QQ/文件管理器「用鲸变打开 / 分享」.zip 模型包（ACTION_VIEW / ACTION_SEND）
+     * 消费后立即清空对应 extra/data，避免屏幕旋转或重建时重复触发。
      */
-    private fun handleQuickStartIntent(intent: android.content.Intent?) {
-        if (intent?.getBooleanExtra(WhaleVcTileService.EXTRA_QUICK_START, false) != true) return
-        intent.removeExtra(WhaleVcTileService.EXTRA_QUICK_START)
-        val hasMic = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (!hasMic) {
-            vm.showNotice("快捷开启需要麦克风权限，请在「总线」页点击开启并授权")
+    private fun handleIncomingIntent(intent: android.content.Intent?) {
+        if (intent == null) return
+        if (intent.getBooleanExtra(WhaleVcTileService.EXTRA_QUICK_START, false)) {
+            intent.removeExtra(WhaleVcTileService.EXTRA_QUICK_START)
+            val hasMic = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (!hasMic) {
+                vm.showNotice("快捷开启需要麦克风权限，请在「总线」页点击开启并授权")
+                return
+            }
+            if (!AppAudioPreview.isRunning()) {
+                vm.setHalActive(true)
+            }
             return
         }
-        if (!AppAudioPreview.isRunning()) {
-            vm.setHalActive(true)
+
+        val zipUri: android.net.Uri? = when (intent.action) {
+            android.content.Intent.ACTION_VIEW -> intent.data.also { intent.data = null }
+            android.content.Intent.ACTION_SEND -> {
+                val u = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(android.content.Intent.EXTRA_STREAM, android.net.Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(android.content.Intent.EXTRA_STREAM)
+                }
+                intent.removeExtra(android.content.Intent.EXTRA_STREAM)
+                u
+            }
+            else -> null
+        }
+        if (zipUri != null) {
+            vm.importExternalZip(zipUri)
         }
     }
 

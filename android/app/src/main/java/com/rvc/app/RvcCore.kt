@@ -233,15 +233,29 @@ class RvcCore(applicationContext: Context) {
     }
 
     /** 【OPT-I 热切换】构建新角色实例（不碰当前 push 流程）。 */
-    fun pyOnnxPrepareRole(): Boolean {
+    fun pyOnnxPrepareRole(
+        pitch: Float = 0f,
+        rmsMix: Float = 0.25f,
+        indexRate: Float = DEFAULT_INDEX_RATE,
+    ): Boolean {
         val dir = onnxModelDir() ?: throw RuntimeException("未找到 hutao.onnx")
         ensurePy()
         // 【正确性修复】fromhar HTP ctx 是按胡桃权重编译的（正弦源 l_linear
         // 是每模型专属）——非胡桃角色禁用 gen HTP，否则正弦源用错模型的权重。
         // use_qnn=false → gen 走 ORT（慢但正确）；胡桃正式路径不受影响。
         val isHutao = dir.absolutePath.contains("胡桃")
-        pyOnnx().callAttr("prepare_role", dir.absolutePath, nativeLibDir(), isHutao, 6, 0f, 0.25f,
-            filesDir.absolutePath, RoleManager.effectiveSoc(), 0f)
+        pyOnnx().callAttr(
+            "prepare_role",
+            dir.absolutePath,
+            nativeLibDir(),
+            isHutao,
+            6,
+            pitch,
+            rmsMix,
+            filesDir.absolutePath,
+            RoleManager.effectiveSoc(),
+            indexRate,
+        )
         return true
     }
 

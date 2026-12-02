@@ -959,8 +959,9 @@ object AppAudioPreview {
                     // 避免把均值拉低到 0.2ms 误导调度器把线程挪到小核）。
                     if (pushNs >= 10_000_000L) {
                         lastBlockMs = (pushNs / 1_000_000L).coerceAtLeast(1L)
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && adpfSession != null) {
-                            runCatching { adpfSession?.reportActualWorkDuration(pushNs) }
+                        val session = adpfSession
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && session != null) {
+                            runCatching { session.reportActualWorkDuration(pushNs) }
                         }
                     }
                     if (out.isNotEmpty()) {

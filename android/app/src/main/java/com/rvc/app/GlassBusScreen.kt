@@ -32,8 +32,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -91,6 +93,8 @@ fun GlassBusScreen(
     val engineMode by vm.engineMode.collectAsStateWithLifecycle()
     val engineCtxOk by vm.engineCtxOk.collectAsStateWithLifecycle()
     val engineFailReason by vm.engineFailReason.collectAsStateWithLifecycle()
+    val offlineConvert by vm.offlineConvert.collectAsStateWithLifecycle()
+    var showOfflineConvert by remember { mutableStateOf(false) }
 
     val running = halActive
     val injectFault = running && (!injectRunning || injectTargets.isEmpty())
@@ -566,6 +570,21 @@ fun GlassBusScreen(
                 )
             }
         }
+
+        // ===== 离线音频/视频文件变声工坊（免 Root 试听对比） =====
+        GlassEntrance(4) {
+            OfflineConvertEntryCard(
+                state = offlineConvert,
+                onClick = { showOfflineConvert = true },
+            )
+        }
+    }
+
+    if (showOfflineConvert) {
+        GlassOfflineConvertDialog(
+            vm = vm,
+            onDismiss = { showOfflineConvert = false },
+        )
     }
 }
 

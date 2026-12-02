@@ -284,12 +284,22 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _currentRoleId.value = id
         restoreParams(id)
         if (AppAudioPreview.isRunning()) {
+            val newKey = paramsKey().toFloat()
+            val newRms = paramsRms()
+            val newIdx = paramsIdx()
+            AppAudioPreview.onnxPitch = newKey
+            AppAudioPreview.onnxRmsMix = newRms
+            AppAudioPreview.onnxIndexRate = newIdx
             // 【OPT-I 热切换】运行中不停止：后台 prepare 新角色 → swap_role 原子换入，
             // push 不断流（离线验证通过）。失败回退旧的"停止重启"路径。
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
                 val ok = runCatching {
                     PreviewSession.withOwnerPy {
-                        core.pyOnnxPrepareRole()
+                        core.pyOnnxPrepareRole(
+                            pitch = newKey,
+                            rmsMix = newRms,
+                            indexRate = newIdx,
+                        )
                         core.pyOnnxSwapRole()
                     }
                 }.getOrElse { false }
@@ -369,12 +379,138 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     RoleManager.importUri(getApplication(), uri, core.filesDir)
                 }
                 refreshRoles()
-                "角色导入成功: $id"
+                refreshSharedStatus()
+                if (id == "shared") "共享件导入成功" else "角色导入成功: $id"
             } catch (e: Throwable) {
                 "角色导入失败: ${e.message ?: e}"
             }
             _importResult.value = msg
         }
+    }
+
+    /**
+     * 外部「用鲸变打开 / 分享」.zip 导入入口：
+     * 先校验文件头是否为 ZIP 魔数 (PK\x03\x04)，避免误打开非 ZIP 文件白拷大文件或报错。
+     */
+    fun importExternalZip(uri: Uri) {
+        viewModelScope.launch {
+            _notice.value = "正在校验并导入模型压缩包…"
+            val msg = withContext(Dispatchers.IO) {
+                runCatching {
+                    val app = getApplication<Application>()
+                    val header = ByteArray(4)
+                    val read = app.contentResolver.openInputStream(uri)?.use { it.read(header) } ?: -1
+                    val isZip = read >= 4 &&
+                        header[0] == 0x50.toByte() && header[1] == 0x4B.toByte() &&
+                        header[2] == 0x03.toByte() && header[3] == 0x04.toByte()
+                    if (!isZip) error("所选文件不是有效的 ZIP 压缩包")
+                    val id = RoleManager.importUri(app, uri, core.filesDir)
+                    if (id == "shared") "共享件导入完成 ✔" else "模型导入完成：$id"
+                }.getOrElse { "导入失败：${it.message ?: it.javaClass.simpleName}" }
+            }
+            refreshRoles()
+            refreshSharedStatus()
+            _notice.value = msg
+        }
+    }
+
+    // ---------------- 离线音频/视频文件变声（借鉴 mobile-rvc，免 Root） ----------------
+
+    data class OfflineConvertUiState(
+        val running: Boolean = false,
+        val stage: String = "",
+        val progress: Float = 0f,
+        val detail: String = "",
+        val result: OfflineAudioConverter.Result? = null,
+        val error: String? = null,
+    )
+
+    private val _offlineConvert = MutableStateFlow(OfflineConvertUiState())
+    val offlineConvert: StateFlow<OfflineConvertUiState> = _offlineConvert.asStateFlow()
+
+    @Volatile private var offlineCancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    fun startOfflineConvert(uri: Uri) {
+        if (_offlineConvert.value.running) return
+        if (AppAudioPreview.isRunning()) {
+            _offlineConvert.value = _offlineConvert.value.copy(
+                error = "实时变声正在运行，请先在「总线」页停止实时变声后再转换文件",
+            )
+            return
+        }
+        val cancel = java.util.concurrent.atomic.AtomicBoolean(false)
+        offlineCancelFlag = cancel
+        val roleName = _roles.value.firstOrNull { it.modelId == _currentRoleId.value }?.name ?: "当前模型"
+        val pitch = paramsKey().toFloat()
+        val rmsMix = paramsRms()
+        val indexRate = paramsIdx()
+        val f0Backend = _f0BackendSetting.value
+        val blockSec = _blockSecSetting.value
+
+        _offlineConvert.value = OfflineConvertUiState(
+            running = true,
+            stage = "准备转换…",
+            progress = 0.01f,
+            detail = roleName,
+            result = _offlineConvert.value.result,
+            error = null,
+        )
+
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    OfflineAudioConverter.convert(
+                        context = getApplication(),
+                        core = core,
+                        sourceUri = uri,
+                        roleName = roleName,
+                        pitch = pitch,
+                        rmsMix = rmsMix,
+                        indexRate = indexRate,
+                        f0Backend = f0Backend,
+                        blockSec = blockSec,
+                        cancelFlag = cancel,
+                        onProgress = { p ->
+                            _offlineConvert.value = _offlineConvert.value.copy(
+                                running = true,
+                                stage = p.stage,
+                                progress = p.fraction,
+                                detail = p.detail,
+                            )
+                        },
+                    )
+                }
+            }
+            outcome.onSuccess { res ->
+                _offlineConvert.value = OfflineConvertUiState(
+                    running = false,
+                    stage = "转换完成",
+                    progress = 1f,
+                    detail = "${"%.1f".format(res.outputDurationSec)}s · RTF ${"%.2f".format(res.rtf)}x",
+                    result = res,
+                    error = null,
+                )
+            }.onFailure { err ->
+                _offlineConvert.value = _offlineConvert.value.copy(
+                    running = false,
+                    stage = "",
+                    progress = 0f,
+                    detail = "",
+                    error = err.message ?: err.javaClass.simpleName,
+                )
+            }
+        }
+    }
+
+    fun cancelOfflineConvert() {
+        offlineCancelFlag.set(true)
+        if (_offlineConvert.value.running) {
+            _offlineConvert.value = _offlineConvert.value.copy(stage = "正在取消…")
+        }
+    }
+
+    fun clearOfflineConvertError() {
+        _offlineConvert.value = _offlineConvert.value.copy(error = null)
     }
 
     /** 拉取 catalog.roles(自己的角色库)。 */
