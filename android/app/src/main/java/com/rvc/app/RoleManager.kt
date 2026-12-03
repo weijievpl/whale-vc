@@ -149,33 +149,84 @@ object RoleManager {
         val f = File(filesDir, SHARED_MANIFEST)
         if (!f.isFile) return 0
         return try {
-            JSONObject(f.readText()).optInt("version", 0)
+            readBoundedManifest(f).optInt("version", 0)
         } catch (e: Exception) {
             Log.w(TAG, "bad shared manifest", e)
             0
         }
     }
 
-    fun rolesDir(filesDir: File): File = File(filesDir, "roles").apply { mkdirs() }
+    fun rolesDir(filesDir: File): File {
+        val roles = File(filesDir, "roles")
+        require(roles.mkdirs() || roles.isDirectory) { "无法访问音色目录" }
+        return roles
+    }
 
+    private val recoveryLock = Any()
 
-    fun scanRoles(filesDir: File): List<RoleInfo> {
+    /** Recover interrupted role swaps and remove stale scratch directories. */
+    internal fun recoverPendingImports(filesDir: File) = synchronized(recoveryLock) {
+        recoverAndCleanupImportsLocked(filesDir)
+    }
+
+    private fun readBoundedManifest(file: File): JSONObject =
+        JSONObject(file.inputStream().use { it.readBoundedBytes(MAX_MANIFEST_BYTES).toString(Charsets.UTF_8) })
+
+    private fun isValidInstalledRole(directory: File, modelId: String): Boolean = runCatching {
+        directory.isDirectory && ArchivePathSafety.validateModelId(
+            readBoundedManifest(File(directory, "manifest.json")).getString("model_id")
+        ) == modelId
+    }.getOrDefault(false)
+
+    private fun recoverAndCleanupImportsLocked(filesDir: File) {
+        SafeZipInstaller.recoverSharedTransactions(filesDir)
+        filesDir.listFiles { file -> file.name.startsWith(".incoming-") }
+            ?.forEach { if (it.isDirectory) it.deleteRecursively() else it.delete() }
+        val root = rolesDir(filesDir).canonicalFile
+        val children = root.listFiles() ?: return
+        val recovered = mutableSetOf<File>()
+        val retainedBackups = mutableSetOf<File>()
+        for (backup in children.filter { it.isDirectory && it.name.startsWith(".backup-") && !it.name.startsWith(".backup-shared-") }) {
+            val suffix = backup.name.removePrefix(".backup-")
+            val split = suffix.lastIndexOf('-')
+            if (split <= 0) continue
+            val id = suffix.substring(0, split)
+            val stamp = suffix.substring(split + 1)
+            if (stamp.length != 13 || !stamp.all(Char::isDigit)) { retainedBackups += backup; continue }
+            val safeId = runCatching { ArchivePathSafety.validateModelId(id) }.getOrNull()
+            if (safeId == null) { retainedBackups += backup; continue }
+            val destination = runCatching { ArchivePathSafety.resolveContained(root, safeId) }.getOrNull()
+            if (destination == null) { retainedBackups += backup; continue }
+            if (!destination.exists()) {
+                if (backup.renameTo(destination)) recovered += destination else retainedBackups += backup
+            } else if (!isValidInstalledRole(destination, safeId)) {
+                // Preserve both ambiguous directories; automated recovery must never delete user data.
+                retainedBackups += backup
+            }
+        }
+        root.listFiles()?.filter {
+            it.isDirectory && (it.name.startsWith(".import-") ||
+                (it.name.startsWith(".backup-") && !it.name.startsWith(".backup-shared-")))
+        }?.filterNot { it in recovered || it in retainedBackups }?.forEach { scratch ->
+            if (scratch.name.startsWith(".backup-") && !scratch.name.startsWith(".backup-shared-")) {
+                val suffix = scratch.name.removePrefix(".backup-")
+                val split = suffix.lastIndexOf('-')
+                val id = suffix.takeIf { split > 0 }?.substring(0, split)
+                val validId = id?.let { runCatching { ArchivePathSafety.validateModelId(it) }.getOrNull() }
+                if (validId != null && !ArchivePathSafety.resolveContained(root, validId).exists()) {
+                    // An unrecognized backup (timestamp malformed) may be the only recoverable copy.
+                    return@forEach
+                }
+            }
+            scratch.deleteRecursively()
+        }
+    }
+
+    fun scanRoles(filesDir: File): List<RoleInfo> = synchronized(recoveryLock) {
+        recoverAndCleanupImportsLocked(filesDir)
         val out = LinkedHashMap<String, RoleInfo>()
 
-        // ① 角色包（filesDir/roles/<id>/manifest.json）
-        val dir = rolesDir(filesDir)
-        dir.listFiles { f -> f.isDirectory }?.mapNotNull { d ->
-            val mf = File(d, "manifest.json")
-            if (!mf.isFile) return@mapNotNull null
-            try {
-                val j = JSONObject(mf.readText())
-                RoleInfo(j.getString("model_id"),
-                         j.optString("name", j.getString("model_id")), d)
-            } catch (e: Exception) {
-                Log.w(TAG, "bad role manifest: $mf", e)
-                null
-            }
-        }?.forEach { out[it.modelId] = it }
+        scanPackagedRoles(rolesDir(filesDir), out)
 
         // ② 磁盘上已有的模型目录（这才是引擎实际加载的那一份）
         // 【v0.3.1 修：用户问"模型页为什么没有模型啊？我们不是有个胡桃模型吗"】
@@ -184,34 +235,63 @@ object RoleManager {
         // 两套路径从来没打通：用户把模型放 /sdcard/models/xxx/ 就能用，
         // 但界面上一个都不显示，看起来像"没有模型"。
         // 这里补上磁盘扫描：任何含 hutao.onnx 的目录都算一个可用模型。
-        for (base in listOf(
+        val diskBases = listOf(
             File(android.os.Environment.getExternalStorageDirectory(), "models"),
             File(android.os.Environment.getExternalStorageDirectory(), "源码/模型"),
             File(filesDir, "onnx"),
-        )) {
+        )
+        scanDiskRoles(diskBases, out)
+        out.values.sortedBy { it.name }
+    }
+
+    internal fun scanPackagedRoles(
+        dir: File,
+        out: MutableMap<String, RoleInfo>,
+        onInvalid: (String) -> Unit = { Log.w(TAG, it) },
+    ) {
+        dir.listFiles { f -> f.isDirectory && !f.name.startsWith(".") }?.mapNotNull { rawDir ->
+            val d = runCatching { ArchivePathSafety.resolveContained(dir, rawDir.name) }.getOrNull()
+                ?: return@mapNotNull null
+            if (d.canonicalFile != rawDir.canonicalFile) return@mapNotNull null
+            val mf = File(d, "manifest.json")
+            if (!mf.isFile) return@mapNotNull null
+            try {
+                val directoryId = ArchivePathSafety.validateModelId(d.name)
+                val j = readBoundedManifest(mf)
+                val manifestId = ArchivePathSafety.validateModelId(j.getString("model_id"))
+                if (manifestId != directoryId) {
+                    onInvalid("role manifest id mismatch: dir=${d.name}, manifest=$manifestId")
+                    return@mapNotNull null
+                }
+                RoleInfo(directoryId, j.optString("name", directoryId), d.canonicalFile)
+            } catch (e: Exception) {
+                onInvalid("bad role manifest: ${mf.name} (${e.javaClass.simpleName})")
+                null
+            }
+        }?.forEach { out[it.modelId] = it }
+    }
+
+    internal fun scanDiskRoles(bases: List<File>, out: MutableMap<String, RoleInfo>) {
+        for (base in bases) {
             if (!base.isDirectory) continue
-            base.listFiles { f -> f.isDirectory }?.forEach { d ->
-                if (!File(d, "hutao.onnx").isFile) return@forEach
-                // id 用 "disk:<目录名>"。
-                // 【v0.4.18a / S1 修】不再把"胡桃"映射成 "hutao"——那个映射是
-                // 为了让老预设复用，但实际后果是 /sdcard/models/hutao（旧残缺
-                // 目录）和 /sdcard/models/胡桃（新完整目录）撞成同一个 ID，
-                // 而扫描顺序先命中英文目录，导致引擎永远加载文件不全的那份
-                // （真机实证：报 hubert768v2.onnx 不存在，重试无效）。
-                // 现在每个目录都是独立卡片，名字只用于显示。
-                val id = "disk:" + d.name
-                // 去重只针对【同一路径】重复出现（理论上不会发生，防御性保留）。
-                if (out.containsKey(id)) return@forEach
-                out[id] = RoleInfo(id, d.name, d)
+            base.listFiles { f -> f.isDirectory }?.forEach { rawDir ->
+                if (!ArchivePathSafety.isContainedDirectory(base, rawDir)) return@forEach
+                if (!File(rawDir, "hutao.onnx").isFile) return@forEach
+                val diskName = runCatching {
+                    ArchivePathSafety.validateDiskDirectoryName(rawDir.name)
+                }.getOrNull() ?: return@forEach
+                val id = "disk:$diskName"
+                if (!out.containsKey(id)) out[id] = RoleInfo(id, diskName, rawDir.canonicalFile)
             }
         }
-        return out.values.sortedBy { it.name }
     }
 
     /** 磁盘模型（disk:<名字>）对应的真实目录；角色包则走 rolesDir。 */
     fun resolveRoleDir(filesDir: File, modelId: String): File? {
         if (modelId.startsWith("disk:")) {
-            val name = modelId.removePrefix("disk:")
+            val name = runCatching {
+                ArchivePathSafety.validateDiskDirectoryName(modelId.removePrefix("disk:"))
+            }.getOrNull() ?: return null
             for (base in listOf(
                 File(android.os.Environment.getExternalStorageDirectory(), "models"),
                 File(android.os.Environment.getExternalStorageDirectory(), "源码/模型"),
@@ -224,7 +304,7 @@ object RoleManager {
                 // 现在只按原名精确匹配，选哪个目录就加载哪个目录。
                 for (cand in listOf(name)) {
                     val d = File(base, cand)
-                    if (File(d, "hutao.onnx").isFile) return d
+                    if (ArchivePathSafety.isContainedDirectory(base, d) && File(d, "hutao.onnx").isFile) return d.canonicalFile
                 }
             }
             // 【v0.4.18a / S1 补】原名没找到 → 退回"所有候选目录里文件最全的
@@ -237,15 +317,21 @@ object RoleManager {
                 File(filesDir, "onnx"),
             )
             return bases.filter { it.isDirectory }
-                .flatMap { it.listFiles { f -> f.isDirectory }?.toList() ?: emptyList() }
+                .flatMap { base -> base.listFiles { f -> f.isDirectory }?.filter { ArchivePathSafety.isContainedDirectory(base, it) } ?: emptyList() }
                 .filter { File(it, "hutao.onnx").isFile }
+                .map { it.canonicalFile }
                 .maxByOrNull { d ->
                     listOf("hubert768v2.onnx", "rmvpe.onnx", "contentvec_10240.onnx", "contentvec.onnx")
                         .count { File(d, it).isFile }
                 }
         }
-        val d = File(rolesDir(filesDir), modelId)
-        return if (File(d, "manifest.json").isFile) d else null
+        val safeId = runCatching { ArchivePathSafety.validateModelId(modelId) }.getOrNull() ?: return null
+        val root = rolesDir(filesDir)
+        val d = runCatching { ArchivePathSafety.resolveContained(root, safeId) }.getOrNull() ?: return null
+        if (!d.isDirectory || d.name.startsWith(".")) return null
+        val manifest = runCatching { readBoundedManifest(File(d, "manifest.json")) }.getOrNull() ?: return null
+        val manifestId = runCatching { ArchivePathSafety.validateModelId(manifest.getString("model_id")) }.getOrNull()
+        return if (manifestId == safeId) d else null
     }
 
     fun currentRoleId(prefs: SharedPreferences): String? =
@@ -253,8 +339,7 @@ object RoleManager {
 
     fun currentRoleDir(filesDir: File, prefs: SharedPreferences): String? {
         val id = currentRoleId(prefs) ?: return null
-        val dir = File(rolesDir(filesDir), id)
-        return if (File(dir, "manifest.json").isFile) dir.absolutePath else null
+        return resolveRoleDir(filesDir, id)?.absolutePath
     }
 
     fun setCurrentRole(prefs: SharedPreferences, id: String?) {
@@ -263,8 +348,8 @@ object RoleManager {
 
     /** 删除角色(整个角色目录)。若删除的是当前角色,清除选中。 */
     fun deleteRole(filesDir: File, prefs: SharedPreferences, modelId: String): Boolean {
-        val dir = File(rolesDir(filesDir), modelId)
-        if (!dir.isDirectory) return false
+        val dir = resolveRoleDir(filesDir, modelId) ?: return false
+        if (!dir.isDirectory || dir.name.startsWith(".")) return false
         val ok = dir.deleteRecursively()
         if (ok && currentRoleId(prefs) == modelId) {
             setCurrentRole(prefs, null)
@@ -274,11 +359,13 @@ object RoleManager {
 
     /** 重命名角色(只改 manifest.json 的 name,不动 model_id/目录名)。 */
     fun renameRole(filesDir: File, modelId: String, newName: String): Boolean {
-        val dir = File(rolesDir(filesDir), modelId)
+        if (newName.isBlank() || newName.toByteArray(Charsets.UTF_8).size > 256 || newName.any { it.code < 0x20 || it.code == 0x7f }) return false
+        val dir = resolveRoleDir(filesDir, modelId) ?: return false
+        if (dir.name.startsWith(".")) return false
         val mf = File(dir, "manifest.json")
         if (!mf.isFile) return false
         return try {
-            val j = JSONObject(mf.readText())
+            val j = readBoundedManifest(mf)
             j.put("name", newName.trim())
             mf.writeText(j.toString())
             true
@@ -344,67 +431,101 @@ object RoleManager {
 
     /** 从 SAF content:// 导入 shared.zip 或 role.zip;返回 model_id(shared 返回 "shared")。 */
     fun importUri(context: Context, uri: Uri, filesDir: File): String {
-        val ins = context.contentResolver.openInputStream(uri)
-            ?: throw RuntimeException("无法打开所选文件")
-        val tmp = File(filesDir, "import_${System.currentTimeMillis()}.zip")
+        val tmp = SafeZipInstaller.newScratchFile(filesDir, ".incoming")
         try {
-            ins.use { input -> tmp.outputStream().use { input.copyTo(it) } }
+            val declaredSize = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)
+                ?.use { cursor -> if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else -1L }
+                ?: -1L
+            require(declaredSize < 0L || declaredSize <= SafeZipInstaller.MAX_ARCHIVE_BYTES) { "ZIP 文件超过 2 GiB 导入上限" }
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                tmp.outputStream().buffered().use { output -> input.copyBoundedTo(output, SafeZipInstaller.MAX_ARCHIVE_BYTES) }
+            } ?: error("无法打开所选文件")
             return importZipFile(tmp, filesDir)
         } finally {
             tmp.delete()
         }
     }
 
+    private fun java.io.InputStream.copyBoundedTo(output: java.io.OutputStream, maxBytes: Long) {
+        val buffer = ByteArray(64 * 1024)
+        var copied = 0L
+        while (true) {
+            val count = read(buffer)
+            if (count < 0) break
+            copied += count
+            require(copied <= maxBytes) { "ZIP 压缩文件超过 2 GiB 导入上限" }
+            output.write(buffer, 0, count)
+        }
+    }
+
     /** 导入本地 zip 文件(下载/复制后的路径)。 */
-    fun importZipFile(zip: File, filesDir: File): String {
+    fun importZipFile(zip: File, filesDir: File, expectedModelId: String? = null): String = synchronized(recoveryLock) {
+        require(zip.isFile && zip.length() in 1..SafeZipInstaller.MAX_ARCHIVE_BYTES) { "ZIP 文件为空或超过 2 GiB 导入上限" }
+        recoverAndCleanupImportsLocked(filesDir)
         val manifest = readManifest(zip)
         checkArch(manifest)
         val type = manifest.optString("type", "role")
-        return if (type == "shared") {
+        if (type == "shared") {
             extractShared(zip, filesDir, manifest)
-            "shared"
+            return@synchronized "shared"
         } else {
             val modelId = ArchivePathSafety.validateModelId(manifest.getString("model_id"))
+            expectedModelId?.let {
+                require(ArchivePathSafety.validateModelId(it) == modelId) { "下载角色 ID 与音色包清单不一致" }
+            }
             val root = rolesDir(filesDir).canonicalFile
             val dest = ArchivePathSafety.resolveContained(root, modelId)
-            // Extract and verify in a fresh staging directory first. A malformed or
-            // corrupt update must never delete the currently installed working role.
-            val staging = File(root, ".import-${System.currentTimeMillis()}-${Thread.currentThread().id}")
-            require(!staging.exists()) { "导入暂存目录冲突，请重试" }
-            require(staging.mkdirs()) { "无法创建音色导入暂存目录" }
+            val staging = SafeZipInstaller.newScratchDir(root, ".import")
+            val backupRoot = File(root, ".backup-$modelId-${System.currentTimeMillis()}")
+            require(backupRoot.name.toByteArray(Charsets.UTF_8).size <= 200) { "角色备份目录名超过 200 字节" }
             try {
-                extractVerified(zip, staging, manifest)
-                val installedManifest = JSONObject(File(staging, "manifest.json").readText())
+                SafeZipInstaller.extractAndVerify(
+                    zip = zip,
+                    stagingRoot = staging,
+                    expectedSha256 = readExpected(manifest),
+                    metadataEntries = setOf("manifest.json"),
+                )
+                val installedManifest = readBoundedManifest(File(staging, "manifest.json"))
                 require(ArchivePathSafety.validateModelId(installedManifest.getString("model_id")) == modelId) {
                     "音色包内 manifest 与导入目录不一致"
                 }
-                if (dest.exists()) {
-                    val backup = File(root, ".backup-${modelId}-${System.currentTimeMillis()}")
-                    require(dest.renameTo(backup)) { "无法暂存旧音色目录" }
-                    if (!staging.renameTo(dest)) {
-                        backup.renameTo(dest)
-                        error("无法切换新音色目录")
-                    }
-                    backup.deleteRecursively()
-                } else {
-                    require(staging.renameTo(dest)) { "无法安装音色目录" }
-                }
+                SafeZipInstaller.promoteDirectoryTransactionally(
+                    staging = staging,
+                    destination = dest,
+                    backup = backupRoot,
+                )
+                modelId
             } finally {
                 if (staging.exists()) staging.deleteRecursively()
+                // Never delete a remaining backup here: promotion may have failed to restore it.
+                // recoverAndCleanupImportsLocked owns backup cleanup/recovery on the next access.
             }
-            modelId
         }
     }
 
     private fun readManifest(zip: File): JSONObject {
         ZipInputStream(zip.inputStream().buffered()).use { zis ->
-            var e = zis.nextEntry
-            while (e != null) {
-                if (e.name == "manifest.json") {
+            var entryCount = 0
+            var precedingBytes = 0L
+            while (true) {
+                val entry = zis.nextEntry ?: break
+                entryCount++
+                require(entryCount <= SafeZipInstaller.MAX_ARCHIVE_ENTRIES) { "ZIP 条目数量超过限制" }
+                if (entry.name == "manifest.json") {
                     val bytes = zis.readBoundedBytes(MAX_MANIFEST_BYTES)
                     return JSONObject(bytes.toString(Charsets.UTF_8))
                 }
-                e = zis.nextEntry
+                var fileBytes = 0L
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val count = zis.read(buffer)
+                    if (count < 0) break
+                    fileBytes += count
+                    precedingBytes += count
+                    require(fileBytes <= SafeZipInstaller.MAX_ENTRY_BYTES) { "manifest 前的 ZIP 条目过大" }
+                    require(precedingBytes <= SafeZipInstaller.MAX_TOTAL_BYTES) { "manifest 前的 ZIP 展开总量过大" }
+                }
+                zis.closeEntry()
             }
         }
         throw RuntimeException("zip 根目录没有 manifest.json")
@@ -431,52 +552,51 @@ object RoleManager {
         }
     }
 
+    @Synchronized
     private fun extractShared(zip: File, filesDir: File, manifest: JSONObject) {
         val expected = readExpected(manifest)
-        // shared.zip 写入的是 App 私有根目录，不能让一个伪造清单覆盖偏好设置、
-        // 日志或其他文件；目前共享件包只允许这些固定的模型/周边文件。
+        // shared.zip writes only an allowlisted file set into private storage.
         val allowed = REQUIRED_SHARED.toSet()
-        require(expected.isNotEmpty() && expected.keys.all { it in allowed }) {
-            "共享件清单包含未授权路径"
+        require(expected.keys == allowed) {
+            "共享件清单必须且只能包含全部 ${allowed.size} 个共享件文件"
         }
-        ZipInputStream(zip.inputStream().buffered()).use { zis ->
-            var e = zis.nextEntry
-            while (e != null) {
-                if (!e.isDirectory) {
-                    val name = e.name
-                    if (name != "manifest.json" && expected.containsKey(name)) {
-                        val out = ArchivePathSafety.resolveContained(filesDir, name)
-                        out.parentFile?.mkdirs()
-                        out.outputStream().use { output -> zis.copyTo(output) }
-                    }
-                }
-                e = zis.nextEntry
+        val root = filesDir.canonicalFile
+        val staging = SafeZipInstaller.newScratchDir(root, ".import")
+        val transaction = SafeZipInstaller.newScratchDir(root, ".backup-shared")
+        val manifestStage = File(staging, SHARED_MANIFEST)
+        try {
+            SafeZipInstaller.extractAndVerify(
+                zip = zip,
+                stagingRoot = staging,
+                expectedSha256 = expected,
+                limits = SafeZipInstaller.DEFAULT_LIMITS,
+            )
+            manifestStage.writeText(manifest.toString())
+            SafeZipInstaller.promoteSharedTransactionally(
+                stagingRoot = staging,
+                targetRoot = root,
+                relativePaths = expected.keys,
+                transactionDir = transaction,
+                transactionManifest = manifestStage,
+            )
+        } finally {
+            if (staging.exists()) staging.deleteRecursively()
+            // If no journal was written, nothing had started to replace live files; otherwise
+            // keep the transaction directory for startup recovery if rollback itself failed.
+            if (transaction.exists() && !File(transaction, "journal.json").exists()) {
+                transaction.deleteRecursively()
             }
         }
-        verifyFiles(filesDir, expected)
-        // 共享件版本存档:供模型更新检测/最低版本门槛读取
-        File(filesDir, SHARED_MANIFEST).writeText(manifest.toString())
     }
 
     private fun extractVerified(zip: File, dest: File, manifest: JSONObject) {
-        val expected = readExpected(manifest)
-        ZipInputStream(zip.inputStream().buffered()).use { zis ->
-            var e = zis.nextEntry
-            while (e != null) {
-                if (!e.isDirectory) {
-                    val name = e.name
-                    // manifest.json 也要写进角色目录,App 靠它识别/列出角色。
-                    // 所有目标都做 canonical containment 校验，防 ZIP Slip。
-                    if (name == "manifest.json" || expected.containsKey(name)) {
-                        val out = ArchivePathSafety.resolveContained(dest, name)
-                        out.parentFile?.mkdirs()
-                        out.outputStream().use { output -> zis.copyTo(output) }
-                    }
-                }
-                e = zis.nextEntry
-            }
-        }
-        verifyFiles(dest, expected)
+        SafeZipInstaller.extractAndVerify(
+            zip = zip,
+            stagingRoot = dest,
+            expectedSha256 = readExpected(manifest),
+            metadataEntries = setOf("manifest.json"),
+            limits = SafeZipInstaller.DEFAULT_LIMITS,
+        )
     }
 
     private fun readExpected(manifest: JSONObject): Map<String, String> {
@@ -488,8 +608,8 @@ object RoleManager {
             val name = f.getString("name")
             // 预先验证整份清单，确保发现坏路径时尚未写入任何目标。
             ArchivePathSafety.validateRelativePath(name)
-            val sha = f.getString("sha256")
-            require(sha.matches(Regex("[0-9a-fA-F]{64}"))) { "文件校验值格式错误: $name" }
+            val sha = f.getString("sha256").lowercase()
+            require(sha.matches(Regex("[0-9a-f]{64}"))) { "文件校验值格式错误: $name" }
             require(map.put(name, sha) == null) { "文件清单重复: $name" }
         }
         return map

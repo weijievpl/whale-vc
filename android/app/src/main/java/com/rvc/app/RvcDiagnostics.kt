@@ -143,6 +143,12 @@ object RvcDiagnostics {
 }
 
 class RvcApplication : Application() {
-    override fun onCreate() { super.onCreate(); RvcDiagnostics.install(this) }
+    override fun onCreate() {
+        super.onCreate()
+        RvcDiagnostics.install(this)
+        // Recover an interrupted model import before any screen scans installed roles.
+        runCatching { RoleManager.recoverPendingImports(filesDir) }
+            .onFailure { RvcDiagnostics.record("Role import recovery failed: ${it.javaClass.simpleName}") }
+    }
     override fun onTrimMemory(level: Int) { RvcDiagnostics.record("Application.onTrimMemory level=$level"); super.onTrimMemory(level) }
 }
