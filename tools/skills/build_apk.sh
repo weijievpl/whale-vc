@@ -25,6 +25,6 @@ if [ -z "$PKG_INFO" ]; then
     exit 1
 fi
 printf "%s\\n" "$PKG_INFO" | head -2
-md5sum /data/local/tmp/rvc.apk'
+rm -f /data/local/tmp/rvc.apk'
 echo "== 版本哈希（应与 git rev-parse --short=8 HEAD 一致）=="
 cd "$REPO" && git rev-parse --short=8 HEAD

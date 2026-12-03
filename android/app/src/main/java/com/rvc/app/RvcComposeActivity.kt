@@ -164,6 +164,20 @@ class RvcComposeActivity : ComponentActivity() {
             else -> null
         }
         if (zipUri != null) {
+            if (zipUri.scheme != "content" && zipUri.scheme != "file") {
+                vm.postNotice("不支持的文件来源")
+                return
+            }
+            val mime = runCatching { contentResolver.getType(zipUri)?.lowercase().orEmpty() }.getOrDefault("")
+            val name = runCatching {
+                contentResolver.query(zipUri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { c -> if (c.moveToFirst()) c.getString(0).orEmpty() else "" }.orEmpty()
+            }.getOrDefault("")
+            if (mime.isNotEmpty() && mime !in setOf("application/zip", "application/x-zip-compressed", "application/octet-stream") &&
+                !name.endsWith(".zip", ignoreCase = true)) {
+                vm.postNotice("只支持 ZIP 音色包")
+                return
+            }
             vm.importExternalZip(zipUri)
         }
     }
