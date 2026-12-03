@@ -19,11 +19,20 @@ object SharedDownloader {
     private const val TAG = "SharedDownloader"
     private const val CONNECT_TIMEOUT_MS = 5000
     private const val READ_TIMEOUT_MS = 30000
+    private const val MAX_DOWNLOAD_BYTES = 2L * 1024 * 1024 * 1024
 
     // 已废弃:多 SoC 后按 catalog 匹配,不再内置任何直链。
     private val SHARED_URLS = emptyList<Triple<String, String, Boolean>>()
 
     data class Source(val name: String, val url: String)
+
+    fun validateHttpsSource(name: String, rawUrl: String): Source? = runCatching {
+        val uri = java.net.URI(rawUrl)
+        require(uri.scheme.equals("https", ignoreCase = true))
+        require(!uri.host.isNullOrBlank())
+        require(uri.userInfo == null)
+        Source(name.take(64), uri.toASCIIString())
+    }.getOrNull()
 
     fun availableSources(): List<Source> =
         SHARED_URLS.filter { it.third && !it.second.contains("<") }
@@ -40,18 +49,19 @@ object SharedDownloader {
      * 国内网络下拉取模型广场目录可从 ~5s 降到 ~250ms。
      */
     fun probeAndPick(sources: List<Source>): Source? {
-        if (sources.isEmpty()) return null
-        if (sources.size == 1) {
-            val s = sources.first()
-            return if (probeOne(s) != null) s else null
+        val safeSources = sources.mapNotNull { validateHttpsSource(it.name, it.url) }
+        if (safeSources.isEmpty()) return null
+        if (safeSources.size == 1) {
+            val source = safeSources.first()
+            return if (probeOne(source) != null) source else null
         }
         val lock = Any()
         var best: Source? = null
         var bestMs = Long.MAX_VALUE
         val firstHit = java.util.concurrent.CountDownLatch(1)
-        val allDone = java.util.concurrent.CountDownLatch(sources.size)
+        val allDone = java.util.concurrent.CountDownLatch(safeSources.size)
 
-        for (s in sources) {
+        for (s in safeSources) {
             Thread({
                 try {
                     val ms = probeOne(s)
@@ -79,19 +89,65 @@ object SharedDownloader {
         return synchronized(lock) { best }
     }
 
+    private fun openHttps(raw: String): HttpURLConnection {
+        val safe = validateHttpsSource("source", raw) ?: error("仅允许 HTTPS 镜像 URL")
+        val connection = URL(safe.url).openConnection() as HttpURLConnection
+        connection.instanceFollowRedirects = false
+        connection.connectTimeout = CONNECT_TIMEOUT_MS
+        connection.readTimeout = READ_TIMEOUT_MS
+        return connection
+    }
+
+    private fun sha256(file: File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    internal fun resolveHttpsRedirect(currentUrl: String, location: String): String {
+        val current = validateHttpsSource("current", currentUrl)?.url ?: error("当前地址不是 HTTPS")
+        val resolved = URL(URL(current), location).toString()
+        return validateHttpsSource("redirect", resolved)?.url ?: error("重定向目标不是 HTTPS")
+    }
+
+    private fun openFollowingHttpsRedirects(
+        rawUrl: String,
+        method: String,
+        rangeStart: Long? = null,
+    ): Pair<HttpURLConnection, String> {
+        var current = validateHttpsSource("source", rawUrl)?.url ?: error("仅允许 HTTPS 镜像 URL")
+        repeat(6) { hop ->
+            val connection = openHttps(current)
+            connection.requestMethod = method
+            connection.setRequestProperty("Accept-Encoding", "identity")
+            if (rangeStart != null && rangeStart > 0) connection.setRequestProperty("Range", "bytes=$rangeStart-")
+            val status = connection.responseCode
+            if (status !in 300..399) return connection to current
+            val location = connection.getHeaderField("Location")
+            connection.disconnect()
+            require(hop < 5 && !location.isNullOrBlank()) { "HTTPS 重定向链过长或缺少 Location" }
+            current = resolveHttpsRedirect(current, location)
+        }
+        error("HTTPS 重定向链过长")
+    }
+
     private fun probeOne(s: Source): Long? {
         var conn: HttpURLConnection? = null
         return try {
             val t0 = System.nanoTime()
-            conn = URL(s.url).openConnection() as HttpURLConnection
-            conn.requestMethod = "HEAD"
-            conn.connectTimeout = CONNECT_TIMEOUT_MS
-            conn.readTimeout = CONNECT_TIMEOUT_MS
-            conn.instanceFollowRedirects = true
+            val opened = openFollowingHttpsRedirects(s.url, "HEAD")
+            conn = opened.first
             val code = conn.responseCode
             val ms = (System.nanoTime() - t0) / 1_000_000
             Log.i(TAG, "probe ${s.name} code=$code ms=$ms")
-            if (code in 200..399) ms else null
+            if (code in 200..299) ms else null
         } catch (e: Exception) {
             Log.w(TAG, "probe ${s.name} failed: $e")
             null
@@ -104,43 +160,93 @@ object SharedDownloader {
      * 断点续传下载到 dest(临时文件 dest.part)。成功后 rename 为 dest。
      * onProgress 回调(已下载字节,总字节;总字节未知时 null)。
      */
-    fun download(source: Source, dest: File, onProgress: (Long, Long?) -> Unit): Boolean {
+    fun download(
+        source: Source,
+        dest: File,
+        expectedSize: Long,
+        expectedSha256: String,
+        onProgress: (Long, Long?) -> Unit,
+    ): Boolean {
+        require(expectedSize in 1..MAX_DOWNLOAD_BYTES) { "catalog 文件大小无效" }
+        require(expectedSha256.matches(Regex("[0-9a-fA-F]{64}"))) { "catalog SHA-256 无效" }
         val part = File(dest.parentFile, dest.name + ".part")
-        val resume = part.length()
-        var downloaded = resume
+        val meta = File(dest.parentFile, dest.name + ".part-source")
+        val safe = validateHttpsSource(source.name, source.url) ?: return false
+        var downloaded = part.length()
         var conn: HttpURLConnection? = null
         try {
-            conn = URL(source.url).openConnection() as HttpURLConnection
-            conn.connectTimeout = CONNECT_TIMEOUT_MS
-            conn.readTimeout = READ_TIMEOUT_MS
-            if (resume > 0) conn.setRequestProperty("Range", "bytes=$resume-")
-            val code = conn.responseCode
-            if (code == 200) {
-                // 服务器不支持断点:重头下
+            var opened = openFollowingHttpsRedirects(safe.url, "GET", downloaded.takeIf { it > 0 })
+            conn = opened.first
+            var effectiveUrl = opened.second
+            val oldSource = runCatching { meta.readText() }.getOrNull()
+            if (downloaded > 0 && oldSource != effectiveUrl) {
                 part.delete()
+                meta.delete()
                 downloaded = 0
-            } else if (code != 206) {
+                conn.disconnect()
+                opened = openFollowingHttpsRedirects(safe.url, "GET")
+                conn = opened.first
+                effectiveUrl = opened.second
+            }
+            var code = conn.responseCode
+            val append = downloaded > 0 && code == 206 &&
+                conn.getHeaderField("Content-Range")?.startsWith("bytes $downloaded-") == true
+            if (downloaded > 0 && !append) {
+                part.delete()
+                meta.delete()
+                downloaded = 0
+                conn.disconnect()
+                opened = openFollowingHttpsRedirects(safe.url, "GET")
+                conn = opened.first
+                effectiveUrl = opened.second
+                code = conn.responseCode
+            }
+            if (code != 200 && code != 206) {
                 Log.e(TAG, "download failed code=$code")
                 return false
             }
-            val total = conn.contentLength.takeIf { it > 0 }?.plus(if (code == 206) downloaded else 0L)
+            if (downloaded == 0L && code == 206 && !conn.getHeaderField("Content-Range").orEmpty().startsWith("bytes 0-")) return false
+            meta.writeText(effectiveUrl)
+            val total = conn.contentLengthLong.takeIf { it > 0 }?.plus(if (downloaded > 0) downloaded else 0L)
             val fos = FileOutputStream(part, downloaded > 0 && code == 206)
             conn.inputStream.use { ins ->
-                val buf = ByteArray(1 shl 16)
-                while (true) {
-                    val n = ins.read(buf)
-                    if (n < 0) break
-                    fos.write(buf, 0, n)
-                    downloaded += n
-                    onProgress(downloaded, total)
+                fos.use { out ->
+                    val buf = ByteArray(1 shl 16)
+                    while (true) {
+                        val n = ins.read(buf)
+                        if (n < 0) break
+                        fos.write(buf, 0, n)
+                        downloaded += n
+                        onProgress(downloaded, total)
+                    }
                 }
             }
-            fos.close()
-            dest.delete()
-            if (part.exists() && !part.renameTo(dest)) {
-                part.copyTo(dest, overwrite = true)
+            if (downloaded != expectedSize) return false
+            if (total != null && downloaded != total) return false
+            if (!sha256(part).equals(expectedSha256, ignoreCase = true)) {
                 part.delete()
+                meta.delete()
+                return false
             }
+            dest.parentFile?.mkdirs()
+            val complete = File(dest.parentFile, dest.name + ".complete")
+            if (complete.exists()) complete.delete()
+            if (!part.renameTo(complete)) {
+                part.copyTo(complete, overwrite = true)
+            }
+            if (!sha256(complete).equals(expectedSha256, ignoreCase = true)) {
+                complete.delete()
+                part.delete()
+                meta.delete()
+                return false
+            }
+            if (dest.exists() && !dest.delete()) { complete.delete(); return false }
+            if (!complete.renameTo(dest)) {
+                complete.copyTo(dest, overwrite = true)
+                complete.delete()
+            }
+            part.delete()
+            meta.delete()
             return true
         } catch (e: Exception) {
             Log.e(TAG, "download failed: $e")

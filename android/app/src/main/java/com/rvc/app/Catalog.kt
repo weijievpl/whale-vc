@@ -16,6 +16,9 @@ object Catalog {
     private const val TAG = "Catalog"
     private const val CONNECT_TIMEOUT_MS = 5000
     private const val READ_TIMEOUT_MS = 30000
+    private const val MAX_CATALOG_BYTES = 2 * 1024 * 1024
+    private const val MAX_CATALOG_ENTRIES = 4096
+    private const val MAX_CATALOG_DOWNLOAD_BYTES = 2L * 1024 * 1024 * 1024
 
     data class Device(val soc: String, val socId: Int, val v: String)
 
@@ -63,24 +66,55 @@ object Catalog {
 
     /** 拉 catalog.json,成功返回解析结果,失败返回 null。 */
     fun fetch(): CatalogData? {
-        val src = SharedDownloader.probeAndPick(CATALOG_URLS.filter { it.third }
-            .map { SharedDownloader.Source(it.first, it.second) }) ?: return null
+        val trusted = CATALOG_URLS.filter { it.third }.mapNotNull { (name, url, _) ->
+            SharedDownloader.validateHttpsSource(name, url)
+        }
+        val src = SharedDownloader.probeAndPick(trusted) ?: return null
         return try {
-            val conn = URL(src.url).openConnection() as HttpURLConnection
-            conn.connectTimeout = CONNECT_TIMEOUT_MS
-            conn.readTimeout = READ_TIMEOUT_MS
-            conn.instanceFollowRedirects = true
-            if (conn.responseCode in 200..299) {
-                val text = conn.inputStream.bufferedReader().readText()
-                parse(text)
-            } else {
-                Log.w(TAG, "fetch ${src.name} code=${conn.responseCode}")
-                null
-            }
+            val conn = openFollowingHttpsRedirects(src.url)
+            try {
+                if (conn.responseCode in 200..299) {
+                    val bytes = conn.inputStream.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(16 * 1024)
+                        var total = 0
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            total += n
+                            require(total <= MAX_CATALOG_BYTES) { "在线目录超过 2 MiB" }
+                            out.write(buffer, 0, n)
+                        }
+                        out.toByteArray()
+                    }
+                    parse(bytes.toString(Charsets.UTF_8))
+                } else {
+                    Log.w(TAG, "fetch ${src.name} code=${conn.responseCode}")
+                    null
+                }
+            } finally { conn.disconnect() }
         } catch (e: Exception) {
             Log.w(TAG, "fetch failed: $e")
             null
         }
+    }
+
+    private fun openFollowingHttpsRedirects(raw: String): HttpURLConnection {
+        var url = SharedDownloader.validateHttpsSource("catalog", raw)?.url ?: error("目录 URL 必须是 HTTPS")
+        repeat(5) { hop ->
+            val conn = URL(url).openConnection() as HttpURLConnection
+            conn.connectTimeout = CONNECT_TIMEOUT_MS
+            conn.readTimeout = READ_TIMEOUT_MS
+            conn.instanceFollowRedirects = false
+            val code = conn.responseCode
+            if (code !in 300..399) return conn
+            val location = conn.getHeaderField("Location")
+            conn.disconnect()
+            require(hop < 4 && !location.isNullOrBlank()) { "目录重定向无效" }
+            url = SharedDownloader.validateHttpsSource("catalog-redirect", URL(URL(url), location).toString())?.url
+                ?: error("目录重定向目标必须是 HTTPS")
+        }
+        error("目录重定向过多")
     }
 
     fun parse(text: String): CatalogData? {
@@ -98,6 +132,7 @@ object Catalog {
 
             val shared = mutableListOf<SharedEntry>()
             val sArr = root.optJSONArray("shared") ?: JSONArray()
+            require(sArr.length() <= MAX_CATALOG_ENTRIES) { "共享件目录条目过多" }
             for (i in 0 until sArr.length()) {
                 val o = sArr.getJSONObject(i)
                 val mirrors = mutableMapOf<String, String>()
@@ -105,7 +140,14 @@ object Catalog {
                 val mKeys = m.keys()
                 while (mKeys.hasNext()) {
                     val k = mKeys.next()
-                    mirrors[k] = m.getString(k)
+                    SharedDownloader.validateHttpsSource(k, m.getString(k))?.let { mirrors[k] = it.url }
+                }
+                require(shared.size < MAX_CATALOG_ENTRIES) { "目录共享件条目过多" }
+                require(mirrors.size <= 16) { "共享件镜像过多" }
+                val sharedSize = o.optLong("size")
+                val sharedSha = o.optString("sha256").lowercase()
+                require(sharedSize in 1..MAX_CATALOG_DOWNLOAD_BYTES && sharedSha.matches(Regex("[0-9a-f]{64}"))) {
+                    "共享件目录中的大小或 SHA-256 无效"
                 }
                 shared.add(SharedEntry(
                     id = o.optString("id"),
@@ -113,14 +155,15 @@ object Catalog {
                     soc = o.optString("soc"),
                     version = o.optInt("version", 1),
                     file = o.optString("file"),
-                    sha256 = o.optString("sha256"),
-                    size = o.optLong("size"),
+                    sha256 = sharedSha,
+                    size = sharedSize,
                     mirrors = mirrors
                 ))
             }
 
             val roles = mutableListOf<RoleEntry>()
             val rArr = root.optJSONArray("roles") ?: JSONArray()
+            require(rArr.length() <= MAX_CATALOG_ENTRIES) { "角色目录条目过多" }
             for (i in 0 until rArr.length()) {
                 val o = rArr.getJSONObject(i)
                 val files = mutableMapOf<String, RoleFile>()
@@ -134,12 +177,19 @@ object Catalog {
                     val mKeys = m.keys()
                     while (mKeys.hasNext()) {
                         val mk = mKeys.next()
-                        mirrors[mk] = m.getString(mk)
+                        SharedDownloader.validateHttpsSource(mk, m.getString(mk))?.let { mirrors[mk] = it.url }
+                    }
+                    require(files.size < MAX_CATALOG_ENTRIES) { "角色文件目录条目过多" }
+                    require(mirrors.size <= 16) { "角色镜像过多" }
+                    val roleSize = f.optLong("size")
+                    val roleSha = f.optString("sha256").lowercase()
+                    require(roleSize in 1..MAX_CATALOG_DOWNLOAD_BYTES && roleSha.matches(Regex("[0-9a-f]{64}"))) {
+                        "角色目录中的大小或 SHA-256 无效"
                     }
                     files[key] = RoleFile(
                         file = f.optString("file"),
-                        sha256 = f.optString("sha256"),
-                        size = f.optLong("size"),
+                        sha256 = roleSha,
+                        size = roleSize,
                         mirrors = mirrors
                     )
                 }

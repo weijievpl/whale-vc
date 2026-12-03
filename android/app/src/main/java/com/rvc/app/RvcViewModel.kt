@@ -584,6 +584,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     if (soc.isEmpty()) return@withContext "未识别到 SoC → 请用 SAF 导入 shared.zip"
                     val shared = Catalog.compatibleShared(catalog, soc)
                         ?: return@withContext "软件暂不支持 $soc(目录里没有对应共享件)"
+                    if (shared.sha256.isBlank() || !shared.sha256.matches(Regex("[0-9a-fA-F]{64}")) || shared.size <= 0L) {
+                        return@withContext "目录中的共享件校验信息无效"
+                    }
                     if (shared.version < RoleManager.MIN_MODEL_VERSION) {
                         return@withContext "该共享件版本过低(v${shared.version} < v${RoleManager.MIN_MODEL_VERSION}),请升级 App"
                     }
@@ -592,16 +595,19 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     ) {
                         return@withContext "共享件已是最新(v${shared.version}),无需下载"
                     }
-                    val src = SharedDownloader.probeAndPick(
-                        shared.mirrors.map { SharedDownloader.Source(it.key, it.value) }
-                    ) ?: return@withContext "共享件源不可达 → 请用 SAF 导入"
+                    val sources = shared.mirrors.mapNotNull { (name, url) ->
+                        SharedDownloader.validateHttpsSource(name, url)
+                    }
+                    if (sources.isEmpty()) return@withContext "目录没有可信的 HTTPS 共享件源 → 请用 SAF 导入"
+                    val src = SharedDownloader.probeAndPick(sources)
+                        ?: return@withContext "共享件源不可达 → 请用 SAF 导入"
                     val dest = File(core.filesDir, "shared.zip")
-                    val ok = SharedDownloader.download(src, dest) { done, total ->
+                    val ok = SharedDownloader.download(src, dest, shared.size, shared.sha256) { done, total ->
                         val pct = if (total != null && total > 0) ((done * 100) / total).toInt() else 0
                         _downloadProgress.value = pct
                         _downloadState.value = "下载 ${done / 1048576}MB / ${(total ?: 0) / 1048576}MB"
                     }
-                    if (!ok) return@withContext "共享件下载失败 → 请用 SAF 导入"
+                    if (!ok) return@withContext "共享件下载或 SHA-256 校验失败 → 请用 SAF 导入"
                     try {
                         RoleManager.importZipFile(dest, core.filesDir)
                         dest.delete()
@@ -664,19 +670,26 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 try {
-                    if (file.mirrors.isEmpty()) return@withContext "角色 ${role.name} 没有可用镜像"
-                    val src = SharedDownloader.probeAndPick(
-                        file.mirrors.map { SharedDownloader.Source(it.key, it.value) }
-                    ) ?: return@withContext "角色源不可达"
-                    val dest = File(core.filesDir, "role_${role.id}.zip")
-                    val ok = SharedDownloader.download(src, dest) { done, total ->
+                    val safeRoleId = runCatching { ArchivePathSafety.validateModelId(role.id) }.getOrNull()
+                        ?: return@withContext "目录中的角色 ID 无效"
+                    if (file.sha256.isBlank() || !file.sha256.matches(Regex("[0-9a-fA-F]{64}")) || file.size <= 0L) {
+                        return@withContext "目录中的角色文件校验信息无效"
+                    }
+                    val sources = file.mirrors.mapNotNull { (name, url) ->
+                        SharedDownloader.validateHttpsSource(name, url)
+                    }
+                    if (sources.isEmpty()) return@withContext "角色没有可信的 HTTPS 下载源"
+                    val src = SharedDownloader.probeAndPick(sources) ?: return@withContext "角色源不可达"
+                    val dest = File(core.filesDir, "role_${safeRoleId}.zip")
+                    val ok = SharedDownloader.download(src, dest, file.size, file.sha256) { done, total ->
                         val pct = if (total != null && total > 0) ((done * 100) / total).toInt() else 0
                         _downloadProgress.value = pct
                         _downloadState.value = "下载 ${done / 1048576}MB / ${(total ?: 0) / 1048576}MB"
                     }
                     if (!ok) return@withContext "角色下载失败"
                     try {
-                        RoleManager.importZipFile(dest, core.filesDir)
+                        val installedId = RoleManager.importZipFile(dest, core.filesDir, expectedModelId = safeRoleId)
+                        require(installedId == safeRoleId) { "下载角色 ID 与音色包清单不一致" }
                         dest.delete()
                         refreshRoles()
                         "角色 ${role.name} 安装完成 ✔"
