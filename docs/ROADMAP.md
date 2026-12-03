@@ -1,5 +1,15 @@
 # 路线图与已知问题 · 鲸变 WhaleVC
 
+## 0.5.1 安全收尾（JVM 测试和双 flavor 离线构建已通过；未安装）
+
+- ZIP 音色/共享件导入：暂存、路径 containment、ID 校验、SHA 全量验证后切换；1 GiB/entry、2 GiB total、2 GiB source、8192 ZIP entries。
+- interrupted role/shared install 有备份 journal 恢复；扫描忽略点目录并验证目录名与 manifest ID 一致。
+- 在线模型/共享件下载强制 HTTPS、逐跳拒绝 HTTP 重定向，校验大小 + SHA，断点续传绑定最终 URL。
+- 应用内更新要求 GitHub Release APK URL、SHA、大小、versionCode；下载后验证 APK package/signing certificate/versionCode。
+- 恶意 ZIP、恢复事务、update metadata 单元测试；审计边界和未完成风险见 `docs/SECURITY_REVIEW_0.5.1.md`。
+- 尚未装机；不代表真实设备/真实 provider/真实更新服务器测试已完成。
+
+
 > 这份文件记录「现在在哪、下一步做什么、哪些坑已经踩过」。每次发版更新。
 > 所有结论都以**真机实测数字**为准；没有数字的地方明确标注「未验证」。
 

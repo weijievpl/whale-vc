@@ -9,6 +9,15 @@
 
 ## [未发布]
 
+### 安全收尾与输入边界复核
+- 角色包/shared ZIP 事务式暂存、哈希校验后切换；失败不先删旧包；启动时恢复 interrupted backups。
+- ZIP 解压限额/路径规则、目录/manifest 一致性、隐藏临时目录过滤、目录名 UTF-8 byte cap。
+- Catalog 镜像/下载强制 HTTPS、限制重定向降级，检查每个下载的大小与 SHA-256；断点续传来源与 Range 匹配。
+- 应用更新强制清单 SHA/大小/versionCode，下载后核 APK 包名、签名证书和版本号。
+- 外部 ZIP URI 做 scheme/MIME/文件名预筛并在导入时硬限流；外部 helper 命令保持静态常量/枚举参数，不插入用户字符串。
+- 应用内更新清单新增 `version_code`，APK 下载后匹配包名、签名和版本代码；构建助手核对新正式包名。
+- 安全复核详见 `docs/SECURITY_REVIEW_0.5.1.md`。
+
 ### 安全：拒绝 ZIP 音色包路径穿越
 - `model_id` 只允许单一目录名；归档清单与 ZIP entry 路径都拒绝 `..`、绝对路径、反斜线与非法路径段。
 - shared ZIP 只允许写入清单白名单中的模型/周边文件，不能借导入覆盖应用其他私有文件。
