@@ -29,13 +29,14 @@ cd "$REPO_DIR"
 
 echo "== 1/5 版本号 =="
 CUR_CODE=$(grep -oP 'versionCode\s*=\s*\K\d+' "$GRADLE" | head -1)
-NEW_CODE=$((CUR_CODE + 1))
 if [ "$DRY" = "1" ]; then
+  TARGET_CODE="$CUR_CODE"
   echo "   （--dry-run：不改版本号，用当前 $CUR_CODE）"
 else
-  sed -i "s/versionCode = $CUR_CODE/versionCode = $NEW_CODE/" "$GRADLE"
+  TARGET_CODE=$((CUR_CODE + 1))
+  sed -i "s/versionCode = $CUR_CODE/versionCode = $TARGET_CODE/" "$GRADLE"
   sed -i "s/versionName = \"[^\"]*\"/versionName = \"$VER\"/" "$GRADLE"
-  echo "   versionName=$VER  versionCode=$NEW_CODE"
+  echo "   versionName=$VER  versionCode=$TARGET_CODE"
 fi
 
 echo "== 2/5 构建 =="
@@ -47,9 +48,9 @@ echo "   APK $((SIZE/1048576)) MB  sha256=${SHA:0:16}…"
 
 echo "== 3/5 生成 update.json =="
 NOTES=$(awk -v v="## \\[$VER\\]" 'index($0,v)==1{f=1;next} f&&/^## /{exit} f' CHANGELOG.md 2>/dev/null | sed '/^$/d' | head -20 || true)
-python3 - "$SIZE" "$SHA" "$VER" "$TAG" <<'PY' > update.json
+python3 - "$SIZE" "$SHA" "$VER" "$TAG" "$TARGET_CODE" <<'PY' > update.json
 import json, sys
-size, sha, ver, tag = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+size, sha, ver, tag, version_code = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], int(sys.argv[5])
 notes = ""
 try:
     import re
@@ -62,6 +63,7 @@ except Exception:
 print(json.dumps({
     "tag": tag,
     "version": ver,
+    "version_code": version_code,
     "notes": notes or f"鲸变 WhaleVC {ver}",
     "apk_url": f"https://github.com/weijievpl/whale-vc/releases/download/{tag}/app-debug.apk",
     "size": int(size),

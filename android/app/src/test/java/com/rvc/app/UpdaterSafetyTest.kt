@@ -1,0 +1,70 @@
+package com.rvc.app
+
+import com.rvc.app.update.Updater
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.fail
+import org.junit.Test
+
+class UpdaterSafetyTest {
+    @Test
+    fun acceptsTrustedReleaseManifestWithMandatoryDigestSizeAndVersionCode() {
+        val info = Updater.parse(validManifest(), "https://raw.githubusercontent.com/weijievpl/whale-vc/main/update.json")
+        assertEquals("0.6.0", info.version)
+        assertEquals(260L, info.versionCode)
+        assertEquals("a".repeat(64), info.sha256)
+    }
+
+    @Test
+    fun rejectsMissingHashVersionCodeAndInvalidApkHosts() {
+        val noHash = validManifest().apply { remove("sha256") }
+        assertRejected { Updater.parse(noHash, "https://raw.githubusercontent.com/weijievpl/whale-vc/main/update.json") }
+        val noCode = validManifest().apply { remove("version_code") }
+        assertRejected { Updater.parse(noCode, "https://raw.githubusercontent.com/weijievpl/whale-vc/main/update.json") }
+        val otherHost = validManifest().apply { put("apk_url", "https://example.com/app-debug.apk") }
+        assertRejected { Updater.parse(otherHost, "https://raw.githubusercontent.com/weijievpl/whale-vc/main/update.json") }
+        val cleartext = validManifest().apply { put("apk_url", "http://github.com/weijievpl/whale-vc/releases/download/v0.6.0/app-debug.apk") }
+        assertRejected { Updater.parse(cleartext, "https://raw.githubusercontent.com/weijievpl/whale-vc/main/update.json") }
+        val traversalAsset = validManifest().apply { put("apk_url", "https://github.com/weijievpl/whale-vc/releases/download/v0.6.0/../evil.apk") }
+        assertRejected { Updater.parse(traversalAsset, "https://raw.githubusercontent.com/weijievpl/whale-vc/main/update.json") }
+        assertRejected { Updater.requireHttpsUrl("https://user:pass@example.com/update.json") }
+    }
+
+    @Test
+    fun rejectsDifferentOrMissingSignerSets() {
+        assertEquals(true, Updater.signerHashesMatch(setOf("certificate"), setOf("certificate")))
+        assertEquals(false, Updater.signerHashesMatch(setOf("attacker"), setOf("certificate")))
+        assertEquals(false, Updater.signerHashesMatch(emptySet(), setOf("certificate")))
+    }
+
+    @Test
+    fun requiresExactNonEmptySignerSetMatch() {
+        assertEquals(true, Updater.signerHashesMatch(setOf("sha256-a"), setOf("sha256-a")))
+        assertEquals(false, Updater.signerHashesMatch(setOf("sha256-b"), setOf("sha256-a")))
+        assertEquals(false, Updater.signerHashesMatch(emptySet(), setOf("sha256-a")))
+    }
+
+    @Test
+    fun rejectsVersionCodeRollback() {
+        val stale = validManifest().put("version_code", 1)
+        assertRejected { Updater.parse(stale, "https://raw.githubusercontent.com/weijievpl/whale-vc/main/update.json") }
+    }
+
+    private fun validManifest() = JSONObject()
+        .put("tag", "v0.6.0")
+        .put("version", "0.6.0")
+        .put("version_code", 260)
+        .put("apk_url", "https://github.com/weijievpl/whale-vc/releases/download/v0.6.0/app-debug.apk")
+        .put("page_url", "https://github.com/weijievpl/whale-vc/releases")
+        .put("size", 1000)
+        .put("sha256", "a".repeat(64))
+
+    private fun assertRejected(block: () -> Unit) {
+        try {
+            block()
+            fail("expected invalid update metadata to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // expected
+        }
+    }
+}

@@ -44,6 +44,8 @@ object Updater {
     const val REPO_URL = "https://github.com/$OWNER/$REPO"
     const val RELEASES_URL = "$REPO_URL/releases"
     private const val BRANCH = "main"
+    private const val MAX_APK_BYTES = 512L * 1024 * 1024
+    private const val MAX_UPDATE_JSON_CHARS = 256 * 1024
 
     private const val RELEASE_CHANNEL = "$REPO_URL/releases/latest/download/update.json"
     private const val RAW_CHANNEL =
@@ -63,6 +65,7 @@ object Updater {
         val apkUrl: String,
         val size: Long,
         val sha256: String,
+        val versionCode: Long,
         val minVersion: String?,
         val pageUrl: String,
     ) {
@@ -80,6 +83,53 @@ object Updater {
     // ------------------------------------------------------------ 版本比较
 
     /** 远程版本是否比本地新。支持 0.4.200a / v0.4.201 / 1.2.3-beta2 等写法。 */
+    internal fun signerHashesMatch(parsed: Set<String>, installed: Set<String>): Boolean =
+        parsed.isNotEmpty() && parsed == installed
+
+    private fun apkSignerHashes(info: android.content.pm.PackageInfo): Set<String> {
+        val signers = if (Build.VERSION.SDK_INT >= 28) {
+            info.signingInfo?.apkContentsSigners?.toList().orEmpty()
+        } else {
+            @Suppress("DEPRECATION")
+            info.signatures?.toList().orEmpty()
+        }
+        return signers.map {
+            MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).joinToString("") { b -> "%02x".format(b) }
+        }.toSet()
+    }
+
+    internal fun apkMatchesInstalledIdentity(ctx: Context, apk: File, expectedVersionCode: Long): Boolean {
+        if (!apk.isFile || apk.length() !in 1..MAX_APK_BYTES) return false
+        return runCatching {
+            val pm = ctx.packageManager
+            val parsed = if (Build.VERSION.SDK_INT >= 33) {
+                pm.getPackageArchiveInfo(apk.absolutePath, android.content.pm.PackageManager.PackageInfoFlags.of(
+                    android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES.toLong()
+                ))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageArchiveInfo(apk.absolutePath, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+            } ?: return false
+            val parsedSignerHashes = apkSignerHashes(parsed)
+            val current = if (Build.VERSION.SDK_INT >= 33) {
+                pm.getPackageInfo(ctx.packageName, android.content.pm.PackageManager.PackageInfoFlags.of(
+                    android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES.toLong()
+                ))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(ctx.packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+            }
+            val currentSignerHashes = apkSignerHashes(current)
+            if (parsed.packageName != BuildConfig.APPLICATION_ID ||
+                !signerHashesMatch(parsedSignerHashes, currentSignerHashes)) return false
+            val versionCode = if (Build.VERSION.SDK_INT >= 28) parsed.longVersionCode else {
+                @Suppress("DEPRECATION")
+                parsed.versionCode.toLong()
+            }
+            versionCode == expectedVersionCode && versionCode >= BuildConfig.VERSION_CODE
+        }.getOrDefault(false)
+    }
+
     fun isNewer(remote: String, local: String): Boolean {
         val a = verKey(remote)
         val b = verKey(local)
@@ -110,11 +160,11 @@ object Updater {
     suspend fun check(ctx: Context, customUrl: String? = null): Result =
         withContext(Dispatchers.IO) {
             val urls = buildList {
-                if (!customUrl.isNullOrBlank()) add(customUrl.trim())
+                // Trust metadata only from GitHub over direct HTTPS. A proxy serving both the
+                // manifest and its checksum can replace an APK and its claimed SHA together.
                 add(RELEASE_CHANNEL)
                 add(RAW_CHANNEL)
-                BUILTIN_MIRRORS.forEach { add(it + RELEASE_CHANNEL) }
-                BUILTIN_MIRRORS.forEach { add(it + RAW_CHANNEL) }
+                if (!customUrl.isNullOrBlank()) add(requireHttpsUrl(customUrl.trim()))
             }
             var lastErr = "更新源不可达"
             for (u in urls) {
@@ -124,7 +174,7 @@ object Updater {
                         lastErr = "更新源缺少 version 字段"
                         continue
                     }
-                    return@withContext if (isNewer(info.version, BuildConfig.VERSION_NAME)) {
+                    return@withContext if (info.versionCode > BuildConfig.VERSION_CODE || isNewer(info.version, BuildConfig.VERSION_NAME)) {
                         Result.Newer(info)
                     } else {
                         Result.Latest(u)
@@ -143,44 +193,106 @@ object Updater {
         else -> "检查失败：${t.message ?: t.javaClass.simpleName}"
     }
 
-    private fun parse(j: JSONObject, from: String): Info {
+    internal fun parse(j: JSONObject, from: String): Info {
         val tag = j.optString("tag").ifBlank { "v" + j.optString("version") }
         val version = j.optString("version").ifBlank { tag.removePrefix("v") }
         val apk = j.optString("apk_url").ifBlank {
-            // 允许只给 asset 名，按 tag 拼标准下载地址
             val asset = j.optString("asset")
             if (asset.isNotBlank()) "$REPO_URL/releases/download/$tag/$asset" else ""
         }
+        val safeUrl = requireGithubReleaseApkUrl(apk)
+        val expectedVersionCode = j.optLong("version_code", -1L)
+        require(expectedVersionCode >= BuildConfig.VERSION_CODE) { "update.json 版本号缺失或低于当前版本" }
+        val digest = j.optString("sha256").lowercase()
+        require(digest.matches(Regex("[0-9a-f]{64}"))) { "update.json 缺少有效 SHA-256" }
+        require(j.optLong("size", 0L) in 1..MAX_APK_BYTES) { "update.json APK 大小无效" }
         return Info(
             tag = tag,
             version = version,
             notes = j.optString("notes").ifBlank { "（无更新说明）" },
-            apkUrl = apk,
-            size = j.optLong("size", 0L),
-            sha256 = j.optString("sha256"),
+            apkUrl = safeUrl,
+            size = j.getLong("size"),
+            sha256 = digest,
+            versionCode = expectedVersionCode,
             minVersion = j.optString("min_version").takeIf { it.isNotBlank() },
-            pageUrl = j.optString("page_url").ifBlank { RELEASES_URL },
+            pageUrl = requireHttpsUrl(j.optString("page_url").ifBlank { RELEASES_URL }),
         )
     }
 
+    internal fun requireHttpsUrl(raw: String): String {
+        val uri = java.net.URI(raw)
+        require(uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()) {
+            "更新地址必须是 HTTPS URL"
+        }
+        require(uri.userInfo == null) { "更新地址不能包含 userinfo" }
+        return uri.toASCIIString()
+    }
+
+    internal fun requireGithubReleaseApkUrl(raw: String): String {
+        val safe = requireHttpsUrl(raw)
+        val uri = java.net.URI(safe)
+        require(uri.host.equals("github.com", ignoreCase = true) && uri.port in listOf(-1, 443)) {
+            "更新 APK 必须来自鲸变 GitHub Release"
+        }
+        val path = uri.path
+        val requiredPrefix = "/$OWNER/$REPO/releases/download/"
+        val tagPart = path.removePrefix(requiredPrefix).removeSuffix("/app-debug.apk")
+        require(path.startsWith(requiredPrefix) && path.endsWith("/app-debug.apk") &&
+            tagPart.matches(Regex("[A-Za-z0-9._-]{1,100}")) && !tagPart.contains("..")) {
+            "更新 APK 不是预期的 Release 资产"
+        }
+        return safe
+    }
+
     private fun getText(url: String): String {
-        val c = open(url)
+        val c = openFollowingHttpsRedirects(url)
         try {
             val code = c.responseCode
             if (code != 200) throw IllegalStateException("HTTP $code")
             val ct = c.contentType.orEmpty()
             if (ct.startsWith("text/html")) throw IllegalStateException("返回网页而不是数据")
-            return c.inputStream.bufferedReader().readText()
+            return c.inputStream.bufferedReader().use { reader ->
+                val result = StringBuilder()
+                val buffer = CharArray(8192)
+                var count = 0
+                while (true) {
+                    val n = reader.read(buffer)
+                    if (n < 0) break
+                    count += n
+                    require(count <= MAX_UPDATE_JSON_CHARS) { "update.json 超过大小限制" }
+                    result.append(buffer, 0, n)
+                }
+                result.toString()
+            }
         } finally {
             c.disconnect()
         }
     }
 
+    private fun openFollowingHttpsRedirects(rawUrl: String): HttpURLConnection {
+        var current = requireHttpsUrl(rawUrl)
+        repeat(6) { hop ->
+            val c = (URL(current).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 20_000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", "WhaleVC-updater/${BuildConfig.VERSION_NAME}")
+            }
+            val code = c.responseCode
+            if (code !in 300..399) return c
+            val location = c.getHeaderField("Location")
+            c.disconnect()
+            require(hop < 5 && !location.isNullOrBlank()) { "更新源重定向链无效" }
+            current = requireHttpsUrl(URL(URL(current), location).toString())
+        }
+        error("更新源重定向过多")
+    }
+
     private fun open(url: String): HttpURLConnection =
-        (URL(url).openConnection() as HttpURLConnection).apply {
+        (URL(requireHttpsUrl(url)).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 20_000
-            instanceFollowRedirects = true
+            instanceFollowRedirects = false
             setRequestProperty("User-Agent", "WhaleVC-updater/${BuildConfig.VERSION_NAME}")
         }
 
@@ -197,7 +309,8 @@ object Updater {
     ): File = withContext(Dispatchers.IO) {
         require(info.apkUrl.isNotBlank()) { "update.json 缺少 apk_url" }
         val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
-        val out = File(dir, "whalevc-${info.tag}.apk")
+        require(dir.isDirectory) { "无法创建更新缓存目录" }
+        val out = File(dir, "whalevc-${info.versionCode}-${info.sha256.take(16)}.apk")
         val sources = buildList {
             add(info.apkUrl)
             BUILTIN_MIRRORS.forEach { add(it + info.apkUrl) }
@@ -207,13 +320,11 @@ object Updater {
             try {
                 out.delete()
                 fetch(src, out, info.size, onProgress)
-                if (info.sha256.isNotBlank()) {
-                    val got = sha256(out)
-                    if (!got.equals(info.sha256, ignoreCase = true)) {
-                        // 下载完整但内容与发布信息不符：这比"某个镜像挂了"严重得多，
-                        // 必须优先报出来，不能被后面镜像的 5xx 覆盖。
-                        throw IllegalStateException("SHA-256 校验失败（下载内容与发布信息不一致）")
-                    }
+                if (!sha256(out).equals(info.sha256, ignoreCase = true)) {
+                    throw IllegalStateException("SHA-256 校验失败（下载内容与发布信息不一致）")
+                }
+                if (!apkMatchesInstalledIdentity(ctx, out, info.versionCode)) {
+                    throw IllegalStateException("APK 包名、签名或 versionCode 与当前应用不匹配")
                 }
                 return@withContext out
             } catch (t: Throwable) {
@@ -235,7 +346,7 @@ object Updater {
         expectSize: Long,
         onProgress: (Long, Long, String) -> Unit,
     ) {
-        val c = open(src)
+        val c = openFollowingHttpsRedirects(src)
         try {
             val code = c.responseCode
             if (code != 200) throw IllegalStateException("HTTP $code")
@@ -248,8 +359,11 @@ object Updater {
                     while (true) {
                         val n = input.read(buf)
                         if (n <= 0) break
-                        os.write(buf, 0, n)
                         got += n
+                        if (got > expectSize || got > MAX_APK_BYTES) {
+                            throw IllegalStateException("下载内容超过 update.json 声明大小")
+                        }
+                        os.write(buf, 0, n)
                         val now = System.currentTimeMillis()
                         if (now - lastTick > 250) {
                             lastTick = now
