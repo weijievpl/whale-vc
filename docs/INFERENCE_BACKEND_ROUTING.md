@@ -94,16 +94,22 @@ ContentVec 文件找不到时（`onnx_role.py:1287-1289` 的 `if not self.use_cv
 
 四个门控任一不满足 → **直接跳过 HTP，不打任何原因日志**（`gen_htp` 保持 `False`）。
 
+**这里要区分两件事**，很容易混为一谈：
+
+- **「缺文件没有原因归因」**：文件不存在时，代码只是让 `if` 条件不成立，不打印任何说明，所以事后无法从日志判断「是因为缺 ctx」还是「因为缺 sgen」还是「因为角色名不含胡桃」。
+- **「整个过程没有诊断信息」**：不成立。引擎创建期仍会打印 `_diag` 行（`onnx_role.py:1208-1212`），`ctx_status` 也会记录被尝试加载的那些 ctx。**有诊断，但缺归因**。
+
 ---
 
-## 3. 四种状态的分别判定
+## 3. 五种状态的分别判定
 
 | 状态 | ctx 尝试加载 | 加载结果 | 实际执行（默认路径） | `mode` 串 | 可观察证据 |
 | --- | --- | --- | --- | --- | --- |
-| **A. ctx 未部署** | 否（文件不存在直接跳过） | 无登记 | 全 ORT | `ORT(CPU) 全部 + ContentVec(ORT-10240)` | `ctx_ok=0/0`；**无任何原因日志** |
-| **B. fromhar 加载失败** | 是 | 失败（记 err + traceback） | ContentVec/F0/SineGen ORT，gen 回落 `hutao.onnx` | `HTP(hub+f0) + ORT(gen)` 或全 ORT | `ctx_detail.fromhar{ok:false}`；`gen_htp=0`；`[onnxrole] fromhar HTP 失败，回落 ORT` |
-| **C. hubert / RMVPE 加载失败** | 是 | 失败 | ContentVec/F0/SineGen ORT，**gen 仍按 `gen_htp`/`gen_ctx` 走 fromhar HTP** | **`ORT(CPU) 全部`（与执行态不符）** | 见 §4 |
-| **D. F0 guard 失败** | 是 | 成功 | F0 强制 CPU，其余不变 | `HTP(hub+gen)+ORT(f0) ...` | `[f0-guard]` 日志；`f0_backend=CPU（原因）` |
+| **A. ctx 未部署** | 否（文件不存在直接跳过） | 无登记 | 全 ORT | `ORT(CPU) 全部 + ContentVec(ORT-10240)` | `ctx_ok=0/0`；**有 `_diag` 行，但无缺文件归因** |
+| **B. fromhar 加载失败** | 是 | 失败（记 err + traceback） | ContentVec/F0/SineGen ORT，gen 回落 `hutao.onnx` | `HTP(hub+f0) + ORT(gen)` 或全 ORT | `ctx_detail.fromhar{ok:false}`；`gen_htp=False`；`[onnxrole] fromhar HTP 失败，回落 ORT` |
+| **C. hubert / RMVPE 加载失败** | 是 | 失败 | ContentVec/F0/SineGen ORT，**gen 仍按 `gen_htp`/`gen_ctx` 走 fromhar HTP** | **`ORT(CPU) 全部`（与执行态不符）** | 见 §4.1 |
+| **D. sgen 会话创建失败** | 是（fromhar 已加载成功） | **fromhar 记 `ok=True`**，sgen 抛异常 | gen 整体回落 ORT | 取决于后续分支 | **`ctx_ok` 把 fromhar 计为成功，但 gen 实际没走 HTP**，见 §4.2 |
+| **E. F0 guard 失败** | 是 | 成功 | F0 强制 CPU，其余不变 | `HTP(hub+gen)+ORT(f0) ...` | `[f0-guard]` 日志；`f0_backend=CPU（原因）` |
 
 ---
 
@@ -128,13 +134,37 @@ except Exception as e:
 
 **因此：`mode` 在此状态下会声称「全部 ORT」，而 Python 侧的生成器分支仍指向 fromhar HTP。**
 
-### 4.2 未知（不得当作事实）
+### 4.2 sgen 会话创建失败：ctx 记录与最终回退不一致
+
+`onnx_role.py:1146-1151` 的执行顺序是：
+
+```python
+_ctx_load(gs, gen_ctx_path, 'hutao_fromhar')   # ① 先登记 ctx 成功
+self.gen_ctx = gs
+self._gen_ctx_path = gen_ctx_path
+self.gen_htp = True
+self.s_sgen = self.o.session(gen_sgen_path, threads)   # ② 再建 sgen 会话
+```
+
+`s_sgen` 的创建在同一 `try` 内、且**在 `_ctx_load` 之后**。若第 ② 步抛异常，异常处理器（`onnx_role.py:1152-1156`）会把 `gen_htp=False`、`gen_ctx=None`、`s_sgen=None`，但 **`ctx_status['hutao_fromhar']` 已被登记为 `ok=True`，不会回滚**。
+
+结果：`ctx_ok` 会把这个 ctx 算作成功，而生成器实际上已经回落到 ORT。**`ctx_ok` 的分母与分子都不反映最终的 gen 路由。**
+
+这与 §4.1 的状态 C 是两类不同的不一致：
+
+| 维度 | 状态 C（hubert/rmvpe 失败） | 状态 D（sgen 失败） |
+| --- | --- | --- |
+| `ctx_ok` 是否反映真实 | 是（记 FAIL） | **否**（fromhar 记 OK，但 gen 已回落） |
+| `gen_htp` | 仍为 `True` | 被置 `False` |
+| `mode` 是否与执行态一致 | 不一致（称全 ORT） | 取决于后续分支，未逐一验证 |
+
+### 4.3 未知（不得当作事实）
 
 - **原生层（gsv/QNN）对象在 `gsv=None` 之后的真实存活状态未验证。** Python 引用还在，不代表 HTP 图仍可 `run()`，也不代表 QNN 上下文没被释放。
 - 该状态在真机上**是否可达**未验证（取决于 hubert/rmvpe ctx 是否真的会初始化失败）。
 - 因此：**不能断言「设备上一定还在 HTP 上跑」**，只能说「Python 路径没有切换，`mode` 与实际路径可能不一致」。
 
-### 4.3 `mode` 字符串本身的脆弱点
+### 4.4 `mode` 字符串本身的脆弱点
 
 - `.replace()` 是**字面量匹配**：`onnx_role.py:1248` 与 `:1299` 都把 `'HTP(hub+f0+gen)'` 替换成 `'HTP(hub+gen)+ORT(f0)'`。若当前 `mode` 是 `'HTP(hub+f0) + ORT(gen)'`（`gen_htp=False` 时的写法，`onnx_role.py:1197-1198`），**该替换是空操作**，`mode` 不会体现 F0 已降到 CPU。
 - 状态 C 下 `mode` 被整体覆盖成 `'ORT(CPU) 全部'`，原串丢失。
@@ -148,16 +178,31 @@ except Exception as e:
 
 `info()`（`onnx_role.py:4394-4460`）包含：`mode`、`f0_backend`（含原因）、`feat`、`ctx_src`、`init`、逐段耗时（`hub/f0/gen(sgen+htp)`）、`ctx_ok=n/m`、`ctx_detail` 摘要、`gate`、`audio_err`。
 
-**`info()` 中没有 `gen_htp`。** 想确认生成器到底走没走 HTP，只能看启动期 `_diag` 日志（`onnx_role.py:1208-1212`），或 `rvc_py.log` 里的「执行路径 = ... | gen_htp=1/0」。
+**`info()` 中没有 `gen_htp`。** 想确认生成器到底走没走 HTP，只能看启动期 `_diag` 日志（`onnx_role.py:1208-1212`）或 `rvc_py.log` 里的「执行路径 = … | gen_htp=…」。
 
-### 5.2 现有探针的能力边界
+两条读取时的注意事项：
+
+1. **`gen_htp` 打印的是 Python 布尔值 `True` / `False`**（`%s` 格式化），不是 `0/1`。日志里写成 `gen_htp=1` 的记录与当前代码不符，应以 `gen_htp=True` 为准。
+2. **`_diag` 是引擎创建期间的一次快照，不是最终态。** 它打印于 `onnx_role.py:1208-1212`，而 `mode` 的后续改写发生在更后面：`onnx_role.py:1236`（`use_htp=False` 时覆盖成 `'ORT(CPU) 全部'`）、`onnx_role.py:1283` 附近（追加 `+ ContentVec(ORT-10240)`）。因此 `_diag` 里的 `mode` 可能是初始值 `'unknown'` 或中间值，**不能当作最终执行路径**；`gen_htp`/`use_htp` 两个布尔字段在同一快照里同样只代表那一刻。
+
+### 5.2 `ctx_ok` / `ctx_detail` 的可见粒度
+
+| 渠道 | 提供什么 | 局限 |
+| --- | --- | --- |
+| `info()`（`onnx_role.py:4419,4452`） | 只有摘要 `_ctx_brief`：`名称:OK/耗时ms` 或 `名称:FAIL/耗时ms` | **不含 `err`、`sdk` 字段**；无法看到失败原因 |
+| 离线状态 JSON（`onnx_role.py:3571-3574`） | 完整 `ctx_detail`：`{ok, ms, sdk, err}` | 只在离线采样流程里产出，不是实时路径 |
+| `rvc_py.log` | `_ctx_load` 抛出的异常文本 + `_diag` 行 | 只保留尾部，可能被冲掉 |
+
+结论：要拿到某个 ctx 的**完整失败原因**，必须看日志或离线 JSON；`info()` 只能告诉你是哪个 ctx 挂了、挂了多久。
+
+### 5.3 现有探针的能力边界
 
 - `AutoProbe.kt:32-63`（DebugScreen「QNN探针」）：输出运行库存在性、模型目录、`OrtQnnProbe.sweep` 结果。
 - `AutoProbe.kt:69+`：麦克风端到端自检。
 - 两者**都只观察当前已部署状态**：ctx 在就报 OK，不在就报缺失。**不会自动构造 fallback 矩阵**（不会伪造 ctx 缺失、不会注入加载失败）。
 - 要复现状态 B/C，必须人为制造条件（临时改名/移走 ctx 文件），那属于**设备操作**，需负责人批准，本任务未做。
 
-### 5.3 最小真机验证步骤（未执行）
+### 5.4 最小真机验证步骤（未执行）
 
 1. 安装 debug APK（**需批准**）。
 2. 创建引擎后读启动日志的 `执行路径` 行，核对 `gen_htp`。
@@ -177,7 +222,15 @@ except Exception as e:
 | 找出 `mode.replace()` 的字面量改写点 | 验证 QNN/ORT 会话是否真的能跑 |
 | 用 fixture 自检检测规则本身是否可靠 | 替代真机或单元测试 |
 
-`--selftest` 用 5 个固定源码 fixture 检验检测逻辑（三调用点、四调用点、部分回退、完全回退、`mode.replace` 识别），**只证明规则能按预期识别写法**，不代表产品代码在设备上的行为。
+`--selftest` 用 5 个固定源码 fixture 检验检测逻辑（三调用点、四调用点、部分回退、完全回退、`mode.replace` 识别）。
+
+**自测的能力边界（必须一起读）：**
+
+- 它只证明**检测规则本身**能按预期识别那几种写法（例如「4 个调用点 → 报 4，不写死 3」）。
+- 它**不证明**产品代码在设备上的真实执行路径，也不证明某个 fallback 分支可达。
+- fixture 是手写的最小片段，不含真实控制流、异常来源和原生调用。
+
+**结论钉到 revision：** 脚本在报告头部输出 `仓库 revision`（`git rev-parse HEAD`）与被测源码的 `sha256` 前 16 位；`--json` 里是完整字段 `repo_revision` 与 `source_sha256`。引用本工具的结论时，请连同这两个值一起引用，否则结论无法对应到具体代码版本。
 
 ---
 
@@ -212,6 +265,9 @@ except Exception as e:
 $ git fetch gh && git rev-parse gh/main
 d1502d1bcb5ccb46a25f9ba74aafa36e3f562c75
 
+$ git rev-parse HEAD   # 记录工具运行所在提交
+961706b34e6f3eb144404d44c90b490e87e1bfe0
+
 $ python3 tools/diag_backend_routing.py --selftest
   [PASS] 三个 ctx 调用 → 分母 3
   [PASS] 四个 ctx 调用 → 分母 4（检测器不写死 3）
@@ -221,6 +277,10 @@ $ python3 tools/diag_backend_routing.py --selftest
   exit 0
 
 $ python3 tools/diag_backend_routing.py
+  源码: android/app/src/main/python/onnx_role.py
+  仓库 revision: 961706b34e6f3eb144404d44c90b490e87e1bfe0
+  被测源码 sha256: adc95557ab6b7f06…
+  范围: AST 静态结构取证；不是运行时模拟，不证明设备上的必然执行
   [1] _ctx_load 调用点：1146 hutao_fromhar / 1191 hubert_mix_def_t4800 / 1193 rmvpe_fp32_64
       → 分母最大 = 3
   [2] 部分回退：line 1199 重置 gsv, use_htp
