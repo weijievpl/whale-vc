@@ -16,7 +16,7 @@
 import { createServer } from 'node:net';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomUUID, randomBytes } from 'node:crypto';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, openSync, closeSync, unlinkSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 const MAX_ROUND_TRIPS = 8;
@@ -297,32 +297,58 @@ export function getTaskStatus(db, role, args) {
   };
 }
 
+// 简单节流：每分钟最多 5 次配对失败，防止暴力猜码
+let pairFails = [];
+function pairThrottle() {
+  const t = Date.now();
+  pairFails = pairFails.filter((x) => t - x < 60000);
+  if (pairFails.length >= 5) throw new Error('配对尝试过于频繁，请稍后再试');
+}
+function sleepMs(ms) { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch {} }
+function withFileLock(lockPath, fn) {
+  let fd;
+  for (let i = 0; i < 100; i++) {
+    try { fd = openSync(lockPath, 'wx'); break; } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      sleepMs(20);
+    }
+  }
+  if (fd === undefined) throw new Error('配对锁超时');
+  try { return fn(); } finally { try { closeSync(fd); } catch {} try { unlinkSync(lockPath); } catch {} }
+}
+
+/**
+ * 验证并消费配对码、轮换 token —— 整个过程放在跨进程文件锁里，
+ * 保证同一个码最多成功一次，避免两个并发 pair 各自生成不同 token。
+ */
 function pairRole(tokens, pairCtx, args) {
   if (!pairCtx) throw new Error('pair 未启用');
   const raw = String(args.code || '');
-  const codes = loadPairCodes(pairCtx.codesPath);
-  const entry = codes[raw];
-  if (!entry) throw new Error('配对码无效');
-  if (Number(entry.expires || 0) < Date.now()) throw new Error('配对码已过期');
-  const role = entry.role;
-  if (!['main', 'brain', 'auditor'].includes(role)) throw new Error('配对码角色非法');
+  if (!raw) throw new Error('缺少配对码');
+  return withFileLock(pairCtx.codesPath + '.lock', () => {
+    pairThrottle();
+    const codes = loadPairCodes(pairCtx.codesPath);
+    const entry = codes[raw];
+    if (!entry) { pairFails.push(Date.now()); throw new Error('配对码无效'); }
+    if (Number(entry.expires || 0) < Date.now()) { pairFails.push(Date.now()); throw new Error('配对码已过期'); }
+    const role = entry.role;
+    if (!['main', 'brain', 'auditor'].includes(role)) throw new Error('配对码角色非法');
 
-  const token = randomBytes(32).toString('base64url');
-  const hash = sha256(token);
+    // 先消费配对码（同一把锁内），再轮换 token
+    delete codes[raw];
+    writeFileSync(pairCtx.codesPath, JSON.stringify(codes, null, 2) + '\n', { mode: 0o600 });
 
-  // 轮换 tokens.json：移除该角色旧哈希，写入新哈希
-  const cur = JSON.parse(readFileSync(pairCtx.tokensPath, 'utf8'));
-  cur[role] = hash;
-  writeFileSync(pairCtx.tokensPath, JSON.stringify(cur, null, 2) + '\n', { mode: 0o600 });
+    const token = randomBytes(32).toString('base64url');
+    const hash = sha256(token);
+    const cur = JSON.parse(readFileSync(pairCtx.tokensPath, 'utf8'));
+    cur[role] = hash;
+    writeFileSync(pairCtx.tokensPath, JSON.stringify(cur, null, 2) + '\n', { mode: 0o600 });
 
-  delete codes[raw];
-  writeFileSync(pairCtx.codesPath, JSON.stringify(codes, null, 2) + '\n', { mode: 0o600 });
+    for (const [h, r] of [...tokens.entries()]) if (r === role) tokens.delete(h);
+    tokens.set(hash, role);
 
-  // 同步内存映射
-  for (const [h, r] of [...tokens.entries()]) if (r === role) tokens.delete(h);
-  tokens.set(hash, role);
-
-  return { ok: true, result: { role, token } };
+    return { ok: true, result: { role, token } };
+  });
 }
 
 const HANDLERS = {

@@ -328,8 +328,40 @@ test('一次性配对码：无 token 可换取角色 token，且用后即焚', a
     const inbox = await req({ op: 'list_inbox', token: tok, args: {} });
     assert.equal(inbox.ok, true);
 
+    // 旧 token 已因轮换失效
+    const oldTok = TOKENS.brain;
+    const oldTry = await req({ op: 'list_inbox', token: oldTok, args: {} });
+    assert.equal(oldTry.ok, false);
+
     // 同一配对码第二次失效
     const again = await req({ op: 'pair', args: { code } });
     assert.equal(again.ok, false);
+  } finally { daemon.kill(); }
+});
+
+
+test('并发配对：同一配对码同时被两个请求使用，最多成功一次', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dshmsg-pair2-'));
+  const tokensPath = join(dir, 'tokens.json');
+  const map = {}; for (const [r, t] of Object.entries(TOKENS)) map[r] = sha(t);
+  writeFileSync(tokensPath, JSON.stringify(map));
+  const code = 'aa'.repeat(16);
+  writeFileSync(join(dir, 'pair-codes.json'), JSON.stringify({ [code]: { role: 'brain', expires: Date.now() + 60000 } }));
+  const port = 27000 + Math.floor(Math.random() * 1000);
+  const daemon = spawn(process.execPath, [join(ROOT, 'bridge-daemon.mjs'), '--port', String(port), '--db', join(dir, 'msg.db'), '--tokens', tokensPath], { stdio: ['ignore', 'pipe', 'inherit'] });
+  await new Promise((r) => daemon.stdout.once('data', r));
+  const req = (obj) => new Promise((resolve, reject) => {
+    const s = connect(port, '127.0.0.1'); let d = '';
+    s.on('connect', () => s.write(JSON.stringify(obj) + '\n'));
+    s.on('data', (c) => { d += c; const i = d.indexOf('\n'); if (i >= 0) { s.destroy(); resolve(JSON.parse(d.slice(0, i))); } });
+    s.on('error', reject);
+  });
+  try {
+    const [a, b] = await Promise.all([
+      req({ op: 'pair', args: { code } }),
+      req({ op: 'pair', args: { code } }),
+    ]);
+    const okCount = [a, b].filter((x) => x.ok === true).length;
+    assert.equal(okCount, 1, '同一码只能成功一次');
   } finally { daemon.kill(); }
 });
