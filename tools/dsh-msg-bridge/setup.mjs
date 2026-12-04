@@ -48,7 +48,7 @@ writeFileSync(join(dir, 'tokens.json'), JSON.stringify(hashes, null, 2) + '\n', 
 const codes = {};
 const lines = ['# 一次性配对码（24h 有效，用后即焚）。只把对应角色那一行给对方。'];
 for (const role of roles) {
-  const code = randomBytes(6).toString('hex');
+  const code = randomBytes(16).toString("hex");
   codes[code] = { role, expires: Date.now() + 24 * 3600 * 1000 };
   lines.push(`${role}\t${code}`);
 }
