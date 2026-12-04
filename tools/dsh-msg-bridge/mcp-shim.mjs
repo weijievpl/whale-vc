@@ -96,8 +96,19 @@ function send(obj) {
   process.stdout.write(JSON.stringify(obj) + '\n');
 }
 
+const cancelled = new Set();
+
 async function handle(msg) {
   const { id, method, params } = msg;
+
+  if (method === 'notifications/cancelled') {
+    const rid = params?.requestId;
+    if (rid !== undefined) cancelled.add(String(rid));
+    return;
+  }
+  if (method === 'resources/list') { send({ jsonrpc: '2.0', id, result: { resources: [] } }); return; }
+  if (method === 'prompts/list') { send({ jsonrpc: '2.0', id, result: { prompts: [] } }); return; }
+  if (method === 'logging/setLevel') { send({ jsonrpc: '2.0', id, result: {} }); return; }
 
   if (method === 'initialize') {
     send({
@@ -118,12 +129,21 @@ async function handle(msg) {
   if (method === 'tools/call') {
     const name = params?.name;
     const args = params?.arguments || {};
+    const progressToken = params?._meta?.progressToken;
     if (!TOOLS.some((t) => t.name === name)) {
       send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: `未知工具 ${name}` }], isError: true } });
       return;
     }
+    if (progressToken !== undefined) {
+      send({ jsonrpc: '2.0', method: 'notifications/progress', params: { progressToken, progress: 0, total: 1 } });
+    }
     try {
       const res = await forward(name, args);
+      // 已被客户端取消：不再回 result，避免对已取消请求写回复
+      if (cancelled.has(String(id))) { cancelled.delete(String(id)); return; }
+      if (progressToken !== undefined) {
+        send({ jsonrpc: '2.0', method: 'notifications/progress', params: { progressToken, progress: 1, total: 1 } });
+      }
       if (!res.ok) {
         send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: `错误: ${res.error}` }], isError: true } });
       } else {

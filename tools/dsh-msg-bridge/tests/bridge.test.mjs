@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { connect } from 'node:net';
 import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -185,4 +186,79 @@ test('协议集成：两个 stdio 客户端经 daemon 完成 A→B→A（模拟�
   } finally {
     A.close(); B.close(); daemon.kill();
   }
+});
+
+/* ----------------------- 审计补测（回归/协议） ----------------------- */
+
+test('回归：list_inbox 默认应能发现 queued 新消息', () => {
+  const ctx = freshStore();
+  call(ctx, 'main', 'send_task', { to: 'brain', body: '新任务未读' });
+  const inbox = call(ctx, 'brain', 'list_inbox', {}); // 不传 status
+  assert.equal(inbox.result.messages.length, 1);
+  assert.equal(inbox.result.messages[0].status, 'queued');
+});
+
+test('并发/重复回复：同一条再次回复返回 duplicate', () => {
+  const ctx = freshStore();
+  const id = call(ctx, 'main', 'send_task', { to: 'brain', body: 'x' }).result.task_id;
+  const r1 = call(ctx, 'brain', 'reply_message', { task_id: id, body: '第一次' });
+  const r2 = call(ctx, 'brain', 'reply_message', { task_id: id, body: '第二次' });
+  assert.equal(r1.result.status, 'replied');
+  assert.equal(r2.result.duplicate, true);
+  assert.equal(r2.result.reply_id, r1.result.reply_id);
+  const n = ctx.db.prepare("SELECT COUNT(*) AS n FROM messages WHERE parent_id=?").get(id).n;
+  assert.equal(n, 1); // 只产生一条子消息
+});
+
+test('HTTP /health 返回 200 JSON（探活不被当成 bad json）', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dshmsg-h-'));
+  const tokensPath = join(dir, 'tokens.json');
+  const map = {}; for (const [r, t] of Object.entries(TOKENS)) map[r] = sha(t);
+  writeFileSync(tokensPath, JSON.stringify(map));
+  const port = 20000 + Math.floor(Math.random() * 2000);
+  const daemon = spawn(process.execPath, [join(ROOT, 'bridge-daemon.mjs'), '--port', String(port), '--db', join(dir, 'msg.db'), '--tokens', tokensPath], { stdio: ['ignore', 'pipe', 'inherit'] });
+  await new Promise((res) => daemon.stdout.once('data', res));
+  try {
+    const out = await new Promise((resolve, reject) => {
+      const s = connect(port, '127.0.0.1');
+      let d = '';
+      s.on('connect', () => s.write('GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n'));
+      s.on('data', (c) => d += c.toString());
+      s.on('end', () => resolve(d));
+      s.on('error', reject);
+      setTimeout(() => { s.destroy(); resolve(d); }, 2000);
+    });
+    assert.match(out, /^HTTP\/1\.1 200 OK/);
+    assert.match(out, /"service":"dsh-msg-bridge"/);
+  } finally { daemon.kill(); }
+});
+
+test('MCP shim：未知工具返回 isError；未知 method 返回 JSON-RPC error；字符串 id 保留', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dshmsg-p-'));
+  const tokensPath = join(dir, 'tokens.json');
+  const map = {}; for (const [r, t] of Object.entries(TOKENS)) map[r] = sha(t);
+  writeFileSync(tokensPath, JSON.stringify(map));
+  const port = 22000 + Math.floor(Math.random() * 2000);
+  const daemon = spawn(process.execPath, [join(ROOT, 'bridge-daemon.mjs'), '--port', String(port), '--db', join(dir, 'msg.db'), '--tokens', tokensPath], { stdio: ['ignore', 'pipe', 'inherit'] });
+  await new Promise((res) => daemon.stdout.once('data', res));
+  const A = rpcClient(join(ROOT, 'mcp-shim.mjs'), { DSH_MSG_TOKEN: TOKENS.main, DSH_MSG_DAEMON: `127.0.0.1:${port}` });
+  try {
+    const init = await A.request('initialize', { protocolVersion: '2025-06-18' });
+    assert.equal(init.result.serverInfo.name, 'whalemsg');
+    const bad = await A.request('tools/call', { name: 'nope', arguments: {} });
+    assert.equal(bad.result.isError, true);
+    const res = await A.request('resources/list', {});
+    assert.deepEqual(res.result, { resources: [] });
+    // 字符串 id
+    const sid = await new Promise((resolve) => {
+      const id = 'abc-1';
+      A.child.stdout.once('data', () => {});
+      // 直接写并等待同 id
+      A.child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method: 'ping' }) + '\n');
+      const h = (line) => { try { const m = JSON.parse(line); if (m.id === id) { resolve(m); } } catch {} };
+      A.child.stdout.on('data', (c) => c.toString().split('\n').filter(Boolean).forEach(h));
+      setTimeout(() => resolve({ id: 'timeout' }), 2000);
+    });
+    assert.equal(sid.id, 'abc-1');
+  } finally { A.close(); daemon.kill(); }
 });

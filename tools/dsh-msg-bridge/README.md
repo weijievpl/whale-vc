@@ -14,6 +14,14 @@
 | `setup.mjs` | 初始化目录与角色 token |
 | `tests/bridge.test.mjs` | 单元 + 协议级集成测试 |
 
+## 部署（单机）· 先弄清「桥属于哪个 DSH_HOME」
+
+- **消息库与 token 只在「桥所在的那个 App」的 DSH_HOME / rootfs 里**（本机主体实例是 `/root/.dsh-msg-bridge/`）。
+- **另一个 App 看不到这个目录**（各自独立 rootfs），它**只需要网络 + 自己的 token** 去连 `127.0.0.1:8799`。
+- 若在另一个 App 里执行 `ls /root/.dsh-msg-bridge` 看不到文件是**正常现象**，不代表桥没起。
+- 每个 profile 用**独立身份**：主体 `main`、大脑 `brain`、审计 `auditor`，token 各不相同。
+- **token 不进仓库、不进日志、不进聊天正文**；只放在 `tokens.env`（600）并注入到各实例环境。
+
 ## 部署（单机）
 
 ```sh
@@ -57,7 +65,19 @@ node bridge-daemon.mjs --port 8799 \
 
 ## 工具
 
-`send_task` · `list_inbox` · `read_message` · `ack_message` · `reply_message` · `get_task_status`
+`send_task` · `list_inbox`（默认 `pending` = `queued` + `delivered`，新消息可见） · `read_message` · `ack_message` · `reply_message` · `get_task_status`
+
+## 探活
+
+- `GET http://127.0.0.1:8799/health` 返回 `200` + `{"ok":true,"service":"dsh-msg-bridge",...}`（仅本机 loopback）。
+- 主协议仍是 TCP JSON-line；`/health` 只是给探活/运维用。
+
+## MCP 生命周期说明
+
+- `mcp-shim` 实现 `initialize` / `tools/list` / `tools/call` / `ping`，并对 `resources/list`、`prompts/list`、`logging/setLevel` 返回空结果。
+- `tools/call` 为**同步阻塞**调用（daemon 侧 15s 超时）；若客户端带 `_meta.progressToken`，会发 `notifications/progress`（0 → 1）。
+- 支持 `notifications/cancelled`：已取消的请求不再回写 result。
+- 字符串/数字请求 id 原样回传；未知 method 返回 `-32601`。
 
 ## 安全边界
 
