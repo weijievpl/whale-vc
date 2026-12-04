@@ -29,12 +29,11 @@ cd tools/dsh-msg-bridge
 
 # 1) 初始化（只做一次）
 node setup.mjs --dir /root/.dsh-msg-bridge
-#    生成 tokens.json（哈希）与 tokens.env（明文，勿外传）
+#    生成 tokens.json（仅哈希）+ token-main / token-brain / token-auditor（各 600）
 
-# 2) 启动 daemon（后台）
-node bridge-daemon.mjs --port 8799 \
-     --db /root/.dsh-msg-bridge/msg.db \
-     --tokens /root/.dsh-msg-bridge/tokens.json
+# 2) 启动 daemon（后台，幂等）
+./start-bridge.sh /root/.dsh-msg-bridge
+#    重启后同样执行这一句即可恢复；停止用 ./stop-bridge.sh
 ```
 
 ## 两个 profile 的 MCP 配置
@@ -50,18 +49,21 @@ node bridge-daemon.mjs --port 8799 \
     command: /opt/node/bin/node
     args: ['/root/workspace/rvc-mobile/rvc-mobile/tools/dsh-msg-bridge/mcp-shim.mjs']
     env:
-      DSH_MSG_TOKEN: !!js process.env.DSH_MSG_TOKEN
+      # 指向**本 profile 自己**的 token 文件（600），不把明文写进 patch
+      DSH_MSG_TOKEN_FILE: /root/.dsh-msg-bridge/token-main
       DSH_MSG_DAEMON: 127.0.0.1:8799
 ```
 
 > 注意：stdio 传输下每个实例各自拉起一个 shim 进程；**消息箱在 daemon 里，所以仍然是共享的**。
 > 两个 App 有各自 rootfs，但 proot 共享 Android 网络命名空间，`127.0.0.1:8799` 跨 App 可达（需实测确认）。
 
-各实例启动时注入自己的 token（对应 `tokens.env` 里的角色）：
+### token 注入（按 profile 隔离、可持久、不进 patch/仓库/日志）
 
-- 主体开发：`DSH_MSG_TOKEN_MAIN`
-- 临时大脑：`DSH_MSG_TOKEN_BRAIN`
-- 独立审计：`DSH_MSG_TOKEN_AUDITOR`
+- `setup.mjs` 为每个角色生成**独立文件**：`token-main` / `token-brain` / `token-auditor`，权限 600。
+- 每个 profile **只引用自己那一个文件**（`DSH_MSG_TOKEN_FILE`），**不要三个文件一起复制**，否则两个实例会拿到同一份全集、身份无法区分。
+- 另一个 App 的 shim 需要**自己角色的 token 文件**：由负责人通过安全渠道把对应文件放到该 App 可读取的路径（不要走聊天/仓库/日志）。
+- 也支持 `DSH_MSG_TOKEN` 环境变量作为备选，但**优先用文件**，避免明文出现在进程环境或日志里。
+- 若怀疑泄露：删除 `tokens.json` 与三个 token 文件后重跑 `setup.mjs` 并重启 daemon（会使旧 token 立即失效）。
 
 ## 工具
 
@@ -74,6 +76,7 @@ node bridge-daemon.mjs --port 8799 \
 
 ## MCP 生命周期说明
 
+- **重启恢复**：daemon 不会自启；App/引擎重启后执行 `./start-bridge.sh` 即恢复（消息库与 token 文件都在磁盘上，不丢）。
 - `mcp-shim` 实现 `initialize` / `tools/list` / `tools/call` / `ping`，并对 `resources/list`、`prompts/list`、`logging/setLevel` 返回空结果。
 - `tools/call` 为**同步阻塞**调用（daemon 侧 15s 超时）；若客户端带 `_meta.progressToken`，会发 `notifications/progress`（0 → 1）。
 - 支持 `notifications/cancelled`：已取消的请求不再回写 result。

@@ -76,6 +76,7 @@ export function openStore(dbPath) {
   const db = new DatabaseSync(dbPath);
   db.exec(`
     PRAGMA journal_mode = WAL;
+    PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS messages (
       task_id       TEXT PRIMARY KEY,
       sender_role   TEXT NOT NULL,
@@ -226,27 +227,49 @@ export function ackMessage(db, role, args) {
 export function replyMessage(db, role, args) {
   requireRole(role);
   expireSweep(db);
-  const parent = getMessage(db, String(args.task_id || ''));
-  if (!parent) throw new Error('task 不存在');
-  if (parent.recipient_role !== role) throw new Error('只有收件方可以回复');
+  const taskId = String(args.task_id || '');
   const body = String(args.body ?? '');
   if (!body) throw new Error('回复正文为空');
-  // 并发/重复回复保护：同一条已 replied 的任务不允许再产生第二条回复
-  if (parent.status === 'replied') {
-    return { task_id: parent.task_id, status: 'replied', reply_id: parent.reply_id, duplicate: true };
-  }
   const hit = scanSecret(body);
   if (hit) throw new Error('回复命中敏感信息模式，拒绝发送');
-  const res = sendTask(db, role, {
-    to: parent.sender_role,
-    kind: 'notice',
-    body,
-    github_ref: args.github_ref,
-    reply_to: parent.task_id,
-    ttl_sec: 86400,
-  });
-  db.prepare(`UPDATE messages SET status='replied', reply_id=? WHERE task_id=?`).run(res.task_id, parent.task_id);
-  return { task_id: parent.task_id, status: 'replied', reply_id: res.task_id };
+
+  // 原子抢占：用条件 UPDATE 把「未回复」变「已回复」，changes 决定谁赢。
+  // SQLite 的 BEGIN IMMEDIATE + busy_timeout 保证多进程并发下只有一个成功。
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const parent = getMessage(db, taskId);
+    if (!parent) throw new Error('task 不存在');
+    if (parent.recipient_role !== role) throw new Error('只有收件方可以回复');
+    if (parent.status === 'expired') throw new Error('任务已过期');
+    if ((parent.round_trip || 0) + 1 > MAX_ROUND_TRIPS) {
+      db.prepare("UPDATE messages SET status='expired' WHERE task_id=?").run(taskId);
+      db.exec('COMMIT');
+      throw new Error(`往返次数超过上限 ${MAX_ROUND_TRIPS}，已转人工接管`);
+    }
+
+    const claim = db.prepare(
+      "UPDATE messages SET status='replied' WHERE task_id=? AND status IN ('queued','delivered','acknowledged')"
+    ).run(taskId);
+    if (claim.changes === 0) {
+      const cur = getMessage(db, taskId);
+      db.exec('COMMIT');
+      return { task_id: taskId, status: 'replied', reply_id: cur.reply_id, duplicate: true };
+    }
+
+    const childId = randomUUID();
+    const t = now();
+    db.prepare(`INSERT INTO messages
+      (task_id,sender_role,recipient_role,kind,body,github_ref,created_at,expires_at,status,parent_id,round_trip)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(childId, role, parent.sender_role, 'notice', body, args.github_ref ? String(args.github_ref) : null,
+           t, t + 86400 * 1000, 'queued', taskId, (parent.round_trip || 0) + 1);
+    db.prepare('UPDATE messages SET reply_id=? WHERE task_id=?').run(childId, taskId);
+    db.exec('COMMIT');
+    return { task_id: taskId, status: 'replied', reply_id: childId };
+  } catch (e) {
+    try { db.exec('ROLLBACK'); } catch {}
+    throw e;
+  }
 }
 
 export function getTaskStatus(db, role, args) {

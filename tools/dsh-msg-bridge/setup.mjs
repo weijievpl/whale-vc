@@ -1,14 +1,18 @@
 #!/usr/bin/env node
 /**
- * 初始化消息桥目录与角色 token。
+ * 初始化消息桥目录与**按角色分离**的 token 文件。
  *
  *   node setup.mjs [--dir /root/.dsh-msg-bridge]
  *
- * 产出（目录权限 700，文件 600）：
- *   tokens.json   { role: sha256(token) }   ← daemon 只读这个
- *   tokens.env    DSH_MSG_TOKEN_MAIN=... 等明文，供各 profile 注入
+ * 产出（目录 700，文件 600）：
+ *   tokens.json        { role: sha256(token) }        ← 只有 daemon 读
+ *   token-main         明文 token（只给主体 profile）
+ *   token-brain        明文 token（只给大脑 profile）
+ *   token-auditor      明文 token（只给审计 profile）
  *
- * 明文 token 只在 tokens.env 里出现一次，不打印到 stdout。
+ * 设计意图：**每个 profile 只拿自己那一个 token 文件**，不要把三个 token
+ * 放在同一个文件里跨机器/跨 App 复制（那样两个实例会拿到同一份全集）。
+ * 明文 token 不会打印到 stdout。
  */
 
 import { mkdirSync, writeFileSync, chmodSync, existsSync } from 'node:fs';
@@ -25,22 +29,22 @@ if (existsSync(join(dir, 'tokens.json'))) {
 }
 
 mkdirSync(dir, { recursive: true, mode: 0o700 });
+chmodSync(dir, 0o700);
 
 const roles = ['main', 'brain', 'auditor'];
 const hashes = {};
-const envLines = ['# 各 DSH profile 注入对应的 DSH_MSG_TOKEN；不要提交到仓库'];
 
 for (const role of roles) {
   const token = randomBytes(32).toString('base64url');
   hashes[role] = createHash('sha256').update(token, 'utf8').digest('hex');
-  envLines.push(`DSH_MSG_TOKEN_${role.toUpperCase()}=${token}`);
+  const file = join(dir, `token-${role}`);
+  writeFileSync(file, token + '\n', { mode: 0o600 });
+  chmodSync(file, 0o600);
 }
 
 writeFileSync(join(dir, 'tokens.json'), JSON.stringify(hashes, null, 2) + '\n', { mode: 0o600 });
-writeFileSync(join(dir, 'tokens.env'), envLines.join('\n') + '\n', { mode: 0o600 });
-chmodSync(dir, 0o700);
 
 console.log(`已初始化：${dir}`);
-console.log(`  tokens.json  （仅哈希，daemon 用）`);
-console.log(`  tokens.env   （明文，供各 profile 注入；不要再分发）`);
-console.log('下一步：启动 daemon，并把 tokens.env 里对应角色的 token 配到各 profile 的 DSH_MSG_TOKEN。');
+console.log('  tokens.json    （仅哈希，daemon 用）');
+console.log('  token-main / token-brain / token-auditor （600，按 profile 各取其一）');
+console.log('下一步：daemon 用 tokens.json；每个 profile 只引用自己角色的 token-<role>。');

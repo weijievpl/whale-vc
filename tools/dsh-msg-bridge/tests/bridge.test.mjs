@@ -262,3 +262,40 @@ test('MCP shim：未知工具返回 isError；未知 method 返回 JSON-RPC erro
     assert.equal(sid.id, 'abc-1');
   } finally { A.close(); daemon.kill(); }
 });
+
+test('真实并发：两个 daemon 进程共享同一 DB，同时回复只产生一条子消息', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dshmsg-cc-'));
+  const tokensPath = join(dir, 'tokens.json');
+  const map = {}; for (const [r, t] of Object.entries(TOKENS)) map[r] = sha(t);
+  writeFileSync(tokensPath, JSON.stringify(map));
+  const dbPath = join(dir, 'msg.db');
+  const p1 = 24000 + Math.floor(Math.random() * 1000);
+  const p2 = p1 + 1000;
+
+  const mk = (port) => spawn(process.execPath, [join(ROOT, 'bridge-daemon.mjs'), '--port', String(port), '--db', dbPath, '--tokens', tokensPath], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const d1 = mk(p1); const d2 = mk(p2);
+  await Promise.all([new Promise((r) => d1.stdout.once('data', r)), new Promise((r) => d2.stdout.once('data', r))]);
+
+  const A = rpcClient(join(ROOT, 'mcp-shim.mjs'), { DSH_MSG_TOKEN: TOKENS.main, DSH_MSG_DAEMON: `127.0.0.1:${p1}` });
+  const B1 = rpcClient(join(ROOT, 'mcp-shim.mjs'), { DSH_MSG_TOKEN: TOKENS.brain, DSH_MSG_DAEMON: `127.0.0.1:${p1}` });
+  const B2 = rpcClient(join(ROOT, 'mcp-shim.mjs'), { DSH_MSG_TOKEN: TOKENS.brain, DSH_MSG_DAEMON: `127.0.0.1:${p2}` });
+  try {
+    const sent = await A.request('tools/call', { name: 'send_task', arguments: { to: 'brain', body: '并发测试' } });
+    const id = JSON.parse(sent.result.content[0].text).task_id;
+
+    const [r1, r2] = await Promise.all([
+      B1.request('tools/call', { name: 'reply_message', arguments: { task_id: id, body: 'A路并发回复' } }),
+      B2.request('tools/call', { name: 'reply_message', arguments: { task_id: id, body: 'B路并发回复' } }),
+    ]);
+    const o1 = JSON.parse(r1.result.content[0].text);
+    const o2 = JSON.parse(r2.result.content[0].text);
+    const dupCount = [o1, o2].filter((o) => o.duplicate === true).length;
+    assert.equal(dupCount, 1, '应当恰好一个成功、一个判为 duplicate');
+
+    // 直接查库：子消息必须只有 1 条
+    const D = new (await import('node:sqlite')).DatabaseSync(dbPath);
+    const n = D.prepare('SELECT COUNT(*) AS n FROM messages WHERE parent_id=?').get(id).n;
+    D.close();
+    assert.equal(n, 1);
+  } finally { A.close(); B1.close(); B2.close(); d1.kill(); d2.kill(); }
+});
