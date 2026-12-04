@@ -7,6 +7,13 @@
 
 > **范围声明（贯穿全文）：** 本文所有「实际执行后端」均为**源码路径推导**。除标注为「历史实测」的注释外，没有任何一条来自当前 commit 的真机观测。**静态路径成立 ≠ 设备上必然执行。**
 
+> **修订历史**
+> v1：把「ctx 加载成功」写成「阶段跑在 HTP」，错误。
+> v2：区分加载态/执行态；修正 ContentVec 后端（v239 起 ORT CPU）。
+> v3：修正 `ctx_ok` 分母（3）与状态 C 的 `mode` 不一致。
+> v4：修正日志值域（`True/False`）、`_diag` 快照语义、sgen 失败下 `ctx_ok` 失真、`feat_name` 误标。
+> **v5（本版）**：拆开 `mode`/`gen_htp`/`use_htp` 三字段的来源与时效；澄清 `ctx_ok` 语义；新增已核实的 Kotlin `modeField()` 截断缺陷。
+
 ---
 
 ## 1. 生产路径调用链与默认设置
@@ -182,10 +189,34 @@ self.s_sgen = self.o.session(gen_sgen_path, threads)   # ② 再建 sgen 会话
 
 **`info()` 中没有 `gen_htp`。** 想确认生成器到底走没走 HTP，只能看启动期 `_diag` 日志（`onnx_role.py:1208-1212`）或 `rvc_py.log` 里的「执行路径 = … | gen_htp=…」。
 
-两条读取时的注意事项：
+### 5.1.1 日志里到底长什么样
 
-1. **`gen_htp` 打印的是 Python 布尔值 `True` / `False`**（`%s` 格式化），不是 `0/1`。日志里写成 `gen_htp=1` 的记录与当前代码不符，应以 `gen_htp=True` 为准。
-2. **`_diag` 是引擎创建期间的一次快照，不是最终态。** 它打印于 `onnx_role.py:1208-1212`，而 `mode` 的后续改写发生在更后面：`onnx_role.py:1236`（`use_htp=False` 时覆盖成 `'ORT(CPU) 全部'`）、`onnx_role.py:1278`（追加 `+ ContentVec(ORT-10240)`）。因此 `_diag` 里的 `mode` 可能是初始值 `'unknown'` 或中间值，**不能当作最终执行路径**；`gen_htp`/`use_htp` 两个布尔字段在同一快照里同样只代表那一刻。
+`_diag` 的格式串是（`onnx_role.py:1208-1212`）：
+
+```python
+"[onnxrole] 执行路径 = %s | gen_htp=%s | use_htp=%s | fromhar_ctx=%s | 文件存在=%s"
+```
+
+`%s` 直接格式化 Python 布尔对象，所以实际输出是：
+
+```
+[onnxrole] 执行路径 = HTP(hub+f0) + ORT(gen) | gen_htp=True | use_htp=True | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=True
+```
+
+- **`gen_htp` / `use_htp` 的值域是 `True` / `False`，不是 `0` / `1`。** 任何写成 `gen_htp=0` 的记录都与当前代码不符，应视为过时或误记。
+- `fromhar_ctx` 是 ctx **文件名**，`文件存在` 是该文件的 `os.path.isfile()` 结果——**这是唯一在日志里直接体现「文件在不在」的地方**。
+
+### 5.1.2 `mode` 与两个布尔字段要分开看
+
+三者来源不同，别当成一件事：
+
+| 字段 | 来源 | 是否最终值 |
+| --- | --- | --- |
+| `mode` | `self.mode` 字符串，创建期会被多次改写 | **不是**。`_diag` 打印于 1208-1212，之后还会改：`1236`（`use_htp=False` 时覆盖成 `'ORT(CPU) 全部'`）、`1278`（追加 `+ ContentVec(ORT-10240)`）；F0 守卫在 `1248`/`1299` 还会 `.replace()` |
+| `gen_htp` | 布尔属性，fromhar 加载成功置 `True`，异常置 `False` | 在**创建结束时**是最终值；但 `_diag` 只是打印那一刻的快照 |
+| `use_htp` | 布尔属性，hubert/rmvpe 失败时置 `False` | 同上 |
+
+关键点：`_diag` 是**创建期的一次快照**，三个字段都只代表打印那一瞬间。尤其 `mode` 在此后仍会被改写，**不能拿 `_diag` 里的 `mode` 当最终执行路径**。要拿最终 `mode`，应读 `info()`（它读的是创建完成后的 `self.mode`）。
 
 ### 5.2 `ctx_ok` / `ctx_detail` 的可见粒度
 
@@ -196,6 +227,57 @@ self.s_sgen = self.o.session(gen_sgen_path, threads)   # ② 再建 sgen 会话
 | `rvc_py.log` | `_ctx_load` 抛出的异常文本 + `_diag` 行 | 只保留尾部，可能被冲掉 |
 
 结论：要拿到某个 ctx 的**完整失败原因**，必须看日志或离线 JSON；`info()` 只能告诉你是哪个 ctx 挂了、挂了多久。
+
+### 5.2.1 `ctx_ok` 到底表示什么
+
+**`ctx_ok = 加载成功的 ctx 个数 / 被尝试加载的 ctx 个数`**，仅此而已。它**不表示**：
+
+- ❌ 「有几个阶段在 HTP 上跑」——见 §2.1，默认只有 fromhar 一段在 HTP，而 `ctx_ok` 可能是 `3/3`；
+- ❌ 「加载成功的 ctx 一定会被调用」——hubert/rmvpe ctx 加载成功但默认不被调用（§2.1）；
+- ❌ 「gen 一定走 HTP」——sgen 会话创建失败时 fromhar 已记 `ok=True` 但 gen 已回落（状态 D，§4.2）。
+
+也就是说 `ctx_ok=3/3` 只证明「三个 ctx 文件都在、都读进来了」，**不证明任何阶段实际执行位置**。`ctx_ok` 分子是「加载成功数」，不是「参与执行的 ctx 数」。
+
+### 5.4 Kotlin 侧 `modeField` 会把 `f0_backend` 一并截进 `mode`（已核实的解析缺陷）
+
+`RvcViewModel.kt:3620-3627` 的 `modeField()` 从 `info()` 字符串里取 `mode=` 之后的内容，**遇第一个 `" feat="` 或 `" init="` 截断**：
+
+```kotlin
+val i = info.indexOf("mode=")
+val rest = info.substring(i + 5)
+val end = listOf(rest.indexOf(" feat="), rest.indexOf(" init="))
+    .filter { it > 0 }.minOrNull() ?: rest.length
+return rest.substring(0, end).trim()
+```
+
+但 `info()` 的格式串字段顺序是（`onnx_role.py:4442-4444`）：
+
+```
+onnx_role: mode=%s f0_backend=%s（%s） feat=%s ctx_src=%s init=...
+```
+
+`f0_backend=…` **夹在 `mode=` 与 `feat=` 之间**，中间没有任何 `" feat="` 或 `" init="` 截断点，所以 `modeField()` 返回的是：
+
+```
+"<mode> f0_backend=CPU（<原因>）"
+```
+
+即 **`_engineMode.value` / `rvc_status.json` 里的 `"mode"` 字段被污染，混进了 `f0_backend`**。任何按 `mode` 字段判断执行路径的代码或人，都会被这段多余内容误导。
+
+**影响面（代码事实）：** `RvcViewModel.kt:3424` 把 `modeField(rawInfo)` 写入 `_engineMode`，`:3475` 写进 `rvc_status.json` 的 `"mode"`。二者都受影响。
+
+**本 PR 未修代码**，此条仅记录；修复建议见 §5.4.1。
+
+### 5.4.1 修复建议（未实施）
+
+最小改法：把 `modeField()` 的截断集合补上 `" f0_backend="`，即
+
+```kotlin
+val end = listOf(rest.indexOf(" feat="), rest.indexOf(" init="), rest.indexOf(" f0_backend="))
+    .filter { it > 0 }.minOrNull() ?: rest.length
+```
+
+不改 `info()` 格式串，不影响其他解析器。属独立修复，应另开 Issue/PR，并配一个纯字符串解析的 JVM 单测（不需要真机）。**本 PR 不动它。**
 
 ### 5.3 现有探针的能力边界
 
