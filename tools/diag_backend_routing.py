@@ -207,7 +207,10 @@ def run_selftest() -> int:
         print("  [%s] %s" % ("PASS" if ok else "FAIL", name))
         failed += 0 if ok else 1
     print()
-    print("局限：fixture 只验证「检测规则」，不代表产品代码在设备上的实际执行。")
+    print("这是诊断器的 fixture 自测，不是产品路由测试：")
+    print("  - 只验证「解析规则能否识别这些写法」，不执行 onnx_role、不建会话")
+    print("  - 全绿不代表产品后端路由正确，也不代表任何 fallback 分支在设备上可达")
+    print("  - 被测源码: %s sha256=%s…" % (SRC.name, _sha256(SRC)[:16] if SRC.is_file() else "n/a"))
     return 1 if failed else 0
 
 

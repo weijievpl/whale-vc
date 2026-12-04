@@ -80,6 +80,8 @@ ContentVec 文件找不到时（`onnx_role.py:1287-1289` 的 `if not self.use_cv
 
 即：ContentVec 缺失**不等于**一定回落 ORT——若 HTP 可用，会走 HuBERT HTP，特征空间与 ContentVec 不同（`onnx_role.py:1251` 记录余弦仅 0.0169）。
 
+**已知标签缺陷（只记录，未修）：** `feat_name` 只在两处赋值——初始化时写死 `'hubert(ORT)'`（`onnx_role.py:1060`），仅在 ContentVec 加载成功时改写为 `'contentvec_10240(ORT)'`（`onnx_role.py:1279`）。因此当 ContentVec 缺失、而 `use_htp` 为真、实际走的是 **HuBERT HTP**（`onnx_role.py:1551-1568`）时，`feat_name` 仍显示 `'hubert(ORT)'`，**把 HTP 误标成 ORT**。`info()` 里的 `feat=` 字段因此不可单独作为特征后端证据。
+
 ### 2.4 fromhar 上 HTP 的全部门控
 
 `onnx_role.py:1132` 一个 `if` 里串了四个条件，缺一不可：
@@ -105,7 +107,7 @@ ContentVec 文件找不到时（`onnx_role.py:1287-1289` 的 `if not self.use_cv
 
 | 状态 | ctx 尝试加载 | 加载结果 | 实际执行（默认路径） | `mode` 串 | 可观察证据 |
 | --- | --- | --- | --- | --- | --- |
-| **A. ctx 未部署** | 否（文件不存在直接跳过） | 无登记 | 全 ORT | `ORT(CPU) 全部 + ContentVec(ORT-10240)` | `ctx_ok=0/0`；**有 `_diag` 行，但无缺文件归因** |
+| **A. ctx 未部署** | 否（文件不存在直接跳过） | 无登记 | 全 ORT | `ORT(CPU) 全部 + ContentVec(ORT-10240)` | `ctx_ok=0/0`；`_diag` 行里有 fromhar ctx 的**文件存在性**与 `gen_htp=False`，但**没有说明具体为何跳过 HTP**（缺 ctx / 缺 sgen / 角色名不符，三者不可区分） |
 | **B. fromhar 加载失败** | 是 | 失败（记 err + traceback） | ContentVec/F0/SineGen ORT，gen 回落 `hutao.onnx` | `HTP(hub+f0) + ORT(gen)` 或全 ORT | `ctx_detail.fromhar{ok:false}`；`gen_htp=False`；`[onnxrole] fromhar HTP 失败，回落 ORT` |
 | **C. hubert / RMVPE 加载失败** | 是 | 失败 | ContentVec/F0/SineGen ORT，**gen 仍按 `gen_htp`/`gen_ctx` 走 fromhar HTP** | **`ORT(CPU) 全部`（与执行态不符）** | 见 §4.1 |
 | **D. sgen 会话创建失败** | 是（fromhar 已加载成功） | **fromhar 记 `ok=True`**，sgen 抛异常 | gen 整体回落 ORT | 取决于后续分支 | **`ctx_ok` 把 fromhar 计为成功，但 gen 实际没走 HTP**，见 §4.2 |
@@ -226,11 +228,12 @@ self.s_sgen = self.o.session(gen_sgen_path, threads)   # ② 再建 sgen 会话
 
 **自测的能力边界（必须一起读）：**
 
-- 它只证明**检测规则本身**能按预期识别那几种写法（例如「4 个调用点 → 报 4，不写死 3」）。
-- 它**不证明**产品代码在设备上的真实执行路径，也不证明某个 fallback 分支可达。
-- fixture 是手写的最小片段，不含真实控制流、异常来源和原生调用。
+- `--selftest` 是**诊断器自身的 fixture 自测**，检验的是「解析规则能否按预期识别那几种写法」（例如「4 个调用点 → 报 4，不写死 3」）。
+- 它**不是产品路由测试**：不执行 `onnx_role`、不创建会话、不证明任何 fallback 分支在设备上可达。
+- fixture 是手写的最小 AST 片段，不含真实控制流、异常来源和原生调用。
+- 因此 `--selftest` 全绿只说明「工具没写错」，**不能**作为「产品后端路由正确」的证据。
 
-**结论钉到 revision：** 脚本在报告头部输出 `仓库 revision`（`git rev-parse HEAD`）与被测源码的 `sha256` 前 16 位；`--json` 里是完整字段 `repo_revision` 与 `source_sha256`。引用本工具的结论时，请连同这两个值一起引用，否则结论无法对应到具体代码版本。
+**结论钉到 revision：** 脚本在报告头部输出 `仓库 revision`（`git rev-parse HEAD`）与被测源码的 `sha256` 前 16 位；`--json` 里是完整字段 `repo_revision` 与 `source_sha256`。**引用结论时必须连同这两个值一起引用**——否则不同 checkout 上的结果会被混用，而 `onnx_role.py` 的 sha256 一旦变化，本文所有行号都会漂移。
 
 ---
 
@@ -265,22 +268,19 @@ self.s_sgen = self.o.session(gen_sgen_path, threads)   # ② 再建 sgen 会话
 $ git fetch gh && git rev-parse gh/main
 d1502d1bcb5ccb46a25f9ba74aafa36e3f562c75
 
-$ git rev-parse HEAD   # 记录工具运行所在提交
-961706b34e6f3eb144404d44c90b490e87e1bfe0
-# 本 PR 后续提交只改文档，未改被测源码；被测源码 sha256 不变：
-#   adc95557ab6b7f06…（见下方工具输出）
-
 $ python3 tools/diag_backend_routing.py --selftest
   [PASS] 三个 ctx 调用 → 分母 3
   [PASS] 四个 ctx 调用 → 分母 4（检测器不写死 3）
   [PASS] 只重置 gsv/use_htp → 判为部分回退
   [PASS] 四个属性都重置 → 不判部分回退
   [PASS] mode.replace 字面量被识别
+  这是诊断器的 fixture 自测，不是产品路由测试：…
+  被测源码: onnx_role.py sha256=adc95557ab6b7f06…
   exit 0
 
 $ python3 tools/diag_backend_routing.py
   源码: android/app/src/main/python/onnx_role.py
-  仓库 revision: 961706b34e6f3eb144404d44c90b490e87e1bfe0
+  仓库 revision: e42bffa5a0a2574799e21a8f25fbc0c5dcecb813
   被测源码 sha256: adc95557ab6b7f06…
   范围: AST 静态结构取证；不是运行时模拟，不证明设备上的必然执行
   [1] _ctx_load 调用点：1146 hutao_fromhar / 1191 hubert_mix_def_t4800 / 1193 rmvpe_fp32_64
@@ -290,9 +290,9 @@ $ python3 tools/diag_backend_routing.py
   [4] mode.replace：line 1248 / 1299，字面量匹配
   exit 0
 
-# 说明：工具首次运行于 961706b；本 PR 当前头为 bd56618（其后只追加文档）。
-# 被测源码 android/app/src/main/python/onnx_role.py 的 sha256 未变化，
-# 因此上述结构性结论对当前头同样成立。
+# 说明：工具在 e42bffa 上重跑，仓库 revision 随分支头变化；
+# 被测源码 android/app/src/main/python/onnx_role.py 的 sha256 始终为
+# adc95557ab6b7f06…（本 PR 从未修改产品代码），故行号与结论在该 sha 下有效。
 ```
 
 ---
