@@ -9,6 +9,7 @@
 | `README.md`（本文件） | 所有人 |
 | [`lead-developer.md`](lead-developer.md) | 首席执行工程师（Lead Developer） |
 | [`supporting-developer.md`](supporting-developer.md) | 辅助研发工程师（Supporting Developer） |
+| [`auditor.md`](auditor.md) | 独立审计员（Auditor） |
 
 角色与模型解耦：换模型不换角色。GLM、Claude、DeepSeek 或任何后续模型，只要挂上同一份角色卡，就守同一套规矩。
 
@@ -61,17 +62,25 @@ GitHub 仓库是**唯一的正式事实来源**。
 
 | 角色 | 职责 |
 | --- | --- |
-| 主体（Lead Developer） | 负责开发与工程落地 |
-| 辅助（Supporting Developer） | 独立任务、实验验证、性能测量 |
-| 审计 | 独立检查，不参与实现 |
+| 主体（Lead Developer） | 负责开发与工程落地，见 `lead-developer.md` |
+| 辅助（Supporting Developer） | 独立任务、实验验证、性能测量，见 `supporting-developer.md` |
+| 审计（Auditor） | 独立检查，不参与实现，见 `auditor.md` |
 | 大脑（规划方） | 技术规划与决策建议 |
 | 项目负责人 | 最终授权 |
+
+### 术语固定
+
+- **独立复核 / 独立审计 / 审计**：指同一件事——由 Auditor 角色对成果做独立检查。本协议统一写作**独立审计**。
+- **大脑**：指发起任务、做技术规划与决策的那一方（当前是项目负责人与其对话中的规划方）。执行方遇到风险或不确定，**在对话中直接报告**，不需要另开渠道。
+- **项目负责人**：拥有最终授权，决定是否合并、是否发布。
 
 ## 6. 分支与合并
 
 - 每个任务一条独立分支，命名：`feat/…`、`fix/…`、`perf/…`、`docs/…`
 - 每项优化保留可回滚的 Commit
-- 合并进 `main` 前必须：编译通过 + 测试结果 + 独立复核
+- 合并进 `main` 前必须：独立审计通过，且满足以下之一：
+  - **涉及代码的分支**：编译通过 + 测试结果
+  - **纯文档 / 纯注释分支**：无测试可跑，写明 **NOT RUN（无代码变更）**，并给出 `git diff --stat` 证明改动只在文档
 - 不得直接推 `main`，不得 force-push
 
 ## 7. 不确定性
