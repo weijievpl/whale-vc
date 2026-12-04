@@ -57,6 +57,22 @@ node setup.mjs --dir /root/.dsh-msg-bridge
 > 注意：stdio 传输下每个实例各自拉起一个 shim 进程；**消息箱在 daemon 里，所以仍然是共享的**。
 > 两个 App 有各自 rootfs，但 proot 共享 Android 网络命名空间，`127.0.0.1:8799` 跨 App 可达（需实测确认）。
 
+### 一次性配对码（推荐：另一个 App 不用收 token 文件）
+
+`setup.mjs` 会生成 `pair-codes.json` / `pair-codes.txt`（600，24h 有效，用后即焚）。让另一个 App 的 shim 直接用它换自己的 token：
+
+```yaml
+    env:
+      DSH_MSG_PAIR_CODE: '<该角色那一行的配对码>'
+      DSH_MSG_TOKEN_FILE: /root/.dsh-msg-bridge/token-brain   # 换到后写这里
+      DSH_MSG_DAEMON: 127.0.0.1:8799
+```
+
+- shim 启动时若无 token，会调用 `pair` 换取该角色 token，写入 `DSH_MSG_TOKEN_FILE`，之后可去掉 `DSH_MSG_PAIR_CODE`。
+- 配对码一次性：换成功后同码再用会失败；24h 过期。
+- **只把对应角色那一行给对方**，不要整份 `pair-codes.txt` 发过去。
+- 配对会轮换该角色的 token：旧的同角色 token 立即失效（本机其他使用同角色的地方需同步更新）。
+
 ### token 注入（按 profile 隔离、可持久、不进 patch/仓库/日志）
 
 - `setup.mjs` 为每个角色生成**独立文件**：`token-main` / `token-brain` / `token-auditor`，权限 600。

@@ -44,7 +44,19 @@ for (const role of roles) {
 
 writeFileSync(join(dir, 'tokens.json'), JSON.stringify(hashes, null, 2) + '\n', { mode: 0o600 });
 
+// 一次性配对码：供另一个 App 通过 loopback 换取自己的 token（无需手工传 token 文件）
+const codes = {};
+const lines = ['# 一次性配对码（24h 有效，用后即焚）。只把对应角色那一行给对方。'];
+for (const role of roles) {
+  const code = randomBytes(6).toString('hex');
+  codes[code] = { role, expires: Date.now() + 24 * 3600 * 1000 };
+  lines.push(`${role}\t${code}`);
+}
+writeFileSync(join(dir, 'pair-codes.json'), JSON.stringify(codes, null, 2) + '\n', { mode: 0o600 });
+writeFileSync(join(dir, 'pair-codes.txt'), lines.join('\n') + '\n', { mode: 0o600 });
+
 console.log(`已初始化：${dir}`);
 console.log('  tokens.json    （仅哈希，daemon 用）');
 console.log('  token-main / token-brain / token-auditor （600，按 profile 各取其一）');
+console.log('  pair-codes.json / pair-codes.txt （一次性配对码，24h，用后即焚）');
 console.log('下一步：daemon 用 tokens.json；每个 profile 只引用自己角色的 token-<role>。');

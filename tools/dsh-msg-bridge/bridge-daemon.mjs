@@ -15,8 +15,8 @@
 
 import { createServer } from 'node:net';
 import { DatabaseSync } from 'node:sqlite';
-import { createHash, randomUUID } from 'node:crypto';
-import { readFileSync, mkdirSync } from 'node:fs';
+import { createHash, randomUUID, randomBytes } from 'node:crypto';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 const MAX_ROUND_TRIPS = 8;
@@ -62,6 +62,11 @@ export function loadTokens(path) {
     map.set(hash, role);
   }
   return map;
+}
+
+/** 读取一次性配对码表；不存在时返回空表。 */
+export function loadPairCodes(path) {
+  try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return {}; }
 }
 
 function scanSecret(text) {
@@ -292,6 +297,34 @@ export function getTaskStatus(db, role, args) {
   };
 }
 
+function pairRole(tokens, pairCtx, args) {
+  if (!pairCtx) throw new Error('pair 未启用');
+  const raw = String(args.code || '');
+  const codes = loadPairCodes(pairCtx.codesPath);
+  const entry = codes[raw];
+  if (!entry) throw new Error('配对码无效');
+  if (Number(entry.expires || 0) < Date.now()) throw new Error('配对码已过期');
+  const role = entry.role;
+  if (!['main', 'brain', 'auditor'].includes(role)) throw new Error('配对码角色非法');
+
+  const token = randomBytes(32).toString('base64url');
+  const hash = sha256(token);
+
+  // 轮换 tokens.json：移除该角色旧哈希，写入新哈希
+  const cur = JSON.parse(readFileSync(pairCtx.tokensPath, 'utf8'));
+  cur[role] = hash;
+  writeFileSync(pairCtx.tokensPath, JSON.stringify(cur, null, 2) + '\n', { mode: 0o600 });
+
+  delete codes[raw];
+  writeFileSync(pairCtx.codesPath, JSON.stringify(codes, null, 2) + '\n', { mode: 0o600 });
+
+  // 同步内存映射
+  for (const [h, r] of [...tokens.entries()]) if (r === role) tokens.delete(h);
+  tokens.set(hash, role);
+
+  return { ok: true, result: { role, token } };
+}
+
 const HANDLERS = {
   send_task: sendTask,
   list_inbox: listInbox,
@@ -301,9 +334,10 @@ const HANDLERS = {
   get_task_status: getTaskStatus,
 };
 
-export function handle(db, tokens, req) {
+export function handle(db, tokens, req, pairCtx) {
   try {
     if (!req || typeof req.op !== 'string') throw new Error('bad request');
+    if (req.op === 'pair') return pairRole(tokens, pairCtx, req.args || {});
     const role = tokens.get(sha256(String(req.token ?? '')));
     if (!role) throw new Error('unauthorized: token 无效或缺失');
     const fn = HANDLERS[req.op];
@@ -315,7 +349,7 @@ export function handle(db, tokens, req) {
   }
 }
 
-export function startServer({ port, host, db, tokens }) {
+export function startServer({ port, host, db, tokens, pairCtx }) {
   const server = createServer((sock) => {
     let buf = '';
     let httpChecked = false;
@@ -339,7 +373,7 @@ export function startServer({ port, host, db, tokens }) {
         if (!line.trim()) continue;
         let req;
         try { req = JSON.parse(line); } catch { sock.write(JSON.stringify({ ok: false, error: 'bad json' }) + '\n'); continue; }
-        const res = handle(db, tokens, req);
+        const res = handle(db, tokens, req, pairCtx);
         sock.write(JSON.stringify(res) + '\n');
       }
     });
@@ -354,7 +388,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const cfg = parseArgs(process.argv.slice(2));
   const db = openStore(cfg.db);
   const tokens = loadTokens(cfg.tokens);
-  startServer({ port: cfg.port, host: cfg.host, db, tokens }).then(() => {
+  const pairCtx = {
+    tokensPath: cfg.tokens,
+    codesPath: cfg.tokens.replace(/tokens\.json$/, 'pair-codes.json'),
+  };
+  startServer({ port: cfg.port, host: cfg.host, db, tokens, pairCtx }).then(() => {
     console.log(`[dsh-msg-bridge] listening on ${cfg.host}:${cfg.port} db=${cfg.db}`);
   });
 }
