@@ -362,7 +362,7 @@ $ python3 tools/diag_backend_routing.py --selftest
 
 $ python3 tools/diag_backend_routing.py
   源码: android/app/src/main/python/onnx_role.py
-  仓库 revision: e42bffa5a0a2574799e21a8f25fbc0c5dcecb813
+  仓库 revision: 0edefddf3b8ca7fb7f5b6a9737206de36526b7f5
   被测源码 sha256: adc95557ab6b7f06…
   范围: AST 静态结构取证；不是运行时模拟，不证明设备上的必然执行
   [1] _ctx_load 调用点：1146 hutao_fromhar / 1191 hubert_mix_def_t4800 / 1193 rmvpe_fp32_64
@@ -372,7 +372,7 @@ $ python3 tools/diag_backend_routing.py
   [4] mode.replace：line 1248 / 1299，字面量匹配
   exit 0
 
-# 说明：工具在 e42bffa 上重跑，仓库 revision 随分支头变化；
+# 说明：工具在 0edefdd 上重跑，仓库 revision 随分支头变化；
 # 被测源码 android/app/src/main/python/onnx_role.py 的 sha256 始终为
 # adc95557ab6b7f06…（本 PR 从未修改产品代码），故行号与结论在该 sha 下有效。
 ```
