@@ -3,6 +3,7 @@ package com.rvc.app
 import android.util.Log
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -17,6 +18,8 @@ import java.net.URL
  */
 object SharedDownloader {
     private const val TAG = "SharedDownloader"
+
+    private class DownloadSizeLimitException(message: String) : IOException(message)
     private const val CONNECT_TIMEOUT_MS = 5000
     private const val READ_TIMEOUT_MS = 30000
     private const val MAX_DOWNLOAD_BYTES = 2L * 1024 * 1024 * 1024
@@ -98,6 +101,41 @@ object SharedDownloader {
         return connection
     }
 
+    internal fun checkedNextDownloadSize(current: Long, chunkBytes: Int, expectedSize: Long): Long {
+        require(current >= 0L && chunkBytes > 0 && expectedSize in 1..MAX_DOWNLOAD_BYTES)
+        val next = try {
+            Math.addExact(current, chunkBytes.toLong())
+        } catch (_: ArithmeticException) {
+            throw DownloadSizeLimitException("下载内容超过声明大小")
+        }
+        if (next > expectedSize || next > MAX_DOWNLOAD_BYTES) {
+            throw DownloadSizeLimitException("下载内容超过声明大小")
+        }
+        return next
+    }
+
+    internal fun copyResponseBounded(
+        input: java.io.InputStream,
+        output: java.io.OutputStream,
+        initialBytes: Long,
+        expectedSize: Long,
+        onProgress: (Long) -> Unit = {},
+    ): Long {
+        require(initialBytes in 0..expectedSize && expectedSize in 1..MAX_DOWNLOAD_BYTES)
+        var copied = initialBytes
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            if (n == 0) continue
+            val next = checkedNextDownloadSize(copied, n, expectedSize)
+            output.write(buffer, 0, n)
+            copied = next
+            onProgress(copied)
+        }
+        return copied
+    }
+
     private fun sha256(file: File): String {
         val digest = java.security.MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
@@ -173,6 +211,11 @@ object SharedDownloader {
         val meta = File(dest.parentFile, dest.name + ".part-source")
         val safe = validateHttpsSource(source.name, source.url) ?: return false
         var downloaded = part.length()
+        if (downloaded > expectedSize || downloaded > MAX_DOWNLOAD_BYTES) {
+            part.delete()
+            meta.delete()
+            downloaded = 0L
+        }
         var conn: HttpURLConnection? = null
         try {
             var opened = openFollowingHttpsRedirects(safe.url, "GET", downloaded.takeIf { it > 0 })
@@ -211,13 +254,8 @@ object SharedDownloader {
             val fos = FileOutputStream(part, downloaded > 0 && code == 206)
             conn.inputStream.use { ins ->
                 fos.use { out ->
-                    val buf = ByteArray(1 shl 16)
-                    while (true) {
-                        val n = ins.read(buf)
-                        if (n < 0) break
-                        fos.write(buf, 0, n)
-                        downloaded += n
-                        onProgress(downloaded, total)
+                    downloaded = copyResponseBounded(ins, out, downloaded, expectedSize) { bytes ->
+                        onProgress(bytes, total)
                     }
                 }
             }
@@ -249,6 +287,10 @@ object SharedDownloader {
             meta.delete()
             return true
         } catch (e: Exception) {
+            if (e is DownloadSizeLimitException) {
+                part.delete()
+                meta.delete()
+            }
             Log.e(TAG, "download failed: $e")
             return false
         } finally {
