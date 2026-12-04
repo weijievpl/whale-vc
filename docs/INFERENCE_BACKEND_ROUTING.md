@@ -249,7 +249,21 @@ self.s_sgen = self.o.session(gen_sgen_path, threads)   # ② 再建 sgen 会话
 
 也就是说 `ctx_ok=3/3` 只证明「三个 ctx 文件都在、都读进来了」，**不证明任何阶段实际执行位置**。`ctx_ok` 分子是「加载成功数」，不是「参与执行的 ctx 数」。
 
-### 5.4 Kotlin 侧 `modeField` 会把 `f0_backend` 一并截进 `mode`（已核实的解析缺陷）
+### 5.3 现有探针的能力边界
+
+- `AutoProbe.kt:32-63`（DebugScreen「QNN探针」）：输出运行库存在性、模型目录、`OrtQnnProbe.sweep` 结果。
+- `AutoProbe.kt:69+`：麦克风端到端自检。
+- 两者**都只观察当前已部署状态**：ctx 在就报 OK，不在就报缺失。**不会自动构造 fallback 矩阵**（不会伪造 ctx 缺失、不会注入加载失败）。
+- 要复现状态 B/C，必须人为制造条件（临时改名/移走 ctx 文件），那属于**设备操作**，需负责人批准，本任务未做。
+
+### 5.4 最小真机验证步骤（未执行）
+
+1. 安装 debug APK（**需批准**）。
+2. 创建引擎后读启动日志的 `执行路径` 行，核对 `gen_htp`。
+3. 读 `info()`，核对 `f0_backend=CPU`、`feat=contentvec_10240(ORT)`、`ctx_ok=n/3`。
+4. 若要复现 fallback：移走单个 ctx 文件后重启引擎，记录 `ctx_detail` 与 `mode`——**该步骤会改动设备文件，需单独批准**。
+
+### 5.5 Kotlin 侧 `modeField` 会把 `f0_backend` 一并截进 `mode`（已核实的解析缺陷）
 
 `RvcViewModel.kt:3620-3627` 的 `modeField()` 从 `info()` 字符串里取 `mode=` 之后的内容，**遇第一个 `" feat="` 或 `" init="` 截断**：
 
@@ -277,9 +291,9 @@ onnx_role: mode=%s f0_backend=%s（%s） feat=%s ctx_src=%s init=...
 
 **影响面（代码事实）：** `RvcViewModel.kt:3424` 把 `modeField(rawInfo)` 写入 `_engineMode`，`:3475` 写进 `rvc_status.json` 的 `"mode"`。二者都受影响。
 
-**本 PR 未修代码**，此条仅记录；修复建议见 §5.4.1。
+**本 PR 未修代码**，此条仅记录；修复建议见 §5.5.1。
 
-### 5.4.1 修复建议（未实施）
+### 5.5.1 修复建议（未实施）
 
 最小改法：把 `modeField()` 的截断集合补上 `" f0_backend="`，即
 
@@ -291,20 +305,6 @@ val end = listOf(rest.indexOf(" feat="), rest.indexOf(" init="), rest.indexOf(" 
 不改 `info()` 格式串，不影响其他解析器。
 
 **归属与边界（明确）：** 这是**独立 follow-up**，应另开 Issue/PR，并配一个纯字符串解析的 JVM 单测（不需要真机）。**本 PR #2 只记录问题与建议，绝不把 Kotlin 产品代码改动塞进来**——PR #2 的文件范围严格限定为 `docs/` 与 `tools/`。
-
-### 5.3 现有探针的能力边界
-
-- `AutoProbe.kt:32-63`（DebugScreen「QNN探针」）：输出运行库存在性、模型目录、`OrtQnnProbe.sweep` 结果。
-- `AutoProbe.kt:69+`：麦克风端到端自检。
-- 两者**都只观察当前已部署状态**：ctx 在就报 OK，不在就报缺失。**不会自动构造 fallback 矩阵**（不会伪造 ctx 缺失、不会注入加载失败）。
-- 要复现状态 B/C，必须人为制造条件（临时改名/移走 ctx 文件），那属于**设备操作**，需负责人批准，本任务未做。
-
-### 5.4 最小真机验证步骤（未执行）
-
-1. 安装 debug APK（**需批准**）。
-2. 创建引擎后读启动日志的 `执行路径` 行，核对 `gen_htp`。
-3. 读 `info()`，核对 `f0_backend=CPU`、`feat=contentvec_10240(ORT)`、`ctx_ok=n/3`。
-4. 若要复现 fallback：移走单个 ctx 文件后重启引擎，记录 `ctx_detail` 与 `mode`——**该步骤会改动设备文件，需单独批准**。
 
 ---
 
@@ -327,7 +327,7 @@ val end = listOf(rest.indexOf(" feat="), rest.indexOf(" init="), rest.indexOf(" 
 - 它**不是产品路由测试**：不执行 `onnx_role`、不创建会话、不证明任何 fallback 分支在设备上可达。
 - fixture 是手写的最小 AST 片段，不含真实控制流、异常来源和原生调用。
 - 因此 `--selftest` 全绿只说明「工具没写错」，**不能**作为「产品后端路由正确」的证据。
-- **本工具没有可靠的负向测试**：无法构造「真实产品代码出现某种错误分支」的 fixture 来证明检测器能发现真实缺陷；现有 5 个 fixture 只覆盖解析规则的识别，不覆盖语义正确性。这一点已在工具与本文如实声明，**不夸大为「已验证产品路由」**。
+- **本工具没有可靠的负向测试**：无法构造「真实产品代码出现某种错误分支」的 fixture 来证明检测器能发现真实缺陷；现有 5 个 fixture 只覆盖解析规则的识别，不覆盖语义正确性。工具自身**只声明了 fixture 自测的局限，没有声明负向测试缺失**——这条限制只写在本文，请以本文为准，**不夸大为「已验证产品路由」**。
 
 **结论钉到 revision：** 脚本在报告头部输出 `仓库 revision`（`git rev-parse HEAD`）与被测源码的 `sha256` 前 16 位；`--json` 里是完整字段 `repo_revision` 与 `source_sha256`。**引用结论时必须连同这两个值一起引用**——否则不同 checkout 上的结果会被混用，而 `onnx_role.py` 的 sha256 一旦变化，本文所有行号都会漂移。
 
