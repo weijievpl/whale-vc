@@ -44,7 +44,7 @@
 | `onnx_role.py:1236` | `use_htp=False` 时 `mode = 'ORT(CPU) 全部'` |
 | `onnx_role.py:1254` | `use_htp` 为真时 `s_hub = None` |
 | `onnx_role.py:1257-1284` | ContentVec 强制 ORT CPU（v239）：`cv_htp=False`，用 `contentvec_10240.onnx` |
-| `onnx_role.py:1291-1305` | F0 运行时守卫：HTP F0 与 CPU 做 220 Hz 对拍，超阈值强制 CPU |
+| `onnx_role.py:1292-1305` | F0 运行时守卫：HTP F0 与 CPU 做 220 Hz 对拍，超阈值强制 CPU |
 | `onnx_role.py:2124,2158` | gen 执行只判 `gen_htp`、只取 `gen_ctx`，**不看 `use_htp`/`gsv`** |
 | `onnx_role.py:4394-4452` | `info()` 状态串 |
 
@@ -73,7 +73,18 @@
 - 分母最大 **3**，`ctx_ok=4/4` 不可能出现。
 - 未部署的 ctx **根本不进 `ctx_status`**，分母随之变小（可能 `0/0`）。
 - **`0/0` 与「四个都缺失」在状态串里无法区分**——这是已知歧义，未修。
-- `RvcViewModel.kt:3436` 注释里的 `3/4` 例子分母同样错误。
+
+### 2.2.1 源码里仍存在过期的 `ctx_ok=4/4` / `3/4` 示例（旧址注释，非当前语义）
+
+这些是**旧注释与示例字符串**，分母都写错了，容易让人以为分母是 4。本次**未修改源码**，仅登记位置，供后续清理：
+
+| 位置 | 内容 | 性质 |
+| --- | --- | --- |
+| `RvcViewModel.kt:3436` | `// 从 ctx_ok=3/4 [hubert:OK/764ms,fromhar:FAIL/528ms] 里` | 注释举例，分母 4 有误 |
+| `RvcViewModel.kt:3656` | `/** 返回 "ok/total" ... 例如 4/4 → "4/4" */` | KDoc 举例，分母 4 有误 |
+| `onnx_role.py:3484` | 离线 JSON 文档字符串示例 `"ctx_ok": "4/4"` | 文档示例，分母 4 有误 |
+
+**结论：** 运行时实际分母由 `_ctx_load()` 调用点决定（当前为 3）；上述三处只是**过期的文字示例**，不影响运行，但会误导读者。**清理它们属独立文档/注释任务，不在本 PR 范围（本 PR 不改源码）。**
 
 ### 2.3 ContentVec 缺失时的两条分支
 
@@ -250,7 +261,7 @@ val end = listOf(rest.indexOf(" feat="), rest.indexOf(" init="))
 return rest.substring(0, end).trim()
 ```
 
-但 `info()` 的格式串字段顺序是（`onnx_role.py:4442-4444`）：
+但 `info()` 的格式串字段顺序是（`onnx_role.py:4443`）：
 
 ```
 onnx_role: mode=%s f0_backend=%s（%s） feat=%s ctx_src=%s init=...
@@ -277,7 +288,9 @@ val end = listOf(rest.indexOf(" feat="), rest.indexOf(" init="), rest.indexOf(" 
     .filter { it > 0 }.minOrNull() ?: rest.length
 ```
 
-不改 `info()` 格式串，不影响其他解析器。属独立修复，应另开 Issue/PR，并配一个纯字符串解析的 JVM 单测（不需要真机）。**本 PR 不动它。**
+不改 `info()` 格式串，不影响其他解析器。
+
+**归属与边界（明确）：** 这是**独立 follow-up**，应另开 Issue/PR，并配一个纯字符串解析的 JVM 单测（不需要真机）。**本 PR #2 只记录问题与建议，绝不把 Kotlin 产品代码改动塞进来**——PR #2 的文件范围严格限定为 `docs/` 与 `tools/`。
 
 ### 5.3 现有探针的能力边界
 
@@ -314,6 +327,7 @@ val end = listOf(rest.indexOf(" feat="), rest.indexOf(" init="), rest.indexOf(" 
 - 它**不是产品路由测试**：不执行 `onnx_role`、不创建会话、不证明任何 fallback 分支在设备上可达。
 - fixture 是手写的最小 AST 片段，不含真实控制流、异常来源和原生调用。
 - 因此 `--selftest` 全绿只说明「工具没写错」，**不能**作为「产品后端路由正确」的证据。
+- **本工具没有可靠的负向测试**：无法构造「真实产品代码出现某种错误分支」的 fixture 来证明检测器能发现真实缺陷；现有 5 个 fixture 只覆盖解析规则的识别，不覆盖语义正确性。这一点已在工具与本文如实声明，**不夸大为「已验证产品路由」**。
 
 **结论钉到 revision：** 脚本在报告头部输出 `仓库 revision`（`git rev-parse HEAD`）与被测源码的 `sha256` 前 16 位；`--json` 里是完整字段 `repo_revision` 与 `source_sha256`。**引用结论时必须连同这两个值一起引用**——否则不同 checkout 上的结果会被混用，而 `onnx_role.py` 的 sha256 一旦变化，本文所有行号都会漂移。
 
@@ -330,7 +344,7 @@ val end = listOf(rest.indexOf(" feat="), rest.indexOf(" init="), rest.indexOf(" 
 - `onnx_role.py:5-6`：HTP 共享件 hubert 9 ms / rmvpe 31 ms；ORT hubert 80 ms / rmvpe 48 ms。
 - `onnx_role.py:1083`：fromhar 在 HTP 上 19~22 ms。
 - `onnx_role.py:1262-1266`：ContentVec HTP vs ORT 的 cosine 0.7406 / p10 0.6234 / p50 0.7952。
-- `onnx_role.py:1636-1640`：HTP rmvpe 失真对拍（CPU 119 Hz vs HTP 450~1010 Hz）。
+- `onnx_role.py:1639-1641`：HTP rmvpe 失真对拍（CPU 119 Hz vs HTP 450~1010 Hz）。
 - `onnx_role.py:1251`：hubert768v2 与 ContentVec 特征余弦仅 0.0169。
 
 ### 7.3 尚未验证
