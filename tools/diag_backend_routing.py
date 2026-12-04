@@ -116,6 +116,22 @@ def analyse(facts: dict) -> dict:
     }
 
 
+def _git_rev() -> str:
+    """记录工具运行时的仓库 revision，便于把结论钉到具体提交上。"""
+    try:
+        import subprocess
+        return subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=str(REPO_ROOT),
+            stderr=subprocess.DEVNULL, text=True).strip()
+    except Exception:
+        return "unknown"
+
+
+def _sha256(path: pathlib.Path) -> str:
+    import hashlib
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 # ---------------------------------------------------------------- self-test
 
 FIXTURE_OK = '''
@@ -206,6 +222,8 @@ def main() -> int:
 
     report = analyse(collect(ast.parse(SRC.read_text(encoding="utf-8"))))
     report["source"] = str(SRC.relative_to(REPO_ROOT))
+    report["repo_revision"] = _git_rev()
+    report["source_sha256"] = _sha256(SRC)
     report["scope"] = "AST 静态结构取证；不是运行时模拟，不证明设备上的必然执行"
 
     if "--json" in sys.argv:
@@ -216,6 +234,8 @@ def main() -> int:
     print("推理后端路由 · AST 静态诊断")
     print("=" * 62)
     print("源码:", report["source"])
+    print("仓库 revision:", report["repo_revision"])
+    print("被测源码 sha256:", report["source_sha256"][:16], "…")
     print("范围:", report["scope"])
     print()
     print("[1] _ctx_load 调用点（决定 ctx_ok 的分母）")
