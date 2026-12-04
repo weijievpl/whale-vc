@@ -125,7 +125,7 @@ ContentVec 文件找不到时（`onnx_role.py:1287-1289` 的 `if not self.use_cv
 
 | 状态 | ctx 尝试加载 | 加载结果 | 实际执行（默认路径） | `mode` 串 | 可观察证据 |
 | --- | --- | --- | --- | --- | --- |
-| **A. ctx 未部署** | 否（文件不存在直接跳过） | 无登记 | 全 ORT | `ORT(CPU) 全部 + ContentVec(ORT-10240)` | `ctx_ok=0/0`；`_diag` 行里有 fromhar ctx 的**文件存在性**与 `gen_htp=False`，但**没有说明具体为何跳过 HTP**（缺 ctx / 缺 sgen / 角色名不符，三者不可区分） |
+| **A. ctx 未部署** | 否（文件不存在直接跳过） | 无登记 | 全 ORT | `ORT(CPU) 全部`，**仅当 ContentVec 成功加载后才追加 `+ ContentVec(ORT-10240)`**（`onnx_role.py:1278`）；ContentVec 也缺则不加后缀 | `ctx_ok=0/0`；`_diag` 行里有 fromhar ctx 的**文件存在性**与 `gen_htp=False`，但**没有说明具体为何跳过 HTP**（缺 ctx / 缺 sgen / 角色名不符，三者不可区分） |
 | **B. fromhar 加载失败** | 是 | 失败（记 err + traceback） | ContentVec/F0/SineGen ORT，gen 回落 `hutao.onnx` | `HTP(hub+f0) + ORT(gen)` 或全 ORT | `ctx_detail.fromhar{ok:false}`；`gen_htp=False`；`[onnxrole] fromhar HTP 失败，回落 ORT` |
 | **C. hubert / RMVPE 加载失败** | 是 | 失败 | ContentVec/F0/SineGen ORT，**gen 仍按 `gen_htp`/`gen_ctx` 走 fromhar HTP** | **`ORT(CPU) 全部`（与执行态不符）** | 见 §4.1 |
 | **D. sgen 会话创建失败** | 是（fromhar 已加载成功） | **fromhar 记 `ok=True`**，sgen 抛异常 | gen 整体回落 ORT | 取决于后续分支 | **`ctx_ok` 把 fromhar 计为成功，但 gen 实际没走 HTP**，见 §4.2 |
@@ -208,14 +208,22 @@ self.s_sgen = self.o.session(gen_sgen_path, threads)   # ② 再建 sgen 会话
 "[onnxrole] 执行路径 = %s | gen_htp=%s | use_htp=%s | fromhar_ctx=%s | 文件存在=%s"
 ```
 
-`%s` 直接格式化 Python 布尔对象，所以实际输出是：
+`%s` 直接格式化 Python 布尔对象，所以实际输出是 `True` / `False`。**示例必须是代码里真的可能出现的组合**，下面三种都来自 `_diag` 打印时（1208-1212）的真实状态：
 
 ```
-[onnxrole] 执行路径 = HTP(hub+f0) + ORT(gen) | gen_htp=True | use_htp=True | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=True
+# 情形 1：fromhar 与 hubert/rmvpe 都成功（此时代码已在 1197-1198 设好 mode）
+[onnxrole] 执行路径 = HTP(hub+f0+gen) + ORT(sgen) | gen_htp=True | use_htp=True | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=True
+
+# 情形 2：fromhar 成功、hubert/rmvpe 失败（mode 此时仍是 'unknown'）
+[onnxrole] 执行路径 = unknown | gen_htp=True | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=True
+
+# 情形 3：fromhar 未起（缺文件或未通过门控）
+[onnxrole] 执行路径 = unknown | gen_htp=False | use_htp=False | fromhar_ctx=hutao_fromhar_fp32_ctx.bin | 文件存在=False
 ```
 
 - **`gen_htp` / `use_htp` 的值域是 `True` / `False`，不是 `0` / `1`。** 任何写成 `gen_htp=0` 的记录都与当前代码不符，应视为过时或误记。
 - `fromhar_ctx` 是 ctx **文件名**，`文件存在` 是该文件的 `os.path.isfile()` 结果——**这是唯一在日志里直接体现「文件在不在」的地方**。
+- **注意 `unknown` 不是错误**：`mode` 在成功路径才于 `1197-1198` 赋值，hubert/rmvpe 失败时 `_diag` 打印的 `mode` 仍是初始值 `'unknown'`，真正的 `'ORT(CPU) 全部'` 要等到 `1236` 才写入。
 
 ### 5.1.2 `mode` 与两个布尔字段要分开看
 
@@ -247,12 +255,15 @@ self.s_sgen = self.o.session(gen_sgen_path, threads)   # ② 再建 sgen 会话
 - ❌ 「加载成功的 ctx 一定会被调用」——hubert/rmvpe ctx 加载成功但默认不被调用（§2.1）；
 - ❌ 「gen 一定走 HTP」——sgen 会话创建失败时 fromhar 已记 `ok=True` 但 gen 已回落（状态 D，§4.2）。
 
-也就是说 `ctx_ok=3/3` 只证明「三个 ctx 文件都在、都读进来了」，**不证明任何阶段实际执行位置**。`ctx_ok` 分子是「加载成功数」，不是「参与执行的 ctx 数」。
+严格定义：**`ctx_ok = 加载成功的 ctx 数 / 被尝试加载的 ctx 数`**。
+
+- **它只描述「尝试加载的那些 ctx 里成功了几个」**，既不保证三个文件都存在（未部署的根本不进分母），也不证明任何阶段实际执行位置。
+- 因此 `ctx_ok=3/3` **不能**读作「三个 ctx 文件都在」，更不能当作阶段执行证据；它只是「已尝试的加载都成功了」。
 
 ### 5.3 现有探针的能力边界
 
-- `AutoProbe.kt:32-63`（DebugScreen「QNN探针」）：输出运行库存在性、模型目录、`OrtQnnProbe.sweep` 结果。
-- `AutoProbe.kt:69+`：麦克风端到端自检。
+- `AutoProbe.kt:19-63`（`AutoProbe.maybeRun`，DebugScreen「QNN探针」）：输出运行库存在性、模型目录、`OrtQnnProbe.sweep` 结果。
+- `AutoProbe.kt:72`（`runMicSelfTest`）：麦克风端到端自检。
 - 两者**都只观察当前已部署状态**：ctx 在就报 OK，不在就报缺失。**不会自动构造 fallback 矩阵**（不会伪造 ctx 缺失、不会注入加载失败）。
 - 要复现状态 B/C，必须人为制造条件（临时改名/移走 ctx 文件），那属于**设备操作**，需负责人批准，本任务未做。
 
@@ -376,7 +387,7 @@ $ python3 tools/diag_backend_routing.py --selftest
 
 $ python3 tools/diag_backend_routing.py
   源码: android/app/src/main/python/onnx_role.py
-  仓库 revision: <工具运行时 HEAD，会随分支提交变化>
+  仓库 revision: 2bdf3d766f5f0f8de782dedce019af0d61d41d11
   被测源码 sha256: adc95557ab6b7f06…
   范围: AST 静态结构取证；不是运行时模拟，不证明设备上的必然执行
   [1] _ctx_load 调用点：1146 hutao_fromhar / 1191 hubert_mix_def_t4800 / 1193 rmvpe_fp32_64
@@ -386,11 +397,11 @@ $ python3 tools/diag_backend_routing.py
   [4] mode.replace：line 1248 / 1299，字面量匹配
   exit 0
 
-# 说明：仓库 revision 每次提交都会变，因此不把某个具体 HEAD 写死在这里；
-# 真正稳定的是被测源码 android/app/src/main/python/onnx_role.py 的 sha256
-# = adc95557ab6b7f06…（本 PR 从未修改产品代码）。
-# 本文所有行号与结论，仅在该 sha256 对应的 onnx_role.py 上有效。
-# 复核时请先跑一次工具，比对输出的 source_sha256 是否仍为 adc95557…。
+# 说明：以上为工具在仓库 revision 2bdf3d7 上的真实输出。
+# 其后若只追加文档提交，HEAD 会变化，但被测源码
+# android/app/src/main/python/onnx_role.py 的 sha256 恒为 adc95557ab6b7f06…
+# （本 PR 从未修改产品代码），故本文所有行号与结论在该 sha256 下有效。
+# 复核时请先跑一次工具，比对 source_sha256 是否仍为 adc95557…。
 ```
 
 ---
