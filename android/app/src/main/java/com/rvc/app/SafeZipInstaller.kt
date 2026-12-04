@@ -124,7 +124,9 @@ internal object SafeZipInstaller {
             transactionDir.name.matches(Regex("""\.backup-shared-\d{13}-[0-9a-fA-F-]{36}"""))) {
             "共享件事务目录名或位置无效"
         }
+        require(!java.nio.file.Files.isSymbolicLink(transactionDir.toPath())) { "共享件事务目录不能是符号链接" }
         val backupRoot = File(transactionDir, "backup")
+        require(!java.nio.file.Files.isSymbolicLink(backupRoot.toPath())) { "共享件备份根目录不能是符号链接" }
         val journal = File(transactionDir, "journal.json")
         val staged = relativePaths.associateWith { ArchivePathSafety.resolveContained(stagingRoot, it) }
         staged.forEach { (rel, file) -> require(file.isFile) { "暂存文件不存在: $rel" } }
@@ -178,7 +180,8 @@ internal object SafeZipInstaller {
 
     private fun requireNoSymlinkComponents(root: File, relativePath: String, label: String): File {
         ArchivePathSafety.validateRelativePath(relativePath)
-        var current = root.canonicalFile
+        var current = root.absoluteFile
+        require(!java.nio.file.Files.isSymbolicLink(current.toPath())) { "$label 根目录不能是符号链接" }
         for (component in relativePath.split('/')) {
             current = File(current, component)
             require(!java.nio.file.Files.isSymbolicLink(current.toPath())) {

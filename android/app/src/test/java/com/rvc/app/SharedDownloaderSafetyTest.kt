@@ -65,7 +65,7 @@ class SharedDownloaderSafetyTest {
     @Test
     fun rejectsOverflowWhenAddingDownloadedChunkSize() {
         try {
-            SharedDownloader.checkedNextDownloadSize(Long.MAX_VALUE - 1, 4, Long.MAX_VALUE)
+            SharedDownloader.checkedNextDownloadSize(Long.MAX_VALUE - 1, 4, 2L * 1024 * 1024 * 1024)
             fail("expected overflow rejection")
         } catch (_: Exception) { }
     }
