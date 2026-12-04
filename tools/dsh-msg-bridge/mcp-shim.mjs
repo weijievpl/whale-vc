@@ -13,8 +13,24 @@
 
 import { createInterface } from 'node:readline';
 import { connect } from 'node:net';
+import { readFileSync } from 'node:fs';
 
-const TOKEN = process.env.DSH_MSG_TOKEN || '';
+// 优先从 token 文件读（600，按 profile 各自一份），其次环境变量。
+// 两者都不打印到 stdout/stderr。
+function loadToken() {
+  const f = process.env.DSH_MSG_TOKEN_FILE;
+  if (f) {
+    try {
+      const t = readFileSync(f, 'utf8').trim();
+      if (t) return t;
+    } catch (e) {
+      process.stderr.write(`[mcp-shim] 读取 DSH_MSG_TOKEN_FILE 失败: ${e.message}\n`);
+    }
+  }
+  return process.env.DSH_MSG_TOKEN || '';
+}
+
+const TOKEN = loadToken();
 const DAEMON = process.env.DSH_MSG_DAEMON || '127.0.0.1:8799';
 const [DHOST, DPORT] = DAEMON.split(':');
 
