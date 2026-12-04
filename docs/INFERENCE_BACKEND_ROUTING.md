@@ -19,7 +19,7 @@
 | `RvcCore.kt:256` | `set_f0_backend(f0Backend)` 把 F0 后端传进 Python |
 | `RvcCore.kt:265` | `onnx_role.create(dir, nativeLibDir, useQnn, threads, pitch, rmsMix, ...)` |
 | `AppAudioPreview.kt:406` | App 内试听链路显式 `useQnn = true` |
-| `HtpDeploy.kt:49,61-65` | ctx 部署到 `filesDir/models/`，含四个 ctx 的期望字节数 |
+| `HtpDeploy.kt:49,61-70` | ctx 部署到 `filesDir/models/`，含四个 ctx 的期望字节数 |
 | `RoleManager.kt:130-131` | 引擎必需文件含 `hubert_mix_def_t4800.bin`、`rmvpe_fp32_64.bin.bin` |
 | `RvcViewModel.kt:3436` | UI 解析状态串的 `ctx_ok`。**该行注释举例 `ctx_ok=3/4` 的分母有误**，见 §2.2 |
 
@@ -39,7 +39,7 @@
 | `onnx_role.py:1257-1284` | ContentVec 强制 ORT CPU（v239）：`cv_htp=False`，用 `contentvec_10240.onnx` |
 | `onnx_role.py:1291-1305` | F0 运行时守卫：HTP F0 与 CPU 做 220 Hz 对拍，超阈值强制 CPU |
 | `onnx_role.py:2124,2158` | gen 执行只判 `gen_htp`、只取 `gen_ctx`，**不看 `use_htp`/`gsv`** |
-| `onnx_role.py:4394-4460` | `info()` 状态串 |
+| `onnx_role.py:4394-4452` | `info()` 状态串 |
 
 ---
 
@@ -176,21 +176,21 @@ self.s_sgen = self.o.session(gen_sgen_path, threads)   # ② 再建 sgen 会话
 
 ### 5.1 `info()` 里有什么、没有什么
 
-`info()`（`onnx_role.py:4394-4460`）包含：`mode`、`f0_backend`（含原因）、`feat`、`ctx_src`、`init`、逐段耗时（`hub/f0/gen(sgen+htp)`）、`ctx_ok=n/m`、`ctx_detail` 摘要、`gate`、`audio_err`。
+`info()`（`onnx_role.py:4394-4452`）包含：`mode`、`f0_backend`（含原因）、`feat`、`ctx_src`、`init`、逐段耗时（`hub/f0/gen(sgen+htp)`）、`ctx_ok=n/m`、`ctx_detail` 摘要、`gate`、`audio_err`。
 
 **`info()` 中没有 `gen_htp`。** 想确认生成器到底走没走 HTP，只能看启动期 `_diag` 日志（`onnx_role.py:1208-1212`）或 `rvc_py.log` 里的「执行路径 = … | gen_htp=…」。
 
 两条读取时的注意事项：
 
 1. **`gen_htp` 打印的是 Python 布尔值 `True` / `False`**（`%s` 格式化），不是 `0/1`。日志里写成 `gen_htp=1` 的记录与当前代码不符，应以 `gen_htp=True` 为准。
-2. **`_diag` 是引擎创建期间的一次快照，不是最终态。** 它打印于 `onnx_role.py:1208-1212`，而 `mode` 的后续改写发生在更后面：`onnx_role.py:1236`（`use_htp=False` 时覆盖成 `'ORT(CPU) 全部'`）、`onnx_role.py:1283` 附近（追加 `+ ContentVec(ORT-10240)`）。因此 `_diag` 里的 `mode` 可能是初始值 `'unknown'` 或中间值，**不能当作最终执行路径**；`gen_htp`/`use_htp` 两个布尔字段在同一快照里同样只代表那一刻。
+2. **`_diag` 是引擎创建期间的一次快照，不是最终态。** 它打印于 `onnx_role.py:1208-1212`，而 `mode` 的后续改写发生在更后面：`onnx_role.py:1236`（`use_htp=False` 时覆盖成 `'ORT(CPU) 全部'`）、`onnx_role.py:1278`（追加 `+ ContentVec(ORT-10240)`）。因此 `_diag` 里的 `mode` 可能是初始值 `'unknown'` 或中间值，**不能当作最终执行路径**；`gen_htp`/`use_htp` 两个布尔字段在同一快照里同样只代表那一刻。
 
 ### 5.2 `ctx_ok` / `ctx_detail` 的可见粒度
 
 | 渠道 | 提供什么 | 局限 |
 | --- | --- | --- |
-| `info()`（`onnx_role.py:4419,4452`） | 只有摘要 `_ctx_brief`：`名称:OK/耗时ms` 或 `名称:FAIL/耗时ms` | **不含 `err`、`sdk` 字段**；无法看到失败原因 |
-| 离线状态 JSON（`onnx_role.py:3571-3574`） | 完整 `ctx_detail`：`{ok, ms, sdk, err}` | 只在离线采样流程里产出，不是实时路径 |
+| `info()`（`onnx_role.py:4419-4422`） | 只有摘要 `_ctx_brief`：`名称:OK/耗时ms` 或 `名称:FAIL/耗时ms` | **不含 `err`、`sdk` 字段**；无法看到失败原因 |
+| 离线状态 JSON（`onnx_role.py:3570-3572`） | 完整 `ctx_detail`：`{ok, ms, sdk, err}` | 只在离线采样流程里产出，不是实时路径 |
 | `rvc_py.log` | `_ctx_load` 抛出的异常文本 + `_diag` 行 | 只保留尾部，可能被冲掉 |
 
 结论：要拿到某个 ctx 的**完整失败原因**，必须看日志或离线 JSON；`info()` 只能告诉你是哪个 ctx 挂了、挂了多久。
@@ -267,6 +267,8 @@ d1502d1bcb5ccb46a25f9ba74aafa36e3f562c75
 
 $ git rev-parse HEAD   # 记录工具运行所在提交
 961706b34e6f3eb144404d44c90b490e87e1bfe0
+# 本 PR 后续提交只改文档，未改被测源码；被测源码 sha256 不变：
+#   adc95557ab6b7f06…（见下方工具输出）
 
 $ python3 tools/diag_backend_routing.py --selftest
   [PASS] 三个 ctx 调用 → 分母 3
@@ -287,6 +289,10 @@ $ python3 tools/diag_backend_routing.py
   [3] gen 路径：看 gen_htp=是，用 gen_ctx=是
   [4] mode.replace：line 1248 / 1299，字面量匹配
   exit 0
+
+# 说明：工具首次运行于 961706b；本 PR 当前头为 bd56618（其后只追加文档）。
+# 被测源码 android/app/src/main/python/onnx_role.py 的 sha256 未变化，
+# 因此上述结构性结论对当前头同样成立。
 ```
 
 ---
