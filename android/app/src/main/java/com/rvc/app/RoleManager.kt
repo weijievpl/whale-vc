@@ -489,6 +489,9 @@ object RoleManager {
                 require(ArchivePathSafety.validateModelId(installedManifest.getString("model_id")) == modelId) {
                     "音色包内 manifest 与导入目录不一致"
                 }
+                if (isValidInstalledRole(dest, modelId) && ModelIntegrity.isComplete(dest) && !ModelIntegrity.isComplete(staging)) {
+                    throw IllegalArgumentException("不完整音色包不能覆盖已有完整音色：$modelId")
+                }
                 SafeZipInstaller.promoteDirectoryTransactionally(
                     staging = staging,
                     destination = dest,

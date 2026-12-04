@@ -124,14 +124,22 @@ internal object SafeZipInstaller {
             transactionDir.name.matches(Regex("""\.backup-shared-\d{13}-[0-9a-fA-F-]{36}"""))) {
             "共享件事务目录名或位置无效"
         }
+        require(!java.nio.file.Files.isSymbolicLink(transactionDir.toPath())) { "共享件事务目录不能是符号链接" }
         val backupRoot = File(transactionDir, "backup")
+        require(!java.nio.file.Files.isSymbolicLink(backupRoot.toPath())) { "共享件备份根目录不能是符号链接" }
         val journal = File(transactionDir, "journal.json")
         val staged = relativePaths.associateWith { ArchivePathSafety.resolveContained(stagingRoot, it) }
         staged.forEach { (rel, file) -> require(file.isFile) { "暂存文件不存在: $rel" } }
         require(transactionManifest.isFile) { "共享件版本清单暂存文件不存在" }
+        val targets = (relativePaths + "shared_manifest.json").associateWith {
+            requireNoSymlinkComponents(root, it, "共享件目标")
+            ArchivePathSafety.resolveContained(root, it)
+        }
+        targets.forEach { (rel, target) ->
+            require(!target.exists() || target.isFile) { "共享件目标不是普通文件: $rel" }
+        }
         require(transactionDir.mkdirs() || transactionDir.isDirectory) { "无法建立共享件事务目录" }
-        val existed = (relativePaths + "shared_manifest.json")
-            .filter { ArchivePathSafety.resolveContained(root, it).exists() }.toSet()
+        val existed = targets.filterValues { it.exists() }.keys
         val journalData = org.json.JSONObject().apply {
             put("phase", "installing")
             put("paths", org.json.JSONArray(relativePaths.toList()))
@@ -170,6 +178,19 @@ internal object SafeZipInstaller {
         }
     }
 
+    private fun requireNoSymlinkComponents(root: File, relativePath: String, label: String): File {
+        ArchivePathSafety.validateRelativePath(relativePath)
+        var current = root.absoluteFile
+        require(!java.nio.file.Files.isSymbolicLink(current.toPath())) { "$label 根目录不能是符号链接" }
+        for (component in relativePath.split('/')) {
+            current = File(current, component)
+            require(!java.nio.file.Files.isSymbolicLink(current.toPath())) {
+                "$label 不能经过符号链接: $relativePath"
+            }
+        }
+        return current
+    }
+
     private fun writeJournalAtomically(journal: File, text: String) {
         val temp = File(journal.parentFile, "journal-${UUID.randomUUID()}.tmp")
         try {
@@ -198,6 +219,7 @@ internal object SafeZipInstaller {
         val root = targetRoot.canonicalFile
         val txns = root.listFiles { file -> file.isDirectory && file.name.startsWith(".backup-shared-") } ?: return
         for (txn in txns) {
+            if (java.nio.file.Files.isSymbolicLink(txn.toPath())) continue
             val journal = File(txn, "journal.json")
             if (!journal.isFile) {
                 txn.deleteRecursively()
@@ -219,17 +241,23 @@ internal object SafeZipInstaller {
         val existed = state.getJSONArray("existed").let { arr -> (0 until arr.length()).map { arr.getString(it) }.toSet() }
         val backupRoot = File(transactionDir, "backup")
         (paths + "shared_manifest.json").forEach { rel ->
-            val target = ArchivePathSafety.resolveContained(root, rel)
-            val backup = ArchivePathSafety.resolveContained(backupRoot, rel)
-            if (backup.isFile) {
-                target.delete()
-                target.parentFile?.mkdirs()
+            val target = requireNoSymlinkComponents(root, rel, "共享件恢复目标")
+            val backup = requireNoSymlinkComponents(backupRoot, rel, "共享件事务备份")
+            if (backup.exists()) {
+                if (target.exists()) {
+                    require(target.isFile) { "待回滚共享件目标不是普通文件: $rel" }
+                    require(target.delete()) { "无法移除待回滚共享件: $rel" }
+                }
+                target.parentFile?.let { require(it.mkdirs() || it.isDirectory) { "无法创建共享件恢复目录: $rel" } }
                 require(backup.renameTo(target)) { "无法恢复旧共享件: $rel" }
-            } else if (rel !in existed) {
-                target.delete()
+            } else if (rel !in existed && target.exists()) {
+                require(target.isFile) { "新共享件目标不是普通文件: $rel" }
+                require(target.delete()) { "无法移除新共享件: $rel" }
             }
         }
-        transactionDir.deleteRecursively()
+        require(transactionDir.deleteRecursively() || !transactionDir.exists()) {
+            "共享件事务备份仍保留在 ${transactionDir.name}"
+        }
     }
 
     /** Replace a complete role directory with rollback and a recoverable backup name. */

@@ -256,6 +256,132 @@ class SafeZipInstallerTest {
         } finally { base.deleteRecursively() }
     }
 
+    @Test
+    fun incompleteSameIdImportCannotReplaceAnExistingCompleteRole() {
+        val base = tempDir("role-incomplete-overwrite-")
+        try {
+            val files = File(base, "files").apply { mkdirs() }
+            val role = File(RoleManager.rolesDir(files), "foo").apply { mkdirs() }
+            File(role, "hutao.onnx").writeText("old-hutao")
+            File(role, "rmvpe.onnx").writeText("old-rmvpe")
+            File(role, "contentvec.onnx").writeText("old-contentvec")
+            File(role, "manifest.json").writeBytes(modelManifest("foo", emptyList()))
+            assertTrue(ModelIntegrity.isComplete(role))
+
+            val payload = "unrelated".toByteArray()
+            val zip = File(base, "incomplete.zip")
+            makeZip(zip, listOf(
+                "manifest.json" to modelManifest("foo", listOf("junk.bin" to sha(payload))),
+                "junk.bin" to payload,
+            ))
+
+            assertRejected { RoleManager.importZipFile(zip, files) }
+            assertEquals("old-hutao", File(role, "hutao.onnx").readText())
+            assertEquals("old-rmvpe", File(role, "rmvpe.onnx").readText())
+            assertEquals("old-contentvec", File(role, "contentvec.onnx").readText())
+        } finally { base.deleteRecursively() }
+    }
+
+    @Test
+    fun incompleteRoleCanStillBeImportedWhenItDoesNotReplaceACompleteRole() {
+        val base = tempDir("role-incomplete-new-")
+        try {
+            val files = File(base, "files").apply { mkdirs() }
+            val payload = "partial-model".toByteArray()
+            val zip = File(base, "partial.zip")
+            makeZip(zip, listOf(
+                "manifest.json" to modelManifest("partial", listOf("readme.txt" to sha(payload))),
+                "readme.txt" to payload,
+            ))
+            assertEquals("partial", RoleManager.importZipFile(zip, files))
+            val installed = RoleManager.resolveRoleDir(files, "partial") ?: error("incomplete role should remain inspectable")
+            assertFalse(ModelIntegrity.isComplete(installed))
+        } finally { base.deleteRecursively() }
+    }
+
+    @Test
+    fun sharedPromotionRejectsDirectoryTargetAndPreservesItsContents() {
+        val base = tempDir("shared-directory-rollback-")
+        try {
+            val stage = File(base, "stage").apply { mkdirs() }
+            val target = File(base, "files").apply { mkdirs() }
+            val transaction = File(target, ".backup-shared-1234567890123-12345678-1234-1234-1234-123456789abc")
+            val manifestStage = File(stage, RoleManager.SHARED_MANIFEST).apply { writeText("new-manifest") }
+            val first = "models/hubert_mix_def_t4800.bin"
+            File(target, first).apply { mkdirs() }
+            File(File(target, first), "sentinel").writeText("old-directory-data")
+            File(stage, first).apply { parentFile?.mkdirs(); writeText("new") }
+            try {
+                SafeZipInstaller.promoteSharedTransactionally(
+                    stagingRoot = stage,
+                    targetRoot = target,
+                    relativePaths = setOf(first),
+                    transactionDir = transaction,
+                    transactionManifest = manifestStage,
+                )
+                fail("directory target must be rejected")
+            } catch (_: IllegalArgumentException) { }
+            assertEquals("old-directory-data", File(target, "$first/sentinel").readText())
+            assertFalse(transaction.exists())
+        } finally { base.deleteRecursively() }
+    }
+
+    @Test
+    fun sharedRecoveryRestoresDirectoryBackupAndDoesNotDeleteItsContents() {
+        val base = tempDir("shared-directory-backup-recovery-")
+        try {
+            val files = File(base, "files").apply { mkdirs() }
+            val rel = "models/hubert_mix_def_t4800.bin"
+            val transaction = File(files, ".backup-shared-${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}").apply { mkdirs() }
+            val backup = File(transaction, "backup/$rel").apply { mkdirs() }
+            File(backup, "sentinel").writeText("preserve-directory")
+            org.json.JSONObject()
+                .put("phase", "installing")
+                .put("paths", org.json.JSONArray(listOf(rel)))
+                .put("existed", org.json.JSONArray(listOf(rel)))
+                .let { File(transaction, "journal.json").writeText(it.toString()) }
+
+            SafeZipInstaller.recoverSharedTransactions(files)
+            assertEquals("preserve-directory", File(files, "$rel/sentinel").readText())
+            assertFalse(transaction.exists())
+        } finally { base.deleteRecursively() }
+    }
+
+    @Test
+    fun sharedPromotionRejectsSymlinkTargetWithoutChangingItsReferent() {
+        val base = tempDir("shared-symlink-target-")
+        try {
+            val stage = File(base, "stage").apply { mkdirs() }
+            val target = File(base, "files").apply { mkdirs() }
+            val transaction = File(target, ".backup-shared-1234567890123-12345678-1234-1234-1234-123456789abc")
+            val manifestStage = File(stage, RoleManager.SHARED_MANIFEST).apply { writeText("new-manifest") }
+            val outside = File(base, "outside.bin").apply { writeText("preserve") }
+            val rel = "models/file.bin"
+            File(stage, rel).apply { parentFile?.mkdirs(); writeText("new") }
+            val link = File(target, rel)
+            link.parentFile?.mkdirs()
+            val symlinkCreated = try {
+                java.nio.file.Files.createSymbolicLink(link.toPath(), outside.toPath())
+                true
+            } catch (_: Exception) {
+                false
+            }
+            if (!symlinkCreated) return
+            assertRejected {
+                SafeZipInstaller.promoteSharedTransactionally(
+                    stagingRoot = stage,
+                    targetRoot = target,
+                    relativePaths = setOf(rel),
+                    transactionDir = transaction,
+                    transactionManifest = manifestStage,
+                )
+            }
+            assertEquals("preserve", outside.readText())
+            assertTrue(java.nio.file.Files.isSymbolicLink(link.toPath()))
+            assertFalse(transaction.exists())
+        } finally { base.deleteRecursively() }
+    }
+
     private fun assertRejected(block: () -> Unit) {
         try {
             block()
