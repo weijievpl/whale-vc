@@ -178,11 +178,23 @@ export function sendTask(db, role, args) {
 export function listInbox(db, role, args) {
   requireRole(role);
   expireSweep(db);
-  const status = args.status || 'delivered';
+  // 默认查询「待处理」= queued（未读新消息）+ delivered（已读未 ack）。
+  // 关键：新消息插入时是 queued，若默认只查 delivered 会漏掉所有新任务。
+  const status = args.status || 'pending';
   const limit = Math.min(Math.max(Number(args.limit ?? 20), 1), 50);
-  const rows = db.prepare(`SELECT task_id,sender_role,kind,substr(body,1,120) AS preview,created_at,expires_at,status
-                           FROM messages WHERE recipient_role=? AND status=? ORDER BY created_at ASC LIMIT ?`)
-    .all(role, status, limit);
+  let rows;
+  if (status === 'pending' || status === 'all') {
+    const cond = status === 'pending'
+      ? "status IN ('queued','delivered')"
+      : "1=1";
+    rows = db.prepare(`SELECT task_id,sender_role,kind,substr(body,1,120) AS preview,created_at,expires_at,status
+                       FROM messages WHERE recipient_role=? AND ${cond} ORDER BY created_at ASC LIMIT ?`)
+      .all(role, limit);
+  } else {
+    rows = db.prepare(`SELECT task_id,sender_role,kind,substr(body,1,120) AS preview,created_at,expires_at,status
+                       FROM messages WHERE recipient_role=? AND status=? ORDER BY created_at ASC LIMIT ?`)
+      .all(role, status, limit);
+  }
   return { role, status, messages: rows };
 }
 
@@ -219,6 +231,10 @@ export function replyMessage(db, role, args) {
   if (parent.recipient_role !== role) throw new Error('只有收件方可以回复');
   const body = String(args.body ?? '');
   if (!body) throw new Error('回复正文为空');
+  // 并发/重复回复保护：同一条已 replied 的任务不允许再产生第二条回复
+  if (parent.status === 'replied') {
+    return { task_id: parent.task_id, status: 'replied', reply_id: parent.reply_id, duplicate: true };
+  }
   const hit = scanSecret(body);
   if (hit) throw new Error('回复命中敏感信息模式，拒绝发送');
   const res = sendTask(db, role, {
@@ -279,9 +295,21 @@ export function handle(db, tokens, req) {
 export function startServer({ port, host, db, tokens }) {
   const server = createServer((sock) => {
     let buf = '';
+    let httpChecked = false;
     sock.on('data', (chunk) => {
       buf += chunk.toString('utf8');
       if (buf.length > MAX_INBOUND_BYTES) { sock.destroy(); return; }
+      // 兼容用 HTTP GET /health 探活（例如 curl）。本服务主协议是 TCP JSON-line，
+      // 但 /health 返回 200 + JSON，避免探活被误判成「bad json」。
+      if (!httpChecked) {
+        httpChecked = true;
+        if (/^(GET|HEAD|POST) /.test(buf)) {
+          const body = JSON.stringify({ ok: true, service: 'dsh-msg-bridge', protocol: 'tcp-jsonline', time: Date.now() });
+          sock.write(`HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`);
+          sock.end();
+          return;
+        }
+      }
       let idx;
       while ((idx = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, idx); buf = buf.slice(idx + 1);
