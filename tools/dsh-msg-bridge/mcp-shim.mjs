@@ -13,7 +13,7 @@
 
 import { createInterface } from 'node:readline';
 import { connect } from 'node:net';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 
 // 优先从 token 文件读（600，按 profile 各自一份），其次环境变量。
 // 两者都不打印到 stdout/stderr。
@@ -30,7 +30,22 @@ function loadToken() {
   return process.env.DSH_MSG_TOKEN || '';
 }
 
-const TOKEN = loadToken();
+function pairExchange(code) {
+  return new Promise((resolve, reject) => {
+    const sock = connect(Number(DPORT), DHOST);
+    let buf = '';
+    sock.setTimeout(15000, () => { sock.destroy(); reject(new Error('pair 超时')); });
+    sock.on('connect', () => sock.write(JSON.stringify({ op: 'pair', args: { code } }) + '\n'));
+    sock.on('data', (c) => {
+      buf += c.toString('utf8');
+      const i = buf.indexOf('\n');
+      if (i >= 0) { try { sock.destroy(); resolve(JSON.parse(buf.slice(0, i))); } catch (e) { reject(e); } }
+    });
+    sock.on('error', reject);
+  });
+}
+
+let TOKEN = loadToken();
 const DAEMON = process.env.DSH_MSG_DAEMON || '127.0.0.1:8799';
 const [DHOST, DPORT] = DAEMON.split(':');
 
@@ -173,6 +188,27 @@ async function handle(msg) {
 
   send({ jsonrpc: '2.0', id, error: { code: -32601, message: `method not found: ${method}` } });
 }
+
+async function ensureToken() {
+  if (TOKEN) return;
+  const code = process.env.DSH_MSG_PAIR_CODE;
+  if (!code) return;
+  try {
+    const res = await pairExchange(code);
+    if (res.ok && res.result?.token) {
+      TOKEN = res.result.token;
+      const f = process.env.DSH_MSG_TOKEN_FILE;
+      if (f) { try { writeFileSync(f, TOKEN + '\n', { mode: 0o600 }); } catch {} }
+      process.stderr.write(`[mcp-shim] 配对成功，角色=${res.result.role}\n`);
+    } else {
+      process.stderr.write(`[mcp-shim] 配对失败: ${res.error}\n`);
+    }
+  } catch (e) {
+    process.stderr.write(`[mcp-shim] 配对异常: ${e.message}\n`);
+  }
+}
+
+await ensureToken();
 
 const rl = createInterface({ input: process.stdin });
 rl.on('line', (line) => {
