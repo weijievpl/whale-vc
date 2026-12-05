@@ -3,6 +3,7 @@ package com.rvc.app
 import com.rvc.app.update.Updater
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
@@ -66,5 +67,33 @@ class UpdaterSafetyTest {
         } catch (_: IllegalArgumentException) {
             // expected
         }
+    }
+
+    @Test
+    fun `accepts current version code and asset fallback`() {
+        val m = JSONObject()
+            .put("tag", "v0.6.0")
+            .put("version", "0.6.0")
+            .put("version_code", BuildConfig.VERSION_CODE.toLong())
+            .put("asset", "app-debug.apk")
+            .put("size", 1000)
+            .put("sha256", "b".repeat(64))
+        val info = Updater.parse(m, "https://raw.githubusercontent.com/weijievpl/whale-vc/main/update.json")
+        assertEquals(BuildConfig.VERSION_CODE.toLong(), info.versionCode)
+        assertTrue(info.apkUrl.endsWith("/releases/download/v0.6.0/app-debug.apk"))
+    }
+
+    @Test
+    fun `rejects invalid size page url and apk asset name`() {
+        val sizeZero = validManifest().put("size", 0)
+        assertRejected { Updater.parse(sizeZero, "https://raw.githubusercontent.com/weijievpl/whale-vc/main/update.json") }
+        val sizeTooBig = validManifest().put("size", 512L * 1024 * 1024 + 1)
+        assertRejected { Updater.parse(sizeTooBig, "https://raw.githubusercontent.com/weijievpl/whale-vc/main/update.json") }
+        val httpPage = validManifest().put("page_url", "http://github.com/weijievpl/whale-vc/releases")
+        assertRejected { Updater.parse(httpPage, "https://raw.githubusercontent.com/weijievpl/whale-vc/main/update.json") }
+        val wrongAsset = validManifest().put("apk_url", "https://github.com/weijievpl/whale-vc/releases/download/v0.6.0/release.apk")
+        assertRejected { Updater.parse(wrongAsset, "https://raw.githubusercontent.com/weijievpl/whale-vc/main/update.json") }
+        val missingApk = validManifest().apply { remove("apk_url") }
+        assertRejected { Updater.parse(missingApk, "https://raw.githubusercontent.com/weijievpl/whale-vc/main/update.json") }
     }
 }
