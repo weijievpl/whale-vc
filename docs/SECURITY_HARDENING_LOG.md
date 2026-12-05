@@ -50,6 +50,9 @@
 | ZIP 限额一致性 | entry≤total≤archive、DEFAULT_LIMITS | #46 / 335e622 |
 | copy 非法限额 | zero/negative 抛异常 | #47 / c70d1ac |
 
+| suExec 输出上限可配 | 默认 4 KiB；dumpsys 录音事件 1 MiB | #49 / 4edad9f |
+| dumpsys 上限源码护栏 | 断言 1 MiB 调用 + suExec 默认 4096 | #50 / 5dd8d57 |
+
 ## 验证方式
 
 - 一键复现：`sh tools/verify.sh`（JVM 单测 + prod/design debug 构建，离线、不安装）
@@ -65,4 +68,5 @@
 - 密钥扫描只覆盖**已跟踪文本文件**（`git ls-files` + `grep -I`），不扫 git 历史、二进制或未跟踪文件。
 - `docs/ai/WORKLOG.md` 原先只在 `feat/dsh-msg-bridge` 分支；本文件同批已将其并入 `main`。
 - 32 MiB 头像上限只测了通用 `BoundedStreams`，没有直接测头像导入路径（需要 SAF/Android 环境）。
-- `PresetFiles.read` 移除原 `Log.w` 后可观测性下降：超限/坏 JSON 时静默回退默认值，诊断无日志。
+- ~~`PresetFiles.read` 移除原 `Log.w` 后静默~~：已由 #39 用回调 + `Log.w` 恢复。
+- `suExec` 默认 4 KiB 截断对普通调用无影响；dumpsys 录音事件已单独放宽到 1 MiB，但**未在真机验证**（不允许设备操作）。
