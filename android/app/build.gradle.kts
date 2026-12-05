@@ -27,6 +27,10 @@ android {
     buildToolsVersion = "35.0.0"
     ndkVersion = "26.3.11579264"
 
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
     defaultConfig {
         applicationId = "com.whalevc.app"
         minSdk = 29
