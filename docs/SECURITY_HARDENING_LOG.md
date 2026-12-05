@@ -30,6 +30,8 @@
 | Catalog 解析/选择 | 大小+sha 必填、明文镜像丢弃、soc/authorized 匹配 | #23, #24 / af92225, ba994ae |
 | 坏 journal 保留备份 | corrupt journal 时不删除 | #20 / 44ac451 |
 
+| 项 | 覆盖 | PR / commit |
+| --- | --- | --- |
 | 保留事务诊断入口 | 只读列出无 journal 非空备份 | #29 / 39f4ba4 |
 | 仓库密钥扫描 | `tools/check-no-secrets.sh`，无命中 | #31 / 4ea5769 |
 | 角色目录助手 | isSharedReady / rolesDir | #32 / 6c64bae |
@@ -49,3 +51,8 @@
 - 更新清单/Catalog 无离线签名，信任根仍是 GitHub 账户（见 `SECURITY_REVIEW_0.5.1.md`）。
 - Debug 签名不适合公开发布；正式签名/迁移策略待负责人决定。
 - 单机型（SM8750/V79）验证，其他 SoC 未验证。
+- 密钥扫描只覆盖**已跟踪文本文件**（`git ls-files` + `grep -I`），不扫 git 历史、二进制或未跟踪文件。
+- `tools/verify.sh` 默认路径硬编码 `/home/coomi/toolchains/...` 与 `/opt/mini-sdk`，换机需用环境变量覆盖。
+- `docs/ai/WORKLOG.md` 原先只在 `feat/dsh-msg-bridge` 分支；本文件同批已将其并入 `main`。
+- 32 MiB 头像上限只测了通用 `BoundedStreams`，没有直接测头像导入路径（需要 SAF/Android 环境）。
+- `PresetFiles.read` 移除原 `Log.w` 后可观测性下降：超限/坏 JSON 时静默回退默认值，诊断无日志。
