@@ -95,4 +95,29 @@ class SharedDownloaderSafetyTest {
         assertTrue(!SharedDownloader.acceptsFresh206("bytes 10-99/100"))
         assertTrue(!SharedDownloader.acceptsFresh206(null))
     }
+
+    @Test
+    fun `resolves relative redirects against the current url`() {
+        assertEquals(
+            "https://mirror.example/c",
+            SharedDownloader.resolveHttpsRedirect("https://mirror.example/a/b", "../c"),
+        )
+        assertEquals(
+            "https://mirror.example/a/d",
+            SharedDownloader.resolveHttpsRedirect("https://mirror.example/a/b", "d"),
+        )
+    }
+
+    @Test
+    fun `rejects non-http schemes and missing host`() {
+        listOf("file:///etc/passwd", "javascript:alert(1)", "ftp://mirror.example/x", "https:///nohost").forEach {
+            assertRejected { SharedDownloader.resolveHttpsRedirect("https://mirror.example/a", it) }
+            assertNull(SharedDownloader.validateHttpsSource("bad", it))
+        }
+    }
+
+    @Test
+    fun `accepts uppercase https scheme`() {
+        assertEquals("HTTPS://mirror.example/x", SharedDownloader.validateHttpsSource("good", "HTTPS://mirror.example/x")?.url)
+    }
 }
