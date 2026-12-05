@@ -406,7 +406,7 @@ object RoleManager {
         try {
             resolver.openInputStream(uri)?.use { input ->
                 temp.outputStream().use { output ->
-                    BoundedStreams.copyBounded(input, output, MAX_AVATAR_BYTES, "头像文件超过 32 MB 上限")
+                    BoundedStreams.copyBounded(input, output, MAX_AVATAR_BYTES, "头像文件超过 32 MiB 上限")
                 }
             } ?: error("无法读取所选图片")
             require(temp.length() > 0L) { "所选图片为空" }

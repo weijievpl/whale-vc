@@ -32,4 +32,30 @@ class BoundedStreamsTest {
     fun `non-positive limit rejected`() {
         BoundedStreams.copyBounded(ByteArrayInputStream(ByteArray(0)), ByteArrayOutputStream(), 0, "x")
     }
+
+    @Test
+    fun `copies across multiple buffer blocks`() {
+        val block = 64 * 1024
+        val data = ByteArray(block * 3 + 100) { (it % 251).toByte() }
+        val out = ByteArrayOutputStream()
+        BoundedStreams.copyBounded(ByteArrayInputStream(data), out, data.size.toLong(), "limit")
+        assertArrayEquals(data, out.toByteArray())
+    }
+
+    @Test
+    fun `over limit across blocks throws with message`() {
+        val block = 64 * 1024
+        val data = ByteArray(block * 3 + 1)
+        val out = ByteArrayOutputStream()
+        val e = runCatching {
+            BoundedStreams.copyBounded(ByteArrayInputStream(data), out, (block * 3).toLong(), "头像文件超过 32 MiB 上限")
+        }.exceptionOrNull()
+        org.junit.Assert.assertTrue(e is IllegalArgumentException)
+        org.junit.Assert.assertTrue(e!!.message!!.contains("32 MiB"))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `negative limit rejected`() {
+        BoundedStreams.copyBounded(ByteArrayInputStream(ByteArray(1)), ByteArrayOutputStream(), -1, "x")
+    }
 }
