@@ -43,4 +43,52 @@ class ArchivePathSafetyTest {
             // expected
         }
     }
+
+    @Test
+    fun `modelId utf8 byte limit boundary`() {
+        val ascii178 = "a".repeat(178)
+        assertEquals(ascii178, ArchivePathSafety.validateModelId(ascii178))
+        assertRejected { ArchivePathSafety.validateModelId("a".repeat(179)) }
+        val han59 = "胡".repeat(59) // 177 bytes
+        assertEquals(han59, ArchivePathSafety.validateModelId(han59))
+        assertRejected { ArchivePathSafety.validateModelId("胡".repeat(60)) } // 180 bytes
+    }
+
+    @Test
+    fun `modelId rejects control and delete characters`() {
+        listOf("a\u0001b", "a\u001fb", "a\u007fb", "a\tb").forEach {
+            assertRejected { ArchivePathSafety.validateModelId(it) }
+        }
+    }
+
+    @Test
+    fun `disk directory name rejects path syntax and controls`() {
+        assertEquals("hutao_v2", ArchivePathSafety.validateDiskDirectoryName("hutao_v2"))
+        assertEquals("胡桃", ArchivePathSafety.validateDiskDirectoryName("胡桃"))
+        listOf("", " ", ".", "..", "a/b", "a\\b", "C:x", "a\u0001b", "a\u007fb").forEach {
+            assertRejected { ArchivePathSafety.validateDiskDirectoryName(it) }
+        }
+    }
+
+    @Test
+    fun `relative path rejects control chars and empty segments`() {
+        assertEquals("a/b/c.bin", ArchivePathSafety.validateRelativePath("a/b/c.bin"))
+        listOf("a//b", "/a", "\\a", "a\\b", "a:b", "a\u0001b", "a\u007fb", "./a", "a/./b").forEach {
+            assertRejected { ArchivePathSafety.validateRelativePath(it) }
+        }
+    }
+
+    @Test
+    fun `isContainedDirectory is true only beneath root`() {
+        val root = java.nio.file.Files.createTempDirectory("contained-").toFile()
+        try {
+            val inside = File(root, "inside").apply { mkdirs() }
+            val outside = java.nio.file.Files.createTempDirectory("outside-").toFile()
+            try {
+                assertTrue(ArchivePathSafety.isContainedDirectory(root, inside))
+                assertTrue(!ArchivePathSafety.isContainedDirectory(root, outside))
+                assertTrue(!ArchivePathSafety.isContainedDirectory(root, File(root, "missing")))
+            } finally { outside.deleteRecursively() }
+        } finally { root.deleteRecursively() }
+    }
 }
