@@ -1,0 +1,972 @@
+- id: llm-pi-ai
+  name: "@deepseek-ai/dsh-llm-pi-ai"
+  config:
+    providers:
+      custom-nb:
+        displayName: NB
+        api: openai-completions
+        baseURL: http://127.0.0.1:8317/v1
+        apiKeyEnv: CUSTOM_NB_API_KEY
+        models:
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: claude-opus-5-5-high
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: gemini-4-argon-high
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: claude-sonnet-5-5-high
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: wb/deepseek-v4.1-flash
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: claude-opus-5-5
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: gemini-4-neon-xhigh
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: gemini-4-hydrogen-xhigh
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: gemini-4-carbon-high
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: claude-sonnet-5-5
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: wb/glm-5.3-flash
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: ofm/flint-40b-free
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: ofm/nvidia/nemotron-3.5-lightning:free
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: ofm/combo:recommended-free
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: wb-ai/gpt-5.6-terra
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: ofm/big-pickle
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: ofm/beam-free
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: wb-ai/hy4std
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: ofm/particle-ai/particle-1:free
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: wb-ai/gpt-6-luna
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: wb-ai/glm-5.3-flash
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: ofm/hy4-flash-free
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: wb-ai/auto
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: ofm/deepseek-v4.1-flash-free
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: ofm/nemotron-3.5-lightning-free
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: ofm/liquid/lfm-3-1.7b:free
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: ofm/openrouter/free
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: wb-ai/gpt-6.1-terra
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: wb-ai/minimax-m3.1-flash
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: ofm/stealth/glyph-cluster
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: wb-ai/gpt-6-astra
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: wb-ai/gpt-6.1-sol
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: wb-ai/gpt-5.6-sol
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: ofm/baidu/ernie-5.5-flash-preview:free
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: ofm/reflection/beam-free
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: wb-ai/glm-5.4
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: ofm/iceman-free
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: wb-ai/gpt-5.6-luna
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: ofm/nemotron-3.5-super-vl-free
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: ofm/jev-1.13-free
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: wb-ai/gpt-6.2-sol
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: wb-ai/gpt-6-sol
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: wb-ai/glm-5.3
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: wb-ai/kimi-k3.1-pro
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: ofm/mimo-v2.6-flash-free
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: ofm/seaglass-alpha-free
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: ofm/kilo-auto/free
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: ofm/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: wb-ai/hy4flash
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: wb-ai/hy4flash-free
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: wb-ai/gpt-6.2-astra
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: ofm/nvidia/nemotron-3.5-super-vl:free
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: wb-ai/grok-4.7
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: ofm/recursive/flint-v1.0:free
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: ofm/nvidia/nemotron-3-ultra-550b-a55b:free
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: wb-ai/deepseek-v4.1-flash-sg
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: wb-ai/gemini-3.8-flash
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: wb-ai/kimi-k3.1-pro-highspeed
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            compat:
+              chatTemplateKwargs: {}
+              chatTemplateArgs: {}
+            id: wb-ai/kimi-k3
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            id: wb-ai/gemini-4-argon
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            id: wb/glm-5.3
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            id: gemini-3.8-flash-tiered
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            id: wb/kimi-k3-1
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            id: wb/kimi-k2.8-preview
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            id: gemini-3.5-flash-lite
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            id: wb/hy4std
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            id: gemini-3.1-flash-lite
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            id: wb/glm-5.2
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            id: wb-ai/deepseek-v4.1-flash
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            id: wb-ai/gemini-4-hydrogen
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            id: wb/space-bunny
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            id: wb/mimo-v2.6-pro
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            id: wb/hy4flash-free
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            id: wb/hy4flash
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            id: wb/glm-5.4
+            input:
+              - text
+              - image
+      custom-nb2-0:
+        displayName: NB2.0
+        api: openai-completions
+        baseURL: https://apifuli.com/v1
+        apiKeyEnv: CUSTOM_NB2_0_API_KEY
+        models:
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            id: gpt-5.6-luna
+            name: GPT-5.6 Luna
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            id: gpt-5.6-sol
+            name: GPT-5.6 Sol
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            id: gpt-5.6-terra
+            name: GPT-5.6 Terra
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            id: gpt-6-astra
+            name: GPT-6 Astra
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            id: gpt-6-luna
+            name: GPT-6 Luna
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            id: gpt-6-sol
+            name: GPT-6 Sol
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            id: gpt-6.1-sol
+            name: GPT-6.1 Sol
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            id: gpt-6.2-astra
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            id: gpt-6.2-sol
+            input:
+              - text
+              - image
+          - reasoningEfforts:
+              off: null
+              low: low
+              medium: medium
+              high: high
+            id: gpt6.2-sol
+            input:
+              - text
+              - image
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: custom-nb
+    model: wb/deepseek-v4.1-flash
+    reasoningEffort: high
+    rememberLastSelection: true
+- insert:
+    - id: mcp-whalemsg
+      name: "@deepseek-ai/dsh-mcp-client"
+      config:
+        serverName: whalemsg
+        transport: stdio
+        command: /opt/node/bin/node
+        args:
+          - /workspace/rvc-mobile/rvc-mobile/tools/dsh-msg-bridge/mcp-shim.mjs
+        env:
+          DSH_MSG_TOKEN_FILE: /root/.dsh-msg-bridge/token-main
+          DSH_MSG_DAEMON: 127.0.0.1:8799
