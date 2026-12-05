@@ -17,3 +17,4 @@
 | 2026-12-05 | 修复 mode 字段被 f0_backend 污染 | EngineInfoFields.kt + RvcViewModel 委托 + 5→7 测试 | testProdDebugUnitTest 35 tests 0 fail | #5 | 审计 PASS（补边界用例后） |
 | 2026-12-05 | 审计临时替代 | 外部审计 503，改用会话内 auditor 只读复核 | — | — | 已出 PASS + A–D 分级 |
 | 2026-12-05 | 文档行号修正 | AutoProbe 引用 19-63→19-66 | — | #2 | 已修正 |
+| 2026-12-05 | 符号链接测试假通过修复 | SafeZipInstallerTest 两处 return/runCatching → Assume | 17 tests 0 skipped/fail | #6 | 审计 PASS（含同文件第二处） |
