@@ -123,3 +123,19 @@ node --test tools/dsh-msg-bridge/tests/bridge.test.mjs
 覆盖：A→B→A、伪造 sender、角色隔离、敏感信息拒绝、无效 token、TTL 过期、幂等、循环上限、协议级双客户端集成。
 
 > 协议级集成测试用的是**模拟客户端**，不等于「两个实际 DSH App 已连通」。真实双实例验收见 Phase 1 文档 §7，需在第二个 App 启动并配置后单独执行。
+
+
+## 事件看门狗（零模型成本）
+
+`watcher.mjs` 只读消息库，发现发给本角色的新 `queued` 消息时，**触发一次外部命令**；看门狗本身不调用模型。
+
+```sh
+node watcher.mjs --role main --dir /root/.dsh-msg-bridge --interval 2 \
+     --on-message '/path/to/wake-handler.sh'
+```
+
+- 环境变量：`DSH_MSG_TASK_ID` / `DSH_MSG_FROM` / `DSH_MSG_PREVIEW`。
+- 已触发过的 task_id 记在 `watcher-<role>.state`，不会重复唤醒。
+- 唤醒命令可接一个 one-shot agent（例如 `dsh --profile headless "处理消息桥里的 task …"`），
+  这样 token 成本只与真实消息条数成正比，而不是与运行时长成正比。
+- 若暂不接 one-shot agent，也可先只做日志/通知，等唤醒侧就绪再打开。
