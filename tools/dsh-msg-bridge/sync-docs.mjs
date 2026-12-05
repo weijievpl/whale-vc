@@ -9,10 +9,18 @@ import { join } from 'node:path';
 
 const SRC = '/workspace/rvc-mobile/rvc-mobile/docs/ai';
 const DEST = '/sdcard/Download/DSH-Go';
-const MAP = [
-  ['WORKLOG.md', 'WhaleVC-工作日志.md'],
-  ['AUTOMATION_LOOP.md', 'WhaleVC-自动化流程.md'],
-];
+import { readdirSync } from 'node:fs';
+// 同步 docs/ai 下所有 .md；文件名加 WhaleVC- 前缀，避免和别的文件混淆
+const PRETTY = {
+  'WORKLOG.md': 'WhaleVC-工作日志.md',
+  'AUTOMATION_LOOP.md': 'WhaleVC-自动化流程.md',
+};
+function mapping() {
+  try {
+    return readdirSync(SRC).filter((f) => f.endsWith('.md'))
+      .map((f) => [f, PRETTY[f] || ('WhaleVC-' + f)]);
+  } catch { return []; }
+}
 const last = new Map();
 
 function syncOne(srcName, dstName) {
@@ -30,6 +38,6 @@ function syncOne(srcName, dstName) {
   }
 }
 
-console.log(`[sync] 监控 ${SRC} -> ${DEST}，每 3s 检查`);
-for (const [s, d] of MAP) syncOne(s, d);
-setInterval(() => { for (const [s, d] of MAP) syncOne(s, d); }, 3000);
+console.log(`[sync] 监控 ${SRC}/*.md -> ${DEST}，每 3s 检查`);
+for (const [s, d] of mapping()) syncOne(s, d);
+setInterval(() => { for (const [s, d] of mapping()) syncOne(s, d); }, 3000);
