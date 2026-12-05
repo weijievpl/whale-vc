@@ -366,7 +366,10 @@ class SafeZipInstallerTest {
             } catch (_: Exception) {
                 false
             }
-            if (!symlinkCreated) return
+            org.junit.Assume.assumeTrue(
+                "文件系统不支持符号链接，跳过该分支",
+                symlinkCreated,
+            )
             assertRejected {
                 SafeZipInstaller.promoteSharedTransactionally(
                     stagingRoot = stage,
