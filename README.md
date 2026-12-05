@@ -53,6 +53,8 @@
 | 实时率 RTF | **0.46** |
 | HTP 状态 | ctxOk 3/3（hubert / rmvpe / fromhar） |
 
+> **口径说明：** 本表 315.6 ms / RTF 0.46 为**含链路**的端到端块耗时口径；`docs/BACKEND_AUDIT_ROUND3.md` 的 357.4 ms / RTF 0.558 为**四段纯计算相加**口径（contentvec+rmvpe+sgen+fromhar）。两者测量对象不同，不可直接比较或混用。
+
 ### 音质判据（不靠主观试听）
 
 | 层 | 判据 | 通过线 |
