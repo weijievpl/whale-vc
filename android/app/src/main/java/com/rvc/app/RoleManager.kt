@@ -530,19 +530,8 @@ object RoleManager {
         throw RuntimeException("zip 根目录没有 manifest.json")
     }
 
-    private fun java.io.InputStream.readBoundedBytes(maxBytes: Int): ByteArray {
-        val out = java.io.ByteArrayOutputStream(minOf(maxBytes, 8 * 1024))
-        val buf = ByteArray(8 * 1024)
-        var total = 0
-        while (true) {
-            val n = read(buf)
-            if (n < 0) break
-            total += n
-            require(total <= maxBytes) { "manifest.json 超过 ${maxBytes / 1024} KiB 限制" }
-            out.write(buf, 0, n)
-        }
-        return out.toByteArray()
-    }
+    private fun java.io.InputStream.readBoundedBytes(maxBytes: Int): ByteArray =
+        BoundedStreams.readBounded(this, maxBytes, "manifest.json 超过 ${maxBytes / 1024} KiB 限制")
 
     private fun checkArch(m: JSONObject) {
         val arch = m.optString("arch")

@@ -17,4 +17,20 @@ object BoundedStreams {
             output.write(buffer, 0, count)
         }
     }
+
+    /** 有上限地读入字节：超过上限立即抛 IllegalArgumentException。 */
+    fun readBounded(input: InputStream, maxBytes: Int, message: String): ByteArray {
+        require(maxBytes > 0) { "maxBytes 必须为正" }
+        val out = java.io.ByteArrayOutputStream(minOf(maxBytes, 8 * 1024))
+        val buf = ByteArray(8 * 1024)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            total += n
+            require(total <= maxBytes) { message }
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
 }
