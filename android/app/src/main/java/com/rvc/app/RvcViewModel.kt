@@ -973,7 +973,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val active = File(core.filesDir, "benchmark_inapp_active.json")
         if (!active.isFile) return
         runCatching {
-            val prior = JSONObject(active.readText())
+            val prior = BenchmarkActiveFile.read(active) ?: return@runCatching
             val taskDir = File(prior.getString("result_dir"))
             val record = JSONObject(prior.toString()).apply {
                 put("state", "INTERRUPTED")
