@@ -39,10 +39,16 @@
 | 读取上限非法值 | zero/negative 抛异常 | #34 / e69c759 |
 | verify 纳入密钥扫描 | 一条命令跑 扫描+单测+双构建 | #35 / 509f239 |
 
+| 预设读失败可观测 | PresetFiles 回调原因 + Log.w | #39 / 07c2614 |
+| verify.sh 可移植 | 自动定位 JDK/SDK，去硬编码路径 | #40 / adb71ff |
+| 密钥扫描支持历史 | 可选 --history；sk- 阈值 24 降噪 | #41 / 734c873 |
+| 诊断 trace 有界读取 | readUpTo 4 KiB 替代整份读入 | #42 / 98b123c |
+| 进程输出有界读取 | su/getprop 输出 readUpTo 4 KiB | #43 / 7ad7d8c |
+
 ## 验证方式
 
 - 一键复现：`sh tools/verify.sh`（JVM 单测 + prod/design debug 构建，离线、不安装）
-- 当前基线：**103 个 JVM 单测通过；assembleProdDebug / assembleDesignDebug 成功**
+- 当前基线：**109 个 JVM 单测通过；assembleProdDebug / assembleDesignDebug 成功**
 - 未运行：真机、设备、Root、真实 provider/更新服务器测试（NOT RUN）
 
 ## 已知残留（需负责人/真机决策）
@@ -52,7 +58,6 @@
 - Debug 签名不适合公开发布；正式签名/迁移策略待负责人决定。
 - 单机型（SM8750/V79）验证，其他 SoC 未验证。
 - 密钥扫描只覆盖**已跟踪文本文件**（`git ls-files` + `grep -I`），不扫 git 历史、二进制或未跟踪文件。
-- `tools/verify.sh` 默认路径硬编码 `/home/coomi/toolchains/...` 与 `/opt/mini-sdk`，换机需用环境变量覆盖。
 - `docs/ai/WORKLOG.md` 原先只在 `feat/dsh-msg-bridge` 分支；本文件同批已将其并入 `main`。
 - 32 MiB 头像上限只测了通用 `BoundedStreams`，没有直接测头像导入路径（需要 SAF/Android 环境）。
 - `PresetFiles.read` 移除原 `Log.w` 后可观测性下降：超限/坏 JSON 时静默回退默认值，诊断无日志。
