@@ -136,6 +136,7 @@ node watcher.mjs --role main --dir /root/.dsh-msg-bridge --interval 2 \
 
 - 环境变量：`DSH_MSG_TASK_ID` / `DSH_MSG_FROM` / `DSH_MSG_PREVIEW`。
 - 已触发过的 task_id 记在 `watcher-<role>.state`，不会重复唤醒。
+- **重启 watcher 建议加 `--skip-backlog`**：第一次轮询只登记现有消息、不触发，避免把积压的旧消息一次性全部唤醒（实测踩过：5 条旧消息同时触发 5 个 one-shot agent）。
 - 唤醒命令可接一个 one-shot agent（例如 `dsh --profile headless "处理消息桥里的 task …"`），
   这样 token 成本只与真实消息条数成正比，而不是与运行时长成正比。
 - 若暂不接 one-shot agent，也可先只做日志/通知，等唤醒侧就绪再打开。
