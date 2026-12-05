@@ -234,6 +234,25 @@ class SafeZipInstallerTest {
     }
 
     @Test
+    fun sharedRecoveryRetainsBackupsWhenJournalIsCorrupt() {
+        val base = tempDir("shared-corrupt-journal-")
+        try {
+            val files = File(base, "files").apply { mkdirs() }
+            val rel = "models/keep.bin"
+            val transaction = File(files, ".backup-shared-${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}").apply { mkdirs() }
+            val saved = File(transaction, "backup/$rel").apply { parentFile?.mkdirs(); writeText("sole-old-copy") }
+            File(transaction, "journal.json").writeText("{ this is not json")
+
+            SafeZipInstaller.recoverSharedTransactions(files)
+
+            // 坏 journal 时不得删备份：保留事务目录与旧文件
+            assertTrue("事务目录应保留", transaction.exists())
+            assertTrue("唯一旧备份应保留", saved.exists())
+            assertEquals("sole-old-copy", saved.readText())
+        } finally { base.deleteRecursively() }
+    }
+
+    @Test
     fun sharedTransactionalPromotionRollsBackOldFilesWhenStagedFileIsMissing() {
         val base = tempDir("shared-rollback-")
         try {
