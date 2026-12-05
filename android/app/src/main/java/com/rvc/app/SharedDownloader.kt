@@ -101,6 +101,14 @@ object SharedDownloader {
         return connection
     }
 
+    /** 续传是否可与已有本地字节拼接：必须 206 且 Content-Range 起点等于已下载量。 */
+    internal fun acceptsResume(code: Int, contentRange: String?, downloaded: Long): Boolean =
+        downloaded > 0 && code == 206 && contentRange?.startsWith("bytes $downloaded-") == true
+
+    /** 全新下载收到 206 时，Content-Range 必须从 0 开始。 */
+    internal fun acceptsFresh206(contentRange: String?): Boolean =
+        contentRange.orEmpty().startsWith("bytes 0-")
+
     internal fun checkedNextDownloadSize(current: Long, chunkBytes: Int, expectedSize: Long): Long {
         require(current >= 0L && chunkBytes > 0 && expectedSize in 1..MAX_DOWNLOAD_BYTES)
         val next = try {
@@ -232,8 +240,7 @@ object SharedDownloader {
                 effectiveUrl = opened.second
             }
             var code = conn.responseCode
-            val append = downloaded > 0 && code == 206 &&
-                conn.getHeaderField("Content-Range")?.startsWith("bytes $downloaded-") == true
+            val append = acceptsResume(code, conn.getHeaderField("Content-Range"), downloaded)
             if (downloaded > 0 && !append) {
                 part.delete()
                 meta.delete()
@@ -248,7 +255,7 @@ object SharedDownloader {
                 Log.e(TAG, "download failed code=$code")
                 return false
             }
-            if (downloaded == 0L && code == 206 && !conn.getHeaderField("Content-Range").orEmpty().startsWith("bytes 0-")) return false
+            if (downloaded == 0L && code == 206 && !acceptsFresh206(conn.getHeaderField("Content-Range"))) return false
             meta.writeText(effectiveUrl)
             val total = conn.contentLengthLong.takeIf { it > 0 }?.plus(if (downloaded > 0) downloaded else 0L)
             val fos = FileOutputStream(part, downloaded > 0 && code == 206)

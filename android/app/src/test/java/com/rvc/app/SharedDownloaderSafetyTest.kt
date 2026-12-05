@@ -1,6 +1,7 @@
 package com.rvc.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Assert.fail
 import org.junit.Test
@@ -77,5 +78,21 @@ class SharedDownloaderSafetyTest {
         } catch (_: Exception) {
             // expected
         }
+    }
+
+    @Test
+    fun `resume only when 206 and content-range starts at downloaded offset`() {
+        assertTrue(SharedDownloader.acceptsResume(206, "bytes 100-199/200", 100))
+        assertTrue(!SharedDownloader.acceptsResume(200, "bytes 100-199/200", 100))
+        assertTrue(!SharedDownloader.acceptsResume(206, "bytes 0-199/200", 100))
+        assertTrue(!SharedDownloader.acceptsResume(206, null, 100))
+        assertTrue(!SharedDownloader.acceptsResume(206, "bytes 100-199/200", 0))
+    }
+
+    @Test
+    fun `fresh 206 must start at zero`() {
+        assertTrue(SharedDownloader.acceptsFresh206("bytes 0-99/100"))
+        assertTrue(!SharedDownloader.acceptsFresh206("bytes 10-99/100"))
+        assertTrue(!SharedDownloader.acceptsFresh206(null))
     }
 }
