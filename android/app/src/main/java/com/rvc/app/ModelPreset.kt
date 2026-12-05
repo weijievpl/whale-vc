@@ -114,7 +114,7 @@ object PresetStore {
 
     private fun read(ctx: Context, modelId: String, kind: String): ModelPreset? {
         val file = f(ctx, safeId(modelId), kind)
-        return PresetFiles.read(file)
+        return PresetFiles.read(file) { Log.w(TAG, it) }
     }
 
     private fun write(ctx: Context, modelId: String, kind: String, p: ModelPreset) {

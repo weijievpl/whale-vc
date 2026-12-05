@@ -41,4 +41,28 @@ class PresetFilesTest {
     fun `rejects missing file`() {
         assertNull(PresetFiles.read(File("/nonexistent/preset.json")))
     }
+
+    @Test
+    fun `reports reason through the callback`() {
+        val reasons = mutableListOf<String>()
+        val bigText = "x".repeat(PresetFiles.MAX_PRESET_BYTES + 1)
+        val big = tempFile(bigText)
+        val bad = tempFile("{oops")
+        try {
+            assertNull(PresetFiles.read(big) { reasons += it })
+            assertNull(PresetFiles.read(bad) { reasons += it })
+            org.junit.Assert.assertTrue(reasons.any { it.contains("64 KiB") })
+            org.junit.Assert.assertTrue(reasons.any { it.contains("读取预设失败") })
+        } finally { big.delete(); bad.delete() }
+    }
+
+    @Test
+    fun `no callback for a valid preset`() {
+        val ok = tempFile("""{"key":1}""")
+        var called = false
+        try {
+            org.junit.Assert.assertNotNull(PresetFiles.read(ok) { called = true })
+            org.junit.Assert.assertFalse(called)
+        } finally { ok.delete() }
+    }
 }
