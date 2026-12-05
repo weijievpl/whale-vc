@@ -10,13 +10,17 @@ import java.io.File
 object PresetFiles {
     const val MAX_PRESET_BYTES = 64 * 1024
 
-    fun read(file: File): ModelPreset? {
-        if (!file.isFile || file.length() > MAX_PRESET_BYTES) return null
+    fun read(file: File, onError: (String) -> Unit = {}): ModelPreset? {
+        if (!file.isFile) return null
+        if (file.length() > MAX_PRESET_BYTES) {
+            onError("preset 超过 64 KiB 限制: ${file.name}")
+            return null
+        }
         return runCatching {
             val text = file.inputStream().use {
                 BoundedStreams.readBounded(it, MAX_PRESET_BYTES, "preset 超过 64 KiB 限制").toString(Charsets.UTF_8)
             }
             ModelPreset.fromJson(JSONObject(text))
-        }.getOrNull()
+        }.onFailure { onError("读取预设失败 ${file.name}: ${it.message}") }.getOrNull()
     }
 }
