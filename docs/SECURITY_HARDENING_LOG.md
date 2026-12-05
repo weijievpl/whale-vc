@@ -45,10 +45,15 @@
 | 诊断 trace 有界读取 | readUpTo 4 KiB 替代整份读入 | #42 / 98b123c |
 | 进程输出有界读取 | su/getprop 输出 readUpTo 4 KiB | #43 / 7ad7d8c |
 
+| 索引更新（109） | 文档 | #44 / 36d2bc9 |
+| readUpTo 边界 | 恰好/超一字节截断 | #45 / a84e5a4 |
+| ZIP 限额一致性 | entry≤total≤archive、DEFAULT_LIMITS | #46 / 335e622 |
+| copy 非法限额 | zero/negative 抛异常 | #47 / c70d1ac |
+
 ## 验证方式
 
 - 一键复现：`sh tools/verify.sh`（JVM 单测 + prod/design debug 构建，离线、不安装）
-- 当前基线：**109 个 JVM 单测通过；assembleProdDebug / assembleDesignDebug 成功**
+- 当前基线：**115 个 JVM 单测通过；assembleProdDebug / assembleDesignDebug 成功**
 - 未运行：真机、设备、Root、真实 provider/更新服务器测试（NOT RUN）
 
 ## 已知残留（需负责人/真机决策）
