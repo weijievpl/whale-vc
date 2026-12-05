@@ -1,0 +1,44 @@
+# 安全硬化与测试记录（可追溯索引）
+
+本文件汇总 2026-12-05 的自主安全优化循环，供审计/维护者按 commit 与 PR 复核。
+**范围约束：** 未安装 APK、未做真机/设备操作、未碰 `/sdcard/models`、未改推理算法/音频参数/模型架构。
+
+## 修复类
+
+| 项 | 内容 | PR / commit | 证据 |
+| --- | --- | --- | --- |
+| mode 字段污染 | `modeField` 在 ` f0_backend=` 处截断，纯解析抽 `EngineInfoFields` | #5 / ff64803 | 7 个 JVM 测试 |
+| 符号链接测试假通过 | 两处静默 `return` → `Assume.assumeTrue`（可见 skip） | #6 / 6b0c1ef | SafeZipInstallerTest 17 tests |
+| 头像导入无上限 | 32 MiB 上限，抽 `BoundedStreams.copyBounded` | #7 / ab6c538 | 44 tests + assembleProdDebug |
+| 缺 journal 误删备份 | 备份非空/不可读→保留；仅空备份清理（含 I/O null fail-open 修正） | #27 / cd650e8 | 21 tests，审计 PASS |
+| 预设读取无上限 | `PresetFiles.read` 64 KiB 上限 + 坏 JSON/缺文件返回 null | #19 / 21befd0 | 4 tests |
+
+## 测试补强类
+
+| 项 | 覆盖 | PR / commit |
+| --- | --- | --- |
+| MAX_ARCHIVE_BYTES 2 GiB 上限 | 稀疏文件超限/恰好边界/空包 | #8 / d319d1c |
+| MAX_ARCHIVE_ENTRIES 8192 | 8193 空条目被拒 | #10 / 054a0fb |
+| Manifest 导出组件守卫 | launcher 或 permission、仅 zip MIME、FileProvider 不导出 | #11 / 7dc7b61 |
+| Manifest 大小/条目上限 | 256 KiB 超限拒绝、4097 条拒绝 | #12 / ba6301c |
+| Updater 边界 | 当前版本号/asset 回退/大小/页面/资产名 | #13 / d2a14be |
+| Updater URL 白名单 | 主机/端口/路径/点段/编码点段 | #22 / a3d2167 |
+| 下载续传绑定 | 206 & Content-Range 起点=已下载量；全新 206 从 0 | #14 / 565a345 |
+| 重定向协议边界 | 相对解析、file/js/ftp/无主机拒绝、大写 HTTPS | #21 / 920a4ef |
+| Archive 路径边界 | UTF-8 178/179 字节、控制字符、空段、包含性 | #16 / a4331be |
+| 符号链接逃逸 | resolveContained 拒绝外部 symlink | #25 / b67e97d |
+| Catalog 解析/选择 | 大小+sha 必填、明文镜像丢弃、soc/authorized 匹配 | #23, #24 / af92225, ba994ae |
+| 坏 journal 保留备份 | corrupt journal 时不删除 | #20 / 44ac451 |
+
+## 验证方式
+
+- 一键复现：`sh tools/verify.sh`（JVM 单测 + prod/design debug 构建，离线、不安装）
+- 当前基线：**96 个 JVM 单测通过；assembleProdDebug / assembleDesignDebug 成功**
+- 未运行：真机、设备、Root、真实 provider/更新服务器测试（NOT RUN）
+
+## 已知残留（需负责人/真机决策）
+
+- 无 journal 的非空共享事务会被保留，但当前无日志/清理入口（可能占数百 MB）。
+- 更新清单/Catalog 无离线签名，信任根仍是 GitHub 账户（见 `SECURITY_REVIEW_0.5.1.md`）。
+- Debug 签名不适合公开发布；正式签名/迁移策略待负责人决定。
+- 单机型（SM8750/V79）验证，其他 SoC 未验证。
