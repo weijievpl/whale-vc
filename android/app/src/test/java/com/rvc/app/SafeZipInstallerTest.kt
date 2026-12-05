@@ -196,7 +196,8 @@ class SafeZipInstallerTest {
             val target = File(base, "outside").apply { mkdirs() }
             File(target, "hutao.onnx").writeText("outside")
             val link = File(models, "linked")
-            runCatching { java.nio.file.Files.createSymbolicLink(link.toPath(), target.toPath()) }
+            val linked = runCatching { java.nio.file.Files.createSymbolicLink(link.toPath(), target.toPath()) }.isSuccess
+            org.junit.Assume.assumeTrue("文件系统不支持符号链接，跳过该分支", linked)
             val out = linkedMapOf<String, RoleInfo>()
             RoleManager.scanDiskRoles(listOf(models), out)
             assertEquals(setOf("disk:hutao"), out.keys)
@@ -366,7 +367,10 @@ class SafeZipInstallerTest {
             } catch (_: Exception) {
                 false
             }
-            if (!symlinkCreated) return
+            org.junit.Assume.assumeTrue(
+                "文件系统不支持符号链接，跳过该分支",
+                symlinkCreated,
+            )
             assertRejected {
                 SafeZipInstaller.promoteSharedTransactionally(
                     stagingRoot = stage,
