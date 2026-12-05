@@ -53,3 +53,4 @@
 | 2026-12-05 | 最终全量复核 | tools/verify.sh（密钥扫描+103 单测+prod/design 构建） | 扫描通过；103 tests 0 fail；双构建成功 | — | 验证完成 |
 | 2026-12-05 | 预设读失败可观测 | PresetFiles.read 回调原因 + PresetStore Log.w + 2 测试 | 全量 105 tests 0 fail | #39 | 待合并 |
 | 2026-12-05 | verify.sh 可移植 | 自动定位 JDK17/SDK，去掉硬编码用户路径 | verify.sh 全跑通过（105 tests + 双构建） | #40 | 待合并 |
+| 2026-12-05 | 密钥扫描支持历史 + 降噪 | --history 可选扫描 git 历史；sk- 阈值 24 避免测试夹具误报 | 默认与历史扫描均通过 | #41 | 待合并 |
