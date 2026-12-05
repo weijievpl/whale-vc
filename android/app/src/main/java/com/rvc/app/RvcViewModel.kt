@@ -3242,7 +3242,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val out = runCatching {
             val (_, txt) = DeviceGuard.suExec(
                 "timeout 3 dumpsys audio 2>/dev/null | " +
-                    "sed -n \"/Events log: recording activity/,/AudioDeviceBroker/p\""
+                    "sed -n \"/Events log: recording activity/,/AudioDeviceBroker/p\"",
+                maxOutputBytes = 1 shl 20,
             )
             txt
         }.getOrDefault("")
