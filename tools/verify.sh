@@ -8,6 +8,7 @@ export ANDROID_HOME=${ANDROID_HOME:-/opt/mini-sdk}
 export ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-$ANDROID_HOME}
 cd "$REPO/android"
 [ -x ./gradlew ] || chmod +x ./gradlew
+sh "$REPO/tools/check-no-secrets.sh"
 ./gradlew \
   :app:testProdDebugUnitTest \
   :app:assembleProdDebug \
