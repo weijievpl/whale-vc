@@ -145,10 +145,19 @@ node watcher.mjs --role main --dir /root/.dsh-msg-bridge --interval 2 \
 
 `wake-handler.sh` 把 watcher 的触发接到一次 one-shot agent（`dsh --profile headless`），实现「有消息才跑、跑完就停」：
 
-```sh
-node watcher.mjs --role main --dir /root/.dsh-msg-bridge --interval 2 \
-     --on-message "$PWD/wake-handler.sh"
-```
+**两种模式：**
+
+- 消息库所在 App（主体）：本地读库
+  ```sh
+  node watcher.mjs --role main --dir /root/.dsh-msg-bridge --interval 2 --on-message "$PWD/wake-handler.sh"
+  ```
+- 另一个 App（看不到对方消息库）：**远程模式，通过 daemon 查询，不需要 msg.db**
+  ```sh
+  node watcher.mjs --role brain --daemon 127.0.0.1:8799 \
+       --token-file <你自己的 token-brain> --interval 2 --on-message "$PWD/wake-handler.sh"
+  ```
+
+> 远程模式实测：新消息只触发一次（同一 task 不会重复）。
 
 - `headless.patch.yml` 提供 provider、默认模型与 `mcp-whalemsg` 工具配置（供 headless profile 用 `--patch` 加载）。
 - `wake-handler.sh` 从 `$DSH_HOME/.credentials.yaml` 取 API key（不打印），以 `--approval-policy never` 运行。

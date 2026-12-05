@@ -21,12 +21,13 @@
  */
 
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
+import { connect } from 'node:net';
 
 const args = process.argv.slice(2);
-const opt = { role: 'main', dir: '/root/.dsh-msg-bridge', interval: 5, onMessage: 'echo', db: null };
+const opt = { role: 'main', dir: '/root/.dsh-msg-bridge', interval: 5, onMessage: 'echo', db: null, daemon: null, tokenFile: null };
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
   if (a === '--role') opt.role = args[++i];
@@ -34,6 +35,8 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--interval') opt.interval = Number(args[++i]);
   else if (a === '--on-message') opt.onMessage = args[++i];
   else if (a === '--db') opt.db = args[++i];
+  else if (a === '--daemon') opt.daemon = args[++i];
+  else if (a === '--token-file') opt.tokenFile = args[++i];
 }
 const DB = opt.db || join(opt.dir, 'msg.db');
 const STATE = join(opt.dir, `watcher-${opt.role}.state`);
@@ -56,16 +59,54 @@ function runHandler(taskId, from, preview) {
 }
 
 const seen = loadState();
-let db;
-try { db = new DatabaseSync(DB); } catch (e) {
-  console.error(`[watcher] 打不开消息库 ${DB}: ${e.message}`);
-  process.exit(1);
+
+/** 远程模式：通过 daemon 的 TCP JSON-line 查收件箱，不需要本地消息库。 */
+function daemonRpc(op, args) {
+  return new Promise((resolve, reject) => {
+    const [host, port] = opt.daemon.split(':');
+    const token = opt.tokenFile ? readFileSync(opt.tokenFile, 'utf8').trim() : (process.env.DSH_MSG_TOKEN || '');
+    const sock = connect(Number(port), host);
+    let buf = '';
+    sock.setTimeout(8000, () => { sock.destroy(); reject(new Error('daemon 超时')); });
+    sock.on('connect', () => sock.write(JSON.stringify({ op, token, args }) + '\n'));
+    sock.on('data', (c) => {
+      buf += c.toString('utf8');
+      const i = buf.indexOf('\n');
+      if (i >= 0) { try { sock.destroy(); resolve(JSON.parse(buf.slice(0, i))); } catch (e) { reject(e); } }
+    });
+    sock.on('error', reject);
+  });
 }
 
-console.log(`[watcher] role=${opt.role} db=${DB} interval=${opt.interval}s on-message=${opt.onMessage}`);
+let db = null;
+if (!opt.daemon) {
+  try { db = new DatabaseSync(DB); } catch (e) {
+    console.error(`[watcher] 打不开消息库 ${DB}: ${e.message}`);
+    console.error('[watcher] 若消息库在另一个 App，请改用 --daemon 127.0.0.1:8799 --token-file <你自己 token>');
+    process.exit(1);
+  }
+}
+
+console.log(`[watcher] role=${opt.role} ${opt.daemon ? 'daemon=' + opt.daemon : 'db=' + DB} interval=${opt.interval}s on-message=${opt.onMessage}`);
 console.log('[watcher] 只看队列、不调模型；仅新消息触发一次外部命令。');
 
-function tick() {
+async function tickRemote() {
+  try {
+    const res = await daemonRpc('list_inbox', { status: 'queued', limit: 50 });
+    if (!res.ok) { console.error(`[watcher] daemon 返回错误: ${res.error}`); return; }
+    for (const m of res.result.messages || []) {
+      if (seen.has(m.task_id)) continue;
+      seen.add(m.task_id);
+      saveState(seen);
+      console.log(`[watcher] 新消息 ${m.task_id} from=${m.sender_role}`);
+      runHandler(m.task_id, m.sender_role, m.preview || '');
+    }
+  } catch (e) {
+    console.error(`[watcher] 轮询 daemon 出错: ${e.message}`);
+  }
+}
+
+function tickLocal() {
   try {
     const rows = db.prepare(
       `SELECT task_id, sender_role, substr(body,1,200) AS preview
@@ -82,6 +123,8 @@ function tick() {
     console.error(`[watcher] 轮询出错: ${e.message}`);
   }
 }
+
+function tick() { if (opt.daemon) tickRemote(); else tickLocal(); }
 
 tick();
 setInterval(tick, Math.max(1, opt.interval) * 1000);
