@@ -27,7 +27,7 @@ import { spawn } from 'node:child_process';
 import { connect } from 'node:net';
 
 const args = process.argv.slice(2);
-const opt = { role: 'main', dir: '/root/.dsh-msg-bridge', interval: 5, onMessage: 'echo', db: null, daemon: null, tokenFile: null };
+const opt = { role: 'main', dir: '/root/.dsh-msg-bridge', interval: 5, onMessage: 'echo', db: null, daemon: null, tokenFile: null, skipBacklog: false };
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
   if (a === '--role') opt.role = args[++i];
@@ -37,7 +37,9 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--db') opt.db = args[++i];
   else if (a === '--daemon') opt.daemon = args[++i];
   else if (a === '--token-file') opt.tokenFile = args[++i];
+  else if (a === '--skip-backlog') opt.skipBacklog = true;
 }
+let firstTick = true;
 const DB = opt.db || join(opt.dir, 'msg.db');
 const STATE = join(opt.dir, `watcher-${opt.role}.state`);
 
@@ -98,6 +100,7 @@ async function tickRemote() {
       if (seen.has(m.task_id)) continue;
       seen.add(m.task_id);
       saveState(seen);
+      if (firstTick && opt.skipBacklog) { console.log(`[watcher] 跳过存量 ${m.task_id}`); continue; }
       console.log(`[watcher] 新消息 ${m.task_id} from=${m.sender_role}`);
       runHandler(m.task_id, m.sender_role, m.preview || '');
     }
@@ -116,6 +119,7 @@ function tickLocal() {
       if (seen.has(r.task_id)) continue;
       seen.add(r.task_id);
       saveState(seen);
+      if (firstTick && opt.skipBacklog) { console.log(`[watcher] 跳过存量 ${r.task_id}`); continue; }
       console.log(`[watcher] 新消息 ${r.task_id} from=${r.sender_role}`);
       runHandler(r.task_id, r.sender_role, r.preview);
     }
@@ -124,7 +128,10 @@ function tickLocal() {
   }
 }
 
-function tick() { if (opt.daemon) tickRemote(); else tickLocal(); }
+function tick() {
+  if (opt.daemon) tickRemote(); else tickLocal();
+  firstTick = false;
+}
 
 tick();
 setInterval(tick, Math.max(1, opt.interval) * 1000);
