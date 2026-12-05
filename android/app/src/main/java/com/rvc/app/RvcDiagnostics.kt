@@ -111,7 +111,7 @@ object RvcDiagnostics {
                     .append(" timestamp=").append(info.timestamp)
                     .append('\n')
                 runCatching {
-                    info.traceInputStream?.bufferedReader()?.use { it.readText().take(4096) }
+                    info.traceInputStream?.use { BoundedStreams.readUpTo(it, 4096).toString(Charsets.UTF_8) }
                 }.getOrNull()?.takeIf { it.isNotBlank() }?.let {
                     append("trace:\n").append(it).append('\n')
                 }

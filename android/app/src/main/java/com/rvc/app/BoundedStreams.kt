@@ -33,4 +33,19 @@ object BoundedStreams {
         }
         return out.toByteArray()
     }
+
+    /** 读取至多 maxBytes 字节后停止（不抛异常，用于诊断取头部）。 */
+    fun readUpTo(input: InputStream, maxBytes: Int): ByteArray {
+        require(maxBytes > 0) { "maxBytes 必须为正" }
+        val out = java.io.ByteArrayOutputStream(minOf(maxBytes, 8 * 1024))
+        val buf = ByteArray(8 * 1024)
+        var total = 0
+        while (total < maxBytes) {
+            val n = input.read(buf, 0, minOf(buf.size, maxBytes - total))
+            if (n < 0) break
+            out.write(buf, 0, n)
+            total += n
+        }
+        return out.toByteArray()
+    }
 }
