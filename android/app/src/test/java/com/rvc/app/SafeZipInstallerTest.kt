@@ -261,6 +261,24 @@ class SafeZipInstallerTest {
     }
 
     @Test
+    fun retainedSharedTransactionsListsOnlyNonEmptyBackupsWithoutJournal() {
+        val base = tempDir("shared-retained-list-")
+        try {
+            val files = File(base, "files").apply { mkdirs() }
+            val kept = File(files, ".backup-shared-${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}").apply { mkdirs() }
+            File(kept, "backup/models/a.bin").apply { parentFile?.mkdirs(); writeText("x") }
+            val empty = File(files, ".backup-shared-${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}").apply { mkdirs() }
+            File(empty, "backup").mkdirs()
+            val withJournal = File(files, ".backup-shared-${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}").apply { mkdirs() }
+            File(withJournal, "backup/models/b.bin").apply { parentFile?.mkdirs(); writeText("y") }
+            File(withJournal, "journal.json").writeText("{}")
+
+            val list = SafeZipInstaller.retainedSharedTransactions(files)
+            assertEquals(listOf(kept.name), list)
+        } finally { base.deleteRecursively() }
+    }
+
+    @Test
     fun sharedRecoveryCleansTransactionWithEmptyBackupDirAndNoJournal() {
         val base = tempDir("shared-empty-backup-")
         try {

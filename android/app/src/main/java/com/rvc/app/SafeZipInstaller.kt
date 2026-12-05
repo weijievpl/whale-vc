@@ -215,6 +215,21 @@ internal object SafeZipInstaller {
     }
 
     /** Restore an interrupted/uncommitted shared-file transaction. */
+    /**
+     * 列出「无 journal 但备份非空」而被保留的事务目录名，供诊断/人工清理提示。
+     * 只读，不修改任何文件。
+     */
+    fun retainedSharedTransactions(targetRoot: File): List<String> {
+        val root = targetRoot.canonicalFile
+        val txns = root.listFiles { f -> f.isDirectory && f.name.startsWith(".backup-shared-") } ?: return emptyList()
+        return txns.filter { txn ->
+            if (java.nio.file.Files.isSymbolicLink(txn.toPath())) return@filter false
+            if (File(txn, "journal.json").isFile) return@filter false
+            val backup = File(txn, "backup")
+            backup.exists() && (backup.listFiles()?.isNotEmpty() ?: true)
+        }.mapNotNull { it.name }
+    }
+
     fun recoverSharedTransactions(targetRoot: File) {
         val root = targetRoot.canonicalFile
         val txns = root.listFiles { file -> file.isDirectory && file.name.startsWith(".backup-shared-") } ?: return
