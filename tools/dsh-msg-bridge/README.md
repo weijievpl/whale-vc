@@ -164,3 +164,13 @@ node watcher.mjs --role main --dir /root/.dsh-msg-bridge --interval 2 \
 - `wake-handler.sh` 从 `$DSH_HOME/.credentials.yaml` 取 API key（不打印），以 `--approval-policy never` 运行。
 - 实测：auditor → main 一条消息，watcher 零模型检测 → 唤醒一次 headless → read/ack/reply 全部完成，task 最终 `replied`。
 - 成本：**空闲 0 token**，只有真实消息触发一次模型回合。
+
+
+## 文档实时同步（零 token）
+
+`sync-docs.mjs` 每 3 秒检查 `docs/ai/WORKLOG.md`、`AUTOMATION_LOOP.md`，变化就覆盖到
+`/sdcard/Download/DSH-Go/`（WhaleVC-工作日志.md / WhaleVC-自动化流程.md）。不调用模型。
+
+```sh
+setsid nohup /opt/node/bin/node sync-docs.mjs >/tmp/sync-docs.log 2>&1 &
+```
