@@ -63,7 +63,7 @@ object DeviceGuard {
      * 这里只做 unset，**不写死任何系统库路径**（保留系统默认搜索行为）。
      * 注意：toybox 命令（id/ls/cat）不受影响，前置 unset 对它们无副作用。
      */
-    fun suExec(cmd: String): Pair<Int, String> {
+    fun suExec(cmd: String, maxOutputBytes: Int = 4096): Pair<Int, String> {
         val candidates = listOf(
             "su",
             "/data/adb/ksu/bin/su",
@@ -75,7 +75,7 @@ object DeviceGuard {
         for (su in candidates) {
             try {
                 val p = ProcessBuilder(su, "-c", wrapped).redirectErrorStream(true).start()
-                val out = p.inputStream.use { BoundedStreams.readUpTo(it, 4096).toString(Charsets.UTF_8) }
+                val out = p.inputStream.use { BoundedStreams.readUpTo(it, maxOutputBytes).toString(Charsets.UTF_8) }
                 val rc = p.waitFor()
                 if (rc == 0 || out.isNotBlank()) return rc to out
             } catch (t: Throwable) {
