@@ -46,7 +46,7 @@ cd android
 ./gradlew :app:testProdDebugUnitTest --offline --max-workers=1 --no-daemon
 ```
 
-本环境使用 Gradle 8.14.4 / JDK 17、本地依赖缓存和 JUnit 4.13.2、`org.json:json:20160810` 测试实现；不是手机 instrumentation 测试。最终 `:app:testProdDebugUnitTest`、`:app:assembleProdDebug`、`:app:assembleDesignDebug` 均以 `--offline --max-workers=1 --no-daemon` 成功。测试结果：4 个测试类、合计 22 个 JVM 单元测试通过。`SafeZipInstallerTest` 构造真实 ZIP local/central records，验证 entry 路径穿越、`model_id=../victim`、清单哈希篡改、重复 ZIP entry、超过 1 GiB 的 entry、超出配置总展开量、共享件旧文件保留、角色备份恢复、共享事务恢复、内外 ID 不一致。`UpdaterSafetyTest` 覆盖无 SHA/无 versionCode、HTTP、非 GitHub APK URL 和 versionCode 回退；`SharedDownloaderSafetyTest` 覆盖 HTTP/userinfo 镜像 URL 与 HTTPS→HTTP 重定向拒绝。
+本环境使用 Gradle 8.14.4 / JDK 17、本地依赖缓存和 JUnit 4.13.2、`org.json:json:20160810` 测试实现；不是手机 instrumentation 测试。最终 `:app:testProdDebugUnitTest`、`:app:assembleProdDebug`、`:app:assembleDesignDebug` 均以 `--offline --max-workers=1 --no-daemon` 成功。测试结果：该轮为 4 个测试类、合计 22 个 JVM 单元测试通过（**截至 2026-12-05，后续新增安全测试使总数增至 57；本条保留原始记录，不表示当前数量**）。`SafeZipInstallerTest` 构造真实 ZIP local/central records，验证 entry 路径穿越、`model_id=../victim`、清单哈希篡改、重复 ZIP entry、超过 1 GiB 的 entry、超出配置总展开量、共享件旧文件保留、角色备份恢复、共享事务恢复、内外 ID 不一致。`UpdaterSafetyTest` 覆盖无 SHA/无 versionCode、HTTP、非 GitHub APK URL 和 versionCode 回退；`SharedDownloaderSafetyTest` 覆盖 HTTP/userinfo 镜像 URL 与 HTTPS→HTTP 重定向拒绝。
 
 ## 暂未完成 / 风险
 
