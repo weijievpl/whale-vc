@@ -14,3 +14,6 @@
 - 「PR」写编号；「结果」写 merged / 待审计 / CHANGES / blocked。
 - 关键事件（合并成功、失败回滚、待发布）另外发手机通知。
 | 2026-12-05 | 实时同步验证 | sync-docs 3s 镜像到 DSH-Go | 手机副本 mtime 更新 | — | 生效 |
+| 2026-12-05 | 修复 mode 字段被 f0_backend 污染 | EngineInfoFields.kt + RvcViewModel 委托 + 5→7 测试 | testProdDebugUnitTest 35 tests 0 fail | #5 | 审计 PASS（补边界用例后） |
+| 2026-12-05 | 审计临时替代 | 外部审计 503，改用会话内 auditor 只读复核 | — | — | 已出 PASS + A–D 分级 |
+| 2026-12-05 | 文档行号修正 | AutoProbe 引用 19-63→19-66 | — | #2 | 已修正 |
