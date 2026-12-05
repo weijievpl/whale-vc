@@ -64,3 +64,20 @@
 2. **单写入者**：一个消息库只应运行一个 daemon；多 daemon 共享 DB 不受支持。
 3. **token 轮换**：某角色配对成功会使该角色旧 token 失效；恢复方式是重新配对或重新 `setup`。
 4. 桥只做通知与交接，**不授予**任何 git/合并/发布/删除/设备操作能力。
+
+---
+
+## 6. 事件驱动双端闭环（2026-12-05 追加验收）
+
+在两边各自运行 watcher（零模型轮询）＋ one-shot 唤醒器后，完成全自动闭环：
+
+| 步骤 | 结果 |
+| --- | --- |
+| main 用真工具 send_task(kind=task) | task `e2f75903-2481-4892-894d-f80e9c0cb1a4` |
+| brain 侧 watcher 自动检测（远程模式） | 无人工介入 |
+| brain 侧 one-shot 唤醒并 read/ack/reply | `ack_at` 于创建后约 22s，reply `2215f06e`，正文 `auto-ok` |
+| main 侧 watcher 自动检测该回执 | 自动唤醒，按防互刷规则**只 read+ack、不 reply** |
+| 回执最终状态 | `acknowledged`（无来回互刷） |
+
+**结论：** 双向事件驱动闭环成立；空闲不耗 token，只有真实消息触发一次模型回合。
+**注意：** watcher 与 daemon 都随 proot 生命周期；重启引擎后需重新启动 watcher（daemon 会由 shim 自愈）。
