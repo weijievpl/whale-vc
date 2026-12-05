@@ -99,13 +99,13 @@ object RoleManager {
             val p = ProcessBuilder("getprop", "ro.soc.model")
                 .also { cleanEnv(it) }
                 .start()
-            val s = p.inputStream.bufferedReader().readText().trim().lowercase()
+            val s = p.inputStream.use { BoundedStreams.readUpTo(it, 4096).toString(Charsets.UTF_8) }.trim().lowercase()
             p.waitFor()
             if (s.isNotEmpty()) s else {
                 val p2 = ProcessBuilder("getprop", "ro.board.platform")
                     .also { cleanEnv(it) }
                     .start()
-                val s2 = p2.inputStream.bufferedReader().readText().trim().lowercase()
+                val s2 = p2.inputStream.use { BoundedStreams.readUpTo(it, 4096).toString(Charsets.UTF_8) }.trim().lowercase()
                 p2.waitFor()
                 s2
             }
