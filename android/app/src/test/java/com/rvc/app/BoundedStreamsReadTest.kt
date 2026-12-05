@@ -30,4 +30,14 @@ class BoundedStreamsReadTest {
         }.exceptionOrNull()
         org.junit.Assert.assertTrue(e is IllegalArgumentException && e.message!!.contains("1 KiB"))
     }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `zero limit rejected`() {
+        BoundedStreams.readBounded(ByteArrayInputStream(ByteArray(0)), 0, "x")
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `negative limit rejected`() {
+        BoundedStreams.readBounded(ByteArrayInputStream(ByteArray(0)), -1, "x")
+    }
 }
