@@ -261,6 +261,18 @@ class SafeZipInstallerTest {
     }
 
     @Test
+    fun sharedRecoveryCleansTransactionWithEmptyBackupDirAndNoJournal() {
+        val base = tempDir("shared-empty-backup-")
+        try {
+            val files = File(base, "files").apply { mkdirs() }
+            val transaction = File(files, ".backup-shared-${System.currentTimeMillis()}-${java.util.UUID.randomUUID()}").apply { mkdirs() }
+            File(transaction, "backup").mkdirs() // 存在但为空
+            SafeZipInstaller.recoverSharedTransactions(files)
+            assertFalse("backup 为空目录时应清理事务", transaction.exists())
+        } finally { base.deleteRecursively() }
+    }
+
+    @Test
     fun sharedRecoveryRetainsBackupsWhenJournalIsCorrupt() {
         val base = tempDir("shared-corrupt-journal-")
         try {
