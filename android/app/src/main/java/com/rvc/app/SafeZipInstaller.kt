@@ -222,7 +222,11 @@ internal object SafeZipInstaller {
             if (java.nio.file.Files.isSymbolicLink(txn.toPath())) continue
             val journal = File(txn, "journal.json")
             if (!journal.isFile) {
-                txn.deleteRecursively()
+                // 没有 journal 不足以证明备份可丢：只有确认备份为空才清理，
+                // 否则保留，避免删掉可能唯一的旧共享件。
+                val backup = File(txn, "backup")
+                val hasBackup = backup.isDirectory && backup.listFiles()?.isNotEmpty() == true
+                if (!hasBackup) txn.deleteRecursively()
                 continue
             }
             runCatching {
