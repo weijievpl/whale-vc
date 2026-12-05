@@ -32,4 +32,14 @@ class EngineInfoFieldsTest {
         val info = "mode=unknown f0_backend=CPU（guard 异常 X: y 失败 → CPU） feat=cv init=1s"
         assertEquals("unknown", EngineInfoFields.modeField(info))
     }
+
+    @Test
+    fun `mode stops before init even without feat`() {
+        assertEquals("X", EngineInfoFields.modeField("mode=X init=1.0s"))
+    }
+
+    @Test
+    fun `mode at end of string is returned`() {
+        assertEquals("Y", EngineInfoFields.modeField("onnx_role: mode=Y"))
+    }
 }
