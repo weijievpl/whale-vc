@@ -58,4 +58,14 @@ class BoundedStreamsTest {
     fun `negative limit rejected`() {
         BoundedStreams.copyBounded(ByteArrayInputStream(ByteArray(1)), ByteArrayOutputStream(), -1, "x")
     }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `copy with zero limit rejected`() {
+        BoundedStreams.copyBounded(ByteArrayInputStream(ByteArray(0)), ByteArrayOutputStream(), 0, "x")
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `copy with negative limit rejected`() {
+        BoundedStreams.copyBounded(ByteArrayInputStream(ByteArray(0)), ByteArrayOutputStream(), -5, "x")
+    }
 }
