@@ -14,6 +14,9 @@
 import { createInterface } from 'node:readline';
 import { connect } from 'node:net';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // 优先从 token 文件读（600，按 profile 各自一份），其次环境变量。
 // 两者都不打印到 stdout/stderr。
@@ -48,6 +51,7 @@ function pairExchange(code) {
 let TOKEN = loadToken();
 const DAEMON = process.env.DSH_MSG_DAEMON || '127.0.0.1:8799';
 const [DHOST, DPORT] = DAEMON.split(':');
+const HERE = dirname(fileURLToPath(import.meta.url));
 
 const TOOLS = [
   {
@@ -104,7 +108,31 @@ const TOOLS = [
   },
 ];
 
-function forward(op, args) {
+/**
+ * daemon 可能随引擎/proot 重启而消失。首次连接被拒时，自动以脱离进程组的
+ * 方式拉起一个（不随 shim 退出而死）。这样重启引擎后第一次调用工具即可自愈，
+ * 不必手工跑 start-bridge.sh。
+ */
+function ensureDaemon() {
+  if (process.env.DSH_MSG_NO_AUTOSTART === '1') return;
+  const dir = process.env.DSH_MSG_DIR || '/root/.dsh-msg-bridge';
+  try {
+    const child = spawn(process.execPath, [
+      join(HERE, 'bridge-daemon.mjs'),
+      '--port', String(DPORT),
+      '--db', join(dir, 'msg.db'),
+      '--tokens', join(dir, 'tokens.json'),
+    ], { detached: true, stdio: 'ignore', env: process.env });
+    child.unref();
+    try { writeFileSync(join(dir, 'daemon.pid'), String(child.pid)); } catch {}
+  } catch (e) {
+    process.stderr.write(`[mcp-shim] 自动拉起 daemon 失败: ${e.message}\n`);
+  }
+}
+
+function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+function forward(op, args, retried = false) {
   return new Promise((resolve, reject) => {
     const sock = connect(Number(DPORT), DHOST);
     let buf = '';
@@ -119,7 +147,16 @@ function forward(op, args) {
         try { done(resolve, JSON.parse(line)); } catch (e) { done(reject, e); }
       }
     });
-    sock.on('error', (e) => done(reject, e));
+    sock.on('error', async (e) => {
+      if (!retried && (e.code === 'ECONNREFUSED' || e.code === 'ECONNRESET')) {
+        try { sock.destroy(); } catch {}
+        ensureDaemon();
+        await sleep(500);
+        try { resolve(await forward(op, args, true)); } catch (e2) { reject(e2); }
+        return;
+      }
+      done(reject, e);
+    });
   });
 }
 

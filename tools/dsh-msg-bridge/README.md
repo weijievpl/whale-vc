@@ -41,17 +41,21 @@ node setup.mjs --dir /root/.dsh-msg-bridge
 在**每个实例自己**的 profile `cordis.patch.yml` 里加入（`serverName` 可不同，但都要指向本机 daemon）：
 
 ```yaml
-- id: mcp-whalemsg
-  name: '@deepseek-ai/dsh-mcp-client'
-  config:
-    serverName: whalemsg
-    transport: stdio
-    command: /opt/node/bin/node
-    args: ['/root/workspace/rvc-mobile/rvc-mobile/tools/dsh-msg-bridge/mcp-shim.mjs']
-    env:
-      # 指向**本 profile 自己**的 token 文件（600），不把明文写进 patch
-      DSH_MSG_TOKEN_FILE: /root/.dsh-msg-bridge/token-main
-      DSH_MSG_DAEMON: 127.0.0.1:8799
+# 必须用 - insert: 包一层。直接写 "- id: mcp-whalemsg" 会被 dsh 当成
+# 「覆盖已存在条目」，找不到就报 patch: entry "mcp-whalemsg" not found，
+# 整条静默丢弃，任何会话都不会出现工具（2026-12-05 实测踩过）。
+- insert:
+    - id: mcp-whalemsg
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: whalemsg
+        transport: stdio
+        command: /opt/node/bin/node
+        args: ['/root/workspace/rvc-mobile/rvc-mobile/tools/dsh-msg-bridge/mcp-shim.mjs']
+        env:
+          # 指向**本 profile 自己**的 token 文件（600），不把明文写进 patch
+          DSH_MSG_TOKEN_FILE: /root/.dsh-msg-bridge/token-main
+          DSH_MSG_DAEMON: 127.0.0.1:8799
 ```
 
 > 注意：stdio 传输下每个实例各自拉起一个 shim 进程；**消息箱在 daemon 里，所以仍然是共享的**。
@@ -96,7 +100,7 @@ node setup.mjs --dir /root/.dsh-msg-bridge
 
 ## MCP 生命周期说明
 
-- **重启恢复**：daemon 不会自启；App/引擎重启后执行 `./start-bridge.sh` 即恢复（消息库与 token 文件都在磁盘上，不丢）。
+- **重启恢复**：daemon 不随 proot 常驻。`start-bridge.sh` 优先用 `setsid` 脱离进程组；并且 `mcp-shim` 在连接被拒时会**自动拉起 daemon 并重试一次**（设 `DSH_MSG_NO_AUTOSTART=1` 可关闭），所以重启引擎后第一次调用工具通常即可自愈。
 - `mcp-shim` 实现 `initialize` / `tools/list` / `tools/call` / `ping`，并对 `resources/list`、`prompts/list`、`logging/setLevel` 返回空结果。
 - `tools/call` 为**同步阻塞**调用（daemon 侧 15s 超时）；若客户端带 `_meta.progressToken`，会发 `notifications/progress`（0 → 1）。
 - 支持 `notifications/cancelled`：已取消的请求不再回写 result。

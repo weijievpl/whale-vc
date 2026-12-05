@@ -13,8 +13,13 @@ if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
 fi
 
 mkdir -p "$DIR"
-nohup "$NODE_BIN" "$HERE/bridge-daemon.mjs" --port "$PORT" \
-  --db "$DIR/msg.db" --tokens "$DIR/tokens.json" >>"$DIR/daemon.log" 2>&1 &
+if command -v setsid >/dev/null 2>&1; then
+  setsid "$NODE_BIN" "$HERE/bridge-daemon.mjs" --port "$PORT" \
+    --db "$DIR/msg.db" --tokens "$DIR/tokens.json" >>"$DIR/daemon.log" 2>&1 < /dev/null &
+else
+  nohup "$NODE_BIN" "$HERE/bridge-daemon.mjs" --port "$PORT" \
+    --db "$DIR/msg.db" --tokens "$DIR/tokens.json" >>"$DIR/daemon.log" 2>&1 &
+fi
 echo $! > "$PIDFILE"
 sleep 1
 echo "started pid=$(cat "$PIDFILE") port=$PORT"
