@@ -64,3 +64,5 @@
 | 2026-12-05 | 第二批最终 verify | 密钥扫描 + 115 单测 + prod/design 构建 | 全部通过 | — | 验证完成 |
 | 2026-12-05 | suExec 输出上限可配 | 默认 4KiB，dumpsys 录音事件用 1MiB | 115 tests 0 fail；prod 构建 OK | #49 | 待合并 |
 | 2026-12-05 | dumpsys 上限源码护栏 | 断言 1MiB 调用与 suExec 默认 4KiB | 117 tests 0 fail | #50 | 待合并 |
+| 2026-12-06 | 审计条件 (a)(b) 落实 | #49 放宽 dumpsys 上限 + #50 源码护栏 | 117 tests 0 fail | #49 #50 | merged 4edad9f / 5dd8d57 |
+| 2026-12-06 | 索引更新到 117 | 补 #49/#50，更新残留（PresetFiles 已修、suExec 真机未验） | 文档改动 | #51 | 待合并 |
