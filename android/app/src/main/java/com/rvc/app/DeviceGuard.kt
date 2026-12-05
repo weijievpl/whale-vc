@@ -75,7 +75,7 @@ object DeviceGuard {
         for (su in candidates) {
             try {
                 val p = ProcessBuilder(su, "-c", wrapped).redirectErrorStream(true).start()
-                val out = p.inputStream.bufferedReader().readText()
+                val out = p.inputStream.use { BoundedStreams.readUpTo(it, 4096).toString(Charsets.UTF_8) }
                 val rc = p.waitFor()
                 if (rc == 0 || out.isNotBlank()) return rc to out
             } catch (t: Throwable) {
