@@ -17,8 +17,12 @@ KEY=$(node -e "const Y=require('/opt/dsh/node_modules/yaml');const d=Y.parse(req
 if [ -z "$KEY" ]; then echo "[wake] 缺少 API key" >&2; exit 1; fi
 
 PROMPT="你是主体开发（main）的唤醒代理。消息桥里有一条新消息 task_id=${TASK_ID}，来自 ${FROM}。
-请依次：1) mcp__whalemsg__read_message 读取它；2) mcp__whalemsg__ack_message 确认；
-3) 根据内容用 mcp__whalemsg__reply_message 回复一句简短处理说明（若内容只是通知，回复“已收到”）。
+请依次：
+1) mcp__whalemsg__read_message 读取它；
+2) mcp__whalemsg__ack_message 确认；
+3) 判断类型：
+   - 如果是 kind=notice，或它本身就是对某条消息的回复（是回复/回执），**只 read+ack，不要 reply**，避免两个自动代理来回互刷；
+   - 如果是 kind=task 或 question 且不是回复，才用 mcp__whalemsg__reply_message 回复一句简短处理说明。
 不要修改任何文件，不要执行设备操作。"
 
 DSH_HOME="$DSH_HOME" CUSTOM_NB_API_KEY="$KEY" \
