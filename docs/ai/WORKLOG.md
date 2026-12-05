@@ -57,3 +57,4 @@
 | 2026-12-05 | 诊断 trace 有界读取 | readUpTo 4096 替换 readText().take | 109 tests 0 fail（4 新） | #42 | 待合并 |
 | 2026-12-05 | 进程输出有界读取 | su/getprop 输出 readUpTo 4KiB | 109 tests 0 fail；assembleProdDebug OK | #43 | 待合并 |
 | 2026-12-05 | 索引更新到 109 | 基线 109 + PR #39–#43，移除已修残留 | 文档改动 | #44 | 待合并 |
+| 2026-12-05 | readUpTo 边界 | 恰好 4096 全取；4097 截断不抛 | 111 tests 0 fail | #45 | 待合并 |

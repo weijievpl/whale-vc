@@ -29,4 +29,18 @@ class BoundedStreamsUpToTest {
     fun `zero max rejected`() {
         BoundedStreams.readUpTo(ByteArrayInputStream(ByteArray(0)), 0)
     }
+
+    @Test
+    fun `exactly at limit returns all bytes`() {
+        val data = ByteArray(4096) { it.toByte() }
+        assertEquals(4096, BoundedStreams.readUpTo(ByteArrayInputStream(data), 4096).size)
+    }
+
+    @Test
+    fun `one byte over limit truncates without throwing`() {
+        val data = ByteArray(4097) { it.toByte() }
+        val out = BoundedStreams.readUpTo(ByteArrayInputStream(data), 4096)
+        assertEquals(4096, out.size)
+        assertArrayEquals(data.copyOf(4096), out)
+    }
 }
