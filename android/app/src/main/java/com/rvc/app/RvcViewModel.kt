@@ -3617,14 +3617,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     // ---- 【v224 / A3】从 engineInfo 里抽取机器可读字段 ----
     // 目的：让 rvc_status.json 能直接被 grep（`"mode": "HTP(...)"`），
     // 不必让用户去解那一长串中文。UI 上的中文说明保留不动。
-    private fun modeField(info: String): String {
-        val i = info.indexOf("mode=")
-        if (i < 0) return "?"
-        val rest = info.substring(i + 5)
-        val end = listOf(rest.indexOf(" feat="), rest.indexOf(" init="))
-            .filter { it > 0 }.minOrNull() ?: rest.length
-        return rest.substring(0, end).trim()
-    }
+    private fun modeField(info: String): String = EngineInfoFields.modeField(info)
 
     private fun featField(info: String): String {
         val i = info.indexOf("feat=")
