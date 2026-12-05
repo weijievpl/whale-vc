@@ -90,6 +90,8 @@
 ## 版本与更新日志
 
 见 [CHANGELOG.md](CHANGELOG.md)；已知问题与下一步见 [docs/ROADMAP.md](docs/ROADMAP.md)。
+安全硬化与测试索引（每项修复/测试的 PR、commit 与证据）：[`docs/SECURITY_HARDENING_LOG.md`](docs/SECURITY_HARDENING_LOG.md)
+
 发布流程：改 `versionName`/`versionCode` → 构建 → 建 Release 并上传 APK 与 `update.json` → 更新仓库根 `update.json`。
 
 ---

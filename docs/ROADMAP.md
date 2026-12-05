@@ -1,3 +1,5 @@
+> 安全硬化与测试记录见 [`SECURITY_HARDENING_LOG.md`](SECURITY_HARDENING_LOG.md)（含 PR/commit/证据与 `tools/verify.sh`）。
+
 # 路线图与已知问题 · 鲸变 WhaleVC
 
 ## 0.5.1 安全收尾（JVM 测试和双 flavor 离线构建已通过；未安装）
