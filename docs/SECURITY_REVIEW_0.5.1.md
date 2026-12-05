@@ -55,3 +55,7 @@ cd android
 3. APK 签名匹配当前安装证书；证书轮换将被保守拒绝，除非加入 Android signing lineage 验证。
 4. 本轮未做真实第三方 App 通话验收，也未在手机安装任何构建产物；验证只包含本地 JVM 测试和 offline 双 flavor 构建。
 5. shared 多文件替换不是文件系统单操作原子提交；journal + 备份让进程中断后可恢复。突发断电时应在下次启动回滚；恶意/损坏 journal 为避免丢唯一数据会保留现场并停止清理。
+
+---
+
+后续自主安全硬化与新增测试的完整索引见 [`SECURITY_HARDENING_LOG.md`](SECURITY_HARDENING_LOG.md)。
