@@ -114,10 +114,7 @@ object PresetStore {
 
     private fun read(ctx: Context, modelId: String, kind: String): ModelPreset? {
         val file = f(ctx, safeId(modelId), kind)
-        if (!file.isFile) return null
-        return runCatching {
-            ModelPreset.fromJson(JSONObject(file.readText()))
-        }.onFailure { Log.w(TAG, "读 $kind 失败: $it") }.getOrNull()
+        return PresetFiles.read(file)
     }
 
     private fun write(ctx: Context, modelId: String, kind: String, p: ModelPreset) {
