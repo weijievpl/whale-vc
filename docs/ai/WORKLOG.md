@@ -1,0 +1,51 @@
+# 工作日志（WORKLOG）
+
+每轮自动化优化追加一条。格式固定，便于主人快速扫。
+
+| 时间 | 任务 | 改动 | 测试 | PR | 结果 |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-05 | 消息桥打通 | 新增 tools/dsh-msg-bridge/*、docs/DSH_MSG_BRIDGE_* | 16/16 单测；双端事件闭环实测 | #4 | 验收通过，未合并 |
+| 2026-12-05 | 可见性约定 | AUTOMATION_LOOP §9 + WORKLOG 骨架 | 审计经桥自动确认 | #4 | 生效 |
+
+## 记录规则
+
+- 每完成一轮（或每轮合并后）追加一行，不删旧行。
+- 「测试」写真实结果；未跑写 `NOT RUN` 并注明原因。
+- 「PR」写编号；「结果」写 merged / 待审计 / CHANGES / blocked。
+- 关键事件（合并成功、失败回滚、待发布）另外发手机通知。
+| 2026-12-05 | 实时同步验证 | sync-docs 3s 镜像到 DSH-Go | 手机副本 mtime 更新 | — | 生效 |
+| 2026-12-05 | 修复 mode 字段被 f0_backend 污染 | EngineInfoFields.kt + RvcViewModel 委托 + 5→7 测试 | testProdDebugUnitTest 35 tests 0 fail | #5 | 审计 PASS（补边界用例后） |
+| 2026-12-05 | 审计临时替代 | 外部审计 503，改用会话内 auditor 只读复核 | — | — | 已出 PASS + A–D 分级 |
+| 2026-12-05 | 文档行号修正 | AutoProbe 引用 19-63→19-66 | — | #2 | 已修正 |
+| 2026-12-05 | 符号链接测试假通过修复 | SafeZipInstallerTest 两处 return/runCatching → Assume | 17 tests 0 skipped/fail | #6 | 审计 PASS（含同文件第二处） |
+| 2026-12-05 | 合并 PR #5/#6 | 自主合并（main d1502d1→6b0c1ef） | 35/17 tests 均过 | #5 #6 | merged |
+| 2026-12-05 | 头像导入 32MiB 上限 | BoundedStreams + RoleManager + 7 测试 | 44 tests 0 fail；assembleProdDebug OK | #7 | merged ab6c538 |
+| 2026-12-05 | MAX_ARCHIVE_BYTES 覆盖 | MaxArchiveBytesTest 3 用例（稀疏文件/边界/空包） | 3 tests 0 fail | #8 | merged d319d1c |
+| 2026-12-05 | 性能口径说明 | README 注明端到端 vs 纯计算 | 文档改动 | #9 | merged 35c4220 |
+| 2026-12-05 | MAX_ARCHIVE_ENTRIES 覆盖 | 8193 空条目 zip 拒绝测试 | 全量 48 tests 0 fail | #10 | merged 054a0fb |
+| 2026-12-05 | Manifest 导出组件守卫 | 3 个只读 XML 测试 | 全量 51 tests 0 fail | #11 | merged 7dc7b61 |
+| 2026-12-05 | Manifest 上限覆盖 | 256KiB 超限拒绝 + 4097 条拒绝（说明字节上限先触发） | 全量 53 tests 0 fail | #12 | merged ba6301c |
+| 2026-12-05 | Updater 边界测试 | 当前版本号/asset 回退/大小/页面/资产名拒绝 | 全量 55 tests 0 fail | #13 | merged d2a14be |
+| 2026-12-05 | 下载续传绑定 | 抽出 acceptsResume/acceptsFresh206 纯函数 + 2 测试 | 全量 57 tests 0 fail | #14 | merged 565a345 |
+| 2026-12-05 | 指标口径/测试数一致性 | ROADMAP 口径说明 + SECURITY_REVIEW 测试数标注（22→57） | 文档改动 | #15 | merged 7030611 |
+| 2026-12-05 | Archive 路径边界测试 | UTF-8 字节界/控制字符/空段/包含性 | 全量 62 tests 0 fail | #16 | merged a4331be |
+| 2026-12-05 | 变调提示解析边界 | p/pitch/st、disk 前缀、±24、技术词拒绝 | 全量 68 tests 0 fail | #17 | merged c48fff6 |
+| 2026-12-05 | 有界读取抽取 | BoundedStreams.readBounded + RoleManager 委托 + 4 测试 | 全量 72 tests 0 fail | #18 | merged 9a29492 |
+| 2026-12-05 | 预设读取 64KiB 上限 | PresetFiles.read + PresetStore 委托 + 4 测试 | 全量 76 tests 0 fail | #19 | merged 21befd0 |
+| 2026-12-05 | 坏 journal 保留备份 | 共享事务 corrupt journal 回归测试 | 全量 77 tests 0 fail | #20 | merged 44ac451 |
+| 2026-12-05 | 重定向协议边界 | 相对解析 + file/js/ftp/无主机拒绝 + 大写 HTTPS | 全量 80 tests 0 fail | #21 | merged 920a4ef |
+| 2026-12-05 | 更新 URL 白名单边界 | 主机/端口/路径/资产名/点段/编码点段 | 全量 84 tests 0 fail | #22 | merged a3d2167 |
+| 2026-12-05 | Catalog 解析安全 | 空目录/大小SHA/明文镜像丢弃/镜像数上限 + 单测默认值配置 | 全量 89 tests 0 fail | #23 | merged af92225 |
+| 2026-12-05 | Catalog 选择逻辑 | soc 大小写匹配 + authorized/v-socId 分组 | 全量 92 tests 0 fail | #24 | merged ba994ae |
+| 2026-12-05 | 符号链接逃逸拒绝 | resolveContained 拒绝外部 symlink + 可见 skip | 全量 93 tests 0 fail | #25 | merged b67e97d |
+| 2026-12-05 | 一键验证脚本 + 全量复核 | tools/verify.sh；93 单测 + prod/design 构建 | test 93/0、assembleProdDebug + assembleDesignDebug 均成功 | #26 | merged a4c0635 |
+| 2026-12-05 | 缺 journal 不再误删备份 | 备份非空/不可读则保留；空备份清理 + 3 测试 | 全量 96 tests 0 fail；assembleProdDebug OK | #27 | merged cd650e8（审计 PASS） |
+| 2026-12-05 | 安全硬化追溯索引 | docs/SECURITY_HARDENING_LOG.md（全部修复/测试+PR/commit） | 文档；基线 96 tests | #28 | merged 8a91d85 |
+| 2026-12-05 | 保留事务诊断入口 | retainedSharedTransactions 只读列出待人工处理目录 + 测试 | 全量 97 tests 0 fail | #29 | merged 39f4ba4 |
+| 2026-12-05 | 硬化索引可发现性 | README/ROADMAP/SECURITY_REVIEW 链接索引 | 文档改动 | #30 | merged 9a888ef |
+| 2026-12-05 | 仓库密钥扫描 + 全量复核 | tools/check-no-secrets.sh；verify.sh 全跑 | 无密钥命中；97 tests；prod+design 构建成功 | #31 | merged 4ea5769 |
+| 2026-12-05 | 角色目录助手测试 | isSharedReady 全文件要求 + rolesDir 创建 | 全量 99 tests 0 fail | #32 | merged |
+| 2026-12-05 | benchmark active 有界读取 | BenchmarkActiveFile 64KiB + ViewModel 委托 + 2 测试 | 101 tests 0 fail；assembleProdDebug OK | #33 | merged |
+| 2026-12-05 | 读取上限非法值 | zero/negative max 抛异常 2 测试 | 全量 103 tests 0 fail | #34 | merged |
+| 2026-12-05 | verify 纳入密钥扫描 + 全量复核 | verify.sh 先跑 check-no-secrets | 扫描通过；103 tests；prod+design 构建成功 | #35 | merged |
+| 2026-12-05 | 硬化索引更新 | 基线 103 tests + PR #29/#31-#35 条目 | 文档改动 | #36 | merged |
