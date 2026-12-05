@@ -52,3 +52,4 @@
 | 2026-12-05 | 批次终审 + 条件修复 | PR #37 补表头/5 条残留/WORKLOG 并入 main | 审计最终 PASS；main 110fb63 | #37 | merged 110fb63 |
 | 2026-12-05 | 最终全量复核 | tools/verify.sh（密钥扫描+103 单测+prod/design 构建） | 扫描通过；103 tests 0 fail；双构建成功 | — | 验证完成 |
 | 2026-12-05 | 预设读失败可观测 | PresetFiles.read 回调原因 + PresetStore Log.w + 2 测试 | 全量 105 tests 0 fail | #39 | 待合并 |
+| 2026-12-05 | verify.sh 可移植 | 自动定位 JDK17/SDK，去掉硬编码用户路径 | verify.sh 全跑通过（105 tests + 双构建） | #40 | 待合并 |
