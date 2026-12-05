@@ -63,3 +63,4 @@
 | 2026-12-05 | 第二批自复核 | 抽查 #39/#40/#42/#43 commit 与 diff；#39 回调+Log.w 落实；#43 正常 su 输出远小于 4KiB | 未发现新增风险；会话内 auditor 两次运行失败，已如实记录 | — | 自复核完成 |
 | 2026-12-05 | 第二批最终 verify | 密钥扫描 + 115 单测 + prod/design 构建 | 全部通过 | — | 验证完成 |
 | 2026-12-05 | suExec 输出上限可配 | 默认 4KiB，dumpsys 录音事件用 1MiB | 115 tests 0 fail；prod 构建 OK | #49 | 待合并 |
+| 2026-12-05 | dumpsys 上限源码护栏 | 断言 1MiB 调用与 suExec 默认 4KiB | 117 tests 0 fail | #50 | 待合并 |
