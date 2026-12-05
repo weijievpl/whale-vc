@@ -262,7 +262,7 @@ self.s_sgen = self.o.session(gen_sgen_path, threads)   # ② 再建 sgen 会话
 
 ### 5.3 现有探针的能力边界
 
-- `AutoProbe.kt:19-63`（`AutoProbe.maybeRun`，DebugScreen「QNN探针」）：输出运行库存在性、模型目录、`OrtQnnProbe.sweep` 结果。
+- `AutoProbe.kt:19-66`（`AutoProbe.maybeRun`，DebugScreen「QNN探针」）：输出运行库存在性、模型目录、`OrtQnnProbe.sweep` 结果。
 - `AutoProbe.kt:72`（`runMicSelfTest`）：麦克风端到端自检。
 - 两者**都只观察当前已部署状态**：ctx 在就报 OK，不在就报缺失。**不会自动构造 fallback 矩阵**（不会伪造 ctx 缺失、不会注入加载失败）。
 - 要复现状态 B/C，必须人为制造条件（临时改名/移走 ctx 文件），那属于**设备操作**，需负责人批准，本任务未做。
