@@ -18,3 +18,7 @@
 | 2026-12-05 | 审计临时替代 | 外部审计 503，改用会话内 auditor 只读复核 | — | — | 已出 PASS + A–D 分级 |
 | 2026-12-05 | 文档行号修正 | AutoProbe 引用 19-63→19-66 | — | #2 | 已修正 |
 | 2026-12-05 | 符号链接测试假通过修复 | SafeZipInstallerTest 两处 return/runCatching → Assume | 17 tests 0 skipped/fail | #6 | 审计 PASS（含同文件第二处） |
+| 2026-12-05 | 合并 PR #5/#6 | 自主合并（main d1502d1→6b0c1ef） | 35/17 tests 均过 | #5 #6 | merged |
+| 2026-12-05 | 头像导入 32MiB 上限 | BoundedStreams + RoleManager + 7 测试 | 44 tests 0 fail；assembleProdDebug OK | #7 | merged ab6c538 |
+| 2026-12-05 | MAX_ARCHIVE_BYTES 覆盖 | MaxArchiveBytesTest 3 用例（稀疏文件/边界/空包） | 3 tests 0 fail | #8 | merged d319d1c |
+| 2026-12-05 | 性能口径说明 | README 注明端到端 vs 纯计算 | 文档改动 | #9 | merged 35c4220 |
