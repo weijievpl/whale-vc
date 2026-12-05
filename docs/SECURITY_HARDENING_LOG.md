@@ -30,10 +30,17 @@
 | Catalog 解析/选择 | 大小+sha 必填、明文镜像丢弃、soc/authorized 匹配 | #23, #24 / af92225, ba994ae |
 | 坏 journal 保留备份 | corrupt journal 时不删除 | #20 / 44ac451 |
 
+| 保留事务诊断入口 | 只读列出无 journal 非空备份 | #29 / 39f4ba4 |
+| 仓库密钥扫描 | `tools/check-no-secrets.sh`，无命中 | #31 / 4ea5769 |
+| 角色目录助手 | isSharedReady / rolesDir | #32 / 6c64bae |
+| benchmark active 有界读取 | 64 KiB，坏 JSON→null | #33 / 48430db |
+| 读取上限非法值 | zero/negative 抛异常 | #34 / e69c759 |
+| verify 纳入密钥扫描 | 一条命令跑 扫描+单测+双构建 | #35 / 509f239 |
+
 ## 验证方式
 
 - 一键复现：`sh tools/verify.sh`（JVM 单测 + prod/design debug 构建，离线、不安装）
-- 当前基线：**96 个 JVM 单测通过；assembleProdDebug / assembleDesignDebug 成功**
+- 当前基线：**103 个 JVM 单测通过；assembleProdDebug / assembleDesignDebug 成功**
 - 未运行：真机、设备、Root、真实 provider/更新服务器测试（NOT RUN）
 
 ## 已知残留（需负责人/真机决策）
