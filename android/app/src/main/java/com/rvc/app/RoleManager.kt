@@ -59,6 +59,8 @@ object ModelIntegrity {
  *
  * 导入流程:SAF 选 zip → 读 manifest → 逐文件 SHA256 校验 → 解压。
  */
+private const val MAX_AVATAR_BYTES = 32L * 1024 * 1024
+
 object RoleManager {
     private const val TAG = "RoleManager"
     private const val MAX_MANIFEST_BYTES = 256 * 1024
@@ -403,7 +405,9 @@ object RoleManager {
         val temp = File(dir, ".avatar-import-${System.nanoTime()}.$ext")
         try {
             resolver.openInputStream(uri)?.use { input ->
-                temp.outputStream().use { output -> input.copyTo(output) }
+                temp.outputStream().use { output ->
+                    BoundedStreams.copyBounded(input, output, MAX_AVATAR_BYTES, "头像文件超过 32 MiB 上限")
+                }
             } ?: error("无法读取所选图片")
             require(temp.length() > 0L) { "所选图片为空" }
             val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -447,15 +451,7 @@ object RoleManager {
     }
 
     private fun java.io.InputStream.copyBoundedTo(output: java.io.OutputStream, maxBytes: Long) {
-        val buffer = ByteArray(64 * 1024)
-        var copied = 0L
-        while (true) {
-            val count = read(buffer)
-            if (count < 0) break
-            copied += count
-            require(copied <= maxBytes) { "ZIP 压缩文件超过 2 GiB 导入上限" }
-            output.write(buffer, 0, count)
-        }
+        BoundedStreams.copyBounded(this, output, maxBytes, "ZIP 压缩文件超过 2 GiB 导入上限")
     }
 
     /** 导入本地 zip 文件(下载/复制后的路径)。 */
