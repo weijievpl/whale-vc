@@ -139,3 +139,18 @@ node watcher.mjs --role main --dir /root/.dsh-msg-bridge --interval 2 \
 - 唤醒命令可接一个 one-shot agent（例如 `dsh --profile headless "处理消息桥里的 task …"`），
   这样 token 成本只与真实消息条数成正比，而不是与运行时长成正比。
 - 若暂不接 one-shot agent，也可先只做日志/通知，等唤醒侧就绪再打开。
+
+
+## 事件唤醒闭环（已验证）
+
+`wake-handler.sh` 把 watcher 的触发接到一次 one-shot agent（`dsh --profile headless`），实现「有消息才跑、跑完就停」：
+
+```sh
+node watcher.mjs --role main --dir /root/.dsh-msg-bridge --interval 2 \
+     --on-message "$PWD/wake-handler.sh"
+```
+
+- `headless.patch.yml` 提供 provider、默认模型与 `mcp-whalemsg` 工具配置（供 headless profile 用 `--patch` 加载）。
+- `wake-handler.sh` 从 `$DSH_HOME/.credentials.yaml` 取 API key（不打印），以 `--approval-policy never` 运行。
+- 实测：auditor → main 一条消息，watcher 零模型检测 → 唤醒一次 headless → read/ack/reply 全部完成，task 最终 `replied`。
+- 成本：**空闲 0 token**，只有真实消息触发一次模型回合。
