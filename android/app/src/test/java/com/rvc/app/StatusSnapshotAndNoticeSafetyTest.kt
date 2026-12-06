@@ -152,7 +152,7 @@ class StatusSnapshotAndNoticeSafetyTest {
             ?: error("找不到 DEFAULT_MIN_TESTS")
         // 【审计返工 B3】棘轮必须与**最终实测总数严格相等**（由 verify.sh / CI 的
         // tests 属性核对），这里至少不低于热修后的理论下限。
-        assertTrue("棘轮下限过低：$ratchet < 179", ratchet >= 179)
+        assertTrue("棘轮下限过低：$ratchet < 181", ratchet >= 181)
     }
 
     @Test
@@ -388,5 +388,73 @@ class StatusSnapshotAndNoticeSafetyTest {
         assertTrue("启动入口必须推进世代号（两处 start）",
             Regex("StatusSnapshot\\.advanceGeneration\\(\\)").findAll(vm).count() >= 2)
         assertFalse("不得再有无条件 writeStopped(core", vm.contains("StatusSnapshot.writeStopped(core.filesDir"))
+    }
+
+    // ------------------------------------------ 【第 9 轮收口】世代锁互斥
+
+    @Test
+    fun `advanceGeneration blocks until in-flight writeStoppedIf exits writeLock`() {
+        val dir = tempDir("gen-lock")
+        try {
+            // 1) 捕获 Gen1。
+            val gen1 = StatusSnapshot.currentGeneration()
+            // 2) 线程 1：writeStoppedIf 的 isStillStopped lambda 运行在
+            //    synchronized(writeLock) 内部、世代校验之后、writeAtomically 之前——
+            //    正是审计指出的「已过世代检查 → 原子提交前」窗口。
+            val insideLock = java.util.concurrent.CountDownLatch(1)
+            val allowCommit = java.util.concurrent.CountDownLatch(1)
+            val commitThread = Thread {
+                StatusSnapshot.writeStoppedIf(dir, "gen1-stop", expectedGeneration = gen1) {
+                    insideLock.countDown()
+                    allowCommit.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                    true
+                }
+            }
+            commitThread.start()
+            // 3) 等 100% 确定线程 1 正卡在目标窗口内。
+            assertTrue("线程 1 未能进入临界区", insideLock.await(5, java.util.concurrent.TimeUnit.SECONDS))
+
+            // 4) 线程 2 尝试推进新世代并写 Gen2 运行态。
+            val gen2Advanced = java.util.concurrent.CountDownLatch(1)
+            val gen2Written = java.util.concurrent.atomic.AtomicBoolean(false)
+            val advancer = Thread {
+                StatusSnapshot.advanceGeneration()
+                gen2Advanced.countDown()
+                gen2Written.set(StatusSnapshot.writeRunningIf(dir, liveRunningJson()) { true })
+            }
+            advancer.start()
+
+            // 5) 关键断言：临界区未退出前，新世代推进**无法**插队穿过 writeLock。
+            assertFalse(
+                "advanceGeneration 未与 writeLock 互斥：临界区提交前新世代就插队了（回归！）",
+                gen2Advanced.await(150, java.util.concurrent.TimeUnit.MILLISECONDS),
+            )
+
+            // 6) 放行提交，等待两线程结束：新世代在停机落盘**之后**才推进，
+            //    随即写 Gen2 运行态并成为磁盘最终内容。
+            allowCommit.countDown()
+            commitThread.join(10_000)
+            advancer.join(10_000)
+            assertTrue("释放临界区后新世代必须能推进", gen2Advanced.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue("Gen2 运行态必须成功落盘", gen2Written.get())
+
+            val json = JSONObject(File(dir, StatusSnapshot.FILE_NAME).readText())
+            assertEquals("磁盘最终必须是 Gen2 的运行态", true, json.getBoolean("engineRunning"))
+            assertEquals("gen2 live", json.getString("notice"))
+            val leftovers = dir.listFiles()?.map { it.name }?.filter { it.endsWith(".tmp") } ?: emptyList()
+            assertTrue(leftovers.isEmpty())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `advanceGeneration is mutual excluded via writeLock`() {
+        val snap = source("StatusSnapshot.kt")
+        val start = snap.indexOf("fun advanceGeneration(")
+        assertTrue("找不到 advanceGeneration", start >= 0)
+        val body = snap.substring(start, snap.indexOf("}", start) + 1)
+        assertTrue("advanceGeneration 必须与写快照共享 writeLock（第 9 轮收口）",
+            body.contains("synchronized(writeLock)"))
     }
 }

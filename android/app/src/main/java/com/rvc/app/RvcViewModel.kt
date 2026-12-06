@@ -959,9 +959,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 AppAudioPreview.onnxPitch = p.key.toFloat()
                 AppAudioPreview.onnxIndexRate = p.idx
                 AppAudioPreview.onnxRmsMix = p.rms
-                // 【第 8 轮返工】进入启动流程即推进世代号：尚在收尾的旧停机快照
-                // 全部作废（哪怕引擎还没把 isRunning() 置 true，启动窗口竞态也被封死）。
-                StatusSnapshot.advanceGeneration()
+                // 【第 8 轮返工 + 第 9 轮收口】进入启动流程即推进世代号：尚在收尾的
+                // 旧停机快照全部作废（哪怕引擎还没把 isRunning() 置 true，启动窗口
+                // 竞态也被封死）。放 IO 线程执行——advanceGeneration 现在与写快照
+                // 共享 writeLock，绝不在主线程等待临界区/fsync。
+                withContext(Dispatchers.IO) { StatusSnapshot.advanceGeneration() }
                 AppAudioPreview.start(
                     context = getApplication(),
                     core = core,
@@ -1004,8 +1006,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             val p = params()
-            // 【第 8 轮返工】同上：角色包模式启动前推进世代号。
-            StatusSnapshot.advanceGeneration()
+            // 【第 8 轮返工 + 第 9 轮收口】同上：角色包模式启动前推进世代号（IO 线程）。
+            withContext(Dispatchers.IO) { StatusSnapshot.advanceGeneration() }
             AppAudioPreview.start(
                 context = getApplication(),
                 core = core,

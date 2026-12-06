@@ -48,8 +48,18 @@ object StatusSnapshot {
     /** 读取当前引擎会话世代号（停机流程发起前捕获）。 */
     fun currentGeneration(): Long = sessionGeneration.get()
 
-    /** 启动新引擎会话时递增世代号，使所有尚未收尾的旧停机快照自动作废。 */
-    fun advanceGeneration(): Long = sessionGeneration.incrementAndGet()
+    /**
+     * 启动新引擎会话时递增世代号，使所有尚未收尾的旧停机快照自动作废。
+     *
+     * 【第 9 轮收口】必须与 [writeRunningIf] / [writeStoppedIf] 共享 [writeLock]：
+     * 保证任何正在临界区内提交停机快照的旧线程必须先完成落盘并释放锁，
+     * 新世代才能推进并启动引擎；反之若新世代先拿到锁推进世代，旧停机随后
+     * 进入临界区会因 `expectedGeneration != sessionGeneration` 直接作废。
+     * [writeLock] 为严格叶子锁（内部不获取其他锁），不存在死锁风险。
+     */
+    fun advanceGeneration(): Long = synchronized(writeLock) {
+        sessionGeneration.incrementAndGet()
+    }
 
     /**
      * 把 `rvc_status.json` 原子改写为「已停机」终态快照。
