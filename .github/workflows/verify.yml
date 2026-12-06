@@ -36,6 +36,15 @@ jobs:
       - name: tools/check-no-secrets.sh
         run: sh tools/check-no-secrets.sh
 
+  guard-selftest:
+    name: 护栏脚本正反自测
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: 护栏自身也要被验证（15 个正反例）
+        run: python3 tools/test-ci-assert-tests.py
+
   unit-and-build:
     name: 单测 + 双变体构建
     runs-on: ubuntu-latest
@@ -64,7 +73,8 @@ jobs:
           SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
           [ -x "$SDKMGR" ] || { echo "::error::找不到 sdkmanager"; ls -la "$SDK" || true; exit 1; }
           yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
-          "$SDKMGR" --install "platform-tools" "build-tools;35.0.0" || true
+          # 不吞错：组件装不上就第一时间显红，别等到构建阶段才报莫名其妙的错。
+          "$SDKMGR" --install "platform-tools" "build-tools;35.0.0"
 
           # 实测（run 47598057185 日志 L260）：Google SDK 仓库里 37 平台的真实包名是
           # `platforms;android-37.0`，**没有** `platforms;android-37`；runner 镜像通常
@@ -75,10 +85,14 @@ jobs:
           fi
 
           # AGP 的 compileSdk = 37 只会去 platforms/android-37 找；补一个软链过去。
-          if [ ! -e "$SDK/platforms/android-37" ]; then
-            ln -s android-37.0 "$SDK/platforms/android-37"
-            echo "已补软链 platforms/android-37 -> android-37.0"
+          # 防 dangling symlink：用 -sfn 覆盖式创建，并校验目标真实可读。
+          ln -sfn android-37.0 "$SDK/platforms/android-37"
+          if [ ! -f "$SDK/platforms/android-37/source.properties" ]; then
+            echo "::error::软链 platforms/android-37 -> android-37.0 无效（dangling）"
+            ls -la "$SDK/platforms" || true
+            exit 1
           fi
+          echo "软链就绪：$(readlink -f "$SDK/platforms/android-37")"
 
           ls -la "$SDK/platforms" | head -20
           echo "--- android-37(source) ---"; cat "$SDK/platforms/android-37/source.properties" || true
