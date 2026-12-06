@@ -1,7 +1,8 @@
 # 推理后端路由现状核验
 
 **任务性质：** 文档修正 + 只读静态诊断。不改推理行为、不改音频参数、不改模型架构。
-**基线：** `main` @ `d1502d1bcb5ccb46a25f9ba74aafa36e3f562c75`（`git fetch gh` 后确认，与 `gh/main` 一致）。
+**原始基线：** `main` @ `d1502d1bcb5ccb46a25f9ba74aafa36e3f562c75`。
+**行号复核基线（v6 补修）：** `main` @ `8966196`（PR `#51` merge）。本版所有 Kotlin / Python 行号均以该 commit 的 `gh/main` 树逐一核对；被测源码 `android/app/src/main/python/onnx_role.py` 的 `sha256` 在两个 commit 上同为 `adc95557ab6b7f06…`，故 Python 行号未漂移。
 **对应 Issue：** #1 · Clarify backend-routing diagnostics and fallback documentation
 **可重复诊断：** `python3 tools/diag_backend_routing.py`（AST 静态取证）、`--selftest`（fixture 自检）、`--json`
 
@@ -12,7 +13,8 @@
 > v2：区分加载态/执行态；修正 ContentVec 后端（v239 起 ORT CPU）。
 > v3：修正 `ctx_ok` 分母（3）与状态 C 的 `mode` 不一致。
 > v4：修正日志值域（`True/False`）、`_diag` 快照语义、sgen 失败下 `ctx_ok` 失真、`feat_name` 误标。
-> **v5（本版）**：拆开 `mode`/`gen_htp`/`use_htp` 三字段的来源与时效；澄清 `ctx_ok` 语义；新增已核实的 Kotlin `modeField()` 截断缺陷。
+> v5：拆开 `mode`/`gen_htp`/`use_htp` 三字段的来源与时效；澄清 `ctx_ok` 语义；新增已核实的 Kotlin `modeField()` 截断缺陷。
+> **v6（本版）**：按云端审计必改项纠偏——`modeField()` 截断缺陷**已在 `main` 由 PR `#5` 修复**，§5.5 改为历史留档；行号统一对照 `main` @ `8966196` 修正（含 §1.1 / §1.2 / §2.2.1 / §2.3 / §3 / §5.5）。
 
 ---
 
@@ -26,9 +28,9 @@
 | `RvcCore.kt:256` | `set_f0_backend(f0Backend)` 把 F0 后端传进 Python |
 | `RvcCore.kt:265` | `onnx_role.create(dir, nativeLibDir, useQnn, threads, pitch, rmsMix, ...)` |
 | `AppAudioPreview.kt:406` | App 内试听链路显式 `useQnn = true` |
-| `HtpDeploy.kt:49,61-70` | ctx 部署到 `filesDir/models/`，含四个 ctx 的期望字节数 |
-| `RoleManager.kt:130-131` | 引擎必需文件含 `hubert_mix_def_t4800.bin`、`rmvpe_fp32_64.bin.bin` |
-| `RvcViewModel.kt:3436` | UI 解析状态串的 `ctx_ok`。**该行注释举例 `ctx_ok=3/4` 的分母有误**，见 §2.2 |
+| `HtpDeploy.kt:50,60-71` | ctx 部署到 `filesDir/models/`（`SUBDIR`），含四个 ctx 的期望字节数（`SPECS`） |
+| `RoleManager.kt:132-133`（`REQUIRED_SHARED`） | 引擎必需文件含 `hubert_mix_def_t4800.bin`、`rmvpe_fp32_64.bin.bin` |
+| `RvcViewModel.kt:3437` | UI 解析状态串的 `ctx_ok`。**该行注释举例 `ctx_ok=3/4` 的分母有误**，见 §2.2 |
 
 ### 1.2 Python 侧
 
@@ -36,7 +38,7 @@
 | --- | --- |
 | `onnx_role.py:212-215` | `SOC_TO_HTP`：`sm8750→v79`、`sm8850→v81`、`sm8550→v73`、`sm8650→v75`、`sm8450/sm8475→v69` |
 | `onnx_role.py:1070` | `soc` 缺省取 `RVC_SOC`，再缺省 `sm8750` |
-| `onnx_role.py:1104-1123` | `_ctx_load()`：加载并记 `{ok, ms, err, sdk}`；异常**记录后抛出** |
+| `onnx_role.py:1104-1121` | `_ctx_load()`：加载并记 `{ok, ms, err, sdk}`；异常**记录后抛出**（1121 为 `self._ctx_load = _ctx_load`） |
 | `onnx_role.py:1146` | `_ctx_load(..., 'hutao_fromhar')` |
 | `onnx_role.py:1191` | `_ctx_load(..., 'hubert_mix_def_t4800')` |
 | `onnx_role.py:1193` | `_ctx_load(..., 'rmvpe_fp32_64')` |
@@ -80,8 +82,8 @@
 
 | 位置 | 内容 | 性质 |
 | --- | --- | --- |
-| `RvcViewModel.kt:3436` | `// 从 ctx_ok=3/4 [hubert:OK/764ms,fromhar:FAIL/528ms] 里` | 注释举例，分母 4 有误 |
-| `RvcViewModel.kt:3656` | `/** 返回 "ok/total" ... 例如 4/4 → "4/4" */` | KDoc 举例，分母 4 有误 |
+| `RvcViewModel.kt:3437` | `// 从 ctx_ok=3/4 [hubert:OK/764ms,fromhar:FAIL/528ms] 里` | 注释举例，分母 4 有误 |
+| `RvcViewModel.kt:3650` | `/** 返回 "ok/total" ... 例如 4/4 → "4/4" */` | KDoc 举例，分母 4 有误 |
 | `onnx_role.py:3484` | 离线 JSON 文档字符串示例 `"ctx_ok": "4/4"` | 文档示例，分母 4 有误 |
 
 **结论：** 运行时实际分母由 `_ctx_load()` 调用点决定（当前为 3）；上述三处只是**过期的文字示例**，不影响运行，但会误导读者。**清理它们属独立文档/注释任务，不在本 PR 范围（本 PR 不改源码）。**
@@ -93,12 +95,12 @@ ContentVec 文件找不到时（`onnx_role.py:1287-1289` 的 `if not self.use_cv
 | 条件 | 走哪条 | 证据 |
 | --- | --- | --- |
 | `use_cv` 为真且非 `cv_htp` | ORT ContentVec（`s_cv`） | `onnx_role.py:1405` |
-| `use_htp` 为真 | **HuBERT HTP**（gsv，`hubert_mix_def_t4800`） | `onnx_role.py:1551-1568` |
+| `use_htp` 为真 | **HuBERT HTP**（gsv，`hubert_mix_def_t4800`） | `onnx_role.py:1551-1569` |
 | 否则 | **HuBERT ORT**（`s_hub`，`hubert768v2.onnx`） | `onnx_role.py:1570-1571` |
 
 即：ContentVec 缺失**不等于**一定回落 ORT——若 HTP 可用，会走 HuBERT HTP，特征空间与 ContentVec 不同（`onnx_role.py:1251` 记录余弦仅 0.0169）。
 
-**已知标签缺陷（只记录，未修）：** `feat_name` 只在两处赋值——初始化时写死 `'hubert(ORT)'`（`onnx_role.py:1060`），仅在 ContentVec 加载成功时改写为 `'contentvec_10240(ORT)'`（`onnx_role.py:1279`）。因此当 ContentVec 缺失、而 `use_htp` 为真、实际走的是 **HuBERT HTP**（`onnx_role.py:1551-1568`）时，`feat_name` 仍显示 `'hubert(ORT)'`，**把 HTP 误标成 ORT**。`info()` 里的 `feat=` 字段因此不可单独作为特征后端证据。
+**已知标签缺陷（只记录，未修）：** `feat_name` 只在两处赋值——初始化时写死 `'hubert(ORT)'`（`onnx_role.py:1060`），仅在 ContentVec 加载成功时改写为 `'contentvec_10240(ORT)'`（`onnx_role.py:1279`）。因此当 ContentVec 缺失、而 `use_htp` 为真、实际走的是 **HuBERT HTP**（`onnx_role.py:1551-1569`）时，`feat_name` 仍显示 `'hubert(ORT)'`，**把 HTP 误标成 ORT**。`info()` 里的 `feat=` 字段因此不可单独作为特征后端证据。
 
 ### 2.4 fromhar 上 HTP 的全部门控
 
@@ -129,7 +131,7 @@ ContentVec 文件找不到时（`onnx_role.py:1287-1289` 的 `if not self.use_cv
 | **B. fromhar 加载失败** | 是 | 失败（记 err + traceback） | ContentVec/F0/SineGen ORT，gen 回落 `hutao.onnx` | `HTP(hub+f0) + ORT(gen)` 或全 ORT | `ctx_detail.fromhar{ok:false}`；`gen_htp=False`；`[onnxrole] fromhar HTP 失败，回落 ORT` |
 | **C. hubert / RMVPE 加载失败** | 是 | 失败 | ContentVec/F0/SineGen ORT，**gen 仍按 `gen_htp`/`gen_ctx` 走 fromhar HTP** | **`ORT(CPU) 全部`（与执行态不符）** | 见 §4.1 |
 | **D. sgen 会话创建失败** | 是（fromhar 已加载成功） | **fromhar 记 `ok=True`**，sgen 抛异常 | gen 整体回落 ORT | 取决于后续分支 | **`ctx_ok` 把 fromhar 计为成功，但 gen 实际没走 HTP**，见 §4.2 |
-| **E. F0 guard 失败** | 是 | 成功 | F0 强制 CPU，其余不变 | `HTP(hub+gen)+ORT(f0) ...` | `[f0-guard]` 日志；`f0_backend=CPU（原因）` |
+| **E. F0 guard 失败** | 是 | 成功 | F0 强制 CPU，其余不变 | `HTP(hub+gen)+ORT(f0) ...` | `[f0-guard]` 日志；`f0_backend=CPU（CPU fallback / guard 原因）`，原因串由 `onnx_role.py:4441-4442` 生成 |
 
 ---
 
@@ -149,7 +151,7 @@ except Exception as e:
 
 - 只重置 `gsv`、`use_htp`；**`gen_htp` 与 `gen_ctx` 不动**。
 - gen 执行路径（`onnx_role.py:2124` 判 `gen_htp`、`:2158` 取 `gen_ctx`）不读 `use_htp`/`gsv`。
-- `self.gsv = None` 只是解除一个 Python 引用；`gen_ctx` 仍持有该对象，**Python 层对象不会被回收**。
+- `self.gsv = None` 只是解除一个 Python 引用。**仅当 fromhar 已加载成功（`gen_htp=True`）时**，`gen_ctx`（以及 `_gsv_owned_gen`，`onnx_role.py:1143`）仍持有该对象，Python 层引用不会因此被回收；若 fromhar 当时未加载成功，`gen_ctx` 本身就是 `None`（`onnx_role.py:1154`），本条不适用。
 - 随后 `onnx_role.py:1236` 把 `mode` 写成 `'ORT(CPU) 全部'`。
 
 **因此：`mode` 在此状态下会声称「全部 ORT」，而 Python 侧的生成器分支仍指向 fromhar HTP。**
@@ -274,9 +276,14 @@ self.s_sgen = self.o.session(gen_sgen_path, threads)   # ② 再建 sgen 会话
 3. 读 `info()`，核对 `f0_backend=CPU`、`feat=contentvec_10240(ORT)`、`ctx_ok=n/3`。
 4. 若要复现 fallback：移走单个 ctx 文件后重启引擎，记录 `ctx_detail` 与 `mode`——**该步骤会改动设备文件，需单独批准**。
 
-### 5.5 Kotlin 侧 `modeField` 会把 `f0_backend` 一并截进 `mode`（已核实的解析缺陷）
+### 5.5 Kotlin 侧 `modeField` 曾把 `f0_backend` 一并截进 `mode`（历史缺陷，已在 `main` 修复）
 
-`RvcViewModel.kt:3620-3627` 的 `modeField()` 从 `info()` 字符串里取 `mode=` 之后的内容，**遇第一个 `" feat="` 或 `" init="` 截断**：
+> **状态：已修复，本节仅作历史留档。**
+> 该截断缺陷在旧基线 `d1502d1` 上**属实**；在**当前 `main`（`8966196`）上已由 PR `#5`（merge `ff64803`，「merge PR #5: fix(ui): stop mode field from absorbing f0_backend」）修复**，**不是现存问题**。
+
+#### 5.5.1 缺陷成因（`d1502d1` 时的代码）
+
+当时 `modeField()` 内联在 `RvcViewModel.kt`（旧 `:3620-3627`）里，从 `info()` 字符串取 `mode=` 之后的内容，**只遇 `" feat="` 或 `" init="` 截断**：
 
 ```kotlin
 val i = info.indexOf("mode=")
@@ -286,36 +293,37 @@ val end = listOf(rest.indexOf(" feat="), rest.indexOf(" init="))
 return rest.substring(0, end).trim()
 ```
 
-但 `info()` 的格式串字段顺序是（`onnx_role.py:4443`）：
+而 `info()` 的格式串字段顺序是（`onnx_role.py:4443`）：
 
 ```
 onnx_role: mode=%s f0_backend=%s（%s） feat=%s ctx_src=%s init=...
 ```
 
-`f0_backend=…` **夹在 `mode=` 与 `feat=` 之间**，中间没有任何 `" feat="` 或 `" init="` 截断点，所以 `modeField()` 返回的是：
+`f0_backend=…` **夹在 `mode=` 与 `feat=` 之间**，中间没有任何 `" feat="` / `" init="` 截断点，于是返回：
 
 ```
 "<mode> f0_backend=CPU（<原因>）"
 ```
 
-即 **`_engineMode.value` / `rvc_status.json` 里的 `"mode"` 字段被污染，混进了 `f0_backend`**。任何按 `mode` 字段判断执行路径的代码或人，都会被这段多余内容误导。
+即 `_engineMode.value` / `rvc_status.json` 的 `"mode"` 被污染，混进了 `f0_backend`。任何按 `mode` 字段判断执行路径的代码或人，都会被这段多余内容误导。旧代码里受影响的两个写入点是 `RvcViewModel.kt:3425`（写 `_engineMode`）与 `:3476`（写 `rvc_status.json` 的 `"mode"`）。
 
-**影响面（代码事实）：** `RvcViewModel.kt:3424` 把 `modeField(rawInfo)` 写入 `_engineMode`，`:3475` 写进 `rvc_status.json` 的 `"mode"`。二者都受影响。
+#### 5.5.2 修复落点（当前 `main` `8966196`）
 
-**本 PR 未修代码**，此条仅记录；修复建议见 §5.5.1。
-
-### 5.5.1 修复建议（未实施）
-
-最小改法：把 `modeField()` 的截断集合补上 `" f0_backend="`，即
+- 解析逻辑抽成纯函数：**`EngineInfoFields.kt:13-22`**，截断集合已含 `" f0_backend="`（该行在 `EngineInfoFields.kt:20`）：
 
 ```kotlin
-val end = listOf(rest.indexOf(" feat="), rest.indexOf(" init="), rest.indexOf(" f0_backend="))
-    .filter { it > 0 }.minOrNull() ?: rest.length
+val end = listOf(
+    rest.indexOf(" feat="),
+    rest.indexOf(" init="),
+    rest.indexOf(" f0_backend="),
+).filter { it > 0 }.minOrNull() ?: rest.length
 ```
 
-不改 `info()` 格式串，不影响其他解析器。
+- `RvcViewModel.modeField()` 收敛为**单行委托**：**`RvcViewModel.kt:3621`**
+  `private fun modeField(info: String): String = EngineInfoFields.modeField(info)`
+- 回归用例：`android/app/src/test/java/com/rvc/app/EngineInfoFieldsTest.kt`（JVM 纯字符串解析，不需要真机）。
 
-**归属与边界（明确）：** 这是**独立 follow-up**，应另开 Issue/PR，并配一个纯字符串解析的 JVM 单测（不需要真机）。**本 PR #2 只记录问题与建议，绝不把 Kotlin 产品代码改动塞进来**——PR #2 的文件范围严格限定为 `docs/` 与 `tools/`。
+**归属与边界：** 该修复由 PR `#5` 独立完成，**不属于 PR #2 的文件范围**——PR #2 仍严格限定为 `docs/` + `tools/`，本版只做事实纠偏，不重复实现、不改任何 Kotlin 代码。
 
 ---
 
@@ -403,6 +411,33 @@ $ python3 tools/diag_backend_routing.py
 # （本 PR 从未修改产品代码），故本文所有行号与结论在该 sha256 下有效。
 # 复核时请先跑一次工具，比对 source_sha256 是否仍为 adc95557…。
 ```
+
+### 8.1 补修提交前在 rebase 结果上的复跑（v6）
+
+rebase 到 `main` @ `8966196` 后、提交本版补修之前，在分支 tip `e96b5a2b2107df0ddfe7f71d55b228d7cae079fa` 上复跑：
+
+```
+$ python3 tools/diag_backend_routing.py --selftest
+  [PASS] 三个 ctx 调用 → 分母 3
+  [PASS] 四个 ctx 调用 → 分母 4（检测器不写死 3）
+  [PASS] 只重置 gsv/use_htp → 判为部分回退
+  [PASS] 四个属性都重置 → 不判部分回退
+  [PASS] mode.replace 字面量被识别
+  被测源码: onnx_role.py sha256=adc95557ab6b7f06…
+  exit 0
+
+$ python3 tools/diag_backend_routing.py
+  仓库 revision: e96b5a2b2107df0ddfe7f71d55b228d7cae079fa
+  被测源码 sha256: adc95557ab6b7f06 …
+  [1] _ctx_load 调用点：1146 hutao_fromhar / 1191 hubert_mix_def_t4800 / 1193 rmvpe_fp32_64
+      → 分母最大 = 3
+  [2] 部分回退：line 1199 重置 gsv, use_htp
+  [3] gen 路径：看 gen_htp=是，用 gen_ctx=是
+  [4] mode.replace：line 1248 / 1299，字面量匹配
+  exit 0
+```
+
+被测源码 sha256 与 §8 记录的 `adc95557ab6b7f06…` **一致**，故 §1–§5 的 Python 行号在本版补修后仍然有效。
 
 ---
 
