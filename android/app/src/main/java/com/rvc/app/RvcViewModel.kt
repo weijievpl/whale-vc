@@ -460,7 +460,19 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     val app = getApplication<Application>()
                     val id = RoleManager.importUri(app, uri, core.filesDir)
                     if (id == "shared") "共享件导入完成 ✔" else "模型导入完成：$id"
-                }.getOrElse { "导入失败：${it.message ?: it.javaClass.simpleName}" }
+                }.getOrElse {
+                    // 【0.5.1 热修】导入失败不能只有 UI 提示（Glass 壳此前连提示都丢了），
+                    // 必须同时留一条可查诊断，真机排障才有据可依。
+                    // 【顺手建议】URI 可能超长（content:// 带查询串），只留
+                    // scheme+host+lastPathSegment 并限长 120，避免污染诊断日志。
+                    val safeUri = runCatching {
+                        "${uri.scheme}://${uri.host ?: "?"}/${uri.lastPathSegment ?: ""}".take(120)
+                    }.getOrDefault(uri.toString().take(120))
+                    val detail = "${it.javaClass.simpleName}: ${it.message ?: ""}".take(200)
+                    android.util.Log.w("RvcViewModel", "importExternalZip failed uri=$safeUri -> $detail")
+                    RvcDiagnostics.record("外部 ZIP 导入失败 uri=$safeUri -> $detail")
+                    "导入失败：${it.message ?: it.javaClass.simpleName}"
+                }
             }
             refreshRoles()
             refreshSharedStatus()
@@ -891,24 +903,41 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             if (!active) {
-                // 变声停了 → 仲裁器无事可做，先停掉（否则它会在后台继续跑 su）
-                stopArbiter()
-                // 【v0.3.6】关变声时必须连带解除注入通道，否则目标 App 会陷入
-                // "注入通道还在，但音源已停" = 纯静音。这是用户报的
-                // "其他软件根本发不出语音"的另一半原因。
+                // 【第 10 轮收口】在停机分支入口捕获世代，预先算好 UI 文案；
+                // 所有破坏性 teardown 与快照写入由 lifecycleLock 统一串行化。
+                val stopGen = StatusSnapshot.currentGeneration()
                 val injectWasOn = VirtualMicEngine.isRunning()
-                if (injectWasOn) {
-                    VirtualMicEngine.release(getApplication())
-                    _injectRunning.value = false
-                    _injectOpening.value = false
-                }
-                withContext(Dispatchers.IO) { AppAudioPreview.stop() }
-                runCatching { RvcAudioService.stop(getApplication()) }
-                _halActive.value = false
-                _notice.value = if (injectWasOn) {
+                val noticeMsg = if (injectWasOn) {
                     "变声已停止，注入通道同时关闭（否则对方会听到静音），麦克风已释放"
                 } else {
                     "变声已停止，麦克风已释放"
+                }
+                val teardownRan = withContext(Dispatchers.IO) {
+                    StatusSnapshot.runTeardownIfCurrent(stopGen) {
+                        // 仲裁器、release、engine.stop、service.stop 与快照必须在同一个
+                        // lifecycleLock 临界区内。若新启动先推进世代，此块整体不执行；
+                        // 若本停机先获锁，新启动只能等全部清理副作用结束再继续。
+                        stopArbiter()
+                        if (injectWasOn) runCatching { VirtualMicEngine.release(getApplication()) }
+                        runCatching { AppAudioPreview.stop() }
+                        runCatching { RvcAudioService.stop(getApplication()) }
+                        runCatching {
+                            StatusSnapshot.writeStoppedIf(
+                                core.filesDir,
+                                noticeMsg,
+                                expectedGeneration = stopGen,
+                            ) { !AppAudioPreview.isRunning() }
+                        }
+                    }
+                }
+                // 过期停机整体跳过时，绝不让旧协程清新会话 UI 状态。
+                if (teardownRan) {
+                    _halActive.value = false
+                    if (injectWasOn) {
+                        _injectRunning.value = false
+                        _injectOpening.value = false
+                    }
+                    _notice.value = noticeMsg
                 }
                 return@launch
             }
@@ -928,6 +957,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     _notice.value = "缺 ONNX 模型：/sdcard/models/胡桃/{hubert768v2,rmvpe,hutao}.onnx"
                     return@launch
                 }
+                // 【第 10 轮收口】世代推进必须在 service.start 之前完成：生命周期锁会
+                // 等旧 stopEverythingAsync 的 release/stopService 全部结束后才返回，
+                // 因此旧停机绝不会在新会话拉起 service 后再把它停掉。
+                withContext(Dispatchers.IO) { StatusSnapshot.advanceGeneration() }
                 // 先拉前台服务，防止切到微信后进程被冻结
                 runCatching { RvcAudioService.start(getApplication()) }
                 val p = params()
@@ -976,6 +1009,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             val p = params()
+            // 【第 8 轮返工 + 第 9 轮收口】同上：角色包模式启动前推进世代号（IO 线程）。
+            withContext(Dispatchers.IO) { StatusSnapshot.advanceGeneration() }
             AppAudioPreview.start(
                 context = getApplication(),
                 core = core,
@@ -3409,6 +3444,19 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     if (_halActive.value) {
                         _halActive.value = false
                         stopArbiter()
+                        // 【审计返工 B1】停机迁移兜底：引擎在轮询间隙被外部停掉
+                        // （RvcStopReceiver / 系统杀服务）时，这里也要把磁盘快照
+                        // 刷成终态；只放在迁移分支内，避免待命时每秒刷盘。
+                        val stopGen = StatusSnapshot.currentGeneration()
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                StatusSnapshot.writeStoppedIf(
+                                    core.filesDir,
+                                    _notice.value,
+                                    expectedGeneration = stopGen,
+                                ) { !AppAudioPreview.isRunning() }
+                            }
+                        }
                     }
                     if (_injectRunning.value && !VirtualMicEngine.isRunning()) {
                         _injectRunning.value = false
@@ -3512,6 +3560,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     _audioErrLast.value = ""
                 }
 
+                // 【审计返工 B1】引擎已停就不构造/不写运行态快照（终态由停机路径负责）。
+                if (!AppAudioPreview.isRunning()) {
+                    lastInj = AppAudioPreview.injectWritten
+                    lastEng = AppAudioPreview.engineProduced
+                    lastT = t
+                    continue
+                }
+
                 // 把完整运行状态刷到文件，供外部（root shell / MCP）直接读取。
                 // 这是诊断的核心：UI 上的几行字放不下也说不清，文件里全都有。
                 // 【v0.3.4 流畅度】文件写入同样不能在主线程 —— 每秒一次 writeText，
@@ -3538,10 +3594,16 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
   "notice": "${(_notice.value ?: "").replace("\"", "'").replace("\n", " ")}"
 }
 """
-                runCatching {
-                    val f = java.io.File(getApplication<Application>().filesDir,
-                                        "rvc_status.json")
-                    withContext(Dispatchers.IO) { f.writeText(statusJson) }
+                // 【审计返工 B1】运行态写入改走带状态复核的统一单写入器：
+                // 与停机终态共用同一把锁，迟到的运行态写入不会覆写停机终态；
+                // 且原子替换消灭了 writeText 的半截文件风险。
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        StatusSnapshot.writeRunningIf(
+                            getApplication<Application>().filesDir,
+                            statusJson,
+                        ) { AppAudioPreview.isRunning() }
+                    }
                 }
 
                 // 【v223.3 / M1】逐块耗时落盘（仅 Debug）。只读诊断，不影响推理。

@@ -43,8 +43,10 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -327,6 +329,63 @@ fun GlassAppShell(
                 onSelect = { next -> current = next },
                 modifier = Modifier.fillMaxSize(),
             )
+        } // 底栏 Box 在此闭合（Notice 必须是外层全屏 Box 的直接子元素）
+
+        // ===== 【0.5.1 热修 / 审计返工 B2】全局 vm.notice 提示条 =====
+        // 声明在 BottomScrim 与 GlassBottomTabs **之后**：z-order 最高，不会被底栏
+        // 遮挡或抢触控。navigationBarsPadding 与底栏对齐，三键导航栏/手势条/副屏零重叠。
+        // bottom 留 BarHeight + 22dp（底栏自身 10dp + BarHeight，净间隙 12dp）。
+        // 从旧 Miuix 页面迁到 Glass 五页壳时漏掉了这个渲染器：ZIP 导入成败、删除角色、
+        // 残留备份清理、快捷磁贴缺权限、热切换失败……所有用户反馈全部不可见（真机验收抓到的 BUG）。
+        // 位置放在底栏正上方，不遮挡顶部状态胶囊与底部 Tab；4 秒自动消退，点击可立即关闭。
+        val notice by vm.notice.collectAsStateWithLifecycle()
+        val noticeText = notice?.takeIf { it.isNotBlank() }
+        // 【审计返工 B2】退场动画期间保留上一次非空文本，避免 fadeOut() 开始瞬间文字变空闪烁。
+        var displayedNotice by remember { mutableStateOf("") }
+        if (noticeText != null) {
+            displayedNotice = noticeText
+        }
+        LaunchedEffect(noticeText) {
+            if (noticeText != null) {
+                delay(NOTICE_AUTO_DISMISS_MS)
+                vm.consumeNotice()
+            }
+        }
+        AnimatedVisibility(
+            visible = noticeText != null,
+            enter = fadeIn() + if (reduceMotion) {
+                androidx.compose.animation.EnterTransition.None
+            } else {
+                slideInVertically { it / 3 }
+            },
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(
+                    start = GlassBottomNavGeometry.HorizontalInset + 6.dp,
+                    end = GlassBottomNavGeometry.HorizontalInset + 6.dp,
+                    bottom = GlassBottomNavGeometry.BarHeight + 22.dp,
+                ),
+        ) {
+            val pillShape = RoundedCornerShape(GlassPalette.cardRadius().dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(pillShape)
+                    .background(GlassPalette.Surface)
+                    .border(1.dp, GlassPalette.LineStrong, pillShape)
+                    .clickable { vm.consumeNotice() }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                Text(
+                    text = displayedNotice,
+                    fontSize = 13.sp,
+                    color = GlassPalette.Ink,
+                    maxLines = 3,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+            }
         }
     }
     }
@@ -462,3 +521,6 @@ private fun GlassBottomTabs(
         }
     }
 }
+
+/** 【0.5.1 热修】全局提示条自动消退时长（毫秒）。 */
+private const val NOTICE_AUTO_DISMISS_MS = 4000L
