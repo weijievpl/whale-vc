@@ -57,40 +57,45 @@ jobs:
 
       # 不用第三方 action：ubuntu-latest 镜像自带 Android SDK（含 cmdline-tools），
       # 直接用它，少一层外部依赖，失败时也能打印路径自己定位。
-      - name: 安装 Android SDK 组件
+      - name: 安装 Android SDK 组件（真实包名 platforms;android-37.0）
         run: |
           set -x
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          echo "候选 SDK 目录: $SDK"
           SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
-          if [ ! -x "$SDKMGR" ]; then
-            echo "::error::runner 上没找到 cmdline-tools/sdkmanager"
-            ls -la "$SDK" || true
-            ls -la "$SDK/cmdline-tools" || true
-            exit 1
-          fi
+          [ -x "$SDKMGR" ] || { echo "::error::找不到 sdkmanager"; ls -la "$SDK" || true; exit 1; }
           yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
-          "$SDKMGR" --list_installed || true
-          # platform-tools / build-tools 走稳定通道。
-          "$SDKMGR" --install "platform-tools" "build-tools;35.0.0"
-          # 实测：稳定通道与 canary 通道都**没有** `platforms;android-37` 这个包名了
-          # （canary 里是 37.0 / 37.1 / 37.2 这种带小版本的新命名，AGP 的
-          #  compileSdk = 37 不会认）。所以先看 runner 镜像有没有预装 android-37，
-          #  有就直接用，没有才尝试安装并如实报错。
-          if [ -d "$SDK/platforms/android-37" ]; then
-            echo "runner 已预装 platforms/android-37，跳过安装"
-            cat "$SDK/platforms/android-37/source.properties" || true
-          else
-            echo "runner 未预装 android-37，尝试安装"
-            if ! "$SDKMGR" --channel=3 --install "platforms;android-37"; then
-              echo "::error::SDK 仓库里已无 platforms;android-37（稳定/预览通道都没有）"
-              "$SDKMGR" --channel=3 --list | grep -E "platforms;android-3[6-9]" | head -20 || true
-              exit 1
-            fi
+          "$SDKMGR" --install "platform-tools" "build-tools;35.0.0" || true
+
+          # 实测（run 47598057185 日志 L260）：Google SDK 仓库里 37 平台的真实包名是
+          # `platforms;android-37.0`，**没有** `platforms;android-37`；runner 镜像通常
+          # 已预装 37.0，缺了才装。
+          if [ ! -d "$SDK/platforms/android-37.0" ]; then
+            "$SDKMGR" --channel=3 --install "platforms;android-37.0" \
+              || { echo "::error::装不到 platforms;android-37.0"; "$SDKMGR" --channel=3 --list | grep -E "platforms;android-3[6-9]" | head -20 || true; exit 1; }
           fi
+
+          # AGP 的 compileSdk = 37 只会去 platforms/android-37 找；补一个软链过去。
+          if [ ! -e "$SDK/platforms/android-37" ]; then
+            ln -s android-37.0 "$SDK/platforms/android-37"
+            echo "已补软链 platforms/android-37 -> android-37.0"
+          fi
+
+          ls -la "$SDK/platforms" | head -20
+          echo "--- android-37(source) ---"; cat "$SDK/platforms/android-37/source.properties" || true
           "$SDKMGR" --list_installed
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+
+      # 仓库里的 gradle-wrapper.properties 的 distributionUrl 指向本机
+      # file:///home/coomi/toolchains/gradle/gradle-8.14.4-bin.zip，任何其他机器
+      # （含 CI）都拿不到。这里**只在 CI 工作区内**改成官方 https 地址，
+      # 不改仓库文件；仓库侧要不要修，等负责人定。
+      - name: 修正 Gradle wrapper 的本机 file:// 地址（仅 CI 内）
+        run: |
+          set -x
+          F=android/gradle/wrapper/gradle-wrapper.properties
+          sed -i 's#^distributionUrl=.*#distributionUrl=https\://services.gradle.org/distributions/gradle-8.14.4-bin.zip#' "$F"
+          grep distributionUrl "$F"
 
       # 注意：CI 上没有本机 Gradle 缓存，必须**去掉 --offline**（本机 tools/verify.sh 走离线）。
       - name: 单测 + prod/design debug 构建
