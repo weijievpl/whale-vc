@@ -58,7 +58,7 @@
 
 - 一键复现：`sh tools/verify.sh`（JVM 单测 + prod/design debug 构建，离线、不安装）
 - 当前基线：**130 个 JVM 单测通过；assembleProdDebug / assembleDesignDebug 成功**
-- 回归用例自证：把 `deleteRole` 回退成旧实现后 `DeleteRoleSafetyTest` 有 3 个用例失败（`disk id must not delete the onnx directory it resolves to` / `disk fallback directory is not deleted by a non-matching id` / `deleteRole must not reuse resolveRoleDir`），恢复修复后 12/12 通过
+- 回归用例自证：把 `deleteRole` 回退成旧实现后 `DeleteRoleSafetyTest` 有 3 个用例失败（`disk id must not delete the onnx directory it resolves to` / `disk fallback directory is not deleted by a non-matching id` / `deleteRole must not reuse resolveRoleDir`），恢复修复后 13/13 通过
 - 未运行：真机、设备、Root、真实 provider/更新服务器测试（NOT RUN）
 
 ## 已知残留（需负责人/真机决策）
