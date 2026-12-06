@@ -679,7 +679,17 @@ internal fun RoleManageDialog(
             ) {
                 Text("更换封面图片", fontSize = 14.sp, color = GlassPalette.Ink, fontWeight = FontWeight(600))
             }
-            if (!isCurrent) {
+            // 【P0】外部磁盘模型（disk:<目录名>）的目录在 App 私有目录之外，
+            // 归文件管理器管，这里不给删除入口，避免误删用户的真实模型。
+            val isDiskRole = role.modelId.startsWith("disk:")
+            if (isDiskRole) {
+                Text(
+                    text = "外部磁盘目录模型，请在文件管理器中删除",
+                    fontSize = 12.sp,
+                    color = GlassPalette.Ink3,
+                )
+            }
+            if (!isCurrent && !isDiskRole) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

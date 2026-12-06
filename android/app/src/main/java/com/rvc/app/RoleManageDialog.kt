@@ -10,7 +10,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
@@ -47,13 +49,23 @@ fun RoleManageDialog(
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(12.dp))
-        TextButton(
-            text = "删除角色",
-            onClick = {
-                vm.deleteRole(role.modelId)
-                onDismiss()
-            },
-            modifier = Modifier.fillMaxWidth(),
-        )
+        // 【P0】外部磁盘模型（disk:<目录名>）不属于 App 私有角色包，
+        // 后端已硬拒删除，这里同步收起删除入口，避免用户以为能删。
+        if (role.modelId.startsWith("disk:")) {
+            Text(
+                text = "外部磁盘目录模型，请在文件管理器中删除",
+                modifier = Modifier.fillMaxWidth(),
+                fontSize = 12.sp,
+            )
+        } else {
+            TextButton(
+                text = "删除角色",
+                onClick = {
+                    vm.deleteRole(role.modelId)
+                    onDismiss()
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
