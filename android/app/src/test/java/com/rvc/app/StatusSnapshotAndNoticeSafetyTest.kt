@@ -152,7 +152,7 @@ class StatusSnapshotAndNoticeSafetyTest {
             ?: error("找不到 DEFAULT_MIN_TESTS")
         // 【审计返工 B3】棘轮必须与**最终实测总数严格相等**（由 verify.sh / CI 的
         // tests 属性核对），这里至少不低于热修后的理论下限。
-        assertTrue("棘轮下限过低：$ratchet < 181", ratchet >= 181)
+        assertTrue("棘轮下限过低：$ratchet < 180", ratchet >= 180)
     }
 
     @Test
@@ -294,6 +294,14 @@ class StatusSnapshotAndNoticeSafetyTest {
             migrateBody.contains("StatusSnapshot.writeStoppedIf(") &&
                 migrateBody.contains("expectedGeneration = stopGen"))
         assertTrue("导入失败 URI 必须截断脱敏", vm.contains("safeUri"))
+
+        // 【第 9 轮收口】advanceGeneration 必须与写快照共享 writeLock。
+        val snap = source("StatusSnapshot.kt")
+        val genStart = snap.indexOf("fun advanceGeneration(")
+        assertTrue("找不到 advanceGeneration", genStart >= 0)
+        val genBody = snap.substring(genStart, snap.indexOf("}", genStart) + 1)
+        assertTrue("advanceGeneration 必须与写快照共享 writeLock",
+            genBody.contains("synchronized(writeLock)"))
     }
 
     // ------------------------------------------ 【第 8 轮返工】停机世代防覆写
@@ -446,15 +454,5 @@ class StatusSnapshotAndNoticeSafetyTest {
         } finally {
             dir.deleteRecursively()
         }
-    }
-
-    @Test
-    fun `advanceGeneration is mutual excluded via writeLock`() {
-        val snap = source("StatusSnapshot.kt")
-        val start = snap.indexOf("fun advanceGeneration(")
-        assertTrue("找不到 advanceGeneration", start >= 0)
-        val body = snap.substring(start, snap.indexOf("}", start) + 1)
-        assertTrue("advanceGeneration 必须与写快照共享 writeLock（第 9 轮收口）",
-            body.contains("synchronized(writeLock)"))
     }
 }
