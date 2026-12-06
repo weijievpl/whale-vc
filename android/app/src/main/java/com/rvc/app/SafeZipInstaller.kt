@@ -230,6 +230,80 @@ internal object SafeZipInstaller {
         }.mapNotNull { it.name }
     }
 
+    /** 残留共享件备份的统计结果（只读）。 */
+    data class RetainedSharedSummary(val names: List<String>, val totalBytes: Long) {
+        val count: Int get() = names.size
+    }
+
+    /**
+     * 【A3】统计「无 journal 但备份非空」的保留事务占用了多少字节。
+     *
+     * 只读；**不跟随符号链接**（软链一律跳过，避免把外部目录算进来）。
+     */
+    fun retainedSharedSummary(targetRoot: File): RetainedSharedSummary {
+        val names = retainedSharedTransactions(targetRoot)
+        if (names.isEmpty()) return RetainedSharedSummary(emptyList(), 0L)
+        val root = targetRoot.canonicalFile
+        var total = 0L
+        for (name in names) {
+            total += directoryBytesSkippingSymlinks(File(root, name))
+        }
+        return RetainedSharedSummary(names, total)
+    }
+
+    private fun directoryBytesSkippingSymlinks(dir: File): Long {
+        if (java.nio.file.Files.isSymbolicLink(dir.toPath())) return 0L
+        val children = dir.listFiles() ?: return 0L
+        var total = 0L
+        for (child in children) {
+            if (java.nio.file.Files.isSymbolicLink(child.toPath())) continue
+            total += if (child.isDirectory) directoryBytesSkippingSymlinks(child) else child.length()
+        }
+        return total
+    }
+
+    /**
+     * 【A3】清理「无 journal 的孤立共享件备份」，返回成功清理的目录数。
+     *
+     * 严格只删同时满足下列全部条件的目录，任一不满足就跳过：
+     *  1. 位于 `targetRoot.canonicalFile` 的**直接子级**；
+     *  2. 本身不是符号链接；
+     *  3. 名字在 [retainedSharedTransactions] 的结果集里（`.backup-shared-` 开头、无 `journal.json`、备份非空）；
+     *  4. 目录内此刻确实**没有** `journal.json`（删除前再确认一次）。
+     *
+     * 删除过程同样不跟随符号链接：目录内若出现软链，只删链接本身，绝不进入其目标，
+     * 因此不可能顺着软链删到外部目录。含 `journal.json` 的未提交事务、`models/`、
+     * `periphery/`、`roles/`、`shared_manifest.json` 一律不碰（它们根本不在候选集里）。
+     */
+    fun purgeRetainedSharedTransactions(targetRoot: File): Int {
+        val root = targetRoot.canonicalFile
+        val names = retainedSharedTransactions(targetRoot)
+        if (names.isEmpty()) return 0
+        var removed = 0
+        for (name in names) {
+            val dir = File(root, name)
+            if (dir.parentFile?.canonicalFile != root) continue
+            if (!dir.name.startsWith(".backup-shared-")) continue
+            if (java.nio.file.Files.isSymbolicLink(dir.toPath())) continue
+            if (File(dir, "journal.json").isFile) continue
+            if (!dir.isDirectory) continue
+            if (runCatching { deleteTreeWithoutFollowingSymlinks(dir) }.getOrDefault(false)) removed++
+        }
+        return removed
+    }
+
+    /** 递归删除，但**绝不跟随符号链接**（软链只删链接本身）。 */
+    private fun deleteTreeWithoutFollowingSymlinks(target: File): Boolean {
+        if (java.nio.file.Files.isSymbolicLink(target.toPath())) return target.delete()
+        val children = target.listFiles() ?: return target.delete()
+        var allDeleted = true
+        for (child in children) {
+            val ok = if (child.isDirectory) deleteTreeWithoutFollowingSymlinks(child) else child.delete()
+            if (!ok) allDeleted = false
+        }
+        return target.delete() && allDeleted
+    }
+
     fun recoverSharedTransactions(targetRoot: File) {
         val root = targetRoot.canonicalFile
         val txns = root.listFiles { file -> file.isDirectory && file.name.startsWith(".backup-shared-") } ?: return

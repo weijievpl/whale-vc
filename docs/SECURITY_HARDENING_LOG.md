@@ -62,14 +62,14 @@
 - 防造假护栏：`python3 tools/ci-assert-tests.py` —— 严格 XML 解析 + 逐 `<testcase>` 交叉核对，
   断言「用例数 == 源码 `@Test` 注解数」「`failures == errors == skipped == 0`」「用例数 >= 棘轮下限」，
   防止删测试 / `@Ignore` 静默跳过 / 伪造或截断测试报告凑绿
-- 当前基线：**149 个 JVM 单测通过（117 + #52 的 13 + #53 的 9 + #54 的 10）；assembleProdDebug / assembleDesignDebug 成功**
+- 当前基线：**160 个 JVM 单测通过（149 + 路线 A3 的 11）；assembleProdDebug / assembleDesignDebug 成功**
 - 回归用例自证：把 `deleteRole` 回退成旧实现后 `DeleteRoleSafetyTest` 有 3 个用例失败（`disk id must not delete the onnx directory it resolves to` / `disk fallback directory is not deleted by a non-matching id` / `deleteRole must not reuse resolveRoleDir`），恢复修复后 13/13 通过
 - **能力边界**：以上只覆盖 JVM 单测 + debug 构建，**不覆盖**真机 QNN/HTP、ContentProvider 一次性流、弱网断点续传、release 签名
 - 未运行：真机、设备、Root、真实 provider/更新服务器测试（NOT RUN）
 
 ## 已知残留（需负责人/真机决策）
 
-- 无 journal 的非空共享事务会被保留，但当前无日志/清理入口（可能占数百 MB）。
+- ~~无 journal 的非空共享事务会被保留，但当前无日志/清理入口（可能占数百 MB）~~：已由路线 A3（PR #56）补齐——设置页在**确有残留时**才显示「异常残留备份」行（含数量/占用与二次确认），只删无 journal 的孤立备份；含 `journal.json` 的未提交事务与 `models/`/`periphery/`/`roles/`/`shared_manifest.json` 一律保留，且**不跟随符号链接**。
 - 更新清单/Catalog 无离线签名，信任根仍是 GitHub 账户（见 `SECURITY_REVIEW_0.5.1.md`）。
 - Debug 签名不适合公开发布；正式签名/迁移策略待负责人决定。
 - 单机型（SM8750/V79）验证，其他 SoC 未验证。
@@ -79,4 +79,4 @@
 - ~~`PresetFiles.read` 移除原 `Log.w` 后静默~~：已由 #39 用回调 + `Log.w` 恢复。
 - `suExec` 默认 4 KiB 截断对普通调用无影响；dumpsys 录音事件已单独放宽到 1 MiB，但**未在真机验证**（不允许设备操作）。
 - `deleteRole` 新增的 `recoveryLock` 与两处弹窗文案的界面效果**未在真机目视验证**（本轮不允许装机）；仅保证编译通过 + 源码级护栏。
-- `renameRole` 仍走 `resolveRoleDir`，因此对 `disk:` 角色仍会改写外部目录里的 `manifest.json`（本次任务范围只要求阻断删除，未改动重命名）。
+- ~~`renameRole` 仍走 `resolveRoleDir`，因此对 `disk:` 角色仍会改写外部目录里的 `manifest.json`~~：已由路线 A3（PR #56）收口——`renameRole` 与 `deleteRole` 共用 `resolveOwnedRoleDirLocked()`（5 层防线），持 `recoveryLock`，写回改**同目录临时文件 + 原子替换**（`fd.sync()` → `ATOMIC_MOVE`），`disk:` 一律拒绝。
