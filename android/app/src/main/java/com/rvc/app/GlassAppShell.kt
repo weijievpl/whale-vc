@@ -329,6 +329,7 @@ fun GlassAppShell(
                 onSelect = { next -> current = next },
                 modifier = Modifier.fillMaxSize(),
             )
+        } // 底栏 Box 在此闭合（Notice 必须是外层全屏 Box 的直接子元素）
 
         // ===== 【0.5.1 热修 / 审计返工 B2】全局 vm.notice 提示条 =====
         // 声明在 BottomScrim 与 GlassBottomTabs **之后**：z-order 最高，不会被底栏
@@ -385,7 +386,6 @@ fun GlassAppShell(
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
             }
-        }
         }
     }
     }

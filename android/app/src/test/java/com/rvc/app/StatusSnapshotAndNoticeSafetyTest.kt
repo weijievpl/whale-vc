@@ -244,6 +244,33 @@ class StatusSnapshotAndNoticeSafetyTest {
         assertTrue("找不到 Notice 自己的 AnimatedVisibility（块内）", noticeAnimIdx > noticeBlockIdx)
         assertTrue("Notice 的 AnimatedVisibility 内必须带 navigationBarsPadding（三键导航栏零重叠）",
             navPaddingIdx > noticeAnimIdx)
+
+        // 【紧急补修】底栏 Box（.height(BarHeight) 容器）必须在 Notice 之前闭合：
+        // 否则 Notice 会被套进 66dp 高的容器，真机高度被压成 0dp 完全不可见。
+        // 用括号层级判定：从底栏 Box 开括号到 Notice 开括号之间，净深度必须回到
+        // 底栏 Box 开启前的水平（即底栏 Box 已闭合）。
+        val tabBarOpen = shell.indexOf("GlassBottomTabs(")
+        val tabBarBoxOpen = shell.lastIndexOf("        ) {", tabBarOpen)
+        val netDepth = shell.substring(tabBarBoxOpen, noticeAnimIdx)
+            .fold(0) { acc, c ->
+                when (c) {
+                    '{' -> acc + 1
+                    '}' -> acc - 1
+                    else -> acc
+                }
+            }
+        assertTrue(
+            "底栏 Box 必须在 Notice 之前闭合（当前净深度 $netDepth，Notice 被套进了 66dp 容器）",
+            netDepth <= 0,
+        )
+        // Notice 的 modifier 链必须是 align(BottomCenter) → navigationBarsPadding：
+        // AnimatedVisibility 紧贴外层 Box 声明，中间没有再套一层容器。
+        val modifierChain = shell.substring(noticeAnimIdx, navPaddingIdx + 60)
+        assertTrue(
+            "Notice 的 modifier 链必须是 align → navigationBarsPadding → padding（无中间容器）",
+            modifierChain.contains(".align(Alignment.BottomCenter)") &&
+                modifierChain.contains(".navigationBarsPadding()"),
+        )
         assertTrue("Notice bottom 间距必须是 BarHeight + 22dp（净间隙 12dp）",
             shell.contains("bottom = GlassBottomNavGeometry.BarHeight + 22.dp"))
         assertTrue("退场必须保留文本变量",
