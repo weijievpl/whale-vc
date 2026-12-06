@@ -45,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -305,6 +306,54 @@ fun GlassAppShell(
         Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(safeTop + 28.dp).background(
             androidx.compose.ui.graphics.Brush.verticalGradient(listOf(GlassPalette.Bg.copy(alpha = .85f), androidx.compose.ui.graphics.Color.Transparent))))
 
+        // ===== 【0.5.1 热修】全局 vm.notice 提示条 =====
+        // 从旧 Miuix 页面迁到 Glass 五页壳时漏掉了这个渲染器：ZIP 导入成败、删除角色、
+        // 残留备份清理、快捷磁贴缺权限、热切换失败……所有用户反馈全部不可见（真机验收抓到的 BUG）。
+        // 位置放在底栏正上方，不遮挡顶部状态胶囊与底部 Tab；4 秒自动消退，点击可立即关闭。
+        val notice by vm.notice.collectAsStateWithLifecycle()
+        val noticeText = notice?.takeIf { it.isNotBlank() }
+        LaunchedEffect(noticeText) {
+            if (noticeText != null) {
+                delay(NOTICE_AUTO_DISMISS_MS)
+                vm.consumeNotice()
+            }
+        }
+        AnimatedVisibility(
+            visible = noticeText != null,
+            enter = fadeIn() + if (reduceMotion) {
+                androidx.compose.animation.EnterTransition.None
+            } else {
+                slideInVertically { it / 3 }
+            },
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(
+                    start = GlassBottomNavGeometry.HorizontalInset + 6.dp,
+                    end = GlassBottomNavGeometry.HorizontalInset + 6.dp,
+                    bottom = GlassBottomNavGeometry.BarHeight + 48.dp,
+                ),
+        ) {
+            val pillShape = RoundedCornerShape(GlassPalette.cardRadius().dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(pillShape)
+                    .background(GlassPalette.Surface)
+                    .border(1.dp, GlassPalette.LineStrong, pillShape)
+                    .clickable { vm.consumeNotice() }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                Text(
+                    text = noticeText.orEmpty(),
+                    fontSize = 13.sp,
+                    color = GlassPalette.Ink,
+                    maxLines = 3,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+            }
+        }
+
         // 渐隐层让页面内容视觉上滚到底栏之后，而不是被一条硬边截断。
         BottomScrim(
             height = GlassBottomNavGeometry.BarHeight + 36.dp,
@@ -462,3 +511,6 @@ private fun GlassBottomTabs(
         }
     }
 }
+
+/** 【0.5.1 热修】全局提示条自动消退时长（毫秒）。 */
+private const val NOTICE_AUTO_DISMISS_MS = 4000L
