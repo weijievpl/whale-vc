@@ -24,6 +24,9 @@ object SharedDownloader {
     private const val READ_TIMEOUT_MS = 30000
     private const val MAX_DOWNLOAD_BYTES = 2L * 1024 * 1024 * 1024
 
+    /** `.part-source` 续传元数据的读取上限（有界读取，防无界读入）。 */
+    private const val MAX_RESUME_META_BYTES = 4096
+
     // 已废弃:多 SoC 后按 catalog 匹配,不再内置任何直链。
     private val SHARED_URLS = emptyList<Triple<String, String, Boolean>>()
 
@@ -108,6 +111,104 @@ object SharedDownloader {
     /** 全新下载收到 206 时，Content-Range 必须从 0 开始。 */
     internal fun acceptsFresh206(contentRange: String?): Boolean =
         contentRange.orEmpty().startsWith("bytes 0-")
+
+    /**
+     * 【A1】续传绑定键：把「能否复用本地 .part」绑定到**规范源 URL + 期望大小 + 归一化 SHA-256**，
+     * 而不是重定向后的瞬态 URL。
+     *
+     * 背景：HuggingFace / ModelScope 的 LFS 大文件在 302 时签发带 `Expires` / `Signature`
+     * 查询参数的临时 CDN URL，每次请求都不一样。旧实现拿 `effectiveUrl` 与 `.part-source`
+     * 比对，于是「断网重试」几乎必然判定源变了 → 丢弃已下载的 `.part` 从 0 字节重下。
+     *
+     * 安全性不降级：绑定键比单纯比对 URL 更严——同一 URL 换了新版本文件时，
+     * `expectedSize` / `expectedSha256` 也会变，旧 `.part` 立刻被判为不可复用；
+     * 且落盘前后仍各有一次整份 SHA-256 强校验兜底。
+     */
+    internal fun resumeBindingKey(
+        canonicalSourceUrl: String,
+        expectedSize: Long,
+        expectedSha256: String,
+    ): String {
+        require(expectedSize in 1..MAX_DOWNLOAD_BYTES) { "catalog 文件大小无效" }
+        require(expectedSha256.matches(Regex("[0-9a-fA-F]{64}"))) { "catalog SHA-256 无效" }
+        val url = validateHttpsSource("source", canonicalSourceUrl)?.url
+            ?: throw IllegalArgumentException("仅允许 HTTPS 镜像 URL")
+        return "v1\n" + url + "\n" + expectedSize + "\n" + expectedSha256.lowercase()
+    }
+
+    /**
+     * 【A1】本地 `.part` 能否与本次下载拼接。
+     *
+     * 仅当 `partBytes in 1..expectedSize` 且 `.part-source` 与期望绑定键**完全一致**时返回 true。
+     * 旧版「单行 URL」格式、空白/损坏 meta、超限 meta 都不会等于 `v1\n...`，因此自动判为不匹配，
+     * 由调用方安全清掉重下（向后兼容，不需要迁移逻辑）。
+     */
+    internal fun canReusePartial(
+        metaText: String?,
+        expectedKey: String,
+        partBytes: Long,
+        expectedSize: Long,
+    ): Boolean {
+        if (expectedKey.isEmpty()) return false
+        if (expectedSize !in 1..MAX_DOWNLOAD_BYTES) return false
+        if (partBytes <= 0L || partBytes > expectedSize) return false
+        return metaText == expectedKey
+    }
+
+    /** 【A1】有界读取 `.part-source`：超限/读异常一律返回 null（视为不匹配，安全清掉重下）。 */
+    internal fun readResumeMetaBounded(file: File): String? = runCatching {
+        if (!file.isFile) return null
+        val bytes = file.inputStream().use {
+            BoundedStreams.readBounded(it, MAX_RESUME_META_BYTES, "续传元数据超长")
+        }
+        String(bytes, Charsets.UTF_8)
+    }.getOrNull()
+
+    /**
+     * 【A1】「已下满待校验」短路：`.part` 已有 `expectedSize` 字节时，先本地校验，
+     * 命中就直接走既有的 `.complete` → 二次校验 → 原子落盘流程（**零网络流量**），
+     * 避免发出 `Range: bytes=<expectedSize>-` 这种按 RFC 9110 不可满足、必被 416 拒绝的请求。
+     *
+     * @return true = 已产出 dest；false = 哈希不匹配或落盘失败（脏 `.part` / `.part-source` 已清理）。
+     */
+    internal fun finishFromCompletePart(
+        part: File,
+        meta: File,
+        dest: File,
+        expectedSha256: String,
+    ): Boolean {
+        if (!part.isFile) return false
+        if (!sha256(part).equals(expectedSha256, ignoreCase = true)) {
+            part.delete()
+            meta.delete()
+            return false
+        }
+        return finalizePart(part, meta, dest, expectedSha256)
+    }
+
+    /** 把已通过校验的 `.part` 原子落盘为 dest，并清理 `.part` / `.part-source`。 */
+    private fun finalizePart(part: File, meta: File, dest: File, expectedSha256: String): Boolean {
+        dest.parentFile?.mkdirs()
+        val complete = File(dest.parentFile, dest.name + ".complete")
+        if (complete.exists()) complete.delete()
+        if (!part.renameTo(complete)) {
+            part.copyTo(complete, overwrite = true)
+        }
+        if (!sha256(complete).equals(expectedSha256, ignoreCase = true)) {
+            complete.delete()
+            part.delete()
+            meta.delete()
+            return false
+        }
+        if (dest.exists() && !dest.delete()) { complete.delete(); return false }
+        if (!complete.renameTo(dest)) {
+            complete.copyTo(dest, overwrite = true)
+            complete.delete()
+        }
+        part.delete()
+        meta.delete()
+        return true
+    }
 
     internal fun checkedNextDownloadSize(current: Long, chunkBytes: Int, expectedSize: Long): Long {
         require(current >= 0L && chunkBytes > 0 && expectedSize in 1..MAX_DOWNLOAD_BYTES)
@@ -218,27 +319,33 @@ object SharedDownloader {
         val part = File(dest.parentFile, dest.name + ".part")
         val meta = File(dest.parentFile, dest.name + ".part-source")
         val safe = validateHttpsSource(source.name, source.url) ?: return false
+        // 【A1】续传一致性绑定到「规范源 URL + 期望大小 + 归一化 SHA-256」，不再比对
+        // 重定向后的瞬态 CDN URL（HuggingFace / ModelScope 的 LFS 大文件每次 302 都会
+        // 签发不同的 Expires/Signature 临时地址，旧逻辑因此几乎必然丢弃 .part 重下）。
+        val bindingKey = resumeBindingKey(safe.url, expectedSize, expectedSha256)
         var downloaded = part.length()
         if (downloaded > expectedSize || downloaded > MAX_DOWNLOAD_BYTES) {
             part.delete()
             meta.delete()
             downloaded = 0L
         }
+        if (downloaded > 0 && !canReusePartial(readResumeMetaBounded(meta), bindingKey, downloaded, expectedSize)) {
+            // 换源 / 换版本 / 旧版单行 URL 格式 / meta 损坏或超限：在发任何 HTTP 请求之前
+            // 就清掉旧 .part，既不白发一次带错误 Range 的无效请求，也不再被瞬态签名拖去重下。
+            part.delete()
+            meta.delete()
+            downloaded = 0L
+        }
+        if (downloaded == expectedSize) {
+            // 上次已写满但没来得及校验/落盘：先本地校验，命中就零流量完成；
+            // 否则从 0 重下（发 bytes=<expectedSize>- 的 Range 必然被 416 拒绝）。
+            if (finishFromCompletePart(part, meta, dest, expectedSha256)) return true
+            downloaded = 0L
+        }
         var conn: HttpURLConnection? = null
         try {
             var opened = openFollowingHttpsRedirects(safe.url, "GET", downloaded.takeIf { it > 0 })
             conn = opened.first
-            var effectiveUrl = opened.second
-            val oldSource = runCatching { meta.readText() }.getOrNull()
-            if (downloaded > 0 && oldSource != effectiveUrl) {
-                part.delete()
-                meta.delete()
-                downloaded = 0
-                conn.disconnect()
-                opened = openFollowingHttpsRedirects(safe.url, "GET")
-                conn = opened.first
-                effectiveUrl = opened.second
-            }
             var code = conn.responseCode
             val append = acceptsResume(code, conn.getHeaderField("Content-Range"), downloaded)
             if (downloaded > 0 && !append) {
@@ -248,7 +355,6 @@ object SharedDownloader {
                 conn.disconnect()
                 opened = openFollowingHttpsRedirects(safe.url, "GET")
                 conn = opened.first
-                effectiveUrl = opened.second
                 code = conn.responseCode
             }
             if (code != 200 && code != 206) {
@@ -256,7 +362,7 @@ object SharedDownloader {
                 return false
             }
             if (downloaded == 0L && code == 206 && !acceptsFresh206(conn.getHeaderField("Content-Range"))) return false
-            meta.writeText(effectiveUrl)
+            meta.writeText(bindingKey)
             val total = conn.contentLengthLong.takeIf { it > 0 }?.plus(if (downloaded > 0) downloaded else 0L)
             val fos = FileOutputStream(part, downloaded > 0 && code == 206)
             conn.inputStream.use { ins ->
@@ -273,26 +379,7 @@ object SharedDownloader {
                 meta.delete()
                 return false
             }
-            dest.parentFile?.mkdirs()
-            val complete = File(dest.parentFile, dest.name + ".complete")
-            if (complete.exists()) complete.delete()
-            if (!part.renameTo(complete)) {
-                part.copyTo(complete, overwrite = true)
-            }
-            if (!sha256(complete).equals(expectedSha256, ignoreCase = true)) {
-                complete.delete()
-                part.delete()
-                meta.delete()
-                return false
-            }
-            if (dest.exists() && !dest.delete()) { complete.delete(); return false }
-            if (!complete.renameTo(dest)) {
-                complete.copyTo(dest, overwrite = true)
-                complete.delete()
-            }
-            part.delete()
-            meta.delete()
-            return true
+            return finalizePart(part, meta, dest, expectedSha256)
         } catch (e: Exception) {
             if (e is DownloadSizeLimitException) {
                 part.delete()
