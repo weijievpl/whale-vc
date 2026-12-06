@@ -124,6 +124,10 @@ cd android
 ./gradlew :app:assembleDesignDebug         # UI 测试版 com.whalevc.design
 ```
 
+> **构建配置是可移植的**：仓库里没有任何本机路径硬编码，标准 PC / Linux（x86_64）clone 后直接 `./gradlew` 即可。
+> ARM64 等需要 aapt2 覆盖的环境，用 `JAVA_HOME` / `ANDROID_HOME` / `AAPT2_OVERRIDE` 环境变量，或写进个人 `~/.gradle/gradle.properties`（`org.gradle.java.home`、`android.aapt2FromMavenOverride`），不要改仓库里的跟踪文件；`tools/verify.sh` 会自动探测并只在非 x86_64 时追加该参数。
+> Gradle 发行版固定为官方 8.14.4 并带 `distributionSha256Sum` 校验；离线环境只要 `~/.gradle/wrapper/dists/` 里已有该版本缓存即可 `--offline` 构建。
+
 > 代码命名空间仍为 `com.rvc.app`（Kotlin 包 / JNI 符号不变），只有 `applicationId` 是 `com.whalevc.*`。
 > 删除或变更 assets 里的大文件后必须 `clean` 重建，否则 APK 会虚胖。
 > QNN 头文件因 QTI 许可不随仓库分发；只编 APK（不改 native 层）不需要。
