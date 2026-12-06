@@ -460,7 +460,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     val app = getApplication<Application>()
                     val id = RoleManager.importUri(app, uri, core.filesDir)
                     if (id == "shared") "共享件导入完成 ✔" else "模型导入完成：$id"
-                }.getOrElse { "导入失败：${it.message ?: it.javaClass.simpleName}" }
+                }.getOrElse {
+                    // 【0.5.1 热修】导入失败不能只有 UI 提示（Glass 壳此前连提示都丢了），
+                    // 必须同时留一条可查诊断，真机排障才有据可依。
+                    val detail = "${it.javaClass.simpleName}: ${it.message ?: ""}"
+                    android.util.Log.w("RvcViewModel", "importExternalZip failed uri=$uri -> $detail")
+                    RvcDiagnostics.record("外部 ZIP 导入失败 uri=$uri -> $detail")
+                    "导入失败：${it.message ?: it.javaClass.simpleName}"
+                }
             }
             refreshRoles()
             refreshSharedStatus()
@@ -910,6 +917,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     "变声已停止，麦克风已释放"
                 }
+                // 【0.5.1 热修】停机即写终态快照：rvc_status.json 只在运行中轮询刷新，
+                // 不补这一步磁盘上会永远留着 engineRunning=true 的旧真值。
+                withContext(Dispatchers.IO) { StatusSnapshot.writeStopped(core.filesDir, _notice.value) }
                 return@launch
             }
             val roleDir = RoleManager.currentRoleDir(core.filesDir, core.prefs)

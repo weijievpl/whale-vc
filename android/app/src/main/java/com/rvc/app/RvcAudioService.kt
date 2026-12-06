@@ -174,6 +174,10 @@ class RvcAudioService : Service() {
                 runCatching { AppAudioPreview.stop() }
                 runCatching { VirtualMicEngine.release(appCtx) }
                 runCatching { stop(appCtx) }
+                // 【0.5.1 热修】停机后必须把磁盘快照刷成终态：否则 rvc_status.json
+                // 会一直留着停机前最后一次轮询写的 engineRunning=true / halActive=true，
+                // 外部诊断与自动化验收会误判引擎还在跑（真机验收实测到过）。
+                runCatching { StatusSnapshot.writeStopped(appCtx.filesDir, "已通过通知栏停止变声") }
                 WhaleVcTileService.requestSync(appCtx)
             }, "whalevc-notif-stop").apply { isDaemon = true }.start()
         }

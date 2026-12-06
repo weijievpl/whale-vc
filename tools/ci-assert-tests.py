@@ -34,8 +34,8 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
-# 棘轮下限：2026-12-06 合入 #52/#53/#54 后 main 的实测基线是 149。只许上调。
-DEFAULT_MIN_TESTS = 149
+# 棘轮下限：2026-12-06 合入 #52/#53/#54（149）→ #56（160）→ 0.5.1 热修（171）后的实测基线。只许上调。
+DEFAULT_MIN_TESTS = 171
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
