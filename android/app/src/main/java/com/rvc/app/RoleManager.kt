@@ -364,22 +364,35 @@ object RoleManager {
      *  5. 目录内 manifest.json 必须可解析，且其 model_id 与目录名严格一致。
      * 只有全部满足才真正递归删除。整个过程持 [recoveryLock]，避免与导入/恢复并发。
      */
-    fun deleteRole(filesDir: File, prefs: SharedPreferences, modelId: String): Boolean = synchronized(recoveryLock) {
-        if (modelId.startsWith("disk:")) return@synchronized false
-        val safeId = runCatching { ArchivePathSafety.validateModelId(modelId) }.getOrNull()
-            ?: return@synchronized false
-        val root = runCatching { rolesDir(filesDir).canonicalFile }.getOrNull()
-            ?: return@synchronized false
-        val dir = runCatching { ArchivePathSafety.resolveContained(root, safeId) }.getOrNull()
-            ?: return@synchronized false
-        if (!dir.isDirectory || dir.name.startsWith(".")) return@synchronized false
-        if (runCatching { dir.canonicalFile.parentFile }.getOrNull() != root) return@synchronized false
-        val manifest = runCatching { readBoundedManifest(File(dir, "manifest.json")) }.getOrNull()
-            ?: return@synchronized false
+    /**
+     * 【A3】「这个 modelId 对应的、由 App 拥有的角色目录」——**仅限持有 [recoveryLock] 时调用**。
+     *
+     * 把 `deleteRole()` / `renameRole()` 共用的 5 层防线收敛到一处，避免两处各写一份而漂移：
+     *  1. `disk:` 前缀直接拒绝（外部磁盘目录归文件管理器管，App 既不删也不改名）；
+     *  2. modelId 必须是合法单级目录名（禁 `.` / `..` / `.前缀` / 路径分隔符）；
+     *  3. 规范化后必须仍位于 rolesDir 之内；
+     *  4. 目标必须存在、是目录、不以 `.` 开头，且 canonical 父目录严格等于 rolesDir；
+     *  5. 目录内 manifest.json 必须可按有界方式解析，且其 `model_id` 与目录名严格一致。
+     *
+     * @return 目录与其已解析的 manifest；任一层不满足返回 null。
+     */
+    private fun resolveOwnedRoleDirLocked(filesDir: File, modelId: String): Pair<File, JSONObject>? {
+        if (modelId.startsWith("disk:")) return null
+        val safeId = runCatching { ArchivePathSafety.validateModelId(modelId) }.getOrNull() ?: return null
+        val root = runCatching { rolesDir(filesDir).canonicalFile }.getOrNull() ?: return null
+        val dir = runCatching { ArchivePathSafety.resolveContained(root, safeId) }.getOrNull() ?: return null
+        if (!dir.isDirectory || dir.name.startsWith(".")) return null
+        if (runCatching { dir.canonicalFile.parentFile }.getOrNull() != root) return null
+        val manifest = runCatching { readBoundedManifest(File(dir, "manifest.json")) }.getOrNull() ?: return null
         val manifestId = runCatching {
             ArchivePathSafety.validateModelId(manifest.getString("model_id"))
-        }.getOrNull() ?: return@synchronized false
-        if (manifestId != safeId) return@synchronized false
+        }.getOrNull() ?: return null
+        if (manifestId != safeId) return null
+        return dir to manifest
+    }
+
+    fun deleteRole(filesDir: File, prefs: SharedPreferences, modelId: String): Boolean = synchronized(recoveryLock) {
+        val dir = resolveOwnedRoleDirLocked(filesDir, modelId)?.first ?: return@synchronized false
         val ok = runCatching { dir.deleteRecursively() }.getOrDefault(false)
         if (ok && currentRoleId(prefs) == modelId) {
             setCurrentRole(prefs, null)
@@ -387,22 +400,71 @@ object RoleManager {
         ok
     }
 
-    /** 重命名角色(只改 manifest.json 的 name,不动 model_id/目录名)。 */
-    fun renameRole(filesDir: File, modelId: String, newName: String): Boolean {
-        if (newName.isBlank() || newName.toByteArray(Charsets.UTF_8).size > 256 || newName.any { it.code < 0x20 || it.code == 0x7f }) return false
-        val dir = resolveRoleDir(filesDir, modelId) ?: return false
-        if (dir.name.startsWith(".")) return false
-        val mf = File(dir, "manifest.json")
-        if (!mf.isFile) return false
-        return try {
-            val j = readBoundedManifest(mf)
+    /**
+     * 重命名角色（只改 manifest.json 的 `name`，不动 `model_id` / 目录名）。
+     *
+     * 【A3】与 [deleteRole] 共用 [resolveOwnedRoleDirLocked]：
+     * - **彻底脱离 `resolveRoleDir()`** —— 那个函数对 `disk:` 会解析到 `/sdcard/models/<名字>`，
+     *   旧实现会顺着它改写用户外部目录里的 `manifest.json`；现在 `disk:` 一律拒绝；
+     * - 全程持 [recoveryLock]，避免与导入/恢复并发；
+     * - 写回走**同目录临时文件 + 原子替换**（`fd.sync()` → `ATOMIC_MOVE`），
+     *   中途异常只会留下一个待清理的 `.tmp`，**绝不会写坏原 `manifest.json`**。
+     */
+    fun renameRole(filesDir: File, modelId: String, newName: String): Boolean = synchronized(recoveryLock) {
+        if (newName.isBlank() || newName.toByteArray(Charsets.UTF_8).size > 256 ||
+            newName.any { it.code < 0x20 || it.code == 0x7f }
+        ) {
+            return@synchronized false
+        }
+        val dir = resolveOwnedRoleDirLocked(filesDir, modelId)?.first ?: return@synchronized false
+        return@synchronized try {
+            val j = readBoundedManifest(File(dir, "manifest.json"))
             j.put("name", newName.trim())
-            mf.writeText(j.toString())
+            writeManifestAtomically(File(dir, "manifest.json"), j.toString())
             true
         } catch (e: Exception) {
             Log.w(TAG, "rename role failed: $modelId", e)
             false
         }
+    }
+
+    /** 同目录临时文件 + 原子替换写 manifest；异常路径清理 `.tmp`，绝不先删原文件。 */
+    private fun writeManifestAtomically(target: File, text: String) {
+        val dir = target.parentFile ?: error("manifest 没有父目录")
+        val temp = File(dir, ".manifest-${java.util.UUID.randomUUID()}.tmp")
+        try {
+            java.io.FileOutputStream(temp).use { out ->
+                out.write(text.toByteArray(Charsets.UTF_8))
+                out.fd.sync()
+            }
+            try {
+                java.nio.file.Files.move(
+                    temp.toPath(), target.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                )
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                // 同目录 rename 是次优回退；同样不先删原文件。
+                require(temp.renameTo(target)) { "无法提交 manifest.json" }
+            }
+        } finally {
+            if (temp.exists()) temp.delete()
+        }
+    }
+
+    /**
+     * 【A3】只读统计「无 journal 的孤立共享件备份」占用（持 [recoveryLock]，与导入互斥）。
+     */
+    internal fun retainedSharedSummary(filesDir: File): SafeZipInstaller.RetainedSharedSummary = synchronized(recoveryLock) {
+        SafeZipInstaller.retainedSharedSummary(filesDir)
+    }
+
+    /**
+     * 【A3】清理「无 journal 的孤立共享件备份」，返回清理个数（持 [recoveryLock]，与导入互斥）。
+     * 具体安全边界见 [SafeZipInstaller.purgeRetainedSharedTransactions]。
+     */
+    internal fun purgeRetainedSharedTransactions(filesDir: File): Int = synchronized(recoveryLock) {
+        SafeZipInstaller.purgeRetainedSharedTransactions(filesDir)
     }
 
     /**

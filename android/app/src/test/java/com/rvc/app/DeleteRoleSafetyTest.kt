@@ -259,11 +259,26 @@ class DeleteRoleSafetyTest {
         assertTrue("RoleManager 里应有 deleteRole", start >= 0)
         val end = src.indexOf("fun renameRole(", start)
         assertTrue("deleteRole 之后应有 renameRole 作为边界", end > start)
+        // 【A3】5 层防线已收敛到共用的 resolveOwnedRoleDirLocked()，注释里会提到
+        // resolveRoleDir() 这个名字，断言前先把注释块剥掉，避免误判。
         val body = src.substring(start, end)
+            .replace(Regex("/\\*\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL), "")
         assertFalse("deleteRole 不得再复用只读解析器 resolveRoleDir()", body.contains("resolveRoleDir("))
-        assertTrue("deleteRole 必须显式拒绝 disk: 前缀", body.contains("startsWith(\"disk:\")"))
-        assertTrue("deleteRole 必须在 rolesDir 内做包含性校验", body.contains("resolveContained("))
+        assertTrue("deleteRole 必须走共用的拥有权解析 helper", body.contains("resolveOwnedRoleDirLocked("))
         assertTrue("deleteRole 必须持有 recoveryLock", body.contains("synchronized(recoveryLock)"))
+
+        // 防线本身（禁 disk: / 包含性校验 / 父目录严格相等 / manifest 自证）必须仍在 helper 里。
+        val helperStart = src.indexOf("private fun resolveOwnedRoleDirLocked(")
+        assertTrue("必须存在 resolveOwnedRoleDirLocked", helperStart >= 0)
+        val helperEnd = src.indexOf("fun deleteRole(", helperStart)
+        assertTrue("helper 之后应有 deleteRole 作为边界", helperEnd > helperStart)
+        val helper = src.substring(helperStart, helperEnd)
+            .replace(Regex("/\\*\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL), "")
+        assertTrue("helper 必须显式拒绝 disk: 前缀", helper.contains("startsWith(\"disk:\")"))
+        assertTrue("helper 必须在 rolesDir 内做包含性校验", helper.contains("resolveContained("))
+        assertTrue("helper 必须校验 canonical 父目录", helper.contains("parentFile"))
+        assertTrue("helper 必须校验 manifest.model_id", helper.contains("model_id"))
+        assertTrue("helper 必须持锁调用（renameRole 也用它）", src.contains("synchronized(recoveryLock)"))
     }
 }
 

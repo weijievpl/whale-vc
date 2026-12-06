@@ -66,6 +66,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 
 /**
  * 【v0.4.21a / 磨砂玻璃 UI】设置页 —— 原型第 5 页复刻，真实数据。
@@ -99,6 +101,9 @@ fun GlassSettingsScreen(
     val experimentalAdaptiveGate by vm.experimentalAdaptiveGate.collectAsStateWithLifecycle()
     val blockSecHalf by vm.blockSecSetting.collectAsStateWithLifecycle()
     val experimentalIndex by vm.experimentalIndex.collectAsStateWithLifecycle()
+    // 【A3】无 journal 的孤立共享件备份：为空时整块不渲染，正常用户 0 视觉噪音。
+    val retainedSummary by vm.retainedSharedSummary.collectAsStateWithLifecycle()
+    var confirmPurge by remember { mutableStateOf(false) }
     var taps by remember { mutableIntStateOf(0) }
 
     Column(
@@ -278,6 +283,64 @@ fun GlassSettingsScreen(
                         value = "本次 $audioErrN 块（$audioErrLast）",
                         last = true,
                     )
+                }
+            }
+
+            // ===== 4.1 【A3】异常残留备份（按需显隐：没有残留时完全不渲染） =====
+            if (retainedSummary.names.isNotEmpty()) {
+                val retainedMb = retainedSummary.totalBytes / (1024 * 1024)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .glassMaterialCard()
+                        .padding(horizontal = 16.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { confirmPurge = true }
+                            .padding(vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                "异常残留备份",
+                                fontSize = 14.sp,
+                                color = GlassPalette.Ink,
+                                fontWeight = FontWeight(500),
+                            )
+                            Text(
+                                "发现 ${retainedSummary.count} 份 · 约 $retainedMb MB · 点击清理",
+                                fontSize = 12.sp,
+                                color = GlassPalette.Ink3,
+                            )
+                        }
+                        Text("清理", fontSize = 13.sp, color = GlassPalette.Primary, fontWeight = FontWeight(600))
+                    }
+                }
+
+                if (confirmPurge) {
+                    OverlayDialog(
+                        show = true,
+                        title = "清理残留备份",
+                        summary = "仅删除上次异常中断遗留的孤立共享件备份，不影响当前已安装的音色与运行模型。",
+                        onDismissRequest = { confirmPurge = false },
+                    ) {
+                        TextButton(
+                            text = "确认清理",
+                            onClick = {
+                                confirmPurge = false
+                                vm.purgeRetainedSharedTransactions()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        TextButton(
+                            text = "取消",
+                            onClick = { confirmPurge = false },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
 

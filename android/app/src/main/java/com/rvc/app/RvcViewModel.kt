@@ -314,28 +314,83 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** 删除角色。若删除的是当前角色且桥接运行中 → 停止并提示。 */
+    /**
+     * 删除角色。若删除的是当前角色且桥接运行中 → 停止并提示。
+     *
+     * 【A3】文件递归删除与 `recoveryLock` 都搬到 `Dispatchers.IO`：旧实现在 UI 回调线程
+     * 同步做磁盘操作，后台正在导入大音色包时会阻塞主线程甚至触发 ANR。
+     */
     fun deleteRole(modelId: String) {
-        val ok = RoleManager.deleteRole(core.filesDir, core.prefs, modelId)
-        refreshRoles()
-        if (ok) {
-            if (AppAudioPreview.isRunning()) {
-                AppAudioPreview.stop()
-                _halActive.value = false
-                _notice.value = "角色已删除，试听已停止"
-            } else {
-                _notice.value = "角色已删除"
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { RoleManager.deleteRole(core.filesDir, core.prefs, modelId) }.getOrDefault(false)
             }
-        } else {
-            _notice.value = "删除失败"
+            refreshRoles()
+            if (ok) {
+                if (AppAudioPreview.isRunning()) {
+                    AppAudioPreview.stop()
+                    _halActive.value = false
+                    _notice.value = "角色已删除，试听已停止"
+                } else {
+                    _notice.value = "角色已删除"
+                }
+            } else {
+                _notice.value = "删除失败"
+            }
         }
     }
 
-    /** 重命名角色。成功返回 true(UI 关弹窗)。 */
-    fun renameRole(modelId: String, newName: String): Boolean {
-        val ok = RoleManager.renameRole(core.filesDir, modelId, newName)
-        if (ok) refreshRoles()
-        return ok
+    /**
+     * 重命名角色（异步）。结果切回主线程刷新角色并回调 [onResult]（UI 用它决定是否关窗）。
+     *
+     * 【A3】`renameRole` 现在持 `recoveryLock` 并做原子写回，绝不能在主线程同步跑。
+     */
+    fun renameRole(modelId: String, newName: String, onResult: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { RoleManager.renameRole(core.filesDir, modelId, newName) }.getOrDefault(false)
+            }
+            if (ok) refreshRoles()
+            _notice.value = if (ok) "已重命名为 ${newName.trim()}" else "重命名失败"
+            onResult(ok)
+        }
+    }
+
+    // ---------------- 【A3】无 journal 残留共享件备份：只读统计 + 受控清理 ----------------
+
+    private val _retainedShared = MutableStateFlow(
+        SafeZipInstaller.RetainedSharedSummary(emptyList(), 0L),
+    )
+    /** 当前被保守保留的孤立共享件备份；为空时设置页不显示任何入口。 */
+    internal val retainedSharedSummary: StateFlow<SafeZipInstaller.RetainedSharedSummary> =
+        _retainedShared.asStateFlow()
+
+    /** 在 IO 线程刷新残留备份统计（启动、导入后、清理后调用）。 */
+    fun refreshRetainedSharedSummary() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val summary = runCatching { RoleManager.retainedSharedSummary(core.filesDir) }
+                .getOrDefault(SafeZipInstaller.RetainedSharedSummary(emptyList(), 0L))
+            withContext(Dispatchers.Main) { _retainedShared.value = summary }
+        }
+    }
+
+    /** 清理孤立残留备份（IO 线程），完成后刷新统计并提示释放量。 */
+    fun purgeRetainedSharedTransactions() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val before = runCatching { RoleManager.retainedSharedSummary(core.filesDir) }.getOrNull()
+            val removed = runCatching { RoleManager.purgeRetainedSharedTransactions(core.filesDir) }.getOrDefault(0)
+            val after = runCatching { RoleManager.retainedSharedSummary(core.filesDir) }
+                .getOrDefault(SafeZipInstaller.RetainedSharedSummary(emptyList(), 0L))
+            val freedMb = (((before?.totalBytes ?: 0L) - after.totalBytes).coerceAtLeast(0L)) / (1024 * 1024)
+            withContext(Dispatchers.Main) {
+                _retainedShared.value = after
+                _notice.value = if (removed > 0) {
+                    "已清理 $removed 份残留备份，释放约 $freedMb MB"
+                } else {
+                    "没有可清理的残留备份"
+                }
+            }
+        }
     }
 
     /** 模型页相机入口：SAF 图片落为角色目录 avatar.*，再通知轮播刷新缩略图。 */
@@ -3205,6 +3260,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         restoreInjectComfort()
         refreshRoles()
         refreshCatalogRoles()
+        refreshRetainedSharedSummary()
     }
 
     private fun applyArbiterPresets(presets: Set<Int>) {
