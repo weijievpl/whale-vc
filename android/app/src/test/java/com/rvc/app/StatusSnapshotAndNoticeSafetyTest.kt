@@ -152,7 +152,7 @@ class StatusSnapshotAndNoticeSafetyTest {
             ?: error("找不到 DEFAULT_MIN_TESTS")
         // 【审计返工 B3】棘轮必须与**最终实测总数严格相等**（由 verify.sh / CI 的
         // tests 属性核对），这里至少不低于热修后的理论下限。
-        assertTrue("棘轮下限过低：$ratchet < 180", ratchet >= 180)
+        assertTrue("棘轮下限过低：$ratchet < 182", ratchet >= 182)
     }
 
     @Test
@@ -302,6 +302,21 @@ class StatusSnapshotAndNoticeSafetyTest {
         val genBody = snap.substring(genStart, snap.indexOf("}", genStart) + 1)
         assertTrue("advanceGeneration 必须与写快照共享 writeLock",
             genBody.contains("synchronized(writeLock)"))
+
+        val service = source("RvcAudioService.kt")
+        val stopStart = service.indexOf("fun stopEverythingAsync(")
+        assertTrue("找不到 stopEverythingAsync", stopStart >= 0)
+        val stopEnd = service.indexOf("fun start(", stopStart)
+        val stopBody = service.substring(stopStart, if (stopEnd > stopStart) stopEnd else service.length)
+        assertTrue("stopEverythingAsync 必须用 runTeardownIfCurrent", stopBody.contains("StatusSnapshot.runTeardownIfCurrent(stopGen)"))
+        assertTrue("破坏性 stop/release 必须在 runTeardownIfCurrent 块里", stopBody.contains("VirtualMicEngine.release(appCtx)") && stopBody.contains("stop(appCtx)"))
+
+        val vmStart = vm.indexOf("fun setHalActive(")
+        val onnxBranch = vm.indexOf("if (AppAudioPreview.useOnnxRole)", vmStart)
+        val serviceStart = vm.indexOf("RvcAudioService.start(getApplication())", onnxBranch)
+        val firstAdvance = vm.indexOf("StatusSnapshot.advanceGeneration()", onnxBranch)
+        assertTrue("ONNX 模式世代推进必须发生在 service.start 前", firstAdvance >= 0 && serviceStart > firstAdvance)
+        assertTrue("角色包模式启动前也必须推进世代", Regex("withContext\\(Dispatchers\\.IO\\) \\{ StatusSnapshot\\.advanceGeneration\\(\\) \\}").findAll(vm).count() >= 2)
     }
 
     // ------------------------------------------ 【第 8 轮返工】停机世代防覆写
@@ -396,6 +411,12 @@ class StatusSnapshotAndNoticeSafetyTest {
         assertTrue("启动入口必须推进世代号（两处 start）",
             Regex("StatusSnapshot\\.advanceGeneration\\(\\)").findAll(vm).count() >= 2)
         assertFalse("不得再有无条件 writeStopped(core", vm.contains("StatusSnapshot.writeStopped(core.filesDir"))
+        assertTrue("ViewModel 停机必须把全部 teardown 置于 runTeardownIfCurrent", vm.contains("StatusSnapshot.runTeardownIfCurrent(stopGen)"))
+        val onnxStart = vm.indexOf("if (AppAudioPreview.useOnnxRole)")
+        val advanceIdx = vm.indexOf("StatusSnapshot.advanceGeneration()", onnxStart)
+        val serviceStartIdx = vm.indexOf("RvcAudioService.start(getApplication())", onnxStart)
+        assertTrue("ONNX advanceGeneration 必须早于 RvcAudioService.start", advanceIdx >= 0 && serviceStartIdx > advanceIdx)
+        assertTrue("Service 停机副作用必须在 runTeardownIfCurrent 后", service.contains("StatusSnapshot.runTeardownIfCurrent(stopGen)"))
     }
 
     // ------------------------------------------ 【第 9 轮收口】世代锁互斥
@@ -455,4 +476,109 @@ class StatusSnapshotAndNoticeSafetyTest {
             dir.deleteRecursively()
         }
     }
+
+    // ------------------------------------------ 【第 10 轮】lifecycleLock 包住破坏性 teardown
+
+    @Test
+    fun `teardown in progress blocks next generation start until release and stopService complete`() {
+        val dir = tempDir("teardown-lock")
+        try {
+            val gen1 = StatusSnapshot.currentGeneration()
+            val running = java.util.concurrent.atomic.AtomicBoolean(true)
+            val insideRelease = java.util.concurrent.CountDownLatch(1)
+            val allowRelease = java.util.concurrent.CountDownLatch(1)
+            val gen2Started = java.util.concurrent.CountDownLatch(1)
+            val events = java.util.concurrent.CopyOnWriteArrayList<String>()
+            val teardownResult = java.util.concurrent.atomic.AtomicBoolean(false)
+            val gen2Write = java.util.concurrent.atomic.AtomicBoolean(false)
+
+            val teardown = Thread {
+                teardownResult.set(StatusSnapshot.runTeardownIfCurrent(gen1) {
+                    events += "stopPreview"
+                    running.set(false)
+                    events += "releaseInject"
+                    insideRelease.countDown()
+                    allowRelease.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                    events += "stopService"
+                    StatusSnapshot.writeStoppedIf(
+                        dir, "gen1-stop", expectedGeneration = gen1,
+                    ) { !running.get() }
+                    events += "writeStopped"
+                })
+            }
+            teardown.start()
+            assertTrue("Gen1 teardown 未进入 release 窗口", insideRelease.await(5, java.util.concurrent.TimeUnit.SECONDS))
+
+            val starter = Thread {
+                StatusSnapshot.advanceGeneration()
+                events += "gen2Advance"
+                events += "gen2StartService"
+                running.set(true)
+                gen2Write.set(StatusSnapshot.writeRunningIf(dir, liveRunningJson()) { running.get() })
+                events += "gen2WriteRunning"
+                gen2Started.countDown()
+            }
+            starter.start()
+
+            // teardown 的破坏性清理尚未完成时，Gen2 不得推进/拉起服务。
+            assertFalse(
+                "新会话不能穿过仍在执行 release/stopService 的旧停机临界区",
+                gen2Started.await(150, java.util.concurrent.TimeUnit.MILLISECONDS),
+            )
+            allowRelease.countDown()
+            teardown.join(10_000)
+            starter.join(10_000)
+
+            assertTrue("Gen1 teardown 应执行", teardownResult.get())
+            assertTrue("Gen2 启动应在 teardown 完成后执行", gen2Started.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue("Gen2 运行态必须成功写入", gen2Write.get())
+            assertEquals(
+                "事件顺序必须是旧 teardown 完整结束后才允许新启动",
+                listOf("stopPreview", "releaseInject", "stopService", "writeStopped", "gen2Advance", "gen2StartService", "gen2WriteRunning"),
+                events.toList(),
+            )
+            val json = JSONObject(File(dir, StatusSnapshot.FILE_NAME).readText())
+            assertEquals(true, json.getBoolean("engineRunning"))
+            assertEquals("gen2 live", json.getString("notice"))
+            assertTrue(dir.listFiles()?.none { it.name.endsWith(".tmp") } == true)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `stale teardown after restart skips all destructive side effects`() {
+        val dir = tempDir("stale-teardown")
+        try {
+            val gen1 = StatusSnapshot.currentGeneration()
+            // Gen2 先启动并写入运行态。
+            StatusSnapshot.advanceGeneration()
+            val running = java.util.concurrent.atomic.AtomicBoolean(true)
+            assertTrue(StatusSnapshot.writeRunningIf(dir, liveRunningJson()) { running.get() })
+
+            val stopPreview = java.util.concurrent.atomic.AtomicInteger(0)
+            val releaseInject = java.util.concurrent.atomic.AtomicInteger(0)
+            val stopService = java.util.concurrent.atomic.AtomicInteger(0)
+            val writeStopped = java.util.concurrent.atomic.AtomicInteger(0)
+            val ran = StatusSnapshot.runTeardownIfCurrent(gen1) {
+                stopPreview.incrementAndGet()
+                releaseInject.incrementAndGet()
+                stopService.incrementAndGet()
+                StatusSnapshot.writeStoppedIf(dir, "old", expectedGeneration = gen1) { true }
+                writeStopped.incrementAndGet()
+            }
+            assertFalse("Gen1 迟到 teardown 必须整体跳过", ran)
+            assertEquals(0, stopPreview.get())
+            assertEquals(0, releaseInject.get())
+            assertEquals(0, stopService.get())
+            assertEquals(0, writeStopped.get())
+            val json = JSONObject(File(dir, StatusSnapshot.FILE_NAME).readText())
+            assertEquals("Gen2 运行态必须保持", true, json.getBoolean("engineRunning"))
+            assertEquals("gen2 live", json.getString("notice"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+
 }

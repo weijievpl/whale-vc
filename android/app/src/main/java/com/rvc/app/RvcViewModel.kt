@@ -903,37 +903,41 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             if (!active) {
-                // 变声停了 → 仲裁器无事可做，先停掉（否则它会在后台继续跑 su）
-                stopArbiter()
-                // 【v0.3.6】关变声时必须连带解除注入通道，否则目标 App 会陷入
-                // "注入通道还在，但音源已停" = 纯静音。这是用户报的
-                // "其他软件根本发不出语音"的另一半原因。
-                val injectWasOn = VirtualMicEngine.isRunning()
-                if (injectWasOn) {
-                    VirtualMicEngine.release(getApplication())
-                    _injectRunning.value = false
-                    _injectOpening.value = false
-                }
-                // 【第 8 轮返工】停机发起前捕获世代号。
+                // 【第 10 轮收口】在停机分支入口捕获世代，预先算好 UI 文案；
+                // 所有破坏性 teardown 与快照写入由 lifecycleLock 统一串行化。
                 val stopGen = StatusSnapshot.currentGeneration()
-                withContext(Dispatchers.IO) { AppAudioPreview.stop() }
-                runCatching { RvcAudioService.stop(getApplication()) }
-                _halActive.value = false
-                _notice.value = if (injectWasOn) {
+                val injectWasOn = VirtualMicEngine.isRunning()
+                val noticeMsg = if (injectWasOn) {
                     "变声已停止，注入通道同时关闭（否则对方会听到静音），麦克风已释放"
                 } else {
                     "变声已停止，麦克风已释放"
                 }
-                // 【0.5.1 热修 + 第 8 轮返工】停机即写终态快照（世代 + 状态双重核验）：
-                // 若清理期间用户重新启动，世代已推进，这次旧收尾会被拒绝。
-                withContext(Dispatchers.IO) {
-                    runCatching {
-                        StatusSnapshot.writeStoppedIf(
-                            core.filesDir,
-                            _notice.value,
-                            expectedGeneration = stopGen,
-                        ) { !AppAudioPreview.isRunning() }
+                val teardownRan = withContext(Dispatchers.IO) {
+                    StatusSnapshot.runTeardownIfCurrent(stopGen) {
+                        // 仲裁器、release、engine.stop、service.stop 与快照必须在同一个
+                        // lifecycleLock 临界区内。若新启动先推进世代，此块整体不执行；
+                        // 若本停机先获锁，新启动只能等全部清理副作用结束再继续。
+                        stopArbiter()
+                        if (injectWasOn) runCatching { VirtualMicEngine.release(getApplication()) }
+                        runCatching { AppAudioPreview.stop() }
+                        runCatching { RvcAudioService.stop(getApplication()) }
+                        runCatching {
+                            StatusSnapshot.writeStoppedIf(
+                                core.filesDir,
+                                noticeMsg,
+                                expectedGeneration = stopGen,
+                            ) { !AppAudioPreview.isRunning() }
+                        }
                     }
+                }
+                // 过期停机整体跳过时，绝不让旧协程清新会话 UI 状态。
+                if (teardownRan) {
+                    _halActive.value = false
+                    if (injectWasOn) {
+                        _injectRunning.value = false
+                        _injectOpening.value = false
+                    }
+                    _notice.value = noticeMsg
                 }
                 return@launch
             }
@@ -953,17 +957,16 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     _notice.value = "缺 ONNX 模型：/sdcard/models/胡桃/{hubert768v2,rmvpe,hutao}.onnx"
                     return@launch
                 }
+                // 【第 10 轮收口】世代推进必须在 service.start 之前完成：生命周期锁会
+                // 等旧 stopEverythingAsync 的 release/stopService 全部结束后才返回，
+                // 因此旧停机绝不会在新会话拉起 service 后再把它停掉。
+                withContext(Dispatchers.IO) { StatusSnapshot.advanceGeneration() }
                 // 先拉前台服务，防止切到微信后进程被冻结
                 runCatching { RvcAudioService.start(getApplication()) }
                 val p = params()
                 AppAudioPreview.onnxPitch = p.key.toFloat()
                 AppAudioPreview.onnxIndexRate = p.idx
                 AppAudioPreview.onnxRmsMix = p.rms
-                // 【第 8 轮返工 + 第 9 轮收口】进入启动流程即推进世代号：尚在收尾的
-                // 旧停机快照全部作废（哪怕引擎还没把 isRunning() 置 true，启动窗口
-                // 竞态也被封死）。放 IO 线程执行——advanceGeneration 现在与写快照
-                // 共享 writeLock，绝不在主线程等待临界区/fsync。
-                withContext(Dispatchers.IO) { StatusSnapshot.advanceGeneration() }
                 AppAudioPreview.start(
                     context = getApplication(),
                     core = core,

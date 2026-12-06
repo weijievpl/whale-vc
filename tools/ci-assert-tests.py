@@ -34,8 +34,8 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
-# 棘轮下限：2026-12-06 演进 #57(164) → 热修(171) → 返工(176) → 世代(179) → 锁互斥收口(180)。只许上调。
-DEFAULT_MIN_TESTS = 180
+# 棘轮下限：2026-12-06 演进 #57(164) → 热修(171) → 返工(176) → 世代(179) → 第10轮生命周期串行化(182)。只许上调。
+DEFAULT_MIN_TESTS = 182
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

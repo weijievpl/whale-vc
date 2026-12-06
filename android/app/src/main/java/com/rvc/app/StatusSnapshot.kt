@@ -36,6 +36,14 @@ object StatusSnapshot {
     private val writeLock = Any()
 
     /**
+     * 串行化「停机清理副作用」与「新会话启动世代推进」的外层锁。
+     *
+     * 全局锁序严格为 **lifecycleLock → writeLock**；`writeStoppedIf()` /
+     * `writeRunningIf()` 只获取 `writeLock`，永不反向获取 `lifecycleLock`，无死锁环。
+     */
+    private val lifecycleLock = Any()
+
+    /**
      * 【第 8 轮返工】单调递增的引擎会话世代号。
      *
      * 每次启动新引擎会话时 [advanceGeneration] 递增一次；所有**启动前捕获**的旧
@@ -57,9 +65,25 @@ object StatusSnapshot {
      * 进入临界区会因 `expectedGeneration != sessionGeneration` 直接作废。
      * [writeLock] 为严格叶子锁（内部不获取其他锁），不存在死锁风险。
      */
-    fun advanceGeneration(): Long = synchronized(writeLock) {
-        sessionGeneration.incrementAndGet()
+    fun advanceGeneration(): Long = synchronized(lifecycleLock) {
+        synchronized(writeLock) {
+            sessionGeneration.incrementAndGet()
+        }
     }
+
+    /**
+     * 仅当当前世代仍等于 [expectedGeneration] 时，在 [lifecycleLock] 保护下执行完整停机清理。
+     *
+     * teardown lambda 可以调用 `writeStoppedIf()`（锁序 lifecycleLock → writeLock）。
+     * 两种时序均安全：停机先拿锁 → 完整 teardown 完成并释放锁，新启动才能推进世代；
+     * 新启动先拿锁 → 世代推进后释放锁，迟到旧停机见世代过期即跳过所有破坏性副作用。
+     */
+    fun runTeardownIfCurrent(expectedGeneration: Long, teardown: () -> Unit): Boolean =
+        synchronized(lifecycleLock) {
+            if (sessionGeneration.get() != expectedGeneration) return@synchronized false
+            teardown()
+            true
+        }
 
     /**
      * 把 `rvc_status.json` 原子改写为「已停机」终态快照。
