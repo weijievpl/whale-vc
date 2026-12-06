@@ -55,13 +55,16 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: 准备 Android SDK 命令行工具
+        uses: android-actions/setup-android@v3
+
       - name: 安装 Android SDK 组件
         run: |
           set -x
           sdkmanager --list_installed || true
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
           sdkmanager --install "platform-tools" "platforms;android-37" "build-tools;35.0.0" \
-            || { echo "::warning::platforms;android-37 安装失败，列出可用平台："; sdkmanager --list | grep -E "platforms;android-3" | head -20; exit 1; }
+            || { echo "::warning::SDK 组件安装失败，列出可用平台："; sdkmanager --list | grep -E "platforms;android-3" | head -20; exit 1; }
           sdkmanager --list_installed
 
       # 注意：CI 上没有本机 Gradle 缓存，必须**去掉 --offline**（本机 tools/verify.sh 走离线）。
