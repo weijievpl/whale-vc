@@ -66,3 +66,4 @@
 | 2026-12-05 | dumpsys 上限源码护栏 | 断言 1MiB 调用与 suExec 默认 4KiB | 117 tests 0 fail | #50 | 待合并 |
 | 2026-12-06 | 审计条件 (a)(b) 落实 | #49 放宽 dumpsys 上限 + #50 源码护栏 | 117 tests 0 fail | #49 #50 | merged 4edad9f / 5dd8d57 |
 | 2026-12-06 | 索引更新到 117 | 补 #49/#50，更新残留（PresetFiles 已修、suExec 真机未验） | 文档改动 | #51 | 待合并 |
+| 2026-12-06 | **P0：deleteRole 误删外部模型** | 删除路径与 `resolveRoleDir` 彻底解耦；五层防线（禁 `disk:`／校验单级 ID／`resolveContained`／父目录严格等于 rolesDir／manifest `model_id` 一致）；两处弹窗收起 `disk:` 删除入口 | 130 tests 0 fail（+13）；旧实现回灌实测 3 个用例失败；prod+design 构建成功 | #52 | 待合并 |

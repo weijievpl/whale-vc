@@ -348,15 +348,43 @@ object RoleManager {
         prefs.edit().putString(PREF_ROLE, id).apply()
     }
 
-    /** 删除角色(整个角色目录)。若删除的是当前角色,清除选中。 */
-    fun deleteRole(filesDir: File, prefs: SharedPreferences, modelId: String): Boolean {
-        val dir = resolveRoleDir(filesDir, modelId) ?: return false
-        if (!dir.isDirectory || dir.name.startsWith(".")) return false
-        val ok = dir.deleteRecursively()
+    /**
+     * 删除角色包（仅限 App 私有 rolesDir 下、manifest 自证身份的单级目录）。
+     *
+     * 【P0 回归修复】历史实现复用 [resolveRoleDir] 定位目录，而那个函数是**只读加载**
+     * 用的：它对 `disk:` 前缀会返回 `/sdcard/models/<名字>`，名字没命中时还会回退到
+     * “所有候选目录里文件最全的那一份”。于是「删除外部磁盘模型」会把用户的真实模型
+     * 目录整棵删掉，且因 fallback 可能删错到另一份目录——不可逆的数据丢失。
+     *
+     * 现在删除路径与加载路径彻底分离，只认 App 私有角色包，并且层层设防：
+     *  1. `disk:` 前缀直接拒绝（外部磁盘目录归文件管理器管，App 不删）；
+     *  2. modelId 必须是合法单级目录名（禁 `.` / `..` / `.前缀` / 路径分隔符）；
+     *  3. 规范化后必须仍位于 rolesDir 之内；
+     *  4. 目标必须存在、是目录、不以 `.` 开头，且 canonical 父目录严格等于 rolesDir；
+     *  5. 目录内 manifest.json 必须可解析，且其 model_id 与目录名严格一致。
+     * 只有全部满足才真正递归删除。整个过程持 [recoveryLock]，避免与导入/恢复并发。
+     */
+    fun deleteRole(filesDir: File, prefs: SharedPreferences, modelId: String): Boolean = synchronized(recoveryLock) {
+        if (modelId.startsWith("disk:")) return@synchronized false
+        val safeId = runCatching { ArchivePathSafety.validateModelId(modelId) }.getOrNull()
+            ?: return@synchronized false
+        val root = runCatching { rolesDir(filesDir).canonicalFile }.getOrNull()
+            ?: return@synchronized false
+        val dir = runCatching { ArchivePathSafety.resolveContained(root, safeId) }.getOrNull()
+            ?: return@synchronized false
+        if (!dir.isDirectory || dir.name.startsWith(".")) return@synchronized false
+        if (runCatching { dir.canonicalFile.parentFile }.getOrNull() != root) return@synchronized false
+        val manifest = runCatching { readBoundedManifest(File(dir, "manifest.json")) }.getOrNull()
+            ?: return@synchronized false
+        val manifestId = runCatching {
+            ArchivePathSafety.validateModelId(manifest.getString("model_id"))
+        }.getOrNull() ?: return@synchronized false
+        if (manifestId != safeId) return@synchronized false
+        val ok = runCatching { dir.deleteRecursively() }.getOrDefault(false)
         if (ok && currentRoleId(prefs) == modelId) {
             setCurrentRole(prefs, null)
         }
-        return ok
+        ok
     }
 
     /** 重命名角色(只改 manifest.json 的 name,不动 model_id/目录名)。 */

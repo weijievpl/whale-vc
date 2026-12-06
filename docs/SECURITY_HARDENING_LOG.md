@@ -52,11 +52,13 @@
 
 | suExec 输出上限可配 | 默认 4 KiB；dumpsys 录音事件 1 MiB | #49 / 4edad9f |
 | dumpsys 上限源码护栏 | 断言 1 MiB 调用 + suExec 默认 4096 | #50 / 5dd8d57 |
+| **deleteRole 误删外部模型** | 删除不再复用 `resolveRoleDir`；五层纵深（禁 `disk:`／ID 校验／`resolveContained`／父目录==rolesDir／manifest 自证）；两处弹窗收起 `disk:` 删除入口 | #52 / 待合并 |
 
 ## 验证方式
 
 - 一键复现：`sh tools/verify.sh`（JVM 单测 + prod/design debug 构建，离线、不安装）
-- 当前基线：**115 个 JVM 单测通过；assembleProdDebug / assembleDesignDebug 成功**
+- 当前基线：**130 个 JVM 单测通过；assembleProdDebug / assembleDesignDebug 成功**
+- 回归用例自证：把 `deleteRole` 回退成旧实现后 `DeleteRoleSafetyTest` 有 3 个用例失败（`disk id must not delete the onnx directory it resolves to` / `disk fallback directory is not deleted by a non-matching id` / `deleteRole must not reuse resolveRoleDir`），恢复修复后 12/12 通过
 - 未运行：真机、设备、Root、真实 provider/更新服务器测试（NOT RUN）
 
 ## 已知残留（需负责人/真机决策）
@@ -70,3 +72,5 @@
 - 32 MiB 头像上限只测了通用 `BoundedStreams`，没有直接测头像导入路径（需要 SAF/Android 环境）。
 - ~~`PresetFiles.read` 移除原 `Log.w` 后静默~~：已由 #39 用回调 + `Log.w` 恢复。
 - `suExec` 默认 4 KiB 截断对普通调用无影响；dumpsys 录音事件已单独放宽到 1 MiB，但**未在真机验证**（不允许设备操作）。
+- `deleteRole` 新增的 `recoveryLock` 与两处弹窗文案的界面效果**未在真机目视验证**（本轮不允许装机）；仅保证编译通过 + 源码级护栏。
+- `renameRole` 仍走 `resolveRoleDir`，因此对 `disk:` 角色仍会改写外部目录里的 `manifest.json`（本次任务范围只要求阻断删除，未改动重命名）。
