@@ -55,17 +55,29 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: 准备 Android SDK 命令行工具
-        uses: android-actions/setup-android@v3
-
+      # 不用第三方 action：ubuntu-latest 镜像自带 Android SDK（含 cmdline-tools），
+      # 直接用它，少一层外部依赖，失败时也能打印路径自己定位。
       - name: 安装 Android SDK 组件
         run: |
           set -x
-          sdkmanager --list_installed || true
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager --install "platform-tools" "platforms;android-37" "build-tools;35.0.0" \
-            || { echo "::warning::SDK 组件安装失败，列出可用平台："; sdkmanager --list | grep -E "platforms;android-3" | head -20; exit 1; }
-          sdkmanager --list_installed
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "候选 SDK 目录: $SDK"
+          SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMGR" ]; then
+            echo "::error::runner 上没找到 cmdline-tools/sdkmanager"
+            ls -la "$SDK" || true
+            ls -la "$SDK/cmdline-tools" || true
+            exit 1
+          fi
+          yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
+          if ! "$SDKMGR" --install "platform-tools" "platforms;android-37" "build-tools;35.0.0"; then
+            echo "::error::SDK 组件安装失败，可用平台如下"
+            "$SDKMGR" --list | grep -E "platforms;android-3|build-tools;35" | head -30 || true
+            exit 1
+          fi
+          "$SDKMGR" --list_installed
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
 
       # 注意：CI 上没有本机 Gradle 缓存，必须**去掉 --offline**（本机 tools/verify.sh 走离线）。
       - name: 单测 + prod/design debug 构建
