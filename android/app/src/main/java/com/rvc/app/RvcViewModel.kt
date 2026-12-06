@@ -463,9 +463,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 }.getOrElse {
                     // 【0.5.1 热修】导入失败不能只有 UI 提示（Glass 壳此前连提示都丢了），
                     // 必须同时留一条可查诊断，真机排障才有据可依。
-                    val detail = "${it.javaClass.simpleName}: ${it.message ?: ""}"
-                    android.util.Log.w("RvcViewModel", "importExternalZip failed uri=$uri -> $detail")
-                    RvcDiagnostics.record("外部 ZIP 导入失败 uri=$uri -> $detail")
+                    // 【顺手建议】URI 可能超长（content:// 带查询串），只留
+                    // scheme+host+lastPathSegment 并限长 120，避免污染诊断日志。
+                    val safeUri = runCatching {
+                        "${uri.scheme}://${uri.host ?: "?"}/${uri.lastPathSegment ?: ""}".take(120)
+                    }.getOrDefault(uri.toString().take(120))
+                    val detail = "${it.javaClass.simpleName}: ${it.message ?: ""}".take(200)
+                    android.util.Log.w("RvcViewModel", "importExternalZip failed uri=$safeUri -> $detail")
+                    RvcDiagnostics.record("外部 ZIP 导入失败 uri=$safeUri -> $detail")
                     "导入失败：${it.message ?: it.javaClass.simpleName}"
                 }
             }
@@ -3419,6 +3424,12 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     if (_halActive.value) {
                         _halActive.value = false
                         stopArbiter()
+                        // 【审计返工 B1】停机迁移兜底：引擎在轮询间隙被外部停掉
+                        // （RvcStopReceiver / 系统杀服务）时，这里也要把磁盘快照
+                        // 刷成终态；只放在迁移分支内，避免待命时每秒刷盘。
+                        withContext(Dispatchers.IO) {
+                            runCatching { StatusSnapshot.writeStopped(core.filesDir, _notice.value) }
+                        }
                     }
                     if (_injectRunning.value && !VirtualMicEngine.isRunning()) {
                         _injectRunning.value = false
@@ -3522,6 +3533,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     _audioErrLast.value = ""
                 }
 
+                // 【审计返工 B1】引擎已停就不构造/不写运行态快照（终态由停机路径负责）。
+                if (!AppAudioPreview.isRunning()) {
+                    lastInj = AppAudioPreview.injectWritten
+                    lastEng = AppAudioPreview.engineProduced
+                    lastT = t
+                    continue
+                }
+
                 // 把完整运行状态刷到文件，供外部（root shell / MCP）直接读取。
                 // 这是诊断的核心：UI 上的几行字放不下也说不清，文件里全都有。
                 // 【v0.3.4 流畅度】文件写入同样不能在主线程 —— 每秒一次 writeText，
@@ -3548,10 +3567,16 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
   "notice": "${(_notice.value ?: "").replace("\"", "'").replace("\n", " ")}"
 }
 """
-                runCatching {
-                    val f = java.io.File(getApplication<Application>().filesDir,
-                                        "rvc_status.json")
-                    withContext(Dispatchers.IO) { f.writeText(statusJson) }
+                // 【审计返工 B1】运行态写入改走带状态复核的统一单写入器：
+                // 与停机终态共用同一把锁，迟到的运行态写入不会覆写停机终态；
+                // 且原子替换消灭了 writeText 的半截文件风险。
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        StatusSnapshot.writeRunningIf(
+                            getApplication<Application>().filesDir,
+                            statusJson,
+                        ) { AppAudioPreview.isRunning() }
+                    }
                 }
 
                 // 【v223.3 / M1】逐块耗时落盘（仅 Debug）。只读诊断，不影响推理。

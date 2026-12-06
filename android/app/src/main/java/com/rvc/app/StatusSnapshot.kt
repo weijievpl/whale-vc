@@ -27,6 +27,15 @@ object StatusSnapshot {
     const val STOPPED_INJECT_RATE = "通道未开启"
 
     /**
+     * 【审计返工 B1】所有 `rvc_status.json` 写入的**串行锁**。
+     *
+     * 运行态轮询（每秒）与停机终态（两处出口）是多写者。没有这把锁时，
+     * 停机已写出 `engineRunning=false` 的终态后，迟到的运行态写入仍可能把
+     * `engineRunning=true` 覆写回去——正是第 7 轮审计指出的竞态。
+     */
+    private val writeLock = Any()
+
+    /**
      * 把 `rvc_status.json` 原子改写为「已停机」终态快照。
      *
      * @param filesDir App 私有目录（`context.filesDir`）
@@ -34,9 +43,30 @@ object StatusSnapshot {
      * @return 是否写入成功（失败只返回 false，不抛异常——停机路径绝不能被诊断写入拖垮）
      */
     fun writeStopped(filesDir: File, notice: String? = null): Boolean = runCatching {
-        val target = File(filesDir, FILE_NAME)
-        writeAtomically(target, stoppedJson(notice))
-        true
+        synchronized(writeLock) {
+            writeAtomically(File(filesDir, FILE_NAME), stoppedJson(notice))
+            true
+        }
+    }.getOrDefault(false)
+
+    /**
+     * 【审计返工 B1】运行态快照的**带状态复核的原子写入**。
+     *
+     * 在锁内**二次复核** [isStillRunning]：若停机已发生（`AppAudioPreview.isRunning()`
+     * 已被置 false），迟到的运行态写入直接放弃，绝不覆写停机终态。时序无论谁先：
+     * - 停机先拿锁 → 运行态后到，复核失败 → 磁盘保持终态；
+     * - 运行态先拿锁 → 原子写完释放 → 停机再拿锁用终态覆盖 → 磁盘最终仍是终态。
+     */
+    fun writeRunningIf(
+        filesDir: File,
+        jsonText: String,
+        isStillRunning: () -> Boolean,
+    ): Boolean = runCatching {
+        synchronized(writeLock) {
+            if (!isStillRunning()) return@synchronized false
+            writeAtomically(File(filesDir, FILE_NAME), jsonText)
+            true
+        }
     }.getOrDefault(false)
 
     /** 生成停机终态 JSON 文本（纯函数，便于单测直接断言字段）。 */

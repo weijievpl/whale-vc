@@ -147,8 +147,9 @@ class StatusSnapshotAndNoticeSafetyTest {
         val guard = guardFile.readText()
         val ratchet = Regex("DEFAULT_MIN_TESTS = (\\d+)").find(guard)?.groupValues?.get(1)?.toInt()
             ?: error("找不到 DEFAULT_MIN_TESTS")
-        // 本类新增 7 例 → 棘轮应至少到 171（164 + 7）；实际值允许更高，不允许更低。
-        assertTrue("棘轮下限过低：$ratchet < 171", ratchet >= 171)
+        // 【审计返工 B3】棘轮必须与**最终实测总数严格相等**（由 verify.sh / CI 的
+        // tests 属性核对），这里至少不低于热修后的理论下限。
+        assertTrue("棘轮下限过低：$ratchet < 176", ratchet >= 176)
     }
 
     @Test
@@ -157,5 +158,110 @@ class StatusSnapshotAndNoticeSafetyTest {
         val vm = source("RvcViewModel.kt")
         assertFalse("ViewModel 不得自带提示条时长常量（单一来源在 GlassAppShell）", vm.contains("NOTICE_AUTO_DISMISS_MS"))
         assertNull(null)
+    }
+
+    // ------------------------------------------ 【审计返工 B1】竞态回归
+
+    private fun staleRunningJson(): String =
+        """{"ts": 999, "engineRunning": true, "halActive": true, "injectRunning": true,
+"engineRate": "42.1ms", "injectRate": "通道已开启", "engineInfo": "old", "mode": "HTP",
+"feat": "contentvec", "ctxOk": "3/3", "ctxSrc": "x", "injectTargets": [],
+"captureSource": "", "rootType": "", "notice": ""}"""
+
+    @Test
+    fun `writeRunningIf refuses to overwrite the stopped snapshot after state flips`() {
+        val dir = tempDir("race-check")
+        try {
+            assertTrue(StatusSnapshot.writeStopped(dir, "已停止"))
+            val stale = staleRunningJson()
+            // 状态复核失败：迟到的运行态写入必须放弃。
+            assertFalse(
+                "复核为 false 时不得写入",
+                StatusSnapshot.writeRunningIf(dir, stale) { false },
+            )
+            val json = JSONObject(File(dir, StatusSnapshot.FILE_NAME).readText())
+            assertEquals("磁盘必须仍是停机终态", false, json.getBoolean("engineRunning"))
+            assertEquals(false, json.getBoolean("halActive"))
+            val leftovers = dir.listFiles()?.map { it.name }?.filter { it.endsWith(".tmp") } ?: emptyList()
+            assertTrue(leftovers.isEmpty())
+
+            // 复核通过：正常原子写入成功。
+            assertTrue(StatusSnapshot.writeRunningIf(dir, stale) { true })
+            assertEquals(true, JSONObject(File(dir, StatusSnapshot.FILE_NAME).readText()).getBoolean("engineRunning"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `concurrent running and stopped writers always end at the stopped state`() {
+        val dir = tempDir("race-stress")
+        try {
+            val running = java.util.concurrent.atomic.AtomicBoolean(true)
+            val stopAfter = 200
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
+            try {
+                repeat(400) { i ->
+                    pool.execute {
+                        if (running.get()) {
+                            StatusSnapshot.writeRunningIf(dir, staleRunningJson()) { running.get() }
+                        } else {
+                            StatusSnapshot.writeStopped(dir, null)
+                        }
+                        if (i == stopAfter) {
+                            running.set(false)
+                            StatusSnapshot.writeStopped(dir, "最终停机")
+                        }
+                    }
+                }
+            } finally {
+                pool.shutdown()
+                assertTrue("并发任务未在时限内结束", pool.awaitTermination(30, java.util.concurrent.TimeUnit.SECONDS))
+            }
+            val text = File(dir, StatusSnapshot.FILE_NAME).readText()
+            val json = JSONObject(text) // 必须是完整可解析 JSON（不允许半截文件）
+            assertEquals("竞态结束后磁盘必须是停机终态", false, json.getBoolean("engineRunning"))
+            assertEquals(false, json.getBoolean("halActive"))
+            val leftovers = dir.listFiles()?.map { it.name }?.filter { it.endsWith(".tmp") } ?: emptyList()
+            assertTrue("并发后不得残留 .tmp：$leftovers", leftovers.isEmpty())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `source guards for reworked write paths and notice geometry`() {
+        val shell = source("GlassAppShell.kt")
+        // Notice 声明必须在 GlassBottomTabs 容器之后（z-order 最高）。
+        val tabsIdx = shell.indexOf("GlassBottomTabs(")
+        val noticeIdx = shell.indexOf("全局 vm.notice 提示条")
+        assertTrue("找不到 GlassBottomTabs", tabsIdx >= 0)
+        assertTrue("找不到 Notice 块", noticeIdx >= 0)
+        assertTrue("Notice 必须声明在 GlassBottomTabs 之后（z-order）", noticeIdx > tabsIdx)
+        val noticeBlockIdx = shell.indexOf("全局 vm.notice 提示条")
+        val noticeAnimIdx = shell.indexOf("AnimatedVisibility(", noticeBlockIdx)
+        val navPaddingIdx = shell.indexOf(".navigationBarsPadding()", noticeAnimIdx)
+        assertTrue("找不到 Notice 自己的 AnimatedVisibility（块内）", noticeAnimIdx > noticeBlockIdx)
+        assertTrue("Notice 的 AnimatedVisibility 内必须带 navigationBarsPadding（三键导航栏零重叠）",
+            navPaddingIdx > noticeAnimIdx)
+        assertTrue("Notice bottom 间距必须是 BarHeight + 22dp（净间隙 12dp）",
+            shell.contains("bottom = GlassBottomNavGeometry.BarHeight + 22.dp"))
+        assertTrue("退场必须保留文本变量",
+            shell.contains("var displayedNotice by remember { mutableStateOf(\"\") }"))
+        assertTrue("Text 必须用 displayedNotice（fade 期间不闪空）",
+            shell.contains("text = displayedNotice,"))
+
+        val vm = source("RvcViewModel.kt")
+        assertTrue("运行态写入必须走 StatusSnapshot.writeRunningIf",
+            vm.contains("StatusSnapshot.writeRunningIf("))
+        assertFalse("不得再裸调 rvc_status.json 的 writeText",
+            vm.contains("f.writeText(statusJson)"))
+        assertTrue("构造前必须跳过非运行态", vm.contains("lastInj = AppAudioPreview.injectWritten"))
+        val migrateIdx = vm.indexOf("if (_halActive.value) {")
+        assertTrue("找不到停机迁移分支", migrateIdx >= 0)
+        val migrateBody = vm.substring(migrateIdx, vm.indexOf("}", migrateIdx) + 1)
+        assertTrue("迁移分支内必须补写终态",
+            migrateBody.contains("StatusSnapshot.writeStopped(core.filesDir"))
+        assertTrue("导入失败 URI 必须截断脱敏", vm.contains("safeUri"))
     }
 }
