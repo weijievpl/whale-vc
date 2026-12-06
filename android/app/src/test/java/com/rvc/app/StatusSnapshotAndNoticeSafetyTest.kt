@@ -123,11 +123,14 @@ class StatusSnapshotAndNoticeSafetyTest {
     @Test
     fun `stop paths write the stopped snapshot`() {
         val service = source("RvcAudioService.kt")
-        assertTrue("RvcAudioService.stopEverythingAsync 必须写停机快照", service.contains("StatusSnapshot.writeStopped(appCtx.filesDir"))
+        assertTrue(
+            "通知栏停机出口必须走世代防覆写写入",
+            service.contains("StatusSnapshot.writeStoppedIf(") && service.contains("expectedGeneration = stopGen"),
+        )
 
         val vm = source("RvcViewModel.kt")
-        assertTrue("ViewModel 停机路径也必须写停机快照", vm.contains("StatusSnapshot.writeStopped(core.filesDir"))
-        assertTrue("快照写入必须在 IO 线程", Regex("Dispatchers\\.IO\\) \\{ StatusSnapshot\\.writeStopped").containsMatchIn(vm))
+        assertTrue("ViewModel 停机出口必须走世代防覆写写入", vm.contains("StatusSnapshot.writeStoppedIf("))
+        assertTrue("快照写入必须在 IO 线程", Regex("Dispatchers\\.IO\\) \\{\\s*$", RegexOption.MULTILINE).containsMatchIn(vm))
     }
 
     @Test
@@ -149,7 +152,7 @@ class StatusSnapshotAndNoticeSafetyTest {
             ?: error("找不到 DEFAULT_MIN_TESTS")
         // 【审计返工 B3】棘轮必须与**最终实测总数严格相等**（由 verify.sh / CI 的
         // tests 属性核对），这里至少不低于热修后的理论下限。
-        assertTrue("棘轮下限过低：$ratchet < 176", ratchet >= 176)
+        assertTrue("棘轮下限过低：$ratchet < 179", ratchet >= 179)
     }
 
     @Test
@@ -286,9 +289,104 @@ class StatusSnapshotAndNoticeSafetyTest {
         assertTrue("构造前必须跳过非运行态", vm.contains("lastInj = AppAudioPreview.injectWritten"))
         val migrateIdx = vm.indexOf("if (_halActive.value) {")
         assertTrue("找不到停机迁移分支", migrateIdx >= 0)
-        val migrateBody = vm.substring(migrateIdx, vm.indexOf("}", migrateIdx) + 1)
-        assertTrue("迁移分支内必须补写终态",
-            migrateBody.contains("StatusSnapshot.writeStopped(core.filesDir"))
+        val migrateBody = vm.substring(migrateIdx, vm.indexOf("\n                    if (_injectRunning", migrateIdx))
+        assertTrue("迁移分支内必须补写世代核验终态",
+            migrateBody.contains("StatusSnapshot.writeStoppedIf(") &&
+                migrateBody.contains("expectedGeneration = stopGen"))
         assertTrue("导入失败 URI 必须截断脱敏", vm.contains("safeUri"))
+    }
+
+    // ------------------------------------------ 【第 8 轮返工】停机世代防覆写
+
+    private fun liveRunningJson(): String =
+        """{"ts": 5000, "engineRunning": true, "halActive": true, "injectRunning": true,
+"engineRate": "19.8ms", "injectRate": "通道已开启", "engineInfo": "new gen", "mode": "HTP",
+"feat": "contentvec", "ctxOk": "3/3", "ctxSrc": "x", "injectTargets": [],
+"captureSource": "", "rootType": "", "notice": "gen2 live"}"""
+
+    @Test
+    fun `stale stop after restart does not overwrite live running snapshot`() {
+        val dir = tempDir("gen-live")
+        try {
+            // Gen 1 停机流程：先捕获世代号，然后「清理」被一个闩阻塞（模拟异步停机很慢）。
+            val stopGen = StatusSnapshot.currentGeneration()
+            val gate = java.util.concurrent.CountDownLatch(1)
+            val running = java.util.concurrent.atomic.AtomicBoolean(false)
+            val stopper = Thread {
+                gate.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                StatusSnapshot.writeStoppedIf(
+                    dir, "old-stop", expectedGeneration = stopGen,
+                ) { !running.get() }
+            }
+            stopper.start()
+
+            // 停机清理期间，用户重启了引擎 → 新世代 + 新运行态落盘。
+            StatusSnapshot.advanceGeneration()
+            running.set(true)
+            assertTrue(
+                "新世代运行态必须能写入",
+                StatusSnapshot.writeRunningIf(dir, liveRunningJson()) { running.get() },
+            )
+
+            // 放行旧停机线程 → 它的世代已过期，必须被拒绝。
+            gate.countDown()
+            stopper.join(10_000)
+            assertFalse(
+                "旧世代的停机收尾必须被拒绝（否则会覆写新运行态）",
+                File(dir, StatusSnapshot.FILE_NAME).readText().contains("\"engineRunning\": false"),
+            )
+            val json = JSONObject(File(dir, StatusSnapshot.FILE_NAME).readText())
+            assertEquals("磁盘必须仍是新世代运行态", true, json.getBoolean("engineRunning"))
+            assertEquals("gen2 live", json.getString("notice"))
+            val leftovers = dir.listFiles()?.map { it.name }?.filter { it.endsWith(".tmp") } ?: emptyList()
+            assertTrue(leftovers.isEmpty())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `stale gen1 stop is rejected even when gen2 engine stops again`() {
+        val dir = tempDir("gen-stopped")
+        try {
+            // Gen 1 停机捕获世代号（但一直没落盘）。
+            val staleGen = StatusSnapshot.currentGeneration()
+            // Gen 2 启动 → 推进世代 → 又再次停机（写 Gen2 终态，带自定义 notice）。
+            StatusSnapshot.advanceGeneration()
+            val gen2 = StatusSnapshot.currentGeneration()
+            assertTrue(
+                StatusSnapshot.writeStoppedIf(dir, "gen2 已停止", expectedGeneration = gen2) { true },
+            )
+            // 场景 A：迟到的 Gen1 停机（世代不符）→ 即使引擎确实已停，也必须拒绝。
+            assertFalse(
+                "Gen1 旧收尾不得覆写 Gen2 终态",
+                StatusSnapshot.writeStoppedIf(dir, "old-stop", expectedGeneration = staleGen) { true },
+            )
+            // 场景 B：世代相同但引擎其实已重新运行 → isStillStopped 二次复核拦截。
+            assertFalse(
+                "引擎运行中时不得写停机终态",
+                StatusSnapshot.writeStoppedIf(dir, "wrong", expectedGeneration = gen2) { false },
+            )
+            val json = JSONObject(File(dir, StatusSnapshot.FILE_NAME).readText())
+            assertEquals("Gen2 的 notice 必须完好", "gen2 已停止", json.getString("notice"))
+            assertEquals(false, json.getBoolean("engineRunning"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `all production stop exits use generation-guarded writes`() {
+        val service = source("RvcAudioService.kt")
+        assertTrue("通知栏停机出口必须捕获世代号", service.contains("val stopGen = StatusSnapshot.currentGeneration()"))
+        assertTrue("通知栏停机出口必须走 writeStoppedIf", service.contains("StatusSnapshot.writeStoppedIf("))
+        assertTrue("必须传 expectedGeneration", service.contains("expectedGeneration = stopGen"))
+        assertFalse("不得再有无条件 writeStopped(", service.contains("StatusSnapshot.writeStopped(appCtx.filesDir"))
+
+        val vm = source("RvcViewModel.kt")
+        assertTrue("ViewModel 停机出口必须走 writeStoppedIf", vm.contains("StatusSnapshot.writeStoppedIf("))
+        assertTrue("启动入口必须推进世代号（两处 start）",
+            Regex("StatusSnapshot\\.advanceGeneration\\(\\)").findAll(vm).count() >= 2)
+        assertFalse("不得再有无条件 writeStopped(core", vm.contains("StatusSnapshot.writeStopped(core.filesDir"))
     }
 }

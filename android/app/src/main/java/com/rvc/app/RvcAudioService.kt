@@ -170,6 +170,10 @@ class RvcAudioService : Service() {
         }
 
         internal fun stopEverythingAsync(appCtx: Context) {
+            // 【第 8 轮返工】停机流程发起**之前**捕获世代号：若清理期间用户重新
+            // 启动引擎（世代已推进），这次迟到的旧停机收尾会被 writeStoppedIf 拒绝，
+            // 不会把新运行态覆写回 engineRunning=false。
+            val stopGen = StatusSnapshot.currentGeneration()
             Thread({
                 runCatching { AppAudioPreview.stop() }
                 runCatching { VirtualMicEngine.release(appCtx) }
@@ -177,7 +181,13 @@ class RvcAudioService : Service() {
                 // 【0.5.1 热修】停机后必须把磁盘快照刷成终态：否则 rvc_status.json
                 // 会一直留着停机前最后一次轮询写的 engineRunning=true / halActive=true，
                 // 外部诊断与自动化验收会误判引擎还在跑（真机验收实测到过）。
-                runCatching { StatusSnapshot.writeStopped(appCtx.filesDir, "已通过通知栏停止变声") }
+                runCatching {
+                    StatusSnapshot.writeStoppedIf(
+                        appCtx.filesDir,
+                        "已通过通知栏停止变声",
+                        expectedGeneration = stopGen,
+                    ) { !AppAudioPreview.isRunning() }
+                }
                 WhaleVcTileService.requestSync(appCtx)
             }, "whalevc-notif-stop").apply { isDaemon = true }.start()
         }

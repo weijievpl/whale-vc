@@ -914,6 +914,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     _injectRunning.value = false
                     _injectOpening.value = false
                 }
+                // 【第 8 轮返工】停机发起前捕获世代号。
+                val stopGen = StatusSnapshot.currentGeneration()
                 withContext(Dispatchers.IO) { AppAudioPreview.stop() }
                 runCatching { RvcAudioService.stop(getApplication()) }
                 _halActive.value = false
@@ -922,9 +924,17 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     "变声已停止，麦克风已释放"
                 }
-                // 【0.5.1 热修】停机即写终态快照：rvc_status.json 只在运行中轮询刷新，
-                // 不补这一步磁盘上会永远留着 engineRunning=true 的旧真值。
-                withContext(Dispatchers.IO) { StatusSnapshot.writeStopped(core.filesDir, _notice.value) }
+                // 【0.5.1 热修 + 第 8 轮返工】停机即写终态快照（世代 + 状态双重核验）：
+                // 若清理期间用户重新启动，世代已推进，这次旧收尾会被拒绝。
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        StatusSnapshot.writeStoppedIf(
+                            core.filesDir,
+                            _notice.value,
+                            expectedGeneration = stopGen,
+                        ) { !AppAudioPreview.isRunning() }
+                    }
+                }
                 return@launch
             }
             val roleDir = RoleManager.currentRoleDir(core.filesDir, core.prefs)
@@ -949,6 +959,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 AppAudioPreview.onnxPitch = p.key.toFloat()
                 AppAudioPreview.onnxIndexRate = p.idx
                 AppAudioPreview.onnxRmsMix = p.rms
+                // 【第 8 轮返工】进入启动流程即推进世代号：尚在收尾的旧停机快照
+                // 全部作废（哪怕引擎还没把 isRunning() 置 true，启动窗口竞态也被封死）。
+                StatusSnapshot.advanceGeneration()
                 AppAudioPreview.start(
                     context = getApplication(),
                     core = core,
@@ -991,6 +1004,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             val p = params()
+            // 【第 8 轮返工】同上：角色包模式启动前推进世代号。
+            StatusSnapshot.advanceGeneration()
             AppAudioPreview.start(
                 context = getApplication(),
                 core = core,
@@ -3427,8 +3442,15 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                         // 【审计返工 B1】停机迁移兜底：引擎在轮询间隙被外部停掉
                         // （RvcStopReceiver / 系统杀服务）时，这里也要把磁盘快照
                         // 刷成终态；只放在迁移分支内，避免待命时每秒刷盘。
+                        val stopGen = StatusSnapshot.currentGeneration()
                         withContext(Dispatchers.IO) {
-                            runCatching { StatusSnapshot.writeStopped(core.filesDir, _notice.value) }
+                            runCatching {
+                                StatusSnapshot.writeStoppedIf(
+                                    core.filesDir,
+                                    _notice.value,
+                                    expectedGeneration = stopGen,
+                                ) { !AppAudioPreview.isRunning() }
+                            }
                         }
                     }
                     if (_injectRunning.value && !VirtualMicEngine.isRunning()) {

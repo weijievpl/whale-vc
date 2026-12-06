@@ -36,18 +36,54 @@ object StatusSnapshot {
     private val writeLock = Any()
 
     /**
+     * 【第 8 轮返工】单调递增的引擎会话世代号。
+     *
+     * 每次启动新引擎会话时 [advanceGeneration] 递增一次；所有**启动前捕获**的旧
+     * 停机收尾（旧 `expectedGeneration`）在新世代里自动作废——这是「异步停机与
+     * 快速重启交错」竞态的对称收口：`writeRunningIf` 防旧运行态覆写终态，
+     * `writeStoppedIf` 防旧停机覆写新运行态。
+     */
+    private val sessionGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+
+    /** 读取当前引擎会话世代号（停机流程发起前捕获）。 */
+    fun currentGeneration(): Long = sessionGeneration.get()
+
+    /** 启动新引擎会话时递增世代号，使所有尚未收尾的旧停机快照自动作废。 */
+    fun advanceGeneration(): Long = sessionGeneration.incrementAndGet()
+
+    /**
      * 把 `rvc_status.json` 原子改写为「已停机」终态快照。
      *
      * @param filesDir App 私有目录（`context.filesDir`）
      * @param notice 可选：本次停机附带的一句说明，写进 `notice` 字段
      * @return 是否写入成功（失败只返回 false，不抛异常——停机路径绝不能被诊断写入拖垮）
      */
-    fun writeStopped(filesDir: File, notice: String? = null): Boolean = runCatching {
+    /**
+     * 【第 8 轮返工】带世代与状态双重核验的停机终态写入（与 [writeRunningIf] 完全对称）。
+     *
+     * 锁内双重核验，任一失败即放弃写入：
+     * 1. `expectedGeneration != currentGeneration` → 停机发起后引擎已重启，旧收尾作废；
+     * 2. `isStillStopped()` 为 false → 用户已重新启动（或引擎自恢复），不能写停机态。
+     */
+    fun writeStoppedIf(
+        filesDir: File,
+        notice: String? = null,
+        expectedGeneration: Long? = null,
+        isStillStopped: () -> Boolean,
+    ): Boolean = runCatching {
         synchronized(writeLock) {
+            if (expectedGeneration != null && sessionGeneration.get() != expectedGeneration) {
+                return@synchronized false
+            }
+            if (!isStillStopped()) return@synchronized false
             writeAtomically(File(filesDir, FILE_NAME), stoppedJson(notice))
             true
         }
     }.getOrDefault(false)
+
+    /** 兼容便捷入口（内部/测试用）；生产停机出口一律走 [writeStoppedIf]。 */
+    fun writeStopped(filesDir: File, notice: String? = null): Boolean =
+        writeStoppedIf(filesDir, notice, null) { true }
 
     /**
      * 【审计返工 B1】运行态快照的**带状态复核的原子写入**。
