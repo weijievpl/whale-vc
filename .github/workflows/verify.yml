@@ -86,16 +86,27 @@ jobs:
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
 
-      # 仓库里的 gradle-wrapper.properties 的 distributionUrl 指向本机
-      # file:///home/coomi/toolchains/gradle/gradle-8.14.4-bin.zip，任何其他机器
-      # （含 CI）都拿不到。这里**只在 CI 工作区内**改成官方 https 地址，
-      # 不改仓库文件；仓库侧要不要修，等负责人定。
-      - name: 修正 Gradle wrapper 的本机 file:// 地址（仅 CI 内）
+      # 仓库里有 3 处**本机专属**硬编码，任何其他机器（含 CI）都跑不了。
+      # 这里**只在 CI 工作区内**改，不动仓库文件；仓库侧要不要正式修，等负责人定。
+      #   1. gradle-wrapper.properties: distributionUrl=file:///home/coomi/toolchains/gradle/...
+      #   2. gradle.properties: org.gradle.java.home=/home/coomi/toolchains/temurin-17
+      #   3. gradle.properties: android.aapt2FromMavenOverride=/home/coomi/toolchains/qemu-user/...
+      #      （本机是 arm64 用 qemu 跑 x86 aapt2；CI 是原生 x86_64，用 Maven 默认 aapt2 即可）
+      - name: 清掉本机专属路径硬编码（仅 CI 内）
         run: |
           set -x
-          F=android/gradle/wrapper/gradle-wrapper.properties
-          sed -i 's#^distributionUrl=.*#distributionUrl=https\://services.gradle.org/distributions/gradle-8.14.4-bin.zip#' "$F"
-          grep distributionUrl "$F"
+          W=android/gradle/wrapper/gradle-wrapper.properties
+          sed -i 's#^distributionUrl=.*#distributionUrl=https\://services.gradle.org/distributions/gradle-8.14.4-bin.zip#' "$W"
+          grep distributionUrl "$W"
+
+          G=android/gradle.properties
+          cp "$G" /tmp/gradle.properties.orig
+          sed -i '/^org\.gradle\.java\.home=/d' "$G"
+          sed -i '/^android\.aapt2FromMavenOverride=/d' "$G"
+          echo "--- gradle.properties diff ---"
+          diff /tmp/gradle.properties.orig "$G" || true
+          echo "--- 生效内容 ---"
+          cat "$G"
 
       # 注意：CI 上没有本机 Gradle 缓存，必须**去掉 --offline**（本机 tools/verify.sh 走离线）。
       - name: 单测 + prod/design debug 构建
