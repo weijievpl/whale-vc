@@ -45,6 +45,11 @@ jobs:
       - name: 护栏自身也要被验证（15 个正反例）
         run: python3 tools/test-ci-assert-tests.py
 
+      # verify.sh 的参数组装：含空格 / glob 的 AAPT2 路径必须作为单个参数送达，
+      # 且显式给了不可执行的 AAPT2_OVERRIDE 必须 exit 2（PR #57 B1 回归）。
+      - name: verify.sh 参数安全回归（5 个用例）
+        run: sh tools/test-verify-args.sh
+
   unit-and-build:
     name: 单测 + 双变体构建
     runs-on: ubuntu-latest

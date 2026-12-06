@@ -26,13 +26,10 @@ sh "$REPO/tools/check-no-secrets.sh"
 # 标准 x86_64 机器直接用 Maven 自带 aapt2；只有「显式设了 AAPT2_OVERRIDE」或
 # 「非 x86_64 架构且本机探测到可用的 aapt2 覆盖件」时才追加覆盖参数。
 # 这样 ARM64 离线本机仍能编，同时不会把本机路径写进仓库、也不污染 CI。
-AAPT2_ARG=""
 ARCH=$(uname -m 2>/dev/null || echo unknown)
-pick_aapt2() {
-  if [ -n "${AAPT2_OVERRIDE:-}" ]; then
-    [ -x "${AAPT2_OVERRIDE}" ] && { printf '%s\n' "${AAPT2_OVERRIDE}"; return 0; }
-    return 1
-  fi
+
+# 仅做「架构相关的自动探测」；显式 AAPT2_OVERRIDE 由下面的分支单独处理。
+pick_aapt2_auto() {
   case "$ARCH" in
     x86_64|amd64|i386|i686) return 1 ;;
   esac
@@ -43,17 +40,33 @@ pick_aapt2() {
   done
   return 1
 }
-if AAPT2=$(pick_aapt2); then
-  AAPT2_ARG="-Pandroid.aapt2FromMavenOverride=$AAPT2"
+
+AAPT2=""
+if [ -n "${AAPT2_OVERRIDE:-}" ]; then
+  # 显式指定了却不可执行 → 明确报错退出，绝不静默忽略（否则会退化成 Maven aapt2
+  # 然后在 ARM64 上编到一半才炸，很难定位）。
+  if [ ! -x "${AAPT2_OVERRIDE}" ]; then
+    echo "[verify] 错误：AAPT2_OVERRIDE 已设置但不可执行：${AAPT2_OVERRIDE}" >&2
+    exit 2
+  fi
+  AAPT2="${AAPT2_OVERRIDE}"
+  echo "[verify] 使用显式 aapt2 覆盖：$AAPT2"
+elif AAPT2=$(pick_aapt2_auto); then
   echo "[verify] 架构 $ARCH，使用 aapt2 覆盖：$AAPT2"
 else
+  AAPT2=""
   echo "[verify] 架构 $ARCH，使用 Maven 自带 aapt2"
 fi
 
-# 注意：$AAPT2_ARG 故意不加引号（要么为空、要么是单个 -P 参数），路径含空格时请改用
-# ~/.gradle/gradle.properties 里的 android.aapt2FromMavenOverride 配置。
+# 【POSIX 安全传参】用位置参数拼接，而不是拼一个字符串再不加引号展开：
+# 后者会让含空格 / 通配符（* ?）的路径被 word splitting + pathname expansion 拆碎，
+# Gradle 会收到半个路径。set -- 之后 "$@" 的每个元素都严格是一个完整参数。
+if [ -n "$AAPT2" ]; then
+  set -- "-Pandroid.aapt2FromMavenOverride=$AAPT2" "$@"
+fi
+
 ./gradlew \
   :app:testProdDebugUnitTest \
   :app:assembleProdDebug \
   :app:assembleDesignDebug \
-  --offline --max-workers=1 --no-daemon "$@" $AAPT2_ARG
+  --offline --max-workers=1 --no-daemon "$@"

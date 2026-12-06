@@ -124,8 +124,9 @@ cd android
 ./gradlew :app:assembleDesignDebug         # UI 测试版 com.whalevc.design
 ```
 
-> **构建配置是可移植的**：仓库里没有任何本机路径硬编码，标准 PC / Linux（x86_64）clone 后直接 `./gradlew` 即可。
-> ARM64 等需要 aapt2 覆盖的环境，用 `JAVA_HOME` / `ANDROID_HOME` / `AAPT2_OVERRIDE` 环境变量，或写进个人 `~/.gradle/gradle.properties`（`org.gradle.java.home`、`android.aapt2FromMavenOverride`），不要改仓库里的跟踪文件；`tools/verify.sh` 会自动探测并只在非 x86_64 时追加该参数。
+> **Gradle 跟踪配置零本机硬编码**：`android/gradle.properties` 与 `android/gradle/wrapper/gradle-wrapper.properties` 里没有任何个人机器路径，标准 PC / Linux（x86_64）clone 后直接 `./gradlew` 即可。
+> **`tools/verify.sh` 保留旧环境可选 fallback**：它会在 `AAPT2_OVERRIDE` 显式设置（或非 x86_64 架构且本机探测到可用覆盖件）时，用 POSIX 位置参数把 `-Pandroid.aapt2FromMavenOverride=<路径>` 作为**单个参数**追加给 Gradle；x86_64 上绝不附加。这是给 ARM64 / 离线老环境的便利，不是仓库配置的一部分。
+> 需要长期生效的个人设置请写进 `~/.gradle/gradle.properties`（`org.gradle.java.home`、`android.aapt2FromMavenOverride`）或用 `JAVA_HOME` / `ANDROID_HOME` 环境变量，**不要改仓库里的跟踪文件**。
 > Gradle 发行版固定为官方 8.14.4 并带 `distributionSha256Sum` 校验；离线环境只要 `~/.gradle/wrapper/dists/` 里已有该版本缓存即可 `--offline` 构建。
 
 > 代码命名空间仍为 `com.rvc.app`（Kotlin 包 / JNI 符号不变），只有 `applicationId` 是 `com.whalevc.*`。
