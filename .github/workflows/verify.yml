@@ -1,0 +1,150 @@
+name: verify
+
+# 目的：把「测试到底跑没跑过」从"主体单方面声明"变成**官方机器可核**的事实。
+#
+# 为什么需要它：云端审计没有 Android SDK，跑不了 Gradle；技术大脑也不宜为每一单
+# 花额度复跑。于是「全绿」这一环长期只能靠信任主体。GitHub 官方 runner 拉干净
+# 代码跑一遍，PR 页面直接亮绿勾/红叉，谁都没法编。
+#
+# 能力边界（别把它当质量证明）：本 workflow 只跑 **JVM 单测 + debug 双变体 assemble**。
+# 不覆盖真机 QNN/HTP、ContentProvider 一次性流、弱网断点续传、release 签名 ——
+# 那些仍必须真机验收。绿勾 ≠ 产品正确。
+#
+# 本仓库是 public repo，Actions 分钟数免费。
+
+on:
+  pull_request:
+    branches: [ main ]
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secrets:
+    name: 密钥扫描
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: tools/check-no-secrets.sh
+        run: sh tools/check-no-secrets.sh
+
+  guard-selftest:
+    name: 护栏脚本正反自测
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: 护栏自身也要被验证（15 个正反例）
+        run: python3 tools/test-ci-assert-tests.py
+
+  unit-and-build:
+    name: 单测 + 双变体构建
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: 安装 Python 3.12（Chaquopy 构建期需要）
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # 不用第三方 action：ubuntu-latest 镜像自带 Android SDK（含 cmdline-tools），
+      # 直接用它，少一层外部依赖，失败时也能打印路径自己定位。
+      - name: 安装 Android SDK 组件（真实包名 platforms;android-37.0）
+        run: |
+          set -x
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKMGR" ] || { echo "::error::找不到 sdkmanager"; ls -la "$SDK" || true; exit 1; }
+          yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
+          # 不吞错：组件装不上就第一时间显红，别等到构建阶段才报莫名其妙的错。
+          "$SDKMGR" --install "platform-tools" "build-tools;35.0.0"
+
+          # 实测（run 47598057185 日志 L260）：Google SDK 仓库里 37 平台的真实包名是
+          # `platforms;android-37.0`，**没有** `platforms;android-37`；runner 镜像通常
+          # 已预装 37.0，缺了才装。
+          if [ ! -d "$SDK/platforms/android-37.0" ]; then
+            "$SDKMGR" --channel=3 --install "platforms;android-37.0" \
+              || { echo "::error::装不到 platforms;android-37.0"; "$SDKMGR" --channel=3 --list | grep -E "platforms;android-3[6-9]" | head -20 || true; exit 1; }
+          fi
+
+          # AGP 的 compileSdk = 37 只会去 platforms/android-37 找；补一个软链过去。
+          # 防 dangling symlink：用 -sfn 覆盖式创建，并校验目标真实可读。
+          ln -sfn android-37.0 "$SDK/platforms/android-37"
+          if [ ! -f "$SDK/platforms/android-37/source.properties" ]; then
+            echo "::error::软链 platforms/android-37 -> android-37.0 无效（dangling）"
+            ls -la "$SDK/platforms" || true
+            exit 1
+          fi
+          echo "软链就绪：$(readlink -f "$SDK/platforms/android-37")"
+
+          ls -la "$SDK/platforms" | head -20
+          echo "--- android-37(source) ---"; cat "$SDK/platforms/android-37/source.properties" || true
+          "$SDKMGR" --list_installed
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+
+      # 仓库里有 3 处**本机专属**硬编码，任何其他机器（含 CI）都跑不了。
+      # 这里**只在 CI 工作区内**改，不动仓库文件；仓库侧要不要正式修，等负责人定。
+      #   1. gradle-wrapper.properties: distributionUrl=file:///home/coomi/toolchains/gradle/...
+      #   2. gradle.properties: org.gradle.java.home=/home/coomi/toolchains/temurin-17
+      #   3. gradle.properties: android.aapt2FromMavenOverride=/home/coomi/toolchains/qemu-user/...
+      #      （本机是 arm64 用 qemu 跑 x86 aapt2；CI 是原生 x86_64，用 Maven 默认 aapt2 即可）
+      - name: 清掉本机专属路径硬编码（仅 CI 内）
+        run: |
+          set -x
+          W=android/gradle/wrapper/gradle-wrapper.properties
+          sed -i 's#^distributionUrl=.*#distributionUrl=https\://services.gradle.org/distributions/gradle-8.14.4-bin.zip#' "$W"
+          grep distributionUrl "$W"
+
+          G=android/gradle.properties
+          cp "$G" /tmp/gradle.properties.orig
+          sed -i '/^org\.gradle\.java\.home=/d' "$G"
+          sed -i '/^android\.aapt2FromMavenOverride=/d' "$G"
+          echo "--- gradle.properties diff ---"
+          diff /tmp/gradle.properties.orig "$G" || true
+          echo "--- 生效内容 ---"
+          cat "$G"
+
+      # 注意：CI 上没有本机 Gradle 缓存，必须**去掉 --offline**（本机 tools/verify.sh 走离线）。
+      - name: 单测 + prod/design debug 构建
+        env:
+          RVC_BUILD_PYTHON: python3
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew \
+            :app:testProdDebugUnitTest \
+            :app:assembleProdDebug \
+            :app:assembleDesignDebug \
+            --no-daemon --max-workers=2 --stacktrace
+
+      # 即使上一步失败也要跑：把"为什么失败"变成结构化结论，而不是只看红叉。
+      - name: 断言单测真实执行、零失败、数量未缩水
+        if: always()
+        run: python3 tools/ci-assert-tests.py
+
+      - name: 上传测试报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-results
+          path: android/app/build/test-results/testProdDebugUnitTest/*.xml
+          if-no-files-found: warn
+          retention-days: 14

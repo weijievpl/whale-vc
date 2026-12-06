@@ -56,9 +56,15 @@
 
 ## 验证方式
 
-- 一键复现：`sh tools/verify.sh`（JVM 单测 + prod/design debug 构建，离线、不安装）
-- 当前基线：**130 个 JVM 单测通过；assembleProdDebug / assembleDesignDebug 成功**
+- 一键复现（本机）：`sh tools/verify.sh`（JVM 单测 + prod/design debug 构建，离线、不安装）
+- 一键复现（官方机器）：`.github/workflows/verify.yml` —— 每个 PR / push 到 `main` 时由 GitHub Actions 自动跑
+  密钥扫描 + 全量 JVM 单测 + prod/design debug 构建，结果直接显示在 PR 页面，**不依赖任何一方口头声明**
+- 防造假护栏：`python3 tools/ci-assert-tests.py` —— 严格 XML 解析 + 逐 `<testcase>` 交叉核对，
+  断言「用例数 == 源码 `@Test` 注解数」「`failures == errors == skipped == 0`」「用例数 >= 棘轮下限」，
+  防止删测试 / `@Ignore` 静默跳过 / 伪造或截断测试报告凑绿
+- 当前基线：**149 个 JVM 单测通过（117 + #52 的 13 + #53 的 9 + #54 的 10）；assembleProdDebug / assembleDesignDebug 成功**
 - 回归用例自证：把 `deleteRole` 回退成旧实现后 `DeleteRoleSafetyTest` 有 3 个用例失败（`disk id must not delete the onnx directory it resolves to` / `disk fallback directory is not deleted by a non-matching id` / `deleteRole must not reuse resolveRoleDir`），恢复修复后 13/13 通过
+- **能力边界**：以上只覆盖 JVM 单测 + debug 构建，**不覆盖**真机 QNN/HTP、ContentProvider 一次性流、弱网断点续传、release 签名
 - 未运行：真机、设备、Root、真实 provider/更新服务器测试（NOT RUN）
 
 ## 已知残留（需负责人/真机决策）

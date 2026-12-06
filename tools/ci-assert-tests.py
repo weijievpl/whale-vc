@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""CI 护栏：断言 JVM 单测「真跑了、没失败、没被跳过、没被偷偷删」。
+
+背景：云端审计没有 Android SDK，跑不了 Gradle；技术大脑也不宜为每一单花额度
+复跑。于是「测试全绿」长期只有主体单方面声明 —— 这个脚本把它变成**机器可核**
+的事实，在 GitHub 官方 runner 上每次 PR 自动跑。
+
+设计原则：**fail-closed（默认失败）**。任何「读不懂 / 对不上 / 少东西」的情况
+一律 `exit 1`，绝不放行。
+
+五道断言（任一不过 → 退出码 1）：
+
+1. JUnit XML 必须能被 `xml.etree.ElementTree` **严格解析**（截断/畸形 → 失败）；
+2. 根元素只能是 `<testsuite>` 或 `<testsuites>`，且每个 `<testsuite>` 的
+   `tests` / `failures` / `errors` / `skipped` 必须是非负整数，
+   并与它下面**实际的 `<testcase>` 子节点统计完全一致**
+   （防止属性写 0 但子节点里藏着 `<failure>`）；
+3. 若根是 `<testsuites>` 且带汇总属性，必须等于所有子 `<testsuite>` 之和；
+4. 全局 `failures == 0`、`errors == 0`、**`skipped == 0`**
+   （`skipped > 0` 等于留了 `@Ignore` / `Assume` 静默跳过绕过的口子，直接判失败）；
+5. 全局用例总数 **等于** 测试源码里 `@Test` 注解的数量，且 **>= `MIN_TESTS`**
+   （棘轮下限，只许上调）。
+
+用法（仓库根目录）：
+    python3 tools/ci-assert-tests.py
+    python3 tools/ci-assert-tests.py --results-glob '...' --tests-dir '...' --min-tests 3
+
+加测试后请**上调** `MIN_TESTS`；不要为了过 CI 而调低它。
+"""
+import argparse
+import glob
+import os
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+# 棘轮下限：2026-12-06 合入 #52/#53/#54 后 main 的实测基线是 149。只许上调。
+DEFAULT_MIN_TESTS = 149
+DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
+DEFAULT_TESTS_DIR = "android/app/src/test"
+
+ALLOWED_ROOTS = ("testsuite", "testsuites")
+SUITE_COUNTERS = ("tests", "failures", "errors", "skipped")
+
+
+class GuardFailure(Exception):
+    """任何 fail-closed 判定都抛它，由 main() 统一转成 exit 1。"""
+
+
+def fail(message: str):
+    raise GuardFailure(message)
+
+
+def int_attr(node: ET.Element, name: str, required: bool) -> int:
+    raw = node.get(name)
+    if raw is None:
+        if required:
+            fail(f"<{node.tag}> 缺少必需属性 {name}（无法证明用例数）")
+        return 0
+    text = raw.strip()
+    if not re.fullmatch(r"\d+", text):
+        fail(f"<{node.tag}> 属性 {name}={raw!r} 不是非负整数")
+    return int(text)
+
+
+def parse_suite(path: str, suite: ET.Element) -> dict:
+    name = suite.get("name") or "?"
+    declared = {key: int_attr(suite, key, key == "tests") for key in SUITE_COUNTERS}
+    cases = suite.findall("testcase")
+    if len(cases) != declared["tests"]:
+        fail(
+            f"{path} <testsuite {name}> 声明 tests={declared['tests']}，"
+            f"实际 <testcase> 有 {len(cases)} 个（属性与实际不符）"
+        )
+    actual = {
+        "failures": sum(1 for c in cases if c.find("failure") is not None),
+        "errors": sum(1 for c in cases if c.find("error") is not None),
+        "skipped": sum(1 for c in cases if c.find("skipped") is not None),
+    }
+    for key, value in actual.items():
+        if value != declared[key]:
+            fail(
+                f"{path} <testsuite {name}> 声明 {key}={declared[key]}，"
+                f"实际含 <{key[:-1] if key != 'errors' else 'error'}> 子元素的用例有 {value} 个"
+            )
+    return declared
+
+
+def parse_file(path: str) -> list:
+    try:
+        root = ET.parse(path).getroot()
+    except ET.ParseError as exc:
+        fail(f"{path}: XML 解析失败（畸形/截断，可能是伪造或没写完）：{exc}")
+    except OSError as exc:
+        fail(f"{path}: 读取失败：{exc}")
+    if root.tag not in ALLOWED_ROOTS:
+        fail(f"{path}: 根元素 <{root.tag}> 不是 <testsuite>/<testsuites>")
+    suites = list(root.iter("testsuite"))
+    if not suites:
+        fail(f"{path}: 没有任何 <testsuite> 节点")
+    records = [parse_suite(path, suite) for suite in suites]
+    if root.tag == "testsuites":
+        for key in SUITE_COUNTERS:
+            if root.get(key) is None:
+                continue
+            declared = int_attr(root, key, False)
+            summed = sum(r[key] for r in records)
+            if declared != summed:
+                fail(f"{path}: <testsuites {key}={declared}> 与子 suite 之和 {summed} 不一致")
+    return records
+
+
+def count_source_at_tests(tests_dir: str) -> int:
+    total = 0
+    for path in glob.glob(os.path.join(tests_dir, "**", "*.kt"), recursive=True):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                total += len(re.findall(r"^\s*@Test\b", fh.read(), re.M))
+        except OSError as exc:
+            fail(f"{path}: 读取失败：{exc}")
+    return total
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="断言 JVM 单测真实执行、零失败、零跳过、数量未缩水")
+    parser.add_argument("--results-glob", default=DEFAULT_RESULTS_GLOB)
+    parser.add_argument("--tests-dir", default=DEFAULT_TESTS_DIR)
+    parser.add_argument("--min-tests", type=int, default=DEFAULT_MIN_TESTS)
+    args = parser.parse_args(argv)
+
+    try:
+        paths = sorted(glob.glob(args.results_glob))
+        if not paths:
+            fail(f"没有找到测试结果：{args.results_glob}（单测可能根本没跑）")
+
+        records = []
+        for path in paths:
+            records.extend(parse_file(path))
+
+        total = sum(r["tests"] for r in records)
+        failures = sum(r["failures"] for r in records)
+        errors = sum(r["errors"] for r in records)
+        skipped = sum(r["skipped"] for r in records)
+        annotated = count_source_at_tests(args.tests_dir)
+
+        print(f"JUnit XML : tests={total} failures={failures} errors={errors} skipped={skipped} （{len(paths)} 个文件）")
+        print(f"源码 @Test: {annotated}")
+        print(f"下限      : {args.min_tests}")
+
+        problems = []
+        if failures:
+            problems.append(f"存在失败用例：failures={failures}")
+        if errors:
+            problems.append(f"存在错误用例：errors={errors}")
+        if skipped:
+            problems.append(f"存在被跳过的用例：skipped={skipped}（不允许静默跳过，等于留了 @Ignore 绕过口）")
+        if total != annotated:
+            problems.append(f"用例数与源码 @Test 注解不一致：XML={total} 源码={annotated}")
+        if total < args.min_tests:
+            problems.append(f"用例数低于棘轮下限：{total} < {args.min_tests}")
+        if problems:
+            for problem in problems:
+                print(f"[FAIL] {problem}")
+            return 1
+    except GuardFailure as exc:
+        print(f"[FAIL] {exc}")
+        return 1
+
+    print("\n[OK] 单测真实执行、零失败、零跳过、数量未缩水。")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
