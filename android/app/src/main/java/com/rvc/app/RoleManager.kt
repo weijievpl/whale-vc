@@ -465,21 +465,31 @@ object RoleManager {
     fun importUri(context: Context, uri: Uri, filesDir: File): String {
         val tmp = SafeZipInstaller.newScratchFile(filesDir, ".incoming")
         try {
-            val declaredSize = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)
-                ?.use { cursor -> if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else -1L }
-                ?: -1L
+            // 【A2】部分第三方 provider 的 SIZE 元查询会抛 SecurityException /
+            // UnsupportedOperationException；元查询只是优化提示，失败不应阻断导入——
+            // 真正的硬保护是下面的流式 2 GiB 上限。
+            val declaredSize = runCatching {
+                context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)
+                    ?.use { cursor -> if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else -1L }
+                    ?: -1L
+            }.getOrDefault(-1L)
             require(declaredSize < 0L || declaredSize <= SafeZipInstaller.MAX_ARCHIVE_BYTES) { "ZIP 文件超过 2 GiB 导入上限" }
+            // 【A2】整个导入只打开一次流：前 4 字节魔数校验与有界拷贝在同一条流里完成，
+            // 兼容微信/QQ 那种「同一 URI 只能 openInputStream 一次」的一次性管道 provider。
             context.contentResolver.openInputStream(uri)?.use { input ->
-                tmp.outputStream().buffered().use { output -> input.copyBoundedTo(output, SafeZipInstaller.MAX_ARCHIVE_BYTES) }
+                tmp.outputStream().buffered().use { output ->
+                    BoundedStreams.copyZipStreamBounded(
+                        input,
+                        output,
+                        SafeZipInstaller.MAX_ARCHIVE_BYTES,
+                        "ZIP 压缩文件超过 2 GiB 导入上限",
+                    )
+                }
             } ?: error("无法打开所选文件")
             return importZipFile(tmp, filesDir)
         } finally {
             tmp.delete()
         }
-    }
-
-    private fun java.io.InputStream.copyBoundedTo(output: java.io.OutputStream, maxBytes: Long) {
-        BoundedStreams.copyBounded(this, output, maxBytes, "ZIP 压缩文件超过 2 GiB 导入上限")
     }
 
     /** 导入本地 zip 文件(下载/复制后的路径)。 */

@@ -18,6 +18,55 @@ object BoundedStreams {
         }
     }
 
+    /**
+     * 【A2】单次流 ZIP 导入：先**循环读满前 4 字节**校验本地文件头魔数 `PK\x03\x04`，
+     * 通过后再继续有界拷贝，全程只消费传入的这一条流。
+     *
+     * 为什么要这样：
+     * - 微信 / QQ / 部分云盘的 `content://` 是**一次性管道** provider，同一个 URI 第二次
+     *   `openInputStream()` 会直接失败——所以「预检一次 + 拷贝再开一次」的写法必炸；
+     * - `InputStream.read(ByteArray)` **不保证**一次填满缓冲区，慢速/分片管道首读只返回
+     *   1–3 字节时，旧写法会把合法 ZIP 误判成「不是有效的 ZIP 压缩包」；
+     * - 非 ZIP 大文件（误选几百 MB 视频）必须在读出 4 字节后立刻拒止，不能先整份拷进私有目录。
+     *
+     * 失败语义：魔数不符或不足 4 字节 → 抛 [invalidHeaderMessage]，且**不向 output 写任何字节**、
+     * 不继续读取后续数据；超过 [maxBytes] → 抛 [sizeLimitMessage]，且**不写出越界块**。
+     */
+    fun copyZipStreamBounded(
+        input: InputStream,
+        output: OutputStream,
+        maxBytes: Long,
+        sizeLimitMessage: String,
+        invalidHeaderMessage: String = "所选文件不是有效的 ZIP 压缩包",
+    ) {
+        require(maxBytes >= 4L) { "maxBytes 至少为 4" }
+        val header = ByteArray(4)
+        var filled = 0
+        while (filled < 4) {
+            val n = input.read(header, filled, 4 - filled)
+            if (n < 0) break
+            filled += n
+        }
+        if (filled < 4) throw IllegalArgumentException(invalidHeaderMessage)
+        if (header[0] != 0x50.toByte() || header[1] != 0x4B.toByte() ||
+            header[2] != 0x03.toByte() || header[3] != 0x04.toByte()
+        ) {
+            throw IllegalArgumentException(invalidHeaderMessage)
+        }
+        output.write(header, 0, 4)
+        var copied = 4L
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            if (n == 0) continue
+            // 用减法判定，避免 copied + n 溢出；越界时先抛再写，保证不写出越界字节。
+            require(n.toLong() <= maxBytes - copied) { sizeLimitMessage }
+            output.write(buffer, 0, n)
+            copied += n
+        }
+    }
+
     /** 有上限地读入字节：超过上限立即抛 IllegalArgumentException。 */
     fun readBounded(input: InputStream, maxBytes: Int, message: String): ByteArray {
         require(maxBytes > 0) { "maxBytes 必须为正" }

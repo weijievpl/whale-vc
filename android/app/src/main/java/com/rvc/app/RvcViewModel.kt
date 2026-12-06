@@ -389,8 +389,13 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * 外部「用鲸变打开 / 分享」.zip 导入入口：
-     * 先校验文件头是否为 ZIP 魔数 (PK\x03\x04)，避免误打开非 ZIP 文件白拷大文件或报错。
+     * 外部「用鲸变打开 / 分享」.zip 导入入口。
+     *
+     * 【A2】这里**不再**单独 `openInputStream(uri)` 做魔数预检：微信 / QQ 等一次性管道
+     * provider 对同一 URI 第二次打开会直接失败，旧写法因此必然导入失败；且旧预检的
+     * 单次 `read(ByteArray(4))` 不保证读满 4 字节，分片流会把合法 ZIP 误判成非法。
+     * 魔数校验与 2 GiB 有界拷贝统一由 `RoleManager.importUri` →
+     * `BoundedStreams.copyZipStreamBounded` 在**同一条流**里完成。
      */
     fun importExternalZip(uri: Uri) {
         viewModelScope.launch {
@@ -398,12 +403,6 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             val msg = withContext(Dispatchers.IO) {
                 runCatching {
                     val app = getApplication<Application>()
-                    val header = ByteArray(4)
-                    val read = app.contentResolver.openInputStream(uri)?.use { it.read(header) } ?: -1
-                    val isZip = read >= 4 &&
-                        header[0] == 0x50.toByte() && header[1] == 0x4B.toByte() &&
-                        header[2] == 0x03.toByte() && header[3] == 0x04.toByte()
-                    if (!isZip) error("所选文件不是有效的 ZIP 压缩包")
                     val id = RoleManager.importUri(app, uri, core.filesDir)
                     if (id == "shared") "共享件导入完成 ✔" else "模型导入完成：$id"
                 }.getOrElse { "导入失败：${it.message ?: it.javaClass.simpleName}" }
