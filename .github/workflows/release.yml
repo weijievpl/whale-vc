@@ -23,7 +23,11 @@ on:
         type: string
   push:
     tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+'
+      # 注意：GitHub Actions 的 tags 过滤是 fnmatch glob，不是正则。
+      # `+` 在这里是字面字符，`v[0-9]+.[0-9]+.[0-9]+` 永远匹配不到 v0.5.1。
+      # 因此这里只做粗筛（v 开头、至少三段），严格格式由下方 bash 正则
+      # `^v[0-9]+\.[0-9]+\.[0-9]+$` 兜底。
+      - 'v*.*.*'
 
 permissions:
   contents: read
@@ -57,13 +61,19 @@ jobs:
           TAG="$INPUT_TAG"
           if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
             TAG="$REF_NAME"
+          else
+            # 手动发版只允许在 main 上执行：防止在特性分支/个人分支误发正式版。
+            if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+              echo "::error::workflow_dispatch 只允许在 main 分支执行（当前 $GITHUB_REF）"
+              exit 1
+            fi
           fi
           if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "::error::TAG 格式非法：'$TAG'（必须形如 v0.5.1）"
             exit 1
           fi
           echo "TAG=$TAG" >> "$GITHUB_ENV"
-          echo "已确定目标 TAG=$TAG（event=$EVENT_NAME）"
+          echo "已确定目标 TAG=$TAG（event=$EVENT_NAME，ref=$GITHUB_REF）"
 
       # ── 2. 一致性闸门 ─────────────────────────────────────────────────────
       - name: 一致性闸门（版本号 / 干净工作区 / 未发布过）
