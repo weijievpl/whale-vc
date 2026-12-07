@@ -22,7 +22,7 @@ class UpdaterUrlBoundaryTest {
             "http://github.com/weijievpl/whale-vc/releases/download/v1/app-debug.apk",
             "https://github.com:8443/weijievpl/whale-vc/releases/download/v1/app-debug.apk",
             "https://github.com/weijievpl/whale-vc/releases/download/v1/extra/app-debug.apk",
-            "https://github.com/weijievpl/whale-vc/releases/download/v1/app-release.apk",
+            "https://github.com/weijievpl/whale-vc/releases/download/v1/release.apk",
             "https://github.com/weijievpl/whale-vc/releases/download/v1/../app-debug.apk",
             "https://github.com/weijievpl/whale-vc/releases/download/v1%2F..%2Fapp-debug.apk",
         ).forEach { rejected { Updater.requireGithubReleaseApkUrl(it) } }

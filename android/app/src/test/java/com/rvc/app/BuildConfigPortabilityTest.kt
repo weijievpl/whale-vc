@@ -77,4 +77,41 @@ class BuildConfigPortabilityTest {
         assertFalse("CI 不得再用 sed 改仓库跟踪文件绕过本机路径", text.contains("sed -i"))
         assertFalse("CI 不得再引用 /home/coomi", text.contains("/home/coomi"))
     }
+
+    /**
+     * 【正式签名护栏】release 签名只能来自环境变量；口令/路径绝不进仓库；
+     * 4 个变量缺失时**绝不**静默回退 debug 签名（否则会「看着能装、实际换了签名」，
+     * 直接毁掉 OTA 升级链）。
+     */
+    @Test
+    fun `release signing comes only from env vars and never falls back to debug`() {
+        val text = tracked("../android/app/build.gradle.kts")
+        listOf(
+            "WHALEVC_KEYSTORE_PATH",
+            "WHALEVC_KEYSTORE_PASSWORD",
+            "WHALEVC_KEY_ALIAS",
+            "WHALEVC_KEY_PASSWORD",
+        ).forEach { name ->
+            assertTrue(
+                "正式签名参数必须从环境变量读取：System.getenv(\"$name\")",
+                text.contains("System.getenv(\"$name\")"),
+            )
+        }
+        assertFalse(
+            "不得把 keystore 口令硬编码进仓库",
+            Regex("storePassword\\s*=\\s*\"[A-Za-z0-9]").containsMatchIn(text),
+        )
+        assertFalse(
+            "不得把 keystore 绝对路径硬编码进仓库",
+            Regex("storeFile\\s*=\\s*file\\(\"").containsMatchIn(text),
+        )
+        assertFalse(
+            "release 不得回退 debug 签名",
+            text.contains("signingConfigs.getByName(\"debug\")"),
+        )
+        assertTrue(
+            "4 个环境变量齐全时才绑定 release 签名",
+            text.contains("signingConfig = signingConfigs.getByName(\"release\")"),
+        )
+    }
 }

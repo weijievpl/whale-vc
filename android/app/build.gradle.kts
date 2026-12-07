@@ -21,6 +21,27 @@ fun gitBuildMetadata(): String = try {
 
 val gitBuildMetadata = gitBuildMetadata()
 
+// ── 正式 Release 签名：只从环境变量注入（fail-closed，零密钥进仓库）───────────
+// 三态语义（防止「半残配置」悄悄产出未签名包、或静默回退 debug 签名）：
+//   1) 4 个环境变量全部非空 → 绑定 release 签名，且 keystore 文件必须真实存在；
+//   2) 部分非空（1–3 个）   → 配置期直接 error，绝不产出半残包；
+//   3) 4 个全空             → release 保持未签名，**绝不静默回退 debug 签名**，
+//                             也不影响 assembleProdDebug / assembleDesignDebug / 单测。
+val releaseKeystorePath = System.getenv("WHALEVC_KEYSTORE_PATH").orEmpty()
+val releaseKeystorePassword = System.getenv("WHALEVC_KEYSTORE_PASSWORD").orEmpty()
+val releaseKeyAlias = System.getenv("WHALEVC_KEY_ALIAS").orEmpty()
+val releaseKeyPassword = System.getenv("WHALEVC_KEY_PASSWORD").orEmpty()
+val releaseSigningProvidedCount = listOf(
+    releaseKeystorePath,
+    releaseKeystorePassword,
+    releaseKeyAlias,
+    releaseKeyPassword,
+).count { it.isNotBlank() }
+
+if (releaseSigningProvidedCount in 1..3) {
+    error("正式签名环境变量不完整，需同时提供 WHALEVC_KEYSTORE_PATH/PASSWORD/ALIAS/KEY_PASSWORD")
+}
+
 android {
     namespace = "com.rvc.app"
     compileSdk = 37
@@ -63,11 +84,30 @@ android {
         }
     }
 
+    // 正式发布签名：只有 4 个环境变量齐全时才创建，口令/路径永不写进仓库。
+    // CI 由 .github/workflows/release.yml 把 Secrets 解码成临时 .jks 后经 env 注入。
+    signingConfigs {
+        if (releaseSigningProvidedCount == 4) {
+            val keystoreFile = file(releaseKeystorePath)
+            if (!keystoreFile.isFile) {
+                error("WHALEVC_KEYSTORE_PATH 指向的 keystore 不存在：$releaseKeystorePath")
+            }
+            create("release") {
+                storeFile = keystoreFile
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // 未提供 keystore.properties 时使用 Android debug 签名，仅用于本机验证。
-            // 正式发布可在 CI/本地通过 Gradle signing 注入独立签名配置。
             isMinifyEnabled = false
+            // 环境变量缺失时保持未签名（绝不回退 debug 签名，避免「看着能装、实际换签名」）。
+            if (releaseSigningProvidedCount == 4) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

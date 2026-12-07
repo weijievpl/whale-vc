@@ -96,4 +96,42 @@ class UpdaterSafetyTest {
         val missingApk = validManifest().apply { remove("apk_url") }
         assertRejected { Updater.parse(missingApk, "https://raw.githubusercontent.com/weijievpl/whale-vc/main/update.json") }
     }
+
+    // ── PR #60：正式签名资产 `app-release.apk` 放行，`app-debug.apk` 继续兼容 ──
+
+    @Test
+    fun `accepts release apk url and asset fallback`() {
+        val releaseUrl = "https://github.com/weijievpl/whale-vc/releases/download/v0.5.1/app-release.apk"
+        assertEquals(releaseUrl, Updater.requireGithubReleaseApkUrl(releaseUrl))
+
+        val viaAsset = JSONObject()
+            .put("tag", "v0.5.1")
+            .put("version", "0.5.1")
+            .put("version_code", BuildConfig.VERSION_CODE.toLong())
+            .put("asset", "app-release.apk")
+            .put("size", 1000)
+            .put("sha256", "c".repeat(64))
+        val info = Updater.parse(viaAsset, "https://raw.githubusercontent.com/weijievpl/whale-vc/main/update.json")
+        assertTrue(info.apkUrl.endsWith("/releases/download/v0.5.1/app-release.apk"))
+
+        // 历史资产名继续放行（旧 Release / 回滚场景）。
+        val debugUrl = "https://github.com/weijievpl/whale-vc/releases/download/v0.5.1/app-debug.apk"
+        assertEquals(debugUrl, Updater.requireGithubReleaseApkUrl(debugUrl))
+        assertEquals(setOf("app-release.apk", "app-debug.apk"), Updater.ALLOWED_APK_ASSETS)
+    }
+
+    @Test
+    fun `rejects assets outside the whitelist and nested or traversal paths`() {
+        val prefix = "https://github.com/weijievpl/whale-vc/releases/download"
+        listOf(
+            "$prefix/v0.5.1/release.apk",
+            "$prefix/v0.5.1/app-release.apk.bak",
+            "$prefix/v0.5.1/sub/app-release.apk",
+            "$prefix/v0.5.1/app-release.apk/extra",
+            "$prefix/v0..5.1/app-release.apk",
+            "$prefix/v0.5.1/../app-release.apk",
+            "$prefix/v0.5.1%2F..%2Fapp-release.apk",
+            "$prefix//app-release.apk",
+        ).forEach { assertRejected { Updater.requireGithubReleaseApkUrl(it) } }
+    }
 }

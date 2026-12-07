@@ -31,7 +31,7 @@ import java.security.MessageDigest
  *   "tag": "v0.4.201",
  *   "version": "0.4.201",
  *   "notes": "更新说明（纯文本/Markdown 摘要）",
- *   "apk_url": "https://github.com/<owner>/<repo>/releases/download/<tag>/app-debug.apk",
+ *   "apk_url": "https://github.com/<owner>/<repo>/releases/download/<tag>/app-release.apk",
  *   "size": 100715412,
  *   "sha256": "…",           // 可选；有则下载后强校验
  *   "min_version": "0.4.200", // 可选；低于它则强制更新
@@ -46,6 +46,12 @@ object Updater {
     private const val BRANCH = "main"
     private const val MAX_APK_BYTES = 512L * 1024 * 1024
     private const val MAX_UPDATE_JSON_CHARS = 256 * 1024
+
+    /**
+     * Release 资产名白名单。`app-release.apk` 是 0.5.1 起正式签名流水线产出的资产；
+     * `app-debug.apk` 保留兼容历史 Release。**只有这两个名字**能通过校验。
+     */
+    internal val ALLOWED_APK_ASSETS = setOf("app-release.apk", "app-debug.apk")
 
     private const val RELEASE_CHANNEL = "$REPO_URL/releases/latest/download/update.json"
     private const val RAW_CHANNEL =
@@ -236,11 +242,16 @@ object Updater {
         }
         val path = uri.path
         val requiredPrefix = "/$OWNER/$REPO/releases/download/"
-        val tagPart = path.removePrefix(requiredPrefix).removeSuffix("/app-debug.apk")
-        require(path.startsWith(requiredPrefix) && path.endsWith("/app-debug.apk") &&
-            tagPart.matches(Regex("[A-Za-z0-9._-]{1,100}")) && !tagPart.contains("..")) {
-            "更新 APK 不是预期的 Release 资产"
+        require(path.startsWith(requiredPrefix)) { "更新 APK 不是预期的 Release 资产" }
+        // 严格两段：<tag>/<asset>。多级子路径、空段、`..`/`%2F..` 编码点段一律拒绝。
+        val segments = path.removePrefix(requiredPrefix).split("/")
+        require(segments.size == 2) { "更新 APK 不是预期的 Release 资产" }
+        val tagPart = segments[0]
+        val asset = segments[1]
+        require(tagPart.matches(Regex("[A-Za-z0-9._-]{1,100}")) && !tagPart.contains("..")) {
+            "更新 APK 的 Release tag 不合法"
         }
+        require(asset in ALLOWED_APK_ASSETS) { "更新 APK 资产名不在白名单内" }
         return safe
     }
 
