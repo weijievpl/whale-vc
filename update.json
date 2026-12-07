@@ -1,10 +1,10 @@
 {
-  "tag": "v0.5.0",
-  "version": "0.5.0",
-  "version_code": 252,
-  "notes": "### 重要：正式版包名改为 `com.whalevc.app`\n旧包名 `com.rvc.app` 是早期原型遗留。新包名与旧版是**两个不同的应用**，可以共存；\n旧版数据（音色、QNN 编译件、设置）不会自动迁移，需要重新导入。UI 测试版为 `com.whalevc.design`。\n代码命名空间仍是 `com.rvc.app`，只改了 `applicationId`；运行时路径、停止广播、日志目录\n全部改为按实际包名动态计算，不再写死。\n\n### 新界面\n- 三种材质（霜玻璃 / 工程 / 黏土）× 浅色 / 深色，细节全面打磨\n- 模型广场：内置音色下载 + 本地音色统一管理；镜像并行探测择优\n- 设置页精简，低频项收进二级\n\n### 新功能\n- **离线工坊**：音频 / 视频整段变声，原声 / 变声 A/B 试听，分享 WAV\n- **快捷设置磁贴**一键开关变声；通知栏「停止」按钮\n- 打开 / 分享 `.zip` 音色包直接导入；文件名自动识别音调（`_p+12` 等）\n- 虚拟麦页：按需注入、舒适噪声开关\n- ADPF 性能提示会话 + 界面实时块耗时\n- Android 11+ 「所有文件访问」自检与一键授权引导\n\n### 修复（真机）\n- 运行中改参数热切换不生效\n- 停止时虚拟麦残留音：拆除顺序修正 + 120ms 冲刷\n- 读取 `/sdcard/models` 报 EACCES（缺所有文件访问权限时给出引导）\n- Android 15/16 后台拉起麦克风前台服务抛 `SecurityException` 导致闪退\n- 注入仲裁误伤语音唤醒（HOTWORD）录音；断流容忍阈值 8 → 250 块，避免偶发卡顿被误判停流",
-  "apk_url": "https://github.com/weijievpl/whale-vc/releases/download/v0.5.0/app-debug.apk",
-  "size": 99724267,
-  "sha256": "63d5338e66e716daa1ed405d20231c4454ca91bfe882d055ed7857979dcd5d13",
+  "tag": "v0.5.1",
+  "version": "0.5.1",
+  "version_code": 253,
+  "notes": "> **升级提示**：自 0.5.1 起切换为正式发布签名（`app-release.apk`）。从 0.5.0 升级需先备份音色并卸载旧版重装；自 0.5.1 起后续版本支持 App 内无损原地更新。\n\n### 安全与数据保护\n- 外部磁盘模型（`/sdcard/models/` / `disk:`）增加删除、重命名纵深保护：仅允许操作 App 私有角色包；外部模型的破坏性入口改由文件管理器处理。\n- ZIP 导入强化路径穿越、事务恢复、符号链接与大小边界检查；孤立共享件备份可在设置页按需查看并经二次确认清理，不影响已安装模型。\n- 下载断点续传绑定规范源 URL、期望大小和 SHA-256，兼容临时 CDN 签名重定向；已下满文件支持本地校验后恢复完成。\n\n### 体验与稳定性\n- 外部 ZIP 导入使用单次流读取，循环校验 ZIP 魔数并有界拷贝，兼容微信、QQ 等一次性 `content://` 提供方；SIZE 元数据查询失败时安全降级。\n- Glass 界面恢复全局提示胶囊；停机时原子写入 `rvc_status.json` 终态，并串行化停机清理与快速重启，避免旧停机误伤新会话。\n- 角色重命名与删除改在 IO 线程执行；外部磁盘角色的重命名/删除入口收起。\n\n### 工程与诊断\n- 新增 GitHub Actions 官方 CI：密钥扫描、JVM 单测、prod/design 双变体构建；严格解析 JUnit XML，核对实际 testcase、零失败/跳过及测试数量下限。\n- 构建配置移除开发机绝对路径，Gradle Wrapper 使用官方发行版及 SHA-256 校验；ARM64 验证脚本可安全传入 aapt2 覆盖参数。\n- 补充推理后端路由与 ContentVec HTP 实验文档；本版共 185 项 JVM 测试通过，CI 与双变体构建全绿。",
+  "apk_url": "https://github.com/weijievpl/whale-vc/releases/download/v0.5.1/app-release.apk",
+  "size": 89308615,
+  "sha256": "1e409676ddd1999ef70a3898c083e737c5c41f6e314c9a55c810fc49bef86afd",
   "page_url": "https://github.com/weijievpl/whale-vc/releases"
 }
