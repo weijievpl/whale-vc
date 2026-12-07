@@ -83,6 +83,7 @@ jobs:
       # ── 3. 一致性闸门（早失败检查使用只读 token）────────────────────────
       - name: 一致性闸门（版本号 / 干净工作区 / 未发布过）
         env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -102,7 +103,7 @@ jobs:
             git status --porcelain
             exit 1
           fi
-          if gh release view "$TAG" > /dev/null 2>&1; then
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "::error::Release $TAG 已存在，拒绝覆盖；如需重发请先人工处理"
             exit 1
           fi
@@ -396,7 +397,7 @@ jobs:
               sys.exit("update.json page_url 不符合预期")
           print("update.json tag/version/version_code/apk_url/size/sha256/page_url 全部与 outputs 一致")
           PY
-          if gh release view "$TAG" > /dev/null 2>&1; then
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "::error::Release $TAG 已存在，拒绝覆盖（可能有并发发布）"
             exit 1
           fi
@@ -408,10 +409,11 @@ jobs:
           VERSION_NAME: ${{ needs.build-and-sign.outputs.version_name }}
           TARGET_SHA: ${{ needs.build-and-sign.outputs.target_sha }}
           BUNDLE: ${{ runner.temp }}/release-bundle
+          GITHUB_REPOSITORY: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create "$TAG" \
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" \
             --target "$TARGET_SHA" \
             --title "鲸变 WhaleVC $VERSION_NAME" \
             --notes-file "$BUNDLE/release-notes.md" \
