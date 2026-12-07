@@ -40,7 +40,36 @@ else
 fi
 
 echo "== 2/5 构建 =="
-( cd android && ./gradlew :app:assembleProdDebug --offline --max-workers=1 --no-daemon -q )
+# 与 tools/verify.sh 一致：标准 x86_64 使用 Maven 自带 aapt2；只有显式设置
+# AAPT2_OVERRIDE，或非 x86_64 且探测到可执行覆盖件时才覆盖。
+ARCH=$(uname -m 2>/dev/null || echo unknown)
+AAPT2=""
+if [ -n "${AAPT2_OVERRIDE:-}" ]; then
+  if [ ! -x "$AAPT2_OVERRIDE" ]; then
+    echo "AAPT2_OVERRIDE 已设置但不可执行：$AAPT2_OVERRIDE" >&2
+    exit 2
+  fi
+  AAPT2="$AAPT2_OVERRIDE"
+else
+  case "$ARCH" in
+    x86_64|amd64|i386|i686) ;;
+    *)
+      for c in "$HOME/toolchains/qemu-user/aapt2-override/aapt2" \
+               "/home/coomi/toolchains/qemu-user/aapt2-override/aapt2" \
+               "${PREFIX:-/usr}/bin/aapt2"; do
+        if [ -x "$c" ]; then AAPT2="$c"; break; fi
+      done
+      ;;
+  esac
+fi
+GRADLE_ARGS=()
+if [ -n "$AAPT2" ]; then
+  GRADLE_ARGS+=("-Pandroid.aapt2FromMavenOverride=$AAPT2")
+  echo "   架构 $ARCH，使用 aapt2 覆盖：$AAPT2"
+else
+  echo "   架构 $ARCH，使用 Maven 自带 aapt2"
+fi
+( cd android && ./gradlew :app:assembleProdDebug --offline --max-workers=1 --no-daemon -q "${GRADLE_ARGS[@]}" )
 [ -f "$APK" ] || { echo "构建产物不存在: $APK"; exit 1; }
 SIZE=$(stat -c%s "$APK")
 SHA=$(sha256sum "$APK" | cut -d' ' -f1)

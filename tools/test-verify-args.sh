@@ -57,10 +57,11 @@ ok() {
 }
 
 run_verify() {
-  # $1 = PATH 前缀（可为空），其余通过环境变量传给 verify.sh
+  # $1 = PATH 前缀（可为空）；$2 = AAPT2_OVERRIDE（空表示未设置/空值）。
   ARGV_OUT="$ARGV" \
   JAVA_HOME="$TMP/jdk" \
   ANDROID_HOME="$TMP/sdk" \
+  AAPT2_OVERRIDE="${2:-}" \
   HOME="$TMP/home" \
   PATH="$1:$PATH" \
   sh "$FAKE/tools/verify.sh" >"$TMP/out.txt" 2>&1
@@ -75,7 +76,7 @@ mkdir -p "$SPACED_DIR"
 chmod +x "$SPACED_DIR/aapt2"
 SPACED="$SPACED_DIR/aapt2"
 
-if AAPT2_OVERRIDE="$SPACED" run_verify ""; then
+if run_verify "" "$SPACED"; then
   expected="-Pandroid.aapt2FromMavenOverride=$SPACED"
   if grep -Fxq -- "$expected" "$ARGV" 2>/dev/null; then
     count=$(grep -Fc -- "-Pandroid.aapt2FromMavenOverride=" "$ARGV" 2>/dev/null || echo 0)
@@ -103,7 +104,7 @@ mkdir -p "$GLOB_DIR"
 GLOB_PATH="$GLOB_DIR/aapt2*over?ide"
 : > "$GLOB_PATH"
 chmod +x "$GLOB_PATH"
-if AAPT2_OVERRIDE="$GLOB_PATH" run_verify ""; then
+if run_verify "" "$GLOB_PATH"; then
   expected="-Pandroid.aapt2FromMavenOverride=$GLOB_PATH"
   if grep -Fxq -- "$expected" "$ARGV" 2>/dev/null; then
     ok "用例 $CASE：含 * 与 ? 的路径未被 glob 展开"
@@ -119,7 +120,7 @@ fi
 # ---------------------------------------------------------------- 用例 3
 # 显式给了 AAPT2_OVERRIDE 但不可执行：必须明确报错并 exit 2，不能静默忽略。
 CASE=$((CASE + 1))
-if AAPT2_OVERRIDE="$TMP/does-not-exist/aapt2" run_verify ""; then
+if run_verify "" "$TMP/does-not-exist/aapt2"; then
   fail "用例 $CASE：不可执行的 AAPT2_OVERRIDE 竟然返回 0"
 else
   code=$?
@@ -149,7 +150,7 @@ fi
 # ---------------------------------------------------------------- 用例 5
 # 调用方自带的参数必须原样透传，且顺序不被破坏。
 CASE=$((CASE + 1))
-if AAPT2_OVERRIDE="$SPACED" run_verify ""; then
+if run_verify "" "$SPACED"; then
   :
 fi
 if grep -Fxq -- "--offline" "$ARGV" && grep -Fxq -- "--no-daemon" "$ARGV"; then
