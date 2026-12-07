@@ -1,0 +1,320 @@
+name: release
+
+# 目的：把「正式版 APK 怎么来的」从手工操作变成**云端可审计、可复现**的一条流水线。
+#
+# 设计要点（PR #60）：
+#   * 触发只有两种：手填 tag 的 workflow_dispatch，或推送 vX.Y.Z 形状的 tag。
+#   * 权限最小化：顶层 contents: read，只有发版 job 才提权到 contents: write。
+#   * 版本一致性闸门：TAG 必须严格等于 build.gradle.kts 的 versionName，
+#     且工作区必须干净（否则 BuildConfig 会带 +dirty，产物不可复现）。
+#   * 密钥零落盘：4 个 Secrets 只在 runner 临时目录解码成 .jks（chmod 600），
+#     always() 步骤强制删除；任何步骤都不 echo 口令/密钥内容。
+#   * 幂等防覆盖：同名 Release 已存在时直接中止，绝不悄悄覆盖已发布正式版。
+#
+# 注意：本 workflow 只是「签名 + 打包 + 发布」，**不代表**产品功能正确；
+# 真机 QNN/HTP、音频链路仍需独立验收。
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的 tag（形如 v0.5.1，必须与 build.gradle.kts 的 versionName 一致）'
+        required: true
+        type: string
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: 正式签名构建并发布
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+
+    steps:
+      - name: 检出代码（全历史，保证 git 元数据与 tag 可核）
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # ── 1. 目标 TAG ───────────────────────────────────────────────────────
+      - name: 确定目标 TAG 并校验格式
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          TAG="$INPUT_TAG"
+          if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+            TAG="$REF_NAME"
+          fi
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::TAG 格式非法：'$TAG'（必须形如 v0.5.1）"
+            exit 1
+          fi
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "已确定目标 TAG=$TAG（event=$EVENT_NAME）"
+
+      # ── 2. 一致性闸门 ─────────────────────────────────────────────────────
+      - name: 一致性闸门（版本号 / 干净工作区 / 未发布过）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION_NAME=$(grep -E '^[[:space:]]*versionName[[:space:]]*=' android/app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          VERSION_CODE=$(grep -E '^[[:space:]]*versionCode[[:space:]]*=' android/app/build.gradle.kts | head -1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')
+          [ -n "$VERSION_NAME" ] || { echo "::error::读不到 build.gradle.kts 的 versionName"; exit 1; }
+          [ -n "$VERSION_CODE" ] || { echo "::error::读不到 build.gradle.kts 的 versionCode"; exit 1; }
+          printf '%s' "$VERSION_NAME" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
+            || { echo "::error::versionName 非法：$VERSION_NAME"; exit 1; }
+          echo "build.gradle.kts: versionName=$VERSION_NAME versionCode=$VERSION_CODE"
+          if [ "$TAG" != "v$VERSION_NAME" ]; then
+            echo "::error::TAG=$TAG 与 versionName=$VERSION_NAME 不一致（拒绝发错版本）"
+            exit 1
+          fi
+          # 工作区必须干净：否则 BuildConfig.GIT_BUILD_METADATA 会带 +dirty，产物不可复现。
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::工作区不干净，拒绝构建（产物会带 +dirty）"
+            git status --porcelain
+            exit 1
+          fi
+          # 同名 Release 已存在 → 中止，防止误覆盖已发布正式版。
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "::error::Release $TAG 已存在，拒绝覆盖；如需重发请先人工处理"
+            exit 1
+          fi
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "一致性闸门通过：TAG=$TAG versionName=$VERSION_NAME versionCode=$VERSION_CODE"
+
+      # ── 3. 工具链（与 verify.yml 同配方）──────────────────────────────────
+      - name: 安装 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: 安装 Python 3.12（Chaquopy 构建期需要）
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 安装 Android SDK 组件（真实包名 platforms;android-37.0）
+        run: |
+          set -x
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKMGR" ] || { echo "::error::找不到 sdkmanager"; ls -la "$SDK" || true; exit 1; }
+          yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
+          "$SDKMGR" --install "platform-tools" "build-tools;35.0.0"
+
+          if [ ! -d "$SDK/platforms/android-37.0" ]; then
+            "$SDKMGR" --channel=3 --install "platforms;android-37.0" \
+              || { echo "::error::装不到 platforms;android-37.0"; "$SDKMGR" --channel=3 --list | grep -E "platforms;android-3[6-9]" | head -20 || true; exit 1; }
+          fi
+
+          # AGP 的 compileSdk = 37 只会去 platforms/android-37 找；补软链。
+          ln -sfn android-37.0 "$SDK/platforms/android-37"
+          if [ ! -f "$SDK/platforms/android-37/source.properties" ]; then
+            echo "::error::软链 platforms/android-37 -> android-37.0 无效（dangling）"
+            ls -la "$SDK/platforms" || true
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+
+      # ── 4. 质量闸门（发版前必须全绿）──────────────────────────────────────
+      - name: 密钥扫描（0 命中才继续）
+        run: sh tools/check-no-secrets.sh
+
+      - name: 护栏脚本正反自测
+        run: |
+          set -euo pipefail
+          python3 tools/test-ci-assert-tests.py
+          sh tools/test-verify-args.sh
+
+      - name: 单元测试（JVM）
+        env:
+          RVC_BUILD_PYTHON: python3
+        run: |
+          set -euo pipefail
+          cd android
+          chmod +x gradlew
+          ./gradlew :app:testProdDebugUnitTest --no-daemon --max-workers=2 --stacktrace
+
+      - name: 断言单测真实执行、零失败、数量未缩水
+        run: python3 tools/ci-assert-tests.py
+
+      # ── 5. 正式签名构建 ───────────────────────────────────────────────────
+      - name: 校验 4 个 Secrets 均就位（绝不打印值）
+        env:
+          KS_B64: ${{ secrets.WHALEVC_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.WHALEVC_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.WHALEVC_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.WHALEVC_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          missing=0
+          [ -n "$KS_B64" ]   || { echo "::error::缺少仓库 Secret：WHALEVC_KEYSTORE_BASE64"; missing=1; }
+          [ -n "$KS_PASS" ]  || { echo "::error::缺少仓库 Secret：WHALEVC_KEYSTORE_PASSWORD"; missing=1; }
+          [ -n "$KEY_ALIAS" ] || { echo "::error::缺少仓库 Secret：WHALEVC_KEY_ALIAS"; missing=1; }
+          [ -n "$KEY_PASS" ] || { echo "::error::缺少仓库 Secret：WHALEVC_KEY_PASSWORD"; missing=1; }
+          [ "$missing" -eq 0 ] || exit 1
+          echo "4 个 Secrets 均已就位（值不打印）"
+
+      - name: 解码 keystore 并构建正式签名 release APK
+        env:
+          KS_B64: ${{ secrets.WHALEVC_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.WHALEVC_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.WHALEVC_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.WHALEVC_KEY_PASSWORD }}
+          RVC_BUILD_PYTHON: python3
+        run: |
+          set -euo pipefail
+          JKS="$RUNNER_TEMP/whalevc-release.jks"
+          printf '%s' "$KS_B64" | base64 -d > "$JKS"
+          chmod 600 "$JKS"
+          [ -s "$JKS" ] || { echo "::error::keystore 解码结果为空"; exit 1; }
+          echo "keystore 已写入临时目录（内容不打印）"
+
+          cd android
+          chmod +x gradlew
+          # 4 个参数只经环境变量注入，仓库里没有任何口令/路径。
+          WHALEVC_KEYSTORE_PATH="$JKS" \
+          WHALEVC_KEYSTORE_PASSWORD="$KS_PASS" \
+          WHALEVC_KEY_ALIAS="$KEY_ALIAS" \
+          WHALEVC_KEY_PASSWORD="$KEY_PASS" \
+          ./gradlew :app:assembleProdRelease --no-daemon --max-workers=2 --stacktrace
+
+      - name: 清理临时 keystore（无论如何都执行）
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/whalevc-release.jks" || true
+          echo "临时 keystore 已删除（若存在）"
+
+      # ── 6. 产物与签名自检 ─────────────────────────────────────────────────
+      - name: 产物存在性 / 签名有效性 / badging 一致性
+        run: |
+          set -euo pipefail
+          SRC="android/app/build/outputs/apk/prod/release/app-prod-release.apk"
+          [ -f "$SRC" ] || { echo "::error::找不到 release APK：$SRC"; find android/app/build/outputs -name '*.apk' || true; exit 1; }
+          APK="$RUNNER_TEMP/app-release.apk"
+          cp "$SRC" "$APK"
+
+          BUILD_TOOLS="${ANDROID_HOME}/build-tools/35.0.0"
+          [ -x "$BUILD_TOOLS/apksigner" ] || { echo "::error::找不到 apksigner（$BUILD_TOOLS）"; exit 1; }
+          [ -x "$BUILD_TOOLS/aapt2" ] || { echo "::error::找不到 aapt2（$BUILD_TOOLS）"; exit 1; }
+
+          # 签名自检：只打印公钥证书指纹，绝不打印口令。
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/apksigner.txt"
+          grep -q "Verifies" "$RUNNER_TEMP/apksigner.txt" || { echo "::error::apksigner 未确认签名有效"; exit 1; }
+          CERT_SHA256=$(grep -m1 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/apksigner.txt" | sed -E 's/.*digest:[[:space:]]*//')
+          [ -n "$CERT_SHA256" ] || { echo "::error::读不到签名证书 SHA-256"; exit 1; }
+
+          # badging 一致性：包名 / versionName / versionCode 必须与 build.gradle.kts 严格一致。
+          "$BUILD_TOOLS/aapt2" dump badging "$APK" > "$RUNNER_TEMP/badging.txt"
+          grep -q "package: name='com.whalevc.app'" "$RUNNER_TEMP/badging.txt" \
+            || { echo "::error::包名不是 com.whalevc.app"; grep -m1 '^package:' "$RUNNER_TEMP/badging.txt" || true; exit 1; }
+          grep -q "versionName='${VERSION_NAME}'" "$RUNNER_TEMP/badging.txt" \
+            || { echo "::error::APK versionName 与 build.gradle.kts 不一致"; grep -m1 '^package:' "$RUNNER_TEMP/badging.txt" || true; exit 1; }
+          grep -q "versionCode='${VERSION_CODE}'" "$RUNNER_TEMP/badging.txt" \
+            || { echo "::error::APK versionCode 与 build.gradle.kts 不一致"; grep -m1 '^package:' "$RUNNER_TEMP/badging.txt" || true; exit 1; }
+
+          SIZE=$(stat -c '%s' "$APK")
+          SHA256=$(sha256sum "$APK" | cut -d' ' -f1)
+          printf '%s' "$SHA256" | grep -Eq '^[0-9a-f]{64}$' || { echo "::error::SHA-256 不是 64 位小写 hex"; exit 1; }
+          [ "$SIZE" -gt 0 ] || { echo "::error::APK 大小为 0"; exit 1; }
+
+          echo "APK=$APK" >> "$GITHUB_ENV"
+          echo "APK_SIZE=$SIZE" >> "$GITHUB_ENV"
+          echo "APK_SHA256=$SHA256" >> "$GITHUB_ENV"
+          echo "CERT_SHA256=$CERT_SHA256" >> "$GITHUB_ENV"
+          echo "产物自检通过：size=$SIZE sha256=$SHA256 cert=$CERT_SHA256"
+
+      # ── 7. update.json + 发布 ─────────────────────────────────────────────
+      - name: 从 CHANGELOG 提取说明并生成 update.json
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, re, sys
+
+          tag = os.environ["TAG"]
+          version = os.environ["VERSION_NAME"]
+          version_code = int(os.environ["VERSION_CODE"])
+          repo = os.environ["GITHUB_REPOSITORY"]
+          tmp = os.environ["RUNNER_TEMP"]
+
+          text = open("CHANGELOG.md", encoding="utf-8").read()
+          pattern = r"^## \[" + re.escape(version) + r"\][^\n]*\n(.*?)(?=^## \[|\Z)"
+          m = re.search(pattern, text, re.M | re.S)
+          if not m:
+              sys.exit(f"CHANGELOG.md 里找不到 ## [{version}] 小节，拒绝发版")
+          notes = m.group(1).strip()
+          # 去掉小节末尾的分隔线（CHANGELOG 用 --- 分隔版本，进 Release 说明里很难看）。
+          notes = re.sub(r"\n*-{3,}\s*$", "", notes).strip()
+          suffix = "\n\n…（完整说明见 CHANGELOG.md）"
+          if len(notes) > 1500:
+              notes = notes[: 1500 - len(suffix)].rstrip() + suffix
+          if not notes or len(notes) > 1500:
+              sys.exit(f"Release notes 长度异常：{len(notes)}")
+
+          update = {
+              "tag": tag,
+              "version": version,
+              "version_code": version_code,
+              "notes": notes,
+              "apk_url": f"https://github.com/{repo}/releases/download/{tag}/app-release.apk",
+              "size": int(os.environ["APK_SIZE"]),
+              "sha256": os.environ["APK_SHA256"],
+              "page_url": f"https://github.com/{repo}/releases",
+          }
+          with open(os.path.join(tmp, "update.json"), "w", encoding="utf-8") as f:
+              json.dump(update, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+          with open(os.path.join(tmp, "release-notes.md"), "w", encoding="utf-8") as f:
+              f.write(notes + "\n")
+          print(f"update.json 已生成：{len(notes)} 字说明，size={update['size']}")
+          PY
+          echo "--- update.json（可公开核验，无任何密钥）---"
+          cat "$RUNNER_TEMP/update.json"
+
+      - name: 发布 GitHub Release（上传正式签名 APK + update.json）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" \
+            --target "$GITHUB_SHA" \
+            --title "鲸变 WhaleVC $VERSION_NAME" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            "$RUNNER_TEMP/app-release.apk" \
+            "$RUNNER_TEMP/update.json"
+          echo "Release $TAG 已发布"
+
+      - name: Job Summary（发布摘要）
+        if: always()
+        run: |
+          {
+            echo "## 鲸变 WhaleVC 正式发版"
+            echo ""
+            echo "| 项目 | 值 |"
+            echo "| --- | --- |"
+            echo "| Tag | \`${TAG:-未确定}\` |"
+            echo "| versionName / versionCode | \`${VERSION_NAME:-?}\` / \`${VERSION_CODE:-?}\` |"
+            echo "| APK 大小 | ${APK_SIZE:-?} 字节 |"
+            echo "| APK SHA-256 | \`${APK_SHA256:-?}\` |"
+            echo "| 签名证书 SHA-256 | \`${CERT_SHA256:-?}\` |"
+            echo ""
+            echo "> 本流水线只证明「正式签名 + 版本一致性 + 单测/护栏全绿」；产品功能仍需真机验收。"
+          } >> "$GITHUB_STEP_SUMMARY"
