@@ -10,19 +10,34 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 
+internal interface DpdfFrameInference {
+    /** Arrays are borrowed scratch buffers; implementations must overwrite every output element. */
+    fun run(spectrumInput: FloatArray, stateInput: FloatArray, spectrumOutput: FloatArray, stateOutput: FloatArray)
+}
+
 /** Stateful, mono, 48 kHz DPDFNet stream adapter for the fixed-size capture pipeline. */
-class DpdfDenoiser(model: File) : AutoCloseable {
+class DpdfDenoiser private constructor(
+    model: File?,
+    private val injectedInference: DpdfFrameInference?,
+    injectedInitialState: FloatArray?,
+) : AutoCloseable {
+    constructor(model: File) : this(model, null, null)
+    internal constructor(inference: DpdfFrameInference, initialState: FloatArray) : this(null, inference, initialState)
+
     @Volatile private var closed = false
-    private val env = OrtEnvironment.getEnvironment()
-    private val session = OrtSession.SessionOptions().use { options ->
-        options.setIntraOpNumThreads(1)
-        env.createSession(model.absolutePath, options)
+    private val env: OrtEnvironment? = model?.let { OrtEnvironment.getEnvironment() }
+    private val session: OrtSession? = model?.let { source ->
+        val ortEnvironment = requireNotNull(env)
+        OrtSession.SessionOptions().use { options ->
+            options.setIntraOpNumThreads(1)
+            ortEnvironment.createSession(source.absolutePath, options)
+        }
     }
 
-    private val specInputName: String
-    private val stateInputName: String
-    private val specOutputName: String
-    private val stateOutputName: String
+    private lateinit var specInputName: String
+    private lateinit var stateInputName: String
+    private lateinit var specOutputName: String
+    private lateinit var stateOutputName: String
     private lateinit var initialState: FloatArray
     private lateinit var state: FloatArray
     private lateinit var nextState: FloatArray
@@ -47,7 +62,16 @@ class DpdfDenoiser(model: File) : AutoCloseable {
     private var failed = false
 
     init {
-        try {
+        if (injectedInference != null) {
+            val seed = requireNotNull(injectedInitialState) { "Injected DPDF inference requires an initial state" }
+            require(seed.isNotEmpty() && seed.all(Float::isFinite)) { "Injected DPDF state must be finite and non-empty" }
+            initialState = seed.copyOf()
+            state = initialState.copyOf()
+            nextState = FloatArray(initialState.size)
+            stateShape = longArrayOf(initialState.size.toLong())
+            stateTensorBuffer = directFloatBuffer(initialState.size)
+        } else try {
+            val session = requireNotNull(session) { "DPDF ONNX session was not created" }
             val metadata = session.metadata.customMetadata
             require(metadata["model_type"] == "dpdfnet") { "Expected DPDFNet ONNX model_type=dpdfnet" }
             require(metadata["profile"] == "dpdfnet2_48khz_hr") { "Expected dpdfnet2_48khz_hr profile" }
@@ -108,7 +132,7 @@ class DpdfDenoiser(model: File) : AutoCloseable {
             nextState = FloatArray(stateSize)
             stateTensorBuffer = directFloatBuffer(stateSize)
         } catch (t: Throwable) {
-            runCatching { session.close() }
+            runCatching { session?.close() }
             throw t
         }
     }
@@ -145,7 +169,7 @@ class DpdfDenoiser(model: File) : AutoCloseable {
         }
     }
 
-    /** Drain the delayed tail, zero-padding at most one final causal model frame. */
+    /** Drain exactly the fixed latency tail, padding only at the stream boundary. */
     @Synchronized fun flush(output: FloatArray): Int {
         require(output.size >= LATENCY_SAMPLES) { "DPDF flush output must hold $LATENCY_SAMPLES samples" }
         if (closed || failed || totalInput == 0L) {
@@ -153,19 +177,29 @@ class DpdfDenoiser(model: File) : AutoCloseable {
             return 0
         }
         return try {
-            tailDrain.drain(
-                output = output,
+            val tail = FloatArray(LATENCY_SAMPLES)
+            val drained = tailDrain.drain(
+                output = tail,
                 prepareTail = {
-                    var tailFrameProcessed = false
                     if (hopFill > 0) {
                         java.util.Arrays.fill(hop, hopFill, hop.size, 0f)
-                        tailFrameProcessed = processHop(hop)
+                        processHop(hop)
                         hopFill = 0
                     }
-                    if (!tailFrameProcessed && framer.padToNextFrame()) processCurrentFrame()
+                    // Pre-roll can fill the delay ring before the real signal tail is framed;
+                    // always process the final pending frame, including partial 480-sample hops.
+                    if (framer.padToNextFrame()) processCurrentFrame()
+                    check(delay.queuedSamples() >= LATENCY_SAMPLES) {
+                        "DPDF flush could not produce the configured latency tail"
+                    }
                 },
                 resetAfterDrain = { resetState() },
             )
+            check(drained == LATENCY_SAMPLES) { "DPDF flush returned $drained samples; expected $LATENCY_SAMPLES" }
+            tail.copyInto(output, endIndex = drained)
+            // Discard inference output attributable only to zero padding beyond the real stream.
+            resetState()
+            drained
         } catch (_: Throwable) {
             failed = true
             resetState()
@@ -208,6 +242,14 @@ class DpdfDenoiser(model: File) : AutoCloseable {
     }
 
     private fun inferFrame() {
+        val injected = injectedInference
+        if (injected != null) {
+            injected.run(specInput, state, specOutput, nextState)
+            nextState.copyInto(state)
+            return
+        }
+        val ortEnvironment = requireNotNull(env)
+        val ortSession = requireNotNull(session)
         specTensorBuffer.clear()
         specTensorBuffer.put(specInput)
         specTensorBuffer.flip()
@@ -215,11 +257,11 @@ class DpdfDenoiser(model: File) : AutoCloseable {
         stateTensorBuffer.put(state)
         stateTensorBuffer.flip()
         val specTensor = OnnxTensor.createTensor(
-            env, specTensorBuffer, longArrayOf(1, 1, DpdfFft960.FREQUENCY_BINS.toLong(), 2),
+            ortEnvironment, specTensorBuffer, longArrayOf(1, 1, DpdfFft960.FREQUENCY_BINS.toLong(), 2),
         )
-        val stateTensor = OnnxTensor.createTensor(env, stateTensorBuffer, stateShape)
+        val stateTensor = OnnxTensor.createTensor(ortEnvironment, stateTensorBuffer, stateShape)
         specTensor.use { x -> stateTensor.use { s ->
-            session.run(mapOf(specInputName to x, stateInputName to s)).use { result ->
+            ortSession.run(mapOf(specInputName to x, stateInputName to s)).use { result ->
                 copyOutput(result.get(specOutputName).orElseThrow { IllegalStateException("DPDFNet spectrum output missing") }, specOutput)
                 copyOutput(result.get(stateOutputName).orElseThrow { IllegalStateException("DPDFNet state output missing") }, nextState)
                 nextState.copyInto(state)
@@ -255,7 +297,7 @@ class DpdfDenoiser(model: File) : AutoCloseable {
     @Synchronized override fun close() {
         if (closed) return
         closed = true
-        runCatching { session.close() }
+        runCatching { session?.close() }
     }
 
     companion object {
