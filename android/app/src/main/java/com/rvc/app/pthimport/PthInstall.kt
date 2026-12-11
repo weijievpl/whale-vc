@@ -49,16 +49,23 @@ internal object PthInstall {
         running.remove("$uri|$name")
     }
 
-    private fun resolveCached(cached: PthImportResult): PthImportResult? {
+    // cached.indexBin != null 即「该角色需要 index」：两条命中路径上 index
+    // 文件缺失一律返回 null（视作缓存未命中、重走转换），绝不静默丢 index；
+    // 无 index 角色 indexBin 本为 null，行为不变。
+    internal fun resolveCached(cached: PthImportResult): PthImportResult? {
         val available = listOfNotNull(cached.generatorStd, cached.generatorB50)
-        if (available.all { it.isFile }) return cached
+        if (available.all { it.isFile }) {
+            if (cached.indexBin != null && !cached.indexBin.isFile) return null
+            return cached
+        }
         val staging = available.firstOrNull()?.parentFile ?: return null
         val rolesDir = staging.parentFile ?: return null
         val roleDir = File(rolesDir, cached.vid)
         val std = cached.generatorStd?.let { File(roleDir, it.name) }
         val b50 = cached.generatorB50?.let { File(roleDir, it.name) }
         if (listOfNotNull(std, b50).any { !it.isFile }) return null
-        val index = cached.indexBin?.let { File(roleDir, it.name) }?.takeIf { it.isFile }
+        val index = cached.indexBin?.let { File(roleDir, it.name) }
+        if (index != null && !index.isFile) return null
         return cached.copy(generatorStd = std, generatorB50 = b50, indexBin = index)
     }
 

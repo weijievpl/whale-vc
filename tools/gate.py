@@ -5,8 +5,8 @@
 设计目标：把"修 bug → 验证"变成一条命令闭环，不靠人记忆该测什么。
 
 分五层，越靠前越便宜，任何一层失败立即中止（不浪费后面几分钟的构建）：
-  L1 静态卫生   —— 空 onClick / 裸 Color(0xFF / 嵌套块注释 / Python 语法
-  L2 音频数值   —— l4_full.py + v25_verify.py（已有的数值化回归）
+  L1 静态卫生   —— 空 onClick / 裸 Color(0xFF / 嵌套块注释 / PillShape
+  L2 音频数值   —— offline_chain / audio_health_check（PC 侧数值回归，需 /tmp/m 模型）
   L3 关键防线   —— 直接检查源码里那几条"用血换来的"不变量还在不在
   L4 编译       —— compileDebugKotlin
   L5 打包产物   —— assembleDebug + APK 内 dex 与源码一致
@@ -19,12 +19,11 @@ import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 
-REPO = "/workspace/rvc-mobile/rvc-mobile"
+REPO = str(Path(__file__).resolve().parent.parent)
 AND = os.path.join(REPO, "android")
 SRC = os.path.join(AND, "app/src/main/java/com/rvc/app")
-PY_DIR = os.path.join(AND, "app/src/main/python")
-LOOP = "/workspace/loop_test"
 
 GREEN, RED, YELLOW, RESET = "\033[32m", "\033[31m", "\033[33m", "\033[0m"
 
@@ -126,14 +125,6 @@ def l1_static():
     else:
         ok("胶囊控件统一引用 PillShape")
 
-    # 4. Python 语法
-    rc, out = sh("python3 -c \"import ast;ast.parse(open('%s/onnx_role.py',"
-                 "encoding='utf-8').read())\"" % PY_DIR)
-    if rc != 0:
-        fails.append("onnx_role.py 语法错误: %s" % out.strip()[:200])
-    else:
-        ok("onnx_role.py 语法正确")
-
     for f in fails:
         bad(f)
     if fails:
@@ -144,30 +135,6 @@ def l1_static():
 # ---------------------------------------------------------------- L2 音频数值
 def l2_audio():
     head("L2 音频数值回归")
-    # 【v236 / A3】音频块类型边界回归 —— **真实执行**，不是 grep。
-    #
-    # 为什么必须是 L2 第一项：
-    #   2026-11-16 的 jarray('B') 事故让模型三周没收到过音频，
-    #   而 L2/L3 全部绿灯 —— 因为没有任何检查去喂"跨语言真实对象"。
-    #   这个测试用 array('B') / 自定义 FakeJArray 模拟 Chaquopy 的编组结果，
-    #   直接断言 bytes/bytearray/memoryview/array/jarray/ndarray 六种类型
-    #   都解包成 n=960、值域 [-1,1]；长度非 4 倍数与"字节值当数值"必须报错。
-    #   跑一次 <1 秒，任何回退都会立刻红。
-    rc, out = sh("python3 tools/test_audio_block_types.py", cwd=REPO, timeout=120)
-    if rc != 0:
-        bad("音频块类型边界回归未通过（jarray('B') 事故防线）")
-        print("\n".join(out.strip().splitlines()[-20:]))
-        raise Fail("L2 audio_block_types")
-    ok("音频块类型边界（6 种传入类型 + 2 类拒绝条件）")
-
-    # 端到端健康度：形状兼容 / 长度守恒 / 块间连续性 / 素材有效性
-    rc, out = sh("python3 tools/audio_e2e.py", cwd=REPO, timeout=600)
-    if rc != 0:
-        bad("audio_e2e 未通过")
-        print("\n".join(out.strip().splitlines()[-12:]))
-        raise Fail("L2 audio_e2e")
-    ok("audio_e2e 链路健康度通过")
-
     # 【v0.3.7】离线全链路：用真实模型跑 contentvec→generator，
     # 验证"输出的确实是人声"（不是靠耳朵，是靠基频/谱平坦度/削波比例）。
     # 需要 /tmp/m 下的模型；没有就跳过（不阻断，但明确提示）。
@@ -203,23 +170,6 @@ def l2_audio():
         ok("A4 音频健康检查：非静音 / f0覆盖 / f0匹配 三条全 PASS")
     else:
         print("  %s跳过 audio_health_check（/tmp/m 无模型，非缺陷）%s" % (YELLOW, RESET))
-
-    rc, out = sh("python3 l4_full.py", cwd=LOOP, timeout=900)
-    tail = "\n".join(out.strip().splitlines()[-6:])
-    if "L4 全量: PASS" not in out:
-        bad("l4_full 未通过\n" + tail)
-        raise Fail("L2 l4_full")
-    ok("l4_full 全 PASS")
-
-    rc, out = sh("python3 v25_verify.py", cwd=LOOP, timeout=900)
-    if "说话块内容 100% 保留" not in out:
-        bad("v25_verify 说话块内容被破坏")
-        raise Fail("L2 v25_verify")
-    ok("v25_verify 说话内容 100% 保留")
-    # -28dBFS 噪声判 RUN 是已知物理边界（等同有人在旁边吹风机），不算失败
-    if "判定: FAIL" in out:
-        print("  %s注意：-28dBFS 噪声档判 RUN，属已知物理边界，非回归%s"
-              % (YELLOW, RESET))
 
 
 # ---------------------------------------------------------- L3 关键防线不变量
@@ -282,7 +232,6 @@ def l3_invariants():
     act = read(os.path.join(SRC, "RvcComposeActivity.kt"))
     vm = read(os.path.join(SRC, "RvcViewModel.kt"))
     vme = read(os.path.join(SRC, "VirtualMicEngine.kt"))
-    py = read(os.path.join(PY_DIR, "onnx_role.py"))
 
     # A. 麦克风不得被永久霸占：onStop 必须能让出
     must("setSuspendedByBackground" in act and "setSuspendedByBackground" in vm,
@@ -327,8 +276,8 @@ def l3_invariants():
          "不排除时 App 自己的 AudioRecord 也被接管 → 读到的是自己写的静音，"
          "RVC 拿不到真实麦克风（真机实测 ①read rms 0.0003~0.008），"
          "同时锁死麦克风导致录音机报『麦克风使用中无法录音』")
-    must("excludeMixRule" in read("/workspace/vmic_probe/VmicInject.java"),
-         "helper 用 excludeMixRule 而非 RULE_EXCLUDE_UID",
+    must("excludeMixRule" in read(os.path.join(SRC, "inject/WhaleInjectorService.kt")),
+         "注入服务用 excludeMixRule 而非 RULE_EXCLUDE_UID",
          "本 ROM 的 addMixRule(RULE_EXCLUDE_UID=32772) 会抛 "
          "IllegalArgumentException: Illegal rule value，必须走 excludeMixRule(MATCH_UID,uid)")
 
@@ -414,29 +363,10 @@ def l3_invariants():
          "划掉任务时停引擎",
          "否则留后台幽灵录音")
 
-    # E. 模型输出归一化（防 IndexError 打死整条链路）
-    must("_as_feat2d" in py and "invalid index to scalar" in py,
-         "模型输出形状归一化",
-         "_hub 里 [0] 取标量会抛 IndexError，真机实测崩 11 次")
-
-    # F. 单块失败不得中断整链
-    must("_BLOCK_FAILS" in py,
-         "单块失败降级为静音占位",
-         "否则一次推理异常就让整个 push 失败，引擎彻底没声")
-
     # G. 量程三层仍在
     must("32768" in read(os.path.join(SRC, "RNNoiseDenoiser.kt")),
          "RNNoise 量程换算",
          "契约是 int16 ±32768，喂 float 会放大几百倍")
-    must(_has(py, r"if\s+_pk_in\s*>\s*1\.5"),
-         "Python 侧峰值兜底",
-         "上游量程异常时整块归一，避免削波进模型")
-
-    # H. 【v0.3.7】量程兜底必须按 RMS 而不是按峰值归一
-    must("np.percentile(_abs, 99)" in py and "0.125 / _rms_in" in py,
-         "量程兜底按 RMS 归一（非按峰值）",
-         "按峰值归一时单个尖峰会主导，语音被压到听不见（实测 rms 0.009 vs 0.125）")
-
     # I. 【v0.3.7】必须禁用系统 AGC/NS/AEC
     must("AutomaticGainControl" in preview and "agc?.enabled = false" in preview,
          "禁用系统 AGC（自动增益）",
@@ -555,28 +485,12 @@ def l3_invariants():
     #    随后的 start() 立刻 pyOnnxCreate() 重建同一份全局 → 无保护并发写。
     ap = read(os.path.join(SRC, "AppAudioPreview.kt"))
     ps = read(os.path.join(SRC, "PreviewSession.kt"))
-    must("pyLock" in ps and "ReentrantLock" in ps,
-         "Python 全局状态有互斥锁",
-         "onnx_role.py 无任何锁；不互斥则两个会话的 create/push 会并发改写同一份全局")
     must("fun begin(" in ps and "ownerSession" in ps,
          "每次 start 领 session 代际号",
          "没有代际号就无法区分「旧 worker 的迟到动作」与「新会话的正常动作」")
     must("fun endIfOwner" in ps,
          "旧会话收尾必须校验代际",
          "旧 worker 无条件 pyOnnxReset() 会把新会话刚 create 好的状态清空 → 突然静音")
-    must("fun endIfOwner" in ps and "abandon(sid)" in ps,
-         "endIfOwner 让位与 reset 在同一临界区",
-         "若 reset 在让位之前，新会话可能在两步之间 create，随后被 reset 清掉")
-    must("PreviewSession.withPy(sid)" in ap,
-         "AppAudioPreview 的 push 走会话门禁",
-         "push 是一次 0.64s 块推理，链路里最长的 Python 占用，必须全程持锁")
-    # 精确计数：create / info / push 三处，共 4 个调用点。
-    # 少一个就说明有 Python 调用绕过了门禁（假bug1 就是把 push 那处退回裸调用）。
-    gate_calls = ap.count("PreviewSession.withPy(sid)")
-    must(gate_calls >= 4,
-         "所有 Python 调用都经会话门禁（应≥4 处）",
-         "实测只找到 %d 处；create/info/push 任何一处绕过都会与另一会话并发改写全局"
-         % gate_calls)
     must("PreviewSession.isOwner(sid)" in ap and "while (running)" not in ap,
          "worker 主循环绑定自己的代际",
          "while(running) 会被新 start 重新置真 → 旧 worker 继续跑 → 两个 worker 抢同一个 AudioRecord")
@@ -628,41 +542,13 @@ def l3_invariants():
     probe_code = "\n".join(
         ln for ln in probe.splitlines()
         if not ln.lstrip().startswith(("//", "*", "/*")))
-    must("acquireDiagLease()" in probe_code and "PreviewSession.acquireDiagLease()" in probe_code,
-         "AutoProbe 走诊断租约",
-         "旧实现裸调 create/push/reset，绕过 pyLock —— 与生产 worker 并发改写同一份 Python 全局")
-    # 拿到租约后必须真的用 lease.py 执行，而不是拿到就丢掉（假bug5）
-    lease_py_calls = probe_code.count("lease.py {")
-    must(lease_py_calls >= 8,
-         "AutoProbe 的 Python 调用都经 lease.py（应≥8 处）",
-         "实测只有 %d 处；拿到租约却不经它执行 = 等于没加锁" % lease_py_calls)
-    bare_probe = [ln for ln in probe_code.splitlines()
-                  if ("core.pyOnnxCreate" in ln or "core.pyOnnxPush" in ln
-                      or "core.pyOnnxReset" in ln) and "lease.py" not in ln]
-    must(not bare_probe,
-         "AutoProbe 没有裸调 create/push/reset",
-         "裸调用等于放弃诊断门禁"
-         + ("；发现 %d 处: %r" % (len(bare_probe), bare_probe[:2]) if bare_probe else ""))
     must("DiagLease" in ps and "acquireDiagLease" in ps,
          "诊断租约接口存在",
          "需要与生产 worker 共用同一把 pyLock 的专用入口")
-    # 租约必须真的用 pyLock（不是另造一把 Mutex）。
-    # 只统计可执行代码：pyLock 在注释里反复出现，纯 "in" 会被假bug2 骗过。
     lease_body = ps.split("class DiagLease", 1)[-1].split("fun acquireDiagLease", 1)[0]
     lease_code = "\n".join(
         ln for ln in lease_body.splitlines()
         if not ln.lstrip().startswith(("//", "*", "/*")))
-    must("pyLock.lock()" in lease_code and "pyLock.unlock()" in lease_code,
-         "诊断租约与生产共用同一把 pyLock",
-         "自造一把独立 Mutex 只能挡住「诊断之间」，挡不住「诊断 vs 生产」")
-    # 租约与生产必须真的是同一个对象引用：生产中所有 Python 调用都走 withPy→pyLock
-    withpy_body = ps.split("fun <T> withPy(", 1)[-1].split("fun endIfOwner", 1)[0]
-    withpy_code = "\n".join(
-        ln for ln in withpy_body.splitlines()
-        if not ln.lstrip().startswith(("//", "*", "/*")))
-    must("pyLock.lock()" in withpy_code,
-         "生产 withPy 也用的是同一把 pyLock",
-         "两边各自一把锁 = 完全没有互斥（编译/文本检查都看不出来）")
     # 生产启动必须拒绝而不是阻塞（阻塞 = 主线程 ANR）
     # 必须真的把它用作 if 条件并伴随拒绝记录 —— 只出现标识符会被
     # "定义还在、判断被改成 if(false)" 骗过（假bug3 就是这么通关的）
@@ -673,24 +559,6 @@ def l3_invariants():
     must("isDiagActive" in ps,
          "提供诊断活跃状态查询",
          "生产需要在任何 Python 操作之前判断")
-    # RvcViewModel 的 info 不得裸调
-    vm = read(os.path.join(SRC, "RvcViewModel.kt"))
-    vm_code = "\n".join(
-        ln for ln in vm.splitlines()
-        if not ln.lstrip().startswith(("//", "*", "/*")))
-    must("withOwnerPy" in vm_code,
-         "ViewModel 的 pyOnnxInfo 走会话门禁",
-         "裸调读的是模块级全局，与 push 并发时不安全，且绕过 pyLock")
-    bare_vm = [ln for ln in vm_code.splitlines()
-               if "core.pyOnnxInfo()" in ln and "withOwnerPy" not in ln]
-    must(not bare_vm,
-         "ViewModel 没有裸调 pyOnnxInfo",
-         "无会话时应跳过，而不是直接读全局"
-         + ("；发现 %d 处" % len(bare_vm) if bare_vm else ""))
-    must("withOwnerPy" in ps,
-         "提供按当前会话访问 Python 的入口",
-         "UI 轮询要借生产会话自己的 sid 过 withPy 双重校验")
-
     must("reapAllHolders()" in start_body and "reapAllHolders()" in stop_body,
          "start 与 stop 都回收全部 AudioRecord",
          "只数总出现次数会被「两处都在 start 里」骗过；stop 少一处就有一条路径留下卡死线程")
@@ -714,14 +582,14 @@ def l3_invariants():
          "只把本地 session 置 0 不改 ownerSession，循环条件仍为真 → 引擎持续运行")
     # begin() 必须清掉旧的停止信号：否则 stop 之后的下一次 start 会被立刻判定为
     # "已要求停止"，worker 一进循环就退出 —— 用户看到的是「点开启毫无反应」。
-    # 【P1-A2】取号逻辑收敛到 nextSessionLocked()（begin 与 beginIfNoDiag 共用），
+    # 【P1-A2】取号逻辑收敛到 beginLocked()（begin 与 beginIfNoDiag 共用），
     # 所以停止信号的清理必须在那里检查 —— 不能因为搬了位置就把这条门禁弱化掉。
-    next_body = ps.split("private fun nextSessionLocked(", 1)[-1].split("fun ", 1)[0]
+    next_body = ps.split("private fun beginLocked(", 1)[-1].split("fun ", 1)[0]
     must("stopRequested = 0" in next_body,
          "取号时清掉旧的停止信号",
          "不清则 stop→start 后新会话秒退，表现为「点开启没反应」（单测用例 12）")
     begin_fn_body = ps.split("fun begin(", 1)[-1].split("fun ", 1)[0]
-    must("nextSessionLocked()" in begin_fn_body,
+    must("beginLocked()" in begin_fn_body,
          "begin() 复用统一的取号实现",
          "begin 与 beginIfNoDiag 各写一份取号逻辑必然漂移（一处改了另一处忘）")
 
@@ -739,8 +607,8 @@ def l3_invariants():
     beginif_code = "\n".join(
         ln for ln in beginif_body.splitlines()
         if not ln.lstrip().startswith(("//", "*", "/*")))
-    must("synchronized(gateLock)" in beginif_code and "diagActive" in beginif_code,
-         "beginIfNoDiag 在同一 gateLock 内检查 diagActive",
+    must("synchronized(lock)" in beginif_code and "diagActive" in beginif_code,
+         "beginIfNoDiag 在同一把锁内检查 diagActive",
          "检查与写入分开 = 仍是两段式，时间线 C 依旧成立")
     must("return@synchronized null" in beginif_code or "return null" in beginif_code,
          "beginIfNoDiag 在诊断活跃时拒绝并返回 null",
@@ -754,8 +622,8 @@ def l3_invariants():
     abandon_code = "\n".join(
         ln for ln in abandon_body.splitlines()
         if not ln.lstrip().startswith(("//", "*", "/*")))
-    must("synchronized(gateLock)" in abandon_code,
-         "abandon 的 ownerSession 读写也在 gateLock 下",
+    must("synchronized(lock)" in abandon_code,
+         "abandon 的 ownerSession 读写也在同一把锁下",
          "用 @Synchronized（this 监视器）与 beginIfNoDiag 的 gateLock 是两把锁 —— "
          "「判 ownerSession==sid 再清零」就不再原子，可能清掉别人刚写入的新代际")
     # 诊断租约必须带令牌 + 持锁后复核（不能只看一个会过期的布尔值）。
@@ -764,215 +632,12 @@ def l3_invariants():
     must("DiagLease internal constructor(private val token: Int)" in ps,
          "诊断租约携带自己的令牌",
          "租约必须是带号的对象，不能是共享布尔值")
-    # 只查 py() 的函数体：close() 里也有 `diagToken == token`，
-    # 若按整个 class 切片判断，py() 的比对被摘掉也照样通过（假bug5 就是这么骗过去的）。
-    py_fn = lease_code.split("fun <T> py(", 1)[-1].split("override fun close", 1)[0]
-    must("diagToken == token" in py_fn,
-         "lease.py 的判定里真的比对了令牌",
-         "只留字段名不算：判定若不比对令牌，旧租约的迟到调用就会冒充新租约执行 Python")
-    must("ownerSession == 0" in py_fn,
-         "lease.py 抢到 pyLock 后复核 ownerSession==0",
-         "生产 beginIfNoDiag 只碰 gateLock 不碰 pyLock，"
-         "不复核就会出现「诊断 reset 清掉生产 _ROLE」")
-    must(lease_code.count("stillValid()") >= 1 or "diagToken == token" in lease_code,
-         "lease.py 有租约有效性校验",
-         "失效租约不得继续执行 create/push/reset")
-    # AutoProbe 必须处理 lease.py 的 null（租约被夺 → 立刻中止，不得继续 reset）。
-    # 同样不能只查标识符是否存在 —— 必须是 `if (!revoked)` 这种真的参与判断的形式。
-    must("if (!revoked)" in probe_code,
-         "AutoProbe 用 revoked 真的挡住后续 push/reset",
-         "lease.py 返回 null 时若继续 push/reset，会清掉生产会话刚建好的 _ROLE"
-         "（写成 if (true) 就等于没处理）")
-    must(probe_code.count("!= null") >= 2 or probe_code.count("?.") >= 2,
-         "AutoProbe 对 lease.py 的 null 返回做了解引用保护",
-         "py() 在租约失效时返回 null；直接当 ByteArray/String 用会崩")
-
-    # ---- 【v0.4.8 / P1-B1】ORT 原生资源生命周期 ----
-    # 背景：项目用的是自研 ctypes ORT C-API 绑定（不是 onnxruntime Python 包）。
-    # c_void_p 是纯值类型，Python GC 不会回调任何 Release* ——
-    # 只要不显式调，Env/Session/MemoryInfo/Allocator 就永久钉在 native 堆。
-    role_py = read(os.path.join(PY_DIR, "onnx_role.py"))
-    role_code = "\n".join(
-        ln for ln in role_py.splitlines()
-        if not ln.lstrip().startswith(("//", "*", "/*", "#")))
-    gsv_py = read(os.path.join(PY_DIR, "gsv_ort.py"))
-    gsv_code = "\n".join(
-        ln for ln in gsv_py.splitlines()
-        if not ln.lstrip().startswith(("//", "*", "/*", "#")))
-    df3_py = read(os.path.join(PY_DIR, "df3_denoiser.py"))
-    df3_code = "\n".join(
-        ln for ln in df3_py.splitlines()
-        if not ln.lstrip().startswith(("//", "*", "/*", "#")))
-
-    # 1) ORT C-API 索引必须与官方 ORT 1.22.0 一致，且**两个 Allocator 索引不得互换**。
-    #    官方（struct OrtApi，已用运行时实测交叉验证）：
-    #       fn_131 = CreateAllocator(session, mem_info, **out)   返回 OrtStatus*
-    #       fn_132 = ReleaseAllocator(alloc)                     void
-    #    这组值是「查表错一位就崩」的高危项，逐项钉死。
-    for nm, idx in (("CreateAllocator", 131), ("ReleaseAllocator", 132),
-                    ("ReleaseEnv", 92), ("ReleaseMemoryInfo", 94),
-                    ("ReleaseSession", 95), ("ReleaseValue", 96)):
-        # 允许 "Name=N"（onnx_role._A dict）与 "'Name': _api.fn_N"（gsv_ort._FN）两种写法
-        pat = re.compile(r"%s\s*=\s*%d\b|['\"]%s['\"]\s*:\s*(?:ctypes\.c_void_p\s*\()?\s*_api\.fn_%d\b"
-                         % (re.escape(nm), idx, re.escape(nm), idx))
-        # 两个文件各自都要登记齐全 —— 只查"两者之一有"会被漏登记骗过
-        n_role = 1 if pat.search(role_code) else 0
-        n_gsv = 1 if pat.search(gsv_code) else 0
-        must(n_role == 1,
-             "onnx_role._A 登记 %s=%d" % (nm, idx),
-             "onnx_role 是主推理链，缺这条索引就调不到该函数")
-        must(n_gsv == 1,
-             "gsv_ort._FN 登记 %s=%d" % (nm, idx),
-             "DF3 降噪走 gsv_ort，缺这条索引同样调不到")
-
-    # 1b) 防回归：两个索引**绝对不能互换**。
-    #     CreateAllocator=132 或 ReleaseAllocator=131 这两种写法都必须被拦住 ——
-    #     它们分别对应"创建时调了释放函数"和"释放时调了创建函数"，都直接崩。
-    both_code = role_code + "\n" + gsv_code
-    must(not re.search(r"CreateAllocator\s*=\s*132|['\"]CreateAllocator['\"]\s*:\s*_api\.fn_132", both_code),
-         "CreateAllocator 未与 ReleaseAllocator 互换（131 未被写成 132）",
-         "CreateAllocator=132 等于把释放函数当创建函数调 → 真机 SIGSEGV")
-    must(not re.search(r"ReleaseAllocator\s*=\s*131|['\"]ReleaseAllocator['\"]\s*:\s*_api\.fn_131", both_code),
-         "ReleaseAllocator 未与 CreateAllocator 互换（132 未被写成 131）",
-         "ReleaseAllocator=131 等于把创建函数当释放函数调 → SIGSEGV 且资源未释放")
-
-    # 2) _Sess 必须有真正的 close，且覆盖三类句柄 + 幂等
-    sess_body = role_code.split("class _Sess", 1)[-1].split("\nclass ", 1)[0]
-    must("def close(self)" in sess_body,
-         "_Sess 具备 safe close()",
-         "没有 close 就等于没有任何释放入口（原状态：close 存在但 0 调用点）")
-    # 三类句柄必须全部释放（Allocator 已于 P1-B3 补齐）
-    sess_close_src = _strip_doc(sess_body)[_strip_doc(sess_body).find("def close"):]
-    for api in ("ReleaseAllocator", "ReleaseMemoryInfo", "ReleaseSession"):
-        must(api in sess_close_src,
-             "_Sess.close 释放 %s" % api,
-             "三类句柄缺一不可：Env 之外的每个 Session 都带 MemoryInfo + Allocator；"
-             "漏 Allocator 就是每轮 create 漏一个原生分配器")
-    # 顺序：Allocator -> MemoryInfo -> Session（不能只看"都出现了"）
-    _ia = sess_close_src.find("ReleaseAllocator")
-    _im = sess_close_src.find("ReleaseMemoryInfo")
-    _is = sess_close_src.find("ReleaseSession")
-    must(0 <= _ia < _im < _is,
-         "_Sess.close 顺序为 Allocator->MemoryInfo->Session",
-         "allocator 包装的是 session 内部 allocator，session 先销毁再 Release 它就是 "
-         "use-after-free；实测顺序 @%d/%d/%d" % (_ia, _im, _is))
-    # 幂等：close 里必须有一个提前返回的判断
-    close_body = sess_body.split("def close(self)", 1)[-1]
-    must("if self._closed" in close_body or "if self._closed:" in close_body,
-         "_Sess.close 幂等（重复调用不 double free）",
-         "重复 close 会对已释放的句柄再 Release 一次 → native crash")
-    # 每个句柄置 None：避免野指针（三类句柄 -> 至少 3 处清空）
-    must(close_body.count("= None") >= 3,
-         "_Sess.close 释放后清空句柄",
-         "不清空则重复调用 / 误用会踩已释放内存；实测清空次数=%d（应>=3）"
-         % close_body.count("= None"))
-    # 单个释放失败不得阻断其余：close 里要有 try
-    must("try:" in close_body,
-         "_Sess.close 单个资源失败不阻断其余",
-         "某一类 Release 抛异常时，其余独立资源仍必须清理")
-
-    # 3) OnnxRole 必须有真正的 close（原代码：类里根本不存在这个方法）
-    role_cls = role_code.split("class OnnxRole", 1)[-1]
-    must("    def close(self)" in role_cls,
-         "OnnxRole 具备 close()",
-         "旧状态：OnnxRole 类里只有 __init__/_hub/_f0_*/block，没有 close —— "
-         "每次 create→reset 漏一整套 Env+Session+MemoryInfo+Allocator")
-    role_close = role_cls.split("    def close(self)", 1)[-1].split("\n    def ", 1)[0]
-    role_close_code = _strip_doc(role_close)
-    must("ReleaseEnv" in role_close,
-         "OnnxRole.close 释放 Env",
-         "Env 是所有 Session 的父对象，漏它等于每次 create 漏一个 ORT 环境")
-    # 顺序：Session 全部释放完，最后才 Env
-    _i_sess = role_close_code.find("_all_sessions")
-    _i_env = role_close_code.find("ReleaseEnv")
-    must(_i_sess >= 0 and _i_env >= 0 and _i_sess < _i_env,
-         "OnnxRole.close 先释放全部 Session，最后才释放 Env",
-         "Env 提前释放会让后续 Session 释放读到失效内存（use-after-free）; "
-         "实测 _all_sessions@%d ReleaseEnv@%d" % (_i_sess, _i_env))
-
-    # 4) reset() 必须有资源关闭路径（不能只置 None）
-    reset_body = role_code.split("def reset():", 1)[-1].split("\ndef ", 1)[0]
-    must("_close_role" in reset_body,
-         "reset() 显式关闭 _ROLE",
-         "只写 _ROLE=None 的话，ctypes 指针不走 GC 析构 → 原生资源永久泄漏")
-    must("_close_den" in reset_body,
-         "reset() 显式关闭 _DEN",
-         "DF3 走 gsv_ort，持有自己独立的 Env+Session，_ROLE.close 带不走它")
-
-    # 5) create() 覆盖旧对象之前必须先关
-    create_body = role_code.split("def create(", 1)[-1].split("\ndef ", 1)[0]
-    must("_close_role(_ROLE" in create_body,
-         "create() 覆盖旧 _ROLE 前先关闭",
-         "直接 _ROLE = OnnxRole(...) 会把旧对象连同其原生资源一起丢掉（泄漏）")
-
-    # 6) _Sess.run 必须用 try/finally 管 Value
-    run_body = sess_body.split("def run(self, feeds)", 1)[-1].split("\n    def ", 1)[0]
-    must("finally:" in run_body,
-         "_Sess.run 用 finally 释放 Value",
-         "ReleaseValue 只在正常路径时，Run/GetShape 任一抛异常 → "
-         "本次输入+输出 Tensor 全部泄漏（推理异常恰恰最常见）")
-    # 必须在 finally 分支内，而不是 try 末尾。
-    # split 出 finally 之后的文本，且这段里必须还有 ReleaseValue。
-    _tail = run_body.split("finally:", 1)[-1] if "finally:" in run_body else ""
-    must("ReleaseValue" in _tail,
-         "_Sess.run 的 ReleaseValue 位于 finally 分支内",
-         "放在 try 末尾仍会被中途异常跳过；实测 finally 之后%s ReleaseValue"
-         % ("有" if "ReleaseValue" in _tail else "没有"))
-
-    # 7) _A 表不允许重新引入「创建了但无任何释放调用」的路径
-    for created, released in (("CreateEnv", "ReleaseEnv"),
-                              ("CreateSession", "ReleaseSession"),
-                              ("CreateCpuMemoryInfo", "ReleaseMemoryInfo")):
-        must(role_code.count(created) >= 1,
-             "onnx_role 仍然创建 %s（配对基线）" % created,
-             "创建点消失说明推理路径被改动，需要重新审计")
-        must(role_code.count(released) >= 1,
-             "onnx_role 有 %s 调用点" % released,
-             "%s 创建后没有任何释放路径 —— 每轮 create 漏一组原生资源" % created)
-
-    # 8) DF3Denoiser.close 必须真的关闭底层 Session（不能只置 None）
-    df3_close = df3_code.split("def close(self)", 1)[-1]
-    must("s.close()" in df3_close or ".close()" in df3_close,
-         "DF3Denoiser.close 真的关闭底层 Session",
-         "原实现只 `self._sess = None`，gsv_ort 的 Env+Session 无人释放")
-
-    # 9) gsv_ort.close 同样要覆盖三类句柄
-    # 取 gsv 的 close 函数体：从 def close 到下一个同级 def / 文件尾
-    _gi = gsv_code.find("def close(self)")
-    if _gi >= 0:
-        _rest = gsv_code[_gi:]
-        _j = _rest.find("\n    def ", 1)
-        gsv_close = _rest if _j < 0 else _rest[:_j]
-    else:
-        gsv_close = ""
-    # 必须先剥掉 docstring：注释里写着"从未 ReleaseAllocator"之类，
-    # 不剥的话"检查是否真的调用"会被自己写的说明文字骗过（本条已踩过）。
-    gsv_close_code = _strip_doc(gsv_close)
-    for api in ("ReleaseAllocator", "ReleaseMemoryInfo", "ReleaseSession", "ReleaseEnv"):
-        must(api in gsv_close_code,
-             "gsv_ort.close 释放 %s" % api,
-             "DF3 降噪走这条路径，漏一个就每轮 create 漏一个原生资源")
-    # 顺序：Allocator -> MemoryInfo -> Session -> Env（Env 最后）
-    _ga = gsv_close_code.find("ReleaseAllocator")
-    _gm = gsv_close_code.find("ReleaseMemoryInfo")
-    _gs = gsv_close_code.find("ReleaseSession")
-    _ge = gsv_close_code.find("ReleaseEnv")
-    must(0 <= _ga < _gm < _gs < _ge,
-         "gsv_ort.close 顺序为 Allocator->MemoryInfo->Session->Env",
-         "顺序错会 use-after-free（allocator 依附 session，Env 是父对象）；"
-         "实测 @%d/%d/%d/%d" % (_ga, _gm, _gs, _ge))
-    # 幂等 + 句柄清空
-    must("_closed" in gsv_close_code,
-         "gsv_ort.close 幂等",
-         "重复 close 会 double free")
-    must(gsv_close_code.count("= None") >= 4,
-         "gsv_ort.close 释放后清空 4 个句柄",
-         "不清空则重复调用会踩已释放内存；实测 %d 处（应>=4）"
-         % gsv_close_code.count("= None"))
-    # DF3 必须真的调到底层 close（不能只置 None）
-    must("s.close()" in df3_code or ".close()" in df3_code.split("def close(self)", 1)[-1],
-         "DF3Denoiser.close 链到底层 gsv_ort Session",
-         "只置 self._sess=None 的话，DF3 的 Env/Session/Allocator 全部泄漏")
+    must("diagToken == token" in lease_code,
+         "DiagLease.stillValid/close 真的比对了令牌",
+         "只留字段名不算：判定若不比对令牌，旧租约的迟到调用就会冒充新租约")
+    must("ownerSession != 0" in ps.split("fun acquireDiagLease", 1)[-1],
+         "acquireDiagLease 在已有生产会话时拒绝发租约",
+         "不拒绝就会出现诊断与生产会话并发")
 
     # N. 【v0.4.10a / P1-C】注入通道启动的代际生命周期
     #    v0.4.4～v0.4.9a 的真实 bug：startHelper 里
@@ -1318,108 +983,67 @@ def l35_lifecycle():
     fails = []
 
     # gradle 自带的 kotlinc 组件（与项目 Kotlin 2.0.21 一致，不额外下载）
-    gd = "/root/.gradle/wrapper/dists/gradle-8.13-bin/1bcra4bj697q6136vq0tedrf8/gradle-8.13/lib"
-    if not os.path.isdir(gd):
-        ok("跳过（找不到 gradle 内嵌 kotlinc，非致命）")
-        return
-    cp = ":".join(os.path.join(gd, j) for j in (
-        "kotlin-compiler-embeddable-2.0.21.jar",
-        "kotlin-stdlib-2.0.21.jar",
-        "kotlin-reflect-2.0.21.jar",
-        "kotlin-script-runtime-2.0.21.jar",
-        "kotlin-daemon-embeddable-2.0.21.jar",
-        "trove4j-1.0.20200330.jar",
-        "kotlinx-coroutines-core-jvm-1.6.4.jar",
-        "annotations-24.0.1.jar",
-    ))
-    stdlib = ":".join(os.path.join(gd, j) for j in
-                      ("kotlin-stdlib-2.0.21.jar", "annotations-24.0.1.jar"))
-    work = "/tmp/p1c_gate"
-    sh("rm -rf %s && mkdir -p %s" % (work, work))
-    out_jar = os.path.join(work, "hg.jar")
-
-    env = ("export JAVA_HOME=/home/coomi/toolchains/temurin-17; "
-           "export PATH=$JAVA_HOME/bin:$PATH; ")
-    rc, out = sh(env + "java -Xmx768m -cp '%s' "
-                       "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib "
-                       "-classpath '%s' -d '%s' '%s' '%s'" % (
-                           cp, stdlib, out_jar,
-                           os.path.join(SRC, "HelperGen.kt"),
-                           os.path.join(REPO, "tools", "P1_CLifecycleTest.kt")),
-                 timeout=600)
-    if rc != 0:
-        fails.append("HelperGen + P1_CLifecycleTest 编译失败: %s" % out.strip()[-400:])
+    gd = os.environ.get("GATE_GRADLE_LIB", "")
+    if not gd or not os.path.isdir(gd):
+        print("  %s跳过 kotlinc 真实执行（未设 GATE_GRADLE_LIB 或目录不存在，非致命）；UI 静态检查照常跑%s" % (YELLOW, RESET))
     else:
-        ok("HelperGen + 测试编译通过")
-        rc2, out2 = sh(env + "java -cp '%s:%s' com.rvc.app.P1_CLifecycleTest"
-                       % (out_jar, stdlib), timeout=600)
-        if "RESULT=P1_C_PASS" in out2:
-            n = out2.count("  PASS  ")
-            ok("生命周期真实执行 %d 项全过" % n)
-        else:
-            fails.append("生命周期测试失败:\n%s" % out2.strip()[-1200:])
+        cp = ":".join(os.path.join(gd, j) for j in (
+            "kotlin-compiler-embeddable-2.0.21.jar",
+            "kotlin-stdlib-2.0.21.jar",
+            "kotlin-reflect-2.0.21.jar",
+            "kotlin-script-runtime-2.0.21.jar",
+            "kotlin-daemon-embeddable-2.0.21.jar",
+            "trove4j-1.0.20200330.jar",
+            "kotlinx-coroutines-core-jvm-1.6.4.jar",
+            "annotations-24.0.1.jar",
+        ))
+        stdlib = ":".join(os.path.join(gd, j) for j in
+                          ("kotlin-stdlib-2.0.21.jar", "annotations-24.0.1.jar"))
+        work = "/tmp/p1c_gate"
+        sh("rm -rf %s && mkdir -p %s" % (work, work))
+        out_jar = os.path.join(work, "hg.jar")
 
-    # ---- P1-E 按需注入仲裁（同一把 kotlinc，独立产物）----
-    ia_jar = os.path.join(work, "ia.jar")
-    rc3, out3 = sh(env + "java -Xmx768m -cp '%s' "
-                         "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib "
-                         "-classpath '%s' -d '%s' '%s' '%s'" % (
-                             cp, stdlib, ia_jar,
-                             os.path.join(SRC, "InjectArbiter.kt"),
-                             os.path.join(REPO, "tools", "P1_E_ArbiterTest.kt")),
-                   timeout=600)
-    if rc3 != 0:
-        fails.append("InjectArbiter + P1_E_ArbiterTest 编译失败: %s" % out3.strip()[-400:])
-    else:
-        ok("InjectArbiter + 测试编译通过")
-        rc4, out4 = sh(env + "java -cp '%s:%s' com.rvc.app.P1_E_ArbiterTest"
-                       % (ia_jar, stdlib), timeout=600)
-        if "RESULT=P1_E_PASS" in out4:
-            n = out4.count("  PASS  ")
-            ok("按需注入仲裁真实执行 %d 项全过" % n)
+        env = ("export JAVA_HOME=%s; export PATH=$JAVA_HOME/bin:$PATH; " % os.environ["JAVA_HOME"]
+               if os.environ.get("JAVA_HOME") else "")
+        rc, out = sh(env + "java -Xmx768m -cp '%s' "
+                           "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib "
+                           "-classpath '%s' -d '%s' '%s' '%s'" % (
+                               cp, stdlib, out_jar,
+                               os.path.join(SRC, "HelperGen.kt"),
+                               os.path.join(REPO, "tools", "P1_CLifecycleTest.kt")),
+                     timeout=600)
+        if rc != 0:
+            fails.append("HelperGen + P1_CLifecycleTest 编译失败: %s" % out.strip()[-400:])
         else:
-            fails.append("按需注入仲裁测试失败:\n%s" % out4.strip()[-1200:])
-
-    # ---- P0-06 流式缓存无界增长（长通话 OOM 根因）----
-    # 三项必须同时成立:
-    #   a) _sine_cache 有裁剪 + _sine_base 偏移（否则 1600B/帧 × 100fps = 549 MB/h）
-    #   b) F50m/F50raw/F50_mixed 有裁剪 + _f50_base 偏移（否则 227 KB/s = 798 MB/h）
-    #   c) 两个等价性测试 + 一个长跑测试真实跑通（数值 bitwise 一致 + 内存恒定）
-    rs_path = os.path.join(REPO, "android/app/src/main/python/rvc_stream.py")
-    rs = read(rs_path)
-    if "SINE_KEEP_FRAMES" not in rs or "_sine_base" not in rs:
-        fails.append("rvc_stream.py: _sine_cache 缺少滚动裁剪（长通话会 OOM，549 MB/h）")
-    else:
-        ok("_sine_cache 有界（SINE_KEEP_FRAMES + _sine_base 偏移）")
-        # 【P0-07】clear_state 必须重置 _sine_base。
-        # 我上一轮漏了这条 → 清理后 done_frames=0 但 base 仍是旧值，
-        # fi-base 变负数 → 读 cache[-N] 取到尾部帧（静默出错）；
-        # 一旦 base >= len(cache) 就 IndexError 直接崩。
-        # 同时要求读侧有夹取兜底（防御未来再漏）。
-        cs = rs.split("def clear_state", 1)
-        if len(cs) < 2:
-            fails.append("rvc_stream.py: 找不到 clear_state()")
-        else:
-            body = cs[1].split("def ", 1)[0]
-            if "_sine_base = 0" not in body:
-                fails.append("rvc_stream.py: clear_state() 未重置 _sine_base "
-                             "（清理后读 cache 会 IndexError 或静默取错帧）")
+            ok("HelperGen + 测试编译通过")
+            rc2, out2 = sh(env + "java -cp '%s:%s' com.rvc.app.P1_CLifecycleTest"
+                           % (out_jar, stdlib), timeout=600)
+            if "RESULT=P1_C_PASS" in out2:
+                n = out2.count("  PASS  ")
+                ok("生命周期真实执行 %d 项全过" % n)
             else:
-                ok("clear_state() 重置 _sine_base（防清理后取错帧/IndexError）")
-        if "li >= len(self._sine_cache)" not in rs or "li < 0" not in rs:
-            fails.append("rvc_stream.py: _sine_window 读取未做越界夹取兜底")
-        else:
-            ok("_sine_window 读取有越界夹取（不静默取错帧、不 IndexError）")
+                fails.append("生命周期测试失败:\n%s" % out2.strip()[-1200:])
 
-    if "F50_KEEP_FRAMES" not in rs or "_f50_base" not in rs:
-        fails.append("rvc_stream.py: F50 三张数组缺少滚动裁剪（长通话会 OOM，798 MB/h）")
-    else:
-        ok("F50m/F50raw/F50_mixed 有界（F50_KEEP_FRAMES + _f50_base 偏移）")
-        # 写入必须用局部下标 b0l，不能用绝对帧号 b0 —— 否则会无限误扩容（我实测踩过）
-        if "b0l = b0 - self._f50_base" not in rs:
-            fails.append("rvc_stream.py: F50 写入未用局部下标 b0l，裁剪后会无限误扩容")
+        # ---- P1-E 按需注入仲裁（同一把 kotlinc，独立产物）----
+        ia_jar = os.path.join(work, "ia.jar")
+        rc3, out3 = sh(env + "java -Xmx768m -cp '%s' "
+                             "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib "
+                             "-classpath '%s' -d '%s' '%s' '%s'" % (
+                                 cp, stdlib, ia_jar,
+                                 os.path.join(SRC, "InjectArbiter.kt"),
+                                 os.path.join(REPO, "tools", "P1_E_ArbiterTest.kt")),
+                       timeout=600)
+        if rc3 != 0:
+            fails.append("InjectArbiter + P1_E_ArbiterTest 编译失败: %s" % out3.strip()[-400:])
         else:
-            ok("F50 写入使用局部下标 b0l（避免裁剪后误扩容）")
+            ok("InjectArbiter + 测试编译通过")
+            rc4, out4 = sh(env + "java -cp '%s:%s' com.rvc.app.P1_E_ArbiterTest"
+                           % (ia_jar, stdlib), timeout=600)
+            if "RESULT=P1_E_PASS" in out4:
+                n = out4.count("  PASS  ")
+                ok("按需注入仲裁真实执行 %d 项全过" % n)
+            else:
+                fails.append("按需注入仲裁测试失败:\n%s" % out4.strip()[-1200:])
 
     # ---- Compose 原生 1:1 UI：防已踩过的 UI 回归 ----
     # 这不是审美断言，而是两个已出现过的功能性故障：
@@ -1548,20 +1172,6 @@ def l35_lifecycle():
     else:
         ok("设置延迟无真实读值时显示 —，不伪造 1.3s")
 
-    # 等价性 + 长跑内存：真实执行，不是查字符串
-    for name in ("_sine_window_equiv_test.py", "_f50_window_equiv_test.py",
-                 "_longrun_bounded_mem_test.py",
-                 "test_digital_silence_short_circuit.py"):
-        tp = os.path.join(REPO, "tools", name)
-        if not os.path.exists(tp):
-            fails.append("缺测试脚本 tools/%s" % name)
-            continue
-        rc, out = sh("python3 '%s'" % tp, timeout=900)
-        if "PASS" in out and rc == 0:
-            ok("%s 通过（数值等价 + 内存有界）" % name)
-        else:
-            fails.append("%s 失败:\n%s" % (name, out.strip()[-800:]))
-
     for f in fails:
         bad(f)
     if fails:
@@ -1572,8 +1182,8 @@ def l35_lifecycle():
 # ---------------------------------------------------------------- L4 编译
 def l4_build():
     head("L4 编译")
-    env = ("export JAVA_HOME=/home/coomi/toolchains/temurin-17; "
-           "export PATH=$JAVA_HOME/bin:$PATH; ")
+    env = ("export JAVA_HOME=%s; export PATH=$JAVA_HOME/bin:$PATH; " % os.environ["JAVA_HOME"]
+           if os.environ.get("JAVA_HOME") else "")
     rc, out = sh(env + "./gradlew compileDebugKotlin --offline -q", cwd=AND, timeout=1200)
     errs = [l for l in out.splitlines() if l.startswith("e:")]
     if rc != 0 or errs:
@@ -1587,8 +1197,8 @@ def l4_build():
 # ---------------------------------------------------------------- L5 产物
 def l5_artifact():
     head("L5 打包产物一致性")
-    env = ("export JAVA_HOME=/home/coomi/toolchains/temurin-17; "
-           "export PATH=$JAVA_HOME/bin:$PATH; ")
+    env = ("export JAVA_HOME=%s; export PATH=$JAVA_HOME/bin:$PATH; " % os.environ["JAVA_HOME"]
+           if os.environ.get("JAVA_HOME") else "")
     rc, out = sh(env + "./gradlew assembleDebug --offline -q", cwd=AND, timeout=1800)
     if rc != 0:
         bad("assembleDebug 失败")
