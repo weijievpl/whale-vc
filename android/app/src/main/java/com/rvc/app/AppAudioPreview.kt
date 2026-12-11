@@ -17,6 +17,8 @@ import com.rvc.app.nativeengine.CpuTopology
 import com.rvc.app.nativeengine.NativeEngineConfig
 import com.rvc.app.nativeengine.NativeModelStore
 import com.rvc.app.nativeengine.NativeRvcEngine
+import com.rvc.app.nativeengine.NativeHotSwapState
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * App 内试听链路：48k 麦克风 → RNNoise/音频机架 → 原生 48kHz RVC 流式引擎 → AudioTrack。
@@ -279,8 +281,25 @@ object AppAudioPreview {
 
     /** 原生引擎性能快照；引擎未运行时为 null。 */
     fun nativePerf(): String? = activeNativeEngine?.takeIf { it.running }?.perf()
+    /** 当前原生引擎的只读热切状态；未运行时为 null。 */
+    fun nativeHotSwapState(): StateFlow<NativeHotSwapState>? =
+        activeNativeEngine?.takeIf { it.running }?.hotSwapState
     fun nativeLatencyValues(): Pair<Long, Long> = activeNativeEngine?.takeIf { it.running }
         ?.let { it.inferenceBlockMs to it.lagP50Ms } ?: (0L to 0L)
+
+    /**
+     * Forward a compatible-role request without rebuilding AudioRecord/AudioTrack or the
+     * injection session. A shadow-load failure uses the existing stop-and-restart UI path.
+     */
+    fun requestNativeRoleHotSwap(roleDir: java.io.File, onFallback: (String) -> Unit): Boolean {
+        val engine = activeNativeEngine?.takeIf { it.running } ?: return false
+        return engine.requestRoleHotSwap(roleDir) { reason ->
+            if (activeNativeEngine === engine && engine.running) {
+                stop()
+                onFallback(reason)
+            }
+        }
+    }
 
     fun start(
         context: Context,

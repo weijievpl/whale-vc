@@ -482,9 +482,15 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _currentRoleId.value = id
         restoreParams(id)
         if (AppAudioPreview.isRunning()) {
-            AppAudioPreview.stop()
-            _halActive.value = false
-            _notice.value = "角色已切换；旧引擎已停止，请重新开启变声"
+            val accepted = AppAudioPreview.requestNativeRoleHotSwap(selected.dir) { reason ->
+                _halActive.value = false
+                _notice.value = "热切换失败：$reason；已停止，请重新开启变声"
+            }
+            if (!accepted) {
+                AppAudioPreview.stop()
+                _halActive.value = false
+                _notice.value = "角色已切换；旧引擎已停止，请重新开启变声"
+            }
         } else {
             _notice.value = "已选择端上直导 · 原生 48kHz 角色：${selected.name}"
         }

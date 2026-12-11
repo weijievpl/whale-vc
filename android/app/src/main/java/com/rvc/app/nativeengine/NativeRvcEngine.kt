@@ -32,10 +32,19 @@ import android.util.Log
 import com.rvc.app.NativeFailurePolicy
 import java.io.File
 import java.util.ArrayDeque
+import java.util.Collections
+import java.util.IdentityHashMap
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.log10
@@ -201,6 +210,270 @@ internal class FloatResampler {
     }
 }
 
+/** Read-only lifecycle state for a generator-only role hot swap. */
+sealed interface NativeHotSwapState {
+    data object Idle : NativeHotSwapState
+    data class Loading(val targetRoleId: String) : NativeHotSwapState
+    data class Applied(val roleId: String) : NativeHotSwapState
+    data class Fallback(val roleId: String, val reason: String) : NativeHotSwapState
+}
+
+internal data class NativeHotSwapRequest(
+    val roleId: String,
+    val roleDir: File,
+    val onFallback: ((String) -> Unit)? = null,
+)
+
+/** Return a reason when the target generator cannot share the running feature contract. */
+internal fun hotSwapCompatibilityReason(
+    currentSampleRate: Int,
+    targetSampleRate: Int,
+    currentRoleVersion: Int,
+    targetRoleVersion: Int,
+    currentEmbeddingDim: Int,
+    targetDeclaredEmbeddingDim: Int,
+    targetMeasuredEmbeddingDim: Int,
+): String? = when {
+    targetSampleRate != currentSampleRate ->
+        "角色采样率不兼容：当前 ${currentSampleRate}Hz，目标 ${targetSampleRate}Hz"
+    targetRoleVersion != currentRoleVersion ->
+        "角色版本不兼容：当前 v$currentRoleVersion，目标 v$targetRoleVersion"
+    targetDeclaredEmbeddingDim != currentEmbeddingDim ->
+        "角色特征维不兼容：当前 $currentEmbeddingDim，目标声明 $targetDeclaredEmbeddingDim"
+    targetMeasuredEmbeddingDim != currentEmbeddingDim ->
+        "角色生成器特征维不兼容：当前 $currentEmbeddingDim，目标实测 $targetMeasuredEmbeddingDim"
+    else -> null
+}
+
+/**
+ * 30 ms equal-power transition used only after a generator pointer publication.
+ * The existing 50 ms SOLA/fixed-fade splice remains unchanged.
+ */
+internal object NativeHotSwapCrossfade {
+    const val SAMPLE_RATE = 48_000
+    const val FADE_MS = 30
+    const val FADE_SAMPLES = SAMPLE_RATE * FADE_MS / 1_000
+
+    fun apply(previousTail: FloatArray?, next: FloatArray): FloatArray {
+        val out = next.copyOf()
+        for (i in out.indices) out[i] = out[i].finiteOrZero().coerceIn(-1f, 1f)
+        if (previousTail == null || out.isEmpty()) return out
+        val count = minOf(FADE_SAMPLES, out.size, previousTail.size)
+        val oldStart = previousTail.size - count
+        for (i in 0 until count) {
+            val old = previousTail[oldStart + i].finiteOrZero()
+            val fresh = out[i].finiteOrZero()
+            val theta = (PI * 0.5) * (i + 0.5) / count
+            val oldWeight = cos(theta).toFloat()
+            val newWeight = kotlin.math.sin(theta).toFloat()
+            out[i] = (old * oldWeight + fresh * newWeight)
+                .finiteOrZero()
+                .coerceIn(-1f, 1f)
+        }
+        return out
+    }
+
+    private fun Float.finiteOrZero(): Float = if (isFinite()) this else 0f
+}
+
+/**
+ * Serial shadow-loader coordinator. Loading is single-threaded to prevent rapid role clicks
+ * from creating multiple ORT/QNN sessions at once. Publication is delegated to synExec, and
+ * every candidate is generation-checked again at the frame-boundary task.
+ */
+internal class NativeRoleHotSwapCoordinator<C : Any>(
+    private val load: (NativeHotSwapRequest, Long) -> C,
+    private val applyExecutor: Executor,
+    private val applyCandidate: (Long, C) -> C?,
+    private val retireCandidate: (C) -> Unit,
+    private val onState: (NativeHotSwapState) -> Unit,
+    private val onFallback: (String, String) -> Unit,
+    threadName: String = "whale-hotswap-load",
+) {
+    private class PendingCandidate<C : Any>(val value: C) {
+        val retired = AtomicBoolean(false)
+    }
+
+    private val lock = Any()
+    private val nextGeneration = AtomicLong(0L)
+    private var currentGeneration = 0L
+    private var stopped = false
+    private val pending = Collections.newSetFromMap(IdentityHashMap<PendingCandidate<C>, Boolean>())
+    private val loaderExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, threadName).apply { isDaemon = true }
+    }
+    private val retireExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "$threadName-retire").apply { isDaemon = true }
+    }
+    private val callbackExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "$threadName-callback").apply { isDaemon = true }
+    }
+
+    @Volatile
+    var state: NativeHotSwapState = NativeHotSwapState.Idle
+        private set
+
+    fun request(request: NativeHotSwapRequest): Boolean {
+        val generation: Long
+        synchronized(lock) {
+            if (stopped) return false
+            generation = nextGeneration.incrementAndGet()
+            currentGeneration = generation
+            publishLocked(NativeHotSwapState.Loading(request.roleId))
+        }
+        return try {
+            loaderExecutor.execute { loadOne(request, generation) }
+            true
+        } catch (t: Throwable) {
+            fail(request, generation, t)
+            false
+        }
+    }
+
+    /** Invalidate in-flight work while keeping the coordinator reusable. */
+    fun cancelPending() {
+        val candidates: List<PendingCandidate<C>>
+        synchronized(lock) {
+            if (stopped) return
+            currentGeneration = nextGeneration.incrementAndGet()
+            candidates = pending.toList()
+            pending.clear()
+            publishLocked(NativeHotSwapState.Idle)
+        }
+        candidates.forEach(::retireAsync)
+    }
+
+    /** Stop accepting work; queued candidates are still retired exactly once. */
+    fun shutdown() {
+        val candidates: List<PendingCandidate<C>>
+        synchronized(lock) {
+            if (stopped) return
+            stopped = true
+            currentGeneration = nextGeneration.incrementAndGet()
+            candidates = pending.toList()
+            pending.clear()
+            publishLocked(NativeHotSwapState.Idle)
+        }
+        loaderExecutor.shutdownNow()
+        callbackExecutor.shutdownNow()
+        candidates.forEach(::retireAsync)
+    }
+
+    /** Called only after the synth executor has stopped accepting apply tasks. */
+    fun closeRetireExecutor() {
+        retireExecutor.shutdown()
+        runCatching { retireExecutor.awaitTermination(5, TimeUnit.SECONDS) }
+        callbackExecutor.shutdown()
+        runCatching { callbackExecutor.awaitTermination(5, TimeUnit.SECONDS) }
+    }
+
+    private fun loadOne(request: NativeHotSwapRequest, generation: Long) {
+        try {
+            if (!isCurrent(generation)) return
+            val candidate = load(request, generation)
+            val pendingCandidate = PendingCandidate(candidate)
+            val accepted = synchronized(lock) {
+                if (stopped || currentGeneration != generation) false
+                else pending.add(pendingCandidate)
+            }
+            if (!accepted) {
+                retireValue(candidate)
+                return
+            }
+            try {
+                applyExecutor.execute { applyOne(request, generation, pendingCandidate) }
+            } catch (t: Throwable) {
+                synchronized(lock) { pending.remove(pendingCandidate) }
+                retireAsync(pendingCandidate)
+                fail(request, generation, t)
+            }
+        } catch (t: Throwable) {
+            fail(request, generation, t)
+        }
+    }
+
+    fun isCurrent(generation: Long): Boolean = synchronized(lock) {
+        !stopped && currentGeneration == generation
+    }
+
+    private fun applyOne(
+        request: NativeHotSwapRequest,
+        generation: Long,
+        pendingCandidate: PendingCandidate<C>,
+    ) {
+        var retireNew = false
+        var old: C? = null
+        var fallback: String? = null
+        synchronized(lock) {
+            val wasPending = pending.remove(pendingCandidate)
+            if (stopped || currentGeneration != generation || !wasPending) {
+                retireNew = true
+            } else {
+                try {
+                    old = applyCandidate(generation, pendingCandidate.value)
+                    publishLocked(NativeHotSwapState.Applied(request.roleId))
+                } catch (t: Throwable) {
+                    retireNew = true
+                    val why = reason(t)
+                    fallback = why
+                    publishLocked(NativeHotSwapState.Fallback(request.roleId, why))
+                }
+            }
+        }
+        if (retireNew) retireAsync(pendingCandidate)
+        old?.let(::retireValue)
+        fallback?.let { notifyFallback(request, generation, it) }
+    }
+
+    private fun fail(request: NativeHotSwapRequest, generation: Long, t: Throwable) {
+        val why = reason(t)
+        var notify = false
+        synchronized(lock) {
+            if (!stopped && currentGeneration == generation) {
+                publishLocked(NativeHotSwapState.Fallback(request.roleId, why))
+                notify = true
+            }
+        }
+        if (notify) notifyFallback(request, generation, why)
+    }
+
+    private fun notifyFallback(request: NativeHotSwapRequest, generation: Long, why: String) {
+        if (!isCurrent(generation)) return
+        runCatching {
+            callbackExecutor.execute {
+                if (!isCurrent(generation)) return@execute
+                runCatching { request.onFallback?.invoke(why) }
+                if (isCurrent(generation)) runCatching { onFallback(request.roleId, why) }
+            }
+        }
+    }
+
+    private fun publishLocked(next: NativeHotSwapState) {
+        state = next
+        onState(next)
+    }
+
+    private fun retireAsync(candidate: PendingCandidate<C>) {
+        if (!candidate.retired.compareAndSet(false, true)) return
+        try {
+            retireExecutor.execute { runCatching { retireCandidate(candidate.value) } }
+        } catch (_: Throwable) {
+            runCatching { retireCandidate(candidate.value) }
+        }
+    }
+
+    private fun retireValue(candidate: C) {
+        try {
+            retireExecutor.execute { runCatching { retireCandidate(candidate) } }
+        } catch (_: Throwable) {
+            runCatching { retireCandidate(candidate) }
+        }
+    }
+
+    private fun reason(t: Throwable): String =
+        t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
+}
+
 /**
  * 原生流式 RVC 推理引擎（MicMask LiveRvc 的 WhaleVC 形态）。
  *
@@ -236,6 +509,88 @@ class NativeRvcEngine(
     /** 状态/错误文案（UI 可直接展示；不得把原始堆栈直接展示给用户）。 */
     private val onStatus: (String) -> Unit,
 ) {
+    private class GeneratorSession(
+        val role: StreamQdqRole,
+        val ort: OrtSession,
+        val qnn: OrtSession?,
+        val qnnContext: NativeQnn.QnnContext?,
+        val index: FaissIvfIndex?,
+        val embeddingDim: Int,
+    ) {
+        @Volatile var qnnBroken = false
+        private val users = AtomicInteger(0)
+        private val closeLock = Any()
+        private val closeRequested = AtomicBoolean(false)
+        private val closed = AtomicBoolean(false)
+
+        fun acquire(): Boolean = synchronized(closeLock) {
+            if (closeRequested.get() || closed.get()) return false
+            users.incrementAndGet()
+            true
+        }
+
+        fun release() {
+            check(users.get() > 0) { "生成器会话引用计数下溢" }
+            users.decrementAndGet()
+        }
+
+        /** Must run off the realtime worker; waits for already-enqueued synth work to leave. */
+        fun closeWhenIdle() {
+            var interrupted = false
+            synchronized(closeLock) { closeRequested.set(true) }
+            while (users.get() > 0) {
+                try {
+                    Thread.sleep(1L)
+                } catch (_: InterruptedException) {
+                    interrupted = true
+                }
+            }
+            if (closed.compareAndSet(false, true)) {
+                runCatching { qnn?.closeOwned() }
+                runCatching { ort.closeOwned() }
+            }
+            if (interrupted) Thread.currentThread().interrupt()
+        }
+    }
+
+    private class PendingF0(val session: OrtSession) {
+        private val closed = AtomicBoolean(false)
+        fun close() {
+            if (closed.compareAndSet(false, true)) runCatching { session.closeOwned() }
+        }
+    }
+
+    /** Keeps a generator session alive from feature capture until its queued synth frame exits. */
+    private inner class GeneratorLease(private val session: GeneratorSession) {
+        private val lock = Any()
+        private var started = false
+        private var released = false
+
+        fun start(): Boolean = synchronized(lock) {
+            if (released) return false
+            started = true
+            true
+        }
+
+        fun cancel() {
+            synchronized(lock) {
+                if (started || released) return
+                released = true
+                session.release()
+                generatorLeases.remove(this)
+            }
+        }
+
+        fun release() {
+            synchronized(lock) {
+                if (released) return
+                released = true
+                session.release()
+                generatorLeases.remove(this)
+            }
+        }
+    }
+
     companion object {
         const val TAG = "WhaleNativeRvc"
         const val SR = 48000
@@ -256,6 +611,9 @@ class NativeRvcEngine(
 
     @Volatile var running = false
         private set
+    private val _hotSwapState = MutableStateFlow<NativeHotSwapState>(NativeHotSwapState.Idle)
+    val hotSwapState: StateFlow<NativeHotSwapState> = _hotSwapState.asStateFlow()
+
     @Volatile var lastFeatMs = 0L; private set
     @Volatile var lastSynMs = 0L; private set
     @Volatile var lastLagMs = 0L; private set
@@ -276,6 +634,12 @@ class NativeRvcEngine(
     private var netGEmb = 768
     private var index: FaissIvfIndex? = null
     private var f0KindInUse = 0
+    private val f0SwapLock = Any()
+    private val generatorLeaseLock = Any()
+    private val pendingF0Sessions = ConcurrentHashMap.newKeySet<PendingF0>()
+    @Volatile private var activeGenerator: GeneratorSession? = null
+    private val generatorLeases = ConcurrentHashMap.newKeySet<GeneratorLease>()
+    private var hotSwapCoordinator: NativeRoleHotSwapCoordinator<GeneratorSession>? = null
 
     private val history = NativeCaptureWindow(WIN48)
     private val decimator = LiveDecimator()
@@ -286,6 +650,9 @@ class NativeRvcEngine(
     private val sola = NativeSola()
     private val fadeIn = FloatArray(XF) { i -> (0.5 - 0.5 * cos(PI * (i + 0.5) / XF)).toFloat() }
     private var prevTail: FloatArray? = null
+    private val outputTail = FloatArray(NativeHotSwapCrossfade.FADE_SAMPLES)
+    private var outputTailValid = false
+    private var hotSwapCrossfadePending = false
     @Volatile private var phAcc = 0f
     @Volatile private var ph0Now = 0f
 
@@ -301,12 +668,20 @@ class NativeRvcEngine(
             .onFailure { runCatching { Process.setThreadPriority(-10) } }
     }
 
+    private fun acquireGeneratorLease(session: GeneratorSession): GeneratorLease? = synchronized(generatorLeaseLock) {
+        if (!running || !session.acquire()) return@synchronized null
+        GeneratorLease(session).also { generatorLeases.add(it) }
+    }
+
+    private fun cancelGeneratorLeasesLocked() {
+        generatorLeases.toList().forEach { it.cancel() }
+    }
+
     private var effF = FEAT_THREADS
     private var effS = SYN_THREADS
     private var serial = false
     private var blkSeq = 0L
     private var lastOverWarn = 0L
-    private var qnnBroken = false
     private var qnnCtx: NativeQnn.QnnContext? = null
 
     // ---- 滚动统计（最近 30 块）与 20 块汇总（MicMask LiveRvc.kt:609-660 record/perf 的结构移植） ----
@@ -472,11 +847,27 @@ class NativeRvcEngine(
                 }
                 if (netGQnn != null) backendInUse = "QNN"
             }
+            val initialGenerator = GeneratorSession(role, netGOrt!!, netGQnn, qnnCtx, index, netGEmb)
+            activeGenerator = initialGenerator
+            hotSwapCoordinator = NativeRoleHotSwapCoordinator(
+                load = { request, generation -> loadGeneratorSession(request, generation) },
+                applyExecutor = synExec,
+                applyCandidate = { _, candidate -> applyGeneratorSession(candidate) },
+                retireCandidate = ::retireGeneratorSession,
+                onState = { next -> _hotSwapState.value = next },
+                onFallback = { roleId, reason ->
+                    onStatus("角色热切换失败（$roleId）：$reason，已回落停止重启")
+                },
+            )
+            _hotSwapState.value = NativeHotSwapState.Applied(role.vid)
             // 预热一次（弱噪声跑 hubert + f0，不输出；与 MicMask LiveRvc.kt:2128-2144 warmFeat 的首跑同构）。
             runCatching { warmFeat() }.onFailure { Log.w(TAG, "引擎预热失败（继续启动，首块可能较慢）", it) }
             history.clear()
             floatResampler.reset()
             prevTail = null
+            outputTail.fill(0f)
+            outputTailValid = false
+            hotSwapCrossfadePending = false
             phAcc = 0f
             sola.reset()
             speechGate.reset()
@@ -484,13 +875,138 @@ class NativeRvcEngine(
             onStatus("原生引擎已启动（${config.tier}档 ${config.tier.blockMs}ms，后端 $backendInUse，特征 ${effF}线/合成 ${effS}线${if (serial) "·串行" else "·并行"}）")
             Log.i(TAG, "native start role=${role.vid} tier=${config.tier} backend=$backendInUse emb=$netGEmb sr=${role.sr} index=${index != null}")
         } catch (t: Throwable) {
+            hotSwapCoordinator?.shutdown()
+            hotSwapCoordinator?.closeRetireExecutor()
+            hotSwapCoordinator = null
             closeSessions()
             if (t is NativeEngineException || t is StreamQdqRoleException) throw t
             throw NativeEngineException("原生引擎启动失败：${t.message}", t)
         }
     }
 
-    /** 加载音高会话：要 FCPE 但文件缺失或加载失败时退回 RMVPE 并记警告。 */
+    /**
+     * Request a generator-only role switch. AudioRecord, HuBERT, F0 and the injection path stay
+     * owned by AppAudioPreview; an incompatible or failed shadow load returns false/Callback so
+     * the caller can use its existing stop-and-restart path.
+     */
+    fun requestRoleHotSwap(targetRoleDir: File, onFallback: (String) -> Unit): Boolean {
+        if (!running) return false
+        val current = activeGenerator ?: return false
+        if (current.role.dir.absoluteFile == targetRoleDir.absoluteFile) {
+            hotSwapCoordinator?.cancelPending()
+            _hotSwapState.value = NativeHotSwapState.Applied(current.role.vid)
+            onStatus("已保持当前角色 ${current.role.vid}，音频流保持运行")
+            return true
+        }
+        onStatus("正在后台加载角色 ${targetRoleDir.name}，音频流保持运行")
+        val coordinator = hotSwapCoordinator ?: return false
+        val roleId = targetRoleDir.name
+        return coordinator.request(
+            NativeHotSwapRequest(roleId, targetRoleDir) { reason ->
+                if (running && _hotSwapState.value == NativeHotSwapState.Fallback(roleId, reason)) {
+                    onFallback(reason)
+                }
+            },
+        )
+    }
+
+    private fun loadGeneratorSession(request: NativeHotSwapRequest, generation: Long): GeneratorSession {
+        val old = activeGenerator ?: throw NativeEngineException("热切换时原生引擎没有活动生成器")
+        ensureHotSwapCurrent(generation)
+        val targetRole = StreamQdqRole.open(request.roleDir)
+        ensureHotSwapCurrent(generation)
+        hotSwapCompatibilityReason(
+            currentSampleRate = old.role.sr,
+            targetSampleRate = targetRole.sr,
+            currentRoleVersion = old.role.version,
+            targetRoleVersion = targetRole.version,
+            currentEmbeddingDim = old.embeddingDim,
+            targetDeclaredEmbeddingDim = targetRole.embHint,
+            targetMeasuredEmbeddingDim = targetRole.embHint,
+        )?.let { throw NativeEngineException(it) }
+        val targetFile = targetRole.generatorFor(config.tier)
+        var targetOrt: OrtSession? = null
+        var targetQnn: OrtSession? = null
+        var targetQnnCtx: NativeQnn.QnnContext? = null
+        try {
+            val targetForUse = if (config.phaseLock) PhaseLock.prepare(targetFile) ?: targetFile else targetFile
+            val targetOrtSession = NativeOrtLoad.create(env, targetForUse) { sessionOptions(effS) }
+            targetOrt = targetOrtSession
+            ensureHotSwapCurrent(generation)
+            val targetEmb = HubertFeature.embOf(targetOrtSession)
+            hotSwapCompatibilityReason(
+                currentSampleRate = old.role.sr,
+                targetSampleRate = targetRole.sr,
+                currentRoleVersion = old.role.version,
+                targetRoleVersion = targetRole.version,
+                currentEmbeddingDim = old.embeddingDim,
+                targetDeclaredEmbeddingDim = targetRole.embHint,
+                targetMeasuredEmbeddingDim = targetEmb,
+            )?.let { throw NativeEngineException(it) }
+            val targetIndex = targetRole.indexBin?.let { file ->
+                ensureHotSwapCurrent(generation)
+                runCatching { FaissIvfIndex.load(file, targetEmb) }.onFailure {
+                    Log.w(TAG, "热切换角色检索索引已跳过：${it.message}")
+                    onStatus("热切换角色检索索引已跳过，继续变声")
+                }.getOrNull()
+            }
+            ensureHotSwapCurrent(generation)
+            if (config.backend == NativeEngineConfig.BackendPreference.QNN) {
+                val targetConfig = config.copy(roleDir = targetRole.dir)
+                targetQnnCtx = runCatching { NativeQnn.prepare(targetConfig) }.onFailure {
+                    Log.w(TAG, "热切换角色 QNN 不可用，回退 ORT：${it.message}")
+                }.getOrNull()
+                targetQnn = targetQnnCtx?.let { ctx ->
+                    runCatching { NativeQnn.openSession(env, ctx, targetForUse) { sessionOptions(effS) } }.onFailure {
+                        Log.w(TAG, "热切换角色 QNN 建会话失败，回退 ORT：${it.message}")
+                        targetQnnCtx = null
+                    }.getOrNull()
+                }
+            }
+            return GeneratorSession(targetRole, targetOrtSession, targetQnn, targetQnnCtx, targetIndex, targetEmb)
+        } catch (t: Throwable) {
+            runCatching { targetQnn?.closeOwned() }
+            runCatching { targetOrt?.closeOwned() }
+            throw t
+        }
+    }
+
+    private fun ensureHotSwapCurrent(generation: Long) {
+        check(running && hotSwapCoordinator?.isCurrent(generation) == true) {
+            "热切换已取消：请求代际已过期或引擎已停止"
+        }
+    }
+
+    /** Runs on synExec: the pointer and all aliases become visible at one serialized frame boundary. */
+    private fun applyGeneratorSession(candidate: GeneratorSession): GeneratorSession {
+        check(running) { "热切换时引擎已停止" }
+        val old = activeGenerator ?: throw NativeEngineException("没有可替换的活动生成器")
+        hotSwapCompatibilityReason(
+            currentSampleRate = old.role.sr,
+            targetSampleRate = candidate.role.sr,
+            currentRoleVersion = old.role.version,
+            targetRoleVersion = candidate.role.version,
+            currentEmbeddingDim = old.embeddingDim,
+            targetDeclaredEmbeddingDim = candidate.role.embHint,
+            targetMeasuredEmbeddingDim = candidate.embeddingDim,
+        )?.let { throw NativeEngineException(it) }
+        activeGenerator = candidate
+        role = candidate.role
+        index = candidate.index
+        netGOrt = candidate.ort
+        netGQnn = candidate.qnn
+        qnnCtx = candidate.qnnContext
+        netGEmb = candidate.embeddingDim
+        backendInUse = if (candidate.qnn != null) "QNN" else "ORT"
+        hotSwapCrossfadePending = true
+        return old
+    }
+
+    private fun retireGeneratorSession(session: GeneratorSession) {
+        session.closeWhenIdle()
+    }
+
+    /** 加载音高会话：要 FCPE 但文件缺失或加载失败时退回 RMVPE。 */
     private fun openF0(want: Int, rmvpeFile: File, store: NativeModelStore): OrtSession {
         if (want == 1) {
             val r = runCatching {
@@ -510,16 +1026,27 @@ class NativeRvcEngine(
         if (!running || want !in 0..1 || want == f0KindInUse) return
         Thread({
             var made: OrtSession? = null
+            var pendingF0: PendingF0? = null
             try {
                 val rmvpeFile = config.modelStore.resolveRmvpe(filesDir) ?: return@Thread
                 val nf = openF0(want, rmvpeFile, config.modelStore)
+                val pending = PendingF0(nf)
+                pendingF0 = pending
+                pendingF0Sessions.add(pending)
                 made = nf
                 featExec.execute {
-                    if (!running) { runCatching { nf.closeOwned() }; return@execute }
-                    val old = f0Session
-                    f0Session = nf
-                    f0KindInUse = want
-                    runCatching { old?.closeOwned() }
+                    synchronized(f0SwapLock) {
+                        if (!running) {
+                            pendingF0Sessions.remove(pending)
+                            pending.close()
+                            return@execute
+                        }
+                        pendingF0Sessions.remove(pending)
+                        val old = f0Session
+                        f0Session = nf
+                        f0KindInUse = want
+                        runCatching { old?.closeOwned() }
+                    }
                     runCatching {
                         val z = java.util.Random(7).let { r -> FloatArray(HUBERT_IN) { (r.nextFloat() - 0.5f) * 0.01f } }
                         runF0(z)
@@ -527,7 +1054,14 @@ class NativeRvcEngine(
                     }.onFailure { Log.e(TAG, "live 音高算法热切换后测速失败", it) }
                 }
             } catch (t: Throwable) {
-                made?.let { m -> if (f0Session !== m) runCatching { m.closeOwned() } }
+                made?.let { m ->
+                    if (f0Session !== m) {
+                        pendingF0?.let {
+                            pendingF0Sessions.remove(it)
+                            it.close()
+                        } ?: runCatching { m.closeOwned() }
+                    }
+                }
                 Log.e(TAG, "live 音高算法热切换失败（保留 ${if (f0KindInUse == 1) "FCPE" else "RMVPE"}）", t)
             }
         }, "whale-f0swap").apply { isDaemon = true; start() }
@@ -562,6 +1096,7 @@ class NativeRvcEngine(
         try {
             featExec.execute {
                 var synEnqueued = false
+                var generatorLease: GeneratorLease? = null
             try {
                 val serialBlock = serial
                 val t0 = System.nanoTime()
@@ -578,8 +1113,21 @@ class NativeRvcEngine(
                 val a16 = decimator.process(win48, adv)
                 val tR = System.nanoTime()
                 val hub = HubertFeature(env, hubert!!, effF)
-                val keepRaw = index != null && config.indexRate > 0.01f && config.protect < 0.5f
-                val hubOut = hub.runHubert(a16, index, config.indexRate, dimension = hubertEmb, keepRaw = keepRaw)
+                // Capture the feature-side index at task start. Index data is immutable and
+                // remains valid while a synth task publishes a new generator on synExec.
+                val generatorAtFeature = activeGenerator
+                    ?: throw NativeEngineException("热切换时没有活动生成器")
+                val lease = acquireGeneratorLease(generatorAtFeature)
+                    ?: throw NativeEngineException("生成器会话已在热切换/停止中")
+                generatorLease = lease
+                val keepRaw = generatorAtFeature.index != null && config.indexRate > 0.01f && config.protect < 0.5f
+                val hubOut = hub.runHubert(
+                    a16,
+                    generatorAtFeature.index,
+                    config.indexRate,
+                    dimension = hubertEmb,
+                    keepRaw = keepRaw,
+                )
                 val phone = hubOut.phone
                 val idxMs = hubOut.indexMs
                 val tE = System.nanoTime()
@@ -596,10 +1144,15 @@ class NativeRvcEngine(
                 val done = if (serialBlock) CountDownLatch(1) else null
                 synExec.execute {
                     try {
+                        if (!lease.start()) return@execute
                         val t1 = System.nanoTime()
                         val pl = config.phaseLock; if (pl) ph0Now = phAcc
-                        val yRaw = runNetG(phone, pitch, pitchf)
-                        val y = fitOutput(yRaw, config.tier.len * role.outUpp)
+                        // Feature/index and generator stay on the same immutable role snapshot.
+                        // Frames already in flight may finish after publication; their lease keeps
+                        // the old session alive. The first frame using the new snapshot owns fade-in.
+                        val generator = generatorAtFeature
+                        val yRaw = runNetG(generator, phone, pitch, pitchf)
+                        val y = fitOutput(yRaw, config.tier.len * generator.role.outUpp)
                         if (pl) {
                             // 相位累进覆盖本块实际播出的 BLOCK 帧（窗口帧 T-BLOCK-XF_FR .. T-XF_FR-1；
                             // 与 MicMask 的 o = T - y.size/UPP 同款，只是此处 y 尚未过 CUT，故直接用档位算）。
@@ -613,7 +1166,7 @@ class NativeRvcEngine(
                         }
                         val t2 = System.nanoTime()
                         lastSynMs = (t2 - t1) / 1_000_000
-                        emit(y)
+                        emit(y, generator)
                         val t3 = System.nanoTime()
                         val lag = (t3 - tAvail) / 1_000_000
                         val slow = if (serialBlock) featMs + lastSynMs else maxOf(featMs, lastSynMs)
@@ -634,12 +1187,17 @@ class NativeRvcEngine(
                     } catch (t: Throwable) {
                         Log.e(TAG, "native 合成失败", t)
                         onStatus("合成失败：${t.message}（本块已补静音）")
-                        emit(FloatArray(config.tier.len * role.outUpp))
-                    } finally { blockOrder.finish(); done?.countDown() }
+                        emit(FloatArray(config.tier.len * generatorAtFeature.role.outUpp), generatorAtFeature, applyHotSwapTransition = false)
+                    } finally {
+                        lease.release()
+                        blockOrder.finish()
+                        done?.countDown()
+                    }
                 }
                 synEnqueued = true
                 done?.let { runCatching { it.await() } }
             } catch (t: Throwable) {
+                if (!synEnqueued) generatorLease?.cancel()
                 if (NativeFailurePolicy.suppressFeatureFailure(running, t is java.util.concurrent.RejectedExecutionException)) {
                     Log.d(TAG, "native feature task ended during stop", t)
                     if (!synEnqueued) runCatching { blockOrder.finish() }
@@ -700,19 +1258,19 @@ class NativeRvcEngine(
      * 输出按名取 "audio"（ORT Java 1.22 规则：get(String) 返回 Optional，必须 .orElse(null)）；
      * 按名取不到时回退按序取第 0 个输出（与 MicMask runOrt 的 res.get(0) 同款）。
      */
-    private fun runNetG(phone: FloatArray, pitch: LongArray, pitchf: FloatArray): FloatArray {
-        val qnn = netGQnn
-        if (qnn != null && !qnnBroken) {
+    private fun runNetG(generator: GeneratorSession, phone: FloatArray, pitch: LongArray, pitchf: FloatArray): FloatArray {
+        val qnn = generator.qnn
+        if (qnn != null && !generator.qnnBroken) {
             try {
                 return runOrt(qnn, phone, pitch, pitchf).also { backendInUse = "QNN" }
             } catch (t: Throwable) {
-                qnnBroken = true
+                generator.qnnBroken = true
                 backendInUse = "ORT"
                 Log.e(TAG, "QNN EP 合成失败，回退 ORT 整图", t)
                 onStatus("NPU 合成失败，已回退 CPU（本块走 CPU）")
             }
         }
-        return runOrt(netGOrt ?: throw NativeEngineException("生成器会话未建立"), phone, pitch, pitchf)
+        return runOrt(generator.ort, phone, pitch, pitchf)
     }
 
     private fun runOrt(s: OrtSession, phone: FloatArray, pitch: LongArray, pitchf: FloatArray): FloatArray {
@@ -773,13 +1331,18 @@ class NativeRvcEngine(
      * 拼接并播出：SOLA2（固定 hop 长度，默认关闭）或固定 50 ms 余弦淡化（默认）；非 48k 角色先经 FloatResampler 对齐到 48k 后交 onOutput。
      * @return 播出的 float 采样数，始终恒等于 BLOCK_S。
      */
-    private fun emit(y: FloatArray): Int {
+    private fun emit(
+        y: FloatArray,
+        generator: GeneratorSession = activeGenerator
+            ?: throw NativeEngineException("播出时没有活动生成器"),
+        applyHotSwapTransition: Boolean = true,
+    ): Int {
         if (!running) return 0
         val blockSamples = config.tier.blockSamples
         // 角色 sr != 48k 时先把生成器输出重采样到 48k（FloatResampler，与 RvcResampler 同绝对时间轴算法，
         //  float 进 float 出；RvcResampler.process 返回 ShortArray，不可用于 float 管线，见 FloatResampler 注释）。
         // 重采样后长度恒为 tier.len×480（40k 角色：14,000×48/40=16,800；32k：11,200×48/32=16,800）。
-        val y48 = if (role.sr == SR) y else floatResampler.process(y, role.sr)
+        val y48 = if (generator.role.sr == SR) y else floatResampler.process(y, generator.role.sr)
         // 高级档（CUT=5）：丢掉输出最前面 CUT 帧（输出与窗口末端对齐，丢的是最旧的部分；MicMask LiveRvc.kt:95 同款）。
         // 标准/省电档 CUT=0，不丢。丢完后长度恒为 BLOCK_S + XF（高级：16,800−2,400=14,400=12,000+2,400）。
         val cutSamples = config.tier.cut * UPP
@@ -799,8 +1362,24 @@ class NativeRvcEngine(
             else -> sola.fixedFade(tail, yFit, blockSamples, fadeIn)
         }
         prevTail = spliced.nextTail
-        onOutput(spliced.pcm)
-        return spliced.pcm.size
+        val isPublishedGenerator = generator === activeGenerator
+        val output = if (applyHotSwapTransition && hotSwapCrossfadePending && isPublishedGenerator) {
+            hotSwapCrossfadePending = false
+            if (outputTailValid) NativeHotSwapCrossfade.apply(outputTail, spliced.pcm) else spliced.pcm
+        } else {
+            spliced.pcm
+        }
+        rememberOutputTail(output)
+        onOutput(output)
+        return output.size
+    }
+
+    /** Keep the final 30 ms, not the model overlap, for the next generator-boundary transition. */
+    private fun rememberOutputTail(pcm: FloatArray) {
+        outputTail.fill(0f)
+        val count = minOf(outputTail.size, pcm.size)
+        if (count > 0) System.arraycopy(pcm, pcm.size - count, outputTail, outputTail.size - count, count)
+        outputTailValid = true
     }
 
     /**
@@ -816,7 +1395,9 @@ class NativeRvcEngine(
             synExec.execute {
                 try {
                     if (!running) return@execute
-                    onOutput(FloatArray(config.tier.blockSamples))
+                    val output = FloatArray(config.tier.blockSamples)
+                    rememberOutputTail(output)
+                    onOutput(output)
                     val lag = (System.nanoTime() - tAvail) / 1_000_000
                     lastLagMs = lag
                 } finally {
@@ -832,7 +1413,11 @@ class NativeRvcEngine(
 
     private val closeScheduled = AtomicBoolean(false)
     private fun closeSessionsWhenWorkersExit() {
-        if (featExec.isTerminated && synExec.isTerminated) { closeSessions(); return }
+        if (featExec.isTerminated && synExec.isTerminated) {
+            closeSessions()
+            hotSwapCoordinator?.closeRetireExecutor()
+            return
+        }
         if (!closeScheduled.compareAndSet(false, true)) return
         Thread({
             var interrupted = false
@@ -845,19 +1430,31 @@ class NativeRvcEngine(
                 }
             }
             closeSessions()
+            hotSwapCoordinator?.closeRetireExecutor()
             if (interrupted) Thread.currentThread().interrupt()
         }, "whale-native-close").apply { isDaemon = true; start() }
     }
 
     /** 停止引擎：中断两个执行器，等会话调用真正退出后关 owned sessions；进程级 ORT Environment 不归本引擎所有。 */
     fun stop(silent: Boolean = false) {
-        if (!running) {
+        val wasRunning = running
+        synchronized(generatorLeaseLock) {
+            running = false
+            cancelGeneratorLeasesLocked()
+        }
+        synchronized(f0SwapLock) {
+            pendingF0Sessions.toList().forEach {
+                pendingF0Sessions.remove(it)
+                it.close()
+            }
+        }
+        hotSwapCoordinator?.shutdown()
+        if (!wasRunning) {
             featExec.shutdownNow()
             synExec.shutdownNow()
             closeSessionsWhenWorkersExit()
             return
         }
-        running = false
         featExec.shutdownNow()
         synExec.shutdownNow()
         closeSessionsWhenWorkersExit()
@@ -866,11 +1463,26 @@ class NativeRvcEngine(
     }
 
     private fun closeSessions() {
+        synchronized(f0SwapLock) {
+            pendingF0Sessions.toList().forEach {
+                pendingF0Sessions.remove(it)
+                it.close()
+            }
+        }
         runCatching { hubert?.closeOwned() }
         runCatching { f0Session?.closeOwned() }
-        runCatching { netGOrt?.closeOwned() }
-        runCatching { netGQnn?.closeOwned() }
+        val active = activeGenerator
+        if (active != null) {
+            active.closeWhenIdle()
+        } else {
+            runCatching { netGOrt?.closeOwned() }
+            runCatching { netGQnn?.closeOwned() }
+        }
         hubert = null; f0Session = null; netGOrt = null; netGQnn = null
+        activeGenerator = null
+        index = null
+        qnnCtx = null
+        _hotSwapState.value = NativeHotSwapState.Idle
     }
 
     /**
