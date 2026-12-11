@@ -4,20 +4,20 @@
 - 仓库：`E:/WhaleVC/repo`
 - 分支：`feat/v100-zero-drop-hot-swap`
 - 上游基线：`1cfe0360b67f0cde85749155764d2a660b8a011d`
-- 当前远端 HEAD：`5ebe40249f163c1ff9d1dd00b74bd26f697d4a15`
+- 功能实现提交：`39da2acbd3756fc771eca8db52ffc14942ccae07`
 - PR：[#88 feat: 开麦不断流热切音色（Zero-Drop Hot-Swap）](https://github.com/weijievpl/whale-vc/pull/88)，状态 OPEN
 - 竞态修复 PR：[#85 fix: 修复 Root/Shizuku helper 启动停止竞态](https://github.com/weijievpl/whale-vc/pull/85)，状态 MERGED；远端确认 head `7b4877dd9fbd6fc5a4b80a796496b70ffac202e9`。
 
 ## 实现范围
 
-仅修改以下四个允许路径：
+代码与单测变更仅涉及以下四个允许路径：
 
 - `android/app/src/main/java/com/rvc/app/nativeengine/NativeRvcEngine.kt`
 - `android/app/src/main/java/com/rvc/app/AppAudioPreview.kt`
 - `android/app/src/main/java/com/rvc/app/RvcViewModel.kt`
 - `android/app/src/test/java/com/rvc/app/nativeengine/NativeHotSwapTest.kt`
 
-`git diff origin/main...HEAD` 只列出以上文件；未修改 `Glass*.kt`、`island/*`、`ui/liquid/*`、`pthimport/*`、`tools/gate.py`、`build.gradle.kts` 或旧 HomeScreen/ModelPackScreen/UiPalette 文件。
+另按要求新增本验收报告：`docs/brain/WhaleVC-zero-drop-hot-swap-2026-12-12.md`。PR 文件清单只有上述四个代码/测试文件及该报告；未修改 `Glass*.kt`、`island/*`、`ui/liquid/*`、`pthimport/*`、`tools/gate.py`、`build.gradle.kts` 或旧 HomeScreen/ModelPackScreen/UiPalette 文件。
 
 ## 功能与安全边界
 
@@ -34,6 +34,7 @@
 - Gradle：`:app:testProdDebugUnitTest :app:assembleProdDebug :app:assembleProdRelease` → `BUILD SUCCESSFUL`，102 actionable tasks（31 executed、71 up-to-date），2m45s。
 - 测试计数护栏：JUnit XML `893`，`failures=0`、`errors=0`、`skipped=0`，97 个 XML 文件；源码 `@Test=893`，下限 872；通过。
 - 护栏自测：15/15 通过，覆盖 XML 结构、隐藏失败/跳过、计数一致性和下限反例。
+- PR #88 远端 Actions（head `b2084628a51ee999eb63f6f3cf5ec041654eda79`）：密钥扫描、单测+双变体构建、护栏脚本正反自测均 `pass`；CodeRabbit 状态 `skipping`。
 - ProdDebug APK：`E:/WhaleVC/repo/android/app/build/outputs/apk/prod/debug/app-prod-debug.apk`，61,500,821 bytes，SHA-256 `acd02b4c584b2f73f844877a2d874b85e3f6f9cb4255c361bb2837125b249939`；23 个 `.so`，含 `libwhale_dsp.so`，无 `libech_dsp.so` 或 `.onnx`。
 - unsigned ProdRelease APK：`E:/WhaleVC/repo/android/app/build/outputs/apk/prod/release/app-prod-release-unsigned.apk`，20,148,939 bytes，SHA-256 `1de60b6c4a4e5182d0a1c5d307b433e19634ade183863cccc1805f4b8f6e7c14`；23 个 `.so`，含 `libwhale_dsp.so`，无 `libech_dsp.so` 或 `.onnx`。
 - 构建仍有现存 AGP 对 compileSdk 37 的兼容性提示及 R8 Kotlin metadata 解析警告；本次均非致命，构建退出码为 0。
