@@ -271,6 +271,54 @@ class PrBAudioStabilityPolicyTest {
                 pullResult = 960,
             ),
         )
+        assertTrue(
+            ShellMicHandoffPolicy.shouldFallbackToLocalMic(
+                usingShellMic = true,
+                injectMode = com.rvc.app.inject.InjectMode.SHIZUKU,
+                injectRunning = true,
+                shizukuBound = true,
+                pullResult = 0,
+                consecutiveEmptyPulls = ShellMicHandoffPolicy.MAX_CONSECUTIVE_EMPTY_PULLS,
+            ),
+        )
+    }
+
+    @Test
+    fun shellMicLifecycleGateBlocksStaleSessionStopAndInFlightStartCancellation() {
+        val gate = com.rvc.app.inject.ShellMicLifecycleGate()
+
+        // Scenario 1 (latch race): Old session delays close while new session starts -> old STOP must be NO-OP.
+        val oldToken = gate.beginStart()
+        assertTrue(gate.publishIfCurrent(oldToken, serviceStillAlive = true))
+        assertTrue(gate.isActive(oldToken))
+
+        val newToken = gate.beginStart()
+        assertTrue(newToken > oldToken)
+        assertFalse(gate.isActive(oldToken))
+        assertTrue(gate.publishIfCurrent(newToken, serviceStillAlive = true))
+        assertTrue(gate.isActive(newToken))
+
+        // Delayed old session STOP arrives AFTER new session started.
+        assertFalse("Stale STOP(oldToken) must not stop new session", gate.requestStop(oldToken))
+        assertTrue("New session must remain active after stale STOP", gate.isActive(newToken))
+
+        // Matching STOP(newToken) succeeds cleanly.
+        assertTrue(gate.requestStop(newToken))
+        assertFalse(gate.isActive(newToken))
+
+        // Scenario 2: STOP arrives while START is mid-AudioRecord-construction -> publish MUST fail closed.
+        val raceToken = gate.beginStart()
+        assertTrue(gate.requestStop(raceToken))
+        assertFalse(
+            "In-flight START cancelled by STOP must not publish",
+            gate.publishIfCurrent(raceToken, serviceStillAlive = true),
+        )
+        assertFalse(gate.isActive(raceToken))
+
+        // Scenario 3: Force STOP(0) from disarm/watchdog invalidates an in-flight START too.
+        val disarmRaceToken = gate.beginStart()
+        assertTrue(gate.requestStop(0L))
+        assertFalse(gate.publishIfCurrent(disarmRaceToken, serviceStillAlive = true))
     }
 
     @Test
@@ -289,12 +337,20 @@ class PrBAudioStabilityPolicyTest {
         assertTrue(service.contains("const val TX_MIC_STOP = 15"))
         assertTrue(service.contains("code == TX_ARM || code == TX_LIVE_PUSH || code == TX_MIC_START || code == TX_MIC_PULL || code == TX_MIC_STOP"))
         assertTrue(service.contains("WhaleInjectorExclusionPolicy.shellCaptureUids(ShellAudioRecord.REC_UID, callerUid)"))
-        assertTrue(service.contains("stopShellMic(\"disarm: \$why\")"))
+        assertTrue(service.contains("if (scopeAll && autoNoExclude)"))
+        assertTrue(service.contains("micGate.publishIfCurrent(myToken"))
+        assertTrue(service.contains("stopShellMic(0L, \"disarm: \$why\")"))
+        assertTrue(service.contains("private val micPullBytes = ByteArray(MIC_CHUNK_SAMPLES * 2)"))
+
+        val launcher = source("inject/WhaleShizukuLauncher.kt")
+        assertTrue(launcher.contains("r.readByteArray(scratchBytes)"))
+        assertTrue(launcher.contains("fun stopShellMic(sessionToken: Long)"))
 
         val preview = source("AppAudioPreview.kt")
         assertTrue(preview.contains("captureBuilder.setPrivacySensitive(false)"))
         assertTrue(preview.contains("ShellMicHandoffPolicy.shouldAttemptShellMic("))
         assertTrue(preview.contains("ShellMicHandoffPolicy.shouldFallbackToLocalMic("))
-        assertTrue(preview.contains("WhaleShizukuLauncher.stopShellMic()"))
+        assertTrue(preview.contains("val shellPullBytes = ByteArray(INPUT_BLOCK * 2)"))
+        assertTrue(preview.contains("activeShellMicToken.getAndSet(0L)"))
     }
 }

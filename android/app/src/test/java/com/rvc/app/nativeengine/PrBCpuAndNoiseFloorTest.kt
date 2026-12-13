@@ -65,13 +65,55 @@ class PrBCpuAndNoiseFloorTest {
     }
 
     @Test
-    fun ortStageAffinitiesAssignSameClusterWorkerCoreWithoutCrossClusterOverlap() {
+    fun ortStageAffinitiesAssignSameClusterWorkerCoreAndRejectOversubscribedManualThreads() {
         // Caller pins to stageCores[0], ORT intra-op worker pins to stageCores[1] (1-based ID).
         val featAff = CpuPin.ortStageAffinities(threadCount = 2, stageCoreIds = listOf(0, 1))
         val synAff = CpuPin.ortStageAffinities(threadCount = 2, stageCoreIds = listOf(6, 7))
         assertEquals("2", featAff)
         assertEquals("8", synAff)
         assertNull(CpuPin.ortStageAffinities(threadCount = 1, stageCoreIds = listOf(6, 7)))
+        // Manual 3..8 threads on a 2-core stage must return null instead of pinning two workers to the same CPU.
+        assertNull(CpuPin.ortStageAffinities(threadCount = 3, stageCoreIds = listOf(6, 7)))
+        assertNull(CpuPin.ortStageAffinities(threadCount = 8, stageCoreIds = listOf(0, 1)))
+        // Distinct 4-core cluster supports 4 threads with zero duplicate IDs and no collision with caller core 0.
+        val four = CpuPin.ortStageAffinities(threadCount = 4, stageCoreIds = listOf(0, 1, 2, 3))
+        assertEquals("2;3;4", four)
+        assertEquals(3, four!!.split(";").toSet().size)
+    }
+
+    @Test
+    fun homogeneousStagePlanReadsAndPrefersRealSysfsL2SharedCacheClusters() {
+        val tmpRoot = java.nio.file.Files.createTempDirectory("whale-cpu-l2-").toFile()
+        try {
+            fun addCpu(id: Int, maxKhz: Long, l2List: String) {
+                val cpu = File(tmpRoot, "cpu$id")
+                File(cpu, "cpufreq").mkdirs()
+                File(cpu, "cache/index2").mkdirs()
+                File(cpu, "cpufreq/cpuinfo_max_freq").writeText("$maxKhz\n")
+                File(cpu, "cache/index2/shared_cpu_list").writeText("$l2List\n")
+            }
+            for (i in 0..5) addCpu(i, 3_532_800L, "0-5")
+            for (i in 6..7) addCpu(i, 4_320_000L, "6-7")
+            val cores = CpuTopology.readOnlineCores(tmpRoot)
+            assertEquals("l2:0-5", cores[0].l2ClusterKey)
+            assertEquals("l2:6-7", cores[6].l2ClusterKey)
+            val plan = CpuTopology.planHomogeneousStages(cores)
+            assertEquals(listOf(6, 7), plan.synCores)
+            assertEquals(listOf(0, 1), plan.featCores)
+
+            // Even if two distinct L2 clusters report the same frequency, L2 key keeps them separate.
+            val sameFreqTwoL2 = listOf(
+                CpuCore(0, 3_000_000L, "l2:0-1"),
+                CpuCore(1, 3_000_000L, "l2:0-1"),
+                CpuCore(2, 3_000_000L, "l2:2-3"),
+                CpuCore(3, 3_000_000L, "l2:2-3"),
+            )
+            val sep = CpuTopology.planHomogeneousStages(sameFreqTwoL2)
+            assertEquals(listOf(0, 1), sep.synCores)
+            assertEquals(listOf(2, 3), sep.featCores)
+        } finally {
+            tmpRoot.deleteRecursively()
+        }
     }
 
     @Test
@@ -95,26 +137,6 @@ class PrBCpuAndNoiseFloorTest {
         assertEquals(listOf(6, 0, 2, 4), featSubset)
         assertEquals(listOf(7, 1, 3, 5), synSubset)
         assertTrue(featSubset.intersect(synSubset.toSet()).isEmpty())
-    }
-
-    @Test
-    fun prioritizedAutoTunerGivesEightCoreFlagshipThreePlusThreeAndDimensity1080OnePlusOne() {
-        val sm8750Plan = DeviceTierAutoTuner.recommendForPrioritizedCores(
-            logicalCores = 8,
-            prioritizedBigCoreIds = listOf(6, 7, 0, 1, 2, 3, 4, 5),
-        )
-        assertEquals(3, sm8750Plan.featureThreads)
-        assertEquals(3, sm8750Plan.synthThreads)
-        assertEquals(6, sm8750Plan.totalThreads)
-        assertEquals(listOf(6, 7, 0, 1, 2, 3, 4, 5), sm8750Plan.bigCoreIds)
-
-        val dimensity1080Plan = DeviceTierAutoTuner.recommendForPrioritizedCores(
-            logicalCores = 8,
-            prioritizedBigCoreIds = listOf(6, 7),
-        )
-        assertEquals(1, dimensity1080Plan.featureThreads)
-        assertEquals(1, dimensity1080Plan.synthThreads)
-        assertEquals(listOf(6, 7), dimensity1080Plan.bigCoreIds)
     }
 
     @Test

@@ -13,8 +13,10 @@ import com.rvc.app.inject.InjectMode
 internal object ShellMicHandoffPolicy {
     /** Retry cooldown (ms) after a failed shell-mic start so capture never tight-loops Binder. */
     const val RETRY_COOLDOWN_MS = 3_000L
-    /** Maximum samples requested per TX_MIC_PULL transaction (100 ms @ 48 kHz = 9600 B). */
-    const val MAX_PULL_SAMPLES = 4_800
+    /** Maximum samples requested per TX_MIC_PULL transaction (20 ms @ 48 kHz = 1920 B fixed hot path). */
+    const val MAX_PULL_SAMPLES = 960
+    /** Consecutive 0-sample pulls (~450 ms) before treating shell mic as stalled and falling back. */
+    const val MAX_CONSECUTIVE_EMPTY_PULLS = 25
 
     fun shouldAttemptShellMic(
         injectMode: InjectMode,
@@ -36,8 +38,13 @@ internal object ShellMicHandoffPolicy {
         injectRunning: Boolean,
         shizukuBound: Boolean,
         pullResult: Int,
+        consecutiveEmptyPulls: Int = 0,
     ): Boolean {
         if (!usingShellMic) return false
-        return pullResult < 0 || injectMode != InjectMode.SHIZUKU || !injectRunning || !shizukuBound
+        return pullResult < 0 ||
+            consecutiveEmptyPulls >= MAX_CONSECUTIVE_EMPTY_PULLS ||
+            injectMode != InjectMode.SHIZUKU ||
+            !injectRunning ||
+            !shizukuBound
     }
 }

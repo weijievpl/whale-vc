@@ -426,40 +426,67 @@ object WhaleShizukuLauncher : BinderPushPort {
     /** 当前 binder 是否存活（BinderInjectSink.isRunning 用）。 */
     override fun isBound(): Boolean = binder?.pingBinder() == true
 
-    /** 启动 shell(uid 2000) 侧非隐私敏感物理麦并发采集；返回 null = 成功，否则为错误文案。 */
-    fun startShellMic(source: Int, sampleRate: Int = WhaleInjectorService.SR): String? {
-        val err = call(WhaleInjectorService.TX_MIC_START, {
+    data class ShellMicStartResult(val sessionToken: Long, val error: String?)
+
+    /** 启动 shell(uid 2000) 侧非隐私敏感物理麦并发采集，返回代际令牌（sessionToken > 0 表示成功）。 */
+    fun startShellMic(source: Int, sampleRate: Int = WhaleInjectorService.SR): ShellMicStartResult {
+        val res = call(WhaleInjectorService.TX_MIC_START, {
             it.writeInt(source)
             it.writeInt(sampleRate)
-        }) { r -> r.readString() ?: "" } ?: return "注入服务无应答（可能已断开）"
-        return err.takeIf { it.isNotEmpty() }
+        }) { r ->
+            val token = r.readLong()
+            val err = r.readString() ?: ""
+            ShellMicStartResult(token, err.takeIf { it.isNotEmpty() })
+        } ?: return ShellMicStartResult(0L, "注入服务无应答（可能已断开）")
+        return if (res.sessionToken > 0L && res.error == null) res
+        else ShellMicStartResult(0L, res.error ?: "shell-mic 未返回有效代际令牌")
     }
 
     /**
-     * 拉取 shell 侧并发真麦 PCM（48 kHz mono s16le）到 [dst]。
-     * 返回 >0 = 实际样本数；0 = 运行中但暂无新样本；-1 = shell 采集已停止或 Binder 断开。
+     * 拉取 shell 侧并发真麦 PCM（48 kHz mono s16le）到 [dst]，复用调用方预分配的 [scratchBytes]：
+     * - 满块（count * 2 == scratchBytes.size）走 Parcel.readByteArray(scratchBytes)，零堆分配；
+     * - 返回 >0 = 实际样本数；0 = 运行中但本轮暂无新样本；-1 = 会话失效/已停止/Binder 断开。
      */
-    fun pullShellMic(dst: ShortArray, maxSamples: Int = dst.size): Int {
-        val want = maxSamples.coerceIn(1, minOf(dst.size, WhaleInjectorService.MIC_MAX_PULL_SAMPLES))
+    fun pullShellMic(
+        sessionToken: Long,
+        dst: ShortArray,
+        scratchBytes: ByteArray,
+        maxSamples: Int = dst.size,
+    ): Int {
+        if (sessionToken <= 0L) return -1
+        val want = maxSamples.coerceIn(1, minOf(dst.size, WhaleInjectorService.MIC_CHUNK_SAMPLES))
         val res = call(WhaleInjectorService.TX_MIC_PULL, {
+            it.writeLong(sessionToken)
             it.writeInt(want)
         }) { r ->
             val active = r.readInt() != 0
-            val bytes = r.createByteArray() ?: ByteArray(0)
-            active to bytes
+            val count = r.readInt().coerceIn(0, want)
+            if (count > 0) {
+                val expectedBytes = count * 2
+                val srcBytes = if (expectedBytes == scratchBytes.size) {
+                    r.readByteArray(scratchBytes)
+                    scratchBytes
+                } else {
+                    r.createByteArray() ?: ByteArray(0)
+                }
+                val safeCount = minOf(count, srcBytes.size / 2)
+                for (i in 0 until safeCount) {
+                    dst[i] = ((srcBytes[2 * i].toInt() and 0xff) or (srcBytes[2 * i + 1].toInt() shl 8)).toShort()
+                }
+                if (safeCount > 0) safeCount else if (active) 0 else -1
+            } else {
+                if (active) 0 else -1
+            }
         } ?: return -1
-        val (active, bytes) = res
-        val count = minOf(want, bytes.size / 2)
-        for (i in 0 until count) {
-            dst[i] = ((bytes[2 * i].toInt() and 0xff) or (bytes[2 * i + 1].toInt() shl 8)).toShort()
-        }
-        if (count > 0) return count
-        return if (active) 0 else -1
+        return res
     }
 
-    /** 停止 shell 侧物理麦并发采集。 */
-    fun stopShellMic() {
-        runCatching { call(WhaleInjectorService.TX_MIC_STOP, {}) { } }
+    /** 仅停止匹配 [sessionToken] 的 shell 采集会话；陈旧 token 在服务端自动忽略，绝不误停新会话。 */
+    fun stopShellMic(sessionToken: Long) {
+        if (sessionToken <= 0L) return
+        runCatching {
+            call(WhaleInjectorService.TX_MIC_STOP, { it.writeLong(sessionToken) }) { r -> r.readInt() }
+        }
     }
 
     // ------------------------------------------------------------ 清理与死亡诊断

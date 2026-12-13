@@ -65,13 +65,17 @@ internal object CpuPin {
     /**
      * Same-cluster ORT intra-op affinities (1-based IDs) for a stage whose caller is pinned to
      * [stageCoreIds].first(): assigns the remaining intra-op workers to stageCoreIds[1..].
+     *
+     * Returns null (leaving placement to the Linux scheduler) if [threadCount] exceeds the number
+     * of distinct cores in [stageCoreIds], preventing oversubscribed manual configurations from
+     * pinning multiple ORT workers onto the same CPU core.
      */
     fun ortStageAffinities(threadCount: Int, stageCoreIds: List<Int>): String? {
-        if (threadCount <= 1 || stageCoreIds.isEmpty()) return null
+        if (threadCount <= 1) return null
         val cpus = stageCoreIds.filter { it >= 0 }.distinct()
-        if (cpus.isEmpty()) return null
-        return (0 until threadCount - 1).joinToString(";") { idx ->
-            (cpus[(idx + 1) % cpus.size] + 1).toString()
+        if (cpus.size < threadCount) return null
+        return (1 until threadCount).joinToString(";") { idx ->
+            (cpus[idx] + 1).toString()
         }
     }
 }

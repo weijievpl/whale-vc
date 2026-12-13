@@ -36,46 +36,6 @@ internal object DeviceTierAutoTuner {
         return ThreadPlan(feature, synth, feature + synth, requestedSerial, eligible)
     }
 
-    /**
-     * Topology-aware recommendation preserving frequency-descending core order.
-     * On 6-8 performance-core flagships (e.g. Snapdragon 8 Elite 6x3.53G + 2x4.32G),
-     * allocates 3/3 threads across disjoint cores while keeping 2 cores free for audio IO and UI.
-     */
-    fun recommendForPrioritizedCores(
-        logicalCores: Int,
-        prioritizedBigCoreIds: List<Int>,
-        requestedFeatureThreads: Int = 0,
-        requestedSynthThreads: Int = 0,
-        requestedSerial: Boolean = false,
-    ): ThreadPlan {
-        val logical = logicalCores.coerceAtLeast(1)
-        val eligible = prioritizedBigCoreIds.filter { it >= 0 }.distinct()
-        val capacity = if (eligible.isEmpty()) logical else minOf(logical, eligible.size)
-        val (feature, synth) = if (requestedFeatureThreads != 0 || requestedSynthThreads != 0) {
-            val baseFeat = when {
-                capacity >= 6 -> 3
-                capacity >= 4 -> 2
-                else -> 1
-            }
-            val baseSynth = when {
-                capacity >= 6 -> 3
-                capacity >= 3 -> 2
-                else -> 1
-            }
-            val f = if (requestedFeatureThreads != 0) requestedFeatureThreads.coerceIn(1, 8) else baseFeat
-            val s = if (requestedSynthThreads != 0) requestedSynthThreads.coerceIn(1, 8) else baseSynth
-            f to s
-        } else {
-            when {
-                capacity >= 6 -> 3 to 3
-                capacity >= 4 -> 2 to 2
-                capacity == 3 -> 1 to 2
-                else -> 1 to 1
-            }
-        }
-        return ThreadPlan(feature, synth, feature + synth, requestedSerial, eligible)
-    }
-
     enum class Profile { FLAGSHIP, MID, LOW_2BIG, LOW_1BIG }
 
     /**

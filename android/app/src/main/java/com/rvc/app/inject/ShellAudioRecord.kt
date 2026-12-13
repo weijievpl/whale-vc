@@ -2,8 +2,9 @@
  * Copyright (C) 2026 Taocrypt (MicMask) & WhaleVC contributors
  * SPDX-License-Identifier: GPL-3.0-only
  *
- * Adapted from MicMask ShellAudioRecord.kt (GPL-3.0-or-later, commit 705e5505) for
- * WhaleVC's Shizuku shell (uid 2000) concurrent microphone capture on Android 10-17.
+ * Adapted from https://github.com/Taocrypt/MicMask ShellAudioRecord.kt (GPL-3.0-or-later,
+ * commit 705e5505a9edf8bf9796493b2a8a914689ae496d) for WhaleVC's Shizuku shell (uid 2000)
+ * concurrent microphone capture on Android 10-17.
  * Native reflection fallback inspired by scrcpy Workarounds (Apache-2.0) and
  * ShizuCallRecorder ShellWorkarounds (GPL-3.0).
  */

@@ -2,8 +2,12 @@ package com.rvc.app.nativeengine
 
 import java.io.File
 
-/** One online logical CPU and its maximum advertised frequency, in kHz when known. */
-internal data class CpuCore(val id: Int, val maxFrequencyKHz: Long?)
+/** One online logical CPU, its max advertised frequency (kHz), and its sysfs L2/cluster key when readable. */
+internal data class CpuCore(
+    val id: Int,
+    val maxFrequencyKHz: Long?,
+    val l2ClusterKey: String? = null,
+)
 
 /** Sysfs discovery and a deterministic big-core policy, kept independent of Android APIs. */
 internal object CpuTopology {
@@ -45,23 +49,26 @@ internal object CpuTopology {
     )
 
     /**
-     * Partition performance cores into homogeneous same-frequency clusters so no ORT intra-op
-     * thread pool ever spans heterogeneous L2/frequency clusters (which caused 2x barrier
-     * slowdown on Snapdragon 8 Elite when mixing 4.32 GHz cpu6 and 3.53 GHz cpu0).
+     * Partition performance cores into homogeneous L2/frequency clusters so no ORT intra-op
+     * thread pool spans heterogeneous clusters (which caused 2x barrier slowdown on Snapdragon 8
+     * Elite when mixing 4.32 GHz cpu6 and 3.53 GHz cpu0).
      *
-     * On Snapdragon 8 Elite (6x3.53G + 2x4.32G):
-     * - syn (heavier vocoder) -> [6, 7] (2 threads sharing the 4.32 GHz Prime 12 MB L2 cluster)
-     * - feat (HuBERT + F0)    -> [0, 1] (2 threads sharing the 3.53 GHz Performance cluster)
-     * - cpu2..cpu5 remain free for capture, playback, Bluetooth, WeChat, and UI.
+     * Prefers real sysfs L2 cache topology (`cache/index2/shared_cpu_list`, fallback
+     * `cpufreq/related_cpus`), falling back to maxFrequencyKHz grouping only when sysfs topology
+     * is unavailable. Clusters are ordered by highest maxFrequencyKHz descending.
      */
     fun planHomogeneousStages(cores: List<CpuCore>): HomogeneousStagePlan {
         val eligible = bigCores(cores)
         if (eligible.isEmpty()) return HomogeneousStagePlan(emptyList(), emptyList(), 1, 1)
         val clusters = eligible
-            .groupBy { it.maxFrequencyKHz ?: -1L }
-            .entries
-            .sortedByDescending { it.key }
-            .map { entry -> entry.value.map { it.id }.sorted() }
+            .groupBy { core -> core.l2ClusterKey ?: "freq:${core.maxFrequencyKHz ?: -1L}" }
+            .values
+            .sortedWith(
+                compareByDescending<List<CpuCore>> { group ->
+                    group.mapNotNull { it.maxFrequencyKHz }.maxOrNull() ?: Long.MIN_VALUE
+                }.thenBy { group -> group.minOf { it.id } },
+            )
+            .map { group -> group.map { it.id }.sorted() }
         if (clusters.size >= 2) {
             val top = clusters[0]
             val second = clusters[1]
@@ -116,7 +123,7 @@ internal object CpuTopology {
         }
     }
 
-    /** Read online CPU IDs and per-CPU cpufreq values; callers can inject a list for JVM tests. */
+    /** Read online CPU IDs, cpufreq max values, and sysfs L2/cpufreq cluster keys. */
     fun readOnlineCores(cpuRoot: File = File("/sys/devices/system/cpu")): List<CpuCore> {
         val cpuDirs = cpuRoot.listFiles()
             ?.mapNotNull { dir ->
@@ -131,7 +138,7 @@ internal object CpuTopology {
             val onlineFile = File(dir, "online")
             val online = readLong(onlineFile)
             if (online == 0L) return@mapNotNull null
-            CpuCore(id, readFrequency(dir))
+            CpuCore(id, readFrequency(dir), readClusterKey(dir))
         }
     }
 
@@ -140,6 +147,18 @@ internal object CpuTopology {
         return readLong(File(cpufreq, "cpuinfo_max_freq"))
             ?: readLong(File(cpufreq, "scaling_max_freq"))
     }
+
+    private fun readClusterKey(cpuDir: File): String? {
+        val l2 = readTrimmed(File(cpuDir, "cache/index2/shared_cpu_list"))
+        if (!l2.isNullOrEmpty()) return "l2:$l2"
+        val related = readTrimmed(File(cpuDir, "cpufreq/related_cpus"))
+        if (!related.isNullOrEmpty()) return "cpufreq:$related"
+        return null
+    }
+
+    private fun readTrimmed(file: File): String? = runCatching {
+        if (file.isFile) file.readText().trim().takeIf { it.isNotEmpty() } else null
+    }.getOrNull()
 
     private fun readLong(file: File): Long? = runCatching {
         if (file.isFile) file.readText().trim().toLongOrNull() else null

@@ -882,7 +882,6 @@ object AppAudioPreview {
                     sess.stopping = true
                     val activeRec = synchronized(stateLock) { holders[sid]?.rec }
                     runCatching { activeRec?.stop() }
-                    runCatching { WhaleShizukuLauncher.stopShellMic() }
                     // pause() unblocks a blocking track.write(); flush()/release() stay in the
                     // playback handoff closure so they never race a live child.
                     runCatching { track?.pause() }
@@ -913,7 +912,6 @@ object AppAudioPreview {
                         else captureClose.closeByParent()
                     } else {
                         runCatching { rec?.stop() }; runCatching { rec?.release() }
-                        runCatching { WhaleShizukuLauncher.stopShellMic() }
                         runCatching { rnnRef?.get()?.destroy() }
                         runCatching { EchidnaRack.release() }
                         runCatching { oboeBridge?.close() }
@@ -1020,10 +1018,12 @@ object AppAudioPreview {
         sess.inputRate = INPUT_RATE
         sess.outputRate = OUTPUT_RATE
         val activeLocalRecRef = java.util.concurrent.atomic.AtomicReference<AudioRecord?>(rec)
+        val activeShellMicToken = java.util.concurrent.atomic.AtomicLong(0L)
         val captureClose = DelayedCloseHandoff {
             val currentLocal = activeLocalRecRef.getAndSet(null)
             runCatching { currentLocal?.stop() }; runCatching { currentLocal?.release() }
-            runCatching { WhaleShizukuLauncher.stopShellMic() }
+            val ownedToken = activeShellMicToken.getAndSet(0L)
+            if (ownedToken > 0L) runCatching { WhaleShizukuLauncher.stopShellMic(ownedToken) }
             runCatching { rnn?.destroy() }; runCatching { EchidnaRack.release() }
             runCatching { AudioMixBus.resetDpdf() }
         }
@@ -1044,6 +1044,7 @@ object AppAudioPreview {
         val captureBuf = FloatArray(INPUT_BLOCK)
         val inferBuf = FloatArray(INPUT_BLOCK)
         val pcm16 = ShortArray(INPUT_BLOCK)
+        val shellPullBytes = ByteArray(INPUT_BLOCK * 2)
         val rawCopy = FloatArray(INPUT_BLOCK)
         val gtcrnOut = FloatArray(INPUT_BLOCK)
         val rnnOut = FloatArray(INPUT_BLOCK + 480)
@@ -1062,6 +1063,7 @@ object AppAudioPreview {
             var rackBypassed = false
             var usingShellMic = false
             var lastShellMicFailMs = 0L
+            var consecutiveEmptyShellPulls = 0
             try {
                 while (!sess.stopping && PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid)) {
                     val nowMs = SystemClock.elapsedRealtime()
@@ -1074,9 +1076,22 @@ object AppAudioPreview {
                             lastFailedAttemptMs = lastShellMicFailMs,
                         )
                     ) {
-                        val shellErr = WhaleShizukuLauncher.startShellMic(capSrc, INPUT_RATE)
-                        if (shellErr == null) {
+                        val started = WhaleShizukuLauncher.startShellMic(capSrc, INPUT_RATE)
+                        if (started.sessionToken > 0L && started.error == null) {
+                            val keepShell = synchronized(stateLock) {
+                                if (sess.stopping || !PreviewSession.isOwner(sid) || PreviewSession.isStopped(sid)) {
+                                    false
+                                } else {
+                                    activeShellMicToken.set(started.sessionToken)
+                                    true
+                                }
+                            }
+                            if (!keepShell) {
+                                WhaleShizukuLauncher.stopShellMic(started.sessionToken)
+                                break
+                            }
                             usingShellMic = true
+                            consecutiveEmptyShellPulls = 0
                             val oldLocal = activeLocalRecRef.getAndSet(null)
                             synchronized(stateLock) {
                                 holders[sid]?.rec = null
@@ -1089,32 +1104,47 @@ object AppAudioPreview {
                                 injectMode = VirtualMicEngine.currentMode.name,
                                 injectRunning = true,
                             )
-                            core.logNative("[shell-mic] 已切换至 Shizuku Shell 并发物理麦并释放本地 AudioRecord")
+                            core.logNative("[shell-mic] 已切换至 Shizuku Shell 并发物理麦 token=${started.sessionToken} 并释放本地 AudioRecord")
                         } else {
                             lastShellMicFailMs = nowMs
-                            core.logNative("[shell-mic] 启动失败，维持本地 AudioRecord：$shellErr")
+                            core.logNative("[shell-mic] 启动失败，维持本地 AudioRecord：${started.error}")
                         }
                     }
                     val n = if (usingShellMic) {
-                        val pulled = WhaleShizukuLauncher.pullShellMic(pcm16, pcm16.size)
+                        val token = activeShellMicToken.get()
+                        val pulled = WhaleShizukuLauncher.pullShellMic(token, pcm16, shellPullBytes, pcm16.size)
+                        if (pulled == 0) consecutiveEmptyShellPulls++ else if (pulled > 0) consecutiveEmptyShellPulls = 0
                         if (ShellMicHandoffPolicy.shouldFallbackToLocalMic(
                                 usingShellMic = usingShellMic,
                                 injectMode = VirtualMicEngine.currentMode,
                                 injectRunning = VirtualMicEngine.isRunning(),
                                 shizukuBound = WhaleShizukuLauncher.isBound(),
                                 pullResult = pulled,
+                                consecutiveEmptyPulls = consecutiveEmptyShellPulls,
                             )
                         ) {
                             usingShellMic = false
+                            consecutiveEmptyShellPulls = 0
                             lastShellMicFailMs = SystemClock.elapsedRealtime()
-                            WhaleShizukuLauncher.stopShellMic()
+                            val oldToken = activeShellMicToken.getAndSet(0L)
+                            if (oldToken > 0L) WhaleShizukuLauncher.stopShellMic(oldToken)
                             if (sess.stopping || !PreviewSession.isOwner(sid) || PreviewSession.isStopped(sid)) break
                             val reopened = openLocalRecord()
                             reopened.startRecording()
-                            activeLocalRecRef.set(reopened)
-                            synchronized(stateLock) {
-                                holders[sid]?.rec = reopened
-                                if (PreviewSession.isOwner(sid)) recorder = reopened
+                            val published = synchronized(stateLock) {
+                                if (sess.stopping || !PreviewSession.isOwner(sid) || PreviewSession.isStopped(sid)) {
+                                    false
+                                } else {
+                                    activeLocalRecRef.set(reopened)
+                                    holders[sid]?.rec = reopened
+                                    if (PreviewSession.isOwner(sid)) recorder = reopened
+                                    true
+                                }
+                            }
+                            if (!published) {
+                                runCatching { reopened.stop() }
+                                runCatching { reopened.release() }
+                                break
                             }
                             AudioTimelineTelemetry.shared.updateSessionRuntimeFlags(
                                 captureSource = "${sourceName(capSrc)}($capSrc)",
