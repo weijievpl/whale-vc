@@ -597,11 +597,13 @@ class WhaleInjectorService : Binder {
      * 之后每 5 s 再处理一次。写出恢复时记一行（须连续写满 3 s 才算恢复，防重建后缓冲写满的误报）。
      * 返回 false = 结束变声。非阻塞写不被支持（ERROR_BAD_VALUE / 不支持的模式）时本次变声退回阻塞写。
      */
-    private fun writeOutLive(b: ByteArray): Boolean {
-        if (cycling || trackRebuilding) { liveDropSamples += b.size / FRAME_BYTES; return true }
+    private fun writeOutLive(b: ByteArray, sizeBytes: Int): Boolean {
+        require(sizeBytes in 0..b.size && sizeBytes % FRAME_BYTES == 0)
+        if (sizeBytes == 0) return true
+        if (cycling || trackRebuilding) { liveDropSamples += sizeBytes / FRAME_BYTES; return true }
         if (!nbWrite) {
             outBusySinceNs = System.nanoTime()
-            try { return writeOut(b) } finally { outBusySinceNs = 0L }
+            try { return writeOut(b, sizeBytes) } finally { outBusySinceNs = 0L }
         }
         var t = track ?: return cycling
         val t0 = System.nanoTime()
@@ -617,14 +619,14 @@ class WhaleInjectorService : Binder {
         var off = 0
         outBusySinceNs = t0
         try {
-            while (off < b.size) {
-                val w = try { t.write(b, off, b.size - off, AudioTrack.WRITE_NON_BLOCKING) } catch (e: IllegalArgumentException) { AudioTrack.ERROR_BAD_VALUE }
+            while (off < sizeBytes) {
+                val w = try { t.write(b, off, sizeBytes - off, AudioTrack.WRITE_NON_BLOCKING) } catch (e: IllegalArgumentException) { AudioTrack.ERROR_BAD_VALUE }
                 if (w < 0) {
                     if (cycling) return true
                     if (w == AudioTrack.ERROR_BAD_VALUE && off == 0) {
                         nbWrite = false
                         slog('W', "注入轨道不支持非阻塞写（$w），本次变声退回阻塞写")
-                        return writeOut(b)
+                        return writeOut(b, sizeBytes)
                     }
                     slog('W', "AudioTrack.write=$w，尝试重建注入轨道")
                     if (!rebuildTrack()) { lastError = "AudioTrack.write=$w"; return false }
@@ -632,13 +634,13 @@ class WhaleInjectorService : Binder {
                     continue
                 }
                 off += w
-                if (off >= b.size) break
+                if (off >= sizeBytes) break
                 if (System.nanoTime() - t0 >= waitNs) break
                 java.util.concurrent.locks.LockSupport.parkNanos(1_000_000L)
             }
         } finally { outBusySinceNs = 0L }
         val now = System.nanoTime()
-        if (off >= b.size) {
+        if (off >= sizeBytes) {
             if (stallT0 != 0L) {
                 if (stallOkSince == 0L) stallOkSince = now
                 if (now - stallOkSince >= STALL_RECOVER_NS) {
@@ -648,16 +650,16 @@ class WhaleInjectorService : Binder {
             }
             return true
         }
-        liveDropSamples += (b.size - off) / FRAME_BYTES
+        liveDropSamples += (sizeBytes - off) / FRAME_BYTES
         if (idle) {
             // 目标没在录音 → 系统不取注入声是正常空闲：静默丢弃，不记卡住、不重建；之前的卡住段作废
             if (idleT0 == 0L) idleT0 = t0
-            idleDropBytes += (b.size - off).toLong()
+            idleDropBytes += (sizeBytes - off).toLong()
             if (stallT0 != 0L) { stallT0 = 0L; stallDropBytes = 0L; stallActs = 0; stallActT = 0L; stallSnapLogged = false; stallOkSince = 0L; outHint = "" }
             return true
         }
         if (stallT0 == 0L) stallT0 = t0
-        stallDropBytes += (b.size - off).toLong()
+        stallDropBytes += (sizeBytes - off).toLong()
         val dur = now - stallT0
         if (dur >= 1_000_000_000L) {
             if (!stallSnapLogged) {
@@ -683,11 +685,11 @@ class WhaleInjectorService : Binder {
     }
 
     /** 阻塞写回退（注入轨道不支持非阻塞写时用）。 */
-    private fun writeOut(b: ByteArray): Boolean {
+    private fun writeOut(b: ByteArray, sizeBytes: Int): Boolean {
         val t = track ?: return false
         var off = 0
-        while (off < b.size) {
-            val w = runCatching { t.write(b, off, b.size - off, AudioTrack.WRITE_BLOCKING) }.getOrNull() ?: return false
+        while (off < sizeBytes) {
+            val w = runCatching { t.write(b, off, sizeBytes - off, AudioTrack.WRITE_BLOCKING) }.getOrNull() ?: return false
             if (w <= 0) return false
             off += w
         }
@@ -794,37 +796,55 @@ class WhaleInjectorService : Binder {
         var noisePos = 0
         val mono = ShortArray(SR / 100)
         var lastPollNs = 0L
-        var prevTgtRec = -1
+        var prevTgtRec = 0
+        var nextTickNs = System.nanoTime()
+        val liveBytes = ByteArray(CHUNK_BYTES)
         try {
             while (running) {
                 val loopT0 = System.nanoTime()
+                if (loopT0 - nextTickNs > LiveInjectionBacklogPolicy.DRIFT_REANCHOR_NS) {
+                    nextTickNs = loopT0
+                }
                 if (loopT0 - lastPollNs >= 100_000_000L) {
                     lastPollNs = loopT0
                     val nowRec = recCount()
                     tgtRecNow = nowRec
                     if (nowRec != prevTgtRec) {
                         slog('I', "目标录音变化：$prevTgtRec → $nowRec outRing=${outRing.size() * 1000 / SR}ms ${recDetail()}")
+                        if (nowRec > 0 && prevTgtRec == 0) {
+                            val trimmed = outRing.trimToLatest(LiveInjectionBacklogPolicy.TARGET_START_KEEP_SAMPLES)
+                            runCatching { track?.let { it.pause(); it.flush(); it.play() } }
+                            idleT0 = 0L
+                            idleDropBytes = 0L
+                            slog('I', "目标开始录音：裁掉 ${trimmed * 1000 / SR}ms 旧积压，保留最新 ${LiveInjectionBacklogPolicy.TARGET_START_KEEP_SAMPLES * 1000 / SR}ms")
+                        }
                         prevTgtRec = nowRec
                     }
                 }
+                if (outRing.size() > LiveInjectionBacklogPolicy.MAX_BACKLOG_SAMPLES) {
+                    outRing.trimToLatest(LiveInjectionBacklogPolicy.BACKLOG_KEEP_SAMPLES)
+                }
                 val k = outRing.read(mono, 0, mono.size)
-                val bytes: ByteArray
+                val byteCount: Int
                 if (k > 0) {
-                    bytes = ByteArray(k * FRAME_BYTES)
+                    byteCount = k * FRAME_BYTES
                     for (i in 0 until k) {
                         val v = mono[i].toInt()
-                        bytes[4 * i] = (v and 0xff).toByte(); bytes[4 * i + 1] = ((v shr 8) and 0xff).toByte()
-                        bytes[4 * i + 2] = bytes[4 * i]; bytes[4 * i + 3] = bytes[4 * i + 1]
+                        liveBytes[4 * i] = (v and 0xff).toByte(); liveBytes[4 * i + 1] = ((v shr 8) and 0xff).toByte()
+                        liveBytes[4 * i + 2] = liveBytes[4 * i]; liveBytes[4 * i + 3] = liveBytes[4 * i + 1]
                     }
                 } else {
                     // 环空：取 10 ms 白噪（循环取用预生成的 1 s 缓冲）
-                    bytes = ByteArray(CHUNK_BYTES)
-                    for (i in bytes.indices) { bytes[i] = noise[noisePos]; if (++noisePos >= noise.size) noisePos = 0 }
+                    byteCount = CHUNK_BYTES
+                    for (i in 0 until byteCount) { liveBytes[i] = noise[noisePos]; if (++noisePos >= noise.size) noisePos = 0 }
                 }
-                if (!writeOutLive(bytes)) { lastError = lastError.ifEmpty { "注入写出失败" }; break }
-                // 按 10 ms 节拍跑：写得快就睡够，写得慢（已落后）就不睡，直接取下一块
-                val spentMs = (System.nanoTime() - loopT0) / 1_000_000L
-                if (spentMs < 10) Thread.sleep(10 - spentMs)
+                if (!writeOutLive(liveBytes, byteCount)) { lastError = lastError.ifEmpty { "注入写出失败" }; break }
+                nextTickNs = LiveInjectionBacklogPolicy.advanceDeadline(nextTickNs, System.nanoTime())
+                var remainingNs = nextTickNs - System.nanoTime()
+                while (running && remainingNs > 0L) {
+                    java.util.concurrent.locks.LockSupport.parkNanos(remainingNs)
+                    remainingNs = nextTickNs - System.nanoTime()
+                }
             }
         } catch (t: Throwable) {
             slog('E', "liveLoop 异常", t)

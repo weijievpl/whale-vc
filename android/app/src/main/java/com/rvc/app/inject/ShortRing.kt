@@ -28,6 +28,19 @@ class ShortRing(cap: Int) {
     @Synchronized fun size() = n
     @Synchronized fun clear() { r = 0; n = 0; writtenSamples = 0; overwrittenSamples = 0; trimmedSamples = 0 }
 
+    /** Consumer/service-loop trim: discard oldest samples and retain only the newest [maxSamples]. */
+    @Synchronized fun trimToLatest(maxSamples: Int): Int {
+        require(maxSamples >= 0)
+        val keep = minOf(n, maxSamples, buf.size)
+        val dropped = n - keep
+        if (dropped > 0) {
+            r = (r + dropped) % buf.size
+            n = keep
+            trimmedSamples += dropped.toLong()
+        }
+        return dropped
+    }
+
     @Synchronized fun write(src: ShortArray, off: Int, len: Int) {
         require(off in 0..src.size && len in 0..src.size - off)
         val count = minOf(len, buf.size)

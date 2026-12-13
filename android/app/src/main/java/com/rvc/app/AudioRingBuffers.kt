@@ -70,6 +70,14 @@ class OutputSpscRing(val capacitySamples:Int=65_536,val fadeSamples:Int=480) {
             lastSample=if(missing>=fadeSamples)0f else dst[offset+len-1];needsFadeIn=true}
         return take
     }
+    /** Consumer-only stale-audio discard; the next retained audio fades in from silence. */
+    fun discardOldest(count:Int):Int {
+        require(count >= 0)
+        val r=readIndex.get();val available=(writeIndex.get()-r).coerceAtLeast(0L).toInt().coerceAtMost(capacitySamples)
+        val dropped=minOf(count,available)
+        if(dropped>0){readIndex.lazySet(r+dropped);lastSample=0f;needsFadeIn=true}
+        return dropped
+    }
     fun bufferedSamples():Int=(writeIndex.get()-readIndex.get()).coerceAtLeast(0L).toInt().coerceAtMost(capacitySamples)
     fun bufferedMs(sampleRate:Int=48_000):Int=(bufferedSamples().toLong()*1000/sampleRate).toInt()
     fun peakBufferedMs(sampleRate:Int=48_000):Int=(peak.get()*1000/sampleRate).toInt()

@@ -108,6 +108,37 @@ class PrBAudioStabilityPolicyTest {
     }
 
     @Test
+    fun mutedPlaybackDropsStaleOutputAndKeepsNewestEightyMilliseconds() {
+        val block = 960 // 20 ms at 48 kHz
+        val backlogFromLog = 980 * 48
+        val trim = PlaybackPacingPolicy.mutedBacklogTrimSamples(backlogFromLog, block)
+        assertEquals(backlogFromLog - block * 4, trim)
+        assertEquals(block * 4, backlogFromLog - trim)
+        assertEquals(0, PlaybackPacingPolicy.mutedBacklogTrimSamples(block * 5, block))
+    }
+
+    @Test
+    fun liveInjectionUsesTenMillisecondAbsoluteClockAndTrimsOnlyStaleBacklog() {
+        val policy = com.rvc.app.inject.LiveInjectionBacklogPolicy
+        assertEquals(10_000_000L, policy.advanceDeadline(100_000_000L, 105_000_000L) - 100_000_000L)
+        assertEquals(200_000_001L, policy.advanceDeadline(100_000_000L, 200_000_001L))
+        assertEquals(0, policy.trimSamples(5_760, 5_760, 2_400))
+        assertEquals(3_361, policy.trimSamples(5_761, 5_760, 2_400))
+        assertEquals(1_920, policy.trimSamples(3_840, 1_920, 1_920))
+    }
+
+    @Test
+    fun liveInjectionShortRingTrimKeepsNewestSamplesInFifoOrder() {
+        val ring = com.rvc.app.inject.ShortRing(16)
+        val input = ShortArray(16) { (it + 1).toShort() }
+        ring.write(input, 0, input.size)
+        assertEquals(12, ring.trimToLatest(4))
+        val output = ShortArray(4)
+        assertEquals(4, ring.read(output, 0, output.size))
+        assertArrayEquals(shortArrayOf(13, 14, 15, 16), output)
+    }
+
+    @Test
     fun advanceNextTickPreservesSubQuantumJitterAndReanchorsOnlyOnLargeDrift() {
         // Minor 5 ms overshoot keeps phase cadence steady.
         val steady = PlaybackPacingPolicy.advanceNextTick(

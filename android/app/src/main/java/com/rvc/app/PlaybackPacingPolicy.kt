@@ -24,6 +24,16 @@ internal object PlaybackPacingPolicy {
     const val FAST_WRITE_THRESHOLD_NS = 2_000_000L
     /** Re-anchor software timer only when drift exceeds three 20 ms quanta. */
     const val DRIFT_REANCHOR_THRESHOLD_NS = 60_000_000L
+    /** Muted injection-only playback trims stale blocks after a scheduler/background pause. */
+    const val MUTED_BACKLOG_TRIM_THRESHOLD_BLOCKS = 5
+    const val MUTED_BACKLOG_KEEP_BLOCKS = 4
+
+    fun mutedBacklogTrimSamples(bufferedSamples: Int, playBlockSamples: Int): Int {
+        require(bufferedSamples >= 0 && playBlockSamples > 0)
+        val threshold = playBlockSamples * MUTED_BACKLOG_TRIM_THRESHOLD_BLOCKS
+        val keep = playBlockSamples * MUTED_BACKLOG_KEEP_BLOCKS
+        return if (bufferedSamples > threshold) bufferedSamples - keep else 0
+    }
 
     enum class PacingMode {
         /** Unmuted AudioTrack.WRITE_BLOCKING owns the hardware/Bluetooth audio clock. */

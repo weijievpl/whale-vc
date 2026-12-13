@@ -1333,10 +1333,16 @@ object AppAudioPreview {
                     val workStartNs = SystemClock.elapsedRealtimeNanos()
                     val gapUs = if (prevWorkStartNs > 0L) ((workStartNs - prevWorkStartNs) / 1_000L).toInt() else 0
                     prevWorkStartNs = workStartNs
+                    val effectiveMuted = muteLocalPlayback || sess.localOutputMuted
+                    if (effectiveMuted) {
+                        val staleSamples = PlaybackPacingPolicy.mutedBacklogTrimSamples(
+                            sess.output.bufferedSamples(), playBuf.size,
+                        )
+                        if (staleSamples > 0) sess.output.discardOldest(staleSamples)
+                    }
                     val readSamples = sess.output.read(playBuf, 0, playBuf.size)
                     val ringUnderran = readSamples < playBuf.size
                     AudioMixBus.mixInPlace(playBuf, playBuf.size, nativeEngine.lagP50Ms)
-                    val effectiveMuted = muteLocalPlayback || sess.localOutputMuted
                     if (effectiveMuted != lastAppliedEffectiveMute) {
                         lastAppliedEffectiveMute = effectiveMuted
                         runCatching { track.setVolume(if (effectiveMuted) 0f else localPlaybackGain) }
