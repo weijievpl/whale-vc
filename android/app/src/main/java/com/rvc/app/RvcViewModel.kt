@@ -482,9 +482,17 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _currentRoleId.value = id
         restoreParams(id)
         if (AppAudioPreview.isRunning()) {
-            AppAudioPreview.stop()
-            _halActive.value = false
-            _notice.value = "角色已切换；旧引擎已停止，请重新开启变声"
+            val accepted = AppAudioPreview.requestNativeRoleHotSwap(selected.dir) { reason ->
+                // The preview bridge has already stopped its local workers. Force the regular
+                // lifecycle-serialized stop transaction as well, so injection/service state is
+                // released instead of being left behind by a local-only stop.
+                setHalActive(false, forceStop = true)
+                _notice.value = "热切换失败：$reason；已停止，请重新开启变声"
+            }
+            if (!accepted) {
+                setHalActive(false, forceStop = true)
+                _notice.value = "角色已切换；旧引擎已停止，请重新开启变声"
+            }
         } else {
             _notice.value = "已选择端上直导 · 原生 48kHz 角色：${selected.name}"
         }
@@ -1218,7 +1226,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private var voiceStopJob: kotlinx.coroutines.Job? = null
 
     /** 先启动本机变声，再按当前模式和授权状态自动建立注入。 */
-    fun setHalActive(active: Boolean) {
+    fun setHalActive(active: Boolean, forceStop: Boolean = false) {
           RvcDiagnostics.record("ViewModel.setHalActive active=$active")
         // 【v0.3.6 边界修复】用户主动停止变声时，必须清掉"因后台挂起"的标记。
         if (!active) suspendedByBackground = false
@@ -1236,7 +1244,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             injectReqSeq.invalidateAll()
         }
         val injectionBusy = _injectRunning.value || _injectOpening.value || VirtualMicEngine.isRunning()
-        if (active == voiceIsRunning && (active || !injectionBusy) &&
+        if (!forceStop && active == voiceIsRunning && (active || !injectionBusy) &&
             pendingStart == null && pendingInjection == null && voiceStopJob?.isActive != true) {
             _halActive.value = active
             return
