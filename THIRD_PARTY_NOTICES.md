@@ -63,11 +63,18 @@ The WhaleVC liquid-glass navigation and floating-island UI are independently imp
 | androidx.lifecycle:lifecycle-viewmodel-compose | AndroidX | Apache-2.0 | ViewModel + Compose 集成 |
 | androidx.navigationevent:navigationevent-compose | AndroidX | Apache-2.0 | Overlay 组件返回事件分发 |
 | io.github.kyant0:backdrop-android:2.0.0 | Kyant0/AndroidLiquidGlass | Apache-2.0 | 原版Backdrop Compose运行库；本项目锁定2.0.0，不包含2.0.2 |
+| io.github.kyant0:capsule:2.1.3 | Kyant0/Capsule (https://github.com/Kyant0/Capsule) | Apache-2.0 | 依赖 POM 声明 Apache-2.0 |
+| dev.chrisbanes.haze:haze:1.5.3 | Chris Banes/Haze (https://github.com/chrisbanes/haze) | Apache-2.0 | 依赖 POM 声明 Apache-2.0 |
+| com.materialkolor:material-kolor:2.1.1 | Jordond/MaterialKolor (https://github.com/jordond/materialkolor) | MIT | 依赖 POM 声明 MIT |
+| androidx.compose.material3:material3-window-size-class:1.4.0 | AndroidX / Google | Apache-2.0 | 依赖 POM 声明 Apache-2.0 |
 | Compose Multiplatform(org.jetbrains.compose) | JetBrains | Apache-2.0 | Compose 运行时/基础组件(1.11.1) |
-| ONNX Runtime | microsoft/onnxruntime | MIT | `libonnxruntime.so` |
-| LLVM libc++ | LLVM 项目 | Apache-2.0 + LLVM 例外 | `libc++.so` |
-| Android 平台库(AOSP) | Android Open Source Project | Apache-2.0 | libbase / cutils / hardware / hidl / log / utils 等 |
-| Kotlin 标准库 | JetBrains | Apache-2.0 | 随 APK |
+| AndroidX Graphics Path | androidx.graphics:graphics-path (https://developer.android.com/jetpack/androidx/releases/graphics) | Apache-2.0 | APK native asset `libandroidx.graphics.path.so` |
+| ONNX Runtime | microsoft/onnxruntime (https://github.com/microsoft/onnxruntime) | MIT | `libonnxruntime.so`、`libonnxruntime4j_jni.so`（应用使用 ONNX Runtime 1.22.0） |
+| RNNoise | Xiph.Org Foundation / Jean-Marc Valin (https://github.com/xiph/rnnoise) | BSD-3-Clause | APK 内 `librnnoise.so`；二进制再分发须保留版权、条件与免责声明 |
+| LLVM libc++ | LLVM 项目 (https://github.com/llvm/llvm-project/tree/main/libcxx) | Apache-2.0 + LLVM 例外 | NDK r28 提供的 16KB 对齐 `libc++_shared.so` |
+| WhaleRack native DSP | WhaleVC 自有实现 | GPL-3.0 | CMake 构建的 `libwhale_dsp.so`，不含 Echidna 上游实现 |
+| Oboe native audio engine | google/oboe (https://github.com/google/oboe) | Apache-2.0 | APK 内 `liboboe.so` 与 CMake 构建的 `liboboe_audio_engine.so`；Oboe 1.9.3 |
+| Kotlin 标准库 | JetBrains | Apache-2.0 | 随 APK（已彻底移除早期遗留的 14 个 4KB AOSP 系统 shim 与 `log_bridge.so`，`liblog.so`/`libc.so`/`libm.so`/`libdl.so`/`libOpenSLES.so` 均直接链接 Android 平台公共库） |
 
 ## Qualcomm QNN 运行时（Qualcomm AI Stack License，按需外部下载）
 

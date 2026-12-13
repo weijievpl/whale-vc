@@ -216,6 +216,22 @@ object PthImport {
 
     data class Plan(val rows: List<PlanRow>)
     data class PlanRow(val kind: Char, val name: String, val src: String, val algo: String, val dims: List<Int>)
+    data class WeightQuantizationPolicy(val writeFloat32: Boolean, val quantizeInt8: Boolean)
+
+    /**
+     * Initializer policy must strictly mirror the pthkit `.plan` + `*_qdq.onnx` template graph.
+     * Unilaterally skipping `'W'` INT8 emission without regenerating the paired `*_qdq.onnx`
+     * DequantizeLinear nodes breaks ONNX Runtime session creation with InvalidGraph.
+     */
+    fun weightQuantizationPolicy(plan: Plan, name: String): WeightQuantizationPolicy {
+        val declaredFloat = plan.rows.any { it.kind == 'F' && it.name == name }
+        val declaredQuantized = plan.rows.any { it.kind == 'W' && it.name == name }
+        return WeightQuantizationPolicy(
+            writeFloat32 = declaredFloat,
+            quantizeInt8 = declaredQuantized,
+        )
+    }
+
     fun parsePlan(text: String): Plan {
         val rows = ArrayList<PlanRow>()
         for (ln in text.lineSequence()) {
@@ -471,8 +487,11 @@ object PthImport {
         threads: Int = 4,
         progress: (String, Float) -> Unit = { _, _ -> },
     ) {
-        val wAxis: Map<String, Int> = plan.rows.filter { it.kind == 'W' }.associate { it.name to it.src.toInt() }
-        val f32Names: Set<String> = plan.rows.filter { it.kind == 'F' }.map { it.name }.toSet()
+        val f32Names: Set<String> = (plan.rows.filter { it.kind == 'F' }.map { it.name } +
+            plan.rows.filter { it.kind == 'W' && weightQuantizationPolicy(plan, it.name).writeFloat32 }.map { it.name }).toSet()
+        val wAxis: Map<String, Int> = plan.rows.filter { it.kind == 'W' }
+            .filter { weightQuantizationPolicy(plan, it.name).quantizeInt8 }
+            .associate { it.name to it.src.toInt() }
         val biasRows: List<PlanRow> = plan.rows.filter { it.kind == 'B' }
         val biasByName: Map<String, PlanRow> = biasRows.associateBy { it.name }
         val actNames: List<String> = plan.rows.filter { it.kind == 'A' }.map { it.name }

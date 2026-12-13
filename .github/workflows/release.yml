@@ -131,7 +131,7 @@ jobs:
           SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
           [ -x "$SDKMGR" ] || { echo "::error::找不到 sdkmanager"; ls -la "$SDK" || true; exit 1; }
           yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
-          "$SDKMGR" --install "platform-tools" "build-tools;35.0.0" "ndk;26.3.11579264" "cmake;3.22.1"
+          "$SDKMGR" --install "platform-tools" "build-tools;35.0.0" "ndk;28.0.13004108" "cmake;3.22.1"
           if [ ! -d "$SDK/platforms/android-37.0" ]; then
             "$SDKMGR" --channel=3 --install "platforms;android-37.0" \
               || { echo "::error::装不到 platforms;android-37.0"; "$SDKMGR" --channel=3 --list | grep -E "platforms;android-3[6-9]" | head -20 || true; exit 1; }
@@ -213,7 +213,7 @@ jobs:
           echo "临时 keystore 已删除（若存在）"
 
       # ── 7. 产物与签名自检 ─────────────────────────────────────────────────
-      - name: 产物存在性 / 签名有效性 / badging 一致性
+      - name: 产物存在性 / 签名有效性 / badging / 16KB ELF 对齐一致性
         env:
           VERSION_NAME: ${{ env.VERSION_NAME }}
           VERSION_CODE: ${{ env.VERSION_CODE }}
@@ -223,6 +223,7 @@ jobs:
           [ -f "$SRC" ] || { echo "::error::找不到 release APK：$SRC"; find android/app/build/outputs -name '*.apk' || true; exit 1; }
           APK="$RUNNER_TEMP/app-release.apk"
           cp "$SRC" "$APK"
+          python3 tools/check-16kb-elf.py "$APK"
           BUILD_TOOLS="${ANDROID_HOME}/build-tools/35.0.0"
           [ -x "$BUILD_TOOLS/apksigner" ] || { echo "::error::找不到 apksigner（$BUILD_TOOLS）"; exit 1; }
           [ -x "$BUILD_TOOLS/aapt2" ] || { echo "::error::找不到 aapt2（$BUILD_TOOLS）"; exit 1; }

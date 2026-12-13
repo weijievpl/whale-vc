@@ -50,13 +50,18 @@ object InjectArbiter {
      *   · [Close] 目标消失且超过冷却 → 注销策略，把系统还给别人
      */
     sealed class Action {
-        data class Open(val presets: Set<Int>, val reason: String) : Action()
+        data class Open(
+            val presets: Set<Int>,
+            val reason: String,
+            val targetUids: Set<Int> = emptySet(),
+        ) : Action()
         data class Keep(val reason: String) : Action()
         data class Close(val reason: String) : Action()
     }
 
     /** AudioRecord 音频源名 → CAPTURE_PRESET 值（AudioAttributes 常量）。 */
     private val SRC_TO_PRESET = mapOf(
+        "DEFAULT" to 0,
         "MIC" to 1,
         "VOICE_RECOGNITION" to 6,
         "VOICE_COMMUNICATION" to 7,
@@ -67,8 +72,8 @@ object InjectArbiter {
         "REMOTE_SUBMIX" to 8,
     )
 
-    /** src 名 → preset；未知返回 0。 */
-    fun presetOf(src: String): Int = SRC_TO_PRESET[src.trim().uppercase()] ?: 0
+    /** src 名 → preset；-1 明确代表无法识别，不能伪装成 DEFAULT(0)。 */
+    fun presetOf(src: String): Int = SRC_TO_PRESET[src.trim().uppercase()] ?: -1
 
     /**
      * 解析一行 `dumpsys audio` 的录音事件。
@@ -181,6 +186,7 @@ object InjectArbiter {
         nowMs: Long,
         lastActiveMs: Long,
         graceMs: Long = DEFAULT_GRACE_MS,
+        openUids: Set<Int> = emptySet(),
     ): Action {
         if (!enabled) {
             return if (open) Action.Close("按需注入已关闭") else Action.Keep("未启用")
@@ -195,20 +201,25 @@ object InjectArbiter {
             }
         }
         // 目标存在：需要覆盖它们用到的 preset
-        val want = t.map { presetOf(it.src) }.filter { it > 0 }.toSet()
-        val presets = if (want.isEmpty()) ALL_PRESETS else want
+        val mappedPresets = t.map { presetOf(it.src) }
+        val presets = if (mappedPresets.any { it < 0 }) ALL_PRESETS else mappedPresets.toSet()
         if (!open) {
-            return Action.Open(presets, "目标开始录音：${t.joinToString { it.pkg.ifEmpty { "uid=${it.uid}" } }}")
+            return Action.Open(
+                presets,
+                "目标开始录音：${t.joinToString { it.pkg.ifEmpty { "uid=${it.uid}" } }}",
+                t.map { it.uid }.toSet(),
+            )
         }
-        if (presets != openPresets) {
+        val targetUids = t.map { it.uid }.toSet()
+        if (presets != openPresets || targetUids != openUids) {
             // 目标换了音频源（例如从微信语音切到录音机）→ 规则必须重建
-            return Action.Open(presets, "目标音频源变化 → 重建")
+            return Action.Open(presets, "目标/音频源变化 → 重建", targetUids)
         }
         return Action.Keep("目标仍在录音")
     }
 
     /** 兜底全集：src 未知时按"全都覆盖"，宁可多盖也不要漏。 */
-    val ALL_PRESETS: Set<Int> = setOf(1, 5, 6, 7, 9, 10)
+    val ALL_PRESETS: Set<Int> = setOf(0, 1, 5, 6, 7, 8, 9, 10)
 
     /** 目标停止后的冷却时间。 */
     const val DEFAULT_GRACE_MS = 3000L

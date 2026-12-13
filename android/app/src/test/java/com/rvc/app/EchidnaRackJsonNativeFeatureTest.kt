@@ -57,4 +57,11 @@ class EchidnaRackJsonNativeFeatureTest {
         assertTrue(json.endsWith("}"))
         assertTrue(json.contains("\"sample_rate\":48000"))
     }
+
+    @Test fun masterBypassAndReverbSettingsAreSerializedForRuntimeUpdates() {
+        val json = EchidnaRack.Params(masterEnabled = false, reverbOn = true, reverbWetPercent = 25f).toJson()
+        assertTrue(json.contains("\"master_enabled\":false"))
+        assertTrue(json.contains("\"reverb\":{\"enabled\":true,\"wet_percent\":25.0}"))
+        assertTrue(json.contains("\"reverb_wet\":0.25"))
+    }
 }

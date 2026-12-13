@@ -162,6 +162,10 @@ public:
                !failed_.load(std::memory_order_acquire);
     }
 
+    void setOutputMuted(bool muted) noexcept {
+        outputMuted_.store(muted, std::memory_order_release);
+    }
+
     int32_t channels() const noexcept { return channels_; }
 
     size_t writeOutput(const float* source, size_t frames) noexcept {
@@ -189,6 +193,8 @@ public:
             std::memset(output, 0, sampleCount * sizeof(float));
             if (isRunning()) {
                 outputRing_.read(output, frames);
+                if (outputMuted_.load(std::memory_order_acquire))
+                    std::memset(output, 0, sampleCount * sizeof(float));
             }
         }
         return oboe::DataCallbackResult::Continue;
@@ -251,6 +257,7 @@ private:
     SpscPcmRing outputRing_;
     std::atomic<bool> running_{false};
     std::atomic<bool> failed_{false};
+    std::atomic<bool> outputMuted_{false};
     std::shared_ptr<oboe::AudioStream> inputStream_;
     std::shared_ptr<oboe::AudioStream> outputStream_;
 };
@@ -323,6 +330,17 @@ Java_com_rvc_app_OboeAudioBridge_nativeIsRunning(JNIEnv*, jobject, jlong handle)
 #else
     (void)handle;
     return JNI_FALSE;
+#endif
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_rvc_app_OboeAudioBridge_nativeSetOutputMuted(JNIEnv*, jobject, jlong handle,
+                                                       jboolean muted) {
+#if WHALEVC_HAS_OBOE
+    auto* engine = fromHandle<OboeAudioEngine>(handle);
+    if (engine != nullptr) engine->setOutputMuted(muted == JNI_TRUE);
+#else
+    (void)handle; (void)muted;
 #endif
 }
 

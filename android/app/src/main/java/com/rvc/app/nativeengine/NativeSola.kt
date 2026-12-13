@@ -106,4 +106,21 @@ internal class NativeSola(
     }
 
     fun reset() { previousY = null; previousD = 0 }
+
+    companion object {
+        const val SILENCE_FADE_SAMPLES = 240 // 5 ms @48 kHz
+
+        /** Fade the pending model lookahead into exact zero; unused output samples stay silent. */
+        fun fadeOutToSilence(previousTail: FloatArray?, outputSamples: Int, fadeSamples: Int): FloatArray {
+            require(outputSamples >= 0 && fadeSamples >= 0) { "淡出长度不能为负数" }
+            val output = FloatArray(outputSamples)
+            if (previousTail == null || outputSamples == 0 || fadeSamples == 0) return output
+            val count = minOf(previousTail.size, outputSamples, fadeSamples)
+            for (i in 0 until count) {
+                val gain = (0.5 + 0.5 * cos(PI * (i + 1.0) / count)).toFloat()
+                output[i] = previousTail[i] * gain
+            }
+            return output
+        }
+    }
 }

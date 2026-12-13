@@ -30,11 +30,11 @@ object EchidnaRackPresets {
 
     val all:List<Preset> = listOf(
         Preset(Id.BYPASS,"直通",EchidnaRack.Params(highpassOn=false),1.00f,"全部模块旁路，原声直出"),
-        Preset(Id.GAME_NOISE,"游戏抗噪",EchidnaRack.Params(gateOn=true,gateThresholdDb=-42f,gateReleaseMs=180f,eqOn=true,eqGains=listOf(-3f,0f,1f,1f,0f),compOn=true,compThresholdDb=-28f,compRatio=2.2f,compMakeupDb=1f),1.58f,"噪声门 + 轻压缩，压掉键盘与环境声"),
+        Preset(Id.GAME_NOISE,"游戏抗噪",EchidnaRack.Params(gateOn=true,gateThresholdDb=-50f,gateReleaseMs=220f,eqOn=true,eqGains=listOf(-3f,0f,1f,1f,0f),compOn=true,compThresholdDb=-28f,compRatio=2.0f,compMakeupDb=1f),1.58f,"温和噪声门 + 轻压缩，降低键盘与环境声"),
         Preset(Id.ANCHOR,"播音磁性",EchidnaRack.Params(eqOn=true,eqGains=listOf(2f,1f,-1f,1f,1f),compOn=true,compThresholdDb=-22f,compRatio=3f,compMakeupDb=1f),2.00f,"低频与中频提亮 + 压缩，适合播报"),
         Preset(Id.SWEET_FEMALE,"清甜女声",EchidnaRack.Params(eqOn=true,eqGains=listOf(-1f,0f,1f,1.5f,1.5f),compOn=true,compRatio=2.5f,compMakeupDb=1f),1.78f,"高频提亮 + 轻压缩，齿音偏亮"),
         Preset(Id.KARAOKE,"人声增亮",EchidnaRack.Params(eqOn=true,eqGains=listOf(1f,0f,-1f,1f,1f),compOn=true,compRatio=2f,compMakeupDb=2f),2.00f,"空间感预设 · 无真实混响（只做 EQ 与压缩）"),
-        Preset(Id.NIGHT,"深夜轻声",EchidnaRack.Params(gateOn=true,gateThresholdDb=-55f,gateReleaseMs=250f,compOn=true,compThresholdDb=-34f,compRatio=4f,compMakeupDb=3f),2.00f,"强压缩 + 低门限，小音量也听得清"),
+        Preset(Id.NIGHT,"深夜轻声",EchidnaRack.Params(gateOn=true,gateThresholdDb=-55f,gateReleaseMs=300f,compOn=true,compThresholdDb=-34f,compRatio=2.5f,compMakeupDb=2f),2.00f,"轻压缩 + 慢释放，降低小音量动态起伏"),
     )
 
     fun validate(preset:Preset):Boolean {

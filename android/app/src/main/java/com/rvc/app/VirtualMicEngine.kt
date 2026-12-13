@@ -365,7 +365,7 @@ object VirtualMicEngine {
      */
     private fun presetList(targets: List<Target>): String {
         val effective = targets.ifEmpty { DEFAULT_TARGETS }
-        return effective.joinToString(",") { it.preset.toString() }
+        return effective.map { it.preset }.distinct().joinToString(",")
     }
 
     // ============ 【v0.4.3 / P0-02】统一 Root Shell 执行入口 ============
@@ -454,6 +454,7 @@ object VirtualMicEngine {
         ctx: Context,
         targets: List<Target>,
         onState: (ok: Boolean, err: String?, cancelled: Boolean) -> Unit,
+        presetsOverride: IntArray? = null,
     ) {
         // ============ 【v0.4.10a / P1-C】代际生命周期的正确顺序 ============
         //
@@ -684,7 +685,7 @@ object VirtualMicEngine {
                     "cd '$dir' || exit 125; . '$dir/env.sh' || exit 125; " +
                     "export VMIC_STATE_DIR='$dir' CLASSPATH='$dir/vmic_inject.dex'; " +
                     "exec /system/bin/app_process " +
-                    "/system/bin VmicInject 0 ${presetList(targets)} app " +
+                    "/system/bin VmicInject 0 ${presetsOverride?.distinct()?.joinToString(",") ?: presetList(targets)} app " +
                     "excludeuid=${ctx.applicationInfo.uid} " +
                     ">>'$bootLog' 2>&1"
                 // 最后一次资格检查、发布取消许可、su 拉起和 PID 握手与 release 共用锁。
@@ -1071,7 +1072,7 @@ object VirtualMicEngine {
     fun installHelper(ctx: Context, targets: List<Target>): String? {
         val latch = java.util.concurrent.CountDownLatch(1)
         val box = arrayOfNulls<String>(1)
-        startHelper(ctx, targets) { _, e, _ -> box[0] = e; latch.countDown() }
+        startHelper(ctx, targets, onState = { _, e, _ -> box[0] = e; latch.countDown() })
         latch.await(20, java.util.concurrent.TimeUnit.SECONDS)
         return box[0]
     }

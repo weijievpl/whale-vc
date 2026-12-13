@@ -1424,7 +1424,13 @@ class NativeRvcEngine(
             synExec.execute {
                 try {
                     if (!running) return@execute
-                    val output = FloatArray(config.tier.blockSamples)
+                    val output = NativeSola.fadeOutToSilence(
+                        previousTail = prevTail,
+                        outputSamples = config.tier.blockSamples,
+                        fadeSamples = NativeSola.SILENCE_FADE_SAMPLES,
+                    )
+                    prevTail = null
+                    sola.reset()
                     rememberOutputTail(output)
                     onOutput(output)
                     val lag = (System.nanoTime() - tAvail) / 1_000_000

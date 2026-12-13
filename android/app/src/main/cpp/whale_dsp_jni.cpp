@@ -86,6 +86,22 @@ Java_com_rvc_app_EchidnaRack_nativeProcess(JNIEnv* env, jobject,
     return static_cast<jint>(status);
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_rvc_app_EchidnaRack_nativeConfigure(JNIEnv* env, jobject,
+                                              jlong handle, jstring json) {
+    if (handle == 0 || json == nullptr) return JNI_FALSE;
+    const char* configText = env->GetStringUTFChars(json, nullptr);
+    if (configText == nullptr) return JNI_FALSE;
+    const jsize configLength = env->GetStringUTFLength(json);
+    RackConfig config;
+    const bool parsed = whale_dsp::detail::parseConfig(
+        configText, static_cast<std::size_t>(configLength), &config);
+    env->ReleaseStringUTFChars(json, configText);
+    if (!parsed) return JNI_FALSE;
+    fromHandle(handle)->updateConfiguration(config);
+    return JNI_TRUE;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_rvc_app_EchidnaRack_nativeDestroy(JNIEnv*, jobject, jlong handle) {
     delete fromHandle(handle);

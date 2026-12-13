@@ -138,6 +138,36 @@ class PthImportTest {
         } finally { f.delete() }
     }
 
+    @Test fun pthkitQdqTemplatesMatchPlanWeightQuantizationContract() {
+        val candidates = listOf(
+            File("src/main/assets/pthkit.zip"),
+            File("app/src/main/assets/pthkit.zip"),
+            File("android/app/src/main/assets/pthkit.zip"),
+        )
+        val kit = candidates.first { it.isFile }
+        java.util.zip.ZipFile(kit).use { z ->
+            val plans = z.entries().asSequence().map { it.name }.filter { it.endsWith(".plan") }.toList()
+            assertEquals("expected 12 bundled pthkit plans", 12, plans.size)
+            for (planName in plans) {
+                val stem = planName.removeSuffix(".plan")
+                val qdqBytes = z.getInputStream(z.getEntry("${stem}_qdq.onnx")).use { it.readBytes() }
+                val qdqText = String(qdqBytes, Charsets.ISO_8859_1)
+                val plan = PthImport.parsePlan(z.getInputStream(z.getEntry(planName)).bufferedReader().use { it.readText() })
+                val weightRows = plan.rows.filter { it.kind == 'W' }
+                assertTrue("$planName must declare quantized weights", weightRows.isNotEmpty())
+                for (row in weightRows) {
+                    val policy = PthImport.weightQuantizationPolicy(plan, row.name)
+                    if (qdqText.contains("${row.name}_quantized")) {
+                        assertTrue(
+                            "$stem QDQ graph expects ${row.name}_quantized; policy must emit INT8 initializers",
+                            policy.quantizeInt8,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     private fun floats(vararg values: Float): ByteArray = ByteBuffer.allocate(values.size * 4).order(ByteOrder.LITTLE_ENDIAN).also { b -> values.forEach { b.putFloat(it) } }.array()
     private fun tensor(key: String, dims: IntArray) = PthImport.Tensor(PthImport.Storage("FloatStorage", key), 0, dims.map(Int::toLong).toLongArray(), LongArray(dims.size) { i -> dims.drop(i + 1).fold(1L) { a, b -> a * b } })
 }
