@@ -96,6 +96,7 @@ object UniversalVoiceCatalog {
         val sampleRate: Int,
         val f0: Int,
         val schema: Int,
+        val attribution: String? = null,
     ) {
         /** 一键下载前置条件：许可已声明且可商用（与 Catalog.RoleEntry.canOneTapDownload 同义）。 */
         val canOneTapDownload: Boolean get() = hasMeaningfulLicense(license) && isCommerciallyUsable(license)
@@ -241,6 +242,7 @@ object UniversalVoiceCatalog {
         val licenseUrl = obj.optString("licenseUrl").takeIf {
             it.isNotBlank() && it.startsWith("https://", ignoreCase = true)
         }
+        val attribution = if (obj.isNull("attribution")) null else obj.optString("attribution").trim().ifEmpty { null }
         val entry = UniversalVoiceEntry(
             id = id,
             name = obj.optString("name", id).ifBlank { id },
@@ -258,6 +260,7 @@ object UniversalVoiceCatalog {
             sampleRate = sampleRate,
             f0 = f0,
             schema = schema,
+            attribution = attribution,
         )
         val problems = checkEntry(entry)
         require(problems.isEmpty()) { problems.joinToString("; ") }

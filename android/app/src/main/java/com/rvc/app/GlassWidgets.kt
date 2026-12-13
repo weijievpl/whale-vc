@@ -39,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -605,10 +606,11 @@ fun WaveCanvas(
     modeLabel: String? = null,
 ) {
     val N = 44
-    var bi by remember { mutableStateOf(FloatArray(N + 2)) }
-    var bo by remember { mutableStateOf(FloatArray(N + 2)) }
+    val bi = remember { FloatArray(N + 2) }
+    val bo = remember { FloatArray(N + 2) }
     var env by remember { mutableFloatStateOf(0f) }
     var phase by remember { mutableFloatStateOf(0f) }
+    var waveTick by remember { mutableIntStateOf(0) }
     val latestInput by rememberUpdatedState(inputLevel.coerceIn(0f, 1f))
     val latestOutput by rememberUpdatedState(outputLevel.coerceIn(0f, 1f))
 
@@ -618,21 +620,19 @@ fun WaveCanvas(
         if (!running) {
             env = 0f
             phase = 0f
-            bi = FloatArray(N + 2)
-            bo = FloatArray(N + 2)
+            bi.fill(0f)
+            bo.fill(0f)
+            waveTick++
             return@LaunchedEffect
         }
         if (reduceMotion) {
             while (true) {
                 env += (latestInput - env) * 0.65f
-                val nb = FloatArray(bi.size)
-                System.arraycopy(bi, 1, nb, 0, bi.size - 1)
-                nb[nb.size - 1] = env
-                bi = nb
-                val ob = FloatArray(bo.size)
-                System.arraycopy(bo, 1, ob, 0, bo.size - 1)
-                ob[ob.size - 1] = latestOutput
-                bo = ob
+                System.arraycopy(bi, 1, bi, 0, bi.size - 1)
+                bi[bi.size - 1] = env
+                System.arraycopy(bo, 1, bo, 0, bo.size - 1)
+                bo[bo.size - 1] = latestOutput
+                waveTick++
                 kotlinx.coroutines.delay(180L)
             }
         }
@@ -644,15 +644,16 @@ fun WaveCanvas(
                 val target = if (running) latestInput else 0f
                 env += (target - env) * 0.5f
                 phase += dt * 13f
+                var stepped = false
                 while (phase >= 1f) {
                     phase -= 1f
-                    val nb = bi.copyOf()
-                    System.arraycopy(nb, 1, bi, 0, nb.size - 1)
-                    bi[nb.size - 1] = env
-                    val ob = bo.copyOf()
-                    System.arraycopy(ob, 1, bo, 0, ob.size - 1)
-                    bo[ob.size - 1] = latestOutput
+                    System.arraycopy(bi, 1, bi, 0, bi.size - 1)
+                    bi[bi.size - 1] = env
+                    System.arraycopy(bo, 1, bo, 0, bo.size - 1)
+                    bo[bo.size - 1] = latestOutput
+                    stepped = true
                 }
+                if (stepped) waveTick++
             }
         }
     }
@@ -684,6 +685,8 @@ fun WaveCanvas(
                     )
                 },
         ) {
+            @Suppress("UNUSED_EXPRESSION")
+            waveTick
             val mid = size.height / 2f
             val dx = size.width / (N - 1)
 

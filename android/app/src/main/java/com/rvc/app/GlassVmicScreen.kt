@@ -148,7 +148,7 @@ fun GlassVmicScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "全自动智能路由",
+                            text = "自动注入通道",
                             fontSize = 15.sp,
                             color = GlassPalette.Ink,
                             fontWeight = FontWeight(700),
@@ -156,8 +156,8 @@ fun GlassVmicScreen(
                         Text(
                             text = when {
                                 injectMode == InjectMode.NORMAL -> "当前为仅本机试听，不接管其他应用麦克风"
-                                liveTargets.isNotEmpty() -> "正在接管：${liveTargets.joinToString(" / ")}"
-                                else -> "自动覆盖常用语音与游戏麦克风，无需手动勾选通道"
+                                liveTargets.isNotEmpty() -> "当前注入通道：${liveTargets.joinToString(" / ")}"
+                                else -> "按 Shizuku 免 Root → Root 优先级自动选择注入通道"
                             },
                             fontSize = 12.sp,
                             color = if (liveTargets.isNotEmpty()) GlassPalette.Ok else GlassPalette.Ink2,
