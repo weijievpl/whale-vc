@@ -168,12 +168,19 @@ B: KEY_VOLUMEUP KEY_VOLUMEDOWN
     }
 
     @Test fun doubleTapCommandMustNotBeMistakenForLongPressStart() {
-        val m=VolumeKeyStateMachine()
-        m.onEvent(VolumeKeyStateMachine.Key.VOLUME_DOWN,VolumeKeyStateMachine.Action.DOWN,0)
-        m.onEvent(VolumeKeyStateMachine.Key.VOLUME_DOWN,VolumeKeyStateMachine.Action.UP,10)
-        val second=m.onEvent(VolumeKeyStateMachine.Key.VOLUME_DOWN,VolumeKeyStateMachine.Action.DOWN,100)
-        assertEquals(VolumeKeyStateMachine.Command.ToggleExpand,second.command)
-        assertFalse(m.shouldScheduleLongPress(wasDown=false,key=VolumeKeyStateMachine.Key.VOLUME_DOWN,action=VolumeKeyStateMachine.Action.DOWN,result=second))
+        val mUp = VolumeKeyStateMachine()
+        mUp.onEvent(VolumeKeyStateMachine.Key.VOLUME_UP, VolumeKeyStateMachine.Action.DOWN, 0)
+        mUp.onEvent(VolumeKeyStateMachine.Key.VOLUME_UP, VolumeKeyStateMachine.Action.UP, 10)
+        val secondUp = mUp.onEvent(VolumeKeyStateMachine.Key.VOLUME_UP, VolumeKeyStateMachine.Action.DOWN, 100)
+        assertEquals(VolumeKeyStateMachine.Command.ToggleExpand, secondUp.command)
+        assertFalse(mUp.shouldScheduleLongPress(wasDown = false, key = VolumeKeyStateMachine.Key.VOLUME_UP, action = VolumeKeyStateMachine.Action.DOWN, result = secondUp))
+
+        val mDown = VolumeKeyStateMachine(expandKey = VolumeKeyStateMachine.Key.VOLUME_DOWN)
+        mDown.onEvent(VolumeKeyStateMachine.Key.VOLUME_DOWN, VolumeKeyStateMachine.Action.DOWN, 0)
+        mDown.onEvent(VolumeKeyStateMachine.Key.VOLUME_DOWN, VolumeKeyStateMachine.Action.UP, 10)
+        val secondDown = mDown.onEvent(VolumeKeyStateMachine.Key.VOLUME_DOWN, VolumeKeyStateMachine.Action.DOWN, 100)
+        assertEquals(VolumeKeyStateMachine.Command.ToggleExpand, secondDown.command)
+        assertFalse(mDown.shouldScheduleLongPress(wasDown = false, key = VolumeKeyStateMachine.Key.VOLUME_DOWN, action = VolumeKeyStateMachine.Action.DOWN, result = secondDown))
     }
 
     @Test fun resetClearsRootActiveKeyTimerState() {

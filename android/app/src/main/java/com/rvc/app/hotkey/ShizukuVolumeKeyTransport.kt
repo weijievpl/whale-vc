@@ -45,6 +45,7 @@ object ShizukuVolumeKeyTransport {
             }
             val action = if (value == VolumeKeyUserService.VALUE_PRESS) VolumeKeyStateMachine.Action.DOWN else VolumeKeyStateMachine.Action.UP
             val command = synchronized(machineLock) {
+                machine.setExpandKey(VolumeKeyTransportController.currentExpandKey())
                 val wasDown = machine.isDown()
                 val result = machine.onEvent(key, action, eventUptime)
                 if (machine.shouldScheduleLongPress(wasDown, key, action, result)) {
@@ -165,15 +166,33 @@ object ShizukuVolumeKeyTransport {
 object VolumeKeyTransportController {
     private const val PREFS = "volume_key_arbiter"
     private const val PREF_ENABLED = "enabled"
+    private const val PREF_EXPAND_KEY = "expand_key"
     val arbiter = VolumeKeyTransportArbiter()
     private val mutableStatus = MutableStateFlow("已关闭 · 默认不监听任何按键")
     val status: StateFlow<String> = mutableStatus.asStateFlow()
     @Volatile private var appContext: Context? = null
+    @Volatile private var cachedExpandKey: VolumeKeyStateMachine.Key = VolumeKeyStateMachine.Key.VOLUME_UP
+
+    fun currentExpandKey(): VolumeKeyStateMachine.Key = cachedExpandKey
+    fun expandKeyLabel(): String = cachedExpandKey.label
+
+    fun expandKey(context: Context): VolumeKeyStateMachine.Key {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PREF_EXPAND_KEY, null)
+        return VolumeKeyStateMachine.Key.fromStorage(raw).also { cachedExpandKey = it }
+    }
+
+    fun setExpandKey(context: Context, key: VolumeKeyStateMachine.Key) {
+        cachedExpandKey = key
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(PREF_EXPAND_KEY, key.storageValue)
+            .apply()
+    }
 
     fun isEnabled(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(PREF_ENABLED, false)
     fun enable(context: Context, enabled: Boolean) {
         val ctx = context.applicationContext
         appContext = ctx
+        expandKey(ctx)
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(PREF_ENABLED, enabled).apply()
         if (!enabled) {
             // Invalidate the route first so in-flight callbacks are dropped before transports stop.

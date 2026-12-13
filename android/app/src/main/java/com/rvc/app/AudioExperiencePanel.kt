@@ -242,7 +242,7 @@ fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:(VoiceAut
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.size(72.dp).graphicsLayer { rotationZ=vinylRotation }, contentAlignment=Alignment.Center) {
                     androidx.compose.foundation.Canvas(Modifier.size(72.dp)) {
-                        drawCircle(androidx.compose.ui.graphics.Color(0xFF10131A),radius=size.minDimension*.49f)
+                        drawCircle(GlassPalette.VinylDiscBase,radius=size.minDimension*.49f)
                         for(r in floatArrayOf(.28f,.34f,.40f,.46f)) drawCircle(androidx.compose.ui.graphics.Color.White.copy(alpha=.14f),radius=size.minDimension*r,style=androidx.compose.ui.graphics.drawscope.Stroke(width=1.dp.toPx()))
                         drawCircle(GlassPalette.Primary,radius=size.minDimension*.14f)
                         drawCircle(androidx.compose.ui.graphics.Color.White,radius=size.minDimension*.025f)

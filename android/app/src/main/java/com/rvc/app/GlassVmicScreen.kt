@@ -86,9 +86,7 @@ fun GlassVmicScreen(
     val injectComfort by vm.injectComfort.collectAsStateWithLifecycle()
     val liveTargets by vm.injectTargetsLive.collectAsStateWithLifecycle()
     val rootType by vm.rootType.collectAsStateWithLifecycle()
-    val captureName by vm.captureSourceName.collectAsStateWithLifecycle()
     val halActive by vm.halActive.collectAsStateWithLifecycle()
-    val inputLevel by vm.inputLevel.collectAsStateWithLifecycle()
     var snapshot by remember { mutableStateOf<VirtualMic.Snapshot?>(null) }
 
     val scope = rememberCoroutineScope()
@@ -113,44 +111,56 @@ fun GlassVmicScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "声卡",
+                    text = "虚拟麦通道",
                     fontSize = GlassPalette.Compact.PageTitle.sp,
                     color = GlassPalette.Ink,
                     fontWeight = FontWeight(700),
                 )
                 Spacer(Modifier.weight(1f))
-                GlobalEnginePill(
-                    running = halActive,
-                    fault = halActive && !injectRunning,
-                    onClick = onGoBus,
+                Text(
+                    text = "完成",
+                    fontSize = 14.sp,
+                    color = GlassPalette.Primary,
+                    fontWeight = FontWeight(600),
+                    modifier = Modifier
+                        .clip(GlassPalette.PillShape)
+                        .background(GlassPalette.primarySoft())
+                        .clickable { onGoBus() }
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
                 )
             }
         }
 
-        // ===== 采集源硬件卡（含 48 kHz 标签与实时采集电平条） =====
+        // ===== 全自动智能通道卡片（彻底移除令人困惑的手动 6 通道勾选） =====
         GlassEntrance(1) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .glassMaterialCard()
                     .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    VmicIconBadge("mic", active = halActive)
+                    VmicIconBadge("mic", active = injectRunning)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("采集源", fontSize = 12.sp, color = GlassPalette.Ink3, fontWeight = FontWeight(500))
                         Text(
-                            text = captureName,
+                            text = "全自动智能路由",
                             fontSize = 15.sp,
                             color = GlassPalette.Ink,
-                            fontWeight = FontWeight(600),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = FontWeight(700),
+                        )
+                        Text(
+                            text = when {
+                                injectMode == InjectMode.NORMAL -> "当前为仅本机试听，不接管其他应用麦克风"
+                                liveTargets.isNotEmpty() -> "正在接管：${liveTargets.joinToString(" / ")}"
+                                else -> "自动覆盖常用语音与游戏麦克风，无需手动勾选通道"
+                            },
+                            fontSize = 12.sp,
+                            color = if (liveTargets.isNotEmpty()) GlassPalette.Ok else GlassPalette.Ink2,
                         )
                     }
                     Text(
@@ -165,44 +175,6 @@ fun GlassVmicScreen(
                             .border(.8.dp, if (halActive) GlassPalette.okRim() else GlassPalette.wellBorder(), RoundedCornerShape(7.dp))
                             .padding(horizontal = 8.dp, vertical = 3.dp),
                     )
-                }
-                LevelBar(level = if (halActive) inputLevel else 0f, accent = false, segments = 20)
-            }
-        }
-
-        // ===== 注入目标标签组 =====
-        SectionLabel("选择要覆盖的录音源") {
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = "已选 ${injectTargets.size} / ${VirtualMicEngine.Target.entries.size} 类",
-                fontSize = 11.sp,
-                color = if (injectTargets.isNotEmpty()) GlassPalette.Primary else GlassPalette.Ink3,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight(600),
-                modifier = Modifier
-                    .clip(GlassPalette.PillShape)
-                    .background(if (injectTargets.isNotEmpty()) GlassPalette.primarySoft() else GlassPalette.wellBackground())
-                    .padding(horizontal = 8.dp, vertical = 2.5.dp),
-            )
-        }
-        Text(
-            text = "普通麦克风默认关闭，避免影响微信与系统录音机。",
-            fontSize = 12.sp,
-            color = GlassPalette.Ink2,
-            modifier = Modifier.padding(horizontal = 6.dp),
-        )
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .glassMaterialCard()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            val rows = VirtualMicEngine.Target.entries.toList().chunked(2)
-            rows.forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { t -> TargetChip(t, injectTargets, vm, Modifier.weight(1f)) }
                 }
             }
         }

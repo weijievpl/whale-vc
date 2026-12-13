@@ -39,6 +39,7 @@ class VolumeKeyService:AccessibilityService() {
         if (!VolumeKeyServicePolicy.shouldIntercept(event.keyCode, event.repeatCount)) return false
         val key=when(event.keyCode){ KeyEvent.KEYCODE_VOLUME_DOWN->VolumeKeyStateMachine.Key.VOLUME_DOWN; KeyEvent.KEYCODE_VOLUME_UP->VolumeKeyStateMachine.Key.VOLUME_UP; else->return false }
         val action=if(event.action==KeyEvent.ACTION_DOWN) VolumeKeyStateMachine.Action.DOWN else VolumeKeyStateMachine.Action.UP
+        machine.setExpandKey(VolumeKeyTransportController.expandKey(this))
         val wasDown=machine.isDown()
         val result=machine.onEvent(key,action,event.eventTime)
         if(event.repeatCount==0 && machine.shouldScheduleLongPress(wasDown,key,action,result)) {

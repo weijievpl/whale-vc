@@ -313,8 +313,8 @@ fun FrostGrain(modifier: Modifier = Modifier) {
 @Composable
 fun EngGridBackdrop(modifier: Modifier = Modifier) {
     val light = GlassPalette.themeMode == "light"
-    val dotCol = if (light) Color(0x17141A29) else Color(0x16FFFFFF)
-    val crossCol = if (light) Color(0x1C141A29) else Color(0x1BFFFFFF)
+    val dotCol = GlassPalette.engGridDot()
+    val crossCol = GlassPalette.engGridCross()
     Box(
         modifier.drawWithCache {
             val step = 18.dp.toPx()
@@ -612,13 +612,29 @@ fun WaveCanvas(
     val latestInput by rememberUpdatedState(inputLevel.coerceIn(0f, 1f))
     val latestOutput by rememberUpdatedState(outputLevel.coerceIn(0f, 1f))
 
-    LaunchedEffect(running) {
+    val reduceMotion = LocalGlassReduceMotion.current
+
+    LaunchedEffect(running, reduceMotion) {
         if (!running) {
             env = 0f
             phase = 0f
             bi = FloatArray(N + 2)
             bo = FloatArray(N + 2)
             return@LaunchedEffect
+        }
+        if (reduceMotion) {
+            while (true) {
+                env += (latestInput - env) * 0.65f
+                val nb = FloatArray(bi.size)
+                System.arraycopy(bi, 1, nb, 0, bi.size - 1)
+                nb[nb.size - 1] = env
+                bi = nb
+                val ob = FloatArray(bo.size)
+                System.arraycopy(bo, 1, ob, 0, bo.size - 1)
+                ob[ob.size - 1] = latestOutput
+                bo = ob
+                kotlinx.coroutines.delay(180L)
+            }
         }
         var last = 0L
         while (true) {
@@ -836,20 +852,8 @@ fun LevelBar(level: Float, accent: Boolean, segments: Int = 16) {
         }
     }
 
-    val light = GlassPalette.themeMode == "light"
-    val clay = GlassPalette.skin == "clay"
-    val grooveBg = when {
-        clay && light -> Color(0xFFDFCFC1)
-        clay -> Color(0xFF17100D)
-        light -> Color(0x1018223C)
-        else -> Color(0x4207090F)
-    }
-    val unlitCol = when {
-        clay && light -> Color(0x28462A1B)
-        clay -> Color(0x24FFE8DA)
-        light -> Color(0x1618223C)
-        else -> Color(0x1CFFFFFF)
-    }
+    val grooveBg = GlassPalette.meterGrooveBg()
+    val unlitCol = GlassPalette.meterUnlitSegment()
     val okCol = GlassPalette.Ok
     val warnCol = GlassPalette.Warn
     val hotCol = GlassPalette.Primary
@@ -1021,8 +1025,7 @@ fun FlowNode(
             FlowNodeState.Active -> GlassPalette.Ok
             FlowNodeState.Fault -> GlassPalette.Danger
             FlowNodeState.Bypass -> GlassPalette.Ink3.copy(alpha = .55f)
-            FlowNodeState.Idle -> if (clay) GlassPalette.clayBevelBottom()
-            else if (light) Color(0x2218223C) else Color(0x28FFFFFF)
+            FlowNodeState.Idle -> GlassPalette.flowNodeIdleBorder()
         },
         animationSpec = if (reduceMotion) snap() else tween(280),
         label = "flow-node-border-$label",

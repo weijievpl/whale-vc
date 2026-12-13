@@ -17,10 +17,15 @@ class RootInputService : Service() {
         super.onCreate()
         transport = RootInputTransport(
             onCommand = { command ->
+                val expandCode = if (VolumeKeyTransportController.currentExpandKey() == VolumeKeyStateMachine.Key.VOLUME_UP) {
+                    VolumeKeyTransportArbiter.KEY_VOLUME_UP
+                } else {
+                    VolumeKeyTransportArbiter.KEY_VOLUME_DOWN
+                }
                 if (VolumeKeyTransportController.arbiter.accepts(
                         VolumeKeyTransportArbiter.Channel.ROOT,
                         VolumeKeyTransportArbiter.KeyEvent(
-                            if (command == VolumeKeyStateMachine.Command.ToggleExpand) VolumeKeyTransportArbiter.KEY_VOLUME_DOWN else VolumeKeyTransportArbiter.KEY_VOLUME_UP,
+                            if (command == VolumeKeyStateMachine.Command.ToggleExpand) expandCode else VolumeKeyTransportArbiter.KEY_VOLUME_DOWN,
                             VolumeKeyUserService.VALUE_PRESS,
                         ),
                     )

@@ -301,7 +301,7 @@ fun GlassModelScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = if (subTab == 1) "模型广场" else "模型",
+                    text = if (subTab == 1) "音色广场" else "音色",
                     fontSize = GlassPalette.Compact.PageTitle.sp,
                     color = GlassPalette.Ink,
                     fontWeight = androidx.compose.ui.text.font.FontWeight(700),
@@ -401,7 +401,10 @@ fun GlassModelScreen(
                                     .then(if (act && GlassPalette.skin == "frost") Modifier.border(1.5.dp, GlassPalette.Primary.copy(alpha = .85f), cardShape) else Modifier)
                                     .clickable {
                                         selIdx = i
-                                        scope.launch { listState.animateScrollToItemCentered(i) }
+                                        scope.launch {
+                                            if (reduceMotion) listState.scrollToItem(i)
+                                            else listState.animateScrollToItemCentered(i)
+                                        }
                                     },
                             ) {
                                 ModelCardArt(r, act, avatarRevision)
@@ -788,7 +791,18 @@ fun GlassModelScreen(
                 )
             }
         } else {
-            // ===== 模型广场：筛选 + 云端同步状态 + 双列海报网格 + 本地导入 =====
+            // ===== 纯开源全芯片音色广场（Apache-2.0 六音色一键直导） =====
+            GlassVoicePlazaSection(
+                roles = roles,
+                currentRoleId = currentRoleId,
+                onUseRole = { roleId -> vm.setCurrentRole(roleId) },
+                onRoleInstalled = { roleId ->
+                    vm.refreshRoles()
+                    vm.setCurrentRole(roleId)
+                },
+                onStatus = { msg -> vm.postNotice(msg) },
+            )
+            // ===== 更多云端与本地角色筛选网格 =====
             ModelFilterRow(
                 filters = listOf("全部", "内置/已装", "云端"),
                 selectedIndex = filterIdx,
@@ -1197,7 +1211,7 @@ internal fun ModelCardArt(
         )
     } else {
         val color = if (active) GlassPalette.Primary else GlassPalette.Aurora().c2
-        val baseEnd = if (GlassPalette.themeMode == "light") Color(0xFF2B2E3C) else Color(0xFF10131C)
+        val baseEnd = GlassPalette.posterArtBaseEnd()
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,

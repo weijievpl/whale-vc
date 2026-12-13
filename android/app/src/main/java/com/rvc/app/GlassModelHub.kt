@@ -589,7 +589,7 @@ private fun CloudPosterArt(
     accent: Color,
     glyphSize: androidx.compose.ui.unit.TextUnit = 30.sp,
 ) {
-    val baseEnd = if (GlassPalette.themeMode == "light") Color(0xFF282C3C) else Color(0xFF10131C)
+    val baseEnd = GlassPalette.posterArtBaseEnd()
     Box(
         modifier = Modifier
             .fillMaxSize()

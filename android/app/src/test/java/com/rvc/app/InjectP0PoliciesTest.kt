@@ -70,11 +70,12 @@ class InjectP0PoliciesTest {
     }
 
     @Test fun volumeServiceDoesNotSwallowRepeatsOrUnrelatedKeys() {
-        assertTrue(VolumeKeyServicePolicy.shouldIntercept(114, 0))
-        assertTrue(VolumeKeyServicePolicy.shouldIntercept(115, 0))
-        assertFalse(VolumeKeyServicePolicy.shouldIntercept(114, 1))
-        assertFalse(VolumeKeyServicePolicy.shouldIntercept(115, 5))
-        assertFalse(VolumeKeyServicePolicy.shouldIntercept(24, 0))
+        assertTrue(VolumeKeyServicePolicy.shouldIntercept(24, 0))
+        assertTrue(VolumeKeyServicePolicy.shouldIntercept(25, 0))
+        assertFalse(VolumeKeyServicePolicy.shouldIntercept(24, 1))
+        assertFalse(VolumeKeyServicePolicy.shouldIntercept(25, 5))
+        assertFalse(VolumeKeyServicePolicy.shouldIntercept(114, 0))
+        assertFalse(VolumeKeyServicePolicy.shouldIntercept(115, 0))
     }
 
     @Test fun selfTestToneRunsOnlyWhileProbeAndChannelAreActive() {

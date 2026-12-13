@@ -108,17 +108,18 @@ fun WhaleSlidingBottomBar(
                 }
             },
     ) {
+        val reduceMotion = com.rvc.app.LocalGlassReduceMotion.current
         val itemWidth = maxWidth / count
         // No animation is applied to pointer updates: the water-drop follows 1:1 in the active drag.
         val targetX = itemWidth * settled + 3.dp
         val animatedX by animateDpAsState(
             targetValue = targetX,
-            animationSpec = spring(dampingRatio = .78f, stiffness = 680f),
+            animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else spring(dampingRatio = .78f, stiffness = 680f),
             label = "whale-liquid-snap",
         )
         val x = if (dragging && !dragFraction.isNaN()) maxWidth * (dragFraction / count) + 3.dp else animatedX
-        val scaleX = if (dragging) 1.08f else 1f
-        val scaleY = if (dragging) 1.14f else 1f
+        val scaleX = if (dragging && !reduceMotion) 1.08f else 1f
+        val scaleY = if (dragging && !reduceMotion) 1.14f else 1f
         Box(
             Modifier.align(Alignment.CenterStart)
                 .offset(x = x)

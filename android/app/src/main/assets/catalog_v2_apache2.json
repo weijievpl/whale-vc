@@ -1,0 +1,292 @@
+{
+  "schema": 2,
+  "app_min_version": "0.2.0",
+  "devices": {
+    "sm8475": {
+      "soc_id": 42,
+      "v": "V69"
+    },
+    "sm8450": {
+      "soc_id": 36,
+      "v": "V69"
+    },
+    "sm8550": {
+      "soc_id": 43,
+      "v": "V73"
+    },
+    "sm8650": {
+      "soc_id": 57,
+      "v": "V75"
+    },
+    "sm8750": {
+      "soc_id": 69,
+      "v": "V79"
+    },
+    "sm8850": {
+      "soc_id": 87,
+      "v": "V81"
+    }
+  },
+  "shared": [
+    {
+      "id": "shared-v69-42",
+      "name": "共享件 V69/42 (8+ Gen 1)",
+      "soc": "sm8475",
+      "version": 1,
+      "file": "shared-v69-42.zip",
+      "sha256": "ad4136abc9dc5631b4fdd3bfe46d70048f69a0d132d93c8696275e8dba49b667",
+      "size": 427813139,
+      "mirrors": {
+        "huggingface": "https://huggingface.co/riorgord/rvc-mobile-share/resolve/main/shared-v69-42.zip",
+        "modelscope": "https://www.modelscope.cn/models/rirogord/rvc-mobile-share/resolve/master/shared-v69-42.zip"
+      }
+    },
+    {
+      "id": "shared-v69-36",
+      "name": "共享件 V69/36 (8 Gen 1)",
+      "soc": "sm8450",
+      "version": 1,
+      "file": "shared-v69-36.zip",
+      "sha256": "c0f024d88eeb9909393d0c60e02f908a382955ae4b017810504f234f78336b62",
+      "size": 427858195,
+      "mirrors": {
+        "huggingface": "https://huggingface.co/riorgord/rvc-mobile-share/resolve/main/shared-v69-36.zip",
+        "modelscope": "https://www.modelscope.cn/models/rirogord/rvc-mobile-share/resolve/master/shared-v69-36.zip"
+      }
+    },
+    {
+      "id": "shared-v73-43",
+      "name": "共享件 V73/43 (8 Gen 2)",
+      "soc": "sm8550",
+      "version": 1,
+      "file": "shared-v73-43.zip",
+      "sha256": "5b44ba3efc23087623478e0b106d8ff48b021cf19e9f747bc39a299888c1ad94",
+      "size": 430258451,
+      "mirrors": {
+        "huggingface": "https://huggingface.co/riorgord/rvc-mobile-share/resolve/main/shared-v73-43.zip",
+        "modelscope": "https://www.modelscope.cn/models/rirogord/rvc-mobile-share/resolve/master/shared-v73-43.zip"
+      }
+    },
+    {
+      "id": "shared-v75-57",
+      "name": "共享件 V75/57 (8 Gen 3)",
+      "soc": "sm8650",
+      "version": 1,
+      "file": "shared-v75-57.zip",
+      "sha256": "c91efd5b50ccc2d263abfd8a2fbd7e35d9ff045bb7dc8ff7422b4bf4b852b5b3",
+      "size": 430258451,
+      "mirrors": {
+        "huggingface": "https://huggingface.co/riorgord/rvc-mobile-share/resolve/main/shared-v75-57.zip",
+        "modelscope": "https://www.modelscope.cn/models/rirogord/rvc-mobile-share/resolve/master/shared-v75-57.zip"
+      }
+    },
+    {
+      "id": "shared-v79-69",
+      "name": "共享件 V79/69 (8 Elite)",
+      "soc": "sm8750",
+      "version": 1,
+      "file": "shared-v79-69.zip",
+      "sha256": "d712c7a1b152787307cb25f919d2f4d92e1abbe66de663c7af77a947ed0e4e1f",
+      "size": 430258451,
+      "mirrors": {
+        "huggingface": "https://huggingface.co/riorgord/rvc-mobile-share/resolve/main/shared-v79-69.zip",
+        "modelscope": "https://www.modelscope.cn/models/rirogord/rvc-mobile-share/resolve/master/shared-v79-69.zip"
+      }
+    },
+    {
+      "id": "shared-v81-87",
+      "name": "共享件 V81/87 (8e5)",
+      "soc": "sm8850",
+      "version": 1,
+      "file": "shared-v81-87.zip",
+      "sha256": "37475ce25b57bf4bfbd5646f8fa6dbe3fdeab4ae391f5c5199393502139da9b8",
+      "size": 430553363,
+      "mirrors": {
+        "huggingface": "https://huggingface.co/riorgord/rvc-mobile-share/resolve/main/shared-v81-87.zip",
+        "modelscope": "https://www.modelscope.cn/models/rirogord/rvc-mobile-share/resolve/master/shared-v81-87.zip"
+      }
+    }
+  ],
+  "roles": [
+    {
+      "id": "vctk-p231-f-v2-40k",
+      "name": "VCTK p231 (female)",
+      "artifact": "pth",
+      "version": "v2",
+      "sampleRate": "40k",
+      "f0": 1,
+      "gender": "female",
+      "pth": {
+        "url": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/F/p231/Fp231.pth",
+        "sha256": "26d3c122a6429a0a1925cb12098408b9d41967089e08098b95a7b4f593e2e372",
+        "size": 55193241
+      },
+      "index": {
+        "url": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/F/p231/added_IVF1216_Flat_nprobe_1_Fp231_v2.index",
+        "sha256": "34434f07663341500d55790a5711c9a13d70fc4377ded83839cda5d164cf0d99",
+        "size": 149879099
+      },
+      "refF0Hz": 186.5,
+      "drySampleUrl": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/F/p231/p231.flac",
+      "recommendedPitch": 0,
+      "recommendedIndexRate": 0.75,
+      "license": "Apache-2.0",
+      "licenseUrl": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/README.md",
+      "attribution": "CSTR VCTK Corpus (CC-BY-4.0)",
+      "mirrors": {
+        "huggingface": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/F/p231/Fp231.pth",
+        "modelscope": ""
+      }
+    },
+    {
+      "id": "vctk-p238-f-v2-40k",
+      "name": "VCTK p238 (female)",
+      "artifact": "pth",
+      "version": "v2",
+      "sampleRate": "40k",
+      "f0": 1,
+      "gender": "female",
+      "pth": {
+        "url": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/F/p238/Fp238.pth",
+        "sha256": "4f058f4e4703f66ab37d0f728b5fcc2c035b8a7744189d062e86dddbc2f79b30",
+        "size": 55193241
+      },
+      "index": {
+        "url": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/F/p238/added_IVF1617_Flat_nprobe_1_Fp238_v2.index",
+        "sha256": "3a774a7765bd0311bbc96dc97dea2c013a31b73ef06d512de9aa0878cdc27423",
+        "size": 199220699
+      },
+      "refF0Hz": 208.6,
+      "drySampleUrl": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/F/p238/p238.flac",
+      "recommendedPitch": 0,
+      "recommendedIndexRate": 0.75,
+      "license": "Apache-2.0",
+      "licenseUrl": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/README.md",
+      "attribution": "CSTR VCTK Corpus (CC-BY-4.0)",
+      "mirrors": {
+        "huggingface": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/F/p238/Fp238.pth",
+        "modelscope": ""
+      }
+    },
+    {
+      "id": "vctk-p323-f-v2-40k",
+      "name": "VCTK p323 (female)",
+      "artifact": "pth",
+      "version": "v2",
+      "sampleRate": "40k",
+      "f0": 1,
+      "gender": "female",
+      "pth": {
+        "url": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/F/p323/Fp323.pth",
+        "sha256": "5edc1ae904788127fdb9da9c29611582e701a64c3011e51ab476df487eee51e9",
+        "size": 55193241
+      },
+      "index": {
+        "url": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/F/p323/added_IVF1581_Flat_nprobe_1_Fp323_v2.index",
+        "sha256": "8290dbdbb0244b01303e57f4acdac6e7651a41427590b342e5a75f43cf24832d",
+        "size": 194859419
+      },
+      "refF0Hz": 221.0,
+      "drySampleUrl": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/F/p323/p323.flac",
+      "recommendedPitch": 0,
+      "recommendedIndexRate": 0.75,
+      "license": "Apache-2.0",
+      "licenseUrl": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/README.md",
+      "attribution": "CSTR VCTK Corpus (CC-BY-4.0)",
+      "mirrors": {
+        "huggingface": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/F/p323/Fp323.pth",
+        "modelscope": ""
+      }
+    },
+    {
+      "id": "vctk-p226-m-v2-40k",
+      "name": "VCTK p226 (male)",
+      "artifact": "pth",
+      "version": "v2",
+      "sampleRate": "40k",
+      "f0": 1,
+      "gender": "male",
+      "pth": {
+        "url": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/M/p226/Mp226.pth",
+        "sha256": "3c4c2e8ea977d7c08793126aace4baa47028b4c1bf7cd46ae5a9c359b0216693",
+        "size": 55193241
+      },
+      "index": {
+        "url": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/M/p226/added_IVF1161_Flat_nprobe_1_Mp226_v2.index",
+        "sha256": "7f556465f2e5a2ba67c05eb0a03b6b3b2a64f91218fd221a44ab8b8b801e7d50",
+        "size": 143140059
+      },
+      "refF0Hz": 114.4,
+      "drySampleUrl": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/M/p226/p226.flac",
+      "recommendedPitch": 0,
+      "recommendedIndexRate": 0.75,
+      "license": "Apache-2.0",
+      "licenseUrl": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/README.md",
+      "attribution": "CSTR VCTK Corpus (CC-BY-4.0)",
+      "mirrors": {
+        "huggingface": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/M/p226/Mp226.pth",
+        "modelscope": ""
+      }
+    },
+    {
+      "id": "vctk-p274-m-v2-40k",
+      "name": "VCTK p274 (male)",
+      "artifact": "pth",
+      "version": "v2",
+      "sampleRate": "40k",
+      "f0": 1,
+      "gender": "male",
+      "pth": {
+        "url": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/M/p274/Mp274.pth",
+        "sha256": "bcba880bf4d0a51598b69fe68b8c128ab95a9aae4c6d39add61dd4f847275c66",
+        "size": 55193241
+      },
+      "index": {
+        "url": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/M/p274/added_IVF1558_Flat_nprobe_1_Mp274_v2.index",
+        "sha256": "8ee0b2591ab580531d8759db688cf7499bd79a0933aafc0cc48f414820ed44ef",
+        "size": 191954979
+      },
+      "refF0Hz": 104.4,
+      "drySampleUrl": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/M/p274/p274.flac",
+      "recommendedPitch": 0,
+      "recommendedIndexRate": 0.75,
+      "license": "Apache-2.0",
+      "licenseUrl": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/README.md",
+      "attribution": "CSTR VCTK Corpus (CC-BY-4.0)",
+      "mirrors": {
+        "huggingface": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/M/p274/Mp274.pth",
+        "modelscope": ""
+      }
+    },
+    {
+      "id": "vctk-p311-m-v2-40k",
+      "name": "VCTK p311 (male)",
+      "artifact": "pth",
+      "version": "v2",
+      "sampleRate": "40k",
+      "f0": 1,
+      "gender": "male",
+      "pth": {
+        "url": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/M/p311/Mp311.pth",
+        "sha256": "5c6421bcc518ddd6028247d2c4616d2e183ff9d043b8657b7e5fc0afc1a872c3",
+        "size": 55193241
+      },
+      "index": {
+        "url": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/M/p311/added_IVF1158_Flat_nprobe_1_Mp311_v2.index",
+        "sha256": "94ef6d1f7a758fe47cd6c6d3667a4a528b192278569a49026664409c6910b4aa",
+        "size": 142736579
+      },
+      "refF0Hz": 105.0,
+      "drySampleUrl": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/M/p311/p311.flac",
+      "recommendedPitch": 0,
+      "recommendedIndexRate": 0.75,
+      "license": "Apache-2.0",
+      "licenseUrl": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/README.md",
+      "attribution": "CSTR VCTK Corpus (CC-BY-4.0)",
+      "mirrors": {
+        "huggingface": "https://huggingface.co/Nekochu/RVC-VCTK_Voice-sample/resolve/main/M/p311/Mp311.pth",
+        "modelscope": ""
+      }
+    }
+  ]
+}

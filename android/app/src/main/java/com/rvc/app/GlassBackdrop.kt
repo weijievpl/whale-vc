@@ -46,7 +46,7 @@ fun Modifier.frostBackdrop(
         FrostLevel.Bar -> GlassLevel.Bar
     }
     val fillTop = if (light) Color.White.copy(alpha = level.fillTop) else Color.White.copy(alpha = level.fillTop * .20f)
-    val fillMid = if (light) Color(0xFFF6FAFF).copy(alpha = (level.fillTop + level.fillBottom) * .5f) else Color(0xFF9CB4FF).copy(alpha = .035f)
+    val fillMid = GlassPalette.frostFillMid(level.fillTop, level.fillBottom)
     val fillBottom = if (light) Color.White.copy(alpha = level.fillBottom) else Color.White.copy(alpha = level.fillBottom * .10f)
     val bounceTint = if (light) GlassPalette.Aurora().c2.copy(alpha = .14f) else GlassPalette.Aurora().c3.copy(alpha = .22f)
     val shadowTint = if (light) {
@@ -164,12 +164,7 @@ fun Modifier.glassWell(shape: Shape = androidx.compose.foundation.shape.RoundedC
     val bg = GlassPalette.wellBackground()
     val borderCol = GlassPalette.wellBorder()
     val topShade = GlassPalette.wellTopShade()
-    val botHighlight = when {
-        clay && light -> Color(0x88FFFBF6)
-        clay -> Color(0x18FFE8DA)
-        light -> Color.White.copy(alpha = .58f)
-        else -> Color.White.copy(alpha = .12f)
-    }
+    val botHighlight = GlassPalette.wellBottomHighlight()
     return this
         .clip(shape)
         .background(bg)
@@ -199,16 +194,14 @@ fun Modifier.claySculptedSurface(
     accentRim: Color? = null,
 ): Modifier {
     val light = GlassPalette.themeMode == "light"
-    val surfaceTop = if (light) Color(0xFFFAF3EC) else Color(0xFF322620)
-    val surfaceMid = if (light) Color(0xFFF3E9DF) else Color(0xFF2B201A)
-    val surfaceBot = if (light) Color(0xFFECE0D4) else Color(0xFF231914)
+    val clayColors = GlassPalette.claySurfaceColors()
     val bevelTop = GlassPalette.clayBevelTop()
     val bevelBot = GlassPalette.clayBevelBottom()
     val shadowCol = if (light) GlassPalette.ClayShadow.copy(alpha = .40f) else Color.Black.copy(alpha = .58f)
     return this
         .shadow(elevation, shape, ambientColor = shadowCol, spotColor = shadowCol)
         .clip(shape)
-        .background(Brush.verticalGradient(listOf(surfaceTop, surfaceMid, surfaceBot)))
+        .background(Brush.verticalGradient(clayColors))
         .drawBehind {
             val cr = androidx.compose.ui.geometry.CornerRadius(radiusDp.toPx())
             // 顶部柔光枕面（塑造温润陶瓷弧度）
@@ -244,16 +237,15 @@ fun Modifier.engPanelSurface(
     isHero: Boolean = false,
 ): Modifier {
     val light = GlassPalette.themeMode == "light"
-    val bgTop = if (light) Color.White else Color(0xFF161A24)
-    val bgBot = if (light) Color(0xFFFAFBFD) else Color(0xFF12151D)
+    val engColors = GlassPalette.engSurfaceColors()
     val topHighlight = if (light) Color.White else Color.White.copy(alpha = .11f)
     val accent = GlassPalette.Primary
     val elevation = if (isHero) (if (light) 3.dp else 0.dp) else (if (light) 1.dp else 0.dp)
-    val shadowCol = Color(0x18141A29)
+    val shadowCol = GlassPalette.EngLightShadow
     return this
         .then(if (elevation > 0.dp) Modifier.shadow(elevation, shape, ambientColor = shadowCol, spotColor = shadowCol) else Modifier)
         .clip(shape)
-        .background(Brush.verticalGradient(listOf(bgTop, bgBot)))
+        .background(Brush.verticalGradient(engColors))
         .drawBehind {
             val cr = androidx.compose.ui.geometry.CornerRadius(radiusDp.toPx())
             drawLine(

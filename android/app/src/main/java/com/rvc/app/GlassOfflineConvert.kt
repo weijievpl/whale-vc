@@ -190,6 +190,16 @@ fun GlassOfflineConvertDialog(
         runCatching {
             val mp = MediaPlayer().apply {
                 setDataSource(ctx, uri)
+                setOnPreparedListener { readyPlayer ->
+                    if (player === readyPlayer) {
+                        runCatching { readyPlayer.start() }.onFailure {
+                            stopPlayback()
+                            vm.showNotice("试听播放失败：${it.message ?: "无法启动播放"}")
+                        }
+                    } else {
+                        runCatching { readyPlayer.release() }
+                    }
+                }
                 setOnCompletionListener {
                     playingTrack = null
                     runCatching { release() }
@@ -201,8 +211,7 @@ fun GlassOfflineConvertDialog(
                     player = null
                     true
                 }
-                prepare()
-                start()
+                prepareAsync()
             }
             player = mp
             playingTrack = kind
@@ -233,11 +242,7 @@ fun GlassOfflineConvertDialog(
 
     val light = GlassPalette.themeMode == "light"
     val dialogShape = RoundedCornerShape(24.dp)
-    val dialogBg = when (GlassPalette.skin) {
-        "frost" -> if (light) Color(0xF6F7FAFF) else Color(0xF5151B28)
-        "clay" -> GlassPalette.Surface
-        else -> if (light) Color(0xFAF8FAFD) else Color(0xFA131720)
-    }
+    val dialogBg = GlassPalette.modalDialogSurface()
     val dialogRim = when (GlassPalette.skin) {
         "frost" -> if (light) Color.White.copy(alpha = .92f) else Color.White.copy(alpha = .16f)
         else -> GlassPalette.LineStrong

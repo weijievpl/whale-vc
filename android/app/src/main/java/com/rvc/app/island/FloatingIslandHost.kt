@@ -177,7 +177,13 @@ internal class FloatingIslandHost(private val context: Context) {
         lp.flags = IslandWindowPolicy.islandFlags(expanded, mode)
         lp.x = placement.x
         lp.y = placement.y
-        return runCatching { wm.updateViewLayout(v, lp); true }.getOrElse { false }
+        return runCatching {
+            wm.updateViewLayout(v, lp)
+            true
+        }.getOrElse {
+            hide()
+            false
+        }
     }
 
     fun updatePosition(x: Int, y: Int) = updateCollapsedPosition(x, y, persist = true)

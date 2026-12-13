@@ -102,9 +102,8 @@ import top.yukonga.miuix.kmp.icon.extended.VolumeUp
  */
 private enum class GlassTab(val label: String, val icon: ImageVector) {
     BUS("总线", MiuixIcons.Home),
-    MODEL("模型", MiuixIcons.Mic),
+    MODEL("音色", MiuixIcons.Mic),
     RACK("机架", MiuixIcons.Tune),
-    VMIC("声卡", MiuixIcons.VolumeUp),
     SETTINGS("设置", MiuixIcons.Settings),
 }
 
@@ -173,12 +172,13 @@ fun GlassAppShell(
     }
 
     var current by remember { mutableIntStateOf(0) }
+    var showVmicDrawer by remember { mutableStateOf(false) }
     val tabs = GlassTab.entries
     LaunchedEffect(Unit) {
         UiAuditController.steps.collectLatest { step ->
             vm.setGlassSkin(step.skin)
             vm.setGlassThemeMode(step.theme)
-            current = step.tab
+            current = step.tab.coerceIn(0, tabs.lastIndex)
         }
     }
     // Shell 是唯一消费 edge-to-edge 安全区的地方，子页面不能重复追加状态栏/底栏 inset。
@@ -194,7 +194,27 @@ fun GlassAppShell(
     val themeVersion by com.rvc.app.theme.CustomThemeStore.changes.collectAsState()
     val themeBlur by com.rvc.app.theme.CustomThemeStore.blurDp.collectAsState()
     val themeOverlay by com.rvc.app.theme.CustomThemeStore.overlayAlpha.collectAsState()
-    val themePhoto = remember(themeStore, themeVersion) { themeStore.image()?.let { android.graphics.BitmapFactory.decodeFile(it.absolutePath)?.asImageBitmap() } }
+    var themePhoto by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    LaunchedEffect(themeStore, themeVersion) {
+        val decoded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val file = themeStore.image() ?: return@withContext null
+            runCatching {
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeFile(file.absolutePath, bounds)
+                val maxDim = 1600
+                var sample = 1
+                while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) {
+                    sample *= 2
+                }
+                val opts = android.graphics.BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                }
+                android.graphics.BitmapFactory.decodeFile(file.absolutePath, opts)?.asImageBitmap()
+            }.getOrNull()
+        }
+        themePhoto = decoded
+    }
     val rootBackdrop = rememberLayerBackdrop()
     val skin by vm.glassSkin.collectAsStateWithLifecycle()
     val themeMode by vm.glassThemeMode.collectAsStateWithLifecycle()
@@ -224,8 +244,6 @@ fun GlassAppShell(
     val accentTarget = GlassPalette.accentForRole(roleIndex)
     val animatedAccent by animateColorAsState(
         targetValue = accentTarget,
-        // 网页根变量 `--acc` 在正常状态 700ms 过渡；减弱动效不应仍创建
-        // 1ms animation，直接 snap 才能让整套强调色（底栏/卡片/流程）同时落位。
         animationSpec = if (reduceMotion) {
             androidx.compose.animation.core.snap()
         } else {
@@ -237,9 +255,16 @@ fun GlassAppShell(
     val explicitAccent = themeStore.accentColor()
     val activeThemeColor = com.rvc.app.CustomThemeAccentPolicy.selectedAccent(themeStore.photoColor(), explicitAccent)
         ?: themeStore.photoColor() ?: 0xFFEC6A4A.toInt()
-    GlassPalette.setThemePrimary(androidx.compose.ui.graphics.Color(activeThemeColor))
-    // slideIn/Out 的 offset lambda 单位是像素。直接返回 22 在 xxhdpi 上
-    // 只有约 7dp，远小于网页的 22px 视觉位移。
+    val dynamicPalette = com.rvc.app.ui.design.rememberWhaleDynamicPalette(
+        seedColor = androidx.compose.ui.graphics.Color(activeThemeColor),
+        darkTheme = resolvedThemeMode != "light",
+    )
+    val resolvedPrimary = if (themePhoto != null || explicitAccent != null) {
+        dynamicPalette.primary
+    } else {
+        androidx.compose.ui.graphics.Color(activeThemeColor)
+    }
+    GlassPalette.setThemePrimary(resolvedPrimary)
     val pageSlidePx = with(LocalDensity.current) { 22.dp.roundToPx() }
 
     CompositionLocalProvider(LocalGlassReduceMotion provides reduceMotion) {
@@ -249,36 +274,29 @@ fun GlassAppShell(
             .background(GlassPalette.Bg),
         contentAlignment = Alignment.Center,
     ) {
-        // 网页原型的 `.app` 有无条件 max-width:440px；桌面外壳略窄时才添加环境光。
-        // 使 441~520dp 的手机/分屏里所有元素被整体放大，是“布局太大”的主因。
-        val wide = maxWidth > 440.dp
-        // 网页只在 >=520px 时把 app 变成带圆角与外投影的桌面画布；
-        // 441–519dp 仍只是 440dp 宽的全高窗口，不能提前套桌面卡片样式。
-        val desktop = maxWidth >= 520.dp
+        // 响应宽度策略：手机满宽，横屏与平板优雅扩展到 840–1120dp，不再强压进 440dp 窄条。
+        val widthDp = maxWidth.value.toInt()
+        val wide = com.rvc.app.ui.design.WhaleAdaptiveLayoutPolicy.isTwoPane(widthDp)
+        val containerWidthDp = com.rvc.app.ui.design.WhaleAdaptiveLayoutPolicy.maxContainerWidthDp(widthDp).dp
         Box(
             modifier = Modifier
-                .then(if (wide) Modifier.width(440.dp) else Modifier.fillMaxWidth())
-                .then(if (desktop) Modifier.height(minOf(maxHeight, 860.dp)) else Modifier.fillMaxHeight())
-                .then(
-                    if (desktop) Modifier
-                        .shadow(40.dp, RoundedCornerShape(32.dp), ambientColor = GlassPalette.OverlayBlack80, spotColor = GlassPalette.OverlayBlack80)
-                        .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(32.dp))
-                    else Modifier,
-                )
-                .clip(if (desktop) RoundedCornerShape(32.dp) else RoundedCornerShape(0.dp))
+                .then(if (wide) Modifier.width(containerWidthDp) else Modifier.fillMaxWidth())
+                .fillMaxHeight()
                 .background(GlassPalette.Bg),
         ) {
-        if (themePhoto != null) {
-            Image(bitmap=themePhoto, contentDescription="自定义背景照片", contentScale=ContentScale.Crop,
-                modifier=Modifier.fillMaxSize().blur(themeBlur.dp))
-            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha=themeOverlay)))
+        val photo = themePhoto
+        if (photo != null) {
+            Image(
+                bitmap = photo,
+                contentDescription = "自定义背景照片",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().blur(themeBlur.dp),
+            )
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = themeOverlay)))
         }
-        // 网页有两层背景语言：工程皮肤只保留 app::before 的单束环境光；
-        // frost 才叠三色极光和细颗粒。哑光保持纯底，不能让光穿过软质表面。
         val engineRunning by vm.halActive.collectAsStateWithLifecycle()
         val injectRunning by vm.injectRunning.collectAsStateWithLifecycle()
         val earbackEnabled by vm.earbackEnabled.collectAsStateWithLifecycle()
-        val engineFault = engineRunning && !injectRunning
         LaunchedEffect(engineRunning, currentRoleId, roles, earbackEnabled) {
             val role = roles.firstOrNull { it.modelId == currentRoleId }
             IslandStateBus.update {
@@ -290,24 +308,24 @@ fun GlassAppShell(
                 )
             }
         }
-        if (themePhoto == null) {
-        when (skin) {
-            "eng" -> Box(Modifier.fillMaxSize()) {
-                EngGridBackdrop(modifier = Modifier.fillMaxSize())
-                AppAmbientGlow(
-                    running = engineRunning,
-                    modifier = Modifier.fillMaxSize(),
-                )
+        if (photo == null) {
+            when (skin) {
+                "eng" -> Box(Modifier.fillMaxSize()) {
+                    EngGridBackdrop(modifier = Modifier.fillMaxSize())
+                    AppAmbientGlow(
+                        running = engineRunning,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                "frost" -> Box(Modifier.fillMaxSize()) {
+                    AuroraBackground(running = engineRunning, modifier = Modifier.fillMaxSize())
+                    FrostGrain(modifier = Modifier.fillMaxSize())
+                }
             }
-            "frost" -> Box(Modifier.fillMaxSize()) {
-                AuroraBackground(running = engineRunning, modifier = Modifier.fillMaxSize())
-                FrostGrain(modifier = Modifier.fillMaxSize())
-            }
-        }
         }
 
         AnimatedContent(
-            targetState = current,
+            targetState = current.coerceIn(0, tabs.lastIndex),
             transitionSpec = {
                 val forward = targetState > initialState
                 val shiftPx = (pageSlidePx * 0.72f).toInt()
@@ -336,15 +354,12 @@ fun GlassAppShell(
                 .padding(bottom = GlassBottomNavGeometry.BarHeight + safeBottom + 8.dp)
                 .fadeVerticalEdges(topHeight = safeTop + 24.dp, bottomHeight = 40.dp),
         ) { index ->
-            // AnimatedContent 已经完整复刻网页 .page 的 250ms fade + 500ms 位移。
-            // 各 screen 内的 GlassEntrance 才负责 `.page.on > *` 的 45ms 错峰；
-            // 再叠一层整页 rise 会让两套淡入同时跑，真机上看成主题/叙述特效重合。
             when (tabs[index]) {
                 GlassTab.BUS -> GlassBusScreen(
                     contentPadding = pagePadding,
                     onGoModel = { current = GlassTab.MODEL.ordinal },
                     onGoRack = { current = GlassTab.RACK.ordinal },
-                    onGoVmic = { current = GlassTab.VMIC.ordinal },
+                    onGoVmic = { showVmicDrawer = true },
                     vm = vm,
                 )
                 GlassTab.MODEL -> GlassModelScreen(
@@ -353,11 +368,6 @@ fun GlassAppShell(
                     vm = vm,
                 )
                 GlassTab.RACK -> GlassRackScreen(
-                    contentPadding = pagePadding,
-                    onGoBus = { current = GlassTab.BUS.ordinal },
-                    vm = vm,
-                )
-                GlassTab.VMIC -> GlassVmicScreen(
                     contentPadding = pagePadding,
                     onGoBus = { current = GlassTab.BUS.ordinal },
                     vm = vm,
@@ -460,6 +470,31 @@ fun GlassAppShell(
                     maxLines = 3,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
+            }
+        }
+        if (showVmicDrawer) {
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = { showVmicDrawer = false },
+                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+            ) {
+                val sheetShape = com.kyant.capsule.ContinuousRoundedRectangle(
+                    com.rvc.app.ui.design.WhaleTokens.CornerRadius.lg.dp,
+                    continuity = com.kyant.capsule.continuities.G2Continuity(),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 24.dp)
+                        .clip(sheetShape)
+                        .background(GlassPalette.Bg)
+                        .border(1.dp, GlassPalette.LineStrong, sheetShape),
+                ) {
+                    GlassVmicScreen(
+                        contentPadding = PaddingValues(top = 12.dp, bottom = 20.dp),
+                        onGoBus = { showVmicDrawer = false },
+                        vm = vm,
+                    )
+                }
             }
         }
     }
