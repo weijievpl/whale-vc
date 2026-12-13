@@ -114,6 +114,14 @@ jobs:
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
 
+      # 缓存固定 CI 调试签名密钥：避免每次 ephemeral runner 随机生成新 debug.keystore
+      # 导致预览包（com.whalevc.design）签名变化、用户每次被迫卸载重装。零私钥入库。
+      - name: 缓存固定 CI 调试签名密钥（支持预览包直接覆盖安装）
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: whalevc-ci-debug-keystore-v1
+
       # 仓库跟踪的构建配置已彻底净化（gradle-wrapper.properties 用官方 https +
       # distributionSha256Sum，gradle.properties 不再含本机路径），这里**不需要任何
       # sed 补丁**——官方 runner 原样 clone 就能跑，这本身就是「任何人 clone 都能编」的证据。

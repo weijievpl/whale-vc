@@ -343,6 +343,41 @@ class PrBAudioStabilityPolicyTest {
     }
 
     @Test
+    fun shellConcurrentCapturePolicyEnablesA11yVoiceRecognitionOnNonVivoAndRestoresCleanly() {
+        assertTrue(
+            com.rvc.app.inject.ShellConcurrentCapturePolicy.shouldPreEnableA11y(
+                sdkInt = 37,
+                manufacturer = "Xiaomi",
+                brand = "Xiaomi",
+                autoNoExclude = false,
+            ),
+        )
+        assertFalse(
+            com.rvc.app.inject.ShellConcurrentCapturePolicy.shouldPreEnableA11y(
+                sdkInt = 35,
+                manufacturer = "vivo",
+                brand = "iQOO",
+                autoNoExclude = false,
+            ),
+        )
+        assertFalse(
+            com.rvc.app.inject.ShellConcurrentCapturePolicy.shouldPreEnableA11y(
+                sdkInt = 37,
+                manufacturer = "Xiaomi",
+                brand = "Xiaomi",
+                autoNoExclude = true,
+            ),
+        )
+        assertEquals(6, com.rvc.app.inject.ShellConcurrentCapturePolicy.effectiveCaptureSource(1, a11yBoostActive = true))
+        assertEquals(1, com.rvc.app.inject.ShellConcurrentCapturePolicy.effectiveCaptureSource(1, a11yBoostActive = false))
+
+        val enabled = com.rvc.app.inject.ShellConcurrentCapturePolicy.buildA11yUidList(listOf(10100, 10200), true)
+        assertEquals(listOf(10100, 10200, 2000), enabled.toList())
+        val restored = com.rvc.app.inject.ShellConcurrentCapturePolicy.buildA11yUidList(listOf(10100, 2000, 10200), false)
+        assertEquals(listOf(10100, 10200), restored.toList())
+    }
+
+    @Test
     fun shellCaptureExclusionPolicyAndServiceSourceGuardsKeepMicConcurrentAndAuthorized() {
         assertEquals(listOf(2000), com.rvc.app.inject.WhaleInjectorExclusionPolicy.shellCaptureUids(2000, 10234))
         assertEquals(emptyList<Int>(), com.rvc.app.inject.WhaleInjectorExclusionPolicy.shellCaptureUids(2000, 2000))
@@ -360,6 +395,8 @@ class PrBAudioStabilityPolicyTest {
         assertTrue(service.contains("WhaleInjectorExclusionPolicy.shellCaptureUids(ShellAudioRecord.REC_UID, callerUid)"))
         assertTrue(service.contains("if (autoNoExclude)"))
         assertTrue(service.contains("ShellMicLifecycleGate.isAllowedShellCaptureUid(uidNow, ShellAudioRecord.REC_UID)"))
+        assertTrue(service.contains("setA11yServicesUids"))
+        assertTrue(service.contains("synchronized(micRingLock)"))
         assertTrue(service.contains("micGate.publishIfCurrent(myToken"))
         assertTrue(service.contains("stopShellMic(0L, \"disarm: \$why\")"))
         assertTrue(service.contains("private val micPullBytes = ByteArray(MIC_CHUNK_SAMPLES * 2)"))
@@ -367,6 +404,7 @@ class PrBAudioStabilityPolicyTest {
 
         val launcher = source("inject/WhaleShizukuLauncher.kt")
         val pullSection = launcher.substringAfter("fun pullShellMic(").substringBefore("fun stopShellMic(")
+        assertTrue(pullSection.contains("if (!active)"))
         assertTrue(pullSection.contains("r.readByteArray(scratchBytes)"))
         assertFalse("pullShellMic must not allocate via createByteArray()", pullSection.contains("createByteArray"))
         assertTrue(launcher.contains("fun stopShellMic(sessionToken: Long)"))

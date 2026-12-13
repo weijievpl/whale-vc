@@ -1099,12 +1099,17 @@ object AppAudioPreview {
                             }
                             runCatching { oldLocal?.stop() }
                             runCatching { oldLocal?.release() }
+                            val shellTag = if (started.a11yActive) {
+                                "SHELL_A11Y_${sourceName(started.effectiveSource)}(${started.effectiveSource})"
+                            } else {
+                                "SHELL_${sourceName(started.effectiveSource)}(${started.effectiveSource})"
+                            }
                             AudioTimelineTelemetry.shared.updateSessionRuntimeFlags(
-                                captureSource = "SHELL_${sourceName(capSrc)}($capSrc)",
+                                captureSource = shellTag,
                                 injectMode = VirtualMicEngine.currentMode.name,
                                 injectRunning = true,
                             )
-                            core.logNative("[shell-mic] 已切换至 Shizuku Shell 并发物理麦 token=${started.sessionToken} 并释放本地 AudioRecord")
+                            core.logNative("[shell-mic] 已切换至 $shellTag token=${started.sessionToken} 并释放本地 AudioRecord")
                         } else {
                             lastShellMicFailMs = nowMs
                             core.logNative("[shell-mic] 启动失败，维持本地 AudioRecord：${started.error}")

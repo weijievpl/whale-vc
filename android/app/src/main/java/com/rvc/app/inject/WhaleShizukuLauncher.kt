@@ -426,27 +426,34 @@ object WhaleShizukuLauncher : BinderPushPort {
     /** 当前 binder 是否存活（BinderInjectSink.isRunning 用）。 */
     override fun isBound(): Boolean = binder?.pingBinder() == true
 
-    data class ShellMicStartResult(val sessionToken: Long, val error: String?)
+    data class ShellMicStartResult(
+        val sessionToken: Long,
+        val effectiveSource: Int,
+        val a11yActive: Boolean,
+        val error: String?,
+    )
 
-    /** 启动 shell(uid 2000) 侧非隐私敏感物理麦并发采集，返回代际令牌（sessionToken > 0 表示成功）。 */
+    /** 启动 shell(uid 2000) 侧非隐私敏感物理麦并发采集，返回代际令牌与实际录音源/无障碍并发状态。 */
     fun startShellMic(source: Int, sampleRate: Int = WhaleInjectorService.SR): ShellMicStartResult {
         val res = call(WhaleInjectorService.TX_MIC_START, {
             it.writeInt(source)
             it.writeInt(sampleRate)
         }) { r ->
             val token = r.readLong()
+            val effSrc = r.readInt()
+            val a11y = r.readInt() != 0
             val err = r.readString() ?: ""
-            ShellMicStartResult(token, err.takeIf { it.isNotEmpty() })
-        } ?: return ShellMicStartResult(0L, "注入服务无应答（可能已断开）")
+            ShellMicStartResult(token, effSrc, a11y, err.takeIf { it.isNotEmpty() })
+        } ?: return ShellMicStartResult(0L, -1, false, "注入服务无应答（可能已断开）")
         return if (res.sessionToken > 0L && res.error == null) res
-        else ShellMicStartResult(0L, res.error ?: "shell-mic 未返回有效代际令牌")
+        else ShellMicStartResult(0L, res.effectiveSource, false, res.error ?: "shell-mic 未返回有效代际令牌")
     }
 
     /**
      * 拉取 shell 侧并发真麦 PCM（48 kHz mono s16le）到 [dst]，复用调用方预分配的 [scratchBytes]：
      * - 满块与部分块统一按固定帧长（MIC_CHUNK_SAMPLES * 2）走 Parcel.readByteArray(scratchBytes)，
      *   仅解包前 count 个有效样本，消除 partial-read 路径的 ByteArray 分配；
-     * - 返回 >0 = 实际样本数；0 = 运行中但本轮暂无新样本；-1 = 会话失效/已停止/Binder 断开。
+     * - 若服务端回报 active=false，无条件丢弃本次帧并返回 -1（防止边界陈旧帧透出）。
      */
     fun pullShellMic(
         sessionToken: Long,
@@ -465,14 +472,16 @@ object WhaleShizukuLauncher : BinderPushPort {
         }) { r ->
             val active = r.readInt() != 0
             val count = r.readInt().coerceIn(0, want)
-            if (count > 0) {
+            if (!active) {
+                -1
+            } else if (count > 0) {
                 r.readByteArray(scratchBytes)
                 for (i in 0 until count) {
                     dst[i] = ((scratchBytes[2 * i].toInt() and 0xff) or (scratchBytes[2 * i + 1].toInt() shl 8)).toShort()
                 }
                 count
             } else {
-                if (active) 0 else -1
+                0
             }
         } ?: return -1
         return res
