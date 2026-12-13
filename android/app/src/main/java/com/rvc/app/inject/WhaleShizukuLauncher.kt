@@ -495,6 +495,33 @@ object WhaleShizukuLauncher : BinderPushPort {
         }
     }
 
+    /** 查询 shell 注入服务实时状态（仅用于设置页遥测导出，不抛异常）。 */
+    fun queryInjectorStatus(): String {
+        if (!isBound()) return "unbound"
+        return runCatching {
+            call(WhaleInjectorService.TX_STATUS, {}) { r ->
+                val run = r.readInt() != 0
+                val phase = r.readString().orEmpty()
+                val err = r.readString().orEmpty()
+                val ringMs = r.readInt()
+                val way = r.readString().orEmpty()
+                "running=$run phase=$phase trackWay=$way outRingMs=$ringMs err=${err.ifEmpty { "none" }}"
+            } ?: "no-reply"
+        }.getOrElse { "err:${it.javaClass.simpleName}" }
+    }
+
+    /** 拉取 shell 注入服务最近 [maxLines] 行内存日志（TX_LOG_DUMP），用于诊断微信/Android 17 路由。 */
+    fun dumpShellLogs(maxLines: Int = 80): List<String> {
+        if (!isBound()) return emptyList()
+        return runCatching {
+            call(WhaleInjectorService.TX_LOG_DUMP, { it.writeLong(0L) }) { r ->
+                r.readLong() // nextSeq
+                val lines = r.createStringArray()?.toList().orEmpty()
+                if (lines.size > maxLines) lines.takeLast(maxLines) else lines
+            }.orEmpty()
+        }.getOrDefault(emptyList())
+    }
+
     // ------------------------------------------------------------ 清理与死亡诊断
 
     /** 当前注入进程的 pid（TX_GUARD 登记时由注入进程回报；-1 = 未知）。 */

@@ -402,7 +402,7 @@ class WhaleInjectorService : Binder {
         running = true
         resetStallState()
         worker = Thread({ liveLoop() }, "whale-inject-pcm").apply { isDaemon = true; start() }
-        slog('I', "ARMED uids=${uids.joinToString()} baseRec=$baseRecCount auto=$auto outRing=${outRing.size()}")
+        slog('I', "ARMED uids=${uids.joinToString()} presets=[${presets.joinToString()}] baseRec=$baseRecCount auto=$auto outRing=${outRing.size()}")
         return null
     }
 
@@ -794,12 +794,18 @@ class WhaleInjectorService : Binder {
         var noisePos = 0
         val mono = ShortArray(SR / 100)
         var lastPollNs = 0L
+        var prevTgtRec = -1
         try {
             while (running) {
                 val loopT0 = System.nanoTime()
                 if (loopT0 - lastPollNs >= 100_000_000L) {
                     lastPollNs = loopT0
-                    tgtRecNow = recCount()
+                    val nowRec = recCount()
+                    tgtRecNow = nowRec
+                    if (nowRec != prevTgtRec) {
+                        slog('I', "目标录音变化：$prevTgtRec → $nowRec outRing=${outRing.size() * 1000 / SR}ms ${recDetail()}")
+                        prevTgtRec = nowRec
+                    }
                 }
                 val k = outRing.read(mono, 0, mono.size)
                 val bytes: ByteArray

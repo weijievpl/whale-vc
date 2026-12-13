@@ -89,6 +89,20 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             .append(" injectMode=").append(_injectMode.value.name)
             .append(" injectRunning=").append(_injectRunning.value)
             .append(" earback=").append(_earbackEnabled.value).append('\n')
+        append("- 当前音色与注入目标: role=").append(_currentRoleId.value ?: "none")
+            .append(" injectGain=").append(AppAudioPreview.injectGain)
+            .append(" targets=").append(core.prefs.getStringSet("vm_inject_targets", null)?.sorted()?.joinToString(",") ?: "DEFAULT_ALL")
+            .append('\n')
+        append("\n## 6. Shizuku 注入服务实况与日志 (WhaleInjectorService)\n")
+        append("- shell 状态: ").append(com.rvc.app.inject.WhaleShizukuLauncher.queryInjectorStatus()).append('\n')
+        val shellLogs = com.rvc.app.inject.WhaleShizukuLauncher.dumpShellLogs(maxLines = 80)
+        if (shellLogs.isEmpty()) {
+            append("- shell 日志: （未连接或暂无记录）\n")
+        } else {
+            append("```text\n")
+            shellLogs.forEach { append(it).append('\n') }
+            append("```\n")
+        }
     }
 
     private val _glassSkin = MutableStateFlow(
