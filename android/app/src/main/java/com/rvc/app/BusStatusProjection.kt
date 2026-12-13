@@ -47,7 +47,7 @@ object BusStatusProjection {
     fun modeTitle(mode: InjectMode): String = when (mode) {
         InjectMode.SHIZUKU -> "Shizuku"
         InjectMode.ROOT -> "Root"
-        InjectMode.NORMAL -> "仅试听"
+        else -> "仅试听"
     }
 
     fun isInjectionFault(
