@@ -96,6 +96,33 @@ object RvcDiagnostics {
         true
     }.getOrDefault(false)
 
+    /** Copy PR-A Markdown telemetry report to clipboard, save under cache/external files, and share. */
+    fun exportTelemetryMarkdown(context: Context, markdown: String): Boolean = runCatching {
+        val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+        clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("WhaleVC PR-A Telemetry", markdown))
+        val outDir = File(context.cacheDir, "diagnostics").apply { mkdirs() }
+        val reportFile = File(outDir, "whalevc_telemetry_pr_a.md")
+        reportFile.writeText(markdown, Charsets.UTF_8)
+        runCatching {
+            context.getExternalFilesDir(null)?.let { extDir ->
+                File(extDir, "whalevc_telemetry_pr_a.md").writeText(markdown, Charsets.UTF_8)
+            }
+        }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", reportFile)
+        val share = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "WhaleVC PR-A 性能遥测报告")
+            putExtra(Intent.EXTRA_TEXT, markdown)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(
+            Intent.createChooser(share, "分享 WhaleVC PR-A 性能遥测报告")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        true
+    }.getOrDefault(false)
+
     fun recordAudioEnvironment(context: Context) {
         val am = context.getSystemService(AudioManager::class.java)
         record("audio micMute=${am.isMicrophoneMute} mode=${am.mode}")

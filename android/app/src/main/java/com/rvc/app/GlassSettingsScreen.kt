@@ -756,6 +756,69 @@ fun GlassSettingsScreen(
                 }
             }
 
+            // ===== 5.5 PR-A 音频与界面帧遥测诊断（有界、可关闭、无网络上传） =====
+            SectionLabel2("性能遥测诊断（PR-A）")
+            val telemetryEnabled by vm.telemetryEnabled.collectAsStateWithLifecycle()
+            var audioTelemetryLine by remember { mutableStateOf(com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.compactStatusLine()) }
+            var uiTelemetryLine by remember { mutableStateOf(UiFrameTracker.shared.compactStatusLine()) }
+            LaunchedEffect(telemetryEnabled) {
+                while (true) {
+                    audioTelemetryLine = com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.compactStatusLine()
+                    uiTelemetryLine = UiFrameTracker.shared.compactStatusLine()
+                    kotlinx.coroutines.delay(1000)
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .glassMaterialCard()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SettingsSwitchRow(
+                    title = "采集音频与界面帧遥测",
+                    subtitle = "本地有界环形缓存 · 关闭即零写入 · 绝不自动上传",
+                    checked = telemetryEnabled,
+                    onCheckedChange = vm::setTelemetryEnabled,
+                    last = true,
+                )
+                Text(
+                    text = audioTelemetryLine,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = GlassPalette.Ink2,
+                )
+                Text(
+                    text = uiTelemetryLine,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = GlassPalette.Ink3,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassSmallActionButton(
+                        text = "复制并分享报告",
+                        onClick = {
+                            val report = vm.buildTelemetryReportMarkdown()
+                            val ok = RvcDiagnostics.exportTelemetryMarkdown(settingsContext, report)
+                            vm.postNotice(
+                                if (ok) "遥测报告已复制到剪贴板并生成 Markdown 分享文件"
+                                else "遥测报告导出失败，请重试",
+                            )
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    GlassSmallActionButton(
+                        text = "清空采样",
+                        onClick = {
+                            vm.resetTelemetrySamples()
+                            audioTelemetryLine = com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.compactStatusLine()
+                            uiTelemetryLine = UiFrameTracker.shared.compactStatusLine()
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
             // ===== 6. 关于与更新（独立归类，节奏舒展） =====
             SectionLabel2("关于")
             Column(

@@ -18,6 +18,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.rvc.app.nativeengine.AdpfHint
 import com.rvc.app.nativeengine.AndroidCpuPin
+import com.rvc.app.nativeengine.AudioTimelineTelemetry
 import com.rvc.app.nativeengine.CpuTopology
 import com.rvc.app.nativeengine.NativeEngineConfig
 import com.rvc.app.nativeengine.NativeModelStore
@@ -297,7 +298,13 @@ object AppAudioPreview {
     fun nativeHotSwapState(): StateFlow<NativeHotSwapState>? =
         activeNativeEngine?.takeIf { it.running }?.hotSwapState
     fun nativeLatencyValues(): Pair<Long, Long> = activeNativeEngine?.takeIf { it.running }
-        ?.let { it.inferenceBlockMs to it.lagP50Ms } ?: (0L to 0L)
+        ?.let { engine ->
+            val lag = engine.monotonicLagP50Ms.takeIf { it > 0L } ?: engine.lagP50Ms.takeIf { it > 0L } ?: 0L
+            engine.inferenceBlockMs to lag
+        } ?: (0L to 0L)
+
+    fun activeTierBlockMs(): Int = activeNativeEngine?.takeIf { it.running }?.tierBlockMsSnapshot() ?: 300
+    fun activeOutRingMs(): Int = activeThreading?.output?.bufferedMs(OUTPUT_RATE) ?: 0
 
     /**
      * Forward a compatible-role request without rebuilding AudioRecord/AudioTrack or the
@@ -493,6 +500,13 @@ object AppAudioPreview {
                     splice = splice,
                     qnnContext = if (backend == NativeEngineConfig.BackendPreference.QNN) context.applicationContext else null,
                 )
+                val ringProbe = object : AudioTimelineTelemetry.RingProbe {
+                    override fun inRingMs(): Int = tripleSession.input.bufferedMs(INPUT_RATE)
+                    override fun outRingMs(): Int = tripleSession.output.bufferedMs(OUTPUT_RATE)
+                    override fun outUnderruns(): Long = tripleSession.output.underrunCount()
+                    override fun inOverruns(): Long = tripleSession.input.overrunCount()
+                    override fun inDrops(): Long = tripleSession.input.droppedSlots()
+                }
                 nativeEngine = NativeRvcEngine(
                     config = config,
                     filesDir = context.filesDir,
@@ -507,6 +521,8 @@ object AppAudioPreview {
                         }
                     },
                     onStatus = onStatus,
+                    telemetry = AudioTimelineTelemetry.shared,
+                    ringProbe = ringProbe,
                 )
                 nativeEngine!!.start()
                 activeNativeEngine = nativeEngine
@@ -774,13 +790,60 @@ object AppAudioPreview {
                 // 【v232 / E4-1】记录采集与播放实际路由到的设备。
                 // 必须在 rec.startRecording() **之后**读 —— 启动前 routedDevice 为 null。
                 // 这是判断"到底用了哪个麦克风 / 是否回灌"的唯一可信证据。
+                var recRouteDesc = "unknown"
+                var playRouteDesc = "unknown"
                 runCatching {
                     val rd = rec.routedDevice
                     val td = track.routedDevice
+                    recRouteDesc = "${rd?.type}/${rd?.productName}/${rd?.address}"
+                    playRouteDesc = "${td?.type}/${td?.productName}/${td?.address}"
                     core.logNative(
-                        "[e4-route] rec_dev=${rd?.type}/${rd?.productName}/${rd?.address} " +
-                            "track_dev=${td?.type}/${td?.productName}/${td?.address} " +
+                        "[e4-route] rec_dev=$recRouteDesc " +
+                            "track_dev=$playRouteDesc " +
                             "src=$capSrc name=${sourceName(capSrc)}"
+                    )
+                }
+                val engine = nativeEngine!!
+                runCatching {
+                    val onlineCoresDesc = CpuTopology.readOnlineCores().joinToString(",") { c ->
+                        "cpu${c.id}:${c.maxFrequencyKHz?.div(1000L)?.toString() ?: "?"}M"
+                    }
+                    AudioTimelineTelemetry.shared.beginSession(
+                        AudioTimelineTelemetry.SessionMeta(
+                            startedAtMs = System.currentTimeMillis(),
+                            deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
+                            soc = runCatching { RoleManager.effectiveSoc() }.getOrDefault(""),
+                            sdkInt = Build.VERSION.SDK_INT,
+                            onlineCoresDesc = onlineCoresDesc,
+                            workerCpuIds = engine.workerCpuIdsSnapshot().toString(),
+                            ortFeatAffinity = engine.ortFeatAffinitySnapshot(),
+                            ortSynAffinity = engine.ortSynAffinitySnapshot(),
+                            tierName = tier.name,
+                            blockMs = tier.blockMs,
+                            backend = engine.backendInUse,
+                            f0Backend = engine.f0BackendName(),
+                            effFeatThreads = engine.effFeatThreadsSnapshot(),
+                            effSynThreads = engine.effSynThreadsSnapshot(),
+                            serial = engine.serialModeSnapshot(),
+                            spliceMode = splice.name,
+                            captureSource = "${sourceName(capSrc)}($capSrc)",
+                            captureEncoding = if (capIsFloat) "FLOAT" else "PCM16",
+                            captureDevice = recRouteDesc,
+                            playbackDevice = playRouteDesc,
+                            oboeRequested = oboeRequested,
+                            oboeActive = oboeBridge != null,
+                            adpfActive = adpfActive,
+                            aecEnabled = runCatching { aec?.enabled }.getOrNull(),
+                            nsEnabled = runCatching { ns?.enabled }.getOrNull(),
+                            agcEnabled = runCatching { agc?.enabled }.getOrNull(),
+                            rnNoiseEnabled = rnn != null,
+                            rackReady = rack != null,
+                            vadEnabled = AudioMixBus.vad.enabled,
+                            gtcrnOrDpdfEnabled = AudioMixBus.gtcrnEnabled,
+                            earbackEnabled = !muteLocalPlayback,
+                            injectMode = VirtualMicEngine.currentMode.name,
+                            injectRunning = VirtualMicEngine.isRunning(),
+                        ),
                     )
                 }
                 onStatus("原生 48 kHz 角色试听已启动（${tier.blockMs} ms hop）")
@@ -790,7 +853,7 @@ object AppAudioPreview {
                 // M3 production path: native inference on the dedicated SPSC pipeline.
                 runTriplePipeline(
                     tripleSession, sid, rec, track, oboeBridge, capIsFloat, rnn, rack,
-                    core, context, onStatus, nativeEngine!!, tier.blockSamples, failed,
+                    core, context, onStatus, engine, tier.blockSamples, failed,
                 )
             } catch (t: Throwable) {
                 failed.set(true)
@@ -1022,6 +1085,7 @@ object AppAudioPreview {
                         core.logNative("[echo] 三线程模式检测到自激，已把本地播放音量降到 25%")
                         onStatus("检测到外放声音被麦克风录回（自激）。已自动降低播放音量。")
                     }
+                    val dspStartNs = System.nanoTime()
                     var block = captureBuf
                     var nproc = n
                     var gtcrnApplied = false
@@ -1061,6 +1125,14 @@ object AppAudioPreview {
                             } else rackBad = 0
                         }
                     }
+                    val dspEndNs = System.nanoTime()
+                    AudioTimelineTelemetry.shared.recordCaptureBlock(
+                        samplesRead = n,
+                        expectedSamples = INPUT_BLOCK,
+                        silent = pk < 1e-4,
+                        echoTriggered = echoWarned,
+                        dspUs = ((dspEndNs - dspStartNs) / 1_000L).toInt(),
+                    )
                     // RNNoise may return up to INPUT_BLOCK+480 samples. Split into ring-sized
                     // slots; the consumer alone owns readIndex, and a full-ring chunk is dropped.
                     var off = 0
@@ -1108,10 +1180,16 @@ object AppAudioPreview {
             }
             var lastAppliedEffectiveMute = muteLocalPlayback || sess.localOutputMuted
             var nextTick = SystemClock.elapsedRealtimeNanos()
+            var prevWorkStartNs = 0L
+            var pbTickCount = 0L
+            var cachedTrackUnderruns = -1
             try {
                 while (!sess.stopping && PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid)) {
                     val workStartNs = SystemClock.elapsedRealtimeNanos()
-                    sess.output.read(playBuf, 0, playBuf.size)
+                    val gapUs = if (prevWorkStartNs > 0L) ((workStartNs - prevWorkStartNs) / 1_000L).toInt() else 0
+                    prevWorkStartNs = workStartNs
+                    val readSamples = sess.output.read(playBuf, 0, playBuf.size)
+                    val ringUnderran = readSamples < playBuf.size
                     AudioMixBus.mixInPlace(playBuf, playBuf.size, nativeEngine.lagP50Ms)
                     val effectiveMuted = muteLocalPlayback || sess.localOutputMuted
                     if (effectiveMuted != lastAppliedEffectiveMute) {
@@ -1119,10 +1197,13 @@ object AppAudioPreview {
                         runCatching { track.setVolume(if (effectiveMuted) 0f else localPlaybackGain) }
                         if (oboeOutputActive) oboeBridge?.setOutputMuted(effectiveMuted)
                     }
+                    var oboeShortfall = false
+                    var oboeFallback = false
                     if (!effectiveMuted) {
                         if (oboeOutputActive) {
                             OboeOutputPolicy.copyWithLocalGain(playBuf, localPlaybackBuf, localPlaybackGain)
                             val accepted = oboeBridge?.writeOutput(localPlaybackBuf, 0, localPlaybackBuf.size) ?: 0
+                            if (accepted < localPlaybackBuf.size) oboeShortfall = true
                             val stillRunning = oboeBridge?.isRunning() == true
                             if (OboeOutputPolicy.shouldFallbackToAudioTrack(
                                     expectedSamples = playBuf.size,
@@ -1136,6 +1217,7 @@ object AppAudioPreview {
                                 runCatching { oboeBridge?.stop() }
                                 runCatching { oboeBridge?.close() }
                                 oboeOutputActive = false
+                                oboeFallback = true
                                 track.play()
                                 core.logNative("[oboe] runtime write/stream failure; switched to AudioTrack")
                                 onStatus("Oboe 输出异常，已自动回退到 AudioTrack")
@@ -1148,11 +1230,27 @@ object AppAudioPreview {
                         val w = VirtualMicEngine.writeRvcOutput(playBuf, OUTPUT_RATE, injectGain)
                         if (w > 0) injectWritten += w
                     }
+                    val workEndNs = SystemClock.elapsedRealtimeNanos()
                     AdpfHint.reportActualWorkDuration(
                         Build.VERSION.SDK_INT,
                         workStartNs,
-                        SystemClock.elapsedRealtimeNanos(),
+                        workEndNs,
                     ) { duration -> adpfSession?.reportActualWorkDuration(duration) }
+                    pbTickCount++
+                    if (!oboeOutputActive && (pbTickCount == 1L || pbTickCount % 25L == 0L)) {
+                        cachedTrackUnderruns = runCatching { track.underrunCount }.getOrDefault(cachedTrackUnderruns)
+                    }
+                    AudioTimelineTelemetry.shared.recordPlaybackQuantum(
+                        ringUnderran = ringUnderran,
+                        workUs = ((workEndNs - workStartNs) / 1_000L).toInt(),
+                        gapUs = gapUs,
+                        outRingMs = sess.output.bufferedMs(OUTPUT_RATE),
+                        audioTrackUnderruns = cachedTrackUnderruns,
+                        oboeShortfall = oboeShortfall,
+                        oboeFallback = oboeFallback,
+                        oboeActive = oboeOutputActive,
+                        adpfActive = adpfActive,
+                    )
                     // 固定 20ms 一拍；节拍等待不计入实际 work duration。
                     nextTick += PLAY_BLOCK_NANOS
                     val now = SystemClock.elapsedRealtimeNanos()

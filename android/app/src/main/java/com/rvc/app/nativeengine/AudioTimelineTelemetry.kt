@@ -1,0 +1,695 @@
+/*
+ * Copyright (C) 2026 WhaleVC contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+package com.rvc.app.nativeengine
+
+import java.util.Locale
+
+/**
+ * Bounded, toggleable per-block audio timeline and playback/capture telemetry (PR-A).
+ *
+ * Design invariants:
+ * - Zero heap allocations on audio threads: fixed-capacity pre-allocated slots, primitive writes only.
+ * - Zero file I/O or logcat writes on audio threads; reports are formatted only on explicit export.
+ * - Independent lightweight locks for inference blocks, playback quanta, and capture reads so
+ *   the three realtime threads never contend with one another.
+ * - When [enabled] is false, every record call exits immediately after a single volatile read.
+ */
+class AudioTimelineTelemetry(
+    val capacity: Int = DEFAULT_CAPACITY,
+) {
+    init {
+        require(capacity in 1..MAX_CAPACITY) { "capacity must be in 1..$MAX_CAPACITY, got $capacity" }
+    }
+
+    /** Zero-allocation read-only probe for SPSC ring state queried on block completion. */
+    interface RingProbe {
+        fun inRingMs(): Int
+        fun outRingMs(): Int
+        fun outUnderruns(): Long
+        fun inOverruns(): Long
+        fun inDrops(): Long
+    }
+
+    data class SessionMeta(
+        val startedAtMs: Long = 0L,
+        val deviceModel: String = "",
+        val soc: String = "",
+        val sdkInt: Int = 0,
+        val onlineCoresDesc: String = "",
+        val workerCpuIds: String = "",
+        val ortFeatAffinity: String = "",
+        val ortSynAffinity: String = "",
+        val tierName: String = "",
+        val blockMs: Int = 0,
+        val backend: String = "",
+        val f0Backend: String = "",
+        val effFeatThreads: Int = 0,
+        val effSynThreads: Int = 0,
+        val serial: Boolean = false,
+        val spliceMode: String = "",
+        val captureSource: String = "",
+        val captureEncoding: String = "",
+        val captureDevice: String = "",
+        val playbackDevice: String = "",
+        val oboeRequested: Boolean = false,
+        val oboeActive: Boolean = false,
+        val adpfActive: Boolean = false,
+        val aecEnabled: Boolean? = null,
+        val nsEnabled: Boolean? = null,
+        val agcEnabled: Boolean? = null,
+        val rnNoiseEnabled: Boolean = false,
+        val rackReady: Boolean = false,
+        val vadEnabled: Boolean = false,
+        val gtcrnOrDpdfEnabled: Boolean = false,
+        val earbackEnabled: Boolean = true,
+        val injectMode: String = "",
+        val injectRunning: Boolean = false,
+    )
+
+    data class BlockSample(
+        val seq: Long,
+        val wallOffsetMs: Long,
+        val gateCode: Int,
+        val decimUs: Int,
+        val hubertUs: Int,
+        val indexUs: Int,
+        val f0Us: Int,
+        val featUs: Int,
+        val queueWaitUs: Int,
+        val synUs: Int,
+        val emitUs: Int,
+        val workMs: Int,
+        val blockBudgetMs: Int,
+        val monotonicLagMs: Int,
+        val legacyLagMs: Int,
+        val clockSkewMs: Int,
+        val inFlight: Int,
+        val inRingMs: Int,
+        val outRingMs: Int,
+        val outUnderrunsCum: Long,
+        val inOverrunsCum: Long,
+        val inDropsCum: Long,
+        val engineDropsCum: Long,
+        val overBudget: Boolean,
+    )
+
+    private class BlockSlot {
+        var seq: Long = 0L
+        var wallOffsetMs: Long = 0L
+        var gateCode: Int = GATE_ACTIVE
+        var decimUs: Int = 0
+        var hubertUs: Int = 0
+        var indexUs: Int = 0
+        var f0Us: Int = 0
+        var featUs: Int = 0
+        var queueWaitUs: Int = 0
+        var synUs: Int = 0
+        var emitUs: Int = 0
+        var workMs: Int = 0
+        var blockBudgetMs: Int = 0
+        var monotonicLagMs: Int = 0
+        var legacyLagMs: Int = 0
+        var clockSkewMs: Int = 0
+        var inFlight: Int = 0
+        var inRingMs: Int = 0
+        var outRingMs: Int = 0
+        var outUnderrunsCum: Long = 0L
+        var inOverrunsCum: Long = 0L
+        var inDropsCum: Long = 0L
+        var engineDropsCum: Long = 0L
+        var overBudget: Boolean = false
+
+        fun snapshot(): BlockSample = BlockSample(
+            seq = seq,
+            wallOffsetMs = wallOffsetMs,
+            gateCode = gateCode,
+            decimUs = decimUs,
+            hubertUs = hubertUs,
+            indexUs = indexUs,
+            f0Us = f0Us,
+            featUs = featUs,
+            queueWaitUs = queueWaitUs,
+            synUs = synUs,
+            emitUs = emitUs,
+            workMs = workMs,
+            blockBudgetMs = blockBudgetMs,
+            monotonicLagMs = monotonicLagMs,
+            legacyLagMs = legacyLagMs,
+            clockSkewMs = clockSkewMs,
+            inFlight = inFlight,
+            inRingMs = inRingMs,
+            outRingMs = outRingMs,
+            outUnderrunsCum = outUnderrunsCum,
+            inOverrunsCum = inOverrunsCum,
+            inDropsCum = inDropsCum,
+            engineDropsCum = engineDropsCum,
+            overBudget = overBudget,
+        )
+    }
+
+    data class PlaybackStats(
+        val quanta: Long,
+        val ringUnderruns: Long,
+        val workOver20ms: Long,
+        val gapOver35ms: Long,
+        val maxWorkUs: Int,
+        val maxGapUs: Int,
+        val minOutRingMs: Int,
+        val maxOutRingMs: Int,
+        val audioTrackUnderruns: Int,
+        val oboeShortfalls: Long,
+        val oboeFallbacks: Long,
+        val oboeActiveNow: Boolean,
+        val adpfActiveNow: Boolean,
+    )
+
+    data class CaptureStats(
+        val reads: Long,
+        val shortOrZeroReads: Long,
+        val silentBlocks: Long,
+        val echoTriggered: Boolean,
+        val maxDspUs: Int,
+    )
+
+    data class Percentiles(
+        val p50: Double,
+        val p95: Double,
+        val p99: Double,
+        val max: Double,
+    )
+
+    data class Summary(
+        val enabled: Boolean,
+        val meta: SessionMeta?,
+        val totalBlocksRecorded: Long,
+        val speechBlocksRecorded: Long,
+        val quietBlocksRecorded: Long,
+        val errorBlocksRecorded: Long,
+        val overBudgetBlocksRecorded: Long,
+        val retainedBlocks: Int,
+        val retainedSpeechBlocks: Int,
+        val workMs: Percentiles?,
+        val featMs: Percentiles?,
+        val hubertMs: Percentiles?,
+        val indexMs: Percentiles?,
+        val f0Ms: Percentiles?,
+        val synMs: Percentiles?,
+        val queueWaitMs: Percentiles?,
+        val emitMs: Percentiles?,
+        val monotonicLagMs: Percentiles?,
+        val legacyLagP50Ms: Long?,
+        val clockSkewP50Ms: Long?,
+        val playback: PlaybackStats,
+        val capture: CaptureStats,
+        val recentBlocks: List<BlockSample>,
+    )
+
+    @Volatile var enabled: Boolean = true
+
+    private val blockLock = Any()
+    private val playbackLock = Any()
+    private val captureLock = Any()
+
+    private val slots = Array(capacity) { BlockSlot() }
+    private var writeCursor = 0
+    private var retainedCount = 0
+    private var totalBlocks = 0L
+    private var speechBlocks = 0L
+    private var quietBlocks = 0L
+    private var errorBlocks = 0L
+    private var overBudgetBlocks = 0L
+
+    @Volatile private var sessionMeta: SessionMeta? = null
+    @Volatile private var sessionStartNano: Long = 0L
+
+    // Playback counters (owned by playbackLock).
+    private var pbQuanta = 0L
+    private var pbRingUnderruns = 0L
+    private var pbWorkOver20ms = 0L
+    private var pbGapOver35ms = 0L
+    private var pbMaxWorkUs = 0
+    private var pbMaxGapUs = 0
+    private var pbMinOutRingMs = Int.MAX_VALUE
+    private var pbMaxOutRingMs = 0
+    private var pbAudioTrackUnderruns = -1
+    private var pbOboeShortfalls = 0L
+    private var pbOboeFallbacks = 0L
+    private var pbOboeActive = false
+    private var pbAdpfActive = false
+
+    // Capture counters (owned by captureLock).
+    private var capReads = 0L
+    private var capShortOrZeroReads = 0L
+    private var capSilentBlocks = 0L
+    private var capEchoTriggered = false
+    private var capMaxDspUs = 0
+
+    fun beginSession(meta: SessionMeta, startNanoTime: Long = System.nanoTime()) {
+        reset()
+        sessionMeta = meta
+        sessionStartNano = startNanoTime
+    }
+
+    fun updateSessionRuntimeFlags(
+        oboeActive: Boolean? = null,
+        adpfActive: Boolean? = null,
+        earbackEnabled: Boolean? = null,
+        injectMode: String? = null,
+        injectRunning: Boolean? = null,
+    ) {
+        val current = sessionMeta ?: return
+        sessionMeta = current.copy(
+            oboeActive = oboeActive ?: current.oboeActive,
+            adpfActive = adpfActive ?: current.adpfActive,
+            earbackEnabled = earbackEnabled ?: current.earbackEnabled,
+            injectMode = injectMode ?: current.injectMode,
+            injectRunning = injectRunning ?: current.injectRunning,
+        )
+    }
+
+    fun reset() {
+        synchronized(blockLock) {
+            writeCursor = 0
+            retainedCount = 0
+            totalBlocks = 0L
+            speechBlocks = 0L
+            quietBlocks = 0L
+            errorBlocks = 0L
+            overBudgetBlocks = 0L
+        }
+        synchronized(playbackLock) {
+            pbQuanta = 0L
+            pbRingUnderruns = 0L
+            pbWorkOver20ms = 0L
+            pbGapOver35ms = 0L
+            pbMaxWorkUs = 0
+            pbMaxGapUs = 0
+            pbMinOutRingMs = Int.MAX_VALUE
+            pbMaxOutRingMs = 0
+            pbAudioTrackUnderruns = -1
+            pbOboeShortfalls = 0L
+            pbOboeFallbacks = 0L
+            pbOboeActive = false
+            pbAdpfActive = false
+        }
+        synchronized(captureLock) {
+            capReads = 0L
+            capShortOrZeroReads = 0L
+            capSilentBlocks = 0L
+            capEchoTriggered = false
+            capMaxDspUs = 0
+        }
+    }
+
+    /** Record one completed audio block on whale-syn (zero heap allocations). */
+    fun recordBlock(
+        seq: Long,
+        nowNanoTime: Long,
+        gateCode: Int,
+        decimUs: Int,
+        hubertUs: Int,
+        indexUs: Int,
+        f0Us: Int,
+        featUs: Int,
+        queueWaitUs: Int,
+        synUs: Int,
+        emitUs: Int,
+        workMs: Int,
+        blockBudgetMs: Int,
+        monotonicLagMs: Int,
+        legacyLagMs: Int,
+        clockSkewMs: Int,
+        inFlight: Int,
+        inRingMs: Int,
+        outRingMs: Int,
+        outUnderrunsCum: Long,
+        inOverrunsCum: Long,
+        inDropsCum: Long,
+        engineDropsCum: Long,
+        overBudget: Boolean,
+    ) {
+        if (!enabled) return
+        val startNs = sessionStartNano
+        val wallOffsetMs = if (startNs > 0L) ((nowNanoTime - startNs) / 1_000_000L).coerceAtLeast(0L) else 0L
+        synchronized(blockLock) {
+            val slot = slots[writeCursor]
+            slot.seq = seq
+            slot.wallOffsetMs = wallOffsetMs
+            slot.gateCode = gateCode
+            slot.decimUs = decimUs.coerceAtLeast(0)
+            slot.hubertUs = hubertUs.coerceAtLeast(0)
+            slot.indexUs = indexUs.coerceAtLeast(0)
+            slot.f0Us = f0Us.coerceAtLeast(0)
+            slot.featUs = featUs.coerceAtLeast(0)
+            slot.queueWaitUs = queueWaitUs.coerceAtLeast(0)
+            slot.synUs = synUs.coerceAtLeast(0)
+            slot.emitUs = emitUs.coerceAtLeast(0)
+            slot.workMs = workMs.coerceAtLeast(0)
+            slot.blockBudgetMs = blockBudgetMs.coerceAtLeast(0)
+            slot.monotonicLagMs = monotonicLagMs
+            slot.legacyLagMs = legacyLagMs
+            slot.clockSkewMs = clockSkewMs
+            slot.inFlight = inFlight.coerceAtLeast(0)
+            slot.inRingMs = inRingMs.coerceAtLeast(0)
+            slot.outRingMs = outRingMs.coerceAtLeast(0)
+            slot.outUnderrunsCum = outUnderrunsCum.coerceAtLeast(0L)
+            slot.inOverrunsCum = inOverrunsCum.coerceAtLeast(0L)
+            slot.inDropsCum = inDropsCum.coerceAtLeast(0L)
+            slot.engineDropsCum = engineDropsCum.coerceAtLeast(0L)
+            slot.overBudget = overBudget
+
+            writeCursor = (writeCursor + 1) % capacity
+            if (retainedCount < capacity) retainedCount++
+            totalBlocks++
+            when (gateCode) {
+                GATE_QUIET -> quietBlocks++
+                GATE_ERROR -> errorBlocks++
+                else -> {
+                    speechBlocks++
+                    if (overBudget) overBudgetBlocks++
+                }
+            }
+        }
+    }
+
+    /** Record one 20ms playback quantum on rvc-playback (zero heap allocations). */
+    fun recordPlaybackQuantum(
+        ringUnderran: Boolean,
+        workUs: Int,
+        gapUs: Int,
+        outRingMs: Int,
+        audioTrackUnderruns: Int = -1,
+        oboeShortfall: Boolean = false,
+        oboeFallback: Boolean = false,
+        oboeActive: Boolean = false,
+        adpfActive: Boolean = false,
+    ) {
+        if (!enabled) return
+        val safeWorkUs = workUs.coerceAtLeast(0)
+        val safeGapUs = gapUs.coerceAtLeast(0)
+        val safeOutRingMs = outRingMs.coerceAtLeast(0)
+        synchronized(playbackLock) {
+            pbQuanta++
+            if (ringUnderran) pbRingUnderruns++
+            if (safeWorkUs > 20_000) pbWorkOver20ms++
+            if (safeGapUs > 35_000) pbGapOver35ms++
+            if (safeWorkUs > pbMaxWorkUs) pbMaxWorkUs = safeWorkUs
+            if (safeGapUs > pbMaxGapUs) pbMaxGapUs = safeGapUs
+            if (safeOutRingMs < pbMinOutRingMs) pbMinOutRingMs = safeOutRingMs
+            if (safeOutRingMs > pbMaxOutRingMs) pbMaxOutRingMs = safeOutRingMs
+            if (audioTrackUnderruns >= 0) pbAudioTrackUnderruns = audioTrackUnderruns
+            if (oboeShortfall) pbOboeShortfalls++
+            if (oboeFallback) pbOboeFallbacks++
+            pbOboeActive = oboeActive
+            pbAdpfActive = adpfActive
+        }
+    }
+
+    /** Record one capture read on rvc-capture (zero heap allocations). */
+    fun recordCaptureBlock(
+        samplesRead: Int,
+        expectedSamples: Int,
+        silent: Boolean,
+        echoTriggered: Boolean,
+        dspUs: Int,
+    ) {
+        if (!enabled) return
+        val safeDspUs = dspUs.coerceAtLeast(0)
+        synchronized(captureLock) {
+            capReads++
+            if (samplesRead < expectedSamples) capShortOrZeroReads++
+            if (silent) capSilentBlocks++
+            if (echoTriggered) capEchoTriggered = true
+            if (safeDspUs > capMaxDspUs) capMaxDspUs = safeDspUs
+        }
+    }
+
+    /** Export a consistent snapshot off the audio threads. */
+    fun summary(recentLimit: Int = 24): Summary {
+        val blocks: List<BlockSample>
+        val tot: Long
+        val sp: Long
+        val qt: Long
+        val err: Long
+        val over: Long
+        synchronized(blockLock) {
+            tot = totalBlocks
+            sp = speechBlocks
+            qt = quietBlocks
+            err = errorBlocks
+            over = overBudgetBlocks
+            val n = retainedCount
+            val start = if (n < capacity) 0 else writeCursor
+            blocks = ArrayList<BlockSample>(n).apply {
+                for (i in 0 until n) {
+                    add(slots[(start + i) % capacity].snapshot())
+                }
+            }
+        }
+        val playback = synchronized(playbackLock) {
+            PlaybackStats(
+                quanta = pbQuanta,
+                ringUnderruns = pbRingUnderruns,
+                workOver20ms = pbWorkOver20ms,
+                gapOver35ms = pbGapOver35ms,
+                maxWorkUs = pbMaxWorkUs,
+                maxGapUs = pbMaxGapUs,
+                minOutRingMs = if (pbQuanta == 0L) 0 else pbMinOutRingMs,
+                maxOutRingMs = pbMaxOutRingMs,
+                audioTrackUnderruns = pbAudioTrackUnderruns,
+                oboeShortfalls = pbOboeShortfalls,
+                oboeFallbacks = pbOboeFallbacks,
+                oboeActiveNow = pbOboeActive,
+                adpfActiveNow = pbAdpfActive,
+            )
+        }
+        val capture = synchronized(captureLock) {
+            CaptureStats(
+                reads = capReads,
+                shortOrZeroReads = capShortOrZeroReads,
+                silentBlocks = capSilentBlocks,
+                echoTriggered = capEchoTriggered,
+                maxDspUs = capMaxDspUs,
+            )
+        }
+
+        val speechSamples = blocks.filter { it.gateCode == GATE_ACTIVE || it.gateCode == GATE_TAIL }
+        val limit = recentLimit.coerceAtLeast(0)
+        val recent = if (limit == 0 || blocks.isEmpty()) emptyList() else blocks.takeLast(limit)
+
+        return Summary(
+            enabled = enabled,
+            meta = sessionMeta,
+            totalBlocksRecorded = tot,
+            speechBlocksRecorded = sp,
+            quietBlocksRecorded = qt,
+            errorBlocksRecorded = err,
+            overBudgetBlocksRecorded = over,
+            retainedBlocks = blocks.size,
+            retainedSpeechBlocks = speechSamples.size,
+            workMs = percentiles(speechSamples.map { it.workMs.toDouble() }),
+            featMs = percentiles(speechSamples.map { it.featUs / 1000.0 }),
+            hubertMs = percentiles(speechSamples.map { it.hubertUs / 1000.0 }),
+            indexMs = percentiles(speechSamples.map { it.indexUs / 1000.0 }),
+            f0Ms = percentiles(speechSamples.map { it.f0Us / 1000.0 }),
+            synMs = percentiles(speechSamples.map { it.synUs / 1000.0 }),
+            queueWaitMs = percentiles(speechSamples.map { it.queueWaitUs / 1000.0 }),
+            emitMs = percentiles(speechSamples.map { it.emitUs / 1000.0 }),
+            monotonicLagMs = percentiles(speechSamples.map { it.monotonicLagMs.toDouble() }),
+            legacyLagP50Ms = percentiles(speechSamples.map { it.legacyLagMs.toDouble() })?.p50?.toLong(),
+            clockSkewP50Ms = percentiles(speechSamples.map { it.clockSkewMs.toDouble() })?.p50?.toLong(),
+            playback = playback,
+            capture = capture,
+            recentBlocks = recent,
+        )
+    }
+
+    fun compactStatusLine(): String {
+        val s = summary(recentLimit = 0)
+        if (!s.enabled) return "音频遥测：已关闭"
+        if (s.totalBlocksRecorded == 0L && s.playback.quanta == 0L) return "音频遥测：未测（尚无采样）"
+        val work = s.workMs?.let { fmt1(it.p50) + "/" + fmt1(it.p95) + "ms" } ?: "未测"
+        return "块=${s.speechBlocksRecorded}声/${s.quietBlocksRecorded}静 超预算=${s.overBudgetBlocksRecorded} " +
+            "work p50/p95=$work 播放欠载=${s.playback.ringUnderruns}"
+    }
+
+    fun formatMarkdownReport(recentLimit: Int = 24): String {
+        val s = summary(recentLimit)
+        val sb = StringBuilder(4096)
+        sb.append("# WhaleVC PR-A 音频时间线遥测报告\n\n")
+        sb.append("- 遥测开关: ").append(if (s.enabled) "ON" else "OFF").append('\n')
+        val meta = s.meta
+        if (meta == null) {
+            sb.append("- 会话状态: 未启动过原生音频会话（未测）\n")
+        } else {
+            sb.append("- 设备: ").append(meta.deviceModel.ifBlank { "未知" })
+                .append(" | SoC=").append(meta.soc.ifBlank { "未知" })
+                .append(" | Android API=").append(meta.sdkInt).append('\n')
+            sb.append("- CPU 拓扑: ").append(meta.onlineCoresDesc.ifBlank { "未知" }).append('\n')
+            sb.append("- 绑核与 ORT 亲和性: workerCpuIds=").append(meta.workerCpuIds.ifBlank { "[]" })
+                .append(" | featAffinity=").append(meta.ortFeatAffinity.ifBlank { "none" })
+                .append(" | synAffinity=").append(meta.ortSynAffinity.ifBlank { "none" }).append('\n')
+            sb.append("- 引擎配置: tier=").append(meta.tierName)
+                .append(" (budget=").append(meta.blockMs).append("ms)")
+                .append(" | backend=").append(meta.backend)
+                .append(" | f0=").append(meta.f0Backend)
+                .append(" | threads=").append(meta.effFeatThreads).append('/').append(meta.effSynThreads)
+                .append(" | serial=").append(meta.serial)
+                .append(" | splice=").append(meta.spliceMode).append('\n')
+            sb.append("- 采集/播放路由: src=").append(meta.captureSource)
+                .append(" enc=").append(meta.captureEncoding)
+                .append(" rec=").append(meta.captureDevice.ifBlank { "unknown" })
+                .append(" out=").append(meta.playbackDevice.ifBlank { "unknown" }).append('\n')
+            sb.append("- 输出与加速: oboeReq=").append(meta.oboeRequested)
+                .append(" oboeActive=").append(s.playback.oboeActiveNow || meta.oboeActive)
+                .append(" adpf=").append(s.playback.adpfActiveNow || meta.adpfActive)
+                .append(" earback=").append(meta.earbackEnabled)
+                .append(" inject=").append(meta.injectMode)
+                .append("(running=").append(meta.injectRunning).append(")\n")
+            sb.append("- 前端 DSP: AEC=").append(meta.aecEnabled)
+                .append(" NS=").append(meta.nsEnabled)
+                .append(" AGC=").append(meta.agcEnabled)
+                .append(" RNNoise=").append(meta.rnNoiseEnabled)
+                .append(" Rack=").append(meta.rackReady)
+                .append(" VAD=").append(meta.vadEnabled)
+                .append(" GTCRN/DPDF=").append(meta.gtcrnOrDpdfEnabled).append('\n')
+        }
+
+        sb.append("\n## 1. 音频推理块统计\n")
+        if (s.totalBlocksRecorded == 0L) {
+            sb.append("- 状态: 未测（当前无音频块采样）\n")
+        } else {
+            val overPct = if (s.speechBlocksRecorded > 0L) {
+                s.overBudgetBlocksRecorded * 100.0 / s.speechBlocksRecorded
+            } else 0.0
+            sb.append("- 总块数: ").append(s.totalBlocksRecorded)
+                .append("（语音=").append(s.speechBlocksRecorded)
+                .append(", 静音门控=").append(s.quietBlocksRecorded)
+                .append(", 异常=").append(s.errorBlocksRecorded)
+                .append(", 环内保留=").append(s.retainedBlocks).append('/').append(capacity).append("）\n")
+            sb.append("- 超预算块: ").append(s.overBudgetBlocksRecorded)
+                .append('/').append(s.speechBlocksRecorded)
+                .append(" (").append(fmt1(overPct)).append("%)\n")
+            if (s.legacyLagP50Ms != null && s.clockSkewP50Ms != null) {
+                sb.append("- 时钟域核验: legacyLagP50=").append(s.legacyLagP50Ms)
+                    .append("ms | bootVsMonoSkewP50=").append(s.clockSkewP50Ms).append("ms\n")
+            }
+            if (s.retainedSpeechBlocks == 0) {
+                sb.append("- 语音推理分段耗时: 未测（全部为静音门控块，请对着麦克风说话后导出）\n")
+            } else {
+                sb.append("\n| 阶段 | p50 (ms) | p95 (ms) | p99 (ms) | max (ms) |\n")
+                sb.append("|---|---:|---:|---:|---:|\n")
+                appendMetricRow(sb, "单块吞吐 work", s.workMs)
+                appendMetricRow(sb, "单调 lag (submit→emit)", s.monotonicLagMs)
+                appendMetricRow(sb, "特征总计 feat", s.featMs)
+                appendMetricRow(sb, "HuBERT (+检索)", s.hubertMs)
+                appendMetricRow(sb, "FAISS 检索 index", s.indexMs)
+                appendMetricRow(sb, "F0 音高提取", s.f0Ms)
+                appendMetricRow(sb, "队列等待 queueWait", s.queueWaitMs)
+                appendMetricRow(sb, "合成器 syn", s.synMs)
+                appendMetricRow(sb, "拼接推送 emit", s.emitMs)
+            }
+        }
+
+        sb.append("\n## 2. 播放节拍与采集统计（20ms quantum）\n")
+        if (s.playback.quanta == 0L && s.capture.reads == 0L) {
+            sb.append("- 状态: 未测\n")
+        } else {
+            val pb = s.playback
+            val cap = s.capture
+            sb.append("- 播放拍数: ").append(pb.quanta)
+                .append(" | OutputRing 欠载=").append(pb.ringUnderruns)
+                .append(" | AudioTrack 硬件欠载=").append(if (pb.audioTrackUnderruns >= 0) pb.audioTrackUnderruns else "未测")
+                .append(" | Oboe 短写=").append(pb.oboeShortfalls)
+                .append(" 回退=").append(pb.oboeFallbacks).append('\n')
+            sb.append("- 播放抖动: work>20ms=").append(pb.workOver20ms)
+                .append(" | 拍间隔>35ms=").append(pb.gapOver35ms)
+                .append(" | maxWork=").append(fmt1(pb.maxWorkUs / 1000.0)).append("ms")
+                .append(" | maxGap=").append(fmt1(pb.maxGapUs / 1000.0)).append("ms")
+                .append(" | outRing min/max=").append(pb.minOutRingMs).append('/').append(pb.maxOutRingMs).append("ms\n")
+            sb.append("- 采集统计: reads=").append(cap.reads)
+                .append(" | short/zero=").append(cap.shortOrZeroReads)
+                .append(" | silentBlocks=").append(cap.silentBlocks)
+                .append(" | echoTriggered=").append(cap.echoTriggered)
+                .append(" | maxCaptureDsp=").append(fmt1(cap.maxDspUs / 1000.0)).append("ms\n")
+        }
+
+        if (s.recentBlocks.isNotEmpty()) {
+            sb.append("\n## 3. 最近 ").append(s.recentBlocks.size).append(" 块时间线明细\n")
+            sb.append("| #seq | t(ms) | gate | hub | idx | f0 | feat | qWait | syn | emit | work/bud | monoLag | inR | outR | und | drop |\n")
+            sb.append("|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|\n")
+            for (b in s.recentBlocks) {
+                sb.append("| ").append(b.seq)
+                    .append(" | ").append(b.wallOffsetMs)
+                    .append(" | ").append(gateName(b.gateCode))
+                    .append(" | ").append(fmt1(b.hubertUs / 1000.0))
+                    .append(" | ").append(fmt1(b.indexUs / 1000.0))
+                    .append(" | ").append(fmt1(b.f0Us / 1000.0))
+                    .append(" | ").append(fmt1(b.featUs / 1000.0))
+                    .append(" | ").append(fmt1(b.queueWaitUs / 1000.0))
+                    .append(" | ").append(fmt1(b.synUs / 1000.0))
+                    .append(" | ").append(fmt1(b.emitUs / 1000.0))
+                    .append(" | ").append(b.workMs).append('/').append(b.blockBudgetMs).append(if (b.overBudget) "!" else "")
+                    .append(" | ").append(b.monotonicLagMs)
+                    .append(" | ").append(b.inRingMs)
+                    .append(" | ").append(b.outRingMs)
+                    .append(" | ").append(b.outUnderrunsCum)
+                    .append(" | ").append(b.inOverrunsCum + b.inDropsCum + b.engineDropsCum)
+                    .append(" |\n")
+            }
+        }
+        return sb.toString()
+    }
+
+    companion object {
+        const val DEFAULT_CAPACITY = 256
+        const val MAX_CAPACITY = 4096
+        const val PREFERENCE_KEY = "pr_a_telemetry_enabled"
+        const val DEFAULT_ENABLED = true
+
+        const val GATE_ACTIVE = 0
+        const val GATE_TAIL = 1
+        const val GATE_QUIET = 2
+        const val GATE_ERROR = 3
+
+        /** Process-local shared instance used by NativeRvcEngine, AppAudioPreview, and Settings export. */
+        val shared = AudioTimelineTelemetry()
+
+        fun gateName(code: Int): String = when (code) {
+            GATE_ACTIVE -> "ACT"
+            GATE_TAIL -> "TAIL"
+            GATE_QUIET -> "QUIET"
+            GATE_ERROR -> "ERR"
+            else -> "?"
+        }
+
+        internal fun percentiles(values: List<Double>): Percentiles? {
+            if (values.isEmpty()) return null
+            val sorted = values.sorted()
+            fun at(p: Double): Double {
+                val idx = ((sorted.size - 1) * p).toInt().coerceIn(0, sorted.size - 1)
+                return sorted[idx]
+            }
+            return Percentiles(
+                p50 = at(0.50),
+                p95 = at(0.95),
+                p99 = at(0.99),
+                max = sorted.last(),
+            )
+        }
+
+        private fun appendMetricRow(sb: StringBuilder, name: String, pct: Percentiles?) {
+            if (pct == null) return
+            sb.append("| ").append(name)
+                .append(" | ").append(fmt1(pct.p50))
+                .append(" | ").append(fmt1(pct.p95))
+                .append(" | ").append(fmt1(pct.p99))
+                .append(" | ").append(fmt1(pct.max))
+                .append(" |\n")
+        }
+
+        private fun fmt1(value: Double): String = String.format(Locale.US, "%.1f", value)
+    }
+}

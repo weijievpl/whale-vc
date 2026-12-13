@@ -233,9 +233,11 @@ class RvcComposeActivity : ComponentActivity() {
         RvcDiagnostics.recordAudioEnvironment(applicationContext)
         vm.reconcileAfterForeground()
         com.rvc.app.island.IslandOverlayService.reconcile(applicationContext)
+        AndroidUiFrameMonitor.attach(window)
     }
 
     override fun onPause() {
+        AndroidUiFrameMonitor.detach(window)
         RvcDiagnostics.record("Activity.onPause")
         super.onPause()
     }
