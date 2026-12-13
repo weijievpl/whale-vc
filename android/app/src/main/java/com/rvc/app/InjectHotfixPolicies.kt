@@ -12,8 +12,9 @@ object InjectRecordReadPolicy {
 }
 
 object VolumeKeyServicePolicy {
+    // Android KeyEvent.KEYCODE_VOLUME_UP = 24, KEYCODE_VOLUME_DOWN = 25
     fun shouldIntercept(keyCode: Int, repeatCount: Int): Boolean =
-        keyCode in setOf(114, 115) && repeatCount == 0
+        keyCode in setOf(24, 25) && repeatCount == 0
 }
 
 object SelfTestTonePlan {

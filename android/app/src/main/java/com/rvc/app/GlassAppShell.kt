@@ -194,7 +194,27 @@ fun GlassAppShell(
     val themeVersion by com.rvc.app.theme.CustomThemeStore.changes.collectAsState()
     val themeBlur by com.rvc.app.theme.CustomThemeStore.blurDp.collectAsState()
     val themeOverlay by com.rvc.app.theme.CustomThemeStore.overlayAlpha.collectAsState()
-    val themePhoto = remember(themeStore, themeVersion) { themeStore.image()?.let { android.graphics.BitmapFactory.decodeFile(it.absolutePath)?.asImageBitmap() } }
+    var themePhoto by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    LaunchedEffect(themeStore, themeVersion) {
+        val decoded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val file = themeStore.image() ?: return@withContext null
+            runCatching {
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeFile(file.absolutePath, bounds)
+                val maxDim = 1600
+                var sample = 1
+                while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) {
+                    sample *= 2
+                }
+                val opts = android.graphics.BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                }
+                android.graphics.BitmapFactory.decodeFile(file.absolutePath, opts)?.asImageBitmap()
+            }.getOrNull()
+        }
+        themePhoto = decoded
+    }
     val rootBackdrop = rememberLayerBackdrop()
     val skin by vm.glassSkin.collectAsStateWithLifecycle()
     val themeMode by vm.glassThemeMode.collectAsStateWithLifecycle()

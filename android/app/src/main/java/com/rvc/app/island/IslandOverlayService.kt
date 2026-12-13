@@ -117,17 +117,31 @@ class IslandOverlayService : Service() {
 
     private fun applyVisibility() {
         val state = IslandStateBus.snapshot.value
-        if (!state.floating || !Settings.canDrawOverlays(this) || !IslandTriggerPolicy.shouldShowVisibleOverlay(true, true, state.triggerMode, state.expanded)) {
+        if (!state.floating || !Settings.canDrawOverlays(this)) {
+            host?.hide()
+            if (!Settings.canDrawOverlays(this)) {
+                prefs.edit().putBoolean(KEY_ENABLED, false).apply()
+            }
+            IslandStateBus.update { it.copy(floating = false, expanded = false) }
+            return
+        }
+        if (!IslandTriggerPolicy.shouldShowVisibleOverlay(true, true, state.triggerMode, state.expanded)) {
             host?.hide()
             IslandStateBus.update { it.copy(expanded = false) }
             return
         }
         val attached = host?.show() == true
         if (!attached) {
+            prefs.edit().putBoolean(KEY_ENABLED, false).apply()
             IslandStateBus.update { it.copy(floating = false, expanded = false, statusText = "悬浮窗未能显示，请检查权限") }
             host?.hide()
         } else {
-            host?.relayoutForExpanded(state.expanded)
+            val laidOut = host?.relayoutForExpanded(state.expanded) == true
+            if (!laidOut) {
+                prefs.edit().putBoolean(KEY_ENABLED, false).apply()
+                IslandStateBus.update { it.copy(floating = false, expanded = false, statusText = "悬浮窗布局已失效，请重新开启") }
+                host?.hide()
+            }
         }
     }
 
@@ -139,7 +153,7 @@ class IslandOverlayService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onDestroy() {
         scope.cancel()
-        host?.hide(); host=null
+        host?.hide(); host = null
         IslandStateBus.update { it.copy(floating = false, expanded = false) }
         super.onDestroy()
     }
@@ -147,24 +161,54 @@ class IslandOverlayService : Service() {
     companion object {
         const val EXTRA_ENABLED = "enabled"
         private const val PREFS = "island"
+        private const val KEY_ENABLED = "enabled"
         private const val KEY_TRIGGER_MODE = "trigger_mode"
+
+        fun isEnabled(context: Context): Boolean =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false) &&
+                Settings.canDrawOverlays(context)
+
+        /**
+         * Reconciles persisted user preference with real overlay service liveness on app resume.
+         * Prevents the "toggle stays ON after relaunch while island disappeared" state drift.
+         */
+        fun reconcile(context: Context): Boolean {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val wanted = prefs.getBoolean(KEY_ENABLED, false)
+            if (!wanted) return false
+            if (!Settings.canDrawOverlays(context)) {
+                prefs.edit().putBoolean(KEY_ENABLED, false).apply()
+                setEnabled(context, false)
+                return false
+            }
+            val started = setEnabled(context, true)
+            if (!started) {
+                prefs.edit().putBoolean(KEY_ENABLED, false).apply()
+            }
+            return started
+        }
 
         /** Synchronous request result: false means the user has not granted overlay permission or start failed. */
         fun setEnabled(context: Context, enabled: Boolean): Boolean {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             if (!enabled) {
+                prefs.edit().putBoolean(KEY_ENABLED, false).apply()
                 IslandStateBus.update { it.copy(floating = false, expanded = false) }
                 return runCatching { context.stopService(Intent(context, IslandOverlayService::class.java)); true }.getOrDefault(false)
             }
             if (!Settings.canDrawOverlays(context)) {
+                prefs.edit().putBoolean(KEY_ENABLED, false).apply()
                 IslandStateBus.update { it.copy(floating = false, expanded = false, statusText = "请先授予悬浮窗权限") }
                 return false
             }
             return runCatching {
+                prefs.edit().putBoolean(KEY_ENABLED, true).apply()
                 IslandStateBus.update { it.copy(floating = true) }
                 val intent = Intent(context, IslandOverlayService::class.java).putExtra(EXTRA_ENABLED, true)
                 context.startService(intent)
                 true
             }.getOrElse {
+                prefs.edit().putBoolean(KEY_ENABLED, false).apply()
                 IslandStateBus.update { it.copy(floating = false, expanded = false, statusText = "悬浮窗启动失败") }
                 false
             }

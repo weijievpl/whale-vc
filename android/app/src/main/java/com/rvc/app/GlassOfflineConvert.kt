@@ -190,6 +190,16 @@ fun GlassOfflineConvertDialog(
         runCatching {
             val mp = MediaPlayer().apply {
                 setDataSource(ctx, uri)
+                setOnPreparedListener { readyPlayer ->
+                    if (player === readyPlayer) {
+                        runCatching { readyPlayer.start() }.onFailure {
+                            stopPlayback()
+                            vm.showNotice("试听播放失败：${it.message ?: "无法启动播放"}")
+                        }
+                    } else {
+                        runCatching { readyPlayer.release() }
+                    }
+                }
                 setOnCompletionListener {
                     playingTrack = null
                     runCatching { release() }
@@ -201,8 +211,7 @@ fun GlassOfflineConvertDialog(
                     player = null
                     true
                 }
-                prepare()
-                start()
+                prepareAsync()
             }
             player = mp
             playingTrack = kind

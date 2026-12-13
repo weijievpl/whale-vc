@@ -190,7 +190,7 @@ class RootInputTransport(
                 return
             }
             val nodes = matches.joinToString(", ") { it.eventPath.substringAfterLast('/') }
-            failure = "已监听 $nodes · 双击音量减唤出灵动岛"
+            failure = "已监听 $nodes · 双击${VolumeKeyTransportController.expandKeyLabel()}唤出灵动岛"
             onState(true, failure)
             if (stopped) return
             val workers = matches.map { candidate ->
@@ -310,6 +310,7 @@ class RootInputTransport(
                     var command: VolumeKeyStateMachine.Command? = null
                     synchronized(lock) {
                         if (!stopped) {
+                            machine.setExpandKey(VolumeKeyTransportController.currentExpandKey())
                             val wasDown = machine.isDown()
                             val result = machine.onEvent(key, action, monotonicMs)
                             if (machine.shouldScheduleLongPress(wasDown, key, action, result)) {

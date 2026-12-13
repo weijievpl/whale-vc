@@ -232,6 +232,7 @@ class RvcComposeActivity : ComponentActivity() {
         RvcDiagnostics.record("Activity.onResume")
         RvcDiagnostics.recordAudioEnvironment(applicationContext)
         vm.reconcileAfterForeground()
+        com.rvc.app.island.IslandOverlayService.reconcile(applicationContext)
     }
 
     override fun onPause() {

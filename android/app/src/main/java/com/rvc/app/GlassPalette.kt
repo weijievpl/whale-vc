@@ -121,15 +121,15 @@ object GlassPalette {
                 Bg = Color(0xFFEEF3FA)
                 Surface = Color.White
                 SurfaceAlt = Color(0xFFEAEFF8)
-                Line = Color(0x13162038)
-                LineStrong = Color(0x22162038)
+                Line = Color(0x16162038)
+                LineStrong = Color(0x28162038)
                 Ink = Color(0xFF111521)
-                Ink2 = Color(0xFF5D6478)
-                Ink3 = Color(0xFF939BAE)
-                Ok = Color(0xFF16A34A)
-                Warn = Color(0xFFE69A00)
+                Ink2 = Color(0xFF475066)
+                Ink3 = Color(0xFF636D82)
+                Ok = Color(0xFF15803D)
+                Warn = Color(0xFFB45309)
                 Danger = Color(0xFFDC2626)
-                Primary = Color(0xFFEC6A4A); Info = Color(0xFF5B7CF0)
+                Primary = Color(0xFFEC6A4A); Info = Color(0xFF4F6CE0)
             } else {
                 Bg = Color(0xFF0A0D16)
                 Surface = Color(0xFF141824)
@@ -138,7 +138,7 @@ object GlassPalette {
                 LineStrong = Color(0x26FFFFFF)
                 Ink = Color(0xFFF3F5FA)
                 Ink2 = Color(0xFFAAB0C0)
-                Ink3 = Color(0xFF767D90)
+                Ink3 = Color(0xFF7D8599)
                 Ok = Color(0xFF3DDC84)
                 Warn = Color(0xFFFFB020)
                 Danger = Color(0xFFFF4D4F)
@@ -147,25 +147,25 @@ object GlassPalette {
             if (s == "eng") {
                 if (light) {
                     Bg = Color(0xFFEEEFF4); Surface = Color(0xFFFFFFFF); SurfaceAlt = Color(0xFFE5E7F0)
-                    Line = Color(0x16141A29); LineStrong = Color(0x2A141A29)
-                    Ink = Color(0xFF11131A); Ink2 = Color(0xFF585E70); Ink3 = Color(0xFF8C92A4)
+                    Line = Color(0x18141A29); LineStrong = Color(0x2E141A29)
+                    Ink = Color(0xFF11131A); Ink2 = Color(0xFF434A5C); Ink3 = Color(0xFF60677A)
                 } else {
                     Bg = Color(0xFF0A0C10); Surface = Color(0xFF13161E); SurfaceAlt = Color(0xFF1C202B)
                     Line = Color(0x16FFFFFF); LineStrong = Color(0x2AFFFFFF)
-                    Ink = Color(0xFFF2F4F8); Ink2 = Color(0xFFA4AAB8); Ink3 = Color(0xFF6E7484)
+                    Ink = Color(0xFFF2F4F8); Ink2 = Color(0xFFA4AAB8); Ink3 = Color(0xFF777E90)
                 }
             }
             if (s == "clay") {
                 if (light) {
                     Bg = Color(0xFFE8DDD2); Surface = Color(0xFFF4EBE3); SurfaceAlt = Color(0xFFDFCEBF)
-                    Line = Color(0x203B2418); LineStrong = Color(0x3643281A)
-                    Ink = Color(0xFF34241E); Ink2 = Color(0xFF745B4E); Ink3 = Color(0xFFA88D7E)
-                    Ok = Color(0xFF3C8D63); Warn = Color(0xFFC48135); Danger = Color(0xFFC25045)
-                    Primary = Color(0xFFC96749); Info = Color(0xFF6279AF)
+                    Line = Color(0x223B2418); LineStrong = Color(0x3843281A)
+                    Ink = Color(0xFF2B1D18); Ink2 = Color(0xFF5D463B); Ink3 = Color(0xFF7B6357)
+                    Ok = Color(0xFF2F7A53); Warn = Color(0xFFA8651E); Danger = Color(0xFFC25045)
+                    Primary = Color(0xFFC96749); Info = Color(0xFF5269A0)
                 } else {
                     Bg = Color(0xFF1C1410); Surface = Color(0xFF2B201A); SurfaceAlt = Color(0xFF140E0B)
                     Line = Color(0x1AFFE8DA); LineStrong = Color(0x30FFE8DA)
-                    Ink = Color(0xFFF6EAE1); Ink2 = Color(0xFFD0B6AA); Ink3 = Color(0xFF967A6F)
+                    Ink = Color(0xFFF6EAE1); Ink2 = Color(0xFFD0B6AA); Ink3 = Color(0xFF9C8175)
                     Ok = Color(0xFF72C494); Warn = Color(0xFFE4A85D); Danger = Color(0xFFFF8879)
                     Primary = Color(0xFFDF8556); Info = Color(0xFF8CA4D4)
                 }
@@ -263,14 +263,25 @@ object GlassPalette {
     /** Hero 与底栏采用稍稳的烟熏玻璃，保证波形与按钮高可读同时保留玻璃通透感。 */
     val FrostHeroSmoke: Color = Color(0x82131927)
     val FrostBarSmoke: Color = Color(0x9C141A28)
-    /** 浅色 frost 不是纯白实体卡：用低透明白雾把模糊背景收敛到可读对比。 */
-    val FrostLightVeil: Color = Color(0x5EFFFFFF)
+    /** 浅色 frost 不是纯白实体卡：用足够清晰的柔白雾保证文字对比。 */
+    val FrostLightVeil: Color = Color(0x9EFFFFFF)
     /** 浅色 frost 的高光玻璃边；避免沿用深色的黑色分隔线。 */
-    val FrostLightRim: Color = Color(0xE0FFFFFF)
+    val FrostLightRim: Color = Color(0xE8FFFFFF)
     val FrostDarkSheenTop: Color = Color(0x2EFFFFFF)
     val FrostDarkSheenBottom: Color = Color(0x0AFFFFFF)
-    val FrostLightSheenTop: Color = Color(0x66FFFFFF)
-    val FrostLightSheenBottom: Color = Color(0x18FFFFFF)
+    val FrostLightSheenTop: Color = Color(0x70FFFFFF)
+    val FrostLightSheenBottom: Color = Color(0x1EFFFFFF)
+
+    /** 灵动岛悬浮工作台语义色（收敛全部岛内硬编码色） */
+    val IslandDarkTop: Color = Color(0xF21B1F29)
+    val IslandDarkMid: Color = Color(0xEB12151C)
+    val IslandDarkBottom: Color = Color(0xEC0E1117)
+    val IslandLightTop: Color = Color(0xFAFFFFFF)
+    val IslandLightMid: Color = Color(0xF0F7F9FD)
+    val IslandLightBottom: Color = Color(0xEDF0F3F9)
+    val IslandCollapsedBg: Color = Color(0xF00E1015)
+    val IslandDotBypass: Color = Color(0xFFFFA43A)
+    val IslandDotLive: Color = Color(0xFF58D68D)
 
     fun frostRim(): Color = if (themeMode == "light") FrostLightRim else Color(0x3DFFFFFF)
     fun frostHeroRim(): Color = if (themeMode == "light") Color(0xF5FFFFFF) else Color(0x4DFFFFFF)
