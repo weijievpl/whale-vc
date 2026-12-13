@@ -74,7 +74,7 @@ class RvcCore(applicationContext: Context) {
         ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
-    fun rnNoiseEnabled(): Boolean = prefs.getBoolean("rnnoise_enabled", false)
+    fun rnNoiseEnabled(): Boolean = prefs.getBoolean("rnnoise_enabled", true)
 
     /** AudioSource is configurable for diagnostics; defaults to MIC. */
     fun captureAudioSource(): Int = prefs.getInt("capture_audio_source", android.media.MediaRecorder.AudioSource.MIC)

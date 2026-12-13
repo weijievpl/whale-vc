@@ -17,6 +17,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioRecord
 import android.media.AudioTrack
 import android.os.Binder
 import android.os.Build
@@ -27,7 +28,7 @@ import java.io.File
 import java.util.concurrent.FutureTask
 
 /**
- * 运行在 **Shizuku 拉起的 shell(uid 2000) 进程**里的单向麦克风注入服务（WhaleVC M1 精简版）。
+ * 运行在 **Shizuku 拉起的 shell(uid 2000) 进程**里的麦克风注入与并发采集服务（WhaleVC）。
  *
  * 原理（与 MicMask / GameMicLab / MeKit 逆向结论一致）：
  *  1. AudioMixingRule: setTargetMixRole(MIX_ROLE_INJECTOR) + addMixRule（自动档按录音源 / 手动档 RULE_MATCH_UID）
@@ -35,9 +36,10 @@ import java.util.concurrent.FutureTask
  *  3. AudioManager.registerAudioPolicy(policy)   —— 需要 MODIFY_AUDIO_ROUTING，shell 自带
  *  4. AudioPolicy.createAudioTrackSource(mix)    —— 往这个 AudioTrack 写的 PCM 就是目标 App 录到的声音
  *     （Android 17 上 src 路抛错时改走 manual 手建 AudioTrack，见 newInjectTrack）
- *
- * 与 MicMask 原版的区别：本服务**只接 App 推过来的 PCM**（TX_LIVE_PUSH → outRing → liveLoop → writeOutLive），
- * 不录真麦、不跑推理、不做目标轮询之外的事。App 侧采集与推理仍在 "rvc-app-preview" 线程内完成。
+ *  5. Shell 并发物理麦采集（PR-B2，移植自 MicMask ShellAudioRecord）：在 uid 2000 shell 进程内以
+ *     privacySensitive=false 采集真麦，通过 TX_MIC_START/TX_MIC_PULL/TX_MIC_STOP 传给 App 推理，
+ *     避免微信/游戏等前台 App 开麦时 Android 10-17 并发隐私策略将普通 App 采集静音成直线，
+ *     同时不让系统录音机误判“麦克风被占用”。
  * 全部 @SystemApi 调用都用反射：这些不在公开 android.jar 里。
  */
 class WhaleInjectorService : Binder {
@@ -53,10 +55,16 @@ class WhaleInjectorService : Binder {
         const val TX_ARM = 3
         const val TX_DISARM = 5
         const val TX_STATUS = 6
-        /** 单向推送：App 把处理后的 48 kHz mono s16le PCM 推给 shell（M1 唯一音频事务）。 */
+        /** 单向推送：App 把处理后的 48 kHz mono s16le PCM 推给 shell。 */
         const val TX_LIVE_PUSH = 11
         /** 取 shell 侧日志：sinceSeq(long) → nextSeq(long), lines(String[])。 */
         const val TX_LOG_DUMP = 12
+        /** 启动 shell 并发真麦采集（uid 2000, privacySensitive=false）：source(int), sampleRate(int) → err(String)。 */
+        const val TX_MIC_START = 13
+        /** 拉取 shell 真麦 PCM（48 kHz mono s16le）：maxSamples(int) → running(int), bytes(ByteArray)。 */
+        const val TX_MIC_PULL = 14
+        /** 停止 shell 真麦采集。 */
+        const val TX_MIC_STOP = 15
         /**
          * 注入进程看门狗：op(int)
          *  1 = HELLO：appPid(int) + appToken(StrongBinder) → 回 [GUARD_MAGIC] pid(int)；
@@ -74,6 +82,10 @@ class WhaleInjectorService : Binder {
         const val FRAME_BYTES = 4 // 立体声 16bit
         /** 每次写 10 ms。 */
         const val CHUNK_BYTES = SR / 100 * FRAME_BYTES
+        /** shell 侧真麦采集块大小（20 ms @ 48 kHz = 960 样本，与 AppAudioPreview.INPUT_BLOCK 对齐）。 */
+        const val MIC_CHUNK_SAMPLES = 960
+        /** 单次 TX_MIC_PULL 允许拉取的最大样本数（100 ms @ 48 kHz）。 */
+        const val MIC_MAX_PULL_SAMPLES = 4800
         /** 实时变声写注入轨道单次最多等这么久。 */
         const val WRITE_WAIT_MS = 400L
         /** 已判定卡住后每次写只等这么久，主循环继续按 10 ms 节拍跑。 */
@@ -101,7 +113,7 @@ class WhaleInjectorService : Binder {
     @Volatile private var armPresets = intArrayOf(0, 1, 5, 6, 7, 9, 10)
     @Volatile private var baseRecCount = 0
     @Volatile private var scopeAll = false
-    /** 自动范围但系统不支持排除规则：M1 不录真麦，此标志只记日志，不改任何录音行为。 */
+    /** 自动范围但系统不支持排除规则：shell 采集需切换至 VOICE_PERFORMANCE(10) 避免回录。 */
     @Volatile private var autoNoExclude = false
     @Volatile private var callerUid = -1
     @Volatile private var phase = "IDLE" // IDLE / WAITING / LIVE
@@ -114,6 +126,14 @@ class WhaleInjectorService : Binder {
     /** App 推过来的待注入 PCM（48 kHz mono s16）。满了丢最旧的（ShortRing 语义）。 */
     private val outRing = ShortRing(SR * 2) // 2 s 缓冲
     @Volatile private var liveDropSamples = 0L
+
+    // Shell 侧真麦并发采集状态（独立锁 micLock，锁序严格 this -> micLock，避免与 arm/disarm 死锁）
+    private val micLock = Any()
+    private val micSignal = Object()
+    private val micRing = ShortRing(SR * 2) // 2 s mono 48k 缓冲
+    @Volatile private var micRecord: AudioRecord? = null
+    @Volatile private var micThread: Thread? = null
+    @Volatile private var micRunning = false
 
     // 写出卡住状态（writeOutLive 用）
     @Volatile private var stallT0 = 0L
@@ -165,12 +185,18 @@ class WhaleInjectorService : Binder {
     }
 
     private fun transactInner(callingUidNow: Int, code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
-        if (code == TX_ARM || code == TX_LIVE_PUSH) {
+        if (code == TX_ARM || code == TX_LIVE_PUSH || code == TX_MIC_START || code == TX_MIC_PULL || code == TX_MIC_STOP) {
             val registeredUid = guardAppUid
             if (!LivePushParcelPolicy.allowedCaller(callingUidNow, registeredUid)) {
                 slog('W', "拒绝越权事务 TX#$code uid=$callingUidNow registeredAppUid=$registeredUid")
                 reply?.writeNoException()
-                if (code == TX_ARM) reply?.writeString("拒绝调用：调用 UID 与已登记 App 不匹配")
+                when (code) {
+                    TX_ARM, TX_MIC_START -> reply?.writeString("拒绝调用：调用 UID 与已登记 App 不匹配")
+                    TX_MIC_PULL -> {
+                        reply?.writeInt(0)
+                        reply?.writeByteArray(ByteArray(0))
+                    }
+                }
                 return true
             }
         }
@@ -254,6 +280,32 @@ class WhaleInjectorService : Binder {
                     reply?.writeNoException()
                     reply?.writeLong(next)
                     reply?.writeStringArray(lines)
+                    return true
+                }
+                TX_MIC_START -> {
+                    if (data.dataAvail() < 8) {
+                        reply?.writeNoException()
+                        reply?.writeString("参数不完整：TX_MIC_START 需要 source 与 sampleRate")
+                        return true
+                    }
+                    val source = data.readInt()
+                    val sampleRate = data.readInt()
+                    val err = startShellMic(source, sampleRate)
+                    reply?.writeNoException()
+                    reply?.writeString(err ?: "")
+                    return true
+                }
+                TX_MIC_PULL -> {
+                    val maxSamples = if (data.dataAvail() >= 4) data.readInt() else MIC_CHUNK_SAMPLES
+                    val (active, bytes) = pullShellMic(maxSamples)
+                    reply?.writeNoException()
+                    reply?.writeInt(if (active) 1 else 0)
+                    reply?.writeByteArray(bytes)
+                    return true
+                }
+                TX_MIC_STOP -> {
+                    stopShellMic("app")
+                    reply?.writeNoException()
                     return true
                 }
                 TX_GUARD -> {
@@ -368,15 +420,17 @@ class WhaleInjectorService : Binder {
                     val attr = aab.getMethod("build").invoke(b)
                     ruleB.getMethod("addMixRule", I, Any::class.java).invoke(rb, rulePreset, attr)
                 }
-                // M1 shell(uid=2000) 不采集物理麦克风；只排除注册注入的 App 调用方，避免自身回录。
+                // 排除注册注入的 App 调用方与 shell 并发采集 UID，避免自身回录。
                 val ex = runCatching {
                     for (u in WhaleInjectorExclusionPolicy.uids(callerUid))
+                        ruleB.getMethod("excludeMixRule", I, Any::class.java).invoke(rb, ruleUid, Integer.valueOf(u))
+                    for (u in WhaleInjectorExclusionPolicy.shellCaptureUids(ShellAudioRecord.REC_UID, callerUid))
                         ruleB.getMethod("excludeMixRule", I, Any::class.java).invoke(rb, ruleUid, Integer.valueOf(u))
                 }
                 val built = if (ex.isSuccess) runCatching { ruleB.getMethod("build").invoke(rb) }.getOrNull() else null
                 if (built == null) autoNoExclude = true
                 rule = built ?: buildPresetRuleNoExclude(ruleB, ruleCls, mixCls, presets)
-                slog('I', "自动识别范围：排除规则=${if (autoNoExclude) "不支持" else "已排除 App caller uid=$callerUid"}")
+                slog('I', "自动识别范围：排除规则=${if (autoNoExclude) "不支持" else "已排除 App caller uid=$callerUid + shell uid=${ShellAudioRecord.REC_UID}"}")
             }
 
             val fmt = AudioFormat.Builder()
@@ -747,10 +801,150 @@ class WhaleInjectorService : Binder {
         }
     }
 
+    // ------------------------------------------------------------ Shell 并发物理麦采集（PR-B2）
+
+    /**
+     * 在 uid 2000 (com.android.shell) 进程内打开非隐私敏感物理麦，避免前台微信/游戏开麦时
+     * Android 10-17 并发隐私策略把普通 App 侧 AudioRecord 静音成全零直线。
+     * 成功返回 null；失败返回错误文案（App 侧保持本地 AudioRecord 回退）。
+     */
+    private fun startShellMic(source: Int, sampleRate: Int): String? {
+        stopShellMic("restart")
+        val sr = if (sampleRate == SR) SR else SR
+        val effectiveSource = if (scopeAll && autoNoExclude && Build.VERSION.SDK_INT >= 29) 10 else source
+        val minBuf = AudioRecord.getMinBufferSize(
+            sr,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+        ).coerceAtLeast(MIC_CHUNK_SAMPLES * 4)
+        val bufBytes = maxOf(minBuf * 2, MIC_CHUNK_SAMPLES * 8 * 2)
+        val res = ShellAudioRecord.create(
+            source = effectiveSource,
+            sampleRate = sr,
+            bufBytes = bufBytes,
+            ctx = shellCtx,
+            forceNativeFallback = false,
+            log = ::slog,
+        )
+        val rec = res.rec ?: return res.error.ifEmpty { "shell AudioRecord 创建失败" }
+        val started = runCatching {
+            rec.startRecording()
+            rec.recordingState == AudioRecord.RECORDSTATE_RECORDING
+        }.getOrElse { t ->
+            runCatching { rec.stop() }
+            runCatching { rec.release() }
+            return "shell AudioRecord 启动失败：${describe(t)}"
+        }
+        if (!started) {
+            runCatching { rec.stop() }
+            runCatching { rec.release() }
+            return "shell AudioRecord 未进入录音态（state=${rec.recordingState}）"
+        }
+        micRing.clear()
+        synchronized(micLock) {
+            micRecord = rec
+            micRunning = true
+            micThread = Thread({
+                Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+                val readBuf = ShortArray(MIC_CHUNK_SAMPLES)
+                var errCount = 0
+                try {
+                    while (micRunning && micRecord === rec) {
+                        val n = try {
+                            rec.read(readBuf, 0, readBuf.size, AudioRecord.READ_BLOCKING)
+                        } catch (_: Throwable) {
+                            -1
+                        }
+                        if (!micRunning || micRecord !== rec) break
+                        if (n > 0) {
+                            errCount = 0
+                            micRing.write(readBuf, 0, n)
+                            synchronized(micSignal) { micSignal.notifyAll() }
+                        } else if (n < 0) {
+                            if (++errCount >= 3) {
+                                slog('W', "shell-mic 读取错误 n=$n，退出采集线程")
+                                break
+                            }
+                            try { Thread.sleep(10) } catch (_: InterruptedException) { break }
+                        } else {
+                            try { Thread.sleep(5) } catch (_: InterruptedException) { break }
+                        }
+                    }
+                } finally {
+                    synchronized(micLock) {
+                        if (micRecord === rec) {
+                            micRunning = false
+                            micRecord = null
+                            micThread = null
+                        }
+                    }
+                    runCatching { rec.stop() }
+                    runCatching { rec.release() }
+                    synchronized(micSignal) { micSignal.notifyAll() }
+                }
+            }, "whale-shell-mic").apply { isDaemon = true; start() }
+        }
+        slog('I', "shell-mic 启动成功：src=$effectiveSource(req=$source) sr=$sr path=${res.path} uid=${ShellAudioRecord.REC_UID}")
+        return null
+    }
+
+    /** 拉取 shell 真麦 PCM（48 kHz mono s16le）。最多阻塞等待 30 ms，避免 Binder 忙轮询。 */
+    private fun pullShellMic(maxSamples: Int): Pair<Boolean, ByteArray> {
+        val want = maxSamples.coerceIn(1, MIC_MAX_PULL_SAMPLES)
+        val waitTarget = minOf(want, MIC_CHUNK_SAMPLES)
+        val deadlineNs = System.nanoTime() + 30_000_000L
+        synchronized(micSignal) {
+            while (micRunning && micRing.size() < waitTarget) {
+                val remMs = (deadlineNs - System.nanoTime()) / 1_000_000L
+                if (remMs <= 0L) break
+                try {
+                    micSignal.wait(remMs)
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+        }
+        val avail = minOf(want, micRing.size())
+        if (avail <= 0) return micRunning to ByteArray(0)
+        val tmp = ShortArray(avail)
+        val got = micRing.read(tmp, 0, avail)
+        if (got <= 0) return micRunning to ByteArray(0)
+        val bytes = ByteArray(got * 2)
+        for (i in 0 until got) {
+            val v = tmp[i].toInt()
+            bytes[2 * i] = v.toByte()
+            bytes[2 * i + 1] = (v shr 8).toByte()
+        }
+        return micRunning to bytes
+    }
+
+    private fun stopShellMic(why: String) {
+        val rec: AudioRecord?
+        val th: Thread?
+        synchronized(micLock) {
+            rec = micRecord
+            th = micThread
+            if (!micRunning && rec == null && th == null) return
+            micRunning = false
+            micRecord = null
+            micThread = null
+        }
+        slog('I', "shell-mic 停止 ($why)")
+        runCatching { rec?.stop() }
+        synchronized(micSignal) { micSignal.notifyAll() }
+        if (th != null && th !== Thread.currentThread()) {
+            runCatching { th.interrupt() }
+            runCatching { th.join(400) }
+        }
+        runCatching { rec?.release() }
+        micRing.clear()
+    }
+
     // ------------------------------------------------------------ 停止 / 注销 / 看门狗
 
     @Synchronized
     private fun disarm(why: String) {
+        stopShellMic("disarm: $why")
         if (!running && policy == null) return
         running = false
         slog('I', "DISARM ($why)")
@@ -874,6 +1068,9 @@ class WhaleInjectorService : Binder {
         if (t.isAlive) {
             slog('W', "看门狗：disarm 1.5 s 没完成（$why），直接注销注入策略")
             running = false
+            micRunning = false
+            runCatching { micRecord?.stop() }; runCatching { micRecord?.release() }
+            synchronized(micSignal) { micSignal.notifyAll() }
             runCatching { track?.stop() }; runCatching { track?.release() }
             runCatching { unregister() }
         }
@@ -901,7 +1098,7 @@ class WhaleInjectorService : Binder {
         val list = am?.activeRecordingConfigurations ?: return 0
         val getUid = android.media.AudioRecordingConfiguration::class.java.getMethod("getClientUid")
         list.count { val u = getUid.invoke(it) as Int
-            if (u == Process.myUid() || (u == callerUid && u >= 0) || telephonyRec(it)) false
+            if (u == Process.myUid() || u == ShellAudioRecord.REC_UID || (u == callerUid && u >= 0) || telephonyRec(it)) false
             else if (!scopeAll && u >= 0) u in targetUids else true }
     }.getOrDefault(0)
 

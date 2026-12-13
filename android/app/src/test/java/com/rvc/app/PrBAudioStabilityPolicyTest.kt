@@ -167,4 +167,134 @@ class PrBAudioStabilityPolicyTest {
             releaseBlock.indexOf("setHalActive(false)") in 0 until releaseBlock.indexOf("suspendedLocalPreview = true"),
         )
     }
+
+    @Test
+    fun shellMicHandoffTriggersOnlyInActiveBoundShizukuAndRespectsRetryCooldown() {
+        assertFalse(
+            ShellMicHandoffPolicy.shouldAttemptShellMic(
+                injectMode = com.rvc.app.inject.InjectMode.NORMAL,
+                injectRunning = true,
+                shizukuBound = true,
+                usingShellMic = false,
+                nowMs = 10_000L,
+                lastFailedAttemptMs = 0L,
+            ),
+        )
+        assertFalse(
+            ShellMicHandoffPolicy.shouldAttemptShellMic(
+                injectMode = com.rvc.app.inject.InjectMode.ROOT,
+                injectRunning = true,
+                shizukuBound = true,
+                usingShellMic = false,
+                nowMs = 10_000L,
+                lastFailedAttemptMs = 0L,
+            ),
+        )
+        assertTrue(
+            ShellMicHandoffPolicy.shouldAttemptShellMic(
+                injectMode = com.rvc.app.inject.InjectMode.SHIZUKU,
+                injectRunning = true,
+                shizukuBound = true,
+                usingShellMic = false,
+                nowMs = 10_000L,
+                lastFailedAttemptMs = 0L,
+            ),
+        )
+        // Inside retry cooldown after failure -> must not tight-loop Binder.
+        assertFalse(
+            ShellMicHandoffPolicy.shouldAttemptShellMic(
+                injectMode = com.rvc.app.inject.InjectMode.SHIZUKU,
+                injectRunning = true,
+                shizukuBound = true,
+                usingShellMic = false,
+                nowMs = 11_000L,
+                lastFailedAttemptMs = 10_000L,
+            ),
+        )
+        // After cooldown expires -> retry allowed.
+        assertTrue(
+            ShellMicHandoffPolicy.shouldAttemptShellMic(
+                injectMode = com.rvc.app.inject.InjectMode.SHIZUKU,
+                injectRunning = true,
+                shizukuBound = true,
+                usingShellMic = false,
+                nowMs = 13_500L,
+                lastFailedAttemptMs = 10_000L,
+            ),
+        )
+    }
+
+    @Test
+    fun shellMicFallbackTriggersOnErrorOrDisconnectAndStaysActiveOnHealthyPull() {
+        assertFalse(
+            ShellMicHandoffPolicy.shouldFallbackToLocalMic(
+                usingShellMic = true,
+                injectMode = com.rvc.app.inject.InjectMode.SHIZUKU,
+                injectRunning = true,
+                shizukuBound = true,
+                pullResult = 960,
+            ),
+        )
+        assertFalse(
+            ShellMicHandoffPolicy.shouldFallbackToLocalMic(
+                usingShellMic = true,
+                injectMode = com.rvc.app.inject.InjectMode.SHIZUKU,
+                injectRunning = true,
+                shizukuBound = true,
+                pullResult = 0,
+            ),
+        )
+        assertTrue(
+            ShellMicHandoffPolicy.shouldFallbackToLocalMic(
+                usingShellMic = true,
+                injectMode = com.rvc.app.inject.InjectMode.SHIZUKU,
+                injectRunning = true,
+                shizukuBound = true,
+                pullResult = -1,
+            ),
+        )
+        assertTrue(
+            ShellMicHandoffPolicy.shouldFallbackToLocalMic(
+                usingShellMic = true,
+                injectMode = com.rvc.app.inject.InjectMode.SHIZUKU,
+                injectRunning = false,
+                shizukuBound = true,
+                pullResult = 960,
+            ),
+        )
+        assertTrue(
+            ShellMicHandoffPolicy.shouldFallbackToLocalMic(
+                usingShellMic = true,
+                injectMode = com.rvc.app.inject.InjectMode.SHIZUKU,
+                injectRunning = true,
+                shizukuBound = false,
+                pullResult = 960,
+            ),
+        )
+    }
+
+    @Test
+    fun shellCaptureExclusionPolicyAndServiceSourceGuardsKeepMicConcurrentAndAuthorized() {
+        assertEquals(listOf(2000), com.rvc.app.inject.WhaleInjectorExclusionPolicy.shellCaptureUids(2000, 10234))
+        assertEquals(emptyList<Int>(), com.rvc.app.inject.WhaleInjectorExclusionPolicy.shellCaptureUids(2000, 2000))
+        assertEquals(emptyList<Int>(), com.rvc.app.inject.WhaleInjectorExclusionPolicy.shellCaptureUids(-1, 10234))
+
+        fun source(rel: String): String {
+            val candidates = listOf(File("src/main/java/com/rvc/app/$rel"), File("android/app/src/main/java/com/rvc/app/$rel"))
+            return candidates.firstOrNull { it.isFile }?.readText() ?: error("missing $rel")
+        }
+        val service = source("inject/WhaleInjectorService.kt")
+        assertTrue(service.contains("const val TX_MIC_START = 13"))
+        assertTrue(service.contains("const val TX_MIC_PULL = 14"))
+        assertTrue(service.contains("const val TX_MIC_STOP = 15"))
+        assertTrue(service.contains("code == TX_ARM || code == TX_LIVE_PUSH || code == TX_MIC_START || code == TX_MIC_PULL || code == TX_MIC_STOP"))
+        assertTrue(service.contains("WhaleInjectorExclusionPolicy.shellCaptureUids(ShellAudioRecord.REC_UID, callerUid)"))
+        assertTrue(service.contains("stopShellMic(\"disarm: \$why\")"))
+
+        val preview = source("AppAudioPreview.kt")
+        assertTrue(preview.contains("captureBuilder.setPrivacySensitive(false)"))
+        assertTrue(preview.contains("ShellMicHandoffPolicy.shouldAttemptShellMic("))
+        assertTrue(preview.contains("ShellMicHandoffPolicy.shouldFallbackToLocalMic("))
+        assertTrue(preview.contains("WhaleShizukuLauncher.stopShellMic()"))
+    }
 }

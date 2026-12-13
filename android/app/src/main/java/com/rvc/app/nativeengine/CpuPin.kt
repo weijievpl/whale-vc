@@ -61,6 +61,19 @@ internal object CpuPin {
         val subset = cpus.filterIndexed { index, _ -> index % stride == offset }
         return if (subset.isNotEmpty()) subset else cpus
     }
+
+    /**
+     * Same-cluster ORT intra-op affinities (1-based IDs) for a stage whose caller is pinned to
+     * [stageCoreIds].first(): assigns the remaining intra-op workers to stageCoreIds[1..].
+     */
+    fun ortStageAffinities(threadCount: Int, stageCoreIds: List<Int>): String? {
+        if (threadCount <= 1 || stageCoreIds.isEmpty()) return null
+        val cpus = stageCoreIds.filter { it >= 0 }.distinct()
+        if (cpus.isEmpty()) return null
+        return (0 until threadCount - 1).joinToString(";") { idx ->
+            (cpus[(idx + 1) % cpus.size] + 1).toString()
+        }
+    }
 }
 
 /** Platform adapter isolated so the affinity policy remains a plain JVM-testable Kotlin file. */

@@ -673,7 +673,6 @@ class NativeRvcEngine(
     private val floatResampler = FloatResampler()
     private val streamMel = NativeMel.Sliding()
     private val speechGate = NativeSpeechGate(SR / 200, GATE_HOLD)
-    private val noiseFloor = AdaptiveNoiseFloorTracker()
     private val blockOrder = NativeBlockOrder()
     private val sola = NativeSola()
     private val fadeIn = FloatArray(XF) { i -> (0.5 - 0.5 * cos(PI * (i + 0.5) / XF)).toFloat() }
@@ -685,6 +684,8 @@ class NativeRvcEngine(
     @Volatile private var ph0Now = 0f
 
     @Volatile private var workerCpuIds: List<Int> = emptyList()
+    @Volatile private var featStageCores: List<Int> = emptyList()
+    @Volatile private var synStageCores: List<Int> = emptyList()
     @Volatile private var featAdpfSession: Any? = null
     @Volatile private var synAdpfSession: Any? = null
 
@@ -714,7 +715,8 @@ class NativeRvcEngine(
     private val featExec = Executors.newSingleThreadExecutor { r ->
         Thread({
             boost()
-            AndroidCpuPin.pinCurrentThread(CpuPin.stageCoreSubset(workerCpuIds, startOffset = 0, stride = 2))
+            val pinCores = featStageCores.firstOrNull()?.let { listOf(it) } ?: workerCpuIds
+            AndroidCpuPin.pinCurrentThread(pinCores)
             featAdpfSession = openInferenceAdpfForCurrentThread()
             r.run()
         }, "whale-feat")
@@ -722,7 +724,8 @@ class NativeRvcEngine(
     private val synExec = Executors.newSingleThreadExecutor { r ->
         Thread({
             boost()
-            AndroidCpuPin.pinCurrentThread(CpuPin.stageCoreSubset(workerCpuIds, startOffset = 1, stride = 2))
+            val pinCores = synStageCores.firstOrNull()?.let { listOf(it) } ?: workerCpuIds
+            AndroidCpuPin.pinCurrentThread(pinCores)
             synAdpfSession = openInferenceAdpfForCurrentThread()
             r.run()
         }, "whale-syn")
@@ -769,8 +772,8 @@ class NativeRvcEngine(
     private val stLag = ArrayList<Long>()
 
     fun workerCpuIdsSnapshot(): List<Int> = workerCpuIds.toList()
-    fun ortFeatAffinitySnapshot(): String = CpuPin.ortDisjointAffinities(effF, workerCpuIds, startOffset = 0, stride = 2).orEmpty()
-    fun ortSynAffinitySnapshot(): String = CpuPin.ortDisjointAffinities(effS, workerCpuIds, startOffset = 1, stride = 2).orEmpty()
+    fun ortFeatAffinitySnapshot(): String = CpuPin.ortStageAffinities(effF, featStageCores.ifEmpty { workerCpuIds }).orEmpty()
+    fun ortSynAffinitySnapshot(): String = CpuPin.ortStageAffinities(effS, synStageCores.ifEmpty { workerCpuIds }).orEmpty()
     fun effFeatThreadsSnapshot(): Int = effF
     fun effSynThreadsSnapshot(): Int = effS
     fun serialModeSnapshot(): Boolean = serial
@@ -831,33 +834,31 @@ class NativeRvcEngine(
         setIntraOpNumThreads(threads)
         setInterOpNumThreads(1)
         // Let intra-op workers sleep between Run calls to avoid idle CPU use.
-        // Assign disjoint, frequency-prioritized CPUs so both stages get Prime cores without contention.
+        // Keep each stage inside one homogeneous L2/frequency cluster (zero cross-cluster barrier stalls).
         addConfigEntry("session.intra_op.allow_spinning", "0")
-        CpuPin.ortDisjointAffinities(threads, workerCpuIds, startOffset = if (feature) 0 else 1, stride = 2)?.let {
+        val stageCores = if (feature) featStageCores else synStageCores
+        CpuPin.ortStageAffinities(threads, stageCores.ifEmpty { workerCpuIds })?.let {
             addConfigEntry("session.intra_op_thread_affinities", it)
         }
     }
 
     /**
-     * 特征/合成线程数自适应（PR-B：按频率降序排列性能核，6–8 核旗舰给 3/3 互不重叠核，留 2 核给采集/播放/UI）。
+     * 同簇线程与核分配（PR-B2：消除异构核跨 L2 同步卡顿；sm8750 上合成独享 4.32GHz 超大核簇 [6,7]，特征独享 3.53GHz 同簇 [0,1]）。
      */
     private fun effThreads() {
         val logicalCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
-        val prioritizedBigCores = CpuTopology.bigCoreIdsByFrequencyDesc(CpuTopology.readOnlineCores())
-        val plan = DeviceTierAutoTuner.recommendForPrioritizedCores(
-            logicalCores = logicalCores,
-            prioritizedBigCoreIds = prioritizedBigCores,
-            requestedFeatureThreads = config.featThreads,
-            requestedSynthThreads = config.synThreads,
-            requestedSerial = config.serial,
-        )
-        workerCpuIds = plan.bigCoreIds
-        effF = plan.featureThreads
-        effS = plan.synthThreads
-        serial = plan.serial
-        val topologyCount = if (plan.bigCoreIds.isEmpty()) logicalCores else plan.bigCoreIds.size
-        Log.i(TAG, "线程自适应：logical=$logicalCores prioritizedBig=${plan.bigCoreIds} → 特征/合成 $effF/$effS serial=$serial")
-        if ((config.featThreads != 0 || config.synThreads != 0) && plan.totalThreads > topologyCount) {
+        val onlineCores = CpuTopology.readOnlineCores()
+        val stagePlan = CpuTopology.planHomogeneousStages(onlineCores)
+        val prioritizedBigCores = CpuTopology.bigCoreIdsByFrequencyDesc(onlineCores)
+        workerCpuIds = prioritizedBigCores
+        featStageCores = stagePlan.featCores
+        synStageCores = stagePlan.synCores
+        effF = if (config.featThreads != 0) config.featThreads.coerceIn(1, 8) else stagePlan.featThreads
+        effS = if (config.synThreads != 0) config.synThreads.coerceIn(1, 8) else stagePlan.synThreads
+        serial = config.serial
+        val topologyCount = if (prioritizedBigCores.isEmpty()) logicalCores else prioritizedBigCores.size
+        Log.i(TAG, "同簇线程规划：logical=$logicalCores feat=$featStageCores($effF) syn=$synStageCores($effS) serial=$serial")
+        if ((config.featThreads != 0 || config.synThreads != 0) && effF + effS > topologyCount) {
             Log.w(TAG, "手动并行线程 $effF/$effS 合计超过可用性能核 $topologyCount，照用手动设置")
         }
     }
@@ -959,7 +960,6 @@ class NativeRvcEngine(
             phAcc = 0f
             sola.reset()
             speechGate.reset()
-            noiseFloor.reset()
             running = true
             onStatus("原生引擎已启动（${config.tier}档 ${config.tier.blockMs}ms，后端 $backendInUse，特征 ${effF}线/合成 ${effS}线${if (serial) "·串行" else "·并行"}）")
             Log.i(TAG, "native start role=${role.vid} tier=${config.tier} backend=$backendInUse emb=$netGEmb sr=${role.sr} index=${index != null}")
@@ -1192,14 +1192,12 @@ class NativeRvcEngine(
             try {
                 val serialBlock = serial
                 val t0 = System.nanoTime()
-                // 门限用原声判断，并叠加保守自适应底噪跟踪（PR-B：停顿静音可门控，防满载降频与 INT8 静音毛刺）。
-                val effectiveGateDb = noiseFloor.effectiveThresholdDb(config.gateDb)
-                val decision = speechGate.inspect(win48, pcm48.size, effectiveGateDb)
-                noiseFloor.observeBlockPeakDb(speechGate.peakDb)
+                // 门限用原声判断（RNNoise 降噪已在采集侧过滤底噪毛刺，此处保持用户 gateDb 不误切轻声人声）。
+                val decision = speechGate.inspect(win48, pcm48.size, config.gateDb)
                 val zeroTail = decision == NativeSpeechGate.Decision.TAIL && hasZeroTail(win48, pcm48.size, XF)
                 if (decision == NativeSpeechGate.Decision.QUIET || zeroTail) {
                     gated++
-                    if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "native 块#$id 静音（${"%.0f".format(speechGate.peakDb)}dB < ${"%.1f".format(effectiveGateDb)}）跳过推理 gate=$decision zeroTail=$zeroTail")
+                    if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "native 块#$id 静音（${"%.0f".format(speechGate.peakDb)}dB < ${config.gateDb}）跳过推理 gate=$decision zeroTail=$zeroTail")
                     emitSilence(block, tAvail, t0, id, tSubmitMono, clockSkewMs, AudioTimelineTelemetry.GATE_QUIET)
                     return@execute
                 }

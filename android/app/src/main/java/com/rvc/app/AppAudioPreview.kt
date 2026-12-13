@@ -16,6 +16,7 @@ import android.os.PerformanceHintManager
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
+import com.rvc.app.inject.WhaleShizukuLauncher
 import com.rvc.app.nativeengine.AdpfHint
 import com.rvc.app.nativeengine.AndroidCpuPin
 import com.rvc.app.nativeengine.AudioTimelineTelemetry
@@ -567,28 +568,35 @@ object AppAudioPreview {
                 if (selectedCaptureId >= 0 && preferredInput == null) {
                     core.logNative("[capture-route] selected input id=$selectedCaptureId unavailable; using platform default")
                 }
-                val captureBuilder = AudioRecord.Builder()
-                    .setAudioSource(capSrc)
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setSampleRate(INPUT_RATE)
-                            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
-                            .setEncoding(capEnc)
-                            .build(),
-                    )
-                    .setBufferSizeInBytes(maxOf(inMin * 2, INPUT_BLOCK * 8 * 4))
-                val builtRecord = captureBuilder.build()
-                rec = builtRecord
-                check(builtRecord.state == AudioRecord.STATE_INITIALIZED) { "AudioRecord 初始化失败" }
-                if (preferredInput != null) {
-                    val accepted = runCatching { builtRecord.setPreferredDevice(preferredInput) }.getOrDefault(false)
-                    if (!accepted) {
-                        core.logNative("[capture-route] setPreferredDevice rejected id=${preferredInput.id}; default route retained")
-                        runCatching { builtRecord.setPreferredDevice(null) }
-                    } else {
-                        core.logNative("[capture-route] preferred input accepted id=${preferredInput.id} name=${preferredInput.productName}")
+                val openLocalRecord: () -> AudioRecord = {
+                    val captureBuilder = AudioRecord.Builder()
+                        .setAudioSource(capSrc)
+                        .setAudioFormat(
+                            AudioFormat.Builder()
+                                .setSampleRate(INPUT_RATE)
+                                .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                                .setEncoding(capEnc)
+                                .build(),
+                        )
+                        .setBufferSizeInBytes(maxOf(inMin * 2, INPUT_BLOCK * 8 * 4))
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        runCatching { captureBuilder.setPrivacySensitive(false) }
                     }
+                    val built = captureBuilder.build()
+                    check(built.state == AudioRecord.STATE_INITIALIZED) { "AudioRecord 初始化失败" }
+                    if (preferredInput != null) {
+                        val accepted = runCatching { built.setPreferredDevice(preferredInput) }.getOrDefault(false)
+                        if (!accepted) {
+                            core.logNative("[capture-route] setPreferredDevice rejected id=${preferredInput.id}; default route retained")
+                            runCatching { built.setPreferredDevice(null) }
+                        } else {
+                            core.logNative("[capture-route] preferred input accepted id=${preferredInput.id} name=${preferredInput.productName}")
+                        }
+                    }
+                    built
                 }
+                val builtRecord = openLocalRecord()
+                rec = builtRecord
                 val capIsFloat = capEnc == AudioFormat.ENCODING_PCM_FLOAT
 
                 val outMin = AudioTrack.getMinBufferSize(
@@ -854,7 +862,7 @@ object AppAudioPreview {
                 // 输入全零熔断与回灌检测也在 capture 子线程中实现；这里不保留 Python 单线程死变量。
                 // M3 production path: native inference on the dedicated SPSC pipeline.
                 runTriplePipeline(
-                    tripleSession, sid, rec, track, oboeBridge, capIsFloat, rnn, rack,
+                    tripleSession, sid, rec, capSrc, openLocalRecord, track, oboeBridge, capIsFloat, rnn, rack,
                     core, context, onStatus, engine, tier.blockSamples, failed,
                 )
             } catch (t: Throwable) {
@@ -872,7 +880,9 @@ object AppAudioPreview {
                 if (activeNativeEngine === nativeEngine) activeNativeEngine = null
                 tripleSession?.let { sess ->
                     sess.stopping = true
-                    runCatching { rec?.stop() }
+                    val activeRec = synchronized(stateLock) { holders[sid]?.rec }
+                    runCatching { activeRec?.stop() }
+                    runCatching { WhaleShizukuLauncher.stopShellMic() }
                     // pause() unblocks a blocking track.write(); flush()/release() stay in the
                     // playback handoff closure so they never race a live child.
                     runCatching { track?.pause() }
@@ -903,6 +913,7 @@ object AppAudioPreview {
                         else captureClose.closeByParent()
                     } else {
                         runCatching { rec?.stop() }; runCatching { rec?.release() }
+                        runCatching { WhaleShizukuLauncher.stopShellMic() }
                         runCatching { rnnRef?.get()?.destroy() }
                         runCatching { EchidnaRack.release() }
                         runCatching { oboeBridge?.close() }
@@ -983,7 +994,7 @@ object AppAudioPreview {
      * M3 三线程 SPSC 管线，采集/推理/播放各司其职，生产默认启用。
      *
      * 线程职责严格分离：
-     *   · rvc-capture(-19)：只读 AudioRecord、跑 RNNoise/机架、投递 inputRing；不写播放设备。
+     *   · rvc-capture(-19)：只读 AudioRecord（或在 Shizuku 注入态切换为 shell 并发麦）、跑 RNNoise/机架、投递 inputRing；不写播放设备。
      *   · 本函数线程：唯一消费 inputRing 并聚齐 native hop，再调用 submitHop。
      *   · rvc-playback(-19)：唯一调用 track.write 与 VirtualMicEngine.writeRvcOutput 的线程，
      *                        保持 RvcResampler / InjectComfortNoise / sinkStream 的单写者状态。
@@ -992,6 +1003,8 @@ object AppAudioPreview {
         sess: ThreadingSession,
         sid: Int,
         rec: AudioRecord,
+        capSrc: Int,
+        openLocalRecord: () -> AudioRecord,
         track: AudioTrack,
         oboeBridge: OboeAudioBridge?,
         capIsFloat: Boolean,
@@ -1006,8 +1019,11 @@ object AppAudioPreview {
     ) {
         sess.inputRate = INPUT_RATE
         sess.outputRate = OUTPUT_RATE
+        val activeLocalRecRef = java.util.concurrent.atomic.AtomicReference<AudioRecord?>(rec)
         val captureClose = DelayedCloseHandoff {
-            runCatching { rec.stop() }; runCatching { rec.release() }
+            val currentLocal = activeLocalRecRef.getAndSet(null)
+            runCatching { currentLocal?.stop() }; runCatching { currentLocal?.release() }
+            runCatching { WhaleShizukuLauncher.stopShellMic() }
             runCatching { rnn?.destroy() }; runCatching { EchidnaRack.release() }
             runCatching { AudioMixBus.resetDpdf() }
         }
@@ -1044,14 +1060,82 @@ object AppAudioPreview {
             var echoWarned = false
             var rackBad = 0
             var rackBypassed = false
+            var usingShellMic = false
+            var lastShellMicFailMs = 0L
             try {
                 while (!sess.stopping && PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid)) {
-                    val n = if (capIsFloat) {
-                        rec.read(captureBuf, 0, captureBuf.size, AudioRecord.READ_BLOCKING)
+                    val nowMs = SystemClock.elapsedRealtime()
+                    if (ShellMicHandoffPolicy.shouldAttemptShellMic(
+                            injectMode = VirtualMicEngine.currentMode,
+                            injectRunning = VirtualMicEngine.isRunning(),
+                            shizukuBound = WhaleShizukuLauncher.isBound(),
+                            usingShellMic = usingShellMic,
+                            nowMs = nowMs,
+                            lastFailedAttemptMs = lastShellMicFailMs,
+                        )
+                    ) {
+                        val shellErr = WhaleShizukuLauncher.startShellMic(capSrc, INPUT_RATE)
+                        if (shellErr == null) {
+                            usingShellMic = true
+                            val oldLocal = activeLocalRecRef.getAndSet(null)
+                            synchronized(stateLock) {
+                                holders[sid]?.rec = null
+                                if (PreviewSession.isOwner(sid) && recorder === oldLocal) recorder = null
+                            }
+                            runCatching { oldLocal?.stop() }
+                            runCatching { oldLocal?.release() }
+                            AudioTimelineTelemetry.shared.updateSessionRuntimeFlags(
+                                captureSource = "SHELL_${sourceName(capSrc)}($capSrc)",
+                                injectMode = VirtualMicEngine.currentMode.name,
+                                injectRunning = true,
+                            )
+                            core.logNative("[shell-mic] 已切换至 Shizuku Shell 并发物理麦并释放本地 AudioRecord")
+                        } else {
+                            lastShellMicFailMs = nowMs
+                            core.logNative("[shell-mic] 启动失败，维持本地 AudioRecord：$shellErr")
+                        }
+                    }
+                    val n = if (usingShellMic) {
+                        val pulled = WhaleShizukuLauncher.pullShellMic(pcm16, pcm16.size)
+                        if (ShellMicHandoffPolicy.shouldFallbackToLocalMic(
+                                usingShellMic = usingShellMic,
+                                injectMode = VirtualMicEngine.currentMode,
+                                injectRunning = VirtualMicEngine.isRunning(),
+                                shizukuBound = WhaleShizukuLauncher.isBound(),
+                                pullResult = pulled,
+                            )
+                        ) {
+                            usingShellMic = false
+                            lastShellMicFailMs = SystemClock.elapsedRealtime()
+                            WhaleShizukuLauncher.stopShellMic()
+                            if (sess.stopping || !PreviewSession.isOwner(sid) || PreviewSession.isStopped(sid)) break
+                            val reopened = openLocalRecord()
+                            reopened.startRecording()
+                            activeLocalRecRef.set(reopened)
+                            synchronized(stateLock) {
+                                holders[sid]?.rec = reopened
+                                if (PreviewSession.isOwner(sid)) recorder = reopened
+                            }
+                            AudioTimelineTelemetry.shared.updateSessionRuntimeFlags(
+                                captureSource = "${sourceName(capSrc)}($capSrc)",
+                                injectMode = VirtualMicEngine.currentMode.name,
+                                injectRunning = VirtualMicEngine.isRunning(),
+                            )
+                            core.logNative("[shell-mic] shell 采集已断开（rc=$pulled），已回退至 App 本地 AudioRecord")
+                            continue
+                        }
+                        if (pulled > 0) for (i in 0 until pulled) captureBuf[i] = pcm16[i] / 32768.0f
+                        pulled
                     } else {
-                        val m = rec.read(pcm16, 0, pcm16.size)
-                        if (m > 0) for (i in 0 until m) captureBuf[i] = pcm16[i] / 32768.0f
-                        m
+                        val localRec = activeLocalRecRef.get()
+                            ?: throw IllegalStateException("本地 AudioRecord 不可用")
+                        if (capIsFloat) {
+                            localRec.read(captureBuf, 0, captureBuf.size, AudioRecord.READ_BLOCKING)
+                        } else {
+                            val m = localRec.read(pcm16, 0, pcm16.size)
+                            if (m > 0) for (i in 0 until m) captureBuf[i] = pcm16[i] / 32768.0f
+                            m
+                        }
                     }
                     if (sess.stopping) break
                     if (!readPolicy.onRead(n)) continue
