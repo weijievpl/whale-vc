@@ -4,7 +4,10 @@ import java.util.Collections
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import org.junit.Assert.assertFalse
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -13,6 +16,45 @@ import org.junit.Test
 
 /** JVM-only coverage for the generator shadow-loader and its 30 ms transition. */
 class NativeHotSwapTest {
+    @Test
+    fun `feature lease retries newly published generator after retirement race`() {
+        val leaseLock = Any()
+        val active = AtomicReference("old")
+        val running = AtomicBoolean(true)
+        val oldLeaseAttempted = CountDownLatch(1)
+        val publishReplacement = CountDownLatch(1)
+        val attempts = Collections.synchronizedList(mutableListOf<String>())
+        val acquired = AtomicReference<Pair<String, String>?>(null)
+        val featureWorker = Thread {
+            acquired.set(
+                acquirePublishedGeneratorLease(
+                    leaseLock = leaseLock,
+                    isRunning = running::get,
+                    activeGenerator = active::get,
+                ) { session ->
+                    attempts += session
+                    if (session == "old") {
+                        oldLeaseAttempted.countDown()
+                        check(publishReplacement.await(3, TimeUnit.SECONDS))
+                        null // The old session entered retirement after the pointer was published.
+                    } else {
+                        "lease:$session"
+                    }
+                },
+            )
+        }
+
+        featureWorker.start()
+        assertTrue("feature worker did not capture the old publication", oldLeaseAttempted.await(3, TimeUnit.SECONDS))
+        active.set("new")
+        publishReplacement.countDown()
+        featureWorker.join(3_000)
+
+        assertFalse("feature lease worker must complete", featureWorker.isAlive)
+        assertEquals(listOf("old", "new"), attempts.toList())
+        assertEquals("new" to "lease:new", acquired.get())
+    }
+
     @Test
     fun `crossfade is exactly 30 ms finite bounded and reaches the new block`() {
         assertEquals(1_440, NativeHotSwapCrossfade.FADE_SAMPLES)

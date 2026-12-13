@@ -46,8 +46,30 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.log10
+import kotlin.math.cos
+
+/**
+ * Acquire a lease for the currently published generator without turning a publication race into
+ * a silent feature-block drop. If the captured session has already begun retirement, reread the
+ * volatile publication and retry against the new session while the engine is still running.
+ */
+internal fun <S : Any, L : Any> acquirePublishedGeneratorLease(
+    leaseLock: Any,
+    isRunning: () -> Boolean,
+    activeGenerator: () -> S?,
+    acquireLease: (S) -> L?,
+): Pair<S, L>? = synchronized(leaseLock) {
+    var session = activeGenerator() ?: return@synchronized null
+    while (isRunning()) {
+        acquireLease(session)?.let { return@synchronized session to it }
+        if (!isRunning()) return@synchronized null
+        val published = activeGenerator() ?: return@synchronized null
+        if (published === session) return@synchronized null
+        session = published
+    }
+    null
+}
 
 /** Runs on the feature worker. The gate examines fresh, pre-denoise PCM at the user's dBFS threshold. */
 internal class NativeSpeechGate(private val fiveMs: Int, private val tailBlocks: Int) {
@@ -673,6 +695,14 @@ class NativeRvcEngine(
         GeneratorLease(session).also { generatorLeases.add(it) }
     }
 
+    private fun acquireActiveGeneratorLease(): Pair<GeneratorSession, GeneratorLease>? =
+        acquirePublishedGeneratorLease(
+            leaseLock = generatorLeaseLock,
+            isRunning = { running },
+            activeGenerator = { activeGenerator },
+            acquireLease = ::acquireGeneratorLease,
+        )
+
     private fun cancelGeneratorLeasesLocked() {
         generatorLeases.toList().forEach { it.cancel() }
     }
@@ -1113,12 +1143,11 @@ class NativeRvcEngine(
                 val a16 = decimator.process(win48, adv)
                 val tR = System.nanoTime()
                 val hub = HubertFeature(env, hubert!!, effF)
-                // Capture the feature-side index at task start. Index data is immutable and
-                // remains valid while a synth task publishes a new generator on synExec.
-                val generatorAtFeature = activeGenerator
-                    ?: throw NativeEngineException("热切换时没有活动生成器")
-                val lease = acquireGeneratorLease(generatorAtFeature)
-                    ?: throw NativeEngineException("生成器会话已在热切换/停止中")
+                // Read the published generator and acquire its session lease as one operation.
+                // If synExec published a replacement and began retiring the captured generator
+                // between those events, the lease helper rereads the publication and retries.
+                val (generatorAtFeature, lease) = acquireActiveGeneratorLease()
+                    ?: throw NativeEngineException("热切换/停止期间没有可租用的活动生成器")
                 generatorLease = lease
                 val keepRaw = generatorAtFeature.index != null && config.indexRate > 0.01f && config.protect < 0.5f
                 val hubOut = hub.runHubert(
