@@ -295,15 +295,46 @@ fun GlassRackScreen(
             }
         }
 
-        // ===== 连续 DSP 模块容器 =====
+        // ===== 可折叠专业调音参数区（默认收起，小白看预设、老手点开细调） =====
+        var expertExpanded by remember { mutableStateOf(activePreset == null && rackEnabled) }
+        val rackReduceMotion = LocalGlassReduceMotion.current
         GlassEntrance(3) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .glassMaterialCard()
-                    .animateContentSize()
+                    .then(if (rackReduceMotion) Modifier else Modifier.animateContentSize())
                     .graphicsLayer { alpha = rackContentAlpha },
             ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { expertExpanded = !expertExpanded }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "专业参数精调",
+                            fontSize = 14.5.sp,
+                            color = GlassPalette.Ink,
+                            fontWeight = FontWeight(600),
+                        )
+                        Text(
+                            text = if (expertExpanded) "高通 / 噪声门 / 五段均衡 / 压缩器" else "已启用 $activeModuleCount 个模块 · 点击展开微调",
+                            fontSize = 11.5.sp,
+                            color = GlassPalette.Ink3,
+                        )
+                    }
+                    Text(
+                        text = if (expertExpanded) "收起" else "展开",
+                        fontSize = 12.sp,
+                        color = GlassPalette.Primary,
+                        fontWeight = FontWeight(600),
+                    )
+                }
+                if (expertExpanded) {
+                RackDivider()
                 GlassModuleSection(
                     kind = "hpf",
                     title = "高通滤波",
@@ -382,6 +413,7 @@ fun GlassRackScreen(
                         "补偿", compMakeup, 0f, 12f, 0.5f, unit = " dB", dec = 1, showPlus = true,
                         onWrite = { vm.setCompMakeupDb(it) },
                     )
+                }
                 }
             }
         }

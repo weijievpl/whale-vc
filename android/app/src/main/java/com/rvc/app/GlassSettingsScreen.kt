@@ -127,20 +127,21 @@ fun GlassSettingsScreen(
         if (uri != null) vm.importBaseModel(uri, importingBaseModelKind)
     }
     var showQnnLicense by remember { mutableStateOf(false) }
+    var showOpenSourceNotices by remember { mutableStateOf(false) }
     val settingsContext = androidx.compose.ui.platform.LocalContext.current
     val themeStore = remember(settingsContext) { com.rvc.app.theme.CustomThemeStore(settingsContext) }
     var customBackground by remember { mutableStateOf(themeStore.image() != null) }
-    var islandEnabled by remember { mutableStateOf(settingsContext.getSharedPreferences("island", 0).getBoolean("enabled", false) && android.provider.Settings.canDrawOverlays(settingsContext)) }
+    var islandEnabled by remember { mutableStateOf(com.rvc.app.island.IslandOverlayService.isEnabled(settingsContext)) }
     var islandTriggerMode by remember { mutableStateOf(com.rvc.app.island.IslandOverlayService.triggerMode(settingsContext)) }
     var volumeArbiterEnabled by remember { mutableStateOf(com.rvc.app.hotkey.VolumeKeyTransportController.isEnabled(settingsContext)) }
+    var volumeExpandKey by remember { mutableStateOf(com.rvc.app.hotkey.VolumeKeyTransportController.expandKey(settingsContext)) }
     val volumeArbiterStatus by com.rvc.app.hotkey.VolumeKeyTransportController.status.collectAsState()
     var enableIslandAfterPermission by remember { mutableStateOf(false) }
     val islandPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         val granted = android.provider.Settings.canDrawOverlays(settingsContext)
-        islandEnabled = granted && enableIslandAfterPermission
+        val wanted = granted && enableIslandAfterPermission
         enableIslandAfterPermission = false
-        settingsContext.getSharedPreferences("island", 0).edit().putBoolean("enabled", islandEnabled).apply()
-        com.rvc.app.island.IslandOverlayService.setEnabled(settingsContext, islandEnabled)
+        islandEnabled = com.rvc.app.island.IslandOverlayService.setEnabled(settingsContext, wanted) && wanted
     }
     val photoImportScope = rememberCoroutineScope()
     val blurDp by com.rvc.app.theme.CustomThemeStore.blurDp.collectAsState()
@@ -157,8 +158,9 @@ fun GlassSettingsScreen(
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) {
             refreshHotkeyEnabled()
             volumeArbiterEnabled = com.rvc.app.hotkey.VolumeKeyTransportController.isEnabled(settingsContext)
+            volumeExpandKey = com.rvc.app.hotkey.VolumeKeyTransportController.expandKey(settingsContext)
             if (volumeArbiterEnabled) com.rvc.app.hotkey.VolumeKeyTransportController.refreshAccessibility(settingsContext)
-            islandEnabled = settingsContext.getSharedPreferences("island",0).getBoolean("enabled",false) && android.provider.Settings.canDrawOverlays(settingsContext)
+            islandEnabled = com.rvc.app.island.IslandOverlayService.isEnabled(settingsContext)
             islandTriggerMode = com.rvc.app.island.IslandOverlayService.triggerMode(settingsContext)
         } }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -365,13 +367,6 @@ fun GlassSettingsScreen(
                         onDownload = { vm.downloadBaseModel(NativeBaseModels.Kind.SILERO_VAD) },
                         onImport = { importingBaseModelKind = NativeBaseModels.Kind.SILERO_VAD; baseModelPicker.launch(arrayOf("*/*")) },
                     )
-                    NativeBaseModelRow(
-                        kind = NativeBaseModels.Kind.SILERO_VAD,
-                        ready = baseModelStatus.vadReady,
-                        downloading = downloading,
-                        onDownload = { vm.downloadBaseModel(NativeBaseModels.Kind.SILERO_VAD) },
-                        onImport = { importingBaseModelKind = NativeBaseModels.Kind.SILERO_VAD; baseModelPicker.launch(arrayOf("*/*")) },
-                    )
                     if (!downloading && !importResult.isNullOrBlank()) {
                         Text(importResult!!, fontSize = 11.sp, color = GlassPalette.Ink3)
                     }
@@ -476,23 +471,20 @@ fun GlassSettingsScreen(
             com.rvc.app.theme.PhotoThemeSlider(value=overlayAlpha, valueRange=0f..1f, onValueChange=themeStore::setOverlay)
             Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                 listOf(0xFFEC6A4A,0xFF5B8CFF,0xFFF27297,0xFFD56BFF,0xFF2FD3A6,0xFF1A1A22).forEach { color ->
-                    androidx.compose.foundation.layout.Box(Modifier.weight(1f).height(30.dp).clip(RoundedCornerShape(99.dp)).background(androidx.compose.ui.graphics.Color(color)).clickable {
+                    androidx.compose.foundation.layout.Box(Modifier.weight(1f).height(30.dp).clip(GlassPalette.PillShape).background(androidx.compose.ui.graphics.Color(color)).clickable {
                         themeStore.setAccent(color.toInt())
                         GlassPalette.setThemePrimary(androidx.compose.ui.graphics.Color(color))
                     })
                 }
             }
             SectionLabel2("灵动岛与音量键")
-            SettingsSwitchRow(title="灵动岛悬浮工作台", subtitle="悬浮窗授权后，随音频服务运行", checked=islandEnabled, onCheckedChange={ enabled ->
+            SettingsSwitchRow(title="灵动岛悬浮工作台", subtitle="悬浮窗授权后常驻显示，退出重进自动恢复", checked=islandEnabled, onCheckedChange={ enabled ->
                 if (!enabled) {
-                    islandEnabled = false
                     enableIslandAfterPermission = false
-                    settingsContext.getSharedPreferences("island",0).edit().putBoolean("enabled",false).apply()
-                    com.rvc.app.island.IslandOverlayService.setEnabled(settingsContext,false)
+                    com.rvc.app.island.IslandOverlayService.setEnabled(settingsContext, false)
+                    islandEnabled = false
                 } else if (android.provider.Settings.canDrawOverlays(settingsContext)) {
-                    islandEnabled = true
-                    settingsContext.getSharedPreferences("island",0).edit().putBoolean("enabled",true).apply()
-                    com.rvc.app.island.IslandOverlayService.setEnabled(settingsContext,true)
+                    islandEnabled = com.rvc.app.island.IslandOverlayService.setEnabled(settingsContext, true)
                 } else {
                     islandEnabled = false
                     enableIslandAfterPermission = true
@@ -515,8 +507,35 @@ fun GlassSettingsScreen(
                     com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)
                 }, Modifier.weight(1f))
             }
+            Text("双击唤出悬浮窗按键（单击正常调音量）", fontSize=13.sp, color=GlassPalette.Ink2)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                M3EngineChoice(
+                    com.rvc.app.hotkey.VolumeKeyStateMachine.Key.VOLUME_UP.storageValue,
+                    "音量上键（默认）",
+                    "长按下键保命原声",
+                    volumeExpandKey.storageValue,
+                    { value ->
+                        val picked = com.rvc.app.hotkey.VolumeKeyStateMachine.Key.fromStorage(value)
+                        volumeExpandKey = picked
+                        com.rvc.app.hotkey.VolumeKeyTransportController.setExpandKey(settingsContext, picked)
+                    },
+                    Modifier.weight(1f),
+                )
+                M3EngineChoice(
+                    com.rvc.app.hotkey.VolumeKeyStateMachine.Key.VOLUME_DOWN.storageValue,
+                    "音量下键",
+                    "兼容旧版手感",
+                    volumeExpandKey.storageValue,
+                    { value ->
+                        val picked = com.rvc.app.hotkey.VolumeKeyStateMachine.Key.fromStorage(value)
+                        volumeExpandKey = picked
+                        com.rvc.app.hotkey.VolumeKeyTransportController.setExpandKey(settingsContext, picked)
+                    },
+                    Modifier.weight(1f),
+                )
+            }
             SettingsSwitchRow(
-                title = "音量键三级仲裁（默认关闭）",
+                title = "物理音量键盲操（默认关闭）",
                 subtitle = volumeArbiterStatus,
                 checked = volumeArbiterEnabled,
                 onCheckedChange = { enabled ->
@@ -527,23 +546,33 @@ fun GlassSettingsScreen(
             )
             val activeChannel = com.rvc.app.hotkey.VolumeKeyTransportController.arbiter.activeChannel()
             val rootRouteStatus = when (activeChannel) {
-                com.rvc.app.hotkey.VolumeKeyTransportArbiter.Channel.ROOT -> "ROOT"
-                com.rvc.app.hotkey.VolumeKeyTransportArbiter.Channel.SHIZUKU -> "Shizuku"
-                com.rvc.app.hotkey.VolumeKeyTransportArbiter.Channel.ACCESSIBILITY -> "无障碍"
+                com.rvc.app.hotkey.VolumeKeyTransportArbiter.Channel.ROOT -> "Root 通道"
+                com.rvc.app.hotkey.VolumeKeyTransportArbiter.Channel.SHIZUKU -> "Shizuku 免 Root"
+                com.rvc.app.hotkey.VolumeKeyTransportArbiter.Channel.ACCESSIBILITY -> "零读屏无障碍"
                 null -> "未激活"
             }
-            Text("当前唯一音量键通道：$rootRouteStatus", fontSize=11.sp, color=if (activeChannel != null) GlassPalette.Ok else GlassPalette.Ink3)
-            Text("隐私：仅读取 EV_KEY 音量上/下键 code 114/115；其他事件在源头丢弃，repeat 不转发、不记录、不落盘。无障碍通道不读取屏幕内容。", fontSize=10.5.sp, color=GlassPalette.Ink3)
+            Text("当前按键通道：$rootRouteStatus", fontSize=11.sp, color=if (activeChannel != null) GlassPalette.Ok else GlassPalette.Ink3)
+            Text("隐私承诺：仅监听音量上下键，绝不读取屏幕内容、不记录其他按键、不上传任何输入数据。", fontSize=11.sp, color=GlassPalette.Ink3)
             SettingsSwitchRow(title="零读屏无障碍后备（仅手动授权）", subtitle=if (hotkeyEnabled) "系统无障碍已开启" else "仅当 Root 与 Shizuku 不可用时接管", checked=hotkeyEnabled, onCheckedChange={
                 settingsContext.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             })
         } }
 
-        // ===== 4. 设备摘要（极简硬件信息，仅保留真正需要一眼看清的项） =====
+        // ===== 4. 权限、保活与设备摘要 =====
         GlassEntrance(4) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionLabel2("权限保活与关于")
+            SectionLabel2("权限与保活")
 
-            val resolvedSoc = (soc ?: RoleManager.effectiveSoc()).ifBlank { "未知" }
+            var asyncSoc by remember { mutableStateOf(soc.orEmpty()) }
+            LaunchedEffect(soc) {
+                if (!soc.isNullOrBlank()) {
+                    asyncSoc = soc!!
+                } else {
+                    asyncSoc = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching { RoleManager.effectiveSoc() }.getOrDefault("")
+                    }
+                }
+            }
+            val resolvedSoc = asyncSoc.ifBlank { "检测中…" }
             val socDisplay = if (resolvedSoc.equals("sm8750", true)) "骁龙 8 Elite" else resolvedSoc
             val socCode = if (resolvedSoc.equals("sm8750", true)) "sm8750" else null
             val rootOk = rootType.isNotBlank() && !rootType.equals("none", ignoreCase = true) && rootType != "无"
@@ -755,13 +784,52 @@ fun GlassSettingsScreen(
                         )
                     }
                 })
+                GlassInfoRow("开源许可与声明", "GPL-3.0", onClick = { showOpenSourceNotices = true })
                 GlassInfoRow(
                     "版本", "${vm.core.appVersionName()} · ${BuildConfig.GIT_BUILD_METADATA}", last = true,
                     onClick = {
                         taps++
-                        if (taps >= 5 && BuildConfig.DEBUG) { taps = 0; onOpenDebug() }
+                        if (taps >= 5 && BuildConfig.DEBUG) { taps = 0; showOpenSourceNotices = false; onOpenDebug() }
                     },
                 )
+            }
+            if (showOpenSourceNotices) {
+                val noticeCtx = androidx.compose.ui.platform.LocalContext.current
+                OverlayDialog(
+                    show = true,
+                    title = "开源许可与第三方声明",
+                    summary = "鲸变 WhaleVC 以 GNU General Public License v3.0 (GPL-3.0-only) 发布，完整源代码与许可证文本公开在 GitHub 仓库。",
+                    onDismissRequest = { showOpenSourceNotices = false },
+                ) {
+                    Text(
+                        text = "核心开源依赖：\n" +
+                            "• ONNX Runtime / Oboe / DPDFNet (MIT / Apache-2.0)\n" +
+                            "• RNNoise (BSD-3-Clause)\n" +
+                            "• Capsule / Haze / Miuix / Backdrop / MaterialKolor (Apache-2.0)\n" +
+                            "• Shizuku (Apache-2.0) · MicMask 量化链移植 (GPL-3.0)\n" +
+                            "• 开源音色广场模型：Apache-2.0 / CSTR VCTK (CC BY 4.0)\n" +
+                            "• 本 APK 不内置高通 QNN 等任何专有库。",
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        color = GlassPalette.Ink2,
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    )
+                    GlassActionButton(
+                        "查看完整 THIRD_PARTY_NOTICES.md",
+                        onClick = {
+                            runCatching {
+                                noticeCtx.startActivity(
+                                    android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse("https://github.com/weijievpl/whale-vc/blob/main/THIRD_PARTY_NOTICES.md"),
+                                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }
+                        },
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    GlassActionButton("关闭", primary = true, onClick = { showOpenSourceNotices = false })
+                }
             }
         } }
     }

@@ -171,17 +171,36 @@ private fun PermissionRow(
     optional: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val cardShape = com.kyant.capsule.ContinuousRoundedRectangle(
+        com.rvc.app.ui.design.WhaleTokens.CornerRadius.md.dp,
+        continuity = com.kyant.capsule.continuities.G2Continuity(),
+    )
+    val badgeBg = if (granted) GlassPalette.okSoft() else GlassPalette.warnSoft()
+    val badgeFg = if (granted) GlassPalette.Ok else GlassPalette.Warn
     Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(GlassPalette.Surface).padding(horizontal = 12.dp, vertical = 10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(GlassPalette.Surface)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = GlassPalette.Ink)
             Spacer(Modifier.height(2.dp))
-            Text(subtitle, fontSize = 11.sp, color = GlassPalette.Ink3)
+            Text(subtitle, fontSize = 11.5.sp, color = GlassPalette.Ink2)
         }
-        Text(if (granted) "✓ 已授权" else if (optional) "可选" else "待授权", fontSize = 10.5.sp, color = if (granted) GlassPalette.Ok else GlassPalette.Warn)
+        Text(
+            text = if (granted) "已授权" else if (optional) "可选" else "待授权",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = badgeFg,
+            modifier = Modifier
+                .clip(GlassPalette.PillShape)
+                .background(badgeBg)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        )
         if (!granted || optional) GlassSmallActionButton(action, onClick)
     }
 }

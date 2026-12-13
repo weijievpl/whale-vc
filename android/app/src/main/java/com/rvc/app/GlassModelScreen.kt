@@ -301,7 +301,7 @@ fun GlassModelScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = if (subTab == 1) "模型广场" else "模型",
+                    text = if (subTab == 1) "音色广场" else "音色",
                     fontSize = GlassPalette.Compact.PageTitle.sp,
                     color = GlassPalette.Ink,
                     fontWeight = androidx.compose.ui.text.font.FontWeight(700),
@@ -788,7 +788,18 @@ fun GlassModelScreen(
                 )
             }
         } else {
-            // ===== 模型广场：筛选 + 云端同步状态 + 双列海报网格 + 本地导入 =====
+            // ===== 纯开源全芯片音色广场（Apache-2.0 六音色一键直导） =====
+            GlassVoicePlazaSection(
+                roles = roles,
+                currentRoleId = currentRoleId,
+                onUseRole = { roleId -> vm.setCurrentRole(roleId) },
+                onRoleInstalled = { roleId ->
+                    vm.refreshRoles()
+                    vm.setCurrentRole(roleId)
+                },
+                onStatus = { msg -> vm.postNotice(msg) },
+            )
+            // ===== 更多云端与本地角色筛选网格 =====
             ModelFilterRow(
                 filters = listOf("全部", "内置/已装", "云端"),
                 selectedIndex = filterIdx,
