@@ -81,25 +81,8 @@ class RvcCore(applicationContext: Context) {
     fun setCaptureAudioSource(src: Int) { prefs.edit().putInt("capture_audio_source", src).apply() }
     fun captureEncoding(): Int = android.media.AudioFormat.ENCODING_PCM_16BIT
 
-    fun rackJsonSafe(): String? {
-        if (!prefs.getBoolean("rack_enabled", false)) return null
-        val p = EchidnaRack.Params(
-            gateOn = prefs.getBoolean("rack_gate_on", false),
-            gateThresholdDb = prefs.getFloat("rack_gate_th", -50f),
-            eqOn = prefs.getBoolean("rack_eq_on", false) || prefs.getBoolean("rack_hpf_on", true),
-            eqGains = listOf(
-                prefs.getFloat("rack_eq0", 0f), prefs.getFloat("rack_eq1", 0f),
-                prefs.getFloat("rack_eq2", 0f), prefs.getFloat("rack_eq3", 0f),
-                prefs.getFloat("rack_eq4", 0f),
-            ),
-            compOn = prefs.getBoolean("rack_comp_on", false),
-            compThresholdDb = prefs.getFloat("rack_comp_th", -24f),
-            compRatio = prefs.getFloat("rack_comp_ratio", 3f),
-            compMakeupDb = prefs.getFloat("rack_comp_makeup", 3f),
-            highpassOn = prefs.getBoolean("rack_hpf_on", true),
-            highpassHz = prefs.getFloat("rack_hpf_hz", 80f),
-        )
-        return p.toJson()
+    fun rackJsonSafe(): String {
+        return EchidnaRack.fromPreferences(prefs).toJson()
     }
 
     fun appVersionName(): String = try {

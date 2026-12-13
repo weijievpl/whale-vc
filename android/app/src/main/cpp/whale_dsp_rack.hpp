@@ -24,6 +24,7 @@ inline constexpr std::size_t kReverbCapacity = 8192;
 
 // Stable configuration data passed into the engine. Defaults are transparent.
 struct RackConfig {
+    bool enabled = true;
     bool gateEnabled = false;
     float gateThresholdDb = -50.0f;
     float gateReleaseMs = 120.0f;
@@ -251,6 +252,7 @@ inline bool parseConfig(const char* json, std::size_t length, RackConfig* config
     *config = RackConfig{};
     if (json == nullptr || length == 0) return true;
     const char* const end = json + length;
+    readBool(Range{json, end}, "master_enabled", &config->enabled);
     Range object;
     if (findObject(json, end, "gate", &object)) {
         readBool(object, "enabled", &config->gateEnabled);
@@ -327,17 +329,32 @@ public:
           reverbDelays_(makeReverbDelays(sampleRate)),
           inputScratch_(new float[maxFrames * channels]),
           outputScratch_(new float[maxFrames * channels]) {
-        for (std::size_t i = 0; i < kMaxEqBands; ++i) {
-            equalizers_[i] = detail::makePeaking(config.eqFrequencyHz[i], config.eqGainDb[i],
-                                                  config.eqQ[i], sampleRate_);
-        }
+        refreshCoefficients();
         config_.reverbWet = detail::clampFinite(config_.reverbWet, 0.0f, 0.5f, 0.12f);
+    }
+
+    // Called by the capture-thread owner between blocks. It preserves filter, gate,
+    // compressor and reverb histories while replacing only sanitized coefficients.
+    void updateConfiguration(const RackConfig& config) {
+        config_ = config;
+        config_.gateThresholdDb = detail::clampFinite(config_.gateThresholdDb, -90.0f, 0.0f, -50.0f);
+        config_.gateReleaseMs = detail::clampFinite(config_.gateReleaseMs, 5.0f, 2000.0f, 120.0f);
+        config_.highpassHz = detail::clampFinite(config_.highpassHz, 10.0f, 80000.0f, 80.0f);
+        config_.compressorThresholdDb = detail::clampFinite(config_.compressorThresholdDb, -60.0f, 0.0f, -24.0f);
+        config_.compressorRatio = detail::clampFinite(config_.compressorRatio, 1.0f, 20.0f, 3.0f);
+        config_.compressorMakeupDb = detail::clampFinite(config_.compressorMakeupDb, -24.0f, 24.0f, 0.0f);
+        config_.reverbWet = detail::clampFinite(config_.reverbWet, 0.0f, 0.5f, 0.12f);
+        refreshCoefficients();
     }
 
     int process(const float* input, float* output, std::size_t frames) {
         if (input == nullptr || output == nullptr || frames == 0) return kStatusInvalidArgument;
         if (frames > maxFrames_) return kStatusFrameLimit;
         const std::size_t samples = frames * channels_;
+        if (!config_.enabled) {
+            std::copy(input, input + samples, output);
+            return kStatusOk;
+        }
         for (std::size_t i = 0; i < samples; ++i) {
             const std::size_t channel = i % channels_;
             ChannelState& state = state_[channel];
@@ -427,6 +444,16 @@ public:
     float* outputScratch() { return outputScratch_.get(); }
 
 private:
+    void refreshCoefficients() {
+        highpass_ = detail::makeHighpass(config_.highpassHz, sampleRate_);
+        gateThreshold_ = detail::dbToLinear(config_.gateThresholdDb);
+        gateRelease_ = detail::smoothingCoefficient(config_.gateReleaseMs, sampleRate_);
+        for (std::size_t i = 0; i < kMaxEqBands; ++i) {
+            equalizers_[i] = detail::makePeaking(config_.eqFrequencyHz[i], config_.eqGainDb[i],
+                                                  config_.eqQ[i], sampleRate_);
+        }
+    }
+
     static std::array<std::size_t, kReverbLines> makeReverbDelays(uint32_t sampleRate) {
         constexpr std::array<float, kReverbLines> seconds{{
             0.0171f, 0.0183f, 0.0197f, 0.0211f, 0.0227f, 0.0241f, 0.0257f, 0.0271f,

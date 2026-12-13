@@ -447,8 +447,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      * 每次切到模型页都要走一遍目录树 —— 外部存储慢的时候会明显掉帧。
      * 改成后台线程扫，结果回主线程写 StateFlow。
      */
-    fun refreshRoles() {
-        viewModelScope.launch(Dispatchers.IO) {
+    fun refreshRoles(): kotlinx.coroutines.Job {
+        return viewModelScope.launch(Dispatchers.IO) {
             val list: List<RoleInfo> = runCatching<List<RoleInfo>> {
                 RoleManager.scanRoles(core.filesDir)
             }.getOrElse { emptyList() }
@@ -471,6 +471,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Select a native stream-qdq role; legacy role data remains visible but cannot run in M3. */
     fun setCurrentRole(id: String) {
+        if (roleDeletionInProgress) {
+            _notice.value = "角色删除停机事务进行中，请稍后再切换"
+            return
+        }
         val selected = _roles.value.firstOrNull { it.modelId == id }
         if (selected == null) { _notice.value = "未找到这个角色，请刷新角色列表"; return }
         if (!RoleManager.isStreamQdqRole(selected.dir)) {
@@ -505,21 +509,47 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      * 同步做磁盘操作，后台正在导入大音色包时会阻塞主线程甚至触发 ANR。
      */
     fun deleteRole(modelId: String) {
+        if (roleDeletionInProgress) {
+            _notice.value = "已有角色删除事务正在进行"
+            return
+        }
+        roleDeletionInProgress = true
         viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                runCatching { RoleManager.deleteRole(core.filesDir, core.prefs, modelId) }.getOrDefault(false)
-            }
-            refreshRoles()
-            if (ok) {
-                if (AppAudioPreview.isRunning()) {
-                    AppAudioPreview.stop()
-                    _halActive.value = false
-                    _notice.value = "角色已删除，试听已停止"
-                } else {
-                    _notice.value = "角色已删除"
+            var stoppedCurrentRole = false
+            try {
+                val ok = try {
+                    RoleDeletionTransaction.run(
+                        isCurrentRole = modelId == _currentRoleId.value,
+                        stopAndAwait = {
+                            setHalActive(false, forceStop = true)
+                            voiceStopJob?.join()
+                            check(!AppAudioPreview.isRunning() && !VirtualMicEngine.isRunning()) {
+                                "统一停机事务结束后音频句柄仍处于运行状态"
+                            }
+                            stoppedCurrentRole = true
+                        },
+                        delete = {
+                            withContext(Dispatchers.IO) {
+                                runCatching { RoleManager.deleteRole(core.filesDir, core.prefs, modelId) }
+                                    .getOrDefault(false)
+                            }
+                        },
+                    )
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: Throwable) {
+                    RvcDiagnostics.record("Role deletion transaction failed: ${failure.javaClass.simpleName}")
+                    false
                 }
-            } else {
-                _notice.value = "删除失败"
+                // Keep start/switch gated until the post-delete role scan has committed its state.
+                refreshRoles().join()
+                _notice.value = when {
+                    ok && stoppedCurrentRole -> "角色已删除，变声与注入通道已安全停止"
+                    ok -> "角色已删除"
+                    else -> "删除失败；当前角色停机事务未完成或角色文件不可删除"
+                }
+            } finally {
+                roleDeletionInProgress = false
             }
         }
     }
@@ -1222,11 +1252,16 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         debugLog("[lifecycle] onStart → 不重建引擎（后台未中断）")
     }
 
+    private var roleDeletionInProgress = false
     private var voiceStartJob: kotlinx.coroutines.Job? = null
     private var voiceStopJob: kotlinx.coroutines.Job? = null
 
     /** 先启动本机变声，再按当前模式和授权状态自动建立注入。 */
     fun setHalActive(active: Boolean, forceStop: Boolean = false) {
+        if (active && roleDeletionInProgress) {
+            _notice.value = "角色删除停机事务进行中，请稍后再启动"
+            return
+        }
           RvcDiagnostics.record("ViewModel.setHalActive active=$active")
         // 【v0.3.6 边界修复】用户主动停止变声时，必须清掉"因后台挂起"的标记。
         if (!active) suspendedByBackground = false
@@ -2777,7 +2812,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     val debugBrightness: StateFlow<Int> = _debugBrightness.asStateFlow()
 
     // ---------------- 效果机架（WhaleVC 自研 C++17 DSP）----------------
-    // 参数即时写 prefs；引擎在下一次 AppAudioPreview.start 时用 JSON 重建。
+    // Parameters are persisted and coalesced to the capture thread between audio blocks.
     private val _rackEnabled = MutableStateFlow(core.prefs.getBoolean("rack_enabled", false))
     val rackEnabled: StateFlow<Boolean> = _rackEnabled.asStateFlow()
     private val _gateOn = MutableStateFlow(core.prefs.getBoolean("rack_gate_on", false))
@@ -2808,29 +2843,38 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     val highpassOn: StateFlow<Boolean> = _highpassOn.asStateFlow()
     private val _highpassHz = MutableStateFlow(core.prefs.getFloat("rack_hpf_hz", 80f))
     val highpassHz: StateFlow<Float> = _highpassHz.asStateFlow()
+    private val _reverbOn = MutableStateFlow(core.prefs.getBoolean("rack_reverb_on", false))
+    private val _reverbWetPercent = MutableStateFlow(core.prefs.getFloat("rack_reverb_wet", 12f))
 
-    fun setRackEnabled(v: Boolean) { _rackEnabled.value = v; core.prefs.edit().putBoolean("rack_enabled", v).apply() }
-    fun setGateOn(v: Boolean) { _gateOn.value = v; core.prefs.edit().putBoolean("rack_gate_on", v).apply(); onParamsChanged() }
-    fun setGateThresholdDb(v: Float) { _gateThresholdDb.value = v; core.prefs.edit().putFloat("rack_gate_th", v).apply() }
-    fun setEqOn(v: Boolean) { _eqOn.value = v; core.prefs.edit().putBoolean("rack_eq_on", v).apply(); onParamsChanged() }
+    private fun publishRackConfiguration() {
+        AppAudioPreview.updateRackConfiguration(rackJson() ?: return)
+    }
+
+    fun setRackEnabled(v: Boolean) { _rackEnabled.value = v; core.prefs.edit().putBoolean("rack_enabled", v).apply(); publishRackConfiguration() }
+    fun setGateOn(v: Boolean) { _gateOn.value = v; core.prefs.edit().putBoolean("rack_gate_on", v).apply(); publishRackConfiguration() }
+    fun setGateThresholdDb(v: Float) { _gateThresholdDb.value = v; core.prefs.edit().putFloat("rack_gate_th", v).apply(); publishRackConfiguration() }
+    fun setEqOn(v: Boolean) { _eqOn.value = v; core.prefs.edit().putBoolean("rack_eq_on", v).apply(); publishRackConfiguration() }
     fun setEqGain(i: Int, v: Float) {
         _eqGains.value = _eqGains.value.toMutableList().also { it[i] = v }
         core.prefs.edit().putFloat("rack_eq$i", v).apply()
+        publishRackConfiguration()
     }
-    fun setCompOn(v: Boolean) { _compOn.value = v; core.prefs.edit().putBoolean("rack_comp_on", v).apply(); onParamsChanged() }
-    fun setCompThresholdDb(v: Float) { _compThresholdDb.value = v; core.prefs.edit().putFloat("rack_comp_th", v).apply() }
-    fun setCompRatio(v: Float) { _compRatio.value = v; core.prefs.edit().putFloat("rack_comp_ratio", v).apply() }
-    fun setCompMakeupDb(v: Float) { _compMakeupDb.value = v; core.prefs.edit().putFloat("rack_comp_makeup", v).apply() }
-    fun setHighpassOn(v: Boolean) { _highpassOn.value = v; core.prefs.edit().putBoolean("rack_hpf_on", v).apply(); onParamsChanged() }
-    fun setHighpassHz(v: Float) { _highpassHz.value = v; core.prefs.edit().putFloat("rack_hpf_hz", v).apply() }
+    fun setCompOn(v: Boolean) { _compOn.value = v; core.prefs.edit().putBoolean("rack_comp_on", v).apply(); publishRackConfiguration() }
+    fun setCompThresholdDb(v: Float) { _compThresholdDb.value = v; core.prefs.edit().putFloat("rack_comp_th", v).apply(); publishRackConfiguration() }
+    fun setCompRatio(v: Float) { _compRatio.value = v; core.prefs.edit().putFloat("rack_comp_ratio", v).apply(); publishRackConfiguration() }
+    fun setCompMakeupDb(v: Float) { _compMakeupDb.value = v; core.prefs.edit().putFloat("rack_comp_makeup", v).apply(); publishRackConfiguration() }
+    fun setHighpassOn(v: Boolean) { _highpassOn.value = v; core.prefs.edit().putBoolean("rack_hpf_on", v).apply(); publishRackConfiguration() }
+    fun setHighpassHz(v: Float) { _highpassHz.value = v; core.prefs.edit().putFloat("rack_hpf_hz", v).apply(); publishRackConfiguration() }
+    fun setReverbOn(v: Boolean) { _reverbOn.value = v; core.prefs.edit().putBoolean("rack_reverb_on", v).apply(); publishRackConfiguration() }
+    fun setReverbWetPercent(v: Float) { _reverbWetPercent.value = v; core.prefs.edit().putFloat("rack_reverb_wet", v).apply(); publishRackConfiguration() }
 
     /** 当前机架参数 → 兼容 EchidnaRack JSON 预设（供 AppAudioPreview 建引擎）。 */
     fun rackJson(): String? {
-        if (!_rackEnabled.value) return null
         val p = EchidnaRack.Params(
+            masterEnabled = _rackEnabled.value,
             gateOn = _gateOn.value,
             gateThresholdDb = _gateThresholdDb.value,
-            eqOn = _eqOn.value || _highpassOn.value,
+            eqOn = _eqOn.value,
             eqGains = _eqGains.value,
             compOn = _compOn.value,
             compThresholdDb = _compThresholdDb.value,
@@ -2838,6 +2882,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             compMakeupDb = _compMakeupDb.value,
             highpassOn = _highpassOn.value,
             highpassHz = _highpassHz.value,
+            reverbOn = _reverbOn.value,
+            reverbWetPercent = _reverbWetPercent.value,
         )
         return p.toJson()
     }
@@ -3516,6 +3562,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             enabled = _injectAuto.value,
             open = open,
             openPresets = openPresets,
+            openUids = arbiterTargetUids.toSet(),
             nowMs = System.currentTimeMillis(),
             lastActiveMs = lastActiveMs,
         )
@@ -3532,6 +3579,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 withContext(Dispatchers.Main) {
                     // 只对目标真正用到的 preset 建 mix，不再无脑 6 条
                     applyArbiterPresets(action.presets)
+                    arbiterTargetUids = action.targetUids.toIntArray()
                     setInjectRunningSilently(true)
                 }
             }
@@ -3545,6 +3593,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 仲裁器最近一次建立注入时用的 preset 集合（用于判断"要不要重建"）。 */
     @Volatile private var openPresets: Set<Int> = emptySet()
+    /** Only real UIDs observed in RecordActivityMonitor; empty means preset matching. */
+    @Volatile private var arbiterTargetUids: IntArray = intArrayOf()
+    @Volatile private var arbiterTargetPresets: IntArray = intArrayOf()
 
     // ============ 【v0.4.13a / P0-04】初始化必须放在类尾 ============
     //
@@ -3571,13 +3622,70 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private fun applyArbiterPresets(presets: Set<Int>) {
         openPresets = presets
         val targets = VirtualMicEngine.Target.entries.filter { it.preset in presets }.toSet()
-        if (targets.isNotEmpty()) _injectTargets.value = targets
+        _injectTargets.value = targets
+        arbiterTargetPresets = presets.toIntArray()
     }
 
     /** 仲裁器内部开关注入：不弹提示语（用户没点，不该被通知刷屏）。 */
     private fun setInjectRunningSilently(on: Boolean) {
         viewModelScope.launch {
-            runCatching { setInjectRunning(on) }
+            runCatching {
+                if (on && arbiterTargetUids.isNotEmpty()) {
+                    startArbiterTargetUidInjection()
+                } else {
+                    setInjectRunning(on)
+                }
+            }
+        }
+    }
+
+    /** Start an auto-arbitrated Shizuku route by the actual recorded target UIDs. */
+    private suspend fun startArbiterTargetUidInjection() {
+        val ctx = getApplication<Application>()
+        if (!AppAudioPreview.isRunning()) {
+            _notice.value = "按需注入需要变声音源，正在启动…"
+            setHalActive(true)
+            var waited = 0
+            while (waited < 6000 && !AppAudioPreview.isRunning()) {
+                kotlinx.coroutines.delay(200)
+                waited += 200
+            }
+            if (!AppAudioPreview.isRunning()) {
+                _injectOpening.value = false
+                _notice.value = "按需注入失败：变声引擎未能启动"
+                return
+            }
+        }
+        if (_injectOpening.value) return
+        if (_injectRunning.value || VirtualMicEngine.isRunning()) {
+            withContext(Dispatchers.IO) { VirtualMicEngine.release(ctx) }
+            _injectRunning.value = false
+        }
+        _injectOpening.value = true
+        val request = injectReqSeq.next()
+        val uids = arbiterTargetUids.copyOf()
+        val targets = _injectTargets.value.toList()
+        val completion: (Boolean, String?, Boolean) -> Unit = completion@{ ok, err, cancelled ->
+            if (!injectReqSeq.isLatest(request)) return@completion
+            _injectRunning.value = ok
+            _injectOpening.value = false
+            _notice.value = if (ok) "按需注入已按目标录音 UID 接管" else "按需注入失败：${err ?: "未知原因"}"
+            if (ok) startInjectWatchdog()
+        }
+        when (_injectMode.value) {
+            InjectMode.SHIZUKU -> VirtualMicEngine.startShizuku(ctx, targets, uids = uids, onState = completion)
+            InjectMode.ROOT -> VirtualMicEngine.startHelper(
+                ctx, targets, completion,
+                presetsOverride = arbiterTargetPresets.takeIf { it.isNotEmpty() },
+            )
+            InjectMode.NORMAL -> {
+                _injectOpening.value = false
+                _notice.value = "普通模式不建立注入通道"
+            }
+            InjectMode.PRIV_APP, InjectMode.SHM -> {
+                _injectOpening.value = false
+                _notice.value = "按需注入 UID 路由目前仅支持 Shizuku 或 Root 模式"
+            }
         }
     }
 

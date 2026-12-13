@@ -138,6 +138,16 @@ class PthImportTest {
         } finally { f.delete() }
     }
 
+    @Test fun convPostIsFloat32OnlyEvenWhenTemplateMarksItInt8() {
+        val plan = PthImport.parsePlan("W\tn.dec.conv_post.weight\t0\nW\tn.dec.ups.0.weight\t0\nF\tn.dec.ups.0.bias")
+        assertEquals(PthImport.WeightQuantizationPolicy(true, false),
+            PthImport.weightQuantizationPolicy(plan, "n.dec.conv_post.weight"))
+        assertEquals(PthImport.WeightQuantizationPolicy(false, true),
+            PthImport.weightQuantizationPolicy(plan, "n.dec.ups.0.weight"))
+        assertEquals(PthImport.WeightQuantizationPolicy(true, false),
+            PthImport.weightQuantizationPolicy(plan, "n.dec.ups.0.bias"))
+    }
+
     private fun floats(vararg values: Float): ByteArray = ByteBuffer.allocate(values.size * 4).order(ByteOrder.LITTLE_ENDIAN).also { b -> values.forEach { b.putFloat(it) } }.array()
     private fun tensor(key: String, dims: IntArray) = PthImport.Tensor(PthImport.Storage("FloatStorage", key), 0, dims.map(Int::toLong).toLongArray(), LongArray(dims.size) { i -> dims.drop(i + 1).fold(1L) { a, b -> a * b } })
 }

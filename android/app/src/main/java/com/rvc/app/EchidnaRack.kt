@@ -38,6 +38,8 @@ object EchidnaRack {
 
     private external fun nativeProcess(handle: Long, input: FloatArray, output: FloatArray, frames: Int): Int
 
+    private external fun nativeConfigure(handle: Long, json: String): Boolean
+
     private external fun nativeDestroy(handle: Long)
 
     private external fun nativeVersion(): Int
@@ -56,8 +58,14 @@ object EchidnaRack {
         return true
     }
 
+    /** Called only by the capture thread between process blocks; never waits for UI locks. */
+    fun configure(json: String): Boolean {
+        val current = handle
+        if (current == 0L) return false
+        return runCatching { nativeConfigure(current, json) }.getOrDefault(false)
+    }
+
     /** Process one interleaved audio block. Input/output must contain frames * channels samples. */
-    @Synchronized
     fun process(input: FloatArray, output: FloatArray, frames: Int): Boolean {
         val current = handle
         return current != 0L && nativeProcess(current, input, output, frames) == 0
@@ -76,6 +84,7 @@ object EchidnaRack {
 
     /** Rack controls serialized as the stable native DSP configuration schema. */
     data class Params(
+        val masterEnabled: Boolean = true,
         val gateOn: Boolean = false,
         val gateThresholdDb: Float = -50f,
         val gateReleaseMs: Float = 120f,
@@ -98,6 +107,7 @@ object EchidnaRack {
             }
             return buildString {
                 append('{')
+                append("\"master_enabled\":$masterEnabled,")
                 append("\"gate\":{\"enabled\":$gateOn,\"threshold_db\":$gateThresholdDb,\"release_ms\":$gateReleaseMs},")
                 append("\"eq\":{\"enabled\":$eqOn,\"bands\":[${eqBands.joinToString(",")}]},")
                 append("\"highpass\":{\"enabled\":$highpassOn,\"frequency_hz\":$highpassHz},")
@@ -110,4 +120,20 @@ object EchidnaRack {
             }
         }
     }
+
+    fun fromPreferences(prefs: android.content.SharedPreferences): Params = Params(
+            masterEnabled = prefs.getBoolean("rack_enabled", false),
+            gateOn = prefs.getBoolean("rack_gate_on", false),
+            gateThresholdDb = prefs.getFloat("rack_gate_th", -50f),
+            eqOn = prefs.getBoolean("rack_eq_on", false),
+            eqGains = (0..4).map { prefs.getFloat("rack_eq$it", 0f) },
+            compOn = prefs.getBoolean("rack_comp_on", false),
+            compThresholdDb = prefs.getFloat("rack_comp_th", -24f),
+            compRatio = prefs.getFloat("rack_comp_ratio", 3f),
+            compMakeupDb = prefs.getFloat("rack_comp_makeup", 3f),
+            highpassOn = prefs.getBoolean("rack_hpf_on", true),
+            highpassHz = prefs.getFloat("rack_hpf_hz", 80f),
+            reverbOn = prefs.getBoolean("rack_reverb_on", false),
+            reverbWetPercent = prefs.getFloat("rack_reverb_wet", 12f),
+        )
 }

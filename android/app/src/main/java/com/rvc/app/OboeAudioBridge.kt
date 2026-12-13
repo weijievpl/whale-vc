@@ -19,7 +19,7 @@ class OboeAudioBridge(
 ) : AutoCloseable {
     private val nativeHandle: Long
     private val nativeReady: Boolean
-    private var closed = false
+    @Volatile private var closed = false
 
     init {
         val argsValid = sampleRate in MIN_SAMPLE_RATE..MAX_SAMPLE_RATE && channels in 1..2
@@ -48,6 +48,13 @@ class OboeAudioBridge(
     fun isRunning(): Boolean {
         if (closed || !nativeReady || nativeHandle == 0L) return false
         return runCatching { nativeIsRunning(nativeHandle) }.getOrDefault(false)
+    }
+
+    /** Lock-free callback-side mute; native callback drains but zeros queued frames. */
+    @Synchronized
+    fun setOutputMuted(muted: Boolean) {
+        if (!closed && nativeReady && nativeHandle != 0L)
+            runCatching { nativeSetOutputMuted(nativeHandle, muted) }
     }
 
     /**
@@ -100,6 +107,7 @@ class OboeAudioBridge(
     private external fun nativeStart(handle: Long): Boolean
     private external fun nativeStop(handle: Long): Boolean
     private external fun nativeIsRunning(handle: Long): Boolean
+    private external fun nativeSetOutputMuted(handle: Long, muted: Boolean)
     private external fun nativeWriteOutput(
         handle: Long, samples: FloatArray, offset: Int, sampleCount: Int,
     ): Int

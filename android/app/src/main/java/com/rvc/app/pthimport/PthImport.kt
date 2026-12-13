@@ -216,6 +216,19 @@ object PthImport {
 
     data class Plan(val rows: List<PlanRow>)
     data class PlanRow(val kind: Char, val name: String, val src: String, val algo: String, val dims: List<Int>)
+    data class WeightQuantizationPolicy(val writeFloat32: Boolean, val quantizeInt8: Boolean)
+
+    /** The final vocoder projection is kept in float32 to avoid quantization noise at silence. */
+    fun weightQuantizationPolicy(plan: Plan, name: String): WeightQuantizationPolicy {
+        val fullPrecision = name == "n.dec.conv_post.weight" || name.endsWith(".dec.conv_post.weight")
+        val declaredFloat = plan.rows.any { it.kind == 'F' && it.name == name }
+        val declaredQuantized = plan.rows.any { it.kind == 'W' && it.name == name }
+        return WeightQuantizationPolicy(
+            writeFloat32 = fullPrecision || declaredFloat,
+            quantizeInt8 = !fullPrecision && declaredQuantized,
+        )
+    }
+
     fun parsePlan(text: String): Plan {
         val rows = ArrayList<PlanRow>()
         for (ln in text.lineSequence()) {
@@ -471,8 +484,11 @@ object PthImport {
         threads: Int = 4,
         progress: (String, Float) -> Unit = { _, _ -> },
     ) {
-        val wAxis: Map<String, Int> = plan.rows.filter { it.kind == 'W' }.associate { it.name to it.src.toInt() }
-        val f32Names: Set<String> = plan.rows.filter { it.kind == 'F' }.map { it.name }.toSet()
+        val f32Names: Set<String> = (plan.rows.filter { it.kind == 'F' }.map { it.name } +
+            plan.rows.filter { it.kind == 'W' && weightQuantizationPolicy(plan, it.name).writeFloat32 }.map { it.name }).toSet()
+        val wAxis: Map<String, Int> = plan.rows.filter { it.kind == 'W' }
+            .filter { weightQuantizationPolicy(plan, it.name).quantizeInt8 }
+            .associate { it.name to it.src.toInt() }
         val biasRows: List<PlanRow> = plan.rows.filter { it.kind == 'B' }
         val biasByName: Map<String, PlanRow> = biasRows.associateBy { it.name }
         val actNames: List<String> = plan.rows.filter { it.kind == 'A' }.map { it.name }

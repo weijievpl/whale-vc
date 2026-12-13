@@ -24,12 +24,18 @@ object RvcDiagnostics {
     private const val MAX_EVENTS = 200
     private val lock = ReentrantLock()
     private val events = ArrayDeque<String>(MAX_EVENTS)
+    private val ioExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { task ->
+        Thread(task, "rvc-diagnostics-io").apply { isDaemon = true }
+    }
     @Volatile private var app: Application? = null
 
     fun install(application: Application) {
         app = application
         record("Application.onCreate pid=${android.os.Process.myPid()}")
-        exportHistoricalExitReasons(application)
+        ioExecutor.execute {
+            runCatching { exportHistoricalExitReasons(application) }
+                .onFailure { record("Historical exit export failed: ${it.javaClass.simpleName}") }
+        }
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             writeCrash("uncaught thread=${thread.name}", throwable)
@@ -146,9 +152,8 @@ class RvcApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         RvcDiagnostics.install(this)
-        // Recover an interrupted model import before any screen scans installed roles.
-        runCatching { RoleManager.recoverPendingImports(filesDir) }
-            .onFailure { RvcDiagnostics.record("Role import recovery failed: ${it.javaClass.simpleName}") }
+        // RoleManager.scanRoles performs the same recovery under recoveryLock on Dispatchers.IO;
+        // do not repeat filesystem recovery on Android's main application-start thread.
     }
     override fun onTrimMemory(level: Int) { RvcDiagnostics.record("Application.onTrimMemory level=$level"); super.onTrimMemory(level) }
 }

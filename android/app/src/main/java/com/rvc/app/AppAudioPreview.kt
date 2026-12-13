@@ -1,8 +1,13 @@
 package com.rvc.app
 
 import android.content.Context
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
@@ -63,6 +68,7 @@ object AppAudioPreview {
         val input: InputSpscRing = InputSpscRing(),
         val output: OutputSpscRing = OutputSpscRing(),
     ) {
+        val rackConfig = RackConfigMailbox()
         @Volatile var stopping = false
         val fatalReported = java.util.concurrent.atomic.AtomicBoolean(false)
         @Volatile var captureThread: Thread? = null
@@ -70,6 +76,7 @@ object AppAudioPreview {
         @Volatile var inferenceThread: Thread? = null
         @Volatile var inputRate = 48_000
         @Volatile var outputRate = 48_000
+        @Volatile var localOutputMuted = false
         @Volatile var captureHandoff: DelayedCloseHandoff? = null
         @Volatile var playbackHandoff: DelayedCloseHandoff? = null
         fun wakeInput() { inferenceThread?.let(java.util.concurrent.locks.LockSupport::unpark) }
@@ -213,6 +220,11 @@ object AppAudioPreview {
     @Volatile var muteLocalPlayback: Boolean = false
 
     fun isRunning(): Boolean = running
+
+    /** Queue a sanitized rack JSON update; capture thread applies it between audio blocks. */
+    fun updateRackConfiguration(json: String) {
+        activeThreading?.rackConfig?.offer(json)
+    }
 
     fun threadingMetricsSnapshot(): ThreadingMetricsSnapshot =
         activeThreading?.snapshot() ?: ThreadingMetricsSnapshot(threadingMode = "single")
@@ -418,6 +430,7 @@ object AppAudioPreview {
             return
         }
         val tripleSession = ThreadingSession()
+        core.rackJsonSafe().let(tripleSession.rackConfig::offer)
         synchronized(stateLock) {
             session = sid
             worker = null
@@ -439,6 +452,7 @@ object AppAudioPreview {
             var nativeEngine: NativeRvcEngine? = null
             var oboeBridge: OboeAudioBridge? = null
             var rnnRef: java.lang.ref.WeakReference<RNNoiseDenoiser>? = null
+            var localOutputSafety: LocalAudioOutputMonitor? = null
 
             // 【v0.3.7】系统音频后处理器（AGC/NS/AEC）—— 必须在 try 外声明，
             // 因为 finally 里要释放。不释放会导致下次启动 create() 失败。
@@ -525,7 +539,18 @@ object AppAudioPreview {
                 // RVC 用 VOICE_RECOGNITION 拿到的是稳态噪声（无基音、无音节包络）。
                 // 详见 RvcCore.captureAudioSource() 的注释与被测数字。
                 val capSrc = core.captureAudioSource()
-                rec = AudioRecord.Builder()
+                val selectedCaptureId = core.prefs.getInt("vm_capture_id", -1)
+                val preferredInput = if (selectedCaptureId >= 0) {
+                    runCatching {
+                        context.getSystemService(AudioManager::class.java)
+                            ?.getDevices(AudioManager.GET_DEVICES_INPUTS)
+                            ?.firstOrNull { it.id == selectedCaptureId && it.isSource }
+                    }.getOrNull()
+                } else null
+                if (selectedCaptureId >= 0 && preferredInput == null) {
+                    core.logNative("[capture-route] selected input id=$selectedCaptureId unavailable; using platform default")
+                }
+                val captureBuilder = AudioRecord.Builder()
                     .setAudioSource(capSrc)
                     .setAudioFormat(
                         AudioFormat.Builder()
@@ -535,8 +560,18 @@ object AppAudioPreview {
                             .build(),
                     )
                     .setBufferSizeInBytes(maxOf(inMin * 2, INPUT_BLOCK * 8 * 4))
-                    .build()
-                check(rec.state == AudioRecord.STATE_INITIALIZED) { "AudioRecord 初始化失败" }
+                val builtRecord = captureBuilder.build()
+                rec = builtRecord
+                check(builtRecord.state == AudioRecord.STATE_INITIALIZED) { "AudioRecord 初始化失败" }
+                if (preferredInput != null) {
+                    val accepted = runCatching { builtRecord.setPreferredDevice(preferredInput) }.getOrDefault(false)
+                    if (!accepted) {
+                        core.logNative("[capture-route] setPreferredDevice rejected id=${preferredInput.id}; default route retained")
+                        runCatching { builtRecord.setPreferredDevice(null) }
+                    } else {
+                        core.logNative("[capture-route] preferred input accepted id=${preferredInput.id} name=${preferredInput.productName}")
+                    }
+                }
                 val capIsFloat = capEnc == AudioFormat.ENCODING_PCM_FLOAT
 
                 val outMin = AudioTrack.getMinBufferSize(
@@ -606,10 +641,12 @@ object AppAudioPreview {
                 // WhaleVC 自研 DSP 机架：开启时建引擎，麦克风先过机架再进 RVC
                 val rackJson = core.rackJsonSafe()
                 var rack: EchidnaRack? = null
-                if (rackJson != null && EchidnaRack.load()) {
+                // Keep a transparent native rack alive even when disabled at session start,
+                // so enable/disable and slider changes need no stop/restart or allocation on RT.
+                if (EchidnaRack.load()) {
                     if (EchidnaRack.ensureEngine(INPUT_RATE, 1, rackJson)) {
                         rack = EchidnaRack
-                        onStatus("效果机架已启用（门/EQ/压缩）")
+                        onStatus("实时机架就绪（参数可无缝更新）")
                     } else {
                         onStatus("机架引擎创建失败，本次不启用机架")
                     }
@@ -698,6 +735,7 @@ object AppAudioPreview {
                         OboeAudioBridge(OUTPUT_RATE, channels = 1, inputEnabled = false)
                     }.getOrNull()
                     if (candidate != null) {
+                        candidate.setOutputMuted(true)
                         val echoControlActive = runCatching {
                             aec?.enabled = true
                             aec?.enabled == true
@@ -719,6 +757,17 @@ object AppAudioPreview {
                         }
                     }
                 }
+                localOutputSafety = LocalAudioOutputMonitor(context) { muted ->
+                    if (PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid)) {
+                        tripleSession.localOutputMuted = muted || muteLocalPlayback
+                        runCatching { track.setVolume(if (tripleSession.localOutputMuted) 0f else localPlaybackGain) }
+                        oboeBridge?.setOutputMuted(tripleSession.localOutputMuted)
+                        core.logNative("[local-output] muted=${tripleSession.localOutputMuted} session=$sid")
+                    }
+                }
+                tripleSession.localOutputMuted = localOutputSafety!!.start() || muteLocalPlayback
+                runCatching { track.setVolume(if (tripleSession.localOutputMuted) 0f else localPlaybackGain) }
+                oboeBridge?.setOutputMuted(tripleSession.localOutputMuted)
                 if (oboeBridge == null) track.play()
                 // 【v232 / E4-1】记录采集与播放实际路由到的设备。
                 // 必须在 rec.startRecording() **之后**读 —— 启动前 routedDevice 为 null。
@@ -746,6 +795,7 @@ object AppAudioPreview {
                 Log.e(TAG, "preview failed", t)
                 onStatus("试听失败：${t.message ?: t.javaClass.simpleName}")
             } finally {
+                runCatching { localOutputSafety?.close() }
                 // 【v0.6.0 阶段 2】先停子线程并**有上限 join**，确认它们不再读 rec /
                 // 调 rnn·rack / 写 track·writeRvcOutput，之后才释放这些资源。
                 var captureGroupHandedOff = false
@@ -993,6 +1043,11 @@ object AppAudioPreview {
                     }
                     if (AudioMixBus.vad.enabled && nproc > 0) AudioMixBus.captureVadInPlace(block, nproc)
                     if (rack != null && nproc > 0 && !rackBypassed) {
+                        val pendingRackJson = sess.rackConfig.take()
+                        if (pendingRackJson != null && !rack.configure(pendingRackJson)) {
+                            sess.rackConfig.retryIfNoNewer(pendingRackJson)
+                            core.logNative("[rack] 实时参数更新失败，保留上一组参数")
+                        }
                         var prePk = 0.0
                         for (i in 0 until nproc) { val v = kotlin.math.abs(block[i]).toDouble(); if (v > prePk) prePk = v }
                         if (rack.process(block, rackOut, nproc)) {
@@ -1055,7 +1110,7 @@ object AppAudioPreview {
                     val workStartNs = SystemClock.elapsedRealtimeNanos()
                     sess.output.read(playBuf, 0, playBuf.size)
                     AudioMixBus.mixInPlace(playBuf, playBuf.size, nativeEngine.lagP50Ms)
-                    if (!muteLocalPlayback) {
+                    if (!muteLocalPlayback && !sess.localOutputMuted) {
                         if (oboeOutputActive) {
                             OboeOutputPolicy.copyWithLocalGain(playBuf, localPlaybackBuf, localPlaybackGain)
                             val accepted = oboeBridge?.writeOutput(localPlaybackBuf, 0, localPlaybackBuf.size) ?: 0

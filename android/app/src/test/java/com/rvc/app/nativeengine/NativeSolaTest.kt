@@ -139,4 +139,19 @@ class NativeSolaTest {
         assertThrows(IllegalArgumentException::class.java) { NativeSola(overlap = 0) }
         assertThrows(IllegalArgumentException::class.java) { NativeSola(searchSamples = 481) }
     }
+
+    @Test
+    fun `quiet fade uses only the pending tail then exact zeros`() {
+        val output = NativeSola.fadeOutToSilence(FloatArray(2400) { .75f }, 960, 240)
+        assertEquals(960, output.size)
+        assertTrue(output[0] > output[1])
+        assertTrue(output[0] > .74f)
+        assertEquals(0f, output[239], 1e-6f)
+        for (i in 240 until output.size) assertEquals("i=$i", 0f, output[i], 0f)
+    }
+
+    @Test
+    fun `quiet fade with no pending tail emits exact silence`() {
+        assertEquals(0f, NativeSola.fadeOutToSilence(null, 960, 240).maxOrNull() ?: 1f, 0f)
+    }
 }
