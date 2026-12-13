@@ -798,7 +798,7 @@ class WhaleInjectorService : Binder {
         var lastPollNs = 0L
         var prevTgtRec = 0
         var nextTickNs = System.nanoTime()
-        val liveBytes = ByteArray(CHUNK_BYTES)
+        val bytes = ByteArray(CHUNK_BYTES)
         try {
             while (running) {
                 val loopT0 = System.nanoTime()
@@ -830,15 +830,15 @@ class WhaleInjectorService : Binder {
                     byteCount = k * FRAME_BYTES
                     for (i in 0 until k) {
                         val v = mono[i].toInt()
-                        liveBytes[4 * i] = (v and 0xff).toByte(); liveBytes[4 * i + 1] = ((v shr 8) and 0xff).toByte()
-                        liveBytes[4 * i + 2] = liveBytes[4 * i]; liveBytes[4 * i + 3] = liveBytes[4 * i + 1]
+                        bytes[4 * i] = (v and 0xff).toByte(); bytes[4 * i + 1] = ((v shr 8) and 0xff).toByte()
+                        bytes[4 * i + 2] = bytes[4 * i]; bytes[4 * i + 3] = bytes[4 * i + 1]
                     }
                 } else {
                     // 环空：取 10 ms 白噪（循环取用预生成的 1 s 缓冲）
                     byteCount = CHUNK_BYTES
-                    for (i in 0 until byteCount) { liveBytes[i] = noise[noisePos]; if (++noisePos >= noise.size) noisePos = 0 }
+                    for (i in 0 until byteCount) { bytes[i] = noise[noisePos]; if (++noisePos >= noise.size) noisePos = 0 }
                 }
-                if (!writeOutLive(liveBytes, byteCount)) { lastError = lastError.ifEmpty { "注入写出失败" }; break }
+                if (!writeOutLive(bytes, byteCount)) { lastError = lastError.ifEmpty { "注入写出失败" }; break }
                 nextTickNs = LiveInjectionBacklogPolicy.advanceDeadline(nextTickNs, System.nanoTime())
                 var remainingNs = nextTickNs - System.nanoTime()
                 while (running && remainingNs > 0L) {
