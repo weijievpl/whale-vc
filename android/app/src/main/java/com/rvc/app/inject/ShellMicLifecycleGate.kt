@@ -60,27 +60,37 @@ internal class ShellMicLifecycleGate {
      */
     fun requestStop(expectedToken: Long): Boolean = synchronized(lock) {
         if (expectedToken == 0L) {
-            val hadWork = running || activeGen != 0L
             running = false
             activeGen = 0L
             nextGen++
-            return@synchronized hadWork || true
+            return@synchronized true
         }
         if (expectedToken == activeGen || expectedToken == nextGen) {
-            val matched = expectedToken == activeGen || expectedToken == nextGen
             running = false
             activeGen = 0L
-            if (expectedToken == nextGen) nextGen++
-            return@synchronized matched
+            nextGen++
+            return@synchronized true
         }
         false
     }
 
-    /** Called by the capture reader thread's finally block when [token] exits. */
+    /** Called by the capture reader thread's finally block when [token] exits; permanently retires [token]. */
     fun markReaderExited(token: Long) = synchronized(lock) {
         if (activeGen == token) {
             running = false
             activeGen = 0L
+            if (nextGen == token) nextGen++
         }
+    }
+
+    companion object {
+        const val SHELL_UID = 2000
+
+        /**
+         * Fail-closed UID guard: both the live process UID and the AudioRecord attribution UID
+         * must equal shell UID 2000 (rejects root uid=0, system uid=1000, or any mismatch).
+         */
+        fun isAllowedShellCaptureUid(processUid: Int, attributionUid: Int): Boolean =
+            processUid == SHELL_UID && attributionUid == SHELL_UID
     }
 }

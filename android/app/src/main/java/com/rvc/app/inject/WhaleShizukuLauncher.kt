@@ -444,7 +444,8 @@ object WhaleShizukuLauncher : BinderPushPort {
 
     /**
      * 拉取 shell 侧并发真麦 PCM（48 kHz mono s16le）到 [dst]，复用调用方预分配的 [scratchBytes]：
-     * - 满块（count * 2 == scratchBytes.size）走 Parcel.readByteArray(scratchBytes)，零堆分配；
+     * - 满块与部分块统一按固定帧长（MIC_CHUNK_SAMPLES * 2）走 Parcel.readByteArray(scratchBytes)，
+     *   仅解包前 count 个有效样本，消除 partial-read 路径的 ByteArray 分配；
      * - 返回 >0 = 实际样本数；0 = 运行中但本轮暂无新样本；-1 = 会话失效/已停止/Binder 断开。
      */
     fun pullShellMic(
@@ -454,6 +455,9 @@ object WhaleShizukuLauncher : BinderPushPort {
         maxSamples: Int = dst.size,
     ): Int {
         if (sessionToken <= 0L) return -1
+        require(scratchBytes.size == WhaleInjectorService.MIC_CHUNK_SAMPLES * 2) {
+            "scratchBytes must be ${WhaleInjectorService.MIC_CHUNK_SAMPLES * 2} bytes"
+        }
         val want = maxSamples.coerceIn(1, minOf(dst.size, WhaleInjectorService.MIC_CHUNK_SAMPLES))
         val res = call(WhaleInjectorService.TX_MIC_PULL, {
             it.writeLong(sessionToken)
@@ -462,18 +466,11 @@ object WhaleShizukuLauncher : BinderPushPort {
             val active = r.readInt() != 0
             val count = r.readInt().coerceIn(0, want)
             if (count > 0) {
-                val expectedBytes = count * 2
-                val srcBytes = if (expectedBytes == scratchBytes.size) {
-                    r.readByteArray(scratchBytes)
-                    scratchBytes
-                } else {
-                    r.createByteArray() ?: ByteArray(0)
+                r.readByteArray(scratchBytes)
+                for (i in 0 until count) {
+                    dst[i] = ((scratchBytes[2 * i].toInt() and 0xff) or (scratchBytes[2 * i + 1].toInt() shl 8)).toShort()
                 }
-                val safeCount = minOf(count, srcBytes.size / 2)
-                for (i in 0 until safeCount) {
-                    dst[i] = ((srcBytes[2 * i].toInt() and 0xff) or (srcBytes[2 * i + 1].toInt() shl 8)).toShort()
-                }
-                if (safeCount > 0) safeCount else if (active) 0 else -1
+                count
             } else {
                 if (active) 0 else -1
             }

@@ -319,6 +319,27 @@ class PrBAudioStabilityPolicyTest {
         val disarmRaceToken = gate.beginStart()
         assertTrue(gate.requestStop(0L))
         assertFalse(gate.publishIfCurrent(disarmRaceToken, serviceStillAlive = true))
+
+        // Scenario 4: Active token stopped or reader exited must be permanently retired (late publish rejected).
+        val retiredStopToken = gate.beginStart()
+        assertTrue(gate.publishIfCurrent(retiredStopToken, serviceStillAlive = true))
+        assertTrue(gate.requestStop(retiredStopToken))
+        assertFalse(gate.publishIfCurrent(retiredStopToken, serviceStillAlive = true))
+
+        val retiredExitToken = gate.beginStart()
+        assertTrue(gate.publishIfCurrent(retiredExitToken, serviceStillAlive = true))
+        gate.markReaderExited(retiredExitToken)
+        assertFalse(gate.isActive(retiredExitToken))
+        assertFalse(gate.publishIfCurrent(retiredExitToken, serviceStillAlive = true))
+    }
+
+    @Test
+    fun shellCaptureUidGuardEnforcesFourQuadrantFailClosedPolicy() {
+        assertTrue(com.rvc.app.inject.ShellMicLifecycleGate.isAllowedShellCaptureUid(2000, 2000))
+        assertFalse(com.rvc.app.inject.ShellMicLifecycleGate.isAllowedShellCaptureUid(1000, 2000))
+        assertFalse(com.rvc.app.inject.ShellMicLifecycleGate.isAllowedShellCaptureUid(2000, 1000))
+        assertFalse(com.rvc.app.inject.ShellMicLifecycleGate.isAllowedShellCaptureUid(0, 2000))
+        assertFalse(com.rvc.app.inject.ShellMicLifecycleGate.isAllowedShellCaptureUid(10234, 10234))
     }
 
     @Test
@@ -337,13 +358,17 @@ class PrBAudioStabilityPolicyTest {
         assertTrue(service.contains("const val TX_MIC_STOP = 15"))
         assertTrue(service.contains("code == TX_ARM || code == TX_LIVE_PUSH || code == TX_MIC_START || code == TX_MIC_PULL || code == TX_MIC_STOP"))
         assertTrue(service.contains("WhaleInjectorExclusionPolicy.shellCaptureUids(ShellAudioRecord.REC_UID, callerUid)"))
-        assertTrue(service.contains("if (scopeAll && autoNoExclude)"))
+        assertTrue(service.contains("if (autoNoExclude)"))
+        assertTrue(service.contains("ShellMicLifecycleGate.isAllowedShellCaptureUid(uidNow, ShellAudioRecord.REC_UID)"))
         assertTrue(service.contains("micGate.publishIfCurrent(myToken"))
         assertTrue(service.contains("stopShellMic(0L, \"disarm: \$why\")"))
         assertTrue(service.contains("private val micPullBytes = ByteArray(MIC_CHUNK_SAMPLES * 2)"))
+        assertTrue(service.contains("reply.writeByteArray(micPullBytes, 0, micPullBytes.size)"))
 
         val launcher = source("inject/WhaleShizukuLauncher.kt")
-        assertTrue(launcher.contains("r.readByteArray(scratchBytes)"))
+        val pullSection = launcher.substringAfter("fun pullShellMic(").substringBefore("fun stopShellMic(")
+        assertTrue(pullSection.contains("r.readByteArray(scratchBytes)"))
+        assertFalse("pullShellMic must not allocate via createByteArray()", pullSection.contains("createByteArray"))
         assertTrue(launcher.contains("fun stopShellMic(sessionToken: Long)"))
 
         val preview = source("AppAudioPreview.kt")

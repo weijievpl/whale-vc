@@ -831,12 +831,12 @@ class WhaleInjectorService : Binder {
      */
     private fun startShellMic(source: Int, sampleRate: Int): Pair<Long, String?> {
         if (!running) return 0L to "注入通道未就绪，禁止启动 shell 并发麦"
-        if (scopeAll && autoNoExclude) {
+        if (autoNoExclude) {
             return 0L to "当前系统不支持 UID 排除规则，为防止自激回录已禁用 shell 并发麦"
         }
         val uidNow = Process.myUid()
-        if (uidNow != 2000 && ShellAudioRecord.REC_UID != 2000) {
-            return 0L to "shell 采集仅允许在 uid=2000 进程运行（当前 uid=$uidNow）"
+        if (!ShellMicLifecycleGate.isAllowedShellCaptureUid(uidNow, ShellAudioRecord.REC_UID)) {
+            return 0L to "shell 采集仅允许在 uid=2000 进程运行（当前 uid=$uidNow, recUid=${ShellAudioRecord.REC_UID}）"
         }
         val myToken = micGate.beginStart()
         signalPreviousShellMicStop("restart#$myToken")
@@ -992,7 +992,9 @@ class WhaleInjectorService : Binder {
                     micPullBytes[2 * i] = v.toByte()
                     micPullBytes[2 * i + 1] = (v shr 8).toByte()
                 }
-                reply.writeByteArray(micPullBytes, 0, got * 2)
+                // 固定写入 MIC_CHUNK_SAMPLES * 2 帧长，客户端用预分配 scratchBytes 直接 readByteArray，
+                // 满块与部分块均零 ByteArray 分配（客户端只解包前 got 个有效样本）。
+                reply.writeByteArray(micPullBytes, 0, micPullBytes.size)
             }
         }
     }
