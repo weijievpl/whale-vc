@@ -103,7 +103,12 @@ fun GlassBusScreen(
 
     val running = halActive
     val isNormalMode = injectMode == com.rvc.app.inject.InjectMode.NORMAL
-    val injectFault = running && !isNormalMode && (!injectRunning || injectTargets.isEmpty())
+    val injectFault = BusStatusProjection.isInjectionFault(
+        running = running,
+        injectMode = injectMode,
+        injectRunning = injectRunning,
+        hasTargets = injectTargets.isNotEmpty(),
+    )
     val heroClay = GlassPalette.skin == "clay"
     val light = GlassPalette.themeMode == "light"
     val reduceMotion = LocalGlassReduceMotion.current
@@ -128,26 +133,15 @@ fun GlassBusScreen(
         else -> "实时变声 · 48 kHz"
     }
 
-    val modeTitle = when (injectMode) {
-        com.rvc.app.inject.InjectMode.SHIZUKU -> "Shizuku"
-        com.rvc.app.inject.InjectMode.ROOT -> "Root"
-        else -> "仅试听"
-    }
-    val channelPillLabel = when {
-        injectOpening -> "正在建立通道…"
-        running && injectRunning -> "$modeTitle 注入中"
-        running && isNormalMode -> "仅本机试听"
-        running && injectFault -> "注入未就绪 · 点我排查"
-        !running && isNormalMode -> "待命 · 仅本机试听"
-        else -> "待命 · $modeTitle"
-    }
-    val channelPillHealth = when {
-        injectOpening -> com.rvc.app.ui.design.WhaleStatusPillPolicy.Health.Warn
-        running && injectRunning -> com.rvc.app.ui.design.WhaleStatusPillPolicy.Health.Normal
-        running && injectFault -> com.rvc.app.ui.design.WhaleStatusPillPolicy.Health.Danger
-        running && isNormalMode -> com.rvc.app.ui.design.WhaleStatusPillPolicy.Health.Warn
-        else -> com.rvc.app.ui.design.WhaleStatusPillPolicy.Health.Idle
-    }
+    val channelPill = BusStatusProjection.channelPill(
+        running = running,
+        injectOpening = injectOpening,
+        injectRunning = injectRunning,
+        injectMode = injectMode,
+        hasTargets = injectTargets.isNotEmpty(),
+    )
+    val channelPillLabel = channelPill.label
+    val channelPillHealth = channelPill.health
 
     androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val screenWidthDp = maxWidth.value.toInt()
@@ -503,6 +497,7 @@ fun GlassBusScreen(
                                 rackEnabled = rackEnabled,
                                 injectRunning = injectRunning,
                                 injectFault = injectFault,
+                                injectMode = injectMode,
                                 isNormalMode = isNormalMode,
                                 light = light,
                                 onGoVmic = onGoVmic,
@@ -517,6 +512,7 @@ fun GlassBusScreen(
                                 vm = vm,
                                 running = running,
                                 injectRunning = injectRunning,
+                                injectMode = injectMode,
                                 engineMode = engineMode,
                                 engineCtxOk = engineCtxOk,
                                 engineFailReason = engineFailReason,
@@ -592,6 +588,7 @@ private fun BusSignalChainCard(
     rackEnabled: Boolean,
     injectRunning: Boolean,
     injectFault: Boolean,
+    injectMode: com.rvc.app.inject.InjectMode,
     isNormalMode: Boolean,
     light: Boolean,
     onGoVmic: () -> Unit,
@@ -616,19 +613,19 @@ private fun BusSignalChainCard(
         running && !injectActive -> FlowNodeState.Fault
         else -> FlowNodeState.Idle
     }
-    val chainSummary = when {
-        !running && !rackEnabled -> "待命 · 机架旁路"
-        !running -> "全部待命"
-        injectFault -> "注入未就绪"
-        isNormalMode -> "仅本机试听"
-        !rackEnabled -> "运行中 · 机架旁路"
-        else -> "全链活跃"
-    }
-    val chainSummaryColor = when {
-        injectFault -> GlassPalette.Danger
-        running && isNormalMode -> GlassPalette.Warn
-        running -> GlassPalette.Ok
-        else -> GlassPalette.Ink3
+    val chainProjection = BusStatusProjection.chainSummary(
+        running = running,
+        rackEnabled = rackEnabled,
+        injectMode = injectMode,
+        injectFault = injectFault,
+    )
+    val chainSummary = chainProjection.label
+    val chainSummaryColor = when (chainProjection.tone) {
+        BusStatusProjection.Tone.DANGER -> GlassPalette.Danger
+        BusStatusProjection.Tone.WARN -> GlassPalette.Warn
+        BusStatusProjection.Tone.INFO -> GlassPalette.Info
+        BusStatusProjection.Tone.NORMAL -> GlassPalette.Ok
+        BusStatusProjection.Tone.IDLE -> GlassPalette.Ink3
     }
 
     Column(
@@ -687,7 +684,7 @@ private fun BusSignalChainCard(
             FlowNode(
                 icon = "wave",
                 label = "变声",
-                sub = if (inferenceBlockMs > 0L) "${inferenceBlockMs}ms" else "—",
+                sub = if (inferenceBlockMs > 0L) "${inferenceBlockMs}ms" else "未测",
                 active = voiceActive,
                 state = voiceState,
                 onClick = onGoModel,
@@ -715,28 +712,38 @@ private fun BusLiveTelemetryCard(
     vm: RvcViewModel,
     running: Boolean,
     injectRunning: Boolean,
+    injectMode: com.rvc.app.inject.InjectMode,
     engineMode: String?,
     engineCtxOk: String?,
     engineFailReason: String?,
 ) {
     val inferenceBlockMs by vm.inferenceBlockMs.collectAsStateWithLifecycle()
     val lagP50Ms by vm.lagP50Ms.collectAsStateWithLifecycle()
+    val activeBlockBudgetMs by vm.activeBlockBudgetMs.collectAsStateWithLifecycle()
+    val activeOutRingMs by vm.activeOutRingMs.collectAsStateWithLifecycle()
     val engineStats by vm.engineStats.collectAsStateWithLifecycle()
     val injectStats by vm.injectStats.collectAsStateWithLifecycle()
 
-    val latency = LatencyHudPolicy.snapshot(
+    val latency = BusStatusProjection.latencyView(
         running = running,
         inferenceBlockMs = inferenceBlockMs,
         lagP50Ms = lagP50Ms,
-        hopMs = 10L,
-        ringBufferMs = (vm.streamBSetting + vm.streamFutureSetting).toLong() * 10L,
+        blockBudgetMs = activeBlockBudgetMs,
+        outRingMs = activeOutRingMs,
     )
-    val healthColor = when (latency.health) {
-        LatencyHudPolicy.Health.FLOWING -> GlassPalette.Ok
-        LatencyHudPolicy.Health.ELEVATED -> GlassPalette.Warn
-        LatencyHudPolicy.Health.OVERLOAD -> GlassPalette.Danger
-        LatencyHudPolicy.Health.IDLE -> GlassPalette.Ink3
+    val healthColor = when (latency.tone) {
+        BusStatusProjection.Tone.NORMAL -> GlassPalette.Ok
+        BusStatusProjection.Tone.INFO -> GlassPalette.Info
+        BusStatusProjection.Tone.WARN -> GlassPalette.Warn
+        BusStatusProjection.Tone.DANGER -> GlassPalette.Danger
+        BusStatusProjection.Tone.IDLE -> GlassPalette.Ink3
     }
+    val injectTile = BusStatusProjection.injectTile(
+        running = running,
+        injectRunning = injectRunning,
+        injectMode = injectMode,
+        injectStats = injectStats,
+    )
 
     Column(
         modifier = Modifier.fillMaxWidth().glassMaterialCard(),
@@ -749,12 +756,7 @@ private fun BusLiveTelemetryCard(
                 Text("实时延迟", fontSize = 12.5.sp, color = GlassPalette.Ink2, fontWeight = FontWeight(600))
                 Spacer(Modifier.weight(1f))
                 Text(
-                    when (latency.health) {
-                        LatencyHudPolicy.Health.IDLE -> "待机"
-                        LatencyHudPolicy.Health.FLOWING -> "流畅"
-                        LatencyHudPolicy.Health.ELEVATED -> "偏高"
-                        LatencyHudPolicy.Health.OVERLOAD -> "过载"
-                    },
+                    latency.badgeLabel,
                     fontSize = 10.5.sp,
                     color = healthColor,
                     fontWeight = FontWeight(700),
@@ -762,21 +764,27 @@ private fun BusLiveTelemetryCard(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "单块推理 ${latency.measuredMs?.let { "$it ms" } ?: "—"}",
+                    latency.singleBlockText,
                     fontSize = 11.5.sp,
                     color = healthColor,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight(600),
                 )
                 Text(
-                    "中位响应 ${latency.p50Ms?.let { "$it ms" } ?: "—"}",
-                    fontSize = 11.5.sp,
-                    color = GlassPalette.Ink2,
+                    latency.budgetText,
+                    fontSize = 11.sp,
+                    color = GlassPalette.Ink3,
                     fontFamily = FontFamily.Monospace,
                 )
             }
             Text(
-                "管线估算 ${latency.pipelineEstimateMs?.let { "$it ms" } ?: "—"}（不含系统音频链路）",
+                latency.queueLagText,
+                fontSize = 11.sp,
+                color = GlassPalette.Ink2,
+                fontFamily = FontFamily.Monospace,
+            )
+            Text(
+                latency.bufferNoteText,
                 fontSize = 10.5.sp,
                 color = GlassPalette.Ink3,
             )
@@ -794,13 +802,9 @@ private fun BusLiveTelemetryCard(
             Box(Modifier.weight(1f)) {
                 StatusTile(
                     label = "注入送达",
-                    value = when {
-                        !running -> "未运行"
-                        injectRunning -> injectStats
-                        else -> "仅本机"
-                    },
-                    on = running && injectRunning,
-                    warn = running && !injectRunning,
+                    value = injectTile.value,
+                    on = injectTile.on,
+                    warn = injectTile.warn,
                 )
             }
         }

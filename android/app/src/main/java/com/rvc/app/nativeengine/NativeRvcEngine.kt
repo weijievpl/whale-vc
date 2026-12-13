@@ -530,6 +530,8 @@ class NativeRvcEngine(
     private val onOutput: (FloatArray) -> Unit,
     /** 状态/错误文案（UI 可直接展示；不得把原始堆栈直接展示给用户）。 */
     private val onStatus: (String) -> Unit,
+    private val telemetry: AudioTimelineTelemetry? = null,
+    private val ringProbe: AudioTimelineTelemetry.RingProbe? = null,
 ) {
     private class GeneratorSession(
         val role: StreamQdqRole,
@@ -640,8 +642,10 @@ class NativeRvcEngine(
     @Volatile var lastSynMs = 0L; private set
     @Volatile var lastLagMs = 0L; private set
     @Volatile var lagP50Ms = 0L; private set
+    @Volatile var monotonicLagP50Ms = 0L; private set
     @Volatile var inferenceBlockMs = 0L; private set
     private val lagMedianScratch = LongArray(30)
+    private val monoLagMedianScratch = LongArray(30)
     @Volatile var dropped = 0L; private set
     @Volatile var gated = 0L; private set
     @Volatile var backendInUse: String = "ORT"; private set
@@ -719,11 +723,21 @@ class NativeRvcEngine(
     private val wFeat = ArrayDeque<Long>()
     private val wSyn = ArrayDeque<Long>()
     private val wLag = ArrayDeque<Long>()
+    private val wMonoLag = ArrayDeque<Long>()
     private var nBlocks = 0L
     private var nOver = 0L
     private val stFeat = ArrayList<Long>()
     private val stSyn = ArrayList<Long>()
     private val stLag = ArrayList<Long>()
+
+    fun workerCpuIdsSnapshot(): List<Int> = workerCpuIds.toList()
+    fun ortFeatAffinitySnapshot(): String = CpuPin.ortThreadAffinities(effF, workerCpuIds, startOffset = 0).orEmpty()
+    fun ortSynAffinitySnapshot(): String = CpuPin.ortThreadAffinities(effS, workerCpuIds, startOffset = 1).orEmpty()
+    fun effFeatThreadsSnapshot(): Int = effF
+    fun effSynThreadsSnapshot(): Int = effS
+    fun serialModeSnapshot(): Boolean = serial
+    fun f0BackendName(): String = if (f0KindInUse == 1) "FCPE" else "RMVPE"
+    fun tierBlockMsSnapshot(): Int = config.tier.blockMs
 
     private fun pct(a: List<Long>, p: Double): Long {
         if (a.isEmpty()) return 0
@@ -743,10 +757,10 @@ class NativeRvcEngine(
     }
 
     @Synchronized
-    private fun record(feat: Long, syn: Long, lag: Long, blockMs: Int, work: Long) {
+    private fun record(feat: Long, syn: Long, lag: Long, monoLag: Long, blockMs: Int, work: Long) {
         inferenceBlockMs = work.coerceAtLeast(0L)
-        wWork.addLast(work); wFeat.addLast(feat); wSyn.addLast(syn); wLag.addLast(lag)
-        while (wLag.size > 30) { wWork.removeFirst(); wFeat.removeFirst(); wSyn.removeFirst(); wLag.removeFirst() }
+        wWork.addLast(work); wFeat.addLast(feat); wSyn.addLast(syn); wLag.addLast(lag); wMonoLag.addLast(monoLag)
+        while (wLag.size > 30) { wWork.removeFirst(); wFeat.removeFirst(); wSyn.removeFirst(); wLag.removeFirst(); wMonoLag.removeFirst() }
         var medianCount = 0
         for (v in wLag) lagMedianScratch[medianCount++] = v
         for (i in 1 until medianCount) {
@@ -755,6 +769,14 @@ class NativeRvcEngine(
             lagMedianScratch[j + 1] = key
         }
         if (medianCount > 0) lagP50Ms = lagMedianScratch[medianCount / 2]
+        var monoCount = 0
+        for (v in wMonoLag) monoLagMedianScratch[monoCount++] = v
+        for (i in 1 until monoCount) {
+            val key = monoLagMedianScratch[i]; var j = i - 1
+            while (j >= 0 && monoLagMedianScratch[j] > key) { monoLagMedianScratch[j + 1] = monoLagMedianScratch[j]; j-- }
+            monoLagMedianScratch[j + 1] = key
+        }
+        if (monoCount > 0) monotonicLagP50Ms = monoLagMedianScratch[monoCount / 2].coerceAtLeast(0L)
         nBlocks++; if (work > blockMs) nOver++
         stFeat.add(feat); stSyn.add(syn); stLag.add(lag)
         if (stLag.size >= 20) {
@@ -1123,6 +1145,9 @@ class NativeRvcEngine(
         val win48 = history.snapshot()
         val id = ++blkSeq
         val adv = pcm48.size
+        val tSubmitMono = System.nanoTime()
+        val clockSkewMs = ((tAvail - tSubmitMono) / 1_000_000L)
+            .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
         try {
             featExec.execute {
                 var synEnqueued = false
@@ -1136,7 +1161,7 @@ class NativeRvcEngine(
                 if (decision == NativeSpeechGate.Decision.QUIET || zeroTail) {
                     gated++
                     if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "native 块#$id 静音（${"%.0f".format(speechGate.peakDb)}dB < ${config.gateDb}）跳过推理 gate=$decision zeroTail=$zeroTail")
-                    emitSilence(block, tAvail, t0)
+                    emitSilence(block, tAvail, t0, id, tSubmitMono, clockSkewMs, AudioTimelineTelemetry.GATE_QUIET)
                     return@execute
                 }
                 val tH = System.nanoTime()
@@ -1161,14 +1186,25 @@ class NativeRvcEngine(
                 val idxMs = hubOut.indexMs
                 val tE = System.nanoTime()
                 val f0All = runF0(a16, if (adv % 3 == 0) adv / 3 else 0)
+                val tAfterF0 = System.nanoTime()
                 check(f0All.isNotEmpty() && f0All.all { it.isFinite() && it >= 0f }) { "基频输出无效" }
                 // phone 第 i 帧与 f0[i]（= f0All[i+1]）对应；清音帧按 protect 混回未检索的原特征（与文件变声同口径）。
                 val f0 = FloatArray(T) { i -> f0All[minOf(i + 1, f0All.size - 1)] }
                 hubOut.raw?.let { NativeProtect.applyFlat(phone, it, hubertEmb, T, f0, config.protect) }
                 val (pitch, pitchf) = Rmvpe.f0ToPitch(f0, config.pitchShift)
-                lastFeatMs = (System.nanoTime() - t0) / 1_000_000
-                val featMs = lastFeatMs
                 val tQ = System.nanoTime()
+                lastFeatMs = (tQ - t0) / 1_000_000
+                val featMs = lastFeatMs
+                val decimUs = ((tR - tH) / 1_000L).toInt()
+                val hubertUs = ((tE - tR) / 1_000L).toInt()
+                val indexUs = (idxMs * 1_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                val f0Us = ((tAfterF0 - tE) / 1_000L).toInt()
+                val featUs = ((tQ - t0) / 1_000L).toInt()
+                val gateCode = if (decision == NativeSpeechGate.Decision.TAIL) {
+                    AudioTimelineTelemetry.GATE_TAIL
+                } else {
+                    AudioTimelineTelemetry.GATE_ACTIVE
+                }
                 // 串行：等这块合成完，featExec 才接下一块，两段不同时抢大核
                 val done = if (serialBlock) CountDownLatch(1) else null
                 synExec.execute {
@@ -1198,6 +1234,7 @@ class NativeRvcEngine(
                         emit(y, generator)
                         val t3 = System.nanoTime()
                         val lag = (t3 - tAvail) / 1_000_000
+                        val monoLag = ((t3 - tSubmitMono) / 1_000_000L).coerceAtLeast(0L)
                         val slow = if (serialBlock) featMs + lastSynMs else maxOf(featMs, lastSynMs)
                         val blockMs = config.tier.blockMs
                         val nowW = System.currentTimeMillis()
@@ -1207,7 +1244,33 @@ class NativeRvcEngine(
                             else Log.w(TAG, "native 块#$id 延迟偏高：就绪到推送 ${lag}ms（块长 ${blockMs}ms）")
                         }
                         lastLagMs = lag
-                        record(featMs, lastSynMs, lag, blockMs, slow)
+                        record(featMs, lastSynMs, lag, monoLag, blockMs, slow)
+                        telemetry?.recordBlock(
+                            seq = id,
+                            nowNanoTime = t3,
+                            gateCode = gateCode,
+                            decimUs = decimUs,
+                            hubertUs = hubertUs,
+                            indexUs = indexUs,
+                            f0Us = f0Us,
+                            featUs = featUs,
+                            queueWaitUs = ((t1 - tQ) / 1_000L).toInt(),
+                            synUs = ((t2 - t1) / 1_000L).toInt(),
+                            emitUs = ((t3 - t2) / 1_000L).toInt(),
+                            workMs = slow.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                            blockBudgetMs = blockMs,
+                            monotonicLagMs = monoLag.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                            legacyLagMs = lag.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt(),
+                            clockSkewMs = clockSkewMs,
+                            inFlight = blockOrder.pending,
+                            inRingMs = ringProbe?.inRingMs() ?: 0,
+                            outRingMs = ringProbe?.outRingMs() ?: 0,
+                            outUnderrunsCum = ringProbe?.outUnderruns() ?: 0L,
+                            inOverrunsCum = ringProbe?.inOverruns() ?: 0L,
+                            inDropsCum = ringProbe?.inDrops() ?: 0L,
+                            engineDropsCum = dropped,
+                            overBudget = slow > blockMs,
+                        )
                         if (Log.isLoggable(TAG, Log.DEBUG)) {
                             Log.d(TAG, "native 块#$id hubert=${(tR - tH) / 1_000_000}${if (idxMs > 0) "(检索 $idxMs)" else ""} " +
                                 "f0=${(tE - tR) / 1_000_000} 特征=${featMs} 排队=${(t1 - tQ) / 1_000_000} 合成=$lastSynMs " +
@@ -1217,6 +1280,33 @@ class NativeRvcEngine(
                         Log.e(TAG, "native 合成失败", t)
                         onStatus("合成失败：${t.message}（本块已补静音）")
                         emit(FloatArray(config.tier.len * generatorAtFeature.role.outUpp), generatorAtFeature, applyHotSwapTransition = false)
+                        val tErr = System.nanoTime()
+                        telemetry?.recordBlock(
+                            seq = id,
+                            nowNanoTime = tErr,
+                            gateCode = AudioTimelineTelemetry.GATE_ERROR,
+                            decimUs = decimUs,
+                            hubertUs = hubertUs,
+                            indexUs = indexUs,
+                            f0Us = f0Us,
+                            featUs = featUs,
+                            queueWaitUs = 0,
+                            synUs = 0,
+                            emitUs = 0,
+                            workMs = 0,
+                            blockBudgetMs = config.tier.blockMs,
+                            monotonicLagMs = ((tErr - tSubmitMono) / 1_000_000L).coerceAtLeast(0L).toInt(),
+                            legacyLagMs = ((tErr - tAvail) / 1_000_000L).coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt(),
+                            clockSkewMs = clockSkewMs,
+                            inFlight = blockOrder.pending,
+                            inRingMs = ringProbe?.inRingMs() ?: 0,
+                            outRingMs = ringProbe?.outRingMs() ?: 0,
+                            outUnderrunsCum = ringProbe?.outUnderruns() ?: 0L,
+                            inOverrunsCum = ringProbe?.inOverruns() ?: 0L,
+                            inDropsCum = ringProbe?.inDrops() ?: 0L,
+                            engineDropsCum = dropped,
+                            overBudget = false,
+                        )
                     } finally {
                         lease.release()
                         blockOrder.finish()
@@ -1234,7 +1324,7 @@ class NativeRvcEngine(
                     Log.e(TAG, "native 特征失败", t)
                     onStatus("特征失败：${t.message}（本块已补静音）")
                     // 只有合成任务尚未入队时才由这里补静音；已入队时名额归合成任务的 finally 释放。
-                    if (!synEnqueued) emitSilence(block, tAvail)
+                    if (!synEnqueued) emitSilence(block, tAvail, System.nanoTime(), id, tSubmitMono, clockSkewMs, AudioTimelineTelemetry.GATE_ERROR)
                 }
             }
             }
@@ -1419,11 +1509,20 @@ class NativeRvcEngine(
      * BufferedIo 节拍，WhaleVC 的播放线程已按 AudioTrack 20 ms 节拍取数，静音块直接交出）；
      * 该差异须真机试听确认无“静音→说话时间轴跳变”（U-M3-12）。
      */
-    private fun emitSilence(block: NativeBlockOrder.Block, tAvail: Long, t0: Long = System.nanoTime()) {
+    private fun emitSilence(
+        block: NativeBlockOrder.Block,
+        tAvail: Long,
+        t0: Long = System.nanoTime(),
+        seq: Long = 0L,
+        tSubmitMono: Long = t0,
+        clockSkewMs: Int = 0,
+        gateCode: Int = AudioTimelineTelemetry.GATE_QUIET,
+    ) {
         try {
             synExec.execute {
                 try {
                     if (!running) return@execute
+                    val t1 = System.nanoTime()
                     val output = NativeSola.fadeOutToSilence(
                         previousTail = prevTail,
                         outputSamples = config.tier.blockSamples,
@@ -1433,8 +1532,35 @@ class NativeRvcEngine(
                     sola.reset()
                     rememberOutputTail(output)
                     onOutput(output)
-                    val lag = (System.nanoTime() - tAvail) / 1_000_000
+                    val t3 = System.nanoTime()
+                    val lag = (t3 - tAvail) / 1_000_000
                     lastLagMs = lag
+                    telemetry?.recordBlock(
+                        seq = seq,
+                        nowNanoTime = t3,
+                        gateCode = gateCode,
+                        decimUs = 0,
+                        hubertUs = 0,
+                        indexUs = 0,
+                        f0Us = 0,
+                        featUs = ((t1 - t0) / 1_000L).coerceAtLeast(0L).toInt(),
+                        queueWaitUs = 0,
+                        synUs = 0,
+                        emitUs = ((t3 - t1) / 1_000L).coerceAtLeast(0L).toInt(),
+                        workMs = 0,
+                        blockBudgetMs = config.tier.blockMs,
+                        monotonicLagMs = ((t3 - tSubmitMono) / 1_000_000L).coerceAtLeast(0L).toInt(),
+                        legacyLagMs = lag.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt(),
+                        clockSkewMs = clockSkewMs,
+                        inFlight = blockOrder.pending,
+                        inRingMs = ringProbe?.inRingMs() ?: 0,
+                        outRingMs = ringProbe?.outRingMs() ?: 0,
+                        outUnderrunsCum = ringProbe?.outUnderruns() ?: 0L,
+                        inOverrunsCum = ringProbe?.inOverruns() ?: 0L,
+                        inDropsCum = ringProbe?.inDrops() ?: 0L,
+                        engineDropsCum = dropped,
+                        overBudget = false,
+                    )
                 } finally {
                     blockOrder.finish()
                 }

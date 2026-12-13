@@ -36,8 +36,8 @@ import xml.etree.ElementTree as ET
 
 # 棘轮下限：2026-12-06 演进 #57(164) → 热修(171) → 返工(176) → 世代(179) → 第10轮生命周期串行化(182)
 # → 2026-12-07 PR #60 正式签名 + Updater 放行 app-release.apk(185) → PR #63 SPSC/offset热修(199) → PR #64 M1 Shizuku + 第19轮返工(269) → PR #67 M2 PTH/index 导入返工(315) → PR #68 M3 原生引擎(+39=354) → v1 feat9 收口(+2=356) → 第21轮 MiniZip/Faiss P1 对抗测试(+7=363) → 第22C 基础模型 UI 闭环(+4=367) → 真机体验最终收口 4 项策略回归(+4=371)。只许上调。
-# 2026-12-13 最新主线合并及音频/量化/角色生命周期回归后，全量单测实测源码共 949 个 @Test；下限提升到实测总数，只许上调。
-DEFAULT_MIN_TESTS = 949
+# 2026-12-13 PR-A 有界可关音频时间线/UI FrameMetrics 遥测 + 诚实状态投影（+20=969）；只许上调。
+DEFAULT_MIN_TESTS = 969
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

@@ -48,6 +48,47 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         core.prefs.edit().putBoolean("engine_onnx", true).apply()
         VirtualMicEngine.currentMode = runCatching { InjectMode.valueOf(core.prefs.getString("vm_inject_mode", "SHIZUKU") ?: "SHIZUKU") }.getOrDefault(InjectMode.SHIZUKU)
         AppAudioPreview.muteLocalPlayback = !core.prefs.getBoolean(EarbackPolicy.PREFERENCE_KEY, EarbackPolicy.DEFAULT_ENABLED)
+        val telemetryOn = core.prefs.getBoolean(
+            com.rvc.app.nativeengine.AudioTimelineTelemetry.PREFERENCE_KEY,
+            com.rvc.app.nativeengine.AudioTimelineTelemetry.DEFAULT_ENABLED,
+        )
+        com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.enabled = telemetryOn
+        UiFrameTracker.shared.enabled = telemetryOn
+    }
+
+    private val _telemetryEnabled = MutableStateFlow(
+        core.prefs.getBoolean(
+            com.rvc.app.nativeengine.AudioTimelineTelemetry.PREFERENCE_KEY,
+            com.rvc.app.nativeengine.AudioTimelineTelemetry.DEFAULT_ENABLED,
+        ),
+    )
+    val telemetryEnabled: StateFlow<Boolean> = _telemetryEnabled.asStateFlow()
+
+    fun setTelemetryEnabled(enabled: Boolean) {
+        _telemetryEnabled.value = enabled
+        com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.enabled = enabled
+        UiFrameTracker.shared.enabled = enabled
+        core.prefs.edit().putBoolean(com.rvc.app.nativeengine.AudioTimelineTelemetry.PREFERENCE_KEY, enabled).apply()
+    }
+
+    fun resetTelemetrySamples() {
+        com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.reset()
+        UiFrameTracker.shared.reset()
+        postNotice("已清空音频与界面帧遥测采样")
+    }
+
+    fun buildTelemetryReportMarkdown(): String = buildString {
+        append(com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.formatMarkdownReport(recentLimit = 24))
+        append(UiFrameTracker.shared.formatMarkdownSection())
+        append("\n## 5. 构建与状态快照\n")
+        append("- 版本: ").append(core.appVersionName()).append(" (").append(BuildConfig.GIT_BUILD_METADATA).append(")\n")
+        append("- 界面皮肤/主题: skin=").append(_glassSkin.value)
+            .append(" theme=").append(_glassThemeMode.value)
+            .append(" reduceMotion=").append(_glassReduceMotion.value).append('\n')
+        append("- 当前通道状态: halActive=").append(_halActive.value)
+            .append(" injectMode=").append(_injectMode.value.name)
+            .append(" injectRunning=").append(_injectRunning.value)
+            .append(" earback=").append(_earbackEnabled.value).append('\n')
     }
 
     private val _glassSkin = MutableStateFlow(
@@ -3766,6 +3807,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     val inferenceBlockMs: StateFlow<Long> = _inferenceBlockMs.asStateFlow()
     private val _lagP50Ms = MutableStateFlow(0L)
     val lagP50Ms: StateFlow<Long> = _lagP50Ms.asStateFlow()
+    private val _activeBlockBudgetMs = MutableStateFlow(300)
+    val activeBlockBudgetMs: StateFlow<Int> = _activeBlockBudgetMs.asStateFlow()
+    private val _activeOutRingMs = MutableStateFlow(0)
+    val activeOutRingMs: StateFlow<Int> = _activeOutRingMs.asStateFlow()
 
     /** 每块耗时明细（hub/f0/gen），用于确认 gen 是否走 HTP。 */
     private val _engineDetail = MutableStateFlow("—")
@@ -3841,6 +3886,13 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 val latency = AppAudioPreview.nativeLatencyValues()
                 _inferenceBlockMs.value = latency.first
                 _lagP50Ms.value = latency.second
+                _activeBlockBudgetMs.value = AppAudioPreview.activeTierBlockMs()
+                _activeOutRingMs.value = AppAudioPreview.activeOutRingMs()
+                com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.updateSessionRuntimeFlags(
+                    earbackEnabled = _earbackEnabled.value,
+                    injectMode = _injectMode.value.name,
+                    injectRunning = _injectRunning.value,
+                )
 
                 if (!AppAudioPreview.isRunning()) {
                     if (_halActive.value) {
