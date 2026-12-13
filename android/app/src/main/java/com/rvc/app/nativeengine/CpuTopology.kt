@@ -28,6 +28,15 @@ internal object CpuTopology {
 
     fun bigCoreIds(cores: List<CpuCore>): List<Int> = bigCores(cores).map { it.id }
 
+    /** Performance-class cores ordered fastest-first (null frequencies last, then CPU ID ascending). */
+    fun bigCoreIdsByFrequencyDesc(cores: List<CpuCore>): List<Int> =
+        bigCores(cores)
+            .sortedWith(
+                compareByDescending<CpuCore> { it.maxFrequencyKHz ?: Long.MIN_VALUE }
+                    .thenBy { it.id },
+            )
+            .map { it.id }
+
     /** Read online CPU IDs and per-CPU cpufreq values; callers can inject a list for JVM tests. */
     fun readOnlineCores(cpuRoot: File = File("/sys/devices/system/cpu")): List<CpuCore> {
         val cpuDirs = cpuRoot.listFiles()

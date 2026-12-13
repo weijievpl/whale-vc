@@ -258,6 +258,7 @@ class AudioTimelineTelemetry(
         earbackEnabled: Boolean? = null,
         injectMode: String? = null,
         injectRunning: Boolean? = null,
+        playbackDevice: String? = null,
     ) {
         val current = sessionMeta ?: return
         sessionMeta = current.copy(
@@ -266,6 +267,7 @@ class AudioTimelineTelemetry(
             earbackEnabled = earbackEnabled ?: current.earbackEnabled,
             injectMode = injectMode ?: current.injectMode,
             injectRunning = injectRunning ?: current.injectRunning,
+            playbackDevice = playbackDevice ?: current.playbackDevice,
         )
     }
 

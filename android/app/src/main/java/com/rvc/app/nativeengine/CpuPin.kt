@@ -25,6 +25,42 @@ internal object CpuPin {
             (cpus[(index + offset) % cpus.size] + 1).toString()
         }
     }
+
+    /**
+     * Disjoint, frequency-prioritized ORT worker affinities (1-based IDs).
+     * Preserves caller ordering (fastest cores first) and interleaves parallel stages
+     * across even/odd indices so both feature and synthesis stages get a Prime core
+     * without overlapping on the same physical cores.
+     */
+    fun ortDisjointAffinities(
+        threadCount: Int,
+        prioritizedCoreIds: List<Int>,
+        startOffset: Int = 0,
+        stride: Int = 2,
+    ): String? {
+        if (threadCount <= 1 || prioritizedCoreIds.isEmpty()) return null
+        val cpus = prioritizedCoreIds.filter { it >= 0 }.distinct()
+        if (cpus.isEmpty()) return null
+        val workerCount = threadCount - 1
+        val effectiveStride = if (stride > 1 && cpus.size >= workerCount * stride) stride else 1
+        val offset = Math.floorMod(startOffset, cpus.size)
+        return (0 until workerCount).joinToString(";") { idx ->
+            (cpus[(offset + idx * effectiveStride) % cpus.size] + 1).toString()
+        }
+    }
+
+    /** Disjoint Linux CPU IDs for pinning a stage's calling thread alongside its ORT workers. */
+    fun stageCoreSubset(
+        prioritizedCoreIds: List<Int>,
+        startOffset: Int = 0,
+        stride: Int = 2,
+    ): List<Int> {
+        val cpus = prioritizedCoreIds.filter { it >= 0 }.distinct()
+        if (cpus.size < 4 || stride <= 1) return cpus
+        val offset = Math.floorMod(startOffset, stride)
+        val subset = cpus.filterIndexed { index, _ -> index % stride == offset }
+        return if (subset.isNotEmpty()) subset else cpus
+    }
 }
 
 /** Platform adapter isolated so the affinity policy remains a plain JVM-testable Kotlin file. */

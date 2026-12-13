@@ -1242,24 +1242,39 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      * 这样两个需求不再冲突：想用录音机就点停止（服务立刻撤掉），
      * 想在微信里用就保持开启（服务常驻，麦克风权限保住）。
      */
+    private var suspendedLocalPreview = false
+
     fun setSuspendedByBackground(suspend: Boolean) {
-          RvcDiagnostics.record("ViewModel.setSuspendedByBackground suspend=$suspend")
+        RvcDiagnostics.record("ViewModel.setSuspendedByBackground suspend=$suspend")
         if (suspend == suspendedByBackground) return
         if (!suspend) return
         val injectOn = VirtualMicEngine.isRunning()
         val engineOn = AppAudioPreview.isRunning()
-        if (!engineOn && !injectOn) {
-            // 没在跑 → 本来就不占麦克风，任何额外动作都是多余
-            suspendedByBackground = false
-            return
+        when (BackgroundMicPolicy.decide(engineOn, injectOn, _injectOpening.value)) {
+            BackgroundMicPolicy.Action.NO_OP -> {
+                // 没在跑 → 本来就不占麦克风，任何额外动作都是多余
+                suspendedByBackground = false
+                suspendedLocalPreview = false
+                return
+            }
+            BackgroundMicPolicy.Action.KEEP_ALIVE_FOR_INJECTION -> {
+                suspendedByBackground = true
+                suspendedLocalPreview = false
+                // 注入通道已开或正在开启：保持前台服务常驻，保证微信/游戏等目标应用持续收到变声。
+                runCatching { RvcAudioService.start(getApplication()) }
+                _notice.value = "已切到后台：变声注入继续运行（前台服务常驻）"
+                debugLog("[lifecycle] onStop → 保持引擎+注入+前台服务（后台续跑）" +
+                    " engineOn=$engineOn injectOn=$injectOn")
+            }
+            BackgroundMicPolicy.Action.RELEASE_LOCAL_PREVIEW -> {
+                // 仅本机试听（未向其他应用注入）：退后台立刻释放麦克风，避免系统录音机等应用报“麦克风被占用”。
+                setHalActive(false)
+                suspendedByBackground = true
+                suspendedLocalPreview = true
+                _notice.value = "已切到后台：仅试听模式已自动释放麦克风"
+                debugLog("[lifecycle] onStop → 仅试听退后台释放麦克风 engineOn=$engineOn injectOn=false")
+            }
         }
-        suspendedByBackground = true
-        // 【P1-D】保持前台服务常驻 —— 这是后台仍能录音的唯一保障。
-        // 引擎与注入都不停：用户就是为了在别的 App 里说话才开的变声。
-        runCatching { RvcAudioService.start(getApplication()) }
-        _notice.value = "已切到后台：变声继续运行（前台服务常驻，麦克风权限保持）"
-        debugLog("[lifecycle] onStop → 保持引擎+注入+前台服务（后台续跑）" +
-            " engineOn=$engineOn injectOn=$injectOn")
     }
 
     /** Foreground must not reuse a stale native/audio state after background process pressure. */
@@ -1281,10 +1296,18 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     /** Activity.onStart 回调。 */
     fun resumeFromBackground() {
         if (!suspendedByBackground) return
+        val shouldRestoreLocal = suspendedLocalPreview
         suspendedByBackground = false
-        // 【P1-D】后台期间引擎是持续跑的，回前台不需要"恢复"，只需要把状态对齐。
-        // 这里绝不能重新 start()：那会重建 Python 会话 / 重新 create 模型，
-        // 造成"回到 App 就卡一下"的观感。
+        suspendedLocalPreview = false
+        if (shouldRestoreLocal) {
+            if (!AppAudioPreview.isRunning()) {
+                setHalActive(true)
+            }
+            _notice.value = "已回到前台：已自动恢复本机试听"
+            debugLog("[lifecycle] onStart → 恢复退后台前暂停的本机试听")
+            return
+        }
+        // 注入后台续跑期间引擎未中断，回前台无需重建。
         if (AppAudioPreview.isRunning() || VirtualMicEngine.isRunning()) {
             _notice.value = "已回到前台：变声一直在运行"
         } else {
@@ -1305,7 +1328,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
           RvcDiagnostics.record("ViewModel.setHalActive active=$active")
         // 【v0.3.6 边界修复】用户主动停止变声时，必须清掉"因后台挂起"的标记。
-        if (!active) suspendedByBackground = false
+        if (!active) {
+            suspendedByBackground = false
+            suspendedLocalPreview = false
+        }
         val voiceIsRunning = AppAudioPreview.isRunning()
         if (active && voiceStartJob?.isActive == true) return
         val pendingStart = if (!active) voiceStartJob?.takeIf { it.isActive } else null

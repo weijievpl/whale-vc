@@ -6,6 +6,9 @@ internal object AdpfHint {
     /** Playback submits one work sample per 20 ms output quantum. */
     const val PLAYBACK_TARGET_NANOS = 20_000_000L
 
+    /** Inference ADPF target is 85% of the active block budget (e.g. 255 ms for 300 ms tier). */
+    fun inferenceTargetNanos(blockMs: Int): Long = blockMs.coerceAtLeast(50).toLong() * 850_000L
+
     fun isSupported(apiLevel: Int): Boolean = apiLevel >= MIN_API_LEVEL
 
     /** API 29/30 and older must not invoke the supplied Android API adapter. */

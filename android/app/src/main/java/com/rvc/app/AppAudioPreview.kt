@@ -523,6 +523,7 @@ object AppAudioPreview {
                     onStatus = onStatus,
                     telemetry = AudioTimelineTelemetry.shared,
                     ringProbe = ringProbe,
+                    appContext = context.applicationContext,
                 )
                 nativeEngine!!.start()
                 activeNativeEngine = nativeEngine
@@ -786,7 +787,8 @@ object AppAudioPreview {
                 val initialEffectiveMuted = tripleSession.localOutputMuted || muteLocalPlayback
                 runCatching { track.setVolume(if (initialEffectiveMuted) 0f else localPlaybackGain) }
                 oboeBridge?.setOutputMuted(initialEffectiveMuted)
-                if (oboeBridge == null) track.play()
+                // AudioTrack.play() is started in rvc-playback right after startup pre-roll fills
+                // OutputSpscRing, preventing ~30 dry-run startup underruns before the first RVC block arrives.
                 // 【v232 / E4-1】记录采集与播放实际路由到的设备。
                 // 必须在 rec.startRecording() **之后**读 —— 启动前 routedDevice 为 null。
                 // 这是判断"到底用了哪个麦克风 / 是否回灌"的唯一可信证据。
@@ -1158,9 +1160,8 @@ object AppAudioPreview {
 
         val playback = Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
-            // This dedicated 20ms callback owner is pinned to the same eligible performance
-            // cluster as the ORT feature/synthesis workers; failure remains best-effort.
-            AndroidCpuPin.pinCurrentThread(CpuTopology.bigCoreIds(CpuTopology.readOnlineCores()))
+            // Keep playback on eligible performance cores ordered fastest-first.
+            AndroidCpuPin.pinCurrentThread(CpuTopology.bigCoreIdsByFrequencyDesc(CpuTopology.readOnlineCores()))
             val adpfSession = AdpfHint.createSessionIfSupported(Build.VERSION.SDK_INT) {
                 context.getSystemService(PerformanceHintManager::class.java)?.createHintSession(
                     intArrayOf(Process.myTid()), AdpfHint.PLAYBACK_TARGET_NANOS,
@@ -1176,14 +1177,39 @@ object AppAudioPreview {
                 runCatching { oboeBridge?.stop() }
                 runCatching { oboeBridge?.close() }
                 oboeOutputActive = false
-                track.play()
             }
             var lastAppliedEffectiveMute = muteLocalPlayback || sess.localOutputMuted
-            var nextTick = SystemClock.elapsedRealtimeNanos()
             var prevWorkStartNs = 0L
             var pbTickCount = 0L
             var cachedTrackUnderruns = -1
             try {
+                // Startup pre-roll: wait for the first RVC block to fill OutputSpscRing before
+                // starting AudioTrack, eliminating ~30 dry-run startup underruns.
+                val preRollStartNs = SystemClock.elapsedRealtimeNanos()
+                while (
+                    !sess.stopping &&
+                    PreviewSession.isOwner(sid) &&
+                    !PreviewSession.isStopped(sid) &&
+                    !PlaybackPacingPolicy.shouldFinishPreRoll(
+                        bufferedSamples = sess.output.bufferedSamples(),
+                        elapsedWaitNs = SystemClock.elapsedRealtimeNanos() - preRollStartNs,
+                        stopping = sess.stopping,
+                    )
+                ) {
+                    java.util.concurrent.locks.LockSupport.parkNanos(PlaybackPacingPolicy.PRE_ROLL_POLL_NS)
+                }
+                if (!sess.stopping && PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid) && !oboeOutputActive) {
+                    track.play()
+                    runCatching {
+                        val td = track.routedDevice
+                        if (td != null) {
+                            AudioTimelineTelemetry.shared.updateSessionRuntimeFlags(
+                                playbackDevice = "${td.type}/${td.productName}/${td.address}",
+                            )
+                        }
+                    }
+                }
+                var nextTick = SystemClock.elapsedRealtimeNanos()
                 while (!sess.stopping && PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid)) {
                     val workStartNs = SystemClock.elapsedRealtimeNanos()
                     val gapUs = if (prevWorkStartNs > 0L) ((workStartNs - prevWorkStartNs) / 1_000L).toInt() else 0
@@ -1199,10 +1225,13 @@ object AppAudioPreview {
                     }
                     var oboeShortfall = false
                     var oboeFallback = false
+                    var writeElapsedNs = 0L
                     if (!effectiveMuted) {
                         if (oboeOutputActive) {
                             OboeOutputPolicy.copyWithLocalGain(playBuf, localPlaybackBuf, localPlaybackGain)
+                            val writeStartNs = SystemClock.elapsedRealtimeNanos()
                             val accepted = oboeBridge?.writeOutput(localPlaybackBuf, 0, localPlaybackBuf.size) ?: 0
+                            writeElapsedNs = SystemClock.elapsedRealtimeNanos() - writeStartNs
                             if (accepted < localPlaybackBuf.size) oboeShortfall = true
                             val stillRunning = oboeBridge?.isRunning() == true
                             if (OboeOutputPolicy.shouldFallbackToAudioTrack(
@@ -1223,7 +1252,9 @@ object AppAudioPreview {
                                 onStatus("Oboe 输出异常，已自动回退到 AudioTrack")
                             }
                         } else {
+                            val writeStartNs = SystemClock.elapsedRealtimeNanos()
                             track.write(playBuf, 0, playBuf.size, AudioTrack.WRITE_BLOCKING)
+                            writeElapsedNs = SystemClock.elapsedRealtimeNanos() - writeStartNs
                         }
                     }
                     if (VirtualMicEngine.isRunning()) {
@@ -1231,10 +1262,16 @@ object AppAudioPreview {
                         if (w > 0) injectWritten += w
                     }
                     val workEndNs = SystemClock.elapsedRealtimeNanos()
+                    val pacingMode = PlaybackPacingPolicy.pacingMode(effectiveMuted, oboeOutputActive)
+                    // Exclude blocking HAL wait from CPU work duration reported to ADPF/telemetry.
+                    val cpuWorkNs = (
+                        workEndNs - workStartNs -
+                            if (pacingMode == PlaybackPacingPolicy.PacingMode.HARDWARE_BLOCKING_TRACK) writeElapsedNs else 0L
+                        ).coerceAtLeast(1L)
                     AdpfHint.reportActualWorkDuration(
                         Build.VERSION.SDK_INT,
                         workStartNs,
-                        workEndNs,
+                        workStartNs + cpuWorkNs,
                     ) { duration -> adpfSession?.reportActualWorkDuration(duration) }
                     pbTickCount++
                     if (!oboeOutputActive && (pbTickCount == 1L || pbTickCount % 25L == 0L)) {
@@ -1242,7 +1279,7 @@ object AppAudioPreview {
                     }
                     AudioTimelineTelemetry.shared.recordPlaybackQuantum(
                         ringUnderran = ringUnderran,
-                        workUs = ((workEndNs - workStartNs) / 1_000L).toInt(),
+                        workUs = (cpuWorkNs / 1_000L).toInt(),
                         gapUs = gapUs,
                         outRingMs = sess.output.bufferedMs(OUTPUT_RATE),
                         audioTrackUnderruns = cachedTrackUnderruns,
@@ -1251,15 +1288,27 @@ object AppAudioPreview {
                         oboeActive = oboeOutputActive,
                         adpfActive = adpfActive,
                     )
-                    // 固定 20ms 一拍；节拍等待不计入实际 work duration。
-                    nextTick += PLAY_BLOCK_NANOS
+                    // Single-clock pacing: let blocking AudioTrack drive the hardware/Bluetooth clock;
+                    // use the steady software timer only when muted or on non-blocking Oboe.
                     val now = SystemClock.elapsedRealtimeNanos()
-                    var wait = nextTick - now
-                    while (!sess.stopping && wait > 0) {
-                        java.util.concurrent.locks.LockSupport.parkNanos(wait)
-                        wait = nextTick - SystemClock.elapsedRealtimeNanos()
+                    nextTick = PlaybackPacingPolicy.advanceNextTick(nextTick, now, PLAY_BLOCK_NANOS)
+                    val parkNs = PlaybackPacingPolicy.computeParkNanos(
+                        mode = pacingMode,
+                        nextTickNs = nextTick,
+                        nowNs = now,
+                        writeElapsedNs = writeElapsedNs,
+                        bufferedSamples = sess.output.bufferedSamples(),
+                        playBlockSamples = playBuf.size,
+                        blockNanos = PLAY_BLOCK_NANOS,
+                    )
+                    if (parkNs > 0L) {
+                        var wait = parkNs
+                        val deadline = now + parkNs
+                        while (!sess.stopping && wait > 0L) {
+                            java.util.concurrent.locks.LockSupport.parkNanos(wait)
+                            wait = deadline - SystemClock.elapsedRealtimeNanos()
+                        }
                     }
-                    if (wait <= 0) nextTick = SystemClock.elapsedRealtimeNanos()
                 }
             } catch (t: Throwable) {
                 if (!sess.stopping) {
@@ -1324,7 +1373,9 @@ object AppAudioPreview {
                     hopLen += take
                     off += take
                     if (hopLen == hop.size) {
-                        nextHopAt = SystemClock.elapsedRealtimeNanos()
+                        // Use System.nanoTime() so submitHop and NativeRvcEngine share CLOCK_MONOTONIC
+                        // (fixes -56 min boot-vs-monotonic clock skew after device sleep).
+                        nextHopAt = System.nanoTime()
                         nativeEngine.submitHop(hop.copyOf(), nextHopAt)
                         hopLen = 0
                     }
