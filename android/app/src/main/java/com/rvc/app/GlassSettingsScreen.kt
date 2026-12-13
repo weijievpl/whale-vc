@@ -802,22 +802,37 @@ fun GlassSettingsScreen(
                 OverlayDialog(
                     show = true,
                     title = "开源许可与第三方声明",
-                    summary = "鲸变 WhaleVC 以 GNU General Public License v3.0 (GPL-3.0-only) 发布，完整源代码与许可证文本公开在 GitHub 仓库。",
+                    summary = "鲸变 WhaleVC 应用源码及广场控制器以 GNU General Public License v3.0 (GPL-3.0-only) 发布；音色广场模型权重与训练语料分别适用其各自开源许可与署名要求。",
                     onDismissRequest = { showOpenSourceNotices = false },
                 ) {
                     Text(
-                        text = "核心开源依赖：\n" +
+                        text = "核心开源依赖与资产归属：\n" +
+                            "• 鲸变客户端与广场控制器：GPL-3.0-only\n" +
                             "• ONNX Runtime / Oboe / DPDFNet (MIT / Apache-2.0)\n" +
                             "• RNNoise (BSD-3-Clause)\n" +
                             "• Capsule / Haze / Miuix / Backdrop / MaterialKolor (Apache-2.0)\n" +
                             "• Shizuku (Apache-2.0) · MicMask 量化链移植 (GPL-3.0)\n" +
-                            "• 开源音色广场模型：Apache-2.0 / CSTR VCTK (CC BY 4.0)\n" +
+                            "• 广场模型权重：Apache-2.0（Nekochu）；上游语料：CSTR VCTK Corpus (CC-BY-4.0)，每张音色卡均展示署名与许可链接\n" +
                             "• 本 APK 不内置高通 QNN 等任何专有库。",
                         fontSize = 12.sp,
                         lineHeight = 18.sp,
                         color = GlassPalette.Ink2,
                         modifier = Modifier.padding(bottom = 10.dp),
                     )
+                    GlassActionButton(
+                        "查看 GPL-3.0 许可证全文 (LICENSE)",
+                        onClick = {
+                            runCatching {
+                                noticeCtx.startActivity(
+                                    android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse("https://github.com/weijievpl/whale-vc/blob/main/LICENSE"),
+                                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }
+                        },
+                    )
+                    Spacer(Modifier.height(6.dp))
                     GlassActionButton(
                         "查看完整 THIRD_PARTY_NOTICES.md",
                         onClick = {

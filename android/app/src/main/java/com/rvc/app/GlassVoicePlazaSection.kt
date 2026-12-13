@@ -4,6 +4,8 @@
  */
 package com.rvc.app
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,8 +46,9 @@ import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 
 /**
- * Pure Apache-2.0 All-Chip Voice Plaza section embedded in the unified Model/Voice screen.
- * Displays license, total size, sample rate, refF0Hz, and 1-tap download & direct import.
+ * Open-license All-Chip Voice Plaza section embedded in the unified Voice screen.
+ * Displays each model's SPDX weight license, upstream dataset attribution, clickable license URL,
+ * total size, sample rate, refF0Hz, and atomic 1-tap download & direct import.
  * Strictly never preloads large FLAC drySample URLs.
  */
 @Composable
@@ -65,13 +68,19 @@ internal fun GlassVoicePlazaSection(
         VoicePlazaController.loadCatalog(ctx, forceRemote = false)
     }
 
+    LaunchedEffect(plaza.lastInstalledRoleId) {
+        val newlyInstalled = plaza.lastInstalledRoleId ?: return@LaunchedEffect
+        VoicePlazaController.consumeLastInstalledRole(newlyInstalled)
+        onRoleInstalled(newlyInstalled)
+    }
+
     val installedByName = roles.associateBy { it.name.trim().lowercase() }
     val installedById = roles.associateBy { it.modelId.lowercase() }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         WhaleSectionHeader(
             title = "免费开源音色广场（全芯片通用）",
-            subtitle = "纯 Apache-2.0 合法授权 · 骁龙 / 天玑 / 麒麟一键下载即用",
+            subtitle = "开源合规音色（权重 Apache-2.0 · 含语料署名）· 全芯片一键直导",
             action = {
                 Text(
                     text = if (plaza.loading) "同步中…" else "刷新",
@@ -143,6 +152,9 @@ internal fun GlassVoicePlazaSection(
                     val isBusyThis = plaza.activeImport?.voiceId == entry.id
                     val anyBusy = plaza.activeImport != null
                     val totalSize = VoicePlazaController.formatMb(entry.pth.size + (entry.index?.size ?: 0L))
+                    val safeLicenseUrl = entry.licenseUrl?.let {
+                        SharedDownloader.validateHttpsSource("license", it)?.url
+                    }
 
                     WhaleGlassCard(
                         modifier = Modifier.weight(1f),
@@ -150,7 +162,7 @@ internal fun GlassVoicePlazaSection(
                         contentPadding = PaddingValues(12.dp),
                         accentBorder = if (isCurrent) GlassPalette.Primary.copy(alpha = 0.65f) else null,
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -158,7 +170,7 @@ internal fun GlassVoicePlazaSection(
                             ) {
                                 Text(
                                     text = entry.name,
-                                    fontSize = 14.sp,
+                                    fontSize = 13.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = GlassPalette.Ink,
                                     modifier = Modifier.weight(1f),
@@ -174,6 +186,18 @@ internal fun GlassVoicePlazaSection(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
                                         .background(GlassPalette.okSoft())
+                                        .then(
+                                            if (safeLicenseUrl != null) {
+                                                Modifier.clickable(role = Role.Button) {
+                                                    runCatching {
+                                                        ctx.startActivity(
+                                                            Intent(Intent.ACTION_VIEW, Uri.parse(safeLicenseUrl))
+                                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                                        )
+                                                    }
+                                                }
+                                            } else Modifier,
+                                        )
                                         .padding(horizontal = 5.dp, vertical = 2.dp),
                                 )
                             }
@@ -186,6 +210,34 @@ internal fun GlassVoicePlazaSection(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            val attributionText = entry.attribution?.takeIf { it.isNotBlank() }
+                            if (attributionText != null || safeLicenseUrl != null) {
+                                Text(
+                                    text = buildString {
+                                        if (attributionText != null) append(attributionText)
+                                        if (safeLicenseUrl != null) {
+                                            if (isNotEmpty()) append(" · ")
+                                            append("许可详情 ↗")
+                                        }
+                                    },
+                                    fontSize = 10.sp,
+                                    color = if (safeLicenseUrl != null) GlassPalette.Primary else GlassPalette.Ink3,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.then(
+                                        if (safeLicenseUrl != null) {
+                                            Modifier.clickable(role = Role.Button) {
+                                                runCatching {
+                                                    ctx.startActivity(
+                                                        Intent(Intent.ACTION_VIEW, Uri.parse(safeLicenseUrl))
+                                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                                    )
+                                                }
+                                            }
+                                        } else Modifier,
+                                    ),
+                                )
+                            }
                             val btnShape = ContinuousRoundedRectangle(12.dp, continuity = G2Continuity())
                             val btnLabel = when {
                                 isCurrent -> "使用中"
@@ -222,10 +274,7 @@ internal fun GlassVoicePlazaSection(
                                         if (matchedRole != null) {
                                             onUseRole(matchedRole.modelId)
                                         } else if (!anyBusy) {
-                                            scope.launch {
-                                                val id = VoicePlazaController.installVoice(ctx, entry, onStatus)
-                                                if (id != null) onRoleInstalled(id)
-                                            }
+                                            VoicePlazaController.launchInstall(ctx, entry, onStatus)
                                         }
                                     }
                                     .padding(vertical = 8.dp),
