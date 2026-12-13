@@ -42,3 +42,12 @@
 ## 未覆盖项
 
 未在 Android 真机/真实语音链路上做持续开麦的物理零掉帧验收；当前证据为 JVM 单测、Gradle 构建和 APK 结构检查。同一 `NativeRvcEngine` 实例在 stop 后重启仍不支持；现有 `AppAudioPreview` 每次启动会创建新引擎实例，因此该路径未由本功能改造。
+
+## 2026-12-13 红队 BLOCK 修补（PR #88）
+
+- 基线：将 `feat/v100-zero-drop-hot-swap` rebase 到上游 `main` 的 `75cc55b821592c9089a7b5d2cebd1cc47ab2d039`；Git 自动识别一条功能提交已在上游，安全跳过，剩余热切提交保留。PR #88 仍为原 OPEN PR。
+- 特征竞态：`NativeRvcEngine.kt` 现在在 `generatorLeaseLock` 内读取 `activeGenerator` 并取 lease；若旧 session 已退役且引擎仍运行，会立即重读已发布的生成器并重试。新增确定性并发窗口测试，验证 old lease 失败后会拿到 new lease，而不是走特征失败补静音。
+- 回退停机：异步热切失败回调与同步拒绝均改走 `setHalActive(false, forceStop = true)`。强制路径绕过“试听已停且注入忙状态暂不可见”的幂等早退，复用 `StatusSnapshot.runTeardownIfCurrent(stopGen)` 事务内的 `stopArbiter()`、`VirtualMicEngine.release()`、`AppAudioPreview.stop()`、`RvcAudioService.stop()`；当前世代停机成功后同步清 `_injectRunning` / `_injectOpening`。新增源码回归护栏锁住两个入口及完整清理链。
+- 验证：`:app:testProdDebugUnitTest :app:assembleProdDebug :app:assembleProdRelease` 同一 Gradle 调用退出码 0；JUnit `925` tests、`0` failures、`0` errors、`0` skipped（101 XML）；`ci-assert-tests.py` 门槛提升并通过 `925`；护栏自测 `15/15` 通过。仅有 SDK XML v4 与当前处理器仅支持到 v3 的兼容性警告，未阻断构建。
+- 提交：`4221317`（特征租约竞态）、`ab8eded`（回退统一停机）；均为独立中文短提交。此 addendum 单独提交。
+- 未覆盖：未在真机上实测切换时的实际音频零丢帧，也未实测注入服务关闭的设备侧时序；本次验证为 JVM 全量测试和双变体构建。
