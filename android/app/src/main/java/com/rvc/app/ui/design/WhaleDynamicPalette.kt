@@ -58,6 +58,7 @@ fun rememberWhaleDynamicPalette(
     val scheme = rememberDynamicColorScheme(
         seedColor = seedColor,
         isDark = darkTheme,
+        isAmoled = false,
         style = style,
     )
     return WhaleDynamicPalette(
