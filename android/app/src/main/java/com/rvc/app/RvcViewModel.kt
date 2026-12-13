@@ -1252,7 +1252,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         debugLog("[lifecycle] onStart → 不重建引擎（后台未中断）")
     }
 
-    private var roleDeletionInProgress = false
+    @Volatile private var roleDeletionInProgress = false
     private var voiceStartJob: kotlinx.coroutines.Job? = null
     private var voiceStopJob: kotlinx.coroutines.Job? = null
 
@@ -3585,7 +3585,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             }
             is InjectArbiter.Action.Close -> {
                 debugLog("[arbiter] ${action.reason} → 关闭注入")
-                withContext(Dispatchers.Main) { setInjectRunningSilently(false) }
+                withContext(Dispatchers.Main) {
+                    arbiterTargetUids = intArrayOf()
+                    arbiterTargetPresets = intArrayOf()
+                    setInjectRunningSilently(false)
+                }
             }
             is InjectArbiter.Action.Keep -> Unit
         }
@@ -3657,19 +3661,25 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         if (_injectOpening.value) return
+        _injectOpening.value = true
+        val request = injectReqSeq.next()
         if (_injectRunning.value || VirtualMicEngine.isRunning()) {
             withContext(Dispatchers.IO) { VirtualMicEngine.release(ctx) }
             _injectRunning.value = false
         }
-        _injectOpening.value = true
-        val request = injectReqSeq.next()
+        if (!injectReqSeq.isLatest(request) || !_injectAuto.value || !AppAudioPreview.isRunning()) {
+            if (injectReqSeq.isLatest(request)) _injectOpening.value = false
+            return
+        }
         val uids = arbiterTargetUids.copyOf()
         val targets = _injectTargets.value.toList()
         val completion: (Boolean, String?, Boolean) -> Unit = completion@{ ok, err, cancelled ->
             if (!injectReqSeq.isLatest(request)) return@completion
             _injectRunning.value = ok
             _injectOpening.value = false
-            _notice.value = if (ok) "按需注入已按目标录音 UID 接管" else "按需注入失败：${err ?: "未知原因"}"
+            if (!cancelled) {
+                _notice.value = if (ok) "按需注入已按目标录音 UID 接管" else "按需注入失败：${err ?: "未知原因"}"
+            }
             if (ok) startInjectWatchdog()
         }
         when (_injectMode.value) {

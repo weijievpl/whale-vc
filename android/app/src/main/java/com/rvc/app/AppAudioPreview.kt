@@ -757,17 +757,19 @@ object AppAudioPreview {
                         }
                     }
                 }
-                localOutputSafety = LocalAudioOutputMonitor(context) { muted ->
+                localOutputSafety = LocalAudioOutputMonitor(context) { safetyMuted ->
                     if (PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid)) {
-                        tripleSession.localOutputMuted = muted || muteLocalPlayback
-                        runCatching { track.setVolume(if (tripleSession.localOutputMuted) 0f else localPlaybackGain) }
-                        oboeBridge?.setOutputMuted(tripleSession.localOutputMuted)
-                        core.logNative("[local-output] muted=${tripleSession.localOutputMuted} session=$sid")
+                        tripleSession.localOutputMuted = safetyMuted
+                        val effectiveMuted = safetyMuted || muteLocalPlayback
+                        runCatching { track.setVolume(if (effectiveMuted) 0f else localPlaybackGain) }
+                        oboeBridge?.setOutputMuted(effectiveMuted)
+                        core.logNative("[local-output] safetyMuted=$safetyMuted effectiveMuted=$effectiveMuted session=$sid")
                     }
                 }
-                tripleSession.localOutputMuted = localOutputSafety!!.start() || muteLocalPlayback
-                runCatching { track.setVolume(if (tripleSession.localOutputMuted) 0f else localPlaybackGain) }
-                oboeBridge?.setOutputMuted(tripleSession.localOutputMuted)
+                tripleSession.localOutputMuted = localOutputSafety!!.start()
+                val initialEffectiveMuted = tripleSession.localOutputMuted || muteLocalPlayback
+                runCatching { track.setVolume(if (initialEffectiveMuted) 0f else localPlaybackGain) }
+                oboeBridge?.setOutputMuted(initialEffectiveMuted)
                 if (oboeBridge == null) track.play()
                 // 【v232 / E4-1】记录采集与播放实际路由到的设备。
                 // 必须在 rec.startRecording() **之后**读 —— 启动前 routedDevice 为 null。
@@ -1016,7 +1018,7 @@ object AppAudioPreview {
                     if (!echoWarned && echoScore >= 8) {
                         echoWarned = true
                         localPlaybackGain = 0.25f
-                        runCatching { track.setVolume(localPlaybackGain) }
+                        runCatching { track.setVolume(if (sess.localOutputMuted || muteLocalPlayback) 0f else localPlaybackGain) }
                         core.logNative("[echo] 三线程模式检测到自激，已把本地播放音量降到 25%")
                         onStatus("检测到外放声音被麦克风录回（自激）。已自动降低播放音量。")
                     }
@@ -1104,13 +1106,20 @@ object AppAudioPreview {
                 oboeOutputActive = false
                 track.play()
             }
+            var lastAppliedEffectiveMute = muteLocalPlayback || sess.localOutputMuted
             var nextTick = SystemClock.elapsedRealtimeNanos()
             try {
                 while (!sess.stopping && PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid)) {
                     val workStartNs = SystemClock.elapsedRealtimeNanos()
                     sess.output.read(playBuf, 0, playBuf.size)
                     AudioMixBus.mixInPlace(playBuf, playBuf.size, nativeEngine.lagP50Ms)
-                    if (!muteLocalPlayback && !sess.localOutputMuted) {
+                    val effectiveMuted = muteLocalPlayback || sess.localOutputMuted
+                    if (effectiveMuted != lastAppliedEffectiveMute) {
+                        lastAppliedEffectiveMute = effectiveMuted
+                        runCatching { track.setVolume(if (effectiveMuted) 0f else localPlaybackGain) }
+                        if (oboeOutputActive) oboeBridge?.setOutputMuted(effectiveMuted)
+                    }
+                    if (!effectiveMuted) {
                         if (oboeOutputActive) {
                             OboeOutputPolicy.copyWithLocalGain(playBuf, localPlaybackBuf, localPlaybackGain)
                             val accepted = oboeBridge?.writeOutput(localPlaybackBuf, 0, localPlaybackBuf.size) ?: 0

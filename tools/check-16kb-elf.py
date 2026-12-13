@@ -21,9 +21,13 @@ def parse_elf64_load_aligns(data: bytes) -> list[int]:
         raise ValueError(f"expected ELF64 little-endian, got class={ei_class} data={ei_data}")
     e_phoff, = struct.unpack_from("<Q", data, 32)
     e_phentsize, e_phnum = struct.unpack_from("<HH", data, 54)
+    if e_phentsize < 56:
+        raise ValueError(f"invalid ELF64 phentsize={e_phentsize}")
     aligns: list[int] = []
     for i in range(e_phnum):
         off = e_phoff + i * e_phentsize
+        if off + 56 > len(data):
+            raise ValueError("truncated ELF64 program header table")
         p_type, = struct.unpack_from("<I", data, off)
         if p_type == PT_LOAD:
             p_align, = struct.unpack_from("<Q", data, off + 48)
