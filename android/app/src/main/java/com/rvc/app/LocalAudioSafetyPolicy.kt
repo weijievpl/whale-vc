@@ -7,6 +7,7 @@ internal class LocalAudioSafetyPolicy {
     private var focusLost = false
     private var routeBecameNoisy = false
 
+    @Synchronized
     fun on(event: Event): Boolean {
         when (event) {
             Event.FOCUS_LOSS -> focusLost = true
@@ -16,5 +17,6 @@ internal class LocalAudioSafetyPolicy {
         return isMuted()
     }
 
+    @Synchronized
     fun isMuted(): Boolean = focusLost || routeBecameNoisy
 }

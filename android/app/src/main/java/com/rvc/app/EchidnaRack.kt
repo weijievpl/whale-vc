@@ -58,7 +58,8 @@ object EchidnaRack {
         return true
     }
 
-    /** Called only by the capture thread between process blocks; never waits for UI locks. */
+    /** Called by the capture thread between process blocks; synchronized against release/ensureEngine. */
+    @Synchronized
     fun configure(json: String): Boolean {
         val current = handle
         if (current == 0L) return false
@@ -66,6 +67,7 @@ object EchidnaRack {
     }
 
     /** Process one interleaved audio block. Input/output must contain frames * channels samples. */
+    @Synchronized
     fun process(input: FloatArray, output: FloatArray, frames: Int): Boolean {
         val current = handle
         return current != 0L && nativeProcess(current, input, output, frames) == 0

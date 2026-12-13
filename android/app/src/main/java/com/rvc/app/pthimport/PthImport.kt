@@ -218,14 +218,17 @@ object PthImport {
     data class PlanRow(val kind: Char, val name: String, val src: String, val algo: String, val dims: List<Int>)
     data class WeightQuantizationPolicy(val writeFloat32: Boolean, val quantizeInt8: Boolean)
 
-    /** The final vocoder projection is kept in float32 to avoid quantization noise at silence. */
+    /**
+     * Initializer policy must strictly mirror the pthkit `.plan` + `*_qdq.onnx` template graph.
+     * Unilaterally skipping `'W'` INT8 emission without regenerating the paired `*_qdq.onnx`
+     * DequantizeLinear nodes breaks ONNX Runtime session creation with InvalidGraph.
+     */
     fun weightQuantizationPolicy(plan: Plan, name: String): WeightQuantizationPolicy {
-        val fullPrecision = name == "n.dec.conv_post.weight" || name.endsWith(".dec.conv_post.weight")
         val declaredFloat = plan.rows.any { it.kind == 'F' && it.name == name }
         val declaredQuantized = plan.rows.any { it.kind == 'W' && it.name == name }
         return WeightQuantizationPolicy(
-            writeFloat32 = fullPrecision || declaredFloat,
-            quantizeInt8 = !fullPrecision && declaredQuantized,
+            writeFloat32 = declaredFloat,
+            quantizeInt8 = declaredQuantized,
         )
     }
 

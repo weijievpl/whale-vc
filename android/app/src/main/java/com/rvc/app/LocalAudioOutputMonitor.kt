@@ -53,7 +53,7 @@ internal class LocalAudioOutputMonitor(
         return try {
             val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
             if (Build.VERSION.SDK_INT >= 33) {
-                ContextCompat.registerReceiver(appContext, noisyReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
+                ContextCompat.registerReceiver(appContext, noisyReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
             } else {
                 @Suppress("DEPRECATION")
                 appContext.registerReceiver(noisyReceiver, filter)

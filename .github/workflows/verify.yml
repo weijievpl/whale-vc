@@ -88,7 +88,7 @@ jobs:
           [ -x "$SDKMGR" ] || { echo "::error::找不到 sdkmanager"; ls -la "$SDK" || true; exit 1; }
           yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
           # 不吞错：组件装不上就第一时间显红，别等到构建阶段才报莫名其妙的错。
-          "$SDKMGR" --install "platform-tools" "build-tools;35.0.0" "ndk;26.3.11579264" "cmake;3.22.1"
+          "$SDKMGR" --install "platform-tools" "build-tools;35.0.0" "ndk;28.0.13004108" "cmake;3.22.1"
 
           # 实测（run 47598057185 日志 L260）：Google SDK 仓库里 37 平台的真实包名是
           # `platforms;android-37.0`，**没有** `platforms;android-37`；runner 镜像通常
@@ -134,6 +134,12 @@ jobs:
       - name: 断言单测真实执行、零失败、数量未缩水
         if: always()
         run: python3 tools/ci-assert-tests.py
+
+      - name: 校验 APK 全部 arm64 .so 满足 16KB ELF 对齐且无禁入二进制
+        run: |
+          python3 tools/check-16kb-elf.py \
+            android/app/build/outputs/apk/prod/debug/app-prod-debug.apk \
+            android/app/build/outputs/apk/design/debug/app-design-debug.apk
 
       - name: 上传测试报告
         if: always()

@@ -71,11 +71,10 @@ The WhaleVC liquid-glass navigation and floating-island UI are independently imp
 | AndroidX Graphics Path | androidx.graphics:graphics-path (https://developer.android.com/jetpack/androidx/releases/graphics) | Apache-2.0 | APK native asset `libandroidx.graphics.path.so` |
 | ONNX Runtime | microsoft/onnxruntime (https://github.com/microsoft/onnxruntime) | MIT | `libonnxruntime.so`、`libonnxruntime4j_jni.so`（应用使用 ONNX Runtime 1.22.0） |
 | RNNoise | Xiph.Org Foundation / Jean-Marc Valin (https://github.com/xiph/rnnoise) | BSD-3-Clause | APK 内 `librnnoise.so`；二进制再分发须保留版权、条件与免责声明 |
-| LLVM libc++ | LLVM 项目 (https://github.com/llvm/llvm-project/tree/main/libcxx) | Apache-2.0 + LLVM 例外 | APK 内的 `libc++.so`、`libc++_shared.so` |
-| Android Open Source Project native support libraries | AOSP (https://android.googlesource.com/) | Apache-2.0（以各上游模块 NOTICE/LICENSE 为准） | 本版 APK：`libbase.so`、`libcgrouprc.so`、`libcutils.so`、`libdl_android.so`、`libdmabufheap.so`、`libhardware.so`、`libhidlbase.so`、`libhidltransport.so`、`libhwbinder.so`、`liblog.so`、`libprocessgroup.so`、`libutils.so`、`libvndksupport.so`；`libhidltransport.so` / `libhwbinder.so` 未被 APK 内 `.so` 的 DT_NEEDED 链引用，但保留以避免破坏 APK 外的 QNN/设备运行时依赖（其完整依赖闭包当前不可用） |
+| LLVM libc++ | LLVM 项目 (https://github.com/llvm/llvm-project/tree/main/libcxx) | Apache-2.0 + LLVM 例外 | NDK r28 提供的 16KB 对齐 `libc++_shared.so` |
 | WhaleRack native DSP | WhaleVC 自有实现 | GPL-3.0 | CMake 构建的 `libwhale_dsp.so`，不含 Echidna 上游实现 |
 | Oboe native audio engine | google/oboe (https://github.com/google/oboe) | Apache-2.0 | APK 内 `liboboe.so` 与 CMake 构建的 `liboboe_audio_engine.so`；Oboe 1.9.3 |
-| Kotlin 标准库 | JetBrains | Apache-2.0 | 随 APK |
+| Kotlin 标准库 | JetBrains | Apache-2.0 | 随 APK（已彻底移除早期遗留的 14 个 4KB AOSP 系统 shim 与 `log_bridge.so`，`liblog.so`/`libc.so`/`libm.so`/`libdl.so`/`libOpenSLES.so` 均直接链接 Android 平台公共库） |
 
 ## Qualcomm QNN 运行时（Qualcomm AI Stack License，按需外部下载）
 

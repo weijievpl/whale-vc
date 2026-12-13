@@ -45,7 +45,7 @@ android {
     namespace = "com.rvc.app"
     compileSdk = 37
     buildToolsVersion = "35.0.0"
-    ndkVersion = "26.3.11579264"
+    ndkVersion = "28.0.13004108"
 
     testOptions {
         unitTests.isReturnDefaultValues = true
@@ -66,7 +66,7 @@ android {
         externalNativeBuild {
             cmake {
                 abiFilters += listOf("arm64-v8a")
-                arguments += listOf("-DANDROID_STL=c++_shared")
+                arguments += listOf("-DANDROID_STL=c++_shared", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON")
             }
         }
     }
