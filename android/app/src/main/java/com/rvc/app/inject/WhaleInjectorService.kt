@@ -932,6 +932,15 @@ class WhaleInjectorService : Binder {
             if (a11yActive) a11yBoost(false)
             return ShellMicStartOutcome(0L, effectiveSource, false, res.error.ifEmpty { "shell AudioRecord 创建失败" })
         }
+        // 指定机身真麦（MicMask InjectorService.kt:2734-2745 同款）：防止小米把 shell 采集路由到 remote submix。
+        runCatching {
+            val builtin = am?.getDevices(AudioManager.GET_DEVICES_INPUTS)
+                ?.firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_MIC }
+            if (builtin != null) {
+                val ok = rec.setPreferredDevice(builtin)
+                slog('I', "shell-mic 指定真麦 ${builtin.type}/${builtin.productName} → $ok")
+            }
+        }
         val started = runCatching {
             rec.startRecording()
             rec.recordingState == AudioRecord.RECORDSTATE_RECORDING

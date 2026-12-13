@@ -416,4 +416,16 @@ class PrBAudioStabilityPolicyTest {
         assertTrue(preview.contains("val shellPullBytes = ByteArray(INPUT_BLOCK * 2)"))
         assertTrue(preview.contains("activeShellMicToken.getAndSet(0L)"))
     }
+
+    @Test
+    fun shizukuPresetsIncludesDefaultAudioSourceZeroWheneverMicIsSelected() {
+        val defaultPresets = VirtualMicEngine.shizukuPresets(VirtualMicEngine.DEFAULT_TARGETS).toSet()
+        assertEquals(setOf(0, 1, 5, 6, 7, 9, 10), defaultPresets)
+
+        val emptyFallback = VirtualMicEngine.shizukuPresets(emptyList()).toSet()
+        assertEquals(setOf(0, 1, 5, 6, 7, 9, 10), emptyFallback)
+
+        val voiceCommOnly = VirtualMicEngine.shizukuPresets(listOf(VirtualMicEngine.Target.VOICE_COMMUNICATION)).toSet()
+        assertEquals(setOf(7), voiceCommOnly)
+    }
 }
