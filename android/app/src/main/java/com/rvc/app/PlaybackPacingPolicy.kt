@@ -24,15 +24,15 @@ internal object PlaybackPacingPolicy {
     const val FAST_WRITE_THRESHOLD_NS = 2_000_000L
     /** Re-anchor software timer only when drift exceeds three 20 ms quanta. */
     const val DRIFT_REANCHOR_THRESHOLD_NS = 60_000_000L
-    /** Muted injection-only playback trims stale blocks after a scheduler/background pause. */
-    const val MUTED_BACKLOG_TRIM_THRESHOLD_BLOCKS = 5
-    const val MUTED_BACKLOG_KEEP_BLOCKS = 4
+    /** Muted injection-only playback only trims once at least two complete inference hops are stale. */
+    const val MUTED_BACKLOG_MIN_BLOCKS = 2
+    const val MUTED_BACKLOG_JITTER_BLOCKS = 4
 
-    fun mutedBacklogTrimSamples(bufferedSamples: Int, playBlockSamples: Int): Int {
-        require(bufferedSamples >= 0 && playBlockSamples > 0)
-        val threshold = playBlockSamples * MUTED_BACKLOG_TRIM_THRESHOLD_BLOCKS
-        val keep = playBlockSamples * MUTED_BACKLOG_KEEP_BLOCKS
-        return if (bufferedSamples > threshold) bufferedSamples - keep else 0
+    fun mutedBacklogTrimSamples(bufferedSamples: Int, playBlockSamples: Int, hopSamples: Int): Int {
+        require(bufferedSamples >= 0 && playBlockSamples > 0 && hopSamples > 0)
+        val threshold = maxOf(hopSamples * MUTED_BACKLOG_MIN_BLOCKS, playBlockSamples * 20)
+        val keep = hopSamples + playBlockSamples * MUTED_BACKLOG_JITTER_BLOCKS
+        return if (bufferedSamples >= threshold) (bufferedSamples - keep).coerceAtLeast(0) else 0
     }
 
     enum class PacingMode {

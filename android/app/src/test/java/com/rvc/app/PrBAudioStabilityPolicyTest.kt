@@ -109,13 +109,29 @@ class PrBAudioStabilityPolicyTest {
     }
 
     @Test
-    fun mutedPlaybackDropsStaleOutputAndKeepsNewestEightyMilliseconds() {
+    fun mutedPlaybackDropsStaleOutputAndKeepsNewestHopPlusEightyMilliseconds() {
         val block = 960 // 20 ms at 48 kHz
+        val hop = 14_400 // standard tier: 300 ms at 48 kHz
         val backlogFromLog = 980 * 48
-        val trim = PlaybackPacingPolicy.mutedBacklogTrimSamples(backlogFromLog, block)
-        assertEquals(backlogFromLog - block * 4, trim)
-        assertEquals(block * 4, backlogFromLog - trim)
-        assertEquals(0, PlaybackPacingPolicy.mutedBacklogTrimSamples(block * 5, block))
+        val trim = PlaybackPacingPolicy.mutedBacklogTrimSamples(backlogFromLog, block, hop)
+        val expectedKeep = hop + block * 4
+        assertEquals(backlogFromLog - expectedKeep, trim)
+        assertEquals(expectedKeep, backlogFromLog - trim)
+    }
+
+    @Test
+    fun mutedBacklogThresholdAndKeepTrackAllThreeInferenceHopTiers() {
+        val block = 960 // 20 ms at 48 kHz
+        val hops = listOf(12_000, 14_400, 24_000) // advanced 250 ms, standard 300 ms, power-save 500 ms
+        for (hop in hops) {
+            val threshold = maxOf(hop * 2, block * 20)
+            val keep = hop + block * 4
+            assertEquals(0, PlaybackPacingPolicy.mutedBacklogTrimSamples(hop, block, hop))
+            assertEquals(0, PlaybackPacingPolicy.mutedBacklogTrimSamples(threshold - 1, block, hop))
+            assertEquals(threshold - keep, PlaybackPacingPolicy.mutedBacklogTrimSamples(threshold, block, hop))
+            assertEquals(keep, threshold - PlaybackPacingPolicy.mutedBacklogTrimSamples(threshold, block, hop))
+            assertEquals(0, PlaybackPacingPolicy.mutedBacklogTrimSamples(0, block, hop))
+        }
     }
 
     @Test

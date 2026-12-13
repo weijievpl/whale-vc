@@ -1336,7 +1336,7 @@ object AppAudioPreview {
                     val effectiveMuted = muteLocalPlayback || sess.localOutputMuted
                     if (effectiveMuted) {
                         val staleSamples = PlaybackPacingPolicy.mutedBacklogTrimSamples(
-                            sess.output.bufferedSamples(), playBuf.size,
+                            sess.output.bufferedSamples(), playBuf.size, hopSamples,
                         )
                         if (staleSamples > 0) sess.output.discardOldest(staleSamples)
                     }
