@@ -332,7 +332,11 @@ fun GlassSettingsScreen(
                     Spacer(Modifier.weight(1f))
                     Text("F0 · 拼接 · FCPE · QNN", fontSize = 10.5.sp, color = GlassPalette.Ink3)
                 }
-                AnimatedVisibility(visible = advancedEngineOpen, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                AnimatedVisibility(
+                    visible = advancedEngineOpen,
+                    enter = if (motionOff) fadeIn(snap()) else expandVertically() + fadeIn(),
+                    exit = if (motionOff) fadeOut(snap()) else shrinkVertically() + fadeOut(),
+                ) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("F0 算法", fontSize = 14.sp, color = GlassPalette.Ink, fontWeight = FontWeight(600))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1298,20 +1302,25 @@ private fun RowScope.SkinCard(
 @Composable
 private fun SkinPreview(id: String, modifier: Modifier = Modifier, swatchCorner: androidx.compose.ui.unit.Dp = 11.dp) {
     val light = GlassPalette.themeMode == "light"
+    val frostBg = GlassPalette.skinPreviewFrostBg()
+    val clayBg = GlassPalette.skinPreviewClayBg()
+    val clayCard = GlassPalette.skinPreviewClayCard()
+    val clayAccent = GlassPalette.skinPreviewClayAccent()
+    val engBg = GlassPalette.skinPreviewEngBg()
     Canvas(modifier) {
         when (id) {
             "frost" -> {
-                drawRect(if (light) Color(0xFFEFF4FB) else Color(0xFF141824))
+                drawRect(frostBg)
                 drawCircle(
                     brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                        listOf(Color(0xFF2FD3A6).copy(alpha = .78f), Color.Transparent),
+                        listOf(GlassPalette.SkinPreviewFrostMint.copy(alpha = .78f), Color.Transparent),
                         center = Offset(size.width * .18f, size.height * .25f), radius = size.width * .62f,
                     ),
                     radius = size.width * .62f, center = Offset(size.width * .18f, size.height * .25f),
                 )
                 drawCircle(
                     brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                        listOf(Color(0xFF8E7CFF).copy(alpha = .72f), Color.Transparent),
+                        listOf(GlassPalette.SkinPreviewFrostViolet.copy(alpha = .72f), Color.Transparent),
                         center = Offset(size.width * .84f, size.height * .76f), radius = size.width * .58f,
                     ),
                     radius = size.width * .58f, center = Offset(size.width * .84f, size.height * .76f),
@@ -1333,22 +1342,22 @@ private fun SkinPreview(id: String, modifier: Modifier = Modifier, swatchCorner:
             "clay" -> {
                 val inset = 5.dp.toPx()
                 val corner = androidx.compose.ui.geometry.CornerRadius(7.dp.toPx())
-                drawRoundRect(if (light) Color(0xFFE5D7C9) else Color(0xFF211712), cornerRadius = corner)
+                drawRoundRect(clayBg, cornerRadius = corner)
                 drawRoundRect(
-                    if (light) Color(0xFFF8F0E8) else Color(0xFF33251E),
+                    clayCard,
                     topLeft = Offset(inset, inset),
                     size = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height * .42f),
                     cornerRadius = corner,
                 )
                 drawRoundRect(
-                    if (light) Color(0xFFC96749).copy(alpha = .45f) else Color(0xFFDF8556).copy(alpha = .55f),
+                    clayAccent,
                     topLeft = Offset(inset, size.height * .56f),
                     size = androidx.compose.ui.geometry.Size((size.width - inset * 2) * .62f, size.height * .26f),
                     cornerRadius = corner,
                 )
             }
             else -> {
-                drawRect(if (light) Color(0xFFEEEFF4) else Color(0xFF0E1118))
+                drawRect(engBg)
                 val step = 7.dp.toPx()
                 var x = 0f
                 while (x <= size.width) {

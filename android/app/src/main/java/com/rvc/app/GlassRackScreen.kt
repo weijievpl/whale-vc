@@ -496,7 +496,7 @@ fun GlassSwitch(
                         )
                     } else {
                         drawCircle(
-                            color = if (light) Color(0x4518223C) else Color(0x52FFFFFF),
+                            color = GlassPalette.switchOffRing(),
                             radius = 3.2.dp.toPx(),
                             center = Offset(size.width - 11.dp.toPx(), size.height * .5f),
                             style = Stroke(1.3.dp.toPx()),

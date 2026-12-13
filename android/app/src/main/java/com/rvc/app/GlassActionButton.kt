@@ -24,21 +24,20 @@ import top.yukonga.miuix.kmp.basic.Text
 
 @Composable
 fun GlassSmallActionButton(text:String, onClick:()->Unit, modifier:Modifier=Modifier) {
-    val dark=GlassPalette.themeMode!="light"
-    val fill=if(dark) Color(0xCC242731) else Color(0xDDF7F8FC)
-    val ink=if(dark) Color(0xFFF2F4FA) else Color(0xFF252A35)
+    val fill = GlassPalette.actionButtonFill()
+    val ink = GlassPalette.actionButtonInk()
+    val stroke = GlassPalette.actionButtonStroke()
     Box(modifier.heightIn(min=34.dp).clip(RoundedCornerShape(20.dp)).background(fill)
-        .border(1.dp,if(dark) Color(0x66FFFFFF) else Color(0x55343A48),RoundedCornerShape(20.dp))
+        .border(1.dp, stroke, RoundedCornerShape(20.dp))
         .clickable(onClick=onClick).padding(horizontal=12.dp, vertical=8.dp), contentAlignment=Alignment.Center) { Text(text,fontSize=12.sp,color=ink) }
 }
 
 /** Theme-aware frosted capsule for secondary and primary actions. */
 @Composable
 fun GlassActionButton(text:String, onClick:()->Unit, primary:Boolean=false, modifier:Modifier=Modifier) {
-    val dark=GlassPalette.themeMode!="light"
-    val fill=if(primary) GlassPalette.Primary.copy(alpha=.99f) else if(dark) Color(0xCC242731) else Color(0xDDF7F8FC)
-    val ink=if(primary) Color(com.rvc.app.theme.ThemeColorPolicies.ensureReadable(Color.White.toArgb(),GlassPalette.Primary.toArgb())) else if(dark) Color(0xFFF2F4FA) else Color(0xFF252A35)
-    val stroke=if(dark) Color(0x66FFFFFF) else Color(0x55343A48)
+    val fill = if (primary) GlassPalette.Primary.copy(alpha=.99f) else GlassPalette.actionButtonFill()
+    val ink = if (primary) Color(com.rvc.app.theme.ThemeColorPolicies.ensureReadable(Color.White.toArgb(),GlassPalette.Primary.toArgb())) else GlassPalette.actionButtonInk()
+    val stroke = GlassPalette.actionButtonStroke()
     Box(modifier.fillMaxWidth().heightIn(min=44.dp).clip(RoundedCornerShape(24.dp)).background(fill)
         .border(1.dp,stroke,RoundedCornerShape(24.dp)).clickable(onClick=onClick).padding(horizontal=15.dp, vertical=11.dp), contentAlignment=Alignment.Center) {
         Text(text,fontSize=13.sp,color=ink)

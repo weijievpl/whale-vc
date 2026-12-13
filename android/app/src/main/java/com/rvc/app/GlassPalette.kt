@@ -422,6 +422,85 @@ object GlassPalette {
         themeMode == "light" -> Color.White
         else -> Color(0xFFF5F6FA)
     }
+
+    /** 次级/默认玻璃胶囊按钮语义色 */
+    fun actionButtonFill(): Color = if (themeMode != "light") Color(0xCC242731) else Color(0xDDF7F8FC)
+    fun actionButtonInk(): Color = if (themeMode != "light") Color(0xFFF2F4FA) else Color(0xFF252A35)
+    fun actionButtonStroke(): Color = if (themeMode != "light") Color(0x66FFFFFF) else Color(0x55343A48)
+
+    /** Frost 磨砂中段透光色与内凹槽底高光 */
+    fun frostFillMid(fillTop: Float, fillBottom: Float): Color =
+        if (themeMode == "light") Color(0xFFF6FAFF).copy(alpha = (fillTop + fillBottom) * .5f)
+        else Color(0xFF9CB4FF).copy(alpha = .035f)
+
+    fun wellBottomHighlight(): Color = when {
+        skin == "clay" && themeMode == "light" -> Color(0x88FFFBF6)
+        skin == "clay" -> Color(0x18FFE8DA)
+        themeMode == "light" -> Color.White.copy(alpha = .58f)
+        else -> Color.White.copy(alpha = .12f)
+    }
+
+    /** 哑光陶土立体表面与工程面板表面渐变色 */
+    fun claySurfaceColors(): List<Color> = if (themeMode == "light") {
+        listOf(Color(0xFFFAF3EC), Color(0xFFF3E9DF), Color(0xFFECE0D4))
+    } else {
+        listOf(Color(0xFF322620), Color(0xFF2B201A), Color(0xFF231914))
+    }
+
+    fun engSurfaceColors(): List<Color> = if (themeMode == "light") {
+        listOf(Color.White, Color(0xFFFAFBFD))
+    } else {
+        listOf(Color(0xFF161A24), Color(0xFF12151D))
+    }
+
+    val EngLightShadow: Color = Color(0x18141A29)
+    val VinylDiscBase: Color = Color(0xFF10131A)
+
+    /** 无图音色海报渐变底端深色 */
+    fun posterArtBaseEnd(): Color = if (themeMode == "light") Color(0xFF282C3C) else Color(0xFF10131C)
+
+    /** 模态弹层背景色 */
+    fun modalDialogSurface(): Color = when (skin) {
+        "frost" -> if (themeMode == "light") Color(0xF6F7FAFF) else Color(0xF5151B28)
+        "clay" -> Surface
+        else -> if (themeMode == "light") Color(0xFAF8FAFD) else Color(0xFA131720)
+    }
+
+    /** 开关关闭态指示环 */
+    fun switchOffRing(): Color = if (themeMode == "light") Color(0x4518223C) else Color(0x52FFFFFF)
+
+    /** 工程点阵背景、电平表槽与信号节点待命边框 */
+    fun engGridDot(): Color = if (themeMode == "light") Color(0x17141A29) else Color(0x16FFFFFF)
+    fun engGridCross(): Color = if (themeMode == "light") Color(0x1C141A29) else Color(0x1BFFFFFF)
+
+    fun meterGrooveBg(): Color = when {
+        skin == "clay" && themeMode == "light" -> Color(0xFFDFCFC1)
+        skin == "clay" -> Color(0xFF17100D)
+        themeMode == "light" -> Color(0x1018223C)
+        else -> Color(0x4207090F)
+    }
+
+    fun meterUnlitSegment(): Color = when {
+        skin == "clay" && themeMode == "light" -> Color(0x28462A1B)
+        skin == "clay" -> Color(0x24FFE8DA)
+        themeMode == "light" -> Color(0x1618223C)
+        else -> Color(0x1CFFFFFF)
+    }
+
+    fun flowNodeIdleBorder(): Color = when {
+        skin == "clay" -> clayBevelBottom()
+        themeMode == "light" -> Color(0x2218223C)
+        else -> Color(0x28FFFFFF)
+    }
+
+    /** 设置页皮肤缩略预览卡片语义色 */
+    fun skinPreviewFrostBg(): Color = if (themeMode == "light") Color(0xFFEFF4FB) else Color(0xFF141824)
+    val SkinPreviewFrostMint: Color = Color(0xFF2FD3A6)
+    val SkinPreviewFrostViolet: Color = Color(0xFF8E7CFF)
+    fun skinPreviewClayBg(): Color = if (themeMode == "light") Color(0xFFE5D7C9) else Color(0xFF211712)
+    fun skinPreviewClayCard(): Color = if (themeMode == "light") Color(0xFFF8F0E8) else Color(0xFF33251E)
+    fun skinPreviewClayAccent(): Color = if (themeMode == "light") Color(0xFFC96749).copy(alpha = .45f) else Color(0xFFDF8556).copy(alpha = .55f)
+    fun skinPreviewEngBg(): Color = if (themeMode == "light") Color(0xFFEEEFF4) else Color(0xFF0E1118)
 }
 
 /** 主题内可换 acc 色（跟随当前角色），默认胡桃橙。 */

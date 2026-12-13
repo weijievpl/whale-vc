@@ -401,7 +401,10 @@ fun GlassModelScreen(
                                     .then(if (act && GlassPalette.skin == "frost") Modifier.border(1.5.dp, GlassPalette.Primary.copy(alpha = .85f), cardShape) else Modifier)
                                     .clickable {
                                         selIdx = i
-                                        scope.launch { listState.animateScrollToItemCentered(i) }
+                                        scope.launch {
+                                            if (reduceMotion) listState.scrollToItem(i)
+                                            else listState.animateScrollToItemCentered(i)
+                                        }
                                     },
                             ) {
                                 ModelCardArt(r, act, avatarRevision)
@@ -1208,7 +1211,7 @@ internal fun ModelCardArt(
         )
     } else {
         val color = if (active) GlassPalette.Primary else GlassPalette.Aurora().c2
-        val baseEnd = if (GlassPalette.themeMode == "light") Color(0xFF2B2E3C) else Color(0xFF10131C)
+        val baseEnd = GlassPalette.posterArtBaseEnd()
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,

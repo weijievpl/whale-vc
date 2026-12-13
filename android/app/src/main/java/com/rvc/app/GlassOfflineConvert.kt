@@ -242,11 +242,7 @@ fun GlassOfflineConvertDialog(
 
     val light = GlassPalette.themeMode == "light"
     val dialogShape = RoundedCornerShape(24.dp)
-    val dialogBg = when (GlassPalette.skin) {
-        "frost" -> if (light) Color(0xF6F7FAFF) else Color(0xF5151B28)
-        "clay" -> GlassPalette.Surface
-        else -> if (light) Color(0xFAF8FAFD) else Color(0xFA131720)
-    }
+    val dialogBg = GlassPalette.modalDialogSurface()
     val dialogRim = when (GlassPalette.skin) {
         "frost" -> if (light) Color.White.copy(alpha = .92f) else Color.White.copy(alpha = .16f)
         else -> GlassPalette.LineStrong
