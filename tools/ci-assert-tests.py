@@ -39,7 +39,10 @@ import xml.etree.ElementTree as ET
 # 2026-12-13 PR-B/B2.6 单调绝对注入节拍/开麦裁旧/后台静音输出环裁旧留新(+4=997)；只许上调。
 # 2026-12-14 PR-B2.7 hop-aware muted backlog trim regression (+1=998); only increase.
 # PR-C GitHub/ModelScope source policy + model-hub UI regression guards (+32=1030); only increase.
-DEFAULT_MIN_TESTS = 1030
+# PR-C current ModelScope PUT API envelope and official LFS CDN allowlist (+1=1031); only increase.
+# PR-C live RVC repository file/SHA metadata fixture (+1=1032); only increase.
+# PR-C raised 5,000-file bound and 3,000-file fixture (+1=1033); only increase.
+DEFAULT_MIN_TESTS = 1033
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

@@ -93,6 +93,7 @@ internal fun GlassRealModelScreen(
     var modelFiles by remember { mutableStateOf(emptyList<ModelHubNetwork.ModelScopeFile>()) }
     var filesError by remember { mutableStateOf<String?>(null) }
     var filesLoading by remember { mutableStateOf(false) }
+    var fileFilter by remember { mutableStateOf("") }
     val plazaState by VoicePlazaController.state.collectAsState()
 
     val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -160,6 +161,7 @@ internal fun GlassRealModelScreen(
         filesLoading = true
         selectedPth = null
         selectedIndex = null
+        fileFilter = ""
         scope.launch {
             val result = runCatching { ModelHubNetwork.listModelScopeFiles(model) }
                 .getOrElse { ModelHubNetwork.ModelScopeFilesResult(emptyList(), emptyList(), listOf(it.message ?: "读取仓库文件失败")) }
@@ -270,7 +272,7 @@ internal fun GlassRealModelScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(model.name, color = GlassPalette.Ink, fontSize = 14.sp, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(model.displayName ?: model.name, color = GlassPalette.Ink, fontSize = 14.sp, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text("${model.author ?: model.namespace} · 下载 ${model.downloads ?: 0} · 喜欢 ${model.likes ?: 0}", color = GlassPalette.Ink2, fontSize = 10.sp)
                                 }
                                 ModelActionPill(if (communityModel?.repoId == model.repoId) "已展开" else "查看文件") { openModel(model) }
@@ -280,7 +282,17 @@ internal fun GlassRealModelScreen(
                             if (communityModel?.repoId == model.repoId) {
                                 if (filesLoading) Text("正在读取仓库文件…", color = GlassPalette.Ink2, fontSize = 11.sp)
                                 filesError?.let { Text(it, color = GlassPalette.Warn, fontSize = 10.sp) }
-                                modelFiles.forEach { sourceFile ->
+                                if (modelFiles.size > 40) {
+                                    ModelInput(fileFilter, { fileFilter = it }, "在已拉回文件中筛选角色名 / 文件名")
+                                }
+                                val visibleFiles = remember(modelFiles, fileFilter) {
+                                    val q = fileFilter.trim().lowercase()
+                                    if (q.isBlank()) modelFiles else modelFiles.filter { it.metadata.path.lowercase().contains(q) }
+                                }
+                                if (modelFiles.size > 40 && visibleFiles.isEmpty()) {
+                                    Text("没有匹配的 .pth/.index 文件", color = GlassPalette.Ink3, fontSize = 10.sp)
+                                }
+                                visibleFiles.forEach { sourceFile ->
                                     val file = sourceFile.metadata
                                     Row(Modifier.fillMaxWidth().clickable {
                                         if (file.kind == ModelScopeCatalog.FileKind.PTH) {

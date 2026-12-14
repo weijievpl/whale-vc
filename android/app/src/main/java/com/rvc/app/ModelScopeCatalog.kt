@@ -15,12 +15,14 @@ import java.util.Locale
 /** Pure-JVM ModelScope search/repository parser and bounded URL/path policy. */
 object ModelScopeCatalog {
     const val MAX_MODELS = 100
-    const val MAX_FILES = 2_000
+    const val MAX_FILES = 5_000
     const val MAX_FILE_BYTES = 2L * 1024 * 1024 * 1024
     const val DEFAULT_PAGE_SIZE = 20
     private const val MAX_PAGE_SIZE = 100
 
-    private val allowedHosts = setOf("modelscope.cn", "www.modelscope.cn")
+    /** Official ModelScope site/API hosts; LFS CDN hosts are separately regex-gated below. */
+    private val apiHosts = setOf("modelscope.cn", "www.modelscope.cn")
+    private val lfsCdnHost = Regex("cdn-lfs-[a-z0-9-]+\\.modelscope\\.cn")
 
     enum class FileKind { PTH, INDEX }
 
@@ -35,6 +37,7 @@ object ModelScopeCatalog {
         val tags: List<String>,
         val license: String?,
         val modelUrl: String,
+        val displayName: String? = null,
     )
 
     data class ModelFile(
@@ -56,7 +59,7 @@ object ModelScopeCatalog {
         val uri = parsed.normalize()
         val host = uri.host?.lowercase(Locale.ROOT) ?: return null
         require(uri.scheme.equals("https", ignoreCase = true))
-        require(host in allowedHosts)
+        require(host in apiHosts || lfsCdnHost.matches(host))
         require(uri.userInfo == null)
         require(uri.port == -1 || uri.port == 443)
         require(uri.rawFragment == null)
@@ -65,12 +68,22 @@ object ModelScopeCatalog {
         uri.toASCIIString()
     }.getOrNull()
 
-    /** ModelScope public API search endpoint. Query values are UTF-8 percent encoded. */
-    fun searchUrl(query: String, page: Int = 1, pageSize: Int = DEFAULT_PAGE_SIZE): String {
+    data class SearchRequest(val url: String, val jsonBody: String)
+
+    /** Current ModelScope public search API (PUT /api/v1/dolphin/models). */
+    fun searchRequest(query: String, page: Int = 1, pageSize: Int = DEFAULT_PAGE_SIZE): SearchRequest {
         require(query.isNotBlank()) { "搜索词不能为空" }
         require(page in 1..10_000) { "页码超出范围" }
         require(pageSize in 1..MAX_PAGE_SIZE) { "每页数量超出范围" }
-        return "https://modelscope.cn/api/v1/models?Name=${encode(query.trim())}&PageNumber=$page&PageSize=$pageSize"
+        val body = JSONObject()
+            .put("PageSize", pageSize)
+            .put("PageNumber", page)
+            .put("SortBy", "Default")
+            .put("Target", "")
+            .put("SingleCriterion", JSONArray())
+            .put("Name", query.trim())
+            .toString()
+        return SearchRequest("https://modelscope.cn/api/v1/dolphin/models", body)
     }
 
     /** Public repo file listing endpoint. Namespace/repository/revision are single path segments. */
@@ -95,11 +108,14 @@ object ModelScopeCatalog {
                 issues += "第${index + 1}条不是模型对象"
                 continue
             }
-            val declaredNamespace = item.string("namespace", "owner", "author", "organization", "user")
+            val rawPath = item.string("path")
+            val itemName = item.string("name", "modelName", "model_name", "repoName", "repo_name")
+            val isPublicSearchShape = !rawPath.isNullOrBlank() && '/' !in rawPath && !itemName.isNullOrBlank()
+            val declaredNamespace = if (isPublicSearchShape) rawPath else item.string("namespace", "owner", "path", "organization", "user")
                 ?: item.objectValue("namespace", "owner")?.string("name", "username", "id")
-            val name = item.string("name", "modelName", "model_name", "repoName", "repo_name", "id")
+            val name = itemName ?: item.string("id")
                 ?: item.objectValue("model", "repository", "repo")?.string("name", "id")
-            val repoId = item.string("repoId", "repo_id", "modelId", "model_id", "path")
+            val repoId = item.string("repoId", "repo_id", "modelId", "model_id", "fullName", "full_name")
                 ?: if (!declaredNamespace.isNullOrBlank() && !name.isNullOrBlank()) "$declaredNamespace/$name" else null
             val parts = repoId?.split('/')
             val actualNamespace = parts?.getOrNull(0)
@@ -124,13 +140,15 @@ object ModelScopeCatalog {
                 repoId = canonicalRepoId,
                 name = displayName ?: repoName,
                 namespace = actualNamespace,
-                author = item.string("author", "creator", "username") ?: actualNamespace,
+                author = item.string("author", "creator", "createdBy", "created_by", "username")
+                    ?: item.objectValue("organization")?.string("fullName", "name") ?: actualNamespace,
                 downloads = item.long("downloads", "downloadCount", "download_count", "pullCount", "pull_count"),
-                likes = item.long("likes", "likeCount", "like_count", "starCount", "star_count"),
-                description = item.string("description", "summary", "readme"),
+                likes = item.long("likes", "starCount", "stars", "likeCount", "like_count", "star_count"),
+                description = item.string("description", "summary", "readme", "introduction"),
                 tags = tags.take(100),
-                license = item.string("license", "licenseName", "license_name"),
+                license = item.string("license", "licenseName", "license_name")?.takeIf { it.isNotBlank() },
                 modelUrl = modelUrl,
+                displayName = item.string("chineseName", "chinese_name")?.takeIf { it.isNotBlank() },
             )
         }
         return SearchResult(models, issues)
@@ -205,6 +223,8 @@ object ModelScopeCatalog {
     }.getOrNull()
 
     fun isAllowedUrl(rawUrl: String): Boolean = validateUrl(rawUrl) != null
+    fun isAllowedApiUrl(rawUrl: String): Boolean = validateUrl(rawUrl)?.let { URI(it).host?.lowercase(Locale.ROOT) in apiHosts } == true
+    fun isAllowedDownloadUrl(rawUrl: String): Boolean = validateUrl(rawUrl) != null
 
     private fun isSafeSegment(value: String): Boolean = value.isNotBlank() && value.length <= 128 &&
         value != "." && value != ".." && value.none { it == '/' || it == '\\' || it == '\u0000' } &&
@@ -220,7 +240,7 @@ object ModelScopeCatalog {
     private fun findArray(root: JSONObject, names: Set<String>, depth: Int = 0): JSONArray? {
         if (depth > 4) return null
         root.arrayValue(*names.toTypedArray())?.let { return it }
-        for (key in listOf("data", "Data", "result", "Result", "payload", "Payload")) {
+        for (key in listOf("data", "Data", "result", "Result", "payload", "Payload", "model", "Model")) {
             val child = root.objectValue(key) ?: continue
             findArray(child, names, depth + 1)?.let { return it }
         }

@@ -82,13 +82,33 @@ class ModelScopeCatalogTest {
         assertEquals(1, result.issues.size)
     }
 
-    @Test fun searchUrlEncodesQueryAndBoundsPaging() {
-        val url = ModelScopeCatalog.searchUrl("女声 RVC", page = 2, pageSize = 50)
-        assertTrue(url.startsWith("https://modelscope.cn/api/v1/models?"))
-        assertTrue(url.contains("Name=%E5%A5%B3%E5%A3%B0%20RVC"))
-        assertTrue(url.endsWith("PageNumber=2&PageSize=50"))
-        assertNull(runCatching { ModelScopeCatalog.searchUrl("x", page = 0) }.getOrNull())
-        assertNull(runCatching { ModelScopeCatalog.searchUrl("x", pageSize = 101) }.getOrNull())
+    @Test fun searchRequestUsesCurrentPublicPutEndpointAndBoundsPaging() {
+        val request = ModelScopeCatalog.searchRequest("女声 RVC", page = 2, pageSize = 50)
+        assertEquals("https://modelscope.cn/api/v1/dolphin/models", request.url)
+        val body = JSONObject(request.jsonBody)
+        assertEquals("女声 RVC", body.getString("Name"))
+        assertEquals(2, body.getInt("PageNumber"))
+        assertEquals(50, body.getInt("PageSize"))
+        assertEquals("Default", body.getString("SortBy"))
+        assertEquals("", body.getString("Target"))
+        assertEquals(0, body.getJSONArray("SingleCriterion").length())
+        assertNull(runCatching { ModelScopeCatalog.searchRequest("x", page = 0) }.getOrNull())
+        assertNull(runCatching { ModelScopeCatalog.searchRequest("x", pageSize = 101) }.getOrNull())
+    }
+
+    @Test fun parsesObservedPublicModelScopeSearchEnvelope() {
+        val result = ModelScopeCatalog.parseSearchResponse(
+            """{"Code":200,"Success":true,"Data":{"Model":{"TotalCount":3245,"Models":[{"Path":"aihobbyist","Name":"RVC_Model_Collection","ChineseName":"RVC模型合集","Downloads":475,"Stars":59,"CreatedBy":"baicai1145","Description":"公开模型","License":""}]}}}""",
+        )
+        val model = result.models.single()
+        assertTrue(result.issues.toString(), result.issues.isEmpty())
+        assertEquals("aihobbyist/RVC_Model_Collection", model.repoId)
+        assertEquals("RVC_Model_Collection", model.name)
+        assertEquals("RVC模型合集", model.displayName)
+        assertEquals("baicai1145", model.author)
+        assertEquals(475L, model.downloads)
+        assertEquals(59L, model.likes)
+        assertNull(model.license)
     }
 
     @Test fun repoFilesUrlEncodesSafeSegmentsAndRevision() {
@@ -106,8 +126,10 @@ class ModelScopeCatalogTest {
     @Test fun urlPolicyAllowsOnlyExactHttpsModelScopeHosts() {
         assertTrue(ModelScopeCatalog.isAllowedUrl("https://modelscope.cn/models/a/b"))
         assertTrue(ModelScopeCatalog.isAllowedUrl("https://www.modelscope.cn/api/v1/models"))
+        assertTrue(ModelScopeCatalog.isAllowedUrl("https://cdn-lfs-cn-1.modelscope.cn/prod/lfs-objects/id?auth_key=signed"))
         assertFalse(ModelScopeCatalog.isAllowedUrl("http://modelscope.cn/models/a/b"))
         assertFalse(ModelScopeCatalog.isAllowedUrl("https://modelscope.cn.evil.example/models/a/b"))
+        assertFalse(ModelScopeCatalog.isAllowedUrl("https://cdn-lfs-cn-1.modelscope.cn.evil.example/files/x"))
         assertFalse(ModelScopeCatalog.isAllowedUrl("https://huggingface.co/a/b"))
     }
 
@@ -172,6 +194,28 @@ class ModelScopeCatalogTest {
         assertTrue(result.files.isEmpty())
         assertEquals(1, result.rejected.size)
         assertTrue(result.rejected.single().contains("URL不安全"))
+    }
+
+    @Test fun parsesObservedModelScopeLfsFileMetadata() {
+        val sha = "bcc3f4de74f87e102358db704c0fb75fc700fd8f44f491494287cc0b071a1dfe"
+        val json = """{"Code":200,"Success":true,"Data":{"Files":[{"Name":"FeiyuVoice-RVC-v1.pth","Path":"FeiyuVoice-RVC-v1.pth","Size":55191150,"IsLFS":true,"Sha256":"$sha","Revision":"f036cc1fc081677303265ae6fc1e5a59e241f9fd"}]}}"""
+        val result = ModelScopeCatalog.parseRepoFiles(json, "Esmerubphire", "FeiyuVoice-RVC")
+        assertTrue(result.issues.toString(), result.issues.isEmpty())
+        val file = result.files.single()
+        assertEquals(55_191_150L, file.sizeBytes)
+        assertEquals(sha, file.sha256)
+        assertEquals("https://modelscope.cn/models/Esmerubphire/FeiyuVoice-RVC/resolve/master/FeiyuVoice-RVC-v1.pth", file.downloadUrl)
+    }
+
+    @Test fun parsesThreeThousandModelFilesWithinRaisedBound() {
+        val files = JSONArray()
+        repeat(3_000) { index ->
+            files.put(JSONObject().put("Path", "voices/voice-$index.pth").put("Size", 1024 + index).put("Sha256", "a".repeat(64)))
+        }
+        val result = ModelScopeCatalog.parseRepoFiles(JSONObject().put("Code", 200).put("Data", JSONObject().put("Files", files)).toString(), "aihobbyist", "RVC_Model_Collection")
+        assertTrue(result.issues.toString(), result.issues.isEmpty())
+        assertEquals(3_000, result.files.size)
+        assertEquals("voices/voice-2999.pth", result.files.last().path)
     }
 
     @Test fun malformedOrWrongLengthFileHashIsNotTrusted() {

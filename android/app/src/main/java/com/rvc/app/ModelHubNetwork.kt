@@ -17,7 +17,6 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
-import java.net.URI
 import java.net.URL
 import java.util.Locale
 import java.util.UUID
@@ -40,7 +39,6 @@ object ModelHubNetwork {
     private const val READ_TIMEOUT_MS = 10_000
     private const val MAX_REDIRECTS = 5
     private const val SHA256 = "^[0-9a-fA-F]{64}$"
-    private val allowedModelScopeHosts = setOf("modelscope.cn", "www.modelscope.cn")
 
     data class ModelScopeFile(
         val metadata: ModelScopeCatalog.ModelFile,
@@ -87,8 +85,12 @@ object ModelHubNetwork {
     ): ModelScopeCatalog.SearchResult = withContext(Dispatchers.IO) {
         require(query.isNotBlank()) { "搜索词不能为空" }
         require(page in 1..10_000) { "页码超出范围" }
-        val url = ModelScopeCatalog.searchUrl(query, page, SEARCH_PAGE_SIZE)
-        val response = fetchModelScopeJson(url)
+        val request = ModelScopeCatalog.searchRequest(query, page, SEARCH_PAGE_SIZE)
+        val response = requestBoundedText(
+            startUrl = request.url,
+            method = "PUT",
+            jsonBody = request.jsonBody,
+        )
         ModelScopeCatalog.parseSearchResponse(response.body)
     }
 
@@ -276,25 +278,38 @@ object ModelHubNetwork {
     }
 
     /** HTTP reader with explicit redirects; every hop must remain on the exact ModelScope host allowlist. */
-    private suspend fun requestBoundedText(startUrl: String): HttpText {
-        var current = requireAllowedModelScopeUrl(startUrl)
+    private suspend fun requestBoundedText(
+        startUrl: String,
+        method: String = "GET",
+        jsonBody: String? = null,
+    ): HttpText {
+        var current = requireAllowedModelScopeApiUrl(startUrl)
         repeat(MAX_REDIRECTS + 1) { hop ->
             currentCoroutineContext().ensureActive()
             val connection = (URL(current).openConnection() as HttpURLConnection).apply {
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
                 instanceFollowRedirects = false
-                requestMethod = "GET"
+                requestMethod = method
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("User-Agent", "WhaleVC-ModelHub/1.0")
+                if (jsonBody != null) {
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                }
             }
             try {
+                if (jsonBody != null) {
+                    connection.outputStream.use { output ->
+                        output.write(jsonBody.toByteArray(Charsets.UTF_8))
+                    }
+                }
                 val code = connection.responseCode
                 if (code in 300..399) {
                     val location = connection.getHeaderField("Location") ?: error("ModelScope重定向缺少Location")
                     require(hop < MAX_REDIRECTS) { "ModelScope重定向次数超限" }
                     val next = URL(URL(current), location).toString()
-                    current = requireAllowedModelScopeUrl(next)
+                    current = requireAllowedModelScopeApiUrl(next)
                 } else {
                     require(code in 200..299) { "ModelScope请求失败（HTTP $code）" }
                     val body = readBounded(connection, MAX_JSON_BYTES)
@@ -401,8 +416,15 @@ object ModelHubNetwork {
 
     private fun requireAllowedModelScopeUrl(raw: String): String {
         val safe = ModelScopeCatalog.validateUrl(raw) ?: error("检测到不允许的ModelScope URL/重定向目标")
-        val host = URI(safe).host?.lowercase(Locale.ROOT)
-        require(host in allowedModelScopeHosts) { "ModelScope URL主机不在白名单内" }
+        require(ModelScopeCatalog.isAllowedDownloadUrl(safe)) { "ModelScope下载URL主机不在白名单内" }
+        return safe
+    }
+
+    private fun requireAllowedModelScopeApiUrl(raw: String): String {
+        val safe = requireAllowedModelScopeUrl(raw)
+        require(ModelScopeCatalog.isAllowedApiUrl(safe)) {
+            "ModelScope API重定向目标必须留在官网主机"
+        }
         return safe
     }
 
