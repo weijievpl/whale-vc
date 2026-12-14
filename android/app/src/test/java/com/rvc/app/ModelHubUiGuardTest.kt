@@ -127,11 +127,14 @@ class ModelHubUiGuardTest {
     @Test fun c7KeepsFloatingIslandClickableBelowStatusBarAndNonRootTouchOnly() {
         val host = source("island/FloatingIslandHost.kt")
         val settings = source("GlassSettingsScreen.kt")
+        val shell = source("GlassAppShell.kt")
+        val rootSvc = source("hotkey/RootInputService.kt")
         assertFalse(host.contains("FLAG_NOT_TOUCHABLE"))
         assertTrue(host.contains("enforceSafeTouchAnchor("))
-        assertTrue(host.contains("fun resetToSafeAnchor()"))
         assertTrue(settings.contains("IslandTriggerPolicy.effectiveModeForChannel("))
-        assertTrue(settings.contains("重置位置到安全区"))
+        assertFalse(settings.contains("重置位置到安全区"))
+        assertTrue(shell.contains("VolumeKeyTransportController.reconcile("))
+        assertTrue(rootSvc.contains("if (active) IslandStateBus.update"))
     }
 
     @Test fun shizukuVolumeKeyDualEngineUsesSystemLongPressGrantAndDoubleTapRollbackWithoutAccessibility() {

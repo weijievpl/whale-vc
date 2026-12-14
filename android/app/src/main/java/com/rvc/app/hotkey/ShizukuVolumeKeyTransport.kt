@@ -225,6 +225,17 @@ object VolumeKeyTransportController {
     }
 
     fun isEnabled(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(PREF_ENABLED, false)
+
+    /** App 启动或回到前台时自动恢复用户已开启的物理音量键监听，无需手动关开。 */
+    fun reconcile(context: Context) {
+        val ctx = context.applicationContext
+        if (!isEnabled(ctx)) return
+        val st = arbiter.state()
+        if (st == VolumeKeyTransportArbiter.State.IDLE || st == VolumeKeyTransportArbiter.State.FAILED) {
+            enable(ctx, true)
+        }
+    }
+
     fun enable(context: Context, enabled: Boolean) {
         val ctx = context.applicationContext
         appContext = ctx
@@ -257,7 +268,7 @@ object VolumeKeyTransportController {
             if (arbiter.state() == VolumeKeyTransportArbiter.State.PROBING_ROOT) {
                 arbiter.rootReady()
                 ShizukuVolumeKeyTransport.stop()
-                mutableStatus.value = "Root 通道已激活 · Shizuku/无障碍通道停用"
+                mutableStatus.value = "Root 通道已激活 · Shizuku 通道停用"
             }
         } else if (!active && arbiter.state() == VolumeKeyTransportArbiter.State.PROBING_ROOT) {
             arbiter.rootFailed()
@@ -277,6 +288,7 @@ object VolumeKeyTransportController {
             if (!isEnabled(context) || arbiter.state() != VolumeKeyTransportArbiter.State.PROBING_SHIZUKU) return@start
             if (ok && arbiter.shizukuReady()) {
                 mutableStatus.value = message
+                IslandStateBus.update { it.copy(statusText = if (it.engineRunning) "变声运行中 · 免 Root" else "Shizuku 免 Root 已就绪") }
             } else {
                 arbiter.shizukuFailed()
                 arbiter.fail()

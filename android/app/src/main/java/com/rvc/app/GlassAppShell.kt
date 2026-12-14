@@ -148,9 +148,12 @@ fun GlassAppShell(
     // 旧总线页在进入时负责启动这些真实状态源；改成原型自己的 app/page/tabs
     // 外壳后必须把职责上移，否则五页会显示“检测中”及永不刷新的吞吐/RMS。
     // Shell 生命周期覆盖五个 tab，切页不重启循环，销毁时才取消，避免泄漏。
+    val shellContext = LocalContext.current
     LaunchedEffect(Unit) {
         vm.refreshGuard()
         vm.startInjectStats()
+        com.rvc.app.island.IslandOverlayService.reconcile(shellContext)
+        com.rvc.app.hotkey.VolumeKeyTransportController.reconcile(shellContext)
     }
     val rootLifecycleOwner = LocalLifecycleOwner.current
     var hostLifecycleState by remember(rootLifecycleOwner) {
@@ -159,7 +162,10 @@ fun GlassAppShell(
     DisposableEffect(rootLifecycleOwner, vm) {
         val observer = LifecycleEventObserver { _, event ->
             hostLifecycleState = rootLifecycleOwner.lifecycle.currentState
-            if (event == Lifecycle.Event.ON_RESUME && vm.rootType.value in setOf("none", "检测失败", "检测中")) vm.refreshGuard()
+            if (event == Lifecycle.Event.ON_RESUME) {
+                if (vm.rootType.value in setOf("none", "检测失败", "检测中")) vm.refreshGuard()
+                com.rvc.app.hotkey.VolumeKeyTransportController.reconcile(shellContext)
+            }
         }
         rootLifecycleOwner.lifecycle.addObserver(observer)
         onDispose { rootLifecycleOwner.lifecycle.removeObserver(observer) }
@@ -339,14 +345,20 @@ fun GlassAppShell(
         val engineRunning by vm.halActive.collectAsStateWithLifecycle()
         val injectRunning by vm.injectRunning.collectAsStateWithLifecycle()
         val earbackEnabled by vm.earbackEnabled.collectAsStateWithLifecycle()
-        LaunchedEffect(engineRunning, currentRoleId, roles, earbackEnabled) {
+        LaunchedEffect(engineRunning, injectRunning, currentRoleId, roles, earbackEnabled) {
             val role = roles.firstOrNull { it.modelId == currentRoleId }
+            val cleanStatus = when {
+                engineRunning && injectRunning -> "变声注入运行中"
+                engineRunning -> "变声运行中"
+                else -> "鲸变已就绪"
+            }
             IslandStateBus.update {
                 it.copy(
                     engineRunning = engineRunning,
                     voiceName = role?.name ?: "待命",
                     voiceRoles = roles.map { r -> r.modelId to r.name },
                     earbackEnabled = earbackEnabled,
+                    statusText = cleanStatus,
                 )
             }
         }

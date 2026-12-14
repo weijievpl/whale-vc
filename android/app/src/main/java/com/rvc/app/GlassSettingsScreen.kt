@@ -570,16 +570,6 @@ fun GlassSettingsScreen(
                     com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, effective)
                 }
             }
-            if (islandEnabled) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassSmallActionButton("展开 / 收起悬浮窗", onClick = {
-                        com.rvc.app.island.IslandStateBus.command(com.rvc.app.island.IslandCommand.ToggleExpand)
-                    }, modifier = Modifier.weight(1f))
-                    GlassSmallActionButton("重置位置到安全区", onClick = {
-                        com.rvc.app.island.IslandStateBus.command(com.rvc.app.island.IslandCommand.ResetPosition)
-                    }, modifier = Modifier.weight(1f))
-                }
-            }
             SettingsSwitchRow(
                 title = "物理音量键盲操（支持 Root / Shizuku 免 Root）",
                 subtitle = volumeArbiterStatus,

@@ -38,7 +38,7 @@ class RootInputService : Service() {
             },
             onState = { active, status ->
                 RootInputStatus.publish(status)
-                IslandStateBus.update { it.copy(statusText = status) }
+                if (active) IslandStateBus.update { it.copy(statusText = status) }
                 VolumeKeyTransportController.onRootState(this@RootInputService, active, status)
                 if (!active) {
                     setEnabledPreference(false)
