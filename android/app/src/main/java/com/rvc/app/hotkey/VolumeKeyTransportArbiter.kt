@@ -40,7 +40,7 @@ class VolumeKeyTransportArbiter {
     @Synchronized fun shizukuReady(): Boolean = activate(State.PROBING_SHIZUKU, State.ACTIVE_SHIZUKU)
     @Synchronized fun shizukuFailed(): State? {
         if (current != State.PROBING_SHIZUKU && current != State.ACTIVE_SHIZUKU) return null
-        current = State.PROBING_ACCESSIBILITY
+        current = State.FAILED
         return current
     }
     @Synchronized fun accessibilityReady(enabledByUser: Boolean): Boolean {
@@ -96,7 +96,6 @@ class VolumeKeyTransportArbiter {
         fun choose(rootUsable: Boolean, shizuku: ProbeResult, accessibilityEnabled: Boolean): Channel? = when {
             rootUsable -> Channel.ROOT
             shizuku == ProbeResult.AVAILABLE -> Channel.SHIZUKU
-            accessibilityEnabled -> Channel.ACCESSIBILITY
             else -> null
         }
 

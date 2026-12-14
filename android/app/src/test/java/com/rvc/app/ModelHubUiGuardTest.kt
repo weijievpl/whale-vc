@@ -1,0 +1,136 @@
+package com.rvc.app
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class ModelHubUiGuardTest {
+    private fun source(path: String): String {
+        val candidates = listOf(File("src/main/java/com/rvc/app/$path"), File("app/src/main/java/com/rvc/app/$path"))
+        return candidates.firstOrNull(File::isFile)?.readText() ?: error("Missing source: $path")
+    }
+
+    @Test fun shellAndBottomBarDoNotCaptureOrBlurFullScreenBackdrop() {
+        val shell = source("GlassAppShell.kt")
+        val bottom = source("ui/liquid/WhaleSlidingBottomBar.kt")
+        assertFalse(shell.contains(".layerBackdrop("))
+        assertFalse(shell.contains("rememberLayerBackdrop"))
+        assertFalse(shell.contains(".fadeVerticalEdges("))
+        assertFalse(bottom.contains("drawBackdrop("))
+        assertFalse(bottom.contains("effects = {"))
+    }
+
+    @Test fun bottomBarIndicatorUsesRenderLayerInsteadOfLayoutOffset() {
+        val bottom = source("ui/liquid/WhaleSlidingBottomBar.kt")
+        assertTrue(bottom.contains("Animatable(0f)"))
+        assertTrue(bottom.contains("if (dragging) dragOffsetPx else offsetPx.value"))
+        assertTrue(bottom.contains("this.scaleX = scaleX.value"))
+        assertTrue(bottom.contains("this.scaleY = scaleY.value"))
+        assertTrue(bottom.contains("finally"))
+        assertTrue(bottom.contains("role = Role.Tab"))
+        assertTrue(bottom.contains("this.selected = selected"))
+        assertFalse(bottom.contains("animateDpAsState"))
+        assertFalse(bottom.contains(".offset(x ="))
+    }
+
+    @Test fun shellKeepsVisitedTabsComposedWithoutAnimatedContent() {
+        val shell = source("GlassAppShell.kt")
+        assertTrue(shell.contains("visitedTabs"))
+        assertTrue(shell.contains("GlassTabLifecycleOwner"))
+        assertTrue(shell.contains("LocalLifecycleOwner provides pageOwner"))
+        assertTrue(shell.contains("if (!active) event.changes.forEach { it.consume() }"))
+        assertTrue(shell.contains("Modifier.clearAndSetSemantics { }"))
+        assertTrue(shell.contains("focusProperties { canFocus = active }"))
+        assertTrue(shell.contains("hostLifecycleState"))
+        assertTrue(shell.contains("zIndex(if (active) 1f else 0f)"))
+        assertFalse(shell.contains("AnimatedContent("))
+    }
+
+    @Test fun shellCachesThemeStoreColorReadsByThemeVersion() {
+        val shell = source("GlassAppShell.kt")
+        assertTrue(shell.contains("remember(themeStore, themeVersion)"))
+        assertTrue(shell.contains("val explicit = themeStore.accentColor()"))
+        assertTrue(shell.contains("val photoColor = themeStore.photoColor()"))
+        assertFalse(shell.contains("selectedAccent(themeStore.photoColor(), explicitAccent)"))
+    }
+
+    @Test fun hiddenSettingsTabStopsNativePerfPolling() {
+        val settings = source("GlassSettingsScreen.kt")
+        assertTrue(settings.contains("lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED)"))
+        assertTrue(settings.contains("while (halActive)"))
+    }
+
+    @Test fun modelHubDoesNotRenderSamplesOrGuessBuiltinByFilename() {
+        val screen = source("GlassModelScreen.kt")
+        val hub = source("GlassModelHub.kt")
+        assertFalse(screen.contains("GlassVoicePlazaSection("))
+        assertFalse(hub.contains("sampleCloudPreviewItems"))
+        assertFalse(hub.contains("ModelSource.BuiltIn"))
+        assertFalse(hub.contains("guessRoleSource"))
+        assertTrue(source("GlassRealModelScreen.kt").contains("listOf(\"我的模型\", \"内置模型\", \"魔搭社区\")"))
+    }
+
+    @Test fun builtInModelTabHidesDeveloperSourceDetails() {
+        val screen = source("GlassRealModelScreen.kt")
+        assertTrue(screen.contains("listOf(\"我的模型\", \"内置模型\", \"魔搭社区\")"))
+        assertTrue(screen.contains("官方音色库筹备中，敬请期待"))
+        assertFalse(screen.contains("catalog.json 使用 schema=2"))
+        assertFalse(screen.contains("owner/repo 或 GitHub raw catalog.json"))
+    }
+
+    @Test fun modelScopeDetailUsesVirtualizedListAndStickyFooter() {
+        val screen = source("GlassRealModelScreen.kt")
+        assertTrue(screen.contains("ModelScopeDetailDialog"))
+        assertTrue(screen.contains("LazyColumn("))
+        assertTrue(screen.contains("Modifier.weight(1f).fillMaxWidth()"))
+        assertTrue(screen.contains("下载并导入"))
+        assertTrue(screen.contains("ModelScopeSelectionPolicy.uniqueSiblingIndex"))
+    }
+
+    @Test fun c5RestoresRoleArtControlsAndRemovesAccessibilityFallback() {
+        val screen = source("GlassRealModelScreen.kt")
+        val settings = source("GlassSettingsScreen.kt")
+        val manifest = File("src/main/AndroidManifest.xml").let { if (it.isFile) it.readText() else File("app/src/main/AndroidManifest.xml").readText() }
+        assertTrue(screen.contains("RoleAvatarView("))
+        assertTrue(screen.contains("Slider(value = keyValue"))
+        assertTrue(screen.contains("onChangeCover = {"))
+        assertTrue(settings.contains("一键下载全部必备资源"))
+        assertTrue(settings.contains("液态玻璃"))
+        assertFalse(settings.contains("零读屏无障碍后备"))
+        assertFalse(manifest.contains("VolumeKeyService"))
+    }
+
+    @Test fun c6UnifiesThemePillShapeAndRoutesShizukuSelfTestWithoutFalseRedLoopback() {
+        val settings = source("GlassSettingsScreen.kt")
+        val vm = source("RvcViewModel.kt")
+        val vmic = source("GlassVmicScreen.kt")
+        assertTrue(settings.contains("val outerShape = GlassPalette.PillShape"))
+        assertTrue(settings.contains("val thumbShape = GlassPalette.PillShape"))
+        assertTrue(vm.contains("ShizukuSelfTestPolicy.evaluate("))
+        assertTrue(vmic.contains("按需待命：目标 App 开麦时自动接管注入轨"))
+    }
+
+    @Test fun c6RestoresLightweightLiquidGlassOpticsAndCircularRevealTransition() {
+        val widgets = source("GlassWidgets.kt")
+        val bottom = source("ui/liquid/WhaleSlidingBottomBar.kt")
+        val shell = source("GlassAppShell.kt")
+        assertTrue(widgets.contains("GlassPalette.liquidGlassCardBrush()"))
+        assertTrue(widgets.contains("GlassPalette.liquidGlassRimBrush()"))
+        assertTrue(bottom.contains("GlassPalette.liquidCapsuleBaseBrush()"))
+        assertTrue(bottom.contains("GlassPalette.liquidLensFillBrush()"))
+        assertTrue(bottom.contains("GlassPalette.liquidLensRimBrush()"))
+        assertTrue(shell.contains("revealProgress"))
+        assertTrue(shell.contains("GlassPalette.themeRevealRimColor("))
+    }
+
+    @Test fun c7KeepsFloatingIslandClickableBelowStatusBarAndNonRootTouchOnly() {
+        val host = source("island/FloatingIslandHost.kt")
+        val settings = source("GlassSettingsScreen.kt")
+        assertFalse(host.contains("FLAG_NOT_TOUCHABLE"))
+        assertTrue(host.contains("enforceSafeTouchAnchor("))
+        assertTrue(host.contains("fun resetToSafeAnchor()"))
+        assertTrue(settings.contains("IslandTriggerPolicy.effectiveModeForRoute("))
+        assertTrue(settings.contains("重置位置到安全区"))
+    }
+}

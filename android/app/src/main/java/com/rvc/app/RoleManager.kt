@@ -533,9 +533,14 @@ object RoleManager {
             require(opts.outWidth > 0 && opts.outHeight > 0) { "所选文件不是可读取的图片" }
 
             val target = File(dir, "avatar.$ext")
-            // 先完成新文件的原子替换，再清理旧头像；失败时不会把旧头像删掉。
-            if (target.exists()) target.delete()
-            require(temp.renameTo(target)) { "保存头像失败" }
+            // 先完成同目录原子替换，再清理旧头像；失败时保留旧文件。
+            try {
+                java.nio.file.Files.move(temp.toPath(), target.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                require(temp.renameTo(target)) { "保存头像失败" }
+            }
             RoleAvatar.PREFER.forEach { base ->
                 RoleAvatar.EXTS.forEach { old ->
                     val candidate = File(dir, "$base.$old")

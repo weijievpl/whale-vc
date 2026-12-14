@@ -157,7 +157,8 @@ fun GlassVmicScreen(
                             text = when {
                                 injectMode == InjectMode.NORMAL -> "当前为仅本机试听，不接管其他应用麦克风"
                                 liveTargets.isNotEmpty() -> "当前注入通道：${liveTargets.joinToString(" / ")}"
-                                else -> "按 Shizuku 免 Root → Root 优先级自动选择注入通道"
+                                 injectRunning && injectAuto -> "已就绪 · 待命（目标 App 开麦自动接管）"
+                                 else -> "按 Shizuku 免 Root → Root 优先级自动选择注入通道"
                             },
                             fontSize = 12.sp,
                             color = if (liveTargets.isNotEmpty()) GlassPalette.Ok else GlassPalette.Ink2,
@@ -338,8 +339,13 @@ fun GlassVmicScreen(
                 snapshot?.policy?.takeIf { it.registered }?.let { policy ->
                     InfoRow("AudioPolicy", "已注册", ok = true)
                     policy.detail.takeIf { it.isNotBlank() }?.let { detail ->
+                        val friendlyDetail = if (injectMode == InjectMode.SHIZUKU && injectRunning && detail.contains("已注册 0 条注入轨")) {
+                            "按需待命：目标 App 开麦时自动接管注入轨"
+                        } else {
+                            detail.replace("系统日志", "详情")
+                        }
                         Text(
-                            text = detail.replace("系统日志", "详情"),
+                            text = friendlyDetail,
                             fontSize = 12.sp,
                             color = GlassPalette.glassInkSecondary(),
                             modifier = Modifier.padding(bottom = 8.dp),
@@ -411,7 +417,11 @@ fun GlassVmicScreen(
                         )
                         .padding(top = 10.dp, bottom = 14.dp),
                 ) {
-                    val steps = listOf("写入 1 秒测试音", "从麦克风通路录回", "比对波形特征")
+                    val steps = if (injectMode == InjectMode.SHIZUKU) {
+                        listOf("检查 Shizuku 服务连接", "核验 AudioPolicy 与通道阶段", "确认低延迟缓冲与防自激隔离")
+                    } else {
+                        listOf("写入 1 秒测试音", "从麦克风通路录回", "比对波形特征")
+                    }
                     steps.forEachIndexed { i, label ->
                         val done = selfTestStage > i
                         val runningStage = selfTesting && selfTestStage == i
@@ -498,7 +508,9 @@ fun GlassVmicScreen(
                         label = "self-test-message-color",
                     )
                     Text(
-                        text = selfTestReport?.summary ?: "听到「嘀」即说明整条注入与回环通路畅通。",
+                        text = selfTestReport?.summary ?: if (injectMode == InjectMode.SHIZUKU)
+                            "核验 shell 服务、AudioPolicy、注入轨道与 outRingMs；防自激已排除本应用自身，请切微信/语音软件实测。"
+                        else "听到「嘀」即说明整条注入与回环通路畅通。",
                         fontSize = 12.5.sp,
                         color = messageColor,
                         modifier = Modifier

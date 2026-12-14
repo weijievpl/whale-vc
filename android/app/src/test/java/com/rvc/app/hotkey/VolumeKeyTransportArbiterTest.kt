@@ -15,25 +15,22 @@ class VolumeKeyTransportArbiterTest {
         assertEquals(VolumeKeyTransportArbiter.Channel.SHIZUKU,
             VolumeKeyTransportArbiter.choose(false, VolumeKeyTransportArbiter.ProbeResult.AVAILABLE, true))
     }
-    @Test fun shizukuTwoSecondTimeoutFallsBackToAccessibility() {
+    @Test fun shizukuTwoSecondTimeoutFailsClosedWithoutFallback() {
         assertEquals(2_000L, VolumeKeyTransportArbiter.SHIZUKU_PROBE_TIMEOUT_MS)
-        assertEquals(VolumeKeyTransportArbiter.Channel.ACCESSIBILITY,
-            VolumeKeyTransportArbiter.choose(false, VolumeKeyTransportArbiter.ProbeResult.TIMEOUT, true))
+        assertNull(VolumeKeyTransportArbiter.choose(false, VolumeKeyTransportArbiter.ProbeResult.TIMEOUT, true))
     }
     @Test fun shizukuEaccesOrEpermMapsToSilentFallback() {
         listOf("java.io.IOException: EACCES", "Permission Denied: EPERM").forEach { failure ->
             val result = VolumeKeyTransportArbiter.classifyShizukuFailure(failure)
             assertEquals(VolumeKeyTransportArbiter.ProbeResult.PERMISSION_DENIED, result)
             assertTrue("$failure must fail closed", VolumeKeyTransportArbiter.shouldFallbackFromShizuku(result))
-            assertEquals(VolumeKeyTransportArbiter.Channel.ACCESSIBILITY,
-                VolumeKeyTransportArbiter.choose(false, result, true))
+            assertNull(VolumeKeyTransportArbiter.choose(false, result, true))
         }
         assertEquals(VolumeKeyTransportArbiter.ProbeResult.TIMEOUT,
             VolumeKeyTransportArbiter.classifyShizukuFailure("binder still pending", timedOut = true))
     }
-    @Test fun unavailableShizukuUsesAccessibilityIfUserEnabledIt() {
-        assertEquals(VolumeKeyTransportArbiter.Channel.ACCESSIBILITY,
-            VolumeKeyTransportArbiter.choose(false, VolumeKeyTransportArbiter.ProbeResult.UNAVAILABLE, true))
+    @Test fun unavailableShizukuDoesNotUseAccessibilityFallback() {
+        assertNull(VolumeKeyTransportArbiter.choose(false, VolumeKeyTransportArbiter.ProbeResult.UNAVAILABLE, true))
     }
     @Test fun noAvailableChannelFailsInsteadOfSilentlyActivatingOne() {
         assertNull(VolumeKeyTransportArbiter.choose(false, VolumeKeyTransportArbiter.ProbeResult.UNAVAILABLE, false))
@@ -54,25 +51,25 @@ class VolumeKeyTransportArbiterTest {
         val a=VolumeKeyTransportArbiter(); a.begin(); assertFalse(a.shizukuReady())
         a.rootFailed(); assertTrue(a.shizukuReady()); assertEquals(VolumeKeyTransportArbiter.Channel.SHIZUKU,a.activeChannel())
     }
-    @Test fun shizukuFailureMovesToAccessibilityProbe() {
+    @Test fun shizukuFailureStopsWithoutAccessibilityProbe() {
         val a=VolumeKeyTransportArbiter(); a.begin(); a.rootFailed()
-        assertEquals(VolumeKeyTransportArbiter.State.PROBING_ACCESSIBILITY,a.shizukuFailed())
+        assertEquals(VolumeKeyTransportArbiter.State.FAILED,a.shizukuFailed())
     }
     @Test fun rootLossInvalidatesRootBeforeStartingShizukuFallback() {
         val a=VolumeKeyTransportArbiter(); a.begin(); a.rootReady()
         assertEquals(VolumeKeyTransportArbiter.State.PROBING_SHIZUKU,a.rootFailed())
         assertFalse(a.accepts(VolumeKeyTransportArbiter.Channel.ROOT,VolumeKeyTransportArbiter.KeyEvent(114,1)))
     }
-    @Test fun shizukuLossInvalidatesBinderChannelBeforeAccessibilityFallback() {
+    @Test fun shizukuLossInvalidatesBinderChannelWithoutAccessibilityFallback() {
         val a=activeShizuku()
-        assertEquals(VolumeKeyTransportArbiter.State.PROBING_ACCESSIBILITY,a.shizukuFailed())
+        assertEquals(VolumeKeyTransportArbiter.State.FAILED,a.shizukuFailed())
         assertFalse(a.accepts(VolumeKeyTransportArbiter.Channel.SHIZUKU,VolumeKeyTransportArbiter.KeyEvent(114,1)))
-        assertTrue(a.accessibilityReady(true))
+        assertFalse(a.accessibilityReady(true))
     }
-    @Test fun accessibilityRequiresExplicitlyEnabledService() {
+    @Test fun accessibilityRouteIsDisabledEvenIfLegacyServiceIsEnabled() {
         val a=VolumeKeyTransportArbiter(); a.begin(); a.rootFailed(); a.shizukuFailed()
-        assertFalse(a.accessibilityReady(false)); assertTrue(a.accessibilityReady(true))
-        assertEquals(VolumeKeyTransportArbiter.Channel.ACCESSIBILITY,a.activeChannel())
+        assertFalse(a.accessibilityReady(false)); assertFalse(a.accessibilityReady(true))
+        assertNull(a.activeChannel())
     }
     @Test fun onlyCurrentChannelCanDeliverEvents() {
         val a=VolumeKeyTransportArbiter(); a.begin(); a.rootFailed(); a.shizukuReady()

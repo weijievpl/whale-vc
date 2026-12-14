@@ -38,6 +38,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
@@ -74,12 +75,16 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
+
+private const val MODEL_HUB_PREFS = "rvc_prefs"
+private const val PREF_GITHUB_CATALOG = "model_hub_github_catalog_url"
 
 /**
  * 【v0.4.21a / 磨砂玻璃 UI】设置页 —— 原型第 5 页复刻，真实数据。
@@ -130,6 +135,12 @@ fun GlassSettingsScreen(
     var showOpenSourceNotices by remember { mutableStateOf(false) }
     val settingsContext = androidx.compose.ui.platform.LocalContext.current
     val themeStore = remember(settingsContext) { com.rvc.app.theme.CustomThemeStore(settingsContext) }
+    var developerSourceOpen by remember { mutableStateOf(false) }
+    var developerGithubCatalog by remember {
+        mutableStateOf(settingsContext.getSharedPreferences(MODEL_HUB_PREFS, android.content.Context.MODE_PRIVATE)
+            .getString(PREF_GITHUB_CATALOG, ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL)
+            ?: ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL)
+    }
     var customBackground by remember { mutableStateOf(themeStore.image() != null) }
     var islandEnabled by remember { mutableStateOf(com.rvc.app.island.IslandOverlayService.isEnabled(settingsContext)) }
     var islandTriggerMode by remember { mutableStateOf(com.rvc.app.island.IslandOverlayService.triggerMode(settingsContext)) }
@@ -144,7 +155,6 @@ fun GlassSettingsScreen(
         islandEnabled = com.rvc.app.island.IslandOverlayService.setEnabled(settingsContext, wanted) && wanted
     }
     val photoImportScope = rememberCoroutineScope()
-    val blurDp by com.rvc.app.theme.CustomThemeStore.blurDp.collectAsState()
     val overlayAlpha by com.rvc.app.theme.CustomThemeStore.overlayAlpha.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
     var hotkeyEnabled by remember { mutableStateOf(false) }
@@ -159,7 +169,7 @@ fun GlassSettingsScreen(
             refreshHotkeyEnabled()
             volumeArbiterEnabled = com.rvc.app.hotkey.VolumeKeyTransportController.isEnabled(settingsContext)
             volumeExpandKey = com.rvc.app.hotkey.VolumeKeyTransportController.expandKey(settingsContext)
-            if (volumeArbiterEnabled) com.rvc.app.hotkey.VolumeKeyTransportController.refreshAccessibility(settingsContext)
+            // 物理音量键仅由 Root/Shizuku 路线提供，不触发无障碍服务刷新。
             islandEnabled = com.rvc.app.island.IslandOverlayService.isEnabled(settingsContext)
             islandTriggerMode = com.rvc.app.island.IslandOverlayService.triggerMode(settingsContext)
         } }
@@ -179,12 +189,14 @@ fun GlassSettingsScreen(
     val retainedSummary by vm.retainedSharedSummary.collectAsStateWithLifecycle()
     var confirmPurge by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.refreshBaseModelStatus() }
-    LaunchedEffect(halActive) {
-        vm.refreshQnnStatus()
-        vm.refreshNativePerf()
-        while (halActive) {
-            kotlinx.coroutines.delay(1000)
+    LaunchedEffect(halActive, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            vm.refreshQnnStatus()
             vm.refreshNativePerf()
+            while (halActive) {
+                kotlinx.coroutines.delay(1000)
+                vm.refreshNativePerf()
+            }
         }
     }
 
@@ -301,6 +313,15 @@ fun GlassSettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text("处理档位", fontSize = 14.sp, color = GlassPalette.Ink, fontWeight = FontWeight(600))
+                val environmentReady = baseModelStatus.hubertReady && baseModelStatus.rmvpeReady
+                Text(if (environmentReady) "运行环境已就绪 · HuBERT / RMVPE 可用" else "运行环境未完整就绪 · 建议先下载必备资源",
+                    fontSize = 12.sp, color = if (environmentReady) GlassPalette.Ok else GlassPalette.Warn,
+                    fontWeight = FontWeight(600))
+                GlassSmallActionButton(
+                    if (downloading) "资源准备中…" else "一键下载全部必备资源",
+                    onClick = { if (!downloading) vm.downloadAllRequiredBaseModels() },
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     M3EngineChoice("standard", "标准", "300ms", nativeTier, vm::setNativeTier, Modifier.weight(1f))
                     M3EngineChoice("power_save", "省电", "500ms", nativeTier, vm::setNativeTier, Modifier.weight(1f))
@@ -403,6 +424,51 @@ fun GlassSettingsScreen(
         }
         }
 
+        GlassEntrance(3) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionLabel2("高级 / 开发者选项")
+                Column(
+                    Modifier.fillMaxWidth().glassMaterialCard().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { developerSourceOpen = !developerSourceOpen },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(if (developerSourceOpen) "⌄ 内置模型源" else "› 内置模型源", color = GlassPalette.Primary, fontSize = 13.sp, fontWeight = FontWeight(600))
+                        Spacer(Modifier.weight(1f))
+                        Text("仅供调试", color = GlassPalette.Ink3, fontSize = 10.sp)
+                    }
+                    AnimatedVisibility(developerSourceOpen) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("自定义 GitHub catalog 源", color = GlassPalette.Ink, fontSize = 12.sp, fontWeight = FontWeight(600))
+                            DeveloperSourceInput(developerGithubCatalog) { developerGithubCatalog = it }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                GlassSmallActionButton("保存源地址", onClick = {
+                                    val parsed = if (developerGithubCatalog.startsWith("https://", true)) {
+                                        GitHubModelSource.fromRawCatalogUrl(developerGithubCatalog)
+                                    } else GitHubModelSource.fromRepository(developerGithubCatalog)
+                                    if (parsed != null) {
+                                        developerGithubCatalog = parsed.catalogUrl
+                                        settingsContext.getSharedPreferences(MODEL_HUB_PREFS, android.content.Context.MODE_PRIVATE).edit()
+                                            .putString(PREF_GITHUB_CATALOG, parsed.catalogUrl).apply()
+                                        vm.postNotice("内置模型源已保存")
+                                    } else vm.postNotice("源地址格式无效，请填写 owner/repo 或 HTTPS catalog 地址")
+                                }, modifier = Modifier.weight(1f))
+                                GlassSmallActionButton("恢复默认", onClick = {
+                                    developerGithubCatalog = ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL
+                                    settingsContext.getSharedPreferences(MODEL_HUB_PREFS, android.content.Context.MODE_PRIVATE).edit()
+                                        .putString(PREF_GITHUB_CATALOG, developerGithubCatalog).apply()
+                                    vm.postNotice("已恢复官方内置模型源")
+                                }, modifier = Modifier.weight(1f))
+                            }
+                            Text("普通用户不会看到地址、JSON 字段或目录格式；这里只用于开发调试。", color = GlassPalette.Ink3, fontSize = 10.sp)
+                        }
+                    }
+                }
+            }
+        }
+
         if (showQnnLicense) {
             val context = androidx.compose.ui.platform.LocalContext.current
             OverlayDialog(
@@ -432,8 +498,8 @@ fun GlassSettingsScreen(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SkinCard("eng", "工程", "细线 · 等宽数字", skin, vm::setGlassSkin)
-                SkinCard("frost", "磨砂", "极光背景 · 动态", skin, vm::setGlassSkin)
-                SkinCard("clay", "哑光软质", "无模糊 · 最省电", skin, vm::setGlassSkin)
+                SkinCard("frost", "液态玻璃", "高透 · 轻量高光", skin, vm::setGlassSkin)
+                SkinCard("clay", "哑光", "低绘制 · 轻量", skin, vm::setGlassSkin)
             }
         }
         } }
@@ -467,17 +533,16 @@ fun GlassSettingsScreen(
             SectionLabel2("自定义照片主题")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlassActionButton("选择照片", onClick = { photoPicker.launch(arrayOf("image/*")) }, modifier = Modifier.weight(1f))
-                GlassActionButton("恢复极光", onClick = { themeStore.clear(); customBackground = false }, modifier = Modifier.weight(1f))
+                GlassActionButton("恢复纯色背景", onClick = { themeStore.clear(); customBackground = false }, modifier = Modifier.weight(1f))
             }
-            Text("背景模糊 ${blurDp.toInt()}dp", fontSize=12.sp, color=GlassPalette.Ink2)
-            com.rvc.app.theme.PhotoThemeSlider(value=blurDp, valueRange=0f..25f, onValueChange=themeStore::setBlur)
             Text("蒙层压暗 ${(overlayAlpha*100).toInt()}%", fontSize=12.sp, color=GlassPalette.Ink2)
             com.rvc.app.theme.PhotoThemeSlider(value=overlayAlpha, valueRange=0f..1f, onValueChange=themeStore::setOverlay)
             Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                listOf(0xFFEC6A4A,0xFF5B8CFF,0xFFF27297,0xFFD56BFF,0xFF2FD3A6,0xFF1A1A22).forEach { color ->
-                    androidx.compose.foundation.layout.Box(Modifier.weight(1f).height(30.dp).clip(GlassPalette.PillShape).background(androidx.compose.ui.graphics.Color(color)).clickable {
-                        themeStore.setAccent(color.toInt())
-                        GlassPalette.setThemePrimary(androidx.compose.ui.graphics.Color(color))
+                (0..5).forEach { index ->
+                    val color = if (index < 5) GlassPalette.accentForRole(index) else GlassPalette.Ink
+                    androidx.compose.foundation.layout.Box(Modifier.weight(1f).height(30.dp).clip(GlassPalette.PillShape).background(color).clickable {
+                        themeStore.setAccent(color.value.toLong().toInt())
+                        GlassPalette.setThemePrimary(color)
                     })
                 }
             }
@@ -496,6 +561,25 @@ fun GlassSettingsScreen(
                     islandPermissionLauncher.launch(intent)
                 }
             })
+            val rootRouteAvailable = rootType !in setOf("none", "检测中", "检测失败", "无", "")
+            LaunchedEffect(rootRouteAvailable, islandTriggerMode) {
+                val effective = com.rvc.app.island.IslandTriggerPolicy.effectiveModeForRoute(islandTriggerMode, rootRouteAvailable)
+                if (effective != islandTriggerMode) {
+                    islandTriggerMode = effective
+                    com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, effective)
+                }
+            }
+            if (islandEnabled) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassSmallActionButton("展开 / 收起悬浮窗", onClick = {
+                        com.rvc.app.island.IslandStateBus.command(com.rvc.app.island.IslandCommand.ToggleExpand)
+                    }, modifier = Modifier.weight(1f))
+                    GlassSmallActionButton("重置位置到安全区", onClick = {
+                        com.rvc.app.island.IslandStateBus.command(com.rvc.app.island.IslandCommand.ResetPosition)
+                    }, modifier = Modifier.weight(1f))
+                }
+            }
+            if (rootRouteAvailable) {
             Text("灵动岛触发模式", fontSize=13.sp, color=GlassPalette.Ink2)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 M3EngineChoice(com.rvc.app.island.IslandTriggerMode.TOUCH_ONLY.storageValue, "仅手点", "触摸展开", islandTriggerMode.storageValue, { value ->
@@ -552,14 +636,14 @@ fun GlassSettingsScreen(
             val rootRouteStatus = when (activeChannel) {
                 com.rvc.app.hotkey.VolumeKeyTransportArbiter.Channel.ROOT -> "Root 通道"
                 com.rvc.app.hotkey.VolumeKeyTransportArbiter.Channel.SHIZUKU -> "Shizuku 免 Root"
-                com.rvc.app.hotkey.VolumeKeyTransportArbiter.Channel.ACCESSIBILITY -> "零读屏无障碍"
                 null -> "未激活"
+                else -> "未激活"
             }
             Text("当前按键通道：$rootRouteStatus", fontSize=11.sp, color=if (activeChannel != null) GlassPalette.Ok else GlassPalette.Ink3)
             Text("隐私承诺：仅监听音量上下键，绝不读取屏幕内容、不记录其他按键、不上传任何输入数据。", fontSize=11.sp, color=GlassPalette.Ink3)
-            SettingsSwitchRow(title="零读屏无障碍后备（仅手动授权）", subtitle=if (hotkeyEnabled) "系统无障碍已开启" else "仅当 Root 与 Shizuku 不可用时接管", checked=hotkeyEnabled, onCheckedChange={
-                settingsContext.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-            })
+            } else {
+                Text("当前为免 Root（Shizuku）模式：悬浮胶囊已自动锁定为「手点展开」并停靠在状态栏下方安全区（物理音量键盲操仅 Root 模式可用）。", fontSize=11.5.sp, color=GlassPalette.Ink3)
+            }
         } }
 
         // ===== 4. 权限、保活与设备摘要 =====
@@ -1149,9 +1233,9 @@ private fun HtmlSegmentedTheme(
     val labels = listOf("跟随系统", "深色", "浅色")
     val selected = modes.indexOf(themeMode).coerceAtLeast(0)
     val clay = GlassPalette.skin == "clay"
-    val eng = GlassPalette.skin == "eng"
-    val outerShape = if (eng) RoundedCornerShape(12.dp) else GlassPalette.PillShape
-    val thumbShape = if (eng) RoundedCornerShape(8.dp) else GlassPalette.PillShape
+    // 三套皮肤统一圆润胶囊造型，避免切换「工程」后主题分段条突变为方角。
+    val outerShape = GlassPalette.PillShape
+    val thumbShape = GlassPalette.PillShape
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
@@ -1274,6 +1358,19 @@ private fun SectionLabel2(label: String) {
         color = GlassPalette.Ink2,
         fontWeight = androidx.compose.ui.text.font.FontWeight(600),
         modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp),
+    )
+}
+
+@Composable
+private fun DeveloperSourceInput(value: String, onValue: (String) -> Unit) {
+    BasicTextField(
+        value = value,
+        onValueChange = onValue,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp))
+            .background(GlassPalette.SurfaceAlt).border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(11.dp))
+            .padding(horizontal = 11.dp, vertical = 10.dp),
+        singleLine = true,
+        textStyle = androidx.compose.ui.text.TextStyle(color = GlassPalette.Ink, fontSize = 12.sp),
     )
 }
 

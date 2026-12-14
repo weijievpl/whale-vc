@@ -20,7 +20,7 @@ class IslandTriggerPolicyTest {
         assertTrue(IslandTriggerPolicy.shouldShowVisibleOverlay(true, true, IslandTriggerMode.VOLUME_KEY_ONLY))
         assertTrue(IslandTriggerPolicy.shouldShowVisibleOverlay(true, true, IslandTriggerMode.VOLUME_KEY_ONLY, expanded=true))
         assertTrue(IslandWindowPolicy.forMode(false, IslandTriggerMode.VOLUME_KEY_ONLY, CutoutAnchorCalculator.AnchorPx(10, 8)).microDot)
-        assertTrue(IslandWindowPolicy.forMode(false, IslandTriggerMode.VOLUME_KEY_ONLY, CutoutAnchorCalculator.AnchorPx(10, 8)).notTouchable)
+        assertFalse(IslandWindowPolicy.forMode(false, IslandTriggerMode.VOLUME_KEY_ONLY, CutoutAnchorCalculator.AnchorPx(10, 8)).notTouchable)
         assertFalse(IslandWindowPolicy.forMode(true, IslandTriggerMode.VOLUME_KEY_ONLY, CutoutAnchorCalculator.AnchorPx(10, 8)).notTouchable)
     }
     @Test fun overlayNeverShowsWithoutPermissionInAnyMode() {
@@ -40,5 +40,11 @@ class IslandTriggerPolicyTest {
         assertFalse(IslandTriggerPolicy.permissionGrantAllowsEnable(false,true))
         assertFalse(IslandTriggerPolicy.permissionGrantAllowsEnable(true,false))
         assertTrue(IslandTriggerPolicy.permissionGrantAllowsEnable(true,true))
+    }
+    @Test fun nonRootShizukuAlwaysResolvesToTouchOnlyWhileRootPreservesRequestedMode() {
+        for (mode in IslandTriggerMode.entries) {
+            assertEquals(IslandTriggerMode.TOUCH_ONLY, IslandTriggerPolicy.effectiveModeForRoute(mode, rootAvailable = false))
+            assertEquals(mode, IslandTriggerPolicy.effectiveModeForRoute(mode, rootAvailable = true))
+        }
     }
 }

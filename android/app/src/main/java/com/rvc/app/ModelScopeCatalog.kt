@@ -1,0 +1,284 @@
+/*
+ * Copyright (C) 2026 WhaleVC contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+package com.rvc.app
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URI
+import java.net.URLEncoder
+import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
+import java.util.Locale
+
+/** Pure-JVM ModelScope search/repository parser and bounded URL/path policy. */
+object ModelScopeCatalog {
+    const val MAX_MODELS = 100
+    const val MAX_FILES = 5_000
+    const val MAX_FILE_BYTES = 2L * 1024 * 1024 * 1024
+    const val DEFAULT_PAGE_SIZE = 20
+    private const val MAX_PAGE_SIZE = 100
+
+    /** Official ModelScope site/API hosts; LFS CDN hosts are separately regex-gated below. */
+    private val apiHosts = setOf("modelscope.cn", "www.modelscope.cn")
+    private val lfsCdnHost = Regex("cdn-lfs-[a-z0-9-]+\\.modelscope\\.cn")
+
+    enum class FileKind { PTH, INDEX }
+
+    data class ModelCard(
+        val repoId: String,
+        val name: String,
+        val namespace: String,
+        val author: String?,
+        val downloads: Long?,
+        val likes: Long?,
+        val description: String?,
+        val tags: List<String>,
+        val license: String?,
+        val modelUrl: String,
+        val displayName: String? = null,
+    )
+
+    data class ModelFile(
+        val path: String,
+        val name: String,
+        val sizeBytes: Long,
+        val sha256: String?,
+        val kind: FileKind,
+        val downloadUrl: String,
+    )
+
+    data class SearchResult(val models: List<ModelCard>, val issues: List<String>)
+    data class FilesResult(val files: List<ModelFile>, val rejected: List<String>, val issues: List<String>)
+
+    /** Exact HTTPS host allowlist; rejects user-info, nonstandard ports and malformed URLs. */
+    fun validateUrl(raw: String): String? = runCatching {
+        require(raw.isNotBlank() && raw.none { it.isWhitespace() || it.code < 0x20 || it.code in 0x7f..0x9f })
+        val parsed = URI(raw.trim())
+        val uri = parsed.normalize()
+        val host = uri.host?.lowercase(Locale.ROOT) ?: return null
+        require(uri.scheme.equals("https", ignoreCase = true))
+        require(host in apiHosts || lfsCdnHost.matches(host))
+        require(uri.userInfo == null)
+        require(uri.port == -1 || uri.port == 443)
+        require(uri.rawFragment == null)
+        // Check decoded original path before normalize(), which would erase traversal evidence.
+        require(!parsed.path.orEmpty().split('/').any { it == ".." || it == "." })
+        uri.toASCIIString()
+    }.getOrNull()
+
+    data class SearchRequest(val url: String, val jsonBody: String)
+
+    /** Current ModelScope public search API (PUT /api/v1/dolphin/models). */
+    fun searchRequest(query: String, page: Int = 1, pageSize: Int = DEFAULT_PAGE_SIZE): SearchRequest {
+        require(query.isNotBlank()) { "搜索词不能为空" }
+        require(page in 1..10_000) { "页码超出范围" }
+        require(pageSize in 1..MAX_PAGE_SIZE) { "每页数量超出范围" }
+        val body = JSONObject()
+            .put("PageSize", pageSize)
+            .put("PageNumber", page)
+            .put("SortBy", "Default")
+            .put("Target", "")
+            .put("SingleCriterion", JSONArray())
+            .put("Name", query.trim())
+            .toString()
+        return SearchRequest("https://modelscope.cn/api/v1/dolphin/models", body)
+    }
+
+    /** Public repo file listing endpoint. Namespace/repository/revision are single path segments. */
+    fun repoFilesUrl(namespace: String, repository: String, revision: String = "master"): String {
+        require(isSafeSegment(namespace) && isSafeSegment(repository) && isSafeRevision(revision)) {
+            "仓库路径包含非法片段"
+        }
+        return "https://modelscope.cn/api/v1/models/${encodePath(namespace)}/${encodePath(repository)}/repo/files?Revision=${encode(revision)}&Recursive=true"
+    }
+
+    fun parseSearchResponse(json: String): SearchResult {
+        val root = parseRoot(json) ?: return SearchResult(emptyList(), listOf("ModelScope搜索结果JSON无效"))
+        val array = findArray(root, setOf("models", "model_list", "results", "records", "items", "list", "data"))
+            ?: return SearchResult(emptyList(), listOf("ModelScope搜索结果中没有模型列表"))
+        if (array.length() > MAX_MODELS) return SearchResult(emptyList(), listOf("ModelScope结果超过${MAX_MODELS}条上限"))
+
+        val models = mutableListOf<ModelCard>()
+        val issues = mutableListOf<String>()
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index)
+            if (item == null) {
+                issues += "第${index + 1}条不是模型对象"
+                continue
+            }
+            val rawPath = item.string("path")
+            val itemName = item.string("name", "modelName", "model_name", "repoName", "repo_name")
+            val isPublicSearchShape = !rawPath.isNullOrBlank() && '/' !in rawPath && !itemName.isNullOrBlank()
+            val declaredNamespace = if (isPublicSearchShape) rawPath else item.string("namespace", "owner", "path", "organization", "user")
+                ?: item.objectValue("namespace", "owner")?.string("name", "username", "id")
+            val name = itemName ?: item.string("id")
+                ?: item.objectValue("model", "repository", "repo")?.string("name", "id")
+            val repoId = item.string("repoId", "repo_id", "modelId", "model_id", "fullName", "full_name")
+                ?: if (!declaredNamespace.isNullOrBlank() && !name.isNullOrBlank()) "$declaredNamespace/$name" else null
+            val parts = repoId?.split('/')
+            val actualNamespace = parts?.getOrNull(0)
+            val repoName = parts?.getOrNull(1)
+            val displayName = name?.takeIf { it.isNotBlank() } ?: repoName
+            if (repoId.isNullOrBlank() || parts?.size != 2 || actualNamespace.isNullOrBlank() || repoName.isNullOrBlank() ||
+                (declaredNamespace != null && declaredNamespace != actualNamespace) ||
+                !isSafeSegment(actualNamespace) || !isSafeSegment(repoName)
+            ) {
+                issues += "第${index + 1}条缺少安全的模型仓库标识"
+                continue
+            }
+            val canonicalRepoId = "$actualNamespace/$repoName"
+            val modelUrl = validateUrl(item.string("url", "modelUrl", "model_url", "repoUrl", "repo_url")
+                ?: "https://modelscope.cn/models/${encodePath(actualNamespace)}/${encodePath(repoName)}")
+            if (modelUrl == null) {
+                issues += "$canonicalRepoId 的模型地址不安全"
+                continue
+            }
+            val tags = item.arrayValue("tags", "labels", "tasks")?.let(::stringList).orEmpty()
+            models += ModelCard(
+                repoId = canonicalRepoId,
+                name = displayName ?: repoName,
+                namespace = actualNamespace,
+                author = item.string("author", "creator", "createdBy", "created_by", "username")
+                    ?: item.objectValue("organization")?.string("fullName", "name") ?: actualNamespace,
+                downloads = item.long("downloads", "downloadCount", "download_count", "pullCount", "pull_count"),
+                likes = item.long("likes", "starCount", "stars", "likeCount", "like_count", "star_count"),
+                description = item.string("description", "summary", "readme", "introduction"),
+                tags = tags.take(100),
+                license = item.string("license", "licenseName", "license_name")?.takeIf { it.isNotBlank() },
+                modelUrl = modelUrl,
+                displayName = item.string("chineseName", "chinese_name")?.takeIf { it.isNotBlank() },
+            )
+        }
+        return SearchResult(models, issues)
+    }
+
+    /** Parses common ModelScope repo-file response envelopes; malformed/unsafe files are rejected individually. */
+    fun parseRepoFiles(
+        json: String,
+        namespace: String,
+        repository: String,
+        revision: String = "master",
+    ): FilesResult {
+        if (!isSafeSegment(namespace) || !isSafeSegment(repository) || !isSafeRevision(revision)) {
+            return FilesResult(emptyList(), emptyList(), listOf("仓库标识或版本路径不安全"))
+        }
+        val root = parseRoot(json) ?: return FilesResult(emptyList(), emptyList(), listOf("ModelScope文件列表JSON无效"))
+        val array = findArray(root, setOf("files", "filelist", "file_list", "items", "records", "results", "data"))
+            ?: return FilesResult(emptyList(), emptyList(), listOf("ModelScope响应中没有文件列表"))
+        if (array.length() > MAX_FILES) return FilesResult(emptyList(), emptyList(), listOf("文件列表超过${MAX_FILES}条上限"))
+
+        val files = mutableListOf<ModelFile>()
+        val rejected = mutableListOf<String>()
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val rawPath = item.string("path", "Path", "name", "Name", "filePath", "file_path", "Key") ?: continue
+            val path = normalizeSafePath(rawPath)
+            if (path == null) {
+                rejected += rawPath.take(160)
+                continue
+            }
+            val kind = when {
+                path.endsWith(".pth", ignoreCase = true) -> FileKind.PTH
+                path.endsWith(".index", ignoreCase = true) -> FileKind.INDEX
+                else -> continue
+            }
+            val size = item.long("size", "Size", "sizeBytes", "size_bytes", "fileSize", "file_size")
+            if (size == null || size !in 1..MAX_FILE_BYTES) {
+                rejected += "$path (size缺失、无效或超过2GiB)"
+                continue
+            }
+            val fallbackUrl = "https://modelscope.cn/models/${encodePath(namespace)}/${encodePath(repository)}/resolve/${encodePath(revision)}/${path.split('/').joinToString("/") { encodePath(it) }}"
+            val url = validateUrl(item.string("downloadUrl", "download_url", "DownloadUrl", "url", "Url") ?: fallbackUrl)
+            if (url == null) {
+                rejected += "$path (下载URL不安全)"
+                continue
+            }
+            val hash = item.string("sha256", "hash", "hashValue", "oid")
+                ?.takeIf { it.matches(Regex("(?i)[0-9a-f]{64}")) }
+                ?.lowercase(Locale.ROOT)
+            files += ModelFile(path, path.substringAfterLast('/'), size, hash, kind, url)
+        }
+        return FilesResult(files, rejected, emptyList())
+    }
+
+    /** Reject traversal, absolute, drive-prefixed, backslash and percent-encoded traversal paths. */
+    fun normalizeSafePath(rawPath: String): String? = runCatching {
+        val raw = rawPath.trim()
+        require(raw.isNotEmpty() && raw.length <= 1024)
+        require(!raw.startsWith('/') && !raw.startsWith('\\'))
+        require(!Regex("^[A-Za-z]:").containsMatchIn(raw))
+        require('\\' !in raw && '\u0000' !in raw)
+        // Decode repeatedly so %2e%2e, %252e%252e, and encoded separators cannot bypass checks.
+        var decoded = raw
+        repeat(3) {
+            val next = URLDecoder.decode(decoded.replace("+", "%2B"), StandardCharsets.UTF_8.name())
+            require(next.isNotEmpty() && !next.startsWith('/') && '\\' !in next && '\u0000' !in next)
+            require(!Regex("^[A-Za-z]:").containsMatchIn(next))
+            require(next.split('/').all { it.isNotEmpty() && it != "." && it != ".." })
+            decoded = next
+        }
+        decoded
+    }.getOrNull()
+
+    fun isAllowedUrl(rawUrl: String): Boolean = validateUrl(rawUrl) != null
+    fun isAllowedApiUrl(rawUrl: String): Boolean = validateUrl(rawUrl)?.let { URI(it).host?.lowercase(Locale.ROOT) in apiHosts } == true
+    fun isAllowedDownloadUrl(rawUrl: String): Boolean = validateUrl(rawUrl) != null
+
+    private fun isSafeSegment(value: String): Boolean = value.isNotBlank() && value.length <= 128 &&
+        value != "." && value != ".." && value.none { it == '/' || it == '\\' || it == '\u0000' } &&
+        !Regex("^[A-Za-z]:").containsMatchIn(value)
+
+    private fun isSafeRevision(value: String): Boolean = value.isNotBlank() && value.length <= 128 &&
+        '\\' !in value && '\u0000' !in value && value.split('/').none { it.isBlank() || it == "." || it == ".." }
+
+    private fun parseRoot(json: String): JSONObject? = try {
+        JSONObject(json.trimStart().removePrefix("\uFEFF"))
+    } catch (_: Exception) { null }
+
+    private fun findArray(root: JSONObject, names: Set<String>, depth: Int = 0): JSONArray? {
+        if (depth > 4) return null
+        root.arrayValue(*names.toTypedArray())?.let { return it }
+        for (key in listOf("data", "Data", "result", "Result", "payload", "Payload", "model", "Model")) {
+            val child = root.objectValue(key) ?: continue
+            findArray(child, names, depth + 1)?.let { return it }
+        }
+        return null
+    }
+
+    private fun JSONObject.findKey(vararg names: String): String? {
+        val desired = names.map { canonical(it) }.toSet()
+        val keys = keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            if (canonical(key) in desired) return key
+        }
+        return null
+    }
+
+    private fun canonical(value: String): String = value.filter { it.isLetterOrDigit() }.lowercase(Locale.ROOT)
+    private fun JSONObject.string(vararg names: String): String? {
+        val key = findKey(*names) ?: return null
+        val value = opt(key)
+        return when (value) {
+            is String -> value.trim().takeIf { it.isNotEmpty() }
+            is Number, is Boolean -> value.toString()
+            null -> null
+            else -> null
+        }
+    }
+    private fun JSONObject.long(vararg names: String): Long? = string(*names)?.toLongOrNull()?.takeIf { it >= 0L }
+    private fun JSONObject.objectValue(vararg names: String): JSONObject? = findKey(*names)?.let { optJSONObject(it) }
+    private fun JSONObject.arrayValue(vararg names: String): JSONArray? = findKey(*names)?.let { optJSONArray(it) }
+    private fun stringList(array: JSONArray): List<String> = (0 until array.length()).mapNotNull { i ->
+        when (val value = array.opt(i)) {
+            is String -> value.trim().takeIf { it.isNotEmpty() }
+            is JSONObject -> value.string("name", "label", "tag")
+            else -> null
+        }
+    }
+
+    private fun encode(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
+    private fun encodePath(value: String): String = encode(value).replace("%2F", "%252F")
+}

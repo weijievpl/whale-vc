@@ -74,4 +74,26 @@ class CutoutAnchorCalculatorTest {
         assertEquals(CutoutAnchorCalculator.AnchorPx(470,6),
             CutoutAnchorCalculator.magnetToTopCutout(CutoutAnchorCalculator.AnchorPx(0,1),1080,140,0,emptyList(),48,6))
     }
+    @Test fun enforceSafeTouchTopLiftsZeroYBelowStatusBarAndCutout() {
+        val lifted = CutoutAnchorCalculator.enforceSafeTouchTop(
+            anchor = CutoutAnchorCalculator.AnchorPx(470, 0),
+            safeInsetTopPx = 128,
+            statusBarHeightPx = 136,
+            clearancePx = 32,
+            displayHeightPx = 3200,
+            pillHeightPx = 120,
+        )
+        assertEquals(CutoutAnchorCalculator.AnchorPx(470, 168), lifted)
+    }
+    @Test fun enforceSafeTouchTopPreservesUserAnchorAlreadyBelowStatusBar() {
+        val kept = CutoutAnchorCalculator.enforceSafeTouchTop(
+            anchor = CutoutAnchorCalculator.AnchorPx(300, 520),
+            safeInsetTopPx = 128,
+            statusBarHeightPx = 136,
+            clearancePx = 32,
+            displayHeightPx = 3200,
+            pillHeightPx = 120,
+        )
+        assertEquals(CutoutAnchorCalculator.AnchorPx(300, 520), kept)
+    }
 }

@@ -360,12 +360,7 @@ enum class GlassLevel(val radius: androidx.compose.ui.unit.Dp, val fillTop: Floa
     Hero(30.dp, .68f, .48f), Card(24.dp, .56f, .36f), Inset(16.dp, 0f, 0f), Bar(32.dp, .74f, .56f),
 }
 
-/**
- * 三种材质各自拥有鲜明且克制的表面语言：
- * - frost: 半透明极光磨砂玻璃 + 顶部镜面高光；
- * - eng: 收紧机械圆角 + 1dp 精密细线 + 仪器面板质感；
- * - clay: 暖陶渐变 + 左上象牙倒角高光 + 柔暖双层落影。
- */
+/** 120Hz 卡片材质：液态玻璃启用轻量顶光渐变与斜向镜面高光边（零离屏模糊），工程/哑光保持纯净实体面。 */
 @Composable
 fun Modifier.glassMaterialCard(
     shape: RoundedCornerShape? = null,
@@ -375,10 +370,14 @@ fun Modifier.glassMaterialCard(
 ): Modifier {
     val radDp = GlassPalette.cardRadius().dp
     val effectiveShape = shape ?: RoundedCornerShape(radDp)
-    return when (GlassPalette.skin) {
-        "frost" -> this.frostBackdrop(effectiveShape, frostRim, frostLevel)
-        "clay" -> this.claySculptedSurface(effectiveShape, radiusDp = radDp, elevation = 8.dp)
-        else -> this.engPanelSurface(effectiveShape, radiusDp = radDp, rimColor = GlassPalette.LineStrong)
+    return if (GlassPalette.isLiquidGlass()) {
+        this.clip(effectiveShape)
+            .background(GlassPalette.liquidGlassCardBrush(), effectiveShape)
+            .border(1.dp, GlassPalette.liquidGlassRimBrush(), effectiveShape)
+    } else {
+        this.clip(effectiveShape)
+            .background(GlassPalette.Surface, effectiveShape)
+            .border(1.dp, GlassPalette.LineStrong, effectiveShape)
     }
 }
 
@@ -388,11 +387,9 @@ fun Modifier.glassMaterialCard(
 @Composable
 fun Modifier.glassTabsMaterial(): Modifier {
     val shape = GlassPalette.PillShape
-    return when (GlassPalette.skin) {
-        "frost" -> this.frostBackdrop(shape, frostLevel = FrostLevel.Bar)
-        "clay" -> this.claySculptedSurface(shape, radiusDp = 32.dp, elevation = 10.dp)
-        else -> this.engPanelSurface(shape, radiusDp = 32.dp, rimColor = GlassPalette.LineStrong, isHero = false)
-    }
+    return this.clip(shape)
+        .background(GlassPalette.Surface, shape)
+        .border(1.dp, GlassPalette.LineStrong, shape)
 }
 
 /**
@@ -625,36 +622,16 @@ fun WaveCanvas(
             waveTick++
             return@LaunchedEffect
         }
-        if (reduceMotion) {
-            while (true) {
-                env += (latestInput - env) * 0.65f
-                System.arraycopy(bi, 1, bi, 0, bi.size - 1)
-                bi[bi.size - 1] = env
-                System.arraycopy(bo, 1, bo, 0, bo.size - 1)
-                bo[bo.size - 1] = latestOutput
-                waveTick++
-                kotlinx.coroutines.delay(180L)
-            }
-        }
-        var last = 0L
         while (true) {
-            androidx.compose.runtime.withFrameNanos { t: Long ->
-                val dt = if (last == 0L) 0f else (t - last) / 1_000_000_000f
-                last = t
-                val target = if (running) latestInput else 0f
-                env += (target - env) * 0.5f
-                phase += dt * 13f
-                var stepped = false
-                while (phase >= 1f) {
-                    phase -= 1f
-                    System.arraycopy(bi, 1, bi, 0, bi.size - 1)
-                    bi[bi.size - 1] = env
-                    System.arraycopy(bo, 1, bo, 0, bo.size - 1)
-                    bo[bo.size - 1] = latestOutput
-                    stepped = true
-                }
-                if (stepped) waveTick++
-            }
+            // This is a status scope, not a playback clock: 10 Hz sampling is visually
+            // sufficient and avoids a per-display-frame coroutine while a stream runs.
+            env += (latestInput - env) * if (reduceMotion) .65f else .5f
+            System.arraycopy(bi, 1, bi, 0, bi.size - 1)
+            bi[bi.size - 1] = env
+            System.arraycopy(bo, 1, bo, 0, bo.size - 1)
+            bo[bo.size - 1] = latestOutput
+            waveTick++
+            kotlinx.coroutines.delay(if (reduceMotion) 180L else 100L)
         }
     }
 

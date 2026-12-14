@@ -4,7 +4,7 @@
  */
 package com.rvc.app.ui.liquid
 
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,73 +14,92 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
-import com.kyant.backdrop.highlight.Highlight
 import com.rvc.app.GlassPalette
+import kotlinx.coroutines.launch
 
 @Composable
 fun WhaleSlidingBottomBar(
     selectedIndex: Int,
     onSelected: (Int) -> Unit,
     tabsCount: Int,
-    backdrop: Backdrop,
     modifier: Modifier = Modifier,
     content: @Composable (index: Int, selected: Boolean) -> Unit,
 ) {
     val count = tabsCount.coerceAtLeast(1)
     val haptics = LocalHapticFeedback.current
     val drag = remember { ReleaseCommitDrag() }
-    var dragFraction by remember { mutableFloatStateOf(Float.NaN) }
     var settled by remember { mutableIntStateOf(LiquidGlassPolicies.clampIndex(selectedIndex, count)) }
     var dragging by remember { mutableStateOf(false) }
-    if (!dragging && settled != selectedIndex) settled = LiquidGlassPolicies.clampIndex(selectedIndex, count)
+    var dragOffsetPx by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var visualSelected by remember { mutableIntStateOf(LiquidGlassPolicies.clampIndex(selectedIndex, count)) }
+    val onSelectedState = rememberUpdatedState(onSelected)
+    val selectedIndexState = rememberUpdatedState(selectedIndex)
+    val reduceMotion = com.rvc.app.LocalGlassReduceMotion.current
+    val density = LocalDensity.current
+    val offsetPx = remember { Animatable(0f) }
+    val scaleX = remember { Animatable(1f) }
+    val scaleY = remember { Animatable(1f) }
+    val animationScope = rememberCoroutineScope()
+    val viewConfiguration = LocalViewConfiguration.current
+    val liquidGlass = GlassPalette.isLiquidGlass()
     BoxWithConstraints(
         modifier.fillMaxSize().clip(RoundedCornerShape(32.dp))
-            .drawBackdrop(
-                backdrop = backdrop,
-                shape = { RoundedCornerShape(32.dp) },
-                effects = { vibrancy(); blur(8.dp.toPx()); lens(24.dp.toPx(), 24.dp.toPx()) },
-                highlight = { Highlight.Default.copy(alpha = .65f) },
-                onDrawSurface = { drawRect(GlassPalette.Surface.copy(alpha = .42f)) },
+            .then(
+                if (liquidGlass) {
+                    Modifier
+                        .background(GlassPalette.liquidCapsuleBaseBrush())
+                        .border(1.2.dp, GlassPalette.liquidGlassRimBrush(), RoundedCornerShape(32.dp))
+                } else {
+                    Modifier
+                        .background(GlassPalette.Surface)
+                        .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(32.dp))
+                },
             )
-            .then(if (GlassPalette.themeMode == "light") Modifier.border(1.dp, Color.Black.copy(alpha = .08f), RoundedCornerShape(32.dp)) else Modifier)
-            .pointerInput(count, onSelected) {
+            .pointerInput(count) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    val initial = drag.onDown(down.position.x, size.width.toFloat(), count)
+                    val initial = drag.onDown(down.position.x, size.width.toFloat(), count, down.position.y, viewConfiguration.touchSlop)
+                    var released = false
+                    try {
                     // A tap's destination is recorded immediately, but page selection is committed
                     // only after the matching UP, just like a drag that crosses several slots.
-                    dragFraction = drag.dragPosition
-                    dragging = true
+                    val initialVisual = LiquidGlassPolicies.visualSelectedIndex(false, Float.NaN, settled, count)
+                    if (visualSelected != initialVisual) visualSelected = initialVisual
+                    dragging = false
+                    if (!reduceMotion) {
+                        animationScope.launch { scaleX.animateTo(1.06f, spring(dampingRatio = .68f, stiffness = 620f)) }
+                        animationScope.launch { scaleY.animateTo(1.10f, spring(dampingRatio = .62f, stiffness = 620f)) }
+                    }
                     var pointer = down.id
                     var previousSlot = initial
                     while (true) {
@@ -92,8 +111,17 @@ fun WhaleSlidingBottomBar(
                             val successor = event.changes.firstOrNull { it.pressed }
                             if (successor != null) { pointer = successor.id; continue } else break
                         }
-                        val slot = drag.onMove(change.position.x)
-                        dragFraction = drag.dragPosition
+                        val slot = drag.onMove(change.position.x, change.position.y)
+                        if (drag.isDragging()) {
+                            dragging = true
+                            dragOffsetPx = (change.position.x - size.width.toFloat() / count / 2f)
+                                .coerceIn(0f, size.width.toFloat() - size.width.toFloat() / count)
+                        }
+                        val indicatorLeft = (change.position.x - size.width.toFloat() / count / 2f)
+                            .coerceIn(0f, size.width.toFloat() - size.width.toFloat() / count)
+                        if (drag.isDragging()) dragOffsetPx = indicatorLeft
+                        val nextVisual = LiquidGlassPolicies.visualSelectedIndex(drag.isDragging(), drag.dragPosition, settled, count)
+                        if (visualSelected != nextVisual) visualSelected = nextVisual
                         if (slot != previousSlot) {
                             previousSlot = slot
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -101,67 +129,101 @@ fun WhaleSlidingBottomBar(
                         change.consume()
                     }
                     val committed = drag.onRelease()
+                    if (dragging) {
+                        val releaseOffset = dragOffsetPx
+                        animationScope.launch {
+                            offsetPx.snapTo(releaseOffset)
+                            offsetPx.animateTo(
+                                targetValue = size.width.toFloat() * committed / count,
+                                animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else
+                                    spring(dampingRatio = .76f, stiffness = 520f, visibilityThreshold = .25f),
+                            )
+                        }
+                    }
                     settled = committed
+                    visualSelected = committed
                     dragging = false
-                    dragFraction = Float.NaN
-                    onSelected(committed)
+                    released = true
+                    onSelectedState.value(committed)
+                    } finally {
+                        if (!released) {
+                            drag.onRelease()
+                            dragging = false
+                            visualSelected = LiquidGlassPolicies.clampIndex(selectedIndexState.value, count)
+                        }
+                    }
                 }
             },
     ) {
-        val reduceMotion = com.rvc.app.LocalGlassReduceMotion.current
         val itemWidth = maxWidth / count
-        // No animation is applied to pointer updates: the water-drop follows 1:1 in the active drag.
-        val targetX = itemWidth * settled + 3.dp
-        val animatedX by animateDpAsState(
-            targetValue = targetX,
-            animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else spring(dampingRatio = .78f, stiffness = 680f),
-            label = "whale-liquid-snap",
-        )
-        val x = if (dragging && !dragFraction.isNaN()) maxWidth * (dragFraction / count) + 3.dp else animatedX
-        val scaleX = if (dragging && !reduceMotion) 1.08f else 1f
-        val scaleY = if (dragging && !reduceMotion) 1.14f else 1f
+        val widthPx = with(density) { maxWidth.toPx() }
+        LaunchedEffect(settled, selectedIndex, dragging, widthPx, count, reduceMotion) {
+            if (!dragging) {
+                val selected = LiquidGlassPolicies.clampIndex(selectedIndex, count)
+                settled = selected
+                visualSelected = selected
+                offsetPx.animateTo(
+                    targetValue = widthPx * selected / count,
+                    animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else
+                        spring(dampingRatio = .76f, stiffness = 520f, visibilityThreshold = .25f),
+                )
+            }
+        }
+        LaunchedEffect(dragging, reduceMotion) {
+            if (!dragging) {
+                val spring = if (reduceMotion) androidx.compose.animation.core.snap() else
+                    spring<Float>(dampingRatio = .58f, stiffness = 560f)
+                launch { scaleX.animateTo(1f, spring) }
+                launch { scaleY.animateTo(1f, spring) }
+            }
+        }
         Box(
             Modifier.align(Alignment.CenterStart)
-                .offset(x = x)
                 .width(itemWidth - 6.dp)
                 .padding(vertical = 5.dp)
-                .fillMaxSize()
-                .graphicsLayer { this.scaleX = scaleX; this.scaleY = scaleY }
-                .then(if (GlassPalette.themeMode == "light") Modifier.shadow(2.dp, RoundedCornerShape(28.dp), ambientColor = Color.Black.copy(alpha = .12f), spotColor = Color.Black.copy(alpha = .20f)) else Modifier)
+                .fillMaxHeight()
+                // State is read only by the layer block: finger motion updates the RenderNode
+                // without recomposing or remeasuring the bar and its four tab contents.
+                .graphicsLayer {
+                    translationX = (if (dragging) dragOffsetPx else offsetPx.value) + with(density) { 3.dp.toPx() }
+                    this.scaleX = scaleX.value
+                    this.scaleY = scaleY.value
+                }
                 .clip(RoundedCornerShape(28.dp))
-                .then(if (GlassPalette.themeMode == "light") Modifier
-                    .border(1.dp, Color.Black.copy(alpha = .07f), RoundedCornerShape(28.dp))
-                    .border(.7.dp, Color.White.copy(alpha = .82f), RoundedCornerShape(28.dp)) else Modifier)
-                .drawBackdrop(
-                    backdrop = backdrop,
-                    shape = { RoundedCornerShape(32.dp) },
-                    effects = { lens(20.dp.toPx(), 28.dp.toPx(), chromaticAberration = true) },
-                    highlight = { Highlight.Default.copy(alpha = if (dragging) 1f else .8f) },
-                    onDrawSurface = { drawRect(GlassPalette.bottomNavIndicatorSurface().copy(alpha = if (dragging) .08f else .16f)) },
+                .then(
+                    if (liquidGlass) {
+                        Modifier
+                            .background(GlassPalette.liquidLensFillBrush())
+                            .border(1.25.dp, GlassPalette.liquidLensRimBrush(), RoundedCornerShape(28.dp))
+                    } else {
+                        Modifier
+                            .background(GlassPalette.primarySoft())
+                            .border(1.dp, GlassPalette.primaryRim(), RoundedCornerShape(28.dp))
+                    },
                 ),
         )
-        val visualSelected = LiquidGlassPolicies.visualSelectedIndex(dragging, dragFraction, selectedIndex, count)
         Row(Modifier.fillMaxSize()) {
             repeat(count) { index ->
                 Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.Center) {
-                    content(index, index == visualSelected)
+                    WhaleBottomBarTab(index, index == visualSelected, content, onSelectedState.value)
                 }
             }
         }
-        if (GlassPalette.themeMode == "light") {
-            Box(
-                Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 26.dp).height(1.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            0f to Color.Transparent,
-                            .18f to Color.White.copy(alpha = .28f),
-                            .5f to Color.White.copy(alpha = .92f),
-                            .82f to Color.White.copy(alpha = .28f),
-                            1f to Color.Transparent,
-                        ),
-                        RoundedCornerShape(2.dp),
-                    ),
-            )
-        }
+    }
+}
+
+@Composable
+private fun WhaleBottomBarTab(
+    index: Int,
+    selected: Boolean,
+    content: @Composable (index: Int, selected: Boolean) -> Unit,
+    onSelected: (Int) -> Unit,
+) {
+    Box(Modifier.semantics(mergeDescendants = true) {
+        role = Role.Tab
+        this.selected = selected
+        onClick { onSelected(index); true }
+    }) {
+        content(index, selected)
     }
 }

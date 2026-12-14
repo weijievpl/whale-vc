@@ -501,6 +501,67 @@ object GlassPalette {
     fun skinPreviewClayCard(): Color = if (themeMode == "light") Color(0xFFF8F0E8) else Color(0xFF33251E)
     fun skinPreviewClayAccent(): Color = if (themeMode == "light") Color(0xFFC96749).copy(alpha = .45f) else Color(0xFFDF8556).copy(alpha = .55f)
     fun skinPreviewEngBg(): Color = if (themeMode == "light") Color(0xFFEEEFF4) else Color(0xFF0E1118)
+
+    /** 液态玻璃模式判断（与皮肤 key `frost` 保持兼容）。 */
+    fun isLiquidGlass(): Boolean = skin == "frost"
+
+    /** 液态玻璃卡片表面：轻度顶光通透渐变，零离屏模糊。 */
+    fun liquidGlassCardBrush(): Brush = if (themeMode == "light") {
+        Brush.verticalGradient(
+            colors = listOf(Color(0xF5FFFFFF), Surface.copy(alpha = 0.90f)),
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(Color(0x22FFFFFF), Surface.copy(alpha = 0.86f), Surface.copy(alpha = 0.94f)),
+        )
+    }
+
+    /** 液态玻璃斜向镜面高光描边（左上亮光 → 中段柔边 → 右下微光）。 */
+    fun liquidGlassRimBrush(): Brush = if (themeMode == "light") {
+        Brush.linearGradient(
+            colors = listOf(Color(0xE6FFFFFF), LineStrong, Color(0x88FFFFFF)),
+        )
+    } else {
+        Brush.linearGradient(
+            colors = listOf(Color(0x58FFFFFF), Color(0x20FFFFFF), Color(0x32FFFFFF)),
+        )
+    }
+
+    /** 底部液态胶囊基底：高透玻璃微折射渐变。 */
+    fun liquidCapsuleBaseBrush(): Brush = if (themeMode == "light") {
+        Brush.verticalGradient(
+            colors = listOf(Color(0xEBFFFFFF), Surface.copy(alpha = 0.92f)),
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(Color(0x2CFFFFFF), Surface.copy(alpha = 0.82f), Surface.copy(alpha = 0.92f)),
+        )
+    }
+
+    /** 底部滑动液态水滴内层高光渐变。 */
+    fun liquidLensFillBrush(): Brush = if (themeMode == "light") {
+        Brush.verticalGradient(
+            colors = listOf(Color(0xB8FFFFFF), Primary.copy(alpha = 0.18f), primarySoft()),
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(Color(0x38FFFFFF), Primary.copy(alpha = 0.24f), primarySoft()),
+        )
+    }
+
+    /** 底部滑动液态水滴镜面光边。 */
+    fun liquidLensRimBrush(): Brush = if (themeMode == "light") {
+        Brush.linearGradient(
+            colors = listOf(Color(0xF2FFFFFF), primaryRim(), Primary.copy(alpha = 0.28f)),
+        )
+    } else {
+        Brush.linearGradient(
+            colors = listOf(Color(0x78FFFFFF), primaryRim(), Color(0x2EFFFFFF)),
+        )
+    }
+
+    /** 主题切换圆形水波纹扩散时的前缘高光色。 */
+    fun themeRevealRimColor(alpha: Float): Color = Primary.copy(alpha = alpha)
 }
 
 /** 主题内可换 acc 色（跟随当前角色），默认胡桃橙。 */

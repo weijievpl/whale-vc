@@ -20,11 +20,11 @@ class IslandWindowPolicyTest {
         assertEquals(IslandWindowPolicy.Placement(IslandWindowPolicy.Width.MATCH_PARENT,0,19),expand)
         assertEquals(original,run { IslandWindowPolicy.forExpanded(false,original).let { CutoutAnchorCalculator.AnchorPx(it.x,it.y) } })
     }
-    @Test fun volumeOnlyCollapsedIsEightDpMicroDotAndNotTouchableButExpandedRestoresTouch() {
+    @Test fun volumeOnlyCollapsedIsEightDpMicroDotAndRemainsTouchable() {
         val anchor=CutoutAnchorCalculator.AnchorPx(410,72)
         val collapsed=IslandWindowPolicy.forMode(false,IslandTriggerMode.VOLUME_KEY_ONLY,anchor)
         assertEquals(anchor.x,collapsed.x);assertEquals(anchor.y,collapsed.y)
-        assertTrue(collapsed.microDot);assertTrue(collapsed.notTouchable)
+         assertTrue(collapsed.microDot);assertFalse(collapsed.notTouchable)
         val expanded=IslandWindowPolicy.forMode(true,IslandTriggerMode.VOLUME_KEY_ONLY,anchor)
         assertFalse(expanded.microDot);assertFalse(expanded.notTouchable)
         assertEquals(IslandWindowPolicy.Width.MATCH_PARENT,expanded.width)

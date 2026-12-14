@@ -124,7 +124,7 @@ object PresetStore {
     }
 
     /**
-     * 解析当前生效预设：user > auto > filename > builtin。
+     * 解析当前生效预设：user > auto > builtin > filename > default。
      *
      * 注意：不做字段级合并 —— 一旦用户在 UI 上调过任何一个滑块，
      * 整份 user 预设生效。字段级合并会产生"key 来自 user、rms 来自 auto"
@@ -133,6 +133,7 @@ object PresetStore {
     fun resolve(ctx: Context, modelId: String, displayName: String? = null): ModelPreset {
         read(ctx, modelId, "user")?.let { return it }
         read(ctx, modelId, "auto")?.let { return it }
+        read(ctx, modelId, "builtin")?.let { return it }
         val hintedPitch = ModelPreset.parsePitchHint(displayName)
             ?: ModelPreset.parsePitchHint(modelId)
         if (hintedPitch != null) {
@@ -149,6 +150,10 @@ object PresetStore {
     /** 保存自动适配结果。 */
     fun saveAuto(ctx: Context, modelId: String, p: ModelPreset) {
         write(ctx, modelId, "auto", p.copy(source = "auto"))
+    }
+
+    fun saveBuiltin(ctx: Context, modelId: String, p: ModelPreset) {
+        write(ctx, modelId, "builtin", p.copy(source = "builtin"))
     }
 
     /** 恢复默认：同时清掉 user 和 auto。 */

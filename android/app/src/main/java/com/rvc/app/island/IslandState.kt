@@ -35,6 +35,7 @@ sealed interface IslandCommand {
     data class SetFloating(val enabled: Boolean) : IslandCommand
     data class SetTriggerMode(val mode: IslandTriggerMode) : IslandCommand
     data class Move(val x: Int, val y: Int) : IslandCommand
+    data object ResetPosition : IslandCommand
 }
 
 data class IslandSnapshot(

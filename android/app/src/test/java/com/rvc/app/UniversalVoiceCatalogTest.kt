@@ -96,6 +96,22 @@ class UniversalVoiceCatalogTest {
     }
 
     @Test
+    fun optionalCoverAndDefaultPresetParseWithStrictRanges() {
+        val voice = singleEntry(JSONObject()
+            .put("coverUrl", "https://cdn.example.com/kiki.webp")
+            .put("defaultPreset", JSONObject().put("pitch", 4).put("rms", .3).put("index", .2).put("protect", .4)))
+        assertEquals("https://cdn.example.com/kiki.webp", voice.coverUrl)
+        assertEquals(4, voice.defaultPreset?.key)
+        assertEquals(.2f, voice.defaultPreset?.idx ?: -1f, .001f)
+    }
+
+    @Test
+    fun invalidCoverUrlAndPresetAreRejected() {
+        assertEquals(1, rejectedIds(JSONObject().put("coverUrl", "http://example.com/a.webp")).size)
+        assertEquals(1, rejectedIds(JSONObject().put("defaultPreset", JSONObject().put("pitch", 99))).size)
+    }
+
+    @Test
     fun schema1CatalogRejectedAsWhole() {
         val result = UniversalVoiceCatalog.parse(catalog(entry(), schema = 1))
         assertNull(result.catalog)

@@ -114,22 +114,29 @@ jobs:
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
 
-      # 缓存固定 CI 调试签名密钥：显式固定 ANDROID_USER_HOME，并在缓存未命中时预先生成
-      # debug.keystore，确保 actions/cache@v4 百分百落盘，此后所有预览包同一签名直接覆盖安装。
-      - name: 缓存固定 CI 调试签名密钥（支持预览包直接覆盖安装）
+      # 优先从跨分支永久 Secret（CI_DEBUG_KEYSTORE_B64）还原统一调试签名，彻底消除
+      # actions/cache 跨分支隔离与 7 天过期导致的 -7 签名不一致问题；外部 fork 无 Secret 时
+      # 回退到缓存/临时生成，保持 fork CI 仍可正常跑通。
+      - name: 缓存兜底调试签名密钥（仅无 Secret 的 fork 生效）
         uses: actions/cache@v4
         with:
           path: /home/runner/.android/debug.keystore
           key: whalevc-ci-debug-keystore-v2
 
-      - name: 确保固定调试密钥存在并打印指纹
+      - name: 还原永久固定调试密钥并打印指纹
+        env:
+          CI_DEBUG_KEYSTORE_B64: ${{ secrets.CI_DEBUG_KEYSTORE_B64 }}
         run: |
           mkdir -p /home/runner/.android
-          if [ ! -f /home/runner/.android/debug.keystore ]; then
+          if [ -n "$CI_DEBUG_KEYSTORE_B64" ]; then
+            printf '%s' "$CI_DEBUG_KEYSTORE_B64" | base64 -d > /home/runner/.android/debug.keystore
+            echo "已从永久 Secret（CI_DEBUG_KEYSTORE_B64）还原跨分支统一调试签名"
+          elif [ ! -f /home/runner/.android/debug.keystore ]; then
             keytool -genkeypair -v -keystore /home/runner/.android/debug.keystore \
               -storepass android -alias androiddebugkey -keypass android \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
+            echo "已生成兜底调试签名（未配置 CI_DEBUG_KEYSTORE_B64）"
           fi
           ls -la /home/runner/.android/debug.keystore
           keytool -list -v -keystore /home/runner/.android/debug.keystore \
