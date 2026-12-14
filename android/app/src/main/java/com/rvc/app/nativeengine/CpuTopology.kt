@@ -2,8 +2,12 @@ package com.rvc.app.nativeengine
 
 import java.io.File
 
-/** One online logical CPU and its maximum advertised frequency, in kHz when known. */
-internal data class CpuCore(val id: Int, val maxFrequencyKHz: Long?)
+/** One online logical CPU, its max advertised frequency (kHz), and its sysfs L2/cluster key when readable. */
+internal data class CpuCore(
+    val id: Int,
+    val maxFrequencyKHz: Long?,
+    val l2ClusterKey: String? = null,
+)
 
 /** Sysfs discovery and a deterministic big-core policy, kept independent of Android APIs. */
 internal object CpuTopology {
@@ -28,7 +32,98 @@ internal object CpuTopology {
 
     fun bigCoreIds(cores: List<CpuCore>): List<Int> = bigCores(cores).map { it.id }
 
-    /** Read online CPU IDs and per-CPU cpufreq values; callers can inject a list for JVM tests. */
+    /** Performance-class cores ordered fastest-first (null frequencies last, then CPU ID ascending). */
+    fun bigCoreIdsByFrequencyDesc(cores: List<CpuCore>): List<Int> =
+        bigCores(cores)
+            .sortedWith(
+                compareByDescending<CpuCore> { it.maxFrequencyKHz ?: Long.MIN_VALUE }
+                    .thenBy { it.id },
+            )
+            .map { it.id }
+
+    data class HomogeneousStagePlan(
+        val featCores: List<Int>,
+        val synCores: List<Int>,
+        val featThreads: Int,
+        val synThreads: Int,
+    )
+
+    /**
+     * Partition performance cores into homogeneous L2/frequency clusters so no ORT intra-op
+     * thread pool spans heterogeneous clusters (which caused 2x barrier slowdown on Snapdragon 8
+     * Elite when mixing 4.32 GHz cpu6 and 3.53 GHz cpu0).
+     *
+     * Prefers real sysfs L2 cache topology (`cache/index2/shared_cpu_list`, fallback
+     * `cpufreq/related_cpus`), falling back to maxFrequencyKHz grouping only when sysfs topology
+     * is unavailable. Clusters are ordered by highest maxFrequencyKHz descending.
+     */
+    fun planHomogeneousStages(cores: List<CpuCore>): HomogeneousStagePlan {
+        val eligible = bigCores(cores)
+        if (eligible.isEmpty()) return HomogeneousStagePlan(emptyList(), emptyList(), 1, 1)
+        val clusters = eligible
+            .groupBy { core -> core.l2ClusterKey ?: "freq:${core.maxFrequencyKHz ?: -1L}" }
+            .values
+            .sortedWith(
+                compareByDescending<List<CpuCore>> { group ->
+                    group.mapNotNull { it.maxFrequencyKHz }.maxOrNull() ?: Long.MIN_VALUE
+                }.thenBy { group -> group.minOf { it.id } },
+            )
+            .map { group -> group.map { it.id }.sorted() }
+        if (clusters.size >= 2) {
+            val top = clusters[0]
+            val second = clusters[1]
+            if (top.size >= 2) {
+                val syn = top.take(2)
+                val feat = second.take(2)
+                return HomogeneousStagePlan(
+                    featCores = feat,
+                    synCores = syn,
+                    featThreads = feat.size.coerceIn(1, 2),
+                    synThreads = 2,
+                )
+            }
+            // Single Prime core (e.g. 1+3+4 SoCs): keep both stages inside homogeneous clusters.
+            if (second.size >= 4) {
+                return HomogeneousStagePlan(
+                    featCores = second.subList(2, 4),
+                    synCores = second.subList(0, 2),
+                    featThreads = 2,
+                    synThreads = 2,
+                )
+            }
+            if (second.size >= 2) {
+                return HomogeneousStagePlan(
+                    featCores = top,
+                    synCores = second.take(2),
+                    featThreads = 1,
+                    synThreads = 2,
+                )
+            }
+        }
+        val flat = clusters.flatten()
+        return when {
+            flat.size >= 4 -> HomogeneousStagePlan(
+                featCores = flat.subList(0, 2),
+                synCores = flat.subList(2, 4),
+                featThreads = 2,
+                synThreads = 2,
+            )
+            flat.size == 3 -> HomogeneousStagePlan(
+                featCores = listOf(flat[0]),
+                synCores = flat.subList(1, 3),
+                featThreads = 1,
+                synThreads = 2,
+            )
+            else -> HomogeneousStagePlan(
+                featCores = flat,
+                synCores = flat,
+                featThreads = 1,
+                synThreads = 1,
+            )
+        }
+    }
+
+    /** Read online CPU IDs, cpufreq max values, and sysfs L2/cpufreq cluster keys. */
     fun readOnlineCores(cpuRoot: File = File("/sys/devices/system/cpu")): List<CpuCore> {
         val cpuDirs = cpuRoot.listFiles()
             ?.mapNotNull { dir ->
@@ -43,7 +138,7 @@ internal object CpuTopology {
             val onlineFile = File(dir, "online")
             val online = readLong(onlineFile)
             if (online == 0L) return@mapNotNull null
-            CpuCore(id, readFrequency(dir))
+            CpuCore(id, readFrequency(dir), readClusterKey(dir))
         }
     }
 
@@ -52,6 +147,18 @@ internal object CpuTopology {
         return readLong(File(cpufreq, "cpuinfo_max_freq"))
             ?: readLong(File(cpufreq, "scaling_max_freq"))
     }
+
+    private fun readClusterKey(cpuDir: File): String? {
+        val l2 = readTrimmed(File(cpuDir, "cache/index2/shared_cpu_list"))
+        if (!l2.isNullOrEmpty()) return "l2:$l2"
+        val related = readTrimmed(File(cpuDir, "cpufreq/related_cpus"))
+        if (!related.isNullOrEmpty()) return "cpufreq:$related"
+        return null
+    }
+
+    private fun readTrimmed(file: File): String? = runCatching {
+        if (file.isFile) file.readText().trim().takeIf { it.isNotEmpty() } else null
+    }.getOrNull()
 
     private fun readLong(file: File): Long? = runCatching {
         if (file.isFile) file.readText().trim().toLongOrNull() else null

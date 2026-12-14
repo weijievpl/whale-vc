@@ -104,6 +104,19 @@ object VirtualMicEngine {
     /** 默认覆盖的目标集合（含 MIC，覆盖全部 6 类常见录音源）。 */
     val DEFAULT_TARGETS: List<Target> = Target.entries.filter { it.defaultOn }
 
+    /**
+     * 构造传给 Shizuku AudioMixingRule 的 capture preset 列表：
+     * 微信按住说话等场景使用 AudioSource.DEFAULT(0)，只要包含 MIC(1) 就必须同时带上 0，
+     * 否则目标 App 会绕过虚拟麦直接录物理麦原声。
+     */
+    internal fun shizukuPresets(targets: List<Target>): IntArray {
+        val effective = targets.ifEmpty { DEFAULT_TARGETS }
+        return buildList {
+            if (Target.MIC in effective) add(0)
+            effective.forEach { add(it.preset) }
+        }.distinct().toIntArray()
+    }
+
     private const val RULE_MATCH_CAPTURE_PRESET = 0x2
     private const val ROUTE_FLAG_LOOP_BACK = 0x2
 
@@ -1028,7 +1041,7 @@ object VirtualMicEngine {
                 return@Thread
             }
             val auto = uids.isEmpty()
-            val presets = (targets.ifEmpty { DEFAULT_TARGETS }).map { it.preset }.toIntArray()
+            val presets = shizukuPresets(targets)
             val armErr = WhaleShizukuLauncher.arm(uids, auto, 60_000L, presets, boundToken)
             if (armErr != null) {
                 if (!cleanupHelper(gen, "Shizuku arm 失败")) {

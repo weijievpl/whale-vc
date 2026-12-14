@@ -114,6 +114,27 @@ jobs:
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
 
+      # 缓存固定 CI 调试签名密钥：显式固定 ANDROID_USER_HOME，并在缓存未命中时预先生成
+      # debug.keystore，确保 actions/cache@v4 百分百落盘，此后所有预览包同一签名直接覆盖安装。
+      - name: 缓存固定 CI 调试签名密钥（支持预览包直接覆盖安装）
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.android/debug.keystore
+          key: whalevc-ci-debug-keystore-v2
+
+      - name: 确保固定调试密钥存在并打印指纹
+        run: |
+          mkdir -p /home/runner/.android
+          if [ ! -f /home/runner/.android/debug.keystore ]; then
+            keytool -genkeypair -v -keystore /home/runner/.android/debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          ls -la /home/runner/.android/debug.keystore
+          keytool -list -v -keystore /home/runner/.android/debug.keystore \
+            -storepass android -alias androiddebugkey | grep -E "SHA256:|SHA1:"
+
       # 仓库跟踪的构建配置已彻底净化（gradle-wrapper.properties 用官方 https +
       # distributionSha256Sum，gradle.properties 不再含本机路径），这里**不需要任何
       # sed 补丁**——官方 runner 原样 clone 就能跑，这本身就是「任何人 clone 都能编」的证据。
@@ -121,6 +142,7 @@ jobs:
       - name: 单测 + prod/design debug 构建
         env:
           RVC_BUILD_PYTHON: python3
+          ANDROID_USER_HOME: /home/runner/.android
         run: |
           cd android
           chmod +x gradlew

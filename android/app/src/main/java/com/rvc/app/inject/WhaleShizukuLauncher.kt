@@ -426,6 +426,102 @@ object WhaleShizukuLauncher : BinderPushPort {
     /** 当前 binder 是否存活（BinderInjectSink.isRunning 用）。 */
     override fun isBound(): Boolean = binder?.pingBinder() == true
 
+    data class ShellMicStartResult(
+        val sessionToken: Long,
+        val effectiveSource: Int,
+        val a11yActive: Boolean,
+        val error: String?,
+    )
+
+    /** 启动 shell(uid 2000) 侧非隐私敏感物理麦并发采集，返回代际令牌与实际录音源/无障碍并发状态。 */
+    fun startShellMic(source: Int, sampleRate: Int = WhaleInjectorService.SR): ShellMicStartResult {
+        val res = call(WhaleInjectorService.TX_MIC_START, {
+            it.writeInt(source)
+            it.writeInt(sampleRate)
+        }) { r ->
+            val token = r.readLong()
+            val effSrc = r.readInt()
+            val a11y = r.readInt() != 0
+            val err = r.readString() ?: ""
+            ShellMicStartResult(token, effSrc, a11y, err.takeIf { it.isNotEmpty() })
+        } ?: return ShellMicStartResult(0L, -1, false, "注入服务无应答（可能已断开）")
+        return if (res.sessionToken > 0L && res.error == null) res
+        else ShellMicStartResult(0L, res.effectiveSource, false, res.error ?: "shell-mic 未返回有效代际令牌")
+    }
+
+    /**
+     * 拉取 shell 侧并发真麦 PCM（48 kHz mono s16le）到 [dst]，复用调用方预分配的 [scratchBytes]：
+     * - 满块与部分块统一按固定帧长（MIC_CHUNK_SAMPLES * 2）走 Parcel.readByteArray(scratchBytes)，
+     *   仅解包前 count 个有效样本，消除 partial-read 路径的 ByteArray 分配；
+     * - 若服务端回报 active=false，无条件丢弃本次帧并返回 -1（防止边界陈旧帧透出）。
+     */
+    fun pullShellMic(
+        sessionToken: Long,
+        dst: ShortArray,
+        scratchBytes: ByteArray,
+        maxSamples: Int = dst.size,
+    ): Int {
+        if (sessionToken <= 0L) return -1
+        require(scratchBytes.size == WhaleInjectorService.MIC_CHUNK_SAMPLES * 2) {
+            "scratchBytes must be ${WhaleInjectorService.MIC_CHUNK_SAMPLES * 2} bytes"
+        }
+        val want = maxSamples.coerceIn(1, minOf(dst.size, WhaleInjectorService.MIC_CHUNK_SAMPLES))
+        val res = call(WhaleInjectorService.TX_MIC_PULL, {
+            it.writeLong(sessionToken)
+            it.writeInt(want)
+        }) { r ->
+            val active = r.readInt() != 0
+            val count = r.readInt().coerceIn(0, want)
+            if (!active) {
+                -1
+            } else if (count > 0) {
+                r.readByteArray(scratchBytes)
+                for (i in 0 until count) {
+                    dst[i] = ((scratchBytes[2 * i].toInt() and 0xff) or (scratchBytes[2 * i + 1].toInt() shl 8)).toShort()
+                }
+                count
+            } else {
+                0
+            }
+        } ?: return -1
+        return res
+    }
+
+    /** 仅停止匹配 [sessionToken] 的 shell 采集会话；陈旧 token 在服务端自动忽略，绝不误停新会话。 */
+    fun stopShellMic(sessionToken: Long) {
+        if (sessionToken <= 0L) return
+        runCatching {
+            call(WhaleInjectorService.TX_MIC_STOP, { it.writeLong(sessionToken) }) { r -> r.readInt() }
+        }
+    }
+
+    /** 查询 shell 注入服务实时状态（仅用于设置页遥测导出，不抛异常）。 */
+    fun queryInjectorStatus(): String {
+        if (!isBound()) return "unbound"
+        return runCatching {
+            call(WhaleInjectorService.TX_STATUS, {}) { r ->
+                val run = r.readInt() != 0
+                val phase = r.readString().orEmpty()
+                val err = r.readString().orEmpty()
+                val ringMs = r.readInt()
+                val way = r.readString().orEmpty()
+                "running=$run phase=$phase trackWay=$way outRingMs=$ringMs err=${err.ifEmpty { "none" }}"
+            } ?: "no-reply"
+        }.getOrElse { "err:${it.javaClass.simpleName}" }
+    }
+
+    /** 拉取 shell 注入服务最近 [maxLines] 行内存日志（TX_LOG_DUMP），用于诊断微信/Android 17 路由。 */
+    fun dumpShellLogs(maxLines: Int = 80): List<String> {
+        if (!isBound()) return emptyList()
+        return runCatching {
+            call(WhaleInjectorService.TX_LOG_DUMP, { it.writeLong(0L) }) { r ->
+                r.readLong() // nextSeq
+                val lines = r.createStringArray()?.toList().orEmpty()
+                if (lines.size > maxLines) lines.takeLast(maxLines) else lines
+            }.orEmpty()
+        }.getOrDefault(emptyList())
+    }
+
     // ------------------------------------------------------------ 清理与死亡诊断
 
     /** 当前注入进程的 pid（TX_GUARD 登记时由注入进程回报；-1 = 未知）。 */

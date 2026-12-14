@@ -112,6 +112,17 @@ class AudioRingBuffersTest {
         assertEquals(1,ring.bufferedMs(40_000));assertEquals(1,ring.peakBufferedMs(40_000))
     }
 
+    @Test fun outputConsumerCanDiscardStalePrefixAndFadeInRetainedTail() {
+        val ring = OutputSpscRing(capacitySamples = 32, fadeSamples = 4)
+        ring.write(FloatArray(16) { (it + 1).toFloat() })
+        assertEquals(12, ring.discardOldest(12))
+        assertEquals(4, ring.bufferedSamples())
+        val kept = FloatArray(4)
+        assertEquals(4, ring.read(kept))
+        assertEquals(0f, kept.first(), 0f)
+        assertTrue(kept.last() > 12f)
+    }
+
     @Test fun outputSpscConcurrencyPreservesSequence() {
         // 只验证并发下的可见性/顺序：消费前先等够整块，避免触发欠载淡入（淡入会按设计
         // 缩放样本幅度，不能再用"逐样本精确相等"去断言）。
