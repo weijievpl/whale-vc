@@ -41,4 +41,10 @@ class IslandTriggerPolicyTest {
         assertFalse(IslandTriggerPolicy.permissionGrantAllowsEnable(true,false))
         assertTrue(IslandTriggerPolicy.permissionGrantAllowsEnable(true,true))
     }
+    @Test fun nonRootShizukuAlwaysResolvesToTouchOnlyWhileRootPreservesRequestedMode() {
+        for (mode in IslandTriggerMode.entries) {
+            assertEquals(IslandTriggerMode.TOUCH_ONLY, IslandTriggerPolicy.effectiveModeForRoute(mode, rootAvailable = false))
+            assertEquals(mode, IslandTriggerPolicy.effectiveModeForRoute(mode, rootAvailable = true))
+        }
+    }
 }

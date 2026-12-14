@@ -64,6 +64,10 @@ class IslandOverlayService : Service() {
                     }
                     is IslandCommand.SelectVoice -> if (!IslandStateBus.route(command)) IslandStateBus.update { it.copy(voiceName = command.roleId) }
                     is IslandCommand.Move -> host?.updatePosition(command.x, command.y)
+                    IslandCommand.ResetPosition -> {
+                        IslandStateBus.update { it.copy(expanded = false) }
+                        host?.resetToSafeAnchor()
+                    }
                 }
             }
         }

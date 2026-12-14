@@ -56,4 +56,18 @@ object CutoutAnchorCalculator {
         val anchor = initialCollapsedAnchor(displayWidthPx, pillWidthPx, safeInsetTopPx, cutoutRects, fallbackTopPx = minimumTopPx)
         return anchor.copy(y = maxOf(anchor.y, minimumTopPx, 0))
     }
+
+    /** Ensures collapsed overlay y stays below status-bar/cutout touch interception zones. */
+    fun enforceSafeTouchTop(
+        anchor: AnchorPx,
+        safeInsetTopPx: Int,
+        statusBarHeightPx: Int,
+        clearancePx: Int,
+        displayHeightPx: Int = Int.MAX_VALUE,
+        pillHeightPx: Int = 0,
+    ): AnchorPx {
+        val minY = maxOf(safeInsetTopPx.coerceAtLeast(0), statusBarHeightPx.coerceAtLeast(0)) + clearancePx.coerceAtLeast(0)
+        val maxY = (displayHeightPx - pillHeightPx.coerceAtLeast(0)).coerceAtLeast(minY)
+        return anchor.copy(y = anchor.y.coerceIn(minY, maxY))
+    }
 }

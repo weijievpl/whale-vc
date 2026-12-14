@@ -561,6 +561,25 @@ fun GlassSettingsScreen(
                     islandPermissionLauncher.launch(intent)
                 }
             })
+            val rootRouteAvailable = rootType !in setOf("none", "检测中", "检测失败", "无", "")
+            LaunchedEffect(rootRouteAvailable, islandTriggerMode) {
+                val effective = com.rvc.app.island.IslandTriggerPolicy.effectiveModeForRoute(islandTriggerMode, rootRouteAvailable)
+                if (effective != islandTriggerMode) {
+                    islandTriggerMode = effective
+                    com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, effective)
+                }
+            }
+            if (islandEnabled) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassSmallActionButton("展开 / 收起悬浮窗", onClick = {
+                        com.rvc.app.island.IslandStateBus.command(com.rvc.app.island.IslandCommand.ToggleExpand)
+                    }, modifier = Modifier.weight(1f))
+                    GlassSmallActionButton("重置位置到安全区", onClick = {
+                        com.rvc.app.island.IslandStateBus.command(com.rvc.app.island.IslandCommand.ResetPosition)
+                    }, modifier = Modifier.weight(1f))
+                }
+            }
+            if (rootRouteAvailable) {
             Text("灵动岛触发模式", fontSize=13.sp, color=GlassPalette.Ink2)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 M3EngineChoice(com.rvc.app.island.IslandTriggerMode.TOUCH_ONLY.storageValue, "仅手点", "触摸展开", islandTriggerMode.storageValue, { value ->
@@ -576,9 +595,7 @@ fun GlassSettingsScreen(
                     com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)
                 }, Modifier.weight(1f))
             }
-            val rootRouteAvailable = rootType !in setOf("none", "检测中", "检测失败", "无", "")
-            if (rootRouteAvailable) Text("双击唤出悬浮窗按键（单击正常调音量）", fontSize=13.sp, color=GlassPalette.Ink2)
-            if (rootRouteAvailable) {
+            Text("双击唤出悬浮窗按键（单击正常调音量）", fontSize=13.sp, color=GlassPalette.Ink2)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 M3EngineChoice(
                     com.rvc.app.hotkey.VolumeKeyStateMachine.Key.VOLUME_UP.storageValue,
@@ -624,8 +641,9 @@ fun GlassSettingsScreen(
             }
             Text("当前按键通道：$rootRouteStatus", fontSize=11.sp, color=if (activeChannel != null) GlassPalette.Ok else GlassPalette.Ink3)
             Text("隐私承诺：仅监听音量上下键，绝不读取屏幕内容、不记录其他按键、不上传任何输入数据。", fontSize=11.sp, color=GlassPalette.Ink3)
+            } else {
+                Text("当前为免 Root（Shizuku）模式：悬浮胶囊已自动锁定为「手点展开」并停靠在状态栏下方安全区（物理音量键盲操仅 Root 模式可用）。", fontSize=11.5.sp, color=GlassPalette.Ink3)
             }
-            Text("Shizuku 免 Root 不读取物理音量键；请在上方选择 Shizuku 或 Root 注入路线。", fontSize=11.sp, color=GlassPalette.Ink3)
         } }
 
         // ===== 4. 权限、保活与设备摘要 =====

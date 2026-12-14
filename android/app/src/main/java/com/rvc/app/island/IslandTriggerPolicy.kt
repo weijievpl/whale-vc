@@ -15,4 +15,8 @@ object IslandTriggerPolicy {
         enabled && canDrawOverlays
 
     fun permissionGrantAllowsEnable(requested: Boolean, canDrawOverlays: Boolean): Boolean = requested && canDrawOverlays
+
+    /** Physical volume-key blind trigger requires Root; non-root/Shizuku always stays touch-enabled. */
+    fun effectiveModeForRoute(requested: IslandTriggerMode, rootAvailable: Boolean): IslandTriggerMode =
+        if (rootAvailable) requested else IslandTriggerMode.TOUCH_ONLY
 }

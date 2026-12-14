@@ -123,4 +123,14 @@ class ModelHubUiGuardTest {
         assertTrue(shell.contains("revealProgress"))
         assertTrue(shell.contains("GlassPalette.themeRevealRimColor("))
     }
+
+    @Test fun c7KeepsFloatingIslandClickableBelowStatusBarAndNonRootTouchOnly() {
+        val host = source("island/FloatingIslandHost.kt")
+        val settings = source("GlassSettingsScreen.kt")
+        assertFalse(host.contains("FLAG_NOT_TOUCHABLE"))
+        assertTrue(host.contains("enforceSafeTouchAnchor("))
+        assertTrue(host.contains("fun resetToSafeAnchor()"))
+        assertTrue(settings.contains("IslandTriggerPolicy.effectiveModeForRoute("))
+        assertTrue(settings.contains("重置位置到安全区"))
+    }
 }

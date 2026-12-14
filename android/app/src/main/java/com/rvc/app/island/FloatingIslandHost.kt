@@ -58,7 +58,10 @@ internal class FloatingIslandHost(private val context: Context) {
         val savedY = readCollapsedY()
         anchorWasPersisted = savedX != null && savedY != null
         collapsedAnchor = if (anchorWasPersisted) {
-            CutoutAnchorCalculator.clampCollapsedAnchor(savedX!!, savedY!!, displayWidthPx(), displayHeightPx(), pillWidth, estimatedPillHeightPx())
+            val clamped = CutoutAnchorCalculator.clampCollapsedAnchor(savedX!!, savedY!!, displayWidthPx(), displayHeightPx(), pillWidth, estimatedPillHeightPx())
+            enforceSafeTouchAnchor(clamped).also { lifted ->
+                if (lifted != clamped) persistCollapsedAnchor(lifted)
+            }
         } else initialAnchor(pillWidth)
 
         val currentOwner = IslandLifecycleHost().apply { create() }
@@ -67,8 +70,7 @@ internal class FloatingIslandHost(private val context: Context) {
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                if (IslandStateBus.snapshot.value.triggerMode == IslandTriggerMode.VOLUME_KEY_ONLY) WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else 0,
+            IslandWindowPolicy.islandFlags(expanded = false, mode = initialMode),
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -186,6 +188,15 @@ internal class FloatingIslandHost(private val context: Context) {
         }
     }
 
+    fun resetToSafeAnchor() {
+        val mode = IslandStateBus.snapshot.value.triggerMode
+        val width = collapsedWidthPx(mode)
+        collapsedAnchor = initialAnchor(width)
+        anchorWasPersisted = true
+        persistCollapsedAnchor(collapsedAnchor)
+        relayoutForExpanded(false)
+    }
+
     fun updatePosition(x: Int, y: Int) = updateCollapsedPosition(x, y, persist = true)
 
     private fun updateCollapsedPosition(x: Int, y: Int, persist: Boolean) {
@@ -193,7 +204,9 @@ internal class FloatingIslandHost(private val context: Context) {
         val lp = params ?: return
         val pillW = view?.width?.takeIf { it > 0 } ?: estimatedPillWidthPx()
         val pillH = view?.height?.takeIf { it > 0 } ?: estimatedPillHeightPx()
-        collapsedAnchor = CutoutAnchorCalculator.clampCollapsedAnchor(x, y, displayWidthPx(), displayHeightPx(), pillW, pillH)
+        collapsedAnchor = enforceSafeTouchAnchor(
+            CutoutAnchorCalculator.clampCollapsedAnchor(x, y, displayWidthPx(), displayHeightPx(), pillW, pillH),
+        )
         if (IslandStateBus.snapshot.value.expanded) return
         lp.gravity = Gravity.TOP or Gravity.START
         lp.x = collapsedAnchor.x; lp.y = collapsedAnchor.y
@@ -215,16 +228,18 @@ internal class FloatingIslandHost(private val context: Context) {
 
     private fun finishCollapsedDrag() {
         val v = view ?: return
-        val topMagnetPx = (48f * context.resources.displayMetrics.density).toInt()
+        val topMagnetPx = safeTouchTopPx() + (36f * context.resources.displayMetrics.density).toInt()
         val cutout = displayCutout(v)
         val rects = cutout?.boundingRects.orEmpty().map {
             CutoutAnchorCalculator.RectPx(it.left, it.top, it.right, it.bottom)
         }
         val safeTop = cutout?.safeInsetTop ?: 0
         val targetWidth = currentCollapsedWidthPx()
-        val minTop = (64f * context.resources.displayMetrics.density).toInt()
-        collapsedAnchor = CutoutAnchorCalculator.magnetToTopCutout(
-            collapsedAnchor, displayWidthPx(), targetWidth, safeTop, rects, topMagnetPx, minTop,
+        val minTop = safeTouchTopPx()
+        collapsedAnchor = enforceSafeTouchAnchor(
+            CutoutAnchorCalculator.magnetToTopCutout(
+                collapsedAnchor, displayWidthPx(), targetWidth, safeTop, rects, topMagnetPx, minTop,
+            ),
         )
         updateCollapsedPosition(collapsedAnchor.x, collapsedAnchor.y, persist = true)
         anchorWasPersisted = true
@@ -235,10 +250,47 @@ internal class FloatingIslandHost(private val context: Context) {
         val rects = cutout?.boundingRects.orEmpty().map {
             CutoutAnchorCalculator.RectPx(it.left, it.top, it.right, it.bottom)
         }
-        val minTop = (64f * context.resources.displayMetrics.density).toInt()
-        return CutoutAnchorCalculator.initialCollapsedAnchor(
-            displayWidthPx(), pillWidthPx, cutout?.safeInsetTop ?: 0, rects, fallbackTopPx = minTop,
+        val minTop = safeTouchTopPx()
+        return enforceSafeTouchAnchor(
+            CutoutAnchorCalculator.initialCollapsedAnchor(
+                displayWidthPx(), pillWidthPx, cutout?.safeInsetTop ?: 0, rects, fallbackTopPx = minTop,
+            ),
         )
+    }
+
+    private fun safeTouchTopPx(): Int {
+        val cutoutTop = (initialCutout ?: view?.let(::displayCutout))?.safeInsetTop ?: 0
+        val statusBar = statusBarHeightPx()
+        val clearance = (10f * context.resources.displayMetrics.density).toInt()
+        val fallback = (56f * context.resources.displayMetrics.density).toInt()
+        return maxOf(maxOf(cutoutTop, statusBar) + clearance, fallback)
+    }
+
+    private fun enforceSafeTouchAnchor(anchor: CutoutAnchorCalculator.AnchorPx): CutoutAnchorCalculator.AnchorPx {
+        val cutoutTop = (initialCutout ?: view?.let(::displayCutout))?.safeInsetTop ?: 0
+        val statusBar = statusBarHeightPx()
+        val clearance = (10f * context.resources.displayMetrics.density).toInt()
+        val lifted = CutoutAnchorCalculator.enforceSafeTouchTop(
+            anchor = anchor,
+            safeInsetTopPx = maxOf(cutoutTop, (46f * context.resources.displayMetrics.density).toInt()),
+            statusBarHeightPx = statusBar,
+            clearancePx = clearance,
+            displayHeightPx = displayHeightPx(),
+            pillHeightPx = estimatedPillHeightPx(),
+        )
+        return lifted
+    }
+
+    private fun statusBarHeightPx(): Int {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val top = runCatching {
+                wm.currentWindowMetrics.windowInsets
+                    .getInsetsIgnoringVisibility(android.view.WindowInsets.Type.statusBars()).top
+            }.getOrDefault(0)
+            if (top > 0) return top
+        }
+        val resId = context.resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (resId > 0) context.resources.getDimensionPixelSize(resId) else 0
     }
 
     private fun displayCutoutBeforeAttach(): android.view.DisplayCutout? =
@@ -275,8 +327,8 @@ internal class FloatingIslandHost(private val context: Context) {
         return null
     }
     private fun readCollapsedY(): Int? = if (prefs.contains(KEY_X_V2) && prefs.contains(KEY_Y_V2)) prefs.getInt(KEY_Y_V2, 0) else null
-    private fun persistCollapsedAnchor() {
-        prefs.edit().putInt(KEY_X_V2, collapsedAnchor.x).putInt(KEY_Y_V2, collapsedAnchor.y).apply {
+    private fun persistCollapsedAnchor(anchor: CutoutAnchorCalculator.AnchorPx = collapsedAnchor) {
+        prefs.edit().putInt(KEY_X_V2, anchor.x).putInt(KEY_Y_V2, anchor.y).apply {
             LEGACY_KEYS.forEach(::remove)
         }.apply()
     }
