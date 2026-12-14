@@ -228,14 +228,14 @@ internal class FloatingIslandHost(private val context: Context) {
 
     private fun finishCollapsedDrag() {
         val v = view ?: return
-        val topMagnetPx = safeTouchTopPx() + (36f * context.resources.displayMetrics.density).toInt()
+        val topMagnetPx = (48f * context.resources.displayMetrics.density).toInt()
         val cutout = displayCutout(v)
         val rects = cutout?.boundingRects.orEmpty().map {
             CutoutAnchorCalculator.RectPx(it.left, it.top, it.right, it.bottom)
         }
         val safeTop = cutout?.safeInsetTop ?: 0
         val targetWidth = currentCollapsedWidthPx()
-        val minTop = safeTouchTopPx()
+        val minTop = (6f * context.resources.displayMetrics.density).toInt()
         collapsedAnchor = enforceSafeTouchAnchor(
             CutoutAnchorCalculator.magnetToTopCutout(
                 collapsedAnchor, displayWidthPx(), targetWidth, safeTop, rects, topMagnetPx, minTop,
@@ -250,7 +250,8 @@ internal class FloatingIslandHost(private val context: Context) {
         val rects = cutout?.boundingRects.orEmpty().map {
             CutoutAnchorCalculator.RectPx(it.left, it.top, it.right, it.bottom)
         }
-        val minTop = safeTouchTopPx()
+        // 灵动岛回归原生顶部挖孔正中位置（约 6dp 贴合挖孔），不压进页面内容区。
+        val minTop = (6f * context.resources.displayMetrics.density).toInt()
         return enforceSafeTouchAnchor(
             CutoutAnchorCalculator.initialCollapsedAnchor(
                 displayWidthPx(), pillWidthPx, cutout?.safeInsetTop ?: 0, rects, fallbackTopPx = minTop,
@@ -258,35 +259,9 @@ internal class FloatingIslandHost(private val context: Context) {
         )
     }
 
-    private fun safeTouchTopPx(): Int {
-        val cutout = initialCutout ?: view?.let(::displayCutout)
-        val cutoutBottom = cutout?.boundingRects.orEmpty()
-            .filter { it.bottom > it.top && it.top <= (cutout?.safeInsetTop ?: Int.MAX_VALUE) }
-            .maxOfOrNull { it.bottom } ?: (cutout?.safeInsetTop ?: 0)
-        val statusBar = statusBarHeightPx()
-        // 贴紧状态栏/挖孔正下方 2dp（上面且居中），既不压进挖孔死区，也不掉太低挡住页面内容。
-        val baseTop = maxOf(cutoutBottom, statusBar)
-        val clearance = (2f * context.resources.displayMetrics.density).toInt()
-        val fallback = (34f * context.resources.displayMetrics.density).toInt()
-        return maxOf(baseTop + clearance, fallback)
-    }
-
     private fun enforceSafeTouchAnchor(anchor: CutoutAnchorCalculator.AnchorPx): CutoutAnchorCalculator.AnchorPx {
-        val minY = safeTouchTopPx()
-        val maxY = (displayHeightPx() - estimatedPillHeightPx()).coerceAtLeast(minY)
-        return anchor.copy(y = anchor.y.coerceIn(minY, maxY))
-    }
-
-    private fun statusBarHeightPx(): Int {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val top = runCatching {
-                wm.currentWindowMetrics.windowInsets
-                    .getInsetsIgnoringVisibility(android.view.WindowInsets.Type.statusBars()).top
-            }.getOrDefault(0)
-            if (top > 0) return top
-        }
-        val resId = context.resources.getIdentifier("status_bar_height", "dimen", "android")
-        return if (resId > 0) context.resources.getDimensionPixelSize(resId) else 0
+        val maxY = (displayHeightPx() - estimatedPillHeightPx()).coerceAtLeast(0)
+        return anchor.copy(y = anchor.y.coerceIn(0, maxY))
     }
 
     private fun displayCutoutBeforeAttach(): android.view.DisplayCutout? =
@@ -314,17 +289,17 @@ internal class FloatingIslandHost(private val context: Context) {
     private fun estimatedPillHeightPx() = (40f * context.resources.displayMetrics.density).toInt()
 
     private fun readCollapsedX(): Int? {
-        if (prefs.contains(KEY_X_V3) && prefs.contains(KEY_Y_V3)) return prefs.getInt(KEY_X_V3, 0)
-        if (prefs.contains(KEY_X_V3) != prefs.contains(KEY_Y_V3) || LEGACY_KEYS.any(prefs::contains)) {
-            prefs.edit().remove(KEY_X_V3).remove(KEY_Y_V3).apply {
+        if (prefs.contains(KEY_X_V4) && prefs.contains(KEY_Y_V4)) return prefs.getInt(KEY_X_V4, 0)
+        if (prefs.contains(KEY_X_V4) != prefs.contains(KEY_Y_V4) || LEGACY_KEYS.any(prefs::contains)) {
+            prefs.edit().remove(KEY_X_V4).remove(KEY_Y_V4).apply {
                 LEGACY_KEYS.forEach(::remove)
             }.apply()
         }
         return null
     }
-    private fun readCollapsedY(): Int? = if (prefs.contains(KEY_X_V3) && prefs.contains(KEY_Y_V3)) prefs.getInt(KEY_Y_V3, 0) else null
+    private fun readCollapsedY(): Int? = if (prefs.contains(KEY_X_V4) && prefs.contains(KEY_Y_V4)) prefs.getInt(KEY_Y_V4, 0) else null
     private fun persistCollapsedAnchor(anchor: CutoutAnchorCalculator.AnchorPx = collapsedAnchor) {
-        prefs.edit().putInt(KEY_X_V3, anchor.x).putInt(KEY_Y_V3, anchor.y).apply {
+        prefs.edit().putInt(KEY_X_V4, anchor.x).putInt(KEY_Y_V4, anchor.y).apply {
             LEGACY_KEYS.forEach(::remove)
         }.apply()
     }
@@ -343,6 +318,8 @@ internal class FloatingIslandHost(private val context: Context) {
         private const val KEY_Y_V2 = "collapsed_y_px_v2"
         private const val KEY_X_V3 = "collapsed_x_px_v3"
         private const val KEY_Y_V3 = "collapsed_y_px_v3"
-        private val LEGACY_KEYS = listOf("collapsed_x_px", "collapsed_y_px", "x", "y", KEY_X_V2, KEY_Y_V2)
+        private const val KEY_X_V4 = "collapsed_x_px_v4"
+        private const val KEY_Y_V4 = "collapsed_y_px_v4"
+        private val LEGACY_KEYS = listOf("collapsed_x_px", "collapsed_y_px", "x", "y", KEY_X_V2, KEY_Y_V2, KEY_X_V3, KEY_Y_V3)
     }
 }
