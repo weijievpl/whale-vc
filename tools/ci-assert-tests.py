@@ -48,7 +48,8 @@ import xml.etree.ElementTree as ET
 # PR-C.5 role art/resources/accessibility source guard (+1=1048); only increase.
 # PR-C.6 Shizuku health self-test policy + theme pill/liquid-glass/reveal guards (+7=1055); only increase.
 # PR-C.7 floating island safe touch top lift + non-root touch-only enforcement (+4=1059); only increase.
-DEFAULT_MIN_TESTS = 1059
+# Shizuku non-root volume-key dual-engine (system long-press grant + double-tap rollback) (+9=1068); only increase.
+DEFAULT_MIN_TESTS = 1068
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

@@ -130,7 +130,20 @@ class ModelHubUiGuardTest {
         assertFalse(host.contains("FLAG_NOT_TOUCHABLE"))
         assertTrue(host.contains("enforceSafeTouchAnchor("))
         assertTrue(host.contains("fun resetToSafeAnchor()"))
-        assertTrue(settings.contains("IslandTriggerPolicy.effectiveModeForRoute("))
+        assertTrue(settings.contains("IslandTriggerPolicy.effectiveModeForChannel("))
         assertTrue(settings.contains("重置位置到安全区"))
+    }
+
+    @Test fun shizukuVolumeKeyDualEngineUsesSystemLongPressGrantAndDoubleTapRollbackWithoutAccessibility() {
+        val userService = source("hotkey/VolumeKeyUserService.kt")
+        val transport = source("hotkey/ShizukuVolumeKeyTransport.kt")
+        val bridge = source("hotkey/VolumeKeySystemLongPressBridge.kt")
+        val manifest = File("src/main/AndroidManifest.xml").let { if (it.isFile) it.readText() else File("app/src/main/AndroidManifest.xml").readText() }
+        assertTrue(manifest.contains("android.permission.SET_VOLUME_KEY_LONG_PRESS_LISTENER"))
+        assertFalse(manifest.contains("VolumeKeyService"))
+        assertTrue(userService.contains("TX_GRANT_LONG_PRESS"))
+        assertTrue(transport.contains("VolumeKeySystemLongPressBridge.start("))
+        assertTrue(bridge.contains("setOnVolumeKeyLongPressListener"))
+        assertTrue(bridge.contains("VolumeChangeDoubleTapDetector"))
     }
 }

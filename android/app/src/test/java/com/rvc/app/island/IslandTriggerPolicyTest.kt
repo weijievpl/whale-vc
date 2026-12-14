@@ -47,4 +47,10 @@ class IslandTriggerPolicyTest {
             assertEquals(mode, IslandTriggerPolicy.effectiveModeForRoute(mode, rootAvailable = true))
         }
     }
+    @Test fun effectiveModeForChannelAllowsVolumeModesWhenShizukuOrRootChannelEnabled() {
+        for (mode in IslandTriggerMode.entries) {
+            assertEquals(IslandTriggerMode.TOUCH_ONLY, IslandTriggerPolicy.effectiveModeForChannel(mode, volumeKeyEnabled = false))
+            assertEquals(mode, IslandTriggerPolicy.effectiveModeForChannel(mode, volumeKeyEnabled = true))
+        }
+    }
 }

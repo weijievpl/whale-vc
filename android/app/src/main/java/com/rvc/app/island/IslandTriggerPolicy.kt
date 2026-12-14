@@ -19,4 +19,8 @@ object IslandTriggerPolicy {
     /** Physical volume-key blind trigger requires Root; non-root/Shizuku always stays touch-enabled. */
     fun effectiveModeForRoute(requested: IslandTriggerMode, rootAvailable: Boolean): IslandTriggerMode =
         if (rootAvailable) requested else IslandTriggerMode.TOUCH_ONLY
+
+    /** Allows volume-key trigger modes whenever Root or Shizuku volume-key blind control is enabled. */
+    fun effectiveModeForChannel(requested: IslandTriggerMode, volumeKeyEnabled: Boolean): IslandTriggerMode =
+        if (volumeKeyEnabled) requested else IslandTriggerMode.TOUCH_ONLY
 }

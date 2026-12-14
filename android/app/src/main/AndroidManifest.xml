@@ -23,6 +23,10 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_ROUTING"
         tools:ignore="ProtectedPermissions"
         xmlns:tools="http://schemas.android.com/tools" />
+    <!-- Shizuku 免 Root 音量键长按监听（由 Shizuku shell 进程静默 pm grant，无需无障碍/Root）。 -->
+    <uses-permission android:name="android.permission.SET_VOLUME_KEY_LONG_PRESS_LISTENER"
+        tools:ignore="ProtectedPermissions"
+        xmlns:tools="http://schemas.android.com/tools" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- User-consented floating island overlay; app remains usable without the feature. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
