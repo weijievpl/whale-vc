@@ -70,15 +70,14 @@ fun IslandConsole(onCommand: (IslandCommand) -> Unit = IslandStateBus::command) 
     val reduceMotion = LocalGlassReduceMotion.current
     val outerShape = ContinuousRoundedRectangle(28.dp, continuity = G2Continuity())
     val innerShape = ContinuousRoundedRectangle(27.dp, continuity = G2Continuity())
-    val outerRim = if (light) Color.Black.copy(alpha = WhaleTokens.LightOutline.outerDarkAlpha) else Color.White.copy(alpha = 0.20f)
-    val innerRim = if (light) Color.White.copy(alpha = WhaleTokens.LightOutline.innerHighlightAlpha) else Color.White.copy(alpha = 0.08f)
-    val primaryInk = if (light) GlassPalette.Primary else GlassPalette.Primary.copy(alpha = 0.96f)
+    val outerRim = Color.White.copy(alpha = 0.22f)
+    val innerRim = Color.White.copy(alpha = 0.08f)
+    val primaryInk = GlassPalette.Primary.copy(alpha = 0.96f)
 
     WhaleTitaniumEasterEggHost(
         modifier = Modifier
             .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(top = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp),
         enabled = !reduceMotion,
     ) {
         Box(
@@ -87,11 +86,7 @@ fun IslandConsole(onCommand: (IslandCommand) -> Unit = IslandStateBus::command) 
                 .clip(outerShape)
                 .background(
                     Brush.verticalGradient(
-                        if (light) {
-                            listOf(GlassPalette.IslandLightTop, GlassPalette.IslandLightMid, GlassPalette.IslandLightBottom)
-                        } else {
-                            listOf(GlassPalette.IslandDarkTop, GlassPalette.IslandDarkMid, GlassPalette.IslandDarkBottom)
-                        },
+                        listOf(GlassPalette.IslandDarkTop, GlassPalette.IslandDarkMid, GlassPalette.IslandDarkBottom),
                     ),
                 )
                 .border(1.dp, outerRim, outerShape)
@@ -100,14 +95,14 @@ fun IslandConsole(onCommand: (IslandCommand) -> Unit = IslandStateBus::command) 
                 .border(1.dp, innerRim, innerShape),
         ) {
             Column(
-                modifier = Modifier.padding(WhaleTokens.Spacing.md.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     val dot = when {
                         state.bypass -> GlassPalette.IslandDotBypass
                         state.engineRunning -> GlassPalette.IslandDotLive
-                        else -> GlassPalette.Ink3
+                        else -> GlassPalette.IslandConsoleText.copy(alpha = 0.65f)
                     }
                     Box(
                         Modifier
@@ -118,16 +113,16 @@ fun IslandConsole(onCommand: (IslandCommand) -> Unit = IslandStateBus::command) 
                     )
                     Text(
                         "${state.voiceName} · ${state.statusText}",
-                        fontSize = 12.sp,
+                        fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium,
-                        color = GlassPalette.Ink,
+                        color = GlassPalette.IslandConsoleText,
                         modifier = Modifier.weight(1f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         "收起",
-                        fontSize = 12.sp,
+                        fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = primaryInk,
                         maxLines = 1,
@@ -174,14 +169,12 @@ fun IslandConsole(onCommand: (IslandCommand) -> Unit = IslandStateBus::command) 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     repeat(4) { i ->
                         val effectShape = ContinuousRoundedRectangle(WhaleTokens.CornerRadius.sm.dp, continuity = G2Continuity())
-                        val effectFill = if (light) Color.White.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.08f)
-                        val effectRim = if (light) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.14f)
                         Box(
                             Modifier
                                 .weight(1f)
                                 .clip(effectShape)
-                                .background(effectFill)
-                                .border(0.8.dp, effectRim, effectShape)
+                                .background(GlassPalette.IslandConsolePillBg)
+                                .border(0.8.dp, GlassPalette.IslandConsolePillBorder, effectShape)
                                 .combinedClickable(
                                     onClick = {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -195,7 +188,7 @@ fun IslandConsole(onCommand: (IslandCommand) -> Unit = IslandStateBus::command) 
                                 .padding(vertical = 9.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text("音效 ${i + 1}", fontSize = 10.5.sp, color = GlassPalette.Ink, maxLines = 1, softWrap = false)
+                            Text("音效 ${i + 1}", fontSize = 11.sp, color = GlassPalette.IslandConsoleText, maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -311,21 +304,19 @@ fun IslandCollapsedCapsule(
 @Composable
 private fun ActionPill(label: String, selected: Boolean = false, onClick: () -> Unit) {
     val shape = ContinuousRoundedRectangle(18.dp, continuity = G2Continuity())
-    val light = GlassPalette.themeMode == "light"
-    val fill = if (selected) GlassPalette.Primary.copy(alpha = if (light) 0.16f else 0.24f)
-    else if (light) Color.White.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.08f)
-    val rim = if (selected) GlassPalette.Primary else if (light) Color.Black.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.14f)
+    val fill = if (selected) GlassPalette.Primary.copy(alpha = 0.24f) else GlassPalette.IslandConsolePillBg
+    val rim = if (selected) GlassPalette.Primary else GlassPalette.IslandConsolePillBorder
     Text(
         label,
-        fontSize = 11.sp,
+        fontSize = 11.5.sp,
         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-        color = if (selected) GlassPalette.Primary else GlassPalette.Ink,
+        color = if (selected) GlassPalette.Primary else GlassPalette.IslandConsoleText,
         modifier = Modifier
             .clip(shape)
             .background(fill)
             .border(if (selected) 1.dp else 0.8.dp, rim, shape)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 7.dp),
+            .padding(horizontal = 11.dp, vertical = 7.dp),
         maxLines = 1,
         softWrap = false,
     )

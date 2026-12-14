@@ -445,34 +445,15 @@ fun GlassAppShell(
             }
         }
 
-        // 主题/皮肤/强调色切换时的 360ms 圆形扩散光波（静止时 0 节点、0 GPU 开销，且不拦截触控）。
+        // 主题/皮肤/强调色切换时的柔和全局微光渐变过渡（无突兀圆环，静止时 0 节点、0 GPU 开销）。
         val revealP = revealProgress.value
         if (revealP < 0.999f) {
-            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-                val origin = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.56f)
-                val maxR = kotlin.math.hypot(size.width.toDouble(), size.height.toDouble()).toFloat() * 0.85f
-                val radius = maxR * revealP
-                val fade = (1f - revealP).coerceIn(0f, 1f)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            androidx.compose.ui.graphics.Color.Transparent,
-                            GlassPalette.themeRevealRimColor(fade * 0.24f),
-                            androidx.compose.ui.graphics.Color.Transparent,
-                        ),
-                        center = origin,
-                        radius = radius.coerceAtLeast(1f),
-                    ),
-                    radius = radius.coerceAtLeast(1f),
-                    center = origin,
-                )
-                drawCircle(
-                    color = GlassPalette.themeRevealRimColor(fade * 0.56f),
-                    radius = radius.coerceAtLeast(1f),
-                    center = origin,
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = (3.5f * fade + 1f).dp.toPx()),
-                )
-            }
+            val fade = ((1f - revealP) * (1f - revealP)).coerceIn(0f, 1f)
+            Box(
+                Modifier.fillMaxSize().background(
+                    GlassPalette.themeRevealRimColor(fade * 0.11f),
+                ),
+            )
         }
 
         // Paint-only status scrim keeps scrolled content out of status-bar/dynamic-island area.

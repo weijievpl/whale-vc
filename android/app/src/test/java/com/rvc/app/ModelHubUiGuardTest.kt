@@ -149,4 +149,15 @@ class ModelHubUiGuardTest {
         assertTrue(bridge.contains("setOnVolumeKeyLongPressListener"))
         assertTrue(bridge.contains("VolumeChangeDoubleTapDetector"))
     }
+
+    @Test fun accentSwatchesAvoidZeroColorBitBugAndIslandConsoleAvoidsBottomClipping() {
+        val settings = source("GlassSettingsScreen.kt")
+        val themeStore = source("theme/CustomThemeStore.kt")
+        val console = source("island/IslandConsole.kt")
+        val host = source("island/FloatingIslandHost.kt")
+        assertFalse(settings.contains("color.value.toLong().toInt()"))
+        assertTrue(themeStore.contains("(it ushr 24) != 0"))
+        assertFalse(console.contains(".statusBarsPadding()"))
+        assertTrue(host.contains("v.requestLayout()"))
+    }
 }

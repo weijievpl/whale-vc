@@ -539,9 +539,16 @@ fun GlassSettingsScreen(
             com.rvc.app.theme.PhotoThemeSlider(value=overlayAlpha, valueRange=0f..1f, onValueChange=themeStore::setOverlay)
             Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                 (0..5).forEach { index ->
-                    val color = if (index < 5) GlassPalette.accentForRole(index) else GlassPalette.Ink
+                    val color = if (index < 5) GlassPalette.accentForRole(index) else GlassPalette.ThemeSwatchRose
                     androidx.compose.foundation.layout.Box(Modifier.weight(1f).height(30.dp).clip(GlassPalette.PillShape).background(color).clickable {
-                        themeStore.setAccent(color.value.toLong().toInt())
+                        themeStore.setAccent(androidx.compose.ui.graphics.Color(color.value).let { c ->
+                            android.graphics.Color.argb(
+                                (c.alpha * 255f + 0.5f).toInt().coerceIn(0, 255),
+                                (c.red * 255f + 0.5f).toInt().coerceIn(0, 255),
+                                (c.green * 255f + 0.5f).toInt().coerceIn(0, 255),
+                                (c.blue * 255f + 0.5f).toInt().coerceIn(0, 255),
+                            )
+                        })
                         GlassPalette.setThemePrimary(color)
                     })
                 }

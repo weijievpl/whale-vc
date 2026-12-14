@@ -171,21 +171,39 @@ internal class FloatingIslandHost(private val context: Context) {
             IslandWindowPolicy.Width.FIXED -> placement.explicitWidthPx ?: IslandWindowPolicy.expandedWidthPx(displayWidthPx(), context.resources.displayMetrics.density)
         }
         val height = WindowManager.LayoutParams.WRAP_CONTENT
-        if (lp.width == width && lp.height == height && lp.x == placement.x && lp.y == placement.y &&
-            lp.flags == IslandWindowPolicy.islandFlags(expanded, mode)) return true
+        val targetY = if (expanded) maxOf(placement.y, expandedSafeTopPx()) else placement.y
+        val targetFlags = IslandWindowPolicy.islandFlags(expanded, mode)
+        if (lp.width == width && lp.height == height && lp.x == placement.x && lp.y == targetY &&
+            lp.flags == targetFlags) return true
         lp.width = width
         lp.height = height
         lp.gravity = Gravity.TOP or Gravity.START
-        lp.flags = IslandWindowPolicy.islandFlags(expanded, mode)
+        lp.flags = targetFlags
         lp.x = placement.x
-        lp.y = placement.y
+        lp.y = targetY
         return runCatching {
             wm.updateViewLayout(v, lp)
+            v.requestLayout()
+            v.post { if (view === v) runCatching { wm.updateViewLayout(v, lp) } }
             true
         }.getOrElse {
             hide()
             false
         }
+    }
+
+    private fun expandedSafeTopPx(): Int {
+        val cutoutTop = (initialCutout ?: view?.let(::displayCutout))?.safeInsetTop ?: 0
+        val statusBar = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                wm.currentWindowMetrics.windowInsets
+                    .getInsetsIgnoringVisibility(android.view.WindowInsets.Type.statusBars()).top
+            }.getOrDefault(0)
+        } else {
+            val resId = context.resources.getIdentifier("status_bar_height", "dimen", "android")
+            if (resId > 0) context.resources.getDimensionPixelSize(resId) else 0
+        }
+        return maxOf(cutoutTop, statusBar) + (6f * context.resources.displayMetrics.density).toInt()
     }
 
     fun resetToSafeAnchor() {
