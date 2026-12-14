@@ -46,7 +46,8 @@ import xml.etree.ElementTree as ET
 # PR-C.4 touch-slop, ModelScope sibling selection and UI source regressions (+8=1045); only increase.
 # PR-C.5 catalog cover/default-preset dual-track guards (+2=1047); only increase.
 # PR-C.5 role art/resources/accessibility source guard (+1=1048); only increase.
-DEFAULT_MIN_TESTS = 1048
+# PR-C.6 Shizuku health self-test policy + theme pill/liquid-glass/reveal guards (+7=1055); only increase.
+DEFAULT_MIN_TESTS = 1055
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

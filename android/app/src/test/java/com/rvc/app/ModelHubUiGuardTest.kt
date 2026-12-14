@@ -100,4 +100,27 @@ class ModelHubUiGuardTest {
         assertFalse(settings.contains("零读屏无障碍后备"))
         assertFalse(manifest.contains("VolumeKeyService"))
     }
+
+    @Test fun c6UnifiesThemePillShapeAndRoutesShizukuSelfTestWithoutFalseRedLoopback() {
+        val settings = source("GlassSettingsScreen.kt")
+        val vm = source("RvcViewModel.kt")
+        val vmic = source("GlassVmicScreen.kt")
+        assertTrue(settings.contains("val outerShape = GlassPalette.PillShape"))
+        assertTrue(settings.contains("val thumbShape = GlassPalette.PillShape"))
+        assertTrue(vm.contains("ShizukuSelfTestPolicy.evaluate("))
+        assertTrue(vmic.contains("按需待命：目标 App 开麦时自动接管注入轨"))
+    }
+
+    @Test fun c6RestoresLightweightLiquidGlassOpticsAndCircularRevealTransition() {
+        val widgets = source("GlassWidgets.kt")
+        val bottom = source("ui/liquid/WhaleSlidingBottomBar.kt")
+        val shell = source("GlassAppShell.kt")
+        assertTrue(widgets.contains("GlassPalette.liquidGlassCardBrush()"))
+        assertTrue(widgets.contains("GlassPalette.liquidGlassRimBrush()"))
+        assertTrue(bottom.contains("GlassPalette.liquidCapsuleBaseBrush()"))
+        assertTrue(bottom.contains("GlassPalette.liquidLensFillBrush()"))
+        assertTrue(bottom.contains("GlassPalette.liquidLensRimBrush()"))
+        assertTrue(shell.contains("revealProgress"))
+        assertTrue(shell.contains("GlassPalette.themeRevealRimColor("))
+    }
 }

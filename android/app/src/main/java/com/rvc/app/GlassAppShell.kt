@@ -245,17 +245,23 @@ fun GlassAppShell(
     val resolvedThemeMode = if (themeMode == "auto") {
         if (isSystemInDarkTheme()) "dark" else "light"
     } else themeMode
-    var themePulse by remember { mutableStateOf(false) }
-    LaunchedEffect(resolvedThemeMode, themeVersion) {
-        themePulse = true
-        delay(320)
-        themePulse = false
+    var revealInitialized by remember { mutableStateOf(false) }
+    val revealProgress = remember { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(resolvedThemeMode, skin, themeVersion) {
+        if (!revealInitialized) {
+            revealInitialized = true
+            return@LaunchedEffect
+        }
+        if (reduceMotion) {
+            revealProgress.snapTo(1f)
+        } else {
+            revealProgress.snapTo(0f)
+            revealProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(360, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            )
+        }
     }
-    val themePulseAlpha by animateFloatAsState(
-        targetValue = if (themePulse && !reduceMotion) .16f else 0f,
-        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(320),
-        label = "theme-pulse-alpha",
-    )
     // ViewModel StateFlow 是唯一来源；设置页点选后所有页面立即重组。
     DisposableEffect(skin, resolvedThemeMode) {
         GlassPalette.applySkin(skin, resolvedThemeMode)
@@ -344,19 +350,14 @@ fun GlassAppShell(
                 )
             }
         }
+        val animatedSurface by animateColorAsState(
+            targetValue = GlassPalette.Surface,
+            animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(280),
+            label = "glass-surface-color",
+        )
         // 120Hz foreground: keep the page backing surface static. The old animated
         // aurora, grain and backdrop capture continuously invalidated full-screen layers.
-        if (photo == null) Box(Modifier.fillMaxSize().background(GlassPalette.Surface))
-        if (themePulseAlpha > 0f) {
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.radialGradient(
-                        colors = listOf(GlassPalette.Primary.copy(alpha = themePulseAlpha), androidx.compose.ui.graphics.Color.Transparent),
-                        radius = 760f,
-                    ),
-                ),
-            )
-        }
+        if (photo == null) Box(Modifier.fillMaxSize().background(animatedSurface))
 
         Box(
             modifier = Modifier.fillMaxSize().clipToBounds()
@@ -429,6 +430,36 @@ fun GlassAppShell(
                         }
                     }
                 }
+            }
+        }
+
+        // 主题/皮肤/强调色切换时的 360ms 圆形扩散光波（静止时 0 节点、0 GPU 开销，且不拦截触控）。
+        val revealP = revealProgress.value
+        if (revealP < 0.999f) {
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                val origin = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.56f)
+                val maxR = kotlin.math.hypot(size.width.toDouble(), size.height.toDouble()).toFloat() * 0.85f
+                val radius = maxR * revealP
+                val fade = (1f - revealP).coerceIn(0f, 1f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            androidx.compose.ui.graphics.Color.Transparent,
+                            GlassPalette.themeRevealRimColor(fade * 0.24f),
+                            androidx.compose.ui.graphics.Color.Transparent,
+                        ),
+                        center = origin,
+                        radius = radius.coerceAtLeast(1f),
+                    ),
+                    radius = radius.coerceAtLeast(1f),
+                    center = origin,
+                )
+                drawCircle(
+                    color = GlassPalette.themeRevealRimColor(fade * 0.56f),
+                    radius = radius.coerceAtLeast(1f),
+                    center = origin,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = (3.5f * fade + 1f).dp.toPx()),
+                )
             }
         }
 

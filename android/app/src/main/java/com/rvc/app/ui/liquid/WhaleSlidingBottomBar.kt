@@ -33,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
@@ -72,10 +71,20 @@ fun WhaleSlidingBottomBar(
     val scaleY = remember { Animatable(1f) }
     val animationScope = rememberCoroutineScope()
     val viewConfiguration = LocalViewConfiguration.current
+    val liquidGlass = GlassPalette.isLiquidGlass()
     BoxWithConstraints(
         modifier.fillMaxSize().clip(RoundedCornerShape(32.dp))
-            .background(Brush.verticalGradient(listOf(GlassPalette.Surface.copy(alpha = .94f), GlassPalette.Surface)))
-            .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(32.dp))
+            .then(
+                if (liquidGlass) {
+                    Modifier
+                        .background(GlassPalette.liquidCapsuleBaseBrush())
+                        .border(1.2.dp, GlassPalette.liquidGlassRimBrush(), RoundedCornerShape(32.dp))
+                } else {
+                    Modifier
+                        .background(GlassPalette.Surface)
+                        .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(32.dp))
+                },
+            )
             .pointerInput(count) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -181,8 +190,17 @@ fun WhaleSlidingBottomBar(
                     this.scaleY = scaleY.value
                 }
                 .clip(RoundedCornerShape(28.dp))
-                .background(Brush.verticalGradient(listOf(GlassPalette.primarySoft().copy(alpha = .96f), GlassPalette.primarySoft())))
-                .border(1.dp, GlassPalette.primaryRim(), RoundedCornerShape(28.dp)),
+                .then(
+                    if (liquidGlass) {
+                        Modifier
+                            .background(GlassPalette.liquidLensFillBrush())
+                            .border(1.25.dp, GlassPalette.liquidLensRimBrush(), RoundedCornerShape(28.dp))
+                    } else {
+                        Modifier
+                            .background(GlassPalette.primarySoft())
+                            .border(1.dp, GlassPalette.primaryRim(), RoundedCornerShape(28.dp))
+                    },
+                ),
         )
         Row(Modifier.fillMaxSize()) {
             repeat(count) { index ->

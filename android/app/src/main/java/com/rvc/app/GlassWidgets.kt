@@ -360,7 +360,7 @@ enum class GlassLevel(val radius: androidx.compose.ui.unit.Dp, val fillTop: Floa
     Hero(30.dp, .68f, .48f), Card(24.dp, .56f, .36f), Inset(16.dp, 0f, 0f), Bar(32.dp, .74f, .56f),
 }
 
-/** 120Hz 简化实体卡片：皮肤共用单色表面与细描边，不做整卡多层材质绘制。 */
+/** 120Hz 卡片材质：液态玻璃启用轻量顶光渐变与斜向镜面高光边（零离屏模糊），工程/哑光保持纯净实体面。 */
 @Composable
 fun Modifier.glassMaterialCard(
     shape: RoundedCornerShape? = null,
@@ -370,9 +370,15 @@ fun Modifier.glassMaterialCard(
 ): Modifier {
     val radDp = GlassPalette.cardRadius().dp
     val effectiveShape = shape ?: RoundedCornerShape(radDp)
-    return this.clip(effectiveShape)
-        .background(GlassPalette.Surface, effectiveShape)
-        .border(1.dp, GlassPalette.LineStrong, effectiveShape)
+    return if (GlassPalette.isLiquidGlass()) {
+        this.clip(effectiveShape)
+            .background(GlassPalette.liquidGlassCardBrush(), effectiveShape)
+            .border(1.dp, GlassPalette.liquidGlassRimBrush(), effectiveShape)
+    } else {
+        this.clip(effectiveShape)
+            .background(GlassPalette.Surface, effectiveShape)
+            .border(1.dp, GlassPalette.LineStrong, effectiveShape)
+    }
 }
 
 /**

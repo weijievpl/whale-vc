@@ -1215,9 +1215,9 @@ private fun HtmlSegmentedTheme(
     val labels = listOf("跟随系统", "深色", "浅色")
     val selected = modes.indexOf(themeMode).coerceAtLeast(0)
     val clay = GlassPalette.skin == "clay"
-    val eng = GlassPalette.skin == "eng"
-    val outerShape = if (eng) RoundedCornerShape(12.dp) else GlassPalette.PillShape
-    val thumbShape = if (eng) RoundedCornerShape(8.dp) else GlassPalette.PillShape
+    // 三套皮肤统一圆润胶囊造型，避免切换「工程」后主题分段条突变为方角。
+    val outerShape = GlassPalette.PillShape
+    val thumbShape = GlassPalette.PillShape
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()

@@ -339,8 +339,13 @@ fun GlassVmicScreen(
                 snapshot?.policy?.takeIf { it.registered }?.let { policy ->
                     InfoRow("AudioPolicy", "已注册", ok = true)
                     policy.detail.takeIf { it.isNotBlank() }?.let { detail ->
+                        val friendlyDetail = if (injectMode == InjectMode.SHIZUKU && injectRunning && detail.contains("已注册 0 条注入轨")) {
+                            "按需待命：目标 App 开麦时自动接管注入轨"
+                        } else {
+                            detail.replace("系统日志", "详情")
+                        }
                         Text(
-                            text = detail.replace("系统日志", "详情"),
+                            text = friendlyDetail,
                             fontSize = 12.sp,
                             color = GlassPalette.glassInkSecondary(),
                             modifier = Modifier.padding(bottom = 8.dp),
@@ -412,7 +417,11 @@ fun GlassVmicScreen(
                         )
                         .padding(top = 10.dp, bottom = 14.dp),
                 ) {
-                    val steps = listOf("写入 1 秒测试音", "从麦克风通路录回", "比对波形特征")
+                    val steps = if (injectMode == InjectMode.SHIZUKU) {
+                        listOf("检查 Shizuku 服务连接", "核验 AudioPolicy 与通道阶段", "确认低延迟缓冲与防自激隔离")
+                    } else {
+                        listOf("写入 1 秒测试音", "从麦克风通路录回", "比对波形特征")
+                    }
                     steps.forEachIndexed { i, label ->
                         val done = selfTestStage > i
                         val runningStage = selfTesting && selfTestStage == i

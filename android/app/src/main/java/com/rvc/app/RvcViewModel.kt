@@ -4164,6 +4164,20 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         if (targets.isEmpty()) return SelfTestReport(0, 0, "没有启用任何注入目标", 0)
 
         val app = getApplication<Application>()
+        if (VirtualMicEngine.currentMode == InjectMode.SHIZUKU) {
+            val rawStatus = withContext(Dispatchers.IO) {
+                com.rvc.app.inject.WhaleShizukuLauncher.queryInjectorStatus()
+            }
+            val report = ShizukuSelfTestPolicy.evaluate(
+                rawStatus = rawStatus,
+                engineRunning = VirtualMicEngine.isRunning(),
+                coveredTargets = targets.size,
+            )
+            withContext(Dispatchers.IO) {
+                runCatching { java.io.File(app.filesDir, "rvc_selftest.txt").writeText(report.summary) }
+            }
+            return report
+        }
         val testTargets = targets.map { SelfTestTarget(it.preset, it.label) }
         val toneSamples = java.util.concurrent.atomic.AtomicLong(0L)
         val result = withContext(Dispatchers.IO) {
