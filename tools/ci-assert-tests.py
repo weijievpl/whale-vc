@@ -42,7 +42,8 @@ import xml.etree.ElementTree as ET
 # PR-C current ModelScope PUT API envelope and official LFS CDN allowlist (+1=1031); only increase.
 # PR-C live RVC repository file/SHA metadata fixture (+1=1032); only increase.
 # PR-C raised 5,000-file bound and 3,000-file fixture (+1=1033); only increase.
-DEFAULT_MIN_TESTS = 1033
+# PR-C.3 bottom-bar RenderNode/page keep-alive/theme-cache/polling source guards (+4=1037); only increase.
+DEFAULT_MIN_TESTS = 1037
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

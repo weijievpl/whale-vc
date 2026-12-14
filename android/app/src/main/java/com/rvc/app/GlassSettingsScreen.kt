@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
@@ -178,12 +179,14 @@ fun GlassSettingsScreen(
     val retainedSummary by vm.retainedSharedSummary.collectAsStateWithLifecycle()
     var confirmPurge by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.refreshBaseModelStatus() }
-    LaunchedEffect(halActive) {
-        vm.refreshQnnStatus()
-        vm.refreshNativePerf()
-        while (halActive) {
-            kotlinx.coroutines.delay(1000)
+    LaunchedEffect(halActive, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            vm.refreshQnnStatus()
             vm.refreshNativePerf()
+            while (halActive) {
+                kotlinx.coroutines.delay(1000)
+                vm.refreshNativePerf()
+            }
         }
     }
 

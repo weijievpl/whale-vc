@@ -1,21 +1,19 @@
 package com.rvc.app
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.asImageBitmap
@@ -50,6 +48,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -58,11 +57,17 @@ import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import android.app.Activity
@@ -70,6 +75,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
 import com.rvc.app.ui.liquid.WhaleSlidingBottomBar
 import com.rvc.app.island.IslandCommand
@@ -102,6 +108,12 @@ private enum class GlassTab(val label: String, val icon: ImageVector) {
     MODEL("音色", MiuixIcons.Mic),
     RACK("机架", MiuixIcons.Tune),
     SETTINGS("设置", MiuixIcons.Settings),
+}
+
+/** Independent lifecycle gates expensive page StateFlow collectors while tabs stay composed. */
+private class GlassTabLifecycleOwner : androidx.lifecycle.LifecycleOwner {
+    override val lifecycle: LifecycleRegistry = LifecycleRegistry(this)
+    val registry: LifecycleRegistry get() = lifecycle
 }
 
 /**
@@ -141,8 +153,12 @@ fun GlassAppShell(
         vm.startInjectStats()
     }
     val rootLifecycleOwner = LocalLifecycleOwner.current
+    var hostLifecycleState by remember(rootLifecycleOwner) {
+        mutableStateOf(rootLifecycleOwner.lifecycle.currentState)
+    }
     DisposableEffect(rootLifecycleOwner, vm) {
         val observer = LifecycleEventObserver { _, event ->
+            hostLifecycleState = rootLifecycleOwner.lifecycle.currentState
             if (event == Lifecycle.Event.ON_RESUME && vm.rootType.value in setOf("none", "检测失败", "检测中")) vm.refreshGuard()
         }
         rootLifecycleOwner.lifecycle.addObserver(observer)
@@ -171,11 +187,21 @@ fun GlassAppShell(
     var current by remember { mutableIntStateOf(0) }
     var showVmicDrawer by remember { mutableStateOf(false) }
     val tabs = GlassTab.entries
+    val visitedTabs = remember { mutableStateListOf(0) }
+    var pageDirection by remember { mutableIntStateOf(1) }
+    val selectTab: (Int) -> Unit = remember(tabs.size, visitedTabs) {
+        { requested ->
+            val next = requested.coerceIn(0, tabs.lastIndex)
+            if (next != current) pageDirection = if (next > current) 1 else -1
+            current = next
+            if (next !in visitedTabs) visitedTabs.add(next)
+        }
+    }
     LaunchedEffect(Unit) {
         UiAuditController.steps.collectLatest { step ->
             vm.setGlassSkin(step.skin)
             vm.setGlassThemeMode(step.theme)
-            current = step.tab.coerceIn(0, tabs.lastIndex)
+            selectTab(step.tab)
         }
     }
     // Shell 是唯一消费 edge-to-edge 安全区的地方，子页面不能重复追加状态栏/底栏 inset。
@@ -185,7 +211,7 @@ fun GlassAppShell(
     val safeBottom = with(density) { safeInsets.getBottom(this).toDp() }
     // The page viewport ends exactly at the tab bar's top. Its own bottom padding is
     // only reading clearance; content cannot render under tab labels.
-    val pagePadding = PaddingValues(top = safeTop + 6.dp, bottom = 28.dp)
+    val pagePadding = remember(safeTop) { PaddingValues(top = safeTop + 6.dp, bottom = 28.dp) }
     val themeContext = LocalContext.current
     val themeStore = remember(themeContext) { com.rvc.app.theme.CustomThemeStore(themeContext) }
     val themeVersion by com.rvc.app.theme.CustomThemeStore.changes.collectAsState()
@@ -247,9 +273,13 @@ fun GlassAppShell(
         label = "role-accent",
     )
     GlassPalette.updateAccent(animatedAccent)
-    val explicitAccent = themeStore.accentColor()
-    val activeThemeColor = com.rvc.app.CustomThemeAccentPolicy.selectedAccent(themeStore.photoColor(), explicitAccent)
-        ?: themeStore.photoColor() ?: 0xFFEC6A4A.toInt()
+    val themeColors = remember(themeStore, themeVersion) {
+        val explicit = themeStore.accentColor()
+        val photoColor = themeStore.photoColor()
+        Triple(explicit, photoColor, com.rvc.app.CustomThemeAccentPolicy.selectedAccent(photoColor, explicit))
+    }
+    val explicitAccent = themeColors.first
+    val activeThemeColor = themeColors.third ?: themeColors.second ?: 0xFFEC6A4A.toInt()
     val dynamicPalette = com.rvc.app.ui.design.rememberWhaleDynamicPalette(
         seedColor = androidx.compose.ui.graphics.Color(activeThemeColor),
         darkTheme = resolvedThemeMode != "light",
@@ -307,59 +337,77 @@ fun GlassAppShell(
         // aurora, grain and backdrop capture continuously invalidated full-screen layers.
         if (photo == null) Box(Modifier.fillMaxSize().background(GlassPalette.Surface))
 
-        AnimatedContent(
-            targetState = current.coerceIn(0, tabs.lastIndex),
-            transitionSpec = {
-                val forward = targetState > initialState
-                val shiftPx = (pageSlidePx * 0.72f).toInt()
-                val enterFade = if (reduceMotion) {
-                    fadeIn(androidx.compose.animation.core.snap())
-                } else {
-                    fadeIn(tween(190, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        Box(
+            modifier = Modifier.fillMaxSize().clipToBounds()
+                .padding(bottom = GlassBottomNavGeometry.BarHeight + safeBottom + 8.dp),
+        ) {
+            tabs.forEachIndexed { index, tab ->
+                if (index in visitedTabs) {
+                    val active = current == index
+                    val alpha = animateFloatAsState(
+                        targetValue = if (active) 1f else 0f,
+                        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else
+                            tween(150, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                        label = "glass-tab-alpha-$index",
+                    )
+                    val pageOwner = remember(index) { GlassTabLifecycleOwner() }
+                    val focusManager = LocalFocusManager.current
+                    LaunchedEffect(active) {
+                        if (!active) focusManager.clearFocus(force = true)
+                    }
+                    androidx.compose.runtime.DisposableEffect(pageOwner, active, hostLifecycleState) {
+                        pageOwner.registry.currentState = if (active) hostLifecycleState else Lifecycle.State.CREATED
+                        onDispose { pageOwner.registry.currentState = Lifecycle.State.CREATED }
+                    }
+                    Box(
+                        modifier = Modifier.fillMaxSize()
+                            .zIndex(if (active) 1f else 0f)
+                            .graphicsLayer {
+                                this.alpha = alpha.value
+                                val distance = with(density) { 18.dp.toPx() }
+                                translationX = if (active) pageDirection * distance * (1f - alpha.value)
+                                    else -pageDirection * distance * (1f - alpha.value)
+                            }
+                            .pointerInput(active) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        if (!active) event.changes.forEach { it.consume() }
+                                    }
+                                }
+                            }
+                            .focusProperties { canFocus = active }
+                            .then(if (active) Modifier else Modifier.clearAndSetSemantics { }),
+                    ) {
+                        CompositionLocalProvider(LocalLifecycleOwner provides pageOwner) {
+                            when (tab) {
+                                GlassTab.BUS -> GlassBusScreen(
+                                    contentPadding = pagePadding,
+                                    onGoModel = { selectTab(GlassTab.MODEL.ordinal) },
+                                    onGoRack = { selectTab(GlassTab.RACK.ordinal) },
+                                    onGoVmic = { showVmicDrawer = true },
+                                    vm = vm,
+                                )
+                                GlassTab.MODEL -> GlassModelScreen(
+                                    contentPadding = pagePadding,
+                                    onGoBus = { selectTab(GlassTab.BUS.ordinal) },
+                                    vm = vm,
+                                )
+                                GlassTab.RACK -> GlassRackScreen(
+                                    contentPadding = pagePadding,
+                                    onGoBus = { selectTab(GlassTab.BUS.ordinal) },
+                                    vm = vm,
+                                )
+                                GlassTab.SETTINGS -> GlassSettingsScreen(
+                                    contentPadding = pagePadding,
+                                    onOpenDebug = onOpenDebug,
+                                    onGoBus = { selectTab(GlassTab.BUS.ordinal) },
+                                    vm = vm,
+                                )
+                            }
+                        }
+                    }
                 }
-                val enterSlide = slideInHorizontally(GlassMotion.soft(reduceMotion)) {
-                    if (forward) shiftPx else -shiftPx
-                }
-                val exitFade = if (reduceMotion) {
-                    fadeOut(androidx.compose.animation.core.snap())
-                } else {
-                    fadeOut(tween(150, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-                }
-                val exitSlide = slideOutHorizontally(GlassMotion.soft(reduceMotion)) {
-                    if (forward) -shiftPx / 2 else shiftPx / 2
-                }
-                (enterFade + enterSlide) togetherWith (exitFade + exitSlide)
-            },
-            label = "glass-page",
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = GlassBottomNavGeometry.BarHeight + safeBottom + 8.dp)
-                .fadeVerticalEdges(topHeight = safeTop + 24.dp, bottomHeight = 40.dp),
-        ) { index ->
-            when (tabs[index]) {
-                GlassTab.BUS -> GlassBusScreen(
-                    contentPadding = pagePadding,
-                    onGoModel = { current = GlassTab.MODEL.ordinal },
-                    onGoRack = { current = GlassTab.RACK.ordinal },
-                    onGoVmic = { showVmicDrawer = true },
-                    vm = vm,
-                )
-                GlassTab.MODEL -> GlassModelScreen(
-                    contentPadding = pagePadding,
-                    onGoBus = { current = GlassTab.BUS.ordinal },
-                    vm = vm,
-                )
-                GlassTab.RACK -> GlassRackScreen(
-                    contentPadding = pagePadding,
-                    onGoBus = { current = GlassTab.BUS.ordinal },
-                    vm = vm,
-                )
-                GlassTab.SETTINGS -> GlassSettingsScreen(
-                    contentPadding = pagePadding,
-                    onOpenDebug = onOpenDebug,
-                    onGoBus = { current = GlassTab.BUS.ordinal },
-                    vm = vm,
-                )
             }
         }
 
@@ -383,7 +431,7 @@ fun GlassAppShell(
         ) {
             WhaleSlidingBottomBar(
                 selectedIndex = current,
-                onSelected = { current = it },
+                onSelected = selectTab,
                 tabsCount = tabs.size,
                 modifier = Modifier.fillMaxSize(),
             ) { index, selected ->

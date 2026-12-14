@@ -16,8 +16,49 @@ class ModelHubUiGuardTest {
         val bottom = source("ui/liquid/WhaleSlidingBottomBar.kt")
         assertFalse(shell.contains(".layerBackdrop("))
         assertFalse(shell.contains("rememberLayerBackdrop"))
+        assertFalse(shell.contains(".fadeVerticalEdges("))
         assertFalse(bottom.contains("drawBackdrop("))
         assertFalse(bottom.contains("effects = {"))
+    }
+
+    @Test fun bottomBarIndicatorUsesRenderLayerInsteadOfLayoutOffset() {
+        val bottom = source("ui/liquid/WhaleSlidingBottomBar.kt")
+        assertTrue(bottom.contains("Animatable(0f)"))
+        assertTrue(bottom.contains("translationX = offsetPx.value"))
+        assertTrue(bottom.contains("this.scaleX = scaleX.value"))
+        assertTrue(bottom.contains("this.scaleY = scaleY.value"))
+        assertTrue(bottom.contains("finally"))
+        assertTrue(bottom.contains("role = Role.Tab"))
+        assertTrue(bottom.contains("this.selected = selected"))
+        assertFalse(bottom.contains("animateDpAsState"))
+        assertFalse(bottom.contains(".offset(x ="))
+    }
+
+    @Test fun shellKeepsVisitedTabsComposedWithoutAnimatedContent() {
+        val shell = source("GlassAppShell.kt")
+        assertTrue(shell.contains("visitedTabs"))
+        assertTrue(shell.contains("GlassTabLifecycleOwner"))
+        assertTrue(shell.contains("LocalLifecycleOwner provides pageOwner"))
+        assertTrue(shell.contains("if (!active) event.changes.forEach { it.consume() }"))
+        assertTrue(shell.contains("Modifier.clearAndSetSemantics { }"))
+        assertTrue(shell.contains("focusProperties { canFocus = active }"))
+        assertTrue(shell.contains("hostLifecycleState"))
+        assertTrue(shell.contains("zIndex(if (active) 1f else 0f)"))
+        assertFalse(shell.contains("AnimatedContent("))
+    }
+
+    @Test fun shellCachesThemeStoreColorReadsByThemeVersion() {
+        val shell = source("GlassAppShell.kt")
+        assertTrue(shell.contains("remember(themeStore, themeVersion)"))
+        assertTrue(shell.contains("val explicit = themeStore.accentColor()"))
+        assertTrue(shell.contains("val photoColor = themeStore.photoColor()"))
+        assertFalse(shell.contains("selectedAccent(themeStore.photoColor(), explicitAccent)"))
+    }
+
+    @Test fun hiddenSettingsTabStopsNativePerfPolling() {
+        val settings = source("GlassSettingsScreen.kt")
+        assertTrue(settings.contains("lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED)"))
+        assertTrue(settings.contains("while (halActive)"))
     }
 
     @Test fun modelHubDoesNotRenderSamplesOrGuessBuiltinByFilename() {
