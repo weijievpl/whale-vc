@@ -60,7 +60,7 @@ object IslandWindowPolicy {
             collapsedAnchor.x,
             collapsedAnchor.y,
             microDot = mode == IslandTriggerMode.VOLUME_KEY_ONLY,
-            notTouchable = mode == IslandTriggerMode.VOLUME_KEY_ONLY,
+            notTouchable = false,
         )
     }
 
@@ -69,5 +69,5 @@ object IslandWindowPolicy {
             android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
             (if (expanded) android.view.WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH else 0) or
-            (if (!expanded && mode == IslandTriggerMode.VOLUME_KEY_ONLY) android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else 0)
+            0
 }

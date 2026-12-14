@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
@@ -73,7 +74,7 @@ fun WhaleSlidingBottomBar(
     val viewConfiguration = LocalViewConfiguration.current
     BoxWithConstraints(
         modifier.fillMaxSize().clip(RoundedCornerShape(32.dp))
-            .background(GlassPalette.Surface)
+            .background(Brush.verticalGradient(listOf(GlassPalette.Surface.copy(alpha = .94f), GlassPalette.Surface)))
             .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(32.dp))
             .pointerInput(count) {
                 awaitEachGesture {
@@ -180,7 +181,7 @@ fun WhaleSlidingBottomBar(
                     this.scaleY = scaleY.value
                 }
                 .clip(RoundedCornerShape(28.dp))
-                .background(GlassPalette.primarySoft())
+                .background(Brush.verticalGradient(listOf(GlassPalette.primarySoft().copy(alpha = .96f), GlassPalette.primarySoft())))
                 .border(1.dp, GlassPalette.primaryRim(), RoundedCornerShape(28.dp)),
         )
         Row(Modifier.fillMaxSize()) {

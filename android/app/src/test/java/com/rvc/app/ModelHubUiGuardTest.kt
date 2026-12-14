@@ -87,4 +87,17 @@ class ModelHubUiGuardTest {
         assertTrue(screen.contains("下载并导入"))
         assertTrue(screen.contains("ModelScopeSelectionPolicy.uniqueSiblingIndex"))
     }
+
+    @Test fun c5RestoresRoleArtControlsAndRemovesAccessibilityFallback() {
+        val screen = source("GlassRealModelScreen.kt")
+        val settings = source("GlassSettingsScreen.kt")
+        val manifest = File("src/main/AndroidManifest.xml").let { if (it.isFile) it.readText() else File("app/src/main/AndroidManifest.xml").readText() }
+        assertTrue(screen.contains("RoleAvatarView("))
+        assertTrue(screen.contains("Slider(value = keyValue"))
+        assertTrue(screen.contains("onChangeCover = {"))
+        assertTrue(settings.contains("一键下载全部必备资源"))
+        assertTrue(settings.contains("液态玻璃"))
+        assertFalse(settings.contains("零读屏无障碍后备"))
+        assertFalse(manifest.contains("VolumeKeyService"))
+    }
 }

@@ -44,7 +44,9 @@ import xml.etree.ElementTree as ET
 # PR-C raised 5,000-file bound and 3,000-file fixture (+1=1033); only increase.
 # PR-C.3 bottom-bar RenderNode/page keep-alive/theme-cache/polling source guards (+4=1037); only increase.
 # PR-C.4 touch-slop, ModelScope sibling selection and UI source regressions (+8=1045); only increase.
-DEFAULT_MIN_TESTS = 1045
+# PR-C.5 catalog cover/default-preset dual-track guards (+2=1047); only increase.
+# PR-C.5 role art/resources/accessibility source guard (+1=1048); only increase.
+DEFAULT_MIN_TESTS = 1048
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

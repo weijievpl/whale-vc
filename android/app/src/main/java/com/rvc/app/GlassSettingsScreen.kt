@@ -169,7 +169,7 @@ fun GlassSettingsScreen(
             refreshHotkeyEnabled()
             volumeArbiterEnabled = com.rvc.app.hotkey.VolumeKeyTransportController.isEnabled(settingsContext)
             volumeExpandKey = com.rvc.app.hotkey.VolumeKeyTransportController.expandKey(settingsContext)
-            if (volumeArbiterEnabled) com.rvc.app.hotkey.VolumeKeyTransportController.refreshAccessibility(settingsContext)
+            // 物理音量键仅由 Root/Shizuku 路线提供，不触发无障碍服务刷新。
             islandEnabled = com.rvc.app.island.IslandOverlayService.isEnabled(settingsContext)
             islandTriggerMode = com.rvc.app.island.IslandOverlayService.triggerMode(settingsContext)
         } }
@@ -313,6 +313,15 @@ fun GlassSettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text("处理档位", fontSize = 14.sp, color = GlassPalette.Ink, fontWeight = FontWeight(600))
+                val environmentReady = baseModelStatus.hubertReady && baseModelStatus.rmvpeReady
+                Text(if (environmentReady) "运行环境已就绪 · HuBERT / RMVPE 可用" else "运行环境未完整就绪 · 建议先下载必备资源",
+                    fontSize = 12.sp, color = if (environmentReady) GlassPalette.Ok else GlassPalette.Warn,
+                    fontWeight = FontWeight(600))
+                GlassSmallActionButton(
+                    if (downloading) "资源准备中…" else "一键下载全部必备资源",
+                    onClick = { if (!downloading) vm.downloadAllRequiredBaseModels() },
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     M3EngineChoice("standard", "标准", "300ms", nativeTier, vm::setNativeTier, Modifier.weight(1f))
                     M3EngineChoice("power_save", "省电", "500ms", nativeTier, vm::setNativeTier, Modifier.weight(1f))
@@ -489,7 +498,7 @@ fun GlassSettingsScreen(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SkinCard("eng", "工程", "细线 · 等宽数字", skin, vm::setGlassSkin)
-                SkinCard("frost", "实体", "纯色 · 轻描边", skin, vm::setGlassSkin)
+                SkinCard("frost", "液态玻璃", "高透 · 轻量高光", skin, vm::setGlassSkin)
                 SkinCard("clay", "哑光", "低绘制 · 轻量", skin, vm::setGlassSkin)
             }
         }
@@ -567,7 +576,9 @@ fun GlassSettingsScreen(
                     com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)
                 }, Modifier.weight(1f))
             }
-            Text("双击唤出悬浮窗按键（单击正常调音量）", fontSize=13.sp, color=GlassPalette.Ink2)
+            val rootRouteAvailable = rootType !in setOf("none", "检测中", "检测失败", "无", "")
+            if (rootRouteAvailable) Text("双击唤出悬浮窗按键（单击正常调音量）", fontSize=13.sp, color=GlassPalette.Ink2)
+            if (rootRouteAvailable) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 M3EngineChoice(
                     com.rvc.app.hotkey.VolumeKeyStateMachine.Key.VOLUME_UP.storageValue,
@@ -608,14 +619,13 @@ fun GlassSettingsScreen(
             val rootRouteStatus = when (activeChannel) {
                 com.rvc.app.hotkey.VolumeKeyTransportArbiter.Channel.ROOT -> "Root 通道"
                 com.rvc.app.hotkey.VolumeKeyTransportArbiter.Channel.SHIZUKU -> "Shizuku 免 Root"
-                com.rvc.app.hotkey.VolumeKeyTransportArbiter.Channel.ACCESSIBILITY -> "零读屏无障碍"
                 null -> "未激活"
+                else -> "未激活"
             }
             Text("当前按键通道：$rootRouteStatus", fontSize=11.sp, color=if (activeChannel != null) GlassPalette.Ok else GlassPalette.Ink3)
             Text("隐私承诺：仅监听音量上下键，绝不读取屏幕内容、不记录其他按键、不上传任何输入数据。", fontSize=11.sp, color=GlassPalette.Ink3)
-            SettingsSwitchRow(title="零读屏无障碍后备（仅手动授权）", subtitle=if (hotkeyEnabled) "系统无障碍已开启" else "仅当 Root 与 Shizuku 不可用时接管", checked=hotkeyEnabled, onCheckedChange={
-                settingsContext.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-            })
+            }
+            Text("Shizuku 免 Root 不读取物理音量键；请在上方选择 Shizuku 或 Root 注入路线。", fontSize=11.sp, color=GlassPalette.Ink3)
         } }
 
         // ===== 4. 权限、保活与设备摘要 =====

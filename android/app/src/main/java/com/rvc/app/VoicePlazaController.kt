@@ -304,6 +304,7 @@ object VoicePlazaController {
                 )
                 val installedDir = File(RoleManager.rolesDir(appCtx.filesDir), registeredId)
                 runCatching { UniversalVoiceImportPlan.applyCatalogReference(plan, installedDir) }
+                entry.defaultPreset?.let { PresetStore.saveBuiltin(appCtx, registeredId, it) }
                 publish("安装完成", 100)
                 onStatus("已安装开源音色「${entry.name}」，可立即一键变声")
                 registeredId

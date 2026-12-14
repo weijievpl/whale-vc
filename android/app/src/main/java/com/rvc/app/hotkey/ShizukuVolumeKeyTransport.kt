@@ -243,28 +243,9 @@ object VolumeKeyTransportController {
                 mutableStatus.value = message
             } else {
                 arbiter.shizukuFailed()
-                startAccessibilityFallback(context, message)
+                arbiter.fail()
+                mutableStatus.value = "$message · Root/Shizuku 均不可用"
             }
-        }
-    }
-
-    private fun startAccessibilityFallback(context: Context, prior: String) {
-        if (!isEnabled(context)) return
-        val enabled = isAccessibilityEnabled(context)
-        if (arbiter.accessibilityReady(enabled)) {
-            mutableStatus.value = "无障碍后备通道已激活 · 仅监听音量键，不读取屏幕"
-        } else {
-            arbiter.fail()
-            mutableStatus.value = "$prior · 请手动开启零读屏无障碍音量键后重试"
-        }
-    }
-
-    fun refreshAccessibility(context: Context) {
-        if (!isEnabled(context)) return
-        when (arbiter.state()) {
-            VolumeKeyTransportArbiter.State.IDLE, VolumeKeyTransportArbiter.State.FAILED -> enable(context.applicationContext, true)
-            VolumeKeyTransportArbiter.State.PROBING_ACCESSIBILITY -> startAccessibilityFallback(context.applicationContext, "Root/Shizuku 不可用")
-            else -> Unit
         }
     }
 
@@ -272,15 +253,9 @@ object VolumeKeyTransportController {
         if (!isEnabled(context) || arbiter.state() != VolumeKeyTransportArbiter.State.ACTIVE_SHIZUKU) return
         ShizukuVolumeKeyTransport.stop()
         arbiter.shizukuFailed()
-        startAccessibilityFallback(context.applicationContext, "Shizuku 连接中断")
+        arbiter.fail()
+        mutableStatus.value = "Shizuku 连接中断 · Root/Shizuku 均不可用"
     }
 
-    fun accessibilityMayHandle(): Boolean = arbiter.activeChannel() == VolumeKeyTransportArbiter.Channel.ACCESSIBILITY
-
-    private fun isAccessibilityEnabled(context: Context): Boolean {
-        val enabled = android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
-        return enabled.split(':').mapNotNull { android.content.ComponentName.unflattenFromString(it) }.any {
-            it.packageName == context.packageName && it.className == VolumeKeyService::class.java.name
-        }
-    }
+    fun accessibilityMayHandle(): Boolean = false
 }

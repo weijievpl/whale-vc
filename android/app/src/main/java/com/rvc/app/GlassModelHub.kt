@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.viewmodel.compose.viewModel
 import top.yukonga.miuix.kmp.basic.Text
 
 /** 真实本地模型或经过目录校验的远端模型。 */
@@ -625,6 +627,9 @@ internal fun RoleManageDialog(
     onDelete: () -> Unit,
 ) {
     var confirmDel by remember { mutableStateOf(false) }
+    var newName by remember { mutableStateOf(role.name) }
+    var savingName by remember { mutableStateOf(false) }
+    val vm: RvcViewModel = viewModel()
     Dialog(onDismissRequest = onDismiss) {
         val shape = RoundedCornerShape(GlassPalette.cardRadius().dp)
         Column(
@@ -643,6 +648,24 @@ internal fun RoleManageDialog(
                 color = GlassPalette.Ink3,
             )
             val btnShape = RoundedCornerShape(GlassPalette.wellRadius().dp)
+            if (!role.modelId.startsWith("disk:")) {
+                BasicTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    modifier = Modifier.fillMaxWidth().clip(btnShape)
+                        .background(GlassPalette.SurfaceAlt).padding(horizontal = 10.dp, vertical = 9.dp),
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = GlassPalette.Ink, fontSize = 13.sp),
+                )
+                Box(
+                    Modifier.fillMaxWidth().clip(btnShape).background(GlassPalette.primarySoft())
+                        .clickable(enabled = !savingName) {
+                            savingName = true
+                            vm.renameRole(role.modelId, newName) { savingName = false }
+                        }.padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(if (savingName) "保存中…" else "保存名称", color = GlassPalette.Primary, fontSize = 13.sp) }
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -664,7 +687,7 @@ internal fun RoleManageDialog(
                     color = GlassPalette.Ink3,
                 )
             }
-            if (!isCurrent && !isDiskRole) {
+            if (!isDiskRole) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

@@ -97,6 +97,8 @@ object UniversalVoiceCatalog {
         val f0: Int,
         val schema: Int,
         val attribution: String? = null,
+        val coverUrl: String? = null,
+        val defaultPreset: ModelPreset? = null,
     ) {
         /** 一键下载前置条件：许可已声明且可商用（与 Catalog.RoleEntry.canOneTapDownload 同义）。 */
         val canOneTapDownload: Boolean get() = hasMeaningfulLicense(license) && isCommerciallyUsable(license)
@@ -243,6 +245,22 @@ object UniversalVoiceCatalog {
             it.isNotBlank() && it.startsWith("https://", ignoreCase = true)
         }
         val attribution = if (obj.isNull("attribution")) null else obj.optString("attribution").trim().ifEmpty { null }
+        val coverUrl = obj.optString("coverUrl").trim().takeIf { it.isNotBlank() }
+            ?.let { SharedDownloader.validateHttpsSource("coverUrl", it)?.url
+                ?: throw IllegalArgumentException("coverUrl 必须是 HTTPS") }
+        val preset = obj.optJSONObject("defaultPreset")?.let { p ->
+            val value = ModelPreset(
+                key = p.optInt("pitch", p.optInt("key", 0)),
+                rms = p.optDouble("rms", .25).toFloat(),
+                idx = p.optDouble("index", p.optDouble("idx", .2)).toFloat(),
+                prot = p.optDouble("protect", p.optDouble("prot", .4)).toFloat(),
+                source = "builtin",
+            )
+            require(value.key in -24..24 && value.rms in 0f..1f && value.idx in 0f..1f && value.prot in 0f..1f) {
+                "defaultPreset 参数超出范围"
+            }
+            value
+        }
         val entry = UniversalVoiceEntry(
             id = id,
             name = obj.optString("name", id).ifBlank { id },
@@ -261,6 +279,8 @@ object UniversalVoiceCatalog {
             f0 = f0,
             schema = schema,
             attribution = attribution,
+            coverUrl = coverUrl,
+            defaultPreset = preset,
         )
         val problems = checkEntry(entry)
         require(problems.isEmpty()) { problems.joinToString("; ") }

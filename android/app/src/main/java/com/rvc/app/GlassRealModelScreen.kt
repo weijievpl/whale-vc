@@ -52,6 +52,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Slider
 
 private const val MODEL_HUB_PREFS = "rvc_prefs"
 private const val PREF_GITHUB_CATALOG = "model_hub_github_catalog_url"
@@ -66,11 +67,21 @@ internal fun GlassRealModelScreen(
     val scope = rememberCoroutineScope()
     val roles by vm.roles.collectAsStateWithLifecycle()
     val currentRole by vm.currentRoleId.collectAsStateWithLifecycle()
+    val avatarRevision by vm.avatarRevision.collectAsStateWithLifecycle()
     val downloadState by vm.downloadState.collectAsStateWithLifecycle()
     val downloading by vm.downloading.collectAsStateWithLifecycle()
     val progress by vm.downloadProgress.collectAsStateWithLifecycle()
     var sourceTab by remember { mutableIntStateOf(0) }
     var manageTarget by remember { mutableStateOf<RoleInfo?>(null) }
+    var avatarTargetId by remember { mutableStateOf<String?>(null) }
+    val keyText by vm.debugKey.collectAsStateWithLifecycle()
+    val rmsText by vm.debugRms.collectAsStateWithLifecycle()
+    val idxText by vm.debugIdx.collectAsStateWithLifecycle()
+    val protText by vm.debugProt.collectAsStateWithLifecycle()
+    val keyValue = keyText.toFloatOrNull() ?: 0f
+    val rmsValue = rmsText.toFloatOrNull() ?: .25f
+    val idxValue = idxText.toFloatOrNull() ?: .2f
+    val protValue = protText.toFloatOrNull() ?: .4f
     var pthUri by remember { mutableStateOf<Uri?>(null) }
     var pthName by remember { mutableStateOf("") }
     var communityModel by remember { mutableStateOf<ModelScopeCatalog.ModelCard?>(null) }
@@ -119,6 +130,11 @@ internal fun GlassRealModelScreen(
         val source = pthUri ?: return@rememberLauncherForActivityResult
         vm.importPth(source, uri, pthName)
         pthUri = null
+    }
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val id = avatarTargetId
+        avatarTargetId = null
+        if (uri != null && id != null) vm.importRoleAvatar(id, uri)
     }
 
     fun refreshBuiltInModels() {
@@ -213,6 +229,8 @@ internal fun GlassRealModelScreen(
                             val missing = ModelIntegrity.reason(role.dir)
                             ModelSurfaceCard {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    RoleAvatarView(role.name, role.dir, size = 58.dp, corner = 16.dp, revision = avatarRevision)
+                                    Spacer(Modifier.width(10.dp))
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                         Text(role.name.replace('_', ' '), color = GlassPalette.Ink, fontSize = 15.sp,
                                             fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -227,6 +245,26 @@ internal fun GlassRealModelScreen(
                                     Spacer(Modifier.width(6.dp))
                                     ModelActionPill("⋯") { manageTarget = role }
                                 }
+                            }
+                        }
+                    }
+                    val selected = roles.firstOrNull { it.modelId == currentRole }
+                    if (selected != null) {
+                        ModelSurfaceCard {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("音色参数 · ${selected.name}", color = GlassPalette.Ink, fontSize = 14.sp, fontWeight = FontWeight(700))
+                                Text("调整后实时作用于当前角色", color = GlassPalette.Ink3, fontSize = 10.sp)
+                                Text("升降调 ${keyValue.toInt()}", color = GlassPalette.Ink2, fontSize = 11.sp)
+                                Slider(value = keyValue, onValueChange = { vm.setDebugKey(it.toInt().toString()) }, valueRange = -12f..12f, modifier = Modifier.fillMaxWidth())
+                                Text("音量混合 %.2f".format(rmsValue), color = GlassPalette.Ink2, fontSize = 11.sp)
+                                Slider(value = rmsValue, onValueChange = { vm.setDebugRms("%.2f".format(it)) }, valueRange = 0f..1f, modifier = Modifier.fillMaxWidth())
+                                Text("特征检索 %.2f".format(idxValue), color = GlassPalette.Ink2, fontSize = 11.sp)
+                                Slider(value = idxValue, onValueChange = { vm.setDebugIdx("%.2f".format(it)) }, valueRange = 0f..1f, modifier = Modifier.fillMaxWidth())
+                                Text("清音保护 %.2f".format(protValue), color = GlassPalette.Ink2, fontSize = 11.sp)
+                                Slider(value = protValue, onValueChange = { vm.setDebugProt("%.2f".format(it)) }, valueRange = 0f..0.5f, modifier = Modifier.fillMaxWidth())
+                                ModelActionPill("恢复默认", onClick = {
+                                    vm.setDebugKey("0"); vm.setDebugRms("0.25"); vm.setDebugIdx("0.2"); vm.setDebugProt("0.4")
+                                })
                             }
                         }
                     }
@@ -359,7 +397,10 @@ internal fun GlassRealModelScreen(
     }
     manageTarget?.let { role ->
         RoleManageDialog(role, role.modelId == currentRole, onDismiss = { manageTarget = null },
-            onChangeCover = {}, onDelete = { vm.deleteRole(role.modelId) })
+            onChangeCover = {
+                avatarTargetId = role.modelId
+                avatarPicker.launch(arrayOf("image/png", "image/jpeg", "image/webp"))
+            }, onDelete = { vm.deleteRole(role.modelId) })
     }
     detailModel?.let { model ->
         ModelScopeDetailDialog(

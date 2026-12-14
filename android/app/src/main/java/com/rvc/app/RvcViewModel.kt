@@ -1024,6 +1024,35 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** 面向普通用户的一键准备：按稳定顺序补齐 HuBERT、RMVPE 及可选必备基座。 */
+    fun downloadAllRequiredBaseModels() {
+        if (_downloading.value) { _importResult.value = "已有下载或导入任务正在进行"; return }
+        _downloading.value = true
+        _downloadProgress.value = 0
+        _importResult.value = null
+        viewModelScope.launch {
+            val kinds = listOf(NativeBaseModels.Kind.HUBERT, NativeBaseModels.Kind.RMVPE)
+            var success = true
+            withContext(Dispatchers.IO) {
+                kinds.forEachIndexed { index, kind ->
+                    if (!success) return@forEachIndexed
+                    if (readBaseModelStatus().let { if (kind == NativeBaseModels.Kind.HUBERT) it.hubertReady else it.rmvpeReady }) return@forEachIndexed
+                    _downloadState.value = "准备 ${kind.title}…"
+                    val ok = NativeBaseModels.download(core.filesDir, kind) { done, total ->
+                        val local = if (total != null && total > 0) (done * 100 / total).toInt() else 0
+                        _downloadProgress.value = ((index * 100) + local) / kinds.size
+                    }
+                    success = success && ok
+                }
+            }
+            _downloadProgress.value = if (success) 100 else _downloadProgress.value
+            _downloadState.value = if (success) "运行环境已就绪" else "资源准备失败，请重试"
+            _importResult.value = _downloadState.value
+            _downloading.value = false
+            refreshBaseModelStatus()
+        }
+    }
+
     /** SAF 导入 shared.zip 后的结果消息。 */
     private val _sharedImportResult = MutableStateFlow<String?>(null)
     val sharedImportResult: StateFlow<String?> = _sharedImportResult.asStateFlow()
@@ -4231,4 +4260,3 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
 }
-

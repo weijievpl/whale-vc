@@ -157,7 +157,8 @@ fun GlassVmicScreen(
                             text = when {
                                 injectMode == InjectMode.NORMAL -> "当前为仅本机试听，不接管其他应用麦克风"
                                 liveTargets.isNotEmpty() -> "当前注入通道：${liveTargets.joinToString(" / ")}"
-                                else -> "按 Shizuku 免 Root → Root 优先级自动选择注入通道"
+                                 injectRunning && injectAuto -> "已就绪 · 待命（目标 App 开麦自动接管）"
+                                 else -> "按 Shizuku 免 Root → Root 优先级自动选择注入通道"
                             },
                             fontSize = 12.sp,
                             color = if (liveTargets.isNotEmpty()) GlassPalette.Ok else GlassPalette.Ink2,
@@ -498,7 +499,9 @@ fun GlassVmicScreen(
                         label = "self-test-message-color",
                     )
                     Text(
-                        text = selfTestReport?.summary ?: "听到「嘀」即说明整条注入与回环通路畅通。",
+                        text = selfTestReport?.summary ?: if (injectMode == InjectMode.SHIZUKU)
+                            "核验 shell 服务、AudioPolicy、注入轨道与 outRingMs；防自激已排除本应用自身，请切微信/语音软件实测。"
+                        else "听到「嘀」即说明整条注入与回环通路畅通。",
                         fontSize = 12.5.sp,
                         color = messageColor,
                         modifier = Modifier

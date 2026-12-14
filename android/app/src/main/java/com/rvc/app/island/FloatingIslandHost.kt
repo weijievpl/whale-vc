@@ -222,7 +222,7 @@ internal class FloatingIslandHost(private val context: Context) {
         }
         val safeTop = cutout?.safeInsetTop ?: 0
         val targetWidth = currentCollapsedWidthPx()
-        val minTop = (6f * context.resources.displayMetrics.density).toInt()
+        val minTop = (64f * context.resources.displayMetrics.density).toInt()
         collapsedAnchor = CutoutAnchorCalculator.magnetToTopCutout(
             collapsedAnchor, displayWidthPx(), targetWidth, safeTop, rects, topMagnetPx, minTop,
         )
@@ -235,7 +235,7 @@ internal class FloatingIslandHost(private val context: Context) {
         val rects = cutout?.boundingRects.orEmpty().map {
             CutoutAnchorCalculator.RectPx(it.left, it.top, it.right, it.bottom)
         }
-        val minTop = (6f * context.resources.displayMetrics.density).toInt()
+        val minTop = (64f * context.resources.displayMetrics.density).toInt()
         return CutoutAnchorCalculator.initialCollapsedAnchor(
             displayWidthPx(), pillWidthPx, cutout?.safeInsetTop ?: 0, rects, fallbackTopPx = minTop,
         )

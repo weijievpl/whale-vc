@@ -60,6 +60,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -244,6 +245,17 @@ fun GlassAppShell(
     val resolvedThemeMode = if (themeMode == "auto") {
         if (isSystemInDarkTheme()) "dark" else "light"
     } else themeMode
+    var themePulse by remember { mutableStateOf(false) }
+    LaunchedEffect(resolvedThemeMode, themeVersion) {
+        themePulse = true
+        delay(320)
+        themePulse = false
+    }
+    val themePulseAlpha by animateFloatAsState(
+        targetValue = if (themePulse && !reduceMotion) .16f else 0f,
+        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(320),
+        label = "theme-pulse-alpha",
+    )
     // ViewModel StateFlow 是唯一来源；设置页点选后所有页面立即重组。
     DisposableEffect(skin, resolvedThemeMode) {
         GlassPalette.applySkin(skin, resolvedThemeMode)
@@ -335,6 +347,16 @@ fun GlassAppShell(
         // 120Hz foreground: keep the page backing surface static. The old animated
         // aurora, grain and backdrop capture continuously invalidated full-screen layers.
         if (photo == null) Box(Modifier.fillMaxSize().background(GlassPalette.Surface))
+        if (themePulseAlpha > 0f) {
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.radialGradient(
+                        colors = listOf(GlassPalette.Primary.copy(alpha = themePulseAlpha), androidx.compose.ui.graphics.Color.Transparent),
+                        radius = 760f,
+                    ),
+                ),
+            )
+        }
 
         Box(
             modifier = Modifier.fillMaxSize().clipToBounds()
