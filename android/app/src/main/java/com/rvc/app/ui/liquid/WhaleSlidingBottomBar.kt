@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -44,7 +45,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.unit.dp
 import com.rvc.app.GlassPalette
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
 @Composable
@@ -60,6 +60,7 @@ fun WhaleSlidingBottomBar(
     val drag = remember { ReleaseCommitDrag() }
     var settled by remember { mutableIntStateOf(LiquidGlassPolicies.clampIndex(selectedIndex, count)) }
     var dragging by remember { mutableStateOf(false) }
+    var dragOffsetPx by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     var visualSelected by remember { mutableIntStateOf(LiquidGlassPolicies.clampIndex(selectedIndex, count)) }
     val onSelectedState = rememberUpdatedState(onSelected)
     val selectedIndexState = rememberUpdatedState(selectedIndex)
@@ -69,6 +70,7 @@ fun WhaleSlidingBottomBar(
     val scaleX = remember { Animatable(1f) }
     val scaleY = remember { Animatable(1f) }
     val animationScope = rememberCoroutineScope()
+    val viewConfiguration = LocalViewConfiguration.current
     BoxWithConstraints(
         modifier.fillMaxSize().clip(RoundedCornerShape(32.dp))
             .background(GlassPalette.Surface)
@@ -76,17 +78,14 @@ fun WhaleSlidingBottomBar(
             .pointerInput(count) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    val initial = drag.onDown(down.position.x, size.width.toFloat(), count)
+                    val initial = drag.onDown(down.position.x, size.width.toFloat(), count, down.position.y, viewConfiguration.touchSlop)
                     var released = false
                     try {
                     // A tap's destination is recorded immediately, but page selection is committed
                     // only after the matching UP, just like a drag that crosses several slots.
-                    val downLeft = (down.position.x - size.width.toFloat() / count / 2f)
-                        .coerceIn(0f, size.width.toFloat() - size.width.toFloat() / count)
-                    animationScope.launch(start = CoroutineStart.UNDISPATCHED) { offsetPx.snapTo(downLeft) }
-                    val initialVisual = LiquidGlassPolicies.visualSelectedIndex(true, drag.dragPosition, settled, count)
+                    val initialVisual = LiquidGlassPolicies.visualSelectedIndex(false, Float.NaN, settled, count)
                     if (visualSelected != initialVisual) visualSelected = initialVisual
-                    dragging = true
+                    dragging = false
                     if (!reduceMotion) {
                         animationScope.launch { scaleX.animateTo(1.06f, spring(dampingRatio = .68f, stiffness = 620f)) }
                         animationScope.launch { scaleY.animateTo(1.10f, spring(dampingRatio = .62f, stiffness = 620f)) }
@@ -102,11 +101,16 @@ fun WhaleSlidingBottomBar(
                             val successor = event.changes.firstOrNull { it.pressed }
                             if (successor != null) { pointer = successor.id; continue } else break
                         }
-                        val slot = drag.onMove(change.position.x)
+                        val slot = drag.onMove(change.position.x, change.position.y)
+                        if (drag.isDragging()) {
+                            dragging = true
+                            dragOffsetPx = (change.position.x - size.width.toFloat() / count / 2f)
+                                .coerceIn(0f, size.width.toFloat() - size.width.toFloat() / count)
+                        }
                         val indicatorLeft = (change.position.x - size.width.toFloat() / count / 2f)
                             .coerceIn(0f, size.width.toFloat() - size.width.toFloat() / count)
-                        animationScope.launch(start = CoroutineStart.UNDISPATCHED) { offsetPx.snapTo(indicatorLeft) }
-                        val nextVisual = LiquidGlassPolicies.visualSelectedIndex(true, drag.dragPosition, settled, count)
+                        if (drag.isDragging()) dragOffsetPx = indicatorLeft
+                        val nextVisual = LiquidGlassPolicies.visualSelectedIndex(drag.isDragging(), drag.dragPosition, settled, count)
                         if (visualSelected != nextVisual) visualSelected = nextVisual
                         if (slot != previousSlot) {
                             previousSlot = slot
@@ -115,6 +119,17 @@ fun WhaleSlidingBottomBar(
                         change.consume()
                     }
                     val committed = drag.onRelease()
+                    if (dragging) {
+                        val releaseOffset = dragOffsetPx
+                        animationScope.launch {
+                            offsetPx.snapTo(releaseOffset)
+                            offsetPx.animateTo(
+                                targetValue = size.width.toFloat() * committed / count,
+                                animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else
+                                    spring(dampingRatio = .76f, stiffness = 520f, visibilityThreshold = .25f),
+                            )
+                        }
+                    }
                     settled = committed
                     visualSelected = committed
                     dragging = false
@@ -160,7 +175,7 @@ fun WhaleSlidingBottomBar(
                 // State is read only by the layer block: finger motion updates the RenderNode
                 // without recomposing or remeasuring the bar and its four tab contents.
                 .graphicsLayer {
-                    translationX = offsetPx.value + with(density) { 3.dp.toPx() }
+                    translationX = (if (dragging) dragOffsetPx else offsetPx.value) + with(density) { 3.dp.toPx() }
                     this.scaleX = scaleX.value
                     this.scaleY = scaleY.value
                 }

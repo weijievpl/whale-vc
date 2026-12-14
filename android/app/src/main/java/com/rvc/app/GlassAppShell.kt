@@ -44,7 +44,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -246,18 +245,20 @@ fun GlassAppShell(
         if (isSystemInDarkTheme()) "dark" else "light"
     } else themeMode
     // ViewModel StateFlow 是唯一来源；设置页点选后所有页面立即重组。
-    GlassPalette.applySkin(
-        skin,
-        resolvedThemeMode,
-    )
+    DisposableEffect(skin, resolvedThemeMode) {
+        GlassPalette.applySkin(skin, resolvedThemeMode)
+        onDispose { }
+    }
     // Glass 主题不等于 XML 宿主主题；切换时必须同步状态栏/导航栏图标的明暗。
     val view = LocalView.current
-    SideEffect {
-        val activity = view.context as? Activity ?: return@SideEffect
-        WindowCompat.getInsetsController(activity.window, view).apply {
-            isAppearanceLightStatusBars = resolvedThemeMode == "light"
-            isAppearanceLightNavigationBars = resolvedThemeMode == "light"
+    DisposableEffect(view, resolvedThemeMode) {
+        (view.context as? Activity)?.let { activity ->
+            WindowCompat.getInsetsController(activity.window, view).apply {
+                isAppearanceLightStatusBars = resolvedThemeMode == "light"
+                isAppearanceLightNavigationBars = resolvedThemeMode == "light"
+            }
         }
+        onDispose { }
     }
     // HTML 的 `--acc` 在换模型时以 .7s 过渡整套强调色。真实角色没有
     // 自带 UI 色，因此按真实角色列表的稳定位置使用网页原型的色序。
@@ -290,8 +291,6 @@ fun GlassAppShell(
         androidx.compose.ui.graphics.Color(activeThemeColor)
     }
     GlassPalette.setThemePrimary(resolvedPrimary)
-    val pageSlidePx = with(LocalDensity.current) { 22.dp.roundToPx() }
-
     CompositionLocalProvider(LocalGlassReduceMotion provides reduceMotion) {
     BoxWithConstraints(
         modifier = Modifier

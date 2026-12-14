@@ -38,6 +38,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
@@ -81,6 +82,9 @@ import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
+
+private const val MODEL_HUB_PREFS = "rvc_prefs"
+private const val PREF_GITHUB_CATALOG = "model_hub_github_catalog_url"
 
 /**
  * 【v0.4.21a / 磨砂玻璃 UI】设置页 —— 原型第 5 页复刻，真实数据。
@@ -131,6 +135,12 @@ fun GlassSettingsScreen(
     var showOpenSourceNotices by remember { mutableStateOf(false) }
     val settingsContext = androidx.compose.ui.platform.LocalContext.current
     val themeStore = remember(settingsContext) { com.rvc.app.theme.CustomThemeStore(settingsContext) }
+    var developerSourceOpen by remember { mutableStateOf(false) }
+    var developerGithubCatalog by remember {
+        mutableStateOf(settingsContext.getSharedPreferences(MODEL_HUB_PREFS, android.content.Context.MODE_PRIVATE)
+            .getString(PREF_GITHUB_CATALOG, ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL)
+            ?: ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL)
+    }
     var customBackground by remember { mutableStateOf(themeStore.image() != null) }
     var islandEnabled by remember { mutableStateOf(com.rvc.app.island.IslandOverlayService.isEnabled(settingsContext)) }
     var islandTriggerMode by remember { mutableStateOf(com.rvc.app.island.IslandOverlayService.triggerMode(settingsContext)) }
@@ -403,6 +413,51 @@ fun GlassSettingsScreen(
                 }
             }
         }
+        }
+
+        GlassEntrance(3) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionLabel2("高级 / 开发者选项")
+                Column(
+                    Modifier.fillMaxWidth().glassMaterialCard().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { developerSourceOpen = !developerSourceOpen },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(if (developerSourceOpen) "⌄ 内置模型源" else "› 内置模型源", color = GlassPalette.Primary, fontSize = 13.sp, fontWeight = FontWeight(600))
+                        Spacer(Modifier.weight(1f))
+                        Text("仅供调试", color = GlassPalette.Ink3, fontSize = 10.sp)
+                    }
+                    AnimatedVisibility(developerSourceOpen) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("自定义 GitHub catalog 源", color = GlassPalette.Ink, fontSize = 12.sp, fontWeight = FontWeight(600))
+                            DeveloperSourceInput(developerGithubCatalog) { developerGithubCatalog = it }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                GlassSmallActionButton("保存源地址", onClick = {
+                                    val parsed = if (developerGithubCatalog.startsWith("https://", true)) {
+                                        GitHubModelSource.fromRawCatalogUrl(developerGithubCatalog)
+                                    } else GitHubModelSource.fromRepository(developerGithubCatalog)
+                                    if (parsed != null) {
+                                        developerGithubCatalog = parsed.catalogUrl
+                                        settingsContext.getSharedPreferences(MODEL_HUB_PREFS, android.content.Context.MODE_PRIVATE).edit()
+                                            .putString(PREF_GITHUB_CATALOG, parsed.catalogUrl).apply()
+                                        vm.postNotice("内置模型源已保存")
+                                    } else vm.postNotice("源地址格式无效，请填写 owner/repo 或 HTTPS catalog 地址")
+                                }, modifier = Modifier.weight(1f))
+                                GlassSmallActionButton("恢复默认", onClick = {
+                                    developerGithubCatalog = ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL
+                                    settingsContext.getSharedPreferences(MODEL_HUB_PREFS, android.content.Context.MODE_PRIVATE).edit()
+                                        .putString(PREF_GITHUB_CATALOG, developerGithubCatalog).apply()
+                                    vm.postNotice("已恢复官方内置模型源")
+                                }, modifier = Modifier.weight(1f))
+                            }
+                            Text("普通用户不会看到地址、JSON 字段或目录格式；这里只用于开发调试。", color = GlassPalette.Ink3, fontSize = 10.sp)
+                        }
+                    }
+                }
+            }
         }
 
         if (showQnnLicense) {
@@ -1275,6 +1330,19 @@ private fun SectionLabel2(label: String) {
         color = GlassPalette.Ink2,
         fontWeight = androidx.compose.ui.text.font.FontWeight(600),
         modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp),
+    )
+}
+
+@Composable
+private fun DeveloperSourceInput(value: String, onValue: (String) -> Unit) {
+    BasicTextField(
+        value = value,
+        onValueChange = onValue,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp))
+            .background(GlassPalette.SurfaceAlt).border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(11.dp))
+            .padding(horizontal = 11.dp, vertical = 10.dp),
+        singleLine = true,
+        textStyle = androidx.compose.ui.text.TextStyle(color = GlassPalette.Ink, fontSize = 12.sp),
     )
 }
 

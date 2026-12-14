@@ -19,7 +19,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -70,6 +74,7 @@ internal fun GlassRealModelScreen(
     var pthUri by remember { mutableStateOf<Uri?>(null) }
     var pthName by remember { mutableStateOf("") }
     var communityModel by remember { mutableStateOf<ModelScopeCatalog.ModelCard?>(null) }
+    var detailModel by remember { mutableStateOf<ModelScopeCatalog.ModelCard?>(null) }
     var selectedPth by remember { mutableStateOf<ModelHubNetwork.ModelScopeFile?>(null) }
     var selectedIndex by remember { mutableStateOf<ModelHubNetwork.ModelScopeFile?>(null) }
     var confirmCommunity by remember { mutableStateOf(false) }
@@ -116,22 +121,14 @@ internal fun GlassRealModelScreen(
         pthUri = null
     }
 
-    fun refreshGithub() {
-        val text = githubInput.trim()
-        val config = if (text.startsWith("https://", true)) GitHubModelSource.fromRawCatalogUrl(text)
-            else GitHubModelSource.fromRepository(text)
-        if (config == null) {
-            githubError = "请输入 owner/repo 或有效的 GitHub raw catalog.json 地址"
-            githubEntries = emptyList()
-            return
-        }
-        githubInput = config.catalogUrl
-        context.getSharedPreferences(MODEL_HUB_PREFS, Context.MODE_PRIVATE).edit()
-            .putString(PREF_GITHUB_CATALOG, config.catalogUrl).apply()
+    fun refreshBuiltInModels() {
+        githubInput = context.getSharedPreferences(MODEL_HUB_PREFS, Context.MODE_PRIVATE)
+            .getString(PREF_GITHUB_CATALOG, ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL)
+            ?: ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL
         githubLoading = true
         githubError = null
         scope.launch {
-            val result = withContext(Dispatchers.IO) { GitHubVoiceCatalogClient.fetch(config.catalogUrl) }
+            val result = withContext(Dispatchers.IO) { ModelHubNetwork.fetchGitHubCatalog(githubInput) }
             githubEntries = result.entries
             githubError = result.error
             githubLoading = false
@@ -155,6 +152,7 @@ internal fun GlassRealModelScreen(
     }
 
     fun openModel(model: ModelScopeCatalog.ModelCard) {
+        detailModel = model
         communityModel = model
         modelFiles = emptyList()
         filesError = null
@@ -178,6 +176,9 @@ internal fun GlassRealModelScreen(
         vm.refreshRoles().join()
         vm.setCurrentRole(id)
         vm.postNotice("模型导入完成，可在我的模型中使用")
+    }
+    LaunchedEffect(sourceTab) {
+        if (sourceTab == 1 && !githubLoading) refreshBuiltInModels()
     }
 
     Column(
@@ -238,25 +239,23 @@ internal fun GlassRealModelScreen(
                     color = GlassPalette.Ink3, fontSize = 11.sp)
             }
             1 -> {
-                Text("专属仓库 · GitHub", color = GlassPalette.Ink, fontSize = 17.sp, fontWeight = FontWeight(700))
-                Text("默认 weijievpl/whale-vc-models。支持 owner/repo 或 raw catalog.json URL，设置会保存在本机。",
-                    color = GlassPalette.Ink2, fontSize = 11.sp)
-                ModelInput(githubInput, { githubInput = it }, "owner/repo 或 GitHub raw catalog.json")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ModelActionPill(if (githubLoading) "读取中…" else "读取仓库", accent = true, onClick = ::refreshGithub)
-                    ModelActionPill("恢复默认") {
-                        githubInput = GitHubModelSource.fromRepository("${GitHubModelSource.DEFAULT_OWNER}/${GitHubModelSource.DEFAULT_REPO}")!!.catalogUrl
-                        refreshGithub()
+                Text("内置模型", color = GlassPalette.Ink, fontSize = 17.sp, fontWeight = FontWeight(700))
+                Text("官方精选音色 · 一键下载并转换", color = GlassPalette.Ink2, fontSize = 11.sp)
+                if (githubLoading) ModelEmptyCard("正在准备官方音色库…", "首次进入会静默读取官方精选目录。")
+                if (!githubLoading && githubEntries.isEmpty()) {
+                    ModelSurfaceCard {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("官方音色库筹备中，敬请期待", color = GlassPalette.Ink, fontSize = 14.sp, fontWeight = FontWeight(700))
+                            Text("暂时没有可用的精选音色，请稍后再试。", color = GlassPalette.Ink2, fontSize = 11.sp)
+                            ModelActionPill("刷新", accent = true, onClick = ::refreshBuiltInModels)
+                        }
                     }
                 }
-                if (githubLoading) ModelEmptyCard("正在读取目录…", "目录最多 2 MiB，并使用 UniversalVoiceCatalog 严格校验。")
-                githubError?.let { ModelEmptyCard("暂无可导入模型", it) }
                 githubEntries.forEach { entry ->
                     UniversalEntryCard(entry, installed = roles.any { it.modelId == entry.id }) {
                         VoicePlazaController.launchInstall(context, entry) { message -> vm.postNotice(message) }
                     }
                 }
-                ModelFormatCard()
             }
             else -> {
                 Text("魔搭社区 · ModelScope", color = GlassPalette.Ink, fontSize = 17.sp, fontWeight = FontWeight(700))
@@ -268,7 +267,7 @@ internal fun GlassRealModelScreen(
                     color = GlassPalette.Warn, fontSize = 11.sp)
                 modelError?.let { ModelEmptyCard("搜索状态", it) }
                 modelResults.forEach { model ->
-                    ModelSurfaceCard {
+                    ModelSurfaceCard(Modifier.clickable { openModel(model) }) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
@@ -279,47 +278,6 @@ internal fun GlassRealModelScreen(
                             }
                             Text(model.description.orEmpty().ifBlank { "暂无简介" }, color = GlassPalette.Ink3, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text("许可：${model.license ?: "未声明 · 需自行核验"}", color = GlassPalette.Warn, fontSize = 10.sp)
-                            if (communityModel?.repoId == model.repoId) {
-                                if (filesLoading) Text("正在读取仓库文件…", color = GlassPalette.Ink2, fontSize = 11.sp)
-                                filesError?.let { Text(it, color = GlassPalette.Warn, fontSize = 10.sp) }
-                                if (modelFiles.size > 40) {
-                                    ModelInput(fileFilter, { fileFilter = it }, "在已拉回文件中筛选角色名 / 文件名")
-                                }
-                                val visibleFiles = remember(modelFiles, fileFilter) {
-                                    val q = fileFilter.trim().lowercase()
-                                    if (q.isBlank()) modelFiles else modelFiles.filter { it.metadata.path.lowercase().contains(q) }
-                                }
-                                if (modelFiles.size > 40 && visibleFiles.isEmpty()) {
-                                    Text("没有匹配的 .pth/.index 文件", color = GlassPalette.Ink3, fontSize = 10.sp)
-                                }
-                                visibleFiles.forEach { sourceFile ->
-                                    val file = sourceFile.metadata
-                                    Row(Modifier.fillMaxWidth().clickable {
-                                        if (file.kind == ModelScopeCatalog.FileKind.PTH) {
-                                            selectedPth = if (selectedPth?.metadata?.path == file.path) null else sourceFile
-                                        } else {
-                                            selectedIndex = if (selectedIndex?.metadata?.path == file.path) null else sourceFile
-                                        }
-                                    }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(if (file.kind == ModelScopeCatalog.FileKind.PTH) "[${if (selectedPth?.metadata?.path == file.path) "✓" else "○"}]" else "[${if (selectedIndex?.metadata?.path == file.path) "✓" else "○"}]")
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(file.path, Modifier.weight(1f), color = GlassPalette.Ink2, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text("${(file.sizeBytes / 1048576).coerceAtLeast(1)} MB", color = GlassPalette.Ink3, fontSize = 9.sp)
-                                    }
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    ModelActionPill("导入所选 .pth${if (selectedIndex != null) " + .index" else ""}", accent = true,
-                                        onClick = {
-                                            when {
-                                                selectedPth == null -> Unit
-                                                selectedPth?.sha256.isNullOrBlank() -> filesError = "所选 .pth 没有可验证的 SHA-256，已禁用下载"
-                                                selectedIndex != null && selectedIndex?.sha256.isNullOrBlank() -> filesError = "所选 .index 没有可验证的 SHA-256，已禁用整单导入"
-                                                else -> confirmCommunity = true
-                                            }
-                                        })
-                                    if (selectedPth != null && selectedPth?.sha256.isNullOrBlank()) Text("缺少SHA-256，安全下载已禁用", color = GlassPalette.Warn, fontSize = 9.sp)
-                                }
-                            }
                         }
                     }
                 }
@@ -403,11 +361,127 @@ internal fun GlassRealModelScreen(
         RoleManageDialog(role, role.modelId == currentRole, onDismiss = { manageTarget = null },
             onChangeCover = {}, onDelete = { vm.deleteRole(role.modelId) })
     }
+    detailModel?.let { model ->
+        ModelScopeDetailDialog(
+            model = model,
+            files = modelFiles,
+            loading = filesLoading,
+            error = filesError,
+            filter = fileFilter,
+            onFilter = { fileFilter = it },
+            selectedPth = selectedPth,
+            selectedIndex = selectedIndex,
+            onSelect = { file ->
+                if (file.metadata.kind == ModelScopeCatalog.FileKind.PTH) {
+                    selectedPth = if (selectedPth?.metadata?.path == file.metadata.path) null else file
+                    if (selectedPth != null) {
+                        selectedIndex = ModelScopeSelectionPolicy.uniqueSiblingIndex(file, modelFiles)
+                    } else {
+                        selectedIndex = null
+                    }
+                } else {
+                    selectedIndex = if (selectedIndex?.metadata?.path == file.metadata.path) null else file
+                }
+            },
+            onImport = {
+                when {
+                    selectedPth == null -> Unit
+                    selectedPth?.sha256.isNullOrBlank() -> filesError = "所选 .pth 没有可验证的 SHA-256，已禁用下载"
+                    selectedIndex != null && selectedIndex?.sha256.isNullOrBlank() -> filesError = "所选 .index 没有可验证的 SHA-256，已禁用整单导入"
+                    else -> confirmCommunity = true
+                }
+            },
+            onDismiss = { detailModel = null; communityModel = null; selectedPth = null; selectedIndex = null },
+        )
+    }
+}
+
+@Composable
+private fun ModelScopeDetailDialog(
+    model: ModelScopeCatalog.ModelCard,
+    files: List<ModelHubNetwork.ModelScopeFile>,
+    loading: Boolean,
+    error: String?,
+    filter: String,
+    onFilter: (String) -> Unit,
+    selectedPth: ModelHubNetwork.ModelScopeFile?,
+    selectedIndex: ModelHubNetwork.ModelScopeFile?,
+    onSelect: (ModelHubNetwork.ModelScopeFile) -> Unit,
+    onImport: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        ModelSurfaceCard(Modifier.fillMaxWidth().heightIn(max = 720.dp)) {
+            Column(Modifier.fillMaxWidth().fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ModelActionPill("‹ 返回", onClick = onDismiss)
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(model.displayName ?: model.name, color = GlassPalette.Ink, fontSize = 17.sp, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${model.author ?: model.namespace} · 下载 ${model.downloads ?: 0} · 喜欢 ${model.likes ?: 0}", color = GlassPalette.Ink2, fontSize = 10.sp)
+                    }
+                }
+                Text(model.description.orEmpty().ifBlank { "暂无简介" }, color = GlassPalette.Ink2, fontSize = 11.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text("许可：${model.license ?: "未声明 · 需自行核验"}", color = GlassPalette.Warn, fontSize = 10.sp)
+                ModelInput(filter, onFilter, "筛选目录路径 / 文件名")
+                if (loading) {
+                    Text("正在读取仓库文件…", color = GlassPalette.Ink2, fontSize = 11.sp)
+                } else {
+                    val query = filter.trim().lowercase()
+                    val visibleFiles = remember(files, query) {
+                        if (query.isBlank()) files else files.filter { it.metadata.path.lowercase().contains(query) }
+                    }
+                    error?.let { Text(it, color = GlassPalette.Warn, fontSize = 10.sp) }
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(vertical = 2.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        items(visibleFiles, key = { it.metadata.path }) { sourceFile ->
+                            val file = sourceFile.metadata
+                            val selected = if (file.kind == ModelScopeCatalog.FileKind.PTH) {
+                                selectedPth?.metadata?.path == file.path
+                            } else selectedIndex?.metadata?.path == file.path
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                    .background(if (selected) GlassPalette.primarySoft() else GlassPalette.SurfaceAlt)
+                                    .clickable { onSelect(sourceFile) }
+                                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(if (selected) "✓" else "○", color = GlassPalette.Primary, fontSize = 12.sp)
+                                Spacer(Modifier.width(7.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(file.path, color = GlassPalette.Ink2, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(if (file.kind == ModelScopeCatalog.FileKind.PTH) "PTH · ${(file.sizeBytes / 1048576).coerceAtLeast(1)} MB" else "INDEX · ${(file.sizeBytes / 1048576).coerceAtLeast(1)} MB", color = GlassPalette.Ink3, fontSize = 9.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+                ModelSurfaceCard(Modifier.fillMaxWidth()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(
+                            text = selectedPth?.metadata?.path?.let { "已选 PTH：$it" } ?: "尚未选择 .pth",
+                            color = GlassPalette.Ink2,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        selectedIndex?.metadata?.path?.let {
+                            Text("已关联 INDEX：$it", color = GlassPalette.Ink3, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        ModelActionPill("下载并导入${if (selectedIndex != null) " · 已关联 index" else ""}", accent = true, onClick = onImport)
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
 private fun ModelSourceTabs(selected: Int, onSelect: (Int) -> Unit) {
-    val labels = listOf("我的模型", "专属仓库", "魔搭社区")
+    val labels = listOf("我的模型", "内置模型", "魔搭社区")
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(GlassPalette.SurfaceAlt)
         .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(14.dp)).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -470,16 +544,6 @@ private fun UniversalEntryCard(entry: UniversalVoiceCatalog.UniversalVoiceEntry,
                 entry.attribution?.let { Text(it, color = GlassPalette.Ink3, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
             ModelActionPill(if (installed) "已安装" else "下载并转换", accent = !installed, onClick = onInstall)
-        }
-    }
-}
-
-@Composable
-private fun ModelFormatCard() {
-    ModelSurfaceCard {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("专属仓库目录格式", color = GlassPalette.Ink, fontSize = 12.sp, fontWeight = FontWeight(700))
-            Text("catalog.json 使用 schema=2 和 roles 数组；每条需含 id、name、license、version、sampleRate、pth{url,sha256,size}，可带 index{url,sha256,size}。所有权重必须是 HTTPS。", color = GlassPalette.Ink2, fontSize = 10.sp)
         }
     }
 }

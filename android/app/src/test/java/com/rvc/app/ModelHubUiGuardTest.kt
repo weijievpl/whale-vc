@@ -24,7 +24,7 @@ class ModelHubUiGuardTest {
     @Test fun bottomBarIndicatorUsesRenderLayerInsteadOfLayoutOffset() {
         val bottom = source("ui/liquid/WhaleSlidingBottomBar.kt")
         assertTrue(bottom.contains("Animatable(0f)"))
-        assertTrue(bottom.contains("translationX = offsetPx.value"))
+        assertTrue(bottom.contains("if (dragging) dragOffsetPx else offsetPx.value"))
         assertTrue(bottom.contains("this.scaleX = scaleX.value"))
         assertTrue(bottom.contains("this.scaleY = scaleY.value"))
         assertTrue(bottom.contains("finally"))
@@ -68,6 +68,23 @@ class ModelHubUiGuardTest {
         assertFalse(hub.contains("sampleCloudPreviewItems"))
         assertFalse(hub.contains("ModelSource.BuiltIn"))
         assertFalse(hub.contains("guessRoleSource"))
-        assertTrue(source("GlassRealModelScreen.kt").contains("listOf(\"我的模型\", \"专属仓库\", \"魔搭社区\")"))
+        assertTrue(source("GlassRealModelScreen.kt").contains("listOf(\"我的模型\", \"内置模型\", \"魔搭社区\")"))
+    }
+
+    @Test fun builtInModelTabHidesDeveloperSourceDetails() {
+        val screen = source("GlassRealModelScreen.kt")
+        assertTrue(screen.contains("listOf(\"我的模型\", \"内置模型\", \"魔搭社区\")"))
+        assertTrue(screen.contains("官方音色库筹备中，敬请期待"))
+        assertFalse(screen.contains("catalog.json 使用 schema=2"))
+        assertFalse(screen.contains("owner/repo 或 GitHub raw catalog.json"))
+    }
+
+    @Test fun modelScopeDetailUsesVirtualizedListAndStickyFooter() {
+        val screen = source("GlassRealModelScreen.kt")
+        assertTrue(screen.contains("ModelScopeDetailDialog"))
+        assertTrue(screen.contains("LazyColumn("))
+        assertTrue(screen.contains("Modifier.weight(1f).fillMaxWidth()"))
+        assertTrue(screen.contains("下载并导入"))
+        assertTrue(screen.contains("ModelScopeSelectionPolicy.uniqueSiblingIndex"))
     }
 }
