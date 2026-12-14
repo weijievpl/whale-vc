@@ -50,75 +50,22 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import top.yukonga.miuix.kmp.basic.Text
 
-/**
- * 方案 A（双分页「我的模型 ｜ 模型广场」）专用模型条目模型。
- * 同时承载：已安装本地/内置角色、真实云端目录角色、离线示例预览。
- */
+/** 真实本地模型或经过目录校验的远端模型。 */
 internal data class ModelHubItem(
     val id: String,
     val name: String,
     val tag: String,
     val meta: String,
     val source: ModelSource,
-    val accentHex: Long,
+    val accentIndex: Int,
     val localRole: RoleInfo? = null,
     val incompleteReason: String? = null,
     val onlineEntry: Pair<Catalog.RoleEntry, Catalog.RoleFile>? = null,
-    val isPreviewSample: Boolean = false,
 )
 
 internal enum class ModelSource(val label: String) {
-    BuiltIn("内置"),
-    Cloud("云端"),
-    Local("本地"),
-}
-
-internal fun sampleCloudPreviewItems(): List<ModelHubItem> = listOf(
-    ModelHubItem(
-        id = "sample_hoshino",
-        name = "星野",
-        tag = "清亮少女 · 48kHz",
-        meta = "48 MB · 云端示例",
-        source = ModelSource.Cloud,
-        accentHex = 0xFF6B8AFF,
-        isPreviewSample = true,
-    ),
-    ModelHubItem(
-        id = "sample_linche",
-        name = "林澈",
-        tag = "温柔青年 · 48kHz",
-        meta = "52 MB · 云端示例",
-        source = ModelSource.Cloud,
-        accentHex = 0xFF28B994,
-        isPreviewSample = true,
-    ),
-    ModelHubItem(
-        id = "sample_suli",
-        name = "苏璃",
-        tag = "元气二次元 · 48kHz",
-        meta = "46 MB · 云端示例",
-        source = ModelSource.Cloud,
-        accentHex = 0xFFE86A92,
-        isPreviewSample = true,
-    ),
-    ModelHubItem(
-        id = "sample_chenmo",
-        name = "陈默",
-        tag = "磁性播音 · 48kHz",
-        meta = "54 MB · 云端示例",
-        source = ModelSource.Cloud,
-        accentHex = 0xFFD98448,
-        isPreviewSample = true,
-    ),
-)
-
-internal fun guessRoleSource(role: RoleInfo): ModelSource {
-    val id = role.modelId.removePrefix("disk:").lowercase()
-    return if (!id.contains("broken") && (id == "hutao" || id.contains("builtin") || id.contains("default"))) {
-        ModelSource.BuiltIn
-    } else {
-        ModelSource.Local
-    }
+    Cloud("专属仓库"),
+    Local("本地导入"),
 }
 
 internal fun buildCloudHubItems(
@@ -126,7 +73,6 @@ internal fun buildCloudHubItems(
     catalogRoles: List<Catalog.RoleEntry>,
     installedIds: Set<String>,
 ): Pair<List<ModelHubItem>, Boolean> {
-    val palette = longArrayOf(0xFF6B8AFF, 0xFF28B994, 0xFFE86A92, 0xFFD98448, 0xFF8E7CFF)
     if (onlineRoles.isNotEmpty()) {
         val list = onlineRoles.mapIndexed { idx, (entry, file) ->
             val mb = (file.size / (1024L * 1024L)).coerceAtLeast(1L)
@@ -145,9 +91,8 @@ internal fun buildCloudHubItems(
                     if (entry.desc.isNotBlank()) add(entry.desc)
                 }.joinToString(" · "),
                 source = ModelSource.Cloud,
-                accentHex = palette[idx % palette.size],
+                accentIndex = idx,
                 onlineEntry = entry to file,
-                isPreviewSample = false,
             )
         }
         return list to false
@@ -162,14 +107,13 @@ internal fun buildCloudHubItems(
                 tag = entry.sourceAuthor?.takeIf { it.isNotBlank() } ?: "云端目录",
                 meta = if (firstFile != null) "${mb} MB · 云端" else "云端目录",
                 source = ModelSource.Cloud,
-                accentHex = palette[idx % palette.size],
+                accentIndex = idx,
                 onlineEntry = firstFile?.let { entry to it },
-                isPreviewSample = false,
             )
         }
         return list to false
     }
-    return sampleCloudPreviewItems() to true
+    return emptyList<ModelHubItem>() to false
 }
 
 /** 方案 A 双分页胶囊：「我的模型 · N ｜ 模型广场」。 */
@@ -327,8 +271,8 @@ internal fun ModelDownloadBanner(
     val msg = when {
         downloading -> statusText ?: "正在下载模型…"
         !statusText.isNullOrBlank() -> statusText
-        showingSamples && !catalogError.isNullOrBlank() -> "云端目录暂不可达（$catalogError），当前展示云端广场预览"
-        showingSamples -> "当前展示云端广场预览 · 点「刷新」同步在线目录"
+        showingSamples && !catalogError.isNullOrBlank() -> "云端目录暂不可达（$catalogError）"
+        showingSamples -> "目录暂无可展示模型"
         else -> null
     } ?: return
     val shape = RoundedCornerShape(GlassPalette.wellRadius().dp)
@@ -468,7 +412,7 @@ private fun RowScope.ModelHubGridCard(
             if (item.localRole != null) {
                 ModelCardArt(item.localRole, active, avatarRevision, glyphSize = 30.sp, glyphBottomPadding = 0.dp)
             } else {
-                CloudPosterArt(item.name, Color(item.accentHex), glyphSize = 30.sp)
+                CloudPosterArt(item.name, GlassPalette.accentForRole(item.accentIndex), glyphSize = 30.sp)
             }
             val badgeBg = when {
                 active -> GlassPalette.Primary
@@ -539,11 +483,10 @@ private fun RowScope.ModelHubGridCard(
             incomplete -> "文件缺失"
             item.localRole != null -> "切换使用"
             downloading -> "下载中…"
-            item.isPreviewSample -> "云端预览"
             item.onlineEntry?.first?.canOneTapDownload == false -> "许可未知 · 仅展示"
             else -> "下载模型"
         }
-        val primaryStyle = !active && !incomplete && item.localRole == null && !item.isPreviewSample && item.onlineEntry?.first?.canOneTapDownload != false
+        val primaryStyle = !active && !incomplete && item.localRole == null && item.onlineEntry?.first?.canOneTapDownload != false
         Box(
             modifier = Modifier
                 .fillMaxWidth()

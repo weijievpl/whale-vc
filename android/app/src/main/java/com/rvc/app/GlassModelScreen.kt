@@ -98,6 +98,13 @@ fun GlassModelScreen(
     contentPadding: androidx.compose.foundation.layout.PaddingValues,
     onGoBus: () -> Unit = {},
     vm: RvcViewModel = viewModel(),
+) = GlassRealModelScreen(contentPadding, onGoBus, vm)
+
+@Composable
+private fun GlassModelScreenLegacy(
+    contentPadding: androidx.compose.foundation.layout.PaddingValues,
+    onGoBus: () -> Unit = {},
+    vm: RvcViewModel = viewModel(),
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val halActive by vm.halActive.collectAsStateWithLifecycle()
@@ -228,7 +235,7 @@ fun GlassModelScreen(
     }
     val localHubItems = remember(roles, currentRoleId) {
         roles.map { r ->
-            val src = guessRoleSource(r)
+            val src = ModelSource.Local
             val miss = ModelIntegrity.reason(r.dir)
             ModelHubItem(
                 id = r.modelId,
@@ -237,7 +244,7 @@ fun GlassModelScreen(
                     ?: "旧版（请用 .pth 重新导入）",
                 meta = if (r.modelId == currentRoleId) "当前使用中" else r.modelId.removePrefix("disk:"),
                 source = src,
-                accentHex = 0xFFFF5A3C,
+                accentIndex = 0,
                 localRole = r,
                 incompleteReason = miss,
             )
@@ -362,7 +369,7 @@ fun GlassModelScreen(
                             val r = roles[i]
                             val sel = i == selIdx
                             val act = r.modelId == currentRoleId
-                            val src = guessRoleSource(r)
+                            val src = ModelSource.Local
                             val scale by animateFloatAsState(
                                 targetValue = if (sel) 1f else 0.90f,
                                 animationSpec = if (reduceMotion) snap() else tween(320),
@@ -460,7 +467,7 @@ fun GlassModelScreen(
                                     )
                                     Text(
                                         r.modelId.removePrefix("disk:").takeUnless { it.equals(r.name, ignoreCase = true) }
-                                            ?: if (src == ModelSource.BuiltIn) "内置角色" else "已导入角色",
+                                            ?: "本地模型 · ${r.dir.name}",
                                         fontSize = 13.sp,
                                         color = CoverTextSecondary,
                                         maxLines = 1,
@@ -792,16 +799,6 @@ fun GlassModelScreen(
             }
         } else {
             // ===== 纯开源全芯片音色广场（Apache-2.0 六音色一键直导） =====
-            GlassVoicePlazaSection(
-                roles = roles,
-                currentRoleId = currentRoleId,
-                onUseRole = { roleId -> vm.setCurrentRole(roleId) },
-                onRoleInstalled = { roleId ->
-                    vm.refreshRoles()
-                    vm.setCurrentRole(roleId)
-                },
-                onStatus = { msg -> vm.postNotice(msg) },
-            )
             // ===== 更多云端与本地角色筛选网格 =====
             ModelFilterRow(
                 filters = listOf("全部", "内置/已装", "云端"),

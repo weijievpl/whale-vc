@@ -1,0 +1,473 @@
+package com.rvc.app
+
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.Text
+
+private const val MODEL_HUB_PREFS = "rvc_prefs"
+private const val PREF_GITHUB_CATALOG = "model_hub_github_catalog_url"
+
+@Composable
+internal fun GlassRealModelScreen(
+    contentPadding: PaddingValues,
+    onGoBus: () -> Unit,
+    vm: RvcViewModel,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val roles by vm.roles.collectAsStateWithLifecycle()
+    val currentRole by vm.currentRoleId.collectAsStateWithLifecycle()
+    val downloadState by vm.downloadState.collectAsStateWithLifecycle()
+    val downloading by vm.downloading.collectAsStateWithLifecycle()
+    val progress by vm.downloadProgress.collectAsStateWithLifecycle()
+    var sourceTab by remember { mutableIntStateOf(0) }
+    var manageTarget by remember { mutableStateOf<RoleInfo?>(null) }
+    var pthUri by remember { mutableStateOf<Uri?>(null) }
+    var pthName by remember { mutableStateOf("") }
+    var communityModel by remember { mutableStateOf<ModelScopeCatalog.ModelCard?>(null) }
+    var selectedPth by remember { mutableStateOf<ModelHubNetwork.ModelScopeFile?>(null) }
+    var selectedIndex by remember { mutableStateOf<ModelHubNetwork.ModelScopeFile?>(null) }
+    var confirmCommunity by remember { mutableStateOf(false) }
+    var communityImportJob by remember { mutableStateOf<Job?>(null) }
+    var communityImporting by remember { mutableStateOf(false) }
+    var communityProgressText by remember { mutableStateOf("正在准备社区模型…") }
+    var communityProgressPercent by remember { mutableIntStateOf(0) }
+
+    var githubInput by remember {
+        mutableStateOf(context.getSharedPreferences(MODEL_HUB_PREFS, Context.MODE_PRIVATE)
+            .getString(PREF_GITHUB_CATALOG, null)
+            ?: GitHubModelSource.fromRepository("${GitHubModelSource.DEFAULT_OWNER}/${GitHubModelSource.DEFAULT_REPO}")!!.catalogUrl)
+    }
+    var githubEntries by remember { mutableStateOf(emptyList<UniversalVoiceCatalog.UniversalVoiceEntry>()) }
+    var githubError by remember { mutableStateOf<String?>(null) }
+    var githubLoading by remember { mutableStateOf(false) }
+    var modelQuery by remember { mutableStateOf("RVC") }
+    var modelResults by remember { mutableStateOf(emptyList<ModelScopeCatalog.ModelCard>()) }
+    var modelError by remember { mutableStateOf<String?>(null) }
+    var modelLoading by remember { mutableStateOf(false) }
+    var modelFiles by remember { mutableStateOf(emptyList<ModelHubNetwork.ModelScopeFile>()) }
+    var filesError by remember { mutableStateOf<String?>(null) }
+    var filesLoading by remember { mutableStateOf(false) }
+    val plazaState by VoicePlazaController.state.collectAsState()
+
+    val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(vm::importRole)
+    }
+    val pthPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            pthUri = uri
+            pthName = runCatching {
+                context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    val col = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (c.moveToFirst() && col >= 0) c.getString(col) else null
+                }
+            }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "model.pth"
+        }
+    }
+    val indexPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val source = pthUri ?: return@rememberLauncherForActivityResult
+        vm.importPth(source, uri, pthName)
+        pthUri = null
+    }
+
+    fun refreshGithub() {
+        val text = githubInput.trim()
+        val config = if (text.startsWith("https://", true)) GitHubModelSource.fromRawCatalogUrl(text)
+            else GitHubModelSource.fromRepository(text)
+        if (config == null) {
+            githubError = "请输入 owner/repo 或有效的 GitHub raw catalog.json 地址"
+            githubEntries = emptyList()
+            return
+        }
+        githubInput = config.catalogUrl
+        context.getSharedPreferences(MODEL_HUB_PREFS, Context.MODE_PRIVATE).edit()
+            .putString(PREF_GITHUB_CATALOG, config.catalogUrl).apply()
+        githubLoading = true
+        githubError = null
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { GitHubVoiceCatalogClient.fetch(config.catalogUrl) }
+            githubEntries = result.entries
+            githubError = result.error
+            githubLoading = false
+        }
+    }
+
+    fun searchModels() {
+        if (modelQuery.isBlank()) {
+            modelError = "请输入搜索关键词"
+            return
+        }
+        modelLoading = true
+        modelError = null
+        scope.launch {
+            val result = runCatching { ModelHubNetwork.searchModelScope(modelQuery.trim()) }
+                .getOrElse { ModelScopeCatalog.SearchResult(emptyList(), listOf(it.message ?: "搜索失败")) }
+            modelResults = result.models
+            modelError = result.issues.joinToString("；").ifBlank { if (result.models.isEmpty()) "没有找到公开模型" else null }
+            modelLoading = false
+        }
+    }
+
+    fun openModel(model: ModelScopeCatalog.ModelCard) {
+        communityModel = model
+        modelFiles = emptyList()
+        filesError = null
+        filesLoading = true
+        selectedPth = null
+        selectedIndex = null
+        scope.launch {
+            val result = runCatching { ModelHubNetwork.listModelScopeFiles(model) }
+                .getOrElse { ModelHubNetwork.ModelScopeFilesResult(emptyList(), emptyList(), listOf(it.message ?: "读取仓库文件失败")) }
+            modelFiles = result.files
+            filesError = (result.issues + result.rejected.take(3).map { "已过滤不安全文件：$it" }).joinToString("；")
+                .ifBlank { if (result.files.isEmpty()) "仓库中没有可导入的 .pth/.index 文件" else null }
+            filesLoading = false
+        }
+    }
+
+    LaunchedEffect(plazaState.lastInstalledRoleId) {
+        val id = plazaState.lastInstalledRoleId ?: return@LaunchedEffect
+        VoicePlazaController.consumeLastInstalledRole(id)
+        vm.refreshRoles().join()
+        vm.setCurrentRole(id)
+        vm.postNotice("模型导入完成，可在我的模型中使用")
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(contentPadding)
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("模型库", color = GlassPalette.Ink, fontSize = 25.sp, fontWeight = FontWeight(700))
+                Text("真实模型 · 安全导入 · 端上转换", color = GlassPalette.Ink2, fontSize = 11.sp)
+            }
+            ModelActionPill("＋ 导入", accent = true) { zipPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
+        }
+        ModelSourceTabs(sourceTab) { sourceTab = it }
+        if (downloading) ModelStatusCard(downloadState ?: "正在导入…", "${progress.coerceIn(0, 100)}%")
+        if (communityImporting) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                ModelStatusCard(communityProgressText, "$communityProgressPercent%", Modifier.weight(1f))
+                ModelActionPill("取消") { communityImportJob?.cancel() }
+            }
+        }
+
+        when (sourceTab) {
+            0 -> {
+                Text("我的模型 · ${roles.size}", color = GlassPalette.Ink2, fontSize = 12.sp)
+                if (roles.isEmpty()) {
+                    ModelEmptyCard("还没有本地模型", "选择 .pth/.index 或 .zip 后，会在本机转换并显示真实状态。")
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        roles.forEach { role ->
+                            val missing = ModelIntegrity.reason(role.dir)
+                            ModelSurfaceCard {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(role.name.replace('_', ' '), color = GlassPalette.Ink, fontSize = 15.sp,
+                                            fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(if (missing == null) "${role.dir.name} · ${if (role.modelId.startsWith("disk:")) "外部模型已检测" else "本机导入已检测"} · ${if (role.modelId == currentRole) "使用中" else "可用"}"
+                                            else "${role.dir.name} · 已检测到角色记录，但模型不完整：$missing",
+                                            color = if (missing == null) GlassPalette.Ink2 else GlassPalette.Warn,
+                                            fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    if (role.modelId != currentRole && missing == null) {
+                                        ModelActionPill("使用") { vm.setCurrentRole(role.modelId) }
+                                    }
+                                    Spacer(Modifier.width(6.dp))
+                                    ModelActionPill("⋯") { manageTarget = role }
+                                }
+                            }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ModelActionPill("导入 .pth / .index", accent = true) { pthPicker.launch(arrayOf("*/*")) }
+                    ModelActionPill("导入 .zip") { zipPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
+                }
+                Text("支持 RVC .pth + 可选 .index，以及本地角色 ZIP。只显示可检测到的真实导入状态。",
+                    color = GlassPalette.Ink3, fontSize = 11.sp)
+            }
+            1 -> {
+                Text("专属仓库 · GitHub", color = GlassPalette.Ink, fontSize = 17.sp, fontWeight = FontWeight(700))
+                Text("默认 weijievpl/whale-vc-models。支持 owner/repo 或 raw catalog.json URL，设置会保存在本机。",
+                    color = GlassPalette.Ink2, fontSize = 11.sp)
+                ModelInput(githubInput, { githubInput = it }, "owner/repo 或 GitHub raw catalog.json")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ModelActionPill(if (githubLoading) "读取中…" else "读取仓库", accent = true, onClick = ::refreshGithub)
+                    ModelActionPill("恢复默认") {
+                        githubInput = GitHubModelSource.fromRepository("${GitHubModelSource.DEFAULT_OWNER}/${GitHubModelSource.DEFAULT_REPO}")!!.catalogUrl
+                        refreshGithub()
+                    }
+                }
+                if (githubLoading) ModelEmptyCard("正在读取目录…", "目录最多 2 MiB，并使用 UniversalVoiceCatalog 严格校验。")
+                githubError?.let { ModelEmptyCard("暂无可导入模型", it) }
+                githubEntries.forEach { entry ->
+                    UniversalEntryCard(entry, installed = roles.any { it.modelId == entry.id }) {
+                        VoicePlazaController.launchInstall(context, entry) { message -> vm.postNotice(message) }
+                    }
+                }
+                ModelFormatCard()
+            }
+            else -> {
+                Text("魔搭社区 · ModelScope", color = GlassPalette.Ink, fontSize = 17.sp, fontWeight = FontWeight(700))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ModelInput(modelQuery, { modelQuery = it }, "搜索关键词，例如 RVC", Modifier.weight(1f))
+                    ModelActionPill(if (modelLoading) "搜索中…" else "搜索", accent = true, onClick = ::searchModels)
+                }
+                Text("只检索 modelscope.cn 公开信息。开始下载前会要求确认模型来源与使用合规。",
+                    color = GlassPalette.Warn, fontSize = 11.sp)
+                modelError?.let { ModelEmptyCard("搜索状态", it) }
+                modelResults.forEach { model ->
+                    ModelSurfaceCard {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(model.name, color = GlassPalette.Ink, fontSize = 14.sp, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${model.author ?: model.namespace} · 下载 ${model.downloads ?: 0} · 喜欢 ${model.likes ?: 0}", color = GlassPalette.Ink2, fontSize = 10.sp)
+                                }
+                                ModelActionPill(if (communityModel?.repoId == model.repoId) "已展开" else "查看文件") { openModel(model) }
+                            }
+                            Text(model.description.orEmpty().ifBlank { "暂无简介" }, color = GlassPalette.Ink3, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text("许可：${model.license ?: "未声明 · 需自行核验"}", color = GlassPalette.Warn, fontSize = 10.sp)
+                            if (communityModel?.repoId == model.repoId) {
+                                if (filesLoading) Text("正在读取仓库文件…", color = GlassPalette.Ink2, fontSize = 11.sp)
+                                filesError?.let { Text(it, color = GlassPalette.Warn, fontSize = 10.sp) }
+                                modelFiles.forEach { sourceFile ->
+                                    val file = sourceFile.metadata
+                                    Row(Modifier.fillMaxWidth().clickable {
+                                        if (file.kind == ModelScopeCatalog.FileKind.PTH) {
+                                            selectedPth = if (selectedPth?.metadata?.path == file.path) null else sourceFile
+                                        } else {
+                                            selectedIndex = if (selectedIndex?.metadata?.path == file.path) null else sourceFile
+                                        }
+                                    }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(if (file.kind == ModelScopeCatalog.FileKind.PTH) "[${if (selectedPth?.metadata?.path == file.path) "✓" else "○"}]" else "[${if (selectedIndex?.metadata?.path == file.path) "✓" else "○"}]")
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(file.path, Modifier.weight(1f), color = GlassPalette.Ink2, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("${(file.sizeBytes / 1048576).coerceAtLeast(1)} MB", color = GlassPalette.Ink3, fontSize = 9.sp)
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    ModelActionPill("导入所选 .pth${if (selectedIndex != null) " + .index" else ""}", accent = true,
+                                        onClick = {
+                                            when {
+                                                selectedPth == null -> Unit
+                                                selectedPth?.sha256.isNullOrBlank() -> filesError = "所选 .pth 没有可验证的 SHA-256，已禁用下载"
+                                                selectedIndex != null && selectedIndex?.sha256.isNullOrBlank() -> filesError = "所选 .index 没有可验证的 SHA-256，已禁用整单导入"
+                                                else -> confirmCommunity = true
+                                            }
+                                        })
+                                    if (selectedPth != null && selectedPth?.sha256.isNullOrBlank()) Text("缺少SHA-256，安全下载已禁用", color = GlassPalette.Warn, fontSize = 9.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+
+    pthUri?.let { source ->
+        androidx.compose.ui.window.Dialog(onDismissRequest = { pthUri = null }) {
+            ModelSurfaceCard {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("关联可选 .index", color = GlassPalette.Ink, fontSize = 16.sp, fontWeight = FontWeight(700))
+                    Text("模型：$pthName。选择同名索引文件，或跳过直接转换。", color = GlassPalette.Ink2, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ModelActionPill("选择 .index") { indexPicker.launch(arrayOf("*/*")) }
+                        ModelActionPill("跳过") { vm.importPth(source, null, pthName); pthUri = null }
+                    }
+                }
+            }
+        }
+    }
+    if (confirmCommunity) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { confirmCommunity = false }) {
+            ModelSurfaceCard {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("社区模型合规确认", color = GlassPalette.Ink, fontSize = 16.sp, fontWeight = FontWeight(700))
+                    Text("请自行确认模型权重及训练数据的来源、许可和用途符合当地法律及平台规则。ModelScope 的公开可见不代表自动获得再分发或商用授权。下载文件会受 HTTPS 主机、SHA-256 与 2 GiB 单文件上限保护。",
+                        color = GlassPalette.Ink2, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ModelActionPill("取消") { confirmCommunity = false }
+                        ModelActionPill("我已核验，开始导入", accent = true) {
+                            confirmCommunity = false
+                            val model = communityModel
+                            val pth = selectedPth
+                            if (model != null && pth != null && !pth.sha256.isNullOrBlank()) {
+                                communityImporting = true
+                                communityProgressPercent = 0
+                                communityImportJob = scope.launch {
+                                    var lastStage = ""
+                                    var lastBucket = -1
+                                    try {
+                                        val result = ModelHubNetwork.importModelScopeFiles(
+                                            context = context,
+                                            card = model,
+                                            pth = pth,
+                                            index = selectedIndex,
+                                            licenseConfirmed = true,
+                                            onProgress = { state ->
+                                                val pct = state.percent?.coerceIn(0, 100) ?: 0
+                                                val bucket = pct / 5
+                                                if (state.stage != lastStage || bucket != lastBucket) {
+                                                    lastStage = state.stage
+                                                    lastBucket = bucket
+                                                    communityProgressText = state.stage
+                                                    communityProgressPercent = pct
+                                                }
+                                            },
+                                        )
+                                        val imported = result.imported
+                                        vm.postNotice(result.error ?: "ModelScope 模型已导入")
+                                        if (imported != null) {
+                                            vm.refreshRoles().join()
+                                            vm.setCurrentRole(imported.roleId)
+                                        }
+                                    } catch (_: CancellationException) {
+                                        vm.postNotice("社区模型导入已取消")
+                                    } finally {
+                                        communityImporting = false
+                                        communityImportJob = null
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    manageTarget?.let { role ->
+        RoleManageDialog(role, role.modelId == currentRole, onDismiss = { manageTarget = null },
+            onChangeCover = {}, onDelete = { vm.deleteRole(role.modelId) })
+    }
+}
+
+@Composable
+private fun ModelSourceTabs(selected: Int, onSelect: (Int) -> Unit) {
+    val labels = listOf("我的模型", "专属仓库", "魔搭社区")
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(GlassPalette.SurfaceAlt)
+        .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(14.dp)).padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        labels.forEachIndexed { index, label ->
+            Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                .background(if (index == selected) GlassPalette.primarySoft() else GlassPalette.SurfaceAlt)
+                .clickable { onSelect(index) }.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                Text(label, color = if (index == selected) GlassPalette.Primary else GlassPalette.Ink2,
+                    fontSize = 11.sp, fontWeight = if (index == selected) FontWeight(700) else FontWeight(500), maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModelSurfaceCard(
+    modifier: Modifier = Modifier,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(GlassPalette.Surface)
+        .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(16.dp)).padding(13.dp), content = content)
+}
+
+@Composable
+private fun ModelEmptyCard(title: String, detail: String) {
+    ModelSurfaceCard {
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(title, color = GlassPalette.Ink, fontSize = 13.sp, fontWeight = FontWeight(700))
+            Text(detail, color = GlassPalette.Ink2, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun ModelStatusCard(status: String, percent: String, modifier: Modifier = Modifier) {
+    ModelSurfaceCard(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(status, Modifier.weight(1f), color = GlassPalette.Primary, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(percent, color = GlassPalette.Primary, fontSize = 11.sp, fontWeight = FontWeight(700))
+        }
+    }
+}
+
+@Composable
+private fun ModelInput(value: String, onValue: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
+    BasicTextField(value = value, onValueChange = onValue, modifier = modifier.fillMaxWidth()
+        .clip(RoundedCornerShape(11.dp)).background(GlassPalette.SurfaceAlt).border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(11.dp))
+        .padding(horizontal = 11.dp, vertical = 10.dp), singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(color = GlassPalette.Ink, fontSize = 12.sp),
+        decorationBox = { inner -> Box { if (value.isEmpty()) Text(hint, color = GlassPalette.Ink3, fontSize = 12.sp); inner() } })
+}
+
+@Composable
+private fun UniversalEntryCard(entry: UniversalVoiceCatalog.UniversalVoiceEntry, installed: Boolean, onInstall: () -> Unit) {
+    ModelSurfaceCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(entry.name, color = GlassPalette.Ink, fontSize = 14.sp, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${entry.license} · ${entry.sampleRate / 1000} kHz · ${(entry.pth.size / 1048576).coerceAtLeast(1)} MB${if (entry.index != null) " + index" else ""}",
+                    color = GlassPalette.Ink2, fontSize = 10.sp)
+                entry.attribution?.let { Text(it, color = GlassPalette.Ink3, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            }
+            ModelActionPill(if (installed) "已安装" else "下载并转换", accent = !installed, onClick = onInstall)
+        }
+    }
+}
+
+@Composable
+private fun ModelFormatCard() {
+    ModelSurfaceCard {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("专属仓库目录格式", color = GlassPalette.Ink, fontSize = 12.sp, fontWeight = FontWeight(700))
+            Text("catalog.json 使用 schema=2 和 roles 数组；每条需含 id、name、license、version、sampleRate、pth{url,sha256,size}，可带 index{url,sha256,size}。所有权重必须是 HTTPS。", color = GlassPalette.Ink2, fontSize = 10.sp)
+        }
+    }
+}

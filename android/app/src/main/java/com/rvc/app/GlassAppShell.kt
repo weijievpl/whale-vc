@@ -20,7 +20,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -72,8 +71,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.rvc.app.ui.liquid.WhaleSlidingBottomBar
 import com.rvc.app.island.IslandCommand
 import com.rvc.app.island.IslandStateBus
@@ -192,7 +189,6 @@ fun GlassAppShell(
     val themeContext = LocalContext.current
     val themeStore = remember(themeContext) { com.rvc.app.theme.CustomThemeStore(themeContext) }
     val themeVersion by com.rvc.app.theme.CustomThemeStore.changes.collectAsState()
-    val themeBlur by com.rvc.app.theme.CustomThemeStore.blurDp.collectAsState()
     val themeOverlay by com.rvc.app.theme.CustomThemeStore.overlayAlpha.collectAsState()
     var themePhoto by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     LaunchedEffect(themeStore, themeVersion) {
@@ -215,7 +211,6 @@ fun GlassAppShell(
         }
         themePhoto = decoded
     }
-    val rootBackdrop = rememberLayerBackdrop()
     val skin by vm.glassSkin.collectAsStateWithLifecycle()
     val themeMode by vm.glassThemeMode.collectAsStateWithLifecycle()
     val reduceMotion by vm.glassReduceMotion.collectAsStateWithLifecycle()
@@ -290,9 +285,9 @@ fun GlassAppShell(
                 bitmap = photo,
                 contentDescription = "自定义背景照片",
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().blur(themeBlur.dp),
+                modifier = Modifier.fillMaxSize(),
             )
-            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = themeOverlay)))
+            Box(Modifier.fillMaxSize().background(GlassPalette.OverlayBlack80.copy(alpha = themeOverlay)))
         }
         val engineRunning by vm.halActive.collectAsStateWithLifecycle()
         val injectRunning by vm.injectRunning.collectAsStateWithLifecycle()
@@ -308,21 +303,9 @@ fun GlassAppShell(
                 )
             }
         }
-        if (photo == null) {
-            when (skin) {
-                "eng" -> Box(Modifier.fillMaxSize()) {
-                    EngGridBackdrop(modifier = Modifier.fillMaxSize())
-                    AppAmbientGlow(
-                        running = engineRunning,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                "frost" -> Box(Modifier.fillMaxSize()) {
-                    AuroraBackground(running = engineRunning, modifier = Modifier.fillMaxSize())
-                    FrostGrain(modifier = Modifier.fillMaxSize())
-                }
-            }
-        }
+        // 120Hz foreground: keep the page backing surface static. The old animated
+        // aurora, grain and backdrop capture continuously invalidated full-screen layers.
+        if (photo == null) Box(Modifier.fillMaxSize().background(GlassPalette.Surface))
 
         AnimatedContent(
             targetState = current.coerceIn(0, tabs.lastIndex),
@@ -350,7 +333,6 @@ fun GlassAppShell(
             label = "glass-page",
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(rootBackdrop)
                 .padding(bottom = GlassBottomNavGeometry.BarHeight + safeBottom + 8.dp)
                 .fadeVerticalEdges(topHeight = safeTop + 24.dp, bottomHeight = 40.dp),
         ) { index ->
@@ -403,7 +385,6 @@ fun GlassAppShell(
                 selectedIndex = current,
                 onSelected = { current = it },
                 tabsCount = tabs.size,
-                backdrop = rootBackdrop,
                 modifier = Modifier.fillMaxSize(),
             ) { index, selected ->
                 val tab = tabs[index]

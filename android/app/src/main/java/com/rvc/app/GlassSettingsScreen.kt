@@ -144,7 +144,6 @@ fun GlassSettingsScreen(
         islandEnabled = com.rvc.app.island.IslandOverlayService.setEnabled(settingsContext, wanted) && wanted
     }
     val photoImportScope = rememberCoroutineScope()
-    val blurDp by com.rvc.app.theme.CustomThemeStore.blurDp.collectAsState()
     val overlayAlpha by com.rvc.app.theme.CustomThemeStore.overlayAlpha.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
     var hotkeyEnabled by remember { mutableStateOf(false) }
@@ -432,8 +431,8 @@ fun GlassSettingsScreen(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SkinCard("eng", "工程", "细线 · 等宽数字", skin, vm::setGlassSkin)
-                SkinCard("frost", "磨砂", "极光背景 · 动态", skin, vm::setGlassSkin)
-                SkinCard("clay", "哑光软质", "无模糊 · 最省电", skin, vm::setGlassSkin)
+                SkinCard("frost", "实体", "纯色 · 轻描边", skin, vm::setGlassSkin)
+                SkinCard("clay", "哑光", "低绘制 · 轻量", skin, vm::setGlassSkin)
             }
         }
         } }
@@ -467,17 +466,16 @@ fun GlassSettingsScreen(
             SectionLabel2("自定义照片主题")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlassActionButton("选择照片", onClick = { photoPicker.launch(arrayOf("image/*")) }, modifier = Modifier.weight(1f))
-                GlassActionButton("恢复极光", onClick = { themeStore.clear(); customBackground = false }, modifier = Modifier.weight(1f))
+                GlassActionButton("恢复纯色背景", onClick = { themeStore.clear(); customBackground = false }, modifier = Modifier.weight(1f))
             }
-            Text("背景模糊 ${blurDp.toInt()}dp", fontSize=12.sp, color=GlassPalette.Ink2)
-            com.rvc.app.theme.PhotoThemeSlider(value=blurDp, valueRange=0f..25f, onValueChange=themeStore::setBlur)
             Text("蒙层压暗 ${(overlayAlpha*100).toInt()}%", fontSize=12.sp, color=GlassPalette.Ink2)
             com.rvc.app.theme.PhotoThemeSlider(value=overlayAlpha, valueRange=0f..1f, onValueChange=themeStore::setOverlay)
             Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                listOf(0xFFEC6A4A,0xFF5B8CFF,0xFFF27297,0xFFD56BFF,0xFF2FD3A6,0xFF1A1A22).forEach { color ->
-                    androidx.compose.foundation.layout.Box(Modifier.weight(1f).height(30.dp).clip(GlassPalette.PillShape).background(androidx.compose.ui.graphics.Color(color)).clickable {
-                        themeStore.setAccent(color.toInt())
-                        GlassPalette.setThemePrimary(androidx.compose.ui.graphics.Color(color))
+                (0..5).forEach { index ->
+                    val color = if (index < 5) GlassPalette.accentForRole(index) else GlassPalette.Ink
+                    androidx.compose.foundation.layout.Box(Modifier.weight(1f).height(30.dp).clip(GlassPalette.PillShape).background(color).clickable {
+                        themeStore.setAccent(color.value.toLong().toInt())
+                        GlassPalette.setThemePrimary(color)
                     })
                 }
             }
