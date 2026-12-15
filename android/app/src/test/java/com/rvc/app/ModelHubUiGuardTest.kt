@@ -34,6 +34,20 @@ class ModelHubUiGuardTest {
         assertFalse(bottom.contains(".offset(x ="))
     }
 
+    @Test fun bottomBarTintFollowsPillPositionNotTargetIndex() {
+        val bottom = source("ui/liquid/WhaleSlidingBottomBar.kt")
+        // 高亮由胶囊实际位置驱动，只在 graphicsLayer 中读取（不触发逐帧重组）。
+        assertTrue(bottom.contains("LiquidGlassPolicies.highlightFraction("))
+        assertTrue(bottom.contains("alpha = if (f.isNaN())"))
+        assertTrue(bottom.contains("content(index, false)"))
+        assertTrue(bottom.contains("content(index, true)"))
+        // 视觉副本清空语义，读屏不重复。
+        assertTrue(bottom.contains(".clearAndSetSemantics {}"))
+        // 点击松手即出发，不再只在拖拽时才启动胶囊动画。
+        assertTrue(bottom.contains("val releaseOffset = if (dragging) dragOffsetPx else Float.NaN"))
+        assertFalse(bottom.contains("content(index, selected)"))
+    }
+
     @Test fun shellKeepsVisitedTabsComposedWithoutAnimatedContent() {
         val shell = source("GlassAppShell.kt")
         assertTrue(shell.contains("visitedTabs"))
