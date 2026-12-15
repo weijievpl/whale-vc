@@ -258,10 +258,27 @@ fun GlassAppShell(
             )
         }
     }
-    // ViewModel StateFlow 是唯一来源；设置页点选后所有页面立即重组。
-    DisposableEffect(skin, resolvedThemeMode) {
-        GlassPalette.applySkin(skin, resolvedThemeMode)
-        onDispose { }
+    // 主题唯一真相源（PR-D2a）：皮肤/深浅来自 ViewModel StateFlow，显式选色/照片取色来自
+    // CustomThemeStore（themeVersion 驱动）；ThemeAccentResolver 一次求值后，在任何 Glass*
+    // 子页面读取 token 之前原子写入 GlassPalette。别处不得再写 Primary。
+    val themeColors = remember(themeStore, themeVersion) {
+        val explicit = themeStore.accentColor()
+        val photoColor = themeStore.photoColor()
+        explicit to photoColor
+    }
+    val themeAccent = remember(skin, resolvedThemeMode, themeColors) {
+        ThemeAccentResolver.resolve(
+            ThemeAccentInputs(
+                skin = skin,
+                mode = resolvedThemeMode,
+                explicitAccent = themeColors.first,
+                photoColor = themeColors.second,
+            ),
+        )
+    }
+    remember(skin, resolvedThemeMode, themeAccent) {
+        GlassPalette.applyTheme(skin, resolvedThemeMode, themeAccent)
+        themeAccent
     }
     // Glass 主题不等于 XML 宿主主题；切换时必须同步状态栏/导航栏图标的明暗。
     val view = LocalView.current
@@ -287,24 +304,8 @@ fun GlassAppShell(
         },
         label = "role-accent",
     )
-    GlassPalette.updateAccent(animatedAccent)
-    val themeColors = remember(themeStore, themeVersion) {
-        val explicit = themeStore.accentColor()
-        val photoColor = themeStore.photoColor()
-        Triple(explicit, photoColor, com.rvc.app.CustomThemeAccentPolicy.selectedAccent(photoColor, explicit))
-    }
-    val explicitAccent = themeColors.first
-    val activeThemeColor = themeColors.third ?: themeColors.second ?: 0xFFEC6A4A.toInt()
-    val dynamicPalette = com.rvc.app.ui.design.rememberWhaleDynamicPalette(
-        seedColor = androidx.compose.ui.graphics.Color(activeThemeColor),
-        darkTheme = resolvedThemeMode != "light",
-    )
-    val resolvedPrimary = if (themePhoto != null || explicitAccent != null) {
-        dynamicPalette.primary
-    } else {
-        androidx.compose.ui.graphics.Color(activeThemeColor)
-    }
-    GlassPalette.setThemePrimary(resolvedPrimary)
+    // 角色色只驱动封面/极光（CoverAccent），在组合提交后写入，绝不触碰 Primary。
+    androidx.compose.runtime.SideEffect { GlassPalette.setCoverAccent(animatedAccent) }
     CompositionLocalProvider(LocalGlassReduceMotion provides reduceMotion) {
     BoxWithConstraints(
         modifier = Modifier

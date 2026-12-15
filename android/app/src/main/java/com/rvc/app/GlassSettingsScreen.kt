@@ -540,7 +540,6 @@ fun GlassSettingsScreen(
                                 (c.blue * 255f + 0.5f).toInt().coerceIn(0, 255),
                             )
                         })
-                        GlassPalette.setThemePrimary(color)
                     })
                 }
             }

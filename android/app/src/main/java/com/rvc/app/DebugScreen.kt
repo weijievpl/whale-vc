@@ -56,7 +56,7 @@ fun DebugScreen(
         )
     }
     if (showGallery) {
-        GlassUiGallery(onClose = { showGallery = false })
+        GlassUiGallery(onClose = { showGallery = false }, onSelectTheme = { skin, mode -> vm.setGlassSkin(skin); vm.setGlassThemeMode(mode) })
         return
     }
     val latencyMs by vm.latencyMs.collectAsStateWithLifecycle()
