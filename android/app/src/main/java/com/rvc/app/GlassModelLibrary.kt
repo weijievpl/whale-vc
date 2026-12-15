@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -305,6 +306,33 @@ internal fun GradientCover(name: String, modifier: Modifier) {
             fontSize = 44.sp,
             fontWeight = FontWeight.Bold,
         )
+    }
+}
+
+/**
+ * 内置模型的真实封面：HTTPS 下载 + 内存 / 磁盘缓存（[CoverImageLoader]），加载中或失败时显示渐变首字占位。
+ * 解码只在 IO 线程；内存命中时首帧直接出图，滚动不闪。
+ */
+@Composable
+internal fun RemoteCoverView(name: String, coverUrl: String?, modifier: Modifier, decodeSize: androidx.compose.ui.unit.Dp = 220.dp) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val targetPx = with(androidx.compose.ui.platform.LocalDensity.current) { decodeSize.roundToPx().coerceAtLeast(24) }
+    val bitmap by androidx.compose.runtime.produceState(
+        initialValue = CoverImageLoader.peek(coverUrl, targetPx)?.asImageBitmap(),
+        coverUrl, targetPx,
+    ) {
+        if (value == null && coverUrl != null) value = CoverImageLoader.load(context, coverUrl, targetPx)?.asImageBitmap()
+    }
+    val image = bitmap
+    if (image != null) {
+        androidx.compose.foundation.Image(
+            bitmap = image,
+            contentDescription = "$name 的封面",
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = modifier,
+        )
+    } else {
+        GradientCover(name, modifier)
     }
 }
 

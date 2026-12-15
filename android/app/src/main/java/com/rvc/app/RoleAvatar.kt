@@ -125,7 +125,10 @@ fun RoleCoverView(
     revision: Long = 0L,
     decodeSize: Dp = 220.dp,
     initialFontSize: androidx.compose.ui.unit.TextUnit = 44.sp,
+    /** 本地目录里没有任何封面时，回退到该远程封面（内置模型安装早于封面联动时）。 */
+    fallbackCoverUrl: String? = null,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     // 【v0.3.4】文件定位在 remember 里做（只是 stat + listFiles，微秒级），
     // 真正的解码交给 produceState 在 IO 线程执行 —— 主线程零解码。
     // key 带上文件修改时间与目标像素：换图或改尺寸都会重新解码。
@@ -135,10 +138,10 @@ fun RoleCoverView(
     }
     val img by produceState<ImageBitmap?>(
         initialValue = null,
-        key1 = listOf(file?.absolutePath, file?.lastModified() ?: 0L, targetPx, revision),
+        key1 = listOf(file?.absolutePath, file?.lastModified() ?: 0L, targetPx, revision, fallbackCoverUrl),
     ) {
         if (file == null) {
-            value = null
+            value = fallbackCoverUrl?.let { CoverImageLoader.load(context, it, targetPx)?.asImageBitmap() }
             return@produceState
         }
         value = withContext(Dispatchers.IO) {
