@@ -384,10 +384,30 @@ class PrBAudioStabilityPolicyTest {
     @Test
     fun shellCaptureUidGuardEnforcesFourQuadrantFailClosedPolicy() {
         assertTrue(com.rvc.app.inject.ShellMicLifecycleGate.isAllowedShellCaptureUid(2000, 2000))
+        // Root-backed Shizuku runs as processUid=0 but normalizes AudioRecord attributionUid to shell 2000.
+        assertTrue(com.rvc.app.inject.ShellMicLifecycleGate.isAllowedShellCaptureUid(0, 2000))
+        assertFalse(com.rvc.app.inject.ShellMicLifecycleGate.isAllowedShellCaptureUid(0, 0))
         assertFalse(com.rvc.app.inject.ShellMicLifecycleGate.isAllowedShellCaptureUid(1000, 2000))
         assertFalse(com.rvc.app.inject.ShellMicLifecycleGate.isAllowedShellCaptureUid(2000, 1000))
-        assertFalse(com.rvc.app.inject.ShellMicLifecycleGate.isAllowedShellCaptureUid(0, 2000))
         assertFalse(com.rvc.app.inject.ShellMicLifecycleGate.isAllowedShellCaptureUid(10234, 10234))
+    }
+
+    @Test
+    fun rootShizukuProcessForcesNativeShellAttributionFallback() {
+        assertTrue(com.rvc.app.inject.ShellMicLifecycleGate.shouldForceShellAttributionFallback(0))
+        assertFalse(com.rvc.app.inject.ShellMicLifecycleGate.shouldForceShellAttributionFallback(2000))
+        assertFalse(com.rvc.app.inject.ShellMicLifecycleGate.shouldForceShellAttributionFallback(10234))
+    }
+
+    @Test
+    fun whaleInjectorServiceForcesShellAttributionWhenRunningAsRootShizuku() {
+        val candidates = listOf(
+            File("src/main/java/com/rvc/app/inject/WhaleInjectorService.kt"),
+            File("android/app/src/main/java/com/rvc/app/inject/WhaleInjectorService.kt"),
+        )
+        val service = candidates.firstOrNull { it.isFile }?.readText() ?: error("missing WhaleInjectorService.kt")
+        assertTrue(service.contains("forceNativeFallback = ShellMicLifecycleGate.shouldForceShellAttributionFallback(uidNow)"))
+        assertTrue(service.contains("ShellMicLifecycleGate.isAllowedShellCaptureUid(uidNow, ShellAudioRecord.REC_UID)"))
     }
 
     @Test

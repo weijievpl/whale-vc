@@ -1114,7 +1114,7 @@ class WhaleInjectorService : Binder {
             sampleRate = sr,
             bufBytes = bufBytes,
             ctx = shellCtx,
-            forceNativeFallback = false,
+            forceNativeFallback = ShellMicLifecycleGate.shouldForceShellAttributionFallback(uidNow),
             log = ::slog,
         )
         val rec = res.rec ?: run {
