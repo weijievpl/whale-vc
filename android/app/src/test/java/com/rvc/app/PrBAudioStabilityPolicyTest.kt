@@ -395,7 +395,7 @@ class PrBAudioStabilityPolicyTest {
     @Test
     fun rootShizukuServerLaunchesInjectorViaSu2000AndNeverFallsBackToUid0UserService() {
         val p = com.rvc.app.inject.InjectorLaunchPolicy
-        assertEquals(p.Route.SELF_LAUNCH, p.initialRoute(serverUid = 0, compatSelf = false, selfOk = false))
+        assertEquals(com.rvc.app.inject.InjectorLaunchPolicy.Route.SELF_LAUNCH, p.initialRoute(serverUid = 0, compatSelf = false, selfOk = false))
         assertFalse(p.mayFallbackToUserService(0))
         assertTrue(p.mayFallbackToUserService(2000))
         assertTrue(p.mayFallbackToUserService(-1))
