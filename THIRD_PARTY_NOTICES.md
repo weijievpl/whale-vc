@@ -70,7 +70,7 @@ The WhaleVC liquid-glass navigation and floating-island UI are independently imp
 | Compose Multiplatform(org.jetbrains.compose) | JetBrains | Apache-2.0 | Compose 运行时/基础组件(1.11.1) |
 | AndroidX Graphics Path | androidx.graphics:graphics-path (https://developer.android.com/jetpack/androidx/releases/graphics) | Apache-2.0 | APK native asset `libandroidx.graphics.path.so` |
 | ONNX Runtime | microsoft/onnxruntime (https://github.com/microsoft/onnxruntime) | MIT | `libonnxruntime.so`、`libonnxruntime4j_jni.so`（应用使用 ONNX Runtime 1.22.0） |
-| RNNoise | Xiph.Org Foundation / Jean-Marc Valin (https://github.com/xiph/rnnoise) | BSD-3-Clause | APK 内 `librnnoise.so`；二进制再分发须保留版权、条件与免责声明 |
+| RNNoise v0.2 | Xiph.Org Foundation / Jean-Marc Valin / Mozilla / Amazon (https://github.com/xiph/rnnoise) | BSD-3-Clause | 源码收录于 `android/app/src/main/cpp/third_party/rnnoise/`（官方 release `rnnoise-0.2.tar.gz`，commit `904a876dce1f9ab8860c0a5000ed151f9f6eef58`，包 SHA-256 `90fce4b00b9ff24c08dbfe31b82ffd43bae383d85c5535676d28b0a2b11c0d37`，未修改，含内置模型权重），由 CMake 构建为 APK 内 `librnnoise.so`；许可全文见同目录 `COPYING`，二进制再分发须保留版权、条件与免责声明 |
 | LLVM libc++ | LLVM 项目 (https://github.com/llvm/llvm-project/tree/main/libcxx) | Apache-2.0 + LLVM 例外 | NDK r28 提供的 16KB 对齐 `libc++_shared.so` |
 | WhaleRack native DSP | WhaleVC 自有实现 | GPL-3.0 | CMake 构建的 `libwhale_dsp.so`，不含 Echidna 上游实现 |
 | Oboe native audio engine | google/oboe (https://github.com/google/oboe) | Apache-2.0 | APK 内 `liboboe.so` 与 CMake 构建的 `liboboe_audio_engine.so`；Oboe 1.9.3 |
@@ -81,7 +81,7 @@ The WhaleVC liquid-glass navigation and floating-island UI are independently imp
 - M3 从 APK 移除了 14 个 Qualcomm QNN 专有 `.so`（HTP、System 与各架构 skel/stub）；另移除 WhaleVC 自有 GPL `libgsv_qnn.so`。Release 包均不应包含这些库。
 - QNN 2.42.0 仅在用户明确同意 Qualcomm AI Stack License 后，通过 `QnnPack` 从官方 Maven Central 坐标或公开镜像按需下载，并逐文件 SHA-256 校验；QNN 二进制不由 WhaleVC 仓库托管。
 - 用户未同意或未下载时，原生推理使用 ONNX Runtime CPU。许可证：https://softwarecenter.qualcomm.com/api/download/software/licenses/ai_model_hub/v1/LICENSE.pdf。
-- 本 APK 保留 `libonnxruntime.so`、`libonnxruntime4j_jni.so`、`librnnoise.so` 与运行所需支持库；RNNoise 是原有组件，M3 不改变其实现。
+- 本 APK 保留 `libonnxruntime.so`、`libonnxruntime4j_jni.so`、`librnnoise.so` 与运行所需支持库；RNNoise 是原有组件，M3 不改变其实现。PR-D3-D 起 `librnnoise.so` 不再使用预编译二进制，改由上表所列官方 v0.2 源码在 CI 中可复现构建。
 
 ## M3 按需下载的基础模型（不随 APK 分发）
 

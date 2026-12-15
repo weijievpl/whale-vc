@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22.1)
-project(whale_dsp_rack LANGUAGES CXX)
+project(whale_dsp_rack LANGUAGES C CXX)
 
 find_package(oboe REQUIRED CONFIG)
 
@@ -24,3 +24,38 @@ foreach(target whale_dsp oboe_audio_engine)
 endforeach()
 target_include_directories(whale_dsp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(oboe_audio_engine PRIVATE oboe::oboe)
+
+# ---- RNNoise v0.2（官方 Xiph 源码，可复现构建；替代来源不可追溯的预编译 librnnoise.so）----
+# 来源 / commit / SHA-256 见 third_party/rnnoise/README.whalevc.md。源文件列表与上游 Makefile.am 的
+# RNNOISE_SOURCES 一致；arm64 不需要 x86 RTCD。JNI 桥 rnnoise_jni.c 与库编进同一个 librnnoise.so。
+set(RNNOISE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/rnnoise")
+add_library(rnnoise SHARED
+    rnnoise_jni.c
+    ${RNNOISE_DIR}/src/denoise.c
+    ${RNNOISE_DIR}/src/rnn.c
+    ${RNNOISE_DIR}/src/pitch.c
+    ${RNNOISE_DIR}/src/kiss_fft.c
+    ${RNNOISE_DIR}/src/celt_lpc.c
+    ${RNNOISE_DIR}/src/nnet.c
+    ${RNNOISE_DIR}/src/nnet_default.c
+    ${RNNOISE_DIR}/src/parse_lpcnet_weights.c
+    ${RNNOISE_DIR}/src/rnnoise_data.c
+    ${RNNOISE_DIR}/src/rnnoise_tables.c
+)
+set_target_properties(rnnoise PROPERTIES OUTPUT_NAME rnnoise C_STANDARD 99 C_VISIBILITY_PRESET hidden)
+target_include_directories(rnnoise PRIVATE "${RNNOISE_DIR}/include" "${RNNOISE_DIR}/src")
+# 与上游 configure 默认一致：RNNOISE_BUILD + DISABLE_DEBUG_FLOAT（关闭 DNN 调试浮点路径）。
+target_compile_definitions(rnnoise PRIVATE RNNOISE_BUILD DISABLE_DEBUG_FLOAT)
+target_compile_options(rnnoise PRIVATE
+    -O2
+    -march=armv8-a
+    -ffunction-sections
+    -fdata-sections
+    -Wno-unused-parameter
+)
+target_link_options(rnnoise PRIVATE
+    -Wl,--gc-sections
+    -Wl,-z,max-page-size=16384
+    -Wl,--no-undefined
+)
+target_link_libraries(rnnoise PRIVATE m)

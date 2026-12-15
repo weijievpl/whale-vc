@@ -1416,7 +1416,8 @@ object AppAudioPreview {
                     }
                     if (!gtcrnApplied && rnn != null) {
                         if (!AudioMixBus.gtcrnEnabled) System.arraycopy(captureBuf, 0, rawCopy, 0, n)
-                        val m = rnn.process(captureBuf, rnnOut)
+                        // PR-D3D：只送本次实际读到的 n 个样本；量程换算只在 C 层做一次，captureBuf 不被改写。
+                        val m = rnn.process(captureBuf, n, rnnOut)
                         AudioMixBus.captureRawResidual(rawCopy, n, rnnOut, m)
                         if (m > 0) {
                             block = rnnOut; nproc = m
