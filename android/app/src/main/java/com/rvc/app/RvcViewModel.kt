@@ -78,6 +78,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun buildTelemetryReportMarkdown(): String = buildString {
+        // 导出前再同步一次机架总开关与模块：报告反映导出这一刻的真实开关，而不是最多 1 秒前的快照。
+        com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.updateSessionRuntimeFlags(
+            rackMasterEnabled = _rackEnabled.value,
+            rackModules = rackTelemetryModules(),
+        )
         append(com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.formatMarkdownReport(recentLimit = 24))
         append(UiFrameTracker.shared.formatMarkdownSection())
         append("\n## 5. 构建与状态快照\n")
@@ -3040,6 +3045,15 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     fun setReverbOn(v: Boolean) { _reverbOn.value = v; core.prefs.edit().putBoolean("rack_reverb_on", v).apply(); publishRackConfiguration() }
     fun setReverbWetPercent(v: Float) { _reverbWetPercent.value = v; core.prefs.edit().putFloat("rack_reverb_wet", v).apply(); publishRackConfiguration() }
 
+    /** 遥测用：机架里已打开的模块（与 rackJson 同一组开关，链路顺序）。只在非实时线程调用。 */
+    private fun rackTelemetryModules(): List<String> = com.rvc.app.nativeengine.RackTelemetryLabel.modules(
+        highpassOn = _highpassOn.value,
+        gateOn = _gateOn.value,
+        eqOn = _eqOn.value,
+        compOn = _compOn.value,
+        reverbOn = _reverbOn.value,
+    )
+
     /** 当前机架参数 → 兼容 EchidnaRack JSON 预设（供 AppAudioPreview 建引擎）。 */
     fun rackJson(): String? {
         val p = EchidnaRack.Params(
@@ -4062,6 +4076,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     earbackEnabled = _earbackEnabled.value,
                     injectMode = _injectMode.value.name,
                     injectRunning = _injectRunning.value,
+                    rackMasterEnabled = _rackEnabled.value,
+                    rackModules = rackTelemetryModules(),
                 )
 
                 if (!AppAudioPreview.isRunning()) {
