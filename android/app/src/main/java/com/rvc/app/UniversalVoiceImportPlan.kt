@@ -102,7 +102,7 @@ object UniversalVoiceImportPlan {
             add(ImportStep(ImportStepKind.PROBE_SOURCES, "并行探活全部候选源，选最快可达源"))
             add(ImportStep(ImportStepKind.DOWNLOAD_PTH, "下载 .pth（${entry.pth.size} 字节，SHA-256 校验）"))
             if (indexDest != null) {
-                add(ImportStep(ImportStepKind.DOWNLOAD_INDEX, "下载 .index（${entry.index!!.size} 字节，SHA-256 校验）"))
+                add(ImportStep(ImportStepKind.DOWNLOAD_INDEX, "下载 .index（${entry.index?.size ?: 0} 字节，SHA-256 校验）"))
             }
             add(ImportStep(ImportStepKind.VERIFY_FILES, "本地重算 size + SHA-256，复验已下载文件"))
             add(ImportStep(ImportStepKind.INSPECT_PTH, "打开 .pth 核对 f0/version/sr 准入"))

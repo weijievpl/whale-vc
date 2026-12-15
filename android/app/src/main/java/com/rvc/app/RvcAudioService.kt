@@ -44,7 +44,7 @@ class RvcAudioService : Service() {
         }
         WhaleVcTileService.requestSync(this)
         WhaleCommandCoordinator.syncRuntime(engineRunning = true, injectRunning = VirtualMicEngine.isRunning())
-        if (getSharedPreferences("island", MODE_PRIVATE).getBoolean("enabled", false) && android.provider.Settings.canDrawOverlays(this)) {
+        if (AppPrefs.of(this, PrefStore.ISLAND).getBoolean("enabled", false) && android.provider.Settings.canDrawOverlays(this)) {
             com.rvc.app.island.IslandOverlayService.setEnabled(this, true)
         }
         // Android 14+ 禁止后台重启 microphone FGS；使用 START_NOT_STICKY 防止被系统回收后后台自启抛 SecurityException

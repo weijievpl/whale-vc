@@ -1199,9 +1199,10 @@ internal fun ModelCardArt(
             withContext(Dispatchers.IO) { RoleAvatar.decodeScaled(file, 720) }
         }
     }
-    if (avatar != null) {
+    val avatarBitmap = avatar
+    if (avatarBitmap != null) {
         Image(
-            bitmap = avatar!!.asImageBitmap(),
+            bitmap = avatarBitmap.asImageBitmap(),
             contentDescription = "${role.name} 的头像",
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),

@@ -55,8 +55,12 @@ object WhaleShellMain {
         println("WhaleShellMain service ok，交 binder")
         val reply = sendBinder("$pkg.shellbinder", svc)
         val token = reply?.getBinder("token")
-        if (token == null) { println("WhaleShellMain: App 没收下 binder，退出"); System.out.flush(); exitVia(svc, "App 没收下 binder") }
-        token!!.linkToDeath({ println("WhaleShellMain: App 进程没了，退出"); System.out.flush(); exitVia(svc, "App 进程没了（WhaleShellMain 令牌 binder 死亡）") }, 0)
+        if (token == null) {
+            println("WhaleShellMain: App 没收下 binder，退出"); System.out.flush()
+            exitVia(svc, "App 没收下 binder")
+            return // killProcess 正常不会返回；万一返回也绝不带着空令牌继续往下走
+        }
+        token.linkToDeath({ println("WhaleShellMain: App 进程没了，退出"); System.out.flush(); exitVia(svc, "App 进程没了（WhaleShellMain 令牌 binder 死亡）") }, 0)
         println("WhaleShellMain ready")
         Looper.loop()
     }
@@ -75,19 +79,22 @@ object WhaleShellMain {
     private fun sendBinder(authority: String, b: IBinder): Bundle? {
         val sm = Class.forName("android.os.ServiceManager")
         val amBinder = sm.getMethod("getService", String::class.java).invoke(null, "activity") as IBinder
-        val am = Class.forName("android.app.IActivityManager\$Stub").getMethod("asInterface", IBinder::class.java).invoke(null, amBinder)!!
+        val am = Class.forName("android.app.IActivityManager\$Stub").getMethod("asInterface", IBinder::class.java).invoke(null, amBinder)
+            ?: throw IllegalStateException("拿不到 IActivityManager")
         val token = Binder()
         val get = am.javaClass.methods.first { it.name == "getContentProviderExternal" }
         val holder = when (get.parameterTypes.size) {
             4 -> get.invoke(am, authority, 0, token, "whalevc")
             else -> get.invoke(am, authority, 0, token)
         } ?: throw IllegalStateException("拿不到 provider $authority")
-        val provider = holder.javaClass.getField("provider").get(holder)!!
+        val provider = holder.javaClass.getField("provider").get(holder)
+            ?: throw IllegalStateException("provider $authority 为空")
         val extras = Bundle().apply { putBinder("binder", b) }
         try {
             // 只用带 authority 的那个重载（参数最多的）；4 参数的默认方法会把 authority 填成 "unknown"
             val call = provider.javaClass.methods.filter { it.name == "call" && it.parameterTypes.lastOrNull() == Bundle::class.java }
-                .maxByOrNull { it.parameterTypes.size }!!
+                .maxByOrNull { it.parameterTypes.size }
+                ?: throw IllegalStateException("provider 上找不到以 Bundle 结尾的 call 重载")
             println("WhaleShellMain 调用 " + call.parameterTypes.joinToString { it.simpleName })
             val pt = call.parameterTypes
             val a = arrayOfNulls<Any>(pt.size)

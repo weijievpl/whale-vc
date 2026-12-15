@@ -896,8 +896,9 @@ class NativeRvcEngine(
             env = OrtEnvironment.getEnvironment()
             // Load the generator first: its phone input dimension determines RVC v1/v2 feature selection.
             val genForUse = if (config.phaseLock) PhaseLock.prepare(genFile) ?: genFile else genFile
-            netGOrt = NativeOrtLoad.create(env, genForUse) { sessionOptions(effS) }
-            netGEmb = HubertFeature.embOf(netGOrt!!)
+            val genOrt = NativeOrtLoad.create(env, genForUse) { sessionOptions(effS) }
+            netGOrt = genOrt
+            netGEmb = HubertFeature.embOf(genOrt)
 
             val hubertSession = NativeOrtLoad.create(env, hubertFile) { sessionOptions(effF, true) }
             hubert = hubertSession
@@ -949,7 +950,7 @@ class NativeRvcEngine(
                 }
                 if (netGQnn != null) backendInUse = "QNN"
             }
-            val initialGenerator = GeneratorSession(role, netGOrt!!, netGQnn, qnnCtx, index, netGEmb)
+            val initialGenerator = GeneratorSession(role, genOrt, netGQnn, qnnCtx, index, netGEmb)
             activeGenerator = initialGenerator
             hotSwapCoordinator = NativeRoleHotSwapCoordinator(
                 load = { request, generation -> loadGeneratorSession(request, generation) },
@@ -1172,7 +1173,7 @@ class NativeRvcEngine(
     /** 特征模型预热：弱噪声跑 hubert + rmvpe（不输出）一次，逼出 ORT 内核初始化与 .ort 缓存生成。 */
     private fun warmFeat() {
         val z = java.util.Random(7).let { r -> FloatArray(HUBERT_IN) { (r.nextFloat() - 0.5f) * 0.01f } }
-        val hub = HubertFeature(env, hubert!!, effF)
+        val hub = HubertFeature(env, hubert ?: throw NativeEngineException("HuBERT 会话未就绪，无法预热"), effF)
         val a16 = decimator.process(FloatArray(WIN48) { 0f }, 0)
         hub.runHubert(a16, null, 0f, hubertEmb)
         runF0(z)
@@ -1219,7 +1220,7 @@ class NativeRvcEngine(
                 val tH = System.nanoTime()
                 val a16 = decimator.process(win48, adv)
                 val tR = System.nanoTime()
-                val hub = HubertFeature(env, hubert!!, effF)
+                val hub = HubertFeature(env, hubert ?: throw NativeEngineException("HuBERT 会话已关闭（停止 / 热切换中）"), effF)
                 // Read the published generator and acquire its session lease as one operation.
                 // If synExec published a replacement and began retiring the captured generator
                 // between those events, the lease helper rereads the publication and retries.

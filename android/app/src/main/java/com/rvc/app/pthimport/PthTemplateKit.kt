@@ -41,17 +41,16 @@ object PthTemplateKit {
                 }
             }
         }
-        if (!wanted.all { it in found }) return null
-        return Kit(
-            calBin = found["cal.bin"]!!,
-            files = mapOf(
-                "std.plan" to found["${base}_L35.plan"]!!,
-                "std.f32" to found["${base}_L35_f32.onnx"]!!,
-                "std.qdq" to found["${base}_L35_qdq.onnx"]!!,
-                "b50.plan" to found["${base}_L55.plan"]!!,
-                "b50.f32" to found["${base}_L55_f32.onnx"]!!,
-                "b50.qdq" to found["${base}_L55_qdq.onnx"]!!,
-            ),
-        )
+        // 任一模板文件缺失 → 返回 null 交由调用方提示，不再用非空断言在半解压状态下抛 NPE。
+        val calBin = found["cal.bin"] ?: return null
+        val files = listOf(
+            "std.plan" to "${base}_L35.plan",
+            "std.f32" to "${base}_L35_f32.onnx",
+            "std.qdq" to "${base}_L35_qdq.onnx",
+            "b50.plan" to "${base}_L55.plan",
+            "b50.f32" to "${base}_L55_f32.onnx",
+            "b50.qdq" to "${base}_L55_qdq.onnx",
+        ).associate { (key, leaf) -> key to (found[leaf] ?: return null) }
+        return Kit(calBin = calBin, files = files)
     }
 }

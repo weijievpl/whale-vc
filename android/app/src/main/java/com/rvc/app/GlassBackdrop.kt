@@ -389,13 +389,13 @@ val CoverScrim: Brush get() = Brush.verticalGradient(listOf(Color.Transparent, C
 object FrostTwinPrototype {
     private const val KEY = "frost_boot_pending"
     private const val ENABLED = "frost_twin_enabled"
-    fun enabled(context: android.content.Context): Boolean = context.getSharedPreferences("rvc_prefs", 0).getBoolean(ENABLED, false) &&
-        !context.getSharedPreferences("rvc_prefs", 0).getBoolean(KEY, false)
+    fun enabled(context: android.content.Context): Boolean = AppPrefs.of(context, PrefStore.MAIN).getBoolean(ENABLED, false) &&
+        !AppPrefs.of(context, PrefStore.MAIN).getBoolean(KEY, false)
     fun toggle(context: android.content.Context) {
-        val p = context.getSharedPreferences("rvc_prefs", 0)
+        val p = AppPrefs.of(context, PrefStore.MAIN)
         p.edit().putBoolean(KEY, true).putBoolean(ENABLED, !p.getBoolean(ENABLED, false)).apply()
     }
-    fun markFirstFrame(context: android.content.Context) { context.getSharedPreferences("rvc_prefs", 0).edit().putBoolean(KEY, false).apply() }
+    fun markFirstFrame(context: android.content.Context) { AppPrefs.of(context, PrefStore.MAIN).edit().putBoolean(KEY, false).apply() }
 }
 
 /** 底栏前景渐隐：不裁切滚动页，仅在导航上方建立可读性过渡。 */

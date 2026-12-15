@@ -144,7 +144,7 @@ object WhaleCommandCoordinator {
                     else -> return false
                 }
                 is IslandCommand.SetEarbackEnabled -> {
-                    app.getSharedPreferences("rvc_prefs", Context.MODE_PRIVATE).edit()
+                    AppPrefs.of(app, PrefStore.MAIN).edit()
                         .putBoolean(EarbackPolicy.PREFERENCE_KEY, command.enabled).apply()
                     AppAudioPreview.muteLocalPlayback = !command.enabled
                 }

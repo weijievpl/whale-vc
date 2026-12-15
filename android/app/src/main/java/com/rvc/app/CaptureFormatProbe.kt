@@ -83,7 +83,7 @@ object CaptureFormatProbe {
         val err = runCatching {
             val minB = AudioRecord.getMinBufferSize(SR, AudioFormat.CHANNEL_IN_MONO, enc)
             check(minB > 0) { "getMinBufferSize=$minB（该编码不支持）" }
-            rec = AudioRecord.Builder()
+            val r = AudioRecord.Builder()
                 .setAudioSource(src)
                 .setAudioFormat(
                     AudioFormat.Builder()
@@ -94,7 +94,7 @@ object CaptureFormatProbe {
                 )
                 .setBufferSizeInBytes(maxOf(minB * 2, BLOCK * 8 * 4))
                 .build()
-            val r = rec!!
+            rec = r
             check(r.state == AudioRecord.STATE_INITIALIZED) { "未初始化" }
             r.startRecording()
             var got = 0

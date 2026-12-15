@@ -29,7 +29,7 @@ data class PthImportResult(
     val indexBin: File?,
 ) {
     init { require(generatorStd != null || generatorB50 != null) { "至少要有一个生成器档位" } }
-    val primaryGenerator: File get() = generatorStd ?: generatorB50!!
+    val primaryGenerator: File get() = generatorStd ?: generatorB50 ?: error("至少要有一个生成器档位")
 }
 
 object PthConvert {

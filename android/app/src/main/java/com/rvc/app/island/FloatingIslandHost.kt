@@ -4,6 +4,9 @@
  */
 package com.rvc.app.island
 
+
+import com.rvc.app.AppPrefs
+import com.rvc.app.PrefStore
 import android.content.Context
 import android.graphics.PixelFormat
 import android.os.Build
@@ -37,7 +40,7 @@ internal class FloatingIslandHost(private val context: Context) {
     private var initialCutout: android.view.DisplayCutout? = null
     private var laidOutTriggerMode: IslandTriggerMode = IslandTriggerMode.HYBRID
     private var attachedExpanded: Boolean? = null
-    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val prefs = AppPrefs.of(context, PrefStore.ISLAND)
 
     fun show(expanded: Boolean = IslandStateBus.snapshot.value.expanded): Boolean {
         if (view != null && attachedExpanded == expanded) return true
@@ -59,8 +62,8 @@ internal class FloatingIslandHost(private val context: Context) {
         val savedX = readCollapsedX()
         val savedY = readCollapsedY()
         anchorWasPersisted = savedX != null && savedY != null
-        collapsedAnchor = if (anchorWasPersisted) {
-            val clamped = CutoutAnchorCalculator.clampCollapsedAnchor(savedX!!, savedY!!, displayWidthPx(), displayHeightPx(), pillWidth, estimatedPillHeightPx())
+        collapsedAnchor = if (savedX != null && savedY != null) {
+            val clamped = CutoutAnchorCalculator.clampCollapsedAnchor(savedX, savedY, displayWidthPx(), displayHeightPx(), pillWidth, estimatedPillHeightPx())
             enforceSafeTouchAnchor(clamped).also { lifted ->
                 if (lifted != clamped) persistCollapsedAnchor(lifted)
             }
@@ -349,7 +352,6 @@ internal class FloatingIslandHost(private val context: Context) {
     }
 
     companion object {
-        private const val PREFS = "island"
         private const val KEY_X_V2 = "collapsed_x_px_v2"
         private const val KEY_Y_V2 = "collapsed_y_px_v2"
         private const val KEY_X_V3 = "collapsed_x_px_v3"

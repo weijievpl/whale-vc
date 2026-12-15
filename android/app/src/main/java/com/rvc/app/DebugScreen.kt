@@ -49,7 +49,7 @@ fun DebugScreen(
     val dpdfStatus by vm.dpdfStatus.collectAsStateWithLifecycle()
     var oboeOutputEnabled by androidx.compose.runtime.remember(settingsContext) {
         androidx.compose.runtime.mutableStateOf(
-            settingsContext.getSharedPreferences("rvc_prefs", 0).getBoolean(
+            AppPrefs.of(settingsContext, PrefStore.MAIN).getBoolean(
                 OboeOutputPolicy.PREFERENCE_KEY,
                 OboeOutputPolicy.DEFAULT_ENABLED,
             ),
@@ -143,7 +143,7 @@ fun DebugScreen(
                         text = if (oboeOutputEnabled) "开（点击关闭）" else "关（点击开启）",
                         onClick = {
                             oboeOutputEnabled = !oboeOutputEnabled
-                            settingsContext.getSharedPreferences("rvc_prefs", 0).edit()
+                            AppPrefs.of(settingsContext, PrefStore.MAIN).edit()
                                 .putBoolean(OboeOutputPolicy.PREFERENCE_KEY, oboeOutputEnabled)
                                 .apply()
                         },

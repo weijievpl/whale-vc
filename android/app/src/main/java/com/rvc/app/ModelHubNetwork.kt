@@ -187,7 +187,7 @@ object ModelHubNetwork {
                 rawUrl = pth.metadata.downloadUrl,
                 dest = pthFile,
                 expectedSize = pth.metadata.sizeBytes,
-                expectedSha256 = pth.sha256!!,
+                expectedSha256 = requireNotNull(pth.sha256) { "模型文件缺少 SHA-256，拒绝下载" },
                 checkActive = ::cancellationCheck,
                 onProgress = { done, total -> progress("正在下载模型文件… $licenseNotice", done, total) },
             )
@@ -198,7 +198,7 @@ object ModelHubNetwork {
                     rawUrl = index.metadata.downloadUrl,
                     dest = indexFile,
                     expectedSize = index.metadata.sizeBytes,
-                    expectedSha256 = index.sha256!!,
+                    expectedSha256 = requireNotNull(index.sha256) { "索引文件缺少 SHA-256，拒绝下载" },
                     checkActive = ::cancellationCheck,
                     onProgress = { done, total -> progress("正在下载可选索引…", done, total) },
                 )
@@ -224,8 +224,8 @@ object ModelHubNetwork {
             cancellationCheck()
             if (converted == null) return@withContext ImportResult(null, conversionError ?: "模型转换失败")
 
-            if (conversionStage == null) return@withContext ImportResult(null, "转换未生成有效模型目录")
-            val safeStage = conversionStage!!.canonicalFile
+            val stage = conversionStage ?: return@withContext ImportResult(null, "转换未生成有效模型目录")
+            val safeStage = stage.canonicalFile
             val rolesDir = RoleManager.rolesDir(appContext.filesDir).canonicalFile
             require(safeStage.parentFile == rolesDir && safeStage.name.startsWith(".pth-stage-")) {
                 "转换暂存目录不符合安全边界"
@@ -360,7 +360,7 @@ object ModelHubNetwork {
         try {
             repeat(MAX_REDIRECTS + 1) { hop ->
                 checkActive()
-                connection = (URL(current).openConnection() as HttpURLConnection).apply {
+                val response = (URL(current).openConnection() as HttpURLConnection).apply {
                     connectTimeout = CONNECT_TIMEOUT_MS
                     readTimeout = READ_TIMEOUT_MS
                     instanceFollowRedirects = false
@@ -368,7 +368,7 @@ object ModelHubNetwork {
                     setRequestProperty("Accept-Encoding", "identity")
                     setRequestProperty("User-Agent", "WhaleVC-ModelHub/1.0")
                 }
-                val response = connection!!
+                connection = response
                 val code = response.responseCode
                 if (code in 300..399) {
                     val location = response.getHeaderField("Location") ?: error("模型下载重定向缺少Location")

@@ -1,6 +1,9 @@
 /* Copyright (C) 2026 WhaleVC contributors; SPDX-License-Identifier: GPL-3.0-only */
 package com.rvc.app.hotkey
 
+
+import com.rvc.app.AppPrefs
+import com.rvc.app.PrefStore
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -72,7 +75,7 @@ class RootInputService : Service() {
     }
 
     private fun setEnabledPreference(enabled: Boolean) {
-        getSharedPreferences(RootInputTransport.PREF_FILE, MODE_PRIVATE).edit()
+        AppPrefs.of(this, PrefStore.ROOT_VOLUME_INPUT).edit()
             .putBoolean(RootInputTransport.PREF_ENABLED, enabled).apply()
     }
 
@@ -86,7 +89,7 @@ class RootInputService : Service() {
     companion object {
         private const val EXTRA_ENABLED = "root_input_enabled"
         fun setEnabled(context: Context, enabled: Boolean): Boolean {
-            val prefs = context.getSharedPreferences(RootInputTransport.PREF_FILE, Context.MODE_PRIVATE)
+            val prefs = AppPrefs.of(context, PrefStore.ROOT_VOLUME_INPUT)
             prefs.edit().putBoolean(RootInputTransport.PREF_ENABLED, enabled).apply()
             return runCatching {
                 if (enabled) ContextCompat.startForegroundService(context, Intent(context, RootInputService::class.java).putExtra(EXTRA_ENABLED, true))

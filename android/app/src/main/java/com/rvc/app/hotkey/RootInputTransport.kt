@@ -2,6 +2,9 @@
 package com.rvc.app.hotkey
 
 
+
+import com.rvc.app.AppPrefs
+import com.rvc.app.PrefStore
 /** Pure parser for proc input-device stanzas; only event nodes advertising volume keys qualify. */
 object RootInputDeviceDiscovery {
     data class Candidate(val eventPath: String, val name: String, val evidence: Set<Int>)
@@ -154,19 +157,18 @@ class RootInputTransport(
     }
 
     companion object {
-        const val PREF_FILE = "root_volume_input"
         const val PREF_ENABLED = "enabled"
         const val DEFAULT_ENABLED = false
         private val SU_CANDIDATES = listOf("su", "/system/bin/su", "/data/adb/ksu/bin/su", "/data/adb/ap/bin/su", "/system/xbin/su", "/sbin/su", "/debug_ramdisk/su")
         /** Explicit user opt-in; absent preference is always disabled. */
         fun startIfEnabled(context: android.content.Context, transport: RootInputTransport): Boolean {
-            val enabled = context.getSharedPreferences(PREF_FILE, android.content.Context.MODE_PRIVATE).getBoolean(PREF_ENABLED, DEFAULT_ENABLED)
+            val enabled = AppPrefs.of(context, PrefStore.ROOT_VOLUME_INPUT).getBoolean(PREF_ENABLED, DEFAULT_ENABLED)
             return transport.start(enabled)
         }
         fun isEnabled(context: android.content.Context): Boolean =
-            context.getSharedPreferences(PREF_FILE, android.content.Context.MODE_PRIVATE).getBoolean(PREF_ENABLED, DEFAULT_ENABLED)
+            AppPrefs.of(context, PrefStore.ROOT_VOLUME_INPUT).getBoolean(PREF_ENABLED, DEFAULT_ENABLED)
         fun setEnabled(context: android.content.Context, enabled: Boolean) {
-            context.getSharedPreferences(PREF_FILE, android.content.Context.MODE_PRIVATE).edit().putBoolean(PREF_ENABLED, enabled).apply()
+            AppPrefs.of(context, PrefStore.ROOT_VOLUME_INPUT).edit().putBoolean(PREF_ENABLED, enabled).apply()
         }
     }
 

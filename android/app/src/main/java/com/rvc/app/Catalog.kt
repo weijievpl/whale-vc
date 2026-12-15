@@ -97,7 +97,7 @@ object Catalog {
         if (roles == null || roles.length() == 0) issues += CheckIssue(CheckIssue.Level.ERROR, "清单中没有任何角色")
         val seen = mutableSetOf<String>()
         for (i in 0 until (roles?.length() ?: 0)) {
-            val r = roles!!.optJSONObject(i) ?: continue
+            val r = roles?.optJSONObject(i) ?: continue
             val id = r.optString("id", "")
             if (id.isBlank()) { issues += CheckIssue(CheckIssue.Level.ERROR, "第 ${i + 1} 个角色缺少 id"); continue }
             if (!seen.add(id)) issues += CheckIssue(CheckIssue.Level.WARNING, "角色 id 重复：$id")

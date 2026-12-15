@@ -12,7 +12,7 @@ class RvcCore(applicationContext: Context) {
         const val DEFAULT_INDEX_RATE = 0.2f
     }
 
-    val prefs = ctx.getSharedPreferences("rvc_prefs", Context.MODE_PRIVATE)
+    val prefs = AppPrefs.of(ctx, PrefStore.MAIN)
     val appContext: Context get() = ctx
     val filesDir: File get() = ctx.filesDir
 
