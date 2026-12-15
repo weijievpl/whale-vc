@@ -355,7 +355,12 @@ fun GlassAppShell(
         )
         // 120Hz foreground: keep the page backing surface static. The old animated
         // aurora, grain and backdrop capture continuously invalidated full-screen layers.
-        if (photo == null) Box(Modifier.fillMaxSize().background(animatedSurface))
+        // 液态玻璃且无自定义照片：静态多彩雾面（drawWithCache 缓存画笔，零动画）；其余皮肤保持纯色底。
+        if (FrostFogTokens.enabled(skin, hasCustomPhoto = photo != null)) {
+            Box(Modifier.fillMaxSize().frostFogBackground())
+        } else if (photo == null) {
+            Box(Modifier.fillMaxSize().background(animatedSurface))
+        }
 
         Box(
             modifier = Modifier.fillMaxSize().clipToBounds()

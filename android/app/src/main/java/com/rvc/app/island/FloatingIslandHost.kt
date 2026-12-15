@@ -39,6 +39,8 @@ internal class FloatingIslandHost(private val context: Context) {
     private var userMovedSinceShow = false
     private var initialCutout: android.view.DisplayCutout? = null
     private var laidOutTriggerMode: IslandTriggerMode = IslandTriggerMode.HYBRID
+    /** 上次排版时的物理屏尺寸：小窗 / 分屏只改进程配置，物理屏不变就不重算锚点。 */
+    private var laidOutDisplay: IslandLayoutStabilityPolicy.DisplaySizePx? = null
     private var attachedExpanded: Boolean? = null
     private val prefs = AppPrefs.of(context, PrefStore.ISLAND)
 
@@ -46,6 +48,7 @@ internal class FloatingIslandHost(private val context: Context) {
         if (view != null && attachedExpanded == expanded) return true
         if (view != null) hide()
         if (!Settings.canDrawOverlays(context)) return false
+        laidOutDisplay = physicalDisplaySize()
         initialCutout = displayCutoutBeforeAttach()
         val hasV2X = prefs.contains(KEY_X_V2)
         val hasV2Y = prefs.contains(KEY_Y_V2)
@@ -114,12 +117,19 @@ internal class FloatingIslandHost(private val context: Context) {
             }
             if (!expanded) {
                 addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-                    if (!anchorWasPersisted && !userMovedSinceShow && attachedExpanded == false && v.width > 0) {
-                        collapsedAnchor = initialAnchor(v.width)
-                        lp.x = collapsedAnchor.x
-                        lp.y = collapsedAnchor.y
-                        runCatching { wm.updateViewLayout(v, lp) }
+                    // 只为首次放置自动居中，且偏移 > 2px 才 updateViewLayout：否则每次重排都会再触发本回调，
+                    // 小窗 / 分屏下形成「重排 → 回调 → 重排」的自激抖动。
+                    if (!IslandLayoutStabilityPolicy.canAutoRecenter(anchorWasPersisted, userMovedSinceShow, attachedExpanded == false) ||
+                        v.width <= 0
+                    ) return@addOnLayoutChangeListener
+                    val target = initialAnchor(v.width)
+                    if (!IslandLayoutStabilityPolicy.movedBeyondTolerance(lp.x, lp.y, target.x, target.y)) {
+                        return@addOnLayoutChangeListener
                     }
+                    collapsedAnchor = target
+                    lp.x = target.x
+                    lp.y = target.y
+                    runCatching { wm.updateViewLayout(v, lp) }
                 }
             }
             setOnTouchListener { _, event ->
@@ -136,10 +146,15 @@ internal class FloatingIslandHost(private val context: Context) {
             // collapsed anchor using the measured pill width, never overriding a user-dragged anchor.
             if (!expanded) {
                 compose.post {
-                    if (view === compose && !anchorWasPersisted && !userMovedSinceShow && attachedExpanded == false) {
-                        collapsedAnchor = initialAnchor(compose.width.takeIf { it > 0 } ?: estimatedPillWidthPx())
-                        lp.x = collapsedAnchor.x; lp.y = collapsedAnchor.y
-                        runCatching { wm.updateViewLayout(compose, lp) }
+                    if (view === compose &&
+                        IslandLayoutStabilityPolicy.canAutoRecenter(anchorWasPersisted, userMovedSinceShow, attachedExpanded == false)
+                    ) {
+                        val target = initialAnchor(compose.width.takeIf { it > 0 } ?: estimatedPillWidthPx())
+                        if (IslandLayoutStabilityPolicy.movedBeyondTolerance(lp.x, lp.y, target.x, target.y)) {
+                            collapsedAnchor = target
+                            lp.x = target.x; lp.y = target.y
+                            runCatching { wm.updateViewLayout(compose, lp) }
+                        }
                     }
                 }
             }
@@ -156,12 +171,18 @@ internal class FloatingIslandHost(private val context: Context) {
     }
 
     fun onConfigurationChanged() {
+        // 主界面进小米小窗 / 分屏时，本进程配置跟着小窗变，但物理屏没变：灵动岛原地不动，
+        // 绝不按小窗宽度重算居中锚点。只有旋转 / 折叠 / 分辨率变化才重新放置。
+        val display = physicalDisplaySize()
+        if (!IslandLayoutStabilityPolicy.displayChanged(laidOutDisplay, display)) return
+        laidOutDisplay = display
         initialCutout = displayCutoutBeforeAttach()
         val mode = IslandStateBus.snapshot.value.triggerMode
         val width = collapsedWidthPx(mode)
         collapsedAnchor = initialAnchor(width)
         anchorWasPersisted = false
-        relayoutForExpanded(IslandStateBus.snapshot.value.expanded)
+        // 只重排已显示的岛：用户关掉悬浮后，配置变化不得把它重新弹出来。
+        if (view != null) relayoutForExpanded(IslandStateBus.snapshot.value.expanded)
     }
 
     /** Resize/reposition without mutating the persisted collapsed anchor. */
@@ -311,13 +332,25 @@ internal class FloatingIslandHost(private val context: Context) {
     private fun displayCutout(v: ComposeView): android.view.DisplayCutout? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) v.rootWindowInsets?.displayCutout else null
 
-    private fun displayWidthPx(): Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        wm.currentWindowMetrics.bounds.width()
-    } else context.resources.displayMetrics.widthPixels
+    /**
+     * 物理屏尺寸。不能用 currentWindowMetrics / displayMetrics：主界面进小窗后，本进程（含悬浮岛服务）
+     * 的配置会跟着小窗变成小窗尺寸，按它居中灵动岛就会跳到小窗中间。
+     */
+    private fun physicalDisplaySize(): IslandLayoutStabilityPolicy.DisplaySizePx =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = wm.maximumWindowMetrics.bounds
+            IslandLayoutStabilityPolicy.DisplaySizePx(bounds.width(), bounds.height())
+        } else {
+            val real = android.graphics.Point()
+            @Suppress("DEPRECATION")
+            val display = wm.defaultDisplay
+            display.getRealSize(real)
+            IslandLayoutStabilityPolicy.DisplaySizePx(real.x, real.y)
+        }
 
-    private fun displayHeightPx(): Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        wm.currentWindowMetrics.bounds.height()
-    } else context.resources.displayMetrics.heightPixels
+    private fun displayWidthPx(): Int = physicalDisplaySize().width
+
+    private fun displayHeightPx(): Int = physicalDisplaySize().height
 
     private fun currentCollapsedWidthPx(): Int = collapsedWidthPx(IslandStateBus.snapshot.value.triggerMode)
     private fun collapsedWidthPx(mode: IslandTriggerMode): Int =

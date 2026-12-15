@@ -8,7 +8,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -399,6 +402,38 @@ object FrostTwinPrototype {
 }
 
 /** 底栏前景渐隐：不裁切滚动页，仅在导航上方建立可读性过渡。 */
+/**
+ * 液态玻璃（frost）无自定义照片时的静态多彩雾面背景：暖雾白底 + 4 团柔光
+ * （浅色 珊瑚桃 / 天空冰蓝 / 薰衣草 / 薄荷；深色为深邃微极光）。
+ *
+ * 120Hz：drawWithCache 只在画布尺寸或深浅色（读取的 GlassPalette 状态）变化时重建画笔，
+ * 每帧只回放 1 个矩形 + 4 个圆；零动画、零离屏模糊、零 RenderEffect。
+ * 缓存块是单例：外壳重组时 modifier 元素相等，画笔缓存不会被无谓作废。
+ */
+fun Modifier.frostFogBackground(): Modifier = drawWithCache(FrostFogCacheBlock)
+
+private val FrostFogCacheBlock: CacheDrawScope.() -> DrawResult = {
+    val base = GlassPalette.frostFogBase()
+    val span = size.maxDimension
+    val glows = GlassPalette.frostFogBlobs().map { blob ->
+        val color = GlassPalette.frostFogColor(blob)
+        val center = Offset(size.width * blob.cx, size.height * blob.cy)
+        val radius = (span * blob.radius).coerceAtLeast(1f)
+        val brush = Brush.radialGradient(
+            0f to color,
+            0.55f to color.copy(alpha = color.alpha * 0.42f),
+            1f to color.copy(alpha = 0f),
+            center = center,
+            radius = radius,
+        )
+        Triple(brush, center, radius)
+    }
+    onDrawBehind {
+        drawRect(base)
+        glows.forEach { (brush, center, radius) -> drawCircle(brush = brush, radius = radius, center = center) }
+    }
+}
+
 @Composable
 fun BottomScrim(height: Dp, modifier: Modifier = Modifier) {
     Box(

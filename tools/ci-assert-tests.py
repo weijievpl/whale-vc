@@ -68,7 +68,8 @@ import xml.etree.ElementTree as ET
 # Stage2-3 (page 2/3) rack visual unify: shared geometry, slider math & semantics, palette tokens, capability guards (+7=1318); only increase.
 # Stage2-3 (page 3/3) settings visual unify: shared geometry, roles/48dp/readout labels, palette tokens, setting wiring guards (+6=1324); only increase.
 # PR1 Douyin inject zero-mic: arbiter excludes own shell mic / system uids & never tears down user-owned injection (+8), per-generation input-dead fuse (+6), source guards (+6) (=1344); only increase.
-DEFAULT_MIN_TESTS = 1344
+# PR2 island anti-flicker in small window (physical display, config gate, 2px layout gate) & frost light static fog + translucent cards (+16=1360); only increase.
+DEFAULT_MIN_TESTS = 1360
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
