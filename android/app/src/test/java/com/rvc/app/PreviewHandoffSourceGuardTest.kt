@@ -1,0 +1,76 @@
+package com.rvc.app
+
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** PR-D3B 源码守卫：试听会话 owner CAS 与输入路由恢复必须接在真实采集链路上。 */
+class PreviewHandoffSourceGuardTest {
+    private fun src(rel: String): String =
+        File("src/main/java/com/rvc/app/$rel").let { if (it.exists()) it.readText() else File("android/app/src/main/java/com/rvc/app/$rel").readText() }
+
+    private val preview by lazy { src("AppAudioPreview.kt") }
+
+    @Test fun globalRackAndDpdfAreReleasedOnlyThroughSessionOwner() {
+        // 唯一的裸 EchidnaRack.release() / resetDpdf() 收尾在 owner 门控的 helper 里。
+        assertEquals(1, Regex("EchidnaRack\\.release\\(\\)").findAll(preview).count())
+        val helper = preview.substringAfter("private fun releaseGlobalCaptureResources(sid: Int)").substringBefore("\n    }")
+        assertTrue(helper.contains("globalCaptureResources.releaseIfOwner(sid)"))
+        assertTrue(helper.contains("EchidnaRack.release()"))
+        assertTrue(helper.contains("AudioMixBus.resetDpdf()"))
+        val close = preview.substringAfter("val captureClose = DelayedCloseHandoff {").substringBefore("val playbackClose")
+        assertTrue(close.contains("releaseGlobalCaptureResources(sid)"))
+        assertFalse(close.contains("EchidnaRack.release()"))
+        assertTrue("shell 并发麦只按本会话 token 停止", close.contains("WhaleShizukuLauncher.stopShellMic(ownedToken)"))
+        assertTrue(preview.contains("PreviewSession.publishIfOwner(sid) { globalCaptureResources.claim(sid) }"))
+    }
+
+    @Test fun nativeEngineIsPublishedOnlyAfterOwnerRecheck() {
+        val afterStart = preview.substringAfter("nativeEngine!!.start()").substringBefore("onStatus(\"原生角色就绪")
+        assertTrue(afterStart.contains("PreviewSession.publishIfOwner(sid) { activeNativeEngine = engineToPublish }"))
+        assertTrue(afterStart.contains("throw PreviewSupersededException(\"原生引擎启动\")"))
+        assertFalse(preview.contains("activeNativeEngine = nativeEngine"))
+    }
+
+    @Test fun recorderIsPublishedOnlyAfterStartRecordingOwnerRecheck() {
+        val beforeStart = preview.substringAfter("val builtRecord = openLocalRecord()").substringBefore("rec.startRecording()")
+        assertFalse("startRecording 之前不得发布共享 recorder", beforeStart.contains("recorder = rec"))
+        val afterStart = preview.substringAfter("rec.startRecording()").substringBefore("noteCaptureRoute(rec)")
+        assertTrue(afterStart.contains("PreviewSession.publishIfOwner(sid)"))
+        assertTrue(afterStart.contains("recorder = recToPublish"))
+        assertTrue(afterStart.contains("throw PreviewSupersededException(\"AudioRecord.startRecording\")"))
+        // 被取代不是失败：不向用户报“试听失败”。
+        val catchBlock = preview.substringAfter("if (t is PreviewSupersededException) {").substringBefore("} else {")
+        assertFalse(catchBlock.contains("onStatus("))
+    }
+
+    @Test fun routeRecoveryRebuildIsOwnerGatedAndSingleWriter() {
+        val rebuild = preview.substringAfter("fun rebuildLocalRecord(): Boolean {").substringBefore("\n            try {")
+        assertTrue(rebuild.contains("openRecoveryRecord()"))
+        assertTrue(rebuild.contains("PreviewSession.publishIfOwner(sid)"))
+        assertTrue(rebuild.contains("routeRecovery.onRebuildFailed("))
+        assertTrue(rebuild.contains("routeRecovery.onRebuildSucceeded()"))
+        assertTrue("重建后输出落在外放时必须重挂 AEC", rebuild.contains("AcousticEchoCanceler.create(fresh.audioSessionId)"))
+        val capture = preview.substringAfter("val n = if (usingShellMic) {").substringBefore("if (!readPolicy.onRead(n)) continue")
+        assertTrue(capture.contains("routeRecovery.poll(SystemClock.elapsedRealtime())"))
+        assertTrue(capture.contains("InputRouteRecoveryPolicy.Decision.FATAL"))
+        assertTrue("DEAD_OBJECT 必须先于致命读策略被拦截", capture.contains("if (r == AudioRecord.ERROR_DEAD_OBJECT && !sess.stopping)"))
+        assertFalse(capture.contains("本地 AudioRecord 不可用"))
+    }
+
+    @Test fun deviceCallbackIsRegisteredAndStrictlyUnregisteredAndDecoupledFromNoisy() {
+        assertTrue(preview.contains("am.registerAudioDeviceCallback(callback, null)"))
+        assertTrue(preview.contains("override fun onAudioDevicesRemoved("))
+        val fin = preview.substringAfter("// PR-D3B：先严格注销输入路由监听")
+        assertTrue(fin.substringBefore("runCatching { localOutputSafety?.close() }").contains("unregisterAudioDeviceCallback(cb)"))
+        // 输入路由恢复与输出侧 ACTION_AUDIO_BECOMING_NOISY 静音完全解耦。
+        assertFalse(preview.contains("BECOMING_NOISY"))
+        val noisy = src("LocalAudioOutputMonitor.kt")
+        assertTrue(noisy.contains("ACTION_AUDIO_BECOMING_NOISY"))
+        assertFalse(noisy.contains("AudioDeviceCallback"))
+        val policy = src("PreviewHandoffPolicies.kt")
+        assertFalse("策略保持纯 JVM", policy.contains("import android."))
+    }
+}
