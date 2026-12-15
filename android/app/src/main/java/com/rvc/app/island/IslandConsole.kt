@@ -95,6 +95,7 @@ internal fun islandStateDescription(state: IslandSnapshot): String = when {
 fun IslandConsole(onCommand: (IslandCommand) -> Unit = IslandStateBus::command) {
     val state by IslandStateBus.snapshot.collectAsState()
     val statusLine = islandStatusLine(state)
+    val soundSlots by com.rvc.app.soundboard.SoundboardLibrary.slots.collectAsState()
     val haptics = LocalHapticFeedback.current
     val light = GlassPalette.themeMode == "light"
     val reduceMotion = LocalGlassReduceMotion.current
@@ -196,8 +197,18 @@ fun IslandConsole(onCommand: (IslandCommand) -> Unit = IslandStateBus::command) 
                         }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    repeat(4) { i ->
+                // 零假交互：只渲染真正装载了音频的槽；全空时折叠成一行说明文字，而不是一排点了没反应的按钮。
+                val loadedEffects = soundSlots.filterNotNull()
+                if (loadedEffects.isEmpty()) {
+                    Text(
+                        "音效板为空 · 在鲸变「机架 › 音效板」导入后会出现在这里",
+                        fontSize = 11.sp,
+                        color = GlassPalette.IslandConsoleText.copy(alpha = 0.6f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    loadedEffects.forEach { effect ->
                         val effectShape = ContinuousRoundedRectangle(WhaleTokens.CornerRadius.sm.dp, continuity = G2Continuity())
                         Box(
                             Modifier
@@ -206,19 +217,22 @@ fun IslandConsole(onCommand: (IslandCommand) -> Unit = IslandStateBus::command) 
                                 .background(GlassPalette.IslandConsolePillBg)
                                 .border(0.8.dp, GlassPalette.IslandConsolePillBorder, effectShape)
                                 .combinedClickable(
+                                    role = Role.Button,
+                                    onClickLabel = "叠加播放",
+                                    onLongClickLabel = "压麦播放",
                                     onClick = {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        AudioMixBus.soundboard.play(i, SoundboardMode.OVERLAY)
+                                        AudioMixBus.soundboard.play(effect.slot, SoundboardMode.OVERLAY)
                                     },
                                     onLongClick = {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        AudioMixBus.soundboard.play(i, SoundboardMode.DUCK)
+                                        AudioMixBus.soundboard.play(effect.slot, SoundboardMode.DUCK)
                                     },
                                 )
-                                .padding(vertical = 9.dp),
+                                .padding(vertical = 9.dp, horizontal = 4.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text("音效 ${i + 1}", fontSize = 11.sp, color = GlassPalette.IslandConsoleText, maxLines = 1, softWrap = false)
+                            Text(effect.name, fontSize = 11.sp, color = GlassPalette.IslandConsoleText, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }

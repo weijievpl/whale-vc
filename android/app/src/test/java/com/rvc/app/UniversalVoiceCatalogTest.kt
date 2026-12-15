@@ -106,6 +106,16 @@ class UniversalVoiceCatalogTest {
     }
 
     @Test
+    fun optionalTagsParseAndStayBackwardCompatible() {
+        assertTrue(singleEntry().tags.isEmpty())
+        val voice = singleEntry(JSONObject().put("tags", JSONArray().put("女声").put(" 角色 ").put("女声").put(3).put("").put("x".repeat(13))))
+        assertEquals(listOf("女声", "角色"), voice.tags)
+        val many = JSONArray().also { a -> (1..12).forEach { a.put("t$it") } }
+        assertEquals(8, singleEntry(JSONObject().put("tags", many)).tags.size)
+        assertTrue(singleEntry(JSONObject().put("tags", "男声")).tags.isEmpty())
+    }
+
+    @Test
     fun invalidCoverUrlAndPresetAreRejected() {
         assertEquals(1, rejectedIds(JSONObject().put("coverUrl", "http://example.com/a.webp")).size)
         assertEquals(1, rejectedIds(JSONObject().put("defaultPreset", JSONObject().put("pitch", 99))).size)

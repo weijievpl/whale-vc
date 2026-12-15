@@ -179,6 +179,8 @@ class RvcApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         RvcDiagnostics.install(this)
+        // 音效槽在后台线程从私有目录恢复，灵动岛与设置页立即看到真实槽位。
+        com.rvc.app.soundboard.SoundboardLibrary.restoreInBackground(this)
         // RoleManager.scanRoles performs the same recovery under recoveryLock on Dispatchers.IO;
         // do not repeat filesystem recovery on Android's main application-start thread.
     }
