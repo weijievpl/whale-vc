@@ -539,9 +539,16 @@ fun GlassSettingsScreen(
             com.rvc.app.theme.PhotoThemeSlider(value=overlayAlpha, valueRange=0f..1f, onValueChange=themeStore::setOverlay)
             Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                 (0..5).forEach { index ->
-                    val color = if (index < 5) GlassPalette.accentForRole(index) else GlassPalette.Ink
+                    val color = if (index < 5) GlassPalette.accentForRole(index) else GlassPalette.ThemeSwatchRose
                     androidx.compose.foundation.layout.Box(Modifier.weight(1f).height(30.dp).clip(GlassPalette.PillShape).background(color).clickable {
-                        themeStore.setAccent(color.value.toLong().toInt())
+                        themeStore.setAccent(androidx.compose.ui.graphics.Color(color.value).let { c ->
+                            android.graphics.Color.argb(
+                                (c.alpha * 255f + 0.5f).toInt().coerceIn(0, 255),
+                                (c.red * 255f + 0.5f).toInt().coerceIn(0, 255),
+                                (c.green * 255f + 0.5f).toInt().coerceIn(0, 255),
+                                (c.blue * 255f + 0.5f).toInt().coerceIn(0, 255),
+                            )
+                        })
                         GlassPalette.setThemePrimary(color)
                     })
                 }
@@ -562,68 +569,16 @@ fun GlassSettingsScreen(
                 }
             })
             val rootRouteAvailable = rootType !in setOf("none", "检测中", "检测失败", "无", "")
-            LaunchedEffect(rootRouteAvailable, islandTriggerMode) {
-                val effective = com.rvc.app.island.IslandTriggerPolicy.effectiveModeForRoute(islandTriggerMode, rootRouteAvailable)
+            val volumeKeyModeAllowed = rootRouteAvailable || volumeArbiterEnabled
+            LaunchedEffect(volumeKeyModeAllowed, islandTriggerMode) {
+                val effective = com.rvc.app.island.IslandTriggerPolicy.effectiveModeForChannel(islandTriggerMode, volumeKeyModeAllowed)
                 if (effective != islandTriggerMode) {
                     islandTriggerMode = effective
                     com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, effective)
                 }
             }
-            if (islandEnabled) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassSmallActionButton("展开 / 收起悬浮窗", onClick = {
-                        com.rvc.app.island.IslandStateBus.command(com.rvc.app.island.IslandCommand.ToggleExpand)
-                    }, modifier = Modifier.weight(1f))
-                    GlassSmallActionButton("重置位置到安全区", onClick = {
-                        com.rvc.app.island.IslandStateBus.command(com.rvc.app.island.IslandCommand.ResetPosition)
-                    }, modifier = Modifier.weight(1f))
-                }
-            }
-            if (rootRouteAvailable) {
-            Text("灵动岛触发模式", fontSize=13.sp, color=GlassPalette.Ink2)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                M3EngineChoice(com.rvc.app.island.IslandTriggerMode.TOUCH_ONLY.storageValue, "仅手点", "触摸展开", islandTriggerMode.storageValue, { value ->
-                    islandTriggerMode = com.rvc.app.island.IslandTriggerMode.fromStorage(value)
-                    com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)
-                }, Modifier.weight(1f))
-                M3EngineChoice(com.rvc.app.island.IslandTriggerMode.VOLUME_KEY_ONLY.storageValue, "仅音量键", "隐身盲操", islandTriggerMode.storageValue, { value ->
-                    islandTriggerMode = com.rvc.app.island.IslandTriggerMode.fromStorage(value)
-                    com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)
-                }, Modifier.weight(1f))
-                M3EngineChoice(com.rvc.app.island.IslandTriggerMode.HYBRID.storageValue, "混合", "手点+音量键", islandTriggerMode.storageValue, { value ->
-                    islandTriggerMode = com.rvc.app.island.IslandTriggerMode.fromStorage(value)
-                    com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)
-                }, Modifier.weight(1f))
-            }
-            Text("双击唤出悬浮窗按键（单击正常调音量）", fontSize=13.sp, color=GlassPalette.Ink2)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                M3EngineChoice(
-                    com.rvc.app.hotkey.VolumeKeyStateMachine.Key.VOLUME_UP.storageValue,
-                    "音量上键（默认）",
-                    "长按下键保命原声",
-                    volumeExpandKey.storageValue,
-                    { value ->
-                        val picked = com.rvc.app.hotkey.VolumeKeyStateMachine.Key.fromStorage(value)
-                        volumeExpandKey = picked
-                        com.rvc.app.hotkey.VolumeKeyTransportController.setExpandKey(settingsContext, picked)
-                    },
-                    Modifier.weight(1f),
-                )
-                M3EngineChoice(
-                    com.rvc.app.hotkey.VolumeKeyStateMachine.Key.VOLUME_DOWN.storageValue,
-                    "音量下键",
-                    "兼容旧版手感",
-                    volumeExpandKey.storageValue,
-                    { value ->
-                        val picked = com.rvc.app.hotkey.VolumeKeyStateMachine.Key.fromStorage(value)
-                        volumeExpandKey = picked
-                        com.rvc.app.hotkey.VolumeKeyTransportController.setExpandKey(settingsContext, picked)
-                    },
-                    Modifier.weight(1f),
-                )
-            }
             SettingsSwitchRow(
-                title = "物理音量键盲操（默认关闭）",
+                title = "物理音量键盲操（支持 Root / Shizuku 免 Root）",
                 subtitle = volumeArbiterStatus,
                 checked = volumeArbiterEnabled,
                 onCheckedChange = { enabled ->
@@ -632,18 +587,61 @@ fun GlassSettingsScreen(
                     com.rvc.app.hotkey.VolumeKeyTransportController.enable(settingsContext, enabled)
                 },
             )
+            if (volumeKeyModeAllowed) {
+                Text("灵动岛触发模式", fontSize=13.sp, color=GlassPalette.Ink2)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    M3EngineChoice(com.rvc.app.island.IslandTriggerMode.TOUCH_ONLY.storageValue, "仅手点", "触摸展开", islandTriggerMode.storageValue, { value ->
+                        islandTriggerMode = com.rvc.app.island.IslandTriggerMode.fromStorage(value)
+                        com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)
+                    }, Modifier.weight(1f))
+                    M3EngineChoice(com.rvc.app.island.IslandTriggerMode.VOLUME_KEY_ONLY.storageValue, "仅音量键", "隐身盲操", islandTriggerMode.storageValue, { value ->
+                        islandTriggerMode = com.rvc.app.island.IslandTriggerMode.fromStorage(value)
+                        com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)
+                    }, Modifier.weight(1f))
+                    M3EngineChoice(com.rvc.app.island.IslandTriggerMode.HYBRID.storageValue, "混合", "手点+音量键", islandTriggerMode.storageValue, { value ->
+                        islandTriggerMode = com.rvc.app.island.IslandTriggerMode.fromStorage(value)
+                        com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)
+                    }, Modifier.weight(1f))
+                }
+                Text("长按 / 双击唤出悬浮窗按键（单击正常调音量）", fontSize=13.sp, color=GlassPalette.Ink2)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    M3EngineChoice(
+                        com.rvc.app.hotkey.VolumeKeyStateMachine.Key.VOLUME_UP.storageValue,
+                        "音量上键（默认）",
+                        "长按/双击下键保命原声",
+                        volumeExpandKey.storageValue,
+                        { value ->
+                            val picked = com.rvc.app.hotkey.VolumeKeyStateMachine.Key.fromStorage(value)
+                            volumeExpandKey = picked
+                            com.rvc.app.hotkey.VolumeKeyTransportController.setExpandKey(settingsContext, picked)
+                        },
+                        Modifier.weight(1f),
+                    )
+                    M3EngineChoice(
+                        com.rvc.app.hotkey.VolumeKeyStateMachine.Key.VOLUME_DOWN.storageValue,
+                        "音量下键",
+                        "兼容旧版手感",
+                        volumeExpandKey.storageValue,
+                        { value ->
+                            val picked = com.rvc.app.hotkey.VolumeKeyStateMachine.Key.fromStorage(value)
+                            volumeExpandKey = picked
+                            com.rvc.app.hotkey.VolumeKeyTransportController.setExpandKey(settingsContext, picked)
+                        },
+                        Modifier.weight(1f),
+                    )
+                }
+            } else {
+                Text("未开启物理音量键盲操时，悬浮胶囊默认保持「手点展开」并停靠在状态栏下方安全区。", fontSize=11.5.sp, color=GlassPalette.Ink3)
+            }
             val activeChannel = com.rvc.app.hotkey.VolumeKeyTransportController.arbiter.activeChannel()
             val rootRouteStatus = when (activeChannel) {
                 com.rvc.app.hotkey.VolumeKeyTransportArbiter.Channel.ROOT -> "Root 通道"
-                com.rvc.app.hotkey.VolumeKeyTransportArbiter.Channel.SHIZUKU -> "Shizuku 免 Root"
+                com.rvc.app.hotkey.VolumeKeyTransportArbiter.Channel.SHIZUKU -> "Shizuku 免 Root（长按 + 双击自动回滚）"
                 null -> "未激活"
                 else -> "未激活"
             }
             Text("当前按键通道：$rootRouteStatus", fontSize=11.sp, color=if (activeChannel != null) GlassPalette.Ok else GlassPalette.Ink3)
-            Text("隐私承诺：仅监听音量上下键，绝不读取屏幕内容、不记录其他按键、不上传任何输入数据。", fontSize=11.sp, color=GlassPalette.Ink3)
-            } else {
-                Text("当前为免 Root（Shizuku）模式：悬浮胶囊已自动锁定为「手点展开」并停靠在状态栏下方安全区（物理音量键盲操仅 Root 模式可用）。", fontSize=11.5.sp, color=GlassPalette.Ink3)
-            }
+            Text("免 Root 说明：通过 Shizuku 自动授权系统长按音量键 + 音量双击自动回滚，无需无障碍服务，绝不读取屏幕内容。", fontSize=11.sp, color=GlassPalette.Ink3)
         } }
 
         // ===== 4. 权限、保活与设备摘要 =====

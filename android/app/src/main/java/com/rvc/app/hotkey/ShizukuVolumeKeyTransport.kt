@@ -110,7 +110,41 @@ object ShizukuVolumeKeyTransport {
                         } finally { request.recycle(); response.recycle() }
                     }.getOrNull()
                     if (result == null || result.third <= 0) {
-                        finish(false, "Shizuku 无可读音量键 event 节点（已静默降级）")
+                        // Android 14-17 SELinux blocks shell uid=2000 from reading /dev/input/event*.
+                        // Automatically grant SET_VOLUME_KEY_LONG_PRESS_LISTENER via the bound shell
+                        // UserService and activate the dual-engine MediaSession long-press +
+                        // VOLUME_CHANGED_ACTION double-tap rollback bridge (zero Accessibility).
+                        val granted = runCatching {
+                            val req = Parcel.obtain(); val resp = Parcel.obtain()
+                            try {
+                                req.writeString(ctx.packageName)
+                                check(binder.transact(VolumeKeyUserService.TX_GRANT_LONG_PRESS, req, resp, 0))
+                                resp.readException()
+                                resp.readInt() != 0
+                            } finally { req.recycle(); resp.recycle() }
+                        }.getOrDefault(false)
+                        val bridge = VolumeKeySystemLongPressBridge.start(
+                            context = ctx,
+                            expandKeyProvider = { VolumeKeyTransportController.currentExpandKey() },
+                            onCommand = { cmd ->
+                                if (active && VolumeKeyTransportController.arbiter.activeChannel() == VolumeKeyTransportArbiter.Channel.SHIZUKU) {
+                                    dispatch(cmd)
+                                }
+                            },
+                        )
+                        if (bridge.anyActive) {
+                            val detail = when {
+                                bridge.longPressRegistered && bridge.doubleTapRegistered ->
+                                    "Shizuku 已激活 · 系统长按监听 + 双击自动回滚就绪"
+                                bridge.longPressRegistered ->
+                                    "Shizuku 已激活 · 系统长按监听就绪（grant=$granted）"
+                                else ->
+                                    "Shizuku 已激活 · 音量双击自动回滚就绪"
+                            }
+                            finish(true, detail)
+                        } else {
+                            finish(false, "Shizuku 音量键通道不可用（已静默降级）")
+                        }
                     } else {
                         val (inputGroup, shellDomain, count) = result
                         finish(true, "Shizuku 已接管 · V-01 input=${if (inputGroup) "yes" else "no"} · V-02 shell=${if (shellDomain) "yes" else "no"} · V-03 nodes=$count")
@@ -120,6 +154,7 @@ object ShizukuVolumeKeyTransport {
             }
             override fun onServiceDisconnected(name: ComponentName?) {
                 active = false
+                VolumeKeySystemLongPressBridge.stop()
                 synchronized(machineLock) { machine.reset() }
                 if (VolumeKeyTransportController.arbiter.state() == VolumeKeyTransportArbiter.State.ACTIVE_SHIZUKU) {
                     VolumeKeyTransportController.onShizukuLost(ctx)
@@ -143,6 +178,7 @@ object ShizukuVolumeKeyTransport {
     fun stop() {
         ids.incrementAndGet()
         active = false
+        VolumeKeySystemLongPressBridge.stop()
         main.removeCallbacks(longPress)
         synchronized(machineLock) { machine.reset() }
         val ctx = boundContext
@@ -189,6 +225,17 @@ object VolumeKeyTransportController {
     }
 
     fun isEnabled(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(PREF_ENABLED, false)
+
+    /** App 启动或回到前台时自动恢复用户已开启的物理音量键监听，无需手动关开。 */
+    fun reconcile(context: Context) {
+        val ctx = context.applicationContext
+        if (!isEnabled(ctx)) return
+        val st = arbiter.state()
+        if (st == VolumeKeyTransportArbiter.State.IDLE || st == VolumeKeyTransportArbiter.State.FAILED) {
+            enable(ctx, true)
+        }
+    }
+
     fun enable(context: Context, enabled: Boolean) {
         val ctx = context.applicationContext
         appContext = ctx
@@ -221,7 +268,7 @@ object VolumeKeyTransportController {
             if (arbiter.state() == VolumeKeyTransportArbiter.State.PROBING_ROOT) {
                 arbiter.rootReady()
                 ShizukuVolumeKeyTransport.stop()
-                mutableStatus.value = "Root 通道已激活 · Shizuku/无障碍通道停用"
+                mutableStatus.value = "Root 通道已激活 · Shizuku 通道停用"
             }
         } else if (!active && arbiter.state() == VolumeKeyTransportArbiter.State.PROBING_ROOT) {
             arbiter.rootFailed()
@@ -241,6 +288,7 @@ object VolumeKeyTransportController {
             if (!isEnabled(context) || arbiter.state() != VolumeKeyTransportArbiter.State.PROBING_SHIZUKU) return@start
             if (ok && arbiter.shizukuReady()) {
                 mutableStatus.value = message
+                IslandStateBus.update { it.copy(statusText = if (it.engineRunning) "变声运行中 · 免 Root" else "Shizuku 免 Root 已就绪") }
             } else {
                 arbiter.shizukuFailed()
                 arbiter.fail()

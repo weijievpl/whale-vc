@@ -127,10 +127,37 @@ class ModelHubUiGuardTest {
     @Test fun c7KeepsFloatingIslandClickableBelowStatusBarAndNonRootTouchOnly() {
         val host = source("island/FloatingIslandHost.kt")
         val settings = source("GlassSettingsScreen.kt")
+        val shell = source("GlassAppShell.kt")
+        val rootSvc = source("hotkey/RootInputService.kt")
         assertFalse(host.contains("FLAG_NOT_TOUCHABLE"))
         assertTrue(host.contains("enforceSafeTouchAnchor("))
-        assertTrue(host.contains("fun resetToSafeAnchor()"))
-        assertTrue(settings.contains("IslandTriggerPolicy.effectiveModeForRoute("))
-        assertTrue(settings.contains("重置位置到安全区"))
+        assertTrue(settings.contains("IslandTriggerPolicy.effectiveModeForChannel("))
+        assertFalse(settings.contains("重置位置到安全区"))
+        assertTrue(shell.contains("VolumeKeyTransportController.reconcile("))
+        assertTrue(rootSvc.contains("if (active) IslandStateBus.update"))
+    }
+
+    @Test fun shizukuVolumeKeyDualEngineUsesSystemLongPressGrantAndDoubleTapRollbackWithoutAccessibility() {
+        val userService = source("hotkey/VolumeKeyUserService.kt")
+        val transport = source("hotkey/ShizukuVolumeKeyTransport.kt")
+        val bridge = source("hotkey/VolumeKeySystemLongPressBridge.kt")
+        val manifest = File("src/main/AndroidManifest.xml").let { if (it.isFile) it.readText() else File("app/src/main/AndroidManifest.xml").readText() }
+        assertTrue(manifest.contains("android.permission.SET_VOLUME_KEY_LONG_PRESS_LISTENER"))
+        assertFalse(manifest.contains("VolumeKeyService"))
+        assertTrue(userService.contains("TX_GRANT_LONG_PRESS"))
+        assertTrue(transport.contains("VolumeKeySystemLongPressBridge.start("))
+        assertTrue(bridge.contains("setOnVolumeKeyLongPressListener"))
+        assertTrue(bridge.contains("VolumeChangeDoubleTapDetector"))
+    }
+
+    @Test fun accentSwatchesAvoidZeroColorBitBugAndIslandConsoleAvoidsBottomClipping() {
+        val settings = source("GlassSettingsScreen.kt")
+        val themeStore = source("theme/CustomThemeStore.kt")
+        val console = source("island/IslandConsole.kt")
+        val host = source("island/FloatingIslandHost.kt")
+        assertFalse(settings.contains("color.value.toLong().toInt()"))
+        assertTrue(themeStore.contains("(it ushr 24) != 0"))
+        assertFalse(console.contains(".statusBarsPadding()"))
+        assertTrue(host.contains("v.requestLayout()"))
     }
 }

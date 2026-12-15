@@ -148,9 +148,12 @@ fun GlassAppShell(
     // 旧总线页在进入时负责启动这些真实状态源；改成原型自己的 app/page/tabs
     // 外壳后必须把职责上移，否则五页会显示“检测中”及永不刷新的吞吐/RMS。
     // Shell 生命周期覆盖五个 tab，切页不重启循环，销毁时才取消，避免泄漏。
+    val shellContext = LocalContext.current
     LaunchedEffect(Unit) {
         vm.refreshGuard()
         vm.startInjectStats()
+        com.rvc.app.island.IslandOverlayService.reconcile(shellContext)
+        com.rvc.app.hotkey.VolumeKeyTransportController.reconcile(shellContext)
     }
     val rootLifecycleOwner = LocalLifecycleOwner.current
     var hostLifecycleState by remember(rootLifecycleOwner) {
@@ -159,7 +162,10 @@ fun GlassAppShell(
     DisposableEffect(rootLifecycleOwner, vm) {
         val observer = LifecycleEventObserver { _, event ->
             hostLifecycleState = rootLifecycleOwner.lifecycle.currentState
-            if (event == Lifecycle.Event.ON_RESUME && vm.rootType.value in setOf("none", "检测失败", "检测中")) vm.refreshGuard()
+            if (event == Lifecycle.Event.ON_RESUME) {
+                if (vm.rootType.value in setOf("none", "检测失败", "检测中")) vm.refreshGuard()
+                com.rvc.app.hotkey.VolumeKeyTransportController.reconcile(shellContext)
+            }
         }
         rootLifecycleOwner.lifecycle.addObserver(observer)
         onDispose { rootLifecycleOwner.lifecycle.removeObserver(observer) }
@@ -339,14 +345,20 @@ fun GlassAppShell(
         val engineRunning by vm.halActive.collectAsStateWithLifecycle()
         val injectRunning by vm.injectRunning.collectAsStateWithLifecycle()
         val earbackEnabled by vm.earbackEnabled.collectAsStateWithLifecycle()
-        LaunchedEffect(engineRunning, currentRoleId, roles, earbackEnabled) {
+        LaunchedEffect(engineRunning, injectRunning, currentRoleId, roles, earbackEnabled) {
             val role = roles.firstOrNull { it.modelId == currentRoleId }
+            val cleanStatus = when {
+                engineRunning && injectRunning -> "变声注入运行中"
+                engineRunning -> "变声运行中"
+                else -> "鲸变已就绪"
+            }
             IslandStateBus.update {
                 it.copy(
                     engineRunning = engineRunning,
                     voiceName = role?.name ?: "待命",
                     voiceRoles = roles.map { r -> r.modelId to r.name },
                     earbackEnabled = earbackEnabled,
+                    statusText = cleanStatus,
                 )
             }
         }
@@ -433,34 +445,15 @@ fun GlassAppShell(
             }
         }
 
-        // 主题/皮肤/强调色切换时的 360ms 圆形扩散光波（静止时 0 节点、0 GPU 开销，且不拦截触控）。
+        // 主题/皮肤/强调色切换时的柔和全局微光渐变过渡（无突兀圆环，静止时 0 节点、0 GPU 开销）。
         val revealP = revealProgress.value
         if (revealP < 0.999f) {
-            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-                val origin = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.56f)
-                val maxR = kotlin.math.hypot(size.width.toDouble(), size.height.toDouble()).toFloat() * 0.85f
-                val radius = maxR * revealP
-                val fade = (1f - revealP).coerceIn(0f, 1f)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            androidx.compose.ui.graphics.Color.Transparent,
-                            GlassPalette.themeRevealRimColor(fade * 0.24f),
-                            androidx.compose.ui.graphics.Color.Transparent,
-                        ),
-                        center = origin,
-                        radius = radius.coerceAtLeast(1f),
-                    ),
-                    radius = radius.coerceAtLeast(1f),
-                    center = origin,
-                )
-                drawCircle(
-                    color = GlassPalette.themeRevealRimColor(fade * 0.56f),
-                    radius = radius.coerceAtLeast(1f),
-                    center = origin,
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = (3.5f * fade + 1f).dp.toPx()),
-                )
-            }
+            val fade = ((1f - revealP) * (1f - revealP)).coerceIn(0f, 1f)
+            Box(
+                Modifier.fillMaxSize().background(
+                    GlassPalette.themeRevealRimColor(fade * 0.11f),
+                ),
+            )
         }
 
         // Paint-only status scrim keeps scrolled content out of status-bar/dynamic-island area.

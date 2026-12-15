@@ -273,13 +273,17 @@ object GlassPalette {
     val FrostLightSheenBottom: Color = Color(0x1EFFFFFF)
 
     /** 灵动岛悬浮工作台语义色（收敛全部岛内硬编码色） */
-    val IslandDarkTop: Color = Color(0xF21B1F29)
-    val IslandDarkMid: Color = Color(0xEB12151C)
-    val IslandDarkBottom: Color = Color(0xEC0E1117)
+    val IslandDarkTop: Color = Color(0xFA1B1F2A)
+    val IslandDarkMid: Color = Color(0xF7141720)
+    val IslandDarkBottom: Color = Color(0xF80F121A)
     val IslandLightTop: Color = Color(0xFAFFFFFF)
-    val IslandLightMid: Color = Color(0xF0F7F9FD)
-    val IslandLightBottom: Color = Color(0xEDF0F3F9)
-    val IslandCollapsedBg: Color = Color(0xF00E1015)
+    val IslandLightMid: Color = Color(0xF5F7F9FD)
+    val IslandLightBottom: Color = Color(0xF5F0F3F9)
+    val IslandCollapsedBg: Color = Color(0xF50E1015)
+    val ThemeSwatchRose: Color = Color(0xFFE84C88)
+    val IslandConsoleText: Color = Color(0xFFF4F6FA)
+    val IslandConsolePillBg: Color = Color(0x1EFFFFFF)
+    val IslandConsolePillBorder: Color = Color(0x2EFFFFFF)
     val IslandDotBypass: Color = Color(0xFFFFA43A)
     val IslandDotLive: Color = Color(0xFF58D68D)
 

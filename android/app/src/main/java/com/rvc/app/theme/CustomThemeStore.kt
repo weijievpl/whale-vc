@@ -50,7 +50,10 @@ class CustomThemeStore(private val context: Context) {
             extracted
         } finally { bitmap.recycle() }
     }
-    fun accentColor():Int?=if(prefs.contains("accent")) prefs.getInt("accent",0) else null
-    fun setAccent(color:Int){prefs.edit().remove("photo_color").putInt("accent",color).apply(); changed()}
-    fun photoColor():Int?=if(prefs.contains("photo_color")) prefs.getInt("photo_color",0) else null
+    fun accentColor():Int?=if(prefs.contains("accent")) prefs.getInt("accent",0).takeIf { (it ushr 24) != 0 } else null
+    fun setAccent(color:Int){
+        if ((color ushr 24) == 0) { prefs.edit().remove("accent").apply(); changed(); return }
+        prefs.edit().remove("photo_color").putInt("accent",color).apply(); changed()
+    }
+    fun photoColor():Int?=if(prefs.contains("photo_color")) prefs.getInt("photo_color",0).takeIf { (it ushr 24) != 0 } else null
 }

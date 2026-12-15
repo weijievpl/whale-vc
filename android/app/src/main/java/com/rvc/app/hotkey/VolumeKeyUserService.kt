@@ -31,8 +31,35 @@ class VolumeKeyUserService : Binder() {
                 reply?.writeNoException()
                 true
             }
+            TX_GRANT_LONG_PRESS -> {
+                val pkg = data.readString().orEmpty()
+                val granted = grantLongPressPermission(pkg)
+                reply?.writeNoException()
+                reply?.writeInt(if (granted) 1 else 0)
+                true
+            }
             else -> super.onTransact(code, data, reply, flags)
         }
+    }
+
+    private fun grantLongPressPermission(packageName: String): Boolean {
+        if (!SAFE_PACKAGE_REGEX.matches(packageName)) return false
+        val perm = "android.permission.SET_VOLUME_KEY_LONG_PRESS_LISTENER"
+        val commands = listOf(
+            listOf("/system/bin/cmd", "package", "grant", packageName, perm),
+            listOf("/system/bin/pm", "grant", packageName, perm),
+        )
+        for (argv in commands) {
+            val ok = runCatching {
+                val proc = ProcessBuilder(argv).redirectErrorStream(true).start()
+                val finished = proc.waitFor(1_500L, java.util.concurrent.TimeUnit.MILLISECONDS)
+                val code = if (finished) proc.exitValue() else -1
+                if (!finished) VolumeKeyUserProcessCleanup.stop(proc, 100L)
+                finished && code == 0
+            }.getOrDefault(false)
+            if (ok) return true
+        }
+        return false
     }
 
     private data class Probe(val groupInput: Boolean, val selinuxShell: Boolean, val openableNodeCount: Int)
@@ -108,11 +135,13 @@ class VolumeKeyUserService : Binder() {
         const val TX_START = 0x565301
         const val TX_STOP = 0x565302
         const val TX_EVENT = 0x565303
+        const val TX_GRANT_LONG_PRESS = 0x565304
         const val VALUE_PRESS = 1
         const val VALUE_RELEASE = 0
         const val VALUE_REPEAT = 2
         const val DESTROY_TRANSACTION = 16_777_114
         private val VOLUME_CODES = setOf(VolumeKeyTransportArbiter.KEY_VOLUME_DOWN, VolumeKeyTransportArbiter.KEY_VOLUME_UP)
+        private val SAFE_PACKAGE_REGEX = Regex("^[A-Za-z0-9._]{3,128}$")
     }
 }
 
