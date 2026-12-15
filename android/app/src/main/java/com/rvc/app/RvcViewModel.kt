@@ -3512,6 +3512,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             // 会把刚关掉的通道重新标成 running=true（UI 与真实状态脱节，
             // 正是"点关闭却还显示已开启"这类问题的来源）。
             injectReqSeq.invalidateAll()
+            arbiterOwnsInjection = false
             withContext(Dispatchers.IO) { VirtualMicEngine.release(getApplication()) }
             _injectRunning.value = false
             _injectOpening.value = false
@@ -3592,6 +3593,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val ctx = getApplication<Application>()
         val targets = _injectTargets.value.ifEmpty { FALLBACK_TARGETS.toSet() }
         val req = injectReqSeq.next()
+        // 用户（手动 / 一键变声 / 改目标热重建）建立的注入归用户所有：仲裁器只观察，不重建、不关闭。
+        arbiterOwnsInjection = false
         val completion: (Boolean, String?, Boolean) -> Unit = completion@{ ok, err, cancelled ->
             // 被更新请求取代：只允许"复位建立中"，绝不覆盖新请求的提示语与运行态。
             val latest = injectReqSeq.isLatest(req)
@@ -3692,7 +3695,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         core.prefs.edit().putBoolean("inject_auto", on).apply()
         if (on) startArbiter() else stopArbiter()
         _notice.value = if (on) {
-            "已开启按需注入：只在微信/通话等真正录音时接管，其余时间把麦克风还给系统"
+            "已开启按需注入：只在微信/通话等真正录音时接管，其余时间把麦克风还给系统（你手动开启的注入通道不会被自动关闭）"
         } else {
             "已关闭按需注入：注入通道常驻（更省事，但系统里会一直挂着路由策略）"
         }
@@ -3755,6 +3758,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             openUids = arbiterTargetUids.toSet(),
             nowMs = System.currentTimeMillis(),
             lastActiveMs = lastActiveMs,
+            userOwned = open && !arbiterOwnsInjection,
         )
         when (action) {
             is InjectArbiter.Action.Open -> {
@@ -3791,6 +3795,13 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile private var arbiterTargetUids: IntArray = intArrayOf()
     @Volatile private var arbiterTargetPresets: IntArray = intArrayOf()
 
+    /**
+     * 当前注入是否由仲裁器（按目标 UID）建立。只有仲裁器自己开的注入才允许被它重建 / 关闭；
+     * 用户手动、一键变声或改目标热重建开的注入一律视为用户所有（默认 false = 保守不拆）。
+     * 任何关闭都先复位为 false，只有仲裁器建立成功的回调才会置 true。
+     */
+    @Volatile private var arbiterOwnsInjection = false
+
     // ============ 【v0.4.13a / P0-04】初始化必须放在类尾 ============
     //
     // 为什么不能放在类头（真机闪退根因，v0.4.12a 打开即崩）：
@@ -3813,10 +3824,13 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         refreshRetainedSharedSummary()
     }
 
+    /**
+     * 仲裁器的 preset 只记在它自己的状态里。绝不能写 `_injectTargets`：那是用户在声卡页勾选的
+     * 6 类录音源（UI 芯片 + 手动开注入的覆盖范围），被覆盖后会出现「6 个注入目标只剩 1 个」，
+     * 用户再点任一芯片还会把缩水后的集合持久化。
+     */
     private fun applyArbiterPresets(presets: Set<Int>) {
         openPresets = presets
-        val targets = VirtualMicEngine.Target.entries.filter { it.preset in presets }.toSet()
-        _injectTargets.value = targets
         arbiterTargetPresets = presets.toIntArray()
     }
 
@@ -3851,6 +3865,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         if (_injectOpening.value) return
+        // 迟到的仲裁 Open 绝不拆用户（手动 / 一键变声）开的注入：拆注入会连带杀掉 shell 并发麦。
+        if ((_injectRunning.value || VirtualMicEngine.isRunning()) && !arbiterOwnsInjection) return
         _injectOpening.value = true
         val request = injectReqSeq.next()
         if (_injectRunning.value || VirtualMicEngine.isRunning()) {
@@ -3862,9 +3878,12 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val uids = arbiterTargetUids.copyOf()
-        val targets = _injectTargets.value.toList()
+        // 仲裁器自己的 preset → 录音源（既不读也不改用户在声卡页勾选的注入目标）。
+        val arbiterPresets = arbiterTargetPresets.toSet()
+        val targets = VirtualMicEngine.Target.entries.filter { it.preset in arbiterPresets }
         val completion: (Boolean, String?, Boolean) -> Unit = completion@{ ok, err, cancelled ->
             if (!injectReqSeq.isLatest(request)) return@completion
+            arbiterOwnsInjection = ok
             _injectRunning.value = ok
             _injectOpening.value = false
             if (!cancelled) {

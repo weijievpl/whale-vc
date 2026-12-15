@@ -156,11 +156,34 @@ object InjectArbiter {
             p == "com.google.android.googlequicksearchbox"
     }
 
-    /** 从活动列表里挑出真正的注入目标。 */
+    /** Android 应用 uid 起点（`Process.FIRST_APPLICATION_UID`）。 */
+    const val FIRST_APPLICATION_UID = 10_000
+
+    /** 每个用户的 uid 区间宽度（`UserHandle.PER_USER_RANGE`），用于取 appId 判断分身 / 多用户。 */
+    private const val PER_USER_RANGE = 100_000
+
+    /** 鲸变 shell 并发麦（`ShellAudioRecord.REC_UID` = 2000）在录音活动里登记的包名。 */
+    const val SHELL_PACKAGE = "com.android.shell"
+
+    /**
+     * 只有普通应用 uid（appId ≥ 10000，含分身 / 多用户）才可能成为注入目标。
+     * 注入服务 `arm()` 对 uid < 10000 一律拒绝（「目标里有系统应用」），把它们算进目标只会触发注定失败的重建。
+     */
+    fun isAppUid(uid: Int): Boolean = uid > 0 && uid % PER_USER_RANGE >= FIRST_APPLICATION_UID
+
+    /**
+     * 从活动列表里挑出真正的注入目标。
+     *
+     * PR-B2 之后鲸变自己会在注入进程里用 uid 2000（com.android.shell）开并发麦，它同样出现在
+     * RecordActivityMonitor 里。它就是「自己」：当成目标会触发 拆注入 → 杀注入进程（连带 shell 并发麦）→
+     * 用 uid 2000 重建（被 arm 拒绝）的死循环，采集同时被前台 App 静音成全零。
+     */
     fun targets(active: Map<Int, Rec>, selfUid: Int): List<Rec> =
         active.values.filter { r ->
             r.uid > 0 &&
                 r.uid != selfUid &&
+                isAppUid(r.uid) &&
+                r.pkg != SHELL_PACKAGE &&
                 r.src.trim().uppercase() !in IGNORED_SOURCES &&
                 !isIgnorable(r.pkg)
         }
@@ -176,6 +199,10 @@ object InjectArbiter {
      * @param nowMs        当前时间
      * @param lastActiveMs 最近一次"有目标在录音"的时间戳
      * @param graceMs      目标停止后的冷却；短于它不急着关，避免微信^^发完一句就断
+     * @param openUids     仲裁器上次按目标 UID 建立注入时用的 uid 集合
+     * @param userOwned    当前开着的注入是用户（手动 / 一键变声 / 改目标热重建）开的，而不是仲裁器开的。
+     *                     仲裁器绝不拆用户的注入：拆注入 = 杀注入进程 = 连带杀掉 shell 并发麦，
+     *                     前台 App 正在录音时本地采集会被系统静音成全零。
      */
     fun decide(
         active: Map<Int, Rec>,
@@ -187,7 +214,9 @@ object InjectArbiter {
         lastActiveMs: Long,
         graceMs: Long = DEFAULT_GRACE_MS,
         openUids: Set<Int> = emptySet(),
+        userOwned: Boolean = false,
     ): Action {
+        if (open && userOwned) return Action.Keep("用户开启的注入通道由用户掌控：仲裁器不重建、不关闭")
         if (!enabled) {
             return if (open) Action.Close("按需注入已关闭") else Action.Keep("未启用")
         }
@@ -211,8 +240,9 @@ object InjectArbiter {
             )
         }
         val targetUids = t.map { it.uid }.toSet()
-        if (presets != openPresets || targetUids != openUids) {
-            // 目标换了音频源（例如从微信语音切到录音机）→ 规则必须重建
+        if (!openPresets.containsAll(presets) || !openUids.containsAll(targetUids)) {
+            // 出现了当前规则覆盖不到的目标 / 音频源（例如从微信语音切到录音机）→ 规则必须重建。
+            // 已覆盖的目标（含其中一个目标先停）不重建：每次重建都会杀注入进程里的 shell 并发麦。
             return Action.Open(presets, "目标/音频源变化 → 重建", targetUids)
         }
         return Action.Keep("目标仍在录音")

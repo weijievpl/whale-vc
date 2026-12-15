@@ -169,6 +169,15 @@ object VirtualMicEngine {
 
     fun isRunning(): Boolean = registered && (currentSink?.isRunning() == true)
 
+    /**
+     * 实时线程可用：此刻存活注入会话的代际，0 = 没有注入在跑。
+     * 只读 volatile 字段（不碰 lifecycleCleanupLock、不做 IPC），供采集熔断锁定「要关的是哪一代」。
+     */
+    fun runningGeneration(): Int {
+        val g = currentGen
+        return if (g != 0 && isRunning()) g else 0
+    }
+
     /** 诊断日志：写到 filesDir/vmic_diag.log，外部 root 可直接 cat。 */
     private var diagDir: String? = null
 
@@ -1317,6 +1326,22 @@ object VirtualMicEngine {
         }
         releaseIfOwner(g, ctx)
         if (ctx != null) WhaleVcTileService.requestSync(ctx)
+    }
+
+    /**
+     * 采集熔断（麦克风全零 / 引擎饿死）专用的有代际释放。
+     *
+     * 旧实现直接调无参 [release]：① 迟到的熔断线程可能收掉仲裁器 / 用户刚建好的新会话；
+     * ② 不写原因，ViewModel 的 `_injectRunning` 仍为 true，看门狗 3 秒后只能把主动熔断
+     * 误报成「注入通道已断开：helper 已退出」。现在只收 [gen] 这一代，并把 [reason] 写进 [lastError]。
+     */
+    fun releaseGenerationForFuse(ctx: Context, gen: Int, reason: String): Boolean {
+        if (gen == 0) return false
+        RvcDiagnostics.record("VirtualMicEngine.releaseGenerationForFuse")
+        synchronized(this) { if (currentGen == gen) lastError = reason }
+        val released = releaseIfOwner(gen, ctx)
+        WhaleVcTileService.requestSync(ctx)
+        return released
     }
 
     /** Release only if this generation atomically claims the lifecycle owner. */

@@ -1165,11 +1165,11 @@ object AppAudioPreview {
         val playBuf = FloatArray(PLAY_BLOCK)
         val localPlaybackBuf = FloatArray(PLAY_BLOCK)
         val STARVE_LIMIT = 250
-        val SILENT_LIMIT = 250
+        val SILENT_LIMIT = InputDeadFuse.DEFAULT_LIMIT_BLOCKS
         val capture = Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
-            var silentBlocks = 0
-            var silentWarned = false
+            // 只统计「同一代注入开着」期间的连续全零（注入关闭 / 重建期间被系统静音的全零不计）。
+            val inputDeadFuse = InputDeadFuse(SILENT_LIMIT)
             var echoScore = 0
             var echoWarned = false
             var rackBad = 0
@@ -1375,15 +1375,14 @@ object AppAudioPreview {
                     }
                     val rms = kotlin.math.sqrt(s / n)
                     inputLevel = rms.toFloat()
-                    if (pk < 1e-4) {
-                        silentBlocks++
-                        if (!silentWarned && silentBlocks >= SILENT_LIMIT && VirtualMicEngine.isRunning()) {
-                            silentWarned = true
-                            releaseInjectAsync(context, core, "[input-dead] 连续 $silentBlocks 个块麦克风全零")
-                            onStatus("麦克风连续 5 秒读到全零 —— 已自动关闭注入并恢复原始麦克风。")
-                        }
-                    } else {
-                        silentBlocks = 0; silentWarned = false
+                    val fuseGen = VirtualMicEngine.runningGeneration()
+                    if (inputDeadFuse.onBlock(silent = pk < 1e-4, injectGen = fuseGen)) {
+                        releaseInjectAsync(
+                            context, core,
+                            "[input-dead] 连续 ${inputDeadFuse.consecutiveSilentBlocks} 个块麦克风全零",
+                            fuseGen, InputDeadFuse.INPUT_DEAD_REASON,
+                        )
+                        onStatus("麦克风连续 5 秒读到全零 —— 已自动关闭注入并恢复原始麦克风。")
                     }
                     // 自激回灌：只降本地播放音量，不动写者线程。
                     var cross = 0; var prev = captureBuf[0]
@@ -1677,7 +1676,10 @@ object AppAudioPreview {
                 } else if (!starvationReleased && nowNs - lastOutputAtNs >= starveTimeoutNs && VirtualMicEngine.isRunning()) {
                     starvationReleased = true
                     val reason = "[starve] 原生引擎连续 5s 零输出"
-                    releaseInjectAsync(context, core, reason)
+                    releaseInjectAsync(
+                        context, core, reason,
+                        VirtualMicEngine.runningGeneration(), InputDeadFuse.ENGINE_STARVE_REASON,
+                    )
                     onStatus("$reason —— 已自动关闭注入并恢复原始麦克风。")
                 }
                 if (sess.input.bufferedSlots() >= 32) sess.input.skipOldest()
@@ -1722,11 +1724,17 @@ object AppAudioPreview {
         }
     }
 
-    /** 熔断释放会阻塞 12s（su waitFor），必须离开实时线程异步执行。 */
-    private fun releaseInjectAsync(context: Context, core: RvcCore, reason: String) {
-        runCatching { core.logNative("$reason → 异步关闭注入") }
+    /**
+     * 熔断释放会阻塞 12s（su waitFor），必须离开实时线程异步执行。
+     *
+     * 只释放熔断那一刻的注入代际 [gen]（迟到的熔断绝不误杀仲裁器 / 用户刚建好的新会话），
+     * 并把 [userReason] 交给 VirtualMicEngine.lastError —— ViewModel 看门狗据此如实提示，
+     * 不再把主动熔断误报成「注入通道已断开：helper 已退出」。
+     */
+    private fun releaseInjectAsync(context: Context, core: RvcCore, reason: String, gen: Int, userReason: String) {
+        runCatching { core.logNative("$reason → 异步关闭注入（gen=$gen）") }
         Thread({
-            runCatching { VirtualMicEngine.release(context) }
+            runCatching { VirtualMicEngine.releaseGenerationForFuse(context, gen, userReason) }
         }, "rvc-inject-release").apply { isDaemon = true }.start()
     }
 
