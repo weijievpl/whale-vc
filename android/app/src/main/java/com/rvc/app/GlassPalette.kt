@@ -148,6 +148,10 @@ object GlassPalette {
                 Danger = Color(0xFFFF4D4F)
                 Info = Color(0xFF5B7CF0)
             }
+            if (s == "frost" && light) {
+                // 液态玻璃浅色：暖雾白底，与多彩雾面背景、状态栏 / 底栏渐隐同色，不出色带。
+                Bg = Color(FrostFogTokens.LIGHT_BASE_ARGB)
+            }
             if (s == "eng") {
                 if (light) {
                     Bg = Color(0xFFEEEFF4); Surface = Color(0xFFFFFFFF); SurfaceAlt = Color(0xFFE5E7F0)
@@ -514,10 +518,16 @@ object GlassPalette {
     /** 液态玻璃模式判断（与皮肤 key `frost` 保持兼容）。 */
     fun isLiquidGlass(): Boolean = skin == "frost"
 
-    /** 液态玻璃卡片表面：轻度顶光通透渐变，零离屏模糊。 */
+    /**
+     * 液态玻璃卡片表面：轻度顶光通透渐变，零离屏模糊。
+     * 浅色是半透明白（顶 0.76 → 底 0.68），让多彩雾面柔和透出；正文对比度见 FrostFogTokensTest。
+     */
     fun liquidGlassCardBrush(): Brush = if (themeMode == "light") {
         Brush.verticalGradient(
-            colors = listOf(Color(0xF5FFFFFF), Surface.copy(alpha = 0.90f)),
+            colors = listOf(
+                Color.White.copy(alpha = FrostFogTokens.LIGHT_CARD_ALPHA_TOP),
+                Color.White.copy(alpha = FrostFogTokens.LIGHT_CARD_ALPHA_BOTTOM),
+            ),
         )
     } else {
         Brush.verticalGradient(
@@ -525,10 +535,13 @@ object GlassPalette {
         )
     }
 
-    /** 液态玻璃斜向镜面高光描边（左上亮光 → 中段柔边 → 右下微光）。 */
+    /**
+     * 液态玻璃描边。浅色：顶部柔白高光 → 中段淡白 → 底部极淡墨线（雾面上仍有轮廓）；
+     * 深色：斜向镜面高光（左上亮光 → 中段柔边 → 右下微光）。
+     */
     fun liquidGlassRimBrush(): Brush = if (themeMode == "light") {
-        Brush.linearGradient(
-            colors = listOf(Color(0xE6FFFFFF), LineStrong, Color(0x88FFFFFF)),
+        Brush.verticalGradient(
+            colors = listOf(Color(0xF2FFFFFF), Color(0x8CFFFFFF), Color(0x1F18223C)),
         )
     } else {
         Brush.linearGradient(
@@ -571,6 +584,14 @@ object GlassPalette {
 
     /** 主题切换圆形水波纹扩散时的前缘高光色。 */
     fun themeRevealRimColor(alpha: Float): Color = Primary.copy(alpha = alpha)
+
+    // ===================== 液态玻璃多彩雾面背景（无自定义照片时）=====================
+    /** 雾面底色即当前 Bg（浅色为暖雾白，深色为夜幕底）。 */
+    fun frostFogBase(): Color = Bg
+    /** 四团柔光：浅色 珊瑚桃 / 天空冰蓝 / 薰衣草 / 薄荷；深色为深邃微极光。 */
+    fun frostFogBlobs(): List<FrostFogTokens.Blob> =
+        if (themeMode == "light") FrostFogTokens.LIGHT_BLOBS else FrostFogTokens.DARK_BLOBS
+    fun frostFogColor(blob: FrostFogTokens.Blob): Color = Color(blob.argb).copy(alpha = blob.alpha)
 
     // ===================== 模型库（PR-D2b）：浅色/深色各一套 =====================
     // 全部是纯色/半透明色，不使用任何离屏模糊（120Hz 红线）。
@@ -776,4 +797,46 @@ object ThemeAccentResolver {
         val onPrimary = com.rvc.app.ui.design.WhaleDynamicPalettePolicy.bestOnColorArgb(primary)
         return ThemeAccentTokens(primary, onPrimary, source)
     }
+}
+
+/**
+ * 液态玻璃（frost）静态多彩雾面背景的纯数值 token：ARGB 色相 + 几何比例，无 Compose 依赖，JVM 单测直接校验。
+ * 颜色仍然只定义在本文件（GlassPalette.kt，红线 3）；绘制见 GlassBackdrop.frostFogBackground（drawWithCache，零动画）。
+ */
+object FrostFogTokens {
+    /**
+     * 一团柔光。
+     * @param argb   色相（不透明 ARGB）
+     * @param alpha  圆心处峰值透明度，向外柔和衰减到 0
+     * @param cx     圆心 x（相对画布宽）
+     * @param cy     圆心 y（相对画布高）
+     * @param radius 半径（相对画布长边）
+     */
+    data class Blob(val argb: Long, val alpha: Float, val cx: Float, val cy: Float, val radius: Float)
+
+    /** 浅色暖雾白底。 */
+    const val LIGHT_BASE_ARGB = 0xFFF6F2EE
+
+    /** 浅色四团柔光：珊瑚桃（左上）/ 天空冰蓝（右上）/ 薰衣草（左下）/ 薄荷（右下）。 */
+    val LIGHT_BLOBS: List<Blob> = listOf(
+        Blob(0xFFFFB199, alpha = 0.50f, cx = 0.10f, cy = 0.08f, radius = 0.46f),
+        Blob(0xFF9CD3FF, alpha = 0.46f, cx = 0.94f, cy = 0.30f, radius = 0.42f),
+        Blob(0xFFC9B8FF, alpha = 0.42f, cx = 0.06f, cy = 0.70f, radius = 0.44f),
+        Blob(0xFFA8EBD4, alpha = 0.40f, cx = 0.90f, cy = 0.94f, radius = 0.42f),
+    )
+
+    /** 深色深邃微极光：深青 / 靛蓝 / 暗紫 / 暗玫瑰，低透明度不抢文字对比。 */
+    val DARK_BLOBS: List<Blob> = listOf(
+        Blob(0xFF0F7C7A, alpha = 0.26f, cx = 0.12f, cy = 0.10f, radius = 0.46f),
+        Blob(0xFF3B47C8, alpha = 0.24f, cx = 0.92f, cy = 0.32f, radius = 0.42f),
+        Blob(0xFF6B3FB0, alpha = 0.20f, cx = 0.08f, cy = 0.72f, radius = 0.44f),
+        Blob(0xFF9A3A64, alpha = 0.14f, cx = 0.88f, cy = 0.95f, radius = 0.40f),
+    )
+
+    /** 浅色 frost 卡片：半透明白，顶 0.76 → 底 0.68。 */
+    const val LIGHT_CARD_ALPHA_TOP = 0.76f
+    const val LIGHT_CARD_ALPHA_BOTTOM = 0.68f
+
+    /** 只有液态玻璃皮肤、且没有自定义背景照片时才铺雾面背景。 */
+    fun enabled(skin: String, hasCustomPhoto: Boolean): Boolean = skin == "frost" && !hasCustomPhoto
 }
