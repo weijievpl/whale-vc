@@ -1469,7 +1469,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             }
             val p = params()
             withContext(Dispatchers.IO) { StatusSnapshot.advanceGeneration() }
-            runCatching { RvcAudioService.start(getApplication()) }
+            if (!RvcAudioService.start(getApplication())) {
+                _halActive.value = false
+                _notice.value = "无法启动麦克风前台服务，未开启变声"
+                return@launch
+            }
             AppAudioPreview.start(
                 context = getApplication(),
                 core = core,
@@ -3113,7 +3117,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
-        AppAudioPreview.stop()
+        RvcAudioService.stopEverythingAsync(getApplication())
         super.onCleared()
     }
 

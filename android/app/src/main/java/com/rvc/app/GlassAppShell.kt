@@ -171,22 +171,12 @@ fun GlassAppShell(
         onDispose { rootLifecycleOwner.lifecycle.removeObserver(observer) }
     }
     DisposableEffect(vm) {
-        IslandStateBus.setCommandHandler { command ->
-            when (command) {
-                IslandCommand.ToggleEngine -> vm.setHalActive(!vm.halActive.value)
-                is IslandCommand.SetEarbackEnabled -> vm.setEarbackEnabled(command.enabled)
-                IslandCommand.ToggleBypass -> {
-                    val bypass = !IslandStateBus.snapshot.value.bypass
-                    IslandStateBus.update { it.copy(bypass = bypass) }
-                    vm.setHalActive(!bypass)
-                }
-                is IslandCommand.SelectVoice -> vm.setCurrentRole(command.roleId)
-                else -> Unit
-            }
-        }
+        val backend = WhaleCommandCoordinator.ViewModelBackend(vm)
+        WhaleCommandCoordinator.attachPrimary(backend)
+        WhaleCommandCoordinator.installBus()
         onDispose {
             vm.stopInjectStats()
-            IslandStateBus.setCommandHandler(null)
+            WhaleCommandCoordinator.detachPrimary(backend)
         }
     }
 
@@ -347,18 +337,13 @@ fun GlassAppShell(
         val earbackEnabled by vm.earbackEnabled.collectAsStateWithLifecycle()
         LaunchedEffect(engineRunning, injectRunning, currentRoleId, roles, earbackEnabled) {
             val role = roles.firstOrNull { it.modelId == currentRoleId }
-            val cleanStatus = when {
-                engineRunning && injectRunning -> "变声注入运行中"
-                engineRunning -> "变声运行中"
-                else -> "鲸变已就绪"
-            }
+            WhaleCommandCoordinator.syncRuntime(engineRunning, injectRunning, WhaleCommandCoordinator.currentMode() == EngineMode.BYPASS)
             IslandStateBus.update {
                 it.copy(
                     engineRunning = engineRunning,
                     voiceName = role?.name ?: "待命",
                     voiceRoles = roles.map { r -> r.modelId to r.name },
                     earbackEnabled = earbackEnabled,
-                    statusText = cleanStatus,
                 )
             }
         }

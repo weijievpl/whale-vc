@@ -5,6 +5,10 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.IBinder
+import android.content.pm.ServiceInfo
+import android.os.Build
+import androidx.core.content.ContextCompat
+import com.rvc.app.BackgroundServiceNotice
 import android.os.SystemClock
 import com.rvc.app.island.IslandCommand
 import com.rvc.app.island.IslandStateBus
@@ -15,6 +19,7 @@ class RootInputService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        if (!BackgroundServiceNotice.promote(this, "音量键控制已就绪")) stopSelf()
         transport = RootInputTransport(
             onCommand = { command ->
                 val expandCode = if (VolumeKeyTransportController.currentExpandKey() == VolumeKeyStateMachine.Key.VOLUME_UP) {
@@ -49,6 +54,11 @@ class RootInputService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!BackgroundServiceNotice.promote(this, "音量键控制已就绪")) {
+            setEnabledPreference(false)
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         val enabled = intent?.getBooleanExtra(EXTRA_ENABLED, false) == true
         if (!enabled) {
             transport?.stop()
@@ -67,7 +77,11 @@ class RootInputService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
-    override fun onDestroy() { transport?.stop(); transport = null; super.onDestroy() }
+    override fun onDestroy() {
+        transport?.stop(); transport = null
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        super.onDestroy()
+    }
 
     companion object {
         private const val EXTRA_ENABLED = "root_input_enabled"
@@ -75,7 +89,7 @@ class RootInputService : Service() {
             val prefs = context.getSharedPreferences(RootInputTransport.PREF_FILE, Context.MODE_PRIVATE)
             prefs.edit().putBoolean(RootInputTransport.PREF_ENABLED, enabled).apply()
             return runCatching {
-                if (enabled) context.startService(Intent(context, RootInputService::class.java).putExtra(EXTRA_ENABLED, true))
+                if (enabled) ContextCompat.startForegroundService(context, Intent(context, RootInputService::class.java).putExtra(EXTRA_ENABLED, true))
                 else context.stopService(Intent(context, RootInputService::class.java))
                 true
             }.getOrElse {

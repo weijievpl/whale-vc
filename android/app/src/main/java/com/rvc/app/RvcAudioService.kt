@@ -43,7 +43,7 @@ class RvcAudioService : Service() {
             return START_NOT_STICKY
         }
         WhaleVcTileService.requestSync(this)
-        com.rvc.app.island.IslandStateBus.update { it.copy(engineRunning = true) }
+        WhaleCommandCoordinator.syncRuntime(engineRunning = true, injectRunning = VirtualMicEngine.isRunning())
         if (getSharedPreferences("island", MODE_PRIVATE).getBoolean("enabled", false) && android.provider.Settings.canDrawOverlays(this)) {
             com.rvc.app.island.IslandOverlayService.setEnabled(this, true)
         }
@@ -139,15 +139,14 @@ class RvcAudioService : Service() {
             nm.cancel(NOTIF_ID)
         }
         WhaleVcTileService.requestSync(this)
-        com.rvc.app.island.IslandStateBus.update { it.copy(engineRunning = false) }
+        WhaleCommandCoordinator.syncRuntime(engineRunning = false, injectRunning = false)
         super.onDestroy()
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         // 用户从最近任务划掉 App：不要留后台幽灵录音
-        runCatching { AppAudioPreview.stop() }
-        runCatching { VirtualMicEngine.release(applicationContext) }
-        runCatching { stopSelf() }
+        stopEverythingAsync(applicationContext)
+        stopSelf()
         WhaleVcTileService.requestSync(this)
         super.onTaskRemoved(rootIntent)
     }
@@ -157,17 +156,18 @@ class RvcAudioService : Service() {
         private const val NOTIF_ID = 1001
         const val ACTION_STOP = "${BuildConfig.APPLICATION_ID}.STOP_AUDIO"
 
-        fun start(ctx: Context) {
+        fun start(ctx: Context): Boolean {
             val i = Intent(ctx, RvcAudioService::class.java)
-            runCatching {
+            return runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     ctx.startForegroundService(i)
                 } else {
                     ctx.startService(i)
                 }
+                true
             }.onFailure {
                 RvcDiagnostics.record("ForegroundService.start failed: ${it.javaClass.simpleName}: ${it.message}")
-            }
+            }.getOrDefault(false)
         }
 
         fun stop(ctx: Context) {
