@@ -473,10 +473,6 @@ class WhaleInjectorService : Binder {
                         ruleB.getMethod("excludeMixRule", I, Any::class.java).invoke(rb, ruleUid, Integer.valueOf(u))
                     for (u in WhaleInjectorExclusionPolicy.shellCaptureUids(ShellAudioRecord.REC_UID, callerUid))
                         ruleB.getMethod("excludeMixRule", I, Any::class.java).invoke(rb, ruleUid, Integer.valueOf(u))
-                    val myUid = Process.myUid()
-                    if (myUid == ShellMicLifecycleGate.ROOT_UID && myUid != callerUid && myUid != ShellAudioRecord.REC_UID) {
-                        ruleB.getMethod("excludeMixRule", I, Any::class.java).invoke(rb, ruleUid, Integer.valueOf(myUid))
-                    }
                 }
                 val built = if (ex.isSuccess) runCatching { ruleB.getMethod("build").invoke(rb) }.getOrNull() else null
                 if (built == null) newAutoNoExclude = true

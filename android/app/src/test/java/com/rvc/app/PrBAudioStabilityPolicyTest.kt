@@ -407,7 +407,7 @@ class PrBAudioStabilityPolicyTest {
         )
         val service = candidates.firstOrNull { it.isFile }?.readText() ?: error("missing WhaleInjectorService.kt")
         assertTrue(service.contains("forceNativeFallback = ShellMicLifecycleGate.shouldForceShellAttributionFallback(uidNow)"))
-        assertTrue(service.contains("myUid == ShellMicLifecycleGate.ROOT_UID"))
+        assertTrue(service.contains("ShellMicLifecycleGate.isAllowedShellCaptureUid(uidNow, ShellAudioRecord.REC_UID)"))
     }
 
     @Test
