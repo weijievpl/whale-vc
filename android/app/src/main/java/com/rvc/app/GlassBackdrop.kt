@@ -27,6 +27,17 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.io.File
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageBitmapConfig
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import kotlin.math.roundToInt
 
 /**
  * 单层 Frost 材质。
@@ -406,32 +417,53 @@ object FrostTwinPrototype {
  * 液态玻璃（frost）无自定义照片时的静态多彩雾面背景：暖雾白底 + 4 团柔光
  * （浅色 珊瑚桃 / 天空冰蓝 / 薰衣草 / 薄荷；深色为深邃微极光）。
  *
- * 120Hz：drawWithCache 只在画布尺寸或深浅色（读取的 GlassPalette 状态）变化时重建画笔，
- * 每帧只回放 1 个矩形 + 4 个圆；零动画、零离屏模糊、零 RenderEffect。
- * 缓存块是单例：外壳重组时 modifier 元素相等，画笔缓存不会被无谓作废。
+ * 120Hz（PR B 帧耗回归修复：#121 后 draw p95 2.05→4.48ms、gpuIssue p95 2.26→5.63ms）：
+ *  - 旧实现每次父层重录都回放「1 矩形 + 4 枚全屏大半径 radialGradient」，首页 20ms 波形刷新
+ *    让 GPU 每帧做 4 次全屏渐变着色与叠加；
+ *  - 现在只在画布尺寸或深浅色（缓存块里读取的 GlassPalette 状态）变化时，把雾面**一次性烘焙**成
+ *    短边 [FrostFogTokens.BAKE_SHORT_SIDE_PX] px 的小位图，每帧只做 1 次双线性放大的纹理采样
+ *    （放大本身就是天然柔雾）；
+ *  - 独立 graphicsLayer（单例空块、无 alpha / 无 Offscreen、零离屏模糊）：兄弟节点逐帧失效时本层显示列表不重录。
+ * 零动画、零 RenderEffect；缓存块与图层块都是单例，外壳重组时 modifier 元素相等，缓存不会被无谓作废。
  */
-fun Modifier.frostFogBackground(): Modifier = drawWithCache(FrostFogCacheBlock)
+fun Modifier.frostFogBackground(): Modifier = graphicsLayer(FrostFogLayerBlock).drawWithCache(FrostFogCacheBlock)
+
+private val FrostFogLayerBlock: GraphicsLayerScope.() -> Unit = {}
 
 private val FrostFogCacheBlock: CacheDrawScope.() -> DrawResult = {
-    val base = GlassPalette.frostFogBase()
-    val span = size.maxDimension
-    val glows = GlassPalette.frostFogBlobs().map { blob ->
-        val color = GlassPalette.frostFogColor(blob)
-        val center = Offset(size.width * blob.cx, size.height * blob.cy)
-        val radius = (span * blob.radius).coerceAtLeast(1f)
-        val brush = Brush.radialGradient(
-            0f to color,
-            0.55f to color.copy(alpha = color.alpha * 0.42f),
-            1f to color.copy(alpha = 0f),
-            center = center,
-            radius = radius,
-        )
-        Triple(brush, center, radius)
-    }
+    val dstW = size.width.roundToInt().coerceAtLeast(1)
+    val dstH = size.height.roundToInt().coerceAtLeast(1)
+    val (bakeW, bakeH) = FrostFogTokens.bakeSize(dstW, dstH)
+    val baked = bakeFrostFog(bakeW, bakeH, GlassPalette.frostFogBase(), GlassPalette.frostFogBlobs())
+    val srcSize = IntSize(bakeW, bakeH)
+    val dstSize = IntSize(dstW, dstH)
     onDrawBehind {
-        drawRect(base)
-        glows.forEach { (brush, center, radius) -> drawCircle(brush = brush, radius = radius, center = center) }
+        drawImage(baked, srcSize = srcSize, dstSize = dstSize, filterQuality = FilterQuality.Low)
     }
+}
+
+/** 在 [w]×[h] 的小位图上画一次雾面（与旧版同一组几何比例），只在缓存块重建时调用。 */
+private fun bakeFrostFog(w: Int, h: Int, base: Color, blobs: List<FrostFogTokens.Blob>): ImageBitmap {
+    val image = ImageBitmap(w, h, ImageBitmapConfig.Argb8888)
+    val bakeSize = Size(w.toFloat(), h.toFloat())
+    CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(image), bakeSize) {
+        drawRect(base)
+        val span = bakeSize.maxDimension
+        blobs.forEach { blob ->
+            val color = GlassPalette.frostFogColor(blob)
+            val center = Offset(bakeSize.width * blob.cx, bakeSize.height * blob.cy)
+            val radius = (span * blob.radius).coerceAtLeast(1f)
+            val brush = Brush.radialGradient(
+                0f to color,
+                0.55f to color.copy(alpha = color.alpha * 0.42f),
+                1f to color.copy(alpha = 0f),
+                center = center,
+                radius = radius,
+            )
+            drawCircle(brush = brush, radius = radius, center = center)
+        }
+    }
+    return image
 }
 
 @Composable
