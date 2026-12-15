@@ -412,8 +412,9 @@ class WhaleInjectorService : Binder {
     @Volatile private var timeoutMs = 60_000L
 
     /** 建 AudioPolicy + mix 并注册、建注入轨道；成功返回 null。arm 和 cyclePolicy 共用。preset 由 App 侧传入并遵循用户选择（新配置默认含 MIC=1），不得在本函数内写死。 */
-    private fun buildAndRegister(uids: IntArray, c: Context, audioManager: AudioManager, presets: IntArray): String? {
+    private fun buildAndRegister(uids: IntArray, c: Context, audioManager: AudioManager, presets: IntArray, expectedToken: InjectorOpToken? = null): String? {
         try {
+            if (expectedToken != null && (armGen != expectedToken.armGen || activeCycleId != expectedToken.opId || !running)) return "注入策略代际已失效"
             val ruleCls = Class.forName("android.media.audiopolicy.AudioMixingRule")
             val ruleB = Class.forName("android.media.audiopolicy.AudioMixingRule\$Builder")
             val mixCls = Class.forName("android.media.audiopolicy.AudioMix")
@@ -480,19 +481,30 @@ class WhaleInjectorService : Binder {
             val rc = AudioManager::class.java.getMethod("registerAudioPolicy", polCls)
                 .invoke(audioManager, pol) as Int
             if (rc != 0) return "registerAudioPolicy 返回 $rc"
-            policy = pol
-            mixObj = mix
+            if (expectedToken != null && (armGen != expectedToken.armGen || activeCycleId != expectedToken.opId || !running)) {
+                runCatching { AudioManager::class.java.getMethod("unregisterAudioPolicy", polCls).invoke(audioManager, pol) }
+                return "注入策略代际已失效"
+            }
 
             val t = newInjectTrack(pol, mix)
             if (t == null || t.state != AudioTrack.STATE_INITIALIZED) {
                 runCatching { t?.release() }
-                unregister()
+                runCatching { AudioManager::class.java.getMethod("unregisterAudioPolicy", polCls).invoke(audioManager, pol) }
                 return lastTrackErr.ifEmpty { "注入通道没有初始化（state=${t?.state}）" }
             }
             t.play()
+            if (expectedToken != null && (armGen != expectedToken.armGen || activeCycleId != expectedToken.opId || !running)) {
+                runCatching { t.stop() }; runCatching { t.release() }
+                runCatching { AudioManager::class.java.getMethod("unregisterAudioPolicy", polCls).invoke(audioManager, pol) }
+                return "注入策略代际已失效"
+            }
+            policy = pol
+            mixObj = mix
             track = t
         } catch (t: Throwable) {
-            unregister()
+            if (expectedToken == null || (armGen == expectedToken.armGen && activeCycleId == expectedToken.opId && running)) {
+                unregister()
+            }
             lastError = describe(t)
             slog('E', "arm failed", t)
             return lastError
@@ -788,7 +800,7 @@ class WhaleInjectorService : Binder {
                 var err: String? = null
                 for (i in 0 until 3) {
                     if (!running || armGen != token.armGen || activeCycleId != token.opId) return@Thread
-                    err = if (c == null || m == null) "没有 Context" else buildAndRegister(targetUids, c, m, armPresets)
+                    err = if (c == null || m == null) "没有 Context" else buildAndRegister(targetUids, c, m, armPresets, token)
                     if (!running || armGen != token.armGen || activeCycleId != token.opId) {
                         unregister()
                         runCatching { track?.stop() }; runCatching { track?.release() }; track = null
