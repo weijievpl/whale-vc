@@ -99,7 +99,7 @@ class IslandOverlayService : Service() {
             return
         }
         if (!Settings.canDrawOverlays(this)) {
-            IslandStateBus.update { it.copy(floating = false, expanded = false, statusText = "请先授予悬浮窗权限") }
+            IslandStateBus.update { it.copy(floating = false, expanded = false) }; IslandStateBus.notify("请先授予悬浮窗权限", IslandNoticePolicy.ERROR_TTL_MS)
             host?.hide()
             return
         }
@@ -142,13 +142,13 @@ class IslandOverlayService : Service() {
         val attached = host?.show() == true
         if (!attached) {
             prefs.edit().putBoolean(KEY_ENABLED, false).apply()
-            IslandStateBus.update { it.copy(floating = false, expanded = false, statusText = "悬浮窗未能显示，请检查权限") }
+            IslandStateBus.update { it.copy(floating = false, expanded = false) }; IslandStateBus.notify("悬浮窗未能显示，请检查权限", IslandNoticePolicy.ERROR_TTL_MS)
             host?.hide()
         } else {
             val laidOut = host?.relayoutForExpanded(state.expanded) == true
             if (!laidOut) {
                 prefs.edit().putBoolean(KEY_ENABLED, false).apply()
-                IslandStateBus.update { it.copy(floating = false, expanded = false, statusText = "悬浮窗布局已失效，请重新开启") }
+                IslandStateBus.update { it.copy(floating = false, expanded = false) }; IslandStateBus.notify("悬浮窗布局已失效，请重新开启", IslandNoticePolicy.ERROR_TTL_MS)
                 host?.hide()
             }
         }
@@ -212,7 +212,7 @@ class IslandOverlayService : Service() {
             }
             if (!Settings.canDrawOverlays(context)) {
                 prefs.edit().putBoolean(KEY_ENABLED, false).apply()
-                IslandStateBus.update { it.copy(floating = false, expanded = false, statusText = "请先授予悬浮窗权限") }
+                IslandStateBus.update { it.copy(floating = false, expanded = false) }; IslandStateBus.notify("请先授予悬浮窗权限", IslandNoticePolicy.ERROR_TTL_MS)
                 return false
             }
             return runCatching {
@@ -223,7 +223,7 @@ class IslandOverlayService : Service() {
                 true
             }.getOrElse {
                 prefs.edit().putBoolean(KEY_ENABLED, false).apply()
-                IslandStateBus.update { it.copy(floating = false, expanded = false, statusText = "悬浮窗启动失败") }
+                IslandStateBus.update { it.copy(floating = false, expanded = false) }; IslandStateBus.notify("悬浮窗启动失败", IslandNoticePolicy.ERROR_TTL_MS)
                 false
             }
         }

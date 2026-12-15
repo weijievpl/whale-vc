@@ -134,7 +134,7 @@ class ModelHubUiGuardTest {
         assertTrue(settings.contains("IslandTriggerPolicy.effectiveModeForChannel("))
         assertFalse(settings.contains("重置位置到安全区"))
         assertTrue(shell.contains("VolumeKeyTransportController.reconcile("))
-        assertTrue(rootSvc.contains("if (active) IslandStateBus.update"))
+        assertTrue(rootSvc.contains("if (active) IslandStateBus.notify("))
     }
 
     @Test fun shizukuVolumeKeyDualEngineUsesSystemLongPressGrantAndDoubleTapRollbackWithoutAccessibility() {

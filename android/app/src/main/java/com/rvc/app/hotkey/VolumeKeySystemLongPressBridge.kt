@@ -38,6 +38,7 @@ internal object VolumeKeySystemLongPressBridge {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val doubleTapDetector = VolumeChangeDoubleTapDetector()
+    private val consistencyGate = VolumeChangeConsistencyGate()
     @Volatile private var registeredContext: Context? = null
     @Volatile private var volumeReceiver: BroadcastReceiver? = null
     @Volatile private var longPressActive: Boolean = false
@@ -76,6 +77,7 @@ internal object VolumeKeySystemLongPressBridge {
         }
         volumeReceiver = null
         doubleTapDetector.reset()
+        consistencyGate.reset()
     }
 
     private fun registerSystemLongPress(
@@ -140,6 +142,11 @@ internal object VolumeKeySystemLongPressBridge {
         onCommand: (VolumeKeyStateMachine.Command) -> Unit,
     ): Boolean = runCatching {
         val audioManager = context.getSystemService(AudioManager::class.java)
+        if (audioManager != null) {
+            VolumeChangeConsistencyGate.ALLOWED_STREAMS.forEach { s ->
+                runCatching { consistencyGate.seed(s, audioManager.getStreamVolume(s)) }
+            }
+        }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
                 if (intent?.action != ACTION_VOLUME_CHANGED) return
@@ -147,6 +154,10 @@ internal object VolumeKeySystemLongPressBridge {
                 val newVal = intent.getIntExtra(EXTRA_VOLUME_STREAM_VALUE, -1)
                 val prevVal = intent.getIntExtra(EXTRA_PREV_VOLUME_STREAM_VALUE, -1)
                 if (stream < 0 || newVal < 0 || prevVal < 0 || newVal == prevVal) return
+                // 导出接收器可被任意 App 伪造：只信任与 AudioManager 真实音量一致的广播。
+                val actual = audioManager?.let { am -> runCatching { am.getStreamVolume(stream) }.getOrNull() }
+                val max = audioManager?.let { am -> runCatching { am.getStreamMaxVolume(stream) }.getOrNull() }
+                if (consistencyGate.check(stream, prevVal, newVal, actual, max) != VolumeChangeConsistencyGate.Verdict.ACCEPT) return
                 val detection = doubleTapDetector.onVolumeChanged(
                     streamType = stream,
                     prevVolume = prevVal,
