@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 enum class IslandTriggerSource { TOUCH, VOLUME_KEY }
 
@@ -29,6 +30,7 @@ sealed interface IslandCommand {
     data class TriggerToggle(val source: IslandTriggerSource) : IslandCommand
     data object ToggleBypass : IslandCommand
     data object ToggleEngine : IslandCommand
+    data object StopEngine : IslandCommand
     data class SetEarbackEnabled(val enabled: Boolean) : IslandCommand
     data class SelectVoice(val roleId: String) : IslandCommand
     data class SetExpanded(val expanded: Boolean) : IslandCommand
@@ -57,8 +59,27 @@ object IslandStateBus {
     private val _commands = MutableSharedFlow<IslandCommand>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val commands: SharedFlow<IslandCommand> = _commands.asSharedFlow()
     @Volatile private var commandHandler: ((IslandCommand) -> Unit)? = null
+    @Volatile private var commandSink: ((IslandCommand) -> Boolean)? = null
+    private val pendingLock = Any()
+    private val pending = ArrayDeque<IslandCommand>()
+    private const val MAX_PENDING = 32
     fun setCommandHandler(handler: ((IslandCommand) -> Unit)?) { commandHandler = handler }
+    fun setCommandSink(sink: ((IslandCommand) -> Boolean)?) {
+        val replay = synchronized(pendingLock) {
+            commandSink = sink
+            if (sink == null) emptyList() else pending.toList().also { pending.clear() }
+        }
+        replay.forEach { sink?.invoke(it) }
+    }
     fun route(command: IslandCommand): Boolean { val handler = commandHandler ?: return false; handler(command); return true }
-    fun update(transform: (IslandSnapshot) -> IslandSnapshot) { _snapshot.value = transform(_snapshot.value) }
-    fun command(command: IslandCommand): Boolean = _commands.tryEmit(command)
+    fun update(transform: (IslandSnapshot) -> IslandSnapshot) { _snapshot.update(transform) }
+    fun command(command: IslandCommand): Boolean {
+        val sink = commandSink
+        if (sink != null) return runCatching { sink.invoke(command) }.getOrDefault(false)
+        synchronized(pendingLock) {
+            if (pending.size >= MAX_PENDING) pending.removeFirst()
+            pending.addLast(command)
+        }
+        return true
+    }
 }

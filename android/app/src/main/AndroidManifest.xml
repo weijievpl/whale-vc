@@ -15,6 +15,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- Android 14+ 麦克风前台服务类型 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- App 内麦克风试听：RECORD_AUDIO + AudioTrack；不使用 HAL/Root。 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -92,8 +93,18 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
-        <service android:name=".island.IslandOverlayService" android:exported="false" />
-        <service android:name=".hotkey.RootInputService" android:exported="false" />
+        <service
+            android:name=".island.IslandOverlayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="overlay_control" />
+        </service>
+        <service
+            android:name=".hotkey.RootInputService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="volume_key_control" />
+        </service>
 
         <!-- Optional, user-enabled; onNotificationPosted is intentionally empty. -->
         <service

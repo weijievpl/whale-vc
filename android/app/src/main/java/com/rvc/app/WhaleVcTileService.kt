@@ -41,13 +41,11 @@ class WhaleVcTileService : TileService() {
                 }
                 tile.updateTile()
             }
-            val appCtx = applicationContext
-            Thread({
-                runCatching { AppAudioPreview.stop() }
-                runCatching { VirtualMicEngine.release(appCtx) }
-                runCatching { RvcAudioService.stop(appCtx) }
-                runCatching { syncTile() }
-            }, "whalevc-tile-stop").apply { isDaemon = true }.start()
+            if (!WhaleCommandCoordinator.dispatch(com.rvc.app.island.IslandCommand.StopEngine)) {
+                RvcAudioService.stopEverythingAsync(applicationContext)
+            }
+            WhaleCommandCoordinator.syncRuntime(engineRunning = false, injectRunning = false)
+            syncTile()
             return
         }
 

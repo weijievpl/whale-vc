@@ -13,67 +13,72 @@ import android.provider.Settings
 import com.rvc.app.AppAudioPreview
 import com.rvc.app.EarbackPolicy
 import com.rvc.app.RvcAudioService
+import com.rvc.app.WhaleCommandCoordinator
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import android.content.pm.ServiceInfo
+import android.os.Build
+import androidx.core.content.ContextCompat
+import com.rvc.app.BackgroundServiceNotice
 
 /** User-enabled WindowManager overlay controller; permission and attachment failures remain off. */
 class IslandOverlayService : Service() {
     private var host: FloatingIslandHost? = null
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
     private val prefs by lazy { getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+    private var fallbackBackend: WhaleCommandCoordinator.Backend? = null
+    private var overlayPort: WhaleCommandCoordinator.OverlayPort? = null
 
     override fun onCreate() {
         super.onCreate()
+        if (!BackgroundServiceNotice.promote(this, "悬浮岛控制已就绪")) stopSelf()
         host = FloatingIslandHost(this)
         val mode = IslandTriggerMode.fromStorage(prefs.getString(KEY_TRIGGER_MODE, null))
         val earbackEnabled = getSharedPreferences("rvc_prefs", Context.MODE_PRIVATE)
             .getBoolean(EarbackPolicy.PREFERENCE_KEY, true)
         AppAudioPreview.muteLocalPlayback = EarbackPolicy.muteLocalPlayback(earbackEnabled)
         IslandStateBus.update { it.copy(triggerMode = mode, earbackEnabled = earbackEnabled) }
-        scope.launch {
-            IslandStateBus.commands.collect { command ->
-                when (command) {
-                    IslandCommand.ToggleExpand -> {
-                        if (IslandTriggerPolicy.acceptsTouch(IslandStateBus.snapshot.value.triggerMode)) {
-                            setExpanded(!IslandStateBus.snapshot.value.expanded)
-                        }
+        val fallback = WhaleCommandCoordinator.ServiceBackend(this)
+        val port = object : WhaleCommandCoordinator.OverlayPort {
+            override fun execute(command: IslandCommand): Boolean = when (command) {
+                IslandCommand.ToggleExpand -> {
+                    if (IslandTriggerPolicy.acceptsTouch(IslandStateBus.snapshot.value.triggerMode)) {
+                        setExpanded(!IslandStateBus.snapshot.value.expanded)
                     }
-                    is IslandCommand.TriggerToggle -> {
-                        if (IslandTriggerPolicy.accepts(IslandStateBus.snapshot.value.triggerMode, command.source)) {
-                            setExpanded(!IslandStateBus.snapshot.value.expanded)
-                        }
-                    }
-                    is IslandCommand.SetExpanded -> setExpanded(command.expanded)
-                    is IslandCommand.SetFloating -> setFloating(command.enabled)
-                    is IslandCommand.SetTriggerMode -> setTriggerMode(command.mode)
-                    IslandCommand.ToggleEngine -> if (!IslandStateBus.route(command)) {
-                        if (IslandStateBus.snapshot.value.engineRunning) RvcAudioService.stop(this@IslandOverlayService) else RvcAudioService.start(this@IslandOverlayService)
-                    }
-                    is IslandCommand.SetEarbackEnabled -> if (!IslandStateBus.route(command)) {
-                        getSharedPreferences("rvc_prefs", Context.MODE_PRIVATE).edit()
-                            .putBoolean(EarbackPolicy.PREFERENCE_KEY, command.enabled)
-                            .apply()
-                        AppAudioPreview.muteLocalPlayback = !command.enabled
-                        IslandStateBus.update { it.copy(earbackEnabled = command.enabled) }
-                    }
-                    IslandCommand.ToggleBypass -> if (!IslandStateBus.route(command)) {
-                        val bypass = !IslandStateBus.snapshot.value.bypass
-                        IslandStateBus.update { it.copy(bypass = bypass) }
-                        if (bypass) RvcAudioService.stop(this@IslandOverlayService) else RvcAudioService.start(this@IslandOverlayService)
-                    }
-                    is IslandCommand.SelectVoice -> if (!IslandStateBus.route(command)) IslandStateBus.update { it.copy(voiceName = command.roleId) }
-                    is IslandCommand.Move -> host?.updatePosition(command.x, command.y)
-                    IslandCommand.ResetPosition -> {
-                        IslandStateBus.update { it.copy(expanded = false) }
-                        host?.resetToSafeAnchor()
-                    }
+                    true
                 }
+                is IslandCommand.TriggerToggle -> {
+                    if (IslandTriggerPolicy.accepts(IslandStateBus.snapshot.value.triggerMode, command.source)) {
+                        setExpanded(!IslandStateBus.snapshot.value.expanded)
+                    }
+                    true
+                }
+                is IslandCommand.SetExpanded -> { setExpanded(command.expanded); true }
+                is IslandCommand.SetFloating -> { setFloating(command.enabled); true }
+                is IslandCommand.SetTriggerMode -> { setTriggerMode(command.mode); true }
+                is IslandCommand.Move -> { host?.updatePosition(command.x, command.y); true }
+                IslandCommand.ResetPosition -> {
+                    IslandStateBus.update { it.copy(expanded = false) }
+                    host?.resetToSafeAnchor()
+                    true
+                }
+                else -> false
             }
         }
+        fallbackBackend = fallback
+        overlayPort = port
+        WhaleCommandCoordinator.attachFallback(fallback)
+        WhaleCommandCoordinator.attachOverlay(port)
+        WhaleCommandCoordinator.installBus()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!BackgroundServiceNotice.promote(this, "悬浮岛控制已就绪")) {
+            prefs.edit().putBoolean(KEY_ENABLED, false).apply()
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         val requested = intent?.getBooleanExtra(EXTRA_ENABLED, true) == true
         if (requested && Settings.canDrawOverlays(this)) {
             IslandStateBus.update { it.copy(floating = true) }
@@ -157,8 +162,13 @@ class IslandOverlayService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onDestroy() {
         scope.cancel()
+        overlayPort?.let(WhaleCommandCoordinator::detachOverlay)
+        fallbackBackend?.let(WhaleCommandCoordinator::detachFallback)
+        overlayPort = null
+        fallbackBackend = null
         host?.hide(); host = null
         IslandStateBus.update { it.copy(floating = false, expanded = false) }
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         super.onDestroy()
     }
 
@@ -209,7 +219,7 @@ class IslandOverlayService : Service() {
                 prefs.edit().putBoolean(KEY_ENABLED, true).apply()
                 IslandStateBus.update { it.copy(floating = true) }
                 val intent = Intent(context, IslandOverlayService::class.java).putExtra(EXTRA_ENABLED, true)
-                context.startService(intent)
+                ContextCompat.startForegroundService(context, intent)
                 true
             }.getOrElse {
                 prefs.edit().putBoolean(KEY_ENABLED, false).apply()

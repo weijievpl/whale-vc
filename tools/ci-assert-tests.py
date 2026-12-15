@@ -50,7 +50,10 @@ import xml.etree.ElementTree as ET
 # PR-C.7 floating island safe touch top lift + non-root touch-only enforcement (+4=1059); only increase.
 # Shizuku non-root volume-key dual-engine (system long-press grant + double-tap rollback) (+9=1068); only increase.
 # Accent swatch ARGB fix + Dynamic Island bottom-clipping & obsidian console guard (+1=1069); only increase.
-DEFAULT_MIN_TESTS = 1069
+# PR-D1 EngineMode/coordinator projection policy tests (+12=1081); only increase.
+# PR-D1 command ownership/lifecycle source guards (+4=1085); only increase.
+# PR-D1 FGS API fallback, bypass priority and explicit StopEngine regressions (+2=1087); only increase.
+DEFAULT_MIN_TESTS = 1087
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
