@@ -34,6 +34,20 @@ class ModelHubUiGuardTest {
         assertFalse(bottom.contains(".offset(x ="))
     }
 
+    @Test fun bottomBarTintFollowsPillPositionNotTargetIndex() {
+        val bottom = source("ui/liquid/WhaleSlidingBottomBar.kt")
+        // 高亮由胶囊实际位置驱动，只在 graphicsLayer 中读取（不触发逐帧重组）。
+        assertTrue(bottom.contains("LiquidGlassPolicies.highlightFraction("))
+        assertTrue(bottom.contains("alpha = if (f.isNaN())"))
+        assertTrue(bottom.contains("content(index, false)"))
+        assertTrue(bottom.contains("content(index, true)"))
+        // 视觉副本清空语义，读屏不重复。
+        assertTrue(bottom.contains(".clearAndSetSemantics {}"))
+        // 点击松手即出发，不再只在拖拽时才启动胶囊动画。
+        assertTrue(bottom.contains("val releaseOffset = if (dragging) dragOffsetPx else Float.NaN"))
+        assertFalse(bottom.contains("content(index, selected)"))
+    }
+
     @Test fun shellKeepsVisitedTabsComposedWithoutAnimatedContent() {
         val shell = source("GlassAppShell.kt")
         assertTrue(shell.contains("visitedTabs"))
@@ -90,10 +104,13 @@ class ModelHubUiGuardTest {
 
     @Test fun c5RestoresRoleArtControlsAndRemovesAccessibilityFallback() {
         val screen = source("GlassRealModelScreen.kt")
+        val library = source("GlassModelLibrary.kt")
         val settings = source("GlassSettingsScreen.kt")
         val manifest = File("src/main/AndroidManifest.xml").let { if (it.isFile) it.readText() else File("app/src/main/AndroidManifest.xml").readText() }
-        assertTrue(screen.contains("RoleAvatarView("))
-        assertTrue(screen.contains("Slider(value = keyValue"))
+        // PR-D2b：封面改为双列大封面（RoleCoverView），音色参数迁入底部弹层 VoiceParamsSheet。
+        assertTrue(screen.contains("RoleCoverView("))
+        assertTrue(library.contains("RoleAvatarView("))
+        assertTrue(library.contains("Slider(value = keyValue"))
         assertTrue(screen.contains("onChangeCover = {"))
         assertTrue(settings.contains("一键下载全部必备资源"))
         assertTrue(settings.contains("液态玻璃"))
@@ -159,5 +176,15 @@ class ModelHubUiGuardTest {
         assertTrue(themeStore.contains("(it ushr 24) != 0"))
         assertFalse(console.contains(".statusBarsPadding()"))
         assertTrue(host.contains("v.requestLayout()"))
+    }
+
+    @Test fun floatingIslandRecreatesWindowOnExpandTransitionAndRunsOverlayCommandsOnMainLooper() {
+        val host = source("island/FloatingIslandHost.kt")
+        val svc = source("island/IslandOverlayService.kt")
+        assertTrue(host.contains("attachedExpanded != expanded"))
+        assertTrue(host.contains("KEY_X_V5"))
+        assertTrue(host.contains("IslandWindowPolicy.expandedSafeTopPx("))
+        assertTrue(svc.contains("Looper.getMainLooper()"))
+        assertTrue(svc.contains("runOnMain {"))
     }
 }

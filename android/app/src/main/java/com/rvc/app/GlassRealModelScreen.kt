@@ -1,7 +1,16 @@
 package com.rvc.app
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -21,12 +30,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -52,7 +59,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Slider
 
 private const val MODEL_HUB_PREFS = "rvc_prefs"
 private const val PREF_GITHUB_CATALOG = "model_hub_github_catalog_url"
@@ -75,14 +81,13 @@ internal fun GlassRealModelScreen(
     var sourceTab by remember { mutableIntStateOf(0) }
     var manageTarget by remember { mutableStateOf<RoleInfo?>(null) }
     var avatarTargetId by remember { mutableStateOf<String?>(null) }
-    val keyText by vm.debugKey.collectAsStateWithLifecycle()
-    val rmsText by vm.debugRms.collectAsStateWithLifecycle()
-    val idxText by vm.debugIdx.collectAsStateWithLifecycle()
-    val protText by vm.debugProt.collectAsStateWithLifecycle()
-    val keyValue = VoiceParamText.parseKey(keyText).toFloat()
-    val rmsValue = VoiceParamText.parse(rmsText, com.rvc.app.nativeengine.VoiceParamDefaults.RMS_MIX)
-    val idxValue = VoiceParamText.parse(idxText, com.rvc.app.nativeengine.VoiceParamDefaults.INDEX_RATE)
-    val protValue = VoiceParamText.parse(protText, com.rvc.app.nativeengine.VoiceParamDefaults.PROTECT)
+    // 模型库（PR-D2b）：真实试听状态、分类元数据、筛选/搜索与弹层开关。
+    val halActive by vm.halActive.collectAsStateWithLifecycle()
+    val roleMeta by vm.roleMeta.collectAsStateWithLifecycle()
+    var libraryFilter by remember { mutableStateOf(LibraryFilter.ALL) }
+    var libraryQuery by remember { mutableStateOf("") }
+    var showImportChooser by remember { mutableStateOf(false) }
+    var showParams by remember { mutableStateOf(false) }
     var pthUri by remember { mutableStateOf<Uri?>(null) }
     var pthName by remember { mutableStateOf("") }
     var communityModel by remember { mutableStateOf<ModelScopeCatalog.ModelCard?>(null) }
@@ -197,6 +202,8 @@ internal fun GlassRealModelScreen(
         val id = plazaState.lastInstalledRoleId ?: return@LaunchedEffect
         VoicePlazaController.consumeLastInstalledRole(id)
         vm.refreshRoles().join()
+        // 内置目录的可选 tags 作为分类初值；用户在菜单里编辑过的标签不会被覆盖。
+        githubEntries.firstOrNull { it.id == id }?.let { vm.seedRoleTags(id, it.tags) }
         vm.setCurrentRole(id)
         vm.postNotice("模型导入完成，可在我的模型中使用")
     }
@@ -204,135 +211,254 @@ internal fun GlassRealModelScreen(
         if (sourceTab == 1 && !githubLoading) refreshBuiltInModels()
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(contentPadding)
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("模型库", color = GlassPalette.Ink, fontSize = 25.sp, fontWeight = FontWeight(700))
-                Text("真实模型 · 安全导入 · 端上转换", color = GlassPalette.Ink2, fontSize = 11.sp)
-            }
-            ModelActionPill("＋ 导入", accent = true) { zipPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
+    val micPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) vm.setHalActive(true)
+        else vm.postNotice("需要麦克风权限才能开始实时试听，请前往系统设置开启")
+    }
+    fun startPreviewWithPermission() {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            vm.setHalActive(true)
+        } else {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
-        ModelSourceTabs(sourceTab) { sourceTab = it }
-        if (downloading) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ModelStatusCard(downloadState ?: "正在导入…", "${progress.coerceIn(0, 100)}%", Modifier.weight(1f))
-                // 只有转换阶段真正可取消时才出现，不做装饰按钮。
-                if (pthImportCancellable) ModelActionPill("取消") { vm.cancelPthImport() }
+    }
+    // ▶/■：切换到该音色并启停真实的实时试听（halActive），绝不播放假样例。
+    fun togglePreview(roleId: String) {
+        when (LibraryPreviewPolicy.decide(roleId, currentRole, halActive)) {
+            LibraryPreviewPolicy.Action.STOP -> vm.setHalActive(false)
+            LibraryPreviewPolicy.Action.SWITCH -> vm.setCurrentRole(roleId)
+            LibraryPreviewPolicy.Action.START -> startPreviewWithPermission()
+            LibraryPreviewPolicy.Action.SWITCH_AND_START -> {
+                vm.setCurrentRole(roleId)
+                // setCurrentRole 同步校验；被拒绝（旧版角色 / 删除事务中）时当前角色不变，也就不启动。
+                if (vm.currentRoleId.value == roleId) startPreviewWithPermission()
             }
         }
-        if (communityImporting) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ModelStatusCard(communityProgressText, "$communityProgressPercent%", Modifier.weight(1f))
-                ModelActionPill("取消") { communityImportJob?.cancel() }
+    }
+    fun previewButton(roleId: String, name: String): CoverPreviewButton {
+        val icon = LibraryPreviewPolicy.icon(roleId, currentRole, halActive)
+        return CoverPreviewButton(
+            icon = icon,
+            description = if (icon == LibraryPreviewPolicy.Icon.STOP) "停止实时试听：$name" else "切换到 $name 并实时试听",
+            onClick = { togglePreview(roleId) },
+        )
+    }
+
+    val currentRoleInfo = roles.firstOrNull { it.modelId == currentRole }
+    val miniBarVisible = currentRoleInfo != null
+    val visibleRoles = remember(roles, roleMeta, libraryFilter, libraryQuery) {
+        ModelLibraryFilter.apply(
+            roles.distinctBy { it.modelId }, libraryFilter, libraryQuery,
+            name = { it.name },
+            tags = { roleMeta[it.modelId]?.tags.orEmpty() },
+            lastUsedAtMs = { roleMeta[it.modelId]?.lastUsedAtMs },
+        )
+    }
+    val visibleEntries = remember(githubEntries, roleMeta, libraryFilter, libraryQuery) {
+        ModelLibraryFilter.apply(
+            githubEntries.distinctBy { it.id }, libraryFilter, libraryQuery,
+            name = { it.name },
+            tags = { it.tags.toSet() + roleMeta[it.id]?.tags.orEmpty() },
+            lastUsedAtMs = { roleMeta[it.id]?.lastUsedAtMs },
+        )
+    }
+    val communityCards = remember(modelResults) { modelResults.distinctBy { it.repoId } }
+    val sectionCount = when (sourceTab) {
+        0 -> roles.size
+        1 -> githubEntries.size
+        else -> communityCards.size
+    }
+    val sectionLabel = when (sourceTab) {
+        0 -> "本地模型"
+        1 -> "内置音色"
+        else -> "搜索结果"
+    }
+    val side = ModelLibraryGeometry.PAGE_SIDE_PADDING_DP.dp
+
+    Box(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(ModelLibraryGeometry.GRID_COLUMNS),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = side,
+                end = side,
+                top = contentPadding.calculateTopPadding(),
+                // 迷你条可见时多留出迷你条高度 + 间距，保证最后一行能完整滚到迷你条上方。
+                bottom = ModelLibraryGeometry.gridBottomPaddingDp(miniBarVisible).dp,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(ModelLibraryGeometry.GRID_SPACING_DP.dp),
+            verticalArrangement = Arrangement.spacedBy(ModelLibraryGeometry.GRID_SPACING_DP.dp),
+        ) {
+            fullSpan("header") { ModelLibraryHeader(sectionCount, sectionLabel) }
+            fullSpan("tabs") { ModelSourceTabs(sourceTab) { sourceTab = it } }
+            fullSpan("search") {
+                if (sourceTab == 2) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        ModelSearchField(modelQuery, { modelQuery = it }, "搜索魔搭社区，例如 RVC", Modifier.weight(1f), onSearch = ::searchModels)
+                        ModelActionPill(if (modelLoading) "搜索中…" else "搜索", accent = true, onClick = ::searchModels)
+                    }
+                } else {
+                    ModelSearchField(libraryQuery, { libraryQuery = it }, if (sourceTab == 0) "搜索我的模型" else "搜索内置音色")
+                }
+            }
+            if (sourceTab != 2) {
+                fullSpan("filters") { ModelFilterChips(libraryFilter) { libraryFilter = it } }
+            }
+            if (downloading) {
+                fullSpan("download-status") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        ModelStatusCard(downloadState ?: "正在导入…", "${progress.coerceIn(0, 100)}%", Modifier.weight(1f))
+                        // 只有转换阶段真正可取消时才出现，不做装饰按钮。
+                        if (pthImportCancellable) ModelActionPill("取消") { vm.cancelPthImport() }
+                    }
+                }
+            }
+            if (communityImporting) {
+                fullSpan("community-status") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        ModelStatusCard(communityProgressText, "$communityProgressPercent%", Modifier.weight(1f))
+                        ModelActionPill("取消") { communityImportJob?.cancel() }
+                    }
+                }
+            }
+
+            when (sourceTab) {
+                0 -> {
+                    if (roles.isEmpty()) {
+                        fullSpan("mine-empty") {
+                            ModelEmptyCard("还没有本地模型", "点下方「＋ 导入模型」选择 .pth/.index 或 .zip，会在本机转换并显示真实状态。")
+                        }
+                    } else if (visibleRoles.isEmpty()) {
+                        fullSpan("mine-filtered-empty") {
+                            ModelEmptyCard(
+                                if (libraryFilter == LibraryFilter.RECENT) "还没有最近使用的模型" else "没有符合条件的模型",
+                                if (libraryFilter == LibraryFilter.ALL || libraryFilter == LibraryFilter.RECENT) "换个搜索词试试。"
+                                else "本地导入的模型默认没有分类，可在卡片右上角 ⋯ 里编辑分类标签。",
+                            )
+                        }
+                    }
+                    gridItems(visibleRoles, key = { "role:${it.modelId}" }) { role ->
+                        val missing = remember(role.dir.absolutePath, roles) { ModelIntegrity.reason(role.dir) }
+                        val selected = role.modelId == currentRole
+                        val tags = roleMeta[role.modelId]?.tags.orEmpty()
+                        val displayName = role.name.replace('_', ' ')
+                        ModelCoverCard(
+                            title = displayName,
+                            subtitle = when {
+                                missing != null -> "模型不完整：$missing"
+                                tags.isNotEmpty() -> tags.joinToString(" · ")
+                                role.modelId.startsWith("disk:") -> "外部模型 · 已检测"
+                                else -> "本机导入 · 已检测"
+                            },
+                            selected = selected,
+                            subtitleWarn = missing != null,
+                            onClick = {
+                                when {
+                                    missing != null -> vm.postNotice("该模型不完整：$missing，无法切换")
+                                    selected -> showParams = true
+                                    else -> vm.setCurrentRole(role.modelId)
+                                }
+                            },
+                            onClickLabel = when {
+                                missing != null -> "查看不可用原因"
+                                selected -> "打开音色参数"
+                                else -> "使用该音色"
+                            },
+                            cover = { m -> RoleCoverView(role.name, role.dir, m, corner = 0.dp, revision = avatarRevision) },
+                            onMenu = { manageTarget = role },
+                            preview = if (missing == null) previewButton(role.modelId, displayName) else null,
+                        )
+                    }
+                    gridItem("import-tile") { ImportModelTile(onClick = { showImportChooser = true }) }
+                    fullSpan("mine-note") {
+                        Text("支持 RVC .pth + 可选 .index，以及本地角色 ZIP。只显示可检测到的真实导入状态。",
+                            color = GlassPalette.Ink3, fontSize = 11.sp)
+                    }
+                }
+                1 -> {
+                    if (githubLoading) {
+                        fullSpan("builtin-loading") { ModelEmptyCard("正在准备官方音色库…", "首次进入会静默读取官方精选目录。") }
+                    }
+                    if (!githubLoading && githubEntries.isEmpty()) {
+                        fullSpan("builtin-empty") {
+                            ModelSurfaceCard {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("官方音色库筹备中，敬请期待", color = GlassPalette.Ink, fontSize = 14.sp, fontWeight = FontWeight(700))
+                                    Text("暂时没有可用的精选音色，请稍后再试。", color = GlassPalette.Ink2, fontSize = 11.sp)
+                                    ModelActionPill("刷新", accent = true, onClick = ::refreshBuiltInModels)
+                                }
+                            }
+                        }
+                    } else if (!githubLoading && visibleEntries.isEmpty()) {
+                        fullSpan("builtin-filtered-empty") { ModelEmptyCard("没有符合条件的内置音色", "换个筛选或搜索词试试。") }
+                    }
+                    gridItems(visibleEntries, key = { "builtin:${it.id}" }) { entry ->
+                        val installedRole = roles.firstOrNull { it.modelId == entry.id }
+                        val selected = installedRole != null && entry.id == currentRole
+                        ModelCoverCard(
+                            title = entry.name,
+                            subtitle = if (installedRole != null) "已安装 · ${entry.license}"
+                                else "${(entry.pth.size / 1048576).coerceAtLeast(1)} MB${if (entry.index != null) " + index" else ""} · ${entry.license}",
+                            selected = selected,
+                            onClick = {
+                                when {
+                                    installedRole == null -> VoicePlazaController.launchInstall(context, entry) { message -> vm.postNotice(message) }
+                                    selected -> showParams = true
+                                    else -> vm.setCurrentRole(entry.id)
+                                }
+                            },
+                            onClickLabel = when {
+                                installedRole == null -> "下载并转换"
+                                selected -> "打开音色参数"
+                                else -> "使用该音色"
+                            },
+                            cover = { m ->
+                                if (installedRole != null) RoleCoverView(installedRole.name, installedRole.dir, m, corner = 0.dp, revision = avatarRevision)
+                                else GradientCover(entry.name, m)
+                            },
+                            preview = installedRole?.let { previewButton(it.modelId, entry.name) },
+                        )
+                    }
+                    if (githubEntries.isNotEmpty()) {
+                        fullSpan("builtin-note") {
+                            Text("官方精选音色 · 点击封面下载并在本机转换；已安装的音色可直接 ▶ 实时试听。",
+                                color = GlassPalette.Ink3, fontSize = 11.sp)
+                        }
+                    }
+                }
+                else -> {
+                    fullSpan("community-note") {
+                        Text("只检索 modelscope.cn 公开信息。开始下载前会要求确认模型来源与使用合规。",
+                            color = GlassPalette.Warn, fontSize = 11.sp)
+                    }
+                    modelError?.let { message -> fullSpan("community-error") { ModelEmptyCard("搜索状态", message) } }
+                    gridItems(communityCards, key = { "ms:${it.repoId}" }) { model ->
+                        val title = model.displayName ?: model.name
+                        ModelCoverCard(
+                            title = title,
+                            subtitle = "${model.author ?: model.namespace} · 下载 ${model.downloads ?: 0}\n许可：${model.license ?: "未声明 · 需自行核验"}",
+                            selected = false,
+                            onClick = { openModel(model) },
+                            onClickLabel = "查看仓库文件",
+                            cover = { m -> GradientCover(title, m) },
+                        )
+                    }
+                }
             }
         }
 
-        when (sourceTab) {
-            0 -> {
-                Text("我的模型 · ${roles.size}", color = GlassPalette.Ink2, fontSize = 12.sp)
-                if (roles.isEmpty()) {
-                    ModelEmptyCard("还没有本地模型", "选择 .pth/.index 或 .zip 后，会在本机转换并显示真实状态。")
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        roles.forEach { role ->
-                            val missing = ModelIntegrity.reason(role.dir)
-                            ModelSurfaceCard {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    RoleAvatarView(role.name, role.dir, size = 58.dp, corner = 16.dp, revision = avatarRevision)
-                                    Spacer(Modifier.width(10.dp))
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Text(role.name.replace('_', ' '), color = GlassPalette.Ink, fontSize = 15.sp,
-                                            fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(if (missing == null) "${role.dir.name} · ${if (role.modelId.startsWith("disk:")) "外部模型已检测" else "本机导入已检测"} · ${if (role.modelId == currentRole) "使用中" else "可用"}"
-                                            else "${role.dir.name} · 已检测到角色记录，但模型不完整：$missing",
-                                            color = if (missing == null) GlassPalette.Ink2 else GlassPalette.Warn,
-                                            fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    }
-                                    if (role.modelId != currentRole && missing == null) {
-                                        ModelActionPill("使用") { vm.setCurrentRole(role.modelId) }
-                                    }
-                                    Spacer(Modifier.width(6.dp))
-                                    ModelActionPill("⋯") { manageTarget = role }
-                                }
-                            }
-                        }
-                    }
-                    val selected = roles.firstOrNull { it.modelId == currentRole }
-                    if (selected != null) {
-                        ModelSurfaceCard {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("音色参数 · ${selected.name}", color = GlassPalette.Ink, fontSize = 14.sp, fontWeight = FontWeight(700))
-                                Text("调整后实时作用于当前角色", color = GlassPalette.Ink3, fontSize = 10.sp)
-                                Text("升降调 ${keyValue.toInt()}", color = GlassPalette.Ink2, fontSize = 11.sp)
-                                Slider(value = keyValue, onValueChange = { vm.setDebugKey(it.toInt().toString()) }, valueRange = -12f..12f, modifier = Modifier.fillMaxWidth())
-                                Text("音量包络 RMS ${VoiceParamText.format(rmsValue)}（1 = 保留模型包络）", color = GlassPalette.Ink2, fontSize = 11.sp)
-                                Slider(value = rmsValue, onValueChange = { vm.setDebugRms(VoiceParamText.format(it)) }, valueRange = 0f..1f, modifier = Modifier.fillMaxWidth())
-                                Text("检索率 indexRate ${VoiceParamText.format(idxValue)}", color = GlassPalette.Ink2, fontSize = 11.sp)
-                                Slider(value = idxValue, onValueChange = { vm.setDebugIdx(VoiceParamText.format(it)) }, valueRange = 0f..1f, modifier = Modifier.fillMaxWidth())
-                                Text("辅音保护 ${VoiceParamText.format(protValue)}（0.5 = 关闭）", color = GlassPalette.Ink2, fontSize = 11.sp)
-                                Slider(value = protValue, onValueChange = { vm.setDebugProt(VoiceParamText.format(it)) }, valueRange = 0f..0.5f, modifier = Modifier.fillMaxWidth())
-                                ModelActionPill("恢复默认", onClick = { vm.resetVoiceParams() })
-                            }
-                        }
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ModelActionPill("导入 .pth / .index", accent = true) { pthPicker.launch(arrayOf("*/*")) }
-                    ModelActionPill("导入 .zip") { zipPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
-                }
-                Text("支持 RVC .pth + 可选 .index，以及本地角色 ZIP。只显示可检测到的真实导入状态。",
-                    color = GlassPalette.Ink3, fontSize = 11.sp)
-            }
-            1 -> {
-                Text("内置模型", color = GlassPalette.Ink, fontSize = 17.sp, fontWeight = FontWeight(700))
-                Text("官方精选音色 · 一键下载并转换", color = GlassPalette.Ink2, fontSize = 11.sp)
-                if (githubLoading) ModelEmptyCard("正在准备官方音色库…", "首次进入会静默读取官方精选目录。")
-                if (!githubLoading && githubEntries.isEmpty()) {
-                    ModelSurfaceCard {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("官方音色库筹备中，敬请期待", color = GlassPalette.Ink, fontSize = 14.sp, fontWeight = FontWeight(700))
-                            Text("暂时没有可用的精选音色，请稍后再试。", color = GlassPalette.Ink2, fontSize = 11.sp)
-                            ModelActionPill("刷新", accent = true, onClick = ::refreshBuiltInModels)
-                        }
-                    }
-                }
-                githubEntries.forEach { entry ->
-                    UniversalEntryCard(entry, installed = roles.any { it.modelId == entry.id }) {
-                        VoicePlazaController.launchInstall(context, entry) { message -> vm.postNotice(message) }
-                    }
-                }
-            }
-            else -> {
-                Text("魔搭社区 · ModelScope", color = GlassPalette.Ink, fontSize = 17.sp, fontWeight = FontWeight(700))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ModelInput(modelQuery, { modelQuery = it }, "搜索关键词，例如 RVC", Modifier.weight(1f))
-                    ModelActionPill(if (modelLoading) "搜索中…" else "搜索", accent = true, onClick = ::searchModels)
-                }
-                Text("只检索 modelscope.cn 公开信息。开始下载前会要求确认模型来源与使用合规。",
-                    color = GlassPalette.Warn, fontSize = 11.sp)
-                modelError?.let { ModelEmptyCard("搜索状态", it) }
-                modelResults.forEach { model ->
-                    ModelSurfaceCard(Modifier.clickable { openModel(model) }) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(model.displayName ?: model.name, color = GlassPalette.Ink, fontSize = 14.sp, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${model.author ?: model.namespace} · 下载 ${model.downloads ?: 0} · 喜欢 ${model.likes ?: 0}", color = GlassPalette.Ink2, fontSize = 10.sp)
-                                }
-                                ModelActionPill(if (communityModel?.repoId == model.repoId) "已展开" else "查看文件") { openModel(model) }
-                            }
-                            Text(model.description.orEmpty().ifBlank { "暂无简介" }, color = GlassPalette.Ink3, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text("许可：${model.license ?: "未声明 · 需自行核验"}", color = GlassPalette.Warn, fontSize = 10.sp)
-                        }
-                    }
-                }
-            }
+        if (currentRoleInfo != null) {
+            CurrentVoiceMiniBar(
+                role = currentRoleInfo,
+                avatarRevision = avatarRevision,
+                running = halActive,
+                onTogglePreview = { togglePreview(currentRoleInfo.modelId) },
+                onOpenParams = { showParams = true },
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(horizontal = side)
+                    .padding(bottom = ModelLibraryGeometry.MINI_BAR_GAP_DP.dp),
+            )
         }
-        Spacer(Modifier.height(12.dp))
     }
 
     pthUri?.let { source ->
@@ -407,11 +533,36 @@ internal fun GlassRealModelScreen(
         }
     }
     manageTarget?.let { role ->
-        RoleManageDialog(role, role.modelId == currentRole, onDismiss = { manageTarget = null },
+        RoleCardMenuDialog(
+            role = role,
+            isCurrent = role.modelId == currentRole,
+            tags = roleMeta[role.modelId]?.tags.orEmpty(),
+            onDismiss = { manageTarget = null },
             onChangeCover = {
                 avatarTargetId = role.modelId
                 avatarPicker.launch(arrayOf("image/png", "image/jpeg", "image/webp"))
-            }, onDelete = { vm.deleteRole(role.modelId) })
+            },
+            onRename = { name, done ->
+                vm.renameRole(role.modelId, name) { ok ->
+                    done(ok)
+                    if (ok) manageTarget = null
+                }
+            },
+            onSetTags = { tags -> vm.setRoleTags(role.modelId, tags) },
+            // 删除当前激活模型：ViewModel 删除事务先停止试听/注入，删除后自动切到下一个可用模型。
+            onDelete = { vm.deleteRole(role.modelId) },
+        )
+    }
+    if (showImportChooser) {
+        ImportChooserDialog(
+            onPth = { pthPicker.launch(arrayOf("*/*")) },
+            onZip = { zipPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+            onDismiss = { showImportChooser = false },
+        )
+    }
+    val paramsRole = roles.firstOrNull { it.modelId == currentRole }
+    if (showParams && paramsRole != null) {
+        VoiceParamsSheet(vm = vm, roleName = paramsRole.name, onDismiss = { showParams = false })
     }
     detailModel?.let { model ->
         ModelScopeDetailDialog(
@@ -537,19 +688,33 @@ private fun ModelScopeDetailDialog(
 @Composable
 private fun ModelSourceTabs(selected: Int, onSelect: (Int) -> Unit) {
     val labels = listOf("我的模型", "内置模型", "魔搭社区")
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(GlassPalette.SurfaceAlt)
-        .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(14.dp)).padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    // 三段胶囊：轨道与选中块都是纯色 token，不做模糊。
+    val track = GlassPalette.PillShape
+    Row(Modifier.fillMaxWidth().clip(track).background(GlassPalette.segmentTrackBg())
+        .border(1.dp, GlassPalette.Line, track).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         labels.forEachIndexed { index, label ->
-            Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                .background(if (index == selected) GlassPalette.primarySoft() else GlassPalette.SurfaceAlt)
-                .clickable { onSelect(index) }.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-                Text(label, color = if (index == selected) GlassPalette.Primary else GlassPalette.Ink2,
-                    fontSize = 11.sp, fontWeight = if (index == selected) FontWeight(700) else FontWeight(500), maxLines = 1)
+            val active = index == selected
+            Box(Modifier.weight(1f).clip(GlassPalette.PillShape)
+                .background(if (active) GlassPalette.segmentSelectedBg() else GlassPalette.segmentTrackBg())
+                .clickable(role = androidx.compose.ui.semantics.Role.Tab, onClickLabel = "切换到$label") { onSelect(index) }
+                .semantics { this.selected = active }
+                .padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                Text(label, color = if (active) GlassPalette.Primary else GlassPalette.Ink2,
+                    fontSize = 13.sp, fontWeight = if (active) FontWeight(700) else FontWeight(500), maxLines = 1)
             }
         }
     }
 }
+
+private fun LazyGridScope.fullSpan(key: String, content: @Composable () -> Unit) =
+    item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
+
+private fun LazyGridScope.gridItem(key: String, content: @Composable () -> Unit) =
+    item(key = key) { content() }
+
+private fun <T> LazyGridScope.gridItems(list: List<T>, key: (T) -> Any, content: @Composable (T) -> Unit) =
+    items(count = list.size, key = { index -> key(list[index]) }) { index -> content(list[index]) }
 
 @Composable
 private fun ModelSurfaceCard(

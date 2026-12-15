@@ -54,9 +54,11 @@ import xml.etree.ElementTree as ET
 # PR-D1 command ownership/lifecycle source guards (+4=1085); only increase.
 # PR-D1 FGS API fallback, bypass priority and explicit StopEngine regressions (+2=1087); only increase.
 # PR-D2a zero-a11y/theme/island/ModelScope/PthConvert/live-params/soundboard guards (+76=1163); only increase.
-# PR-D3A Injector generation source guard (+1=1164); only increase.
-# PR-D3A generation policy + 1000-event interleaving regression (+3=1167); only increase.
-DEFAULT_MIN_TESTS = 1167
+# PR-D2b model library: filter/RoleMeta/geometry/preview policy/no-fake-button/UI guards (+51=1214); only increase.
+# Island expand window recreate + Service safe-top fallback + main-thread overlay guard (+4=1218); only increase.
+# Bottom bar tint follows pill position: highlightFraction policy + guard (+5=1223); only increase.
+# PR-D3A Injector generation source guard + policy + 1000-event interleaving regression (+4=1227); only increase.
+DEFAULT_MIN_TESTS = 1227
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

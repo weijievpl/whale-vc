@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -129,16 +130,16 @@ fun WhaleSlidingBottomBar(
                         change.consume()
                     }
                     val committed = drag.onRelease()
-                    if (dragging) {
-                        val releaseOffset = dragOffsetPx
-                        animationScope.launch {
-                            offsetPx.snapTo(releaseOffset)
-                            offsetPx.animateTo(
-                                targetValue = size.width.toFloat() * committed / count,
-                                animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else
-                                    spring(dampingRatio = .76f, stiffness = 520f, visibilityThreshold = .25f),
-                            )
-                        }
+                    // 松手这一帧就让胶囊出发：点击时不再等父级切页重组完成、LaunchedEffect
+                    // 重启后才开始滑动（那段等待正是“胶囊还没到、图标先亮”的来源）。
+                    val releaseOffset = if (dragging) dragOffsetPx else Float.NaN
+                    animationScope.launch {
+                        if (!releaseOffset.isNaN()) offsetPx.snapTo(releaseOffset)
+                        offsetPx.animateTo(
+                            targetValue = size.width.toFloat() * committed / count,
+                            animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else
+                                spring(dampingRatio = .76f, stiffness = 520f, visibilityThreshold = .25f),
+                        )
                     }
                     settled = committed
                     visualSelected = committed
@@ -202,28 +203,63 @@ fun WhaleSlidingBottomBar(
                     },
                 ),
         )
+        val slotWidthPx = widthPx / count
         Row(Modifier.fillMaxSize()) {
             repeat(count) { index ->
                 Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.Center) {
-                    WhaleBottomBarTab(index, index == visualSelected, content, onSelectedState.value)
+                    WhaleBottomBarTab(
+                        index = index,
+                        selected = index == visualSelected,
+                        highlight = {
+                            LiquidGlassPolicies.highlightFraction(
+                                if (dragging) dragOffsetPx else offsetPx.value,
+                                slotWidthPx,
+                                index,
+                            )
+                        },
+                        content = content,
+                        onSelected = onSelectedState.value,
+                    )
                 }
             }
         }
     }
 }
 
+/**
+ * 每个 tab 同时排一份「未选中」与一份「选中」内容，按胶囊实际位置在 graphicsLayer 里交叉淡入淡出：
+ * 高亮严格跟随胶囊，且胶囊每帧移动只改 RenderNode 透明度，不触发重组/重测（120Hz 红线）。
+ */
 @Composable
 private fun WhaleBottomBarTab(
     index: Int,
     selected: Boolean,
+    highlight: () -> Float,
     content: @Composable (index: Int, selected: Boolean) -> Unit,
     onSelected: (Int) -> Unit,
 ) {
-    Box(Modifier.semantics(mergeDescendants = true) {
-        role = Role.Tab
-        this.selected = selected
-        onClick { onSelected(index); true }
-    }) {
-        content(index, selected)
+    Box(
+        Modifier.semantics(mergeDescendants = true) {
+            role = Role.Tab
+            this.selected = selected
+            onClick { onSelected(index); true }
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        // 未选中副本只负责视觉，清空语义，避免读屏把标签念两遍。
+        Box(
+            Modifier
+                .clearAndSetSemantics {}
+                .graphicsLayer {
+                    val f = highlight()
+                    alpha = if (f.isNaN()) (if (selected) 0f else 1f) else 1f - f
+                },
+        ) { content(index, false) }
+        Box(
+            Modifier.graphicsLayer {
+                val f = highlight()
+                alpha = if (f.isNaN()) (if (selected) 1f else 0f) else f
+            },
+        ) { content(index, true) }
     }
 }
