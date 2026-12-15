@@ -55,7 +55,8 @@ import xml.etree.ElementTree as ET
 # PR-D1 FGS API fallback, bypass priority and explicit StopEngine regressions (+2=1087); only increase.
 # PR-D2a zero-a11y/theme/island/ModelScope/PthConvert/live-params/soundboard guards (+76=1163); only increase.
 # PR-D2b model library: filter/RoleMeta/geometry/preview policy/no-fake-button/UI guards (+51=1214); only increase.
-DEFAULT_MIN_TESTS = 1214
+# Island expand window recreate + Service safe-top fallback + main-thread overlay guard (+4=1218); only increase.
+DEFAULT_MIN_TESTS = 1218
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
