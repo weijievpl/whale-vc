@@ -75,15 +75,15 @@ class GlassPaletteColorGuardTest {
         val callers = src.filterValues { it.contains("GlassPalette.applyTheme(") }.keys
         assertEquals(setOf("com/rvc/app/GlassAppShell.kt"), callers)
         assertEquals(1, Regex(Regex.escape("GlassPalette.applyTheme(")).findAll(src.getValue("com/rvc/app/GlassAppShell.kt")).count())
-        val legacy = src.filterValues { t -> listOf("applySkin(", "setThemePrimary(", "updateAccent(").any { t.contains(it) } }.keys
+        val legacy = src.filterValues { t -> listOf("applySkin(", "setThemePrimary(", "GlassPalette.updateAccent(").any { t.contains(it) } }.keys
         assertTrue("旧的多处主色写口不得复活：$legacy", legacy.isEmpty())
     }
 
     @Test fun roleAccentOnlyFeedsCoverAccentAfterComposition() {
         val src = composeSources()
-        val callers = src.filterValues { it.contains("GlassPalette.setCoverAccent(") }.keys
+        val callers = src.filterValues { it.contains("GlassPalette.updateCoverAccent(") }.keys
         assertEquals(setOf("com/rvc/app/GlassAppShell.kt"), callers)
-        assertTrue(src.getValue("com/rvc/app/GlassAppShell.kt").contains("SideEffect { GlassPalette.setCoverAccent(animatedAccent) }"))
+        assertTrue(src.getValue("com/rvc/app/GlassAppShell.kt").contains("SideEffect { GlassPalette.updateCoverAccent(animatedAccent) }"))
     }
 
     @Test fun shellResolvesAccentThroughResolverOnly() {

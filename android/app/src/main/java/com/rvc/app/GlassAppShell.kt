@@ -305,7 +305,7 @@ fun GlassAppShell(
         label = "role-accent",
     )
     // 角色色只驱动封面/极光（CoverAccent），在组合提交后写入，绝不触碰 Primary。
-    androidx.compose.runtime.SideEffect { GlassPalette.setCoverAccent(animatedAccent) }
+    androidx.compose.runtime.SideEffect { GlassPalette.updateCoverAccent(animatedAccent) }
     CompositionLocalProvider(LocalGlassReduceMotion provides reduceMotion) {
     BoxWithConstraints(
         modifier = Modifier

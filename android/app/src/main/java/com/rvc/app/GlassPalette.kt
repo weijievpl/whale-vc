@@ -92,7 +92,7 @@ object GlassPalette {
         private set
 
     /** 仅由 Shell 在 SideEffect 中写入（角色过渡动画），不影响任何可操作控件的主色。 */
-    fun setCoverAccent(color: Color) {
+    fun updateCoverAccent(color: Color) {
         CoverAccent = color
     }
 
