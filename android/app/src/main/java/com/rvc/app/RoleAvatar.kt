@@ -92,21 +92,8 @@ object RoleAvatar {
         }.getOrNull()
     }
 
-    /** 由名字算一个稳定的渐变色（同一角色每次打开颜色一致）。 */
-    fun gradientOf(name: String): Pair<Color, Color> {
-        val palette = listOf(
-            0xFFFF6B6B to 0xFFFFA36C,   // 珊瑚
-            0xFF4FACFE to 0xFF00F2FE,   // 冰蓝
-            0xFF43E97B to 0xFF38F9D7,   // 青绿
-            0xFFFA709A to 0xFFFEE140,   // 蜜桃
-            0xFFA18CD1 to 0xFFFBC2EB,   // 紫粉
-            0xFF30CFD0 to 0xFF330867,   // 深海
-            0xFFFF9A9E to 0xFFFECFEF,   // 樱粉
-        )
-        val h = (name.hashCode() and 0x7fffffff)
-        val p = palette[h % palette.size]
-        return Color(p.first) to Color(p.second)
-    }
+    /** 由名字算一个稳定的渐变色（同一角色每次打开颜色一致）；色板收口在 GlassPalette，深浅色各一套。 */
+    fun gradientOf(name: String): Pair<Color, Color> = GlassPalette.coverGradientFor(name)
 }
 
 @Composable
@@ -116,13 +103,35 @@ fun RoleAvatarView(
     size: Dp = 52.dp,
     corner: Dp = 14.dp,
     revision: Long = 0L,
+) = RoleCoverView(
+    name = name,
+    dir = dir,
+    modifier = Modifier.size(size),
+    corner = corner,
+    revision = revision,
+    decodeSize = size,
+    initialFontSize = (size.value * 0.42f).sp,
+)
+
+/**
+ * 角色封面（模型库双列大封面与小头像共用）。尺寸由 [modifier] 决定，[decodeSize] 只用于采样解码。
+ */
+@Composable
+fun RoleCoverView(
+    name: String,
+    dir: File?,
+    modifier: Modifier,
+    corner: Dp,
+    revision: Long = 0L,
+    decodeSize: Dp = 220.dp,
+    initialFontSize: androidx.compose.ui.unit.TextUnit = 44.sp,
 ) {
     // 【v0.3.4】文件定位在 remember 里做（只是 stat + listFiles，微秒级），
     // 真正的解码交给 produceState 在 IO 线程执行 —— 主线程零解码。
     // key 带上文件修改时间与目标像素：换图或改尺寸都会重新解码。
     val file = remember(dir?.absolutePath, revision) { RoleAvatar.find(dir) }
     val targetPx = with(LocalDensity.current) {
-        size.roundToPx().coerceAtLeast(24)
+        decodeSize.roundToPx().coerceAtLeast(24)
     }
     val img by produceState<ImageBitmap?>(
         initialValue = null,
@@ -143,22 +152,21 @@ fun RoleAvatarView(
             bitmap = bmp,
             contentDescription = name,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.size(size).clip(shape),
+            modifier = modifier.clip(shape),
         )
     } else {
         val (a, b) = RoleAvatar.gradientOf(name)
         Box(
-            modifier = Modifier
-                .size(size)
+            modifier = modifier
                 .clip(shape)
                 .background(Brush.linearGradient(listOf(a, b))),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = name.take(1).uppercase(),
-                fontSize = (size.value * 0.42f).sp,
+                fontSize = initialFontSize,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = GlassPalette.coverInitialInk(),
             )
         }
     }

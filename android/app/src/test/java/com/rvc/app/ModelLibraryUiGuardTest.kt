@@ -1,0 +1,98 @@
+/* Copyright (C) 2026 WhaleVC contributors; SPDX-License-Identifier: GPL-3.0-only */
+package com.rvc.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/** 模型库视觉改版（PR-D2b）的源码守卫：120Hz、色值收口、参数实时生效、删除与外部模型保护。 */
+class ModelLibraryUiGuardTest {
+    private fun source(path: String): String =
+        listOf(File("src/main/java/com/rvc/app/$path"), File("app/src/main/java/com/rvc/app/$path"))
+            .firstOrNull(File::isFile)?.readText() ?: error("Missing source: $path")
+
+    private val libraryFiles = listOf("GlassModelLibrary.kt", "GlassRealModelScreen.kt", "ModelLibraryState.kt")
+
+    @Test fun noFullScreenBlurOrBackdropCapture() {
+        val banned = listOf(".layerBackdrop(", "rememberLayerBackdrop", "Haze", "hazeChild", ".fadeVerticalEdges(", ".blur(", "RenderEffect", "createBlurEffect")
+        libraryFiles.forEach { path ->
+            val text = source(path)
+            banned.forEach { token -> assertFalse("$path 不得使用 $token", text.contains(token)) }
+        }
+    }
+
+    @Test fun libraryColorsOnlyComeFromGlassPalette() {
+        libraryFiles.forEach { path ->
+            val text = source(path)
+            assertFalse("$path 不得新增裸色值", Regex("0x[0-9A-Fa-f]{6,8}").containsMatchIn(text.replace("0x7fffffff", "")))
+            assertFalse(text.contains("Color.White"))
+            assertFalse(text.contains("Color.Black"))
+            assertFalse(text.contains("Color.Red"))
+        }
+        val palette = source("GlassPalette.kt")
+        listOf("fun librarySelectedRim()", "fun miniBarBg()", "fun filterChipSelectedBg()", "fun segmentSelectedBg()",
+            "fun libraryImportTileDash()", "fun coverGradientFor(", "fun sheetSurface()").forEach {
+            assertTrue("GlassPalette 缺少 token $it", palette.contains(it))
+        }
+    }
+
+    @Test fun coverGradientsHaveLightAndDarkSets() {
+        val palette = source("GlassPalette.kt")
+        assertTrue(palette.contains("coverGradientsDark"))
+        assertTrue(palette.contains("coverGradientsLight"))
+        assertTrue(palette.contains("val list = if (isLight()) coverGradientsLight else coverGradientsDark"))
+        assertTrue(source("RoleAvatar.kt").contains("GlassPalette.coverGradientFor(name)"))
+    }
+
+    @Test fun paramsSheetUsesLiveSettersAndNeverStopsPreview() {
+        val library = source("GlassModelLibrary.kt")
+        val sheet = library.substringAfter("internal fun VoiceParamsSheet(").substringBefore("internal fun ImportChooserDialog(")
+        listOf("vm.setDebugKey(", "vm.setDebugRms(", "vm.setDebugIdx(", "vm.setDebugProt(", "vm.resetVoiceParams()").forEach {
+            assertTrue("参数面板缺少 $it", sheet.contains(it))
+        }
+        assertFalse(sheet.contains("setHalActive"))
+        assertEquals("四个滑块", 4, Regex("""Slider\(value = """).findAll(sheet).count())
+    }
+
+    @Test fun menuKeepsDiskModelsNonDestructive() {
+        val library = source("GlassModelLibrary.kt")
+        val menu = library.substringAfter("internal fun RoleCardMenuDialog(")
+        assertTrue(menu.contains("val isDiskRole = role.modelId.startsWith(\"disk:\")"))
+        assertTrue(menu.contains("外部磁盘目录模型"))
+        assertTrue(menu.contains("再次点击确认删除"))
+        assertTrue(menu.contains("更换封面图片"))
+        assertTrue(menu.contains("分类标签"))
+    }
+
+    @Test fun deleteGoesThroughViewModelTransaction() {
+        val screen = source("GlassRealModelScreen.kt")
+        assertTrue(screen.contains("onDelete = { vm.deleteRole(role.modelId) }"))
+        val vm = source("RvcViewModel.kt")
+        val delete = vm.substringAfter("fun deleteRole(modelId: String)").substringBefore("fun renameRole(")
+        assertTrue(delete.contains("RoleDeletionTransaction.run("))
+        assertTrue(delete.contains("roleMetaStore.remove(modelId)"))
+    }
+
+    @Test fun lastUsedIsOnlyRecordedOnAcceptedSwitch() {
+        val vm = source("RvcViewModel.kt")
+        val switch = vm.substringAfter("fun setCurrentRole(id: String) {").substringBefore("fun deleteRole(")
+        val guard = switch.indexOf("isStreamQdqRole")
+        val mark = switch.indexOf("markUsed(id, usedAt)")
+        assertTrue(guard in 0 until mark)
+        assertTrue(switch.indexOf("_currentRoleId.value = id") < mark)
+    }
+
+    @Test fun cardsExposeSemanticsForTalkBack() {
+        val library = source("GlassModelLibrary.kt")
+        assertTrue(library.contains("stateDescription = \"使用中\""))
+        assertTrue(library.contains("onLongClickLabel"))
+        assertTrue(library.contains("contentDescription = description"))
+        assertTrue(library.contains("role = Role.Tab"))
+    }
+
+    @Test fun libraryNeverTouchesInjectorService() {
+        libraryFiles.forEach { path -> assertFalse(source(path).contains("WhaleInjectorService")) }
+    }
+}
