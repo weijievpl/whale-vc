@@ -690,6 +690,13 @@ object GlassPalette {
     /** 黑胶伴奏转盘的纹路与中心轴。 */
     fun vinylGroove(): Color = Color.White.copy(alpha = .14f)
     fun vinylSpindle(): Color = Color.White
+
+    // ===================== 设置页（阶段 2-3 第 3 页）=====================
+    /** 皮肤卡选中徽标里的对勾（压在主色圆底上）。 */
+    fun skinCardCheckInk(): Color = OnPrimary
+    /** 「液态玻璃」皮肤缩略图里的半透明面板与描边（浅色更实、深色更透）。 */
+    fun skinPreviewFrostPane(): Color = Color.White.copy(alpha = if (isLight()) .66f else .16f)
+    fun skinPreviewFrostPaneRim(): Color = Color.White.copy(alpha = if (isLight()) .9f else .35f)
 }
 
 /** 主题内可换 acc 色（跟随当前角色），默认胡桃橙。 */

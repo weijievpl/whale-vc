@@ -30,6 +30,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -63,9 +65,11 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -195,8 +199,8 @@ fun GlassSettingsScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(contentPadding)
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(horizontal = SettingsGeometry.PAGE_SIDE_PADDING_DP.dp),
+        verticalArrangement = Arrangement.spacedBy(SettingsGeometry.SECTION_SPACING_DP.dp),
     ) {
         GlassEntrance(0) {
             Row(
@@ -220,7 +224,7 @@ fun GlassSettingsScreen(
             }
         }
 
-        GlassEntrance(1) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        GlassEntrance(1) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.SECTION_SPACING_DP.dp)) {
         SectionLabel2("端到端延迟")
 
         // ===== 延迟分解卡（3 轨重叠时间轴） =====
@@ -296,10 +300,10 @@ fun GlassSettingsScreen(
 
         // ===== M3 native engine settings =====
         GlassEntrance(2) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
                 SectionLabel2("原生引擎与模型")
                 Column(
-                modifier = Modifier.fillMaxWidth().glassMaterialCard().padding(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth().glassMaterialCard().padding(SettingsGeometry.CARD_PADDING_DP.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text("处理档位", fontSize = 14.sp, color = GlassPalette.Ink, fontWeight = FontWeight(600))
@@ -336,7 +340,12 @@ fun GlassSettingsScreen(
                     Text(downloadState ?: "正在处理…", fontSize = 11.sp, color = GlassPalette.Ink3)
                 }
                 Row(
-                    modifier = Modifier.fillMaxWidth().clip(GlassPalette.PillShape).clickable { advancedEngineOpen = !advancedEngineOpen }.padding(vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                        .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
+                        .clip(GlassPalette.PillShape)
+                        .semantics { stateDescription = SettingsGeometry.expandState(advancedEngineOpen) }
+                        .clickable(onClickLabel = SettingsGeometry.expandAction(advancedEngineOpen, "高级引擎与加速"), role = Role.Button) { advancedEngineOpen = !advancedEngineOpen }
+                        .padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(if (advancedEngineOpen) "⌄ 高级引擎与加速" else "› 高级引擎与加速", fontSize = 13.sp, color = GlassPalette.Primary, fontWeight = FontWeight(600))
@@ -416,14 +425,17 @@ fun GlassSettingsScreen(
         }
 
         GlassEntrance(3) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
                 SectionLabel2("高级 / 开发者选项")
                 Column(
-                    Modifier.fillMaxWidth().glassMaterialCard().padding(horizontal = 16.dp, vertical = 12.dp),
+                    Modifier.fillMaxWidth().glassMaterialCard().padding(SettingsGeometry.CARD_PADDING_DP.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(
-                        Modifier.fillMaxWidth().clickable { developerSourceOpen = !developerSourceOpen },
+                        Modifier.fillMaxWidth()
+                            .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
+                            .semantics { stateDescription = SettingsGeometry.expandState(developerSourceOpen) }
+                            .clickable(onClickLabel = SettingsGeometry.expandAction(developerSourceOpen, "内置模型源"), role = Role.Button) { developerSourceOpen = !developerSourceOpen },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(if (developerSourceOpen) "⌄ 内置模型源" else "› 内置模型源", color = GlassPalette.Primary, fontSize = 13.sp, fontWeight = FontWeight(600))
@@ -470,7 +482,9 @@ fun GlassSettingsScreen(
             ) {
                 Text(
                     "打开高通许可 PDF",
-                    modifier = Modifier.fillMaxWidth().clickable {
+                    modifier = Modifier.fillMaxWidth()
+                        .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
+                        .clickable(onClickLabel = "在浏览器中打开许可", role = Role.Button) {
                         runCatching {
                             context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(com.rvc.app.nativeengine.QnnPack.LICENSE_URL)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                         }
@@ -484,7 +498,7 @@ fun GlassSettingsScreen(
             }
         }
 
-        GlassEntrance(2) { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        GlassEntrance(2) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
         SectionLabel2("外观与主题")
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -496,12 +510,12 @@ fun GlassSettingsScreen(
         } }
 
         // ===== 外观 =====
-        GlassEntrance(3) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        GlassEntrance(3) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.SECTION_SPACING_DP.dp)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .glassMaterialCard(frostLevel = FrostLevel.Card)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(SettingsGeometry.CARD_PADDING_DP.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -529,18 +543,30 @@ fun GlassSettingsScreen(
             Text("蒙层压暗 ${(overlayAlpha*100).toInt()}%", fontSize=12.sp, color=GlassPalette.Ink2)
             com.rvc.app.theme.PhotoThemeSlider(value=overlayAlpha, valueRange=0f..1f, onValueChange=themeStore::setOverlay)
             Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                (0..5).forEach { index ->
+                (0 until SettingsGeometry.ACCENT_SWATCH_COUNT).forEach { index ->
                     val color = if (index < 5) GlassPalette.accentForRole(index) else GlassPalette.ThemeSwatchRose
-                    androidx.compose.foundation.layout.Box(Modifier.weight(1f).height(30.dp).clip(GlassPalette.PillShape).background(color).clickable {
-                        themeStore.setAccent(androidx.compose.ui.graphics.Color(color.value).let { c ->
-                            android.graphics.Color.argb(
-                                (c.alpha * 255f + 0.5f).toInt().coerceIn(0, 255),
-                                (c.red * 255f + 0.5f).toInt().coerceIn(0, 255),
-                                (c.green * 255f + 0.5f).toInt().coerceIn(0, 255),
-                                (c.blue * 255f + 0.5f).toInt().coerceIn(0, 255),
-                            )
-                        })
-                    })
+                    // 阶段 2-3：色块视觉仍 30dp，外层 48dp 触控区 + 读屏名称；写入的仍是真实 ARGB。
+                    androidx.compose.foundation.layout.Box(
+                        Modifier
+                            .weight(1f)
+                            .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
+                            .semantics { contentDescription = SettingsGeometry.accentSwatchLabel(index) }
+                            .clickable(onClickLabel = "设为强调色", role = Role.Button) {
+                                themeStore.setAccent(androidx.compose.ui.graphics.Color(color.value).let { c ->
+                                    android.graphics.Color.argb(
+                                        (c.alpha * 255f + 0.5f).toInt().coerceIn(0, 255),
+                                        (c.red * 255f + 0.5f).toInt().coerceIn(0, 255),
+                                        (c.green * 255f + 0.5f).toInt().coerceIn(0, 255),
+                                        (c.blue * 255f + 0.5f).toInt().coerceIn(0, 255),
+                                    )
+                                })
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        androidx.compose.foundation.layout.Box(
+                            Modifier.fillMaxWidth().height(SettingsGeometry.ACCENT_SWATCH_VISUAL_DP.dp).clip(GlassPalette.PillShape).background(color),
+                        )
+                    }
                 }
             }
             SectionLabel2("灵动岛与音量键")
@@ -635,7 +661,7 @@ fun GlassSettingsScreen(
         } }
 
         // ===== 4. 权限、保活与设备摘要 =====
-        GlassEntrance(4) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        GlassEntrance(4) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.SECTION_SPACING_DP.dp)) {
             SectionLabel2("权限与保活")
 
             var asyncSoc by remember { mutableStateOf(soc.orEmpty()) }
@@ -660,7 +686,7 @@ fun GlassSettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .glassMaterialCard()
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = SettingsGeometry.CARD_PADDING_DP.dp),
             ) {
                 DeviceSpecRow(
                     label = "处理器",
@@ -690,12 +716,13 @@ fun GlassSettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .glassMaterialCard()
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = SettingsGeometry.CARD_PADDING_DP.dp),
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { confirmPurge = true }
+                            .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
+                            .clickable(onClickLabel = "清理残留备份", role = Role.Button) { confirmPurge = true }
                             .padding(vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -749,12 +776,14 @@ fun GlassSettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .glassMaterialCard()
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = SettingsGeometry.CARD_PADDING_DP.dp),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { advancedOpen = !advancedOpen }
+                        .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
+                        .semantics { stateDescription = SettingsGeometry.expandState(advancedOpen) }
+                        .clickable(onClickLabel = SettingsGeometry.expandAction(advancedOpen, "引擎与实验调优"), role = Role.Button) { advancedOpen = !advancedOpen }
                         .padding(vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -845,7 +874,7 @@ fun GlassSettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .glassMaterialCard()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = SettingsGeometry.CARD_PADDING_DP.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SettingsSwitchRow(
@@ -898,7 +927,7 @@ fun GlassSettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .glassMaterialCard()
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = SettingsGeometry.CARD_PADDING_DP.dp),
             ) {
                 // 应用内更新：检查 → 更新说明 → 下载（多镜像 + SHA-256）→ 系统安装器
                 UpdateRow()
@@ -1035,7 +1064,9 @@ private fun M3EngineChoice(
             .clip(shape)
             .background(if (active) GlassPalette.primarySoft() else GlassPalette.wellBackground())
             .border(1.dp, if (active) GlassPalette.primaryRim() else GlassPalette.wellBorder(), shape)
-            .clickable { onSelect(value) }
+            // 阶段 2-3：单选组语义（读屏报告「已选中」），最小 48dp 触控高度。
+            .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
+            .selectable(selected = active, role = Role.RadioButton) { onSelect(value) }
             .padding(horizontal = 8.dp, vertical = 9.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -1049,7 +1080,7 @@ private fun M3EngineChoice(
 internal fun RomKeepAliveCard(context: android.content.Context, compact: Boolean = false) {
     val guide = RomAdaptationHelper.guide(android.os.Build.MANUFACTURER, android.os.Build.BRAND)
     Column(
-        modifier = Modifier.fillMaxWidth().glassMaterialCard().padding(horizontal = 16.dp, vertical = if (compact) 10.dp else 14.dp),
+        modifier = Modifier.fillMaxWidth().glassMaterialCard().padding(horizontal = SettingsGeometry.CARD_PADDING_DP.dp, vertical = if (compact) 10.dp else SettingsGeometry.CARD_PADDING_DP.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         Text("本机品牌后台保活", fontSize = 14.sp, color = GlassPalette.Ink, fontWeight = FontWeight(700))
@@ -1160,7 +1191,8 @@ private fun RowScope.StreamParamTile(
             .weight(1f)
             .clip(tileShape)
             .glassWell(tileShape)
-            .clickable(onClick = onClick)
+            .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
@@ -1407,7 +1439,8 @@ private fun RowScope.SkinCard(
                     )
                 },
             )
-            .clickable(interactionSource = interaction, indication = null) {
+            // 阶段 2-3：三套皮肤是单选组，读屏报告选中态。
+            .selectable(selected = on, interactionSource = interaction, indication = null, role = Role.RadioButton) {
                 onPick(id)
             }
             .padding(10.dp),
@@ -1434,7 +1467,7 @@ private fun RowScope.SkinCard(
                         }
                         drawPath(
                             p,
-                            Color.White,
+                            GlassPalette.skinCardCheckInk(),
                             style = Stroke(
                                 1.5.dp.toPx(),
                                 cap = androidx.compose.ui.graphics.StrokeCap.Round,
@@ -1490,13 +1523,13 @@ private fun SkinPreview(id: String, modifier: Modifier = Modifier, swatchCorner:
                     radius = size.width * .58f, center = Offset(size.width * .84f, size.height * .76f),
                 )
                 drawRoundRect(
-                    color = if (light) Color.White.copy(alpha = .66f) else Color.White.copy(alpha = .16f),
+                    color = GlassPalette.skinPreviewFrostPane(),
                     topLeft = Offset(size.width * .16f, size.height * .26f),
                     size = androidx.compose.ui.geometry.Size(size.width * .68f, size.height * .48f),
                     cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()),
                 )
                 drawRoundRect(
-                    color = Color.White.copy(alpha = if (light) .9f else .35f),
+                    color = GlassPalette.skinPreviewFrostPaneRim(),
                     topLeft = Offset(size.width * .16f, size.height * .26f),
                     size = androidx.compose.ui.geometry.Size(size.width * .68f, size.height * .48f),
                     cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()),
@@ -1664,7 +1697,8 @@ private fun GlassInfoRow(
         Row(
             Modifier
                 .fillMaxWidth()
-                .let { if (onClick != null) it.clickable { onClick() } else it }
+                .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
+                .let { if (onClick != null) it.clickable(role = Role.Button) { onClick() } else it }
                 .padding(vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
