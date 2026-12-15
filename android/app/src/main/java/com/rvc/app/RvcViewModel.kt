@@ -148,6 +148,37 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val _currentRoleId = MutableStateFlow<String?>(null)
     val currentRoleId: StateFlow<String?> = _currentRoleId.asStateFlow()
 
+    // 模型库（PR-D2b）：分类标签 + 最近使用时间，落盘于 filesDir/model_library/role_meta.json。
+    private val roleMetaStore by lazy { RoleMetaStore.forFilesDir(core.filesDir) }
+    private val _roleMeta = MutableStateFlow<Map<String, RoleMeta>>(emptyMap())
+    val roleMeta: StateFlow<Map<String, RoleMeta>> = _roleMeta.asStateFlow()
+
+    private fun updateRoleMeta(onFailure: String? = null, success: String? = null, change: RoleMetaStore.() -> Map<String, RoleMeta>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val next = runCatching { roleMetaStore.change() }
+                .onFailure { RvcDiagnostics.record("RoleMetaStore write failed: ${it.javaClass.simpleName}") }
+                .getOrNull()
+            withContext(Dispatchers.Main) {
+                if (next != null) {
+                    _roleMeta.value = next
+                    success?.let { _notice.value = it }
+                } else if (onFailure != null) {
+                    _notice.value = onFailure
+                }
+            }
+        }
+    }
+
+    /** 菜单「编辑分类标签」。 */
+    fun setRoleTags(modelId: String, tags: Set<String>) =
+        updateRoleMeta(onFailure = "分类标签保存失败", success = "分类标签已更新") { setTags(modelId, tags) }
+
+    /** 内置目录下载完成后用目录标签做初值；用户已编辑过的标签不覆盖。 */
+    fun seedRoleTags(modelId: String, tags: List<String>) {
+        if (tags.isEmpty()) return
+        updateRoleMeta { seedTagsIfEmpty(modelId, tags) }
+    }
+
     /** SAF 导入后的回调结果(成功/失败消息,UI 弹 toast/日志)。 */
     private val _importResult = MutableStateFlow<String?>(null)
     val importResult: StateFlow<String?> = _importResult.asStateFlow()
@@ -515,8 +546,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 else -> null
             }
+            val meta = runCatching { roleMetaStore.load() }.getOrDefault(emptyMap())
             withContext(Dispatchers.Main) {
                 _roles.value = list
+                _roleMeta.value = meta
                 _currentRoleId.value = pick
                 // 【v223.3 / P4】启动/刷新时载入当前模型的已保存参数。
                 restoreParams(pick)
@@ -539,6 +572,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         persistParams()
         RoleManager.setCurrentRole(core.prefs, id)
         _currentRoleId.value = id
+        // 「最近使用」只记录真实切换成功的时间。
+        val usedAt = System.currentTimeMillis()
+        updateRoleMeta { markUsed(id, usedAt) }
         restoreParams(id)
         if (AppAudioPreview.isRunning()) {
             val accepted = AppAudioPreview.requestNativeRoleHotSwap(selected.dir) { reason ->
@@ -596,6 +632,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     RvcDiagnostics.record("Role deletion transaction failed: ${failure.javaClass.simpleName}")
                     false
                 }
+                if (ok) withContext(Dispatchers.IO) { runCatching { roleMetaStore.remove(modelId) } }
                 // Keep start/switch gated until the post-delete role scan has committed its state.
                 refreshRoles().join()
                 _notice.value = when {

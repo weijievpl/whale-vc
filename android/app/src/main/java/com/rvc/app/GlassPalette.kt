@@ -571,6 +571,75 @@ object GlassPalette {
 
     /** 主题切换圆形水波纹扩散时的前缘高光色。 */
     fun themeRevealRimColor(alpha: Float): Color = Primary.copy(alpha = alpha)
+
+    // ===================== 模型库（PR-D2b）：浅色/深色各一套 =====================
+    // 全部是纯色/半透明色，不使用任何离屏模糊（120Hz 红线）。
+
+    private fun isLight(): Boolean = themeMode == "light"
+
+    /** 封面卡底色与常态描边。 */
+    fun libraryCardSurface(): Color = Surface
+    fun libraryCardRim(): Color = LineStrong
+    /** 选中态：主色描边 + 左上角勾选徽标。 */
+    fun librarySelectedRim(): Color = Primary
+    fun librarySelectedBadgeBg(): Color = Primary
+    fun librarySelectedBadgeInk(): Color = OnPrimary
+    /** 封面上 ⋯ / ▶ 的半透明托底与前景（白字压在黑托底上，深浅色对比都足够）。 */
+    fun libraryMenuButtonBg(): Color = Color.Black.copy(alpha = if (isLight()) .26f else .34f)
+    fun libraryPlayButtonBg(): Color = Color.Black.copy(alpha = if (isLight()) .30f else .40f)
+    fun libraryPlayingButtonBg(): Color = Primary
+    fun libraryCoverButtonInk(): Color = Color.White
+    fun libraryPlayingButtonInk(): Color = OnPrimary
+    /** 「＋ 导入模型」虚线卡。 */
+    fun libraryImportTileBg(): Color = Primary.copy(alpha = if (isLight()) .05f else .07f)
+    fun libraryImportTileDash(): Color = Ink3.copy(alpha = if (isLight()) .55f else .45f)
+    fun libraryImportTileInk(): Color = Primary
+    /** 分类筛选胶囊。 */
+    fun filterChipBg(): Color = SurfaceAlt
+    fun filterChipRim(): Color = Line
+    fun filterChipSelectedBg(): Color = Primary.copy(alpha = if (isLight()) .13f else .16f)
+    fun filterChipSelectedRim(): Color = Primary.copy(alpha = .70f)
+    fun filterChipSelectedInk(): Color = Primary
+    /** 三段来源切换的选中块。 */
+    fun segmentTrackBg(): Color = SurfaceAlt
+    fun segmentSelectedBg(): Color = Primary.copy(alpha = if (isLight()) .16f else .22f)
+    /** 圆角搜索框。 */
+    fun searchFieldBg(): Color = SurfaceAlt
+    fun searchFieldRim(): Color = Line
+    /** 底部悬浮「当前音色」迷你条：半透明实色 + 描边 + 阴影，无模糊。 */
+    fun miniBarBg(): Color = Surface.copy(alpha = if (isLight()) .95f else .92f)
+    fun miniBarRim(): Color = LineStrong
+    fun miniBarShadow(): Color = Color.Black.copy(alpha = if (isLight()) .14f else .45f)
+    /** 音色参数底部弹层。 */
+    fun sheetSurface(): Color = Surface
+    fun sheetRim(): Color = LineStrong
+    fun sheetHandle(): Color = Ink3.copy(alpha = .55f)
+    fun sheetScrimTapTarget(): Color = Color.Transparent
+    /** 无封面时首字占位的文字色。 */
+    fun coverInitialInk(): Color = Color.White
+
+    private val coverGradientsDark: List<Pair<Color, Color>> = listOf(
+        Color(0xFF2FBF9B) to Color(0xFF1B6E8C),   // 薄荷
+        Color(0xFFB57BE8) to Color(0xFFE77BB0),   // 粉紫
+        Color(0xFFF08A4B) to Color(0xFFE85A5A),   // 橙珊瑚
+        Color(0xFF5B6CF0) to Color(0xFF3A3FB8),   // 靛蓝
+        Color(0xFF39B6E8) to Color(0xFF2E7BD6),   // 冰蓝
+        Color(0xFFE0A93C) to Color(0xFFD9683A),   // 琥珀
+    )
+    private val coverGradientsLight: List<Pair<Color, Color>> = listOf(
+        Color(0xFF5AD6B4) to Color(0xFF3B92B0),
+        Color(0xFFC79AF0) to Color(0xFFF09BC4),
+        Color(0xFFF6A36E) to Color(0xFFF07A7A),
+        Color(0xFF7D8BF6) to Color(0xFF5A5FD0),
+        Color(0xFF65C9F0) to Color(0xFF5296E2),
+        Color(0xFFEDC060) to Color(0xFFE88A5C),
+    )
+
+    /** 无封面占位渐变：按名字稳定取色，同一角色每次一致。 */
+    fun coverGradientFor(seed: String): Pair<Color, Color> {
+        val list = if (isLight()) coverGradientsLight else coverGradientsDark
+        return list[(seed.hashCode() and 0x7fffffff) % list.size]
+    }
 }
 
 /** 主题内可换 acc 色（跟随当前角色），默认胡桃橙。 */

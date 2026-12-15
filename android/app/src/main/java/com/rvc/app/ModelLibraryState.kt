@@ -1,0 +1,257 @@
+/* Copyright (C) 2026 WhaleVC contributors; SPDX-License-Identifier: GPL-3.0-only */
+package com.rvc.app
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+
+/**
+ * 模型库（PR-D2b）的纯 JVM 状态层：角色元数据、分类筛选、几何常量与 ▶ 按钮决策。
+ * 这里不依赖 Android / Compose，全部可以在 JVM 单测里直接验证。
+ */
+
+/** 角色元数据：分类标签 + 最近一次真实切换到该角色的时间。 */
+data class RoleMeta(
+    val tags: Set<String> = emptySet(),
+    val lastUsedAtMs: Long? = null,
+)
+
+/** 分类标签：三类规范标签 + 别名归一。 */
+object RoleTags {
+    const val MALE = "男声"
+    const val FEMALE = "女声"
+    const val CHARACTER = "角色"
+
+    /** 菜单「编辑分类标签」里可切换的标签，顺序即显示顺序。 */
+    val EDITABLE: List<String> = listOf(MALE, FEMALE, CHARACTER)
+
+    const val MAX_TAGS = 8
+    const val MAX_TAG_LENGTH = 12
+
+    private val aliases: Map<String, String> = buildMap {
+        listOf("男声", "男", "male", "man", "boy", "男性").forEach { put(it, MALE) }
+        listOf("女声", "女", "female", "woman", "girl", "女性").forEach { put(it, FEMALE) }
+        listOf("角色", "character", "role", "anime", "动漫", "二次元", "游戏", "game", "vtuber").forEach { put(it, CHARACTER) }
+    }
+
+    /** 归一单个标签；空白返回 null，未知标签保留原文（截断到上限长度）。 */
+    fun normalize(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        return aliases[trimmed.lowercase()] ?: trimmed.take(MAX_TAG_LENGTH)
+    }
+
+    /** 归一一组标签：去重、保序、最多 [MAX_TAGS] 个。 */
+    fun normalizeAll(raw: Iterable<String>): Set<String> {
+        val out = LinkedHashSet<String>()
+        for (tag in raw) {
+            val normalized = normalize(tag) ?: continue
+            out += normalized
+            if (out.size >= MAX_TAGS) break
+        }
+        return out
+    }
+}
+
+/** 模型库顶部的分类筛选胶囊。 */
+enum class LibraryFilter(val label: String) {
+    ALL("全部"),
+    MALE(RoleTags.MALE),
+    FEMALE(RoleTags.FEMALE),
+    CHARACTER(RoleTags.CHARACTER),
+    RECENT("最近使用"),
+}
+
+object ModelLibraryFilter {
+    /** 搜索归一：忽略大小写、首尾空白，下划线按空格处理（与卡片显示名一致）。 */
+    fun matchesQuery(name: String, query: String): Boolean {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) return true
+        val n = name.lowercase()
+        return n.contains(q) || n.replace('_', ' ').contains(q)
+    }
+
+    /**
+     * 按筛选项 + 搜索词过滤。
+     * - 全部：保持原有顺序；
+     * - 男声 / 女声 / 角色：只看规范化后的标签，没有标签的模型（如刚导入的本地模型）只出现在「全部」；
+     * - 最近使用：只显示真正切换过的模型，按切换时间倒序（同时间保持原顺序）。
+     */
+    fun <T> apply(
+        items: List<T>,
+        filter: LibraryFilter,
+        query: String,
+        name: (T) -> String,
+        tags: (T) -> Set<String>,
+        lastUsedAtMs: (T) -> Long?,
+    ): List<T> {
+        val searched = items.filter { matchesQuery(name(it), query) }
+        return when (filter) {
+            LibraryFilter.ALL -> searched
+            LibraryFilter.MALE -> searched.filter { RoleTags.MALE in RoleTags.normalizeAll(tags(it)) }
+            LibraryFilter.FEMALE -> searched.filter { RoleTags.FEMALE in RoleTags.normalizeAll(tags(it)) }
+            LibraryFilter.CHARACTER -> searched.filter { RoleTags.CHARACTER in RoleTags.normalizeAll(tags(it)) }
+            LibraryFilter.RECENT -> searched
+                .filter { (lastUsedAtMs(it) ?: 0L) > 0L }
+                .sortedByDescending { lastUsedAtMs(it) ?: 0L }
+        }
+    }
+}
+
+/**
+ * 角色元数据落盘：`filesDir/model_library/role_meta.json`。
+ * 先写同目录临时文件再原子改名；文件缺失或损坏时回退为空表，绝不抛给 UI。
+ */
+class RoleMetaStore(private val file: File) {
+
+    @Synchronized
+    fun load(): Map<String, RoleMeta> {
+        if (!file.isFile) return emptyMap()
+        return runCatching { decode(file.readText()) }.getOrDefault(emptyMap())
+    }
+
+    @Synchronized
+    fun markUsed(roleId: String, nowMs: Long): Map<String, RoleMeta> = mutate(roleId) {
+        it.copy(lastUsedAtMs = nowMs.coerceAtLeast(1L))
+    }
+
+    @Synchronized
+    fun setTags(roleId: String, tags: Iterable<String>): Map<String, RoleMeta> = mutate(roleId) {
+        it.copy(tags = RoleTags.normalizeAll(tags))
+    }
+
+    /** 只在该角色还没有任何标签时写入（内置目录下载完成后用目录标签做初值，不覆盖用户编辑）。 */
+    @Synchronized
+    fun seedTagsIfEmpty(roleId: String, tags: Iterable<String>): Map<String, RoleMeta> {
+        val current = load()
+        val normalized = RoleTags.normalizeAll(tags)
+        if (normalized.isEmpty() || current[roleId]?.tags?.isNotEmpty() == true) return current
+        return mutate(roleId) { it.copy(tags = normalized) }
+    }
+
+    @Synchronized
+    fun remove(roleId: String): Map<String, RoleMeta> {
+        val current = load()
+        if (roleId !in current) return current
+        val next = current - roleId
+        write(next)
+        return next
+    }
+
+    private fun mutate(roleId: String, change: (RoleMeta) -> RoleMeta): Map<String, RoleMeta> {
+        require(roleId.isNotBlank()) { "roleId 不能为空" }
+        val current = load()
+        val updated = change(current[roleId] ?: RoleMeta())
+        val next = if (updated == RoleMeta()) current - roleId else current + (roleId to updated)
+        write(next)
+        return next
+    }
+
+    private fun write(map: Map<String, RoleMeta>) {
+        val parent = file.absoluteFile.parentFile ?: error("role_meta 没有父目录")
+        if (!parent.isDirectory && !parent.mkdirs()) error("无法创建目录 $parent")
+        val tmp = File(parent, "${file.name}.tmp")
+        tmp.writeText(encode(map))
+        try {
+            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+
+    companion object {
+        const val FILE_NAME = "role_meta.json"
+        const val SCHEMA_VERSION = 1
+
+        fun forFilesDir(filesDir: File): RoleMetaStore = RoleMetaStore(File(File(filesDir, "model_library"), FILE_NAME))
+
+        internal fun encode(map: Map<String, RoleMeta>): String {
+            val roles = JSONObject()
+            map.toSortedMap().forEach { (id, meta) ->
+                val obj = JSONObject()
+                obj.put("tags", JSONArray(meta.tags.toList()))
+                meta.lastUsedAtMs?.let { obj.put("lastUsedAtMs", it) }
+                roles.put(id, obj)
+            }
+            return JSONObject().put("version", SCHEMA_VERSION).put("roles", roles).toString()
+        }
+
+        internal fun decode(text: String): Map<String, RoleMeta> {
+            val root = JSONObject(text)
+            val roles = root.optJSONObject("roles") ?: return emptyMap()
+            val out = LinkedHashMap<String, RoleMeta>()
+            val keys = roles.keys()
+            while (keys.hasNext()) {
+                val id = keys.next()
+                if (id.isBlank()) continue
+                val obj = roles.optJSONObject(id) ?: continue
+                val rawTags = obj.optJSONArray("tags")
+                val tags = buildList {
+                    if (rawTags != null) for (i in 0 until rawTags.length()) {
+                        val v = rawTags.opt(i)
+                        if (v is String) add(v)
+                    }
+                }
+                val lastUsed = obj.optLong("lastUsedAtMs", 0L).takeIf { it > 0L }
+                val meta = RoleMeta(RoleTags.normalizeAll(tags), lastUsed)
+                if (meta != RoleMeta()) out[id] = meta
+            }
+            return out
+        }
+    }
+}
+
+/** 模型库几何常量（dp 数值）。UI 侧统一由此换算，单测锁定底部留白不被迷你条遮挡。 */
+object ModelLibraryGeometry {
+    const val GRID_COLUMNS = 2
+    const val GRID_SPACING_DP = 12f
+    const val PAGE_SIDE_PADDING_DP = 16f
+    const val CARD_CORNER_DP = 20f
+    const val COVER_CORNER_DP = 16f
+    const val COVER_ASPECT_RATIO = 1f
+
+    /** 页面自身的基础阅读留白（与 Shell 的 pagePadding.bottom 一致）。 */
+    const val PAGE_BASE_BOTTOM_DP = 28f
+    const val MINI_BAR_HEIGHT_DP = 64f
+    const val MINI_BAR_GAP_DP = 10f
+
+    /** 卡片上的 ⋯ 与 ▶：视觉圆 + 不小于 48dp 的触控区。 */
+    const val TOUCH_TARGET_DP = 48f
+    const val MENU_BUTTON_VISUAL_DP = 30f
+    const val PLAY_BUTTON_VISUAL_DP = 36f
+
+    /** 网格底部 contentPadding：迷你条可见时让最后一行能完整滚到迷你条上方。 */
+    fun gridBottomPaddingDp(miniBarVisible: Boolean): Float =
+        PAGE_BASE_BOTTOM_DP + if (miniBarVisible) MINI_BAR_HEIGHT_DP + MINI_BAR_GAP_DP else 0f
+}
+
+/**
+ * 卡片右下角 ▶/■ 与迷你条按钮的真实语义：切换到该音色并启停实时试听。
+ * 图标与动作都由 ViewModel 的真实运行态（halActive）与当前角色决定，不做假试听。
+ */
+object LibraryPreviewPolicy {
+    enum class Icon { PLAY, STOP }
+    enum class Action {
+        /** 该音色正在试听 → 停止。 */
+        STOP,
+        /** 该音色已是当前音色但未运行 → 启动试听。 */
+        START,
+        /** 正在试听别的音色 → 热切换到该音色，保持运行。 */
+        SWITCH,
+        /** 未运行且不是当前音色 → 先切换，切换成功后启动试听。 */
+        SWITCH_AND_START,
+    }
+
+    fun icon(roleId: String, currentRoleId: String?, running: Boolean): Icon =
+        if (running && roleId == currentRoleId) Icon.STOP else Icon.PLAY
+
+    fun decide(roleId: String, currentRoleId: String?, running: Boolean): Action = when {
+        running && roleId == currentRoleId -> Action.STOP
+        running -> Action.SWITCH
+        roleId == currentRoleId -> Action.START
+        else -> Action.SWITCH_AND_START
+    }
+}
