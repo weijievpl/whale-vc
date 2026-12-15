@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -57,9 +59,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -124,8 +131,8 @@ fun GlassRackScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(contentPadding)
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(horizontal = RackGeometry.PAGE_SIDE_PADDING_DP.dp),
+        verticalArrangement = Arrangement.spacedBy(RackGeometry.SECTION_SPACING_DP.dp),
     ) {
         GlassEntrance(0) {
             Row(
@@ -182,11 +189,11 @@ fun GlassRackScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .glassMaterialCard()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(RackGeometry.CARD_PADDING_DP.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 RackModuleIcon("master", active = rackEnabled)
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(RackGeometry.MODULE_ICON_GAP_DP.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -226,11 +233,11 @@ fun GlassRackScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .glassMaterialCard()
-                    .padding(vertical = 12.dp),
+                    .padding(vertical = RackGeometry.CARD_PADDING_DP.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = RackGeometry.CARD_PADDING_DP.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -248,16 +255,13 @@ fun GlassRackScreen(
                         fontWeight = FontWeight(600),
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .fadeHorizontalEnd(24.dp),
-                ) {
+                // 阶段 2-3：去掉 fadeHorizontalEnd（局部 Offscreen 合成层），横向滚动直接裁在卡片内，零离屏。
+                Box(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
-                            .padding(start = 16.dp, end = 24.dp),
+                            .padding(horizontal = RackGeometry.CARD_PADDING_DP.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -309,8 +313,13 @@ fun GlassRackScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { expertExpanded = !expertExpanded }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp)
+                        .semantics { stateDescription = if (expertExpanded) "已展开" else "已收起" }
+                        .clickable(
+                            onClickLabel = if (expertExpanded) "收起专业参数" else "展开专业参数",
+                            role = Role.Button,
+                        ) { expertExpanded = !expertExpanded }
+                        .padding(RackGeometry.CARD_PADDING_DP.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -448,7 +457,7 @@ fun GlassSwitch(
         label = "switch-track-top",
     )
     val trackBottom by animateColorAsState(
-        targetValue = (if (on) GlassPalette.heroStartBottom() else lerp(GlassPalette.switchTrack(false), Color.Black, if (light) .06f else .14f))
+        targetValue = (if (on) GlassPalette.heroStartBottom() else GlassPalette.switchTrackOffBottom())
             .copy(alpha = if (enabled) 1f else .45f),
         animationSpec = if (reduceMotion) snap() else tween(200),
         label = "switch-track-bottom",
@@ -488,7 +497,7 @@ fun GlassSwitch(
                     // 非纯色轨道状态标：左端 "I"（开启） / 右端 "○"（关闭）
                     if (on) {
                         drawLine(
-                            color = Color.White.copy(alpha = .72f),
+                            color = GlassPalette.switchOnMark(),
                             start = Offset(11.dp.toPx(), size.height * .32f),
                             end = Offset(11.dp.toPx(), size.height * .68f),
                             strokeWidth = 1.6.dp.toPx(),
@@ -515,8 +524,8 @@ fun GlassSwitch(
                             spotColor = GlassPalette.ClayShadow,
                         ) else Modifier.shadow(
                             2.5.dp, CircleShape,
-                            ambientColor = Color.Black.copy(alpha = .24f),
-                            spotColor = Color.Black.copy(alpha = .28f),
+                            ambientColor = GlassPalette.switchThumbShadowAmbient(),
+                            spotColor = GlassPalette.switchThumbShadowSpot(),
                         ),
                     )
                     .clip(CircleShape)
@@ -746,7 +755,7 @@ private fun HpfCurvePreview(cutoffHz: Float) {
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())),
             )
             drawCircle(accent, radius = 3.5.dp.toPx(), center = Offset(cx, cy))
-            drawCircle(Color.White, radius = 1.6.dp.toPx(), center = Offset(cx, cy))
+            drawCircle(GlassPalette.rackCurveKnot(), radius = 1.6.dp.toPx(), center = Offset(cx, cy))
         }
         androidx.compose.foundation.layout.BoxWithConstraints(
             modifier = Modifier
@@ -811,7 +820,7 @@ private fun GateCurvePreview(thresholdDb: Float) {
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())),
             )
             drawCircle(accent, radius = 3.5.dp.toPx(), center = Offset(kx, ky))
-            drawCircle(Color.White, radius = 1.6.dp.toPx(), center = Offset(kx, ky))
+            drawCircle(GlassPalette.rackCurveKnot(), radius = 1.6.dp.toPx(), center = Offset(kx, ky))
         }
         Text(
             text = "门限 ${thresholdDb.toInt()} dB",
@@ -866,7 +875,7 @@ private fun EqCurvePreview(gains: List<Float>) {
             pts.forEach { pt ->
                 drawLine(gridCol, Offset(pt.x, 0f), Offset(pt.x, h), .7.dp.toPx())
                 drawCircle(accent, radius = 3.2.dp.toPx(), center = pt)
-                drawCircle(Color.White, radius = 1.4.dp.toPx(), center = pt)
+                drawCircle(GlassPalette.rackCurveKnot(), radius = 1.4.dp.toPx(), center = pt)
             }
         }
         Row(
@@ -922,7 +931,7 @@ private fun CompCurvePreview(thresholdDb: Float, ratio: Float, makeupDb: Float) 
             val kx = dbToX(thresholdDb)
             val ky = dbToY(outAtTh)
             drawCircle(accent, radius = 3.5.dp.toPx(), center = Offset(kx, ky))
-            drawCircle(Color.White, radius = 1.6.dp.toPx(), center = Offset(kx, ky))
+            drawCircle(GlassPalette.rackCurveKnot(), radius = 1.6.dp.toPx(), center = Offset(kx, ky))
         }
         Text(
             text = "${thresholdDb.toInt()}dB · ${"%.1f".format(ratio)}:1 · +${"%.1f".format(makeupDb)}dB",
@@ -955,11 +964,11 @@ private fun GlassModuleSection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 13.dp),
+                .padding(horizontal = RackGeometry.CARD_PADDING_DP.dp, vertical = RackGeometry.MODULE_HEADER_V_PADDING_DP.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             RackModuleIcon(kind, active = enabled && on)
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(RackGeometry.MODULE_ICON_GAP_DP.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -990,7 +999,7 @@ private fun GlassModuleSection(
         if (on) {
             Column(
                 modifier = Modifier
-                    .padding(horizontal = 16.dp)
+                    .padding(horizontal = RackGeometry.CARD_PADDING_DP.dp)
                     .padding(bottom = 10.dp),
                 content = content,
             )
@@ -1014,13 +1023,15 @@ private fun RackSlider(
         animationSpec = if (reduceMotion) snap() else tween(180),
         label = "rack-slider-value-$label",
     )
-    Column(Modifier.padding(vertical = 6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    val valueText = RackSliderMath.format(value, dec, unit, showPlus)
+    // 滑杆画布本身已是 48dp 触控区，外层纵向留白收紧，整体高度与旧版接近。
+    Column(Modifier.padding(vertical = 2.dp)) {
+        // 标题行只做视觉；读屏信息（名称 + 当前值）统一由下方滑杆节点提供，避免重复朗读。
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clearAndSetSemantics { }) {
             Text(label, fontSize = 13.5.sp, color = GlassPalette.Ink, fontWeight = FontWeight(500))
             Spacer(Modifier.weight(1f))
             Text(
-                text = (if (showPlus && value > 0) "+" else "") +
-                    ("%." + dec + "f").format(value) + unit,
+                text = valueText,
                 fontSize = 12.5.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight(600),
@@ -1031,8 +1042,11 @@ private fun RackSlider(
             value = value,
             min = min,
             max = max,
+            label = label,
+            valueText = valueText,
+            steps = RackSliderMath.steps(min, max, step),
             onDragState = { dragging = it },
-            onWrite = { onWrite(snapRackStep(it, min, max, step)) },
+            onWrite = { onWrite(RackSliderMath.snap(it, min, max, step)) },
             valueRange = min..max,
         )
     }
@@ -1043,6 +1057,9 @@ private fun RackHtmlRange(
     value: Float,
     min: Float,
     max: Float,
+    label: String,
+    valueText: String,
+    steps: Int,
     onDragState: (Boolean) -> Unit,
     onWrite: (Float) -> Unit,
     valueRange: ClosedFloatingPointRange<Float>,
@@ -1062,15 +1079,27 @@ private fun RackHtmlRange(
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(32.dp)
+            .height(RackGeometry.SLIDER_HEIGHT_DP.dp)
             .onSizeChanged { widthPx = it.width }
+            // 阶段 2-3：原先纯 Canvas 拖拽读屏完全无法操作；现在暴露为可调进度条（名称 / 当前值 / 量程 / 步进），
+            // TalkBack 上下滑即可调参，与拖拽共用同一个写回口与步进吸附。
+            .semantics {
+                contentDescription = label
+                stateDescription = valueText
+                progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(min, max), min..max, steps)
+                setProgress { target ->
+                    onWrite(target.coerceIn(min, max))
+                    true
+                }
+            }
+            .pointerInput(min, max, widthPx) {
+                detectTapGestures { pos ->
+                    RackSliderMath.valueAt(pos.x, widthPx.toFloat(), RackGeometry.SLIDER_THUMB_PAD_DP.dp.toPx(), min, max)?.let(onWrite)
+                }
+            }
             .pointerInput(min, max, widthPx) {
                 fun writeAt(x: Float) {
-                    if (widthPx <= 0) return
-                    val pad = 10.dp.toPx()
-                    val usable = (widthPx - pad * 2f).coerceAtLeast(1f)
-                    val pct = ((x - pad) / usable).coerceIn(0f, 1f)
-                    onWrite(min + (max - min) * pct)
+                    RackSliderMath.valueAt(x, widthPx.toFloat(), RackGeometry.SLIDER_THUMB_PAD_DP.dp.toPx(), min, max)?.let(onWrite)
                 }
                 detectDragGestures(
                     onDragStart = { pos -> dragging = true; onDragState(true); writeAt(pos.x) },
@@ -1080,7 +1109,7 @@ private fun RackHtmlRange(
                 )
             },
     ) {
-        val pad = 10.dp.toPx()
+        val pad = RackGeometry.SLIDER_THUMB_PAD_DP.dp.toPx()
         val trackLen = (size.width - pad * 2f).coerceAtLeast(1f)
         val pct = ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start)).coerceIn(0f, 1f)
         val y = size.height / 2f
@@ -1134,12 +1163,10 @@ private fun RackHtmlRange(
 
         // 精密旋钮拇指
         val radius = 10.dp.toPx() * thumbScale
-        drawCircle(Color.Black.copy(alpha = .14f), radius + 1.dp.toPx(), Offset(thumbX, y + 1.dp.toPx()))
+        drawCircle(GlassPalette.rackSliderThumbShadow(), radius + 1.dp.toPx(), Offset(thumbX, y + 1.dp.toPx()))
         drawCircle(GlassPalette.sliderThumb(), radius, Offset(thumbX, y))
         drawCircle(if (dragging) accent else grooveBorder, radius, Offset(thumbX, y), style = Stroke(1.1.dp.toPx()))
         drawCircle(accent, radius * .28f, Offset(thumbX, y))
     }
 }
 
-private fun snapRackStep(value: Float, min: Float, max: Float, step: Float): Float =
-    (min + kotlin.math.round((value - min) / step) * step).coerceIn(min, max)

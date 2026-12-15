@@ -57,8 +57,8 @@ internal object AudioPanelTokens {
     const val GroupTitleSp = 13.5f
     /** 组副说明字号（任务书：11sp）。 */
     const val GroupHintSp = 11f
-    /** 组与组之间（子卡之间）的呼吸感间距。 */
-    const val GroupGapDp = 10
+    /** 组与组之间（子卡之间）的呼吸感间距：阶段 2-3 起与机架 / 模型库卡片间距一致（12dp）。 */
+    const val GroupGapDp = 12
     /** 组内控件之间的间距。 */
     const val InnerGapDp = 8
     /** 子卡内边距。 */

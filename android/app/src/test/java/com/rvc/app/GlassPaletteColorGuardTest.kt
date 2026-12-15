@@ -24,7 +24,7 @@ class GlassPaletteColorGuardTest {
 
     /** 存量基线（hex 字面量数 to Color.White/Black 数）。只允许下调，任何上调或新文件都会失败。 */
     private val baseline: Map<String, Pair<Int, Int>> = mapOf(
-        "com/rvc/app/AudioExperiencePanel.kt" to (0 to 2),
+        "com/rvc/app/AudioExperiencePanel.kt" to (0 to 0),
         "com/rvc/app/GlassActionButton.kt" to (0 to 1),
         "com/rvc/app/GlassAppShell.kt" to (0 to 1),
         "com/rvc/app/GlassBackdrop.kt" to (0 to 28),
@@ -33,7 +33,7 @@ class GlassPaletteColorGuardTest {
         "com/rvc/app/GlassModelHub.kt" to (0 to 9),
         "com/rvc/app/GlassModelScreen.kt" to (0 to 14),
         "com/rvc/app/GlassOfflineConvert.kt" to (0 to 5),
-        "com/rvc/app/GlassRackScreen.kt" to (0 to 9),
+        "com/rvc/app/GlassRackScreen.kt" to (0 to 0),
         "com/rvc/app/GlassSettingsScreen.kt" to (0 to 4),
         "com/rvc/app/GlassVmicScreen.kt" to (0 to 2),
         "com/rvc/app/GlassVoicePlazaSection.kt" to (0 to 1),

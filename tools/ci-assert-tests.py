@@ -65,7 +65,8 @@ import xml.etree.ElementTree as ET
 # Stage2-1 AppPrefs single entry (pinned legacy file names) + non-null assertion ratchet guards (+5=1295); only increase.
 # Stage2-2 builtin cover HTTPS loader: URL/cache/decode/sniff/LRU policy + wiring guards (+9=1304); only increase.
 # Stage2-3 (page 1/3) bus home visual unify: library-derived geometry, palette tokens, semantics & capability guards (+7=1311); only increase.
-DEFAULT_MIN_TESTS = 1311
+# Stage2-3 (page 2/3) rack visual unify: shared geometry, slider math & semantics, palette tokens, capability guards (+7=1318); only increase.
+DEFAULT_MIN_TESTS = 1318
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
