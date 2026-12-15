@@ -57,7 +57,9 @@ import xml.etree.ElementTree as ET
 # PR-D2b model library: filter/RoleMeta/geometry/preview policy/no-fake-button/UI guards (+51=1214); only increase.
 # Island expand window recreate + Service safe-top fallback + main-thread overlay guard (+4=1218); only increase.
 # Bottom bar tint follows pill position: highlightFraction policy + guard (+5=1223); only increase.
-DEFAULT_MIN_TESTS = 1223
+# PR-D3A Injector generation source guard + policy + 1000-event interleaving regression (+4=1227); only increase.
+# PR-D3A red-team fix: late cycle exits untouched, token-guarded teardown/terminal writes, per-generation push thread, genLock (+11=1238); only increase.
+DEFAULT_MIN_TESTS = 1238
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

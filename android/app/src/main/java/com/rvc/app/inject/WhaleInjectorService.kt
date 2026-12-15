@@ -99,6 +99,8 @@ class WhaleInjectorService : Binder {
         const val GUARD_STUCK_NOREC_MS = 10 * 60_000L
         /** 空闲时这么久没有 App 事务、App 进程又不在 → 视为孤儿进程，退出。 */
         const val GUARD_BEAT_IDLE_MS = 180_000L
+        /** 迟到的旧代际操作的返回值：调用方据此直接退出，不得再触碰任何共享注入状态。 */
+        const val STALE_GENERATION = "注入策略代际已失效"
     }
 
     // ------------------------------------------------------------ 状态
@@ -159,6 +161,17 @@ class WhaleInjectorService : Binder {
     @Volatile private var trackRebuilding = false
     /** 每次后台重建 +1；超时放弃后迟到建成的轨道按代数作废。 */
     @Volatile private var trackGen = 0
+    @Volatile private var nextCycleId = 0L
+    @Volatile private var activeCycleId = 0L
+    @Volatile private var activeRebuildId = 0L
+    /**
+     * PR-D3A 代际锁：只保护 armGen / cycle / rebuild 令牌与共享 policy/mixObj/track 的「校验 + 发布/摘取」。
+     * 锁内**禁止** Binder IPC（register/unregisterAudioPolicy）、AudioTrack stop/release/阻塞写、join、slog。
+     * 锁顺序：this（arm/disarm 的 @Synchronized）→ genLock；持有 genLock 时绝不再拿 this。
+     * 不用 this 做代际锁：disarm 持 this 去 join 推流线程时，推流线程若在 cyclePolicy/重建里等 this，
+     * join 必然白等满 500 ms。
+     */
+    private val genLock = Any()
     /** 最近一次建轨道失败 / 超时的时刻（0 = 没有）。 */
     @Volatile private var trackFailNs = 0L
     private val TRACK_REBUILD_WAIT_MS = 1500L
@@ -390,7 +403,7 @@ class WhaleInjectorService : Binder {
         val c = shellCtx ?: return "服务没有拿到 Context（Shizuku 版本过低？）"
         val audioManager = am ?: return "AudioManager 不可用"
 
-        armGen++; cycling = false
+        synchronized(genLock) { armGen++; cycling = false; activeCycleId = 0L }
         buildAndRegister(uids, c, audioManager, presets)?.let { return it }
 
         targetUids = uids
@@ -401,7 +414,8 @@ class WhaleInjectorService : Binder {
         lastError = ""
         running = true
         resetStallState()
-        worker = Thread({ liveLoop() }, "whale-inject-pcm").apply { isDaemon = true; start() }
+        val workerGen = armGen
+        worker = Thread({ liveLoop(workerGen) }, "whale-inject-pcm").apply { isDaemon = true; start() }
         slog('I', "ARMED uids=${uids.joinToString()} presets=[${presets.joinToString()}] baseRec=$baseRecCount auto=$auto outRing=${outRing.size()}")
         return null
     }
@@ -409,8 +423,13 @@ class WhaleInjectorService : Binder {
     @Volatile private var timeoutMs = 60_000L
 
     /** 建 AudioPolicy + mix 并注册、建注入轨道；成功返回 null。arm 和 cyclePolicy 共用。preset 由 App 侧传入并遵循用户选择（新配置默认含 MIC=1），不得在本函数内写死。 */
-    private fun buildAndRegister(uids: IntArray, c: Context, audioManager: AudioManager, presets: IntArray): String? {
+    private fun buildAndRegister(uids: IntArray, c: Context, audioManager: AudioManager, presets: IntArray, expectedToken: InjectorOpToken? = null): String? {
+        // 本次调用自己注册 / 新建、尚未发布到共享字段的对象。任何失败或代际失效只清理它们，
+        // 绝不碰共享 policy/mixObj/track（那可能已属于更新的 armGen 会话）。
+        var localPol: Any? = null
+        var localTrack: AudioTrack? = null
         try {
+            if (expectedToken != null && !isCurrentCycle(expectedToken)) return STALE_GENERATION
             val ruleCls = Class.forName("android.media.audiopolicy.AudioMixingRule")
             val ruleB = Class.forName("android.media.audiopolicy.AudioMixingRule\$Builder")
             val mixCls = Class.forName("android.media.audiopolicy.AudioMix")
@@ -430,10 +449,11 @@ class WhaleInjectorService : Binder {
                     .invoke(rb, mixCls.getField("MIX_TYPE_RECORDERS").getInt(null))
             }
             val ruleUid = ruleCls.getField("RULE_MATCH_UID").getInt(null)
-            scopeAll = uids.isEmpty()
-            autoNoExclude = false
+            // 范围标志先算成局部量，提交时与 policy 一起发布：迟到的旧 cycle 不得改写新会话的范围判定。
+            val newScopeAll = uids.isEmpty()
+            var newAutoNoExclude = false
             val rule: Any
-            if (!scopeAll) {
+            if (!newScopeAll) {
                 for (u in uids) ruleB.getMethod("addMixRule", I, Any::class.java).invoke(rb, ruleUid, Integer.valueOf(u))
                 rule = ruleB.getMethod("build").invoke(rb)
             } else {
@@ -455,9 +475,9 @@ class WhaleInjectorService : Binder {
                         ruleB.getMethod("excludeMixRule", I, Any::class.java).invoke(rb, ruleUid, Integer.valueOf(u))
                 }
                 val built = if (ex.isSuccess) runCatching { ruleB.getMethod("build").invoke(rb) }.getOrNull() else null
-                if (built == null) autoNoExclude = true
+                if (built == null) newAutoNoExclude = true
                 rule = built ?: buildPresetRuleNoExclude(ruleB, ruleCls, mixCls, presets)
-                slog('I', "自动识别范围：排除规则=${if (autoNoExclude) "不支持" else "已排除 App caller uid=$callerUid + shell uid=${ShellAudioRecord.REC_UID}"}")
+                slog('I', "自动识别范围：排除规则=${if (newAutoNoExclude) "不支持" else "已排除 App caller uid=$callerUid + shell uid=${ShellAudioRecord.REC_UID}"}")
             }
 
             val fmt = AudioFormat.Builder()
@@ -477,24 +497,63 @@ class WhaleInjectorService : Binder {
             val rc = AudioManager::class.java.getMethod("registerAudioPolicy", polCls)
                 .invoke(audioManager, pol) as Int
             if (rc != 0) return "registerAudioPolicy 返回 $rc"
-            policy = pol
-            mixObj = mix
+            localPol = pol
+            if (expectedToken != null && !isCurrentCycle(expectedToken)) {
+                unregisterPolicyObject(audioManager, pol); localPol = null
+                return STALE_GENERATION
+            }
 
             val t = newInjectTrack(pol, mix)
+            localTrack = t
             if (t == null || t.state != AudioTrack.STATE_INITIALIZED) {
-                runCatching { t?.release() }
-                unregister()
+                runCatching { t?.release() }; localTrack = null
+                unregisterPolicyObject(audioManager, pol); localPol = null
                 return lastTrackErr.ifEmpty { "注入通道没有初始化（state=${t?.state}）" }
             }
             t.play()
-            track = t
-        } catch (t: Throwable) {
-            unregister()
-            lastError = describe(t)
-            slog('E', "arm failed", t)
-            return lastError
+            val committed = synchronized(genLock) {
+                val valid = expectedToken == null || isCurrentCycleLocked(expectedToken)
+                if (valid) {
+                    policy = pol
+                    mixObj = mix
+                    track = t
+                    scopeAll = newScopeAll
+                    autoNoExclude = newAutoNoExclude
+                }
+                valid
+            }
+            // 已发布 → 所有权转给共享字段；未发布 → 下方只清理局部对象。
+            localPol = null; localTrack = null
+            if (!committed) {
+                runCatching { t.stop() }; runCatching { t.release() }
+                unregisterPolicyObject(audioManager, pol)
+                return STALE_GENERATION
+            }
+        } catch (e: Throwable) {
+            // 只回收本次调用自己注册/新建、尚未发布的对象；共享 policy/track 一律不碰。
+            localTrack?.let { runCatching { it.stop() }; runCatching { it.release() } }
+            localPol?.let { unregisterPolicyObject(audioManager, it) }
+            val err = describe(e)
+            slog('E', "arm failed", e)
+            if (expectedToken == null) lastError = err
+            else synchronized(genLock) { if (isCurrentCycleLocked(expectedToken)) lastError = err }
+            return err
         }
         return null
+    }
+
+    /** cycle 令牌是否仍是当前会话的当前 cycle（必须持有 [genLock]）。 */
+    private fun isCurrentCycleLocked(token: InjectorOpToken): Boolean =
+        InjectorGenerationPolicy.canCommit(InjectorOpToken(armGen, activeCycleId), token, running)
+
+    private fun isCurrentCycle(token: InjectorOpToken): Boolean = synchronized(genLock) { isCurrentCycleLocked(token) }
+
+    /** 注销一个**局部**持有的 AudioPolicy 对象（不读写共享 policy 字段）。 */
+    private fun unregisterPolicyObject(audioManager: AudioManager?, p: Any) {
+        runCatching {
+            val polCls = Class.forName("android.media.audiopolicy.AudioPolicy")
+            AudioManager::class.java.getMethod("unregisterAudioPolicy", polCls).invoke(audioManager, p)
+        }.onFailure { slog('W', "unregisterAudioPolicy failed", it) }
     }
 
     /** 不带排除规则的录音源规则（系统不支持 excludeMixRule 时）。注意：这里去掉 preset 10（上游同款行为）。 */
@@ -597,13 +656,15 @@ class WhaleInjectorService : Binder {
      * 之后每 5 s 再处理一次。写出恢复时记一行（须连续写满 3 s 才算恢复，防重建后缓冲写满的误报）。
      * 返回 false = 结束变声。非阻塞写不被支持（ERROR_BAD_VALUE / 不支持的模式）时本次变声退回阻塞写。
      */
-    private fun writeOutLive(b: ByteArray, sizeBytes: Int): Boolean {
+    private fun writeOutLive(b: ByteArray, sizeBytes: Int, gen: Int): Boolean {
         require(sizeBytes in 0..b.size && sizeBytes % FRAME_BYTES == 0)
         if (sizeBytes == 0) return true
+        // 旧代际推流线程（disarm 的 join 超时后才醒）一律不写：single-writer 只属于当前 armGen。
+        if (gen != armGen) return false
         if (cycling || trackRebuilding) { liveDropSamples += sizeBytes / FRAME_BYTES; return true }
         if (!nbWrite) {
             outBusySinceNs = System.nanoTime()
-            try { return writeOut(b, sizeBytes) } finally { outBusySinceNs = 0L }
+            try { return writeOut(b, sizeBytes, gen) } finally { outBusySinceNs = 0L }
         }
         var t = track ?: return cycling
         val t0 = System.nanoTime()
@@ -626,10 +687,10 @@ class WhaleInjectorService : Binder {
                     if (w == AudioTrack.ERROR_BAD_VALUE && off == 0) {
                         nbWrite = false
                         slog('W', "注入轨道不支持非阻塞写（$w），本次变声退回阻塞写")
-                        return writeOut(b, sizeBytes)
+                        return writeOut(b, sizeBytes, gen)
                     }
                     slog('W', "AudioTrack.write=$w，尝试重建注入轨道")
-                    if (!rebuildTrack()) { lastError = "AudioTrack.write=$w"; return false }
+                    if (!rebuildTrackTimed(TRACK_REBUILD_WAIT_MS)) { lastError = "AudioTrack.write=$w"; return false }
                     t = track ?: return false
                     continue
                 }
@@ -684,11 +745,17 @@ class WhaleInjectorService : Binder {
         return true
     }
 
-    /** 阻塞写回退（注入轨道不支持非阻塞写时用）。 */
-    private fun writeOut(b: ByteArray, sizeBytes: Int): Boolean {
+    /**
+     * 阻塞写回退（注入轨道不支持非阻塞写时用）。WRITE_BLOCKING 本身不可中断：
+     * disarm / cyclePolicy 先 stop() 共享轨道让阻塞中的 write 立即返回，再 join / release，
+     * 这里每段写之间复核代际与 cycling，旧代际直接退出不再写。
+     */
+    private fun writeOut(b: ByteArray, sizeBytes: Int, expectedArmGen: Int): Boolean {
         val t = track ?: return false
         var off = 0
         while (off < sizeBytes) {
+            if (expectedArmGen != armGen) return false
+            if (!running || cycling) return true
             val w = runCatching { t.write(b, off, sizeBytes - off, AudioTrack.WRITE_BLOCKING) }.getOrNull() ?: return false
             if (w <= 0) return false
             off += w
@@ -713,62 +780,152 @@ class WhaleInjectorService : Binder {
 
     /** 后台重建注入轨道（限时）：new AudioTrack 阻塞约 9 s 才抛错时不等它，超时直接重新注册策略。 */
     private fun rebuildTrackTimed(waitMs: Long): Boolean {
-        if (trackRebuilding) return false
-        trackRebuilding = true
-        val gen = ++trackGen
-        return try {
-            val fut = FutureTask { rebuildTrack() }
-            Thread(fut, "whale-rebuild-track").apply { isDaemon = true; start() }
-            val ok = runCatching { fut.get(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrDefault(false)
-            if (!ok) trackFailNs = System.nanoTime()
-            if (gen != trackGen) false else ok
-        } finally { trackRebuilding = false }
+        if (!running || trackRebuilding) return false
+        // 令牌（armGen + rebuildId）在同一把锁里一次性取得，避免与 disarm/arm 交错时拼出混代令牌。
+        val token = synchronized(genLock) {
+            if (!running || trackRebuilding) return@synchronized null
+            trackRebuilding = true
+            ++trackGen
+            activeRebuildId = trackGen.toLong()
+            InjectorOpToken(armGen, activeRebuildId)
+        } ?: return false
+        val fut = FutureTask { rebuildTrack(token) }
+        Thread(fut, "whale-rebuild-track").apply { isDaemon = true; start() }
+        // 超时不等：后台线程在自己真正退出时才清 trackRebuilding（或被 cyclePolicy/disarm 作废）。
+        val ok = runCatching { fut.get(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrDefault(false)
+        if (!ok) trackFailNs = System.nanoTime()
+        return ok && synchronized(genLock) { running && armGen == token.armGen }
     }
 
-    /** 同步重建注入轨道：旧轨 stop/release，新轨 play。失败返回 false（调用方走 cyclePolicy）。 */
-    private fun rebuildTrack(): Boolean = runCatching {
-        val pol = policy ?: return false
-        val mix = mixObj ?: return false
-        val old = track
-        runCatching { old?.stop() }; runCatching { old?.release() }
-        track = null
-        val t = newInjectTrack(pol, mix) ?: return false
-        if (t.state != AudioTrack.STATE_INITIALIZED) { runCatching { t.release() }; return false }
-        t.play()
-        track = t
-        slog('I', "注入轨道已重建（方式=${trackWay}）")
-        true
-    }.getOrDefault(false)
+    /** 同步重建注入轨道：新轨 play 后在锁内校验令牌再替换共享轨道，旧轨锁外 stop/release。失败返回 false（调用方走 cyclePolicy）。 */
+    private fun rebuildTrack(token: InjectorOpToken): Boolean {
+        var fresh: AudioTrack? = null
+        try {
+            // 在锁内按令牌读取 policy/mix：已作废的重建不得基于新会话的策略建轨道。
+            val (pol, mix) = synchronized(genLock) {
+                if (!isCurrentRebuildLocked(token)) null else policy?.let { p -> mixObj?.let { m -> p to m } }
+            } ?: return false
+            val t = newInjectTrack(pol, mix) ?: return false
+            fresh = t
+            if (t.state != AudioTrack.STATE_INITIALIZED) return false
+            t.play()
+            val published = synchronized(genLock) {
+                if (!isCurrentRebuildLocked(token)) return@synchronized false
+                val previous = track
+                track = t
+                fresh = previous // 发布成功：本地要回收的变成被替换下来的旧轨
+                true
+            }
+            if (!published) return false
+            slog('I', "注入轨道已重建（方式=${trackWay}）")
+            return true
+        } catch (e: Throwable) {
+            slog('W', "注入轨道重建出错", e)
+            return false
+        } finally {
+            // 所有返回路径（含早退）都只回收本地持有的那条轨道，并只清理属于自己的 rebuild 标志。
+            fresh?.let { runCatching { it.stop() }; runCatching { it.release() } }
+            synchronized(genLock) {
+                if (activeRebuildId == token.opId) {
+                    activeRebuildId = 0L
+                    trackRebuilding = false
+                }
+            }
+        }
+    }
+
+    /** 必须持有 [genLock]，且紧挨着共享轨道发布前检查。 */
+    private fun isCurrentRebuildLocked(token: InjectorOpToken): Boolean =
+        running && armGen == token.armGen && trackGen.toLong() == token.opId && activeRebuildId == token.opId
+
+    /**
+     * 必须持有 [genLock]：摘下共享 track/policy/mixObj 的所有权交给调用方，由调用方在锁外 stop/release/注销。
+     * 摘取（而不是锁外直接读字段操作）保证同一对象只会被一个线程回收，也不会误回收后来发布的新对象。
+     */
+    private fun detachSharedLocked(): Pair<AudioTrack?, Any?> {
+        val t = track; val p = policy
+        track = null; policy = null; mixObj = null
+        return t to p
+    }
+
+    private fun releaseDetached(detached: Pair<AudioTrack?, Any?>) {
+        detached.first?.let { runCatching { it.stop() }; runCatching { it.release() } }
+        detached.second?.let { unregisterPolicyObject(am, it) }
+    }
+
+    /** 作废所有在途 cycle / rebuild 令牌（必须持有 [genLock]）。 */
+    private fun retireOpsLocked() {
+        armGen++
+        trackGen++
+        activeCycleId = 0L
+        activeRebuildId = 0L
+        cycling = false
+        trackRebuilding = false
+    }
 
     /** 重新注册注入策略：撤掉注入让对方先开麦（最多等 3 s），再重新接管（最多重试 3 次，间隔 300 ms）。 */
     private fun cyclePolicy(why: String? = null) {
-        if (cycling) return
-        cycling = true
-        val gen = armGen
+        val token = synchronized(genLock) {
+            if (cycling || !running) return
+            cycling = true
+            // 先作废任何超时 / 在途的轨道重建，再拆策略。
+            trackGen++
+            trackRebuilding = false
+            activeRebuildId = 0L
+            val cycleId = ++nextCycleId
+            activeCycleId = cycleId
+            InjectorOpToken(armGen, cycleId)
+        }
+        val cycleId = token.opId
         Thread({
             try {
                 slog('W', (why ?: "重新接管") + " ${recDetail()}，撤掉注入让对方先开麦，再重新接管")
-                runCatching { track?.stop() }; runCatching { track?.release() }
-                track = null
-                unregister()
+                // 撤注入：只有令牌仍有效时才摘取共享轨道/策略。线程启动前若已 disarm + 新 arm，
+                // 共享字段属于新会话，旧 cycle 必须原样放手直接退出。
+                val detached = synchronized(genLock) {
+                    if (isCurrentCycleLocked(token)) detachSharedLocked() else null
+                } ?: return@Thread
+                releaseDetached(detached)
                 val t0 = System.nanoTime()
-                while (running && !appRecording() && System.nanoTime() - t0 < 3_000_000_000L) Thread.sleep(20)
+                while (isCurrentCycle(token) && !appRecording() && System.nanoTime() - t0 < 3_000_000_000L) Thread.sleep(20)
                 val seen = appRecording()
                 Thread.sleep(50)
-                if (!running || gen != armGen) return@Thread
+                if (!isCurrentCycle(token)) return@Thread
                 val c = shellCtx; val m = am
                 var err: String? = null
                 for (i in 0 until 3) {
-                    if (!running || gen != armGen) return@Thread
-                    err = if (c == null || m == null) "没有 Context" else buildAndRegister(targetUids, c, m, armPresets)
-                    if (err == null) break
+                    if (!isCurrentCycle(token)) return@Thread
+                    err = if (c == null || m == null) "没有 Context" else buildAndRegister(targetUids, c, m, armPresets, token)
+                    // 代际失效：buildAndRegister 已只回收它自己局部新建的 pol/track。这里直接退出，
+                    // 严禁再碰共享 policy/mixObj/track —— 它们此刻可能属于刚启动的 armGen+1 新会话。
+                    when (InjectorGenerationPolicy.afterCycleBuild(err, err == STALE_GENERATION, isCurrentCycle(token))) {
+                        CycleBuildOutcome.EXIT_UNTOUCHED -> return@Thread
+                        CycleBuildOutcome.DONE -> break
+                        CycleBuildOutcome.RETRY -> Unit
+                    }
                     slog('W', "重新接管第 ${i + 1} 次失败：$err")
-                    unregister()
+                    // 失败时共享策略本应已在撤注入时摘空；仍按令牌在锁内防御性摘取，绝不跨代注销。
+                    val leftover = synchronized(genLock) {
+                        if (isCurrentCycleLocked(token)) detachSharedLocked() else null
+                    } ?: return@Thread
+                    releaseDetached(leftover)
                     Thread.sleep(300)
                 }
-                if (err != null) { slog('E', "重新接管失败：$err"); lastError = err; running = false }
-                else slog('I', "已重新接管（撤掉 ${(System.nanoTime() - t0) / 1_000_000}ms，${if (seen) "对方已开麦" else "仍没看到对方录音"}）${recDetail()}")
-            } catch (t: Throwable) { slog('E', "重新接管出错", t) } finally { if (gen == armGen) cycling = false }
+                val finalErr = err
+                if (finalErr != null) {
+                    // 终态写入（lastError / running=false）只允许当前代际的当前 cycle 执行，否则会把新会话判死。
+                    val owned = synchronized(genLock) {
+                        if (isCurrentCycleLocked(token)) { lastError = finalErr; running = false; true } else false
+                    }
+                    if (owned) slog('E', "重新接管失败：$finalErr")
+                } else {
+                    slog('I', "已重新接管（撤掉 ${(System.nanoTime() - t0) / 1_000_000}ms，${if (seen) "对方已开麦" else "仍没看到对方录音"}）${recDetail()}")
+                }
+            } catch (t: Throwable) {
+                slog('E', "重新接管出错", t)
+            } finally {
+                synchronized(genLock) { if (activeCycleId == cycleId) { activeCycleId = 0L; cycling = false } }
+            }
         }, "whale-recycle").apply { isDaemon = true; start() }
     }
 
@@ -780,7 +937,7 @@ class WhaleInjectorService : Binder {
      * 「麦克风被禁用/录音出错」直接中断**（MicMask InjectorService.kt:850-851 同款注释）。
      * 目标没在录音时 writeOutLive 内部静默丢弃（idle 分支），不记卡住、不重建。
      */
-    private fun liveLoop() {
+    private fun liveLoop(gen: Int) {
         // 1 s 循环用白噪（立体声，左右同值）
         val noise = ByteArray(SR * FRAME_BYTES)
         run {
@@ -800,7 +957,8 @@ class WhaleInjectorService : Binder {
         var nextTickNs = System.nanoTime()
         val bytes = ByteArray(CHUNK_BYTES)
         try {
-            while (running) {
+            // 本线程只服务自己那一代：re-arm 后即使 running 又变回 true，旧线程也必须退出（single-writer）。
+            while (running && armGen == gen) {
                 val loopT0 = System.nanoTime()
                 if (loopT0 - nextTickNs > LiveInjectionBacklogPolicy.DRIFT_REANCHOR_NS) {
                     nextTickNs = loopT0
@@ -838,19 +996,24 @@ class WhaleInjectorService : Binder {
                     byteCount = CHUNK_BYTES
                     for (i in 0 until byteCount) { bytes[i] = noise[noisePos]; if (++noisePos >= noise.size) noisePos = 0 }
                 }
-                if (!writeOutLive(bytes, byteCount)) { lastError = lastError.ifEmpty { "注入写出失败" }; break }
+                if (!writeOutLive(bytes, byteCount, gen)) {
+                    if (armGen == gen) lastError = lastError.ifEmpty { "注入写出失败" }
+                    break
+                }
                 nextTickNs = LiveInjectionBacklogPolicy.advanceDeadline(nextTickNs, System.nanoTime())
                 var remainingNs = nextTickNs - System.nanoTime()
-                while (running && remainingNs > 0L) {
+                while (running && armGen == gen && remainingNs > 0L) {
                     java.util.concurrent.locks.LockSupport.parkNanos(remainingNs)
                     remainingNs = nextTickNs - System.nanoTime()
                 }
             }
         } catch (t: Throwable) {
             slog('E', "liveLoop 异常", t)
-            lastError = describe(t)
+            if (armGen == gen) lastError = describe(t)
         } finally {
-            if (running) disarm("liveLoop 结束")
+            // 迟到退出的旧推流线程不得 disarm 新会话：在 disarm 的同一把锁里复核代际。
+            // 先做无锁预检：disarm 已先递增 armGen 再 join 本线程，预检失败即不去抢 this，join 不会白等。
+            if (running && armGen == gen) disarmIfCurrent(gen, "liveLoop 结束")
         }
     }
 
@@ -1157,29 +1320,30 @@ class WhaleInjectorService : Binder {
 
     @Synchronized
     private fun disarm(why: String) {
+        // 第一步就作废所有在途令牌：迟到的 cycle / rebuild / 旧推流线程从此刻起都无法再发布或写入。
+        synchronized(genLock) { retireOpsLocked() }
         stopShellMic(0L, "disarm: $why")
         if (!running && policy == null) return
         running = false
         slog('I', "DISARM ($why)")
+        // 先摘下并 stop 共享轨道：让推流线程阻塞中的 WRITE_BLOCKING 立刻返回，join 才不会白等；
+        // release 放到 join 之后，避免推流线程仍在 write 时轨道被释放。
+        val detached = synchronized(genLock) { detachSharedLocked() }
+        detached.first?.let { runCatching { it.stop() } }
         val w = worker
         worker = null
         if (w != null && w !== Thread.currentThread()) runCatching { w.join(500) }
-        runCatching { track?.stop() }
-        runCatching { track?.release() }
-        track = null
-        unregister()
+        detached.first?.let { runCatching { it.release() } }
+        detached.second?.let { unregisterPolicyObject(am, it) }
         outRing.clear()
         resetStallState()
         phase = "IDLE"
     }
 
-    private fun unregister() {
-        val p = policy ?: return
-        policy = null
-        runCatching {
-            val polCls = Class.forName("android.media.audiopolicy.AudioPolicy")
-            AudioManager::class.java.getMethod("unregisterAudioPolicy", polCls).invoke(am, p)
-        }.onFailure { slog('W', "unregisterAudioPolicy failed", it) }
+    /** 推流线程退出时调用：只有它仍属于当前代际才允许 disarm（与 disarm/arm 同一把 this 锁内复核）。 */
+    @Synchronized
+    private fun disarmIfCurrent(gen: Int, why: String) {
+        if (running && armGen == gen) disarm(why)
     }
 
     /** 本进程的包名（guardStart 确定后记下，供 guardExit 的 record() 用；空 = 未确定）。 */
@@ -1280,10 +1444,14 @@ class WhaleInjectorService : Binder {
         runCatching { t.join(1500) }
         if (t.isAlive) {
             slog('W', "看门狗：disarm 1.5 s 没完成（$why），直接注销注入策略")
-            running = false
+            // this 被占也能拿 genLock（锁内无阻塞调用）：先作废在途令牌并摘取共享对象，避免与迟到的 cycle 互相回收。
+            val detached = synchronized(genLock) {
+                retireOpsLocked()
+                running = false
+                detachSharedLocked()
+            }
             stopShellMic(0L, "guard-timeout: $why")
-            runCatching { track?.stop() }; runCatching { track?.release() }
-            runCatching { unregister() }
+            releaseDetached(detached)
         }
     }
 
