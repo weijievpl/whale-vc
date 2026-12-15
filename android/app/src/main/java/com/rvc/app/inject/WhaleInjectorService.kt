@@ -493,14 +493,21 @@ class WhaleInjectorService : Binder {
                 return lastTrackErr.ifEmpty { "注入通道没有初始化（state=${t?.state}）" }
             }
             t.play()
-            if (expectedToken != null && (armGen != expectedToken.armGen || activeCycleId != expectedToken.opId || !running)) {
+            val committed = synchronized(this) {
+                val valid = expectedToken == null ||
+                    (running && armGen == expectedToken.armGen && activeCycleId == expectedToken.opId)
+                if (valid) {
+                    policy = pol
+                    mixObj = mix
+                    track = t
+                }
+                valid
+            }
+            if (!committed) {
                 runCatching { t.stop() }; runCatching { t.release() }
                 runCatching { AudioManager::class.java.getMethod("unregisterAudioPolicy", polCls).invoke(audioManager, pol) }
                 return "注入策略代际已失效"
             }
-            policy = pol
-            mixObj = mix
-            track = t
         } catch (t: Throwable) {
             if (expectedToken == null || (armGen == expectedToken.armGen && activeCycleId == expectedToken.opId && running)) {
                 unregister()
@@ -644,7 +651,7 @@ class WhaleInjectorService : Binder {
                         return writeOut(b, sizeBytes, armGen)
                     }
                     slog('W', "AudioTrack.write=$w，尝试重建注入轨道")
-                    if (!rebuildTrack()) { lastError = "AudioTrack.write=$w"; return false }
+                    if (!rebuildTrackTimed(TRACK_REBUILD_WAIT_MS)) { lastError = "AudioTrack.write=$w"; return false }
                     t = track ?: return false
                     continue
                 }
@@ -734,7 +741,7 @@ class WhaleInjectorService : Binder {
             if (trackRebuilding) return@synchronized -1L
             trackRebuilding = true
             ++trackGen
-            trackGen.toLong()
+            trackGen.toLong().also { activeRebuildId = it }
         }
         if (rebuildId < 0L) return false
         val token = InjectorOpToken(armGen, rebuildId)
@@ -750,14 +757,14 @@ class WhaleInjectorService : Binder {
     }
 
     /** 同步重建注入轨道：旧轨 stop/release，新轨 play。失败返回 false（调用方走 cyclePolicy）。 */
-    private fun rebuildTrack(token: InjectorOpToken = InjectorOpToken(armGen, 0L)): Boolean = runCatching {
+    private fun rebuildTrack(token: InjectorOpToken): Boolean = runCatching {
         val pol = policy ?: return false
         val mix = mixObj ?: return false
         val t = newInjectTrack(pol, mix) ?: return false
         if (t.state != AudioTrack.STATE_INITIALIZED) { runCatching { t.release() }; return false }
         t.play()
         val old = synchronized(this) {
-            if (!InjectorGenerationPolicy.canCommit(InjectorOpToken(armGen, token.opId), token, running)) {
+            if (!isCurrentRebuildLocked(token)) {
                 runCatching { t.stop() }; runCatching { t.release() }
                 return@runCatching false
             }
@@ -769,7 +776,7 @@ class WhaleInjectorService : Binder {
         slog('I', "注入轨道已重建（方式=${trackWay}）")
         true
     }.getOrDefault(false).also {
-        if (token.opId != 0L) synchronized(this) {
+        synchronized(this) {
             if (activeRebuildId == token.opId) {
                 activeRebuildId = 0L
                 trackRebuilding = false
@@ -777,14 +784,24 @@ class WhaleInjectorService : Binder {
         }
     }
 
+    /** Must be checked while holding this monitor immediately before shared-track publication. */
+    private fun isCurrentRebuildLocked(token: InjectorOpToken): Boolean =
+        running && armGen == token.armGen && trackGen.toLong() == token.opId && activeRebuildId == token.opId
+
     /** 重新注册注入策略：撤掉注入让对方先开麦（最多等 3 s），再重新接管（最多重试 3 次，间隔 300 ms）。 */
     private fun cyclePolicy(why: String? = null) {
-        if (cycling) return
-        cycling = true
-        val gen = armGen
-        val cycleId = ++nextCycleId
-        activeCycleId = cycleId
-        val token = InjectorOpToken(gen, cycleId)
+        val token = synchronized(this) {
+            if (cycling || !running) return
+            cycling = true
+            // Retire any timed-out or still-running track rebuild before policy teardown.
+            trackGen++
+            trackRebuilding = false
+            activeRebuildId = 0L
+            val cycleId = ++nextCycleId
+            activeCycleId = cycleId
+            InjectorOpToken(armGen, cycleId)
+        }
+        val cycleId = token.opId
         Thread({
             try {
                 slog('W', (why ?: "重新接管") + " ${recDetail()}，撤掉注入让对方先开麦，再重新接管")
@@ -1202,8 +1219,14 @@ class WhaleInjectorService : Binder {
 
     @Synchronized
     private fun disarm(why: String) {
-        armGen++
-        activeCycleId = 0L
+        synchronized(this) {
+            armGen++
+            trackGen++
+            activeCycleId = 0L
+            activeRebuildId = 0L
+            cycling = false
+            trackRebuilding = false
+        }
         stopShellMic(0L, "disarm: $why")
         if (!running && policy == null) return
         running = false
