@@ -640,6 +640,38 @@ object GlassPalette {
         val list = if (isLight()) coverGradientsLight else coverGradientsDark
         return list[(seed.hashCode() and 0x7fffffff) % list.size]
     }
+
+    // ===================== 总线首页（阶段 2-3）：与模型库同一套卡片语言 =====================
+    // 全部派生自皮肤相关的基础 token（Surface / Line / Primary…），浅深色与三套皮肤自动适配；无模糊。
+
+    /** 一键变声主按钮上的文字 / 图标：压在主色渐变或深色运行条上，深浅色都用白。 */
+    fun busCtaInk(): Color = Color.White
+    /** 主按钮左侧图标托底：待命态白色微透，运行 / 故障态取对应语义色。 */
+    fun busCtaGlyphWell(running: Boolean, fault: Boolean): Color = when {
+        fault -> Danger.copy(alpha = .24f)
+        running -> Primary.copy(alpha = .24f)
+        else -> Color.White.copy(alpha = .22f)
+    }
+    fun busCtaGlyphInk(running: Boolean, fault: Boolean): Color = when {
+        fault -> Danger
+        running -> Primary
+        else -> busCtaInk()
+    }
+    /** 当前音色大封面的状态光晕：故障红 / 运行绿 / 待命同模型库常态描边。 */
+    fun busCoverHalo(running: Boolean, fault: Boolean): Color = when {
+        fault -> Danger
+        running -> Ok
+        else -> libraryCardRim()
+    }
+    /** 耳返开关行：模型库卡片底 + 描边，开启时用筛选胶囊的选中描边。 */
+    fun busToggleRowSurface(): Color = libraryCardSurface()
+    fun busToggleRowRim(on: Boolean): Color = if (on) filterChipSelectedRim() else libraryCardRim()
+    fun busToggleStateBg(on: Boolean): Color = if (on) filterChipSelectedBg() else filterChipBg()
+    fun busToggleStateInk(on: Boolean): Color = if (on) filterChipSelectedInk() else Ink2
+    /** 首页音色速切胶囊：与模型库分类筛选胶囊同一套。 */
+    fun busRoleChipBg(selected: Boolean): Color = if (selected) filterChipSelectedBg() else filterChipBg()
+    fun busRoleChipRim(selected: Boolean): Color = if (selected) filterChipSelectedRim() else filterChipRim()
+    fun busRoleChipInk(selected: Boolean): Color = if (selected) filterChipSelectedInk() else Ink
 }
 
 /** 主题内可换 acc 色（跟随当前角色），默认胡桃橙。 */

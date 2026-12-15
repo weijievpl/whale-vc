@@ -28,10 +28,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -53,6 +55,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -150,8 +156,8 @@ fun GlassBusScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(contentPadding)
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = BusHomeGeometry.PAGE_SIDE_PADDING_DP.dp),
+            verticalArrangement = Arrangement.spacedBy(BusHomeGeometry.SECTION_SPACING_DP.dp),
         ) {
             // ===== 顶栏：标题 + 7态声卡通道自救胶囊（点击直达通道抽屉） =====
             GlassEntrance(0) {
@@ -182,7 +188,7 @@ fun GlassBusScreen(
             com.rvc.app.ui.design.WhaleAdaptiveTwoPane(
                 widthDp = screenWidthDp,
                 left = {
-                    Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(BusHomeGeometry.SECTION_SPACING_DP.dp)) {
                         val heroElevation by animateDpAsState(
                             targetValue = when {
                                 running -> 16.dp
@@ -235,8 +241,8 @@ fun GlassBusScreen(
                                             )
                                         },
                                     )
-                                    .padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    .padding(BusHomeGeometry.HERO_PADDING_DP.dp),
+                                verticalArrangement = Arrangement.spacedBy(BusHomeGeometry.HERO_INNER_SPACING_DP.dp),
                             ) {
                                 // ---- 当前音色行（点击前往音色与广场） ----
                                 val roleInteraction = remember { MutableInteractionSource() }
@@ -247,41 +253,47 @@ fun GlassBusScreen(
                                     label = "bus-role-press",
                                 )
                                 val avatarHalo by animateColorAsState(
-                                    targetValue = when {
-                                        injectFault -> GlassPalette.Danger
-                                        running -> GlassPalette.Ok
-                                        else -> GlassPalette.wellBorder()
-                                    },
+                                    targetValue = GlassPalette.busCoverHalo(running = running, fault = injectFault),
                                     animationSpec = if (reduceMotion) snap() else tween(280),
                                     label = "avatar-halo",
                                 )
+                                // 阶段 2-3：与模型库同一套大封面语言（真实封面 / 渐变首字占位，圆角与模型库一致）。
+                                val heroCoverSize = BusHomeGeometry.heroCoverDp(screenWidthDp).dp
+                                val heroCoverShape = RoundedCornerShape(BusHomeGeometry.HERO_COVER_CORNER_DP.dp)
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .graphicsLayer { scaleX = roleScale; scaleY = roleScale }
-                                        .clickable(interactionSource = roleInteraction, indication = null) { onGoModel() },
+                                        .clickable(
+                                            interactionSource = roleInteraction,
+                                            indication = null,
+                                            onClickLabel = "打开音色库",
+                                            role = Role.Button,
+                                        ) { onGoModel() },
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .border(1.5.dp, avatarHalo, RoundedCornerShape(14.dp))
+                                            .size(heroCoverSize)
+                                            .clip(heroCoverShape)
+                                            .border(BusHomeGeometry.HERO_COVER_HALO_DP.dp, avatarHalo, heroCoverShape)
                                             .padding(2.dp),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        RoleAvatarView(
+                                        RoleCoverView(
                                             name = curRole?.name ?: "?",
                                             dir = curRole?.dir,
-                                            size = 44.dp,
-                                            corner = 11.dp,
+                                            modifier = Modifier.fillMaxSize(),
+                                            corner = (BusHomeGeometry.HERO_COVER_CORNER_DP - 2f).dp,
                                             revision = avatarRevision,
+                                            decodeSize = 128.dp,
+                                            initialFontSize = 24.sp,
                                         )
                                     }
-                                    Spacer(Modifier.width(12.dp))
+                                    Spacer(Modifier.width(14.dp))
                                     Column(
                                         modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
@@ -289,7 +301,7 @@ fun GlassBusScreen(
                                         ) {
                                             Text(
                                                 text = curRole?.name ?: "未选择音色",
-                                                fontSize = 16.5.sp,
+                                                fontSize = 18.sp,
                                                 color = GlassPalette.Ink,
                                                 fontWeight = FontWeight(700),
                                                 maxLines = 1,
@@ -341,10 +353,15 @@ fun GlassBusScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(56.dp)
+                                        .height(BusHomeGeometry.CTA_HEIGHT_DP.dp)
                                         .graphicsLayer { scaleX = goScale; scaleY = goScale }
                                         .heroCtaSurface(running = running, fault = injectFault, shape = GlassPalette.PillShape)
-                                        .clickable(interactionSource = goInteraction, indication = null) {
+                                        .clickable(
+                                            interactionSource = goInteraction,
+                                            indication = null,
+                                            onClickLabel = if (running) "停止变声" else "开始变声",
+                                            role = Role.Button,
+                                        ) {
                                             haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                                             if (running) {
                                                 vm.setHalActive(false)
@@ -362,27 +379,21 @@ fun GlassBusScreen(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(28.dp)
+                                            .size(BusHomeGeometry.CTA_GLYPH_WELL_DP.dp)
                                             .clip(CircleShape)
-                                            .background(
-                                                when {
-                                                    injectFault -> GlassPalette.Danger.copy(alpha = .24f)
-                                                    running -> GlassPalette.Primary.copy(alpha = .24f)
-                                                    else -> Color.White.copy(alpha = .22f)
-                                                },
-                                            ),
+                                            .background(GlassPalette.busCtaGlyphWell(running = running, fault = injectFault)),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         BusActionGlyph(
                                             running = running,
-                                            color = if (running) (if (injectFault) GlassPalette.Danger else GlassPalette.Primary) else Color.White,
+                                            color = GlassPalette.busCtaGlyphInk(running = running, fault = injectFault),
                                         )
                                     }
                                     Spacer(Modifier.width(10.dp))
                                     Text(
                                         text = if (running) "停止变声" else "一键变声",
-                                        fontSize = 16.sp,
-                                        color = Color.White,
+                                        fontSize = 16.5.sp,
+                                        color = GlassPalette.busCtaInk(),
                                         fontWeight = FontWeight(700),
                                     )
                                     if (running) {
@@ -413,41 +424,57 @@ fun GlassBusScreen(
 
                         // ---- 耳返一键开关 ----
                         GlassEntrance(2) {
+                            // 阶段 2-3：模型库同款卡片（实色底 + 细描边，开启时主色描边）+ 右侧状态胶囊；
+                            // 读屏按「开关」朗读并报告开 / 关状态。
+                            val earShape = RoundedCornerShape(GlassPalette.cardRadius().dp)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(GlassPalette.PillShape)
-                                    .background(GlassPalette.pillFloatingSurface())
-                                    .border(.8.dp, if (earbackEnabled) GlassPalette.Primary.copy(alpha = .55f) else GlassPalette.wellBorder(), GlassPalette.PillShape)
-                                    .clickable {
+                                    .heightIn(min = BusHomeGeometry.TOUCH_TARGET_DP.dp)
+                                    .clip(earShape)
+                                    .background(GlassPalette.busToggleRowSurface())
+                                    .border(1.dp, GlassPalette.busToggleRowRim(earbackEnabled), earShape)
+                                    .toggleable(value = earbackEnabled, role = Role.Switch) {
                                         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                         vm.setEarbackEnabled(!earbackEnabled)
                                     }
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "耳返监听",
+                                        fontSize = 13.5.sp,
+                                        color = GlassPalette.Ink,
+                                        fontWeight = FontWeight(700),
+                                    )
+                                    Text(
+                                        text = if (earbackEnabled) "耳机可听到变声后的自己" else "连麦防回声：本机监听已静音",
+                                        fontSize = 11.sp,
+                                        color = GlassPalette.Ink3,
+                                    )
+                                }
                                 Text(
-                                    text = "🎧 耳返监听：${if (earbackEnabled) "开" else "关"}",
-                                    fontSize = 13.sp,
-                                    color = if (earbackEnabled) GlassPalette.Primary else GlassPalette.Ink2,
+                                    text = if (earbackEnabled) "开" else "关",
+                                    fontSize = 12.sp,
+                                    color = GlassPalette.busToggleStateInk(earbackEnabled),
                                     fontWeight = FontWeight(700),
-                                )
-                                Spacer(Modifier.weight(1f))
-                                Text(
-                                    text = if (earbackEnabled) "耳机可听变声" else "连麦防回声已静音",
-                                    fontSize = 11.sp,
-                                    color = GlassPalette.Ink2,
+                                    modifier = Modifier
+                                        .clip(GlassPalette.PillShape)
+                                        .background(GlassPalette.busToggleStateBg(earbackEnabled))
+                                        .padding(horizontal = 12.dp, vertical = 4.dp),
                                 )
                             }
                         }
 
                         // ---- 横向音色速切条（1步秒换音色，无需离开首页） ----
                         if (roles.size > 1) {
+                            // 阶段 2-3：模型库筛选胶囊同款 + 迷你封面；读屏按标签页朗读并报告选中态。
                             androidx.compose.foundation.lazy.LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(BusHomeGeometry.ROLE_CHIP_SPACING_DP.dp),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                items(roles.size) { idx ->
+                                items(roles.size, key = { roles[it].modelId }) { idx ->
                                     val role = roles[idx]
                                     val selected = role.modelId == currentRoleId
                                     val chipShape = com.kyant.capsule.ContinuousRoundedRectangle(
@@ -456,29 +483,33 @@ fun GlassBusScreen(
                                     )
                                     Row(
                                         modifier = Modifier
+                                            .heightIn(min = BusHomeGeometry.TOUCH_TARGET_DP.dp)
                                             .clip(chipShape)
-                                            .background(if (selected) GlassPalette.primarySoft() else GlassPalette.pillFloatingSurface())
-                                            .border(
-                                                if (selected) 1.dp else 0.8.dp,
-                                                if (selected) GlassPalette.Primary else GlassPalette.wellBorder(),
-                                                chipShape,
-                                            )
+                                            .background(GlassPalette.busRoleChipBg(selected))
+                                            .border(if (selected) 1.dp else .8.dp, GlassPalette.busRoleChipRim(selected), chipShape)
+                                            .semantics { this.role = Role.Tab; this.selected = selected }
                                             .clickable {
                                                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                                 vm.setCurrentRole(role.modelId)
                                             }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            .padding(start = 6.dp, end = 14.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        if (selected) {
-                                            Box(Modifier.size(6.dp).clip(CircleShape).background(GlassPalette.Primary))
-                                        }
+                                        RoleCoverView(
+                                            name = role.name,
+                                            dir = role.dir,
+                                            modifier = Modifier.size(BusHomeGeometry.ROLE_CHIP_COVER_DP.dp),
+                                            corner = 999.dp,
+                                            revision = avatarRevision,
+                                            decodeSize = 48.dp,
+                                            initialFontSize = 11.sp,
+                                        )
                                         Text(
                                             text = role.name,
-                                            fontSize = 12.sp,
+                                            fontSize = 12.5.sp,
                                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                            color = if (selected) GlassPalette.Primary else GlassPalette.Ink,
+                                            color = GlassPalette.busRoleChipInk(selected),
                                             maxLines = 1,
                                         )
                                     }
@@ -488,7 +519,7 @@ fun GlassBusScreen(
                     }
                 },
                 right = {
-                    Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(BusHomeGeometry.SECTION_SPACING_DP.dp)) {
                         // ---- 信号链路卡（点击直达对应页或通道抽屉） ----
                         GlassEntrance(2) {
                             BusSignalChainCard(
@@ -632,7 +663,7 @@ private fun BusSignalChainCard(
         modifier = Modifier
             .fillMaxWidth()
             .glassMaterialCard()
-            .padding(horizontal = 14.dp, vertical = 14.dp),
+            .padding(BusHomeGeometry.CARD_PADDING_DP.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(
@@ -749,7 +780,7 @@ private fun BusLiveTelemetryCard(
         modifier = Modifier.fillMaxWidth().glassMaterialCard(),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
