@@ -700,12 +700,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _downloading.value = true
         _downloadProgress.value = 0
         _downloadState.value = "正在准备导入 .pth…"
-        viewModelScope.launch {
+        _pthImportCancellable.value = true
+        pthImportJob = viewModelScope.launch {
             _importResult.value = null
             try {
                 val engineWasRunning = VirtualMicEngine.isRunning()
                 val app = getApplication<Application>()
                 val result = withContext(Dispatchers.IO) {
+                    val importJob = coroutineContext[kotlinx.coroutines.Job]
                     val converted = PthConvert.run(
                         app, uri, displayName,
                         progress = { stage, pct ->
@@ -715,7 +717,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                         onFail = { message -> _importResult.value = message },
                         preferredTier = if (_nativeTierSetting.value == "power_save") "b50" else "std",
                         buildBothTiers = false,
+                        isCancelled = { importJob?.isActive == false },
                     ) ?: return@withContext null
+                    // 过了这一步就进入注册阶段，不再允许中途取消，避免半注册的角色。
+                    _pthImportCancellable.value = false
                     val existingRole = RoleManager.resolveRoleDir(core.filesDir, converted.vid)
                     if (existingRole != null) {
                         runCatching {
@@ -748,15 +753,25 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     refreshRoles(); refreshSharedStatus()
                     _importResult.value = "音色已导入：${result.first}（端上直导 · 待原生引擎 M3 启用）" + (result.second?.let { "；$it" } ?: "")
                 }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                _importResult.value = "PTH 导入已取消"
+                throw cancelled
             } catch (e: Throwable) {
                 _importResult.value = "PTH 导入失败：${e.message ?: e.javaClass.simpleName}"
             } finally {
                 PthInstall.invalidate(uri.toString(), displayName)
+                _pthImportCancellable.value = false
+                pthImportJob = null
                 _downloading.value = false
                 if (_importResult.value?.startsWith("音色已导入：") != true) _downloadProgress.value = 0
                 _downloadState.value = null
             }
         }
+    }
+
+    /** 取消正在进行的本地 .pth 转换；已进入注册阶段时不再可取消。 */
+    fun cancelPthImport() {
+        if (_pthImportCancellable.value) pthImportJob?.cancel()
     }
 
     /** SAF 导入角色包(content:// uri)。成功/失败经 importResult 回调。 */
@@ -953,6 +968,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     val downloadState: StateFlow<String?> = _downloadState.asStateFlow()
     val downloadProgress: StateFlow<Int> = _downloadProgress.asStateFlow()
     val downloading: StateFlow<Boolean> = _downloading.asStateFlow()
+    /** 本地 .pth 导入可取消时为 true：界面只在此时显示真实的“取消”按钮。 */
+    private val _pthImportCancellable = MutableStateFlow(false)
+    val pthImportCancellable: StateFlow<Boolean> = _pthImportCancellable.asStateFlow()
+    private var pthImportJob: kotlinx.coroutines.Job? = null
     private val _downloadingRoleId = MutableStateFlow<String?>(null)
     val downloadingRoleId: StateFlow<String?> = _downloadingRoleId.asStateFlow()
 

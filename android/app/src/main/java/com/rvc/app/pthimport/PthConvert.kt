@@ -48,14 +48,29 @@ object PthConvert {
         onFail: (String) -> Unit,
         preferredTier: String = "std",
         buildBothTiers: Boolean = false,
+        isCancelled: () -> Boolean = { false },
     ): PthImportResult? {
         require(preferredTier == "std" || preferredTier == "b50") { "preferredTier 必须为 std 或 b50" }
-        return runOnce(ctx, uri.toString(), displayName, progress, onFail, preferredTier, buildBothTiers, indexFile = null) { inPth ->
+        return runOnce(ctx, uri.toString(), displayName, progress, onFail, preferredTier, buildBothTiers, indexFile = null, isCancelled = isCancelled) { inPth ->
             ctx.applicationContext.contentResolver.openInputStream(uri)?.use { input ->
-                inPth.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+                inPth.outputStream().use { output -> copyCancellable(input, output, isCancelled) }
                 true
             } ?: false
         }
+    }
+
+    /** 64 KiB 分块拷贝，每块之前检查取消；取消时抛 [PthImportCancelled]。 */
+    internal fun copyCancellable(input: java.io.InputStream, output: java.io.OutputStream, isCancelled: () -> Boolean): Long {
+        val buffer = ByteArray(64 * 1024)
+        var total = 0L
+        while (true) {
+            if (isCancelled()) throw PthImportCancelled()
+            val n = input.read(buffer)
+            if (n < 0) break
+            output.write(buffer, 0, n)
+            total += n
+        }
+        return total
     }
 
     /**
@@ -74,6 +89,7 @@ object PthConvert {
         onFail: (String) -> Unit,
         preferredTier: String = "std",
         buildBothTiers: Boolean = false,
+        isCancelled: () -> Boolean = { false },
     ): PthImportResult? {
         require(preferredTier == "std" || preferredTier == "b50") { "preferredTier 必须为 std 或 b50" }
         validateLocalInputs(pthFile, indexFile)?.let { reason ->
@@ -82,9 +98,9 @@ object PthConvert {
         }
         val indexKey = indexFile?.let { "|index:${it.canonicalPath}|${it.length()}|${it.lastModified()}" } ?: ""
         val key = "file:${pthFile.canonicalPath}|${pthFile.length()}|${pthFile.lastModified()}$indexKey"
-        return runOnce(ctx, key, displayName, progress, onFail, preferredTier, buildBothTiers, indexFile = indexFile) { inPth ->
+        return runOnce(ctx, key, displayName, progress, onFail, preferredTier, buildBothTiers, indexFile = indexFile, isCancelled = isCancelled) { inPth ->
             pthFile.inputStream().use { input ->
-                inPth.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+                inPth.outputStream().use { output -> copyCancellable(input, output, isCancelled) }
             }
             true
         }
@@ -119,17 +135,23 @@ object PthConvert {
         preferredTier: String,
         buildBothTiers: Boolean,
         indexFile: File?,
+        isCancelled: () -> Boolean,
         stageInput: (File) -> Boolean,
     ): PthImportResult? {
         val appCtx = ctx.applicationContext
+        // 取消以异常形式穿出 convertOnce：不写入去重缓存，下次可重新导入。
         return PthInstall.convertOnce(convertOnceKey, displayName) {
             val work = Files.createTempDirectory(appCtx.cacheDir.toPath(), "pthimport-").toFile()
             var staged: File? = null
             var result: PthImportResult? = null
             try {
-                result = convert(appCtx, displayName, work, progress, onFail, preferredTier, buildBothTiers, indexFile, stageInput) { staged = it }
+                result = convert(appCtx, displayName, work, progress, onFail, preferredTier, buildBothTiers, indexFile, isCancelled, stageInput) { staged = it }
             } catch (_: ImportFailed) {
                 result = null
+            } catch (cancelled: java.util.concurrent.CancellationException) {
+                // 用户取消 ≠ 导入失败：不调用 onFail，finally 清理 staged/work 后原样抛出。
+                result = null
+                throw cancelled
             } catch (e: Exception) {
                 onFail(PthImportErrors.userMessage(e))
                 result = null
@@ -145,17 +167,26 @@ object PthConvert {
         ctx: Context,
         displayName: String,
         work: File,
-        progress: (String, Int) -> Unit,
+        reportProgress: (String, Int) -> Unit,
         onFail: (String) -> Unit,
         preferredTier: String,
         buildBothTiers: Boolean,
         indexFile: File?,
+        isCancelled: () -> Boolean,
         stageInput: (File) -> Boolean,
         onStaged: (File) -> Unit,
     ): PthImportResult? {
         fun fail(reason: String): Nothing {
             onFail(reason)
             throw ImportFailed()
+        }
+        fun checkpoint() {
+            if (isCancelled()) throw PthImportCancelled()
+        }
+        // 每次进度上报（含逐权重量化回调）都是一个取消点。
+        fun progress(stage: String, pct: Int) {
+            checkpoint()
+            reportProgress(stage, pct)
         }
         progress("正在读取 .pth…", 5)
         val inPth = File(work, "in.pth")

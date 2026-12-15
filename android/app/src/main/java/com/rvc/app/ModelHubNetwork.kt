@@ -216,6 +216,7 @@ object ModelHubNetwork {
                 onFail = { message -> conversionError = message; onProgress(Progress(message)) },
                 preferredTier = preferredTier,
                 buildBothTiers = buildBothTiers,
+                isCancelled = { job?.isActive == false },
             )
             if (converted != null) {
                 conversionStage = listOfNotNull(converted.generatorStd, converted.generatorB50).firstOrNull()?.parentFile

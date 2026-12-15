@@ -71,6 +71,7 @@ internal fun GlassRealModelScreen(
     val downloadState by vm.downloadState.collectAsStateWithLifecycle()
     val downloading by vm.downloading.collectAsStateWithLifecycle()
     val progress by vm.downloadProgress.collectAsStateWithLifecycle()
+    val pthImportCancellable by vm.pthImportCancellable.collectAsStateWithLifecycle()
     var sourceTab by remember { mutableIntStateOf(0) }
     var manageTarget by remember { mutableStateOf<RoleInfo?>(null) }
     var avatarTargetId by remember { mutableStateOf<String?>(null) }
@@ -86,6 +87,8 @@ internal fun GlassRealModelScreen(
     var pthName by remember { mutableStateOf("") }
     var communityModel by remember { mutableStateOf<ModelScopeCatalog.ModelCard?>(null) }
     var detailModel by remember { mutableStateOf<ModelScopeCatalog.ModelCard?>(null) }
+    val detailGate = remember { LatestRequestGate() }
+    var detailJob by remember { mutableStateOf<Job?>(null) }
     var selectedPth by remember { mutableStateOf<ModelHubNetwork.ModelScopeFile?>(null) }
     var selectedIndex by remember { mutableStateOf<ModelHubNetwork.ModelScopeFile?>(null) }
     var confirmCommunity by remember { mutableStateOf(false) }
@@ -168,6 +171,9 @@ internal fun GlassRealModelScreen(
     }
 
     fun openModel(model: ModelScopeCatalog.ModelCard) {
+        // 防串台：取消上一次详情请求，并只接受最后一次请求的结果。
+        detailJob?.cancel()
+        val token = detailGate.begin()
         detailModel = model
         communityModel = model
         modelFiles = emptyList()
@@ -176,9 +182,10 @@ internal fun GlassRealModelScreen(
         selectedPth = null
         selectedIndex = null
         fileFilter = ""
-        scope.launch {
+        detailJob = scope.launch {
             val result = runCatching { ModelHubNetwork.listModelScopeFiles(model) }
                 .getOrElse { ModelHubNetwork.ModelScopeFilesResult(emptyList(), emptyList(), listOf(it.message ?: "读取仓库文件失败")) }
+            if (!detailGate.isCurrent(token) || detailModel?.repoId != model.repoId) return@launch
             modelFiles = result.files
             filesError = (result.issues + result.rejected.take(3).map { "已过滤不安全文件：$it" }).joinToString("；")
                 .ifBlank { if (result.files.isEmpty()) "仓库中没有可导入的 .pth/.index 文件" else null }
@@ -210,7 +217,13 @@ internal fun GlassRealModelScreen(
             ModelActionPill("＋ 导入", accent = true) { zipPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
         }
         ModelSourceTabs(sourceTab) { sourceTab = it }
-        if (downloading) ModelStatusCard(downloadState ?: "正在导入…", "${progress.coerceIn(0, 100)}%")
+        if (downloading) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                ModelStatusCard(downloadState ?: "正在导入…", "${progress.coerceIn(0, 100)}%", Modifier.weight(1f))
+                // 只有转换阶段真正可取消时才出现，不做装饰按钮。
+                if (pthImportCancellable) ModelActionPill("取消") { vm.cancelPthImport() }
+            }
+        }
         if (communityImporting) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 ModelStatusCard(communityProgressText, "$communityProgressPercent%", Modifier.weight(1f))
@@ -432,7 +445,10 @@ internal fun GlassRealModelScreen(
                     else -> confirmCommunity = true
                 }
             },
-            onDismiss = { detailModel = null; communityModel = null; selectedPth = null; selectedIndex = null },
+            onDismiss = {
+                detailGate.invalidate(); detailJob?.cancel(); detailJob = null
+                detailModel = null; communityModel = null; selectedPth = null; selectedIndex = null
+            },
         )
     }
 }
