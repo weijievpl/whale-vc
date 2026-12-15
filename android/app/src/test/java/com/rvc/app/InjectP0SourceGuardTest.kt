@@ -172,15 +172,6 @@ class InjectP0SourceGuardTest {
         assertFalse(ui.contains("contains(\"PASS\""))
     }
 
-    @Test fun volumeServiceFiltersOnlyVolumeKeysAndDoesNotConsumeRepeats() {
-        val src = source("com/rvc/app/hotkey/VolumeKeyService.kt")
-        val body = src.substringAfter("override fun onKeyEvent(")
-        val policy = source("com/rvc/app/InjectHotfixPolicies.kt")
-        val predicate = policy.substringAfter("fun shouldIntercept(").substringAfter("): Boolean =").trim().substringBefore("\n    }")
-        assertTrue(predicate.indexOf("keyCode in") >= 0 && predicate.indexOf("repeatCount") > predicate.indexOf("keyCode in"))
-        assertTrue(body.indexOf("VolumeKeyServicePolicy.shouldIntercept") < body.indexOf("val key=when(event.keyCode)"))
-    }
-
     @Test fun userServiceUsesOfficialShizukuDestroyTransactionAndStopAlias() {
         val src = source("com/rvc/app/hotkey/VolumeKeyUserService.kt")
         assertTrue(src.contains("const val DESTROY_TRANSACTION = 16_777_114"))

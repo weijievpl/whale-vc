@@ -69,15 +69,6 @@ class InjectP0PoliciesTest {
         assertEquals(InjectRecordReadPolicy.Result.Unavailable, InjectRecordCommandPolicy.parse("__WVC_RC__=13"))
     }
 
-    @Test fun volumeServiceDoesNotSwallowRepeatsOrUnrelatedKeys() {
-        assertTrue(VolumeKeyServicePolicy.shouldIntercept(24, 0))
-        assertTrue(VolumeKeyServicePolicy.shouldIntercept(25, 0))
-        assertFalse(VolumeKeyServicePolicy.shouldIntercept(24, 1))
-        assertFalse(VolumeKeyServicePolicy.shouldIntercept(25, 5))
-        assertFalse(VolumeKeyServicePolicy.shouldIntercept(114, 0))
-        assertFalse(VolumeKeyServicePolicy.shouldIntercept(115, 0))
-    }
-
     @Test fun selfTestToneRunsOnlyWhileProbeAndChannelAreActive() {
         assertTrue(SelfTestTonePlan.shouldFeed(true, true, false))
         assertFalse(SelfTestTonePlan.shouldFeed(false, true, false))

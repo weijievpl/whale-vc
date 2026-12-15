@@ -198,7 +198,7 @@ object ShizukuVolumeKeyTransport {
     }
 }
 
-/** Default-off opt-in arbiter coordinating Root -> Shizuku UserService -> key-only Accessibility. */
+/** Default-off opt-in arbiter coordinating Root -> Shizuku UserService; there is no third route. */
 object VolumeKeyTransportController {
     private const val PREFS = "volume_key_arbiter"
     private const val PREF_ENABLED = "enabled"
@@ -304,6 +304,4 @@ object VolumeKeyTransportController {
         arbiter.fail()
         mutableStatus.value = "Shizuku 连接中断 · Root/Shizuku 均不可用"
     }
-
-    fun accessibilityMayHandle(): Boolean = false
 }

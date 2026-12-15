@@ -11,12 +11,6 @@ object InjectRecordReadPolicy {
         InjectArbiter.Action.Keep(if (open) "录音活动读取失败，本轮保持现状" else "录音活动读取失败，本轮不变")
 }
 
-object VolumeKeyServicePolicy {
-    // Android KeyEvent.KEYCODE_VOLUME_UP = 24, KEYCODE_VOLUME_DOWN = 25
-    fun shouldIntercept(keyCode: Int, repeatCount: Int): Boolean =
-        keyCode in setOf(24, 25) && repeatCount == 0
-}
-
 object SelfTestTonePlan {
     const val TONE_MS = 200
     const val PAUSE_MS = 180L

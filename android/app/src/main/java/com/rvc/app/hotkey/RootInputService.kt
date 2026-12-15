@@ -13,7 +13,7 @@ import android.os.SystemClock
 import com.rvc.app.island.IslandCommand
 import com.rvc.app.island.IslandStateBus
 
-/** Explicitly opt-in Root input reader, independent of AccessibilityService. */
+/** Explicitly opt-in Root input reader; WhaleVC has no accessibility key route. */
 class RootInputService : Service() {
     private var transport: RootInputTransport? = null
 

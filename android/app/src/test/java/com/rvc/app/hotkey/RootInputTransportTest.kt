@@ -100,20 +100,23 @@ B: KEY_VOLUMEUP KEY_VOLUMEDOWN
     }
     @Test fun rootPreferenceIsDisabledByDefault() {
         assertFalse(RootInputTransport.DEFAULT_ENABLED)
-        assertFalse(RootAccessibilityArbiter.tryStartRoot(RootInputTransport.DEFAULT_ENABLED))
-        assertTrue(RootAccessibilityArbiter.accessibilityMayHandle())
+        assertFalse(RootInputSingleFlight.tryStartRoot(RootInputTransport.DEFAULT_ENABLED))
+        assertFalse(RootInputSingleFlight.isRootActive())
     }
-    @Test fun arbiterRootDisabledByDefaultArgumentAndAllowsAccessibilityFallback() {
-        RootAccessibilityArbiter.rootStopped()
-        assertFalse(RootAccessibilityArbiter.tryStartRoot(false))
-        assertTrue(RootAccessibilityArbiter.accessibilityMayHandle())
+    @Test fun singleFlightRejectsDisabledStart() {
+        RootInputSingleFlight.rootStopped()
+        assertFalse(RootInputSingleFlight.tryStartRoot(false))
+        assertFalse(RootInputSingleFlight.isRootActive())
     }
-    @Test fun arbiterPreventsAccessibilityDoubleTriggerWhenRootActive() {
-        RootAccessibilityArbiter.rootStopped()
-        assertTrue(RootAccessibilityArbiter.tryStartRoot(true))
-        assertFalse(RootAccessibilityArbiter.accessibilityMayHandle())
-        RootAccessibilityArbiter.rootStopped()
-        assertTrue(RootAccessibilityArbiter.accessibilityMayHandle())
+    @Test fun singleFlightAllowsOnlyOneRootReaderUntilStopped() {
+        RootInputSingleFlight.rootStopped()
+        assertTrue(RootInputSingleFlight.tryStartRoot(true))
+        assertTrue(RootInputSingleFlight.isRootActive())
+        assertFalse(RootInputSingleFlight.tryStartRoot(true))
+        RootInputSingleFlight.rootStopped()
+        assertFalse(RootInputSingleFlight.isRootActive())
+        assertTrue(RootInputSingleFlight.tryStartRoot(true))
+        RootInputSingleFlight.rootStopped()
     }
     @Test fun candidatesPrioritizeGpioThenPmicThenNumericEventOrderAndCapAtFour() {
         val input = listOf(
