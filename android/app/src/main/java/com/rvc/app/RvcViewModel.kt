@@ -97,12 +97,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         append("- shell 状态: ").append(com.rvc.app.inject.WhaleShizukuLauncher.queryInjectorStatus()).append('\n')
         val shellLogs = com.rvc.app.inject.WhaleShizukuLauncher.dumpShellLogs(maxLines = 80)
         if (shellLogs.isEmpty()) {
-            append("- shell 日志: （未连接或暂无记录）\n")
+            append("- shell 实时日志: 当前未连接，断连前日志与死因见下方黑匣子\n")
         } else {
             append("```text\n")
             shellLogs.forEach { append(it).append('\n') }
             append("```\n")
         }
+        // 黑匣子：App 侧镜像，注入进程退成 unbound 后仍保留最后 30 行真实日志、死因、拉起路径与 shell 麦结果
+        append(com.rvc.app.inject.InjectorBlackBox.shared.formatMarkdown())
     }
 
     private val _glassSkin = MutableStateFlow(

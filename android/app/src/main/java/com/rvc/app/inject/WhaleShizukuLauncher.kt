@@ -184,21 +184,36 @@ object WhaleShizukuLauncher : BinderPushPort {
         } else main.post { startConnect(ctx) }
     }
 
-    /** 上次自启成功过 → 直接自启（省掉等 Shizuku 的 5 s）；不行再回退 Shizuku 用户服务。 */
+    /** Shizuku 服务端 uid（0 = Root 模式启动，2000 = ADB / 无线调试启动；拿不到 = -1）。 */
+    private fun shizukuServerUid(): Int = runCatching { Shizuku.getUid() }.getOrDefault(-1)
+
+    /**
+     * 拉起路由见 [InjectorLaunchPolicy]：Root-Shizuku（uid 0）一律 su 2000 降权自启、超时不回退 uid 0 用户服务；
+     * 其他情况：上次自启成功过 / 兼容版 → 直接自启，不行再回退 Shizuku 用户服务。
+     */
     private fun startConnect(ctx: Context) {
         val compat = ShizukuCompatGate.check(store(ctx, ShizukuCompatGate.PREF), shizukuCompatKey(ctx)) == ShizukuCompatGate.Check.SELF
         val sp = AppPrefs.of(ctx, PrefStore.LIVE_INJECT)
-        if (!compat && !sp.getBoolean("self_ok", false)) { doBind(ctx); return }
+        val serverUid = shizukuServerUid()
+        val route = InjectorLaunchPolicy.initialRoute(serverUid, compat, sp.getBoolean("self_ok", false))
+        InjectorBlackBox.shared.noteLaunch("Shizuku 服务端 uid=$serverUid → 路由 $route" +
+            if (InjectorLaunchPolicy.isRootServer(serverUid)) "（Root 模式：su 2000 降权自启，禁止回退 uid=0 用户服务）" else "")
+        if (route == InjectorLaunchPolicy.Route.USER_SERVICE) { doBind(ctx); return }
         val attempt = ++bindAttempt
         selfLaunched = true
-        Log.i(TAG, if (compat) "第三方 Shizuku 兼容版：改用自启注入进程（不走它的用户服务）" else "快速启动：直接自启注入进程（上次自启成功）")
+        Log.i(TAG, when {
+            InjectorLaunchPolicy.isRootServer(serverUid) -> "Root 模式 Shizuku：su 2000 降权自启注入进程（不走 uid 0 用户服务）"
+            compat -> "第三方 Shizuku 兼容版：改用自启注入进程（不走它的用户服务）"
+            else -> "快速启动：直接自启注入进程（上次自启成功）"
+        })
         Thread { selfLaunch(ctx) }.start()
         val t0 = android.os.SystemClock.elapsedRealtime()
+        val limit = InjectorLaunchPolicy.selfLaunchTimeoutSec(serverUid, compat)
         fun check() {
             if (binder?.pingBinder() == true || bindAttempt != attempt) return
             val waited = (android.os.SystemClock.elapsedRealtime() - t0) / 1000
-            // 兼容版：自启是唯一的路，多等一会（首次自启可能要校验 dex）；普通快速自启 8 s 不行就回退 Shizuku 用户服务
-            if (waited >= (if (compat) 25 else 8)) {
+            // 兼容版 / Root 降权：自启是唯一的路，多等一会（首次自启可能要校验 dex）；普通快速自启 8 s 不行就回退 Shizuku 用户服务
+            if (waited >= limit) {
                 sp.edit().putBoolean("self_ok", false).apply()
                 selfLaunched = false
                 if (compat && ShizukuCompatGate.onSelfFailed(store(ctx, ShizukuCompatGate.PREF), shizukuCompatKey(ctx))) {
@@ -206,7 +221,18 @@ object WhaleShizukuLauncher : BinderPushPort {
                     failPending("第三方 Shizuku 兼容版自启失败，已停止连接尝试")
                     return
                 }
+                if (!InjectorLaunchPolicy.mayFallbackToUserService(serverUid)) {
+                    Thread({
+                        val tail = shell("tail -n 20 ${WhaleInjectorGuard.dirFor(ctx.packageName)}/shellmain.log 2>&1")
+                        val why = InjectorLaunchPolicy.rootSelfLaunchFailure(waited, tail)
+                        Log.w(TAG, why)
+                        InjectorBlackBox.shared.noteDeath(why)
+                        failPending(why)
+                    }, "injector-root-launch-fail").apply { isDaemon = true; start() }
+                    return
+                }
                 Log.w(TAG, "快速自启 ${waited}s 没交回 binder，回退 Shizuku 用户服务")
+                InjectorBlackBox.shared.event("快速自启 ${waited}s 没交回 binder，回退 Shizuku 用户服务")
                 doBind(ctx)
             } else main.postDelayed({ check() }, 1000)
         }
@@ -233,7 +259,9 @@ object WhaleShizukuLauncher : BinderPushPort {
             "setsid nohup sh -c \"$run\" >$logF 2>&1 </dev/null &"
         sweepInjectors(ctx, "启动新注入进程前")
         Log.i(TAG, "改用自启注入进程（绕过 Shizuku 用户服务）${if (root) "，root → su 2000 降为 shell" else ""}")
-        Log.i(TAG, "自启结果：${shell(cmd).ifEmpty { "已发出" }}")
+        val out = shell(cmd).ifEmpty { "已发出" }
+        Log.i(TAG, "自启结果：$out")
+        InjectorBlackBox.shared.event("自启注入进程${if (root) "（root → su 2000 降为 shell）" else ""}：$out")
     }
 
     /** 绑定看门狗：8 s 没连上就强制移除旧服务进程（含旧版遗留的常驻进程）再绑一次。 */
@@ -289,6 +317,11 @@ object WhaleShizukuLauncher : BinderPushPort {
                     }
                 }
                 Log.i(TAG, "注入服务已连接${if (injPid > 0) " pid=$injPid" else ""}")
+                val who = runCatching { callOn(service, WhaleInjectorService.TX_PING, {}) { r -> r.readString().orEmpty() } }.getOrNull().orEmpty()
+                InjectorBlackBox.shared.mirrorShell(listOf("—— 新注入进程已连接 ${who.ifEmpty { "pid=$injPid" }} ——"))
+                InjectorBlackBox.shared.noteLaunch("注入服务已连接：${who.ifEmpty { "pid=$injPid（身份未知）" }}" +
+                    if (who.startsWith("uid=0 ")) "（⚠ uid=0：shell 并发麦将拒绝启动）" else "")
+                startLogSync(service)
             }
             val todo = synchronized(pendingAfterBind) { pendingAfterBind.toList().also { pendingAfterBind.clear() } }
             todo.forEach { runCatching { it.onReady() } }
@@ -471,9 +504,18 @@ object WhaleShizukuLauncher : BinderPushPort {
             val a11y = r.readInt() != 0
             val err = r.readString() ?: ""
             ShellMicStartResult(token, effSrc, a11y, err.takeIf { it.isNotEmpty() })
-        } ?: return ShellMicStartResult(0L, -1, false, "注入服务无应答（可能已断开）")
-        return if (res.sessionToken > 0L && res.error == null) res
-        else ShellMicStartResult(0L, res.effectiveSource, false, res.error ?: "shell-mic 未返回有效代际令牌")
+        } ?: return ShellMicStartResult(0L, -1, false, "注入服务无应答（可能已断开）").also(::noteShellMicResult)
+        return (if (res.sessionToken > 0L && res.error == null) res
+        else ShellMicStartResult(0L, res.effectiveSource, false, res.error ?: "shell-mic 未返回有效代际令牌"))
+            .also(::noteShellMicResult)
+    }
+
+    /** startShellMic 结果进黑匣子（会话切换点调用一次，非逐块路径）。 */
+    private fun noteShellMicResult(r: ShellMicStartResult) {
+        InjectorBlackBox.shared.noteShellMic(
+            "startShellMic → ${if (r.sessionToken > 0L) "成功 token=${r.sessionToken}" else "失败"} " +
+                "src=${r.effectiveSource} a11y=${r.a11yActive} error=${r.error ?: "none"}"
+        )
     }
 
     /**
@@ -535,6 +577,29 @@ object WhaleShizukuLauncher : BinderPushPort {
                 "running=$run phase=$phase trackWay=$way outRingMs=$ringMs err=${err.ifEmpty { "none" }}"
             } ?: "no-reply"
         }.getOrElse { "err:${it.javaClass.simpleName}" }
+    }
+
+    @Volatile private var logSyncGen = 0
+
+    /**
+     * 连接期间每 2 s 增量镜像 shell 日志到 [InjectorBlackBox]（TX_LOG_DUMP since=seq）：
+     * 注入进程一旦崩溃 / 被杀，遥测仍保有断连前的最后日志。只跑在独立后台守护线程，不碰实时线程。
+     */
+    private fun startLogSync(b: IBinder) {
+        val gen = ++logSyncGen
+        Thread({
+            var since = 0L
+            while (logSyncGen == gen && currentBinderToken() === b && b.isBinderAlive) {
+                val got = callOn(b, WhaleInjectorService.TX_LOG_DUMP, { it.writeLong(since) }) { r ->
+                    r.readLong() to (r.createStringArray()?.toList().orEmpty())
+                }
+                if (got != null) {
+                    since = got.first
+                    InjectorBlackBox.shared.mirrorShell(got.second)
+                }
+                try { Thread.sleep(InjectorBlackBox.SYNC_INTERVAL_MS) } catch (_: InterruptedException) { break }
+            }
+        }, "injector-log-sync").apply { isDaemon = true; start() }
     }
 
     /** 拉取 shell 注入服务最近 [maxLines] 行内存日志（TX_LOG_DUMP），用于诊断微信/Android 17 路由。 */
@@ -616,7 +681,11 @@ object WhaleShizukuLauncher : BinderPushPort {
         if (ctx == null || !shizukuPermitted(ctx)) return
         val f = WhaleInjectorGuard.logFor(ctx.packageName)
         val t = shell("[ -s $f ] && cat $f && : > $f")
-        if (t.isNotBlank() && !t.startsWith("ERR")) t.lines().filter { it.isNotBlank() }.takeLast(100).forEach { Log.i(TAG, "注入进程清理记录：$it") }
+        if (t.isNotBlank() && !t.startsWith("ERR")) {
+            val rows = t.lines().filter { it.isNotBlank() }.takeLast(100)
+            rows.forEach { Log.i(TAG, "注入进程清理记录：$it") }
+            rows.takeLast(10).forEach { InjectorBlackBox.shared.event("注入进程清理记录：$it") }
+        }
     }
 
     /** 注入服务断开：记录现场；非 App 主动结束时，后台抓 shell 侧 logcat / stdio 判断它怎么没的。 */
@@ -625,7 +694,10 @@ object WhaleShizukuLauncher : BinderPushPort {
         val pid = injPid
         val expected = now < expectExitUntil
         val since = if (connElapsed > 0) now - connElapsed else -1
-        Log.w(TAG, "注入服务断开详情：pid=$pid 连上后 ${since}ms" + (if (expected) " 预期内（$expectWhy）" else " 非 App 主动结束"))
+        val detail = "注入服务断开详情：pid=$pid 连上后 ${since}ms" + (if (expected) " 预期内（$expectWhy）" else " 非 App 主动结束")
+        Log.w(TAG, detail)
+        logSyncGen++
+        if (expected) InjectorBlackBox.shared.event(detail) else InjectorBlackBox.shared.noteDeath(detail)
         if (expected || connWallMs == 0L) return
         val since0 = connWallMs - 5000
         connWallMs = 0L
@@ -647,6 +719,13 @@ object WhaleShizukuLauncher : BinderPushPort {
             val lc = shell(WhaleInjectorGuard.crashLogCmd(pkg, pid, sinceWallMs))
             val n = lc.lines().count { it.isNotBlank() && !it.startsWith("ERR") }
             Log.w(TAG, "注入进程死亡诊断：pid=$pid /proc：$proc\n--- shell 侧 logcat（$n 行）---\n" + lc.ifBlank { "（无匹配：没有 tombstone / lmkd / avc 记录，可能是被 kill -9 或日志缓冲已滚动）" })
+            val stdio = shell("tail -n 20 $dir/shellmain.log 2>/dev/null")
+            InjectorBlackBox.shared.noteDeath("死亡诊断：pid=$pid /proc：$proc；logcat 命中 $n 行")
+            InjectorBlackBox.shared.mirrorShell(
+                listOf("—— 死亡诊断 pid=$pid：shell 侧 logcat 尾部 ——") +
+                    lc.lines().filter { it.isNotBlank() }.takeLast(InjectorBlackBox.TAIL_LINES) +
+                    (if (stdio.isNotBlank() && !stdio.startsWith("ERR")) listOf("—— shellmain.log 尾部（stdout/stderr）——") + stdio.lines() else emptyList())
+            )
             if (ctx != null && ShizukuCompatGate.isCompatDeath(lc)) {
                 val c = ShizukuCompatGate.onCompatDeath(store(ctx, ShizukuCompatGate.PREF), shizukuCompatKey(ctx))
                 Log.w(TAG, "第三方 Shizuku 兼容版特征命中，记入记忆门，阶段=$c（下次改用自启）")

@@ -84,20 +84,19 @@ internal class ShellMicLifecycleGate {
     }
 
     companion object {
-        const val ROOT_UID = 0
         const val SHELL_UID = 2000
 
         /**
-         * Fail-closed UID guard: AudioRecord attribution UID MUST equal shell UID 2000
-         * (never record attributed as uid=0 root, uid=1000 system, or an app UID), while
-         * the Shizuku host process itself may run as either ADB shell (uid=2000) or
-         * Root-backed Shizuku (uid=0, which forces native_setup AttributionSource uid=2000).
+         * Fail-closed UID guard: both the live process UID and the AudioRecord attribution UID
+         * must equal shell UID 2000 (rejects root uid=0, system uid=1000, or any mismatch).
+         *
+         * a1fe6ef real-device A/B (Xiaomi 15 Pro, API 37): letting a uid=0 injector open the
+         * shell mic via native_setup + AttributionSource(2000) made WeChat press-to-talk fail with
+         * "语音被其他应用占用" and the injector drop to `unbound`; before that change WeChat only
+         * silenced our capture. Root-backed Shizuku is now handled by launching the injector
+         * through `su 2000` (see [InjectorLaunchPolicy]) so the process itself is uid 2000.
          */
         fun isAllowedShellCaptureUid(processUid: Int, attributionUid: Int): Boolean =
-            (processUid == SHELL_UID || processUid == ROOT_UID) && attributionUid == SHELL_UID
-
-        /** Root-backed Shizuku (uid=0) must bypass AudioRecord.Builder so capture attributes to uid=2000, not uid=0. */
-        fun shouldForceShellAttributionFallback(processUid: Int): Boolean =
-            processUid == ROOT_UID
+            processUid == SHELL_UID && attributionUid == SHELL_UID
     }
 }
