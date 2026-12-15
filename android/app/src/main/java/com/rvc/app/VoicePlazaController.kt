@@ -307,6 +307,12 @@ object VoicePlazaController {
                 val installedDir = File(RoleManager.rolesDir(appCtx.filesDir), registeredId)
                 runCatching { UniversalVoiceImportPlan.applyCatalogReference(plan, installedDir) }
                 entry.defaultPreset?.let { PresetStore.saveBuiltin(appCtx, registeredId, it) }
+                // 封面联动：目录带封面时保存为本地 cover.<ext>（已加载过则直接取磁盘缓存），
+                // 让安装后的本地音色离线也能显示封面。任何失败都忽略，绝不阻断安装。
+                if (entry.coverUrl != null) {
+                    publish("正在保存音色封面…", 99)
+                    runCatching { CoverImageLoader.saveCoverInto(appCtx, entry.coverUrl, installedDir) }
+                }
                 publish("安装完成", 100)
                 onStatus("已安装开源音色「${entry.name}」，可立即一键变声")
                 registeredId

@@ -413,8 +413,9 @@ internal fun GlassRealModelScreen(
                                 else -> "使用该音色"
                             },
                             cover = { m ->
-                                if (installedRole != null) RoleCoverView(installedRole.name, installedRole.dir, m, corner = 0.dp, revision = avatarRevision)
-                                else GradientCover(entry.name, m)
+                                // 已安装：优先本地封面（安装时已自动保存），缺失再回退远程；未安装：直接显示目录里的真实封面。
+                                if (installedRole != null) RoleCoverView(installedRole.name, installedRole.dir, m, corner = 0.dp, revision = avatarRevision, fallbackCoverUrl = entry.coverUrl)
+                                else RemoteCoverView(entry.name, entry.coverUrl, m)
                             },
                             preview = installedRole?.let { previewButton(it.modelId, entry.name) },
                         )
