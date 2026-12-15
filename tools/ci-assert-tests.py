@@ -71,7 +71,8 @@ import xml.etree.ElementTree as ET
 # PR2 island anti-flicker in small window (physical display, config gate, 2px layout gate) & frost light static fog + translucent cards (+16=1360); only increase.
 # Root-Shizuku (uid=0) shell-mic attribution fallback & AudioMixingRule exclusion guards (+2=1362); only increase.
 # Root-Shizuku su 2000 launch route (no uid0 user-service fallback), uid0 shell-mic fail-closed, injector black box in telemetry §6 (+15=1377); only increase.
-DEFAULT_MIN_TESTS = 1377
+# PR B frost fog baked once into a 96px-short-side bitmap, isolated graphicsLayer, per-frame single texture sample (+5=1382); only increase.
+DEFAULT_MIN_TESTS = 1382
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

@@ -51,7 +51,7 @@ class IslandAndFrostFogSourceGuardTest {
         assertTrue(shell.contains("if (FrostFogTokens.enabled(skin, hasCustomPhoto = photo != null))"))
         assertTrue(shell.contains("Box(Modifier.fillMaxSize().frostFogBackground())"))
         val backdrop = src("GlassBackdrop.kt")
-        assertTrue(backdrop.contains("fun Modifier.frostFogBackground(): Modifier = drawWithCache(FrostFogCacheBlock)"))
+        assertTrue(backdrop.contains("fun Modifier.frostFogBackground(): Modifier = graphicsLayer(FrostFogLayerBlock).drawWithCache(FrostFogCacheBlock)"))
         val fog = body(backdrop, "private val FrostFogCacheBlock", "@Composable")
         assertTrue(fog.contains("GlassPalette.frostFogBlobs()"))
         assertTrue(fog.contains("onDrawBehind {"))
@@ -67,5 +67,31 @@ class IslandAndFrostFogSourceGuardTest {
         val rim = body(palette, "fun liquidGlassRimBrush(): Brush", "} else {")
         assertTrue("浅色描边是顶部柔白高光", rim.contains("Brush.verticalGradient(") && rim.contains("Color(0xF2FFFFFF)"))
         assertTrue("浅色液态玻璃底色即暖雾白", palette.contains("Bg = Color(FrostFogTokens.LIGHT_BASE_ARGB)"))
+    }
+
+    @Test fun frostFogIsBakedOnceIntoSmallBitmapAndEachFrameOnlySamplesOneTexture() {
+        val backdrop = src("GlassBackdrop.kt")
+        val cache = body(backdrop, "private val FrostFogCacheBlock: CacheDrawScope.() -> DrawResult = {", "/** 在 [w]×[h] 的小位图上画一次雾面")
+        val beforeDraw = cache.substringBefore("onDrawBehind {")
+        val perFrame = cache.substringAfter("onDrawBehind {")
+        assertTrue("烘焙只能在缓存块（尺寸 / 深浅色变化时）进行", beforeDraw.contains("bakeFrostFog(bakeW, bakeH, GlassPalette.frostFogBase(), GlassPalette.frostFogBlobs())"))
+        assertTrue(beforeDraw.contains("FrostFogTokens.bakeSize(dstW, dstH)"))
+        assertTrue(perFrame.contains("drawImage(baked, srcSize = srcSize, dstSize = dstSize, filterQuality = FilterQuality.Low)"))
+        listOf("radialGradient", "drawCircle", "drawRect", "bakeFrostFog(", "ImageBitmap(").forEach {
+            assertFalse("每帧回放禁止 $it（只允许 1 次纹理采样）", perFrame.contains(it))
+        }
+        val bake = body(backdrop, "private fun bakeFrostFog(", "@Composable")
+        assertTrue(bake.contains("ImageBitmap(w, h, ImageBitmapConfig.Argb8888)"))
+        assertTrue(bake.contains("CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(image), bakeSize)"))
+        assertTrue(bake.contains("Brush.radialGradient("))
+    }
+
+    @Test fun frostFogLayerIsIsolatedWithoutOffscreenOrBlur() {
+        val backdrop = src("GlassBackdrop.kt")
+        assertTrue("图层块必须是单例空块（不读状态、不设 alpha）", backdrop.contains("private val FrostFogLayerBlock: GraphicsLayerScope.() -> Unit = {}"))
+        val fog = body(backdrop, "fun Modifier.frostFogBackground()", "@Composable")
+        listOf("CompositingStrategy.Offscreen", "RenderEffect", "layerBackdrop", "Haze", ".blur(", "fadeVerticalEdges", "rememberInfiniteTransition").forEach {
+            assertFalse("雾面图层禁止 $it", fog.contains(it))
+        }
     }
 }

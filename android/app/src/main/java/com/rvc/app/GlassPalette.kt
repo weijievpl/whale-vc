@@ -839,4 +839,24 @@ object FrostFogTokens {
 
     /** 只有液态玻璃皮肤、且没有自定义背景照片时才铺雾面背景。 */
     fun enabled(skin: String, hasCustomPhoto: Boolean): Boolean = skin == "frost" && !hasCustomPhoto
+
+    /** 烘焙位图短边像素：96 px 双线性放大铺满全屏，渐变天然柔和，单次纹理采样。 */
+    const val BAKE_SHORT_SIDE_PX = 96
+    /** 烘焙位图长边上限（超长屏 / 横向分屏时封顶，位图 ≤ 96×256×4 ≈ 96 KB）。 */
+    const val BAKE_MAX_LONG_SIDE_PX = 256
+
+    /**
+     * 按画布宽高比算烘焙位图尺寸（宽, 高）：短边固定 [BAKE_SHORT_SIDE_PX]（画布更小时取画布本身），
+     * 长边按比例四舍五入并封顶 [BAKE_MAX_LONG_SIDE_PX]；任一维 ≤0 时按 1 处理，结果每维 ≥1。
+     */
+    fun bakeSize(widthPx: Int, heightPx: Int): Pair<Int, Int> {
+        val w = widthPx.coerceAtLeast(1)
+        val h = heightPx.coerceAtLeast(1)
+        val shortSrc = minOf(w, h)
+        val longSrc = maxOf(w, h)
+        val shortDst = minOf(BAKE_SHORT_SIDE_PX, shortSrc)
+        val longDst = Math.round(longSrc.toDouble() * shortDst / shortSrc).toInt()
+            .coerceIn(shortDst, BAKE_MAX_LONG_SIDE_PX.coerceAtLeast(shortDst))
+        return if (w <= h) shortDst to longDst else longDst to shortDst
+    }
 }

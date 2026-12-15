@@ -89,4 +89,25 @@ class FrostFogTokensTest {
             assertTrue("三级灰需 ≥ 4.5:1", contrast(ink3, card) >= 4.5)
         }
     }
+
+    @Test fun bakeSizeKeepsShortSideAt96AndPreservesAspect() {
+        assertEquals(96 to 213, FrostFogTokens.bakeSize(1440, 3200))
+        assertEquals(213 to 96, FrostFogTokens.bakeSize(3200, 1440))
+        val (w, h) = FrostFogTokens.bakeSize(1080, 2400)
+        assertEquals(96, w)
+        assertEquals(2400.0 / 1080.0, h.toDouble() / w, 0.02)
+    }
+
+    @Test fun bakeSizeCapsLongSideAndNeverUpscalesTinyCanvas() {
+        assertEquals(96 to 256, FrostFogTokens.bakeSize(1080, 4000))
+        assertEquals(50 to 80, FrostFogTokens.bakeSize(50, 80))
+        assertEquals(96 to 96, FrostFogTokens.bakeSize(1200, 1200))
+    }
+
+    @Test fun bakeSizeClampsDegenerateCanvasToOnePixel() {
+        assertEquals(1 to 1, FrostFogTokens.bakeSize(0, 0))
+        assertEquals(1 to 1, FrostFogTokens.bakeSize(-5, 1))
+        val (w, h) = FrostFogTokens.bakeSize(0, 2400)
+        assertTrue(w >= 1 && h >= 1 && h <= FrostFogTokens.BAKE_MAX_LONG_SIDE_PX)
+    }
 }
