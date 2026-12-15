@@ -10,16 +10,16 @@ class InjectorLaunchPolicyTest {
     private val p = InjectorLaunchPolicy
 
     @Test fun rootServerAlwaysSelfLaunchesEvenWithoutSelfOkOrCompat() {
-        assertEquals(p.Route.SELF_LAUNCH, p.initialRoute(serverUid = 0, compatSelf = false, selfOk = false))
-        assertEquals(p.Route.SELF_LAUNCH, p.initialRoute(serverUid = 0, compatSelf = true, selfOk = true))
+        assertEquals(InjectorLaunchPolicy.Route.SELF_LAUNCH, p.initialRoute(serverUid = 0, compatSelf = false, selfOk = false))
+        assertEquals(InjectorLaunchPolicy.Route.SELF_LAUNCH, p.initialRoute(serverUid = 0, compatSelf = true, selfOk = true))
     }
 
     @Test fun adbShellServerKeepsOriginalUserServiceRoute() {
-        assertEquals(p.Route.USER_SERVICE, p.initialRoute(serverUid = 2000, compatSelf = false, selfOk = false))
-        assertEquals(p.Route.SELF_LAUNCH, p.initialRoute(serverUid = 2000, compatSelf = true, selfOk = false))
-        assertEquals(p.Route.SELF_LAUNCH, p.initialRoute(serverUid = 2000, compatSelf = false, selfOk = true))
+        assertEquals(InjectorLaunchPolicy.Route.USER_SERVICE, p.initialRoute(serverUid = 2000, compatSelf = false, selfOk = false))
+        assertEquals(InjectorLaunchPolicy.Route.SELF_LAUNCH, p.initialRoute(serverUid = 2000, compatSelf = true, selfOk = false))
+        assertEquals(InjectorLaunchPolicy.Route.SELF_LAUNCH, p.initialRoute(serverUid = 2000, compatSelf = false, selfOk = true))
         // 拿不到 Shizuku uid（-1）时不臆测为 Root，按原路由
-        assertEquals(p.Route.USER_SERVICE, p.initialRoute(serverUid = -1, compatSelf = false, selfOk = false))
+        assertEquals(InjectorLaunchPolicy.Route.USER_SERVICE, p.initialRoute(serverUid = -1, compatSelf = false, selfOk = false))
     }
 
     @Test fun onlyRootServerForbidsFallbackToUserService() {
