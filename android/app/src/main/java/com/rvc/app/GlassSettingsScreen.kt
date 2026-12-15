@@ -157,16 +157,8 @@ fun GlassSettingsScreen(
     val photoImportScope = rememberCoroutineScope()
     val overlayAlpha by com.rvc.app.theme.CustomThemeStore.overlayAlpha.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
-    var hotkeyEnabled by remember { mutableStateOf(false) }
-    fun refreshHotkeyEnabled() {
-        val enabled = android.provider.Settings.Secure.getString(settingsContext.contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
-        hotkeyEnabled = enabled.split(':').mapNotNull { android.content.ComponentName.unflattenFromString(it) }.any {
-            it.packageName == settingsContext.packageName && it.className == com.rvc.app.hotkey.VolumeKeyService::class.java.name
-        }
-    }
     DisposableEffect(lifecycleOwner, settingsContext) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) {
-            refreshHotkeyEnabled()
             volumeArbiterEnabled = com.rvc.app.hotkey.VolumeKeyTransportController.isEnabled(settingsContext)
             volumeExpandKey = com.rvc.app.hotkey.VolumeKeyTransportController.expandKey(settingsContext)
             // 物理音量键仅由 Root/Shizuku 路线提供，不触发无障碍服务刷新。
@@ -176,7 +168,6 @@ fun GlassSettingsScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(Unit) { refreshHotkeyEnabled() }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching { settingsContext.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -549,7 +540,6 @@ fun GlassSettingsScreen(
                                 (c.blue * 255f + 0.5f).toInt().coerceIn(0, 255),
                             )
                         })
-                        GlassPalette.setThemePrimary(color)
                     })
                 }
             }

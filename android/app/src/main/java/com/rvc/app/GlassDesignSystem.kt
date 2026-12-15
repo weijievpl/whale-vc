@@ -127,7 +127,7 @@ enum class GlassStatus { Ok, Warning, Error, Info, Neutral }
 
 /** Debug-only Gallery：从隐藏调试页进入，用于逐材质/主题核对公共组件。 */
 @Composable
-fun GlassUiGallery(onClose: () -> Unit) {
+fun GlassUiGallery(onClose: () -> Unit, onSelectTheme: (skin: String, mode: String) -> Unit) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { FrostTwinPrototype.markFirstFrame(context) }
     val options = listOf(
@@ -145,12 +145,12 @@ fun GlassUiGallery(onClose: () -> Unit) {
         Text("切换六种材质/主题组合，检查公共组件的几何、对比度与触控状态。", fontSize = 12.sp, color = GlassPalette.Ink2)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             options.chunked(3).first().forEach { (skin, theme) ->
-                GallerySelector("${skin}/${theme}", skin, theme)
+                GallerySelector("${skin}/${theme}") { onSelectTheme(skin, theme) }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             options.chunked(3).last().forEach { (skin, theme) ->
-                GallerySelector("${skin}/${theme}", skin, theme)
+                GallerySelector("${skin}/${theme}") { onSelectTheme(skin, theme) }
             }
         }
         GlassCard {
@@ -179,7 +179,7 @@ fun GlassUiGallery(onClose: () -> Unit) {
 }
 
 @Composable
-private fun GallerySelector(label: String, skin: String, theme: String) {
+private fun GallerySelector(label: String, onClick: () -> Unit) {
     Text(
         label,
         fontSize = 11.sp,
@@ -187,7 +187,7 @@ private fun GallerySelector(label: String, skin: String, theme: String) {
         modifier = Modifier
             .clip(RoundedCornerShape(GlassPalette.RIc.dp))
             .background(GlassPalette.SurfaceAlt)
-            .clickable { GlassPalette.applySkin(skin, theme) }
+            .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 8.dp),
     )
 }

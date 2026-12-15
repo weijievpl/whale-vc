@@ -198,7 +198,7 @@ object ShizukuVolumeKeyTransport {
     }
 }
 
-/** Default-off opt-in arbiter coordinating Root -> Shizuku UserService -> key-only Accessibility. */
+/** Default-off opt-in arbiter coordinating Root -> Shizuku UserService; there is no third route. */
 object VolumeKeyTransportController {
     private const val PREFS = "volume_key_arbiter"
     private const val PREF_ENABLED = "enabled"
@@ -288,7 +288,7 @@ object VolumeKeyTransportController {
             if (!isEnabled(context) || arbiter.state() != VolumeKeyTransportArbiter.State.PROBING_SHIZUKU) return@start
             if (ok && arbiter.shizukuReady()) {
                 mutableStatus.value = message
-                IslandStateBus.update { it.copy(statusText = if (it.engineRunning) "变声运行中 · 免 Root" else "Shizuku 免 Root 已就绪") }
+                IslandStateBus.notify("Shizuku 免 Root 已就绪")
             } else {
                 arbiter.shizukuFailed()
                 arbiter.fail()
@@ -304,6 +304,4 @@ object VolumeKeyTransportController {
         arbiter.fail()
         mutableStatus.value = "Shizuku 连接中断 · Root/Shizuku 均不可用"
     }
-
-    fun accessibilityMayHandle(): Boolean = false
 }

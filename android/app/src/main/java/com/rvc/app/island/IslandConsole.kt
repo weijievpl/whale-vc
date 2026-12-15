@@ -47,7 +47,16 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,9 +71,31 @@ import com.rvc.app.ui.design.WhaleTitaniumEasterEggHost
 import com.rvc.app.ui.design.WhaleTokens
 import top.yukonga.miuix.kmp.basic.Text
 
+/** 当前应显示的状态行：未过期的瞬态通知优先，过期后由一次性定时器 compare-and-clear。 */
+@Composable
+private fun islandStatusLine(state: IslandSnapshot): String {
+    val notice = state.notice
+    LaunchedEffect(notice?.seq) {
+        if (notice != null) {
+            kotlinx.coroutines.delay(IslandNoticePolicy.remainingMs(notice, android.os.SystemClock.uptimeMillis()))
+            IslandStateBus.clearNotice(notice.seq)
+        }
+    }
+    return IslandNoticePolicy.displayText(state, android.os.SystemClock.uptimeMillis())
+}
+
+/** TalkBack 读出的运行状态，与视觉圆点颜色一一对应。 */
+internal fun islandStateDescription(state: IslandSnapshot): String = when {
+    state.bypass -> "原声保命中"
+    state.engineRunning -> "变声运行中"
+    else -> "待命"
+}
+
 @Composable
 fun IslandConsole(onCommand: (IslandCommand) -> Unit = IslandStateBus::command) {
     val state by IslandStateBus.snapshot.collectAsState()
+    val statusLine = islandStatusLine(state)
+    val soundSlots by com.rvc.app.soundboard.SoundboardLibrary.slots.collectAsState()
     val haptics = LocalHapticFeedback.current
     val light = GlassPalette.themeMode == "light"
     val reduceMotion = LocalGlassReduceMotion.current
@@ -112,11 +143,11 @@ fun IslandConsole(onCommand: (IslandCommand) -> Unit = IslandStateBus::command) 
                             .background(dot),
                     )
                     Text(
-                        "${state.voiceName} · ${state.statusText}",
+                        "${state.voiceName} · $statusLine",
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium,
                         color = GlassPalette.IslandConsoleText,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -166,8 +197,18 @@ fun IslandConsole(onCommand: (IslandCommand) -> Unit = IslandStateBus::command) 
                         }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    repeat(4) { i ->
+                // 零假交互：只渲染真正装载了音频的槽；全空时折叠成一行说明文字，而不是一排点了没反应的按钮。
+                val loadedEffects = soundSlots.filterNotNull()
+                if (loadedEffects.isEmpty()) {
+                    Text(
+                        "音效板为空 · 在鲸变「机架 › 音效板」导入后会出现在这里",
+                        fontSize = 11.sp,
+                        color = GlassPalette.IslandConsoleText.copy(alpha = 0.6f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    loadedEffects.forEach { effect ->
                         val effectShape = ContinuousRoundedRectangle(WhaleTokens.CornerRadius.sm.dp, continuity = G2Continuity())
                         Box(
                             Modifier
@@ -176,19 +217,22 @@ fun IslandConsole(onCommand: (IslandCommand) -> Unit = IslandStateBus::command) 
                                 .background(GlassPalette.IslandConsolePillBg)
                                 .border(0.8.dp, GlassPalette.IslandConsolePillBorder, effectShape)
                                 .combinedClickable(
+                                    role = Role.Button,
+                                    onClickLabel = "叠加播放",
+                                    onLongClickLabel = "压麦播放",
                                     onClick = {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        AudioMixBus.soundboard.play(i, SoundboardMode.OVERLAY)
+                                        AudioMixBus.soundboard.play(effect.slot, SoundboardMode.OVERLAY)
                                     },
                                     onLongClick = {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        AudioMixBus.soundboard.play(i, SoundboardMode.DUCK)
+                                        AudioMixBus.soundboard.play(effect.slot, SoundboardMode.DUCK)
                                     },
                                 )
-                                .padding(vertical = 9.dp),
+                                .padding(vertical = 9.dp, horizontal = 4.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text("音效 ${i + 1}", fontSize = 11.sp, color = GlassPalette.IslandConsoleText, maxLines = 1, softWrap = false)
+                            Text(effect.name, fontSize = 11.sp, color = GlassPalette.IslandConsoleText, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -206,12 +250,13 @@ fun IslandCollapsedCapsule(
     onDragEnd: () -> Unit = {},
 ) {
     val state by IslandStateBus.snapshot.collectAsState()
+    val statusLine = islandStatusLine(state)
     val reduceMotion = LocalGlassReduceMotion.current
     val shape = ContinuousRoundedRectangle(30.dp, continuity = G2Continuity())
     val touchSlop = LocalViewConfiguration.current.touchSlop
     var lastInteraction by remember { mutableLongStateOf(android.os.SystemClock.uptimeMillis()) }
     var autoFaded by remember { mutableStateOf(false) }
-    LaunchedEffect(microDot, lastInteraction, state.voiceName, state.statusText, state.engineRunning, state.bypass, state.expanded) {
+    LaunchedEffect(microDot, lastInteraction, state.voiceName, statusLine, state.engineRunning, state.bypass, state.expanded) {
         autoFaded = false
         if (!microDot && !state.expanded) {
             kotlinx.coroutines.delay(IslandRestingAlphaPolicy.IDLE_DELAY_MS)
@@ -229,6 +274,24 @@ fun IslandCollapsedCapsule(
             .graphicsLayer { alpha = restingAlpha }
             .background(GlassPalette.IslandCollapsedBg)
             .border(1.dp, Color.White.copy(alpha = 0.18f), shape)
+            // 收起态只靠 pointerInput 时 TalkBack 无法读出也无法激活；这里补齐按钮语义与快捷操作。
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                contentDescription = "鲸变灵动岛，${state.voiceName}，$statusLine"
+                stateDescription = islandStateDescription(state)
+                onClick(label = if (state.expanded) "收起" else "展开") {
+                    onCommand(IslandCommand.SetExpanded(!state.expanded))
+                    true
+                }
+                customActions = listOf(
+                    CustomAccessibilityAction(if (state.engineRunning) "停止变声" else "启动变声") {
+                        onCommand(IslandCommand.ToggleEngine); true
+                    },
+                    CustomAccessibilityAction(if (state.bypass) "恢复变声" else "原声保命") {
+                        onCommand(IslandCommand.ToggleBypass); true
+                    },
+                )
+            }
             .pointerInput(state.triggerMode, microDot, touchSlop) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)

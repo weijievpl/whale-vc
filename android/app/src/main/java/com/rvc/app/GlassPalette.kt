@@ -47,7 +47,7 @@ object GlassPalette {
 
     // ============ 原型 dark 主题 tokens（data-theme=dark） ============
     // 这些是 var 而非固定 dark val：Shell 会观察 ViewModel 的外观 StateFlow，
-    // 每次设置变更都会重组后调用 applySkin，令五页使用同一套真实 token。
+    // 每次设置变更都会重组后调用 applyTheme，令五页使用同一套真实 token。
     // 所有 token 都必须是 Compose Snapshot 状态。旧版只有 skin/themeMode 是
     // state，Bg/Surface/Ink 等仍是普通全局变量；切换主题后父壳虽然重组，
     // 参数未变的子页可能被 Compose 跳过，从而继续保留上一套白色或旧色。
@@ -84,16 +84,16 @@ object GlassPalette {
         private set
     var themeMode: String by mutableStateOf("dark")
         private set
-    /** 原网页 `--acc`：随当前使用模型在 700ms 内换色。 */
-    var Accent: Color by mutableStateOf(Color(0xFFFF5A3C))
+    /** 主色上的文字/图标色：由 [ThemeAccentResolver] 按对比度推导，主色本身永不被改写。 */
+    var OnPrimary: Color by mutableStateOf(Color(0xFFFFFFFF))
+        private set
+    /** 原网页 `--acc`：角色封面/极光色，随当前模型 700ms 过渡；只给封面与极光，绝不进入 Primary。 */
+    var CoverAccent: Color by mutableStateOf(Color(0xFFFF5A3C))
         private set
 
-    private var themePrimaryOverride: Color? = null
-    fun setThemePrimary(color: Color) { themePrimaryOverride = color; Primary = color }
-    fun clearThemePrimaryOverride() { themePrimaryOverride = null }
-
-    fun updateAccent(color: Color) {
-        Accent = color
+    /** 仅由 Shell 在 SideEffect 中写入（角色过渡动画），不影响任何可操作控件的主色。 */
+    fun updateCoverAccent(color: Color) {
+        CoverAccent = color
     }
 
     /** 网页原型 MODELS 的强调色序；索引来自真实角色列表。 */
@@ -109,7 +109,11 @@ object GlassPalette {
     /** 角色色仅用于 Aurora/封面；所有可操作控件固定使用珊瑚主色。 */
     fun displayAccent(): Color = Primary
 
-    fun applySkin(s: String, mode: String) {
+    /**
+     * 主题唯一写入口（PR-D2a）：只由 GlassAppShell 在子页面读取 token 之前调用一次。
+     * 皮肤底色、深浅与强调色在同一个快照里落位，不存在“先重置成珊瑚再改回”的中间帧。
+     */
+    fun applyTheme(s: String, mode: String, accent: ThemeAccentTokens) {
         // 一个主题切换会同时改十余个 token。若逐项写入，每一次写入都可能
         // 触发读到该 token 的组件重组，形成“先白后恢复”的中间帧；网页 CSS
         // 变量是同一次 style 变更落位的，这里用 mutable snapshot 复刻原子语义。
@@ -129,7 +133,7 @@ object GlassPalette {
                 Ok = Color(0xFF15803D)
                 Warn = Color(0xFFB45309)
                 Danger = Color(0xFFDC2626)
-                Primary = Color(0xFFEC6A4A); Info = Color(0xFF4F6CE0)
+                Info = Color(0xFF4F6CE0)
             } else {
                 Bg = Color(0xFF0A0D16)
                 Surface = Color(0xFF141824)
@@ -142,7 +146,7 @@ object GlassPalette {
                 Ok = Color(0xFF3DDC84)
                 Warn = Color(0xFFFFB020)
                 Danger = Color(0xFFFF4D4F)
-                Primary = Color(0xFFEC6A4A); Info = Color(0xFF5B7CF0)
+                Info = Color(0xFF5B7CF0)
             }
             if (s == "eng") {
                 if (light) {
@@ -161,16 +165,17 @@ object GlassPalette {
                     Line = Color(0x223B2418); LineStrong = Color(0x3843281A)
                     Ink = Color(0xFF2B1D18); Ink2 = Color(0xFF5D463B); Ink3 = Color(0xFF7B6357)
                     Ok = Color(0xFF2F7A53); Warn = Color(0xFFA8651E); Danger = Color(0xFFC25045)
-                    Primary = Color(0xFFC96749); Info = Color(0xFF5269A0)
+                    Info = Color(0xFF5269A0)
                 } else {
                     Bg = Color(0xFF1C1410); Surface = Color(0xFF2B201A); SurfaceAlt = Color(0xFF140E0B)
                     Line = Color(0x1AFFE8DA); LineStrong = Color(0x30FFE8DA)
                     Ink = Color(0xFFF6EAE1); Ink2 = Color(0xFFD0B6AA); Ink3 = Color(0xFF9C8175)
                     Ok = Color(0xFF72C494); Warn = Color(0xFFE4A85D); Danger = Color(0xFFFF8879)
-                    Primary = Color(0xFFDF8556); Info = Color(0xFF8CA4D4)
+                    Info = Color(0xFF8CA4D4)
                 }
             }
-            themePrimaryOverride?.let { Primary = it }
+            Primary = Color(accent.primary)
+            OnPrimary = Color(accent.onPrimary)
         }
     }
 
@@ -204,7 +209,7 @@ object GlassPalette {
     // ============ frost 极光背景（.bgx 三色球 blur56px + 噪点 7%） ============
     // 原型色值：--acc #ff5a3c / #6a5cff / #12c4b0；运行时 acc 跟随当前角色。
     data class Aurora(
-        val c1: Color = Accent,
+        val c1: Color = CoverAccent,
         val c2: Color = Color(0xFF6A5CFF),
         val c3: Color = Color(0xFF12C4B0),
     )
@@ -589,4 +594,60 @@ object GlassMotion {
     fun <T> press(reduceMotion: Boolean): androidx.compose.animation.core.FiniteAnimationSpec<T> =
         if (reduceMotion) androidx.compose.animation.core.snap()
         else androidx.compose.animation.core.spring(dampingRatio = 0.68f, stiffness = 680f)
+}
+
+/** 主题强调色的全部输入（PR-D2a 主题单一真相源）。mode 为已解析的 "light" / "dark"。 */
+data class ThemeAccentInputs(
+    val skin: String,
+    val mode: String,
+    val explicitAccent: Int?,
+    val photoColor: Int?,
+)
+
+/** 解析结果：primary 为写入 GlassPalette.Primary 的 ARGB，onPrimary 为其上的文字色。 */
+data class ThemeAccentTokens(val primary: Int, val onPrimary: Int, val source: Source) {
+    enum class Source { EXPLICIT, PHOTO, SKIN_DEFAULT }
+}
+
+/**
+ * 主题强调色唯一决策点（纯 JVM，可单测）。
+ *
+ * 优先级：用户显式选色 > 照片取色 > 皮肤默认。显式选色**原样**作为主色（只补满 alpha），
+ * 对比度不足时只换 onPrimary，不改写用户点的颜色；照片取色是推断值，才做亮度协调。
+ */
+object ThemeAccentResolver {
+    const val DEFAULT_PRIMARY_ARGB: Int = 0xFFEC6A4A.toInt()
+    const val CLAY_LIGHT_PRIMARY_ARGB: Int = 0xFFC96749.toInt()
+    const val CLAY_DARK_PRIMARY_ARGB: Int = 0xFFDF8556.toInt()
+    private const val OPAQUE: Int = 0xFF000000.toInt()
+
+    fun skinDefaultPrimary(skin: String, light: Boolean): Int = when {
+        skin == "clay" && light -> CLAY_LIGHT_PRIMARY_ARGB
+        skin == "clay" -> CLAY_DARK_PRIMARY_ARGB
+        else -> DEFAULT_PRIMARY_ARGB
+    }
+
+    fun resolve(inputs: ThemeAccentInputs): ThemeAccentTokens {
+        val light = inputs.mode == "light"
+        val explicit = inputs.explicitAccent?.takeIf { (it ushr 24) != 0 }
+        val photo = inputs.photoColor?.takeIf { (it ushr 24) != 0 }
+        val primary: Int
+        val source: ThemeAccentTokens.Source
+        when {
+            explicit != null -> {
+                primary = explicit or OPAQUE
+                source = ThemeAccentTokens.Source.EXPLICIT
+            }
+            photo != null -> {
+                primary = com.rvc.app.ui.design.WhaleDynamicPalettePolicy.harmonizeAccentArgb(photo or OPAQUE, darkTheme = !light)
+                source = ThemeAccentTokens.Source.PHOTO
+            }
+            else -> {
+                primary = skinDefaultPrimary(inputs.skin, light)
+                source = ThemeAccentTokens.Source.SKIN_DEFAULT
+            }
+        }
+        val onPrimary = com.rvc.app.ui.design.WhaleDynamicPalettePolicy.bestOnColorArgb(primary)
+        return ThemeAccentTokens(primary, onPrimary, source)
+    }
 }

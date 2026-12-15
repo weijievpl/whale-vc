@@ -59,7 +59,8 @@ fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:(VoiceAut
     val currentRoleId = vm?.currentRoleId?.collectAsStateWithLifecycle()?.value
     val currentRoleDir = roles.firstOrNull { it.modelId == currentRoleId }?.dir
     val scope=rememberCoroutineScope()
-    val library=remember(context){SoundboardLibrary(context,AudioMixBus.soundboard)}
+    val library=remember(context){SoundboardLibrary.get(context).also { it.restoreAsync() }}
+    val soundSlots=SoundboardLibrary.slots.collectAsStateWithLifecycle().value
     val vinyl=remember(context){AudioMixBus.ensureVinyl(context.applicationContext)}
     var selectedSlot by remember{mutableIntStateOf(0)}
     var consumed by remember{mutableLongStateOf(0L)}
@@ -85,7 +86,14 @@ fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:(VoiceAut
     var gtcrnBusy by remember{mutableStateOf(false)}
     var gtcrnProgress by remember{mutableIntStateOf(0)}
     val effectPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
-        if(uri!=null){runCatching{context.contentResolver.takePersistableUriPermission(uri,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)};scope.launch(Dispatchers.IO){runCatching{library.import(selectedSlot,uri)}}}
+        if(uri!=null){
+            val slot=selectedSlot
+            scope.launch(Dispatchers.IO){
+                // 解码后落盘到私有目录，不再依赖源文件的持久授权。
+                val name=runCatching{context.contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use{c->if(c.moveToFirst())c.getString(0) else null}}.getOrNull()?.substringBeforeLast('.')
+                runCatching{library.import(slot,uri,name)}
+            }
+        }
     }
     val trackPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
         if(uri!=null){runCatching{context.contentResolver.takePersistableUriPermission(uri,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)};scope.launch(Dispatchers.IO){
@@ -114,15 +122,22 @@ fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:(VoiceAut
         // ===== 子卡 1：音效板 / 语音包 =====
         AudioGlassCard(AudioCardKey.SOUNDBOARD) {
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                for(i in 0..3) GlassSelectableCapsule(
-                    text = "槽位 ${i+1}",
-                    selected = i==selectedSlot,
-                    onClick = { selectedSlot=i; effectPicker.launch(arrayOf("audio/*")) },
-                )
+                for(i in 0..3) {
+                    val info = soundSlots.getOrNull(i)
+                    GlassSelectableCapsule(
+                        text = if (info != null) "${i+1} · ${info.name}" else "槽位 ${i+1} · 导入",
+                        selected = i==selectedSlot,
+                        // 已装载的槽点一下只选中；空槽点一下直接打开导入。
+                        onClick = { selectedSlot=i; if (info == null) effectPicker.launch(arrayOf("audio/*")) },
+                    )
+                }
             }
+            val selectedLoaded = soundSlots.getOrNull(selectedSlot) != null
             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                GlassMicroCapsule(text="叠加试播",onClick={library.play(selectedSlot,SoundboardMode.OVERLAY)})
-                GlassMicroCapsule(text="压麦试播",onClick={library.play(selectedSlot,SoundboardMode.DUCK)})
+                GlassMicroCapsule(text="叠加试播",onClick={library.play(selectedSlot,SoundboardMode.OVERLAY)},enabled=selectedLoaded)
+                GlassMicroCapsule(text="压麦试播",onClick={library.play(selectedSlot,SoundboardMode.DUCK)},enabled=selectedLoaded)
+                GlassMicroCapsule(text="替换",onClick={effectPicker.launch(arrayOf("audio/*"))},enabled=selectedLoaded)
+                GlassMicroCapsule(text="清空",onClick={val slot=selectedSlot;scope.launch(Dispatchers.IO){library.remove(slot)}},enabled=selectedLoaded)
                 GlassMicroCapsule(text="停止全部",onClick=library::stopAll)
             }
         }

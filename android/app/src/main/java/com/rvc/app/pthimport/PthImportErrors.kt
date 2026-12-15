@@ -1,6 +1,12 @@
 package com.rvc.app.pthimport
 
 /**
+ * 用户主动取消导入（PR-D2a）。继承 CancellationException：协程里自然传播，
+ * 且 PthConvert 绝不把它当成“导入失败”交给 onFail。
+ */
+class PthImportCancelled : java.util.concurrent.CancellationException("导入已取消")
+
+/**
  * 导入失败的用户可读文案（不含堆栈、不含文件绝对路径）。
  */
 object PthImportErrors {

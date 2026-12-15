@@ -6,11 +6,11 @@ package com.rvc.app.hotkey
  * must call the matching transitions when an asynchronous probe/bind completes.
  */
 class VolumeKeyTransportArbiter {
+    /** Only Root and Shizuku exist: WhaleVC never registers an accessibility key route. */
     enum class State {
-        IDLE, PROBING_ROOT, ACTIVE_ROOT, PROBING_SHIZUKU, ACTIVE_SHIZUKU,
-        PROBING_ACCESSIBILITY, ACTIVE_ACCESSIBILITY, FAILED,
+        IDLE, PROBING_ROOT, ACTIVE_ROOT, PROBING_SHIZUKU, ACTIVE_SHIZUKU, FAILED,
     }
-    enum class Channel { ROOT, SHIZUKU, ACCESSIBILITY }
+    enum class Channel { ROOT, SHIZUKU }
     enum class ProbeResult { AVAILABLE, TIMEOUT, PERMISSION_DENIED, UNAVAILABLE }
     data class KeyEvent(val code: Int, val value: Int)
 
@@ -21,7 +21,6 @@ class VolumeKeyTransportArbiter {
     @Synchronized fun activeChannel(): Channel? = when (current) {
         State.ACTIVE_ROOT -> Channel.ROOT
         State.ACTIVE_SHIZUKU -> Channel.SHIZUKU
-        State.ACTIVE_ACCESSIBILITY -> Channel.ACCESSIBILITY
         else -> null
     }
 
@@ -42,11 +41,6 @@ class VolumeKeyTransportArbiter {
         if (current != State.PROBING_SHIZUKU && current != State.ACTIVE_SHIZUKU) return null
         current = State.FAILED
         return current
-    }
-    @Synchronized fun accessibilityReady(enabledByUser: Boolean): Boolean {
-        if (current != State.PROBING_ACCESSIBILITY || !enabledByUser || stopped) return false
-        current = State.ACTIVE_ACCESSIBILITY
-        return true
     }
     @Synchronized fun fail(): State {
         activeChannel()?.let(::stopChannelBeforeSwitch)
@@ -78,8 +72,7 @@ class VolumeKeyTransportArbiter {
         if (channel != activeChannel()) return
         current = when (channel) {
             Channel.ROOT -> State.PROBING_SHIZUKU
-            Channel.SHIZUKU -> State.PROBING_ACCESSIBILITY
-            Channel.ACCESSIBILITY -> State.IDLE
+            Channel.SHIZUKU -> State.IDLE
         }
     }
 
@@ -93,7 +86,7 @@ class VolumeKeyTransportArbiter {
         const val SHIZUKU_PROBE_TIMEOUT_MS = 2_000L
 
         /** Deterministic priority policy used by production and JVM tests. */
-        fun choose(rootUsable: Boolean, shizuku: ProbeResult, accessibilityEnabled: Boolean): Channel? = when {
+        fun choose(rootUsable: Boolean, shizuku: ProbeResult): Channel? = when {
             rootUsable -> Channel.ROOT
             shizuku == ProbeResult.AVAILABLE -> Channel.SHIZUKU
             else -> null

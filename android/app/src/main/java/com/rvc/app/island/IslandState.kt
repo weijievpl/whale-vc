@@ -47,7 +47,10 @@ data class IslandSnapshot(
     val bypass: Boolean = false,
     val voiceName: String = "待命",
     val voiceRoles: List<Pair<String, String>> = emptyList(),
-    val statusText: String = "鲸变已就绪",
+    /** 持久运行态：唯一写者是 WhaleCommandCoordinator（由 EngineMode 投影）。 */
+    val runtimeStatus: String = "鲸变已就绪",
+    /** 瞬态通知：经 [IslandStateBus.notify] 发出，带序号并自动过期。 */
+    val notice: IslandNotice? = null,
     val latencyText: String = "",
     val triggerMode: IslandTriggerMode = IslandTriggerMode.HYBRID,
     val earbackEnabled: Boolean = true,
@@ -73,6 +76,21 @@ object IslandStateBus {
     }
     fun route(command: IslandCommand): Boolean { val handler = commandHandler ?: return false; handler(command); return true }
     fun update(transform: (IslandSnapshot) -> IslandSnapshot) { _snapshot.update(transform) }
+    private val noticeSeq = java.util.concurrent.atomic.AtomicLong(0L)
+
+    /** 发一条会自动过期的瞬态通知，返回其序号；不会改动运行态。 */
+    fun notify(
+        text: String,
+        ttlMs: Long = IslandNoticePolicy.DEFAULT_TTL_MS,
+        nowUptimeMs: Long = android.os.SystemClock.uptimeMillis(),
+    ): Long {
+        val seq = noticeSeq.incrementAndGet()
+        _snapshot.update { IslandNoticePolicy.post(it, seq, text, nowUptimeMs, ttlMs) }
+        return seq
+    }
+
+    /** 只在该序号仍是当前通知时清除。 */
+    fun clearNotice(seq: Long) { _snapshot.update { IslandNoticePolicy.clearIfCurrent(it, seq) } }
     fun command(command: IslandCommand): Boolean {
         val sink = commandSink
         if (sink != null) return runCatching { sink.invoke(command) }.getOrDefault(false)

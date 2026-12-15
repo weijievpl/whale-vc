@@ -85,8 +85,8 @@ object RootInputRootProbe {
     }
 }
 
-/** Process-local mutual exclusion. The root path is opt-in; accessibility is the fallback master. */
-object RootAccessibilityArbiter {
+/** Process-local single-flight gate for the opt-in Root reader; at most one su reader may run. */
+object RootInputSingleFlight {
     @Volatile private var rootActive = false
     @Synchronized fun tryStartRoot(enabled: Boolean): Boolean {
         if (!enabled || rootActive) return false
@@ -95,7 +95,6 @@ object RootAccessibilityArbiter {
     }
     @Synchronized fun rootStopped() { rootActive = false }
     fun isRootActive(): Boolean = rootActive
-    fun accessibilityMayHandle(): Boolean = !rootActive
 }
 
 internal object RootProcessCleanup {
@@ -121,7 +120,7 @@ class RootInputTransport(
     fun start(enabled: Boolean): Boolean {
         synchronized(lock) {
             if (!stopped) return true
-            if (!RootAccessibilityArbiter.tryStartRoot(enabled)) return false
+            if (!RootInputSingleFlight.tryStartRoot(enabled)) return false
             stopped = false
             onState(true, "正在通过su检测Root权限与音量键设备…")
             val scheduler = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "whale-root-key-timer").apply { isDaemon = true } }
@@ -144,7 +143,7 @@ class RootInputTransport(
             timer?.shutdownNow(); timer = null
             children = processes.toList(); processes.clear()
             readers = readerThreads.toList(); readerThreads.clear()
-            RootAccessibilityArbiter.rootStopped()
+            RootInputSingleFlight.rootStopped()
             onState(false, "Root音量键监听已停止")
         }
         children.forEach { RootProcessCleanup.destroyAndWait(it) }
@@ -218,7 +217,7 @@ class RootInputTransport(
                 machine.reset()
                 if (!stopped) {
                     stopped = true
-                    RootAccessibilityArbiter.rootStopped()
+                    RootInputSingleFlight.rootStopped()
                     onState(false, failure)
                 }
                 readerThreads.remove(Thread.currentThread())

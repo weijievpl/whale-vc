@@ -99,6 +99,8 @@ object UniversalVoiceCatalog {
         val attribution: String? = null,
         val coverUrl: String? = null,
         val defaultPreset: ModelPreset? = null,
+        /** 可选分类标签（如 男声/女声/角色），旧目录没有该字段时为空，向后兼容。 */
+        val tags: List<String> = emptyList(),
     ) {
         /** 一键下载前置条件：许可已声明且可商用（与 Catalog.RoleEntry.canOneTapDownload 同义）。 */
         val canOneTapDownload: Boolean get() = hasMeaningfulLicense(license) && isCommerciallyUsable(license)
@@ -248,6 +250,12 @@ object UniversalVoiceCatalog {
         val coverUrl = obj.optString("coverUrl").trim().takeIf { it.isNotBlank() }
             ?.let { SharedDownloader.validateHttpsSource("coverUrl", it)?.url
                 ?: throw IllegalArgumentException("coverUrl 必须是 HTTPS") }
+        fun parseTags(arr: org.json.JSONArray?): List<String> {
+            if (arr == null) return emptyList()
+            // 只接受短的纯文本标签：去空白、去重、最多 8 个、每个最多 12 个字符，坏值直接丢弃。
+            return (0 until arr.length()).mapNotNull { i -> (arr.opt(i) as? String)?.trim()?.takeIf { it.isNotEmpty() && it.length <= 12 } }
+                .distinct().take(8)
+        }
         val preset = obj.optJSONObject("defaultPreset")?.let { p ->
             val value = ModelPreset(
                 key = p.optInt("pitch", p.optInt("key", 0)),
@@ -281,6 +289,7 @@ object UniversalVoiceCatalog {
             attribution = attribution,
             coverUrl = coverUrl,
             defaultPreset = preset,
+            tags = parseTags(obj.optJSONArray("tags")),
         )
         val problems = checkEntry(entry)
         require(problems.isEmpty()) { problems.joinToString("; ") }

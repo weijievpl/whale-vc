@@ -97,7 +97,7 @@ object WhaleCommandCoordinator {
             snapshot.copy(
                 engineRunning = current == EngineMode.PREVIEW || current == EngineMode.INJECTING,
                 bypass = current == EngineMode.BYPASS,
-                statusText = when (current) {
+                runtimeStatus = when (current) {
                     EngineMode.INJECTING -> "变声注入运行中"
                     EngineMode.PREVIEW -> "变声运行中"
                     EngineMode.RUNNING -> "正在启动变声…"
@@ -136,7 +136,7 @@ object WhaleCommandCoordinator {
             when (command) {
                 IslandCommand.StopEngine -> {
                     RvcAudioService.stopEverythingAsync(app)
-                    IslandStateBus.update { it.copy(statusText = "请打开鲸变主界面完成停机") }
+                    IslandStateBus.notify("请打开鲸变主界面完成停机", com.rvc.app.island.IslandNoticePolicy.ERROR_TTL_MS)
                 }
                 IslandCommand.ToggleEngine, IslandCommand.ToggleBypass -> when (targetMode) {
                     EngineMode.BYPASS, EngineMode.OFF -> RvcAudioService.stopEverythingAsync(app)
@@ -149,7 +149,7 @@ object WhaleCommandCoordinator {
                     AppAudioPreview.muteLocalPlayback = !command.enabled
                 }
                 is IslandCommand.SelectVoice -> {
-                    IslandStateBus.update { it.copy(statusText = "请打开鲸变主界面完成切换音色") }
+                    IslandStateBus.notify("请打开鲸变主界面完成切换音色", com.rvc.app.island.IslandNoticePolicy.ERROR_TTL_MS)
                     return false
                 }
                 else -> return false

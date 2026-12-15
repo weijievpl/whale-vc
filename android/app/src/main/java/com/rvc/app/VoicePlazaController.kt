@@ -274,6 +274,7 @@ object VoicePlazaController {
                 currentCoroutineContext().ensureActive()
                 var failReason: String? = null
                 publish("正在手机端量化优化音色…", 76)
+                val convertJob = currentCoroutineContext()[kotlinx.coroutines.Job]
                 val result = PthConvert.runFiles(
                     ctx = appCtx,
                     pthFile = req.pthFile,
@@ -284,6 +285,7 @@ object VoicePlazaController {
                         publish(msg, scaled)
                     },
                     onFail = { reason -> failReason = reason },
+                    isCancelled = { convertJob?.isActive == false },
                 )
                 if (result == null) {
                     onStatus("量化「${entry.name}」失败：${failReason ?: "未知原因"}")

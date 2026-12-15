@@ -321,6 +321,16 @@ object AppAudioPreview {
         }
     }
 
+    /**
+     * 滑块实时生效（PR-D2a / P2-13）：把四个参数作为一份不可变快照交给正在运行的原生引擎，
+     * 下一块开始生效，不重启试听。返回 false 表示当前没有运行中的引擎。
+     */
+    fun updateLiveParams(key: Int, rms: Float, indexRate: Float, protect: Float): Boolean {
+        val engine = activeNativeEngine?.takeIf { it.running } ?: return false
+        engine.updateLiveParams(com.rvc.app.nativeengine.LiveVoiceParams.clamped(key.toFloat(), indexRate, rms, protect))
+        return true
+    }
+
     fun start(
         context: Context,
         core: RvcCore,
@@ -495,8 +505,10 @@ object AppAudioPreview {
                     modelStore = NativeModelStore(),
                     f0Kind = f0Kind,
                     pitchShift = key.toFloat(),
-                    indexRate = 0.3f, // M3 实时检索口径；旧 Python DEFAULT_INDEX_RATE=0.2 不混用。
+                    // P2-13：检索率与音量包络使用 UI 传入的真实值（不再写死）。
+                    indexRate = indexRate.coerceIn(0f, 1f),
                     protect = protect.coerceIn(0f, 0.5f),
+                    rmsMix = rms.coerceIn(0f, 1f),
                     backend = backend,
                     splice = splice,
                     qnnContext = if (backend == NativeEngineConfig.BackendPreference.QNN) context.applicationContext else null,
