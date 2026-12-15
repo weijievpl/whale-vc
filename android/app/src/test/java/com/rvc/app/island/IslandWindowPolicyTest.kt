@@ -61,4 +61,27 @@ class IslandWindowPolicyTest {
             assertFalse(placement.microDot);assertFalse(placement.notTouchable)
         }
     }
+
+    @Test fun expandedSafeTopFallsBackToDimenAndFloorWhenServiceInsetsAreZero() {
+        // Service context on Android 14–17 may return 0 insets and null cutout.
+        val withDimen = IslandWindowPolicy.expandedSafeTopPx(cutoutTopPx = 0, insetStatusBarPx = 0, dimenStatusBarPx = 128, density = 3f)
+        assertEquals(128 + 24, withDimen)
+        val allZero = IslandWindowPolicy.expandedSafeTopPx(cutoutTopPx = 0, insetStatusBarPx = 0, dimenStatusBarPx = 0, density = 3f)
+        assertEquals(108 + 24, allZero)
+    }
+
+    @Test fun expandedSafeTopHonorsLargerCutoutOrStatusBarInset() {
+        val top = IslandWindowPolicy.expandedSafeTopPx(cutoutTopPx = 150, insetStatusBarPx = 120, dimenStatusBarPx = 110, density = 3.5f)
+        assertEquals(150 + 28, top)
+    }
+
+    @Test fun expandedFlagsOmitNoLimitsWhileCollapsedRetainsCutoutPlacement() {
+        val expandedFlags = IslandWindowPolicy.islandFlags(expanded = true, mode = IslandTriggerMode.HYBRID)
+        val collapsedFlags = IslandWindowPolicy.islandFlags(expanded = false, mode = IslandTriggerMode.HYBRID)
+        val noLimits = android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+        val watchOutside = android.view.WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        assertEquals(0, expandedFlags and noLimits)
+        assertNotEquals(0, expandedFlags and watchOutside)
+        assertNotEquals(0, collapsedFlags and noLimits)
+    }
 }

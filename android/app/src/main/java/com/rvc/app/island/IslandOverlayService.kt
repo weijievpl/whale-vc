@@ -25,10 +25,16 @@ import com.rvc.app.BackgroundServiceNotice
 /** User-enabled WindowManager overlay controller; permission and attachment failures remain off. */
 class IslandOverlayService : Service() {
     private var host: FloatingIslandHost? = null
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
     private val prefs by lazy { getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     private var fallbackBackend: WhaleCommandCoordinator.Backend? = null
     private var overlayPort: WhaleCommandCoordinator.OverlayPort? = null
+
+    private fun runOnMain(block: () -> Unit) {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) block()
+        else mainHandler.post(block)
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -43,24 +49,30 @@ class IslandOverlayService : Service() {
         val port = object : WhaleCommandCoordinator.OverlayPort {
             override fun execute(command: IslandCommand): Boolean = when (command) {
                 IslandCommand.ToggleExpand -> {
-                    if (IslandTriggerPolicy.acceptsTouch(IslandStateBus.snapshot.value.triggerMode)) {
-                        setExpanded(!IslandStateBus.snapshot.value.expanded)
+                    runOnMain {
+                        if (IslandTriggerPolicy.acceptsTouch(IslandStateBus.snapshot.value.triggerMode)) {
+                            setExpanded(!IslandStateBus.snapshot.value.expanded)
+                        }
                     }
                     true
                 }
                 is IslandCommand.TriggerToggle -> {
-                    if (IslandTriggerPolicy.accepts(IslandStateBus.snapshot.value.triggerMode, command.source)) {
-                        setExpanded(!IslandStateBus.snapshot.value.expanded)
+                    runOnMain {
+                        if (IslandTriggerPolicy.accepts(IslandStateBus.snapshot.value.triggerMode, command.source)) {
+                            setExpanded(!IslandStateBus.snapshot.value.expanded)
+                        }
                     }
                     true
                 }
-                is IslandCommand.SetExpanded -> { setExpanded(command.expanded); true }
-                is IslandCommand.SetFloating -> { setFloating(command.enabled); true }
-                is IslandCommand.SetTriggerMode -> { setTriggerMode(command.mode); true }
-                is IslandCommand.Move -> { host?.updatePosition(command.x, command.y); true }
+                is IslandCommand.SetExpanded -> { runOnMain { setExpanded(command.expanded) }; true }
+                is IslandCommand.SetFloating -> { runOnMain { setFloating(command.enabled) }; true }
+                is IslandCommand.SetTriggerMode -> { runOnMain { setTriggerMode(command.mode) }; true }
+                is IslandCommand.Move -> { runOnMain { host?.updatePosition(command.x, command.y) }; true }
                 IslandCommand.ResetPosition -> {
-                    IslandStateBus.update { it.copy(expanded = false) }
-                    host?.resetToSafeAnchor()
+                    runOnMain {
+                        IslandStateBus.update { it.copy(expanded = false) }
+                        host?.resetToSafeAnchor()
+                    }
                     true
                 }
                 else -> false
@@ -139,7 +151,7 @@ class IslandOverlayService : Service() {
             IslandStateBus.update { it.copy(expanded = false) }
             return
         }
-        val attached = host?.show() == true
+        val attached = host?.show(state.expanded) == true
         if (!attached) {
             prefs.edit().putBoolean(KEY_ENABLED, false).apply()
             IslandStateBus.update { it.copy(floating = false, expanded = false) }; IslandStateBus.notify("悬浮窗未能显示，请检查权限", IslandNoticePolicy.ERROR_TTL_MS)
