@@ -49,4 +49,15 @@ class M1SafetySourceTest {
         assertTrue(engine.contains("ctx ?: cachedAppCtx"))
         assertTrue(engine.contains("life.beginAfterCleanup"))
     }
+
+    @Test fun d3aGenerationAndTrackGuardsPreserveWechatA11yBoost() {
+        val service = src("com/rvc/app/inject/WhaleInjectorService.kt")
+        val policy = src("com/rvc/app/inject/InjectorGenerationPolicy.kt")
+        assertTrue(policy.contains("data class InjectorOpToken"))
+        assertTrue(service.contains("activeRebuildId"))
+        assertTrue(service.contains("armGen++"))
+        assertTrue(service.contains("WRITE_BLOCKING"))
+        assertTrue(service.contains("sysA11yUids"))
+        assertTrue(service.contains("a11yBoost"))
+    }
 }

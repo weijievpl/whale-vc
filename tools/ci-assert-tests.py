@@ -54,7 +54,8 @@ import xml.etree.ElementTree as ET
 # PR-D1 command ownership/lifecycle source guards (+4=1085); only increase.
 # PR-D1 FGS API fallback, bypass priority and explicit StopEngine regressions (+2=1087); only increase.
 # PR-D2a zero-a11y/theme/island/ModelScope/PthConvert/live-params/soundboard guards (+76=1163); only increase.
-DEFAULT_MIN_TESTS = 1163
+# PR-D3A Injector generation source guard (+1=1164); only increase.
+DEFAULT_MIN_TESTS = 1164
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

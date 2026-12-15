@@ -159,6 +159,9 @@ class WhaleInjectorService : Binder {
     @Volatile private var trackRebuilding = false
     /** 每次后台重建 +1；超时放弃后迟到建成的轨道按代数作废。 */
     @Volatile private var trackGen = 0
+    @Volatile private var nextCycleId = 0L
+    @Volatile private var activeCycleId = 0L
+    @Volatile private var activeRebuildId = 0L
     /** 最近一次建轨道失败 / 超时的时刻（0 = 没有）。 */
     @Volatile private var trackFailNs = 0L
     private val TRACK_REBUILD_WAIT_MS = 1500L
@@ -603,7 +606,7 @@ class WhaleInjectorService : Binder {
         if (cycling || trackRebuilding) { liveDropSamples += sizeBytes / FRAME_BYTES; return true }
         if (!nbWrite) {
             outBusySinceNs = System.nanoTime()
-            try { return writeOut(b, sizeBytes) } finally { outBusySinceNs = 0L }
+            try { return writeOut(b, sizeBytes, armGen) } finally { outBusySinceNs = 0L }
         }
         var t = track ?: return cycling
         val t0 = System.nanoTime()
@@ -626,7 +629,7 @@ class WhaleInjectorService : Binder {
                     if (w == AudioTrack.ERROR_BAD_VALUE && off == 0) {
                         nbWrite = false
                         slog('W', "注入轨道不支持非阻塞写（$w），本次变声退回阻塞写")
-                        return writeOut(b, sizeBytes)
+                        return writeOut(b, sizeBytes, armGen)
                     }
                     slog('W', "AudioTrack.write=$w，尝试重建注入轨道")
                     if (!rebuildTrack()) { lastError = "AudioTrack.write=$w"; return false }
@@ -685,10 +688,11 @@ class WhaleInjectorService : Binder {
     }
 
     /** 阻塞写回退（注入轨道不支持非阻塞写时用）。 */
-    private fun writeOut(b: ByteArray, sizeBytes: Int): Boolean {
+    private fun writeOut(b: ByteArray, sizeBytes: Int, expectedArmGen: Int): Boolean {
         val t = track ?: return false
         var off = 0
         while (off < sizeBytes) {
+            if (!running || expectedArmGen != armGen || cycling) return true
             val w = runCatching { t.write(b, off, sizeBytes - off, AudioTrack.WRITE_BLOCKING) }.getOrNull() ?: return false
             if (w <= 0) return false
             off += w
@@ -713,38 +717,62 @@ class WhaleInjectorService : Binder {
 
     /** 后台重建注入轨道（限时）：new AudioTrack 阻塞约 9 s 才抛错时不等它，超时直接重新注册策略。 */
     private fun rebuildTrackTimed(waitMs: Long): Boolean {
-        if (trackRebuilding) return false
-        trackRebuilding = true
-        val gen = ++trackGen
+        if (!running || trackRebuilding) return false
+        val rebuildId = synchronized(this) {
+            if (trackRebuilding) return@synchronized -1L
+            trackRebuilding = true
+            ++trackGen
+            trackGen.toLong()
+        }
+        if (rebuildId < 0L) return false
+        val token = InjectorOpToken(armGen, rebuildId)
         return try {
-            val fut = FutureTask { rebuildTrack() }
+            val fut = FutureTask { rebuildTrack(token) }
             Thread(fut, "whale-rebuild-track").apply { isDaemon = true; start() }
             val ok = runCatching { fut.get(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrDefault(false)
             if (!ok) trackFailNs = System.nanoTime()
-            if (gen != trackGen) false else ok
-        } finally { trackRebuilding = false }
+            ok && InjectorGenerationPolicy.canCommit(InjectorOpToken(armGen, rebuildId), token, running)
+        } finally {
+            // The worker clears trackRebuilding only when it actually exits.
+        }
     }
 
     /** 同步重建注入轨道：旧轨 stop/release，新轨 play。失败返回 false（调用方走 cyclePolicy）。 */
-    private fun rebuildTrack(): Boolean = runCatching {
+    private fun rebuildTrack(token: InjectorOpToken = InjectorOpToken(armGen, 0L)): Boolean = runCatching {
         val pol = policy ?: return false
         val mix = mixObj ?: return false
-        val old = track
-        runCatching { old?.stop() }; runCatching { old?.release() }
-        track = null
         val t = newInjectTrack(pol, mix) ?: return false
         if (t.state != AudioTrack.STATE_INITIALIZED) { runCatching { t.release() }; return false }
         t.play()
-        track = t
+        val old = synchronized(this) {
+            if (!InjectorGenerationPolicy.canCommit(InjectorOpToken(armGen, token.opId), token, running)) {
+                runCatching { t.stop() }; runCatching { t.release() }
+                return@runCatching false
+            }
+            val previous = track
+            track = t
+            previous
+        }
+        runCatching { old?.stop() }; runCatching { old?.release() }
         slog('I', "注入轨道已重建（方式=${trackWay}）")
         true
-    }.getOrDefault(false)
+    }.getOrDefault(false).also {
+        if (token.opId != 0L) synchronized(this) {
+            if (activeRebuildId == token.opId) {
+                activeRebuildId = 0L
+                trackRebuilding = false
+            }
+        }
+    }
 
     /** 重新注册注入策略：撤掉注入让对方先开麦（最多等 3 s），再重新接管（最多重试 3 次，间隔 300 ms）。 */
     private fun cyclePolicy(why: String? = null) {
         if (cycling) return
         cycling = true
         val gen = armGen
+        val cycleId = ++nextCycleId
+        activeCycleId = cycleId
+        val token = InjectorOpToken(gen, cycleId)
         Thread({
             try {
                 slog('W', (why ?: "重新接管") + " ${recDetail()}，撤掉注入让对方先开麦，再重新接管")
@@ -755,12 +783,17 @@ class WhaleInjectorService : Binder {
                 while (running && !appRecording() && System.nanoTime() - t0 < 3_000_000_000L) Thread.sleep(20)
                 val seen = appRecording()
                 Thread.sleep(50)
-                if (!running || gen != armGen) return@Thread
+                if (!running || armGen != token.armGen || activeCycleId != token.opId) return@Thread
                 val c = shellCtx; val m = am
                 var err: String? = null
                 for (i in 0 until 3) {
-                    if (!running || gen != armGen) return@Thread
+                    if (!running || armGen != token.armGen || activeCycleId != token.opId) return@Thread
                     err = if (c == null || m == null) "没有 Context" else buildAndRegister(targetUids, c, m, armPresets)
+                    if (!running || armGen != token.armGen || activeCycleId != token.opId) {
+                        unregister()
+                        runCatching { track?.stop() }; runCatching { track?.release() }; track = null
+                        return@Thread
+                    }
                     if (err == null) break
                     slog('W', "重新接管第 ${i + 1} 次失败：$err")
                     unregister()
@@ -768,7 +801,7 @@ class WhaleInjectorService : Binder {
                 }
                 if (err != null) { slog('E', "重新接管失败：$err"); lastError = err; running = false }
                 else slog('I', "已重新接管（撤掉 ${(System.nanoTime() - t0) / 1_000_000}ms，${if (seen) "对方已开麦" else "仍没看到对方录音"}）${recDetail()}")
-            } catch (t: Throwable) { slog('E', "重新接管出错", t) } finally { if (gen == armGen) cycling = false }
+            } catch (t: Throwable) { slog('E', "重新接管出错", t) } finally { if (activeCycleId == cycleId) { activeCycleId = 0L; cycling = false } }
         }, "whale-recycle").apply { isDaemon = true; start() }
     }
 
@@ -1157,6 +1190,8 @@ class WhaleInjectorService : Binder {
 
     @Synchronized
     private fun disarm(why: String) {
+        armGen++
+        activeCycleId = 0L
         stopShellMic(0L, "disarm: $why")
         if (!running && policy == null) return
         running = false
