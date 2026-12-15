@@ -1,113 +1,98 @@
 # 鲸变 · WhaleVC
 
-[![English README](https://img.shields.io/badge/README-English-blue.svg)](README_EN.md)
 [![Release: v0.9.0](https://img.shields.io/badge/Release-v0.9.0-brightgreen.svg)](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.0)
-[![Main: v0.9.0](https://img.shields.io/badge/Main-v0.9.0-brightgreen.svg)](CHANGELOG.md)
-[![APK: 18.88 MiB](https://img.shields.io/badge/APK-18.88%20MiB-blue.svg)](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.0)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![Platform: Android 10+](https://img.shields.io/badge/Platform-Android%2010%2B-green.svg)](https://developer.android.com)
-[![Tests: 872 @Test](https://img.shields.io/badge/Tests-872%20%40Test-green.svg)](tools/ci-assert-tests.py)
-[![Engine: 48kHz Kotlin + ORT](https://img.shields.io/badge/Engine-48kHz%20Kotlin%20%2B%20ORT-purple.svg)](https://onnxruntime.ai)
+[![Tests: 1238 @Test](https://img.shields.io/badge/Tests-1238%20%40Test-green.svg)](tools/ci-assert-tests.py)
+[![16KB ELF](https://img.shields.io/badge/arm64-16KB%20ELF%20aligned-purple.svg)](tools/check-16kb-elf.py)
+[![English README](https://img.shields.io/badge/README-English-blue.svg)](README_EN.md)
 
 **安卓端本地实时 AI 变声器（GPL-3.0 开源免费）。**
-说话的同时，手机在本地直接把你的声音实时转换成任意 RVC 音色——**不联网、不上传音频、不设账号**；通过 **免 Root（Shizuku）** 或 **Root** 虚拟麦克风注入，把变声后的声音实时送进微信 / QQ / 游戏 / 语音连麦 / 直播等任意录音应用：对方听到的就是变声后的你。
+说话的同时，手机在本地把你的声音实时转换成任意 RVC 音色：**不上传音频、不设账号**。变声后的声音通过 **Shizuku 免 Root** 或 **Root** 虚拟麦克风注入，实时送进微信 / QQ / 游戏 / 连麦 / 直播等录音应用；两者都不可用时，自动回退为本机试听。
 
-也能当离线工坊用：选一段音频或视频，整段转换成目标音色，A/B 对比后直接分享。
-
-> **版本说明：**
-> - 当前最新正式发行版本 **v0.9.0**（2026-12-11），`versionCode=257`。官方 `app-release.apk` 实测 **19,795,483 B = 18.88 MiB**，SHA-256 `1b2dbf8692f1fa0d7a30d48eaa0583fc305dc28224d92b657a0bb2639c036343`；可在 [GitHub Release](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.0) 下载，并可通过应用内 OTA 更新。
-> - 本 README 描述 v0.9.0 功能范围，以 main release commit `c85807b4b8860c7a457cb3a66dd55320f8eb4a71` 为准；标注「待真机验证 / 实验中 / 规划中」的功能仍需对应设备或端到端验证。
-
----
-
-## 核心亮点
-
-| 亮点 | 状态 | 一句话说明 |
-|---|:---:|---|
-| 本地实时 RVC 变声，48 kHz / 960 块 | ✅ 已落地 | 全程手机本地推理，零云端音频上传，零账号登录 |
-| Rootless (Shizuku) → Root 自动回退 / 纯试听兜底一键变声 | ✅ 已落地 | 启动后自动选择授权可用的注入通道；注入不可用仍保留本机试听 |
-| 首页 / 灵动岛实时耳返监听 | ✅ 已落地 | 独立开关本机耳返播放；关闭只静音本机监听，不影响虚拟麦注入 |
-| 新配置默认覆盖 6 类录音源（含 MIC） | ✅ 已落地 | 覆盖普通 MIC（如微信 / 录音机）及其余录音源；已有用户设置保留 |
-| 自研 C++17 Whale DSP 机架（WhaleRack） | ✅ 已落地（真机听感待验证） | 噪声门 / 5 段 EQ / 高通 / 压缩 / 16 线 FDN 混响，逐样本原地处理；混响默认关闭 |
-| 非商用 `libech_dsp.so` 已彻底移除 | ✅ 已落地（main） | 改由自研 `libwhale_dsp.so` 接管；**v0.8.0 发布包仍含旧 `.so`**，以 v0.9.0 发布资产解包为准 |
-| 大核绑核 CpuPin + ADPF + 自动分档 | ✅ 已落地（待真机验证） | 代码已接线；设备表现与分档阈值待真机校准 |
-| Oboe AAudio 低延迟输出 | 🧪 实验中（默认关闭） | 需用户显式开启，失败自动回退 AudioTrack，待真机验证 |
-| RNNoise / GTCRN / DPDFNet 三选一降噪 | ✅ / ✅ / 🧪 | 三者互斥，不叠加；DPDFNet 为 Debug 实验，落地延迟 20 ms |
-| 手机端直接导入原版 `.pth`，单档快编 | ✅ 已落地 | 可只建单档高速量化；`.index` 可附带导入 |
-| 角色档案：参考音频提取声纹档案 | ✅ 已落地 | 最长 10 秒参考音频，最短 2 秒 |
-| 零元双源音色广场（纯 Apache-2.0，PR #80） | 🧭 规划中 / 实验中 | 解析与下载计划代码、6 角色目录数据已合入；广场 UI 未接线，端到端导入待验证 |
-| 液态玻璃底栏 + 灵动岛 + 音效板 + 黑胶 + 照片取色 | ✅ 已落地 | 灵动岛多机型挖孔定位待真机验证 |
-| ROM 保活引导：5 国产 + 三星 + AOSP | ✅ 已落地 | 形式为引导跳转，非自动保活 |
-| 872 条 `@Test`，CI 棘轮下限 872 | ✅ 已落地 | 872 条源码测试，CI 逐项验证零失败 / 零跳过；密钥扫描已接入 CI |
-
-> ~~已删除的旧描述~~：本版确认并提供「实时耳返监听」开关，不再沿用旧版「尚无耳返」说明。也不再写「仅高通 NPU」「仅 Root」——ORT CPU 是默认引擎，QNN NPU 组件默认关闭、按需下载；Shizuku 与 Root 注入均可用，无注入权限时保留纯试听。
+> [!NOTE]
+> 本 README 以 `main` 分支源码为准（`main` 版本号仍为 `0.9.0` / `versionCode 257`）。
+> 最新正式发行版是 **[v0.9.0](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.0)**；下文标注 **main** 的功能（模型库改版、灵动岛修复、零无障碍盲操、注入代际防护等）在 v0.9.0 之后合入，**尚未进入正式 Release**。
 
 ---
 
 ## 1 分钟 Quick Start
 
-1. **安装**：从 [v0.9.0 Release](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.0) 下载官方签名 `app-release.apk`，或从旧版 App 内「设置 → 检查更新」一键 OTA 升级。首次进入按引导授予麦克风、全部文件访问、后台电池无限制与常驻通知权限。
-2. **拿基础模型**：在「设置 → 原生引擎」点击下载或本地导入 `HuBERT` 与 `RMVPE` 基础模型（仅在你主动点击时联网）。
-3. **导入音色**：在「模型」页点右上角 **`+ 导入`**，直接选原版 RVC `.pth`（可附 `.index`）或 `.zip` 音色包，手机端自动完成量化注册；需要单档快编时可在导入时只建单档。
-4. **开变声**：在首页打开「一键变声」；本机音频引擎就绪后会先尝试 Shizuku 注入，Shizuku 不可用时自动尝试 Root；注入权限均不可用或失败时，仍保留纯试听。首页与灵动岛均可切换耳返监听；下拉快捷设置磁贴也可一键启停。
+1. **安装**
+   - 正式版：从 [v0.9.0 Release](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.0) 下载官方签名 `app-release.apk`（包名 `com.whalevc.app`，支持应用内 OTA）。
+   - 尝鲜 main：打开任意一次成功的 [`verify` 工作流运行](https://github.com/weijievpl/whale-vc/actions/workflows/verify.yml)，下载 `design-preview-apk` 产物（包名 `com.whalevc.design`，可与正式版共存，保留 7 天）。
+2. **授权**：按首次引导授予麦克风、通知、后台电池无限制等权限；免 Root 注入需要先运行官方 [Shizuku](https://github.com/RikkaApps/Shizuku)。
+3. **基础模型**：「设置 → 原生引擎」下载或本地导入 `HuBERT` 与 `RMVPE`（只在你主动点击时联网）。
+4. **选音色**：底栏「音色」→ 在 `我的模型 | 内置模型 | 魔搭社区` 中挑一个，或点虚线 **`+ 导入模型`** 卡导入 `.pth`（可附 `.index`）/ `.zip`。
+5. **开变声**：「总线」页点 **一键变声**。引擎依次尝试 Shizuku → Root 注入，都不可用时保留本机试听；耳返监听可在首页 / 灵动岛独立开关。
 
 ---
 
-## 功能一览
+## 状态速览
 
-### 1. 液态玻璃导航与灵动岛悬浮工作台（PR #71）
-- `backdrop-android:2.0.0` 提供实时背景模糊与水滴折射底栏；手指拖动时图标同步高亮，松手才切页。
-- 黑曜石灵动岛按顶部挖孔定位，横竖屏重新居中；手机小屏展开铺满，平板 / 横屏展开为居中最多 420 dp 卡片；点外部收起，静止 4 秒后胶囊淡化。**多机型挖孔定位待真机验证。**
-- 仅触摸、仅音量键、混合三档触发模式；Root 音量键（默认关闭）与零读屏无障碍互斥。
-- 四格音效板连接真实 48 kHz 混音总线，支持叠加 / 压麦；照片背景主题与主色联动。
-
-### 2. 实时音频、黑胶与语音增强（PR #72 / #73）
-- 48 kHz 音效板与共享软限幅；本地黑胶流式伴奏及 Android `MediaSession` 播放器控制，不需第三方账号。
-- RNNoise 环境残差延时对齐融合；Silero VAD 和 GTCRN 按需下载 / 导入并验 SHA-256，不增大基础 APK。
-- 一键语音自标定、参考音频提取角色档案（**最长 10 秒，最短 2 秒**）、六套音频机架预设及实时双口径延迟 HUD。
-
-### 2.5 一键变声与实时耳返监听（PR #82）
-- 首页一键启动本机音频；引擎就绪后优先走 Shizuku，缺少 Shizuku 时检测 Root 并切换；注入失败也不丢本机试听。首页 / 灵动岛可独立开关实时耳返，关闭监听只静音本机播放，不会静音虚拟麦输出。
-- 新安装配置默认覆盖全部 6 类录音源（含普通 MIC，例如微信 / 录音机）；原有用户保存的目标列表继续优先使用。
-
-### 3. 全原生引擎：Whale DSP 机架、绑核与降噪三选一（PR #79）
-- **Whale DSP 机架已落地**：`whale_dsp_rack.hpp`（C++17，编译为 `libwhale_dsp.so`），噪声门（阈值 −50 dB）、5 段 EQ（120 / 400 / 1000 / 3000 / 8000 Hz，Q 0.9）、高通（80 Hz）、压缩（阈值 −24 dB，ratio 3.0）、16 线 FDN 混响（wet 0.12）；逐样本原地处理，热路径零堆分配。**混响默认关闭**，6 个预设均不启用混响。Airwindows Galactic 仅为混响拓扑参考，**未移植上游代码**。真机听感待验证。
-- **非商用依赖已移除**：v0.9.0 Release APK 已逐项解包确认无 `libech_dsp.so`，含自研 `libwhale_dsp.so`；`EchidnaRack.kt` 保留兼容类名/JNI 符号并加载新实现。较早的 v0.8.0 APK 仍含旧库。
-- **性能调优已落地（待真机验证）**：大核绑核 CpuPin（特征 / 合成线程绑核、ORT 线程亲和性、播放线程绑大核）、Android 12+（API 31+）ADPF 性能提示会话、DeviceTierAutoTuner 按逻辑核数 / 大核 id 自适应线程与档位——代码已接线，设备表现与分档阈值待真机校准。
-- **Oboe AAudio 输出为实验中**：默认关闭，需用户显式开启（且 API ≥ 26、AEC 可用），失败自动回退 AudioTrack；待真机验证。
-- **降噪是互斥三选一，不是三级叠加**：RNNoise（默认轻降噪，已落地）、GTCRN（按需验签下载，模型不随 APK 打包，已落地，待真机验证）、DPDFNet（Debug 实验开关，仅本次进程，落地延迟 **20 ms**，即 2 hops × 480 采样 @48 kHz；Kotlin / ORT 一致性与设备验收未完成）。三者开启其一即关闭其余。
-
-### 4. 导入、音色广场与更新（PR #80 与既有功能）
-- 手机端直接导入原版 RVC `.pth`（32k / 40k / 48k，v1 / v2），可附 `.index`；支持按需单档快编（只建单档，占比 12%–95% 可选），导入过程显示 0%–100% 阶段进度。
-- **音色广场（PR #80）目前为规划中 / 实验中**：通用广场解析与下载计划代码（`UniversalVoiceCatalog` / `UniversalVoiceImportPlan`）及 `docs/catalog/catalog_v2_apache2.json`（schema v2，6 个纯 Apache-2.0 Nekochu VCTK 角色，Hugging Face + ModelScope 双源镜像）已合入 main；但生产代码中零调用点，广场 UI 仍走旧 v1 流程，File→Uri 交接与 `.index` 直通（`PthConvert.run` 写死 `indexBin = null`）未验证，端到端下载导入待真机验证。**不可写成「音色广场已上线」。**
-- 正式 Release 由 GitHub Actions 签名；App 内 OTA 在安装前核验 SHA-256。官方包 `com.whalevc.app`，体验包 `com.whalevc.design`。
-
-| 包名 | 用途 |
-|---|---|
-| `com.whalevc.app` | 正式版「鲸变」（官方正式签名，支持应用内 OTA 原地升级） |
-| `com.whalevc.design` | UI 测试版「鲸变 UI」，可与正式版共存 |
-
-### 5. 音量键盲操：三级接力（待真机验证）
-- Root 优先 → Shizuku 探测（2 秒超时）→ 无障碍兜底，三级接力代码已合入；Shizuku 通道为 UserService 进程（uid=2000）直读 `/dev/input/event*`，仅保留音量键码 114 / 115，其余丢弃。
-- **Shizuku 通道待真机验证**（SELinux / 权限链无设备证据）；Root 音量键已在小米 15 Pro 实机验证可用。注意：第 8 炮的 `ShizukuInputTransport.kt` 文件名在 main 中不存在，main 用的是 `ShizukuVolumeKeyTransport.kt` + `VolumeKeyUserService.kt`。
-
-### 6. CI 与开源合规
-- **872 条 `@Test`**（源码注解实数），**CI 棘轮下限 872**（`tools/ci-assert-tests.py` 的 `DEFAULT_MIN_TESTS`）；旧版 README / CHANGELOG 的 632 已作废。872 只是源码注解数，不等于「已跑通」——全绿以 GitHub Actions 记录为准。
-- 密钥扫描已接入 CI（`verify.yml` 的 `secrets` job 与 `release.yml` 均跑 `tools/check-no-secrets.sh`）；Release 已启用 R8 混淆，但 R8 keep 断言脚本（`tools/assert-r8-m1-keeps.py`）**未接入 CI**——合规门禁为「部分落地」，不是「双重门禁已全接入」。
-- PR #80 自身与合并后 main 的 verify 运行均为 Status Success（3 个 job 全过）；PR #79 合并后 main 的运行亦为 Status Success。详见 `CHANGELOG.md`。
+| 模块 | 状态 | 说明 |
+|---|:---:|---|
+| 48 kHz 本地实时 RVC 变声 | ✅ v0.9.0 | 全程端上推理，零云端音频上传，零账号 |
+| Shizuku → Root → 本机试听自动回退 | ✅ v0.9.0 | 免 Root 注入含微信并发不抢麦（`sysA11yUids` / `a11yBoost`） |
+| PR-B2.7 稳态注入节拍 | ✅ main | 单调绝对节拍 + 积压裁旧留新，输出环约 50 ms |
+| PR-D3-A 注入代际防护 | ✅ main | `WhaleInjectorService` 独立 `genLock`，迟到旧操作不再误伤新会话 |
+| 三源模型库（我的 / 内置 / 魔搭社区） | ✅ main | 双列大封面网格、分类标签与「最近使用」、当前音色迷你条、实时参数弹层 |
+| 120 Hz 液态玻璃 UI + 黑曜石灵动岛 | ✅ main | 零全屏离屏模糊；灵动岛展开 / 收起重建窗口防裁切 |
+| 零无障碍音量键盲操（Shizuku 双引擎 / Root） | ✅ main | 已清除全部 `AccessibilityService` |
+| 命令协调器 `WhaleCommandCoordinator` + `EngineMode` | ✅ main | 进程级单一状态源，共享低优先级 `specialUse` 控制通知 |
+| PR-D3-B 试听会话 owner CAS + 输入路由热恢复 | 🚧 进行中 | 见[当前边界](#当前边界) |
+| PR-D3-C 实时线程进一步隔离 | 🚧 计划中 | |
+| PR-D3-D RNNoise v0.2 可复现重编 | 🚧 计划中 | 见[当前边界](#当前边界) |
 
 ---
 
-## 版本演进与实测体积对比
+## 核心特性
 
-| 版本 | 正式签名产物 | 实测精确大小 | 相对 `v0.6.0` | 核心变化 |
-|---|---|---:|---:|---|
-| `v0.6.0` | ✅ 已发布 | `app-release.apk` | `89,538,335 B`（`85.39 MiB`） | 基线 | M1 免 Root Shizuku 注入、SPSC 管线、269 单测 |
-| `v0.7.0` | ✅ 已发布 | `app-release.apk` | `19,502,768 B`（`18.60 MiB`） | −78.22% vs 0.6.0 | M2 端上 `.pth` / `.index` 导入、M3 原生 48 kHz 引擎、371 单测 |
-| `v0.8.0` | ✅ 正式发布 | `app-release.apk` | `19,723,144 B`（`18.81 MiB`），SHA-256 `cfc93d85…4ec3c` | 以发布资产为准 | 液态玻璃 / 灵动岛 / 音频进阶 / 632 单测（历史数） |
-| **`v0.9.0`** | ✅ 正式发行 | Release `app-release.apk` | **`19,795,483 B`（`18.88 MiB`）**，SHA-256 `1b2dbf8692f1fa0d7a30d48eaa0583fc305dc28224d92b657a0bb2639c036343` | −77.89% vs 0.6.0 | Whale DSP、性能调优、一键变声 / 实时耳返、6 类录音源、872 单测 |
+### 1. 48 kHz 本地实时 AI RVC 变声
 
-> 版本 APK 字节数仅记录 GitHub Release 中的正式签名 `app-release.apk` 实测值；Debug 或 unsigned 产物不用于正式体积声明。v0.8.0 的 18.81 MiB 是本次核实重测的实测值（旧版 README 曾留空「待发布工作流核验」；任务书所称 ~18.9 MiB 高估约 0.09 MiB，已纠正）。
+- **端上推理，零上传**：HuBERT / ContentVec 特征 + RMVPE 基频 + FAISS `.index` 检索 + `stream-qdq` 生成器，全部在手机本地运行（ONNX Runtime 1.22.0，默认 CPU；高通 QNN 组件默认关闭、同意许可后按需下载）。
+- **注入链路自动回退**：Shizuku 免 Root 注入（shell 身份的 `AudioPolicy` 回环注入）→ Root 注入 → 本机试听。新配置默认覆盖 6 类录音源（含普通 MIC）。
+- **微信并发不抢麦**：Shizuku 注入进程通过 `sysA11yUids()` / `a11yBoost()` 让微信等应用在并发录音时仍能取到注入声音。
+- **稳态节拍（PR-B2.7）**：注入推流采用单调绝对节拍，开麦时裁掉旧积压、只保留最新数据；输出环稳态约 `outRingMs = 50 ms`。小米 15 Pro / Android 17 真机实测连续 7,446 拍稳态 **0 欠载**，超预算块约 **0.2%**。
+- **注入代际防护（PR-D3-A）**：`WhaleInjectorService` 的 cycle / 轨道重建 / 推流线程都带 `armGen` 令牌。共享 `AudioPolicy` / `AudioTrack` 只能在独立 `genLock` 内按令牌摘取或发布；迟到的旧操作只回收自己的局部对象，不会拆掉新会话的轨道，也不会出现两个线程同时写。
+
+### 2. 三源模型库：`我的模型 | 内置模型 | 魔搭社区`（main）
+
+- **双列大封面卡片网格**：方形圆角封面、选中描边 + 对勾 + 「使用中」；末尾内嵌虚线 **`+ 导入模型`** 卡。
+- **卡片操作**：`⋯` 菜单支持换封面、重命名、编辑分类标签、删除（含删除当前模型的确认）；右下角 `▶ / ■` 是真实试听：先切换到该音色，再启动实时变声。
+- **筛选**：`全部 / 男声 / 女声 / 角色 / 最近使用`，加上名称搜索；标签与最近使用时间存在本机 `model_library/role_meta.json`。
+- **当前音色迷你条 + 参数弹层**：悬浮在底栏上方，「音色参数」弹层里有 4 个滑块：**变调**、**RMS 音量包络混合**、**检索率 `indexRate`**、**辅音保护**。拖动实时生效，不停机。
+- **内置模型**：官方目录仓 [`weijievpl/whale-vc-models`](https://github.com/weijievpl/whale-vc-models) 的 `catalog.json`（`schema = 2`，可选 `tags` 字段，下载时作为初始分类标签）。
+- **魔搭社区**：调用 ModelScope 公开搜索接口找 RVC 模型，下载后在端上把 `.pth` / `.index` 转换为本地角色，转换过程可取消。
+- **端上 `.pth` 直导**：支持 32k / 40k / 48k、v1 / v2，可附 `.index`，也可只建单档快编。
+
+### 3. 120 Hz 液态玻璃 UI 与黑曜石灵动岛（main）
+
+- **零全屏离屏模糊**：已移除全屏实时 backdrop / Haze 模糊与边缘渐隐层，改为轻量玻璃渐变 + 高光描边。小米 15 Pro 120 Hz 真机实测帧耗时 `p50 = 7.64 ms`，低于单帧预算 8.33 ms。
+- **滑动底栏**：松手当帧胶囊即开始滑动；图标 / 文字高亮按胶囊**实际位置**在 `graphicsLayer` 中渐变，滑动过程不触发重组。
+- **3 套皮肤**：工程（`eng`）/ 液态玻璃（`frost`）/ 哑光（`clay`），各有浅色 / 深色；强调色单一真相源（PR-D2a）；支持自定义照片背景取色。新色值一律收口在 `GlassPalette.kt`。
+- **黑曜石灵动岛**：展开 / 收起时重建悬浮窗口，防止内容被裁切；定位在状态栏下方安全区；持久状态与瞬态通知分离；四格音效板落盘持久化；关键控件带 TalkBack 语义。
+
+### 4. 零无障碍盲操与命令协调器（main）
+
+- **零 `AccessibilityService`**：清单与源码中已不存在任何无障碍服务，由 CI 源码守卫锁定。
+- **物理音量键盲操**：
+  - **Shizuku 免 Root 双引擎**：一路是系统长按权限授权，一路是 UserService（shell）直读输入事件；双击切换后用真实音量做一致性校验，不一致即回滚。
+  - **Root 通道**：作为另一条可选路径。
+- **`WhaleCommandCoordinator`**：进程级命令协调器。`EngineMode`（`OFF / STARTING / RUNNING / PREVIEW / INJECTING / BYPASS / STOPPING / FAILED`）作为单一状态源，首页、灵动岛、快捷磁贴与通知共用一份状态；控制通知为共享的低优先级 `specialUse` 前台通知。
+
+### 5. 音频处理（v0.9.0）
+
+- 自研 C++17 **Whale DSP 机架**（`libwhale_dsp.so`）：噪声门 / 5 段 EQ / 高通 / 压缩 / 16 线 FDN 混响（混响默认关闭）。
+- 降噪三选一：RNNoise（默认）/ GTCRN（按需验签下载）/ DPDFNet（Debug 实验）。
+- 四格音效板、本地黑胶伴奏、耳返监听；Oboe AAudio 输出为实验选项（默认关闭，失败回退 AudioTrack）。
+
+### 6. 工程与合规护栏
+
+- **1,238 条源码 `@Test`**，CI 棘轮门禁（`tools/ci-assert-tests.py` 的 `DEFAULT_MIN_TESTS`）**只升不降**，并校验 JUnit 实际执行数等于源码 `@Test` 数。
+- **arm64 全量 `.so` 16 KB ELF 页对齐**校验（`tools/check-16kb-elf.py`），覆盖两个构建变体。
+- CI 密钥扫描（`tools/check-no-secrets.sh`）、护栏脚本正反例自测、永久调试签名。
+- 源码守卫：禁止恢复全屏模糊、禁止在 `GlassPalette.kt` 之外新增裸色值、禁止无障碍服务、禁止点击无效果的装饰按钮或假试听。
 
 ---
 
@@ -115,130 +100,112 @@
 
 ```mermaid
 flowchart LR
-    subgraph Capture["采集层 (48 kHz)"]
-        MIC["AudioRecord 采集"]
-        RN["RNNoise / GTCRN / DPDFNet<br/>三选一降噪"]
-        RACK["Whale DSP 机架<br/>门限 / 5段EQ / 压缩 / FDN混响"]
+    subgraph Capture["采集 (48 kHz)"]
+        MIC["AudioRecord / Shell 并发麦"]
+        DN["RNNoise / GTCRN / DPDFNet<br/>三选一降噪"]
+        RACK["Whale DSP 机架"]
     end
-    subgraph Engine["原生流式推理引擎 (Kotlin + ORT)"]
-        CV["HuBERT / ContentVec<br/>特征提取"]
-        F0["RMVPE / FCPE<br/>基频提取"]
+    subgraph Engine["端上流式推理 (Kotlin + ORT)"]
+        CV["HuBERT / ContentVec"]
+        F0["RMVPE 基频"]
         IDX["FAISS .index 检索"]
-        GEN["stream-qdq 生成器<br/>标准 300ms / 省电 500ms / 高级 250ms"]
-        SOLA["FIXED_FADE / SOLA2 拼接"]
+        GEN["stream-qdq 生成器"]
     end
-    subgraph Output["单写者播放与注入 (rvc-playback)"]
-        AT["AudioTrack 本地试听<br/>Oboe 实验输出 (默认关闭)"]
-        INJ["虚拟麦注入<br/>免 Root (Shizuku) / Root"]
+    subgraph Output["单写者输出"]
+        AT["本机试听 / 耳返"]
+        INJ["虚拟麦注入<br/>Shizuku (genLock 代际防护) / Root"]
     end
-    MIC --> RN --> RACK --> CV
+    COORD["WhaleCommandCoordinator<br/>EngineMode 单一状态源"]
+    MIC --> DN --> RACK --> CV
     RACK --> F0
     CV --> IDX --> GEN
     F0 --> GEN
-    GEN --> SOLA --> AT
-    SOLA --> INJ
+    GEN --> AT
+    GEN --> INJ
+    COORD -. 启停 / 状态 .-> Engine
+    COORD -. 启停 / 状态 .-> Output
 ```
 
-- 全部推理与模型转换在手机本地完成；**零云端音频上传，零账号登录**；
-- `rvc-playback` 为 `AudioTrack.write` 与虚拟麦注入的唯一单写者线程，严格防多线程写竞态；
-- 生成器三档数字（标准 300 ms / 省电 500 ms / 高级 250 ms）为**档位名义值**，不是端到端实测延迟；端到端延迟待 Route B 实测，本文件不虚标任何未验证的延迟或性能数据。
+- 推理与模型转换全部在手机本地完成，零云端音频上传。
+- 输出侧单写者：本机播放与注入推流各自只有一个写线程。注入推流线程按 `armGen` 绑定代际，旧线程不会与新线程同时写。
 
 ---
 
-## 版本路线图
+## 当前边界
 
-| 版本 | 状态 | 重点方向 |
-|---|---|---|
-| `v0.6.0` | ✅ 已发布 | 免 Root Shizuku 注入、SPSC 管线、正式签名与 OTA |
-| `v0.7.0` | ✅ 已发布 | 端上 `.pth` 导入、全原生 48 kHz ORT 引擎 |
-| `v0.8.0` | ✅ 已发布 | 液态玻璃底栏 / 灵动岛、Root 音量键、音效板 / 黑胶 / 降噪 / 声纹档案、性能 HUD |
-| `v0.9.0` | ✅ 已发布 | Whale DSP、CpuPin / ADPF、Oboe / DPDFNet 实验、一键变声与实时耳返；音色广场仍为规划 / 实验功能 |
-
----
-
-## 已知限制
-
-- 目前深度真机验证以 **小米 15 Pro（骁龙 8 Elite / SM8750 / Android 16）** 为主，其他机型 / ROM 欢迎在 Issues 反馈兼容性。
-- 免 Root 虚拟麦依赖系统已运行官方 [Shizuku](https://github.com/RikkaApps/Shizuku)；无 Shizuku 且无 Root 时，仍可完整使用本地实时试听与离线音视频工坊。
-- `v0.7.0` 启用全新 `stream-qdq` 原生角色格式；早期旧版角色会保留并提示使用原版 `.pth` 重新导入（几秒即可在端上自动转换）。
-- 高通 QNN NPU 加速组件默认关闭且仅在用户同意高通许可后按需下载，除 V75 外其余芯片档位仍处于实验验证阶段，日常推荐直接使用内置 ORT CPU 引擎。
-- ROM 保活引导覆盖 5 家国产（小米 / OPPO（含 OnePlus / realme）/ vivo（含 iQOO）/ 荣耀 / 华为）+ 三星 + AOSP 通用兜底，形式为引导跳转，非自动保活。
-- v0.9.0 多项能力（Oboe、DPDFNet、CpuPin / ADPF / 自动分档、Shizuku 音量键通道、WhaleRack 听感、音色广场端到端导入）均待真机验证，见上文各节标注。
+> [!IMPORTANT]
+> 以下是已知未完成或未充分验证的部分。
+> - **RNNoise 二进制**：当前 `jniLibs/arm64-v8a/librnnoise.so` 为预编译库，计划在 **PR-D3-D** 改为基于官方 Xiph RNNoise v0.2 的 CMake 可复现重编。
+> - **PR-D3-B 进行中**：`AppAudioPreview` 试听会话 owner 代际保护（防迟到旧会话释放新会话的全局资源），以及蓝牙 / 耳机拔出后输入路由的自动恢复。目前输出侧只处理 `ACTION_AUDIO_BECOMING_NOISY` 静音，输入设备移除尚未自动切回内置麦。
+> - **PR-D3-C 计划中**：实时音频线程进一步隔离。
+> - **机型覆盖**：文中真机数据均来自 **小米 15 Pro / Android 17**；其他机型、ROM 与灵动岛挖孔定位待更多设备验证，欢迎在 Issues 反馈。
+> - **内置模型封面**：目录中的 `coverUrl` 暂未加载（项目未引入图片加载库），统一显示渐变 + 首字占位。
+> - **实验功能**：Oboe 输出、DPDFNet、CpuPin / ADPF 自动分档的设备表现仍待真机校准；QNN NPU 除 V75 档外为实验状态。
 
 ---
 
 ## 仓库结构
 
 ```text
-android/                    Android App 工程
-  app/src/main/java/...      Kotlin：Compose 界面、48 kHz 原生流式引擎、.pth 直导、Shizuku/Root 注入仲裁
-  app/src/main/assets/       APK 内置资源（PTH 转换模板 pthkit.zip、注入 helper DEX）
-  app/src/debug/assets/      仅 Debug 使用的测试素材（不进入 Release APK）
-  app/src/main/jniLibs/      ORT / RNNoise 及系统支撑库（零高通 QNN 专有库；libech_dsp.so 已移除）
-  app/src/main/cpp/          自研 C++17 Whale DSP 机架（whale_dsp）与 Oboe 音频引擎
-model-builder/              RVC 模型转换 / 打包辅助工具
-tools/                      开发验证与 CI 护栏脚本（verify.sh、ci-assert-tests.py、R8 keep 断言）
+android/app/src/main/java/com/rvc/app/
+  Glass*.kt                 Compose 液态玻璃 UI（总线 / 音色 / 机架 / 设置）与 GlassPalette 设计令牌
+  ModelLibraryState.kt      模型库筛选、RoleMeta 落盘、几何与试听决策（纯 JVM 可测）
+  WhaleCommandCoordinator.kt  进程级命令协调器与 EngineMode
+  AppAudioPreview.kt        本机试听 / 实时变声会话
+  inject/                   Shizuku 注入服务（WhaleInjectorService）、代际策略、Root helper
+  island/                   黑曜石灵动岛悬浮窗
+  hotkey/                   音量键盲操（Shizuku 双引擎 / Root）
+  soundboard/               音效板解码、混音与持久化
+  pthimport/                端上 .pth → 本地角色转换
+android/app/src/main/cpp/   Whale DSP 机架、Oboe 引擎、CpuPin、RNNoise JNI
+android/app/src/main/jniLibs/  ONNX Runtime / RNNoise 预编译库（arm64-v8a）
+tools/                      CI 护栏：单测棘轮、16KB ELF、密钥扫描、verify.sh
 docs/                       审计记录、实验报告与路线图
-docs/catalog/               音色广场目录数据 v2（PR #80，规划中 / 实验中）
+model-builder/              RVC 模型转换 / 打包辅助工具
 ```
 
-## 构建与本地校验
+---
+
+## 构建与校验
 
 | 依赖 | 版本 |
 |---|---|
-| JDK | 17+ |
-| Android SDK | compileSdk 37，minSdk 29（Android 10），targetSdk 35 |
+| JDK | 17 |
+| Android SDK | compileSdk 37 · minSdk 29（Android 10）· targetSdk 35 |
 | Kotlin | 2.4.20 |
-| Gradle / AGP | 8.14.4（带 `distributionSha256Sum` 校验） / 8.13 |
-| ONNX Runtime Java | 1.22.0 |
-| Qualcomm QNN | 可选：用户同意许可后通过 `QnnPack` 按需下载，不随 APK / Gradle 捆绑 |
+| Gradle / AGP | 8.14.4 / 8.13 |
+| ONNX Runtime | 1.22.0 |
+| Shizuku API | 13.1.5 |
+| Miuix | 0.9.3 |
 
 ```bash
-# 运行完整 JVM 单测（当前 @Test 实数 872 条，CI 棘轮下限 872 条）+ 双变体构建校验
+# 完整 JVM 单测 + 双变体构建（与 CI 同一入口）
 bash tools/verify.sh
 
-# 单独构建 Debug / Release
+# 单独构建
 cd android
-./gradlew :app:assembleProdDebug     # 正式包名 com.whalevc.app
-./gradlew :app:assembleDesignDebug   # 隔离测试包名 com.whalevc.design
+./gradlew :app:assembleProdDebug     # com.whalevc.app
+./gradlew :app:assembleDesignDebug   # com.whalevc.design（可共存的预览包）
 ```
 
-> 仓库跟踪配置零本机路径硬编码，标准 Linux / macOS / Windows 环境克隆后可直接构建；详见 `CHANGELOG.md` 与 `docs/SECURITY_HARDENING_LOG.md`。
+> [!TIP]
+> 不想在本地安装 Android SDK？直接提 PR 到 `main`：`.github/workflows/verify.yml` 会自动跑密钥扫描、护栏自测、全部单测、双变体构建与 16 KB ELF 校验，并上传 `design-preview-apk`。
 
 ---
+
+## 开源协议与红线
+
+- App 源码以 **GPL-3.0** 开源（[`LICENSE`](LICENSE)）；第三方组件保留各自许可，详见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) 与 [`NOTICE`](NOTICE)。
+- 项目不收录、不传播任何未经授权的音源或模型；音色模型由用户自行提供，或来自明确标注许可的官方目录 / 公开社区。
+- 不修改系统分区 / 内核 / Boot；不内置第三方平台账号登录；不虚标未验证的延迟或性能数据。
+- 请勿用于冒充他人、诈骗等违法用途。
 
 ## 致谢
 
-- 感谢 **蓝色大肥鱼（DeepSeek）** 的辛勤付出——本项目早期大量代码、调试与验证工作由其协助完成。
-- RVC 推理 / 训练架构源自 [RVC-Project](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI)（MIT），完整第三方许可与权重归属见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) 与 [`NOTICE`](NOTICE)。
-- M1 Shizuku 免 Root 单向 `TX_LIVE_PUSH` 注入子集与 M2 端上 `.pth` 直导链移植自 [MicMask](https://github.com/Taocrypt/MicMask)（GPL-3.0，commit `705e5505a9edf8bf9796493b2a8a914689ae496d`），免 Root shell 身份由 [Shizuku](https://github.com/RikkaApps/Shizuku)（Apache-2.0）提供；直导思路借鉴 [mobile-rvc](https://github.com/nasuiyile/mobile-rvc)（MIT）。
-- 其他参考与借鉴：
-  - [Sonic-Keyframe](https://github.com/uninitd/Sonic-Keyframe)：离线音视频转换、快捷磁贴等交互思路
-  - [rvc-ui-](https://github.com/Mavic-png/rvc-ui-)：模型管理与界面组织
-  - `v0.8.0` 液态玻璃交互参考：[SukiSU-Nova](https://github.com/SukiSU-Nova/SukiSU-Nova)（GPL-3.0）、[AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)（Apache-2.0）
-  - Whale DSP 混响仅以 [Airwindows Galactic](https://github.com/airwindows/airwindows) 为拓扑参考，未移植或复制上游代码；DPDFNet / GTCRN 等第三方模型与组件的许可与归属见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
+- **蓝色大肥鱼（DeepSeek）**：早期大量代码、调试与验证工作。
+- [RVC-Project](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI)（MIT）：RVC 推理 / 训练架构。
+- [MicMask](https://github.com/Taocrypt/MicMask)（GPL-3.0）：Shizuku 免 Root `TX_LIVE_PUSH` 注入子集与端上 `.pth` 直导链的移植来源；[Shizuku](https://github.com/RikkaApps/Shizuku)（Apache-2.0）提供免 Root shell 身份；直导思路借鉴 [mobile-rvc](https://github.com/nasuiyile/mobile-rvc)（MIT）。
+- 交互参考：[Sonic-Keyframe](https://github.com/uninitd/Sonic-Keyframe)、[rvc-ui-](https://github.com/Mavic-png/rvc-ui-)、[SukiSU-Nova](https://github.com/SukiSU-Nova/SukiSU-Nova)（GPL-3.0）、[AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)（Apache-2.0）；组件库 Miuix（Apache-2.0）。
+- Whale DSP 混响仅以 [Airwindows Galactic](https://github.com/airwindows/airwindows) 为拓扑参考，未移植上游代码。
 
-## v0.8.0 音频与媒体功能（PR #72 / #73）
-
-正式版已包含四槽本地音效板（叠加 / 压麦）、1 MiB SPSC 本地黑胶流式伴奏、用户授权的 Android MediaSession 播放器控制、可选 RNNoise 环境残差对齐与 Silero VAD / GTCRN 按需验签下载，以及声纹标定和角色参考档案。完整版本范围与工程验证见 [`CHANGELOG.md`](CHANGELOG.md)；混音仍挂接现有 `rvc-playback` 单写者输出路径。
-
----
-
-- **开源协议**：App 源码以 **GPL-3.0** 开源（见 [`LICENSE`](LICENSE)）；第三方组件许可详见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。本项目**纯 GPL-3.0 声明**：源码按 GPL-3.0 开源免费，第三方组件各自保留其原许可（见 `THIRD_PARTY_NOTICES.md`），音色模型与音源须由用户自行提供或按需取得，项目本身不收录、不传播任何未经授权的音源训练或编译好的模型。
-- **项目红线**：
-  - 不收录、不传播任何未经授权的音源训练或编译好的模型；
-  - 不修改系统分区 / 内核 / Boot，不内置任何第三方音乐或社交平台账号登录；
-  - 不为跑分篡改测试条件，不虚标未验证的延迟或性能数据；
-  - 请勿用于冒充他人、诈骗等违法用途。
-
----
-
-## 本次未验证事项
-
-以下内容本次撰稿未做新的实测或源码复核，全部沿用 2026-12-11 基线核实报告（`research/v090-phase10/work/baseline-verification.md`）的结论；如需宣称，请先补验证：
-
-1. v0.9.0 Release 不存在；v0.9.0 体积、签名、OTA 均无发布资产可核。
-2. 全部「待真机验证」项：Oboe 音频路由、DPDFNet Kotlin / ORT 一致性、CpuPin / ADPF / DeviceTierAutoTuner 设备表现、Shizuku 音量键通道、多机型灵动岛挖孔定位、WhaleRack 真机听感、UniversalVoiceCatalog 端到端下载导入。
-3. 第 6 炮 `whale_dsp_rack.hpp` 的 9/9 VM 交叉验证结论本次未重跑；第 7 炮 DPDFNet 40 ms 测量值与落地 20 ms 实现的差异原因未深究（以 main 源码 2 hops 为准）。
-4. PR #79 本地构建产物（ProdDebug / 未签名 ProdRelease 体积）为作者本地声明，本次未重建、未复核，不用作发布体积宣称。
-5. Actions「3/3 全绿」以工作流整体 Status Success + 3 个 job 结构为准，本次未逐 job 点开日志核对。
+完整版本演进见 [`CHANGELOG.md`](CHANGELOG.md)。
