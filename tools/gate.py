@@ -364,9 +364,11 @@ def l3_invariants():
          "否则留后台幽灵录音")
 
     # G. 量程三层仍在
-    must("32768" in read(os.path.join(SRC, "RNNoiseDenoiser.kt")),
-         "RNNoise 量程换算",
-         "契约是 int16 ±32768，喂 float 会放大几百倍")
+    # PR-D3D：量程换算只在 C 层 rnnoise_jni.c 做一次；Kotlin 层再缩放会双重缩放爆音。
+    rnn_jni = read(os.path.join(AND, "app/src/main/cpp/rnnoise_jni.c"))
+    must("RNN_SCALE 32768.0f" in rnn_jni and "32768" not in read(os.path.join(SRC, "RNNoiseDenoiser.kt")),
+         "RNNoise 量程换算（单层，C 侧）",
+         "契约是 int16 ±32768，喂 float 会放大几百倍；两侧都缩放则双重缩放")
     # I. 【v0.3.7】必须禁用系统 AGC/NS/AEC
     must("AutomaticGainControl" in preview and "agc?.enabled = false" in preview,
          "禁用系统 AGC（自动增益）",
