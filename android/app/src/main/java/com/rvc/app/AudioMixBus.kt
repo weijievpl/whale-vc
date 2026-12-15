@@ -11,12 +11,40 @@ import com.rvc.app.soundboard.BgmSoftLimiter
 import com.rvc.app.soundboard.SoundboardMixer
 import com.rvc.app.vinyl.LocalTrackStreamer
 
-/** Shared sole-writer bus; only rvc-playback calls mixInPlace before output. */
+/**
+ * Shared sole-writer bus; only rvc-playback calls mixInPlace before output.
+ *
+ * PR-D3C 实时线程锁隔离：
+ * - GTCRN / DPDFNet / Silero VAD 的 ORT 句柄都放进 [QuiescentSlot]：采集线程无锁借用，
+ *   配置线程在 [configLock] 下构造新模型（可能耗时数秒）并原子替换，旧句柄在最后一个借用者归还后
+ *   由后台线程关闭 —— 采集线程不再与模型加载争同一把 `@Synchronized` 锁，IO 线程也不会 close 正在推理的句柄。
+ * - DPDF / VAD / ambient 的状态重置都改为“请求”，由各自唯一写者在块边界应用。
+ */
 object AudioMixBus {
     val soundboard = SoundboardMixer()
     val vad = SileroVadGate()
-    private var vadAdapter: com.rvc.app.nativeengine.SileroVadOrtAdapter? = null
     val ambient = AmbientResidualSync()
+
+    /** 只串行化“配置写者”（enable/load/disable），实时采集线程永远不拿这把锁。 */
+    private val configLock = Any()
+    /** 回收被换下的 ORT 句柄：放到后台线程关闭，不占用归还它的实时线程。 */
+    private val deferredCloser = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "audio-model-closer").apply { isDaemon = true }
+    }
+    private fun closeLater(c: AutoCloseable) {
+        runCatching { deferredCloser.execute { runCatching { c.close() } } }.onFailure { runCatching { c.close() } }
+    }
+    private val gtcrnSlot = QuiescentSlot<com.rvc.app.nativeengine.GtcrnDenoiser> { closeLater(it) }
+    private val dpdfSlot = QuiescentSlot<com.rvc.app.nativeengine.DpdfDenoiser> { closeLater(it) }
+    private val vadSlot = QuiescentSlot<com.rvc.app.nativeengine.SileroVadOrtAdapter> { closeLater(it) }
+    private val dpdfReset = ResetRequest()
+
+    init {
+        // VAD 只安装一次“借用槽位”的谓词；换模型 = 替换槽内句柄，不再从 IO 线程调用 installPredictor()/reset()。
+        vad.installPredictor(SileroVadGate.Predictor { input, state, rate ->
+            vadSlot.use { it.probability(input, state, rate) } ?: Float.NaN
+        })
+    }
     @Volatile var vinyl: LocalTrackStreamer? = null
     @Volatile var vinylTitle: String = "选择本地伴奏开始播放"
     @Synchronized fun ensureVinyl(appContext: Context): LocalTrackStreamer {
@@ -28,64 +56,77 @@ object AudioMixBus {
     // DPDFNet shares the capture's existing exclusive denoiser slot so the untouched
     // capture loop skips RNNoise whenever either stateful model succeeds.
     @Volatile private var dpdfActive: Boolean = false
-    @Volatile private var gtcrnDenoiser: com.rvc.app.nativeengine.GtcrnDenoiser? = null
-    @Volatile private var dpdfDenoiser: com.rvc.app.nativeengine.DpdfDenoiser? = null
 
-    @Synchronized fun enableGtcrn(model: java.io.File) {
+    fun enableGtcrn(model: java.io.File) = synchronized(configLock) {
         require(com.rvc.app.nativeengine.GtcrnAssets.isVerified(model)) { "GTCRN 模型未通过 SHA-256 验签" }
-        if (gtcrnDenoiser == null) gtcrnDenoiser = com.rvc.app.nativeengine.GtcrnDenoiser(model)
-        dpdfDenoiser?.close()
-        dpdfDenoiser = null
+        if (!gtcrnSlot.isPresent()) gtcrnSlot.install(com.rvc.app.nativeengine.GtcrnDenoiser(model))
         dpdfActive = false
+        dpdfSlot.clear()
         gtcrnEnabled = true
     }
-    @Synchronized fun loadGtcrn(model: java.io.File) {
+    fun loadGtcrn(model: java.io.File) = synchronized(configLock) {
         require(com.rvc.app.nativeengine.GtcrnAssets.isVerified(model)) { "GTCRN 模型未通过 SHA-256 验签" }
-        val replacement = com.rvc.app.nativeengine.GtcrnDenoiser(model)
-        gtcrnDenoiser?.close()
-        gtcrnDenoiser = replacement
+        gtcrnSlot.install(com.rvc.app.nativeengine.GtcrnDenoiser(model))
+        Unit
     }
-    @Synchronized fun enableDpdf(model: java.io.File) {
+    fun enableDpdf(model: java.io.File) = synchronized(configLock) {
         require(com.rvc.app.nativeengine.DpdfAssets.isVerified(model)) { "DPDFNet 模型未通过 SHA-256 验签" }
-        if (dpdfDenoiser == null) dpdfDenoiser = com.rvc.app.nativeengine.DpdfDenoiser(model)
-        gtcrnDenoiser?.close()
-        gtcrnDenoiser = null
+        if (!dpdfSlot.isPresent()) dpdfSlot.install(com.rvc.app.nativeengine.DpdfDenoiser(model))
+        dpdfReset.request()
         dpdfActive = true
+        gtcrnSlot.clear()
         gtcrnEnabled = true
     }
-    @Synchronized fun loadDpdf(model: java.io.File) {
+    fun loadDpdf(model: java.io.File) = synchronized(configLock) {
         require(com.rvc.app.nativeengine.DpdfAssets.isVerified(model)) { "DPDFNet 模型未通过 SHA-256 验签" }
-        val replacement = com.rvc.app.nativeengine.DpdfDenoiser(model)
-        dpdfDenoiser?.close()
-        dpdfDenoiser = replacement
+        dpdfSlot.install(com.rvc.app.nativeengine.DpdfDenoiser(model))
+        Unit
     }
-    @Synchronized fun processGtcrn(input: FloatArray, output: FloatArray, count: Int): Boolean {
+    /** 采集线程（唯一调用者）：无锁借用当前降噪句柄；DPDF 的重置请求在这里于块边界应用。 */
+    fun processGtcrn(input: FloatArray, output: FloatArray, count: Int): Boolean {
         if (!gtcrnEnabled) return false
-        return if (dpdfActive) dpdfDenoiser?.process48k(input, output, count) == true
-        else gtcrnDenoiser?.process48k(input, output, count) == true
+        return if (dpdfActive) {
+            dpdfSlot.use { d ->
+                if (dpdfReset.consume()) d.reset()
+                d.process48k(input, output, count)
+            } == true
+        } else {
+            gtcrnSlot.use { it.process48k(input, output, count) } == true
+        }
     }
-    @Synchronized fun flushDpdf(output: FloatArray): Int = if (dpdfActive) dpdfDenoiser?.flush(output) ?: 0 else 0
-    @Synchronized fun isDpdfActive(): Boolean = dpdfActive
-    @Synchronized fun resetDpdf() { if (dpdfActive) dpdfDenoiser?.reset() }
+    fun flushDpdf(output: FloatArray): Int = if (dpdfActive) dpdfSlot.use { it.flush(output) } ?: 0 else 0
+    fun isDpdfActive(): Boolean = dpdfActive
+    /** 请求重置 DPDF 流状态：由采集线程在下一块处理前应用（不在调用线程直接改写推理状态）。 */
+    fun resetDpdf() { dpdfReset.request() }
 
-    @Synchronized fun disableDpdf() {
+    fun disableDpdf() = synchronized(configLock) {
         if (dpdfActive) gtcrnEnabled = false
         dpdfActive = false
-        dpdfDenoiser?.close()
-        dpdfDenoiser = null
+        dpdfSlot.clear()
+        Unit
     }
-    @Synchronized fun disableGtcrn() {
+    fun disableGtcrn() = synchronized(configLock) {
         gtcrnEnabled = false
         dpdfActive = false
-        gtcrnDenoiser?.close()
-        gtcrnDenoiser = null
-        dpdfDenoiser?.close()
-        dpdfDenoiser = null
+        gtcrnSlot.clear()
+        dpdfSlot.clear()
+        Unit
     }
-    @Synchronized fun loadVadModel(file: java.io.File) {
-        val adapter=com.rvc.app.nativeengine.SileroVadOrtAdapter(file)
-        vad.installPredictor(adapter::probability)
-        vadAdapter?.close();vadAdapter=adapter
+    /** 在 IO 线程构造新 VAD 会话（不持有实时线程会碰的任何锁），原子换入；旧会话待借用归零后后台关闭。 */
+    fun loadVadModel(file: java.io.File) {
+        val adapter = com.rvc.app.nativeengine.SileroVadOrtAdapter(file)
+        synchronized(configLock) { vadSlot.install(adapter) }
+        vad.requestReset()
+    }
+
+    /**
+     * PR-D3C：会话边界重置（只由当前 owner 会话调用：AppAudioPreview 认领 / owner 门控释放时）。
+     * 只发请求，VAD / ambient / DPDF 由各自唯一写者在块边界应用，旧会话迟到也无法同步改写新会话的状态。
+     */
+    fun requestSessionReset() {
+        vad.requestReset()
+        ambient.requestReset()
+        dpdfReset.request()
     }
     fun captureVadInPlace(buffer:FloatArray,length:Int):Boolean=vad.process48kInPlace(buffer,length)
     fun captureRawResidual(raw: FloatArray, rawCount: Int, denoised: FloatArray, denoisedCount: Int) =

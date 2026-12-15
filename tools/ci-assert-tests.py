@@ -60,7 +60,8 @@ import xml.etree.ElementTree as ET
 # PR-D3A Injector generation source guard + policy + 1000-event interleaving regression (+4=1227); only increase.
 # PR-D3A red-team fix: late cycle exits untouched, token-guarded teardown/terminal writes, per-generation push thread, genLock (+11=1238); only increase.
 # PR-D3B preview owner CAS (global rack/DPDF owner, publishIfOwner) + input route recovery policy & source guards (+18=1256); only increase.
-DEFAULT_MIN_TESTS = 1256
+# PR-D3C realtime isolation: RCU slot/reset/trace/resampler, ShizukuPushWriter, VAD/ambient reset & source guards (+27=1283); only increase.
+DEFAULT_MIN_TESTS = 1283
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

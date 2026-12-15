@@ -417,14 +417,38 @@ object WhaleShizukuLauncher : BinderPushPort {
      * 外部模式：推送处理后的 PCM（48 kHz mono s16le）。调用方是 "rvc-app-preview" 线程；
      * 本函数只做一次 transact，不等待、不重试，失败静默丢弃（由 BinderInjectSink 换算成返回值）。
      */
-    override fun livePush(pcm: ShortArray) {
-        val bytes = ByteArray(pcm.size * 2)
-        for (i in pcm.indices) { val v = pcm[i].toInt(); bytes[2 * i] = v.toByte(); bytes[2 * i + 1] = (v shr 8).toByte() }
-        runCatching { call(WhaleInjectorService.TX_LIVE_PUSH, { it.writeByteArray(bytes) }) { } }
+    override fun livePush(pcm: ShortArray) = livePush(pcm, 0, pcm.size)
+
+    /**
+     * PR-D3C：按区间推送并复用预分配字节缓冲（只在遇到更大的块时增长一次）。
+     * 生产路径上唯一调用者是 ShizukuPushWriter 写线程；停机冲刷可能来自控制线程，故用一把专用锁串行化缓冲。
+     * 这把锁绝不会出现在实时音频线程上。
+     */
+    override fun livePush(pcm: ShortArray, offset: Int, len: Int) {
+        if (len <= 0) return
+        synchronized(pushScratchLock) {
+            val need = len * 2
+            if (pushScratch.size < need) pushScratch = ByteArray(need)
+            val bytes = pushScratch
+            for (i in 0 until len) {
+                val v = pcm[offset + i].toInt()
+                bytes[2 * i] = v.toByte(); bytes[2 * i + 1] = (v shr 8).toByte()
+            }
+            runCatching { call(WhaleInjectorService.TX_LIVE_PUSH, { it.writeByteArray(bytes, 0, need) }) { } }
+        }
     }
 
-    /** 当前 binder 是否存活（BinderInjectSink.isRunning 用）。 */
+    private val pushScratchLock = Any()
+    private var pushScratch = ByteArray(4096 * 2)
+
+    /** 当前 binder 是否存活（BinderInjectSink 写线程用；pingBinder 是一次同步 IPC）。 */
     override fun isBound(): Boolean = binder?.pingBinder() == true
+
+    /**
+     * PR-D3C：实时线程可用的存活判断 —— 只读本地 Binder 代理状态（isBinderAlive 不发起 transact），
+     * 采集线程每块都会查询，不能用 pingBinder 把同步 IPC 带进实时线程。
+     */
+    fun isBoundNoIpc(): Boolean = binder?.isBinderAlive == true
 
     data class ShellMicStartResult(
         val sessionToken: Long,

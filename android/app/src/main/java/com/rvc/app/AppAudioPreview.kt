@@ -128,6 +128,8 @@ object AppAudioPreview {
         globalCaptureResources.releaseIfOwner(sid) {
             runCatching { EchidnaRack.release() }
             runCatching { AudioMixBus.resetDpdf() }
+            // PR-D3C：VAD / ambient 的跨会话状态同样只由 owner 请求重置（由各自写者在块边界应用）。
+            runCatching { AudioMixBus.requestSessionReset() }
         }
     }
 
@@ -506,6 +508,8 @@ object AppAudioPreview {
                 if (!PreviewSession.publishIfOwner(sid) { globalCaptureResources.claim(sid) }) {
                     throw PreviewSupersededException("worker 启动")
                 }
+                // PR-D3C：新会话从干净的 VAD / ambient / DPDF 状态开始（只发请求，由实时写者在块边界应用）。
+                AudioMixBus.requestSessionReset()
                 if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                     throw SecurityException("缺少麦克风权限，请先允许录音权限")
                 }
@@ -1238,7 +1242,7 @@ object AppAudioPreview {
                     if (ShellMicHandoffPolicy.shouldAttemptShellMic(
                             injectMode = VirtualMicEngine.currentMode,
                             injectRunning = VirtualMicEngine.isRunning(),
-                            shizukuBound = WhaleShizukuLauncher.isBound(),
+                            shizukuBound = WhaleShizukuLauncher.isBoundNoIpc(),
                             usingShellMic = usingShellMic,
                             nowMs = nowMs,
                             lastFailedAttemptMs = lastShellMicFailMs,
@@ -1291,7 +1295,7 @@ object AppAudioPreview {
                                 usingShellMic = usingShellMic,
                                 injectMode = VirtualMicEngine.currentMode,
                                 injectRunning = VirtualMicEngine.isRunning(),
-                                shizukuBound = WhaleShizukuLauncher.isBound(),
+                                shizukuBound = WhaleShizukuLauncher.isBoundNoIpc(),
                                 pullResult = pulled,
                                 consecutiveEmptyPulls = consecutiveEmptyShellPulls,
                             )

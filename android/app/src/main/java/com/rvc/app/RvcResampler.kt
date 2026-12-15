@@ -23,69 +23,96 @@ object RvcResampler {
 
     const val INJECT_RATE = 48_000
 
-    /** 下一个输出点在全局源坐标中的位置（绝对，不重置）。 */
-    private var nextAbs = 0.0
-    private var blockStart = 0L
-    private var prev = 0f
-    private var hasPrev = false
-
-    /** 开始新的流时重置状态。 */
-    fun reset() {
-        nextAbs = 0.0
-        blockStart = 0L
-        prev = 0f
-        hasPrev = false
-    }
-
     /**
-     * 处理一块 RVC 输出。
+     * PR-D3C：一条注入流的重采样状态，**单写者**（只由 rvc-playback 线程调用 [processInto]）。
      *
-     * @param src    float 样本
-     * @param srcRate 源采样率（RVC 输出 40000）
-     * @param gain   额外增益
-     * @return PCM16 @ 48k
+     * 旧实现是 object 级全局可变状态：启动线程在 `startHelper` / `startShizuku` 里直接 `reset()`，
+     * 与 playback 线程正在执行的 `process()` 并发改写 nextAbs / blockStart，导致相位跳变甚至越界。
+     * 现在其他线程只能 [requestReset]（原子代际号），由 playback 线程在**块边界**自己应用重置。
+     *
+     * 零逐块分配：扩展缓冲 `ext` 只在遇到更大的块时增长一次；输出写入调用方复用的 ShortArray。
      */
-    fun process(src: FloatArray, srcRate: Int = 40_000, gain: Float = 1f): ShortArray {
-        if (src.isEmpty()) return ShortArray(0)
-        if (srcRate == INJECT_RATE) {
-            blockStart += src.size
-            prev = src[src.size - 1]
+    class Stream {
+        /** 下一个输出点在全局源坐标中的位置（绝对，不重置）。 */
+        private var nextAbs = 0.0
+        private var blockStart = 0L
+        private var prev = 0f
+        private var hasPrev = false
+        private var ext = FloatArray(0)
+        private val resetRequest = ResetRequest()
+
+        /** 任意线程：请求在下一块开始前重置（开始新的流）。 */
+        fun requestReset() = resetRequest.request()
+
+        /** [processInto] 处理 [srcLen] 个源样本时最多产出的样本数（调用方据此预留输出缓冲）。 */
+        fun maxOutputFor(srcLen: Int, srcRate: Int): Int {
+            if (srcLen <= 0) return 0
+            if (srcRate == INJECT_RATE) return srcLen
+            val ratio = srcRate.toDouble() / INJECT_RATE
+            return (srcLen / ratio).toInt().coerceAtLeast(0) + 2
+        }
+
+        internal fun extCapacity(): Int = ext.size
+
+        /**
+         * 处理一块 RVC 输出，写入 [out]（PCM16 @ 48k），返回写入的样本数。
+         * 调用方应保证 `out.size >= maxOutputFor(srcLen, srcRate)`，否则多出的样本被截断。
+         */
+        fun processInto(src: FloatArray, srcLen: Int, srcRate: Int, gain: Float, out: ShortArray): Int {
+            if (resetRequest.consume()) {
+                nextAbs = 0.0
+                blockStart = 0L
+                prev = 0f
+                hasPrev = false
+            }
+            val n = srcLen.coerceIn(0, src.size)
+            if (n == 0) return 0
+            if (srcRate == INJECT_RATE) {
+                val m = minOf(n, out.size)
+                for (i in 0 until m) out[i] = clampToShort(src[i] * gain)
+                blockStart += n
+                prev = src[n - 1]
+                hasPrev = true
+                return m
+            }
+
+            val ratio = srcRate.toDouble() / INJECT_RATE
+            // ext[0] = 上一块末样本（对应全局 blockStart-1），ext[1..n] = 本块
+            if (ext.size < n + 1) ext = FloatArray(n + 1)
+            val e = ext
+            e[0] = if (hasPrev) prev else src[0]
+            System.arraycopy(src, 0, e, 1, n)
+            val base = blockStart - 1
+            val limit = n + 1
+
+            var count = 0
+            var p = nextAbs
+            while (true) {
+                val rel = p - base
+                if (rel < 0) { p += ratio; continue }
+                val i = rel.toInt()
+                if (i + 1 >= limit) break
+                val frac = (rel - i).toFloat()
+                val a = e[i]
+                val b = e[i + 1]
+                val v = a + (b - a) * frac
+                if (count < out.size) out[count++] = clampToShort(v * gain)
+                p += ratio
+            }
+            nextAbs = p
+            blockStart += n
+            prev = src[n - 1]
             hasPrev = true
-            return ShortArray(src.size) { clampToShort(src[it] * gain) }
+            return count
         }
 
-        val ratio = srcRate.toDouble() / INJECT_RATE
-        val n = src.size
-        // ext[0] = 上一块末样本（对应全局 blockStart-1），ext[1..n] = 本块
-        val ext = FloatArray(n + 1)
-        ext[0] = if (hasPrev) prev else src[0]
-        System.arraycopy(src, 0, ext, 1, n)
-        val base = blockStart - 1
-
-        val tmp = ShortArray(estimateCount(n, ratio) + 2)
-        var count = 0
-        var p = nextAbs
-        while (true) {
-            val rel = p - base
-            if (rel < 0) { p += ratio; continue }
-            val i = rel.toInt()
-            if (i + 1 >= ext.size) break
-            val frac = (rel - i).toFloat()
-            val a = ext[i]
-            val b = ext[i + 1]
-            val v = a + (b - a) * frac
-            if (count < tmp.size) tmp[count++] = clampToShort(v * gain)
-            p += ratio
+        /** 便捷版（分配新数组，仅供测试 / 非实时调用）。 */
+        fun process(src: FloatArray, srcRate: Int = 40_000, gain: Float = 1f): ShortArray {
+            val out = ShortArray(maxOutputFor(src.size, srcRate))
+            val count = processInto(src, src.size, srcRate, gain, out)
+            return if (count == out.size) out else out.copyOf(count)
         }
-        nextAbs = p
-        blockStart += n
-        prev = src[n - 1]
-        hasPrev = true
-        return if (count == tmp.size) tmp else tmp.copyOf(count)
     }
-
-    private fun estimateCount(n: Int, ratio: Double): Int =
-        (n / ratio).toInt().coerceAtLeast(0)
 
     /**
      * float → PCM16，带软膝削波。

@@ -1,0 +1,97 @@
+package com.rvc.app
+
+import java.io.File
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** PR-D3C 源码守卫：实时采集 / 播放线程上不得出现同步 Binder、文件 IO、逐块分配与长锁争抢。 */
+class RealtimeThreadIsolationSourceGuardTest {
+    private fun src(rel: String): String =
+        File("src/main/java/com/rvc/app/$rel").let { if (it.exists()) it.readText() else File("android/app/src/main/java/com/rvc/app/$rel").readText() }
+
+    private fun body(text: String, start: String, end: String) = text.substringAfter(start).substringBefore(end)
+
+    @Test fun resamplerStateIsSingleWriterWithDeferredReset() {
+        val resampler = src("RvcResampler.kt")
+        val objectLevel = resampler.substringAfter("object RvcResampler {").substringBefore("class Stream {")
+        assertFalse("object 级不得再有可变重采样状态", objectLevel.contains("private var"))
+        assertTrue(resampler.contains("if (resetRequest.consume())"))
+        assertTrue("扩展缓冲只在更大块时增长", resampler.contains("if (ext.size < n + 1) ext = FloatArray(n + 1)"))
+        val vm = src("VirtualMicEngine.kt")
+        assertFalse(vm.contains("RvcResampler.reset()"))
+        assertTrue(vm.contains("injectResampler.requestReset()"))
+    }
+
+    @Test fun writeRvcOutputIsAllocationAndIoFree() {
+        val vm = src("VirtualMicEngine.kt")
+        val write = body(vm, "fun writeRvcOutput(", "/** 注入写点序号")
+        assertTrue(write.contains("injectResampler.processInto(src, src.size, srcRate, gain, dst)"))
+        assertTrue(write.contains("sink?.write(dst, 0, count)"))
+        assertTrue(write.contains("injectTraceRecorder.record("))
+        assertFalse(write.contains("appendText"))
+        assertFalse(write.contains("java.io.File"))
+        assertFalse("trace 字符串不得在实时线程拼接", write.contains("\\\"seq\\\""))
+        // 唯一的数组分配是“遇到更大块时增长一次”的复用缓冲。
+        assertTrue(write.contains("if (injectPcm.size < need) injectPcm = ShortArray(need)"))
+        assertFalse(write.contains("RvcResampler.process("))
+    }
+
+    @Test fun shizukuPlaybackNeverTransactsBinderDirectly() {
+        val vm = src("VirtualMicEngine.kt")
+        assertTrue(vm.contains("currentSink = ShizukuPushWriter("))
+        assertTrue(vm.contains("inner = BinderInjectSink(WhaleShizukuLauncher, gen)"))
+        assertTrue(vm.contains("stillCurrent = { currentGen == gen }"))
+        assertFalse(vm.contains("currentSink = BinderInjectSink("))
+        val writer = src("inject/ShizukuPushWriter.kt")
+        val produce = body(writer, "override fun write(pcm: ShortArray, offset: Int, len: Int): Int {", "internal fun pumpOnce()")
+        assertFalse("生产者不得调用内层 sink", produce.contains("inner."))
+        assertTrue(writer.contains("override fun isRunning(): Boolean = !released && !dead"))
+        val launcher = src("inject/WhaleShizukuLauncher.kt")
+        val push = body(launcher, "override fun livePush(pcm: ShortArray, offset: Int, len: Int) {", "private val pushScratchLock")
+        assertTrue(push.contains("it.writeByteArray(bytes, 0, need)"))
+        assertFalse(push.contains("ByteArray(pcm.size * 2)"))
+    }
+
+    @Test fun captureLoopUsesNoIpcBinderLiveness() {
+        val preview = src("AppAudioPreview.kt")
+        assertFalse(preview.contains("WhaleShizukuLauncher.isBound()"))
+        assertTrue(preview.contains("shizukuBound = WhaleShizukuLauncher.isBoundNoIpc()"))
+        val launcher = src("inject/WhaleShizukuLauncher.kt")
+        assertTrue(launcher.contains("fun isBoundNoIpc(): Boolean = binder?.isBinderAlive == true"))
+    }
+
+    @Test fun denoiserAndVadHandlesAreLockFreeOnTheCaptureThread() {
+        val bus = src("AudioMixBus.kt")
+        assertFalse("采集线程不得再与模型加载争 AudioMixBus 的 @Synchronized", Regex("@Synchronized\\s+fun\\s+(processGtcrn|enable|load|disable|resetDpdf|flushDpdf)").containsMatchIn(bus))
+        val process = body(bus, "fun processGtcrn(", "fun flushDpdf(")
+        assertTrue(process.contains("dpdfSlot.use"))
+        assertTrue(process.contains("gtcrnSlot.use"))
+        assertTrue(process.contains("if (dpdfReset.consume()) d.reset()"))
+        val vad = body(bus, "fun loadVadModel(", "fun requestSessionReset()")
+        assertTrue(vad.contains("vadSlot.install(adapter)"))
+        assertFalse("IO 线程不得直接 close 旧 VAD 或同步重置门控", vad.contains(".close()") || vad.contains("installPredictor"))
+        assertTrue(bus.contains("vadSlot.use { it.probability(input, state, rate) } ?: Float.NaN"))
+    }
+
+    @Test fun rackProcessDoesNotTakeTheLifecycleLock() {
+        val rack = src("EchidnaRack.kt")
+        assertTrue(rack.contains("private val engine = QuiescentSlot<Long> { h -> nativeDestroy(h) }"))
+        assertFalse(rack.contains("@Synchronized"))
+        val process = body(rack, "fun process(", "fun release()")
+        assertTrue(process.contains("engine.use"))
+        assertFalse(process.contains("synchronized"))
+    }
+
+    @Test fun sessionResetIsRequestedOnlyByTheOwningSession() {
+        val preview = src("AppAudioPreview.kt")
+        val claim = body(preview, "PreviewSession.publishIfOwner(sid) { globalCaptureResources.claim(sid) }", "if (androidx.core.content.ContextCompat")
+        assertTrue(claim.contains("AudioMixBus.requestSessionReset()"))
+        val helper = body(preview, "private fun releaseGlobalCaptureResources(sid: Int)", "\n    }")
+        assertTrue(helper.contains("AudioMixBus.requestSessionReset()"))
+        assertTrue(helper.contains("globalCaptureResources.releaseIfOwner(sid)"))
+        val bus = src("AudioMixBus.kt")
+        val reset = body(bus, "fun requestSessionReset() {", "}")
+        assertTrue(reset.contains("vad.requestReset()") && reset.contains("ambient.requestReset()") && reset.contains("dpdfReset.request()"))
+    }
+}
