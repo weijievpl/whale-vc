@@ -90,10 +90,13 @@ class ModelHubUiGuardTest {
 
     @Test fun c5RestoresRoleArtControlsAndRemovesAccessibilityFallback() {
         val screen = source("GlassRealModelScreen.kt")
+        val library = source("GlassModelLibrary.kt")
         val settings = source("GlassSettingsScreen.kt")
         val manifest = File("src/main/AndroidManifest.xml").let { if (it.isFile) it.readText() else File("app/src/main/AndroidManifest.xml").readText() }
-        assertTrue(screen.contains("RoleAvatarView("))
-        assertTrue(screen.contains("Slider(value = keyValue"))
+        // PR-D2b：封面改为双列大封面（RoleCoverView），音色参数迁入底部弹层 VoiceParamsSheet。
+        assertTrue(screen.contains("RoleCoverView("))
+        assertTrue(library.contains("RoleAvatarView("))
+        assertTrue(library.contains("Slider(value = keyValue"))
         assertTrue(screen.contains("onChangeCover = {"))
         assertTrue(settings.contains("一键下载全部必备资源"))
         assertTrue(settings.contains("液态玻璃"))

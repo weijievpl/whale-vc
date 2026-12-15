@@ -1,0 +1,88 @@
+/* Copyright (C) 2026 WhaleVC contributors; SPDX-License-Identifier: GPL-3.0-only */
+package com.rvc.app
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * 零假功能红线（PR-D2b）：模型库与灵动岛上不允许出现点击无效果的装饰按钮、
+ * 假云端样例或假试听；▶/■ 必须绑定 ViewModel 的真实运行态。
+ */
+class NoFakeButtonGuardTest {
+    private fun source(path: String): String =
+        listOf(File("src/main/java/com/rvc/app/$path"), File("app/src/main/java/com/rvc/app/$path"))
+            .firstOrNull(File::isFile)?.readText() ?: error("Missing source: $path")
+
+    private val guarded = listOf("GlassModelLibrary.kt", "GlassRealModelScreen.kt", "island/IslandConsole.kt")
+
+    private val emptyHandlers = listOf(
+        Regex("""onClick\s*=\s*\{\s*}"""),
+        Regex("""onLongClick\s*=\s*\{\s*}"""),
+        Regex("""\.clickable\s*\{\s*}"""),
+        Regex("""\.clickable\([^)]*\)\s*\{\s*}"""),
+        Regex("""onClick\s*=\s*\{\s*Unit\s*}"""),
+        Regex("""onClick\s*=\s*\{\s*/\*"""),
+    )
+
+    @Test fun noEmptyClickHandlers() {
+        guarded.forEach { path ->
+            val text = source(path)
+            emptyHandlers.forEach { pattern ->
+                assertFalse("$path 出现空点击：${pattern.find(text)?.value}", pattern.containsMatchIn(text))
+            }
+        }
+    }
+
+    @Test fun noFakeSamplesOrPlaceholderPlayback() {
+        val banned = listOf("播放样例", "示例音频", "sampleCloudPreviewItems", "FakePreview", "mockPreview", "TODO", "敬请期待（假）")
+        guarded.forEach { path ->
+            val text = source(path)
+            banned.forEach { word -> assertFalse("$path 不得出现 $word", text.contains(word)) }
+        }
+    }
+
+    @Test fun playButtonsAreBoundToRealRunState() {
+        val screen = source("GlassRealModelScreen.kt")
+        assertTrue(screen.contains("val halActive by vm.halActive.collectAsStateWithLifecycle()"))
+        assertTrue(screen.contains("LibraryPreviewPolicy.decide(roleId, currentRole, halActive)"))
+        assertTrue(screen.contains("LibraryPreviewPolicy.icon(roleId, currentRole, halActive)"))
+        assertTrue(screen.contains("LibraryPreviewPolicy.Action.STOP -> vm.setHalActive(false)"))
+        assertTrue(screen.contains("running = halActive"))
+    }
+
+    @Test fun switchAndStartOnlyStartsWhenSwitchWasAccepted() {
+        val screen = source("GlassRealModelScreen.kt")
+        val block = screen.substringAfter("LibraryPreviewPolicy.Action.SWITCH_AND_START ->").substringBefore("fun previewButton(")
+        assertTrue(block.contains("vm.setCurrentRole(roleId)"))
+        assertTrue(block.contains("if (vm.currentRoleId.value == roleId) startPreviewWithPermission()"))
+    }
+
+    @Test fun previewStartGoesThroughMicPermission() {
+        val screen = source("GlassRealModelScreen.kt")
+        val start = screen.substringAfter("fun startPreviewWithPermission()").substringBefore("fun togglePreview(")
+        assertTrue(start.contains("Manifest.permission.RECORD_AUDIO"))
+        assertTrue(start.contains("micPermissionLauncher.launch("))
+    }
+
+    @Test fun communityCardsHaveNoPlayOrSelectedState() {
+        val screen = source("GlassRealModelScreen.kt")
+        val community = screen.substringAfter("gridItems(communityCards").substringBefore("if (currentRoleInfo != null)")
+        assertTrue(community.contains("selected = false"))
+        assertFalse(community.contains("preview ="))
+        assertFalse(community.contains("onMenu ="))
+    }
+
+    @Test fun incompleteModelsNeverOfferPreview() {
+        val screen = source("GlassRealModelScreen.kt")
+        assertTrue(screen.contains("preview = if (missing == null) previewButton(role.modelId, displayName) else null"))
+        assertTrue(screen.contains("missing != null -> vm.postNotice("))
+    }
+
+    @Test fun islandHidesEmptySoundboardSlots() {
+        val console = source("island/IslandConsole.kt")
+        assertTrue(console.contains("val loadedEffects = soundSlots.filterNotNull()"))
+        assertTrue(console.contains("if (loadedEffects.isEmpty())"))
+    }
+}
