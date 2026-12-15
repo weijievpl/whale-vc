@@ -177,4 +177,14 @@ class ModelHubUiGuardTest {
         assertFalse(console.contains(".statusBarsPadding()"))
         assertTrue(host.contains("v.requestLayout()"))
     }
+
+    @Test fun floatingIslandRecreatesWindowOnExpandTransitionAndRunsOverlayCommandsOnMainLooper() {
+        val host = source("island/FloatingIslandHost.kt")
+        val svc = source("island/IslandOverlayService.kt")
+        assertTrue(host.contains("attachedExpanded != expanded"))
+        assertTrue(host.contains("KEY_X_V5"))
+        assertTrue(host.contains("IslandWindowPolicy.expandedSafeTopPx("))
+        assertTrue(svc.contains("Looper.getMainLooper()"))
+        assertTrue(svc.contains("runOnMain {"))
+    }
 }
