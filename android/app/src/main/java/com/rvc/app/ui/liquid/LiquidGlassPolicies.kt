@@ -27,6 +27,17 @@ internal object LiquidGlassPolicies {
         val resisted = max * (1f - 1f / (amount / max + 1f))
         return resisted.coerceAtMost(max) * kotlin.math.sign(overrunPx)
     }
+    /**
+     * 底栏图标/文字高亮跟随胶囊的**实际渲染位置**，而不是目标页序号：
+     * 胶囊左缘位于 [indicatorLeftPx]，每格宽 [slotWidthPx]；胶囊正好压在第 [index] 格上时为 1，
+     * 偏离一整格及以上为 0，中间线性过渡。这样点击切页时颜色随胶囊一起“滑过去”，
+     * 不会出现胶囊还没到、目标图标已经先亮起的错位。宽度未知（首帧未测量）时返回 NaN，由调用方回退到选中态。
+     */
+    fun highlightFraction(indicatorLeftPx: Float, slotWidthPx: Float, index: Int): Float {
+        if (slotWidthPx <= 0f || indicatorLeftPx.isNaN()) return Float.NaN
+        val distance = kotlin.math.abs(indicatorLeftPx / slotWidthPx - index)
+        return (1f - distance).coerceIn(0f, 1f)
+    }
     fun snapPosition(x: Float, width: Float, tabsCount: Int = TAB_COUNT): Int = indexAt(x, width, tabsCount)
     fun springTargets() = listOf(
         SpringTarget(1f, 1000f, .001f), SpringTarget(.5f, 300f, .01f),
