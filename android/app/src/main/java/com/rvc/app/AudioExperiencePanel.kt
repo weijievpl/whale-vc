@@ -258,9 +258,9 @@ fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:(VoiceAut
                 Box(Modifier.size(72.dp).graphicsLayer { rotationZ=vinylRotation }, contentAlignment=Alignment.Center) {
                     androidx.compose.foundation.Canvas(Modifier.size(72.dp)) {
                         drawCircle(GlassPalette.VinylDiscBase,radius=size.minDimension*.49f)
-                        for(r in floatArrayOf(.28f,.34f,.40f,.46f)) drawCircle(androidx.compose.ui.graphics.Color.White.copy(alpha=.14f),radius=size.minDimension*r,style=androidx.compose.ui.graphics.drawscope.Stroke(width=1.dp.toPx()))
+                        for(r in floatArrayOf(.28f,.34f,.40f,.46f)) drawCircle(GlassPalette.vinylGroove(),radius=size.minDimension*r,style=androidx.compose.ui.graphics.drawscope.Stroke(width=1.dp.toPx()))
                         drawCircle(GlassPalette.Primary,radius=size.minDimension*.14f)
-                        drawCircle(androidx.compose.ui.graphics.Color.White,radius=size.minDimension*.025f)
+                        drawCircle(GlassPalette.vinylSpindle(),radius=size.minDimension*.025f)
                     }
                     albumArt?.let { androidx.compose.foundation.Image(bitmap=it,contentDescription="专辑封面",contentScale=androidx.compose.ui.layout.ContentScale.Crop,modifier=Modifier.size(22.dp).clip(androidx.compose.foundation.shape.CircleShape)) }
                 }

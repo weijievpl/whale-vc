@@ -27,7 +27,8 @@ class UiTokenAndPresetTest {
     @Test fun subcardTypographyAndSpacingMatchTaskbook() {
         assertEquals(13.5f, AudioPanelTokens.GroupTitleSp, 0f)
         assertEquals(11f, AudioPanelTokens.GroupHintSp, 0f)
-        assertEquals(10, AudioPanelTokens.GroupGapDp)
+        // 阶段 2-3：子卡间距与机架 / 模型库卡片间距统一（12dp）。
+        assertEquals(RackGeometry.SECTION_SPACING_DP.toInt(), AudioPanelTokens.GroupGapDp)
         assertEquals(8, AudioPanelTokens.InnerGapDp)
     }
 

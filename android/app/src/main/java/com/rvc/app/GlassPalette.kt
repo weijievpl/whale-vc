@@ -672,6 +672,24 @@ object GlassPalette {
     fun busRoleChipBg(selected: Boolean): Color = if (selected) filterChipSelectedBg() else filterChipBg()
     fun busRoleChipRim(selected: Boolean): Color = if (selected) filterChipSelectedRim() else filterChipRim()
     fun busRoleChipInk(selected: Boolean): Color = if (selected) filterChipSelectedInk() else Ink
+
+    // ===================== 机架页（阶段 2-3 第 2 页）=====================
+    // 开关 / 滑杆 / 曲线预览 / 黑胶盘的装饰色，全部派生自皮肤基础色或按深浅色给定透明度；无模糊。
+
+    /** GlassSwitch 关闭态轨道下沿：在关闭轨道色上压一点暗，形成内凹感（浅色更轻）。 */
+    fun switchTrackOffBottom(): Color = androidx.compose.ui.graphics.lerp(switchTrack(false), Color.Black, if (isLight()) .06f else .14f)
+    /** GlassSwitch 开启态轨道左端的「I」标记（压在主色渐变上）。 */
+    fun switchOnMark(): Color = Color.White.copy(alpha = .72f)
+    /** GlassSwitch 拇指投影（非黏土皮肤）。 */
+    fun switchThumbShadowAmbient(): Color = Color.Black.copy(alpha = if (isLight()) .20f else .24f)
+    fun switchThumbShadowSpot(): Color = Color.Black.copy(alpha = if (isLight()) .24f else .28f)
+    /** 机架曲线预览上的关键点高光（高通拐点 / 门限点 / EQ 频点 / 压缩拐点）。 */
+    fun rackCurveKnot(): Color = Color.White
+    /** 机架滑杆拇指下的接触阴影。 */
+    fun rackSliderThumbShadow(): Color = Color.Black.copy(alpha = if (isLight()) .10f else .14f)
+    /** 黑胶伴奏转盘的纹路与中心轴。 */
+    fun vinylGroove(): Color = Color.White.copy(alpha = .14f)
+    fun vinylSpindle(): Color = Color.White
 }
 
 /** 主题内可换 acc 色（跟随当前角色），默认胡桃橙。 */
