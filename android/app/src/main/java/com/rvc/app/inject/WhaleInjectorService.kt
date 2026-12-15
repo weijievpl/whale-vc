@@ -1088,7 +1088,10 @@ class WhaleInjectorService : Binder {
         }
         val uidNow = Process.myUid()
         if (!ShellMicLifecycleGate.isAllowedShellCaptureUid(uidNow, ShellAudioRecord.REC_UID)) {
-            return ShellMicStartOutcome(0L, -1, false, "shell 采集仅允许在 uid=2000 进程运行（当前 uid=$uidNow, recUid=${ShellAudioRecord.REC_UID}）")
+            val why = "shell 采集仅允许在 uid=2000 进程运行（当前 uid=$uidNow, recUid=${ShellAudioRecord.REC_UID}）；" +
+                "Root 模式 Shizuku 须经 su 2000 降权自启注入进程"
+            slog('W', why)
+            return ShellMicStartOutcome(0L, -1, false, why)
         }
         val myToken = micGate.beginStart()
         signalPreviousShellMicStop("restart#$myToken", restoreA11y = false)
@@ -1114,13 +1117,15 @@ class WhaleInjectorService : Binder {
             sampleRate = sr,
             bufBytes = bufBytes,
             ctx = shellCtx,
-            forceNativeFallback = ShellMicLifecycleGate.shouldForceShellAttributionFallback(uidNow),
+            forceNativeFallback = false,
             log = ::slog,
         )
         val rec = res.rec ?: run {
             if (a11yActive) a11yBoost(false)
+            slog('E', "shell-mic#$myToken 创建失败 uid=$uidNow src=$effectiveSource：${res.error}")
             return ShellMicStartOutcome(0L, effectiveSource, false, res.error.ifEmpty { "shell AudioRecord 创建失败" })
         }
+        slog('I', "shell-mic#$myToken 已创建 uid=$uidNow path=${res.path} src=$effectiveSource a11y=$a11yActive")
         // 指定机身真麦（MicMask InjectorService.kt:2734-2745 同款）：防止小米把 shell 采集路由到 remote submix。
         runCatching {
             val builtin = am?.getDevices(AudioManager.GET_DEVICES_INPUTS)

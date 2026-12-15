@@ -384,8 +384,8 @@ class PrBAudioStabilityPolicyTest {
     @Test
     fun shellCaptureUidGuardEnforcesFourQuadrantFailClosedPolicy() {
         assertTrue(com.rvc.app.inject.ShellMicLifecycleGate.isAllowedShellCaptureUid(2000, 2000))
-        // Root-backed Shizuku runs as processUid=0 but normalizes AudioRecord attributionUid to shell 2000.
-        assertTrue(com.rvc.app.inject.ShellMicLifecycleGate.isAllowedShellCaptureUid(0, 2000))
+        // a1fe6ef real device: uid=0 injector + native_setup(2000) made WeChat report "mic occupied"; fail closed again.
+        assertFalse(com.rvc.app.inject.ShellMicLifecycleGate.isAllowedShellCaptureUid(0, 2000))
         assertFalse(com.rvc.app.inject.ShellMicLifecycleGate.isAllowedShellCaptureUid(0, 0))
         assertFalse(com.rvc.app.inject.ShellMicLifecycleGate.isAllowedShellCaptureUid(1000, 2000))
         assertFalse(com.rvc.app.inject.ShellMicLifecycleGate.isAllowedShellCaptureUid(2000, 1000))
@@ -393,20 +393,23 @@ class PrBAudioStabilityPolicyTest {
     }
 
     @Test
-    fun rootShizukuProcessForcesNativeShellAttributionFallback() {
-        assertTrue(com.rvc.app.inject.ShellMicLifecycleGate.shouldForceShellAttributionFallback(0))
-        assertFalse(com.rvc.app.inject.ShellMicLifecycleGate.shouldForceShellAttributionFallback(2000))
-        assertFalse(com.rvc.app.inject.ShellMicLifecycleGate.shouldForceShellAttributionFallback(10234))
+    fun rootShizukuServerLaunchesInjectorViaSu2000AndNeverFallsBackToUid0UserService() {
+        val p = com.rvc.app.inject.InjectorLaunchPolicy
+        assertEquals(p.Route.SELF_LAUNCH, p.initialRoute(serverUid = 0, compatSelf = false, selfOk = false))
+        assertFalse(p.mayFallbackToUserService(0))
+        assertTrue(p.mayFallbackToUserService(2000))
+        assertTrue(p.mayFallbackToUserService(-1))
     }
 
     @Test
-    fun whaleInjectorServiceForcesShellAttributionWhenRunningAsRootShizuku() {
+    fun whaleInjectorServiceNeverForcesNativeAttributionFallbackAndKeepsUidGuard() {
         val candidates = listOf(
             File("src/main/java/com/rvc/app/inject/WhaleInjectorService.kt"),
             File("android/app/src/main/java/com/rvc/app/inject/WhaleInjectorService.kt"),
         )
         val service = candidates.firstOrNull { it.isFile }?.readText() ?: error("missing WhaleInjectorService.kt")
-        assertTrue(service.contains("forceNativeFallback = ShellMicLifecycleGate.shouldForceShellAttributionFallback(uidNow)"))
+        assertTrue(service.contains("forceNativeFallback = false,"))
+        assertFalse(service.contains("shouldForceShellAttributionFallback"))
         assertTrue(service.contains("ShellMicLifecycleGate.isAllowedShellCaptureUid(uidNow, ShellAudioRecord.REC_UID)"))
     }
 
