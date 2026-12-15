@@ -77,7 +77,8 @@ class RealtimeThreadIsolationSourceGuardTest {
     @Test fun rackProcessDoesNotTakeTheLifecycleLock() {
         val rack = src("EchidnaRack.kt")
         assertTrue(rack.contains("private val engine = QuiescentSlot<Long> { h -> nativeDestroy(h) }"))
-        assertFalse(rack.contains("@Synchronized"))
+        // 只匹配真正的注解（行首），不误伤注释里提到的 `@Synchronized` 字样。
+        assertFalse(Regex("^\\s*@Synchronized", RegexOption.MULTILINE).containsMatchIn(rack))
         val process = body(rack, "fun process(", "fun release()")
         assertTrue(process.contains("engine.use"))
         assertFalse(process.contains("synchronized"))
