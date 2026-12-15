@@ -62,7 +62,8 @@ import xml.etree.ElementTree as ET
 # PR-D3B preview owner CAS (global rack/DPDF owner, publishIfOwner) + input route recovery policy & source guards (+18=1256); only increase.
 # PR-D3C realtime isolation: RCU slot/reset/trace/resampler, ShizukuPushWriter, VAD/ambient reset & source guards (+27=1283); only increase.
 # PR-D3D RNNoise v0.2 official source build: vendoring/CMake/single-layer scaling/JNI zero-alloc/symbol guards (+7=1290); only increase.
-DEFAULT_MIN_TESTS = 1290
+# Stage2-1 AppPrefs single entry (pinned legacy file names) + non-null assertion ratchet guards (+5=1295); only increase.
+DEFAULT_MIN_TESTS = 1295
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

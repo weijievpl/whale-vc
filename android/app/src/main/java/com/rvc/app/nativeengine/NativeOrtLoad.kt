@@ -79,8 +79,9 @@ object NativeOrtLoad {
         val t = System.nanoTime()
         val dir = c.parentFile
         val tmp = File(dir, c.name + ".tmp")
-        val canSave = runCatching { dir!!.mkdirs(); dir.isDirectory && dir.canWrite() }.getOrDefault(false)
-        if (canSave) cleanup(f, dir!!)
+        // 缓存目录不可用（parentFile 为 null / 不可写）时只是不另存 .ort，正常加载 onnx。
+        val canSave = dir != null && runCatching { dir.mkdirs(); dir.isDirectory && dir.canWrite() }.getOrDefault(false)
+        if (canSave && dir != null) cleanup(f, dir)
         val s = runCatching {
             open(mk()) { options ->
                 if (canSave) {

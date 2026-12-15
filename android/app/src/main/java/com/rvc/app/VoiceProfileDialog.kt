@@ -191,11 +191,12 @@ fun VoiceProfileDialog(
                     )
                 }
                 Spacer(Modifier.width(8.dp))
-                if (phase == "done" && result != null) {
+                val doneResult = result
+                if (phase == "done" && doneResult != null) {
                     TextButton(
                         text = "应用",
                         onClick = {
-                            onResult(result!!, "已按你的声音调校完成")
+                            onResult(doneResult, "已按你的声音调校完成")
                         },
                     )
                 }

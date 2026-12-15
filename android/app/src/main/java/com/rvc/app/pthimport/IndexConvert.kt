@@ -1,5 +1,8 @@
 package com.rvc.app.pthimport
 
+
+import com.rvc.app.AppPrefs
+import com.rvc.app.PrefStore
 /*
  * Copyright (C) 2026 Taocrypt (MicMask) — 原始实现见 MicMask。
  * 本文件移植自 https://github.com/Taocrypt/MicMask
@@ -66,7 +69,7 @@ object IndexConvert {
     private fun convertFile(ctx: Context, inIndex: File, vid: String, targetDir: File): Result {
         targetDir.mkdirs()
         val out = File(targetDir, "${vid}_stream_index.bin")
-        val cap = ctx.getSharedPreferences("whalevc", Context.MODE_PRIVATE).getInt(CAP_KEY, CAP_DEFAULT)
+        val cap = AppPrefs.of(ctx, PrefStore.CATALOG).getInt(CAP_KEY, CAP_DEFAULT)
         val info = FaissImport.convert(inIndex, out, cap = cap, maxBytes = memBudget())
         return Result(info = info, outputFile = out)
     }

@@ -71,7 +71,7 @@ object CaptureSourceProbe {
             val minB = AudioRecord.getMinBufferSize(
                 SR, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
             ).coerceAtLeast(BLOCK * 8)
-            rec = AudioRecord.Builder()
+            val r = AudioRecord.Builder()
                 .setAudioSource(src)
                 .setAudioFormat(
                     AudioFormat.Builder()
@@ -82,7 +82,7 @@ object CaptureSourceProbe {
                 )
                 .setBufferSizeInBytes(minB * 2)
                 .build()
-            val r = rec!!
+            rec = r
             check(r.state == AudioRecord.STATE_INITIALIZED) { "未初始化" }
             r.startRecording()
             var got = 0

@@ -212,11 +212,11 @@ object OrtQnnProbe {
         try {
             runHutao(env, session, runs, warmup, timed)
         } catch (t: Throwable) {
-            runCatching { session!!.close() }
+            runCatching { session?.close() }
             return Result(false, providers, createMs, runs, loadedQnnLibs(),
                 "$label 推理失败: ${t.message}")
         }
-        runCatching { session!!.close() }
+        runCatching { session?.close() }
 
         val libs = loadedQnnLibs()
         val stub = libs.any { it.contains(socSuffix(), true) }

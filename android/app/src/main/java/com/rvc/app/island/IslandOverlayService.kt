@@ -4,6 +4,9 @@
  */
 package com.rvc.app.island
 
+
+import com.rvc.app.AppPrefs
+import com.rvc.app.PrefStore
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -27,7 +30,7 @@ class IslandOverlayService : Service() {
     private var host: FloatingIslandHost? = null
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
-    private val prefs by lazy { getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+    private val prefs by lazy { AppPrefs.of(this, PrefStore.ISLAND) }
     private var fallbackBackend: WhaleCommandCoordinator.Backend? = null
     private var overlayPort: WhaleCommandCoordinator.OverlayPort? = null
 
@@ -41,7 +44,7 @@ class IslandOverlayService : Service() {
         if (!BackgroundServiceNotice.promote(this, "悬浮岛控制已就绪")) stopSelf()
         host = FloatingIslandHost(this)
         val mode = IslandTriggerMode.fromStorage(prefs.getString(KEY_TRIGGER_MODE, null))
-        val earbackEnabled = getSharedPreferences("rvc_prefs", Context.MODE_PRIVATE)
+        val earbackEnabled = AppPrefs.of(this, PrefStore.MAIN)
             .getBoolean(EarbackPolicy.PREFERENCE_KEY, true)
         AppAudioPreview.muteLocalPlayback = EarbackPolicy.muteLocalPlayback(earbackEnabled)
         IslandStateBus.update { it.copy(triggerMode = mode, earbackEnabled = earbackEnabled) }
@@ -186,12 +189,11 @@ class IslandOverlayService : Service() {
 
     companion object {
         const val EXTRA_ENABLED = "enabled"
-        private const val PREFS = "island"
         private const val KEY_ENABLED = "enabled"
         private const val KEY_TRIGGER_MODE = "trigger_mode"
 
         fun isEnabled(context: Context): Boolean =
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false) &&
+            AppPrefs.of(context, PrefStore.ISLAND).getBoolean(KEY_ENABLED, false) &&
                 Settings.canDrawOverlays(context)
 
         /**
@@ -199,7 +201,7 @@ class IslandOverlayService : Service() {
          * Prevents the "toggle stays ON after relaunch while island disappeared" state drift.
          */
         fun reconcile(context: Context): Boolean {
-            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val prefs = AppPrefs.of(context, PrefStore.ISLAND)
             val wanted = prefs.getBoolean(KEY_ENABLED, false)
             if (!wanted) return false
             if (!Settings.canDrawOverlays(context)) {
@@ -216,7 +218,7 @@ class IslandOverlayService : Service() {
 
         /** Synchronous request result: false means the user has not granted overlay permission or start failed. */
         fun setEnabled(context: Context, enabled: Boolean): Boolean {
-            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val prefs = AppPrefs.of(context, PrefStore.ISLAND)
             if (!enabled) {
                 prefs.edit().putBoolean(KEY_ENABLED, false).apply()
                 IslandStateBus.update { it.copy(floating = false, expanded = false) }
@@ -242,12 +244,12 @@ class IslandOverlayService : Service() {
 
         /** Model/API-only trigger configuration; settings UI may bind this without duplicating policy. */
         fun setTriggerMode(context: Context, mode: IslandTriggerMode) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_TRIGGER_MODE, mode.storageValue).apply()
+            AppPrefs.of(context, PrefStore.ISLAND).edit().putString(KEY_TRIGGER_MODE, mode.storageValue).apply()
             IslandStateBus.update { it.copy(triggerMode = mode, expanded = false) }
             IslandStateBus.command(IslandCommand.SetTriggerMode(mode))
         }
 
         fun triggerMode(context: Context): IslandTriggerMode =
-            IslandTriggerMode.fromStorage(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_TRIGGER_MODE, null))
+            IslandTriggerMode.fromStorage(AppPrefs.of(context, PrefStore.ISLAND).getString(KEY_TRIGGER_MODE, null))
     }
 }

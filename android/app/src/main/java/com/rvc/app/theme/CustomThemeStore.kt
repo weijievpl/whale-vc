@@ -4,6 +4,9 @@
  */
 package com.rvc.app.theme
 
+
+import com.rvc.app.AppPrefs
+import com.rvc.app.PrefStore
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Bitmap
@@ -25,7 +28,7 @@ class CustomThemeStore(private val context: Context) {
         val overlayAlpha = _overlay.asStateFlow()
         private fun changed() { _changes.value++ }
     }
-    private val prefs=context.getSharedPreferences("custom_theme",0)
+    private val prefs=AppPrefs.of(context, PrefStore.CUSTOM_THEME)
     init { _blur.value=ThemeColorPolicies.clampBlur(prefs.getFloat("blur",8f)); _overlay.value=ThemeColorPolicies.clampOverlay(prefs.getFloat("overlay",ThemeColorPolicies.DEFAULT_OVERLAY)) }
     private val imageFile=File(context.filesDir,"backgrounds/bg_image")
     fun image():File?=imageFile.takeIf { it.isFile }

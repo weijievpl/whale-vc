@@ -1,5 +1,8 @@
 package com.rvc.app.inject
 
+
+import com.rvc.app.AppPrefs
+import com.rvc.app.PrefStore
 /*
  * Copyright (C) 2026 Taocrypt (MicMask) — 原始实现见 MicMask。
  * 本文件裁剪移植自 https://github.com/Taocrypt/MicMask
@@ -76,15 +79,15 @@ object WhaleShizukuLauncher : BinderPushPort {
 
     /** 用户是否强制选了普通模式（prefs "force_normal"，默认 false）。 */
     fun isForceNormal(ctx: Context): Boolean =
-        ctx.getSharedPreferences("live", Context.MODE_PRIVATE).getBoolean("force_normal", false)
+        AppPrefs.of(ctx, PrefStore.LIVE_INJECT).getBoolean("force_normal", false)
 
     fun setForceNormal(ctx: Context, v: Boolean) {
-        ctx.getSharedPreferences("live", Context.MODE_PRIVATE).edit().putBoolean("force_normal", v).apply()
+        AppPrefs.of(ctx, PrefStore.LIVE_INJECT).edit().putBoolean("force_normal", v).apply()
     }
 
     /** 记忆门 Store：主配置 prefs 的一个字符串。 */
     private fun store(ctx: Context, key: String): ShellRouteGate.Store {
-        val sp = ctx.getSharedPreferences("live", Context.MODE_PRIVATE)
+        val sp = AppPrefs.of(ctx, PrefStore.LIVE_INJECT)
         return object : ShellRouteGate.Store {
             override fun get(): String? = sp.getString(key, null)
             override fun set(v: String?) { sp.edit().putString(key, v).apply() }
@@ -184,7 +187,7 @@ object WhaleShizukuLauncher : BinderPushPort {
     /** 上次自启成功过 → 直接自启（省掉等 Shizuku 的 5 s）；不行再回退 Shizuku 用户服务。 */
     private fun startConnect(ctx: Context) {
         val compat = ShizukuCompatGate.check(store(ctx, ShizukuCompatGate.PREF), shizukuCompatKey(ctx)) == ShizukuCompatGate.Check.SELF
-        val sp = ctx.getSharedPreferences("live", Context.MODE_PRIVATE)
+        val sp = AppPrefs.of(ctx, PrefStore.LIVE_INJECT)
         if (!compat && !sp.getBoolean("self_ok", false)) { doBind(ctx); return }
         val attempt = ++bindAttempt
         selfLaunched = true

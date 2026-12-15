@@ -1,6 +1,9 @@
 /* Copyright (C) 2026 WhaleVC contributors; SPDX-License-Identifier: GPL-3.0-only */
 package com.rvc.app.hotkey
 
+
+import com.rvc.app.AppPrefs
+import com.rvc.app.PrefStore
 import android.content.ComponentName
 import android.content.Context
 import android.content.ServiceConnection
@@ -200,7 +203,6 @@ object ShizukuVolumeKeyTransport {
 
 /** Default-off opt-in arbiter coordinating Root -> Shizuku UserService; there is no third route. */
 object VolumeKeyTransportController {
-    private const val PREFS = "volume_key_arbiter"
     private const val PREF_ENABLED = "enabled"
     private const val PREF_EXPAND_KEY = "expand_key"
     val arbiter = VolumeKeyTransportArbiter()
@@ -213,18 +215,18 @@ object VolumeKeyTransportController {
     fun expandKeyLabel(): String = cachedExpandKey.label
 
     fun expandKey(context: Context): VolumeKeyStateMachine.Key {
-        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PREF_EXPAND_KEY, null)
+        val raw = AppPrefs.of(context, PrefStore.VOLUME_KEY_ARBITER).getString(PREF_EXPAND_KEY, null)
         return VolumeKeyStateMachine.Key.fromStorage(raw).also { cachedExpandKey = it }
     }
 
     fun setExpandKey(context: Context, key: VolumeKeyStateMachine.Key) {
         cachedExpandKey = key
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        AppPrefs.of(context, PrefStore.VOLUME_KEY_ARBITER).edit()
             .putString(PREF_EXPAND_KEY, key.storageValue)
             .apply()
     }
 
-    fun isEnabled(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(PREF_ENABLED, false)
+    fun isEnabled(context: Context): Boolean = AppPrefs.of(context, PrefStore.VOLUME_KEY_ARBITER).getBoolean(PREF_ENABLED, false)
 
     /** App 启动或回到前台时自动恢复用户已开启的物理音量键监听，无需手动关开。 */
     fun reconcile(context: Context) {
@@ -240,7 +242,7 @@ object VolumeKeyTransportController {
         val ctx = context.applicationContext
         appContext = ctx
         expandKey(ctx)
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(PREF_ENABLED, enabled).apply()
+        AppPrefs.of(ctx, PrefStore.VOLUME_KEY_ARBITER).edit().putBoolean(PREF_ENABLED, enabled).apply()
         if (!enabled) {
             // Invalidate the route first so in-flight callbacks are dropped before transports stop.
             arbiter.stop()

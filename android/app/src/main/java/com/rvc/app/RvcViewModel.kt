@@ -2537,7 +2537,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             append("HTP可用=").append(o.optBoolean("htp_available", false))
                 .append("  CPU=").append(File(o.optString("cpu_model", "—")).name).append('\n')
             for (i in 0 until (rows?.length() ?: 0)) {
-                val r = rows!!.optJSONObject(i) ?: continue
+                val r = rows?.optJSONObject(i) ?: continue
                 append("blk").append(r.optInt("blk"))
                     .append(" rms=").append(r.optDouble("in_rms", 0.0))
                     .append(" mel=").append(r.optJSONArray("mel_shape"))

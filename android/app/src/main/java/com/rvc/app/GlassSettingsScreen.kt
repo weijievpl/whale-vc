@@ -83,7 +83,6 @@ import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 
-private const val MODEL_HUB_PREFS = "rvc_prefs"
 private const val PREF_GITHUB_CATALOG = "model_hub_github_catalog_url"
 
 /**
@@ -137,7 +136,7 @@ fun GlassSettingsScreen(
     val themeStore = remember(settingsContext) { com.rvc.app.theme.CustomThemeStore(settingsContext) }
     var developerSourceOpen by remember { mutableStateOf(false) }
     var developerGithubCatalog by remember {
-        mutableStateOf(settingsContext.getSharedPreferences(MODEL_HUB_PREFS, android.content.Context.MODE_PRIVATE)
+        mutableStateOf(AppPrefs.of(settingsContext, PrefStore.MAIN)
             .getString(PREF_GITHUB_CATALOG, ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL)
             ?: ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL)
     }
@@ -383,8 +382,9 @@ fun GlassSettingsScreen(
                         onDownload = { vm.downloadBaseModel(NativeBaseModels.Kind.SILERO_VAD) },
                         onImport = { importingBaseModelKind = NativeBaseModels.Kind.SILERO_VAD; baseModelPicker.launch(arrayOf("*/*")) },
                     )
-                    if (!downloading && !importResult.isNullOrBlank()) {
-                        Text(importResult!!, fontSize = 11.sp, color = GlassPalette.Ink3)
+                    val importMessage = importResult
+                    if (!downloading && !importMessage.isNullOrBlank()) {
+                        Text(importMessage, fontSize = 11.sp, color = GlassPalette.Ink3)
                     }
                     Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.Line))
                     Text("QNN NPU 组件", fontSize = 14.sp, color = GlassPalette.Ink, fontWeight = FontWeight(600))
@@ -441,14 +441,14 @@ fun GlassSettingsScreen(
                                     } else GitHubModelSource.fromRepository(developerGithubCatalog)
                                     if (parsed != null) {
                                         developerGithubCatalog = parsed.catalogUrl
-                                        settingsContext.getSharedPreferences(MODEL_HUB_PREFS, android.content.Context.MODE_PRIVATE).edit()
+                                        AppPrefs.of(settingsContext, PrefStore.MAIN).edit()
                                             .putString(PREF_GITHUB_CATALOG, parsed.catalogUrl).apply()
                                         vm.postNotice("内置模型源已保存")
                                     } else vm.postNotice("源地址格式无效，请填写 owner/repo 或 HTTPS catalog 地址")
                                 }, modifier = Modifier.weight(1f))
                                 GlassSmallActionButton("恢复默认", onClick = {
                                     developerGithubCatalog = ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL
-                                    settingsContext.getSharedPreferences(MODEL_HUB_PREFS, android.content.Context.MODE_PRIVATE).edit()
+                                    AppPrefs.of(settingsContext, PrefStore.MAIN).edit()
                                         .putString(PREF_GITHUB_CATALOG, developerGithubCatalog).apply()
                                     vm.postNotice("已恢复官方内置模型源")
                                 }, modifier = Modifier.weight(1f))
@@ -640,8 +640,9 @@ fun GlassSettingsScreen(
 
             var asyncSoc by remember { mutableStateOf(soc.orEmpty()) }
             LaunchedEffect(soc) {
-                if (!soc.isNullOrBlank()) {
-                    asyncSoc = soc!!
+                val knownSoc = soc
+                if (!knownSoc.isNullOrBlank()) {
+                    asyncSoc = knownSoc
                 } else {
                     asyncSoc = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                         runCatching { RoleManager.effectiveSoc() }.getOrDefault("")

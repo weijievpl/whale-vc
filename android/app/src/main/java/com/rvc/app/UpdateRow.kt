@@ -40,12 +40,12 @@ fun UpdateRow(customUrl: String? = null) {
     val scope = rememberCoroutineScope()
     // 自定义更新源：prefs["update_url"]（本机联调 / 自建源），参数优先
     val prefs = remember {
-        ctx.getSharedPreferences("rvc_prefs", android.content.Context.MODE_PRIVATE)
+        AppPrefs.of(ctx, PrefStore.MAIN)
     }
     var skipVer by remember { mutableStateOf(prefs.getString("update_skip_version", null)) }
     val override = customUrl ?: remember {
         runCatching {
-            ctx.getSharedPreferences("rvc_prefs", android.content.Context.MODE_PRIVATE)
+            AppPrefs.of(ctx, PrefStore.MAIN)
                 .getString("update_url", null)
         }.getOrNull()?.takeIf { it.isNotBlank() }
     }

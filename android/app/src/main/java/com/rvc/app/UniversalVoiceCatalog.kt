@@ -278,7 +278,7 @@ object UniversalVoiceCatalog {
             recommendedPitch = obj.optInt("recommendedPitch", 0).coerceIn(-24, 24),
             recommendedIndexRate = (obj.opt("recommendedIndexRate") as? Number)?.toFloat()
                 ?.takeIf { it.isFinite() && it in 0f..1f } ?: 0.75f,
-            license = license!!,
+            license = requireNotNull(license) { "license 缺失" },
             licenseUrl = licenseUrl,
             mirrors = mirrors,
             artifact = artifact,
@@ -311,7 +311,7 @@ object UniversalVoiceCatalog {
         require(rate != null && rate in SUPPORTED_SAMPLE_RATES) {
             "sampleRate 必须为 32k/40k/48k，实际 ${raw ?: "缺失"}"
         }
-        return rate!!
+        return requireNotNull(rate)
     }
 
     private fun parseFile(obj: JSONObject?, label: String): UniversalVoiceFile {

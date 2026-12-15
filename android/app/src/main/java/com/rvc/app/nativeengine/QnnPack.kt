@@ -100,7 +100,8 @@ object QnnPack {
     fun verified(arch: String) = arch == "V75"
 
     fun files(arch: String) = listOf("libQnnSystem.so", "libQnnHtp${arch}Stub.so", "libQnnHtpV${arch.removePrefix("V")}Skel.so", "libQnnHtp.so", "libQnnHtpPrepare.so")
-    fun downloadBytes(arch: String) = (ZSIZE["libQnnHtp.so"]!! + ZSIZE["libQnnHtpPrepare.so"]!! + ZSIZE["libQnnSystem.so"]!! + (ZSIZE[arch] ?: 0L))
+    fun downloadBytes(arch: String) =
+        listOf("libQnnHtp.so", "libQnnHtpPrepare.so", "libQnnSystem.so", arch).sumOf { ZSIZE[it] ?: 0L }
     fun dirName(arch: String) = "qnn-$VERSION-$arch"
     private const val MARK = "ok.txt"
 

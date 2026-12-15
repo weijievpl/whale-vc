@@ -60,7 +60,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
 
-private const val MODEL_HUB_PREFS = "rvc_prefs"
 private const val PREF_GITHUB_CATALOG = "model_hub_github_catalog_url"
 
 @Composable
@@ -103,9 +102,10 @@ internal fun GlassRealModelScreen(
     var communityProgressPercent by remember { mutableIntStateOf(0) }
 
     var githubInput by remember {
-        mutableStateOf(context.getSharedPreferences(MODEL_HUB_PREFS, Context.MODE_PRIVATE)
+        mutableStateOf(AppPrefs.of(context, PrefStore.MAIN)
             .getString(PREF_GITHUB_CATALOG, null)
-            ?: GitHubModelSource.fromRepository("${GitHubModelSource.DEFAULT_OWNER}/${GitHubModelSource.DEFAULT_REPO}")!!.catalogUrl)
+            ?: GitHubModelSource.fromRepository("${GitHubModelSource.DEFAULT_OWNER}/${GitHubModelSource.DEFAULT_REPO}")?.catalogUrl
+            ?: ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL)
     }
     var githubEntries by remember { mutableStateOf(emptyList<UniversalVoiceCatalog.UniversalVoiceEntry>()) }
     var githubError by remember { mutableStateOf<String?>(null) }
@@ -146,7 +146,7 @@ internal fun GlassRealModelScreen(
     }
 
     fun refreshBuiltInModels() {
-        githubInput = context.getSharedPreferences(MODEL_HUB_PREFS, Context.MODE_PRIVATE)
+        githubInput = AppPrefs.of(context, PrefStore.MAIN)
             .getString(PREF_GITHUB_CATALOG, ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL)
             ?: ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL
         githubLoading = true
