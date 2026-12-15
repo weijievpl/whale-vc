@@ -14,9 +14,13 @@ object EchidnaRack {
         }
     }
 
-    /** Native engine handle; zero means no engine is active. */
-    @Volatile
-    private var handle: Long = 0
+    /**
+     * PR-D3C：原生机架句柄放进 RCU 槽。采集线程的 [process] / [configure] 无锁借用句柄；
+     * [ensureEngine] / [release]（会话启停线程）只串行化彼此，换下的旧句柄在最后一个借用者归还后才 nativeDestroy，
+     * 采集线程不再与建 / 拆引擎争同一把 `@Synchronized` 锁，也不会用到已销毁的句柄。
+     */
+    private val engine = QuiescentSlot<Long> { h -> nativeDestroy(h) }
+    private val lifecycleLock = Any()
 
     val available: Boolean get() = loaded
 
@@ -45,41 +49,28 @@ object EchidnaRack {
     private external fun nativeVersion(): Int
 
     /** Create/recreate the singleton rack. Audio blocks should stay at or below 960 frames. */
-    @Synchronized
     fun ensureEngine(sampleRate: Int = 48000, channels: Int = 1, json: String): Boolean {
         if (!load()) return false
-        if (handle != 0L) {
-            nativeDestroy(handle)
-            handle = 0
+        return synchronized(lifecycleLock) {
+            // 先换下旧句柄（若仍被旧采集线程借用，则待其归还后销毁），再建新引擎。
+            engine.clear()
+            val newHandle = nativeCreate(sampleRate, channels, 0, 4096, json)
+            if (newHandle == 0L) return@synchronized false
+            engine.install(newHandle)
+            true
         }
-        val newHandle = nativeCreate(sampleRate, channels, 0, 4096, json)
-        if (newHandle == 0L) return false
-        handle = newHandle
-        return true
     }
 
-    /** Called by the capture thread between process blocks; synchronized against release/ensureEngine. */
-    @Synchronized
-    fun configure(json: String): Boolean {
-        val current = handle
-        if (current == 0L) return false
-        return runCatching { nativeConfigure(current, json) }.getOrDefault(false)
-    }
+    /** Called only by the capture thread between process blocks; lock-free borrow of the current handle. */
+    fun configure(json: String): Boolean =
+        engine.use { h -> runCatching { nativeConfigure(h, json) }.getOrDefault(false) } ?: false
 
-    /** Process one interleaved audio block. Input/output must contain frames * channels samples. */
-    @Synchronized
-    fun process(input: FloatArray, output: FloatArray, frames: Int): Boolean {
-        val current = handle
-        return current != 0L && nativeProcess(current, input, output, frames) == 0
-    }
+    /** Process one interleaved audio block (capture thread only). Input/output must contain frames * channels samples. */
+    fun process(input: FloatArray, output: FloatArray, frames: Int): Boolean =
+        engine.use { h -> nativeProcess(h, input, output, frames) == 0 } ?: false
 
-    @Synchronized
     fun release() {
-        val current = handle
-        if (current != 0L) {
-            nativeDestroy(current)
-            handle = 0
-        }
+        synchronized(lifecycleLock) { engine.clear() }
     }
 
     fun version(): Int = if (load()) nativeVersion() else 0

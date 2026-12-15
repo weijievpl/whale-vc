@@ -24,8 +24,15 @@ class SileroVadGate(private var predictor: Predictor? = null) {
     private var envelopeTarget=0f
     private var envelopePosition=FADE_SAMPLES
     @Volatile var enabled=false
+    /** PR-D3C：跨线程重置请求（会话切换 / 换模型），由采集线程在块边界应用，避免 IO 线程并发改写状态。 */
+    private val resetRequested=java.util.concurrent.atomic.AtomicInteger(0)
+    private var resetApplied=0
+    /** 仅限构造期 / 采集线程调用（会立即重置状态）；其他线程请用 [requestReset]。 */
     fun installPredictor(value:Predictor?){predictor=value;reset()}
+    fun requestReset(){resetRequested.incrementAndGet()}
     fun process48kInPlace(pcm48k:FloatArray,length:Int=pcm48k.size):Boolean {
+        val pending=resetRequested.get()
+        if(pending!=resetApplied){resetApplied=pending;reset()}
         val n=length.coerceIn(0,pcm48k.size)
         if(!enabled){envelopeGain=1f;envelopeStartGain=1f;envelopeTarget=1f;envelopePosition=FADE_SAMPLES;return true}
         if(n==0)return speech
@@ -55,7 +62,8 @@ class SileroVadGate(private var predictor: Predictor? = null) {
             if(chunkCount==CHUNK){
                 System.arraycopy(context,0,input,0,CONTEXT);System.arraycopy(chunk,0,input,CONTEXT,CHUNK)
                 val probability=predictor?.probability(input,state,SAMPLE_RATE)
-                if(probability==null) speech=fallback.isSpeech(chunk,CHUNK) else updateHysteresis(probability)
+                // NaN = 模型句柄暂不可用（RCU 槽为空 / 正在换模型）：本块走能量兜底。
+                if(probability==null||probability.isNaN()) speech=fallback.isSpeech(chunk,CHUNK) else updateHysteresis(probability)
                 System.arraycopy(input,CHUNK,context,0,CONTEXT);chunkCount=0
             }
         }

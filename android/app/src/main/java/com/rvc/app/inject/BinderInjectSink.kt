@@ -3,6 +3,10 @@ package com.rvc.app.inject
 /** Binder 推送端口（WhaleShizukuLauncher 实现；单测注入假实现）。 */
 interface BinderPushPort {
     fun livePush(pcm: ShortArray)
+    /** PR-D3C：按区间推送，生产实现复用预分配字节缓冲，避免每块分配。默认实现仅供测试替身。 */
+    fun livePush(pcm: ShortArray, offset: Int, len: Int) {
+        livePush(pcm.copyOfRange(offset, offset + len))
+    }
     fun isBound(): Boolean
 }
 
@@ -38,9 +42,8 @@ class BinderInjectSink(
             while (remain > 0) {
                 // Mono s16le uses 2 Binder bytes/sample; stereo expansion happens in shell.
                 val chunk = minOf(remain, maxChunkBytes / 2)
-                val mono = ShortArray(chunk)
-                System.arraycopy(pcm, off, mono, 0, chunk)
-                port.livePush(mono) // 内部 transact 失败时静默吞掉（见 livePush）
+                // PR-D3C：直接按区间推送，不再为每个分块 new ShortArray。
+                port.livePush(pcm, off, chunk) // 内部 transact 失败时静默吞掉（见 livePush）
                 if (!port.isBound()) {
                     // binder 已死：撤 registered（调用方 VirtualMicEngine.writeRvcOutput 的门禁会看到），本帧按丢弃计
                     onBinderDead()
@@ -82,10 +85,11 @@ class BinderInjectSink(
      */
     override fun flushSilence() {
         if (released || !port.isBound()) return
-        runCatching {
-            val frames = 48_000 * 120 / 1000
-            val mono = ShortArray(frames) // 全 0
-            port.livePush(mono)
-        }
+        runCatching { port.livePush(SILENCE_120MS, 0, SILENCE_120MS.size) }
+    }
+
+    private companion object {
+        /** 120 ms @48k mono 全 0（只读共享，不再每次停机分配）。 */
+        val SILENCE_120MS = ShortArray(48_000 * 120 / 1000)
     }
 }

@@ -10,6 +10,7 @@ import java.lang.reflect.Method
 import com.rvc.app.inject.BinderInjectSink
 import com.rvc.app.inject.InjectMode
 import com.rvc.app.inject.MicInjectSink
+import com.rvc.app.inject.ShizukuPushWriter
 import com.rvc.app.inject.TcpInjectSink
 import com.rvc.app.inject.WhaleShizukuLauncher
 
@@ -148,6 +149,20 @@ object VirtualMicEngine {
     /** 【C4】注入底噪开关（Debug，默认关，重启引擎后仍为关）。 */
     @Volatile var comfortNoiseEnabled: Boolean = false
     private val comfortNoise: InjectComfortNoise = InjectComfortNoise(-60.0)
+
+    /**
+     * PR-D3C：注入重采样流。唯一写者是 rvc-playback（[writeRvcOutput]）；
+     * 启动线程只 requestReset()，由 playback 线程在块边界应用，不再并发 reset()/process()。
+     */
+    private val injectResampler = RvcResampler.Stream()
+    /** playback 线程独占的复用输出缓冲（只在遇到更大块时增长一次）。 */
+    private var injectPcm = ShortArray(4096)
+    /** ROOT（TCP）写出的复用字节缓冲；write() 可能被自检线程调用，故以专用锁串行化。 */
+    private val rootWriteLock = Any()
+    private var rootWriteBytes = ByteArray(4096 * 2)
+    /** 注入写点调试 trace：实时线程只写无锁环，后台线程批量落盘（仅 Debug）。 */
+    private val injectTraceRecorder = InjectTraceRecorder()
+    @Volatile private var injectTraceFlusher: Thread? = null
 
     /** ROOT 判据由 TcpInjectSink.isRunning() -> isTcpReady() 读取，避免互调递归。 */
     internal fun isTcpReady(): Boolean = registered && sinkStream != null
@@ -512,7 +527,7 @@ object VirtualMicEngine {
                                 currentMode = InjectMode.ROOT
                                 currentSink = null
                                 currentGen = g
-                                RvcResampler.reset()
+                                injectResampler.requestReset()
                             }
                         }
                         g to life.newTicket(g)
@@ -993,7 +1008,7 @@ object VirtualMicEngine {
                             currentMode = InjectMode.SHIZUKU
                             registered = false
                             lastError = null
-                            RvcResampler.reset()
+                            injectResampler.requestReset()
                         }
                     }
                     g
@@ -1058,7 +1073,14 @@ object VirtualMicEngine {
                 ownerAfterArm = life.isOwner(gen)
                 if (!ownerAfterArm) false
                 else synchronized(this) {
-                    currentSink = BinderInjectSink(WhaleShizukuLauncher, gen)
+                    // PR-D3C：同步 Binder transact 只在独立 ShizukuPushWriter 线程执行，
+                    // rvc-playback 只做有界入队；会话被取代（currentGen 变化）后排队块全部作废。
+                    currentSink = ShizukuPushWriter(
+                        inner = BinderInjectSink(WhaleShizukuLauncher, gen),
+                        gen = gen,
+                        stillCurrent = { currentGen == gen },
+                        onWriterStart = { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO) },
+                    )
                     currentGen = gen
                     currentMode = InjectMode.SHIZUKU
                     registered = true
@@ -1094,13 +1116,17 @@ object VirtualMicEngine {
     fun write(pcm: ShortArray, offset: Int = 0, len: Int = pcm.size): Int {
         val fo = sinkStream ?: return if (registered) 0 else -1
         return try {
-            val bytes = ByteArray(len * 2)
-            for (i in 0 until len) {
-                val v = pcm[offset + i].toInt()
-                bytes[2 * i] = (v and 0xFF).toByte()
-                bytes[2 * i + 1] = ((v shr 8) and 0xFF).toByte()
+            synchronized(rootWriteLock) {
+                val need = len * 2
+                if (rootWriteBytes.size < need) rootWriteBytes = ByteArray(need)
+                val bytes = rootWriteBytes
+                for (i in 0 until len) {
+                    val v = pcm[offset + i].toInt()
+                    bytes[2 * i] = (v and 0xFF).toByte()
+                    bytes[2 * i + 1] = ((v shr 8) and 0xFF).toByte()
+                }
+                fo.write(bytes, 0, need)
             }
-            fo.write(bytes)
             len
         } catch (e: Throwable) {
             // 【v0.4.0】写失败 = helper 已经不在了（stop 文件自杀 / 被系统杀）。
@@ -1331,12 +1357,16 @@ object VirtualMicEngine {
      */
     fun writeRvcOutput(src: FloatArray, srcRate: Int = 40_000, gain: Float = 1.0f): Int {
         if (!registered || src.isEmpty()) return if (registered) 0 else -1
-        val dst = RvcResampler.process(src, srcRate, gain)
-        if (dst.isEmpty()) return 0
+        // PR-D3C：零逐块分配 —— 复用 playback 线程独占的输出缓冲（只在更大块时增长一次）。
+        val need = injectResampler.maxOutputFor(src.size, srcRate)
+        if (injectPcm.size < need) injectPcm = ShortArray(need)
+        val dst = injectPcm
+        val count = injectResampler.processInto(src, src.size, srcRate, gain, dst)
+        if (count == 0) return 0
         // 【C4】注入底噪（Debug 开关，默认关）：给注入流垫 -60 dBFS 粉噪，
         // 防"全零注入流被目标 App 判为麦克风被抢而中止"。有信号时叠加在信号之下。
         if (comfortNoiseEnabled && currentMode != InjectMode.SHIZUKU) {
-            for (i in dst.indices) {
+            for (i in 0 until count) {
                 val v = dst[i] + (comfortNoise.next() * 32767f)
                 dst[i] = when {
                     v > 32767f -> 32767.toShort()
@@ -1345,40 +1375,53 @@ object VirtualMicEngine {
                 }
             }
         }
-        // 【v224 / C2】注入侧打点：write 前后各取一次 elapsedRealtimeNanos，
-        // 每 128 帧落盘一行到 /sdcard/RVC_UI_Audit/inject_write.jsonl（仅 Debug）。
-        // 用途：算"App 产出这一块"到"helper 把它写进 AudioTrack"这之间的
-        // 用户态排队时长。这是端到端延迟里唯一能不含系统音频路径就测出来的一段。
+        // 【v224 / C2】注入侧打点：write 前后各取一次 elapsedRealtimeNanos（仅 Debug）。
+        // PR-D3C：实时线程只把数字写进无锁环（零分配、无 IO），后台线程每秒批量格式化落盘。
         val t0 = android.os.SystemClock.elapsedRealtimeNanos()
         val sink = currentSink
-        val n = sink?.write(dst) ?: if (registered) 0 else -1
+        val n = sink?.write(dst, 0, count) ?: if (registered) 0 else -1
         val t1 = android.os.SystemClock.elapsedRealtimeNanos()
-        try {
-            injectWriteSeq++
-            if (injectWriteSeq and 0x7F == 1L || n <= 0) {
-                injectTrace("{\"seq\":$injectWriteSeq,\"samples\":${dst.size}," +
-                    "\"written\":$n,\"t0\":$t0,\"t1\":$t1,\"durUs\":${(t1 - t0) / 1000}," +
-                    "\"sink\":\"${sink?.sinkName ?: "none"}\",\"mode\":\"${currentMode.name}\"}")
-            }
-        } catch (_: Throwable) {
+        injectWriteSeq++
+        if (com.rvc.app.BuildConfig.DEBUG && (injectWriteSeq and 0x7F == 1L || n <= 0)) {
+            val sinkCode = when (sink) { null -> 0; is TcpInjectSink -> 2; else -> 1 }
+            injectTraceRecorder.record(injectWriteSeq, count, n, t0, t1, sinkCode, currentMode.ordinal)
+            if (injectTraceFlusher == null) startInjectTraceFlusher()
         }
         return n
     }
 
-    /** 注入写点序号（诊断用，仅自增）。 */
+    /** 注入写点序号（诊断用，仅 playback 线程自增）。 */
     @Volatile private var injectWriteSeq: Long = 0L
 
     /**
-     * 追加一行到 /sdcard/RVC_UI_Audit/inject_write.jsonl（仅 Debug）。
+     * 后台批量落盘 /sdcard/RVC_UI_Audit/inject_write.jsonl（仅 Debug，进程内只启动一次）。
      * 写失败一律吞掉：诊断绝不允许影响音频主路径。
      */
-    private fun injectTrace(line: String) {
-        if (!com.rvc.app.BuildConfig.DEBUG) return
-        runCatching {
+    private val injectTraceFlusherStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun startInjectTraceFlusher() {
+        // CAS 而非 @Synchronized：不能让 playback 线程去抢 VirtualMicEngine 的生命周期锁。
+        if (!injectTraceFlusherStarted.compareAndSet(false, true)) return
+        injectTraceFlusher = Thread({
             val f = java.io.File("/sdcard/RVC_UI_Audit/inject_write.jsonl")
-            f.parentFile?.mkdirs()
-            f.appendText(line + "\n")
-        }
+            val sinkNames = arrayOf("none", "binder", "tcp")
+            val modes = InjectMode.values()
+            while (true) {
+                runCatching { Thread.sleep(1_000L) }
+                val sb = StringBuilder()
+                injectTraceRecorder.drain { seq, samples, written, t0, t1, sinkCode, modeCode ->
+                    sb.append("{\"seq\":").append(seq).append(",\"samples\":").append(samples)
+                        .append(",\"written\":").append(written).append(",\"t0\":").append(t0)
+                        .append(",\"t1\":").append(t1).append(",\"durUs\":").append((t1 - t0) / 1000)
+                        .append(",\"sink\":\"").append(sinkNames.getOrElse(sinkCode) { "?" })
+                        .append("\",\"mode\":\"").append(modes.getOrNull(modeCode)?.name ?: "?").append("\"}\n")
+                }
+                if (sb.isNotEmpty()) runCatching {
+                    f.parentFile?.mkdirs()
+                    f.appendText(sb.toString())
+                }
+            }
+        }, "inject-trace-flush").apply { isDaemon = true; priority = Thread.MIN_PRIORITY; start() }
     }
 
     /**

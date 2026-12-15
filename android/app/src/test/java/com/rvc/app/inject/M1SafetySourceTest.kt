@@ -31,7 +31,9 @@ class M1SafetySourceTest {
         val sink = src("com/rvc/app/inject/BinderInjectSink.kt")
         val service = src("com/rvc/app/inject/WhaleInjectorService.kt")
         assertTrue(sink.contains("maxChunkBytes / 2"))
-        assertTrue(sink.contains("port.livePush(mono)"))
+        // PR-D3C：按区间推送，不再为每个分块 new ShortArray。
+        assertTrue(sink.contains("port.livePush(pcm, off, chunk)"))
+        assertFalse(sink.contains("ShortArray(chunk)"))
         assertTrue(service.contains("bytes[4 * i]"))
         assertTrue(service.contains("bytes[4 * i + 2] = bytes[4 * i]"))
     }
