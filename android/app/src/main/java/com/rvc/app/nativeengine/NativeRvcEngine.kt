@@ -636,6 +636,19 @@ class NativeRvcEngine(
 
     @Volatile var running = false
         private set
+
+    /**
+     * 实时音色参数（PR-D2a / P2-13）：UI 线程整体替换不可变快照，特征线程每块开头读一次。
+     * 不触碰 Oboe 回调、输出环写者或热切换代际闸门。
+     */
+    @Volatile private var liveParams: LiveVoiceParams = LiveVoiceParams.from(config)
+
+    fun updateLiveParams(params: LiveVoiceParams) {
+        liveParams = params
+    }
+
+    fun currentLiveParams(): LiveVoiceParams = liveParams
+
     private val _hotSwapState = MutableStateFlow<NativeHotSwapState>(NativeHotSwapState.Idle)
     val hotSwapState: StateFlow<NativeHotSwapState> = _hotSwapState.asStateFlow()
 
@@ -1192,6 +1205,8 @@ class NativeRvcEngine(
             try {
                 val serialBlock = serial
                 val t0 = System.nanoTime()
+                // 每块只读一次实时参数快照，整块（特征 + 合成 + 包络）使用同一组值。
+                val params = liveParams
                 // 门限用原声判断（RNNoise 降噪已在采集侧过滤底噪毛刺，此处保持用户 gateDb 不误切轻声人声）。
                 val decision = speechGate.inspect(win48, pcm48.size, config.gateDb)
                 val zeroTail = decision == NativeSpeechGate.Decision.TAIL && hasZeroTail(win48, pcm48.size, XF)
@@ -1211,11 +1226,11 @@ class NativeRvcEngine(
                 val (generatorAtFeature, lease) = acquireActiveGeneratorLease()
                     ?: throw NativeEngineException("热切换/停止期间没有可租用的活动生成器")
                 generatorLease = lease
-                val keepRaw = generatorAtFeature.index != null && config.indexRate > 0.01f && config.protect < 0.5f
+                val keepRaw = generatorAtFeature.index != null && params.indexRate > 0.01f && params.protect < 0.5f
                 val hubOut = hub.runHubert(
                     a16,
                     generatorAtFeature.index,
-                    config.indexRate,
+                    params.indexRate,
                     dimension = hubertEmb,
                     keepRaw = keepRaw,
                 )
@@ -1227,8 +1242,11 @@ class NativeRvcEngine(
                 check(f0All.isNotEmpty() && f0All.all { it.isFinite() && it >= 0f }) { "基频输出无效" }
                 // phone 第 i 帧与 f0[i]（= f0All[i+1]）对应；清音帧按 protect 混回未检索的原特征（与文件变声同口径）。
                 val f0 = FloatArray(T) { i -> f0All[minOf(i + 1, f0All.size - 1)] }
-                hubOut.raw?.let { NativeProtect.applyFlat(phone, it, hubertEmb, T, f0, config.protect) }
-                val (pitch, pitchf) = Rmvpe.f0ToPitch(f0, config.pitchShift)
+                hubOut.raw?.let { NativeProtect.applyFlat(phone, it, hubertEmb, T, f0, params.protect) }
+                val (pitch, pitchf) = Rmvpe.f0ToPitch(f0, params.pitchShift)
+                // 输入包络取自本 hop 的快照（win48 末尾 adv 个采样）；直通时不计算。
+                val inputEnvelope = if (RmsEnvelopeMix.isBypass(params.rmsMix)) null
+                else RmsEnvelopeMix.envelope(win48, win48.size - adv, adv)
                 val tQ = System.nanoTime()
                 reportInferenceAdpf(featAdpfSession, t0, tQ)
                 lastFeatMs = (tQ - t0) / 1_000_000
@@ -1269,7 +1287,7 @@ class NativeRvcEngine(
                         }
                         val t2 = System.nanoTime()
                         lastSynMs = (t2 - t1) / 1_000_000
-                        emit(y, generator)
+                        emit(y, generator, rmsMix = params.rmsMix, inputEnvelope = inputEnvelope)
                         val t3 = System.nanoTime()
                         reportInferenceAdpf(synAdpfSession, t1, t3)
                         val lag = (t3 - tAvail) / 1_000_000
@@ -1494,6 +1512,8 @@ class NativeRvcEngine(
         generator: GeneratorSession = activeGenerator
             ?: throw NativeEngineException("播出时没有活动生成器"),
         applyHotSwapTransition: Boolean = true,
+        rmsMix: Float = VoiceParamDefaults.RMS_MIX,
+        inputEnvelope: FloatArray? = null,
     ): Int {
         if (!running) return 0
         val blockSamples = config.tier.blockSamples
@@ -1527,6 +1547,8 @@ class NativeRvcEngine(
         } else {
             spliced.pcm
         }
+        // RMS 包络混合在合成线程、交给 onOutput 之前完成；rmsMix ≥ 0.999 时为零运算直通。
+        RmsEnvelopeMix.apply(output, inputEnvelope, rmsMix)
         rememberOutputTail(output)
         onOutput(output)
         return output.size

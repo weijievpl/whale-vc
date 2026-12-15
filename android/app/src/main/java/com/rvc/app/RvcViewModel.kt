@@ -2928,16 +2928,16 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
 
-    private val _debugKey = MutableStateFlow("0")
+    // PR-D2a / P2-13：四项默认值统一来自 VoiceParamDefaults（UI、预设、引擎同一口径）。
+    private val _debugKey = MutableStateFlow(VoiceParamText.format(com.rvc.app.nativeengine.VoiceParamDefaults.PITCH, 0))
     val debugKey: StateFlow<String> = _debugKey.asStateFlow()
-    // 实测 0.25 优于 P9 默认 0.75（动态 ContentVec 口径 0.8909 vs 0.8742）
-    private val _debugRms = MutableStateFlow("0.25")
+    // rmsMix = 1 为直通（默认不改变既有听感），拖动即实时生效。
+    private val _debugRms = MutableStateFlow(VoiceParamText.format(com.rvc.app.nativeengine.VoiceParamDefaults.RMS_MIX))
     val debugRms: StateFlow<String> = _debugRms.asStateFlow()
-    // 实测最优 0.2（见 RvcCore.DEFAULT_INDEX_RATE）；P9 官方的 0.75 在
-    // 4 万帧子集索引上过冲，反而掉保真度。
-    private val _debugIdx = MutableStateFlow("0.2")
+    // 0.3 是此前引擎一直写死使用的检索率，统一后保持既有听感。
+    private val _debugIdx = MutableStateFlow(VoiceParamText.format(com.rvc.app.nativeengine.VoiceParamDefaults.INDEX_RATE))
     val debugIdx: StateFlow<String> = _debugIdx.asStateFlow()
-    private val _debugProt = MutableStateFlow("0.4")
+    private val _debugProt = MutableStateFlow(VoiceParamText.format(com.rvc.app.nativeengine.VoiceParamDefaults.PROTECT))
     val debugProt: StateFlow<String> = _debugProt.asStateFlow()
     private val _debugF0 = MutableStateFlow("fcpe")
     val debugF0: StateFlow<String> = _debugF0.asStateFlow()
@@ -3052,15 +3052,25 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     fun showNotice(msg: String) { _notice.value = msg }
 
     /** 当前参数值（UI 写预设时读，避免直接暴露 StateFlow）。 */
-    fun paramsKey(): Int = _debugKey.value.toIntOrNull() ?: 0
-    fun paramsRms(): Float = _debugRms.value.toFloatOrNull() ?: 0.25f
-    fun paramsIdx(): Float = _debugIdx.value.toFloatOrNull() ?: 0.20f
-    fun paramsProt(): Float = _debugProt.value.toFloatOrNull() ?: 0.4f
+    fun paramsKey(): Int = params().key
+    fun paramsRms(): Float = params().rms
+    fun paramsIdx(): Float = params().idx
+    fun paramsProt(): Float = params().prot
 
-    fun setDebugKey(v: String) { _debugKey.value = v; persistParams(); onParamsChanged() }
-    fun setDebugRms(v: String) { _debugRms.value = v; persistParams(); onParamsChanged() }
-    fun setDebugIdx(v: String) { _debugIdx.value = v; persistParams(); onParamsChanged() }
-    fun setDebugProt(v: String) { _debugProt.value = v; persistParams(); onParamsChanged() }
+    fun setDebugKey(v: String) { _debugKey.value = v; persistParams(); onVoiceParamsChanged() }
+    fun setDebugRms(v: String) { _debugRms.value = v; persistParams(); onVoiceParamsChanged() }
+    fun setDebugIdx(v: String) { _debugIdx.value = v; persistParams(); onVoiceParamsChanged() }
+    fun setDebugProt(v: String) { _debugProt.value = v; persistParams(); onVoiceParamsChanged() }
+
+    /** 恢复四项统一默认值（模型库“恢复默认”按钮）。 */
+    fun resetVoiceParams() {
+        _debugKey.value = VoiceParamText.format(com.rvc.app.nativeengine.VoiceParamDefaults.PITCH, 0)
+        _debugRms.value = VoiceParamText.format(com.rvc.app.nativeengine.VoiceParamDefaults.RMS_MIX)
+        _debugIdx.value = VoiceParamText.format(com.rvc.app.nativeengine.VoiceParamDefaults.INDEX_RATE)
+        _debugProt.value = VoiceParamText.format(com.rvc.app.nativeengine.VoiceParamDefaults.PROTECT)
+        persistParams()
+        onVoiceParamsChanged()
+    }
     fun applyVoiceCalibration(plan: VoiceAutoCalibrator.Plan) {
         setDebugKey(plan.pitchShift.toString())
         setDebugIdx("%.2f".format(java.util.Locale.US,plan.indexRate))
@@ -3074,7 +3084,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     //
     // 之前 key/rms/idx/prot 只活在 StateFlow 里，进程一重启就回默认，
     // 用户每调一次都要重调（真机反馈过）。这里按当前模型 id 分键存：
-    //   rvc_par_<modelId>_key / _rms / _idx / _prot
+    //   rvc_par_<modelId>_key / _rmsmix / _idxrate / _prot（P2-13 起 rms/idx 改用新键）
     // 只读写 prefs，不改任何推理路径；模型切换时先存旧的、再载新的。
     // ============================================================
     private fun paramPrefKey(modelId: String?, name: String): String? {
@@ -3087,8 +3097,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val mid = _currentRoleId.value ?: return
         val e = core.prefs.edit()
         paramPrefKey(mid, "key")?.let { e.putString(it, _debugKey.value) }
-        paramPrefKey(mid, "rms")?.let { e.putString(it, _debugRms.value) }
-        paramPrefKey(mid, "idx")?.let { e.putString(it, _debugIdx.value) }
+        // rms/idx 此前从未真正进入引擎，旧键里的值不能代表用户听到过的效果；
+        // P2-13 起改存新键，避免升级后静默改变既有听感。
+        paramPrefKey(mid, VoiceParamText.RMS_MIX_KEY)?.let { e.putString(it, _debugRms.value) }
+        paramPrefKey(mid, VoiceParamText.INDEX_RATE_KEY)?.let { e.putString(it, _debugIdx.value) }
         paramPrefKey(mid, "prot")?.let { e.putString(it, _debugProt.value) }
         e.apply()
     }
@@ -3102,30 +3114,38 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         if (mid == null) return
         val p = core.prefs
         val savedKey = paramPrefKey(mid, "key")?.let { p.getString(it, null) }
-        val savedRms = paramPrefKey(mid, "rms")?.let { p.getString(it, null) }
-        val savedIdx = paramPrefKey(mid, "idx")?.let { p.getString(it, null) }
+        val savedRms = paramPrefKey(mid, VoiceParamText.RMS_MIX_KEY)?.let { p.getString(it, null) }
+        val savedIdx = paramPrefKey(mid, VoiceParamText.INDEX_RATE_KEY)?.let { p.getString(it, null) }
         val savedProt = paramPrefKey(mid, "prot")?.let { p.getString(it, null) }
-        if (savedKey != null || savedRms != null || savedIdx != null || savedProt != null) {
+        // 检索率与包络只认新键；没有新键时用统一默认值，与此前引擎实际行为一致。
+        _debugRms.value = savedRms ?: VoiceParamText.format(com.rvc.app.nativeengine.VoiceParamDefaults.RMS_MIX)
+        _debugIdx.value = savedIdx ?: VoiceParamText.format(com.rvc.app.nativeengine.VoiceParamDefaults.INDEX_RATE)
+        if (savedKey != null || savedProt != null) {
             savedKey?.let { _debugKey.value = it }
-            savedRms?.let { _debugRms.value = it }
-            savedIdx?.let { _debugIdx.value = it }
             savedProt?.let { _debugProt.value = it }
             return
         }
         val displayName = _roles.value.firstOrNull { it.modelId == mid }?.name
         val preset = PresetStore.resolve(getApplication(), mid, displayName)
         _debugKey.value = preset.key.toString()
-        _debugRms.value = "%.2f".format(preset.rms)
-        _debugIdx.value = "%.2f".format(preset.idx)
-        _debugProt.value = "%.2f".format(preset.prot)
+        _debugProt.value = VoiceParamText.format(preset.prot)
         if (preset.source == "filename") {
             val sign = if (preset.key >= 0) "+" else ""
             _notice.value = "已从模型名自动识别变调 ${sign}${preset.key} 半音（手动调整后自动记住）"
         }
     }
 
-    // 参数一变立刻触发:若桥接运行中自动停止(和切模型一样),
-    // 提示需重新开启变声;改完由用户自己点开开关。
+    /**
+     * 变调 / 音量包络 / 检索率 / 辅音保护：运行中直接把新快照交给原生引擎，下一块生效，
+     * 不再停止试听（PR-D2a / P2-13）。
+     */
+    private fun onVoiceParamsChanged() {
+        if (!AppAudioPreview.isRunning()) return
+        val p = params()
+        AppAudioPreview.updateLiveParams(p.key, p.rms, p.idx, p.prot)
+    }
+
+    // 音高算法 / 亮度仍需重建管线：运行中自动停止，提示重新开启。
     private fun onParamsChanged() {
         if (!AppAudioPreview.isRunning()) return
         viewModelScope.launch {
@@ -3162,10 +3182,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private data class DebugParams(val key: Int, val rms: Float, val idx: Float, val prot: Float)
 
     private fun params(): DebugParams = DebugParams(
-        key = _debugKey.value.toIntOrNull() ?: 0,
-        rms = _debugRms.value.toFloatOrNull() ?: 0.75f,
-        idx = _debugIdx.value.toFloatOrNull() ?: 0.5f,
-        prot = _debugProt.value.toFloatOrNull() ?: 0.4f,
+        key = VoiceParamText.parseKey(_debugKey.value),
+        rms = VoiceParamText.parse(_debugRms.value, com.rvc.app.nativeengine.VoiceParamDefaults.RMS_MIX),
+        idx = VoiceParamText.parse(_debugIdx.value, com.rvc.app.nativeengine.VoiceParamDefaults.INDEX_RATE),
+        prot = VoiceParamText.parse(_debugProt.value, com.rvc.app.nativeengine.VoiceParamDefaults.PROTECT),
     )
 
     private fun runPy(tag: String, resTag: String, block: () -> String) {

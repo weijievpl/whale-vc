@@ -79,10 +79,10 @@ internal fun GlassRealModelScreen(
     val rmsText by vm.debugRms.collectAsStateWithLifecycle()
     val idxText by vm.debugIdx.collectAsStateWithLifecycle()
     val protText by vm.debugProt.collectAsStateWithLifecycle()
-    val keyValue = keyText.toFloatOrNull() ?: 0f
-    val rmsValue = rmsText.toFloatOrNull() ?: .25f
-    val idxValue = idxText.toFloatOrNull() ?: .2f
-    val protValue = protText.toFloatOrNull() ?: .4f
+    val keyValue = VoiceParamText.parseKey(keyText).toFloat()
+    val rmsValue = VoiceParamText.parse(rmsText, com.rvc.app.nativeengine.VoiceParamDefaults.RMS_MIX)
+    val idxValue = VoiceParamText.parse(idxText, com.rvc.app.nativeengine.VoiceParamDefaults.INDEX_RATE)
+    val protValue = VoiceParamText.parse(protText, com.rvc.app.nativeengine.VoiceParamDefaults.PROTECT)
     var pthUri by remember { mutableStateOf<Uri?>(null) }
     var pthName by remember { mutableStateOf("") }
     var communityModel by remember { mutableStateOf<ModelScopeCatalog.ModelCard?>(null) }
@@ -269,15 +269,13 @@ internal fun GlassRealModelScreen(
                                 Text("调整后实时作用于当前角色", color = GlassPalette.Ink3, fontSize = 10.sp)
                                 Text("升降调 ${keyValue.toInt()}", color = GlassPalette.Ink2, fontSize = 11.sp)
                                 Slider(value = keyValue, onValueChange = { vm.setDebugKey(it.toInt().toString()) }, valueRange = -12f..12f, modifier = Modifier.fillMaxWidth())
-                                Text("音量混合 %.2f".format(rmsValue), color = GlassPalette.Ink2, fontSize = 11.sp)
-                                Slider(value = rmsValue, onValueChange = { vm.setDebugRms("%.2f".format(it)) }, valueRange = 0f..1f, modifier = Modifier.fillMaxWidth())
-                                Text("特征检索 %.2f".format(idxValue), color = GlassPalette.Ink2, fontSize = 11.sp)
-                                Slider(value = idxValue, onValueChange = { vm.setDebugIdx("%.2f".format(it)) }, valueRange = 0f..1f, modifier = Modifier.fillMaxWidth())
-                                Text("清音保护 %.2f".format(protValue), color = GlassPalette.Ink2, fontSize = 11.sp)
-                                Slider(value = protValue, onValueChange = { vm.setDebugProt("%.2f".format(it)) }, valueRange = 0f..0.5f, modifier = Modifier.fillMaxWidth())
-                                ModelActionPill("恢复默认", onClick = {
-                                    vm.setDebugKey("0"); vm.setDebugRms("0.25"); vm.setDebugIdx("0.2"); vm.setDebugProt("0.4")
-                                })
+                                Text("音量包络 RMS ${VoiceParamText.format(rmsValue)}（1 = 保留模型包络）", color = GlassPalette.Ink2, fontSize = 11.sp)
+                                Slider(value = rmsValue, onValueChange = { vm.setDebugRms(VoiceParamText.format(it)) }, valueRange = 0f..1f, modifier = Modifier.fillMaxWidth())
+                                Text("检索率 indexRate ${VoiceParamText.format(idxValue)}", color = GlassPalette.Ink2, fontSize = 11.sp)
+                                Slider(value = idxValue, onValueChange = { vm.setDebugIdx(VoiceParamText.format(it)) }, valueRange = 0f..1f, modifier = Modifier.fillMaxWidth())
+                                Text("辅音保护 ${VoiceParamText.format(protValue)}（0.5 = 关闭）", color = GlassPalette.Ink2, fontSize = 11.sp)
+                                Slider(value = protValue, onValueChange = { vm.setDebugProt(VoiceParamText.format(it)) }, valueRange = 0f..0.5f, modifier = Modifier.fillMaxWidth())
+                                ModelActionPill("恢复默认", onClick = { vm.resetVoiceParams() })
                             }
                         }
                     }

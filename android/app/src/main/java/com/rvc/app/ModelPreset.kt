@@ -53,13 +53,19 @@ data class ModelPreset(
         )
 
         /**
-         * 内置默认：真机实测最优组合。
-         *   idx=0.20  —— 实测扫描：0→0.8507 / 0.20→0.8870 / 0.35→0.8854 / 0.75→掉
-         *               （本机索引是 4 万帧 23% 密度，强混合会拉向过稀邻居）
-         *   rms=0.25  —— P4/P9 官方口径，模型主导 + 包络兜底
-         *   prot=0.4  —— 中等保护，避免气声被放大
+         * 内置默认（PR-D2a / P2-13 统一口径，见 nativeengine.VoiceParamDefaults）：
+         *   idx=0.30  —— 原生引擎此前一直实际使用的检索率（旧 Python 扫描的 0.20 已不适用）
+         *   rms=1.00  —— 直通，保留模型包络，不改变既有听感；拖动滑块才启用包络混合
+         *   prot=0.33 —— RVC 官方口径，0.5 为关闭
          */
-        val DEFAULT = ModelPreset(0, 0.25f, 0.20f, 0.4f, "rmvpe", "builtin")
+        val DEFAULT = ModelPreset(
+            key = com.rvc.app.nativeengine.VoiceParamDefaults.PITCH.toInt(),
+            rms = com.rvc.app.nativeengine.VoiceParamDefaults.RMS_MIX,
+            idx = com.rvc.app.nativeengine.VoiceParamDefaults.INDEX_RATE,
+            prot = com.rvc.app.nativeengine.VoiceParamDefaults.PROTECT,
+            f0Method = "rmvpe",
+            source = "builtin",
+        )
 
         private val PITCH_TAG_REGEX = Regex(
             "(?:^|[_\\-\\s(（\\[])(?:p|pitch)([+-]?\\d{1,2})(?=$|[_\\-\\s)）\\].,])",
