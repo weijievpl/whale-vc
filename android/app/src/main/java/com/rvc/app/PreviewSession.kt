@@ -43,6 +43,20 @@ object PreviewSession {
     fun isStopped(sid: Int): Boolean = sid != 0 && sid == stopRequested
     fun requestStop(sid: Int) { if (sid != 0) stopRequested = sid }
 
+    /**
+     * PR-D3B owner CAS for publication: runs [publish] while holding the ownership lock, so
+     * `begin` / `abandon` / `endIfOwner` cannot change the owner between the check and the
+     * write. Returns false (and runs nothing) if [sid] is superseded or already stopped; the
+     * caller must then release its resource locally.
+     *
+     * Lock order: this lock may be followed by `AppAudioPreview.stateLock`, never the reverse.
+     */
+    fun publishIfOwner(sid: Int, publish: () -> Unit): Boolean = synchronized(lock) {
+        if (sid == 0 || ownerSession != sid || stopRequested == sid) return@synchronized false
+        publish()
+        true
+    }
+
     fun abandon(sid: Int): Boolean = synchronized(lock) {
         if (sid == 0 || ownerSession != sid) return@synchronized false
         ownerSession = 0

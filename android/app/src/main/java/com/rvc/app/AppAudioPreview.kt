@@ -114,6 +114,24 @@ object AppAudioPreview {
     private val stateLock = Any()
 
     /**
+     * PR-D3B：进程级全局采集资源（单例 `EchidnaRack` 原生机架、`AudioMixBus` 的 DPDF 状态）的会话 owner。
+     * 超时被移交收尾权的旧 capture 子线程可能在新会话已建好这些全局资源之后才退出；
+     * 只有仍是 owner 的会话才能释放它们，迟到的旧会话收尾一律变成 no-op。
+     * （shell 并发麦本身按 sessionToken 在注入服务侧做代际门，旧 token 的 stop 不会影响新会话。）
+     */
+    private val globalCaptureResources = SessionResourceOwner()
+
+    /** 会话已被取代或已请求停止：本地资源就地释放，绝不发布到全局字段，也不向用户报“试听失败”。 */
+    private class PreviewSupersededException(stage: String) : IllegalStateException("预览会话已失效（$stage）")
+
+    private fun releaseGlobalCaptureResources(sid: Int) {
+        globalCaptureResources.releaseIfOwner(sid) {
+            runCatching { EchidnaRack.release() }
+            runCatching { AudioMixBus.resetDpdf() }
+        }
+    }
+
+    /**
      * 【P0-03 关键】每一代会话**自己**登记的资源句柄（key = session）。
      *
      * 为什么必须有：
@@ -471,6 +489,9 @@ object AppAudioPreview {
             var oboeBridge: OboeAudioBridge? = null
             var rnnRef: java.lang.ref.WeakReference<RNNoiseDenoiser>? = null
             var localOutputSafety: LocalAudioOutputMonitor? = null
+            // PR-D3B：输入路由监听（注册后必须在 finally 里严格注销）。
+            var routeAudioManager: AudioManager? = null
+            var routeCallback: android.media.AudioDeviceCallback? = null
 
             // 【v0.3.7】系统音频后处理器（AGC/NS/AEC）—— 必须在 try 外声明，
             // 因为 finally 里要释放。不释放会导致下次启动 create() 失败。
@@ -480,6 +501,11 @@ object AppAudioPreview {
             val failed = java.util.concurrent.atomic.AtomicBoolean(false)
             try {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+                // PR-D3B：先认领全局采集资源（机架 / DPDF）。线程被调度得太晚、已被新会话取代时直接退出，
+                // 不得抢走新会话的 owner。
+                if (!PreviewSession.publishIfOwner(sid) { globalCaptureResources.claim(sid) }) {
+                    throw PreviewSupersededException("worker 启动")
+                }
                 if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                     throw SecurityException("缺少麦克风权限，请先允许录音权限")
                 }
@@ -539,7 +565,12 @@ object AppAudioPreview {
                     appContext = context.applicationContext,
                 )
                 nativeEngine!!.start()
-                activeNativeEngine = nativeEngine
+                // PR-D3B 二次 owner 检查：start() 可能耗时数秒，期间会话可能已被取代或停止。
+                // 失效则不发布到全局 activeNativeEngine，由 finally 就地 stop 本地引擎。
+                val engineToPublish = nativeEngine
+                if (!PreviewSession.publishIfOwner(sid) { activeNativeEngine = engineToPublish }) {
+                    throw PreviewSupersededException("原生引擎启动")
+                }
                 onStatus("原生角色就绪：${selectedRoleDir.name} · ${tier.blockMs}ms")
 
                 // 【v233 关键修复：采集编码必须用 HAL 原生的 PCM16】
@@ -580,7 +611,7 @@ object AppAudioPreview {
                 if (selectedCaptureId >= 0 && preferredInput == null) {
                     core.logNative("[capture-route] selected input id=$selectedCaptureId unavailable; using platform default")
                 }
-                val openLocalRecord: () -> AudioRecord = {
+                val openRecordOn: (android.media.AudioDeviceInfo?) -> AudioRecord = { routeTo ->
                     val captureBuilder = AudioRecord.Builder()
                         .setAudioSource(capSrc)
                         .setAudioFormat(
@@ -596,16 +627,36 @@ object AppAudioPreview {
                     }
                     val built = captureBuilder.build()
                     check(built.state == AudioRecord.STATE_INITIALIZED) { "AudioRecord 初始化失败" }
-                    if (preferredInput != null) {
-                        val accepted = runCatching { built.setPreferredDevice(preferredInput) }.getOrDefault(false)
+                    if (routeTo != null) {
+                        val accepted = runCatching { built.setPreferredDevice(routeTo) }.getOrDefault(false)
                         if (!accepted) {
-                            core.logNative("[capture-route] setPreferredDevice rejected id=${preferredInput.id}; default route retained")
+                            core.logNative("[capture-route] setPreferredDevice rejected id=${routeTo.id}; default route retained")
                             runCatching { built.setPreferredDevice(null) }
                         } else {
-                            core.logNative("[capture-route] preferred input accepted id=${preferredInput.id} name=${preferredInput.productName}")
+                            core.logNative("[capture-route] preferred input accepted id=${routeTo.id} name=${routeTo.productName}")
                         }
                     }
                     built
+                }
+                val openLocalRecord: () -> AudioRecord = { openRecordOn(preferredInput) }
+                // PR-D3B：输入路由丢失后的受控重建 —— 仍在的用户首选输入 > 内置麦 > 平台默认路由。
+                val openRecoveryRecord: () -> AudioRecord = {
+                    val inputs = runCatching {
+                        context.getSystemService(AudioManager::class.java)
+                            ?.getDevices(AudioManager.GET_DEVICES_INPUTS)?.toList()
+                    }.getOrNull().orEmpty()
+                    val pickedId = InputRouteRecoveryPolicy.pickRecoveryInput(
+                        inputs.map { InputCandidate(it.id, it.type, it.isSource) },
+                        selectedCaptureId,
+                    )
+                    val target = inputs.firstOrNull { it.id == pickedId }
+                    core.logNative("[route-recover] 重建采集路由 → ${target?.let { "${it.id}/${it.type}/${it.productName}" } ?: "平台默认"}")
+                    openRecordOn(target)
+                }
+                val watchedInputIds = java.util.concurrent.atomic.AtomicReference<Set<Int>>(emptySet())
+                val noteCaptureRoute: (AudioRecord) -> Unit = { r ->
+                    val routed = runCatching { r.routedDevice?.id }.getOrNull()
+                    watchedInputIds.set(setOfNotNull(routed, selectedCaptureId.takeIf { it >= 0 }))
                 }
                 val builtRecord = openLocalRecord()
                 rec = builtRecord
@@ -635,17 +686,12 @@ object AppAudioPreview {
                     .build()
                 check(track.state == AudioTrack.STATE_INITIALIZED) { "AudioTrack 初始化失败" }
 
-                // 【P0-03】只在自己仍是 owner 时才发布资源引用。
-                // 否则旧 worker 迟到走到这里，会把**新会话**正在用的 recorder/player
-                // 覆盖成自己的，导致 stop() 停错对象、新会话被静音。
+                // 【P0-03】先登记到本代 holders（reapAllHolders 才能找到并 stop 它解阻塞）；
+                // 发布到共享 recorder/player 推迟到 startRecording() 之后的二次 owner 检查（PR-D3B）。
                 synchronized(stateLock) {
                     val h = holders.getOrPut(sid) { Holder() }
                     h.rec = rec
                     h.track = track
-                    if (PreviewSession.isOwner(sid)) {
-                        recorder = rec
-                        player = track
-                    }
                 }
                 val input = FloatArray(INPUT_BLOCK)
                 // 【v232】[e4-route] 移到 rec.startRecording() 之后（见下方）。
@@ -690,6 +736,21 @@ object AppAudioPreview {
                 }
                 val rackOut = FloatArray(INPUT_BLOCK)
                 rec.startRecording()
+                // PR-D3B 二次 owner 检查：只在自己仍是 owner 且未请求停止时才发布共享 recorder/player
+                // （与 begin/abandon 同一把锁，检查与发布之间 owner 不会变）。否则旧 worker 迟到走到这里，
+                // 会把**新会话**正在用的 recorder/player 覆盖成自己的，导致 stop() 停错对象、新会话被静音。
+                val recToPublish = rec
+                val trackToPublish = track
+                if (!PreviewSession.publishIfOwner(sid) {
+                        synchronized(stateLock) {
+                            recorder = recToPublish
+                            player = trackToPublish
+                        }
+                    }
+                ) {
+                    throw PreviewSupersededException("AudioRecord.startRecording")
+                }
+                noteCaptureRoute(rec)
 
                 // ============ 【v0.3.7 关键修复：禁用系统音频后处理 ============】
                 // 用户症状："咿咿呀呀 / 机械声 / 说话大了才听得见"
@@ -873,15 +934,42 @@ object AppAudioPreview {
                 // M3 零输出熔断在 runTriplePipeline 按 engineProduced 的单调计数追踪。
                 // 输入全零熔断与回灌检测也在 capture 子线程中实现；这里不保留 Python 单线程死变量。
                 // M3 production path: native inference on the dedicated SPSC pipeline.
+                // PR-D3B：输入设备移除监听（蓝牙 / 有线耳机 / USB 麦拔出）。回调在主线程，只做防抖登记；
+                // 真正的重建由 capture 线程按 InputRouteRecoveryPolicy 受控执行。
+                // 与输出侧“耳机拔出变吵”静音广播（LocalAudioOutputMonitor）完全解耦。
+                val routeRecovery = InputRouteRecoveryPolicy()
+                val callback = object : android.media.AudioDeviceCallback() {
+                    override fun onAudioDevicesRemoved(removedDevices: Array<out android.media.AudioDeviceInfo>?) {
+                        if (tripleSession.stopping || !PreviewSession.isOwner(sid) || PreviewSession.isStopped(sid)) return
+                        val removed = removedDevices.orEmpty().map { InputCandidate(it.id, it.type, it.isSource) }
+                        if (routeRecovery.onInputDevicesRemoved(removed, watchedInputIds.get(), SystemClock.elapsedRealtime())) {
+                            runCatching { core.logNative("[route-recover] 输入设备已移除：${removed.filter { it.isSource }.joinToString { "${it.id}/${it.type}" }}，${InputRouteRecoveryPolicy.DEBOUNCE_MS}ms 防抖后重建采集") }
+                        }
+                    }
+                }
+                val am = context.getSystemService(AudioManager::class.java)
+                if (am != null && runCatching { am.registerAudioDeviceCallback(callback, null) }.isSuccess) {
+                    routeAudioManager = am
+                    routeCallback = callback
+                }
                 runTriplePipeline(
                     tripleSession, sid, rec, capSrc, openLocalRecord, track, oboeBridge, capIsFloat, rnn, rack,
                     core, context, onStatus, engine, tier.blockSamples, failed,
+                    routeRecovery, openRecoveryRecord, noteCaptureRoute,
                 )
             } catch (t: Throwable) {
                 failed.set(true)
-                Log.e(TAG, "preview failed", t)
-                onStatus("试听失败：${t.message ?: t.javaClass.simpleName}")
+                if (t is PreviewSupersededException) {
+                    // 会话已被取代 / 已停止：只就地释放本地资源，不向用户报“试听失败”。
+                    runCatching { core.logNative("[d3b] ${t.message}，本地资源就地释放（session=$sid）") }
+                } else {
+                    Log.e(TAG, "preview failed", t)
+                    onStatus("试听失败：${t.message ?: t.javaClass.simpleName}")
+                }
             } finally {
+                // PR-D3B：先严格注销输入路由监听，之后才释放 AudioRecord。
+                routeCallback?.let { cb -> runCatching { routeAudioManager?.unregisterAudioDeviceCallback(cb) } }
+                routeCallback = null
                 runCatching { localOutputSafety?.close() }
                 // 【v0.6.0 阶段 2】先停子线程并**有上限 join**，确认它们不再读 rec /
                 // 调 rnn·rack / 写 track·writeRvcOutput，之后才释放这些资源。
@@ -925,7 +1013,7 @@ object AppAudioPreview {
                     } else {
                         runCatching { rec?.stop() }; runCatching { rec?.release() }
                         runCatching { rnnRef?.get()?.destroy() }
-                        runCatching { EchidnaRack.release() }
+                        releaseGlobalCaptureResources(sid)
                         runCatching { oboeBridge?.close() }
                     }
                     val playbackClose = sess.playbackHandoff
@@ -951,7 +1039,7 @@ object AppAudioPreview {
                 }
                 if (tripleSession == null) {
                     runCatching<Unit> { rnnRef?.get()?.destroy() }
-                    runCatching { EchidnaRack.release() }
+                    releaseGlobalCaptureResources(sid)
                 }
 
                 // Only the owning generation may clear shared audio handles.
@@ -1026,18 +1114,27 @@ object AppAudioPreview {
         nativeEngine: NativeRvcEngine,
         hopSamples: Int,
         failed: java.util.concurrent.atomic.AtomicBoolean,
+        routeRecovery: InputRouteRecoveryPolicy,
+        openRecoveryRecord: () -> AudioRecord,
+        noteCaptureRoute: (AudioRecord) -> Unit,
     ) {
         sess.inputRate = INPUT_RATE
         sess.outputRate = OUTPUT_RATE
         val activeLocalRecRef = java.util.concurrent.atomic.AtomicReference<AudioRecord?>(rec)
         val activeShellMicToken = java.util.concurrent.atomic.AtomicLong(0L)
+        // 路由重建后为新 AudioRecord 重新挂的回声消除（原 AEC 绑定在旧 audioSessionId 上）。
+        val rebuiltAec = java.util.concurrent.atomic.AtomicReference<android.media.audiofx.AcousticEchoCanceler?>(null)
         val captureClose = DelayedCloseHandoff {
+            // 本会话私有：本地 AudioRecord、按 token 代际门控的 shell 并发麦、RNNoise 实例、重建后的 AEC。
             val currentLocal = activeLocalRecRef.getAndSet(null)
             runCatching { currentLocal?.stop() }; runCatching { currentLocal?.release() }
+            runCatching { rebuiltAec.getAndSet(null)?.release() }
             val ownedToken = activeShellMicToken.getAndSet(0L)
             if (ownedToken > 0L) runCatching { WhaleShizukuLauncher.stopShellMic(ownedToken) }
-            runCatching { rnn?.destroy() }; runCatching { EchidnaRack.release() }
-            runCatching { AudioMixBus.resetDpdf() }
+            runCatching { rnn?.destroy() }
+            // PR-D3B：进程级全局（EchidnaRack / DPDF）只在本会话仍是 owner 时释放；
+            // 超时移交后迟到退出的旧 capture 子线程不会再砸掉新会话的机架与降噪状态。
+            releaseGlobalCaptureResources(sid)
         }
         val playbackClose = DelayedCloseHandoff {
             runCatching { oboeBridge?.close() }
@@ -1076,6 +1173,65 @@ object AppAudioPreview {
             var usingShellMic = false
             var lastShellMicFailMs = 0L
             var consecutiveEmptyShellPulls = 0
+
+            // PR-D3B：输入路由丢失后的受控重建。只在本 capture 线程执行（单写者）；
+            // 返回 false = 会话已失效，调用方退出循环。新句柄与 begin/abandon 同锁做 owner CAS 后才发布。
+            fun rebuildLocalRecord(): Boolean {
+                val old = activeLocalRecRef.getAndSet(null)
+                synchronized(stateLock) {
+                    holders[sid]?.rec = null
+                    if (old != null && recorder === old) recorder = null
+                }
+                runCatching { old?.stop() }; runCatching { old?.release() }
+                runCatching { rebuiltAec.getAndSet(null)?.release() }
+                if (sess.stopping || !PreviewSession.isOwner(sid) || PreviewSession.isStopped(sid)) return false
+                var reopened: AudioRecord? = null
+                val started = runCatching {
+                    val r = openRecoveryRecord()
+                    reopened = r
+                    r.startRecording()
+                    r.recordingState == AudioRecord.RECORDSTATE_RECORDING
+                }.onFailure { runCatching { core.logNative("[route-recover] 重建失败：${it.message}") } }.getOrDefault(false)
+                val fresh = reopened
+                if (!started || fresh == null) {
+                    fresh?.let { runCatching { it.stop() }; runCatching { it.release() } }
+                    routeRecovery.onRebuildFailed(SystemClock.elapsedRealtime())
+                    return true
+                }
+                val published = PreviewSession.publishIfOwner(sid) {
+                    synchronized(stateLock) {
+                        if (!sess.stopping) {
+                            activeLocalRecRef.set(fresh)
+                            holders[sid]?.rec = fresh
+                            recorder = fresh
+                        }
+                        Unit
+                    }
+                } && activeLocalRecRef.get() === fresh
+                if (!published) {
+                    runCatching { fresh.stop() }; runCatching { fresh.release() }
+                    return false
+                }
+                routeRecovery.onRebuildSucceeded()
+                noteCaptureRoute(fresh)
+                // 原 AEC 绑定在旧 audioSessionId 上。输出若已落到外放 / 听筒（例如蓝牙耳机断开），
+                // 新录音会话必须重新挂上回声消除，否则外放声音会被录回形成自激。
+                val outType = runCatching { track.routedDevice?.type ?: -1 }.getOrDefault(-1)
+                val speakerLike = outType == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER ||
+                    outType == android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                runCatching {
+                    if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) {
+                        val aec = android.media.audiofx.AcousticEchoCanceler.create(fresh.audioSessionId)
+                        aec?.enabled = speakerLike
+                        rebuiltAec.set(aec)
+                    }
+                }
+                val rd = runCatching { fresh.routedDevice }.getOrNull()
+                runCatching { core.logNative("[route-recover] 本地采集已重建：rec_dev=${rd?.type}/${rd?.productName} AEC=$speakerLike") }
+                onStatus("输入设备已变化，已自动切换到可用麦克风")
+                return true
+            }
+
             try {
                 while (!sess.stopping && PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid)) {
                     val nowMs = SystemClock.elapsedRealtime()
@@ -1174,15 +1330,37 @@ object AppAudioPreview {
                         if (pulled > 0) for (i in 0 until pulled) captureBuf[i] = pcm16[i] / 32768.0f
                         pulled
                     } else {
+                        // PR-D3B：输入路由丢失 → 防抖后受控重建；连续失败才走 fatal。
+                        when (routeRecovery.poll(SystemClock.elapsedRealtime())) {
+                            InputRouteRecoveryPolicy.Decision.FATAL ->
+                                throw IllegalStateException("输入设备断开后连续重建采集失败，已停止")
+                            InputRouteRecoveryPolicy.Decision.REBUILD -> {
+                                if (!rebuildLocalRecord()) break
+                                continue
+                            }
+                            InputRouteRecoveryPolicy.Decision.NONE -> Unit
+                        }
                         val localRec = activeLocalRecRef.get()
-                            ?: throw IllegalStateException("本地 AudioRecord 不可用")
-                        if (capIsFloat) {
+                        if (localRec == null) {
+                            // 重建失败后的退避期：不读、不判死，等退避到期再重建（或连续失败后 FATAL）。
+                            routeRecovery.onRecorderLost(SystemClock.elapsedRealtime())
+                            java.util.concurrent.locks.LockSupport.parkNanos(20_000_000L)
+                            continue
+                        }
+                        val r = if (capIsFloat) {
                             localRec.read(captureBuf, 0, captureBuf.size, AudioRecord.READ_BLOCKING)
                         } else {
                             val m = localRec.read(pcm16, 0, pcm16.size)
                             if (m > 0) for (i in 0 until m) captureBuf[i] = pcm16[i] / 32768.0f
                             m
                         }
+                        if (r == AudioRecord.ERROR_DEAD_OBJECT && !sess.stopping) {
+                            // 采集服务端对象已死（常见于蓝牙 / USB 麦拔出）：立即受控重建，不当作致命读错误。
+                            runCatching { core.logNative("[route-recover] AudioRecord.read=ERROR_DEAD_OBJECT，立即重建采集") }
+                            routeRecovery.onRecorderLost(SystemClock.elapsedRealtime())
+                            continue
+                        }
+                        r
                     }
                     if (sess.stopping) break
                     if (!readPolicy.onRead(n)) continue
