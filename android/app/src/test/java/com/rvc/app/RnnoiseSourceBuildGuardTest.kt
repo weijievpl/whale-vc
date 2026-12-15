@@ -35,6 +35,12 @@ class RnnoiseSourceBuildGuardTest {
         val readme = text("$third/README.whalevc.md")
         assertTrue(readme.contains("904a876dce1f9ab8860c0a5000ed151f9f6eef58"))
         assertTrue(readme.contains("90fce4b00b9ff24c08dbfe31b82ffd43bae383d85c5535676d28b0a2b11c0d37"))
+        // v0.2 的 NEON 路径缺 os_support.h：必须带上游修复 372f7b4b（vec_neon.h 改 include common.h）。
+        assertTrue(readme.contains("372f7b4b76cde4ca1ec4605353dd17898a99de38"))
+        val neon = text("$third/src/vec_neon.h")
+        assertFalse(neon.contains("os_support.h"))
+        assertTrue(neon.contains("#include \"common.h\""))
+        assertTrue(appFile("$third/src/x86/x86_arch_macros.h").exists())
     }
 
     @Test fun cmakeBuildsRnnoiseFromSourceWith16kbPagesAndNoUndefined() {
