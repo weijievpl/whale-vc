@@ -85,7 +85,6 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 
 private const val PREF_GITHUB_CATALOG = "model_hub_github_catalog_url"
 
@@ -502,27 +501,26 @@ fun GlassSettingsScreen(
 
         if (showQnnLicense) {
             val context = androidx.compose.ui.platform.LocalContext.current
-            OverlayDialog(
-                show = true,
+            // 【第四波 7b】统一弹窗：「不同意」在左、「同意并下载」在右；许可 PDF 为整行按钮。
+            WhaleDialog(
                 title = "高通 AI Stack 许可",
-                summary = "下载前请阅读高通许可。只有点“同意并下载”后，才会记录同意并开始从官方 Maven 源下载已校验的 QNN 组件。",
+                message = "下载前请阅读高通许可。只有点“同意并下载”后，才会记录同意并开始从官方 Maven 源下载已校验的 QNN 组件。",
                 onDismissRequest = { showQnnLicense = false },
+                secondary = WhaleDialogAction("不同意") { showQnnLicense = false },
+                primary = WhaleDialogAction("同意并下载") { showQnnLicense = false; vm.acceptQnnLicenseAndDownload() },
             ) {
-                Text(
+                WhaleButton(
                     "打开高通许可 PDF",
-                    modifier = Modifier.fillMaxWidth()
-                        .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
-                        .clickable(onClickLabel = "在浏览器中打开许可", role = Role.Button) {
+                    onClick = {
                         runCatching {
                             context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(com.rvc.app.nativeengine.QnnPack.LICENSE_URL)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                         }
-                    }.padding(vertical = 8.dp),
-                    fontSize = 13.sp,
-                    color = GlassPalette.Primary,
+                    },
+                    Modifier.fillMaxWidth(),
+                    tier = WhaleButtonTier.LARGE,
+                    style = WhaleButtonStyle.TONAL,
+                    onClickLabel = "在浏览器中打开许可",
                 )
-                GlassActionButton("不同意", onClick = { showQnnLicense = false })
-                Spacer(Modifier.height(6.dp))
-                GlassActionButton("同意并下载", primary=true, onClick = { showQnnLicense = false; vm.acceptQnnLicenseAndDownload() })
             }
         }
 
@@ -610,19 +608,17 @@ fun GlassSettingsScreen(
                     }
 
                     if (confirmPurge) {
-                        OverlayDialog(
-                            show = true,
+                        // 【第四波 7b】「取消」在左，「确认清理」在右并用危险红色。
+                        WhaleDialog(
                             title = "清理残留备份",
-                            summary = "仅删除上次异常中断遗留的孤立共享件备份，不影响当前已安装的音色与运行模型。",
+                            message = "仅删除上次异常中断遗留的孤立共享件备份，不影响当前已安装的音色与运行模型。",
                             onDismissRequest = { confirmPurge = false },
-                        ) {
-                            GlassActionButton("确认清理", primary=true, onClick = {
+                            secondary = WhaleDialogAction("取消") { confirmPurge = false },
+                            primary = WhaleDialogAction("确认清理", danger = true) {
                                 confirmPurge = false
                                 vm.purgeRetainedSharedTransactions()
-                            })
-                            Spacer(Modifier.height(8.dp))
-                            GlassActionButton("取消", onClick = { confirmPurge = false })
-                        }
+                            },
+                        )
                     }
                 }
 
@@ -846,11 +842,20 @@ fun GlassSettingsScreen(
             }
             if (showOpenSourceNotices) {
                 val noticeCtx = androidx.compose.ui.platform.LocalContext.current
-                OverlayDialog(
-                    show = true,
+                fun openUrl(url: String) {
+                    runCatching {
+                        noticeCtx.startActivity(
+                            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                }
+                // 【第四波 7b】统一弹窗：两个外链为整行按钮，底部「关闭」。
+                WhaleDialog(
                     title = "开源许可与第三方声明",
-                    summary = "鲸变 WhaleVC 应用源码及广场控制器以 GNU General Public License v3.0 (GPL-3.0-only) 发布；音色广场模型权重与训练语料分别适用其各自开源许可与署名要求。",
+                    message = "鲸变 WhaleVC 应用源码及广场控制器以 GNU General Public License v3.0 (GPL-3.0-only) 发布；音色广场模型权重与训练语料分别适用其各自开源许可与署名要求。",
                     onDismissRequest = { showOpenSourceNotices = false },
+                    secondary = WhaleDialogAction("关闭") { showOpenSourceNotices = false },
                 ) {
                     Text(
                         text = "核心开源依赖与资产归属：\n" +
@@ -864,37 +869,19 @@ fun GlassSettingsScreen(
                         fontSize = 12.sp,
                         lineHeight = 18.sp,
                         color = GlassPalette.Ink2,
-                        modifier = Modifier.padding(bottom = 10.dp),
                     )
-                    GlassActionButton(
+                    WhaleButton(
                         "查看 GPL-3.0 许可证全文 (LICENSE)",
-                        onClick = {
-                            runCatching {
-                                noticeCtx.startActivity(
-                                    android.content.Intent(
-                                        android.content.Intent.ACTION_VIEW,
-                                        android.net.Uri.parse("https://github.com/weijievpl/whale-vc/blob/main/LICENSE"),
-                                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                                )
-                            }
-                        },
+                        onClick = { openUrl("https://github.com/weijievpl/whale-vc/blob/main/LICENSE") },
+                        Modifier.fillMaxWidth(),
+                        tier = WhaleButtonTier.LARGE,
                     )
-                    Spacer(Modifier.height(6.dp))
-                    GlassActionButton(
+                    WhaleButton(
                         "查看完整 THIRD_PARTY_NOTICES.md",
-                        onClick = {
-                            runCatching {
-                                noticeCtx.startActivity(
-                                    android.content.Intent(
-                                        android.content.Intent.ACTION_VIEW,
-                                        android.net.Uri.parse("https://github.com/weijievpl/whale-vc/blob/main/THIRD_PARTY_NOTICES.md"),
-                                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                                )
-                            }
-                        },
+                        onClick = { openUrl("https://github.com/weijievpl/whale-vc/blob/main/THIRD_PARTY_NOTICES.md") },
+                        Modifier.fillMaxWidth(),
+                        tier = WhaleButtonTier.LARGE,
                     )
-                    Spacer(Modifier.height(6.dp))
-                    GlassActionButton("关闭", primary = true, onClick = { showOpenSourceNotices = false })
                 }
             }
         } }
