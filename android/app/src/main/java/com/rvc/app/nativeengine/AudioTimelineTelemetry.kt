@@ -551,6 +551,8 @@ class AudioTimelineTelemetry(
             sb.append("- CPU 拓扑: ").append(meta.onlineCoresDesc.ifBlank { "未知" }).append('\n')
             // 【性能 P5–P7】推理调度开关与实际生效的优先级 / 绑核，真机 A/B 核对用。
             sb.append("- 推理调度: ").append(scheduleSummary.ifBlank { "未上报" }).append('\n')
+            // 【声学 A1】播放端限幅开关与压缩统计。
+            sb.append("- 播放限幅: ").append(com.rvc.app.audio.PlaybackLimiterStats.summary()).append('\n')
             sb.append("- 绑核与 ORT 亲和性: workerCpuIds=").append(meta.workerCpuIds.ifBlank { "[]" })
                 .append(" | featAffinity=").append(meta.ortFeatAffinity.ifBlank { "none" })
                 .append(" | synAffinity=").append(meta.ortSynAffinity.ifBlank { "none" }).append('\n')
