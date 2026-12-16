@@ -83,7 +83,8 @@ import xml.etree.ElementTree as ET
 # Wave2-5b download primary action, per-card 5% progress ring, cancellable bottom task bar, cancel-aware plaza download (+6=1437); only increase.
 # Wave3-R rack two segments (voice | media), vinyl angle read in graphicsLayer only, lifecycle-gated seconds text (+4=1441); only increase.
 # Wave3-6a island smooth expand/collapse: new-window-first handoff, capsule-pivot reveal, deferred collapse swap, #107/#121 guards kept (+7=1448); only increase.
-DEFAULT_MIN_TESTS = 1448
+# Wave3-6b island capsule split around the physical punch hole, natural ellipsis, 3-bar <=20Hz draw-phase meter gated by run/screen/fade (+5=1453); only increase.
+DEFAULT_MIN_TESTS = 1453
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

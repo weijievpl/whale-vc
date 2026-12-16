@@ -46,6 +46,8 @@ internal class FloatingIslandHost(private val context: Context) {
     /** 【第三波 6a】形态切换时先挂新窗口、交接延时后再拆的旧窗口（hide() 时一并立即回收）。 */
     private val staleWindows = mutableListOf<Pair<ComposeView, IslandLifecycleHost?>>()
     private val handoffHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    /** 【第三波 6b】收起态胶囊中间的挖孔留空（dp），随物理挖孔重算；胶囊宽度由 IslandCapsuleLayout 唯一决定。 */
+    private var capsuleGapDp = IslandCapsuleLayout.MIN_GAP_DP
 
     fun show(expanded: Boolean = IslandStateBus.snapshot.value.expanded): Boolean {
         if (view != null && attachedExpanded == expanded) return true
@@ -62,6 +64,7 @@ internal class FloatingIslandHost(private val context: Context) {
         }
         laidOutDisplay = physicalDisplaySize()
         initialCutout = displayCutoutBeforeAttach()
+        capsuleGapDp = IslandCapsuleLayout.gapDp(topCutoutWidthPx(), context.resources.displayMetrics.density)
         val hasV2X = prefs.contains(KEY_X_V2)
         val hasV2Y = prefs.contains(KEY_Y_V2)
         if (CutoutAnchorCalculator.shouldResetLegacyAnchor(
@@ -133,6 +136,7 @@ internal class FloatingIslandHost(private val context: Context) {
                     onDragStart = { beginCollapsedDrag() },
                     onDrag = { dx, dy -> moveCollapsedDrag(dx, dy) },
                     onDragEnd = { finishCollapsedDrag() },
+                    holeGapDp = capsuleGapDp,
                 )
             }
             if (!expanded) {
@@ -200,6 +204,7 @@ internal class FloatingIslandHost(private val context: Context) {
         if (!IslandLayoutStabilityPolicy.displayChanged(laidOutDisplay, display)) return
         laidOutDisplay = display
         initialCutout = displayCutoutBeforeAttach()
+        capsuleGapDp = IslandCapsuleLayout.gapDp(topCutoutWidthPx(), context.resources.displayMetrics.density)
         val mode = IslandStateBus.snapshot.value.triggerMode
         val width = collapsedWidthPx(mode)
         collapsedAnchor = initialAnchor(width)
@@ -378,9 +383,20 @@ internal class FloatingIslandHost(private val context: Context) {
     private fun currentCollapsedWidthPx(): Int = collapsedWidthPx(IslandStateBus.snapshot.value.triggerMode)
     private fun collapsedWidthPx(mode: IslandTriggerMode): Int =
         if (mode == IslandTriggerMode.VOLUME_KEY_ONLY) (8f * context.resources.displayMetrics.density).toInt()
-        else (128f * context.resources.displayMetrics.density).toInt()
+        else (IslandCapsuleLayout.widthDp(capsuleGapDp) * context.resources.displayMetrics.density).toInt()
 
-    private fun estimatedPillWidthPx() = (128f * context.resources.displayMetrics.density).toInt()
+    /** 【第三波 6b】胶囊宽度与 Compose 布局同源（两栏 + 挖孔留空），居中 / 磁吸不再按 128dp 估算。 */
+    private fun estimatedPillWidthPx() = (IslandCapsuleLayout.widthDp(capsuleGapDp) * context.resources.displayMetrics.density).toInt()
+
+    /** 顶部挖孔中最靠近屏幕中线的那一个的物理宽度（像素）；没有顶部挖孔返回 null。 */
+    private fun topCutoutWidthPx(): Int? {
+        val cutout = initialCutout ?: return null
+        val center = displayWidthPx() / 2f
+        return cutout.boundingRects
+            .filter { it.width() > 0 && it.top <= cutout.safeInsetTop }
+            .minByOrNull { kotlin.math.abs(it.exactCenterX() - center) }
+            ?.width()
+    }
     private fun estimatedPillHeightPx() = (40f * context.resources.displayMetrics.density).toInt()
 
     private fun readCollapsedX(): Int? {
