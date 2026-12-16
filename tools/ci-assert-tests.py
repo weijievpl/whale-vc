@@ -85,7 +85,8 @@ import xml.etree.ElementTree as ET
 # Wave3-6a island smooth expand/collapse: new-window-first handoff, capsule-pivot reveal, deferred collapse swap, #107/#121 guards kept (+7=1448); only increase.
 # Wave3-6b island capsule split around the physical punch hole, natural ellipsis, 3-bar <=20Hz draw-phase meter gated by run/screen/fade (+5=1453); only increase.
 # Wave3-6c island console hierarchy: big round engine button, amber bypass switch, >=48dp collapse target, TalkBack switch/tab semantics (+3=1456); only increase.
-DEFAULT_MIN_TESTS = 1456
+# Wave4-7a WhaleDialog/WhaleSheet skeleton, 48/44/36 button tiers with >=48dp touch, voice-library dialogs migrated (+4=1460); only increase.
+DEFAULT_MIN_TESTS = 1460
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
