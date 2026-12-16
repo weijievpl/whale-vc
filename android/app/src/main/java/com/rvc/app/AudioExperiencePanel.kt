@@ -230,7 +230,7 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
                                 estimate to VoiceAutoCalibrator.calibrate(estimate.frames,selectedTargetCenterHz)
                             }
                             kotlinx.coroutines.withContext(Dispatchers.Main) {
-                                result.onSuccess { (estimate,calibration)->calibrationPlans=calibration.plans;calibrationStatus="${estimate.backend} · f0 %.0f Hz · 应用后写入音色参数".format(calibration.medianF0) }
+                                result.onSuccess { (estimate,calibration)->calibrationPlans=calibration.plans;vm?.recordCalibration(calibration);calibrationStatus="${estimate.backend} · f0 %.0f Hz · 应用后写入音色参数".format(calibration.medianF0) }
                                     .onFailure { calibrationStatus="校准失败：${it.message?:it.javaClass.simpleName}" }
                             }
                         }

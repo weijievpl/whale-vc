@@ -174,6 +174,8 @@ fun GlassRackScreen(
         if (RackSegments.showsRackModules(segment)) {
         GlassEntrance(1) {
             Column(verticalArrangement=Arrangement.spacedBy(AudioPanelTokens.InnerGapDp.dp)) {
+                // 【声学 B4】三步上手：不新增卡片底面，直接放在场景预设上方。
+                RackGuide(vm)
                 Text("音色搭子 · 场景预设",fontSize=AudioPanelTokens.GroupHintSp.sp,color=GlassPalette.Ink2,modifier=Modifier.padding(start=6.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     EchidnaRackPresets.all.forEach { preset ->
@@ -640,6 +642,45 @@ private fun ChainArrow(active: Boolean) {
 }
 
 /** DSP 模块线性向量图标徽章（高通 / 噪声门 / 均衡器 / 压缩器 / 总机架） */
+/** 【声学 B4】三步上手：① 录 3 秒建立声纹 → ② 选目标场景 → ③ 一键套用。 */
+@Composable
+private fun RackGuide(vm: RvcViewModel) {
+    val calibration by vm.lastCalibration.collectAsStateWithLifecycle()
+    var scene by remember { mutableStateOf<EchidnaRackPresets.Id?>(null) }
+    var applied by remember { mutableStateOf(false) }
+    val calibrated = calibration?.let { it.voicedFrames > 0 } == true
+    val step = RackGuidePolicy.currentStep(calibrated, scene, applied)
+    Column(Modifier.fillMaxWidth().padding(start = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("三步上手", fontSize = AudioPanelTokens.GroupHintSp.sp, color = GlassPalette.Ink2)
+        Text(
+            if (calibrated) "① 声纹：音高中位 ${"%.0f".format(calibration?.medianF0 ?: 0f)}Hz" else "① 声纹：还没录（在下方「声纹校准」念 3 秒）",
+            fontSize = WhaleType.Micro,
+            color = if (calibrated) GlassPalette.Ink2 else GlassPalette.Ink3,
+        )
+        Text("② 想要的效果", fontSize = WhaleType.Micro, color = GlassPalette.Ink2)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            EchidnaRackPresets.scenes.forEach { preset ->
+                GlassSelectableCapsule(
+                    text = preset.title,
+                    selected = preset.id == scene,
+                    onClick = { scene = preset.id; applied = false },
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(RackGuidePolicy.stepLabel(step), fontSize = WhaleType.Micro, color = GlassPalette.Ink3, modifier = Modifier.weight(1f))
+            GlassMicroCapsule(
+                text = "③ 一键套用",
+                enabled = scene != null,
+                onClick = {
+                    val chosen = EchidnaRackPresets.scenes.firstOrNull { it.id == scene }
+                    if (chosen != null && vm.applyGuideScene(chosen) != null) applied = true
+                },
+            )
+        }
+    }
+}
+
 @Composable
 private fun RackModuleIcon(kind: String, active: Boolean) {
     val shape = WhaleRadius.Small
