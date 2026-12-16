@@ -32,7 +32,9 @@ class ModelVoiceCardTest {
         val generic = ModelVoiceCard.defaults(Kind.GENERIC)
         assertTrue("角色高还原：检索更高", role.indexRate > generic.indexRate && generic.indexRate > full.indexRate)
         assertTrue("全音域宽动态：包络跟随说话人", full.rmsMix < 1f && role.rmsMix == 1f)
-        assertTrue("全音域高 protect（数值更接近 0.5），仍 ≤ 0.45", full.protect > role.protect && full.protect <= 0.45f)
+        // 【声学 D1】口径确认：全音域「高保护」= protect 数值更小（0 最强、0.5 关闭），完整保留清辅音与气声。
+        assertEquals(0.25f, full.protect, 0f)
+        assertTrue("全音域保护比角色模型更强", full.protect < role.protect)
         assertTrue("只有角色模型锁舒适区", role.lockComfortZone && !full.lockComfortZone && !generic.lockComfortZone)
         assertEquals("通用模型与此前默认一致", 0.30f, generic.indexRate, 0f)
     }
@@ -103,7 +105,7 @@ class ModelVoiceCardTest {
         assertTrue(session.contains("if (lock && profile != null && ref != null)"))
         val engine = src("nativeengine/NativeRvcEngine.kt")
         val feature = engine.substringAfter("fun submitHop(").substringAfter("featExec.execute {").substringBefore("synExec.execute {")
-        val map = feature.indexOf("com.rvc.app.audio.PitchRangeMapper.apply(f0, T, range, params.pitchShift)")
+        val map = feature.indexOf("com.rvc.app.audio.PitchRangeMapper.apply(f0, T, rangeConfig, params.pitchShift)")
         assertTrue("在 F0 后处理之后、protect 与 f0ToPitch 之前", map > feature.indexOf("f0Refiner.refine(") &&
             map < feature.indexOf("NativeProtect.applyFlat(") && map < feature.indexOf("Rmvpe.f0ToPitch(f0"))
         val panel = src("AudioExperiencePanel.kt")

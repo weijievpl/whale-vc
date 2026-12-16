@@ -13,7 +13,7 @@ import kotlin.math.roundToInt
  * - 角色模型（标签「角色」）——高还原：检索比例较高（0.40）贴近角色音色，protect 0.33，
  *   并锁角色舒适区（音域软映射把喊叫 / 大笑收进角色常用音域）；
  * - 全音域模型（标签「全音域」）——高自然替身：克制检索（0.20）、宽动态（包络 0.75，跟随一部分说话人的轻重）、
- *   高 protect（0.45，数值接近 0.5：全音域模型自己就能把清辅音唱自然，少混原特征）；不锁舒适区；
+ *   强保护（protect 0.25：数值越小保护越强，更完整地保留说话人自己的清辅音与气声）；不锁舒适区；
  * - 其余模型：保持通用默认值（检索 0.30 / protect 0.33 / 包络 1.00）。
  *
  * 这些只是「第一次选用该模型、还没有手动记录」时的默认值；用户拖动任何滑块后都以手动值为准，绝不静默覆盖。
@@ -45,7 +45,7 @@ object ModelVoiceCard {
 
     fun defaults(kind: Kind): Defaults = when (kind) {
         Kind.ROLE -> Defaults(indexRate = 0.40f, protect = 0.33f, rmsMix = 1.00f, lockComfortZone = true)
-        Kind.FULL_RANGE -> Defaults(indexRate = 0.20f, protect = 0.45f, rmsMix = 0.75f, lockComfortZone = false)
+        Kind.FULL_RANGE -> Defaults(indexRate = 0.20f, protect = 0.25f, rmsMix = 0.75f, lockComfortZone = false)
         Kind.GENERIC -> Defaults(indexRate = 0.30f, protect = 0.33f, rmsMix = 1.00f, lockComfortZone = false)
     }
 

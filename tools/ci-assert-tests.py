@@ -121,7 +121,8 @@ import xml.etree.ElementTree as ET
 # Acoustic C1 personal voice profile (5 s quick + 25 s four-style fine calibration, stats-only one-line storage, delete) + guide fallback to the saved profile (+6=1607); only increase.
 # Acoustic C2 model voice card (role high-fidelity vs full-range natural defaults), auto pitch from the voice profile on first use, log-domain range soft mapping (+6=1613); only increase.
 # Acoustic C3 output-side cepstral formant shift (1024/256 sqrt-Hann STFT, global hop grid, lookahead-completed frames, energy-normalized, default off) (+6=1619); only increase.
-DEFAULT_MIN_TESTS = 1619
+# Acoustic D1 per-frame AdaptiveVocalTracker driver (RMVPE/FCPE peak confidence, soft knee / index scale / protect vectors, default off) + full-range protect 0.25 (+6=1625); only increase.
+DEFAULT_MIN_TESTS = 1625
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

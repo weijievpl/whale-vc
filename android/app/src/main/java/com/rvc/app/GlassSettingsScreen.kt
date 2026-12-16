@@ -1297,6 +1297,9 @@ private fun AcousticTuningSwitches() {
     var formantShift by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FORMANT_SHIFT, false))
     }
+    var tracker by remember {
+        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_TRACKER, false))
+    }
     SettingsSwitchRow(
         title = "播放端拐点限幅（A1）",
         subtitle = if (kneeLimiter) "−3dBFS 以下完全透明，只压过响的部分，即时生效" else "对照：全程 tanh 软削（旧行为）",
@@ -1377,6 +1380,15 @@ private fun AcousticTuningSwitches() {
         onCheckedChange = { on ->
             formantShift = on
             prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_FORMANT_SHIFT, on).apply()
+        },
+    )
+    SettingsSwitchRow(
+        title = "按帧动态磨合（D1）",
+        subtitle = if (tracker) "喊叫防破音、清音降检索并加强保护，下次开启变声生效" else "默认关：参数整块固定",
+        checked = tracker,
+        onCheckedChange = { on ->
+            tracker = on
+            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_TRACKER, on).apply()
         },
         last = true,
     )

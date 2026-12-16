@@ -714,6 +714,11 @@ class NativeRvcEngine(
     private val frameLowEnergy = BooleanArray(T)
     private val frameIndexFactor = FloatArray(T)
     private val frameProtectWeight = FloatArray(T)
+    /** 【声学 D1】按帧动态磨合（开关打开时在 start() 里建；特征线程独占）。 */
+    @Volatile private var frameDriver: AdaptiveFrameDriver? = null
+    private val f0Peak = FloatArray(512)
+    @Volatile private var f0PeakCount = 0
+    private val frameConfidence = FloatArray(T)
     /** 【声学 C3】输出侧共振峰偏移（合成线程独占；开关打开时才首次分配缓冲）。 */
     private val formantShifter by lazy(LazyThreadSafetyMode.NONE) { com.rvc.app.audio.FormantShifter(config.tier.blockSamples) }
     /** 【声学 A3】实际生效的拼接方式（合成线程写，报告读）。 */
@@ -840,6 +845,7 @@ class NativeRvcEngine(
             postRack = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_POST_RACK, true),
             rangeMap = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RANGE_MAP, true),
             formantShift = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FORMANT_SHIFT, false),
+            tracker = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_TRACKER, false),
         )
     }
 
@@ -848,10 +854,12 @@ class NativeRvcEngine(
         val switches = acoustic
         val refiner = f0Refiner
         val splice = spliceState
+        val tracker = frameDriver
         telemetry?.updateAcousticSummary {
             com.rvc.app.audio.AcousticTuning.engineSummary(
                 switches, refiner.octaveFixes, refiner.gapsFilled, refiner.blipsRemoved, refiner.spikesSmoothed,
                 spliceLabel = splice.label(),
+                trackerLabel = tracker?.let { "开（防破音 ${it.kneeFrames} 帧 · 清音降检索 ${it.softenedIndexFrames} 帧）" } ?: "",
             )
         }
     }
@@ -1016,6 +1024,15 @@ class NativeRvcEngine(
     fun start() {
         schedule = readSchedule()
         acoustic = readAcoustic()
+        // 【声学 D1】追踪器的角色中心取当前音域映射的角色参考音高（没有时按 180Hz）。
+        frameDriver = if (acoustic.tracker) AdaptiveFrameDriver(
+            T,
+            com.rvc.app.audio.AdaptiveVocalTracker(
+                com.rvc.app.audio.AdaptiveVocalTracker.Config(
+                    targetCenterHz = com.rvc.app.audio.PitchRangeSession.config?.roleCenterHz ?: 180f,
+                ),
+            ),
+        ) else null
         publishAcoustic()
         // 【性能 P5】ORT 在建会话时创建自己的 intra-op 原生工作线程，它们继承建会话线程的 nice（调用方是 -16 的
         // rvc-app-preview）。建会话 + 预热期间临时降到 -4，结束后恢复调用线程原值。
@@ -1386,11 +1403,13 @@ class NativeRvcEngine(
                 val (generatorAtFeature, lease) = acquireActiveGeneratorLease()
                     ?: throw NativeEngineException("热切换/停止期间没有可租用的活动生成器")
                 generatorLease = lease
-                val keepRaw = generatorAtFeature.index != null && params.indexRate > 0.01f && params.protect < 0.5f
+                val driver = frameDriver
+                // 【声学 D1】追踪器要按帧调检索比例：开启时即使用户关了保护也保留原特征。
+                val keepRaw = generatorAtFeature.index != null && params.indexRate > 0.01f && (params.protect < 0.5f || driver != null)
                 // 【声学 A5】低能量帧（比本窗说话电平低 30dB 以上）检索比例 × 0.3；清音且低能量的帧在下方保护拉满。
                 val frameWeighting = acoustic.frameWeights
+                if (frameWeighting || driver != null) FrameWeights.frameEnergies(win48, T, UPP, frameEnergy)
                 if (frameWeighting) {
-                    FrameWeights.frameEnergies(win48, T, UPP, frameEnergy)
                     FrameWeights.lowEnergyMask(frameEnergy, T, frameEnergySort, frameLowEnergy)
                     FrameWeights.indexFactors(frameLowEnergy, T, frameIndexFactor)
                 }
@@ -1429,11 +1448,26 @@ class NativeRvcEngine(
                 // 【声学 A2】F0 后处理 + 跨块连续（上一块已播出的帧原样承接）；protect、f0ToPitch 与相位累进都用这份结果。
                 if (acoustic.f0Refine) f0Refiner.refine(f0, id, config.tier.block, T - XF_FR - config.tier.block)
                 // 【声学 C2】对数域音域软映射：角色模型锁舒适区（每块读一次会话配置，原地处理、零分配）。
-                if (acoustic.rangeMap) com.rvc.app.audio.PitchRangeSession.config?.let { range ->
-                    com.rvc.app.audio.PitchRangeSession.addKnee(com.rvc.app.audio.PitchRangeMapper.apply(f0, T, range, params.pitchShift))
+                // 【声学 D1】按帧动态磨合（默认关）：峰值置信度 + 帧能量驱动追踪器（用 C2 映射前的音高估计说话人音域）。
+                if (driver != null) {
+                    val peaks = f0PeakCount
+                    for (i in 0 until T) frameConfidence[i] = if (peaks > 0) f0Peak[minOf(i + 1, peaks - 1)] else Float.NaN
+                    driver.step(
+                        id, config.tier.block, T - XF_FR - config.tier.block, config.tier.block,
+                        f0, frameConfidence, frameEnergy, params.pitchShift, params.indexRate, params.protect, params.rmsMix,
+                    )
                 }
+                val rangeConfig = if (acoustic.rangeMap) com.rvc.app.audio.PitchRangeSession.config else null
+                if (rangeConfig != null) {
+                    com.rvc.app.audio.PitchRangeSession.addKnee(com.rvc.app.audio.PitchRangeMapper.apply(f0, T, rangeConfig, params.pitchShift))
+                }
+                // 角色模型已由 C2 锁舒适区时不再叠加追踪器的防破音软拐点。
+                if (driver != null && rangeConfig == null) driver.applyPitch(f0)
                 hubOut.raw?.let { raw ->
-                    if (frameWeighting) {
+                    if (driver != null) {
+                        driver.weights(f0, if (frameWeighting) frameLowEnergy else null, params.protect >= 0.5f, frameProtectWeight)
+                        NativeProtect.applyWeights(phone, raw, hubertEmb, T, frameProtectWeight)
+                    } else if (frameWeighting) {
                         FrameWeights.protectWeights(f0, frameLowEnergy, T, params.protect, frameProtectWeight)
                         NativeProtect.applyWeights(phone, raw, hubertEmb, T, frameProtectWeight)
                     } else {
@@ -1443,7 +1477,9 @@ class NativeRvcEngine(
                 val (pitch, pitchf) = Rmvpe.f0ToPitch(f0, params.pitchShift)
                 // 输入包络取自本 hop 的快照（win48 末尾 adv 个采样）；直通时不计算。
                 // 【声学 A4】输入包络取与本块输出同一时间段的窗口帧；开关关闭时保留旧取法作对照。
-                val inputEnvelope = if (RmsEnvelopeMix.isBypass(params.rmsMix)) null
+                // 【声学 D1】开启时用追踪器的本块动态 rmsMix（用户为 1 直通时它也保持 1）。
+                val rmsMixEff = driver?.blockRmsMix ?: params.rmsMix
+                val inputEnvelope = if (RmsEnvelopeMix.isBypass(rmsMixEff)) null
                 else if (acoustic.rmsAlign) RmsEnvelopeMix.envelope(
                     win48, RmsEnvelopeMix.emittedInputOffset(T, config.tier.block, XF_FR, UPP), config.tier.blockSamples,
                 )
@@ -1489,7 +1525,7 @@ class NativeRvcEngine(
                         val t2 = System.nanoTime()
                         lastSynMs = (t2 - t1) / 1_000_000
                         emit(
-                            y, generator, rmsMix = params.rmsMix, inputEnvelope = inputEnvelope,
+                            y, generator, rmsMix = rmsMixEff, inputEnvelope = inputEnvelope,
                             formantSt = if (acoustic.formantShift) com.rvc.app.audio.FormantShifter.autoShiftSt(params.pitchShift) else 0f,
                         )
                         val t3 = System.nanoTime()
@@ -1611,6 +1647,7 @@ class NativeRvcEngine(
                 val tt = sh[1].toInt(); val d = sh[2].toInt()
                 val all = FloatArray(tt * d); o.floatBuffer.get(all)
                 return Fcpe.decode(all, tt, acoustic.fcpeThreshold)
+                    .also { if (acoustic.tracker) f0PeakCount = F0Confidence.peaks(all, tt, d, f0Peak) }
             }
         }
     }
@@ -1629,6 +1666,7 @@ class NativeRvcEngine(
                 val all = o.floatBuffer.takeCopiedFloats()
                 require(all.size.toLong() >= total.toLong() * d) { "RMVPE 输出长度不足" }
                 return Rmvpe.decode(all, frames, d)
+                    .also { if (acoustic.tracker) f0PeakCount = F0Confidence.peaks(all, frames, d, f0Peak) }
             }
         }
     }
