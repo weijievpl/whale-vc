@@ -59,6 +59,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,14 +73,22 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
 
 /**
- * 【磨砂玻璃 UI · 细节精修版】声卡页（真实数据）。
+ * 虚拟麦通道抽屉（真实数据）。
+ *
+ * 【去 AI 味 V1】旧版是四角悬空的旧式 Dialog，顶部一张点不动的静态说明卡（通道名 + 采样率胶囊），
+ * 与「注入模式」「启用注入通道」把同一件事说了三遍；Shizuku 模式下用不到的底噪开关也灰着占一整行。
+ * 现在走统一的贴底抽屉 WhaleSheet（单层滚动正文）：顶部一行大字人话状态 + 唯一主开关，
+ * 模式用不截断的短标签分段切换，不适用当前模式的选项直接不渲染。
  */
 @Composable
-fun GlassVmicScreen(
-    contentPadding: androidx.compose.foundation.layout.PaddingValues,
-    onGoBus: () -> Unit = {},
-    vm: RvcViewModel = viewModel(),
-) {
+fun GlassVmicSheet(vm: RvcViewModel, onDismiss: () -> Unit) {
+    WhaleSheet(title = "虚拟麦通道", onDismiss = onDismiss, scrollable = true) {
+        VmicSheetBody(vm)
+    }
+}
+
+@Composable
+private fun VmicSheetBody(vm: RvcViewModel) {
     val injectRunning by vm.injectRunning.collectAsStateWithLifecycle()
     val injectMode by vm.injectMode.collectAsStateWithLifecycle()
     val injectOpening by vm.injectOpening.collectAsStateWithLifecycle()
@@ -95,231 +106,116 @@ fun GlassVmicScreen(
         snapshot = vm.probeVirtualMic()
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(contentPadding)
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        GlassEntrance(0) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp, start = 2.dp, end = 2.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // ===== 顶部：一行大字人话状态 + 一行补充 + 唯一主开关 =====
+        val headline = VmicChannelPolicy.headline(
+            mode = injectMode,
+            injectRunning = injectRunning,
+            injectOpening = injectOpening,
+            injectAuto = injectAuto,
+            liveTargets = liveTargets,
+            shizukuGranted = snapshot?.shizukuGranted == true,
+            rootAvailable = VmicChannelPolicy.rootAvailable(rootType),
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(top = 4.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // 全抽屉唯一的状态点：只在真的接管麦克风时出现。
+                    if (headline.tone == VmicChannelPolicy.Tone.LIVE) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(GlassPalette.Ok))
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(
+                        headline.title,
+                        fontSize = WhaleType.Title,
+                        color = GlassPalette.Ink,
+                        fontWeight = FontWeight(700),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Text(
-                    text = "虚拟麦通道",
-                    fontSize = GlassPalette.Compact.PageTitle.sp,
-                    color = GlassPalette.Ink,
-                    fontWeight = FontWeight(700),
+                    headline.detail,
+                    fontSize = WhaleType.Callout,
+                    color = if (headline.tone == VmicChannelPolicy.Tone.WARN) GlassPalette.Warn else GlassPalette.Ink2,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = "完成",
-                    fontSize = 14.sp,
-                    color = GlassPalette.Primary,
-                    fontWeight = FontWeight(600),
-                    modifier = Modifier
-                        .clip(GlassPalette.PillShape)
-                        .background(GlassPalette.primarySoft())
-                        .clickable { onGoBus() }
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                )
+            }
+            if (headline.showMainSwitch) {
+                Spacer(Modifier.width(12.dp))
+                if (injectOpening) {
+                    GlassSwitch(on = false, enabled = false, onChange = { })
+                } else {
+                    GlassSwitch(on = injectRunning, onChange = { on ->
+                        scope.launch(Dispatchers.Main) { vm.setInjectRunning(on) }
+                    })
+                }
             }
         }
 
-        // ===== 全自动智能通道卡片（彻底移除令人困惑的手动 6 通道勾选） =====
-        GlassEntrance(1) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .glassMaterialCard()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+        // ===== 模式：Shizuku | Root | 仅试听（短标签分段，任何字号下都不截断） =====
+        Row(
+            Modifier.fillMaxWidth().clip(GlassPalette.PillShape).background(GlassPalette.wellBackground()).padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            VmicChannelPolicy.MODES.forEach { (mode, title) ->
+                val selected = injectMode == mode
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = WhaleButtonTier.MEDIUM.visualDp.dp)
+                        .clip(GlassPalette.PillShape)
+                        .background(if (selected) GlassPalette.Surface else Color.Transparent)
+                        .semantics { role = Role.Tab; this.selected = selected }
+                        .clickable(enabled = !injectOpening) { vm.setInjectMode(mode) },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    VmicIconBadge("mic", active = injectRunning)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "自动注入通道",
-                            fontSize = 15.sp,
-                            color = GlassPalette.Ink,
-                            fontWeight = FontWeight(700),
-                        )
-                        Text(
-                            text = when {
-                                injectMode == InjectMode.NORMAL -> "当前为仅本机试听，不接管其他应用麦克风"
-                                liveTargets.isNotEmpty() -> "当前注入通道：${liveTargets.joinToString(" / ")}"
-                                 injectRunning && injectAuto -> "已就绪 · 待命（目标 App 开麦自动接管）"
-                                 else -> "按 Shizuku 免 Root → Root 优先级自动选择注入通道"
-                            },
-                            fontSize = 12.sp,
-                            color = if (liveTargets.isNotEmpty()) GlassPalette.Ok else GlassPalette.Ink2,
-                        )
-                    }
                     Text(
-                        text = "48 kHz",
-                        fontSize = 10.5.sp,
-                        color = if (halActive) GlassPalette.Ok else GlassPalette.Ink2,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight(700),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(if (halActive) GlassPalette.okSoft() else GlassPalette.wellBackground())
-                            .border(.8.dp, if (halActive) GlassPalette.okRim() else GlassPalette.wellBorder(), RoundedCornerShape(7.dp))
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        text = title,
+                        color = if (selected) GlassPalette.Ink else GlassPalette.Ink2,
+                        fontSize = WhaleType.Body,
+                        fontWeight = if (selected) FontWeight(700) else FontWeight(500),
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
         }
 
-        // ===== M1 注入模式：明确区分 Shizuku、Root 与普通试听 =====
-        Column(Modifier.fillMaxWidth().glassMaterialCard().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("注入模式", fontSize = 14.sp, color = GlassPalette.Ink, fontWeight = FontWeight(700))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(InjectMode.SHIZUKU to "Shizuku 免Root", InjectMode.ROOT to "Root", InjectMode.NORMAL to "普通").forEach { (mode, title) ->
-                    val selected = injectMode == mode
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(GlassPalette.PillShape)
-                            .background(if (selected) GlassPalette.primarySoft() else GlassPalette.wellBackground())
-                            .border(1.dp, if (selected) GlassPalette.Primary else GlassPalette.wellBorder(), GlassPalette.PillShape)
-                            .semantics { role = Role.RadioButton; this.selected = selected }
-                            .clickable(enabled = !injectOpening) { vm.setInjectMode(mode) }
-                            .padding(horizontal = 6.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = title,
-                            color = if (selected) GlassPalette.Primary else GlassPalette.Ink2,
-                            fontSize = 12.sp,
-                            fontWeight = if (selected) FontWeight(700) else FontWeight(500),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+        // ===== 只渲染适用当前模式的选项 =====
+        val showOnDemand = VmicChannelPolicy.showOnDemand(injectMode)
+        val showComfort = VmicChannelPolicy.showComfortNoise(injectMode)
+        if (showOnDemand || showComfort) {
+            Column(Modifier.fillMaxWidth().glassMaterialCard().padding(horizontal = 16.dp)) {
+                if (showOnDemand) {
+                    VmicSwitchRow(
+                        title = "按需注入",
+                        note = VmicChannelPolicy.onDemandNote(injectAuto),
+                        checked = injectAuto,
+                        onChange = { vm.setInjectAuto(it) },
+                    )
                 }
-            }
-            Text(
-                if (injectMode == InjectMode.SHIZUKU) "Shizuku 授权：${if (snapshot?.shizukuGranted == true) "已授权" else "未授权/未安装"} · 音频路由权限首次启动时验证"
-                else if (injectMode == InjectMode.ROOT) "Root TCP helper 模式"
-                else "普通模式不注入，对方可能听到原声",
-                fontSize = 11.5.sp, color = GlassPalette.Ink3
-            )
-        }
-
-        // ===== 注入主开关与路由保护 =====
-        GlassEntrance(2) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .glassMaterialCard()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VmicIconBadge("route", active = injectRunning)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "启用注入通道",
-                            fontSize = 15.5.sp,
-                            color = GlassPalette.Ink,
-                            fontWeight = FontWeight(700),
-                        )
-                        Text(
-                            text = when {
-                                injectRunning && injectMode == InjectMode.SHIZUKU -> "系统音频策略已注册（Shizuku 免 Root）"
-                                injectRunning -> "系统音频策略已注册（Root）"
-                                injectOpening -> "正在建立注入通道…"
-                                injectMode == InjectMode.NORMAL -> "未启用 · 普通模式不注入"
-                                else -> "未启用 · 开启后可注入虚拟麦克风"
-                            },
-                            fontSize = 12.sp,
-                            color = if (injectRunning) GlassPalette.Ok else GlassPalette.Ink3,
-                        )
-                    }
-                    if (injectOpening) {
-                        GlassSwitch(on = false, enabled = false, onChange = { })
-                    } else {
-                        GlassSwitch(on = injectRunning, enabled = injectMode != InjectMode.NORMAL, onChange = { on ->
-                            scope.launch(Dispatchers.Main) { vm.setInjectRunning(on) }
-                        })
-                    }
+                if (showOnDemand && showComfort) {
+                    Box(Modifier.fillMaxWidth().height(.8.dp).background(GlassPalette.Line))
                 }
-
-                Box(Modifier.fillMaxWidth().height(.8.dp).background(GlassPalette.Line))
-
-                // 按需注入（仅在目标应用录音时接管）
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "按需注入",
-                            fontSize = 14.sp,
-                            color = GlassPalette.Ink,
-                            fontWeight = FontWeight(600),
-                        )
-                        val autoSub = when {
-                            !injectAuto -> "关闭 · 策略常驻挂载"
-                            liveTargets.isNotEmpty() -> "正在接管：${liveTargets.joinToString(" / ")}"
-                            else -> "仅在微信/游戏录音时接管，空闲归还麦克风"
-                        }
-                        Text(
-                            text = autoSub,
-                            fontSize = 11.5.sp,
-                            color = if (injectAuto && liveTargets.isNotEmpty()) GlassPalette.Ok else GlassPalette.Ink3,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    GlassSwitch(on = injectAuto, onChange = { vm.setInjectAuto(it) })
-                }
-
-                Box(Modifier.fillMaxWidth().height(.8.dp).background(GlassPalette.Line))
-
-                // 防静音断流底噪（-60 dBFS 粉噪）
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "防静音断流底噪",
-                            fontSize = 14.sp,
-                            color = GlassPalette.Ink,
-                            fontWeight = FontWeight(600),
-                        )
-                        Text(
-                            text = if (injectMode == InjectMode.SHIZUKU)
-                                "Shizuku 免 Root 模式下已由 shell 服务内置微底噪，无需重复开启"
-                            else "注入流垫入 -60 dBFS 粉噪，防止静音时被对方判为断麦",
-                            fontSize = 11.5.sp,
-                            color = GlassPalette.Ink3,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    GlassSwitch(on = injectComfort, enabled = injectMode != InjectMode.SHIZUKU, onChange = { vm.setInjectComfort(it) })
+                if (showComfort) {
+                    VmicSwitchRow(
+                        title = "防断麦底噪",
+                        note = "静音时垫入极低底噪，避免被判为断麦",
+                        checked = injectComfort,
+                        onChange = { vm.setInjectComfort(it) },
+                    )
                 }
             }
         }
 
         // ===== 状态信息行 =====
-        GlassEntrance(3) {
+        run {
             InfoCard {
                 val rootOk = rootType.isNotBlank() && !rootType.equals("none", ignoreCase = true) && rootType != "无"
                 InfoRow("Root 权限", rootType, ok = rootOk)
@@ -359,7 +255,7 @@ fun GlassVmicScreen(
         }
 
         // ===== 连通性自检（真实 selfTestInject） =====
-        GlassEntrance(4) {
+        run {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 var selfTestReport by remember { mutableStateOf<SelfTestReport?>(null) }
                 var selfTestStage by remember { mutableStateOf(0) }
@@ -607,54 +503,16 @@ fun GlassVmicScreen(
 }
 
 @Composable
-private fun VmicIconBadge(kind: String, active: Boolean) {
-    val shape = RoundedCornerShape(if (GlassPalette.skin == "eng") 8.dp else 10.dp)
-    val bg = if (active) GlassPalette.okSoft() else GlassPalette.wellBackground()
-    val rim = if (active) GlassPalette.okRim() else GlassPalette.wellBorder()
-    val tint = if (active) GlassPalette.Ok else GlassPalette.Ink2
-    Box(
-        modifier = Modifier
-            .size(34.dp)
-            .clip(shape)
-            .background(bg)
-            .border(.8.dp, rim, shape),
-        contentAlignment = Alignment.Center,
+private fun VmicSwitchRow(title: String, note: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp).padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Canvas(Modifier.size(18.dp)) {
-            val w = size.width
-            val h = size.height
-            val sw = 1.65.dp.toPx()
-            val stroke = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            if (kind == "mic") {
-                drawRoundRect(
-                    tint,
-                    topLeft = Offset(w * .34f, h * .10f),
-                    size = Size(w * .32f, h * .46f),
-                    cornerRadius = CornerRadius(w * .16f),
-                    style = stroke,
-                )
-                drawArc(
-                    tint, 0f, 180f, false,
-                    topLeft = Offset(w * .20f, h * .34f),
-                    size = Size(w * .60f, h * .40f),
-                    style = stroke,
-                )
-                drawLine(tint, Offset(w * .50f, h * .74f), Offset(w * .50f, h * .92f), sw, cap = StrokeCap.Round)
-                drawLine(tint, Offset(w * .32f, h * .92f), Offset(w * .68f, h * .92f), sw, cap = StrokeCap.Round)
-            } else {
-                val p = Path().apply {
-                    moveTo(w * .12f, h * .38f)
-                    lineTo(w * .34f, h * .38f)
-                    lineTo(w * .58f, h * .18f)
-                    lineTo(w * .58f, h * .82f)
-                    lineTo(w * .34f, h * .62f)
-                    lineTo(w * .12f, h * .62f)
-                    close()
-                }
-                drawPath(p, tint, style = stroke)
-                drawArc(tint, -52f, 104f, false, Offset(w * .54f, h * .28f), Size(w * .30f, h * .44f), style = stroke)
-            }
+        Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(600))
+            Text(note, fontSize = WhaleType.Caption, color = GlassPalette.Ink2, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
+        GlassSwitch(on = checked, onChange = onChange)
     }
 }
 
@@ -688,123 +546,6 @@ private fun SelfTestSpinner(modifier: Modifier = Modifier) {
             useCenter = false,
             style = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round),
         )
-    }
-}
-
-@Composable
-private fun TargetChip(
-    t: VirtualMicEngine.Target,
-    current: Set<VirtualMicEngine.Target>,
-    vm: RvcViewModel,
-    modifier: Modifier = Modifier,
-) {
-    val on = t in current
-    val interaction = remember(t) { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val reduceMotion = LocalGlassReduceMotion.current
-    val clay = GlassPalette.skin == "clay"
-    val chipShape = if (GlassPalette.skin == "eng") RoundedCornerShape(10.dp) else GlassPalette.PillShape
-    val shortLabel = when (t) {
-        VirtualMicEngine.Target.MIC -> "普通麦克风"
-        VirtualMicEngine.Target.VOICE_RECOGNITION -> "语音识别"
-        VirtualMicEngine.Target.VOICE_COMMUNICATION -> "语音通话"
-        VirtualMicEngine.Target.UNPROCESSED -> "原始未处理"
-        VirtualMicEngine.Target.CAMCORDER -> "摄像"
-        VirtualMicEngine.Target.VOICE_PERFORMANCE -> "演出录音"
-    }
-    val chipBorder by animateColorAsState(
-        targetValue = if (on) GlassPalette.selectedGlassRim() else GlassPalette.wellBorder(),
-        animationSpec = if (reduceMotion) snap() else tween(240),
-        label = "target-chip-border-${t.name}",
-    )
-    val chipBackground by animateColorAsState(
-        targetValue = when {
-            on -> GlassPalette.selectedGlassFill()
-            clay -> GlassPalette.Surface
-            else -> GlassPalette.wellBackground()
-        },
-        animationSpec = if (reduceMotion) snap() else tween(240),
-        label = "target-chip-background-${t.name}",
-    )
-    val chipTextColor by animateColorAsState(
-        targetValue = if (on) GlassPalette.selectedGlassText() else GlassPalette.Ink2,
-        animationSpec = if (reduceMotion) snap() else tween(240),
-        label = "target-chip-text-${t.name}",
-    )
-    val visualScale by animateFloatAsState(
-        targetValue = if (pressed && !clay) .96f else 1f,
-        animationSpec = if (reduceMotion) snap() else tween(180, easing = CubicBezierEasing(.3f, 1.4f, .5f, 1f)),
-        label = "target-chip-visual-press-${t.name}",
-    )
-    val clayElevation by animateDpAsState(
-        targetValue = if (clay && (on || pressed)) 0.dp else 3.dp,
-        animationSpec = if (reduceMotion) snap() else tween(200),
-        label = "target-chip-clay-press-${t.name}",
-    )
-    Row(
-        modifier = modifier
-            .defaultMinSize(minHeight = 46.dp)
-            .semantics { role = Role.Checkbox; this.selected = on }
-            .clickable(interactionSource = interaction, indication = null) {
-                val next = current.toMutableSet()
-                if (on) next.remove(t) else next.add(t)
-                vm.setInjectTargets(next)
-            }
-            .debugBounds("inject-chip-${t.name}", BuildConfig.DEBUG),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .graphicsLayer { scaleX = visualScale; scaleY = visualScale }
-                .then(
-                    if (clay) Modifier.shadow(
-                        clayElevation,
-                        chipShape,
-                        ambientColor = GlassPalette.ClayShadow.copy(alpha = .34f),
-                        spotColor = GlassPalette.ClayShadow.copy(alpha = .50f),
-                    ) else Modifier,
-                )
-                .clip(chipShape)
-                .background(chipBackground)
-                .border(if (on) 1.3.dp else .9.dp, chipBorder, chipShape)
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            // 非纯色选中态圆标：选中 = 珊瑚实心圆+白色✓；未选 = 浅空心环
-            Box(
-                modifier = Modifier
-                    .size(17.dp)
-                    .clip(CircleShape)
-                    .background(if (on) GlassPalette.Primary else Color.Transparent)
-                    .border(
-                        width = 1.2.dp,
-                        color = if (on) GlassPalette.Primary else GlassPalette.Ink3.copy(alpha = .45f),
-                        shape = CircleShape,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (on) {
-                    Canvas(Modifier.size(9.dp)) {
-                        val p = Path().apply {
-                            moveTo(size.width * .16f, size.height * .52f)
-                            lineTo(size.width * .42f, size.height * .76f)
-                            lineTo(size.width * .84f, size.height * .26f)
-                        }
-                        drawPath(p, Color.White, style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                    }
-                }
-            }
-            Text(
-                text = shortLabel,
-                fontSize = 13.5.sp,
-                color = chipTextColor,
-                fontWeight = FontWeight(if (on) 600 else 500),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
     }
 }
 
