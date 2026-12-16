@@ -73,7 +73,7 @@ internal object AudioPanelTokens {
         Card(AudioCardKey.SOUNDBOARD, "音效板", "4 个槽位，可叠加或压低人声播放"),
         Card(AudioCardKey.DENOISE, "降噪与环境音", "保留一点环境音，或只在说话时开麦"),
         Card(AudioCardKey.GTCRN, "AI 降噪", "更强的降噪，需要先下载模型"),
-        Card(AudioCardKey.CALIBRATION, "按参考声音调校", "给一段参考声音，自动给出三套音域方案"),
+        Card(AudioCardKey.CALIBRATION, "声纹标定", "先对着麦克风建立我的声纹；给当前模型导入参考音是可选项"),
         Card(AudioCardKey.VINYL, "伴奏", "本地播放，音量与循环独立于变声"),
         Card(AudioCardKey.SYSTEM_PLAYER, "系统播放器联动", "需要授权通知访问，未授权时只用本地播放"),
     )

@@ -66,7 +66,7 @@ object ModelVoiceCard {
             "；按你的声纹建议移调 $signed 半音（你 ${hz(profile?.f0P50)}Hz → 模型 ${hz(roleRefF0)}Hz）"
         } ?: when {
             profile == null -> "；建立声纹后可自动移调"
-            else -> "；模型没有参考音高，提取参考音频后可自动移调"
+            else -> "；当前模型还没有参考音，导入参考音后可自动移调"
         }
         return "${kind.label}：$params$pitch"
     }

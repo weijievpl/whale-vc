@@ -654,7 +654,7 @@ private fun RackGuide(vm: RvcViewModel) {
     Column(Modifier.fillMaxWidth().padding(start = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("三步上手", fontSize = AudioPanelTokens.GroupHintSp.sp, color = GlassPalette.Ink2)
         Text(
-            if (calibrated) "① 声纹：音高中位 ${"%.0f".format(calibration?.medianF0 ?: profile?.f0P50 ?: 0f)}Hz" else "① 声纹：还没录（在下方「声纹校准」念 5 秒）",
+            if (calibrated) "① 声纹：音高中位 ${"%.0f".format(calibration?.medianF0 ?: profile?.f0P50 ?: 0f)}Hz" else "① 声纹：还没录（在下方「声纹标定」对着麦克风念 5 秒）",
             fontSize = WhaleType.Micro,
             color = if (calibrated) GlassPalette.Ink2 else GlassPalette.Ink3,
         )

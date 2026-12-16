@@ -73,10 +73,10 @@ data class VoiceProfile(
 object VoiceProfileAnalyzer {
     /** 25 秒精调的四段语气（共 25 秒）。 */
     enum class Style(val label: String, val prompt: String, val seconds: Int) {
-        FLAT("日常平淡", "用平时说话的语气念：今天天气不错，我们一起出去走走吧", 6),
-        HIGH("开心高昂", "开心一点、音调抬高：哇，太棒了！真的吗？我们赢了！", 6),
-        SOFT("轻声气音", "压低声音、带点气声说悄悄话：嘘，小声一点，别吵醒他", 6),
-        CONSONANT("清辅音", "一字一字清楚地念：四十四只石狮子，谢谢，七次，司机", 7),
+        FLAT("平常聊天", "大家好，我现在用平时最舒服的音量自然说话，不刻意压低也不抬高。", 6),
+        HIGH("开心上扬", "哇真的假的！太棒了吧，哈哈哈这波操作简直绝了！", 6),
+        SOFT("轻声气音", "嘘，轻轻说一句悄悄话，你现在能听清楚我的呼吸和语气吗？", 6),
+        CONSONANT("清辅音咬字", "四十四只石狮子，悄悄数着树上的松鼠，今天课堂正式开始。", 7),
     }
 
     const val QUICK_SECONDS = 5

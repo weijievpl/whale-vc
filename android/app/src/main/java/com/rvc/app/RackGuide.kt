@@ -43,7 +43,7 @@ object RackGuidePolicy {
     }
 
     fun stepLabel(step: Step): String = when (step) {
-        Step.RECORD -> "第 1 步：在下方「声纹校准」念 5 秒"
+        Step.RECORD -> "第 1 步：在下方「声纹标定」对着麦克风念 5 秒"
         Step.PICK_SCENE -> "第 2 步：选一个想要的效果"
         Step.APPLY -> "第 3 步：点「一键套用」"
         Step.DONE -> "已完成，可在下方逐项微调"
