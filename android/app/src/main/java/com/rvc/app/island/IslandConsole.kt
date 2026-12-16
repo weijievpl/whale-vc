@@ -4,7 +4,10 @@
  */
 package com.rvc.app.island
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -42,6 +45,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -92,7 +97,10 @@ internal fun islandStateDescription(state: IslandSnapshot): String = when {
 }
 
 @Composable
-fun IslandConsole(onCommand: (IslandCommand) -> Unit = IslandStateBus::command) {
+fun IslandConsole(
+    onCommand: (IslandCommand) -> Unit = IslandStateBus::command,
+    enter: IslandEnterGeometry = IslandEnterGeometry.Default,
+) {
     val state by IslandStateBus.snapshot.collectAsState()
     val statusLine = islandStatusLine(state)
     val soundSlots by com.rvc.app.soundboard.SoundboardLibrary.slots.collectAsState()
@@ -104,11 +112,33 @@ fun IslandConsole(onCommand: (IslandCommand) -> Unit = IslandStateBus::command) 
     val outerRim = Color.White.copy(alpha = 0.22f)
     val innerRim = Color.White.copy(alpha = 0.08f)
     val primaryInk = GlassPalette.Primary.copy(alpha = 0.96f)
+    // 【第三波 6a】面板从收起态胶囊的位置（轴心）以胶囊宽度比例「长」出来；收起时总线先置 expanded = false，
+    // 这里反向收回，服务在 EXIT_MS 后才换回胶囊窗口。只改 graphicsLayer 的缩放 / 透明度，无模糊、无逐帧换窗。
+    val reveal = remember { Animatable(0f) }
+    LaunchedEffect(state.expanded, reduceMotion) {
+        val target = if (state.expanded) 1f else 0f
+        when {
+            reduceMotion -> reveal.snapTo(target)
+            target == 1f -> reveal.animateTo(
+                1f,
+                spring(dampingRatio = IslandTransitionPolicy.ENTER_DAMPING, stiffness = IslandTransitionPolicy.ENTER_STIFFNESS),
+            )
+            else -> reveal.animateTo(0f, tween(durationMillis = (IslandTransitionPolicy.EXIT_MS - 30L).toInt(), easing = FastOutLinearInEasing))
+        }
+    }
 
     WhaleTitaniumEasterEggHost(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .graphicsLayer {
+                val p = reveal.value
+                transformOrigin = TransformOrigin(enter.pivotFractionX, 0f)
+                scaleX = IslandTransitionPolicy.lerp(enter.startScaleX, 1f, p)
+                scaleY = IslandTransitionPolicy.lerp(IslandTransitionPolicy.START_SCALE_Y, 1f, p)
+                alpha = p.coerceIn(0f, 1f)
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+            },
         enabled = !reduceMotion,
     ) {
         Box(
@@ -268,10 +298,15 @@ fun IslandCollapsedCapsule(
         animationSpec = if (reduceMotion) snap() else tween(durationMillis = 220),
         label = "island-resting-alpha",
     )
+    // 【第三波 6a】胶囊窗口新挂上（首次出现 / 面板收回后）时淡入，与旧窗口的交接没有硬切。
+    val appear = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (!reduceMotion) appear.animateTo(1f, tween(durationMillis = IslandTransitionPolicy.CAPSULE_FADE_IN_MS))
+    }
     Row(
         Modifier
             .clip(shape)
-            .graphicsLayer { alpha = restingAlpha }
+            .graphicsLayer { alpha = restingAlpha * appear.value }
             .background(GlassPalette.IslandCollapsedBg)
             .border(1.dp, Color.White.copy(alpha = 0.18f), shape)
             // 收起态只靠 pointerInput 时 TalkBack 无法读出也无法激活；这里补齐按钮语义与快捷操作。

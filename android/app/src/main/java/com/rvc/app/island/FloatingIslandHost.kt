@@ -43,11 +43,23 @@ internal class FloatingIslandHost(private val context: Context) {
     private var laidOutDisplay: IslandLayoutStabilityPolicy.DisplaySizePx? = null
     private var attachedExpanded: Boolean? = null
     private val prefs = AppPrefs.of(context, PrefStore.ISLAND)
+    /** 【第三波 6a】形态切换时先挂新窗口、交接延时后再拆的旧窗口（hide() 时一并立即回收）。 */
+    private val staleWindows = mutableListOf<Pair<ComposeView, IslandLifecycleHost?>>()
+    private val handoffHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     fun show(expanded: Boolean = IslandStateBus.snapshot.value.expanded): Boolean {
         if (view != null && attachedExpanded == expanded) return true
-        if (view != null) hide()
-        if (!Settings.canDrawOverlays(context)) return false
+        // 【第三波 6a】旧窗口不立刻拆：先挂好新窗口（新内容从透明开始做进场动画），交接延时后再拆旧窗口，
+        // 两个窗口之间不出现空白帧。仍然每次形态切换都重建 ComposeView（防半截），从不复用旧窗口。
+        val previous = view?.let { it to owner }
+        val previousCapsuleWidth = if (attachedExpanded == false) view?.width?.takeIf { it > 0 } else null
+        if (previous != null) {
+            view = null; params = null; attachedExpanded = null; owner = null
+        }
+        if (!Settings.canDrawOverlays(context)) {
+            previous?.let { disposeWindow(it.first, it.second) }
+            return false
+        }
         laidOutDisplay = physicalDisplaySize()
         initialCutout = displayCutoutBeforeAttach()
         val hasV2X = prefs.contains(KEY_X_V2)
@@ -81,6 +93,14 @@ internal class FloatingIslandHost(private val context: Context) {
             IslandWindowPolicy.Width.FIXED -> placement.explicitWidthPx ?: IslandWindowPolicy.expandedWidthPx(displayWidthPx(), context.resources.displayMetrics.density)
         }
         val targetY = if (expanded) maxOf(placement.y, expandedSafeTopPx()) else placement.y
+        val panelWidthPx = if (targetWidth > 0) targetWidth else displayWidthPx()
+        val pillWidthPx = (previousCapsuleWidth ?: collapsedWidthPx(initialMode)).toFloat()
+        val enterGeometry = IslandTransitionPolicy.enterGeometry(
+            capsuleCenterPx = collapsedAnchor.x + pillWidthPx / 2f,
+            pillWidthPx = pillWidthPx,
+            panelLeftPx = placement.x.toFloat(),
+            panelWidthPx = panelWidthPx.toFloat(),
+        )
 
         val currentOwner = IslandLifecycleHost().apply { create() }
         owner = currentOwner
@@ -106,7 +126,7 @@ internal class FloatingIslandHost(private val context: Context) {
             setViewTreeViewModelStoreOwner(currentOwner)
             setContent {
                 val snapshot = IslandStateBus.snapshot.collectAsState().value
-                if (expanded) IslandConsole()
+                if (expanded) IslandConsole(enter = enterGeometry)
                 else IslandCollapsedCapsule(
                     onCommand = IslandStateBus::command,
                     microDot = snapshot.triggerMode == IslandTriggerMode.VOLUME_KEY_ONLY,
@@ -142,6 +162,7 @@ internal class FloatingIslandHost(private val context: Context) {
         return try {
             wm.addView(compose, lp)
             view = compose; params = lp; attachedExpanded = expanded
+            previous?.let { retireAfterHandoff(it.first, it.second) }
             // The root insets/cutout are only available after attachment. Re-center the initial
             // collapsed anchor using the measured pill width, never overriding a user-dragged anchor.
             if (!expanded) {
@@ -162,10 +183,12 @@ internal class FloatingIslandHost(private val context: Context) {
         } catch (_: SecurityException) {
             view = null; params = null; attachedExpanded = null
             currentOwner.close(); owner = null
+            previous?.let { disposeWindow(it.first, it.second) }
             false
         } catch (_: RuntimeException) {
             view = null; params = null; attachedExpanded = null
             currentOwner.close(); owner = null
+            previous?.let { disposeWindow(it.first, it.second) }
             false
         }
     }
@@ -377,11 +400,30 @@ internal class FloatingIslandHost(private val context: Context) {
     }
 
     fun hide() {
+        // 交接中的旧窗口也立即回收：服务停止 / 关闭悬浮时不留任何残窗。
+        handoffHandler.removeCallbacksAndMessages(null)
+        staleWindows.toList().forEach { (stale, staleOwner) -> disposeWindow(stale, staleOwner) }
+        staleWindows.clear()
         val v = view ?: return
         view = null; params = null; attachedExpanded = null
         runCatching { v.disposeComposition() }
         runCatching { wm.removeViewImmediate(v) }
         owner?.close(); owner = null
+    }
+
+    /** 【第三波 6a】新窗口已挂上：旧窗口再停留 HANDOFF_MS（约 3 帧）后拆除。 */
+    private fun retireAfterHandoff(stale: ComposeView, staleOwner: IslandLifecycleHost?) {
+        val entry = stale to staleOwner
+        staleWindows += entry
+        handoffHandler.postDelayed({
+            if (staleWindows.remove(entry)) disposeWindow(stale, staleOwner)
+        }, IslandTransitionPolicy.HANDOFF_MS)
+    }
+
+    private fun disposeWindow(stale: ComposeView, staleOwner: IslandLifecycleHost?) {
+        runCatching { stale.disposeComposition() }
+        runCatching { wm.removeViewImmediate(stale) }
+        staleOwner?.close()
     }
 
     companion object {

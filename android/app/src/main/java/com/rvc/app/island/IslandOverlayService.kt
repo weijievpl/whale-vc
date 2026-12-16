@@ -33,6 +33,8 @@ class IslandOverlayService : Service() {
     private val prefs by lazy { AppPrefs.of(this, PrefStore.ISLAND) }
     private var fallbackBackend: WhaleCommandCoordinator.Backend? = null
     private var overlayPort: WhaleCommandCoordinator.OverlayPort? = null
+    /** 【第三波 6a】收起换窗的代际：再次展开 / 新的切换会让排队中的换窗作废。 */
+    private var collapseSeq = 0
 
     private fun runOnMain(block: () -> Unit) {
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) block()
@@ -129,6 +131,17 @@ class IslandOverlayService : Service() {
             host?.hide()
             return
         }
+        collapseSeq++
+        // 【第三波 6a】展开 → 收起：总线先置 expanded = false，让展开面板播完反向动画，EXIT_MS 后再换回胶囊窗口；
+        // 期间再次展开（或任何新的切换）会让 collapseSeq 前进，排队中的换窗作废，面板直接动画回展开态。
+        if (IslandTransitionPolicy.shouldDeferCollapse(snapshot.expanded, expanded)) {
+            IslandStateBus.update { it.copy(expanded = false) }
+            val seq = collapseSeq
+            mainHandler.postDelayed({
+                if (seq == collapseSeq && !IslandStateBus.snapshot.value.expanded) applyVisibility()
+            }, IslandTransitionPolicy.EXIT_MS)
+            return
+        }
         IslandStateBus.update { it.copy(expanded = expanded) }
         applyVisibility()
     }
@@ -176,6 +189,7 @@ class IslandOverlayService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onDestroy() {
+        collapseSeq++ // 作废排队中的收起换窗，服务销毁后不再碰窗口。
         scope.cancel()
         overlayPort?.let(WhaleCommandCoordinator::detachOverlay)
         fallbackBackend?.let(WhaleCommandCoordinator::detachFallback)
