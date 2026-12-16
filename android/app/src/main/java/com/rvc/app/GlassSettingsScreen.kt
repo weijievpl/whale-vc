@@ -890,6 +890,9 @@ fun GlassSettingsScreen(
                     Modifier.fillMaxWidth().whaleGroupSurface().padding(SettingsGeometry.CARD_PADDING_DP.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    // 【性能 P5–P7】推理调度 A/B 开关：只在开发者选项里出现，下次开启变声时生效。
+                    InferenceScheduleSwitches()
+                    Box(Modifier.fillMaxWidth().height(WhaleGroupPolicy.DIVIDER_THICKNESS_DP.dp).background(GlassPalette.rowDivider()))
                     Row(
                         Modifier.fillMaxWidth()
                             .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
@@ -1256,6 +1259,26 @@ private fun ThemeModeGlyph(mode: String, color: Color) {
             }
         }
     }
+}
+
+/** 【性能 P5–P7】推理调度开关（写主配置文件，下次开启变声时由原生引擎读取）。 */
+@Composable
+private fun InferenceScheduleSwitches() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember(context) { AppPrefs.main(context) }
+    var lowPriority by remember {
+        mutableStateOf(prefs.getBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_LOW_PRIORITY, true))
+    }
+    SettingsSwitchRow(
+        title = "推理线程让出界面（P5）",
+        subtitle = if (lowPriority) "推理线程优先级 -4，下次开启变声生效" else "对照：推理线程优先级 -19（旧行为）",
+        checked = lowPriority,
+        onCheckedChange = { on ->
+            lowPriority = on
+            prefs.edit().putBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_LOW_PRIORITY, on).apply()
+        },
+        last = true,
+    )
 }
 
 @Composable

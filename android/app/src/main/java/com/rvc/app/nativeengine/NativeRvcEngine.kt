@@ -731,9 +731,16 @@ class NativeRvcEngine(
         runCatching { (session as? android.os.PerformanceHintManager.Session)?.close() }
     }
 
+    /** 【性能 P5】本次会话的推理调度开关（start() 时从配置读一次，运行中不变）。 */
+    @Volatile private var schedule = InferenceSchedule()
+    @Volatile private var featNiceActual: Int? = null
+    @Volatile private var synNiceActual: Int? = null
+    @Volatile private var ortWorkerNiceActual: Int? = null
+
     private val featExec = Executors.newSingleThreadExecutor { r ->
         Thread({
-            boost()
+            featNiceActual = boost()
+            publishSchedule()
             val pinCores = featStageCores.firstOrNull()?.let { listOf(it) } ?: workerCpuIds
             AndroidCpuPin.pinCurrentThread(pinCores)
             featAdpfSession = openInferenceAdpfForCurrentThread()
@@ -742,16 +749,37 @@ class NativeRvcEngine(
     }
     private val synExec = Executors.newSingleThreadExecutor { r ->
         Thread({
-            boost()
+            synNiceActual = boost()
+            publishSchedule()
             val pinCores = synStageCores.firstOrNull()?.let { listOf(it) } ?: workerCpuIds
             AndroidCpuPin.pinCurrentThread(pinCores)
             synAdpfSession = openInferenceAdpfForCurrentThread()
             r.run()
         }, "whale-syn")
     }
-    private fun boost() {
-        runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
+    /**
+     * 【性能 P5】推理工作线程的优先级：默认 -4（让出 UI 主线程与渲染线程），开发者开关可回到旧的 -19 对照。
+     * 采集 / 播放实时线程在 AppAudioPreview 里自行设为 -19，不经过这里。返回实际生效的 nice。
+     */
+    private fun boost(): Int? {
+        val target = InferenceSchedulePolicy.workerNice(schedule)
+        runCatching { Process.setThreadPriority(target) }
             .onFailure { runCatching { Process.setThreadPriority(-10) } }
+        return runCatching { Process.getThreadPriority(Process.myTid()) }.getOrNull()
+    }
+
+    private fun readSchedule(): InferenceSchedule {
+        val ctx = appContext ?: return InferenceSchedule()
+        val prefs = runCatching { com.rvc.app.AppPrefs.main(ctx) }.getOrNull() ?: return InferenceSchedule()
+        return InferenceSchedule(
+            lowPriorityWorkers = prefs.getBoolean(InferenceSchedulePolicy.KEY_LOW_PRIORITY, true),
+        )
+    }
+
+    private fun publishSchedule() {
+        telemetry?.updateScheduleSummary(
+            InferenceSchedulePolicy.summary(schedule, featNiceActual, synNiceActual, ortWorkerNiceActual),
+        )
     }
 
     private fun acquireGeneratorLease(session: GeneratorSession): GeneratorLease? = synchronized(generatorLeaseLock) {
@@ -889,6 +917,23 @@ class NativeRvcEngine(
      */
     @Throws(NativeEngineException::class, StreamQdqRoleException::class)
     fun start() {
+        schedule = readSchedule()
+        // 【性能 P5】ORT 在建会话时创建自己的 intra-op 原生工作线程，它们继承建会话线程的 nice（调用方是 -16 的
+        // rvc-app-preview）。建会话 + 预热期间临时降到 -4，结束后恢复调用线程原值。
+        val tid = Process.myTid()
+        val callerNice = runCatching { Process.getThreadPriority(tid) }.getOrNull()
+        val creationNice = InferenceSchedulePolicy.sessionCreationNice(schedule)
+        if (creationNice != null) runCatching { Process.setThreadPriority(creationNice) }
+        ortWorkerNiceActual = runCatching { Process.getThreadPriority(tid) }.getOrNull()
+        try {
+            startEngine()
+        } finally {
+            if (creationNice != null && callerNice != null) runCatching { Process.setThreadPriority(callerNice) }
+            publishSchedule()
+        }
+    }
+
+    private fun startEngine() {
         check(!running) { "引擎已在运行" }
         effThreads()
         role = StreamQdqRole.open(config.roleDir)

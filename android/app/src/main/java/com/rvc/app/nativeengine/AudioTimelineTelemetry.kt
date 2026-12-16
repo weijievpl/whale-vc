@@ -32,6 +32,14 @@ class AudioTimelineTelemetry(
         fun inDrops(): Long
     }
 
+    /** 【性能 P5】引擎上报的推理调度摘要（开关状态 + 实际 nice / 绑核），写进报告头。 */
+    @Volatile var scheduleSummary: String = ""
+        private set
+
+    fun updateScheduleSummary(text: String) {
+        scheduleSummary = text
+    }
+
     data class SessionMeta(
         val startedAtMs: Long = 0L,
         val deviceModel: String = "",
@@ -541,6 +549,8 @@ class AudioTimelineTelemetry(
                 .append(" | SoC=").append(meta.soc.ifBlank { "未知" })
                 .append(" | Android API=").append(meta.sdkInt).append('\n')
             sb.append("- CPU 拓扑: ").append(meta.onlineCoresDesc.ifBlank { "未知" }).append('\n')
+            // 【性能 P5–P7】推理调度开关与实际生效的优先级 / 绑核，真机 A/B 核对用。
+            sb.append("- 推理调度: ").append(scheduleSummary.ifBlank { "未上报" }).append('\n')
             sb.append("- 绑核与 ORT 亲和性: workerCpuIds=").append(meta.workerCpuIds.ifBlank { "[]" })
                 .append(" | featAffinity=").append(meta.ortFeatAffinity.ifBlank { "none" })
                 .append(" | synAffinity=").append(meta.ortSynAffinity.ifBlank { "none" }).append('\n')

@@ -104,7 +104,8 @@ import xml.etree.ElementTree as ET
 # Perf P2 status poll: 1s visible / 5s background, UI-only flows gated, snapshot JSON built and written on IO (+3=1520); only increase.
 # Perf P3 inference zero-alloc on the feature thread: pooled capture windows, double-buffered decimator, cached HuBERT wrapper, f0 scratch (+4=1524); only increase.
 # Perf P4 cold start: startup SharedPreferences warmed from Application.onCreate, ViewModel creation cost recorded, build config untouched (+3=1527); only increase.
-DEFAULT_MIN_TESTS = 1527
+# Perf P5 inference worker nice -19 -> -4, ORT session creation at -4 so intra-op workers stop inheriting -16, developer A/B switch + report header (+4=1531); only increase.
+DEFAULT_MIN_TESTS = 1531
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
