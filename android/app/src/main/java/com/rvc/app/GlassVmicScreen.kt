@@ -1,6 +1,9 @@
 package com.rvc.app
 
 import com.rvc.app.inject.InjectMode
+import androidx.compose.ui.semantics.stateDescription
+import com.rvc.app.ui.design.WhaleGlyphIcon
+import com.rvc.app.ui.design.WhaleGlyph
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
@@ -214,43 +217,48 @@ private fun VmicSheetBody(vm: RvcViewModel) {
             }
         }
 
-        // ===== 状态信息行 =====
-        run {
+        // ===== 【去 AI 味 V2】通道详情 ›：默认折叠，只给人话；运维信息只在开发者选项解锁后出现 =====
+        val developer by DeveloperMode.unlocked.collectAsStateWithLifecycle()
+        var detailsOpen by remember { mutableStateOf(false) }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
+                .clip(GlassPalette.PillShape)
+                .semantics { stateDescription = if (detailsOpen) "已展开" else "已收起" }
+                .clickable(role = Role.Button, onClickLabel = if (detailsOpen) "收起通道详情" else "展开通道详情") { detailsOpen = !detailsOpen },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("通道详情", fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(600))
+            Spacer(Modifier.weight(1f))
+            WhaleGlyphIcon(if (detailsOpen) WhaleGlyph.EXPAND else WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)
+        }
+        if (detailsOpen) {
+            val rows = VmicChannelPolicy.detailRows(
+                mode = injectMode,
+                rootType = rootType,
+                shizukuGranted = snapshot?.shizukuGranted == true,
+                engineRunning = halActive,
+                adpfActive = AppAudioPreview.adpfActive,
+                developer = developer,
+                policyRegistered = snapshot?.policy?.registered == true,
+                captureSources = snapshot?.captureSources?.size,
+                injectEndpoints = snapshot?.injectTargets?.size,
+                selectedSources = injectTargets.size,
+            )
             InfoCard {
-                val rootOk = rootType.isNotBlank() && !rootType.equals("none", ignoreCase = true) && rootType != "无"
-                InfoRow("Root 权限", rootType, ok = rootOk)
-                InfoRow("注入模式", when (injectMode) { InjectMode.SHIZUKU -> "Shizuku 免 Root"; InjectMode.ROOT -> "Root"; else -> "普通" })
-                InfoRow("Shizuku 授权", if (snapshot?.shizukuGranted == true) "已授权" else "未授权/未安装", ok = snapshot?.shizukuGranted == true)
-                InfoRow("变声引擎", if (halActive) "运行中" else "未运行", ok = halActive)
-                val adpfOn = AppAudioPreview.adpfActive
-                InfoRow(
-                    "ADPF 性能调度",
-                    when {
-                        adpfOn -> "大核会话已绑定"
-                        halActive -> "普通音频调度"
-                        else -> "待机（启动后自动绑定）"
-                    },
-                    ok = adpfOn,
-                )
-                snapshot?.policy?.takeIf { it.registered }?.let { policy ->
-                    InfoRow("AudioPolicy", "已注册", ok = true)
-                    policy.detail.takeIf { it.isNotBlank() }?.let { detail ->
-                        val friendlyDetail = if (injectMode == InjectMode.SHIZUKU && injectRunning && detail.contains("已注册 0 条注入轨")) {
-                            "按需待命：目标 App 开麦时自动接管注入轨"
-                        } else {
-                            detail.replace("系统日志", "详情")
-                        }
-                        Text(
-                            text = friendlyDetail,
-                            fontSize = 12.sp,
-                            color = GlassPalette.glassInkSecondary(),
-                            modifier = Modifier.padding(bottom = 8.dp),
-                        )
+                rows.forEachIndexed { i, row -> InfoRow(row.label, row.value, warn = row.warn, last = i == rows.lastIndex) }
+            }
+            // 音频策略的原始说明只给开发者看；普通用户已经从顶部状态知道「待命 / 正在接管」。
+            if (developer) {
+                snapshot?.policy?.takeIf { it.registered }?.detail?.takeIf { it.isNotBlank() }?.let { detail ->
+                    val friendlyDetail = if (injectMode == InjectMode.SHIZUKU && injectRunning && detail.contains("已注册 0 条注入轨")) {
+                        "按需待命：目标 App 开麦时自动接管注入轨"
+                    } else {
+                        detail.replace("系统日志", "详情")
                     }
+                    Text(friendlyDetail, fontSize = WhaleType.Caption, color = GlassPalette.Ink2, modifier = Modifier.padding(horizontal = 4.dp))
                 }
-                InfoRow("可用采集源", snapshot?.captureSources?.size?.let { "$it 路" } ?: "正在读取…")
-                InfoRow("系统注入端点", snapshot?.injectTargets?.size?.let { "$it 路" } ?: "正在读取…")
-                InfoRow("已选择覆盖源", "${injectTargets.size} 类", last = true)
             }
         }
 
@@ -573,42 +581,26 @@ private fun InfoCard(content: @Composable androidx.compose.foundation.layout.Col
 }
 
 @Composable
-private fun InfoRow(label: String, value: String, ok: Boolean? = null, last: Boolean = false) {
-    val valueColor by animateColorAsState(
-        targetValue = when {
-            ok == true -> GlassPalette.Ok
-            ok == false -> GlassPalette.Ink3
-            else -> GlassPalette.Ink2
-        },
-        animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(260),
-        label = "info-row-color-$label",
-    )
+private fun InfoRow(label: String, value: String, warn: Boolean = false, last: Boolean = false) {
+    // 【去 AI 味 V2】不再用等宽字体与满屏状态小圆点：值用普通字体，只有与当前模式相关的问题用琥珀色。
     Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 13.dp),
+                .heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
+                .padding(vertical = 12.dp)
+                .semantics(mergeDescendants = true) { },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(label, fontSize = 14.5.sp, color = GlassPalette.Ink, fontWeight = FontWeight(500))
+            Text(label, fontSize = WhaleType.Body, color = GlassPalette.Ink)
             Spacer(Modifier.weight(1f))
-            if (ok != null) {
-                Box(
-                    Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(if (ok) GlassPalette.Ok else GlassPalette.Ink3.copy(alpha = .5f)),
-                )
-                Spacer(Modifier.width(7.dp))
-            }
             Text(
                 text = value,
-                fontSize = 13.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight(if (ok == true) 600 else 500),
-                color = valueColor,
+                fontSize = WhaleType.Body,
+                fontWeight = FontWeight(if (warn) 600 else 400),
+                color = if (warn) GlassPalette.Warn else GlassPalette.Ink2,
             )
         }
-        if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.Line))
+        if (!last) Box(Modifier.fillMaxWidth().height(.8.dp).background(GlassPalette.Line))
     }
 }
