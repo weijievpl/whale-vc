@@ -122,6 +122,6 @@ class SplicePolicyTest {
         assertTrue(settings.contains("M3EngineChoice(\"AUTO\", \"自动\", \"默认 · 按模型\", spliceMode, vm::setSpliceMode"))
         assertTrue(settings.contains("AcousticTuning.KEY_ADAPTIVE_CROSSFADE, on"))
         val line = AcousticTuning.engineSummary(AcousticTuning.EngineSwitches(), 0, 0, 0, 0, spliceLabel = "固定淡化（自动 · 相位锁定）")
-        assertTrue(line.endsWith("| A3 拼接=固定淡化（自动 · 相位锁定） · 淡化=相关度自适应"))
+        assertTrue(line, line.contains("| A3 拼接=固定淡化（自动 · 相位锁定） · 淡化=相关度自适应"))
     }
 }

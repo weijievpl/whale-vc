@@ -813,6 +813,7 @@ class NativeRvcEngine(
             f0Refine = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_F0_REFINE, true),
             fcpeStrict = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FCPE_STRICT, true),
             adaptiveCrossfade = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_ADAPTIVE_CROSSFADE, true),
+            rmsAlign = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RMS_ALIGN, true),
         )
     }
 
@@ -1396,7 +1397,11 @@ class NativeRvcEngine(
                 hubOut.raw?.let { NativeProtect.applyFlat(phone, it, hubertEmb, T, f0, params.protect) }
                 val (pitch, pitchf) = Rmvpe.f0ToPitch(f0, params.pitchShift)
                 // 输入包络取自本 hop 的快照（win48 末尾 adv 个采样）；直通时不计算。
+                // 【声学 A4】输入包络取与本块输出同一时间段的窗口帧；开关关闭时保留旧取法作对照。
                 val inputEnvelope = if (RmsEnvelopeMix.isBypass(params.rmsMix)) null
+                else if (acoustic.rmsAlign) RmsEnvelopeMix.envelope(
+                    win48, RmsEnvelopeMix.emittedInputOffset(T, config.tier.block, XF_FR, UPP), config.tier.blockSamples,
+                )
                 else RmsEnvelopeMix.envelope(win48, win48.size - adv, adv)
                 val tQ = System.nanoTime()
                 reportInferenceAdpf(featAdpfSession, t0, tQ)

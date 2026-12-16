@@ -119,7 +119,7 @@ class F0RefinerTest {
         assertEquals(0.02f, AcousticTuning.EngineSwitches().fcpeThreshold, 0f)
         assertEquals(0.006f, AcousticTuning.EngineSwitches(fcpeStrict = false).fcpeThreshold, 0f)
         val line = AcousticTuning.engineSummary(AcousticTuning.EngineSwitches(), 3, 4, 5, 6)
-        assertEquals("A2 F0 后处理=开（八度纠错 3 · 清音补洞 4 · 碎浊音 5 · 孤立跳变 6） | FCPE 阈值=0.020", line)
+        assertTrue(line, line.startsWith("A2 F0 后处理=开（八度纠错 3 · 清音补洞 4 · 碎浊音 5 · 孤立跳变 6） | FCPE 阈值=0.020"))
     }
 
     @Test

@@ -1282,6 +1282,9 @@ private fun AcousticTuningSwitches() {
     var adaptiveCrossfade by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_ADAPTIVE_CROSSFADE, true))
     }
+    var rmsAlign by remember {
+        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RMS_ALIGN, true))
+    }
     SettingsSwitchRow(
         title = "播放端拐点限幅（A1）",
         subtitle = if (kneeLimiter) "−3dBFS 以下完全透明，只压过响的部分，即时生效" else "对照：全程 tanh 软削（旧行为）",
@@ -1317,6 +1320,15 @@ private fun AcousticTuningSwitches() {
         onCheckedChange = { on ->
             adaptiveCrossfade = on
             prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_ADAPTIVE_CROSSFADE, on).apply()
+        },
+    )
+    SettingsSwitchRow(
+        title = "音量包络对齐（A4）",
+        subtitle = if (rmsAlign) "rmsMix 跟随的输入包络与输出同一时刻，下次开启变声生效" else "对照：包络晚约 70ms（旧行为）",
+        checked = rmsAlign,
+        onCheckedChange = { on ->
+            rmsAlign = on
+            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_RMS_ALIGN, on).apply()
         },
         last = true,
     )

@@ -18,6 +18,9 @@ object AcousticTuning {
     /** A3：块间淡化按相关度自适应（关 = 纯等增益，旧行为）。 */
     const val KEY_ADAPTIVE_CROSSFADE = "acoustic_adaptive_crossfade"
 
+    /** A4：rmsMix 输入包络与输出块时间对齐（关 = 旧取法，晚约 70ms）。 */
+    const val KEY_RMS_ALIGN = "acoustic_rms_align"
+
     const val FCPE_THRESHOLD_STRICT = 0.02f
     const val FCPE_THRESHOLD_LEGACY = 0.006f
 
@@ -26,6 +29,7 @@ object AcousticTuning {
         val f0Refine: Boolean = true,
         val fcpeStrict: Boolean = true,
         val adaptiveCrossfade: Boolean = true,
+        val rmsAlign: Boolean = true,
     ) {
         val fcpeThreshold: Float get() = if (fcpeStrict) FCPE_THRESHOLD_STRICT else FCPE_THRESHOLD_LEGACY
     }
@@ -51,5 +55,6 @@ object AcousticTuning {
             append(" | A3 拼接=").append(spliceLabel)
             append(" · 淡化=").append(if (switches.adaptiveCrossfade) "相关度自适应" else "等增益（对照）")
         }
+        append(" | A4 包络对齐=").append(if (switches.rmsAlign) "开" else "关（对照）")
     }
 }
