@@ -12,15 +12,19 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import androidx.core.content.ContextCompat
 
-/** User-triggered 3-second mono capture for voice calibration; never runs automatically. */
+/**
+ * User-triggered mono capture for voice calibration; never runs automatically.
+ * 【声学 C1】录音只返回内存里的 PCM，从不写文件；调用方分析完即丢。
+ */
 object VoiceCalibrationCapture {
     const val SAMPLE_RATE=16_000
     const val DURATION_SECONDS=3
-    fun record3Seconds(context:Context):FloatArray {
+    fun record3Seconds(context:Context):FloatArray = recordSeconds(context,DURATION_SECONDS)
+    fun recordSeconds(context:Context,seconds:Int):FloatArray {
         check(ContextCompat.checkSelfPermission(context,Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED){"请先授权麦克风"}
         val min=AudioRecord.getMinBufferSize(SAMPLE_RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT)
         require(min>0){"设备不支持 16kHz 校准录音"}
-        val shorts=ShortArray(SAMPLE_RATE*DURATION_SECONDS)
+        val shorts=ShortArray(SAMPLE_RATE*seconds.coerceIn(1,30))
         val recorder=AudioRecord(MediaRecorder.AudioSource.MIC,SAMPLE_RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,maxOf(min,shorts.size*2))
         require(recorder.state==AudioRecord.STATE_INITIALIZED){recorder.release();"无法启动麦克风校准录音"}
         try {

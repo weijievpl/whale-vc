@@ -3136,6 +3136,30 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     fun recordCalibration(result: VoiceAutoCalibrator.Result) { _lastCalibration.value = result }
 
+    /** 【声学 C1】个人声纹档案：只存统计量（一行数字），不存录音；可随时删除。 */
+    private val _voiceProfile = MutableStateFlow(
+        com.rvc.app.audio.VoiceProfile.decode(core.prefs.getString(com.rvc.app.audio.VoiceProfile.PREF_KEY, null)),
+    )
+    val voiceProfile: StateFlow<com.rvc.app.audio.VoiceProfile?> = _voiceProfile.asStateFlow()
+
+    fun saveVoiceProfile(profile: com.rvc.app.audio.VoiceProfile) {
+        core.prefs.edit().putString(com.rvc.app.audio.VoiceProfile.PREF_KEY, profile.encode()).apply()
+        _voiceProfile.value = profile
+    }
+
+    fun clearVoiceProfile() {
+        core.prefs.edit().remove(com.rvc.app.audio.VoiceProfile.PREF_KEY).apply()
+        _voiceProfile.value = null
+        _lastCalibration.value = null
+        _notice.value = "已删除个人声纹档案（本机只存过统计数字，从未保存录音）"
+    }
+
+    /** 当前角色的参考音高（角色档案或目录提示），没有时为 null。 */
+    fun currentRoleRefF0(): Float? {
+        val dir = _roles.value.firstOrNull { it.modelId == _currentRoleId.value }?.dir ?: return null
+        return runCatching { RoleReferenceProfiler.read(dir)?.refF0Hz }.getOrNull()?.takeIf { it in 70f..500f }
+    }
+
     /**
      * 【声学 B4】三步引导的「一键套用」：场景机架参数 + 推荐检索 / 保护 / 包络 + 移调（校准值夹进场景范围）。
      * 用户点按钮才执行；返回实际写入的移调。
@@ -3143,12 +3167,16 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     fun applyGuideScene(scene: EchidnaRackPresets.Preset): Int? {
         val hint = scene.voice ?: return null
         val calibration = _lastCalibration.value?.takeIf { it.voicedFrames > 0 }
+        // 【声学 C1】本次没录但有保存的声纹档案：用档案音高中位对准当前角色的参考音高。
+        val profile = _voiceProfile.value
+        val roleF0 = currentRoleRefF0()
         val calibratedPitch = calibration?.plans?.firstOrNull()?.pitchShift
+            ?: if (profile != null && roleF0 != null) RackGuidePolicy.pitchToward(profile.f0P50, roleF0) else null
         val pitch = RackGuidePolicy.pitchFor(hint, calibratedPitch)
         applyRackPreset(scene)
         applyVoiceHint(hint)
         setDebugKey(pitch.toString())
-        _notice.value = RackGuidePolicy.explain(scene, pitch, calibratedPitch, calibration?.medianF0)
+        _notice.value = RackGuidePolicy.explain(scene, pitch, calibratedPitch, calibration?.medianF0 ?: profile?.f0P50)
         return pitch
     }
 
