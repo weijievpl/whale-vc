@@ -33,6 +33,9 @@ object AcousticTuning {
     /** C3：输出侧共振峰偏移（默认关）。 */
     const val KEY_FORMANT_SHIFT = "acoustic_formant_shift"
 
+    /** D1：按帧驱动 AdaptiveVocalTracker（默认关）。 */
+    const val KEY_TRACKER = "acoustic_tracker"
+
     const val FCPE_THRESHOLD_STRICT = 0.02f
     const val FCPE_THRESHOLD_LEGACY = 0.006f
 
@@ -46,6 +49,7 @@ object AcousticTuning {
         val postRack: Boolean = true,
         val rangeMap: Boolean = true,
         val formantShift: Boolean = false,
+        val tracker: Boolean = false,
     ) {
         val fcpeThreshold: Float get() = if (fcpeStrict) FCPE_THRESHOLD_STRICT else FCPE_THRESHOLD_LEGACY
     }
@@ -58,6 +62,7 @@ object AcousticTuning {
         blipsRemoved: Long,
         spikesSmoothed: Long,
         spliceLabel: String = "",
+        trackerLabel: String = "",
     ): String = buildString {
         append("A2 F0 后处理=").append(if (switches.f0Refine) "开" else "关（对照）")
         if (switches.f0Refine) {
@@ -76,5 +81,6 @@ object AcousticTuning {
         append(" | B1 后级机架=").append(if (switches.postRack) "开（EQ / 压缩 / 混响在变声后）" else "关（对照：全部在变声前）")
         append(" | C2 音域映射=").append(PitchRangeSession.summary(switches.rangeMap))
         append(" | C3 共振峰偏移=").append(if (switches.formantShift) "开（自动 = 移调 × 0.3，±3 半音内）" else "关")
+        append(" | D1 动态磨合=").append(if (switches.tracker) trackerLabel.ifBlank { "开" } else "关")
     }
 }
