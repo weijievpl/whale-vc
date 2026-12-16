@@ -30,6 +30,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -278,6 +281,8 @@ fun IslandCollapsedCapsule(
     onDragStart: () -> Unit = {},
     onDrag: (Float, Float) -> Unit = { _, _ -> },
     onDragEnd: () -> Unit = {},
+    /** 【第三波 6b】中间挖孔留空宽度（宿主按物理挖孔算出，左右两栏等宽，留空中心即挖孔中心）。 */
+    holeGapDp: Float = IslandCapsuleLayout.MIN_GAP_DP,
 ) {
     val state by IslandStateBus.snapshot.collectAsState()
     val statusLine = islandStatusLine(state)
@@ -391,10 +396,25 @@ fun IslandCollapsedCapsule(
                 state.engineRunning -> GlassPalette.IslandDotLive
                 else -> Color.White.copy(alpha = 0.82f)
             }
-            Box(Modifier.padding(start = 8.dp).size(7.dp).clip(CircleShape).background(dot))
-            Text(state.voiceName.take(8), fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Medium)
-            Text("〰", fontSize = 12.sp, color = GlassPalette.Primary)
-            Spacer(Modifier.size(width = 1.dp, height = 1.dp))
+            // 【第三波 6b】左栏：状态点 + 音色名（放不下时末尾自然省略号，不再按固定字数硬截断）。
+            Row(Modifier.width(IslandCapsuleLayout.SIDE_DP.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    state.voiceName,
+                    fontSize = 12.sp,
+                    color = GlassPalette.IslandConsoleText,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            // 中间按物理挖孔留空：摄像头永远落在空白里，不压文字。
+            Spacer(Modifier.width(holeGapDp.dp))
+            // 右栏：3 柱实时电平（≤20Hz，只在绘制阶段读取）。
+            Box(Modifier.width(IslandCapsuleLayout.SIDE_DP.dp), contentAlignment = Alignment.CenterEnd) {
+                IslandLevelMeter(running = state.engineRunning, faded = autoFaded)
+            }
         }
     }
 }
@@ -417,5 +437,70 @@ private fun ActionPill(label: String, selected: Boolean = false, onClick: () -> 
             .padding(horizontal = 11.dp, vertical = 7.dp),
         maxLines = 1,
         softWrap = false,
+    )
+}
+
+/**
+ * 【第三波 6b】收起态右栏 3 柱实时电平。只在变声运行中、亮屏、胶囊未淡出时以 ≤20Hz 只读
+ * AppAudioPreview 的 @Volatile 输入电平（不碰音频线程），写进预分配的三柱数组后只递增一个绘制节拍；
+ * 节拍只在 drawBehind 里读取：每次只重绘这块 18×14dp 的小画布，不重组。灭屏 / 淡出 / 停止时零循环。
+ */
+@Composable
+private fun IslandLevelMeter(running: Boolean, faded: Boolean) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var screenOn by remember {
+        mutableStateOf(context.getSystemService(android.os.PowerManager::class.java)?.isInteractive != false)
+    }
+    androidx.compose.runtime.DisposableEffect(context) {
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context?, intent: android.content.Intent?) {
+                screenOn = intent?.action != android.content.Intent.ACTION_SCREEN_OFF
+            }
+        }
+        val filter = android.content.IntentFilter().apply {
+            addAction(android.content.Intent.ACTION_SCREEN_ON)
+            addAction(android.content.Intent.ACTION_SCREEN_OFF)
+        }
+        // 亮 / 灭屏是受保护的系统广播，其它应用无法伪造；注册方式与音量键桥一致（T+ 显式声明导出标志）。
+        val registered = runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                context.registerReceiver(receiver, filter, android.content.Context.RECEIVER_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                context.registerReceiver(receiver, filter)
+            }
+        }.isSuccess
+        onDispose { if (registered) runCatching { context.unregisterReceiver(receiver) } }
+    }
+    val bars = remember { FloatArray(IslandMeterPolicy.BARS) }
+    val tick = remember { mutableIntStateOf(0) }
+    val active = IslandMeterPolicy.shouldAnimate(running, faded, microDot = false, screenOn = screenOn)
+    LaunchedEffect(active) {
+        if (!active) {
+            bars.fill(0f)
+            tick.intValue++
+            return@LaunchedEffect
+        }
+        while (true) {
+            IslandMeterPolicy.step(bars, com.rvc.app.AppAudioPreview.inputLevel)
+            tick.intValue++
+            kotlinx.coroutines.delay(IslandMeterPolicy.INTERVAL_MS)
+        }
+    }
+    val ink = if (running) GlassPalette.Primary else GlassPalette.IslandConsoleText.copy(alpha = 0.45f)
+    Spacer(
+        Modifier.size(width = 18.dp, height = 14.dp).drawBehind {
+            tick.intValue // 绘制阶段读取：只重绘这块小画布
+            val barW = size.width / 5f
+            for (i in 0 until IslandMeterPolicy.BARS) {
+                val h = size.height * IslandMeterPolicy.barFraction(bars[i])
+                drawRoundRect(
+                    color = ink,
+                    topLeft = androidx.compose.ui.geometry.Offset(barW * (i * 2), (size.height - h) / 2f),
+                    size = androidx.compose.ui.geometry.Size(barW, h),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW / 2f),
+                )
+            }
+        },
     )
 }
