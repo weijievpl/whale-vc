@@ -135,11 +135,13 @@ class StatusSnapshotAndNoticeSafetyTest {
     @Test
     fun `glass app shell subscribes renders and consumes vm notice`() {
         val shell = source("GlassAppShell.kt")
+        val capsule = source("GlassNotice.kt")
         assertTrue("GlassAppShell 必须订阅 vm.notice", shell.contains("vm.notice.collectAsStateWithLifecycle()"))
         assertTrue("提示消失时必须调 consumeNotice()（自动消退）", shell.contains("vm.consumeNotice()"))
-        assertTrue("必须有自动消退延时", shell.contains("NOTICE_AUTO_DISMISS_MS"))
-        assertTrue("必须遵循 reduceMotion", Regex("reduceMotion\\) \\{[^}]*EnterTransition.None", RegexOption.DOT_MATCHES_ALL).containsMatchIn(shell))
-        assertTrue("提示条必须限行数防遮挡", shell.contains("maxLines = 3"))
+        assertTrue("自动消退时长必须来自 NoticePolicy 分级", shell.contains("delay(NoticePolicy.durationMs("))
+        assertTrue("必须把 reduceMotion 交给提示胶囊", shell.contains("reduceMotion = reduceMotion,"))
+        assertTrue("减弱动效时提示胶囊直接落位、不做动画", capsule.contains("if (reduceMotion) progress.snapTo(1f)"))
+        assertTrue("提示条必须限行数防遮挡", capsule.contains("maxLines = 3"))
     }
 
     @Test
@@ -179,9 +181,12 @@ class StatusSnapshotAndNoticeSafetyTest {
 
     @Test
     fun `notice constants live in glass shell only`() {
-        // 防止别处随手写一份不同的自动消退时长。
+        // 防止别处随手写一份不同的自动消退时长：时长的唯一来源是 NoticePolicy，只由 Shell 计时。
         val vm = source("RvcViewModel.kt")
-        assertFalse("ViewModel 不得自带提示条时长常量（单一来源在 GlassAppShell）", vm.contains("NOTICE_AUTO_DISMISS_MS"))
+        val shell = source("GlassAppShell.kt")
+        assertFalse("ViewModel 不得自带提示条时长常量", vm.contains("NOTICE_AUTO_DISMISS_MS"))
+        assertFalse("ViewModel 不得自行计算提示条时长", vm.contains("NoticePolicy.durationMs"))
+        assertFalse("Shell 不得再保留固定 4 秒常量", shell.contains("NOTICE_AUTO_DISMISS_MS"))
         assertNull(null)
     }
 
@@ -264,11 +269,12 @@ class StatusSnapshotAndNoticeSafetyTest {
         assertTrue("找不到 Notice 块", noticeIdx >= 0)
         assertTrue("Notice 必须声明在 GlassBottomTabs 之后（z-order）", noticeIdx > tabsIdx)
         val noticeBlockIdx = shell.indexOf("全局 vm.notice 提示条")
-        val noticeAnimIdx = shell.indexOf("AnimatedVisibility(", noticeBlockIdx)
-        val navPaddingIdx = shell.indexOf(".navigationBarsPadding()", noticeAnimIdx)
-        assertTrue("找不到 Notice 自己的 AnimatedVisibility（块内）", noticeAnimIdx > noticeBlockIdx)
-        assertTrue("Notice 的 AnimatedVisibility 内必须带 navigationBarsPadding（三键导航栏零重叠）",
-            navPaddingIdx > noticeAnimIdx)
+        // 【第一波 1a】提示条改为顶部提示胶囊：块内必须调用 WhaleNoticeCapsule，且带 statusBarsPadding。
+        val noticeAnimIdx = shell.indexOf("WhaleNoticeCapsule(", noticeBlockIdx)
+        val statusPaddingIdx = shell.indexOf(".statusBarsPadding()", noticeAnimIdx)
+        assertTrue("找不到 Notice 自己的 WhaleNoticeCapsule（块内）", noticeAnimIdx > noticeBlockIdx)
+        assertTrue("提示胶囊必须带 statusBarsPadding（不压状态栏 / 挖孔）",
+            statusPaddingIdx > noticeAnimIdx)
 
         // 【紧急补修】底栏 Box（.height(BarHeight) 容器）必须在 Notice 之前闭合：
         // 否则 Notice 会被套进 66dp 高的容器，真机高度被压成 0dp 完全不可见。
@@ -288,19 +294,21 @@ class StatusSnapshotAndNoticeSafetyTest {
             "底栏 Box 必须在 Notice 之前闭合（当前净深度 $netDepth，Notice 被套进了 66dp 容器）",
             netDepth <= 0,
         )
-        // Notice 的 modifier 链必须是 align(BottomCenter) → navigationBarsPadding：
-        // AnimatedVisibility 紧贴外层 Box 声明，中间没有再套一层容器。
-        val modifierChain = shell.substring(noticeAnimIdx, navPaddingIdx + 60)
+        // Notice 的 modifier 链必须是 align(TopCenter) → statusBarsPadding → padding：
+        // 提示胶囊紧贴外层 Box 声明，中间没有再套一层容器。
+        val modifierChain = shell.substring(noticeAnimIdx, statusPaddingIdx + 60)
         assertTrue(
-            "Notice 的 modifier 链必须是 align → navigationBarsPadding → padding（无中间容器）",
-            modifierChain.contains(".align(Alignment.BottomCenter)") &&
-                modifierChain.contains(".navigationBarsPadding()"),
+            "Notice 的 modifier 链必须是 align(TopCenter) → statusBarsPadding → padding（无中间容器）",
+            modifierChain.contains(".align(Alignment.TopCenter)") &&
+                modifierChain.contains(".statusBarsPadding()"),
         )
-        assertTrue("Notice bottom 间距必须是 BarHeight + 22dp（净间隙 12dp）",
+        assertTrue("提示胶囊必须再下移到收起态灵动岛之下（避让挖孔处的灵动岛）",
+            shell.contains("top = NoticeGeometry.extraTopDp(statusBarTopDp).dp"))
+        assertFalse("提示条不得再浮在底栏上方压住页面内容（旧 BarHeight + 22dp）",
             shell.contains("bottom = GlassBottomNavGeometry.BarHeight + 22.dp"))
         assertTrue("退场必须保留文本变量",
             shell.contains("var displayedNotice by remember { mutableStateOf(\"\") }"))
-        assertTrue("Text 必须用 displayedNotice（fade 期间不闪空）",
+        assertTrue("提示胶囊必须用 displayedNotice（淡出期间不闪空）",
             shell.contains("text = displayedNotice,"))
 
         val vm = source("RvcViewModel.kt")

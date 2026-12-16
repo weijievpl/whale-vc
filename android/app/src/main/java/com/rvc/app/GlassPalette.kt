@@ -636,6 +636,21 @@ object GlassPalette {
     fun sheetRim(): Color = LineStrong
     fun sheetHandle(): Color = Ink3.copy(alpha = .55f)
     fun sheetScrimTapTarget(): Color = Color.Transparent
+    /** 顶部全局提示胶囊（第一波 1a）：实色表面 + 语义色图标，只复用既有语义 token，不新增色值。 */
+    fun noticeSurface(): Color = Surface
+    fun noticeShadow(): Color = miniBarShadow()
+    fun noticeToneInk(tone: NoticeTone): Color = when (tone) {
+        NoticeTone.SUCCESS -> Ok
+        NoticeTone.WARN -> Warn
+        NoticeTone.ERROR -> Danger
+        NoticeTone.INFO -> Info
+    }
+    fun noticeToneSoft(tone: NoticeTone): Color = noticeToneInk(tone).copy(alpha = if (isLight()) .13f else .20f)
+    /** 只有警告 / 失败的描边带语义色；信息 / 成功保持中性描边，避免满屏彩边。 */
+    fun noticeRim(tone: NoticeTone): Color = when (tone) {
+        NoticeTone.WARN, NoticeTone.ERROR -> noticeToneInk(tone).copy(alpha = if (isLight()) .42f else .52f)
+        NoticeTone.INFO, NoticeTone.SUCCESS -> LineStrong
+    }
     /** 无封面时首字占位的文字色。 */
     fun coverInitialInk(): Color = Color.White
 
