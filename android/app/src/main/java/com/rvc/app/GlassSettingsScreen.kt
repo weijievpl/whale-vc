@@ -103,10 +103,10 @@ fun GlassSettingsScreen(
     contentPadding: androidx.compose.foundation.layout.PaddingValues,
     onOpenDebug: () -> Unit = {},
     onGoBus: () -> Unit = {},
+    onGoVmic: () -> Unit = {},
     vm: RvcViewModel = viewModel(),
 ) {
     val halActive by vm.halActive.collectAsStateWithLifecycle()
-    val injectRunning by vm.injectRunning.collectAsStateWithLifecycle()
     val latencyMs by vm.latencyMs.collectAsStateWithLifecycle()
     val soc by vm.soc.collectAsStateWithLifecycle()
     val rootType by vm.rootType.collectAsStateWithLifecycle()
@@ -202,26 +202,9 @@ fun GlassSettingsScreen(
             .padding(horizontal = SettingsGeometry.PAGE_SIDE_PADDING_DP.dp),
         verticalArrangement = Arrangement.spacedBy(SettingsGeometry.SECTION_SPACING_DP.dp),
     ) {
+        // 【第一波 2】四页共用页头 + 通道状态胶囊（如实投影，点按打开通道抽屉）。
         GlassEntrance(0) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp, start = 2.dp, end = 2.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "设置",
-                    fontSize = GlassPalette.Compact.PageTitle.sp,
-                    color = GlassPalette.Ink,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight(700),
-                )
-                Spacer(Modifier.weight(1f))
-                GlobalEnginePill(
-                    running = halActive,
-                    fault = halActive && !injectRunning,
-                    onClick = onGoBus,
-                )
-            }
+            WhalePageHeader(title = "设置") { GlobalChannelPill(vm, onClick = onGoVmic) }
         }
 
         GlassEntrance(1) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.SECTION_SPACING_DP.dp)) {

@@ -67,6 +67,7 @@ internal fun GlassRealModelScreen(
     contentPadding: PaddingValues,
     onGoBus: () -> Unit,
     vm: RvcViewModel,
+    onGoVmic: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -289,7 +290,9 @@ internal fun GlassRealModelScreen(
             horizontalArrangement = Arrangement.spacedBy(ModelLibraryGeometry.GRID_SPACING_DP.dp),
             verticalArrangement = Arrangement.spacedBy(ModelLibraryGeometry.GRID_SPACING_DP.dp),
         ) {
-            fullSpan("header") { ModelLibraryHeader(sectionCount, sectionLabel) }
+            fullSpan("header") {
+                ModelLibraryHeader(sectionCount, sectionLabel) { GlobalChannelPill(vm, onClick = onGoVmic) }
+            }
             fullSpan("tabs") { ModelSourceTabs(sourceTab) { sourceTab = it } }
             fullSpan("search") {
                 if (sourceTab == 2) {

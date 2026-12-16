@@ -385,6 +385,9 @@ object GlassPalette {
 
     fun bottomNavSelectedTint(): Color = Primary
 
+    /** 底栏「总线」运行点的描边：与底栏底色拉开一圈，浅色白边、深色取页面底色。 */
+    fun bottomNavDotRim(): Color = if (themeMode == "light") Color.White else Bg
+
     /** 设置页所有“已选中”控件共用克制的强调面，而不是粗橙描边。 */
     fun selectionSurface(): Color = lerp(
         Surface,

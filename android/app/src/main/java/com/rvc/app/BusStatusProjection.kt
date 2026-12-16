@@ -72,12 +72,15 @@ object BusStatusProjection {
     /** 启动期 / 建链期注入尚未就绪是预期状态：Hero 不显示「注入断开」，等进度结束再如实判断。 */
     fun heroFault(injectFault: Boolean, startProgress: String?): Boolean = injectFault && startProgress == null
 
+    const val STARTING_PILL = "正在启动变声…"
+
     fun channelPill(
         running: Boolean,
         injectOpening: Boolean,
         injectRunning: Boolean,
         injectMode: InjectMode,
         hasTargets: Boolean,
+        starting: Boolean = false,
     ): ChannelPill {
         val isNormal = injectMode == InjectMode.NORMAL
         val fault = isInjectionFault(running, injectMode, injectRunning, hasTargets)
@@ -85,6 +88,8 @@ object BusStatusProjection {
         return when {
             injectOpening -> ChannelPill("正在建立通道…", WhaleStatusPillPolicy.Health.Warn)
             running && injectRunning && !fault -> ChannelPill("$title 注入中", WhaleStatusPillPolicy.Health.Normal)
+            // 【第一波 2】引擎启动期注入尚未建立是预期状态：显示「正在启动变声…」，不误报「注入未就绪」。
+            starting -> ChannelPill(STARTING_PILL, WhaleStatusPillPolicy.Health.Warn)
             running && isNormal -> ChannelPill("试听运行 · 未注入", WhaleStatusPillPolicy.Health.Normal)
             running && fault -> ChannelPill("注入未就绪 · 点我排查", WhaleStatusPillPolicy.Health.Danger)
             !running && isNormal -> ChannelPill("待命 · 仅本机试听", WhaleStatusPillPolicy.Health.Idle)
