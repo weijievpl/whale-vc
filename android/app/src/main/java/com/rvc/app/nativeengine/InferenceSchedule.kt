@@ -13,16 +13,25 @@ package com.rvc.app.nativeengine
  * - P6 parallelF0：音高（RMVPE / FCPE）放到独立线程，绑特征簇里闲置的同簇 2 核，与 HuBERT 同时算，在 protect 前汇合；
  *   凑不出同簇 2 核的机型自动回退串行。
  *
+ * - P7 synthAvoidPrime（默认关）：合成阶段从超大核簇（sm8750 为 4.32 GHz 的 [6,7]）挪到次一级簇里剩余的同簇 2 核
+ *   （sm8750 为 3.53 GHz 的 [4,5]），把超大核整簇留给 UI 主线程与渲染线程；没有备选同簇 2 核时留在原簇。
+ *
  * 开关只在开发者选项里出现，用于真机 A/B；默认值即推荐值。
  */
 data class InferenceSchedule(
     val lowPriorityWorkers: Boolean = true,
     val parallelF0: Boolean = true,
+    val synthAvoidPrime: Boolean = false,
 )
 
 object InferenceSchedulePolicy {
     const val KEY_LOW_PRIORITY = "perf_infer_low_priority"
     const val KEY_PARALLEL_F0 = "perf_parallel_f0"
+    const val KEY_SYNTH_AVOID_PRIME = "perf_synth_avoid_prime"
+
+    /** 合成阶段实际绑的核：开关打开且有备选同簇 2 核时用备选，否则保持同簇规划给出的合成核。 */
+    fun synthCores(schedule: InferenceSchedule, plannedSynCores: List<Int>, synAltCores: List<Int>): List<Int> =
+        if (schedule.synthAvoidPrime && synAltCores.size >= 2) synAltCores else plannedSynCores
 
     /** 并行音高只在开关打开且有同簇闲置核时生效。 */
     fun parallelF0Effective(schedule: InferenceSchedule, f0Cores: List<Int>): Boolean =
@@ -50,6 +59,7 @@ object InferenceSchedulePolicy {
         featCores: List<Int> = emptyList(),
         f0Cores: List<Int> = emptyList(),
         synCores: List<Int> = emptyList(),
+        synAltCores: List<Int> = emptyList(),
     ): String = buildString {
         append("P5 推理让出 UI=").append(if (schedule.lowPriorityWorkers) "开" else "关（对照）")
         append(" | nice 特征=").append(featNice?.toString() ?: "—")
@@ -62,6 +72,14 @@ object InferenceSchedulePolicy {
                 parallelF0Effective(schedule, f0Cores) -> "开"
                 schedule.parallelF0 -> "开（无同簇闲置核，已回退串行）"
                 else -> "关（对照）"
+            },
+        )
+        append(" | P7 合成避开超大核=")
+        append(
+            when {
+                schedule.synthAvoidPrime && synAltCores.size >= 2 -> "开"
+                schedule.synthAvoidPrime -> "开（无备选同簇核，留在原簇）"
+                else -> "关"
             },
         )
         append(" | 绑核 特征=").append(featCores).append(" 音高=").append(if (parallelF0Effective(schedule, f0Cores)) f0Cores.toString() else "随特征")
