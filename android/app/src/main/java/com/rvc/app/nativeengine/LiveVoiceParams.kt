@@ -59,6 +59,15 @@ object RmsEnvelopeMix {
 
     fun isBypass(rate: Float): Boolean = !rate.isFinite() || rate >= BYPASS_AT
 
+    /**
+     * 【声学 A4】本块播出的输出对应输入窗口里的哪段：窗口帧 T − XF_FR − block 到 T − XF_FR（左闭右开，与相位累进同一口径；
+     * 窗口帧 j 对应 win48 从 j·UPP 起的 UPP 个采样，末尾 960 个采样只给 HuBERT 补感受野）。
+     * 旧取法是 win48 末尾 block 个采样，比输出晚 XF_FR 帧 + 960 采样（标准档约 70ms），
+     * 降低 rmsMix 时起音会「先压后冲」。返回 win48 内的起点采样。
+     */
+    fun emittedInputOffset(tFrames: Int, blockFrames: Int, xfFrames: Int, upp: Int): Int =
+        ((tFrames - xfFrames - blockFrames) * upp).coerceAtLeast(0)
+
     /** src[offset, offset+length) 的逐帧 RMS；末帧可不满。 */
     fun envelope(src: FloatArray, offset: Int, length: Int, frame: Int = FRAME): FloatArray {
         require(frame > 0) { "frame 须为正" }
