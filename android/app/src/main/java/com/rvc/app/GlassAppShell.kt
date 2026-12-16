@@ -196,6 +196,11 @@ fun GlassAppShell(
             if (next !in visitedTabs) visitedTabs.add(next)
         }
     }
+    // 【P1】慢帧上下文：记录当前页面与打开虚拟麦通道，便于定位 400ms 级尖峰。
+    LaunchedEffect(current) { UiFrameContext.notePage(tabs[current].label, android.os.SystemClock.uptimeMillis()) }
+    LaunchedEffect(showVmicDrawer) {
+        if (showVmicDrawer) UiFrameContext.noteAction("打开虚拟麦通道", android.os.SystemClock.uptimeMillis())
+    }
     LaunchedEffect(Unit) {
         UiAuditController.steps.collectLatest { step ->
             vm.setGlassSkin(step.skin)
