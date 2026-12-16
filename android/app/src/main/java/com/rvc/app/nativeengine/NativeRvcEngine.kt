@@ -707,6 +707,8 @@ class NativeRvcEngine(
     @Volatile private var synStageCores: List<Int> = emptyList()
     /** 【性能 P6】音高线程的同簇核；为空或开关关闭时音高留在特征线程串行。 */
     @Volatile private var f0StageCores: List<Int> = emptyList()
+    /** 【性能 P7】次一级簇里的备选合成核（只用于遥测报告头核对开关是否真的生效）。 */
+    @Volatile private var synAltStageCores: List<Int> = emptyList()
     @Volatile private var parallelF0Active = false
     @Volatile private var f0NiceActual: Int? = null
     @Volatile private var f0AdpfSession: Any? = null
@@ -790,6 +792,7 @@ class NativeRvcEngine(
         return InferenceSchedule(
             lowPriorityWorkers = prefs.getBoolean(InferenceSchedulePolicy.KEY_LOW_PRIORITY, true),
             parallelF0 = prefs.getBoolean(InferenceSchedulePolicy.KEY_PARALLEL_F0, true),
+            synthAvoidPrime = prefs.getBoolean(InferenceSchedulePolicy.KEY_SYNTH_AVOID_PRIME, false),
         )
     }
 
@@ -801,6 +804,7 @@ class NativeRvcEngine(
                 featCores = featStageCores,
                 f0Cores = f0StageCores,
                 synCores = synStageCores,
+                synAltCores = synAltStageCores,
             ),
         )
     }
@@ -927,8 +931,10 @@ class NativeRvcEngine(
         val prioritizedBigCores = CpuTopology.bigCoreIdsByFrequencyDesc(onlineCores)
         workerCpuIds = prioritizedBigCores
         featStageCores = stagePlan.featCores
-        synStageCores = stagePlan.synCores
         val auxPlan = CpuTopology.planAuxStages(onlineCores)
+        // 【性能 P7】开关打开且有备选同簇 2 核时，合成阶段（whale-syn 线程 + 生成器会话的 ORT 工作线程）整体挪过去。
+        synStageCores = InferenceSchedulePolicy.synthCores(schedule, stagePlan.synCores, auxPlan.synAltCores)
+        synAltStageCores = auxPlan.synAltCores
         f0StageCores = auxPlan.f0Cores
         parallelF0Active = InferenceSchedulePolicy.parallelF0Effective(schedule, auxPlan.f0Cores)
         effF = if (config.featThreads != 0) config.featThreads.coerceIn(1, 8) else stagePlan.featThreads

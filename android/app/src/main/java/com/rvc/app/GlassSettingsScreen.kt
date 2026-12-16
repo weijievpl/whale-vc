@@ -1272,6 +1272,9 @@ private fun InferenceScheduleSwitches() {
     var parallelF0 by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_PARALLEL_F0, true))
     }
+    var synthAvoidPrime by remember {
+        mutableStateOf(prefs.getBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_SYNTH_AVOID_PRIME, false))
+    }
     SettingsSwitchRow(
         title = "推理线程让出界面（P5）",
         subtitle = if (lowPriority) "推理线程优先级 -4，下次开启变声生效" else "对照：推理线程优先级 -19（旧行为）",
@@ -1288,6 +1291,15 @@ private fun InferenceScheduleSwitches() {
         onCheckedChange = { on ->
             parallelF0 = on
             prefs.edit().putBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_PARALLEL_F0, on).apply()
+        },
+    )
+    SettingsSwitchRow(
+        title = "合成避开超大核（P7）",
+        subtitle = if (synthAvoidPrime) "合成挪到次一级大核簇，超大核留给界面，下次开启变声生效" else "合成留在最快的超大核簇（默认）",
+        checked = synthAvoidPrime,
+        onCheckedChange = { on ->
+            synthAvoidPrime = on
+            prefs.edit().putBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_SYNTH_AVOID_PRIME, on).apply()
         },
         last = true,
     )
