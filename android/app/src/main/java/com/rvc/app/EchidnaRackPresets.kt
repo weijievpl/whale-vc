@@ -9,16 +9,39 @@ import kotlin.math.pow
 /**
  * WhaleVC 自研 DSP 机架预设；总线性增益估算上限为 2 倍。
  *
- * v0.9.0 文案诚实化（任务书 PR #77 §交付1.1）：
- *   `EchidnaRack` 是兼容 Kotlin 包装类名，底层为 WhaleVC 自研实现；机架只有门 / 5 段 EQ / 压缩 / 高通，**没有混响模块**。旧名「K 歌空间感」
- *   会让用户以为点了就有 KTV 混响，属于误导。现改名为「人声增亮」，副标题明确写出
- *   「空间感预设 · 无真实混响」——做到既不否认听感，也不承诺不存在的效果。
+ * 【声学 B3】「音色搭子」场景预设 v2：机架拆成前后两级后（B1），EQ / 去齿音 / 压缩 / 混响作用在**变声后**的声音上，
+ * 预设才真正能塑造输出音色。每个场景预设包含：
+ * - 机架参数（点选即套用，与以前一样）；
+ * - 推荐的检索 / 保护 / 包络与移调方向（[VoiceHint]）：只有用户点「套用推荐参数」才写入当前音色，绝不静默覆盖；
+ *   具体移调半音数由 3 秒校准按个人声纹计算。
+ * 文案诚实：副标题只写机架真正做了什么；「老人 / 童声」的年龄感主要来自模型本身，机架只做频谱上的辅助。
  */
 object EchidnaRackPresets {
-    enum class Id { BYPASS, GAME_NOISE, ANCHOR, SWEET_FEMALE, KARAOKE, NIGHT }
+    enum class Id { BYPASS, M2F, F2M, CLEAN, ANCHOR, ELDER, CHILD, GAME_NOISE, NIGHT }
+
+    /** 推荐的音色参数：pitchMin..pitchMax 是移调方向与常见范围（半音），实际值由校准计算。 */
+    data class VoiceHint(
+        val pitchMin: Int,
+        val pitchMax: Int,
+        val indexRate: Float,
+        val protect: Float,
+        val rmsMix: Float,
+    ) {
+        fun pitchText(): String = when {
+            pitchMin == 0 && pitchMax == 0 -> "不移调"
+            else -> "移调 ${signed(pitchMin)}~${signed(pitchMax)} 半音"
+        }
+
+        fun summary(): String =
+            "建议：${pitchText()} · 检索 ${fmt(indexRate)} · 保护 ${fmt(protect)} · 包络 ${fmt(rmsMix)}"
+
+        private fun signed(v: Int) = if (v > 0) "+$v" else "$v"
+        private fun fmt(v: Float) = String.format(java.util.Locale.US, "%.2f", v)
+    }
 
     /**
      * @param subtitle 一句人话副说明（UI 在预设行下方展示；为空表示不展示）。
+     * @param voice 场景预设的推荐音色参数；纯机架预设为 null。
      */
     data class Preset(
         val id: Id,
@@ -26,53 +49,139 @@ object EchidnaRackPresets {
         val params: EchidnaRack.Params,
         val maxLinearGain: Float,
         val subtitle: String = "",
+        val voice: VoiceHint? = null,
     )
 
-    val all:List<Preset> = listOf(
-        Preset(Id.BYPASS,"直通",EchidnaRack.Params(highpassOn=false),1.00f,"全部模块旁路，原声直出"),
-        Preset(Id.GAME_NOISE,"游戏抗噪",EchidnaRack.Params(gateOn=true,gateThresholdDb=-50f,gateReleaseMs=220f,eqOn=true,eqGains=listOf(-3f,0f,1f,1f,0f),compOn=true,compThresholdDb=-28f,compRatio=2.0f,compMakeupDb=1f),1.58f,"温和噪声门 + 轻压缩，降低键盘与环境声"),
-        Preset(Id.ANCHOR,"播音磁性",EchidnaRack.Params(eqOn=true,eqGains=listOf(2f,1f,-1f,1f,1f),compOn=true,compThresholdDb=-22f,compRatio=3f,compMakeupDb=1f),2.00f,"低频与中频提亮 + 压缩，适合播报"),
-        Preset(Id.SWEET_FEMALE,"清甜女声",EchidnaRack.Params(eqOn=true,eqGains=listOf(-1f,0f,1f,1.5f,1.5f),compOn=true,compRatio=2.5f,compMakeupDb=1f),1.78f,"高频提亮 + 轻压缩，齿音偏亮"),
-        Preset(Id.KARAOKE,"人声增亮",EchidnaRack.Params(eqOn=true,eqGains=listOf(1f,0f,-1f,1f,1f),compOn=true,compRatio=2f,compMakeupDb=2f),2.00f,"空间感预设 · 无真实混响（只做 EQ 与压缩）"),
-        Preset(Id.NIGHT,"深夜轻声",EchidnaRack.Params(gateOn=true,gateThresholdDb=-55f,gateReleaseMs=300f,compOn=true,compThresholdDb=-34f,compRatio=2.5f,compMakeupDb=2f),2.00f,"轻压缩 + 慢释放，降低小音量动态起伏"),
+    val all: List<Preset> = listOf(
+        Preset(Id.BYPASS, "直通", EchidnaRack.Params(highpassOn = false), 1.00f, "全部模块旁路，原声直出"),
+        Preset(
+            Id.M2F, "男变女 · 清亮",
+            EchidnaRack.Params(
+                highpassOn = true, highpassHz = 110f,
+                eqOn = true, eqGains = listOf(-2f, -2f, 0f, 1.5f, 1f),
+                compOn = true, compThresholdDb = -24f, compRatio = 2f, compMakeupDb = 1f,
+                deesserOn = true, deesserThresholdDb = -30f,
+            ),
+            2.00f,
+            "变声后：减 120 / 400Hz 的闷、提 3kHz 清亮，去齿音收住提亮后的「s」",
+            VoiceHint(8, 12, 0.30f, 0.33f, 1.00f),
+        ),
+        Preset(
+            Id.F2M, "女变男 · 增厚",
+            EchidnaRack.Params(
+                highpassOn = true, highpassHz = 70f,
+                eqOn = true, eqGains = listOf(2.5f, 1f, 0f, -1f, -1.5f),
+                compOn = true, compThresholdDb = -24f, compRatio = 2.5f, compMakeupDb = 1f,
+            ),
+            2.00f,
+            "变声后：加厚 120Hz 胸腔感、收 3k / 8kHz 的尖亮",
+            VoiceHint(-12, -8, 0.35f, 0.25f, 1.00f),
+        ),
+        Preset(
+            Id.CLEAN, "降电音 · 干净底声",
+            EchidnaRack.Params(
+                highpassOn = true, highpassHz = 90f,
+                gateOn = true, gateThresholdDb = -50f, gateReleaseMs = 200f,
+                eqOn = true, eqGains = listOf(0f, 0f, 0f, -1f, -2f),
+                compOn = true, compThresholdDb = -26f, compRatio = 2f, compMakeupDb = 1f,
+                deesserOn = true, deesserThresholdDb = -32f,
+            ),
+            2.00f,
+            "变声前：门限清底噪；变声后：收 8kHz 电流嘶、去齿音、轻压缩。配合较低检索更干净",
+            VoiceHint(0, 0, 0.15f, 0.20f, 1.00f),
+        ),
+        Preset(
+            Id.ANCHOR, "播音磁性",
+            EchidnaRack.Params(
+                eqOn = true, eqGains = listOf(2f, 1f, -1f, 1f, 0.5f),
+                compOn = true, compThresholdDb = -22f, compRatio = 3f, compMakeupDb = 1.5f,
+                reverbOn = true, reverbWetPercent = 8f,
+            ),
+            2.00f,
+            "变声后：低频与中高频提亮 + 3:1 压缩 + 8% 轻混响",
+            VoiceHint(0, 0, 0.30f, 0.33f, 1.00f),
+        ),
+        Preset(
+            Id.ELDER, "老人 · 沧桑",
+            EchidnaRack.Params(
+                highpassOn = true, highpassHz = 70f,
+                eqOn = true, eqGains = listOf(1f, 2f, 0f, -1f, -2f),
+                compOn = true, compThresholdDb = -24f, compRatio = 3f, compMakeupDb = 1f,
+            ),
+            2.00f,
+            "变声后：加厚 400Hz 低中频、收高频；沧桑感主要来自模型本身，机架只做频谱辅助",
+            VoiceHint(-6, -3, 0.35f, 0.30f, 1.00f),
+        ),
+        Preset(
+            Id.CHILD, "童声 · 稚嫩",
+            EchidnaRack.Params(
+                highpassOn = true, highpassHz = 150f,
+                eqOn = true, eqGains = listOf(-3f, -2f, 0f, 1f, 1.5f),
+                compOn = true, compThresholdDb = -24f, compRatio = 2f, compMakeupDb = 1f,
+                deesserOn = true, deesserThresholdDb = -30f,
+            ),
+            2.00f,
+            "变声后：减低频、提清晰度、去齿音；稚嫩感主要来自模型本身，机架只做频谱辅助",
+            VoiceHint(5, 10, 0.30f, 0.33f, 1.00f),
+        ),
+        Preset(
+            Id.GAME_NOISE, "游戏抗噪",
+            EchidnaRack.Params(gateOn = true, gateThresholdDb = -50f, gateReleaseMs = 220f, eqOn = true, eqGains = listOf(-3f, 0f, 1f, 1f, 0f), compOn = true, compThresholdDb = -28f, compRatio = 2.0f, compMakeupDb = 1f),
+            1.58f,
+            "温和噪声门 + 轻压缩，降低键盘与环境声",
+        ),
+        Preset(
+            Id.NIGHT, "深夜轻声",
+            EchidnaRack.Params(gateOn = true, gateThresholdDb = -55f, gateReleaseMs = 300f, compOn = true, compThresholdDb = -34f, compRatio = 2.5f, compMakeupDb = 2f),
+            2.00f,
+            "轻压缩 + 慢释放，降低小音量动态起伏",
+        ),
     )
 
-    fun validate(preset:Preset):Boolean {
-        val q=preset.params
-        val positiveEqDb=if(q.eqOn) q.eqGains.sumOf{it.coerceAtLeast(0f).toDouble()}.toFloat() else 0f
-        val maxEq=(positiveEqDb).coerceAtLeast(0f)
-        val maxEqLinear = 10f.pow(maxEq/20f)
-        val compressorLinear = if(q.compOn) 10f.pow((q.compMakeupDb.coerceAtLeast(0f))/20f) else 1f
-        val estimated=maxEqLinear*compressorLinear
-        return q.eqGains.size==5 && q.eqGains.all{it.isFinite()&&it in -12f..12f} &&
-            q.compMakeupDb.isFinite() && estimated<=minOf(2f,preset.maxLinearGain) && preset.maxLinearGain<=2f &&
-            q.gateThresholdDb.isFinite() && q.compRatio.isFinite() && q.compRatio>=1f
+    /** 场景预设（带推荐音色参数），供三步引导使用。 */
+    val scenes: List<Preset> get() = all.filter { it.voice != null }
+
+    fun validate(preset: Preset): Boolean {
+        val q = preset.params
+        val positiveEqDb = if (q.eqOn) q.eqGains.sumOf { it.coerceAtLeast(0f).toDouble() }.toFloat() else 0f
+        val maxEq = positiveEqDb.coerceAtLeast(0f)
+        val maxEqLinear = 10f.pow(maxEq / 20f)
+        val compressorLinear = if (q.compOn) 10f.pow((q.compMakeupDb.coerceAtLeast(0f)) / 20f) else 1f
+        val estimated = maxEqLinear * compressorLinear
+        val voiceOk = preset.voice?.let { v ->
+            v.pitchMin <= v.pitchMax && v.pitchMin in -24..24 && v.pitchMax in -24..24 &&
+                v.indexRate in 0f..1f && v.protect in 0f..0.45f && v.rmsMix in 0f..1f
+        } ?: true
+        return q.eqGains.size == 5 && q.eqGains.all { it.isFinite() && it in -12f..12f } &&
+            q.compMakeupDb.isFinite() && estimated <= minOf(2f, preset.maxLinearGain) && preset.maxLinearGain <= 2f &&
+            q.gateThresholdDb.isFinite() && q.compRatio.isFinite() && q.compRatio >= 1f && voiceOk
     }
 
-    fun safeParams(preset:Preset):EchidnaRack.Params = if(validate(preset)) preset.params else EchidnaRack.Params()
+    fun safeParams(preset: Preset): EchidnaRack.Params = if (validate(preset)) preset.params else EchidnaRack.Params()
 
     /**
      * 实时参数是否等于某个预设。
      *
      * 只比 UI 真正写入的字段：`RvcViewModel` 对 `gateReleaseMs` 既没有 StateFlow 也没有
      * setter，界面无法读回它，所以它不参与比对（否则永远匹配不上）。
-     * 其余 10 个字段全部由预设点击回调写入，因此该判定与"用户看到的状态"严格一致。
+     * 其余字段全部由预设点击回调写入，因此该判定与"用户看到的状态"严格一致。
      */
-    fun matches(preset:Preset, live:EchidnaRack.Params):Boolean {
-        val p=preset.params
-        return live.gateOn==p.gateOn &&
-            live.gateThresholdDb==p.gateThresholdDb &&
-            live.eqOn==p.eqOn &&
-            live.eqGains==p.eqGains &&
-            live.compOn==p.compOn &&
-            live.compThresholdDb==p.compThresholdDb &&
-            live.compRatio==p.compRatio &&
-            live.compMakeupDb==p.compMakeupDb &&
-            live.highpassOn==p.highpassOn &&
-            live.highpassHz==p.highpassHz &&
-            live.deesserOn==p.deesserOn
+    fun matches(preset: Preset, live: EchidnaRack.Params): Boolean {
+        val p = preset.params
+        return live.gateOn == p.gateOn &&
+            live.gateThresholdDb == p.gateThresholdDb &&
+            live.eqOn == p.eqOn &&
+            live.eqGains == p.eqGains &&
+            live.compOn == p.compOn &&
+            live.compThresholdDb == p.compThresholdDb &&
+            live.compRatio == p.compRatio &&
+            live.compMakeupDb == p.compMakeupDb &&
+            live.highpassOn == p.highpassOn &&
+            live.highpassHz == p.highpassHz &&
+            live.deesserOn == p.deesserOn &&
+            live.reverbOn == p.reverbOn
     }
 
     /** 当前实时参数命中的内置预设；自定义参数返回 null（UI 据此熄灭全部选中态）。 */
-    fun activeId(live:EchidnaRack.Params):Id? = all.firstOrNull { matches(it, live) }?.id
+    fun activeId(live: EchidnaRack.Params): Id? = all.firstOrNull { matches(it, live) }?.id
 }

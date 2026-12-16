@@ -3056,6 +3056,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val _highpassHz = MutableStateFlow(core.prefs.getFloat("rack_hpf_hz", 80f))
     val highpassHz: StateFlow<Float> = _highpassHz.asStateFlow()
     private val _reverbOn = MutableStateFlow(core.prefs.getBoolean("rack_reverb_on", false))
+    val reverbOn: StateFlow<Boolean> = _reverbOn.asStateFlow()
     private val _reverbWetPercent = MutableStateFlow(core.prefs.getFloat("rack_reverb_wet", 12f))
     /** 【声学 B2】去齿音（后级）。 */
     private val _deesserOn = MutableStateFlow(core.prefs.getBoolean("rack_deess_on", false))
@@ -3085,6 +3086,50 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     fun setHighpassOn(v: Boolean) { _highpassOn.value = v; core.prefs.edit().putBoolean("rack_hpf_on", v).apply(); publishRackConfiguration() }
     fun setHighpassHz(v: Float) { _highpassHz.value = v; core.prefs.edit().putFloat("rack_hpf_hz", v).apply(); publishRackConfiguration() }
     fun setReverbOn(v: Boolean) { _reverbOn.value = v; core.prefs.edit().putBoolean("rack_reverb_on", v).apply(); publishRackConfiguration() }
+    /**
+     * 【声学 B3】一次套用一个机架预设（含混响与去齿音）：先写全部状态与偏好，只发布一次配置。
+     * 只改机架参数；推荐的音色参数要用户另点「套用推荐参数」才写入（[applyVoiceHint]）。
+     */
+    fun applyRackPreset(preset: EchidnaRackPresets.Preset) {
+        val p = EchidnaRackPresets.safeParams(preset)
+        val enabled = preset.id != EchidnaRackPresets.Id.BYPASS
+        _rackEnabled.value = enabled
+        _highpassOn.value = p.highpassOn
+        _highpassHz.value = p.highpassHz
+        _gateOn.value = p.gateOn
+        _gateThresholdDb.value = p.gateThresholdDb
+        _eqOn.value = p.eqOn
+        _eqGains.value = p.eqGains
+        _compOn.value = p.compOn
+        _compThresholdDb.value = p.compThresholdDb
+        _compRatio.value = p.compRatio
+        _compMakeupDb.value = p.compMakeupDb
+        _reverbOn.value = p.reverbOn
+        _reverbWetPercent.value = p.reverbWetPercent
+        _deesserOn.value = p.deesserOn
+        _deesserThresholdDb.value = p.deesserThresholdDb
+        val edit = core.prefs.edit()
+            .putBoolean("rack_enabled", enabled)
+            .putBoolean("rack_hpf_on", p.highpassOn).putFloat("rack_hpf_hz", p.highpassHz)
+            .putBoolean("rack_gate_on", p.gateOn).putFloat("rack_gate_th", p.gateThresholdDb)
+            .putBoolean("rack_eq_on", p.eqOn)
+            .putBoolean("rack_comp_on", p.compOn).putFloat("rack_comp_th", p.compThresholdDb)
+            .putFloat("rack_comp_ratio", p.compRatio).putFloat("rack_comp_makeup", p.compMakeupDb)
+            .putBoolean("rack_reverb_on", p.reverbOn).putFloat("rack_reverb_wet", p.reverbWetPercent)
+            .putBoolean("rack_deess_on", p.deesserOn).putFloat("rack_deess_th", p.deesserThresholdDb)
+        p.eqGains.forEachIndexed { i, g -> edit.putFloat("rack_eq$i", g) }
+        edit.apply()
+        publishRackConfiguration()
+    }
+
+    /** 【声学 B3】用户点「套用推荐参数」：写入当前音色的检索 / 保护 / 包络；移调交给 3 秒校准按个人声纹计算。 */
+    fun applyVoiceHint(hint: EchidnaRackPresets.VoiceHint) {
+        setDebugIdx(String.format(java.util.Locale.US, "%.2f", hint.indexRate))
+        setDebugProt(String.format(java.util.Locale.US, "%.2f", hint.protect))
+        setDebugRms(String.format(java.util.Locale.US, "%.2f", hint.rmsMix))
+        _notice.value = "已套用推荐的检索 / 保护 / 包络；移调请用「念 3 秒自动校准」按你的声音计算"
+    }
+
     fun setDeesserOn(v: Boolean) { _deesserOn.value = v; core.prefs.edit().putBoolean("rack_deess_on", v).apply(); publishRackConfiguration() }
     fun setDeesserThresholdDb(v: Float) { _deesserThresholdDb.value = v; core.prefs.edit().putFloat("rack_deess_th", v).apply(); publishRackConfiguration() }
     fun setReverbWetPercent(v: Float) { _reverbWetPercent.value = v; core.prefs.edit().putFloat("rack_reverb_wet", v).apply(); publishRackConfiguration() }

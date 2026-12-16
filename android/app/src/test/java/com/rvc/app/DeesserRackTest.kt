@@ -50,11 +50,12 @@ class DeesserRackTest {
         assertTrue(section.contains("title = \"去齿音\"") && section.contains("onToggle = { vm.setDeesserOn(it) }"))
         assertTrue(section.contains("onWrite = { vm.setDeesserThresholdDb(it) }"))
         assertTrue("链路条显示去齿音", screen.contains("GlassPill(\"去齿音\", rackEnabled && deessOn)"))
-        assertTrue("点预设同步去齿音", screen.contains("vm.setDeesserOn(p.deesserOn);vm.setDeesserThresholdDb(p.deesserThresholdDb)"))
+        val apply = src("java/com/rvc/app/RvcViewModel.kt").substringAfter("fun applyRackPreset(").substringBefore("\n    }\n")
+        assertTrue("点预设同步去齿音", apply.contains("_deesserOn.value = p.deesserOn") && apply.contains(".putBoolean(\"rack_deess_on\", p.deesserOn)"))
         val vm = src("java/com/rvc/app/RvcViewModel.kt")
         assertTrue(vm.contains("deesserOn = _deesserOn.value,") && vm.contains("core.prefs.edit().putBoolean(\"rack_deess_on\", v).apply(); publishRackConfiguration()"))
         val presets = src("java/com/rvc/app/EchidnaRackPresets.kt")
-        assertTrue("手动开关去齿音后预设高亮熄灭", presets.contains("live.deesserOn==p.deesserOn"))
+        assertTrue("手动开关去齿音后预设高亮熄灭", Regex("live\\.deesserOn\\s*==\\s*p\\.deesserOn").containsMatchIn(presets))
         assertEquals(5500f, EchidnaRack.DEESSER_HZ, 0f)
     }
 }
