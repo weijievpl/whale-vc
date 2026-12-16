@@ -51,7 +51,10 @@ class SettingsVisualGuardTest {
         assertEquals("三处折叠头都报告展开 / 收起", 3, Regex("stateDescription = SettingsGeometry\\.expandState\\(").findAll(settings).count())
         assertEquals("引擎档位 / 触发模式 / 按键等单选 + 三套皮肤", 2, Regex("\\.selectable\\(selected = (active|on),").findAll(settings).count())
         assertTrue(settings.contains("role = Role.RadioButton"))
-        assertTrue(Regex("heightIn\\(min = SettingsGeometry\\.TOUCH_TARGET_DP\\.dp\\)").findAll(settings).count() >= 9)
+        // 【第四波 7b】弹窗按钮改用 WhaleButton / WhaleDialogAction（自带 ≥48dp 热区），一并计入。
+        val touchTargets = Regex("heightIn\\(min = SettingsGeometry\\.TOUCH_TARGET_DP\\.dp\\)").findAll(settings).count() +
+            Regex("WhaleButton\\(|WhaleDialogAction\\(").findAll(settings).count()
+        assertTrue(touchTargets >= 9)
         assertTrue(settings.contains("contentDescription = SettingsGeometry.accentSwatchLabel(index)"))
     }
 

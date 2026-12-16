@@ -43,6 +43,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -285,24 +288,32 @@ fun GlassOfflineConvertDialog(
                         color = GlassPalette.Ink3,
                     )
                 }
+                // 【第四波 7b】可见 30dp 圆钮，触控热区补足 48dp，读屏朗读「关闭」。
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(GlassPalette.wellBackground())
-                        .border(.8.dp, GlassPalette.wellBorder(), CircleShape)
-                        .clickable(enabled = !state.running) {
+                        .size(WhaleDialogPolicy.MIN_TOUCH_DP.dp)
+                        .clickable(enabled = !state.running, role = Role.Button, onClickLabel = "关闭变声工坊") {
                             stopPlayback()
                             onDismiss()
-                        },
+                        }
+                        .semantics { contentDescription = "关闭" },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = "×",
-                        fontSize = 17.sp,
-                        color = if (state.running) GlassPalette.Ink3.copy(alpha = .4f) else GlassPalette.Ink2,
-                        fontWeight = FontWeight(600),
-                    )
+                    Box(
+                        Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(GlassPalette.wellBackground())
+                            .border(.8.dp, GlassPalette.wellBorder(), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "×",
+                            fontSize = 17.sp,
+                            color = if (state.running) GlassPalette.Ink3.copy(alpha = .4f) else GlassPalette.Ink2,
+                            fontWeight = FontWeight(600),
+                        )
+                    }
                 }
             }
 
@@ -578,46 +589,27 @@ fun GlassOfflineConvertDialog(
                 }
             }
 
-            // 底部主按钮（选文件 / 取消）
-            val btnShape = RoundedCornerShape(GlassPalette.wellRadius().dp)
+            // 底部主按钮（选文件 / 取消）。【第四波 7b】统一为 48dp 大按钮，取消转换为危险红色。
             if (state.running) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(btnShape)
-                        .background(GlassPalette.Danger.copy(alpha = .14f))
-                        .border(.9.dp, GlassPalette.Danger.copy(alpha = .42f), btnShape)
-                        .clickable { vm.cancelOfflineConvert() }
-                        .padding(vertical = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "取消转换",
-                        fontSize = 14.sp,
-                        color = GlassPalette.Danger,
-                        fontWeight = FontWeight(700),
-                    )
-                }
+                WhaleButton(
+                    "取消转换",
+                    onClick = { vm.cancelOfflineConvert() },
+                    Modifier.fillMaxWidth(),
+                    tier = WhaleButtonTier.LARGE,
+                    style = WhaleButtonStyle.DANGER,
+                    shape = RoundedCornerShape(GlassPalette.wellRadius().dp),
+                )
             } else {
                 val canPick = !halActive
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(btnShape)
-                        .background(if (canPick) GlassPalette.Primary else GlassPalette.wellBackground())
-                        .clickable(enabled = canPick) {
-                            filePicker.launch(arrayOf("audio/*", "video/*"))
-                        }
-                        .padding(vertical = 12.5.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = if (state.result != null) "选择其他音频 / 视频文件" else "选择音频 / 视频文件开始变声",
-                        fontSize = 14.sp,
-                        color = if (canPick) Color.White else GlassPalette.Ink3,
-                        fontWeight = FontWeight(700),
-                    )
-                }
+                WhaleButton(
+                    if (state.result != null) "选择其他音频 / 视频文件" else "选择音频 / 视频文件开始变声",
+                    onClick = { filePicker.launch(arrayOf("audio/*", "video/*")) },
+                    Modifier.fillMaxWidth(),
+                    tier = WhaleButtonTier.LARGE,
+                    style = WhaleButtonStyle.PRIMARY,
+                    enabled = canPick,
+                    shape = RoundedCornerShape(GlassPalette.wellRadius().dp),
+                )
             }
         }
     }

@@ -544,61 +544,56 @@ internal fun GlassRealModelScreen(
         )
     }
     if (confirmCommunity) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = { confirmCommunity = false }) {
-            ModelSurfaceCard {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("社区模型合规确认", color = GlassPalette.Ink, fontSize = 16.sp, fontWeight = FontWeight(700))
-                    Text("请自行确认模型权重及训练数据的来源、许可和用途符合当地法律及平台规则。ModelScope 的公开可见不代表自动获得再分发或商用授权。下载文件会受 HTTPS 主机、SHA-256 与 2 GiB 单文件上限保护。",
-                        color = GlassPalette.Ink2, fontSize = 12.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ModelActionPill("取消") { confirmCommunity = false }
-                        ModelActionPill("我已核验，开始导入", accent = true) {
-                            confirmCommunity = false
-                            val model = communityModel
-                            val pth = selectedPth
-                            if (model != null && pth != null && !pth.sha256.isNullOrBlank()) {
-                                communityImporting = true
-                                communityProgressPercent = 0
-                                communityImportJob = scope.launch {
-                                    var lastStage = ""
-                                    var lastBucket = -1
-                                    try {
-                                        val result = ModelHubNetwork.importModelScopeFiles(
-                                            context = context,
-                                            card = model,
-                                            pth = pth,
-                                            index = selectedIndex,
-                                            licenseConfirmed = true,
-                                            onProgress = { state ->
-                                                val pct = state.percent?.coerceIn(0, 100) ?: 0
-                                                val bucket = pct / 5
-                                                if (state.stage != lastStage || bucket != lastBucket) {
-                                                    lastStage = state.stage
-                                                    lastBucket = bucket
-                                                    communityProgressText = state.stage
-                                                    communityProgressPercent = pct
-                                                }
-                                            },
-                                        )
-                                        val imported = result.imported
-                                        vm.postNotice(result.error ?: "ModelScope 模型已导入")
-                                        if (imported != null) {
-                                            vm.refreshRoles().join()
-                                            vm.setCurrentRole(imported.roleId)
-                                        }
-                                    } catch (_: CancellationException) {
-                                        vm.postNotice("社区模型导入已取消")
-                                    } finally {
-                                        communityImporting = false
-                                        communityImportJob = null
+        // 【第四波 7b】统一弹窗：「取消」在左，「我已核验，开始导入」在右。
+        WhaleDialog(
+            title = "社区模型合规确认",
+            message = "请自行确认模型权重及训练数据的来源、许可和用途符合当地法律及平台规则。ModelScope 的公开可见不代表自动获得再分发或商用授权。下载文件会受 HTTPS 主机、SHA-256 与 2 GiB 单文件上限保护。",
+            onDismissRequest = { confirmCommunity = false },
+            secondary = WhaleDialogAction("取消") { confirmCommunity = false },
+            primary = WhaleDialogAction("我已核验，开始导入") {
+                confirmCommunity = false
+                val model = communityModel
+                val pth = selectedPth
+                if (model != null && pth != null && !pth.sha256.isNullOrBlank()) {
+                    communityImporting = true
+                    communityProgressPercent = 0
+                    communityImportJob = scope.launch {
+                        var lastStage = ""
+                        var lastBucket = -1
+                        try {
+                            val result = ModelHubNetwork.importModelScopeFiles(
+                                context = context,
+                                card = model,
+                                pth = pth,
+                                index = selectedIndex,
+                                licenseConfirmed = true,
+                                onProgress = { state ->
+                                    val pct = state.percent?.coerceIn(0, 100) ?: 0
+                                    val bucket = pct / 5
+                                    if (state.stage != lastStage || bucket != lastBucket) {
+                                        lastStage = state.stage
+                                        lastBucket = bucket
+                                        communityProgressText = state.stage
+                                        communityProgressPercent = pct
                                     }
-                                }
+                                },
+                            )
+                            val imported = result.imported
+                            vm.postNotice(result.error ?: "ModelScope 模型已导入")
+                            if (imported != null) {
+                                vm.refreshRoles().join()
+                                vm.setCurrentRole(imported.roleId)
                             }
+                        } catch (_: CancellationException) {
+                            vm.postNotice("社区模型导入已取消")
+                        } finally {
+                            communityImporting = false
+                            communityImportJob = null
                         }
                     }
                 }
-            }
-        }
+            },
+        )
     }
     manageTarget?.let { role ->
         RoleCardMenuDialog(
