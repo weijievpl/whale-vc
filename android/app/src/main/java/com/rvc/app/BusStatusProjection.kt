@@ -57,6 +57,21 @@ object BusStatusProjection {
         hasTargets: Boolean,
     ): Boolean = running && injectMode != InjectMode.NORMAL && (!injectRunning || !hasTargets)
 
+    const val INJECT_OPENING_PROGRESS = "正在建立注入通道…"
+
+    /**
+     * 【第一波 1b】首页 Hero 的页内进度（显示在示波器标签处）：变声引擎启动期优先，
+     * 其次是正在建立注入通道；都没有则返回 null，示波器标签回到常规模式文案。
+     */
+    fun startProgress(engineStartStatus: String?, injectOpening: Boolean): String? = when {
+        !engineStartStatus.isNullOrBlank() -> engineStartStatus
+        injectOpening -> INJECT_OPENING_PROGRESS
+        else -> null
+    }
+
+    /** 启动期 / 建链期注入尚未就绪是预期状态：Hero 不显示「注入断开」，等进度结束再如实判断。 */
+    fun heroFault(injectFault: Boolean, startProgress: String?): Boolean = injectFault && startProgress == null
+
     fun channelPill(
         running: Boolean,
         injectOpening: Boolean,

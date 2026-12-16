@@ -105,6 +105,7 @@ fun GlassBusScreen(
     val engineCtxOk by vm.engineCtxOk.collectAsStateWithLifecycle()
     val engineFailReason by vm.engineFailReason.collectAsStateWithLifecycle()
     val offlineConvert by vm.offlineConvert.collectAsStateWithLifecycle()
+    val engineStartStatus by vm.engineStartStatus.collectAsStateWithLifecycle()
     var showOfflineConvert by remember { mutableStateOf(false) }
 
     val running = halActive
@@ -115,6 +116,11 @@ fun GlassBusScreen(
         injectRunning = injectRunning,
         hasTargets = injectTargets.isNotEmpty(),
     )
+    // 【第一波 1b】启动进度在页内显示（示波器标签 + 「启动中」），不再连弹全局提示；
+    // 启动 / 建链期间注入尚未就绪是预期状态，Hero 不误报「注入断开」。
+    val startProgress = BusStatusProjection.startProgress(engineStartStatus, injectOpening)
+    val starting = startProgress != null
+    val heroFault = BusStatusProjection.heroFault(injectFault, startProgress)
     val heroClay = GlassPalette.skin == "clay"
     val light = GlassPalette.themeMode == "light"
     val reduceMotion = LocalGlassReduceMotion.current
@@ -124,7 +130,7 @@ fun GlassBusScreen(
     val heroBorder by animateColorAsState(
         targetValue = when {
             heroClay -> Color.Transparent
-            injectFault -> GlassPalette.Danger.copy(alpha = .55f)
+            heroFault -> GlassPalette.Danger.copy(alpha = .55f)
             running -> GlassPalette.Primary.copy(alpha = .50f)
             else -> GlassPalette.frostHeroRim()
         },
@@ -132,7 +138,7 @@ fun GlassBusScreen(
         label = "hero-border",
     )
 
-    val scopeModeLabel = when {
+    val scopeModeLabel = startProgress ?: when {
         !running -> "48 kHz · 待命"
         engineMode?.contains("HTP", ignoreCase = true) == true -> "硬件加速 · 48 kHz"
         engineMode?.contains("CPU", ignoreCase = true) == true -> "CPU 引擎 · 48 kHz"
@@ -214,8 +220,8 @@ fun GlassBusScreen(
                                                     if (heroElevation > 0.dp) Modifier.shadow(
                                                         elevation = heroElevation,
                                                         shape = heroShape,
-                                                        ambientColor = if (injectFault) GlassPalette.Danger.copy(alpha = .26f) else GlassPalette.Primary.copy(alpha = .24f),
-                                                        spotColor = if (running) (if (injectFault) GlassPalette.Danger.copy(alpha = .32f) else GlassPalette.Primary.copy(alpha = .32f)) else Color.Transparent,
+                                                        ambientColor = if (heroFault) GlassPalette.Danger.copy(alpha = .26f) else GlassPalette.Primary.copy(alpha = .24f),
+                                                        spotColor = if (running) (if (heroFault) GlassPalette.Danger.copy(alpha = .32f) else GlassPalette.Primary.copy(alpha = .32f)) else Color.Transparent,
                                                     ) else Modifier,
                                                 )
                                                 .frostBackdrop(heroShape, heroBorder, FrostLevel.Hero)
@@ -224,7 +230,7 @@ fun GlassBusScreen(
                                                 radiusDp = heroRadDp,
                                                 elevation = if (running) 14.dp else 10.dp,
                                                 accentRim = when {
-                                                    injectFault -> GlassPalette.Danger.copy(alpha = .65f)
+                                                    heroFault -> GlassPalette.Danger.copy(alpha = .65f)
                                                     running -> GlassPalette.Primary.copy(alpha = .45f)
                                                     else -> null
                                                 },
@@ -233,7 +239,7 @@ fun GlassBusScreen(
                                                 shape = heroShape,
                                                 radiusDp = heroRadDp,
                                                 rimColor = when {
-                                                    injectFault -> GlassPalette.Danger.copy(alpha = .65f)
+                                                    heroFault -> GlassPalette.Danger.copy(alpha = .65f)
                                                     running -> GlassPalette.Primary.copy(alpha = .55f)
                                                     else -> GlassPalette.LineStrong
                                                 },
@@ -253,7 +259,7 @@ fun GlassBusScreen(
                                     label = "bus-role-press",
                                 )
                                 val avatarHalo by animateColorAsState(
-                                    targetValue = GlassPalette.busCoverHalo(running = running, fault = injectFault),
+                                    targetValue = GlassPalette.busCoverHalo(running = running, fault = heroFault),
                                     animationSpec = if (reduceMotion) snap() else tween(280),
                                     label = "avatar-halo",
                                 )
@@ -307,7 +313,7 @@ fun GlassBusScreen(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
-                                            HeroStatePill(running = running, fault = injectFault)
+                                            HeroStatePill(running = running, fault = heroFault, starting = starting)
                                         }
                                         if (curRole == null) {
                                             Text("点击前往音色广场下载免费音色", fontSize = 12.sp, color = GlassPalette.Primary)
@@ -355,7 +361,7 @@ fun GlassBusScreen(
                                         .fillMaxWidth()
                                         .height(BusHomeGeometry.CTA_HEIGHT_DP.dp)
                                         .graphicsLayer { scaleX = goScale; scaleY = goScale }
-                                        .heroCtaSurface(running = running, fault = injectFault, shape = GlassPalette.PillShape)
+                                        .heroCtaSurface(running = running, fault = heroFault, shape = GlassPalette.PillShape)
                                         .clickable(
                                             interactionSource = goInteraction,
                                             indication = null,
@@ -381,12 +387,12 @@ fun GlassBusScreen(
                                         modifier = Modifier
                                             .size(BusHomeGeometry.CTA_GLYPH_WELL_DP.dp)
                                             .clip(CircleShape)
-                                            .background(GlassPalette.busCtaGlyphWell(running = running, fault = injectFault)),
+                                            .background(GlassPalette.busCtaGlyphWell(running = running, fault = heroFault)),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         BusActionGlyph(
                                             running = running,
-                                            color = GlassPalette.busCtaGlyphInk(running = running, fault = injectFault),
+                                            color = GlassPalette.busCtaGlyphInk(running = running, fault = heroFault),
                                         )
                                     }
                                     Spacer(Modifier.width(10.dp))
@@ -398,7 +404,7 @@ fun GlassBusScreen(
                                     )
                                     if (running) {
                                         Spacer(Modifier.width(10.dp))
-                                        val tagColor = if (injectFault) GlassPalette.Danger else GlassPalette.Ok
+                                        val tagColor = if (heroFault) GlassPalette.Danger else GlassPalette.Ok
                                         Row(
                                             modifier = Modifier
                                                 .clip(GlassPalette.PillShape)
@@ -410,7 +416,7 @@ fun GlassBusScreen(
                                         ) {
                                             Box(Modifier.size(5.dp).clip(CircleShape).background(tagColor))
                                             Text(
-                                                text = if (injectFault) "未注入" else "LIVE",
+                                                text = if (heroFault) "未注入" else "LIVE",
                                                 fontSize = 10.sp,
                                                 color = tagColor,
                                                 fontFamily = FontFamily.Monospace,
@@ -851,14 +857,16 @@ private fun BusLiveTelemetryCard(
 private fun formatSigned(value: Int): String = if (value > 0) "+$value" else value.toString()
 
 @Composable
-private fun HeroStatePill(running: Boolean, fault: Boolean) {
+private fun HeroStatePill(running: Boolean, fault: Boolean, starting: Boolean = false) {
     val color = when {
         fault -> GlassPalette.Danger
+        starting -> GlassPalette.Info
         running -> GlassPalette.Ok
         else -> GlassPalette.Ink3
     }
     val text = when {
         fault -> "注入断开"
+        starting -> "启动中"
         running -> "变声中"
         else -> "待命就绪"
     }
