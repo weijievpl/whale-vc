@@ -81,7 +81,8 @@ import xml.etree.ElementTree as ET
 # Wave2-4b hollow experiment card removed, latency collapsed into one diagnostics row, developer options unlocked by version taps, visible-only telemetry polling (+6=1426); only increase.
 # Wave2-5a voice library shared query across tabs, first-entry community auto search, filter folded into search row popup (+5=1431); only increase.
 # Wave2-5b download primary action, per-card 5% progress ring, cancellable bottom task bar, cancel-aware plaza download (+6=1437); only increase.
-DEFAULT_MIN_TESTS = 1437
+# Wave3-R rack two segments (voice | media), vinyl angle read in graphicsLayer only, lifecycle-gated seconds text (+4=1441); only increase.
+DEFAULT_MIN_TESTS = 1441
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
