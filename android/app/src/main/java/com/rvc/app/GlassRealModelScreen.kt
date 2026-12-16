@@ -56,6 +56,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
@@ -76,7 +78,10 @@ internal fun GlassRealModelScreen(
     val avatarRevision by vm.avatarRevision.collectAsStateWithLifecycle()
     val downloadState by vm.downloadState.collectAsStateWithLifecycle()
     val downloading by vm.downloading.collectAsStateWithLifecycle()
-    val progress by vm.downloadProgress.collectAsStateWithLifecycle()
+    // 【第二波 5b】导入进度按 5% 档位去重后再订阅：同一档内的变化不重组页面。
+    val progress by remember(vm) {
+        vm.downloadProgress.map { DownloadProgressPolicy.bucket(it) }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = 0)
     val pthImportCancellable by vm.pthImportCancellable.collectAsStateWithLifecycle()
     var sourceTab by remember { mutableIntStateOf(0) }
     var manageTarget by remember { mutableStateOf<RoleInfo?>(null) }
@@ -121,7 +126,22 @@ internal fun GlassRealModelScreen(
     var filesError by remember { mutableStateOf<String?>(null) }
     var filesLoading by remember { mutableStateOf(false) }
     var fileFilter by remember { mutableStateOf("") }
-    val plazaState by VoicePlazaController.state.collectAsState()
+    // 【第二波 5b】只订阅需要的两样：安装完成的角色 ID，与按 5% 档位去重后的内置音色下载进度
+    // （下载器按数据块回调，旧版每块都会重组整页）。
+    val lastInstalledRoleId by remember {
+        VoicePlazaController.state.map { it.lastInstalledRoleId }.distinctUntilChanged()
+    }.collectAsState(initial = VoicePlazaController.state.value.lastInstalledRoleId)
+    val builtinProgress by remember {
+        VoicePlazaController.state
+            .map { DownloadProgressPolicy.view(it.activeImport?.voiceId, it.activeImport?.percent) }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null)
+    // 本页发起的内置音色下载任务：只有持有真实 Job 时才给「取消」（零假按钮）。
+    var plazaJob by remember { mutableStateOf<Job?>(null) }
+    var plazaCancelling by remember { mutableStateOf(false) }
+    LaunchedEffect(builtinProgress == null) {
+        if (builtinProgress == null) plazaCancelling = false
+    }
 
     val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(vm::importRole)
@@ -159,6 +179,15 @@ internal fun GlassRealModelScreen(
             githubEntries = result.entries
             githubError = result.error
             githubLoading = false
+        }
+    }
+
+    fun startBuiltinDownload(entry: UniversalVoiceCatalog.UniversalVoiceEntry) {
+        val job = VoicePlazaController.launchInstall(context, entry) { message -> vm.postNotice(message) }
+        // 已有下载在跑时，新任务会立刻以「已有音色正在下载」结束：保留正在跑的那个 Job 供「取消」。
+        if (plazaJob?.isActive != true) {
+            plazaJob = job
+            plazaCancelling = false
         }
     }
 
@@ -200,8 +229,8 @@ internal fun GlassRealModelScreen(
         }
     }
 
-    LaunchedEffect(plazaState.lastInstalledRoleId) {
-        val id = plazaState.lastInstalledRoleId ?: return@LaunchedEffect
+    LaunchedEffect(lastInstalledRoleId) {
+        val id = lastInstalledRoleId ?: return@LaunchedEffect
         VoicePlazaController.consumeLastInstalledRole(id)
         vm.refreshRoles().join()
         // 内置目录的可选 tags 作为分类初值；用户在菜单里编辑过的标签不会被覆盖。
@@ -250,7 +279,21 @@ internal fun GlassRealModelScreen(
     }
 
     val currentRoleInfo = roles.firstOrNull { it.modelId == currentRole }
-    val miniBarVisible = currentRoleInfo != null
+    // 【第二波 5b】导入 / 下载期间底部迷你条切换为任务条（同一时刻只显示一个任务）。
+    val libraryTask = LibraryTaskPolicy.current(
+        builtin = builtinProgress,
+        builtinName = builtinProgress?.let { p -> githubEntries.firstOrNull { it.id == p.voiceId }?.name },
+        builtinCancellable = plazaJob?.isActive == true,
+        builtinCancelling = plazaCancelling,
+        communityImporting = communityImporting,
+        communityStage = communityProgressText,
+        communityPercent = communityProgressPercent,
+        localImporting = downloading,
+        localStage = downloadState,
+        localPercent = progress,
+        localCancellable = pthImportCancellable,
+    )
+    val miniBarVisible = currentRoleInfo != null || libraryTask != null
     val visibleRoles = remember(roles, roleMeta, libraryFilter, query) {
         ModelLibraryFilter.apply(
             roles.distinctBy { it.modelId }, libraryFilter, query,
@@ -322,23 +365,8 @@ internal fun GlassRealModelScreen(
                     }
                 }
             }
-            if (downloading) {
-                fullSpan("download-status") {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        ModelStatusCard(downloadState ?: "正在导入…", "${progress.coerceIn(0, 100)}%", Modifier.weight(1f))
-                        // 只有转换阶段真正可取消时才出现，不做装饰按钮。
-                        if (pthImportCancellable) ModelActionPill("取消") { vm.cancelPthImport() }
-                    }
-                }
-            }
-            if (communityImporting) {
-                fullSpan("community-status") {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        ModelStatusCard(communityProgressText, "$communityProgressPercent%", Modifier.weight(1f))
-                        ModelActionPill("取消") { communityImportJob?.cancel() }
-                    }
-                }
-            }
+            // 【第二波 5b】导入 / 下载状态不再是网格顶部会被滚走的状态卡：改由底部任务条常驻显示，
+            // 内置音色的进度另外直接画在对应封面上。
 
             when (sourceTab) {
                 0 -> {
@@ -413,23 +441,30 @@ internal fun GlassRealModelScreen(
                     gridItems(visibleEntries, key = { "builtin:${it.id}" }) { entry ->
                         val installedRole = roles.firstOrNull { it.modelId == entry.id }
                         val selected = installedRole != null && entry.id == currentRole
+                        // 【第二波 5b】只有正在下载的那一张卡拿到进度（5% 档位），其它卡参数不变、不重组。
+                        val entryProgress = builtinProgress?.takeIf { installedRole == null && it.voiceId == entry.id }
                         ModelCoverCard(
                             title = entry.name,
-                            subtitle = if (installedRole != null) "已安装 · ${entry.license}"
-                                else "${(entry.pth.size / 1048576).coerceAtLeast(1)} MB${if (entry.index != null) " + index" else ""} · ${entry.license}",
+                            subtitle = when {
+                                installedRole != null -> "已安装 · ${entry.license}"
+                                entryProgress != null -> if (plazaCancelling) "正在取消…" else "${entryProgress.phase} · ${entryProgress.percent}%"
+                                else -> "${(entry.pth.size / 1048576).coerceAtLeast(1)} MB${if (entry.index != null) " + index" else ""} · ${entry.license}"
+                            },
                             selected = selected,
                             onClick = {
                                 when {
-                                    installedRole == null -> VoicePlazaController.launchInstall(context, entry) { message -> vm.postNotice(message) }
+                                    installedRole == null -> startBuiltinDownload(entry)
                                     selected -> showParams = true
                                     else -> vm.setCurrentRole(entry.id)
                                 }
                             },
                             onClickLabel = when {
-                                installedRole == null -> "下载并转换"
+                                installedRole == null -> "下载"
                                 selected -> "打开音色参数"
                                 else -> "使用该音色"
                             },
+                            onDownload = if (installedRole == null && entryProgress == null) ({ startBuiltinDownload(entry) }) else null,
+                            progress = entryProgress?.percent,
                             cover = { m ->
                                 // 已安装：优先本地封面（安装时已自动保存），缺失再回退远程；未安装：直接显示目录里的真实封面。
                                 if (installedRole != null) RoleCoverView(installedRole.name, installedRole.dir, m, corner = 0.dp, revision = avatarRevision, fallbackCoverUrl = entry.coverUrl)
@@ -466,7 +501,26 @@ internal fun GlassRealModelScreen(
             }
         }
 
-        if (currentRoleInfo != null) {
+        val task = libraryTask
+        if (task != null) {
+            LibraryTaskBar(
+                task = task,
+                onCancel = {
+                    when (task.kind) {
+                        LibraryTaskPolicy.Kind.BUILTIN_DOWNLOAD -> {
+                            plazaCancelling = true
+                            plazaJob?.cancel()
+                            vm.postNotice("已取消下载，临时文件会自动清理")
+                        }
+                        LibraryTaskPolicy.Kind.COMMUNITY_IMPORT -> communityImportJob?.cancel()
+                        LibraryTaskPolicy.Kind.LOCAL_IMPORT -> if (pthImportCancellable) vm.cancelPthImport()
+                    }
+                },
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(horizontal = side)
+                    .padding(bottom = ModelLibraryGeometry.MINI_BAR_GAP_DP.dp),
+            )
+        } else if (currentRoleInfo != null) {
             CurrentVoiceMiniBar(
                 role = currentRoleInfo,
                 avatarRevision = avatarRevision,
@@ -750,16 +804,6 @@ private fun ModelEmptyCard(title: String, detail: String) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(title, color = GlassPalette.Ink, fontSize = 13.sp, fontWeight = FontWeight(700))
             Text(detail, color = GlassPalette.Ink2, fontSize = 11.sp)
-        }
-    }
-}
-
-@Composable
-private fun ModelStatusCard(status: String, percent: String, modifier: Modifier = Modifier) {
-    ModelSurfaceCard(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(status, Modifier.weight(1f), color = GlassPalette.Primary, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(percent, color = GlassPalette.Primary, fontSize = 11.sp, fontWeight = FontWeight(700))
         }
     }
 }

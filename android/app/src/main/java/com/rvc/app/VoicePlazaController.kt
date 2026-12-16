@@ -203,6 +203,9 @@ object VoicePlazaController {
                 }
 
             publish("正在测速选择最快下载源…", 2)
+            // 【第二波 5b】音色库任务条可取消：下载器是阻塞 IO，不看协程取消；在进度回调里发现任务已取消
+            // 就立刻抛出，下载器中止并返回失败，随后 ensureActive 让整单按「取消」收尾（不弹失败提示）。
+            val installJob = currentCoroutineContext()[kotlinx.coroutines.Job]
             try {
                 currentCoroutineContext().ensureActive()
                 plan.stagingDir.mkdirs()
@@ -221,12 +224,14 @@ object VoicePlazaController {
                     expectedSize = entry.pth.size,
                     expectedSha256 = entry.pth.sha256,
                     onProgress = { got, total ->
+                        if (installJob?.isActive == false) throw kotlinx.coroutines.CancellationException("下载已取消")
                         val denom = (total ?: entry.pth.size).coerceAtLeast(1L)
                         val pct = 5 + ((got * 45L) / denom).toInt()
                         publish("下载模型 ${formatMb(got)} / ${formatMb(denom)}", pct)
                     },
                 )
                 if (!pthOk) {
+                    currentCoroutineContext().ensureActive()
                     onStatus("下载「${entry.name}」模型失败或校验未通过，请重试")
                     return@runExclusiveImport null
                 }
@@ -247,12 +252,14 @@ object VoicePlazaController {
                         expectedSize = indexMeta.size,
                         expectedSha256 = indexMeta.sha256,
                         onProgress = { got, total ->
+                            if (installJob?.isActive == false) throw kotlinx.coroutines.CancellationException("下载已取消")
                             val denom = (total ?: indexMeta.size).coerceAtLeast(1L)
                             val pct = 52 + ((got * 18L) / denom).toInt()
                             publish("下载索引 ${formatMb(got)} / ${formatMb(denom)}", pct)
                         },
                     )
                     if (!idxOk) {
+                        currentCoroutineContext().ensureActive()
                         onStatus("下载「${entry.name}」特征索引失败，已整单取消以防音色失真")
                         return@runExclusiveImport null
                     }

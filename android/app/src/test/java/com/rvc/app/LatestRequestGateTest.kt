@@ -44,6 +44,8 @@ class LatestRequestGateTest {
     @Test fun pthCancelButtonOnlyShownWhileCancellable() {
         val src = listOf(File("src/main/java"), File("app/src/main/java"), File("android/app/src/main/java"))
             .first { it.isDirectory }.resolve("com/rvc/app/GlassRealModelScreen.kt").readText()
-        assertTrue(src.contains("if (pthImportCancellable) ModelActionPill(\"取消\") { vm.cancelPthImport() }"))
+        // 第二波 5b：导入状态改由底部任务条显示，「取消」只在 pth 转换真正可取消时出现。
+        assertTrue(src.contains("LibraryTaskPolicy.Kind.LOCAL_IMPORT -> if (pthImportCancellable) vm.cancelPthImport()"))
+        assertTrue(src.contains("localCancellable = pthImportCancellable,"))
     }
 }

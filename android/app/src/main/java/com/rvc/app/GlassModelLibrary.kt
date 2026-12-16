@@ -48,10 +48,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -260,6 +264,10 @@ internal fun ModelCoverCard(
     subtitleWarn: Boolean = false,
     onMenu: (() -> Unit)? = null,
     preview: CoverPreviewButton? = null,
+    /** 【第二波 5b】未安装内置音色的唯一主操作「下载」（与点卡片同一动作）。 */
+    onDownload: (() -> Unit)? = null,
+    /** 【第二波 5b】下载中：按 5% 档位的进度；非 null 时封面压暗并显示进度环与百分比。 */
+    progress: Int? = null,
 ) {
     val cardShape = RoundedCornerShape(G.CARD_CORNER_DP.dp)
     val coverShape = RoundedCornerShape(G.COVER_CORNER_DP.dp)
@@ -281,6 +289,7 @@ internal fun ModelCoverCard(
             .semantics {
                 this.selected = selected
                 if (selected) stateDescription = "使用中"
+                else if (progress != null) stateDescription = "下载中 $progress%"
             }
             .padding(8.dp),
     ) {
@@ -316,6 +325,21 @@ internal fun ModelCoverCard(
                     ink = if (stop) GlassPalette.libraryPlayingButtonInk() else GlassPalette.libraryCoverButtonInk(),
                     description = preview.description,
                     onClick = preview.onClick,
+                    modifier = Modifier.align(Alignment.BottomEnd),
+                )
+            }
+            if (progress != null) {
+                // 下载中：封面压暗 + 进度环 + 百分比（只随 5% 档位变化重绘这一张卡）。
+                Box(
+                    Modifier.matchParentSize().background(GlassPalette.libraryCoverDim()).clearAndSetSemantics { },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CoverProgressRing(progress)
+                }
+            } else if (onDownload != null) {
+                CoverDownloadButton(
+                    description = "下载：$title",
+                    onClick = onDownload,
                     modifier = Modifier.align(Alignment.BottomEnd),
                 )
             }
@@ -369,6 +393,100 @@ private fun CoverRoundButton(
         ) {
             Text(glyph, color = ink, fontSize = (visualSize * 0.42f).sp, fontWeight = FontWeight(800))
         }
+    }
+}
+
+/** 【第二波 5b】封面右下角的「下载」按钮：视觉圆 + 48dp 触控区，矢量下载箭头（不依赖字体回退）。 */
+@Composable
+private fun CoverDownloadButton(description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val ink = GlassPalette.libraryCoverButtonInk()
+    Box(
+        modifier.size(G.TOUCH_TARGET_DP.dp)
+            .clickable(role = Role.Button, onClickLabel = description, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(G.PLAY_BUTTON_VISUAL_DP.dp).clip(CircleShape).background(GlassPalette.libraryPlayButtonBg()).clearAndSetSemantics { },
+            contentAlignment = Alignment.Center,
+        ) {
+            Spacer(
+                Modifier.size(16.dp).drawBehind {
+                    val w = size.width
+                    val h = size.height
+                    val sw = 1.8.dp.toPx()
+                    val cap = androidx.compose.ui.graphics.StrokeCap.Round
+                    drawLine(ink, androidx.compose.ui.geometry.Offset(w * .5f, h * .12f), androidx.compose.ui.geometry.Offset(w * .5f, h * .62f), sw, cap = cap)
+                    drawLine(ink, androidx.compose.ui.geometry.Offset(w * .28f, h * .42f), androidx.compose.ui.geometry.Offset(w * .5f, h * .64f), sw, cap = cap)
+                    drawLine(ink, androidx.compose.ui.geometry.Offset(w * .72f, h * .42f), androidx.compose.ui.geometry.Offset(w * .5f, h * .64f), sw, cap = cap)
+                    drawLine(ink, androidx.compose.ui.geometry.Offset(w * .18f, h * .88f), androidx.compose.ui.geometry.Offset(w * .82f, h * .88f), sw, cap = cap)
+                },
+            )
+        }
+    }
+}
+
+/** 【第二波 5b】封面上的下载进度环：半透明轨道 + 进度弧 + 居中百分比。 */
+@Composable
+private fun CoverProgressRing(percent: Int) {
+    val ink = GlassPalette.libraryCoverButtonInk()
+    val track = GlassPalette.libraryProgressTrack()
+    Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+        Spacer(Modifier.matchParentSize().drawBehind { drawProgressArc(percent, track, ink, 4.dp.toPx()) })
+        Text("$percent%", color = ink, fontSize = 14.sp, fontWeight = FontWeight(700))
+    }
+}
+
+/** 进度弧：整圈轨道 + 从 12 点钟方向顺时针的进度弧，圆头笔画。 */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawProgressArc(percent: Int, track: Color, ink: Color, strokePx: Float) {
+    val inset = strokePx / 2f
+    val arcSize = androidx.compose.ui.geometry.Size(size.width - strokePx, size.height - strokePx)
+    val topLeft = androidx.compose.ui.geometry.Offset(inset, inset)
+    drawArc(track, startAngle = 0f, sweepAngle = 360f, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(strokePx))
+    drawArc(
+        ink,
+        startAngle = -90f,
+        sweepAngle = 360f * percent.coerceIn(0, 100) / 100f,
+        useCenter = false,
+        topLeft = topLeft,
+        size = arcSize,
+        style = Stroke(strokePx, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+    )
+}
+
+/**
+ * 【第二波 5b】导入 / 下载期间底部迷你条切换为任务条：小进度环 + 任务名 + 阶段，可取消时给「取消」。
+ * 与「当前音色」迷你条同尺寸、同材质（实色 + 描边 + 阴影，无模糊）；进度只按 5% 档位刷新。
+ */
+@Composable
+internal fun LibraryTaskBar(task: LibraryTaskPolicy.Task, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(22.dp)
+    Row(
+        modifier.fillMaxWidth().height(G.MINI_BAR_HEIGHT_DP.dp)
+            .shadow(12.dp, shape, ambientColor = GlassPalette.miniBarShadow(), spotColor = GlassPalette.miniBarShadow())
+            .clip(shape)
+            .background(GlassPalette.miniBarBg())
+            .border(1.dp, GlassPalette.miniBarRim(), shape)
+            .semantics(mergeDescendants = true) {
+                progressBarRangeInfo = ProgressBarRangeInfo(task.percent / 100f, 0f..1f)
+                liveRegion = LiveRegionMode.Polite
+            }
+            .padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val ink = GlassPalette.Primary
+        val track = GlassPalette.primarySoft()
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            Spacer(Modifier.matchParentSize().drawBehind { drawProgressArc(task.percent, track, ink, 3.dp.toPx()) })
+            Text("${task.percent}", color = GlassPalette.Ink, fontSize = 11.sp, fontWeight = FontWeight(700))
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(task.title, color = GlassPalette.Ink, fontSize = 14.sp, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(task.detail, color = GlassPalette.Ink2, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (task.cancellable) ModelActionPill("取消", onClick = onCancel)
+        Spacer(Modifier.width(8.dp))
     }
 }
 

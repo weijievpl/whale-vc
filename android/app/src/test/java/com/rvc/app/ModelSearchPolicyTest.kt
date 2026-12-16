@@ -46,7 +46,7 @@ class ModelSearchPolicyTest {
         assertTrue(screen.contains("ModelSearchPolicy.communityQuery(query)"))
         val effect = screen.substringAfter("LaunchedEffect(sourceTab) {").substringBefore("\n    }\n")
         assertTrue("切到魔搭按策略自动搜", effect.contains("ModelSearchPolicy.shouldAutoSearch(lastCommunityQuery, query)") && effect.contains("searchModels()"))
-        val search = screen.substringAfter("fullSpan(\"search\")").substringBefore("if (downloading)")
+        val search = screen.substringAfter("fullSpan(\"search\")").substringBefore("when (sourceTab) {")
         assertTrue("筛选收进搜索行", search.contains("ModelFilterButton("))
         assertTrue(search.contains("ModelSearchPolicy.hint(sourceTab)"))
         assertFalse("不再单独占一整行筛选胶囊", screen.contains("fullSpan(\"filters\")"))
