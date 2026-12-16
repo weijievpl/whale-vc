@@ -1,0 +1,46 @@
+/*
+ * Copyright (C) 2026 WhaleVC contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+package com.rvc.app.nativeengine
+
+/**
+ * 推理调度开关（每次开启变声时读一次，运行中不变；纯 JVM，可单测）。
+ *
+ * - P5 lowPriorityWorkers：特征 / 合成线程从 URGENT_AUDIO（-19）降到 DISPLAY（-4），ORT 建会话期间同样降到 -4，
+ *   使 ORT 自己的 intra-op 原生工作线程不再继承建会话线程的 -16；采集 / 播放实时线程（-19）不受影响。
+ *
+ * 开关只在开发者选项里出现，用于真机 A/B；默认值即推荐值。
+ */
+data class InferenceSchedule(
+    val lowPriorityWorkers: Boolean = true,
+)
+
+object InferenceSchedulePolicy {
+    const val KEY_LOW_PRIORITY = "perf_infer_low_priority"
+
+    /** android.os.Process.THREAD_PRIORITY_DISPLAY：高于普通后台、低于 UI 主线程（-10）与渲染线程。 */
+    const val WORKER_NICE_LOW = -4
+    /** android.os.Process.THREAD_PRIORITY_URGENT_AUDIO：旧行为，与采集 / 播放实时线程同级。 */
+    const val WORKER_NICE_LEGACY = -19
+
+    fun workerNice(schedule: InferenceSchedule): Int =
+        if (schedule.lowPriorityWorkers) WORKER_NICE_LOW else WORKER_NICE_LEGACY
+
+    /** 建 ORT 会话时临时切到的 nice；null = 保持调用线程原值（旧行为，ORT 工作线程继承 -16）。 */
+    fun sessionCreationNice(schedule: InferenceSchedule): Int? =
+        if (schedule.lowPriorityWorkers) WORKER_NICE_LOW else null
+
+    /** 遥测报告头里的一行：开关状态 + 实际生效的优先级（未测到的写「—」）。 */
+    fun summary(
+        schedule: InferenceSchedule,
+        featNice: Int?,
+        synNice: Int?,
+        ortWorkerNice: Int?,
+    ): String = buildString {
+        append("P5 推理让出 UI=").append(if (schedule.lowPriorityWorkers) "开" else "关（对照）")
+        append(" | nice 特征=").append(featNice?.toString() ?: "—")
+        append(" 合成=").append(synNice?.toString() ?: "—")
+        append(" ORT工作线程(继承)=").append(ortWorkerNice?.toString() ?: "—")
+    }
+}
