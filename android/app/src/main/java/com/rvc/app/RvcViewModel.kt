@@ -3060,6 +3060,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun publishRackConfiguration() {
         AppAudioPreview.updateRackConfiguration(rackJson() ?: return)
+        // 【声学 B1】后级配置挂到信箱，由合成线程在下一块前应用。
+        if (EchidnaRack.splitStages) EchidnaRack.requestPostConfiguration(rackParams().toPostJson())
     }
 
     fun setRackEnabled(v: Boolean) { _rackEnabled.value = v; core.prefs.edit().putBoolean("rack_enabled", v).apply(); publishRackConfiguration() }
@@ -3089,9 +3091,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         reverbOn = _reverbOn.value,
     )
 
-    /** 当前机架参数 → 兼容 EchidnaRack JSON 预设（供 AppAudioPreview 建引擎）。 */
-    fun rackJson(): String? {
-        val p = EchidnaRack.Params(
+    /** 当前机架参数 → 前级（采集线程）JSON；【声学 B1】拆分时只含高通 + 门。 */
+    fun rackJson(): String? = EchidnaRack.captureJson(rackParams())
+
+    private fun rackParams(): EchidnaRack.Params {
+        return EchidnaRack.Params(
             masterEnabled = _rackEnabled.value,
             gateOn = _gateOn.value,
             gateThresholdDb = _gateThresholdDb.value,
@@ -3106,7 +3110,6 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             reverbOn = _reverbOn.value,
             reverbWetPercent = _reverbWetPercent.value,
         )
-        return p.toJson()
     }
 
     // 实测延迟(prefs 持久化,杀后台不丢)

@@ -1288,6 +1288,9 @@ private fun AcousticTuningSwitches() {
     var frameWeights by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FRAME_WEIGHTS, true))
     }
+    var postRack by remember {
+        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_POST_RACK, true))
+    }
     SettingsSwitchRow(
         title = "播放端拐点限幅（A1）",
         subtitle = if (kneeLimiter) "−3dBFS 以下完全透明，只压过响的部分，即时生效" else "对照：全程 tanh 软削（旧行为）",
@@ -1341,6 +1344,15 @@ private fun AcousticTuningSwitches() {
         onCheckedChange = { on ->
             frameWeights = on
             prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_FRAME_WEIGHTS, on).apply()
+        },
+    )
+    SettingsSwitchRow(
+        title = "机架后级处理（B1）",
+        subtitle = if (postRack) "EQ / 压缩 / 混响作用在变声后的声音上，下次开启变声生效" else "对照：全部模块在变声前（旧行为）",
+        checked = postRack,
+        onCheckedChange = { on ->
+            postRack = on
+            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_POST_RACK, on).apply()
         },
         last = true,
     )

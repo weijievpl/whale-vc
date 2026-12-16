@@ -1,6 +1,14 @@
 package com.rvc.app
 
-/** Native, allocation-free DSP rack used on the audio capture path. */
+/**
+ * Native, allocation-free DSP rack.
+ *
+ * 【声学 B1】拆成前后两级（开发者开关，默认开，每次开启变声时定一次）：
+ * - 前级（采集线程，送进 RVC 之前）：只留高通 + 噪声门，清理麦克风底噪；
+ * - 后级（合成线程 emit 内、交给输出环之前）：EQ / 压缩 / 混响 / 限幅作用在**变声后**的声音上。
+ * 以前全部在前级：EQ 改不到变声后的音色，混响尾巴和提亮的齿音还会被 HuBERT 转成金属杂音。
+ * 同一套参数（预设与滑块）原样沿用，只是各模块换了位置，旧预设无需迁移数据。
+ */
 object EchidnaRack {
     @Volatile
     private var loaded = false
@@ -21,6 +29,18 @@ object EchidnaRack {
      */
     private val engine = QuiescentSlot<Long> { h -> nativeDestroy(h) }
     private val lifecycleLock = Any()
+    /** 【声学 B1】后级句柄：只由合成线程借用（处理 + 应用挂起的配置）。 */
+    private val postEngine = QuiescentSlot<Long> { h -> nativeDestroy(h) }
+    private val postPending = java.util.concurrent.atomic.AtomicReference<String?>(null)
+
+    /** 后级一次处理整块合成输出：最大档位（省电 500ms）为 24,000 个采样。 */
+    const val POST_MAX_FRAMES = 24_000
+
+    /** 本次会话是否前后级拆分（AppAudioPreview 在建机架前按开发者开关设定，会话内不变）。 */
+    @Volatile var splitStages: Boolean = true
+
+    /** 送给前级（采集线程）的配置：拆分时只含高通 + 门，否则为旧的全量配置。 */
+    fun captureJson(p: Params): String = if (splitStages) p.toPreJson() else p.toJson()
 
     val available: Boolean get() = loaded
 
@@ -70,7 +90,38 @@ object EchidnaRack {
         engine.use { h -> nativeProcess(h, input, output, frames) == 0 } ?: false
 
     fun release() {
-        synchronized(lifecycleLock) { engine.clear() }
+        synchronized(lifecycleLock) {
+            engine.clear()
+            postEngine.clear()
+            postPending.set(null)
+        }
+    }
+
+    /** 【声学 B1】建后级（会话启动线程）；拆分关闭时不建。 */
+    fun ensurePostEngine(sampleRate: Int, json: String): Boolean {
+        if (!splitStages || !load()) return false
+        return synchronized(lifecycleLock) {
+            postEngine.clear()
+            postPending.set(null)
+            val handle = nativeCreate(sampleRate, 1, 0, POST_MAX_FRAMES, json)
+            if (handle == 0L) return@synchronized false
+            postEngine.install(handle)
+            true
+        }
+    }
+
+    /** 配置线程：挂起一份后级配置，合成线程下一块处理前应用（不与处理并发改系数）。 */
+    fun requestPostConfiguration(json: String) {
+        postPending.set(json)
+    }
+
+    /** 合成线程唯一调用者：先应用挂起的配置，再原地处理整块变声输出。没有后级时原样返回 false。 */
+    fun processPost(buffer: FloatArray, frames: Int): Boolean {
+        if (!splitStages || frames <= 0 || frames > POST_MAX_FRAMES) return false
+        return postEngine.use { h ->
+            postPending.getAndSet(null)?.let { json -> runCatching { nativeConfigure(h, json) } }
+            nativeProcess(h, buffer, buffer, frames) == 0
+        } ?: false
     }
 
     fun version(): Int = if (load()) nativeVersion() else 0
@@ -93,6 +144,14 @@ object EchidnaRack {
         val reverbOn: Boolean = false,
         val reverbWetPercent: Float = 12f,
     ) {
+        /** 【声学 B1】前级：只保留高通与噪声门。 */
+        fun toPreJson(sampleRate: Int = 48000): String =
+            copy(eqOn = false, compOn = false, reverbOn = false).toJson(sampleRate)
+
+        /** 【声学 B1】后级：EQ / 压缩 / 混响，作用在变声后的声音上。 */
+        fun toPostJson(sampleRate: Int = 48000): String =
+            copy(gateOn = false, highpassOn = false).toJson(sampleRate)
+
         fun toJson(sampleRate: Int = 48000): String {
             val frequencies = listOf(120f, 400f, 1000f, 3000f, 8000f)
             val eqBands = frequencies.mapIndexed { index, frequency ->

@@ -835,6 +835,7 @@ class NativeRvcEngine(
             adaptiveCrossfade = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_ADAPTIVE_CROSSFADE, true),
             rmsAlign = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RMS_ALIGN, true),
             frameWeights = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FRAME_WEIGHTS, true),
+            postRack = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_POST_RACK, true),
         )
     }
 
@@ -1754,6 +1755,8 @@ class NativeRvcEngine(
         }
         // RMS 包络混合在合成线程、交给 onOutput 之前完成；rmsMix ≥ 0.999 时为零运算直通。
         RmsEnvelopeMix.apply(output, inputEnvelope, rmsMix)
+        // 【声学 B1】后级机架：EQ / 压缩 / 混响 / 限幅作用在变声后的声音上（合成线程，原生零分配；没有后级时直通）。
+        com.rvc.app.EchidnaRack.processPost(output, output.size)
         rememberOutputTail(output)
         onOutput(output)
         return output.size
@@ -1796,6 +1799,8 @@ class NativeRvcEngine(
                     )
                     prevTail = null
                     sola.reset()
+                    // 【声学 B1】静音块也过后级：混响尾巴与压缩释放自然收尾，不在门限处被一刀切断。
+                    com.rvc.app.EchidnaRack.processPost(output, output.size)
                     rememberOutputTail(output)
                     onOutput(output)
                     val t3 = System.nanoTime()

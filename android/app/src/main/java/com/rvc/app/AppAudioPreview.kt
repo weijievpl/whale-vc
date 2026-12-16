@@ -727,6 +727,8 @@ object AppAudioPreview {
                 }
                 val rnnOut = FloatArray(INPUT_BLOCK + 480)
                 // WhaleVC 自研 DSP 机架：开启时建引擎，麦克风先过机架再进 RVC
+                // 【声学 B1】本次会话是否前后级拆分：先定下来，前级配置与后级引擎都按它来。
+                EchidnaRack.splitStages = core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_POST_RACK, true)
                 val rackJson = core.rackJsonSafe()
                 var rack: EchidnaRack? = null
                 // Keep a transparent native rack alive even when disabled at session start,
@@ -734,6 +736,10 @@ object AppAudioPreview {
                 if (EchidnaRack.load()) {
                     if (EchidnaRack.ensureEngine(INPUT_RATE, 1, rackJson)) {
                         rack = EchidnaRack
+                        // 后级只在合成线程上处理变声后的输出；建失败时照常运行（后级原样直通）。
+                        if (EchidnaRack.splitStages && !EchidnaRack.ensurePostEngine(OUTPUT_RATE, core.rackPostJsonSafe())) {
+                            core.logNative("[rack] 后级机架创建失败，本次后级直通")
+                        }
                         onStatus("实时机架就绪（参数可无缝更新）")
                     } else {
                         onStatus("机架引擎创建失败，本次不启用机架")
