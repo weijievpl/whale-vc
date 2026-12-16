@@ -179,6 +179,8 @@ fun GlassSettingsScreen(
     }
     var advancedEngineOpen by remember { mutableStateOf(false) }
     var taps by remember { mutableIntStateOf(0) }
+    // 【第二波 4b】开发者选项默认隐藏：连点「版本」行 SettingsGeometry.DEVELOPER_UNLOCK_TAPS 次后才出现在页面最底部。
+    var developerUnlocked by remember { mutableStateOf(false) }
     // 【A3】无 journal 的孤立共享件备份：为空时整块不渲染，正常用户 0 视觉噪音。
     val retainedSummary by vm.retainedSharedSummary.collectAsStateWithLifecycle()
     var confirmPurge by remember { mutableStateOf(false) }
@@ -498,104 +500,6 @@ fun GlassSettingsScreen(
         }
         }
 
-        GlassEntrance(3) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.SECTION_SPACING_DP.dp)) {
-            var advancedOpen by remember { mutableStateOf(false) }
-            val expActiveCount = 0
-            val activeF0Label = nativeF0Backend.uppercase()
-            val summaryText = "F0 $activeF0Label · $nativeTier"
-            val chevronRot by animateFloatAsState(
-                targetValue = if (advancedOpen) 180f else 0f,
-                animationSpec = GlassMotion.snappy(motionOff),
-                label = "advanced-chevron",
-            )
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .glassMaterialCard()
-                    .padding(horizontal = SettingsGeometry.CARD_PADDING_DP.dp),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
-                        .semantics { stateDescription = SettingsGeometry.expandState(advancedOpen) }
-                        .clickable(onClickLabel = SettingsGeometry.expandAction(advancedOpen, "引擎与实验调优"), role = Role.Button) { advancedOpen = !advancedOpen }
-                        .padding(vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SettingsChipIcon(active = advancedOpen || expActiveCount > 0)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "引擎与实验调优",
-                            fontSize = 15.sp,
-                            color = GlassPalette.Ink,
-                            fontWeight = FontWeight(600),
-                        )
-                        Text(
-                            text = summaryText,
-                            fontSize = 11.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = GlassPalette.Ink3,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (expActiveCount > 0) {
-                        Text(
-                            text = "已开 $expActiveCount 项",
-                            fontSize = 10.5.sp,
-                            color = GlassPalette.Primary,
-                            fontWeight = FontWeight(600),
-                            modifier = Modifier
-                                .clip(GlassPalette.PillShape)
-                                .background(GlassPalette.primarySoft())
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Canvas(
-                        Modifier
-                            .size(12.dp)
-                            .graphicsLayer { rotationZ = chevronRot },
-                    ) {
-                        val p = Path().apply {
-                            moveTo(size.width * .18f, size.height * .34f)
-                            lineTo(size.width * .50f, size.height * .68f)
-                            lineTo(size.width * .82f, size.height * .34f)
-                        }
-                        drawPath(
-                            p,
-                            GlassPalette.Ink3,
-                            style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-                        )
-                    }
-                }
-
-                AnimatedVisibility(
-                    visible = advancedOpen,
-                    enter = if (motionOff) fadeIn(snap()) else expandVertically(tween(260)) + fadeIn(tween(220)),
-                    exit = if (motionOff) fadeOut(snap()) else shrinkVertically(tween(220)) + fadeOut(tween(160)),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 14.dp),
-                    ) {
-                        Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.Line))
-
-                        Text(
-                            text = "原生 48 kHz 流式管线：三线程实时链路为默认，旧的实验路径均已退役。",
-                            fontSize = 12.sp,
-                            color = GlassPalette.Ink3,
-                            modifier = Modifier.padding(top = 10.dp),
-                        )
-                    }
-                }
-            }
-        } }
-
         if (showQnnLicense) {
             val context = androidx.compose.ui.platform.LocalContext.current
             OverlayDialog(
@@ -730,83 +634,116 @@ fun GlassSettingsScreen(
         GlassEntrance(4) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
             SectionLabel2("诊断")
             Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.SECTION_SPACING_DP.dp)) {
-                // ===== 延迟分解卡（3 轨重叠时间轴） =====
+                // ===== 【第二波 4b】端到端延迟：默认收成一行摘要，点开再看时间轴与分解 =====
                 val blkSec = when (nativeTier) {
                     "power_save" -> 0.50
                     "advanced" -> 0.25
                     else -> 0.30
                 }
+                var latencyOpen by remember { mutableStateOf(false) }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .glassMaterialCard()
-                        .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                        .padding(horizontal = SettingsGeometry.CARD_PADDING_DP.dp),
                 ) {
                     Row(
-                        modifier = Modifier.padding(top = 16.dp),
-                        verticalAlignment = Alignment.Bottom,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
+                            .semantics { stateDescription = SettingsGeometry.expandState(latencyOpen) }
+                            .clickable(onClickLabel = SettingsGeometry.expandAction(latencyOpen, "端到端延迟"), role = Role.Button) { latencyOpen = !latencyOpen }
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            latencyMs?.toIntOrNull()?.let { "%.1f".format(it / 1000f) } ?: "—",
-                            fontSize = if (latencyMs == null) 22.sp else 40.sp,
-                            color = if (latencyMs == null) GlassPalette.Ink3 else GlassPalette.Ink,
-                            fontFamily = FontFamily.Monospace,
-                            letterSpacing = (-.04).sp,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight(700),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("秒", fontSize = 14.sp, color = GlassPalette.Ink3)
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            text = if (latencyMs == null) "待实测" else "脉冲回环实测",
-                            fontSize = 10.5.sp,
-                            color = if (latencyMs == null) GlassPalette.Ink3 else GlassPalette.Ok,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight(600),
-                            modifier = Modifier
-                                .clip(GlassPalette.PillShape)
-                                .background(if (latencyMs == null) GlassPalette.wellBackground() else GlassPalette.okSoft())
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("端到端延迟", fontSize = 14.sp, color = GlassPalette.Ink, fontWeight = FontWeight(500))
+                            Text(
+                                SettingsGeometry.latencySummary(latencyMs, lastBlockMs),
+                                fontSize = 11.5.sp,
+                                color = GlassPalette.Ink3,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Text(if (latencyOpen) "收起" else "展开", fontSize = 12.sp, color = GlassPalette.Primary, fontWeight = FontWeight(600))
                     }
-                    if (latencyMs == null) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "未测量 · 此格只显示端到端实测值，没有就不猜",
-                            fontSize = 11.5.sp,
-                            color = GlassPalette.Ink3,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                    } else Spacer(Modifier.height(12.dp))
-                    LatencyTimeline(blockSec = blkSec.toFloat(), lastBlockMs = lastBlockMs, reduceMotion = motionOff)
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "时间轴示意：步进叠在块长内，推理位于块末；总延迟还受系统缓冲影响",
-                        fontSize = 11.sp,
-                        color = GlassPalette.Ink3,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    LatencyInfoRow("块长", "%.2f s".format(blkSec), GlassPalette.Info)
-                    LatencyInfoRow("步进", "%.2f s".format((blkSec - 0.10).coerceAtLeast(0.05)), GlassPalette.Ok)
-                    LatencyInfoRow(
-                        "每块处理耗时",
-                        if (lastBlockMs > 0) "${lastBlockMs} ms" else "—",
-                        GlassPalette.Primary, last = true,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "来源：块长 / 步进取自引擎档位；每块处理耗时为本机实测；端到端为脉冲回环实测",
-                        fontSize = 10.sp,
-                        color = GlassPalette.Ink3,
-                    )
+                    AnimatedVisibility(
+                        visible = latencyOpen,
+                        enter = if (motionOff) fadeIn(snap()) else expandVertically() + fadeIn(),
+                        exit = if (motionOff) fadeOut(snap()) else shrinkVertically() + fadeOut(),
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
+                            Row(
+                                modifier = Modifier.padding(top = 4.dp),
+                                verticalAlignment = Alignment.Bottom,
+                            ) {
+                                Text(
+                                    latencyMs?.toIntOrNull()?.let { "%.1f".format(it / 1000f) } ?: "—",
+                                    fontSize = if (latencyMs == null) 22.sp else 40.sp,
+                                    color = if (latencyMs == null) GlassPalette.Ink3 else GlassPalette.Ink,
+                                    fontFamily = FontFamily.Monospace,
+                                    letterSpacing = (-.04).sp,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight(700),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("秒", fontSize = 14.sp, color = GlassPalette.Ink3)
+                                Spacer(Modifier.weight(1f))
+                                Text(
+                                    text = if (latencyMs == null) "待实测" else "脉冲回环实测",
+                                    fontSize = 10.5.sp,
+                                    color = if (latencyMs == null) GlassPalette.Ink3 else GlassPalette.Ok,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight(600),
+                                    modifier = Modifier
+                                        .clip(GlassPalette.PillShape)
+                                        .background(if (latencyMs == null) GlassPalette.wellBackground() else GlassPalette.okSoft())
+                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                            if (latencyMs == null) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "未测量 · 此格只显示端到端实测值，没有就不猜",
+                                    fontSize = 11.5.sp,
+                                    color = GlassPalette.Ink3,
+                                )
+                                Spacer(Modifier.height(10.dp))
+                            } else Spacer(Modifier.height(12.dp))
+                            LatencyTimeline(blockSec = blkSec.toFloat(), lastBlockMs = lastBlockMs, reduceMotion = motionOff)
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "时间轴示意：步进叠在块长内，推理位于块末；总延迟还受系统缓冲影响",
+                                fontSize = 11.sp,
+                                color = GlassPalette.Ink3,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            LatencyInfoRow("块长", "%.2f s".format(blkSec), GlassPalette.Info)
+                            LatencyInfoRow("步进", "%.2f s".format((blkSec - 0.10).coerceAtLeast(0.05)), GlassPalette.Ok)
+                            LatencyInfoRow(
+                                "每块处理耗时",
+                                if (lastBlockMs > 0) "${lastBlockMs} ms" else "—",
+                                GlassPalette.Primary, last = true,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "来源：块长 / 步进取自引擎档位；每块处理耗时为本机实测；端到端为脉冲回环实测",
+                                fontSize = 10.sp,
+                                color = GlassPalette.Ink3,
+                            )
+                        }
+                    }
                 }
                 val telemetryEnabled by vm.telemetryEnabled.collectAsStateWithLifecycle()
                 var audioTelemetryLine by remember { mutableStateOf(com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.compactStatusLine()) }
                 var uiTelemetryLine by remember { mutableStateOf(UiFrameTracker.shared.compactStatusLine()) }
-                LaunchedEffect(telemetryEnabled) {
-                    while (true) {
-                        audioTelemetryLine = com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.compactStatusLine()
-                        uiTelemetryLine = UiFrameTracker.shared.compactStatusLine()
-                        kotlinx.coroutines.delay(1000)
+                // 【第二波 4b】只在设置页可见时每秒刷新摘要：切到其它 Tab / 后台即暂停，不再常驻 1Hz 重组。
+                LaunchedEffect(telemetryEnabled, lifecycleOwner) {
+                    lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                        while (true) {
+                            audioTelemetryLine = com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.compactStatusLine()
+                            uiTelemetryLine = UiFrameTracker.shared.compactStatusLine()
+                            kotlinx.coroutines.delay(1000)
+                        }
                     }
                 }
                 Column(
@@ -900,7 +837,10 @@ fun GlassSettingsScreen(
                     "版本", "${vm.core.appVersionName()} · ${BuildConfig.GIT_BUILD_METADATA}", last = true,
                     onClick = {
                         taps++
-                        if (taps >= 5 && BuildConfig.DEBUG) { taps = 0; showOpenSourceNotices = false; onOpenDebug() }
+                        if (!developerUnlocked && SettingsGeometry.developerUnlockReached(taps)) {
+                            developerUnlocked = true
+                            vm.postNotice("已显示开发者选项（仅供调试，位于本页最底部）")
+                        }
                     },
                 )
             }
@@ -959,8 +899,8 @@ fun GlassSettingsScreen(
             }
         } }
 
-        // ===== 7. 开发者选项（仅供调试） =====
-        GlassEntrance(4) {
+        // ===== 7. 开发者选项（仅供调试；连点版本号解锁后才渲染） =====
+        if (developerUnlocked) GlassEntrance(4) {
             Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
                 SectionLabel2("开发者选项")
                 Column(
@@ -1003,6 +943,10 @@ fun GlassSettingsScreen(
                             }
                             Text("普通用户不会看到地址、JSON 字段或目录格式；这里只用于开发调试。", color = GlassPalette.Ink3, fontSize = 10.sp)
                         }
+                    }
+                    if (BuildConfig.DEBUG) {
+                        // 原「连点版本号进调试面板」入口保留在这里（仅调试包）。
+                        GlassSmallActionButton("打开调试面板", onClick = { showOpenSourceNotices = false; onOpenDebug() }, modifier = Modifier.fillMaxWidth())
                     }
                 }
             }
@@ -1196,42 +1140,6 @@ private fun RowScope.StreamParamTile(
             color = GlassPalette.Ink,
         )
         Text(hint, fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = GlassPalette.Ink3, maxLines = 1)
-    }
-}
-
-@Composable
-private fun SettingsChipIcon(active: Boolean) {
-    val shape = RoundedCornerShape(if (GlassPalette.skin == "eng") 8.dp else 10.dp)
-    val bg = if (active) GlassPalette.primarySoft() else GlassPalette.wellBackground()
-    val rim = if (active) GlassPalette.primaryRim() else GlassPalette.wellBorder()
-    val tint = if (active) GlassPalette.Primary else GlassPalette.Ink2
-    Box(
-        modifier = Modifier
-            .size(34.dp)
-            .clip(shape)
-            .background(bg)
-            .border(.8.dp, rim, shape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(Modifier.size(17.dp)) {
-            val w = size.width
-            val h = size.height
-            val sw = 1.55.dp.toPx()
-            val stroke = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            drawRoundRect(
-                tint,
-                topLeft = Offset(w * .24f, h * .24f),
-                size = Size(w * .52f, h * .52f),
-                cornerRadius = CornerRadius(w * .10f),
-                style = stroke,
-            )
-            for (f in floatArrayOf(.36f, .64f)) {
-                drawLine(tint, Offset(w * f, h * .08f), Offset(w * f, h * .24f), sw, cap = StrokeCap.Round)
-                drawLine(tint, Offset(w * f, h * .76f), Offset(w * f, h * .92f), sw, cap = StrokeCap.Round)
-                drawLine(tint, Offset(w * .08f, h * f), Offset(w * .24f, h * f), sw, cap = StrokeCap.Round)
-                drawLine(tint, Offset(w * .76f, h * f), Offset(w * .92f, h * f), sw, cap = StrokeCap.Round)
-            }
-        }
     }
 }
 

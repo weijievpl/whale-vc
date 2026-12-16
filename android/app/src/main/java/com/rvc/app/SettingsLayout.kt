@@ -24,6 +24,25 @@ object SettingsGeometry {
      */
     val GROUP_ORDER: List<String> = listOf("外观", "悬浮与快捷", "引擎与资源", "权限与设备", "诊断", "关于", "开发者选项")
 
+    /** 【第二波 4b】开发者选项默认隐藏：连点「版本」行这么多次后才出现（Android 惯例）。 */
+    const val DEVELOPER_UNLOCK_TAPS = 5
+
+    fun developerUnlockReached(taps: Int): Boolean = taps >= DEVELOPER_UNLOCK_TAPS
+
+    /**
+     * 【第二波 4b】诊断组「端到端延迟」收起时的一行摘要：有脉冲回环实测值就报实测值，
+     * 没有就如实写「未实测」（绝不猜测）；有单块处理实测时一并带上。
+     */
+    fun latencySummary(latencyMs: String?, lastBlockMs: Long): String {
+        val measured = latencyMs?.trim()?.toIntOrNull()?.takeIf { it > 0 }
+        val block = if (lastBlockMs > 0) "每块处理 $lastBlockMs ms" else null
+        return when {
+            measured != null -> listOfNotNull("%.1f 秒 · 脉冲回环实测".format(measured / 1000f), block).joinToString(" · ")
+            block != null -> "端到端未实测 · $block"
+            else -> "未实测 · 点开查看延迟构成"
+        }
+    }
+
     /** 读屏：强调色色块的名称（按色板顺序，第 6 颗为玫瑰色）。 */
     fun accentSwatchLabel(index: Int): String =
         if (index == ACCENT_SWATCH_COUNT - 1) "强调色 玫瑰" else "强调色 ${index + 1}"
