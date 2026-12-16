@@ -7,21 +7,30 @@ package com.rvc.app.island
 import com.rvc.app.LiveLevelHistory
 
 /**
- * 收起态胶囊的挖孔分栏几何（纯 JVM，可单测；第三波 6b）。
+ * 收起态胶囊的挖孔分栏几何（纯 JVM，可单测；第三波 6b，去 AI 味 I1 改为非对称分栏）。
  *
- * 胶囊以挖孔中心为锚点居中，旧版内容整体居中，摄像头会压在文字中间。现在固定为
- * 「左栏（状态点 + 音色名）| 挖孔留空 | 右栏（实时电平）」：左右两栏等宽，所以留空处的中心恰好是胶囊中心，
- * 也就是挖孔中心。胶囊宽度由这里唯一决定，宿主用同一个宽度做居中与磁吸，不再估算 128dp。
+ * 固定为「左栏（状态点 + 音色名）| 挖孔留空 | 右栏（实时电平）」。6b 版左右各 64dp 等宽：右栏的 3 柱电平
+ * 只有 18dp 却占了 64dp，左栏扣掉状态点只剩约 51dp，「科比man」只露出「科…」。
+ * 现在右栏收窄到 [RIGHT_DP]，左栏按「左侧系统状态栏（时间 + 首个图标）占用约 [STATUS_SAFE_LEFT_FRACTION]
+ * 屏宽」反推，夹在 [LEFT_MIN_DP]..[LEFT_MAX_DP]；胶囊不再以自身中心对准挖孔，而是以留空区中心
+ * [gapCenterDp] 对准挖孔中心（锚点计算见 CutoutAnchorCalculator 的 anchorOffsetPx）。
  */
 object IslandCapsuleLayout {
-    const val SIDE_DP = 64f
-    const val PADDING_DP = 14f
+    const val LEFT_MIN_DP = 64f
+    const val LEFT_MAX_DP = 84f
+    /** 右栏：3 柱电平 18dp + 余量。 */
+    const val RIGHT_DP = 36f
+    const val PADDING_DP = 12f
     /** 胶囊 Row 的子项间距（留空两侧各一份）。 */
-    const val SPACING_DP = 7f
+    const val SPACING_DP = 6f
     /** 摄像头两侧额外留白。 */
     const val HOLE_MARGIN_DP = 6f
     /** 没有顶部挖孔（或宽度未知）时中间只留一道细缝。 */
     const val MIN_GAP_DP = 4f
+    /** 左侧系统状态栏（时间 + 首个图标）大约占用的屏宽比例：胶囊左缘不越过这条线。 */
+    const val STATUS_SAFE_LEFT_FRACTION = 0.22f
+    /** 左栏里状态点 + 与名字的间距。 */
+    const val DOT_WITH_GAP_DP = 12f
 
     /** 中间留空 Spacer 的宽度：挖孔宽 + 两侧留白，扣掉 Row 已经在留空两侧各加的一份间距。 */
     fun gapDp(cutoutWidthPx: Int?, density: Float): Float {
@@ -30,11 +39,22 @@ object IslandCapsuleLayout {
         return (hole + HOLE_MARGIN_DP * 2f - SPACING_DP * 2f).coerceAtLeast(MIN_GAP_DP)
     }
 
-    /** 胶囊总宽：左右内边距 + 两栏 + 两份间距 + 中间留空。 */
-    fun widthDp(gapDp: Float): Float = PADDING_DP * 2f + SIDE_DP * 2f + SPACING_DP * 2f + gapDp
+    /** 左栏宽度：挖孔中心向左能用的空间（扣掉状态栏安全线、内边距、间距与半个留空），夹在 64..84dp。 */
+    fun leftDp(screenWidthDp: Float, cutoutCenterDp: Float?, gapDp: Float): Float {
+        if (screenWidthDp.isNaN() || screenWidthDp <= 0f) return LEFT_MIN_DP
+        val center = cutoutCenterDp?.takeIf { !it.isNaN() && it > 0f } ?: (screenWidthDp / 2f)
+        val room = center - screenWidthDp * STATUS_SAFE_LEFT_FRACTION - PADDING_DP - SPACING_DP - gapDp.coerceAtLeast(0f) / 2f
+        return room.coerceIn(LEFT_MIN_DP, LEFT_MAX_DP)
+    }
 
-    /** 留空区中心距胶囊左缘的距离；左右等宽时恒等于半宽，即挖孔中心。 */
-    fun gapCenterDp(gapDp: Float): Float = PADDING_DP + SIDE_DP + SPACING_DP + gapDp / 2f
+    /** 名字实际可用宽度（扣掉状态点与间距）。 */
+    fun nameRoomDp(leftDp: Float): Float = (leftDp - DOT_WITH_GAP_DP).coerceAtLeast(0f)
+
+    /** 胶囊总宽：左右内边距 + 两栏 + 两份间距 + 中间留空。 */
+    fun widthDp(gapDp: Float, leftDp: Float): Float = PADDING_DP * 2f + leftDp + RIGHT_DP + SPACING_DP * 2f + gapDp
+
+    /** 留空区中心距胶囊左缘的距离：宿主把这一点对准物理挖孔中心。 */
+    fun gapCenterDp(gapDp: Float, leftDp: Float): Float = PADDING_DP + leftDp + SPACING_DP + gapDp / 2f
 }
 
 /**

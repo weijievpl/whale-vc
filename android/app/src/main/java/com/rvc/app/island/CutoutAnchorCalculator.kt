@@ -23,6 +23,8 @@ object CutoutAnchorCalculator {
         safeInsetTopPx: Int,
         cutoutRects: List<RectPx>,
         fallbackTopPx: Int = 0,
+        /** 胶囊里需要对准挖孔中心的那一点距胶囊左缘的距离；null = 胶囊自身中心（旧行为）。 */
+        anchorOffsetPx: Int? = null,
     ): AnchorPx {
         val displayWidth = displayWidthPx.coerceAtLeast(0)
         val pillWidth = pillWidthPx.coerceIn(0, displayWidth)
@@ -30,7 +32,8 @@ object CutoutAnchorCalculator {
         val topRects = cutoutRects.filter { it.isValid() && it.top <= safeInsetTopPx.coerceAtLeast(0) }
         val targetRect = topRects.minByOrNull { abs(it.centerX - screenCenter) }
         val targetCenter = targetRect?.centerX ?: screenCenter
-        val x = (targetCenter - pillWidth / 2f).toInt().coerceIn(0, (displayWidth - pillWidth).coerceAtLeast(0))
+        val offset = anchorOffsetPx?.coerceIn(0, pillWidth)?.toFloat() ?: (pillWidth / 2f)
+        val x = (targetCenter - offset).toInt().coerceIn(0, (displayWidth - pillWidth).coerceAtLeast(0))
         val safeY = maxOf(targetRect?.top ?: 0, fallbackTopPx, 0)
         return AnchorPx(x, safeY)
     }
@@ -51,9 +54,10 @@ object CutoutAnchorCalculator {
         cutoutRects: List<RectPx>,
         magnetBandPx: Int,
         minimumTopPx: Int = 0,
+        anchorOffsetPx: Int? = null,
     ): AnchorPx {
         if (candidate.y > magnetBandPx.coerceAtLeast(0)) return candidate
-        val anchor = initialCollapsedAnchor(displayWidthPx, pillWidthPx, safeInsetTopPx, cutoutRects, fallbackTopPx = minimumTopPx)
+        val anchor = initialCollapsedAnchor(displayWidthPx, pillWidthPx, safeInsetTopPx, cutoutRects, fallbackTopPx = minimumTopPx, anchorOffsetPx = anchorOffsetPx)
         return anchor.copy(y = maxOf(anchor.y, minimumTopPx, 0))
     }
 
