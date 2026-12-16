@@ -105,6 +105,43 @@ internal object FrameWeights {
         for (j in 0 until frames) if (whisper[j]) out[j] = 0f
     }
 
+    /** 【声学 D3】瞬态：帧能量比上一帧跳升 ≥ 6dB、且一阶差分能量占比（高频比）≥ 0.3。 */
+    const val TRANSIENT_JUMP = 4f
+    const val TRANSIENT_HF_RATIO = 0.3f
+    /** 命中后保护 3 帧（30ms）。 */
+    const val TRANSIENT_FRAMES = 3
+
+    /**
+     * 爆破音 / 清辅音瞬态：能量突增且宽带（高频比高）的帧，及其后共 [TRANSIENT_FRAMES] 帧。
+     * 元音起音虽然也跳升，但能量集中在低频（高频比低），不算瞬态。返回命中次数。
+     */
+    fun transientMask(win: FloatArray, energies: FloatArray, lowEnergy: BooleanArray, frames: Int, upp: Int, out: BooleanArray): Int {
+        java.util.Arrays.fill(out, 0, frames, false)
+        var hits = 0
+        for (j in 1 until frames) {
+            if (lowEnergy[j]) continue
+            val previous = maxOf(energies[j - 1], 1e-9f)
+            if (energies[j] < previous * TRANSIENT_JUMP) continue
+            val start = j * upp
+            val end = minOf(win.size, start + upp)
+            var diff = 0.0
+            for (i in maxOf(start, 1) until end) {
+                val d = win[i] - win[i - 1]
+                diff += d.toDouble() * d
+            }
+            val hf = (diff / maxOf(1, end - start)) / (2.0 * energies[j] + 1e-12)
+            if (hf < TRANSIENT_HF_RATIO) continue
+            hits++
+            for (k in j until minOf(frames, j + TRANSIENT_FRAMES)) out[k] = true
+        }
+        return hits
+    }
+
+    /** 瞬态帧保护拉满、检索为 0。 */
+    fun applyTransient(mask: BooleanArray, frames: Int, out: FloatArray) {
+        for (j in 0 until frames) if (mask[j]) out[j] = 0f
+    }
+
     /** 10^(LOW_ENERGY_DB/10) */
     private const val DB_TO_POWER_LOW = 0.001f
 }
@@ -112,4 +149,6 @@ internal object FrameWeights {
 /** 【声学 D2】语气保留计数（特征线程写、报告读）。 */
 internal class ProsodyCounters {
     @Volatile var whisperFrames: Long = 0L
+    /** 【声学 D3】瞬态保护命中次数。 */
+    @Volatile var transients: Long = 0L
 }

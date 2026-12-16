@@ -721,6 +721,9 @@ class NativeRvcEngine(
     private val frameConfidence = FloatArray(T)
     /** 【声学 D2】耳语 / 气声帧（特征线程独占）与计数。 */
     private val frameWhisper = BooleanArray(T)
+    /** 【声学 D3】瞬态保护帧（特征线程独占）与本次变声起点（每分钟计数用）。 */
+    private val frameTransient = BooleanArray(T)
+    @Volatile private var acousticStartNs = 0L
     private val prosodyCounters = ProsodyCounters()
     /** 【声学 C3】输出侧共振峰偏移（合成线程独占；开关打开时才首次分配缓冲）。 */
     private val formantShifter by lazy(LazyThreadSafetyMode.NONE) { com.rvc.app.audio.FormantShifter(config.tier.blockSamples) }
@@ -850,6 +853,7 @@ class NativeRvcEngine(
             formantShift = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FORMANT_SHIFT, false),
             tracker = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_TRACKER, false),
             prosody = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_PROSODY, true),
+            transientGuard = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_TRANSIENT, true),
         )
     }
 
@@ -868,6 +872,29 @@ class NativeRvcEngine(
                 prosodyLabel = "开（耳语 / 气声 ${prosodyStats.whisperFrames} 帧 · 气泡音 ${refiner.fryFrames} 帧）",
             )
         }
+        // 【声学 D3】全套开关一行 + 每分钟修正计数一行（生成报告时才计算）。
+        val startNs = acousticStartNs
+        telemetry?.updateAcousticDetail(
+            switches = { com.rvc.app.audio.AcousticReport.switchLine(switches, com.rvc.app.audio.PlaybackLimiterStats.enabled) },
+            rates = {
+                com.rvc.app.audio.AcousticReport.ratesLine(
+                    com.rvc.app.audio.AcousticReport.Counts(
+                        limiterBlocks = com.rvc.app.audio.PlaybackLimiterStats.limitedBlocks,
+                        octaveFixes = refiner.octaveFixes,
+                        gapsFilled = refiner.gapsFilled,
+                        blipsRemoved = refiner.blipsRemoved,
+                        spikesSmoothed = refiner.spikesSmoothed,
+                        rangeKneeFrames = com.rvc.app.audio.PitchRangeSession.kneeFrames,
+                        trackerKneeFrames = tracker?.kneeFrames ?: 0L,
+                        trackerSoftenedFrames = tracker?.softenedIndexFrames ?: 0L,
+                        whisperFrames = prosodyStats.whisperFrames,
+                        fryFrames = refiner.fryFrames,
+                        transients = prosodyStats.transients,
+                    ),
+                    (System.nanoTime() - startNs) / 60e9,
+                )
+            },
+        )
     }
 
     private fun publishSchedule() {
@@ -1030,6 +1057,7 @@ class NativeRvcEngine(
     fun start() {
         schedule = readSchedule()
         acoustic = readAcoustic()
+        acousticStartNs = System.nanoTime()
         f0Refiner.prosodyGuard = acoustic.prosody
         // 【声学 D1】追踪器的角色中心取当前音域映射的角色参考音高（没有时按 180Hz）。
         frameDriver = if (acoustic.tracker) AdaptiveFrameDriver(
@@ -1414,11 +1442,14 @@ class NativeRvcEngine(
                 // 【声学 D1】追踪器要按帧调检索比例：开启时即使用户关了保护也保留原特征。
                 // 【声学 D2】耳语 / 气声要把检索清零：语气保留开启时同样保留原特征。
                 val prosody = acoustic.prosody
-                val keepRaw = generatorAtFeature.index != null && params.indexRate > 0.01f && (params.protect < 0.5f || driver != null || prosody)
+                // 【声学 D3】瞬态保护同样需要原特征。
+                val transientGuard = acoustic.transientGuard
+                val keepRaw = generatorAtFeature.index != null && params.indexRate > 0.01f &&
+                    (params.protect < 0.5f || driver != null || prosody || transientGuard)
                 // 【声学 A5】低能量帧（比本窗说话电平低 30dB 以上）检索比例 × 0.3；清音且低能量的帧在下方保护拉满。
                 val frameWeighting = acoustic.frameWeights
-                if (frameWeighting || driver != null || prosody) FrameWeights.frameEnergies(win48, T, UPP, frameEnergy)
-                if (frameWeighting || prosody) FrameWeights.lowEnergyMask(frameEnergy, T, frameEnergySort, frameLowEnergy)
+                if (frameWeighting || driver != null || prosody || transientGuard) FrameWeights.frameEnergies(win48, T, UPP, frameEnergy)
+                if (frameWeighting || prosody || transientGuard) FrameWeights.lowEnergyMask(frameEnergy, T, frameEnergySort, frameLowEnergy)
                 if (frameWeighting) FrameWeights.indexFactors(frameLowEnergy, T, frameIndexFactor)
                 val f0Advance = if (adv % 3 == 0) adv / 3 else 0
                 var tE = 0L
@@ -1471,7 +1502,7 @@ class NativeRvcEngine(
                 // 角色模型已由 C2 锁舒适区时不再叠加追踪器的防破音软拐点。
                 if (driver != null && rangeConfig == null) driver.applyPitch(f0)
                 hubOut.raw?.let { raw ->
-                    if (driver != null || frameWeighting || prosody) {
+                    if (driver != null || frameWeighting || prosody || transientGuard) {
                         when {
                             driver != null -> driver.weights(f0, if (frameWeighting) frameLowEnergy else null, params.protect >= 0.5f, frameProtectWeight)
                             frameWeighting -> FrameWeights.protectWeights(f0, frameLowEnergy, T, params.protect, frameProtectWeight)
@@ -1481,6 +1512,11 @@ class NativeRvcEngine(
                         if (prosody) {
                             prosodyCounters.whisperFrames += FrameWeights.whisperMask(f0, frameLowEnergy, T, frameWhisper)
                             FrameWeights.applyWhisper(frameWhisper, T, frameProtectWeight)
+                        }
+                        // 【声学 D3】爆破音 / 清辅音瞬态：命中后 30ms 保护拉满、检索为 0。
+                        if (transientGuard) {
+                            prosodyCounters.transients += FrameWeights.transientMask(win48, frameEnergy, frameLowEnergy, T, UPP, frameTransient)
+                            FrameWeights.applyTransient(frameTransient, T, frameProtectWeight)
                         }
                         NativeProtect.applyWeights(phone, raw, hubertEmb, T, frameProtectWeight)
                     } else {

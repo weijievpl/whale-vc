@@ -39,6 +39,9 @@ object AcousticTuning {
     /** D2：语气与气声保留（句尾慢滑音不平滑、耳语 / 气声保护拉满、气泡音判清音）。 */
     const val KEY_PROSODY = "acoustic_prosody"
 
+    /** D3：爆破音 / 清辅音瞬态保护。 */
+    const val KEY_TRANSIENT = "acoustic_transient"
+
     const val FCPE_THRESHOLD_STRICT = 0.02f
     const val FCPE_THRESHOLD_LEGACY = 0.006f
 
@@ -54,6 +57,7 @@ object AcousticTuning {
         val formantShift: Boolean = false,
         val tracker: Boolean = false,
         val prosody: Boolean = true,
+        val transientGuard: Boolean = true,
     ) {
         val fcpeThreshold: Float get() = if (fcpeStrict) FCPE_THRESHOLD_STRICT else FCPE_THRESHOLD_LEGACY
     }

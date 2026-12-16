@@ -1303,6 +1303,9 @@ private fun AcousticTuningSwitches() {
     var prosody by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_PROSODY, true))
     }
+    var transientGuard by remember {
+        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_TRANSIENT, true))
+    }
     SettingsSwitchRow(
         title = "播放端拐点限幅（A1）",
         subtitle = if (kneeLimiter) "−3dBFS 以下完全透明，只压过响的部分，即时生效" else "对照：全程 tanh 软削（旧行为）",
@@ -1401,6 +1404,15 @@ private fun AcousticTuningSwitches() {
         onCheckedChange = { on ->
             prosody = on
             prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_PROSODY, on).apply()
+        },
+    )
+    SettingsSwitchRow(
+        title = "爆破音瞬态保护（D3）",
+        subtitle = if (transientGuard) "b / p / t / k 起音后 30ms 保留原声，不糊成电流声，下次开启变声生效" else "对照：关闭瞬态保护（旧行为）",
+        checked = transientGuard,
+        onCheckedChange = { on ->
+            transientGuard = on
+            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_TRANSIENT, on).apply()
         },
         last = true,
     )
