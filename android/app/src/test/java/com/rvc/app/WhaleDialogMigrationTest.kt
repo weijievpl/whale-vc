@@ -56,15 +56,14 @@ class WhaleDialogMigrationTest {
         val files = root.walkTopDown().filter { it.isFile && it.extension == "kt" }
             .associate { it.relativeTo(root).invariantSeparatorsPath to it.readText() }
         val overlay = files.filterValues { it.contains("OverlayDialog(") }.keys
-        // 只剩旧版死代码（第四波 8b 清理）。
-        assertTrue("新代码不得再用 OverlayDialog：$overlay", overlay.all { it in setOf("RoleManageDialog.kt", "VoiceProfileDialog.kt") })
+        // 第四波 8b 已删除最后两处旧版死代码，全站不再有 OverlayDialog。
+        assertTrue("新代码不得再用 OverlayDialog：$overlay", overlay.isEmpty())
         val raw = files.filterValues { Regex("(?m)(window\\.Dialog\\(|^\\s*Dialog\\()").containsMatchIn(it) }.keys
         val allowed = setOf(
             "WhaleDialog.kt", // 统一骨架本身
             "GlassOfflineConvert.kt", // 变声工坊整页工具
             "GlassAppShell.kt", // 虚拟麦整页抽屉
             "GlassRealModelScreen.kt", // ModelScope 文件列表（虚拟化长列表）
-            "GlassModelScreen.kt", "GlassModelHub.kt", // 旧版死代码（第四波 8b 清理）
         )
         assertTrue("新弹窗请用 WhaleDialog / WhaleSheet：${raw - allowed}", allowed.containsAll(raw))
     }

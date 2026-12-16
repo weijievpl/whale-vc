@@ -245,11 +245,13 @@ class DeleteRoleSafetyTest {
 
     @Test
     fun `both role dialogs hide the delete entry for disk models`() {
-        val hub = source("GlassModelHub.kt")
-        assertTrue("主界面弹窗应识别 disk: 角色", hub.contains("val isDiskRole = role.modelId.startsWith(\"disk:\")"))
-        assertTrue("主界面弹窗应给出非破坏性提示", hub.contains("外部磁盘目录模型"))
-        assertTrue("旧版弹窗应识别 disk: 角色", source("RoleManageDialog.kt").contains("role.modelId.startsWith(\"disk:\")"))
-        assertTrue("旧版弹窗应给出非破坏性提示", source("RoleManageDialog.kt").contains("外部磁盘目录模型"))
+        // 【第四波 8b】旧版两个角色弹窗（GlassModelHub / RoleManageDialog.kt）随旧模型页删除，
+        // 唯一的角色菜单是音色库的 RoleCardMenuDialog。
+        val menu = source("GlassModelLibrary.kt").substringAfter("internal fun RoleCardMenuDialog(")
+        assertTrue("角色菜单应识别 disk: 角色", menu.contains("val isDiskRole = role.modelId.startsWith(\"disk:\")"))
+        assertTrue("角色菜单应给出非破坏性提示", menu.contains("外部磁盘目录模型"))
+        assertTrue("disk: 角色不渲染删除入口", menu.substringAfter("if (isDiskRole) {").substringBefore("} else {").contains("外部磁盘目录模型"))
+        assertFalse("旧版弹窗已删除", source("GlassModelHub.kt").contains("RoleManageDialog"))
     }
 
     @Test

@@ -32,8 +32,6 @@ class WhaleDesignTokensTest {
 
     /** 存量 .5sp 半档字号基线：只允许下调；新文件一律为 0。 */
     private val halfStepBaseline = mapOf(
-        "com/rvc/app/GlassModelHub.kt" to 8,
-        "com/rvc/app/GlassModelScreen.kt" to 3,
         "com/rvc/app/GlassOfflineConvert.kt" to 7,
         "com/rvc/app/GlassRackScreen.kt" to 10,
         "com/rvc/app/GlassSettingsScreen.kt" to 21,

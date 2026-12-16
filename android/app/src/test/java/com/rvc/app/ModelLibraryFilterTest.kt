@@ -67,7 +67,7 @@ class ModelLibraryFilterTest {
     }
 
     @Test fun filterLabelsMatchVisualSpecOrder() {
-        assertEquals(listOf("全部", "男声", "女声", "角色", "最近使用"), LibraryFilter.entries.map { it.label })
+        assertEquals(listOf("全部", "男声", "女声", "角色", "全音域", "最近使用"), LibraryFilter.entries.map { it.label })
     }
 
     @Test fun tagNormalizationMapsAliasesAndKeepsCustomTags() {

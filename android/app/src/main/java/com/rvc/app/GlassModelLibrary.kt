@@ -58,6 +58,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rvc.app.ui.design.WhaleGlyph
+import com.rvc.app.ui.design.WhaleGlyphIcon
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
@@ -96,7 +98,7 @@ internal fun ModelSearchField(
     modifier: Modifier = Modifier,
     onSearch: (() -> Unit)? = null,
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = WhaleRadius.Medium
     BasicTextField(
         value = value,
         onValueChange = onValue,
@@ -105,15 +107,15 @@ internal fun ModelSearchField(
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .semantics { contentDescription = hint },
         singleLine = true,
-        textStyle = TextStyle(color = GlassPalette.Ink, fontSize = 13.sp),
+        textStyle = TextStyle(color = GlassPalette.Ink, fontSize = WhaleType.Callout),
         keyboardOptions = KeyboardOptions(imeAction = if (onSearch != null) ImeAction.Search else ImeAction.Done),
         keyboardActions = KeyboardActions(onSearch = { onSearch?.invoke() }),
         decorationBox = { inner ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("⌕", Modifier.clearAndSetSemantics { }, color = GlassPalette.Ink3, fontSize = 15.sp)
+                WhaleGlyphIcon(WhaleGlyph.SEARCH, tint = GlassPalette.Ink3, size = 16.dp)
                 Spacer(Modifier.width(8.dp))
                 Box(Modifier.weight(1f)) {
-                    if (value.isEmpty()) Text(hint, Modifier.clearAndSetSemantics { }, color = GlassPalette.Ink3, fontSize = 13.sp, maxLines = 1)
+                    if (value.isEmpty()) Text(hint, Modifier.clearAndSetSemantics { }, color = GlassPalette.Ink3, fontSize = WhaleType.Callout, maxLines = 1)
                     inner()
                 }
             }
@@ -121,7 +123,7 @@ internal fun ModelSearchField(
     )
 }
 
-/** 分类筛选胶囊：全部 / 男声 / 女声 / 角色 / 最近使用。 */
+/** 分类筛选胶囊：全部 / 男声 / 女声 / 角色 / 全音域 / 最近使用。 */
 @Composable
 internal fun ModelFilterChips(selected: LibraryFilter, onSelect: (LibraryFilter) -> Unit) {
     Row(
@@ -143,7 +145,7 @@ internal fun ModelFilterChips(selected: LibraryFilter, onSelect: (LibraryFilter)
                 Text(
                     filter.label,
                     color = if (active) GlassPalette.filterChipSelectedInk() else GlassPalette.Ink2,
-                    fontSize = 12.sp,
+                    fontSize = WhaleType.Caption,
                     fontWeight = if (active) FontWeight(700) else FontWeight(500),
                     maxLines = 1,
                 )
@@ -182,7 +184,7 @@ internal fun ModelFilterButton(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Text(selected.label, color = ink, fontSize = 12.sp, fontWeight = if (active) FontWeight(700) else FontWeight(500), maxLines = 1)
+            Text(selected.label, color = ink, fontSize = WhaleType.Caption, fontWeight = if (active) FontWeight(700) else FontWeight(500), maxLines = 1)
             FilterChevron(expanded = expanded, color = ink)
         }
         if (expanded) {
@@ -192,7 +194,7 @@ internal fun ModelFilterButton(
                 onDismissRequest = onDismiss,
                 properties = androidx.compose.ui.window.PopupProperties(focusable = true),
             ) {
-                val panel = RoundedCornerShape(20.dp)
+                val panel = WhaleRadius.Large
                 Box(
                     Modifier
                         .widthIn(max = G.FILTER_POPUP_MAX_WIDTH_DP.dp)
@@ -293,12 +295,12 @@ internal fun ModelCoverCard(
                         .clearAndSetSemantics { },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("✓", color = GlassPalette.librarySelectedBadgeInk(), fontSize = 13.sp, fontWeight = FontWeight(800))
+                    WhaleGlyphIcon(WhaleGlyph.CHECK, tint = GlassPalette.librarySelectedBadgeInk(), size = 14.dp)
                 }
             }
             if (onMenu != null) {
                 CoverRoundButton(
-                    glyph = "⋯",
+                    glyph = WhaleGlyph.MORE,
                     visualSize = G.MENU_BUTTON_VISUAL_DP,
                     background = GlassPalette.libraryMenuButtonBg(),
                     ink = GlassPalette.libraryCoverButtonInk(),
@@ -310,7 +312,7 @@ internal fun ModelCoverCard(
             if (preview != null) {
                 val stop = preview.icon == LibraryPreviewPolicy.Icon.STOP
                 CoverRoundButton(
-                    glyph = if (stop) "■" else "▶",
+                    glyph = if (stop) WhaleGlyph.STOP else WhaleGlyph.PLAY,
                     visualSize = G.PLAY_BUTTON_VISUAL_DP,
                     background = if (stop) GlassPalette.libraryPlayingButtonBg() else GlassPalette.libraryPlayButtonBg(),
                     ink = if (stop) GlassPalette.libraryPlayingButtonInk() else GlassPalette.libraryCoverButtonInk(),
@@ -340,7 +342,7 @@ internal fun ModelCoverCard(
             title,
             Modifier.padding(horizontal = 4.dp),
             color = GlassPalette.Ink,
-            fontSize = 14.sp,
+            fontSize = WhaleType.Body,
             fontWeight = FontWeight(700),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -353,7 +355,7 @@ internal fun ModelCoverCard(
                 subtitleWarn -> GlassPalette.Warn
                 else -> GlassPalette.Ink3
             },
-            fontSize = 11.sp,
+            fontSize = WhaleType.Micro,
             fontWeight = if (selected) FontWeight(700) else FontWeight(500),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -364,7 +366,7 @@ internal fun ModelCoverCard(
 /** 封面上的圆形按钮：视觉圆 [visualSize]，触控区不小于 48dp。 */
 @Composable
 private fun CoverRoundButton(
-    glyph: String,
+    glyph: WhaleGlyph,
     visualSize: Float,
     background: Color,
     ink: Color,
@@ -382,7 +384,7 @@ private fun CoverRoundButton(
             Modifier.size(visualSize.dp).clip(CircleShape).background(background).clearAndSetSemantics { },
             contentAlignment = Alignment.Center,
         ) {
-            Text(glyph, color = ink, fontSize = (visualSize * 0.42f).sp, fontWeight = FontWeight(800))
+            WhaleGlyphIcon(glyph, tint = ink, size = (visualSize * 0.5f).dp)
         }
     }
 }
@@ -424,7 +426,7 @@ private fun CoverProgressRing(percent: Int) {
     val track = GlassPalette.libraryProgressTrack()
     Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
         Spacer(Modifier.matchParentSize().drawBehind { drawProgressArc(percent, track, ink, 4.dp.toPx()) })
-        Text("$percent%", color = ink, fontSize = 14.sp, fontWeight = FontWeight(700))
+        Text("$percent%", color = ink, fontSize = WhaleType.Body, fontWeight = FontWeight(700))
     }
 }
 
@@ -451,7 +453,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawProgressArc(per
  */
 @Composable
 internal fun LibraryTaskBar(task: LibraryTaskPolicy.Task, onCancel: () -> Unit, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(22.dp)
+    val shape = WhaleRadius.Large
     Row(
         modifier.fillMaxWidth().height(G.MINI_BAR_HEIGHT_DP.dp)
             .shadow(12.dp, shape, ambientColor = GlassPalette.miniBarShadow(), spotColor = GlassPalette.miniBarShadow())
@@ -469,12 +471,12 @@ internal fun LibraryTaskBar(task: LibraryTaskPolicy.Task, onCancel: () -> Unit, 
         val track = GlassPalette.primarySoft()
         Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
             Spacer(Modifier.matchParentSize().drawBehind { drawProgressArc(task.percent, track, ink, 3.dp.toPx()) })
-            Text("${task.percent}", color = GlassPalette.Ink, fontSize = 11.sp, fontWeight = FontWeight(700))
+            Text("${task.percent}", color = GlassPalette.Ink, fontSize = WhaleType.Micro, fontWeight = FontWeight(700))
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(task.title, color = GlassPalette.Ink, fontSize = 14.sp, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(task.detail, color = GlassPalette.Ink2, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(task.title, color = GlassPalette.Ink, fontSize = WhaleType.Body, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(task.detail, color = GlassPalette.Ink2, fontSize = WhaleType.Micro, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (task.cancellable) ModelActionPill("取消", onClick = onCancel)
         Spacer(Modifier.width(8.dp))
@@ -490,7 +492,7 @@ internal fun GradientCover(name: String, modifier: Modifier) {
             name.trim().take(1).uppercase().ifEmpty { "?" },
             Modifier.clearAndSetSemantics { },
             color = GlassPalette.coverInitialInk(),
-            fontSize = 44.sp,
+            fontSize = WhaleType.Display,
             fontWeight = FontWeight.Bold,
         )
     }
@@ -523,7 +525,7 @@ internal fun RemoteCoverView(name: String, coverUrl: String?, modifier: Modifier
     }
 }
 
-/** 内嵌在网格里的虚线「＋ 导入模型」卡，支持 .pth / .index / .zip。 */
+/** 内嵌在网格里的虚线「导入模型」卡，支持 .pth / .index / .zip。 */
 @Composable
 internal fun ImportModelTile(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(G.CARD_CORNER_DP.dp)
@@ -547,14 +549,14 @@ internal fun ImportModelTile(onClick: () -> Unit, modifier: Modifier = Modifier)
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(G.COVER_ASPECT_RATIO), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("＋", color = GlassPalette.libraryImportTileInk(), fontSize = 34.sp, fontWeight = FontWeight(500))
+                WhaleGlyphIcon(WhaleGlyph.PLUS, tint = GlassPalette.libraryImportTileInk(), size = 32.dp)
                 Spacer(Modifier.height(6.dp))
-                Text("导入模型", color = GlassPalette.libraryImportTileInk(), fontSize = 14.sp, fontWeight = FontWeight(700))
+                Text("导入模型", color = GlassPalette.libraryImportTileInk(), fontSize = WhaleType.Body, fontWeight = FontWeight(700))
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text(".pth / .index / .zip", color = GlassPalette.Ink3, fontSize = 11.sp, maxLines = 1)
-        Text("本机转换 · 不上传", Modifier.padding(vertical = 2.dp), color = GlassPalette.Ink3, fontSize = 11.sp, maxLines = 1)
+        Text(".pth / .index / .zip", color = GlassPalette.Ink3, fontSize = WhaleType.Micro, maxLines = 1)
+        Text("本机转换 · 不上传", Modifier.padding(vertical = 2.dp), color = GlassPalette.Ink3, fontSize = WhaleType.Micro, maxLines = 1)
     }
 }
 
@@ -571,7 +573,7 @@ internal fun CurrentVoiceMiniBar(
     onOpenParams: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(22.dp)
+    val shape = WhaleRadius.Large
     val name = role.name.replace('_', ' ')
     Row(
         modifier.fillMaxWidth().height(G.MINI_BAR_HEIGHT_DP.dp)
@@ -585,12 +587,12 @@ internal fun CurrentVoiceMiniBar(
         RoleAvatarView(name, role.dir, size = 46.dp, corner = 14.dp, revision = avatarRevision)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) { }) {
-            Text("当前音色", color = GlassPalette.Ink3, fontSize = 10.sp, maxLines = 1)
-            Text(name, color = GlassPalette.Ink, fontSize = 14.sp, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("当前音色", color = GlassPalette.Ink3, fontSize = WhaleType.Micro, maxLines = 1)
+            Text(name, color = GlassPalette.Ink, fontSize = WhaleType.Body, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                if (running) "实时试听中 · 参数实时生效" else "待命 · 点 ▶ 开始实时试听",
+                if (running) "实时试听中 · 参数实时生效" else "待命 · 点右侧播放键开始实时试听",
                 color = if (running) GlassPalette.Primary else GlassPalette.Ink2,
-                fontSize = 10.sp,
+                fontSize = WhaleType.Micro,
                 maxLines = 1,
             )
         }
@@ -610,11 +612,10 @@ internal fun CurrentVoiceMiniBar(
                     .clearAndSetSemantics { },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    if (running) "■" else "▶",
-                    color = if (running) GlassPalette.libraryPlayingButtonInk() else GlassPalette.Primary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight(800),
+                WhaleGlyphIcon(
+                    if (running) WhaleGlyph.STOP else WhaleGlyph.PLAY,
+                    tint = if (running) GlassPalette.libraryPlayingButtonInk() else GlassPalette.Primary,
+                    size = 18.dp,
                 )
             }
         }
@@ -641,19 +642,19 @@ internal fun VoiceParamsSheet(vm: RvcViewModel, roleName: String, onDismiss: () 
         subtitle = "拖动即时作用于正在试听的引擎，不会中断试听",
         onDismiss = onDismiss,
     ) {
-        Text("升降调 ${keyValue.toInt()}", color = GlassPalette.Ink2, fontSize = 12.sp)
+        Text("升降调 ${keyValue.toInt()}", color = GlassPalette.Ink2, fontSize = WhaleType.Caption)
         Slider(value = keyValue, onValueChange = { vm.setDebugKey(it.toInt().toString()) }, valueRange = -12f..12f, modifier = Modifier.fillMaxWidth())
-        Text("音量包络 RMS ${VoiceParamText.format(rmsValue)}（1 = 保留模型包络）", color = GlassPalette.Ink2, fontSize = 12.sp)
+        Text("音量包络 RMS ${VoiceParamText.format(rmsValue)}（1 = 保留模型包络）", color = GlassPalette.Ink2, fontSize = WhaleType.Caption)
         Slider(value = rmsValue, onValueChange = { vm.setDebugRms(VoiceParamText.format(it)) }, valueRange = 0f..1f, modifier = Modifier.fillMaxWidth())
-        Text("检索率 indexRate ${VoiceParamText.format(idxValue)}", color = GlassPalette.Ink2, fontSize = 12.sp)
+        Text("检索率 indexRate ${VoiceParamText.format(idxValue)}", color = GlassPalette.Ink2, fontSize = WhaleType.Caption)
         Slider(value = idxValue, onValueChange = { vm.setDebugIdx(VoiceParamText.format(it)) }, valueRange = 0f..1f, modifier = Modifier.fillMaxWidth())
-        Text("辅音保护 ${VoiceParamText.format(protValue)}（0.5 = 关闭）", color = GlassPalette.Ink2, fontSize = 12.sp)
+        Text("辅音保护 ${VoiceParamText.format(protValue)}（0.5 = 关闭）", color = GlassPalette.Ink2, fontSize = WhaleType.Caption)
         Slider(value = protValue, onValueChange = { vm.setDebugProt(VoiceParamText.format(it)) }, valueRange = 0f..0.5f, modifier = Modifier.fillMaxWidth())
         WhaleButton("恢复默认", onClick = { vm.resetVoiceParams() }, tier = WhaleButtonTier.SMALL)
     }
 }
 
-/** 「＋ 导入模型」的格式选择：两个入口都直接拉起系统文件选择器。 */
+/** 「导入模型」的格式选择：两个入口都直接拉起系统文件选择器。 */
 @Composable
 internal fun ImportChooserDialog(onPth: () -> Unit, onZip: () -> Unit, onDismiss: () -> Unit) {
     WhaleDialog(
@@ -697,7 +698,7 @@ internal fun RoleCardMenuDialog(
         WhaleButton("更换封面图片", onClick = { onDismiss(); onChangeCover() }, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE)
 
         if (!isDiskRole) {
-            Text("重命名", color = GlassPalette.Ink2, fontSize = 12.sp, fontWeight = FontWeight(600))
+            Text("重命名", color = GlassPalette.Ink2, fontSize = WhaleType.Caption, fontWeight = FontWeight(600))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BasicTextField(
                     value = newName,
@@ -707,7 +708,7 @@ internal fun RoleCardMenuDialog(
                         .padding(horizontal = 12.dp, vertical = 12.dp)
                         .semantics { contentDescription = "新名称" },
                     singleLine = true,
-                    textStyle = TextStyle(color = GlassPalette.Ink, fontSize = 13.sp),
+                    textStyle = TextStyle(color = GlassPalette.Ink, fontSize = WhaleType.Callout),
                 )
                 val canSave = !savingName && newName.isNotBlank() && newName.trim() != role.name
                 if (canSave || savingName) {
@@ -726,8 +727,8 @@ internal fun RoleCardMenuDialog(
             }
         }
 
-        Text("分类标签", color = GlassPalette.Ink2, fontSize = 12.sp, fontWeight = FontWeight(600))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("分类标签", color = GlassPalette.Ink2, fontSize = WhaleType.Caption, fontWeight = FontWeight(600))
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             RoleTags.EDITABLE.forEach { tag ->
                 val on = tag in editedTags
                 val chipShape = GlassPalette.PillShape
@@ -748,20 +749,22 @@ internal fun RoleCardMenuDialog(
                             .border(1.dp, if (on) GlassPalette.filterChipSelectedRim() else GlassPalette.filterChipRim(), chipShape)
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                     ) {
-                        Text((if (on) "✓ " else "") + tag,
-                            color = if (on) GlassPalette.filterChipSelectedInk() else GlassPalette.Ink2,
-                            fontSize = 12.sp, fontWeight = FontWeight(if (on) 700 else 500))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (on) WhaleGlyphIcon(WhaleGlyph.CHECK, tint = GlassPalette.filterChipSelectedInk(), size = 12.dp)
+                            Text(tag, color = if (on) GlassPalette.filterChipSelectedInk() else GlassPalette.Ink2,
+                                fontSize = WhaleType.Caption, fontWeight = FontWeight(if (on) 700 else 500))
+                        }
                     }
                 }
             }
         }
 
         if (isDiskRole) {
-            Text("外部磁盘目录模型，请在文件管理器中重命名或删除", color = GlassPalette.Ink3, fontSize = 12.sp)
+            Text("外部磁盘目录模型，请在文件管理器中重命名或删除", color = GlassPalette.Ink3, fontSize = WhaleType.Caption)
         } else {
             if (isCurrent && confirmDel) {
                 Text("这是当前使用中的模型：删除前会先停止试听与注入，然后切到下一个可用模型。",
-                    color = GlassPalette.Warn, fontSize = 12.sp)
+                    color = GlassPalette.Warn, fontSize = WhaleType.Caption)
             }
             WhaleButton(
                 if (confirmDel) "再次点击确认删除" else "删除该模型",
