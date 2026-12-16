@@ -4068,6 +4068,13 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     private var statsJob: kotlinx.coroutines.Job? = null
 
+    /** 【性能 P2】界面是否可见（Activity onStart / onStop 写入）：决定轮询节奏与是否发布只给界面看的状态。 */
+    @Volatile private var uiVisible = true
+
+    fun setUiVisible(visible: Boolean) {
+        uiVisible = visible
+    }
+
     /** 开启吞吐统计（总线页可见时调用）。 */
     fun startInjectStats() {
         if (statsJob?.isActive == true) return
@@ -4076,7 +4083,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             var lastEng = 0L
             var lastT = System.currentTimeMillis()
             while (true) {
-                kotlinx.coroutines.delay(1000)
+                // 【性能 P2】界面可见时每秒一次；切后台降为 5 秒一次（变声常挂在后台用）。
+                kotlinx.coroutines.delay(StatusPollPolicy.intervalMs(uiVisible))
+                val visible = StatusPollPolicy.publishesUiOnlyState(uiVisible)
                 val t = System.currentTimeMillis()
                 val dt = (t - lastT).coerceAtLeast(1)
                 val levels = AppAudioPreview.liveLevels()
@@ -4087,14 +4096,16 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 // 而 0.03 以下一律显示 −∞。用户说话时的 0.02~0.03 低音量段
                 // 就会被显示成 −∞，视觉上等同于"输入一直是 0"。
                 // 这里把**原始 RMS** 一并记录，让诊断能区分"真没信号"和"阈值太高"。
-                _inputLevelRaw.value = levels.first
-                _inputLevel.value = levels.first
-                _outputLevel.value = levels.second
-                val latency = AppAudioPreview.nativeLatencyValues()
-                _inferenceBlockMs.value = latency.first
-                _lagP50Ms.value = latency.second
-                _activeBlockBudgetMs.value = AppAudioPreview.activeTierBlockMs()
-                _activeOutRingMs.value = AppAudioPreview.activeOutRingMs()
+                if (visible) {
+                    _inputLevelRaw.value = levels.first
+                    _inputLevel.value = levels.first
+                    _outputLevel.value = levels.second
+                    val latency = AppAudioPreview.nativeLatencyValues()
+                    _inferenceBlockMs.value = latency.first
+                    _lagP50Ms.value = latency.second
+                    _activeBlockBudgetMs.value = AppAudioPreview.activeTierBlockMs()
+                    _activeOutRingMs.value = AppAudioPreview.activeOutRingMs()
+                }
                 com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.updateSessionRuntimeFlags(
                     earbackEnabled = _earbackEnabled.value,
                     injectMode = _injectMode.value.name,
@@ -4164,16 +4175,18 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 val info = AppAudioPreview.nativePerf()
                 if (!info.isNullOrEmpty()) {
                     rawInfo = info
-                    _engineDetail.value = rawInfo
-                    _indexLoaded.value = null
-                    _protEffective.value = null
-                    _engineMode.value = rawInfo.substringAfter("backend:", "ORT").substringBefore(';')
-                    _f0Backend.value = core.prefs.getString("f0_backend", "rmvpe") ?: "rmvpe"
-                    _f0BackendReason.value = null
-                    _engineCtxOk.value = null
-                    _engineFailReason.value = null
-                    _audioErrCount.value = null
-                    _audioErrLast.value = ""
+                    if (visible) {
+                        _engineDetail.value = rawInfo
+                        _indexLoaded.value = null
+                        _protEffective.value = null
+                        _engineMode.value = rawInfo.substringAfter("backend:", "ORT").substringBefore(';')
+                        _f0Backend.value = core.prefs.getString("f0_backend", "rmvpe") ?: "rmvpe"
+                        _f0BackendReason.value = null
+                        _engineCtxOk.value = null
+                        _engineFailReason.value = null
+                        _audioErrCount.value = null
+                        _audioErrLast.value = ""
+                    }
                 } else if (!AppAudioPreview.isRunning()) {
                     _engineDetail.value = "—"
                     _indexLoaded.value = null
@@ -4199,8 +4212,15 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 // 这是诊断的核心：UI 上的几行字放不下也说不清，文件里全都有。
                 // 【v0.3.4 流畅度】文件写入同样不能在主线程 —— 每秒一次 writeText，
                 // 遇到 /data 慢 IO 时会直接卡掉一帧。
-                val threading = AppAudioPreview.threadingMetricsSnapshot()
-                val statusJson = """
+                // 【性能 P2】拼 JSON 与读线程指标挪出主线程：主线程只负责上面的状态迁移与可见界面的发布。
+                val engineRateText = _engineStats.value
+                val injectRateText = _injectStats.value
+                // 【审计返工 B1】运行态写入改走带状态复核的统一单写入器：
+                // 与停机终态共用同一把锁，迟到的运行态写入不会覆写停机终态；
+                // 且原子替换消灭了 writeText 的半截文件风险。
+                withContext(Dispatchers.IO) {
+                    val threading = AppAudioPreview.threadingMetricsSnapshot()
+                    val statusJson = """
 {
   "ts": ${System.currentTimeMillis()},
   "engineRunning": ${AppAudioPreview.isRunning()},
@@ -4209,8 +4229,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
   "injectError": ${VirtualMicEngine.lastError?.let { "\"${it.replace("\"", "'")}\"" } ?: "null"},
   "engineProduced": ${AppAudioPreview.engineProduced},
   "injectWritten": ${AppAudioPreview.injectWritten},
-  "engineRate": "${_engineStats.value.replace("\"", "'")}",
-  "injectRate": "${_injectStats.value.replace("\"", "'")}",
+  "engineRate": "${engineRateText.replace("\"", "'")}",
+  "injectRate": "${injectRateText.replace("\"", "'")}",
   "engineInfo": "${rawInfo.replace("\"", "'").replace("\n", " ")}",
   "mode": "${modeField(rawInfo)}",
   "feat": "${featField(rawInfo)}",
@@ -4231,10 +4251,6 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
   "notice": "${(_notice.value ?: "").replace("\"", "'").replace("\n", " ")}"
 }
 """
-                // 【审计返工 B1】运行态写入改走带状态复核的统一单写入器：
-                // 与停机终态共用同一把锁，迟到的运行态写入不会覆写停机终态；
-                // 且原子替换消灭了 writeText 的半截文件风险。
-                withContext(Dispatchers.IO) {
                     runCatching {
                         StatusSnapshot.writeRunningIf(
                             getApplication<Application>().filesDir,

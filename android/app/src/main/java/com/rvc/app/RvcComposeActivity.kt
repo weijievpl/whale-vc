@@ -208,6 +208,7 @@ class RvcComposeActivity : ComponentActivity() {
         RvcDiagnostics.flushTimeline("Activity.onStop")
         super.onStop()
         appInBackground = true
+        vm.setUiVisible(false)
         // 【v0.4.1】无条件走"后台让路"流程。
         // 旧代码写成 `if (!VirtualMicEngine.isRunning())`，意思是：
         //   注入了 → 不挂起 → 引擎继续持有 AudioRecord → 用户切到录音机 →
@@ -221,6 +222,7 @@ class RvcComposeActivity : ComponentActivity() {
         super.onStart()
         RvcDiagnostics.record("Activity.onStart")
         appInBackground = false
+        vm.setUiVisible(true)
         // 如果是因为切后台被挂起，回到前台自动恢复
         if (vm.isSuspendedByBackground()) {
             vm.resumeFromBackground()
