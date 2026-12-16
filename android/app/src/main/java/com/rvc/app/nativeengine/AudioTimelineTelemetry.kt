@@ -60,7 +60,12 @@ class AudioTimelineTelemetry(
         val nsEnabled: Boolean? = null,
         val agcEnabled: Boolean? = null,
         val rnNoiseEnabled: Boolean = false,
+        /** 机架原生引擎是否已加载：为了无缝开关它在会话内常驻（透明直通），不等于“机架在处理音频”。 */
         val rackReady: Boolean = false,
+        /** rack_enabled 总开关，由 ViewModel 在非实时线程上同步；null = 本会话尚未同步。 */
+        val rackMasterEnabled: Boolean? = null,
+        /** 机架里已打开的模块（高通 / 噪声门 / 均衡 / 压缩 / 混响），同样由 ViewModel 同步。 */
+        val rackModules: List<String> = emptyList(),
         val vadEnabled: Boolean = false,
         val gtcrnOrDpdfEnabled: Boolean = false,
         val earbackEnabled: Boolean = true,
@@ -260,6 +265,8 @@ class AudioTimelineTelemetry(
         injectRunning: Boolean? = null,
         playbackDevice: String? = null,
         captureSource: String? = null,
+        rackMasterEnabled: Boolean? = null,
+        rackModules: List<String>? = null,
     ) {
         val current = sessionMeta ?: return
         sessionMeta = current.copy(
@@ -270,6 +277,8 @@ class AudioTimelineTelemetry(
             injectRunning = injectRunning ?: current.injectRunning,
             playbackDevice = playbackDevice ?: current.playbackDevice,
             captureSource = captureSource ?: current.captureSource,
+            rackMasterEnabled = rackMasterEnabled ?: current.rackMasterEnabled,
+            rackModules = rackModules ?: current.rackModules,
         )
     }
 
@@ -556,7 +565,7 @@ class AudioTimelineTelemetry(
                 .append(" NS=").append(meta.nsEnabled)
                 .append(" AGC=").append(meta.agcEnabled)
                 .append(" RNNoise=").append(meta.rnNoiseEnabled)
-                .append(" Rack=").append(meta.rackReady)
+                .append(' ').append(RackTelemetryLabel.format(meta.rackReady, meta.rackMasterEnabled, meta.rackModules))
                 .append(" VAD=").append(meta.vadEnabled)
                 .append(" GTCRN/DPDF=").append(meta.gtcrnOrDpdfEnabled).append('\n')
         }
