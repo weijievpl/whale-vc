@@ -174,7 +174,7 @@ fun GlassUiGallery(onClose: () -> Unit, onSelectTheme: (skin: String, mode: Stri
             }
         }
         Text("长按/多击设置版本号进入调试页，再点 UI Gallery 返回本页。", fontSize = 12.sp, color = GlassPalette.Ink2)
-        Text("‹ 返回调试", color = GlassPalette.Primary, fontSize = 14.sp, modifier = Modifier.clickable(onClick = onClose))
+        Text("‹ 返回调试", color = GlassPalette.Primary, fontSize = 14.sp, modifier = Modifier.clickable(role = Role.Button, onClick = onClose))
     }
 }
 
@@ -187,7 +187,7 @@ private fun GallerySelector(label: String, onClick: () -> Unit) {
         modifier = Modifier
             .clip(RoundedCornerShape(GlassPalette.RIc.dp))
             .background(GlassPalette.SurfaceAlt)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 8.dp),
     )
 }

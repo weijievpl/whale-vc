@@ -84,8 +84,8 @@ fun OfflineConvertEntryCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .glassMaterialCard()
-            .clickable(onClick = onClick)
+            .whaleGroupSurface()
+            .clickable(role = Role.Button, onClickLabel = "打开音频文件变声工坊", onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -124,32 +124,10 @@ fun OfflineConvertEntryCard(
             )
         }
         Spacer(Modifier.width(8.dp))
-        Text(
-            text = badgeText,
-            fontSize = 11.sp,
-            color = badgeColor,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight(700),
-            modifier = Modifier
-                .clip(GlassPalette.PillShape)
-                .background(
-                    when {
-                        active -> GlassPalette.primarySoft()
-                        hasResult -> GlassPalette.okSoft()
-                        else -> GlassPalette.wellBackground()
-                    },
-                )
-                .border(
-                    .7.dp,
-                    when {
-                        active -> GlassPalette.primaryRim()
-                        hasResult -> GlassPalette.okRim()
-                        else -> GlassPalette.wellBorder()
-                    },
-                    GlassPalette.PillShape,
-                )
-                .padding(horizontal = 9.dp, vertical = 3.5.dp),
-        )
+        // 【去 AI 味 G5】可点卡片：状态改为纯文字，末尾一枚矢量箭头（不再是等宽字的描边胶囊）。
+        Text(text = badgeText, fontSize = WhaleType.Caption, color = badgeColor, fontWeight = FontWeight(600), maxLines = 1)
+        Spacer(Modifier.width(6.dp))
+        com.rvc.app.ui.design.WhaleGlyphIcon(com.rvc.app.ui.design.WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)
     }
 }
 
@@ -398,7 +376,7 @@ fun GlassOfflineConvertDialog(
                         modifier = Modifier
                             .clip(GlassPalette.PillShape)
                             .background(GlassPalette.Warn)
-                            .clickable {
+                            .clickable(role = Role.Button, onClickLabel = "去授权所有文件访问") {
                                 runCatching { ctx.startActivity(vm.core.allFilesAccessIntent()) }
                             }
                             .padding(horizontal = 10.dp, vertical = 4.dp),
@@ -485,7 +463,7 @@ fun GlassOfflineConvertDialog(
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(GlassPalette.Danger.copy(alpha = .16f))
                                 .border(.8.dp, GlassPalette.Danger.copy(alpha = .45f), RoundedCornerShape(10.dp))
-                                .clickable {
+                                .clickable(role = Role.Button, onClickLabel = "前往开启所有文件访问") {
                                     vm.clearOfflineConvertError()
                                     runCatching { ctx.startActivity(vm.core.allFilesAccessIntent()) }
                                 }
@@ -644,7 +622,7 @@ private fun OfflineActionPill(
             .clip(shape)
             .background(bg)
             .border(.8.dp, border, shape)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center,
     ) {

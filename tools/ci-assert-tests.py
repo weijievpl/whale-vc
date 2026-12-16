@@ -99,7 +99,8 @@ import xml.etree.ElementTree as ET
 # De-AI G2 settings on single group surfaces, wells removed, filler subtitles dropped, volume-key debug codes / none translated (+4=1501); only increase.
 # De-AI G3 rack + audio panel on single surfaces, wells and pink icon badges removed, engine names and tech captions in plain language (+3=1504); only increase.
 # De-AI G4 bus home single primary focus, params as one text line, LIVE / 48 kHz pills removed, throughput and execution path developer-only (+4=1508); only increase.
-DEFAULT_MIN_TESTS = 1508
+# De-AI G5 every clickable declares role / action label, clickable cards end with an arrow, entrance cascade only in the cold-start window (+4=1512); only increase.
+DEFAULT_MIN_TESTS = 1512
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

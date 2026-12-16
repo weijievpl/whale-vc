@@ -47,6 +47,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
@@ -80,24 +81,25 @@ import top.yukonga.miuix.kmp.basic.Text
  */
 
 /**
- * 轻快顺滑的区块错峰入场：使用 24ms 紧凑错峰 + 240ms 快速减速曲线，
- * 消除旧版 550ms 拖沓感；减弱动效时零延迟直出。
+ * 区块错峰入场。【去 AI 味 G5】只在冷启动首屏播放一次（[EntrancePolicy]）：之后切 Tab、首次进入其它页
+ * 一律零延迟直出，不再每页一串淡入上浮；减弱动效时从不播放。
  */
 @Composable
 fun GlassEntrance(index: Int, content: @Composable () -> Unit) {
     val reduceMotion = LocalGlassReduceMotion.current
-    if (reduceMotion) {
+    val animate = remember { EntrancePolicy.shouldAnimate(android.os.SystemClock.uptimeMillis(), reduceMotion) }
+    if (!animate) {
         content()
         return
     }
     val state = remember { MutableTransitionState(false).apply { targetState = true } }
-    val delay = (index * 24).coerceAtMost(96)
+    val delay = EntrancePolicy.delayMs(index)
     AnimatedVisibility(
         visibleState = state,
         enter = fadeIn(
-            animationSpec = tween(220, delayMillis = delay, easing = FastOutSlowInEasing),
+            animationSpec = tween(EntrancePolicy.FADE_MS, delayMillis = delay, easing = FastOutSlowInEasing),
         ) + slideInVertically(
-            animationSpec = tween(260, delayMillis = delay, easing = FastOutSlowInEasing),
+            animationSpec = tween(EntrancePolicy.SLIDE_MS, delayMillis = delay, easing = FastOutSlowInEasing),
             initialOffsetY = { 14 },
         ),
         label = "glass-entrance-$index",
@@ -611,7 +613,7 @@ fun FlowNode(
             .width(58.dp)
             .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
             .then(
-                if (onClick != null) Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick)
+                if (onClick != null) Modifier.clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
                 else Modifier,
             ),
         horizontalAlignment = Alignment.CenterHorizontally,

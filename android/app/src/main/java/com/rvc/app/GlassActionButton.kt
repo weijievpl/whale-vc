@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -29,7 +30,7 @@ fun GlassSmallActionButton(text:String, onClick:()->Unit, modifier:Modifier=Modi
     val stroke = GlassPalette.actionButtonStroke()
     Box(modifier.heightIn(min=34.dp).clip(RoundedCornerShape(20.dp)).background(fill)
         .border(1.dp, stroke, RoundedCornerShape(20.dp))
-        .clickable(onClick=onClick).padding(horizontal=12.dp, vertical=8.dp), contentAlignment=Alignment.Center) { Text(text,fontSize=12.sp,color=ink) }
+        .clickable(role = Role.Button, onClick = onClick).padding(horizontal=12.dp, vertical=8.dp), contentAlignment=Alignment.Center) { Text(text,fontSize=12.sp,color=ink) }
 }
 
 /** Theme-aware frosted capsule for secondary and primary actions. */
@@ -39,7 +40,7 @@ fun GlassActionButton(text:String, onClick:()->Unit, primary:Boolean=false, modi
     val ink = if (primary) Color(com.rvc.app.theme.ThemeColorPolicies.ensureReadable(Color.White.toArgb(),GlassPalette.Primary.toArgb())) else GlassPalette.actionButtonInk()
     val stroke = GlassPalette.actionButtonStroke()
     Box(modifier.fillMaxWidth().heightIn(min=44.dp).clip(RoundedCornerShape(24.dp)).background(fill)
-        .border(1.dp,stroke,RoundedCornerShape(24.dp)).clickable(onClick=onClick).padding(horizontal=15.dp, vertical=11.dp), contentAlignment=Alignment.Center) {
+        .border(1.dp,stroke,RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal=15.dp, vertical=11.dp), contentAlignment=Alignment.Center) {
         Text(text,fontSize=13.sp,color=ink)
     }
 }

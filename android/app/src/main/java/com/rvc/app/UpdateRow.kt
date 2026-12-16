@@ -19,6 +19,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,7 +63,7 @@ fun UpdateRow(customUrl: String? = null) {
             Modifier
                 .fillMaxWidth()
                 .padding(vertical = 14.dp)
-                .clickable(enabled = !busy && !downloading) {
+                .clickable(enabled = !busy && !downloading, role = Role.Button, onClickLabel = "检查更新") {
                     busy = true
                     status = "检查中…"
                     scope.launch {
