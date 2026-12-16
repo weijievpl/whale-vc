@@ -1294,6 +1294,9 @@ private fun AcousticTuningSwitches() {
     var rangeMap by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RANGE_MAP, true))
     }
+    var formantShift by remember {
+        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FORMANT_SHIFT, false))
+    }
     SettingsSwitchRow(
         title = "播放端拐点限幅（A1）",
         subtitle = if (kneeLimiter) "−3dBFS 以下完全透明，只压过响的部分，即时生效" else "对照：全程 tanh 软削（旧行为）",
@@ -1365,6 +1368,15 @@ private fun AcousticTuningSwitches() {
         onCheckedChange = { on ->
             rangeMap = on
             prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_RANGE_MAP, on).apply()
+        },
+    )
+    SettingsSwitchRow(
+        title = "输出共振峰偏移（C3）",
+        subtitle = if (formantShift) "按移调的 30% 搬动声道共振峰（±3 半音内），下次开启变声生效" else "默认关：只做音高移调",
+        checked = formantShift,
+        onCheckedChange = { on ->
+            formantShift = on
+            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_FORMANT_SHIFT, on).apply()
         },
         last = true,
     )
