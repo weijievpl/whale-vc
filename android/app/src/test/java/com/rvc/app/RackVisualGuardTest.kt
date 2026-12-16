@@ -98,7 +98,8 @@ class RackVisualGuardTest {
         for (wired in listOf(
             "vm.setRackEnabled(it)", "vm.setHighpassOn(it)", "vm.setHighpassHz(it)", "vm.setGateOn(it)", "vm.setGateThresholdDb(it)",
             "vm.setEqOn(it)", "vm.setEqGain(i, it)", "vm.setCompOn(it)", "vm.setCompThresholdDb(it)", "vm.setCompRatio(it)",
-            "vm.setCompMakeupDb(it)", "EchidnaRackPresets.safeParams(preset)", "onClick = onGoBus", "AudioExperiencePanel(",
+            // 第一波 2：页头状态胶囊统一为 GlobalChannelPill，点按打开通道抽屉（原先跳回首页）。
+            "vm.setCompMakeupDb(it)", "EchidnaRackPresets.safeParams(preset)", "GlobalChannelPill(vm, onClick = onGoVmic)", "AudioExperiencePanel(",
         )) assertTrue("缺少 $wired", rack.contains(wired))
         val panel = src("AudioExperiencePanel.kt")
         for (wired in listOf("library.play(selectedSlot,SoundboardMode.OVERLAY)", "library::stopAll", "vinyl.changeVolume(it)",
