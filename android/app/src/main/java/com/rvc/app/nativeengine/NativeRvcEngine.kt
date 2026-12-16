@@ -178,6 +178,20 @@ internal object NativeProtect {
         }
         return n
     }
+
+    /** 【声学 A5】按帧权重：phone = raw + (phone − raw)·w[i]（w = 1 不动，0 = 完全用原特征）。返回被改动的帧数。 */
+    fun applyWeights(phone: FloatArray, raw: FloatArray, ed: Int, t: Int, weights: FloatArray): Int {
+        var n = 0
+        for (i in 0 until minOf(t, weights.size)) {
+            val w = weights[i].coerceIn(0f, 1f)
+            if (w >= 1f) continue
+            val o = i * ed
+            if (o + ed > phone.size || o + ed > raw.size) break
+            for (j in 0 until ed) phone[o + j] = raw[o + j] + (phone[o + j] - raw[o + j]) * w
+            n++
+        }
+        return n
+    }
 }
 
 /**
@@ -694,6 +708,12 @@ class NativeRvcEngine(
     private val f0Scratch = FloatArray(T)
     /** 【声学 A2】F0 后处理（特征线程单写者）与本次会话的声学开关。 */
     private val f0Refiner = F0Refiner(T)
+    /** 【声学 A5】按帧检索 / 保护的缓冲（特征线程独占）。 */
+    private val frameEnergy = FloatArray(T)
+    private val frameEnergySort = FloatArray(T)
+    private val frameLowEnergy = BooleanArray(T)
+    private val frameIndexFactor = FloatArray(T)
+    private val frameProtectWeight = FloatArray(T)
     /** 【声学 A3】实际生效的拼接方式（合成线程写，报告读）。 */
     private val spliceState = SpliceState().also { it.configured = config.splice }
     @Volatile private var acoustic = com.rvc.app.audio.AcousticTuning.EngineSwitches()
@@ -814,6 +834,7 @@ class NativeRvcEngine(
             fcpeStrict = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FCPE_STRICT, true),
             adaptiveCrossfade = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_ADAPTIVE_CROSSFADE, true),
             rmsAlign = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RMS_ALIGN, true),
+            frameWeights = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FRAME_WEIGHTS, true),
         )
     }
 
@@ -1361,6 +1382,13 @@ class NativeRvcEngine(
                     ?: throw NativeEngineException("热切换/停止期间没有可租用的活动生成器")
                 generatorLease = lease
                 val keepRaw = generatorAtFeature.index != null && params.indexRate > 0.01f && params.protect < 0.5f
+                // 【声学 A5】低能量帧（比本窗说话电平低 30dB 以上）检索比例 × 0.3；清音且低能量的帧在下方保护拉满。
+                val frameWeighting = acoustic.frameWeights
+                if (frameWeighting) {
+                    FrameWeights.frameEnergies(win48, T, UPP, frameEnergy)
+                    FrameWeights.lowEnergyMask(frameEnergy, T, frameEnergySort, frameLowEnergy)
+                    FrameWeights.indexFactors(frameLowEnergy, T, frameIndexFactor)
+                }
                 val f0Advance = if (adv % 3 == 0) adv / 3 else 0
                 var tE = 0L
                 // 【性能 P6】并行音高：音高在 whale-f0 线程上与 HuBERT 同时算，在 protect 前汇合；
@@ -1381,6 +1409,7 @@ class NativeRvcEngine(
                             params.indexRate,
                             dimension = hubertEmb,
                             keepRaw = keepRaw,
+                            frameIndexFactors = if (frameWeighting) frameIndexFactor else null,
                         ).also { tE = System.nanoTime() }
                     },
                 )
@@ -1394,7 +1423,14 @@ class NativeRvcEngine(
                 for (i in 0 until T) f0[i] = f0All[minOf(i + 1, f0All.size - 1)]
                 // 【声学 A2】F0 后处理 + 跨块连续（上一块已播出的帧原样承接）；protect、f0ToPitch 与相位累进都用这份结果。
                 if (acoustic.f0Refine) f0Refiner.refine(f0, id, config.tier.block, T - XF_FR - config.tier.block)
-                hubOut.raw?.let { NativeProtect.applyFlat(phone, it, hubertEmb, T, f0, params.protect) }
+                hubOut.raw?.let { raw ->
+                    if (frameWeighting) {
+                        FrameWeights.protectWeights(f0, frameLowEnergy, T, params.protect, frameProtectWeight)
+                        NativeProtect.applyWeights(phone, raw, hubertEmb, T, frameProtectWeight)
+                    } else {
+                        NativeProtect.applyFlat(phone, raw, hubertEmb, T, f0, params.protect)
+                    }
+                }
                 val (pitch, pitchf) = Rmvpe.f0ToPitch(f0, params.pitchShift)
                 // 输入包络取自本 hop 的快照（win48 末尾 adv 个采样）；直通时不计算。
                 // 【声学 A4】输入包络取与本块输出同一时间段的窗口帧；开关关闭时保留旧取法作对照。

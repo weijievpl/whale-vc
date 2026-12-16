@@ -72,7 +72,9 @@ internal class HubertFeature(
     }
 
     fun runHubert(x: FloatArray, ix: FaissIvfIndex? = null, rate: Float = 0f,
-                  dimension: Int = embOf(session), keepRaw: Boolean = false): HubertOut {
+                  dimension: Int = embOf(session), keepRaw: Boolean = false,
+                  /** 【声学 A5】每个窗口帧的检索系数（乘在 rate 上）；null = 全部帧同一比例（旧行为）。 */
+                  frameIndexFactors: FloatArray? = null): HubertOut {
         val name = session.inputNames.first()
         OnnxTensor.createTensor(env, NativeFeatureInput.fill(x), longArrayOf(1, x.size.toLong())).use { tin ->
             val want = (if (dimension == 256) "feat9" else "feat").takeIf { it in session.outputNames } ?: session.outputNames.first()
@@ -86,7 +88,11 @@ internal class HubertFeature(
                 val mixed = if (ix != null && rate > 0.01f) {
                     val rows = Array(t) { i -> flat.copyOfRange(i * d, (i + 1) * d) }
                     val started = System.nanoTime()
-                    ix.mix(rows, rate).also { indexMs = (System.nanoTime() - started) / 1_000_000 }
+                    val mixedRows = if (frameIndexFactors != null) {
+                        val rates = FloatArray(t) { r -> rate * FrameWeights.rowFactor(frameIndexFactors, NativeRvcEngine.T, t, r) }
+                        ix.mixPerFrame(rows, rates)
+                    } else ix.mix(rows, rate)
+                    mixedRows.also { indexMs = (System.nanoTime() - started) / 1_000_000 }
                 } else null
                 val raw = if (keepRaw && mixed != null) packHubertPhone(flat, d, NativeRvcEngine.T, dimension) else null
                 return HubertOut(packHubertPhone(flat, d, NativeRvcEngine.T, dimension, mixed), indexMs, raw)

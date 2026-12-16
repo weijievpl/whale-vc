@@ -15,14 +15,16 @@ class VoiceAutoCalibratorTest {
  @Test fun targetRangeProfilesProduceExpectedPitchShifts(){
   val f0=FloatArray(300){180f}
   assertEquals(5,VoiceAutoCalibrator.calibrate(f0,245f).plans.first().pitchShift)
-  assertEquals(2,VoiceAutoCalibrator.calibrate(f0,210f).plans.first().pitchShift)
+  // 【声学 A5】四舍五入：210Hz = +2.67 半音 → +3（旧 toInt 截断为 +2）
+  assertEquals(3,VoiceAutoCalibrator.calibrate(f0,210f).plans.first().pitchShift)
   assertEquals(-2,VoiceAutoCalibrator.calibrate(f0,160f).plans.first().pitchShift)
-  assertEquals(-7,VoiceAutoCalibrator.calibrate(f0,115f).plans.first().pitchShift)
+  // 115Hz = −7.76 半音 → −8（旧截断为 −7）
+  assertEquals(-8,VoiceAutoCalibrator.calibrate(f0,115f).plans.first().pitchShift)
  }
  @Test fun selectingDifferentTargetRangesChangesPitchShift(){
   val f0=FloatArray(300){180f}
   val shifts=listOf(245f,210f,160f,115f).map{VoiceAutoCalibrator.calibrate(f0,it).plans.first().pitchShift}
-  assertEquals(listOf(5,2,-2,-7),shifts)
+  assertEquals(listOf(5,3,-2,-8),shifts)
   assertEquals(4,shifts.toSet().size)
  }
  @Test fun autocorrelationF0FrontEndFindsSynthetic220HzTone(){val sr=16000;val pcm=FloatArray(sr/5){kotlin.math.sin(2*kotlin.math.PI*220*it/sr).toFloat()};val f=VoiceAutoCalibrator.estimateF0Frames(pcm,sr).filter{it>0};assertTrue(f.isNotEmpty());assertEquals(220f,f[f.size/2],8f)}
