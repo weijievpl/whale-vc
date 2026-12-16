@@ -3130,6 +3130,28 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _notice.value = "已套用推荐的检索 / 保护 / 包络；移调请用「念 3 秒自动校准」按你的声音计算"
     }
 
+    /** 【声学 B4】最近一次 3 秒校准结果（三步引导用；只在内存里，不保存录音）。 */
+    private val _lastCalibration = MutableStateFlow<VoiceAutoCalibrator.Result?>(null)
+    val lastCalibration: StateFlow<VoiceAutoCalibrator.Result?> = _lastCalibration.asStateFlow()
+
+    fun recordCalibration(result: VoiceAutoCalibrator.Result) { _lastCalibration.value = result }
+
+    /**
+     * 【声学 B4】三步引导的「一键套用」：场景机架参数 + 推荐检索 / 保护 / 包络 + 移调（校准值夹进场景范围）。
+     * 用户点按钮才执行；返回实际写入的移调。
+     */
+    fun applyGuideScene(scene: EchidnaRackPresets.Preset): Int? {
+        val hint = scene.voice ?: return null
+        val calibration = _lastCalibration.value?.takeIf { it.voicedFrames > 0 }
+        val calibratedPitch = calibration?.plans?.firstOrNull()?.pitchShift
+        val pitch = RackGuidePolicy.pitchFor(hint, calibratedPitch)
+        applyRackPreset(scene)
+        applyVoiceHint(hint)
+        setDebugKey(pitch.toString())
+        _notice.value = RackGuidePolicy.explain(scene, pitch, calibratedPitch, calibration?.medianF0)
+        return pitch
+    }
+
     fun setDeesserOn(v: Boolean) { _deesserOn.value = v; core.prefs.edit().putBoolean("rack_deess_on", v).apply(); publishRackConfiguration() }
     fun setDeesserThresholdDb(v: Float) { _deesserThresholdDb.value = v; core.prefs.edit().putFloat("rack_deess_th", v).apply(); publishRackConfiguration() }
     fun setReverbWetPercent(v: Float) { _reverbWetPercent.value = v; core.prefs.edit().putFloat("rack_reverb_wet", v).apply(); publishRackConfiguration() }
