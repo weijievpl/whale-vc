@@ -223,6 +223,13 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
                 Text(voiceProfile?.let { "我的声纹：${it.summary()}" } ?: "我的声纹：还没建立",fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f),maxLines=1)
                 if(voiceProfile!=null) GlassMicroCapsule(text="删除声纹",onClick={ vm?.clearVoiceProfile(); calibrationPlans=emptyList() })
             }
+            // 【声学 C2】模型声学名片：角色模型高还原 / 全音域模型高自然替身 + 按声纹建议的移调。
+            val roleMeta = vm?.roleMeta?.collectAsStateWithLifecycle()?.value.orEmpty()
+            val cardKind = com.rvc.app.audio.ModelVoiceCard.kindOf(RoleTags.normalizeAll(roleMeta[currentRoleId]?.tags.orEmpty()))
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text(com.rvc.app.audio.ModelVoiceCard.describe(cardKind,roleProfile?.refF0Hz,voiceProfile),fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f),maxLines=2)
+                if(voiceProfile!=null && roleProfile!=null) GlassMicroCapsule(text="按声纹贴合",onClick={ vm?.applyProfileFitToCurrentModel() })
+            }
             Text(calibrationStatus,fontSize = WhaleType.Micro,color=GlassPalette.Ink2)
             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 GlassMicroCapsule(

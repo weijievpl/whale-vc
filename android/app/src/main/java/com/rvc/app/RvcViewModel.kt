@@ -186,8 +186,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** 菜单「编辑分类标签」。 */
-    fun setRoleTags(modelId: String, tags: Set<String>) =
+    fun setRoleTags(modelId: String, tags: Set<String>) {
         updateRoleMeta(onFailure = "分类标签保存失败", success = "分类标签已更新") { setTags(modelId, tags) }
+        // 【声学 C2】改了当前模型的「角色 / 全音域」标签：音域映射随之更新（已保存的音色参数不动）。
+        if (modelId == _currentRoleId.value) updateRangeSession(tagsOverride = tags)
+    }
 
     /** 内置目录下载完成后用目录标签做初值；用户已编辑过的标签不覆盖。 */
     fun seedRoleTags(modelId: String, tags: List<String>) {
@@ -3145,19 +3148,51 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     fun saveVoiceProfile(profile: com.rvc.app.audio.VoiceProfile) {
         core.prefs.edit().putString(com.rvc.app.audio.VoiceProfile.PREF_KEY, profile.encode()).apply()
         _voiceProfile.value = profile
+        updateRangeSession()
     }
 
     fun clearVoiceProfile() {
         core.prefs.edit().remove(com.rvc.app.audio.VoiceProfile.PREF_KEY).apply()
         _voiceProfile.value = null
         _lastCalibration.value = null
+        updateRangeSession()
         _notice.value = "已删除个人声纹档案（本机只存过统计数字，从未保存录音）"
     }
 
     /** 当前角色的参考音高（角色档案或目录提示），没有时为 null。 */
-    fun currentRoleRefF0(): Float? {
-        val dir = _roles.value.firstOrNull { it.modelId == _currentRoleId.value }?.dir ?: return null
+    fun currentRoleRefF0(): Float? = roleRefF0(_currentRoleId.value)
+
+    private fun roleRefF0(mid: String?): Float? {
+        val dir = _roles.value.firstOrNull { it.modelId == mid }?.dir ?: return null
         return runCatching { RoleReferenceProfiler.read(dir)?.refF0Hz }.getOrNull()?.takeIf { it in 70f..500f }
+    }
+
+    /** 【声学 C2】当前模型的声学名片类别（按模型库标签）。 */
+    private fun modelKind(mid: String?, tagsOverride: Set<String>? = null): com.rvc.app.audio.ModelVoiceCard.Kind =
+        com.rvc.app.audio.ModelVoiceCard.kindOf(RoleTags.normalizeAll(tagsOverride ?: _roleMeta.value[mid]?.tags.orEmpty()))
+
+    /**
+     * 【声学 C2】刷新音域软映射配置：只有角色模型（锁舒适区）+ 已建立个人声纹 + 模型有参考音高时才映射；
+     * 特征线程每块读一次，运行中切模型 / 改标签 / 重建声纹都即时生效。
+     */
+    private fun updateRangeSession(tagsOverride: Set<String>? = null) {
+        val mid = _currentRoleId.value
+        val profile = _voiceProfile.value
+        val ref = roleRefF0(mid)
+        val lock = com.rvc.app.audio.ModelVoiceCard.defaults(modelKind(mid, tagsOverride)).lockComfortZone
+        com.rvc.app.audio.PitchRangeSession.config = if (lock && profile != null && ref != null) {
+            com.rvc.app.audio.PitchRangeMapper.Config(profile.f0P10, profile.f0P50, profile.f0P90, ref).takeIf { it.isValid() }
+        } else null
+    }
+
+    /** 【声学 C2】用户点「按声纹贴合」：按个人声纹把当前模型的移调对准模型参考音高（显式操作）。 */
+    fun applyProfileFitToCurrentModel() {
+        val profile = _voiceProfile.value ?: run { _notice.value = "先在声纹校准卡做「5 秒快标」建立个人声纹"; return }
+        val ref = currentRoleRefF0() ?: run { _notice.value = "当前模型还没有参考音高：在声纹校准卡提取一段参考音频后再试"; return }
+        val pitch = com.rvc.app.audio.ModelVoiceCard.autoPitch(profile, ref) ?: return
+        setDebugKey(pitch.toString())
+        val signed = if (pitch > 0) "+$pitch" else "$pitch"
+        _notice.value = "已按你的声纹贴合当前模型：移调 $signed 半音（你 ${"%.0f".format(profile.f0P50)}Hz → 模型 ${"%.0f".format(ref)}Hz）；之后手动调整以你为准"
     }
 
     /**
@@ -3318,22 +3353,34 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val savedRms = paramPrefKey(mid, VoiceParamText.RMS_MIX_KEY)?.let { p.getString(it, null) }
         val savedIdx = paramPrefKey(mid, VoiceParamText.INDEX_RATE_KEY)?.let { p.getString(it, null) }
         val savedProt = paramPrefKey(mid, "prot")?.let { p.getString(it, null) }
-        // 检索率与包络只认新键；没有新键时用统一默认值，与此前引擎实际行为一致。
-        _debugRms.value = savedRms ?: VoiceParamText.format(com.rvc.app.nativeengine.VoiceParamDefaults.RMS_MIX)
-        _debugIdx.value = savedIdx ?: VoiceParamText.format(com.rvc.app.nativeengine.VoiceParamDefaults.INDEX_RATE)
+        // 检索率与包络只认新键；没有新键时用模型声学名片的默认值（通用模型与此前一致：0.30 / 1.00）。
+        // 【声学 C2】角色模型高还原、全音域模型高自然替身，见 ModelVoiceCard；只填没有手动记录的项。
+        val kind = modelKind(mid)
+        val card = com.rvc.app.audio.ModelVoiceCard.defaults(kind)
+        _debugRms.value = savedRms ?: VoiceParamText.format(card.rmsMix)
+        _debugIdx.value = savedIdx ?: VoiceParamText.format(card.indexRate)
         if (savedKey != null || savedProt != null) {
             savedKey?.let { _debugKey.value = it }
             savedProt?.let { _debugProt.value = it }
+            updateRangeSession()
             return
         }
         val displayName = _roles.value.firstOrNull { it.modelId == mid }?.name
         val preset = PresetStore.resolve(getApplication(), mid, displayName)
-        _debugKey.value = preset.key.toString()
-        _debugProt.value = VoiceParamText.format(preset.prot)
-        if (preset.source == "filename") {
+        // 【声学 C2】自动移调：用户手动预设 > 个人声纹对准模型参考音高 > 其他预设 / 文件名提示。
+        val auto = if (preset.source == "user") null else com.rvc.app.audio.ModelVoiceCard.autoPitch(_voiceProfile.value, roleRefF0(mid))
+        _debugKey.value = (auto ?: preset.key).toString()
+        _debugProt.value = VoiceParamText.format(
+            if (preset.source == "user" || kind == com.rvc.app.audio.ModelVoiceCard.Kind.GENERIC) preset.prot else card.protect,
+        )
+        if (auto != null) {
+            val sign = if (auto >= 0) "+" else ""
+            _notice.value = "已按你的声纹为「${kind.label}」自动移调 ${sign}${auto} 半音（手动调整后以你为准）"
+        } else if (preset.source == "filename") {
             val sign = if (preset.key >= 0) "+" else ""
             _notice.value = "已从模型名自动识别变调 ${sign}${preset.key} 半音（手动调整后自动记住）"
         }
+        updateRangeSession()
     }
 
     /**
