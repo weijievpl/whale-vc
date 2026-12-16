@@ -688,6 +688,9 @@ class NativeRvcEngine(
     /** 【性能 P3】特征线程独占：HuBERT 特征包装与 f0 对齐缓冲按会话复用，不再每块新建。 */
     private var hubertFeatureCache: Pair<OrtSession, HubertFeature>? = null
     private val f0Scratch = FloatArray(T)
+    /** 【声学 A2】F0 后处理（特征线程单写者）与本次会话的声学开关。 */
+    private val f0Refiner = F0Refiner(T)
+    @Volatile private var acoustic = com.rvc.app.audio.AcousticTuning.EngineSwitches()
     private val decimator = LiveDecimator()
     private val floatResampler = FloatResampler()
     private val streamMel = NativeMel.Sliding()
@@ -794,6 +797,27 @@ class NativeRvcEngine(
             parallelF0 = prefs.getBoolean(InferenceSchedulePolicy.KEY_PARALLEL_F0, true),
             synthAvoidPrime = prefs.getBoolean(InferenceSchedulePolicy.KEY_SYNTH_AVOID_PRIME, false),
         )
+    }
+
+    private fun readAcoustic(): com.rvc.app.audio.AcousticTuning.EngineSwitches {
+        val ctx = appContext ?: return com.rvc.app.audio.AcousticTuning.EngineSwitches()
+        val prefs = runCatching { com.rvc.app.AppPrefs.main(ctx) }.getOrNull()
+            ?: return com.rvc.app.audio.AcousticTuning.EngineSwitches()
+        return com.rvc.app.audio.AcousticTuning.EngineSwitches(
+            f0Refine = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_F0_REFINE, true),
+            fcpeStrict = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FCPE_STRICT, true),
+        )
+    }
+
+    /** 报告头的声学摘要：只捕获开关快照与 refiner，不捕获引擎本身。 */
+    private fun publishAcoustic() {
+        val switches = acoustic
+        val refiner = f0Refiner
+        telemetry?.updateAcousticSummary {
+            com.rvc.app.audio.AcousticTuning.engineSummary(
+                switches, refiner.octaveFixes, refiner.gapsFilled, refiner.blipsRemoved, refiner.spikesSmoothed,
+            )
+        }
     }
 
     private fun publishSchedule() {
@@ -955,6 +979,8 @@ class NativeRvcEngine(
     @Throws(NativeEngineException::class, StreamQdqRoleException::class)
     fun start() {
         schedule = readSchedule()
+        acoustic = readAcoustic()
+        publishAcoustic()
         // 【性能 P5】ORT 在建会话时创建自己的 intra-op 原生工作线程，它们继承建会话线程的 nice（调用方是 -16 的
         // rvc-app-preview）。建会话 + 预热期间临时降到 -4，结束后恢复调用线程原值。
         val tid = Process.myTid()
@@ -1308,6 +1334,8 @@ class NativeRvcEngine(
                 val zeroTail = decision == NativeSpeechGate.Decision.TAIL && hasZeroTail(win48, pcm48.size, XF)
                 if (decision == NativeSpeechGate.Decision.QUIET || zeroTail) {
                     gated++
+                    // 【声学 A2】静音块不进 F0：下一块不再承接旧窗口的 F0。
+                    f0Refiner.invalidate()
                     if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "native 块#$id 静音（${"%.0f".format(speechGate.peakDb)}dB < ${config.gateDb}）跳过推理 gate=$decision zeroTail=$zeroTail")
                     emitSilence(block, tAvail, t0, id, tSubmitMono, clockSkewMs, AudioTimelineTelemetry.GATE_QUIET)
                     return@execute
@@ -1354,6 +1382,8 @@ class NativeRvcEngine(
                 // phone 第 i 帧与 f0[i]（= f0All[i+1]）对应；清音帧按 protect 混回未检索的原特征（与文件变声同口径）。
                 val f0 = f0Scratch
                 for (i in 0 until T) f0[i] = f0All[minOf(i + 1, f0All.size - 1)]
+                // 【声学 A2】F0 后处理 + 跨块连续（上一块已播出的帧原样承接）；protect、f0ToPitch 与相位累进都用这份结果。
+                if (acoustic.f0Refine) f0Refiner.refine(f0, id, config.tier.block, T - XF_FR - config.tier.block)
                 hubOut.raw?.let { NativeProtect.applyFlat(phone, it, hubertEmb, T, f0, params.protect) }
                 val (pitch, pitchf) = Rmvpe.f0ToPitch(f0, params.pitchShift)
                 // 输入包络取自本 hop 的快照（win48 末尾 adv 个采样）；直通时不计算。
@@ -1508,7 +1538,7 @@ class NativeRvcEngine(
         return if (f0KindInUse == 1) runFcpe(s, x16) else runRmvpe(s, x16, advance)
     }
 
-    /** FCPE：Slaney log-mel [1,T,128] → salience [1,T,360] → local_argmax（阈值 0.006）。 */
+    /** FCPE：Slaney log-mel [1,T,128] → salience [1,T,360] → local_argmax（阈值见声学开关：严格 0.02 / 旧 0.006）。 */
     private fun runFcpe(s: OrtSession, x16: FloatArray): FloatArray {
         val mel = FcpeMel.logMel(x16)
         val t = FcpeMel.frames(x16.size)
@@ -1518,7 +1548,7 @@ class NativeRvcEngine(
                 val sh = (o.info as TensorInfo).shape
                 val tt = sh[1].toInt(); val d = sh[2].toInt()
                 val all = FloatArray(tt * d); o.floatBuffer.get(all)
-                return Fcpe.decode(all, tt)
+                return Fcpe.decode(all, tt, acoustic.fcpeThreshold)
             }
         }
     }
