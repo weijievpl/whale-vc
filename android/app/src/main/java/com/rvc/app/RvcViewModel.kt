@@ -223,7 +223,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     val nativeTierSetting: StateFlow<String> = _nativeTierSetting.asStateFlow()
 
     private val _spliceModeSetting = MutableStateFlow(
-        core.prefs.getString("splice_mode", "FIXED_FADE") ?: "FIXED_FADE"
+        core.prefs.getString("splice_mode", "AUTO") ?: "AUTO"
     )
     val spliceModeSetting: StateFlow<String> = _spliceModeSetting.asStateFlow()
 
@@ -398,8 +398,16 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         prefs.edit().putString("tier", tier).putBoolean("tier_auto_initialized", true).remove("block_sec").apply()
-        if (prefs.getString("splice_mode", null) !in setOf("FIXED_FADE", "SOLA")) {
-            prefs.edit().putString("splice_mode", "FIXED_FADE").apply()
+        // 【声学 A3】拼接默认改为「自动」：旧默认 FIXED_FADE（多数是自动写入的默认值）一次性迁移到 AUTO；
+        // 相位锁定生效的模型在 AUTO 下仍是固定淡化，听感不变。手动选过 SOLA 的保留。
+        if (!prefs.getBoolean("splice_auto_migrated", false)) {
+            val current = prefs.getString("splice_mode", null)
+            val edit = prefs.edit().putBoolean("splice_auto_migrated", true)
+            if (current == null || current == "FIXED_FADE") edit.putString("splice_mode", "AUTO")
+            edit.apply()
+        }
+        if (prefs.getString("splice_mode", null) !in setOf("AUTO", "FIXED_FADE", "SOLA")) {
+            prefs.edit().putString("splice_mode", "AUTO").apply()
         }
     }
 
@@ -421,11 +429,15 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setSpliceMode(value: String) {
-        if (value !in setOf("FIXED_FADE", "SOLA")) return
+        if (value !in setOf("AUTO", "FIXED_FADE", "SOLA")) return
         if (AppAudioPreview.isRunning()) { _notice.value = "请先停止变声，再切换拼接模式"; return }
         _spliceModeSetting.value = value
         core.prefs.edit().putString("splice_mode", value).apply()
-        _notice.value = if (value == "SOLA") "拼接：SOLA2（下次启动生效）" else "拼接：固定淡化（默认，50ms）"
+        _notice.value = when (value) {
+            "SOLA" -> "拼接：SOLA2（下次启动生效）"
+            "FIXED_FADE" -> "拼接：固定淡化（50ms，下次启动生效）"
+            else -> "拼接：自动（默认，按模型是否相位锁定选择）"
+        }
     }
 
     fun refreshNativePerf() {

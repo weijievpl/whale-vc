@@ -543,6 +543,10 @@ class NativeRvcEngine(
         val embeddingDim: Int,
     ) {
         @Volatile var qnnBroken = false
+        /** 【声学 A3】相位锁定是否真正生效：改写后的模型声明了 ph0 输入（PhaseLock.prepare 失败时回退原模型，没有 ph0）。 */
+        private val ortPhaseLocked = PhaseLock.INPUT in ort.inputNames
+        private val qnnPhaseLocked = qnn?.let { PhaseLock.INPUT in it.inputNames } ?: false
+        val phaseLocked: Boolean get() = if (qnn != null && !qnnBroken) qnnPhaseLocked else ortPhaseLocked
         private val users = AtomicInteger(0)
         private val closeLock = Any()
         private val closeRequested = AtomicBoolean(false)
@@ -690,6 +694,8 @@ class NativeRvcEngine(
     private val f0Scratch = FloatArray(T)
     /** 【声学 A2】F0 后处理（特征线程单写者）与本次会话的声学开关。 */
     private val f0Refiner = F0Refiner(T)
+    /** 【声学 A3】实际生效的拼接方式（合成线程写，报告读）。 */
+    private val spliceState = SpliceState().also { it.configured = config.splice }
     @Volatile private var acoustic = com.rvc.app.audio.AcousticTuning.EngineSwitches()
     private val decimator = LiveDecimator()
     private val floatResampler = FloatResampler()
@@ -806,6 +812,7 @@ class NativeRvcEngine(
         return com.rvc.app.audio.AcousticTuning.EngineSwitches(
             f0Refine = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_F0_REFINE, true),
             fcpeStrict = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FCPE_STRICT, true),
+            adaptiveCrossfade = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_ADAPTIVE_CROSSFADE, true),
         )
     }
 
@@ -813,9 +820,11 @@ class NativeRvcEngine(
     private fun publishAcoustic() {
         val switches = acoustic
         val refiner = f0Refiner
+        val splice = spliceState
         telemetry?.updateAcousticSummary {
             com.rvc.app.audio.AcousticTuning.engineSummary(
                 switches, refiner.octaveFixes, refiner.gapsFilled, refiner.blipsRemoved, refiner.spikesSmoothed,
+                spliceLabel = splice.label(),
             )
         }
     }
@@ -1646,7 +1655,7 @@ class NativeRvcEngine(
     }
 
     /**
-     * 拼接并播出：SOLA2（固定 hop 长度，默认关闭）或固定 50 ms 余弦淡化（默认）；非 48k 角色先经 FloatResampler 对齐到 48k 后交 onOutput。
+     * 拼接并播出：SOLA2（固定 hop 长度）或固定 50 ms 淡化，AUTO 时按生成器是否相位锁定选择（声学 A3）；非 48k 角色先经 FloatResampler 对齐到 48k 后交 onOutput。
      * @return 播出的 float 采样数，始终恒等于 BLOCK_S。
      */
     private fun emit(
@@ -1672,14 +1681,27 @@ class NativeRvcEngine(
         } else y48
         val yFit = fitOutput(yCut, blockSamples + XF)
         val tail = prevTail
+        // 【声学 A3】AUTO：本生成器的相位锁定真正生效 → 固定淡化；否则 SOLA2。热切换到另一种模型时按新生成器重选。
+        val phaseLocked = generator.phaseLocked
+        val mode = SplicePolicy.effective(config.splice, phaseLocked)
+        if (mode != spliceState.effective || phaseLocked != spliceState.phaseLocked) {
+            if (mode != NativeEngineConfig.SpliceMode.SOLA) sola.reset()
+            spliceState.effective = mode
+            spliceState.phaseLocked = phaseLocked
+        }
+        val adaptive = acoustic.adaptiveCrossfade
         val spliced = when {
-            config.splice == NativeEngineConfig.SpliceMode.SOLA -> sola.splice(tail, yFit, blockSamples)
+            mode == NativeEngineConfig.SpliceMode.SOLA && (tail == null || sola.hasPrior()) ->
+                sola.splice(tail, yFit, blockSamples, adaptive)
             tail == null -> NativeSola.Spliced(
                 yFit.copyOfRange(0, blockSamples),
                 yFit.copyOfRange(blockSamples, blockSamples + XF),
                 0,
             )
-            else -> sola.fixedFade(tail, yFit, blockSamples, fadeIn)
+            // 刚切到 SOLA 的那一块还没有上一块可比：先固定淡化，同时记成 SOLA 的上一块。
+            mode == NativeEngineConfig.SpliceMode.SOLA ->
+                sola.fixedFade(tail, yFit, blockSamples, fadeIn, adaptive).also { sola.prime(yFit) }
+            else -> sola.fixedFade(tail, yFit, blockSamples, fadeIn, adaptive)
         }
         prevTail = spliced.nextTail
         val isPublishedGenerator = generator === activeGenerator

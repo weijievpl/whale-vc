@@ -522,9 +522,10 @@ object AppAudioPreview {
                     "advanced" -> NativeEngineConfig.Tier.ADVANCED
                     else -> NativeEngineConfig.Tier.STANDARD
                 }
-                val splice = when (core.prefs.getString("splice_mode", "FIXED_FADE")) {
+                val splice = when (core.prefs.getString("splice_mode", "AUTO")) {
                     "SOLA" -> NativeEngineConfig.SpliceMode.SOLA
-                    else -> NativeEngineConfig.SpliceMode.FIXED_FADE
+                    "FIXED_FADE" -> NativeEngineConfig.SpliceMode.FIXED_FADE
+                    else -> NativeEngineConfig.SpliceMode.AUTO
                 }
                 val f0Kind = if (core.prefs.getString("f0_backend", "rmvpe") == "fcpe") 1 else 0
                 val backend = if (core.prefs.getBoolean("qnn_enabled", false))

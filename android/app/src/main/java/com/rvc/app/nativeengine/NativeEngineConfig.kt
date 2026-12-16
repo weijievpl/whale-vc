@@ -23,7 +23,7 @@ class NativeEngineException(message: String, cause: Throwable? = null) : Illegal
  *  - protect = 0.33（MicMask LiveRvc.kt:484）；phaseLock = true（MicMask 默认开）；
  *  - featThreads / synThreads = 0 表示自适应（见 NativeRvcEngine.effThreads 的核数查表）；
  *  - backend = ORT（QNN 默认关闭，仅 V75 验证过，见 §0.2 R3）；
- *  - splice = FIXED_FADE（默认；48k SOLA2 为可选升级档，待真机听感 A/B）。
+ *  - splice = AUTO（默认，声学 A3）：相位锁定生效的模型用固定淡化，没有相位锁定的模型用 48k SOLA2。
  */
 data class NativeEngineConfig(
     /** M2 导出的 stream-qdq 角色包目录（filesDir/roles/<vid>/）。 */
@@ -52,8 +52,8 @@ data class NativeEngineConfig(
     val synThreads: Int = 0,
     /** 合成后端：ORT（默认）或 QNN（整图上 NPU，需先下载 QnnPack，见 §2）。 */
     val backend: BackendPreference = BackendPreference.ORT,
-    /** 块间拼接：SOLA（默认）或 FIXED_FADE（MicMask 50 ms 固定余弦淡化）。 */
-    val splice: SpliceMode = SpliceMode.FIXED_FADE,
+    /** 块间拼接：AUTO（默认，按相位锁定是否生效自动选）、SOLA（SOLA2）或 FIXED_FADE（MicMask 50 ms 固定淡化）。 */
+    val splice: SpliceMode = SpliceMode.AUTO,
     /** 应用 Context（仅 QNN 路径需要：定位 QnnPack 私有目录；ORT 路径可传 null）。 */
     val qnnContext: Context? = null,
 ) {
@@ -73,8 +73,8 @@ data class NativeEngineConfig(
     /** 合成后端：只有 ORT 整图与 QNN EP 整图两档；NEON 分离声码器是 M3b 项，不留第三档。 */
     enum class BackendPreference { ORT, QNN }
 
-    /** 块间拼接模式。 */
-    enum class SpliceMode { SOLA, FIXED_FADE }
+    /** 块间拼接模式（AUTO 见 SplicePolicy）。 */
+    enum class SpliceMode { AUTO, SOLA, FIXED_FADE }
 
     init {
         require(f0Kind in 0..1) { "f0Kind 须为 0（RMVPE）或 1（FCPE）" }

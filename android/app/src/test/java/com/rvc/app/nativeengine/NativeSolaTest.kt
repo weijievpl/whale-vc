@@ -94,16 +94,18 @@ class NativeSolaTest {
         var prevTail: FloatArray? = null
         var maxAbsShift = 0
 
+        // 【声学 A3】搜索范围扩到 ±S/2（±408 样本 = ±8.5ms）：平移始终落在搜索范围内。
+        val half = sola.searchSamples / 2
         repeat(200) { block ->
             val offset = block * step
             val y = base.copyOfRange(offset, offset + blockSamples + xf)
             val spliced = sola.splice(prevTail, y, blockSamples)
             assertEquals(blockSamples, spliced.pcm.size)
-            assertTrue("block=$block shift=${spliced.shift}", abs(spliced.shift) <= 240)
+            assertTrue("block=$block shift=${spliced.shift}", abs(spliced.shift) <= half)
             maxAbsShift = maxOf(maxAbsShift, abs(spliced.shift))
             prevTail = spliced.nextTail
         }
-        assertTrue("maxAbsShift=$maxAbsShift", maxAbsShift <= 240)
+        assertTrue("maxAbsShift=$maxAbsShift", maxAbsShift <= half)
     }
 
     @Test
