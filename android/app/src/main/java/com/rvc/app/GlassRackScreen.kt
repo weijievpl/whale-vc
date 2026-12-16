@@ -198,7 +198,7 @@ fun GlassRackScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .glassMaterialCard()
+                    .whaleGroupSurface()
                     .padding(RackGeometry.CARD_PADDING_DP.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -220,18 +220,8 @@ fun GlassRackScreen(
                             fontSize = WhaleType.Micro,
                             color = if (rackEnabled) GlassPalette.Ok else GlassPalette.Ink3,
                             fontWeight = FontWeight(600),
-                            modifier = Modifier
-                                .clip(GlassPalette.PillShape)
-                                .background(if (rackEnabled) GlassPalette.okSoft() else GlassPalette.wellBackground())
-                                .padding(horizontal = 7.dp, vertical = 2.dp),
                         )
                     }
-                    Text(
-                        text = "人声先过机架再变声，更干净通透",
-                        fontSize = WhaleType.Caption,
-                        color = GlassPalette.Ink3,
-                        maxLines = 1,
-                    )
                 }
                 GlassSwitch(rackEnabled) { vm.setRackEnabled(it) }
             }
@@ -242,7 +232,7 @@ fun GlassRackScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .glassMaterialCard()
+                    .whaleGroupSurface()
                     .padding(vertical = RackGeometry.CARD_PADDING_DP.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -261,7 +251,6 @@ fun GlassRackScreen(
                         text = if (rackEnabled) "$activeModuleCount / 4 模块开启" else "直通旁路中",
                         fontSize = WhaleType.Micro,
                         color = if (rackEnabled) GlassPalette.Primary else GlassPalette.Ink3,
-                        fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight(600),
                     )
                 }
@@ -290,7 +279,7 @@ fun GlassRackScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .glassWell(RoundedCornerShape(GlassPalette.wellRadius().dp))
+                    .background(GlassPalette.neutralFill(), RoundedCornerShape(GlassPalette.wellRadius().dp))
                     .padding(horizontal = 12.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -302,7 +291,7 @@ fun GlassRackScreen(
                     drawCircle(GlassPalette.Ink3, radius = .85.dp.toPx(), center = Offset(size.width * .5f, size.height * .29f))
                 }
                 Text(
-                    text = "机架当前处于旁路状态，开启上方「效果机架」后即可实时生效与调参",
+                    text = "机架已旁路，打开上方「效果机架」后生效",
                     fontSize = WhaleType.Caption,
                     color = GlassPalette.Ink2,
                 )
@@ -314,7 +303,7 @@ fun GlassRackScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .glassMaterialCard()
+                    .whaleGroupSurface()
                     .then(if (rackReduceMotion) Modifier else Modifier.animateContentSize())
                     .graphicsLayer { alpha = rackContentAlpha },
             ) {
@@ -627,8 +616,9 @@ private fun ChainArrow(active: Boolean) {
 @Composable
 private fun RackModuleIcon(kind: String, active: Boolean) {
     val shape = WhaleRadius.Small
-    val bg = if (active) GlassPalette.primarySoft() else GlassPalette.wellBackground()
-    val rim = if (active) GlassPalette.primaryRim() else GlassPalette.wellBorder()
+    // 【去 AI 味 G3】图标不再装进粉底描边徽章：开启时只给一块中性浅底，关闭时只有线条图标。
+    val bg = if (active) GlassPalette.neutralFill() else Color.Transparent
+    val rim = Color.Transparent
     val tint = if (active) GlassPalette.Primary else GlassPalette.Ink3
     Box(
         modifier = Modifier
@@ -710,7 +700,7 @@ private fun HpfCurvePreview(cutoffHz: Float) {
         modifier = Modifier
             .fillMaxWidth()
             .height(74.dp)
-            .glassWell(wellShape),
+            .background(GlassPalette.neutralFill(), wellShape),
     ) {
         Canvas(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 19.dp)) {
             val w = size.width
@@ -773,18 +763,18 @@ private fun HpfCurvePreview(cutoffHz: Float) {
                 .padding(start = 12.dp, end = 12.dp, bottom = 3.dp),
         ) {
             val w = maxWidth
-            Text("20Hz", fontSize = WhaleType.Micro, color = GlassPalette.Ink3, fontFamily = FontFamily.Monospace, modifier = Modifier.align(Alignment.CenterStart))
+            Text("20Hz", fontSize = WhaleType.Micro, color = GlassPalette.Ink3, modifier = Modifier.align(Alignment.CenterStart))
             Text(
-                "100Hz", fontSize = WhaleType.Micro, color = GlassPalette.Ink3, fontFamily = FontFamily.Monospace,
+                "100Hz", fontSize = WhaleType.Micro, color = GlassPalette.Ink3,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.width(34.dp).offset(x = (w * freqFrac(100f) - 17.dp).coerceAtLeast(24.dp)),
             )
             Text(
-                "300Hz", fontSize = WhaleType.Micro, color = GlassPalette.Ink3, fontFamily = FontFamily.Monospace,
+                "300Hz", fontSize = WhaleType.Micro, color = GlassPalette.Ink3,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.width(34.dp).offset(x = w * freqFrac(300f) - 17.dp),
             )
-            Text("2kHz", fontSize = WhaleType.Micro, color = GlassPalette.Ink3, fontFamily = FontFamily.Monospace, modifier = Modifier.align(Alignment.CenterEnd))
+            Text("2kHz", fontSize = WhaleType.Micro, color = GlassPalette.Ink3, modifier = Modifier.align(Alignment.CenterEnd))
         }
     }
 }
@@ -799,7 +789,7 @@ private fun GateCurvePreview(thresholdDb: Float) {
         modifier = Modifier
             .fillMaxWidth()
             .height(64.dp)
-            .glassWell(wellShape),
+            .background(GlassPalette.neutralFill(), wellShape),
     ) {
         Canvas(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp)) {
             val w = size.width
@@ -851,7 +841,7 @@ private fun EqCurvePreview(gains: List<Float>) {
         modifier = Modifier
             .fillMaxWidth()
             .height(74.dp)
-            .glassWell(wellShape),
+            .background(GlassPalette.neutralFill(), wellShape),
     ) {
         Canvas(Modifier.fillMaxSize().padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 20.dp)) {
             val w = size.width
@@ -913,7 +903,7 @@ private fun CompCurvePreview(thresholdDb: Float, ratio: Float, makeupDb: Float) 
         modifier = Modifier
             .fillMaxWidth()
             .height(64.dp)
-            .glassWell(wellShape),
+            .background(GlassPalette.neutralFill(), wellShape),
     ) {
         Canvas(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp)) {
             val w = size.width
