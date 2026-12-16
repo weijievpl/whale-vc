@@ -6,7 +6,7 @@ import org.junit.Test
 
 /**
  * PR #77 §交付1.1 的纯 JVM 护栏：钉住「磨砂玻璃微胶囊 + 音频六子卡」真正使用的那份
- * 视觉常量，以及 KARAOKE 预设的诚实文案。
+ * 视觉常量，以及机架预设的诚实文案（声学 B3 起「人声增亮」并入「播音磁性」）。
  *
  * 为什么断言常量而不是截图：Compose 的 Color/dp 在无 Android 的 JVM 单测里不可断言，
  * 所以把数值抽进 [GlassCapsulePolicy] / [AudioPanelTokens]，Composable 只读它们。
@@ -66,20 +66,23 @@ class UiTokenAndPresetTest {
         assertEquals("未选中", GlassCapsulePolicy.stateDescription(false))
     }
 
-    // ---------- KARAOKE 文案与预设选中态 ----------
+    // ---------- 预设文案诚实与选中态（声学 B3：「人声增亮」并入「播音磁性」） ----------
 
     @Test fun karaokePresetNoLongerPromisesReverb() {
-        val k = EchidnaRackPresets.all.first { it.id == EchidnaRackPresets.Id.KARAOKE }
-        assertEquals("人声增亮", k.title)
-        assertFalse(k.title.contains("K 歌"))
-        assertTrue(k.subtitle.contains("空间感"))
-        assertTrue(k.subtitle.contains("无真实混响"))
+        // 后级机架（B1）之后混响是真实作用在变声后的：只有真开了混响的预设才在副标题里写混响，且不再许诺「K 歌」。
+        assertTrue(EchidnaRackPresets.all.none { it.title.contains("K 歌") })
+        val anchor = EchidnaRackPresets.all.first { it.id == EchidnaRackPresets.Id.ANCHOR }
+        assertTrue(anchor.params.reverbOn)
+        assertTrue(anchor.subtitle.contains("混响"))
+        for (p in EchidnaRackPresets.all.filter { !it.params.reverbOn }) {
+            assertFalse("${p.id} 没开混响就不写混响", p.subtitle.contains("混响"))
+        }
     }
 
     @Test fun everyPresetHasUniqueIdAndNonBlankSubtitle() {
         val all = EchidnaRackPresets.all
-        assertEquals(6, all.size)
-        assertEquals(6, all.map { it.id }.distinct().size)
+        assertEquals(9, all.size)
+        assertEquals(9, all.map { it.id }.distinct().size)
         assertTrue(all.all { it.subtitle.isNotBlank() })
     }
 
@@ -97,7 +100,7 @@ class UiTokenAndPresetTest {
     @Test fun matchesIgnoresGateReleaseMsTheUiCannotReadBack() {
         // RvcViewModel 对 gateReleaseMs 既无 StateFlow 也无 setter，界面永远读不回它；
         // 因此比对必须忽略该字段，否则预设选中态永远亮不起来。
-        val k = EchidnaRackPresets.all.first { it.id == EchidnaRackPresets.Id.KARAOKE }
+        val k = EchidnaRackPresets.all.first { it.id == EchidnaRackPresets.Id.CLEAN }
         assertTrue(EchidnaRackPresets.matches(k, k.params.copy(gateReleaseMs = 250f)))
     }
 }
