@@ -30,6 +30,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.semantics.selected
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.width
@@ -162,58 +166,66 @@ fun IslandConsole(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                // 【第三波 6c】主层级：左侧大号圆形启停主按钮，中间音色名 + 状态，右侧 ≥48dp 的「收起」。
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     val dot = when {
                         state.bypass -> GlassPalette.IslandDotBypass
                         state.engineRunning -> GlassPalette.IslandDotLive
                         else -> GlassPalette.IslandConsoleText.copy(alpha = 0.65f)
                     }
-                    Box(
-                        Modifier
-                            .padding(end = 7.dp)
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(dot),
-                    )
-                    Text(
-                        "${state.voiceName} · $statusLine",
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = GlassPalette.IslandConsoleText,
-                        modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        "收起",
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = primaryInk,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier
-                            .clickable(role = Role.Button) { onCommand(IslandCommand.SetExpanded(false)) }
-                            .padding(horizontal = 6.dp, vertical = 5.dp),
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ActionPill(
-                        label = if (state.engineRunning) "停止变声" else "启动变声",
-                        selected = state.engineRunning,
-                    ) {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    IslandEngineButton(running = state.engineRunning, stateText = islandStateDescription(state)) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         onCommand(IslandCommand.ToggleEngine)
                     }
-                    ActionPill(
-                        label = if (state.bypass) "恢复变声" else "原声保命",
-                        selected = state.bypass,
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            state.voiceName,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = GlassPalette.IslandConsoleText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.padding(end = 6.dp).size(7.dp).clip(CircleShape).background(dot))
+                            Text(
+                                statusLine,
+                                fontSize = 12.sp,
+                                color = GlassPalette.IslandConsoleText.copy(alpha = 0.72f),
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Box(
+                        Modifier
+                            .heightIn(min = IslandConsoleLayout.MIN_TOUCH_DP.dp)
+                            .widthIn(min = IslandConsoleLayout.MIN_TOUCH_DP.dp)
+                            .clickable(role = Role.Button, onClickLabel = "收起灵动岛") { onCommand(IslandCommand.SetExpanded(false)) }
+                            .padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("收起", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = primaryInk, maxLines = 1, softWrap = false)
+                    }
+                }
+                // 次级：「原声保命」独立警示色开关 + 耳返开关（读屏按开关朗读并报告状态）。
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    IslandTogglePill(
+                        label = IslandConsoleLayout.bypassLabel(state.bypass),
+                        on = state.bypass,
+                        warning = true,
+                        stateText = IslandConsoleLayout.bypassStateDescription(state.bypass),
                     ) {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         onCommand(IslandCommand.ToggleBypass)
                     }
-                    ActionPill(
-                        label = if (state.earbackEnabled) "耳返 开" else "耳返 关",
-                        selected = state.earbackEnabled,
+                    IslandTogglePill(
+                        label = IslandConsoleLayout.earbackLabel(state.earbackEnabled),
+                        on = state.earbackEnabled,
+                        warning = false,
+                        stateText = IslandConsoleLayout.earbackStateDescription(state.earbackEnabled),
                     ) {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onCommand(IslandCommand.SetEarbackEnabled(!state.earbackEnabled))
@@ -223,7 +235,7 @@ fun IslandConsole(
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         state.voiceRoles.forEach { (id, name) ->
                             val selected = id == state.voiceName || name == state.voiceName
-                            ActionPill(name, selected = selected) {
+                            ActionPill(name, selected = selected, selectable = true) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onCommand(IslandCommand.SelectVoice(id))
                             }
@@ -420,7 +432,7 @@ fun IslandCollapsedCapsule(
 }
 
 @Composable
-private fun ActionPill(label: String, selected: Boolean = false, onClick: () -> Unit) {
+private fun ActionPill(label: String, selected: Boolean = false, selectable: Boolean = false, onClick: () -> Unit) {
     val shape = ContinuousRoundedRectangle(18.dp, continuity = G2Continuity())
     val fill = if (selected) GlassPalette.Primary.copy(alpha = 0.24f) else GlassPalette.IslandConsolePillBg
     val rim = if (selected) GlassPalette.Primary else GlassPalette.IslandConsolePillBorder
@@ -433,7 +445,8 @@ private fun ActionPill(label: String, selected: Boolean = false, onClick: () -> 
             .clip(shape)
             .background(fill)
             .border(if (selected) 1.dp else 0.8.dp, rim, shape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(role = if (selectable) Role.Tab else Role.Button, onClick = onClick)
+            .then(if (selectable) Modifier.semantics { this.selected = selected } else Modifier)
             .padding(horizontal = 11.dp, vertical = 7.dp),
         maxLines = 1,
         softWrap = false,
@@ -503,4 +516,86 @@ private fun IslandLevelMeter(running: Boolean, faded: Boolean) {
             }
         },
     )
+}
+
+/** 【第三波 6c】大号圆形启停主按钮：停止态主色实心 + 播放三角，运行态绿环 + 停止方块；读屏报告动作与运行状态。 */
+@Composable
+private fun IslandEngineButton(running: Boolean, stateText: String, onClick: () -> Unit) {
+    val label = IslandConsoleLayout.mainButtonLabel(running)
+    val fill = if (running) GlassPalette.IslandDotLive.copy(alpha = 0.20f) else GlassPalette.Primary
+    val rim = if (running) GlassPalette.IslandDotLive else GlassPalette.Primary
+    val glyph = if (running) GlassPalette.IslandDotLive else GlassPalette.OnPrimary
+    Box(
+        Modifier
+            .size(IslandConsoleLayout.MAIN_BUTTON_DP.dp)
+            .clip(CircleShape)
+            .background(fill)
+            .border(1.5.dp, rim, CircleShape)
+            .clickable(role = Role.Button, onClickLabel = label) { onClick() }
+            .semantics {
+                contentDescription = label
+                stateDescription = stateText
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Spacer(
+            Modifier.size(20.dp).drawBehind {
+                val w = size.width
+                val h = size.height
+                if (running) {
+                    drawRoundRect(
+                        color = glyph,
+                        topLeft = androidx.compose.ui.geometry.Offset(w * .2f, h * .2f),
+                        size = androidx.compose.ui.geometry.Size(w * .6f, h * .6f),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * .12f),
+                    )
+                } else {
+                    val path = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(w * .30f, h * .16f)
+                        lineTo(w * .86f, h * .50f)
+                        lineTo(w * .30f, h * .84f)
+                        close()
+                    }
+                    drawPath(path, glyph)
+                }
+            },
+        )
+    }
+}
+
+/**
+ * 【第三波 6c】展开态开关胶囊：按开关（Role.Switch）朗读并报告状态。warning = true 为「原声保命」：
+ * 琥珀警示色描边常亮，开启时琥珀色实底，与普通开关一眼区分。
+ */
+@Composable
+private fun IslandTogglePill(label: String, on: Boolean, warning: Boolean, stateText: String, onToggle: () -> Unit) {
+    val accent = if (warning) GlassPalette.IslandDotBypass else GlassPalette.Primary
+    val shape = ContinuousRoundedRectangle(18.dp, continuity = G2Continuity())
+    val rim = when {
+        on -> accent
+        warning -> accent.copy(alpha = 0.55f)
+        else -> GlassPalette.IslandConsolePillBorder
+    }
+    Row(
+        Modifier
+            .heightIn(min = IslandConsoleLayout.TOGGLE_MIN_HEIGHT_DP.dp)
+            .clip(shape)
+            .background(if (on) accent.copy(alpha = 0.24f) else GlassPalette.IslandConsolePillBg)
+            .border(if (on || warning) 1.dp else 0.8.dp, rim, shape)
+            .toggleable(value = on, role = Role.Switch, onValueChange = { onToggle() })
+            .semantics { stateDescription = stateText }
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (warning) Box(Modifier.size(6.dp).clip(CircleShape).background(accent))
+        Text(
+            label,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (on || warning) accent else GlassPalette.IslandConsoleText,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
 }
