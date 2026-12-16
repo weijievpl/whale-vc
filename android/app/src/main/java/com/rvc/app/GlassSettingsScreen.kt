@@ -1291,6 +1291,9 @@ private fun AcousticTuningSwitches() {
     var postRack by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_POST_RACK, true))
     }
+    var rangeMap by remember {
+        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RANGE_MAP, true))
+    }
     SettingsSwitchRow(
         title = "播放端拐点限幅（A1）",
         subtitle = if (kneeLimiter) "−3dBFS 以下完全透明，只压过响的部分，即时生效" else "对照：全程 tanh 软削（旧行为）",
@@ -1353,6 +1356,15 @@ private fun AcousticTuningSwitches() {
         onCheckedChange = { on ->
             postRack = on
             prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_POST_RACK, on).apply()
+        },
+    )
+    SettingsSwitchRow(
+        title = "角色模型音域软映射（C2）",
+        subtitle = if (rangeMap) "按个人声纹把起伏收进角色常用音域，下次开启变声生效" else "对照：只做整体移调（旧行为）",
+        checked = rangeMap,
+        onCheckedChange = { on ->
+            rangeMap = on
+            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_RANGE_MAP, on).apply()
         },
         last = true,
     )

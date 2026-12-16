@@ -27,6 +27,9 @@ object AcousticTuning {
     /** B1：机架拆成前级（高通 + 门）与后级（EQ / 压缩 / 混响，作用在变声后）。 */
     const val KEY_POST_RACK = "acoustic_post_rack"
 
+    /** C2：对数域音域软映射（角色模型锁舒适区）。 */
+    const val KEY_RANGE_MAP = "acoustic_range_map"
+
     const val FCPE_THRESHOLD_STRICT = 0.02f
     const val FCPE_THRESHOLD_LEGACY = 0.006f
 
@@ -38,6 +41,7 @@ object AcousticTuning {
         val rmsAlign: Boolean = true,
         val frameWeights: Boolean = true,
         val postRack: Boolean = true,
+        val rangeMap: Boolean = true,
     ) {
         val fcpeThreshold: Float get() = if (fcpeStrict) FCPE_THRESHOLD_STRICT else FCPE_THRESHOLD_LEGACY
     }
@@ -66,5 +70,6 @@ object AcousticTuning {
         append(" | A4 包络对齐=").append(if (switches.rmsAlign) "开" else "关（对照）")
         append(" | A5 按帧检索保护=").append(if (switches.frameWeights) "开" else "关（对照）")
         append(" | B1 后级机架=").append(if (switches.postRack) "开（EQ / 压缩 / 混响在变声后）" else "关（对照：全部在变声前）")
+        append(" | C2 音域映射=").append(PitchRangeSession.summary(switches.rangeMap))
     }
 }

@@ -836,6 +836,7 @@ class NativeRvcEngine(
             rmsAlign = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RMS_ALIGN, true),
             frameWeights = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FRAME_WEIGHTS, true),
             postRack = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_POST_RACK, true),
+            rangeMap = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RANGE_MAP, true),
         )
     }
 
@@ -1424,6 +1425,10 @@ class NativeRvcEngine(
                 for (i in 0 until T) f0[i] = f0All[minOf(i + 1, f0All.size - 1)]
                 // 【声学 A2】F0 后处理 + 跨块连续（上一块已播出的帧原样承接）；protect、f0ToPitch 与相位累进都用这份结果。
                 if (acoustic.f0Refine) f0Refiner.refine(f0, id, config.tier.block, T - XF_FR - config.tier.block)
+                // 【声学 C2】对数域音域软映射：角色模型锁舒适区（每块读一次会话配置，原地处理、零分配）。
+                if (acoustic.rangeMap) com.rvc.app.audio.PitchRangeSession.config?.let { range ->
+                    com.rvc.app.audio.PitchRangeSession.addKnee(com.rvc.app.audio.PitchRangeMapper.apply(f0, T, range, params.pitchShift))
+                }
                 hubOut.raw?.let { raw ->
                     if (frameWeighting) {
                         FrameWeights.protectWeights(f0, frameLowEnergy, T, params.protect, frameProtectWeight)
