@@ -79,7 +79,8 @@ import xml.etree.ElementTree as ET
 # Wave1-3 live 20Hz scope & meters: zero-alloc level ring, draw-phase-only tick, zero-offscreen feather, lifecycle-gated sampler (+8=1416); only increase.
 # Wave2-4a settings regroup by usage (appearance→floating→engine→device→diagnostics→about→developer), carded groups, no internal code names (+4=1420); only increase.
 # Wave2-4b hollow experiment card removed, latency collapsed into one diagnostics row, developer options unlocked by version taps, visible-only telemetry polling (+6=1426); only increase.
-DEFAULT_MIN_TESTS = 1426
+# Wave2-5a voice library shared query across tabs, first-entry community auto search, filter folded into search row popup (+5=1431); only increase.
+DEFAULT_MIN_TESTS = 1431
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

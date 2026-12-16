@@ -18,10 +18,12 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -153,6 +155,86 @@ internal fun ModelFilterChips(selected: LibraryFilter, onSelect: (LibraryFilter)
             }
         }
     }
+}
+
+/**
+ * 【第二波 5a】搜索框右侧的筛选胶囊：显示当前筛选，点开在下方浮出原来那排筛选胶囊
+ * （同一组件、同一读屏语义），选中即收起。省掉页头一整行，首屏多露一行封面。
+ * 浮层是普通 Popup（独立小窗），实色表面 + 细描边 + 轻阴影，无任何模糊。
+ */
+@Composable
+internal fun ModelFilterButton(
+    selected: LibraryFilter,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onSelect: (LibraryFilter) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val active = selected != LibraryFilter.ALL
+    val shape = GlassPalette.PillShape
+    val ink = if (active) GlassPalette.filterChipSelectedInk() else GlassPalette.Ink2
+    val popupOffsetPx = with(androidx.compose.ui.platform.LocalDensity.current) { G.FILTER_POPUP_OFFSET_DP.dp.roundToPx() }
+    Box {
+        Row(
+            Modifier
+                .heightIn(min = G.FILTER_BUTTON_HEIGHT_DP.dp)
+                .clip(shape)
+                .background(if (active) GlassPalette.filterChipSelectedBg() else GlassPalette.filterChipBg())
+                .border(1.dp, if (active) GlassPalette.filterChipSelectedRim() else GlassPalette.filterChipRim(), shape)
+                .clickable(role = Role.Button, onClickLabel = if (expanded) "收起筛选" else "展开筛选", onClick = onToggle)
+                .semantics { stateDescription = "筛选：${selected.label}" }
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Text(selected.label, color = ink, fontSize = 12.sp, fontWeight = if (active) FontWeight(700) else FontWeight(500), maxLines = 1)
+            FilterChevron(expanded = expanded, color = ink)
+        }
+        if (expanded) {
+            androidx.compose.ui.window.Popup(
+                alignment = Alignment.TopEnd,
+                offset = androidx.compose.ui.unit.IntOffset(0, popupOffsetPx),
+                onDismissRequest = onDismiss,
+                properties = androidx.compose.ui.window.PopupProperties(focusable = true),
+            ) {
+                val panel = RoundedCornerShape(20.dp)
+                Box(
+                    Modifier
+                        .widthIn(max = G.FILTER_POPUP_MAX_WIDTH_DP.dp)
+                        .shadow(12.dp, panel, ambientColor = GlassPalette.miniBarShadow(), spotColor = GlassPalette.miniBarShadow())
+                        .clip(panel)
+                        .background(GlassPalette.sheetSurface())
+                        .border(1.dp, GlassPalette.sheetRim(), panel)
+                        .padding(10.dp),
+                ) {
+                    ModelFilterChips(selected, onSelect)
+                }
+            }
+        }
+    }
+}
+
+/** 筛选胶囊的小箭头：矢量笔画，不依赖字体回退的 Unicode 字形。 */
+@Composable
+private fun FilterChevron(expanded: Boolean, color: Color) {
+    Spacer(
+        Modifier.size(10.dp).drawBehind {
+            val w = size.width
+            val h = size.height
+            val path = androidx.compose.ui.graphics.Path().apply {
+                if (expanded) {
+                    moveTo(w * .15f, h * .68f); lineTo(w * .5f, h * .32f); lineTo(w * .85f, h * .68f)
+                } else {
+                    moveTo(w * .15f, h * .32f); lineTo(w * .5f, h * .68f); lineTo(w * .85f, h * .32f)
+                }
+            }
+            drawPath(
+                path,
+                color,
+                style = Stroke(1.6.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round),
+            )
+        },
+    )
 }
 
 /** 卡片右下角 ▶/■ 的真实状态与动作。 */

@@ -85,7 +85,10 @@ internal fun GlassRealModelScreen(
     val halActive by vm.halActive.collectAsStateWithLifecycle()
     val roleMeta by vm.roleMeta.collectAsStateWithLifecycle()
     var libraryFilter by remember { mutableStateOf(LibraryFilter.ALL) }
-    var libraryQuery by remember { mutableStateOf("") }
+    // 【第二波 5a】三个 Tab 共用同一个搜索词：我的 / 内置实时过滤，魔搭按它检索（留空则搜默认词）。
+    var query by remember { mutableStateOf("") }
+    var lastCommunityQuery by remember { mutableStateOf<String?>(null) }
+    var showFilters by remember { mutableStateOf(false) }
     var showImportChooser by remember { mutableStateOf(false) }
     var showParams by remember { mutableStateOf(false) }
     var pthUri by remember { mutableStateOf<Uri?>(null) }
@@ -111,7 +114,6 @@ internal fun GlassRealModelScreen(
     var githubEntries by remember { mutableStateOf(emptyList<UniversalVoiceCatalog.UniversalVoiceEntry>()) }
     var githubError by remember { mutableStateOf<String?>(null) }
     var githubLoading by remember { mutableStateOf(false) }
-    var modelQuery by remember { mutableStateOf("RVC") }
     var modelResults by remember { mutableStateOf(emptyList<ModelScopeCatalog.ModelCard>()) }
     var modelError by remember { mutableStateOf<String?>(null) }
     var modelLoading by remember { mutableStateOf(false) }
@@ -161,14 +163,13 @@ internal fun GlassRealModelScreen(
     }
 
     fun searchModels() {
-        if (modelQuery.isBlank()) {
-            modelError = "请输入搜索关键词"
-            return
-        }
+        // 【第二波 5a】共用搜索词留空时按默认词检索，绝不因为空词让魔搭页一片空白。
+        val communityQuery = ModelSearchPolicy.communityQuery(query)
+        lastCommunityQuery = communityQuery
         modelLoading = true
         modelError = null
         scope.launch {
-            val result = runCatching { ModelHubNetwork.searchModelScope(modelQuery.trim()) }
+            val result = runCatching { ModelHubNetwork.searchModelScope(communityQuery) }
                 .getOrElse { ModelScopeCatalog.SearchResult(emptyList(), listOf(it.message ?: "搜索失败")) }
             modelResults = result.models
             modelError = result.issues.joinToString("；").ifBlank { if (result.models.isEmpty()) "没有找到公开模型" else null }
@@ -209,7 +210,10 @@ internal fun GlassRealModelScreen(
         vm.postNotice("模型导入完成，可在我的模型中使用")
     }
     LaunchedEffect(sourceTab) {
+        showFilters = false
         if (sourceTab == 1 && !githubLoading) refreshBuiltInModels()
+        // 【第二波 5a】首次进入魔搭自动搜一次；之后只有共用搜索词变了才在切入时重搜，否则保留上次结果。
+        if (sourceTab == 2 && !modelLoading && ModelSearchPolicy.shouldAutoSearch(lastCommunityQuery, query)) searchModels()
     }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -247,17 +251,17 @@ internal fun GlassRealModelScreen(
 
     val currentRoleInfo = roles.firstOrNull { it.modelId == currentRole }
     val miniBarVisible = currentRoleInfo != null
-    val visibleRoles = remember(roles, roleMeta, libraryFilter, libraryQuery) {
+    val visibleRoles = remember(roles, roleMeta, libraryFilter, query) {
         ModelLibraryFilter.apply(
-            roles.distinctBy { it.modelId }, libraryFilter, libraryQuery,
+            roles.distinctBy { it.modelId }, libraryFilter, query,
             name = { it.name },
             tags = { roleMeta[it.modelId]?.tags.orEmpty() },
             lastUsedAtMs = { roleMeta[it.modelId]?.lastUsedAtMs },
         )
     }
-    val visibleEntries = remember(githubEntries, roleMeta, libraryFilter, libraryQuery) {
+    val visibleEntries = remember(githubEntries, roleMeta, libraryFilter, query) {
         ModelLibraryFilter.apply(
-            githubEntries.distinctBy { it.id }, libraryFilter, libraryQuery,
+            githubEntries.distinctBy { it.id }, libraryFilter, query,
             name = { it.name },
             tags = { it.tags.toSet() + roleMeta[it.id]?.tags.orEmpty() },
             lastUsedAtMs = { roleMeta[it.id]?.lastUsedAtMs },
@@ -294,18 +298,29 @@ internal fun GlassRealModelScreen(
                 ModelLibraryHeader(sectionCount, sectionLabel) { GlobalChannelPill(vm, onClick = onGoVmic) }
             }
             fullSpan("tabs") { ModelSourceTabs(sourceTab) { sourceTab = it } }
+            // 【第二波 5a】标题下的控件由三行（Tab / 搜索 / 筛选胶囊排）压成两行：筛选收进搜索框右侧的一颗胶囊，
+            // 点开浮出原筛选胶囊排；首屏多露一行封面。搜索词三个 Tab 共用。
             fullSpan("search") {
-                if (sourceTab == 2) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        ModelSearchField(modelQuery, { modelQuery = it }, "搜索魔搭社区，例如 RVC", Modifier.weight(1f), onSearch = ::searchModels)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ModelSearchField(
+                        query,
+                        { query = it },
+                        ModelSearchPolicy.hint(sourceTab),
+                        Modifier.weight(1f),
+                        onSearch = if (sourceTab == 2) ::searchModels else null,
+                    )
+                    if (sourceTab == 2) {
                         ModelActionPill(if (modelLoading) "搜索中…" else "搜索", accent = true, onClick = ::searchModels)
+                    } else {
+                        ModelFilterButton(
+                            selected = libraryFilter,
+                            expanded = showFilters,
+                            onToggle = { showFilters = !showFilters },
+                            onSelect = { libraryFilter = it; showFilters = false },
+                            onDismiss = { showFilters = false },
+                        )
                     }
-                } else {
-                    ModelSearchField(libraryQuery, { libraryQuery = it }, if (sourceTab == 0) "搜索我的模型" else "搜索内置音色")
                 }
-            }
-            if (sourceTab != 2) {
-                fullSpan("filters") { ModelFilterChips(libraryFilter) { libraryFilter = it } }
             }
             if (downloading) {
                 fullSpan("download-status") {

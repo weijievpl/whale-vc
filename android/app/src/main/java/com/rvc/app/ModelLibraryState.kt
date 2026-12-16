@@ -223,6 +223,11 @@ object ModelLibraryGeometry {
     const val MENU_BUTTON_VISUAL_DP = 30f
     const val PLAY_BUTTON_VISUAL_DP = 36f
 
+    /** 【第二波 5a】搜索框右侧筛选胶囊与其浮层（浮层顶边在胶囊下方 8dp）。 */
+    const val FILTER_BUTTON_HEIGHT_DP = 44f
+    const val FILTER_POPUP_OFFSET_DP = FILTER_BUTTON_HEIGHT_DP + 8f
+    const val FILTER_POPUP_MAX_WIDTH_DP = 340f
+
     /** 网格底部 contentPadding：迷你条可见时让最后一行能完整滚到迷你条上方。 */
     fun gridBottomPaddingDp(miniBarVisible: Boolean): Float =
         PAGE_BASE_BOTTOM_DP + if (miniBarVisible) MINI_BAR_HEIGHT_DP + MINI_BAR_GAP_DP else 0f
@@ -253,5 +258,27 @@ object LibraryPreviewPolicy {
         running -> Action.SWITCH
         roleId == currentRoleId -> Action.START
         else -> Action.SWITCH_AND_START
+    }
+}
+
+/**
+ * 【第二波 5a】音色库搜索（纯 JVM，可单测；参考 Orion Store：搜索词跨 Tab 保留）。
+ *
+ * 三个 Tab 共用一个搜索词：「我的模型 / 内置模型」实时本地过滤，「魔搭社区」按它检索。
+ * 首次进入魔搭自动搜一次（不再一片空白）；之后只有搜索词变了才在切入时重搜，否则保留上次结果，
+ * 不重复请求网络。
+ */
+object ModelSearchPolicy {
+    const val DEFAULT_COMMUNITY_QUERY = "RVC"
+
+    fun communityQuery(shared: String): String = shared.trim().ifBlank { DEFAULT_COMMUNITY_QUERY }
+
+    fun shouldAutoSearch(lastSearched: String?, shared: String): Boolean =
+        lastSearched == null || (shared.isNotBlank() && communityQuery(shared) != lastSearched)
+
+    fun hint(tab: Int): String = when (tab) {
+        0 -> "搜索我的模型"
+        1 -> "搜索内置音色"
+        else -> "搜索魔搭社区（留空搜 $DEFAULT_COMMUNITY_QUERY）"
     }
 }
