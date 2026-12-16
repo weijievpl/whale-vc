@@ -182,7 +182,7 @@ class ModelHubUiGuardTest {
         val host = source("island/FloatingIslandHost.kt")
         val svc = source("island/IslandOverlayService.kt")
         assertTrue(host.contains("attachedExpanded != expanded"))
-        assertTrue(host.contains("KEY_X_V6"))
+        assertTrue(host.contains("KEY_X_V7"))
         assertTrue(host.contains("IslandWindowPolicy.expandedSafeTopPx("))
         assertTrue(svc.contains("Looper.getMainLooper()"))
         assertTrue(svc.contains("runOnMain {"))

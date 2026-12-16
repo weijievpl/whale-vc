@@ -296,8 +296,8 @@ fun IslandCollapsedCapsule(
     onDragEnd: () -> Unit = {},
     /** 【第三波 6b】中间挖孔留空宽度（宿主按物理挖孔算出）。 */
     holeGapDp: Float = IslandCapsuleLayout.MIN_GAP_DP,
-    /** 【去 AI 味 I1】左栏宽度（宿主按状态栏安全线与挖孔位置算出）；留空区中心由宿主对准挖孔中心。 */
-    leftColumnDp: Float = IslandCapsuleLayout.LEFT_MIN_DP,
+    /** 左右两栏的共同宽度（宿主按状态栏安全线与挖孔位置算出）：两栏等宽，胶囊中心即挖孔中心。 */
+    sideColumnDp: Float = IslandCapsuleLayout.SIDE_MIN_DP,
 ) {
     val state by IslandStateBus.snapshot.collectAsState()
     val statusLine = islandStatusLine(state)
@@ -411,9 +411,9 @@ fun IslandCollapsedCapsule(
                 state.engineRunning -> GlassPalette.IslandDotLive
                 else -> Color.White.copy(alpha = 0.82f)
             }
-            // 【第三波 6b / 去 AI 味 I1】左栏：状态点 + 音色名。softWrap = false：旧版只设 maxLines = 1，
+            // 【第三波 6b】左栏：状态点 + 音色名。softWrap = false：只设 maxLines = 1 时，
             // 中文断行器先在「科比|man」之间折行、再给第一行加省略号，只剩「科…」；现在省略号作用在整串上。
-            Row(Modifier.width(leftColumnDp.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.width(sideColumnDp.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(6.dp).clip(CircleShape).background(dot))
                 Spacer(Modifier.width((IslandCapsuleLayout.DOT_WITH_GAP_DP - 6f).dp))
                 Text(
@@ -428,8 +428,8 @@ fun IslandCollapsedCapsule(
             }
             // 中间按物理挖孔留空：摄像头永远落在空白里，不压文字。
             Spacer(Modifier.width(holeGapDp.dp))
-            // 右栏：3 柱实时电平（≤20Hz，只在绘制阶段读取）。
-            Box(Modifier.width(IslandCapsuleLayout.RIGHT_DP.dp), contentAlignment = Alignment.CenterEnd) {
+            // 右栏：与左栏等宽，3 柱实时电平贴外缘（≤20Hz，只在绘制阶段读取）。
+            Box(Modifier.width(sideColumnDp.dp), contentAlignment = Alignment.CenterEnd) {
                 IslandLevelMeter(running = state.engineRunning, faded = autoFaded)
             }
         }
