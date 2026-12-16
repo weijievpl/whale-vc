@@ -3742,23 +3742,54 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * 启动仲裁轮询。
+     * 启动仲裁循环。
      *
-     * 为什么用 while + delay 而不是新的线程：
-     *   轮询本身极轻（1 秒一次 su + 解析几十行文本），
-     *   但**必须**能被 cancel —— 用户关掉变声时要立刻停，
-     *   否则它会在后台一直跑 su（每次 su 都可能触发 KernelSU 授权判定）。
+     * 为什么用协程循环而不是新的线程：必须能被 cancel —— 用户关掉按需注入时要立刻停，
+     * 否则它会在后台一直跑 su（每次 su 都可能触发 KernelSU 授权判定）。
+     *
+     * 【性能 P8】事件驱动：系统录音状态一变就唤醒读一次录音活动，平时只做 10 秒一次的低频兜底，
+     * 冷却到期补读一次以按时关闭；节拍全部由 InjectArbiterPacer 决定。开发者开关关掉（或录音回调注册失败）
+     * = 旧的每秒轮询。灭屏不停检：调度不看亮灭屏 / 前后台，灭屏通话、锁屏发语音照常接管。
      */
     private fun startArbiter() {
         if (!_injectAuto.value) return
         arbiterJob?.cancel()
         arbiterJob = viewModelScope.launch {
-            while (true) {
-                kotlinx.coroutines.delay(InjectArbiter.POLL_MS)
-                if (!_injectAuto.value) break
-                // 变声没在跑时无需仲裁（没有音源，注入了也只是静音）
-                if (!AppAudioPreview.isRunning()) continue
-                runCatching { tickArbiter() }
+            val wakeups = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+            var watcher: RecordingActivityWatcher? = null
+            var pacer = InjectArbiterPacer.start(android.os.SystemClock.elapsedRealtime())
+            try {
+                while (true) {
+                    if (!_injectAuto.value) break
+                    // 开发者开关每拍读一次（内存读），切换后最迟一个兜底周期内生效，便于真机 A/B。
+                    val wantEvents = core.prefs.getBoolean(InjectArbiterPacer.KEY_EVENT_DRIVEN, true)
+                    if (wantEvents && watcher == null) {
+                        watcher = RecordingActivityWatcher.register(getApplication<Application>()) { wakeups.trySend(Unit) }
+                        debugLog("[arbiter] 事件驱动：录音回调${if (watcher != null) "已注册" else "注册失败，回退每秒轮询"}")
+                    } else if (!wantEvents && watcher != null) {
+                        watcher.close()
+                        watcher = null
+                        debugLog("[arbiter] 事件驱动已关闭：回到每秒轮询")
+                    }
+                    pacer = pacer.copy(eventDriven = watcher != null)
+                    arbiterEventDriven = watcher != null
+                    val wait = InjectArbiterPacer.waitMs(pacer, android.os.SystemClock.elapsedRealtime())
+                    if (wait > 0L) {
+                        val woke = kotlinx.coroutines.withTimeoutOrNull(wait) { wakeups.receive() } != null
+                        if (woke) pacer = InjectArbiterPacer.onEvent(pacer, android.os.SystemClock.elapsedRealtime())
+                        continue
+                    }
+                    // 变声没在跑时无需仲裁（没有音源，注入了也只是静音）：不读，开跑后的第一拍立刻补读。
+                    if (!AppAudioPreview.isRunning()) {
+                        pacer = InjectArbiterPacer.afterIdle(pacer, android.os.SystemClock.elapsedRealtime())
+                        continue
+                    }
+                    val closeIn = runCatching { tickArbiter() }.getOrNull()
+                    pacer = InjectArbiterPacer.afterRead(pacer, android.os.SystemClock.elapsedRealtime(), closeIn)
+                }
+            } finally {
+                watcher?.close()
+                arbiterEventDriven = false
             }
         }
     }
@@ -3769,8 +3800,16 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _injectTargetsLive.value = emptyList()
     }
 
-    /** 读一次录音活动 → 决策 → 执行。 */
-    private suspend fun tickArbiter() = withContext(Dispatchers.IO) {
+    /** 【性能 P8】仲裁循环当前是否事件驱动（tickArbiter 据此决定冷却起算点）。 */
+    @Volatile private var arbiterEventDriven = false
+    /** 【性能 P8】上一次成功读到的录音活动里是否有注入目标。 */
+    @Volatile private var arbiterSawTargets = false
+
+    /**
+     * 读一次录音活动 → 决策 → 执行。
+     * 返回 null = 读不到（调度器稍后重试）；[InjectArbiterPacer.NO_CLOSE_DUE] = 不在冷却；≥0 = 冷却还剩多久到期。
+     */
+    private suspend fun tickArbiter(): Long? = withContext(Dispatchers.IO) {
         val selfUid = getApplication<Application>().applicationInfo.uid
         val activityLines = readRecordActivity()
         if (activityLines == null) {
@@ -3778,11 +3817,18 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             // route and skip this poll rather than interpreting denied access as no targets.
             val unavailable = InjectRecordReadPolicy.actionForUnavailable(VirtualMicEngine.isRunning())
             if (unavailable is InjectArbiter.Action.Keep) debugLog("[arbiter] ${unavailable.reason} -> Keep")
-            return@withContext
+            return@withContext null
         }
         val active = InjectArbiter.replay(activityLines)
         val targets = InjectArbiter.targets(active, selfUid)
-        if (targets.isNotEmpty()) lastActiveMs = System.currentTimeMillis()
+        lastActiveMs = InjectArbiterPacer.lastActiveAfterRead(
+            eventDriven = arbiterEventDriven,
+            hadTargets = arbiterSawTargets,
+            hasTargets = targets.isNotEmpty(),
+            lastActiveMs = lastActiveMs,
+            nowMs = System.currentTimeMillis(),
+        )
+        arbiterSawTargets = targets.isNotEmpty()
         _injectTargetsLive.value = targets.map {
             it.pkg.ifEmpty { "uid=${it.uid}" } + "（${it.src}）"
         }
@@ -3825,6 +3871,12 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             is InjectArbiter.Action.Keep -> Unit
+        }
+        // 【性能 P8】仲裁器开着注入、目标已停：告诉调度器冷却何时到期，到点补读一次以便按时关闭。
+        if (targets.isEmpty() && VirtualMicEngine.isRunning() && arbiterOwnsInjection) {
+            (lastActiveMs + InjectArbiter.DEFAULT_GRACE_MS - System.currentTimeMillis()).coerceAtLeast(0L)
+        } else {
+            InjectArbiterPacer.NO_CLOSE_DUE
         }
     }
 

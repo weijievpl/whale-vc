@@ -1275,6 +1275,9 @@ private fun InferenceScheduleSwitches() {
     var synthAvoidPrime by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_SYNTH_AVOID_PRIME, false))
     }
+    var arbiterEventDriven by remember {
+        mutableStateOf(prefs.getBoolean(InjectArbiterPacer.KEY_EVENT_DRIVEN, true))
+    }
     SettingsSwitchRow(
         title = "推理线程让出界面（P5）",
         subtitle = if (lowPriority) "推理线程优先级 -4，下次开启变声生效" else "对照：推理线程优先级 -19（旧行为）",
@@ -1300,6 +1303,16 @@ private fun InferenceScheduleSwitches() {
         onCheckedChange = { on ->
             synthAvoidPrime = on
             prefs.edit().putBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_SYNTH_AVOID_PRIME, on).apply()
+        },
+    )
+    // 【性能 P8】按需注入仲裁的节拍：事件驱动（默认）/ 旧的每秒轮询，最迟 10 秒内生效。
+    SettingsSwitchRow(
+        title = "注入仲裁事件驱动（P8）",
+        subtitle = if (arbiterEventDriven) "录音状态变化时才读一次，平时 10 秒兜底" else "对照：每秒读一次录音活动（旧行为）",
+        checked = arbiterEventDriven,
+        onCheckedChange = { on ->
+            arbiterEventDriven = on
+            prefs.edit().putBoolean(InjectArbiterPacer.KEY_EVENT_DRIVEN, on).apply()
         },
         last = true,
     )
