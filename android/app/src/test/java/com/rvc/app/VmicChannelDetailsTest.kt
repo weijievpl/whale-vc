@@ -62,7 +62,7 @@ class VmicChannelDetailsTest {
         assertTrue(vmic.contains("stateDescription = if (detailsOpen) \"已展开\" else \"已收起\""))
         assertTrue(vmic.contains("WhaleGlyphIcon(if (detailsOpen) WhaleGlyph.EXPAND else WhaleGlyph.FORWARD"))
         assertTrue(vmic.contains("if (detailsOpen) {"))
-        val details = vmic.substringAfter("var detailsOpen by remember").substringBefore("// ===== 连通性自检")
+        val details = vmic.substringAfter("var detailsOpen by remember").substringBefore("// ===== 【去 AI 味 V3】连通性检测")
         assertTrue("运维说明只给开发者", details.contains("if (developer) {") && details.indexOf("if (developer) {") < details.indexOf("按需待命"))
         for (gone in listOf("InfoRow(\"Root 权限\", rootType", "\"ADPF 性能调度\"", "InfoRow(\"AudioPolicy\"", "InfoRow(\"注入模式\"")) {
             assertFalse("旧运维清单 $gone 已移除", vmic.contains(gone))
