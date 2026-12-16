@@ -37,6 +37,15 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     val core = RvcCore(application)
 
+    /**
+     * 【第一波 1b】启动期提示分流：进度写 [engineStartStatus]，警告 / 失败与运行期事件照常弹全局提示。
+     * 放在所有 init 之前：构造期任何路径（含 viewModelScope 立即执行的协程）读到它都已初始化。
+     */
+    private val startNoticeGate = EngineStartNoticeGate()
+    private val _engineStartStatus = MutableStateFlow<String?>(null)
+    /** 非 null = 正在启动变声引擎，首页 Hero 在示波器标签处显示这句进度；启动期结束、失败或停机即清空。 */
+    val engineStartStatus: StateFlow<String?> = _engineStartStatus.asStateFlow()
+
     init {
         // M3 preferences replace the old Python block-size selector. Migrate once,
         // preserving only the old default/experimental tier intent.
@@ -1437,6 +1446,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         if (!active) {
             suspendedByBackground = false
             suspendedLocalPreview = false
+            // 【第一波 1b】停机即结束启动期，Hero 状态行不残留启动进度。
+            startNoticeGate.end()
+            _engineStartStatus.value = null
         }
         val voiceIsRunning = AppAudioPreview.isRunning()
         if (active && voiceStartJob?.isActive == true) return
@@ -1537,6 +1549,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 _notice.value = "无法启动麦克风前台服务，未开启变声"
                 return@launch
             }
+            // 【第一波 1b】启动期分流：进度只写首页 Hero 的状态行，不再连弹约 6 条全局提示；
+            // 警告 / 失败与启动期结束后的运行期事件照常弹（EngineStartNoticeGate）。
+            startNoticeGate.begin(android.os.SystemClock.elapsedRealtime())
+            _engineStartStatus.value = EngineStartNoticeGate.STARTING_TEXT
             AppAudioPreview.start(
                 context = getApplication(),
                 core = core,
@@ -1547,8 +1563,13 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 roleDir = roleDir,
                 onStatus = { msg ->
                     debugLog(msg)
-                    _notice.value = msg
                     _engineDetail.value = msg
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    when (startNoticeGate.route(msg, now)) {
+                        EngineStartNoticeGate.Route.INLINE -> _engineStartStatus.value = msg
+                        EngineStartNoticeGate.Route.TOAST -> _notice.value = msg
+                    }
+                    if (!startNoticeGate.isStarting(now)) _engineStartStatus.value = null
                     _halActive.value = AppAudioPreview.isRunning()
                     refreshNativePerf()
                 },
@@ -1557,10 +1578,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             val alive = AppAudioPreview.isRunning()
             _halActive.value = alive
             refreshNativePerf()
-            _notice.value = if (alive) {
-                "原生 48kHz 角色试听已启动：${roleInfo.name}"
-            } else {
-                "引擎启动失败：${_engineDetail.value}"
+            // 启动成功不再弹「已启动」：按钮变为「停止变声」+ LIVE、Hero 状态行已经说明；只有失败才弹。
+            if (!alive) {
+                startNoticeGate.end()
+                _engineStartStatus.value = null
+                _notice.value = "引擎启动失败：${_engineDetail.value}"
             }
             if (alive) {
                 startArbiter()
@@ -3582,7 +3604,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             throw kotlinx.coroutines.CancellationException("Injection start cancelled")
         }
         _injectOpening.value = true
-        _notice.value = "正在建立注入通道…"
+        // 【第一波 1b】「正在建立注入通道…」由页头通道胶囊与首页 Hero 状态行显示，不再额外弹全局提示。
         openInjectAsync()
         return null
     }
@@ -4079,6 +4101,12 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     rackMasterEnabled = _rackEnabled.value,
                     rackModules = rackTelemetryModules(),
                 )
+                // 【第一波 1b】启动期超时（没等到管线就绪标记）时清掉 Hero 状态行，绝不残留旧进度。
+                if (_engineStartStatus.value != null &&
+                    !startNoticeGate.isStarting(android.os.SystemClock.elapsedRealtime())
+                ) {
+                    _engineStartStatus.value = null
+                }
 
                 if (!AppAudioPreview.isRunning()) {
                     if (_halActive.value) {

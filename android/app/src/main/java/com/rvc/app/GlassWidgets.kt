@@ -760,6 +760,9 @@ fun WaveCanvas(
                 color = if (running) accent else GlassPalette.Ink3,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight(600),
+                // 第一波 1b：启动进度（如「原生角色就绪：长音色名 · 300ms」）也走这里，单行省略不挤图例。
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
 
