@@ -535,29 +535,8 @@ fun GlassAppShell(
                 ),
         )
         if (showVmicDrawer) {
-            androidx.compose.ui.window.Dialog(
-                onDismissRequest = { showVmicDrawer = false },
-                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
-            ) {
-                val sheetShape = com.kyant.capsule.ContinuousRoundedRectangle(
-                    com.rvc.app.ui.design.WhaleTokens.CornerRadius.lg.dp,
-                    continuity = com.kyant.capsule.continuities.G2Continuity(),
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 24.dp)
-                        .clip(sheetShape)
-                        .background(GlassPalette.Bg)
-                        .border(1.dp, GlassPalette.LineStrong, sheetShape),
-                ) {
-                    GlassVmicScreen(
-                        contentPadding = PaddingValues(top = 12.dp, bottom = 20.dp),
-                        onGoBus = { showVmicDrawer = false },
-                        vm = vm,
-                    )
-                }
-            }
+            // 【去 AI 味 V1】虚拟麦通道走统一的贴底抽屉（WhaleSheet，单层滚动），不再是四角悬空的旧式 Dialog。
+            GlassVmicSheet(vm = vm, onDismiss = { showVmicDrawer = false })
         }
     }
     }

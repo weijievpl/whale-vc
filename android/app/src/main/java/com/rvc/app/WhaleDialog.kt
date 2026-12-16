@@ -20,6 +20,10 @@ import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -86,18 +90,21 @@ internal fun WhaleButton(
         WhaleButtonStyle.TONAL -> GlassPalette.primarySoft()
         WhaleButtonStyle.PRIMARY -> GlassPalette.Primary
         WhaleButtonStyle.DANGER -> GlassPalette.dangerSoft()
+        WhaleButtonStyle.PLAIN -> Color.Transparent
     }
     val rim = when (style) {
         WhaleButtonStyle.SECONDARY -> GlassPalette.wellBorder()
         WhaleButtonStyle.TONAL -> GlassPalette.primaryRim()
         WhaleButtonStyle.PRIMARY -> GlassPalette.Primary
         WhaleButtonStyle.DANGER -> GlassPalette.dangerRim()
+        WhaleButtonStyle.PLAIN -> Color.Transparent
     }
     val ink = when (style) {
         WhaleButtonStyle.SECONDARY -> GlassPalette.Ink
         WhaleButtonStyle.TONAL -> GlassPalette.Primary
         WhaleButtonStyle.PRIMARY -> GlassPalette.OnPrimary
         WhaleButtonStyle.DANGER -> GlassPalette.Danger
+        WhaleButtonStyle.PLAIN -> GlassPalette.Primary
     }
     val fade = if (enabled) 1f else 0.45f
     val interaction = remember { MutableInteractionSource() }
@@ -194,6 +201,8 @@ internal fun WhaleDialog(
 /**
  * 【第四波 7a】统一底部弹层：顶部拖动把手（下拉关闭）+ 标题 +「完成」，内容不嵌套滚动。
  * 只用系统 Dialog 自带的背景暗化，零模糊；进场与拖动位移只在 graphicsLayer 里读取，不触发重组。
+ * 【去 AI 味 V1】scrollable = true 时正文是唯一一层滚动（把手与标题固定），弹层最高约 92% 屏高；
+ * 「完成」改为不带底色的主色文字按钮（原生系统抽屉的写法）。
  */
 @Composable
 internal fun WhaleSheet(
@@ -201,6 +210,7 @@ internal fun WhaleSheet(
     onDismiss: () -> Unit,
     subtitle: String? = null,
     doneLabel: String = "完成",
+    scrollable: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val reduceMotion = LocalGlassReduceMotion.current
@@ -213,6 +223,8 @@ internal fun WhaleSheet(
     val density = LocalDensity.current.density
     val dragState = rememberDraggableState { delta -> dragPx = WhaleDialogPolicy.clampDrag(dragPx, delta) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+        val maxSheetHeight = maxHeight * WhaleDialogPolicy.SHEET_MAX_HEIGHT_FRACTION
         Column(Modifier.fillMaxSize()) {
             Box(
                 Modifier.weight(1f).fillMaxWidth()
@@ -226,6 +238,7 @@ internal fun WhaleSheet(
             val shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
             Column(
                 Modifier.fillMaxWidth()
+                    .heightIn(max = maxSheetHeight)
                     .onSizeChanged { sheetHeightPx = it.height }
                     .graphicsLayer {
                         translationY = (1f - enter.value) * 80.dp.toPx() + dragPx
@@ -268,11 +281,19 @@ internal fun WhaleSheet(
                             )
                             subtitle?.let { Text(it, color = GlassPalette.Ink3, fontSize = 12.sp) }
                         }
-                        WhaleButton(doneLabel, onDismiss, tier = WhaleButtonTier.SMALL, style = WhaleButtonStyle.TONAL)
+                        WhaleButton(doneLabel, onDismiss, tier = WhaleButtonTier.SMALL, style = WhaleButtonStyle.PLAIN)
                     }
                 }
-                content()
+                if (scrollable) {
+                    Column(
+                        Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) { content() }
+                } else {
+                    content()
+                }
             }
+        }
         }
     }
 }

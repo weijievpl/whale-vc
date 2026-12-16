@@ -52,7 +52,10 @@ class WhaleDialogTest {
         assertTrue("次要在左、主要在右", left in 0 until right)
         assertTrue(dialog.contains("style = WhaleDialogPolicy.confirmStyle(action.danger)"))
         val sheet = src.substringAfter("internal fun WhaleSheet(")
-        assertFalse("弹层内容不嵌套滚动", sheet.contains("verticalScroll(") || sheet.contains("LazyColumn"))
+        // 【去 AI 味 V1】可选的单层滚动正文：整个弹层最多一处 verticalScroll，且只在 scrollable 时出现；仍不允许嵌套列表。
+        assertFalse("弹层内容不嵌套滚动", sheet.contains("LazyColumn"))
+        assertEquals("最多一层滚动", 1, Regex(Regex.escape("verticalScroll(")).findAll(sheet).count())
+        assertTrue(sheet.indexOf("if (scrollable) {") in 0 until sheet.indexOf("verticalScroll("))
         assertTrue(sheet.contains("paneTitle = title"))
         assertTrue("拖动把手", sheet.contains("orientation = Orientation.Vertical"))
         val layer = sheet.substringAfter(".graphicsLayer {").substringBefore("}")

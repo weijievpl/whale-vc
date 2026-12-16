@@ -62,7 +62,6 @@ class WhaleDialogMigrationTest {
         val allowed = setOf(
             "WhaleDialog.kt", // 统一骨架本身
             "GlassOfflineConvert.kt", // 变声工坊整页工具
-            "GlassAppShell.kt", // 虚拟麦整页抽屉
             "GlassRealModelScreen.kt", // ModelScope 文件列表（虚拟化长列表）
         )
         assertTrue("新弹窗请用 WhaleDialog / WhaleSheet：${raw - allowed}", allowed.containsAll(raw))

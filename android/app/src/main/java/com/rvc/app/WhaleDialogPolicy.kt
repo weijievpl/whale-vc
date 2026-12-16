@@ -18,12 +18,16 @@ enum class WhaleButtonTier(val visualDp: Float, val fontSp: Float, val horizonta
     SMALL(36f, 12f, 12f),
 }
 
-enum class WhaleButtonStyle { SECONDARY, TONAL, PRIMARY, DANGER }
+/** PLAIN：无底色无描边的主色文字按钮（抽屉右上角「完成」）。 */
+enum class WhaleButtonStyle { SECONDARY, TONAL, PRIMARY, DANGER, PLAIN }
 
 object WhaleDialogPolicy {
     const val MIN_TOUCH_DP = 48f
     const val SHEET_DISMISS_FRACTION = 0.25f
     const val SHEET_FLING_DP_PER_S = 1200f
+
+    /** 可滚动弹层最高占屏高的比例：顶部始终露出一截暗化背景，提示这是可下拉关闭的抽屉。 */
+    const val SHEET_MAX_HEIGHT_FRACTION = 0.92f
 
     /** 触控热区高度：不低于 48dp。 */
     fun touchHeightDp(tier: WhaleButtonTier): Float = maxOf(tier.visualDp, MIN_TOUCH_DP)
