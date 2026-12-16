@@ -81,9 +81,13 @@ class RvcCore(applicationContext: Context) {
     fun setCaptureAudioSource(src: Int) { prefs.edit().putInt("capture_audio_source", src).apply() }
     fun captureEncoding(): Int = android.media.AudioFormat.ENCODING_PCM_16BIT
 
+    /** 前级（采集线程）机架配置；【声学 B1】拆分时只含高通 + 门。 */
     fun rackJsonSafe(): String {
-        return EchidnaRack.fromPreferences(prefs).toJson()
+        return EchidnaRack.captureJson(EchidnaRack.fromPreferences(prefs))
     }
+
+    /** 【声学 B1】后级（合成线程）机架配置。 */
+    fun rackPostJsonSafe(): String = EchidnaRack.fromPreferences(prefs).toPostJson()
 
     fun appVersionName(): String = try {
         ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "0.0.0"
