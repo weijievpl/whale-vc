@@ -38,11 +38,36 @@ internal class NativeCaptureWindow(capacity: Int) {
     }
 
     /** 按时间顺序拼出整窗（长度 == capacity；冷启动时前部为零填充，见 §0.3）。 */
-    fun snapshot(): FloatArray {
-        val window = FloatArray(history.size)
+    fun snapshot(): FloatArray = snapshotInto(FloatArray(history.size))
+
+    /** 【性能 P3】拼进调用方给的缓冲（长度须 == capacity）并返回同一缓冲；稳态零分配。 */
+    fun snapshotInto(dst: FloatArray): FloatArray {
+        require(dst.size == history.size) { "窗口缓冲长度 ${dst.size} != ${history.size}" }
         val tail = history.size - next
-        history.copyInto(window, 0, next, history.size)
-        history.copyInto(window, tail, 0, next)
-        return window
+        history.copyInto(dst, 0, next, history.size)
+        history.copyInto(dst, tail, 0, next)
+        return dst
+    }
+}
+
+/**
+ * 【性能 P3】特征线程独占的窗口缓冲环（纯 JVM，可单测）。
+ *
+ * 每块的整窗快照只在特征线程（单线程 FIFO）里用完即弃，不交给合成线程。受理时在途块数 < [maxInFlight]，
+ * 仍在特征队列里的块是受理序号连续的一段、最多 maxInFlight - 1 块，所以按受理序号轮用 maxInFlight + 1 块缓冲
+ * 永远不会写到还在被读的那一块。旧版每块新建 48,960 个 float（约 196 KB），300ms 一块。
+ * 只能由唯一的受理线程调用 [next]。
+ */
+internal class FeatureWindowPool(maxInFlight: Int, windowSize: Int) {
+    init { require(maxInFlight >= 1 && windowSize > 0) }
+    private val buffers = Array(maxInFlight + 1) { FloatArray(windowSize) }
+    private var cursor = 0
+
+    val size: Int get() = buffers.size
+
+    fun next(): FloatArray {
+        val buffer = buffers[cursor]
+        cursor = (cursor + 1) % buffers.size
+        return buffer
     }
 }

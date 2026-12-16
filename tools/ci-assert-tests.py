@@ -102,7 +102,8 @@ import xml.etree.ElementTree as ET
 # De-AI G5 every clickable declares role / action label, clickable cards end with an arrow, entrance cascade only in the cold-start window (+4=1512); only increase.
 # Perf P1 frame telemetry: deadline-based jank, unknownDelay/input/animation/gpu stages, slow-frame page/action context (+5=1517); only increase.
 # Perf P2 status poll: 1s visible / 5s background, UI-only flows gated, snapshot JSON built and written on IO (+3=1520); only increase.
-DEFAULT_MIN_TESTS = 1520
+# Perf P3 inference zero-alloc on the feature thread: pooled capture windows, double-buffered decimator, cached HuBERT wrapper, f0 scratch (+4=1524); only increase.
+DEFAULT_MIN_TESTS = 1524
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

@@ -42,14 +42,19 @@ internal class LiveDecimator {
     }
     private var previousInput = FloatArray(0)
     private var previousOutput = FloatArray(0)
+    /** 【性能 P3】流式（advance > 0）路径双缓冲：本次写进上上次的输出，上一次的输出留作重叠复用来源。 */
+    private var spareOutput = FloatArray(0)
 
-    fun reset() { previousInput = FloatArray(0); previousOutput = FloatArray(0) }
+    fun reset() { previousInput = FloatArray(0); previousOutput = FloatArray(0); spareOutput = FloatArray(0) }
 
     /** A zero advance performs an independent full window (e.g. isolated calibration on another thread). */
     fun process(x: FloatArray, advance: Int = 0): FloatArray {
         val half = kernel.size / 2
         val shared = if (advance > 0) matchingInteriorFrames(previousInput, x, advance, 3, half, half) else IntRange.EMPTY
-        val y = FloatArray(x.size / 3)
+        val outSize = x.size / 3
+        // 流式路径复用双缓冲（返回值在下一次流式调用前由调用方用完）；advance = 0 的独立整窗仍新建，
+        // 不碰流式状态，可在其它线程安全调用。
+        val y = if (advance > 0 && spareOutput.size == outSize && spareOutput !== previousOutput) spareOutput else FloatArray(outSize)
         if (!shared.isEmpty()) {
             val shift = advance / 3
             previousOutput.copyInto(y, shared.first, shared.first + shift, shared.last + shift + 1)
@@ -58,6 +63,7 @@ internal class LiveDecimator {
         if (advance > 0) {
             if (previousInput.size != x.size) previousInput = FloatArray(x.size)
             x.copyInto(previousInput)
+            if (previousOutput !== y) spareOutput = previousOutput
             previousOutput = y
         }
         return y
