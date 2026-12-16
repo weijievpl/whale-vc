@@ -48,7 +48,7 @@ internal class FloatingIslandHost(private val context: Context) {
     private val handoffHandler = android.os.Handler(android.os.Looper.getMainLooper())
     /** 【第三波 6b】收起态胶囊中间的挖孔留空（dp），随物理挖孔重算；胶囊宽度由 IslandCapsuleLayout 唯一决定。 */
     private var capsuleGapDp = IslandCapsuleLayout.MIN_GAP_DP
-    private var capsuleLeftDp = IslandCapsuleLayout.LEFT_MIN_DP
+    private var capsuleSideDp = IslandCapsuleLayout.SIDE_MIN_DP
 
     fun show(expanded: Boolean = IslandStateBus.snapshot.value.expanded): Boolean {
         if (view != null && attachedExpanded == expanded) return true
@@ -66,7 +66,7 @@ internal class FloatingIslandHost(private val context: Context) {
         laidOutDisplay = physicalDisplaySize()
         initialCutout = displayCutoutBeforeAttach()
         capsuleGapDp = IslandCapsuleLayout.gapDp(topCutoutWidthPx(), context.resources.displayMetrics.density)
-        capsuleLeftDp = capsuleLeftColumnDp()
+        capsuleSideDp = capsuleSideColumnDp()
         val hasV2X = prefs.contains(KEY_X_V2)
         val hasV2Y = prefs.contains(KEY_Y_V2)
         if (CutoutAnchorCalculator.shouldResetLegacyAnchor(
@@ -139,7 +139,7 @@ internal class FloatingIslandHost(private val context: Context) {
                     onDrag = { dx, dy -> moveCollapsedDrag(dx, dy) },
                     onDragEnd = { finishCollapsedDrag() },
                     holeGapDp = capsuleGapDp,
-                    leftColumnDp = capsuleLeftDp,
+                    sideColumnDp = capsuleSideDp,
                 )
             }
             if (!expanded) {
@@ -208,7 +208,7 @@ internal class FloatingIslandHost(private val context: Context) {
         laidOutDisplay = display
         initialCutout = displayCutoutBeforeAttach()
         capsuleGapDp = IslandCapsuleLayout.gapDp(topCutoutWidthPx(), context.resources.displayMetrics.density)
-        capsuleLeftDp = capsuleLeftColumnDp()
+        capsuleSideDp = capsuleSideColumnDp()
         val mode = IslandStateBus.snapshot.value.triggerMode
         val width = collapsedWidthPx(mode)
         collapsedAnchor = initialAnchor(width)
@@ -285,7 +285,7 @@ internal class FloatingIslandHost(private val context: Context) {
         val width = collapsedWidthPx(mode)
         collapsedAnchor = initialAnchor(width)
         anchorWasPersisted = false
-        prefs.edit().remove(KEY_X_V6).remove(KEY_Y_V6).also { edit -> LEGACY_KEYS.forEach(edit::remove) }.apply()
+        prefs.edit().remove(KEY_X_V7).remove(KEY_Y_V7).also { edit -> LEGACY_KEYS.forEach(edit::remove) }.apply()
         relayoutForExpanded(false)
     }
 
@@ -331,7 +331,6 @@ internal class FloatingIslandHost(private val context: Context) {
         collapsedAnchor = enforceSafeTouchAnchor(
             CutoutAnchorCalculator.magnetToTopCutout(
                 collapsedAnchor, displayWidthPx(), targetWidth, safeTop, rects, topMagnetPx, minTop,
-                anchorOffsetPx = anchorOffsetPx(targetWidth),
             ),
         )
         updateCollapsedPosition(collapsedAnchor.x, collapsedAnchor.y, persist = true)
@@ -347,8 +346,8 @@ internal class FloatingIslandHost(private val context: Context) {
         val minTop = (6f * context.resources.displayMetrics.density).toInt()
         return enforceSafeTouchAnchor(
             CutoutAnchorCalculator.initialCollapsedAnchor(
+                // 两栏等宽：胶囊自身中心即留空区中心，直接以胶囊中心对准挖孔中心（不再传非对称偏移）。
                 displayWidthPx(), pillWidthPx, cutout?.safeInsetTop ?: 0, rects, fallbackTopPx = minTop,
-                anchorOffsetPx = anchorOffsetPx(pillWidthPx),
             ),
         )
     }
@@ -389,23 +388,15 @@ internal class FloatingIslandHost(private val context: Context) {
     private fun currentCollapsedWidthPx(): Int = collapsedWidthPx(IslandStateBus.snapshot.value.triggerMode)
     private fun collapsedWidthPx(mode: IslandTriggerMode): Int =
         if (mode == IslandTriggerMode.VOLUME_KEY_ONLY) (8f * context.resources.displayMetrics.density).toInt()
-        else (IslandCapsuleLayout.widthDp(capsuleGapDp, capsuleLeftDp) * context.resources.displayMetrics.density).toInt()
+        else (IslandCapsuleLayout.widthDp(capsuleGapDp, capsuleSideDp) * context.resources.displayMetrics.density).toInt()
 
     /** 【第三波 6b】胶囊宽度与 Compose 布局同源（两栏 + 挖孔留空），居中 / 磁吸不再按 128dp 估算。 */
-    private fun estimatedPillWidthPx() = (IslandCapsuleLayout.widthDp(capsuleGapDp, capsuleLeftDp) * context.resources.displayMetrics.density).toInt()
+    private fun estimatedPillWidthPx() = (IslandCapsuleLayout.widthDp(capsuleGapDp, capsuleSideDp) * context.resources.displayMetrics.density).toInt()
 
-    /**
-     * 【去 AI 味 I1】胶囊里对准物理挖孔中心的点：非对称分栏下是留空区中心而不是胶囊中心；
-     * 音量键隐身微点没有分栏，仍取自身中心。
-     */
-    private fun anchorOffsetPx(pillWidthPx: Int): Int =
-        if (IslandStateBus.snapshot.value.triggerMode == IslandTriggerMode.VOLUME_KEY_ONLY) pillWidthPx / 2
-        else (IslandCapsuleLayout.gapCenterDp(capsuleGapDp, capsuleLeftDp) * context.resources.displayMetrics.density).toInt().coerceIn(0, pillWidthPx.coerceAtLeast(0))
-
-    /** 左栏宽度：按物理屏宽与顶部挖孔中心反推（不随小窗 / 分屏的应用窗口变化）。 */
-    private fun capsuleLeftColumnDp(): Float {
-        val density = context.resources.displayMetrics.density.takeIf { it > 0f } ?: return IslandCapsuleLayout.LEFT_MIN_DP
-        return IslandCapsuleLayout.leftDp(displayWidthPx() / density, topCutoutRect()?.exactCenterX()?.div(density), capsuleGapDp)
+    /** 两栏共同宽度：按物理屏宽与顶部挖孔中心反推（不随小窗 / 分屏的应用窗口变化）。 */
+    private fun capsuleSideColumnDp(): Float {
+        val density = context.resources.displayMetrics.density.takeIf { it > 0f } ?: return IslandCapsuleLayout.SIDE_MIN_DP
+        return IslandCapsuleLayout.sideDp(displayWidthPx() / density, topCutoutRect()?.exactCenterX()?.div(density), capsuleGapDp)
     }
 
     /** 顶部挖孔中最靠近屏幕中线的那一个的物理宽度（像素）；没有顶部挖孔返回 null。 */
@@ -421,17 +412,17 @@ internal class FloatingIslandHost(private val context: Context) {
     private fun estimatedPillHeightPx() = (40f * context.resources.displayMetrics.density).toInt()
 
     private fun readCollapsedX(): Int? {
-        if (prefs.contains(KEY_X_V6) && prefs.contains(KEY_Y_V6)) return prefs.getInt(KEY_X_V6, 0)
-        if (prefs.contains(KEY_X_V6) != prefs.contains(KEY_Y_V6) || LEGACY_KEYS.any(prefs::contains)) {
-            prefs.edit().remove(KEY_X_V6).remove(KEY_Y_V6).apply {
+        if (prefs.contains(KEY_X_V7) && prefs.contains(KEY_Y_V7)) return prefs.getInt(KEY_X_V7, 0)
+        if (prefs.contains(KEY_X_V7) != prefs.contains(KEY_Y_V7) || LEGACY_KEYS.any(prefs::contains)) {
+            prefs.edit().remove(KEY_X_V7).remove(KEY_Y_V7).apply {
                 LEGACY_KEYS.forEach(::remove)
             }.apply()
         }
         return null
     }
-    private fun readCollapsedY(): Int? = if (prefs.contains(KEY_X_V6) && prefs.contains(KEY_Y_V6)) prefs.getInt(KEY_Y_V6, 0) else null
+    private fun readCollapsedY(): Int? = if (prefs.contains(KEY_X_V7) && prefs.contains(KEY_Y_V7)) prefs.getInt(KEY_Y_V7, 0) else null
     private fun persistCollapsedAnchor(anchor: CutoutAnchorCalculator.AnchorPx = collapsedAnchor) {
-        prefs.edit().putInt(KEY_X_V6, anchor.x).putInt(KEY_Y_V6, anchor.y).apply {
+        prefs.edit().putInt(KEY_X_V7, anchor.x).putInt(KEY_Y_V7, anchor.y).apply {
             LEGACY_KEYS.forEach(::remove)
         }.apply()
     }
@@ -475,6 +466,9 @@ internal class FloatingIslandHost(private val context: Context) {
         // 【去 AI 味 I1】非对称分栏后旧的居中锚点会让留空偏离摄像头：升级到 v6，v5 一并按旧键清理并重新居中。
         private const val KEY_X_V6 = "collapsed_x_px_v6"
         private const val KEY_Y_V6 = "collapsed_y_px_v6"
-        private val LEGACY_KEYS = listOf("collapsed_x_px", "collapsed_y_px", "x", "y", KEY_X_V2, KEY_Y_V2, KEY_X_V3, KEY_Y_V3, KEY_X_V4, KEY_Y_V4, KEY_X_V5, KEY_Y_V5)
+        // 【真机验收】改回左右对称后 v6 的锚点是按留空区偏移存的：升级到 v7，v6 一并按旧键清理并重新居中一次。
+        private const val KEY_X_V7 = "collapsed_x_px_v7"
+        private const val KEY_Y_V7 = "collapsed_y_px_v7"
+        private val LEGACY_KEYS = listOf("collapsed_x_px", "collapsed_y_px", "x", "y", KEY_X_V2, KEY_Y_V2, KEY_X_V3, KEY_Y_V3, KEY_X_V4, KEY_Y_V4, KEY_X_V5, KEY_Y_V5, KEY_X_V6, KEY_Y_V6)
     }
 }

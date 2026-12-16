@@ -26,15 +26,16 @@ class IslandCapsuleLayoutTest {
 
     @Test
     fun gapCenterIsAlwaysTheCapsuleCenterSoTheCameraSitsInTheGap() {
-        // 【去 AI 味 I1】非对称分栏：对准挖孔的是留空区中心（不再是胶囊中心），左右两侧各自量得清楚。
+        // 真机验收后改回对称：两栏等宽，留空区中心即胶囊中心，左右两侧量得一样。
         for (gap in listOf(4f, 28f, 40f)) {
-            for (left in listOf(IslandCapsuleLayout.LEFT_MIN_DP, 80f, IslandCapsuleLayout.LEFT_MAX_DP)) {
-                val width = IslandCapsuleLayout.widthDp(gap, left)
-                val center = IslandCapsuleLayout.gapCenterDp(gap, left)
+            for (side in listOf(IslandCapsuleLayout.SIDE_MIN_DP, 60f, IslandCapsuleLayout.SIDE_MAX_DP)) {
+                val width = IslandCapsuleLayout.widthDp(gap, side)
+                val center = IslandCapsuleLayout.gapCenterDp(gap, side)
+                assertEquals(width / 2f, center, 1e-4f)
                 val holeLeft = center - gap / 2f - IslandCapsuleLayout.SPACING_DP
-                assertEquals("左栏右缘到挖孔左缘的距离", IslandCapsuleLayout.PADDING_DP + left, holeLeft, 1e-4f)
+                assertEquals("左栏右缘到挖孔左缘的距离", IslandCapsuleLayout.PADDING_DP + side, holeLeft, 1e-4f)
                 val holeRight = width - center - gap / 2f - IslandCapsuleLayout.SPACING_DP
-                assertEquals("挖孔右缘到右栏外缘的距离", IslandCapsuleLayout.RIGHT_DP + IslandCapsuleLayout.PADDING_DP, holeRight, 1e-4f)
+                assertEquals("挖孔右缘到右栏外缘的距离", side + IslandCapsuleLayout.PADDING_DP, holeRight, 1e-4f)
             }
         }
     }
@@ -71,8 +72,8 @@ class IslandCapsuleLayoutTest {
         assertFalse("不再用不会动的装饰字形", capsule.contains("〰"))
         assertTrue(capsule.contains("overflow = TextOverflow.Ellipsis"))
         assertTrue(capsule.contains("Spacer(Modifier.width(holeGapDp.dp))"))
-        assertTrue("左栏宽由宿主给出", capsule.contains("Row(Modifier.width(leftColumnDp.dp)"))
-        assertTrue("右栏收窄", capsule.contains("Box(Modifier.width(IslandCapsuleLayout.RIGHT_DP.dp)"))
+        assertTrue("左栏宽由宿主给出", capsule.contains("Row(Modifier.width(sideColumnDp.dp)"))
+        assertTrue("右栏与左栏等宽", capsule.contains("Box(Modifier.width(sideColumnDp.dp)"))
         val meter = console.substringAfter("private fun IslandLevelMeter(")
         assertTrue("只读输入电平", meter.contains("com.rvc.app.AppAudioPreview.inputLevel"))
         assertFalse("绝不写音频侧状态", Regex("AppAudioPreview\\.[A-Za-z]+\\s*=").containsMatchIn(meter))
@@ -85,6 +86,6 @@ class IslandCapsuleLayoutTest {
         assertEquals("show 与配置变化都按物理挖孔重算留空", 2,
             Regex(Regex.escape("capsuleGapDp = IslandCapsuleLayout.gapDp(topCutoutWidthPx(), context.resources.displayMetrics.density)")).findAll(host).count())
         assertFalse("不再按 128dp 估算胶囊宽", host.contains("128f * context.resources.displayMetrics.density"))
-        assertTrue(host.contains("IslandCapsuleLayout.widthDp(capsuleGapDp, capsuleLeftDp)"))
+        assertTrue(host.contains("IslandCapsuleLayout.widthDp(capsuleGapDp, capsuleSideDp)"))
     }
 }

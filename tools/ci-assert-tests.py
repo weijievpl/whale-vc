@@ -107,7 +107,8 @@ import xml.etree.ElementTree as ET
 # Perf P5 inference worker nice -19 -> -4, ORT session creation at -4 so intra-op workers stop inheriting -16, developer A/B switch + report header (+4=1531); only increase.
 # Perf P6 HuBERT || F0 parallel on same-cluster idle cores with safe join (exception / interrupt paths), f0 thread in shutdown, developer A/B switch (+6=1537); only increase.
 # Perf P7 optional synthesis off the prime cluster ([6,7] -> [4,5] on sm8750, default off) + report header prints P5/P6/P7 with effective nice and pinning (+4=1541); only increase.
-DEFAULT_MIN_TESTS = 1541
+# Device acceptance: island back to symmetric columns (outline center == punch hole, anchor v7) + frame-callback dedup by vsync (+6=1547); only increase.
+DEFAULT_MIN_TESTS = 1547
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

@@ -55,6 +55,8 @@ class UiFrameTracker(
         val animationP95Ms: Double? = null,
         val gpuP95Ms: Double? = null,
         val slowFrames: List<SlowFrame> = emptyList(),
+        /** 同一帧被重复回调、已按帧 vsync 去重丢弃的次数。 */
+        val duplicateFramesDropped: Long = 0L,
     )
 
     /** 超过 [SLOW_FRAME_NS] 的慢帧：当时所在页面、最近一次 UI 操作与距该操作的时间。 */
@@ -94,6 +96,10 @@ class UiFrameTracker(
     private var over16msFrames = 0L
     private var over33msFrames = 0L
     private var maxFrameNs = 0L
+    /** 【慢帧去重】上一帧的 INTENDED_VSYNC 与总耗时：两者都相同即为同一帧的重复回调。 */
+    private var lastVsyncNs = 0L
+    private var lastTotalNs = 0L
+    private var duplicateFrames = 0L
 
     fun updateRefreshRate(hz: Float) {
         if (hz.isFinite() && hz in 24f..240f) {
@@ -117,6 +123,9 @@ class UiFrameTracker(
             slowCursor = 0
             slowCount = 0
             slowRing.fill(null)
+            lastVsyncNs = 0L
+            lastTotalNs = 0L
+            duplicateFrames = 0L
         }
     }
 
@@ -136,6 +145,8 @@ class UiFrameTracker(
         /** FrameMetrics.GPU_DURATION（API 31+）。 */
         gpuNs: Long = 0L,
         nowUptimeMs: Long = 0L,
+        /** FrameMetrics.INTENDED_VSYNC_TIMESTAMP：帧的身份；0 = 未知，不参与去重。 */
+        intendedVsyncNs: Long = 0L,
     ) {
         if (!enabled) return
         if (totalDurationNs <= 0L) return
@@ -153,6 +164,14 @@ class UiFrameTracker(
             )
         } else null
         synchronized(lock) {
+            // 【慢帧去重】实机报告里每条慢帧都以相同 uptime 出现两次：同一帧被回调了两次（同一 vsync、同一耗时）。
+            // 按帧身份去重，统计、掉帧率与慢帧列表都只算一次；丢弃次数写进报告，便于真机确认来源。
+            if (intendedVsyncNs > 0L && intendedVsyncNs == lastVsyncNs && totalDurationNs == lastTotalNs) {
+                duplicateFrames++
+                return
+            }
+            lastVsyncNs = intendedVsyncNs
+            lastTotalNs = totalDurationNs
             val idx = writeCursor
             totalNsRing[idx] = totalDurationNs
             layoutNsRing[idx] = layoutMeasureNs.coerceAtLeast(0L)
@@ -198,6 +217,7 @@ class UiFrameTracker(
         val animations: LongArray
         val gpus: LongArray
         val slowList: List<SlowFrame>
+        val duplicates: Long
         val deadlineMiss: Long
         val tot: Long
         val jank: Long
@@ -213,6 +233,7 @@ class UiFrameTracker(
             over33 = over33msFrames
             maxNs = maxFrameNs
             deadlineMiss = deadlineMissFrames
+            duplicates = duplicateFrames
             slowList = (0 until slowCount).mapNotNull { i ->
                 slowRing[(slowCursor - slowCount + i + SLOW_FRAME_CAPACITY) % SLOW_FRAME_CAPACITY]
             }
@@ -275,6 +296,7 @@ class UiFrameTracker(
             animationP95Ms = percentileMs(animations, 0.95),
             gpuP95Ms = percentileMs(gpus, 0.95),
             slowFrames = slowList,
+            duplicateFramesDropped = duplicates,
         )
     }
 
@@ -299,6 +321,7 @@ class UiFrameTracker(
             .append("（单帧预算 ").append(fmt2(s.frameBudgetMs)).append(" ms）\n")
         sb.append("- 采样帧数: ").append(s.totalFrames)
             .append("（环内保留 ").append(s.retainedFrames).append('/').append(capacity).append("）\n")
+        sb.append("- 重复回调（同一帧回调两次，已去重）: ").append(s.duplicateFramesDropped).append('\n')
         sb.append("- 掉帧（总耗时 > 系统 DEADLINE）: ").append(s.deadlineMissFrames)
             .append(" (").append(fmt1(s.deadlineMissRatePct)).append("%)")
             .append(" | DEADLINE p50=").append(fmt2(s.deadlineP50Ms ?: 0.0)).append("ms\n")
@@ -428,6 +451,7 @@ object AndroidUiFrameMonitor {
                     animationNs = metrics.getMetric(FrameMetrics.ANIMATION_DURATION),
                     gpuNs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) metrics.getMetric(FrameMetrics.GPU_DURATION) else 0L,
                     nowUptimeMs = android.os.SystemClock.uptimeMillis(),
+                    intendedVsyncNs = metrics.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP),
                 )
             }
             val registered = runCatching {
