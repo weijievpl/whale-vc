@@ -65,6 +65,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
@@ -139,6 +140,32 @@ fun GlassRackScreen(
             WhalePageHeader(title = "机架") { GlobalChannelPill(vm, onClick = onGoVmic) }
         }
 
+        var segment by remember { mutableStateOf(RackSegments.Segment.VOICE) }
+        var expertExpanded by remember { mutableStateOf(activePreset == null && rackEnabled) }
+        val rackReduceMotion = LocalGlassReduceMotion.current
+        // 【第三波 R】机架页拆成「人声处理 | 音效与伴奏」两段，解决一页塞六类功能的信息过载。
+        GlassEntrance(1) {
+            Row(
+                Modifier.fillMaxWidth().clip(GlassPalette.PillShape).background(GlassPalette.segmentTrackBg())
+                    .border(1.dp, GlassPalette.Line, GlassPalette.PillShape).padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                RackSegments.Segment.entries.forEach { seg ->
+                    val active = seg == segment
+                    Box(
+                        Modifier.weight(1f).heightIn(min = 40.dp).clip(GlassPalette.PillShape)
+                            .background(if (active) GlassPalette.segmentSelectedBg() else GlassPalette.segmentTrackBg())
+                            .clickable(role = Role.Tab, onClickLabel = "切换到${seg.label}") { segment = seg }
+                            .semantics { this.selected = active },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(seg.label, color = if (active) GlassPalette.Primary else GlassPalette.Ink2, fontSize = 13.sp,
+                            fontWeight = FontWeight(if (active) 700 else 500), maxLines = 1)
+                    }
+                }
+            }
+        }
+        if (RackSegments.showsRackModules(segment)) {
         GlassEntrance(1) {
             Column(verticalArrangement=Arrangement.spacedBy(AudioPanelTokens.InnerGapDp.dp)) {
                 Text("广播级机架预设",fontSize=AudioPanelTokens.GroupHintSp.sp,color=GlassPalette.Ink2,modifier=Modifier.padding(start=6.dp))
@@ -283,8 +310,6 @@ fun GlassRackScreen(
         }
 
         // ===== 可折叠专业调音参数区（默认收起，小白看预设、老手点开细调） =====
-        var expertExpanded by remember { mutableStateOf(activePreset == null && rackEnabled) }
-        val rackReduceMotion = LocalGlassReduceMotion.current
         GlassEntrance(3) {
             Column(
                 modifier = Modifier
@@ -411,7 +436,8 @@ fun GlassRackScreen(
         }
         // 音频体验区：面板内部已是 6 张独立磨砂子卡，外层不再套一层玻璃卡
         // （玻璃套玻璃会把两层半透明叠成一片灰雾，正是本轮要消灭的"脏"观感）。
-        GlassEntrance(5) { AudioExperiencePanel(onApplyCalibration=vm::applyVoiceCalibration,canCalibrate=!halActive,vm=vm) }
+        }
+        GlassEntrance(5) { AudioExperiencePanel(onApplyCalibration=vm::applyVoiceCalibration,canCalibrate=!halActive,vm=vm,cards=RackSegments.panelCards(segment)) }
     }
 }
 

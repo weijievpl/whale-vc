@@ -40,6 +40,10 @@ import com.rvc.app.vinyl.LocalTrackStreamer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.withFrameMillis
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -52,7 +56,7 @@ import top.yukonga.miuix.kmp.basic.Text
  * 业务逻辑、回调、协程、状态机**一行未改**，只换外观与分组。
  */
 @Composable
-fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:(VoiceAutoCalibrator.Plan)->Unit={},canCalibrate:Boolean=true,vm:RvcViewModel?=null) {
+internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:(VoiceAutoCalibrator.Plan)->Unit={},canCalibrate:Boolean=true,vm:RvcViewModel?=null,cards:Set<AudioCardKey> = AudioCardKey.entries.toSet()) {
     val context=LocalContext.current
     val f0Backend = vm?.f0BackendSetting?.collectAsStateWithLifecycle()?.value ?: "rmvpe"
     val roles = vm?.roles?.collectAsStateWithLifecycle()?.value.orEmpty()
@@ -63,11 +67,9 @@ fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:(VoiceAut
     val soundSlots=SoundboardLibrary.slots.collectAsStateWithLifecycle().value
     val vinyl=remember(context){AudioMixBus.ensureVinyl(context.applicationContext)}
     var selectedSlot by remember{mutableIntStateOf(0)}
-    var consumed by remember{mutableLongStateOf(0L)}
     var trackVolume by remember{mutableStateOf(vinyl.volume)}
     var loopTrack by remember{mutableStateOf(false)}
     var localTrackTitle by remember{mutableStateOf(AudioMixBus.vinylTitle)}
-    val vinylRotation = ((consumed.toDouble()/LocalTrackStreamer.SAMPLE_RATE*198.0)%360.0).toFloat()
     var vadEnabled by remember{mutableStateOf(AudioMixBus.vad.enabled)}
     var ambientPct by remember{mutableFloatStateOf(AudioMixBus.ambient.percent)}
     var targetCenterHz by remember{mutableIntStateOf(210)}
@@ -113,14 +115,15 @@ fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:(VoiceAut
             }
         }
     }
-    LaunchedEffect(vinyl){while(true){consumed=vinyl.consumedSamples;delay(100)}}
+    // 【第三波 R】不再每 100ms 把播放位置写进面板级 state（整个面板每秒重组 10 次、切页也不停）：
+    // 角度只在转盘的 graphicsLayer 里读，已播放秒数只在秒数变化时刷新那一行（见 VinylDisc / VinylProgressText）。
     Column(
         // 只留纵向呼吸感：横向 0 让子卡与机架页其它卡片左右边缘严格对齐。
         modifier.fillMaxWidth().padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(AudioPanelTokens.GroupGapDp.dp),
     ) {
         // ===== 子卡 1：音效板 / 语音包 =====
-        AudioGlassCard(AudioCardKey.SOUNDBOARD) {
+        if (AudioCardKey.SOUNDBOARD in cards) AudioGlassCard(AudioCardKey.SOUNDBOARD) {
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 for(i in 0..3) {
                     val info = soundSlots.getOrNull(i)
@@ -143,7 +146,7 @@ fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:(VoiceAut
         }
 
         // ===== 子卡 2：降噪与环境音（RNNoise 残差 + Silero VAD）=====
-        AudioGlassCard(AudioCardKey.DENOISE) {
+        if (AudioCardKey.DENOISE in cards) AudioGlassCard(AudioCardKey.DENOISE) {
             Text("RNNoise 残差环境音",fontSize=12.sp,color=GlassPalette.Ink)
             Row(verticalAlignment=Alignment.CenterVertically) {
                 Text("默认关闭 · 推荐 8%–15%",fontSize=11.sp,color=GlassPalette.Ink2,modifier=Modifier.weight(1f))
@@ -161,7 +164,7 @@ fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:(VoiceAut
         }
 
         // ===== 子卡 3：GTCRN AI 降噪 =====
-        AudioGlassCard(AudioCardKey.GTCRN) {
+        if (AudioCardKey.GTCRN in cards) AudioGlassCard(AudioCardKey.GTCRN) {
             Row(verticalAlignment=Alignment.CenterVertically) {
                 Text(if(gtcrnFile!=null) "GTCRN 模型已验签就绪 · 523 KB" else "按需下载模型 · APK 不包含权重",fontSize=11.sp,color=GlassPalette.Ink2,modifier=Modifier.weight(1f))
                 GlassSwitch(on=gtcrnEnabled,onChange={enabled->
@@ -195,7 +198,7 @@ fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:(VoiceAut
         }
 
         // ===== 子卡 4：一键声纹自标定 =====
-        AudioGlassCard(AudioCardKey.CALIBRATION) {
+        if (AudioCardKey.CALIBRATION in cards) AudioGlassCard(AudioCardKey.CALIBRATION) {
             Row(verticalAlignment=Alignment.CenterVertically) {
                 Text(roleProfile?.let { "角色档案 ${"%.0f".format(it.refF0Hz)}Hz · ${it.sourceLabel}" } ?: "无参考角色档案",fontSize=11.sp,color=GlassPalette.Ink2,modifier=Modifier.weight(1f),maxLines=1)
                 GlassMicroCapsule(
@@ -241,8 +244,8 @@ fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:(VoiceAut
         }
 
         // ===== 子卡 5：黑胶 / 本地伴奏 =====
-        AudioGlassCard(AudioCardKey.VINYL) {
-            Text("已播放 ${consumed/48_000}s / ${if(vinyl.durationMs>0)vinyl.durationMs/1000 else "--"}s · 1MiB SPSC 缓存 · 选中 ${if(loopTrack)"单曲循环" else "不循环"}",fontSize=11.sp,color=GlassPalette.Ink2)
+        if (AudioCardKey.VINYL in cards) AudioGlassCard(AudioCardKey.VINYL) {
+            VinylProgressText(vinyl, loopTrack)
             Row(horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically){
                 Text("伴奏音量",fontSize=11.sp,color=GlassPalette.Ink2)
                 Slider(value=trackVolume,onValueChange={trackVolume=it;vinyl.changeVolume(it)},valueRange=0f..1f,modifier=Modifier.weight(1f))
@@ -255,24 +258,16 @@ fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:(VoiceAut
                 GlassMicroCapsule(text="暂停",onClick=vinyl::pause)
             }
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.size(72.dp).graphicsLayer { rotationZ=vinylRotation }, contentAlignment=Alignment.Center) {
-                    androidx.compose.foundation.Canvas(Modifier.size(72.dp)) {
-                        drawCircle(GlassPalette.VinylDiscBase,radius=size.minDimension*.49f)
-                        for(r in floatArrayOf(.28f,.34f,.40f,.46f)) drawCircle(GlassPalette.vinylGroove(),radius=size.minDimension*r,style=androidx.compose.ui.graphics.drawscope.Stroke(width=1.dp.toPx()))
-                        drawCircle(GlassPalette.Primary,radius=size.minDimension*.14f)
-                        drawCircle(GlassPalette.vinylSpindle(),radius=size.minDimension*.025f)
-                    }
-                    albumArt?.let { androidx.compose.foundation.Image(bitmap=it,contentDescription="专辑封面",contentScale=androidx.compose.ui.layout.ContentScale.Crop,modifier=Modifier.size(22.dp).clip(androidx.compose.foundation.shape.CircleShape)) }
-                }
+                VinylDisc(vinyl, albumArt)
                 Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
                     Text(localTrackTitle,fontSize=12.sp,color=GlassPalette.Ink,maxLines=1)
-                    Text(externalTrack?.let { "${it.title} · ${it.artist}" } ?: "本地流式伴奏 · ${consumed/48_000}s",fontSize=10.sp,color=GlassPalette.Ink2,maxLines=1)
+                    Text(externalTrack?.let { "${it.title} · ${it.artist}" } ?: "本地流式伴奏",fontSize=10.sp,color=GlassPalette.Ink2,maxLines=1)
                 }
             }
         }
 
         // ===== 子卡 6：系统播放器联动 =====
-        AudioGlassCard(AudioCardKey.SYSTEM_PLAYER) {
+        if (AudioCardKey.SYSTEM_PLAYER in cards) AudioGlassCard(AudioCardKey.SYSTEM_PLAYER) {
             Text(externalTrack?.let { "${it.title} · ${it.artist}" } ?: "未授权或暂无活跃 MediaSession · 本地伴奏仍可用",fontSize=11.sp,color=GlassPalette.Ink2)
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 GlassMicroCapsule(text="授权系统媒体访问",onClick={context.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))})
@@ -284,4 +279,53 @@ fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:(VoiceAut
             Text("系统播放器联动需用户在系统设置中授权通知访问；未授权时静默降级纯本地模式，不读取通知内容。",fontSize=10.sp,color=GlassPalette.Ink2)
         }
     }
+}
+
+/**
+ * 【第三波 R】黑胶转盘：角度只在 graphicsLayer 里读（播放且页面可见时逐帧更新，只改 RenderNode 旋转，
+ * 不重组、不重录盘面）；暂停 / 减弱动效 / 切页时不请求帧。盘面绘制没有任何 state 读取，只录制一次。
+ */
+@Composable
+private fun VinylDisc(vinyl: LocalTrackStreamer, albumArt: androidx.compose.ui.graphics.ImageBitmap?) {
+    val reduceMotion = LocalGlassReduceMotion.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val angle = remember { mutableFloatStateOf(VinylMotion.angleDegrees(vinyl.consumedSamples, LocalTrackStreamer.SAMPLE_RATE)) }
+    LaunchedEffect(vinyl, reduceMotion, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                if (VinylMotion.spins(vinyl.fadeTarget, reduceMotion)) {
+                    withFrameMillis { }
+                } else {
+                    delay(VinylMotion.IDLE_POLL_MS)
+                }
+                angle.floatValue = VinylMotion.angleDegrees(vinyl.consumedSamples, LocalTrackStreamer.SAMPLE_RATE)
+            }
+        }
+    }
+    Box(Modifier.size(72.dp).graphicsLayer { rotationZ = angle.floatValue }, contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.Canvas(Modifier.size(72.dp)) {
+            drawCircle(GlassPalette.VinylDiscBase, radius = size.minDimension * .49f)
+            for (r in floatArrayOf(.28f, .34f, .40f, .46f)) drawCircle(GlassPalette.vinylGroove(), radius = size.minDimension * r, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
+            drawCircle(GlassPalette.Primary, radius = size.minDimension * .14f)
+            drawCircle(GlassPalette.vinylSpindle(), radius = size.minDimension * .025f)
+        }
+        albumArt?.let { androidx.compose.foundation.Image(bitmap = it, contentDescription = "专辑封面", contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.size(22.dp).clip(androidx.compose.foundation.shape.CircleShape)) }
+    }
+}
+
+/** 【第三波 R】已播放秒数：只在页面可见时每 250ms 读一次位置，秒数变了才重组这一行。 */
+@Composable
+private fun VinylProgressText(vinyl: LocalTrackStreamer, loopTrack: Boolean) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var seconds by remember { mutableIntStateOf(VinylMotion.playedSeconds(vinyl.consumedSamples, LocalTrackStreamer.SAMPLE_RATE)) }
+    LaunchedEffect(vinyl, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                seconds = VinylMotion.playedSeconds(vinyl.consumedSamples, LocalTrackStreamer.SAMPLE_RATE)
+                delay(VinylMotion.IDLE_POLL_MS)
+            }
+        }
+    }
+    val total = if (vinyl.durationMs > 0) "${vinyl.durationMs / 1000}" else "--"
+    Text("已播放 ${seconds}s / ${total}s · ${if (loopTrack) "单曲循环" else "不循环"}", fontSize = 11.sp, color = GlassPalette.Ink2)
 }

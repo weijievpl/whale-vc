@@ -54,3 +54,45 @@ object RackSliderMath {
     fun format(value: Float, dec: Int, unit: String, showPlus: Boolean): String =
         (if (showPlus && value > 0f) "+" else "") + ("%." + dec.coerceIn(0, 3) + "f").format(value) + unit
 }
+
+/**
+ * 【第三波 R】机架页两段拆分（纯 JVM，可单测）：一页里挤着效果机架、降噪、声纹标定、音效板、伴奏、
+ * 系统播放器，信息过载。拆成「人声处理 | 音效与伴奏」两段，每段只渲染自己的卡片。
+ */
+object RackSegments {
+    enum class Segment(val label: String) { VOICE("人声处理"), MEDIA("音效与伴奏") }
+
+    /** 只有「人声处理」段显示预设、总开关、效果链与专业参数等机架模块。 */
+    fun showsRackModules(segment: Segment): Boolean = segment == Segment.VOICE
+
+    /** 音频面板子卡按段分配；两段互不重叠、合起来正好是全部六张。 */
+    internal fun panelCards(segment: Segment): Set<AudioCardKey> = when (segment) {
+        Segment.VOICE -> setOf(AudioCardKey.DENOISE, AudioCardKey.GTCRN, AudioCardKey.CALIBRATION)
+        Segment.MEDIA -> setOf(AudioCardKey.SOUNDBOARD, AudioCardKey.VINYL, AudioCardKey.SYSTEM_PLAYER)
+    }
+}
+
+/**
+ * 【第三波 R】黑胶转盘的运动口径（纯 JVM，可单测）。
+ *
+ * 旧版每 100ms 把播放位置写进面板级 state：整个音频面板（六张卡）每秒重组 10 次，切到别的 Tab
+ * 也不停，转盘还按 10fps 一跳一跳地转。现在角度只在 graphicsLayer 里读（播放且页面可见时逐帧，
+ * 不重组），已播放秒数只在秒数变化时刷新那一行文字。
+ */
+object VinylMotion {
+    /** 33⅓ 转 / 分 ≈ 200°/秒，沿用旧版 198°/秒的视觉速度。 */
+    const val DEGREES_PER_SECOND = 198.0
+    /** 暂停时的位置轮询间隔（也是已播放秒数的刷新间隔）。 */
+    const val IDLE_POLL_MS = 250L
+
+    fun angleDegrees(consumedSamples: Long, sampleRate: Int): Float {
+        if (consumedSamples <= 0L || sampleRate <= 0) return 0f
+        return ((consumedSamples.toDouble() / sampleRate * DEGREES_PER_SECOND) % 360.0).toFloat()
+    }
+
+    fun playedSeconds(consumedSamples: Long, sampleRate: Int): Int =
+        if (consumedSamples <= 0L || sampleRate <= 0) 0 else (consumedSamples / sampleRate).toInt()
+
+    /** 只有真在播放（淡入目标 > 0）才逐帧转动；暂停 / 减弱动效时不请求帧。 */
+    fun spins(fadeTarget: Float, reduceMotion: Boolean): Boolean = !reduceMotion && fadeTarget > 0f
+}
