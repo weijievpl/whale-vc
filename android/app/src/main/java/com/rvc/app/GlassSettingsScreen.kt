@@ -182,6 +182,8 @@ fun GlassSettingsScreen(
     var taps by remember { mutableIntStateOf(0) }
     // 【第二波 4b】开发者选项默认隐藏：连点「版本」行 SettingsGeometry.DEVELOPER_UNLOCK_TAPS 次后才出现在页面最底部。
     var developerUnlocked by remember { mutableStateOf(false) }
+    // 【去 AI 味 V2】解锁状态进程内共享：虚拟麦「通道详情」据此展示运维信息；设置页重建后也保持一致。
+    LaunchedEffect(Unit) { if (DeveloperMode.unlocked.value) developerUnlocked = true }
     // 【A3】无 journal 的孤立共享件备份：为空时整块不渲染，正常用户 0 视觉噪音。
     val retainedSummary by vm.retainedSharedSummary.collectAsStateWithLifecycle()
     var confirmPurge by remember { mutableStateOf(false) }
@@ -840,6 +842,7 @@ fun GlassSettingsScreen(
                         taps++
                         if (!developerUnlocked && SettingsGeometry.developerUnlockReached(taps)) {
                             developerUnlocked = true
+                            DeveloperMode.unlock()
                             vm.postNotice("已显示开发者选项（仅供调试，位于本页最底部）")
                         }
                     },
