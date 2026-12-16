@@ -72,6 +72,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.rvc.app.ui.design.WhaleGlyphIcon
+import com.rvc.app.ui.design.WhaleGlyph
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import top.yukonga.miuix.kmp.basic.Text
@@ -147,11 +149,11 @@ fun GlassBusScreen(
         label = "hero-border",
     )
 
+    // 【去 AI 味 G4】示波器标签只说人话：不再到处挂采样率。
     val scopeModeLabel = startProgress ?: when {
-        !running -> "48 kHz · 待命"
-        engineMode?.contains("HTP", ignoreCase = true) == true -> "硬件加速 · 48 kHz"
-        engineMode?.contains("CPU", ignoreCase = true) == true -> "CPU 引擎 · 48 kHz"
-        else -> "实时变声 · 48 kHz"
+        !running -> "待命"
+        engineMode.isNullOrBlank() -> "实时变声"
+        else -> UserFacingLabels.executionPath(engineMode)
     }
 
     androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -295,26 +297,21 @@ fun GlassBusScreen(
                                             HeroStatePill(running = running, fault = heroFault, starting = starting)
                                         }
                                         if (curRole == null) {
-                                            Text("点击前往音色广场下载免费音色", fontSize = WhaleType.Caption, color = GlassPalette.Primary)
+                                            Text("点击前往音色广场下载免费音色", fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
                                         } else {
-                                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                                ParamChip("音调", formatSigned(vm.paramsKey()))
-                                                ParamChip("音色度", "%.0f%%".format(vm.paramsIdx() * 100f))
-                                                ParamChip("音量比", "%.0f%%".format(vm.paramsRms() * 100f))
-                                            }
+                                            // 【去 AI 味 G4】参数不再是三颗胶囊，一行纯文字。
+                                            Text(
+                                                BusHomeCopy.paramsLine(vm.paramsKey(), vm.paramsIdx(), vm.paramsRms()),
+                                                fontSize = WhaleType.Caption,
+                                                color = GlassPalette.Ink2,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
                                         }
                                     }
                                     Spacer(Modifier.width(6.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .size(30.dp)
-                                            .clip(CircleShape)
-                                            .background(GlassPalette.pillFloatingSurface())
-                                            .border(.8.dp, GlassPalette.wellBorder(), CircleShape),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        ChevronRightGlyph(GlassPalette.Ink2)
-                                    }
+                                    // 可点的音色行只留一枚尾部矢量箭头，不再套描边圆钮。
+                                    WhaleGlyphIcon(WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)
                                 }
 
                                 // ---- 独立叶节点：20Hz 波形 + 双路电平（只在绘制阶段读取，绝不触发整页重组！） ----
@@ -380,28 +377,6 @@ fun GlassBusScreen(
                                         color = GlassPalette.busCtaInk(),
                                         fontWeight = FontWeight(700),
                                     )
-                                    if (running) {
-                                        Spacer(Modifier.width(10.dp))
-                                        val tagColor = if (heroFault) GlassPalette.Danger else GlassPalette.Ok
-                                        Row(
-                                            modifier = Modifier
-                                                .clip(GlassPalette.PillShape)
-                                                .background(tagColor.copy(alpha = .18f))
-                                                .border(.8.dp, tagColor.copy(alpha = .45f), GlassPalette.PillShape)
-                                                .padding(horizontal = 8.dp, vertical = 2.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            Box(Modifier.size(5.dp).clip(CircleShape).background(tagColor))
-                                            Text(
-                                                text = if (heroFault) "未注入" else "LIVE",
-                                                fontSize = WhaleType.Micro,
-                                                color = tagColor,
-                                                fontFamily = FontFamily.Monospace,
-                                                fontWeight = FontWeight(700),
-                                            )
-                                        }
-                                    }
                                 }
                             }
                         }
@@ -817,6 +792,10 @@ private fun BusLiveTelemetryCard(
                 color = GlassPalette.Ink3,
             )
         }
+        // 【去 AI 味 G4】吞吐量（48.0k/s）与执行路径（ctxOk / mode=HTP）是给开发者的遥测：
+        // 普通用户只看上面的实时延迟，设置页连点「版本」解锁开发者选项后才展示。
+        val developer by DeveloperMode.unlocked.collectAsStateWithLifecycle()
+        if (developer) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.Line))
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
             Box(Modifier.weight(1f)) {
@@ -842,6 +821,7 @@ private fun BusLiveTelemetryCard(
             ctxOk = engineCtxOk,
             failReason = engineFailReason,
         )
+        }
     }
 }
 
@@ -861,32 +841,8 @@ private fun HeroStatePill(running: Boolean, fault: Boolean, starting: Boolean = 
         running -> "变声中"
         else -> "待命就绪"
     }
-    Row(
-        modifier = Modifier
-            .clip(GlassPalette.PillShape)
-            .background(color.copy(alpha = if (GlassPalette.themeMode == "light") .11f else .16f))
-            .border(.7.dp, color.copy(alpha = .32f), GlassPalette.PillShape)
-            .padding(horizontal = 7.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Box(Modifier.size(5.dp).clip(CircleShape).background(color))
-        Text(text, fontSize = WhaleType.Micro, color = color, fontWeight = FontWeight(600))
-    }
-}
-
-@Composable
-private fun ChevronRightGlyph(color: Color) {
-    Canvas(Modifier.size(12.dp)) {
-        val w = size.width
-        val h = size.height
-        val p = Path().apply {
-            moveTo(w * .36f, h * .22f)
-            lineTo(w * .66f, h * .50f)
-            lineTo(w * .36f, h * .78f)
-        }
-        drawPath(p, color, style = Stroke(1.7.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-    }
+    // 【去 AI 味 G4】状态是纯文字，不再是带小圆点的描边胶囊（全页唯一的实时状态点留在底栏总线图标上）。
+    Text(text, fontSize = WhaleType.Caption, color = color, fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG), maxLines = 1)
 }
 
 /**
