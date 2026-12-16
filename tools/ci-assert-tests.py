@@ -95,7 +95,8 @@ import xml.etree.ElementTree as ET
 # De-AI V2 vmic channel details folded behind a disclosure row, plain-language values, ops rows only after developer unlock (+4=1486); only increase.
 # De-AI V3 vmic self-test as a native one-row check with plain-language result, failing step only on failure (+3=1489); only increase.
 # De-AI I1 island capsule asymmetric columns, softWrap=false name, gap-center anchored to punch hole, anchor key v6 (+4=1493); only increase.
-DEFAULT_MIN_TESTS = 1493
+# De-AI G1 WhaleGroup/WhaleRow grouped list, hierarchy tokens + neutral tonal fill, UserFacingLabels map, single-container nesting guard (+4=1497); only increase.
+DEFAULT_MIN_TESTS = 1497
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

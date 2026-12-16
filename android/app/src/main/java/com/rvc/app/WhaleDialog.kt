@@ -87,14 +87,15 @@ internal fun WhaleButton(
 ) {
     val bg = when (style) {
         WhaleButtonStyle.SECONDARY -> GlassPalette.pillFloatingSurface()
-        WhaleButtonStyle.TONAL -> GlassPalette.primarySoft()
+        // 【去 AI 味 G1】强调按钮改中性底 + 主色字，不再铺粉底。
+        WhaleButtonStyle.TONAL -> GlassPalette.neutralFill()
         WhaleButtonStyle.PRIMARY -> GlassPalette.Primary
         WhaleButtonStyle.DANGER -> GlassPalette.dangerSoft()
         WhaleButtonStyle.PLAIN -> Color.Transparent
     }
     val rim = when (style) {
         WhaleButtonStyle.SECONDARY -> GlassPalette.wellBorder()
-        WhaleButtonStyle.TONAL -> GlassPalette.primaryRim()
+        WhaleButtonStyle.TONAL -> Color.Transparent
         WhaleButtonStyle.PRIMARY -> GlassPalette.Primary
         WhaleButtonStyle.DANGER -> GlassPalette.dangerRim()
         WhaleButtonStyle.PLAIN -> Color.Transparent

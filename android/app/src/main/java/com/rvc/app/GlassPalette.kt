@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.getValue
@@ -576,6 +577,18 @@ object GlassPalette {
 
     /** 悬浮底栏胶囊的轻阴影：去掉底部遮罩后靠它与穿透内容分层（与迷你条同一套阴影）。 */
     fun floatingBarShadow(): Color = miniBarShadow()
+
+    // ===== 【去 AI 味 G1】分组列表与层级（深浅色都由皮肤基础色派生，不新增裸 ARGB） =====
+    /** 分组底面：液态玻璃沿用卡片渐变，其余皮肤为实色 Surface。 */
+    fun groupSurfaceBrush(): Brush = if (isLiquidGlass()) liquidGlassCardBrush() else SolidColor(Surface)
+    /** 浅色不描边、只靠底色分层；深色留极弱描边。 */
+    fun groupRim(): Color = if (WhaleGroupPolicy.drawsRim(isLight())) Line else Color.Transparent
+    fun rowDivider(): Color = Line
+    /** 行内的值用正文黑，不再一律灰。 */
+    fun rowValueInk(): Color = Ink
+    fun groupFooterInk(): Color = Ink2
+    /** 次要 / 强调按钮的中性底：不再铺主色粉底。 */
+    fun neutralFill(): Color = Ink.copy(alpha = if (isLight()) .06f else .10f)
 
     /** 底部滑动液态水滴内层高光渐变。 */
     fun liquidLensFillBrush(): Brush = if (themeMode == "light") {

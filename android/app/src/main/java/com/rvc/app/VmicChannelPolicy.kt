@@ -61,14 +61,7 @@ object VmicChannelPolicy {
     data class DetailRow(val label: String, val value: String, val warn: Boolean = false)
 
     /** Root 状态的人话：探测器可能给出 none / 空串 / 检测中，用户只该看到「未获取」这类中文。 */
-    fun rootLabel(rootType: String?): String {
-        val raw = rootType?.trim().orEmpty()
-        return when {
-            raw.isEmpty() || raw.equals("none", ignoreCase = true) || raw == "无" || raw.equals("unknown", ignoreCase = true) -> "未获取"
-            raw == "检测中" || raw == "检测失败" -> raw
-            else -> raw.replaceFirstChar { it.uppercaseChar() }
-        }
-    }
+    fun rootLabel(rootType: String?): String = UserFacingLabels.rootLabel(rootType)
 
     fun performanceLabel(adpfActive: Boolean, engineRunning: Boolean): String = when {
         adpfActive -> "已绑定"
