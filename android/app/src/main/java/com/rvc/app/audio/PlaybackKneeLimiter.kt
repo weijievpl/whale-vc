@@ -17,16 +17,18 @@ import kotlin.math.tanh
  * 响亮元音 / 大笑会带「沙砾感」，且同时作用于本地播放与注入。
  *
  * 新做法：
- * - 包络（起音 [ATTACK_MS] / 释放 [RELEASE_MS] 的峰值跟随）不超过 −3dBFS 时**逐位透明**（输出 == 输入）；
- * - 超过时按软拐点把包络电平映射到不超过 [KNEE_CEILING] 的电平，求出整段平滑的增益；
- * - 包络来不及跟上的瞬态（前几毫秒）由一级只在 [SAFETY_KNEE] 以上起作用的安全软拐点兜住，输出绝不超过 −1dBFS。
+ * - 电平检测：瞬时峰值 + [RELEASE_MS] 释放；电平不超过 −3dBFS 时目标增益为 1，**逐位透明**（输出 == 输入）；
+ * - 超过时按软拐点把电平映射到不超过 [KNEE_CEILING] 的目标电平，得到目标增益；
+ * - 增益本身按起音 [ATTACK_MS] / 释放 [RELEASE_MS] 平滑，稳态下增益恒定、不产生谐波；
+ * - 增益来不及压下的瞬态（前几毫秒）由一级只在 [SAFETY_KNEE] 以上起作用的安全软拐点兜住，输出绝不超过 −1dBFS。
  *
  * 只由 rvc-playback 线程调用 [process]：零分配、无锁；会话重置走 [requestReset]，由播放线程在块边界应用。
  */
 class PlaybackKneeLimiter(sampleRate: Int = 48_000) {
     private val attack = coefficient(ATTACK_MS, sampleRate)
     private val release = coefficient(RELEASE_MS, sampleRate)
-    private var envelope = 0f
+    private var level = 0f
+    private var gain = 1f
     private val reset = ResetRequest()
 
     /** 开发者 A/B 开关：关闭时 AudioMixBus 走旧的 tanh 全程软削。 */
@@ -41,11 +43,13 @@ class PlaybackKneeLimiter(sampleRate: Int = 48_000) {
     /** 原地处理前 [length] 个采样。 */
     fun process(buffer: FloatArray, length: Int) {
         if (reset.consume()) {
-            envelope = 0f
+            level = 0f
+            gain = 1f
             PlaybackLimiterStats.clear()
         }
         val n = length.coerceIn(0, buffer.size)
-        var env = envelope
+        var lvl = level
+        var g = gain
         var minGain = 1f
         for (i in 0 until n) {
             val x = buffer[i]
@@ -54,16 +58,16 @@ class PlaybackKneeLimiter(sampleRate: Int = 48_000) {
                 continue
             }
             val magnitude = abs(x)
-            env = if (magnitude > env) magnitude + attack * (env - magnitude) else magnitude + release * (env - magnitude)
-            var y = x
-            if (env > THRESHOLD) {
-                val gain = kneeLevel(env) / env
-                y *= gain
-                if (gain < minGain) minGain = gain
-            }
-            buffer[i] = safety(y)
+            lvl = if (magnitude > lvl) magnitude else magnitude + release * (lvl - magnitude)
+            val target = if (lvl > THRESHOLD) kneeLevel(lvl) / lvl else 1f
+            g = if (target < g) target + attack * (g - target) else target + release * (g - target)
+            // 回到阈值以下后增益收敛到 1 时直接置 1，恢复逐位透明。
+            if (target == 1f && g > 0.9999f) g = 1f
+            if (g < minGain) minGain = g
+            buffer[i] = safety(x * g)
         }
-        envelope = env
+        level = lvl
+        gain = g
         if (minGain < 1f) PlaybackLimiterStats.record(minGain)
     }
 

@@ -70,7 +70,7 @@ class PlaybackKneeLimiterTest {
         val thd = thdPercent(y, sr / 4)
         val legacy = sine(1.0f).also { for (i in it.indices) it[i] = (0.95 * tanh(it[i] / 0.95)).toFloat() }
         val legacyThd = thdPercent(legacy, sr / 4)
-        assertTrue("0dBFS 稳态失真 < 1.5%：$thd", thd < 1.5)
+        assertTrue("0dBFS 稳态增益恒定，失真 < 0.5%：$thd", thd < 0.5)
         assertTrue("旧 tanh 约 7%：$legacyThd", legacyThd > 6.0)
         val settledPeak = (sr / 4 until y.size).maxOf { abs(y[it]) }
         assertTrue("稳态不碰安全级：$settledPeak", settledPeak <= PlaybackKneeLimiter.SAFETY_KNEE + 1e-4f)
