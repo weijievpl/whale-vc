@@ -40,6 +40,13 @@ class AudioTimelineTelemetry(
         scheduleSummary = text
     }
 
+    /** 【声学 A 批】引擎登记的声学处理摘要（开关 + 累计计数）；生成报告时才调用，不在音频线程上拼字符串。 */
+    @Volatile private var acousticSummary: () -> String = { "" }
+
+    fun updateAcousticSummary(provider: () -> String) {
+        acousticSummary = provider
+    }
+
     data class SessionMeta(
         val startedAtMs: Long = 0L,
         val deviceModel: String = "",
@@ -553,6 +560,7 @@ class AudioTimelineTelemetry(
             sb.append("- 推理调度: ").append(scheduleSummary.ifBlank { "未上报" }).append('\n')
             // 【声学 A1】播放端限幅开关与压缩统计。
             sb.append("- 播放限幅: ").append(com.rvc.app.audio.PlaybackLimiterStats.summary()).append('\n')
+            sb.append("- 声学处理: ").append(runCatching { acousticSummary() }.getOrDefault("").ifBlank { "未上报" }).append('\n')
             sb.append("- 绑核与 ORT 亲和性: workerCpuIds=").append(meta.workerCpuIds.ifBlank { "[]" })
                 .append(" | featAffinity=").append(meta.ortFeatAffinity.ifBlank { "none" })
                 .append(" | synAffinity=").append(meta.ortSynAffinity.ifBlank { "none" }).append('\n')

@@ -110,7 +110,8 @@ import xml.etree.ElementTree as ET
 # Device acceptance: island back to symmetric columns (outline center == punch hole, anchor v7) + frame-callback dedup by vsync (+6=1547); only increase.
 # Perf P8 event-driven inject arbiter (recording callback wake-up + 10s fallback + on-time cooling read + developer A/B switch), injection chain untouched (+9=1556); only increase.
 # Acoustic A1 playback knee limiter replaces always-on tanh (bit-exact below -3 dBFS, peaks <= -1 dBFS, stats + developer A/B) (+5=1561); only increase.
-DEFAULT_MIN_TESTS = 1561
+# Acoustic A2 F0Refiner (octave fold with majority vote, gap fill, blip removal, spike smoothing, symmetric median, cross-block carry) + configurable FCPE threshold (+8=1569); only increase.
+DEFAULT_MIN_TESTS = 1569
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

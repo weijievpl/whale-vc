@@ -10,4 +10,37 @@ package com.rvc.app.audio
 object AcousticTuning {
     /** A1：播放端拐点限幅（关 = 旧的全程 tanh 软削）。 */
     const val KEY_PLAYBACK_KNEE_LIMITER = "acoustic_playback_knee_limiter"
+    /** A2：F0 后处理（八度纠错 / 清浊滞回 / 孤立跳变 / 中值 / 跨块连续）。 */
+    const val KEY_F0_REFINE = "acoustic_f0_refine"
+    /** A2：FCPE 严格清浊判定（关 = RVC 实时原值 0.006，气声易被判浊音）。 */
+    const val KEY_FCPE_STRICT = "acoustic_fcpe_strict"
+
+    const val FCPE_THRESHOLD_STRICT = 0.02f
+    const val FCPE_THRESHOLD_LEGACY = 0.006f
+
+    /** 引擎侧开关：每次开启变声时读一次，运行中不变。 */
+    data class EngineSwitches(
+        val f0Refine: Boolean = true,
+        val fcpeStrict: Boolean = true,
+    ) {
+        val fcpeThreshold: Float get() = if (fcpeStrict) FCPE_THRESHOLD_STRICT else FCPE_THRESHOLD_LEGACY
+    }
+
+    /** 遥测报告头「声学处理」一行。 */
+    fun engineSummary(
+        switches: EngineSwitches,
+        octaveFixes: Long,
+        gapsFilled: Long,
+        blipsRemoved: Long,
+        spikesSmoothed: Long,
+    ): String = buildString {
+        append("A2 F0 后处理=").append(if (switches.f0Refine) "开" else "关（对照）")
+        if (switches.f0Refine) {
+            append("（八度纠错 ").append(octaveFixes)
+            append(" · 清音补洞 ").append(gapsFilled)
+            append(" · 碎浊音 ").append(blipsRemoved)
+            append(" · 孤立跳变 ").append(spikesSmoothed).append('）')
+        }
+        append(" | FCPE 阈值=").append(String.format(java.util.Locale.US, "%.3f", switches.fcpeThreshold))
+    }
 }

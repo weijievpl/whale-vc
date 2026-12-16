@@ -1272,6 +1272,12 @@ private fun AcousticTuningSwitches() {
     var kneeLimiter by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_PLAYBACK_KNEE_LIMITER, true))
     }
+    var f0Refine by remember {
+        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_F0_REFINE, true))
+    }
+    var fcpeStrict by remember {
+        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FCPE_STRICT, true))
+    }
     SettingsSwitchRow(
         title = "播放端拐点限幅（A1）",
         subtitle = if (kneeLimiter) "−3dBFS 以下完全透明，只压过响的部分，即时生效" else "对照：全程 tanh 软削（旧行为）",
@@ -1280,6 +1286,24 @@ private fun AcousticTuningSwitches() {
             kneeLimiter = on
             AudioMixBus.playbackLimiter.enabled = on
             prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_PLAYBACK_KNEE_LIMITER, on).apply()
+        },
+    )
+    SettingsSwitchRow(
+        title = "F0 后处理（A2）",
+        subtitle = if (f0Refine) "八度纠错、清浊补洞、孤立跳变平滑，下次开启变声生效" else "对照：音高原样进合成（旧行为）",
+        checked = f0Refine,
+        onCheckedChange = { on ->
+            f0Refine = on
+            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_F0_REFINE, on).apply()
+        },
+    )
+    SettingsSwitchRow(
+        title = "FCPE 严格清浊判定（A2）",
+        subtitle = if (fcpeStrict) "阈值 0.02，气声不再被当成浊音，下次开启变声生效" else "对照：阈值 0.006（旧行为）",
+        checked = fcpeStrict,
+        onCheckedChange = { on ->
+            fcpeStrict = on
+            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_FCPE_STRICT, on).apply()
         },
         last = true,
     )
