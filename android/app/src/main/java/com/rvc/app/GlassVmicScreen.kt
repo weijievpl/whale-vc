@@ -262,248 +262,96 @@ private fun VmicSheetBody(vm: RvcViewModel) {
             }
         }
 
-        // ===== 连通性自检（真实 selfTestInject） =====
-        run {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                var selfTestReport by remember { mutableStateOf<SelfTestReport?>(null) }
-                var selfTestStage by remember { mutableStateOf(0) }
-                var selfTesting by remember { mutableStateOf(false) }
-                val selfPassed = selfTestReport?.isFullPass == true
-                val selfPartial = selfTestReport?.isPartial == true && !selfTesting
-                val selfFailed = selfTestReport?.let { it.isFailure } == true && !selfTesting
-                val reduceMotion = LocalGlassReduceMotion.current
-                val diagClay = GlassPalette.skin == "clay"
-
-                SectionLabel("连通性自检") {
-                    if (selfPassed || selfPartial || selfFailed) {
-                        Spacer(Modifier.weight(1f))
-                        val badgeColor = when {
-                            selfPassed -> GlassPalette.Ok
-                            selfPartial -> GlassPalette.Warn
-                            else -> GlassPalette.Danger
-                        }
-                        Text(
-                            text = when {
-                                selfPassed -> "PASS · 通过"
-                                selfPartial -> "部分通过 · ${selfTestReport?.passCount}/${selfTestReport?.totalCount}"
-                                else -> "FAIL · 异常"
-                            },
-                            fontSize = 10.5.sp,
-                            color = badgeColor,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight(700),
-                            modifier = Modifier
-                                .clip(GlassPalette.PillShape)
-                                .background(badgeColor.copy(alpha = .14f))
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
-                        )
-                    }
-                }
-
-                val diagBorder by animateColorAsState(
-                    targetValue = when {
-                        selfPassed -> GlassPalette.Ok.copy(alpha = if (diagClay) .72f else .55f)
-                        selfPartial -> GlassPalette.Warn.copy(alpha = if (diagClay) .72f else .55f)
-                        selfFailed -> GlassPalette.Danger.copy(alpha = if (diagClay) .76f else .60f)
-                        diagClay -> Color.Transparent
-                        else -> GlassPalette.cardBorder
-                    },
-                    animationSpec = if (reduceMotion) snap() else tween(260),
-                    label = "self-test-border",
-                )
-                val cardShape = RoundedCornerShape(GlassPalette.cardRadius().dp)
+        // ===== 【去 AI 味 V3】连通性检测：一行标题 + 文字按钮，结果一行人话；只有出问题才列出卡在哪一步 =====
+        var selfTestReport by remember { mutableStateOf<SelfTestReport?>(null) }
+        var selfTestStage by remember { mutableStateOf(0) }
+        var selfTesting by remember { mutableStateOf(false) }
+        val selfPassed = selfTestReport?.isFullPass == true
+        val selfPartial = selfTestReport?.isPartial == true && !selfTesting
+        val selfLine = VmicSelfTestPolicy.line(
+            testing = selfTesting,
+            injectRunning = injectRunning,
+            hasReport = selfTestReport != null,
+            fullPass = selfPassed,
+            partial = selfPartial,
+            passCount = selfTestReport?.passCount ?: 0,
+            totalCount = selfTestReport?.totalCount ?: 0,
+        )
+        Column(Modifier.fillMaxWidth().glassMaterialCard().padding(horizontal = 16.dp)) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp).padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .glassMaterialCard()
-                        .then(
-                            if (selfPassed || selfFailed) Modifier.border(1.2.dp, diagBorder, cardShape) else Modifier,
-                        )
-                        .padding(top = 10.dp, bottom = 14.dp),
+                    Modifier.weight(1f).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    val steps = if (injectMode == InjectMode.SHIZUKU) {
-                        listOf("检查 Shizuku 服务连接", "核验 AudioPolicy 与通道阶段", "确认低延迟缓冲与防自激隔离")
-                    } else {
-                        listOf("写入 1 秒测试音", "从麦克风通路录回", "比对波形特征")
-                    }
-                    steps.forEachIndexed { i, label ->
-                        val done = selfTestStage > i
-                        val runningStage = selfTesting && selfTestStage == i
-                        val stepTextColor by animateColorAsState(
-                            targetValue = if (done || runningStage) GlassPalette.Ink else GlassPalette.Ink2,
-                            animationSpec = if (reduceMotion) snap() else tween(260),
-                            label = "self-test-step-text-$i",
-                        )
-                        val stepFillColor by animateColorAsState(
-                            targetValue = if (done) GlassPalette.Ok else GlassPalette.wellBackground(),
-                            animationSpec = if (reduceMotion) snap() else tween(260),
-                            label = "self-test-step-fill-$i",
-                        )
-                        val stepBorderColor by animateColorAsState(
-                            targetValue = when {
-                                done -> GlassPalette.Ok
-                                runningStage -> GlassPalette.Primary
-                                else -> GlassPalette.wellBorder()
-                            },
-                            animationSpec = if (reduceMotion) snap() else tween(260),
-                            label = "self-test-step-border-$i",
-                        )
-                        Column(Modifier.padding(horizontal = 16.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(vertical = 6.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .clip(CircleShape)
-                                        .background(stepFillColor)
-                                        .border(1.3.dp, stepBorderColor, CircleShape),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    when {
-                                        runningStage -> SelfTestSpinner()
-                                        done -> Canvas(Modifier.size(11.dp)) {
-                                            val p = Path().apply {
-                                                moveTo(size.width * .16f, size.height * .52f)
-                                                lineTo(size.width * .42f, size.height * .76f)
-                                                lineTo(size.width * .84f, size.height * .26f)
-                                            }
-                                            drawPath(p, Color.White, style = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                                        }
-                                        else -> Text(
-                                            text = "${i + 1}",
-                                            fontSize = 11.sp,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontWeight = FontWeight(700),
-                                            color = GlassPalette.Ink3,
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.width(12.dp))
-                                Text(
-                                    text = label,
-                                    fontSize = 14.5.sp,
-                                    color = stepTextColor,
-                                    fontWeight = FontWeight(if (done || runningStage) 600 else 500),
-                                )
-                            }
-                            if (i < steps.lastIndex) {
-                                Box(
-                                    modifier = Modifier
-                                        .padding(start = 11.5.dp)
-                                        .width(1.dp)
-                                        .height(8.dp)
-                                        .background(if (done) GlassPalette.Ok.copy(alpha = .55f) else GlassPalette.Line),
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(8.dp))
-                    val messageColor by animateColorAsState(
-                        targetValue = when {
-                            selfPassed -> GlassPalette.Ok
-                            selfPartial -> GlassPalette.Warn
-                            selfFailed -> GlassPalette.Danger
+                    Text("连通性检测", fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(600))
+                    Text(
+                        selfLine.text,
+                        fontSize = WhaleType.Caption,
+                        fontWeight = FontWeight(if (selfLine.tone == VmicSelfTestPolicy.Tone.NEUTRAL) 400 else 600),
+                        color = when (selfLine.tone) {
+                            VmicSelfTestPolicy.Tone.OK -> GlassPalette.Ok
+                            VmicSelfTestPolicy.Tone.WARN -> GlassPalette.Warn
+                            VmicSelfTestPolicy.Tone.FAIL -> GlassPalette.Danger
                             else -> GlassPalette.Ink2
                         },
-                        animationSpec = if (reduceMotion) snap() else tween(260),
-                        label = "self-test-message-color",
-                    )
-                    Text(
-                        text = selfTestReport?.summary ?: if (injectMode == InjectMode.SHIZUKU)
-                            "核验 shell 服务、AudioPolicy、注入轨道与 outRingMs；防自激已排除本应用自身，请切微信/语音软件实测。"
-                        else "听到「嘀」即说明整条注入与回环通路畅通。",
-                        fontSize = 12.5.sp,
-                        color = messageColor,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .glassWell()
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
                     )
                 }
-
-                // 自检操作按钮
-                val selfTestInteraction = remember { MutableInteractionSource() }
-                val selfTestPressed by selfTestInteraction.collectIsPressedAsState()
-                val selfTestClay = GlassPalette.skin == "clay"
-                val selfTestBtnShape = if (GlassPalette.skin == "eng") RoundedCornerShape(12.dp) else GlassPalette.PillShape
-                val selfTestScale by animateFloatAsState(
-                    targetValue = if (selfTestPressed && !selfTestClay) .97f else 1f,
-                    animationSpec = if (reduceMotion) snap() else tween(
-                        200, easing = CubicBezierEasing(.3f, 1.5f, .5f, 1f),
-                    ),
-                    label = "self-test-button-press",
-                )
-                val selfTestButtonBackground by animateColorAsState(
-                    targetValue = when {
-                        selfTesting -> GlassPalette.Surface.copy(alpha = .55f)
-                        selfTestClay && selfTestPressed -> GlassPalette.SurfaceAlt
-                        GlassPalette.skin == "frost" -> GlassPalette.frostControlSurface()
-                        else -> GlassPalette.Surface
-                    },
-                    animationSpec = if (reduceMotion) snap() else tween(260),
-                    label = "self-test-button-background",
-                )
-                val selfTestButtonTextColor by animateColorAsState(
-                    targetValue = if (selfTesting) GlassPalette.Ink3 else GlassPalette.Ink,
-                    animationSpec = if (reduceMotion) snap() else tween(260),
-                    label = "self-test-button-text",
-                )
-                val selfTestClayElevation by animateDpAsState(
-                    targetValue = if (selfTestClay && selfTestPressed) 0.dp else 6.dp,
-                    animationSpec = if (reduceMotion) snap() else tween(180),
-                    label = "self-test-clay-press",
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .then(
-                            if (selfTestClay) Modifier.shadow(
-                                selfTestClayElevation,
-                                selfTestBtnShape,
-                                ambientColor = GlassPalette.ClayShadow.copy(alpha = .44f),
-                                spotColor = GlassPalette.ClayShadow,
-                            ) else Modifier,
-                        )
-                        .graphicsLayer { scaleX = selfTestScale; scaleY = selfTestScale }
-                        .clip(selfTestBtnShape)
-                        .background(selfTestButtonBackground)
-                        .border(1.dp, if (selfTesting) GlassPalette.Line else GlassPalette.primaryRim(), selfTestBtnShape)
-                        .clickable(interactionSource = selfTestInteraction, indication = null, enabled = !selfTesting) {
-                            scope.launch(Dispatchers.Main) {
-                                if (!injectRunning) {
-                                    selfTestStage = 0
-                                    selfTestReport = SelfTestReport(0, injectTargets.size, "请先启用注入通道。", 0)
-                                    return@launch
-                                }
-                                selfTesting = true
+                if (selfTesting) {
+                    SelfTestSpinner(Modifier.padding(end = 12.dp))
+                }
+                WhaleButton(
+                    VmicSelfTestPolicy.actionLabel(selfTesting, selfTestReport != null),
+                    onClick = {
+                        scope.launch(Dispatchers.Main) {
+                            selfTesting = true
+                            selfTestStage = 0
+                            selfTestReport = null
+                            try {
+                                val report = vm.selfTestInject()
+                                selfTestReport = report
+                                selfTestStage = report.stageReached
+                            } catch (t: Throwable) {
                                 selfTestStage = 0
-                                selfTestReport = null
-                                try {
-                                    val report = vm.selfTestInject()
-                                    selfTestReport = report
-                                    selfTestStage = report.stageReached
-                                } catch (t: Throwable) {
-                                    selfTestStage = 0
-                                    selfTestReport = SelfTestReport(0, injectTargets.size, "自检异常：${t.message ?: t.javaClass.simpleName}", 0)
-                                } finally {
-                                    selfTesting = false
+                                selfTestReport = SelfTestReport(0, injectTargets.size, "检测异常：${t.message ?: t.javaClass.simpleName}", 0)
+                            } finally {
+                                selfTesting = false
+                            }
+                        }
+                    },
+                    tier = WhaleButtonTier.SMALL,
+                    style = WhaleButtonStyle.PLAIN,
+                    enabled = VmicSelfTestPolicy.canStart(selfTesting, injectRunning),
+                    onClickLabel = "开始连通性检测",
+                )
+            }
+            // 只有部分通过 / 未通过时才列出步骤：哪一步卡住一眼可见，原始报告折在最下面一行。
+            if (selfLine.showSteps) {
+                Box(Modifier.fillMaxWidth().height(.8.dp).background(GlassPalette.Line))
+                Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    VmicSelfTestPolicy.steps(injectMode).forEachIndexed { i, label ->
+                        val state = VmicSelfTestPolicy.stepState(i, selfTestStage, selfPassed)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+                                when (state) {
+                                    VmicSelfTestPolicy.StepState.DONE -> WhaleGlyphIcon(WhaleGlyph.CHECK, tint = GlassPalette.Ok, size = 14.dp)
+                                    VmicSelfTestPolicy.StepState.FAILED -> WhaleGlyphIcon(WhaleGlyph.CLOSE, tint = GlassPalette.Danger, size = 14.dp)
+                                    VmicSelfTestPolicy.StepState.PENDING -> Unit
                                 }
                             }
-                        },
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = if (selfTesting) "自检中…" else if (selfTestReport == null) "开始自检" else "重新自检",
-                        fontSize = 15.sp,
-                        color = selfTestButtonTextColor,
-                        fontWeight = FontWeight(600),
-                    )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                label,
+                                fontSize = WhaleType.Callout,
+                                color = if (state == VmicSelfTestPolicy.StepState.PENDING) GlassPalette.Ink3 else GlassPalette.Ink,
+                            )
+                        }
+                    }
+                    selfTestReport?.summary?.takeIf { it.isNotBlank() }?.let { summary ->
+                        Text(summary, fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
+                    }
                 }
             }
         }
@@ -554,18 +402,6 @@ private fun SelfTestSpinner(modifier: Modifier = Modifier) {
             useCenter = false,
             style = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round),
         )
-    }
-}
-
-@Composable
-private fun SectionLabel(label: String, trailing: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {}) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, fontSize = 13.sp, color = GlassPalette.Ink2, fontWeight = FontWeight(600))
-        Spacer(Modifier.width(8.dp))
-        trailing()
     }
 }
 

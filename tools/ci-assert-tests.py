@@ -93,7 +93,8 @@ import xml.etree.ElementTree as ET
 # Floating bottom bar pass-through: pages run to screen bottom, BottomScrim removed, unified end padding / float clearance, opaque capsule + shadow (+4=1478); only increase.
 # De-AI V1 vmic channel as scrollable WhaleSheet, plain-language status head + single main switch, short mode segments, inapplicable rows not rendered (+4=1482); only increase.
 # De-AI V2 vmic channel details folded behind a disclosure row, plain-language values, ops rows only after developer unlock (+4=1486); only increase.
-DEFAULT_MIN_TESTS = 1486
+# De-AI V3 vmic self-test as a native one-row check with plain-language result, failing step only on failure (+3=1489); only increase.
+DEFAULT_MIN_TESTS = 1489
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
