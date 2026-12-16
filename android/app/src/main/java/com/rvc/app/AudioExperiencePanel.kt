@@ -6,12 +6,14 @@ package com.rvc.app
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -30,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -78,6 +81,14 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
     var calibrationStatus by remember{mutableStateOf("5 秒快标或 25 秒四段精调，建立个人声纹并生成三套参数")}
     val voiceProfile = vm?.voiceProfile?.collectAsStateWithLifecycle()?.value
     var calibrating by remember{mutableStateOf(false)}
+    // 跟读提词器：当前该念的示范文案与倒计时（录音中每 200ms 刷新一次剩余秒数，只在提词框里读，只重组那一小块）。
+    var cue by remember{mutableStateOf(com.rvc.app.audio.CalibrationPrompter.idle())}
+    var cueNowMs by remember{mutableLongStateOf(0L)}
+    LaunchedEffect(cue) {
+        if (cue.phase == com.rvc.app.audio.CalibrationPrompter.Phase.RECORDING) {
+            while (true) { cueNowMs = android.os.SystemClock.uptimeMillis(); delay(200) }
+        }
+    }
     var externalTrack by remember{mutableStateOf<com.rvc.app.vinyl.VinylMediaBridge.SystemTrack?>(null)}
     val albumArt = remember(externalTrack?.albumArtBytes) { externalTrack?.albumArtBytes?.let { android.graphics.BitmapFactory.decodeByteArray(it,0,it.size)?.asImageBitmap() } }
     LaunchedEffect(roleProfile?.updatedAt) {
@@ -198,48 +209,29 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
             }
         }
 
-        // ===== 子卡 4：一键声纹自标定 =====
+        // ===== 子卡 4：声纹标定（上：建立我的个人声纹；下：为当前模型导入参考音，可选） =====
         if (AudioCardKey.CALIBRATION in cards) AudioGlassCard(AudioCardKey.CALIBRATION) {
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                Text(roleProfile?.let { "角色档案 ${"%.0f".format(it.refF0Hz)}Hz · ${it.sourceLabel}" } ?: "无参考角色档案",fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f),maxLines=1)
-                GlassMicroCapsule(
-                    text = if(currentRoleDir!=null)"提取参考视频/音频（5–10s）" else "先选择角色",
-                    enabled = currentRoleDir!=null,
-                    onClick = { if(currentRoleDir!=null) referencePicker.launch(arrayOf("audio/*","video/*")) },
-                )
-            }
-            Text("目标音域 ${targetCenterHz} Hz",fontSize = WhaleType.Micro,color=GlassPalette.Ink2)
-            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                listOf("萝莉" to 245,"女声" to 210,"少年" to 160,"磁性男" to 115).forEach { (label,hz)->
-                    GlassSelectableCapsule(
-                        text = "$label ${hz}Hz",
-                        selected = targetCenterHz==hz,
-                        onClick = { targetCenterHz=hz },
-                    )
-                }
-            }
+            // ---- 第一块：我的个人声纹（直接对着麦克风说，不用导入任何文件） ----
+            Text("我的个人声纹 · 直接对着麦克风说",fontSize = WhaleType.Callout,color=GlassPalette.Ink,fontWeight=FontWeight(WhaleGroupPolicy.WEIGHT_STRONG))
+            Text("不用导入任何文件：点下面的按钮，照着大字念就行。只存统计数字，不存录音。",fontSize = WhaleType.Micro,color=GlassPalette.Ink3)
             // 【声学 C1】个人声纹档案：只存统计量，录音不落盘；可随时删除。
             Row(verticalAlignment=Alignment.CenterVertically) {
                 Text(voiceProfile?.let { "我的声纹：${it.summary()}" } ?: "我的声纹：还没建立",fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f),maxLines=1)
                 if(voiceProfile!=null) GlassMicroCapsule(text="删除声纹",onClick={ vm?.clearVoiceProfile(); calibrationPlans=emptyList() })
             }
-            // 【声学 C2】模型声学名片：角色模型高还原 / 全音域模型高自然替身 + 按声纹建议的移调。
-            val roleMeta = vm?.roleMeta?.collectAsStateWithLifecycle()?.value.orEmpty()
-            val cardKind = com.rvc.app.audio.ModelVoiceCard.kindOf(RoleTags.normalizeAll(roleMeta[currentRoleId]?.tags.orEmpty()))
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                Text(com.rvc.app.audio.ModelVoiceCard.describe(cardKind,roleProfile?.refF0Hz,voiceProfile),fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f),maxLines=2)
-                if(voiceProfile!=null && roleProfile!=null) GlassMicroCapsule(text="按声纹贴合",onClick={ vm?.applyProfileFitToCurrentModel() })
-            }
-            Text(calibrationStatus,fontSize = WhaleType.Micro,color=GlassPalette.Ink2)
+            CalibrationPrompterBox(cue) { cueNowMs }
             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 GlassMicroCapsule(
                     text = if(canCalibrate)"5 秒快标" else "引擎运行中",
                     enabled = canCalibrate && !calibrating,
                     onClick = {
                         val selectedTargetCenterHz=targetCenterHz.toFloat()
-                        if(canCalibrate && !calibrating) { calibrating=true; calibrationStatus="请随便说一段话（5 秒）…"; scope.launch(Dispatchers.IO) {
+                        if(canCalibrate && !calibrating) { calibrating=true; calibrationStatus="照着上面的大字念"; cue=com.rvc.app.audio.CalibrationPrompter.quick(com.rvc.app.audio.CalibrationPrompter.Phase.PREPARE); scope.launch(Dispatchers.IO) {
                             val result=runCatching {
+                                delay(com.rvc.app.audio.CalibrationPrompter.PREPARE_MS)
+                                kotlinx.coroutines.withContext(Dispatchers.Main) { cue=com.rvc.app.audio.CalibrationPrompter.quick(com.rvc.app.audio.CalibrationPrompter.Phase.RECORDING,android.os.SystemClock.uptimeMillis()) }
                                 val captured=VoiceCalibrationCapture.recordSeconds(context,com.rvc.app.audio.VoiceProfileAnalyzer.QUICK_SECONDS)
+                                kotlinx.coroutines.withContext(Dispatchers.Main) { cue=com.rvc.app.audio.CalibrationPrompter.analyzing(com.rvc.app.audio.CalibrationPrompter.Mode.QUICK) }
                                 val estimate=VoiceCalibrationF0.estimate(context.filesDir,captured,f0Backend)
                                 val profile=com.rvc.app.audio.VoiceProfileAnalyzer.analyze(
                                     listOf(com.rvc.app.audio.VoiceProfileAnalyzer.Segment(null,captured,estimate.frames)),
@@ -249,6 +241,7 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
                             }
                             kotlinx.coroutines.withContext(Dispatchers.Main) {
                                 calibrating=false
+                                cue=com.rvc.app.audio.CalibrationPrompter.idle()
                                 result.onSuccess { (estimate,calibration,profile)->
                                     calibrationPlans=calibration.plans;vm?.recordCalibration(calibration)
                                     if(profile!=null) vm?.saveVoiceProfile(profile)
@@ -263,21 +256,24 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
                     enabled = canCalibrate && !calibrating,
                     onClick = {
                         val selectedTargetCenterHz=targetCenterHz.toFloat()
-                        if(canCalibrate && !calibrating) { calibrating=true; scope.launch(Dispatchers.IO) {
+                        if(canCalibrate && !calibrating) { calibrating=true; calibrationStatus="四段依次照着大字念，会自动切到下一段"; scope.launch(Dispatchers.IO) {
                             val result=runCatching {
                                 val styles=com.rvc.app.audio.VoiceProfileAnalyzer.Style.entries
                                 val segments=styles.mapIndexed { i, style ->
-                                    kotlinx.coroutines.withContext(Dispatchers.Main) { calibrationStatus="第 ${i+1}/${styles.size} 段 · ${style.label}：${style.prompt}（${style.seconds} 秒）" }
-                                    kotlinx.coroutines.delay(1_200)
+                                    kotlinx.coroutines.withContext(Dispatchers.Main) { cue=com.rvc.app.audio.CalibrationPrompter.fine(i,com.rvc.app.audio.CalibrationPrompter.Phase.PREPARE) }
+                                    delay(com.rvc.app.audio.CalibrationPrompter.PREPARE_MS)
+                                    kotlinx.coroutines.withContext(Dispatchers.Main) { cue=com.rvc.app.audio.CalibrationPrompter.fine(i,com.rvc.app.audio.CalibrationPrompter.Phase.RECORDING,android.os.SystemClock.uptimeMillis()) }
                                     val captured=VoiceCalibrationCapture.recordSeconds(context,style.seconds)
                                     com.rvc.app.audio.VoiceProfileAnalyzer.Segment(style,captured,VoiceCalibrationF0.estimate(context.filesDir,captured,f0Backend).frames)
                                 }
+                                kotlinx.coroutines.withContext(Dispatchers.Main) { cue=com.rvc.app.audio.CalibrationPrompter.analyzing(com.rvc.app.audio.CalibrationPrompter.Mode.FINE) }
                                 val profile=com.rvc.app.audio.VoiceProfileAnalyzer.analyze(segments,com.rvc.app.audio.VoiceProfile.Mode.FINE)
                                 val voicedF0=segments.filter { it.style!=com.rvc.app.audio.VoiceProfileAnalyzer.Style.CONSONANT }.flatMap { it.f0Hz.asList() }.toFloatArray()
                                 VoiceAutoCalibrator.calibrate(voicedF0,selectedTargetCenterHz) to profile
                             }
                             kotlinx.coroutines.withContext(Dispatchers.Main) {
                                 calibrating=false
+                                cue=com.rvc.app.audio.CalibrationPrompter.idle()
                                 result.onSuccess { (calibration,profile)->
                                     calibrationPlans=calibration.plans;vm?.recordCalibration(calibration)
                                     if(profile!=null) vm?.saveVoiceProfile(profile)
@@ -288,8 +284,40 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
                     },
                 )
             }
+            Text(calibrationStatus,fontSize = WhaleType.Micro,color=GlassPalette.Ink2)
             if(calibrationPlans.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 calibrationPlans.forEach { plan -> GlassMicroCapsule(text="${plan.title} · ${"%+d".format(plan.pitchShift)} st",onClick={onApplyCalibration(plan)}) }
+            }
+
+            Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.rowDivider()))
+
+            // ---- 第二块：为当前模型导入参考音（可选；只是告诉 App 这个角色原本的音高，不是建你的声纹） ----
+            Text("为当前模型导入参考音（可选）",fontSize = WhaleType.Callout,color=GlassPalette.Ink,fontWeight=FontWeight(WhaleGroupPolicy.WEIGHT_STRONG))
+            Text("只用来告诉 App 这个角色原本的音高，让自动移调更准；不是建立你的声纹，没有也能正常用。",fontSize = WhaleType.Micro,color=GlassPalette.Ink3)
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text(roleProfile?.let { "当前模型参考音：${"%.0f".format(it.refF0Hz)}Hz · ${it.sourceLabel}" } ?: "当前模型还没有参考音",fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f),maxLines=1)
+                GlassMicroCapsule(
+                    text = if(currentRoleDir!=null)"导入参考音频 / 视频（5–10 秒）" else "先选择模型",
+                    enabled = currentRoleDir!=null,
+                    onClick = { if(currentRoleDir!=null) referencePicker.launch(arrayOf("audio/*","video/*")) },
+                )
+            }
+            Text("没有参考音时，按目标音域估算：${targetCenterHz} Hz",fontSize = WhaleType.Micro,color=GlassPalette.Ink2)
+            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                listOf("萝莉" to 245,"女声" to 210,"少年" to 160,"磁性男" to 115).forEach { (label,hz)->
+                    GlassSelectableCapsule(
+                        text = "$label ${hz}Hz",
+                        selected = targetCenterHz==hz,
+                        onClick = { targetCenterHz=hz },
+                    )
+                }
+            }
+            // 【声学 C2】模型声学名片：角色模型高还原 / 全音域模型高自然替身 + 按声纹建议的移调。
+            val roleMeta = vm?.roleMeta?.collectAsStateWithLifecycle()?.value.orEmpty()
+            val cardKind = com.rvc.app.audio.ModelVoiceCard.kindOf(RoleTags.normalizeAll(roleMeta[currentRoleId]?.tags.orEmpty()))
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text(com.rvc.app.audio.ModelVoiceCard.describe(cardKind,roleProfile?.refF0Hz,voiceProfile),fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f),maxLines=2)
+                if(voiceProfile!=null && roleProfile!=null) GlassMicroCapsule(text="按声纹贴合",onClick={ vm?.applyProfileFitToCurrentModel() })
             }
         }
 
@@ -334,6 +362,46 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
  * 【第三波 R】黑胶转盘：角度只在 graphicsLayer 里读（播放且页面可见时逐帧更新，只改 RenderNode 旋转，
  * 不重组、不重录盘面）；暂停 / 减弱动效 / 切页时不请求帧。盘面绘制没有任何 state 读取，只录制一次。
  */
+/**
+ * 跟读提词器：大字示范文案 + 剩余秒数；精调时高亮当前段。
+ * 剩余秒数通过 [nowMs] 只在这里读，录音中每 200ms 只重组这一小块；准备 / 录音中才铺中性实底（选中态语言）。
+ */
+@Composable
+private fun CalibrationPrompterBox(cue: com.rvc.app.audio.CalibrationPrompter.Cue, nowMs: () -> Long) {
+    val active = cue.phase == com.rvc.app.audio.CalibrationPrompter.Phase.PREPARE || cue.phase == com.rvc.app.audio.CalibrationPrompter.Phase.RECORDING
+    val recording = cue.phase == com.rvc.app.audio.CalibrationPrompter.Phase.RECORDING
+    Column(
+        Modifier.fillMaxWidth().clip(WhaleRadius.Medium).then(if (active) Modifier.background(GlassPalette.neutralFill()) else Modifier).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(cue.title, fontSize = WhaleType.Caption, color = GlassPalette.Ink2, modifier = Modifier.weight(1f), maxLines = 1)
+            Text(
+                com.rvc.app.audio.CalibrationPrompter.countdownLabel(cue, nowMs()),
+                fontSize = WhaleType.Callout,
+                color = if (recording) GlassPalette.Primary else GlassPalette.Ink2,
+                fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
+                maxLines = 1,
+            )
+        }
+        Text(cue.text, fontSize = WhaleType.Headline, color = if (active || cue.mode == null) GlassPalette.Ink else GlassPalette.Ink2)
+        if (cue.mode != com.rvc.app.audio.CalibrationPrompter.Mode.QUICK) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.rvc.app.audio.CalibrationPrompter.segmentLabels().forEachIndexed { i, label ->
+                    val current = cue.mode == com.rvc.app.audio.CalibrationPrompter.Mode.FINE && cue.phase != com.rvc.app.audio.CalibrationPrompter.Phase.ANALYZING && i == cue.index
+                    Text(
+                        if (cue.mode == null && i == 0) "25 秒精调：$label" else label,
+                        fontSize = WhaleType.Micro,
+                        color = if (current) GlassPalette.Primary else GlassPalette.Ink3,
+                        fontWeight = FontWeight(if (current) WhaleGroupPolicy.WEIGHT_STRONG else WhaleGroupPolicy.WEIGHT_REGULAR),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun VinylDisc(vinyl: LocalTrackStreamer, albumArt: androidx.compose.ui.graphics.ImageBitmap?) {
     val reduceMotion = LocalGlassReduceMotion.current

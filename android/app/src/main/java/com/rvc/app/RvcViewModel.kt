@@ -3187,8 +3187,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 【声学 C2】用户点「按声纹贴合」：按个人声纹把当前模型的移调对准模型参考音高（显式操作）。 */
     fun applyProfileFitToCurrentModel() {
-        val profile = _voiceProfile.value ?: run { _notice.value = "先在声纹校准卡做「5 秒快标」建立个人声纹"; return }
-        val ref = currentRoleRefF0() ?: run { _notice.value = "当前模型还没有参考音高：在声纹校准卡提取一段参考音频后再试"; return }
+        val profile = _voiceProfile.value ?: run { _notice.value = "先在声纹标定卡对着麦克风做「5 秒快标」建立个人声纹"; return }
+        val ref = currentRoleRefF0() ?: run { _notice.value = "当前模型还没有参考音：在声纹标定卡「为当前模型导入参考音」后再试"; return }
         val pitch = com.rvc.app.audio.ModelVoiceCard.autoPitch(profile, ref) ?: return
         setDebugKey(pitch.toString())
         val signed = if (pitch > 0) "+$pitch" else "$pitch"

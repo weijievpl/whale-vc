@@ -124,7 +124,8 @@ import xml.etree.ElementTree as ET
 # Acoustic D1 per-frame AdaptiveVocalTracker driver (RMVPE/FCPE peak confidence, soft knee / index scale / protect vectors, default off) + full-range protect 0.25 (+6=1625); only increase.
 # Acoustic D2 prosody guard: slow sentence-final glides never smoothed, whisper runs full protection + zero index, irregular vocal fry < 70 Hz unvoiced (+4=1629); only increase.
 # Acoustic D3 plosive / consonant transient guard (energy jump + HF ratio, 30 ms protection) + full A-D switch line and per-minute correction counts in telemetry (+4=1633); only increase.
-DEFAULT_MIN_TESTS = 1633
+# Voiceprint calibration: separate 'my voiceprint' from 'model reference audio' + read-along teleprompter with per-segment countdown (+4=1637); only increase.
+DEFAULT_MIN_TESTS = 1637
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
