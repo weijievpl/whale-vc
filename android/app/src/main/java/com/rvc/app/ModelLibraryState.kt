@@ -24,9 +24,11 @@ object RoleTags {
     const val MALE = "男声"
     const val FEMALE = "女声"
     const val CHARACTER = "角色"
+    /** 【第四波 8b】全音域：男女声线都能稳定覆盖的模型（官方目录 tags 可直接写「全音域」）。 */
+    const val FULL_RANGE = "全音域"
 
     /** 菜单「编辑分类标签」里可切换的标签，顺序即显示顺序。 */
-    val EDITABLE: List<String> = listOf(MALE, FEMALE, CHARACTER)
+    val EDITABLE: List<String> = listOf(MALE, FEMALE, CHARACTER, FULL_RANGE)
 
     const val MAX_TAGS = 8
     const val MAX_TAG_LENGTH = 12
@@ -34,7 +36,8 @@ object RoleTags {
     private val aliases: Map<String, String> = buildMap {
         listOf("男声", "男", "male", "man", "boy", "男性").forEach { put(it, MALE) }
         listOf("女声", "女", "female", "woman", "girl", "女性").forEach { put(it, FEMALE) }
-        listOf("角色", "character", "role", "anime", "动漫", "二次元", "游戏", "game", "vtuber").forEach { put(it, CHARACTER) }
+        listOf("角色", "角色模型", "character", "role", "anime", "动漫", "二次元", "游戏", "game", "vtuber").forEach { put(it, CHARACTER) }
+        listOf("全音域", "全音域模型", "全音", "full range", "full-range", "fullrange", "wide range").forEach { put(it, FULL_RANGE) }
     }
 
     /** 归一单个标签；空白返回 null，未知标签保留原文（截断到上限长度）。 */
@@ -62,6 +65,7 @@ enum class LibraryFilter(val label: String) {
     MALE(RoleTags.MALE),
     FEMALE(RoleTags.FEMALE),
     CHARACTER(RoleTags.CHARACTER),
+    FULL_RANGE(RoleTags.FULL_RANGE),
     RECENT("最近使用"),
 }
 
@@ -77,7 +81,7 @@ object ModelLibraryFilter {
     /**
      * 按筛选项 + 搜索词过滤。
      * - 全部：保持原有顺序；
-     * - 男声 / 女声 / 角色：只看规范化后的标签，没有标签的模型（如刚导入的本地模型）只出现在「全部」；
+     * - 男声 / 女声 / 角色 / 全音域：只看规范化后的标签，没有标签的模型（如刚导入的本地模型）只出现在「全部」；
      * - 最近使用：只显示真正切换过的模型，按切换时间倒序（同时间保持原顺序）。
      */
     fun <T> apply(
@@ -94,6 +98,7 @@ object ModelLibraryFilter {
             LibraryFilter.MALE -> searched.filter { RoleTags.MALE in RoleTags.normalizeAll(tags(it)) }
             LibraryFilter.FEMALE -> searched.filter { RoleTags.FEMALE in RoleTags.normalizeAll(tags(it)) }
             LibraryFilter.CHARACTER -> searched.filter { RoleTags.CHARACTER in RoleTags.normalizeAll(tags(it)) }
+            LibraryFilter.FULL_RANGE -> searched.filter { RoleTags.FULL_RANGE in RoleTags.normalizeAll(tags(it)) }
             LibraryFilter.RECENT -> searched
                 .filter { (lastUsedAtMs(it) ?: 0L) > 0L }
                 .sortedByDescending { lastUsedAtMs(it) ?: 0L }
@@ -209,8 +214,9 @@ object ModelLibraryGeometry {
     const val GRID_COLUMNS = 2
     const val GRID_SPACING_DP = 12f
     const val PAGE_SIDE_PADDING_DP = 16f
-    const val CARD_CORNER_DP = 20f
-    const val COVER_CORNER_DP = 16f
+    // 【第四波 8b】并入圆角 4 级：卡片 24、封面 16。
+    const val CARD_CORNER_DP = com.rvc.app.ui.design.WhaleTokens.Radius.large
+    const val COVER_CORNER_DP = com.rvc.app.ui.design.WhaleTokens.Radius.medium
     const val COVER_ASPECT_RATIO = 1f
 
     /** 页面自身的基础阅读留白（与 Shell 的 pagePadding.bottom 一致）。 */

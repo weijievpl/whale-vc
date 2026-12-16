@@ -10,6 +10,11 @@ import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import com.rvc.app.ui.design.WhaleGlyph
+import com.rvc.app.ui.design.WhaleGlyphIcon
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.Role
 import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -372,14 +377,14 @@ internal fun GlassRealModelScreen(
                 0 -> {
                     if (roles.isEmpty()) {
                         fullSpan("mine-empty") {
-                            ModelEmptyCard("还没有本地模型", "点下方「＋ 导入模型」选择 .pth/.index 或 .zip，会在本机转换并显示真实状态。")
+                            ModelEmptyCard("还没有本地模型", "点下方「导入模型」选择 .pth/.index 或 .zip，会在本机转换并显示真实状态。")
                         }
                     } else if (visibleRoles.isEmpty()) {
                         fullSpan("mine-filtered-empty") {
                             ModelEmptyCard(
                                 if (libraryFilter == LibraryFilter.RECENT) "还没有最近使用的模型" else "没有符合条件的模型",
                                 if (libraryFilter == LibraryFilter.ALL || libraryFilter == LibraryFilter.RECENT) "换个搜索词试试。"
-                                else "本地导入的模型默认没有分类，可在卡片右上角 ⋯ 里编辑分类标签。",
+                                else "本地导入的模型默认没有分类，可在卡片右上角「更多」按钮里编辑分类标签。",
                             )
                         }
                     }
@@ -418,7 +423,7 @@ internal fun GlassRealModelScreen(
                     gridItem("import-tile") { ImportModelTile(onClick = { showImportChooser = true }) }
                     fullSpan("mine-note") {
                         Text("支持 RVC .pth + 可选 .index，以及本地角色 ZIP。只显示可检测到的真实导入状态。",
-                            color = GlassPalette.Ink3, fontSize = 11.sp)
+                            color = GlassPalette.Ink3, fontSize = WhaleType.Micro)
                     }
                 }
                 1 -> {
@@ -429,8 +434,8 @@ internal fun GlassRealModelScreen(
                         fullSpan("builtin-empty") {
                             ModelSurfaceCard {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("官方音色库筹备中，敬请期待", color = GlassPalette.Ink, fontSize = 14.sp, fontWeight = FontWeight(700))
-                                    Text("暂时没有可用的精选音色，请稍后再试。", color = GlassPalette.Ink2, fontSize = 11.sp)
+                                    Text("官方音色库筹备中，敬请期待", color = GlassPalette.Ink, fontSize = WhaleType.Body, fontWeight = FontWeight(700))
+                                    Text("暂时没有可用的精选音色，请稍后再试。", color = GlassPalette.Ink2, fontSize = WhaleType.Micro)
                                     ModelActionPill("刷新", accent = true, onClick = ::refreshBuiltInModels)
                                 }
                             }
@@ -475,15 +480,15 @@ internal fun GlassRealModelScreen(
                     }
                     if (githubEntries.isNotEmpty()) {
                         fullSpan("builtin-note") {
-                            Text("官方精选音色 · 点击封面下载并在本机转换；已安装的音色可直接 ▶ 实时试听。",
-                                color = GlassPalette.Ink3, fontSize = 11.sp)
+                            Text("官方精选音色 · 点击封面下载并在本机转换；已安装的音色可直接点播放键实时试听。",
+                                color = GlassPalette.Ink3, fontSize = WhaleType.Micro)
                         }
                     }
                 }
                 else -> {
                     fullSpan("community-note") {
                         Text("只检索 modelscope.cn 公开信息。开始下载前会要求确认模型来源与使用合规。",
-                            color = GlassPalette.Warn, fontSize = 11.sp)
+                            color = GlassPalette.Warn, fontSize = WhaleType.Micro)
                     }
                     modelError?.let { message -> fullSpan("community-error") { ModelEmptyCard("搜索状态", message) } }
                     gridItems(communityCards, key = { "ms:${it.repoId}" }) { model ->
@@ -683,24 +688,24 @@ private fun ModelScopeDetailDialog(
         ModelSurfaceCard(Modifier.fillMaxWidth().heightIn(max = 720.dp)) {
             Column(Modifier.fillMaxWidth().fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    ModelActionPill("‹ 返回", onClick = onDismiss)
+                    ModelActionPill("返回", onClick = onDismiss)
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(model.displayName ?: model.name, color = GlassPalette.Ink, fontSize = 17.sp, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${model.author ?: model.namespace} · 下载 ${model.downloads ?: 0} · 喜欢 ${model.likes ?: 0}", color = GlassPalette.Ink2, fontSize = 10.sp)
+                        Text(model.displayName ?: model.name, color = GlassPalette.Ink, fontSize = WhaleType.Headline, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${model.author ?: model.namespace} · 下载 ${model.downloads ?: 0} · 喜欢 ${model.likes ?: 0}", color = GlassPalette.Ink2, fontSize = WhaleType.Micro)
                     }
                 }
-                Text(model.description.orEmpty().ifBlank { "暂无简介" }, color = GlassPalette.Ink2, fontSize = 11.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                Text("许可：${model.license ?: "未声明 · 需自行核验"}", color = GlassPalette.Warn, fontSize = 10.sp)
+                Text(model.description.orEmpty().ifBlank { "暂无简介" }, color = GlassPalette.Ink2, fontSize = WhaleType.Micro, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text("许可：${model.license ?: "未声明 · 需自行核验"}", color = GlassPalette.Warn, fontSize = WhaleType.Micro)
                 ModelInput(filter, onFilter, "筛选目录路径 / 文件名")
                 if (loading) {
-                    Text("正在读取仓库文件…", color = GlassPalette.Ink2, fontSize = 11.sp)
+                    Text("正在读取仓库文件…", color = GlassPalette.Ink2, fontSize = WhaleType.Micro)
                 } else {
                     val query = filter.trim().lowercase()
                     val visibleFiles = remember(files, query) {
                         if (query.isBlank()) files else files.filter { it.metadata.path.lowercase().contains(query) }
                     }
-                    error?.let { Text(it, color = GlassPalette.Warn, fontSize = 10.sp) }
+                    error?.let { Text(it, color = GlassPalette.Warn, fontSize = WhaleType.Micro) }
                     LazyColumn(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         contentPadding = PaddingValues(vertical = 2.dp),
@@ -712,17 +717,25 @@ private fun ModelScopeDetailDialog(
                                 selectedPth?.metadata?.path == file.path
                             } else selectedIndex?.metadata?.path == file.path
                             Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                Modifier.fillMaxWidth().heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp).clip(WhaleRadius.Small)
                                     .background(if (selected) GlassPalette.primarySoft() else GlassPalette.SurfaceAlt)
-                                    .clickable { onSelect(sourceFile) }
+                                    .clickable(role = Role.Checkbox, onClickLabel = if (selected) "取消选择" else "选择") { onSelect(sourceFile) }
+                                    .semantics { stateDescription = if (selected) "已选" else "未选" }
                                     .padding(horizontal = 8.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(if (selected) "✓" else "○", color = GlassPalette.Primary, fontSize = 12.sp)
+                                // 【第四波 8b】矢量勾选 / 空心圈，不再依赖字体里的 ✓ ○ 字符。
+                                Box(
+                                    Modifier.size(18.dp).clip(CircleShape)
+                                        .border(1.4.dp, if (selected) GlassPalette.Primary else GlassPalette.Ink3, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (selected) WhaleGlyphIcon(WhaleGlyph.CHECK, tint = GlassPalette.Primary, size = 12.dp)
+                                }
                                 Spacer(Modifier.width(7.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(file.path, color = GlassPalette.Ink2, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Text(if (file.kind == ModelScopeCatalog.FileKind.PTH) "PTH · ${(file.sizeBytes / 1048576).coerceAtLeast(1)} MB" else "INDEX · ${(file.sizeBytes / 1048576).coerceAtLeast(1)} MB", color = GlassPalette.Ink3, fontSize = 9.sp)
+                                    Text(file.path, color = GlassPalette.Ink2, fontSize = WhaleType.Micro, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(if (file.kind == ModelScopeCatalog.FileKind.PTH) "PTH · ${(file.sizeBytes / 1048576).coerceAtLeast(1)} MB" else "INDEX · ${(file.sizeBytes / 1048576).coerceAtLeast(1)} MB", color = GlassPalette.Ink3, fontSize = WhaleType.Micro)
                                 }
                             }
                         }
@@ -733,12 +746,12 @@ private fun ModelScopeDetailDialog(
                         Text(
                             text = selectedPth?.metadata?.path?.let { "已选 PTH：$it" } ?: "尚未选择 .pth",
                             color = GlassPalette.Ink2,
-                            fontSize = 10.sp,
+                            fontSize = WhaleType.Micro,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         selectedIndex?.metadata?.path?.let {
-                            Text("已关联 INDEX：$it", color = GlassPalette.Ink3, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("已关联 INDEX：$it", color = GlassPalette.Ink3, fontSize = WhaleType.Micro, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         ModelActionPill("下载并导入${if (selectedIndex != null) " · 已关联 index" else ""}", accent = true, onClick = onImport)
                     }
@@ -764,7 +777,7 @@ private fun ModelSourceTabs(selected: Int, onSelect: (Int) -> Unit) {
                 .semantics { this.selected = active }
                 .padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
                 Text(label, color = if (active) GlassPalette.Primary else GlassPalette.Ink2,
-                    fontSize = 13.sp, fontWeight = if (active) FontWeight(700) else FontWeight(500), maxLines = 1)
+                    fontSize = WhaleType.Callout, fontWeight = if (active) FontWeight(700) else FontWeight(500), maxLines = 1)
             }
         }
     }
@@ -784,16 +797,16 @@ private fun ModelSurfaceCard(
     modifier: Modifier = Modifier,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(GlassPalette.Surface)
-        .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(16.dp)).padding(13.dp), content = content)
+    Column(modifier.fillMaxWidth().clip(WhaleRadius.Medium).background(GlassPalette.Surface)
+        .border(1.dp, GlassPalette.LineStrong, WhaleRadius.Medium).padding(13.dp), content = content)
 }
 
 @Composable
 private fun ModelEmptyCard(title: String, detail: String) {
     ModelSurfaceCard {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(title, color = GlassPalette.Ink, fontSize = 13.sp, fontWeight = FontWeight(700))
-            Text(detail, color = GlassPalette.Ink2, fontSize = 11.sp)
+            Text(title, color = GlassPalette.Ink, fontSize = WhaleType.Callout, fontWeight = FontWeight(700))
+            Text(detail, color = GlassPalette.Ink2, fontSize = WhaleType.Micro)
         }
     }
 }
@@ -801,9 +814,9 @@ private fun ModelEmptyCard(title: String, detail: String) {
 @Composable
 private fun ModelInput(value: String, onValue: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
     BasicTextField(value = value, onValueChange = onValue, modifier = modifier.fillMaxWidth()
-        .clip(RoundedCornerShape(11.dp)).background(GlassPalette.SurfaceAlt).border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(11.dp))
-        .padding(horizontal = 11.dp, vertical = 10.dp), singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(color = GlassPalette.Ink, fontSize = 12.sp),
-        decorationBox = { inner -> Box { if (value.isEmpty()) Text(hint, color = GlassPalette.Ink3, fontSize = 12.sp); inner() } })
+        .clip(WhaleRadius.Small).background(GlassPalette.SurfaceAlt).border(1.dp, GlassPalette.LineStrong, WhaleRadius.Small)
+        .padding(horizontal = 11.dp, vertical = 10.dp), singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(color = GlassPalette.Ink, fontSize = WhaleType.Caption),
+        decorationBox = { inner -> Box { if (value.isEmpty()) Text(hint, color = GlassPalette.Ink3, fontSize = WhaleType.Caption); inner() } })
 }
 
 @Composable
@@ -811,10 +824,10 @@ private fun UniversalEntryCard(entry: UniversalVoiceCatalog.UniversalVoiceEntry,
     ModelSurfaceCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(entry.name, color = GlassPalette.Ink, fontSize = 14.sp, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(entry.name, color = GlassPalette.Ink, fontSize = WhaleType.Body, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${entry.license} · ${entry.sampleRate / 1000} kHz · ${(entry.pth.size / 1048576).coerceAtLeast(1)} MB${if (entry.index != null) " + index" else ""}",
-                    color = GlassPalette.Ink2, fontSize = 10.sp)
-                entry.attribution?.let { Text(it, color = GlassPalette.Ink3, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    color = GlassPalette.Ink2, fontSize = WhaleType.Micro)
+                entry.attribution?.let { Text(it, color = GlassPalette.Ink3, fontSize = WhaleType.Micro, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
             ModelActionPill(if (installed) "已安装" else "下载并转换", accent = !installed, onClick = onInstall)
         }
