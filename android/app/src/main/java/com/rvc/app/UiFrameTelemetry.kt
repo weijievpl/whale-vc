@@ -46,6 +46,24 @@ class UiFrameTracker(
         val syncP95Ms: Double?,
         val gpuIssueP95Ms: Double?,
         val swapP95Ms: Double?,
+        // 【P1 帧遥测口径】按系统给出的 DEADLINE 判定掉帧（TOTAL_DURATION 本就含排队与 GPU，不能直接比单帧预算）。
+        val deadlineMissFrames: Long = 0L,
+        val deadlineMissRatePct: Double = 0.0,
+        val deadlineP50Ms: Double? = null,
+        val unknownDelayP95Ms: Double? = null,
+        val inputP95Ms: Double? = null,
+        val animationP95Ms: Double? = null,
+        val gpuP95Ms: Double? = null,
+        val slowFrames: List<SlowFrame> = emptyList(),
+    )
+
+    /** 超过 [SLOW_FRAME_NS] 的慢帧：当时所在页面、最近一次 UI 操作与距该操作的时间。 */
+    data class SlowFrame(
+        val uptimeMs: Long,
+        val totalMs: Double,
+        val page: String,
+        val lastAction: String,
+        val sinceActionMs: Long,
     )
 
     @Volatile var enabled: Boolean = true
@@ -58,6 +76,15 @@ class UiFrameTracker(
     private val syncNsRing = LongArray(capacity)
     private val gpuIssueNsRing = LongArray(capacity)
     private val swapNsRing = LongArray(capacity)
+    private val deadlineNsRing = LongArray(capacity)
+    private val unknownDelayNsRing = LongArray(capacity)
+    private val inputNsRing = LongArray(capacity)
+    private val animationNsRing = LongArray(capacity)
+    private val gpuNsRing = LongArray(capacity)
+    private val slowRing = arrayOfNulls<SlowFrame>(SLOW_FRAME_CAPACITY)
+    private var slowCursor = 0
+    private var slowCount = 0
+    private var deadlineMissFrames = 0L
 
     private var writeCursor = 0
     private var retainedCount = 0
@@ -86,10 +113,14 @@ class UiFrameTracker(
             over16msFrames = 0L
             over33msFrames = 0L
             maxFrameNs = 0L
+            deadlineMissFrames = 0L
+            slowCursor = 0
+            slowCount = 0
+            slowRing.fill(null)
         }
     }
 
-    /** Record one rendered frame in nanoseconds (zero heap allocations). */
+    /** Record one rendered frame in nanoseconds (steady state allocates nothing; only >50 ms slow frames allocate one record). */
     fun recordFrame(
         totalDurationNs: Long,
         layoutMeasureNs: Long = 0L,
@@ -97,10 +128,30 @@ class UiFrameTracker(
         syncNs: Long = 0L,
         gpuIssueNs: Long = 0L,
         swapNs: Long = 0L,
+        /** FrameMetrics.DEADLINE（API 31+）；0 = 系统未提供，回退到单帧预算。 */
+        deadlineNs: Long = 0L,
+        unknownDelayNs: Long = 0L,
+        inputNs: Long = 0L,
+        animationNs: Long = 0L,
+        /** FrameMetrics.GPU_DURATION（API 31+）。 */
+        gpuNs: Long = 0L,
+        nowUptimeMs: Long = 0L,
     ) {
         if (!enabled) return
         if (totalDurationNs <= 0L) return
         val budgetNs = currentFrameBudgetNs()
+        val effectiveDeadlineNs = if (deadlineNs > 0L) deadlineNs else budgetNs
+        // 慢帧在锁外读上下文（@Volatile 字段），锁内只做一次引用写入。
+        val slow = if (totalDurationNs > SLOW_FRAME_NS) {
+            val actionAt = UiFrameContext.lastActionUptimeMs
+            SlowFrame(
+                uptimeMs = nowUptimeMs,
+                totalMs = totalDurationNs / 1_000_000.0,
+                page = UiFrameContext.page,
+                lastAction = UiFrameContext.lastAction,
+                sinceActionMs = if (actionAt > 0L && nowUptimeMs >= actionAt) nowUptimeMs - actionAt else -1L,
+            )
+        } else null
         synchronized(lock) {
             val idx = writeCursor
             totalNsRing[idx] = totalDurationNs
@@ -109,6 +160,17 @@ class UiFrameTracker(
             syncNsRing[idx] = syncNs.coerceAtLeast(0L)
             gpuIssueNsRing[idx] = gpuIssueNs.coerceAtLeast(0L)
             swapNsRing[idx] = swapNs.coerceAtLeast(0L)
+            deadlineNsRing[idx] = effectiveDeadlineNs
+            unknownDelayNsRing[idx] = unknownDelayNs.coerceAtLeast(0L)
+            inputNsRing[idx] = inputNs.coerceAtLeast(0L)
+            animationNsRing[idx] = animationNs.coerceAtLeast(0L)
+            gpuNsRing[idx] = gpuNs.coerceAtLeast(0L)
+            if (totalDurationNs > effectiveDeadlineNs) deadlineMissFrames++
+            if (slow != null) {
+                slowRing[slowCursor] = slow
+                slowCursor = (slowCursor + 1) % SLOW_FRAME_CAPACITY
+                if (slowCount < SLOW_FRAME_CAPACITY) slowCount++
+            }
 
             writeCursor = (idx + 1) % capacity
             if (retainedCount < capacity) retainedCount++
@@ -130,6 +192,13 @@ class UiFrameTracker(
         val syncs: LongArray
         val gpuIssues: LongArray
         val swaps: LongArray
+        val deadlines: LongArray
+        val unknownDelays: LongArray
+        val inputs: LongArray
+        val animations: LongArray
+        val gpus: LongArray
+        val slowList: List<SlowFrame>
+        val deadlineMiss: Long
         val tot: Long
         val jank: Long
         val severe: Long
@@ -143,6 +212,10 @@ class UiFrameTracker(
             over16 = over16msFrames
             over33 = over33msFrames
             maxNs = maxFrameNs
+            deadlineMiss = deadlineMissFrames
+            slowList = (0 until slowCount).mapNotNull { i ->
+                slowRing[(slowCursor - slowCount + i + SLOW_FRAME_CAPACITY) % SLOW_FRAME_CAPACITY]
+            }
             val n = retainedCount
             totals = LongArray(n)
             layouts = LongArray(n)
@@ -150,6 +223,11 @@ class UiFrameTracker(
             syncs = LongArray(n)
             gpuIssues = LongArray(n)
             swaps = LongArray(n)
+            deadlines = LongArray(n)
+            unknownDelays = LongArray(n)
+            inputs = LongArray(n)
+            animations = LongArray(n)
+            gpus = LongArray(n)
             val start = if (n < capacity) 0 else writeCursor
             for (i in 0 until n) {
                 val pos = (start + i) % capacity
@@ -159,6 +237,11 @@ class UiFrameTracker(
                 syncs[i] = syncNsRing[pos]
                 gpuIssues[i] = gpuIssueNsRing[pos]
                 swaps[i] = swapNsRing[pos]
+                deadlines[i] = deadlineNsRing[pos]
+                unknownDelays[i] = unknownDelayNsRing[pos]
+                inputs[i] = inputNsRing[pos]
+                animations[i] = animationNsRing[pos]
+                gpus[i] = gpuNsRing[pos]
             }
         }
         val jankPct = if (tot > 0L) jank * 100.0 / tot else 0.0
@@ -184,6 +267,14 @@ class UiFrameTracker(
             syncP95Ms = percentileMs(syncs, 0.95),
             gpuIssueP95Ms = percentileMs(gpuIssues, 0.95),
             swapP95Ms = percentileMs(swaps, 0.95),
+            deadlineMissFrames = deadlineMiss,
+            deadlineMissRatePct = if (tot > 0L) deadlineMiss * 100.0 / tot else 0.0,
+            deadlineP50Ms = percentileMs(deadlines, 0.50),
+            unknownDelayP95Ms = percentileMs(unknownDelays, 0.95),
+            inputP95Ms = percentileMs(inputs, 0.95),
+            animationP95Ms = percentileMs(animations, 0.95),
+            gpuP95Ms = percentileMs(gpus, 0.95),
+            slowFrames = slowList,
         )
     }
 
@@ -192,7 +283,7 @@ class UiFrameTracker(
         if (!s.enabled) return "UI 帧率遥测：已关闭"
         if (s.totalFrames == 0L) return "UI 帧率遥测：未测"
         return "帧=${s.totalFrames} (${s.refreshHz.toInt()}Hz) p95=${fmt1(s.p95Ms ?: 0.0)}ms " +
-            "掉帧=${fmt1(s.jankRatePct)}% (>16.7ms:${s.over16msFrames})"
+            "掉帧=${fmt1(s.deadlineMissRatePct)}%(超时限) 旧口径=${fmt1(s.jankRatePct)}% 慢帧=${s.slowFrames.size}"
     }
 
     fun formatMarkdownSection(): String {
@@ -208,7 +299,10 @@ class UiFrameTracker(
             .append("（单帧预算 ").append(fmt2(s.frameBudgetMs)).append(" ms）\n")
         sb.append("- 采样帧数: ").append(s.totalFrames)
             .append("（环内保留 ").append(s.retainedFrames).append('/').append(capacity).append("）\n")
-        sb.append("- 掉帧统计: 超单帧预算=").append(s.jankFrames)
+        sb.append("- 掉帧（总耗时 > 系统 DEADLINE）: ").append(s.deadlineMissFrames)
+            .append(" (").append(fmt1(s.deadlineMissRatePct)).append("%)")
+            .append(" | DEADLINE p50=").append(fmt2(s.deadlineP50Ms ?: 0.0)).append("ms\n")
+        sb.append("- 旧口径（对照）: 超单帧预算=").append(s.jankFrames)
             .append(" (").append(fmt1(s.jankRatePct)).append("%)")
             .append(" | 严重掉帧(>2x预算)=").append(s.severeJankFrames)
             .append(" (").append(fmt1(s.severeJankRatePct)).append("%)")
@@ -223,6 +317,21 @@ class UiFrameTracker(
             .append(" | sync=").append(fmt2(s.syncP95Ms ?: 0.0)).append("ms")
             .append(" | gpuIssue=").append(fmt2(s.gpuIssueP95Ms ?: 0.0)).append("ms")
             .append(" | swap=").append(fmt2(s.swapP95Ms ?: 0.0)).append("ms\n")
+        sb.append("- 排队 / 输入 / 动画 / GPU p95: unknownDelay=").append(fmt2(s.unknownDelayP95Ms ?: 0.0)).append("ms")
+            .append(" | input=").append(fmt2(s.inputP95Ms ?: 0.0)).append("ms")
+            .append(" | animation=").append(fmt2(s.animationP95Ms ?: 0.0)).append("ms")
+            .append(" | gpu=").append(fmt2(s.gpuP95Ms ?: 0.0)).append("ms\n")
+        if (s.slowFrames.isEmpty()) {
+            sb.append("- 慢帧（>").append(SLOW_FRAME_NS / 1_000_000).append("ms）: 无\n")
+        } else {
+            sb.append("- 慢帧（>").append(SLOW_FRAME_NS / 1_000_000).append("ms）最近 ").append(s.slowFrames.size).append(" 条:\n")
+            for (f in s.slowFrames) {
+                sb.append("  - ").append(fmt1(f.totalMs)).append("ms | 页面=").append(f.page)
+                    .append(" | 最近操作=").append(f.lastAction)
+                    .append(" | 距操作=").append(if (f.sinceActionMs >= 0L) "${f.sinceActionMs}ms" else "—")
+                    .append(" | uptime=").append(f.uptimeMs).append('\n')
+            }
+        }
         return sb.toString()
     }
 
@@ -230,6 +339,9 @@ class UiFrameTracker(
         const val DEFAULT_CAPACITY = 512
         const val MAX_CAPACITY = 4096
         const val DEFAULT_REFRESH_HZ = 60f
+        /** 慢帧阈值：超过 50ms 的帧记录上下文，用来定位 400ms 级尖峰。 */
+        const val SLOW_FRAME_NS = 50_000_000L
+        const val SLOW_FRAME_CAPACITY = 16
 
         val shared = UiFrameTracker()
 
@@ -243,6 +355,33 @@ class UiFrameTracker(
 
         private fun fmt1(value: Double): String = String.format(Locale.US, "%.1f", value)
         private fun fmt2(value: Double): String = String.format(Locale.US, "%.2f", value)
+    }
+}
+
+/**
+ * 【P1】慢帧上下文：当前页面与最近一次 UI 操作（纯 JVM，@Volatile 单写多读）。
+ * 由 Shell（切页 / 打开抽屉）与 ViewModel（开始 / 停止变声）写入，帧回调线程只读。
+ */
+object UiFrameContext {
+    @Volatile var page: String = "—"
+        private set
+    @Volatile var lastAction: String = "—"
+        private set
+    @Volatile var lastActionUptimeMs: Long = 0L
+        private set
+
+    fun notePage(name: String, nowUptimeMs: Long) {
+        page = name
+        noteAction("切到$name", nowUptimeMs)
+    }
+
+    fun noteAction(action: String, nowUptimeMs: Long) {
+        lastAction = action
+        lastActionUptimeMs = nowUptimeMs
+    }
+
+    internal fun resetForTest() {
+        page = "—"; lastAction = "—"; lastActionUptimeMs = 0L
     }
 }
 
@@ -282,6 +421,13 @@ object AndroidUiFrameMonitor {
                     syncNs = metrics.getMetric(FrameMetrics.SYNC_DURATION),
                     gpuIssueNs = metrics.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION),
                     swapNs = metrics.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION),
+                    // 【P1】补采排队 / 输入 / 动画；DEADLINE 与 GPU_DURATION 仅 API 31+ 提供。
+                    deadlineNs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) metrics.getMetric(FrameMetrics.DEADLINE) else 0L,
+                    unknownDelayNs = metrics.getMetric(FrameMetrics.UNKNOWN_DELAY_DURATION),
+                    inputNs = metrics.getMetric(FrameMetrics.INPUT_HANDLING_DURATION),
+                    animationNs = metrics.getMetric(FrameMetrics.ANIMATION_DURATION),
+                    gpuNs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) metrics.getMetric(FrameMetrics.GPU_DURATION) else 0L,
+                    nowUptimeMs = android.os.SystemClock.uptimeMillis(),
                 )
             }
             val registered = runCatching {

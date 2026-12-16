@@ -1437,6 +1437,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 先启动本机变声，再按当前模式和授权状态自动建立注入。 */
     fun setHalActive(active: Boolean, forceStop: Boolean = false) {
+        UiFrameContext.noteAction(if (active) "开始变声" else "停止变声", android.os.SystemClock.uptimeMillis())
         if (active && roleDeletionInProgress) {
             _notice.value = "角色删除停机事务进行中，请稍后再启动"
             return
