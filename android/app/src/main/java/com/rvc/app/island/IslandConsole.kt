@@ -78,6 +78,7 @@ import com.kyant.capsule.continuities.G2Continuity
 import com.rvc.app.AudioMixBus
 import com.rvc.app.GlassPalette
 import com.rvc.app.LocalGlassReduceMotion
+import com.rvc.app.WhaleType
 import com.rvc.app.soundboard.SoundboardMode
 import com.rvc.app.ui.design.WhaleTitaniumEasterEggHost
 import com.rvc.app.ui.design.WhaleTokens
@@ -293,8 +294,10 @@ fun IslandCollapsedCapsule(
     onDragStart: () -> Unit = {},
     onDrag: (Float, Float) -> Unit = { _, _ -> },
     onDragEnd: () -> Unit = {},
-    /** 【第三波 6b】中间挖孔留空宽度（宿主按物理挖孔算出，左右两栏等宽，留空中心即挖孔中心）。 */
+    /** 【第三波 6b】中间挖孔留空宽度（宿主按物理挖孔算出）。 */
     holeGapDp: Float = IslandCapsuleLayout.MIN_GAP_DP,
+    /** 【去 AI 味 I1】左栏宽度（宿主按状态栏安全线与挖孔位置算出）；留空区中心由宿主对准挖孔中心。 */
+    leftColumnDp: Float = IslandCapsuleLayout.LEFT_MIN_DP,
 ) {
     val state by IslandStateBus.snapshot.collectAsState()
     val statusLine = islandStatusLine(state)
@@ -382,9 +385,9 @@ fun IslandCollapsedCapsule(
                     }
                 }
             }
-            .padding(horizontal = if (microDot) 0.dp else 14.dp, vertical = if (microDot) 0.dp else 9.dp),
+            .padding(horizontal = if (microDot) 0.dp else IslandCapsuleLayout.PADDING_DP.dp, vertical = if (microDot) 0.dp else 9.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        horizontalArrangement = Arrangement.spacedBy(IslandCapsuleLayout.SPACING_DP.dp),
     ) {
         if (microDot) {
             val alpha = if (reduceMotion) {
@@ -408,23 +411,25 @@ fun IslandCollapsedCapsule(
                 state.engineRunning -> GlassPalette.IslandDotLive
                 else -> Color.White.copy(alpha = 0.82f)
             }
-            // 【第三波 6b】左栏：状态点 + 音色名（放不下时末尾自然省略号，不再按固定字数硬截断）。
-            Row(Modifier.width(IslandCapsuleLayout.SIDE_DP.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
-                Spacer(Modifier.width(6.dp))
+            // 【第三波 6b / 去 AI 味 I1】左栏：状态点 + 音色名。softWrap = false：旧版只设 maxLines = 1，
+            // 中文断行器先在「科比|man」之间折行、再给第一行加省略号，只剩「科…」；现在省略号作用在整串上。
+            Row(Modifier.width(leftColumnDp.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(dot))
+                Spacer(Modifier.width((IslandCapsuleLayout.DOT_WITH_GAP_DP - 6f).dp))
                 Text(
                     state.voiceName,
-                    fontSize = 12.sp,
+                    fontSize = WhaleType.Callout,
                     color = GlassPalette.IslandConsoleText,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             // 中间按物理挖孔留空：摄像头永远落在空白里，不压文字。
             Spacer(Modifier.width(holeGapDp.dp))
             // 右栏：3 柱实时电平（≤20Hz，只在绘制阶段读取）。
-            Box(Modifier.width(IslandCapsuleLayout.SIDE_DP.dp), contentAlignment = Alignment.CenterEnd) {
+            Box(Modifier.width(IslandCapsuleLayout.RIGHT_DP.dp), contentAlignment = Alignment.CenterEnd) {
                 IslandLevelMeter(running = state.engineRunning, faded = autoFaded)
             }
         }
