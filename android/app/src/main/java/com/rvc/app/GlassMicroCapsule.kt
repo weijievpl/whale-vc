@@ -69,12 +69,13 @@ internal object AudioPanelTokens {
 
     /** 六大功能块，顺序即渲染顺序。 */
     val cards: List<Card> = listOf(
-        Card(AudioCardKey.SOUNDBOARD, "音效板 / 语音包", "4 个槽位 · 叠加或压麦试播，可随时停止"),
-        Card(AudioCardKey.DENOISE, "降噪与环境音", "RNNoise 残差底噪 + Silero VAD 人声门限"),
-        Card(AudioCardKey.GTCRN, "GTCRN AI 降噪（实验）", "16kHz 模型 · 高频直通，推理失败自动回原声"),
-        Card(AudioCardKey.CALIBRATION, "一键声纹自标定", "参考声纹 → 三套音域方案，应用后写入音色参数"),
-        Card(AudioCardKey.VINYL, "黑胶 / 本地伴奏", "本地流式播放 · 音量与循环独立于变声"),
-        Card(AudioCardKey.SYSTEM_PLAYER, "系统播放器联动", "需授权通知访问 · 未授权静默降级纯本地"),
+        // 【去 AI 味 G3】标题与说明只讲用户能感知的效果，不再写库名 / 采样率 / 回退策略。
+        Card(AudioCardKey.SOUNDBOARD, "音效板", "4 个槽位，可叠加或压低人声播放"),
+        Card(AudioCardKey.DENOISE, "降噪与环境音", "保留一点环境音，或只在说话时开麦"),
+        Card(AudioCardKey.GTCRN, "AI 降噪", "更强的降噪，需要先下载模型"),
+        Card(AudioCardKey.CALIBRATION, "按参考声音调校", "给一段参考声音，自动给出三套音域方案"),
+        Card(AudioCardKey.VINYL, "伴奏", "本地播放，音量与循环独立于变声"),
+        Card(AudioCardKey.SYSTEM_PLAYER, "系统播放器联动", "需要授权通知访问，未授权时只用本地播放"),
     )
 
     fun card(key: AudioCardKey): Card = cards.first { it.key == key }
@@ -254,7 +255,7 @@ internal fun AudioGlassCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .glassMaterialCard()
+            .whaleGroupSurface()
             .padding(AudioPanelTokens.CardPaddingDp.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {

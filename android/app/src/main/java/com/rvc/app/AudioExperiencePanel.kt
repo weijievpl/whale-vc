@@ -147,15 +147,15 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
 
         // ===== 子卡 2：降噪与环境音（RNNoise 残差 + Silero VAD）=====
         if (AudioCardKey.DENOISE in cards) AudioGlassCard(AudioCardKey.DENOISE) {
-            Text("RNNoise 残差环境音",fontSize = WhaleType.Caption,color=GlassPalette.Ink)
+            Text(UserFacingLabels.audioModuleTitle("RNNoise 残差环境音"),fontSize = WhaleType.Body,color=GlassPalette.Ink)
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Text("默认关闭 · 推荐 8%–15%",fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f))
+                Text("推荐 8%–15%",fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f))
                 GlassSwitch(on=ambientPct>0f,onChange={enabled->ambientPct=if(enabled) .12f else 0f;AudioMixBus.ambient.percent=ambientPct})
             }
             Slider(value=ambientPct,onValueChange={ambientPct=it;AudioMixBus.ambient.percent=it},valueRange=0f..0.25f,modifier=Modifier.fillMaxWidth())
-            Text("Silero VAD 智能人声门限（可选）",fontSize = WhaleType.Caption,color=GlassPalette.Ink)
+            Text(UserFacingLabels.audioModuleTitle("Silero VAD"),fontSize = WhaleType.Body,color=GlassPalette.Ink)
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Text(if(vadModel!=null)"SHA-256 验证模型已就绪" else "无模型时回退实例级能量门",fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f))
+                Text(if(vadModel!=null)"只在说话时开麦" else "未下载模型时按音量判断",fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f))
                 GlassSwitch(on=vadEnabled,onChange={enabled->
                     vadEnabled=enabled; AudioMixBus.vad.enabled=enabled
                     if(enabled && vadModel!=null) scope.launch(Dispatchers.IO){ runCatching{ AudioMixBus.loadVadModel(vadModel) } }
@@ -166,35 +166,34 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
         // ===== 子卡 3：GTCRN AI 降噪 =====
         if (AudioCardKey.GTCRN in cards) AudioGlassCard(AudioCardKey.GTCRN) {
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Text(if(gtcrnFile!=null) "GTCRN 模型已验签就绪 · 523 KB" else "按需下载模型 · APK 不包含权重",fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f))
+                Text(if(gtcrnFile!=null) "模型已就绪" else "需要先下载模型（523 KB）",fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f))
                 GlassSwitch(on=gtcrnEnabled,onChange={enabled->
                     if(!enabled){gtcrnEnabled=false;AudioMixBus.gtcrnEnabled=false}
                     else {
                         val model=gtcrnFile
-                        if(model==null){calibrationStatus="请先下载并校验 GTCRN 模型"}
+                        if(model==null){calibrationStatus="请先下载 AI 降噪模型"}
                         else scope.launch(Dispatchers.IO){
                             runCatching{AudioMixBus.enableGtcrn(model)}.onSuccess{kotlinx.coroutines.withContext(Dispatchers.Main){gtcrnEnabled=true}}
-                                .onFailure{kotlinx.coroutines.withContext(Dispatchers.Main){gtcrnEnabled=false;calibrationStatus="GTCRN 启用失败：${it.message?:"推理初始化错误"}"}}
+                                .onFailure{kotlinx.coroutines.withContext(Dispatchers.Main){gtcrnEnabled=false;calibrationStatus="AI 降噪启用失败，请重试"}}
                         }
                     }
                 })
             }
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Text(if(gtcrnBusy) "GTCRN 下载 $gtcrnProgress%" else "可选权重 · SHA-256 强校验",fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f))
+                Text(if(gtcrnBusy) "下载中 $gtcrnProgress%" else "下载后会校验文件完整性",fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f))
                 GlassMicroCapsule(
-                    text = if(gtcrnFile!=null)"模型就绪" else if(gtcrnBusy)"下载中 $gtcrnProgress%" else "下载 GTCRN (523 KB)",
+                    text = if(gtcrnFile!=null)"模型就绪" else if(gtcrnBusy)"下载中 $gtcrnProgress%" else "下载模型",
                     enabled = !gtcrnBusy && gtcrnFile==null,
                     onClick = {
                         if(!gtcrnBusy && gtcrnFile==null){gtcrnBusy=true;scope.launch(Dispatchers.IO){
                             val file=com.rvc.app.nativeengine.GtcrnAssets.download(context.filesDir){done,total->
                                 if(total!=null&&total>0)scope.launch(Dispatchers.Main){gtcrnProgress=(done*100/total).toInt().coerceIn(0,100)}
                             }
-                            kotlinx.coroutines.withContext(Dispatchers.Main){gtcrnFile=file;gtcrnBusy=false;gtcrnProgress=if(file!=null)100 else 0;if(file==null)calibrationStatus="GTCRN 下载/验签失败"}
+                            kotlinx.coroutines.withContext(Dispatchers.Main){gtcrnFile=file;gtcrnBusy=false;gtcrnProgress=if(file!=null)100 else 0;if(file==null)calibrationStatus="模型下载失败，请重试"}
                         }}
                     },
                 )
             }
-            Text("GTCRN 使用 16kHz 模型；高频直通并保留抗混叠滤波。推理失败自动回到原始音频。",fontSize = WhaleType.Micro,color=GlassPalette.Ink2)
         }
 
         // ===== 子卡 4：一键声纹自标定 =====
@@ -276,7 +275,6 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
                 GlassMicroCapsule(text="播放 / 暂停",onClick=mediaBridge::playPause)
                 GlassMicroCapsule(text="下一曲",onClick=mediaBridge::next)
             }
-            Text("系统播放器联动需用户在系统设置中授权通知访问；未授权时静默降级纯本地模式，不读取通知内容。",fontSize = WhaleType.Micro,color=GlassPalette.Ink2)
         }
     }
 }
