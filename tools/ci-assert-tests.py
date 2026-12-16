@@ -76,7 +76,8 @@ import xml.etree.ElementTree as ET
 # Wave1-1a top notice capsule: tone/duration policy, island-clearing geometry, layer-only motion & shell guards (+7=1395); only increase.
 # Wave1-1b engine start progress inline: lock-free start gate, hero progress/fault projection, VM routing & bus guards (+8=1403); only increase.
 # Wave1-2 unified page header + honest channel pill on all four pages, startup-calm pill, bus tab dot & title guards (+5=1408); only increase.
-DEFAULT_MIN_TESTS = 1408
+# Wave1-3 live 20Hz scope & meters: zero-alloc level ring, draw-phase-only tick, zero-offscreen feather, lifecycle-gated sampler (+8=1416); only increase.
+DEFAULT_MIN_TESTS = 1416
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
