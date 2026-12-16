@@ -36,6 +36,9 @@ object AcousticTuning {
     /** D1：按帧驱动 AdaptiveVocalTracker（默认关）。 */
     const val KEY_TRACKER = "acoustic_tracker"
 
+    /** D2：语气与气声保留（句尾慢滑音不平滑、耳语 / 气声保护拉满、气泡音判清音）。 */
+    const val KEY_PROSODY = "acoustic_prosody"
+
     const val FCPE_THRESHOLD_STRICT = 0.02f
     const val FCPE_THRESHOLD_LEGACY = 0.006f
 
@@ -50,6 +53,7 @@ object AcousticTuning {
         val rangeMap: Boolean = true,
         val formantShift: Boolean = false,
         val tracker: Boolean = false,
+        val prosody: Boolean = true,
     ) {
         val fcpeThreshold: Float get() = if (fcpeStrict) FCPE_THRESHOLD_STRICT else FCPE_THRESHOLD_LEGACY
     }
@@ -63,6 +67,7 @@ object AcousticTuning {
         spikesSmoothed: Long,
         spliceLabel: String = "",
         trackerLabel: String = "",
+        prosodyLabel: String = "",
     ): String = buildString {
         append("A2 F0 后处理=").append(if (switches.f0Refine) "开" else "关（对照）")
         if (switches.f0Refine) {
@@ -82,5 +87,6 @@ object AcousticTuning {
         append(" | C2 音域映射=").append(PitchRangeSession.summary(switches.rangeMap))
         append(" | C3 共振峰偏移=").append(if (switches.formantShift) "开（自动 = 移调 × 0.3，±3 半音内）" else "关")
         append(" | D1 动态磨合=").append(if (switches.tracker) trackerLabel.ifBlank { "开" } else "关")
+        append(" | D2 语气保留=").append(if (switches.prosody) prosodyLabel.ifBlank { "开" } else "关（对照）")
     }
 }
