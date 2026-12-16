@@ -207,84 +207,175 @@ fun GlassSettingsScreen(
             WhalePageHeader(title = "设置") { GlobalChannelPill(vm, onClick = onGoVmic) }
         }
 
-        GlassEntrance(1) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.SECTION_SPACING_DP.dp)) {
-        SectionLabel2("端到端延迟")
+        // 【第二波 4a】分组按使用频率重排：外观 → 悬浮与快捷 → 引擎与资源 → 权限与设备 → 诊断 → 关于（开发者选项在最后）。
+        // 每组统一「分组标题 + 卡片 + 行内细分隔线」，不再一段卡片一段裸控件；露给用户的内部代号已清理。
 
-        // ===== 延迟分解卡（3 轨重叠时间轴） =====
-        val blkSec = when (nativeTier) {
-            "power_save" -> 0.50
-            "advanced" -> 0.25
-            else -> 0.30
-        }
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .glassMaterialCard()
-                .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
-        ) {
-            Row(
-                modifier = Modifier.padding(top = 16.dp),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                Text(
-                    latencyMs?.toIntOrNull()?.let { "%.1f".format(it / 1000f) } ?: "—",
-                    fontSize = if (latencyMs == null) 22.sp else 40.sp,
-                    color = if (latencyMs == null) GlassPalette.Ink3 else GlassPalette.Ink,
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = (-.04).sp,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight(700),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text("秒", fontSize = 14.sp, color = GlassPalette.Ink3)
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = if (latencyMs == null) "待实测" else "脉冲回环实测",
-                    fontSize = 10.5.sp,
-                    color = if (latencyMs == null) GlassPalette.Ink3 else GlassPalette.Ok,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight(600),
-                    modifier = Modifier
-                        .clip(GlassPalette.PillShape)
-                        .background(if (latencyMs == null) GlassPalette.wellBackground() else GlassPalette.okSoft())
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                )
+        // ===== 1. 外观 =====
+        GlassEntrance(1) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
+            SectionLabel2("外观")
+            Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.SECTION_SPACING_DP.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SkinCard("eng", "工程", "细线 · 等宽数字", skin, vm::setGlassSkin)
+                    SkinCard("frost", "液态玻璃", "高透 · 轻量高光", skin, vm::setGlassSkin)
+                    SkinCard("clay", "哑光", "低绘制 · 轻量", skin, vm::setGlassSkin)
+                }
+                Column(
+                    modifier = Modifier.fillMaxWidth().glassMaterialCard().padding(SettingsGeometry.CARD_PADDING_DP.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SettingsSubLabel("深浅模式")
+                    HtmlSegmentedTheme(themeMode = themeMode, reduceMotion = motionOff) { mode ->
+                        vm.setGlassThemeMode(mode)
+                    }
+                    SettingsSubLabel("强调色")
+                    Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                        (0 until SettingsGeometry.ACCENT_SWATCH_COUNT).forEach { index ->
+                            val color = if (index < 5) GlassPalette.accentForRole(index) else GlassPalette.ThemeSwatchRose
+                            // 阶段 2-3：色块视觉仍 30dp，外层 48dp 触控区 + 读屏名称；写入的仍是真实 ARGB。
+                            androidx.compose.foundation.layout.Box(
+                                Modifier
+                                    .weight(1f)
+                                    .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
+                                    .semantics { contentDescription = SettingsGeometry.accentSwatchLabel(index) }
+                                    .clickable(onClickLabel = "设为强调色", role = Role.Button) {
+                                        themeStore.setAccent(androidx.compose.ui.graphics.Color(color.value).let { c ->
+                                            android.graphics.Color.argb(
+                                                (c.alpha * 255f + 0.5f).toInt().coerceIn(0, 255),
+                                                (c.red * 255f + 0.5f).toInt().coerceIn(0, 255),
+                                                (c.green * 255f + 0.5f).toInt().coerceIn(0, 255),
+                                                (c.blue * 255f + 0.5f).toInt().coerceIn(0, 255),
+                                            )
+                                        })
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                androidx.compose.foundation.layout.Box(
+                                    Modifier.fillMaxWidth().height(SettingsGeometry.ACCENT_SWATCH_VISUAL_DP.dp).clip(GlassPalette.PillShape).background(color),
+                                )
+                            }
+                        }
+                    }
+                    SettingsSubLabel("自定义照片背景")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlassActionButton("选择照片", onClick = { photoPicker.launch(arrayOf("image/*")) }, modifier = Modifier.weight(1f))
+                        GlassActionButton("恢复纯色背景", onClick = { themeStore.clear(); customBackground = false }, modifier = Modifier.weight(1f))
+                    }
+                    Text("蒙层压暗 ${(overlayAlpha*100).toInt()}%", fontSize=12.sp, color=GlassPalette.Ink2)
+                    com.rvc.app.theme.PhotoThemeSlider(value=overlayAlpha, valueRange=0f..1f, onValueChange=themeStore::setOverlay)
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.Line))
+                    SettingsSwitchRow(
+                        title = "减弱动效",
+                        subtitle = "关闭大部分动画与过渡效果",
+                        checked = motionOff,
+                        onCheckedChange = { vm.setGlassReduceMotion(it) },
+                        last = true,
+                    )
+                }
             }
-            if (latencyMs == null) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "未测量 · 此格只显示端到端实测值，没有就不猜",
-                    fontSize = 11.5.sp,
-                    color = GlassPalette.Ink3,
-                )
-                Spacer(Modifier.height(10.dp))
-            } else Spacer(Modifier.height(12.dp))
-            LatencyTimeline(blockSec = blkSec.toFloat(), lastBlockMs = lastBlockMs, reduceMotion = motionOff)
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "时间轴示意：步进叠在块长内，推理位于块末；总延迟还受系统缓冲影响",
-                fontSize = 11.sp,
-                color = GlassPalette.Ink3,
-            )
-            Spacer(Modifier.height(6.dp))
-            LatencyInfoRow("块长", "%.2f s".format(blkSec), GlassPalette.Info)
-            LatencyInfoRow("步进", "%.2f s".format((blkSec - 0.10).coerceAtLeast(0.05)), GlassPalette.Ok)
-            LatencyInfoRow(
-                "每块处理耗时",
-                if (lastBlockMs > 0) "${lastBlockMs} ms" else "—",
-                GlassPalette.Primary, last = true,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "来源：块长/步进=代码常量 BLOCK_SEC/HOP_IN；每块处理耗时=App 内实测；端到端=脉冲回环",
-                fontSize = 10.sp,
-                color = GlassPalette.Ink3,
-            )
-        }
         } }
 
-        // ===== M3 native engine settings =====
-        GlassEntrance(2) {
+        // ===== 2. 悬浮与快捷（灵动岛 / 音量键） =====
+        GlassEntrance(2) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
+            SectionLabel2("悬浮与快捷")
+            Column(
+                modifier = Modifier.fillMaxWidth().glassMaterialCard().padding(start = SettingsGeometry.CARD_PADDING_DP.dp, end = SettingsGeometry.CARD_PADDING_DP.dp, bottom = SettingsGeometry.CARD_PADDING_DP.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SettingsSwitchRow(title="灵动岛悬浮工作台", subtitle="悬浮窗授权后常驻显示，退出重进自动恢复", checked=islandEnabled, onCheckedChange={ enabled ->
+                    if (!enabled) {
+                        enableIslandAfterPermission = false
+                        com.rvc.app.island.IslandOverlayService.setEnabled(settingsContext, false)
+                        islandEnabled = false
+                    } else if (android.provider.Settings.canDrawOverlays(settingsContext)) {
+                        islandEnabled = com.rvc.app.island.IslandOverlayService.setEnabled(settingsContext, true)
+                    } else {
+                        islandEnabled = false
+                        enableIslandAfterPermission = true
+                        val intent = android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:${settingsContext.packageName}"))
+                        islandPermissionLauncher.launch(intent)
+                    }
+                })
+                val rootRouteAvailable = rootType !in setOf("none", "检测中", "检测失败", "无", "")
+                val volumeKeyModeAllowed = rootRouteAvailable || volumeArbiterEnabled
+                LaunchedEffect(volumeKeyModeAllowed, islandTriggerMode) {
+                    val effective = com.rvc.app.island.IslandTriggerPolicy.effectiveModeForChannel(islandTriggerMode, volumeKeyModeAllowed)
+                    if (effective != islandTriggerMode) {
+                        islandTriggerMode = effective
+                        com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, effective)
+                    }
+                }
+                SettingsSwitchRow(
+                    title = "物理音量键盲操",
+                    subtitle = volumeArbiterStatus,
+                    checked = volumeArbiterEnabled,
+                    onCheckedChange = { enabled ->
+                        if (enabled) vm.refreshGuard()
+                        volumeArbiterEnabled = enabled
+                        com.rvc.app.hotkey.VolumeKeyTransportController.enable(settingsContext, enabled)
+                    },
+                )
+                if (volumeKeyModeAllowed) {
+                    SettingsSubLabel("灵动岛触发模式")
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        M3EngineChoice(com.rvc.app.island.IslandTriggerMode.TOUCH_ONLY.storageValue, "仅手点", "触摸展开", islandTriggerMode.storageValue, { value ->
+                            islandTriggerMode = com.rvc.app.island.IslandTriggerMode.fromStorage(value)
+                            com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)
+                        }, Modifier.weight(1f))
+                        M3EngineChoice(com.rvc.app.island.IslandTriggerMode.VOLUME_KEY_ONLY.storageValue, "仅音量键", "隐身盲操", islandTriggerMode.storageValue, { value ->
+                            islandTriggerMode = com.rvc.app.island.IslandTriggerMode.fromStorage(value)
+                            com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)
+                        }, Modifier.weight(1f))
+                        M3EngineChoice(com.rvc.app.island.IslandTriggerMode.HYBRID.storageValue, "混合", "手点+音量键", islandTriggerMode.storageValue, { value ->
+                            islandTriggerMode = com.rvc.app.island.IslandTriggerMode.fromStorage(value)
+                            com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)
+                        }, Modifier.weight(1f))
+                    }
+                    SettingsSubLabel("长按 / 双击唤出悬浮窗的按键（单击正常调音量）")
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        M3EngineChoice(
+                            com.rvc.app.hotkey.VolumeKeyStateMachine.Key.VOLUME_UP.storageValue,
+                            "音量上键（默认）",
+                            "长按/双击下键保命原声",
+                            volumeExpandKey.storageValue,
+                            { value ->
+                                val picked = com.rvc.app.hotkey.VolumeKeyStateMachine.Key.fromStorage(value)
+                                volumeExpandKey = picked
+                                com.rvc.app.hotkey.VolumeKeyTransportController.setExpandKey(settingsContext, picked)
+                            },
+                            Modifier.weight(1f),
+                        )
+                        M3EngineChoice(
+                            com.rvc.app.hotkey.VolumeKeyStateMachine.Key.VOLUME_DOWN.storageValue,
+                            "音量下键",
+                            "兼容旧版手感",
+                            volumeExpandKey.storageValue,
+                            { value ->
+                                val picked = com.rvc.app.hotkey.VolumeKeyStateMachine.Key.fromStorage(value)
+                                volumeExpandKey = picked
+                                com.rvc.app.hotkey.VolumeKeyTransportController.setExpandKey(settingsContext, picked)
+                            },
+                            Modifier.weight(1f),
+                        )
+                    }
+                } else {
+                    Text("未开启物理音量键盲操时，悬浮胶囊默认保持「手点展开」并停靠在状态栏下方安全区。", fontSize=11.5.sp, color=GlassPalette.Ink3)
+                }
+                val activeChannel = com.rvc.app.hotkey.VolumeKeyTransportController.arbiter.activeChannel()
+                val rootRouteStatus = when (activeChannel) {
+                    com.rvc.app.hotkey.VolumeKeyTransportArbiter.Channel.ROOT -> "Root 通道"
+                    com.rvc.app.hotkey.VolumeKeyTransportArbiter.Channel.SHIZUKU -> "Shizuku 免 Root（长按 + 双击自动回滚）"
+                    null -> "未激活"
+                    else -> "未激活"
+                }
+                Text("当前按键通道：$rootRouteStatus", fontSize=11.sp, color=if (activeChannel != null) GlassPalette.Ok else GlassPalette.Ink3)
+                Text("免 Root 说明：通过 Shizuku 自动授权系统长按音量键 + 音量双击自动回滚，无需无障碍服务，绝不读取屏幕内容。", fontSize=11.sp, color=GlassPalette.Ink3)
+            }
+        } }
+
+        // ===== 3. 引擎与资源 =====
+        GlassEntrance(3) {
             Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
-                SectionLabel2("原生引擎与模型")
+                SectionLabel2("引擎与资源")
                 Column(
                 modifier = Modifier.fillMaxWidth().glassMaterialCard().padding(SettingsGeometry.CARD_PADDING_DP.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -407,344 +498,7 @@ fun GlassSettingsScreen(
         }
         }
 
-        GlassEntrance(3) {
-            Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
-                SectionLabel2("高级 / 开发者选项")
-                Column(
-                    Modifier.fillMaxWidth().glassMaterialCard().padding(SettingsGeometry.CARD_PADDING_DP.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
-                            .semantics { stateDescription = SettingsGeometry.expandState(developerSourceOpen) }
-                            .clickable(onClickLabel = SettingsGeometry.expandAction(developerSourceOpen, "内置模型源"), role = Role.Button) { developerSourceOpen = !developerSourceOpen },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(if (developerSourceOpen) "⌄ 内置模型源" else "› 内置模型源", color = GlassPalette.Primary, fontSize = 13.sp, fontWeight = FontWeight(600))
-                        Spacer(Modifier.weight(1f))
-                        Text("仅供调试", color = GlassPalette.Ink3, fontSize = 10.sp)
-                    }
-                    AnimatedVisibility(developerSourceOpen) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("自定义 GitHub catalog 源", color = GlassPalette.Ink, fontSize = 12.sp, fontWeight = FontWeight(600))
-                            DeveloperSourceInput(developerGithubCatalog) { developerGithubCatalog = it }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                GlassSmallActionButton("保存源地址", onClick = {
-                                    val parsed = if (developerGithubCatalog.startsWith("https://", true)) {
-                                        GitHubModelSource.fromRawCatalogUrl(developerGithubCatalog)
-                                    } else GitHubModelSource.fromRepository(developerGithubCatalog)
-                                    if (parsed != null) {
-                                        developerGithubCatalog = parsed.catalogUrl
-                                        AppPrefs.of(settingsContext, PrefStore.MAIN).edit()
-                                            .putString(PREF_GITHUB_CATALOG, parsed.catalogUrl).apply()
-                                        vm.postNotice("内置模型源已保存")
-                                    } else vm.postNotice("源地址格式无效，请填写 owner/repo 或 HTTPS catalog 地址")
-                                }, modifier = Modifier.weight(1f))
-                                GlassSmallActionButton("恢复默认", onClick = {
-                                    developerGithubCatalog = ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL
-                                    AppPrefs.of(settingsContext, PrefStore.MAIN).edit()
-                                        .putString(PREF_GITHUB_CATALOG, developerGithubCatalog).apply()
-                                    vm.postNotice("已恢复官方内置模型源")
-                                }, modifier = Modifier.weight(1f))
-                            }
-                            Text("普通用户不会看到地址、JSON 字段或目录格式；这里只用于开发调试。", color = GlassPalette.Ink3, fontSize = 10.sp)
-                        }
-                    }
-                }
-            }
-        }
-
-        if (showQnnLicense) {
-            val context = androidx.compose.ui.platform.LocalContext.current
-            OverlayDialog(
-                show = true,
-                title = "高通 AI Stack 许可",
-                summary = "下载前请阅读高通许可。只有点“同意并下载”后，才会记录同意并开始从官方 Maven 源下载已校验的 QNN 组件。",
-                onDismissRequest = { showQnnLicense = false },
-            ) {
-                Text(
-                    "打开高通许可 PDF",
-                    modifier = Modifier.fillMaxWidth()
-                        .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
-                        .clickable(onClickLabel = "在浏览器中打开许可", role = Role.Button) {
-                        runCatching {
-                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(com.rvc.app.nativeengine.QnnPack.LICENSE_URL)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                        }
-                    }.padding(vertical = 8.dp),
-                    fontSize = 13.sp,
-                    color = GlassPalette.Primary,
-                )
-                GlassActionButton("不同意", onClick = { showQnnLicense = false })
-                Spacer(Modifier.height(6.dp))
-                GlassActionButton("同意并下载", primary=true, onClick = { showQnnLicense = false; vm.acceptQnnLicenseAndDownload() })
-            }
-        }
-
-        GlassEntrance(2) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
-        SectionLabel2("外观与主题")
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SkinCard("eng", "工程", "细线 · 等宽数字", skin, vm::setGlassSkin)
-                SkinCard("frost", "液态玻璃", "高透 · 轻量高光", skin, vm::setGlassSkin)
-                SkinCard("clay", "哑光", "低绘制 · 轻量", skin, vm::setGlassSkin)
-            }
-        }
-        } }
-
-        // ===== 外观 =====
         GlassEntrance(3) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.SECTION_SPACING_DP.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .glassMaterialCard(frostLevel = FrostLevel.Card)
-                    .padding(SettingsGeometry.CARD_PADDING_DP.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "减弱动效",
-                        fontSize = 15.5.sp,
-                        color = GlassPalette.Ink,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight(600),
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text("关闭大部分动画与过渡效果。", fontSize = 12.5.sp, color = GlassPalette.Ink3)
-                }
-                GlassSwitch(motionOff) { vm.setGlassReduceMotion(it) }
-            }
-
-            Text("主题", fontSize = 13.sp, color = GlassPalette.Ink2, fontWeight = androidx.compose.ui.text.font.FontWeight(600), modifier = Modifier.padding(start = 6.dp))
-            HtmlSegmentedTheme(themeMode = themeMode, reduceMotion = motionOff) { mode ->
-                vm.setGlassThemeMode(mode)
-            }
-            SectionLabel2("自定义照片主题")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassActionButton("选择照片", onClick = { photoPicker.launch(arrayOf("image/*")) }, modifier = Modifier.weight(1f))
-                GlassActionButton("恢复纯色背景", onClick = { themeStore.clear(); customBackground = false }, modifier = Modifier.weight(1f))
-            }
-            Text("蒙层压暗 ${(overlayAlpha*100).toInt()}%", fontSize=12.sp, color=GlassPalette.Ink2)
-            com.rvc.app.theme.PhotoThemeSlider(value=overlayAlpha, valueRange=0f..1f, onValueChange=themeStore::setOverlay)
-            Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                (0 until SettingsGeometry.ACCENT_SWATCH_COUNT).forEach { index ->
-                    val color = if (index < 5) GlassPalette.accentForRole(index) else GlassPalette.ThemeSwatchRose
-                    // 阶段 2-3：色块视觉仍 30dp，外层 48dp 触控区 + 读屏名称；写入的仍是真实 ARGB。
-                    androidx.compose.foundation.layout.Box(
-                        Modifier
-                            .weight(1f)
-                            .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
-                            .semantics { contentDescription = SettingsGeometry.accentSwatchLabel(index) }
-                            .clickable(onClickLabel = "设为强调色", role = Role.Button) {
-                                themeStore.setAccent(androidx.compose.ui.graphics.Color(color.value).let { c ->
-                                    android.graphics.Color.argb(
-                                        (c.alpha * 255f + 0.5f).toInt().coerceIn(0, 255),
-                                        (c.red * 255f + 0.5f).toInt().coerceIn(0, 255),
-                                        (c.green * 255f + 0.5f).toInt().coerceIn(0, 255),
-                                        (c.blue * 255f + 0.5f).toInt().coerceIn(0, 255),
-                                    )
-                                })
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        androidx.compose.foundation.layout.Box(
-                            Modifier.fillMaxWidth().height(SettingsGeometry.ACCENT_SWATCH_VISUAL_DP.dp).clip(GlassPalette.PillShape).background(color),
-                        )
-                    }
-                }
-            }
-            SectionLabel2("灵动岛与音量键")
-            SettingsSwitchRow(title="灵动岛悬浮工作台", subtitle="悬浮窗授权后常驻显示，退出重进自动恢复", checked=islandEnabled, onCheckedChange={ enabled ->
-                if (!enabled) {
-                    enableIslandAfterPermission = false
-                    com.rvc.app.island.IslandOverlayService.setEnabled(settingsContext, false)
-                    islandEnabled = false
-                } else if (android.provider.Settings.canDrawOverlays(settingsContext)) {
-                    islandEnabled = com.rvc.app.island.IslandOverlayService.setEnabled(settingsContext, true)
-                } else {
-                    islandEnabled = false
-                    enableIslandAfterPermission = true
-                    val intent = android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:${settingsContext.packageName}"))
-                    islandPermissionLauncher.launch(intent)
-                }
-            })
-            val rootRouteAvailable = rootType !in setOf("none", "检测中", "检测失败", "无", "")
-            val volumeKeyModeAllowed = rootRouteAvailable || volumeArbiterEnabled
-            LaunchedEffect(volumeKeyModeAllowed, islandTriggerMode) {
-                val effective = com.rvc.app.island.IslandTriggerPolicy.effectiveModeForChannel(islandTriggerMode, volumeKeyModeAllowed)
-                if (effective != islandTriggerMode) {
-                    islandTriggerMode = effective
-                    com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, effective)
-                }
-            }
-            SettingsSwitchRow(
-                title = "物理音量键盲操（支持 Root / Shizuku 免 Root）",
-                subtitle = volumeArbiterStatus,
-                checked = volumeArbiterEnabled,
-                onCheckedChange = { enabled ->
-                    if (enabled) vm.refreshGuard()
-                    volumeArbiterEnabled = enabled
-                    com.rvc.app.hotkey.VolumeKeyTransportController.enable(settingsContext, enabled)
-                },
-            )
-            if (volumeKeyModeAllowed) {
-                Text("灵动岛触发模式", fontSize=13.sp, color=GlassPalette.Ink2)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    M3EngineChoice(com.rvc.app.island.IslandTriggerMode.TOUCH_ONLY.storageValue, "仅手点", "触摸展开", islandTriggerMode.storageValue, { value ->
-                        islandTriggerMode = com.rvc.app.island.IslandTriggerMode.fromStorage(value)
-                        com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)
-                    }, Modifier.weight(1f))
-                    M3EngineChoice(com.rvc.app.island.IslandTriggerMode.VOLUME_KEY_ONLY.storageValue, "仅音量键", "隐身盲操", islandTriggerMode.storageValue, { value ->
-                        islandTriggerMode = com.rvc.app.island.IslandTriggerMode.fromStorage(value)
-                        com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)
-                    }, Modifier.weight(1f))
-                    M3EngineChoice(com.rvc.app.island.IslandTriggerMode.HYBRID.storageValue, "混合", "手点+音量键", islandTriggerMode.storageValue, { value ->
-                        islandTriggerMode = com.rvc.app.island.IslandTriggerMode.fromStorage(value)
-                        com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)
-                    }, Modifier.weight(1f))
-                }
-                Text("长按 / 双击唤出悬浮窗按键（单击正常调音量）", fontSize=13.sp, color=GlassPalette.Ink2)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    M3EngineChoice(
-                        com.rvc.app.hotkey.VolumeKeyStateMachine.Key.VOLUME_UP.storageValue,
-                        "音量上键（默认）",
-                        "长按/双击下键保命原声",
-                        volumeExpandKey.storageValue,
-                        { value ->
-                            val picked = com.rvc.app.hotkey.VolumeKeyStateMachine.Key.fromStorage(value)
-                            volumeExpandKey = picked
-                            com.rvc.app.hotkey.VolumeKeyTransportController.setExpandKey(settingsContext, picked)
-                        },
-                        Modifier.weight(1f),
-                    )
-                    M3EngineChoice(
-                        com.rvc.app.hotkey.VolumeKeyStateMachine.Key.VOLUME_DOWN.storageValue,
-                        "音量下键",
-                        "兼容旧版手感",
-                        volumeExpandKey.storageValue,
-                        { value ->
-                            val picked = com.rvc.app.hotkey.VolumeKeyStateMachine.Key.fromStorage(value)
-                            volumeExpandKey = picked
-                            com.rvc.app.hotkey.VolumeKeyTransportController.setExpandKey(settingsContext, picked)
-                        },
-                        Modifier.weight(1f),
-                    )
-                }
-            } else {
-                Text("未开启物理音量键盲操时，悬浮胶囊默认保持「手点展开」并停靠在状态栏下方安全区。", fontSize=11.5.sp, color=GlassPalette.Ink3)
-            }
-            val activeChannel = com.rvc.app.hotkey.VolumeKeyTransportController.arbiter.activeChannel()
-            val rootRouteStatus = when (activeChannel) {
-                com.rvc.app.hotkey.VolumeKeyTransportArbiter.Channel.ROOT -> "Root 通道"
-                com.rvc.app.hotkey.VolumeKeyTransportArbiter.Channel.SHIZUKU -> "Shizuku 免 Root（长按 + 双击自动回滚）"
-                null -> "未激活"
-                else -> "未激活"
-            }
-            Text("当前按键通道：$rootRouteStatus", fontSize=11.sp, color=if (activeChannel != null) GlassPalette.Ok else GlassPalette.Ink3)
-            Text("免 Root 说明：通过 Shizuku 自动授权系统长按音量键 + 音量双击自动回滚，无需无障碍服务，绝不读取屏幕内容。", fontSize=11.sp, color=GlassPalette.Ink3)
-        } }
-
-        // ===== 4. 权限、保活与设备摘要 =====
-        GlassEntrance(4) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.SECTION_SPACING_DP.dp)) {
-            SectionLabel2("权限与保活")
-
-            var asyncSoc by remember { mutableStateOf(soc.orEmpty()) }
-            LaunchedEffect(soc) {
-                val knownSoc = soc
-                if (!knownSoc.isNullOrBlank()) {
-                    asyncSoc = knownSoc
-                } else {
-                    asyncSoc = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        runCatching { RoleManager.effectiveSoc() }.getOrDefault("")
-                    }
-                }
-            }
-            val resolvedSoc = asyncSoc.ifBlank { "检测中…" }
-            val socDisplay = if (resolvedSoc.equals("sm8750", true)) "骁龙 8 Elite" else resolvedSoc
-            val socCode = if (resolvedSoc.equals("sm8750", true)) "sm8750" else null
-            val rootOk = rootType.isNotBlank() && !rootType.equals("none", ignoreCase = true) && rootType != "无"
-            // 【v236 / A5】音频边界错误 —— **只在真的出错时出现**。
-            val audioErrN = audioErr ?: 0
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .glassMaterialCard()
-                    .padding(horizontal = SettingsGeometry.CARD_PADDING_DP.dp),
-            ) {
-                DeviceSpecRow(
-                    label = "处理器",
-                    value = socDisplay,
-                    badge = socCode,
-                    last = false,
-                )
-                DeviceSpecRow(
-                    label = "Root 权限",
-                    value = rootType,
-                    statusOk = rootOk,
-                    last = audioErrN <= 0,
-                )
-                if (audioErrN > 0) {
-                    GlassInfoRow(
-                        label = "音频异常",
-                        value = "本次 $audioErrN 块（$audioErrLast）",
-                        last = true,
-                    )
-                }
-            }
-
-            // ===== 4.1 【A3】异常残留备份（按需显隐：没有残留时完全不渲染） =====
-            if (retainedSummary.names.isNotEmpty()) {
-                val retainedMb = retainedSummary.totalBytes / (1024 * 1024)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .glassMaterialCard()
-                        .padding(horizontal = SettingsGeometry.CARD_PADDING_DP.dp),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
-                            .clickable(onClickLabel = "清理残留备份", role = Role.Button) { confirmPurge = true }
-                            .padding(vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                "异常残留备份",
-                                fontSize = 14.sp,
-                                color = GlassPalette.Ink,
-                                fontWeight = FontWeight(500),
-                            )
-                            Text(
-                                "发现 ${retainedSummary.count} 份 · 约 $retainedMb MB · 点击清理",
-                                fontSize = 12.sp,
-                                color = GlassPalette.Ink3,
-                            )
-                        }
-                        Text("清理", fontSize = 13.sp, color = GlassPalette.Primary, fontWeight = FontWeight(600))
-                    }
-                }
-
-                if (confirmPurge) {
-                    OverlayDialog(
-                        show = true,
-                        title = "清理残留备份",
-                        summary = "仅删除上次异常中断遗留的孤立共享件备份，不影响当前已安装的音色与运行模型。",
-                        onDismissRequest = { confirmPurge = false },
-                    ) {
-                        GlassActionButton("确认清理", primary=true, onClick = {
-                            confirmPurge = false
-                            vm.purgeRetainedSharedTransactions()
-                        })
-                        Spacer(Modifier.height(8.dp))
-                        GlassActionButton("取消", onClick = { confirmPurge = false })
-                    }
-                }
-            }
-
-            RomKeepAliveCard(settingsContext)
-
             var advancedOpen by remember { mutableStateOf(false) }
             val expActiveCount = 0
             val activeF0Label = nativeF0Backend.uppercase()
@@ -832,7 +586,7 @@ fun GlassSettingsScreen(
                         Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.Line))
 
                         Text(
-                            text = "M3 使用原生 48 kHz 流式管线；三线程/SPSC 为生产默认。旧 Python 门限与独立分片实验已退役。",
+                            text = "原生 48 kHz 流式管线：三线程实时链路为默认，旧的实验路径均已退役。",
                             fontSize = 12.sp,
                             color = GlassPalette.Ink3,
                             modifier = Modifier.padding(top = 10.dp),
@@ -840,71 +594,276 @@ fun GlassSettingsScreen(
                     }
                 }
             }
+        } }
 
-            // ===== 5.5 PR-A 音频与界面帧遥测诊断（有界、可关闭、无网络上传） =====
-            SectionLabel2("性能遥测诊断（PR-A）")
-            val telemetryEnabled by vm.telemetryEnabled.collectAsStateWithLifecycle()
-            var audioTelemetryLine by remember { mutableStateOf(com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.compactStatusLine()) }
-            var uiTelemetryLine by remember { mutableStateOf(UiFrameTracker.shared.compactStatusLine()) }
-            LaunchedEffect(telemetryEnabled) {
-                while (true) {
-                    audioTelemetryLine = com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.compactStatusLine()
-                    uiTelemetryLine = UiFrameTracker.shared.compactStatusLine()
-                    kotlinx.coroutines.delay(1000)
-                }
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .glassMaterialCard()
-                    .padding(horizontal = SettingsGeometry.CARD_PADDING_DP.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+        if (showQnnLicense) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            OverlayDialog(
+                show = true,
+                title = "高通 AI Stack 许可",
+                summary = "下载前请阅读高通许可。只有点“同意并下载”后，才会记录同意并开始从官方 Maven 源下载已校验的 QNN 组件。",
+                onDismissRequest = { showQnnLicense = false },
             ) {
-                SettingsSwitchRow(
-                    title = "采集音频与界面帧遥测",
-                    subtitle = "本地有界环形缓存 · 关闭即零写入 · 绝不自动上传",
-                    checked = telemetryEnabled,
-                    onCheckedChange = vm::setTelemetryEnabled,
-                    last = true,
-                )
                 Text(
-                    text = audioTelemetryLine,
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = GlassPalette.Ink2,
+                    "打开高通许可 PDF",
+                    modifier = Modifier.fillMaxWidth()
+                        .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
+                        .clickable(onClickLabel = "在浏览器中打开许可", role = Role.Button) {
+                        runCatching {
+                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(com.rvc.app.nativeengine.QnnPack.LICENSE_URL)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
+                    }.padding(vertical = 8.dp),
+                    fontSize = 13.sp,
+                    color = GlassPalette.Primary,
                 )
-                Text(
-                    text = uiTelemetryLine,
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = GlassPalette.Ink3,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassSmallActionButton(
-                        text = "复制并分享报告",
-                        onClick = {
-                            val report = vm.buildTelemetryReportMarkdown()
-                            val ok = RvcDiagnostics.exportTelemetryMarkdown(settingsContext, report)
-                            vm.postNotice(
-                                if (ok) "遥测报告已复制到剪贴板并生成 Markdown 分享文件"
-                                else "遥测报告导出失败，请重试",
-                            )
-                        },
-                        modifier = Modifier.weight(1f),
+                GlassActionButton("不同意", onClick = { showQnnLicense = false })
+                Spacer(Modifier.height(6.dp))
+                GlassActionButton("同意并下载", primary=true, onClick = { showQnnLicense = false; vm.acceptQnnLicenseAndDownload() })
+            }
+        }
+
+        // ===== 4. 权限与设备 =====
+        GlassEntrance(4) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
+            SectionLabel2("权限与设备")
+            Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.SECTION_SPACING_DP.dp)) {
+                var asyncSoc by remember { mutableStateOf(soc.orEmpty()) }
+                LaunchedEffect(soc) {
+                    val knownSoc = soc
+                    if (!knownSoc.isNullOrBlank()) {
+                        asyncSoc = knownSoc
+                    } else {
+                        asyncSoc = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching { RoleManager.effectiveSoc() }.getOrDefault("")
+                        }
+                    }
+                }
+                val resolvedSoc = asyncSoc.ifBlank { "检测中…" }
+                val socDisplay = if (resolvedSoc.equals("sm8750", true)) "骁龙 8 Elite" else resolvedSoc
+                val socCode = if (resolvedSoc.equals("sm8750", true)) "sm8750" else null
+                val rootOk = rootType.isNotBlank() && !rootType.equals("none", ignoreCase = true) && rootType != "无"
+                // 【v236 / A5】音频边界错误 —— **只在真的出错时出现**。
+                val audioErrN = audioErr ?: 0
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .glassMaterialCard()
+                        .padding(horizontal = SettingsGeometry.CARD_PADDING_DP.dp),
+                ) {
+                    DeviceSpecRow(
+                        label = "处理器",
+                        value = socDisplay,
+                        badge = socCode,
+                        last = false,
                     )
-                    GlassSmallActionButton(
-                        text = "清空采样",
-                        onClick = {
-                            vm.resetTelemetrySamples()
-                            audioTelemetryLine = com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.compactStatusLine()
-                            uiTelemetryLine = UiFrameTracker.shared.compactStatusLine()
-                        },
-                        modifier = Modifier.weight(1f),
+                    DeviceSpecRow(
+                        label = "Root 权限",
+                        value = rootType,
+                        statusOk = rootOk,
+                        last = audioErrN <= 0,
+                    )
+                    if (audioErrN > 0) {
+                        GlassInfoRow(
+                            label = "音频异常",
+                            value = "本次 $audioErrN 块（$audioErrLast）",
+                            last = true,
+                        )
+                    }
+                }
+
+                // ===== 4.1 【A3】异常残留备份（按需显隐：没有残留时完全不渲染） =====
+                if (retainedSummary.names.isNotEmpty()) {
+                    val retainedMb = retainedSummary.totalBytes / (1024 * 1024)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .glassMaterialCard()
+                            .padding(horizontal = SettingsGeometry.CARD_PADDING_DP.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
+                                .clickable(onClickLabel = "清理残留备份", role = Role.Button) { confirmPurge = true }
+                                .padding(vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    "异常残留备份",
+                                    fontSize = 14.sp,
+                                    color = GlassPalette.Ink,
+                                    fontWeight = FontWeight(500),
+                                )
+                                Text(
+                                    "发现 ${retainedSummary.count} 份 · 约 $retainedMb MB · 点击清理",
+                                    fontSize = 12.sp,
+                                    color = GlassPalette.Ink3,
+                                )
+                            }
+                            Text("清理", fontSize = 13.sp, color = GlassPalette.Primary, fontWeight = FontWeight(600))
+                        }
+                    }
+
+                    if (confirmPurge) {
+                        OverlayDialog(
+                            show = true,
+                            title = "清理残留备份",
+                            summary = "仅删除上次异常中断遗留的孤立共享件备份，不影响当前已安装的音色与运行模型。",
+                            onDismissRequest = { confirmPurge = false },
+                        ) {
+                            GlassActionButton("确认清理", primary=true, onClick = {
+                                confirmPurge = false
+                                vm.purgeRetainedSharedTransactions()
+                            })
+                            Spacer(Modifier.height(8.dp))
+                            GlassActionButton("取消", onClick = { confirmPurge = false })
+                        }
+                    }
+                }
+
+                RomKeepAliveCard(settingsContext)
+            }
+        } }
+
+        // ===== 5. 诊断（端到端延迟 + 性能遥测：有界、可关闭、无网络上传） =====
+        GlassEntrance(4) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
+            SectionLabel2("诊断")
+            Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.SECTION_SPACING_DP.dp)) {
+                // ===== 延迟分解卡（3 轨重叠时间轴） =====
+                val blkSec = when (nativeTier) {
+                    "power_save" -> 0.50
+                    "advanced" -> 0.25
+                    else -> 0.30
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .glassMaterialCard()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(top = 16.dp),
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        Text(
+                            latencyMs?.toIntOrNull()?.let { "%.1f".format(it / 1000f) } ?: "—",
+                            fontSize = if (latencyMs == null) 22.sp else 40.sp,
+                            color = if (latencyMs == null) GlassPalette.Ink3 else GlassPalette.Ink,
+                            fontFamily = FontFamily.Monospace,
+                            letterSpacing = (-.04).sp,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight(700),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("秒", fontSize = 14.sp, color = GlassPalette.Ink3)
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = if (latencyMs == null) "待实测" else "脉冲回环实测",
+                            fontSize = 10.5.sp,
+                            color = if (latencyMs == null) GlassPalette.Ink3 else GlassPalette.Ok,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight(600),
+                            modifier = Modifier
+                                .clip(GlassPalette.PillShape)
+                                .background(if (latencyMs == null) GlassPalette.wellBackground() else GlassPalette.okSoft())
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                    if (latencyMs == null) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "未测量 · 此格只显示端到端实测值，没有就不猜",
+                            fontSize = 11.5.sp,
+                            color = GlassPalette.Ink3,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                    } else Spacer(Modifier.height(12.dp))
+                    LatencyTimeline(blockSec = blkSec.toFloat(), lastBlockMs = lastBlockMs, reduceMotion = motionOff)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "时间轴示意：步进叠在块长内，推理位于块末；总延迟还受系统缓冲影响",
+                        fontSize = 11.sp,
+                        color = GlassPalette.Ink3,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    LatencyInfoRow("块长", "%.2f s".format(blkSec), GlassPalette.Info)
+                    LatencyInfoRow("步进", "%.2f s".format((blkSec - 0.10).coerceAtLeast(0.05)), GlassPalette.Ok)
+                    LatencyInfoRow(
+                        "每块处理耗时",
+                        if (lastBlockMs > 0) "${lastBlockMs} ms" else "—",
+                        GlassPalette.Primary, last = true,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "来源：块长 / 步进取自引擎档位；每块处理耗时为本机实测；端到端为脉冲回环实测",
+                        fontSize = 10.sp,
+                        color = GlassPalette.Ink3,
                     )
                 }
+                val telemetryEnabled by vm.telemetryEnabled.collectAsStateWithLifecycle()
+                var audioTelemetryLine by remember { mutableStateOf(com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.compactStatusLine()) }
+                var uiTelemetryLine by remember { mutableStateOf(UiFrameTracker.shared.compactStatusLine()) }
+                LaunchedEffect(telemetryEnabled) {
+                    while (true) {
+                        audioTelemetryLine = com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.compactStatusLine()
+                        uiTelemetryLine = UiFrameTracker.shared.compactStatusLine()
+                        kotlinx.coroutines.delay(1000)
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .glassMaterialCard()
+                        .padding(horizontal = SettingsGeometry.CARD_PADDING_DP.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SettingsSwitchRow(
+                        title = "采集音频与界面帧遥测",
+                        subtitle = "本地有界环形缓存 · 关闭即零写入 · 绝不自动上传",
+                        checked = telemetryEnabled,
+                        onCheckedChange = vm::setTelemetryEnabled,
+                        last = true,
+                    )
+                    Text(
+                        text = audioTelemetryLine,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = GlassPalette.Ink2,
+                    )
+                    Text(
+                        text = uiTelemetryLine,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = GlassPalette.Ink3,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlassSmallActionButton(
+                            text = "复制并分享报告",
+                            onClick = {
+                                val report = vm.buildTelemetryReportMarkdown()
+                                val ok = RvcDiagnostics.exportTelemetryMarkdown(settingsContext, report)
+                                vm.postNotice(
+                                    if (ok) "遥测报告已复制到剪贴板并生成 Markdown 分享文件"
+                                    else "遥测报告导出失败，请重试",
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        GlassSmallActionButton(
+                            text = "清空采样",
+                            onClick = {
+                                vm.resetTelemetrySamples()
+                                audioTelemetryLine = com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.compactStatusLine()
+                                uiTelemetryLine = UiFrameTracker.shared.compactStatusLine()
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
             }
+        } }
 
-            // ===== 6. 关于与更新（独立归类，节奏舒展） =====
+        // ===== 6. 关于与更新 =====
+        GlassEntrance(4) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
             SectionLabel2("关于")
             Column(
                 modifier = Modifier
@@ -999,6 +958,55 @@ fun GlassSettingsScreen(
                 }
             }
         } }
+
+        // ===== 7. 开发者选项（仅供调试） =====
+        GlassEntrance(4) {
+            Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
+                SectionLabel2("开发者选项")
+                Column(
+                    Modifier.fillMaxWidth().glassMaterialCard().padding(SettingsGeometry.CARD_PADDING_DP.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
+                            .semantics { stateDescription = SettingsGeometry.expandState(developerSourceOpen) }
+                            .clickable(onClickLabel = SettingsGeometry.expandAction(developerSourceOpen, "内置模型源"), role = Role.Button) { developerSourceOpen = !developerSourceOpen },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(if (developerSourceOpen) "⌄ 内置模型源" else "› 内置模型源", color = GlassPalette.Primary, fontSize = 13.sp, fontWeight = FontWeight(600))
+                        Spacer(Modifier.weight(1f))
+                        Text("仅供调试", color = GlassPalette.Ink3, fontSize = 10.sp)
+                    }
+                    AnimatedVisibility(developerSourceOpen) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("自定义 GitHub catalog 源", color = GlassPalette.Ink, fontSize = 12.sp, fontWeight = FontWeight(600))
+                            DeveloperSourceInput(developerGithubCatalog) { developerGithubCatalog = it }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                GlassSmallActionButton("保存源地址", onClick = {
+                                    val parsed = if (developerGithubCatalog.startsWith("https://", true)) {
+                                        GitHubModelSource.fromRawCatalogUrl(developerGithubCatalog)
+                                    } else GitHubModelSource.fromRepository(developerGithubCatalog)
+                                    if (parsed != null) {
+                                        developerGithubCatalog = parsed.catalogUrl
+                                        AppPrefs.of(settingsContext, PrefStore.MAIN).edit()
+                                            .putString(PREF_GITHUB_CATALOG, parsed.catalogUrl).apply()
+                                        vm.postNotice("内置模型源已保存")
+                                    } else vm.postNotice("源地址格式无效，请填写 owner/repo 或 HTTPS catalog 地址")
+                                }, modifier = Modifier.weight(1f))
+                                GlassSmallActionButton("恢复默认", onClick = {
+                                    developerGithubCatalog = ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL
+                                    AppPrefs.of(settingsContext, PrefStore.MAIN).edit()
+                                        .putString(PREF_GITHUB_CATALOG, developerGithubCatalog).apply()
+                                    vm.postNotice("已恢复官方内置模型源")
+                                }, modifier = Modifier.weight(1f))
+                            }
+                            Text("普通用户不会看到地址、JSON 字段或目录格式；这里只用于开发调试。", color = GlassPalette.Ink3, fontSize = 10.sp)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1362,6 +1370,18 @@ private fun SectionLabel2(label: String) {
         color = GlassPalette.Ink2,
         fontWeight = androidx.compose.ui.text.font.FontWeight(600),
         modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp),
+    )
+}
+
+/** 【第二波 4a】卡片内的小节标题（深浅模式 / 强调色 / 触发模式…）：与分组标题拉开一级，统一字号与色阶。 */
+@Composable
+private fun SettingsSubLabel(label: String) {
+    Text(
+        text = label,
+        fontSize = 12.sp,
+        color = GlassPalette.Ink2,
+        fontWeight = androidx.compose.ui.text.font.FontWeight(600),
+        modifier = Modifier.padding(top = 2.dp),
     )
 }
 
