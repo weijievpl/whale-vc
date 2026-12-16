@@ -1,0 +1,23 @@
+/*
+ * Copyright (C) 2026 WhaleVC contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+package com.rvc.app
+
+import java.util.Locale
+
+/**
+ * 总线首页的面向用户文案（纯 JVM，可单测；去 AI 味 G4）。
+ * 当前音色的参数不再是三颗胶囊，而是一行纯文字。
+ */
+object BusHomeCopy {
+    fun paramsLine(key: Int, indexRate: Float, rmsMix: Float): String =
+        "音调 ${signed(key)} · 音色度 ${percent(indexRate)} · 音量比 ${percent(rmsMix)}"
+
+    private fun signed(value: Int): String = if (value > 0) "+$value" else value.toString()
+
+    private fun percent(fraction: Float): String {
+        val v = if (fraction.isNaN()) 0f else fraction.coerceIn(0f, 1f)
+        return String.format(Locale.ROOT, "%.0f%%", v * 100f)
+    }
+}
