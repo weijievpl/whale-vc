@@ -15,6 +15,9 @@ object AcousticTuning {
     /** A2：FCPE 严格清浊判定（关 = RVC 实时原值 0.006，气声易被判浊音）。 */
     const val KEY_FCPE_STRICT = "acoustic_fcpe_strict"
 
+    /** A3：块间淡化按相关度自适应（关 = 纯等增益，旧行为）。 */
+    const val KEY_ADAPTIVE_CROSSFADE = "acoustic_adaptive_crossfade"
+
     const val FCPE_THRESHOLD_STRICT = 0.02f
     const val FCPE_THRESHOLD_LEGACY = 0.006f
 
@@ -22,6 +25,7 @@ object AcousticTuning {
     data class EngineSwitches(
         val f0Refine: Boolean = true,
         val fcpeStrict: Boolean = true,
+        val adaptiveCrossfade: Boolean = true,
     ) {
         val fcpeThreshold: Float get() = if (fcpeStrict) FCPE_THRESHOLD_STRICT else FCPE_THRESHOLD_LEGACY
     }
@@ -33,6 +37,7 @@ object AcousticTuning {
         gapsFilled: Long,
         blipsRemoved: Long,
         spikesSmoothed: Long,
+        spliceLabel: String = "",
     ): String = buildString {
         append("A2 F0 后处理=").append(if (switches.f0Refine) "开" else "关（对照）")
         if (switches.f0Refine) {
@@ -42,5 +47,9 @@ object AcousticTuning {
             append(" · 孤立跳变 ").append(spikesSmoothed).append('）')
         }
         append(" | FCPE 阈值=").append(String.format(java.util.Locale.US, "%.3f", switches.fcpeThreshold))
+        if (spliceLabel.isNotBlank()) {
+            append(" | A3 拼接=").append(spliceLabel)
+            append(" · 淡化=").append(if (switches.adaptiveCrossfade) "相关度自适应" else "等增益（对照）")
+        }
     }
 }

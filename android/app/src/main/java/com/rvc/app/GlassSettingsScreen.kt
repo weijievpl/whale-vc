@@ -435,7 +435,8 @@ fun GlassSettingsScreen(
                 }
                 Text("拼接模式", fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(600))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    M3EngineChoice("FIXED_FADE", "固定淡化", "默认 · 50ms", spliceMode, vm::setSpliceMode, Modifier.weight(1f))
+                    M3EngineChoice("AUTO", "自动", "默认 · 按模型", spliceMode, vm::setSpliceMode, Modifier.weight(1f))
+                    M3EngineChoice("FIXED_FADE", "固定淡化", "50ms", spliceMode, vm::setSpliceMode, Modifier.weight(1f))
                     M3EngineChoice("SOLA", "SOLA2", "可选", spliceMode, vm::setSpliceMode, Modifier.weight(1f))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1278,6 +1279,9 @@ private fun AcousticTuningSwitches() {
     var fcpeStrict by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FCPE_STRICT, true))
     }
+    var adaptiveCrossfade by remember {
+        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_ADAPTIVE_CROSSFADE, true))
+    }
     SettingsSwitchRow(
         title = "播放端拐点限幅（A1）",
         subtitle = if (kneeLimiter) "−3dBFS 以下完全透明，只压过响的部分，即时生效" else "对照：全程 tanh 软削（旧行为）",
@@ -1304,6 +1308,15 @@ private fun AcousticTuningSwitches() {
         onCheckedChange = { on ->
             fcpeStrict = on
             prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_FCPE_STRICT, on).apply()
+        },
+    )
+    SettingsSwitchRow(
+        title = "块间淡化自适应（A3）",
+        subtitle = if (adaptiveCrossfade) "按相关度在等增益与等功率间过渡，气声不再忽弱，下次开启变声生效" else "对照：纯等增益淡化（旧行为）",
+        checked = adaptiveCrossfade,
+        onCheckedChange = { on ->
+            adaptiveCrossfade = on
+            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_ADAPTIVE_CROSSFADE, on).apply()
         },
         last = true,
     )

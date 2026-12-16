@@ -111,7 +111,8 @@ import xml.etree.ElementTree as ET
 # Perf P8 event-driven inject arbiter (recording callback wake-up + 10s fallback + on-time cooling read + developer A/B switch), injection chain untouched (+9=1556); only increase.
 # Acoustic A1 playback knee limiter replaces always-on tanh (bit-exact below -3 dBFS, peaks <= -1 dBFS, stats + developer A/B) (+5=1561); only increase.
 # Acoustic A2 F0Refiner (octave fold with majority vote, gap fill, blip removal, spike smoothing, symmetric median, cross-block carry) + configurable FCPE threshold (+8=1569); only increase.
-DEFAULT_MIN_TESTS = 1569
+# Acoustic A3 AUTO splice by real phase lock, SOLA2 search +-8.5ms (60 Hz), correlation-adaptive crossfade removes the ~3 dB dip, one-time AUTO migration (+6=1575); only increase.
+DEFAULT_MIN_TESTS = 1575
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

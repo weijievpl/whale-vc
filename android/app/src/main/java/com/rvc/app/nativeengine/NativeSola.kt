@@ -2,19 +2,25 @@ package com.rvc.app.nativeengine
 
 /*
  * Copyright (C) 2026 WhaleVC Contributors.
- * SOLA2 is calibrated for 48 kHz by the M2/M3 asset archive. Output length is fixed per hop;
- * FIXED_FADE remains the default until device-side listening approves SOLA2.
+ * SOLA2 is calibrated for 48 kHz by the M2/M3 asset archive. Output length is fixed per hop.
+ * 【声学 A3】默认拼接为 AUTO：相位锁定真正生效的模型用固定淡化，没有相位锁定的模型用 SOLA2（见 SplicePolicy）。
  * This project is distributed under GNU General Public License v3.0.
  */
 
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** Fixed-hop SOLA2. F=1920, S=480 and XF=2400 at 48 kHz. */
+/**
+ * Fixed-hop SOLA2 at 48 kHz: F=1584（33ms 淡化）, S=816（±408 样本 = ±8.5ms，覆盖 60Hz 低沉男声一个周期）, XF=2400。
+ *
+ * 【声学 A3】淡化按相关度自适应：两段越相关越接近等增益（同相信号不鼓包），越不相关越接近等功率
+ * （气声 / 齿音等不相关内容在块边界不再凹陷约 3dB）。adaptive=false 时退回纯等增益（旧行为）。
+ */
 internal class NativeSola(
-    val fadeSamples: Int = 1920,
-    val searchSamples: Int = 480,
+    val fadeSamples: Int = 1584,
+    val searchSamples: Int = 816,
     val overlap: Int = NativeRvcEngine.XF,
 ) {
     init {
@@ -25,6 +31,19 @@ internal class NativeSola(
 
     private var previousY: FloatArray? = null
     private var previousD = 0
+    private val solaPowerIn = FloatArray(fadeSamples) { (sin(0.5 * PI * (it + 0.5) / fadeSamples)).toFloat() }
+    private val solaPowerOut = FloatArray(fadeSamples) { (cos(0.5 * PI * (it + 0.5) / fadeSamples)).toFloat() }
+    private val fixedPowerIn = FloatArray(overlap) { (sin(0.5 * PI * (it + 0.5) / overlap)).toFloat() }
+    private val fixedPowerOut = FloatArray(overlap) { (cos(0.5 * PI * (it + 0.5) / overlap)).toFloat() }
+
+    /** SOLA 是否已有上一块（模式刚切到 SOLA 时没有，需要先 [prime]）。 */
+    fun hasPrior(): Boolean = previousY != null
+
+    /** 模式切到 SOLA 的那一块走固定淡化，同时把本块记成 SOLA 的上一块。 */
+    fun prime(y: FloatArray) {
+        previousY = y.copyOf()
+        previousD = 0
+    }
 
     data class Spliced(val pcm: FloatArray, val nextTail: FloatArray, val shift: Int)
 
@@ -33,7 +52,7 @@ internal class NativeSola(
      * previousY[BLOCK_S + previousD + i]. Current reads use curAt so negative search offsets
      * map to the already buffered previous tail instead of indexing y[-n].
      */
-    fun splice(prevTail: FloatArray?, y: FloatArray, blockSamples: Int): Spliced {
+    fun splice(prevTail: FloatArray?, y: FloatArray, blockSamples: Int, adaptive: Boolean = true): Spliced {
         require(prevTail == null || prevTail.size == overlap) { "prevTail 长度须 == XF=$overlap" }
         require(y.size >= blockSamples + overlap) { "生成器输出长度不足：${y.size} < ${blockSamples + overlap}" }
         val prior = previousY
@@ -65,13 +84,16 @@ internal class NativeSola(
                 if (corr > bestCorr) { bestCorr = corr; bestD = d }
             }
         }
+        val alpha = if (adaptive) adaptiveAlpha(bestCorr) else 1f
         val out = FloatArray(blockSamples)
         for (i in 0 until blockSamples) {
             val current = curAt(prevTail, y, i + bestD)
             if (i < f) {
                 val reference = prior[refStart + i]
-                val fadeIn = (0.5 - 0.5 * cos(PI * (i + 0.5) / f)).toFloat()
-                out[i] = reference * (1f - fadeIn) + current * fadeIn
+                val gainIn = (0.5 - 0.5 * cos(PI * (i + 0.5) / f)).toFloat()
+                val wIn = alpha * gainIn + (1f - alpha) * solaPowerIn[i]
+                val wOut = alpha * (1f - gainIn) + (1f - alpha) * solaPowerOut[i]
+                out[i] = reference * wOut + current * wIn
             } else out[i] = current
         }
         // Keep only the generator's pure lookahead. Do not cache the crossfaded output here.
@@ -92,14 +114,19 @@ internal class NativeSola(
         else -> y[0]
     }
 
-    /** Fixed 50 ms cosine fade. */
-    fun fixedFade(prevTail: FloatArray, y: FloatArray, blockSamples: Int, fadeIn: FloatArray): Spliced {
+    /** Fixed 50 ms cosine fade（adaptive 时按两段相关度在等增益与等功率之间插值）。 */
+    fun fixedFade(prevTail: FloatArray, y: FloatArray, blockSamples: Int, fadeIn: FloatArray, adaptive: Boolean = true): Spliced {
         require(prevTail.size == overlap && fadeIn.size == overlap)
         require(y.size >= blockSamples + overlap)
+        val alpha = if (adaptive) adaptiveAlpha(correlation(prevTail, y, overlap)) else 1f
         val out = FloatArray(blockSamples)
         for (i in out.indices) {
             var value = y[i]
-            if (i < overlap) value = prevTail[i] * (1f - fadeIn[i]) + value * fadeIn[i]
+            if (i < overlap) {
+                val wIn = alpha * fadeIn[i] + (1f - alpha) * fixedPowerIn[i]
+                val wOut = alpha * (1f - fadeIn[i]) + (1f - alpha) * fixedPowerOut[i]
+                value = prevTail[i] * wOut + value * wIn
+            }
             out[i] = value
         }
         return Spliced(out, y.copyOfRange(blockSamples, blockSamples + overlap), 0)
@@ -109,6 +136,23 @@ internal class NativeSola(
 
     companion object {
         const val SILENCE_FADE_SAMPLES = 240 // 5 ms @48 kHz
+
+        /** 相关度 → 等增益权重 α：≤ 0 全等功率，≥ 1 全等增益。两段都近乎静音时按等增益（无所谓）。 */
+        fun adaptiveAlpha(correlation: Double): Float = correlation.coerceIn(0.0, 1.0).toFloat()
+
+        /** a 与 b 前 n 个样本的归一化互相关；能量近零时返回 1。 */
+        fun correlation(a: FloatArray, b: FloatArray, n: Int): Double {
+            var dot = 0.0
+            var ea = 0.0
+            var eb = 0.0
+            for (i in 0 until n) {
+                val x = a[i].toDouble()
+                val z = b[i].toDouble()
+                dot += x * z; ea += x * x; eb += z * z
+            }
+            if (ea <= 1e-12 || eb <= 1e-12) return 1.0
+            return dot / sqrt(ea * eb)
+        }
 
         /** Fade the pending model lookahead into exact zero; unused output samples stay silent. */
         fun fadeOutToSilence(previousTail: FloatArray?, outputSamples: Int, fadeSamples: Int): FloatArray {
