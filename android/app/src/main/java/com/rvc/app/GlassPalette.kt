@@ -614,6 +614,9 @@ object GlassPalette {
     fun libraryPlayingButtonBg(): Color = Primary
     fun libraryCoverButtonInk(): Color = Color.White
     fun libraryPlayingButtonInk(): Color = OnPrimary
+    /** 【第二波 5b】下载中封面压暗遮罩与进度环轨道（环与百分比用 libraryCoverButtonInk）。 */
+    fun libraryCoverDim(): Color = Color.Black.copy(alpha = if (isLight()) .42f else .52f)
+    fun libraryProgressTrack(): Color = Color.White.copy(alpha = .28f)
     /** 「＋ 导入模型」虚线卡。 */
     fun libraryImportTileBg(): Color = Primary.copy(alpha = if (isLight()) .05f else .07f)
     fun libraryImportTileDash(): Color = Ink3.copy(alpha = if (isLight()) .55f else .45f)

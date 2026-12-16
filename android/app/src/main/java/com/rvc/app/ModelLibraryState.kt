@@ -282,3 +282,83 @@ object ModelSearchPolicy {
         else -> "搜索魔搭社区（留空搜 $DEFAULT_COMMUNITY_QUERY）"
     }
 }
+
+/**
+ * 【第二波 5b】下载 / 导入进度的显示口径（纯 JVM，可单测）。
+ *
+ * 下载器按数据块回调进度，可能每秒上百次；界面只按 5% 档位刷新：同一档内的进度变化
+ * 不产生新的显示值（配合 distinctUntilChanged），所以只有档位变化时才重绘那一张卡与任务条。
+ */
+object DownloadProgressPolicy {
+    const val BUCKET = 5
+
+    data class View(val voiceId: String, val percent: Int, val phase: String)
+
+    fun bucket(percent: Int): Int = (percent.coerceIn(0, 100) / BUCKET) * BUCKET
+
+    /** 与 VoicePlazaController 的进度分段一致：0–4 准备、5–71 下载、72–75 校验、76–96 量化、97+ 注册收尾。 */
+    fun phase(percent: Int): String = when {
+        percent >= 97 -> "正在注册音色"
+        percent >= 76 -> "本机量化中"
+        percent >= 72 -> "正在校验文件"
+        percent >= 5 -> "下载中"
+        else -> "正在准备"
+    }
+
+    fun view(voiceId: String?, rawPercent: Int?): View? =
+        if (voiceId == null || rawPercent == null) null else View(voiceId, bucket(rawPercent), phase(rawPercent))
+}
+
+/**
+ * 【第二波 5b】音色库底部任务条（纯 JVM，可单测）：导入 / 下载期间迷你条切换为任务条。
+ * 同一时刻只显示一个任务，优先级：内置音色下载 > 魔搭社区导入 > 本地 .pth / ZIP 导入。
+ * 只有真正能取消的任务才给「取消」（零假按钮）。
+ */
+object LibraryTaskPolicy {
+    enum class Kind { BUILTIN_DOWNLOAD, COMMUNITY_IMPORT, LOCAL_IMPORT }
+
+    data class Task(
+        val kind: Kind,
+        val title: String,
+        val detail: String,
+        val percent: Int,
+        val cancellable: Boolean,
+    )
+
+    fun current(
+        builtin: DownloadProgressPolicy.View?,
+        builtinName: String?,
+        builtinCancellable: Boolean,
+        builtinCancelling: Boolean,
+        communityImporting: Boolean,
+        communityStage: String,
+        communityPercent: Int,
+        localImporting: Boolean,
+        localStage: String?,
+        localPercent: Int,
+        localCancellable: Boolean,
+    ): Task? = when {
+        builtin != null -> Task(
+            kind = Kind.BUILTIN_DOWNLOAD,
+            title = "正在下载「${builtinName?.takeIf { it.isNotBlank() } ?: "内置音色"}」",
+            detail = if (builtinCancelling) "正在取消…" else "${builtin.phase} · ${builtin.percent}%",
+            percent = builtin.percent,
+            cancellable = builtinCancellable && !builtinCancelling,
+        )
+        communityImporting -> Task(
+            kind = Kind.COMMUNITY_IMPORT,
+            title = "正在导入魔搭模型",
+            detail = communityStage.ifBlank { "正在准备社区模型…" },
+            percent = DownloadProgressPolicy.bucket(communityPercent),
+            cancellable = true,
+        )
+        localImporting -> Task(
+            kind = Kind.LOCAL_IMPORT,
+            title = "正在导入本地模型",
+            detail = localStage?.takeIf { it.isNotBlank() } ?: "正在导入…",
+            percent = DownloadProgressPolicy.bucket(localPercent),
+            cancellable = localCancellable,
+        )
+        else -> null
+    }
+}
