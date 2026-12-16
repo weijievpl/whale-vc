@@ -106,6 +106,7 @@ fun GlassRackScreen(
     val compMakeup by vm.compMakeupDb.collectAsStateWithLifecycle()
     val deessOn by vm.deesserOn.collectAsStateWithLifecycle()
     val deessTh by vm.deesserThresholdDb.collectAsStateWithLifecycle()
+    val reverbOn by vm.reverbOn.collectAsStateWithLifecycle()
 
     val rackContentAlpha by animateFloatAsState(
         targetValue = if (rackEnabled) 1f else .68f,
@@ -128,6 +129,7 @@ fun GlassRackScreen(
         highpassHz = hpHz,
         deesserOn = deessOn,
         deesserThresholdDb = deessTh,
+        reverbOn = reverbOn,
     )
     val activePreset = EchidnaRackPresets.all.firstOrNull { EchidnaRackPresets.matches(it, liveRackParams) }
 
@@ -172,21 +174,13 @@ fun GlassRackScreen(
         if (RackSegments.showsRackModules(segment)) {
         GlassEntrance(1) {
             Column(verticalArrangement=Arrangement.spacedBy(AudioPanelTokens.InnerGapDp.dp)) {
-                Text("广播级机架预设",fontSize=AudioPanelTokens.GroupHintSp.sp,color=GlassPalette.Ink2,modifier=Modifier.padding(start=6.dp))
+                Text("音色搭子 · 场景预设",fontSize=AudioPanelTokens.GroupHintSp.sp,color=GlassPalette.Ink2,modifier=Modifier.padding(start=6.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     EchidnaRackPresets.all.forEach { preset ->
                         GlassSelectableCapsule(
                             text = preset.title,
                             selected = preset.id == activePreset?.id,
-                            onClick = {
-                                val p=EchidnaRackPresets.safeParams(preset)
-                                vm.setRackEnabled(preset.id!=EchidnaRackPresets.Id.BYPASS)
-                                vm.setHighpassOn(p.highpassOn);vm.setHighpassHz(p.highpassHz)
-                                vm.setGateOn(p.gateOn);vm.setGateThresholdDb(p.gateThresholdDb)
-                                vm.setEqOn(p.eqOn);p.eqGains.forEachIndexed{ i,g->vm.setEqGain(i,g) }
-                                vm.setCompOn(p.compOn);vm.setCompThresholdDb(p.compThresholdDb);vm.setCompRatio(p.compRatio);vm.setCompMakeupDb(p.compMakeupDb)
-                                vm.setDeesserOn(p.deesserOn);vm.setDeesserThresholdDb(p.deesserThresholdDb)
-                            },
+                            onClick = { vm.applyRackPreset(preset) },
                         )
                     }
                 }
@@ -196,6 +190,17 @@ fun GlassRackScreen(
                     color = GlassPalette.Ink3,
                     modifier = Modifier.padding(start = 6.dp),
                 )
+                // 【声学 B3】场景预设的推荐音色参数：只展示，用户点了才写入当前音色。
+                activePreset?.voice?.let { hint ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(hint.summary(), fontSize = WhaleType.Micro, color = GlassPalette.Ink2, modifier = Modifier.weight(1f))
+                        GlassMicroCapsule(text = "套用推荐参数", onClick = { vm.applyVoiceHint(hint) })
+                    }
+                }
             }
         }
         // ===== 总开关卡 =====

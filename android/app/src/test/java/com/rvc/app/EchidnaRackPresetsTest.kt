@@ -5,7 +5,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class EchidnaRackPresetsTest {
- @Test fun sixPresetsAvailable(){assertEquals(6,EchidnaRackPresets.all.size)}
+ // 【声学 B3】场景预设 v2：直通 + 6 个场景 + 游戏抗噪 + 深夜轻声（「清甜女声 / 人声增亮」并入男变女与播音磁性）。
+ @Test fun sixPresetsAvailable(){assertEquals(9,EchidnaRackPresets.all.size)}
  @Test fun everyBuiltinPresetPassesValidation(){assertTrue(EchidnaRackPresets.all.all{EchidnaRackPresets.validate(it)})}
  @Test fun bypassPresetIsUnity(){val p=EchidnaRackPresets.all.first{it.id==EchidnaRackPresets.Id.BYPASS};assertEquals(1f,p.maxLinearGain,0f)}
  @Test fun noPresetExceedsDeclaredTwoX(){assertTrue(EchidnaRackPresets.all.all{it.maxLinearGain<=2f})}

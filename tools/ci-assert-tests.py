@@ -116,7 +116,8 @@ import xml.etree.ElementTree as ET
 # Acoustic A5 per-frame index rate (low-energy x0.3, zero-rate frames skip search) + per-frame protect weights, calibrator protect direction / rounding / child-voice fold fixes (+6=1584); only increase.
 # Acoustic B1 rack split: pre stage HPF + gate on capture, post stage EQ / compressor / reverb on the synthesis thread after RVC (silence blocks too), mailbox config (+5=1589); only increase.
 # Acoustic B2 split-band de-esser in whale_dsp_rack.hpp (post stage, before the compressor) + JSON / prefs / rack UI wiring, no CMake change (+3=1592); only increase.
-DEFAULT_MIN_TESTS = 1592
+# Acoustic B3 scene presets v2 (M2F / F2M / clean / anchor / elder / child) with explicit-tap voice hints, one-shot applyRackPreset, reverb + de-esser in matching (+5=1597); only increase.
+DEFAULT_MIN_TESTS = 1597
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
