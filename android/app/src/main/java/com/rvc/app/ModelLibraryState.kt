@@ -219,7 +219,10 @@ object ModelLibraryGeometry {
     const val COVER_CORNER_DP = com.rvc.app.ui.design.WhaleTokens.Radius.medium
     const val COVER_ASPECT_RATIO = 1f
 
-    /** 页面自身的基础阅读留白（与 Shell 的 pagePadding.bottom 一致）。 */
+    /**
+     * 无悬浮底栏时的基础阅读留白。【镂空悬浮底栏】实际页面由 Shell 传入
+     * [FloatingBarGeometry.contentBottomDp]（胶囊占高 + 手势条 + 安全余量）作为基础留白。
+     */
     const val PAGE_BASE_BOTTOM_DP = 28f
     const val MINI_BAR_HEIGHT_DP = 64f
     const val MINI_BAR_GAP_DP = 10f
@@ -234,9 +237,12 @@ object ModelLibraryGeometry {
     const val FILTER_POPUP_OFFSET_DP = FILTER_BUTTON_HEIGHT_DP + 8f
     const val FILTER_POPUP_MAX_WIDTH_DP = 340f
 
-    /** 网格底部 contentPadding：迷你条可见时让最后一行能完整滚到迷你条上方。 */
-    fun gridBottomPaddingDp(miniBarVisible: Boolean): Float =
-        PAGE_BASE_BOTTOM_DP + if (miniBarVisible) MINI_BAR_HEIGHT_DP + MINI_BAR_GAP_DP else 0f
+    /**
+     * 网格底部 contentPadding：在页面基础留白（Shell 给的悬浮底栏避让）之上，
+     * 迷你条可见时再加迷你条高度 + 间距，保证最后一行能完整滚到迷你条上方。
+     */
+    fun gridBottomPaddingDp(miniBarVisible: Boolean, baseBottomDp: Float = PAGE_BASE_BOTTOM_DP): Float =
+        baseBottomDp.coerceAtLeast(0f) + if (miniBarVisible) MINI_BAR_HEIGHT_DP + MINI_BAR_GAP_DP else 0f
 }
 
 /**

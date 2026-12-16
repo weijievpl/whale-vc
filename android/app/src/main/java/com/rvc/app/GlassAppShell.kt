@@ -37,6 +37,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -122,7 +124,7 @@ private class GlassTabLifecycleOwner : androidx.lifecycle.LifecycleOwner {
  * 所有六种 skin × theme 组合共享本体尺寸、项目槽位、indicator 形状和动效。
  */
 internal object GlassBottomNavGeometry {
-    val BarHeight: Dp = 66.dp
+    val BarHeight: Dp = FloatingBarGeometry.BAR_HEIGHT_DP.dp
     val HorizontalInset: Dp = 18.dp
     // True concentric capsule: outer R=32dp, inner R=26dp -> symmetric 6dp gap on top/bottom/left/right.
     val IndicatorHeight: Dp = 52.dp
@@ -205,10 +207,13 @@ fun GlassAppShell(
     val density = LocalDensity.current
     val safeInsets = WindowInsets.safeDrawing
     val safeTop = with(density) { safeInsets.getTop(this).toDp() }
-    val safeBottom = with(density) { safeInsets.getBottom(this).toDp() }
-    // The page viewport ends exactly at the tab bar's top. Its own bottom padding is
-    // only reading clearance; content cannot render under tab labels.
-    val pagePadding = remember(safeTop) { PaddingValues(top = safeTop + 6.dp, bottom = 28.dp) }
+    // 【镂空悬浮底栏】页面贯通到屏幕底部，滚动内容从悬浮胶囊两侧与下方穿过；
+    // 四页滚动末尾统一留出「胶囊占高 + 手势条 + 安全余量」，最后一项总能完整露在胶囊上方。
+    val navBottom = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
+    val imeBottom = with(density) { WindowInsets.ime.getBottom(this).toDp() }
+    val pagePadding = remember(safeTop, navBottom) {
+        PaddingValues(top = safeTop + 6.dp, bottom = FloatingBarGeometry.contentBottomDp(navBottom.value).dp)
+    }
     val themeContext = LocalContext.current
     val themeStore = remember(themeContext) { com.rvc.app.theme.CustomThemeStore(themeContext) }
     val themeVersion by com.rvc.app.theme.CustomThemeStore.changes.collectAsState()
@@ -364,8 +369,9 @@ fun GlassAppShell(
         }
 
         Box(
+            // 不再在底栏上方提前裁切；只在软键盘弹出时抬到键盘上方（输入框照常可见）。
             modifier = Modifier.fillMaxSize().clipToBounds()
-                .padding(bottom = GlassBottomNavGeometry.BarHeight + safeBottom + 8.dp),
+                .padding(bottom = FloatingBarGeometry.imeLiftDp(imeBottom.value, navBottom.value).dp),
         ) {
             tabs.forEachIndexed { index, tab ->
                 if (index in visitedTabs) {
@@ -456,18 +462,15 @@ fun GlassAppShell(
         Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(safeTop + 28.dp).background(
             androidx.compose.ui.graphics.Brush.verticalGradient(listOf(GlassPalette.Bg.copy(alpha = .85f), androidx.compose.ui.graphics.Color.Transparent))))
 
-        // 渐隐层让页面内容视觉上滚到底栏之后，而不是被一条硬边截断。
-        BottomScrim(
-            height = GlassBottomNavGeometry.BarHeight + 36.dp,
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
+        // 【镂空悬浮底栏】不再铺 102dp 的底部渐变洗白挡板：内容直接从胶囊两侧与下方穿过，
+        // 胶囊靠自身近不透明底色 + 描边 + 轻阴影与内容分层（零模糊、少一层全宽绘制）。
         // 原型 .tabs：height=66、top highlight pill（pl）跟随 tab 位置。
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(start = GlassBottomNavGeometry.HorizontalInset, end = GlassBottomNavGeometry.HorizontalInset, bottom = 10.dp)
+                .padding(start = GlassBottomNavGeometry.HorizontalInset, end = GlassBottomNavGeometry.HorizontalInset, bottom = FloatingBarGeometry.BAR_BOTTOM_GAP_DP.dp)
                 .height(GlassBottomNavGeometry.BarHeight),
         ) {
             WhaleSlidingBottomBar(
@@ -493,7 +496,7 @@ fun GlassAppShell(
         } // 底栏 Box（WhaleSlidingBottomBar）在 Notice 之前闭合
 
         // ===== 【第一波 1a】全局 vm.notice 提示条 → 顶部提示胶囊 =====
-        // 声明在 BottomScrim 与底栏（WhaleSlidingBottomBar）**之后**：z-order 最高，不被页面或底栏遮挡。
+        // 声明在页面与底栏（WhaleSlidingBottomBar）**之后**：z-order 最高，不被页面或底栏遮挡。
         // 旧版固定在底栏上方 BarHeight + 22dp，直接浮在页面内容上：首页压住「实时延迟」卡，
         // 音色库几乎整块盖住「当前音色」迷你条并抢走 ▶ 的点击。现在移到状态栏下方居中：
         // statusBarsPadding() + NoticeGeometry.extraTopDp，顶边一律落在收起态灵动岛（贴挖孔 6dp + 40dp）之下再留 8dp，

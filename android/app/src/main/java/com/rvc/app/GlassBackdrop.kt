@@ -408,20 +408,6 @@ private fun bakeFrostFog(w: Int, h: Int, base: Color, blobs: List<FrostFogTokens
     return image
 }
 
-@Composable
-fun BottomScrim(height: Dp, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(height)
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color.Transparent, GlassPalette.Bg.copy(alpha = .92f)),
-                ),
-            ),
-    )
-}
-
 /** Debug 构建的几何日志；release 不注册回调。 */
 fun Modifier.debugBounds(tag: String, enabled: Boolean): Modifier =
     if (!enabled) this else onGloballyPositioned { c ->
