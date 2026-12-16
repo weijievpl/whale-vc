@@ -41,13 +41,13 @@ class SettingsRegroupTest {
     @Test
     fun formerlyBareGroupsNowLiveInCards() {
         val appearance = group("外观")
-        assertTrue("外观：深浅 / 强调色 / 照片 / 减弱动效收进同一张卡", appearance.contains(".glassMaterialCard()"))
+        assertTrue("外观：深浅 / 强调色 / 照片 / 减弱动效收进同一组底面", appearance.contains(".whaleGroupSurface()"))
         for (sub in listOf("SettingsSubLabel(\"深浅模式\")", "SettingsSubLabel(\"强调色\")", "SettingsSubLabel(\"自定义照片背景\")")) {
             assertTrue("外观卡缺少 $sub", appearance.contains(sub))
         }
         assertTrue("减弱动效改为卡内开关行", appearance.contains("title = \"减弱动效\""))
         val floating = group("悬浮与快捷")
-        assertTrue("灵动岛与音量键收进卡片", floating.contains(".glassMaterialCard()"))
+        assertTrue("灵动岛与音量键收进同一组底面", floating.contains(".whaleGroupSurface()"))
         assertTrue(floating.contains("title=\"灵动岛悬浮工作台\""))
         assertTrue(floating.contains("title = \"物理音量键盲操\""))
         assertTrue("诊断组同时承载延迟与遥测", group("诊断").let { it.contains("LatencyTimeline(") && it.contains("vm::setTelemetryEnabled") })
