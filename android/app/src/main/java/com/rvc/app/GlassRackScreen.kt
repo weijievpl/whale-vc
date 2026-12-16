@@ -159,7 +159,7 @@ fun GlassRackScreen(
                             .semantics { this.selected = active },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(seg.label, color = if (active) GlassPalette.Primary else GlassPalette.Ink2, fontSize = 13.sp,
+                        Text(seg.label, color = if (active) GlassPalette.Primary else GlassPalette.Ink2, fontSize = WhaleType.Callout,
                             fontWeight = FontWeight(if (active) 700 else 500), maxLines = 1)
                     }
                 }
@@ -187,7 +187,7 @@ fun GlassRackScreen(
                 }
                 Text(
                     text = activePreset?.subtitle ?: "点选预设快速套用；手改任一滑杆即回到自定义参数",
-                    fontSize = 10.sp,
+                    fontSize = WhaleType.Micro,
                     color = GlassPalette.Ink3,
                     modifier = Modifier.padding(start = 6.dp),
                 )
@@ -211,13 +211,13 @@ fun GlassRackScreen(
                     ) {
                         Text(
                             text = "效果机架",
-                            fontSize = 15.5.sp,
+                            fontSize = WhaleType.Headline,
                             color = GlassPalette.Ink,
                             fontWeight = FontWeight(700),
                         )
                         Text(
                             text = if (rackEnabled) "已串联" else "已旁路",
-                            fontSize = 10.sp,
+                            fontSize = WhaleType.Micro,
                             color = if (rackEnabled) GlassPalette.Ok else GlassPalette.Ink3,
                             fontWeight = FontWeight(600),
                             modifier = Modifier
@@ -228,7 +228,7 @@ fun GlassRackScreen(
                     }
                     Text(
                         text = "人声先过机架再变声，更干净通透",
-                        fontSize = 12.sp,
+                        fontSize = WhaleType.Caption,
                         color = GlassPalette.Ink3,
                         maxLines = 1,
                     )
@@ -252,14 +252,14 @@ fun GlassRackScreen(
                 ) {
                     Text(
                         text = "效果链顺序",
-                        fontSize = 12.sp,
+                        fontSize = WhaleType.Caption,
                         color = GlassPalette.Ink2,
                         fontWeight = FontWeight(600),
                     )
                     Spacer(Modifier.weight(1f))
                     Text(
                         text = if (rackEnabled) "$activeModuleCount / 4 模块开启" else "直通旁路中",
-                        fontSize = 11.sp,
+                        fontSize = WhaleType.Micro,
                         color = if (rackEnabled) GlassPalette.Primary else GlassPalette.Ink3,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight(600),
@@ -303,7 +303,7 @@ fun GlassRackScreen(
                 }
                 Text(
                     text = "机架当前处于旁路状态，开启上方「效果机架」后即可实时生效与调参",
-                    fontSize = 11.5.sp,
+                    fontSize = WhaleType.Caption,
                     color = GlassPalette.Ink2,
                 )
             }
@@ -333,19 +333,19 @@ fun GlassRackScreen(
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = "专业参数精调",
-                            fontSize = 14.5.sp,
+                            fontSize = WhaleType.Body,
                             color = GlassPalette.Ink,
                             fontWeight = FontWeight(600),
                         )
                         Text(
                             text = if (expertExpanded) "高通 / 噪声门 / 五段均衡 / 压缩器" else "已启用 $activeModuleCount 个模块 · 点击展开微调",
-                            fontSize = 11.5.sp,
+                            fontSize = WhaleType.Caption,
                             color = GlassPalette.Ink3,
                         )
                     }
                     Text(
                         text = if (expertExpanded) "收起" else "展开",
-                        fontSize = 12.sp,
+                        fontSize = WhaleType.Caption,
                         color = GlassPalette.Primary,
                         fontWeight = FontWeight(600),
                     )
@@ -490,7 +490,7 @@ fun GlassSwitch(
             .debugBounds("switch", BuildConfig.DEBUG),
         contentAlignment = Alignment.Center,
     ) {
-        val pill = RoundedCornerShape(99.dp)
+        val pill = WhaleRadius.Pill
         Box(
             modifier = Modifier
                 .width(48.dp)
@@ -578,7 +578,7 @@ private fun GlassPill(label: String, on: Boolean) {
         animationSpec = if (reduceMotion) snap() else tween(260),
         label = "rack-pill-border-$label",
     )
-    val pillShape = RoundedCornerShape(99.dp)
+    val pillShape = WhaleRadius.Pill
     Row(
         modifier = Modifier
             .then(
@@ -603,7 +603,7 @@ private fun GlassPill(label: String, on: Boolean) {
         )
         Text(
             text = label,
-            fontSize = 12.sp,
+            fontSize = WhaleType.Caption,
             color = pillTextColor,
             fontWeight = FontWeight(if (on) 600 else 500),
         )
@@ -626,7 +626,7 @@ private fun ChainArrow(active: Boolean) {
 /** DSP 模块线性向量图标徽章（高通 / 噪声门 / 均衡器 / 压缩器 / 总机架） */
 @Composable
 private fun RackModuleIcon(kind: String, active: Boolean) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = WhaleRadius.Small
     val bg = if (active) GlassPalette.primarySoft() else GlassPalette.wellBackground()
     val rim = if (active) GlassPalette.primaryRim() else GlassPalette.wellBorder()
     val tint = if (active) GlassPalette.Primary else GlassPalette.Ink3
@@ -773,18 +773,18 @@ private fun HpfCurvePreview(cutoffHz: Float) {
                 .padding(start = 12.dp, end = 12.dp, bottom = 3.dp),
         ) {
             val w = maxWidth
-            Text("20Hz", fontSize = 9.sp, color = GlassPalette.Ink3, fontFamily = FontFamily.Monospace, modifier = Modifier.align(Alignment.CenterStart))
+            Text("20Hz", fontSize = WhaleType.Micro, color = GlassPalette.Ink3, fontFamily = FontFamily.Monospace, modifier = Modifier.align(Alignment.CenterStart))
             Text(
-                "100Hz", fontSize = 9.sp, color = GlassPalette.Ink3, fontFamily = FontFamily.Monospace,
+                "100Hz", fontSize = WhaleType.Micro, color = GlassPalette.Ink3, fontFamily = FontFamily.Monospace,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.width(34.dp).offset(x = (w * freqFrac(100f) - 17.dp).coerceAtLeast(24.dp)),
             )
             Text(
-                "300Hz", fontSize = 9.sp, color = GlassPalette.Ink3, fontFamily = FontFamily.Monospace,
+                "300Hz", fontSize = WhaleType.Micro, color = GlassPalette.Ink3, fontFamily = FontFamily.Monospace,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.width(34.dp).offset(x = w * freqFrac(300f) - 17.dp),
             )
-            Text("2kHz", fontSize = 9.sp, color = GlassPalette.Ink3, fontFamily = FontFamily.Monospace, modifier = Modifier.align(Alignment.CenterEnd))
+            Text("2kHz", fontSize = WhaleType.Micro, color = GlassPalette.Ink3, fontFamily = FontFamily.Monospace, modifier = Modifier.align(Alignment.CenterEnd))
         }
     }
 }
@@ -833,7 +833,7 @@ private fun GateCurvePreview(thresholdDb: Float) {
         }
         Text(
             text = "门限 ${thresholdDb.toInt()} dB",
-            fontSize = 9.5.sp,
+            fontSize = WhaleType.Micro,
             color = GlassPalette.Ink3,
             fontFamily = FontFamily.Monospace,
             modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 10.dp, vertical = 5.dp),
@@ -893,7 +893,7 @@ private fun EqCurvePreview(gains: List<Float>) {
             listOf("低", "中低", "中", "中高", "高").forEach {
                 Text(
                     text = it,
-                    fontSize = 9.sp,
+                    fontSize = WhaleType.Micro,
                     color = GlassPalette.Ink3,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     modifier = Modifier.weight(1f),
@@ -944,7 +944,7 @@ private fun CompCurvePreview(thresholdDb: Float, ratio: Float, makeupDb: Float) 
         }
         Text(
             text = "${thresholdDb.toInt()}dB · ${"%.1f".format(ratio)}:1 · +${"%.1f".format(makeupDb)}dB",
-            fontSize = 9.5.sp,
+            fontSize = WhaleType.Micro,
             color = GlassPalette.Ink3,
             fontFamily = FontFamily.Monospace,
             modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 10.dp, vertical = 5.dp),
@@ -985,23 +985,23 @@ private fun GlassModuleSection(
                 ) {
                     Text(
                         text = title,
-                        fontSize = 15.5.sp,
+                        fontSize = WhaleType.Headline,
                         color = if (enabled) GlassPalette.Ink else GlassPalette.Ink3,
                         fontWeight = FontWeight(600),
                     )
                     Text(
                         text = summary,
-                        fontSize = 10.5.sp,
+                        fontSize = WhaleType.Micro,
                         color = if (enabled && on) GlassPalette.Primary else GlassPalette.Ink3,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight(600),
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(WhaleRadius.Small)
                             .background(if (enabled && on) GlassPalette.primarySoft() else GlassPalette.wellBackground())
                             .padding(horizontal = 6.dp, vertical = 1.5.dp),
                     )
                 }
-                Text(sub, fontSize = 12.sp, color = GlassPalette.Ink3)
+                Text(sub, fontSize = WhaleType.Caption, color = GlassPalette.Ink3)
             }
             GlassSwitch(on = on, enabled = enabled, onChange = onToggle)
         }
@@ -1037,11 +1037,11 @@ private fun RackSlider(
     Column(Modifier.padding(vertical = 2.dp)) {
         // 标题行只做视觉；读屏信息（名称 + 当前值）统一由下方滑杆节点提供，避免重复朗读。
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clearAndSetSemantics { }) {
-            Text(label, fontSize = 13.5.sp, color = GlassPalette.Ink, fontWeight = FontWeight(500))
+            Text(label, fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(500))
             Spacer(Modifier.weight(1f))
             Text(
                 text = valueText,
-                fontSize = 12.5.sp,
+                fontSize = WhaleType.Callout,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight(600),
                 color = valueColor,

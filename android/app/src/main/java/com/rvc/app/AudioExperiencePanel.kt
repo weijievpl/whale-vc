@@ -147,15 +147,15 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
 
         // ===== 子卡 2：降噪与环境音（RNNoise 残差 + Silero VAD）=====
         if (AudioCardKey.DENOISE in cards) AudioGlassCard(AudioCardKey.DENOISE) {
-            Text("RNNoise 残差环境音",fontSize=12.sp,color=GlassPalette.Ink)
+            Text("RNNoise 残差环境音",fontSize = WhaleType.Caption,color=GlassPalette.Ink)
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Text("默认关闭 · 推荐 8%–15%",fontSize=11.sp,color=GlassPalette.Ink2,modifier=Modifier.weight(1f))
+                Text("默认关闭 · 推荐 8%–15%",fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f))
                 GlassSwitch(on=ambientPct>0f,onChange={enabled->ambientPct=if(enabled) .12f else 0f;AudioMixBus.ambient.percent=ambientPct})
             }
             Slider(value=ambientPct,onValueChange={ambientPct=it;AudioMixBus.ambient.percent=it},valueRange=0f..0.25f,modifier=Modifier.fillMaxWidth())
-            Text("Silero VAD 智能人声门限（可选）",fontSize=12.sp,color=GlassPalette.Ink)
+            Text("Silero VAD 智能人声门限（可选）",fontSize = WhaleType.Caption,color=GlassPalette.Ink)
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Text(if(vadModel!=null)"SHA-256 验证模型已就绪" else "无模型时回退实例级能量门",fontSize=11.sp,color=GlassPalette.Ink2,modifier=Modifier.weight(1f))
+                Text(if(vadModel!=null)"SHA-256 验证模型已就绪" else "无模型时回退实例级能量门",fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f))
                 GlassSwitch(on=vadEnabled,onChange={enabled->
                     vadEnabled=enabled; AudioMixBus.vad.enabled=enabled
                     if(enabled && vadModel!=null) scope.launch(Dispatchers.IO){ runCatching{ AudioMixBus.loadVadModel(vadModel) } }
@@ -166,7 +166,7 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
         // ===== 子卡 3：GTCRN AI 降噪 =====
         if (AudioCardKey.GTCRN in cards) AudioGlassCard(AudioCardKey.GTCRN) {
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Text(if(gtcrnFile!=null) "GTCRN 模型已验签就绪 · 523 KB" else "按需下载模型 · APK 不包含权重",fontSize=11.sp,color=GlassPalette.Ink2,modifier=Modifier.weight(1f))
+                Text(if(gtcrnFile!=null) "GTCRN 模型已验签就绪 · 523 KB" else "按需下载模型 · APK 不包含权重",fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f))
                 GlassSwitch(on=gtcrnEnabled,onChange={enabled->
                     if(!enabled){gtcrnEnabled=false;AudioMixBus.gtcrnEnabled=false}
                     else {
@@ -180,7 +180,7 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
                 })
             }
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Text(if(gtcrnBusy) "GTCRN 下载 $gtcrnProgress%" else "可选权重 · SHA-256 强校验",fontSize=11.sp,color=GlassPalette.Ink2,modifier=Modifier.weight(1f))
+                Text(if(gtcrnBusy) "GTCRN 下载 $gtcrnProgress%" else "可选权重 · SHA-256 强校验",fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f))
                 GlassMicroCapsule(
                     text = if(gtcrnFile!=null)"模型就绪" else if(gtcrnBusy)"下载中 $gtcrnProgress%" else "下载 GTCRN (523 KB)",
                     enabled = !gtcrnBusy && gtcrnFile==null,
@@ -194,20 +194,20 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
                     },
                 )
             }
-            Text("GTCRN 使用 16kHz 模型；高频直通并保留抗混叠滤波。推理失败自动回到原始音频。",fontSize=10.sp,color=GlassPalette.Ink2)
+            Text("GTCRN 使用 16kHz 模型；高频直通并保留抗混叠滤波。推理失败自动回到原始音频。",fontSize = WhaleType.Micro,color=GlassPalette.Ink2)
         }
 
         // ===== 子卡 4：一键声纹自标定 =====
         if (AudioCardKey.CALIBRATION in cards) AudioGlassCard(AudioCardKey.CALIBRATION) {
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Text(roleProfile?.let { "角色档案 ${"%.0f".format(it.refF0Hz)}Hz · ${it.sourceLabel}" } ?: "无参考角色档案",fontSize=11.sp,color=GlassPalette.Ink2,modifier=Modifier.weight(1f),maxLines=1)
+                Text(roleProfile?.let { "角色档案 ${"%.0f".format(it.refF0Hz)}Hz · ${it.sourceLabel}" } ?: "无参考角色档案",fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f),maxLines=1)
                 GlassMicroCapsule(
                     text = if(currentRoleDir!=null)"提取参考视频/音频（5–10s）" else "先选择角色",
                     enabled = currentRoleDir!=null,
                     onClick = { if(currentRoleDir!=null) referencePicker.launch(arrayOf("audio/*","video/*")) },
                 )
             }
-            Text("目标音域 ${targetCenterHz} Hz",fontSize=11.sp,color=GlassPalette.Ink2)
+            Text("目标音域 ${targetCenterHz} Hz",fontSize = WhaleType.Micro,color=GlassPalette.Ink2)
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 listOf("萝莉" to 245,"女声" to 210,"少年" to 160,"磁性男" to 115).forEach { (label,hz)->
                     GlassSelectableCapsule(
@@ -218,7 +218,7 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
                 }
             }
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Text(calibrationStatus,fontSize=11.sp,color=GlassPalette.Ink2,modifier=Modifier.weight(1f))
+                Text(calibrationStatus,fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f))
                 GlassMicroCapsule(
                     text = if(canCalibrate)"录 3 秒" else "引擎运行中",
                     enabled = canCalibrate,
@@ -247,10 +247,10 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
         if (AudioCardKey.VINYL in cards) AudioGlassCard(AudioCardKey.VINYL) {
             VinylProgressText(vinyl, loopTrack)
             Row(horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically){
-                Text("伴奏音量",fontSize=11.sp,color=GlassPalette.Ink2)
+                Text("伴奏音量",fontSize = WhaleType.Micro,color=GlassPalette.Ink2)
                 Slider(value=trackVolume,onValueChange={trackVolume=it;vinyl.changeVolume(it)},valueRange=0f..1f,modifier=Modifier.weight(1f))
                 GlassSwitch(on=loopTrack,onChange={loopTrack=it;vinyl.setLooping(it)})
-                Text("循环",fontSize=10.sp,color=GlassPalette.Ink2)
+                Text("循环",fontSize = WhaleType.Micro,color=GlassPalette.Ink2)
             }
             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 GlassMicroCapsule(text="选择本地伴奏",onClick={trackPicker.launch(arrayOf("audio/*"))})
@@ -260,15 +260,15 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                 VinylDisc(vinyl, albumArt)
                 Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                    Text(localTrackTitle,fontSize=12.sp,color=GlassPalette.Ink,maxLines=1)
-                    Text(externalTrack?.let { "${it.title} · ${it.artist}" } ?: "本地流式伴奏",fontSize=10.sp,color=GlassPalette.Ink2,maxLines=1)
+                    Text(localTrackTitle,fontSize = WhaleType.Caption,color=GlassPalette.Ink,maxLines=1)
+                    Text(externalTrack?.let { "${it.title} · ${it.artist}" } ?: "本地流式伴奏",fontSize = WhaleType.Micro,color=GlassPalette.Ink2,maxLines=1)
                 }
             }
         }
 
         // ===== 子卡 6：系统播放器联动 =====
         if (AudioCardKey.SYSTEM_PLAYER in cards) AudioGlassCard(AudioCardKey.SYSTEM_PLAYER) {
-            Text(externalTrack?.let { "${it.title} · ${it.artist}" } ?: "未授权或暂无活跃 MediaSession · 本地伴奏仍可用",fontSize=11.sp,color=GlassPalette.Ink2)
+            Text(externalTrack?.let { "${it.title} · ${it.artist}" } ?: "未授权或暂无活跃 MediaSession · 本地伴奏仍可用",fontSize = WhaleType.Micro,color=GlassPalette.Ink2)
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 GlassMicroCapsule(text="授权系统媒体访问",onClick={context.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))})
                 GlassMicroCapsule(text="读取当前播放器",onClick={scope.launch(Dispatchers.IO){val state=mediaBridge.currentTrack();kotlinx.coroutines.withContext(Dispatchers.Main){externalTrack=state}}})
@@ -276,7 +276,7 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
                 GlassMicroCapsule(text="播放 / 暂停",onClick=mediaBridge::playPause)
                 GlassMicroCapsule(text="下一曲",onClick=mediaBridge::next)
             }
-            Text("系统播放器联动需用户在系统设置中授权通知访问；未授权时静默降级纯本地模式，不读取通知内容。",fontSize=10.sp,color=GlassPalette.Ink2)
+            Text("系统播放器联动需用户在系统设置中授权通知访问；未授权时静默降级纯本地模式，不读取通知内容。",fontSize = WhaleType.Micro,color=GlassPalette.Ink2)
         }
     }
 }
@@ -327,5 +327,5 @@ private fun VinylProgressText(vinyl: LocalTrackStreamer, loopTrack: Boolean) {
         }
     }
     val total = if (vinyl.durationMs > 0) "${vinyl.durationMs / 1000}" else "--"
-    Text("已播放 ${seconds}s / ${total}s · ${if (loopTrack) "单曲循环" else "不循环"}", fontSize = 11.sp, color = GlassPalette.Ink2)
+    Text("已播放 ${seconds}s / ${total}s · ${if (loopTrack) "单曲循环" else "不循环"}", fontSize = WhaleType.Micro, color = GlassPalette.Ink2)
 }

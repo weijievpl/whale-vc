@@ -262,12 +262,13 @@ class StatusSnapshotAndNoticeSafetyTest {
     @Test
     fun `source guards for reworked write paths and notice geometry`() {
         val shell = source("GlassAppShell.kt")
-        // Notice 声明必须在 GlassBottomTabs 容器之后（z-order 最高）。
-        val tabsIdx = shell.indexOf("GlassBottomTabs(")
+        // Notice 声明必须在底栏容器之后（z-order 最高）。
+        // 【第四波 8c】旧 GlassBottomTabs 已删除，锚点改为现役底栏 WhaleSlidingBottomBar。
+        val tabsIdx = shell.indexOf("WhaleSlidingBottomBar(")
         val noticeIdx = shell.indexOf("全局 vm.notice 提示条")
-        assertTrue("找不到 GlassBottomTabs", tabsIdx >= 0)
+        assertTrue("找不到底栏 WhaleSlidingBottomBar", tabsIdx >= 0)
         assertTrue("找不到 Notice 块", noticeIdx >= 0)
-        assertTrue("Notice 必须声明在 GlassBottomTabs 之后（z-order）", noticeIdx > tabsIdx)
+        assertTrue("Notice 必须声明在底栏之后（z-order）", noticeIdx > tabsIdx)
         val noticeBlockIdx = shell.indexOf("全局 vm.notice 提示条")
         // 【第一波 1a】提示条改为顶部提示胶囊：块内必须调用 WhaleNoticeCapsule，且带 statusBarsPadding。
         val noticeAnimIdx = shell.indexOf("WhaleNoticeCapsule(", noticeBlockIdx)
@@ -280,7 +281,7 @@ class StatusSnapshotAndNoticeSafetyTest {
         // 否则 Notice 会被套进 66dp 高的容器，真机高度被压成 0dp 完全不可见。
         // 用括号层级判定：从底栏 Box 开括号到 Notice 开括号之间，净深度必须回到
         // 底栏 Box 开启前的水平（即底栏 Box 已闭合）。
-        val tabBarOpen = shell.indexOf("GlassBottomTabs(")
+        val tabBarOpen = shell.indexOf("WhaleSlidingBottomBar(")
         val tabBarBoxOpen = shell.lastIndexOf("        ) {", tabBarOpen)
         val netDepth = shell.substring(tabBarBoxOpen, noticeAnimIdx)
             .fold(0) { acc, c ->

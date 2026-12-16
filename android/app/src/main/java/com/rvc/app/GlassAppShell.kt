@@ -490,10 +490,10 @@ fun GlassAppShell(
                     Text(tab.label, fontSize = GlassBottomNavGeometry.LabelSize, color = tint, fontWeight = androidx.compose.ui.text.font.FontWeight(if (selected) 600 else 500))
                 }
             }
-        } // GlassBottomTabs( legacy slot replaced by WhaleSlidingBottomBar); bottom Box closes before Notice
+        } // 底栏 Box（WhaleSlidingBottomBar）在 Notice 之前闭合
 
         // ===== 【第一波 1a】全局 vm.notice 提示条 → 顶部提示胶囊 =====
-        // 声明在 BottomScrim 与底栏（GlassBottomTabs 旧槽位）**之后**：z-order 最高，不被页面或底栏遮挡。
+        // 声明在 BottomScrim 与底栏（WhaleSlidingBottomBar）**之后**：z-order 最高，不被页面或底栏遮挡。
         // 旧版固定在底栏上方 BarHeight + 22dp，直接浮在页面内容上：首页压住「实时延迟」卡，
         // 音色库几乎整块盖住「当前音色」迷你条并抢走 ▶ 的点击。现在移到状态栏下方居中：
         // statusBarsPadding() + NoticeGeometry.extraTopDp，顶边一律落在收起态灵动岛（贴挖孔 6dp + 40dp）之下再留 8dp，
@@ -561,132 +561,3 @@ fun GlassAppShell(
 }
 }
 
-@Composable
-private fun GlassPageRise(route: Int, reduceMotion: Boolean, content: @Composable () -> Unit) {
-    AnimatedVisibility(
-        visible = true,
-        // route 不是子元素序号，不能拿它让整页逐页累加延迟；否则设置页
-        // 会比总线页明显更慢，和网页一致的导航过渡感相反。
-        enter = fadeIn(if (reduceMotion) {
-            androidx.compose.animation.core.snap()
-        } else {
-            tween(250)
-        }) +
-            slideInVertically(
-                animationSpec = if (reduceMotion) {
-                    androidx.compose.animation.core.snap()
-                } else {
-                    tween(500, easing = CubicBezierEasing(.2f, .8f, .2f, 1f))
-                },
-                initialOffsetY = { 10 },
-            ),
-        label = "page-rise-$route",
-    ) { content() }
-}
-
-@Composable
-private fun GlassBottomTabs(
-    tabs: List<GlassTab>,
-    selected: Int,
-    engineRunning: Boolean,
-    engineFault: Boolean,
-    onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    BoxWithConstraints(
-        // 只接收 Shell 提供的固定底部槽位；绝不能在这里再扩展 insets，
-        // 否则点击 Box 会被测量成全屏并吞掉页面交互。
-        modifier = modifier
-            .glassTabsMaterial()
-            .debugBounds("bottom-nav", BuildConfig.DEBUG),
-    ) {
-        val nav = GlassBottomNavGeometry
-        val tabWidth = maxWidth / tabs.size
-        val reduceMotion = LocalGlassReduceMotion.current
-        val indicatorX by animateDpAsState(
-            targetValue = tabWidth * selected + nav.IndicatorSideInset,
-            animationSpec = GlassMotion.snappy(reduceMotion),
-            label = "tab-indicator",
-        )
-        val indicatorColor by animateColorAsState(
-            targetValue = GlassPalette.bottomNavIndicatorSurface(),
-            animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(220),
-            label = "tab-indicator-color",
-        )
-        Box(
-            modifier = Modifier
-                .width(tabWidth - nav.IndicatorSideInset * 2)
-                .height(nav.IndicatorHeight)
-                .align(Alignment.TopStart)
-                .offset { IntOffset(indicatorX.roundToPx(), nav.IndicatorTop.roundToPx()) }
-                .clip(GlassPalette.PillShape)
-                .background(indicatorColor)
-                .border(1.dp, GlassPalette.bottomNavIndicatorRim(), GlassPalette.PillShape)
-                .debugBounds("nav-indicator", BuildConfig.DEBUG),
-        )
-        Row(modifier = Modifier.fillMaxSize()) {
-            tabs.forEachIndexed { index, tab ->
-                val on = index == selected
-                val interaction = remember(index) { MutableInteractionSource() }
-                val pressed by interaction.collectIsPressedAsState()
-                val tabTint by animateColorAsState(
-                    targetValue = if (on) GlassPalette.bottomNavSelectedTint() else GlassPalette.Ink2,
-                    animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(200),
-                    label = "tab-tint-$index",
-                )
-                val iconScale by androidx.compose.animation.core.animateFloatAsState(
-                    targetValue = if (pressed) .90f else if (on) 1.06f else 1f,
-                    animationSpec = GlassMotion.press(reduceMotion),
-                    label = "tab-icon-$index",
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxSize()
-                        .semantics { role = Role.Tab; this.selected = on }
-                        .clickable(interactionSource = interaction, indication = null) { onSelect(index) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    androidx.compose.foundation.layout.Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                painter = rememberVectorPainter(tab.icon),
-                                contentDescription = tab.label,
-                                tint = tabTint,
-                                modifier = Modifier
-                                    .width(nav.IconSize)
-                                    .height(nav.IconSize)
-                                    .graphicsLayer { scaleX = iconScale; scaleY = iconScale },
-                            )
-                            if (tab == GlassTab.BUS && engineRunning) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .offset(x = 3.dp, y = (-2).dp)
-                                        .width(7.dp)
-                                        .height(7.dp)
-                                        .clip(androidx.compose.foundation.shape.CircleShape)
-                                        .background(if (engineFault) GlassPalette.Danger else GlassPalette.Ok)
-                                        .border(
-                                            1.dp,
-                                            if (GlassPalette.themeMode == "light") androidx.compose.ui.graphics.Color.White else GlassPalette.Bg,
-                                            androidx.compose.foundation.shape.CircleShape,
-                                        ),
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(nav.IconLabelGap))
-                        Text(
-                            tab.label,
-                            fontSize = nav.LabelSize,
-                            color = tabTint,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight(if (on) 600 else 500),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}

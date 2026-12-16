@@ -52,6 +52,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import com.rvc.app.ui.design.WhaleGlyph
+import com.rvc.app.ui.design.WhaleGlyphIcon
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -261,7 +263,7 @@ fun GlassSettingsScreen(
                         GlassActionButton("选择照片", onClick = { photoPicker.launch(arrayOf("image/*")) }, modifier = Modifier.weight(1f))
                         GlassActionButton("恢复纯色背景", onClick = { themeStore.clear(); customBackground = false }, modifier = Modifier.weight(1f))
                     }
-                    Text("蒙层压暗 ${(overlayAlpha*100).toInt()}%", fontSize=12.sp, color=GlassPalette.Ink2)
+                    Text("蒙层压暗 ${(overlayAlpha*100).toInt()}%", fontSize = WhaleType.Caption, color=GlassPalette.Ink2)
                     com.rvc.app.theme.PhotoThemeSlider(value=overlayAlpha, valueRange=0f..1f, onValueChange=themeStore::setOverlay)
                     Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.Line))
                     SettingsSwitchRow(
@@ -359,7 +361,7 @@ fun GlassSettingsScreen(
                         )
                     }
                 } else {
-                    Text("未开启物理音量键盲操时，悬浮胶囊默认保持「手点展开」并停靠在状态栏下方安全区。", fontSize=11.5.sp, color=GlassPalette.Ink3)
+                    Text("未开启物理音量键盲操时，悬浮胶囊默认保持「手点展开」并停靠在状态栏下方安全区。", fontSize = WhaleType.Caption, color=GlassPalette.Ink3)
                 }
                 val activeChannel = com.rvc.app.hotkey.VolumeKeyTransportController.arbiter.activeChannel()
                 val rootRouteStatus = when (activeChannel) {
@@ -368,8 +370,8 @@ fun GlassSettingsScreen(
                     null -> "未激活"
                     else -> "未激活"
                 }
-                Text("当前按键通道：$rootRouteStatus", fontSize=11.sp, color=if (activeChannel != null) GlassPalette.Ok else GlassPalette.Ink3)
-                Text("免 Root 说明：通过 Shizuku 自动授权系统长按音量键 + 音量双击自动回滚，无需无障碍服务，绝不读取屏幕内容。", fontSize=11.sp, color=GlassPalette.Ink3)
+                Text("当前按键通道：$rootRouteStatus", fontSize = WhaleType.Micro, color=if (activeChannel != null) GlassPalette.Ok else GlassPalette.Ink3)
+                Text("免 Root 说明：通过 Shizuku 自动授权系统长按音量键 + 音量双击自动回滚，无需无障碍服务，绝不读取屏幕内容。", fontSize = WhaleType.Micro, color=GlassPalette.Ink3)
             }
         } }
 
@@ -381,10 +383,10 @@ fun GlassSettingsScreen(
                 modifier = Modifier.fillMaxWidth().glassMaterialCard().padding(SettingsGeometry.CARD_PADDING_DP.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("处理档位", fontSize = 14.sp, color = GlassPalette.Ink, fontWeight = FontWeight(600))
+                Text("处理档位", fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(600))
                 val environmentReady = baseModelStatus.hubertReady && baseModelStatus.rmvpeReady
                 Text(if (environmentReady) "运行环境已就绪 · HuBERT / RMVPE 可用" else "运行环境未完整就绪 · 建议先下载必备资源",
-                    fontSize = 12.sp, color = if (environmentReady) GlassPalette.Ok else GlassPalette.Warn,
+                    fontSize = WhaleType.Caption, color = if (environmentReady) GlassPalette.Ok else GlassPalette.Warn,
                     fontWeight = FontWeight(600))
                 GlassSmallActionButton(
                     if (downloading) "资源准备中…" else "一键下载全部必备资源",
@@ -412,7 +414,7 @@ fun GlassSettingsScreen(
                 )
                 if (downloading) {
                     LinearProgressIndicator(progress = downloadProgress / 100f, modifier = Modifier.fillMaxWidth())
-                    Text(downloadState ?: "正在处理…", fontSize = 11.sp, color = GlassPalette.Ink3)
+                    Text(downloadState ?: "正在处理…", fontSize = WhaleType.Micro, color = GlassPalette.Ink3)
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth()
@@ -423,9 +425,12 @@ fun GlassSettingsScreen(
                         .padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(if (advancedEngineOpen) "⌄ 高级引擎与加速" else "› 高级引擎与加速", fontSize = 13.sp, color = GlassPalette.Primary, fontWeight = FontWeight(600))
+                    // 【第四波 8c】矢量展开 / 收起箭头，不再依赖字体里的 ⌄ › 字符。
+                    WhaleGlyphIcon(if (advancedEngineOpen) WhaleGlyph.EXPAND else WhaleGlyph.FORWARD, tint = GlassPalette.Primary, size = 14.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text("高级引擎与加速", fontSize = WhaleType.Callout, color = GlassPalette.Primary, fontWeight = FontWeight(600))
                     Spacer(Modifier.weight(1f))
-                    Text("F0 · 拼接 · FCPE · QNN", fontSize = 10.5.sp, color = GlassPalette.Ink3)
+                    Text("F0 · 拼接 · FCPE · QNN", fontSize = WhaleType.Micro, color = GlassPalette.Ink3)
                 }
                 AnimatedVisibility(
                     visible = advancedEngineOpen,
@@ -433,22 +438,22 @@ fun GlassSettingsScreen(
                     exit = if (motionOff) fadeOut(snap()) else shrinkVertically() + fadeOut(),
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("F0 算法", fontSize = 14.sp, color = GlassPalette.Ink, fontWeight = FontWeight(600))
+                Text("F0 算法", fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(600))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     M3EngineChoice("rmvpe", "RMVPE", "默认", nativeF0Backend, vm::setF0Backend, Modifier.weight(1f))
                     M3EngineChoice("fcpe", "FCPE", "可选", nativeF0Backend, vm::setF0Backend, Modifier.weight(1f))
                 }
-                Text("拼接模式", fontSize = 14.sp, color = GlassPalette.Ink, fontWeight = FontWeight(600))
+                Text("拼接模式", fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(600))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     M3EngineChoice("FIXED_FADE", "固定淡化", "默认 · 50ms", spliceMode, vm::setSpliceMode, Modifier.weight(1f))
                     M3EngineChoice("SOLA", "SOLA2", "可选", spliceMode, vm::setSpliceMode, Modifier.weight(1f))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("原生引擎状态", fontSize = 13.sp, color = GlassPalette.Ink2)
+                    Text("原生引擎状态", fontSize = WhaleType.Callout, color = GlassPalette.Ink2)
                     Spacer(Modifier.width(8.dp))
                     Text(
                         nativePerf ?: if (halActive) "正在读取性能统计…" else "未运行",
-                        fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                        fontSize = WhaleType.Micro, fontFamily = FontFamily.Monospace,
                         color = if (nativePerf != null) GlassPalette.Ok else GlassPalette.Ink3,
                     )
                 }
@@ -468,17 +473,17 @@ fun GlassSettingsScreen(
                     )
                     val importMessage = importResult
                     if (!downloading && !importMessage.isNullOrBlank()) {
-                        Text(importMessage, fontSize = 11.sp, color = GlassPalette.Ink3)
+                        Text(importMessage, fontSize = WhaleType.Micro, color = GlassPalette.Ink3)
                     }
                     Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.Line))
-                    Text("QNN NPU 组件", fontSize = 14.sp, color = GlassPalette.Ink, fontWeight = FontWeight(600))
-                    Text(qnnStatus, fontSize = 11.5.sp, color = GlassPalette.Ink3)
+                    Text("QNN NPU 组件", fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(600))
+                    Text(qnnStatus, fontSize = WhaleType.Caption, color = GlassPalette.Ink3)
                     if (qnnBusy) {
                     LinearProgressIndicator(
                         progress = qnnProgress / 100f,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Text("$qnnProgress%", fontSize = 11.sp, color = GlassPalette.Ink3)
+                    Text("$qnnProgress%", fontSize = WhaleType.Micro, color = GlassPalette.Ink3)
                 }
                 SettingsSwitchRow(
                     title = "启用 QNN 后端",
@@ -492,7 +497,7 @@ fun GlassSettingsScreen(
                         onClick={ if (!qnnBusy) { if (qnnConsent) vm.acceptQnnLicenseAndDownload() else showQnnLicense = true } }, modifier=Modifier.weight(1f))
                     GlassSmallActionButton("删除组件", onClick={ if (!qnnBusy) vm.deleteQnnComponents() }, modifier=Modifier.weight(1f))
                 }
-                Text("QNN 仅在用户同意后从官方源按需下载；APK 不内置高通专有库。除 V75 外尚未真机验证。", fontSize = 10.5.sp, color = GlassPalette.Ink3)
+                Text("QNN 仅在用户同意后从官方源按需下载；APK 不内置高通专有库。除 V75 外尚未真机验证。", fontSize = WhaleType.Micro, color = GlassPalette.Ink3)
                     }
                 }
             }
@@ -593,17 +598,17 @@ fun GlassSettingsScreen(
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     "异常残留备份",
-                                    fontSize = 14.sp,
+                                    fontSize = WhaleType.Body,
                                     color = GlassPalette.Ink,
                                     fontWeight = FontWeight(500),
                                 )
                                 Text(
                                     "发现 ${retainedSummary.count} 份 · 约 $retainedMb MB · 点击清理",
-                                    fontSize = 12.sp,
+                                    fontSize = WhaleType.Caption,
                                     color = GlassPalette.Ink3,
                                 )
                             }
-                            Text("清理", fontSize = 13.sp, color = GlassPalette.Primary, fontWeight = FontWeight(600))
+                            Text("清理", fontSize = WhaleType.Callout, color = GlassPalette.Primary, fontWeight = FontWeight(600))
                         }
                     }
 
@@ -653,16 +658,16 @@ fun GlassSettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("端到端延迟", fontSize = 14.sp, color = GlassPalette.Ink, fontWeight = FontWeight(500))
+                            Text("端到端延迟", fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(500))
                             Text(
                                 SettingsGeometry.latencySummary(latencyMs, lastBlockMs),
-                                fontSize = 11.5.sp,
+                                fontSize = WhaleType.Caption,
                                 color = GlassPalette.Ink3,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Text(if (latencyOpen) "收起" else "展开", fontSize = 12.sp, color = GlassPalette.Primary, fontWeight = FontWeight(600))
+                        Text(if (latencyOpen) "收起" else "展开", fontSize = WhaleType.Caption, color = GlassPalette.Primary, fontWeight = FontWeight(600))
                     }
                     AnimatedVisibility(
                         visible = latencyOpen,
@@ -676,18 +681,18 @@ fun GlassSettingsScreen(
                             ) {
                                 Text(
                                     latencyMs?.toIntOrNull()?.let { "%.1f".format(it / 1000f) } ?: "—",
-                                    fontSize = if (latencyMs == null) 22.sp else 40.sp,
+                                    fontSize = if (latencyMs == null) WhaleType.Headline else WhaleType.Display,
                                     color = if (latencyMs == null) GlassPalette.Ink3 else GlassPalette.Ink,
                                     fontFamily = FontFamily.Monospace,
                                     letterSpacing = (-.04).sp,
                                     fontWeight = androidx.compose.ui.text.font.FontWeight(700),
                                 )
                                 Spacer(Modifier.width(6.dp))
-                                Text("秒", fontSize = 14.sp, color = GlassPalette.Ink3)
+                                Text("秒", fontSize = WhaleType.Body, color = GlassPalette.Ink3)
                                 Spacer(Modifier.weight(1f))
                                 Text(
                                     text = if (latencyMs == null) "待实测" else "脉冲回环实测",
-                                    fontSize = 10.5.sp,
+                                    fontSize = WhaleType.Micro,
                                     color = if (latencyMs == null) GlassPalette.Ink3 else GlassPalette.Ok,
                                     fontWeight = androidx.compose.ui.text.font.FontWeight(600),
                                     modifier = Modifier
@@ -700,7 +705,7 @@ fun GlassSettingsScreen(
                                 Spacer(Modifier.height(4.dp))
                                 Text(
                                     "未测量 · 此格只显示端到端实测值，没有就不猜",
-                                    fontSize = 11.5.sp,
+                                    fontSize = WhaleType.Caption,
                                     color = GlassPalette.Ink3,
                                 )
                                 Spacer(Modifier.height(10.dp))
@@ -709,7 +714,7 @@ fun GlassSettingsScreen(
                             Spacer(Modifier.height(8.dp))
                             Text(
                                 "时间轴示意：步进叠在块长内，推理位于块末；总延迟还受系统缓冲影响",
-                                fontSize = 11.sp,
+                                fontSize = WhaleType.Micro,
                                 color = GlassPalette.Ink3,
                             )
                             Spacer(Modifier.height(6.dp))
@@ -723,7 +728,7 @@ fun GlassSettingsScreen(
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 "来源：块长 / 步进取自引擎档位；每块处理耗时为本机实测；端到端为脉冲回环实测",
-                                fontSize = 10.sp,
+                                fontSize = WhaleType.Micro,
                                 color = GlassPalette.Ink3,
                             )
                         }
@@ -758,13 +763,13 @@ fun GlassSettingsScreen(
                     )
                     Text(
                         text = audioTelemetryLine,
-                        fontSize = 11.sp,
+                        fontSize = WhaleType.Micro,
                         fontFamily = FontFamily.Monospace,
                         color = GlassPalette.Ink2,
                     )
                     Text(
                         text = uiTelemetryLine,
-                        fontSize = 11.sp,
+                        fontSize = WhaleType.Micro,
                         fontFamily = FontFamily.Monospace,
                         color = GlassPalette.Ink3,
                     )
@@ -866,7 +871,7 @@ fun GlassSettingsScreen(
                             "• Shizuku (Apache-2.0) · MicMask 量化链移植 (GPL-3.0)\n" +
                             "• 广场模型权重：Apache-2.0（Nekochu）；上游语料：CSTR VCTK Corpus (CC-BY-4.0)，每张音色卡均展示署名与许可链接\n" +
                             "• 本 APK 不内置高通 QNN 等任何专有库。",
-                        fontSize = 12.sp,
+                        fontSize = WhaleType.Caption,
                         lineHeight = 18.sp,
                         color = GlassPalette.Ink2,
                     )
@@ -901,13 +906,16 @@ fun GlassSettingsScreen(
                             .clickable(onClickLabel = SettingsGeometry.expandAction(developerSourceOpen, "内置模型源"), role = Role.Button) { developerSourceOpen = !developerSourceOpen },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(if (developerSourceOpen) "⌄ 内置模型源" else "› 内置模型源", color = GlassPalette.Primary, fontSize = 13.sp, fontWeight = FontWeight(600))
+                        // 【第四波 8c】矢量展开 / 收起箭头，不再依赖字体里的 ⌄ › 字符。
+                        WhaleGlyphIcon(if (developerSourceOpen) WhaleGlyph.EXPAND else WhaleGlyph.FORWARD, tint = GlassPalette.Primary, size = 14.dp)
+                        Spacer(Modifier.width(6.dp))
+                        Text("内置模型源", fontSize = WhaleType.Callout, color = GlassPalette.Primary, fontWeight = FontWeight(600))
                         Spacer(Modifier.weight(1f))
-                        Text("仅供调试", color = GlassPalette.Ink3, fontSize = 10.sp)
+                        Text("仅供调试", color = GlassPalette.Ink3, fontSize = WhaleType.Micro)
                     }
                     AnimatedVisibility(developerSourceOpen) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("自定义 GitHub catalog 源", color = GlassPalette.Ink, fontSize = 12.sp, fontWeight = FontWeight(600))
+                            Text("自定义 GitHub catalog 源", color = GlassPalette.Ink, fontSize = WhaleType.Caption, fontWeight = FontWeight(600))
                             DeveloperSourceInput(developerGithubCatalog) { developerGithubCatalog = it }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 GlassSmallActionButton("保存源地址", onClick = {
@@ -928,7 +936,7 @@ fun GlassSettingsScreen(
                                     vm.postNotice("已恢复官方内置模型源")
                                 }, modifier = Modifier.weight(1f))
                             }
-                            Text("普通用户不会看到地址、JSON 字段或目录格式；这里只用于开发调试。", color = GlassPalette.Ink3, fontSize = 10.sp)
+                            Text("普通用户不会看到地址、JSON 字段或目录格式；这里只用于开发调试。", color = GlassPalette.Ink3, fontSize = WhaleType.Micro)
                         }
                     }
                     if (BuildConfig.DEBUG) {
@@ -950,14 +958,14 @@ private fun NativeBaseModelRow(
     onImport: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(GlassPalette.wellBackground()).padding(horizontal = 10.dp, vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth().clip(WhaleRadius.Small).background(GlassPalette.wellBackground()).padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        Text(kind.title, fontSize = 12.sp, fontWeight = FontWeight(600), color = GlassPalette.Ink, modifier = Modifier.weight(1f))
+        Text(kind.title, fontSize = WhaleType.Caption, fontWeight = FontWeight(600), color = GlassPalette.Ink, modifier = Modifier.weight(1f))
         Text(
             if (ready) "已就绪" else "待获取",
-            fontSize = 10.5.sp,
+            fontSize = WhaleType.Micro,
             color = if (ready) GlassPalette.Ok else GlassPalette.Warn,
             modifier = Modifier.clip(GlassPalette.PillShape).background(if (ready) GlassPalette.okSoft() else GlassPalette.warnSoft()).padding(horizontal = 7.dp, vertical = 3.dp),
         )
@@ -993,8 +1001,8 @@ private fun M3EngineChoice(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Text(title, fontSize = 12.sp, color = if (active) GlassPalette.Primary else GlassPalette.Ink, fontWeight = FontWeight(600))
-        Text(detail, fontSize = 10.sp, color = GlassPalette.Ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, fontSize = WhaleType.Caption, color = if (active) GlassPalette.Primary else GlassPalette.Ink, fontWeight = FontWeight(600))
+        Text(detail, fontSize = WhaleType.Micro, color = GlassPalette.Ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -1005,12 +1013,12 @@ internal fun RomKeepAliveCard(context: android.content.Context, compact: Boolean
         modifier = Modifier.fillMaxWidth().glassMaterialCard().padding(horizontal = SettingsGeometry.CARD_PADDING_DP.dp, vertical = if (compact) 10.dp else SettingsGeometry.CARD_PADDING_DP.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        Text("本机品牌后台保活", fontSize = 14.sp, color = GlassPalette.Ink, fontWeight = FontWeight(700))
-        Text(guide.family.displayName, fontSize = 11.5.sp, color = GlassPalette.Primary, fontWeight = FontWeight(600))
+        Text("本机品牌后台保活", fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(700))
+        Text(guide.family.displayName, fontSize = WhaleType.Caption, color = GlassPalette.Primary, fontWeight = FontWeight(600))
         guide.steps.forEachIndexed { index, step ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-                Text("${index + 1}.", fontSize = 11.5.sp, color = GlassPalette.Primary, fontWeight = FontWeight(700))
-                Text(step, modifier = Modifier.weight(1f), fontSize = 11.5.sp, color = GlassPalette.Ink2)
+                Text("${index + 1}.", fontSize = WhaleType.Caption, color = GlassPalette.Primary, fontWeight = FontWeight(700))
+                Text(step, modifier = Modifier.weight(1f), fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
             }
         }
         GlassSmallActionButton("打开本机保活设置", onClick = {
@@ -1036,7 +1044,7 @@ private fun DeviceSpecRow(
         ) {
             Text(
                 text = label,
-                fontSize = 14.5.sp,
+                fontSize = WhaleType.Body,
                 color = GlassPalette.Ink,
                 fontWeight = FontWeight(500),
             )
@@ -1052,7 +1060,7 @@ private fun DeviceSpecRow(
             }
             Text(
                 text = value,
-                fontSize = 13.5.sp,
+                fontSize = WhaleType.Body,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight(500),
                 color = if (statusOk == true) GlassPalette.Ok else GlassPalette.Ink2,
@@ -1061,12 +1069,12 @@ private fun DeviceSpecRow(
                 Spacer(Modifier.width(7.dp))
                 Text(
                     text = badge,
-                    fontSize = 10.5.sp,
+                    fontSize = WhaleType.Micro,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight(600),
                     color = GlassPalette.Ink3,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(WhaleRadius.Small)
                         .background(GlassPalette.wellBackground())
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 )
@@ -1090,8 +1098,8 @@ private fun SettingsSwitchRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, fontSize = 14.sp, color = GlassPalette.Ink, fontWeight = FontWeight(500))
-                Text(subtitle, fontSize = 11.5.sp, color = GlassPalette.Ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(500))
+                Text(subtitle, fontSize = WhaleType.Caption, color = GlassPalette.Ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.width(12.dp))
             GlassSwitch(on = checked, onChange = onCheckedChange)
@@ -1118,15 +1126,15 @@ private fun RowScope.StreamParamTile(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Text(label, fontSize = 11.sp, color = GlassPalette.Ink3, fontWeight = FontWeight(500), maxLines = 1)
+        Text(label, fontSize = WhaleType.Micro, color = GlassPalette.Ink3, fontWeight = FontWeight(500), maxLines = 1)
         Text(
             text = value,
-            fontSize = 16.sp,
+            fontSize = WhaleType.Headline,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight(700),
             color = GlassPalette.Ink,
         )
-        Text(hint, fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = GlassPalette.Ink3, maxLines = 1)
+        Text(hint, fontSize = WhaleType.Micro, fontFamily = FontFamily.Monospace, color = GlassPalette.Ink3, maxLines = 1)
     }
 }
 
@@ -1203,7 +1211,7 @@ private fun HtmlSegmentedTheme(
                     Spacer(Modifier.width(5.dp))
                     Text(
                         text = label,
-                        fontSize = 13.5.sp,
+                        fontSize = WhaleType.Body,
                         color = segmentTextColor,
                         fontWeight = if (active) androidx.compose.ui.text.font.FontWeight(600)
                         else androidx.compose.ui.text.font.FontWeight.Normal,
@@ -1261,7 +1269,7 @@ private fun ThemeModeGlyph(mode: String, color: Color) {
 private fun SectionLabel2(label: String) {
     Text(
         text = label,
-        fontSize = 13.sp,
+        fontSize = WhaleType.Callout,
         color = GlassPalette.Ink2,
         fontWeight = androidx.compose.ui.text.font.FontWeight(600),
         modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp),
@@ -1273,7 +1281,7 @@ private fun SectionLabel2(label: String) {
 private fun SettingsSubLabel(label: String) {
     Text(
         text = label,
-        fontSize = 12.sp,
+        fontSize = WhaleType.Caption,
         color = GlassPalette.Ink2,
         fontWeight = androidx.compose.ui.text.font.FontWeight(600),
         modifier = Modifier.padding(top = 2.dp),
@@ -1285,11 +1293,11 @@ private fun DeveloperSourceInput(value: String, onValue: (String) -> Unit) {
     BasicTextField(
         value = value,
         onValueChange = onValue,
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp))
-            .background(GlassPalette.SurfaceAlt).border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(11.dp))
+        modifier = Modifier.fillMaxWidth().clip(WhaleRadius.Small)
+            .background(GlassPalette.SurfaceAlt).border(1.dp, GlassPalette.LineStrong, WhaleRadius.Small)
             .padding(horizontal = 11.dp, vertical = 10.dp),
         singleLine = true,
-        textStyle = androidx.compose.ui.text.TextStyle(color = GlassPalette.Ink, fontSize = 12.sp),
+        textStyle = androidx.compose.ui.text.TextStyle(color = GlassPalette.Ink, fontSize = WhaleType.Caption),
     )
 }
 
@@ -1379,14 +1387,14 @@ private fun RowScope.SkinCard(
         Spacer(Modifier.height(7.dp))
         Text(
             text = title,
-            fontSize = 14.5.sp,
+            fontSize = WhaleType.Body,
             color = GlassPalette.Ink,
             fontWeight = androidx.compose.ui.text.font.FontWeight(700),
             maxLines = 1,
         )
         Text(
             text = sub,
-            fontSize = 11.sp,
+            fontSize = WhaleType.Micro,
             color = GlassPalette.Ink3,
             maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -1514,9 +1522,9 @@ private fun LatencyTimeline(blockSec: Float, lastBlockMs: Long, reduceMotion: Bo
             modifier = Modifier.fillMaxWidth().padding(start = 34.dp, end = 50.dp, top = 2.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("0ms", fontSize = 9.sp, color = GlassPalette.Ink3, fontFamily = FontFamily.Monospace)
-            Text("${(totalMs * .5f).toInt()}ms", fontSize = 9.sp, color = GlassPalette.Ink3, fontFamily = FontFamily.Monospace)
-            Text("${totalMs.toInt()}ms", fontSize = 9.sp, color = GlassPalette.Ink3, fontFamily = FontFamily.Monospace)
+            Text("0ms", fontSize = WhaleType.Micro, color = GlassPalette.Ink3, fontFamily = FontFamily.Monospace)
+            Text("${(totalMs * .5f).toInt()}ms", fontSize = WhaleType.Micro, color = GlassPalette.Ink3, fontFamily = FontFamily.Monospace)
+            Text("${totalMs.toInt()}ms", fontSize = WhaleType.Micro, color = GlassPalette.Ink3, fontFamily = FontFamily.Monospace)
         }
     }
 }
@@ -1535,7 +1543,7 @@ private fun TimelineTrackRow(
     ) {
         Text(
             text = label,
-            fontSize = 10.5.sp,
+            fontSize = WhaleType.Micro,
             color = GlassPalette.Ink2,
             modifier = Modifier.width(34.dp),
         )
@@ -1543,7 +1551,7 @@ private fun TimelineTrackRow(
             modifier = Modifier
                 .weight(1f)
                 .height(10.dp)
-                .clip(RoundedCornerShape(5.dp))
+                .clip(WhaleRadius.Small)
                 .background(GlassPalette.Line),
         ) {
             val startDp = maxWidth * startFrac
@@ -1553,14 +1561,14 @@ private fun TimelineTrackRow(
                     .offset(x = startDp)
                     .width(barW)
                     .height(10.dp)
-                    .clip(RoundedCornerShape(5.dp))
+                    .clip(WhaleRadius.Small)
                     .background(color),
             )
         }
         Spacer(Modifier.width(8.dp))
         Text(
             text = valueLabel,
-            fontSize = 10.sp,
+            fontSize = WhaleType.Micro,
             color = GlassPalette.Ink2,
             fontFamily = FontFamily.Monospace,
             modifier = Modifier.width(42.dp),
@@ -1578,9 +1586,9 @@ private fun LatencyInfoRow(label: String, value: String, color: Color, last: Boo
         ) {
             Box(Modifier.width(8.dp).height(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(color))
             Spacer(Modifier.width(9.dp))
-            Text(label, fontSize = 14.5.sp, color = GlassPalette.Ink, fontWeight = androidx.compose.ui.text.font.FontWeight(500))
+            Text(label, fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = androidx.compose.ui.text.font.FontWeight(500))
             Spacer(Modifier.weight(1f))
-            Text(value, fontSize = 13.sp, color = GlassPalette.Ink, fontFamily = FontFamily.Monospace, fontWeight = androidx.compose.ui.text.font.FontWeight(600))
+            Text(value, fontSize = WhaleType.Callout, color = GlassPalette.Ink, fontFamily = FontFamily.Monospace, fontWeight = androidx.compose.ui.text.font.FontWeight(600))
         }
         if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.Line))
     }
@@ -1602,7 +1610,7 @@ private fun GlassInfoRow(
         ) {
             Text(
                 text = label,
-                fontSize = 14.5.sp,
+                fontSize = WhaleType.Body,
                 color = GlassPalette.Ink,
                 fontWeight = androidx.compose.ui.text.font.FontWeight(500),
                 maxLines = 1,
@@ -1610,7 +1618,7 @@ private fun GlassInfoRow(
             Spacer(Modifier.width(12.dp))
             Text(
                 text = value,
-                fontSize = 12.5.sp,
+                fontSize = WhaleType.Callout,
                 fontFamily = FontFamily.Monospace,
                 color = GlassPalette.Ink2,
                 maxLines = 1,
