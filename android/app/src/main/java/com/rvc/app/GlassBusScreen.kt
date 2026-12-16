@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -285,7 +286,7 @@ fun GlassBusScreen(
                                         ) {
                                             Text(
                                                 text = curRole?.name ?: "未选择音色",
-                                                fontSize = 18.sp,
+                                                fontSize = WhaleType.Headline,
                                                 color = GlassPalette.Ink,
                                                 fontWeight = FontWeight(700),
                                                 maxLines = 1,
@@ -294,7 +295,7 @@ fun GlassBusScreen(
                                             HeroStatePill(running = running, fault = heroFault, starting = starting)
                                         }
                                         if (curRole == null) {
-                                            Text("点击前往音色广场下载免费音色", fontSize = 12.sp, color = GlassPalette.Primary)
+                                            Text("点击前往音色广场下载免费音色", fontSize = WhaleType.Caption, color = GlassPalette.Primary)
                                         } else {
                                             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                                 ParamChip("音调", formatSigned(vm.paramsKey()))
@@ -375,7 +376,7 @@ fun GlassBusScreen(
                                     Spacer(Modifier.width(10.dp))
                                     Text(
                                         text = if (running) "停止变声" else "一键变声",
-                                        fontSize = 16.5.sp,
+                                        fontSize = WhaleType.Headline,
                                         color = GlassPalette.busCtaInk(),
                                         fontWeight = FontWeight(700),
                                     )
@@ -394,7 +395,7 @@ fun GlassBusScreen(
                                             Box(Modifier.size(5.dp).clip(CircleShape).background(tagColor))
                                             Text(
                                                 text = if (heroFault) "未注入" else "LIVE",
-                                                fontSize = 10.sp,
+                                                fontSize = WhaleType.Micro,
                                                 color = tagColor,
                                                 fontFamily = FontFamily.Monospace,
                                                 fontWeight = FontWeight(700),
@@ -407,9 +408,13 @@ fun GlassBusScreen(
 
                         // ---- 耳返一键开关 ----
                         GlassEntrance(2) {
-                            // 阶段 2-3：模型库同款卡片（实色底 + 细描边，开启时主色描边）+ 右侧状态胶囊；
+                            // 阶段 2-3：模型库同款卡片（实色底 + 细描边，开启时主色描边）+ 右侧 GlassSwitch；
                             // 读屏按「开关」朗读并报告开 / 关状态。
                             val earShape = RoundedCornerShape(GlassPalette.cardRadius().dp)
+                            val toggleEarback = {
+                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                vm.setEarbackEnabled(!earbackEnabled)
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -417,36 +422,28 @@ fun GlassBusScreen(
                                     .clip(earShape)
                                     .background(GlassPalette.busToggleRowSurface())
                                     .border(1.dp, GlassPalette.busToggleRowRim(earbackEnabled), earShape)
-                                    .toggleable(value = earbackEnabled, role = Role.Switch) {
-                                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                        vm.setEarbackEnabled(!earbackEnabled)
-                                    }
-                                    .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp, vertical = 10.dp),
+                                    .toggleable(value = earbackEnabled, role = Role.Switch) { toggleEarback() }
+                                    .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
                                         text = "耳返监听",
-                                        fontSize = 13.5.sp,
+                                        fontSize = WhaleType.Body,
                                         color = GlassPalette.Ink,
                                         fontWeight = FontWeight(700),
                                     )
                                     Text(
                                         text = if (earbackEnabled) "耳机可听到变声后的自己" else "连麦防回声：本机监听已静音",
-                                        fontSize = 11.sp,
+                                        fontSize = WhaleType.Micro,
                                         color = GlassPalette.Ink3,
                                     )
                                 }
-                                Text(
-                                    text = if (earbackEnabled) "开" else "关",
-                                    fontSize = 12.sp,
-                                    color = GlassPalette.busToggleStateInk(earbackEnabled),
-                                    fontWeight = FontWeight(700),
-                                    modifier = Modifier
-                                        .clip(GlassPalette.PillShape)
-                                        .background(GlassPalette.busToggleStateBg(earbackEnabled))
-                                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                                )
+                                // 【第四波 8a】统一改用全 App 共用的 GlassSwitch；整行仍是读屏的唯一开关，
+                                // 开关本身对读屏隐藏，避免同一功能被朗读两次。
+                                Box(Modifier.clearAndSetSemantics { }) {
+                                    GlassSwitch(on = earbackEnabled, onChange = { toggleEarback() })
+                                }
                             }
                         }
 
@@ -490,7 +487,7 @@ fun GlassBusScreen(
                                         )
                                         Text(
                                             text = role.name,
-                                            fontSize = 12.5.sp,
+                                            fontSize = WhaleType.Callout,
                                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                             color = GlassPalette.busRoleChipInk(selected),
                                             maxLines = 1,
@@ -672,14 +669,14 @@ private fun BusSignalChainCard(
         ) {
             Text(
                 text = "音频信号链路",
-                fontSize = 12.5.sp,
+                fontSize = WhaleType.Callout,
                 color = GlassPalette.Ink2,
                 fontWeight = FontWeight(600),
             )
             Spacer(Modifier.weight(1f))
             Text(
                 text = chainSummary,
-                fontSize = 11.sp,
+                fontSize = WhaleType.Micro,
                 color = chainSummaryColor,
                 fontWeight = FontWeight(600),
                 modifier = Modifier
@@ -784,11 +781,11 @@ private fun BusLiveTelemetryCard(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("实时延迟", fontSize = 12.5.sp, color = GlassPalette.Ink2, fontWeight = FontWeight(600))
+                Text("实时延迟", fontSize = WhaleType.Callout, color = GlassPalette.Ink2, fontWeight = FontWeight(600))
                 Spacer(Modifier.weight(1f))
                 Text(
                     latency.badgeLabel,
-                    fontSize = 10.5.sp,
+                    fontSize = WhaleType.Micro,
                     color = healthColor,
                     fontWeight = FontWeight(700),
                 )
@@ -796,27 +793,27 @@ private fun BusLiveTelemetryCard(
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     latency.singleBlockText,
-                    fontSize = 11.5.sp,
+                    fontSize = WhaleType.Caption,
                     color = healthColor,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight(600),
                 )
                 Text(
                     latency.budgetText,
-                    fontSize = 11.sp,
+                    fontSize = WhaleType.Micro,
                     color = GlassPalette.Ink3,
                     fontFamily = FontFamily.Monospace,
                 )
             }
             Text(
                 latency.queueLagText,
-                fontSize = 11.sp,
+                fontSize = WhaleType.Micro,
                 color = GlassPalette.Ink2,
                 fontFamily = FontFamily.Monospace,
             )
             Text(
                 latency.bufferNoteText,
-                fontSize = 10.5.sp,
+                fontSize = WhaleType.Micro,
                 color = GlassPalette.Ink3,
             )
         }
@@ -874,7 +871,7 @@ private fun HeroStatePill(running: Boolean, fault: Boolean, starting: Boolean = 
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Box(Modifier.size(5.dp).clip(CircleShape).background(color))
-        Text(text, fontSize = 10.sp, color = color, fontWeight = FontWeight(600))
+        Text(text, fontSize = WhaleType.Micro, color = color, fontWeight = FontWeight(600))
     }
 }
 
@@ -950,19 +947,19 @@ private fun EngineModeLine(mode: String?, ctxOk: String?, failReason: String?) {
     ) {
         Text(
             text = badge,
-            fontSize = 10.sp,
+            fontSize = WhaleType.Micro,
             color = color,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight(700),
             modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
+                .clip(WhaleRadius.Small)
                 .background(color.copy(alpha = if (GlassPalette.themeMode == "light") .12f else .18f))
-                .border(.7.dp, color.copy(alpha = .32f), RoundedCornerShape(6.dp))
+                .border(.7.dp, color.copy(alpha = .32f), WhaleRadius.Small)
                 .padding(horizontal = 6.dp, vertical = 2.dp),
         )
         Text(
             text = text,
-            fontSize = 11.5.sp,
+            fontSize = WhaleType.Caption,
             color = if (mode == null) GlassPalette.Ink3 else color,
             fontFamily = FontFamily.Monospace,
             maxLines = 2,
@@ -1021,7 +1018,7 @@ private fun BusMeter(
                         .clip(CircleShape)
                         .background(if (accent) GlassPalette.Primary else GlassPalette.Info),
                 )
-                Text(label, fontSize = 12.sp, color = GlassPalette.Ink2, fontWeight = FontWeight(500))
+                Text(label, fontSize = WhaleType.Caption, color = GlassPalette.Ink2, fontWeight = FontWeight(500))
             }
             MeterDbText(dbText, running)
         }
@@ -1034,7 +1031,7 @@ private fun BusMeter(
 private fun MeterDbText(dbText: State<String>, running: Boolean) {
     Text(
         text = dbText.value,
-        fontSize = 11.5.sp,
+        fontSize = WhaleType.Caption,
         fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight(600),
         color = if (running) GlassPalette.Ink else GlassPalette.Ink3,
