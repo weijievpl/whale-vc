@@ -24,6 +24,8 @@ object AudioMixBus {
     val soundboard = SoundboardMixer()
     val vad = SileroVadGate()
     val ambient = AmbientResidualSync()
+    /** 【声学 A1】播放端拐点限幅（rvc-playback 唯一调用者）；开关关闭时回到旧的全程 tanh 软削。 */
+    val playbackLimiter = com.rvc.app.audio.PlaybackKneeLimiter()
 
     /** 只串行化“配置写者”（enable/load/disable），实时采集线程永远不拿这把锁。 */
     private val configLock = Any()
@@ -127,6 +129,7 @@ object AudioMixBus {
         vad.requestReset()
         ambient.requestReset()
         dpdfReset.request()
+        playbackLimiter.requestReset()
     }
     fun captureVadInPlace(buffer:FloatArray,length:Int):Boolean=vad.process48kInPlace(buffer,length)
     fun captureRawResidual(raw: FloatArray, rawCount: Int, denoised: FloatArray, denoisedCount: Int) =
@@ -136,6 +139,7 @@ object AudioMixBus {
         ambient.mixInPlace(buffer, length, lagP50Ms)
         soundboard.mixInPlace(buffer, length)
         vinyl?.mixInPlace(buffer, length)
-        BgmSoftLimiter.limitInPlace(buffer, length)
+        // 【声学 A1】−3dBFS 以下逐位透明的拐点限幅；开发者开关关闭时保留旧的全程 tanh 作对照。
+        if (playbackLimiter.enabled) playbackLimiter.process(buffer, length) else BgmSoftLimiter.limitInPlace(buffer, length)
     }
 }

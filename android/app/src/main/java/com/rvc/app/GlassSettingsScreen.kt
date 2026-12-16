@@ -893,6 +893,9 @@ fun GlassSettingsScreen(
                     // 【性能 P5–P7】推理调度 A/B 开关：只在开发者选项里出现，下次开启变声时生效。
                     InferenceScheduleSwitches()
                     Box(Modifier.fillMaxWidth().height(WhaleGroupPolicy.DIVIDER_THICKNESS_DP.dp).background(GlassPalette.rowDivider()))
+                    // 【声学 A 批】去电音 A/B 开关：只在开发者选项里出现。
+                    AcousticTuningSwitches()
+                    Box(Modifier.fillMaxWidth().height(WhaleGroupPolicy.DIVIDER_THICKNESS_DP.dp).background(GlassPalette.rowDivider()))
                     Row(
                         Modifier.fillMaxWidth()
                             .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
@@ -1259,6 +1262,27 @@ private fun ThemeModeGlyph(mode: String, color: Color) {
             }
         }
     }
+}
+
+/** 【声学 A 批】去电音开关（写主配置文件；播放端限幅即时生效）。 */
+@Composable
+private fun AcousticTuningSwitches() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember(context) { AppPrefs.main(context) }
+    var kneeLimiter by remember {
+        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_PLAYBACK_KNEE_LIMITER, true))
+    }
+    SettingsSwitchRow(
+        title = "播放端拐点限幅（A1）",
+        subtitle = if (kneeLimiter) "−3dBFS 以下完全透明，只压过响的部分，即时生效" else "对照：全程 tanh 软削（旧行为）",
+        checked = kneeLimiter,
+        onCheckedChange = { on ->
+            kneeLimiter = on
+            AudioMixBus.playbackLimiter.enabled = on
+            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_PLAYBACK_KNEE_LIMITER, on).apply()
+        },
+        last = true,
+    )
 }
 
 /** 【性能 P5–P7】推理调度开关（写主配置文件，下次开启变声时由原生引擎读取）。 */

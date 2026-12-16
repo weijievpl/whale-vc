@@ -3106,6 +3106,12 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     // 【C4 / 路由保护】注入防断流底噪（-60 dBFS 粉噪，持久化到 prefs，默认关）
     private val _injectComfort = MutableStateFlow(false)
     val injectComfort: StateFlow<Boolean> = _injectComfort.asStateFlow()
+    /** 【声学 A1】恢复播放端限幅开关（开发者 A/B，默认开）。 */
+    private fun restoreAcousticTuning() {
+        AudioMixBus.playbackLimiter.enabled =
+            core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_PLAYBACK_KNEE_LIMITER, true)
+    }
+
     private fun restoreInjectComfort() {
         val on = core.prefs.getBoolean("inject_comfort", false)
         _injectComfort.value = on
@@ -3910,6 +3916,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     init {
         restoreInjectAuto()
         restoreInjectComfort()
+        restoreAcousticTuning()
         refreshRoles()
         refreshCatalogRoles()
         refreshRetainedSharedSummary()

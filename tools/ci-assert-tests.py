@@ -109,7 +109,8 @@ import xml.etree.ElementTree as ET
 # Perf P7 optional synthesis off the prime cluster ([6,7] -> [4,5] on sm8750, default off) + report header prints P5/P6/P7 with effective nice and pinning (+4=1541); only increase.
 # Device acceptance: island back to symmetric columns (outline center == punch hole, anchor v7) + frame-callback dedup by vsync (+6=1547); only increase.
 # Perf P8 event-driven inject arbiter (recording callback wake-up + 10s fallback + on-time cooling read + developer A/B switch), injection chain untouched (+9=1556); only increase.
-DEFAULT_MIN_TESTS = 1556
+# Acoustic A1 playback knee limiter replaces always-on tanh (bit-exact below -3 dBFS, peaks <= -1 dBFS, stats + developer A/B) (+5=1561); only increase.
+DEFAULT_MIN_TESTS = 1561
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
