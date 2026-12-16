@@ -120,7 +120,8 @@ import xml.etree.ElementTree as ET
 # Acoustic B4 rack three-step guide (record 3 s -> pick scene -> one-tap apply, calibrated pitch clamped into the scene range) (+4=1601); only increase.
 # Acoustic C1 personal voice profile (5 s quick + 25 s four-style fine calibration, stats-only one-line storage, delete) + guide fallback to the saved profile (+6=1607); only increase.
 # Acoustic C2 model voice card (role high-fidelity vs full-range natural defaults), auto pitch from the voice profile on first use, log-domain range soft mapping (+6=1613); only increase.
-DEFAULT_MIN_TESTS = 1613
+# Acoustic C3 output-side cepstral formant shift (1024/256 sqrt-Hann STFT, global hop grid, lookahead-completed frames, energy-normalized, default off) (+6=1619); only increase.
+DEFAULT_MIN_TESTS = 1619
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

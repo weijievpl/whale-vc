@@ -30,6 +30,9 @@ object AcousticTuning {
     /** C2：对数域音域软映射（角色模型锁舒适区）。 */
     const val KEY_RANGE_MAP = "acoustic_range_map"
 
+    /** C3：输出侧共振峰偏移（默认关）。 */
+    const val KEY_FORMANT_SHIFT = "acoustic_formant_shift"
+
     const val FCPE_THRESHOLD_STRICT = 0.02f
     const val FCPE_THRESHOLD_LEGACY = 0.006f
 
@@ -42,6 +45,7 @@ object AcousticTuning {
         val frameWeights: Boolean = true,
         val postRack: Boolean = true,
         val rangeMap: Boolean = true,
+        val formantShift: Boolean = false,
     ) {
         val fcpeThreshold: Float get() = if (fcpeStrict) FCPE_THRESHOLD_STRICT else FCPE_THRESHOLD_LEGACY
     }
@@ -71,5 +75,6 @@ object AcousticTuning {
         append(" | A5 按帧检索保护=").append(if (switches.frameWeights) "开" else "关（对照）")
         append(" | B1 后级机架=").append(if (switches.postRack) "开（EQ / 压缩 / 混响在变声后）" else "关（对照：全部在变声前）")
         append(" | C2 音域映射=").append(PitchRangeSession.summary(switches.rangeMap))
+        append(" | C3 共振峰偏移=").append(if (switches.formantShift) "开（自动 = 移调 × 0.3，±3 半音内）" else "关")
     }
 }

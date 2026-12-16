@@ -714,6 +714,8 @@ class NativeRvcEngine(
     private val frameLowEnergy = BooleanArray(T)
     private val frameIndexFactor = FloatArray(T)
     private val frameProtectWeight = FloatArray(T)
+    /** 【声学 C3】输出侧共振峰偏移（合成线程独占；开关打开时才首次分配缓冲）。 */
+    private val formantShifter by lazy(LazyThreadSafetyMode.NONE) { com.rvc.app.audio.FormantShifter(config.tier.blockSamples) }
     /** 【声学 A3】实际生效的拼接方式（合成线程写，报告读）。 */
     private val spliceState = SpliceState().also { it.configured = config.splice }
     @Volatile private var acoustic = com.rvc.app.audio.AcousticTuning.EngineSwitches()
@@ -837,6 +839,7 @@ class NativeRvcEngine(
             frameWeights = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FRAME_WEIGHTS, true),
             postRack = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_POST_RACK, true),
             rangeMap = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RANGE_MAP, true),
+            formantShift = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FORMANT_SHIFT, false),
         )
     }
 
@@ -1485,7 +1488,10 @@ class NativeRvcEngine(
                         }
                         val t2 = System.nanoTime()
                         lastSynMs = (t2 - t1) / 1_000_000
-                        emit(y, generator, rmsMix = params.rmsMix, inputEnvelope = inputEnvelope)
+                        emit(
+                            y, generator, rmsMix = params.rmsMix, inputEnvelope = inputEnvelope,
+                            formantSt = if (acoustic.formantShift) com.rvc.app.audio.FormantShifter.autoShiftSt(params.pitchShift) else 0f,
+                        )
                         val t3 = System.nanoTime()
                         reportInferenceAdpf(synAdpfSession, t1, t3)
                         val lag = (t3 - tAvail) / 1_000_000
@@ -1712,6 +1718,8 @@ class NativeRvcEngine(
         applyHotSwapTransition: Boolean = true,
         rmsMix: Float = VoiceParamDefaults.RMS_MIX,
         inputEnvelope: FloatArray? = null,
+        /** 【声学 C3】本块共振峰偏移（半音）；0 = 不偏移。 */
+        formantSt: Float = 0f,
     ): Int {
         if (!running) return 0
         val blockSamples = config.tier.blockSamples
@@ -1760,6 +1768,8 @@ class NativeRvcEngine(
         }
         // RMS 包络混合在合成线程、交给 onOutput 之前完成；rmsMix ≥ 0.999 时为零运算直通。
         RmsEnvelopeMix.apply(output, inputEnvelope, rmsMix)
+        // 【声学 C3】输出侧共振峰偏移（默认关）：倒谱包络弯折，用生成器 50ms 前视补齐帧，不增加延迟、不改音高。
+        if (acoustic.formantShift) formantShifter.process(output, output.size, spliced.nextTail, formantSt)
         // 【声学 B1】后级机架：EQ / 压缩 / 混响 / 限幅作用在变声后的声音上（合成线程，原生零分配；没有后级时直通）。
         com.rvc.app.EchidnaRack.processPost(output, output.size)
         rememberOutputTail(output)
@@ -1804,6 +1814,7 @@ class NativeRvcEngine(
                     )
                     prevTail = null
                     sola.reset()
+                    if (acoustic.formantShift) formantShifter.reset()
                     // 【声学 B1】静音块也过后级：混响尾巴与压缩释放自然收尾，不在门限处被一刀切断。
                     com.rvc.app.EchidnaRack.processPost(output, output.size)
                     rememberOutputTail(output)
