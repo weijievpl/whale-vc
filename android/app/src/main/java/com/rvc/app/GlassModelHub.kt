@@ -184,28 +184,15 @@ internal fun ModelActionPill(
     accent: Boolean = false,
     onClick: () -> Unit,
 ) {
+    // 【第四波 7a】可见 36dp 紧凑胶囊，触控热区补足到 48dp（旧版只有约 28dp）。
     val shape = if (GlassPalette.skin == "eng") RoundedCornerShape(9.dp) else GlassPalette.PillShape
-    val bg = if (accent) GlassPalette.primarySoft() else GlassPalette.pillFloatingSurface()
-    val rim = if (accent) GlassPalette.primaryRim() else GlassPalette.wellBorder()
-    val fg = if (accent) GlassPalette.Primary else GlassPalette.Ink
-    Row(
-        modifier = Modifier
-            .clip(shape)
-            .background(bg)
-            .border(.9.dp, rim, shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(
-            text = text,
-            fontSize = 12.sp,
-            color = fg,
-            fontWeight = FontWeight(600),
-            maxLines = 1,
-        )
-    }
+    WhaleButton(
+        text,
+        onClick,
+        tier = WhaleButtonTier.SMALL,
+        style = if (accent) WhaleButtonStyle.TONAL else WhaleButtonStyle.SECONDARY,
+        shape = shape,
+    )
 }
 
 /** 广场筛选胶囊栏 + 刷新按钮。 */

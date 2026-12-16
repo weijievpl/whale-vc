@@ -535,18 +535,13 @@ internal fun GlassRealModelScreen(
     }
 
     pthUri?.let { source ->
-        androidx.compose.ui.window.Dialog(onDismissRequest = { pthUri = null }) {
-            ModelSurfaceCard {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("关联可选 .index", color = GlassPalette.Ink, fontSize = 16.sp, fontWeight = FontWeight(700))
-                    Text("模型：$pthName。选择同名索引文件，或跳过直接转换。", color = GlassPalette.Ink2, fontSize = 12.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ModelActionPill("选择 .index") { indexPicker.launch(arrayOf("*/*")) }
-                        ModelActionPill("跳过") { vm.importPth(source, null, pthName); pthUri = null }
-                    }
-                }
-            }
-        }
+        WhaleDialog(
+            title = "关联可选 .index",
+            message = "模型：$pthName。选择同名索引文件，或跳过直接转换。",
+            onDismissRequest = { pthUri = null },
+            secondary = WhaleDialogAction("跳过") { vm.importPth(source, null, pthName); pthUri = null },
+            primary = WhaleDialogAction("选择 .index") { indexPicker.launch(arrayOf("*/*")) },
+        )
     }
     if (confirmCommunity) {
         androidx.compose.ui.window.Dialog(onDismissRequest = { confirmCommunity = false }) {

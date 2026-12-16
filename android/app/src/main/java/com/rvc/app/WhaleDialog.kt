@@ -1,0 +1,278 @@
+/*
+ * Copyright (C) 2026 WhaleVC contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+package com.rvc.app
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import top.yukonga.miuix.kmp.basic.Text
+
+/** 弹窗底部的一个操作。danger = true 时主要按钮显示为红色。 */
+class WhaleDialogAction(
+    val label: String,
+    val danger: Boolean = false,
+    val enabled: Boolean = true,
+    val onClick: () -> Unit,
+)
+
+/**
+ * 【第四波 7a】统一按钮：可见高度按 [WhaleButtonTier] 分 48 / 44 / 36 三档，触控热区恒 ≥48dp。
+ * 按压涟漪只画在可见胶囊内；颜色全部来自 GlassPalette。
+ */
+@Composable
+internal fun WhaleButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tier: WhaleButtonTier = WhaleButtonTier.MEDIUM,
+    style: WhaleButtonStyle = WhaleButtonStyle.SECONDARY,
+    enabled: Boolean = true,
+    shape: Shape = GlassPalette.PillShape,
+    onClickLabel: String? = null,
+) {
+    val bg = when (style) {
+        WhaleButtonStyle.SECONDARY -> GlassPalette.pillFloatingSurface()
+        WhaleButtonStyle.TONAL -> GlassPalette.primarySoft()
+        WhaleButtonStyle.PRIMARY -> GlassPalette.Primary
+        WhaleButtonStyle.DANGER -> GlassPalette.dangerSoft()
+    }
+    val rim = when (style) {
+        WhaleButtonStyle.SECONDARY -> GlassPalette.wellBorder()
+        WhaleButtonStyle.TONAL -> GlassPalette.primaryRim()
+        WhaleButtonStyle.PRIMARY -> GlassPalette.Primary
+        WhaleButtonStyle.DANGER -> GlassPalette.dangerRim()
+    }
+    val ink = when (style) {
+        WhaleButtonStyle.SECONDARY -> GlassPalette.Ink
+        WhaleButtonStyle.TONAL -> GlassPalette.Primary
+        WhaleButtonStyle.PRIMARY -> GlassPalette.OnPrimary
+        WhaleButtonStyle.DANGER -> GlassPalette.Danger
+    }
+    val fade = if (enabled) 1f else 0.45f
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier
+            .heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
+            .widthIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClickLabel = onClickLabel,
+                onClick = onClick,
+            ),
+        propagateMinConstraints = true,
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .requiredHeightIn(min = tier.visualDp.dp)
+                .clip(shape)
+                .background(bg.copy(alpha = bg.alpha * fade))
+                .border(if (style == WhaleButtonStyle.SECONDARY) 0.9.dp else 1.dp, rim.copy(alpha = rim.alpha * fade), shape)
+                .indication(interaction, LocalIndication.current)
+                .padding(horizontal = tier.horizontalPaddingDp.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text,
+                color = ink.copy(alpha = ink.alpha * fade),
+                fontSize = tier.fontSp.sp,
+                fontWeight = FontWeight(600),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * 【第四波 7a】统一弹窗骨架：标题 + 说明 + 内容 + 底部按钮行（次要在左、主要在右，危险为红色）。
+ * 只用系统 Dialog 自带的背景暗化，零模糊；内容不嵌套滚动，保持紧凑。
+ */
+@Composable
+internal fun WhaleDialog(
+    title: String,
+    onDismissRequest: () -> Unit,
+    message: String? = null,
+    primary: WhaleDialogAction? = null,
+    secondary: WhaleDialogAction? = null,
+    content: @Composable ColumnScope.() -> Unit = {},
+) {
+    Dialog(onDismissRequest = onDismissRequest) {
+        val shape = RoundedCornerShape(GlassPalette.cardRadius().dp)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(GlassPalette.modalDialogSurface())
+                .border(1.dp, GlassPalette.LineStrong, shape)
+                .semantics { paneTitle = title }
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                title,
+                Modifier.semantics { heading() },
+                color = GlassPalette.Ink,
+                fontSize = 17.sp,
+                fontWeight = FontWeight(700),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            message?.let { Text(it, color = GlassPalette.Ink2, fontSize = 13.sp) }
+            content()
+            if (primary != null || secondary != null) {
+                Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // 次要在左、主要在右（RTL 语言由布局自动镜像）。
+                    secondary?.let { action ->
+                        WhaleButton(action.label, action.onClick, Modifier.weight(1f), tier = WhaleButtonTier.MEDIUM,
+                            style = WhaleButtonStyle.SECONDARY, enabled = action.enabled)
+                    }
+                    primary?.let { action ->
+                        WhaleButton(action.label, action.onClick, Modifier.weight(1f), tier = WhaleButtonTier.MEDIUM,
+                            style = WhaleDialogPolicy.confirmStyle(action.danger), enabled = action.enabled)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 【第四波 7a】统一底部弹层：顶部拖动把手（下拉关闭）+ 标题 +「完成」，内容不嵌套滚动。
+ * 只用系统 Dialog 自带的背景暗化，零模糊；进场与拖动位移只在 graphicsLayer 里读取，不触发重组。
+ */
+@Composable
+internal fun WhaleSheet(
+    title: String,
+    onDismiss: () -> Unit,
+    subtitle: String? = null,
+    doneLabel: String = "完成",
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val reduceMotion = LocalGlassReduceMotion.current
+    val enter = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (!reduceMotion) enter.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
+    }
+    var dragPx by remember { mutableFloatStateOf(0f) }
+    var sheetHeightPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current.density
+    val dragState = rememberDraggableState { delta -> dragPx = WhaleDialogPolicy.clampDrag(dragPx, delta) }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize()) {
+            Box(
+                Modifier.weight(1f).fillMaxWidth()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClickLabel = "关闭$title",
+                        onClick = onDismiss,
+                    ),
+            )
+            val shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+            Column(
+                Modifier.fillMaxWidth()
+                    .onSizeChanged { sheetHeightPx = it.height }
+                    .graphicsLayer {
+                        translationY = (1f - enter.value) * 80.dp.toPx() + dragPx
+                        alpha = 0.4f + 0.6f * enter.value
+                    }
+                    .clip(shape)
+                    .background(GlassPalette.sheetSurface())
+                    .border(1.dp, GlassPalette.sheetRim(), shape)
+                    .semantics { paneTitle = title }
+                    .navigationBarsPadding()
+                    .padding(start = 20.dp, end = 20.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().draggable(
+                        state = dragState,
+                        orientation = Orientation.Vertical,
+                        onDragStopped = { velocity ->
+                            if (WhaleDialogPolicy.shouldDismissSheet(dragPx, sheetHeightPx.toFloat(), velocity, density)) {
+                                onDismiss()
+                            } else {
+                                animate(dragPx, 0f, velocity, spring(dampingRatio = 0.9f, stiffness = 600f)) { value, _ -> dragPx = value }
+                            }
+                        },
+                    ),
+                ) {
+                    Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(width = 40.dp, height = 4.dp).clip(GlassPalette.PillShape).background(GlassPalette.sheetHandle()))
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                title,
+                                Modifier.semantics { heading() },
+                                color = GlassPalette.Ink,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight(700),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            subtitle?.let { Text(it, color = GlassPalette.Ink3, fontSize = 12.sp) }
+                        }
+                        WhaleButton(doneLabel, onDismiss, tier = WhaleButtonTier.SMALL, style = WhaleButtonStyle.TONAL)
+                    }
+                }
+                content()
+            }
+        }
+    }
+}

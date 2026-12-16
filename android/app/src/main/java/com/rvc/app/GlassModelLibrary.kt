@@ -1,9 +1,6 @@
 /* Copyright (C) 2026 WhaleVC contributors; SPDX-License-Identifier: GPL-3.0-only */
 package com.rvc.app
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,7 +27,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,13 +42,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.selected
@@ -65,8 +58,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
@@ -632,8 +623,8 @@ internal fun CurrentVoiceMiniBar(
 
 /**
  * 音色参数底部弹层（模态）：4 个滑块调用 ViewModel 的实时接口，拖动时不停机。
- * 基于 Dialog 实现（项目未引入 material3 本体），上方透明区域点击即关闭；
- * 进场只做 translationY 渲染层动画，不做任何模糊。
+ * 【第四波 7a】改用统一骨架 WhaleSheet：拖动把手下拉关闭 +「完成」，内容不嵌套滚动；
+ * 只用系统暗化，进场与拖动只在渲染层位移，不做任何模糊。
  */
 @Composable
 internal fun VoiceParamsSheet(vm: RvcViewModel, roleName: String, onDismiss: () -> Unit) {
@@ -645,78 +636,34 @@ internal fun VoiceParamsSheet(vm: RvcViewModel, roleName: String, onDismiss: () 
     val rmsValue = VoiceParamText.parse(rmsText, com.rvc.app.nativeengine.VoiceParamDefaults.RMS_MIX)
     val idxValue = VoiceParamText.parse(idxText, com.rvc.app.nativeengine.VoiceParamDefaults.INDEX_RATE)
     val protValue = VoiceParamText.parse(protText, com.rvc.app.nativeengine.VoiceParamDefaults.PROTECT)
-    val reduceMotion = LocalGlassReduceMotion.current
-    val enter = remember { Animatable(if (reduceMotion) 1f else 0f) }
-    LaunchedEffect(Unit) {
-        if (!reduceMotion) enter.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
-    }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize()) {
-            Box(
-                Modifier.weight(1f).fillMaxWidth()
-                    .background(GlassPalette.sheetScrimTapTarget())
-                    .clickable(onClickLabel = "关闭音色参数", onClick = onDismiss),
-            )
-            val shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
-            Column(
-                Modifier.fillMaxWidth()
-                    .graphicsLayer { translationY = (1f - enter.value) * 80.dp.toPx(); alpha = 0.4f + 0.6f * enter.value }
-                    .clip(shape)
-                    .background(GlassPalette.sheetSurface())
-                    .border(1.dp, GlassPalette.sheetRim(), shape)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Box(
-                    Modifier.align(Alignment.CenterHorizontally).size(width = 40.dp, height = 4.dp)
-                        .clip(GlassPalette.PillShape).background(GlassPalette.sheetHandle()),
-                )
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("音色参数 · ${roleName.replace('_', ' ')}", Modifier.semantics { heading() },
-                            color = GlassPalette.Ink, fontSize = 16.sp, fontWeight = FontWeight(700),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("拖动即时作用于正在试听的引擎，不会中断试听", color = GlassPalette.Ink3, fontSize = 11.sp)
-                    }
-                    ModelActionPill("完成", onClick = onDismiss)
-                }
-                Spacer(Modifier.height(4.dp))
-                Text("升降调 ${keyValue.toInt()}", color = GlassPalette.Ink2, fontSize = 12.sp)
-                Slider(value = keyValue, onValueChange = { vm.setDebugKey(it.toInt().toString()) }, valueRange = -12f..12f, modifier = Modifier.fillMaxWidth())
-                Text("音量包络 RMS ${VoiceParamText.format(rmsValue)}（1 = 保留模型包络）", color = GlassPalette.Ink2, fontSize = 12.sp)
-                Slider(value = rmsValue, onValueChange = { vm.setDebugRms(VoiceParamText.format(it)) }, valueRange = 0f..1f, modifier = Modifier.fillMaxWidth())
-                Text("检索率 indexRate ${VoiceParamText.format(idxValue)}", color = GlassPalette.Ink2, fontSize = 12.sp)
-                Slider(value = idxValue, onValueChange = { vm.setDebugIdx(VoiceParamText.format(it)) }, valueRange = 0f..1f, modifier = Modifier.fillMaxWidth())
-                Text("辅音保护 ${VoiceParamText.format(protValue)}（0.5 = 关闭）", color = GlassPalette.Ink2, fontSize = 12.sp)
-                Slider(value = protValue, onValueChange = { vm.setDebugProt(VoiceParamText.format(it)) }, valueRange = 0f..0.5f, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ModelActionPill("恢复默认", onClick = { vm.resetVoiceParams() })
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-        }
+    WhaleSheet(
+        title = "音色参数 · ${roleName.replace('_', ' ')}",
+        subtitle = "拖动即时作用于正在试听的引擎，不会中断试听",
+        onDismiss = onDismiss,
+    ) {
+        Text("升降调 ${keyValue.toInt()}", color = GlassPalette.Ink2, fontSize = 12.sp)
+        Slider(value = keyValue, onValueChange = { vm.setDebugKey(it.toInt().toString()) }, valueRange = -12f..12f, modifier = Modifier.fillMaxWidth())
+        Text("音量包络 RMS ${VoiceParamText.format(rmsValue)}（1 = 保留模型包络）", color = GlassPalette.Ink2, fontSize = 12.sp)
+        Slider(value = rmsValue, onValueChange = { vm.setDebugRms(VoiceParamText.format(it)) }, valueRange = 0f..1f, modifier = Modifier.fillMaxWidth())
+        Text("检索率 indexRate ${VoiceParamText.format(idxValue)}", color = GlassPalette.Ink2, fontSize = 12.sp)
+        Slider(value = idxValue, onValueChange = { vm.setDebugIdx(VoiceParamText.format(it)) }, valueRange = 0f..1f, modifier = Modifier.fillMaxWidth())
+        Text("辅音保护 ${VoiceParamText.format(protValue)}（0.5 = 关闭）", color = GlassPalette.Ink2, fontSize = 12.sp)
+        Slider(value = protValue, onValueChange = { vm.setDebugProt(VoiceParamText.format(it)) }, valueRange = 0f..0.5f, modifier = Modifier.fillMaxWidth())
+        WhaleButton("恢复默认", onClick = { vm.resetVoiceParams() }, tier = WhaleButtonTier.SMALL)
     }
 }
 
 /** 「＋ 导入模型」的格式选择：两个入口都直接拉起系统文件选择器。 */
 @Composable
 internal fun ImportChooserDialog(onPth: () -> Unit, onZip: () -> Unit, onDismiss: () -> Unit) {
-    Dialog(onDismissRequest = onDismiss) {
-        val shape = RoundedCornerShape(GlassPalette.cardRadius().dp)
-        Column(
-            Modifier.fillMaxWidth().clip(shape).background(GlassPalette.modalDialogSurface())
-                .border(1.dp, GlassPalette.LineStrong, shape).padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text("导入模型", Modifier.semantics { heading() }, color = GlassPalette.Ink, fontSize = 17.sp, fontWeight = FontWeight(700))
-            Text("文件只在本机转换，不会上传。", color = GlassPalette.Ink3, fontSize = 12.sp)
-            MenuRow("RVC 模型 .pth（可再选同名 .index）", onClick = { onDismiss(); onPth() })
-            MenuRow("角色包 .zip", onClick = { onDismiss(); onZip() })
-            MenuRow("取消", subtle = true, onClick = onDismiss)
-        }
+    WhaleDialog(
+        title = "导入模型",
+        message = "文件只在本机转换，不会上传。",
+        onDismissRequest = onDismiss,
+        secondary = WhaleDialogAction("取消", onClick = onDismiss),
+    ) {
+        WhaleButton("RVC 模型 .pth（可再选同名 .index）", onClick = { onDismiss(); onPth() }, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE)
+        WhaleButton("角色包 .zip", onClick = { onDismiss(); onZip() }, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE)
     }
 }
 
@@ -740,61 +687,65 @@ internal fun RoleCardMenuDialog(
     var savingName by remember { mutableStateOf(false) }
     var editedTags by remember(tags) { mutableStateOf(tags) }
     val isDiskRole = role.modelId.startsWith("disk:")
-    Dialog(onDismissRequest = onDismiss) {
-        val shape = RoundedCornerShape(GlassPalette.cardRadius().dp)
-        val btnShape = RoundedCornerShape(GlassPalette.wellRadius().dp)
-        Column(
-            Modifier.fillMaxWidth().clip(shape).background(GlassPalette.modalDialogSurface())
-                .border(1.dp, GlassPalette.LineStrong, shape).padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(role.name.replace('_', ' '), Modifier.semantics { heading() }, color = GlassPalette.Ink,
-                fontSize = 17.sp, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                if (isCurrent) "当前正在使用中" else "角色 ID：${role.modelId.removePrefix("disk:")}",
-                color = GlassPalette.Ink3, fontSize = 12.sp,
-            )
-            MenuRow("更换封面图片", onClick = { onDismiss(); onChangeCover() })
+    WhaleDialog(
+        title = role.name.replace('_', ' '),
+        message = if (isCurrent) "当前正在使用中" else "角色 ID：${role.modelId.removePrefix("disk:")}",
+        onDismissRequest = onDismiss,
+        secondary = WhaleDialogAction("关闭", onClick = onDismiss),
+    ) {
+        val fieldShape = RoundedCornerShape(GlassPalette.wellRadius().dp)
+        WhaleButton("更换封面图片", onClick = { onDismiss(); onChangeCover() }, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE)
 
-            if (!isDiskRole) {
-                Text("重命名", color = GlassPalette.Ink2, fontSize = 12.sp, fontWeight = FontWeight(600))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BasicTextField(
-                        value = newName,
-                        onValueChange = { newName = it },
-                        modifier = Modifier.weight(1f).clip(btnShape).background(GlassPalette.SurfaceAlt)
-                            .padding(horizontal = 10.dp, vertical = 9.dp)
-                            .semantics { contentDescription = "新名称" },
-                        singleLine = true,
-                        textStyle = TextStyle(color = GlassPalette.Ink, fontSize = 13.sp),
-                    )
-                    val canSave = !savingName && newName.isNotBlank() && newName.trim() != role.name
-                    if (canSave || savingName) {
-                        ModelActionPill(if (savingName) "保存中…" else "保存", accent = true) {
+        if (!isDiskRole) {
+            Text("重命名", color = GlassPalette.Ink2, fontSize = 12.sp, fontWeight = FontWeight(600))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BasicTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    modifier = Modifier.weight(1f).heightIn(min = WhaleButtonTier.MEDIUM.visualDp.dp).clip(fieldShape)
+                        .background(GlassPalette.SurfaceAlt)
+                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                        .semantics { contentDescription = "新名称" },
+                    singleLine = true,
+                    textStyle = TextStyle(color = GlassPalette.Ink, fontSize = 13.sp),
+                )
+                val canSave = !savingName && newName.isNotBlank() && newName.trim() != role.name
+                if (canSave || savingName) {
+                    WhaleButton(
+                        if (savingName) "保存中…" else "保存",
+                        onClick = {
                             if (!savingName) {
                                 savingName = true
                                 onRename(newName) { savingName = false }
                             }
-                        }
-                    }
+                        },
+                        tier = WhaleButtonTier.MEDIUM,
+                        style = WhaleButtonStyle.TONAL,
+                    )
                 }
             }
+        }
 
-            Text("分类标签", color = GlassPalette.Ink2, fontSize = 12.sp, fontWeight = FontWeight(600))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                RoleTags.EDITABLE.forEach { tag ->
-                    val on = tag in editedTags
-                    val chipShape = GlassPalette.PillShape
+        Text("分类标签", color = GlassPalette.Ink2, fontSize = 12.sp, fontWeight = FontWeight(600))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            RoleTags.EDITABLE.forEach { tag ->
+                val on = tag in editedTags
+                val chipShape = GlassPalette.PillShape
+                // 可见胶囊约 32dp，外层热区补足到 48dp。
+                Box(
+                    Modifier.heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
+                        .clickable(role = Role.Checkbox, onClickLabel = if (on) "移除标签$tag" else "添加标签$tag") {
+                            val next = if (on) editedTags - tag else editedTags + tag
+                            editedTags = next
+                            onSetTags(next)
+                        }
+                        .semantics { stateDescription = if (on) "已选" else "未选" },
+                    contentAlignment = Alignment.Center,
+                ) {
                     Box(
                         Modifier.clip(chipShape)
                             .background(if (on) GlassPalette.filterChipSelectedBg() else GlassPalette.filterChipBg())
                             .border(1.dp, if (on) GlassPalette.filterChipSelectedRim() else GlassPalette.filterChipRim(), chipShape)
-                            .clickable(role = Role.Checkbox, onClickLabel = if (on) "移除标签$tag" else "添加标签$tag") {
-                                val next = if (on) editedTags - tag else editedTags + tag
-                                editedTags = next
-                                onSetTags(next)
-                            }
-                            .semantics { stateDescription = if (on) "已选" else "未选" }
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                     ) {
                         Text((if (on) "✓ " else "") + tag,
@@ -803,44 +754,26 @@ internal fun RoleCardMenuDialog(
                     }
                 }
             }
-
-            if (isDiskRole) {
-                Text("外部磁盘目录模型，请在文件管理器中重命名或删除", color = GlassPalette.Ink3, fontSize = 12.sp)
-            } else {
-                if (isCurrent && confirmDel) {
-                    Text("这是当前使用中的模型：删除前会先停止试听与注入，然后切到下一个可用模型。",
-                        color = GlassPalette.Warn, fontSize = 11.sp)
-                }
-                Box(
-                    Modifier.fillMaxWidth().clip(btnShape).background(GlassPalette.dangerSoft())
-                        .border(.9.dp, GlassPalette.dangerRim(), btnShape)
-                        .clickable(role = Role.Button, onClickLabel = if (confirmDel) "确认删除" else "删除该模型") {
-                            if (!confirmDel) confirmDel = true
-                            else { onDelete(); onDismiss() }
-                        }
-                        .padding(vertical = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(if (confirmDel) "再次点击确认删除" else "删除该模型",
-                        color = GlassPalette.Danger, fontSize = 14.sp, fontWeight = FontWeight(600))
-                }
-            }
-            MenuRow("关闭", subtle = true, onClick = onDismiss)
         }
-    }
-}
 
-@Composable
-private fun MenuRow(label: String, subtle: Boolean = false, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(GlassPalette.wellRadius().dp)
-    Box(
-        Modifier.fillMaxWidth().clip(shape)
-            .then(if (subtle) Modifier else Modifier.background(GlassPalette.SurfaceAlt).border(1.dp, GlassPalette.Line, shape))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = if (subtle) 8.dp else 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, color = if (subtle) GlassPalette.Ink2 else GlassPalette.Ink, fontSize = 14.sp,
-            fontWeight = if (subtle) FontWeight(500) else FontWeight(600))
+        if (isDiskRole) {
+            Text("外部磁盘目录模型，请在文件管理器中重命名或删除", color = GlassPalette.Ink3, fontSize = 12.sp)
+        } else {
+            if (isCurrent && confirmDel) {
+                Text("这是当前使用中的模型：删除前会先停止试听与注入，然后切到下一个可用模型。",
+                    color = GlassPalette.Warn, fontSize = 12.sp)
+            }
+            WhaleButton(
+                if (confirmDel) "再次点击确认删除" else "删除该模型",
+                onClick = {
+                    if (!confirmDel) confirmDel = true
+                    else { onDelete(); onDismiss() }
+                },
+                Modifier.fillMaxWidth(),
+                tier = WhaleButtonTier.LARGE,
+                style = WhaleButtonStyle.DANGER,
+                onClickLabel = if (confirmDel) "确认删除" else "删除该模型",
+            )
+        }
     }
 }
