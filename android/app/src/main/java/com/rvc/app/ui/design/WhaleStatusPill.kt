@@ -47,6 +47,7 @@ fun WhaleStatusPill(
     modifier: Modifier = Modifier,
     trailing: String? = null,
     onClick: (() -> Unit)? = null,
+    trailingGlyph: WhaleGlyph? = null,
 ) {
     val shape = ContinuousRoundedRectangle(WhaleTokens.CornerRadius.pill.dp, continuity = G2Continuity())
     val tint: Color = when (health) {
@@ -89,7 +90,10 @@ fun WhaleStatusPill(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (!trailing.isNullOrBlank()) {
+        if (trailingGlyph != null) {
+            // 【第四波 8a】矢量箭头，不再依赖字体里的「›」字符。
+            WhaleGlyphIcon(trailingGlyph, tint = GlassPalette.Ink2, size = 12.dp)
+        } else if (!trailing.isNullOrBlank()) {
             Text(
                 text = trailing,
                 fontSize = 11.sp,

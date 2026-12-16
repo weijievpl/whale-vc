@@ -94,7 +94,7 @@ fun GlobalChannelPill(vm: RvcViewModel, onClick: () -> Unit, modifier: Modifier 
         label = pill.label,
         health = pill.health,
         modifier = modifier,
-        trailing = "›",
+        trailingGlyph = com.rvc.app.ui.design.WhaleGlyph.FORWARD,
         onClick = onClick,
     )
 }
