@@ -23,8 +23,12 @@ class ModelLibraryGeometryTest {
     }
 
     @Test fun pageBaseMatchesShellPagePadding() {
+        // 【镂空悬浮底栏】页面基础留白改由 Shell 统一给出（胶囊占高 + 手势条 + 安全余量），网格叠加在它之上。
         assertEquals(28f, g.PAGE_BASE_BOTTOM_DP, 0f)
-        assertTrue(source("GlassAppShell.kt").contains("PaddingValues(top = safeTop + 6.dp, bottom = 28.dp)"))
+        assertTrue(source("GlassAppShell.kt").contains("PaddingValues(top = safeTop + 6.dp, bottom = FloatingBarGeometry.contentBottomDp(navBottom.value).dp)"))
+        val base = FloatingBarGeometry.contentBottomDp(24f)
+        assertEquals(base + g.MINI_BAR_HEIGHT_DP + g.MINI_BAR_GAP_DP, g.gridBottomPaddingDp(miniBarVisible = true, baseBottomDp = base), 0f)
+        assertEquals(base, g.gridBottomPaddingDp(miniBarVisible = false, baseBottomDp = base), 0f)
     }
 
     @Test fun coverButtonsKeepAccessibleTouchTargets() {
@@ -43,8 +47,9 @@ class ModelLibraryGeometryTest {
         val screen = source("GlassRealModelScreen.kt")
         assertTrue(screen.contains("LazyVerticalGrid("))
         assertTrue(screen.contains("GridCells.Fixed(ModelLibraryGeometry.GRID_COLUMNS)"))
-        assertTrue(screen.contains("bottom = ModelLibraryGeometry.gridBottomPaddingDp(miniBarVisible).dp"))
-        assertTrue(screen.contains(".padding(bottom = ModelLibraryGeometry.MINI_BAR_GAP_DP.dp)"))
+        assertTrue(screen.contains("bottom = ModelLibraryGeometry.gridBottomPaddingDp(miniBarVisible, barClearanceDp).dp"))
+        // 迷你条 / 任务条落在悬浮胶囊上方，不钻到底栏下面。
+        assertEquals(2, Regex(Regex.escape(".padding(bottom = floatingBottom),")).findAll(screen).count())
         // 迷你条只在真的有当前音色时出现，留白与之同源。
         assertTrue(screen.contains("val miniBarVisible = currentRoleInfo != null"))
     }

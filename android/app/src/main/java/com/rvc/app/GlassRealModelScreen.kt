@@ -327,6 +327,9 @@ internal fun GlassRealModelScreen(
         else -> "搜索结果"
     }
     val side = ModelLibraryGeometry.PAGE_SIDE_PADDING_DP.dp
+    // 【镂空悬浮底栏】Shell 给的底部留白 = 胶囊占高 + 手势条 + 安全余量；网格末尾与贴底浮条都以它为准。
+    val barClearanceDp = contentPadding.calculateBottomPadding().value
+    val floatingBottom = FloatingBarGeometry.floatingBottomDp(barClearanceDp).dp
 
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
@@ -337,7 +340,7 @@ internal fun GlassRealModelScreen(
                 end = side,
                 top = contentPadding.calculateTopPadding(),
                 // 迷你条可见时多留出迷你条高度 + 间距，保证最后一行能完整滚到迷你条上方。
-                bottom = ModelLibraryGeometry.gridBottomPaddingDp(miniBarVisible).dp,
+                bottom = ModelLibraryGeometry.gridBottomPaddingDp(miniBarVisible, barClearanceDp).dp,
             ),
             horizontalArrangement = Arrangement.spacedBy(ModelLibraryGeometry.GRID_SPACING_DP.dp),
             verticalArrangement = Arrangement.spacedBy(ModelLibraryGeometry.GRID_SPACING_DP.dp),
@@ -523,7 +526,7 @@ internal fun GlassRealModelScreen(
                 },
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .padding(horizontal = side)
-                    .padding(bottom = ModelLibraryGeometry.MINI_BAR_GAP_DP.dp),
+                    .padding(bottom = floatingBottom),
             )
         } else if (currentRoleInfo != null) {
             CurrentVoiceMiniBar(
@@ -534,7 +537,7 @@ internal fun GlassRealModelScreen(
                 onOpenParams = { showParams = true },
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .padding(horizontal = side)
-                    .padding(bottom = ModelLibraryGeometry.MINI_BAR_GAP_DP.dp),
+                    .padding(bottom = floatingBottom),
             )
         }
     }

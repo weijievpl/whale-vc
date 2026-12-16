@@ -553,15 +553,29 @@ object GlassPalette {
     }
 
     /** 底部液态胶囊基底：高透玻璃微折射渐变。 */
+    /**
+     * 悬浮底栏胶囊底色。【镂空悬浮底栏】页面内容会从胶囊背后穿过，所以浅 / 深色两端都不低于
+     * [FloatingBarGeometry.CAPSULE_SURFACE_ALPHA]：顶端只保留一点提亮的高光层次，图标与文字始终压得住。
+     * 旧版深色顶端只有 17% 白，内容穿过时会透出来与图标打架。
+     */
     fun liquidCapsuleBaseBrush(): Brush = if (themeMode == "light") {
         Brush.verticalGradient(
-            colors = listOf(Color(0xEBFFFFFF), Surface.copy(alpha = 0.92f)),
+            colors = listOf(
+                Color.White.copy(alpha = FloatingBarGeometry.CAPSULE_SURFACE_ALPHA),
+                Surface.copy(alpha = FloatingBarGeometry.CAPSULE_SURFACE_ALPHA),
+            ),
         )
     } else {
         Brush.verticalGradient(
-            colors = listOf(Color(0x2CFFFFFF), Surface.copy(alpha = 0.82f), Surface.copy(alpha = 0.92f)),
+            colors = listOf(
+                lerp(Surface, Color.White, 0.10f).copy(alpha = FloatingBarGeometry.CAPSULE_SURFACE_ALPHA),
+                Surface.copy(alpha = FloatingBarGeometry.CAPSULE_SURFACE_ALPHA),
+            ),
         )
     }
+
+    /** 悬浮底栏胶囊的轻阴影：去掉底部遮罩后靠它与穿透内容分层（与迷你条同一套阴影）。 */
+    fun floatingBarShadow(): Color = miniBarShadow()
 
     /** 底部滑动液态水滴内层高光渐变。 */
     fun liquidLensFillBrush(): Brush = if (themeMode == "light") {

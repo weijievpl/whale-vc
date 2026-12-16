@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -74,7 +75,10 @@ fun WhaleSlidingBottomBar(
     val viewConfiguration = LocalViewConfiguration.current
     val liquidGlass = GlassPalette.isLiquidGlass()
     BoxWithConstraints(
-        modifier.fillMaxSize().clip(RoundedCornerShape(32.dp))
+        // 【镂空悬浮底栏】轻阴影画在裁切之外，与从下方穿过的页面内容分层；不是模糊，也不离屏。
+        modifier.fillMaxSize()
+            .shadow(14.dp, RoundedCornerShape(32.dp), ambientColor = GlassPalette.floatingBarShadow(), spotColor = GlassPalette.floatingBarShadow())
+            .clip(RoundedCornerShape(32.dp))
             .then(
                 if (liquidGlass) {
                     Modifier

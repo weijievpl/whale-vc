@@ -90,7 +90,8 @@ import xml.etree.ElementTree as ET
 # Wave4-8a 7-level type / 4-level radius tokens, .5sp half-step only-shrink ratchet, WhaleGlyphs vectors, bus home migrated + earback GlassSwitch (+4=1467); only increase.
 # Wave4-8b voice library on type/radius tokens + WhaleGlyphs, 角色模型/全音域 tags, GlassModelScreenLegacy chain deleted (+4=1471); only increase.
 # Wave4-8c rack/audio panel/settings on type/radius tokens + vector chevrons, GlassBottomTabs/AuroraBackground/fade* dead code deleted (+3=1474); only increase.
-DEFAULT_MIN_TESTS = 1474
+# Floating bottom bar pass-through: pages run to screen bottom, BottomScrim removed, unified end padding / float clearance, opaque capsule + shadow (+4=1478); only increase.
+DEFAULT_MIN_TESTS = 1478
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
