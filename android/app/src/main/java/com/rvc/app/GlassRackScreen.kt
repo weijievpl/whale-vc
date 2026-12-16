@@ -646,14 +646,15 @@ private fun ChainArrow(active: Boolean) {
 @Composable
 private fun RackGuide(vm: RvcViewModel) {
     val calibration by vm.lastCalibration.collectAsStateWithLifecycle()
+    val profile by vm.voiceProfile.collectAsStateWithLifecycle()
     var scene by remember { mutableStateOf<EchidnaRackPresets.Id?>(null) }
     var applied by remember { mutableStateOf(false) }
-    val calibrated = calibration?.let { it.voicedFrames > 0 } == true
+    val calibrated = calibration?.let { it.voicedFrames > 0 } == true || profile != null
     val step = RackGuidePolicy.currentStep(calibrated, scene, applied)
     Column(Modifier.fillMaxWidth().padding(start = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("三步上手", fontSize = AudioPanelTokens.GroupHintSp.sp, color = GlassPalette.Ink2)
         Text(
-            if (calibrated) "① 声纹：音高中位 ${"%.0f".format(calibration?.medianF0 ?: 0f)}Hz" else "① 声纹：还没录（在下方「声纹校准」念 3 秒）",
+            if (calibrated) "① 声纹：音高中位 ${"%.0f".format(calibration?.medianF0 ?: profile?.f0P50 ?: 0f)}Hz" else "① 声纹：还没录（在下方「声纹校准」念 5 秒）",
             fontSize = WhaleType.Micro,
             color = if (calibrated) GlassPalette.Ink2 else GlassPalette.Ink3,
         )

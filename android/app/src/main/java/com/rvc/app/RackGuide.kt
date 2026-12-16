@@ -21,6 +21,12 @@ object RackGuidePolicy {
         else -> Step.APPLY
     }
 
+    /** 【声学 C1】用户音高中位对准目标音高所需的半音数（四舍五入，±24 内）。 */
+    fun pitchToward(userF0: Float, targetF0: Float): Int? {
+        if (userF0 <= 0f || targetF0 <= 0f) return null
+        return Math.round(12f * (kotlin.math.ln(targetF0 / userF0) / kotlin.math.ln(2f))).coerceIn(-24, 24)
+    }
+
     /** 校准给出的移调（null = 没校准）夹进场景范围；没校准时取范围中点。 */
     fun pitchFor(hint: EchidnaRackPresets.VoiceHint, calibratedPitch: Int?): Int =
         calibratedPitch?.coerceIn(hint.pitchMin, hint.pitchMax) ?: Math.round((hint.pitchMin + hint.pitchMax) / 2f)
@@ -29,7 +35,7 @@ object RackGuidePolicy {
     fun explain(scene: EchidnaRackPresets.Preset, pitch: Int, calibratedPitch: Int?, medianF0: Float?): String {
         val signed = if (pitch > 0) "+$pitch" else "$pitch"
         val why = when {
-            calibratedPitch == null -> "还没录声纹，按常见值移调 $signed 半音；先录 3 秒会更准"
+            calibratedPitch == null -> "还没录声纹，按常见值移调 $signed 半音；先录 5 秒会更准"
             calibratedPitch == pitch -> "按你的声纹（音高中位 ${medianF0?.let { "%.0f".format(java.util.Locale.US, it) } ?: "—"}Hz）对准模型，移调 $signed 半音"
             else -> "你的声纹算出 ${if (calibratedPitch > 0) "+$calibratedPitch" else "$calibratedPitch"} 半音，已收进本场景的常见范围 $signed 半音"
         }
@@ -37,7 +43,7 @@ object RackGuidePolicy {
     }
 
     fun stepLabel(step: Step): String = when (step) {
-        Step.RECORD -> "第 1 步：在下方「声纹校准」念 3 秒"
+        Step.RECORD -> "第 1 步：在下方「声纹校准」念 5 秒"
         Step.PICK_SCENE -> "第 2 步：选一个想要的效果"
         Step.APPLY -> "第 3 步：点「一键套用」"
         Step.DONE -> "已完成，可在下方逐项微调"

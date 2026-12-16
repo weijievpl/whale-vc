@@ -118,7 +118,8 @@ import xml.etree.ElementTree as ET
 # Acoustic B2 split-band de-esser in whale_dsp_rack.hpp (post stage, before the compressor) + JSON / prefs / rack UI wiring, no CMake change (+3=1592); only increase.
 # Acoustic B3 scene presets v2 (M2F / F2M / clean / anchor / elder / child) with explicit-tap voice hints, one-shot applyRackPreset, reverb + de-esser in matching (+5=1597); only increase.
 # Acoustic B4 rack three-step guide (record 3 s -> pick scene -> one-tap apply, calibrated pitch clamped into the scene range) (+4=1601); only increase.
-DEFAULT_MIN_TESTS = 1601
+# Acoustic C1 personal voice profile (5 s quick + 25 s four-style fine calibration, stats-only one-line storage, delete) + guide fallback to the saved profile (+6=1607); only increase.
+DEFAULT_MIN_TESTS = 1607
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

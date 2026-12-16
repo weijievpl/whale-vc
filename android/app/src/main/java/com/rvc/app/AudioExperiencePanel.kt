@@ -75,7 +75,9 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
     var targetCenterHz by remember{mutableIntStateOf(210)}
     var roleProfile by remember(currentRoleDir){mutableStateOf(currentRoleDir?.let { com.rvc.app.RoleReferenceProfiler.read(it) })}
     var calibrationPlans by remember{mutableStateOf<List<VoiceAutoCalibrator.Plan>>(emptyList())}
-    var calibrationStatus by remember{mutableStateOf("念一段 3 秒语音，自动生成三套声纹参数")}
+    var calibrationStatus by remember{mutableStateOf("5 秒快标或 25 秒四段精调，建立个人声纹并生成三套参数")}
+    val voiceProfile = vm?.voiceProfile?.collectAsStateWithLifecycle()?.value
+    var calibrating by remember{mutableStateOf(false)}
     var externalTrack by remember{mutableStateOf<com.rvc.app.vinyl.VinylMediaBridge.SystemTrack?>(null)}
     val albumArt = remember(externalTrack?.albumArtBytes) { externalTrack?.albumArtBytes?.let { android.graphics.BitmapFactory.decodeByteArray(it,0,it.size)?.asImageBitmap() } }
     LaunchedEffect(roleProfile?.updatedAt) {
@@ -216,24 +218,66 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
                     )
                 }
             }
+            // 【声学 C1】个人声纹档案：只存统计量，录音不落盘；可随时删除。
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Text(calibrationStatus,fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f))
+                Text(voiceProfile?.let { "我的声纹：${it.summary()}" } ?: "我的声纹：还没建立",fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f),maxLines=1)
+                if(voiceProfile!=null) GlassMicroCapsule(text="删除声纹",onClick={ vm?.clearVoiceProfile(); calibrationPlans=emptyList() })
+            }
+            Text(calibrationStatus,fontSize = WhaleType.Micro,color=GlassPalette.Ink2)
+            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 GlassMicroCapsule(
-                    text = if(canCalibrate)"录 3 秒" else "引擎运行中",
-                    enabled = canCalibrate,
+                    text = if(canCalibrate)"5 秒快标" else "引擎运行中",
+                    enabled = canCalibrate && !calibrating,
                     onClick = {
                         val selectedTargetCenterHz=targetCenterHz.toFloat()
-                        if(canCalibrate) scope.launch(Dispatchers.IO) {
+                        if(canCalibrate && !calibrating) { calibrating=true; calibrationStatus="请随便说一段话（5 秒）…"; scope.launch(Dispatchers.IO) {
                             val result=runCatching {
-                                val captured=VoiceCalibrationCapture.record3Seconds(context)
+                                val captured=VoiceCalibrationCapture.recordSeconds(context,com.rvc.app.audio.VoiceProfileAnalyzer.QUICK_SECONDS)
                                 val estimate=VoiceCalibrationF0.estimate(context.filesDir,captured,f0Backend)
-                                estimate to VoiceAutoCalibrator.calibrate(estimate.frames,selectedTargetCenterHz)
+                                val profile=com.rvc.app.audio.VoiceProfileAnalyzer.analyze(
+                                    listOf(com.rvc.app.audio.VoiceProfileAnalyzer.Segment(null,captured,estimate.frames)),
+                                    com.rvc.app.audio.VoiceProfile.Mode.QUICK,
+                                )
+                                Triple(estimate,VoiceAutoCalibrator.calibrate(estimate.frames,selectedTargetCenterHz),profile)
                             }
                             kotlinx.coroutines.withContext(Dispatchers.Main) {
-                                result.onSuccess { (estimate,calibration)->calibrationPlans=calibration.plans;vm?.recordCalibration(calibration);calibrationStatus="${estimate.backend} · f0 %.0f Hz · 应用后写入音色参数".format(calibration.medianF0) }
-                                    .onFailure { calibrationStatus="校准失败：${it.message?:it.javaClass.simpleName}" }
+                                calibrating=false
+                                result.onSuccess { (estimate,calibration,profile)->
+                                    calibrationPlans=calibration.plans;vm?.recordCalibration(calibration)
+                                    if(profile!=null) vm?.saveVoiceProfile(profile)
+                                    calibrationStatus=if(profile!=null)"${estimate.backend} · 声纹已保存（只存统计数字）" else "没听清，请靠近麦克风再念一次"
+                                }.onFailure { calibrationStatus="校准失败：${it.message?:it.javaClass.simpleName}" }
                             }
-                        }
+                        } }
+                    },
+                )
+                GlassMicroCapsule(
+                    text = "25 秒精调",
+                    enabled = canCalibrate && !calibrating,
+                    onClick = {
+                        val selectedTargetCenterHz=targetCenterHz.toFloat()
+                        if(canCalibrate && !calibrating) { calibrating=true; scope.launch(Dispatchers.IO) {
+                            val result=runCatching {
+                                val styles=com.rvc.app.audio.VoiceProfileAnalyzer.Style.entries
+                                val segments=styles.mapIndexed { i, style ->
+                                    kotlinx.coroutines.withContext(Dispatchers.Main) { calibrationStatus="第 ${i+1}/${styles.size} 段 · ${style.label}：${style.prompt}（${style.seconds} 秒）" }
+                                    kotlinx.coroutines.delay(1_200)
+                                    val captured=VoiceCalibrationCapture.recordSeconds(context,style.seconds)
+                                    com.rvc.app.audio.VoiceProfileAnalyzer.Segment(style,captured,VoiceCalibrationF0.estimate(context.filesDir,captured,f0Backend).frames)
+                                }
+                                val profile=com.rvc.app.audio.VoiceProfileAnalyzer.analyze(segments,com.rvc.app.audio.VoiceProfile.Mode.FINE)
+                                val voicedF0=segments.filter { it.style!=com.rvc.app.audio.VoiceProfileAnalyzer.Style.CONSONANT }.flatMap { it.f0Hz.asList() }.toFloatArray()
+                                VoiceAutoCalibrator.calibrate(voicedF0,selectedTargetCenterHz) to profile
+                            }
+                            kotlinx.coroutines.withContext(Dispatchers.Main) {
+                                calibrating=false
+                                result.onSuccess { (calibration,profile)->
+                                    calibrationPlans=calibration.plans;vm?.recordCalibration(calibration)
+                                    if(profile!=null) vm?.saveVoiceProfile(profile)
+                                    calibrationStatus=if(profile!=null)"精调完成 · 声纹已保存（只存统计数字，录音已丢弃）" else "有几段没听清，请重新精调"
+                                }.onFailure { calibrationStatus="精调失败：${it.message?:it.javaClass.simpleName}" }
+                            }
+                        } }
                     },
                 )
             }

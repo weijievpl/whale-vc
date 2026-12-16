@@ -23,7 +23,7 @@ class RackGuideTest {
         assertEquals(Step.PICK_SCENE, RackGuidePolicy.currentStep(true, null, false))
         assertEquals(Step.APPLY, RackGuidePolicy.currentStep(true, Id.M2F, false))
         assertEquals(Step.DONE, RackGuidePolicy.currentStep(true, Id.M2F, true))
-        assertTrue(RackGuidePolicy.stepLabel(Step.RECORD).contains("念 3 秒"))
+        assertTrue(RackGuidePolicy.stepLabel(Step.RECORD).contains("念 5 秒"))
     }
 
     @Test
@@ -42,7 +42,7 @@ class RackGuideTest {
         assertEquals(-10, RackGuidePolicy.pitchFor(scene(Id.F2M).voice!!, null))
         assertEquals(8, RackGuidePolicy.pitchFor(scene(Id.CHILD).voice!!, null))
         val uncalibrated = RackGuidePolicy.explain(scene(Id.M2F), 10, null, null)
-        assertTrue(uncalibrated.contains("还没录声纹") && uncalibrated.contains("先录 3 秒会更准"))
+        assertTrue(uncalibrated.contains("还没录声纹") && uncalibrated.contains("先录 5 秒会更准"))
         val matched = RackGuidePolicy.explain(scene(Id.M2F), 10, 10, 118f)
         assertTrue(matched.contains("音高中位 118Hz") && matched.contains("移调 +10 半音"))
         val clamped = RackGuidePolicy.explain(scene(Id.M2F), 12, 14, 95f)
