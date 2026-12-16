@@ -78,7 +78,8 @@ import xml.etree.ElementTree as ET
 # Wave1-2 unified page header + honest channel pill on all four pages, startup-calm pill, bus tab dot & title guards (+5=1408); only increase.
 # Wave1-3 live 20Hz scope & meters: zero-alloc level ring, draw-phase-only tick, zero-offscreen feather, lifecycle-gated sampler (+8=1416); only increase.
 # Wave2-4a settings regroup by usage (appearance→floating→engine→device→diagnostics→about→developer), carded groups, no internal code names (+4=1420); only increase.
-DEFAULT_MIN_TESTS = 1420
+# Wave2-4b hollow experiment card removed, latency collapsed into one diagnostics row, developer options unlocked by version taps, visible-only telemetry polling (+6=1426); only increase.
+DEFAULT_MIN_TESTS = 1426
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
