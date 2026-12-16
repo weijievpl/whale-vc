@@ -77,21 +77,17 @@ import top.yukonga.miuix.kmp.basic.Text
 
 private val G = ModelLibraryGeometry
 
+/**
+ * 【第一波 2】音色库页头：与总线 / 机架 / 设置共用 [WhalePageHeader]（28sp 标题 + 状态胶囊），
+ * 标题与底栏「音色」对应为「音色库」；数量并入副标题，右侧放与其它页同一颗通道状态胶囊。
+ */
 @Composable
-internal fun ModelLibraryHeader(count: Int, countLabel: String) {
-    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.Bottom) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                "模型库",
-                Modifier.semantics { heading() },
-                color = GlassPalette.Ink,
-                fontSize = 26.sp,
-                fontWeight = FontWeight(700),
-            )
-            Text("真实模型 · 安全导入 · 端上转换", color = GlassPalette.Ink2, fontSize = 11.sp)
-        }
-        Text("共 $count 个$countLabel", color = GlassPalette.Ink3, fontSize = 12.sp, fontWeight = FontWeight(600))
-    }
+internal fun ModelLibraryHeader(count: Int, countLabel: String, trailing: @Composable () -> Unit = {}) {
+    WhalePageHeader(
+        title = "音色库",
+        subtitle = "共 $count 个$countLabel · 安全导入 · 端上转换",
+        trailing = trailing,
+    )
 }
 
 /** 圆角搜索框；[onSearch] 非空时键盘回车触发搜索（魔搭），否则为本地实时过滤。 */

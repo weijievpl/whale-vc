@@ -97,8 +97,9 @@ import top.yukonga.miuix.kmp.basic.Text
 fun GlassModelScreen(
     contentPadding: androidx.compose.foundation.layout.PaddingValues,
     onGoBus: () -> Unit = {},
+    onGoVmic: () -> Unit = {},
     vm: RvcViewModel = viewModel(),
-) = GlassRealModelScreen(contentPadding, onGoBus, vm)
+) = GlassRealModelScreen(contentPadding, onGoBus, vm, onGoVmic)
 
 @Composable
 private fun GlassModelScreenLegacy(

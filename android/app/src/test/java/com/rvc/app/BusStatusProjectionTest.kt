@@ -159,7 +159,9 @@ class BusStatusProjectionTest {
         assertTrue(settings.contains("vm.resetTelemetrySamples()"))
 
         val bus = source("GlassBusScreen.kt")
-        assertTrue(bus.contains("BusStatusProjection.channelPill("))
+        // 第一波 2：通道胶囊收敛到四页共用的 GlobalChannelPill，投影仍唯一来自 BusStatusProjection.channelPill。
+        assertTrue(bus.contains("GlobalChannelPill(vm, onClick = onGoVmic)"))
+        assertTrue(source("GlassPageHeader.kt").contains("BusStatusProjection.channelPill("))
         assertTrue(bus.contains("BusStatusProjection.latencyView("))
         assertTrue(bus.contains("BusStatusProjection.injectTile("))
     }

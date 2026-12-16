@@ -414,20 +414,24 @@ fun GlassAppShell(
                                     onGoVmic = { showVmicDrawer = true },
                                     vm = vm,
                                 )
+                                // 【第一波 2】四页页头的通道状态胶囊一律点按打开通道抽屉。
                                 GlassTab.MODEL -> GlassModelScreen(
                                     contentPadding = pagePadding,
                                     onGoBus = { selectTab(GlassTab.BUS.ordinal) },
+                                    onGoVmic = { showVmicDrawer = true },
                                     vm = vm,
                                 )
                                 GlassTab.RACK -> GlassRackScreen(
                                     contentPadding = pagePadding,
                                     onGoBus = { selectTab(GlassTab.BUS.ordinal) },
+                                    onGoVmic = { showVmicDrawer = true },
                                     vm = vm,
                                 )
                                 GlassTab.SETTINGS -> GlassSettingsScreen(
                                     contentPadding = pagePadding,
                                     onOpenDebug = onOpenDebug,
                                     onGoBus = { selectTab(GlassTab.BUS.ordinal) },
+                                    onGoVmic = { showVmicDrawer = true },
                                     vm = vm,
                                 )
                             }
@@ -475,7 +479,13 @@ fun GlassAppShell(
                 val tab = tabs[index]
                 val tint = if (selected) GlassPalette.bottomNavSelectedTint() else GlassPalette.Ink2
                 androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(painter = rememberVectorPainter(tab.icon), contentDescription = tab.label, tint = tint, modifier = Modifier.width(GlassBottomNavGeometry.IconSize).height(GlassBottomNavGeometry.IconSize))
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(painter = rememberVectorPainter(tab.icon), contentDescription = tab.label, tint = tint, modifier = Modifier.width(GlassBottomNavGeometry.IconSize).height(GlassBottomNavGeometry.IconSize))
+                        // 【第一波 2】找回旧底栏的运行点：叶子组件自己收集状态，不进胶囊的逐帧图层。
+                        if (tab == GlassTab.BUS) {
+                            BusTabStatusDot(vm, Modifier.align(Alignment.TopEnd).offset(x = 3.dp, y = (-2).dp))
+                        }
+                    }
                     Spacer(Modifier.height(GlassBottomNavGeometry.IconLabelGap))
                     Text(tab.label, fontSize = GlassBottomNavGeometry.LabelSize, color = tint, fontWeight = androidx.compose.ui.text.font.FontWeight(if (selected) 600 else 500))
                 }

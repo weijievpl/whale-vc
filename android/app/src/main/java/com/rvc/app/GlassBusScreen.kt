@@ -145,16 +145,6 @@ fun GlassBusScreen(
         else -> "实时变声 · 48 kHz"
     }
 
-    val channelPill = BusStatusProjection.channelPill(
-        running = running,
-        injectOpening = injectOpening,
-        injectRunning = injectRunning,
-        injectMode = injectMode,
-        hasTargets = injectTargets.isNotEmpty(),
-    )
-    val channelPillLabel = channelPill.label
-    val channelPillHealth = channelPill.health
-
     androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val screenWidthDp = maxWidth.value.toInt()
         Column(
@@ -165,29 +155,9 @@ fun GlassBusScreen(
                 .padding(horizontal = BusHomeGeometry.PAGE_SIDE_PADDING_DP.dp),
             verticalArrangement = Arrangement.spacedBy(BusHomeGeometry.SECTION_SPACING_DP.dp),
         ) {
-            // ===== 顶栏：标题 + 7态声卡通道自救胶囊（点击直达通道抽屉） =====
+            // ===== 顶栏：四页共用页头 + 通道状态胶囊（如实投影，点击直达通道抽屉） =====
             GlassEntrance(0) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp, start = 2.dp, end = 2.dp, bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "鲸变",
-                        fontSize = GlassPalette.Compact.PageTitle.sp,
-                        color = GlassPalette.Ink,
-                        fontWeight = FontWeight(700),
-                    )
-                    Spacer(Modifier.weight(1f))
-                    com.rvc.app.ui.design.WhaleStatusPill(
-                        label = channelPillLabel,
-                        health = channelPillHealth,
-                        trailing = "›",
-                        onClick = onGoVmic,
-                    )
-                }
+                WhalePageHeader(title = "鲸变") { GlobalChannelPill(vm, onClick = onGoVmic) }
             }
 
             // ===== 自适应主驾驶舱：竖屏单列 / 横屏与平板双栏 =====

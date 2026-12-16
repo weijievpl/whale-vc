@@ -88,10 +88,10 @@ import kotlin.math.pow
 fun GlassRackScreen(
     contentPadding: androidx.compose.foundation.layout.PaddingValues,
     onGoBus: () -> Unit = {},
+    onGoVmic: () -> Unit = {},
     vm: RvcViewModel = viewModel(),
 ) {
     val halActive by vm.halActive.collectAsStateWithLifecycle()
-    val injectRunning by vm.injectRunning.collectAsStateWithLifecycle()
     val rackEnabled by vm.rackEnabled.collectAsStateWithLifecycle()
     val hpOn by vm.highpassOn.collectAsStateWithLifecycle()
     val hpHz by vm.highpassHz.collectAsStateWithLifecycle()
@@ -134,26 +134,9 @@ fun GlassRackScreen(
             .padding(horizontal = RackGeometry.PAGE_SIDE_PADDING_DP.dp),
         verticalArrangement = Arrangement.spacedBy(RackGeometry.SECTION_SPACING_DP.dp),
     ) {
+        // 【第一波 2】四页共用页头 + 通道状态胶囊（如实投影，点按打开通道抽屉）。
         GlassEntrance(0) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp, start = 2.dp, end = 2.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "机架",
-                    fontSize = GlassPalette.Compact.PageTitle.sp,
-                    color = GlassPalette.Ink,
-                    fontWeight = FontWeight(700),
-                )
-                Spacer(Modifier.weight(1f))
-                GlobalEnginePill(
-                    running = halActive,
-                    fault = halActive && !injectRunning,
-                    onClick = onGoBus,
-                )
-            }
+            WhalePageHeader(title = "机架") { GlobalChannelPill(vm, onClick = onGoVmic) }
         }
 
         GlassEntrance(1) {
