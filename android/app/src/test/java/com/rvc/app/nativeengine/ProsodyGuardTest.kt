@@ -85,7 +85,7 @@ class ProsodyGuardTest {
         val engine = File("src/main/java/com/rvc/app/nativeengine/NativeRvcEngine.kt").readText().replace("\r\n", "\n")
         assertTrue(engine.contains("f0Refiner.prosodyGuard = acoustic.prosody"))
         val feature = engine.substringAfter("fun submitHop(").substringAfter("featExec.execute {").substringBefore("synExec.execute {")
-        assertTrue(feature.contains("(params.protect < 0.5f || driver != null || prosody)"))
+        assertTrue("开启时保留原特征", feature.contains("params.protect < 0.5f || driver != null || prosody"))
         val whisper = feature.indexOf("FrameWeights.applyWhisper(frameWhisper, T, frameProtectWeight)")
         assertTrue("耳语覆盖写在套用权重之前", whisper in 0 until feature.indexOf("NativeProtect.applyWeights(phone, raw, hubertEmb, T, frameProtectWeight)"))
         assertTrue("三个开关都关时仍走旧的 applyFlat", feature.contains("} else {\n                        NativeProtect.applyFlat(phone, raw, hubertEmb, T, f0, params.protect)"))

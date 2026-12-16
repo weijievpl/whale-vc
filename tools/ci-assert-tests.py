@@ -123,7 +123,8 @@ import xml.etree.ElementTree as ET
 # Acoustic C3 output-side cepstral formant shift (1024/256 sqrt-Hann STFT, global hop grid, lookahead-completed frames, energy-normalized, default off) (+6=1619); only increase.
 # Acoustic D1 per-frame AdaptiveVocalTracker driver (RMVPE/FCPE peak confidence, soft knee / index scale / protect vectors, default off) + full-range protect 0.25 (+6=1625); only increase.
 # Acoustic D2 prosody guard: slow sentence-final glides never smoothed, whisper runs full protection + zero index, irregular vocal fry < 70 Hz unvoiced (+4=1629); only increase.
-DEFAULT_MIN_TESTS = 1629
+# Acoustic D3 plosive / consonant transient guard (energy jump + HF ratio, 30 ms protection) + full A-D switch line and per-minute correction counts in telemetry (+4=1633); only increase.
+DEFAULT_MIN_TESTS = 1633
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
