@@ -70,7 +70,10 @@ class RvcComposeActivity : ComponentActivity() {
      * ViewModelStore 上）。生命周期回调需要它来判断/恢复后台挂起状态。
      */
     private val vm: RvcViewModel by lazy {
+        // 【性能 P4】把 ViewModel 首次创建（含初始化读配置）的主线程耗时记进生命周期时间线，冷启动可量化。
+        val startedAt = android.os.SystemClock.uptimeMillis()
         androidx.lifecycle.ViewModelProvider(this)[RvcViewModel::class.java]
+            .also { RvcDiagnostics.record("RvcViewModel 获取耗时 ${android.os.SystemClock.uptimeMillis() - startedAt}ms") }
     }
 
     /** 是否因为切到后台而主动让出了麦克风（回前台时据此自动恢复）。 */

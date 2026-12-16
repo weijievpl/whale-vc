@@ -17,6 +17,15 @@ enum class PrefStore(val fileName: String, val purpose: String) {
     CUSTOM_THEME("custom_theme", "自定义照片背景与强调色"),
     ROOT_VOLUME_INPUT("root_volume_input", "Root 音量键盲操开关"),
     VOLUME_KEY_ARBITER("volume_key_arbiter", "Shizuku 音量键双引擎仲裁与展开键"),
+    ;
+
+    companion object {
+        /**
+         * 【性能 P4】冷启动最早期就开始读盘的配置文件：MAIN 被 RvcViewModel 初始化在主线程同步读取，
+         * 其余被壳层首帧（主题背景 / 灵动岛 / 音量键仲裁）读取。
+         */
+        val STARTUP: List<PrefStore> = listOf(MAIN, CUSTOM_THEME, ISLAND, VOLUME_KEY_ARBITER)
+    }
 }
 
 /** 统一读写入口：所有调用点经此获取 [SharedPreferences]，不再在各处手写文件名字符串。 */
@@ -25,4 +34,12 @@ object AppPrefs {
         context.getSharedPreferences(store.fileName, Context.MODE_PRIVATE)
 
     fun main(context: Context): SharedPreferences = of(context, PrefStore.MAIN)
+
+    /**
+     * 【性能 P4】在 Application.onCreate 最早期调用：getSharedPreferences 只登记文件并由系统在后台线程开始读盘，
+     * 不阻塞调用线程。等 Activity 创建 RvcViewModel、在主线程第一次 get 时文件早已读完，不再同步等盘。
+     */
+    fun warmUp(context: Context, stores: List<PrefStore> = PrefStore.STARTUP) {
+        for (store in stores) of(context, store)
+    }
 }

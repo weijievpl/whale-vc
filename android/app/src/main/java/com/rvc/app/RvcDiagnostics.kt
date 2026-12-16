@@ -178,6 +178,8 @@ object RvcDiagnostics {
 class RvcApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        // 【性能 P4】最先触发启动期配置文件的后台读盘，避免随后 ViewModel 初始化在主线程同步等盘。
+        AppPrefs.warmUp(this)
         RvcDiagnostics.install(this)
         // 音效槽在后台线程从私有目录恢复，灵动岛与设置页立即看到真实槽位。
         com.rvc.app.soundboard.SoundboardLibrary.restoreInBackground(this)
