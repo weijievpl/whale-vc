@@ -1269,6 +1269,9 @@ private fun InferenceScheduleSwitches() {
     var lowPriority by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_LOW_PRIORITY, true))
     }
+    var parallelF0 by remember {
+        mutableStateOf(prefs.getBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_PARALLEL_F0, true))
+    }
     SettingsSwitchRow(
         title = "推理线程让出界面（P5）",
         subtitle = if (lowPriority) "推理线程优先级 -4，下次开启变声生效" else "对照：推理线程优先级 -19（旧行为）",
@@ -1276,6 +1279,15 @@ private fun InferenceScheduleSwitches() {
         onCheckedChange = { on ->
             lowPriority = on
             prefs.edit().putBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_LOW_PRIORITY, on).apply()
+        },
+    )
+    SettingsSwitchRow(
+        title = "HuBERT 与音高并行（P6）",
+        subtitle = if (parallelF0) "音高在独立线程与 HuBERT 同时算，下次开启变声生效" else "对照：音高跟在 HuBERT 后串行（旧行为）",
+        checked = parallelF0,
+        onCheckedChange = { on ->
+            parallelF0 = on
+            prefs.edit().putBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_PARALLEL_F0, on).apply()
         },
         last = true,
     )

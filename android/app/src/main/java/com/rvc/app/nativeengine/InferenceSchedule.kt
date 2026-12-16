@@ -10,14 +10,23 @@ package com.rvc.app.nativeengine
  * - P5 lowPriorityWorkers：特征 / 合成线程从 URGENT_AUDIO（-19）降到 DISPLAY（-4），ORT 建会话期间同样降到 -4，
  *   使 ORT 自己的 intra-op 原生工作线程不再继承建会话线程的 -16；采集 / 播放实时线程（-19）不受影响。
  *
+ * - P6 parallelF0：音高（RMVPE / FCPE）放到独立线程，绑特征簇里闲置的同簇 2 核，与 HuBERT 同时算，在 protect 前汇合；
+ *   凑不出同簇 2 核的机型自动回退串行。
+ *
  * 开关只在开发者选项里出现，用于真机 A/B；默认值即推荐值。
  */
 data class InferenceSchedule(
     val lowPriorityWorkers: Boolean = true,
+    val parallelF0: Boolean = true,
 )
 
 object InferenceSchedulePolicy {
     const val KEY_LOW_PRIORITY = "perf_infer_low_priority"
+    const val KEY_PARALLEL_F0 = "perf_parallel_f0"
+
+    /** 并行音高只在开关打开且有同簇闲置核时生效。 */
+    fun parallelF0Effective(schedule: InferenceSchedule, f0Cores: List<Int>): Boolean =
+        schedule.parallelF0 && f0Cores.size >= 2
 
     /** android.os.Process.THREAD_PRIORITY_DISPLAY：高于普通后台、低于 UI 主线程（-10）与渲染线程。 */
     const val WORKER_NICE_LOW = -4
@@ -37,10 +46,25 @@ object InferenceSchedulePolicy {
         featNice: Int?,
         synNice: Int?,
         ortWorkerNice: Int?,
+        f0Nice: Int? = null,
+        featCores: List<Int> = emptyList(),
+        f0Cores: List<Int> = emptyList(),
+        synCores: List<Int> = emptyList(),
     ): String = buildString {
         append("P5 推理让出 UI=").append(if (schedule.lowPriorityWorkers) "开" else "关（对照）")
         append(" | nice 特征=").append(featNice?.toString() ?: "—")
         append(" 合成=").append(synNice?.toString() ?: "—")
+        append(" 音高=").append(f0Nice?.toString() ?: "—")
         append(" ORT工作线程(继承)=").append(ortWorkerNice?.toString() ?: "—")
+        append(" | P6 并行音高=")
+        append(
+            when {
+                parallelF0Effective(schedule, f0Cores) -> "开"
+                schedule.parallelF0 -> "开（无同簇闲置核，已回退串行）"
+                else -> "关（对照）"
+            },
+        )
+        append(" | 绑核 特征=").append(featCores).append(" 音高=").append(if (parallelF0Effective(schedule, f0Cores)) f0Cores.toString() else "随特征")
+        append(" 合成=").append(synCores)
     }
 }

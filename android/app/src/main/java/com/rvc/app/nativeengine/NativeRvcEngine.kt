@@ -705,6 +705,11 @@ class NativeRvcEngine(
     @Volatile private var workerCpuIds: List<Int> = emptyList()
     @Volatile private var featStageCores: List<Int> = emptyList()
     @Volatile private var synStageCores: List<Int> = emptyList()
+    /** 【性能 P6】音高线程的同簇核；为空或开关关闭时音高留在特征线程串行。 */
+    @Volatile private var f0StageCores: List<Int> = emptyList()
+    @Volatile private var parallelF0Active = false
+    @Volatile private var f0NiceActual: Int? = null
+    @Volatile private var f0AdpfSession: Any? = null
     @Volatile private var featAdpfSession: Any? = null
     @Volatile private var synAdpfSession: Any? = null
 
@@ -747,6 +752,17 @@ class NativeRvcEngine(
             r.run()
         }, "whale-feat")
     }
+    /** 【性能 P6】音高（RMVPE / FCPE）线程：只在特征任务里被提交并在任务结束前汇合，任何时刻最多一个音高任务。 */
+    private val f0Exec = Executors.newSingleThreadExecutor { r ->
+        Thread({
+            f0NiceActual = boost()
+            val pinCores = f0StageCores.firstOrNull()?.let { listOf(it) } ?: workerCpuIds
+            AndroidCpuPin.pinCurrentThread(pinCores)
+            f0AdpfSession = openInferenceAdpfForCurrentThread()
+            publishSchedule()
+            r.run()
+        }, "whale-f0")
+    }
     private val synExec = Executors.newSingleThreadExecutor { r ->
         Thread({
             synNiceActual = boost()
@@ -773,12 +789,19 @@ class NativeRvcEngine(
         val prefs = runCatching { com.rvc.app.AppPrefs.main(ctx) }.getOrNull() ?: return InferenceSchedule()
         return InferenceSchedule(
             lowPriorityWorkers = prefs.getBoolean(InferenceSchedulePolicy.KEY_LOW_PRIORITY, true),
+            parallelF0 = prefs.getBoolean(InferenceSchedulePolicy.KEY_PARALLEL_F0, true),
         )
     }
 
     private fun publishSchedule() {
         telemetry?.updateScheduleSummary(
-            InferenceSchedulePolicy.summary(schedule, featNiceActual, synNiceActual, ortWorkerNiceActual),
+            InferenceSchedulePolicy.summary(
+                schedule, featNiceActual, synNiceActual, ortWorkerNiceActual,
+                f0Nice = f0NiceActual,
+                featCores = featStageCores,
+                f0Cores = f0StageCores,
+                synCores = synStageCores,
+            ),
         )
     }
 
@@ -876,14 +899,19 @@ class NativeRvcEngine(
         }
     }
 
-    private fun sessionOptions(threads: Int, feature: Boolean = false) = OrtSession.SessionOptions().apply {
+    private fun sessionOptions(threads: Int, feature: Boolean = false, f0: Boolean = false) = OrtSession.SessionOptions().apply {
         setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
         setIntraOpNumThreads(threads)
         setInterOpNumThreads(1)
         // Let intra-op workers sleep between Run calls to avoid idle CPU use.
         // Keep each stage inside one homogeneous L2/frequency cluster (zero cross-cluster barrier stalls).
         addConfigEntry("session.intra_op.allow_spinning", "0")
-        val stageCores = if (feature) featStageCores else synStageCores
+        // 【性能 P6】并行音高时音高会话的 ORT 工作线程绑在音高线程的同簇核上，不与 HuBERT 抢核。
+        val stageCores = when {
+            f0 && parallelF0Active -> f0StageCores
+            feature -> featStageCores
+            else -> synStageCores
+        }
         CpuPin.ortStageAffinities(threads, stageCores.ifEmpty { workerCpuIds })?.let {
             addConfigEntry("session.intra_op_thread_affinities", it)
         }
@@ -900,6 +928,9 @@ class NativeRvcEngine(
         workerCpuIds = prioritizedBigCores
         featStageCores = stagePlan.featCores
         synStageCores = stagePlan.synCores
+        val auxPlan = CpuTopology.planAuxStages(onlineCores)
+        f0StageCores = auxPlan.f0Cores
+        parallelF0Active = InferenceSchedulePolicy.parallelF0Effective(schedule, auxPlan.f0Cores)
         effF = if (config.featThreads != 0) config.featThreads.coerceIn(1, 8) else stagePlan.featThreads
         effS = if (config.synThreads != 0) config.synThreads.coerceIn(1, 8) else stagePlan.synThreads
         serial = config.serial
@@ -1166,13 +1197,13 @@ class NativeRvcEngine(
             val r = runCatching {
                 val fcpeFile = store.resolveFcpe(filesDir)
                     ?: throw IllegalStateException("没有 fcpe.onnx（未下载，或下载后还没重新开始变声）")
-                NativeOrtLoad.create(env, fcpeFile) { sessionOptions(effF, true) }
+                NativeOrtLoad.create(env, fcpeFile) { sessionOptions(effF, feature = true, f0 = true) }
             }
             r.getOrNull()?.let { return it }
             Log.w(TAG, "live FCPE 不可用（${r.exceptionOrNull()?.message}），用 RMVPE")
             onStatus("FCPE 不可用，已回退 RMVPE")
         }
-        return NativeOrtLoad.create(env, rmvpeFile) { sessionOptions(effF, true) }
+        return NativeOrtLoad.create(env, rmvpeFile) { sessionOptions(effF, feature = true, f0 = true) }
     }
 
     /** 变声中切换音高算法：后台线程建新会话，再到特征线程上换掉旧的并测速（不停流、不重载 HuBERT / 合成器）。 */
@@ -1286,18 +1317,33 @@ class NativeRvcEngine(
                     ?: throw NativeEngineException("热切换/停止期间没有可租用的活动生成器")
                 generatorLease = lease
                 val keepRaw = generatorAtFeature.index != null && params.indexRate > 0.01f && params.protect < 0.5f
-                val hubOut = hub.runHubert(
-                    a16,
-                    generatorAtFeature.index,
-                    params.indexRate,
-                    dimension = hubertEmb,
-                    keepRaw = keepRaw,
+                val f0Advance = if (adv % 3 == 0) adv / 3 else 0
+                var tE = 0L
+                // 【性能 P6】并行音高：音高在 whale-f0 线程上与 HuBERT 同时算，在 protect 前汇合；
+                // 关闭或无同簇闲置核时按旧顺序串行（先 HuBERT 后音高）。汇合在本特征任务结束前完成。
+                val (hubOut, f0Result) = ParallelFeature.run(
+                    executor = if (parallelF0Active) f0Exec else null,
+                    secondary = java.util.concurrent.Callable {
+                        val f0Start = System.nanoTime()
+                        val out = runF0(a16, f0Advance)
+                        val f0End = System.nanoTime()
+                        if (parallelF0Active) reportInferenceAdpf(f0AdpfSession, f0Start, f0End)
+                        out to (f0End - f0Start)
+                    },
+                    primary = {
+                        hub.runHubert(
+                            a16,
+                            generatorAtFeature.index,
+                            params.indexRate,
+                            dimension = hubertEmb,
+                            keepRaw = keepRaw,
+                        ).also { tE = System.nanoTime() }
+                    },
                 )
                 val phone = hubOut.phone
                 val idxMs = hubOut.indexMs
-                val tE = System.nanoTime()
-                val f0All = runF0(a16, if (adv % 3 == 0) adv / 3 else 0)
-                val tAfterF0 = System.nanoTime()
+                val f0All = f0Result.first
+                val tAfterF0 = tE + f0Result.second
                 check(f0All.isNotEmpty() && f0All.all { it.isFinite() && it >= 0f }) { "基频输出无效" }
                 // phone 第 i 帧与 f0[i]（= f0All[i+1]）对应；清音帧按 protect 混回未检索的原特征（与文件变声同口径）。
                 val f0 = f0Scratch
@@ -1695,7 +1741,8 @@ class NativeRvcEngine(
 
     private val closeScheduled = AtomicBoolean(false)
     private fun closeSessionsWhenWorkersExit() {
-        if (featExec.isTerminated && synExec.isTerminated) {
+        // 【性能 P6】音高线程也用着音高会话：三个执行线程都退出后才关会话。
+        if (featExec.isTerminated && f0Exec.isTerminated && synExec.isTerminated) {
             closeSessions()
             hotSwapCoordinator?.closeRetireExecutor()
             return
@@ -1703,9 +1750,10 @@ class NativeRvcEngine(
         if (!closeScheduled.compareAndSet(false, true)) return
         Thread({
             var interrupted = false
-            while (!featExec.isTerminated || !synExec.isTerminated) {
+            while (!featExec.isTerminated || !f0Exec.isTerminated || !synExec.isTerminated) {
                 try {
                     featExec.awaitTermination(1, TimeUnit.SECONDS)
+                    f0Exec.awaitTermination(1, TimeUnit.SECONDS)
                     synExec.awaitTermination(1, TimeUnit.SECONDS)
                 } catch (_: InterruptedException) {
                     interrupted = true
@@ -1733,11 +1781,13 @@ class NativeRvcEngine(
         hotSwapCoordinator?.shutdown()
         if (!wasRunning) {
             featExec.shutdownNow()
+            f0Exec.shutdownNow()
             synExec.shutdownNow()
             closeSessionsWhenWorkersExit()
             return
         }
         featExec.shutdownNow()
+        f0Exec.shutdownNow()
         synExec.shutdownNow()
         closeSessionsWhenWorkersExit()
         if (NativeFailurePolicy.shouldReportStop(silent)) onStatus("原生引擎已停止")
@@ -1766,6 +1816,7 @@ class NativeRvcEngine(
         qnnCtx = null
         closeInferenceAdpf(featAdpfSession); featAdpfSession = null
         closeInferenceAdpf(synAdpfSession); synAdpfSession = null
+        closeInferenceAdpf(f0AdpfSession); f0AdpfSession = null
         _hotSwapState.value = NativeHotSwapState.Idle
     }
 

@@ -57,18 +57,40 @@ internal object CpuTopology {
      * `cpufreq/related_cpus`), falling back to maxFrequencyKHz grouping only when sysfs topology
      * is unavailable. Clusters are ordered by highest maxFrequencyKHz descending.
      */
+    /** Homogeneous clusters ordered by highest maxFrequencyKHz descending (shared by stage planners). */
+    private fun clustersOf(cores: List<CpuCore>): List<List<Int>> = bigCores(cores)
+        .groupBy { core -> core.l2ClusterKey ?: "freq:${core.maxFrequencyKHz ?: -1L}" }
+        .values
+        .sortedWith(
+            compareByDescending<List<CpuCore>> { group ->
+                group.mapNotNull { it.maxFrequencyKHz }.maxOrNull() ?: Long.MIN_VALUE
+            }.thenBy { group -> group.minOf { it.id } },
+        )
+        .map { group -> group.map { it.id }.sorted() }
+
+    /**
+     * 【性能 P6 / P7】特征簇里特征阶段没用到的同簇核：f0Cores 给并行音高线程，synAltCores 给「合成避开超大核」。
+     * sm8750（6×3.53 GHz + 2×4.32 GHz）：特征 [0,1]、音高 [2,3]、合成备选 [4,5]。凑不出同簇 2 核时为空，
+     * 调用方回退到原行为（音高串行 / 合成留在原簇），不跨簇。
+     */
+    data class AuxStagePlan(val f0Cores: List<Int>, val synAltCores: List<Int>)
+
+    fun planAuxStages(cores: List<CpuCore>): AuxStagePlan {
+        val clusters = clustersOf(cores)
+        if (clusters.size >= 2 && clusters[0].size >= 2) {
+            val second = clusters[1]
+            return AuxStagePlan(
+                f0Cores = if (second.size >= 4) second.subList(2, 4) else emptyList(),
+                synAltCores = if (second.size >= 6) second.subList(4, 6) else emptyList(),
+            )
+        }
+        return AuxStagePlan(emptyList(), emptyList())
+    }
+
     fun planHomogeneousStages(cores: List<CpuCore>): HomogeneousStagePlan {
         val eligible = bigCores(cores)
         if (eligible.isEmpty()) return HomogeneousStagePlan(emptyList(), emptyList(), 1, 1)
-        val clusters = eligible
-            .groupBy { core -> core.l2ClusterKey ?: "freq:${core.maxFrequencyKHz ?: -1L}" }
-            .values
-            .sortedWith(
-                compareByDescending<List<CpuCore>> { group ->
-                    group.mapNotNull { it.maxFrequencyKHz }.maxOrNull() ?: Long.MIN_VALUE
-                }.thenBy { group -> group.minOf { it.id } },
-            )
-            .map { group -> group.map { it.id }.sorted() }
+        val clusters = clustersOf(cores)
         if (clusters.size >= 2) {
             val top = clusters[0]
             val second = clusters[1]
