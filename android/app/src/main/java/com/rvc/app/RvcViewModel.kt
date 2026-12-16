@@ -3057,6 +3057,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     val highpassHz: StateFlow<Float> = _highpassHz.asStateFlow()
     private val _reverbOn = MutableStateFlow(core.prefs.getBoolean("rack_reverb_on", false))
     private val _reverbWetPercent = MutableStateFlow(core.prefs.getFloat("rack_reverb_wet", 12f))
+    /** 【声学 B2】去齿音（后级）。 */
+    private val _deesserOn = MutableStateFlow(core.prefs.getBoolean("rack_deess_on", false))
+    val deesserOn: StateFlow<Boolean> = _deesserOn.asStateFlow()
+    private val _deesserThresholdDb = MutableStateFlow(core.prefs.getFloat("rack_deess_th", -30f))
+    val deesserThresholdDb: StateFlow<Float> = _deesserThresholdDb.asStateFlow()
 
     private fun publishRackConfiguration() {
         AppAudioPreview.updateRackConfiguration(rackJson() ?: return)
@@ -3080,6 +3085,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     fun setHighpassOn(v: Boolean) { _highpassOn.value = v; core.prefs.edit().putBoolean("rack_hpf_on", v).apply(); publishRackConfiguration() }
     fun setHighpassHz(v: Float) { _highpassHz.value = v; core.prefs.edit().putFloat("rack_hpf_hz", v).apply(); publishRackConfiguration() }
     fun setReverbOn(v: Boolean) { _reverbOn.value = v; core.prefs.edit().putBoolean("rack_reverb_on", v).apply(); publishRackConfiguration() }
+    fun setDeesserOn(v: Boolean) { _deesserOn.value = v; core.prefs.edit().putBoolean("rack_deess_on", v).apply(); publishRackConfiguration() }
+    fun setDeesserThresholdDb(v: Float) { _deesserThresholdDb.value = v; core.prefs.edit().putFloat("rack_deess_th", v).apply(); publishRackConfiguration() }
     fun setReverbWetPercent(v: Float) { _reverbWetPercent.value = v; core.prefs.edit().putFloat("rack_reverb_wet", v).apply(); publishRackConfiguration() }
 
     /** 遥测用：机架里已打开的模块（与 rackJson 同一组开关，链路顺序）。只在非实时线程调用。 */
@@ -3109,6 +3116,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             highpassHz = _highpassHz.value,
             reverbOn = _reverbOn.value,
             reverbWetPercent = _reverbWetPercent.value,
+            deesserOn = _deesserOn.value,
+            deesserThresholdDb = _deesserThresholdDb.value,
         )
     }
 

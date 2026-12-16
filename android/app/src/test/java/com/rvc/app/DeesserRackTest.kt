@@ -1,0 +1,60 @@
+/*
+ * Copyright (C) 2026 WhaleVC contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+package com.rvc.app
+
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 声学 B2：原生机架头文件内的分频动态高架去齿音（后级），JSON / 偏好 / 界面联动。 */
+class DeesserRackTest {
+
+    private fun src(rel: String) = File("src/main/$rel").readText().replace("\r\n", "\n")
+
+    @Test
+    fun jsonCarriesTheDeesserAndOnlyThePostStageUsesIt() {
+        val p = EchidnaRack.Params(deesserOn = true, deesserThresholdDb = -26f)
+        val expected = "\"deesser\":{\"enabled\":true,\"threshold_db\":-26.0,\"frequency_hz\":5500.0,\"max_cut_db\":10.0}"
+        assertTrue(p.toJson().contains(expected))
+        assertTrue("后级带去齿音", p.toPostJson().contains(expected))
+        assertTrue("前级不去齿音（变声前处理齿音没意义）", p.toPreJson().contains("\"deesser\":{\"enabled\":false"))
+        assertTrue("默认关闭", EchidnaRack.Params().toJson().contains("\"deesser\":{\"enabled\":false,\"threshold_db\":-30.0"))
+    }
+
+    @Test
+    fun nativeHeaderParsesClampsAndRunsTheSplitBandBeforeTheCompressor() {
+        val hpp = src("cpp/whale_dsp_rack.hpp")
+        val config = hpp.substringAfter("struct RackConfig {").substringBefore("\n};")
+        assertTrue(config.contains("bool deesserEnabled = false;") && config.contains("float deesserMaxCutDb = 10.0f;"))
+        val parse = hpp.substringAfter("inline bool parseConfig(").substringBefore("} // namespace detail")
+        assertTrue(parse.contains("findObject(json, end, \"deesser\", &object)"))
+        assertTrue("解析后钳制范围", parse.contains("config->deesserFrequencyHz = clampFinite(config->deesserFrequencyHz, 2000.0f, 12000.0f, 5500.0f);"))
+        val process = hpp.substringAfter("int process(const float* input, float* output, std::size_t frames) {").substringBefore("uint32_t channels() const")
+        val deess = process.indexOf("if (config_.deesserEnabled) {")
+        assertTrue("EQ 之后、压缩之前", deess > process.indexOf("if (config_.eqEnabled) {") && deess < process.indexOf("if (config_.compressorEnabled) {"))
+        assertTrue("只压高频带，未触发时逐样本重建原信号", process.contains("sample = (sample - band) + band * state.deesserGain;"))
+        assertTrue("4:1，最多压 maxCut", process.contains("std::min(config_.deesserMaxCutDb, overDb * 0.75f)"))
+        assertTrue(hpp.contains("deesserBand_ = detail::makeHighpass(config_.deesserFrequencyHz, sampleRate_);"))
+        assertFalse("process 里不分配", process.contains("new ") || process.contains("std::vector"))
+        assertFalse("不改 CMake：没有新增源文件", src("cpp/CMakeLists.txt").contains("deess"))
+    }
+
+    @Test
+    fun rackScreenVmAndPresetsExposeTheDeesser() {
+        val screen = src("java/com/rvc/app/GlassRackScreen.kt")
+        val section = screen.substringAfter("kind = \"deess\",").substringBefore("RackDivider()")
+        assertTrue(section.contains("title = \"去齿音\"") && section.contains("onToggle = { vm.setDeesserOn(it) }"))
+        assertTrue(section.contains("onWrite = { vm.setDeesserThresholdDb(it) }"))
+        assertTrue("链路条显示去齿音", screen.contains("GlassPill(\"去齿音\", rackEnabled && deessOn)"))
+        assertTrue("点预设同步去齿音", screen.contains("vm.setDeesserOn(p.deesserOn);vm.setDeesserThresholdDb(p.deesserThresholdDb)"))
+        val vm = src("java/com/rvc/app/RvcViewModel.kt")
+        assertTrue(vm.contains("deesserOn = _deesserOn.value,") && vm.contains("core.prefs.edit().putBoolean(\"rack_deess_on\", v).apply(); publishRackConfiguration()"))
+        val presets = src("java/com/rvc/app/EchidnaRackPresets.kt")
+        assertTrue("手动开关去齿音后预设高亮熄灭", presets.contains("live.deesserOn==p.deesserOn"))
+        assertEquals(5500f, EchidnaRack.DEESSER_HZ, 0f)
+    }
+}
