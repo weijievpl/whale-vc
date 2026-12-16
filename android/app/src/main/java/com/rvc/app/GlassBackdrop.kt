@@ -292,12 +292,6 @@ fun Modifier.engPanelSurface(
         }
 }
 
-/** V3 Inset / selected surface. Selection is skin-aware fill + a precise coral 1.5dp rim. */
-@Composable
-fun Modifier.glassSmall(shape: Shape = GlassPalette.PillShape, selected: Boolean = false): Modifier =
-    frostBackdrop(shape, frostLevel = FrostLevel.Control)
-        .then(if (selected) Modifier.glassSelected(shape) else Modifier)
-
 fun Modifier.glassSelected(shape: Shape): Modifier =
     background(GlassPalette.selectedGlassFill(), shape)
         .border(1.5.dp, GlassPalette.selectedGlassRim(), shape)
@@ -332,52 +326,6 @@ fun Modifier.heroCtaSurface(
         .border(1.dp, rim, shape)
 }
 
-
-/** 单次离屏通道同时完成顶/底边缘柔隐，相比叠用两个 Offscreen 渲染目标减少一半全屏 GPU 过绘。 */
-fun Modifier.fadeVerticalEdges(topHeight: Dp = 24.dp, bottomHeight: Dp = 40.dp): Modifier =
-    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
-            val h = size.height.coerceAtLeast(1f)
-            val topFrac = (topHeight.toPx() / h).coerceIn(0f, .25f)
-            val botFrac = (1f - (bottomHeight.toPx() / h)).coerceIn(.75f, 1f)
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    topFrac to Color.Black,
-                    botFrac to Color.Black,
-                    1f to Color.Transparent,
-                ),
-                blendMode = BlendMode.DstIn,
-            )
-        }
-
-/** The page viewport fades out before the fixed bar; content never reaches tab labels. */
-fun Modifier.fadeBottomEdge(height: Dp = 40.dp): Modifier =
-    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
-            drawRect(
-                brush = Brush.verticalGradient(
-                    listOf(Color.Black, Color.Transparent),
-                    startY = (size.height - height.toPx()).coerceAtLeast(0f),
-                    endY = size.height,
-                ),
-                blendMode = BlendMode.DstIn,
-            )
-        }
-
-/** Top fade preserves a readable status-bar transition while the list scrolls. */
-fun Modifier.fadeTopEdge(height: Dp = 24.dp): Modifier =
-    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
-            drawRect(
-                brush = Brush.verticalGradient(listOf(Color.Transparent, Color.Black), 0f, height.toPx()),
-                blendMode = BlendMode.DstIn,
-            )
-        }
-
 /** 横向右侧柔隐，避免横向滚动胶囊栏在右边缘生硬裁切箭头。 */
 fun Modifier.fadeHorizontalEnd(width: Dp = 24.dp): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
@@ -392,12 +340,6 @@ fun Modifier.fadeHorizontalEnd(width: Dp = 24.dp): Modifier =
                 blendMode = BlendMode.DstIn,
             )
         }
-
-/** Cover typography never inherits the ordinary light-theme ink. */
-val CoverTextPrimary: Color = Color.White
-val CoverTextSecondary: Color = Color.White.copy(alpha = .82f)
-val CoverScrim: Brush get() = Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .55f)))
-
 
 /** Debug-only safe prototype switch. The actual card image remains static until explicitly enabled. */
 object FrostTwinPrototype {

@@ -26,8 +26,8 @@ class GlassPaletteColorGuardTest {
     private val baseline: Map<String, Pair<Int, Int>> = mapOf(
         "com/rvc/app/AudioExperiencePanel.kt" to (0 to 0),
         "com/rvc/app/GlassActionButton.kt" to (0 to 1),
-        "com/rvc/app/GlassAppShell.kt" to (0 to 1),
-        "com/rvc/app/GlassBackdrop.kt" to (0 to 28),
+        "com/rvc/app/GlassAppShell.kt" to (0 to 0),
+        "com/rvc/app/GlassBackdrop.kt" to (0 to 21),
         "com/rvc/app/GlassBusScreen.kt" to (0 to 0),
         "com/rvc/app/GlassDesignSystem.kt" to (0 to 1),
                 "com/rvc/app/GlassOfflineConvert.kt" to (0 to 4),
@@ -35,14 +35,14 @@ class GlassPaletteColorGuardTest {
         "com/rvc/app/GlassSettingsScreen.kt" to (0 to 0),
         "com/rvc/app/GlassVmicScreen.kt" to (0 to 2),
         "com/rvc/app/GlassVoicePlazaSection.kt" to (0 to 1),
-        "com/rvc/app/GlassWidgets.kt" to (0 to 10),
+        "com/rvc/app/GlassWidgets.kt" to (0 to 6),
         "com/rvc/app/island/IslandConsole.kt" to (0 to 6),
         "com/rvc/app/theme/PhotoThemeSlider.kt" to (0 to 1),
         "com/rvc/app/ui/design/WhaleDynamicPalette.kt" to (10 to 0),
         "com/rvc/app/ui/design/WhaleGlassCard.kt" to (0 to 8),
         "com/rvc/app/ui/design/WhaleStatusPill.kt" to (4 to 0),
         "com/rvc/app/ui/design/WhaleTitaniumEasterEgg.kt" to (0 to 1),
-        "com/rvc/app/ui/liquid/WhaleLiquidGlass.kt" to (0 to 2),
+        "com/rvc/app/ui/liquid/WhaleLiquidGlass.kt" to (0 to 0),
     )
 
     private val hexLiteral = Regex("0x[0-9A-Fa-f]{8}")

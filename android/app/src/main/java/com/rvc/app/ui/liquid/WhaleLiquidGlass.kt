@@ -30,16 +30,3 @@ private const val LIQUID_SHADER = """
  }
 """
 
-/** API 33+ AGSL lens effect; API 29–32 keeps a soft translucent/highlight fallback. */
-@Composable
-fun Modifier.whaleLiquidLens(): Modifier {
-    val shader = remember { if (Build.VERSION.SDK_INT >= 33) runCatching { RuntimeShader(LIQUID_SHADER) }.getOrNull() else null }
-    return if (Build.VERSION.SDK_INT >= 33 && shader != null) {
-        graphicsLayer {
-            shader.setFloatUniform("resolution", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
-            renderEffect = RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
-        }
-    } else {
-        background(Brush.verticalGradient(listOf(Color.White.copy(alpha=.24f), Color.White.copy(alpha=.07f), Color.Transparent)))
-    }
-}
