@@ -1300,6 +1300,9 @@ private fun AcousticTuningSwitches() {
     var tracker by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_TRACKER, false))
     }
+    var prosody by remember {
+        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_PROSODY, true))
+    }
     SettingsSwitchRow(
         title = "播放端拐点限幅（A1）",
         subtitle = if (kneeLimiter) "−3dBFS 以下完全透明，只压过响的部分，即时生效" else "对照：全程 tanh 软削（旧行为）",
@@ -1389,6 +1392,15 @@ private fun AcousticTuningSwitches() {
         onCheckedChange = { on ->
             tracker = on
             prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_TRACKER, on).apply()
+        },
+    )
+    SettingsSwitchRow(
+        title = "语气与气声保留（D2）",
+        subtitle = if (prosody) "句尾降调不平滑、耳语气声保留原声、气泡音不乱跳八度，下次开启变声生效" else "对照：关闭语气保留（旧行为）",
+        checked = prosody,
+        onCheckedChange = { on ->
+            prosody = on
+            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_PROSODY, on).apply()
         },
         last = true,
     )

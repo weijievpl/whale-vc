@@ -73,6 +73,43 @@ internal object FrameWeights {
         }
     }
 
+    /** 【声学 D2】耳语 / 气声：清音、能量不低、连续至少 [WHISPER_MIN_FRAMES] 帧。 */
+    const val WHISPER_MIN_FRAMES = 8
+
+    fun whisperMask(f0: FloatArray, lowEnergy: BooleanArray, frames: Int, out: BooleanArray): Int {
+        java.util.Arrays.fill(out, 0, frames, false)
+        var marked = 0
+        var i = 0
+        while (i < frames) {
+            if (f0[i] > 0f || lowEnergy[i]) { i++; continue }
+            var e = i
+            while (e < frames && f0[e] <= 0f && !lowEnergy[e]) e++
+            if (e - i >= WHISPER_MIN_FRAMES) {
+                for (k in i until e) out[k] = true
+                marked += e - i
+            }
+            i = e
+        }
+        return marked
+    }
+
+    /** 与 NativeProtect.applyFlat 同口径的逐帧权重（浊音 1，清音 protect；protect ≥ 0.5 关闭保护）。 */
+    fun flatWeights(f0: FloatArray, frames: Int, protect: Float, out: FloatArray) {
+        val off = protect >= 0.5f
+        val w = protect.coerceIn(0f, 0.5f)
+        for (j in 0 until frames) out[j] = if (off || f0[j] > 0f) 1f else w
+    }
+
+    /** 【声学 D2】耳语 / 气声帧保护拉满、检索为 0（完全用原特征）。 */
+    fun applyWhisper(whisper: BooleanArray, frames: Int, out: FloatArray) {
+        for (j in 0 until frames) if (whisper[j]) out[j] = 0f
+    }
+
     /** 10^(LOW_ENERGY_DB/10) */
     private const val DB_TO_POWER_LOW = 0.001f
+}
+
+/** 【声学 D2】语气保留计数（特征线程写、报告读）。 */
+internal class ProsodyCounters {
+    @Volatile var whisperFrames: Long = 0L
 }

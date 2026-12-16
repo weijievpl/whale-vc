@@ -719,6 +719,9 @@ class NativeRvcEngine(
     private val f0Peak = FloatArray(512)
     @Volatile private var f0PeakCount = 0
     private val frameConfidence = FloatArray(T)
+    /** 【声学 D2】耳语 / 气声帧（特征线程独占）与计数。 */
+    private val frameWhisper = BooleanArray(T)
+    private val prosodyCounters = ProsodyCounters()
     /** 【声学 C3】输出侧共振峰偏移（合成线程独占；开关打开时才首次分配缓冲）。 */
     private val formantShifter by lazy(LazyThreadSafetyMode.NONE) { com.rvc.app.audio.FormantShifter(config.tier.blockSamples) }
     /** 【声学 A3】实际生效的拼接方式（合成线程写，报告读）。 */
@@ -846,6 +849,7 @@ class NativeRvcEngine(
             rangeMap = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RANGE_MAP, true),
             formantShift = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FORMANT_SHIFT, false),
             tracker = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_TRACKER, false),
+            prosody = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_PROSODY, true),
         )
     }
 
@@ -855,11 +859,13 @@ class NativeRvcEngine(
         val refiner = f0Refiner
         val splice = spliceState
         val tracker = frameDriver
+        val prosodyStats = prosodyCounters
         telemetry?.updateAcousticSummary {
             com.rvc.app.audio.AcousticTuning.engineSummary(
                 switches, refiner.octaveFixes, refiner.gapsFilled, refiner.blipsRemoved, refiner.spikesSmoothed,
                 spliceLabel = splice.label(),
                 trackerLabel = tracker?.let { "开（防破音 ${it.kneeFrames} 帧 · 清音降检索 ${it.softenedIndexFrames} 帧）" } ?: "",
+                prosodyLabel = "开（耳语 / 气声 ${prosodyStats.whisperFrames} 帧 · 气泡音 ${refiner.fryFrames} 帧）",
             )
         }
     }
@@ -1024,6 +1030,7 @@ class NativeRvcEngine(
     fun start() {
         schedule = readSchedule()
         acoustic = readAcoustic()
+        f0Refiner.prosodyGuard = acoustic.prosody
         // 【声学 D1】追踪器的角色中心取当前音域映射的角色参考音高（没有时按 180Hz）。
         frameDriver = if (acoustic.tracker) AdaptiveFrameDriver(
             T,
@@ -1405,14 +1412,14 @@ class NativeRvcEngine(
                 generatorLease = lease
                 val driver = frameDriver
                 // 【声学 D1】追踪器要按帧调检索比例：开启时即使用户关了保护也保留原特征。
-                val keepRaw = generatorAtFeature.index != null && params.indexRate > 0.01f && (params.protect < 0.5f || driver != null)
+                // 【声学 D2】耳语 / 气声要把检索清零：语气保留开启时同样保留原特征。
+                val prosody = acoustic.prosody
+                val keepRaw = generatorAtFeature.index != null && params.indexRate > 0.01f && (params.protect < 0.5f || driver != null || prosody)
                 // 【声学 A5】低能量帧（比本窗说话电平低 30dB 以上）检索比例 × 0.3；清音且低能量的帧在下方保护拉满。
                 val frameWeighting = acoustic.frameWeights
-                if (frameWeighting || driver != null) FrameWeights.frameEnergies(win48, T, UPP, frameEnergy)
-                if (frameWeighting) {
-                    FrameWeights.lowEnergyMask(frameEnergy, T, frameEnergySort, frameLowEnergy)
-                    FrameWeights.indexFactors(frameLowEnergy, T, frameIndexFactor)
-                }
+                if (frameWeighting || driver != null || prosody) FrameWeights.frameEnergies(win48, T, UPP, frameEnergy)
+                if (frameWeighting || prosody) FrameWeights.lowEnergyMask(frameEnergy, T, frameEnergySort, frameLowEnergy)
+                if (frameWeighting) FrameWeights.indexFactors(frameLowEnergy, T, frameIndexFactor)
                 val f0Advance = if (adv % 3 == 0) adv / 3 else 0
                 var tE = 0L
                 // 【性能 P6】并行音高：音高在 whale-f0 线程上与 HuBERT 同时算，在 protect 前汇合；
@@ -1464,11 +1471,17 @@ class NativeRvcEngine(
                 // 角色模型已由 C2 锁舒适区时不再叠加追踪器的防破音软拐点。
                 if (driver != null && rangeConfig == null) driver.applyPitch(f0)
                 hubOut.raw?.let { raw ->
-                    if (driver != null) {
-                        driver.weights(f0, if (frameWeighting) frameLowEnergy else null, params.protect >= 0.5f, frameProtectWeight)
-                        NativeProtect.applyWeights(phone, raw, hubertEmb, T, frameProtectWeight)
-                    } else if (frameWeighting) {
-                        FrameWeights.protectWeights(f0, frameLowEnergy, T, params.protect, frameProtectWeight)
+                    if (driver != null || frameWeighting || prosody) {
+                        when {
+                            driver != null -> driver.weights(f0, if (frameWeighting) frameLowEnergy else null, params.protect >= 0.5f, frameProtectWeight)
+                            frameWeighting -> FrameWeights.protectWeights(f0, frameLowEnergy, T, params.protect, frameProtectWeight)
+                            else -> FrameWeights.flatWeights(f0, T, params.protect, frameProtectWeight)
+                        }
+                        // 【声学 D2】耳语 / 气声段：保护拉满、检索为 0。
+                        if (prosody) {
+                            prosodyCounters.whisperFrames += FrameWeights.whisperMask(f0, frameLowEnergy, T, frameWhisper)
+                            FrameWeights.applyWhisper(frameWhisper, T, frameProtectWeight)
+                        }
                         NativeProtect.applyWeights(phone, raw, hubertEmb, T, frameProtectWeight)
                     } else {
                         NativeProtect.applyFlat(phone, raw, hubertEmb, T, f0, params.protect)

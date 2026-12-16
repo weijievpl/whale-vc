@@ -98,7 +98,7 @@ class AdaptiveFrameDriverTest {
         val engine = File("src/main/java/com/rvc/app/nativeengine/NativeRvcEngine.kt").readText().replace("\r\n", "\n")
         assertTrue("关闭时不建追踪器", engine.contains("frameDriver = if (acoustic.tracker) AdaptiveFrameDriver("))
         val feature = engine.substringAfter("fun submitHop(").substringAfter("featExec.execute {").substringBefore("synExec.execute {")
-        assertTrue(feature.contains("(params.protect < 0.5f || driver != null)"))
+        assertTrue("开启时保留原特征", feature.contains("params.protect < 0.5f || driver != null"))
         val step = feature.indexOf("driver.step(")
         assertTrue("追踪器看的是 F0 后处理之后、C2 映射之前的音高", step > feature.indexOf("f0Refiner.refine(") &&
             step < feature.indexOf("PitchRangeMapper.apply(f0, T, rangeConfig, params.pitchShift)"))

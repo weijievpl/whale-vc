@@ -40,6 +40,12 @@ internal class F0Refiner(private val frames: Int = NativeRvcEngine.T) {
         private set
     @Volatile var spikesSmoothed = 0L
         private set
+    /** 【声学 D2】判为清音的气泡音帧数。 */
+    @Volatile var fryFrames = 0L
+        private set
+
+    /** 【声学 D2】语气保留开关：气泡音判清音 + 句尾慢滑音不平滑（引擎在 start() 里按开发者开关设定）。 */
+    @Volatile var prosodyGuard: Boolean = false
 
     /** 块序号断开（静音跳过 / 异常 / 重置）：下一块不承接。 */
     fun invalidate() { prevSeq = NO_SEQ }
@@ -70,6 +76,7 @@ internal class F0Refiner(private val frames: Int = NativeRvcEngine.T) {
                 }
             }
         }
+        if (prosodyGuard) removeVocalFry(anchor, n)
         fixOctaves(anchor, n)
         fillGaps(anchor, n)
         removeBlips(anchor, n)
@@ -172,10 +179,42 @@ internal class F0Refiner(private val frames: Int = NativeRvcEngine.T) {
         }
     }
 
+    /**
+     * 【声学 D2】气泡音：低于 [FRY_MAX_HZ] 且不规则（与相邻浊音帧相差超过 2 半音，或前后都是清音的孤立低频帧）
+     * 判为清音。放在八度纠错之前：不规则的低频脉冲不会被翻倍成乱跳的八度。规则的低音（稳定 65Hz）不受影响。
+     */
+    private fun removeVocalFry(anchor: Int, n: Int) {
+        for (i in anchor until n) {
+            val v = logF[i]
+            if (v <= 0f || v >= FRY_MAX_LOG2) continue
+            val prev = if (i > 0) logF[i - 1] else 0f
+            val next = if (i < n - 1) logF[i + 1] else 0f
+            val irregular = (prev > 0f && abs(v - prev) > FRY_JITTER) || (next > 0f && abs(v - next) > FRY_JITTER) ||
+                (prev <= 0f && next <= 0f)
+            if (irregular) {
+                set(i, 0f)
+                fryFrames++
+            }
+        }
+    }
+
+    /** 【声学 D2】句尾慢滑音：前后两步同方向且每帧不超过 [SLOW_GLIDE] 时整段原样保留，不做任何平滑。 */
+    private fun isSlowGlide(i: Int, n: Int): Boolean {
+        if (i <= 0 || i >= n - 1) return false
+        val a = snapshot[i - 1]
+        val b = snapshot[i]
+        val c = snapshot[i + 1]
+        if (a <= 0f || c <= 0f) return false
+        val d1 = b - a
+        val d2 = c - b
+        return d1 * d2 > 0f && abs(d1) <= SLOW_GLIDE && abs(d2) <= SLOW_GLIDE
+    }
+
     private fun median5(anchor: Int, n: Int) {
         System.arraycopy(logF, 0, snapshot, 0, n)
         for (i in anchor until n) {
             if (snapshot[i] <= 0f) continue
+            if (prosodyGuard && isSlowGlide(i, n)) continue
             var lo = i
             while (lo > i - 2 && lo > 0 && snapshot[lo - 1] > 0f) lo--
             var hi = i
@@ -210,6 +249,13 @@ internal class F0Refiner(private val frames: Int = NativeRvcEngine.T) {
         const val SPIKE_JUMP = 1f / 3f
         /** 2 半音。 */
         const val SPIKE_NEIGHBOR_AGREE = 1f / 6f
+        /** 【声学 D2】气泡音上限 70Hz（log2）。 */
+        val FRY_MAX_LOG2: Float = kotlin.math.log2(70f)
+        const val FRY_MAX_HZ = 70f
+        /** 2 半音（log2 单位）。 */
+        const val FRY_JITTER = 1f / 6f
+        /** 3 半音 / 100ms = 每帧 0.3 半音（log2 单位 0.025）。 */
+        const val SLOW_GLIDE = 0.3f / 12f
 
         /** 原地插入排序后取中位数（count 为偶数时取上中位）；只排前 count 个。 */
         fun median(values: FloatArray, count: Int): Float {
