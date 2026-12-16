@@ -154,6 +154,44 @@ internal class FaissIvfIndex private constructor(
         return out
     }
 
+    /**
+     * 【声学 A5】按帧比例的检索混合：rates[f] ≤ 0.01 的帧不搜索、原样保留（低能量帧同时省掉检索耗时），
+     * 其余帧与 [mix] 完全同一算法。
+     */
+    fun mixPerFrame(feats: Array<FloatArray>, rates: FloatArray, k: Int = 8): Array<FloatArray> {
+        require(rates.size >= feats.size) { "rates 长度不足" }
+        val t = feats.size
+        val out = Array(t) { FloatArray(d) }
+        val w = FloatArray(k)
+        val blended = FloatArray(d)
+        for (f in 0 until t) {
+            val src = feats[f]
+            val dst = out[f]
+            val rate = rates[f].coerceIn(0f, 1f)
+            if (rate <= 0.01f) {
+                System.arraycopy(src, 0, dst, 0, minOf(d, src.size))
+                continue
+            }
+            val r = search(src, k)
+            var wsum = 0.0
+            for (i in 0 until k) {
+                val s = max(r.distances[i], 1e-12f).toDouble()
+                val inv = 1.0 / s
+                w[i] = (inv * inv).toFloat()
+                wsum += w[i]
+            }
+            java.util.Arrays.fill(blended, 0f)
+            for (i in 0 until k) {
+                val wi = (w[i] / wsum).toFloat()
+                val vi = if (r.indices[i] < 0) ntotal - 1 else r.indices[i]
+                val vOff = vi * d
+                for (j in 0 until d) blended[j] += vectors[vOff + j] * wi
+            }
+            for (j in 0 until d) dst[j] = blended[j] * rate + (1f - rate) * src[j]
+        }
+        return out
+    }
+
     companion object {
         private val MAGIC = "ATRIIDX1".toByteArray(Charsets.US_ASCII)
 

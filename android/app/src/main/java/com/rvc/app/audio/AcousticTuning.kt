@@ -21,6 +21,9 @@ object AcousticTuning {
     /** A4：rmsMix 输入包络与输出块时间对齐（关 = 旧取法，晚约 70ms）。 */
     const val KEY_RMS_ALIGN = "acoustic_rms_align"
 
+    /** A5：按帧检索 / 保护（低能量帧降检索，清音且低能量的帧保护拉满）。 */
+    const val KEY_FRAME_WEIGHTS = "acoustic_frame_weights"
+
     const val FCPE_THRESHOLD_STRICT = 0.02f
     const val FCPE_THRESHOLD_LEGACY = 0.006f
 
@@ -30,6 +33,7 @@ object AcousticTuning {
         val fcpeStrict: Boolean = true,
         val adaptiveCrossfade: Boolean = true,
         val rmsAlign: Boolean = true,
+        val frameWeights: Boolean = true,
     ) {
         val fcpeThreshold: Float get() = if (fcpeStrict) FCPE_THRESHOLD_STRICT else FCPE_THRESHOLD_LEGACY
     }
@@ -56,5 +60,6 @@ object AcousticTuning {
             append(" · 淡化=").append(if (switches.adaptiveCrossfade) "相关度自适应" else "等增益（对照）")
         }
         append(" | A4 包络对齐=").append(if (switches.rmsAlign) "开" else "关（对照）")
+        append(" | A5 按帧检索保护=").append(if (switches.frameWeights) "开" else "关（对照）")
     }
 }

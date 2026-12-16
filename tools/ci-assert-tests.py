@@ -113,7 +113,8 @@ import xml.etree.ElementTree as ET
 # Acoustic A2 F0Refiner (octave fold with majority vote, gap fill, blip removal, spike smoothing, symmetric median, cross-block carry) + configurable FCPE threshold (+8=1569); only increase.
 # Acoustic A3 AUTO splice by real phase lock, SOLA2 search +-8.5ms (60 Hz), correlation-adaptive crossfade removes the ~3 dB dip, one-time AUTO migration (+6=1575); only increase.
 # Acoustic A4 rmsMix input envelope aligned to the emitted window frames (step error <= 1 frame on every tier, legacy was 7 frames late) (+3=1578); only increase.
-DEFAULT_MIN_TESTS = 1578
+# Acoustic A5 per-frame index rate (low-energy x0.3, zero-rate frames skip search) + per-frame protect weights, calibrator protect direction / rounding / child-voice fold fixes (+6=1584); only increase.
+DEFAULT_MIN_TESTS = 1584
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

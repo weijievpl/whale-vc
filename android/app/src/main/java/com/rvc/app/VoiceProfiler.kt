@@ -246,14 +246,15 @@ object VoiceProfiler {
 
         // ① key：把用户基频拉到模型中心附近，按半音取整并限幅 ±12
         val semis = (12.0 * ln(modelF0Center.toDouble() / a.f0Median) / ln(2.0)).toFloat()
-        val key = semis.coerceIn(-12f, 12f).toInt()
+        val key = kotlin.math.round(semis.coerceIn(-12f, 12f)).toInt()
 
-        // ② prot：动态范围 12dB 是"正常说话"，更大就需要更多保护
+        // ② prot：动态范围 12dB 是"正常说话"，更大就需要更多保护。
+        //    【声学 A5】引擎里 protect 数值越小保护越强、0.5 = 关闭；旧写法方向反了（还会超过 0.5 被静默关掉）。
         val prot = when {
-            a.dynamicRangeDb > 26f -> 0.62f
-            a.dynamicRangeDb > 18f -> 0.50f
-            a.dynamicRangeDb > 12f -> 0.40f
-            else -> 0.30f
+            a.dynamicRangeDb > 26f -> 0.18f
+            a.dynamicRangeDb > 18f -> 0.24f
+            a.dynamicRangeDb > 12f -> 0.30f
+            else -> 0.36f
         }
 
         // ③ idx：底噪高于 -45dBFS 就降索引（噪声会被映射成音色）
