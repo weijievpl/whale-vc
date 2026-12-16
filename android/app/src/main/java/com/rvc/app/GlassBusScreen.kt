@@ -38,10 +38,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.IntState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -308,9 +316,8 @@ fun GlassBusScreen(
                                     }
                                 }
 
-                                // ---- 独立叶节点：高频波形 + 双路电平（绝不触发整页重组！） ----
+                                // ---- 独立叶节点：20Hz 波形 + 双路电平（只在绘制阶段读取，绝不触发整页重组！） ----
                                 BusLiveWaveAndMeters(
-                                    vm = vm,
                                     running = running,
                                     scopeModeLabel = scopeModeLabel,
                                     reduceMotion = reduceMotion,
@@ -547,22 +554,50 @@ fun GlassBusScreen(
     }
 }
 
-/** Leaf composable: isolates 60fps input/output RMS levels from recomposing the whole Bus screen. */
+/**
+ * 叶子组件（第一波 3）：示波器 + 双路电平。
+ *
+ * 旧版电平来自 ViewModel 每秒一次的统计循环：波形一秒一阶、电平条每秒跳一次。现在运行且本页处于
+ * RESUMED 时以 20Hz 只读 AppAudioPreview 的 @Volatile 电平（零分配、不改音频线程），写进预分配的
+ * [LiveLevelHistory]，再只递增一个绘制节拍 drawTick —— 它只在示波器与电平条的绘制阶段被读取：
+ * 每次采样只让这几块小画布重绘，整页 GlassBusScreen 零重组。dB 数字单独 4Hz 刷新（只重组两个小文本）。
+ * 停止、切到其它页或退到后台时，采样协程随生命周期挂起，零循环。
+ */
 @Composable
 private fun BusLiveWaveAndMeters(
-    vm: RvcViewModel,
     running: Boolean,
     scopeModeLabel: String,
     reduceMotion: Boolean,
 ) {
-    val inputLevel by vm.inputLevel.collectAsStateWithLifecycle()
-    val outputLevel by vm.outputLevel.collectAsStateWithLifecycle()
-    val inLevel = if (running) inputLevel else 0f
-    val outLevel = if (running) outputLevel else 0f
+    val history = remember { LiveLevelHistory() }
+    val drawTick = remember { mutableIntStateOf(0) }
+    val inputDb = remember { mutableStateOf(levelToDb(0f)) }
+    val outputDb = remember { mutableStateOf(levelToDb(0f)) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(running, reduceMotion, lifecycleOwner) {
+        history.reset()
+        drawTick.intValue++
+        inputDb.value = levelToDb(0f)
+        outputDb.value = levelToDb(0f)
+        if (!running) return@LaunchedEffect
+        val interval = if (reduceMotion) LiveLevelHistory.REDUCED_MOTION_INTERVAL_MS else LiveLevelHistory.SAMPLE_INTERVAL_MS
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var sample = 0
+            while (true) {
+                history.push(AppAudioPreview.inputLevel, AppAudioPreview.outputLevel)
+                drawTick.intValue++
+                if (sample++ % LiveLevelHistory.DB_TEXT_EVERY_SAMPLES == 0) {
+                    inputDb.value = levelToDb(history.latestInput)
+                    outputDb.value = levelToDb(history.latestOutput)
+                }
+                delay(interval)
+            }
+        }
+    }
 
     WaveCanvas(
-        inputLevel = inLevel,
-        outputLevel = outLevel,
+        history = history,
+        drawTick = drawTick,
         running = running,
         accent = GlassPalette.Primary,
         modeLabel = scopeModeLabel,
@@ -570,20 +605,9 @@ private fun BusLiveWaveAndMeters(
             .fillMaxWidth()
             .height(88.dp),
     )
-
-    val animIn by animateFloatAsState(
-        inLevel.coerceIn(0f, 1f),
-        animationSpec = if (reduceMotion) snap() else tween(GlassPalette.DurFast),
-        label = "in",
-    )
-    val animOut by animateFloatAsState(
-        outLevel.coerceIn(0f, 1f),
-        animationSpec = if (reduceMotion) snap() else tween(GlassPalette.DurFast),
-        label = "out",
-    )
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        BusMeter("输入", levelToDb(inLevel), animIn, running, false, Modifier.weight(1f))
-        BusMeter("输出", levelToDb(outLevel), animOut, running, true, Modifier.weight(1f))
+        BusMeter("输入", inputDb, history, drawTick, running, false, Modifier.weight(1f))
+        BusMeter("输出", outputDb, history, drawTick, running, true, Modifier.weight(1f))
     }
 }
 
@@ -970,12 +994,13 @@ private fun BusActionGlyph(running: Boolean, color: Color) {
     }
 }
 
-/** 电平表单元：标签 + 等宽 dB + 16 段 LED 玻璃槽 */
+/** 电平表单元：标签 + 等宽 dB（4Hz 叶子文本）+ 16 段 LED 玻璃槽（绘制阶段 20Hz）。 */
 @Composable
 private fun BusMeter(
     label: String,
-    db: String,
-    level: Float,
+    dbText: State<String>,
+    history: LiveLevelHistory,
+    drawTick: IntState,
     running: Boolean,
     accent: Boolean,
     modifier: Modifier = Modifier,
@@ -998,14 +1023,20 @@ private fun BusMeter(
                 )
                 Text(label, fontSize = 12.sp, color = GlassPalette.Ink2, fontWeight = FontWeight(500))
             }
-            Text(
-                text = db,
-                fontSize = 11.5.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight(600),
-                color = if (running) GlassPalette.Ink else GlassPalette.Ink3,
-            )
+            MeterDbText(dbText, running)
         }
-        LevelBar(level, accent)
+        LevelBar(history = history, drawTick = drawTick, accent = accent)
     }
+}
+
+/** dB 数字单独成叶：只有它随 4Hz 文案变化重组，电平条与示波器不跟着重组。 */
+@Composable
+private fun MeterDbText(dbText: State<String>, running: Boolean) {
+    Text(
+        text = dbText.value,
+        fontSize = 11.5.sp,
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight(600),
+        color = if (running) GlassPalette.Ink else GlassPalette.Ink3,
+    )
 }

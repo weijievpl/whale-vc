@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.IntState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -592,49 +593,21 @@ fun ParamChip(label: String, value: String, modifier: Modifier = Modifier) {
  * 双波形仪器槽（WaveScope）：内凹玻璃示波槽 + 刻度参考线 + 输入/输出图例 + 待命胶囊。
  * 输入波（灰描边）+ 输出波（主色梯度填充 + 亮顶边），随真实 RMS 起伏；
  * 值只来自真实 RMS：无输入/无输出时波形收敛到中线，绝不捏造波形。
+ *
+ * 【第一波 3】数据来自 [LiveLevelHistory]（首页叶子组件 20Hz 采样），[drawTick] 只在下面的
+ * onDrawBehind 里读取：每次采样只让这块画布重绘，不触发任何重组。旧版左右羽化用的
+ * Offscreen + DstIn 离屏遮罩已移除，改为振幅羽化窗 + 参考线水平渐变，零离屏；
+ * 路径、画笔都在 drawWithCache 里只建一次，逐帧零分配。
  */
 @Composable
 fun WaveCanvas(
-    inputLevel: Float,
-    outputLevel: Float,
+    history: LiveLevelHistory,
+    drawTick: IntState,
     running: Boolean,
     accent: Color,
     modifier: Modifier = Modifier,
     modeLabel: String? = null,
 ) {
-    val N = 44
-    val bi = remember { FloatArray(N + 2) }
-    val bo = remember { FloatArray(N + 2) }
-    var env by remember { mutableFloatStateOf(0f) }
-    var phase by remember { mutableFloatStateOf(0f) }
-    var waveTick by remember { mutableIntStateOf(0) }
-    val latestInput by rememberUpdatedState(inputLevel.coerceIn(0f, 1f))
-    val latestOutput by rememberUpdatedState(outputLevel.coerceIn(0f, 1f))
-
-    val reduceMotion = LocalGlassReduceMotion.current
-
-    LaunchedEffect(running, reduceMotion) {
-        if (!running) {
-            env = 0f
-            phase = 0f
-            bi.fill(0f)
-            bo.fill(0f)
-            waveTick++
-            return@LaunchedEffect
-        }
-        while (true) {
-            // This is a status scope, not a playback clock: 10 Hz sampling is visually
-            // sufficient and avoids a per-display-frame coroutine while a stream runs.
-            env += (latestInput - env) * if (reduceMotion) .65f else .5f
-            System.arraycopy(bi, 1, bi, 0, bi.size - 1)
-            bi[bi.size - 1] = env
-            System.arraycopy(bo, 1, bo, 0, bo.size - 1)
-            bo[bo.size - 1] = latestOutput
-            waveTick++
-            kotlinx.coroutines.delay(if (reduceMotion) 180L else 100L)
-        }
-    }
-
     val scopeShape = RoundedCornerShape(GlassPalette.wellRadius().dp)
     val gridCol = GlassPalette.Line
     val midCol = GlassPalette.LineStrong
@@ -643,100 +616,62 @@ fun WaveCanvas(
     Box(
         modifier = modifier.glassWell(scopeShape),
     ) {
-        // 示波主画布（带左右边缘羽化）
-        Canvas(
+        Spacer(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = 18.dp, bottom = 6.dp)
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    drawContent()
-                    drawRect(
-                        brush = Brush.horizontalGradient(
-                            0f to Color.Transparent,
-                            0.08f to Color.Black,
-                            0.92f to Color.Black,
-                            1f to Color.Transparent,
-                        ),
-                        blendMode = BlendMode.DstIn,
+                .drawWithCache {
+                    val w = size.width
+                    val h = size.height
+                    val mid = h / 2f
+                    val count = history.points
+                    val dx = w / (count - 1)
+                    val edge = LiveLevelHistory.EDGE_FRACTION
+                    val gridBrush = Brush.horizontalGradient(
+                        0f to Color.Transparent, edge to gridCol, 1f - edge to gridCol, 1f to Color.Transparent,
                     )
+                    val midBrush = Brush.horizontalGradient(
+                        0f to Color.Transparent, edge to midCol, 1f - edge to midCol, 1f to Color.Transparent,
+                    )
+                    val ampScale = h * 0.42f
+                    val fillBrush = Brush.verticalGradient(
+                        listOf(accent.copy(alpha = .78f), accent.copy(alpha = .24f), accent.copy(alpha = .78f)),
+                        startY = mid - ampScale,
+                        endY = mid + ampScale,
+                    )
+                    val hair = 1.dp.toPx()
+                    val tickHalf = 3.dp.toPx()
+                    val idleDash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
+                    val edgeStroke = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round)
+                    val inputStroke = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round)
+                    val inputArea = Path()
+                    val outputArea = Path()
+                    val outputTop = Path()
+                    val outputTopCol = accent.copy(alpha = .95f)
+                    val inputCol = inCol.copy(alpha = .58f)
+                    onDrawBehind {
+                        // 绘制阶段读取：每次 20Hz 采样只让这块画布重绘，整页零重组。
+                        drawTick.intValue
+                        // 淡水平 dB 参考线（两端渐隐，替代离屏羽化）
+                        drawLine(gridBrush, Offset(0f, h * .22f), Offset(w, h * .22f), hair * .7f)
+                        drawLine(gridBrush, Offset(0f, h * .78f), Offset(w, h * .78f), hair * .7f)
+                        drawLine(midBrush, Offset(0f, mid), Offset(w, mid), hair, pathEffect = if (!running) idleDash else null)
+                        // 水平时间刻度微点
+                        val tickStep = w / 8f
+                        for (k in 1..7) {
+                            val tx = tickStep * k
+                            drawLine(gridCol, Offset(tx, mid - tickHalf), Offset(tx, mid + tickHalf), hair * .8f)
+                        }
+                        if (running) {
+                            buildScopeRibbon(history, output = false, area = inputArea, top = null, mid = mid, dx = dx, ampScale = ampScale)
+                            drawPath(inputArea, inputCol, style = inputStroke)
+                            buildScopeRibbon(history, output = true, area = outputArea, top = outputTop, mid = mid, dx = dx, ampScale = ampScale)
+                            drawPath(outputArea, fillBrush)
+                            drawPath(outputTop, outputTopCol, style = edgeStroke)
+                        }
+                    }
                 },
-        ) {
-            @Suppress("UNUSED_EXPRESSION")
-            waveTick
-            val mid = size.height / 2f
-            val dx = size.width / (N - 1)
-
-            // 淡水平 dB 参考线
-            drawLine(gridCol, Offset(0f, size.height * .22f), Offset(size.width, size.height * .22f), 1.dp.toPx() * .7f)
-            drawLine(gridCol, Offset(0f, size.height * .78f), Offset(size.width, size.height * .78f), 1.dp.toPx() * .7f)
-            drawLine(
-                midCol,
-                Offset(0f, mid),
-                Offset(size.width, mid),
-                1.dp.toPx(),
-                pathEffect = if (!running) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())) else null,
-            )
-
-            // 水平时间刻度微点
-            val tickStep = size.width / 8f
-            for (k in 1..7) {
-                val tx = tickStep * k
-                drawLine(gridCol, Offset(tx, mid - 3.dp.toPx()), Offset(tx, mid + 3.dp.toPx()), 1.dp.toPx() * .8f)
-            }
-
-            if (running) {
-                fun dispGain(v: Float): Float {
-                    val db = 20.0 * kotlin.math.log10(v.coerceAtLeast(1e-6f).toDouble())
-                    val norm = ((db + 60.0) / 40.0).coerceIn(0.0, 1.0)
-                    return kotlin.math.sqrt(norm.toFloat())
-                }
-
-                fun drawRibbon(buf: FloatArray, sc: Float, fill: Boolean, col: Color) {
-                    val p = Path()
-                    val topEdge = Path()
-                    val pts = buf.mapIndexed { i, v ->
-                        val x = ((i - phase + N) % (N + 1) - 1) * dx
-                        Offset(x, mid - (dispGain(v) * sc).coerceAtLeast(1.2f))
-                    }
-                    val firstAmp = (dispGain(buf[0]) * sc).coerceAtLeast(1.2f)
-                    p.moveTo(pts.first().x, mid - firstAmp)
-                    topEdge.moveTo(pts.first().x, mid - firstAmp)
-                    for (i in 1 until pts.size - 1) {
-                        val cx = pts[i].x
-                        val cy = mid - (dispGain(buf[i]) * sc).coerceAtLeast(1.2f)
-                        val nx = (pts[i].x + pts[i + 1].x) / 2f
-                        val ny = mid - ((dispGain(buf[i]) + dispGain(buf[i + 1])) / 2f * sc).coerceAtLeast(1.2f)
-                        p.quadraticTo(cx, cy, nx, ny)
-                        topEdge.quadraticTo(cx, cy, nx, ny)
-                    }
-                    p.lineTo(pts.last().x, mid + (dispGain(buf.last()) * sc).coerceAtLeast(1.2f))
-                    for (i in pts.size - 2 downTo 1) {
-                        val cx = pts[i].x
-                        val cy = mid + (dispGain(buf[i]) * sc).coerceAtLeast(1.2f)
-                        val nx = (pts[i].x + pts[i - 1].x) / 2f
-                        val ny = mid + ((dispGain(buf[i]) + dispGain(buf[i - 1])) / 2f * sc).coerceAtLeast(1.2f)
-                        p.quadraticTo(cx, cy, nx, ny)
-                    }
-                    p.close()
-                    if (fill) {
-                        drawPath(
-                            p,
-                            Brush.verticalGradient(
-                                listOf(col.copy(alpha = .78f), col.copy(alpha = .24f), col.copy(alpha = .78f)),
-                            ),
-                        )
-                        drawPath(topEdge, col.copy(alpha = .95f), style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round))
-                    } else {
-                        drawPath(p, col.copy(alpha = .58f), style = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round))
-                    }
-                }
-
-                val ampScale = size.height * 0.42f
-                drawRibbon(bi, ampScale, false, inCol)
-                drawRibbon(bo, ampScale, true, accent)
-            }
-        }
+        )
 
         // 顶部示波微图例（输入/输出 + 模式徽标）
         Row(
@@ -800,41 +735,73 @@ fun levelToDb(v: Float): String =
     if (v > 0.001f) "%.1f dB".format(20 * kotlin.math.log10(v + 1e-9))
     else "−∞ dB"
 
+/** 示波器振幅的最小像素：静音时保留一条细线。 */
+private const val MIN_SCOPE_AMP_PX = 1.2f
+
+/** 振幅（像素）：显示增益 × 两端羽化窗，最小保留一条细线。 */
+private fun LiveLevelHistory.scopeAmp(k: Int, output: Boolean, ampScale: Float): Float {
+    val v = if (output) outputAt(k) else inputAt(k)
+    return (LiveLevelHistory.displayGain(v) * ampScale * LiveLevelHistory.edgeWindow(k, points))
+        .coerceAtLeast(MIN_SCOPE_AMP_PX)
+}
+
+/**
+ * 把电平历史铺成上下对称的丝带：上沿从最旧（左）到最新（右），下沿镜像返回；
+ * 以采样点为控制点、相邻点中点为端点做二次曲线平滑。只 reset 并追加到传入的 Path，零分配。
+ */
+internal fun buildScopeRibbon(
+    history: LiveLevelHistory,
+    output: Boolean,
+    area: Path,
+    top: Path?,
+    mid: Float,
+    dx: Float,
+    ampScale: Float,
+) {
+    val n = history.points
+    area.reset()
+    top?.reset()
+    var px = 0f
+    var pa = history.scopeAmp(0, output, ampScale)
+    area.moveTo(px, mid - pa)
+    top?.moveTo(px, mid - pa)
+    for (k in 1 until n) {
+        val x = k * dx
+        val a = history.scopeAmp(k, output, ampScale)
+        val mx = (px + x) / 2f
+        val my = mid - (pa + a) / 2f
+        area.quadraticTo(px, mid - pa, mx, my)
+        top?.quadraticTo(px, mid - pa, mx, my)
+        px = x
+        pa = a
+    }
+    area.lineTo(px, mid - pa)
+    top?.lineTo(px, mid - pa)
+    area.lineTo(px, mid + pa)
+    for (k in n - 2 downTo 0) {
+        val x = k * dx
+        val a = history.scopeAmp(k, output, ampScale)
+        val mx = (px + x) / 2f
+        val my = mid + (pa + a) / 2f
+        area.quadraticTo(px, mid + pa, mx, my)
+        px = x
+        pa = a
+    }
+    area.lineTo(px, mid + pa)
+    area.close()
+}
+
 /**
  * 16 段精密 LED 玻璃电平表（带峰值保持刻度）：
  * 空闲时仍保留内凹分段玻璃槽位，呈现真实专业音频台质感；
  * 仅对真实 RMS 响应，绝不捏造电平。
+ *
+ * 【第一波 3】显示值与峰值来自 [LiveLevelHistory]（20Hz：起音即时、回落平滑、峰值保持），
+ * [drawTick] 只在 Canvas 绘制阶段读取：每次采样只重绘这一条电平，不重组；
+ * 不再用 animateFloatAsState 在组合里逐帧推进。
  */
 @Composable
-fun LevelBar(level: Float, accent: Boolean, segments: Int = 16) {
-    val reduceMotion = LocalGlassReduceMotion.current
-    val target = level.coerceIn(0f, 1f)
-    // 与波形一致采用对数 dB 视觉映射，让正常说话 (-36..-12 dBFS) 清晰可见
-    val visualLevel = remember(target) {
-        if (target <= 0.001f) 0f
-        else {
-            val db = 20.0 * kotlin.math.log10(target.coerceAtLeast(1e-6f).toDouble())
-            ((db + 58.0) / 48.0).coerceIn(0.0, 1.0).toFloat()
-        }
-    }
-    val displayed by animateFloatAsState(
-        targetValue = visualLevel,
-        animationSpec = if (reduceMotion) snap() else tween(if (visualLevel > 0f) 45 else 240, easing = LinearEasing),
-        label = "level-fill-${if (accent) "output" else "input"}",
-    )
-    // 峰值保持：仅随真实电平抬升并缓慢回落，空闲立即归零
-    var peak by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(visualLevel) {
-        if (visualLevel <= 0.001f) {
-            peak = 0f
-        } else if (visualLevel >= peak) {
-            peak = visualLevel
-        } else {
-            kotlinx.coroutines.delay(220)
-            peak = (peak - 0.08f).coerceAtLeast(visualLevel)
-        }
-    }
-
+fun LevelBar(history: LiveLevelHistory, drawTick: IntState, accent: Boolean, segments: Int = 16) {
     val grooveBg = GlassPalette.meterGrooveBg()
     val unlitCol = GlassPalette.meterUnlitSegment()
     val okCol = GlassPalette.Ok
@@ -850,6 +817,10 @@ fun LevelBar(level: Float, accent: Boolean, segments: Int = 16) {
             .background(grooveBg)
             .padding(horizontal = 2.dp, vertical = 2.dp),
     ) {
+        // 绘制阶段读取：每次 20Hz 采样只重绘这条电平，不触发重组。
+        drawTick.intValue
+        val displayed = if (accent) history.outputMeter else history.inputMeter
+        val peak = if (accent) history.outputPeak else history.inputPeak
         val gap = 2.dp.toPx()
         val segW = ((size.width - gap * (segments - 1)) / segments).coerceAtLeast(1f)
         val segH = size.height
