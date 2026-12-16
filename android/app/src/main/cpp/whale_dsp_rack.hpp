@@ -45,6 +45,14 @@ struct RackConfig {
     // Reverb is opt-in; a fixed 16-line orthogonal FDN avoids RT allocations.
     bool reverbEnabled = false;
     float reverbWet = 0.12f;
+
+    // De-esser (WhaleVC acoustic B2): split-band dynamic high shelf. Only the band above
+    // deesserFrequencyHz is attenuated (4:1 above the threshold, at most deesserMaxCutDb);
+    // the rest of the signal passes untouched, so it is transparent while not triggered.
+    bool deesserEnabled = false;
+    float deesserThresholdDb = -30.0f;
+    float deesserFrequencyHz = 5500.0f;
+    float deesserMaxCutDb = 10.0f;
 };
 
 namespace detail {
@@ -296,6 +304,15 @@ inline bool parseConfig(const char* json, std::size_t length, RackConfig* config
     }
     // Stable machine-facing key is normalized to 0..1, while nested JSON remains UI-compatible.
     readFloat(Range{json, end}, "reverb_wet", &config->reverbWet);
+    if (findObject(json, end, "deesser", &object)) {
+        readBool(object, "enabled", &config->deesserEnabled);
+        readFloat(object, "threshold_db", &config->deesserThresholdDb);
+        readFloat(object, "frequency_hz", &config->deesserFrequencyHz);
+        readFloat(object, "max_cut_db", &config->deesserMaxCutDb);
+    }
+    config->deesserThresholdDb = clampFinite(config->deesserThresholdDb, -60.0f, 0.0f, -30.0f);
+    config->deesserFrequencyHz = clampFinite(config->deesserFrequencyHz, 2000.0f, 12000.0f, 5500.0f);
+    config->deesserMaxCutDb = clampFinite(config->deesserMaxCutDb, 0.0f, 24.0f, 10.0f);
     config->gateThresholdDb = clampFinite(config->gateThresholdDb, -90.0f, 0.0f, -50.0f);
     config->gateReleaseMs = clampFinite(config->gateReleaseMs, 5.0f, 2000.0f, 120.0f);
     config->highpassHz = clampFinite(config->highpassHz, 10.0f, 80000.0f, 80.0f);
@@ -326,6 +343,8 @@ public:
           gateAttack_(detail::smoothingCoefficient(5.0f, sampleRate_)),
           compressorAttack_(detail::smoothingCoefficient(5.0f, sampleRate_)),
           compressorRelease_(detail::smoothingCoefficient(100.0f, sampleRate_)),
+          deesserAttack_(detail::smoothingCoefficient(1.0f, sampleRate_)),
+          deesserRelease_(detail::smoothingCoefficient(60.0f, sampleRate_)),
           reverbDelays_(makeReverbDelays(sampleRate)),
           inputScratch_(new float[maxFrames * channels]),
           outputScratch_(new float[maxFrames * channels]) {
@@ -344,6 +363,9 @@ public:
         config_.compressorRatio = detail::clampFinite(config_.compressorRatio, 1.0f, 20.0f, 3.0f);
         config_.compressorMakeupDb = detail::clampFinite(config_.compressorMakeupDb, -24.0f, 24.0f, 0.0f);
         config_.reverbWet = detail::clampFinite(config_.reverbWet, 0.0f, 0.5f, 0.12f);
+        config_.deesserThresholdDb = detail::clampFinite(config_.deesserThresholdDb, -60.0f, 0.0f, -30.0f);
+        config_.deesserFrequencyHz = detail::clampFinite(config_.deesserFrequencyHz, 2000.0f, 12000.0f, 5500.0f);
+        config_.deesserMaxCutDb = detail::clampFinite(config_.deesserMaxCutDb, 0.0f, 24.0f, 10.0f);
         refreshCoefficients();
     }
 
@@ -379,6 +401,21 @@ public:
                 const float coefficient = target > state.gateGain ? gateAttack_ : gateRelease_;
                 state.gateGain = target + coefficient * (state.gateGain - target);
                 sample *= state.gateGain;
+            }
+            if (config_.deesserEnabled) {
+                // Split band: band = high-passed sibilance region, rest = sample - band.
+                // Only the band is gain-reduced, so rest + band * 1 reconstructs the input exactly.
+                const float band = detail::runBiquad(sample, deesserBand_, state.deesser);
+                const float bandMagnitude = std::fabs(band);
+                state.deesserEnvelope = bandMagnitude >= state.deesserEnvelope ? bandMagnitude :
+                    bandMagnitude + deesserRelease_ * (state.deesserEnvelope - bandMagnitude);
+                const float bandDb = 20.0f * std::log10(std::max(state.deesserEnvelope, 1.0e-8f));
+                const float overDb = bandDb - config_.deesserThresholdDb;
+                const float cutDb = overDb > 0.0f ? std::min(config_.deesserMaxCutDb, overDb * 0.75f) : 0.0f;
+                const float targetGain = cutDb > 0.0f ? detail::dbToLinear(-cutDb) : 1.0f;
+                const float coefficient = targetGain < state.deesserGain ? deesserAttack_ : deesserRelease_;
+                state.deesserGain = targetGain + coefficient * (state.deesserGain - targetGain);
+                sample = (sample - band) + band * state.deesserGain;
             }
             if (config_.compressorEnabled) {
                 const float magnitude = std::fabs(sample);
@@ -452,6 +489,7 @@ private:
             equalizers_[i] = detail::makePeaking(config_.eqFrequencyHz[i], config_.eqGainDb[i],
                                                   config_.eqQ[i], sampleRate_);
         }
+        deesserBand_ = detail::makeHighpass(config_.deesserFrequencyHz, sampleRate_);
     }
 
     static std::array<std::size_t, kReverbLines> makeReverbDelays(uint32_t sampleRate) {
@@ -476,6 +514,9 @@ private:
         float gateGain = 1.0f;
         float compressorEnvelope = 0.0f;
         float compressorGain = 1.0f;
+        detail::BiquadState deesser{};
+        float deesserEnvelope = 0.0f;
+        float deesserGain = 1.0f;
         std::array<std::array<float, kReverbCapacity>, kReverbLines> reverb{};
         std::array<std::size_t, kReverbLines> reverbIndex{};
         std::array<float, kReverbLines> reverbDamped{};
@@ -494,6 +535,9 @@ private:
     float gateAttack_;
     float compressorAttack_;
     float compressorRelease_;
+    float deesserAttack_;
+    float deesserRelease_;
+    detail::BiquadCoefficients deesserBand_{};
     std::array<std::size_t, kReverbLines> reverbDelays_;
     std::unique_ptr<float[]> inputScratch_;
     std::unique_ptr<float[]> outputScratch_;

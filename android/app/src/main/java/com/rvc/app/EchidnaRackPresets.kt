@@ -69,7 +69,8 @@ object EchidnaRackPresets {
             live.compRatio==p.compRatio &&
             live.compMakeupDb==p.compMakeupDb &&
             live.highpassOn==p.highpassOn &&
-            live.highpassHz==p.highpassHz
+            live.highpassHz==p.highpassHz &&
+            live.deesserOn==p.deesserOn
     }
 
     /** 当前实时参数命中的内置预设；自定义参数返回 null（UI 据此熄灭全部选中态）。 */

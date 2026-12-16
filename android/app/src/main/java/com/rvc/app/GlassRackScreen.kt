@@ -104,13 +104,15 @@ fun GlassRackScreen(
     val compTh by vm.compThresholdDb.collectAsStateWithLifecycle()
     val compRatio by vm.compRatio.collectAsStateWithLifecycle()
     val compMakeup by vm.compMakeupDb.collectAsStateWithLifecycle()
+    val deessOn by vm.deesserOn.collectAsStateWithLifecycle()
+    val deessTh by vm.deesserThresholdDb.collectAsStateWithLifecycle()
 
     val rackContentAlpha by animateFloatAsState(
         targetValue = if (rackEnabled) 1f else .68f,
         animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(260),
         label = "rack-content-alpha",
     )
-    val activeModuleCount = listOf(hpOn, gateOn, eqOn, compOn).count { it }
+    val activeModuleCount = listOf(hpOn, gateOn, eqOn, deessOn, compOn).count { it }
     // 预设胶囊的选中态不靠本地 remember，而是拿实时参数反查——用户手改任何一个
     // 滑杆，选中态就会自动熄灭，不会出现"显示已选中但参数早被改过"的假高亮。
     val liveRackParams = EchidnaRack.Params(
@@ -124,6 +126,8 @@ fun GlassRackScreen(
         compMakeupDb = compMakeup,
         highpassOn = hpOn,
         highpassHz = hpHz,
+        deesserOn = deessOn,
+        deesserThresholdDb = deessTh,
     )
     val activePreset = EchidnaRackPresets.all.firstOrNull { EchidnaRackPresets.matches(it, liveRackParams) }
 
@@ -181,6 +185,7 @@ fun GlassRackScreen(
                                 vm.setGateOn(p.gateOn);vm.setGateThresholdDb(p.gateThresholdDb)
                                 vm.setEqOn(p.eqOn);p.eqGains.forEachIndexed{ i,g->vm.setEqGain(i,g) }
                                 vm.setCompOn(p.compOn);vm.setCompThresholdDb(p.compThresholdDb);vm.setCompRatio(p.compRatio);vm.setCompMakeupDb(p.compMakeupDb)
+                                vm.setDeesserOn(p.deesserOn);vm.setDeesserThresholdDb(p.deesserThresholdDb)
                             },
                         )
                     }
@@ -268,6 +273,7 @@ fun GlassRackScreen(
                         GlassPill("高通", rackEnabled && hpOn); ChainArrow(rackEnabled && hpOn)
                         GlassPill("噪声门", rackEnabled && gateOn); ChainArrow(rackEnabled && gateOn)
                         GlassPill("均衡", rackEnabled && eqOn); ChainArrow(rackEnabled && eqOn)
+                        GlassPill("去齿音", rackEnabled && deessOn); ChainArrow(rackEnabled && deessOn)
                         GlassPill("压缩", rackEnabled && compOn); ChainArrow(rackEnabled && compOn)
                         GlassPill("输出", rackEnabled)
                     }
@@ -394,6 +400,22 @@ fun GlassRackScreen(
                             onWrite = { vm.setEqGain(i, it) },
                         )
                     }
+                }
+                RackDivider()
+                // 【声学 B2】去齿音：只压 5.5kHz 以上的齿音带，作用在变声后的声音上（后级）。
+                GlassModuleSection(
+                    kind = "deess",
+                    title = "去齿音",
+                    sub = "收住「s / sh / 嘶」的刺耳高频，其余频段不动",
+                    summary = "${deessTh.toInt()} dB",
+                    on = deessOn,
+                    enabled = rackEnabled,
+                    onToggle = { vm.setDeesserOn(it) },
+                ) {
+                    RackSlider(
+                        "门限", deessTh, -50f, -10f, 1f, unit = " dB", dec = 0,
+                        onWrite = { vm.setDeesserThresholdDb(it) },
+                    )
                 }
                 RackDivider()
                 GlassModuleSection(
@@ -663,6 +685,16 @@ private fun RackModuleIcon(kind: String, active: Boolean) {
                     drawCircle(tint, radius = 2.4.dp.toPx(), center = Offset(w * .20f, h * .64f))
                     drawCircle(tint, radius = 2.4.dp.toPx(), center = Offset(w * .50f, h * .34f))
                     drawCircle(tint, radius = 2.4.dp.toPx(), center = Offset(w * .80f, h * .54f))
+                }
+                "deess" -> {
+                    // 去齿音：平直后在高频端下压的曲线
+                    val p = Path().apply {
+                        moveTo(w * .10f, h * .40f)
+                        lineTo(w * .56f, h * .40f)
+                        lineTo(w * .90f, h * .78f)
+                    }
+                    drawPath(p, tint, style = stroke)
+                    drawCircle(tint, radius = 2.2.dp.toPx(), center = Offset(w * .56f, h * .40f))
                 }
                 "comp" -> {
                     // 压缩器拐点曲线图标

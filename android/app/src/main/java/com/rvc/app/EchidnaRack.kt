@@ -35,6 +35,9 @@ object EchidnaRack {
 
     /** 后级一次处理整块合成输出：最大档位（省电 500ms）为 24,000 个采样。 */
     const val POST_MAX_FRAMES = 24_000
+    /** 【声学 B2】去齿音分频点与最大压低量（与 whale_dsp_rack.hpp 的默认值一致）。 */
+    const val DEESSER_HZ = 5500f
+    const val DEESSER_MAX_CUT_DB = 10f
 
     /** 本次会话是否前后级拆分（AppAudioPreview 在建机架前按开发者开关设定，会话内不变）。 */
     @Volatile var splitStages: Boolean = true
@@ -143,10 +146,13 @@ object EchidnaRack {
         val highpassHz: Float = 80f,
         val reverbOn: Boolean = false,
         val reverbWetPercent: Float = 12f,
+        /** 【声学 B2】去齿音：5.5kHz 以上的齿音带超过门限时按 4:1 压低，最多 10dB；未触发时完全透明。 */
+        val deesserOn: Boolean = false,
+        val deesserThresholdDb: Float = -30f,
     ) {
         /** 【声学 B1】前级：只保留高通与噪声门。 */
         fun toPreJson(sampleRate: Int = 48000): String =
-            copy(eqOn = false, compOn = false, reverbOn = false).toJson(sampleRate)
+            copy(eqOn = false, compOn = false, reverbOn = false, deesserOn = false).toJson(sampleRate)
 
         /** 【声学 B1】后级：EQ / 压缩 / 混响，作用在变声后的声音上。 */
         fun toPostJson(sampleRate: Int = 48000): String =
@@ -167,6 +173,7 @@ object EchidnaRack {
                 append("\"compressor\":{\"enabled\":$compOn,\"threshold_db\":$compThresholdDb,\"ratio\":$compRatio,\"makeup_gain_db\":$compMakeupDb},")
                 append("\"reverb\":{\"enabled\":$reverbOn,\"wet_percent\":$reverbWetPercent},")
                 append("\"reverb_wet\":${reverbWetPercent / 100f},")
+                append("\"deesser\":{\"enabled\":$deesserOn,\"threshold_db\":$deesserThresholdDb,\"frequency_hz\":${EchidnaRack.DEESSER_HZ},\"max_cut_db\":${EchidnaRack.DEESSER_MAX_CUT_DB}},")
                 append("\"sample_rate\":$sampleRate")
                 append('}')
             }
@@ -187,5 +194,7 @@ object EchidnaRack {
             highpassHz = prefs.getFloat("rack_hpf_hz", 80f),
             reverbOn = prefs.getBoolean("rack_reverb_on", false),
             reverbWetPercent = prefs.getFloat("rack_reverb_wet", 12f),
+            deesserOn = prefs.getBoolean("rack_deess_on", false),
+            deesserThresholdDb = prefs.getFloat("rack_deess_th", -30f),
         )
 }
