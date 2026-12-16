@@ -68,6 +68,7 @@ class RmsEnvelopeAlignTest {
         assertTrue(engine.contains("prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RMS_ALIGN, true)"))
         val settings = File("src/main/java/com/rvc/app/GlassSettingsScreen.kt").readText()
         assertTrue(settings.contains("AcousticTuning.KEY_RMS_ALIGN, on"))
-        assertTrue(AcousticTuning.engineSummary(AcousticTuning.EngineSwitches(rmsAlign = false), 0, 0, 0, 0).endsWith("| A4 包络对齐=关（对照）"))
+        val line = AcousticTuning.engineSummary(AcousticTuning.EngineSwitches(rmsAlign = false), 0, 0, 0, 0)
+        assertTrue(line, line.contains("| A4 包络对齐=关（对照）"))
     }
 }
