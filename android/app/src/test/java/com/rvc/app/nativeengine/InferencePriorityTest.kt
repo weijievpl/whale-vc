@@ -33,7 +33,7 @@ class InferencePriorityTest {
     fun reportHeaderShowsTheSwitchAndTheNiceActuallyInEffect() {
         val line = InferenceSchedulePolicy.summary(InferenceSchedule(), featNice = -4, synNice = -4, ortWorkerNice = -4)
         assertTrue(line.contains("P5 推理让出 UI=开"))
-        assertTrue(line.contains("nice 特征=-4 合成=-4 ORT工作线程(继承)=-4"))
+        assertTrue(line.contains("nice 特征=-4 合成=-4 音高=— ORT工作线程(继承)=-4"))
         assertTrue(InferenceSchedulePolicy.summary(InferenceSchedule(false), null, null, null).contains("关（对照）"))
         val telemetry = AudioTimelineTelemetry(capacity = 4)
         telemetry.beginSession(AudioTimelineTelemetry.SessionMeta(tierName = "STANDARD", blockMs = 300), startNanoTime = 1_000_000L)
