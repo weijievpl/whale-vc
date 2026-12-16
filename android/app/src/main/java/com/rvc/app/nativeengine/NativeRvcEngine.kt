@@ -623,6 +623,8 @@ class NativeRvcEngine(
         const val UPP = SR / 100          // 480
         const val XF_FR = 5               // 交叉淡化帧数（50 ms）
         const val WIN48 = (T * UPP) + 960 // 1.02 s @48k（让 HuBERT 正好出 50 帧）
+        /** 同时在途（已受理未完成）的块数上限；窗口缓冲环按它配额（见 FeatureWindowPool）。 */
+        const val MAX_IN_FLIGHT = 3
         const val GATE_DB = -60f
         const val GATE_MAX = -40f
         const val GATE_HOLD = 2
@@ -682,6 +684,10 @@ class NativeRvcEngine(
     private var hotSwapCoordinator: NativeRoleHotSwapCoordinator<GeneratorSession>? = null
 
     private val history = NativeCaptureWindow(WIN48)
+    private val windowPool = FeatureWindowPool(MAX_IN_FLIGHT, WIN48)
+    /** 【性能 P3】特征线程独占：HuBERT 特征包装与 f0 对齐缓冲按会话复用，不再每块新建。 */
+    private var hubertFeatureCache: Pair<OrtSession, HubertFeature>? = null
+    private val f0Scratch = FloatArray(T)
     private val decimator = LiveDecimator()
     private val floatResampler = FloatResampler()
     private val streamMel = NativeMel.Sliding()
@@ -1170,6 +1176,12 @@ class NativeRvcEngine(
         }, "whale-f0swap").apply { isDaemon = true; start() }
     }
 
+    /** 特征线程调用：同一 HuBERT 会话复用同一个特征包装；会话换了（热切换 / 重启）才新建。 */
+    private fun hubertFeatureFor(session: OrtSession): HubertFeature {
+        hubertFeatureCache?.let { (cached, feature) -> if (cached === session) return feature }
+        return HubertFeature(env, session, effF).also { hubertFeatureCache = session to it }
+    }
+
     /** 特征模型预热：弱噪声跑 hubert + rmvpe（不输出）一次，逼出 ORT 内核初始化与 .ort 缓存生成。 */
     private fun warmFeat() {
         val z = java.util.Random(7).let { r -> FloatArray(HUBERT_IN) { (r.nextFloat() - 0.5f) * 0.01f } }
@@ -1187,13 +1199,14 @@ class NativeRvcEngine(
     fun submitHop(pcm48: FloatArray, tAvail: Long) {
         if (!running) return
         require(pcm48.size == config.tier.blockSamples) { "submitHop 须整 hop 传入：${pcm48.size} != ${config.tier.blockSamples}" }
-        val block = blockOrder.tryAcquire(pcm48.size, 3)
+        val block = blockOrder.tryAcquire(pcm48.size, MAX_IN_FLIGHT)
         if (block == null) {
             dropped++
             return
         }
         history.append(pcm48)
-        val win48 = history.snapshot()
+        // 【性能 P3】整窗快照写进特征线程独占的缓冲环，不再每块新建约 196 KB。
+        val win48 = history.snapshotInto(windowPool.next())
         val id = ++blkSeq
         val adv = pcm48.size
         val tSubmitMono = System.nanoTime()
@@ -1220,7 +1233,7 @@ class NativeRvcEngine(
                 val tH = System.nanoTime()
                 val a16 = decimator.process(win48, adv)
                 val tR = System.nanoTime()
-                val hub = HubertFeature(env, hubert ?: throw NativeEngineException("HuBERT 会话已关闭（停止 / 热切换中）"), effF)
+                val hub = hubertFeatureFor(hubert ?: throw NativeEngineException("HuBERT 会话已关闭（停止 / 热切换中）"))
                 // Read the published generator and acquire its session lease as one operation.
                 // If synExec published a replacement and began retiring the captured generator
                 // between those events, the lease helper rereads the publication and retries.
@@ -1242,7 +1255,8 @@ class NativeRvcEngine(
                 val tAfterF0 = System.nanoTime()
                 check(f0All.isNotEmpty() && f0All.all { it.isFinite() && it >= 0f }) { "基频输出无效" }
                 // phone 第 i 帧与 f0[i]（= f0All[i+1]）对应；清音帧按 protect 混回未检索的原特征（与文件变声同口径）。
-                val f0 = FloatArray(T) { i -> f0All[minOf(i + 1, f0All.size - 1)] }
+                val f0 = f0Scratch
+                for (i in 0 until T) f0[i] = f0All[minOf(i + 1, f0All.size - 1)]
                 hubOut.raw?.let { NativeProtect.applyFlat(phone, it, hubertEmb, T, f0, params.protect) }
                 val (pitch, pitchf) = Rmvpe.f0ToPitch(f0, params.pitchShift)
                 // 输入包络取自本 hop 的快照（win48 末尾 adv 个采样）；直通时不计算。
