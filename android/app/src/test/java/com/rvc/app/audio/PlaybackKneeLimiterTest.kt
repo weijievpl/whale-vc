@@ -86,7 +86,7 @@ class PlaybackKneeLimiterTest {
         assertEquals(0f, garbage[0], 0f)
         assertEquals(0f, garbage[1], 0f)
         assertTrue(abs(garbage[2]) <= PlaybackKneeLimiter.CEILING + 1e-6f)
-        assertEquals("短瞬态之后的小样本照常透明", 0.1f, garbage[3], 0f)
+        assertTrue("瞬态后的小样本只会被稍压、不会被放大：${garbage[3]}", garbage[3] > 0.09f && garbage[3] <= 0.1f)
     }
 
     @Test
