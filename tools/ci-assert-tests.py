@@ -73,7 +73,8 @@ import xml.etree.ElementTree as ET
 # Root-Shizuku su 2000 launch route (no uid0 user-service fallback), uid0 shell-mic fail-closed, injector black box in telemetry §6 (+15=1377); only increase.
 # PR B frost fog baked once into a 96px-short-side bitmap, isolated graphicsLayer, per-frame single texture sample (+5=1382); only increase.
 # Wave1-Q telemetry rack label: engine-ready vs rack_enabled master vs effective modules, VM off-RT sync guards (+6=1388); only increase.
-DEFAULT_MIN_TESTS = 1388
+# Wave1-1a top notice capsule: tone/duration policy, island-clearing geometry, layer-only motion & shell guards (+7=1395); only increase.
+DEFAULT_MIN_TESTS = 1395
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
