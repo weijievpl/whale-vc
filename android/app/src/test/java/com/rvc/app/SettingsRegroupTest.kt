@@ -1,0 +1,64 @@
+/*
+ * Copyright (C) 2026 WhaleVC contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+package com.rvc.app
+
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 第二波 4a：设置页按使用频率分组、每组统一卡片框、用户可见文案不露内部代号。 */
+class SettingsRegroupTest {
+
+    private val settings by lazy {
+        File("src/main/java/com/rvc/app/GlassSettingsScreen.kt").readText().replace("\r\n", "\n")
+    }
+
+    private fun group(label: String): String {
+        val start = settings.indexOf("SectionLabel2(\"$label\")")
+        assertTrue("找不到分组 $label", start >= 0)
+        val next = SettingsGeometry.GROUP_ORDER.getOrNull(SettingsGeometry.GROUP_ORDER.indexOf(label) + 1)
+        val end = next?.let { settings.indexOf("SectionLabel2(\"$it\")", start) } ?: settings.length
+        return settings.substring(start, end)
+    }
+
+    @Test
+    fun groupOrderContractPutsEverydaySettingsFirst() {
+        val order = SettingsGeometry.GROUP_ORDER
+        assertEquals(listOf("外观", "悬浮与快捷", "引擎与资源", "权限与设备", "诊断", "关于", "开发者选项"), order)
+        assertEquals("分组名不重复", order.size, order.toSet().size)
+    }
+
+    @Test
+    fun pageGroupsFollowTheContractOrder() {
+        val labels = Regex("SectionLabel2\\(\"([^\"]+)\"\\)").findAll(settings).map { it.groupValues[1] }.toList()
+        assertEquals("设置页分组标题必须严格按 GROUP_ORDER 排列", SettingsGeometry.GROUP_ORDER, labels)
+    }
+
+    @Test
+    fun formerlyBareGroupsNowLiveInCards() {
+        val appearance = group("外观")
+        assertTrue("外观：深浅 / 强调色 / 照片 / 减弱动效收进同一张卡", appearance.contains(".glassMaterialCard()"))
+        for (sub in listOf("SettingsSubLabel(\"深浅模式\")", "SettingsSubLabel(\"强调色\")", "SettingsSubLabel(\"自定义照片背景\")")) {
+            assertTrue("外观卡缺少 $sub", appearance.contains(sub))
+        }
+        assertTrue("减弱动效改为卡内开关行", appearance.contains("title = \"减弱动效\""))
+        val floating = group("悬浮与快捷")
+        assertTrue("灵动岛与音量键收进卡片", floating.contains(".glassMaterialCard()"))
+        assertTrue(floating.contains("title=\"灵动岛悬浮工作台\""))
+        assertTrue(floating.contains("title = \"物理音量键盲操\""))
+        assertTrue("诊断组同时承载延迟与遥测", group("诊断").let { it.contains("LatencyTimeline(") && it.contains("vm::setTelemetryEnabled") })
+        assertTrue("开发者选项沉到最后", group("开发者选项").contains("PREF_GITHUB_CATALOG"))
+    }
+
+    @Test
+    fun userVisibleTextHasNoInternalCodeNames() {
+        val literals = Regex("\"([^\"\\n]*)\"").findAll(settings).map { it.groupValues[1] }
+        val banned = listOf("PR-A", "M3", "BLOCK_SEC", "HOP_IN", "SPSC")
+        val leaks = literals.filter { lit -> banned.any { it in lit } }.toList()
+        assertTrue("用户可见文案不得露出内部代号：$leaks", leaks.isEmpty())
+    }
+}

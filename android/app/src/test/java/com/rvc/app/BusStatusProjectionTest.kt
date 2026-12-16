@@ -154,7 +154,9 @@ class BusStatusProjectionTest {
         assertTrue(activity.contains("AndroidUiFrameMonitor.detach(window)"))
 
         val settings = source("GlassSettingsScreen.kt")
-        assertTrue(settings.contains("性能遥测诊断（PR-A）"))
+        // 第二波 4a：遥测并入「诊断」分组，用户可见标题不再露出 PR-A 内部代号。
+        assertTrue(settings.contains("SectionLabel2(\"诊断\")"))
+        assertTrue(settings.contains("vm::setTelemetryEnabled"))
         assertTrue(settings.contains("RvcDiagnostics.exportTelemetryMarkdown("))
         assertTrue(settings.contains("vm.resetTelemetrySamples()"))
 

@@ -18,6 +18,12 @@ object SettingsGeometry {
     const val ACCENT_SWATCH_VISUAL_DP = 30f
     const val ACCENT_SWATCH_COUNT = 6
 
+    /**
+     * 【第二波 4a】分组顺序按使用频率：最常用的外观与悬浮设置在首屏，诊断与关于沉底，
+     * 开发者选项永远在最后。源码守卫按这个顺序核对页面上的分组标题。
+     */
+    val GROUP_ORDER: List<String> = listOf("外观", "悬浮与快捷", "引擎与资源", "权限与设备", "诊断", "关于", "开发者选项")
+
     /** 读屏：强调色色块的名称（按色板顺序，第 6 颗为玫瑰色）。 */
     fun accentSwatchLabel(index: Int): String =
         if (index == ACCENT_SWATCH_COUNT - 1) "强调色 玫瑰" else "强调色 ${index + 1}"
