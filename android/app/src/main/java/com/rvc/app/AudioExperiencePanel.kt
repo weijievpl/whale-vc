@@ -302,13 +302,14 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
                     onClick = { if(currentRoleDir!=null) referencePicker.launch(arrayOf("audio/*","video/*")) },
                 )
             }
-            Text("没有参考音时，按目标音域估算：${targetCenterHz} Hz",fontSize = WhaleType.Micro,color=GlassPalette.Ink2)
+            Text("目标音域（点选即按你的声纹移调；没有参考音时也当作模型参考）：${targetCenterHz} Hz",fontSize = WhaleType.Micro,color=GlassPalette.Ink2)
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 listOf("萝莉" to 245,"女声" to 210,"少年" to 160,"磁性男" to 115).forEach { (label,hz)->
                     GlassSelectableCapsule(
                         text = "$label ${hz}Hz",
                         selected = targetCenterHz==hz,
-                        onClick = { targetCenterHz=hz },
+                        // 点了就真的生效：按个人声纹写入移调；模型没有参考音时记成「目标音域估算」。
+                        onClick = { targetCenterHz=hz; vm?.applyTargetRange(hz.toFloat())?.let { roleProfile = it } },
                     )
                 }
             }

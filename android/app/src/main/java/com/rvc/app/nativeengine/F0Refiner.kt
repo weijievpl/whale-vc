@@ -191,7 +191,9 @@ internal class F0Refiner(private val frames: Int = NativeRvcEngine.T) {
             val next = if (i < n - 1) logF[i + 1] else 0f
             val irregular = (prev > 0f && abs(v - prev) > FRY_JITTER) || (next > 0f && abs(v - next) > FRY_JITTER) ||
                 (prev <= 0f && next <= 0f)
-            if (irregular) {
+            // 恰好比相邻浊音帧低一个八度：多半是男低音（98Hz → 49Hz）的半频误判，留给八度纠错折回去，不当气泡音删成清音。
+            val octaveBelow = (prev > 0f && prev - v in OCTAVE_LO..OCTAVE_HI) || (next > 0f && next - v in OCTAVE_LO..OCTAVE_HI)
+            if (irregular && !octaveBelow) {
                 set(i, 0f)
                 fryFrames++
             }

@@ -3228,6 +3228,35 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         } else null
     }
 
+    /**
+     * 声纹标定卡的目标音域胶囊（萝莉 / 女声 / 少年 / 磁性男）。旧版只改了面板里的标定目标，不写引擎移调；
+     * 模型又没有参考音时，名片一直提示「导入参考音后可自动移调」，用户以为点了就生效。
+     * 现在：有个人声纹就立刻按「你的音高中位 → 目标」写入移调（98Hz → 210Hz = +13）；当前模型没有真实参考音时，
+     * 把目标记成「目标音域估算」参考（不覆盖目录给的或用户提取的参考音），名片、切模型自动移调与音域映射随之生效。
+     * 返回当前模型的参考档案（供面板刷新显示）。
+     */
+    fun applyTargetRange(targetHz: Float): RoleReferenceProfiler.Profile? {
+        if (!targetHz.isFinite() || targetHz !in 70f..500f) return null
+        val mid = _currentRoleId.value
+        val dir = _roles.value.firstOrNull { it.modelId == mid }?.dir
+        val existing = dir?.let { d -> runCatching { RoleReferenceProfiler.read(d) }.getOrNull() }
+        if (dir != null && (existing == null || existing.refF0Hz !in 70f..500f || existing.sourceLabel == RoleReferenceProfiler.TARGET_ESTIMATE_LABEL)) {
+            runCatching { RoleReferenceProfiler.writeCatalogReference(dir, targetHz, RoleReferenceProfiler.TARGET_ESTIMATE_LABEL) }
+                .onFailure { RvcDiagnostics.record("target reference write failed: ${it.javaClass.simpleName}") }
+        }
+        val profile = _voiceProfile.value
+        val pitch = com.rvc.app.audio.ModelVoiceCard.autoPitch(profile, targetHz)
+        if (profile != null && pitch != null) {
+            setDebugKey(pitch.toString())
+            val signed = if (pitch > 0) "+$pitch" else "$pitch"
+            _notice.value = "已按目标音域 ${"%.0f".format(targetHz)}Hz 移调 $signed 半音（你 ${"%.0f".format(profile.f0P50)}Hz）；之后手动调整以你为准"
+        } else {
+            _notice.value = "已选目标音域 ${"%.0f".format(targetHz)}Hz：先在上方对着麦克风建立个人声纹，才能按你的音高算出移调"
+        }
+        updateRangeSession()
+        return dir?.let { d -> runCatching { RoleReferenceProfiler.read(d) }.getOrNull() }
+    }
+
     /** 【声学 C2】用户点「按声纹贴合」：按个人声纹把当前模型的移调对准模型参考音高（显式操作）。 */
     fun applyProfileFitToCurrentModel() {
         val profile = _voiceProfile.value ?: run { _notice.value = "先在声纹标定卡对着麦克风做「5 秒快标」建立个人声纹"; return }

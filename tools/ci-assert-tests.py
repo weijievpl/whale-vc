@@ -126,7 +126,8 @@ import xml.etree.ElementTree as ET
 # Acoustic D3 plosive / consonant transient guard (energy jump + HF ratio, 30 ms protection) + full A-D switch line and per-minute correction counts in telemetry (+4=1633); only increase.
 # Voiceprint calibration: separate 'my voiceprint' from 'model reference audio' + read-along teleprompter with per-segment countdown (+4=1637); only increase.
 # Voice library: builtin install link (catalogId <-> role id), legacy same-name backfill, refresh entry, equal-height cards, island-safe top area (+5=1642); only increase.
-DEFAULT_MIN_TESTS = 1642
+# Voice quality P0: pre-stage high-pass capped at 60 Hz, target-range capsules apply pitch + estimated reference, sub-harmonic onsets not dropped as fry (+3=1645); only increase.
+DEFAULT_MIN_TESTS = 1645
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
