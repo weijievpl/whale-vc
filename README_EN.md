@@ -1,65 +1,52 @@
 # WhaleVC — Real-Time AI Voice Changer for Android
 
+[![Release: v0.9.5](https://img.shields.io/badge/Release-v0.9.5-brightgreen.svg)](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.5)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![Platform: Android 10+](https://img.shields.io/badge/Platform-Android%2010%2B-green.svg)](https://developer.android.com)
-[![Release: v0.9.5](https://img.shields.io/badge/Release-v0.9.5-brightgreen.svg)](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.5)
-[![Tests: 1,556 passing](https://img.shields.io/badge/Tests-1%2C556%20passing-green.svg)](tools/ci-assert-tests.py)
-[![16 KB ELF: 16/16](https://img.shields.io/badge/16%20KB%20ELF-16%2F16%20PASS-purple.svg)](tools/check-16kb-elf.py)
-[![APK: ~54.9 MB](https://img.shields.io/badge/APK-~54.9%20MB-blue.svg)](.github/workflows/verify.yml)
+[![Tests: 1661 @Test](https://img.shields.io/badge/Tests-1661%20%40Test-green.svg)](tools/ci-assert-tests.py)
+[![16KB ELF: 8/8](https://img.shields.io/badge/arm64%2016KB%20ELF-8%2F8%20PASS-purple.svg)](tools/check-16kb-elf.py)
+[![APK: 15.5 MiB](https://img.shields.io/badge/APK-15.5%20MiB-blue.svg)](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.5)
+[![中文 README](https://img.shields.io/badge/README-%E4%B8%AD%E6%96%87-blue.svg)](README.md)
 
 **A local, real-time AI voice changer for Android, free and open source under GPL-3.0.**
 
-WhaleVC converts your voice into any RVC voice model as you speak — entirely on the phone, with **no audio uploads and no account**. Through **rootless Shizuku** or **Root** virtual-microphone injection, the converted voice is routed directly into apps such as WeChat, QQ, games, voice chat, and live streaming. When neither injection path is available, it falls back to local monitoring.
+WhaleVC converts your voice into any RVC voice model as you speak — entirely on the phone, with **no audio uploads and no account**. Through **rootless Shizuku** or **Root** virtual-microphone injection, the converted voice goes straight into apps such as WeChat, QQ, Douyin, games, voice chat, and live streaming. When neither injection path is available, it falls back to local monitoring.
 
----
-
-## Project Status
-
-> **Preview note**
-> `main` is at **version 0.9.5**; **v1.0.0** has not been released yet. The latest tagged release is [v0.9.5](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.5). Features merged after that tag are available only through the `design-preview-apk` artifact produced by the [verify workflow](https://github.com/weijievpl/whale-vc/actions/workflows/verify.yml) (package `com.whalevc.design`; it can be installed alongside the official package and is retained for 7 days).
-
-Current `main` baseline (`c42c97f`):
-
-| Metric | Value |
-|---|---|
-| Unit tests | **1,556 / 1,556 passing** |
-| 16 KB ELF page alignment | **16 / 16 PASS** |
-| Preview APK size | **~54.9 MB** |
-| License | **GPL-3.0** (100% of app source) |
-| Current `main` version | **0.9.5** (released as v0.9.5; no v1.0.0 release yet) |
+> [!NOTE]
+> The latest release is **[v0.9.5](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.5)** (`versionCode 258`). This README describes the `main` branch; see [CHANGELOG](CHANGELOG.md) (Chinese) for per-version changes.
+> All on-device measurements come from a **Xiaomi 15 Pro (Snapdragon 8 Elite) on Android 17** and are not a cross-device guarantee.
 
 ---
 
 ## Quick Start
 
 1. **Install**
-   - Try `main`: open a successful [verify workflow run](https://github.com/weijievpl/whale-vc/actions/workflows/verify.yml) and download the `design-preview-apk` artifact (`com.whalevc.design`).
-   - Or install the latest tagged release [v0.9.5](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.5) (`com.whalevc.app`).
+   - Release: download the officially signed `app-release.apk` from [v0.9.5](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.5) (package `com.whalevc.app`, about 15.5 MiB; in-app OTA updates verify SHA-256).
+   - Try `main`: open a successful [verify workflow run](https://github.com/weijievpl/whale-vc/actions/workflows/verify.yml) and download the `design-preview-apk` artifact (package `com.whalevc.design`; installs alongside the release build and is kept for 7 days).
 2. **Grant permissions** following the first-run guide: microphone, notifications, and unrestricted background battery. Rootless injection also requires [Shizuku](https://github.com/RikkaApps/Shizuku).
-3. **Install base models** in *Settings → Native engine*: `HuBERT` and `RMVPE` can be downloaded or imported locally. Network access happens only when you initiate it.
-4. **Pick a voice** in *Models*: choose from **My models | Built-in | ModelScope**, or tap **Import model** to load a stock RVC `.pth` (optionally with `.index`) or a `.zip` pack.
-5. **Start voice changing** from the *Bus* tab with one tap. WhaleVC tries Shizuku first, then Root; if neither works, local monitoring remains available. Monitor playback can be toggled independently from Home or the Dynamic Island.
+3. **Install base models** in *Settings → Native engine*: download or import `HuBERT` and `RMVPE` locally. Network access happens only when you initiate it.
+4. **Pick a voice** in *Models*: choose from **My models | Built-in | ModelScope**. Built-in voices have covers and some can be previewed before download. You can also tap **+ Import model** to load a stock RVC `.pth` (optionally with `.index`) or a `.zip` pack.
+5. **Build a voiceprint (recommended)**: at the top of the *Rack* tab, tap the 5-second voiceprint prompt and read along. WhaleVC computes the pitch shift for you; afterwards one tap on a *Scene presets* card applies both the rack settings and the pitch shift.
+6. **Start voice changing** from the *Bus* tab with one tap. WhaleVC tries Shizuku first, then Root; if neither works, local monitoring remains available. Monitor playback can be toggled independently from Home or the Dynamic Island.
 
 ---
 
-## Highlights
+## Status
 
 | Capability | Status | Notes |
 |---|:---:|---|
-| 48 kHz local real-time RVC streaming | ✅ | Fully on-device; zero cloud audio uploads, zero account |
-| 4-core parallel inference | ✅ | Snapdragon 8 Elite (Xiaomi 15 Pro, Android 17): work p50 **154 ms** / p95 **202 ms**, monoLag p50 **271 ms**, over-budget **2.1%** |
-| Rootless injection via Shizuku | ✅ | `su 2000` privilege drop; concurrent microphone access (e.g. WeChat) via `sysA11yUids` / `a11yBoost` |
-| Root fallback and local monitor fallback | ✅ | Automatic route selection; failed injection does not discard local listening |
-| Event-driven injection arbitration (P8) | ✅ | On-demand arbitration triggered by recording-state events; low-frequency fallback replaces per-second polling |
-| Official Xiph RNNoise v0.2 | ✅ | Built from source via CMake; reproducible build replaces the prebuilt binary |
-| RCU lock-free audio-thread isolation | ✅ | Quiescent handle slots for the native rack and audio pipeline; no locks on the capture path |
-| Whale DSP rack (C++17) | ✅ | High-pass, 5-band EQ, compressor, noise gate, optional FDN reverb (reverb off by default) |
-| Three-source model library | ✅ | Local models, official catalog, and ModelScope; two-column cover grid |
-| Three skins and 120 Hz UI | ✅ | Engineering / Liquid Glass / Matte; 96 px baked colorful matte background; zero full-screen offscreen blur |
-| True cut-out floating bottom bar | ✅ | Page content passes beneath and around the floating capsule |
-| Symmetric punch-hole Dynamic Island | ✅ | Rebuilds the overlay window on expand/collapse; anchored to the display cutout |
-| HTTPS cover loading | ✅ | Validated public HTTPS URLs, manual redirect handling, memory + disk LRU cache |
-| 1,556 passing unit tests; 16 KB ELF 16/16 | ✅ | CI ratchet gate; dual-variant builds |
+| 48 kHz local real-time RVC | ✅ | Fully on-device; zero cloud audio uploads, zero account |
+| Shizuku → Root → local monitor fallback | ✅ | Rootless injection keeps WeChat's concurrent mic working (`sysA11yUids` / `a11yBoost`) |
+| Root-backed Shizuku (`su 2000` privilege drop) | ✅ v0.9.5 | Injector captures the physical mic concurrently as shell; injection black box for diagnostics |
+| Injection generation guards + event-driven arbitration | ✅ v0.9.5 | `genLock` / `armGen` stop stale operations; arbitration runs only when recording state changes |
+| Acoustic de-robotization (A1–D3) | ✅ v0.9.5 | Knee limiter, F0 post-processing, phase-locked splicing, per-frame retrieval and protection, breath / transient preservation |
+| Two-stage rack, de-esser, scene presets | ✅ v0.9.5 | EQ / compressor / reverb now act after conversion; 9 one-tap scene presets |
+| Personal voiceprint and auto pitch on model switch | ✅ v0.9.5 | 5-second quick or 25-second fine calibration in an immersive recorder sheet |
+| Licensed built-in voice library | ✅ v0.9.5 | 11 permissively licensed voices, all with covers; 5 can be previewed before download |
+| Multi-core parallel inference and 120 Hz UI | ✅ v0.9.5 | HuBERT and pitch run in parallel, zero per-block allocation; no full-screen offscreen blur |
+| Reproducible RNNoise v0.2 build | ✅ v0.9.5 | Official Xiph source compiled via CMake; prebuilt binary removed |
+| Accessibility-free volume-key control | ✅ | Shizuku dual engine / Root; every `AccessibilityService` removed |
+| Offline audio-file conversion | ⛔ unavailable | See [Current Boundaries](#current-boundaries) |
 
 ---
 
@@ -67,47 +54,56 @@ Current `main` baseline (`c42c97f`):
 
 ### 1. On-device real-time RVC at 48 kHz
 
-- **No cloud dependency for audio.** HuBERT/ContentVec features, RMVPE pitch extraction, FAISS `.index` retrieval, and the `stream-qdq` generator all run locally through ONNX Runtime 1.22.0. ORT CPU is the default; the Qualcomm QNN NPU component is optional, disabled by default, and downloaded only after you accept its license.
-- **Four-core parallel inference.** On a Snapdragon 8 Elite (Xiaomi 15 Pro, Android 17), measured single-block work is **p50 154 ms / p95 202 ms**; **monoLag p50 is 271 ms**; **2.1%** of blocks exceed the configured budget. These figures come from one device and are not a cross-device guarantee.
-- **Model import on device.** Stock RVC `.pth` files at 32 kHz / 40 kHz / 48 kHz, v1/v2, with an optional `.index`, are quantized and registered locally.
+- **No cloud dependency for audio.** HuBERT/ContentVec features, RMVPE/FCPE pitch, FAISS `.index` retrieval, and the `stream-qdq` generator all run locally through ONNX Runtime 1.22.0 (CPU by default). The Qualcomm QNN NPU component is off by default and is downloaded from the official source only after you accept its license; the APK bundles no proprietary libraries.
+- **Multi-core parallel inference.** HuBERT and pitch extraction run truly in parallel, the inference thread allocates nothing per block and runs at a sane priority, and synthesis can optionally avoid the prime core. At baseline `c42c97f`, a Xiaomi 15 Pro measured per-block work at **p50 154 ms / p95 202 ms**, **2.1%** over budget, and zero AudioTrack hardware underruns.
+- **Model import on device.** Stock RVC `.pth` files at 32 / 40 / 48 kHz, v1/v2, with an optional `.index`, are converted and registered locally; a single-tier quick build is also available.
 
-### 2. Rootless injection and arbitration
+### 2. Injection: rootless Shizuku / Root / local monitor
 
-- **Shizuku rootless path.** The injection service runs with shell identity (`su 2000`) and uses Android's `AudioPolicy` loopback injection. Concurrent microphone access is preserved for apps such as WeChat through `sysA11yUids` / `a11yBoost`.
-- **Root path and local fallback.** If Shizuku is unavailable, WhaleVC tries Root; if neither injection route is usable, local monitoring continues to work.
-- **Event-driven on-demand arbitration (P8).** Recording activity is observed through system recording-state events instead of per-second polling, with a low-frequency fallback. Injection sessions are guarded by generation tokens (`armGen` / `genLock`) so stale operations cannot tear down a newer session.
-- **Single-writer output.** Local playback and virtual-mic injection each have a single writer; the steady-state output ring is about 50 ms.
+- **Automatic fallback.** Shizuku rootless injection (shell-identity `AudioPolicy` loopback) → Root injection → local monitor. New configurations cover all 6 recording sources by default, including plain MIC.
+- **Root-backed Shizuku.** When Shizuku runs as uid 0, the injector relaunches itself through `su 2000` and captures the physical mic concurrently as shell. An injection black box records each step so failures show where they stopped.
+- **WeChat-safe concurrent mic.** `sysA11yUids()` / `a11yBoost()` let apps such as WeChat still receive the injected audio while recording concurrently. Fixes include Douyin push-to-talk splitting and 5-second all-zero mic input.
+- **Steady-state pacing.** Monotonic absolute pacing drops stale backlog when the mic opens; the output ring settles at about 50 ms. A measured run of 7,446 consecutive ticks had **zero underruns**.
+- **Generation guards.** Injection cycles, track rebuilds, and push threads carry an `armGen` token; shared `AudioPolicy` / `AudioTrack` handles are taken or published only under `genLock`. Late stale operations reclaim only their own local objects.
+- **Event-driven arbitration.** The injection target is re-evaluated only when the system's recording state changes, instead of polling every second.
 
-### 3. Audio pipeline
+### 3. Acoustics: de-robotization and personal voiceprint
 
-- **RNNoise v0.2 from official source.** The `librnnoise.so` library is compiled from the official Xiph RNNoise v0.2 release through CMake (BSD-3-Clause; source commit, upstream fix, and SHA-256 are recorded in `THIRD_PARTY_NOTICES.md`). The previous prebuilt binary is no longer used.
-- **RCU lock-free audio-thread isolation.** Native rack and pipeline handles are published through quiescent RCU-style slots (`QuiescentSlot`); the capture thread borrows handles without locks, while configuration swaps happen outside the real-time path.
-- **Whale DSP rack.** C++17, built as `libwhale_dsp.so`: noise gate, 5-band EQ (120 / 400 / 1000 / 3000 / 8000 Hz, Q 0.9), high-pass filter (80 Hz default), compressor (threshold −24 dB, ratio 3.0), and an optional 16-line FDN reverb (off by default). Processing is sample-by-sample and allocation-free on the hot path.
-- **Denoising is pick-one.** Choose exactly one of RNNoise (default), GTCRN (on-demand, signature-verified download; not bundled in the APK), or DPDFNet (Debug experiment). They are never stacked.
-- **Experimental:** Oboe AAudio output is off by default and falls back to AudioTrack on failure. CpuPin / ADPF / automatic tiering are wired but await broader device calibration.
+- **De-robotization.** A playback knee limiter replaces the always-on tanh soft clip; F0 post-processing with configurable FCPE thresholds; phase-locked automatic splice selection; RMS envelope aligned with output blocks; per-frame retrieval and protection.
+- **Keeps how you actually talk.** Slow falling intonation is not smoothed away, whispered breath keeps the original voice, vocal fry is treated as unvoiced, plosive / fricative transients are protected, and the input high-pass no longer cuts a bass voice's fundamental.
+- **Two-stage rack** (in-house C++17 `libwhale_dsp.so`). The pre-stage keeps only high-pass + noise gate to clean the mic; the post-stage — 5-band EQ, compressor, split-band dynamic de-esser, 16-line FDN reverb (off by default), and a −1 dBFS soft limit — acts on the converted voice.
+- **Scene presets.** Bypass, male → female (bright), female → male (thicker), de-robot clean base, broadcast, elderly, child, gaming noise-robust, and late-night quiet. One tap applies the rack settings and the pitch shift derived from your voiceprint; presets that don't shift pitch (such as de-robot or broadcast) keep your current pitch.
+- **Personal voiceprint.** An immersive recorder-style sheet with read-along prompts and segment countdowns: 5-second quick or 25-second four-part calibration. Switching models auto-transposes using each model's acoustic card, with soft log-domain range mapping.
+- **Pick-one denoising.** RNNoise v0.2 (default; official Xiph source, reproducible CMake build), GTCRN (on-demand, signature-verified download), or DPDFNet (Debug experiment); optional Silero VAD.
 
-### 4. Model library
+### 4. Three-source model library: My models | Built-in | ModelScope
 
-- **Three sources:** *My models*, *Built-in* (official [`weijievpl/whale-vc-models`](https://github.com/weijievpl/whale-vc-models) catalog, `schema=2`), and *ModelScope*.
-- **Two-column cover grid** with square rounded covers, selection outline, checkmark, “In use” state, and an inline **Import model** card.
-- **HTTPS cover loading** with strict URL validation (public HTTPS, manual redirects, 2 MiB limit, PNG/JPEG/WebP sniffing), memory and disk LRU caching, and graceful fallback to gradient placeholders.
-- **Live voice controls:** pitch, RMS envelope mix, retrieval rate (`indexRate`), and consonant protection (`protect`) adjust while running.
-- **Library filters:** All / Male / Female / Character / Recent, plus name search; tags and recent-use times are stored locally.
+- **Two-column cover grid** with selection outline, checkmark, and “In use” state, plus an inline **+ Import model** card; the `⋯` menu changes cover, renames, edits tags, or deletes.
+- **Built-in voices.** The official [`weijievpl/whale-vc-models`](https://github.com/weijievpl/whale-vc-models) catalog (`catalog.json`, `schema = 2`) lists 11 voices under Apache-2.0 / CC-BY-4.0 / MIT, all with covers; 5 offer a pre-download preview (public HTTPS, 1 MiB cache, mutually exclusive with live voice changing).
+- **Covers.** HTTPS loading with strict validation (public HTTPS only, manual redirects, 2 MiB limit, format sniffing) and memory + disk caching. Built-in covers also appear in *My models*, the current-voice mini bar, and the Bus home. Local imports without a cover show a gradient placeholder.
+- **Filters and search.** All / Male / Female / Character / Recent, with one search term shared across the three tabs; downloads show a progress ring and a cancellable task bar.
+- **ModelScope.** Uses ModelScope's public search API; downloaded `.pth` / `.index` files are converted on device into local voices, and conversion can be cancelled.
+- **Voice parameters sheet.** Pitch, RMS envelope mix, retrieval rate (`indexRate`), and consonant protection apply live without stopping.
 
-### 5. Interface
+### 5. 120 Hz Liquid Glass UI and Obsidian Dynamic Island
 
-- **Three skins:** Engineering (`eng`), Liquid Glass (`frost`), and Matte (`clay`), each with light and dark variants. Accent colors have a single source of truth.
-- **120 Hz without full-screen blur.** The Liquid Glass skin uses a **96 px** baked colorful matte bitmap, upscaled with bilinear filtering and cached per size/theme; there are no full-screen offscreen blur passes. On a Xiaomi 15 Pro at 120 Hz, the latest measurement reports a **2.8% deadline miss rate**.
-- **True cut-out floating bottom bar.** Page content scrolls through the space beneath and around the floating capsule; the capsule’s shadow is drawn outside the clip.
-- **Symmetric punch-hole Dynamic Island.** The collapsed capsule is anchored to the display cutout; expanding or collapsing rebuilds the overlay window to avoid clipping.
+- **No full-screen offscreen blur.** The Liquid Glass colorful matte is pre-baked into a 96 px bitmap, and the oscilloscope and meters are read only in the draw phase. On a Xiaomi 15 Pro at 120 Hz, frame time measured **p50 7.64 ms** (budget 8.33 ms), with a **2.8%** deadline miss rate in the latest run.
+- **Three interface materials.** Engineering (`eng`), Liquid Glass (`frost`), and Matte (`clay`), each with light and dark variants; custom photo backgrounds drive the accent color. All color values live in `GlassPalette.kt`.
+- **One interface language.** Unified page headers, grouped lists, dialog skeletons, and a top notice capsule; a true cut-out floating bottom bar with full-screen scroll-through; plain-language copy, with diagnostics only under developer options.
+- **Obsidian Dynamic Island.** Anchored to the physical cutout, split collapsed capsule with live level meter, and smooth expand / collapse; four-slot soundboard persisted to disk; key controls carry TalkBack semantics.
 
-### 6. Engineering and compliance
+### 6. Accessibility-free control, Quick Settings tile, command coordinator
 
-- **1,556 / 1,556 unit tests passing**, with a CI ratchet that can only increase the floor.
-- **16 KB ELF page alignment: 16 / 16 PASS** across both build variants.
-- **Preview APK ~54.9 MB.**
-- CI runs secret scanning, guard-script self-tests, unit tests, dual-variant builds, and 16 KB ELF checks.
-- **GPL-3.0** for all application source. Third-party components retain their own licenses (`THIRD_PARTY_NOTICES.md`, `NOTICE`).
+- **No `AccessibilityService`.** None exists in the manifest or source, enforced by a CI source guard.
+- **Physical volume-key control.** Shizuku rootless dual engine (system long-press grant + a UserService reading input events directly; after a double-press, the real volume is checked and rolled back on mismatch). The Root path is optional and off by default.
+- **`WhaleCommandCoordinator`.** A process-wide command coordinator with `EngineMode` as the single source of truth, shared by Home, the Dynamic Island, the Quick Settings tile, and the notification.
+
+### 7. Engineering and compliance guards
+
+- **1,661 source `@Test`s**, with a CI ratchet (`DEFAULT_MIN_TESTS` in `tools/ci-assert-tests.py`) that only goes up and checks that executed JUnit tests equal the source `@Test` count.
+- **16 KB ELF page alignment for all 8 arm64 `.so` files** (`tools/check-16kb-elf.py`), checked for both build variants and the release APK.
+- Release APKs are signed in the cloud by `release.yml`: trusted-commit check → version consistency gate → unit tests → signing → `apksigner` / badging / 16 KB ELF self-check → publish, with build and publish isolated in separate jobs.
+- CI secret scanning and guard-script self-tests; source guards forbid full-screen blur, bare color values outside `GlassPalette.kt`, accessibility services, and decorative buttons or fake previews that do nothing.
 
 ---
 
@@ -115,38 +111,74 @@ Current `main` baseline (`c42c97f`):
 
 ```mermaid
 flowchart LR
-    subgraph Capture["Capture (48 kHz)"]
-        MIC["AudioRecord / Shizuku concurrent mic"]
-        RN["RNNoise v0.2 (or GTCRN / DPDFNet, pick one)"]
-        RACK["Whale DSP rack<br/>HPF / 5-band EQ / compressor / gate"]
+    subgraph Capture["Capture and pre-stage (48 kHz)"]
+        MIC["AudioRecord / Shell concurrent mic"]
+        DN["RNNoise / GTCRN / DPDFNet<br/>pick one"]
+        PRE["Pre-stage rack<br/>high-pass / noise gate"]
     end
     subgraph Engine["On-device streaming engine (Kotlin + ORT)"]
         CV["HuBERT / ContentVec"]
-        F0["RMVPE / FCPE"]
-        IDX["FAISS .index retrieval"]
-        GEN["stream-qdq generator<br/>4-core parallel inference"]
+        F0["RMVPE / FCPE<br/>+ F0 post-processing"]
+        IDX["FAISS .index per-frame retrieval"]
+        GEN["stream-qdq generator<br/>phase-locked splicing"]
+    end
+    subgraph Post["Post-stage (after conversion)"]
+        RACK["EQ / compressor / de-esser / reverb<br/>−1 dBFS soft limit"]
     end
     subgraph Output["Single-writer output"]
-        AT["Local monitor / AudioTrack"]
+        AT["Local monitor / earback<br/>knee limiter"]
         INJ["Virtual-mic injection<br/>Shizuku (genLock) / Root"]
     end
     COORD["WhaleCommandCoordinator<br/>single EngineMode source"]
-    RCU["RCU quiescent slots<br/>lock-free audio handles"]
-    MIC --> RN --> RACK --> CV
-    RACK --> F0
+    MIC --> DN --> PRE --> CV
+    PRE --> F0
     CV --> IDX --> GEN
     F0 --> GEN
-    GEN --> AT
-    GEN --> INJ
-    RCU -. handle isolation .-> RACK
-    RCU -. handle isolation .-> Engine
+    GEN --> RACK
+    RACK --> AT
+    RACK --> INJ
     COORD -. start/stop/state .-> Engine
     COORD -. start/stop/state .-> Output
 ```
 
 - All inference and model conversion happen on the phone; audio is never uploaded.
-- Real-time audio threads borrow native handles through RCU-style slots instead of taking locks.
-- Output has a single writer per destination; injection threads are bound to a generation token.
+- Real-time threads (capture / playback / injection push) do no allocation, blocking IPC, or file IO; shared handles are borrowed lock-free through `QuiescentSlot` (RCU-style slots).
+- Output has a single writer per destination; injection push threads are bound to an `armGen` generation.
+
+---
+
+## Current Boundaries
+
+- **Offline audio-file conversion is unavailable.** The *Audio file conversion* entry on the Bus tab is still present, but the old Python inference backend was removed and native offline conversion has not been ported yet; tapping it reports a clear failure and produces no file.
+- **Device coverage.** On-device validation was done mainly on a Xiaomi 15 Pro / Android 17. Other devices, ROMs, root setups, and cutout geometries have not been covered one by one; reports are welcome in Issues.
+- **Off by default or experimental.** Formant shift, Oboe AAudio low-latency output (falls back to AudioTrack), DPDFNet denoising, and the Root volume-key path. CpuPin / ADPF auto-tiering and QNN NPU tiers other than V75 still need device calibration.
+- **Third-party app compatibility.** Apps may change their recording behavior between versions; injection compatibility depends on the actual app.
+- **Performance numbers.** The inference timings above are the `c42c97f` baseline (before the acoustics work); frame timing and miss rate are the latest single-device measurements, not cross-device guarantees.
+- **Model licensing is your responsibility.** WhaleVC does not bundle unauthorized voice models or training audio. Only import models you have the right to use; the built-in catalog accepts only permissively licensed entries.
+
+---
+
+## Repository Layout
+
+```text
+android/app/src/main/java/com/rvc/app/
+  Glass*.kt / GlassPalette.kt   Compose Liquid Glass UI (Bus / Models / Rack / Settings) and design tokens
+  AppAudioPreview.kt            Preview / live session: capture, inference, playback thread pipeline
+  WhaleCommandCoordinator.kt    Process-wide command coordinator and EngineMode
+  EchidnaRack*.kt / RackGuide.kt  Rack handles, scene presets, onboarding policy
+  ModelLibraryState.kt          Library filters, RoleMeta persistence, preview decisions (pure JVM, testable)
+  audio/                        Acoustics: limiter, voice profile, model acoustic card, range mapping, formant shift
+  inject/                       Shizuku injection service (WhaleInjectorService), generation policy, Root helper
+  nativeengine/                 On-device ORT engine, GTCRN / DPDFNet / Silero VAD
+  island/  hotkey/              Obsidian Dynamic Island, volume-key control (Shizuku dual engine / Root)
+  soundboard/  vinyl/           Soundboard, local vinyl backing track
+  pthimport/  update/           On-device .pth → local voice conversion, in-app OTA
+android/app/src/main/cpp/       Whale DSP rack, Oboe engine, CpuPin, RNNoise v0.2 source and JNI
+android/app/src/main/jniLibs/   Prebuilt ONNX Runtime (arm64-v8a)
+tools/                          CI guards: test ratchet, 16 KB ELF, secret scan, verify.sh
+docs/                           Audit records, experiment reports, roadmap
+model-builder/                  RVC model conversion / packaging helpers
+```
 
 ---
 
@@ -157,7 +189,7 @@ flowchart LR
 | JDK | 17 |
 | Android SDK | compileSdk 37 · minSdk 29 (Android 10) · targetSdk 35 |
 | Kotlin | 2.4.20 |
-| Gradle / AGP | 8.14.4 / 8.13 |
+| Gradle / AGP | 8.14.4 / 8.13.0 |
 | ONNX Runtime | 1.22.0 |
 | Shizuku API | 13.1.5 |
 | Miuix | 0.9.3 |
@@ -172,25 +204,15 @@ cd android
 ./gradlew :app:assembleDesignDebug   # com.whalevc.design (co-installable preview)
 ```
 
-Pushing a PR to `main` triggers `.github/workflows/verify.yml`, which runs secret scanning, guard self-tests, all unit tests, dual-variant builds, and the 16 KB ELF check, then uploads the `design-preview-apk` artifact.
-
----
-
-## Current Boundaries
-
-- **No v1.0.0 release yet.** The latest release is v0.9.5; features merged after it are only in CI preview artifacts until the next release is cut.
-- **Device coverage.** The measured performance and UI numbers in this document come from a **Xiaomi 15 Pro (Snapdragon 8 Elite) on Android 17**. Other devices, ROMs, and cutout geometries need separate validation; reports are welcome in Issues.
-- **Experimental features.** Oboe AAudio output, DPDFNet, CpuPin / ADPF / automatic tiering, and QNN tiers other than V75 remain experimental or pending broader verification.
-- **Injection requirements.** Rootless injection requires the official Shizuku app; without Shizuku or Root, real-time local monitoring and offline conversion still work.
-- **Model licensing is your responsibility.** WhaleVC does not bundle unauthorized voice models or training audio. Only import models you have the right to use; the built-in catalog accepts only permissively licensed entries.
+Pushing a PR to `main` triggers `.github/workflows/verify.yml`, which runs secret scanning, guard self-tests, all unit tests, dual-variant builds, and the 16 KB ELF check, then uploads the `design-preview-apk` artifact. Pushing a `v*.*.*` tag triggers `release.yml` for a cloud-signed release.
 
 ---
 
 ## License and Red Lines
 
 - Application source is licensed under **GPL-3.0** (see [`LICENSE`](LICENSE)). Third-party components keep their own licenses; see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and [`NOTICE`](NOTICE).
-- The project does not collect or distribute unauthorized training audio or voice models.
-- It does not modify system partitions, the kernel, or Boot, and it does not embed third-party account sign-in.
+- The project does not collect or distribute unauthorized training audio or voice models; voice models come from the user or from catalogs / communities with clearly stated licenses.
+- It does not modify system partitions, the kernel, or Boot; it embeds no third-party account sign-in; it does not claim latency or performance figures that have not been measured.
 - Do not use WhaleVC to impersonate others, commit fraud, or violate any law.
 
 ---
