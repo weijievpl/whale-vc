@@ -643,7 +643,7 @@ private fun ScenePresetCard(activePreset: EchidnaRackPresets.Preset?, onPick: (E
             .fillMaxWidth()
             .whaleGroupSurface()
             .padding(vertical = RackGeometry.CARD_PADDING_DP.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = RackGeometry.CARD_PADDING_DP.dp),
