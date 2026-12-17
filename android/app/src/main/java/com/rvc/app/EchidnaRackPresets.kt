@@ -64,7 +64,8 @@ object EchidnaRackPresets {
             ),
             2.00f,
             "变声后：减 120 / 400Hz 的闷、提 3kHz 清亮，去齿音收住提亮后的「s」",
-            VoiceHint(8, 12, 0.30f, 0.33f, 1.00f),
+            // 跨性别甜点：98Hz 男低音到 210Hz 女声要 +13，范围放到 +16；检索 / 保护 / 包络取甜点。
+            VoiceHint(8, 16, 0.50f, 0.40f, 0.30f),
         ),
         Preset(
             Id.F2M, "女变男 · 增厚",
@@ -75,7 +76,7 @@ object EchidnaRackPresets {
             ),
             2.00f,
             "变声后：加厚 120Hz 胸腔感、收 3k / 8kHz 的尖亮",
-            VoiceHint(-12, -8, 0.35f, 0.25f, 1.00f),
+            VoiceHint(-16, -8, 0.50f, 0.40f, 0.30f),
         ),
         Preset(
             Id.CLEAN, "降电音 · 干净底声",

@@ -48,7 +48,8 @@ object AcousticTuning {
     /** 引擎侧开关：每次开启变声时读一次，运行中不变。 */
     data class EngineSwitches(
         val f0Refine: Boolean = true,
-        val fcpeStrict: Boolean = true,
+        /** FCPE 严格阈值 0.02（可选 A/B）；默认 0.006，与 RVC-Project / w-okada 一致，不把轻声 / 气声切碎。 */
+        val fcpeStrict: Boolean = false,
         val adaptiveCrossfade: Boolean = true,
         val rmsAlign: Boolean = true,
         val frameWeights: Boolean = true,

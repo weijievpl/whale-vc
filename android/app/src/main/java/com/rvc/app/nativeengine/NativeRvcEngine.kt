@@ -844,7 +844,7 @@ class NativeRvcEngine(
             ?: return com.rvc.app.audio.AcousticTuning.EngineSwitches()
         return com.rvc.app.audio.AcousticTuning.EngineSwitches(
             f0Refine = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_F0_REFINE, true),
-            fcpeStrict = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FCPE_STRICT, true),
+            fcpeStrict = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FCPE_STRICT, false),
             adaptiveCrossfade = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_ADAPTIVE_CROSSFADE, true),
             rmsAlign = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RMS_ALIGN, true),
             frameWeights = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FRAME_WEIGHTS, true),

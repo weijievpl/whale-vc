@@ -38,7 +38,8 @@ object EchidnaRack {
     /** 后级一次处理整块合成输出：最大档位（省电 500ms）为 24,000 个采样。 */
     const val POST_MAX_FRAMES = 24_000
     /** 【声学 B2】去齿音分频点与最大压低量（与 whale_dsp_rack.hpp 的默认值一致）。 */
-    const val DEESSER_HZ = 5500f
+    /** 去齿音分频点：女声齿音主能量在 6–8kHz；6.5kHz 起压，5.5–6.5kHz 的清亮感不再被一起压掉（触发时也不发闷）。 */
+    const val DEESSER_HZ = 6500f
     const val DEESSER_MAX_CUT_DB = 10f
 
     /** 本次会话是否前后级拆分（AppAudioPreview 在建机架前按开发者开关设定，会话内不变）。 */

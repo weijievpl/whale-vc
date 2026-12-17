@@ -3249,7 +3249,18 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         if (profile != null && pitch != null) {
             setDebugKey(pitch.toString())
             val signed = if (pitch > 0) "+$pitch" else "$pitch"
-            _notice.value = "已按目标音域 ${"%.0f".format(targetHz)}Hz 移调 $signed 半音（你 ${"%.0f".format(profile.f0P50)}Hz）；之后手动调整以你为准"
+            // 跨性别大移调：检索 / 保护 / 包络一并落到甜点（全音域模型保留它更强的保护）。
+            val sweet = if (kotlin.math.abs(pitch) >= com.rvc.app.audio.ModelVoiceCard.CROSS_GENDER_SHIFT) {
+                val cross = com.rvc.app.audio.ModelVoiceCard.CROSS_GENDER
+                val prot = if (modelKind(mid) == com.rvc.app.audio.ModelVoiceCard.Kind.FULL_RANGE) {
+                    com.rvc.app.audio.ModelVoiceCard.defaults(com.rvc.app.audio.ModelVoiceCard.Kind.FULL_RANGE).protect
+                } else cross.protect
+                setDebugIdx(VoiceParamText.format(cross.indexRate))
+                setDebugProt(VoiceParamText.format(prot))
+                setDebugRms(VoiceParamText.format(cross.rmsMix))
+                "；跨性别甜点：检索 ${VoiceParamText.format(cross.indexRate)} · 保护 ${VoiceParamText.format(prot)} · 包络 ${VoiceParamText.format(cross.rmsMix)}"
+            } else ""
+            _notice.value = "已按目标音域 ${"%.0f".format(targetHz)}Hz 移调 $signed 半音（你 ${"%.0f".format(profile.f0P50)}Hz）$sweet；之后手动调整以你为准"
         } else {
             _notice.value = "已选目标音域 ${"%.0f".format(targetHz)}Hz：先在上方对着麦克风建立个人声纹，才能按你的音高算出移调"
         }

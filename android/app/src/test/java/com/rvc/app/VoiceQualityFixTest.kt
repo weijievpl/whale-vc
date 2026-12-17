@@ -21,7 +21,7 @@ class VoiceQualityFixTest {
     private fun src(rel: String) = File("src/main/java/com/rvc/app/$rel").readText().replace("\r\n", "\n")
 
     private fun highpass(json: String): Pair<Boolean, String>? =
-        Regex("\"highpass\":\\{\"enabled\":(true|false),\"frequency_hz\":([0-9.]+)\\}").find(json)?.let { it.groupValues[1] == "true" to it.groupValues[2] }
+        Regex("\"highpass\":\\{\"enabled\":(true|false),\"frequency_hz\":([0-9.]+)\\}").find(json)?.let { (it.groupValues[1] == "true") to it.groupValues[2] }
 
     @Test
     fun thePreStageHighpassNeverCutsAMaleFundamental() {
