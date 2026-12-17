@@ -97,7 +97,10 @@ object RoleReferenceProfiler {
     }
 
     /** Add a directory-supplied F0 hint without discarding a user's existing profile. */
-    fun writeCatalogReference(roleDir: File, refF0Hz: Float) {
+    /** 用户在声纹标定卡点的目标音域，当作「模型参考音」的估算值写入时用的来源标签。 */
+    const val TARGET_ESTIMATE_LABEL = "目标音域估算"
+
+    fun writeCatalogReference(roleDir: File, refF0Hz: Float, sourceLabel: String = "catalog preset") {
         require(roleDir.isDirectory && refF0Hz.isFinite() && refF0Hz in 70f..500f)
         val metaFile = File(roleDir, "role_meta.json")
         val previous = if (metaFile.isFile && metaFile.length() <= MAX_META_BYTES) {
@@ -108,7 +111,7 @@ object RoleReferenceProfiler {
         val json = (previous ?: org.json.JSONObject())
             .put("refF0Hz", refF0Hz.toDouble())
             .put("spectralBands5", bands)
-            .put("sourceLabel", "catalog preset")
+            .put("sourceLabel", sourceLabel.take(512))
             .put("updatedAt", System.currentTimeMillis())
         val bytes = json.toString().toByteArray(Charsets.UTF_8)
         require(bytes.size <= MAX_META_BYTES) { "role_meta.json 超过 16 KiB" }

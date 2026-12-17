@@ -18,7 +18,7 @@ class DeesserRackTest {
     @Test
     fun jsonCarriesTheDeesserAndOnlyThePostStageUsesIt() {
         val p = EchidnaRack.Params(deesserOn = true, deesserThresholdDb = -26f)
-        val expected = "\"deesser\":{\"enabled\":true,\"threshold_db\":-26.0,\"frequency_hz\":5500.0,\"max_cut_db\":10.0}"
+        val expected = "\"deesser\":{\"enabled\":true,\"threshold_db\":-26.0,\"frequency_hz\":6500.0,\"max_cut_db\":10.0}"
         assertTrue(p.toJson().contains(expected))
         assertTrue("后级带去齿音", p.toPostJson().contains(expected))
         assertTrue("前级不去齿音（变声前处理齿音没意义）", p.toPreJson().contains("\"deesser\":{\"enabled\":false"))
@@ -56,6 +56,6 @@ class DeesserRackTest {
         assertTrue(vm.contains("deesserOn = _deesserOn.value,") && vm.contains("core.prefs.edit().putBoolean(\"rack_deess_on\", v).apply(); publishRackConfiguration()"))
         val presets = src("java/com/rvc/app/EchidnaRackPresets.kt")
         assertTrue("手动开关去齿音后预设高亮熄灭", Regex("live\\.deesserOn\\s*==\\s*p\\.deesserOn").containsMatchIn(presets))
-        assertEquals(5500f, EchidnaRack.DEESSER_HZ, 0f)
+        assertEquals("女声齿音 6–8kHz：6.5kHz 起压", 6500f, EchidnaRack.DEESSER_HZ, 0f)
     }
 }

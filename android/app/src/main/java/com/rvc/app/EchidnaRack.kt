@@ -10,6 +10,8 @@ package com.rvc.app
  * 同一套参数（预设与滑块）原样沿用，只是各模块换了位置，旧预设无需迁移数据。
  */
 object EchidnaRack {
+    /** 前级高通上限：低于最低的男声基频（低沉男声约 65–80Hz 起），只滤空调 / 手持隆隆声。 */
+    const val PRE_HIGHPASS_MAX_HZ = 60f
     @Volatile
     private var loaded = false
 
@@ -36,7 +38,8 @@ object EchidnaRack {
     /** 后级一次处理整块合成输出：最大档位（省电 500ms）为 24,000 个采样。 */
     const val POST_MAX_FRAMES = 24_000
     /** 【声学 B2】去齿音分频点与最大压低量（与 whale_dsp_rack.hpp 的默认值一致）。 */
-    const val DEESSER_HZ = 5500f
+    /** 去齿音分频点：女声齿音主能量在 6–8kHz；6.5kHz 起压，5.5–6.5kHz 的清亮感不再被一起压掉（触发时也不发闷）。 */
+    const val DEESSER_HZ = 6500f
     const val DEESSER_MAX_CUT_DB = 10f
 
     /** 本次会话是否前后级拆分（AppAudioPreview 在建机架前按开发者开关设定，会话内不变）。 */
@@ -150,13 +153,21 @@ object EchidnaRack {
         val deesserOn: Boolean = false,
         val deesserThresholdDb: Float = -30f,
     ) {
-        /** 【声学 B1】前级：只保留高通与噪声门。 */
+        /**
+         * 【声学 B1】前级：只保留高通与噪声门。
+         * 真机事故：「男变女 · 清亮」把高通设在 110Hz，前级就在麦克风输入上切掉了男低音（80–118Hz）的基频，
+         * 音高识别只剩谐波可抓、容易错八度，变声发机械。前级高通最多到 [EchidnaRack.PRE_HIGHPASS_MAX_HZ]（只滤隆隆声），
+         * 预设里更高的高通挪到后级，作用在变声后的声音上（女声 / 童声的基频远高于它，听感意图不变）。
+         */
         fun toPreJson(sampleRate: Int = 48000): String =
-            copy(eqOn = false, compOn = false, reverbOn = false, deesserOn = false).toJson(sampleRate)
+            copy(
+                eqOn = false, compOn = false, reverbOn = false, deesserOn = false,
+                highpassHz = minOf(highpassHz, EchidnaRack.PRE_HIGHPASS_MAX_HZ),
+            ).toJson(sampleRate)
 
-        /** 【声学 B1】后级：EQ / 压缩 / 混响，作用在变声后的声音上。 */
+        /** 【声学 B1】后级：EQ / 压缩 / 混响（+ 高于前级上限的那部分高通），作用在变声后的声音上。 */
         fun toPostJson(sampleRate: Int = 48000): String =
-            copy(gateOn = false, highpassOn = false).toJson(sampleRate)
+            copy(gateOn = false, highpassOn = highpassOn && highpassHz > EchidnaRack.PRE_HIGHPASS_MAX_HZ).toJson(sampleRate)
 
         fun toJson(sampleRate: Int = 48000): String {
             val frequencies = listOf(120f, 400f, 1000f, 3000f, 8000f)

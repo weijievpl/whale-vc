@@ -31,7 +31,8 @@ class ModelVoiceCardTest {
         val full = ModelVoiceCard.defaults(Kind.FULL_RANGE)
         val generic = ModelVoiceCard.defaults(Kind.GENERIC)
         assertTrue("角色高还原：检索更高", role.indexRate > generic.indexRate && generic.indexRate > full.indexRate)
-        assertTrue("全音域宽动态：包络跟随说话人", full.rmsMix < 1f && role.rmsMix == 1f)
+        assertTrue("全音域宽动态：包络最跟随说话人", full.rmsMix < role.rmsMix)
+        assertTrue("包络都落在 RVC 常用区间 0.25–0.40", listOf(role, full, generic).all { it.rmsMix in 0.25f..0.40f })
         // 【声学 D1】口径确认：全音域「高保护」= protect 数值更小（0 最强、0.5 关闭），完整保留清辅音与气声。
         assertEquals(0.25f, full.protect, 0f)
         assertTrue("全音域保护比角色模型更强", full.protect < role.protect)

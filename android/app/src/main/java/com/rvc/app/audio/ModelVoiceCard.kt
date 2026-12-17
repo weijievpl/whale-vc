@@ -10,11 +10,14 @@ import kotlin.math.roundToInt
 /**
  * 【声学 C2】模型声学名片（纯 JVM，可单测）。按模型库标签区分两类模型的默认推理参数：
  *
- * - 角色模型（标签「角色」）——高还原：检索比例较高（0.40）贴近角色音色，protect 0.33，
+ * - 角色模型（标签「角色」）——高还原：检索比例较高（0.50）贴近角色音色，protect 0.33，
  *   并锁角色舒适区（音域软映射把喊叫 / 大笑收进角色常用音域）；
- * - 全音域模型（标签「全音域」）——高自然替身：克制检索（0.20）、宽动态（包络 0.75，跟随一部分说话人的轻重）、
+ * - 全音域模型（标签「全音域」）——高自然替身：克制检索（0.20）、宽动态（包络 0.30，最跟随说话人的轻重）、
  *   强保护（protect 0.25：数值越小保护越强，更完整地保留说话人自己的清辅音与气声）；不锁舒适区；
- * - 其余模型：保持通用默认值（检索 0.30 / protect 0.33 / 包络 1.00）。
+ * - 其余模型：检索 0.30 / protect 0.33 / 包络 0.40。
+ *
+ * 包络（rms_mix）口径与 RVC 一致：1 = 完全保留模型自己的包络（说话人的轻重一点不参与），0 = 完全跟随说话人。
+ * 旧默认 1.00 让变声后的响度起伏与说话人脱节；RVC 实时版默认 0、WebUI 默认 0.25，这里统一落在 0.30–0.40。
  *
  * 这些只是「第一次选用该模型、还没有手动记录」时的默认值；用户拖动任何滑块后都以手动值为准，绝不静默覆盖。
  */
@@ -44,10 +47,16 @@ object ModelVoiceCard {
     }
 
     fun defaults(kind: Kind): Defaults = when (kind) {
-        Kind.ROLE -> Defaults(indexRate = 0.40f, protect = 0.33f, rmsMix = 1.00f, lockComfortZone = true)
-        Kind.FULL_RANGE -> Defaults(indexRate = 0.20f, protect = 0.25f, rmsMix = 0.75f, lockComfortZone = false)
-        Kind.GENERIC -> Defaults(indexRate = 0.30f, protect = 0.33f, rmsMix = 1.00f, lockComfortZone = false)
+        Kind.ROLE -> Defaults(indexRate = 0.50f, protect = 0.33f, rmsMix = 0.40f, lockComfortZone = true)
+        Kind.FULL_RANGE -> Defaults(indexRate = 0.20f, protect = 0.25f, rmsMix = 0.30f, lockComfortZone = false)
+        Kind.GENERIC -> Defaults(indexRate = 0.30f, protect = 0.33f, rmsMix = 0.40f, lockComfortZone = false)
     }
+
+    /** 跨性别大移调的门槛（半音）：|移调| 达到它就按 [CROSS_GENDER] 的甜点给检索 / 保护 / 包络。 */
+    const val CROSS_GENDER_SHIFT = 8
+
+    /** 男低音转女声（98Hz → 210Hz 约 +13 半音）一类大移调的参数甜点：检索 0.50 · 保护 0.40 · 包络 0.30。 */
+    val CROSS_GENDER = Defaults(indexRate = 0.50f, protect = 0.40f, rmsMix = 0.30f, lockComfortZone = true)
 
     /** 用户音高中位对准模型参考音高的移调（四舍五入，±24 内）；任一未知返回 null。 */
     fun autoPitch(profile: VoiceProfile?, roleRefF0: Float?): Int? {

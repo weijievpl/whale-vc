@@ -30,23 +30,24 @@ class RackGuideTest {
     fun calibratedPitchIsClampedIntoTheScenesDirection() {
         val m2f = scene(Id.M2F).voice!!
         assertEquals("声纹算出 +10，落在范围内照用", 10, RackGuidePolicy.pitchFor(m2f, 10))
-        assertEquals("+14 收到范围上限", 12, RackGuidePolicy.pitchFor(m2f, 14))
+        assertEquals("98Hz 男低音到女声 +13 照用", 13, RackGuidePolicy.pitchFor(m2f, 13))
+        assertEquals("+18 收到范围上限", 16, RackGuidePolicy.pitchFor(m2f, 18))
         assertEquals("方向错了（−3）也拉回男变女的方向", 8, RackGuidePolicy.pitchFor(m2f, -3))
-        assertEquals("女变男 −15 → −12", -12, RackGuidePolicy.pitchFor(scene(Id.F2M).voice!!, -15))
+        assertEquals("女变男 −18 → −16", -16, RackGuidePolicy.pitchFor(scene(Id.F2M).voice!!, -18))
         assertEquals("降电音不移调", 0, RackGuidePolicy.pitchFor(scene(Id.CLEAN).voice!!, 7))
     }
 
     @Test
     fun withoutCalibrationTheMidpointIsUsedAndTheCopySaysSo() {
-        assertEquals(10, RackGuidePolicy.pitchFor(scene(Id.M2F).voice!!, null))
-        assertEquals(-10, RackGuidePolicy.pitchFor(scene(Id.F2M).voice!!, null))
+        assertEquals(12, RackGuidePolicy.pitchFor(scene(Id.M2F).voice!!, null))
+        assertEquals(-12, RackGuidePolicy.pitchFor(scene(Id.F2M).voice!!, null))
         assertEquals(8, RackGuidePolicy.pitchFor(scene(Id.CHILD).voice!!, null))
         val uncalibrated = RackGuidePolicy.explain(scene(Id.M2F), 10, null, null)
         assertTrue(uncalibrated.contains("还没录声纹") && uncalibrated.contains("先录 5 秒会更准"))
         val matched = RackGuidePolicy.explain(scene(Id.M2F), 10, 10, 118f)
         assertTrue(matched.contains("音高中位 118Hz") && matched.contains("移调 +10 半音"))
-        val clamped = RackGuidePolicy.explain(scene(Id.M2F), 12, 14, 95f)
-        assertTrue(clamped.contains("算出 +14 半音") && clamped.contains("已收进本场景的常见范围 +12 半音"))
+        val clamped = RackGuidePolicy.explain(scene(Id.M2F), 16, 18, 80f)
+        assertTrue(clamped.contains("算出 +18 半音") && clamped.contains("已收进本场景的常见范围 +16 半音"))
         assertTrue("说明手动调整以用户为准", clamped.contains("之后手动调整以你为准"))
     }
 

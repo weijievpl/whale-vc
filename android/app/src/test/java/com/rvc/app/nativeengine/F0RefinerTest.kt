@@ -116,10 +116,10 @@ class F0RefinerTest {
         sal[180] = 0.01f
         assertTrue("旧阈值 0.006：气声被判成浊音", Fcpe.decode(sal, 1, AcousticTuning.FCPE_THRESHOLD_LEGACY)[0] > 0f)
         assertEquals("严格阈值 0.02：判清音", 0f, Fcpe.decode(sal, 1, AcousticTuning.FCPE_THRESHOLD_STRICT)[0], 0f)
-        assertEquals(0.02f, AcousticTuning.EngineSwitches().fcpeThreshold, 0f)
-        assertEquals(0.006f, AcousticTuning.EngineSwitches(fcpeStrict = false).fcpeThreshold, 0f)
+        assertEquals("默认与 RVC / w-okada 一致", 0.006f, AcousticTuning.EngineSwitches().fcpeThreshold, 0f)
+        assertEquals("严格阈值为可选 A/B", 0.02f, AcousticTuning.EngineSwitches(fcpeStrict = true).fcpeThreshold, 0f)
         val line = AcousticTuning.engineSummary(AcousticTuning.EngineSwitches(), 3, 4, 5, 6)
-        assertTrue(line, line.startsWith("A2 F0 后处理=开（八度纠错 3 · 清音补洞 4 · 碎浊音 5 · 孤立跳变 6） | FCPE 阈值=0.020"))
+        assertTrue(line, line.startsWith("A2 F0 后处理=开（八度纠错 3 · 清音补洞 4 · 碎浊音 5 · 孤立跳变 6） | FCPE 阈值=0.006"))
     }
 
     @Test

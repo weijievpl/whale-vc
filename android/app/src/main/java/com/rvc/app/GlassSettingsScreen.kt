@@ -1277,7 +1277,7 @@ private fun AcousticTuningSwitches() {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_F0_REFINE, true))
     }
     var fcpeStrict by remember {
-        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FCPE_STRICT, true))
+        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_FCPE_STRICT, false))
     }
     var adaptiveCrossfade by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_ADAPTIVE_CROSSFADE, true))
@@ -1327,7 +1327,7 @@ private fun AcousticTuningSwitches() {
     )
     SettingsSwitchRow(
         title = "FCPE 严格清浊判定（A2）",
-        subtitle = if (fcpeStrict) "阈值 0.02，气声不再被当成浊音，下次开启变声生效" else "对照：阈值 0.006（旧行为）",
+        subtitle = if (fcpeStrict) "阈值 0.02：气声更少被当成浊音，但轻声可能被切碎；下次开启变声生效" else "默认：阈值 0.006（与 RVC / w-okada 一致）",
         checked = fcpeStrict,
         onCheckedChange = { on ->
             fcpeStrict = on

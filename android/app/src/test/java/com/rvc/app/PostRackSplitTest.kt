@@ -37,7 +37,9 @@ class PostRackSplitTest {
     fun postStageCarriesEqCompressorAndReverbWithTheSameValues() {
         val post = full.toPostJson()
         assertTrue(enabled(post, "eq") && enabled(post, "compressor") && enabled(post, "reverb"))
-        assertFalse("门与高通不在后级重复", enabled(post, "gate") || enabled(post, "highpass"))
+        assertFalse("门不在后级重复", enabled(post, "gate"))
+        // 【听感 P0】前级高通最多 60Hz（不切男低音基频），高出的部分（这里 80Hz）挪到后级。
+        assertTrue(enabled(post, "highpass") && post.contains("\"frequency_hz\":80.0") && full.toPreJson().contains("\"frequency_hz\":60.0"))
         assertTrue("同一组 EQ 数值原样沿用（旧预设无需迁移）", post.contains("\"gain_db\":1.5") && post.contains("\"gain_db\":-1.0"))
         val legacy = full.toJson()
         assertTrue("旧的全量配置仍含全部模块（开关关闭时的对照）",

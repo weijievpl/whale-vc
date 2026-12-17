@@ -51,7 +51,7 @@ class ScenePresetsTest {
             assertTrue("$id 写明年龄感主要来自模型本身", preset(id).subtitle.contains("主要来自模型本身"))
         }
         for (p in EchidnaRackPresets.scenes) assertTrue("${p.id} 写明作用在变声前 / 后", p.subtitle.contains("变声"))
-        assertEquals("建议：移调 +8~+12 半音 · 检索 0.30 · 保护 0.33 · 包络 1.00", preset(Id.M2F).voice!!.summary())
+        assertEquals("建议：移调 +8~+16 半音 · 检索 0.50 · 保护 0.40 · 包络 0.30", preset(Id.M2F).voice!!.summary())
         assertEquals("建议：不移调 · 检索 0.15 · 保护 0.20 · 包络 1.00", preset(Id.CLEAN).voice!!.summary())
     }
 
