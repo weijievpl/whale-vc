@@ -35,6 +35,7 @@
 
 ### 工程
 - JVM 单测 1661 项，CI 棘轮下限 1661；arm64 原生库 16KB ELF 对齐。
+- 正式签名 `app-release.apk`：**16,213,501 B ≈ 15.46 MiB**，SHA-256 `4c6ee7e8457bdc60351c6b8145a0bb6ad669414016df0544d351aeb29346fe22`；云端 `apksigner` 核验通过（RSA 4096 位，证书与 v0.9.0 相同），8/8 个 arm64 `.so` 通过 16KB ELF 检查。仓库根 `update.json` 与 Release 附件一致。
 
 ### 已知边界
 - 真机验证主要在小米 15 Pro（Android 17）上完成；其他机型、ROM 与 Root 方案下的注入、延迟和听感未逐一覆盖。
