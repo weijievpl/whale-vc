@@ -171,7 +171,13 @@ class RoleMetaStore(private val file: File) {
         const val FILE_NAME = "role_meta.json"
         const val SCHEMA_VERSION = 1
 
-        fun forFilesDir(filesDir: File): RoleMetaStore = RoleMetaStore(File(File(filesDir, "model_library"), FILE_NAME))
+        private val shared = java.util.concurrent.ConcurrentHashMap<String, RoleMetaStore>()
+
+        /** 同一文件只有一个实例：内置下载（应用级协程）与 ViewModel 写同一份元数据时串行，不丢更新。 */
+        fun forFilesDir(filesDir: File): RoleMetaStore {
+            val file = File(File(filesDir, "model_library"), FILE_NAME)
+            return shared.getOrPut(file.absolutePath) { RoleMetaStore(file) }
+        }
 
         internal fun encode(map: Map<String, RoleMeta>): String {
             val roles = JSONObject()
@@ -243,6 +249,20 @@ object ModelLibraryGeometry {
      */
     fun gridBottomPaddingDp(miniBarVisible: Boolean, baseBottomDp: Float = PAGE_BASE_BOTTOM_DP): Float =
         baseBottomDp.coerceAtLeast(0f) + if (miniBarVisible) MINI_BAR_HEIGHT_DP + MINI_BAR_GAP_DP else 0f
+
+    /** 顶部遮罩下沿的渐隐高度：滚动内容在这里淡出，不硬切。 */
+    const val TOP_FADE_DP = 12f
+
+    /**
+     * 音色库顶部安全区：Shell 给的状态栏留白之外，再保证落在收起态灵动岛（贴挖孔 6dp + 40dp）之下留 8dp，
+     * 与顶部提示胶囊同一套几何（[NoticeGeometry]）。顶部 Tab 不论常规态还是滚到顶都不再压到状态栏与灵动岛。
+     */
+    fun topClearanceDp(shellTopDp: Float): Float =
+        maxOf(shellTopDp.coerceAtLeast(0f), NoticeGeometry.islandBottomDp() + NoticeGeometry.GAP_DP)
+
+    /** 未安装内置卡片的副标题：下载总量（权重 + 索引）· 许可，单行，双列等高。 */
+    fun builtinSizeLabel(pthBytes: Long, indexBytes: Long?, license: String): String =
+        "${((pthBytes + (indexBytes ?: 0L)) / 1_048_576L).coerceAtLeast(1L)} MB · $license"
 }
 
 /**

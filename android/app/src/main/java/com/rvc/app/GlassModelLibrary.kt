@@ -261,6 +261,10 @@ internal fun ModelCoverCard(
     onDownload: (() -> Unit)? = null,
     /** 【第二波 5b】下载中：按 5% 档位的进度；非 null 时封面压暗并显示进度环与百分比。 */
     progress: Int? = null,
+    /** 已安装（内置音色）：左上角同样显示勾选徽标，与 ▶ 一起表示「已在本机，可直接试听」。 */
+    installed: Boolean = false,
+    /** 副标题行数上限；内置 / 我的模型传 1，保证双列卡片绝对等高。 */
+    subtitleLines: Int = 2,
 ) {
     val cardShape = RoundedCornerShape(G.CARD_CORNER_DP.dp)
     val coverShape = RoundedCornerShape(G.COVER_CORNER_DP.dp)
@@ -283,12 +287,13 @@ internal fun ModelCoverCard(
                 this.selected = selected
                 if (selected) stateDescription = "使用中"
                 else if (progress != null) stateDescription = "下载中 $progress%"
+                else if (installed) stateDescription = "已安装"
             }
             .padding(8.dp),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(G.COVER_ASPECT_RATIO).clip(coverShape)) {
             cover(Modifier.fillMaxSize())
-            if (selected) {
+            if (selected || installed) {
                 Box(
                     Modifier.align(Alignment.TopStart).padding(8.dp).size(24.dp).clip(CircleShape)
                         .background(GlassPalette.librarySelectedBadgeBg())
@@ -357,7 +362,7 @@ internal fun ModelCoverCard(
             },
             fontSize = WhaleType.Micro,
             fontWeight = if (selected) FontWeight(700) else FontWeight(500),
-            maxLines = 2,
+            maxLines = subtitleLines,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -590,10 +595,11 @@ internal fun CurrentVoiceMiniBar(
             Text("当前音色", color = GlassPalette.Ink3, fontSize = WhaleType.Micro, maxLines = 1)
             Text(name, color = GlassPalette.Ink, fontSize = WhaleType.Body, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                if (running) "实时试听中 · 参数实时生效" else "待命 · 点右侧播放键开始实时试听",
+                if (running) "实时试听中 · 参数实时生效" else "待命 · 点右侧试听",
                 color = if (running) GlassPalette.Primary else GlassPalette.Ink2,
                 fontSize = WhaleType.Micro,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         ModelActionPill("音色参数", onClick = onOpenParams)

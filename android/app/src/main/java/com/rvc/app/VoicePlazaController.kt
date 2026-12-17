@@ -313,6 +313,10 @@ object VoicePlazaController {
                 )
                 val installedDir = File(RoleManager.rolesDir(appCtx.filesDir), registeredId)
                 runCatching { UniversalVoiceImportPlan.applyCatalogReference(plan, installedDir) }
+                // 归属与分类随安装一并落盘：角色 ID 由显示名生成、与目录 ID 不同，音色库靠这份关联判定「已安装」；
+                // 目录标签（角色模型 / 全音域 / 男女声）作为分类初值，不覆盖用户编辑过的标签。
+                runCatching { BuiltinVoiceLink.write(installedDir, BuiltinVoiceLink.identityOf(entry)) }
+                runCatching { RoleMetaStore.forFilesDir(appCtx.filesDir).seedTagsIfEmpty(registeredId, entry.tags) }
                 entry.defaultPreset?.let { PresetStore.saveBuiltin(appCtx, registeredId, it) }
                 // 封面联动：目录带封面时保存为本地 cover.<ext>（已加载过则直接取磁盘缓存），
                 // 让安装后的本地音色离线也能显示封面。任何失败都忽略，绝不阻断安装。

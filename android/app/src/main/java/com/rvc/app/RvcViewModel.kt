@@ -192,6 +192,47 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         if (modelId == _currentRoleId.value) updateRangeSession(tagsOverride = tags)
     }
 
+    // 内置音色归属：目录 ID → 本地角色 ID（读角色目录里的 builtin_voice.json；老用户同名安装由 linkBuiltinCatalog 回填）。
+    private val _builtinLinks = MutableStateFlow<Map<String, String>>(emptyMap())
+    val builtinLinks: StateFlow<Map<String, String>> = _builtinLinks.asStateFlow()
+
+    /**
+     * 拿到内置目录后对一次账：按关联文件 / 同名安全匹配算出「已安装」，并给老版本按显示名装下的内置角色
+     * 回填归属文件、目录标签与参考基频（已有的用户标签与用户提取的参考音一律不覆盖）。
+     */
+    fun linkBuiltinCatalog(entries: List<UniversalVoiceCatalog.UniversalVoiceEntry>) {
+        if (entries.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val roles = _roles.value
+            val refs = roles.map { r ->
+                BuiltinVoiceLink.RoleRef(r.modelId, BuiltinVoiceLink.read(r.dir)?.catalogId, RoleManager.isStreamQdqRole(r.dir))
+            }
+            val matches = BuiltinVoiceLink.match(entries.map { it.id to it.name }, refs)
+            var backfilled = false
+            for ((entryId, m) in matches) {
+                if (!m.legacy) continue
+                val entry = entries.firstOrNull { it.id == entryId } ?: continue
+                val role = roles.firstOrNull { it.modelId == m.roleId } ?: continue
+                runCatching { BuiltinVoiceLink.write(role.dir, BuiltinVoiceLink.identityOf(entry)) }
+                runCatching { roleMetaStore.seedTagsIfEmpty(role.modelId, entry.tags) }
+                val ref = entry.refF0Hz
+                if (ref != null && RoleReferenceProfiler.read(role.dir) == null) {
+                    runCatching { RoleReferenceProfiler.writeCatalogReference(role.dir, ref) }
+                }
+                backfilled = true
+            }
+            val links = matches.mapValues { it.value.roleId }
+            val meta = if (backfilled) runCatching { roleMetaStore.load() }.getOrNull() else null
+            withContext(Dispatchers.Main) {
+                _builtinLinks.value = _builtinLinks.value + links
+                if (meta != null) {
+                    _roleMeta.value = meta
+                    updateRangeSession()
+                }
+            }
+        }
+    }
+
     /** 内置目录下载完成后用目录标签做初值；用户已编辑过的标签不覆盖。 */
     fun seedRoleTags(modelId: String, tags: List<String>) {
         if (tags.isEmpty()) return
@@ -578,9 +619,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 else -> null
             }
             val meta = runCatching { roleMetaStore.load() }.getOrDefault(emptyMap())
+            val links = list.mapNotNull { r -> BuiltinVoiceLink.read(r.dir)?.let { it.catalogId to r.modelId } }.toMap()
             withContext(Dispatchers.Main) {
                 _roles.value = list
                 _roleMeta.value = meta
+                _builtinLinks.value = links
                 _currentRoleId.value = pick
                 // 【v223.3 / P4】启动/刷新时载入当前模型的已保存参数。
                 restoreParams(pick)

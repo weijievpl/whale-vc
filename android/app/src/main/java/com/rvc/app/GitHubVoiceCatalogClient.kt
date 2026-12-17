@@ -18,8 +18,10 @@ object GitHubVoiceCatalogClient {
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
             instanceFollowRedirects = false
+            useCaches = false
             requestMethod = "GET"
             setRequestProperty("Accept", "application/json")
+            setRequestProperty("Cache-Control", "no-cache")
             setRequestProperty("User-Agent", "WhaleVC-ModelHub")
         }
         return try {
