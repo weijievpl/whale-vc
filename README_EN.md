@@ -2,7 +2,7 @@
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![Platform: Android 10+](https://img.shields.io/badge/Platform-Android%2010%2B-green.svg)](https://developer.android.com)
-[![Main: 0.9.0 preview](https://img.shields.io/badge/Main-0.9.0%20preview-orange.svg)](CHANGELOG.md)
+[![Release: v0.9.5](https://img.shields.io/badge/Release-v0.9.5-brightgreen.svg)](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.5)
 [![Tests: 1,556 passing](https://img.shields.io/badge/Tests-1%2C556%20passing-green.svg)](tools/ci-assert-tests.py)
 [![16 KB ELF: 16/16](https://img.shields.io/badge/16%20KB%20ELF-16%2F16%20PASS-purple.svg)](tools/check-16kb-elf.py)
 [![APK: ~54.9 MB](https://img.shields.io/badge/APK-~54.9%20MB-blue.svg)](.github/workflows/verify.yml)
@@ -16,7 +16,7 @@ WhaleVC converts your voice into any RVC voice model as you speak — entirely o
 ## Project Status
 
 > **Preview note**
-> `main` is still at **version 0.9.0** and has not been cut as a new **v1.0.0** release. The latest tagged release is [v0.9.0](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.0). Features merged after that tag are available only through the `design-preview-apk` artifact produced by the [verify workflow](https://github.com/weijievpl/whale-vc/actions/workflows/verify.yml) (package `com.whalevc.design`; it can be installed alongside the official package and is retained for 7 days).
+> `main` is at **version 0.9.5**; **v1.0.0** has not been released yet. The latest tagged release is [v0.9.5](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.5). Features merged after that tag are available only through the `design-preview-apk` artifact produced by the [verify workflow](https://github.com/weijievpl/whale-vc/actions/workflows/verify.yml) (package `com.whalevc.design`; it can be installed alongside the official package and is retained for 7 days).
 
 Current `main` baseline (`c42c97f`):
 
@@ -26,7 +26,7 @@ Current `main` baseline (`c42c97f`):
 | 16 KB ELF page alignment | **16 / 16 PASS** |
 | Preview APK size | **~54.9 MB** |
 | License | **GPL-3.0** (100% of app source) |
-| Current `main` version | **0.9.0** (preview; no v1.0.0 release yet) |
+| Current `main` version | **0.9.5** (released as v0.9.5; no v1.0.0 release yet) |
 
 ---
 
@@ -34,7 +34,7 @@ Current `main` baseline (`c42c97f`):
 
 1. **Install**
    - Try `main`: open a successful [verify workflow run](https://github.com/weijievpl/whale-vc/actions/workflows/verify.yml) and download the `design-preview-apk` artifact (`com.whalevc.design`).
-   - Or install the latest tagged release [v0.9.0](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.0) (`com.whalevc.app`).
+   - Or install the latest tagged release [v0.9.5](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.5) (`com.whalevc.app`).
 2. **Grant permissions** following the first-run guide: microphone, notifications, and unrestricted background battery. Rootless injection also requires [Shizuku](https://github.com/RikkaApps/Shizuku).
 3. **Install base models** in *Settings → Native engine*: `HuBERT` and `RMVPE` can be downloaded or imported locally. Network access happens only when you initiate it.
 4. **Pick a voice** in *Models*: choose from **My models | Built-in | ModelScope**, or tap **Import model** to load a stock RVC `.pth` (optionally with `.index`) or a `.zip` pack.
@@ -178,7 +178,7 @@ Pushing a PR to `main` triggers `.github/workflows/verify.yml`, which runs secre
 
 ## Current Boundaries
 
-- **No v1.0.0 release yet.** `main` remains on the 0.9.0 preview line; newer features are only in CI preview artifacts until a release is cut.
+- **No v1.0.0 release yet.** The latest release is v0.9.5; features merged after it are only in CI preview artifacts until the next release is cut.
 - **Device coverage.** The measured performance and UI numbers in this document come from a **Xiaomi 15 Pro (Snapdragon 8 Elite) on Android 17**. Other devices, ROMs, and cutout geometries need separate validation; reports are welcome in Issues.
 - **Experimental features.** Oboe AAudio output, DPDFNet, CpuPin / ADPF / automatic tiering, and QNN tiers other than V75 remain experimental or pending broader verification.
 - **Injection requirements.** Rootless injection requires the official Shizuku app; without Shizuku or Root, real-time local monitoring and offline conversion still work.

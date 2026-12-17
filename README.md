@@ -1,9 +1,9 @@
 # 鲸变 · WhaleVC
 
-[![Release: v0.9.0](https://img.shields.io/badge/Release-v0.9.0-brightgreen.svg)](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.0)
+[![Release: v0.9.5](https://img.shields.io/badge/Release-v0.9.5-brightgreen.svg)](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.5)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![Platform: Android 10+](https://img.shields.io/badge/Platform-Android%2010%2B-green.svg)](https://developer.android.com)
-[![Tests: 1238 @Test](https://img.shields.io/badge/Tests-1238%20%40Test-green.svg)](tools/ci-assert-tests.py)
+[![Tests: 1661 @Test](https://img.shields.io/badge/Tests-1661%20%40Test-green.svg)](tools/ci-assert-tests.py)
 [![16KB ELF](https://img.shields.io/badge/arm64-16KB%20ELF%20aligned-purple.svg)](tools/check-16kb-elf.py)
 [![English README](https://img.shields.io/badge/README-English-blue.svg)](README_EN.md)
 
@@ -11,15 +11,15 @@
 说话的同时，手机在本地把你的声音实时转换成任意 RVC 音色：**不上传音频、不设账号**。变声后的声音通过 **Shizuku 免 Root** 或 **Root** 虚拟麦克风注入，实时送进微信 / QQ / 游戏 / 连麦 / 直播等录音应用；两者都不可用时，自动回退为本机试听。
 
 > [!NOTE]
-> 本 README 以 `main` 分支源码为准（`main` 版本号仍为 `0.9.0` / `versionCode 257`）。
-> 最新正式发行版是 **[v0.9.0](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.0)**；下文标注 **main** 的功能（模型库改版、灵动岛修复、零无障碍盲操、注入代际防护等）在 v0.9.0 之后合入，**尚未进入正式 Release**。
+> 本 README 以 `main` 分支源码为准（`main` 版本号为 `0.9.5` / `versionCode 258`）。
+> 最新正式发行版是 **[v0.9.5](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.5)**，已包含 v0.9.0 之后合入的模型库改版、灵动岛修复、零无障碍盲操、注入代际防护、声学去电音与内置音色等功能；更新内容见 [CHANGELOG](CHANGELOG.md)。
 
 ---
 
 ## 1 分钟 Quick Start
 
 1. **安装**
-   - 正式版：从 [v0.9.0 Release](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.0) 下载官方签名 `app-release.apk`（包名 `com.whalevc.app`，支持应用内 OTA）。
+   - 正式版：从 [v0.9.5 Release](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.5) 下载官方签名 `app-release.apk`（包名 `com.whalevc.app`，支持应用内 OTA）。
    - 尝鲜 main：打开任意一次成功的 [`verify` 工作流运行](https://github.com/weijievpl/whale-vc/actions/workflows/verify.yml)，下载 `design-preview-apk` 产物（包名 `com.whalevc.design`，可与正式版共存，保留 7 天）。
 2. **授权**：按首次引导授予麦克风、通知、后台电池无限制等权限；免 Root 注入需要先运行官方 [Shizuku](https://github.com/RikkaApps/Shizuku)。
 3. **基础模型**：「设置 → 原生引擎」下载或本地导入 `HuBERT` 与 `RMVPE`（只在你主动点击时联网）。
