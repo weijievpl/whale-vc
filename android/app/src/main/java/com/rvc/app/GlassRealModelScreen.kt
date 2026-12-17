@@ -94,6 +94,8 @@ internal fun GlassRealModelScreen(
     // 模型库（PR-D2b）：真实试听状态、分类元数据、筛选/搜索与弹层开关。
     val halActive by vm.halActive.collectAsStateWithLifecycle()
     val roleMeta by vm.roleMeta.collectAsStateWithLifecycle()
+    // 内置音色归属：目录 ID → 本地角色 ID（安装时写入的关联文件 + 老用户同名安全匹配回填）。
+    val builtinLinks by vm.builtinLinks.collectAsStateWithLifecycle()
     var libraryFilter by remember { mutableStateOf(LibraryFilter.ALL) }
     // 【第二波 5a】三个 Tab 共用同一个搜索词：我的 / 内置实时过滤，魔搭按它检索（留空则搜默认词）。
     var query by remember { mutableStateOf("") }
@@ -174,6 +176,7 @@ internal fun GlassRealModelScreen(
     }
 
     fun refreshBuiltInModels() {
+        if (githubLoading) return
         githubInput = AppPrefs.of(context, PrefStore.MAIN)
             .getString(PREF_GITHUB_CATALOG, ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL)
             ?: ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL
@@ -181,7 +184,8 @@ internal fun GlassRealModelScreen(
         githubError = null
         scope.launch {
             val result = withContext(Dispatchers.IO) { ModelHubNetwork.fetchGitHubCatalog(githubInput) }
-            githubEntries = result.entries
+            // 刷新失败（断网 / 超时）时保留上一次拿到的目录，只提示原因，不把列表清空。
+            if (result.entries.isNotEmpty() || githubEntries.isEmpty()) githubEntries = result.entries
             githubError = result.error
             githubLoading = false
         }
@@ -237,15 +241,19 @@ internal fun GlassRealModelScreen(
     LaunchedEffect(lastInstalledRoleId) {
         val id = lastInstalledRoleId ?: return@LaunchedEffect
         VoicePlazaController.consumeLastInstalledRole(id)
+        // 归属文件与目录标签已在安装事务里落盘（角色 ID 由显示名生成，不等于目录 ID）；这里只重扫并切过去。
         vm.refreshRoles().join()
-        // 内置目录的可选 tags 作为分类初值；用户在菜单里编辑过的标签不会被覆盖。
-        githubEntries.firstOrNull { it.id == id }?.let { vm.seedRoleTags(id, it.tags) }
         vm.setCurrentRole(id)
         vm.postNotice("模型导入完成，可在我的模型中使用")
     }
+    // 拿到目录或本地角色变化后对一次账：算「已安装」，并给老版本按显示名装下的内置角色回填归属 / 标签 / 参考基频。
+    LaunchedEffect(githubEntries, roles) {
+        if (githubEntries.isNotEmpty()) vm.linkBuiltinCatalog(githubEntries)
+    }
     LaunchedEffect(sourceTab) {
         showFilters = false
-        if (sourceTab == 1 && !githubLoading) refreshBuiltInModels()
+        // 切到「内置模型」每次都拉新；首次打开音色库（停在「我的模型」）也静默拉一次，老用户的内置角色才能及时对账回填。
+        if (sourceTab == 1 || githubEntries.isEmpty()) refreshBuiltInModels()
         // 【第二波 5a】首次进入魔搭自动搜一次；之后只有共用搜索词变了才在切入时重搜，否则保留上次结果。
         if (sourceTab == 2 && !modelLoading && ModelSearchPolicy.shouldAutoSearch(lastCommunityQuery, query)) searchModels()
     }
@@ -299,6 +307,7 @@ internal fun GlassRealModelScreen(
         localCancellable = pthImportCancellable,
     )
     val miniBarVisible = currentRoleInfo != null || libraryTask != null
+    val builtinRoleIds = remember(builtinLinks) { builtinLinks.values.toSet() }
     val visibleRoles = remember(roles, roleMeta, libraryFilter, query) {
         ModelLibraryFilter.apply(
             roles.distinctBy { it.modelId }, libraryFilter, query,
@@ -329,6 +338,8 @@ internal fun GlassRealModelScreen(
     val side = ModelLibraryGeometry.PAGE_SIDE_PADDING_DP.dp
     // 【镂空悬浮底栏】Shell 给的底部留白 = 胶囊占高 + 手势条 + 安全余量；网格末尾与贴底浮条都以它为准。
     val barClearanceDp = contentPadding.calculateBottomPadding().value
+    // 顶部安全区：状态栏之外再让开收起态灵动岛；滚动内容在这条遮罩下淡出，不再压到 Tab 与状态栏图标。
+    val topClearance = ModelLibraryGeometry.topClearanceDp(contentPadding.calculateTopPadding().value).dp
     val floatingBottom = FloatingBarGeometry.floatingBottomDp(barClearanceDp).dp
 
     Box(Modifier.fillMaxSize()) {
@@ -338,7 +349,7 @@ internal fun GlassRealModelScreen(
             contentPadding = PaddingValues(
                 start = side,
                 end = side,
-                top = contentPadding.calculateTopPadding(),
+                top = topClearance,
                 // 迷你条可见时多留出迷你条高度 + 间距，保证最后一行能完整滚到迷你条上方。
                 bottom = ModelLibraryGeometry.gridBottomPaddingDp(miniBarVisible, barClearanceDp).dp,
             ),
@@ -400,12 +411,14 @@ internal fun GlassRealModelScreen(
                             title = displayName,
                             subtitle = when {
                                 missing != null -> "模型不完整：$missing"
+                                role.modelId in builtinRoleIds -> (listOf("内置") + tags).joinToString(" · ")
                                 tags.isNotEmpty() -> tags.joinToString(" · ")
                                 role.modelId.startsWith("disk:") -> "外部模型 · 已检测"
                                 else -> "本机导入 · 已检测"
                             },
                             selected = selected,
                             subtitleWarn = missing != null,
+                            subtitleLines = 1,
                             onClick = {
                                 when {
                                     missing != null -> vm.postNotice("该模型不完整：$missing，无法切换")
@@ -430,7 +443,23 @@ internal fun GlassRealModelScreen(
                     }
                 }
                 1 -> {
-                    if (githubLoading) {
+                    if (githubEntries.isNotEmpty()) {
+                        // 主动刷新入口：真的重新拉一次官方目录（失败时保留当前列表并说明原因）。
+                        fullSpan("builtin-refresh") {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    githubError?.let { "刷新失败，显示上次的列表：$it" } ?: "官方精选 · 共 ${githubEntries.size} 个音色",
+                                    color = if (githubError != null) GlassPalette.Warn else GlassPalette.Ink3,
+                                    fontSize = WhaleType.Micro,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                ModelActionPill(if (githubLoading) "刷新中…" else "刷新", onClick = ::refreshBuiltInModels)
+                            }
+                        }
+                    }
+                    if (githubLoading && githubEntries.isEmpty()) {
                         fullSpan("builtin-loading") { ModelEmptyCard("正在准备官方音色库…", "首次进入会静默读取官方精选目录。") }
                     }
                     if (!githubLoading && githubEntries.isEmpty()) {
@@ -447,8 +476,8 @@ internal fun GlassRealModelScreen(
                         fullSpan("builtin-filtered-empty") { ModelEmptyCard("没有符合条件的内置音色", "换个筛选或搜索词试试。") }
                     }
                     gridItems(visibleEntries, key = { "builtin:${it.id}" }) { entry ->
-                        val installedRole = roles.firstOrNull { it.modelId == entry.id }
-                        val selected = installedRole != null && entry.id == currentRole
+                        val installedRole = builtinLinks[entry.id]?.let { roleId -> roles.firstOrNull { it.modelId == roleId } }
+                        val selected = installedRole != null && installedRole.modelId == currentRole
                         // 【第二波 5b】只有正在下载的那一张卡拿到进度（5% 档位），其它卡参数不变、不重组。
                         val entryProgress = builtinProgress?.takeIf { installedRole == null && it.voiceId == entry.id }
                         ModelCoverCard(
@@ -456,20 +485,23 @@ internal fun GlassRealModelScreen(
                             subtitle = when {
                                 installedRole != null -> "已安装 · ${entry.license}"
                                 entryProgress != null -> if (plazaCancelling) "正在取消…" else "${entryProgress.phase} · ${entryProgress.percent}%"
-                                else -> "${(entry.pth.size / 1048576).coerceAtLeast(1)} MB${if (entry.index != null) " + index" else ""} · ${entry.license}"
+                                else -> ModelLibraryGeometry.builtinSizeLabel(entry.pth.size, entry.index?.size, entry.license)
                             },
                             selected = selected,
+                            installed = installedRole != null,
+                            subtitleLines = 1,
                             onClick = {
                                 when {
                                     installedRole == null -> startBuiltinDownload(entry)
                                     selected -> showParams = true
-                                    else -> vm.setCurrentRole(entry.id)
+                                    // 已安装：直接切过去并开始实时试听，不再重复下载。
+                                    else -> togglePreview(installedRole.modelId)
                                 }
                             },
                             onClickLabel = when {
                                 installedRole == null -> "下载"
                                 selected -> "打开音色参数"
-                                else -> "使用该音色"
+                                else -> "切换并实时试听"
                             },
                             onDownload = if (installedRole == null && entryProgress == null) ({ startBuiltinDownload(entry) }) else null,
                             progress = entryProgress?.percent,
@@ -508,6 +540,13 @@ internal fun GlassRealModelScreen(
                 }
             }
         }
+
+        // 顶部安全区遮罩：状态栏与灵动岛下方实铺页面底色，滚上去的封面与 Tab 在这里淡出，不再压到状态栏图标。
+        val topFade = ModelLibraryGeometry.TOP_FADE_DP.dp
+        Box(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(topClearance + topFade)
+                .background(GlassPalette.libraryTopScrim(topClearance / (topClearance + topFade))),
+        )
 
         val task = libraryTask
         if (task != null) {
