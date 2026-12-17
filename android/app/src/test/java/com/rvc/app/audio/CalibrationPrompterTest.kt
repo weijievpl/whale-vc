@@ -60,40 +60,47 @@ class CalibrationPrompterTest {
     }
 
     @Test
-    fun myVoiceprintAndTheModelReferenceAreSeparateSections() {
+    fun theRackCardIsASlimSummaryThatOpensTheRecorder() {
         assertEquals("声纹标定", AudioPanelTokens.card(AudioCardKey.CALIBRATION).title)
         val panel = src("AudioExperiencePanel.kt")
         val card = panel.substringAfter("if (AudioCardKey.CALIBRATION in cards)").substringBefore("// ===== 子卡 5")
-        val mine = card.indexOf("Text(\"我的个人声纹 · 直接对着麦克风说\"")
-        val model = card.indexOf("Text(\"为当前模型导入参考音（可选）\"")
-        assertTrue("先讲我的声纹，再讲可选的模型参考音", mine in 0 until model)
-        val record = card.indexOf("text = if(canCalibrate)\"5 秒快标\" else \"引擎运行中\"")
-        assertTrue("录音按钮在「我的声纹」块里", record in mine until model)
-        val picker = card.indexOf("referencePicker.launch(arrayOf(\"audio/*\",\"video/*\"))")
-        assertTrue("导入文件只在「模型参考音」块里", picker > model)
-        assertTrue(card.contains("\"导入参考音频 / 视频（5–10 秒）\""))
-        assertFalse("旧的含混文案不再出现", panel.contains("提取参考视频/音频") || panel.contains("无参考角色档案"))
+        val mine = card.indexOf("Text(\"我的个人声纹\"")
+        val reference = card.indexOf("\"模型参考音 · 未设置（可选）\"")
+        assertTrue("先我的声纹，再极简一行模型参考音", mine in 0 until reference)
+        assertTrue("主按钮打开录音机", card.indexOf("onClick = { recorderOpen = true }") in mine until reference)
+        assertTrue(card.contains("com.rvc.app.audio.VoiceprintCard.primaryLabel(voiceProfile)"))
+        assertTrue("导入只在参考音那一行", card.indexOf("referencePicker.launch(arrayOf(\"audio/*\",\"video/*\"))") > reference)
+        assertTrue("目标音域规整 2×2", card.contains("com.rvc.app.audio.VoiceprintCard.targetRows().forEach { row ->") && card.contains("modifier = Modifier.weight(1f),"))
+        assertEquals(listOf(listOf("萝莉" to 245, "女声" to 210), listOf("少年" to 160, "磁性男" to 115)), VoiceprintCard.targetRows())
+        assertFalse("卡片不再录音、不再横向滚动裁字", card.contains("VoiceCalibrationCapture.recordSeconds(") || card.contains("horizontalScroll"))
+        assertFalse("旧的含混文案与提词框不再出现", panel.contains("提取参考视频/音频") || panel.contains("无参考角色档案") || panel.contains("CalibrationPrompterBox"))
+        assertTrue("录音机从卡片里打开", card.contains("if (recorderOpen) CalibrationRecorderSheet("))
     }
 
     @Test
-    fun theTeleprompterFollowsEachRecordingStep() {
-        val panel = src("AudioExperiencePanel.kt")
-        val card = panel.substringAfter("if (AudioCardKey.CALIBRATION in cards)").substringBefore("// ===== 子卡 5")
-        assertTrue("提词框在按钮上方", card.indexOf("CalibrationPrompterBox(cue) { cueNowMs }") in 0 until card.indexOf("\"5 秒快标\""))
-        val quick = card.substringAfter("\"5 秒快标\"").substringBefore("\"25 秒精调\"")
-        assertTrue("快标：开录前切到录音提词",
-            quick.indexOf("CalibrationPrompter.quick(com.rvc.app.audio.CalibrationPrompter.Phase.RECORDING") in
-                0 until quick.indexOf("VoiceCalibrationCapture.recordSeconds("))
-        val fine = card.substringAfter("val segments=styles.mapIndexed { i, style ->").substringBefore("VoiceProfileAnalyzer.analyze(segments")
-        assertTrue("精调：每段先准备、再切到录音并高亮当前段",
-            fine.indexOf("CalibrationPrompter.fine(i,com.rvc.app.audio.CalibrationPrompter.Phase.PREPARE)") <
-                fine.indexOf("CalibrationPrompter.fine(i,com.rvc.app.audio.CalibrationPrompter.Phase.RECORDING") &&
-                fine.indexOf("CalibrationPrompter.Phase.RECORDING") < fine.indexOf("VoiceCalibrationCapture.recordSeconds(context,style.seconds)"))
-        assertEquals("快标与精调结束都回到预览", 2, Regex(Regex.escape("cue=com.rvc.app.audio.CalibrationPrompter.idle()")).findAll(card).count())
-        val ticker = panel.substringAfter("LaunchedEffect(cue) {").substringBefore("\n    }\n")
-        assertTrue("只在录音中刷新倒计时", ticker.contains("if (cue.phase == com.rvc.app.audio.CalibrationPrompter.Phase.RECORDING)"))
-        val box = panel.substringAfter("private fun CalibrationPrompterBox(").substringBefore("\n}\n")
-        assertTrue("剩余秒数只在提词框里读", box.contains("countdownLabel(cue, nowMs())"))
-        assertTrue("示范文案用大字", box.contains("Text(cue.text, fontSize = WhaleType.Headline"))
+    fun theRecorderPromptsEachStepAndDrawsWithoutRecomposing() {
+        val sheet = src("CalibrationRecorderSheet.kt")
+        val segment = sheet.substringAfter("suspend fun segment(").substringBefore("\n                }\n")
+        assertTrue("每段先准备再录音", segment.indexOf("delay(CalibrationPrompter.PREPARE_MS)") in 0 until segment.indexOf("VoiceCalibrationCapture.recordSeconds("))
+        assertTrue("真实电平进波形环、可随时停", segment.contains("onLevel = { ring.push(it, System.nanoTime()) }") && segment.contains("isCancelled = { cancelled.get() }"))
+        assertTrue(sheet.contains("segment(CalibrationPrompter.fine(i, CalibrationPrompter.Phase.RECORDING), style.seconds)"))
+        val frame = sheet.substringAfter("LaunchedEffect(stage) {").substringBefore("\n    }\n")
+        assertTrue("只在录音中推进帧时钟", frame.contains("if (stage == RecorderStage.RECORDING) while (true) withFrameNanos { frameNanos.longValue = it }"))
+        assertTrue("等宽大号计时在绘制阶段读帧时钟",
+            sheet.contains(".drawBehind {") && sheet.contains("RecorderClock.format(elapsedMs(frameNanos.longValue))") && sheet.contains("fontFeatureSettings = \"tnum\""))
+        val wave = sheet.substringAfter("private fun RecorderWaveform(").substringBefore("\n}\n")
+        assertTrue("纯 Canvas 波形", wave.contains("Canvas(") && wave.contains("elapsedMs(frameNanos.longValue)") && wave.contains("ring.fromNewest(back)"))
+        assertFalse("零模糊", sheet.contains("blur(") || sheet.contains("Haze") || sheet.contains("layerBackdrop"))
+        val button = sheet.substringAfter("private fun RecordButton(").substringBefore("\n}\n")
+        assertTrue("红色大胶囊 ≥56dp，按压在 graphicsLayer 里",
+            button.contains("heightIn(min = 60.dp)") && button.contains("GlassPalette.recordButtonFill()") && button.contains("scaleX = scale.value"))
+        val dispose = sheet.substringAfter("DisposableEffect(Unit) {").substringBefore("\n    }\n")
+        assertTrue("关闭 / 离开页面即停录", dispose.contains("cancelled.set(true)") && dispose.contains("job?.cancel()"))
+        assertTrue("实时变声开启即停录", sheet.contains("if (!canCalibrate && stage == RecorderStage.RECORDING) stopRecording("))
+        assertEquals("1/4 · 平常聊天", CalibrationPrompter.segmentTag(CalibrationPrompter.fine(0, Phase.RECORDING)))
+        assertEquals("快标 · 5 秒", CalibrationPrompter.segmentTag(CalibrationPrompter.quick(Phase.RECORDING)))
+        val capture = src("VoiceCalibrationCapture.kt")
+        assertTrue("每 640 样本报一次电平，取消即抛出",
+            capture.contains("com.rvc.app.audio.VoiceCalibrationLevel.CHUNK_SAMPLES") && capture.contains("if(isCancelled()) throw java.util.concurrent.CancellationException("))
     }
 }

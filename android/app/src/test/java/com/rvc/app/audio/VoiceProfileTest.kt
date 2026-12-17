@@ -106,10 +106,11 @@ class VoiceProfileTest {
                 assertFalse("$file 不写文件：$io", src.contains(io))
             }
         }
-        val panel = File("src/main/java/com/rvc/app/AudioExperiencePanel.kt").readText()
-        assertTrue(panel.contains("VoiceCalibrationCapture.recordSeconds(context,com.rvc.app.audio.VoiceProfileAnalyzer.QUICK_SECONDS)"))
-        assertTrue("精调逐段念四种语气", panel.contains("val styles=com.rvc.app.audio.VoiceProfileAnalyzer.Style.entries"))
-        assertTrue(panel.contains("GlassMicroCapsule(text=\"删除声纹\",onClick={ vm?.clearVoiceProfile(); calibrationPlans=emptyList() })"))
+        // 【PR 3】录音移到录音机 Sheet：快标 5 秒、精调逐段念四种语气，删除声纹也在那里。
+        val sheet = File("src/main/java/com/rvc/app/CalibrationRecorderSheet.kt").readText()
+        assertTrue(sheet.contains("segment(CalibrationPrompter.quick(CalibrationPrompter.Phase.RECORDING), VoiceProfileAnalyzer.QUICK_SECONDS)"))
+        assertTrue("精调逐段念四种语气", sheet.contains("val styles = VoiceProfileAnalyzer.Style.entries"))
+        assertTrue(sheet.contains("GlassMicroCapsule(text = \"删除声纹\", onClick = { vm?.clearVoiceProfile(); calibrationPlans = emptyList(); status = \"已删除个人声纹\" })"))
         val vm = File("src/main/java/com/rvc/app/RvcViewModel.kt").readText().replace("\r\n", "\n")
         assertTrue(vm.substringAfter("fun clearVoiceProfile() {").substringBefore("\n    }").contains("remove(com.rvc.app.audio.VoiceProfile.PREF_KEY)"))
     }

@@ -1,0 +1,62 @@
+/*
+ * Copyright (C) 2026 WhaleVC contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+package com.rvc.app.audio
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 录音机式声纹标定的纯 JVM 部件：计时、波形环、柱高、刻度与卡片摘要。 */
+class RecorderSheetModelTest {
+
+    @Test
+    fun theClockAndTicksUseFixedWidthDigits() {
+        assertEquals("00:00.00", RecorderClock.format(0L))
+        assertEquals("00:05.00", RecorderClock.format(5_000L))
+        assertEquals("01:01.23", RecorderClock.format(61_234L))
+        assertEquals("负数不出现", "00:00.00", RecorderClock.format(-40L))
+        assertEquals("01:05", RecorderClock.tickLabel(65))
+        assertEquals("播放头左侧 2 秒内第一个整秒", 4, RecorderClock.firstTickSecond(5_400L, 2_000L))
+        assertEquals("刚开始从 00:00 画起", 0, RecorderClock.firstTickSecond(500L, 2_000L))
+    }
+
+    @Test
+    fun theWaveformRingKeepsTheNewestLevelsWithoutAllocating() {
+        val ring = WaveformRing(capacity = 4)
+        assertEquals(0f, ring.fromNewest(0), 0f)
+        for (i in 1..6) ring.push(i / 10f, i * 40_000_000L)
+        assertEquals(6, ring.count)
+        assertEquals(0.6f, ring.fromNewest(0), 1e-6f)
+        assertEquals("环满后最旧的被覆盖", 0.3f, ring.fromNewest(3), 1e-6f)
+        assertEquals("超出容量返回 0", 0f, ring.fromNewest(4), 0f)
+        assertEquals(240_000_000L, ring.lastPushNanos)
+        ring.push(Float.NaN, 1L)
+        ring.push(3f, 2L)
+        assertEquals("异常值归零 / 夹到 1", 1f, ring.fromNewest(0), 0f)
+        assertEquals(0f, ring.fromNewest(1), 0f)
+        ring.clear()
+        assertEquals(0, ring.count)
+    }
+
+    @Test
+    fun barsFollowDecibelsSoQuietSpeechStillMoves() {
+        assertEquals(VoiceCalibrationLevel.MIN_BAR, VoiceCalibrationLevel.barFraction(0f), 0f)
+        assertEquals(VoiceCalibrationLevel.MIN_BAR, VoiceCalibrationLevel.barFraction(Float.NaN), 0f)
+        assertEquals("0dB 顶满", 1f, VoiceCalibrationLevel.barFraction(1f), 1e-6f)
+        assertEquals("−30dB 半高", 0.5f, VoiceCalibrationLevel.barFraction(0.0316228f), 1e-3f)
+        assertEquals("40ms 一格 = 16kHz 下 640 样本", 640, VoiceCalibrationLevel.CHUNK_MS * 16)
+        assertEquals(VoiceCalibrationLevel.CHUNK_SAMPLES, VoiceCalibrationLevel.CHUNK_MS * 16)
+    }
+
+    @Test
+    fun theCardSummaryShowsTheFullRangeOnOneShortLine() {
+        val bass = VoiceProfile(VoiceProfile.Mode.QUICK, 80f, 98f, 118f, 0.6f, -24f, 12f, -9f, null, 1L)
+        assertEquals("98 Hz · 区间 80–118 Hz · 快标", VoiceprintCard.rangeLine(bass))
+        assertTrue(VoiceprintCard.rangeLine(null).startsWith("还没建立"))
+        assertEquals("开始录制", VoiceprintCard.primaryLabel(null))
+        assertEquals("重新标定", VoiceprintCard.primaryLabel(bass))
+        assertTrue("四个目标都完整：两行两列", VoiceprintCard.targetRows().all { it.size == 2 } && VoiceprintCard.targetRows().size == 2)
+    }
+}

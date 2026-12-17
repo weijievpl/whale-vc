@@ -590,6 +590,13 @@ object GlassPalette {
     /** 次要 / 强调按钮的中性底：不再铺主色粉底。 */
     fun neutralFill(): Color = Ink.copy(alpha = if (isLight()) .06f else .10f)
 
+    /** 录音机：录制键实底（红）与字色、波形柱、播放头与时间刻度（只从皮肤基础色派生，深浅两套随之切换）。 */
+    fun recordButtonFill(): Color = Danger
+    fun recordButtonInk(): Color = OnPrimary
+    fun waveformBar(): Color = Ink.copy(alpha = if (isLight()) .55f else .62f)
+    fun waveformPlayhead(): Color = Danger
+    fun waveformTick(): Color = Ink3
+
     /** 音色库顶部安全区遮罩：页面底色实铺到 [solidFraction]，其下渐隐到透明（纯色渐变，零模糊）。 */
     fun libraryTopScrim(solidFraction: Float): Brush = Brush.verticalGradient(
         0f to Bg,

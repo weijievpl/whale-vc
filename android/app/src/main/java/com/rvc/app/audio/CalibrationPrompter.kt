@@ -84,6 +84,13 @@ object CalibrationPrompter {
         Phase.ANALYZING -> "分析中…"
     }
 
+    /** 录音机顶部的极简段标：快标「快标 · 5 秒」，精调「1/4 · 平常聊天」。 */
+    fun segmentTag(cue: Cue): String = when (cue.mode) {
+        Mode.FINE -> "${cue.index + 1}/${cue.total} · ${styles[cue.index.coerceIn(0, styles.size - 1)].label}"
+        Mode.QUICK -> "快标 · ${cue.seconds} 秒"
+        null -> "预览"
+    }
+
     /** 精调四段的进度条文字（当前段由界面高亮）。 */
     fun segmentLabels(): List<String> = styles.map { "${it.label} ${it.seconds}s" }
 }
