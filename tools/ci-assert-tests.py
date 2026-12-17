@@ -128,7 +128,8 @@ import xml.etree.ElementTree as ET
 # Voice library: builtin install link (catalogId <-> role id), legacy same-name backfill, refresh entry, equal-height cards, island-safe top area (+5=1642); only increase.
 # Voice quality P0: pre-stage high-pass capped at 60 Hz, target-range capsules apply pitch + estimated reference, sub-harmonic onsets not dropped as fry (+3=1645); only increase.
 # Voice quality P0 follow-up: SOLA span regression lock, FCPE default 0.006, cross-gender sweet spot, de-esser 6.5 kHz (+3=1648); only increase.
-DEFAULT_MIN_TESTS = 1648
+# HyperOS-style calibration recorder sheet (Canvas waveform, tnum clock, slim rack card, 2x2 targets) (+4=1652); only increase.
+DEFAULT_MIN_TESTS = 1652
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

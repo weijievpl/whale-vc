@@ -58,7 +58,7 @@ class RackGuideTest {
         for (step in listOf("applyRackPreset(scene)", "applyVoiceHint(hint)", "setDebugKey(pitch.toString())", "RackGuidePolicy.pitchFor(hint, calibratedPitch)")) {
             assertTrue("一键套用包含 $step", apply.contains(step))
         }
-        assertTrue("校准完成时交给引导", src("AudioExperiencePanel.kt").contains("vm?.recordCalibration(calibration)"))
+        assertTrue("校准完成时交给引导", src("CalibrationRecorderSheet.kt").contains("vm?.recordCalibration(calibration)"))
         val screen = src("GlassRackScreen.kt")
         assertTrue("放在场景预设上方", screen.indexOf("RackGuide(vm)") in 0 until screen.indexOf("Text(\"音色搭子 · 场景预设\""))
         val guide = screen.substringAfter("private fun RackGuide(vm: RvcViewModel) {").substringBefore("\n}\n")
