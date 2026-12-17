@@ -5,25 +5,43 @@
 package com.rvc.app
 
 import com.rvc.app.EchidnaRackPresets.Id
-import com.rvc.app.RackGuidePolicy.Step
+import com.rvc.app.RackGuidePolicy.Apply
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 声学 B4：机架页三步上手（录 3 秒 → 选场景 → 一键套用），移调按声纹并夹进场景范围。 */
+/** 机架页「场景预设」卡：点一下一步到位（机架 + 声纹移调），移调按声纹并夹进场景范围；声纹引导只在没声纹时出现。 */
 class RackGuideTest {
 
     private fun scene(id: Id) = EchidnaRackPresets.scenes.first { it.id == id }
     private fun src(rel: String) = File("src/main/java/com/rvc/app/$rel").readText().replace("\r\n", "\n")
 
+    private fun preset(id: Id) = EchidnaRackPresets.all.first { it.id == id }
+
     @Test
-    fun stepsAdvanceRecordPickApplyDone() {
-        assertEquals(Step.RECORD, RackGuidePolicy.currentStep(calibrated = false, scene = null, applied = false))
-        assertEquals(Step.PICK_SCENE, RackGuidePolicy.currentStep(true, null, false))
-        assertEquals(Step.APPLY, RackGuidePolicy.currentStep(true, Id.M2F, false))
-        assertEquals(Step.DONE, RackGuidePolicy.currentStep(true, Id.M2F, true))
-        assertTrue(RackGuidePolicy.stepLabel(Step.RECORD).contains("念 5 秒"))
+    fun oneTapAppliesRackOnlyOrRackPlusVoiceprint() {
+        for (id in listOf(Id.BYPASS, Id.GAME_NOISE, Id.NIGHT)) assertEquals("$id 只写机架", Apply.RACK_ONLY, RackGuidePolicy.applyFor(preset(id)))
+        for (p in EchidnaRackPresets.scenes) assertEquals("${p.id} 连同声纹移调一起套用", Apply.RACK_AND_VOICE, RackGuidePolicy.applyFor(p))
+        assertEquals("男变女 · 清亮", RackGuidePolicy.badge(preset(Id.M2F)))
+        assertEquals("手改参数后回到自定义", "自定义", RackGuidePolicy.badge(null))
+        assertTrue("没声纹才显示引导", RackGuidePolicy.showsVoiceprintGuide(hasVoiceprint = false))
+        assertFalse("已有声纹整条隐藏", RackGuidePolicy.showsVoiceprintGuide(hasVoiceprint = true))
+        assertEquals("先建 5 秒个人声纹，自动算好移调参数 →", RackGuidePolicy.GUIDE_TEXT)
+    }
+
+    @Test
+    fun noShiftScenesKeepTheUsersCurrentPitch() {
+        assertTrue("降电音不把男变女的移调冲回 0", RackGuidePolicy.keepsPitch(scene(Id.CLEAN).voice!!))
+        assertTrue(RackGuidePolicy.keepsPitch(scene(Id.ANCHOR).voice!!))
+        for (id in listOf(Id.M2F, Id.F2M, Id.ELDER, Id.CHILD)) assertFalse("$id 要移调", RackGuidePolicy.keepsPitch(scene(id).voice!!))
+        val kept = RackGuidePolicy.explainKeptPitch(scene(Id.CLEAN))
+        assertTrue(kept.contains("「降电音 · 干净底声」") && kept.contains("移调保持不变") && kept.contains("之后手动调整以你为准"))
+        val apply = src("RvcViewModel.kt").substringAfter("fun applyGuideScene(scene: EchidnaRackPresets.Preset): Int? {").substringBefore("\n    }\n")
+        val keepBranch = apply.substringAfter("if (RackGuidePolicy.keepsPitch(hint)) {").substringBefore("\n        }\n")
+        assertTrue(keepBranch.contains("applyRackPreset(scene)") && keepBranch.contains("applyVoiceHint(hint)"))
+        assertFalse("不移调场景不写移调", keepBranch.contains("setDebugKey("))
     }
 
     @Test
@@ -52,18 +70,30 @@ class RackGuideTest {
     }
 
     @Test
-    fun guideIsWiredWithoutANewCardSurfaceAndOnlyAppliesOnTap() {
+    fun presetCardReplacesTheDuplicatedGuideAndOpensTheRecorder() {
         val vm = src("RvcViewModel.kt")
         val apply = vm.substringAfter("fun applyGuideScene(scene: EchidnaRackPresets.Preset): Int? {").substringBefore("\n    }\n")
         for (step in listOf("applyRackPreset(scene)", "applyVoiceHint(hint)", "setDebugKey(pitch.toString())", "RackGuidePolicy.pitchFor(hint, calibratedPitch)")) {
             assertTrue("一键套用包含 $step", apply.contains(step))
         }
         assertTrue("校准完成时交给引导", src("CalibrationRecorderSheet.kt").contains("vm?.recordCalibration(calibration)"))
+        val vmSrc = src("RvcViewModel.kt")
+        val dispatch = vmSrc.substringAfter("fun applyScenePreset(preset: EchidnaRackPresets.Preset) {").substringBefore("\n    }\n")
+        assertTrue(dispatch.contains("RackGuidePolicy.Apply.RACK_ONLY -> applyRackPreset(preset)"))
+        assertTrue(dispatch.contains("RackGuidePolicy.Apply.RACK_AND_VOICE -> applyGuideScene(preset)"))
         val screen = src("GlassRackScreen.kt")
-        assertTrue("放在场景预设上方", screen.indexOf("RackGuide(vm)") in 0 until screen.indexOf("Text(\"音色搭子 · 场景预设\""))
-        val guide = screen.substringAfter("private fun RackGuide(vm: RvcViewModel) {").substringBefore("\n}\n")
-        assertTrue("没选场景时按钮不可点", guide.contains("enabled = scene != null,"))
-        assertTrue(guide.contains("vm.applyGuideScene(chosen)"))
-        assertEquals("不新增卡片底面（仍是三张）", 3, Regex(Regex.escape(".whaleGroupSurface()")).findAll(screen).count())
+        for (gone in listOf("三步上手", "音色搭子", "点选预设快速套用", "③ 一键套用", "套用推荐参数", "private fun RackGuide(")) {
+            assertFalse("机架头屏不再有：$gone", screen.contains(gone))
+        }
+        val guideAt = screen.indexOf("if (RackGuidePolicy.showsVoiceprintGuide(hasVoiceprint)) {")
+        assertTrue("引导条在预设卡上方", guideAt in 0 until screen.indexOf("ScenePresetCard(activePreset = activePreset, onPick = { vm.applyScenePreset(it) })"))
+        assertTrue(screen.contains("val hasVoiceprint = voiceProfile != null || lastCalibration?.let { it.voicedFrames > 0 } == true"))
+        assertTrue("点引导条直接打开录音机 Sheet", screen.substring(guideAt).substringBefore("ScenePresetCard(").contains("recorderOpen = true"))
+        assertTrue(screen.contains("if (recorderOpen) CalibrationRecorderSheet("))
+        val card = screen.substringAfter("private fun ScenePresetCard(").substringBefore("\n}\n")
+        assertTrue("与效果机架同一张白底分组卡", card.contains(".whaleGroupSurface()"))
+        assertTrue(card.contains("text = \"场景预设\",") && card.contains("GlassPill(RackGuidePolicy.badge(activePreset), activePreset != null)"))
+        assertTrue(card.contains("onClick = { onPick(preset) },"))
+        assertEquals("场景预设成为第四张分组卡", 4, Regex(Regex.escape(".whaleGroupSurface()")).findAll(screen).count())
     }
 }

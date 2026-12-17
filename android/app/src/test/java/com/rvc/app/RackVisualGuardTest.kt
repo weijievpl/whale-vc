@@ -100,7 +100,8 @@ class RackVisualGuardTest {
             "vm.setEqOn(it)", "vm.setEqGain(i, it)", "vm.setCompOn(it)", "vm.setCompThresholdDb(it)", "vm.setCompRatio(it)",
             // 第一波 2：页头状态胶囊统一为 GlobalChannelPill，点按打开通道抽屉（原先跳回首页）。
             // 【声学 B3】点预设改由 ViewModel.applyRackPreset 一次套用（safeParams 校验随之挪进 ViewModel）。
-            "vm.setCompMakeupDb(it)", "vm.applyRackPreset(preset)", "GlobalChannelPill(vm, onClick = onGoVmic)", "AudioExperiencePanel(",
+            // 场景预设卡：点预设经 vm.applyScenePreset 一步套用（纯机架预设内部仍走 applyRackPreset）。
+            "vm.setCompMakeupDb(it)", "vm.applyScenePreset(it)", "GlobalChannelPill(vm, onClick = onGoVmic)", "AudioExperiencePanel(",
         )) assertTrue("缺少 $wired", rack.contains(wired))
         assertTrue("预设仍经 safeParams 校验", src("RvcViewModel.kt").substringAfter("fun applyRackPreset(").contains("EchidnaRackPresets.safeParams(preset)"))
         val panel = src("AudioExperiencePanel.kt")

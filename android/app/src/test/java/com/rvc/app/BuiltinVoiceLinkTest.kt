@@ -119,4 +119,55 @@ class BuiltinVoiceLinkTest {
         assertTrue(link.contains("roleMetaStore.seedTagsIfEmpty(role.modelId, entry.tags)"))
         assertTrue(src("GitHubVoiceCatalogClient.kt").contains("useCaches = false"))
     }
+
+    @Test
+    fun theLinkFileCarriesTheCatalogCover() {
+        val dir = Files.createTempDirectory("builtin-cover").toFile()
+        try {
+            val cover = "https://raw.githubusercontent.com/weijievpl/whale-vc-models/main/covers/maobailing.png"
+            val identity = BuiltinVoiceLink.Identity("maobailing", "猫白灵", "apache-2.0", listOf("女声"), null, cover)
+            BuiltinVoiceLink.write(dir, identity)
+            assertEquals(cover, BuiltinVoiceLink.read(dir)?.coverUrl)
+            assertEquals(cover, BuiltinVoiceLink.coverUrlOf(dir))
+            assertNull("旧版关联文件没有封面字段", BuiltinVoiceLink.decode("""{"source":"builtin","catalogId":"rio"}""")?.coverUrl)
+            assertNull("非 HTTPS 封面读回即丢弃", BuiltinVoiceLink.decode("""{"source":"builtin","catalogId":"rio","coverUrl":"http://x.com/a.png"}""")?.coverUrl)
+            assertNull("内网地址不认", BuiltinVoiceLink.decode("""{"source":"builtin","catalogId":"rio","coverUrl":"https://127.0.0.1/a.png"}""")?.coverUrl)
+            assertNull("纯本地导入的模型没有关联文件，照旧走渐变占位", BuiltinVoiceLink.coverUrlOf(File(dir, "科比man")))
+            assertNull(BuiltinVoiceLink.coverUrlOf(null))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun coverBackfillOnlyRewritesWhenTheCatalogHasANewValidCover() {
+        val old = BuiltinVoiceLink.Identity("rio", "Rio 男声中音", "mit", listOf("男声"), 118f)
+        val cover = "https://example.com/covers/rio.webp"
+        val filled = BuiltinVoiceLink.coverBackfill(old, cover)
+        assertEquals("只补封面，其余字段原样", old.copy(coverUrl = cover), filled)
+        assertNull("已是同一张封面不重写", BuiltinVoiceLink.coverBackfill(filled!!, cover))
+        assertNull("目录没给封面时不清掉已有封面", BuiltinVoiceLink.coverBackfill(filled, null))
+        assertNull("不合法的封面不写", BuiltinVoiceLink.coverBackfill(old, "ftp://example.com/rio.png"))
+        assertEquals("目录换图跟着换", "https://example.com/covers/rio-v2.webp",
+            BuiltinVoiceLink.coverBackfill(filled, "https://example.com/covers/rio-v2.webp")?.coverUrl)
+    }
+
+    @Test
+    fun myModelsMiniBarAndBusHeroFallBackToTheLinkedCover() {
+        val avatar = src("RoleAvatar.kt").substringAfter("fun RoleCoverView(")
+        assertTrue("本地无封面：调用方远程封面 > 关联文件里的目录封面",
+            avatar.contains("val url = fallbackCoverUrl ?: withContext(Dispatchers.IO) { BuiltinVoiceLink.coverUrlOf(dir) }"))
+        assertTrue("换角色即重新取图", avatar.contains("key1 = listOf(dir?.absolutePath, file?.absolutePath,"))
+        assertTrue("迷你条走同一个封面组件", src("GlassModelLibrary.kt").contains("RoleAvatarView(name, role.dir, size = 46.dp, corner = 14.dp, revision = avatarRevision)"))
+        assertTrue("「我的模型」卡片走同一个封面组件", src("GlassRealModelScreen.kt").contains("cover = { m -> RoleCoverView(role.name, role.dir, m, corner = 0.dp, revision = avatarRevision) },"))
+        val bus = src("GlassBusScreen.kt")
+        assertTrue("总线首页 Hero 走同一个封面组件", bus.contains("RoleCoverView(\n                                            name = curRole?.name ?: \"?\",\n                                            dir = curRole?.dir,"))
+        val link = src("RvcViewModel.kt").substringAfter("fun linkBuiltinCatalog(").substringBefore("\n    }\n")
+        assertTrue("已关联的内置角色补写目录封面", link.contains("BuiltinVoiceLink.coverBackfill(it, entry.coverUrl)"))
+        assertTrue("后台静默缓存封面到角色目录，不覆盖用户自己的图",
+            link.contains("if (entry.coverUrl == null || RoleAvatar.find(role.dir) != null) continue") &&
+                link.contains("CoverImageLoader.saveCoverInto(getApplication<Application>(), entry.coverUrl, role.dir)"))
+        assertTrue("封面变化后刷新所有头像", link.contains("if (coverChanged) _avatarRevision.value++") && link.contains("if (saved) withContext(Dispatchers.Main) { _avatarRevision.value++ }"))
+        assertTrue("新安装也写封面", src("BuiltinVoiceLink.kt").contains("entry.refF0Hz, CoverImagePolicy.validateUrl(entry.coverUrl))"))
+    }
 }

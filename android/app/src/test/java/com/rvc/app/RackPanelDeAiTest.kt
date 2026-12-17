@@ -22,7 +22,7 @@ class RackPanelDeAiTest {
             assertFalse("$file 不再有带描边的磨砂卡片", src.contains(".glassMaterialCard()"))
             assertFalse("$file 不再有内嵌灰框", src.contains(".glassWell("))
         }
-        assertEquals("机架三张卡改为单层底面", 3, Regex(Regex.escape(".whaleGroupSurface()")).findAll(source("GlassRackScreen.kt")).count())
+        assertEquals("机架四张卡（含场景预设）为单层底面", 4, Regex(Regex.escape(".whaleGroupSurface()")).findAll(source("GlassRackScreen.kt")).count())
         assertTrue(source("GlassMicroCapsule.kt").substringAfter("internal fun AudioGlassCard(").contains(".whaleGroupSurface()"))
         val icon = source("GlassRackScreen.kt").substringAfter("private fun RackModuleIcon(").substringBefore("Canvas(")
         assertFalse("模块图标不再装进粉底描边徽章", icon.contains("primarySoft()") || icon.contains("primaryRim()"))

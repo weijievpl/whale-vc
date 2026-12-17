@@ -37,7 +37,8 @@ import java.io.File
  *   1. avatar.png / avatar.jpg / avatar.webp   —— 约定的头像文件名
  *   2. cover.png / cover.jpg                   —— 封面图（做头像时居中裁切）
  *   3. 目录内任意第一张 png/jpg/webp            —— 用户随手丢进去的图
- *   4. 都没有 → 用角色名首字生成渐变色块（不是空白，也不是默认灰）
+ *   4. 内置角色（目录里有 builtin_voice.json 且记录了 coverUrl）→ 走 CoverImageLoader 显示内置封面
+ *   5. 都没有 → 用角色名首字生成渐变色块（不是空白，也不是默认灰）
  *
  * 这样"贴图"的操作对用户来说就是：把图丢进 /sdcard/models/胡桃/ 即可。
  */
@@ -138,10 +139,12 @@ fun RoleCoverView(
     }
     val img by produceState<ImageBitmap?>(
         initialValue = null,
-        key1 = listOf(file?.absolutePath, file?.lastModified() ?: 0L, targetPx, revision, fallbackCoverUrl),
+        key1 = listOf(dir?.absolutePath, file?.absolutePath, file?.lastModified() ?: 0L, targetPx, revision, fallbackCoverUrl),
     ) {
         if (file == null) {
-            value = fallbackCoverUrl?.let { CoverImageLoader.load(context, it, targetPx)?.asImageBitmap() }
+            // 本地没有封面：调用方给的远程封面 > 内置关联文件里记录的目录封面（「我的模型」/ 迷你条 / 总线首页共用）。
+            val url = fallbackCoverUrl ?: withContext(Dispatchers.IO) { BuiltinVoiceLink.coverUrlOf(dir) }
+            value = url?.let { CoverImageLoader.load(context, it, targetPx)?.asImageBitmap() }
             return@produceState
         }
         value = withContext(Dispatchers.IO) {

@@ -132,6 +132,9 @@ fun GlassRackScreen(
         reverbOn = reverbOn,
     )
     val activePreset = EchidnaRackPresets.all.firstOrNull { EchidnaRackPresets.matches(it, liveRackParams) }
+    val voiceProfile by vm.voiceProfile.collectAsStateWithLifecycle()
+    val lastCalibration by vm.lastCalibration.collectAsStateWithLifecycle()
+    val hasVoiceprint = voiceProfile != null || lastCalibration?.let { it.voicedFrames > 0 } == true
 
     Column(
         modifier = Modifier
@@ -147,6 +150,8 @@ fun GlassRackScreen(
         }
 
         var segment by remember { mutableStateOf(RackSegments.Segment.VOICE) }
+        var recorderOpen by remember { mutableStateOf(false) }
+        var recorderTargetHz by remember { mutableIntStateOf(RackGuidePolicy.DEFAULT_TARGET_HZ) }
         var expertExpanded by remember { mutableStateOf(activePreset == null && rackEnabled) }
         val rackReduceMotion = LocalGlassReduceMotion.current
         // 【第三波 R】机架页拆成「人声处理 | 音效与伴奏」两段，解决一页塞六类功能的信息过载。
@@ -173,38 +178,24 @@ fun GlassRackScreen(
         }
         if (RackSegments.showsRackModules(segment)) {
         GlassEntrance(1) {
-            Column(verticalArrangement=Arrangement.spacedBy(AudioPanelTokens.InnerGapDp.dp)) {
-                // 【声学 B4】三步上手：不新增卡片底面，直接放在场景预设上方。
-                RackGuide(vm)
-                Text("音色搭子 · 场景预设",fontSize=AudioPanelTokens.GroupHintSp.sp,color=GlassPalette.Ink2,modifier=Modifier.padding(start=6.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                    EchidnaRackPresets.all.forEach { preset ->
-                        GlassSelectableCapsule(
-                            text = preset.title,
-                            selected = preset.id == activePreset?.id,
-                            onClick = { vm.applyRackPreset(preset) },
-                        )
-                    }
+            Column(verticalArrangement = Arrangement.spacedBy(RackGeometry.SECTION_SPACING_DP.dp)) {
+                // 从未建立声纹时才露一条单行引导（点开录音机 Sheet）；已有声纹整条隐藏，不占机架头屏。
+                if (RackGuidePolicy.showsVoiceprintGuide(hasVoiceprint)) {
+                    VoiceprintGuideBar(onClick = {
+                        recorderTargetHz = vm.currentRoleRefF0()?.let { kotlin.math.round(it).toInt() } ?: RackGuidePolicy.DEFAULT_TARGET_HZ
+                        recorderOpen = true
+                    })
                 }
-                Text(
-                    text = activePreset?.subtitle ?: "点选预设快速套用；手改任一滑杆即回到自定义参数",
-                    fontSize = WhaleType.Micro,
-                    color = GlassPalette.Ink3,
-                    modifier = Modifier.padding(start = 6.dp),
-                )
-                // 【声学 B3】场景预设的推荐音色参数：只展示，用户点了才写入当前音色。
-                activePreset?.voice?.let { hint ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(start = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(hint.summary(), fontSize = WhaleType.Micro, color = GlassPalette.Ink2, modifier = Modifier.weight(1f))
-                        GlassMicroCapsule(text = "套用推荐参数", onClick = { vm.applyVoiceHint(hint) })
-                    }
-                }
+                ScenePresetCard(activePreset = activePreset, onPick = { vm.applyScenePreset(it) })
             }
         }
+        if (recorderOpen) CalibrationRecorderSheet(
+            vm = vm,
+            canCalibrate = !halActive,
+            targetCenterHz = recorderTargetHz,
+            onApplyPlan = vm::applyVoiceCalibration,
+            onDismiss = { recorderOpen = false },
+        )
         // ===== 总开关卡 =====
         GlassEntrance(2) {
             Row(
@@ -641,47 +632,83 @@ private fun ChainArrow(active: Boolean) {
     }
 }
 
-/** DSP 模块线性向量图标徽章（高通 / 噪声门 / 均衡器 / 压缩器 / 总机架） */
-/** 【声学 B4】三步上手：① 录 3 秒建立声纹 → ② 选目标场景 → ③ 一键套用。 */
+/**
+ * 场景预设卡：与「效果机架」「效果链顺序」同一张白底分组卡。点一个预设一步到位——
+ * 机架参数 + （场景预设带的）检索 / 保护 / 包络 + 按个人声纹算出的移调，套用后由通知说明为什么这么调。
+ */
 @Composable
-private fun RackGuide(vm: RvcViewModel) {
-    val calibration by vm.lastCalibration.collectAsStateWithLifecycle()
-    val profile by vm.voiceProfile.collectAsStateWithLifecycle()
-    var scene by remember { mutableStateOf<EchidnaRackPresets.Id?>(null) }
-    var applied by remember { mutableStateOf(false) }
-    val calibrated = calibration?.let { it.voicedFrames > 0 } == true || profile != null
-    val step = RackGuidePolicy.currentStep(calibrated, scene, applied)
-    Column(Modifier.fillMaxWidth().padding(start = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("三步上手", fontSize = AudioPanelTokens.GroupHintSp.sp, color = GlassPalette.Ink2)
-        Text(
-            if (calibrated) "① 声纹：音高中位 ${"%.0f".format(calibration?.medianF0 ?: profile?.f0P50 ?: 0f)}Hz" else "① 声纹：还没录（在下方「声纹标定」对着麦克风念 5 秒）",
-            fontSize = WhaleType.Micro,
-            color = if (calibrated) GlassPalette.Ink2 else GlassPalette.Ink3,
-        )
-        Text("② 想要的效果", fontSize = WhaleType.Micro, color = GlassPalette.Ink2)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            EchidnaRackPresets.scenes.forEach { preset ->
+private fun ScenePresetCard(activePreset: EchidnaRackPresets.Preset?, onPick: (EchidnaRackPresets.Preset) -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .whaleGroupSurface()
+            .padding(vertical = RackGeometry.CARD_PADDING_DP.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = RackGeometry.CARD_PADDING_DP.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "场景预设",
+                fontSize = WhaleType.Headline,
+                color = GlassPalette.Ink,
+                fontWeight = FontWeight(700),
+                modifier = Modifier.weight(1f),
+            )
+            GlassPill(RackGuidePolicy.badge(activePreset), activePreset != null)
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = RackGeometry.CARD_PADDING_DP.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            EchidnaRackPresets.all.forEach { preset ->
                 GlassSelectableCapsule(
                     text = preset.title,
-                    selected = preset.id == scene,
-                    onClick = { scene = preset.id; applied = false },
+                    selected = preset.id == activePreset?.id,
+                    onClick = { onPick(preset) },
                 )
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(RackGuidePolicy.stepLabel(step), fontSize = WhaleType.Micro, color = GlassPalette.Ink3, modifier = Modifier.weight(1f))
-            GlassMicroCapsule(
-                text = "③ 一键套用",
-                enabled = scene != null,
-                onClick = {
-                    val chosen = EchidnaRackPresets.scenes.firstOrNull { it.id == scene }
-                    if (chosen != null && vm.applyGuideScene(chosen) != null) applied = true
-                },
+        activePreset?.subtitle?.takeIf { it.isNotBlank() }?.let { line ->
+            Text(
+                text = line,
+                fontSize = WhaleType.Caption,
+                color = GlassPalette.Ink3,
+                modifier = Modifier.padding(horizontal = RackGeometry.CARD_PADDING_DP.dp),
             )
         }
     }
 }
 
+/** 从未建立声纹时的单行引导条：点按直接打开沉浸式录音机 Sheet。 */
+@Composable
+private fun VoiceprintGuideBar(onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp)
+            .clip(GlassPalette.PillShape)
+            .background(GlassPalette.neutralFill())
+            .clickable(role = Role.Button, onClickLabel = "打开声纹录音", onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = RackGuidePolicy.GUIDE_TEXT,
+            fontSize = WhaleType.Caption,
+            color = GlassPalette.Primary,
+            fontWeight = FontWeight(600),
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** DSP 模块线性向量图标徽章（高通 / 噪声门 / 均衡器 / 压缩器 / 总机架） */
 @Composable
 private fun RackModuleIcon(kind: String, active: Boolean) {
     val shape = WhaleRadius.Small

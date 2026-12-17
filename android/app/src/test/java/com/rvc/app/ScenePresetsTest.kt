@@ -74,7 +74,7 @@ class ScenePresetsTest {
         assertTrue(hint.contains("setDebugIdx(") && hint.contains("setDebugProt(") && hint.contains("setDebugRms("))
         assertFalse("移调交给校准，推荐参数不改移调", hint.contains("setDebugKey("))
         val screen = src("GlassRackScreen.kt")
-        assertTrue(screen.contains("onClick = { vm.applyRackPreset(preset) },"))
-        assertTrue("推荐参数要用户点了才写入", screen.contains("GlassMicroCapsule(text = \"套用推荐参数\", onClick = { vm.applyVoiceHint(hint) })"))
+        assertTrue("推荐参数只在用户点选场景预设时写入", screen.contains("ScenePresetCard(activePreset = activePreset, onPick = { vm.applyScenePreset(it) })"))
+        assertFalse("不再需要第二步「套用推荐参数」", screen.contains("套用推荐参数"))
     }
 }
