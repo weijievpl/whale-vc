@@ -209,11 +209,19 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             }
             val matches = BuiltinVoiceLink.match(entries.map { it.id to it.name }, refs)
             var backfilled = false
+            var coverChanged = false
             for ((entryId, m) in matches) {
-                if (!m.legacy) continue
                 val entry = entries.firstOrNull { it.id == entryId } ?: continue
                 val role = roles.firstOrNull { it.modelId == m.roleId } ?: continue
+                if (!m.legacy) {
+                    // 已关联的内置角色（含 #179 回填的）补写目录封面，让「我的模型」/ 迷你条 / 总线首页也能出图。
+                    val existing = BuiltinVoiceLink.read(role.dir)
+                    val updated = existing?.let { BuiltinVoiceLink.coverBackfill(it, entry.coverUrl) }
+                    if (updated != null && runCatching { BuiltinVoiceLink.write(role.dir, updated) }.isSuccess) coverChanged = true
+                    continue
+                }
                 runCatching { BuiltinVoiceLink.write(role.dir, BuiltinVoiceLink.identityOf(entry)) }
+                if (entry.coverUrl != null) coverChanged = true
                 runCatching { roleMetaStore.seedTagsIfEmpty(role.modelId, entry.tags) }
                 val ref = entry.refF0Hz
                 if (ref != null && RoleReferenceProfiler.read(role.dir) == null) {
@@ -229,7 +237,17 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     _roleMeta.value = meta
                     updateRangeSession()
                 }
+                if (coverChanged) _avatarRevision.value++
             }
+            // 后台静默把封面存进角色目录（cover.<ext>），之后离线也秒出图；用户自己放了图就不覆盖。
+            var saved = false
+            for ((entryId, m) in matches) {
+                val entry = entries.firstOrNull { it.id == entryId } ?: continue
+                val role = roles.firstOrNull { it.modelId == m.roleId } ?: continue
+                if (entry.coverUrl == null || RoleAvatar.find(role.dir) != null) continue
+                if (runCatching { CoverImageLoader.saveCoverInto(getApplication<Application>(), entry.coverUrl, role.dir) }.getOrDefault(false)) saved = true
+            }
+            if (saved) withContext(Dispatchers.Main) { _avatarRevision.value++ }
         }
     }
 
@@ -3134,7 +3152,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     fun setReverbOn(v: Boolean) { _reverbOn.value = v; core.prefs.edit().putBoolean("rack_reverb_on", v).apply(); publishRackConfiguration() }
     /**
      * 【声学 B3】一次套用一个机架预设（含混响与去齿音）：先写全部状态与偏好，只发布一次配置。
-     * 只改机架参数；推荐的音色参数要用户另点「套用推荐参数」才写入（[applyVoiceHint]）。
+     * 只改机架参数；场景预设的推荐音色参数由 [applyScenePreset] 在用户点选时一并写入（[applyVoiceHint]）。
      */
     fun applyRackPreset(preset: EchidnaRackPresets.Preset) {
         val p = EchidnaRackPresets.safeParams(preset)
@@ -3168,7 +3186,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         publishRackConfiguration()
     }
 
-    /** 【声学 B3】用户点「套用推荐参数」：写入当前音色的检索 / 保护 / 包络；移调交给 3 秒校准按个人声纹计算。 */
+    /** 【声学 B3】用户点选场景预设时：写入当前音色的检索 / 保护 / 包络；移调由 [applyGuideScene] 按个人声纹计算。 */
     fun applyVoiceHint(hint: EchidnaRackPresets.VoiceHint) {
         setDebugIdx(String.format(java.util.Locale.US, "%.2f", hint.indexRate))
         setDebugProt(String.format(java.util.Locale.US, "%.2f", hint.protect))
@@ -3278,12 +3296,26 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _notice.value = "已按你的声纹贴合当前模型：移调 $signed 半音（你 ${"%.0f".format(profile.f0P50)}Hz → 模型 ${"%.0f".format(ref)}Hz）；之后手动调整以你为准"
     }
 
+    /** 机架页「场景预设」卡：点一下一步到位（纯机架预设只写机架；场景预设连同声纹移调一起写）。 */
+    fun applyScenePreset(preset: EchidnaRackPresets.Preset) {
+        when (RackGuidePolicy.applyFor(preset)) {
+            RackGuidePolicy.Apply.RACK_ONLY -> applyRackPreset(preset)
+            RackGuidePolicy.Apply.RACK_AND_VOICE -> applyGuideScene(preset)
+        }
+    }
+
     /**
-     * 【声学 B4】三步引导的「一键套用」：场景机架参数 + 推荐检索 / 保护 / 包络 + 移调（校准值夹进场景范围）。
-     * 用户点按钮才执行；返回实际写入的移调。
+     * 【声学 B4】场景预设的「一步套用」：场景机架参数 + 推荐检索 / 保护 / 包络 + 移调（校准值夹进场景范围）。
+     * 用户点预设才执行；返回实际生效的移调。「不移调」场景保留用户当前移调。
      */
     fun applyGuideScene(scene: EchidnaRackPresets.Preset): Int? {
         val hint = scene.voice ?: return null
+        if (RackGuidePolicy.keepsPitch(hint)) {
+            applyRackPreset(scene)
+            applyVoiceHint(hint)
+            _notice.value = RackGuidePolicy.explainKeptPitch(scene)
+            return _debugKey.value.toIntOrNull() ?: 0
+        }
         val calibration = _lastCalibration.value?.takeIf { it.voicedFrames > 0 }
         // 【声学 C1】本次没录但有保存的声纹档案：用档案音高中位对准当前角色的参考音高。
         val profile = _voiceProfile.value
