@@ -101,6 +101,11 @@ object UniversalVoiceCatalog {
         val defaultPreset: ModelPreset? = null,
         /** 可选分类标签（如 男声/女声/角色），旧目录没有该字段时为空，向后兼容。 */
         val tags: List<String> = emptyList(),
+        /**
+         * 可选下载前试听（4–6 秒 .m4a/.mp3）。只收公网 HTTPS（与封面同规则），不合规时置空、不影响条目本身；
+         * 旧目录没有该字段时为 null，向后兼容。
+         */
+        val previewAudioUrl: String? = null,
     ) {
         /** 一键下载前置条件：许可已声明且可商用（与 Catalog.RoleEntry.canOneTapDownload 同义）。 */
         val canOneTapDownload: Boolean get() = hasMeaningfulLicense(license) && isCommerciallyUsable(license)
@@ -290,6 +295,7 @@ object UniversalVoiceCatalog {
             coverUrl = coverUrl,
             defaultPreset = preset,
             tags = parseTags(obj.optJSONArray("tags")),
+            previewAudioUrl = PreviewAudioPolicy.validateUrl(obj.optString("previewAudioUrl").trim().takeIf { it.isNotEmpty() }),
         )
         val problems = checkEntry(entry)
         require(problems.isEmpty()) { problems.joinToString("; ") }

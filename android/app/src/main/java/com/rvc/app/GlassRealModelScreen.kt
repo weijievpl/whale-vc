@@ -93,9 +93,25 @@ internal fun GlassRealModelScreen(
     var avatarTargetId by remember { mutableStateOf<String?>(null) }
     // 模型库（PR-D2b）：真实试听状态、分类元数据、筛选/搜索与弹层开关。
     val halActive by vm.halActive.collectAsStateWithLifecycle()
+    // 实时变声一开启就停掉试听，绝不和实时音频抢通道。
+    LaunchedEffect(halActive) { if (halActive) BuiltinPreviewPlayer.stop() }
     val roleMeta by vm.roleMeta.collectAsStateWithLifecycle()
     // 内置音色归属：目录 ID → 本地角色 ID（安装时写入的关联文件 + 老用户同名安全匹配回填）。
     val builtinLinks by vm.builtinLinks.collectAsStateWithLifecycle()
+    // 未下载内置音色的下载前试听（标准 MediaPlayer，与实时变声互斥）。
+    val audition by BuiltinPreviewPlayer.state.collectAsStateWithLifecycle()
+    // 离开音色库 / 切到后台：立即停止并释放试听播放器。
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) BuiltinPreviewPlayer.stop()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            BuiltinPreviewPlayer.stop()
+        }
+    }
     var libraryFilter by remember { mutableStateOf(LibraryFilter.ALL) }
     // 【第二波 5a】三个 Tab 共用同一个搜索词：我的 / 内置实时过滤，魔搭按它检索（留空则搜默认词）。
     var query by remember { mutableStateOf("") }
@@ -252,6 +268,7 @@ internal fun GlassRealModelScreen(
     }
     LaunchedEffect(sourceTab) {
         showFilters = false
+        if (sourceTab != 1) BuiltinPreviewPlayer.stop()
         // 切到「内置模型」每次都拉新；首次打开音色库（停在「我的模型」）也静默拉一次，老用户的内置角色才能及时对账回填。
         if (sourceTab == 1 || githubEntries.isEmpty()) refreshBuiltInModels()
         // 【第二波 5a】首次进入魔搭自动搜一次；之后只有共用搜索词变了才在切入时重搜，否则保留上次结果。
@@ -505,6 +522,17 @@ internal fun GlassRealModelScreen(
                             },
                             onDownload = if (installedRole == null && entryProgress == null) ({ startBuiltinDownload(entry) }) else null,
                             progress = entryProgress?.percent,
+                            // 未下载且目录带试听音频：封面左下角「▶ 试听」；已安装的照常走右下角的本地实时试听。
+                            audition = entry.previewAudioUrl?.takeIf { installedRole == null && entryProgress == null }?.let { url ->
+                                val active = audition.voiceId == entry.id
+                                CoverAuditionButton(
+                                    active = active,
+                                    playing = active && audition.playing,
+                                    progress = BuiltinPreviewPlayer::progress,
+                                    description = if (active) "停止试听：${entry.name}" else "试听：${entry.name}",
+                                    onClick = { BuiltinPreviewPlayer.toggle(context, entry.id, url) { message -> vm.postNotice(message) } },
+                                )
+                            },
                             cover = { m ->
                                 // 已安装：优先本地封面（安装时已自动保存），缺失再回退远程；未安装：直接显示目录里的真实封面。
                                 if (installedRole != null) RoleCoverView(installedRole.name, installedRole.dir, m, corner = 0.dp, revision = avatarRevision, fallbackCoverUrl = entry.coverUrl)

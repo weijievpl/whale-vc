@@ -362,4 +362,15 @@ class UniversalVoiceCatalogTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun previewAudioUrlIsOptionalAndOnlyPublicHttps() {
+        assertNull("旧目录没有该字段", singleEntry().previewAudioUrl)
+        val url = "https://github.com/weijievpl/whale-vc-models/releases/download/voices-v1/maobailing.m4a"
+        assertEquals(url, singleEntry(JSONObject().put("previewAudioUrl", url)).previewAudioUrl)
+        for (bad in listOf("http://example.com/a.mp3", "https://192.168.1.2/a.m4a", "https://localhost/a.mp3", "https://example.com:8443/a.mp3", "not a url")) {
+            val entry = singleEntry(JSONObject().put("previewAudioUrl", bad))
+            assertNull("不合规的试听地址只置空、不熔断条目：$bad", entry.previewAudioUrl)
+        }
+    }
 }
