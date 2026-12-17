@@ -29,7 +29,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.Alignment
@@ -265,6 +268,8 @@ internal fun ModelCoverCard(
     installed: Boolean = false,
     /** 副标题行数上限；内置 / 我的模型传 1，保证双列卡片绝对等高。 */
     subtitleLines: Int = 2,
+    /** 未下载内置音色的下载前试听（封面左下角）；与右下角的下载键各占 48dp 热区，互不误触。 */
+    audition: CoverAuditionButton? = null,
 ) {
     val cardShape = RoundedCornerShape(G.CARD_CORNER_DP.dp)
     val coverShape = RoundedCornerShape(G.COVER_CORNER_DP.dp)
@@ -325,6 +330,9 @@ internal fun ModelCoverCard(
                     onClick = preview.onClick,
                     modifier = Modifier.align(Alignment.BottomEnd),
                 )
+            }
+            if (audition != null && progress == null) {
+                CoverAuditionChip(audition, Modifier.align(Alignment.BottomStart))
             }
             if (progress != null) {
                 // 下载中：封面压暗 + 进度环 + 百分比（只随 5% 档位变化重绘这一张卡）。
@@ -390,6 +398,65 @@ private fun CoverRoundButton(
             contentAlignment = Alignment.Center,
         ) {
             WhaleGlyphIcon(glyph, tint = ink, size = (visualSize * 0.5f).dp)
+        }
+    }
+}
+
+/** 下载前试听按钮的状态：[active] 这张卡正在取音频或播放；[progress] 只在绘制阶段读。 */
+internal data class CoverAuditionButton(
+    val active: Boolean,
+    val playing: Boolean,
+    val progress: () -> Float,
+    val description: String,
+    val onClick: () -> Unit,
+)
+
+/**
+ * 封面左下角的下载前试听：平时是轻盈的「▶ 试听」小胶囊；取音频 / 播放中变成 ■ + 环形进度。
+ * 48dp 热区；播放中逐帧刷新进度环，只在绘制阶段读，不重组整张卡。
+ */
+@Composable
+private fun CoverAuditionChip(button: CoverAuditionButton, modifier: Modifier = Modifier) {
+    val ink = GlassPalette.libraryCoverButtonInk()
+    val frame = remember { mutableLongStateOf(0L) }
+    if (button.active) LaunchedEffect(Unit) { while (true) withFrameNanos { frame.longValue = it } }
+    Box(
+        modifier.heightIn(min = G.TOUCH_TARGET_DP.dp).widthIn(min = G.TOUCH_TARGET_DP.dp)
+            .clickable(role = Role.Button, onClickLabel = button.description, onClick = button.onClick)
+            .semantics {
+                contentDescription = button.description
+                stateDescription = when {
+                    button.playing -> "试听中"
+                    button.active -> "正在加载试听"
+                    else -> "未试听"
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (button.active) {
+            val track = GlassPalette.libraryProgressTrack()
+            val playingInk = GlassPalette.libraryPlayingButtonInk()
+            Box(
+                Modifier.size(G.PLAY_BUTTON_VISUAL_DP.dp).clip(CircleShape).background(GlassPalette.libraryPlayingButtonBg())
+                    .drawBehind {
+                        frame.longValue
+                        drawProgressArc((button.progress() * 100f).toInt(), track, playingInk, 2.dp.toPx())
+                    }
+                    .clearAndSetSemantics { },
+                contentAlignment = Alignment.Center,
+            ) {
+                WhaleGlyphIcon(WhaleGlyph.STOP, tint = playingInk, size = 14.dp)
+            }
+        } else {
+            Row(
+                Modifier.height(30.dp).clip(GlassPalette.PillShape).background(GlassPalette.libraryPlayButtonBg())
+                    .padding(horizontal = 10.dp).clearAndSetSemantics { },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                WhaleGlyphIcon(WhaleGlyph.PLAY, tint = ink, size = 12.dp)
+                Text("试听", color = ink, fontSize = WhaleType.Micro, fontWeight = FontWeight(700), maxLines = 1)
+            }
         }
     }
 }
