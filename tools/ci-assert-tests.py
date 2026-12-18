@@ -132,8 +132,13 @@ import xml.etree.ElementTree as ET
 # Builtin voice preview before download (previewAudioUrl, public-HTTPS 1 MiB cache, MediaPlayer exclusive with realtime) (+5=1657); only increase.
 # Rack scene-preset card (one-tap rack + voiceprint pitch, single guide bar) and builtin covers in My Models / mini bar / bus hero (+4=1661); only increase.
 # Zero-fake-feature: hide the offline audio-file conversion entry + workshop dialog until native offline conversion is ported (+4=1665); only increase.
-# Audit F01: overlay permission is optional (island only); denying it no longer blocks the main page (+2=1667); only increase.
-DEFAULT_MIN_TESTS = 1667
+# Audit B01/E02: hot-swap publishes the new role's live params at the swap point (user edits win), calibration pitch recomputed for the current role (+9=1674); only increase.
+# Audit B02/B03: shell-mic empty pulls fall back at 25 instead of fatal stop at 20; RNNoise buffering never delivers raw + denoised twice (+4=1678); only increase.
+# Audit C01/C02/C10/C11: photo background import no longer always fails, preset gate release reaches the DSP, module count and deesser-threshold badge are truthful (+4=1682); only increase.
+# Audit C04/C06/C07/F05: real tier step in the latency panel, community import explains a missing .pth, retired Python debug actions removed, dead storage permission dropped (+4=1686); only increase.
+# Audit D01: legacy tools/release.sh retired (its --dry-run overwrote root update.json); releases only via release.yml (+1=1687); only increase.
+# Audit F01: overlay permission is optional (island only); denying it no longer blocks the main page (+2=1689); only increase.
+DEFAULT_MIN_TESTS = 1689
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
