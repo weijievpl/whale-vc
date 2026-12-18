@@ -637,11 +637,8 @@ fun GlassSettingsScreen(
             SectionLabel2("诊断")
             Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.SECTION_SPACING_DP.dp)) {
                 // ===== 【第二波 4b】端到端延迟：默认收成一行摘要，点开再看时间轴与分解 =====
-                val blkSec = when (nativeTier) {
-                    "power_save" -> 0.50
-                    "advanced" -> 0.25
-                    else -> 0.30
-                }
+                // 审查 C07：块长 / 步进直接取引擎档位（此前把步进算成「块长 − 0.10 s」，比实际少 100 ms）。
+                val tierSpec = com.rvc.app.nativeengine.NativeEngineConfig.Tier.fromPref(nativeTier)
                 var latencyOpen by remember { mutableStateOf(false) }
                 Column(
                     modifier = Modifier
@@ -711,7 +708,7 @@ fun GlassSettingsScreen(
                                 )
                                 Spacer(Modifier.height(10.dp))
                             } else Spacer(Modifier.height(12.dp))
-                            LatencyTimeline(blockSec = blkSec.toFloat(), lastBlockMs = lastBlockMs, reduceMotion = motionOff)
+                            LatencyTimeline(windowMs = tierSpec.windowMs, hopMs = tierSpec.blockMs, lastBlockMs = lastBlockMs, reduceMotion = motionOff)
                             Spacer(Modifier.height(8.dp))
                             Text(
                                 "时间轴示意：步进叠在块长内，推理位于块末；总延迟还受系统缓冲影响",
@@ -719,8 +716,8 @@ fun GlassSettingsScreen(
                                 color = GlassPalette.Ink3,
                             )
                             Spacer(Modifier.height(6.dp))
-                            LatencyInfoRow("块长", "%.2f s".format(blkSec), GlassPalette.Info)
-                            LatencyInfoRow("步进", "%.2f s".format((blkSec - 0.10).coerceAtLeast(0.05)), GlassPalette.Ok)
+                            LatencyInfoRow("块长", "%.2f s".format(tierSpec.windowMs / 1000.0), GlassPalette.Info)
+                            LatencyInfoRow("步进", "%.2f s".format(tierSpec.blockMs / 1000.0), GlassPalette.Ok)
                             LatencyInfoRow(
                                 "每块处理耗时",
                                 if (lastBlockMs > 0) "${lastBlockMs} ms" else "—",
@@ -1700,11 +1697,11 @@ private fun SkinPreview(id: String, modifier: Modifier = Modifier, swatchCorner:
     }
 }
 
-/** 内凹 3 轨重叠时间轴：真实按当前 blockSec 与实测 inferenceMs 绘制块长 / 步进 / 推理比例与毫秒刻度轴。 */
+/** 内凹 3 轨重叠时间轴：按引擎档位的窗口 / 步进与实测 inferenceMs 绘制块长 / 步进 / 推理比例与毫秒刻度轴。 */
 @Composable
-private fun LatencyTimeline(blockSec: Float, lastBlockMs: Long, reduceMotion: Boolean) {
-    val blockMs = (blockSec * 1000f).coerceIn(200f, 1200f)
-    val hopMs = (blockMs - 100f).coerceAtLeast(80f)
+private fun LatencyTimeline(windowMs: Int, hopMs: Int, lastBlockMs: Long, reduceMotion: Boolean) {
+    val blockMs = windowMs.toFloat().coerceIn(200f, 1200f)
+    val hopMs = hopMs.toFloat().coerceIn(50f, blockMs)
     val inferenceMs = lastBlockMs.coerceAtLeast(0L).toFloat()
     val displayInfMs = if (inferenceMs > 0f) inferenceMs else 60f
     val totalMs = (blockMs + displayInfMs).coerceAtLeast(blockMs + 100f)

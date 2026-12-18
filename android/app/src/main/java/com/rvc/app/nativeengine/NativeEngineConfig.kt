@@ -68,6 +68,17 @@ data class NativeEngineConfig(
 
         val blockMs: Int get() = block * 10
         val blockSamples: Int get() = block * (NativeRvcEngine.UPP)
+        /** 每次推理的窗口时长（含前瞻上下文），毫秒；步进为 [blockMs]。 */
+        val windowMs: Int get() = len * 10
+
+        companion object {
+            /** 设置项 `tier` 的字符串 → 档位（与引擎启动时同一映射，审查 C07：设置页显示也从这里取）。 */
+            fun fromPref(key: String?): Tier = when (key?.lowercase()) {
+                "power_save" -> POWER_SAVE
+                "advanced" -> ADVANCED
+                else -> STANDARD
+            }
+        }
     }
 
     /** 合成后端：只有 ORT 整图与 QNN EP 整图两档；NEON 分离声码器是 M3b 项，不留第三档。 */

@@ -210,37 +210,12 @@ fun DebugScreen(
                     ) {
                         Text(
                             text = "不启动麦克风、播放、注入或新页面。\n" +
-                                "顺序必须是：最小生命周期 → 单段真实 RVC → 三段真实 RVC → 116 段 development。\n" +
-                                "holdout 没有入口，必须在 development 结果审查后另行处理。\n" +
+                                "单段 / 三段 / 116 段真实基准依赖的旧 Python 运行器已在 M3 退役，入口已移除；" +
+                                "目前只保留最小生命周期验证，原生基准迁移后再恢复。\n" +
                                 "结果写入 App 私有目录和 /sdcard/RVC_UI_Audit/public_benchmark_v1/baseline_run/inapp_debug/。",
                             modifier = Modifier.padding(16.dp),
                             fontSize = 12.sp,
                         )
-                    }
-                }
-                item(key = "benchmark-gate-policy") {
-                    val policy by vm.benchmarkGatePolicy.collectAsStateWithLifecycle()
-                    val busy by vm.benchmarkBusy.collectAsStateWithLifecycle()
-                    Column {
-                        Text(
-                            text = "门策略：$policy（仅 Debug；不改正式引擎）",
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                            fontSize = 12.sp,
-                        )
-                        val rules = listOf(
-                            "current" to "当前正式门 0.030",
-                            "adaptive" to "自适应门（Round13）",
-                            "g6" to "当前门+G6 提前量（后处理）",
-                            "adaptive_g6" to "自适应门+G6 提前量（后处理）",
-                        )
-                        // Horizontal row keeps the vertical footprint inside a LazyColumn item.
-                        rules.forEach { (id, label) ->
-                            ActionButton(
-                                (if (policy == id) "● " else "○ ") + label,
-                                { if (!busy) vm.setBenchmarkGatePolicy(id) },
-                                Modifier.fillMaxWidth(),
-                            )
-                        }
                     }
                 }
                 item(key = "benchmark-buttons") {
@@ -249,21 +224,6 @@ fun DebugScreen(
                         ActionButton(
                             if (busy) "基准运行中…" else "开始基准最小生命周期验证",
                             { if (!busy) vm.runBenchmarkMinimal() },
-                            Modifier.fillMaxWidth(),
-                        )
-                        ActionButton(
-                            "开始单段真实基准测试",
-                            { if (!busy) vm.runBenchmarkSingle() },
-                            Modifier.fillMaxWidth(),
-                        )
-                        ActionButton(
-                            "开始三段真实基准测试",
-                            { if (!busy) vm.runBenchmarkThree() },
-                            Modifier.fillMaxWidth(),
-                        )
-                        ActionButton(
-                            "开始 116 段 development 基准测试",
-                            { if (!busy) vm.runBenchmarkDevelopment() },
                             Modifier.fillMaxWidth(),
                         )
                     }
@@ -410,35 +370,17 @@ fun DebugScreen(
                     Spacer(Modifier.width(8.dp))
                     ActionButton("QNN探针", { vm.runQnnProbe() }, Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
-                    ActionButton("3模型全检", { vm.runAllModels() }, Modifier.weight(1f))
-                }
-            }
-            item(key = "action-row2") {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    ActionButton("②拆分", { vm.runRoute2() }, Modifier.weight(1f))
-                    Spacer(Modifier.width(8.dp))
-                    ActionButton("iSTFT", { vm.runRoute2Istft() }, Modifier.weight(1f))
-                    Spacer(Modifier.width(8.dp))
-                    ActionButton("内存链路", { vm.runLiveIo() }, Modifier.weight(1f))
-                }
-            }
-            item(key = "action-row3") {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    ActionButton("模拟", { vm.runSim() }, Modifier.weight(1f))
-                    Spacer(Modifier.width(8.dp))
-                    ActionButton("实时", { vm.runLive() }, Modifier.weight(1f))
-                    Spacer(Modifier.width(8.dp))
                     ActionButton("测延迟", { vm.runLatencyTest() }, Modifier.weight(1f))
                 }
             }
-            item(key = "action-row4") {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    ActionButton("全链路", { vm.runFullChain() }, Modifier.weight(1f))
-                    Spacer(Modifier.width(8.dp))
-                    Spacer(Modifier.weight(1f))
-                    Spacer(Modifier.width(8.dp))
-                    Spacer(Modifier.weight(1f))
-                }
+            // 审查 C06：旧 Python/Chaquopy 调试项（3 模型全检、拆分测速、iSTFT、内存链路、模拟、实时、全链路、
+            // 离线跑块、逐阶段取证、gamma 对照、generator 契约、真实基准）点了只会返回 UNSUPPORTED，已从调试页移除。
+            item(key = "retired-debug-note") {
+                Text(
+                    text = "旧 Python 调试项（离线跑块、逐阶段取证、拆分测速、全链路、真实基准等）已随 M3 退役，入口已移除。",
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    fontSize = 12.sp,
+                )
             }
 
             // ---- 【v224 / A1】HTP 共享件部署 ----
@@ -495,106 +437,6 @@ fun DebugScreen(
                 }
             }
 
-            // ---- 【v224 / Q5+R1】离线跑 N 块 ----
-            // 这是唯一不用麦克风、不用前台、不用注入就能确认
-            // "App 内是否真走 HTP" 的手段。走的是与正式启动完全相同的链路。
-            item(key = "offline-title") { SmallTitle(text = "离线跑 N 块（不用麦克风）") }
-            item(key = "offline-buttons") {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    ActionButton("跑 20 块", { vm.runOfflineBlocks(20) }, Modifier.weight(1f))
-                    Spacer(Modifier.width(8.dp))
-                    ActionButton("跑 60 块", { vm.runOfflineBlocks(60) }, Modifier.weight(1f))
-                    Spacer(Modifier.width(8.dp))
-                    ActionButton("跑 120 块", { vm.runOfflineBlocks(120) }, Modifier.weight(1f))
-                }
-            }
-            // 【v239】只读最近真实麦克风录音，在生产链路每个处理边界导出 float32 WAV。
-            // 不启动前台、不重录、不注入；用于定位爆音首次出现的位置。
-            item(key = "stage-probe") {
-                ActionButton(
-                    "逐阶段 WAV 取证（最近真实录音）",
-                    { vm.runStageProbe() },
-                    Modifier.fillMaxWidth(),
-                )
-            }
-            item(key = "gamma-ab") {
-                ActionButton(
-                    "gamma 开/关单变量对照（最近真实录音）",
-                    { vm.runGammaAbProbe() },
-                    Modifier.fillMaxWidth(),
-                )
-            }
-            item(key = "gen-contract") {
-                ActionButton(
-                    "generator 输入/输出契约取证（最近真实录音）",
-                    { vm.runGenContractProbe() },
-                    Modifier.fillMaxWidth(),
-                )
-            }
-            // 【v229 / E1】同输入 A/B：同一份 wav 分别走 HTP 与 ORT CPU，
-            // 逐块比对 f0 有效帧数与音高曲线。
-            // 判据：若 CPU 得到 >=30/64 而 HTP 只有 ~4/64 → HTP 路径问题；
-            //       若两者都低 → 输入本身没音高（回到采集/削波问题）。
-            item(key = "ab-title") { SmallTitle(text = "同输入 A/B（HTP vs CPU）") }
-            item(key = "ab-buttons") {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    ActionButton("A/B 跑 40 块", { vm.runF0Ab(40) }, Modifier.weight(1f))
-                    Spacer(Modifier.width(8.dp))
-                    ActionButton("A/B 用原始采集", { vm.runF0AbOnRawCapture(40) }, Modifier.weight(1.3f))
-                }
-            }
-            item(key = "ab-out") {
-                val ab by vm.f0AbResult.collectAsStateWithLifecycle()
-                if (ab.isNotBlank()) {
-                    Card(
-                        modifier = Modifier
-                            .padding(horizontal = 12.dp)
-                            .padding(bottom = 8.dp),
-                    ) {
-                        Text(
-                            text = ab,
-                            modifier = Modifier.padding(16.dp),
-                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                            fontSize = 11.sp,
-                        )
-                    }
-                }
-            }
-            // 【v237 / R1】保存同一 mel 下 HTP/CPU 的原始概率张量；不依据
-            // "哪个 f0 多"挑布局，后续离线脚本只用余弦/argmax 比较。
-            item(key = "raw-f0-title") { SmallTitle(text = "RMVPE 原始张量对拍（HTP vs CPU）") }
-            item(key = "raw-f0-run") {
-                val raw by vm.f0RawDumpResult.collectAsStateWithLifecycle()
-                Column {
-                    ActionButton("Dump 5 块原始张量", { vm.runF0RawTensorDump() }, Modifier.fillMaxWidth())
-                    if (raw.isNotBlank()) {
-                        Card(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp),
-                        ) {
-                            Text(
-                                text = raw,
-                                modifier = Modifier.padding(16.dp),
-                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                                fontSize = 10.sp,
-                            )
-                        }
-                    }
-                }
-            }
-            // 【v237 / R5】ContentVec 同样必须数值对拍，不能因为 HTP 快就默认正确。
-            item(key = "raw-cv-title") { SmallTitle(text = "ContentVec 原始特征对拍（HTP vs CPU）") }
-            item(key = "raw-cv-run") {
-                val cvRaw by vm.cvRawDumpResult.collectAsStateWithLifecycle()
-                Column {
-                    ActionButton("Dump ContentVec embedding", { vm.runContentVecRawTensorDump() }, Modifier.fillMaxWidth())
-                    if (cvRaw.isNotBlank()) Card(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp),
-                    ) {
-                        Text(cvRaw, Modifier.padding(16.dp),
-                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 10.sp)
-                    }
-                }
-            }
             // 【v229 / E4-3】输出静音自检：引擎照常推理与注入，但不外放。
             // 若静音后采到的输入从高音变回正常男声 → 声学回灌成立。
             item(key = "mute-title") { SmallTitle(text = "E4-3 输出静音自检（验证回灌）") }
@@ -604,21 +446,6 @@ fun DebugScreen(
                     if (muted) "外放：已静音（点此恢复）" else "外放：正常（点此静音）",
                     { vm.setMutePlayback(!muted) },
                 )
-            }
-            item(key = "offline-out") {
-                val off by vm.offlineResult.collectAsStateWithLifecycle()
-                Card(
-                    modifier = Modifier
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 8.dp),
-                ) {
-                    Text(
-                        text = off,
-                        modifier = Modifier.padding(16.dp),
-                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                        fontSize = 11.sp,
-                    )
-                }
             }
 
             // ---- 延迟显示 ----
