@@ -137,7 +137,8 @@ import xml.etree.ElementTree as ET
 # Audit C01/C02/C10/C11: photo background import no longer always fails, preset gate release reaches the DSP, module count and deesser-threshold badge are truthful (+4=1682); only increase.
 # Audit C04/C06/C07/F05: real tier step in the latency panel, community import explains a missing .pth, retired Python debug actions removed, dead storage permission dropped (+4=1686); only increase.
 # Audit D01: legacy tools/release.sh retired (its --dry-run overwrote root update.json); releases only via release.yml (+1=1687); only increase.
-DEFAULT_MIN_TESTS = 1687
+# Audit F01: overlay permission is optional (island only); denying it no longer blocks the main page (+2=1689); only increase.
+DEFAULT_MIN_TESTS = 1689
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

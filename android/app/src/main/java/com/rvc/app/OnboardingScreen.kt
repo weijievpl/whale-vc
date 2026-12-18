@@ -138,13 +138,13 @@ internal fun OnboardingScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text("进入鲸变前 · 权限准备", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = GlassPalette.Ink)
-        Text("完成 5 项必选权限后即可进入。麦克风用于实时变声；其余权限帮助导入本地模型、保障后台运行并启用悬浮工作台。", fontSize = 13.sp, color = GlassPalette.Ink2)
+        Text("完成 4 项必选权限后即可进入。麦克风用于实时变声；其余权限帮助导入本地模型、保障后台运行。悬浮窗只用于灵动岛，可稍后再开。", fontSize = 13.sp, color = GlassPalette.Ink2)
         PermissionRow("麦克风权限", "实时变声采集必需", snapshot.microphone, "去授权") { request(RequiredPermission.MICROPHONE) }
         PermissionRow("全部文件访问", "读取/导入 .pth、.index 与角色目录必需", snapshot.allFiles, "去授权") { request(RequiredPermission.ALL_FILES) }
         PermissionRow("后台无限制", "忽略电池优化，降低 HyperOS/MIUI 后台中断风险", snapshot.backgroundUnrestricted, "去设置") { request(RequiredPermission.BACKGROUND_UNRESTRICTED) }
         PermissionRow("常驻通知", "前台服务保活与通知栏停止入口必需", snapshot.notifications, "去授权") { request(RequiredPermission.NOTIFICATIONS) }
-        PermissionRow("悬浮窗权限", "灵动岛需要显示在其他应用上层", snapshot.overlay, "去授权") { request(RequiredPermission.OVERLAY) }
         Text("推荐设置（可选）", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = GlassPalette.Ink, modifier = Modifier.padding(top = 8.dp))
+        PermissionRow("悬浮窗权限", "灵动岛需要显示在其他应用上层；不开也能正常变声", snapshot.overlay, "去授权", optional = true) { request(RequiredPermission.OVERLAY) }
         PermissionRow("应用内更新安装", "允许安装已校验的应用内更新", optionalInstallGranted, "去设置", optional = true) {
             if (Build.VERSION.SDK_INT >= 26) openSystemIntent(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
         }
