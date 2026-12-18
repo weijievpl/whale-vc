@@ -258,6 +258,10 @@ internal data class NativeHotSwapRequest(
     val roleId: String,
     val roleDir: File,
     val onFallback: ((String) -> Unit)? = null,
+    /** 新角色的实时参数：与新生成器在同一切换点生效（审查 B01）。null = 沿用当前参数。 */
+    val params: LiveVoiceParams? = null,
+    /** 请求时刻的参数快照；落地时若参数已被用户改过（不再是它）则不覆盖。 */
+    val paramsBase: LiveVoiceParams? = null,
 )
 
 /** Return a reason when the target generator cannot share the running feature contract. */
@@ -555,6 +559,9 @@ class NativeRvcEngine(
         val qnnContext: NativeQnn.QnnContext?,
         val index: FaissIvfIndex?,
         val embeddingDim: Int,
+        /** 热切换候选携带的新角色参数（初始生成器为 null）。 */
+        val params: LiveVoiceParams? = null,
+        val paramsBase: LiveVoiceParams? = null,
     ) {
         @Volatile var qnnBroken = false
         /** 【声学 A3】相位锁定是否真正生效：改写后的模型声明了 ph0 输入（PhaseLock.prepare 失败时回退原模型，没有 ph0）。 */
@@ -661,10 +668,11 @@ class NativeRvcEngine(
      * 实时音色参数（PR-D2a / P2-13）：UI 线程整体替换不可变快照，特征线程每块开头读一次。
      * 不触碰 Oboe 回调、输出环写者或热切换代际闸门。
      */
-    @Volatile private var liveParams: LiveVoiceParams = LiveVoiceParams.from(config)
+    private val liveParamsCell = SnapshotCell(LiveVoiceParams.from(config))
+    private val liveParams: LiveVoiceParams get() = liveParamsCell.value
 
     fun updateLiveParams(params: LiveVoiceParams) {
-        liveParams = params
+        liveParamsCell.set(params)
     }
 
     fun currentLiveParams(): LiveVoiceParams = liveParams
@@ -1194,11 +1202,12 @@ class NativeRvcEngine(
      * owned by AppAudioPreview; an incompatible or failed shadow load returns false/Callback so
      * the caller can use its existing stop-and-restart path.
      */
-    fun requestRoleHotSwap(targetRoleDir: File, onFallback: (String) -> Unit): Boolean {
+    fun requestRoleHotSwap(targetRoleDir: File, params: LiveVoiceParams? = null, onFallback: (String) -> Unit): Boolean {
         if (!running) return false
         val current = activeGenerator ?: return false
         if (current.role.dir.absoluteFile == targetRoleDir.absoluteFile) {
             hotSwapCoordinator?.cancelPending()
+            params?.let { liveParamsCell.set(it) }
             _hotSwapState.value = NativeHotSwapState.Applied(current.role.vid)
             onStatus("已保持当前角色 ${current.role.vid}，音频流保持运行")
             return true
@@ -1207,11 +1216,17 @@ class NativeRvcEngine(
         val coordinator = hotSwapCoordinator ?: return false
         val roleId = targetRoleDir.name
         return coordinator.request(
-            NativeHotSwapRequest(roleId, targetRoleDir) { reason ->
-                if (running && _hotSwapState.value == NativeHotSwapState.Fallback(roleId, reason)) {
-                    onFallback(reason)
-                }
-            },
+            NativeHotSwapRequest(
+                roleId,
+                targetRoleDir,
+                onFallback = { reason ->
+                    if (running && _hotSwapState.value == NativeHotSwapState.Fallback(roleId, reason)) {
+                        onFallback(reason)
+                    }
+                },
+                params = params,
+                paramsBase = params?.let { liveParams },
+            ),
         )
     }
 
@@ -1268,7 +1283,10 @@ class NativeRvcEngine(
                     }.getOrNull()
                 }
             }
-            return GeneratorSession(targetRole, targetOrtSession, targetQnn, targetQnnCtx, targetIndex, targetEmb)
+            return GeneratorSession(
+                targetRole, targetOrtSession, targetQnn, targetQnnCtx, targetIndex, targetEmb,
+                params = request.params, paramsBase = request.paramsBase,
+            )
         } catch (t: Throwable) {
             runCatching { targetQnn?.closeOwned() }
             runCatching { targetOrt?.closeOwned() }
@@ -1303,6 +1321,10 @@ class NativeRvcEngine(
         qnnCtx = candidate.qnnContext
         netGEmb = candidate.embeddingDim
         backendInUse = if (candidate.qnn != null) "QNN" else "ORT"
+        // 审查 B01：新角色的移调 / 检索 / 保护 / 包络与新生成器同一切换点发布；加载期间用户改过则以用户为准。
+        val nextParams = candidate.params
+        val baseParams = candidate.paramsBase
+        if (nextParams != null && baseParams != null) liveParamsCell.replaceIfSame(baseParams, nextParams)
         hotSwapCrossfadePending = true
         return old
     }

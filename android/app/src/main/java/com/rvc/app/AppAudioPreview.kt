@@ -331,9 +331,18 @@ object AppAudioPreview {
      * Forward a compatible-role request without rebuilding AudioRecord/AudioTrack or the
      * injection session. A shadow-load failure uses the existing stop-and-restart UI path.
      */
-    fun requestNativeRoleHotSwap(roleDir: java.io.File, onFallback: (String) -> Unit): Boolean {
+    fun requestNativeRoleHotSwap(
+        roleDir: java.io.File,
+        key: Int,
+        rms: Float,
+        indexRate: Float,
+        protect: Float,
+        onFallback: (String) -> Unit,
+    ): Boolean {
         val engine = activeNativeEngine?.takeIf { it.running } ?: return false
-        return engine.requestRoleHotSwap(roleDir) { reason ->
+        // 审查 B01：新角色恢复出的四项参数随新生成器同一切换点生效，不再沿用旧角色的快照。
+        val params = com.rvc.app.nativeengine.LiveVoiceParams.clamped(key.toFloat(), indexRate, rms, protect)
+        return engine.requestRoleHotSwap(roleDir, params) { reason ->
             if (activeNativeEngine === engine && engine.running) {
                 stop()
                 onFallback(reason)

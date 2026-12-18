@@ -669,7 +669,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         updateRoleMeta { markUsed(id, usedAt) }
         restoreParams(id)
         if (AppAudioPreview.isRunning()) {
-            val accepted = AppAudioPreview.requestNativeRoleHotSwap(selected.dir) { reason ->
+            val restored = params()
+            val accepted = AppAudioPreview.requestNativeRoleHotSwap(
+                selected.dir, restored.key, restored.rms, restored.idx, restored.prot,
+            ) { reason ->
                 // The preview bridge has already stopped its local workers. Force the regular
                 // lifecycle-serialized stop transaction as well, so injection/service state is
                 // released instead of being left behind by a local-only stop.
@@ -3198,7 +3201,13 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val _lastCalibration = MutableStateFlow<VoiceAutoCalibrator.Result?>(null)
     val lastCalibration: StateFlow<VoiceAutoCalibrator.Result?> = _lastCalibration.asStateFlow()
 
-    fun recordCalibration(result: VoiceAutoCalibrator.Result) { _lastCalibration.value = result }
+    /** 本次校准时的当前模型（审查 E02：换模型后不沿用旧模型算出的半音数）。 */
+    @Volatile private var lastCalibrationRoleId: String? = null
+
+    fun recordCalibration(result: VoiceAutoCalibrator.Result) {
+        lastCalibrationRoleId = _currentRoleId.value
+        _lastCalibration.value = result
+    }
 
     /** 【声学 C1】个人声纹档案：只存统计量（一行数字），不存录音；可随时删除。 */
     private val _voiceProfile = MutableStateFlow(
@@ -3320,8 +3329,13 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         // 【声学 C1】本次没录但有保存的声纹档案：用档案音高中位对准当前角色的参考音高。
         val profile = _voiceProfile.value
         val roleF0 = currentRoleRefF0()
-        val calibratedPitch = calibration?.plans?.firstOrNull()?.pitchShift
-            ?: if (profile != null && roleF0 != null) RackGuidePolicy.pitchToward(profile.f0P50, roleF0) else null
+        val calibratedPitch = RackGuidePolicy.calibratedPitch(
+            planPitch = calibration?.plans?.firstOrNull()?.pitchShift,
+            calibrationMedianHz = calibration?.medianF0,
+            calibratedForCurrentRole = calibration != null && lastCalibrationRoleId == _currentRoleId.value,
+            profileMedianHz = profile?.f0P50,
+            roleRefHz = roleF0,
+        )
         val pitch = RackGuidePolicy.pitchFor(hint, calibratedPitch)
         applyRackPreset(scene)
         applyVoiceHint(hint)
