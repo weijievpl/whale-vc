@@ -222,6 +222,17 @@ inline BiquadCoefficients makeHighpass(float frequency, float sampleRate) {
             (1.0f - alpha) / a0};
 }
 
+// First-order (bilinear) high-pass in biquad form (b2 = a2 = 0). For this filter |H|^2 == Re(H)
+// at every frequency, so y = x - a * H(x) with 0 <= a <= 1 satisfies |1 - a H| <= 1: applying a
+// gain reduction through it can never lift any frequency (audit E01).
+inline BiquadCoefficients makeFirstOrderHighpass(float frequency, float sampleRate) {
+    const float pi = 3.14159265358979323846f;
+    const float hz = clampFinite(frequency, 10.0f, sampleRate * 0.45f, 80.0f);
+    const float k = std::tan(pi * hz / sampleRate);
+    const float norm = 1.0f / (1.0f + k);
+    return {norm, -norm, 0.0f, (k - 1.0f) * norm, 0.0f};
+}
+
 inline BiquadCoefficients makePeaking(float frequency, float gainDb, float q,
                                       float sampleRate) {
     const float pi = 3.14159265358979323846f;
@@ -403,9 +414,12 @@ public:
                 sample *= state.gateGain;
             }
             if (config_.deesserEnabled) {
-                // Split band: band = high-passed sibilance region, rest = sample - band.
-                // Only the band is gain-reduced, so rest + band * 1 reconstructs the input exactly.
+                // Detection: 2nd-order high-pass sidechain (selective). Application: a 1st-order
+                // split, so sample - (1 - g) * applyBand never exceeds unity gain at any frequency
+                // (audit E01: subtracting a 2nd-order band lifted ~1 dB below/around the cutoff).
+                // g == 1 still reconstructs the input exactly.
                 const float band = detail::runBiquad(sample, deesserBand_, state.deesser);
+                const float applyBand = detail::runBiquad(sample, deesserApplyBand_, state.deesserApply);
                 const float bandMagnitude = std::fabs(band);
                 state.deesserEnvelope = bandMagnitude >= state.deesserEnvelope ? bandMagnitude :
                     bandMagnitude + deesserRelease_ * (state.deesserEnvelope - bandMagnitude);
@@ -415,7 +429,7 @@ public:
                 const float targetGain = cutDb > 0.0f ? detail::dbToLinear(-cutDb) : 1.0f;
                 const float coefficient = targetGain < state.deesserGain ? deesserAttack_ : deesserRelease_;
                 state.deesserGain = targetGain + coefficient * (state.deesserGain - targetGain);
-                sample = (sample - band) + band * state.deesserGain;
+                sample = (sample - applyBand) + applyBand * state.deesserGain;
             }
             if (config_.compressorEnabled) {
                 const float magnitude = std::fabs(sample);
@@ -490,6 +504,7 @@ private:
                                                   config_.eqQ[i], sampleRate_);
         }
         deesserBand_ = detail::makeHighpass(config_.deesserFrequencyHz, sampleRate_);
+        deesserApplyBand_ = detail::makeFirstOrderHighpass(config_.deesserFrequencyHz, sampleRate_);
     }
 
     static std::array<std::size_t, kReverbLines> makeReverbDelays(uint32_t sampleRate) {
@@ -515,6 +530,7 @@ private:
         float compressorEnvelope = 0.0f;
         float compressorGain = 1.0f;
         detail::BiquadState deesser{};
+        detail::BiquadState deesserApply{};
         float deesserEnvelope = 0.0f;
         float deesserGain = 1.0f;
         std::array<std::array<float, kReverbCapacity>, kReverbLines> reverb{};
@@ -538,6 +554,7 @@ private:
     float deesserAttack_;
     float deesserRelease_;
     detail::BiquadCoefficients deesserBand_{};
+    detail::BiquadCoefficients deesserApplyBand_{};
     std::array<std::size_t, kReverbLines> reverbDelays_;
     std::unique_ptr<float[]> inputScratch_;
     std::unique_ptr<float[]> outputScratch_;
