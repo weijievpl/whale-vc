@@ -163,9 +163,8 @@ object EchidnaRackPresets {
     /**
      * 实时参数是否等于某个预设。
      *
-     * 只比 UI 真正写入的字段：`RvcViewModel` 对 `gateReleaseMs` 既没有 StateFlow 也没有
-     * setter，界面无法读回它，所以它不参与比对（否则永远匹配不上）。
-     * 其余字段全部由预设点击回调写入，因此该判定与"用户看到的状态"严格一致。
+     * 只比用户在界面上能改的字段：`gateReleaseMs` 没有界面滑块，只随预设写入，不参与比对。
+     * 审查 C11：去齿音开着时，它的门限也是用户可调的参数，改了就应显示「自定义」。
      */
     fun matches(preset: Preset, live: EchidnaRack.Params): Boolean {
         val p = preset.params
@@ -180,6 +179,7 @@ object EchidnaRackPresets {
             live.highpassOn == p.highpassOn &&
             live.highpassHz == p.highpassHz &&
             live.deesserOn == p.deesserOn &&
+            (!p.deesserOn || live.deesserThresholdDb == p.deesserThresholdDb) &&
             live.reverbOn == p.reverbOn
     }
 

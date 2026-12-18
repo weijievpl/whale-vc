@@ -175,7 +175,17 @@ fun GlassSettingsScreen(
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching { settingsContext.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            photoImportScope.launch(kotlinx.coroutines.Dispatchers.IO) { themeStore.import(uri) }
+            photoImportScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                // 审查 C01：成功与失败都给一句真实反馈；失败时保留原背景。
+                val result = runCatching { themeStore.import(uri) }
+                    .getOrElse { com.rvc.app.theme.CustomThemeStore.ImportResult.Failed(it.message ?: it.javaClass.simpleName) }
+                vm.postNotice(
+                    when (result) {
+                        is com.rvc.app.theme.CustomThemeStore.ImportResult.Ok -> "照片背景已更新"
+                        is com.rvc.app.theme.CustomThemeStore.ImportResult.Failed -> "照片背景导入失败：${result.reason}，已保留原背景"
+                    },
+                )
+            }
         }
     }
     var advancedEngineOpen by remember { mutableStateOf(false) }
