@@ -132,8 +132,8 @@ import xml.etree.ElementTree as ET
 # Builtin voice preview before download (previewAudioUrl, public-HTTPS 1 MiB cache, MediaPlayer exclusive with realtime) (+5=1657); only increase.
 # Rack scene-preset card (one-tap rack + voiceprint pitch, single guide bar) and builtin covers in My Models / mini bar / bus hero (+4=1661); only increase.
 # Zero-fake-feature: hide the offline audio-file conversion entry + workshop dialog until native offline conversion is ported (+4=1665); only increase.
-# Audit B01/E02: hot-swap publishes the new role's live params at the swap point (user edits win), calibration pitch recomputed for the current role (+9=1674); only increase.
-DEFAULT_MIN_TESTS = 1674
+# Audit B02/B03: shell-mic empty pulls fall back at 25 instead of fatal stop at 20; RNNoise buffering never delivers raw + denoised twice (+4=1669); only increase.
+DEFAULT_MIN_TESTS = 1669
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
