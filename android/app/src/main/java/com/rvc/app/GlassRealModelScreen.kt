@@ -726,7 +726,8 @@ internal fun GlassRealModelScreen(
             },
             onImport = {
                 when {
-                    selectedPth == null -> Unit
+                    // 审查 C04：没选权重时点「下载并导入」要说清楚，不能毫无反应。
+                    selectedPth == null -> filesError = "请先在上方文件列表里选择一个 .pth 权重文件"
                     selectedPth?.sha256.isNullOrBlank() -> filesError = "所选 .pth 没有可验证的 SHA-256，已禁用下载"
                     selectedIndex != null && selectedIndex?.sha256.isNullOrBlank() -> filesError = "所选 .index 没有可验证的 SHA-256，已禁用整单导入"
                     else -> confirmCommunity = true

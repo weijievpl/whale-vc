@@ -1,0 +1,53 @@
+package com.rvc.app
+
+import com.rvc.app.nativeengine.NativeEngineConfig
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 审查 C04 / C06 / C07 / F05：显示与按钮名副其实。 */
+class UiTruthfulLabelsTest {
+    private fun src(rel: String): String =
+        File("src/main/$rel").let { if (it.exists()) it.readText() else File("android/app/src/main/$rel").readText() }
+            .replace("\r\n", "\n")
+
+    @Test fun latencyPanelShowsTheRealTierStep() {
+        assertEquals(NativeEngineConfig.Tier.STANDARD, NativeEngineConfig.Tier.fromPref(null))
+        assertEquals(NativeEngineConfig.Tier.POWER_SAVE, NativeEngineConfig.Tier.fromPref("power_save"))
+        assertEquals(NativeEngineConfig.Tier.ADVANCED, NativeEngineConfig.Tier.fromPref("ADVANCED"))
+        // 每次推进的就是 blockSamples：标准 300 / 省电 500 / 高级 250 ms（此前面板显示 200 / 400 / 150）。
+        assertEquals(listOf(300, 500, 250), listOf(NativeEngineConfig.Tier.STANDARD, NativeEngineConfig.Tier.POWER_SAVE, NativeEngineConfig.Tier.ADVANCED).map { it.blockMs })
+        assertEquals(listOf(350, 550, 350), listOf(NativeEngineConfig.Tier.STANDARD, NativeEngineConfig.Tier.POWER_SAVE, NativeEngineConfig.Tier.ADVANCED).map { it.windowMs })
+        val settings = src("java/com/rvc/app/GlassSettingsScreen.kt")
+        assertFalse("不再把步进算成块长减 0.10 s", settings.contains("blkSec - 0.10") || settings.contains("blockMs - 100f"))
+        assertTrue(settings.contains("LatencyInfoRow(\"步进\", \"%.2f s\".format(tierSpec.blockMs / 1000.0)"))
+        // 与引擎启动时的档位映射保持一致。
+        val preview = src("java/com/rvc/app/AppAudioPreview.kt")
+        assertTrue(preview.contains("\"power_save\" -> NativeEngineConfig.Tier.POWER_SAVE") && preview.contains("\"advanced\" -> NativeEngineConfig.Tier.ADVANCED"))
+    }
+
+    @Test fun communityImportWithoutWeightsExplainsInsteadOfDoingNothing() {
+        val screen = src("java/com/rvc/app/GlassRealModelScreen.kt")
+        assertFalse(screen.contains("selectedPth == null -> Unit"))
+        assertTrue(screen.contains("selectedPth == null -> filesError = "))
+    }
+
+    @Test fun debugPageNoLongerOffersRetiredPythonActions() {
+        val debug = src("java/com/rvc/app/DebugScreen.kt")
+        listOf(
+            "runOfflineBlocks(", "runStageProbe(", "runGammaAbProbe(", "runGenContractProbe(",
+            "runBenchmarkSingle(", "runBenchmarkThree(", "runBenchmarkDevelopment(",
+            "runAllModels(", "runRoute2(", "runRoute2Istft(", "runLiveIo(", "vm.runSim(", "vm.runLive(", "runFullChain(",
+            "runF0Ab(", "runF0AbOnRawCapture(", "runF0RawTensorDump(", "runContentVecRawTensorDump(",
+        ).forEach { assertFalse("调试页仍调用已退役接口 $it", debug.contains(it)) }
+        assertTrue("保留仍然真实可用的项", debug.contains("vm.runBenchmarkMinimal()") && debug.contains("vm.runQnnProbe()") && debug.contains("vm.runLatencyTest()"))
+        assertTrue(debug.contains("item(key = \"retired-debug-note\")"))
+    }
+
+    @Test fun manifestDropsThePermissionNoSupportedVersionCanUse() {
+        val manifest = src("AndroidManifest.xml")
+        assertFalse("minSdk 29 下 maxSdkVersion=28 的声明不适用于任何版本", manifest.contains("WRITE_EXTERNAL_STORAGE"))
+    }
+}
