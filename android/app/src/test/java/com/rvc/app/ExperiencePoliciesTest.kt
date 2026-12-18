@@ -38,7 +38,7 @@ class ExperiencePoliciesTest {
         assertFalse(PermissionSettingsPolicy.requiresResume(RequiredPermission.MICROPHONE, 35))
     }
 
-    @Test fun permissionGateRequiresAllFiveAndReportsMissingCountAndNextItem() {
+    @Test fun permissionGateRequiresAllFourAndReportsMissingCountAndNextItem() {
         val all = PermissionSnapshot.of(true, true, true, true, 35, true)
         assertTrue(all.allRequiredGranted()); assertEquals(0, all.missingCount()); assertNull(all.nextMissing())
         val permissions = listOf(
@@ -46,7 +46,6 @@ class ExperiencePoliciesTest {
             RequiredPermission.ALL_FILES to { m: Boolean -> PermissionSnapshot.of(true, m, true, true, 35, true) },
             RequiredPermission.BACKGROUND_UNRESTRICTED to { m: Boolean -> PermissionSnapshot.of(true, true, m, true, 35, true) },
             RequiredPermission.NOTIFICATIONS to { m: Boolean -> PermissionSnapshot.of(true, true, true, m, 35, true) },
-            RequiredPermission.OVERLAY to { m: Boolean -> PermissionSnapshot.of(true, true, true, true, 35, m) },
         )
         permissions.forEach { (expected, make) ->
             val snapshot = make(false)
@@ -55,9 +54,10 @@ class ExperiencePoliciesTest {
             assertEquals(expected, snapshot.nextMissing())
         }
         val allMissing=PermissionSnapshot.of(false,false,false,false,35,false)
-        assertEquals(5,allMissing.missingCount())
+        assertEquals(4,allMissing.missingCount())
         assertEquals(RequiredPermission.MICROPHONE,allMissing.nextMissing())
-        assertEquals(RequiredPermission.OVERLAY,PermissionSnapshot.of(true,true,true,true,35,false).nextMissing())
+        // 审查 F01：悬浮窗只服务灵动岛，拒绝它不阻断进入主页。
+        assertTrue(PermissionSnapshot.of(true,true,true,true,35,false).allRequiredGranted())
     }
 
     @Test fun notificationsAreAutoGrantedBelowAndroid13AndStoppedFeatureErrorsAreSuppressed() {

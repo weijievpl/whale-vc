@@ -74,6 +74,7 @@ internal data class PermissionSnapshot(
     val allFiles: Boolean,
     val backgroundUnrestricted: Boolean,
     val notifications: Boolean,
+    /** 悬浮窗只服务灵动岛：可选，不参与进入主页的必选判断（审查 F01）。 */
     val overlay: Boolean = true,
 ) {
     fun missing(): List<RequiredPermission> = buildList {
@@ -81,7 +82,6 @@ internal data class PermissionSnapshot(
         if (!allFiles) add(RequiredPermission.ALL_FILES)
         if (!backgroundUnrestricted) add(RequiredPermission.BACKGROUND_UNRESTRICTED)
         if (!notifications) add(RequiredPermission.NOTIFICATIONS)
-        if (!overlay) add(RequiredPermission.OVERLAY)
     }
     fun allRequiredGranted(): Boolean = missing().isEmpty()
     fun nextMissing(): RequiredPermission? = missing().firstOrNull()
