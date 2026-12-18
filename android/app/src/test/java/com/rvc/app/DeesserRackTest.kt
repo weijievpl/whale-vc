@@ -36,7 +36,7 @@ class DeesserRackTest {
         val process = hpp.substringAfter("int process(const float* input, float* output, std::size_t frames) {").substringBefore("uint32_t channels() const")
         val deess = process.indexOf("if (config_.deesserEnabled) {")
         assertTrue("EQ 之后、压缩之前", deess > process.indexOf("if (config_.eqEnabled) {") && deess < process.indexOf("if (config_.compressorEnabled) {"))
-        assertTrue("只压高频带，未触发时逐样本重建原信号", process.contains("sample = (sample - band) + band * state.deesserGain;"))
+        assertTrue("只压高频带，未触发时逐样本重建原信号", process.contains("sample = (sample - applyBand) + applyBand * state.deesserGain;"))
         assertTrue("4:1，最多压 maxCut", process.contains("std::min(config_.deesserMaxCutDb, overDb * 0.75f)"))
         assertTrue(hpp.contains("deesserBand_ = detail::makeHighpass(config_.deesserFrequencyHz, sampleRate_);"))
         assertFalse("process 里不分配", process.contains("new ") || process.contains("std::vector"))
