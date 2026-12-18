@@ -38,6 +38,29 @@ object RackGuidePolicy {
         return Math.round(12f * (kotlin.math.ln(targetF0 / userF0) / kotlin.math.ln(2f))).coerceIn(-24, 24)
     }
 
+    /**
+     * 审查 E02：场景移调采用哪一份声纹。
+     * - 本次 3 秒校准是对着「校准时的当前模型」算的：仍是同一模型时直接用它的首选方案；
+     * - 换了模型：用校准得到的音高中位对准**当前**模型的参考音高重算，不沿用旧模型的半音数；
+     *   当前模型没有参考音高时才退回首选方案；
+     * - 本次没校准：用保存的声纹档案对准当前模型；都没有则 null（由 [pitchFor] 取场景中点）。
+     */
+    fun calibratedPitch(
+        planPitch: Int?,
+        calibrationMedianHz: Float?,
+        calibratedForCurrentRole: Boolean,
+        profileMedianHz: Float?,
+        roleRefHz: Float?,
+    ): Int? {
+        if (calibrationMedianHz != null && calibrationMedianHz > 0f) {
+            if (calibratedForCurrentRole && planPitch != null) return planPitch
+            if (roleRefHz != null) pitchToward(calibrationMedianHz, roleRefHz)?.let { return it }
+            return planPitch
+        }
+        if (profileMedianHz != null && roleRefHz != null) return pitchToward(profileMedianHz, roleRefHz)
+        return null
+    }
+
     /** 校准给出的移调（null = 没校准）夹进场景范围；没校准时取范围中点。 */
     fun pitchFor(hint: EchidnaRackPresets.VoiceHint, calibratedPitch: Int?): Int =
         calibratedPitch?.coerceIn(hint.pitchMin, hint.pitchMax) ?: Math.round((hint.pitchMin + hint.pitchMax) / 2f)
