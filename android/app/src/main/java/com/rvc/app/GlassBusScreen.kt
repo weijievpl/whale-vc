@@ -505,12 +505,14 @@ fun GlassBusScreen(
                             )
                         }
 
-                        // ---- 离线音视频文件变声工坊 ----
-                        GlassEntrance(4) {
-                            OfflineConvertEntryCard(
-                                state = offlineConvert,
-                                onClick = { showOfflineConvert = true },
-                            )
+                        // ---- 离线音视频文件变声工坊：原生离线转换迁移完成前隐藏入口（零假功能） ----
+                        if (OfflineConvertFeature.ENTRY_VISIBLE) {
+                            GlassEntrance(4) {
+                                OfflineConvertEntryCard(
+                                    state = offlineConvert,
+                                    onClick = { showOfflineConvert = true },
+                                )
+                            }
                         }
                     }
                 },
@@ -518,7 +520,7 @@ fun GlassBusScreen(
         }
     }
 
-    if (showOfflineConvert) {
+    if (OfflineConvertFeature.ENTRY_VISIBLE && showOfflineConvert) {
         GlassOfflineConvertDialog(
             vm = vm,
             onDismiss = { showOfflineConvert = false },

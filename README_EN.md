@@ -149,7 +149,7 @@ flowchart LR
 
 ## Current Boundaries
 
-- **Offline audio-file conversion is unavailable.** The *Audio file conversion* entry on the Bus tab is still present, but the old Python inference backend was removed and native offline conversion has not been ported yet; tapping it reports a clear failure and produces no file.
+- **Offline audio-file conversion is unavailable.** The old Python inference backend was removed and native offline conversion has not been ported yet, so the *Audio file conversion* entry on the Bus tab is hidden for now and will return once the port is done.
 - **Device coverage.** On-device validation was done mainly on a Xiaomi 15 Pro / Android 17. Other devices, ROMs, root setups, and cutout geometries have not been covered one by one; reports are welcome in Issues.
 - **Off by default or experimental.** Formant shift, Oboe AAudio low-latency output (falls back to AudioTrack), DPDFNet denoising, and the Root volume-key path. CpuPin / ADPF auto-tiering and QNN NPU tiers other than V75 still need device calibration.
 - **Third-party app compatibility.** Apps may change their recording behavior between versions; injection compatibility depends on the actual app.

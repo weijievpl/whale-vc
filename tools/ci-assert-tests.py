@@ -131,7 +131,8 @@ import xml.etree.ElementTree as ET
 # HyperOS-style calibration recorder sheet (Canvas waveform, tnum clock, slim rack card, 2x2 targets) (+4=1652); only increase.
 # Builtin voice preview before download (previewAudioUrl, public-HTTPS 1 MiB cache, MediaPlayer exclusive with realtime) (+5=1657); only increase.
 # Rack scene-preset card (one-tap rack + voiceprint pitch, single guide bar) and builtin covers in My Models / mini bar / bus hero (+4=1661); only increase.
-DEFAULT_MIN_TESTS = 1661
+# Zero-fake-feature: hide the offline audio-file conversion entry + workshop dialog until native offline conversion is ported (+4=1665); only increase.
+DEFAULT_MIN_TESTS = 1665
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
