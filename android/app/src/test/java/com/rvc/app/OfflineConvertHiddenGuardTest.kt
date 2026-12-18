@@ -46,6 +46,6 @@ class OfflineConvertHiddenGuardTest {
             .map { it.name }
             .toList()
         assertEquals(listOf("GlassBusScreen.kt"), callers)
-        assertFalse("开关保持纯 JVM", src("OfflineConvertFeature.kt").contains("import android."))
+        assertFalse("开关保持纯 JVM", Regex("(?m)^\\s*import android\\.").containsMatchIn(src("OfflineConvertFeature.kt")))
     }
 }
