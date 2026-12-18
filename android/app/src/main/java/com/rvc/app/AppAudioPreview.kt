@@ -1383,6 +1383,8 @@ object AppAudioPreview {
                         r
                     }
                     if (sess.stopping) break
+                    // 审查 B02：shell 空拉取由 ShellMicHandoffPolicy 计数回退，不进本地零读的致命计数。
+                    if (usingShellMic && n == 0) { readPolicy.onEmptyShellPull(); continue }
                     if (!readPolicy.onRead(n)) continue
                     var s = 0.0; var pk = 0.0
                     for (i in 0 until n) {
@@ -1434,7 +1436,8 @@ object AppAudioPreview {
                         // PR-D3D：只送本次实际读到的 n 个样本；量程换算只在 C 层做一次，captureBuf 不被改写。
                         val m = rnn.process(captureBuf, n, rnnOut)
                         AudioMixBus.captureRawResidual(rawCopy, n, rnnOut, m)
-                        if (m > 0) {
+                        // 审查 B03：m == 0 表示还在攒帧，本次不投递；不能把这段原声先送出去。
+                        if (CaptureDenoiseDelivery.useDenoised(m)) {
                             block = rnnOut; nproc = m
                         }
                     }
