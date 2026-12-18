@@ -113,7 +113,9 @@ fun GlassRackScreen(
         animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(260),
         label = "rack-content-alpha",
     )
-    val activeModuleCount = listOf(hpOn, gateOn, eqOn, deessOn, compOn).count { it }
+    // 审查 C10：分子、分母来自同一组可见模块（高通 / 噪声门 / 均衡器 / 去齿音 / 压缩器）。
+    val rackModules = listOf(hpOn, gateOn, eqOn, deessOn, compOn)
+    val activeModuleCount = rackModules.count { it }
     // 预设胶囊的选中态不靠本地 remember，而是拿实时参数反查——用户手改任何一个
     // 滑杆，选中态就会自动熄灭，不会出现"显示已选中但参数早被改过"的假高亮。
     val liveRackParams = EchidnaRack.Params(
@@ -251,7 +253,7 @@ fun GlassRackScreen(
                     )
                     Spacer(Modifier.weight(1f))
                     Text(
-                        text = if (rackEnabled) "$activeModuleCount / 4 模块开启" else "直通旁路中",
+                        text = if (rackEnabled) "$activeModuleCount / ${rackModules.size} 模块开启" else "直通旁路中",
                         fontSize = WhaleType.Micro,
                         color = if (rackEnabled) GlassPalette.Primary else GlassPalette.Ink3,
                         fontWeight = FontWeight(600),

@@ -3098,6 +3098,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     val gateOn: StateFlow<Boolean> = _gateOn.asStateFlow()
     private val _gateThresholdDb = MutableStateFlow(core.prefs.getFloat("rack_gate_th", -50f))
     val gateThresholdDb: StateFlow<Float> = _gateThresholdDb.asStateFlow()
+    /** 审查 C02：门限释放时间只随场景预设写入（界面没有单独滑块），必须持久化并真正交给 DSP。 */
+    private val _gateReleaseMs = MutableStateFlow(core.prefs.getFloat("rack_gate_rel", EchidnaRack.Params().gateReleaseMs))
     private val _eqOn = MutableStateFlow(core.prefs.getBoolean("rack_eq_on", false))
     val eqOn: StateFlow<Boolean> = _eqOn.asStateFlow()
     private val _eqGains = MutableStateFlow(
@@ -3165,6 +3167,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _highpassHz.value = p.highpassHz
         _gateOn.value = p.gateOn
         _gateThresholdDb.value = p.gateThresholdDb
+        _gateReleaseMs.value = p.gateReleaseMs
         _eqOn.value = p.eqOn
         _eqGains.value = p.eqGains
         _compOn.value = p.compOn
@@ -3178,7 +3181,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val edit = core.prefs.edit()
             .putBoolean("rack_enabled", enabled)
             .putBoolean("rack_hpf_on", p.highpassOn).putFloat("rack_hpf_hz", p.highpassHz)
-            .putBoolean("rack_gate_on", p.gateOn).putFloat("rack_gate_th", p.gateThresholdDb)
+            .putBoolean("rack_gate_on", p.gateOn).putFloat("rack_gate_th", p.gateThresholdDb).putFloat("rack_gate_rel", p.gateReleaseMs)
             .putBoolean("rack_eq_on", p.eqOn)
             .putBoolean("rack_comp_on", p.compOn).putFloat("rack_comp_th", p.compThresholdDb)
             .putFloat("rack_comp_ratio", p.compRatio).putFloat("rack_comp_makeup", p.compMakeupDb)
@@ -3365,6 +3368,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             masterEnabled = _rackEnabled.value,
             gateOn = _gateOn.value,
             gateThresholdDb = _gateThresholdDb.value,
+            gateReleaseMs = _gateReleaseMs.value,
             eqOn = _eqOn.value,
             eqGains = _eqGains.value,
             compOn = _compOn.value,

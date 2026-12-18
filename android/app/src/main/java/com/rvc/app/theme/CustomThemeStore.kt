@@ -37,11 +37,21 @@ class CustomThemeStore(private val context: Context) {
     fun setBlur(value:Float){ val v=ThemeColorPolicies.clampBlur(value); prefs.edit().putFloat("blur",v).apply(); _blur.value=v }
     fun setOverlay(value:Float){ val v=ThemeColorPolicies.clampOverlay(value); prefs.edit().putFloat("overlay",v).apply(); _overlay.value=v }
     fun clear(){ imageFile.delete(); prefs.edit().remove("photo_color").remove("accent").apply(); changed() }
-    fun import(uri:Uri):Int? {
+    /** 导入结果：成功（可能没提取到主色）或失败原因。 */
+    sealed interface ImportResult {
+        data class Ok(val extractedColor:Int?) : ImportResult
+        data class Failed(val reason:String) : ImportResult
+    }
+
+    fun import(uri:Uri):ImportResult {
+        // 审查 C01：只探测尺寸时 decodeStream 按约定返回 null，结果在 outWidth / outHeight 里；不能拿返回值判失败。
         val opts=BitmapFactory.Options().apply { inJustDecodeBounds=true }
-        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,opts) } ?: return null
+        val probe=context.contentResolver.openInputStream(uri) ?: return ImportResult.Failed("无法读取所选文件")
+        probe.use { BitmapFactory.decodeStream(it,null,opts) }
+        if (opts.outWidth<=0 || opts.outHeight<=0) return ImportResult.Failed("不是可识别的图片格式")
         var sample=1; while(max(opts.outWidth,opts.outHeight)/sample>1080) sample*=2
-        val bitmap=context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,BitmapFactory.Options().apply { inSampleSize=sample; inPreferredConfig=Bitmap.Config.RGB_565 }) } ?: return null
+        val bitmap=context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,BitmapFactory.Options().apply { inSampleSize=sample; inPreferredConfig=Bitmap.Config.RGB_565 }) }
+            ?: return ImportResult.Failed("图片解码失败")
         return try {
             imageFile.parentFile?.mkdirs()
             FileOutputStream(imageFile).use { bitmap.compress(Bitmap.CompressFormat.JPEG,85,it) }
@@ -50,7 +60,9 @@ class CustomThemeStore(private val context: Context) {
             val extracted=ThemeColorPolicies.medianCut(pixels,5).firstOrNull()
             if (extracted != null) prefs.edit().putInt("photo_color",extracted).apply()
             changed()
-            extracted
+            ImportResult.Ok(extracted)
+        } catch (e: java.io.IOException) {
+            ImportResult.Failed("保存背景失败：${e.message ?: e.javaClass.simpleName}")
         } finally { bitmap.recycle() }
     }
     fun accentColor():Int?=if(prefs.contains("accent")) prefs.getInt("accent",0).takeIf { (it ushr 24) != 0 } else null
