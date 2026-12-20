@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -117,7 +118,7 @@ fun OfflineConvertEntryCard(
             )
             Text(
                 text = subtitle,
-                fontSize = 11.5.sp,
+                fontSize = 12.sp,
                 color = if (active) GlassPalette.Primary else GlassPalette.Ink3,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -150,6 +151,7 @@ fun GlassOfflineConvertDialog(
     val pitch = vm.paramsKey()
     val rms = vm.paramsRms()
     val idx = vm.paramsIdx()
+    val prot = vm.paramsProt()
 
     // A/B 试听播放器状态："orig" | "conv" | null
     var playingTrack by remember { mutableStateOf<String?>(null) }
@@ -204,6 +206,12 @@ fun GlassOfflineConvertDialog(
 
     DisposableEffect(Unit) {
         onDispose { stopPlayback() }
+    }
+
+    val saveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("audio/wav"),
+    ) { target ->
+        if (target != null) vm.exportOfflineResult(target)
     }
 
     val filePicker = rememberLauncherForActivityResult(
@@ -261,8 +269,8 @@ fun GlassOfflineConvertDialog(
                         fontWeight = FontWeight(700),
                     )
                     Text(
-                        text = "最长支持 5 分钟 · 自动复用当前模型与调参",
-                        fontSize = 11.5.sp,
+                        text = "最长 5 分钟 · 复用当前模型、调参与机架 · 导出 48kHz WAV",
+                        fontSize = 12.sp,
                         color = GlassPalette.Ink3,
                     )
                 }
@@ -308,7 +316,7 @@ fun GlassOfflineConvertDialog(
             ) {
                 Text(
                     text = curRoleName,
-                    fontSize = 13.5.sp,
+                    fontSize = 14.sp,
                     color = GlassPalette.Ink,
                     fontWeight = FontWeight(600),
                     maxLines = 1,
@@ -317,7 +325,7 @@ fun GlassOfflineConvertDialog(
                 )
                 val sign = if (pitch > 0) "+" else ""
                 Text(
-                    text = "音高 ${sign}${pitch} · RMS ${"%.2f".format(rms)} · 索引 ${"%.2f".format(idx)}",
+                    text = "音高 ${sign}${pitch} · 索引 ${"%.2f".format(idx)} · 保护 ${"%.2f".format(prot)} · 包络 ${"%.2f".format(rms)}",
                     fontSize = 11.sp,
                     color = GlassPalette.Ink2,
                     fontFamily = FontFamily.Monospace,
@@ -338,50 +346,6 @@ fun GlassOfflineConvertDialog(
                         .border(.7.dp, GlassPalette.Warn.copy(alpha = .32f), wellShape)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                 )
-            }
-
-            // 外部模型读取权限前置检测（返回前台自动刷新）
-            var permTick by remember { mutableStateOf(0) }
-            val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-            DisposableEffect(lifecycleOwner) {
-                val obs = androidx.lifecycle.LifecycleEventObserver { _, ev ->
-                    if (ev == androidx.lifecycle.Lifecycle.Event.ON_RESUME) permTick++
-                }
-                lifecycleOwner.lifecycle.addObserver(obs)
-                onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
-            }
-            val missingAllFiles = remember(permTick, currentRoleId) { vm.core.needsAllFilesAccess() }
-            if (missingAllFiles && state.error == null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(wellShape)
-                        .background(GlassPalette.Warn.copy(alpha = .11f))
-                        .border(.7.dp, GlassPalette.Warn.copy(alpha = .32f), wellShape)
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "读取 /sdcard/models 模型需开启「所有文件访问」权限",
-                        fontSize = 11.5.sp,
-                        color = GlassPalette.Warn,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = "去授权",
-                        fontSize = 11.5.sp,
-                        color = Color.White,
-                        fontWeight = FontWeight(700),
-                        modifier = Modifier
-                            .clip(GlassPalette.PillShape)
-                            .background(GlassPalette.Warn)
-                            .clickable(role = Role.Button, onClickLabel = "去授权所有文件访问") {
-                                runCatching { ctx.startActivity(vm.core.allFilesAccessIntent()) }
-                            }
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
-                }
             }
 
             // 进度区（转换中显示）
@@ -436,49 +400,19 @@ fun GlassOfflineConvertDialog(
                 }
             }
 
-            // 错误提示（若为存储权限不足，附带一键跳转授权按钮）
+            // 错误提示
             state.error?.let { err ->
-                val needStoragePerm = vm.core.needsAllFilesAccess() ||
-                    err.contains("所有文件访问") ||
-                    err.contains("error number 13") ||
-                    err.contains("EACCES")
-                Column(
+                Text(
+                    text = err,
+                    fontSize = 12.sp,
+                    color = GlassPalette.Danger,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(wellShape)
                         .background(GlassPalette.Danger.copy(alpha = .11f))
                         .border(.7.dp, GlassPalette.Danger.copy(alpha = .32f), wellShape)
                         .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = err,
-                        fontSize = 12.sp,
-                        color = GlassPalette.Danger,
-                    )
-                    if (needStoragePerm) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(GlassPalette.Danger.copy(alpha = .16f))
-                                .border(.8.dp, GlassPalette.Danger.copy(alpha = .45f), RoundedCornerShape(10.dp))
-                                .clickable(role = Role.Button, onClickLabel = "前往开启所有文件访问") {
-                                    vm.clearOfflineConvertError()
-                                    runCatching { ctx.startActivity(vm.core.allFilesAccessIntent()) }
-                                }
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "前往开启「所有文件访问」权限",
-                                fontSize = 12.5.sp,
-                                color = GlassPalette.Danger,
-                                fontWeight = FontWeight(700),
-                            )
-                        }
-                    }
-                }
+                )
             }
 
             // 转换结果 + A/B 对比试听 + 分享 WAV
@@ -505,9 +439,10 @@ fun GlassOfflineConvertDialog(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                val truncTag = if (res.truncated) " · 已截断至5分钟" else ""
+                                val truncTag = if (res.truncated) " · 已截断至 5 分钟" else ""
+                                val failTag = if (res.failedBlocks > 0) " · ${res.failedBlocks} 块失败已补静音" else ""
                                 Text(
-                                    text = "输出 ${"%.1f".format(res.outputDurationSec)}s · 耗时 ${"%.1f".format(res.elapsedMs / 1000.0)}s · RTF ${"%.2f".format(res.rtf)}x$truncTag",
+                                    text = "输出 ${"%.1f".format(res.outputDurationSec)}s · 耗时 ${"%.1f".format(res.elapsedMs / 1000.0)}s · RTF ${"%.2f".format(res.rtf)}x$truncTag$failTag",
                                     fontSize = 11.sp,
                                     color = GlassPalette.Ok,
                                     fontFamily = FontFamily.Monospace,
@@ -536,7 +471,19 @@ fun GlassOfflineConvertDialog(
                         }
 
                         OfflineActionPill(
-                            label = "分享 / 导出 WAV 到微信或文件管理器",
+                            label = "保存 48kHz WAV 到文件…",
+                            active = false,
+                            accent = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                stopPlayback()
+                                val base = res.sourceName.substringBeforeLast('.').ifBlank { "whale" }.take(60)
+                                saveLauncher.launch("${base}_鲸变.wav")
+                            },
+                        )
+
+                        OfflineActionPill(
+                            label = "分享 WAV 到微信或其他应用",
                             active = false,
                             accent = false,
                             modifier = Modifier.fillMaxWidth(),
@@ -622,13 +569,14 @@ private fun OfflineActionPill(
             .clip(shape)
             .background(bg)
             .border(.8.dp, border, shape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
-            fontSize = 12.5.sp,
+            fontSize = 13.sp,
             color = fg,
             fontWeight = FontWeight(600),
             maxLines = 1,

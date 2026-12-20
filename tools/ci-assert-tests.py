@@ -141,7 +141,8 @@ import xml.etree.ElementTree as ET
 # Audit E01: de-esser applies its cut through a first-order split so no frequency is ever lifted (+3=1692); only increase.
 # Audit E05 + S1-S3: output resampler 4-point cubic (linear kept as dev A/B, shared timeline), public-HTTPS/443 URL policy (CGNAT, multicast, numeric hosts), update APK verified as temp file before atomic rename (+14=1706); only increase.
 # P0 output sample rate: pthkit tails are 48k; generator output rate split from training sr (no 58.3 ms truncation, no -3.16/-7.02 st slowdown), legacy roles inferred from graph L + output dim, tier fallback checked, one-time recalibration notice (+9=1715); only increase.
-DEFAULT_MIN_TESTS = 1715
+# PR 2 native offline conversion: own ORT engine + detached rack handles, streamed decode/48k resample, sample-exact latency alignment, streaming PCM16 WAV, entry re-opened (+12=1727); only increase.
+DEFAULT_MIN_TESTS = 1727
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

@@ -42,11 +42,11 @@ WhaleVC converts your voice into any RVC voice model as you speak — entirely o
 | Acoustic de-robotization (A1–D3) | ✅ v0.9.5 | Knee limiter, F0 post-processing, phase-locked splicing, per-frame retrieval and protection, breath / transient preservation |
 | Two-stage rack, de-esser, scene presets | ✅ v0.9.5 | EQ / compressor / reverb now act after conversion; 9 one-tap scene presets |
 | Personal voiceprint and auto pitch on model switch | ✅ v0.9.5 | 5-second quick or 25-second fine calibration in an immersive recorder sheet |
-| Licensed built-in voice library | ✅ v0.9.5 | 11 permissively licensed voices, all with covers; 5 can be previewed before download |
+| Licensed built-in voice library | ✅ v0.9.5 | 11 permissively licensed voices, all with covers; 11/11 can be previewed before download |
 | Multi-core parallel inference and 120 Hz UI | ✅ v0.9.5 | HuBERT and pitch run in parallel; no full-screen offscreen blur |
 | Reproducible RNNoise v0.2 build | ✅ v0.9.5 | Official Xiph source compiled via CMake; prebuilt binary removed |
 | Accessibility-free volume-key control | ✅ | Shizuku dual engine / Root; every `AccessibilityService` removed |
-| Offline audio-file conversion | ⛔ unavailable | See [Current Boundaries](#current-boundaries) |
+| Offline audio-file conversion | 🧪 pending device check | Whole-file conversion on the native engine with the current voice, parameters and rack; original / converted A/B; 48 kHz WAV export; up to 5 minutes |
 
 ---
 
@@ -79,7 +79,7 @@ WhaleVC converts your voice into any RVC voice model as you speak — entirely o
 ### 4. Three-source model library: My models | Built-in | ModelScope
 
 - **Two-column cover grid** with selection outline, checkmark, and “In use” state, plus an inline **+ Import model** card; the `⋯` menu changes cover, renames, edits tags, or deletes.
-- **Built-in voices.** The official [`weijievpl/whale-vc-models`](https://github.com/weijievpl/whale-vc-models) catalog (`catalog.json`, `schema = 2`) lists 11 voices under Apache-2.0 / CC-BY-4.0 / MIT, all with covers; 5 offer a pre-download preview (public HTTPS, 1 MiB cache, mutually exclusive with live voice changing).
+- **Built-in voices.** The official [`weijievpl/whale-vc-models`](https://github.com/weijievpl/whale-vc-models) catalog (`catalog.json`, `schema = 2`) lists 11 voices under Apache-2.0 / CC-BY-4.0 / MIT, all with covers; 11/11 offer a pre-download preview (public HTTPS, 1 MiB cache, mutually exclusive with live voice changing).
 - **Covers.** HTTPS loading with strict validation (public HTTPS only, manual redirects, 2 MiB limit, format sniffing) and memory + disk caching. Built-in covers also appear in *My models*, the current-voice mini bar, and the Bus home. Local imports without a cover show a gradient placeholder.
 - **Filters and search.** All / Male / Female / Character / Recent, with one search term shared across the three tabs; downloads show a progress ring and a cancellable task bar.
 - **ModelScope.** Uses ModelScope's public search API; downloaded `.pth` / `.index` files are converted on device into local voices, and conversion can be cancelled.
@@ -150,7 +150,7 @@ flowchart LR
 
 ## Current Boundaries
 
-- **Offline audio-file conversion is unavailable.** The old Python inference backend was removed and native offline conversion has not been ported yet, so the *Audio file conversion* entry on the Bus tab is hidden for now and will return once the port is done.
+- **Offline audio-file conversion was just ported to the native engine.** The *Audio file conversion* entry on the Bus tab is back (separate engine instance, mutually exclusive with live voice changing, up to 5 minutes); speed and sound quality still need on-device checks. Offline conversion skips the capture-side RNNoise / GTCRN denoisers.
 - **Device coverage.** On-device validation was done mainly on a Xiaomi 15 Pro / Android 17. Other devices, ROMs, root setups, and cutout geometries have not been covered one by one; reports are welcome in Issues.
 - **Off by default or experimental.** Formant shift, Oboe AAudio low-latency output (falls back to AudioTrack), DPDFNet denoising, and the Root volume-key path. CpuPin / ADPF auto-tiering and QNN NPU tiers other than V75 still need device calibration.
 - **Third-party app compatibility.** Apps may change their recording behavior between versions; injection compatibility depends on the actual app.

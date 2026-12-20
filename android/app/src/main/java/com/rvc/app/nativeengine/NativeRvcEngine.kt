@@ -527,6 +527,11 @@ class NativeRvcEngine(
     private val telemetry: AudioTimelineTelemetry? = null,
     private val ringProbe: AudioTimelineTelemetry.RingProbe? = null,
     private val appContext: android.content.Context? = null,
+    /**
+     * 离线文件变声专用的独立后级机架（自有句柄，只在本引擎合成线程上用）。
+     * null = 实时会话，照旧走全局后级单例 [com.rvc.app.EchidnaRack.processPost]。
+     */
+    private val detachedPostRack: com.rvc.app.EchidnaRack.Detached? = null,
 ) {
     private class GeneratorSession(
         val role: StreamQdqRole,
@@ -1894,7 +1899,7 @@ class NativeRvcEngine(
         // 【声学 C3】输出侧共振峰偏移（默认关）：倒谱包络弯折，用生成器 50ms 前视补齐帧，不增加延迟、不改音高。
         if (acoustic.formantShift) formantShifter.process(output, output.size, spliced.nextTail, formantSt)
         // 【声学 B1】后级机架：EQ / 压缩 / 混响 / 限幅作用在变声后的声音上（合成线程，原生零分配；没有后级时直通）。
-        com.rvc.app.EchidnaRack.processPost(output, output.size)
+        if (detachedPostRack != null) detachedPostRack.processInPlace(output, output.size) else com.rvc.app.EchidnaRack.processPost(output, output.size)
         rememberOutputTail(output)
         onOutput(output)
         return output.size
@@ -1939,7 +1944,7 @@ class NativeRvcEngine(
                     sola.reset()
                     if (acoustic.formantShift) formantShifter.reset()
                     // 【声学 B1】静音块也过后级：混响尾巴与压缩释放自然收尾，不在门限处被一刀切断。
-                    com.rvc.app.EchidnaRack.processPost(output, output.size)
+                    if (detachedPostRack != null) detachedPostRack.processInPlace(output, output.size) else com.rvc.app.EchidnaRack.processPost(output, output.size)
                     rememberOutputTail(output)
                     onOutput(output)
                     val t3 = System.nanoTime()

@@ -132,6 +132,32 @@ object EchidnaRack {
 
     fun version(): Int = if (load()) nativeVersion() else 0
 
+    /**
+     * 离线文件变声专用的独立机架实例：自有原生句柄，不经过实时单例的 RCU 槽，与实时会话互不影响。
+     * 只由一个线程使用（前级在离线转换线程，后级在离线引擎的合成线程）；用完必须 [close]。
+     */
+    class Detached internal constructor(private var handle: Long, val maxFrames: Int) : java.io.Closeable {
+        /** 原地处理 [frames] 个采样；超过 [maxFrames] 或已关闭时原样返回 false。 */
+        fun processInPlace(buffer: FloatArray, frames: Int): Boolean {
+            val h = handle
+            if (h == 0L || frames <= 0 || frames > maxFrames || frames > buffer.size) return false
+            return EchidnaRack.nativeProcess(h, buffer, buffer, frames) == 0
+        }
+
+        override fun close() {
+            val h = handle
+            handle = 0L
+            if (h != 0L) EchidnaRack.nativeDestroy(h)
+        }
+    }
+
+    /** 建一个离线用的独立单声道机架；库不可用或创建失败返回 null（调用方按直通处理）。 */
+    fun createDetached(sampleRate: Int, json: String, maxFrames: Int): Detached? {
+        if (!load()) return null
+        val h = runCatching { nativeCreate(sampleRate, 1, 0, maxFrames, json) }.getOrDefault(0L)
+        return if (h == 0L) null else Detached(h, maxFrames)
+    }
+
     /** Rack controls serialized as the stable native DSP configuration schema. */
     data class Params(
         val masterEnabled: Boolean = true,
