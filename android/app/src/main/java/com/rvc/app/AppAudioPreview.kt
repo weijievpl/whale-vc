@@ -1150,8 +1150,17 @@ object AppAudioPreview {
         val activeShellMicToken = java.util.concurrent.atomic.AtomicLong(0L)
         // 路由重建后为新 AudioRecord 重新挂的回声消除（原 AEC 绑定在旧 audioSessionId 上）。
         val rebuiltAec = java.util.concurrent.atomic.AtomicReference<android.media.audiofx.AcousticEchoCanceler?>(null)
+        val shellPullBytes = ByteArray(INPUT_BLOCK * 2)
+        // B06：shell 并发麦的同步 Binder 拉取在独立读取线程上做（每会话一个，懒启动），采集线程只取现成数据。
+        val shellReader = ShellMicReader(
+            pull = { token, dst, scratch, max -> WhaleShizukuLauncher.pullShellMic(token, dst, scratch, max) },
+            scratch = shellPullBytes,
+            onReaderThreadStart = { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) },
+        )
         val captureClose = DelayedCloseHandoff {
             // 本会话私有：本地 AudioRecord、按 token 代际门控的 shell 并发麦、RNNoise 实例、重建后的 AEC。
+            // B06：读取线程可能还阻塞在远端调用里——只撤销代际让它返回后退出，不等待。
+            shellReader.shutdown()
             val currentLocal = activeLocalRecRef.getAndSet(null)
             runCatching { currentLocal?.stop() }; runCatching { currentLocal?.release() }
             runCatching { rebuiltAec.getAndSet(null)?.release() }
@@ -1179,7 +1188,6 @@ object AppAudioPreview {
         val captureBuf = FloatArray(INPUT_BLOCK)
         val inferBuf = FloatArray(INPUT_BLOCK)
         val pcm16 = ShortArray(INPUT_BLOCK)
-        val shellPullBytes = ByteArray(INPUT_BLOCK * 2)
         val rawCopy = FloatArray(INPUT_BLOCK)
         val gtcrnOut = FloatArray(INPUT_BLOCK)
         val rnnOut = FloatArray(INPUT_BLOCK + 480)
@@ -1198,7 +1206,21 @@ object AppAudioPreview {
             var rackBypassed = false
             var usingShellMic = false
             var lastShellMicFailMs = 0L
-            var consecutiveEmptyShellPulls = 0
+            // B06：shell 代际（读取线程按它拒收迟到包）；pending = 已启动 shell 麦、等首个有效包再交接。
+            var shellGen = 0L
+            var shellPending = false
+            var shellPendingSinceMs = 0L
+            var shellStartedA11y = false
+            var shellStartedSource = capSrc
+
+            // 放弃 / 回退 shell 麦：先撤销代际（迟到包作废），token 只停一次。
+            fun dropShellMic() {
+                shellReader.revoke()
+                shellGen = 0L
+                shellPending = false
+                val oldToken = activeShellMicToken.getAndSet(0L)
+                if (oldToken > 0L) WhaleShizukuLauncher.stopShellMic(oldToken)
+            }
 
             // PR-D3B：输入路由丢失后的受控重建。只在本 capture 线程执行（单写者）；
             // 返回 false = 会话已失效，调用方退出循环。新句柄与 begin/abandon 同锁做 owner CAS 后才发布。
@@ -1265,7 +1287,7 @@ object AppAudioPreview {
                             injectMode = VirtualMicEngine.currentMode,
                             injectRunning = VirtualMicEngine.isRunning(),
                             shizukuBound = WhaleShizukuLauncher.isBoundNoIpc(),
-                            usingShellMic = usingShellMic,
+                            usingShellMic = usingShellMic || shellPending,
                             nowMs = nowMs,
                             lastFailedAttemptMs = lastShellMicFailMs,
                         )
@@ -1284,8 +1306,23 @@ object AppAudioPreview {
                                 WhaleShizukuLauncher.stopShellMic(started.sessionToken)
                                 break
                             }
+                            // B06：先交给读取线程拉取，本地录音继续；首个有效包到了才释放本地 AudioRecord。
+                            shellGen = shellReader.arm(started.sessionToken)
+                            shellPending = true
+                            shellPendingSinceMs = nowMs
+                            shellStartedA11y = started.a11yActive
+                            shellStartedSource = started.effectiveSource
+                            core.logNative("[shell-mic] 已启动 token=${started.sessionToken}（${if (started.a11yActive) "A11Y " else ""}src=${started.effectiveSource}），等首包后交接")
+                        } else {
+                            lastShellMicFailMs = nowMs
+                            core.logNative("[shell-mic] 启动失败，维持本地 AudioRecord：${started.error}")
+                        }
+                    }
+                    if (shellPending) {
+                        val pendingNowMs = SystemClock.elapsedRealtime()
+                        if (shellReader.firstPacketReady(shellGen)) {
                             usingShellMic = true
-                            consecutiveEmptyShellPulls = 0
+                            shellPending = false
                             val oldLocal = activeLocalRecRef.getAndSet(null)
                             synchronized(stateLock) {
                                 holders[sid]?.rec = null
@@ -1293,40 +1330,42 @@ object AppAudioPreview {
                             }
                             runCatching { oldLocal?.stop() }
                             runCatching { oldLocal?.release() }
-                            val shellTag = if (started.a11yActive) {
-                                "SHELL_A11Y_${sourceName(started.effectiveSource)}(${started.effectiveSource})"
+                            val shellTag = if (shellStartedA11y) {
+                                "SHELL_A11Y_${sourceName(shellStartedSource)}($shellStartedSource)"
                             } else {
-                                "SHELL_${sourceName(started.effectiveSource)}(${started.effectiveSource})"
+                                "SHELL_${sourceName(shellStartedSource)}($shellStartedSource)"
                             }
                             AudioTimelineTelemetry.shared.updateSessionRuntimeFlags(
                                 captureSource = shellTag,
                                 injectMode = VirtualMicEngine.currentMode.name,
                                 injectRunning = true,
                             )
-                            core.logNative("[shell-mic] 已切换至 $shellTag token=${started.sessionToken} 并释放本地 AudioRecord")
-                        } else {
-                            lastShellMicFailMs = nowMs
-                            core.logNative("[shell-mic] 启动失败，维持本地 AudioRecord：${started.error}")
+                            core.logNative("[shell-mic] 已切换至 $shellTag token=${activeShellMicToken.get()} 并释放本地 AudioRecord")
+                        } else if (shellReader.remoteError(shellGen) || shellReader.remoteEmptyFallback(shellGen) ||
+                            pendingNowMs - shellPendingSinceMs > ShellMicHandoffPolicy.HANDOFF_TIMEOUT_MS
+                        ) {
+                            dropShellMic()
+                            lastShellMicFailMs = pendingNowMs
+                            core.logNative("[shell-mic] 未等到首个有效包，放弃交接，继续使用本地 AudioRecord")
                         }
                     }
                     val n = if (usingShellMic) {
-                        val token = activeShellMicToken.get()
-                        val pulled = WhaleShizukuLauncher.pullShellMic(token, pcm16, shellPullBytes, pcm16.size)
-                        if (pulled == 0) consecutiveEmptyShellPulls++ else if (pulled > 0) consecutiveEmptyShellPulls = 0
+                        // B06：只取读取线程攒好的现成包，不发同步 Binder；队空返回 0（不计入远端空回复）。
+                        val pulled = shellReader.poll(pcm16, shellGen)
+                        val remoteFailed = shellReader.remoteError(shellGen) ||
+                            shellReader.replyOverdue(shellGen, ShellMicHandoffPolicy.REPLY_TIMEOUT_NS)
                         if (ShellMicHandoffPolicy.shouldFallbackToLocalMic(
                                 usingShellMic = usingShellMic,
                                 injectMode = VirtualMicEngine.currentMode,
                                 injectRunning = VirtualMicEngine.isRunning(),
                                 shizukuBound = WhaleShizukuLauncher.isBoundNoIpc(),
-                                pullResult = pulled,
-                                consecutiveEmptyPulls = consecutiveEmptyShellPulls,
+                                pullResult = if (remoteFailed) -1 else pulled,
+                                consecutiveEmptyPulls = shellReader.remoteEmptyStreak(shellGen),
                             )
                         ) {
                             usingShellMic = false
-                            consecutiveEmptyShellPulls = 0
                             lastShellMicFailMs = SystemClock.elapsedRealtime()
-                            val oldToken = activeShellMicToken.getAndSet(0L)
-                            if (oldToken > 0L) WhaleShizukuLauncher.stopShellMic(oldToken)
+                            dropShellMic()
                             if (sess.stopping || !PreviewSession.isOwner(sid) || PreviewSession.isStopped(sid)) break
                             val reopened = openLocalRecord()
                             reopened.startRecording()
@@ -1350,7 +1389,7 @@ object AppAudioPreview {
                                 injectMode = VirtualMicEngine.currentMode.name,
                                 injectRunning = VirtualMicEngine.isRunning(),
                             )
-                            core.logNative("[shell-mic] shell 采集已断开（rc=$pulled），已回退至 App 本地 AudioRecord")
+                            core.logNative("[shell-mic] shell 采集已断开（rc=$pulled err=${shellReader.lastError}），已回退至 App 本地 AudioRecord")
                             continue
                         }
                         if (pulled > 0) for (i in 0 until pulled) captureBuf[i] = pcm16[i] / 32768.0f

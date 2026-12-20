@@ -17,6 +17,10 @@ internal object ShellMicHandoffPolicy {
     const val MAX_PULL_SAMPLES = 960
     /** Consecutive 0-sample pulls (~450 ms) before treating shell mic as stalled and falling back. */
     const val MAX_CONSECUTIVE_EMPTY_PULLS = 25
+    /** B06：当前 shell 代际最后一次远端回复距今超过它（远端调用挂住）即撤销代际、回退本地麦。 */
+    const val REPLY_TIMEOUT_NS = 600_000_000L
+    /** B06：启动 shell 麦后等首个有效包的上限；超时放弃交接，继续用本地麦。 */
+    const val HANDOFF_TIMEOUT_MS = 1_500L
 
     fun shouldAttemptShellMic(
         injectMode: InjectMode,
