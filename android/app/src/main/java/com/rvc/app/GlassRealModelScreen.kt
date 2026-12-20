@@ -62,6 +62,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -143,6 +146,14 @@ internal fun GlassRealModelScreen(
     var githubEntries by remember { mutableStateOf(emptyList<UniversalVoiceCatalog.UniversalVoiceEntry>()) }
     var githubError by remember { mutableStateOf<String?>(null) }
     var githubLoading by remember { mutableStateOf(false) }
+    // PR 4：自定义模型仓库订阅（默认空：只有官方源）。
+    var customSources by remember {
+        mutableStateOf(CatalogSources.decode(AppPrefs.of(context, PrefStore.MAIN).getString(CatalogSources.PREF_KEY, null)))
+    }
+    var catalogOrigins by remember { mutableStateOf(emptyMap<String, String>()) }
+    var customIssues by remember { mutableStateOf(emptyList<String>()) }
+    var showSources by remember { mutableStateOf(false) }
+    var sourcesChanged by remember { mutableStateOf(false) }
     var modelResults by remember { mutableStateOf(emptyList<ModelScopeCatalog.ModelCard>()) }
     var modelError by remember { mutableStateOf<String?>(null) }
     var modelLoading by remember { mutableStateOf(false) }
@@ -203,8 +214,25 @@ internal fun GlassRealModelScreen(
             ?: ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL
         githubLoading = true
         githubError = null
+        val enabledSources = customSources.filter { it.enabled }
         scope.launch {
-            val result = withContext(Dispatchers.IO) { ModelHubNetwork.fetchGitHubCatalog(githubInput) }
+            // 官方与已启用的自定义源并行拉取；合并时官方优先、同 id 先到先得（自定义条目不能冒名覆盖官方音色）。
+            val (official, customs) = withContext(Dispatchers.IO) {
+                coroutineScope {
+                    val o = async { ModelHubNetwork.fetchGitHubCatalog(githubInput) }
+                    val c = enabledSources.map { source -> async { source to ModelHubNetwork.fetchCustomCatalog(source.url) } }
+                    o.await() to c.awaitAll()
+                }
+            }
+            // 官方这次没拉到（断网 / 超时）时沿用上一次的官方条目，不让自定义源把官方列表挤掉。
+            val previousOrigins = catalogOrigins
+            val officialEntries = official.entries.ifEmpty { githubEntries.filter { it.id !in previousOrigins } }
+            val merged = CatalogSources.merge(officialEntries, customs.map { (source, r) -> source to r.entries })
+            val result = GitHubVoiceCatalogClient.Result(merged.entries, official.error)
+            vm.setCustomCatalogIds(merged.origins.keys)
+            catalogOrigins = merged.origins
+            customIssues = customs.mapNotNull { (source, r) -> r.error?.let { "${source.label}：$it" } } +
+                listOfNotNull(merged.droppedDuplicates.takeIf { it > 0 }?.let { "$it 个自定义条目与已有音色同 ID，已忽略" })
             // 刷新失败（断网 / 超时）时保留上一次拿到的目录，只提示原因，不把列表清空。
             if (result.entries.isNotEmpty() || githubEntries.isEmpty()) githubEntries = result.entries
             githubError = result.error
@@ -470,14 +498,25 @@ internal fun GlassRealModelScreen(
                         fullSpan("builtin-refresh") {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    githubError?.let { "刷新失败，显示上次的列表：$it" } ?: "官方精选 · 共 ${githubEntries.size} 个音色",
+                                    githubError?.let { "刷新失败，显示上次的列表：$it" } ?: if (catalogOrigins.isEmpty()) "官方精选 · 共 ${githubEntries.size} 个音色"
+                                    else "官方精选 ${githubEntries.size - catalogOrigins.size} · 自定义源 ${catalogOrigins.size} 个音色",
                                     color = if (githubError != null) GlassPalette.Warn else GlassPalette.Ink3,
                                     fontSize = WhaleType.Micro,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
+                                ModelActionPill("模型源", onClick = { showSources = true })
                                 ModelActionPill(if (githubLoading) "刷新中…" else "刷新", onClick = ::refreshBuiltInModels)
+                            }
+                        }
+                    }
+                    if (customSources.any { it.enabled }) {
+                        // 启用了任何自定义源：常驻免责声明与各源的刷新问题。
+                        fullSpan("builtin-custom-note") {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(CatalogSources.DISCLAIMER, color = GlassPalette.Warn, fontSize = WhaleType.Micro, fontWeight = FontWeight(600))
+                                customIssues.forEach { Text(it, color = GlassPalette.Ink3, fontSize = WhaleType.Micro, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                             }
                         }
                     }
@@ -490,7 +529,10 @@ internal fun GlassRealModelScreen(
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text("官方音色库筹备中，敬请期待", color = GlassPalette.Ink, fontSize = WhaleType.Body, fontWeight = FontWeight(700))
                                     Text("暂时没有可用的精选音色，请稍后再试。", color = GlassPalette.Ink2, fontSize = WhaleType.Micro)
-                                    ModelActionPill("刷新", accent = true, onClick = ::refreshBuiltInModels)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        ModelActionPill("刷新", accent = true, onClick = ::refreshBuiltInModels)
+                                        ModelActionPill("模型源", onClick = { showSources = true })
+                                    }
                                 }
                             }
                         }
@@ -508,6 +550,7 @@ internal fun GlassRealModelScreen(
                                 installedRole != null -> "已安装 · ${entry.license}"
                                 entryProgress != null -> if (plazaCancelling) "正在取消…" else "${entryProgress.phase} · ${entryProgress.percent}%"
                                 else -> ModelLibraryGeometry.builtinSizeLabel(entry.pth.size, entry.index?.size, entry.license)
+                                    .let { size -> if (entry.id in catalogOrigins) "自定义源 · $size" else size }
                             },
                             selected = selected,
                             installed = installedRole != null,
@@ -696,6 +739,25 @@ internal fun GlassRealModelScreen(
             onSetTags = { tags -> vm.setRoleTags(role.modelId, tags) },
             // 删除当前激活模型：ViewModel 删除事务先停止试听/注入，删除后自动切到下一个可用模型。
             onDelete = { vm.deleteRole(role.modelId) },
+        )
+    }
+    if (showSources) {
+        CatalogSourcesDialog(
+            sources = customSources,
+            officialUrl = githubInput,
+            onChange = { next ->
+                customSources = next
+                sourcesChanged = true
+                AppPrefs.of(context, PrefStore.MAIN).edit().putString(CatalogSources.PREF_KEY, CatalogSources.encode(next)).apply()
+            },
+            onDismiss = {
+                showSources = false
+                // 关闭时才重新拉取一次目录（连续增删不会触发多次网络请求）。
+                if (sourcesChanged) {
+                    sourcesChanged = false
+                    refreshBuiltInModels()
+                }
+            },
         )
     }
     if (showImportChooser) {

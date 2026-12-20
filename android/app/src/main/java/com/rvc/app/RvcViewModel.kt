@@ -202,12 +202,16 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun linkBuiltinCatalog(entries: List<UniversalVoiceCatalog.UniversalVoiceEntry>) {
         if (entries.isEmpty()) return
+        val customIds = customCatalogIds
         viewModelScope.launch(Dispatchers.IO) {
             val roles = _roles.value
             val refs = roles.map { r ->
                 BuiltinVoiceLink.RoleRef(r.modelId, BuiltinVoiceLink.read(r.dir)?.catalogId, RoleManager.isStreamQdqRole(r.dir))
             }
+            // PR 4：自定义源的条目只按安装时写下的关联文件（catalogId）认领，不做「同名」回填，
+            // 防止第三方目录用同名条目给用户自己的角色挂上封面 / 标签。
             val matches = BuiltinVoiceLink.match(entries.map { it.id to it.name }, refs)
+                .filter { (entryId, m) -> !m.legacy || entryId !in customIds }
             var backfilled = false
             var coverChanged = false
             for ((entryId, m) in matches) {
@@ -249,6 +253,13 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (saved) withContext(Dispatchers.Main) { _avatarRevision.value++ }
         }
+    }
+
+    /** 当前合并目录里来自自定义源的条目 id（音色库刷新目录时设置）。 */
+    @Volatile private var customCatalogIds: Set<String> = emptySet()
+
+    fun setCustomCatalogIds(ids: Set<String>) {
+        customCatalogIds = ids
     }
 
     /** 内置目录下载完成后用目录标签做初值；用户已编辑过的标签不覆盖。 */

@@ -43,6 +43,7 @@ WhaleVC converts your voice into any RVC voice model as you speak — entirely o
 | Two-stage rack, de-esser, scene presets | ✅ v0.9.5 | EQ / compressor / reverb now act after conversion; 9 one-tap scene presets |
 | Personal voiceprint and auto pitch on model switch | ✅ v0.9.5 | 5-second quick or 25-second fine calibration in an immersive recorder sheet |
 | Licensed built-in voice library | ✅ v0.9.5 | 11 permissively licensed voices, all with covers; 11/11 can be previewed before download |
+| Custom model-repository subscriptions | 🧪 pending device check | Only the official source by default; add your own public HTTPS `catalog.json` (same SHA-256-verified download flow); custom sources are their maintainers' responsibility |
 | Multi-core parallel inference and 120 Hz UI | ✅ v0.9.5 | HuBERT and pitch run in parallel; no full-screen offscreen blur |
 | Reproducible RNNoise v0.2 build | ✅ v0.9.5 | Official Xiph source compiled via CMake; prebuilt binary removed |
 | Accessibility-free volume-key control | ✅ | Shizuku dual engine / Root; every `AccessibilityService` removed |

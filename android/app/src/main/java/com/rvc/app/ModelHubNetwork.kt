@@ -78,6 +78,12 @@ object ModelHubNetwork {
         GitHubVoiceCatalogClient.fetch(rawCatalogUrl)
     }
 
+    /** v0.9.6 PR 4：用户订阅的自定义公网 HTTPS catalog.json（同一套解析与校验）。 */
+    suspend fun fetchCustomCatalog(url: String): GitHubVoiceCatalogClient.Result = withContext(Dispatchers.IO) {
+        currentCoroutineContext().ensureActive()
+        GitHubVoiceCatalogClient.fetchCustom(url)
+    }
+
     /** Searches public ModelScope models; the first page is intentionally limited to 20 results. */
     suspend fun searchModelScope(
         query: String,
