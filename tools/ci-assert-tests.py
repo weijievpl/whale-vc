@@ -144,7 +144,8 @@ import xml.etree.ElementTree as ET
 # PR 2 native offline conversion: own ORT engine + detached rack handles, streamed decode/48k resample, sample-exact latency alignment, streaming PCM16 WAV, entry re-opened (+12=1727); only increase.
 # PR 3 custom cover (photo picker, center square <=512px WebP <=300KB, restore default keeps pack art) + queued batch .pth/.zip import (x/y progress, per-item failure, cancel at safe points) (+11=1738); only increase.
 # PR 4 custom catalog sources: official-only default, public-HTTPS .json with per-hop redirect checks, official-first merge (no impersonation, no name-linking), disclaimer, same card/download flow (+9=1747); only increase.
-DEFAULT_MIN_TESTS = 1747
+# B05 local AudioTrack short-write resume (return-driven offset, <=3 attempts with gate, drop/err counters, sticky suspend to silent clock, single inject) (+9=1756); only increase.
+DEFAULT_MIN_TESTS = 1756
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
