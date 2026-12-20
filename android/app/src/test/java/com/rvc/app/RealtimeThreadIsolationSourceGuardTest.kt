@@ -84,6 +84,21 @@ class RealtimeThreadIsolationSourceGuardTest {
         assertFalse(process.contains("synchronized"))
     }
 
+    /** 审查 B06 / B07：采集与播放线程体内不得同步拉取 shell 麦、不得逐块新建数组；推理线程不再复制 hop。 */
+    @Test fun captureAndPlaybackLoopsNeitherPullBinderNorAllocatePerBlock() {
+        val preview = src("AppAudioPreview.kt").replace("\r\n", "\n")
+        val capture = body(preview, "val capture = Thread({", "val playback = Thread({")
+        val playback = body(preview, "val playback = Thread({", "}, \"rvc-playback\")")
+        assertFalse("采集线程不得同步拉取 shell 麦", capture.contains("WhaleShizukuLauncher.pullShellMic("))
+        for ((name, text) in listOf("capture" to capture, "playback" to playback)) {
+            for (banned in listOf("FloatArray(", "ShortArray(", "ByteArray(", ".copyOf(", "copyOfRange(", "arrayOf(", "listOf(", "mapOf(")) {
+                assertFalse("$name 线程不得逐块分配：$banned", text.contains(banned))
+            }
+        }
+        assertFalse("推理线程不再逐块复制 hop（每标准块 57,600 B）", preview.contains("hop.copyOf()"))
+        assertTrue(preview.contains("nativeEngine.submitHop(hop, nextHopAt)"))
+    }
+
     @Test fun sessionResetIsRequestedOnlyByTheOwningSession() {
         val preview = src("AppAudioPreview.kt")
         val claim = body(preview, "PreviewSession.publishIfOwner(sid) { globalCaptureResources.claim(sid) }", "if (androidx.core.content.ContextCompat")

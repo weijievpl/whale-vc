@@ -22,6 +22,13 @@ internal class NativeSola(
     val fadeSamples: Int = 1584,
     val searchSamples: Int = 816,
     val overlap: Int = NativeRvcEngine.XF,
+    /**
+     * 审查 B07：true = 输出、下一块尾巴与「上一块生成器输出」都写进本实例的复用缓冲（引擎合成线程用，稳态零数组分配）。
+     * 所有权约定：返回的 [Spliced.pcm] / [Spliced.nextTail] 只在下一次调用本实例之前有效——
+     * 引擎在 onOutput 里同步拷进输出环后才进入下一块；尾巴作为下一块的 prevTail 传回时先读完再覆写。
+     * false（默认）= 每次新分配，行为与旧版逐点一致（单测对照用）。
+     */
+    private val reuseBuffers: Boolean = false,
 ) {
     init {
         require(fadeSamples > 0 && searchSamples >= 0 && overlap > 0) { "SOLA 参数非法" }
@@ -30,7 +37,12 @@ internal class NativeSola(
     }
 
     private var previousY: FloatArray? = null
+    /** 上一块生成器输出的有效长度（复用模式下缓冲可能比它长）。 */
+    private var previousLen = 0
     private var previousD = 0
+    private var outBuf = FloatArray(0)
+    private val tailBuf = FloatArray(overlap)
+    private var priorBuf = FloatArray(0)
     private val solaPowerIn = FloatArray(fadeSamples) { (sin(0.5 * PI * (it + 0.5) / fadeSamples)).toFloat() }
     private val solaPowerOut = FloatArray(fadeSamples) { (cos(0.5 * PI * (it + 0.5) / fadeSamples)).toFloat() }
     private val fixedPowerIn = FloatArray(overlap) { (sin(0.5 * PI * (it + 0.5) / overlap)).toFloat() }
@@ -41,8 +53,40 @@ internal class NativeSola(
 
     /** 模式切到 SOLA 的那一块走固定淡化，同时把本块记成 SOLA 的上一块。 */
     fun prime(y: FloatArray) {
-        previousY = y.copyOf()
+        rememberPrior(y)
         previousD = 0
+    }
+
+    /** 没有上一块尾巴时的直通：前 blockSamples 播出，后 overlap 留作下一块的尾巴。 */
+    fun passthrough(y: FloatArray, blockSamples: Int): Spliced {
+        require(y.size >= blockSamples + overlap) { "生成器输出长度不足：${y.size} < ${blockSamples + overlap}" }
+        val out = output(blockSamples)
+        System.arraycopy(y, 0, out, 0, blockSamples)
+        return Spliced(out, tailOf(y, blockSamples), 0)
+    }
+
+    private fun output(n: Int): FloatArray {
+        if (!reuseBuffers) return FloatArray(n)
+        if (outBuf.size != n) outBuf = FloatArray(n)
+        return outBuf
+    }
+
+    /** 调用方必须已读完旧尾巴（它可能就是 [tailBuf]）后再调用。 */
+    private fun tailOf(y: FloatArray, blockSamples: Int): FloatArray {
+        if (!reuseBuffers) return y.copyOfRange(blockSamples, blockSamples + overlap)
+        System.arraycopy(y, blockSamples, tailBuf, 0, overlap)
+        return tailBuf
+    }
+
+    private fun rememberPrior(y: FloatArray) {
+        if (reuseBuffers) {
+            if (priorBuf.size < y.size) priorBuf = FloatArray(y.size)
+            System.arraycopy(y, 0, priorBuf, 0, y.size)
+            previousY = priorBuf
+        } else {
+            previousY = y.copyOf()
+        }
+        previousLen = y.size
     }
 
     data class Spliced(val pcm: FloatArray, val nextTail: FloatArray, val shift: Int)
@@ -57,14 +101,16 @@ internal class NativeSola(
         require(y.size >= blockSamples + overlap) { "生成器输出长度不足：${y.size} < ${blockSamples + overlap}" }
         val prior = previousY
         if (prior == null) {
-            previousY = y.copyOf()
+            rememberPrior(y)
             previousD = 0
-            return Spliced(y.copyOfRange(0, blockSamples), y.copyOfRange(blockSamples, blockSamples + overlap), 0)
+            val head = output(blockSamples)
+            System.arraycopy(y, 0, head, 0, blockSamples)
+            return Spliced(head, tailOf(y, blockSamples), 0)
         }
         val f = fadeSamples
         val half = searchSamples / 2
         val refStart = blockSamples + previousD
-        require(refStart >= 0 && refStart + f <= prior.size) { "SOLA2 previous continuation 越界" }
+        require(refStart >= 0 && refStart + f <= previousLen) { "SOLA2 previous continuation 越界" }
         var refEnergy = 0.0
         for (i in 0 until f) { val v = prior[refStart + i].toDouble(); refEnergy += v * v }
         var bestD = 0
@@ -85,7 +131,7 @@ internal class NativeSola(
             }
         }
         val alpha = if (adaptive) adaptiveAlpha(bestCorr) else 1f
-        val out = FloatArray(blockSamples)
+        val out = output(blockSamples)
         for (i in 0 until blockSamples) {
             val current = curAt(prevTail, y, i + bestD)
             if (i < f) {
@@ -97,8 +143,9 @@ internal class NativeSola(
             } else out[i] = current
         }
         // Keep only the generator's pure lookahead. Do not cache the crossfaded output here.
-        val nextTail = y.copyOfRange(blockSamples, blockSamples + overlap)
-        previousY = y.copyOf()
+        // 复用模式：prevTail 可能就是 tailBuf，上面的循环已读完它，这里才覆写。
+        val nextTail = tailOf(y, blockSamples)
+        rememberPrior(y)
         previousD = bestD
         return Spliced(out, nextTail, bestD)
     }
@@ -119,7 +166,7 @@ internal class NativeSola(
         require(prevTail.size == overlap && fadeIn.size == overlap)
         require(y.size >= blockSamples + overlap)
         val alpha = if (adaptive) adaptiveAlpha(correlation(prevTail, y, overlap)) else 1f
-        val out = FloatArray(blockSamples)
+        val out = output(blockSamples)
         for (i in out.indices) {
             var value = y[i]
             if (i < overlap) {
@@ -129,10 +176,10 @@ internal class NativeSola(
             }
             out[i] = value
         }
-        return Spliced(out, y.copyOfRange(blockSamples, blockSamples + overlap), 0)
+        return Spliced(out, tailOf(y, blockSamples), 0)
     }
 
-    fun reset() { previousY = null; previousD = 0 }
+    fun reset() { previousY = null; previousLen = 0; previousD = 0 }
 
     companion object {
         const val SILENCE_FADE_SAMPLES = 240 // 5 ms @48 kHz
@@ -155,9 +202,15 @@ internal class NativeSola(
         }
 
         /** Fade the pending model lookahead into exact zero; unused output samples stay silent. */
-        fun fadeOutToSilence(previousTail: FloatArray?, outputSamples: Int, fadeSamples: Int): FloatArray {
+        fun fadeOutToSilence(
+            previousTail: FloatArray?,
+            outputSamples: Int,
+            fadeSamples: Int,
+            /** 审查 B07：长度恰为 outputSamples 时清零后复用（引擎静音块），否则新分配。 */
+            into: FloatArray? = null,
+        ): FloatArray {
             require(outputSamples >= 0 && fadeSamples >= 0) { "淡出长度不能为负数" }
-            val output = FloatArray(outputSamples)
+            val output = if (into != null && into.size == outputSamples) into.also { it.fill(0f) } else FloatArray(outputSamples)
             if (previousTail == null || outputSamples == 0 || fadeSamples == 0) return output
             val count = minOf(previousTail.size, outputSamples, fadeSamples)
             for (i in 0 until count) {

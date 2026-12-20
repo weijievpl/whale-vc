@@ -1770,7 +1770,8 @@ object AppAudioPreview {
                         // Use System.nanoTime() so submitHop and NativeRvcEngine share CLOCK_MONOTONIC
                         // (fixes -56 min boot-vs-monotonic clock skew after device sleep).
                         nextHopAt = System.nanoTime()
-                        nativeEngine.submitHop(hop.copyOf(), nextHopAt)
+                        // 审查 B07：直传 hop——引擎在 submitHop 内同步拷进历史窗口、异步闭包只用长度，返回后即可复写。
+                        nativeEngine.submitHop(hop, nextHopAt)
                         hopLen = 0
                     }
                 }
