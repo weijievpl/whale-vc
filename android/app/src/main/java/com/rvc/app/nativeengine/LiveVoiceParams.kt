@@ -68,13 +68,24 @@ object RmsEnvelopeMix {
     fun emittedInputOffset(tFrames: Int, blockFrames: Int, xfFrames: Int, upp: Int): Int =
         ((tFrames - xfFrames - blockFrames) * upp).coerceAtLeast(0)
 
+    /** [length] 个采样按 [frame] 分帧的帧数（末帧可不满）。 */
+    fun frames(length: Int, frame: Int = FRAME): Int {
+        require(frame > 0 && length >= 0)
+        return (length + frame - 1) / frame
+    }
+
     /** src[offset, offset+length) 的逐帧 RMS；末帧可不满。 */
-    fun envelope(src: FloatArray, offset: Int, length: Int, frame: Int = FRAME): FloatArray {
+    fun envelope(src: FloatArray, offset: Int, length: Int, frame: Int = FRAME): FloatArray =
+        envelopeInto(src, offset, length, FloatArray(frames(length, frame)), frame)
+
+    /** 审查 B07：同 [envelope]，写进调用方给的缓冲（长度须恰为帧数）并返回它；稳态零分配。 */
+    fun envelopeInto(src: FloatArray, offset: Int, length: Int, out: FloatArray, frame: Int = FRAME): FloatArray {
         require(frame > 0) { "frame 须为正" }
         require(offset >= 0 && length >= 0 && offset + length <= src.size) { "envelope 越界" }
-        val frames = (length + frame - 1) / frame
-        val env = FloatArray(frames)
-        for (f in 0 until frames) {
+        val count = frames(length, frame)
+        require(out.size == count) { "包络缓冲长度 ${out.size} != $count" }
+        val env = out
+        for (f in 0 until count) {
             val start = offset + f * frame
             val end = min(offset + length, start + frame)
             var acc = 0.0

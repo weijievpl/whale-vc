@@ -185,7 +185,7 @@ object OfflineAudioConverter {
                     if (SystemClock.elapsedRealtime() > deadline) throw IllegalStateException("离线推理超时（单块超过 30 秒），已中止")
                 }
                 val droppedBefore = e.dropped
-                e.submitHop(block.copyOf(), System.nanoTime())
+                e.submitHop(block, System.nanoTime())
                 if (e.dropped != droppedBefore) {
                     permits.release()
                     throw IllegalStateException("离线推理丢块，已中止（请重试）")

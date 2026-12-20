@@ -146,7 +146,8 @@ import xml.etree.ElementTree as ET
 # PR 4 custom catalog sources: official-only default, public-HTTPS .json with per-hop redirect checks, official-first merge (no impersonation, no name-linking), disclaimer, same card/download flow (+9=1747); only increase.
 # B05 local AudioTrack short-write resume (return-driven offset, <=3 attempts with gate, drop/err counters, sticky suspend to silent clock, single inject) (+9=1756); only increase.
 # B06 shell-mic Binder pull moved off rvc-capture (one reader thread per session, 3x960 SPSC ring with generation tags, first-packet handoff, 25 real remote empties, reply timeout revoke, no-wait stop) (+8=1764); only increase.
-DEFAULT_MIN_TESTS = 1764
+# B07 buffer ownership: hop passed without copy, SOLA output/tail/prior reused (pointwise-identical vs allocating), silence + cross-thread envelope ring, capture/playback no per-block arrays (+8=1772); only increase.
+DEFAULT_MIN_TESTS = 1772
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

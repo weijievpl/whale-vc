@@ -728,7 +728,15 @@ class NativeRvcEngine(
     private val streamMel = NativeMel.Sliding()
     private val speechGate = NativeSpeechGate(SR / 200, GATE_HOLD)
     private val blockOrder = NativeBlockOrder()
-    private val sola = NativeSola()
+    /** 审查 B07：合成线程独占，输出 / 尾巴 / 上一块写进复用缓冲（onOutput 同步拷走后才进入下一块）。 */
+    private val sola = NativeSola(reuseBuffers = true)
+    /** 审查 B07：静音块输出缓冲（合成线程独占，onOutput 同步拷走）。 */
+    private val silenceBuf = FloatArray(config.tier.blockSamples)
+    /**
+     * 审查 B07：跨线程的输入包络缓冲环（特征线程写、合成线程读）。受理时在途 < MAX_IN_FLIGHT，
+     * 某块的包络被复用前它的合成任务必已结束（名额在 emit 之后才释放），与 [windowPool] 同一论证；失败路径不归还也安全。
+     */
+    private val envelopePool = FeatureWindowPool(MAX_IN_FLIGHT, RmsEnvelopeMix.frames(config.tier.blockSamples))
     private val fadeIn = FloatArray(XF) { i -> (0.5 - 0.5 * cos(PI * (i + 0.5) / XF)).toFloat() }
     private var prevTail: FloatArray? = null
     private val outputTail = FloatArray(NativeHotSwapCrossfade.FADE_SAMPLES)
@@ -1454,8 +1462,9 @@ class NativeRvcEngine(
                 // 每块只读一次实时参数快照，整块（特征 + 合成 + 包络）使用同一组值。
                 val params = liveParams
                 // 门限用原声判断（RNNoise 降噪已在采集侧过滤底噪毛刺，此处保持用户 gateDb 不误切轻声人声）。
-                val decision = speechGate.inspect(win48, pcm48.size, config.gateDb)
-                val zeroTail = decision == NativeSpeechGate.Decision.TAIL && hasZeroTail(win48, pcm48.size, XF)
+                // 审查 B07：闭包内只用长度 adv，不再引用调用方的 hop 数组（submitHop 返回后调用方即可复写它）。
+                val decision = speechGate.inspect(win48, adv, config.gateDb)
+                val zeroTail = decision == NativeSpeechGate.Decision.TAIL && hasZeroTail(win48, adv, XF)
                 if (decision == NativeSpeechGate.Decision.QUIET || zeroTail) {
                     gated++
                     // 【声学 A2】静音块不进 F0：下一块不再承接旧窗口的 F0。
@@ -1565,10 +1574,11 @@ class NativeRvcEngine(
                 // 【声学 D1】开启时用追踪器的本块动态 rmsMix（用户为 1 直通时它也保持 1）。
                 val rmsMixEff = driver?.blockRmsMix ?: params.rmsMix
                 val inputEnvelope = if (RmsEnvelopeMix.isBypass(rmsMixEff)) null
-                else if (acoustic.rmsAlign) RmsEnvelopeMix.envelope(
+                else if (acoustic.rmsAlign) RmsEnvelopeMix.envelopeInto(
                     win48, RmsEnvelopeMix.emittedInputOffset(T, config.tier.block, XF_FR, UPP), config.tier.blockSamples,
+                    envelopePool.next(),
                 )
-                else RmsEnvelopeMix.envelope(win48, win48.size - adv, adv)
+                else RmsEnvelopeMix.envelopeInto(win48, win48.size - adv, adv, envelopePool.next())
                 val tQ = System.nanoTime()
                 reportInferenceAdpf(featAdpfSession, t0, tQ)
                 lastFeatMs = (tQ - t0) / 1_000_000
@@ -1876,11 +1886,7 @@ class NativeRvcEngine(
         val spliced = when {
             mode == NativeEngineConfig.SpliceMode.SOLA && (tail == null || sola.hasPrior()) ->
                 sola.splice(tail, yFit, blockSamples, adaptive)
-            tail == null -> NativeSola.Spliced(
-                yFit.copyOfRange(0, blockSamples),
-                yFit.copyOfRange(blockSamples, blockSamples + XF),
-                0,
-            )
+            tail == null -> sola.passthrough(yFit, blockSamples)
             // 刚切到 SOLA 的那一块还没有上一块可比：先固定淡化，同时记成 SOLA 的上一块。
             mode == NativeEngineConfig.SpliceMode.SOLA ->
                 sola.fixedFade(tail, yFit, blockSamples, fadeIn, adaptive).also { sola.prime(yFit) }
@@ -1939,6 +1945,7 @@ class NativeRvcEngine(
                         previousTail = prevTail,
                         outputSamples = config.tier.blockSamples,
                         fadeSamples = NativeSola.SILENCE_FADE_SAMPLES,
+                        into = silenceBuf,
                     )
                     prevTail = null
                     sola.reset()

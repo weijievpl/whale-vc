@@ -156,7 +156,8 @@ class PrBCpuAndNoiseFloorTest {
         val engine = src("nativeengine/NativeRvcEngine.kt")
         assertTrue(engine.contains("CpuTopology.planHomogeneousStages(onlineCores)"))
         assertTrue(engine.contains("CpuPin.ortStageAffinities(threads, stageCores.ifEmpty { workerCpuIds })"))
-        assertTrue(engine.contains("speechGate.inspect(win48, pcm48.size, config.gateDb)"))
+        // 审查 B07：闭包内用局部长度 adv（不再引用调用方的 hop 数组），门限语义不变。
+        assertTrue(engine.contains("speechGate.inspect(win48, adv, config.gateDb)"))
         assertFalse(engine.contains("AdaptiveNoiseFloorTracker"))
     }
 

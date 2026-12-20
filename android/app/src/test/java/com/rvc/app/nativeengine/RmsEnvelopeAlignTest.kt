@@ -63,8 +63,9 @@ class RmsEnvelopeAlignTest {
     fun engineUsesTheAlignedEnvelopeBehindAnAbSwitch() {
         val engine = File("src/main/java/com/rvc/app/nativeengine/NativeRvcEngine.kt").readText().replace("\r\n", "\n")
         val feature = engine.substringAfter("fun submitHop(").substringAfter("featExec.execute {").substringBefore("synExec.execute {")
-        assertTrue(feature.contains("else if (acoustic.rmsAlign) RmsEnvelopeMix.envelope(\n                    win48, RmsEnvelopeMix.emittedInputOffset(T, config.tier.block, XF_FR, UPP), config.tier.blockSamples,"))
-        assertTrue("开关关闭时保留旧取法作对照", feature.contains("else RmsEnvelopeMix.envelope(win48, win48.size - adv, adv)"))
+        // 审查 B07：取法不变，只是写进跨线程包络缓冲环（envelopeInto + envelopePool）。
+        assertTrue(feature.contains("else if (acoustic.rmsAlign) RmsEnvelopeMix.envelopeInto(\n                    win48, RmsEnvelopeMix.emittedInputOffset(T, config.tier.block, XF_FR, UPP), config.tier.blockSamples,"))
+        assertTrue("开关关闭时保留旧取法作对照", feature.contains("else RmsEnvelopeMix.envelopeInto(win48, win48.size - adv, adv, envelopePool.next())"))
         assertTrue(engine.contains("prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RMS_ALIGN, true)"))
         val settings = File("src/main/java/com/rvc/app/GlassSettingsScreen.kt").readText()
         assertTrue(settings.contains("AcousticTuning.KEY_RMS_ALIGN, on"))
