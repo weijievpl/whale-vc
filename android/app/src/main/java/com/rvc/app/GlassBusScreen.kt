@@ -505,7 +505,7 @@ fun GlassBusScreen(
                             )
                         }
 
-                        // ---- 离线音视频文件变声工坊：原生离线转换迁移完成前隐藏入口（零假功能） ----
+                        // ---- 离线音视频文件变声工坊：原生 ORT 独立引擎整段转换；开关仍保留（转换器退化为桩时必须关闭，零假功能） ----
                         if (OfflineConvertFeature.ENTRY_VISIBLE) {
                             GlassEntrance(4) {
                                 OfflineConvertEntryCard(

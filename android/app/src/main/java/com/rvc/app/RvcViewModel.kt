@@ -1002,14 +1002,17 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             )
             return
         }
+        val roleDir = RoleManager.currentRoleDir(core.filesDir, core.prefs)?.let { File(it) }
+        if (roleDir == null || !RoleManager.isStreamQdqRole(roleDir)) {
+            _offlineConvert.value = _offlineConvert.value.copy(
+                error = "请先在模型页选择一个端上直导角色（旧版角色需用 .pth 重新导入）",
+            )
+            return
+        }
         val cancel = java.util.concurrent.atomic.AtomicBoolean(false)
         offlineCancelFlag = cancel
         val roleName = _roles.value.firstOrNull { it.modelId == _currentRoleId.value }?.name ?: "当前模型"
-        val pitch = paramsKey().toFloat()
-        val rmsMix = paramsRms()
-        val indexRate = paramsIdx()
-        val f0Backend = _f0BackendSetting.value
-        val blockSec = _blockSecSetting.value
+        val p = params()
 
         _offlineConvert.value = OfflineConvertUiState(
             running = true,
@@ -1020,49 +1023,70 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             error = null,
         )
 
-        viewModelScope.launch {
+        val job = viewModelScope.launch {
             val outcome = withContext(Dispatchers.IO) {
                 runCatching {
                     OfflineAudioConverter.convert(
                         context = getApplication(),
                         core = core,
                         sourceUri = uri,
+                        roleDir = roleDir,
                         roleName = roleName,
-                        pitch = pitch,
-                        rmsMix = rmsMix,
-                        indexRate = indexRate,
-                        f0Backend = f0Backend,
-                        blockSec = blockSec,
+                        pitch = p.key,
+                        indexRate = p.idx,
+                        protect = p.prot,
+                        rmsMix = p.rms,
                         cancelFlag = cancel,
-                        onProgress = { p ->
+                        onProgress = { prog ->
                             _offlineConvert.value = _offlineConvert.value.copy(
                                 running = true,
-                                stage = p.stage,
-                                progress = p.fraction,
-                                detail = p.detail,
+                                stage = prog.stage,
+                                progress = prog.fraction,
+                                detail = prog.detail,
                             )
                         },
                     )
                 }
             }
             outcome.onSuccess { res ->
+                val failedTag = if (res.failedBlocks > 0) " · ${res.failedBlocks} 块失败已补静音" else ""
                 _offlineConvert.value = OfflineConvertUiState(
                     running = false,
                     stage = "转换完成",
                     progress = 1f,
-                    detail = "${"%.1f".format(res.outputDurationSec)}s · RTF ${"%.2f".format(res.rtf)}x",
+                    detail = "${"%.1f".format(res.outputDurationSec)}s · RTF ${"%.2f".format(res.rtf)}x$failedTag",
                     result = res,
                     error = null,
                 )
             }.onFailure { err ->
                 _offlineConvert.value = _offlineConvert.value.copy(
                     running = false,
-                    stage = "",
+                    stage = if (err is OfflineAudioConverter.Cancelled) "已取消" else "",
                     progress = 0f,
                     detail = "",
-                    error = err.message ?: err.javaClass.simpleName,
+                    error = if (err is OfflineAudioConverter.Cancelled) null else (err.message ?: err.javaClass.simpleName),
                 )
             }
+        }
+        // 页面 / ViewModel 销毁时让阻塞中的转换线程尽快收尾（释放引擎与机架句柄、删除半成品）。
+        job.invokeOnCompletion { if (it != null) cancel.set(true) }
+    }
+
+    /** 把已生成的 WAV 复制到用户在系统文件选择器里选定的位置（「保存到文件」）。 */
+    fun exportOfflineResult(target: Uri) {
+        val res = _offlineConvert.value.result ?: return
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val resolver = getApplication<Application>().contentResolver
+                    val out = resolver.openOutputStream(target, "w") ?: throw IllegalStateException("无法写入所选位置")
+                    out.use { o -> res.outputFile.inputStream().use { it.copyTo(o) } }
+                }
+            }
+            _notice.value = ok.fold(
+                onSuccess = { "已保存 48kHz WAV：${res.outputFile.length() / 1024} KB" },
+                onFailure = { "保存失败：${it.message ?: it.javaClass.simpleName}" },
+            )
         }
     }
 
@@ -3557,6 +3581,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        offlineCancelFlag.set(true)
         RvcAudioService.stopEverythingAsync(getApplication())
         super.onCleared()
     }

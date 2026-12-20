@@ -7,8 +7,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 零假功能：原生离线转换迁移完成前，总线首页不得露出「音频文件变声」入口与工坊弹窗。
- * 转换器仍是抛错桩时开关必须关闭；工坊代码保留，迁移完成后一行恢复。
+ * 零假功能：入口卡与工坊弹窗始终包在 [OfflineConvertFeature.ENTRY_VISIBLE] 开关内。
+ * v0.9.6 PR 2 起转换器是真实的原生实现、入口开放；若转换器再次退化为抛错桩，开关必须关闭。
  */
 class OfflineConvertHiddenGuardTest {
     private fun src(rel: String): String =
@@ -17,12 +17,15 @@ class OfflineConvertHiddenGuardTest {
 
     private val bus by lazy { src("GlassBusScreen.kt") }
 
-    @Test fun entryStaysHiddenWhileConverterIsAStub() {
+    @Test fun entryVisibleOnlyWhileConverterIsReal() {
         val converter = src("OfflineAudioConverter.kt")
-        val convertBody = converter.substringAfter("fun convert(").substringBefore("\n    }\n")
-        if (convertBody.contains("throw UnsupportedOperationException(")) {
-            assertFalse("转换器仍必然失败，入口不得展示", OfflineConvertFeature.ENTRY_VISIBLE)
-        }
+        val convertBody = converter.substringAfter("fun convert(").substringBefore("private fun writeAligned(")
+        val stub = convertBody.contains("throw UnsupportedOperationException(")
+        if (stub) assertFalse("转换器仍必然失败，入口不得展示", OfflineConvertFeature.ENTRY_VISIBLE)
+        assertFalse("PR 2：转换器已迁移到原生引擎，不得退回抛错桩", stub)
+        assertTrue("真实转换：自有原生引擎", convertBody.contains("NativeRvcEngine("))
+        assertTrue("真实转换：边算边写 WAV", convertBody.contains("WavPcm16Writer(outFile)"))
+        assertTrue(OfflineConvertFeature.ENTRY_VISIBLE)
     }
 
     @Test fun busEntryCardIsGatedByTheFeatureFlag() {
