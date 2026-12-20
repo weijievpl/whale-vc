@@ -1155,7 +1155,8 @@ object AppAudioPreview {
         val shellReader = ShellMicReader(
             pull = { token, dst, scratch, max -> WhaleShizukuLauncher.pullShellMic(token, dst, scratch, max) },
             scratch = shellPullBytes,
-            onReaderThreadStart = { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) },
+            // 读取线程只等 Binder 回复、不是实时采集线程：用 AUDIO（-16），URGENT_AUDIO 仍只留给采集 / 播放两条实时线程。
+            onReaderThreadStart = { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) },
         )
         val captureClose = DelayedCloseHandoff {
             // 本会话私有：本地 AudioRecord、按 token 代际门控的 shell 并发麦、RNNoise 实例、重建后的 AEC。
