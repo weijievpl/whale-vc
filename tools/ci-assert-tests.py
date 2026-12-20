@@ -139,7 +139,8 @@ import xml.etree.ElementTree as ET
 # Audit D01: legacy tools/release.sh retired (its --dry-run overwrote root update.json); releases only via release.yml (+1=1687); only increase.
 # Audit F01: overlay permission is optional (island only); denying it no longer blocks the main page (+2=1689); only increase.
 # Audit E01: de-esser applies its cut through a first-order split so no frequency is ever lifted (+3=1692); only increase.
-DEFAULT_MIN_TESTS = 1692
+# Audit E05 + S1-S3: output resampler 4-point cubic (linear kept as dev A/B, shared timeline), public-HTTPS/443 URL policy (CGNAT, multicast, numeric hosts), update APK verified as temp file before atomic rename (+14=1706); only increase.
+DEFAULT_MIN_TESTS = 1706
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

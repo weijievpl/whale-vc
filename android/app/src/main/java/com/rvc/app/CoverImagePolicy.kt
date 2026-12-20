@@ -1,6 +1,5 @@
 package com.rvc.app
 
-import java.net.URI
 import java.security.MessageDigest
 
 /**
@@ -17,32 +16,19 @@ object CoverImagePolicy {
     /** 磁盘缓存总预算。 */
     const val MAX_DISK_BYTES = 24L * 1024 * 1024
     const val MAX_REDIRECTS = 3
-    const val MAX_URL_LENGTH = 2048
+    const val MAX_URL_LENGTH = PublicHttpsUrlPolicy.MAX_URL_LENGTH
     const val CONNECT_TIMEOUT_MS = 8_000
     const val READ_TIMEOUT_MS = 10_000
 
-    /** 只接受公网 HTTPS：拒绝其他协议、带账号密码、本机 / 内网字面地址与超长 URL。返回规范化后的 URL。 */
+    /**
+     * 只接受公网 HTTPS + 443（规则见 [PublicHttpsUrlPolicy]：拒绝其他协议、带账号密码、本机 / 内网 / CGNAT /
+     * 保留段字面地址、异常数字主机与超长 URL）。返回规范化后的 URL。
+     */
     fun validateUrl(raw: String?): String? {
-        val text = raw?.trim().orEmpty()
-        if (text.isEmpty() || text.length > MAX_URL_LENGTH) return null
-        val uri = runCatching { URI(text) }.getOrNull() ?: return null
-        if (!uri.scheme.equals("https", ignoreCase = true)) return null
-        if (uri.rawUserInfo != null) return null
-        val host = uri.host?.lowercase()?.trimEnd('.') ?: return null
-        if (host.isEmpty() || isLocalHost(host)) return null
-        if (uri.port != -1 && uri.port != 443) return null
+        val uri = PublicHttpsUrlPolicy.parse(raw, MAX_URL_LENGTH) ?: return null
         // 原样保留路径与查询（不解码再编码，避免破坏签名 URL），只去掉片段。
         val ascii = uri.toASCIIString()
         return ascii.substringBefore('#')
-    }
-
-    private fun isLocalHost(host: String): Boolean {
-        if (host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return true
-        if (host.startsWith("[")) return true // IPv6 字面地址一律不接受
-        val parts = host.split('.')
-        if (parts.size != 4 || parts.any { it.toIntOrNull() == null }) return false
-        val (a, b) = parts[0].toInt() to parts[1].toInt()
-        return a == 10 || a == 127 || a == 0 || (a == 169 && b == 254) || (a == 172 && b in 16..31) || (a == 192 && b == 168)
     }
 
     /** 缓存文件名：URL 的 SHA-256 十六进制，只含 [0-9a-f]，杜绝路径穿越。 */

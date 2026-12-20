@@ -1280,6 +1280,9 @@ private fun AcousticTuningSwitches() {
     var kneeLimiter by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_PLAYBACK_KNEE_LIMITER, true))
     }
+    var cubicResample by remember {
+        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_CUBIC_RESAMPLE, true))
+    }
     var f0Refine by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_F0_REFINE, true))
     }
@@ -1321,6 +1324,16 @@ private fun AcousticTuningSwitches() {
             kneeLimiter = on
             AudioMixBus.playbackLimiter.enabled = on
             prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_PLAYBACK_KNEE_LIMITER, on).apply()
+        },
+    )
+    SettingsSwitchRow(
+        title = "输出重采样三次插值（E05）",
+        subtitle = if (cubicResample) "40k / 32k 模型升到 48k 时用 4 点三次插值，高频毛刺更少，即时生效" else "对照：2 点线性插值（旧行为）",
+        checked = cubicResample,
+        onCheckedChange = { on ->
+            cubicResample = on
+            RvcResampler.cubicEnabled = on
+            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_CUBIC_RESAMPLE, on).apply()
         },
     )
     SettingsSwitchRow(

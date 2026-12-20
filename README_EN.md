@@ -43,7 +43,7 @@ WhaleVC converts your voice into any RVC voice model as you speak — entirely o
 | Two-stage rack, de-esser, scene presets | ✅ v0.9.5 | EQ / compressor / reverb now act after conversion; 9 one-tap scene presets |
 | Personal voiceprint and auto pitch on model switch | ✅ v0.9.5 | 5-second quick or 25-second fine calibration in an immersive recorder sheet |
 | Licensed built-in voice library | ✅ v0.9.5 | 11 permissively licensed voices, all with covers; 5 can be previewed before download |
-| Multi-core parallel inference and 120 Hz UI | ✅ v0.9.5 | HuBERT and pitch run in parallel, zero per-block allocation; no full-screen offscreen blur |
+| Multi-core parallel inference and 120 Hz UI | ✅ v0.9.5 | HuBERT and pitch run in parallel; no full-screen offscreen blur |
 | Reproducible RNNoise v0.2 build | ✅ v0.9.5 | Official Xiph source compiled via CMake; prebuilt binary removed |
 | Accessibility-free volume-key control | ✅ | Shizuku dual engine / Root; every `AccessibilityService` removed |
 | Offline audio-file conversion | ⛔ unavailable | See [Current Boundaries](#current-boundaries) |
@@ -55,7 +55,7 @@ WhaleVC converts your voice into any RVC voice model as you speak — entirely o
 ### 1. On-device real-time RVC at 48 kHz
 
 - **No cloud dependency for audio.** HuBERT/ContentVec features, RMVPE/FCPE pitch, FAISS `.index` retrieval, and the `stream-qdq` generator all run locally through ONNX Runtime 1.22.0 (CPU by default). The Qualcomm QNN NPU component is off by default and is downloaded from the official source only after you accept its license; the APK bundles no proprietary libraries.
-- **Multi-core parallel inference.** HuBERT and pitch extraction run truly in parallel, the inference thread allocates nothing per block and runs at a sane priority, and synthesis can optionally avoid the prime core. At baseline `c42c97f`, a Xiaomi 15 Pro measured per-block work at **p50 154 ms / p95 202 ms**, **2.1%** over budget, and zero AudioTrack hardware underruns.
+- **Multi-core parallel inference.** HuBERT and pitch extraction run truly in parallel, the inference thread runs at a sane priority, and synthesis can optionally avoid the prime core. At baseline `c42c97f`, a Xiaomi 15 Pro measured per-block work at **p50 154 ms / p95 202 ms**, **2.1%** over budget, and zero AudioTrack hardware underruns.
 - **Model import on device.** Stock RVC `.pth` files at 32 / 40 / 48 kHz, v1/v2, with an optional `.index`, are converted and registered locally; a single-tier quick build is also available.
 
 ### 2. Injection: rootless Shizuku / Root / local monitor
@@ -142,7 +142,8 @@ flowchart LR
 ```
 
 - All inference and model conversion happen on the phone; audio is never uploaded.
-- Real-time threads (capture / playback / injection push) do no allocation, blocking IPC, or file IO; shared handles are borrowed lock-free through `QuiescentSlot` (RCU-style slots).
+- Real-time threads (capture / playback / injection push) do no file IO; the playback and injection-push threads reuse their buffers and never call Binder directly; shared handles are borrowed lock-free through `QuiescentSlot` (RCU-style slots).
+- Known gaps, stated plainly: in shell-mic mode the capture thread pulls audio over Binder and may wait up to about 18 ms per call; the inference pipeline, and the capture side when GTCRN denoising is on, still allocate arrays per block.
 - Output has a single writer per destination; injection push threads are bound to an `armGen` generation.
 
 ---

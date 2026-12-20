@@ -42,6 +42,9 @@ object AcousticTuning {
     /** D3：爆破音 / 清辅音瞬态保护。 */
     const val KEY_TRANSIENT = "acoustic_transient"
 
+    /** E05：输出重采样（40k / 32k → 48k）用 4 点三次插值（关 = 旧的 2 点线性插值），即时生效。 */
+    const val KEY_CUBIC_RESAMPLE = "acoustic_cubic_resample"
+
     const val FCPE_THRESHOLD_STRICT = 0.02f
     const val FCPE_THRESHOLD_LEGACY = 0.006f
 
@@ -73,6 +76,8 @@ object AcousticTuning {
         spliceLabel: String = "",
         trackerLabel: String = "",
         prosodyLabel: String = "",
+        /** E05：输出重采样插值核（报告生成时读取的当前值）。 */
+        cubicResample: Boolean = true,
     ): String = buildString {
         append("A2 F0 后处理=").append(if (switches.f0Refine) "开" else "关（对照）")
         if (switches.f0Refine) {
@@ -93,5 +98,6 @@ object AcousticTuning {
         append(" | C3 共振峰偏移=").append(if (switches.formantShift) "开（自动 = 移调 × 0.3，±3 半音内）" else "关")
         append(" | D1 动态磨合=").append(if (switches.tracker) trackerLabel.ifBlank { "开" } else "关")
         append(" | D2 语气保留=").append(if (switches.prosody) prosodyLabel.ifBlank { "开" } else "关（对照）")
+        append(" | E05 输出重采样=").append(if (cubicResample) "三次插值" else "线性插值（对照）")
     }
 }
