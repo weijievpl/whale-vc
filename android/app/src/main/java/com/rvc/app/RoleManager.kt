@@ -658,6 +658,8 @@ object RoleManager {
         sr: Int,
         version: String,
         allowSingleTier: Boolean,
+        /** P0：生成器文件名 → 输出采样率（导入干跑实测）；写入 manifest 的 output_sr，空则不写。 */
+        outputSampleRates: Map<String, Int> = emptyMap(),
     ): String = synchronized(recoveryLock) {
         ArchivePathSafety.validateModelId(vid)
         val generators = listOfNotNull(generatorStd, generatorB50)
@@ -689,6 +691,8 @@ object RoleManager {
                 generatorStd?.let { put("generator", it.name) }
                 generatorB50?.let { put("generator_b50", it.name) }
                 if (stagedIndex != null) put("index", stagedIndex.name)
+                val rates = generators.mapNotNull { g -> outputSampleRates[g.name]?.let { g.name to it } }
+                if (rates.isNotEmpty()) put("output_sr", JSONObject().apply { rates.forEach { (n, r) -> put(n, r) } })
                 put("files", org.json.JSONArray().apply {
                     for (f in files) put(JSONObject().apply {
                         put("name", ArchivePathSafety.validateRelativePath(f.name)); put("sha256", sha256(f))

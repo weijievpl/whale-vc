@@ -76,40 +76,65 @@ object ModelCheck {
         return null
     }
 
-    fun dryRunQdq(env: OrtEnvironment, onnxFile: File, emb: Int): String? {
-        if (emb <= 0) return "干跑失败：emb 非法（$emb）"
-        if (!onnxFile.isFile) return "干跑失败：模型文件不存在：${onnxFile.name}"
-        onnxProblem(onnxFile)?.let { return it }
+    /** 干跑结果：[problem] 为 null 表示通过；[audioLength] 为 audio 输出末维（失败时为 0）。 */
+    data class DryRun(val problem: String?, val audioLength: Long)
+
+    fun dryRunQdq(env: OrtEnvironment, onnxFile: File, emb: Int): String? = dryRunQdqDetailed(env, onnxFile, emb).problem
+
+    /**
+     * 最终 QDQ 产物干跑：T=100 帧零输入跑一次，要求 audio 为 [1,1,N]、N>0 且**全部**有限
+     * （P0：旧版只抽查前 1,024 点）。返回末维 N，供调用方按图帧数 L 推定输出采样率。
+     */
+    fun dryRunQdqDetailed(env: OrtEnvironment, onnxFile: File, emb: Int): DryRun {
+        if (emb <= 0) return DryRun("干跑失败：emb 非法（$emb）", 0)
+        if (!onnxFile.isFile) return DryRun("干跑失败：模型文件不存在：${onnxFile.name}", 0)
+        onnxProblem(onnxFile)?.let { return DryRun(it, 0) }
         return try {
             OrtSession.SessionOptions().use { opts ->
                 opts.setIntraOpNumThreads((Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4))
-                env.createSession(onnxFile.absolutePath, opts).use { session ->
-                    OnnxTensor.createTensor(env, FloatBuffer.allocate(100 * emb), longArrayOf(1L, 100L, emb.toLong())).use { phone ->
-                        OnnxTensor.createTensor(env, LongBuffer.allocate(100), longArrayOf(1L, 100L)).use { pitch ->
-                            OnnxTensor.createTensor(env, FloatBuffer.allocate(100), longArrayOf(1L, 100L)).use { pitchf ->
-                                session.run(mapOf("phone" to phone, "pitch" to pitch, "pitchf" to pitchf)).use { out ->
-                                    // onnxruntime-qnn-1.22.0.jar 实测：OrtSession.Result.get(String) 返回 Optional<OnnxValue>
-                                    val audioValue = out.get("audio").orElse(null) ?: return "干跑无 audio 输出"
-                                    val audio = audioValue as? OnnxTensor ?: return "干跑 audio 输出不是张量"
-                                    val shape = audio.info.shape
-                                    if (shape.size != 3) return "干跑 audio 输出 rank 异常（rank=${shape.size}，应为 3）"
-                                    if (shape[0] != 1L) return "干跑 audio 输出 batch 异常（dim[0]=${shape[0]}，应为 1）"
-                                    if (shape[2] <= 0L) return "干跑 audio 输出长度异常（dim[2]=${shape[2]}，应大于 0）"
-                                    val buf = audio.floatBuffer
-                                    if (buf.capacity() == 0) return "干跑 audio 输出为空"
-                                    val check = minOf(1024, buf.capacity())
-                                    for (i in 0 until check) {
-                                        if (!buf.get(i).isFinite()) return "干跑 audio 输出含 NaN/Inf（第 $i 个值）"
-                                    }
-                                    null
-                                }
+                env.createSession(onnxFile.absolutePath, opts).use { session -> runAudio(env, session, emb) }
+            }
+        } catch (e: Exception) {
+            DryRun("ORT 干跑失败：${e.message}", 0)
+        }
+    }
+
+    /**
+     * 对已建好的生成器会话干跑一次（零输入，T=100 帧；会话声明了 ph0 相位输入时一并给 0）。
+     * 只在加载线程调用（冷开时静态输出维未知的老包才需要），不进实时线程。
+     */
+    fun runAudio(env: OrtEnvironment, session: OrtSession, emb: Int): DryRun {
+        val frames = 100L
+        val extra = HashMap<String, OnnxTensor>()
+        try {
+            return OnnxTensor.createTensor(env, FloatBuffer.allocate((frames * emb).toInt()), longArrayOf(1L, frames, emb.toLong())).use { phone ->
+                OnnxTensor.createTensor(env, LongBuffer.allocate(frames.toInt()), longArrayOf(1L, frames)).use { pitch ->
+                    OnnxTensor.createTensor(env, FloatBuffer.allocate(frames.toInt()), longArrayOf(1L, frames)).use { pitchf ->
+                        val inputs = HashMap<String, OnnxTensor>()
+                        inputs["phone"] = phone; inputs["pitch"] = pitch; inputs["pitchf"] = pitchf
+                        if ("ph0" in session.inputNames) {
+                            OnnxTensor.createTensor(env, FloatBuffer.allocate(1), longArrayOf(1L, 1L, 1L)).also { extra["ph0"] = it; inputs["ph0"] = it }
+                        }
+                        session.run(inputs).use { out ->
+                            // onnxruntime-qnn-1.22.0.jar 实测：OrtSession.Result.get(String) 返回 Optional<OnnxValue>
+                            val audioValue = out.get("audio").orElse(null) ?: return DryRun("干跑无 audio 输出", 0)
+                            val audio = audioValue as? OnnxTensor ?: return DryRun("干跑 audio 输出不是张量", 0)
+                            val shape = audio.info.shape
+                            if (shape.size != 3) return DryRun("干跑 audio 输出 rank 异常（rank=${shape.size}，应为 3）", 0)
+                            if (shape[0] != 1L || shape[1] != 1L) return DryRun("干跑 audio 输出形状异常（${shape.joinToString("×")}，应为 1×1×N）", 0)
+                            if (shape[2] <= 0L) return DryRun("干跑 audio 输出长度异常（dim[2]=${shape[2]}，应大于 0）", 0)
+                            val buf = audio.floatBuffer
+                            if (buf.capacity() == 0) return DryRun("干跑 audio 输出为空", 0)
+                            for (i in 0 until buf.capacity()) {
+                                if (!buf.get(i).isFinite()) return DryRun("干跑 audio 输出含 NaN/Inf（第 $i 个值）", 0)
                             }
+                            return DryRun(null, shape[2])
                         }
                     }
                 }
             }
-        } catch (e: Exception) {
-            "ORT 干跑失败：${e.message}"
+        } finally {
+            extra.values.forEach { runCatching { it.close() } }
         }
     }
 }

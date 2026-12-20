@@ -27,6 +27,8 @@ data class PthImportResult(
     val generatorStd: File?,
     val generatorB50: File?,
     val indexBin: File?,
+    /** P0：生成器文件名 → 导入干跑实测的输出采样率（pthkit 模板为 48k），写入 manifest 的 output_sr。 */
+    val outputSampleRates: Map<String, Int> = emptyMap(),
 ) {
     init { require(generatorStd != null || generatorB50 != null) { "至少要有一个生成器档位" } }
     val primaryGenerator: File get() = generatorStd ?: generatorB50 ?: error("至少要有一个生成器档位")
@@ -221,6 +223,7 @@ object PthConvert {
             val env = OrtEnvironment.getEnvironment()
             val threads = (Runtime.getRuntime().availableProcessors() * 3 / 4).coerceIn(2, 6)
             val outputs = LinkedHashMap<String, File>()
+            val outputRates = LinkedHashMap<String, Int>()
             val tiers = PthTierPolicy.selected(preferredTier, buildBothTiers).map { tier ->
                 tier to PthInstall.suffixes[if (tier == "std") 0 else 1]
             }
@@ -241,9 +244,17 @@ object PthConvert {
                 if (!out.isFile || out.length() <= 0) fail("转换产物为空（$tierName），请重试")
                 val validationPct = if (!buildBothTiers) 97 else if (tier == "std") 55 else 95
                 progress("$buildLabel：干跑校验", validationPct)
-                ModelCheck.dryRunQdq(env, out, emb)?.let { problem ->
+                val dryRun = ModelCheck.dryRunQdqDetailed(env, out, emb)
+                dryRun.problem?.let { problem ->
                     fail("转换产物校验失败（$tierName）：$problem")
                 }
+                // P0：按图帧数 L 与 audio 末维推定输出采样率（pthkit 模板图尾为 48k：[1,1,L×480]），
+                // 不再把训练采样率当输出率。无法唯一判定即拒绝发布。
+                val frames = if (tier == "std") com.rvc.app.nativeengine.GeneratorOutputRate.STD_FRAMES
+                    else com.rvc.app.nativeengine.GeneratorOutputRate.B50_FRAMES
+                val outputRate = com.rvc.app.nativeengine.GeneratorOutputRate.fromOutputLength(dryRun.audioLength, frames)
+                    ?: fail("转换产物校验失败（$tierName）：输出长度 ${dryRun.audioLength} 无法对应 ${frames} 帧的 32k / 40k / 48k 输出")
+                outputRates[out.name] = outputRate
                 outputs[tier] = out
                 if (tier == "std") System.gc()
             }
@@ -265,6 +276,7 @@ object PthConvert {
                 generatorStd = outputs["std"],
                 generatorB50 = outputs["b50"],
                 indexBin = indexBin,
+                outputSampleRates = outputRates,
             )
         }
     }

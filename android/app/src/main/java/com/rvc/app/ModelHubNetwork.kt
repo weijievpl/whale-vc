@@ -243,6 +243,7 @@ object ModelHubNetwork {
                 sr = converted.sr,
                 version = converted.version,
                 allowSingleTier = true,
+                outputSampleRates = converted.outputSampleRates,
             )
             conversionStage = null // Registration transaction promoted the stage into roles/<vid>.
             progress("音色已导入", 1L, 1L)

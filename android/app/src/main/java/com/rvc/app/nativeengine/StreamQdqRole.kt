@@ -26,8 +26,9 @@ class StreamQdqRoleException(message: String, cause: Throwable? = null) : Illega
  *
  * 目录契约（M2 定稿）：
  *   roles/<vid>/manifest.json            // model_id == <vid>，runtime == "stream-qdq"
- *   roles/<vid>/_stream_qdq.onnx        // 标准 / 高级档生成器（48k 合成）
- *   roles/<vid>/_stream_b50_qdq.onnx    // 省电档生成器（48k 合成）
+ *   roles/<vid>/_stream_qdq.onnx        // 标准 / 高级档生成器（L=35 帧；pthkit 模板图尾输出 48k）
+ *   roles/<vid>/_stream_b50_qdq.onnx    // 省电档生成器（L=55 帧；pthkit 模板图尾输出 48k）
+ *   roles/<vid>/manifest.json 可选 output_sr：{生成器文件名: 输出采样率}（导入干跑实测）
  *   roles/<vid>/_stream_index.bin       // 可选，ATRIIDX1 检索索引
  *   roles/<vid>/manifest.json 的 files[] 逐项含 {name, sha256}，本文件逐项验签。
  */
@@ -36,7 +37,11 @@ class StreamQdqRole private constructor(
     val vid: String,
     /** 角色包目录。 */
     val dir: File,
-    /** 生成器输出采样率（32k/40k/48k；只影响生成器输出，非 48k 时由 RvcResampler 插值到 48k）。 */
+    /**
+     * 角色的**训练**采样率（32k/40k/48k，manifest 的 `sr`）。
+     * 注意：它不等于生成器的**输出**采样率——pthkit 模板图尾已重采样到 48k。
+     * 运行链一律用 [GeneratorOutputRate] 按实际选中的图判定的输出率（P0），不得再用 `sr/100` 算帧长。
+     */
     val sr: Int,
     /** manifest 的 version 字段（1 = RVC v1，2 = RVC v2）；仅作提示，特征维以会话实测为准。 */
     val version: Int,
@@ -44,9 +49,17 @@ class StreamQdqRole private constructor(
     val indexBin: File?,
     private val generatorStdName: String?,
     private val generatorB50Name: String?,
+    /** manifest 的 `output_sr`：生成器文件名 → 导入干跑实测的输出采样率（新转换写入；老包为空）。 */
+    private val recordedOutputRates: Map<String, Int> = emptyMap(),
 ) {
-    /** 生成器每帧输出采样数 = sr/100（32k→320，40k→400，48k→480）。 */
-    val outUpp: Int get() = sr / 100
+    /** 选中生成器图的帧数 L：标准档图 35，省电档图 55（M2 / pthkit 契约）。 */
+    fun generatorFrames(generator: File): Int = when (generator.name) {
+        generatorB50Name -> GeneratorOutputRate.B50_FRAMES
+        else -> GeneratorOutputRate.STD_FRAMES
+    }
+
+    /** manifest 记录的该生成器输出采样率；没有记录返回 null（老包由运行时按图推定）。 */
+    fun recordedOutputRate(generator: File): Int? = recordedOutputRates[generator.name]
 
     fun generatorFor(tier: NativeEngineConfig.Tier): File {
         val requested = if (tier == NativeEngineConfig.Tier.POWER_SAVE) generatorB50Name else generatorStdName
@@ -129,7 +142,15 @@ class StreamQdqRole private constructor(
             val indexBin = if (manifest.has("index")) contained(indexName).takeIf { it.isFile && it.length() > 0 }
                 ?: throw StreamQdqRoleException("角色 $vid 的 manifest 声明索引但文件缺失：$indexName")
             else null
-            return StreamQdqRole(vid, roleDir, sr, version, if (version == 1) 256 else 768, indexBin, stdName, b50Name)
+            // P0：可选的 output_sr（生成器文件名 → 32000/40000/48000），非法值忽略、由运行时按图推定。
+            val outputRates = HashMap<String, Int>()
+            manifest.optJSONObject("output_sr")?.let { obj ->
+                for (name in listOfNotNull(stdName, b50Name)) {
+                    val rate = obj.optInt(name, 0)
+                    if (rate in GeneratorOutputRate.SUPPORTED) outputRates[name] = rate
+                }
+            }
+            return StreamQdqRole(vid, roleDir, sr, version, if (version == 1) 256 else 768, indexBin, stdName, b50Name, outputRates)
         }
 
         /** 文件 SHA-256（64 位小写 hex），分块读（不整份进堆；与 M2 的 verifyFiles 同口径）。 */
