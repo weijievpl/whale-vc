@@ -6,7 +6,6 @@ import android.net.Uri
 import android.util.Log
 import org.json.JSONObject
 import java.io.File
-import android.webkit.MimeTypeMap
 import com.rvc.app.pthimport.PthInstall
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
@@ -85,7 +84,6 @@ object ModelIntegrity {
  *
  * 导入流程:SAF 选 zip → 读 manifest → 逐文件 SHA256 校验 → 解压。
  */
-private const val MAX_AVATAR_BYTES = 32L * 1024 * 1024
 
 object RoleManager {
     private const val TAG = "RoleManager"
@@ -496,62 +494,87 @@ object RoleManager {
     }
 
     /**
-     * 把 SAF 选中的图片作为角色卡头像落到该角色的私有目录。
-     * 玻璃模型页的相机不是装饰：写入 avatar.* 后，RoleAvatar 的既有优先级会
-     * 立即使用它，且不会让用户手工找 Android 私有路径。
+     * 「更换封面」：系统照片选择器选中的图片 → 居中裁成正方形 → 缩到 ≤512px → WebP（≤300 KB）
+     * 存为角色目录的 [CustomCoverPolicy.FILE_NAME]。不删除包内原有的 avatar / cover，
+     * 「恢复默认封面」（[restoreDefaultCover]）只需删掉这一个文件。
+     * 防 OOM：原文件先有界拷贝（32 MiB），ImageDecoder 按 2 的幂次降采样后再解码（并自动应用 EXIF 方向）。
+     * 私有角色与 /sdcard/models 下的 disk: 角色都支持。
      */
-    fun importAvatar(context: Context, uri: Uri, filesDir: File, modelId: String): String {
-        // 玻璃页同时展示两类真实模型：私有 role 包和 /sdcard/models 下的
-        // disk:<目录名>。旧实现只接受带 manifest 的私有角色，胡桃属于磁盘模型
-        // 时会在真正复制图片前就报“目标角色不存在”，于是相机按钮看似无效。
+    fun importCustomCover(context: Context, uri: Uri, filesDir: File, modelId: String): File {
         val dir = resolveRoleDir(filesDir, modelId)?.canonicalFile
             ?: error("目标模型目录不存在")
         if (!dir.isDirectory) error("目标模型目录不可用")
-
-        val resolver = context.contentResolver
-        val mime = resolver.getType(uri).orEmpty().lowercase()
-        val nameExt = uri.lastPathSegment
-            ?.substringAfterLast('.', missingDelimiterValue = "")
-            ?.lowercase()
-        val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
-            ?.lowercase()
-            ?.takeIf { it in RoleAvatar.EXTS }
-            ?: nameExt?.takeIf { it in RoleAvatar.EXTS }
-            ?: "jpg"
-        // 部分图库 Provider 会给 application/octet-stream；以可解码的 bitmap
-        // 为最终准入条件，不因不可靠 MIME 把一张正常图片拒在选择器之后。
-        val temp = File(dir, ".avatar-import-${System.nanoTime()}.$ext")
+        // 临时文件用非图片后缀，避免导入途中被 RoleAvatar.find 的「目录里任意图片」兜底捡到。
+        val source = File(dir, ".cover-src-${System.nanoTime()}.tmp")
+        val temp = File(dir, ".cover-out-${System.nanoTime()}.tmp")
+        var decoded: android.graphics.Bitmap? = null
+        var square: android.graphics.Bitmap? = null
+        var scaled: android.graphics.Bitmap? = null
         try {
-            resolver.openInputStream(uri)?.use { input ->
-                temp.outputStream().use { output ->
-                    BoundedStreams.copyBounded(input, output, MAX_AVATAR_BYTES, "头像文件超过 32 MiB 上限")
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                source.outputStream().use { output ->
+                    BoundedStreams.copyBounded(input, output, CustomCoverPolicy.MAX_SOURCE_BYTES, "图片超过 32 MiB 上限")
                 }
             } ?: error("无法读取所选图片")
-            require(temp.length() > 0L) { "所选图片为空" }
-            val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            android.graphics.BitmapFactory.decodeFile(temp.absolutePath, opts)
-            require(opts.outWidth > 0 && opts.outHeight > 0) { "所选文件不是可读取的图片" }
-
-            val target = File(dir, "avatar.$ext")
-            // 先完成同目录原子替换，再清理旧头像；失败时保留旧文件。
+            require(source.length() > 0L) { "所选图片为空" }
+            val bmp = runCatching {
+                android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(source)) { decoder, info, _ ->
+                    val w = info.size.width
+                    val h = info.size.height
+                    require(CustomCoverPolicy.acceptableSource(w, h)) { "图片尺寸过大（${w}×${h}）" }
+                    decoder.setTargetSampleSize(CustomCoverPolicy.sampleSize(w, h))
+                    decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                }
+            }.getOrElse { throw IllegalArgumentException(it.message?.takeIf { m -> m.startsWith("图片") } ?: "所选文件不是可读取的图片") }
+            decoded = bmp
+            val crop = CustomCoverPolicy.centerSquare(bmp.width, bmp.height)
+            val sq = android.graphics.Bitmap.createBitmap(bmp, crop.x, crop.y, crop.side, crop.side)
+            square = sq
+            val side = CustomCoverPolicy.outputSide(crop.side)
+            val out = if (side == sq.width) sq else android.graphics.Bitmap.createScaledBitmap(sq, side, side, true)
+            scaled = out
+            @Suppress("DEPRECATION")
+            val format = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                android.graphics.Bitmap.CompressFormat.WEBP_LOSSY
+            } else {
+                android.graphics.Bitmap.CompressFormat.WEBP
+            }
+            var bytes = ByteArray(0)
+            val quality = CustomCoverPolicy.pickQuality { q ->
+                val buf = java.io.ByteArrayOutputStream()
+                out.compress(format, q, buf)
+                bytes = buf.toByteArray()
+                bytes.size
+            } ?: error("封面压缩后仍超过 300 KB")
+            require(bytes.isNotEmpty()) { "封面编码失败" }
+            temp.writeBytes(bytes)
+            val target = File(dir, CustomCoverPolicy.FILE_NAME)
             try {
                 java.nio.file.Files.move(temp.toPath(), target.toPath(),
                     java.nio.file.StandardCopyOption.ATOMIC_MOVE,
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING)
             } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
-                require(temp.renameTo(target)) { "保存头像失败" }
+                require(temp.renameTo(target)) { "保存封面失败" }
             }
-            RoleAvatar.PREFER.forEach { base ->
-                RoleAvatar.EXTS.forEach { old ->
-                    val candidate = File(dir, "$base.$old")
-                    if (candidate.canonicalFile != target.canonicalFile) candidate.delete()
-                }
-            }
-            return target.name
+            android.util.Log.i("RoleManager", "custom cover saved role=$modelId ${side}px q=$quality ${bytes.size}B")
+            return target
         } finally {
+            scaled?.takeIf { it !== square }?.recycle()
+            square?.takeIf { it !== decoded }?.recycle()
+            decoded?.recycle()
+            source.delete()
             temp.delete()
         }
     }
+
+    /** 「恢复默认封面」：只删自选封面文件；返回是否真的删除了。 */
+    fun restoreDefaultCover(filesDir: File, modelId: String): Boolean {
+        val dir = resolveRoleDir(filesDir, modelId)?.canonicalFile ?: return false
+        val f = File(dir, CustomCoverPolicy.FILE_NAME)
+        return f.isFile && f.delete()
+    }
+
+    fun hasCustomCover(dir: File?): Boolean = dir != null && File(dir, CustomCoverPolicy.FILE_NAME).isFile
 
     fun isSharedReady(filesDir: File): Boolean =
         REQUIRED_SHARED.all { File(filesDir, it).isFile }

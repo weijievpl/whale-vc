@@ -34,6 +34,7 @@ import java.io.File
  *   「在模型那里面就是我们给对应的名字就是贴那个角色的图片或者之类的插图之类的」
  *
  * 取图顺序（全部在模型目录内，用户不用额外操作）：
+ *   0. cover_custom.webp                        —— 用户在「我的模型 ⋯ → 更换封面」自选的封面（v0.9.6 PR 3）
  *   1. avatar.png / avatar.jpg / avatar.webp   —— 约定的头像文件名
  *   2. cover.png / cover.jpg                   —— 封面图（做头像时居中裁切）
  *   3. 目录内任意第一张 png/jpg/webp            —— 用户随手丢进去的图
@@ -49,6 +50,8 @@ object RoleAvatar {
     /** 在模型目录里找头像文件；找不到返回 null。 */
     fun find(dir: File?): File? {
         if (dir == null || !dir.isDirectory) return null
+        // ⓪ 用户自选封面压过包内自带图；「恢复默认封面」只删它。
+        File(dir, CustomCoverPolicy.FILE_NAME).takeIf { it.isFile }?.let { return it }
         // ① 优先约定名
         for (name in PREFER) {
             for (ext in EXTS) {

@@ -729,7 +729,7 @@ internal fun VoiceParamsSheet(vm: RvcViewModel, roleName: String, onDismiss: () 
 
 /** 「导入模型」的格式选择：两个入口都直接拉起系统文件选择器。 */
 @Composable
-internal fun ImportChooserDialog(onPth: () -> Unit, onZip: () -> Unit, onDismiss: () -> Unit) {
+internal fun ImportChooserDialog(onPth: () -> Unit, onZip: () -> Unit, onBatch: () -> Unit, onDismiss: () -> Unit) {
     WhaleDialog(
         title = "导入模型",
         message = "文件只在本机转换，不会上传。",
@@ -738,11 +738,18 @@ internal fun ImportChooserDialog(onPth: () -> Unit, onZip: () -> Unit, onDismiss
     ) {
         WhaleButton("RVC 模型 .pth（可再选同名 .index）", onClick = { onDismiss(); onPth() }, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE)
         WhaleButton("角色包 .zip", onClick = { onDismiss(); onZip() }, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE)
+        WhaleButton(
+            "批量导入（多选 .pth / .zip，排队转换）",
+            onClick = { onDismiss(); onBatch() },
+            Modifier.fillMaxWidth(),
+            tier = WhaleButtonTier.LARGE,
+            style = WhaleButtonStyle.TONAL,
+        )
     }
 }
 
 /**
- * 卡片 ⋯ / 长按菜单：更换封面 / 重命名 / 编辑分类标签 / 删除模型。
+ * 卡片 ⋯ / 长按菜单：更换封面 / 恢复默认封面 / 重命名 / 编辑分类标签 / 删除模型。
  * 删除当前激活模型时沿用 ViewModel 的删除事务：先停止试听与注入，再切到下一个可用模型。
  */
 @Composable
@@ -752,6 +759,9 @@ internal fun RoleCardMenuDialog(
     tags: Set<String>,
     onDismiss: () -> Unit,
     onChangeCover: () -> Unit,
+    /** 角色目录里有自选封面（cover_custom.webp）时才显示「恢复默认封面」（零假按钮）。 */
+    hasCustomCover: Boolean = false,
+    onRestoreCover: () -> Unit = {},
     onRename: (String, (Boolean) -> Unit) -> Unit,
     onSetTags: (Set<String>) -> Unit,
     onDelete: () -> Unit,
@@ -769,6 +779,15 @@ internal fun RoleCardMenuDialog(
     ) {
         val fieldShape = RoundedCornerShape(GlassPalette.wellRadius().dp)
         WhaleButton("更换封面图片", onClick = { onDismiss(); onChangeCover() }, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE)
+        if (hasCustomCover) {
+            WhaleButton(
+                "恢复默认封面",
+                onClick = { onDismiss(); onRestoreCover() },
+                Modifier.fillMaxWidth(),
+                tier = WhaleButtonTier.LARGE,
+                style = WhaleButtonStyle.TONAL,
+            )
+        }
 
         if (!isDiskRole) {
             Text("重命名", color = GlassPalette.Ink2, fontSize = WhaleType.Caption, fontWeight = FontWeight(600))
