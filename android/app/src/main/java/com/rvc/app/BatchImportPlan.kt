@@ -1,0 +1,81 @@
+package com.rvc.app
+
+/**
+ * 批量导入 .pth / .zip 的排队状态与文案（纯 JVM，不 import android.*）。
+ *
+ * - 顺序处理，同一时刻只转换一个；单次最多 [MAX_ITEMS] 个，多出来的直接记为跳过；
+ * - 单个失败只记原因，不影响后续；取消后当前项记为已取消（或做完注册后停止），其余未开始的记为已取消；
+ * - 任务条文案「第 x/y 个 · 文件名 · 阶段」，总进度 = (已完成个数 × 100 + 当前项进度) / 总数。
+ */
+class BatchImportPlan(val items: List<Item>) {
+    data class Item(val key: String, val name: String)
+    enum class Kind { PTH, ZIP, SKIP }
+    enum class Outcome { PENDING, OK, FAILED, SKIPPED, CANCELLED }
+
+    private val outcomes = Array(items.size) { if (it < MAX_ITEMS) Outcome.PENDING else Outcome.SKIPPED }
+    private val reasons = Array<String?>(items.size) { if (it < MAX_ITEMS) null else "超出单次 $MAX_ITEMS 个上限" }
+
+    val size: Int get() = items.size
+
+    fun outcome(index: Int): Outcome = outcomes[index]
+    fun isPending(index: Int): Boolean = outcomes[index] == Outcome.PENDING
+
+    fun overallPercent(index: Int, itemPercent: Int): Int {
+        if (items.isEmpty()) return 0
+        return ((index.coerceIn(0, items.size) * 100 + itemPercent.coerceIn(0, 100)) / items.size).coerceIn(0, 100)
+    }
+
+    fun stageText(index: Int, name: String, stage: String): String =
+        "第 ${index + 1}/${items.size} 个 · ${shortName(name)} · $stage"
+
+    fun ok(index: Int) = settle(index, Outcome.OK, null)
+    fun fail(index: Int, reason: String) = settle(index, Outcome.FAILED, reason)
+    fun skip(index: Int, reason: String) = settle(index, Outcome.SKIPPED, reason)
+    fun cancelFrom(index: Int) = settle(index, Outcome.CANCELLED, null)
+
+    fun cancelRemaining() {
+        for (i in outcomes.indices) if (outcomes[i] == Outcome.PENDING) outcomes[i] = Outcome.CANCELLED
+    }
+
+    fun count(outcome: Outcome): Int = outcomes.count { it == outcome }
+
+    /** 结束提示：成功数在前；失败 / 跳过逐个列出文件名与原因（最多 3 个，其余计数）。 */
+    fun summary(): String {
+        val ok = count(Outcome.OK)
+        val parts = mutableListOf("批量导入结束：成功 $ok/${items.size} 个")
+        fun list(o: Outcome, label: String) {
+            val idx = outcomes.indices.filter { outcomes[it] == o }
+            if (idx.isEmpty()) return
+            val shown = idx.take(3).joinToString("；") { i ->
+                shortName(items[i].name) + (reasons[i]?.let { "（${it.take(60)}）" } ?: "")
+            }
+            parts += "$label ${idx.size} 个：$shown" + if (idx.size > 3) " 等" else ""
+        }
+        list(Outcome.FAILED, "失败")
+        list(Outcome.SKIPPED, "跳过")
+        val cancelled = count(Outcome.CANCELLED)
+        if (cancelled > 0) parts += "已取消 $cancelled 个"
+        return parts.joinToString("\n")
+    }
+
+    private fun settle(index: Int, outcome: Outcome, reason: String?) {
+        if (outcomes[index] != Outcome.PENDING) return
+        outcomes[index] = outcome
+        reasons[index] = reason
+    }
+
+    companion object {
+        const val MAX_ITEMS = 50
+
+        fun kindOf(name: String): Kind {
+            val n = name.trim().lowercase()
+            return when {
+                n.endsWith(".pth") -> Kind.PTH
+                n.endsWith(".zip") -> Kind.ZIP
+                else -> Kind.SKIP
+            }
+        }
+
+        private fun shortName(name: String): String = if (name.length <= 32) name else name.take(29) + "…"
+    }
+}

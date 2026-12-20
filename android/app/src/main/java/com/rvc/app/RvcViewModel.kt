@@ -811,20 +811,34 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** 模型页相机入口：SAF 图片落为角色目录 avatar.*，再通知轮播刷新缩略图。 */
-    fun importRoleAvatar(modelId: String, uri: Uri) {
+    /**
+     * 「我的模型 ⋯ → 更换封面」：系统照片选择器的图片居中裁方、压成 WebP 存进角色目录；
+     * 递增 avatarRevision，「我的模型」卡片、迷你条与总线首页 Hero 同时刷新。
+     */
+    fun setCustomCover(modelId: String, uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
-                RoleManager.importAvatar(getApplication(), uri, core.filesDir, modelId)
-            }.onSuccess { name ->
+                RoleManager.importCustomCover(getApplication(), uri, core.filesDir, modelId)
+            }.onSuccess {
                 withContext(Dispatchers.Main) {
                     _avatarRevision.value++
-                    _notice.value = "头像已更新：$name"
+                    _notice.value = "封面已更新"
                 }
             }.onFailure { error ->
                 withContext(Dispatchers.Main) {
-                    _notice.value = "头像导入失败：${error.message ?: "未知错误"}"
+                    _notice.value = "封面更换失败：${error.message ?: "未知错误"}"
                 }
+            }
+        }
+    }
+
+    /** 「恢复默认封面」：删掉自选封面，回到包内封面 / 内置目录封面 / 首字渐变。 */
+    fun restoreDefaultCover(modelId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val removed = runCatching { RoleManager.restoreDefaultCover(core.filesDir, modelId) }.getOrDefault(false)
+            withContext(Dispatchers.Main) {
+                if (removed) _avatarRevision.value++
+                _notice.value = if (removed) "已恢复默认封面" else "该模型没有自选封面"
             }
         }
     }
@@ -857,46 +871,17 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 val app = getApplication<Application>()
                 val result = withContext(Dispatchers.IO) {
                     val importJob = coroutineContext[kotlinx.coroutines.Job]
-                    val converted = PthConvert.run(
-                        app, uri, displayName,
-                        progress = { stage, pct ->
+                    convertAndRegisterPth(
+                        app, uri, indexUri, displayName,
+                        stage = { stage, pct ->
                             _downloadProgress.value = pct.coerceIn(0, 100)
                             _downloadState.value = (if (engineWasRunning) "变声运行中（导入不影响）· " else "") + stage
                         },
                         onFail = { message -> _importResult.value = message },
-                        preferredTier = if (_nativeTierSetting.value == "power_save") "b50" else "std",
-                        buildBothTiers = false,
                         isCancelled = { importJob?.isActive == false },
-                    ) ?: return@withContext null
-                    // 过了这一步就进入注册阶段，不再允许中途取消，避免半注册的角色。
-                    _pthImportCancellable.value = false
-                    val existingRole = RoleManager.resolveRoleDir(core.filesDir, converted.vid)
-                    if (existingRole != null) {
-                        runCatching {
-                            val staging = converted.primaryGenerator.parentFile
-                            if (staging != null && staging.name.startsWith(".pth-stage-") &&
-                                staging.canonicalFile.parentFile == RoleManager.rolesDir(core.filesDir).canonicalFile
-                            ) staging.deleteRecursively()
-                        }
-                        throw IllegalStateException("该音色已存在，如需更新索引请先删除后重新导入")
-                    }
-                    var index = converted.indexBin
-                    var warning: String? = null
-                    if (indexUri != null) {
-                        _downloadProgress.value = 97
-                        _downloadState.value = "正在关联可选索引…"
-                        val stagingDir = converted.primaryGenerator.parentFile
-                        if (stagingDir == null || !stagingDir.name.startsWith(".pth-stage-")) {
-                            throw IllegalStateException("该音色已存在，如需更新索引请先删除后重新导入")
-                        }
-                        runCatching { IndexConvert.run(app, indexUri, converted.vid, stagingDir).outputFile }
-                            .onSuccess { index = it }
-                            .onFailure { warning = "索引未关联：${it.message ?: "格式不支持"}" }
-                    }
-                    RoleManager.registerImportedRole(core.filesDir, converted.vid, converted.generatorStd, converted.generatorB50, index, converted.sr, converted.version, true, converted.outputSampleRates)
-                    _downloadProgress.value = 100
-                    _downloadState.value = "导入完成"
-                    converted.vid to warning
+                        // 过了这一步就进入注册阶段，不再允许中途取消，避免半注册的角色。
+                        onRegistering = { _pthImportCancellable.value = false },
+                    )
                 }
                 if (result != null) {
                     refreshRoles(); refreshSharedStatus()
@@ -918,10 +903,155 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** 取消正在进行的本地 .pth 转换；已进入注册阶段时不再可取消。 */
+    /** 取消正在进行的本地 .pth 转换；已进入注册阶段时不再可取消。批量导入时：当前 .pth 转换立即停，已在注册 / 解包的那个做完后停。 */
     fun cancelPthImport() {
+        val batch = batchCancel
+        if (batch != null) {
+            batch.set(true)
+            _downloadState.value = "正在取消批量导入…"
+            return
+        }
         if (_pthImportCancellable.value) pthImportJob?.cancel()
     }
+
+    /**
+     * 单个 .pth：转换 → （可选）关联索引 → 注册角色。必须在 IO 线程调用。
+     * 转换失败时经 [onFail] 给出原因并返回 null；取消时抛 CancellationException（PthImportCancelled）。
+     */
+    private fun convertAndRegisterPth(
+        app: Application,
+        uri: Uri,
+        indexUri: Uri?,
+        displayName: String,
+        stage: (String, Int) -> Unit,
+        onFail: (String) -> Unit,
+        isCancelled: () -> Boolean,
+        onRegistering: () -> Unit,
+    ): Pair<String, String?>? {
+        val converted = PthConvert.run(
+            app, uri, displayName,
+            progress = stage,
+            onFail = onFail,
+            preferredTier = if (_nativeTierSetting.value == "power_save") "b50" else "std",
+            buildBothTiers = false,
+            isCancelled = isCancelled,
+        ) ?: return null
+        onRegistering()
+        val existingRole = RoleManager.resolveRoleDir(core.filesDir, converted.vid)
+        if (existingRole != null) {
+            runCatching {
+                val staging = converted.primaryGenerator.parentFile
+                if (staging != null && staging.name.startsWith(".pth-stage-") &&
+                    staging.canonicalFile.parentFile == RoleManager.rolesDir(core.filesDir).canonicalFile
+                ) staging.deleteRecursively()
+            }
+            throw IllegalStateException("该音色已存在，如需更新索引请先删除后重新导入")
+        }
+        var index = converted.indexBin
+        var warning: String? = null
+        if (indexUri != null) {
+            stage("正在关联可选索引…", 97)
+            val stagingDir = converted.primaryGenerator.parentFile
+            if (stagingDir == null || !stagingDir.name.startsWith(".pth-stage-")) {
+                throw IllegalStateException("该音色已存在，如需更新索引请先删除后重新导入")
+            }
+            runCatching { IndexConvert.run(app, indexUri, converted.vid, stagingDir).outputFile }
+                .onSuccess { index = it }
+                .onFailure { warning = "索引未关联：${it.message ?: "格式不支持"}" }
+        }
+        RoleManager.registerImportedRole(core.filesDir, converted.vid, converted.generatorStd, converted.generatorB50, index, converted.sr, converted.version, true, converted.outputSampleRates)
+        stage("导入完成", 100)
+        return converted.vid to warning
+    }
+
+    @Volatile private var batchCancel: java.util.concurrent.atomic.AtomicBoolean? = null
+
+    /**
+     * 批量导入：文件选择器多选的 .pth / .zip 按顺序排队转换（同一时刻只转一个，避免内存与 CPU 叠加）。
+     * 任务条显示「第 x/y 个」与总进度；单个失败只记下原因、继续下一个；取消在安全点生效。
+     */
+    fun importBatch(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        if (_downloading.value) { _importResult.value = "已有下载或导入任务正在进行"; return }
+        val cancel = java.util.concurrent.atomic.AtomicBoolean(false)
+        batchCancel = cancel
+        _downloading.value = true
+        _downloadProgress.value = 0
+        _pthImportCancellable.value = true
+        _importResult.value = null
+        val app = getApplication<Application>()
+        pthImportJob = viewModelScope.launch {
+            var started: BatchImportPlan? = null
+            try {
+                val plan = BatchImportPlan(withContext(Dispatchers.IO) {
+                    uris.map { BatchImportPlan.Item(it.toString(), displayNameOf(app, it)) }
+                })
+                started = plan
+                withContext(Dispatchers.IO) {
+                    val batchJob = coroutineContext[kotlinx.coroutines.Job]
+                    for ((i, item) in plan.items.withIndex()) {
+                        if (cancel.get()) break
+                        if (!plan.isPending(i)) continue
+                        val uri = uris[i]
+                        val kind = BatchImportPlan.kindOf(item.name)
+                        fun stage(text: String, pct: Int) {
+                            _downloadProgress.value = plan.overallPercent(i, pct)
+                            _downloadState.value = plan.stageText(i, item.name, text)
+                        }
+                        when (kind) {
+                            BatchImportPlan.Kind.SKIP -> plan.skip(i, "不是 .pth / .zip")
+                            BatchImportPlan.Kind.ZIP -> {
+                                stage("正在校验并解包…", 0)
+                                runCatching { RoleManager.importUri(app, uri, core.filesDir) }
+                                    .onSuccess { plan.ok(i) }
+                                    .onFailure { plan.fail(i, it.message ?: it.javaClass.simpleName) }
+                            }
+                            BatchImportPlan.Kind.PTH -> {
+                                var failMessage: String? = null
+                                try {
+                                    val r = convertAndRegisterPth(
+                                        app, uri, null, item.name,
+                                        stage = ::stage,
+                                        onFail = { failMessage = it },
+                                        isCancelled = { cancel.get() || batchJob?.isActive == false },
+                                        onRegistering = {},
+                                    )
+                                    if (r != null) plan.ok(i) else plan.fail(i, failMessage ?: "转换失败")
+                                } catch (c: java.util.concurrent.CancellationException) {
+                                    if (!cancel.get()) throw c
+                                    plan.cancelFrom(i)
+                                } catch (e: Throwable) {
+                                    plan.fail(i, e.message ?: e.javaClass.simpleName)
+                                } finally {
+                                    PthInstall.invalidate(uri.toString(), item.name)
+                                }
+                            }
+                        }
+                    }
+                    if (cancel.get()) plan.cancelRemaining()
+                }
+            } finally {
+                batchCancel = null
+                _pthImportCancellable.value = false
+                pthImportJob = null
+                _downloading.value = false
+                _downloadProgress.value = 0
+                _downloadState.value = null
+                refreshRoles(); refreshSharedStatus()
+                val summary = started?.summary() ?: "批量导入已取消"
+                _importResult.value = summary
+                // 模型页没有常驻结果区：汇总同时走一次性提示，用户在音色库就能看到成功 / 失败明细。
+                _notice.value = summary
+            }
+        }
+    }
+
+    private fun displayNameOf(app: Application, uri: Uri): String = runCatching {
+        app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            val col = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (c.moveToFirst() && col >= 0) c.getString(col) else null
+        }
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: (uri.lastPathSegment?.substringAfterLast('/') ?: "未命名文件")
 
     /** SAF 导入角色包(content:// uri)。成功/失败经 importResult 回调。 */
     fun importRole(uri: Uri) {

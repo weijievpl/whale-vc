@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.Role
 import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -185,10 +186,14 @@ internal fun GlassRealModelScreen(
         vm.importPth(source, uri, pthName)
         pthUri = null
     }
-    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    // 系统照片选择器（免存储权限）；选中后居中裁方、压 WebP 存进角色目录。
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         val id = avatarTargetId
         avatarTargetId = null
-        if (uri != null && id != null) vm.importRoleAvatar(id, uri)
+        if (uri != null && id != null) vm.setCustomCover(id, uri)
+    }
+    val batchPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) vm.importBatch(uris)
     }
 
     fun refreshBuiltInModels() {
@@ -678,8 +683,10 @@ internal fun GlassRealModelScreen(
             onDismiss = { manageTarget = null },
             onChangeCover = {
                 avatarTargetId = role.modelId
-                avatarPicker.launch(arrayOf("image/png", "image/jpeg", "image/webp"))
+                avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             },
+            hasCustomCover = remember(role.dir, avatarRevision) { RoleManager.hasCustomCover(role.dir) },
+            onRestoreCover = { vm.restoreDefaultCover(role.modelId) },
             onRename = { name, done ->
                 vm.renameRole(role.modelId, name) { ok ->
                     done(ok)
@@ -695,6 +702,7 @@ internal fun GlassRealModelScreen(
         ImportChooserDialog(
             onPth = { pthPicker.launch(arrayOf("*/*")) },
             onZip = { zipPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+            onBatch = { batchPicker.launch(arrayOf("*/*")) },
             onDismiss = { showImportChooser = false },
         )
     }
