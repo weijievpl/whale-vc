@@ -3397,6 +3397,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private fun restoreAcousticTuning() {
         AudioMixBus.playbackLimiter.enabled =
             core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_PLAYBACK_KNEE_LIMITER, true)
+        // 审查 E05：输出重采样插值核（默认三次插值；关 = 线性对照）。
+        RvcResampler.cubicEnabled =
+            core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_CUBIC_RESAMPLE, true)
     }
 
     private fun restoreInjectComfort() {

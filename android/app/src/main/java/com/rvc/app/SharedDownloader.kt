@@ -37,13 +37,14 @@ object SharedDownloader {
 
     data class Source(val name: String, val url: String)
 
-    fun validateHttpsSource(name: String, rawUrl: String): Source? = runCatching {
-        val uri = java.net.URI(rawUrl)
-        require(uri.scheme.equals("https", ignoreCase = true))
-        require(!uri.host.isNullOrBlank())
-        require(uri.userInfo == null)
-        Source(name.take(64), uri.toASCIIString())
-    }.getOrNull()
+    /**
+     * 下载源与重定向每一跳的统一校验：公网 HTTPS + 443，禁本机 / 内网 / CGNAT / 保留段与异常数字主机
+     * （规则见 [PublicHttpsUrlPolicy]）。
+     */
+    fun validateHttpsSource(name: String, rawUrl: String): Source? {
+        val uri = PublicHttpsUrlPolicy.parse(rawUrl, PublicHttpsUrlPolicy.MAX_DOWNLOAD_URL_LENGTH) ?: return null
+        return Source(name.take(64), uri.toASCIIString())
+    }
 
     fun availableSources(): List<Source> =
         SHARED_URLS.filter { it.third && !it.second.contains("<") }

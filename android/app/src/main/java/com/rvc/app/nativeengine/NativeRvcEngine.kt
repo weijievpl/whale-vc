@@ -195,54 +195,30 @@ internal object NativeProtect {
 }
 
 /**
- * float → float 线性重采样（绝对时间轴，与 RvcResampler.process 同算法、只差最后一步）。
+ * float → float 重采样到 48k（绝对时间轴），与注入口 RvcResampler.Stream 共用同一个 [RvcResampler.Core]，
+ * 只省略最后 float→PCM16 的 clampToShort 一步。
  *
- * 为什么不用 RvcResampler.process：它返回 ShortArray（PCM16 @48k，含软削波），是为 writeRvcOutput
+ * 为什么不用 RvcResampler.Stream：它输出 ShortArray（PCM16 @48k，含软削波），是为 writeRvcOutput
  * 的注入口设计的；引擎内部管线是 float（OutputSpscRing 是 FloatArray，见 AudioRingBuffers.kt），
  * 在 SOLA 拼接前量化成 PCM16 再转回 float 会丢精度、还会破坏淡化窗的连续性。
- * 故此处复刻 RvcResampler.kt:48-82 的绝对时间轴算法（ext[0]=上一块末样本、base=blockStart-1、
- * p=nextAbs 按 ratio 步进、线性插值），只省略 float→PCM16 的 clampToShort 一步。
+ *
+ * 审查 E05：插值核默认 4 点三次插值，开发者开关 [RvcResampler.cubicEnabled] 可切回线性对照；
+ * 两种插值共用时间轴，每块产出长度与旧线性实现逐块相同（40k 角色 14,000 → 16,800）。
+ * 内核的扩展缓冲与中转缓冲只在遇到更大的块时增长一次；返回给 emit 的数组每块一份（与旧实现相同）。
  * 48k 角色不走本类（直通）；状态随引擎 start()/stop() 重置。
  */
 internal class FloatResampler {
-    private var nextAbs = 0.0
-    private var blockStart = 0L
-    private var prev = 0f
-    private var hasPrev = false
+    private val core = com.rvc.app.RvcResampler.Core()
+    private var scratch = FloatArray(0)
 
-    fun reset() { nextAbs = 0.0; blockStart = 0L; prev = 0f; hasPrev = false }
+    fun reset() = core.reset()
 
     fun process(src: FloatArray, srcRate: Int): FloatArray {
         if (src.isEmpty()) return FloatArray(0)
-        if (srcRate == 48000) {
-            blockStart += src.size
-            prev = src[src.size - 1]
-            hasPrev = true
-            return src.copyOf()
-        }
-        val ratio = srcRate.toDouble() / 48000
-        val n = src.size
-        val ext = FloatArray(n + 1)
-        ext[0] = if (hasPrev) prev else src[0]
-        System.arraycopy(src, 0, ext, 1, n)
-        val base = blockStart - 1
-        val tmp = FloatArray((n / ratio).toInt().coerceAtLeast(0) + 2)
-        var count = 0
-        var p = nextAbs
-        while (true) {
-            val rel = p - base
-            if (rel < 0) { p += ratio; continue }
-            val i = rel.toInt()
-            if (i + 1 >= ext.size) break
-            val frac = (rel - i).toFloat()
-            tmp[count++] = ext[i] + (ext[i + 1] - ext[i]) * frac
-            p += ratio
-        }
-        nextAbs = p
-        blockStart += n
-        prev = src[n - 1]
-        hasPrev = true
-        return if (count == tmp.size) tmp else tmp.copyOf(count)
+        val need = core.maxOutputFor(src.size, srcRate)
+        if (scratch.size < need) scratch = FloatArray(need)
+        val count = core.processInto(src, src.size, srcRate, scratch, com.rvc.app.RvcResampler.cubicEnabled)
+        return scratch.copyOf(count)
     }
 }
 
@@ -878,6 +854,7 @@ class NativeRvcEngine(
                 spliceLabel = splice.label(),
                 trackerLabel = tracker?.let { "开（防破音 ${it.kneeFrames} 帧 · 清音降检索 ${it.softenedIndexFrames} 帧）" } ?: "",
                 prosodyLabel = "开（耳语 / 气声 ${prosodyStats.whisperFrames} 帧 · 气泡音 ${refiner.fryFrames} 帧）",
+                cubicResample = com.rvc.app.RvcResampler.cubicEnabled,
             )
         }
         // 【声学 D3】全套开关一行 + 每分钟修正计数一行（生成报告时才计算）。
@@ -1832,8 +1809,8 @@ class NativeRvcEngine(
     ): Int {
         if (!running) return 0
         val blockSamples = config.tier.blockSamples
-        // 角色 sr != 48k 时先把生成器输出重采样到 48k（FloatResampler，与 RvcResampler 同绝对时间轴算法，
-        //  float 进 float 出；RvcResampler.process 返回 ShortArray，不可用于 float 管线，见 FloatResampler 注释）。
+        // 角色 sr != 48k 时先把生成器输出重采样到 48k（FloatResampler，与注入口共用 RvcResampler.Core：
+        //  默认三次插值、开发者开关可切线性；float 进 float 出，见 FloatResampler 注释）。
         // 重采样后长度恒为 tier.len×480（40k 角色：14,000×48/40=16,800；32k：11,200×48/32=16,800）。
         val y48 = if (generator.role.sr == SR) y else floatResampler.process(y, generator.role.sr)
         // 高级档（CUT=5）：丢掉输出最前面 CUT 帧（输出与窗口末端对齐，丢的是最旧的部分；MicMask LiveRvc.kt:95 同款）。

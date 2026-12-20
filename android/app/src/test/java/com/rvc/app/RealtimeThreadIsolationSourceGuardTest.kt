@@ -17,7 +17,7 @@ class RealtimeThreadIsolationSourceGuardTest {
         val objectLevel = resampler.substringAfter("object RvcResampler {").substringBefore("class Stream {")
         assertFalse("object 级不得再有可变重采样状态", objectLevel.contains("private var"))
         assertTrue(resampler.contains("if (resetRequest.consume())"))
-        assertTrue("扩展缓冲只在更大块时增长", resampler.contains("if (ext.size < n + 1) ext = FloatArray(n + 1)"))
+        assertTrue("扩展缓冲只在更大块时增长", resampler.contains("if (ext.size < n + HISTORY) ext = FloatArray(n + HISTORY)"))
         val vm = src("VirtualMicEngine.kt")
         assertFalse(vm.contains("RvcResampler.reset()"))
         assertTrue(vm.contains("injectResampler.requestReset()"))

@@ -1378,7 +1378,7 @@ object VirtualMicEngine {
 
     /**
      * 把 RVC 输出（float32 @[srcRate]）重采样到 48k PCM16 并发给 helper。
-     * 两步：① 绝对时间轴线性重采样（块间相位连续）② float → PCM16 带软削波。
+     * 两步：① 绝对时间轴重采样（默认三次插值，块间相位连续；审查 E05）② float → PCM16 带软削波。
      */
     fun writeRvcOutput(src: FloatArray, srcRate: Int = 40_000, gain: Float = 1.0f): Int {
         if (!registered || src.isEmpty()) return if (registered) 0 else -1

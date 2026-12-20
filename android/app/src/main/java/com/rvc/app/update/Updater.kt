@@ -7,7 +7,10 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.rvc.app.BuildConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -46,6 +49,11 @@ object Updater {
     private const val BRANCH = "main"
     private const val MAX_APK_BYTES = 512L * 1024 * 1024
     private const val MAX_UPDATE_JSON_CHARS = 256 * 1024
+    /**
+     * 下载中的临时文件后缀：只有校验全部通过才会被重命名为最终 `.apk`。
+     * 仍以 `.apk` 结尾，避免部分系统版本解析安装包信息时按扩展名拒绝。
+     */
+    internal const val TMP_SUFFIX = ".tmp.apk"
 
     /**
      * Release 资产名白名单。`app-release.apk` 是 0.5.1 起正式签名流水线产出的资产；
@@ -225,12 +233,13 @@ object Updater {
         )
     }
 
+    /**
+     * 更新地址（含自定义源、page_url 与重定向链的每一跳）：公网 HTTPS + 443，不带账号密码，
+     * 禁本机 / 内网 / CGNAT / 保留段与异常数字主机（规则见 [com.rvc.app.PublicHttpsUrlPolicy]）。
+     */
     internal fun requireHttpsUrl(raw: String): String {
-        val uri = java.net.URI(raw)
-        require(uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()) {
-            "更新地址必须是 HTTPS URL"
-        }
-        require(uri.userInfo == null) { "更新地址不能包含 userinfo" }
+        val uri = com.rvc.app.PublicHttpsUrlPolicy.parse(raw, com.rvc.app.PublicHttpsUrlPolicy.MAX_DOWNLOAD_URL_LENGTH)
+        require(uri != null) { "更新地址必须是公网 HTTPS URL（443 端口，不能带账号密码，不能是本机或内网地址）" }
         return uri.toASCIIString()
     }
 
@@ -310,8 +319,10 @@ object Updater {
     // ------------------------------------------------------------ 下载
 
     /**
-     * 下载 APK 到 cache/updates/。多源顺序尝试（原址 → 镜像），
-     * 有 sha256 时强校验，校验失败视为该源失败并换下一个。
+     * 下载 APK 到 cache/updates/。多源顺序尝试（原址 → 镜像），sha256 强校验，校验失败视为该源失败并换下一个。
+     *
+     * 落盘顺序（审查 S3）：先写 `.tmp.apk` 临时文件 → SHA-256 与包名 / 签名 / versionCode 全部通过 → 原子重命名为 `.apk`。
+     * 未通过校验的字节永远不会出现在最终文件名下；失败、换源与取消都会删掉临时文件。
      */
     suspend fun download(
         ctx: Context,
@@ -322,27 +333,39 @@ object Updater {
         val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
         require(dir.isDirectory) { "无法创建更新缓存目录" }
         val out = File(dir, "whalevc-${info.versionCode}-${info.sha256.take(16)}.apk")
+        val tmp = File(dir, out.name.removeSuffix(".apk") + TMP_SUFFIX)
+        // 上次进程被杀留下的临时文件（任何版本）先清掉。
+        dir.listFiles { f -> f.name.endsWith(TMP_SUFFIX) }?.forEach { it.delete() }
         val sources = buildList {
             add(info.apkUrl)
             BUILTIN_MIRRORS.forEach { add(it + info.apkUrl) }
         }
         val errs = ArrayList<Pair<String, Throwable>>()
-        for (src in sources) {
-            try {
-                out.delete()
-                fetch(src, out, info.size, onProgress)
-                if (!sha256(out).equals(info.sha256, ignoreCase = true)) {
-                    throw IllegalStateException("SHA-256 校验失败（下载内容与发布信息不一致）")
+        try {
+            for (src in sources) {
+                ensureActive()
+                try {
+                    tmp.delete()
+                    fetch(src, tmp, info.size, onProgress, cancelled = { !isActive })
+                    if (!sha256(tmp).equals(info.sha256, ignoreCase = true)) {
+                        throw IllegalStateException("SHA-256 校验失败（下载内容与发布信息不一致）")
+                    }
+                    if (!apkMatchesInstalledIdentity(ctx, tmp, info.versionCode)) {
+                        throw IllegalStateException("APK 包名、签名或 versionCode 与当前应用不匹配")
+                    }
+                    out.delete()
+                    if (!tmp.renameTo(out)) throw IllegalStateException("更新包落盘失败（无法重命名临时文件）")
+                    return@withContext out
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (t: Throwable) {
+                    tmp.delete()
+                    errs += src to t
                 }
-                if (!apkMatchesInstalledIdentity(ctx, out, info.versionCode)) {
-                    throw IllegalStateException("APK 包名、签名或 versionCode 与当前应用不匹配")
-                }
-                return@withContext out
-            } catch (t: Throwable) {
-                errs += src to t
             }
+        } finally {
+            tmp.delete()
         }
-        out.delete()
         // 优先报"校验失败/长度不符"这类内容性错误，其次报第一个源的错误
         val critical = errs.firstOrNull {
             val m = it.second.message.orEmpty()
@@ -356,6 +379,7 @@ object Updater {
         out: File,
         expectSize: Long,
         onProgress: (Long, Long, String) -> Unit,
+        cancelled: () -> Boolean = { false },
     ) {
         val c = openFollowingHttpsRedirects(src)
         try {
@@ -368,6 +392,7 @@ object Updater {
                 out.outputStream().use { os ->
                     val buf = ByteArray(64 * 1024)
                     while (true) {
+                        if (cancelled()) throw CancellationException("更新下载已取消")
                         val n = input.read(buf)
                         if (n <= 0) break
                         got += n
