@@ -310,6 +310,7 @@ object VoicePlazaController {
                     sr = result.sr,
                     version = result.version,
                     allowSingleTier = true,
+                    outputSampleRates = result.outputSampleRates,
                 )
                 val installedDir = File(RoleManager.rolesDir(appCtx.filesDir), registeredId)
                 runCatching { UniversalVoiceImportPlan.applyCatalogReference(plan, installedDir) }

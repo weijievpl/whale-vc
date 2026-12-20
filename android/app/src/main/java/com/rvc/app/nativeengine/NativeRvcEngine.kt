@@ -535,6 +535,10 @@ class NativeRvcEngine(
         val qnnContext: NativeQnn.QnnContext?,
         val index: FaissIvfIndex?,
         val embeddingDim: Int,
+        /** P0：选中生成器图的帧数 L（标准 / 高级档图 35，省电档图 55）。 */
+        val frames: Int,
+        /** P0：该图的实际输出采样率（pthkit 模板为 48k），与角色训练率 role.sr 无关。 */
+        val outputSampleRate: Int,
         /** 热切换候选携带的新角色参数（初始生成器为 null）。 */
         val params: LiveVoiceParams? = null,
         val paramsBase: LiveVoiceParams? = null,
@@ -1086,6 +1090,8 @@ class NativeRvcEngine(
             val genOrt = NativeOrtLoad.create(env, genForUse) { sessionOptions(effS) }
             netGOrt = genOrt
             netGEmb = HubertFeature.embOf(genOrt)
+            // P0：按实际选中的图判定帧数 L 与输出采样率（不再用训练率 sr/100 算帧长）。
+            val (genFrames, genOutputRate) = resolveGeneratorOutput(role, genFile, genOrt, netGEmb)
 
             val hubertSession = NativeOrtLoad.create(env, hubertFile) { sessionOptions(effF, true) }
             hubert = hubertSession
@@ -1137,7 +1143,7 @@ class NativeRvcEngine(
                 }
                 if (netGQnn != null) backendInUse = "QNN"
             }
-            val initialGenerator = GeneratorSession(role, genOrt, netGQnn, qnnCtx, index, netGEmb)
+            val initialGenerator = GeneratorSession(role, genOrt, netGQnn, qnnCtx, index, netGEmb, genFrames, genOutputRate)
             activeGenerator = initialGenerator
             hotSwapCoordinator = NativeRoleHotSwapCoordinator(
                 load = { request, generation -> loadGeneratorSession(request, generation) },
@@ -1163,7 +1169,7 @@ class NativeRvcEngine(
             speechGate.reset()
             running = true
             onStatus("原生引擎已启动（${config.tier}档 ${config.tier.blockMs}ms，后端 $backendInUse，特征 ${effF}线/合成 ${effS}线${if (serial) "·串行" else "·并行"}）")
-            Log.i(TAG, "native start role=${role.vid} tier=${config.tier} backend=$backendInUse emb=$netGEmb sr=${role.sr} index=${index != null}")
+            Log.i(TAG, "native start role=${role.vid} tier=${config.tier} backend=$backendInUse emb=$netGEmb sr=${role.sr} out=$genOutputRate L=$genFrames index=${index != null}")
         } catch (t: Throwable) {
             hotSwapCoordinator?.shutdown()
             hotSwapCoordinator?.closeRetireExecutor()
@@ -1212,9 +1218,10 @@ class NativeRvcEngine(
         ensureHotSwapCurrent(generation)
         val targetRole = StreamQdqRole.open(request.roleDir)
         ensureHotSwapCurrent(generation)
+        // 预检只看版本与特征维；输出采样率要等建好会话、按实际图判定后再比（P0）。
         hotSwapCompatibilityReason(
-            currentSampleRate = old.role.sr,
-            targetSampleRate = targetRole.sr,
+            currentSampleRate = old.outputSampleRate,
+            targetSampleRate = old.outputSampleRate,
             currentRoleVersion = old.role.version,
             targetRoleVersion = targetRole.version,
             currentEmbeddingDim = old.embeddingDim,
@@ -1231,9 +1238,11 @@ class NativeRvcEngine(
             targetOrt = targetOrtSession
             ensureHotSwapCurrent(generation)
             val targetEmb = HubertFeature.embOf(targetOrtSession)
+            val (targetFrames, targetOutputRate) = resolveGeneratorOutput(targetRole, targetFile, targetOrtSession, targetEmb)
+            ensureHotSwapCurrent(generation)
             hotSwapCompatibilityReason(
-                currentSampleRate = old.role.sr,
-                targetSampleRate = targetRole.sr,
+                currentSampleRate = old.outputSampleRate,
+                targetSampleRate = targetOutputRate,
                 currentRoleVersion = old.role.version,
                 targetRoleVersion = targetRole.version,
                 currentEmbeddingDim = old.embeddingDim,
@@ -1262,6 +1271,7 @@ class NativeRvcEngine(
             }
             return GeneratorSession(
                 targetRole, targetOrtSession, targetQnn, targetQnnCtx, targetIndex, targetEmb,
+                frames = targetFrames, outputSampleRate = targetOutputRate,
                 params = request.params, paramsBase = request.paramsBase,
             )
         } catch (t: Throwable) {
@@ -1282,8 +1292,8 @@ class NativeRvcEngine(
         check(running) { "热切换时引擎已停止" }
         val old = activeGenerator ?: throw NativeEngineException("没有可替换的活动生成器")
         hotSwapCompatibilityReason(
-            currentSampleRate = old.role.sr,
-            targetSampleRate = candidate.role.sr,
+            currentSampleRate = old.outputSampleRate,
+            targetSampleRate = candidate.outputSampleRate,
             currentRoleVersion = old.role.version,
             targetRoleVersion = candidate.role.version,
             currentEmbeddingDim = old.embeddingDim,
@@ -1304,6 +1314,28 @@ class NativeRvcEngine(
         if (nextParams != null && baseParams != null) liveParamsCell.replaceIfSame(baseParams, nextParams)
         hotSwapCrossfadePending = true
         return old
+    }
+
+    /**
+     * P0：判定实际选中的生成器图的帧数 L 与输出采样率（加载线程，非实时）。
+     * 图帧数不足档位窗口、或输出率无法唯一判定（每帧不是 320 / 400 / 480 点）时拒绝，宁可不启动也不变调。
+     */
+    private fun resolveGeneratorOutput(role: StreamQdqRole, genFile: File, session: OrtSession, emb: Int): Pair<Int, Int> {
+        val frames = role.generatorFrames(genFile)
+        val tierName = when (config.tier) {
+            NativeEngineConfig.Tier.POWER_SAVE -> "省电档"
+            NativeEngineConfig.Tier.ADVANCED -> "高级档"
+            NativeEngineConfig.Tier.STANDARD -> "标准档"
+        }
+        GeneratorOutputRate.tierMismatchReason(frames, config.tier.len, tierName)?.let { throw NativeEngineException(it) }
+        val node = session.outputInfo["audio"] ?: session.outputInfo.values.firstOrNull()
+        val shape = (node?.info as? TensorInfo)?.shape
+        val staticLength = shape?.takeIf { it.size == 3 }?.get(2)
+        val rate = GeneratorOutputRate.resolve(staticLength, role.recordedOutputRate(genFile), frames) {
+            com.rvc.app.pthimport.ModelCheck.runAudio(env, session, emb).let { if (it.problem == null) it.audioLength else null }
+        } ?: throw NativeEngineException("无法判定角色 ${role.vid} 生成器（${genFile.name}）的输出采样率，已拒绝使用以免变调")
+        if (rate != role.sr) Log.i(TAG, "角色 ${role.vid}：训练率 ${role.sr}，生成器实际输出 $rate（L=$frames），按输出率处理")
+        return frames to rate
     }
 
     private fun retireGeneratorSession(session: GeneratorSession) {
@@ -1558,7 +1590,11 @@ class NativeRvcEngine(
                         // the old session alive. The first frame using the new snapshot owns fade-in.
                         val generator = generatorAtFeature
                         val yRaw = runNetG(generator, phone, pitch, pitchf)
-                        val y = fitOutput(yRaw, config.tier.len * generator.role.outUpp)
+                        // P0：先按图实际长度（L × 每帧点数）对齐，再只取档位需要的尾部 len 帧。
+                        val y = GeneratorOutputRate.fitTail(
+                            fitOutput(yRaw, generator.frames * GeneratorOutputRate.samplesPerFrame(generator.outputSampleRate)),
+                            generator.frames, config.tier.len, generator.outputSampleRate,
+                        )
                         if (pl) {
                             // 相位累进覆盖本块实际播出的 BLOCK 帧（窗口帧 T-BLOCK-XF_FR .. T-XF_FR-1；
                             // 与 MicMask 的 o = T - y.size/UPP 同款，只是此处 y 尚未过 CUT，故直接用档位算）。
@@ -1624,7 +1660,7 @@ class NativeRvcEngine(
                     } catch (t: Throwable) {
                         Log.e(TAG, "native 合成失败", t)
                         onStatus("合成失败：${t.message}（本块已补静音）")
-                        emit(FloatArray(config.tier.len * generatorAtFeature.role.outUpp), generatorAtFeature, applyHotSwapTransition = false)
+                        emit(FloatArray(config.tier.len * GeneratorOutputRate.samplesPerFrame(generatorAtFeature.outputSampleRate)), generatorAtFeature, applyHotSwapTransition = false)
                         val tErr = System.nanoTime()
                         telemetry?.recordBlock(
                             seq = id,
@@ -1750,7 +1786,7 @@ class NativeRvcEngine(
         }
     }
 
-    /** 生成器输出长度对齐：期望 len×outUpp（标准档 35×480=16,800 @48k）；长了截断，短了补零并记日志。 */
+    /** 生成器输出长度对齐：期望 图帧数 L × 每帧点数（pthkit 标准档 35×480=16,800 @48k）；长了截断，短了补零并记日志。 */
     private fun fitOutput(y: FloatArray, expected: Int): FloatArray {
         if (y.size == expected) return y
         Log.w(TAG, "生成器输出长度 ${y.size} 与期望 $expected 不符，已对齐（长截断/短补零）")
@@ -1812,7 +1848,8 @@ class NativeRvcEngine(
         // 角色 sr != 48k 时先把生成器输出重采样到 48k（FloatResampler，与注入口共用 RvcResampler.Core：
         //  默认三次插值、开发者开关可切线性；float 进 float 出，见 FloatResampler 注释）。
         // 重采样后长度恒为 tier.len×480（40k 角色：14,000×48/40=16,800；32k：11,200×48/32=16,800）。
-        val y48 = if (generator.role.sr == SR) y else floatResampler.process(y, generator.role.sr)
+        // P0：按生成器实际输出率判断；pthkit 模板图尾已是 48k → 直通零损耗，真 32/40k 外部图只转一次。
+        val y48 = if (generator.outputSampleRate == SR) y else floatResampler.process(y, generator.outputSampleRate)
         // 高级档（CUT=5）：丢掉输出最前面 CUT 帧（输出与窗口末端对齐，丢的是最旧的部分；MicMask LiveRvc.kt:95 同款）。
         // 标准/省电档 CUT=0，不丢。丢完后长度恒为 BLOCK_S + XF（高级：16,800−2,400=14,400=12,000+2,400）。
         val cutSamples = config.tier.cut * UPP

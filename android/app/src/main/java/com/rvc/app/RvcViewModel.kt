@@ -638,7 +638,16 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             }
             val meta = runCatching { roleMetaStore.load() }.getOrDefault(emptyMap())
             val links = list.mapNotNull { r -> BuiltinVoiceLink.read(r.dir)?.let { it.catalogId to r.modelId } }.toMap()
+            // P0：本版修正 32k / 40k 角色的输出采样率。装有这类角色的老用户只提示一次：移调自定义值原样保留。
+            val outputRateNotice = if (core.prefs.getBoolean(com.rvc.app.nativeengine.OutputRateUpgradeNotice.PREF_KEY, false)) {
+                null
+            } else {
+                val trainingRates = list.mapNotNull { r -> runCatching { manifestTrainingRate(r.dir) }.getOrNull() }
+                com.rvc.app.nativeengine.OutputRateUpgradeNotice.message(trainingRates)
+                    .also { core.prefs.edit().putBoolean(com.rvc.app.nativeengine.OutputRateUpgradeNotice.PREF_KEY, true).apply() }
+            }
             withContext(Dispatchers.Main) {
+                outputRateNotice?.let { _notice.value = it }
                 _roles.value = list
                 _roleMeta.value = meta
                 _builtinLinks.value = links
@@ -647,6 +656,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 restoreParams(pick)
             }
         }
+    }
+
+    /** 角色清单里的训练采样率（stream-qdq 角色才有）；读不到返回 null。 */
+    private fun manifestTrainingRate(dir: File): Int? {
+        if (!RoleManager.isStreamQdqRole(dir)) return null
+        val file = File(dir, "manifest.json")
+        if (!file.isFile || file.length() > com.rvc.app.nativeengine.StreamQdqRole.MAX_MANIFEST_BYTES) return null
+        return org.json.JSONObject(file.readText(Charsets.UTF_8)).optInt("sr", 0).takeIf { it > 0 }
     }
 
     /** Select a native stream-qdq role; legacy role data remains visible but cannot run in M3. */
@@ -876,7 +893,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                             .onSuccess { index = it }
                             .onFailure { warning = "索引未关联：${it.message ?: "格式不支持"}" }
                     }
-                    RoleManager.registerImportedRole(core.filesDir, converted.vid, converted.generatorStd, converted.generatorB50, index, converted.sr, converted.version, true)
+                    RoleManager.registerImportedRole(core.filesDir, converted.vid, converted.generatorStd, converted.generatorB50, index, converted.sr, converted.version, true, converted.outputSampleRates)
                     _downloadProgress.value = 100
                     _downloadState.value = "导入完成"
                     converted.vid to warning
