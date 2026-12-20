@@ -4792,6 +4792,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
   "out_ring_ms": ${threading.outRingMs},
   "in_ring_peak_ms": ${threading.inRingPeakMs},
   "out_ring_peak_ms": ${threading.outRingPeakMs},
+  "local_short_writes": ${threading.localShortWrites},
+  "local_dropped_samples": ${threading.localDroppedSamples},
+  "local_write_error": ${threading.localWriteError},
+  "local_output_suspended": ${threading.localOutputSuspended},
   "notice": "${(_notice.value ?: "").replace("\"", "'").replace("\n", " ")}"
 }
 """

@@ -90,4 +90,6 @@ data class ThreadingMetricsSnapshot(
     val threadingMode:String="single",val inputOverruns:Long=0,val inputDroppedSlots:Long=0,
     val outputOverruns:Long=0,val outputUnderruns:Long=0,val inRingMs:Int=0,val outRingMs:Int=0,
     val inRingPeakMs:Int=0,val outRingPeakMs:Int=0,
+    /** B05：本机 AudioTrack 补写统计（只读快照）。 */
+    val localShortWrites:Long=0,val localDroppedSamples:Long=0,val localWriteError:Int=0,val localOutputSuspended:Boolean=false,
 )

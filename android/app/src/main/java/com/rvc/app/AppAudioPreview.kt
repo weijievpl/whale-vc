@@ -79,6 +79,8 @@ object AppAudioPreview {
         @Volatile var inputRate = 48_000
         @Volatile var outputRate = 48_000
         @Volatile var localOutputMuted = false
+        /** B05：本机 AudioTrack 补写统计（播放线程单写者）；连续零进展后 suspended 置位，本机按静音走软件时钟。 */
+        val localWrite = LocalTrackWriter.Stats()
         @Volatile var captureHandoff: DelayedCloseHandoff? = null
         @Volatile var playbackHandoff: DelayedCloseHandoff? = null
         fun wakeInput() { inferenceThread?.let(java.util.concurrent.locks.LockSupport::unpark) }
@@ -92,6 +94,10 @@ object AppAudioPreview {
             outRingMs = output.bufferedMs(48_000),
             inRingPeakMs = input.peakBufferedMs(inputRate),
             outRingPeakMs = output.peakBufferedMs(outputRate),
+            localShortWrites = localWrite.shortWrites,
+            localDroppedSamples = localWrite.droppedSamples,
+            localWriteError = localWrite.lastError,
+            localOutputSuspended = localWrite.suspended,
         )
         fun interruptAndUnpark() {
             stopping = true
@@ -1510,7 +1516,13 @@ object AppAudioPreview {
                 runCatching { oboeBridge?.close() }
                 oboeOutputActive = false
             }
-            var lastAppliedEffectiveMute = muteLocalPlayback || sess.localOutputMuted
+            var lastAppliedEffectiveMute = muteLocalPlayback || sess.localOutputMuted || sess.localWrite.suspended
+            // B05：写端与闸门在进入循环前各建一次（循环内零分配）；闸门每次写调用前查停止 / 代际 / 静音。
+            val localSink = LocalTrackWriter.Sink { buffer, offset, size -> track.write(buffer, offset, size, AudioTrack.WRITE_BLOCKING) }
+            val localGate = LocalTrackWriter.Gate {
+                !sess.stopping && PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid) &&
+                    !(muteLocalPlayback || sess.localOutputMuted)
+            }
             var prevWorkStartNs = 0L
             var pbTickCount = 0L
             var cachedTrackUnderruns = -1
@@ -1546,7 +1558,7 @@ object AppAudioPreview {
                     val workStartNs = SystemClock.elapsedRealtimeNanos()
                     val gapUs = if (prevWorkStartNs > 0L) ((workStartNs - prevWorkStartNs) / 1_000L).toInt() else 0
                     prevWorkStartNs = workStartNs
-                    val effectiveMuted = muteLocalPlayback || sess.localOutputMuted
+                    val effectiveMuted = muteLocalPlayback || sess.localOutputMuted || sess.localWrite.suspended
                     if (effectiveMuted) {
                         val staleSamples = PlaybackPacingPolicy.mutedBacklogTrimSamples(
                             sess.output.bufferedSamples(), playBuf.size, hopSamples,
@@ -1590,8 +1602,9 @@ object AppAudioPreview {
                                 onStatus("Oboe 输出异常，已自动回退到 AudioTrack")
                             }
                         } else {
+                            // B05：按返回值补写（最多 3 次）；所有写调用的耗时合计一次，ADPF 只扣一次。
                             val writeStartNs = SystemClock.elapsedRealtimeNanos()
-                            track.write(playBuf, 0, playBuf.size, AudioTrack.WRITE_BLOCKING)
+                            LocalTrackWriter.writeBlock(localSink, localGate, playBuf, playBuf.size, sess.localWrite)
                             writeElapsedNs = SystemClock.elapsedRealtimeNanos() - writeStartNs
                         }
                     }
