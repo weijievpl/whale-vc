@@ -159,7 +159,8 @@ import xml.etree.ElementTree as ET
 # T-107 A2 envelope gain decided in one place: zero-alloc applyWith bit-identical to legacy mix, per-frame one-way bounded D1 rate (A4 aligned only), dB-domain smoothed gain experiment (default off, 30/180 ms, 0.5 dB per 10 ms, -6..+3 dB, block-size invariant), in-flight rate slots (+7=1857); only increase.
 # T-107 A3 formant voicing blend: per-frame voiced targets (raw+refined F0, energy, whisper, plosive, calibrated RMVPE/FCPE confidence hysteresis), dry+w*(wet-dry) with 25 ms rise / lookahead 20 ms fall / early plosive zero, SOLA-shift aligned mask, bit-exact dry blocks, block-size invariance (+6=1863); only increase.
 # T-107 C1 route controller and generator budget: 3-of-5 slow / lag growth / wait+underrun / hard error triggers, 2H request and 4H stuck watchdog, epoch-bound confirmations, stop wins, each seq delivered at most once, budget peak <= 2 without underflow, session accounting + route summary in telemetry (+7=1870); only increase.
-DEFAULT_MIN_TESTS = 1870
+# T-107 F4 tail-19 FP32 recipe derived on device from shipped QDQ skeletons: 8 four-stage templates give 17 in / 19 out, 19 W + 18 B to F, R/W/B/A/F 353/133/133/241/87, 36 Q + 73 DQ removed with zero dangling inputs; 4 five-stage templates rejected; reproducible bytes; budget/route fallback scenario (+5=1875); only increase.
+DEFAULT_MIN_TESTS = 1875
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
