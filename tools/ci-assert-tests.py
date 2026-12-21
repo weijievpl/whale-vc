@@ -154,7 +154,8 @@ import xml.etree.ElementTree as ET
 # T-107 R1 rack gate release: one decoder for cold start / hot apply / offline (missing->120 ms, NaN->120, native 5-2000 clamp), presets 200/220/300 survive restart, upgrade goldens for voiceprint v1 / custom sources / legacy role without output_sr (+7=1822); only increase.
 # T-107 F1 variant contract: content-keyed import cache (BuildKey: pth/index digests + role + sorted recipes), single-pass staging digest, final-role binding after renamed registration, private voice_variants store (atomic publish, strict meta, recover, reference prune) (+9=1831); only increase.
 # T-107 F2 offline precision kit: strict recipe parser (H/F rows, one destination per R, all 12 shipped plans pass), round-to-nearest-even binary16 writer, streaming initializer writer byte-equal to initMsg, H/F mixed build without calibration, digest-checked recipe kit, voiced/exact-length variant dry-run checks (+8=1839); only increase.
-DEFAULT_MIN_TESTS = 1839
+# T-107 F3 offline precision use: purpose/precision admission (mix16 = OFFLINE+ORT only), descriptor-checked generator selection with base fallback, strict precision_recipes.json (current APK ships none -> no toggle), mixed attempt failures rerun once with QDQ only after workers exit (+6=1845); only increase.
+DEFAULT_MIN_TESTS = 1845
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

@@ -1100,16 +1100,34 @@ class NativeRvcEngine(
             ?: throw NativeEngineException(NativeModelStore.missingBaseModelMessage("HuBERT 特征模型（hubert.onnx）"))
         val rmvpeFile = store.resolveRmvpe(filesDir)
             ?: throw NativeEngineException(NativeModelStore.missingBaseModelMessage("RMVPE 音高模型（rmvpe.onnx）"))
-        val genFile = role.generatorFor(config.tier)
+        val baseGen = role.generatorFor(config.tier)
+        // T-107 F3：冷启动的唯一选图口径——基础 QDQ 永远是默认与回退；附图逐项核对（用途 / 精度 / 后端 / L / 维度 /
+        // 输出率 / 相位接口 / 绑定的基础图摘要），任何不合直接退基础图。附图帧数取描述符，不按文件名猜。
+        val selection = GeneratorSelection.resolveForUse(
+            base = baseGen, baseSha256 = role.generatorSha256(baseGen), baseFrames = role.generatorFrames(baseGen),
+            tierFrames = config.tier.len, emb = role.embHint, phaseLock = config.phaseLock,
+            purpose = config.purpose, precision = config.precision, backend = config.backend, candidate = config.variant,
+        )
+        if (config.precision != com.rvc.app.pthimport.Precision.QDQ) Log.i(TAG, "生成器选择：${selection.reason}")
+        val candidate = selection.candidate
+        val genFile = selection.graph
         try {
             env = OrtEnvironment.getEnvironment()
             // Load the generator first: its phone input dimension determines RVC v1/v2 feature selection.
-            val genForUse = if (config.phaseLock) PhaseLock.prepare(genFile) ?: genFile else genFile
+            // 附图不经相位改写（它的相位接口由描述符声明）。
+            val genForUse = if (config.phaseLock && candidate == null) PhaseLock.prepare(genFile) ?: genFile else genFile
             val genOrt = NativeOrtLoad.create(env, genForUse) { sessionOptions(effS) }
             netGOrt = genOrt
             netGEmb = HubertFeature.embOf(genOrt)
+            if (candidate != null && netGEmb != candidate.emb) {
+                throw NativeEngineException("附图实际特征维 $netGEmb 与描述符 ${candidate.emb} 不符，已拒绝使用")
+            }
             // P0：按实际选中的图判定帧数 L 与输出采样率（不再用训练率 sr/100 算帧长）。
-            val (genFrames, genOutputRate) = resolveGeneratorOutput(role, genFile, genOrt, netGEmb)
+            val (genFrames, genOutputRate) = resolveGeneratorOutput(
+                role, genFile, genOrt, netGEmb,
+                frames = candidate?.key?.frames ?: role.generatorFrames(genFile),
+                recordedRate = candidate?.outputHz ?: role.recordedOutputRate(genFile),
+            )
 
             val hubertSession = NativeOrtLoad.create(env, hubertFile) { sessionOptions(effF, true) }
             hubert = hubertSession
@@ -1338,8 +1356,14 @@ class NativeRvcEngine(
      * P0：判定实际选中的生成器图的帧数 L 与输出采样率（加载线程，非实时）。
      * 图帧数不足档位窗口、或输出率无法唯一判定（每帧不是 320 / 400 / 480 点）时拒绝，宁可不启动也不变调。
      */
-    private fun resolveGeneratorOutput(role: StreamQdqRole, genFile: File, session: OrtSession, emb: Int): Pair<Int, Int> {
-        val frames = role.generatorFrames(genFile)
+    private fun resolveGeneratorOutput(
+        role: StreamQdqRole,
+        genFile: File,
+        session: OrtSession,
+        emb: Int,
+        frames: Int = role.generatorFrames(genFile),
+        recordedRate: Int? = role.recordedOutputRate(genFile),
+    ): Pair<Int, Int> {
         val tierName = when (config.tier) {
             NativeEngineConfig.Tier.POWER_SAVE -> "省电档"
             NativeEngineConfig.Tier.ADVANCED -> "高级档"
@@ -1349,7 +1373,7 @@ class NativeRvcEngine(
         val node = session.outputInfo["audio"] ?: session.outputInfo.values.firstOrNull()
         val shape = (node?.info as? TensorInfo)?.shape
         val staticLength = shape?.takeIf { it.size == 3 }?.get(2)
-        val rate = GeneratorOutputRate.resolve(staticLength, role.recordedOutputRate(genFile), frames) {
+        val rate = GeneratorOutputRate.resolve(staticLength, recordedRate, frames) {
             com.rvc.app.pthimport.ModelCheck.runAudio(env, session, emb).let { if (it.problem == null) it.audioLength else null }
         } ?: throw NativeEngineException("无法判定角色 ${role.vid} 生成器（${genFile.name}）的输出采样率，已拒绝使用以免变调")
         if (rate != role.sr) Log.i(TAG, "角色 ${role.vid}：训练率 ${role.sr}，生成器实际输出 $rate（L=$frames），按输出率处理")

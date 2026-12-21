@@ -144,7 +144,9 @@ class AuditOfflineLibraryFixesTest {
     @Test fun postRackAndLeaseAreReleasedOnceByTheWorkerExitCallback() {
         val conv = src("OfflineAudioConverter.kt")
         val cb = conv.substringAfter("onWorkersExited = {").substringBefore("},")
-        assertTrue(cb.contains("post?.close()") && cb.contains("leaseRelease.release()"))
+        // T-107 F3：回调关后级机架并计数本轮退出；租约在最后一轮退出后统一归还。
+        assertTrue(cb.contains("post?.close()") && cb.contains("exited.countDown()"))
+        assertTrue(conv.contains("if (exit == null) leaseRelease.release() else leaseRelease.releaseWhenExited(exit)"))
         val fin = conv.substringAfter("        } finally {\n            runCatching { writer?.close() }").substringBefore("    /**")
         assertFalse("引擎接手后转换线程不再自己关后级机架", fin.contains("runCatching { postRack?.close() }\n                leaseRelease.armTimeout()"))
         assertTrue(fin.contains("if (!postRackHandedOff) runCatching { postRack?.close() }"))

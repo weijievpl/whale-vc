@@ -1159,6 +1159,27 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     @Volatile private var offlineCancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
 
+    // T-107 F3：离线高精度（混合 FP16）只是本次工坊会话的选择，不落盘、不进全局偏好，实时永远读不到。
+    private val _offlineVariant = MutableStateFlow<com.rvc.app.pthimport.GeneratorAsset?>(null)
+    val offlineVariant: StateFlow<com.rvc.app.pthimport.GeneratorAsset?> = _offlineVariant.asStateFlow()
+    private val _offlineHighPrecision = MutableStateFlow(false)
+    val offlineHighPrecision: StateFlow<Boolean> = _offlineHighPrecision.asStateFlow()
+
+    fun setOfflineHighPrecision(on: Boolean) {
+        _offlineHighPrecision.value = on && _offlineVariant.value != null
+    }
+
+    /** 查当前角色、当前档位有没有已验收的离线混合 FP16 附图（APK 未带配方时立即得到 null）。 */
+    fun refreshOfflineQuality() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val roleDir = RoleManager.currentRoleDir(core.filesDir, core.prefs)?.let { File(it) }
+            val tier = com.rvc.app.nativeengine.NativeEngineConfig.Tier.fromPref(core.prefs.getString("tier", "standard"))
+            val found = roleDir?.let { runCatching { OfflineAudioConverter.offlineVariantFor(getApplication(), it, tier) }.getOrNull() }
+            _offlineVariant.value = found
+            if (found == null) _offlineHighPrecision.value = false
+        }
+    }
+
     fun startOfflineConvert(uri: Uri) {
         if (_offlineConvert.value.running) return
         if (AppAudioPreview.isRunning()) {
@@ -1202,6 +1223,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                         protect = p.prot,
                         rmsMix = p.rms,
                         cancelFlag = cancel,
+                        variant = _offlineVariant.value.takeIf { _offlineHighPrecision.value },
                         onProgress = { prog ->
                             _offlineConvert.value = _offlineConvert.value.copy(
                                 running = true,
@@ -1215,11 +1237,17 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             }
             outcome.onSuccess { res ->
                 val failedTag = if (res.failedBlocks > 0) " · ${res.failedBlocks} 块失败已补静音" else ""
+                // T-107 F3：如实说明实际生效的精度与回退原因。
+                val precisionTag = when {
+                    res.fallbackReason != null -> " · ${res.fallbackReason}，已用标准精度完成"
+                    res.precisionUsed != com.rvc.app.pthimport.Precision.QDQ -> " · 高精度（混合 FP16）"
+                    else -> ""
+                }
                 _offlineConvert.value = OfflineConvertUiState(
                     running = false,
                     stage = "转换完成",
                     progress = 1f,
-                    detail = "${"%.1f".format(res.outputDurationSec)}s · RTF ${"%.2f".format(res.rtf)}x$failedTag",
+                    detail = "${"%.1f".format(res.outputDurationSec)}s · RTF ${"%.2f".format(res.rtf)}x$failedTag$precisionTag",
                     result = res,
                     error = null,
                 )

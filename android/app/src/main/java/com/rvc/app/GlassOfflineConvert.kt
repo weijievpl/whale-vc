@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -146,6 +148,10 @@ fun GlassOfflineConvertDialog(
     val roles by vm.roles.collectAsStateWithLifecycle()
     val currentRoleId by vm.currentRoleId.collectAsStateWithLifecycle()
     val reduceMotion = LocalGlassReduceMotion.current
+    // T-107 F3：只有当前角色确有已验收的离线混合 FP16 附图时才出现高精度开关（零假功能）。
+    val offlineVariant by vm.offlineVariant.collectAsStateWithLifecycle()
+    val offlineHighPrecision by vm.offlineHighPrecision.collectAsStateWithLifecycle()
+    LaunchedEffect(currentRoleId) { vm.refreshOfflineQuality() }
 
     val curRoleName = roles.firstOrNull { it.modelId == currentRoleId }?.name ?: "当前模型"
     val pitch = vm.paramsKey()
@@ -331,6 +337,35 @@ fun GlassOfflineConvertDialog(
                     fontFamily = FontFamily.Monospace,
                     maxLines = 1,
                 )
+            }
+
+            if (offlineVariant != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
+                        .clip(wellShape)
+                        .glassWell(wellShape)
+                        .toggleable(
+                            value = offlineHighPrecision,
+                            enabled = !state.running,
+                            role = Role.Switch,
+                            onValueChange = { vm.setOfflineHighPrecision(it) },
+                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("高精度（混合 FP16）", fontSize = 14.sp, color = GlassPalette.Ink, fontWeight = FontWeight(600))
+                        Text("更慢、更占内存；失败会自动改用标准精度重跑一次", fontSize = 11.sp, color = GlassPalette.Ink3)
+                    }
+                    Text(
+                        text = if (offlineHighPrecision) "已开" else "已关",
+                        fontSize = 13.sp,
+                        color = if (offlineHighPrecision) GlassPalette.Primary else GlassPalette.Ink3,
+                        fontWeight = FontWeight(600),
+                    )
+                }
             }
 
             // 实时变声占用提示

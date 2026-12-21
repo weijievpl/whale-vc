@@ -56,6 +56,12 @@ data class NativeEngineConfig(
     val splice: SpliceMode = SpliceMode.AUTO,
     /** 应用 Context（仅 QNN 路径需要：定位 QnnPack 私有目录；ORT 路径可传 null）。 */
     val qnnContext: Context? = null,
+    /** T-107 F3：用途（默认实时）。附图精度按用途准入，见 [GeneratorSelection.admissible]。 */
+    val purpose: GeneratorPurpose = GeneratorPurpose.LIVE,
+    /** T-107 F3：请求的生成器精度（默认基础 QDQ，永远可回退）。 */
+    val precision: com.rvc.app.pthimport.Precision = com.rvc.app.pthimport.Precision.QDQ,
+    /** T-107 F3：已验收的候选附图；冷启动时再按角色逐项核对，不合即退基础图。 */
+    val variant: com.rvc.app.pthimport.GeneratorAsset? = null,
 ) {
     /** 档位（MicMask LiveRvc.kt:82-100 同构；blockMs = block×10，blockSamples = block×480）。 */
     enum class Tier(val len: Int, val cut: Int, val block: Int) {
@@ -95,5 +101,7 @@ data class NativeEngineConfig(
         require(rmsMix in 0f..1f) { "rmsMix 须在 0..1 内（1 = 直通）" }
         require(featThreads in 0..8 && synThreads in 0..8) { "线程数须为 0（自适应）或 1..8" }
         require(backend != BackendPreference.QNN || qnnContext != null) { "backend=QNN 时须传 qnnContext" }
+        GeneratorSelection.admissible(purpose, precision, backend)?.let { throw IllegalArgumentException(it) }
+        require(variant == null || precision != com.rvc.app.pthimport.Precision.QDQ) { "基础 QDQ 不带附图" }
     }
 }
