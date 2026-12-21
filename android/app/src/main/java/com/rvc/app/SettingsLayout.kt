@@ -17,6 +17,9 @@ object SettingsGeometry {
     /** 强调色色块：视觉 30dp 高，外层 48dp 触控区。 */
     const val ACCENT_SWATCH_VISUAL_DP = 30f
     const val ACCENT_SWATCH_COUNT = 6
+    /** 延迟时间轴：左侧名称列 / 右侧数值列的宽度；轨道、刻度与数值靠它们对齐。 */
+    const val TIMELINE_LABEL_WIDTH_DP = 36f
+    const val TIMELINE_VALUE_WIDTH_DP = 52f
 
     /**
      * 【第二波 4a】分组顺序按使用频率：最常用的外观与悬浮设置在首屏，诊断与关于沉底，

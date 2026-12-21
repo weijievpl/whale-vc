@@ -26,8 +26,12 @@ object FloatingBarGeometry {
     /** 页内浮条底边到胶囊顶边的间距。 */
     const val FLOATING_GAP_DP = 10f
 
-    /** 胶囊底色的最低不透明度：内容会从胶囊背后穿过，图标与文字必须始终压得住。 */
-    const val CAPSULE_SURFACE_ALPHA = 0.94f
+    /**
+     * 胶囊底色的最低不透明度：内容会从胶囊背后穿过，图标与文字必须始终压得住。
+     * 【T-111】0.94 → 0.98：真机截图里 0.94 仍看得见背后卡片的字影（字影对比 1.13–1.17），
+     * 0.98 降到 1.04–1.05，看不出字形，只留极轻的明暗。穿透布局不变，不加遮罩、不加模糊。
+     */
+    const val CAPSULE_SURFACE_ALPHA = 0.98f
 
     /** 胶囊顶边到屏幕底边的距离（= 被胶囊挡住的高度）。 */
     fun barTopDp(navBottomDp: Float): Float = safe(navBottomDp) + BAR_BOTTOM_GAP_DP + BAR_HEIGHT_DP

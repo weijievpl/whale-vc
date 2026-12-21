@@ -69,7 +69,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -212,7 +211,7 @@ fun GlassRackScreen(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
                             text = "效果机架",
@@ -247,9 +246,9 @@ fun GlassRackScreen(
                 ) {
                     Text(
                         text = "效果链顺序",
-                        fontSize = WhaleType.Caption,
-                        color = GlassPalette.Ink2,
-                        fontWeight = FontWeight(600),
+                        fontSize = WhaleType.Body,
+                        color = GlassPalette.Ink,
+                        fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
                     )
                     Spacer(Modifier.weight(1f))
                     Text(
@@ -257,6 +256,7 @@ fun GlassRackScreen(
                         fontSize = WhaleType.Micro,
                         color = if (rackEnabled) GlassPalette.Primary else GlassPalette.Ink3,
                         fontWeight = FontWeight(600),
+                        style = WhaleType.Tabular,
                     )
                 }
                 // 阶段 2-3：去掉 fadeHorizontalEnd（局部 Offscreen 合成层），横向滚动直接裁在卡片内，零离屏。
@@ -286,7 +286,7 @@ fun GlassRackScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(GlassPalette.neutralFill(), RoundedCornerShape(GlassPalette.wellRadius().dp))
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                    .padding(horizontal = RackGeometry.CARD_PADDING_DP.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -330,7 +330,7 @@ fun GlassRackScreen(
                             text = "专业参数精调",
                             fontSize = WhaleType.Body,
                             color = GlassPalette.Ink,
-                            fontWeight = FontWeight(600),
+                            fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
                         )
                         Text(
                             text = if (expertExpanded) "高通 / 噪声门 / 五段均衡 / 压缩器" else "已启用 $activeModuleCount 个模块 · 点击展开微调",
@@ -357,7 +357,7 @@ fun GlassRackScreen(
                     onToggle = { vm.setHighpassOn(it) },
                 ) {
                     HpfCurvePreview(cutoffHz = hpHz)
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(8.dp))
                     RackSlider(
                         "切频", hpHz, 20f, 300f, 5f, unit = " Hz", dec = 0,
                         onWrite = { vm.setHighpassHz(it) },
@@ -374,7 +374,7 @@ fun GlassRackScreen(
                     onToggle = { vm.setGateOn(it) },
                 ) {
                     GateCurvePreview(thresholdDb = gateTh)
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(8.dp))
                     RackSlider(
                         "门限", gateTh, -60f, 0f, 1f, unit = " dB", dec = 0,
                         onWrite = { vm.setGateThresholdDb(it) },
@@ -391,7 +391,7 @@ fun GlassRackScreen(
                     onToggle = { vm.setEqOn(it) },
                 ) {
                     EqCurvePreview(gains = eqGains)
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(8.dp))
                     val labels = listOf("低频", "中低", "中频", "中高", "高频")
                     labels.forEachIndexed { i, label ->
                         RackSlider(
@@ -428,7 +428,7 @@ fun GlassRackScreen(
                     onToggle = { vm.setCompOn(it) },
                 ) {
                     CompCurvePreview(thresholdDb = compTh, ratio = compRatio, makeupDb = compMakeup)
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(8.dp))
                     RackSlider(
                         "门限", compTh, -60f, 0f, 1f, unit = " dB", dec = 0,
                         onWrite = { vm.setCompThresholdDb(it) },
@@ -602,9 +602,9 @@ private fun GlassPill(label: String, on: Boolean) {
             .clip(pillShape)
             .background(pillBackground)
             .border(.8.dp, pillBorder, pillShape)
-            .padding(horizontal = 10.dp, vertical = 5.5.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Box(
             Modifier
@@ -665,7 +665,7 @@ private fun ScenePresetCard(activePreset: EchidnaRackPresets.Preset?, onPick: (E
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = RackGeometry.CARD_PADDING_DP.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             EchidnaRackPresets.all.forEach { preset ->
                 GlassSelectableCapsule(
@@ -696,7 +696,7 @@ private fun VoiceprintGuideBar(onClick: () -> Unit) {
             .clip(GlassPalette.PillShape)
             .background(GlassPalette.neutralFill())
             .clickable(role = Role.Button, onClickLabel = "打开声纹录音", onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = RackGeometry.CARD_PADDING_DP.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -807,10 +807,10 @@ private fun HpfCurvePreview(cutoffHz: Float) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(74.dp)
+            .height(80.dp)
             .background(GlassPalette.neutralFill(), wellShape),
     ) {
-        Canvas(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 19.dp)) {
+        Canvas(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp)) {
             val w = size.width
             val h = size.height
             fun freqToX(f: Float): Float = freqFrac(f) * w
@@ -868,7 +868,7 @@ private fun HpfCurvePreview(cutoffHz: Float) {
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 12.dp, bottom = 3.dp),
+                .padding(start = 12.dp, end = 12.dp, bottom = 4.dp),
         ) {
             val w = maxWidth
             Text("20Hz", fontSize = WhaleType.Micro, color = GlassPalette.Ink3, modifier = Modifier.align(Alignment.CenterStart))
@@ -899,7 +899,7 @@ private fun GateCurvePreview(thresholdDb: Float) {
             .height(64.dp)
             .background(GlassPalette.neutralFill(), wellShape),
     ) {
-        Canvas(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Canvas(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
             val w = size.width
             val h = size.height
             drawLine(
@@ -933,8 +933,8 @@ private fun GateCurvePreview(thresholdDb: Float) {
             text = "门限 ${thresholdDb.toInt()} dB",
             fontSize = WhaleType.Micro,
             color = GlassPalette.Ink3,
-            fontFamily = FontFamily.Monospace,
-            modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 10.dp, vertical = 5.dp),
+            style = WhaleType.Tabular,
+            modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 12.dp, vertical = 8.dp),
         )
     }
 }
@@ -948,10 +948,10 @@ private fun EqCurvePreview(gains: List<Float>) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(74.dp)
+            .height(80.dp)
             .background(GlassPalette.neutralFill(), wellShape),
     ) {
-        Canvas(Modifier.fillMaxSize().padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 20.dp)) {
+        Canvas(Modifier.fillMaxSize().padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 24.dp)) {
             val w = size.width
             val h = size.height
             val midY = h / 2f
@@ -986,7 +986,7 @@ private fun EqCurvePreview(gains: List<Float>) {
             }
         }
         Row(
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         ) {
             listOf("低", "中低", "中", "中高", "高").forEach {
                 Text(
@@ -1013,7 +1013,7 @@ private fun CompCurvePreview(thresholdDb: Float, ratio: Float, makeupDb: Float) 
             .height(64.dp)
             .background(GlassPalette.neutralFill(), wellShape),
     ) {
-        Canvas(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Canvas(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
             val w = size.width
             val h = size.height
             fun dbToX(db: Float) = ((db + 60f) / 60f).coerceIn(0f, 1f) * w
@@ -1044,8 +1044,8 @@ private fun CompCurvePreview(thresholdDb: Float, ratio: Float, makeupDb: Float) 
             text = "${thresholdDb.toInt()}dB · ${"%.1f".format(ratio)}:1 · +${"%.1f".format(makeupDb)}dB",
             fontSize = WhaleType.Micro,
             color = GlassPalette.Ink3,
-            fontFamily = FontFamily.Monospace,
-            modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 10.dp, vertical = 5.dp),
+            style = WhaleType.Tabular,
+            modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 12.dp, vertical = 8.dp),
         )
     }
 }
@@ -1079,11 +1079,12 @@ private fun GlassModuleSection(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
                         text = title,
-                        fontSize = WhaleType.Headline,
+                        // T-111：模块在「专业参数精调」卡片里，标题不能比卡片标题还大。
+                        fontSize = WhaleType.Body,
                         color = if (enabled) GlassPalette.Ink else GlassPalette.Ink3,
                         fontWeight = FontWeight(600),
                     )
@@ -1091,12 +1092,13 @@ private fun GlassModuleSection(
                         text = summary,
                         fontSize = WhaleType.Micro,
                         color = if (enabled && on) GlassPalette.Primary else GlassPalette.Ink3,
-                        fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight(600),
+                        style = WhaleType.Tabular,
+                        maxLines = 1,
                         modifier = Modifier
                             .clip(WhaleRadius.Small)
                             .background(if (enabled && on) GlassPalette.primarySoft() else GlassPalette.wellBackground())
-                            .padding(horizontal = 6.dp, vertical = 1.5.dp),
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
                     )
                 }
                 Text(sub, fontSize = WhaleType.Caption, color = GlassPalette.Ink3)
@@ -1107,7 +1109,7 @@ private fun GlassModuleSection(
             Column(
                 modifier = Modifier
                     .padding(horizontal = RackGeometry.CARD_PADDING_DP.dp)
-                    .padding(bottom = 10.dp),
+                    .padding(bottom = 12.dp),
                 content = content,
             )
         }
@@ -1115,7 +1117,7 @@ private fun GlassModuleSection(
 }
 
 @Composable
-private fun RackDivider() = Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.Line))
+private fun RackDivider() = WhaleHairline()
 
 @Composable
 private fun RackSlider(
@@ -1140,8 +1142,8 @@ private fun RackSlider(
             Text(
                 text = valueText,
                 fontSize = WhaleType.Callout,
-                fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight(600),
+                style = WhaleType.Tabular,
                 color = valueColor,
             )
         }

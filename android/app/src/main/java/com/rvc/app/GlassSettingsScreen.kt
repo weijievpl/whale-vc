@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -67,12 +68,12 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -243,7 +244,7 @@ fun GlassSettingsScreen(
                         vm.setGlassThemeMode(mode)
                     }
                     SettingsSubLabel("强调色")
-                    Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         (0 until SettingsGeometry.ACCENT_SWATCH_COUNT).forEach { index ->
                             val color = if (index < 5) GlassPalette.accentForRole(index) else GlassPalette.ThemeSwatchRose
                             // 阶段 2-3：色块视觉仍 30dp，外层 48dp 触控区 + 读屏名称；写入的仍是真实 ARGB。
@@ -275,9 +276,9 @@ fun GlassSettingsScreen(
                         GlassActionButton("选择照片", onClick = { photoPicker.launch(arrayOf("image/*")) }, modifier = Modifier.weight(1f))
                         GlassActionButton("恢复纯色背景", onClick = { themeStore.clear(); customBackground = false }, modifier = Modifier.weight(1f))
                     }
-                    Text("蒙层压暗 ${(overlayAlpha*100).toInt()}%", fontSize = WhaleType.Caption, color=GlassPalette.Ink2)
+                    WhaleParamLine("蒙层压暗", "${(overlayAlpha*100).toInt()}%")
                     com.rvc.app.theme.PhotoThemeSlider(value=overlayAlpha, valueRange=0f..1f, onValueChange=themeStore::setOverlay)
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.Line))
+                    WhaleHairline()
                     SettingsSwitchRow(
                         title = "减弱动效",
                         checked = motionOff,
@@ -331,7 +332,7 @@ fun GlassSettingsScreen(
                 )
                 if (volumeKeyModeAllowed) {
                     SettingsSubLabel("灵动岛触发模式")
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         M3EngineChoice(com.rvc.app.island.IslandTriggerMode.TOUCH_ONLY.storageValue, "仅手点", "触摸展开", islandTriggerMode.storageValue, { value ->
                             islandTriggerMode = com.rvc.app.island.IslandTriggerMode.fromStorage(value)
                             com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)
@@ -346,7 +347,7 @@ fun GlassSettingsScreen(
                         }, Modifier.weight(1f))
                     }
                     SettingsSubLabel("长按 / 双击唤出悬浮窗的按键（单击正常调音量）")
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         M3EngineChoice(
                             com.rvc.app.hotkey.VolumeKeyStateMachine.Key.VOLUME_UP.storageValue,
                             "音量上键（默认）",
@@ -385,7 +386,7 @@ fun GlassSettingsScreen(
                 modifier = Modifier.fillMaxWidth().whaleGroupSurface().padding(SettingsGeometry.CARD_PADDING_DP.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("处理档位", fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(600))
+                SettingsSubLabel("处理档位")
                 val environmentReady = baseModelStatus.hubertReady && baseModelStatus.rmvpeReady
                 Text(if (environmentReady) "运行环境已就绪" else "还缺少必备资源，建议一键下载",
                     fontSize = WhaleType.Caption, color = if (environmentReady) GlassPalette.Ok else GlassPalette.Warn,
@@ -395,7 +396,7 @@ fun GlassSettingsScreen(
                     onClick = { if (!downloading) vm.downloadAllRequiredBaseModels() },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     M3EngineChoice("standard", "标准", "300ms", nativeTier, vm::setNativeTier, Modifier.weight(1f))
                     M3EngineChoice("power_save", "省电", "500ms", nativeTier, vm::setNativeTier, Modifier.weight(1f))
                     M3EngineChoice("advanced", "高级", "250ms", nativeTier, vm::setNativeTier, Modifier.weight(1f))
@@ -416,7 +417,7 @@ fun GlassSettingsScreen(
                 )
                 if (downloading) {
                     LinearProgressIndicator(progress = downloadProgress / 100f, modifier = Modifier.fillMaxWidth())
-                    Text(downloadState ?: "正在处理…", fontSize = WhaleType.Micro, color = GlassPalette.Ink3)
+                    Text(downloadState ?: "正在处理…", fontSize = WhaleType.Micro, color = GlassPalette.Ink3, style = WhaleType.Tabular)
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth()
@@ -429,7 +430,7 @@ fun GlassSettingsScreen(
                 ) {
                     // 【第四波 8c】矢量展开 / 收起箭头，不再依赖字体里的 ⌄ › 字符。
                     WhaleGlyphIcon(if (advancedEngineOpen) WhaleGlyph.EXPAND else WhaleGlyph.FORWARD, tint = GlassPalette.Primary, size = 14.dp)
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text("高级引擎与加速", fontSize = WhaleType.Callout, color = GlassPalette.Primary, fontWeight = FontWeight(600))
                 }
                 AnimatedVisibility(
@@ -438,26 +439,25 @@ fun GlassSettingsScreen(
                     exit = if (motionOff) fadeOut(snap()) else shrinkVertically() + fadeOut(),
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("F0 算法", fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(600))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SettingsSubLabel("F0 算法")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     M3EngineChoice("rmvpe", "RMVPE", "默认", nativeF0Backend, vm::setF0Backend, Modifier.weight(1f))
                     M3EngineChoice("fcpe", "FCPE", "可选", nativeF0Backend, vm::setF0Backend, Modifier.weight(1f))
                 }
-                Text("拼接模式", fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(600))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SettingsSubLabel("拼接模式")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     M3EngineChoice("AUTO", "自动", "默认 · 按模型", spliceMode, vm::setSpliceMode, Modifier.weight(1f))
                     M3EngineChoice("FIXED_FADE", "固定淡化", "50ms", spliceMode, vm::setSpliceMode, Modifier.weight(1f))
                     M3EngineChoice("SOLA", "SOLA2", "可选", spliceMode, vm::setSpliceMode, Modifier.weight(1f))
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("原生引擎状态", fontSize = WhaleType.Callout, color = GlassPalette.Ink2)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        nativePerf ?: if (halActive) "正在读取性能统计…" else "未运行",
-                        fontSize = WhaleType.Micro, fontFamily = FontFamily.Monospace,
-                        color = if (nativePerf != null) GlassPalette.Ok else GlassPalette.Ink3,
-                    )
-                }
+                // 性能统计是一长串数字：标题在上、数值整行铺开，窄屏不再被标题挤成一列。
+                SettingsSubLabel("原生引擎状态")
+                Text(
+                    nativePerf ?: if (halActive) "正在读取性能统计…" else "未运行",
+                    fontSize = WhaleType.Micro,
+                    style = WhaleType.Tabular,
+                    color = if (nativePerf != null) GlassPalette.Ok else GlassPalette.Ink3,
+                )
                     NativeBaseModelRow(
                         kind = NativeBaseModels.Kind.FCPE,
                         ready = baseModelStatus.fcpeReady,
@@ -476,15 +476,15 @@ fun GlassSettingsScreen(
                     if (!downloading && !importMessage.isNullOrBlank()) {
                         Text(importMessage, fontSize = WhaleType.Micro, color = GlassPalette.Ink3)
                     }
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.Line))
-                    Text("QNN NPU 组件", fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(600))
+                    WhaleHairline()
+                    SettingsSubLabel("QNN NPU 组件")
                     Text(qnnStatus, fontSize = WhaleType.Caption, color = GlassPalette.Ink3)
                     if (qnnBusy) {
                     LinearProgressIndicator(
                         progress = qnnProgress / 100f,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Text("$qnnProgress%", fontSize = WhaleType.Micro, color = GlassPalette.Ink3)
+                    Text("$qnnProgress%", fontSize = WhaleType.Micro, color = GlassPalette.Ink3, style = WhaleType.Tabular)
                 }
                 SettingsSwitchRow(
                     title = "启用 QNN 后端",
@@ -595,7 +595,7 @@ fun GlassSettingsScreen(
                                 .fillMaxWidth()
                                 .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
                                 .clickable(onClickLabel = "清理残留备份", role = Role.Button) { confirmPurge = true }
-                                .padding(vertical = 14.dp),
+                                .padding(vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -603,7 +603,7 @@ fun GlassSettingsScreen(
                                     "异常残留备份",
                                     fontSize = WhaleType.Body,
                                     color = GlassPalette.Ink,
-                                    fontWeight = FontWeight(500),
+                                    fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_REGULAR),
                                 )
                                 Text(
                                     "发现 ${retainedSummary.count} 份 · 约 $retainedMb MB · 点击清理",
@@ -658,11 +658,12 @@ fun GlassSettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("端到端延迟", fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(500))
+                            Text("端到端延迟", fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_REGULAR))
                             Text(
                                 SettingsGeometry.latencySummary(latencyMs, lastBlockMs),
                                 fontSize = WhaleType.Caption,
                                 color = GlassPalette.Ink3,
+                                style = WhaleType.Tabular,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -674,7 +675,7 @@ fun GlassSettingsScreen(
                         enter = if (motionOff) fadeIn(snap()) else expandVertically() + fadeIn(),
                         exit = if (motionOff) fadeOut(snap()) else shrinkVertically() + fadeOut(),
                     ) {
-                        Column(Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
                             Row(
                                 modifier = Modifier.padding(top = 4.dp),
                                 verticalAlignment = Alignment.Bottom,
@@ -683,11 +684,10 @@ fun GlassSettingsScreen(
                                     latencyMs?.toIntOrNull()?.let { "%.1f".format(it / 1000f) } ?: "—",
                                     fontSize = if (latencyMs == null) WhaleType.Headline else WhaleType.Display,
                                     color = if (latencyMs == null) GlassPalette.Ink3 else GlassPalette.Ink,
-                                    fontFamily = FontFamily.Monospace,
-                                    letterSpacing = (-.04).sp,
+                                    style = WhaleType.Tabular,
                                     fontWeight = androidx.compose.ui.text.font.FontWeight(700),
                                 )
-                                Spacer(Modifier.width(6.dp))
+                                Spacer(Modifier.width(8.dp))
                                 Text("秒", fontSize = WhaleType.Body, color = GlassPalette.Ink3)
                                 Spacer(Modifier.weight(1f))
                                 Text(
@@ -698,7 +698,7 @@ fun GlassSettingsScreen(
                                     modifier = Modifier
                                         .clip(GlassPalette.PillShape)
                                         .background(if (latencyMs == null) GlassPalette.wellBackground() else GlassPalette.okSoft())
-                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
                                 )
                             }
                             if (latencyMs == null) {
@@ -708,8 +708,8 @@ fun GlassSettingsScreen(
                                     fontSize = WhaleType.Caption,
                                     color = GlassPalette.Ink3,
                                 )
-                                Spacer(Modifier.height(10.dp))
-                            } else Spacer(Modifier.height(12.dp))
+                            }
+                            Spacer(Modifier.height(12.dp))
                             LatencyTimeline(windowMs = tierSpec.windowMs, hopMs = tierSpec.blockMs, lastBlockMs = lastBlockMs, reduceMotion = motionOff)
                             Spacer(Modifier.height(8.dp))
                             Text(
@@ -717,7 +717,7 @@ fun GlassSettingsScreen(
                                 fontSize = WhaleType.Micro,
                                 color = GlassPalette.Ink3,
                             )
-                            Spacer(Modifier.height(6.dp))
+                            Spacer(Modifier.height(4.dp))
                             LatencyInfoRow("块长", "%.2f s".format(tierSpec.windowMs / 1000.0), GlassPalette.Info)
                             LatencyInfoRow("步进", "%.2f s".format(tierSpec.blockMs / 1000.0), GlassPalette.Ok)
                             LatencyInfoRow(
@@ -751,7 +751,7 @@ fun GlassSettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .whaleGroupSurface()
-                        .padding(horizontal = SettingsGeometry.CARD_PADDING_DP.dp, vertical = 10.dp),
+                        .padding(horizontal = SettingsGeometry.CARD_PADDING_DP.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     SettingsSwitchRow(
@@ -764,13 +764,13 @@ fun GlassSettingsScreen(
                     Text(
                         text = audioTelemetryLine,
                         fontSize = WhaleType.Micro,
-                        fontFamily = FontFamily.Monospace,
+                        style = WhaleType.Tabular,
                         color = GlassPalette.Ink2,
                     )
                     Text(
                         text = uiTelemetryLine,
                         fontSize = WhaleType.Micro,
-                        fontFamily = FontFamily.Monospace,
+                        style = WhaleType.Tabular,
                         color = GlassPalette.Ink3,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -902,10 +902,10 @@ fun GlassSettingsScreen(
                 ) {
                     // 【性能 P5–P7】推理调度 A/B 开关：只在开发者选项里出现，下次开启变声时生效。
                     InferenceScheduleSwitches()
-                    Box(Modifier.fillMaxWidth().height(WhaleGroupPolicy.DIVIDER_THICKNESS_DP.dp).background(GlassPalette.rowDivider()))
+                    WhaleHairline()
                     // 【声学 A 批】去电音 A/B 开关：只在开发者选项里出现。
                     AcousticTuningSwitches()
-                    Box(Modifier.fillMaxWidth().height(WhaleGroupPolicy.DIVIDER_THICKNESS_DP.dp).background(GlassPalette.rowDivider()))
+                    WhaleHairline()
                     Row(
                         Modifier.fillMaxWidth()
                             .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
@@ -915,14 +915,14 @@ fun GlassSettingsScreen(
                     ) {
                         // 【第四波 8c】矢量展开 / 收起箭头，不再依赖字体里的 ⌄ › 字符。
                         WhaleGlyphIcon(if (developerSourceOpen) WhaleGlyph.EXPAND else WhaleGlyph.FORWARD, tint = GlassPalette.Primary, size = 14.dp)
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(8.dp))
                         Text("内置模型源", fontSize = WhaleType.Callout, color = GlassPalette.Primary, fontWeight = FontWeight(600))
                         Spacer(Modifier.weight(1f))
                         Text("仅供调试", color = GlassPalette.Ink3, fontSize = WhaleType.Micro)
                     }
                     AnimatedVisibility(developerSourceOpen) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("自定义 GitHub catalog 源", color = GlassPalette.Ink, fontSize = WhaleType.Caption, fontWeight = FontWeight(600))
+                            SettingsSubLabel("自定义 GitHub catalog 源")
                             DeveloperSourceInput(developerGithubCatalog) { developerGithubCatalog = it }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 GlassSmallActionButton("保存源地址", onClick = {
@@ -964,16 +964,17 @@ private fun NativeBaseModelRow(
     onImport: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().clip(WhaleRadius.Small).background(GlassPalette.wellBackground()).padding(horizontal = 10.dp, vertical = 6.dp),
+        // 组内只有一层底面：资源行直接铺在分组卡上，不再给每行套一个灰框。
+        modifier = Modifier.fillMaxWidth().heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(kind.title, fontSize = WhaleType.Caption, fontWeight = FontWeight(600), color = GlassPalette.Ink, modifier = Modifier.weight(1f))
+        Text(kind.title, fontSize = WhaleType.Body, fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_REGULAR), color = GlassPalette.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Text(
             if (ready) "已就绪" else "待获取",
             fontSize = WhaleType.Micro,
             color = if (ready) GlassPalette.Ok else GlassPalette.Warn,
-            modifier = Modifier.clip(GlassPalette.PillShape).background(if (ready) GlassPalette.okSoft() else GlassPalette.warnSoft()).padding(horizontal = 7.dp, vertical = 3.dp),
+            modifier = Modifier.clip(GlassPalette.PillShape).background(if (ready) GlassPalette.okSoft() else GlassPalette.warnSoft()).padding(horizontal = 8.dp, vertical = 2.dp),
         )
         if (ready) {
             GlassSmallActionButton("重导", onImport)
@@ -1004,7 +1005,7 @@ private fun M3EngineChoice(
             // 阶段 2-3：单选组语义（读屏报告「已选中」），最小 48dp 触控高度。
             .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
             .selectable(selected = active, role = Role.RadioButton) { onSelect(value) }
-            .padding(horizontal = 8.dp, vertical = 9.dp),
+            .padding(horizontal = 8.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -1018,14 +1019,14 @@ private fun M3EngineChoice(
 internal fun RomKeepAliveCard(context: android.content.Context, compact: Boolean = false) {
     val guide = RomAdaptationHelper.guide(android.os.Build.MANUFACTURER, android.os.Build.BRAND)
     Column(
-        modifier = Modifier.fillMaxWidth().whaleGroupSurface().padding(horizontal = SettingsGeometry.CARD_PADDING_DP.dp, vertical = if (compact) 10.dp else SettingsGeometry.CARD_PADDING_DP.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp),
+        modifier = Modifier.fillMaxWidth().whaleGroupSurface().padding(horizontal = SettingsGeometry.CARD_PADDING_DP.dp, vertical = if (compact) 12.dp else SettingsGeometry.CARD_PADDING_DP.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text("本机品牌后台保活", fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(700))
         Text(guide.family.displayName, fontSize = WhaleType.Caption, color = GlassPalette.Primary, fontWeight = FontWeight(600))
         guide.steps.forEachIndexed { index, step ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-                Text("${index + 1}.", fontSize = WhaleType.Caption, color = GlassPalette.Primary, fontWeight = FontWeight(700))
+                Text("${index + 1}.", fontSize = WhaleType.Caption, color = GlassPalette.Primary, fontWeight = FontWeight(700), style = WhaleType.Tabular)
                 Text(step, modifier = Modifier.weight(1f), fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
             }
         }
@@ -1047,48 +1048,54 @@ private fun DeviceSpecRow(
 ) {
     Column(Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 13.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = label,
                 fontSize = WhaleType.Body,
                 color = GlassPalette.Ink,
-                fontWeight = FontWeight(500),
-            )
-            Spacer(Modifier.weight(1f))
-            if (statusOk != null) {
-                Box(
-                    Modifier
-                        .size(6.5.dp)
-                        .clip(CircleShape)
-                        .background(if (statusOk) GlassPalette.Ok else GlassPalette.Ink3.copy(alpha = .5f)),
-                )
-                Spacer(Modifier.width(7.dp))
-            }
-            // 【去 AI 味 G2】设备信息的值用正文黑、普通字体（不再等宽灰字）。
-            Text(
-                text = value,
-                fontSize = WhaleType.Body,
                 fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_REGULAR),
-                color = GlassPalette.rowValueInk(),
+                maxLines = 1,
             )
+            Spacer(Modifier.width(12.dp))
+            // 状态点紧跟在值左侧；值太长时在自己的格子里省略，不把标签挤换行。
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                if (statusOk != null) {
+                    Box(
+                        Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(if (statusOk) GlassPalette.Ok else GlassPalette.Ink3.copy(alpha = .5f)),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                // 【去 AI 味 G2】设备信息的值用正文黑、普通字体（不再等宽灰字）。
+                Text(
+                    text = value,
+                    fontSize = WhaleType.Body,
+                    fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_REGULAR),
+                    color = GlassPalette.rowValueInk(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             if (badge != null) {
-                Spacer(Modifier.width(7.dp))
+                Spacer(Modifier.width(8.dp))
                 Text(
                     text = badge,
                     fontSize = WhaleType.Micro,
-                    fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight(600),
                     color = GlassPalette.Ink3,
+                    maxLines = 1,
                     modifier = Modifier
                         .clip(WhaleRadius.Small)
                         .background(GlassPalette.wellBackground())
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
                 )
             }
         }
-        if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.Line))
+        if (!last) WhaleHairline()
     }
 }
 
@@ -1102,7 +1109,16 @@ private fun SettingsSwitchRow(
 ) {
     Column(Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
+            // 与分组列表的开关行（WhaleSwitchRow）同一套：整行可点、整行是读屏唯一的开关，上下各 8dp + 48dp 开关。
+            modifier = Modifier.fillMaxWidth()
+                .toggleable(
+                    value = checked,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    role = Role.Switch,
+                    onValueChange = onCheckedChange,
+                )
+                .padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1111,9 +1127,11 @@ private fun SettingsSwitchRow(
                 subtitle?.let { Text(it, fontSize = WhaleType.Caption, color = GlassPalette.Ink2, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
             Spacer(Modifier.width(12.dp))
-            GlassSwitch(on = checked, onChange = onCheckedChange)
+            Box(Modifier.clearAndSetSemantics { }) {
+                GlassSwitch(on = checked, onChange = onCheckedChange)
+            }
         }
-        if (!last) Box(Modifier.fillMaxWidth().height(WhaleGroupPolicy.DIVIDER_THICKNESS_DP.dp).background(GlassPalette.rowDivider()))
+        if (!last) WhaleHairline()
     }
 }
 
@@ -1132,18 +1150,18 @@ private fun RowScope.StreamParamTile(
             .background(GlassPalette.neutralFill(), tileShape)
             .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(label, fontSize = WhaleType.Micro, color = GlassPalette.Ink3, fontWeight = FontWeight(500), maxLines = 1)
         Text(
             text = value,
             fontSize = WhaleType.Headline,
-            fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight(700),
+            style = WhaleType.Tabular,
             color = GlassPalette.Ink,
         )
-        Text(hint, fontSize = WhaleType.Micro, fontFamily = FontFamily.Monospace, color = GlassPalette.Ink3, maxLines = 1)
+        Text(hint, fontSize = WhaleType.Micro, style = WhaleType.Tabular, color = GlassPalette.Ink3, maxLines = 1)
     }
 }
 
@@ -1217,7 +1235,7 @@ private fun HtmlSegmentedTheme(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ThemeModeGlyph(mode = modes[index], color = if (active) GlassPalette.Primary else GlassPalette.Ink3)
-                    Spacer(Modifier.width(5.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text(
                         text = label,
                         fontSize = WhaleType.Body,
@@ -1516,7 +1534,7 @@ private fun SectionLabel2(label: String) {
         fontSize = WhaleType.Callout,
         color = GlassPalette.Ink2,
         fontWeight = androidx.compose.ui.text.font.FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
-        modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp),
+        modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp),
     )
 }
 
@@ -1539,7 +1557,7 @@ private fun DeveloperSourceInput(value: String, onValue: (String) -> Unit) {
         onValueChange = onValue,
         modifier = Modifier.fillMaxWidth().clip(WhaleRadius.Small)
             .background(GlassPalette.SurfaceAlt).border(1.dp, GlassPalette.LineStrong, WhaleRadius.Small)
-            .padding(horizontal = 11.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 12.dp),
         singleLine = true,
         textStyle = androidx.compose.ui.text.TextStyle(color = GlassPalette.Ink, fontSize = WhaleType.Caption),
     )
@@ -1555,7 +1573,8 @@ private fun RowScope.SkinCard(
     onPick: (String) -> Unit,
 ) {
     val on = id == selected
-    val cardRadDp = if (GlassPalette.skin == "eng") 14.dp else 22.dp
+    // 外框与全站卡片同一圆角；预览块用槽位圆角，配 8dp 内边距正好同心（24 − 8 = 16）。
+    val cardRadDp = GlassPalette.cardRadius().dp
     val cardShape = RoundedCornerShape(cardRadDp)
     val interaction = remember(id) { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -1593,9 +1612,9 @@ private fun RowScope.SkinCard(
             .selectable(selected = on, interactionSource = interaction, indication = null, role = Role.RadioButton) {
                 onPick(id)
             }
-            .padding(10.dp),
+            .padding(8.dp),
     ) {
-        val swatchCorner = if (GlassPalette.skin == "eng") 8.dp else 11.dp
+        val swatchCorner = GlassPalette.wellRadius().dp
         Box(modifier = Modifier.fillMaxWidth().height(42.dp)) {
             SkinPreview(id, Modifier.fillMaxSize().clip(RoundedCornerShape(swatchCorner)), swatchCorner = swatchCorner)
             if (on) {
@@ -1628,7 +1647,7 @@ private fun RowScope.SkinCard(
                 }
             }
         }
-        Spacer(Modifier.height(7.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
             text = title,
             fontSize = WhaleType.Body,
@@ -1647,7 +1666,7 @@ private fun RowScope.SkinCard(
 }
 
 @Composable
-private fun SkinPreview(id: String, modifier: Modifier = Modifier, swatchCorner: androidx.compose.ui.unit.Dp = 11.dp) {
+private fun SkinPreview(id: String, modifier: Modifier = Modifier, swatchCorner: androidx.compose.ui.unit.Dp) {
     val light = GlassPalette.themeMode == "light"
     val frostBg = GlassPalette.skinPreviewFrostBg()
     val clayBg = GlassPalette.skinPreviewClayBg()
@@ -1738,8 +1757,8 @@ private fun LatencyTimeline(windowMs: Int, hopMs: Int, lastBlockMs: Long, reduce
         modifier = Modifier
             .fillMaxWidth()
             .background(GlassPalette.neutralFill(), wellShape)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         TimelineTrackRow(
             label = "块长",
@@ -1763,12 +1782,16 @@ private fun LatencyTimeline(windowMs: Int, hopMs: Int, lastBlockMs: Long, reduce
             valueLabel = if (inferenceMs > 0f) "${inferenceMs.toInt()}ms" else "—",
         )
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 34.dp, end = 50.dp, top = 2.dp),
+            // 刻度轴与上面三条轨道同宽：左让出名称列、右让出数值列。
+            modifier = Modifier.fillMaxWidth().padding(
+                start = SettingsGeometry.TIMELINE_LABEL_WIDTH_DP.dp,
+                end = SettingsGeometry.TIMELINE_VALUE_WIDTH_DP.dp,
+            ),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("0ms", fontSize = WhaleType.Micro, color = GlassPalette.Ink3, fontFamily = FontFamily.Monospace)
-            Text("${(totalMs * .5f).toInt()}ms", fontSize = WhaleType.Micro, color = GlassPalette.Ink3, fontFamily = FontFamily.Monospace)
-            Text("${totalMs.toInt()}ms", fontSize = WhaleType.Micro, color = GlassPalette.Ink3, fontFamily = FontFamily.Monospace)
+            Text("0ms", fontSize = WhaleType.Micro, color = GlassPalette.Ink3, style = WhaleType.Tabular)
+            Text("${(totalMs * .5f).toInt()}ms", fontSize = WhaleType.Micro, color = GlassPalette.Ink3, style = WhaleType.Tabular)
+            Text("${totalMs.toInt()}ms", fontSize = WhaleType.Micro, color = GlassPalette.Ink3, style = WhaleType.Tabular)
         }
     }
 }
@@ -1789,7 +1812,7 @@ private fun TimelineTrackRow(
             text = label,
             fontSize = WhaleType.Micro,
             color = GlassPalette.Ink2,
-            modifier = Modifier.width(34.dp),
+            modifier = Modifier.width(SettingsGeometry.TIMELINE_LABEL_WIDTH_DP.dp),
         )
         BoxWithConstraints(
             modifier = Modifier
@@ -1809,13 +1832,13 @@ private fun TimelineTrackRow(
                     .background(color),
             )
         }
-        Spacer(Modifier.width(8.dp))
         Text(
             text = valueLabel,
             fontSize = WhaleType.Micro,
             color = GlassPalette.Ink2,
-            fontFamily = FontFamily.Monospace,
-            modifier = Modifier.width(42.dp),
+            style = WhaleType.Tabular,
+            maxLines = 1,
+            modifier = Modifier.width(SettingsGeometry.TIMELINE_VALUE_WIDTH_DP.dp),
             textAlign = androidx.compose.ui.text.style.TextAlign.End,
         )
     }
@@ -1829,12 +1852,12 @@ private fun LatencyInfoRow(label: String, value: String, color: Color, last: Boo
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.width(8.dp).height(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(color))
-            Spacer(Modifier.width(9.dp))
-            Text(label, fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = androidx.compose.ui.text.font.FontWeight(500))
+            Spacer(Modifier.width(8.dp))
+            Text(label, fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_REGULAR))
             Spacer(Modifier.weight(1f))
-            Text(value, fontSize = WhaleType.Callout, color = GlassPalette.Ink, fontFamily = FontFamily.Monospace, fontWeight = androidx.compose.ui.text.font.FontWeight(600))
+            Text(value, fontSize = WhaleType.Callout, color = GlassPalette.Ink, style = WhaleType.Tabular, fontWeight = FontWeight(600), maxLines = 1)
         }
-        if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.Line))
+        if (!last) WhaleHairline()
     }
 }
 
@@ -1849,7 +1872,7 @@ private fun GlassInfoRow(
                 .fillMaxWidth()
                 .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
                 .let { if (onClick != null) it.clickable(role = Role.Button) { onClick() } else it }
-                .padding(vertical = 13.dp),
+                .padding(vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -1875,6 +1898,6 @@ private fun GlassInfoRow(
                 WhaleGlyphIcon(WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)
             }
         }
-        if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.Line))
+        if (!last) WhaleHairline()
     }
 }

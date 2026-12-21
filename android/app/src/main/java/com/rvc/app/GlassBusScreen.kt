@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -68,7 +69,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -282,17 +282,19 @@ fun GlassBusScreen(
                                             initialFontSize = 24.sp,
                                         )
                                     }
-                                    Spacer(Modifier.width(14.dp))
+                                    Spacer(Modifier.width(12.dp))
                                     Column(
                                         modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
+                                            // T-111：长名字在自己的格子里省略，状态字永远完整可见。
                                             Text(
-                                                text = curRole?.name ?: "未选择音色",
+                                                text = curRole?.let { voiceDisplayName(it.name) } ?: "未选择音色",
+                                                modifier = Modifier.weight(1f, fill = false),
                                                 fontSize = WhaleType.Headline,
                                                 color = GlassPalette.Ink,
                                                 fontWeight = FontWeight(700),
@@ -309,6 +311,7 @@ fun GlassBusScreen(
                                                 BusHomeCopy.paramsLine(vm.paramsKey(), vm.paramsIdx(), vm.paramsRms()),
                                                 fontSize = WhaleType.Caption,
                                                 color = GlassPalette.Ink2,
+                                                style = WhaleType.Tabular,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
@@ -325,7 +328,7 @@ fun GlassBusScreen(
                                             )
                                         }
                                     }
-                                    Spacer(Modifier.width(6.dp))
+                                    Spacer(Modifier.width(8.dp))
                                     // 可点的音色行只留一枚尾部矢量箭头，不再套描边圆钮。
                                     WhaleGlyphIcon(WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)
                                 }
@@ -387,7 +390,7 @@ fun GlassBusScreen(
                                             color = GlassPalette.busCtaGlyphInk(running = running, fault = heroFault),
                                         )
                                     }
-                                    Spacer(Modifier.width(10.dp))
+                                    Spacer(Modifier.width(8.dp))
                                     Text(
                                         text = if (running) "停止变声" else "一键变声",
                                         fontSize = WhaleType.Headline,
@@ -464,7 +467,8 @@ fun GlassBusScreen(
                                                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                                 vm.setCurrentRole(role.modelId)
                                             }
-                                            .padding(start = 6.dp, end = 14.dp),
+                                            // 24dp 封面在 48dp 胶囊里上下各空 12dp，左侧同样空 12dp 才同心。
+                                            .padding(start = 12.dp, end = 16.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
@@ -478,11 +482,14 @@ fun GlassBusScreen(
                                             initialFontSize = 11.sp,
                                         )
                                         Text(
-                                            text = role.name,
+                                            text = voiceDisplayName(role.name),
+                                            // T-111：一颗超长名字的胶囊不再独占整条速切栏。
+                                            modifier = Modifier.widthIn(max = BusHomeGeometry.ROLE_CHIP_NAME_MAX_DP.dp),
                                             fontSize = WhaleType.Callout,
                                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                             color = GlassPalette.busRoleChipInk(selected),
                                             maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }
@@ -660,25 +667,29 @@ private fun BusSignalChainCard(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
                 text = "音频信号链路",
-                fontSize = WhaleType.Callout,
-                color = GlassPalette.Ink2,
-                fontWeight = FontWeight(600),
+                modifier = Modifier.weight(1f),
+                fontSize = WhaleType.Body,
+                color = GlassPalette.Ink,
+                fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.weight(1f))
             Text(
                 text = chainSummary,
                 fontSize = WhaleType.Micro,
                 color = chainSummaryColor,
                 fontWeight = FontWeight(600),
+                maxLines = 1,
                 modifier = Modifier
                     .clip(GlassPalette.PillShape)
                     .background(chainSummaryColor.copy(alpha = if (light) .10f else .15f))
-                    .padding(horizontal = 8.dp, vertical = 2.5.dp),
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
             )
         }
 
@@ -773,11 +784,11 @@ private fun BusLiveTelemetryCard(
         modifier = Modifier.fillMaxWidth().glassMaterialCard(),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth().padding(BusHomeGeometry.CARD_PADDING_DP.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("实时延迟", fontSize = WhaleType.Callout, color = GlassPalette.Ink2, fontWeight = FontWeight(600))
+                Text("实时延迟", fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG))
                 Spacer(Modifier.weight(1f))
                 Text(
                     latency.badgeLabel,
@@ -786,38 +797,25 @@ private fun BusLiveTelemetryCard(
                     fontWeight = FontWeight(700),
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    latency.singleBlockText,
-                    fontSize = WhaleType.Caption,
-                    color = healthColor,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight(600),
-                )
-                Text(
-                    latency.budgetText,
-                    fontSize = WhaleType.Micro,
-                    color = GlassPalette.Ink3,
-                    fontFamily = FontFamily.Monospace,
-                )
+            // T-111：三个读数等分一行、数字等宽；数值跳动只在自己的格子里变，不再推着旁边的字左右抖。
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val restInk = if (running) GlassPalette.Ink else GlassPalette.Ink3
+                WhaleMetric("单块处理", latency.singleBlockValue, Modifier.weight(1f), if (running) healthColor else restInk, latency.singleBlockText)
+                WhaleMetric("块预算", latency.budgetValue, Modifier.weight(1f), restInk, latency.budgetText)
+                WhaleMetric("队列滞后 p50", latency.queueLagValue, Modifier.weight(1f), restInk, latency.queueLagText)
             }
-            Text(
-                latency.queueLagText,
-                fontSize = WhaleType.Micro,
-                color = GlassPalette.Ink2,
-                fontFamily = FontFamily.Monospace,
-            )
             Text(
                 latency.bufferNoteText,
                 fontSize = WhaleType.Micro,
                 color = GlassPalette.Ink3,
+                style = WhaleType.Tabular,
             )
         }
         // 【去 AI 味 G4】吞吐量（48.0k/s）与执行路径（ctxOk / mode=HTP）是给开发者的遥测：
         // 普通用户只看上面的实时延迟，设置页连点「版本」解锁开发者选项后才展示。
         val developer by DeveloperMode.unlocked.collectAsStateWithLifecycle()
         if (developer) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.Line))
+        WhaleHairline()
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
             Box(Modifier.weight(1f)) {
                 StatusTile(
@@ -826,7 +824,7 @@ private fun BusLiveTelemetryCard(
                     on = running,
                 )
             }
-            Box(Modifier.width(1.dp).fillMaxHeight().background(GlassPalette.Line))
+            Box(Modifier.width(WhaleGroupPolicy.DIVIDER_THICKNESS_DP.dp).fillMaxHeight().background(GlassPalette.rowDivider()))
             Box(Modifier.weight(1f)) {
                 StatusTile(
                     label = "注入送达",
@@ -836,7 +834,7 @@ private fun BusLiveTelemetryCard(
                 )
             }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.Line))
+        WhaleHairline()
         EngineModeLine(
             mode = engineMode,
             ctxOk = engineCtxOk,
@@ -919,7 +917,7 @@ private fun EngineModeLine(mode: String?, ctxOk: String?, failReason: String?) {
         modifier = Modifier
             .fillMaxWidth()
             .background(GlassPalette.wellBackground())
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -927,19 +925,17 @@ private fun EngineModeLine(mode: String?, ctxOk: String?, failReason: String?) {
             text = badge,
             fontSize = WhaleType.Micro,
             color = color,
-            fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight(700),
             modifier = Modifier
                 .clip(WhaleRadius.Small)
                 .background(color.copy(alpha = if (GlassPalette.themeMode == "light") .12f else .18f))
-                .border(.7.dp, color.copy(alpha = .32f), WhaleRadius.Small)
-                .padding(horizontal = 6.dp, vertical = 2.dp),
+                .padding(horizontal = 8.dp, vertical = 2.dp),
         )
         Text(
             text = text,
             fontSize = WhaleType.Caption,
             color = if (mode == null) GlassPalette.Ink3 else color,
-            fontFamily = FontFamily.Monospace,
+            style = WhaleType.Tabular,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
@@ -969,7 +965,7 @@ private fun BusActionGlyph(running: Boolean, color: Color) {
     }
 }
 
-/** 电平表单元：标签 + 等宽 dB（4Hz 叶子文本）+ 16 段 LED 玻璃槽（绘制阶段 20Hz）。 */
+/** 电平表单元：标签 + 等宽数字 dB（4Hz 叶子文本，靠右对齐）+ 16 段 LED 玻璃槽（绘制阶段 20Hz）。 */
 @Composable
 private fun BusMeter(
     label: String,
@@ -980,7 +976,7 @@ private fun BusMeter(
     accent: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -988,7 +984,7 @@ private fun BusMeter(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Box(
                     Modifier
@@ -1010,8 +1006,9 @@ private fun MeterDbText(dbText: State<String>, running: Boolean) {
     Text(
         text = dbText.value,
         fontSize = WhaleType.Caption,
-        fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight(600),
+        style = WhaleType.Tabular,
         color = if (running) GlassPalette.Ink else GlassPalette.Ink3,
+        maxLines = 1,
     )
 }

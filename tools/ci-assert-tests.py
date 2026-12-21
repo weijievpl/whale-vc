@@ -163,7 +163,8 @@ import xml.etree.ElementTree as ET
 # T-108 N1 QNN cache and load: full-identity key K (any field change misses, missing identity skips reuse), ep.context_* via SessionOptions, fresh options per attempt with path-direct load, single-flight per K, atomic EPContext publish + digest-verified lookup, tiered failure cooldown (24 h / 5 min..1 h / session-only / not recorded), LRU quota with active keys kept, legacy cleanup, phase-lock reuse bound to source digest (+8=1883); only increase.
 # T-108 N2 placement evidence: ORT profile parsing (Node *_kernel_time within model_run, dedup by provider+node_index) into CPU_ONLY / MIXED / QNN_ONLY_OBSERVED / UNKNOWN, NPU label only with evidence, CPU_ONLY records zero-partition cooldown, placement persisted per key (UNKNOWN never), route summary in telemetry (+4=1887); only increase.
 # T-108 N2b dual-session route bundle: candidate lease counted apart from the base QDQ (acquire/release on synth, revoke/retire on control, closes once after runs exit), lock-free measurement slots + run heartbeat, <=20 ms control loop driving the C1 fallback (slow / hard error / 2H request / 4H stuck / CPU-confirmed retire), swap retires A's candidate first and probes B's later within budget (+7=1894); only increase.
-DEFAULT_MIN_TESTS = 1894
+# T-111 PR 1 layout rhythm: tnum on every live number, no monospace / half steps on pages, spacing scale ratchet, one card edge + hairline, floating-bar opacity + scroll clearance, workshop body scrolls between fixed title and button, long-name ellipsis, soundboard fits 360dp, one parameter vocabulary, latency readouts, shared 48dp buttons, honest onboarding buttons (+15=1909); only increase.
+DEFAULT_MIN_TESTS = 1909
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

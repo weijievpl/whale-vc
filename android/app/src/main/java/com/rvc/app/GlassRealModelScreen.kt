@@ -460,7 +460,7 @@ internal fun GlassRealModelScreen(
                         val missing = remember(role.dir.absolutePath, roles) { ModelIntegrity.reason(role.dir) }
                         val selected = role.modelId == currentRole
                         val tags = roleMeta[role.modelId]?.tags.orEmpty()
-                        val displayName = role.name.replace('_', ' ')
+                        val displayName = voiceDisplayName(role.name)
                         ModelCoverCard(
                             title = displayName,
                             subtitle = when {
@@ -869,7 +869,7 @@ private fun ModelScopeDetailDialog(
                                     .background(if (selected) GlassPalette.primarySoft() else GlassPalette.SurfaceAlt)
                                     .clickable(role = Role.Checkbox, onClickLabel = if (selected) "取消选择" else "选择") { onSelect(sourceFile) }
                                     .semantics { stateDescription = if (selected) "已选" else "未选" }
-                                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 // 【第四波 8b】矢量勾选 / 空心圈，不再依赖字体里的 ✓ ○ 字符。
@@ -880,7 +880,7 @@ private fun ModelScopeDetailDialog(
                                 ) {
                                     if (selected) WhaleGlyphIcon(WhaleGlyph.CHECK, tint = GlassPalette.Primary, size = 12.dp)
                                 }
-                                Spacer(Modifier.width(7.dp))
+                                Spacer(Modifier.width(8.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(file.path, color = GlassPalette.Ink2, fontSize = WhaleType.Micro, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     Text(if (file.kind == ModelScopeCatalog.FileKind.PTH) "PTH · ${(file.sizeBytes / 1048576).coerceAtLeast(1)} MB" else "INDEX · ${(file.sizeBytes / 1048576).coerceAtLeast(1)} MB", color = GlassPalette.Ink3, fontSize = WhaleType.Micro)
@@ -889,20 +889,20 @@ private fun ModelScopeDetailDialog(
                         }
                     }
                 }
-                ModelSurfaceCard(Modifier.fillMaxWidth()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(
-                            text = selectedPth?.metadata?.path?.let { "已选 PTH：$it" } ?: "尚未选择 .pth",
-                            color = GlassPalette.Ink2,
-                            fontSize = WhaleType.Micro,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        selectedIndex?.metadata?.path?.let {
-                            Text("已关联 INDEX：$it", color = GlassPalette.Ink3, fontSize = WhaleType.Micro, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        ModelActionPill("下载并导入${if (selectedIndex != null) " · 已关联 index" else ""}", accent = true, onClick = onImport)
+                // T-111：弹窗本身已是一张卡，底部操作区用发丝线分开，不再卡中套卡。
+                WhaleHairline()
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = selectedPth?.metadata?.path?.let { "已选 PTH：$it" } ?: "尚未选择 .pth",
+                        color = GlassPalette.Ink2,
+                        fontSize = WhaleType.Micro,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    selectedIndex?.metadata?.path?.let {
+                        Text("已关联 INDEX：$it", color = GlassPalette.Ink3, fontSize = WhaleType.Micro, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    ModelActionPill("下载并导入${if (selectedIndex != null) " · 已关联 index" else ""}", accent = true, onClick = onImport)
                 }
             }
         }
@@ -945,15 +945,17 @@ private fun ModelSurfaceCard(
     modifier: Modifier = Modifier,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
-    Column(modifier.fillMaxWidth().clip(WhaleRadius.Medium).background(GlassPalette.Surface)
-        .border(1.dp, GlassPalette.LineStrong, WhaleRadius.Medium).padding(13.dp), content = content)
+    // T-111：圆角与内边距同全站卡片（跟随皮肤 24 / 14，16dp），不再是单独的 16 圆角 + 13dp。
+    val shape = RoundedCornerShape(GlassPalette.cardRadius().dp)
+    Column(modifier.fillMaxWidth().clip(shape).background(GlassPalette.Surface)
+        .border(1.dp, GlassPalette.LineStrong, shape).padding(BusHomeGeometry.CARD_PADDING_DP.dp), content = content)
 }
 
 @Composable
 private fun ModelEmptyCard(title: String, detail: String) {
     ModelSurfaceCard {
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(title, color = GlassPalette.Ink, fontSize = WhaleType.Callout, fontWeight = FontWeight(700))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, color = GlassPalette.Ink, fontSize = WhaleType.Body, fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG))
             Text(detail, color = GlassPalette.Ink2, fontSize = WhaleType.Micro)
         }
     }
@@ -963,7 +965,7 @@ private fun ModelEmptyCard(title: String, detail: String) {
 private fun ModelInput(value: String, onValue: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
     BasicTextField(value = value, onValueChange = onValue, modifier = modifier.fillMaxWidth()
         .clip(WhaleRadius.Small).background(GlassPalette.SurfaceAlt).border(1.dp, GlassPalette.LineStrong, WhaleRadius.Small)
-        .padding(horizontal = 11.dp, vertical = 10.dp), singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(color = GlassPalette.Ink, fontSize = WhaleType.Caption),
+        .padding(horizontal = 12.dp, vertical = 12.dp), singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(color = GlassPalette.Ink, fontSize = WhaleType.Caption),
         decorationBox = { inner -> Box { if (value.isEmpty()) Text(hint, color = GlassPalette.Ink3, fontSize = WhaleType.Caption); inner() } })
 }
 
@@ -971,7 +973,7 @@ private fun ModelInput(value: String, onValue: (String) -> Unit, hint: String, m
 private fun UniversalEntryCard(entry: UniversalVoiceCatalog.UniversalVoiceEntry, installed: Boolean, onInstall: () -> Unit) {
     ModelSurfaceCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(entry.name, color = GlassPalette.Ink, fontSize = WhaleType.Body, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${entry.license} · ${entry.sampleRate / 1000} kHz · ${(entry.pth.size / 1048576).coerceAtLeast(1)} MB${if (entry.index != null) " + index" else ""}",
                     color = GlassPalette.Ink2, fontSize = WhaleType.Micro)

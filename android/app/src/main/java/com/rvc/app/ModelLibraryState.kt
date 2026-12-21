@@ -215,6 +215,12 @@ class RoleMetaStore(private val file: File) {
     }
 }
 
+/**
+ * 【T-111】音色的上屏名字：目录名里的下划线换成空格。全站只有这一处转换，
+ * 总线、音色库、参数弹层与变声工坊显示的是同一个名字；存盘与比对仍用原名。
+ */
+internal fun voiceDisplayName(name: String): String = name.replace('_', ' ').trim().ifEmpty { name }
+
 /** 模型库几何常量（dp 数值）。UI 侧统一由此换算，单测锁定底部留白不被迷你条遮挡。 */
 object ModelLibraryGeometry {
     const val GRID_COLUMNS = 2
@@ -239,7 +245,7 @@ object ModelLibraryGeometry {
     const val PLAY_BUTTON_VISUAL_DP = 36f
 
     /** 【第二波 5a】搜索框右侧筛选胶囊与其浮层（浮层顶边在胶囊下方 8dp）。 */
-    const val FILTER_BUTTON_HEIGHT_DP = 44f
+    const val FILTER_BUTTON_HEIGHT_DP = 48f
     const val FILTER_POPUP_OFFSET_DP = FILTER_BUTTON_HEIGHT_DP + 8f
     const val FILTER_POPUP_MAX_WIDTH_DP = 340f
 

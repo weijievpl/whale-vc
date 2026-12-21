@@ -50,7 +50,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -131,14 +130,14 @@ internal fun WhaleNoticeCapsule(
             }
             .clickable(role = Role.Button, onClickLabel = "关闭提示") { currentOnDismiss() }
             .semantics { liveRegion = LiveRegionMode.Polite }
-            .padding(start = 10.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
+            .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         NoticeToneGlyph(tone)
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(8.dp))
         Text(
             text = text,
-            fontSize = 13.sp,
+            fontSize = WhaleType.Callout,
             color = GlassPalette.Ink,
             fontWeight = FontWeight(500),
             maxLines = 3,

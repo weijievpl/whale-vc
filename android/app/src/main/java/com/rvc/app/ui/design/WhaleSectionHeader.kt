@@ -16,6 +16,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rvc.app.GlassPalette
+import com.rvc.app.WhaleType
 import top.yukonga.miuix.kmp.basic.Text
 
 /** The single canonical section header primitive replacing scattered SectionLabel helpers. */
@@ -39,7 +40,7 @@ fun WhaleSectionHeader(
         ) {
             Text(
                 text = title,
-                fontSize = 13.sp,
+                fontSize = WhaleType.Callout,
                 fontWeight = FontWeight.SemiBold,
                 color = GlassPalette.Ink2,
                 letterSpacing = 0.3.sp,
@@ -47,7 +48,7 @@ fun WhaleSectionHeader(
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    fontSize = 11.5.sp,
+                    fontSize = WhaleType.Caption,
                     color = GlassPalette.Ink3,
                 )
             }

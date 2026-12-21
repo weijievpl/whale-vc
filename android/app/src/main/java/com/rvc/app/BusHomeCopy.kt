@@ -14,9 +14,11 @@ object BusHomeCopy {
     fun paramsLine(key: Int, indexRate: Float, rmsMix: Float): String =
         "音调 ${signed(key)} · 音色度 ${percent(indexRate)} · 音量比 ${percent(rmsMix)}"
 
-    private fun signed(value: Int): String = if (value > 0) "+$value" else value.toString()
+    /** 带符号的半音数；音色参数弹层与变声工坊共用。 */
+    fun signed(value: Int): String = if (value > 0) "+$value" else value.toString()
 
-    private fun percent(fraction: Float): String {
+    /** 0..1 的参数一律显示成整数百分比；音色参数弹层与变声工坊共用。 */
+    fun percent(fraction: Float): String {
         val v = if (fraction.isNaN()) 0f else fraction.coerceIn(0f, 1f)
         return String.format(Locale.ROOT, "%.0f%%", v * 100f)
     }
