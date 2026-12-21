@@ -237,8 +237,6 @@ class AudioTimelineTelemetry(
     @Volatile var enabled: Boolean = true
 
     private val blockLock = Any()
-    private val playbackLock = Any()
-    private val captureLock = Any()
 
     private val slots = Array(capacity) { BlockSlot() }
     private var writeCursor = 0
@@ -252,27 +250,35 @@ class AudioTimelineTelemetry(
     @Volatile private var sessionMeta: SessionMeta? = null
     @Volatile private var sessionStartNano: Long = 0L
 
-    // Playback counters (owned by playbackLock).
-    private var pbQuanta = 0L
-    private var pbRingUnderruns = 0L
-    private var pbWorkOver20ms = 0L
-    private var pbGapOver35ms = 0L
-    private var pbMaxWorkUs = 0
-    private var pbMaxGapUs = 0
-    private var pbMinOutRingMs = Int.MAX_VALUE
-    private var pbMaxOutRingMs = 0
-    private var pbAudioTrackUnderruns = -1
-    private var pbOboeShortfalls = 0L
-    private var pbOboeFallbacks = 0L
-    private var pbOboeActive = false
-    private var pbAdpfActive = false
+    // 复审 #4：播放 / 采集计数改为「单写者 + 序号快照」，实时线程写入不取锁、不分配：
+    // - 只有 rvc-playback 写 pb*、只有 rvc-capture 写 cap*；写前后各推进一次序号（奇数 = 写入中）；
+    // - 后台 summary() 读序号 → 读字段 → 再读序号，前后一致且为偶数才算有效快照（有限次重试）；
+    // - 跨线程重置只投递请求序号，由写者在下一次写入时清零；请求未应用前读端直接报零。
+    @Volatile private var pbSeq = 0L
+    @Volatile private var pbResetReq = 0L
+    @Volatile private var pbResetSeen = 0L
+    @Volatile private var pbQuanta = 0L
+    @Volatile private var pbRingUnderruns = 0L
+    @Volatile private var pbWorkOver20ms = 0L
+    @Volatile private var pbGapOver35ms = 0L
+    @Volatile private var pbMaxWorkUs = 0
+    @Volatile private var pbMaxGapUs = 0
+    @Volatile private var pbMinOutRingMs = Int.MAX_VALUE
+    @Volatile private var pbMaxOutRingMs = 0
+    @Volatile private var pbAudioTrackUnderruns = -1
+    @Volatile private var pbOboeShortfalls = 0L
+    @Volatile private var pbOboeFallbacks = 0L
+    @Volatile private var pbOboeActive = false
+    @Volatile private var pbAdpfActive = false
 
-    // Capture counters (owned by captureLock).
-    private var capReads = 0L
-    private var capShortOrZeroReads = 0L
-    private var capSilentBlocks = 0L
-    private var capEchoTriggered = false
-    private var capMaxDspUs = 0
+    @Volatile private var capSeq = 0L
+    @Volatile private var capResetReq = 0L
+    @Volatile private var capResetSeen = 0L
+    @Volatile private var capReads = 0L
+    @Volatile private var capShortOrZeroReads = 0L
+    @Volatile private var capSilentBlocks = 0L
+    @Volatile private var capEchoTriggered = false
+    @Volatile private var capMaxDspUs = 0
 
     fun beginSession(meta: SessionMeta, startNanoTime: Long = System.nanoTime()) {
         reset()
@@ -315,28 +321,41 @@ class AudioTimelineTelemetry(
             errorBlocks = 0L
             overBudgetBlocks = 0L
         }
-        synchronized(playbackLock) {
-            pbQuanta = 0L
-            pbRingUnderruns = 0L
-            pbWorkOver20ms = 0L
-            pbGapOver35ms = 0L
-            pbMaxWorkUs = 0
-            pbMaxGapUs = 0
-            pbMinOutRingMs = Int.MAX_VALUE
-            pbMaxOutRingMs = 0
-            pbAudioTrackUnderruns = -1
-            pbOboeShortfalls = 0L
-            pbOboeFallbacks = 0L
-            pbOboeActive = false
-            pbAdpfActive = false
-        }
-        synchronized(captureLock) {
-            capReads = 0L
-            capShortOrZeroReads = 0L
-            capSilentBlocks = 0L
-            capEchoTriggered = false
-            capMaxDspUs = 0
-        }
+        // 不直接改写者的字段：只投递重置请求，写者下一次写入时自己清零。
+        pbResetReq = pbResetReq + 1
+        capResetReq = capResetReq + 1
+    }
+
+    /** 播放写者：应用挂起的重置请求（只在 rvc-playback 上调用）。 */
+    private fun applyPlaybackResetIfRequested() {
+        val req = pbResetReq
+        if (req == pbResetSeen) return
+        pbQuanta = 0L
+        pbRingUnderruns = 0L
+        pbWorkOver20ms = 0L
+        pbGapOver35ms = 0L
+        pbMaxWorkUs = 0
+        pbMaxGapUs = 0
+        pbMinOutRingMs = Int.MAX_VALUE
+        pbMaxOutRingMs = 0
+        pbAudioTrackUnderruns = -1
+        pbOboeShortfalls = 0L
+        pbOboeFallbacks = 0L
+        pbOboeActive = false
+        pbAdpfActive = false
+        pbResetSeen = req
+    }
+
+    /** 采集写者：应用挂起的重置请求（只在 rvc-capture 上调用）。 */
+    private fun applyCaptureResetIfRequested() {
+        val req = capResetReq
+        if (req == capResetSeen) return
+        capReads = 0L
+        capShortOrZeroReads = 0L
+        capSilentBlocks = 0L
+        capEchoTriggered = false
+        capMaxDspUs = 0
+        capResetSeen = req
     }
 
     /** Record one completed audio block on whale-syn (zero heap allocations). */
@@ -426,7 +445,9 @@ class AudioTimelineTelemetry(
         val safeWorkUs = workUs.coerceAtLeast(0)
         val safeGapUs = gapUs.coerceAtLeast(0)
         val safeOutRingMs = outRingMs.coerceAtLeast(0)
-        synchronized(playbackLock) {
+        pbSeq = pbSeq + 1
+        try {
+            applyPlaybackResetIfRequested()
             pbQuanta++
             if (ringUnderran) pbRingUnderruns++
             if (safeWorkUs > 20_000) pbWorkOver20ms++
@@ -440,6 +461,8 @@ class AudioTimelineTelemetry(
             if (oboeFallback) pbOboeFallbacks++
             pbOboeActive = oboeActive
             pbAdpfActive = adpfActive
+        } finally {
+            pbSeq = pbSeq + 1
         }
     }
 
@@ -453,13 +476,61 @@ class AudioTimelineTelemetry(
     ) {
         if (!enabled) return
         val safeDspUs = dspUs.coerceAtLeast(0)
-        synchronized(captureLock) {
+        capSeq = capSeq + 1
+        try {
+            applyCaptureResetIfRequested()
             capReads++
             if (samplesRead < expectedSamples) capShortOrZeroReads++
             if (silent) capSilentBlocks++
             if (echoTriggered) capEchoTriggered = true
             if (safeDspUs > capMaxDspUs) capMaxDspUs = safeDspUs
+        } finally {
+            capSeq = capSeq + 1
         }
+    }
+
+    private fun readPlayback(): PlaybackStats {
+        var last: PlaybackStats? = null
+        repeat(SNAPSHOT_RETRIES) {
+            val s1 = pbSeq
+            val stats = if (pbResetReq != pbResetSeen) EMPTY_PLAYBACK else PlaybackStats(
+                quanta = pbQuanta,
+                ringUnderruns = pbRingUnderruns,
+                workOver20ms = pbWorkOver20ms,
+                gapOver35ms = pbGapOver35ms,
+                maxWorkUs = pbMaxWorkUs,
+                maxGapUs = pbMaxGapUs,
+                minOutRingMs = if (pbQuanta == 0L) 0 else pbMinOutRingMs,
+                maxOutRingMs = pbMaxOutRingMs,
+                audioTrackUnderruns = pbAudioTrackUnderruns,
+                oboeShortfalls = pbOboeShortfalls,
+                oboeFallbacks = pbOboeFallbacks,
+                oboeActiveNow = pbOboeActive,
+                adpfActiveNow = pbAdpfActive,
+            )
+            if ((s1 and 1L) == 0L && s1 == pbSeq) return stats
+            last = stats
+            Thread.yield()
+        }
+        return last ?: EMPTY_PLAYBACK
+    }
+
+    private fun readCapture(): CaptureStats {
+        var last: CaptureStats? = null
+        repeat(SNAPSHOT_RETRIES) {
+            val s1 = capSeq
+            val stats = if (capResetReq != capResetSeen) EMPTY_CAPTURE else CaptureStats(
+                reads = capReads,
+                shortOrZeroReads = capShortOrZeroReads,
+                silentBlocks = capSilentBlocks,
+                echoTriggered = capEchoTriggered,
+                maxDspUs = capMaxDspUs,
+            )
+            if ((s1 and 1L) == 0L && s1 == capSeq) return stats
+            last = stats
+            Thread.yield()
+        }
+        return last ?: EMPTY_CAPTURE
     }
 
     /** Export a consistent snapshot off the audio threads. */
@@ -484,32 +555,8 @@ class AudioTimelineTelemetry(
                 }
             }
         }
-        val playback = synchronized(playbackLock) {
-            PlaybackStats(
-                quanta = pbQuanta,
-                ringUnderruns = pbRingUnderruns,
-                workOver20ms = pbWorkOver20ms,
-                gapOver35ms = pbGapOver35ms,
-                maxWorkUs = pbMaxWorkUs,
-                maxGapUs = pbMaxGapUs,
-                minOutRingMs = if (pbQuanta == 0L) 0 else pbMinOutRingMs,
-                maxOutRingMs = pbMaxOutRingMs,
-                audioTrackUnderruns = pbAudioTrackUnderruns,
-                oboeShortfalls = pbOboeShortfalls,
-                oboeFallbacks = pbOboeFallbacks,
-                oboeActiveNow = pbOboeActive,
-                adpfActiveNow = pbAdpfActive,
-            )
-        }
-        val capture = synchronized(captureLock) {
-            CaptureStats(
-                reads = capReads,
-                shortOrZeroReads = capShortOrZeroReads,
-                silentBlocks = capSilentBlocks,
-                echoTriggered = capEchoTriggered,
-                maxDspUs = capMaxDspUs,
-            )
-        }
+        val playback = readPlayback()
+        val capture = readCapture()
 
         val speechSamples = blocks.filter { it.gateCode == GATE_ACTIVE || it.gateCode == GATE_TAIL }
         val limit = recentLimit.coerceAtLeast(0)
@@ -687,6 +734,10 @@ class AudioTimelineTelemetry(
     }
 
     companion object {
+        private const val SNAPSHOT_RETRIES = 1_000
+        private val EMPTY_PLAYBACK = PlaybackStats(0L, 0L, 0L, 0L, 0, 0, 0, 0, -1, 0L, 0L, false, false)
+        private val EMPTY_CAPTURE = CaptureStats(0L, 0L, 0L, false, 0)
+
         const val DEFAULT_CAPACITY = 256
         const val MAX_CAPACITY = 4096
         const val PREFERENCE_KEY = "pr_a_telemetry_enabled"

@@ -23,7 +23,9 @@ class PreviewHandoffSourceGuardTest {
         val close = preview.substringAfter("val captureClose = DelayedCloseHandoff {").substringBefore("val playbackClose")
         assertTrue(close.contains("releaseGlobalCaptureResources(sid)"))
         assertFalse(close.contains("EchidnaRack.release()"))
-        assertTrue("shell 并发麦只按本会话 token 停止", close.contains("WhaleShizukuLauncher.stopShellMic(ownedToken)"))
+        // 复审 #3：shell 并发麦只按本会话 token 停止，由控制线程在远端调用返回后执行一次。
+        assertTrue("会话收尾交给控制线程", close.contains("shellControl.shutdown()"))
+        assertTrue(preview.contains("override fun stop(token: Long) = WhaleShizukuLauncher.stopShellMic(token)"))
         assertTrue(preview.contains("PreviewSession.publishIfOwner(sid) { globalCaptureResources.claim(sid) }"))
     }
 
