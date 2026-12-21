@@ -23,7 +23,7 @@ class ShellMicReaderTest {
     }
 
     // 每个用例独立线程预算：上一用例尚未退出的读取线程不占本用例的名额。
-    private fun reader(puller: ShellMicReader.Puller, budget: ShellMicThreadBudget = ShellMicThreadBudget(8)) =
+    private fun reader(budget: ShellMicThreadBudget = ShellMicThreadBudget(8), puller: ShellMicReader.Puller) =
         ShellMicReader(puller, ByteArray(960 * 2), emptyBackoffNs = 200_000L, budget = budget)
 
     @Test fun hungServiceNeverBlocksTheConsumerOrTheStop() {
@@ -204,7 +204,7 @@ class ShellMicReaderTest {
         val budget = ShellMicThreadBudget(1)
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
-        val r = reader({ _, dst, _, max -> entered.countDown(); release.await(); dst.fill(5); max }, budget)
+        val r = reader(budget) { _, dst, _, max -> entered.countDown(); release.await(); dst.fill(5); max }
         val gen = r.arm(9L)
         assertTrue(entered.await(2, TimeUnit.SECONDS))
         assertEquals(1, budget.liveThreads)
@@ -220,10 +220,10 @@ class ShellMicReaderTest {
     @Test fun hungReadersAcrossSessionsAreCappedByTheThreadBudget() {
         val budget = ShellMicThreadBudget(1)
         val release = CountDownLatch(1)
-        val a = reader({ _, _, _, _ -> release.await(); 0 }, budget)
+        val a = reader(budget) { _, _, _, _ -> release.await(); 0 }
         assertTrue(a.arm(1L) > 0L)
         a.shutdown()
-        val b = reader({ _, _, _, _ -> 0 }, budget)
+        val b = reader(budget) { _, _, _, _ -> 0 }
         assertEquals("旧会话读取线程仍挂在远端：新会话不再增开", 0L, b.arm(2L))
         assertFalse(b.readerStarted)
         release.countDown()
