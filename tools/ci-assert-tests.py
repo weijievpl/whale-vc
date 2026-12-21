@@ -161,7 +161,8 @@ import xml.etree.ElementTree as ET
 # T-107 C1 route controller and generator budget: 3-of-5 slow / lag growth / wait+underrun / hard error triggers, 2H request and 4H stuck watchdog, epoch-bound confirmations, stop wins, each seq delivered at most once, budget peak <= 2 without underflow, session accounting + route summary in telemetry (+7=1870); only increase.
 # T-107 F4 tail-19 FP32 recipe derived on device from shipped QDQ skeletons: 8 four-stage templates give 17 in / 19 out, 19 W + 18 B to F, R/W/B/A/F 353/133/133/241/87, 36 Q + 73 DQ removed with zero dangling inputs; 4 five-stage templates rejected; reproducible bytes; budget/route fallback scenario (+5=1875); only increase.
 # T-108 N1 QNN cache and load: full-identity key K (any field change misses, missing identity skips reuse), ep.context_* via SessionOptions, fresh options per attempt with path-direct load, single-flight per K, atomic EPContext publish + digest-verified lookup, tiered failure cooldown (24 h / 5 min..1 h / session-only / not recorded), LRU quota with active keys kept, legacy cleanup, phase-lock reuse bound to source digest (+8=1883); only increase.
-DEFAULT_MIN_TESTS = 1883
+# T-108 N2 placement evidence: ORT profile parsing (Node *_kernel_time within model_run, dedup by provider+node_index) into CPU_ONLY / MIXED / QNN_ONLY_OBSERVED / UNKNOWN, NPU label only with evidence, CPU_ONLY records zero-partition cooldown, placement persisted per key (UNKNOWN never), route summary in telemetry (+4=1887); only increase.
+DEFAULT_MIN_TESTS = 1887
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

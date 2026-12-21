@@ -556,6 +556,8 @@ class NativeRvcEngine(
         val paramsBase: LiveVoiceParams? = null,
         /** T-107 A1：随这个生成器一起生效的 D1 驱动（非实时侧预建）；特征线程每块按租到的会话读一次。 */
         initialDriver: AdaptiveFrameDriver? = null,
+        /** T-108 N2：QNN 候选的放置证据（只有 npuEvidence 才会留下 qnn 会话、才标 NPU）。 */
+        val placement: ProviderProfile.Result? = null,
     ) {
         @Volatile var driver: AdaptiveFrameDriver? = initialDriver
         /** T-107 C1：关闭后归还额度的回调（只调用一次，随 closed CAS）。 */
@@ -691,7 +693,11 @@ class NativeRvcEngine(
     private val monoLagMedianScratch = LongArray(30)
     @Volatile var dropped = 0L; private set
     @Volatile var gated = 0L; private set
-    @Volatile var backendInUse: String = "ORT"; private set
+    /** T-108 N2：后端标签只认放置证据（NPU / NPU+CPU / CPU），不再在建会话或 run 成功后宣称 QNN。 */
+    @Volatile var backendInUse: String = "CPU"; private set
+    /** T-108 N2：最近一次 QNN 准入的放置证据与建会话方式（遥测用）。 */
+    @Volatile private var qnnPlacement: ProviderProfile.Result? = null
+    @Volatile private var qnnOpenInfo: String = ""
 
     private lateinit var role: StreamQdqRole
     private lateinit var env: OrtEnvironment
@@ -1207,6 +1213,7 @@ class NativeRvcEngine(
                     Log.w(TAG, "QNN EP 不可用，回退 ORT：${it.message}")
                     onStatus("NPU 不可用，已回退 CPU（${it.message}）")
                 }.getOrNull()
+                qnnCtx?.let { ctx -> config.qnnContext?.cacheDir?.let { NativeQnn.profilePrefixIfNeeded(ctx, it) } }
                 netGQnn = qnnCtx?.let { ctx ->
                     runCatching { NativeQnn.openSession(env, ctx, genForUse) { sessionOptions(effS) } }
                         .onFailure {
@@ -1215,12 +1222,36 @@ class NativeRvcEngine(
                             qnnCtx = null
                         }.getOrNull()
                 }
-                if (netGQnn != null) backendInUse = "QNN"
+                // T-108 N2：只有执行证据表明 NPU 参与才保留 QNN 会话、才标 NPU；纯 CPU 记「零分区」冷却，未知保持 CPU。
+                val ctxNow = qnnCtx
+                val qnnNow = netGQnn
+                if (ctxNow != null && qnnNow != null) {
+                    val placement = NativeQnn.admit(env, ctxNow, qnnNow, netGEmb, hasPh0 = genForUse != genFile)
+                    qnnPlacement = placement
+                    qnnOpenInfo = "${ctxNow.openMode} ${ctxNow.openMs}ms · ${ctxNow.arch} · K=${ctxNow.key?.take(12) ?: "无（不复用）"}"
+                    if (!placement.npuEvidence) {
+                        onStatus("NPU 未证实承担计算（${placement.summary()}），已用 CPU")
+                        runCatching { qnnNow.closeOwned() }
+                        netGQnn = null
+                        qnnCtx = null
+                    }
+                }
+                backendInUse = if (netGQnn != null) ProviderProfile.backendLabel(qnnPlacement) else "CPU"
             }
-            val initialGenerator = GeneratorSession(role, genOrt, netGQnn, qnnCtx, index, netGEmb, genFrames, genOutputRate, initialDriver = frameDriver)
+            val initialGenerator = GeneratorSession(
+                role, genOrt, netGQnn, qnnCtx, index, netGEmb, genFrames, genOutputRate, initialDriver = frameDriver,
+                placement = qnnPlacement.takeIf { netGQnn != null },
+            )
             accountGenerator(initialGenerator, "base")
             telemetry?.updateRouteSummary {
-                "基础 QDQ · 生成器会话 ${generatorBudget.active}/${generatorBudget.max}（峰值 ${generatorBudget.peak}，超额 ${generatorBudget.rejected}）"
+                val placement = qnnPlacement
+                buildString {
+                    append("请求 ").append(config.backend.name).append(" · 生效 ").append(backendInUse)
+                    append(" · SoC ").append(QnnPack.deviceSoc() ?: "未知").append(" · 精度 ").append(config.precision.name)
+                    if (placement != null) append(" · 放置 ").append(placement.summary())
+                    if (qnnOpenInfo.isNotBlank()) append(" · 建会话 ").append(qnnOpenInfo)
+                    append(" · 生成器会话 ${generatorBudget.active}/${generatorBudget.max}（峰值 ${generatorBudget.peak}，超额 ${generatorBudget.rejected}）")
+                }
             }
             activeGenerator = initialGenerator
             hotSwapCoordinator = NativeRoleHotSwapCoordinator(
@@ -1366,6 +1397,7 @@ class NativeRvcEngine(
                 }.onFailure {
                     Log.w(TAG, "热切换角色 QNN 不可用，回退 ORT：${it.message}")
                 }.getOrNull()
+                targetQnnCtx?.let { ctx -> config.qnnContext?.cacheDir?.let { NativeQnn.profilePrefixIfNeeded(ctx, it) } }
                 targetQnn = targetQnnCtx?.let { ctx ->
                     runCatching { NativeQnn.openSession(env, ctx, targetForUse) { sessionOptions(effS) } }.onFailure {
                         Log.w(TAG, "热切换角色 QNN 建会话失败，回退 ORT：${it.message}")
@@ -1378,11 +1410,24 @@ class NativeRvcEngine(
                 val center = RoleCenterPolicy.center(runCatching { com.rvc.app.RoleReferenceProfiler.read(targetRole.dir)?.refF0Hz }.getOrNull(), null)
                 AdaptiveFrameDriver.forRole(T, center, RoleCenterPolicy.snapshotKey(targetRole.vid, center, request.profileRev), driverCounters)
             } else null
+            // T-108 N2：热切目标同样先证明放置，无证据不留 QNN 会话。
+            var targetPlacement: ProviderProfile.Result? = null
+            val tq = targetQnn
+            val tc = targetQnnCtx
+            if (tq != null && tc != null) {
+                targetPlacement = NativeQnn.admit(env, tc, tq, targetEmb, hasPh0 = targetForUse != targetFile)
+                if (!targetPlacement.npuEvidence) {
+                    runCatching { tq.closeOwned() }
+                    targetQnn = null
+                    targetQnnCtx = null
+                }
+            }
             return GeneratorSession(
                 targetRole, targetOrtSession, targetQnn, targetQnnCtx, targetIndex, targetEmb,
                 frames = targetFrames, outputSampleRate = targetOutputRate,
                 params = request.params, paramsBase = request.paramsBase,
                 initialDriver = targetDriver,
+                placement = targetPlacement.takeIf { targetQnn != null },
             ).also { accountGenerator(it, "hot-swap") }
         } catch (t: Throwable) {
             runCatching { targetQnn?.closeOwned() }
@@ -1417,7 +1462,8 @@ class NativeRvcEngine(
         netGQnn = candidate.qnn
         qnnCtx = candidate.qnnContext
         netGEmb = candidate.embeddingDim
-        backendInUse = if (candidate.qnn != null) "QNN" else "ORT"
+        backendInUse = if (candidate.qnn != null) ProviderProfile.backendLabel(candidate.placement) else "CPU"
+        if (candidate.placement != null) qnnPlacement = candidate.placement
         // 审查 B01：新角色的移调 / 检索 / 保护 / 包络与新生成器同一切换点发布；加载期间用户改过则以用户为准。
         val nextParams = candidate.params
         val baseParams = candidate.paramsBase
@@ -1945,10 +1991,10 @@ class NativeRvcEngine(
         val qnn = generator.qnn
         if (qnn != null && !generator.qnnBroken) {
             try {
-                return runOrt(qnn, phone, pitch, pitchf).also { backendInUse = "QNN" }
+                return runOrt(qnn, phone, pitch, pitchf).also { backendInUse = ProviderProfile.backendLabel(generator.placement) }
             } catch (t: Throwable) {
                 generator.qnnBroken = true
-                backendInUse = "ORT"
+                backendInUse = "CPU"
                 // T-108 N1：运行失败按类别记冷却（落盘放到后台线程，合成线程不做文件 IO）。
                 generator.qnnContext?.let { ctx -> Thread({ NativeQnn.recordFailure(ctx, "run", t) }, "whale-qnn-failure").apply { isDaemon = true; start() } }
                 Log.e(TAG, "QNN EP 合成失败，回退 ORT 整图", t)
