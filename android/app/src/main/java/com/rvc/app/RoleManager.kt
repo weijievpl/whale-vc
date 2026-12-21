@@ -749,8 +749,8 @@ object RoleManager {
         val generatorB50 = renamedForTarget(generatorB50)
         val indexBin = renamedForTarget(indexBin)
         val outputSampleRates = buildMap {
-            oldStdName?.let { o -> rateByOldName[o]?.let { r -> put(generatorStd!!.name, r) } }
-            oldB50Name?.let { o -> rateByOldName[o]?.let { r -> put(generatorB50!!.name, r) } }
+            if (oldStdName != null && generatorStd != null) rateByOldName[oldStdName]?.let { r -> put(generatorStd.name, r) }
+            if (oldB50Name != null && generatorB50 != null) rateByOldName[oldB50Name]?.let { r -> put(generatorB50.name, r) }
         }
         generators = listOfNotNull(generatorStd, generatorB50)
         val stagedIndex = when {
