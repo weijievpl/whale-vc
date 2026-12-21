@@ -53,16 +53,21 @@ object NativeOrtLoad {
         open(mk()) { env.createSession(path, it) }
 
     private fun ver() = runCatching { OrtEnvironment.getEnvironment().version }.getOrDefault("x").replace(Regex("[^0-9A-Za-z.]"), "")
-    private fun cacheOf(f: File) = File(File(f.parentFile, DIR), "${f.name}.${f.length()}.${f.lastModified()}.v${ver()}.ort")
+    private fun cacheOf(f: File, identity: String? = null) =
+        File(File(f.parentFile, DIR), "${f.name}.${identity?.let { "id-$it" } ?: "${f.length()}.${f.lastModified()}"}.v${ver()}.ort")
 
     /** 删掉某个模型的全部 .ort 缓存（删模型时调用，不然缓存会孤零零留着占空间）。 */
     fun dropCache(f: File) {
         File(f.parentFile, DIR).listFiles()?.filter { it.name.startsWith(f.name + ".") }?.forEach { it.delete() }
     }
 
-    /** mk 每次都要返回一个新的 SessionOptions（这里会往里加配置项）。 */
-    fun create(env: OrtEnvironment, f: File, mk: () -> OrtSession.SessionOptions): OrtSession {
-        val c = cacheOf(f)
+    /**
+     * mk 每次都要返回一个新的 SessionOptions（这里会往里加配置项）。
+     * T-108 N1：给了 [identity]（模型内容的完整身份，如源摘要 + 改写版本）时，CPU .ort 缓存按它隔离，
+     * 同名同大小同时间但内容不同的模型不会误用旧缓存；不给时保留旧的长度 + 时间口径。
+     */
+    fun create(env: OrtEnvironment, f: File, identity: String? = null, mk: () -> OrtSession.SessionOptions): OrtSession {
+        val c = cacheOf(f, identity)
         if (c.isFile && c.length() > 0) {
             val t = System.nanoTime()
             val s = runCatching {
@@ -81,7 +86,7 @@ object NativeOrtLoad {
         val tmp = File(dir, c.name + ".tmp")
         // 缓存目录不可用（parentFile 为 null / 不可写）时只是不另存 .ort，正常加载 onnx。
         val canSave = dir != null && runCatching { dir.mkdirs(); dir.isDirectory && dir.canWrite() }.getOrDefault(false)
-        if (canSave && dir != null) cleanup(f, dir)
+        if (canSave && dir != null) cleanup(f, dir, c.name)
         val s = runCatching {
             open(mk()) { options ->
                 if (canSave) {
@@ -115,8 +120,8 @@ object NativeOrtLoad {
     fun corruptMsg(name: String) = "模型文件损坏：$name，请删除后从模型仓库重新下载"
 
     /** 删掉本模型的旧缓存，以及原模型已不存在的缓存。 */
-    private fun cleanup(f: File, dir: File) = runCatching {
-        val keepName = cacheOf(f).name
+    private fun cleanup(f: File, dir: File, c0Name: String? = null) = runCatching {
+        val keepName = c0Name ?: cacheOf(f).name
         dir.listFiles()?.forEach { x ->
             val base = x.name.substringBefore(".onnx.", "")
             val stale = base.isEmpty() || !File(f.parentFile, "$base.onnx").exists() || (x.name.startsWith(f.name + ".") && x.name != keepName)

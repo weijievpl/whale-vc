@@ -1149,8 +1149,10 @@ class NativeRvcEngine(
             env = OrtEnvironment.getEnvironment()
             // Load the generator first: its phone input dimension determines RVC v1/v2 feature selection.
             // 附图不经相位改写（它的相位接口由描述符声明）。
-            val genForUse = if (config.phaseLock && candidate == null) PhaseLock.prepare(genFile) ?: genFile else genFile
-            val genOrt = NativeOrtLoad.create(env, genForUse) { sessionOptions(effS) }
+            val genForUse = if (config.phaseLock && candidate == null) PhaseLock.prepare(genFile, role.generatorSha256(genFile)) ?: genFile else genFile
+            // T-108 N1：CPU .ort 缓存按图内容身份隔离（源摘要 + 相位改写版本 / 附图摘要），不再只看名字、长度与时间。
+            val genIdentity = candidate?.graphSha256 ?: role.generatorSha256(genFile)?.let { sha -> if (genForUse == genFile) sha else "pl${PhaseLock.VERSION}-$sha" }
+            val genOrt = NativeOrtLoad.create(env, genForUse, genIdentity) { sessionOptions(effS) }
             netGOrt = genOrt
             netGEmb = HubertFeature.embOf(genOrt)
             if (candidate != null && netGEmb != candidate.emb) {
@@ -1199,7 +1201,9 @@ class NativeRvcEngine(
             }
             // QNN EP 整图会话（仅 backend=QNN 时尝试；任何失败都回退 ORT，不抛错）。
             if (config.backend == NativeEngineConfig.BackendPreference.QNN) {
-                qnnCtx = runCatching { NativeQnn.prepare(config) }.onFailure {
+                qnnCtx = runCatching {
+                    NativeQnn.prepare(config) { arch, libs -> qnnIdentity(role, genFile, genForUse, genFrames, genOutputRate, netGEmb, arch, libs) }
+                }.onFailure {
                     Log.w(TAG, "QNN EP 不可用，回退 ORT：${it.message}")
                     onStatus("NPU 不可用，已回退 CPU（${it.message}）")
                 }.getOrNull()
@@ -1330,8 +1334,9 @@ class NativeRvcEngine(
         var targetQnn: OrtSession? = null
         var targetQnnCtx: NativeQnn.QnnContext? = null
         try {
-            val targetForUse = if (config.phaseLock) PhaseLock.prepare(targetFile) ?: targetFile else targetFile
-            val targetOrtSession = NativeOrtLoad.create(env, targetForUse) { sessionOptions(effS) }
+            val targetForUse = if (config.phaseLock) PhaseLock.prepare(targetFile, targetRole.generatorSha256(targetFile)) ?: targetFile else targetFile
+            val targetIdentity = targetRole.generatorSha256(targetFile)?.let { sha -> if (targetForUse == targetFile) sha else "pl${PhaseLock.VERSION}-$sha" }
+            val targetOrtSession = NativeOrtLoad.create(env, targetForUse, targetIdentity) { sessionOptions(effS) }
             targetOrt = targetOrtSession
             ensureHotSwapCurrent(generation)
             val targetEmb = HubertFeature.embOf(targetOrtSession)
@@ -1356,7 +1361,9 @@ class NativeRvcEngine(
             ensureHotSwapCurrent(generation)
             if (config.backend == NativeEngineConfig.BackendPreference.QNN) {
                 val targetConfig = config.copy(roleDir = targetRole.dir)
-                targetQnnCtx = runCatching { NativeQnn.prepare(targetConfig) }.onFailure {
+                targetQnnCtx = runCatching {
+                    NativeQnn.prepare(targetConfig) { arch, libs -> qnnIdentity(targetRole, targetFile, targetForUse, targetFrames, targetOutputRate, targetEmb, arch, libs) }
+                }.onFailure {
                     Log.w(TAG, "热切换角色 QNN 不可用，回退 ORT：${it.message}")
                 }.getOrNull()
                 targetQnn = targetQnnCtx?.let { ctx ->
@@ -1446,6 +1453,39 @@ class NativeRvcEngine(
         } ?: throw NativeEngineException("无法判定角色 ${role.vid} 生成器（${genFile.name}）的输出采样率，已拒绝使用以免变调")
         if (rate != role.sr) Log.i(TAG, "角色 ${role.vid}：训练率 ${role.sr}，生成器实际输出 $rate（L=$frames），按输出率处理")
         return frames to rate
+    }
+
+    /** T-108 N1：QNN 缓存的完整身份（关键项缺失时 [QnnCacheKey.of] 返回 null，跳过持久复用）。 */
+    private fun qnnIdentity(
+        role: StreamQdqRole, base: File, effective: File, frames: Int, outputHz: Int, emb: Int, arch: String, libs: String,
+    ): QnnIdentity {
+        val soc = QnnPack.deviceSoc().orEmpty()
+        val baseSha = role.generatorSha256(base).orEmpty()
+        return QnnIdentity(
+            baseQdqSha256 = baseSha,
+            effectiveGraphSha256 = if (effective == base) baseSha else runCatching { StreamQdqRole.sha256Hex(effective) }.getOrDefault(""),
+            precision = config.precision.name,
+            recipeRevision = config.variant?.key?.revision ?: 0,
+            exporterRevision = com.rvc.app.pthimport.BuildKey.EXPORTER_REV,
+            phaseLockVersion = PhaseLock.VERSION,
+            hasPh0 = effective != base,
+            rvcVersion = role.version,
+            emb = emb,
+            frames = frames,
+            tierBlockMs = config.tier.blockMs,
+            outputHz = outputHz,
+            ortVersion = runCatching { env.version }.getOrDefault(""),
+            qnnPackVersion = QnnPack.VERSION,
+            libsDigest = libs,
+            socRaw = soc,
+            socKey = QnnPack.socKey(soc).orEmpty(),
+            htpArch = arch,
+            abi = android.os.Build.SUPPORTED_ABIS.firstOrNull().orEmpty(),
+            sdk = android.os.Build.VERSION.SDK_INT,
+            buildFingerprint = android.os.Build.FINGERPRINT.orEmpty(),
+            epOptions = QnnCacheKey.epOptions(NativeQnn.EP_OPTIONS),
+            graphOptLevel = "ALL_OPT",
+        )
     }
 
     private fun retireGeneratorSession(session: GeneratorSession) {
@@ -1909,6 +1949,8 @@ class NativeRvcEngine(
             } catch (t: Throwable) {
                 generator.qnnBroken = true
                 backendInUse = "ORT"
+                // T-108 N1：运行失败按类别记冷却（落盘放到后台线程，合成线程不做文件 IO）。
+                generator.qnnContext?.let { ctx -> Thread({ NativeQnn.recordFailure(ctx, "run", t) }, "whale-qnn-failure").apply { isDaemon = true; start() } }
                 Log.e(TAG, "QNN EP 合成失败，回退 ORT 整图", t)
                 onStatus("NPU 合成失败，已回退 CPU（本块走 CPU）")
             }

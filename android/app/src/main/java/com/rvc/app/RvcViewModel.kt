@@ -610,6 +610,17 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** T-108 N1：清除所有 NPU 失败记录（含旧版 bad.json），下次开启变声重新尝试；不需要先通过会被冷却拦截的准备步骤。 */
+    fun clearQnnFailures() {
+        if (AppAudioPreview.isRunning()) { _notice.value = "请先停止变声，再清除 NPU 失败记录"; return }
+        viewModelScope.launch(Dispatchers.IO) {
+            val n = runCatching { com.rvc.app.nativeengine.NativeQnn.clearFailures(getApplication()) }.getOrDefault(0)
+            withContext(Dispatchers.Main) {
+                _notice.value = if (n > 0) "已清除 $n 条 NPU 失败记录，下次开启变声会重新尝试" else "没有需要清除的 NPU 失败记录"
+            }
+        }
+    }
+
     fun setQnnEnabled(enabled: Boolean) {
         if (AppAudioPreview.isRunning()) { _notice.value = "请先停止变声，再切换 QNN 后端"; return }
         if (enabled) {

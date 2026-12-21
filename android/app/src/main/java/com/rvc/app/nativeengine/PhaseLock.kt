@@ -79,17 +79,37 @@ internal object PhaseLock {
     /** 本进程里改写时内存不足过的模型（同一进程内不再反复尝试，vivo 日志里一分钟内重试十几次、每次都 OOM） */
     private val oomFailed = java.util.Collections.synchronizedSet(HashSet<String>())
 
-    fun prepare(model: File): File? {
+    /** T-108 N1：改写算法版本（变了就重做，正 / 负结果都不复用）。 */
+    const val VERSION = 1
+
+    /**
+     * @param sourceSha256 源图的完整摘要（角色 manifest 已验签）。给出时正 / 负结果都按「改写版本 + 源摘要」核对，
+     *   不再只看长度与修改时间（同名同大小同时间但内容不同的图必然重做）；不给时保留旧的时间口径。
+     */
+    fun prepare(model: File, sourceSha256: String? = null): File? {
         if (model.name.endsWith(".pl.onnx")) return model
         val dst = File(model.parentFile, model.name.removeSuffix(".onnx") + ".pl.onnx")
         val no = File(model.parentFile, model.name + ".nopl")
-        if (no.isFile && no.readText() == "${model.length()}@${model.lastModified()}") return null
-        if (dst.isFile && dst.lastModified() >= model.lastModified()) return dst
+        val meta = File(model.parentFile, dst.name + ".meta")
+        val stamp = sourceSha256?.let { "v$VERSION|$it" }
+        if (stamp != null) {
+            if (no.isFile && no.readText() == stamp) return null
+            if (dst.isFile && dst.length() > 0 && meta.isFile && meta.readText() == stamp) return dst
+            // 源图或改写版本变了：旧产物作废，重做。
+            runCatching { meta.delete() }
+            runCatching { dst.delete() }
+        } else {
+            if (no.isFile && no.readText() == "${model.length()}@${model.lastModified()}") return null
+            if (dst.isFile && dst.lastModified() >= model.lastModified()) return dst
+        }
         val key = "${model.absolutePath}@${model.length()}@${model.lastModified()}"
         if (key in oomFailed) return null
         return try {
-            if (rewrite(model, dst)) { Log.i("WhaleNativeRvc", "相位锁定：已改写 ${model.name}"); dst }
-            else { runCatching { no.writeText("${model.length()}@${model.lastModified()}") }; Log.w("WhaleNativeRvc", "相位锁定：${model.name} 没有可改写的正弦激励，照常"); null }
+            if (rewrite(model, dst)) {
+                if (stamp != null) runCatching { meta.writeText(stamp) }
+                Log.i("WhaleNativeRvc", "相位锁定：已改写 ${model.name}"); dst
+            }
+            else { runCatching { no.writeText(stamp ?: "${model.length()}@${model.lastModified()}") }; Log.w("WhaleNativeRvc", "相位锁定：${model.name} 没有可改写的正弦激励，照常"); null }
         } catch (oom: OutOfMemoryError) {
             oomFailed += key; dst.delete()
             Log.w("WhaleNativeRvc", "相位锁定：改写 ${model.name} 时内存不足，本进程不再尝试，照常用原模型"); null

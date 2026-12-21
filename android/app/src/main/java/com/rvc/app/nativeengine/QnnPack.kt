@@ -99,6 +99,9 @@ object QnnPack {
     fun deviceArch(): String? = archOf(deviceSoc())
     fun verified(arch: String) = arch == "V75"
 
+    /** T-108 N1：官方包里该库的完整 SHA-256（不在表里返回 null）。 */
+    fun expectedSha256(name: String): String? = SHA256[name]
+
     fun files(arch: String) = listOf("libQnnSystem.so", "libQnnHtp${arch}Stub.so", "libQnnHtpV${arch.removePrefix("V")}Skel.so", "libQnnHtp.so", "libQnnHtpPrepare.so")
     fun downloadBytes(arch: String) =
         listOf("libQnnHtp.so", "libQnnHtpPrepare.so", "libQnnSystem.so", arch).sumOf { ZSIZE[it] ?: 0L }

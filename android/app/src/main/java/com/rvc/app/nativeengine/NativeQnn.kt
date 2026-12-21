@@ -27,7 +27,8 @@ import java.io.File
  * 与 MicMask 的区别：MicMask 的 QNN 路径是“拆分后 dec 上 NPU”（QnnVocoder.writeGraph 改写 dec 图）；
  * M3 是“整图上 NPU”（_stream_qdq.onnx 原样进 QNN EP，由 ORT 在端侧生成上下文并缓存）。
  * 首次生成约数秒（MicMask qnntest-4-ort129 历史记录：缓存生成 6.6–9.1 s、加载 173–204 ms），
- * 缓存命中后只加载。生成/加载/运行任一失败 → 记 knownBad → 永久回退 ORT CPU（本进程 + 落盘记忆）。
+ * 缓存命中后只加载。T-108 N1：缓存与失败记录按完整身份键存放在私有 noBackupFilesDir/qnn/v2/<K>/，
+ * 失败按类别冷却（不支持 24 h、临时错误指数退避），不再按文件名永久拉黑。
  *
  * ORT Java 1.22.0 的 QNN EP 入口与 provider option 键名须主体合入时以 libs/onnxruntime-qnn-1.22.0.jar
  * 实际 API 逐行核对（U-M3-02）；若 1.22 的方法名与 1.29 不同，以 jar 实测为准，不得按本文件的推测硬编。
@@ -35,96 +36,127 @@ import java.io.File
 internal object NativeQnn {
     private const val TAG = "WhaleNativeQnn"
 
-    /** QNN EP 会话的上下文（组件目录 + 整图上下文缓存文件 + 失败记忆文件）。 */
-    class QnnContext(
-        /** QnnPack 下载的组件目录（qnn-2.42.0-<arch>）。 */
-        val dir: File,
-        /** 整图上下文缓存文件（ORT QNN EP 生成，命名含模型指纹 + 架构 + QNN 版本）。 */
-        val ctxFile: File,
-        /** 失败记忆文件（knownBad）。 */
-        val badFile: File,
-        val arch: String,
+    /** 只放影响编译的 QNN EP 选项；V79 不硬填 htp_arch（ORT 1.22 枚举不含 79），交给 HTP 后端自动识别。 */
+    val EP_OPTIONS: Map<String, String> = mapOf(
+        "htp_performance_mode" to "burst",
+        "enable_htp_fp16_precision" to "1",
     )
 
     /**
-     * 准备 QNN 上下文：解析架构 → 找已下载目录 → 生成上下文缓存路径。
-     * 未下载 / 非已知骁龙 / 已记 knownBad 时抛 NativeEngineException（调用方回退 ORT）。
+     * QNN 准备结果（T-108 N1）：组件目录、架构，以及完整身份键 [key]（null = 关键身份缺失，跳过持久复用）。
+     * 上下文缓存与失败记录都在 [cacheRoot]/<key>/ 下，组件目录只读。
      */
-    fun prepare(config: NativeEngineConfig): QnnContext {
+    class QnnContext(
+        /** QnnPack 下载的组件目录（qnn-2.42.0-<arch>）。 */
+        val dir: File,
+        val arch: String,
+        val cacheRoot: File?,
+        val key: String?,
+    )
+
+    /**
+     * 准备 QNN：解析架构 → 找已下载目录 → **逐个核对五个库的完整摘要** → 算完整身份键 → 查失败冷却。
+     * 未下载 / 非已知骁龙 / 组件校验失败 / 冷却中时抛 NativeEngineException（调用方回退 CPU 并显示原因）。
+     */
+    fun prepare(config: NativeEngineConfig, identity: (arch: String, libsDigest: String) -> QnnIdentity?): QnnContext {
         val ctx = config.qnnContext
             ?: throw NativeEngineException("QNN 需要应用 Context（NativeEngineConfig.qnnContext 未传）")
         val arch = QnnPack.deviceArch()
             ?: throw NativeEngineException("本机不是已知骁龙机型，QNN 不可用（QnnPack.deviceArch() == null）")
         if (!QnnPack.verified(arch)) {
-            Log.w(TAG, "QNN 架构 $arch 未真机验证（仅 V75 验证过），仍尝试建会话，失败即回退（U-M3-03）")
+            Log.w(TAG, "QNN 架构 $arch 未真机验证（仅 V75 验证过），按本机实测准入，失败即回退")
         }
         val dirs = QnnPack.appDirs(ctx, arch, allowInternal = false)
         val dir = QnnPack.installedDir(dirs, arch)
             ?: throw NativeEngineException("QNN 运行库未下载（架构 $arch），请先在设置页下载 QNN 组件")
-        val role = StreamQdqRole.open(config.roleDir)
-        val genFile = role.generatorFor(config.tier)
-        val stem = genFile.nameWithoutExtension
-        val ctxFile = File(dir, "$stem.qnn${config.tier.blockMs}_${arch}_2.42.0.ctx.onnx")
-        val badFile = File(dir, "$stem.qnn_${arch}_bad.json")
-        if (badFile.isFile) {
-            val why = runCatching { org.json.JSONObject(badFile.readText()).optString("why") }.getOrDefault("?")
-            throw NativeEngineException("本机 QNN 整图已知不可用（之前判定：$why），已回退 CPU")
+        QnnPack.verifyFiles(dir, QnnPack.files(arch))?.let { throw NativeEngineException("QNN 组件校验失败：$it，请重新下载") }
+        runCatching { QnnContextCache.dropLegacy(dir) }
+        val root = QnnContextCache.root(ctx.noBackupFilesDir)
+        val key = runCatching { identity(arch, QnnCacheKey.libsDigest(QnnPack.files(arch).associateWith { QnnPack.expectedSha256(it) })) }
+            .getOrNull()?.let(QnnCacheKey::of)
+        if (key != null) {
+            val failure = QnnContextCache.readFailure(root, key)
+            if (QnnFailurePolicy.blocked(failure, key, System.currentTimeMillis())) {
+                throw NativeEngineException("本机 QNN 此模型处于冷却期（${failure?.failureClass}，${failure?.stage}），已回退 CPU")
+            }
+        } else {
+            Log.w(TAG, "QNN 身份不完整：本次不读写持久缓存与失败记录")
         }
-        return QnnContext(dir, ctxFile, badFile, arch)
+        return QnnContext(dir, arch, root, key)
     }
 
     /**
-     * 建 QNN EP 整图会话。Java 侧入口为 ORT Java 1.21/1.28 公开 API
-     * `OrtSession.SessionOptions.addQnn(Map<String,String>)`（onnxruntime.ai 官方 JavaDoc；
-     * 1.22.0 的 jar 仍须主体合入时以 libs/onnxruntime-qnn-1.22.0.jar 实际方法列表逐行核对，U-M3-02）。
-     * provider option 键名按 MicMask QnnVocoder.kt:301-314 的 qnnOpts 对齐：
-     * backend_path（QnnPack 目录下的 libQnnHtp.so 绝对路径）、htp_performance_mode=burst、
-     * enable_htp_fp16_precision=1、ep.context_enable=1、ep.context_file_path=<ctxFile>、
-     * ep.context_embed_mode=1。
-     *
-     * 注意（ORT 上游 issue #31353，2026 年实测，ORT 1.27.0 / SM8750）：QNN HTP 在骁龙 8 Elite 上
-     * 建会话不抛错，但 GetCapability() 返回 0 个支持节点，全部静默回退 CPU；htp_arch=79 不在 ORT 枚举内
-     * （仅 68/69/73/75/81 有效）。因此本引擎不在建会话成功后即宣称“已上 NPU”：
-     * 后端状态以后续真机测速（首块合成耗时与 profiling）为准；1.22.0 在 SM8750 上的行为仍须真机验证（U-M3-03）。
+     * 建 QNN EP 整图会话（T-108 N1）：
+     * - `ep.context_*` 是 **SessionOptions 配置项**（ORT 1.22 会话键），不再错塞进 `addQnn`；
+     * - 每次尝试都由 [mk] 新建选项，失败只关一次（[NativeOrtLoad.create] 的路径直载与所有权封装），不走 .ort 优先路径；
+     * - 同一键单飞；命中时以 `ctx.onnx` 作模型加载，加载失败只淘汰本键产物、从实际图冷建至多一次；
+     * - 冷建时把上下文写进同卷临时目录，确认 EPContext 完整后整代原子发布；成功清掉本键失败记录，失败按类别记冷却。
      */
     fun openSession(env: OrtEnvironment, qnn: QnnContext, model: File, mk: () -> OrtSession.SessionOptions): OrtSession {
-        val opts = mk()
-        return try {
-            opts.addQnn(
-                mapOf(
-                    "backend_path" to File(qnn.dir, "libQnnHtp.so").absolutePath,
-                    "htp_performance_mode" to "burst",
-                    "enable_htp_fp16_precision" to "1",
-                    "ep.context_enable" to "1",
-                    "ep.context_file_path" to qnn.ctxFile.absolutePath,
-                    "ep.context_embed_mode" to "1",
-                )
-            )
-            NativeOrtLoad.create(env, model) { opts }
-        } catch (t: Throwable) {
-            runCatching { opts.close() }
-            markBad(qnn, t.message ?: t.javaClass.simpleName)
-            throw t
+        val key = qnn.key
+        val root = qnn.cacheRoot
+        synchronized(QnnCacheKey.lockFor(key ?: model.absolutePath)) {
+            if (key != null && root != null) {
+                val hit = QnnContextCache.lookup(root, key)
+                if (hit != null) {
+                    val s = runCatching { create(env, qnn, hit, contextOut = null, mk) }
+                        .onFailure {
+                            Log.w(TAG, "QNN 上下文缓存加载失败，淘汰本键并冷建一次：${it.message}")
+                            QnnContextCache.invalidate(root, key)
+                        }.getOrNull()
+                    if (s != null) {
+                        QnnContextCache.markHit(root, key)
+                        QnnContextCache.clearFailure(root, key)
+                        return s
+                    }
+                }
+            }
+            val staged = if (key != null && root != null) runCatching { QnnContextCache.stage(root, key) }.getOrNull() else null
+            try {
+                val s = create(env, qnn, model, staged, mk)
+                if (key != null && root != null) {
+                    if (staged != null && QnnContextCache.publish(root, key, staged)) {
+                        runCatching { QnnContextCache.prune(root, setOf(key)) }
+                    }
+                    QnnContextCache.clearFailure(root, key)
+                }
+                return s
+            } catch (t: Throwable) {
+                staged?.parentFile?.let { runCatching { it.deleteRecursively() } }
+                recordFailure(qnn, "compile", t)
+                throw t
+            }
         }
     }
 
-    /** 记失败（按模型 + SoC + QNN 版本 + 架构；之后直接跳过，不再反复尝试）。 */
-    fun markBad(qnn: QnnContext, why: String) {
-        runCatching {
-            qnn.badFile.writeText(
-                org.json.JSONObject().apply {
-                    put("why", why)
-                    put("arch", qnn.arch)
-                    put("qnn", QnnPack.VERSION)
-                    put("time", System.currentTimeMillis())
-                }.toString()
-            )
+    private fun create(env: OrtEnvironment, qnn: QnnContext, model: File, contextOut: File?, mk: () -> OrtSession.SessionOptions): OrtSession =
+        NativeOrtLoad.create(env, model.absolutePath) {
+            mk().apply {
+                if (contextOut != null) {
+                    addConfigEntry("ep.context_enable", "1")
+                    addConfigEntry("ep.context_file_path", contextOut.absolutePath)
+                    addConfigEntry("ep.context_embed_mode", "1")
+                }
+                addQnn(EP_OPTIONS + ("backend_path" to File(qnn.dir, "libQnnHtp.so").absolutePath))
+            }
         }
-        Log.w(TAG, "QNN 整图已记 knownBad（${qnn.badFile.name}）：$why")
+
+    /** 按类别记失败（不落盘的类别直接忽略）；关键身份缺失时不写。 */
+    fun recordFailure(qnn: QnnContext, stage: String, t: Throwable?, cls: QnnFailurePolicy.FailureClass = QnnFailurePolicy.classify(t)) {
+        val key = qnn.key ?: return
+        val root = qnn.cacheRoot ?: return
+        val now = System.currentTimeMillis()
+        val next = QnnFailurePolicy.next(QnnContextCache.readFailure(root, key), key, stage, cls, now) ?: return
+        QnnContextCache.writeFailure(root, next)
+        Log.w(TAG, "QNN 失败已记录（${next.failureClass}，第 ${next.count} 次，冷却到 ${next.retryAfter}）：${t?.message}")
     }
 
-    /** 清除失败记忆（设置页“重试 NPU”用）。 */
-    fun clearBad(qnn: QnnContext) {
-        runCatching { qnn.badFile.delete() }
+    /** 设置页「清除 NPU 失败记录」：所有键的失败记录 + 旧版 bad.json，不经过会被冷却拦截的 prepare。 */
+    fun clearFailures(context: android.content.Context): Int {
+        var n = QnnContextCache.clearAllFailures(QnnContextCache.root(context.noBackupFilesDir))
+        QnnPack.deviceArch()?.let { arch ->
+            for (d in QnnPack.appDirs(context, arch, allowInternal = true)) n += runCatching { QnnContextCache.dropLegacy(d) }.getOrDefault(0)
+        }
+        return n
     }
 }

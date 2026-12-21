@@ -172,7 +172,7 @@ class OfflinePrecisionFallbackTest {
         assertTrue(ui.contains("role = Role.Switch,"))
         val engine = src("nativeengine/NativeRvcEngine.kt")
         assertTrue(engine.contains("GeneratorSelection.resolveForUse("))
-        assertTrue("附图不经相位改写", engine.contains("if (config.phaseLock && candidate == null) PhaseLock.prepare(genFile)"))
+        assertTrue("附图不经相位改写", engine.contains("if (config.phaseLock && candidate == null) PhaseLock.prepare(genFile, role.generatorSha256(genFile))"))
         assertTrue("帧数取描述符", engine.contains("frames = candidate?.key?.frames ?: role.generatorFrames(genFile),"))
         assertFalse("实时会话不传附图", src("AppAudioPreview.kt").contains("precision = com.rvc.app.pthimport.Precision.OFFLINE_MIX16"))
     }

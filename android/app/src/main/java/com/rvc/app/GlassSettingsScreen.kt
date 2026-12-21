@@ -498,6 +498,8 @@ fun GlassSettingsScreen(
                         onClick={ if (!qnnBusy) { if (qnnConsent) vm.acceptQnnLicenseAndDownload() else showQnnLicense = true } }, modifier=Modifier.weight(1f))
                     GlassSmallActionButton("删除组件", onClick={ if (!qnnBusy) vm.deleteQnnComponents() }, modifier=Modifier.weight(1f))
                 }
+                // T-108 N1：失败按类别冷却（不支持 24 h、临时错误指数退避）；这里随时可清除并重新尝试。
+                GlassSmallActionButton("清除 NPU 失败记录", onClick={ if (!qnnBusy) vm.clearQnnFailures() }, modifier=Modifier.fillMaxWidth())
                 Text("组件只在你同意许可后从官方源下载，安装包不内置任何专有库。", fontSize = WhaleType.Caption, color = GlassPalette.groupFooterInk())
                     }
                 }
