@@ -143,7 +143,8 @@ class FormantShifterTest {
         assertFalse("默认关闭", AcousticTuning.EngineSwitches().formantShift)
         val engine = File("src/main/java/com/rvc/app/nativeengine/NativeRvcEngine.kt").readText().replace("\r\n", "\n")
         val emit = engine.substringAfter("private fun emit(").substringBefore("private fun rememberOutputTail(")
-        val shift = emit.indexOf("if (acoustic.formantShift) formantShifter.process(output, output.size, spliced.nextTail, formantSt)")
+        // T-107 A3：C3 改为按清浊渐变（processBlend），位置仍在包络混合之后、后级机架之前。
+        val shift = emit.indexOf("formantShifter.processBlend(output, output.size, spliced.nextTail, formantSt, voicing, config.tier.block, spliced.shift)")
         assertTrue("包络混合之后、后级机架之前", shift > emit.indexOf("RmsEnvelopeMix.applyWith(output, inputEnvelope, rmsMix, synthOutEnv, synthGains)") &&
             shift < emit.indexOf("com.rvc.app.EchidnaRack.processPost(output, output.size)"))
         assertTrue("静音块重置历史", engine.substringAfter("val output = NativeSola.fadeOutToSilence(").substringBefore("onOutput(output)")

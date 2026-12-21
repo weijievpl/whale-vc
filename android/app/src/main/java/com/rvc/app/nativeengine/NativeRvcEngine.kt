@@ -642,6 +642,8 @@ class NativeRvcEngine(
         const val T = 100                 // 流式窗口帧数（10 ms/帧）
         const val UPP = SR / 100          // 480
         const val XF_FR = 5               // 交叉淡化帧数（50 ms）
+        /** RMVPE 解码阈值（与 F0FrontEnds 的默认 thred 同值）：C3 清浊双阈按它标定。 */
+        const val RMVPE_THRESHOLD = 0.03f
         const val WIN48 = (T * UPP) + 960 // 1.02 s @48k（让 HuBERT 正好出 50 帧）
         /** 同时在途（已受理未完成）的块数上限；窗口缓冲环按它配额（见 FeatureWindowPool）。 */
         const val MAX_IN_FLIGHT = 3
@@ -724,6 +726,10 @@ class NativeRvcEngine(
     private val f0Peak = FloatArray(512)
     @Volatile private var f0PeakCount = 0
     private val frameConfidence = FloatArray(T)
+    /** T-107 A3：C3 清浊判定用的精修前原始 F0（特征线程单写者）。 */
+    private val f0RawScratch = FloatArray(T)
+    /** T-107 A3：逐帧清浊目标（本块播出帧 + 前瞻帧），三块在途各用各的槽。 */
+    private val voicingPool = FeatureWindowPool(MAX_IN_FLIGHT, config.tier.block + XF_FR)
     /** 【声学 D2】耳语 / 气声帧（特征线程独占）与计数。 */
     private val frameWhisper = BooleanArray(T)
     /** 【声学 D3】瞬态保护帧（特征线程独占）与本次变声起点（每分钟计数用）。 */
@@ -1566,8 +1572,10 @@ class NativeRvcEngine(
                     (params.protect < 0.5f || driver != null || prosody || transientGuard)
                 // 【声学 A5】低能量帧（比本窗说话电平低 30dB 以上）检索比例 × 0.3；清音且低能量的帧在下方保护拉满。
                 val frameWeighting = acoustic.frameWeights
-                if (frameWeighting || driver != null || prosody || transientGuard) FrameWeights.frameEnergies(win48, T, UPP, frameEnergy)
-                if (frameWeighting || prosody || transientGuard) FrameWeights.lowEnergyMask(frameEnergy, T, frameEnergySort, frameLowEnergy)
+                // T-107 A3：C3 开启时（即使无索引、D1 关）也计算能量与低能量掩码。
+                val formantShift = acoustic.formantShift
+                if (frameWeighting || driver != null || prosody || transientGuard || formantShift) FrameWeights.frameEnergies(win48, T, UPP, frameEnergy)
+                if (frameWeighting || prosody || transientGuard || formantShift) FrameWeights.lowEnergyMask(frameEnergy, T, frameEnergySort, frameLowEnergy)
                 if (frameWeighting) FrameWeights.indexFactors(frameLowEnergy, T, frameIndexFactor)
                 val f0Advance = if (adv % 3 == 0) adv / 3 else 0
                 var tE = 0L
@@ -1602,6 +1610,7 @@ class NativeRvcEngine(
                 val f0 = f0Scratch
                 for (i in 0 until T) f0[i] = f0All[minOf(i + 1, f0All.size - 1)]
                 // 【声学 A2】F0 后处理 + 跨块连续（上一块已播出的帧原样承接）；protect、f0ToPitch 与相位累进都用这份结果。
+                if (formantShift) System.arraycopy(f0, 0, f0RawScratch, 0, T)
                 if (acoustic.f0Refine) f0Refiner.refine(f0, id, config.tier.block, T - XF_FR - config.tier.block)
                 // 【声学 C2】对数域音域软映射：角色模型锁舒适区（每块读一次会话配置，原地处理、零分配）。
                 // 【声学 D1】按帧动态磨合（默认关）：峰值置信度 + 帧能量驱动追踪器（用 C2 映射前的音高估计说话人音域）。
@@ -1641,6 +1650,20 @@ class NativeRvcEngine(
                         NativeProtect.applyFlat(phone, raw, hubertEmb, T, f0, params.protect)
                     }
                 }
+                // T-107 A3：C3 的逐帧清浊目标（与相位累进同一口径的播出帧 + XF_FR 帧前瞻），随块进在途槽。
+                val voicing = if (formantShift) voicingPool.next().also { slot ->
+                    val peaks = f0PeakCount
+                    for (i in 0 until T) frameConfidence[i] = if (peaks > 0) f0Peak[minOf(i + 1, peaks - 1)] else Float.NaN
+                    val raw = hubOut.raw != null
+                    FormantVoicing.targets(
+                        f0Refined = f0, f0Raw = f0RawScratch, lowEnergy = frameLowEnergy,
+                        whisper = if (prosody && raw) frameWhisper else null,
+                        transient = if (transientGuard && raw) frameTransient else null,
+                        confidence = frameConfidence,
+                        threshold = if (f0KindInUse == 1) acoustic.fcpeThreshold else RMVPE_THRESHOLD,
+                        start = T - XF_FR - config.tier.block, count = slot.size, out = slot,
+                    )
+                } else null
                 val (pitch, pitchf) = Rmvpe.f0ToPitch(f0, params.pitchShift)
                 // 输入包络取自本 hop 的快照（win48 末尾 adv 个采样）；直通时不计算。
                 // 【声学 A4】输入包络取与本块输出同一时间段的窗口帧；开关关闭时保留旧取法作对照。
@@ -1708,7 +1731,7 @@ class NativeRvcEngine(
                         val t2 = System.nanoTime()
                         lastSynMs = (t2 - t1) / 1_000_000
                         emit(
-                            y, generator, rmsMix = rmsMixEff, inputEnvelope = inputEnvelope, rateFrames = rateFrames,
+                            y, generator, rmsMix = rmsMixEff, inputEnvelope = inputEnvelope, rateFrames = rateFrames, voicing = voicing,
                             formantSt = if (acoustic.formantShift) com.rvc.app.audio.FormantShifter.autoShiftSt(params.pitchShift) else 0f,
                         )
                         val t3 = System.nanoTime()
@@ -1830,7 +1853,7 @@ class NativeRvcEngine(
                 val tt = sh[1].toInt(); val d = sh[2].toInt()
                 val all = FloatArray(tt * d); o.floatBuffer.get(all)
                 return Fcpe.decode(all, tt, acoustic.fcpeThreshold)
-                    .also { if (acoustic.tracker) f0PeakCount = F0Confidence.peaks(all, tt, d, f0Peak) }
+                    .also { if (acoustic.tracker || acoustic.formantShift) f0PeakCount = F0Confidence.peaks(all, tt, d, f0Peak) }
             }
         }
     }
@@ -1849,7 +1872,7 @@ class NativeRvcEngine(
                 val all = o.floatBuffer.takeCopiedFloats()
                 require(all.size.toLong() >= total.toLong() * d) { "RMVPE 输出长度不足" }
                 return Rmvpe.decode(all, frames, d)
-                    .also { if (acoustic.tracker) f0PeakCount = F0Confidence.peaks(all, frames, d, f0Peak) }
+                    .also { if (acoustic.tracker || acoustic.formantShift) f0PeakCount = F0Confidence.peaks(all, frames, d, f0Peak) }
             }
         }
     }
@@ -1943,6 +1966,8 @@ class NativeRvcEngine(
         formantSt: Float = 0f,
         /** T-107 A2：逐帧 rEff（平滑增益实验）；null = 旧路径。 */
         rateFrames: FloatArray? = null,
+        /** T-107 A3：C3 逐帧清浊目标（播出帧 + 前瞻帧）；null = 整块偏移（旧行为）。 */
+        voicing: FloatArray? = null,
     ): Int {
         if (!running) return 0
         val blockSamples = config.tier.blockSamples
@@ -1991,7 +2016,11 @@ class NativeRvcEngine(
         if (rateFrames != null) smoothedGain.apply(output, inputEnvelope, rateFrames)
         else RmsEnvelopeMix.applyWith(output, inputEnvelope, rmsMix, synthOutEnv, synthGains)
         // 【声学 C3】输出侧共振峰偏移（默认关）：倒谱包络弯折，用生成器 50ms 前视补齐帧，不增加延迟、不改音高。
-        if (acoustic.formantShift) formantShifter.process(output, output.size, spliced.nextTail, formantSt)
+        // T-107 A3：按对应音频时刻做清浊渐变——掩码按 SOLA 位移对齐，稳定清音逐点等于干声，前视只读不改。
+        if (acoustic.formantShift) {
+            if (voicing != null) formantShifter.processBlend(output, output.size, spliced.nextTail, formantSt, voicing, config.tier.block, spliced.shift)
+            else formantShifter.process(output, output.size, spliced.nextTail, formantSt)
+        }
         // 【声学 B1】后级机架：EQ / 压缩 / 混响 / 限幅作用在变声后的声音上（合成线程，原生零分配；没有后级时直通）。
         if (detachedPostRack != null) detachedPostRack.processInPlace(output, output.size) else com.rvc.app.EchidnaRack.processPost(output, output.size)
         rememberOutputTail(output)
