@@ -24,8 +24,10 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -38,23 +40,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rvc.app.ui.design.WhaleGlyph
+import com.rvc.app.ui.design.WhaleGlyphIcon
 import top.yukonga.miuix.kmp.basic.Text
 
 /**
@@ -69,7 +69,8 @@ fun OfflineConvertEntryCard(
     val active = state.running
     val hasResult = state.result != null
     val subtitle = when {
-        state.running -> "${state.stage} ${(state.progress * 100).toInt()}%${if (state.detail.isNotBlank()) " · ${state.detail}" else ""}"
+        // 百分比只在右侧出现一次，副标题只说正在做什么。
+        state.running -> state.stage + if (state.detail.isNotBlank()) " · ${state.detail}" else ""
         state.result != null -> "已生成 ${"%.1f".format(state.result.outputDurationSec)}s · 点击试听或分享 WAV"
         else -> "MP3 / M4A / WAV / 视频音轨 · 免 Root"
     }
@@ -89,18 +90,15 @@ fun OfflineConvertEntryCard(
             .fillMaxWidth()
             .whaleGroupSurface()
             .clickable(role = Role.Button, onClickLabel = "打开音频文件变声工坊", onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(BusHomeGeometry.CARD_PADDING_DP.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val badgeBg = if (active) GlassPalette.primarySoft() else GlassPalette.wellBackground()
-        val badgeRim = if (active) GlassPalette.primaryRim() else GlassPalette.wellBorder()
         val iconColor = if (active) GlassPalette.Primary else GlassPalette.Ink2
         Box(
             modifier = Modifier
                 .size(40.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(badgeBg)
-                .border(.9.dp, badgeRim, RoundedCornerShape(12.dp)),
+                .clip(WhaleRadius.Small)
+                .background(GlassPalette.neutralFill()),
             contentAlignment = Alignment.Center,
         ) {
             AudioFileWaveGlyph(color = iconColor)
@@ -112,7 +110,7 @@ fun OfflineConvertEntryCard(
         ) {
             Text(
                 text = "音频文件变声",
-                fontSize = 15.sp,
+                fontSize = WhaleType.Body,
                 color = GlassPalette.Ink,
                 fontWeight = FontWeight(700),
                 maxLines = 1,
@@ -120,17 +118,18 @@ fun OfflineConvertEntryCard(
             )
             Text(
                 text = subtitle,
-                fontSize = 12.sp,
+                fontSize = WhaleType.Caption,
                 color = if (active) GlassPalette.Primary else GlassPalette.Ink3,
+                style = WhaleType.Tabular,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
         Spacer(Modifier.width(8.dp))
         // 【去 AI 味 G5】可点卡片：状态改为纯文字，末尾一枚矢量箭头（不再是等宽字的描边胶囊）。
-        Text(text = badgeText, fontSize = WhaleType.Caption, color = badgeColor, fontWeight = FontWeight(600), maxLines = 1)
-        Spacer(Modifier.width(6.dp))
-        com.rvc.app.ui.design.WhaleGlyphIcon(com.rvc.app.ui.design.WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)
+        Text(text = badgeText, fontSize = WhaleType.Caption, color = badgeColor, fontWeight = FontWeight(600), style = WhaleType.Tabular, maxLines = 1)
+        Spacer(Modifier.width(8.dp))
+        WhaleGlyphIcon(WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)
     }
 }
 
@@ -153,7 +152,7 @@ fun GlassOfflineConvertDialog(
     val offlineHighPrecision by vm.offlineHighPrecision.collectAsStateWithLifecycle()
     LaunchedEffect(currentRoleId) { vm.refreshOfflineQuality() }
 
-    val curRoleName = roles.firstOrNull { it.modelId == currentRoleId }?.name ?: "当前模型"
+    val curRoleName = roles.firstOrNull { it.modelId == currentRoleId }?.name?.let(::voiceDisplayName) ?: "当前音色"
     val pitch = vm.paramsKey()
     val rms = vm.paramsRms()
     val idx = vm.paramsIdx()
@@ -235,13 +234,8 @@ fun GlassOfflineConvertDialog(
         label = "offline-progress",
     )
 
-    val light = GlassPalette.themeMode == "light"
-    val dialogShape = RoundedCornerShape(24.dp)
-    val dialogBg = GlassPalette.modalDialogSurface()
-    val dialogRim = when (GlassPalette.skin) {
-        "frost" -> if (light) Color.White.copy(alpha = .92f) else Color.White.copy(alpha = .16f)
-        else -> GlassPalette.LineStrong
-    }
+    // 与统一弹窗骨架（WhaleDialog）同一套圆角、底面与描边。
+    val dialogShape = RoundedCornerShape(GlassPalette.cardRadius().dp)
 
     Dialog(
         onDismissRequest = {
@@ -255,14 +249,14 @@ fun GlassOfflineConvertDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp)
+                .padding(horizontal = BusHomeGeometry.PAGE_SIDE_PADDING_DP.dp, vertical = 24.dp)
                 .clip(dialogShape)
-                .background(dialogBg)
-                .border(1.dp, dialogRim, dialogShape)
-                .padding(18.dp),
+                .background(GlassPalette.modalDialogSurface())
+                .border(1.dp, GlassPalette.LineStrong, dialogShape)
+                .padding(BusHomeGeometry.CARD_PADDING_DP.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // 标题栏
+            // 标题栏（固定）
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -270,17 +264,21 @@ fun GlassOfflineConvertDialog(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = "音频文件变声工坊",
-                        fontSize = 17.sp,
+                        fontSize = WhaleType.Headline,
                         color = GlassPalette.Ink,
                         fontWeight = FontWeight(700),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "最长 5 分钟 · 复用当前模型、调参与机架 · 导出 48kHz WAV",
-                        fontSize = 12.sp,
+                        text = "最长 5 分钟 · 导出 48 kHz WAV",
+                        fontSize = WhaleType.Caption,
                         color = GlassPalette.Ink3,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                // 【第四波 7b】可见 30dp 圆钮，触控热区补足 48dp，读屏朗读「关闭」。
+                // 【第四波 7b】可见 32dp 圆钮，触控热区补足 48dp，读屏朗读「关闭」。
                 Box(
                     modifier = Modifier
                         .size(WhaleDialogPolicy.MIN_TOUCH_DP.dp)
@@ -293,182 +291,177 @@ fun GlassOfflineConvertDialog(
                 ) {
                     Box(
                         Modifier
-                            .size(30.dp)
+                            .size(32.dp)
                             .clip(CircleShape)
-                            .background(GlassPalette.wellBackground())
-                            .border(.8.dp, GlassPalette.wellBorder(), CircleShape),
+                            .background(GlassPalette.neutralFill()),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = "×",
-                            fontSize = 17.sp,
-                            color = if (state.running) GlassPalette.Ink3.copy(alpha = .4f) else GlassPalette.Ink2,
-                            fontWeight = FontWeight(600),
+                        WhaleGlyphIcon(
+                            WhaleGlyph.CLOSE,
+                            tint = if (state.running) GlassPalette.Ink3.copy(alpha = .4f) else GlassPalette.Ink2,
+                            size = 14.dp,
                         )
                     }
                 }
             }
 
-            // 当前生效模型与参数预览条
-            val wellShape = RoundedCornerShape(GlassPalette.wellRadius().dp)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(wellShape)
-                    .glassWell(wellShape)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            // T-111：标题与底部主按钮固定，中间正文是唯一一层滚动；小屏或大字号下按钮不会被挤出屏幕。
+            Column(
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    text = curRoleName,
-                    fontSize = 14.sp,
-                    color = GlassPalette.Ink,
-                    fontWeight = FontWeight(600),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                val sign = if (pitch > 0) "+" else ""
-                Text(
-                    text = "音高 ${sign}${pitch} · 索引 ${"%.2f".format(idx)} · 保护 ${"%.2f".format(prot)} · 包络 ${"%.2f".format(rms)}",
-                    fontSize = 11.sp,
-                    color = GlassPalette.Ink2,
-                    fontFamily = FontFamily.Monospace,
-                    maxLines = 1,
-                )
-            }
-
-            if (offlineVariant != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
-                        .clip(wellShape)
-                        .glassWell(wellShape)
-                        .toggleable(
-                            value = offlineHighPrecision,
-                            enabled = !state.running,
-                            role = Role.Switch,
-                            onValueChange = { vm.setOfflineHighPrecision(it) },
-                        )
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("高精度（混合 FP16）", fontSize = 14.sp, color = GlassPalette.Ink, fontWeight = FontWeight(600))
-                        Text("更慢、更占内存；失败会自动改用标准精度重跑一次", fontSize = 11.sp, color = GlassPalette.Ink3)
-                    }
-                    Text(
-                        text = if (offlineHighPrecision) "已开" else "已关",
-                        fontSize = 13.sp,
-                        color = if (offlineHighPrecision) GlassPalette.Primary else GlassPalette.Ink3,
-                        fontWeight = FontWeight(600),
-                    )
-                }
-            }
-
-            // 实时变声占用提示
-            if (halActive) {
-                Text(
-                    text = "实时变声正在运行：为避免冲突，请先停止实时变声再转换文件。",
-                    fontSize = 12.sp,
-                    color = GlassPalette.Warn,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(wellShape)
-                        .background(GlassPalette.Warn.copy(alpha = .11f))
-                        .border(.7.dp, GlassPalette.Warn.copy(alpha = .32f), wellShape)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                )
-            }
-
-            // 进度区（转换中显示）
-            if (state.running) {
+                // 当前生效音色与参数：名字独占一行，参数在下一行，长音色名不再被参数挤没。
+                val wellShape = RoundedCornerShape(GlassPalette.wellRadius().dp)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(wellShape)
                         .glassWell(wellShape)
                         .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = state.stage,
-                            fontSize = 13.sp,
-                            color = GlassPalette.Ink,
-                            fontWeight = FontWeight(600),
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = "${(animProgress * 100).toInt()}%",
-                            fontSize = 12.sp,
-                            color = GlassPalette.Primary,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight(700),
-                        )
-                    }
-                    Box(
+                    Text(
+                        text = curRoleName,
+                        fontSize = WhaleType.Body,
+                        color = GlassPalette.Ink,
+                        fontWeight = FontWeight(600),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "${BusHomeCopy.paramsLine(pitch, idx, rms)} · 辅音保护 ${VoiceParamText.format(prot)}",
+                        fontSize = WhaleType.Micro,
+                        color = GlassPalette.Ink2,
+                        style = WhaleType.Tabular,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text("同时使用当前机架效果", fontSize = WhaleType.Micro, color = GlassPalette.Ink3)
+                }
+
+                if (offlineVariant != null) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(GlassPalette.PillShape)
-                            .background(GlassPalette.Line),
+                            .heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
+                            .clip(wellShape)
+                            .glassWell(wellShape)
+                            .toggleable(
+                                value = offlineHighPrecision,
+                                enabled = !state.running,
+                                role = Role.Switch,
+                                onValueChange = { vm.setOfflineHighPrecision(it) },
+                            )
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(animProgress.coerceAtLeast(0.03f))
-                                .height(6.dp)
-                                .clip(GlassPalette.PillShape)
-                                .background(GlassPalette.Primary),
-                        )
-                    }
-                    if (state.detail.isNotBlank()) {
-                        Text(
-                            text = state.detail,
-                            fontSize = 11.sp,
-                            color = GlassPalette.Ink3,
-                            fontFamily = FontFamily.Monospace,
-                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("高精度（混合 FP16）", fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(600))
+                            Text("更慢、更占内存；失败会自动改用标准精度重跑一次", fontSize = WhaleType.Micro, color = GlassPalette.Ink3)
+                        }
+                        // 整行是读屏唯一的开关，右侧只负责显示，与全站开关行一致。
+                        Box(Modifier.clearAndSetSemantics { }) {
+                            GlassSwitch(on = offlineHighPrecision, enabled = !state.running, onChange = { vm.setOfflineHighPrecision(it) })
+                        }
                     }
                 }
-            }
 
-            // 错误提示
-            state.error?.let { err ->
-                Text(
-                    text = err,
-                    fontSize = 12.sp,
-                    color = GlassPalette.Danger,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(wellShape)
-                        .background(GlassPalette.Danger.copy(alpha = .11f))
-                        .border(.7.dp, GlassPalette.Danger.copy(alpha = .32f), wellShape)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                )
-            }
+                // 实时变声占用提示
+                if (halActive) {
+                    Text(
+                        text = "实时变声正在运行：为避免冲突，请先停止实时变声再转换文件。",
+                        fontSize = WhaleType.Caption,
+                        color = GlassPalette.Warn,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(wellShape)
+                            .background(GlassPalette.warnSoft())
+                            .padding(12.dp),
+                    )
+                }
 
-            // 转换结果 + A/B 对比试听 + 分享 WAV
-            state.result?.let { res ->
-                if (!state.running) {
+                // 进度区（转换中显示）
+                if (state.running) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(wellShape)
                             .glassWell(wellShape)
                             .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = state.stage,
+                                fontSize = WhaleType.Callout,
+                                color = GlassPalette.Ink,
+                                fontWeight = FontWeight(600),
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "${(animProgress * 100).toInt()}%",
+                                fontSize = WhaleType.Caption,
+                                color = GlassPalette.Primary,
+                                style = WhaleType.Tabular,
+                                fontWeight = FontWeight(700),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(GlassPalette.PillShape)
+                                .background(GlassPalette.Line),
                         ) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(animProgress.coerceAtLeast(0.03f))
+                                    .height(6.dp)
+                                    .clip(GlassPalette.PillShape)
+                                    .background(GlassPalette.Primary),
+                            )
+                        }
+                        if (state.detail.isNotBlank()) {
+                            Text(
+                                text = state.detail,
+                                fontSize = WhaleType.Micro,
+                                color = GlassPalette.Ink3,
+                                style = WhaleType.Tabular,
+                            )
+                        }
+                    }
+                }
+
+                // 错误提示
+                state.error?.let { err ->
+                    Text(
+                        text = err,
+                        fontSize = WhaleType.Caption,
+                        color = GlassPalette.Danger,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(wellShape)
+                            .background(GlassPalette.dangerSoft())
+                            .padding(12.dp),
+                    )
+                }
+
+                // 转换结果 + A/B 对比试听 + 分享 WAV
+                state.result?.let { res ->
+                    if (!state.running) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(wellShape)
+                                .glassWell(wellShape)
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     text = res.sourceName,
-                                    fontSize = 13.sp,
+                                    fontSize = WhaleType.Callout,
                                     color = GlassPalette.Ink,
                                     fontWeight = FontWeight(600),
                                     maxLines = 1,
@@ -478,73 +471,76 @@ fun GlassOfflineConvertDialog(
                                 val failTag = if (res.failedBlocks > 0) " · ${res.failedBlocks} 块失败已补静音" else ""
                                 Text(
                                     text = "输出 ${"%.1f".format(res.outputDurationSec)}s · 耗时 ${"%.1f".format(res.elapsedMs / 1000.0)}s · RTF ${"%.2f".format(res.rtf)}x$truncTag$failTag",
-                                    fontSize = 11.sp,
-                                    color = GlassPalette.Ok,
-                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = WhaleType.Micro,
+                                    // 有补静音就不再用绿色报喜：这条结果需要用户留意。
+                                    color = if (res.failedBlocks > 0) GlassPalette.Warn else GlassPalette.Ok,
+                                    style = WhaleType.Tabular,
                                 )
                             }
-                        }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                OfflineActionPill(
+                                    label = if (playingTrack == "orig") "停止原声" else "听原声",
+                                    glyph = if (playingTrack == "orig") WhaleGlyph.STOP else WhaleGlyph.PLAY,
+                                    active = playingTrack == "orig",
+                                    accent = false,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { togglePlay("orig", res.sourceUri) },
+                                )
+                                OfflineActionPill(
+                                    label = if (playingTrack == "conv") "停止变声" else "听变声",
+                                    glyph = if (playingTrack == "conv") WhaleGlyph.STOP else WhaleGlyph.PLAY,
+                                    active = playingTrack == "conv",
+                                    accent = true,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { togglePlay("conv", Uri.fromFile(res.outputFile)) },
+                                )
+                            }
+
                             OfflineActionPill(
-                                label = if (playingTrack == "orig") "■ 停止原声" else "▶ 听原声",
-                                active = playingTrack == "orig",
-                                accent = false,
-                                modifier = Modifier.weight(1f),
-                                onClick = { togglePlay("orig", res.sourceUri) },
-                            )
-                            OfflineActionPill(
-                                label = if (playingTrack == "conv") "■ 停止变声" else "▶ 听变声",
-                                active = playingTrack == "conv",
+                                label = "保存 48kHz WAV 到文件…",
+                                active = false,
                                 accent = true,
-                                modifier = Modifier.weight(1f),
-                                onClick = { togglePlay("conv", Uri.fromFile(res.outputFile)) },
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    stopPlayback()
+                                    val base = res.sourceName.substringBeforeLast('.').ifBlank { "whale" }.take(60)
+                                    saveLauncher.launch("${base}_鲸变.wav")
+                                },
+                            )
+
+                            OfflineActionPill(
+                                label = "分享 WAV 到微信或其他应用",
+                                active = false,
+                                accent = false,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    stopPlayback()
+                                    runCatching {
+                                        val contentUri = FileProvider.getUriForFile(
+                                            ctx,
+                                            "${BuildConfig.APPLICATION_ID}.fileprovider",
+                                            res.outputFile,
+                                        )
+                                        val send = Intent(Intent.ACTION_SEND).apply {
+                                            type = "audio/wav"
+                                            putExtra(Intent.EXTRA_STREAM, contentUri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        ctx.startActivity(
+                                            Intent.createChooser(send, "分享变声音频").apply {
+                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            },
+                                        )
+                                    }.onFailure {
+                                        vm.showNotice("分享失败：${it.message}")
+                                    }
+                                },
                             )
                         }
-
-                        OfflineActionPill(
-                            label = "保存 48kHz WAV 到文件…",
-                            active = false,
-                            accent = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = {
-                                stopPlayback()
-                                val base = res.sourceName.substringBeforeLast('.').ifBlank { "whale" }.take(60)
-                                saveLauncher.launch("${base}_鲸变.wav")
-                            },
-                        )
-
-                        OfflineActionPill(
-                            label = "分享 WAV 到微信或其他应用",
-                            active = false,
-                            accent = false,
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = {
-                                stopPlayback()
-                                runCatching {
-                                    val contentUri = FileProvider.getUriForFile(
-                                        ctx,
-                                        "${BuildConfig.APPLICATION_ID}.fileprovider",
-                                        res.outputFile,
-                                    )
-                                    val send = Intent(Intent.ACTION_SEND).apply {
-                                        type = "audio/wav"
-                                        putExtra(Intent.EXTRA_STREAM, contentUri)
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    }
-                                    ctx.startActivity(
-                                        Intent.createChooser(send, "分享变声音频").apply {
-                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        },
-                                    )
-                                }.onFailure {
-                                    vm.showNotice("分享失败：${it.message}")
-                                }
-                            },
-                        )
                     }
                 }
             }
@@ -557,7 +553,6 @@ fun GlassOfflineConvertDialog(
                     Modifier.fillMaxWidth(),
                     tier = WhaleButtonTier.LARGE,
                     style = WhaleButtonStyle.DANGER,
-                    shape = RoundedCornerShape(GlassPalette.wellRadius().dp),
                 )
             } else {
                 val canPick = !halActive
@@ -568,7 +563,6 @@ fun GlassOfflineConvertDialog(
                     tier = WhaleButtonTier.LARGE,
                     style = WhaleButtonStyle.PRIMARY,
                     enabled = canPick,
-                    shape = RoundedCornerShape(GlassPalette.wellRadius().dp),
                 )
             }
         }
@@ -581,37 +575,29 @@ private fun OfflineActionPill(
     active: Boolean,
     accent: Boolean,
     modifier: Modifier = Modifier,
+    glyph: WhaleGlyph? = null,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(10.dp)
-    val bg = when {
-        active -> GlassPalette.Primary
-        accent -> GlassPalette.primarySoft()
-        else -> GlassPalette.Surface
-    }
-    val border = when {
-        active -> GlassPalette.Primary
-        accent -> GlassPalette.primaryRim()
-        else -> GlassPalette.Line
-    }
+    // 与 WhaleButton 同一套：中性底胶囊，强调只用主色字；正在播放的那颗是主色实底。
     val fg = when {
-        active -> Color.White
+        active -> GlassPalette.OnPrimary
         accent -> GlassPalette.Primary
         else -> GlassPalette.Ink
     }
-    Box(
+    Row(
         modifier = modifier
-            .clip(shape)
-            .background(bg)
-            .border(.8.dp, border, shape)
+            .clip(GlassPalette.PillShape)
+            .background(if (active) GlassPalette.Primary else GlassPalette.neutralFill())
             .heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
             .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 9.dp),
-        contentAlignment = Alignment.Center,
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
+        glyph?.let { WhaleGlyphIcon(it, tint = fg, size = 14.dp) }
         Text(
             text = label,
-            fontSize = 13.sp,
+            fontSize = WhaleType.Callout,
             color = fg,
             fontWeight = FontWeight(600),
             maxLines = 1,

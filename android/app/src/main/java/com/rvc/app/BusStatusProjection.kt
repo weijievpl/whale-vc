@@ -35,14 +35,25 @@ object BusStatusProjection {
 
     enum class Tone { IDLE, NORMAL, INFO, WARN, DANGER }
 
+    /**
+     * 实时延迟卡的内容。【T-111】数值与名称拆开（[singleBlockValue] 等），首页按等分读数排版；
+     * 整句形式（[singleBlockText] 等）给读屏用，口径与屏幕上完全一致。
+     */
     data class LatencyView(
         val tone: Tone,
         val badgeLabel: String,
-        val singleBlockText: String,
-        val queueLagText: String,
-        val budgetText: String,
+        val singleBlockValue: String,
+        val queueLagValue: String,
+        val budgetValue: String,
         val bufferNoteText: String,
-    )
+    ) {
+        val singleBlockText: String get() = "单块处理 $singleBlockValue"
+        val queueLagText: String get() = "队列滞后 p50 $queueLagValue"
+        val budgetText: String get() = "块预算 $budgetValue"
+    }
+
+    /** 没有真实测量值时一律写「未测」，绝不显示 0 或负数。 */
+    private const val UNMEASURED = "未测"
 
     fun modeTitle(mode: InjectMode): String = when (mode) {
         InjectMode.SHIZUKU -> "Shizuku"
@@ -141,14 +152,14 @@ object BusStatusProjection {
         outRingMs: Int,
     ): LatencyView {
         val safeBudget = blockBudgetMs.coerceAtLeast(1)
-        val budgetLabel = "块预算 $safeBudget ms"
+        val budgetLabel = "$safeBudget ms"
         if (!running) {
             return LatencyView(
                 tone = Tone.IDLE,
                 badgeLabel = "待机",
-                singleBlockText = "单块处理 未测",
-                queueLagText = "队列滞后 p50 未测",
-                budgetText = budgetLabel,
+                singleBlockValue = UNMEASURED,
+                queueLagValue = UNMEASURED,
+                budgetValue = budgetLabel,
                 bufferNoteText = "引擎未运行 · 需真实推理后显示（不含系统音频链路）",
             )
         }
@@ -158,9 +169,9 @@ object BusStatusProjection {
             return LatencyView(
                 tone = Tone.INFO,
                 badgeLabel = "等待首块",
-                singleBlockText = "单块处理 未测",
-                queueLagText = "队列滞后 p50 未测",
-                budgetText = budgetLabel,
+                singleBlockValue = UNMEASURED,
+                queueLagValue = UNMEASURED,
+                budgetValue = budgetLabel,
                 bufferNoteText = "输出环缓冲 ${outRingMs.coerceAtLeast(0)} ms（尚无有效语音块）",
             )
         }
@@ -174,9 +185,9 @@ object BusStatusProjection {
         return LatencyView(
             tone = tone,
             badgeLabel = badge,
-            singleBlockText = "单块处理 ${validWork?.let { "$it ms" } ?: "未测"}",
-            queueLagText = "队列滞后 p50 ${validLag?.let { "$it ms" } ?: "未测"}",
-            budgetText = budgetLabel,
+            singleBlockValue = validWork?.let { "$it ms" } ?: UNMEASURED,
+            queueLagValue = validLag?.let { "$it ms" } ?: UNMEASURED,
+            budgetValue = budgetLabel,
             bufferNoteText = "输出环缓冲 ${outRingMs.coerceAtLeast(0)} ms · 仅原生管线实测（不含系统音频链路）",
         )
     }

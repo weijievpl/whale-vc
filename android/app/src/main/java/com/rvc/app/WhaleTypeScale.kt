@@ -6,6 +6,7 @@ package com.rvc.app
 
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -20,6 +21,12 @@ internal object WhaleType {
     val Callout: TextUnit = WhaleTokens.Type.callout.sp
     val Caption: TextUnit = WhaleTokens.Type.caption.sp
     val Micro: TextUnit = WhaleTokens.Type.micro.sp
+
+    /**
+     * 【T-111】等宽数字样式，传给 Text 的 style。只启用 tnum，字号 / 颜色 / 字重仍由各处显式给出；
+     * 页面不再为了数字对齐整段换成等宽字体（中文会回退成另一套字形，像终端输出）。
+     */
+    val Tabular: TextStyle = TextStyle(fontFeatureSettings = WhaleTokens.Type.tabularFigures)
 }
 
 /** 【第四波 8a】圆角 4 级的 Compose 形状（数值唯一来源：[WhaleTokens.Radius]）。 */

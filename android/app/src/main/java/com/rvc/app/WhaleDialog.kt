@@ -86,7 +86,8 @@ internal fun WhaleButton(
     onClickLabel: String? = null,
 ) {
     val bg = when (style) {
-        WhaleButtonStyle.SECONDARY -> GlassPalette.pillFloatingSurface()
+        // T-111：次要按钮与强调按钮同一块中性底，只靠字色分层；白底胶囊放在白卡片上几乎看不见边界。
+        WhaleButtonStyle.SECONDARY -> GlassPalette.neutralFill()
         // 【去 AI 味 G1】强调按钮改中性底 + 主色字，不再铺粉底。
         WhaleButtonStyle.TONAL -> GlassPalette.neutralFill()
         WhaleButtonStyle.PRIMARY -> GlassPalette.Primary
@@ -94,7 +95,7 @@ internal fun WhaleButton(
         WhaleButtonStyle.PLAIN -> Color.Transparent
     }
     val rim = when (style) {
-        WhaleButtonStyle.SECONDARY -> GlassPalette.wellBorder()
+        WhaleButtonStyle.SECONDARY -> Color.Transparent
         WhaleButtonStyle.TONAL -> Color.Transparent
         WhaleButtonStyle.PRIMARY -> GlassPalette.Primary
         WhaleButtonStyle.DANGER -> GlassPalette.dangerRim()
@@ -129,7 +130,7 @@ internal fun WhaleButton(
                 .requiredHeightIn(min = tier.visualDp.dp)
                 .clip(shape)
                 .background(bg.copy(alpha = bg.alpha * fade))
-                .border(if (style == WhaleButtonStyle.SECONDARY) 0.9.dp else 1.dp, rim.copy(alpha = rim.alpha * fade), shape)
+                .border(1.dp, rim.copy(alpha = rim.alpha * fade), shape)
                 .indication(interaction, LocalIndication.current)
                 .padding(horizontal = tier.horizontalPaddingDp.dp),
             contentAlignment = Alignment.Center,
@@ -168,22 +169,22 @@ internal fun WhaleDialog(
                 .background(GlassPalette.modalDialogSurface())
                 .border(1.dp, GlassPalette.LineStrong, shape)
                 .semantics { paneTitle = title }
-                .padding(horizontal = 20.dp, vertical = 18.dp),
+                .padding(BusHomeGeometry.CARD_PADDING_DP.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
                 title,
                 Modifier.semantics { heading() },
                 color = GlassPalette.Ink,
-                fontSize = 17.sp,
+                fontSize = WhaleType.Headline,
                 fontWeight = FontWeight(700),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            message?.let { Text(it, color = GlassPalette.Ink2, fontSize = 13.sp) }
+            message?.let { Text(it, color = GlassPalette.Ink2, fontSize = WhaleType.Callout) }
             content()
             if (primary != null || secondary != null) {
-                Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     // 次要在左、主要在右（RTL 语言由布局自动镜像）。
                     secondary?.let { action ->
                         WhaleButton(action.label, action.onClick, Modifier.weight(1f), tier = WhaleButtonTier.MEDIUM,
@@ -236,7 +237,8 @@ internal fun WhaleSheet(
                         onClick = onDismiss,
                     ),
             )
-            val shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+            val corner = GlassPalette.cardRadius().dp
+            val shape = RoundedCornerShape(topStart = corner, topEnd = corner)
             Column(
                 Modifier.fillMaxWidth()
                     .heightIn(max = maxSheetHeight)
@@ -250,8 +252,8 @@ internal fun WhaleSheet(
                     .border(1.dp, GlassPalette.sheetRim(), shape)
                     .semantics { paneTitle = title }
                     .navigationBarsPadding()
-                    .padding(start = 20.dp, end = 20.dp, bottom = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                    .padding(start = BusHomeGeometry.CARD_PADDING_DP.dp, end = BusHomeGeometry.CARD_PADDING_DP.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Column(
                     Modifier.fillMaxWidth().draggable(
@@ -266,7 +268,7 @@ internal fun WhaleSheet(
                         },
                     ),
                 ) {
-                    Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
                         Box(Modifier.size(width = 40.dp, height = 4.dp).clip(GlassPalette.PillShape).background(GlassPalette.sheetHandle()))
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -275,12 +277,12 @@ internal fun WhaleSheet(
                                 title,
                                 Modifier.semantics { heading() },
                                 color = GlassPalette.Ink,
-                                fontSize = 17.sp,
+                                fontSize = WhaleType.Headline,
                                 fontWeight = FontWeight(700),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            subtitle?.let { Text(it, color = GlassPalette.Ink3, fontSize = 12.sp) }
+                            subtitle?.let { Text(it, color = GlassPalette.Ink3, fontSize = WhaleType.Caption) }
                         }
                         WhaleButton(doneLabel, onDismiss, tier = WhaleButtonTier.SMALL, style = WhaleButtonStyle.PLAIN)
                     }

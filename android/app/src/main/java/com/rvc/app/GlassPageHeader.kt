@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -42,7 +43,9 @@ fun WhalePageHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 4.dp, start = 2.dp, end = 2.dp, bottom = 2.dp),
+            // 有没有右侧胶囊，四页页头都同高：标题基线在切页时不跳。
+            .heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
+            .padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -58,7 +61,7 @@ fun WhalePageHeader(
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     subtitle,
-                    fontSize = 11.sp,
+                    fontSize = WhaleType.Micro,
                     color = GlassPalette.Ink2,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

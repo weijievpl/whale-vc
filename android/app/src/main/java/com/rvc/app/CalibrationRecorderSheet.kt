@@ -317,7 +317,7 @@ internal fun CalibrationRecorderSheet(
             )
             RecorderWaveform(ring, frameNanos, ::elapsedMs)
             Row(
-                Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp),
+                Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -469,7 +469,7 @@ private fun RecordButton(recording: Boolean, enabled: Boolean, label: String, on
             .padding(horizontal = 24.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // 录制：实心圆点；录音中：方块（停止）。
             Box(
                 Modifier.size(if (recording) 14.dp else 16.dp)
@@ -502,7 +502,7 @@ private fun RecorderResultPane(
         Text(VoiceprintCard.rangeLine(profile), color = GlassPalette.Ink2, fontSize = WhaleType.Caption, textAlign = TextAlign.Center)
         status?.let { Text(it, color = GlassPalette.Ink3, fontSize = WhaleType.Micro, textAlign = TextAlign.Center) }
         if (plans.isNotEmpty()) {
-            Text("一键套用方案", Modifier.fillMaxWidth().padding(top = 6.dp), color = GlassPalette.Ink2, fontSize = WhaleType.Caption)
+            Text("一键套用方案", Modifier.fillMaxWidth().padding(top = 8.dp), color = GlassPalette.Ink2, fontSize = WhaleType.Caption)
             plans.forEach { plan ->
                 GlassMicroCapsule(
                     text = "${plan.title} · 移调 ${"%+d".format(plan.pitchShift)} 半音",
@@ -511,7 +511,7 @@ private fun RecorderResultPane(
                 )
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GlassMicroCapsule(text = "重新标定", onClick = onRedo, modifier = Modifier.weight(1f))
             GlassMicroCapsule(text = "删除声纹", onClick = onDelete, modifier = Modifier.weight(1f))
         }

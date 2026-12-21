@@ -4,17 +4,21 @@
  */
 package com.rvc.app.ui.design
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,10 +27,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.kyant.capsule.ContinuousRoundedRectangle
 import com.kyant.capsule.continuities.G2Continuity
 import com.rvc.app.GlassPalette
+import com.rvc.app.WhaleButtonTier
+import com.rvc.app.WhaleDialogPolicy
+import com.rvc.app.WhaleType
 import top.yukonga.miuix.kmp.basic.Text
 
 object WhaleStatusPillPolicy {
@@ -65,41 +71,54 @@ fun WhaleStatusPill(
         else -> tint
     }
 
-    Row(
-        modifier = modifier
-            .defaultMinSize(minHeight = 34.dp)
-            .clip(shape)
-            .background(tint.copy(alpha = bgAlpha))
-            .border(1.dp, tint.copy(alpha = borderAlpha), shape)
-            .then(onClick?.let { Modifier.clickable(role = Role.Button, onClick = it) } ?: Modifier)
-            .padding(horizontal = WhaleTokens.Spacing.md.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val interaction = remember { MutableInteractionSource() }
+    // T-111：可见胶囊 36dp，可点时外层补足 48dp 触控热区；涟漪只画在可见胶囊内。
+    Box(
+        modifier = modifier.then(
+            if (onClick != null) {
+                Modifier
+                    .heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
+                    .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            } else Modifier,
+        ),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(
+        Row(
             modifier = Modifier
-                .size(7.dp)
-                .clip(CircleShape)
-                .background(tint),
-        )
-        Text(
-            text = label,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = textColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (trailingGlyph != null) {
-            // 【第四波 8a】矢量箭头，不再依赖字体里的「›」字符。
-            WhaleGlyphIcon(trailingGlyph, tint = GlassPalette.Ink2, size = 12.dp)
-        } else if (!trailing.isNullOrBlank()) {
-            Text(
-                text = trailing,
-                fontSize = 11.sp,
-                color = GlassPalette.Ink2,
-                maxLines = 1,
+                .heightIn(min = WhaleButtonTier.SMALL.visualDp.dp)
+                .clip(shape)
+                .background(tint.copy(alpha = bgAlpha))
+                .border(1.dp, tint.copy(alpha = borderAlpha), shape)
+                .indication(interaction, LocalIndication.current)
+                .padding(horizontal = WhaleTokens.Spacing.md.dp, vertical = WhaleTokens.Spacing.xs.dp),
+            horizontalArrangement = Arrangement.spacedBy(WhaleTokens.Spacing.sm.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(tint),
             )
+            Text(
+                text = label,
+                fontSize = WhaleType.Caption,
+                fontWeight = FontWeight.SemiBold,
+                color = textColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (trailingGlyph != null) {
+                // 【第四波 8a】矢量箭头，不再依赖字体里的「›」字符。
+                WhaleGlyphIcon(trailingGlyph, tint = GlassPalette.Ink2, size = 12.dp)
+            } else if (!trailing.isNullOrBlank()) {
+                Text(
+                    text = trailing,
+                    fontSize = WhaleType.Micro,
+                    color = GlassPalette.Ink2,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

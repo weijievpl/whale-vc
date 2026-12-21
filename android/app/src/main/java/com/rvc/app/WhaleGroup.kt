@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,7 +39,8 @@ import top.yukonga.miuix.kmp.basic.Text
  * 【去 AI 味 G1】分组底面：一组只有这一层。浅色不描边、只靠底色分层；深色留极弱描边。
  */
 internal fun Modifier.whaleGroupSurface(): Modifier {
-    val shape = WhaleRadius.Large
+    // 【T-111】圆角跟随皮肤（液态玻璃 / 哑光 24、工程 14），与总线卡片、弹窗同一个来源。
+    val shape = RoundedCornerShape(GlassPalette.cardRadius().dp)
     val rim = GlassPalette.groupRim()
     return this.clip(shape)
         .background(GlassPalette.groupSurfaceBrush(), shape)
@@ -76,9 +78,14 @@ internal fun WhaleGroup(
 /** 行间发丝线：左侧缩进与行内边距对齐。 */
 @Composable
 internal fun WhaleRowDivider() {
+    WhaleHairline(Modifier.padding(start = WhaleGroupPolicy.DIVIDER_INSET_DP.dp))
+}
+
+/** 【T-111】全站唯一一种分隔线：粗细与颜色只在这里定，卡片内整宽、行间由调用方给缩进。 */
+@Composable
+internal fun WhaleHairline(modifier: Modifier = Modifier) {
     Box(
-        Modifier.fillMaxWidth()
-            .padding(start = WhaleGroupPolicy.DIVIDER_INSET_DP.dp)
+        modifier.fillMaxWidth()
             .height(WhaleGroupPolicy.DIVIDER_THICKNESS_DP.dp)
             .background(GlassPalette.rowDivider()),
     )
@@ -117,6 +124,7 @@ internal fun WhaleRow(
                     fontSize = WhaleType.Body,
                     color = GlassPalette.rowValueInk(),
                     fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_REGULAR),
+                    style = WhaleType.Tabular,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -179,7 +187,7 @@ internal fun WhaleGroupBlock(
     Column(modifier.fillMaxWidth()) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = WhaleGroupPolicy.ROW_PADDING_H_DP.dp, vertical = WhaleGroupPolicy.ROW_PADDING_V_DP.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             content = content,
         )
         if (!last) WhaleRowDivider()

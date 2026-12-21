@@ -67,12 +67,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.Text
 
 /**
@@ -156,29 +153,28 @@ fun GlassCard(
 /** 紧凑内凹参数微芯片（KEY 0 / IDX 0.95 / RMS 0.25） */
 @Composable
 fun ParamChip(label: String, value: String, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(8.dp)
+    val shape = WhaleRadius.Small
     Row(
         modifier = modifier
             .clip(shape)
             .background(GlassPalette.wellBackground())
             .border(.8.dp, GlassPalette.wellBorder(), shape)
-            .padding(horizontal = 7.dp, vertical = 3.dp),
+            .padding(horizontal = 8.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
             text = label,
-            fontSize = 10.sp,
+            fontSize = WhaleType.Micro,
             color = GlassPalette.Ink3,
             fontWeight = FontWeight(600),
-            fontFamily = FontFamily.Monospace,
         )
         Text(
             text = value,
-            fontSize = 11.sp,
+            fontSize = WhaleType.Micro,
             color = GlassPalette.Ink,
             fontWeight = FontWeight(600),
-            fontFamily = FontFamily.Monospace,
+            style = WhaleType.Tabular,
         )
     }
 }
@@ -214,7 +210,8 @@ fun WaveCanvas(
         Spacer(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = 18.dp, bottom = 6.dp)
+                // 上边让出图例一行，波形再大也不压字；中线落在 52dp，待命胶囊按同一条线居中。
+                .padding(top = 24.dp, bottom = 8.dp)
                 .drawWithCache {
                     val w = size.width
                     val h = size.height
@@ -273,16 +270,16 @@ fun WaveCanvas(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.width(10.dp).height(2.dp).clip(CircleShape).background(GlassPalette.Ink3))
             Spacer(Modifier.width(4.dp))
-            Text("输入", fontSize = 10.sp, color = GlassPalette.Ink3)
-            Spacer(Modifier.width(10.dp))
+            Text("输入", fontSize = WhaleType.Micro, color = GlassPalette.Ink3)
+            Spacer(Modifier.width(12.dp))
             Box(Modifier.width(10.dp).height(2.5.dp).clip(CircleShape).background(accent))
             Spacer(Modifier.width(4.dp))
-            Text("输出", fontSize = 10.sp, color = GlassPalette.Ink2, fontWeight = FontWeight(500))
+            Text("输出", fontSize = WhaleType.Micro, color = GlassPalette.Ink2, fontWeight = FontWeight(500))
             // T-106：模式徽标自己占满剩余宽度并右对齐、左侧固定留白——长标签只会在自己的格子里省略，
             // 不会再把「输出」和标签挤成「输出变声启动失败…」一串（旧写法 Spacer(weight) 被长文本挤成 0 宽）。
             Text(
@@ -291,10 +288,10 @@ fun WaveCanvas(
                     .weight(1f)
                     .padding(start = 12.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                fontSize = 10.sp,
+                fontSize = WhaleType.Micro,
                 color = modeLabelColor ?: if (running) accent else GlassPalette.Ink3,
-                fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight(600),
+                style = WhaleType.Tabular,
                 // 第一波 1b：启动进度（如「原生角色就绪：长音色名 · 300ms」）也走这里，单行省略不挤图例。
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -307,13 +304,13 @@ fun WaveCanvas(
             Row(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .padding(top = 12.dp)
+                    .padding(top = 16.dp)
                     .clip(pillShape)
                     .background(GlassPalette.pillFloatingSurface())
                     .border(.8.dp, GlassPalette.wellBorder(), pillShape)
-                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Canvas(Modifier.size(8.dp)) {
                     drawCircle(GlassPalette.Primary.copy(alpha = .24f), radius = size.minDimension * .5f)
@@ -321,7 +318,7 @@ fun WaveCanvas(
                 }
                 Text(
                     "引擎待命 · 点击下方启动变声",
-                    fontSize = 11.sp,
+                    fontSize = WhaleType.Micro,
                     color = GlassPalette.Ink2,
                     fontWeight = FontWeight(500),
                 )
@@ -413,7 +410,7 @@ fun LevelBar(history: LiveLevelHistory, drawTick: IntState, accent: Boolean, seg
         modifier = Modifier
             .fillMaxWidth()
             .height(10.dp)
-            .clip(RoundedCornerShape(5.dp))
+            .clip(WhaleRadius.Pill)
             .background(grooveBg)
             .padding(horizontal = 2.dp, vertical = 2.dp),
     ) {
@@ -460,7 +457,7 @@ fun LevelBar(history: LiveLevelHistory, drawTick: IntState, accent: Boolean, seg
     }
 }
 
-/** 状态格（2×2 语义状态矩阵）：图标 + 轻语义柔光 + 等宽数值，不单靠颜色区分状态。 */
+/** 状态格（2×2 语义状态矩阵）：图标 + 轻语义柔光 + 等宽数字（tnum），不单靠颜色区分状态。 */
 @Composable
 fun StatusTile(label: String, value: String, on: Boolean, warn: Boolean = false) {
     val reduceMotion = LocalGlassReduceMotion.current
@@ -490,20 +487,21 @@ fun StatusTile(label: String, value: String, on: Boolean, warn: Boolean = false)
                     drawRect(Brush.verticalGradient(listOf(washColor, Color.Transparent)))
                 }
             }
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp, vertical = 12.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             StatusGlyph(on = on, warn = warn)
-            Text(label, fontSize = 11.5.sp, color = GlassPalette.Ink3, fontWeight = FontWeight(500))
+            Text(label, fontSize = WhaleType.Micro, color = GlassPalette.Ink3, fontWeight = FontWeight(500))
         }
-        Spacer(Modifier.height(5.dp))
+        Spacer(Modifier.height(4.dp))
         Text(
             text = value,
-            fontSize = 14.sp,
-            style = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight(600)),
+            fontSize = WhaleType.Body,
+            fontWeight = FontWeight(600),
+            style = WhaleType.Tabular,
             color = valueColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -694,10 +692,10 @@ fun FlowNode(
                 }
             }
         }
-        Spacer(Modifier.height(7.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
             text = label,
-            fontSize = 12.5.sp,
+            fontSize = WhaleType.Callout,
             color = if (state == FlowNodeState.Bypass) GlassPalette.Ink2 else GlassPalette.Ink,
             fontWeight = FontWeight(600),
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -706,9 +704,9 @@ fun FlowNode(
         Spacer(Modifier.height(2.dp))
         Text(
             text = sub,
-            fontSize = 10.5.sp,
+            fontSize = WhaleType.Micro,
             color = subColor,
-            fontFamily = FontFamily.Monospace,
+            style = WhaleType.Tabular,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

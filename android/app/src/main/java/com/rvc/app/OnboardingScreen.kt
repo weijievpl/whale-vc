@@ -11,15 +11,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -34,12 +31,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 
 /** First-run onboarding and a required permission gate shown whenever a required grant is missing. */
 @Composable
@@ -134,16 +129,16 @@ internal fun OnboardingScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(horizontal = BusHomeGeometry.PAGE_SIDE_PADDING_DP.dp, vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("进入鲸变前 · 权限准备", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = GlassPalette.Ink)
-        Text("完成 4 项必选权限后即可进入。麦克风用于实时变声；其余权限帮助导入本地模型、保障后台运行。悬浮窗只用于灵动岛，可稍后再开。", fontSize = 13.sp, color = GlassPalette.Ink2)
+        Text("进入鲸变前 · 权限准备", fontSize = WhaleType.Title, fontWeight = FontWeight.Bold, color = GlassPalette.Ink)
+        Text("完成 4 项必选权限后即可进入。麦克风用于实时变声；其余权限帮助导入本地模型、保障后台运行。悬浮窗只用于灵动岛，可稍后再开。", fontSize = WhaleType.Callout, color = GlassPalette.Ink2)
         PermissionRow("麦克风权限", "实时变声采集必需", snapshot.microphone, "去授权") { request(RequiredPermission.MICROPHONE) }
         PermissionRow("全部文件访问", "读取/导入 .pth、.index 与角色目录必需", snapshot.allFiles, "去授权") { request(RequiredPermission.ALL_FILES) }
         PermissionRow("后台无限制", "忽略电池优化，降低 HyperOS/MIUI 后台中断风险", snapshot.backgroundUnrestricted, "去设置") { request(RequiredPermission.BACKGROUND_UNRESTRICTED) }
         PermissionRow("常驻通知", "前台服务保活与通知栏停止入口必需", snapshot.notifications, "去授权") { request(RequiredPermission.NOTIFICATIONS) }
-        Text("推荐设置（可选）", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = GlassPalette.Ink, modifier = Modifier.padding(top = 8.dp))
+        Text("推荐设置（可选）", fontSize = WhaleType.Body, fontWeight = FontWeight.SemiBold, color = GlassPalette.Ink, modifier = Modifier.padding(top = 8.dp))
         PermissionRow("悬浮窗权限", "灵动岛需要显示在其他应用上层；不开也能正常变声", snapshot.overlay, "去授权", optional = true) { request(RequiredPermission.OVERLAY) }
         PermissionRow("应用内更新安装", "允许安装已校验的应用内更新", optionalInstallGranted, "去设置", optional = true) {
             if (Build.VERSION.SDK_INT >= 26) openSystemIntent(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
@@ -152,13 +147,27 @@ internal fun OnboardingScreen(
             openSystemIntent(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
         }
         RomKeepAliveCard(context, compact = true)
-        GlassActionButton("一键逐项授权${if (missing > 0) "（还差 $missing 项）" else "（已完成）"}", primary=true, onClick = {
+        // T-111：任何时候只有一个主按钮——没授完时是「一键逐项授权」，授完后换成「进入鲸变」；另一个如实置灰。
+        WhaleButton(
+            "一键逐项授权${if (missing > 0) "（还差 $missing 项）" else "（已完成）"}",
+            onClick = {
                 automaticAuthorization = true
                 nextPermission()
-            }, modifier = Modifier.fillMaxWidth())
-        GlassActionButton(if (missing == 0) "进入鲸变" else "还差 $missing 项必选权限未授权", primary=true,
-            onClick = { if (snapshot.allRequiredGranted()) onDone() }, modifier = Modifier.fillMaxWidth())
-        Text("所有权限均由系统弹窗/设置页授予；可选项不会阻断使用。", fontSize = 11.sp, color = GlassPalette.Ink3)
+            },
+            modifier = Modifier.fillMaxWidth(),
+            tier = WhaleButtonTier.LARGE,
+            style = if (missing > 0) WhaleButtonStyle.PRIMARY else WhaleButtonStyle.SECONDARY,
+            enabled = missing > 0,
+        )
+        WhaleButton(
+            if (missing == 0) "进入鲸变" else "还差 $missing 项必选权限未授权",
+            onClick = { if (snapshot.allRequiredGranted()) onDone() },
+            modifier = Modifier.fillMaxWidth(),
+            tier = WhaleButtonTier.LARGE,
+            style = if (missing == 0) WhaleButtonStyle.PRIMARY else WhaleButtonStyle.SECONDARY,
+            enabled = missing == 0,
+        )
+        Text("所有权限均由系统弹窗/设置页授予；可选项不会阻断使用。", fontSize = WhaleType.Micro, color = GlassPalette.Ink3)
     }
 }
 
@@ -171,35 +180,30 @@ private fun PermissionRow(
     optional: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val cardShape = com.kyant.capsule.ContinuousRoundedRectangle(
-        com.rvc.app.ui.design.WhaleTokens.CornerRadius.md.dp,
-        continuity = com.kyant.capsule.continuities.G2Continuity(),
-    )
     val badgeBg = if (granted) GlassPalette.okSoft() else GlassPalette.warnSoft()
     val badgeFg = if (granted) GlassPalette.Ok else GlassPalette.Warn
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(cardShape)
-            .background(GlassPalette.Surface)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .whaleGroupSurface()
+            .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = GlassPalette.Ink)
-            Spacer(Modifier.height(2.dp))
-            Text(subtitle, fontSize = 11.5.sp, color = GlassPalette.Ink2)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, fontSize = WhaleType.Body, fontWeight = FontWeight.SemiBold, color = GlassPalette.Ink)
+            Text(subtitle, fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
         }
         Text(
             text = if (granted) "已授权" else if (optional) "可选" else "待授权",
-            fontSize = 11.sp,
+            fontSize = WhaleType.Micro,
+            maxLines = 1,
             fontWeight = FontWeight.SemiBold,
             color = badgeFg,
             modifier = Modifier
                 .clip(GlassPalette.PillShape)
                 .background(badgeBg)
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = 8.dp, vertical = 2.dp),
         )
         if (!granted || optional) GlassSmallActionButton(action, onClick)
     }

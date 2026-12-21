@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeightIn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,8 +28,10 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rvc.app.ui.design.WhaleTokens
 import top.yukonga.miuix.kmp.basic.Text
 
 /*
@@ -45,7 +48,8 @@ import top.yukonga.miuix.kmp.basic.Text
  * 令牌来源（任务书 PR #77 §交付1.1）：
  *   · 未选态：GlassPalette.wellBackground() 底色 + 0.8dp GlassPalette.wellBorder() 描边
  *   · 选中态：GlassPalette.Primary.copy(alpha = 0.16f) 底色 + 1dp Primary 描边 + Primary 字色
- *   · 组标题 13.5sp Bold / 副说明 11sp；组距 10dp / 组内距 8dp
+ *   · 组标题 13.5sp Bold / 副说明 11sp（上屏时并入 7 级字阶，标题实际 14sp）；组距 12dp / 组内距 8dp / 卡片内边距 16dp
+ *   · 胶囊可视高度 36dp、触控热区 48dp；等分一行时底色铺满自己的格子，不再只画文字那么宽
  */
 
 /** 音频面板六大功能块。枚举而不是散落字符串：漏一个/重名一个，单测立刻红。 */
@@ -53,16 +57,16 @@ internal enum class AudioCardKey { SOUNDBOARD, DENOISE, GTCRN, CALIBRATION, VINY
 
 /** 纯视觉常量：无 Compose 依赖，可直接在 JVM 单测里断言。 */
 internal object AudioPanelTokens {
-    /** 组标题字号（任务书：13.5sp Bold）。 */
+    /** 组标题字号的任务书原值（单测锁定）。半档不直接上屏：渲染时经 [WhaleTokens.Type.snap] 收敛到 14sp。 */
     const val GroupTitleSp = 13.5f
-    /** 组副说明字号（任务书：11sp）。 */
-    const val GroupHintSp = 11f
+    /** 组副说明字号：角标档 11sp。 */
+    const val GroupHintSp = WhaleTokens.Type.micro
     /** 组与组之间（子卡之间）的呼吸感间距：阶段 2-3 起与机架 / 模型库卡片间距一致（12dp）。 */
     const val GroupGapDp = 12
     /** 组内控件之间的间距。 */
     const val InnerGapDp = 8
-    /** 子卡内边距。 */
-    const val CardPaddingDp = 14
+    /** 子卡内边距：与总线 / 机架 / 设置的卡片同一条左边线（16dp）。 */
+    const val CardPaddingDp = 16
 
     /** 一张子卡的纯数据描述（标题 + 一句人话副说明）。 */
     data class Card(val key: AudioCardKey, val title: String, val hint: String)
@@ -97,10 +101,10 @@ internal object GlassCapsulePolicy {
     const val VisualHeightDp = 36f
     /** 无障碍最小可点区域：可视高度只有 36dp，触摸区必须撑到 48dp。 */
     const val TouchTargetDp = 48f
-    const val HorizontalPaddingDp = 14f
-    const val VerticalPaddingDp = 7f
-    /** 胶囊文字字号。 */
-    const val LabelSp = 12.5f
+    /** 左右内边距与弹窗里的 36dp 小按钮一致（[WhaleButtonTier.SMALL]），360dp 宽时三个一行放得下。 */
+    const val HorizontalPaddingDp = 12f
+    /** 胶囊文字字号：说明档 12sp，与 36dp 小按钮一致（原 12.5sp 半档并入字阶）。 */
+    const val LabelSp = WhaleTokens.Type.caption
 
     /**
      * 底色 alpha。
@@ -212,10 +216,13 @@ private fun GlassCapsuleBase(
                     stateDescription = GlassCapsulePolicy.stateDescription(isSelected)
                 }
             },
+        // 【T-111】把外层的最小宽度传进来：调用方用 weight 等分时，底色与描边铺满整格，左右边缘才对得齐。
+        propagateMinConstraints = true,
         contentAlignment = Alignment.Center,
     ) {
         Box(
             modifier = Modifier
+                .requiredHeightIn(min = GlassCapsulePolicy.VisualHeightDp.dp)
                 .clip(GlassPalette.PillShape)
                 .background(fill)
                 .border(
@@ -223,17 +230,16 @@ private fun GlassCapsuleBase(
                     color = stroke,
                     shape = GlassPalette.PillShape,
                 )
-                .padding(
-                    horizontal = GlassCapsulePolicy.HorizontalPaddingDp.dp,
-                    vertical = GlassCapsulePolicy.VerticalPaddingDp.dp,
-                ),
+                .padding(horizontal = GlassCapsulePolicy.HorizontalPaddingDp.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = text,
                 fontSize = GlassCapsulePolicy.LabelSp.sp,
                 color = label,
+                style = WhaleType.Tabular,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -261,9 +267,9 @@ internal fun AudioGlassCard(
     ) {
         Text(
             text = card.title,
-            fontSize = AudioPanelTokens.GroupTitleSp.sp,
+            fontSize = WhaleTokens.Type.snap(AudioPanelTokens.GroupTitleSp).sp,
             color = GlassPalette.Ink,
-            fontWeight = FontWeight(700),
+            fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
         )
         Text(
             text = card.hint,

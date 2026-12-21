@@ -6,16 +6,16 @@ package com.rvc.app
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,9 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalContext
 import com.rvc.app.soundboard.SoundboardLibrary
@@ -122,56 +121,73 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
     // 【第三波 R】不再每 100ms 把播放位置写进面板级 state（整个面板每秒重组 10 次、切页也不停）：
     // 角度只在转盘的 graphicsLayer 里读，已播放秒数只在秒数变化时刷新那一行（见 VinylDisc / VinylProgressText）。
     Column(
-        // 只留纵向呼吸感：横向 0 让子卡与机架页其它卡片左右边缘严格对齐。
-        modifier.fillMaxWidth().padding(vertical = 12.dp),
+        // 横向 0 让子卡与机架页其它卡片左右边缘严格对齐；上下也不再另加留白，
+        // 与上一张机架卡之间就是页面统一的卡片间距（T-111：原来会多出 12dp）。
+        modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(AudioPanelTokens.GroupGapDp.dp),
     ) {
         // ===== 子卡 1：音效板 / 语音包 =====
         if (AudioCardKey.SOUNDBOARD in cards) AudioGlassCard(AudioCardKey.SOUNDBOARD) {
-            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 for(i in 0..3) {
                     val info = soundSlots.getOrNull(i)
                     GlassSelectableCapsule(
                         text = if (info != null) "${i+1} · ${info.name}" else "槽位 ${i+1} · 导入",
                         selected = i==selectedSlot,
+                        modifier = Modifier.widthIn(max = 168.dp),
                         // 已装载的槽点一下只选中；空槽点一下直接打开导入。
                         onClick = { selectedSlot=i; if (info == null) effectPicker.launch(arrayOf("audio/*")) },
                     )
                 }
             }
             val selectedLoaded = soundSlots.getOrNull(selectedSlot) != null
-            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                GlassMicroCapsule(text="叠加试播",onClick={library.play(selectedSlot,SoundboardMode.OVERLAY)},enabled=selectedLoaded)
-                GlassMicroCapsule(text="压麦试播",onClick={library.play(selectedSlot,SoundboardMode.DUCK)},enabled=selectedLoaded)
-                GlassMicroCapsule(text="替换",onClick={effectPicker.launch(arrayOf("audio/*"))},enabled=selectedLoaded)
-                GlassMicroCapsule(text="清空",onClick={val slot=selectedSlot;scope.launch(Dispatchers.IO){library.remove(slot)}},enabled=selectedLoaded)
-                GlassMicroCapsule(text="停止全部",onClick=library::stopAll)
+            // 五个动作按「播放 / 管理」分两行等分：360dp 宽时「停止全部」也完整可点，不会被挤出卡片。
+            Column {
+                CapsuleRow {
+                    GlassMicroCapsule(text="叠加试播",onClick={library.play(selectedSlot,SoundboardMode.OVERLAY)},modifier=Modifier.weight(1f),enabled=selectedLoaded)
+                    GlassMicroCapsule(text="压麦试播",onClick={library.play(selectedSlot,SoundboardMode.DUCK)},modifier=Modifier.weight(1f),enabled=selectedLoaded)
+                    GlassMicroCapsule(text="停止全部",onClick=library::stopAll,modifier=Modifier.weight(1f))
+                }
+                CapsuleRow {
+                    GlassMicroCapsule(text="替换",onClick={effectPicker.launch(arrayOf("audio/*"))},modifier=Modifier.weight(1f),enabled=selectedLoaded)
+                    GlassMicroCapsule(text="清空",onClick={val slot=selectedSlot;scope.launch(Dispatchers.IO){library.remove(slot)}},modifier=Modifier.weight(1f),enabled=selectedLoaded)
+                }
             }
         }
 
         // ===== 子卡 2：降噪与环境音（RNNoise 残差 + Silero VAD）=====
         if (AudioCardKey.DENOISE in cards) AudioGlassCard(AudioCardKey.DENOISE) {
-            Text(UserFacingLabels.audioModuleTitle("RNNoise 残差环境音"),fontSize = WhaleType.Body,color=GlassPalette.Ink)
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                Text("推荐 8%–15%",fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f))
-                GlassSwitch(on=ambientPct>0f,onChange={enabled->ambientPct=if(enabled) .12f else 0f;AudioMixBus.ambient.percent=ambientPct})
-            }
+            PanelSwitchRow(
+                title = UserFacingLabels.audioModuleTitle("RNNoise 残差环境音"),
+                note = "当前 ${kotlin.math.round(ambientPct * 100f).toInt()}% · 推荐 8%–15%",
+                on = ambientPct>0f,
+                onChange = {enabled->ambientPct=if(enabled) .12f else 0f;AudioMixBus.ambient.percent=ambientPct},
+            )
             Slider(value=ambientPct,onValueChange={ambientPct=it;AudioMixBus.ambient.percent=it},valueRange=0f..0.25f,modifier=Modifier.fillMaxWidth())
-            Text(UserFacingLabels.audioModuleTitle("Silero VAD"),fontSize = WhaleType.Body,color=GlassPalette.Ink)
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                Text(if(vadModel!=null)"只在说话时开麦" else "未下载模型时按音量判断",fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f))
-                GlassSwitch(on=vadEnabled,onChange={enabled->
+            WhaleHairline(Modifier.padding(vertical = 4.dp))
+            PanelSwitchRow(
+                title = UserFacingLabels.audioModuleTitle("Silero VAD"),
+                note = if(vadModel!=null)"只在说话时开麦" else "未下载模型时按音量判断",
+                on = vadEnabled,
+                onChange = {enabled->
                     vadEnabled=enabled; AudioMixBus.vad.enabled=enabled
                     if(enabled && vadModel!=null) scope.launch(Dispatchers.IO){ runCatching{ AudioMixBus.loadVadModel(vadModel) } }
-                })
-            }
+                },
+            )
         }
 
         // ===== 子卡 3：GTCRN AI 降噪 =====
         if (AudioCardKey.GTCRN in cards) AudioGlassCard(AudioCardKey.GTCRN) {
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                Text(if(gtcrnFile!=null) "模型已就绪" else "需要先下载模型（523 KB）",fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f))
-                GlassSwitch(on=gtcrnEnabled,onChange={enabled->
+            // 进度只在这一行说一次；模型就绪后下载按钮整行收起，不留一颗点不动的「模型就绪」。
+            PanelSwitchRow(
+                title = "启用 AI 降噪",
+                note = when {
+                    gtcrnFile!=null -> "模型已就绪"
+                    gtcrnBusy -> "正在下载模型 $gtcrnProgress%"
+                    else -> "需要先下载模型（523 KB）"
+                },
+                on = gtcrnEnabled,
+                onChange = {enabled->
                     if(!enabled){gtcrnEnabled=false;AudioMixBus.gtcrnEnabled=false}
                     else {
                         val model=gtcrnFile
@@ -181,13 +197,13 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
                                 .onFailure{kotlinx.coroutines.withContext(Dispatchers.Main){gtcrnEnabled=false;vm?.postNotice("AI 降噪启用失败，请重试")}}
                         }
                     }
-                })
-            }
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                Text(if(gtcrnBusy) "下载中 $gtcrnProgress%" else "下载后会校验文件完整性",fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f))
+                },
+            )
+            if(gtcrnFile==null) Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                Text("下载后会校验文件完整性",fontSize = WhaleType.Micro,color=GlassPalette.Ink2,modifier=Modifier.weight(1f))
                 GlassMicroCapsule(
-                    text = if(gtcrnFile!=null)"模型就绪" else if(gtcrnBusy)"下载中 $gtcrnProgress%" else "下载模型",
-                    enabled = !gtcrnBusy && gtcrnFile==null,
+                    text = if(gtcrnBusy)"下载中" else "下载模型",
+                    enabled = !gtcrnBusy,
                     onClick = {
                         if(!gtcrnBusy && gtcrnFile==null){gtcrnBusy=true;scope.launch(Dispatchers.IO){
                             val file=com.rvc.app.nativeengine.GtcrnAssets.download(context.filesDir){done,total->
@@ -203,10 +219,10 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
         // ===== 子卡 4：声纹标定（平时只留摘要：我的声纹 + 模型参考音 + 2×2 目标音域；录音在沉浸式录音机 Sheet 里） =====
         if (AudioCardKey.CALIBRATION in cards) AudioGlassCard(AudioCardKey.CALIBRATION) {
             // 【声学 C1】个人声纹档案：只存统计量，录音不落盘；删除在录音机里。
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("我的个人声纹",fontSize = WhaleType.Callout,color=GlassPalette.Ink,fontWeight=FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),maxLines=1)
-                    Text(com.rvc.app.audio.VoiceprintCard.rangeLine(voiceProfile),fontSize = WhaleType.Caption,color=GlassPalette.Ink2)
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                    Text("我的个人声纹",fontSize = WhaleType.Body,color=GlassPalette.Ink,maxLines=1)
+                    Text(com.rvc.app.audio.VoiceprintCard.rangeLine(voiceProfile),fontSize = WhaleType.Caption,color=GlassPalette.Ink2,style = WhaleType.Tabular)
                 }
                 GlassMicroCapsule(
                     text = if(canCalibrate) com.rvc.app.audio.VoiceprintCard.primaryLabel(voiceProfile) else "变声中",
@@ -214,13 +230,13 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
                     onClick = { recorderOpen = true },
                 )
             }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.rowDivider()))
+            WhaleHairline(Modifier.padding(vertical = 4.dp))
             // 极简一行「模型参考音」入口（可选；只是告诉 App 这个角色原本的音高）。
-            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 Text(
                     roleProfile?.let { "模型参考音 ${"%.0f".format(it.refF0Hz)} Hz" } ?: "模型参考音 · 未设置（可选）",
-                    fontSize = WhaleType.Caption,color=GlassPalette.Ink2,modifier=Modifier.weight(1f),maxLines=1,
-                    overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    fontSize = WhaleType.Caption,color=GlassPalette.Ink2,modifier=Modifier.weight(1f),style = WhaleType.Tabular,maxLines=1,
+                    overflow=TextOverflow.Ellipsis,
                 )
                 // 【声学 C2】按个人声纹把移调对准模型参考音高（显式操作）。
                 if(voiceProfile!=null && roleProfile!=null) GlassMicroCapsule(text="按声纹贴合",onClick={ vm?.applyProfileFitToCurrentModel() })
@@ -231,16 +247,18 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
                 )
             }
             // 目标音域：规整 2×2，四个都完整显示；点选即按声纹移调（模型没有参考音时也当作模型参考）。
-            com.rvc.app.audio.VoiceprintCard.targetRows().forEach { row ->
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    row.forEach { (label,hz)->
-                        GlassSelectableCapsule(
-                            text = "$label $hz Hz",
-                            selected = targetCenterHz==hz,
-                            modifier = Modifier.weight(1f),
-                            // 点了就真的生效：按个人声纹写入移调；模型没有参考音时记成「目标音域估算」。
-                            onClick = { targetCenterHz=hz; vm?.applyTargetRange(hz.toFloat())?.let { roleProfile = it } },
-                        )
+            Column {
+                com.rvc.app.audio.VoiceprintCard.targetRows().forEach { row ->
+                    CapsuleRow {
+                        row.forEach { (label,hz)->
+                            GlassSelectableCapsule(
+                                text = "$label $hz Hz",
+                                selected = targetCenterHz==hz,
+                                modifier = Modifier.weight(1f),
+                                // 点了就真的生效：按个人声纹写入移调；模型没有参考音时记成「目标音域估算」。
+                                onClick = { targetCenterHz=hz; vm?.applyTargetRange(hz.toFloat())?.let { roleProfile = it } },
+                            )
+                        }
                     }
                 }
             }
@@ -255,38 +273,58 @@ internal fun AudioExperiencePanel(modifier:Modifier=Modifier,onApplyCalibration:
 
         // ===== 子卡 5：黑胶 / 本地伴奏 =====
         if (AudioCardKey.VINYL in cards) AudioGlassCard(AudioCardKey.VINYL) {
-            VinylProgressText(vinyl, loopTrack)
-            Row(horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically){
-                Text("伴奏音量",fontSize = WhaleType.Micro,color=GlassPalette.Ink2)
-                Slider(value=trackVolume,onValueChange={trackVolume=it;vinyl.changeVolume(it)},valueRange=0f..1f,modifier=Modifier.weight(1f))
-                GlassSwitch(on=loopTrack,onChange={loopTrack=it;vinyl.setLooping(it)})
-                Text("循环",fontSize = WhaleType.Micro,color=GlassPalette.Ink2)
-            }
-            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                GlassMicroCapsule(text="选择本地伴奏",onClick={trackPicker.launch(arrayOf("audio/*"))})
-                GlassMicroCapsule(text="播放",onClick=vinyl::play)
-                GlassMicroCapsule(text="暂停",onClick=vinyl::pause)
-            }
-            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            // 先看到正在放什么，再是播放控制，最后是音量与循环。
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                 VinylDisc(vinyl, albumArt)
-                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                    Text(localTrackTitle,fontSize = WhaleType.Caption,color=GlassPalette.Ink,maxLines=1)
-                    Text(externalTrack?.let { "${it.title} · ${it.artist}" } ?: "本地流式伴奏",fontSize = WhaleType.Micro,color=GlassPalette.Ink2,maxLines=1)
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                    Text(localTrackTitle,fontSize = WhaleType.Body,color=GlassPalette.Ink,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    Text(externalTrack?.let { "${it.title} · ${it.artist}" } ?: "本地流式伴奏",fontSize = WhaleType.Micro,color=GlassPalette.Ink2,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    VinylProgressText(vinyl, loopTrack)
                 }
             }
+            CapsuleRow {
+                GlassMicroCapsule(text="选择本地伴奏",onClick={trackPicker.launch(arrayOf("audio/*"))},modifier=Modifier.weight(1.6f))
+                GlassMicroCapsule(text="播放",onClick=vinyl::play,modifier=Modifier.weight(1f))
+                GlassMicroCapsule(text="暂停",onClick=vinyl::pause,modifier=Modifier.weight(1f))
+            }
+            WhaleParamLine("伴奏音量", "${kotlin.math.round(trackVolume * 100f).toInt()}%")
+            Slider(value=trackVolume,onValueChange={trackVolume=it;vinyl.changeVolume(it)},valueRange=0f..1f,modifier=Modifier.fillMaxWidth())
+            PanelSwitchRow(title="单曲循环",note=null,on=loopTrack,onChange={loopTrack=it;vinyl.setLooping(it)})
         }
 
         // ===== 子卡 6：系统播放器联动 =====
         if (AudioCardKey.SYSTEM_PLAYER in cards) AudioGlassCard(AudioCardKey.SYSTEM_PLAYER) {
-            Text(externalTrack?.let { "${it.title} · ${it.artist}" } ?: "未授权或暂无活跃 MediaSession · 本地伴奏仍可用",fontSize = WhaleType.Micro,color=GlassPalette.Ink2)
-            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                GlassMicroCapsule(text="授权系统媒体访问",onClick={context.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))})
-                GlassMicroCapsule(text="读取当前播放器",onClick={scope.launch(Dispatchers.IO){val state=mediaBridge.currentTrack();kotlinx.coroutines.withContext(Dispatchers.Main){externalTrack=state}}})
-                GlassMicroCapsule(text="上一曲",onClick=mediaBridge::previous)
-                GlassMicroCapsule(text="播放 / 暂停",onClick=mediaBridge::playPause)
-                GlassMicroCapsule(text="下一曲",onClick=mediaBridge::next)
+            Text(externalTrack?.let { "${it.title} · ${it.artist}" } ?: "未授权，或没有正在播放的应用 · 本地伴奏仍可用",fontSize = WhaleType.Micro,color=GlassPalette.Ink2)
+            // 五个控件全部露出来：上一行是授权与读取，下一行是播放控制，不再横向滑动才找得到。
+            Column {
+                CapsuleRow {
+                    GlassMicroCapsule(text="授权系统媒体访问",onClick={context.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))},modifier=Modifier.weight(1f))
+                    GlassMicroCapsule(text="读取当前播放器",onClick={scope.launch(Dispatchers.IO){val state=mediaBridge.currentTrack();kotlinx.coroutines.withContext(Dispatchers.Main){externalTrack=state}}},modifier=Modifier.weight(1f))
+                }
+                CapsuleRow {
+                    GlassMicroCapsule(text="上一曲",onClick=mediaBridge::previous,modifier=Modifier.weight(1f))
+                    GlassMicroCapsule(text="播放 / 暂停",onClick=mediaBridge::playPause,modifier=Modifier.weight(1f))
+                    GlassMicroCapsule(text="下一曲",onClick=mediaBridge::next,modifier=Modifier.weight(1f))
+                }
             }
         }
+    }
+}
+
+/** 【T-111】一行等分的胶囊：左右边缘与卡片内容对齐。行与行直接相接，48dp 热区自带的留白就是 12dp 视觉行距。 */
+@Composable
+private fun CapsuleRow(content: @Composable RowScope.() -> Unit) =
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
+
+/** 【T-111】卡片里的一行开关：左边名称与一句会变化的说明，右边开关；说明里的数字等宽。 */
+@Composable
+private fun PanelSwitchRow(title: String, note: String?, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, fontSize = WhaleType.Body, color = GlassPalette.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            note?.let { Text(it, fontSize = WhaleType.Micro, color = GlassPalette.Ink2, style = WhaleType.Tabular, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        }
+        GlassSwitch(on = on, onChange = onChange)
     }
 }
 
@@ -336,5 +374,5 @@ private fun VinylProgressText(vinyl: LocalTrackStreamer, loopTrack: Boolean) {
         }
     }
     val total = if (vinyl.durationMs > 0) "${vinyl.durationMs / 1000}" else "--"
-    Text("已播放 ${seconds}s / ${total}s · ${if (loopTrack) "单曲循环" else "不循环"}", fontSize = WhaleType.Micro, color = GlassPalette.Ink2)
+    Text("已播放 ${seconds}s / ${total}s · ${if (loopTrack) "单曲循环" else "不循环"}", fontSize = WhaleType.Micro, color = GlassPalette.Ink2, style = WhaleType.Tabular, maxLines = 1)
 }

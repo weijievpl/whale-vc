@@ -105,9 +105,10 @@ internal fun ModelSearchField(
     BasicTextField(
         value = value,
         onValueChange = onValue,
-        modifier = modifier.fillMaxWidth().clip(shape).background(GlassPalette.searchFieldBg())
+        // 与右侧筛选胶囊等高（48dp），同一行上下边缘对齐；文字由 decorationBox 的 Row 竖直居中。
+        modifier = modifier.fillMaxWidth().heightIn(min = G.FILTER_BUTTON_HEIGHT_DP.dp).clip(shape).background(GlassPalette.searchFieldBg())
             .border(1.dp, GlassPalette.searchFieldRim(), shape)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .padding(horizontal = 16.dp)
             .semantics { contentDescription = hint },
         singleLine = true,
         textStyle = TextStyle(color = GlassPalette.Ink, fontSize = WhaleType.Callout),
@@ -136,22 +137,27 @@ internal fun ModelFilterChips(selected: LibraryFilter, onSelect: (LibraryFilter)
         LibraryFilter.entries.forEach { filter ->
             val active = filter == selected
             val shape = GlassPalette.PillShape
+            // 可见胶囊约 32dp，外层热区补足到 48dp（与角色菜单里的标签胶囊同一写法）。
             Box(
-                Modifier.clip(shape)
-                    .background(if (active) GlassPalette.filterChipSelectedBg() else GlassPalette.filterChipBg())
-                    .border(1.dp, if (active) GlassPalette.filterChipSelectedRim() else GlassPalette.filterChipRim(), shape)
+                Modifier.heightIn(min = G.TOUCH_TARGET_DP.dp)
                     .clickable(role = Role.Tab, onClickLabel = "筛选${filter.label}") { onSelect(filter) }
-                    .semantics { this.selected = active }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .semantics { this.selected = active },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    filter.label,
-                    color = if (active) GlassPalette.filterChipSelectedInk() else GlassPalette.Ink2,
-                    fontSize = WhaleType.Caption,
-                    fontWeight = if (active) FontWeight(700) else FontWeight(500),
-                    maxLines = 1,
-                )
+                Box(
+                    Modifier.clip(shape)
+                        .background(if (active) GlassPalette.filterChipSelectedBg() else GlassPalette.filterChipBg())
+                        .border(1.dp, if (active) GlassPalette.filterChipSelectedRim() else GlassPalette.filterChipRim(), shape)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        filter.label,
+                        color = if (active) GlassPalette.filterChipSelectedInk() else GlassPalette.Ink2,
+                        fontSize = WhaleType.Caption,
+                        fontWeight = if (active) FontWeight(700) else FontWeight(500),
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
@@ -183,9 +189,9 @@ internal fun ModelFilterButton(
                 .border(1.dp, if (active) GlassPalette.filterChipSelectedRim() else GlassPalette.filterChipRim(), shape)
                 .clickable(role = Role.Button, onClickLabel = if (expanded) "收起筛选" else "展开筛选", onClick = onToggle)
                 .semantics { stateDescription = "筛选：${selected.label}" }
-                .padding(horizontal = 14.dp),
+                .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(selected.label, color = ink, fontSize = WhaleType.Caption, fontWeight = if (active) FontWeight(700) else FontWeight(500), maxLines = 1)
             FilterChevron(expanded = expanded, color = ink)
@@ -205,7 +211,8 @@ internal fun ModelFilterButton(
                         .clip(panel)
                         .background(GlassPalette.sheetSurface())
                         .border(1.dp, GlassPalette.sheetRim(), panel)
-                        .padding(10.dp),
+                        // 胶囊自带 48dp 热区，上下只留 4dp，浮层高度与改版前一致。
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
                 ) {
                     ModelFilterChips(selected, onSelect)
                 }
@@ -370,6 +377,8 @@ internal fun ModelCoverCard(
             },
             fontSize = WhaleType.Micro,
             fontWeight = if (selected) FontWeight(700) else FontWeight(500),
+            // 下载中的副标题带百分比：等宽数字，跳档时整行不抖。
+            style = WhaleType.Tabular,
             maxLines = subtitleLines,
             overflow = TextOverflow.Ellipsis,
         )
@@ -450,7 +459,7 @@ private fun CoverAuditionChip(button: CoverAuditionButton, modifier: Modifier = 
         } else {
             Row(
                 Modifier.height(30.dp).clip(GlassPalette.PillShape).background(GlassPalette.libraryPlayButtonBg())
-                    .padding(horizontal = 10.dp).clearAndSetSemantics { },
+                    .padding(horizontal = 12.dp).clearAndSetSemantics { },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -498,7 +507,7 @@ private fun CoverProgressRing(percent: Int) {
     val track = GlassPalette.libraryProgressTrack()
     Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
         Spacer(Modifier.matchParentSize().drawBehind { drawProgressArc(percent, track, ink, 4.dp.toPx()) })
-        Text("$percent%", color = ink, fontSize = WhaleType.Body, fontWeight = FontWeight(700))
+        Text("$percent%", color = ink, fontSize = WhaleType.Body, fontWeight = FontWeight(700), style = WhaleType.Tabular)
     }
 }
 
@@ -543,12 +552,12 @@ internal fun LibraryTaskBar(task: LibraryTaskPolicy.Task, onCancel: () -> Unit, 
         val track = GlassPalette.primarySoft()
         Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
             Spacer(Modifier.matchParentSize().drawBehind { drawProgressArc(task.percent, track, ink, 3.dp.toPx()) })
-            Text("${task.percent}", color = GlassPalette.Ink, fontSize = WhaleType.Micro, fontWeight = FontWeight(700))
+            Text("${task.percent}", color = GlassPalette.Ink, fontSize = WhaleType.Micro, fontWeight = FontWeight(700), style = WhaleType.Tabular)
         }
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(task.title, color = GlassPalette.Ink, fontSize = WhaleType.Body, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(task.detail, color = GlassPalette.Ink2, fontSize = WhaleType.Micro, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(task.detail, color = GlassPalette.Ink2, fontSize = WhaleType.Micro, style = WhaleType.Tabular, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (task.cancellable) ModelActionPill("取消", onClick = onCancel)
         Spacer(Modifier.width(8.dp))
@@ -622,7 +631,7 @@ internal fun ImportModelTile(onClick: () -> Unit, modifier: Modifier = Modifier)
         Box(Modifier.fillMaxWidth().aspectRatio(G.COVER_ASPECT_RATIO), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 WhaleGlyphIcon(WhaleGlyph.PLUS, tint = GlassPalette.libraryImportTileInk(), size = 32.dp)
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 Text("导入模型", color = GlassPalette.libraryImportTileInk(), fontSize = WhaleType.Body, fontWeight = FontWeight(700))
             }
         }
@@ -646,7 +655,7 @@ internal fun CurrentVoiceMiniBar(
     modifier: Modifier = Modifier,
 ) {
     val shape = WhaleRadius.Large
-    val name = role.name.replace('_', ' ')
+    val name = voiceDisplayName(role.name)
     Row(
         modifier.fillMaxWidth().height(G.MINI_BAR_HEIGHT_DP.dp)
             .shadow(12.dp, shape, ambientColor = GlassPalette.miniBarShadow(), spotColor = GlassPalette.miniBarShadow())
@@ -657,7 +666,7 @@ internal fun CurrentVoiceMiniBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RoleAvatarView(name, role.dir, size = 46.dp, corner = 14.dp, revision = avatarRevision)
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) { }) {
             Text("当前音色", color = GlassPalette.Ink3, fontSize = WhaleType.Micro, maxLines = 1)
             Text(name, color = GlassPalette.Ink, fontSize = WhaleType.Body, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -711,17 +720,19 @@ internal fun VoiceParamsSheet(vm: RvcViewModel, roleName: String, onDismiss: () 
     val idxValue = VoiceParamText.parse(idxText, com.rvc.app.nativeengine.VoiceParamDefaults.INDEX_RATE)
     val protValue = VoiceParamText.parse(protText, com.rvc.app.nativeengine.VoiceParamDefaults.PROTECT)
     WhaleSheet(
-        title = "音色参数 · ${roleName.replace('_', ' ')}",
+        title = "音色参数 · ${voiceDisplayName(roleName)}",
         subtitle = "拖动即时作用于正在试听的引擎，不会中断试听",
         onDismiss = onDismiss,
     ) {
-        Text("升降调 ${keyValue.toInt()}", color = GlassPalette.Ink2, fontSize = WhaleType.Caption)
+        // T-111：名称在左、当前值靠右对齐（等宽数字），拖动时数字原地变化，不再夹在说明文字里左右移动。
+        // 名称、单位与总线首页的参数行同一套（BusHomeCopy），说明里给出对应的 RVC 叫法。
+        WhaleParamLine("音调", BusHomeCopy.signed(keyValue.toInt()), note = "半音，正数更高")
         Slider(value = keyValue, onValueChange = { vm.setDebugKey(it.toInt().toString()) }, valueRange = -12f..12f, modifier = Modifier.fillMaxWidth())
-        Text("音量包络 RMS ${VoiceParamText.format(rmsValue)}（1 = 保留模型包络）", color = GlassPalette.Ink2, fontSize = WhaleType.Caption)
+        WhaleParamLine("音量比", BusHomeCopy.percent(rmsValue), note = "音量包络，100% = 保留模型包络")
         Slider(value = rmsValue, onValueChange = { vm.setDebugRms(VoiceParamText.format(it)) }, valueRange = 0f..1f, modifier = Modifier.fillMaxWidth())
-        Text("检索率 indexRate ${VoiceParamText.format(idxValue)}", color = GlassPalette.Ink2, fontSize = WhaleType.Caption)
+        WhaleParamLine("音色度", BusHomeCopy.percent(idxValue), note = "检索率，越高越像模型音色")
         Slider(value = idxValue, onValueChange = { vm.setDebugIdx(VoiceParamText.format(it)) }, valueRange = 0f..1f, modifier = Modifier.fillMaxWidth())
-        Text("辅音保护 ${VoiceParamText.format(protValue)}（0.5 = 关闭）", color = GlassPalette.Ink2, fontSize = WhaleType.Caption)
+        WhaleParamLine("辅音保护", VoiceParamText.format(protValue), note = "越小保护越强，0.50 = 关闭")
         Slider(value = protValue, onValueChange = { vm.setDebugProt(VoiceParamText.format(it)) }, valueRange = 0f..0.5f, modifier = Modifier.fillMaxWidth())
         WhaleButton("恢复默认", onClick = { vm.resetVoiceParams() }, tier = WhaleButtonTier.SMALL)
     }
@@ -772,7 +783,7 @@ internal fun RoleCardMenuDialog(
     var editedTags by remember(tags) { mutableStateOf(tags) }
     val isDiskRole = role.modelId.startsWith("disk:")
     WhaleDialog(
-        title = role.name.replace('_', ' '),
+        title = voiceDisplayName(role.name),
         message = if (isCurrent) "当前正在使用中" else "角色 ID：${role.modelId.removePrefix("disk:")}",
         onDismissRequest = onDismiss,
         secondary = WhaleDialogAction("关闭", onClick = onDismiss),
@@ -839,7 +850,7 @@ internal fun RoleCardMenuDialog(
                         Modifier.clip(chipShape)
                             .background(if (on) GlassPalette.filterChipSelectedBg() else GlassPalette.filterChipBg())
                             .border(1.dp, if (on) GlassPalette.filterChipSelectedRim() else GlassPalette.filterChipRim(), chipShape)
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (on) WhaleGlyphIcon(WhaleGlyph.CHECK, tint = GlassPalette.filterChipSelectedInk(), size = 12.dp)

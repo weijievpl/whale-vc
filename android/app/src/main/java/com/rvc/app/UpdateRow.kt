@@ -1,13 +1,11 @@
 package com.rvc.app
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import top.yukonga.miuix.kmp.basic.Text
 import androidx.compose.runtime.Composable
@@ -21,11 +19,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.rvc.app.update.Updater
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.TextButton
 
 /**
  * 设置页「检查更新」行：检查 → 展示更新说明 → 下载（多镜像回退 + SHA-256 校验）→ 拉起系统安装器。
@@ -62,7 +60,8 @@ fun UpdateRow(customUrl: String? = null) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(vertical = 14.dp)
+                // 先可点、后留白：整行都能点，不再只有文字那一条能点中。
+                .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
                 .clickable(enabled = !busy && !downloading, role = Role.Button, onClickLabel = "检查更新") {
                     busy = true
                     status = "检查中…"
@@ -85,20 +84,22 @@ fun UpdateRow(customUrl: String? = null) {
                         }
                         busy = false
                     }
-                },
+                }
+                .padding(vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("检查更新", fontSize = 15.sp, color = GlassPalette.Ink)
-            Spacer(Modifier.weight(1f))
+            Text("检查更新", fontSize = WhaleType.Body, color = GlassPalette.Ink, maxLines = 1)
             Text(
                 status,
-                fontSize = 11.sp,
-                color = if (status.contains("失败") || status.contains("404")) GlassPalette.Primary
+                fontSize = WhaleType.Caption,
+                color = if (status.contains("失败") || status.contains("404")) GlassPalette.Danger
                 else GlassPalette.Ink2,
-                modifier = Modifier.padding(start = 12.dp),
+                textAlign = TextAlign.End,
+                style = WhaleType.Tabular,
+                modifier = Modifier.weight(1f).padding(start = 12.dp),
             )
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(GlassPalette.Line))
+        WhaleHairline()
     }
 
     val info = pending
@@ -106,44 +107,41 @@ fun UpdateRow(customUrl: String? = null) {
     // 改为设置页内联展开，行为可预期、也便于无障碍读屏。
     if (showDialog && info != null) {
         Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(top = 4.dp, bottom = 12.dp)
+            Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            Text(
+                "当前 ${BuildConfig.VERSION_NAME} → ${info.version}" +
+                    if (info.forces()) "（此版本为强制更新）" else "",
+                fontSize = WhaleType.Body,
+                color = GlassPalette.Ink,
+                fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
+            )
+            Text(
+                info.notes.take(800),
+                fontSize = WhaleType.Callout,
+                color = GlassPalette.Ink2,
+            )
+            if (info.size > 0) {
                 Text(
-                    "当前 ${BuildConfig.VERSION_NAME} → ${info.version}" +
-                        if (info.forces()) "（此版本为强制更新）" else "",
-                    fontSize = 12.sp,
-                    color = GlassPalette.Ink2,
+                    "安装包 ${"%.1f".format(info.size / 1048576.0)} MB" +
+                        if (info.sha256.isNotBlank()) " · 已启用 SHA-256 校验" else "",
+                    fontSize = WhaleType.Micro,
+                    color = GlassPalette.Ink3,
                 )
-                Spacer(Modifier.height(8.dp))
+            }
+            if (downloading) {
                 Text(
-                    info.notes.take(800),
-                    fontSize = 13.sp,
-                    color = GlassPalette.Ink,
+                    "下载中 ${(progress * 100).toInt()}%",
+                    fontSize = WhaleType.Caption,
+                    color = GlassPalette.Primary,
+                    style = WhaleType.Tabular,
                 )
-                if (info.size > 0) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "安装包 ${"%.1f".format(info.size / 1048576.0)} MB" +
-                            if (info.sha256.isNotBlank()) " · 已启用 SHA-256 校验" else "",
-                        fontSize = 11.sp,
-                        color = GlassPalette.Ink2,
-                    )
-                }
-                if (downloading) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        "下载中 ${(progress * 100).toInt()}%",
-                        fontSize = 12.sp,
-                        color = GlassPalette.Primary,
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-                TextButton(
-                    text = if (downloading) "下载中…" else "下载并安装",
-                    onClick = {
-                        if (downloading) return@TextButton
+            }
+            WhaleButton(
+                if (downloading) "下载中…" else "下载并安装",
+                onClick = {
+                    if (!downloading) {
                         downloading = true
                         progress = 0f
                         status = "下载中…"
@@ -164,30 +162,41 @@ fun UpdateRow(customUrl: String? = null) {
                                 downloading = false
                             }
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                TextButton(
-                    text = "跳过此版本",
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                style = WhaleButtonStyle.PRIMARY,
+                enabled = !downloading,
+            )
+            // 三个次要出口并排一行，不再和「下载并安装」堆成四个同样重的整行按钮。
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WhaleButton(
+                    "跳过此版本",
                     onClick = {
-                        if (downloading) return@TextButton
                         prefs.edit().putString("update_skip_version", info.version).apply()
                         skipVer = info.version
                         showDialog = false
                         status = "已跳过 ${info.version}"
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.weight(1f),
+                    tier = WhaleButtonTier.SMALL,
+                    enabled = !downloading,
                 )
-                TextButton(
-                    text = "打开发布页",
+                WhaleButton(
+                    "打开发布页",
                     onClick = { Updater.openReleases(ctx) },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.weight(1f),
+                    tier = WhaleButtonTier.SMALL,
                 )
-                TextButton(
-                    text = "稍后",
-                    onClick = { if (!downloading) showDialog = false },
-                    modifier = Modifier.fillMaxWidth(),
+                WhaleButton(
+                    "稍后",
+                    onClick = { showDialog = false },
+                    modifier = Modifier.weight(1f),
+                    tier = WhaleButtonTier.SMALL,
+                    enabled = !downloading,
                 )
+            }
         }
+        WhaleHairline()
     }
 }

@@ -4,30 +4,28 @@
  */
 package com.rvc.app.ui.design
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rvc.app.GlassPalette
+import com.rvc.app.WhaleButton
+import com.rvc.app.WhaleButtonTier
+import com.rvc.app.WhaleType
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -64,14 +62,14 @@ fun WhaleSwitchRow(
         ) {
             Text(
                 text = title,
-                fontSize = 14.5.sp,
+                fontSize = WhaleType.Body,
                 fontWeight = FontWeight.Medium,
                 color = GlassPalette.Ink,
             )
             if (!description.isNullOrBlank()) {
                 Text(
                     text = description,
-                    fontSize = 12.sp,
+                    fontSize = WhaleType.Caption,
                     color = GlassPalette.Ink2,
                     lineHeight = 16.sp,
                 )
@@ -117,42 +115,29 @@ fun WhaleSliderRow(
         ) {
             Text(
                 text = title,
-                fontSize = 14.sp,
+                fontSize = WhaleType.Body,
                 fontWeight = FontWeight.Medium,
                 color = GlassPalette.Ink,
             )
             Spacer(Modifier.weight(1f))
             Text(
                 text = valueLabel,
-                fontSize = 12.5.sp,
-                fontFamily = FontFamily.Monospace,
+                fontSize = WhaleType.Caption,
+                style = WhaleType.Tabular,
                 fontWeight = FontWeight.SemiBold,
                 color = GlassPalette.Primary,
             )
             onReset?.let { reset ->
-                Box(
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 44.dp, minHeight = 32.dp)
-                        .clip(RoundedCornerShape(WhaleTokens.CornerRadius.pill.dp))
-                        .background(GlassPalette.SurfaceAlt)
-                        .clickable(
-                            enabled = enabled,
-                            role = Role.Button,
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                reset()
-                            },
-                        )
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "重置",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = GlassPalette.Ink2,
-                    )
-                }
+                WhaleButton(
+                    "重置",
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        reset()
+                    },
+                    tier = WhaleButtonTier.SMALL,
+                    enabled = enabled,
+                    onClickLabel = "重置$title",
+                )
             }
         }
         Slider(

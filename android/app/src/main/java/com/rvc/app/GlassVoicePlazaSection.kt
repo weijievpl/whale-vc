@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,11 +29,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kyant.capsule.ContinuousRoundedRectangle
 import com.kyant.capsule.continuities.G2Continuity
@@ -77,14 +74,14 @@ internal fun GlassVoicePlazaSection(
     val installedByName = roles.associateBy { it.name.trim().lowercase() }
     val installedById = roles.associateBy { it.modelId.lowercase() }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(ModelLibraryGeometry.GRID_SPACING_DP.dp)) {
         WhaleSectionHeader(
             title = "免费开源音色广场（全芯片通用）",
             subtitle = "开源合规音色（权重 Apache-2.0 · 含语料署名）· 全芯片一键直导",
             action = {
                 Text(
                     text = if (plaza.loading) "同步中…" else "刷新",
-                    fontSize = 12.sp,
+                    fontSize = WhaleType.Caption,
                     fontWeight = FontWeight.SemiBold,
                     color = GlassPalette.Primary,
                     modifier = Modifier
@@ -93,7 +90,7 @@ internal fun GlassVoicePlazaSection(
                         .clickable(enabled = !plaza.loading, role = Role.Button) {
                             scope.launch { VoicePlazaController.loadCatalog(ctx, forceRemote = true) }
                         }
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                 )
             },
         )
@@ -101,13 +98,13 @@ internal fun GlassVoicePlazaSection(
         plaza.activeImport?.let { active ->
             WhaleGlassCard(
                 modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(14.dp),
+                contentPadding = PaddingValues(16.dp),
                 accentBorder = GlassPalette.Primary.copy(alpha = 0.55f),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = active.stage,
-                        fontSize = 12.5.sp,
+                        fontSize = WhaleType.Callout,
                         fontWeight = FontWeight.Medium,
                         color = GlassPalette.Ink,
                         modifier = Modifier.weight(1f),
@@ -116,8 +113,8 @@ internal fun GlassVoicePlazaSection(
                     )
                     Text(
                         text = "${active.percent}%",
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
+                        fontSize = WhaleType.Caption,
+                        style = WhaleType.Tabular,
                         fontWeight = FontWeight.Bold,
                         color = GlassPalette.Primary,
                     )
@@ -133,7 +130,7 @@ internal fun GlassVoicePlazaSection(
         plaza.error?.let { err ->
             Text(
                 text = err,
-                fontSize = 12.sp,
+                fontSize = WhaleType.Caption,
                 color = GlassPalette.Warn,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
@@ -143,7 +140,7 @@ internal fun GlassVoicePlazaSection(
         rows.forEach { pair ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(ModelLibraryGeometry.GRID_SPACING_DP.dp),
             ) {
                 pair.forEach { entry ->
                     val matchedRole = installedById[entry.id.lowercase()]
@@ -162,15 +159,15 @@ internal fun GlassVoicePlazaSection(
                         contentPadding = PaddingValues(12.dp),
                         accentBorder = if (isCurrent) GlassPalette.Primary.copy(alpha = 0.65f) else null,
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
                                     text = entry.name,
-                                    fontSize = 13.5.sp,
+                                    fontSize = WhaleType.Body,
                                     fontWeight = FontWeight.Bold,
                                     color = GlassPalette.Ink,
                                     modifier = Modifier.weight(1f),
@@ -179,12 +176,11 @@ internal fun GlassVoicePlazaSection(
                                 )
                                 Text(
                                     text = entry.license,
-                                    fontSize = 9.5.sp,
-                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = WhaleType.Micro,
                                     fontWeight = FontWeight.SemiBold,
                                     color = GlassPalette.Ok,
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
+                                        .clip(WhaleRadius.Small)
                                         .background(GlassPalette.okSoft())
                                         .then(
                                             if (safeLicenseUrl != null) {
@@ -198,14 +194,14 @@ internal fun GlassVoicePlazaSection(
                                                 }
                                             } else Modifier,
                                         )
-                                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
                                 )
                             }
                             Text(
                                 text = "${entry.sampleRate / 1000} kHz · $totalSize" +
                                     (entry.refF0Hz?.let { " · ${it.toInt()} Hz" } ?: ""),
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
+                                fontSize = WhaleType.Micro,
+                                style = WhaleType.Tabular,
                                 color = GlassPalette.Ink2,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -220,7 +216,7 @@ internal fun GlassVoicePlazaSection(
                                             append("许可详情 ↗")
                                         }
                                     },
-                                    fontSize = 10.sp,
+                                    fontSize = WhaleType.Micro,
                                     color = if (safeLicenseUrl != null) GlassPalette.Primary else GlassPalette.Ink3,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
@@ -282,13 +278,14 @@ internal fun GlassVoicePlazaSection(
                             ) {
                                 Text(
                                     text = btnLabel,
-                                    fontSize = 12.sp,
+                                    fontSize = WhaleType.Caption,
                                     fontWeight = FontWeight.SemiBold,
+                                    style = WhaleType.Tabular,
                                     color = when {
                                         isCurrent -> GlassPalette.Ok
                                         matchedRole != null -> GlassPalette.Primary
                                         anyBusy -> GlassPalette.Ink3
-                                        else -> androidx.compose.ui.graphics.Color.White
+                                        else -> GlassPalette.OnPrimary
                                     },
                                 )
                             }

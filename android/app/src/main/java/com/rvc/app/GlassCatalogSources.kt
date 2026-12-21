@@ -139,7 +139,7 @@ private fun SourceRow(title: String, detail: String, actions: @Composable () -> 
     Row(
         Modifier.fillMaxWidth().heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, color = GlassPalette.Ink, fontSize = WhaleType.Caption, fontWeight = FontWeight(600), maxLines = 1, overflow = TextOverflow.Ellipsis)

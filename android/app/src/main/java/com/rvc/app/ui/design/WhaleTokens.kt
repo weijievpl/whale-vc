@@ -38,6 +38,12 @@ object WhaleTokens {
         const val micro: Float = 11f
         val SCALE: List<Float> = listOf(display, title, headline, body, callout, caption, micro)
 
+        /**
+         * 【T-111】等宽数字的 OpenType 特性名。会跳动的 dB / Hz / ms / 百分比 / 时长一律启用：
+         * 0–9 占同样的宽度，数值变化时后面的内容不再左右抖动。只改数字，不换字体，中文与单位不变形。
+         */
+        const val tabularFigures: String = "tnum"
+
         /** 把旧字号就近收敛到 7 级；等距时取较大一级，保证可读。 */
         fun snap(sp: Float): Float = SCALE.minWith(compareBy<Float> { kotlin.math.abs(it - sp) }.thenByDescending { it })
     }
