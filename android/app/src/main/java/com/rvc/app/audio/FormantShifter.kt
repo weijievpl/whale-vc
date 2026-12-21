@@ -36,6 +36,13 @@ class FormantShifter(maxBlock: Int) {
         const val MIN_PITCH_ST = 2f
         const val RATIO = 0.3f
         private const val HALF = N / 2
+        /** T-107 A3：10 ms 帧、5 帧前瞻；升入每帧 0.4（25 ms）、降出每帧 0.5（20 ms，提前 2 帧开始）。 */
+        const val FRAME = 480
+        const val LOOKAHEAD_FRAMES = 5
+        const val RISE_STEP = 0.4f
+        const val FALL_STEP = 0.5f
+        const val FALL_FRAMES = 2
+        const val PLOSIVE = -1f
 
         /** 自动偏移量：移调 × 0.3，夹在 ±3 半音，按 0.25 半音取整；移调不足 2 半音时为 0。 */
         fun autoShiftSt(pitchShiftSt: Float): Float {
@@ -68,9 +75,88 @@ class FormantShifter(maxBlock: Int) {
     private val cim = FloatArray(N)
     private val gain = FloatArray(HALF + 1)
 
-    /** 静音 / 重置：丢掉历史（下一块按零历史处理）。 */
+    /** 静音 / 重置：丢掉历史（下一块按零历史处理），湿度从零开始。 */
     fun reset() {
         java.util.Arrays.fill(history, 0f)
+        lastWet = 0f
+    }
+
+    // ---- T-107 A3（规格 2C · C3）：按清浊渐变的干湿混合，合成线程单写者、零分配 ----
+
+    private val dry = FloatArray(capacity)
+    private val wetFrames = FloatArray(capacity / FRAME + LOOKAHEAD_FRAMES + 2)
+
+    /** 上一块末尾的湿度（跨块连续）。 */
+    var lastWet = 0f
+        private set
+
+    /**
+     * 先在独立路径算湿声，再 `dry + w·(wet − dry)`：浊音约 25 ms 升入，借前瞻在清辅音前约 20 ms 降到零，
+     * 爆破提前一帧归零，稳定清音逐点等于干声；整块全干时只 [remember]（历史照常推进）。
+     *
+     * @param targets 每帧目标（1 浊音 / 0 清音 / −1 爆破）：前 [frames] 帧对应本块，之后是前瞻帧（不改变状态）
+     * @param solaShift SOLA 对齐位移（采样）：输出样本 s 对应生成器的 s + shift，掩码按它取；负位移读上一块末湿度
+     * @return 是否真的做了偏移
+     */
+    fun processBlend(
+        buffer: FloatArray,
+        n: Int,
+        lookahead: FloatArray?,
+        shiftSt: Float,
+        targets: FloatArray,
+        frames: Int,
+        solaShift: Int,
+    ): Boolean {
+        val total = minOf(targets.size, wetFrames.size)
+        val own = frames.coerceIn(0, total)
+        val start = lastWet
+        var w = start
+        var endW = start
+        var any = start > 0f
+        for (f in 0 until total) {
+            val t = targets[f]
+            val plosiveNext = f + 1 < total && targets[f + 1] == PLOSIVE
+            var unvoicedSoon = false
+            for (k in 1..FALL_FRAMES) if (f + k < total && targets[f + k] <= 0f) unvoicedSoon = true
+            w = when {
+                t == PLOSIVE || plosiveNext -> 0f
+                t <= 0f || unvoicedSoon -> (w - FALL_STEP).coerceAtLeast(0f)
+                else -> (w + RISE_STEP).coerceAtMost(1f)
+            }
+            wetFrames[f] = w
+            if (w > 0f) any = true
+            if (f == own - 1) endW = w
+        }
+        if (own == 0) endW = start
+        if (!any || n <= 0 || n > capacity || n > buffer.size) {
+            remember(buffer, n)
+            lastWet = endW
+            return false
+        }
+        System.arraycopy(buffer, 0, dry, 0, n)
+        val shifted = process(buffer, n, lookahead, shiftSt)
+        lastWet = endW
+        if (!shifted) return false
+        for (s in 0 until n) {
+            val pos = (s + solaShift).toFloat() / FRAME
+            val wt = when {
+                pos < 0f || total == 0 -> start
+                else -> {
+                    val k = pos.toInt()
+                    if (k >= total) wetFrames[total - 1]
+                    else {
+                        val from = if (k == 0) start else wetFrames[k - 1]
+                        from + (wetFrames[k] - from) * (pos - k)
+                    }
+                }
+            }
+            buffer[s] = when {
+                wt <= 0f -> dry[s]
+                wt >= 1f -> buffer[s]
+                else -> dry[s] + wt * (buffer[s] - dry[s])
+            }
+        }
+        return true
     }
 
     /** 不偏移的块也要记住输入尾巴，偏移量再变成非零时历史是对的。 */

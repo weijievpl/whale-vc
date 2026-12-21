@@ -152,3 +152,60 @@ internal class ProsodyCounters {
     /** 【声学 D3】瞬态保护命中次数。 */
     @Volatile var transients: Long = 0L
 }
+
+/**
+ * T-107 A3（Astra v0.9.6 规格 2C · C3）：共振峰偏移的逐帧清浊判定（特征线程，零分配，纯 JVM）。
+ *
+ * 只有「原始与精修 F0 都有声、能量有效、不是耳语 / 爆破、峰值置信度达标」的帧才允许湿声；
+ * 置信度按 RMVPE / FCPE 各自的解码阈值标定双阈：进入 ≥ 1.5 倍且连续 2 帧，退出 ≤ 1 倍；
+ * 没有置信度（未计算 / NaN）的帧一律走干声。结果写成每帧目标：1 浊音、0 清音 / 无效、−1 爆破（提前归零）。
+ */
+internal object FormantVoicing {
+    const val PLOSIVE = -1f
+    const val ENTER_RATIO = 1.5f
+    const val ENTER_FRAMES = 2
+
+    /**
+     * @param start 本块第一个播出帧在窗口里的下标；写出 [count] 个帧（含前瞻帧）
+     * @param confidence 逐帧峰值（null = 未计算 → 全干声）
+     */
+    fun targets(
+        f0Refined: FloatArray,
+        f0Raw: FloatArray,
+        lowEnergy: BooleanArray?,
+        whisper: BooleanArray?,
+        transient: BooleanArray?,
+        confidence: FloatArray?,
+        threshold: Float,
+        start: Int,
+        count: Int,
+        out: FloatArray,
+    ): Int {
+        val n = minOf(count, out.size, f0Refined.size - start, f0Raw.size - start).coerceAtLeast(0)
+        val thr = if (threshold.isFinite() && threshold > 0f) threshold else 0.03f
+        // 进入需要连续 ENTER_FRAMES 帧高置信：从窗口里本块之前的帧开始累计，不跨块存状态。
+        var run = 0
+        var voiced = false
+        val from = (start - ENTER_FRAMES).coerceAtLeast(0)
+        for (i in from until start + n) {
+            val c = confidence?.getOrNull(i) ?: Float.NaN
+            val basic = f0Refined[i] > 0f && f0Raw[i] > 0f &&
+                lowEnergy?.getOrNull(i) != true && whisper?.getOrNull(i) != true && c.isFinite()
+            if (!basic || c <= thr) {
+                run = 0
+                voiced = false
+            } else {
+                if (c >= thr * ENTER_RATIO) run++ else run = 0
+                if (!voiced && run >= ENTER_FRAMES) voiced = true
+            }
+            if (i >= start) {
+                out[i - start] = when {
+                    transient?.getOrNull(i) == true -> PLOSIVE
+                    voiced -> 1f
+                    else -> 0f
+                }
+            }
+        }
+        return n
+    }
+}
