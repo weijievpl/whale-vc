@@ -69,6 +69,13 @@ object BusStatusProjection {
         else -> null
     }
 
+    /**
+     * T-101：首页 Hero 的启动失败投影——未运行、也不在启动中，且有最近一次启动失败原因时返回该原因
+     * （示波器标签显示它、状态字显示「启动失败」）；否则 null，照常显示「待命」。
+     */
+    fun startFailure(running: Boolean, starting: Boolean, engineStartError: String?): String? =
+        engineStartError?.takeIf { !running && !starting && it.isNotBlank() }
+
     /** 启动期 / 建链期注入尚未就绪是预期状态：Hero 不显示「注入断开」，等进度结束再如实判断。 */
     fun heroFault(injectFault: Boolean, startProgress: String?): Boolean = injectFault && startProgress == null
 

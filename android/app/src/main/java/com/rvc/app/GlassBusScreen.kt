@@ -117,6 +117,7 @@ fun GlassBusScreen(
     val engineFailReason by vm.engineFailReason.collectAsStateWithLifecycle()
     val offlineConvert by vm.offlineConvert.collectAsStateWithLifecycle()
     val engineStartStatus by vm.engineStartStatus.collectAsStateWithLifecycle()
+    val engineStartError by vm.engineStartError.collectAsStateWithLifecycle()
     var showOfflineConvert by remember { mutableStateOf(false) }
 
     val running = halActive
@@ -132,6 +133,8 @@ fun GlassBusScreen(
     val startProgress = BusStatusProjection.startProgress(engineStartStatus, injectOpening)
     val starting = startProgress != null
     val heroFault = BusStatusProjection.heroFault(injectFault, startProgress)
+    // T-101：启动失败常驻显示（不是静默回到「待命」），直到下一次启动或改档位。
+    val startFailure = BusStatusProjection.startFailure(running, starting, engineStartError)
     val heroClay = GlassPalette.skin == "clay"
     val light = GlassPalette.themeMode == "light"
     val reduceMotion = LocalGlassReduceMotion.current
@@ -141,7 +144,7 @@ fun GlassBusScreen(
     val heroBorder by animateColorAsState(
         targetValue = when {
             heroClay -> Color.Transparent
-            heroFault -> GlassPalette.Danger.copy(alpha = .55f)
+            heroFault || startFailure != null -> GlassPalette.Danger.copy(alpha = .55f)
             running -> GlassPalette.Primary.copy(alpha = .50f)
             else -> GlassPalette.frostHeroRim()
         },
@@ -150,7 +153,7 @@ fun GlassBusScreen(
     )
 
     // 【去 AI 味 G4】示波器标签只说人话：不再到处挂采样率。
-    val scopeModeLabel = startProgress ?: when {
+    val scopeModeLabel = startProgress ?: startFailure ?: when {
         !running -> "待命"
         engineMode.isNullOrBlank() -> "实时变声"
         else -> UserFacingLabels.executionPath(engineMode)
@@ -294,7 +297,7 @@ fun GlassBusScreen(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
-                                            HeroStatePill(running = running, fault = heroFault, starting = starting)
+                                            HeroStatePill(running = running, fault = heroFault, starting = starting, startFailed = startFailure != null)
                                         }
                                         if (curRole == null) {
                                             Text("点击前往音色广场下载免费音色", fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
@@ -305,6 +308,16 @@ fun GlassBusScreen(
                                                 fontSize = WhaleType.Caption,
                                                 color = GlassPalette.Ink2,
                                                 maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        // T-101：启动失败原因整句常驻（示波器标签单行会被截断），直到下一次启动或改档位。
+                                        if (startFailure != null) {
+                                            Text(
+                                                startFailure,
+                                                fontSize = WhaleType.Caption,
+                                                color = GlassPalette.Danger,
+                                                maxLines = 3,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                         }
@@ -830,15 +843,16 @@ private fun BusLiveTelemetryCard(
 private fun formatSigned(value: Int): String = if (value > 0) "+$value" else value.toString()
 
 @Composable
-private fun HeroStatePill(running: Boolean, fault: Boolean, starting: Boolean = false) {
+private fun HeroStatePill(running: Boolean, fault: Boolean, starting: Boolean = false, startFailed: Boolean = false) {
     val color = when {
-        fault -> GlassPalette.Danger
+        fault || startFailed -> GlassPalette.Danger
         starting -> GlassPalette.Info
         running -> GlassPalette.Ok
         else -> GlassPalette.Ink3
     }
     val text = when {
         fault -> "注入断开"
+        startFailed -> "启动失败"
         starting -> "启动中"
         running -> "变声中"
         else -> "待命就绪"

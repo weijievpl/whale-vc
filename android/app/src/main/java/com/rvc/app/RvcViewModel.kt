@@ -46,6 +46,23 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     /** 非 null = 正在启动变声引擎，首页 Hero 在示波器标签处显示这句进度；启动期结束、失败或停机即清空。 */
     val engineStartStatus: StateFlow<String?> = _engineStartStatus.asStateFlow()
 
+    private val _engineStartError = MutableStateFlow<String?>(null)
+    /**
+     * T-101：最近一次变声启动失败的原因（「变声启动失败：…」）。全局提示几秒后会消失，这里常驻到下一次
+     * 启动或改档位为止，首页 Hero 用它显示「启动失败」，不会静默回到「待命」。
+     */
+    val engineStartError: StateFlow<String?> = _engineStartError.asStateFlow()
+
+    /** T-101：启动失败统一出口——停在待命态、结束启动期进度，原因同时进全局提示与 Hero 常驻状态。 */
+    private fun reportStartFailure(reason: String?, starting: Boolean = true) {
+        val msg = EngineStartFailure.notice(reason, starting)
+        _halActive.value = false
+        startNoticeGate.end()
+        _engineStartStatus.value = null
+        _engineStartError.value = msg
+        _notice.value = msg
+    }
+
     init {
         // M3 preferences replace the old Python block-size selector. Migrate once,
         // preserving only the old default/experimental tier intent.
@@ -494,6 +511,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             else -> "0.30"
         }
         core.prefs.edit().putString("tier", value).apply()
+        // T-101：换了档位，上一次因档位不匹配的启动失败不再适用。
+        _engineStartError.value = null
         _notice.value = when (value) {
             "power_save" -> "省电档：500ms（下次启动生效）"
             "advanced" -> "高级档：250ms（低延迟，下次启动生效）"
@@ -1713,6 +1732,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
           RvcDiagnostics.record("ViewModel.setHalActive active=$active")
         // 【v0.3.6 边界修复】用户主动停止变声时，必须清掉"因后台挂起"的标记。
+        // T-101：新的一次启动 / 停止都清掉上一次的启动失败状态。
+        _engineStartError.value = null
         if (!active) {
             suspendedByBackground = false
             suspendedLocalPreview = false
@@ -1812,6 +1833,16 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 _notice.value = "原生角色校验失败：${roleCheck.exceptionOrNull()?.message ?: "请重新导入该 .pth 角色"}"
                 return@launch
             }
+            // T-101：档位与生成器不匹配（如只有标准档却选了省电档）在启动前就能判定：直接拦下并显式报错，
+            // 不再进引擎后只在日志里抛 NativeEngineException、界面静默回到待命。
+            val tierReason = roleCheck.getOrNull()?.let { role ->
+                val tier = com.rvc.app.nativeengine.NativeEngineConfig.Tier.fromPref(core.prefs.getString("tier", "standard"))
+                runCatching { EngineStartFailure.tierPreflight(role.generatorFrames(role.generatorFor(tier)), tier) }.getOrNull()
+            }
+            if (tierReason != null) {
+                reportStartFailure(tierReason)
+                return@launch
+            }
             // Issue #195：必备基础模型没装就别进引擎启动，直接给出可操作的指引（不闪退、不留半启动状态）。
             val missingBase = withContext(Dispatchers.IO) {
                 val store = com.rvc.app.nativeengine.NativeModelStore()
@@ -1848,6 +1879,12 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     debugLog(msg)
                     _engineDetail.value = msg
                     val now = android.os.SystemClock.elapsedRealtime()
+                    // T-101：引擎启动异常（「试听失败：…」）走统一失败出口，Hero 常驻「启动失败」与原因。
+                    val startFailure = EngineStartFailure.reasonOf(msg)
+                    if (startFailure != null) {
+                        reportStartFailure(startFailure, starting = startNoticeGate.isStarting(now))
+                        return@start
+                    }
                     when (startNoticeGate.route(msg, now)) {
                         EngineStartNoticeGate.Route.INLINE -> _engineStartStatus.value = msg
                         EngineStartNoticeGate.Route.TOAST -> _notice.value = msg
@@ -1863,9 +1900,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             refreshNativePerf()
             // 启动成功不再弹「已启动」：按钮变为「停止变声」+ LIVE、Hero 状态行已经说明；只有失败才弹。
             if (!alive) {
-                startNoticeGate.end()
-                _engineStartStatus.value = null
-                _notice.value = "引擎启动失败：${_engineDetail.value}"
+                // T-101：已有明确原因就沿用，不被之后的「已停止」类状态覆盖。
+                val reason = _engineStartError.value?.let(EngineStartFailure::reasonFromNotice) ?: _engineDetail.value
+                reportStartFailure(reason)
             }
             if (alive) {
                 startArbiter()

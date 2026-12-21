@@ -101,7 +101,8 @@ class EngineStartNoticeGateTest {
         assertFalse("onStatus 不得再无条件弹全局提示", Regex("\\n\\s*_notice\\.value = msg\\s*\\n").containsMatchIn(body))
         assertFalse("启动成功不再弹「已启动」", vm.contains("原生 48kHz 角色试听已启动："))
         assertFalse("建立注入通道的进度改由页内显示", vm.contains("_notice.value = \"正在建立注入通道…\""))
-        assertTrue("失败仍必须弹", vm.contains("_notice.value = \"引擎启动失败：\${_engineDetail.value}\""))
+        // T-101：启动失败统一走 reportStartFailure（全局提示 + Hero 常驻），措辞「变声启动失败：原因」。
+        assertTrue("失败仍必须弹", vm.contains("_notice.value = msg") && vm.contains("reportStartFailure(reason)"))
         assertTrue("停机与启动失败都要结束启动期", Regex("startNoticeGate\\.end\\(\\)").findAll(vm).count() >= 2)
         // 字段必须在所有 init 之前声明，构造期任何路径读到它都已初始化。
         assertTrue(vm.indexOf("private val startNoticeGate = EngineStartNoticeGate()") < vm.indexOf("    init {"))
@@ -116,8 +117,8 @@ class EngineStartNoticeGateTest {
     fun busHeroShowsStartProgressInlineOnly() {
         val bus = File("src/main/java/com/rvc/app/GlassBusScreen.kt").readText()
         assertTrue(bus.contains("BusStatusProjection.startProgress(engineStartStatus, injectOpening)"))
-        assertTrue("进度显示在示波器标签处，不改布局高度", bus.contains("val scopeModeLabel = startProgress ?: when"))
-        assertTrue(bus.contains("HeroStatePill(running = running, fault = heroFault, starting = starting)"))
+        assertTrue("进度显示在示波器标签处，不改布局高度", bus.contains("val scopeModeLabel = startProgress ?: startFailure ?: when"))
+        assertTrue(bus.contains("HeroStatePill(running = running, fault = heroFault, starting = starting, startFailed = startFailure != null)"))
         assertTrue(bus.contains(".heroCtaSurface(running = running, fault = heroFault"))
         assertTrue("链路卡仍如实显示注入状态", bus.contains("injectFault = injectFault,"))
         val widgets = File("src/main/java/com/rvc/app/GlassWidgets.kt").readText()
