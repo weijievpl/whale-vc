@@ -220,8 +220,11 @@ class ShellMicReaderTest {
     @Test fun hungReadersAcrossSessionsAreCappedByTheThreadBudget() {
         val budget = ShellMicThreadBudget(1)
         val release = CountDownLatch(1)
-        val a = reader(budget) { _, _, _, _ -> release.await(); 0 }
+        val entered = CountDownLatch(1)
+        val a = reader(budget) { _, _, _, _ -> entered.countDown(); release.await(); 0 }
         assertTrue(a.arm(1L) > 0L)
+        // 等读取线程真的挂进远端调用再停机（否则它直接退出、归还预算）。
+        assertTrue(entered.await(2, TimeUnit.SECONDS))
         a.shutdown()
         val b = reader(budget) { _, _, _, _ -> 0 }
         assertEquals("旧会话读取线程仍挂在远端：新会话不再增开", 0L, b.arm(2L))
