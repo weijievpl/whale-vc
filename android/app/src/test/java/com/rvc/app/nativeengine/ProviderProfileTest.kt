@@ -86,7 +86,8 @@ class ProviderProfileTest {
         assertTrue(engine.contains("@Volatile var backendInUse: String = \"CPU\"; private set"))
         assertFalse("不再在建会话或 run 成功后宣称 QNN", engine.contains("backendInUse = \"QNN\""))
         assertTrue("无证据关掉候选、标 CPU", engine.contains("if (!placement.npuEvidence) {") && engine.contains("runCatching { qnnNow.closeOwned() }"))
-        assertTrue("热切目标同样要证据", engine.contains("if (!targetPlacement.npuEvidence) {"))
+        // T-108 N2b：热切目标的候选改为切换生效后后台探测，同样要证据。
+        assertTrue("热切目标同样要证据", engine.contains("if (!evidence.npuEvidence || !running || activeGenerator !== session) {"))
         assertTrue("报告头写放置证据", engine.contains("append(\" · 放置 \").append(placement.summary())"))
         val qnn = src("nativeengine/NativeQnn.kt")
         val admit = qnn.substringAfter("fun admit(").substringBefore("const val PROBE_RUNS")
