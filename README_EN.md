@@ -25,7 +25,7 @@ WhaleVC converts your voice into any RVC voice model as you speak — entirely o
    - Try `main`: open a successful [verify workflow run](https://github.com/weijievpl/whale-vc/actions/workflows/verify.yml) and download the `design-preview-apk` artifact (package `com.whalevc.design`; installs alongside the release build and is kept for 7 days).
 2. **Grant permissions** following the first-run guide: microphone, notifications, and unrestricted background battery. Rootless injection also requires [Shizuku](https://github.com/RikkaApps/Shizuku).
 3. **Install base models** in *Settings → Native engine*: download or import `HuBERT` and `RMVPE` locally. Network access happens only when you initiate it.
-4. **Pick a voice** in *Models*: choose from **My models | Built-in | ModelScope**. Built-in voices have covers and some can be previewed before download. You can also tap **+ Import model** to load a stock RVC `.pth` (optionally with `.index`) or a `.zip` pack.
+4. **Pick a voice** in *Models*: choose from **My models | Built-in | ModelScope**. All 11 built-in voices have covers, and 11/11 can be previewed before download. You can also tap **+ Import model** to load a stock RVC `.pth` (optionally with `.index`) or a `.zip` pack.
 5. **Build a voiceprint (recommended)**: at the top of the *Rack* tab, tap the 5-second voiceprint prompt and read along. WhaleVC computes the pitch shift for you; afterwards one tap on a *Scene presets* card applies both the rack settings and the pitch shift.
 6. **Start voice changing** from the *Bus* tab with one tap. WhaleVC tries Shizuku first, then Root; if neither works, local monitoring remains available. Monitor playback can be toggled independently from Home or the Dynamic Island.
 
@@ -43,6 +43,7 @@ WhaleVC converts your voice into any RVC voice model as you speak — entirely o
 | Two-stage rack, de-esser, scene presets | ✅ v0.9.5 | EQ / compressor / reverb now act after conversion; 9 one-tap scene presets |
 | Personal voiceprint and auto pitch on model switch | ✅ v0.9.5 | 5-second quick or 25-second fine calibration in an immersive recorder sheet |
 | Licensed built-in voice library | ✅ v0.9.5 | 11 permissively licensed voices, all with covers; 11/11 can be previewed before download |
+| Custom covers and batch import for My models | 🧪 pending device check | Pick an image from the system gallery (center-cropped square, saved as WebP, resettable); several `.pth` / `.zip` files are queued and converted one by one |
 | Custom model-repository subscriptions | 🧪 pending device check | Only the official source by default; add your own public HTTPS `catalog.json` (same SHA-256-verified download flow); custom sources are their maintainers' responsibility |
 | Multi-core parallel inference and 120 Hz UI | ✅ v0.9.5 | HuBERT and pitch run in parallel; no full-screen offscreen blur |
 | Reproducible RNNoise v0.2 build | ✅ v0.9.5 | Official Xiph source compiled via CMake; prebuilt binary removed |

@@ -56,9 +56,9 @@ class EngineStartFailureTest {
         assertNull(BusStatusProjection.startFailure(running = false, starting = false, engineStartError = null))
         val bus = src("GlassBusScreen.kt")
         assertTrue(bus.contains("val startFailure = BusStatusProjection.startFailure(running, starting, engineStartError)"))
-        assertTrue(bus.contains("startFailed -> \"启动失败\""))
-        assertTrue("原因整句常驻 Hero", bus.contains("startFailure,\n") && bus.contains("color = GlassPalette.Danger,\n                                                maxLines = 3,"))
-        assertTrue(bus.contains("val scopeModeLabel = startProgress ?: startFailure ?: when {"))
+        assertTrue(bus.contains("failedLabel != null -> failedLabel"))
+        assertTrue("原因整句常驻 Hero", bus.contains("EngineStartFailure.heroDetail(startFailure),\n") && bus.contains("color = GlassPalette.Danger,\n                                                maxLines = 3,"))
+        assertTrue(bus.contains("val scopeModeLabel = startProgress ?: startFailureLabel ?: when {"))
     }
 
     @Test fun viewModelRoutesEveryStartFailureThroughOneVisibleExit() {

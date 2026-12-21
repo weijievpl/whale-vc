@@ -201,6 +201,7 @@ fun WaveCanvas(
     accent: Color,
     modifier: Modifier = Modifier,
     modeLabel: String? = null,
+    modeLabelColor: Color? = null,
 ) {
     val scopeShape = RoundedCornerShape(GlassPalette.wellRadius().dp)
     val gridCol = GlassPalette.Line
@@ -282,11 +283,16 @@ fun WaveCanvas(
             Box(Modifier.width(10.dp).height(2.5.dp).clip(CircleShape).background(accent))
             Spacer(Modifier.width(4.dp))
             Text("输出", fontSize = 10.sp, color = GlassPalette.Ink2, fontWeight = FontWeight(500))
-            Spacer(Modifier.weight(1f))
+            // T-106：模式徽标自己占满剩余宽度并右对齐、左侧固定留白——长标签只会在自己的格子里省略，
+            // 不会再把「输出」和标签挤成「输出变声启动失败…」一串（旧写法 Spacer(weight) 被长文本挤成 0 宽）。
             Text(
                 text = modeLabel ?: if (running) "48 kHz · LIVE" else "48 kHz · 待命",
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.End,
                 fontSize = 10.sp,
-                color = if (running) accent else GlassPalette.Ink3,
+                color = modeLabelColor ?: if (running) accent else GlassPalette.Ink3,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight(600),
                 // 第一波 1b：启动进度（如「原生角色就绪：长音色名 · 300ms」）也走这里，单行省略不挤图例。
