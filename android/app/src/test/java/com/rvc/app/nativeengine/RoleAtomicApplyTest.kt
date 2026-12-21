@@ -72,10 +72,10 @@ class RoleAtomicApplyTest {
         fun run(gapBlocks: Long): FloatArray {
             val d = AdaptiveFrameDriver.forRole(t, 180f, "k", AdaptiveFrameDriver.Counters())
             repeat(80) { step(d, it.toLong(), 150f) }
-            step(d, 80L + gapBlocks, 700f)
+            repeat(5) { step(d, 80L + gapBlocks + it, 700f) }
             return outputs(d)
         }
-        val fresh = outputs(AdaptiveFrameDriver.forRole(t, 180f, "k", AdaptiveFrameDriver.Counters()).also { step(it, 0L, 700f) })
+        val fresh = outputs(AdaptiveFrameDriver.forRole(t, 180f, "k", AdaptiveFrameDriver.Counters()).also { f -> repeat(5) { step(f, it.toLong(), 700f) } })
         val longGap = (AdaptiveFrameDriver.LONG_GAP_MS / (block * 10L)) + 1
         assertArrayEquals("长静音后恢复：与全新驱动一致", fresh, run(longGap), 0f)
         assertFalse("句间短停顿：25 秒中位照常承接", fresh.contentEquals(run(2)))
