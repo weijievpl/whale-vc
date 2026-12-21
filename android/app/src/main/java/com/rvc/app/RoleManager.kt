@@ -522,7 +522,12 @@ object RoleManager {
                     val w = info.size.width
                     val h = info.size.height
                     require(CustomCoverPolicy.acceptableSource(w, h)) { "图片尺寸过大（${w}×${h}）" }
-                    decoder.setTargetSampleSize(CustomCoverPolicy.sampleSize(w, h))
+                    // 复审 #7：同时按短边与内存预算（按本机堆上限收紧）算采样，超长图不整幅解进内存。
+                    val sample = CustomCoverPolicy.sampleSize(
+                        w, h, maxDecodePixels = CustomCoverPolicy.decodeBudgetPixels(Runtime.getRuntime().maxMemory()),
+                    )
+                    require(CustomCoverPolicy.thickEnough(w, h, sample)) { "图片过于细长（${w}×${h}），请先裁剪后再设为封面" }
+                    decoder.setTargetSampleSize(sample)
                     decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
                 }
             }.getOrElse { throw IllegalArgumentException(it.message?.takeIf { m -> m.startsWith("图片") } ?: "所选文件不是可读取的图片") }
@@ -683,23 +688,77 @@ object RoleManager {
         allowSingleTier: Boolean,
         /** P0：生成器文件名 → 输出采样率（导入干跑实测）；写入 manifest 的 output_sr，空则不写。 */
         outputSampleRates: Map<String, Int> = emptyMap(),
-    ): String = synchronized(recoveryLock) {
+    ): String = registerImportedRoleDetailed(
+        filesDir, vid, generatorStd, generatorB50, indexBin, sr, version, allowSingleTier, outputSampleRates,
+    ).id
+
+    /**
+     * 复审 #9：注册并说明结果——新建 / 同一份权重复用 / 重名冲突另起新 ID（见 [RoleRegistrationPolicy]）。
+     * 重名但权重不同时绝不复用、绝不改写已有角色；复用时清掉本次暂存目录。
+     */
+    fun registerImportedRoleDetailed(
+        filesDir: File,
+        vid: String,
+        generatorStd: File?,
+        generatorB50: File?,
+        indexBin: File?,
+        sr: Int,
+        version: String,
+        allowSingleTier: Boolean,
+        outputSampleRates: Map<String, Int> = emptyMap(),
+    ): RoleRegistrationPolicy.Registration = synchronized(recoveryLock) {
         ArchivePathSafety.validateModelId(vid)
-        val generators = listOfNotNull(generatorStd, generatorB50)
+        var generators = listOfNotNull(generatorStd, generatorB50)
         require(generators.isNotEmpty() && (!allowSingleTier && generators.size == 2 || allowSingleTier)) { "至少需要一个生成器档位" }
         val root = rolesDir(filesDir).canonicalFile
-        val dest = ArchivePathSafety.resolveContained(root, vid)
-        if (isValidInstalledRole(dest, vid) && isStreamQdqRole(dest)) return@synchronized vid
+        val existing = ArchivePathSafety.resolveContained(root, vid)
         val staging = generators.first().parentFile ?: throw IllegalArgumentException("生成器文件无父目录：${generators.first().name}")
+        var targetId = vid
+        var outcome = RoleRegistrationPolicy.Outcome.CREATED
+        if (isValidInstalledRole(existing, vid) && isStreamQdqRole(existing)) {
+            val installed = runCatching { readExpected(readBoundedManifest(File(existing, "manifest.json"))) }.getOrDefault(emptyMap())
+            val staged = generators.filter { it.isFile }.associate { it.name to sha256(it) }
+            if (RoleRegistrationPolicy.sameWeights(installed, staged)) {
+                if (staging.name.startsWith(".pth-stage-") && staging.canonicalFile.parentFile == root) {
+                    runCatching { staging.deleteRecursively() }
+                }
+                return@synchronized RoleRegistrationPolicy.Registration(vid, RoleRegistrationPolicy.Outcome.REUSED_SAME)
+            }
+            targetId = RoleRegistrationPolicy.uniqueId(vid) { candidate ->
+                runCatching { ArchivePathSafety.validateModelId(candidate) }.isFailure ||
+                    ArchivePathSafety.resolveContained(root, candidate).exists()
+            }
+            outcome = RoleRegistrationPolicy.Outcome.RENAMED_CONFLICT
+            android.util.Log.i("RoleManager", "same-name role \"$vid\" has different weights; registering as \"$targetId\"")
+        }
         require(staging.canonicalFile.parentFile == root) { "暂存目录必须直接位于 roles 目录内" }
         require(staging.name.startsWith(".pth-stage-")) { "暂存目录名无效：${staging.name}" }
         require(generators.all { it.parentFile?.canonicalFile == staging.canonicalFile && it.isFile && it.length() > 0 }) { "生成器文件无效或不在同一暂存目录" }
+        // 重名另存：暂存里以原 ID 开头的生成器 / 索引文件改成新 ID 前缀（安装器要求生成器名以角色 ID 开头）。
+        fun renamedForTarget(f: File?): File? {
+            if (f == null || targetId == vid || !f.name.startsWith(vid)) return f
+            if (f.parentFile?.canonicalFile != staging.canonicalFile) return f
+            val renamed = File(staging, targetId + f.name.removePrefix(vid))
+            require(f.renameTo(renamed)) { "重名另存时无法重命名暂存文件：${f.name}" }
+            return renamed
+        }
+        val rateByOldName = outputSampleRates
+        val oldStdName = generatorStd?.name
+        val oldB50Name = generatorB50?.name
+        val generatorStd = renamedForTarget(generatorStd)
+        val generatorB50 = renamedForTarget(generatorB50)
+        val indexBin = renamedForTarget(indexBin)
+        val outputSampleRates = buildMap {
+            if (oldStdName != null && generatorStd != null) rateByOldName[oldStdName]?.let { r -> put(generatorStd.name, r) }
+            if (oldB50Name != null && generatorB50 != null) rateByOldName[oldB50Name]?.let { r -> put(generatorB50.name, r) }
+        }
+        generators = listOfNotNull(generatorStd, generatorB50)
         val stagedIndex = when {
             indexBin == null -> null
             indexBin.parentFile?.canonicalFile == staging.canonicalFile -> indexBin
             else -> {
                 require(indexBin.isFile && indexBin.length() > 0) { "索引文件无效：${indexBin.name}" }
-                File(staging, "${vid}_stream_index.bin").also { target ->
+                File(staging, "${targetId}_stream_index.bin").also { target ->
                     indexBin.inputStream().use { input -> target.outputStream().use { output -> input.copyTo(output, 64 * 1024) } }
                     require(target.length() == indexBin.length()) { "索引拷贝不完整" }
                 }
@@ -708,7 +767,7 @@ object RoleManager {
         try {
             val files = generators + listOfNotNull(stagedIndex)
             val manifest = JSONObject().apply {
-                put("model_id", vid); put("name", vid); put("author", "第三方（端上直导）")
+                put("model_id", targetId); put("name", targetId); put("author", "第三方（端上直导）")
                 put("license", "第三方模型，使用前请确认授权"); put("runtime", "stream-qdq")
                 put("rvc_version", version); put("sr", sr)
                 generatorStd?.let { put("generator", it.name) }
@@ -726,8 +785,8 @@ object RoleManager {
             require(manifestText.toByteArray(Charsets.UTF_8).size <= MAX_MANIFEST_BYTES) { "manifest.json 超过 256 KiB 上限" }
             File(staging, "manifest.json").writeText(manifestText)
             verifyFiles(staging, readExpected(readBoundedManifest(File(staging, "manifest.json"))))
-            PthInstall.publish(root, staging, vid)
-            vid
+            PthInstall.publish(root, staging, targetId)
+            RoleRegistrationPolicy.Registration(targetId, outcome)
         } catch (e: Exception) {
             runCatching { if (staging.exists()) staging.deleteRecursively() }
             throw e

@@ -106,12 +106,12 @@ class CatalogSourcesTest {
 
     @Test fun libraryShowsDisclaimerAndCustomEntriesUseTheOfficialCardAndDownloadFlow() {
         val screen = src("GlassRealModelScreen.kt")
-        val refresh = screen.substringAfter("fun refreshBuiltInModels() {").substringBefore("fun startBuiltinDownload(")
+        val refresh = screen.substringAfter("fun refreshBuiltInModels(force: Boolean = false) {").substringBefore("fun startBuiltinDownload(")
         assertTrue(refresh.contains("ModelHubNetwork.fetchCustomCatalog(source.url)"))
         assertTrue("只拉已启用的源", refresh.contains("customSources.filter { it.enabled }"))
-        assertTrue(refresh.contains("CatalogSources.merge(officialEntries,"))
-        assertTrue("官方拉取失败时不被自定义源挤掉", refresh.contains("official.entries.ifEmpty {"))
-        assertTrue(refresh.contains("vm.setCustomCatalogIds(merged.origins.keys)"))
+        assertTrue("复审 #8：按代际应用、官方失败沿用最近成功的官方列表", refresh.contains("CatalogSources.applyRefresh("))
+        assertTrue(refresh.contains("?: return@launch"))
+        assertTrue(refresh.contains("vm.setCustomCatalogIds(applied.origins.keys)"))
         val note = screen.substringAfter("if (customSources.any { it.enabled }) {").substringBefore("if (githubLoading && githubEntries.isEmpty())")
         assertTrue("启用自定义源时常驻免责声明", note.contains("Text(CatalogSources.DISCLAIMER"))
         assertEquals("自定义仓库内容由源维护者负责，请确保仅使用已获授权的音色模型", CatalogSources.DISCLAIMER)

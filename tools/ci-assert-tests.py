@@ -148,7 +148,8 @@ import xml.etree.ElementTree as ET
 # B06 shell-mic Binder pull moved off rvc-capture (one reader thread per session, 3x960 SPSC ring with generation tags, first-packet handoff, 25 real remote empties, reply timeout revoke, no-wait stop) (+8=1764); only increase.
 # B07 buffer ownership: hop passed without copy, SOLA output/tail/prior reused (pointwise-identical vs allocating), silence + cross-thread envelope ring, capture/playback no per-block arrays (+8=1772); only increase.
 # Astra audit fixes #1-#4: shell-mic handoff only after the slot is written, per-generation reader state + whole-generation empty fallback, start/stop/local reopen on a control thread with cross-session thread budget, lock-free single-writer playback/capture telemetry, Oboe fault cleanup off rvc-playback (+17=1789); only increase.
-DEFAULT_MIN_TESTS = 1789
+# Astra audit fixes #5-#9 + issue #195: streaming offline WAV (latency skip + EOF trim, bounded queue), offline/realtime shared atomic lease, temp-file atomic commit after cancel recheck, writer closes on flush failure, post-rack released by worker-exit callback, cover decode memory budget, atomic catalog view with request generations, same-name role registration outcomes, plain-language import errors + real base-model settings entry (+17=1806); only increase.
+DEFAULT_MIN_TESTS = 1806
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

@@ -389,7 +389,7 @@ object AppAudioPreview {
         //   保留这一句只是为了让用户在绝大多数情况下立刻看到提示、不必等几秒。
         if (PreviewSession.isDiagActive()) {
             PreviewSession.noteStartRejectedByDiag()
-            val msg = "诊断自检正在占用音频资源，请等它结束后再开启变声"
+            val msg = PreviewSession.busyMessage()
             runCatching { core.logNative("[p1-a] 拒绝启动：$msg") }
             onStatus(msg)
             return
@@ -477,7 +477,7 @@ object AppAudioPreview {
                 recorder = null
                 player = null
             }
-            val msg = "诊断自检正在占用音频资源，请等它结束后再开启变声"
+            val msg = PreviewSession.busyMessage()
             runCatching { core.logNative("[p1-a2] beginIfNoDiag 拒绝：诊断租约已生效，已完整回滚") }
             onStatus(msg)
             return

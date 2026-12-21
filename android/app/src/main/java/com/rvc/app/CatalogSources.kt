@@ -82,6 +82,8 @@ object CatalogSources {
         val origins: Map<String, String>,
         /** 因与官方或更早的源 id 冲突而丢弃的自定义条目数。 */
         val droppedDuplicates: Int,
+        /** 自定义源条目 id → 源地址（停用 / 删除源时按地址剔除）。 */
+        val originUrls: Map<String, String> = emptyMap(),
     )
 
     /** 官方在前、自定义按订阅顺序；同 id 先到先得。 */
@@ -92,6 +94,7 @@ object CatalogSources {
         val seen = HashSet<String>()
         val entries = ArrayList<UniversalVoiceCatalog.UniversalVoiceEntry>()
         val origins = LinkedHashMap<String, String>()
+        val urls = LinkedHashMap<String, String>()
         for (e in official) if (seen.add(e.id)) entries += e
         var dropped = 0
         for ((source, list) in customs) {
@@ -99,11 +102,64 @@ object CatalogSources {
                 if (seen.add(e.id)) {
                     entries += e
                     origins[e.id] = source.label
+                    urls[e.id] = source.url
                 } else {
                     dropped++
                 }
             }
         }
-        return Merged(entries, origins, dropped)
+        return Merged(entries, origins, dropped, urls)
+    }
+
+    /**
+     * 复审 #8：目录页的可见状态——条目、来源映射、最近一次**成功**拉到的官方列表、请求代际——
+     * 作为一个不可变值一起发布，不会出现「列表是旧的、来源计数是新的」的半更新。
+     */
+    data class View(
+        val entries: List<UniversalVoiceCatalog.UniversalVoiceEntry> = emptyList(),
+        /** 自定义源条目 id → 来源名。 */
+        val origins: Map<String, String> = emptyMap(),
+        /** 自定义源条目 id → 源地址。 */
+        val originUrls: Map<String, String> = emptyMap(),
+        /** 最近一次成功的官方列表（官方拉取失败时沿用它，绝不把自定义条目混进来）。 */
+        val lastOfficial: List<UniversalVoiceCatalog.UniversalVoiceEntry> = emptyList(),
+        /** 最新一次刷新请求的代际；只有这一代的结果能被应用。 */
+        val requestGen: Long = 0L,
+        val droppedDuplicates: Int = 0,
+    ) {
+        val officialCount: Int get() = entries.size - origins.size
+    }
+
+    /** 发起一次刷新：代际 +1，之前所有在途请求的结果作废。 */
+    fun beginRefresh(view: View): View = view.copy(requestGen = view.requestGen + 1)
+
+    /**
+     * 应用第 [gen] 代刷新结果；不是最新一代返回 null（旧请求不得覆盖新设置）。
+     * [currentSources] 是**应用时**的订阅设置：拉取期间被停用 / 删除的源，其条目不会被带回来。
+     */
+    fun applyRefresh(
+        view: View,
+        gen: Long,
+        official: List<UniversalVoiceCatalog.UniversalVoiceEntry>,
+        customs: List<Pair<Source, List<UniversalVoiceCatalog.UniversalVoiceEntry>>>,
+        currentSources: List<Source>,
+    ): View? {
+        if (gen != view.requestGen) return null
+        val lastOfficial = official.ifEmpty { view.lastOfficial }
+        val enabled = currentSources.filter { it.enabled }.map { it.url }.toSet()
+        val merged = merge(lastOfficial, customs.filter { (source, _) -> source.url in enabled })
+        return View(merged.entries, merged.origins, merged.originUrls, lastOfficial, gen, merged.droppedDuplicates)
+    }
+
+    /** 订阅设置变化：停用 / 删除的源，其条目立刻从可见列表剔除（不等下一次网络刷新）。 */
+    fun withSources(view: View, sources: List<Source>): View {
+        val enabled = sources.filter { it.enabled }.map { it.url }.toSet()
+        val gone = view.originUrls.filterValues { it !in enabled }.keys
+        if (gone.isEmpty()) return view
+        return view.copy(
+            entries = view.entries.filter { it.id !in gone },
+            origins = view.origins - gone,
+            originUrls = view.originUrls - gone,
+        )
     }
 }

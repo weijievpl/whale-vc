@@ -143,14 +143,16 @@ internal fun GlassRealModelScreen(
             ?: GitHubModelSource.fromRepository("${GitHubModelSource.DEFAULT_OWNER}/${GitHubModelSource.DEFAULT_REPO}")?.catalogUrl
             ?: ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL)
     }
-    var githubEntries by remember { mutableStateOf(emptyList<UniversalVoiceCatalog.UniversalVoiceEntry>()) }
+    // 复审 #8：条目 / 来源 / 最近成功官方列表 / 请求代际作为一个值原子发布。
+    var catalogView by remember { mutableStateOf(CatalogSources.View()) }
+    val githubEntries = catalogView.entries
+    val catalogOrigins = catalogView.origins
     var githubError by remember { mutableStateOf<String?>(null) }
     var githubLoading by remember { mutableStateOf(false) }
     // PR 4：自定义模型仓库订阅（默认空：只有官方源）。
     var customSources by remember {
         mutableStateOf(CatalogSources.decode(AppPrefs.of(context, PrefStore.MAIN).getString(CatalogSources.PREF_KEY, null)))
     }
-    var catalogOrigins by remember { mutableStateOf(emptyMap<String, String>()) }
     var customIssues by remember { mutableStateOf(emptyList<String>()) }
     var showSources by remember { mutableStateOf(false) }
     var sourcesChanged by remember { mutableStateOf(false) }
@@ -207,35 +209,37 @@ internal fun GlassRealModelScreen(
         if (uris.isNotEmpty()) vm.importBatch(uris)
     }
 
-    fun refreshBuiltInModels() {
-        if (githubLoading) return
+    /** [force] = 订阅设置变了：即使上一次还在加载也重新发起（旧请求的结果按代际作废）。 */
+    fun refreshBuiltInModels(force: Boolean = false) {
+        if (githubLoading && !force) return
         githubInput = AppPrefs.of(context, PrefStore.MAIN)
             .getString(PREF_GITHUB_CATALOG, ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL)
             ?: ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL
+        val begun = CatalogSources.beginRefresh(catalogView)
+        catalogView = begun
+        val gen = begun.requestGen
         githubLoading = true
         githubError = null
+        val officialUrl = githubInput
         val enabledSources = customSources.filter { it.enabled }
         scope.launch {
             // 官方与已启用的自定义源并行拉取；合并时官方优先、同 id 先到先得（自定义条目不能冒名覆盖官方音色）。
             val (official, customs) = withContext(Dispatchers.IO) {
                 coroutineScope {
-                    val o = async { ModelHubNetwork.fetchGitHubCatalog(githubInput) }
+                    val o = async { ModelHubNetwork.fetchGitHubCatalog(officialUrl) }
                     val c = enabledSources.map { source -> async { source to ModelHubNetwork.fetchCustomCatalog(source.url) } }
                     o.await() to c.awaitAll()
                 }
             }
-            // 官方这次没拉到（断网 / 超时）时沿用上一次的官方条目，不让自定义源把官方列表挤掉。
-            val previousOrigins = catalogOrigins
-            val officialEntries = official.entries.ifEmpty { githubEntries.filter { it.id !in previousOrigins } }
-            val merged = CatalogSources.merge(officialEntries, customs.map { (source, r) -> source to r.entries })
-            val result = GitHubVoiceCatalogClient.Result(merged.entries, official.error)
-            vm.setCustomCatalogIds(merged.origins.keys)
-            catalogOrigins = merged.origins
+            // 官方这次没拉到（断网 / 超时）时沿用最近一次成功的官方列表；只认最新一代请求，且按应用时的订阅设置过滤。
+            val applied = CatalogSources.applyRefresh(
+                catalogView, gen, official.entries, customs.map { (source, r) -> source to r.entries }, customSources,
+            ) ?: return@launch
+            catalogView = applied
+            vm.setCustomCatalogIds(applied.origins.keys)
             customIssues = customs.mapNotNull { (source, r) -> r.error?.let { "${source.label}：$it" } } +
-                listOfNotNull(merged.droppedDuplicates.takeIf { it > 0 }?.let { "$it 个自定义条目与已有音色同 ID，已忽略" })
-            // 刷新失败（断网 / 超时）时保留上一次拿到的目录，只提示原因，不把列表清空。
-            if (result.entries.isNotEmpty() || githubEntries.isEmpty()) githubEntries = result.entries
-            githubError = result.error
+                listOfNotNull(applied.droppedDuplicates.takeIf { it > 0 }?.let { "$it 个自定义条目与已有音色同 ID，已忽略" })
+            githubError = official.error
             githubLoading = false
         }
     }
@@ -499,7 +503,7 @@ internal fun GlassRealModelScreen(
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     githubError?.let { "刷新失败，显示上次的列表：$it" } ?: if (catalogOrigins.isEmpty()) "官方精选 · 共 ${githubEntries.size} 个音色"
-                                    else "官方精选 ${githubEntries.size - catalogOrigins.size} · 自定义源 ${catalogOrigins.size} 个音色",
+                                    else "官方精选 ${catalogView.officialCount} · 自定义源 ${catalogOrigins.size} 个音色",
                                     color = if (githubError != null) GlassPalette.Warn else GlassPalette.Ink3,
                                     fontSize = WhaleType.Micro,
                                     maxLines = 1,
@@ -747,6 +751,9 @@ internal fun GlassRealModelScreen(
             officialUrl = githubInput,
             onChange = { next ->
                 customSources = next
+                // 停用 / 删除的源立即从列表剔除，归属表同步更新。
+                catalogView = CatalogSources.withSources(catalogView, next)
+                vm.setCustomCatalogIds(catalogView.origins.keys)
                 sourcesChanged = true
                 AppPrefs.of(context, PrefStore.MAIN).edit().putString(CatalogSources.PREF_KEY, CatalogSources.encode(next)).apply()
             },
@@ -755,7 +762,7 @@ internal fun GlassRealModelScreen(
                 // 关闭时才重新拉取一次目录（连续增删不会触发多次网络请求）。
                 if (sourcesChanged) {
                     sourcesChanged = false
-                    refreshBuiltInModels()
+                    refreshBuiltInModels(force = true)
                 }
             },
         )

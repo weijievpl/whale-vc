@@ -301,7 +301,7 @@ object VoicePlazaController {
 
                 currentCoroutineContext().ensureActive()
                 publish("正在注册音色与声纹基频…", 97)
-                val registeredId = RoleManager.registerImportedRole(
+                val registration = RoleManager.registerImportedRoleDetailed(
                     filesDir = appCtx.filesDir,
                     vid = result.vid,
                     generatorStd = result.generatorStd,
@@ -312,21 +312,35 @@ object VoicePlazaController {
                     allowSingleTier = true,
                     outputSampleRates = result.outputSampleRates,
                 )
+                val registeredId = registration.id
                 val installedDir = File(RoleManager.rolesDir(appCtx.filesDir), registeredId)
-                runCatching { UniversalVoiceImportPlan.applyCatalogReference(plan, installedDir) }
-                // 归属与分类随安装一并落盘：角色 ID 由显示名生成、与目录 ID 不同，音色库靠这份关联判定「已安装」；
-                // 目录标签（角色模型 / 全音域 / 男女声）作为分类初值，不覆盖用户编辑过的标签。
-                runCatching { BuiltinVoiceLink.write(installedDir, BuiltinVoiceLink.identityOf(entry)) }
-                runCatching { RoleMetaStore.forFilesDir(appCtx.filesDir).seedTagsIfEmpty(registeredId, entry.tags) }
-                entry.defaultPreset?.let { PresetStore.saveBuiltin(appCtx, registeredId, it) }
-                // 封面联动：目录带封面时保存为本地 cover.<ext>（已加载过则直接取磁盘缓存），
-                // 让安装后的本地音色离线也能显示封面。任何失败都忽略，绝不阻断安装。
-                if (entry.coverUrl != null) {
-                    publish("正在保存音色封面…", 99)
-                    runCatching { CoverImageLoader.saveCoverInto(appCtx, entry.coverUrl, installedDir) }
+                // 复审 #9：同一份权重复用已有角色时，只有它原本就归属这个目录条目才写元数据；
+                // 同名个人模型 / 其它来源的模型（权重不同）已另起新 ID 注册，原有归属与音高绝不改动。
+                val linkMatches = runCatching { BuiltinVoiceLink.read(installedDir)?.catalogId == entry.id }.getOrDefault(false)
+                val writeMeta = RoleRegistrationPolicy.mayWriteCatalogMetadata(registration.outcome, linkMatches)
+                if (writeMeta) {
+                    runCatching { UniversalVoiceImportPlan.applyCatalogReference(plan, installedDir) }
+                    // 归属与分类随安装一并落盘：角色 ID 由显示名生成、与目录 ID 不同，音色库靠这份关联判定「已安装」；
+                    // 目录标签（角色模型 / 全音域 / 男女声）作为分类初值，不覆盖用户编辑过的标签。
+                    runCatching { BuiltinVoiceLink.write(installedDir, BuiltinVoiceLink.identityOf(entry)) }
+                    runCatching { RoleMetaStore.forFilesDir(appCtx.filesDir).seedTagsIfEmpty(registeredId, entry.tags) }
+                    entry.defaultPreset?.let { PresetStore.saveBuiltin(appCtx, registeredId, it) }
+                    // 封面联动：目录带封面时保存为本地 cover.<ext>（已加载过则直接取磁盘缓存），
+                    // 让安装后的本地音色离线也能显示封面。任何失败都忽略，绝不阻断安装。
+                    if (entry.coverUrl != null) {
+                        publish("正在保存音色封面…", 99)
+                        runCatching { CoverImageLoader.saveCoverInto(appCtx, entry.coverUrl, installedDir) }
+                    }
                 }
                 publish("安装完成", 100)
-                onStatus("已安装开源音色「${entry.name}」，可立即一键变声")
+                onStatus(
+                    when {
+                        !writeMeta -> "本机已有相同权重的模型「$registeredId」，未改动它的归属与音高设置"
+                        registration.outcome == RoleRegistrationPolicy.Outcome.RENAMED_CONFLICT ->
+                            "已安装开源音色「${entry.name}」（与本机同名模型不同，另存为「$registeredId」）"
+                        else -> "已安装开源音色「${entry.name}」，可立即一键变声"
+                    },
+                )
                 registeredId
             } catch (ce: CancellationException) {
                 throw ce

@@ -99,7 +99,9 @@ class BuiltinVoiceLinkTest {
     @Test
     fun installAndLibraryAreWiredToTheLink() {
         val controller = src("VoicePlazaController.kt")
-        val registered = controller.indexOf("val registeredId = RoleManager.registerImportedRole(")
+        val registered = controller.indexOf("val registration = RoleManager.registerImportedRoleDetailed(")
+        assertTrue(registered > 0)
+        assertTrue("复审 #9：元数据只在新建或同源复用时写", controller.indexOf("if (writeMeta) {") > registered)
         assertTrue("安装事务内写归属与标签",
             controller.indexOf("BuiltinVoiceLink.write(installedDir, BuiltinVoiceLink.identityOf(entry))") > registered &&
                 controller.indexOf("RoleMetaStore.forFilesDir(appCtx.filesDir).seedTagsIfEmpty(registeredId, entry.tags)") > registered)
@@ -110,7 +112,8 @@ class BuiltinVoiceLinkTest {
         assertTrue(screen.contains("installed = installedRole != null,"))
         assertTrue(screen.contains("if (githubEntries.isNotEmpty()) vm.linkBuiltinCatalog(githubEntries)"))
         assertTrue("真刷新入口", screen.contains("ModelActionPill(if (githubLoading) \"刷新中…\" else \"刷新\", onClick = ::refreshBuiltInModels)"))
-        assertTrue("刷新失败保留旧列表", screen.contains("if (result.entries.isNotEmpty() || githubEntries.isEmpty()) githubEntries = result.entries"))
+        assertTrue("刷新失败保留最近成功的官方列表（复审 #8）", screen.contains("val lastOfficial = official.ifEmpty { view.lastOfficial }") ||
+            src("CatalogSources.kt").contains("val lastOfficial = official.ifEmpty { view.lastOfficial }"))
         assertTrue(screen.contains("top = topClearance,"))
         assertTrue(screen.contains("role.modelId in builtinRoleIds -> (listOf(\"内置\") + tags).joinToString(\" · \")"))
         val vm = src("RvcViewModel.kt")

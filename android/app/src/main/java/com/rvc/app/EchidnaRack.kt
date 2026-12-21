@@ -136,17 +136,19 @@ object EchidnaRack {
      * 离线文件变声专用的独立机架实例：自有原生句柄，不经过实时单例的 RCU 槽，与实时会话互不影响。
      * 只由一个线程使用（前级在离线转换线程，后级在离线引擎的合成线程）；用完必须 [close]。
      */
-    class Detached internal constructor(private var handle: Long, val maxFrames: Int) : java.io.Closeable {
+    class Detached internal constructor(handle: Long, val maxFrames: Int) : java.io.Closeable {
+        private val handleRef = java.util.concurrent.atomic.AtomicLong(handle)
+
         /** 原地处理 [frames] 个采样；超过 [maxFrames] 或已关闭时原样返回 false。 */
         fun processInPlace(buffer: FloatArray, frames: Int): Boolean {
-            val h = handle
+            val h = handleRef.get()
             if (h == 0L || frames <= 0 || frames > maxFrames || frames > buffer.size) return false
             return EchidnaRack.nativeProcess(h, buffer, buffer, frames) == 0
         }
 
+        /** 复审 #6：原子取走句柄，多次 / 多线程调用也只销毁一次。 */
         override fun close() {
-            val h = handle
-            handle = 0L
+            val h = handleRef.getAndSet(0L)
             if (h != 0L) EchidnaRack.nativeDestroy(h)
         }
     }

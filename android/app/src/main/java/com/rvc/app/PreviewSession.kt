@@ -18,6 +18,11 @@ object PreviewSession {
 
     private var diagActive = false
     private var diagToken = 0
+    private var diagHolder = DIAG_HOLDER
+
+    /** 独占租约持有者名称（诊断自检 / 离线转换）。 */
+    const val DIAG_HOLDER = "诊断自检"
+    const val OFFLINE_HOLDER = "离线转换"
 
     fun beginIfNoDiag(): Int? = synchronized(lock) {
         if (diagActive) {
@@ -38,6 +43,12 @@ object PreviewSession {
     }
 
     fun isDiagActive(): Boolean = synchronized(lock) { diagActive }
+
+    /** 当前独占租约的持有者（没有则 null），用于给用户一句可操作的提示。 */
+    fun exclusiveHolder(): String? = synchronized(lock) { if (diagActive) diagHolder else null }
+
+    /** 实时变声被独占租约拒绝时的提示。 */
+    fun busyMessage(): String = "${exclusiveHolder() ?: DIAG_HOLDER}正在占用音频资源，请等它结束后再开启变声"
     fun noteStartRejectedByDiag() { synchronized(lock) { startRejectedByDiag++ } }
     fun isOwner(sid: Int): Boolean = sid != 0 && sid == ownerSession
     fun isStopped(sid: Int): Boolean = sid != 0 && sid == stopRequested
@@ -89,11 +100,18 @@ object PreviewSession {
         }
     }
 
-    fun acquireDiagLease(): DiagLease? = synchronized(lock) {
+    fun acquireDiagLease(): DiagLease? = acquireExclusiveLease(DIAG_HOLDER)
+
+    /**
+     * 复审 #6：与实时会话互斥的原子租约（诊断自检、离线转换共用）。实时会话在册时拿不到；
+     * 持有期间实时 [beginIfNoDiag] 一律拒绝。离线转换持有到引擎工作线程全部退出为止。
+     */
+    fun acquireExclusiveLease(holder: String): DiagLease? = synchronized(lock) {
         if (ownerSession != 0 || diagActive) return@synchronized null
         diagToken++
         if (diagToken == 0) diagToken++
         diagActive = true
+        diagHolder = holder
         DiagLease(diagToken)
     }
 
@@ -104,6 +122,7 @@ object PreviewSession {
             stopRequested = 0
             diagActive = false
             diagToken = 0
+            diagHolder = DIAG_HOLDER
             startRejectedByDiag = 0
             seq.set(0)
         }
