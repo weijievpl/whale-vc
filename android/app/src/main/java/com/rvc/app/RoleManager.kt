@@ -708,7 +708,7 @@ object RoleManager {
         outputSampleRates: Map<String, Int> = emptyMap(),
     ): RoleRegistrationPolicy.Registration = synchronized(recoveryLock) {
         ArchivePathSafety.validateModelId(vid)
-        val generators = listOfNotNull(generatorStd, generatorB50)
+        var generators = listOfNotNull(generatorStd, generatorB50)
         require(generators.isNotEmpty() && (!allowSingleTier && generators.size == 2 || allowSingleTier)) { "至少需要一个生成器档位" }
         val root = rolesDir(filesDir).canonicalFile
         val existing = ArchivePathSafety.resolveContained(root, vid)
@@ -734,12 +734,31 @@ object RoleManager {
         require(staging.canonicalFile.parentFile == root) { "暂存目录必须直接位于 roles 目录内" }
         require(staging.name.startsWith(".pth-stage-")) { "暂存目录名无效：${staging.name}" }
         require(generators.all { it.parentFile?.canonicalFile == staging.canonicalFile && it.isFile && it.length() > 0 }) { "生成器文件无效或不在同一暂存目录" }
+        // 重名另存：暂存里以原 ID 开头的生成器 / 索引文件改成新 ID 前缀（安装器要求生成器名以角色 ID 开头）。
+        fun renamedForTarget(f: File?): File? {
+            if (f == null || targetId == vid || !f.name.startsWith(vid)) return f
+            if (f.parentFile?.canonicalFile != staging.canonicalFile) return f
+            val renamed = File(staging, targetId + f.name.removePrefix(vid))
+            require(f.renameTo(renamed)) { "重名另存时无法重命名暂存文件：${f.name}" }
+            return renamed
+        }
+        val rateByOldName = outputSampleRates
+        val oldStdName = generatorStd?.name
+        val oldB50Name = generatorB50?.name
+        val generatorStd = renamedForTarget(generatorStd)
+        val generatorB50 = renamedForTarget(generatorB50)
+        val indexBin = renamedForTarget(indexBin)
+        val outputSampleRates = buildMap {
+            oldStdName?.let { o -> rateByOldName[o]?.let { r -> put(generatorStd!!.name, r) } }
+            oldB50Name?.let { o -> rateByOldName[o]?.let { r -> put(generatorB50!!.name, r) } }
+        }
+        generators = listOfNotNull(generatorStd, generatorB50)
         val stagedIndex = when {
             indexBin == null -> null
             indexBin.parentFile?.canonicalFile == staging.canonicalFile -> indexBin
             else -> {
                 require(indexBin.isFile && indexBin.length() > 0) { "索引文件无效：${indexBin.name}" }
-                File(staging, "${vid}_stream_index.bin").also { target ->
+                File(staging, "${targetId}_stream_index.bin").also { target ->
                     indexBin.inputStream().use { input -> target.outputStream().use { output -> input.copyTo(output, 64 * 1024) } }
                     require(target.length() == indexBin.length()) { "索引拷贝不完整" }
                 }

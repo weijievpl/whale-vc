@@ -24,7 +24,7 @@ class OfflineConvertHiddenGuardTest {
         if (stub) assertFalse("转换器仍必然失败，入口不得展示", OfflineConvertFeature.ENTRY_VISIBLE)
         assertFalse("PR 2：转换器已迁移到原生引擎，不得退回抛错桩", stub)
         assertTrue("真实转换：自有原生引擎", convertBody.contains("NativeRvcEngine("))
-        assertTrue("真实转换：边算边写 WAV", convertBody.contains("WavPcm16Writer(outFile)"))
+        assertTrue("真实转换：边算边写 WAV（先写临时文件，复审 #6 原子发布）", convertBody.contains("WavPcm16Writer(tmp)") && convertBody.contains("publishAtomically(tmp, outFile)"))
         assertTrue(OfflineConvertFeature.ENTRY_VISIBLE)
     }
 
