@@ -29,6 +29,8 @@ data class PthImportResult(
     val indexBin: File?,
     /** P0：生成器文件名 → 导入干跑实测的输出采样率（pthkit 模板为 48k），写入 manifest 的 output_sr。 */
     val outputSampleRates: Map<String, Int> = emptyMap(),
+    /** T-107 F1：本次导入的内容身份；注册确认最终角色 ID 后用 [PthInstall.bindFinal] 绑定。 */
+    val buildKey: BuildKey? = null,
 ) {
     init { require(generatorStd != null || generatorB50 != null) { "至少要有一个生成器档位" } }
     val primaryGenerator: File get() = generatorStd ?: generatorB50 ?: error("至少要有一个生成器档位")
@@ -53,9 +55,9 @@ object PthConvert {
         isCancelled: () -> Boolean = { false },
     ): PthImportResult? {
         require(preferredTier == "std" || preferredTier == "b50") { "preferredTier 必须为 std 或 b50" }
-        return runOnce(ctx, uri.toString(), displayName, progress, onFail, preferredTier, buildBothTiers, indexFile = null, isCancelled = isCancelled) { inPth ->
+        return runOnce(ctx, uri.toString(), displayName, progress, onFail, preferredTier, buildBothTiers, indexFile = null, isCancelled = isCancelled) { output ->
             ctx.applicationContext.contentResolver.openInputStream(uri)?.use { input ->
-                inPth.outputStream().use { output -> copyCancellable(input, output, isCancelled) }
+                copyCancellable(input, output, isCancelled)
                 true
             } ?: false
         }
@@ -98,12 +100,9 @@ object PthConvert {
             onFail(reason)
             return null
         }
-        val indexKey = indexFile?.let { "|index:${it.canonicalPath}|${it.length()}|${it.lastModified()}" } ?: ""
-        val key = "file:${pthFile.canonicalPath}|${pthFile.length()}|${pthFile.lastModified()}$indexKey"
-        return runOnce(ctx, key, displayName, progress, onFail, preferredTier, buildBothTiers, indexFile = indexFile, isCancelled = isCancelled) { inPth ->
-            pthFile.inputStream().use { input ->
-                inPth.outputStream().use { output -> copyCancellable(input, output, isCancelled) }
-            }
+        val request = "file:${pthFile.canonicalPath}"
+        return runOnce(ctx, request, displayName, progress, onFail, preferredTier, buildBothTiers, indexFile = indexFile, isCancelled = isCancelled) { output ->
+            pthFile.inputStream().use { input -> copyCancellable(input, output, isCancelled) }
             true
         }
     }
@@ -128,9 +127,32 @@ object PthConvert {
         return null
     }
 
+    /**
+     * T-107 F1：把输入一次性落盘并**同一遍**算出 SHA-256（源流只读一遍）；源打不开返回 null。
+     */
+    internal fun stageWithDigest(target: File, stageInput: (java.io.OutputStream) -> Boolean): String? {
+        val sink = Sha256OutputStream(target.outputStream().buffered(64 * 1024))
+        val ok = sink.use { stageInput(it) }
+        return if (ok) sink.hex() else null
+    }
+
+    /** T-107 F1：导入身份——内容摘要 + 角色 ID + 所需档位的 QDQ 配方；同 URI 换权重 / 索引 / 档位即为新键。 */
+    internal fun buildKeyFor(pthSha256: String, indexSha256: String?, displayName: String, preferredTier: String, buildBothTiers: Boolean): BuildKey =
+        BuildKey.of(
+            pthSha256 = pthSha256,
+            indexSha256 = indexSha256,
+            roleId = cleanVoiceId(displayName),
+            recipes = PthTierPolicy.selected(preferredTier, buildBothTiers).map { tier ->
+                RecipeKey.qdq(
+                    if (tier == "std") com.rvc.app.nativeengine.GeneratorOutputRate.STD_FRAMES
+                    else com.rvc.app.nativeengine.GeneratorOutputRate.B50_FRAMES,
+                )
+            },
+        )
+
     private fun runOnce(
         ctx: Context,
-        convertOnceKey: String,
+        request: String,
         displayName: String,
         progress: (String, Int) -> Unit,
         onFail: (String) -> Unit,
@@ -138,31 +160,45 @@ object PthConvert {
         buildBothTiers: Boolean,
         indexFile: File?,
         isCancelled: () -> Boolean,
-        stageInput: (File) -> Boolean,
+        stageInput: (java.io.OutputStream) -> Boolean,
     ): PthImportResult? {
         val appCtx = ctx.applicationContext
+        val work = Files.createTempDirectory(appCtx.cacheDir.toPath(), "pthimport-").toFile()
+        var staged: File? = null
+        var result: PthImportResult? = null
         // 取消以异常形式穿出 convertOnce：不写入去重缓存，下次可重新导入。
-        return PthInstall.convertOnce(convertOnceKey, displayName) {
-            val work = Files.createTempDirectory(appCtx.cacheDir.toPath(), "pthimport-").toFile()
-            var staged: File? = null
-            var result: PthImportResult? = null
-            try {
-                result = convert(appCtx, displayName, work, progress, onFail, preferredTier, buildBothTiers, indexFile, isCancelled, stageInput) { staged = it }
-            } catch (_: ImportFailed) {
-                result = null
-            } catch (cancelled: java.util.concurrent.CancellationException) {
-                // 用户取消 ≠ 导入失败：不调用 onFail，finally 清理 staged/work 后原样抛出。
-                result = null
-                throw cancelled
-            } catch (e: Exception) {
-                onFail(PthImportErrors.userMessage(e))
-                result = null
-            } finally {
-                if (result == null) runCatching { staged?.deleteRecursively() }
-                runCatching { work.deleteRecursively() }
+        try {
+            if (isCancelled()) throw PthImportCancelled()
+            progress("正在读取 .pth…", 5)
+            // F1：先落盘并同步算摘要，再按内容身份去重（旧版按 URI + 显示名，同 URI 换了权重也会复用）。
+            val inPth = File(work, "in.pth")
+            val pthSha = stageWithDigest(inPth, stageInput)
+            if (pthSha == null) {
+                onFail("无法读取所选文件")
+                return null
             }
-            result
+            val key = buildKeyFor(pthSha, indexFile?.let(::sha256Of), displayName, preferredTier, buildBothTiers)
+            // 请求标签与旧入口 invalidate(uri, name) 同口径，只用于清理，不参与判定。
+            result = PthInstall.convertOnce(key, "$request|$displayName") {
+                try {
+                    convert(appCtx, displayName, work, progress, onFail, preferredTier, buildBothTiers, indexFile, isCancelled, inPth) { staged = it }
+                        ?.copy(buildKey = key)
+                } catch (_: ImportFailed) {
+                    null
+                }
+            }
+        } catch (cancelled: java.util.concurrent.CancellationException) {
+            // 用户取消 ≠ 导入失败：不调用 onFail，finally 清理 staged/work 后原样抛出。
+            result = null
+            throw cancelled
+        } catch (e: Exception) {
+            onFail(PthImportErrors.userMessage(e))
+            result = null
+        } finally {
+            if (result == null) runCatching { staged?.deleteRecursively() }
+            runCatching { work.deleteRecursively() }
         }
+        return result
     }
 
     private fun convert(
@@ -175,7 +211,7 @@ object PthConvert {
         buildBothTiers: Boolean,
         indexFile: File?,
         isCancelled: () -> Boolean,
-        stageInput: (File) -> Boolean,
+        inPth: File,
         onStaged: (File) -> Unit,
     ): PthImportResult? {
         fun fail(reason: String): Nothing {
@@ -190,9 +226,7 @@ object PthConvert {
             checkpoint()
             reportProgress(stage, pct)
         }
-        progress("正在读取 .pth…", 5)
-        val inPth = File(work, "in.pth")
-        if (!stageInput(inPth)) fail("无法读取所选文件")
+        checkpoint()
         if (!hasDiskHeadroom(ctx, inPth.length(), 3)) {
             fail("存储空间不足：导入需要约 ${inPth.length() * 3 / 1024 / 1024} MB 可用空间")
         }

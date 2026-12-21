@@ -240,7 +240,7 @@ object ModelHubNetwork {
                 return@withContext ImportResult(null, "同名音色已存在；请先在本地列表处理旧音色")
             }
             progress("正在登记本地音色…")
-            RoleManager.registerImportedRole(
+            val finalId = RoleManager.registerImportedRole(
                 filesDir = appContext.filesDir,
                 vid = converted.vid,
                 generatorStd = converted.generatorStd,
@@ -252,9 +252,11 @@ object ModelHubNetwork {
                 outputSampleRates = converted.outputSampleRates,
             )
             conversionStage = null // Registration transaction promoted the stage into roles/<vid>.
+            // T-107 F1：缓存只认注册事务确认的最终角色 ID。
+            converted.buildKey?.let { com.rvc.app.pthimport.PthInstall.bindFinal(it, finalId) }
             progress("音色已导入", 1L, 1L)
             ImportResult(
-                ImportedRole(converted.vid, converted.sr, converted.version, converted.indexBin != null),
+                ImportedRole(finalId, converted.sr, converted.version, converted.indexBin != null),
                 null,
             )
         } catch (cancel: CancellationException) {
