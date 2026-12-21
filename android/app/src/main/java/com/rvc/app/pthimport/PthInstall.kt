@@ -47,6 +47,75 @@ internal object PthInstall {
 
     fun invalidate(uri: String, name: String) {
         running.remove("$uri|$name")
+        byRequest.remove("$uri|$name")?.let { built.remove(it) }
+    }
+
+    // ---- T-107 F1：按内容身份（BuildKey）去重，不再只按 URI + 显示名 ----
+
+    /** 一次成功转换的缓存项：产物 + 生成器内容摘要 + 注册后实际落地的角色 ID（改名后绑定）。 */
+    internal class BuiltEntry(val result: PthImportResult, val digests: Map<String, String>, @Volatile var finalId: String? = null)
+
+    private val built = ConcurrentHashMap<BuildKey, BuiltEntry>()
+    private val byRequest = ConcurrentHashMap<String, BuildKey>()
+
+    /**
+     * 同一份内容（.pth / 索引摘要、角色 ID、配方、导出器修订完全一致）只转换一次。
+     * [request] 只用来兼容旧的 `invalidate(uri, name)`，不参与判定：同 URI 换了权重 / 索引 / 档位就是新键。
+     * 命中时重验文件与摘要（[resolveBuilt]），任何不符都当未命中重新转换。
+     */
+    fun convertOnce(key: BuildKey, request: String, work: () -> PthImportResult?): PthImportResult? {
+        synchronized(conversion) {
+            byRequest[request] = key
+            built[key]?.let { entry ->
+                resolveBuilt(entry)?.let { return it }
+                built.remove(key)
+            }
+            val result = work() ?: return null
+            val digests = listOfNotNull(result.generatorStd, result.generatorB50, result.indexBin)
+                .associate { it.name to sha256Of(it) }
+            built[key] = BuiltEntry(result, digests)
+            return result
+        }
+    }
+
+    fun invalidate(key: BuildKey) {
+        built.remove(key)
+    }
+
+    /** 注册事务确认最终角色 ID（复用 / 重名另存）后调用：之后的命中只认这个角色目录。 */
+    fun bindFinal(key: BuildKey, finalId: String) {
+        built[key]?.finalId = finalId
+    }
+
+    internal fun cachedEntry(key: BuildKey): BuiltEntry? = built[key]
+
+    /**
+     * 命中重验：还在暂存里就逐个核对摘要；已发布则只认绑定的最终角色目录，并按内容摘要（不是文件名）
+     * 找回生成器与索引——同名的另一个角色、被换掉的文件都不会被当成命中。
+     */
+    internal fun resolveBuilt(entry: BuiltEntry): PthImportResult? {
+        val cached = entry.result
+        val originals = listOfNotNull(cached.generatorStd, cached.generatorB50, cached.indexBin)
+        if (originals.all { it.isFile } && originals.all { entry.digests[it.name] == sha256Of(it) }) return cached
+        val staging = (cached.generatorStd ?: cached.generatorB50)?.parentFile ?: return null
+        val rolesDir = staging.parentFile ?: return null
+        val roleId = entry.finalId ?: cached.vid
+        val roleDir = File(rolesDir, roleId)
+        if (!roleDir.isDirectory) return null
+        val present = roleDir.listFiles { f -> f.isFile }?.toList().orEmpty()
+        fun find(original: File?): File? {
+            if (original == null) return null
+            val want = entry.digests[original.name] ?: return null
+            val renamed = if (roleId != cached.vid && original.name.startsWith(cached.vid)) roleId + original.name.removePrefix(cached.vid) else original.name
+            return present.firstOrNull { it.name == renamed && sha256Of(it) == want }
+        }
+        val std = find(cached.generatorStd)
+        val b50 = find(cached.generatorB50)
+        val index = find(cached.indexBin)
+        if (cached.generatorStd != null && std == null) return null
+        if (cached.generatorB50 != null && b50 == null) return null
+        if (cached.indexBin != null && index == null) return null
+        return cached.copy(vid = roleId, generatorStd = std, generatorB50 = b50, indexBin = index)
     }
 
     // cached.indexBin != null 即「该角色需要 index」：两条命中路径上 index

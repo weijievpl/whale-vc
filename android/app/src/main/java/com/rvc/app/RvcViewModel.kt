@@ -992,9 +992,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 .onSuccess { index = it }
                 .onFailure { warning = "索引未关联：${it.message ?: "格式不支持"}" }
         }
-        RoleManager.registerImportedRole(core.filesDir, converted.vid, converted.generatorStd, converted.generatorB50, index, converted.sr, converted.version, true, converted.outputSampleRates)
+        val finalId = RoleManager.registerImportedRole(core.filesDir, converted.vid, converted.generatorStd, converted.generatorB50, index, converted.sr, converted.version, true, converted.outputSampleRates)
+        // T-107 F1：缓存只认注册事务确认的最终角色（复用 / 重名另存后的 ID）。
+        converted.buildKey?.let { PthInstall.bindFinal(it, finalId) }
         stage("导入完成", 100)
-        return converted.vid to warning
+        return finalId to warning
     }
 
     @Volatile private var batchCancel: java.util.concurrent.atomic.AtomicBoolean? = null

@@ -194,6 +194,29 @@ object RoleManager {
     internal fun recoverPendingImports(filesDir: File) = synchronized(recoveryLock) {
         recoverAndCleanupImportsLocked(filesDir)
         PthInstall.recover(rolesDir(filesDir))
+        // T-107 F1：附图只清中断残留与残缺目录；角色包本身不受附图影响。
+        runCatching { com.rvc.app.pthimport.VoiceVariants.recover(com.rvc.app.pthimport.VoiceVariants.root(filesDir)) }
+    }
+
+    /**
+     * T-107 F1：所有已安装角色当前引用的基础 QDQ 生成器摘要（附图按它归档、按引用回收）。
+     * 读 manifest 的 files[] 摘要，不重算大文件。任何一个角色读不出就返回 null：
+     * 调用方据此跳过回收（宁可少回收，绝不误删在用附图）。
+     */
+    internal fun liveGeneratorDigests(filesDir: File): Set<String>? {
+        val out = HashSet<String>()
+        for (dir in rolesDir(filesDir).listFiles().orEmpty()) {
+            if (!dir.isDirectory || dir.name.startsWith(".")) continue
+            val ok = runCatching {
+                val manifest = readBoundedManifest(File(dir, "manifest.json"))
+                val expected = readExpected(manifest)
+                for (key in listOf("generator", "generator_b50")) {
+                    manifest.optString(key).takeIf { it.isNotBlank() }?.let { name -> expected[name]?.let(out::add) }
+                }
+            }.isSuccess
+            if (!ok) return null
+        }
+        return out
     }
 
     private fun readBoundedManifest(file: File): JSONObject =
@@ -422,6 +445,12 @@ object RoleManager {
         val ok = runCatching { dir.deleteRecursively() }.getOrDefault(false)
         if (ok && currentRoleId(prefs) == modelId) {
             setCurrentRole(prefs, null)
+        }
+        // T-107 F1：同摘要的基础图可能被其它角色共用，按引用回收附图，在用的绝不删。
+        if (ok) runCatching {
+            liveGeneratorDigests(filesDir)?.let { live ->
+                com.rvc.app.pthimport.VoiceVariants.pruneUnreferenced(com.rvc.app.pthimport.VoiceVariants.root(filesDir), live)
+            }
         }
         ok
     }
