@@ -53,7 +53,8 @@ class HotSwapLiveParamsTest {
             switch.contains("selected.dir, restored.key, restored.rms, restored.idx, restored.prot,"))
 
         val preview = src("AppAudioPreview.kt").substringAfter("fun requestNativeRoleHotSwap(").substringBefore("\n    }\n")
-        assertTrue(preview.contains("engine.requestRoleHotSwap(roleDir, params)"))
+        // T-107 A1：请求同时带上声纹修订，目标角色的 D1 驱动按冻结快照预建。
+        assertTrue(preview.contains("engine.requestRoleHotSwap(roleDir, params, profileRev)"))
 
         val engine = src("nativeengine/NativeRvcEngine.kt")
         val request = engine.substringAfter("fun requestRoleHotSwap(").substringBefore("\n    }\n")

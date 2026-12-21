@@ -238,6 +238,8 @@ internal data class NativeHotSwapRequest(
     val params: LiveVoiceParams? = null,
     /** 请求时刻的参数快照；落地时若参数已被用户改过（不再是它）则不覆盖。 */
     val paramsBase: LiveVoiceParams? = null,
+    /** T-107 A1：请求时刻的声纹修订（null = 无声纹）；与目标角色中心一起冻结进新驱动的快照键。 */
+    val profileRev: String? = null,
 )
 
 /** Return a reason when the target generator cannot share the running feature contract. */
@@ -552,7 +554,10 @@ class NativeRvcEngine(
         /** 热切换候选携带的新角色参数（初始生成器为 null）。 */
         val params: LiveVoiceParams? = null,
         val paramsBase: LiveVoiceParams? = null,
+        /** T-107 A1：随这个生成器一起生效的 D1 驱动（非实时侧预建）；特征线程每块按租到的会话读一次。 */
+        initialDriver: AdaptiveFrameDriver? = null,
     ) {
+        @Volatile var driver: AdaptiveFrameDriver? = initialDriver
         @Volatile var qnnBroken = false
         /** 【声学 A3】相位锁定是否真正生效：改写后的模型声明了 ph0 输入（PhaseLock.prepare 失败时回退原模型，没有 ph0）。 */
         private val ortPhaseLocked = PhaseLock.INPUT in ort.inputNames
@@ -714,6 +719,8 @@ class NativeRvcEngine(
     private val frameProtectWeight = FloatArray(T)
     /** 【声学 D1】按帧动态磨合（开关打开时在 start() 里建；特征线程独占）。 */
     @Volatile private var frameDriver: AdaptiveFrameDriver? = null
+    /** T-107 A1：所有 D1 驱动共用的诊断计数（换角色不清零）。 */
+    private val driverCounters = AdaptiveFrameDriver.Counters()
     private val f0Peak = FloatArray(512)
     @Volatile private var f0PeakCount = 0
     private val frameConfidence = FloatArray(T)
@@ -1066,15 +1073,14 @@ class NativeRvcEngine(
         acoustic = readAcoustic()
         acousticStartNs = System.nanoTime()
         f0Refiner.prosodyGuard = acoustic.prosody
-        // 【声学 D1】追踪器的角色中心取当前音域映射的角色参考音高（没有时按 180Hz）。
-        frameDriver = if (acoustic.tracker) AdaptiveFrameDriver(
-            T,
-            com.rvc.app.audio.AdaptiveVocalTracker(
-                com.rvc.app.audio.AdaptiveVocalTracker.Config(
-                    targetCenterHz = com.rvc.app.audio.PitchRangeSession.config?.roleCenterHz ?: 180f,
-                ),
-            ),
-        ) else null
+        // 【声学 D1】追踪器的角色中心：角色有效参考音高 → 同角色有效 C2 中心 → 180 Hz（T-107 A1，统一口径）。
+        frameDriver = if (acoustic.tracker) {
+            val center = RoleCenterPolicy.center(
+                runCatching { com.rvc.app.RoleReferenceProfiler.read(config.roleDir)?.refF0Hz }.getOrNull(),
+                com.rvc.app.audio.PitchRangeSession.config?.roleCenterHz,
+            )
+            AdaptiveFrameDriver.forRole(T, center, RoleCenterPolicy.snapshotKey(config.roleDir.name, center, null), driverCounters)
+        } else null
         publishAcoustic()
         // 【性能 P5】ORT 在建会话时创建自己的 intra-op 原生工作线程，它们继承建会话线程的 nice（调用方是 -16 的
         // rvc-app-preview）。建会话 + 预热期间临时降到 -4，结束后恢复调用线程原值。
@@ -1179,7 +1185,7 @@ class NativeRvcEngine(
                 }
                 if (netGQnn != null) backendInUse = "QNN"
             }
-            val initialGenerator = GeneratorSession(role, genOrt, netGQnn, qnnCtx, index, netGEmb, genFrames, genOutputRate)
+            val initialGenerator = GeneratorSession(role, genOrt, netGQnn, qnnCtx, index, netGEmb, genFrames, genOutputRate, initialDriver = frameDriver)
             activeGenerator = initialGenerator
             hotSwapCoordinator = NativeRoleHotSwapCoordinator(
                 load = { request, generation -> loadGeneratorSession(request, generation) },
@@ -1221,7 +1227,12 @@ class NativeRvcEngine(
      * owned by AppAudioPreview; an incompatible or failed shadow load returns false/Callback so
      * the caller can use its existing stop-and-restart path.
      */
-    fun requestRoleHotSwap(targetRoleDir: File, params: LiveVoiceParams? = null, onFallback: (String) -> Unit): Boolean {
+    fun requestRoleHotSwap(
+        targetRoleDir: File,
+        params: LiveVoiceParams? = null,
+        profileRev: String? = null,
+        onFallback: (String) -> Unit,
+    ): Boolean {
         if (!running) return false
         val current = activeGenerator ?: return false
         if (current.role.dir.absoluteFile == targetRoleDir.absoluteFile) {
@@ -1245,8 +1256,26 @@ class NativeRvcEngine(
                 },
                 params = params,
                 paramsBase = params?.let { liveParams },
+                profileRev = profileRev,
             ),
         )
+    }
+
+    /**
+     * T-107 A1：同一角色的参考音高或声纹变了（不换生成器）。在调用方线程按新快照预建驱动，
+     * 只在当前生效的仍是该角色时原子替换；快照没变则不动（不无故清历史）。旧角色 / 迟到请求一律忽略。
+     */
+    fun updateRoleCenter(roleDir: File, roleRefHz: Float?, profileRev: String?): Boolean {
+        if (!running || !acoustic.tracker) return false
+        val session = activeGenerator ?: return false
+        if (session.role.dir.absoluteFile != roleDir.absoluteFile) return false
+        val center = RoleCenterPolicy.center(roleRefHz, null)
+        val key = RoleCenterPolicy.snapshotKey(session.role.vid, center, profileRev)
+        if (session.driver?.snapshotKey == key) return true
+        val next = AdaptiveFrameDriver.forRole(T, center, key, driverCounters)
+        session.driver = next
+        if (activeGenerator === session) frameDriver = next
+        return true
     }
 
     private fun loadGeneratorSession(request: NativeHotSwapRequest, generation: Long): GeneratorSession {
@@ -1305,10 +1334,16 @@ class NativeRvcEngine(
                     }.getOrNull()
                 }
             }
+            // T-107 A1：D1 驱动按目标角色在加载线程预建，随新生成器同一切换点生效；旧角色未退前不提前换音域。
+            val targetDriver = if (acoustic.tracker) {
+                val center = RoleCenterPolicy.center(runCatching { com.rvc.app.RoleReferenceProfiler.read(targetRole.dir)?.refF0Hz }.getOrNull(), null)
+                AdaptiveFrameDriver.forRole(T, center, RoleCenterPolicy.snapshotKey(targetRole.vid, center, request.profileRev), driverCounters)
+            } else null
             return GeneratorSession(
                 targetRole, targetOrtSession, targetQnn, targetQnnCtx, targetIndex, targetEmb,
                 frames = targetFrames, outputSampleRate = targetOutputRate,
                 params = request.params, paramsBase = request.paramsBase,
+                initialDriver = targetDriver,
             )
         } catch (t: Throwable) {
             runCatching { targetQnn?.closeOwned() }
@@ -1348,6 +1383,7 @@ class NativeRvcEngine(
         val nextParams = candidate.params
         val baseParams = candidate.paramsBase
         if (nextParams != null && baseParams != null) liveParamsCell.replaceIfSame(baseParams, nextParams)
+        frameDriver = candidate.driver
         hotSwapCrossfadePending = true
         return old
     }
@@ -1512,7 +1548,8 @@ class NativeRvcEngine(
                 val (generatorAtFeature, lease) = acquireActiveGeneratorLease()
                     ?: throw NativeEngineException("热切换/停止期间没有可租用的活动生成器")
                 generatorLease = lease
-                val driver = frameDriver
+                // T-107 A1：驱动跟着本块租到的生成器走——旧代已排队的块用旧驱动，新角色首块用新驱动（历史为空）。
+                val driver = generatorAtFeature.driver
                 // 【声学 D1】追踪器要按帧调检索比例：开启时即使用户关了保护也保留原特征。
                 // 【声学 D2】耳语 / 气声要把检索清零：语气保留开启时同样保留原特征。
                 val prosody = acoustic.prosody

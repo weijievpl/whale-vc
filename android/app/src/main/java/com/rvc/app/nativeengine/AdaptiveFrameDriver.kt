@@ -23,7 +23,21 @@ import kotlin.math.sqrt
  *
  * 追踪器每帧返回一个结果对象（约 30 个 / 块）、中位数表有装箱 Double：默认关闭的开发者功能，开启时才有这点分配。
  */
-internal class AdaptiveFrameDriver(private val frames: Int, private val tracker: AdaptiveVocalTracker) {
+internal class AdaptiveFrameDriver(
+    private val frames: Int,
+    private val tracker: AdaptiveVocalTracker,
+    /** T-107 A1：本驱动冻结的角色中心与快照键（角色 / 参考 / 声纹变了就整只换新驱动，历史天然清空）。 */
+    val roleCenterHz: Float = Float.NaN,
+    val snapshotKey: String = "",
+    /** 跨驱动累计的诊断计数（换角色不清零）。 */
+    private val counters: Counters = Counters(),
+) {
+    /** 诊断计数（单写者：特征线程；报告读）。 */
+    class Counters {
+        @Volatile var kneeFrames = 0L
+        @Volatile var softenedIndexFrames = 0L
+    }
+
     val pitchCorr = FloatArray(frames)
     val indexScale = FloatArray(frames) { 1f }
     val protect = FloatArray(frames)
@@ -31,10 +45,8 @@ internal class AdaptiveFrameDriver(private val frames: Int, private val tracker:
         private set
     private var prevSeq = NO_SEQ
 
-    @Volatile var kneeFrames = 0L
-        private set
-    @Volatile var softenedIndexFrames = 0L
-        private set
+    val kneeFrames: Long get() = counters.kneeFrames
+    val softenedIndexFrames: Long get() = counters.softenedIndexFrames
 
     fun step(
         seq: Long,
@@ -50,6 +62,11 @@ internal class AdaptiveFrameDriver(private val frames: Int, private val tracker:
         baseRmsMix: Float,
     ) {
         val n = frames
+        // T-107 A1：长时间连续静音后恢复（跳过的块累计 ≥ LONG_GAP_MS）才清追踪器的中位与平滑历史；
+        // 普通的句间停顿只清滑动数组，25 秒中位窗口照常承接。
+        if (prevSeq != NO_SEQ && seq > prevSeq + 1 && (seq - prevSeq - 1) * shiftFrames.coerceAtLeast(1) * FRAME_MS >= LONG_GAP_MS) {
+            tracker.reset()
+        }
         if (prevSeq != NO_SEQ && seq == prevSeq + 1 && shiftFrames in 1 until n) {
             System.arraycopy(pitchCorr, shiftFrames, pitchCorr, 0, n - shiftFrames)
             System.arraycopy(indexScale, shiftFrames, indexScale, 0, n - shiftFrames)
@@ -71,8 +88,8 @@ internal class AdaptiveFrameDriver(private val frames: Int, private val tracker:
             indexScale[i] = if (baseIndex > 0.01f) (out.indexRate / baseIndex).coerceIn(0f, 1f) else 1f
             protect[i] = out.protect
             rms += out.rmsMixRate
-            if (out.pitchCorrectionSemitones < -0.01f) kneeFrames++
-            if (indexScale[i] < 0.99f) softenedIndexFrames++
+            if (out.pitchCorrectionSemitones < -0.01f) counters.kneeFrames++
+            if (indexScale[i] < 0.99f) counters.softenedIndexFrames++
         }
         if (end > start) {
             blockRmsMix = (rms / (end - start)).toFloat()
@@ -111,7 +128,36 @@ internal class AdaptiveFrameDriver(private val frames: Int, private val tracker:
 
     companion object {
         private const val NO_SEQ = Long.MIN_VALUE
+        private const val FRAME_MS = 10L
+        /** 连续静音超过它才清追踪器历史（首轮工程阈值）。 */
+        const val LONG_GAP_MS = 10_000L
+
+        /** 按角色冻结中心建一只新驱动（非实时侧调用：会分配）。 */
+        fun forRole(frames: Int, centerHz: Float, snapshotKey: String, counters: Counters): AdaptiveFrameDriver =
+            AdaptiveFrameDriver(
+                frames,
+                AdaptiveVocalTracker(AdaptiveVocalTracker.Config(targetCenterHz = centerHz)),
+                roleCenterHz = centerHz,
+                snapshotKey = snapshotKey,
+                counters = counters,
+            )
     }
+}
+
+/**
+ * T-107 A1（Astra v0.9.6 规格 2C · D1）：角色中心的唯一口径（纯 JVM）。
+ * 优先用该角色的有效参考音高，缺失再取同角色有效的 C2 中心，最后 180 Hz；越界 / 非有限值视为缺失。
+ */
+internal object RoleCenterPolicy {
+    const val DEFAULT_CENTER_HZ = 180f
+
+    fun center(roleRefHz: Float?, c2CenterHz: Float?): Float =
+        valid(roleRefHz) ?: valid(c2CenterHz) ?: DEFAULT_CENTER_HZ
+
+    private fun valid(v: Float?): Float? = v?.takeIf { it.isFinite() && it in 70f..500f }
+
+    /** 快照键：中心或声纹变了即视为新快照（同角色新参考 / 重建声纹都换新驱动、清历史）。 */
+    fun snapshotKey(roleId: String, centerHz: Float, profileRev: String?): String = "$roleId|$centerHz|${profileRev ?: "-"}"
 }
 
 /** 【声学 D1】RMVPE / FCPE 的逐帧峰值置信度（salience 行最大值，夹在 0..1）。 */
