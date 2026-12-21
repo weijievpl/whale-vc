@@ -151,7 +151,8 @@ import xml.etree.ElementTree as ET
 # Astra audit fixes #5-#9 + issue #195: streaming offline WAV (latency skip + EOF trim, bounded queue), offline/realtime shared atomic lease, temp-file atomic commit after cancel recheck, writer closes on flush failure, post-rack released by worker-exit callback, cover decode memory budget, atomic catalog view with request generations, same-name role registration outcomes, plain-language import errors + real base-model settings entry (+17=1806); only increase.
 # T-101 power-save tier without its generator: preflight before engine start, unified explicit start-failure exit (global notice + persistent hero state until next start / tier change) (+4=1810); only increase.
 # T-106 start-failure polish: wave legend short label without gluing to output, hero shows the reason once, one-line bus banner, README 11/11 preview sync (+5=1815); only increase.
-DEFAULT_MIN_TESTS = 1815
+# T-107 R1 rack gate release: one decoder for cold start / hot apply / offline (missing->120 ms, NaN->120, native 5-2000 clamp), presets 200/220/300 survive restart, upgrade goldens for voiceprint v1 / custom sources / legacy role without output_sr (+7=1822); only increase.
+DEFAULT_MIN_TESTS = 1822
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

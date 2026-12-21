@@ -25,9 +25,10 @@ class SettingsRackTruthTest {
 
     @Test fun presetGateReleaseReachesTheDspAndPersists() {
         val vm = src("RvcViewModel.kt")
-        assertTrue(vm.contains("_gateReleaseMs.value = p.gateReleaseMs"))
+        // T-107 R1：热下发与冷启动共用 EchidnaRack 的同一解码口径。
+        assertTrue(vm.contains("_gateReleaseMs.value = EchidnaRack.decodeGateReleaseMs(p.gateReleaseMs)"))
         assertTrue(vm.contains(".putFloat(\"rack_gate_rel\", p.gateReleaseMs)"))
-        assertTrue(vm.contains("core.prefs.getFloat(\"rack_gate_rel\", EchidnaRack.Params().gateReleaseMs)"))
+        assertTrue(vm.contains("MutableStateFlow(EchidnaRack.readGateReleaseMs(core.prefs))"))
         val params = vm.substringAfter("private fun rackParams(): EchidnaRack.Params {").substringBefore("\n    }\n")
         assertTrue("交给 DSP 的参数里带上释放时间", params.contains("gateReleaseMs = _gateReleaseMs.value,"))
         // 最终 JSON 真带上预设的 300 ms（深夜轻声）。
