@@ -558,6 +558,8 @@ class NativeRvcEngine(
         initialDriver: AdaptiveFrameDriver? = null,
     ) {
         @Volatile var driver: AdaptiveFrameDriver? = initialDriver
+        /** T-107 C1：关闭后归还额度的回调（只调用一次，随 closed CAS）。 */
+        @Volatile var onClosed: (() -> Unit)? = null
         @Volatile var qnnBroken = false
         /** 【声学 A3】相位锁定是否真正生效：改写后的模型声明了 ph0 输入（PhaseLock.prepare 失败时回退原模型，没有 ph0）。 */
         private val ortPhaseLocked = PhaseLock.INPUT in ort.inputNames
@@ -593,6 +595,8 @@ class NativeRvcEngine(
             if (closed.compareAndSet(false, true)) {
                 runCatching { qnn?.closeOwned() }
                 runCatching { ort.closeOwned() }
+                // T-107 C1：会话真正关闭后才归还生成器额度（待关闭的实例也占额度）。
+                runCatching { onClosed?.invoke() }
             }
             if (interrupted) Thread.currentThread().interrupt()
         }
@@ -721,6 +725,17 @@ class NativeRvcEngine(
     private val frameProtectWeight = FloatArray(T)
     /** 【声学 D1】按帧动态磨合（开关打开时在 start() 里建；特征线程独占）。 */
     @Volatile private var frameDriver: AdaptiveFrameDriver? = null
+    /**
+     * T-107 C1：全局生成器会话额度（含正在建、探测、待关闭）。现行 QDQ 热切只记账并报峰值；
+     * 实验候选通道（末级 19 层 FP32 / NPU）由路由控制器按它强制，额度不足拒绝候选、保留基础图。
+     */
+    private val generatorBudget = GeneratorBudget()
+
+    private fun accountGenerator(session: GeneratorSession, kind: String) {
+        val token = generatorBudget.tryAcquire(kind) ?: return
+        session.onClosed = { generatorBudget.release(token) }
+    }
+
     /** T-107 A1：所有 D1 驱动共用的诊断计数（换角色不清零）。 */
     private val driverCounters = AdaptiveFrameDriver.Counters()
     private val f0Peak = FloatArray(512)
@@ -1199,6 +1214,10 @@ class NativeRvcEngine(
                 if (netGQnn != null) backendInUse = "QNN"
             }
             val initialGenerator = GeneratorSession(role, genOrt, netGQnn, qnnCtx, index, netGEmb, genFrames, genOutputRate, initialDriver = frameDriver)
+            accountGenerator(initialGenerator, "base")
+            telemetry?.updateRouteSummary {
+                "基础 QDQ · 生成器会话 ${generatorBudget.active}/${generatorBudget.max}（峰值 ${generatorBudget.peak}，超额 ${generatorBudget.rejected}）"
+            }
             activeGenerator = initialGenerator
             hotSwapCoordinator = NativeRoleHotSwapCoordinator(
                 load = { request, generation -> loadGeneratorSession(request, generation) },
@@ -1357,7 +1376,7 @@ class NativeRvcEngine(
                 frames = targetFrames, outputSampleRate = targetOutputRate,
                 params = request.params, paramsBase = request.paramsBase,
                 initialDriver = targetDriver,
-            )
+            ).also { accountGenerator(it, "hot-swap") }
         } catch (t: Throwable) {
             runCatching { targetQnn?.closeOwned() }
             runCatching { targetOrt?.closeOwned() }

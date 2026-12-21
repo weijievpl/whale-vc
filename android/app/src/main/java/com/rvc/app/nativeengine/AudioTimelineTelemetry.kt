@@ -55,6 +55,13 @@ class AudioTimelineTelemetry(
         acousticSummary = provider
     }
 
+    /** T-107 C1：生成器路由 / 额度摘要（控制侧登记，生成报告时才调用；关遥测不影响回落）。 */
+    @Volatile private var routeSummary: () -> String = { "" }
+
+    fun updateRouteSummary(provider: () -> String) {
+        routeSummary = provider
+    }
+
     data class SessionMeta(
         val startedAtMs: Long = 0L,
         val deviceModel: String = "",
@@ -616,6 +623,7 @@ class AudioTimelineTelemetry(
             // 【声学 A1】播放端限幅开关与压缩统计。
             sb.append("- 播放限幅: ").append(com.rvc.app.audio.PlaybackLimiterStats.summary()).append('\n')
             sb.append("- 声学处理: ").append(runCatching { acousticSummary() }.getOrDefault("").ifBlank { "未上报" }).append('\n')
+            sb.append("- 生成器路由: ").append(runCatching { routeSummary() }.getOrDefault("").ifBlank { "未测" }).append('\n')
             sb.append("- 声学开关: ").append(runCatching { acousticSwitches() }.getOrDefault("").ifBlank { "未上报" }).append('\n')
             sb.append("- 声学修正（每分钟）: ").append(runCatching { acousticRates() }.getOrDefault("").ifBlank { "未上报" }).append('\n')
             sb.append("- 绑核与 ORT 亲和性: workerCpuIds=").append(meta.workerCpuIds.ifBlank { "[]" })

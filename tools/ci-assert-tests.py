@@ -158,7 +158,8 @@ import xml.etree.ElementTree as ET
 # T-107 A1 role atomic apply: D1 center policy (reference -> C2 -> 180 Hz), driver prebuilt per target role and published with the generator, per-block driver from the leased session, same-role reference/profile change swaps driver only when the snapshot changes, long-silence tracker reset (+5=1850); only increase.
 # T-107 A2 envelope gain decided in one place: zero-alloc applyWith bit-identical to legacy mix, per-frame one-way bounded D1 rate (A4 aligned only), dB-domain smoothed gain experiment (default off, 30/180 ms, 0.5 dB per 10 ms, -6..+3 dB, block-size invariant), in-flight rate slots (+7=1857); only increase.
 # T-107 A3 formant voicing blend: per-frame voiced targets (raw+refined F0, energy, whisper, plosive, calibrated RMVPE/FCPE confidence hysteresis), dry+w*(wet-dry) with 25 ms rise / lookahead 20 ms fall / early plosive zero, SOLA-shift aligned mask, bit-exact dry blocks, block-size invariance (+6=1863); only increase.
-DEFAULT_MIN_TESTS = 1863
+# T-107 C1 route controller and generator budget: 3-of-5 slow / lag growth / wait+underrun / hard error triggers, 2H request and 4H stuck watchdog, epoch-bound confirmations, stop wins, each seq delivered at most once, budget peak <= 2 without underflow, session accounting + route summary in telemetry (+7=1870); only increase.
+DEFAULT_MIN_TESTS = 1870
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
