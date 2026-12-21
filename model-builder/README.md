@@ -333,3 +333,7 @@ htp_cfg/          # HTP 配置（backend_extensions / htp_config）
 ```
 
 > v1 状态：README 是完整骨架，脚本是占位；`mobile_prep/onnx/` 里已验证的脚本会逐步搬进来参数化。
+
+## 附：精度附图配方（T-107，构建机专用）
+
+`build_precision_kit.py` 从 `android/app/src/main/assets/pthkit.zip` 生成离线混合 FP16 附图配方（`<recipeId>.plan` + 剥离 initializer 的 `<recipeId>.onnx` + `precision_recipes.json`）。必须带 `--verify` 在构建机过 onnx checker、ORT 推理与 FP32 对照，再由维护者评审后并入 `pthkit.zip`；手机端还会再做输入类型、浊音探针与精确长度干跑。未并入资产前，App 不出现任何对应选项。

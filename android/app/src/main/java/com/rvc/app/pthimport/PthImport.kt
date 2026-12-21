@@ -585,5 +585,41 @@ object PthImport {
         progress("完成", 1f)
     }
 
+    /**
+     * T-107 F2（规格 2A）：纯 H / F 混合精度配方的直接流式拼图——不做 QDQ 激活校准、不建中间 FP32 全图、
+     * 不缓存整份权重：模板字节之后按配方去向逐张量写 FLOAT16 / FLOAT initializer，每次只持有当前一张。
+     * 任一权重无法写成 FP16（越界 / 非有限）抛 [Half.Unrepresentable]，调用方放弃该配方、退回基础图。
+     */
+    fun buildMixed(
+        plan: Plan,
+        weights: (WeightSink) -> Unit,
+        template: File,
+        out: File,
+        progress: (String, Float) -> Unit = { _, _ -> },
+    ) {
+        require(!PrecisionPlan.needsCalibration(plan)) { "混合精度配方不应含 W / B / A 行" }
+        val half = plan.rows.filter { it.kind == 'H' }.map { it.name }.toSet()
+        val float = plan.rows.filter { it.kind == 'F' }.map { it.name }.toSet()
+        val expected = plan.rows.filter { it.kind == 'R' }.map { it.name }.toSet()
+        require(expected == half + float) { "混合精度配方的每个权重都必须是 H 或 F" }
+        val written = HashSet<String>()
+        progress("拼装混合精度图", 0f)
+        out.outputStream().buffered(1 shl 20).use { o ->
+            template.inputStream().use { it.copyTo(o, 1 shl 16) }
+            weights { name, data, dims ->
+                when (name) {
+                    in half -> InitializerWriter.writeHalf(o, name, dims, data)
+                    in float -> InitializerWriter.writeFloat(o, name, dims, data)
+                    else -> throw IllegalArgumentException("配方外的权重 $name，结构和模板不一致")
+                }
+                require(written.add(name)) { "权重 $name 重复写入" }
+                progress("拼装混合精度图", written.size.toFloat() / expected.size)
+            }
+        }
+        val missing = expected - written
+        require(missing.isEmpty()) { "模型缺少 ${missing.size} 个权重（如 ${missing.first()}），结构和模板不一致" }
+        progress("完成", 1f)
+    }
+
     @Suppress("unused") private fun writeAll(o: OutputStream, vararg b: ByteArray) = b.forEach { o.write(it) }
 }

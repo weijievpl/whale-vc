@@ -99,6 +99,108 @@ object ModelCheck {
         }
     }
 
+    // ---- T-107 F2：通用干跑（附图专用）——输入类型、非零浊音样本、外部重采样前的精确长度 ----
+
+    /** 生成器图在外部重采样前的精确输出点数：L 帧 × 输出率 / 100（48k 时 L35 = 16,800、L55 = 26,400）。 */
+    fun expectedAudioLength(frames: Int, outputHz: Int): Long {
+        require(frames > 0 && outputHz in setOf(32_000, 40_000, 48_000)) { "帧数或输出率非法：L$frames / $outputHz Hz" }
+        return frames.toLong() * outputHz / 100
+    }
+
+    /** 固定的非零浊音探针（确定性、可复现）：特征非零、220 Hz 恒定有声音高。 */
+    fun voicedProbe(emb: Int, frames: Int = 100): Triple<FloatArray, LongArray, FloatArray> {
+        require(emb == 256 || emb == 768) { "特征维只能是 256 / 768：$emb" }
+        val phone = FloatArray(frames * emb) { i -> (((i * 2654435761L) ushr 7) % 2001L - 1000L) / 4000f }
+        val pitch = LongArray(frames) { PROBE_PITCH_COARSE }
+        val pitchf = FloatArray(frames) { PROBE_PITCH_HZ }
+        return Triple(phone, pitch, pitchf)
+    }
+
+    const val PROBE_PITCH_HZ = 220f
+    /** RVC 粗音高（1–255 的 mel 桶）里 220 Hz 附近的值。 */
+    const val PROBE_PITCH_COARSE = 105L
+
+    /**
+     * 输出张量的纯判定（可单测）：形状 [1,1,N]、N>0、全部有限、全零视为无效；给了 [expectedLength] 时必须逐点相等，
+     * 失败在任何截长补短之前报出。
+     */
+    fun checkAudio(shape: LongArray, values: FloatArray, expectedLength: Long?): DryRun {
+        if (shape.size != 3) return DryRun("干跑 audio 输出 rank 异常（rank=${shape.size}，应为 3）", 0)
+        if (shape[0] != 1L || shape[1] != 1L) return DryRun("干跑 audio 输出形状异常（${shape.joinToString("×")}，应为 1×1×N）", 0)
+        if (shape[2] <= 0L) return DryRun("干跑 audio 输出长度异常（dim[2]=${shape[2]}，应大于 0）", 0)
+        if (values.isEmpty()) return DryRun("干跑 audio 输出为空", 0)
+        for (i in values.indices) {
+            if (!values[i].isFinite()) return DryRun("干跑 audio 输出含 NaN/Inf（第 $i 个值）", 0)
+        }
+        if (expectedLength != null) {
+            if (shape[2] != expectedLength || values.size.toLong() != expectedLength) {
+                return DryRun("干跑 audio 输出长度 ${shape[2]} ≠ 期望 $expectedLength（外部重采样前）", shape[2])
+            }
+            if (values.all { it == 0f }) return DryRun("干跑浊音探针输出全零", shape[2])
+        }
+        return DryRun(null, shape[2])
+    }
+
+    /** 声明输入类型的纯判定：phone / pitchf / ph0 为 FLOAT，pitch 为 INT64；hasPh0 时必须有 ph0，反之不得有。 */
+    fun checkInputTypes(types: Map<String, String>, hasPh0: Boolean): String? {
+        val want = linkedMapOf("phone" to "FLOAT", "pitch" to "INT64", "pitchf" to "FLOAT")
+        if (hasPh0) want["ph0"] = "FLOAT"
+        for ((name, type) in want) {
+            val got = types[name] ?: return "缺少输入 $name"
+            if (got != type) return "输入 $name 类型为 $got，应为 $type"
+        }
+        val extra = types.keys - want.keys
+        if (extra.isNotEmpty()) return "多出未声明的输入：${extra.sorted().joinToString()}"
+        return null
+    }
+
+    /**
+     * 附图（混合 FP16 / 末级 FP32）验收干跑：输入类型、非零浊音探针、精确长度。只在加载 / 导入线程调用。
+     */
+    fun dryRunVariant(env: OrtEnvironment, onnxFile: File, emb: Int, frames: Int, outputHz: Int, hasPh0: Boolean): DryRun {
+        if (!onnxFile.isFile) return DryRun("干跑失败：模型文件不存在：${onnxFile.name}", 0)
+        onnxProblem(onnxFile)?.let { return DryRun(it, 0) }
+        val expected = runCatching { expectedAudioLength(frames, outputHz) }.getOrElse { return DryRun(it.message, 0) }
+        return try {
+            OrtSession.SessionOptions().use { opts ->
+                opts.setIntraOpNumThreads((Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4))
+                env.createSession(onnxFile.absolutePath, opts).use { session ->
+                    val types = session.inputInfo.mapValues { (_, info) ->
+                        ((info.info as? ai.onnxruntime.TensorInfo)?.type?.name) ?: "UNKNOWN"
+                    }
+                    checkInputTypes(types, hasPh0)?.let { return DryRun("附图输入不符：$it", 0) }
+                    val (phoneData, pitchData, pitchfData) = voicedProbe(emb)
+                    val t = 100L
+                    val extra = HashMap<String, OnnxTensor>()
+                    try {
+                        OnnxTensor.createTensor(env, FloatBuffer.wrap(phoneData), longArrayOf(1L, t, emb.toLong())).use { phone ->
+                            OnnxTensor.createTensor(env, LongBuffer.wrap(pitchData), longArrayOf(1L, t)).use { pitch ->
+                                OnnxTensor.createTensor(env, FloatBuffer.wrap(pitchfData), longArrayOf(1L, t)).use { pitchf ->
+                                    val inputs = hashMapOf("phone" to phone, "pitch" to pitch, "pitchf" to pitchf)
+                                    if (hasPh0) OnnxTensor.createTensor(env, FloatBuffer.allocate(1), longArrayOf(1L, 1L, 1L)).also { extra["ph0"] = it; inputs["ph0"] = it }
+                                    session.run(inputs).use { out -> audioOf(out, expected) }
+                                }
+                            }
+                        }
+                    } finally {
+                        extra.values.forEach { runCatching { it.close() } }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            DryRun("ORT 干跑失败：${e.message}", 0)
+        }
+    }
+
+    private fun audioOf(out: OrtSession.Result, expectedLength: Long?): DryRun {
+        // onnxruntime-qnn-1.22.0.jar 实测：OrtSession.Result.get(String) 返回 Optional<OnnxValue>
+        val audioValue = out.get("audio").orElse(null) ?: return DryRun("干跑无 audio 输出", 0)
+        val audio = audioValue as? OnnxTensor ?: return DryRun("干跑 audio 输出不是张量", 0)
+        val buf = audio.floatBuffer
+        val values = FloatArray(buf.remaining()).also { buf.get(it) }
+        return checkAudio(audio.info.shape, values, expectedLength)
+    }
+
     /**
      * 对已建好的生成器会话干跑一次（零输入，T=100 帧；会话声明了 ph0 相位输入时一并给 0）。
      * 只在加载线程调用（冷开时静态输出维未知的老包才需要），不进实时线程。
@@ -115,21 +217,7 @@ object ModelCheck {
                         if ("ph0" in session.inputNames) {
                             OnnxTensor.createTensor(env, FloatBuffer.allocate(1), longArrayOf(1L, 1L, 1L)).also { extra["ph0"] = it; inputs["ph0"] = it }
                         }
-                        session.run(inputs).use { out ->
-                            // onnxruntime-qnn-1.22.0.jar 实测：OrtSession.Result.get(String) 返回 Optional<OnnxValue>
-                            val audioValue = out.get("audio").orElse(null) ?: return DryRun("干跑无 audio 输出", 0)
-                            val audio = audioValue as? OnnxTensor ?: return DryRun("干跑 audio 输出不是张量", 0)
-                            val shape = audio.info.shape
-                            if (shape.size != 3) return DryRun("干跑 audio 输出 rank 异常（rank=${shape.size}，应为 3）", 0)
-                            if (shape[0] != 1L || shape[1] != 1L) return DryRun("干跑 audio 输出形状异常（${shape.joinToString("×")}，应为 1×1×N）", 0)
-                            if (shape[2] <= 0L) return DryRun("干跑 audio 输出长度异常（dim[2]=${shape[2]}，应大于 0）", 0)
-                            val buf = audio.floatBuffer
-                            if (buf.capacity() == 0) return DryRun("干跑 audio 输出为空", 0)
-                            for (i in 0 until buf.capacity()) {
-                                if (!buf.get(i).isFinite()) return DryRun("干跑 audio 输出含 NaN/Inf（第 $i 个值）", 0)
-                            }
-                            return DryRun(null, shape[2])
-                        }
+                        session.run(inputs).use { out -> return audioOf(out, expectedLength = null) }
                     }
                 }
             }
