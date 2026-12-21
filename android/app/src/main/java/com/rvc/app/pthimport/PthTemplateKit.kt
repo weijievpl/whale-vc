@@ -9,6 +9,44 @@ import java.util.zip.ZipInputStream
  * 逻辑照搬 MicMask PthConvert.kt:30-36；缺失即返回 null 由调用方报错。
  */
 object PthTemplateKit {
+    /**
+     * T-107 F2：附图配方包（`<recipeId>.plan` + `<recipeId>.onnx` 空 initializer 模板）。
+     * 只在 pthkit.zip 里确有该配方、且 plan 与模板的完整摘要都与 [RecipeKey] 一致时才给出；
+     * 当前 APK 未携带任何附图配方时一律返回 null（调用方保持基础 QDQ，界面不出现对应选项）。
+     */
+    data class RecipeKit(val key: RecipeKey, val plan: File, val graph: File, val schemaVersion: Int = 1)
+
+    fun extractFor(ctx: Context, key: RecipeKey, tmp: File): RecipeKit? =
+        ctx.assets.open("pthkit.zip").use { raw -> extractFor(raw, key, tmp) }
+
+    /** 纯 JVM：从 zip 流里只解出命中的两项并核对摘要；缺项或摘要不符返回 null，并删掉已解出的残留。 */
+    fun extractFor(zipStream: java.io.InputStream, key: RecipeKey, tmp: File): RecipeKit? {
+        if (key.precision == Precision.QDQ) return null
+        tmp.mkdirs()
+        val planLeaf = "${key.recipeId}.plan"
+        val graphLeaf = "${key.recipeId}.onnx"
+        val found = HashMap<String, File>()
+        ZipInputStream(zipStream).use { zin ->
+            var e = zin.nextEntry
+            while (e != null) {
+                val leaf = e.name.substringAfterLast('/')
+                if (!e.isDirectory && (leaf == planLeaf || leaf == graphLeaf) && leaf !in found) {
+                    val out = File(tmp, leaf)
+                    out.outputStream().use { o -> zin.copyTo(o, 64 * 1024) }
+                    found[leaf] = out
+                }
+                e = zin.nextEntry
+            }
+        }
+        val plan = found[planLeaf]
+        val graph = found[graphLeaf]
+        if (plan == null || graph == null || sha256Of(plan) != key.planSha256 || sha256Of(graph) != key.templateSha256) {
+            found.values.forEach { it.delete() }
+            return null
+        }
+        return RecipeKit(key, plan, graph)
+    }
+
     data class Kit(val calBin: File, val files: Map<String, File>) {
         fun plan(tier: String): File = files["$tier.plan"] ?: error("模板缺失：$tier.plan")
         fun tplF32(tier: String): File = files["$tier.f32"] ?: error("模板缺失：$tier _f32.onnx")
