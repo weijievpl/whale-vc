@@ -99,28 +99,48 @@ object RmsEnvelopeMix {
     }
 
     /** 每帧增益：rmsIn^(1-rate) · rmsOut^(rate-1)，夹到 [0, MAX_GAIN]。 */
-    fun gains(inputEnvelope: FloatArray, outputEnvelope: FloatArray, rate: Float): FloatArray {
+    fun gains(inputEnvelope: FloatArray, outputEnvelope: FloatArray, rate: Float): FloatArray =
+        FloatArray(min(inputEnvelope.size, outputEnvelope.size)).also { gainsInto(inputEnvelope, outputEnvelope, rate, it) }
+
+    /** T-107 A2：同 [gains]，写进调用方缓冲（长度 ≥ 帧数），返回有效帧数；稳态零分配。 */
+    fun gainsInto(inputEnvelope: FloatArray, outputEnvelope: FloatArray, rate: Float, out: FloatArray): Int {
         val r = rate.coerceIn(0f, 1f)
         val n = min(inputEnvelope.size, outputEnvelope.size)
-        return FloatArray(n) { i ->
+        require(out.size >= n) { "增益缓冲不足：${out.size} < $n" }
+        for (i in 0 until n) {
             val gin = max(inputEnvelope[i], EPS).toDouble().pow((1f - r).toDouble())
             val gout = max(outputEnvelope[i], EPS).toDouble().pow((r - 1f).toDouble())
-            (gin * gout).toFloat().coerceIn(0f, MAX_GAIN)
+            out[i] = (gin * gout).toFloat().coerceIn(0f, MAX_GAIN)
         }
+        return n
     }
 
     /** 原地混合并返回 [out]；直通或数据不足时不做任何改动。 */
     fun apply(out: FloatArray, inputEnvelope: FloatArray?, rate: Float, frame: Int = FRAME): FloatArray {
         if (isBypass(rate) || inputEnvelope == null || inputEnvelope.isEmpty() || out.isEmpty()) return out
-        val g = gains(inputEnvelope, envelope(out, 0, out.size, frame), rate)
-        if (g.isEmpty()) return out
+        val count = frames(out.size, frame)
+        return applyWith(out, inputEnvelope, rate, FloatArray(count), FloatArray(count), frame)
+    }
+
+    /**
+     * T-107 A2：与 [apply] 逐点相同，但输出包络与增益写进合成线程自有的缓冲（长度 ≥ 帧数），每块零分配。
+     */
+    fun applyWith(out: FloatArray, inputEnvelope: FloatArray?, rate: Float, outEnvScratch: FloatArray, gainScratch: FloatArray, frame: Int = FRAME): FloatArray {
+        if (isBypass(rate) || inputEnvelope == null || inputEnvelope.isEmpty() || out.isEmpty()) return out
+        val count = frames(out.size, frame)
+        require(outEnvScratch.size >= count && gainScratch.size >= count) { "包络缓冲不足" }
+        val outEnv = if (outEnvScratch.size == count) outEnvScratch else outEnvScratch.copyOf(count)
+        envelopeInto(out, 0, out.size, outEnv, frame)
+        val n = gainsInto(inputEnvelope, outEnv, rate, gainScratch)
+        if (n == 0) return out
+        val g = gainScratch
         val half = frame / 2f
         for (s in out.indices) {
             val pos = (s - half) / frame
             val i0 = kotlin.math.floor(pos).toInt()
             val gain = when {
                 i0 < 0 -> g[0]
-                i0 >= g.size - 1 -> g[g.size - 1]
+                i0 >= n - 1 -> g[n - 1]
                 else -> {
                     val t = pos - i0
                     g[i0] * (1f - t) + g[i0 + 1] * t
@@ -129,5 +149,102 @@ object RmsEnvelopeMix {
             out[s] *= gain
         }
         return out
+    }
+}
+
+/**
+ * T-107 A2（Astra v0.9.6 规格 2C · A4）：D1 的动态 rmsMix 只在 A4 对齐开启时、按帧、单向（只往直通方向）
+ * 有限地叠到用户值上：rEff = r0 + clamp(rD1 − r0, 0, min(0.10, max(0, 0.65 − r0)))。
+ * r0 高于 0.65 不往下拉；用户直通（≥ 0.999）优先；非有限值按用户值。
+ */
+object EnvelopeRate {
+    const val MAX_PULL = 0.10f
+    const val CEILING = 0.65f
+
+    fun effective(r0: Float, rD1: Float, aligned: Boolean): Float {
+        val user = if (r0.isFinite()) r0.coerceIn(0f, 1f) else 1f
+        if (!aligned || RmsEnvelopeMix.isBypass(user) || !rD1.isFinite()) return user
+        val room = min(MAX_PULL, max(0f, CEILING - user))
+        return user + (rD1 - user).coerceIn(0f, room)
+    }
+}
+
+/**
+ * T-107 A2（规格 2C · A4 第三条）：实验的 dB 域平滑包络增益，合成线程单写者，稳态零分配。
+ *
+ * 每 10 ms 帧以 `(1 − rEff)·(Lin − Lout)` 为目标，限 [MIN_DB, MAX_DB]；压低用 30 ms、抬高用 180 ms 一阶平滑，
+ * 每帧最多变 0.5 dB；块间保留末值并插值到样本。输入无声 / 非有限 / 近零分母不追增益（目标 0 dB）；
+ * 复位后从 0 dB 接入；用户直通（rEff 全 ≥ 0.999）时逐点原样返回。
+ */
+class SmoothedEnvelopeGain(private val frame: Int = RmsEnvelopeMix.FRAME, maxFrames: Int) {
+    private val outEnv = FloatArray(maxFrames)
+    private val frameDb = FloatArray(maxFrames)
+    /** 上一帧（跨块）的增益，dB。 */
+    var lastDb = 0f
+        private set
+
+    fun reset() { lastDb = 0f }
+
+    /**
+     * @param rates 本块逐帧 rEff（长度 ≥ 帧数）
+     */
+    fun apply(out: FloatArray, inputEnvelope: FloatArray?, rates: FloatArray): FloatArray {
+        val count = RmsEnvelopeMix.frames(out.size, frame)
+        if (inputEnvelope == null || out.isEmpty()) return out
+        require(count <= frameDb.size && rates.size >= count) { "包络帧数超出预分配" }
+        var allBypass = true
+        for (f in 0 until count) if (!RmsEnvelopeMix.isBypass(rates[f])) { allBypass = false; break }
+        if (allBypass) {
+            reset()
+            return out
+        }
+        val env = if (outEnv.size == count) outEnv else outEnv.copyOf(count)
+        RmsEnvelopeMix.envelopeInto(out, 0, out.size, env, frame)
+        var db = lastDb
+        for (f in 0 until count) {
+            val lin = inputEnvelope.getOrElse(f) { 0f }
+            val lout = env[f]
+            val r = rates[f]
+            val target = if (RmsEnvelopeMix.isBypass(r) || !lin.isFinite() || !lout.isFinite() || lin < SILENCE || lout < SILENCE) {
+                0f
+            } else {
+                ((1f - r.coerceIn(0f, 1f)) * (toDb(lin) - toDb(lout))).coerceIn(MIN_DB, MAX_DB)
+            }
+            val alpha = if (target < db) ATTACK_ALPHA else RELEASE_ALPHA
+            val step = (alpha * (target - db)).coerceIn(-MAX_STEP_DB, MAX_STEP_DB)
+            db += step
+            frameDb[f] = db
+        }
+        // 帧内插值：从上一帧末值线性走到本帧值，块间连续、无台阶。
+        var prev = lastDb
+        for (f in 0 until count) {
+            val start = f * frame
+            val end = min(out.size, start + frame)
+            val next = frameDb[f]
+            val len = (end - start).coerceAtLeast(1)
+            for (s in start until end) {
+                val t = (s - start + 1).toFloat() / len
+                out[s] *= fromDb(prev + (next - prev) * t)
+            }
+            prev = next
+        }
+        lastDb = db
+        return out
+    }
+
+    companion object {
+        const val MIN_DB = -6f
+        const val MAX_DB = 3f
+        const val ATTACK_MS = 30f
+        const val RELEASE_MS = 180f
+        const val MAX_STEP_DB = 0.5f
+        /** 约 −72 dBFS：再低视为无声，不追增益。 */
+        const val SILENCE = 2.5e-4f
+        private const val FRAME_S = 0.01
+        val ATTACK_ALPHA = (1.0 - kotlin.math.exp(-FRAME_S / (ATTACK_MS / 1000.0))).toFloat()
+        val RELEASE_ALPHA = (1.0 - kotlin.math.exp(-FRAME_S / (RELEASE_MS / 1000.0))).toFloat()
+
+        private fun toDb(v: Float): Float = 20f * kotlin.math.log10(max(v, 1e-9f))
+        private fun fromDb(db: Float): Float = 10f.pow(db / 20f)
     }
 }

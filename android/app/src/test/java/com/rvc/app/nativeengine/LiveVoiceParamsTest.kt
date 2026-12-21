@@ -125,7 +125,7 @@ class LiveVoiceParamsTest {
     @Test fun rmsMixRunsOnSynthesisThreadBeforeOnOutputOnly() {
         val engine = src("com/rvc/app/nativeengine/NativeRvcEngine.kt")
         val emit = engine.substringAfter("private fun emit(").substringBefore("private fun rememberOutputTail(")
-        val mix = emit.indexOf("RmsEnvelopeMix.apply(output, inputEnvelope, rmsMix)")
+        val mix = emit.indexOf("RmsEnvelopeMix.applyWith(output, inputEnvelope, rmsMix, synthOutEnv, synthGains)")
         assertTrue(mix in 0 until emit.indexOf("onOutput(output)"))
         val feature = engine.substringAfter("fun submitHop(").substringAfter("featExec.execute {").substringBefore("synExec.execute {")
         assertEquals("每块只读一次参数快照", 1, Regex("= liveParams\\b").findAll(feature).count())

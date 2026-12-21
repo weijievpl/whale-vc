@@ -41,8 +41,12 @@ internal class AdaptiveFrameDriver(
     val pitchCorr = FloatArray(frames)
     val indexScale = FloatArray(frames) { 1f }
     val protect = FloatArray(frames)
+    /** T-107 A2：逐帧动态 rmsMix（与 [pitchCorr] 同窗口坐标）；平滑增益实验按帧取用，不再整块平均。 */
+    private val rmsMixFrames = FloatArray(frames) { 1f }
     var blockRmsMix = 1f
         private set
+
+    fun rmsMixAt(windowFrame: Int): Float = rmsMixFrames[windowFrame.coerceIn(0, frames - 1)]
     private var prevSeq = NO_SEQ
 
     val kneeFrames: Long get() = counters.kneeFrames
@@ -71,10 +75,12 @@ internal class AdaptiveFrameDriver(
             System.arraycopy(pitchCorr, shiftFrames, pitchCorr, 0, n - shiftFrames)
             System.arraycopy(indexScale, shiftFrames, indexScale, 0, n - shiftFrames)
             System.arraycopy(protect, shiftFrames, protect, 0, n - shiftFrames)
+            System.arraycopy(rmsMixFrames, shiftFrames, rmsMixFrames, 0, n - shiftFrames)
         } else {
             java.util.Arrays.fill(pitchCorr, 0f)
             java.util.Arrays.fill(indexScale, 1f)
             java.util.Arrays.fill(protect, baseProtect.coerceIn(0f, 0.5f))
+            java.util.Arrays.fill(rmsMixFrames, baseRmsMix)
         }
         val start = emittedStart.coerceIn(0, n)
         val end = (emittedStart + emittedCount).coerceIn(start, n)
@@ -87,6 +93,7 @@ internal class AdaptiveFrameDriver(
             pitchCorr[i] = out.pitchCorrectionSemitones
             indexScale[i] = if (baseIndex > 0.01f) (out.indexRate / baseIndex).coerceIn(0f, 1f) else 1f
             protect[i] = out.protect
+            rmsMixFrames[i] = out.rmsMixRate
             rms += out.rmsMixRate
             if (out.pitchCorrectionSemitones < -0.01f) counters.kneeFrames++
             if (indexScale[i] < 0.99f) counters.softenedIndexFrames++
@@ -97,6 +104,7 @@ internal class AdaptiveFrameDriver(
                 pitchCorr[i] = pitchCorr[end - 1]
                 indexScale[i] = indexScale[end - 1]
                 protect[i] = protect[end - 1]
+                rmsMixFrames[i] = rmsMixFrames[end - 1]
             }
         }
         prevSeq = seq

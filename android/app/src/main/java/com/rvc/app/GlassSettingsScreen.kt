@@ -1310,6 +1310,9 @@ private fun AcousticTuningSwitches() {
     var tracker by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_TRACKER, false))
     }
+    var envelopeSmooth by remember {
+        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_ENVELOPE_SMOOTH, false))
+    }
     var prosody by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_PROSODY, true))
     }
@@ -1415,6 +1418,15 @@ private fun AcousticTuningSwitches() {
         onCheckedChange = { on ->
             tracker = on
             prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_TRACKER, on).apply()
+        },
+    )
+    SettingsSwitchRow(
+        title = "包络平滑增益（A4 实验）",
+        subtitle = if (envelopeSmooth) "响度跟随改为 dB 域平滑（压低快、抬高慢，−6…+3 dB），需 A4 对齐开启，下次开启变声生效" else "默认关：沿用原包络混合",
+        checked = envelopeSmooth,
+        onCheckedChange = { on ->
+            envelopeSmooth = on
+            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_ENVELOPE_SMOOTH, on).apply()
         },
     )
     SettingsSwitchRow(
