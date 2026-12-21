@@ -117,8 +117,8 @@ class EngineStartNoticeGateTest {
     fun busHeroShowsStartProgressInlineOnly() {
         val bus = File("src/main/java/com/rvc/app/GlassBusScreen.kt").readText()
         assertTrue(bus.contains("BusStatusProjection.startProgress(engineStartStatus, injectOpening)"))
-        assertTrue("进度显示在示波器标签处，不改布局高度", bus.contains("val scopeModeLabel = startProgress ?: startFailure ?: when"))
-        assertTrue(bus.contains("HeroStatePill(running = running, fault = heroFault, starting = starting, startFailed = startFailure != null)"))
+        assertTrue("进度显示在示波器标签处，不改布局高度", bus.contains("val scopeModeLabel = startProgress ?: startFailureLabel ?: when"))
+        assertTrue(bus.contains("HeroStatePill(running = running, fault = heroFault, starting = starting, failedLabel = startFailureLabel)"))
         assertTrue(bus.contains(".heroCtaSurface(running = running, fault = heroFault"))
         assertTrue("链路卡仍如实显示注入状态", bus.contains("injectFault = injectFault,"))
         val widgets = File("src/main/java/com/rvc/app/GlassWidgets.kt").readText()

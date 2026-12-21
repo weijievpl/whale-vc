@@ -153,7 +153,9 @@ fun GlassBusScreen(
     )
 
     // 【去 AI 味 G4】示波器标签只说人话：不再到处挂采样率。
-    val scopeModeLabel = startProgress ?: startFailure ?: when {
+    // T-106：图例只放极短状态字（「启动失败」/「已中断」），整句原因只在 Hero 红字里出现一次。
+    val startFailureLabel = startFailure?.let(EngineStartFailure::shortLabel)
+    val scopeModeLabel = startProgress ?: startFailureLabel ?: when {
         !running -> "待命"
         engineMode.isNullOrBlank() -> "实时变声"
         else -> UserFacingLabels.executionPath(engineMode)
@@ -297,7 +299,7 @@ fun GlassBusScreen(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
-                                            HeroStatePill(running = running, fault = heroFault, starting = starting, startFailed = startFailure != null)
+                                            HeroStatePill(running = running, fault = heroFault, starting = starting, failedLabel = startFailureLabel)
                                         }
                                         if (curRole == null) {
                                             Text("点击前往音色广场下载免费音色", fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
@@ -312,9 +314,10 @@ fun GlassBusScreen(
                                             )
                                         }
                                         // T-101：启动失败原因整句常驻（示波器标签单行会被截断），直到下一次启动或改档位。
+                                        // T-106：只写原因，「启动失败」已由名字旁的状态字说明，不重复前缀。
                                         if (startFailure != null) {
                                             Text(
-                                                startFailure,
+                                                EngineStartFailure.heroDetail(startFailure),
                                                 fontSize = WhaleType.Caption,
                                                 color = GlassPalette.Danger,
                                                 maxLines = 3,
@@ -331,6 +334,7 @@ fun GlassBusScreen(
                                 BusLiveWaveAndMeters(
                                     running = running,
                                     scopeModeLabel = scopeModeLabel,
+                                    scopeModeAlert = startFailureLabel != null && startProgress == null,
                                     reduceMotion = reduceMotion,
                                 )
 
@@ -554,6 +558,7 @@ fun GlassBusScreen(
 private fun BusLiveWaveAndMeters(
     running: Boolean,
     scopeModeLabel: String,
+    scopeModeAlert: Boolean,
     reduceMotion: Boolean,
 ) {
     val history = remember { LiveLevelHistory() }
@@ -588,6 +593,7 @@ private fun BusLiveWaveAndMeters(
         running = running,
         accent = GlassPalette.Primary,
         modeLabel = scopeModeLabel,
+        modeLabelColor = if (scopeModeAlert) GlassPalette.Danger else null,
         modifier = Modifier
             .fillMaxWidth()
             .height(88.dp),
@@ -843,16 +849,16 @@ private fun BusLiveTelemetryCard(
 private fun formatSigned(value: Int): String = if (value > 0) "+$value" else value.toString()
 
 @Composable
-private fun HeroStatePill(running: Boolean, fault: Boolean, starting: Boolean = false, startFailed: Boolean = false) {
+private fun HeroStatePill(running: Boolean, fault: Boolean, starting: Boolean = false, failedLabel: String? = null) {
     val color = when {
-        fault || startFailed -> GlassPalette.Danger
+        fault || failedLabel != null -> GlassPalette.Danger
         starting -> GlassPalette.Info
         running -> GlassPalette.Ok
         else -> GlassPalette.Ink3
     }
     val text = when {
         fault -> "注入断开"
-        startFailed -> "启动失败"
+        failedLabel != null -> failedLabel
         starting -> "启动中"
         running -> "变声中"
         else -> "待命就绪"

@@ -309,8 +309,10 @@ class StatusSnapshotAndNoticeSafetyTest {
             shell.contains("bottom = GlassBottomNavGeometry.BarHeight + 22.dp"))
         assertTrue("退场必须保留文本变量",
             shell.contains("var displayedNotice by remember { mutableStateOf(\"\") }"))
+        // T-106：胶囊文字仍由 displayedNotice 派生（淡出期间不闪空），总线页上的常驻启动失败缩成一行。
         assertTrue("提示胶囊必须用 displayedNotice（淡出期间不闪空）",
-            shell.contains("text = displayedNotice,"))
+            shell.contains("val bannerText = EngineStartFailure.bannerText(displayedNotice, engineStartError, onBusPage)") &&
+                shell.contains("text = bannerText,"))
 
         val vm = source("RvcViewModel.kt")
         assertTrue("运行态写入必须走 StatusSnapshot.writeRunningIf",

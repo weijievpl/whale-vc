@@ -515,7 +515,11 @@ fun GlassAppShell(
         if (noticeText != null) {
             displayedNotice = noticeText
         }
-        val noticeTone = remember(displayedNotice) { NoticePolicy.classify(displayedNotice) }
+        // T-106：总线页上的启动失败横幅缩成一行（整句原因已常驻 Hero），不再三行压住音色名上半截；其它页 / 其它提示照旧整句。
+        val engineStartError by vm.engineStartError.collectAsStateWithLifecycle()
+        val onBusPage = tabs[current] == GlassTab.BUS
+        val bannerText = EngineStartFailure.bannerText(displayedNotice, engineStartError, onBusPage)
+        val noticeTone = remember(bannerText) { NoticePolicy.classify(bannerText) }
         LaunchedEffect(noticeText) {
             if (noticeText != null) {
                 delay(NoticePolicy.durationMs(NoticePolicy.classify(noticeText), noticeText.length))
@@ -525,7 +529,7 @@ fun GlassAppShell(
         val statusBarInsets = WindowInsets.statusBars
         val statusBarTopDp = with(density) { statusBarInsets.getTop(this).toDp().value }
         WhaleNoticeCapsule(
-            text = displayedNotice,
+            text = bannerText,
             tone = noticeTone,
             visible = noticeText != null,
             reduceMotion = reduceMotion,
