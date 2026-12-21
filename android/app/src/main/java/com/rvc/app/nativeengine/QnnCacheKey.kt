@@ -177,6 +177,8 @@ object QnnContextCache {
     const val CTX = "ctx.onnx"
     const val META = "meta.json"
     const val FAILURE = "failure.json"
+    /** T-108 N2：本键已验证的放置证据（UNKNOWN 从不落盘）。 */
+    const val PLACEMENT = "placement.json"
     const val MAX_ENTRIES = 3
     const val MAX_BYTES = 256L * 1024 * 1024
     private const val TMP = ".tmp-"
@@ -263,6 +265,17 @@ object QnnContextCache {
             tmp.writeText(QnnFailurePolicy.encode(record))
             Files.move(tmp.toPath(), File(dir, FAILURE).toPath(), ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
         }.onFailure { tmp.delete() }
+    }
+
+    fun readPlacement(root: File, key: String): ProviderProfile.Result? =
+        File(File(root, key), PLACEMENT).takeIf { it.isFile && it.length() < 16 * 1024 }?.let { ProviderProfile.decode(it.readText()) }
+
+    /** 只落盘有结论的放置（CPU_ONLY / MIXED / QNN_ONLY_OBSERVED）。 */
+    fun writePlacement(root: File, key: String, result: ProviderProfile.Result): Boolean {
+        if (result.placement == ProviderProfile.Placement.UNKNOWN) return false
+        val dir = File(root, key)
+        if (!dir.mkdirs() && !dir.isDirectory) return false
+        return runCatching { File(dir, PLACEMENT).writeText(ProviderProfile.encode(result)); true }.getOrDefault(false)
     }
 
     fun clearFailure(root: File, key: String) {

@@ -52,7 +52,12 @@ internal object NativeQnn {
         val arch: String,
         val cacheRoot: File?,
         val key: String?,
-    )
+    ) {
+        /** T-108 N2：本次建会话的方式（HIT = 以缓存上下文加载 / COLD = 从实际图冷编译）与耗时，供遥测。 */
+        @Volatile var openMode: String = ""
+        @Volatile var openMs: Long = 0L
+        @Volatile var profileFile: File? = null
+    }
 
     /**
      * 准备 QNN：解析架构 → 找已下载目录 → **逐个核对五个库的完整摘要** → 算完整身份键 → 查失败冷却。
@@ -95,6 +100,7 @@ internal object NativeQnn {
     fun openSession(env: OrtEnvironment, qnn: QnnContext, model: File, mk: () -> OrtSession.SessionOptions): OrtSession {
         val key = qnn.key
         val root = qnn.cacheRoot
+        val t0 = System.nanoTime()
         synchronized(QnnCacheKey.lockFor(key ?: model.absolutePath)) {
             if (key != null && root != null) {
                 val hit = QnnContextCache.lookup(root, key)
@@ -107,6 +113,8 @@ internal object NativeQnn {
                     if (s != null) {
                         QnnContextCache.markHit(root, key)
                         QnnContextCache.clearFailure(root, key)
+                        qnn.openMode = "HIT"
+                        qnn.openMs = (System.nanoTime() - t0) / 1_000_000
                         return s
                     }
                 }
@@ -120,6 +128,8 @@ internal object NativeQnn {
                     }
                     QnnContextCache.clearFailure(root, key)
                 }
+                qnn.openMode = "COLD"
+                qnn.openMs = (System.nanoTime() - t0) / 1_000_000
                 return s
             } catch (t: Throwable) {
                 staged?.parentFile?.let { runCatching { it.deleteRecursively() } }
@@ -138,8 +148,73 @@ internal object NativeQnn {
                     addConfigEntry("ep.context_embed_mode", "1")
                 }
                 addQnn(EP_OPTIONS + ("backend_path" to File(qnn.dir, "libQnnHtp.so").absolutePath))
+                // T-108 N2：只在首次准入（本键还没有放置证据）时开短 profile；admit 跑完探针即 endProfiling 并删除文件。
+                qnn.profileFile?.let { enableProfiling(it.absolutePath) }
             }
         }
+
+    /** 本键是否还需要采集放置证据（没有落盘证据、或关键身份缺失）。需要时返回 profile 文件前缀。 */
+    fun profilePrefixIfNeeded(qnn: QnnContext, cacheDir: File): File? {
+        val known = if (qnn.key != null && qnn.cacheRoot != null) QnnContextCache.readPlacement(qnn.cacheRoot, qnn.key) else null
+        if (known != null) return null
+        val dir = File(cacheDir, "qnn-profile").apply { mkdirs() }
+        return File(dir, "probe-${qnn.key?.take(16) ?: "nokey"}-${System.nanoTime()}").also { qnn.profileFile = it }
+    }
+
+    /**
+     * T-108 N2（规格 3.1 探测方法）：判定生成器的实际放置。已有落盘证据直接用；否则用固定有声音高、非零特征与合法 ph0
+     * 跑 [PROBE_RUNS] 次（不含建图与预热），endProfiling 后在本线程（非实时）解析并删除 profile 文件。
+     * CPU_ONLY 记「零分区」冷却；UNKNOWN 不落盘、不标 NPU。
+     */
+    fun admit(env: OrtEnvironment, qnn: QnnContext, session: OrtSession, emb: Int, hasPh0: Boolean): ProviderProfile.Result {
+        val key = qnn.key
+        val root = qnn.cacheRoot
+        if (key != null && root != null) QnnContextCache.readPlacement(root, key)?.let { return it }
+        val prefix = qnn.profileFile ?: return ProviderProfile.unknown("本次未开 profile")
+        var path: String? = null
+        val result = try {
+            val probe = com.rvc.app.pthimport.ModelCheck.voicedProbe(emb)
+            repeat(PROBE_RUNS) { runProbe(env, session, probe, emb, hasPh0) }
+            path = session.endProfiling()
+            ProviderProfile.parseFile(path?.let(::File))
+        } catch (t: Throwable) {
+            ProviderProfile.unknown("探针运行失败：${t.message ?: t.javaClass.simpleName}")
+        } finally {
+            qnn.profileFile = null
+            path?.let { runCatching { File(it).delete() } }
+            prefix.parentFile?.listFiles { f -> f.name.startsWith(prefix.name) }?.forEach { runCatching { it.delete() } }
+        }
+        if (key != null && root != null) {
+            QnnContextCache.writePlacement(root, key, result)
+            if (result.placement == ProviderProfile.Placement.CPU_ONLY) {
+                recordFailure(qnn, "placement", null, QnnFailurePolicy.FailureClass.UNSUPPORTED)
+            }
+        }
+        Log.i(TAG, "QNN 放置判定：${result.summary()}")
+        return result
+    }
+
+    const val PROBE_RUNS = 3
+
+    private fun runProbe(env: OrtEnvironment, session: OrtSession, probe: Triple<FloatArray, LongArray, FloatArray>, emb: Int, hasPh0: Boolean) {
+        val t = 100L
+        val extra = ArrayList<ai.onnxruntime.OnnxTensor>()
+        try {
+            ai.onnxruntime.OnnxTensor.createTensor(env, java.nio.FloatBuffer.wrap(probe.first), longArrayOf(1L, t, emb.toLong())).use { phone ->
+                ai.onnxruntime.OnnxTensor.createTensor(env, java.nio.LongBuffer.wrap(probe.second), longArrayOf(1L, t)).use { pitch ->
+                    ai.onnxruntime.OnnxTensor.createTensor(env, java.nio.FloatBuffer.wrap(probe.third), longArrayOf(1L, t)).use { pitchf ->
+                        val inputs = hashMapOf("phone" to phone, "pitch" to pitch, "pitchf" to pitchf)
+                        if (hasPh0 && PhaseLock.INPUT in session.inputNames) {
+                            ai.onnxruntime.OnnxTensor.createTensor(env, java.nio.FloatBuffer.allocate(1), longArrayOf(1L, 1L, 1L)).also { extra += it; inputs[PhaseLock.INPUT] = it }
+                        }
+                        session.run(inputs).use { }
+                    }
+                }
+            }
+        } finally {
+            extra.forEach { runCatching { it.close() } }
+        }
+    }
 
     /** 按类别记失败（不落盘的类别直接忽略）；关键身份缺失时不写。 */
     fun recordFailure(qnn: QnnContext, stage: String, t: Throwable?, cls: QnnFailurePolicy.FailureClass = QnnFailurePolicy.classify(t)) {
