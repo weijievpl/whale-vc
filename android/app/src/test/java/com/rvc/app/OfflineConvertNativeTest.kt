@@ -153,18 +153,20 @@ class OfflineConvertNativeTest {
 
     @Test fun converterOwnsItsEngineAndRackAndNeverTouchesTheRealtimeSingletons() {
         val conv = src("OfflineAudioConverter.kt")
-        assertTrue(conv.contains("detachedPostRack = postRack,"))
+        assertTrue(conv.contains("detachedPostRack = post,"))
         assertTrue("合成后端固定 ORT，不占 NPU 上下文", conv.contains("backend = NativeEngineConfig.BackendPreference.ORT,"))
         for (banned in listOf("EchidnaRack.process(", "EchidnaRack.processPost(", "EchidnaRack.ensureEngine(", "EchidnaRack.ensurePostEngine(",
             "EchidnaRack.release(", "EchidnaRack.splitStages", "AppAudioPreview.activeNativeEngine", "AudioMixBus.")) {
             assertFalse("离线转换不得触碰实时共享资源：$banned", conv.contains(banned))
         }
         assertTrue("实时变声运行时拒绝开始 / 中途中止", conv.contains("if (AppAudioPreview.isRunning()) throw IllegalStateException("))
-        assertTrue("合成线程只复制、不写盘", conv.contains("outputs.put(pcm.copyOf())"))
-        val fin = conv.substringAfter("        } finally {\n            runCatching { writer?.close() }").substringBefore("private fun writeAligned(")
+        assertTrue("合成线程只复制、不写盘", conv.contains("outputs.offer(pcm.copyOf())"))
+        val fin = conv.substringAfter("        } finally {\n            runCatching { writer?.close() }").substringBefore("private class LeaseRelease(")
         val stop = fin.indexOf("e.stop(silent = true)")
-        assertTrue("先等在途块交出再停引擎，最后才释放机架", fin.indexOf("while (received < submitted") in 0 until stop && stop < fin.indexOf("postRack?.close()"))
-        assertTrue("失败 / 取消删除半成品", fin.contains("if (!success) outFile.delete()"))
+        // 复审 #6：引擎接手后，后级机架由工作线程退出回调释放；转换线程只在引擎没建起来时自己关。
+        assertTrue("停引擎后挂租约兜底", stop >= 0 && stop < fin.indexOf("leaseRelease.armTimeout()"))
+        assertTrue(fin.contains("if (!postRackHandedOff) runCatching { postRack?.close() }"))
+        assertTrue("失败 / 取消删除半成品（临时文件）", fin.contains("partFile?.delete()"))
     }
 
     @Test fun engineUsesTheDetachedRackExclusivelyWhenGivenOne() {

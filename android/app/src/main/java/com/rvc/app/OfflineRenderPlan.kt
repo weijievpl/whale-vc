@@ -11,7 +11,7 @@ package com.rvc.app
  */
 object OfflineRenderPlan {
     const val OUTPUT_RATE = 48_000
-    /** 时长上限：超出部分截断（流式处理，内存不随时长增长；上限只约束耗时与导出文件体积）。 */
+    /** 时长上限：超出部分截断（边收边写，内存不随时长增长；上限只约束耗时与导出文件体积）。 */
     const val MAX_SECONDS = 300
     const val MAX_INPUT_SAMPLES = MAX_SECONDS * OUTPUT_RATE
     /** 导出 5 分钟 48k 单声道 16 位约 27.5 MB；开始前要求缓存目录至少留出这么多空间。 */
@@ -110,6 +110,47 @@ object OfflineRenderPlan {
         }
 
         val complete: Boolean get() = written >= keep
+    }
+
+    /**
+     * 复审 #5：边收边写的对齐器。开头固定丢 [skip] 个延迟采样，之后来一块写一块，不等整段解码完；
+     * 输入结束（EOF）后才用 [finishInput] 告知原长，只在那之后按原长裁掉末尾补零块的多余部分。
+     *
+     * EOF 之前送进引擎的都是整块真实输入，其输出覆盖的原始位置都小于已解码长度，所以提前写出不会越界。
+     */
+    class StreamingAligner(private val skip: Int) {
+        private var seen = 0L
+        private var keep = -1L
+        var written = 0L
+            private set
+
+        init { require(skip >= 0) }
+
+        /** EOF：原始输入共 [inputSamples] 个采样（只能设一次）。 */
+        fun finishInput(inputSamples: Long) {
+            require(inputSamples >= 0)
+            check(keep < 0) { "原长只能设置一次" }
+            keep = inputSamples
+        }
+
+        val inputKnown: Boolean get() = keep >= 0
+
+        /** 返回本块应写出的 (起点, 长度)；长度为 0 表示本块全部丢弃。 */
+        fun accept(blockLength: Int): Pair<Int, Int> {
+            val start = seen
+            seen += blockLength
+            val from = maxOf(start, skip.toLong())
+            val to = if (keep >= 0) minOf(seen, skip + keep) else seen
+            if (to <= from) return 0 to 0
+            val len = (to - from).toInt()
+            written += len
+            return (from - start).toInt() to len
+        }
+
+        /** EOF 之后还差多少个采样才与原长等长（理论上为 0；不应出现时用零补齐）。 */
+        fun shortfall(): Long = if (keep < 0) 0L else (keep - written).coerceAtLeast(0L)
+
+        val complete: Boolean get() = keep >= 0 && written >= keep
     }
 
     /** 交错多声道 PCM16 → 单声道 float（各声道取平均）。返回写入的帧数。 */

@@ -25,11 +25,38 @@ class CoverAndBatchImportTest {
         assertEquals(1, CustomCoverPolicy.sampleSize(1023, 2000))
         assertEquals(2, CustomCoverPolicy.sampleSize(1024, 2000))
         assertEquals(4, CustomCoverPolicy.sampleSize(4000, 6000))
-        for ((w, h) in listOf(4000 to 3000, 12_000 to 9_000, 600 to 8_000)) {
+        for ((w, h) in listOf(4000 to 3000, 12_000 to 9_000, 600 to 6_000)) {
             val s = CustomCoverPolicy.sampleSize(w, h)
             assertTrue("$w×$h 降采样后短边仍 ≥512", minOf(w, h) / s >= CustomCoverPolicy.MAX_PX)
             assertTrue("$w×$h 不多解一倍", minOf(w, h) / (s * 2) < CustomCoverPolicy.MAX_PX)
         }
+    }
+
+    /** 复审 #7：32,400×960 超长截图不得按 1 倍整幅解码（约 118.65 MiB）；预算内采样，旋转前后一致。 */
+    @Test fun veryLongScreenshotsAreSampledWithinTheMemoryBudget() {
+        val w = 32_400
+        val h = 960
+        val s = CustomCoverPolicy.sampleSize(w, h)
+        assertTrue("旧逻辑只看短边会得 1", s > 1)
+        assertTrue(CustomCoverPolicy.decodedPixels(w, h, s) <= CustomCoverPolicy.MAX_DECODE_PIXELS)
+        assertTrue("整幅解码 ≤ 16 MiB", CustomCoverPolicy.decodedPixels(w, h, s) * 4 <= 16L * 1024 * 1024)
+        assertEquals("旋转（宽高互换）结果相同", s, CustomCoverPolicy.sampleSize(h, w))
+        assertTrue("仍够做封面", CustomCoverPolicy.thickEnough(w, h, s))
+        for ((a, b) in listOf(8_000 to 600, 20_000 to 9_000, 14_000 to 14_000, 100_000 to 1_000)) {
+            val k = CustomCoverPolicy.sampleSize(a, b)
+            assertTrue("$a×$b 在预算内", CustomCoverPolicy.decodedPixels(a, b, k) <= CustomCoverPolicy.MAX_DECODE_PIXELS)
+            assertEquals(k, CustomCoverPolicy.sampleSize(b, a))
+        }
+        assertFalse("预算内采样后短边过细：拒绝", CustomCoverPolicy.thickEnough(600_000, 300, CustomCoverPolicy.sampleSize(600_000, 300)))
+    }
+
+    @Test fun lowMemoryDevicesTightenTheDecodeBudget() {
+        assertEquals(CustomCoverPolicy.MAX_DECODE_PIXELS, CustomCoverPolicy.decodeBudgetPixels(512L * 1024 * 1024))
+        val small = CustomCoverPolicy.decodeBudgetPixels(64L * 1024 * 1024)
+        assertEquals("64 MiB 堆：最多 1/16 给整幅解码", 64L * 1024 * 1024 / 16 / 4, small)
+        val s = CustomCoverPolicy.sampleSize(4000, 3000, maxDecodePixels = small)
+        assertTrue(CustomCoverPolicy.decodedPixels(4000, 3000, s) <= small)
+        assertTrue("预算再小也保留 512×512", CustomCoverPolicy.decodeBudgetPixels(1L) >= 512L * 512L)
     }
 
     @Test fun outputNeverUpscalesAndCapsAt512AndHugeSourcesAreRejected() {
@@ -67,7 +94,9 @@ class CoverAndBatchImportTest {
         val rm = src("RoleManager.kt")
         val body = rm.substringAfter("fun importCustomCover(").substringBefore("fun restoreDefaultCover(")
         assertTrue("原文件有界拷贝", body.contains("BoundedStreams.copyBounded(input, output, CustomCoverPolicy.MAX_SOURCE_BYTES"))
-        assertTrue("ImageDecoder 降采样（并自动应用 EXIF 方向）", body.contains("decoder.setTargetSampleSize(CustomCoverPolicy.sampleSize(w, h))"))
+        assertTrue("ImageDecoder 降采样（并自动应用 EXIF 方向）", body.contains("decoder.setTargetSampleSize(sample)"))
+        assertTrue("复审 #7：采样同时受内存预算约束", body.contains("maxDecodePixels = CustomCoverPolicy.decodeBudgetPixels(Runtime.getRuntime().maxMemory())"))
+        assertTrue("极细长图明确拒绝", body.contains("CustomCoverPolicy.thickEnough(w, h, sample)"))
         assertTrue(body.contains("CustomCoverPolicy.centerSquare(bmp.width, bmp.height)"))
         assertTrue(body.contains("Bitmap.CompressFormat.WEBP_LOSSY"))
         assertTrue("先写临时文件再原子替换", body.contains("StandardCopyOption.ATOMIC_MOVE"))

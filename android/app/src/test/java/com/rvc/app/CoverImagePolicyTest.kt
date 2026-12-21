@@ -97,7 +97,7 @@ class CoverImagePolicyTest {
 
     @Test fun installSavesCoverIntoRoleDirWithoutBlockingOrOverwriting() {
         val plaza = src("VoicePlazaController.kt")
-        val afterRegister = plaza.substringAfter("RoleManager.registerImportedRole(").substringBefore("publish(\"安装完成\", 100)")
+        val afterRegister = plaza.substringAfter("RoleManager.registerImportedRoleDetailed(").substringBefore("publish(\"安装完成\", 100)")
         assertTrue(afterRegister.contains("runCatching { CoverImageLoader.saveCoverInto(appCtx, entry.coverUrl, installedDir) }"))
         val loader = src("CoverImageLoader.kt")
         val save = loader.substringAfter("fun saveCoverInto(").substringBefore("private fun fetchToDisk(")

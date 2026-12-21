@@ -4,14 +4,21 @@ import java.io.BufferedOutputStream
 import java.io.Closeable
 import java.io.File
 import java.io.FileOutputStream
+import java.io.OutputStream
 import java.io.RandomAccessFile
 
 /**
  * 流式写 48k 单声道 16 位 PCM WAV（纯 JVM）：先写占位头，逐块追加样本，[close] 时回填 RIFF / data 长度。
  * 内存只占一个复用的字节缓冲，时长再长也不整段驻留。超出 ±1 的样本限幅，非有限值写 0。
  */
-class WavPcm16Writer(private val file: File, private val sampleRate: Int = OfflineRenderPlan.OUTPUT_RATE) : Closeable {
-    private val out = BufferedOutputStream(FileOutputStream(file), 64 * 1024)
+class WavPcm16Writer internal constructor(
+    private val file: File,
+    private val sampleRate: Int,
+    openStream: (File) -> OutputStream,
+) : Closeable {
+    constructor(file: File, sampleRate: Int = OfflineRenderPlan.OUTPUT_RATE) : this(file, sampleRate, { FileOutputStream(it) })
+
+    private val out = BufferedOutputStream(openStream(file), 64 * 1024)
     private var bytes = ByteArray(0)
     private var closed = false
     var samplesWritten = 0L
@@ -37,11 +44,26 @@ class WavPcm16Writer(private val file: File, private val sampleRate: Int = Offli
         samplesWritten += length
     }
 
+    /**
+     * 复审 #6：刷新失败也一定关闭底层文件流（不留句柄），错误照常抛给调用方；
+     * 只有数据全部落盘后才回填文件头。重复调用无副作用。
+     */
     override fun close() {
         if (closed) return
         closed = true
-        out.flush()
-        out.close()
+        var error: Throwable? = null
+        try {
+            out.flush()
+        } catch (t: Throwable) {
+            error = t
+        } finally {
+            try {
+                out.close()
+            } catch (t: Throwable) {
+                if (error == null) error = t else if (error !== t) error.addSuppressed(t)
+            }
+        }
+        if (error != null) throw error
         RandomAccessFile(file, "rw").use { raf ->
             raf.seek(0)
             raf.write(header(sampleRate, samplesWritten))

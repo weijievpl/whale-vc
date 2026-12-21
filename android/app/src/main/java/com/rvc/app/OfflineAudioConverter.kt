@@ -14,7 +14,7 @@ import com.rvc.app.nativeengine.NativeModelStore
 import com.rvc.app.nativeengine.NativeRvcEngine
 import java.io.File
 import java.nio.ByteOrder
-import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -29,10 +29,12 @@ import java.util.concurrent.atomic.AtomicInteger
  * 去掉固定延迟、与原文件逐点对齐 → 边算边写 48k 单声道 16 位 WAV。
  *
  * 边界：
- *  - 全程流式，内存只占几个块，不随文件时长增长；时长上限 [OfflineRenderPlan.MAX_SECONDS]，超出截断并标注；
+ *  - 全程流式、边收边写：开头丢固定延迟后来一块写一块，内存只占几个块，不随文件时长增长；
+ *    时长上限 [OfflineRenderPlan.MAX_SECONDS]，超出截断并标注；
  *  - 不碰实时会话的任何共享资源：引擎、机架句柄都是本次转换自有的，合成后端固定 ORT（不占 NPU 上下文）；
- *    实时变声运行中不允许开始，转换中途若实时变声被开启则立即中止；
- *  - 取消 / 失败时先等在途块交出再停引擎，保证合成线程不再使用即将释放的机架句柄；半成品文件删除。
+ *    与实时变声共用原子会话租约（[PreviewSession.acquireExclusiveLease]），两者互斥；
+ *  - 先写 `.part` 临时文件，末块返回后重查取消再原子改名发布；取消 / 失败时删除临时文件、旧结果保留；
+ *  - 后级机架句柄与租约在引擎工作线程全部退出后由回调释放一次，杜绝泄漏与双重释放。
  */
 object OfflineAudioConverter {
     private const val TAG = "WhaleOffline"
@@ -81,69 +83,94 @@ object OfflineAudioConverter {
         onProgress: (Progress) -> Unit,
     ): Result {
         val startedAt = SystemClock.elapsedRealtime()
-        if (AppAudioPreview.isRunning()) throw IllegalStateException("实时变声正在运行，请先停止实时变声再转换文件")
-        val dir = outputDir(context).apply { mkdirs() }
-        if (dir.usableSpace < OfflineRenderPlan.MIN_FREE_BYTES) {
-            throw IllegalStateException("存储空间不足：至少需要 64 MB 空闲空间才能导出 WAV")
-        }
-        val prefs = core.prefs
-        val tier = NativeEngineConfig.Tier.fromPref(prefs.getString("tier", "standard"))
-        val splice = when (prefs.getString("splice_mode", "AUTO")) {
-            "SOLA" -> NativeEngineConfig.SpliceMode.SOLA
-            "FIXED_FADE" -> NativeEngineConfig.SpliceMode.FIXED_FADE
-            else -> NativeEngineConfig.SpliceMode.AUTO
-        }
-        val config = NativeEngineConfig(
-            roleDir = roleDir,
-            tier = tier,
-            modelStore = NativeModelStore(),
-            f0Kind = if (prefs.getString("f0_backend", "rmvpe") == "fcpe") 1 else 0,
-            pitchShift = pitch.toFloat(),
-            indexRate = indexRate.coerceIn(0f, 1f),
-            protect = protect.coerceIn(0f, 0.5f),
-            rmsMix = rmsMix.coerceIn(0f, 1f),
-            backend = NativeEngineConfig.BackendPreference.ORT,
-            splice = splice,
-        )
-        val sourceName = displayName(context, sourceUri)
-        val outFile = File(dir, "whale_${System.currentTimeMillis()}.wav")
-
-        // 机架：与实时会话同一份参数（前后级拆分开关也一致），但用本次转换自有的原生句柄。
-        val rackParams = EchidnaRack.fromPreferences(prefs)
-        val splitStages = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_POST_RACK, true)
-        val preRack = EchidnaRack.createDetached(
-            OfflineRenderPlan.OUTPUT_RATE,
-            if (splitStages) rackParams.toPreJson() else rackParams.toJson(),
-            PRE_RACK_MAX_FRAMES,
-        )
-        val postRack = if (splitStages) {
-            EchidnaRack.createDetached(OfflineRenderPlan.OUTPUT_RATE, rackParams.toPostJson(), EchidnaRack.POST_MAX_FRAMES)
-        } else null
-
-        val outputs = LinkedBlockingQueue<FloatArray>()
-        // 在途上限比引擎名额少 1：onOutput 先于引擎释放名额，留 1 个余量保证 submitHop 永不丢块。
-        val permits = Semaphore(NativeRvcEngine.MAX_IN_FLIGHT - 1)
-        val failedBlocks = AtomicInteger(0)
+        // 复审 #6：与实时变声共用原子会话租约（覆盖启动 → 运行 → 引擎工作线程退出）；实时在册时拿不到，
+        // 持有期间实时启动一律被拒绝。租约由引擎工作线程退出回调归还（另有超时兜底，见 [LeaseRelease]）。
+        val lease = PreviewSession.acquireExclusiveLease(PreviewSession.OFFLINE_HOLDER)
+            ?: throw IllegalStateException(
+                if (AppAudioPreview.isRunning() || PreviewSession.exclusiveHolder() == null) {
+                    "实时变声正在运行，请先停止实时变声再转换文件"
+                } else {
+                    "${PreviewSession.exclusiveHolder()}正在占用音频资源，请稍后再转换"
+                },
+            )
+        val leaseRelease = LeaseRelease(lease)
         var engine: NativeRvcEngine? = null
+        var preRack: EchidnaRack.Detached? = null
+        var postRack: EchidnaRack.Detached? = null
+        var postRackHandedOff = false
         var writer: WavPcm16Writer? = null
-        var submitted = 0L
-        var received = 0L
-        var success = false
+        var partFile: File? = null
         try {
+            val dir = outputDir(context).apply { mkdirs() }
+            if (dir.usableSpace < OfflineRenderPlan.MIN_FREE_BYTES) {
+                throw IllegalStateException("存储空间不足：至少需要 64 MB 空闲空间才能导出 WAV")
+            }
+            val prefs = core.prefs
+            val tier = NativeEngineConfig.Tier.fromPref(prefs.getString("tier", "standard"))
+            val splice = when (prefs.getString("splice_mode", "AUTO")) {
+                "SOLA" -> NativeEngineConfig.SpliceMode.SOLA
+                "FIXED_FADE" -> NativeEngineConfig.SpliceMode.FIXED_FADE
+                else -> NativeEngineConfig.SpliceMode.AUTO
+            }
+            val config = NativeEngineConfig(
+                roleDir = roleDir,
+                tier = tier,
+                modelStore = NativeModelStore(),
+                f0Kind = if (prefs.getString("f0_backend", "rmvpe") == "fcpe") 1 else 0,
+                pitchShift = pitch.toFloat(),
+                indexRate = indexRate.coerceIn(0f, 1f),
+                protect = protect.coerceIn(0f, 0.5f),
+                rmsMix = rmsMix.coerceIn(0f, 1f),
+                backend = NativeEngineConfig.BackendPreference.ORT,
+                splice = splice,
+            )
+            val sourceName = displayName(context, sourceUri)
+            val stamp = System.currentTimeMillis()
+            val outFile = File(dir, "whale_$stamp.wav")
+            // 复审 #6：先写临时文件，末块返回、重查取消后才原子改名发布（单一提交点）。
+            val tmp = File(dir, "whale_$stamp.wav.part")
+            partFile = tmp
+
+            // 机架：与实时会话同一份参数（前后级拆分开关也一致），但用本次转换自有的原生句柄。
+            val rackParams = EchidnaRack.fromPreferences(prefs)
+            val splitStages = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_POST_RACK, true)
+            preRack = EchidnaRack.createDetached(
+                OfflineRenderPlan.OUTPUT_RATE,
+                if (splitStages) rackParams.toPreJson() else rackParams.toJson(),
+                PRE_RACK_MAX_FRAMES,
+            )
+            val post = if (splitStages) {
+                EchidnaRack.createDetached(OfflineRenderPlan.OUTPUT_RATE, rackParams.toPostJson(), EchidnaRack.POST_MAX_FRAMES)
+            } else null
+            postRack = post
+
+            // 复审 #5：输出队列显式有界；名额在转换线程取走输出块后才归还，「在途 + 待写」恒 ≤ MAX_IN_FLIGHT - 1。
+            val outputs = ArrayBlockingQueue<FloatArray>(NativeRvcEngine.MAX_IN_FLIGHT)
+            val permits = Semaphore(NativeRvcEngine.MAX_IN_FLIGHT - 1)
+            val failedBlocks = AtomicInteger(0)
+            var submitted = 0L
+            var received = 0L
+
             onProgress(Progress("加载模型与机架…", 0.02f, roleName))
             val e = NativeRvcEngine(
                 config = config,
                 filesDir = context.filesDir,
                 onOutput = { pcm ->
                     // 离线引擎自有的合成线程：复制后交给转换线程写盘（不在合成线程做文件 IO）。
-                    outputs.put(pcm.copyOf())
-                    permits.release()
+                    // 名额保证队列不会满；转换已结束后迟到的块直接丢弃，绝不阻塞合成线程。
+                    outputs.offer(pcm.copyOf())
                 },
                 onStatus = { msg -> if (msg.contains("本块已补静音")) failedBlocks.incrementAndGet() },
                 appContext = context.applicationContext,
-                detachedPostRack = postRack,
+                detachedPostRack = post,
+                // 复审 #6：后级机架与会话租约的释放权交给引擎工作线程退出回调，只释放一次。
+                onWorkersExited = {
+                    runCatching { post?.close() }
+                    leaseRelease.release()
+                },
             )
             engine = e
+            postRackHandedOff = true
             e.start()
             checkAbort(cancelFlag)
 
@@ -151,10 +178,10 @@ object OfflineAudioConverter {
             val latency = OfflineRenderPlan.latencySamples(
                 NativeRvcEngine.WIN48, NativeRvcEngine.T, NativeRvcEngine.XF_FR, tier.block, NativeRvcEngine.UPP,
             )
-            val w = WavPcm16Writer(outFile)
+            val w = WavPcm16Writer(tmp)
             writer = w
-            var aligner: OfflineRenderPlan.OutputAligner? = null
-            val pendingOut = ArrayList<FloatArray>()
+            // 复审 #5：开头丢固定延迟，之后来一块写一块；EOF 才告知原长、裁掉补零尾块。
+            val aligner = OfflineRenderPlan.StreamingAligner(latency)
             var expectedInput = -1L
             var lastReport = 0L
 
@@ -168,13 +195,14 @@ object OfflineAudioConverter {
                 onProgress(Progress(stage, frac, "已处理 ${"%.1f".format(sec)}s · $roleName"))
             }
 
+            fun take(block: FloatArray) {
+                received++
+                permits.release()
+                writeAligned(aligner, w, block)
+            }
+
             fun drain() {
-                while (true) {
-                    val block = outputs.poll() ?: break
-                    received++
-                    val a = aligner
-                    if (a == null) pendingOut.add(block) else writeAligned(a, w, block)
-                }
+                while (true) take(outputs.poll() ?: break)
             }
 
             fun feed(block: FloatArray) {
@@ -206,10 +234,7 @@ object OfflineAudioConverter {
             )
             if (decoded.samples == 0L) throw IllegalArgumentException("未能从该文件解码出音频（格式不支持或文件为空）")
             expectedInput = decoded.samples
-            aligner = OfflineRenderPlan.OutputAligner(latency, decoded.samples).also { a ->
-                pendingOut.forEach { writeAligned(a, w, it) }
-                pendingOut.clear()
-            }
+            aligner.finishInput(decoded.samples)
             assembler.finish(OfflineRenderPlan.hopsFor(decoded.samples, hop, latency))
 
             // 等全部在途块交出。
@@ -218,8 +243,7 @@ object OfflineAudioConverter {
                 checkAbort(cancelFlag)
                 val block = outputs.poll(100, TimeUnit.MILLISECONDS)
                 if (block != null) {
-                    received++
-                    aligner?.let { writeAligned(it, w, block) }
+                    take(block)
                     report("变声中")
                 } else if (SystemClock.elapsedRealtime() > deadline) {
                     throw IllegalStateException("离线推理超时，已中止")
@@ -227,7 +251,7 @@ object OfflineAudioConverter {
             }
             onProgress(Progress("写出 WAV…", 0.99f, roleName))
             // 理论上逐点等长；万一少了（不应发生）补零，保证导出时长与原文件一致。
-            val short = decoded.samples - w.samplesWritten
+            val short = aligner.shortfall()
             if (short > 0) {
                 val zeros = FloatArray(minOf(short, 48_000L).toInt())
                 var left = short
@@ -237,12 +261,16 @@ object OfflineAudioConverter {
                     left -= n
                 }
             }
-            w.close()
             writer = null
+            w.close()
+            // 单一提交点：末块已写、文件已关，提交前再查一次取消 / 实时抢占，通过才原子发布。
+            checkAbort(cancelFlag)
+            publishAtomically(tmp, outFile)
+            partFile = null
             val outSec = w.samplesWritten / OfflineRenderPlan.OUTPUT_RATE.toDouble()
-            success = true
             // 新结果就绪后才清理旧产物（取消 / 失败时旧结果仍可试听与导出）。
-            dir.listFiles()?.filter { it.isFile && it.name.endsWith(".wav") && it != outFile }?.forEach { it.delete() }
+            dir.listFiles()?.filter { it.isFile && it != outFile && (it.name.endsWith(".wav") || it.name.endsWith(".part")) }
+                ?.forEach { it.delete() }
             Log.i(TAG, "offline done src=$sourceName in=${decoded.samples} out=${w.samplesWritten} tier=$tier failed=${failedBlocks.get()} truncated=${decoded.truncated}")
             return Result(
                 outputFile = outFile,
@@ -257,26 +285,54 @@ object OfflineAudioConverter {
             )
         } finally {
             runCatching { writer?.close() }
-            val e = engine
-            var idle = true
-            if (e != null) {
-                // 先等在途块交出（合成线程用完机架），再停引擎；超时则宁可不释放机架句柄也不冒险。
-                if (submitted > received) {
-                    val deadline = SystemClock.elapsedRealtime() + OfflineRenderPlan.BLOCK_TIMEOUT_MS
-                    while (received < submitted && SystemClock.elapsedRealtime() < deadline) {
-                        if (outputs.poll(100, TimeUnit.MILLISECONDS) != null) received++
-                    }
-                    idle = received >= submitted
-                }
-                runCatching { e.stop(silent = true) }
-            }
-            if (idle) runCatching { postRack?.close() } else Log.w(TAG, "在途块未交出，后级机架句柄不释放以免并发使用")
+            partFile?.delete()
             runCatching { preRack?.close() }
-            if (!success) outFile.delete()
+            val e = engine
+            if (e != null) {
+                // 不再等在途块：直接停引擎，后级机架与租约在工作线程全部退出后由回调释放（只一次）。
+                runCatching { e.stop(silent = true) }
+                leaseRelease.armTimeout()
+            } else {
+                // 引擎没建起来：机架从未交出，本线程自己释放；租约立即归还。
+                if (!postRackHandedOff) runCatching { postRack?.close() }
+                leaseRelease.release()
+            }
         }
     }
 
-    private fun writeAligned(aligner: OfflineRenderPlan.OutputAligner, writer: WavPcm16Writer, block: FloatArray) {
+    /**
+     * 租约只归还一次：正常由引擎工作线程退出回调归还；若某个推理调用迟迟不返回，
+     * [BLOCK_TIMEOUT_MS][OfflineRenderPlan.BLOCK_TIMEOUT_MS] 后兜底归还（机架句柄仍只在线程退出时释放，绝不提前）。
+     */
+    private class LeaseRelease(private val lease: PreviewSession.DiagLease) {
+        private val released = AtomicBoolean(false)
+
+        fun release() {
+            if (released.compareAndSet(false, true)) runCatching { lease.close() }
+        }
+
+        fun armTimeout() {
+            if (released.get()) return
+            Thread({
+                runCatching { Thread.sleep(OfflineRenderPlan.BLOCK_TIMEOUT_MS) }
+                if (!released.get()) Log.w(TAG, "离线引擎工作线程超时未退出，兜底归还会话租约（机架句柄保留到线程退出）")
+                release()
+            }, "whale-offline-lease").apply { isDaemon = true; start() }
+        }
+    }
+
+    /** 原子发布：同目录改名（失败时退回复制 + 删除，仍保证目标文件要么完整要么不存在）。 */
+    private fun publishAtomically(tmp: File, target: File) {
+        runCatching {
+            java.nio.file.Files.move(
+                tmp.toPath(), target.toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+            )
+        }.onSuccess { return }
+        if (!tmp.renameTo(target)) throw IllegalStateException("写出 WAV 失败（无法保存结果文件）")
+    }
+
+    private fun writeAligned(aligner: OfflineRenderPlan.StreamingAligner, writer: WavPcm16Writer, block: FloatArray) {
         val (from, len) = aligner.accept(block.size)
         if (len > 0) writer.write(block, from, len)
     }

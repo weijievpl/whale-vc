@@ -532,6 +532,11 @@ class NativeRvcEngine(
      * null = 实时会话，照旧走全局后级单例 [com.rvc.app.EchidnaRack.processPost]。
      */
     private val detachedPostRack: com.rvc.app.EchidnaRack.Detached? = null,
+    /**
+     * 复审 #6：三个执行线程全部退出、会话关闭之后调用一次（离线转换用它释放自有后级机架与会话租约）。
+     * 在任何线程上都只执行一次；引擎从未启动时 [stop] 之后同样会调用。
+     */
+    private val onWorkersExited: (() -> Unit)? = null,
 ) {
     private class GeneratorSession(
         val role: StreamQdqRole,
@@ -1092,9 +1097,9 @@ class NativeRvcEngine(
         role = StreamQdqRole.open(config.roleDir)
         val store = config.modelStore
         val hubertFile = store.resolveHubert(filesDir)
-            ?: throw NativeEngineException("缺少 HuBERT 特征模型（hubert.onnx），请前往「设置 → 原生引擎基础模型」下载或本地导入")
+            ?: throw NativeEngineException(NativeModelStore.missingBaseModelMessage("HuBERT 特征模型（hubert.onnx）"))
         val rmvpeFile = store.resolveRmvpe(filesDir)
-            ?: throw NativeEngineException("缺少 RMVPE 音高模型（rmvpe.onnx），请前往「设置 → 原生引擎基础模型」下载或本地导入")
+            ?: throw NativeEngineException(NativeModelStore.missingBaseModelMessage("RMVPE 音高模型（rmvpe.onnx）"))
         val genFile = role.generatorFor(config.tier)
         try {
             env = OrtEnvironment.getEnvironment()
@@ -1995,11 +2000,17 @@ class NativeRvcEngine(
     }
 
     private val closeScheduled = AtomicBoolean(false)
+    private val workersExitedNotified = AtomicBoolean(false)
+    private fun notifyWorkersExited() {
+        if (workersExitedNotified.compareAndSet(false, true)) onWorkersExited?.let { cb -> runCatching(cb) }
+    }
+
     private fun closeSessionsWhenWorkersExit() {
         // 【性能 P6】音高线程也用着音高会话：三个执行线程都退出后才关会话。
         if (featExec.isTerminated && f0Exec.isTerminated && synExec.isTerminated) {
             closeSessions()
             hotSwapCoordinator?.closeRetireExecutor()
+            notifyWorkersExited()
             return
         }
         if (!closeScheduled.compareAndSet(false, true)) return
@@ -2016,6 +2027,7 @@ class NativeRvcEngine(
             }
             closeSessions()
             hotSwapCoordinator?.closeRetireExecutor()
+            notifyWorkersExited()
             if (interrupted) Thread.currentThread().interrupt()
         }, "whale-native-close").apply { isDaemon = true; start() }
     }

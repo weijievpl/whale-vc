@@ -896,7 +896,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (result != null) {
                     refreshRoles(); refreshSharedStatus()
-                    _importResult.value = "音色已导入：${result.first}（端上直导 · 待原生引擎 M3 启用）" + (result.second?.let { "；$it" } ?: "")
+                    _importResult.value = "音色已导入：${result.first}（端上直导 · 可在模型页选用）" + (result.second?.let { "；$it" } ?: "")
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 _importResult.value = "PTH 导入已取消"
@@ -905,6 +905,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 _importResult.value = "PTH 导入失败：${e.message ?: e.javaClass.simpleName}"
             } finally {
                 PthInstall.invalidate(uri.toString(), displayName)
+                // Issue #195 / 真机反馈：结果（成功 / 失败原因 / 取消）同时发全局提示——
+                // 从模型页导入时不再「静默返回」，失败原因用 PthImportErrors 的人话文案。
+                _importResult.value?.let { _notice.value = it }
                 _pthImportCancellable.value = false
                 pthImportJob = null
                 _downloading.value = false
@@ -1703,6 +1706,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             _notice.value = "角色删除停机事务进行中，请稍后再启动"
             return
         }
+        // 复审 #6：离线转换持有会话租约期间（含引擎退出收尾），实时变声不启动。
+        if (active && PreviewSession.exclusiveHolder() == PreviewSession.OFFLINE_HOLDER) {
+            _notice.value = "离线转换进行中，请先取消或等它完成再开启实时变声"
+            return
+        }
           RvcDiagnostics.record("ViewModel.setHalActive active=$active")
         // 【v0.3.6 边界修复】用户主动停止变声时，必须清掉"因后台挂起"的标记。
         if (!active) {
@@ -1802,6 +1810,19 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             if (roleCheck.isFailure) {
                 _halActive.value = false
                 _notice.value = "原生角色校验失败：${roleCheck.exceptionOrNull()?.message ?: "请重新导入该 .pth 角色"}"
+                return@launch
+            }
+            // Issue #195：必备基础模型没装就别进引擎启动，直接给出可操作的指引（不闪退、不留半启动状态）。
+            val missingBase = withContext(Dispatchers.IO) {
+                val store = com.rvc.app.nativeengine.NativeModelStore()
+                listOfNotNull(
+                    "HuBERT 特征模型".takeIf { store.resolveHubert(core.filesDir) == null },
+                    "RMVPE 音高模型".takeIf { store.resolveRmvpe(core.filesDir) == null },
+                )
+            }
+            if (missingBase.isNotEmpty()) {
+                _halActive.value = false
+                _notice.value = com.rvc.app.nativeengine.NativeModelStore.missingBaseModelMessage(missingBase.joinToString("、"))
                 return@launch
             }
             val p = params()
