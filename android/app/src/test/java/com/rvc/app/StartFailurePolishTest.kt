@@ -67,6 +67,7 @@ class StartFailurePolishTest {
         val shell = src("GlassAppShell.kt")
         assertTrue("横幅只在总线页缩写", shell.contains("val onBusPage = tabs[current] == GlassTab.BUS"))
         assertTrue(shell.contains("val engineStartError by vm.engineStartError.collectAsStateWithLifecycle()"))
+        assertTrue("图标 / 描边按实际显示的文字分级", shell.contains("val noticeTone = remember(bannerText) { NoticePolicy.classify(bannerText) }"))
     }
 
     @Test fun readmesDescribeElevenOfElevenPreviewEverywhere() {

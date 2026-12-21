@@ -519,7 +519,7 @@ fun GlassAppShell(
         val engineStartError by vm.engineStartError.collectAsStateWithLifecycle()
         val onBusPage = tabs[current] == GlassTab.BUS
         val bannerText = EngineStartFailure.bannerText(displayedNotice, engineStartError, onBusPage)
-        val noticeTone = remember(displayedNotice) { NoticePolicy.classify(displayedNotice) }
+        val noticeTone = remember(bannerText) { NoticePolicy.classify(bannerText) }
         LaunchedEffect(noticeText) {
             if (noticeText != null) {
                 delay(NoticePolicy.durationMs(NoticePolicy.classify(noticeText), noticeText.length))
