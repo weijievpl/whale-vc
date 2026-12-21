@@ -343,18 +343,23 @@ object AppAudioPreview {
         rms: Float,
         indexRate: Float,
         protect: Float,
+        profileRev: String? = null,
         onFallback: (String) -> Unit,
     ): Boolean {
         val engine = activeNativeEngine?.takeIf { it.running } ?: return false
         // 审查 B01：新角色恢复出的四项参数随新生成器同一切换点生效，不再沿用旧角色的快照。
         val params = com.rvc.app.nativeengine.LiveVoiceParams.clamped(key.toFloat(), indexRate, rms, protect)
-        return engine.requestRoleHotSwap(roleDir, params) { reason ->
+        return engine.requestRoleHotSwap(roleDir, params, profileRev) { reason ->
             if (activeNativeEngine === engine && engine.running) {
                 stop()
                 onFallback(reason)
             }
         }
     }
+
+    /** T-107 A1：同一角色的参考音高 / 声纹变了：让运行中的引擎按新快照换 D1 驱动（不换生成器、不停流）。 */
+    fun updateNativeRoleCenter(roleDir: java.io.File, roleRefHz: Float?, profileRev: String?): Boolean =
+        activeNativeEngine?.takeIf { it.running }?.updateRoleCenter(roleDir, roleRefHz, profileRev) ?: false
 
     /**
      * 滑块实时生效（PR-D2a / P2-13）：把四个参数作为一份不可变快照交给正在运行的原生引擎，

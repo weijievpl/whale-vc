@@ -719,6 +719,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             val restored = params()
             val accepted = AppAudioPreview.requestNativeRoleHotSwap(
                 selected.dir, restored.key, restored.rms, restored.idx, restored.prot,
+                profileRev = _voiceProfile.value?.encode(),
             ) { reason ->
                 // The preview bridge has already stopped its local workers. Force the regular
                 // lifecycle-serialized stop transaction as well, so injection/service state is
@@ -3526,6 +3527,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         com.rvc.app.audio.PitchRangeSession.config = if (lock && profile != null && ref != null) {
             com.rvc.app.audio.PitchRangeMapper.Config(profile.f0P10, profile.f0P50, profile.f0P90, ref).takeIf { it.isValid() }
         } else null
+        // T-107 A1：同一角色的参考音高 / 声纹变了，运行中的 D1 驱动按新快照原子替换（快照没变不动）。
+        val dir = _roles.value.firstOrNull { it.modelId == mid }?.dir
+        if (dir != null && AppAudioPreview.isRunning()) AppAudioPreview.updateNativeRoleCenter(dir, ref, profile?.encode())
     }
 
     /**
