@@ -1147,7 +1147,6 @@ object AppAudioPreview {
         sess.inputRate = INPUT_RATE
         sess.outputRate = OUTPUT_RATE
         val activeLocalRecRef = java.util.concurrent.atomic.AtomicReference<AudioRecord?>(rec)
-        val activeShellMicToken = java.util.concurrent.atomic.AtomicLong(0L)
         // 路由重建后为新 AudioRecord 重新挂的回声消除（原 AEC 绑定在旧 audioSessionId 上）。
         val rebuiltAec = java.util.concurrent.atomic.AtomicReference<android.media.audiofx.AcousticEchoCanceler?>(null)
         val shellPullBytes = ByteArray(INPUT_BLOCK * 2)
@@ -1158,15 +1157,53 @@ object AppAudioPreview {
             // 读取线程只等 Binder 回复、不是实时采集线程：用 AUDIO（-16），URGENT_AUDIO 仍只留给采集 / 播放两条实时线程。
             onReaderThreadStart = { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) },
         )
+        fun shellSessionAlive(): Boolean = !sess.stopping && PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid)
+        // 复审 #3：shell 麦远端启停、本地录音的停止 / 重开都在控制线程上做，采集线程只投递请求、交换录音快照。
+        val shellControl = ShellMicControl(
+            reader = shellReader,
+            ops = object : ShellMicControl.Ops<AudioRecord> {
+                override fun start(): ShellMicControl.StartResult {
+                    val r = WhaleShizukuLauncher.startShellMic(capSrc, INPUT_RATE)
+                    return ShellMicControl.StartResult(r.sessionToken, r.effectiveSource, r.a11yActive, r.error)
+                }
+                override fun stop(token: Long) = WhaleShizukuLauncher.stopShellMic(token)
+                override fun sessionAlive(): Boolean = shellSessionAlive()
+                override fun openLocal(): AudioRecord? {
+                    val r = openLocalRecord()
+                    r.startRecording()
+                    if (r.recordingState == AudioRecord.RECORDSTATE_RECORDING) return r
+                    runCatching { r.stop() }; runCatching { r.release() }
+                    return null
+                }
+                override fun publishLocal(r: AudioRecord): Boolean = synchronized(stateLock) {
+                    if (!shellSessionAlive()) {
+                        false
+                    } else {
+                        activeLocalRecRef.set(r)
+                        holders[sid]?.rec = r
+                        recorder = r
+                        true
+                    }
+                }
+                override fun releaseLocal(r: AudioRecord) {
+                    synchronized(stateLock) {
+                        if (holders[sid]?.rec === r) holders[sid]?.rec = null
+                        if (recorder === r) recorder = null
+                    }
+                    runCatching { r.stop() }; runCatching { r.release() }
+                }
+                override fun log(msg: String) { runCatching { core.logNative(msg) } }
+            },
+            onControlThreadStart = { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) },
+        )
         val captureClose = DelayedCloseHandoff {
             // 本会话私有：本地 AudioRecord、按 token 代际门控的 shell 并发麦、RNNoise 实例、重建后的 AEC。
-            // B06：读取线程可能还阻塞在远端调用里——只撤销代际让它返回后退出，不等待。
-            shellReader.shutdown()
+            // B06 / 复审 #3：读取 / 控制线程可能还阻塞在远端调用里——只撤销代际、置关闭，不等待；
+            // 仍持有的 shell token 由控制线程在远端调用返回后按本会话 token 停一次（shellControl.ownedToken）。
+            shellControl.shutdown()
             val currentLocal = activeLocalRecRef.getAndSet(null)
             runCatching { currentLocal?.stop() }; runCatching { currentLocal?.release() }
             runCatching { rebuiltAec.getAndSet(null)?.release() }
-            val ownedToken = activeShellMicToken.getAndSet(0L)
-            if (ownedToken > 0L) runCatching { WhaleShizukuLauncher.stopShellMic(ownedToken) }
             runCatching { rnn?.destroy() }
             // PR-D3B：进程级全局（EchidnaRack / DPDF）只在本会话仍是 owner 时释放；
             // 超时移交后迟到退出的旧 capture 子线程不会再砸掉新会话的机架与降噪状态。
@@ -1213,14 +1250,17 @@ object AppAudioPreview {
             var shellPendingSinceMs = 0L
             var shellStartedA11y = false
             var shellStartedSource = capSrc
+            // 复审 #3：已向控制线程请求启动、还没拿到结果（期间不重复请求）。
+            var shellStartRequested = false
+            var seenShellStartSeq = shellControl.startSeq
 
-            // 放弃 / 回退 shell 麦：先撤销代际（迟到包作废），token 只停一次。
-            fun dropShellMic() {
-                shellReader.revoke()
+            // 放弃 / 回退 shell 麦：当场撤销代际（迟到包作废），远端 stop 交控制线程，token 只停一次。
+            // reopenLocal = 同时请求控制线程重开本地录音（先于远端 stop 执行）；返回是否已排队。
+            fun dropShellMic(reopenLocal: Boolean = false): Boolean {
+                val queued = shellControl.drop(reopenLocal)
                 shellGen = 0L
                 shellPending = false
-                val oldToken = activeShellMicToken.getAndSet(0L)
-                if (oldToken > 0L) WhaleShizukuLauncher.stopShellMic(oldToken)
+                return queued
             }
 
             // PR-D3B：输入路由丢失后的受控重建。只在本 capture 线程执行（单写者）；
@@ -1288,49 +1328,42 @@ object AppAudioPreview {
                             injectMode = VirtualMicEngine.currentMode,
                             injectRunning = VirtualMicEngine.isRunning(),
                             shizukuBound = WhaleShizukuLauncher.isBoundNoIpc(),
-                            usingShellMic = usingShellMic || shellPending,
+                            usingShellMic = usingShellMic || shellPending || shellStartRequested || !shellControl.idle(),
                             nowMs = nowMs,
                             lastFailedAttemptMs = lastShellMicFailMs,
                         )
                     ) {
-                        val started = WhaleShizukuLauncher.startShellMic(capSrc, INPUT_RATE)
-                        if (started.sessionToken > 0L && started.error == null) {
-                            val keepShell = synchronized(stateLock) {
-                                if (sess.stopping || !PreviewSession.isOwner(sid) || PreviewSession.isStopped(sid)) {
-                                    false
-                                } else {
-                                    activeShellMicToken.set(started.sessionToken)
-                                    true
-                                }
+                        // 复审 #3：远端 start 在控制线程上做；本地录音照常读，结果出来再接着处理。
+                        if (shellControl.requestStart()) shellStartRequested = true else lastShellMicFailMs = nowMs
+                    }
+                    if (shellStartRequested) {
+                        val seq = shellControl.startSeq
+                        if (seq != seenShellStartSeq) {
+                            seenShellStartSeq = seq
+                            shellStartRequested = false
+                            val g = shellControl.startedGen
+                            if (g > 0L) {
+                                // B06：先交给读取线程拉取，本地录音继续；本代样本真正进环了才释放本地 AudioRecord。
+                                shellGen = g
+                                shellPending = true
+                                shellPendingSinceMs = nowMs
+                                shellStartedA11y = shellControl.startedA11y
+                                shellStartedSource = shellControl.startedSource
+                            } else {
+                                lastShellMicFailMs = nowMs
+                                core.logNative("[shell-mic] 启动失败，维持本地 AudioRecord：${shellControl.startError}")
                             }
-                            if (!keepShell) {
-                                WhaleShizukuLauncher.stopShellMic(started.sessionToken)
-                                break
-                            }
-                            // B06：先交给读取线程拉取，本地录音继续；首个有效包到了才释放本地 AudioRecord。
-                            shellGen = shellReader.arm(started.sessionToken)
-                            shellPending = true
-                            shellPendingSinceMs = nowMs
-                            shellStartedA11y = started.a11yActive
-                            shellStartedSource = started.effectiveSource
-                            core.logNative("[shell-mic] 已启动 token=${started.sessionToken}（${if (started.a11yActive) "A11Y " else ""}src=${started.effectiveSource}），等首包后交接")
-                        } else {
-                            lastShellMicFailMs = nowMs
-                            core.logNative("[shell-mic] 启动失败，维持本地 AudioRecord：${started.error}")
                         }
                     }
                     if (shellPending) {
                         val pendingNowMs = SystemClock.elapsedRealtime()
-                        if (shellReader.firstPacketReady(shellGen)) {
+                        // 复审 #1：本代至少一个包已在环里（不是满环被拒的「首包」）才交接。
+                        if (shellReader.firstPacketReady(shellGen) && shellReader.hasPacket(shellGen)) {
                             usingShellMic = true
                             shellPending = false
+                            // 只交换录音快照；stop / release 与登记表清理由控制线程做。
                             val oldLocal = activeLocalRecRef.getAndSet(null)
-                            synchronized(stateLock) {
-                                holders[sid]?.rec = null
-                                if (PreviewSession.isOwner(sid) && recorder === oldLocal) recorder = null
-                            }
-                            runCatching { oldLocal?.stop() }
-                            runCatching { oldLocal?.release() }
+                            if (oldLocal != null && !shellControl.retireLocal(oldLocal)) activeLocalRecRef.set(oldLocal)
                             val shellTag = if (shellStartedA11y) {
                                 "SHELL_A11Y_${sourceName(shellStartedSource)}($shellStartedSource)"
                             } else {
@@ -1341,7 +1374,7 @@ object AppAudioPreview {
                                 injectMode = VirtualMicEngine.currentMode.name,
                                 injectRunning = true,
                             )
-                            core.logNative("[shell-mic] 已切换至 $shellTag token=${activeShellMicToken.get()} 并释放本地 AudioRecord")
+                            core.logNative("[shell-mic] 已切换至 $shellTag token=${shellControl.ownedToken}，本地 AudioRecord 交控制线程释放")
                         } else if (shellReader.remoteError(shellGen) || shellReader.remoteEmptyFallback(shellGen) ||
                             pendingNowMs - shellPendingSinceMs > ShellMicHandoffPolicy.HANDOFF_TIMEOUT_MS
                         ) {
@@ -1361,30 +1394,23 @@ object AppAudioPreview {
                                 injectRunning = VirtualMicEngine.isRunning(),
                                 shizukuBound = WhaleShizukuLauncher.isBoundNoIpc(),
                                 pullResult = if (remoteFailed) -1 else pulled,
-                                consecutiveEmptyPulls = shellReader.remoteEmptyStreak(shellGen),
+                                // 复审 #2：本代曾连续 25 次真实空回复即回退，哪怕之后又来了正常包（信号整代有效、只关一次）。
+                                consecutiveEmptyPulls = if (shellReader.remoteEmptyFallback(shellGen)) {
+                                    ShellMicHandoffPolicy.MAX_CONSECUTIVE_EMPTY_PULLS
+                                } else {
+                                    shellReader.remoteEmptyStreak(shellGen)
+                                },
                             )
                         ) {
                             usingShellMic = false
                             lastShellMicFailMs = SystemClock.elapsedRealtime()
-                            dropShellMic()
+                            // 复审 #3：本地录音由控制线程重开并 owner 校验发布，优先于远端 stop，不等远端返回；
+                            // 采集线程在结果出来前不读本地、不触发路由重建。控制线程不可用时交给路由重建兜底。
+                            val needLocal = activeLocalRecRef.get() == null
+                            if (!dropShellMic(reopenLocal = needLocal) && needLocal) {
+                                routeRecovery.onRecorderLost(SystemClock.elapsedRealtime())
+                            }
                             if (sess.stopping || !PreviewSession.isOwner(sid) || PreviewSession.isStopped(sid)) break
-                            val reopened = openLocalRecord()
-                            reopened.startRecording()
-                            val published = synchronized(stateLock) {
-                                if (sess.stopping || !PreviewSession.isOwner(sid) || PreviewSession.isStopped(sid)) {
-                                    false
-                                } else {
-                                    activeLocalRecRef.set(reopened)
-                                    holders[sid]?.rec = reopened
-                                    if (PreviewSession.isOwner(sid)) recorder = reopened
-                                    true
-                                }
-                            }
-                            if (!published) {
-                                runCatching { reopened.stop() }
-                                runCatching { reopened.release() }
-                                break
-                            }
                             AudioTimelineTelemetry.shared.updateSessionRuntimeFlags(
                                 captureSource = "${sourceName(capSrc)}($capSrc)",
                                 injectMode = VirtualMicEngine.currentMode.name,
@@ -1396,6 +1422,11 @@ object AppAudioPreview {
                         if (pulled > 0) for (i in 0 until pulled) captureBuf[i] = pcm16[i] / 32768.0f
                         pulled
                     } else {
+                        if (shellControl.localPending) {
+                            // 复审 #3：控制线程正在重开本地录音：短暂让出，不读、不判死、不触发路由重建。
+                            java.util.concurrent.locks.LockSupport.parkNanos(5_000_000L)
+                            continue
+                        }
                         // PR-D3B：输入路由丢失 → 防抖后受控重建；连续失败才走 fatal。
                         when (routeRecovery.poll(SystemClock.elapsedRealtime())) {
                             InputRouteRecoveryPolicy.Decision.FATAL ->
@@ -1563,6 +1594,18 @@ object AppAudioPreview {
                 !sess.stopping && PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid) &&
                     !(muteLocalPlayback || sess.localOutputMuted)
             }
+            // 复审 #4：Oboe 运行期故障的停止 / 关闭 / 启用 AudioTrack / 日志 / 通知都在后台按序执行，播放线程不等。
+            val oboeHandover = OutputFaultHandover(object : OutputFaultHandover.Steps {
+                override fun stopOld() { oboeBridge?.stop() }
+                override fun closeOld() { oboeBridge?.close() }
+                override fun enableLocal() {
+                    if (!sess.stopping && PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid)) track.play()
+                }
+                override fun report() {
+                    core.logNative("[oboe] runtime write/stream failure; switched to AudioTrack")
+                    onStatus("Oboe 输出异常，已自动回退到 AudioTrack")
+                }
+            })
             var prevWorkStartNs = 0L
             var pbTickCount = 0L
             var cachedTrackUnderruns = -1
@@ -1598,7 +1641,9 @@ object AppAudioPreview {
                     val workStartNs = SystemClock.elapsedRealtimeNanos()
                     val gapUs = if (prevWorkStartNs > 0L) ((workStartNs - prevWorkStartNs) / 1_000L).toInt() else 0
                     prevWorkStartNs = workStartNs
-                    val effectiveMuted = muteLocalPlayback || sess.localOutputMuted || sess.localWrite.suspended
+                    // Oboe 故障交接进行中：本机输出尚未启用，按静音处理（不写 AudioTrack、软件时钟控速）。
+                    val effectiveMuted = muteLocalPlayback || sess.localOutputMuted || sess.localWrite.suspended ||
+                        oboeHandover.pending
                     if (effectiveMuted) {
                         val staleSamples = PlaybackPacingPolicy.mutedBacklogTrimSamples(
                             sess.output.bufferedSamples(), playBuf.size, hopSamples,
@@ -1630,16 +1675,11 @@ object AppAudioPreview {
                                     oboeRunning = stillRunning,
                                 )
                             ) {
-                                // Stop/close Oboe before enabling AudioTrack so the two outputs
-                                // never play the same stream concurrently. Drop this one quantum;
-                                // subsequent quanta use the legacy track without duplication.
-                                runCatching { oboeBridge?.stop() }
-                                runCatching { oboeBridge?.close() }
+                                // 复审 #4：停止向 Oboe 写，收尾交后台（先停 / 关 Oboe 再启用 AudioTrack，
+                                // 两路输出绝不同时播放）；交接完成前本机输出按静音处理。
                                 oboeOutputActive = false
                                 oboeFallback = true
-                                track.play()
-                                core.logNative("[oboe] runtime write/stream failure; switched to AudioTrack")
-                                onStatus("Oboe 输出异常，已自动回退到 AudioTrack")
+                                oboeHandover.request()
                             }
                         } else {
                             // B05：按返回值补写（最多 3 次）；所有写调用的耗时合计一次，ADPF 只扣一次。

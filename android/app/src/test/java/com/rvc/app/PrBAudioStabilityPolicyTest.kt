@@ -485,7 +485,9 @@ class PrBAudioStabilityPolicyTest {
         assertTrue(preview.contains("ShellMicHandoffPolicy.shouldAttemptShellMic("))
         assertTrue(preview.contains("ShellMicHandoffPolicy.shouldFallbackToLocalMic("))
         assertTrue(preview.contains("val shellPullBytes = ByteArray(INPUT_BLOCK * 2)"))
-        assertTrue(preview.contains("activeShellMicToken.getAndSet(0L)"))
+        // 复审 #3：shell token 归控制线程所有，只停一次；会话收尾只置关闭、不等远端。
+        assertTrue(preview.contains("shellControl.shutdown()"))
+        assertTrue(source("ShellMicControl.kt").contains("ownedToken = 0L"))
     }
 
     @Test

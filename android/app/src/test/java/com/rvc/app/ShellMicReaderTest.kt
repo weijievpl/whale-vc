@@ -22,7 +22,9 @@ class ShellMicReaderTest {
         return cond()
     }
 
-    private fun reader(puller: ShellMicReader.Puller) = ShellMicReader(puller, ByteArray(960 * 2), emptyBackoffNs = 200_000L)
+    // 每个用例独立线程预算：上一用例尚未退出的读取线程不占本用例的名额。
+    private fun reader(puller: ShellMicReader.Puller, budget: ShellMicThreadBudget = ShellMicThreadBudget(8)) =
+        ShellMicReader(puller, ByteArray(960 * 2), emptyBackoffNs = 200_000L, budget = budget)
 
     @Test fun hungServiceNeverBlocksTheConsumerOrTheStop() {
         val entered = CountDownLatch(1)
@@ -142,6 +144,105 @@ class ShellMicReaderTest {
         ok.shutdown()
     }
 
+    /** 复审 #1：旧代占满三槽 → 换代 → 新代首包被满环拒收后断流：不得报「首包就绪」，交接前环里必须真有本代样本。 */
+    @Test fun aRejectedFirstPacketNeverTriggersHandoffAfterAFullStaleRing() {
+        val newGenCalls = AtomicInteger()
+        val hang = CountDownLatch(1)
+        val r = reader { token, dst, _, max ->
+            if (token == 1L) { dst.fill(1); max } else {
+                if (newGenCalls.incrementAndGet() > 1) hang.await()
+                dst.fill(2); max
+            }
+        }
+        val g1 = r.arm(1L)
+        assertTrue("旧代占满三槽", waitUntil { r.rejectedFull > 0 })
+        r.revoke()
+        val g2 = r.arm(2L)
+        assertTrue(g2 > g1)
+        assertTrue(waitUntil { newGenCalls.get() >= 2 })
+        assertFalse("满环被拒的包不算首包", r.firstPacketReady(g2))
+        assertFalse("环里没有本代样本", r.hasPacket(g2))
+        assertTrue("消费端顺手跳过旧代包、腾出槽位", r.staleSkipped >= 3)
+        hang.countDown()
+        assertTrue("断流恢复后本代包进环才算首包", waitUntil { r.firstPacketReady(g2) && r.hasPacket(g2) })
+        val dst = ShortArray(960)
+        assertEquals(960, r.poll(dst, g2))
+        assertTrue("交接取到的是本代样本", dst.all { it == 2.toShort() })
+        r.shutdown()
+    }
+
+    /** 复审 #2：活跃会话连续 25 个空回复后又来 1 个正常包：计数归零，但整代回退信号仍在，采集循环照样回退一次。 */
+    @Test fun twentyFiveEmptiesThenARealPacketStillFallsBackOnce() {
+        val calls = AtomicInteger()
+        val r = reader { _, dst, _, max ->
+            if (calls.incrementAndGet() <= ShellMicHandoffPolicy.MAX_CONSECUTIVE_EMPTY_PULLS) 0 else { dst.fill(3); max }
+        }
+        val gen = r.arm(1L)
+        assertTrue(waitUntil { r.firstPacketReady(gen) })
+        assertEquals("正常包到来后连续空计数归零", 0, r.remoteEmptyStreak(gen))
+        assertTrue("回退信号对整代有效，不被恢复抹掉", r.remoteEmptyFallback(gen))
+        assertTrue(captureLoopWouldFallBack(r, gen))
+        r.revoke()
+        assertEquals("撤销后旧代际计数不再暴露", 0, r.remoteEmptyStreak(gen))
+        r.shutdown()
+    }
+
+    @Test fun twentyFourEmptiesThenRecoveryKeepsTheShellMic() {
+        val calls = AtomicInteger()
+        val r = reader { _, dst, _, max ->
+            if (calls.incrementAndGet() <= ShellMicHandoffPolicy.MAX_CONSECUTIVE_EMPTY_PULLS - 1) 0 else { dst.fill(4); max }
+        }
+        val gen = r.arm(1L)
+        assertTrue(waitUntil { r.firstPacketReady(gen) })
+        assertFalse(r.remoteEmptyFallback(gen))
+        assertFalse("24 个空回复后恢复：不回退", captureLoopWouldFallBack(r, gen))
+        r.shutdown()
+    }
+
+    /** 停机迟返：读取线程阻塞时停机，远端随后返回正常包也不入环、不置首包，线程退出并归还预算。 */
+    @Test fun aReplyArrivingAfterShutdownIsDroppedAndTheThreadReturnsItsBudget() {
+        val budget = ShellMicThreadBudget(1)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val r = reader({ _, dst, _, max -> entered.countDown(); release.await(); dst.fill(5); max }, budget)
+        val gen = r.arm(9L)
+        assertTrue(entered.await(2, TimeUnit.SECONDS))
+        assertEquals(1, budget.liveThreads)
+        r.shutdown()
+        release.countDown()
+        assertTrue(waitUntil { !r.readerAlive })
+        assertEquals(0, r.poll(ShortArray(960), gen))
+        assertFalse(r.firstPacketReady(gen))
+        assertEquals("线程退出后归还预算", 0, budget.liveThreads)
+    }
+
+    /** 跨会话限额：仍阻塞未返回的读取线程占满预算时，新会话不再开线程（arm 返回 0，调用方回退本地麦）。 */
+    @Test fun hungReadersAcrossSessionsAreCappedByTheThreadBudget() {
+        val budget = ShellMicThreadBudget(1)
+        val release = CountDownLatch(1)
+        val a = reader({ _, _, _, _ -> release.await(); 0 }, budget)
+        assertTrue(a.arm(1L) > 0L)
+        a.shutdown()
+        val b = reader({ _, _, _, _ -> 0 }, budget)
+        assertEquals("旧会话读取线程仍挂在远端：新会话不再增开", 0L, b.arm(2L))
+        assertFalse(b.readerStarted)
+        release.countDown()
+        assertTrue(waitUntil { budget.liveThreads == 0 })
+        assertTrue("旧线程退出后新会话可以启动", b.arm(3L) > 0L)
+        b.shutdown()
+    }
+
+    private fun captureLoopWouldFallBack(r: ShellMicReader, gen: Long): Boolean =
+        ShellMicHandoffPolicy.shouldFallbackToLocalMic(
+            usingShellMic = true, injectMode = com.rvc.app.inject.InjectMode.SHIZUKU, injectRunning = true,
+            shizukuBound = true, pullResult = 1,
+            consecutiveEmptyPulls = if (r.remoteEmptyFallback(gen)) {
+                ShellMicHandoffPolicy.MAX_CONSECUTIVE_EMPTY_PULLS
+            } else {
+                r.remoteEmptyStreak(gen)
+            },
+        )
+
     @Test fun captureThreadOnlyPollsAndTheReaderOwnsTheBinderPull() {
         val preview = src("AppAudioPreview.kt")
         val capture = preview.substringAfter("val capture = Thread({").substringBefore("val playback = Thread({")
@@ -149,10 +250,12 @@ class ShellMicReaderTest {
         assertTrue(capture.contains("val pulled = shellReader.poll(pcm16, shellGen)"))
         assertTrue("首包有效才交接", capture.contains("shellReader.firstPacketReady(shellGen)"))
         assertTrue("超时撤销代际", capture.contains("shellReader.replyOverdue(shellGen, ShellMicHandoffPolicy.REPLY_TIMEOUT_NS)"))
-        assertTrue("回退只看真实远端空回复", capture.contains("consecutiveEmptyPulls = shellReader.remoteEmptyStreak(shellGen),"))
+        assertTrue("回退只看真实远端空回复", capture.contains("shellReader.remoteEmptyStreak(shellGen)"))
+        assertTrue("复审 #2：活跃态同样读取整代回退信号", capture.contains("consecutiveEmptyPulls = if (shellReader.remoteEmptyFallback(shellGen)) {"))
+        assertTrue("复审 #1：本代样本在环里才交接", capture.contains("shellReader.firstPacketReady(shellGen) && shellReader.hasPacket(shellGen)"))
         assertTrue(preview.contains("WhaleShizukuLauncher.pullShellMic(token, dst, scratch, max)"))
         val close = preview.substringAfter("val captureClose = DelayedCloseHandoff {").substringBefore("val playbackClose = DelayedCloseHandoff {")
-        assertTrue("会话结束让读取线程退出（不等待）", close.contains("shellReader.shutdown()"))
+        assertTrue("会话结束让读取 / 控制线程退出（不等待）", close.contains("shellControl.shutdown()"))
         val reader = src("ShellMicReader.kt")
         assertFalse(Regex("(?m)^\\s*import android\\.").containsMatchIn(reader))
         val poll = reader.substringAfter("fun poll(dst: ShortArray, gen: Long): Int {").substringBefore("private fun ensureThread()")
