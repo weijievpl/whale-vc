@@ -55,7 +55,8 @@ object EngineStartFailure {
 
     /** 总线页上的横幅一行说完，整句原因留在 Hero 常驻，横幅不再三行压住音色名。 */
     const val BANNER_ON_BUS_START = "变声启动失败，原因见音色卡"
-    const val BANNER_ON_BUS_RUNTIME = "变声已中断，原因见音色卡"
+    // 横幅措辞须含 NoticePolicy 的失败关键词，才按失败分级（红色描边、5 s 起停留）。
+    const val BANNER_ON_BUS_RUNTIME = "变声中途失败，原因见音色卡"
 
     /**
      * 顶部全局横幅实际显示的文字：只有「当前提示就是常驻的启动失败」且用户正停在总线页（Hero 就在下方）时才缩成一行；
