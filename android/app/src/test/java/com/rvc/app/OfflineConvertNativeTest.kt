@@ -164,7 +164,10 @@ class OfflineConvertNativeTest {
         val fin = conv.substringAfter("        } finally {\n            runCatching { writer?.close() }").substringBefore("private class LeaseRelease(")
         val stop = fin.indexOf("e.stop(silent = true)")
         // 复审 #6：引擎接手后，后级机架由工作线程退出回调释放；转换线程只在引擎没建起来时自己关。
-        assertTrue("停引擎后挂租约兜底", stop >= 0 && stop < fin.indexOf("leaseRelease.armTimeout()"))
+        // T-107 F3：租约改为最后一轮工作线程退出后统一归还（每轮引擎没建起来时立即计数）。
+        assertTrue("停引擎", stop >= 0)
+        assertTrue("引擎没建起来：这一轮立即算作已退出", fin.substringAfter("} else {").contains("exited.countDown()"))
+        assertTrue(conv.contains("leaseRelease.releaseWhenExited(exit)"))
         assertTrue(fin.contains("if (!postRackHandedOff) runCatching { postRack?.close() }"))
         assertTrue("失败 / 取消删除半成品（临时文件）", fin.contains("partFile?.delete()"))
     }

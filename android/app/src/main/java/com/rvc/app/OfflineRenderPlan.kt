@@ -179,3 +179,91 @@ object OfflineRenderPlan {
         return frames
     }
 }
+
+/**
+ * T-107 F3（Astra v0.9.6 规格 2A「峰值及失败语义」）：离线附图（混合 FP16）失败时退回基础 QDQ 的决策，纯 JVM。
+ *
+ * - 基础 QDQ 自身失败、取消、空间不足、解码失败：不重试，明确报错；
+ * - 附图在首块前失败、途中失败、或出现补静音块：删除半成品，**等上一轮工作线程真实退出**后，
+ *   从第 0 点以同参数 QDQ 重跑，最多一次；一次性来源无法重放、或上一轮未确认退出（超时兜底归还租约
+ *   不能证明 native 已退出）则明确失败，不重开。
+ * - 成功只发布一份完整 WAV，并记录实际精度与回退原因，绝不发布半段混精度。
+ */
+object OfflinePrecisionPolicy {
+    enum class FailureKind { CANCELLED, NO_SPACE, DECODE, ENGINE_START, INFERENCE, PADDED_SILENCE, TIMEOUT }
+
+    /** 一轮转换失败（附图专用的结构化原因）；[cause] 保留原异常供最终报错。 */
+    class AttemptFailed(val kind: FailureKind, message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+
+    sealed class Next {
+        data class RetryQdq(val reason: String) : Next()
+        data class Fail(val message: String) : Next()
+    }
+
+    fun next(
+        precision: com.rvc.app.pthimport.Precision,
+        kind: FailureKind,
+        retriesUsed: Int,
+        replayable: Boolean,
+        previousWorkersExited: Boolean,
+    ): Next = when {
+        precision == com.rvc.app.pthimport.Precision.QDQ -> Next.Fail("基础精度转换失败")
+        kind == FailureKind.CANCELLED -> Next.Fail("已取消")
+        kind == FailureKind.NO_SPACE -> Next.Fail("存储空间不足")
+        kind == FailureKind.DECODE -> Next.Fail("音频解码失败")
+        retriesUsed >= 1 -> Next.Fail("已重跑过一次仍失败")
+        !replayable -> Next.Fail("该来源只能读取一次，无法用标准精度重跑，请重新选择文件")
+        !previousWorkersExited -> Next.Fail("上一轮推理尚未退出，无法安全重跑，请稍后重试")
+        else -> Next.RetryQdq(
+            when (kind) {
+                FailureKind.ENGINE_START -> "高精度图未能启动"
+                FailureKind.PADDED_SILENCE -> "高精度图有块失败"
+                FailureKind.TIMEOUT -> "高精度图推理超时"
+                else -> "高精度图推理失败"
+            },
+        )
+    }
+
+    data class Outcome<R>(val value: R, val precision: com.rvc.app.pthimport.Precision, val fallbackReason: String?)
+
+    /**
+     * 驱动「附图一轮 → 必要时 QDQ 重跑一轮」。[attempt] 每轮自带清理（删 .part、停引擎）；
+     * [awaitPreviousExit] 等上一轮工作线程真实退出（返回 false = 未确认）。
+     * 非 [AttemptFailed] 的异常按「推理失败」处理；[cancelled] 判定是否为用户取消。
+     */
+    fun <R> runWithFallback(
+        initial: com.rvc.app.pthimport.Precision,
+        replayable: Boolean,
+        cancelled: (Throwable) -> Boolean,
+        awaitPreviousExit: () -> Boolean,
+        onFallback: (String) -> Unit,
+        attempt: (com.rvc.app.pthimport.Precision) -> R,
+    ): Outcome<R> {
+        var precision = initial
+        var retries = 0
+        var fallbackReason: String? = null
+        while (true) {
+            try {
+                return Outcome(attempt(precision), precision, fallbackReason)
+            } catch (t: Throwable) {
+                if (precision == com.rvc.app.pthimport.Precision.QDQ) throw t
+                val kind = when {
+                    cancelled(t) -> FailureKind.CANCELLED
+                    t is AttemptFailed -> t.kind
+                    else -> FailureKind.INFERENCE
+                }
+                if (kind == FailureKind.CANCELLED || kind == FailureKind.NO_SPACE || kind == FailureKind.DECODE) throw t
+                val exited = awaitPreviousExit()
+                when (val n = next(precision, kind, retries, replayable, exited)) {
+                    is Next.Fail -> throw IllegalStateException("${n.message}（${t.message ?: t.javaClass.simpleName}）", t)
+                    is Next.RetryQdq -> {
+                        retries++
+                        fallbackReason = n.reason
+                        onFallback(n.reason)
+                        precision = com.rvc.app.pthimport.Precision.QDQ
+                    }
+                }
+            }
+        }
+    }
+}

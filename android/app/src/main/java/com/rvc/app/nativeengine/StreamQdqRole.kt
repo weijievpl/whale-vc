@@ -51,7 +51,12 @@ class StreamQdqRole private constructor(
     private val generatorB50Name: String?,
     /** manifest 的 `output_sr`：生成器文件名 → 导入干跑实测的输出采样率（新转换写入；老包为空）。 */
     private val recordedOutputRates: Map<String, Int> = emptyMap(),
+    /** T-107 F3：生成器文件名 → 已验签的完整 SHA-256（附图按它绑定基础图）。 */
+    private val generatorDigests: Map<String, String> = emptyMap(),
 ) {
+    /** 该生成器已验签的完整摘要；不是本角色的生成器返回 null。 */
+    fun generatorSha256(generator: File): String? = generatorDigests[generator.name]
+
     /** 选中生成器图的帧数 L：标准档图 35，省电档图 55（M2 / pthkit 契约）。 */
     fun generatorFrames(generator: File): Int = when (generator.name) {
         generatorB50Name -> GeneratorOutputRate.B50_FRAMES
@@ -120,6 +125,7 @@ class StreamQdqRole private constructor(
             val files = manifest.optJSONArray("files")
                 ?: throw StreamQdqRoleException("角色 $vid 的 manifest 缺 files[]（无法验签）")
             val seen = HashSet<String>()
+            val verified = HashMap<String, String>()
             for (i in 0 until files.length()) {
                 val item = files.optJSONObject(i) ?: throw StreamQdqRoleException("角色 $vid 的 files[$i] 不是对象")
                 val name = item.optString("name", "")
@@ -132,6 +138,7 @@ class StreamQdqRole private constructor(
                 val actual = sha256Hex(f)
                 if (actual != sha) throw StreamQdqRoleException("角色 $vid 的 $name SHA-256 不符（manifest $sha，实测 $actual），文件可能损坏或被篡改")
                 seen += name
+                verified[name] = actual
             }
             for (name in listOfNotNull(stdName, b50Name)) {
                 val f = contained(name)
@@ -150,7 +157,8 @@ class StreamQdqRole private constructor(
                     if (rate in GeneratorOutputRate.SUPPORTED) outputRates[name] = rate
                 }
             }
-            return StreamQdqRole(vid, roleDir, sr, version, if (version == 1) 256 else 768, indexBin, stdName, b50Name, outputRates)
+            val digests = listOfNotNull(stdName, b50Name).mapNotNull { n -> verified[n]?.let { n to it } }.toMap()
+            return StreamQdqRole(vid, roleDir, sr, version, if (version == 1) 256 else 768, indexBin, stdName, b50Name, outputRates, digests)
         }
 
         /** 文件 SHA-256（64 位小写 hex），分块读（不整份进堆；与 M2 的 verifyFiles 同口径）。 */

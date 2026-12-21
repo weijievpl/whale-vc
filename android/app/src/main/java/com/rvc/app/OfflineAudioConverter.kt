@@ -59,6 +59,10 @@ object OfflineAudioConverter {
         val truncated: Boolean,
         /** 推理失败、已补静音的块数（正常为 0）。 */
         val failedBlocks: Int = 0,
+        /** T-107 F3：实际生效的生成器精度（默认基础 QDQ）。 */
+        val precisionUsed: com.rvc.app.pthimport.Precision = com.rvc.app.pthimport.Precision.QDQ,
+        /** T-107 F3：高精度附图失败、已退回基础 QDQ 重跑时的原因（未回退为 null）。 */
+        val fallbackReason: String? = null,
     ) {
         val rtf: Double
             get() = if (inputDurationSec > 0.05) (elapsedMs / 1000.0) / inputDurationSec else 0.0
@@ -68,6 +72,25 @@ object OfflineAudioConverter {
     class Cancelled : RuntimeException("已取消转换，未生成文件")
 
     fun outputDir(context: Context): File = File(context.cacheDir, OUT_DIR)
+
+    /**
+     * T-107 F3：当前角色在该档位下已验收的离线混合 FP16 附图；APK 未带配方、角色没有附图、或任何一项
+     * 对不上都返回 null（工坊不显示高精度开关）。在 IO 线程调用。
+     */
+    fun offlineVariantFor(context: Context, roleDir: File, tier: NativeEngineConfig.Tier): com.rvc.app.pthimport.GeneratorAsset? {
+        val recipes = context.assets.open("pthkit.zip").use { com.rvc.app.nativeengine.GeneratorSelection.availableRecipes(it) }
+            .filter { it.precision == com.rvc.app.pthimport.Precision.OFFLINE_MIX16 }
+        if (recipes.isEmpty()) return null
+        val role = com.rvc.app.nativeengine.StreamQdqRole.open(roleDir)
+        val base = role.generatorFor(tier)
+        val sha = role.generatorSha256(base) ?: return null
+        val rate = role.recordedOutputRate(base) ?: return null
+        val frames = role.generatorFrames(base)
+        val root = com.rvc.app.pthimport.VoiceVariants.root(context.filesDir)
+        return recipes.filter { it.frames == frames }.firstNotNullOfOrNull { key ->
+            com.rvc.app.pthimport.VoiceVariants.resolve(root, sha, key, role.embHint, rate, hasPh0 = false)
+        }
+    }
 
     fun convert(
         context: Context,
@@ -81,10 +104,12 @@ object OfflineAudioConverter {
         rmsMix: Float,
         cancelFlag: AtomicBoolean,
         onProgress: (Progress) -> Unit,
+        /** T-107 F3：已验收的离线混合 FP16 附图；null = 只用基础 QDQ（默认）。 */
+        variant: com.rvc.app.pthimport.GeneratorAsset? = null,
     ): Result {
         val startedAt = SystemClock.elapsedRealtime()
         // 复审 #6：与实时变声共用原子会话租约（覆盖启动 → 运行 → 引擎工作线程退出）；实时在册时拿不到，
-        // 持有期间实时启动一律被拒绝。租约由引擎工作线程退出回调归还（另有超时兜底，见 [LeaseRelease]）。
+        // 持有期间实时启动一律被拒绝。租约在最后一轮引擎工作线程退出后归还（另有超时兜底，见 [LeaseRelease]）。
         val lease = PreviewSession.acquireExclusiveLease(PreviewSession.OFFLINE_HOLDER)
             ?: throw IllegalStateException(
                 if (AppAudioPreview.isRunning() || PreviewSession.exclusiveHolder() == null) {
@@ -94,6 +119,50 @@ object OfflineAudioConverter {
                 },
             )
         val leaseRelease = LeaseRelease(lease)
+        var lastExit: java.util.concurrent.CountDownLatch? = null
+        try {
+            // T-107 F3：附图一轮失败（首块前 / 途中 / 补静音）→ 等上一轮工作线程真实退出 → 同参数 QDQ 从第 0 点重跑，最多一次。
+            val outcome = OfflinePrecisionPolicy.runWithFallback(
+                initial = if (variant != null) com.rvc.app.pthimport.Precision.OFFLINE_MIX16 else com.rvc.app.pthimport.Precision.QDQ,
+                replayable = sourceUri.scheme == "content" || sourceUri.scheme == "file",
+                cancelled = { it is Cancelled },
+                awaitPreviousExit = { lastExit?.await(OfflineRenderPlan.BLOCK_TIMEOUT_MS, TimeUnit.MILLISECONDS) ?: true },
+                onFallback = { reason -> onProgress(Progress("$reason，改用标准精度重跑…", 0.02f, roleName)) },
+            ) { precision ->
+                val exited = java.util.concurrent.CountDownLatch(1)
+                lastExit = exited
+                runAttempt(
+                    context, core, sourceUri, roleDir, roleName, pitch, indexRate, protect, rmsMix, cancelFlag, onProgress,
+                    startedAt, precision, variant.takeIf { precision != com.rvc.app.pthimport.Precision.QDQ }, exited,
+                )
+            }
+            return outcome.value.copy(precisionUsed = outcome.precision, fallbackReason = outcome.fallbackReason)
+        } finally {
+            // 租约只在最后一轮引擎工作线程退出后归还（未建引擎的一轮已立即计数）；超时兜底见 [LeaseRelease]。
+            val exit = lastExit
+            if (exit == null) leaseRelease.release() else leaseRelease.releaseWhenExited(exit)
+        }
+    }
+
+    /** 一轮完整转换：自有引擎、自有机架、临时文件；无论成败都停引擎、删半成品，工作线程退出时计数 [exited]。 */
+    private fun runAttempt(
+        context: Context,
+        core: RvcCore,
+        sourceUri: Uri,
+        roleDir: File,
+        roleName: String,
+        pitch: Int,
+        indexRate: Float,
+        protect: Float,
+        rmsMix: Float,
+        cancelFlag: AtomicBoolean,
+        onProgress: (Progress) -> Unit,
+        startedAt: Long,
+        precision: com.rvc.app.pthimport.Precision,
+        variant: com.rvc.app.pthimport.GeneratorAsset?,
+        exited: java.util.concurrent.CountDownLatch,
+    ): Result {
+        val mixed = precision != com.rvc.app.pthimport.Precision.QDQ
         var engine: NativeRvcEngine? = null
         var preRack: EchidnaRack.Detached? = null
         var postRack: EchidnaRack.Detached? = null
@@ -103,7 +172,7 @@ object OfflineAudioConverter {
         try {
             val dir = outputDir(context).apply { mkdirs() }
             if (dir.usableSpace < OfflineRenderPlan.MIN_FREE_BYTES) {
-                throw IllegalStateException("存储空间不足：至少需要 64 MB 空闲空间才能导出 WAV")
+                throw OfflinePrecisionPolicy.AttemptFailed(OfflinePrecisionPolicy.FailureKind.NO_SPACE, "存储空间不足：至少需要 64 MB 空闲空间才能导出 WAV")
             }
             val prefs = core.prefs
             val tier = NativeEngineConfig.Tier.fromPref(prefs.getString("tier", "standard"))
@@ -123,6 +192,10 @@ object OfflineAudioConverter {
                 rmsMix = rmsMix.coerceIn(0f, 1f),
                 backend = NativeEngineConfig.BackendPreference.ORT,
                 splice = splice,
+                // T-107 F3：离线用途；混合 FP16 附图只在这里传入，绝不写进全局偏好（实时永远读不到）。
+                purpose = com.rvc.app.nativeengine.GeneratorPurpose.OFFLINE,
+                precision = precision,
+                variant = variant,
             )
             val sourceName = displayName(context, sourceUri)
             val stamp = System.currentTimeMillis()
@@ -166,12 +239,17 @@ object OfflineAudioConverter {
                 // 复审 #6：后级机架与会话租约的释放权交给引擎工作线程退出回调，只释放一次。
                 onWorkersExited = {
                     runCatching { post?.close() }
-                    leaseRelease.release()
+                    exited.countDown()
                 },
             )
             engine = e
             postRackHandedOff = true
-            e.start()
+            try {
+                e.start()
+            } catch (t: Exception) {
+                if (mixed) throw OfflinePrecisionPolicy.AttemptFailed(OfflinePrecisionPolicy.FailureKind.ENGINE_START, t.message ?: "高精度图未能启动", t)
+                throw t
+            }
             checkAbort(cancelFlag)
 
             val hop = tier.blockSamples
@@ -210,7 +288,7 @@ object OfflineAudioConverter {
                 while (!permits.tryAcquire(100, TimeUnit.MILLISECONDS)) {
                     drain()
                     checkAbort(cancelFlag)
-                    if (SystemClock.elapsedRealtime() > deadline) throw IllegalStateException("离线推理超时（单块超过 30 秒），已中止")
+                    if (SystemClock.elapsedRealtime() > deadline) throw OfflinePrecisionPolicy.AttemptFailed(OfflinePrecisionPolicy.FailureKind.TIMEOUT, "离线推理超时（单块超过 30 秒），已中止")
                 }
                 val droppedBefore = e.dropped
                 e.submitHop(block, System.nanoTime())
@@ -232,7 +310,7 @@ object OfflineAudioConverter {
                 preRack = preRack,
                 sink = { buf, n -> assembler.push(buf, n) },
             )
-            if (decoded.samples == 0L) throw IllegalArgumentException("未能从该文件解码出音频（格式不支持或文件为空）")
+            if (decoded.samples == 0L) throw OfflinePrecisionPolicy.AttemptFailed(OfflinePrecisionPolicy.FailureKind.DECODE, "未能从该文件解码出音频（格式不支持或文件为空）")
             expectedInput = decoded.samples
             aligner.finishInput(decoded.samples)
             assembler.finish(OfflineRenderPlan.hopsFor(decoded.samples, hop, latency))
@@ -246,7 +324,7 @@ object OfflineAudioConverter {
                     take(block)
                     report("变声中")
                 } else if (SystemClock.elapsedRealtime() > deadline) {
-                    throw IllegalStateException("离线推理超时，已中止")
+                    throw OfflinePrecisionPolicy.AttemptFailed(OfflinePrecisionPolicy.FailureKind.TIMEOUT, "离线推理超时，已中止")
                 }
             }
             onProgress(Progress("写出 WAV…", 0.99f, roleName))
@@ -261,6 +339,10 @@ object OfflineAudioConverter {
                     left -= n
                 }
             }
+            // T-107 F3：附图出现补静音块即判这一轮失败（删半成品、退 QDQ 重跑），绝不发布半段混精度。
+            if (mixed && failedBlocks.get() > 0) {
+                throw OfflinePrecisionPolicy.AttemptFailed(OfflinePrecisionPolicy.FailureKind.PADDED_SILENCE, "高精度图有 ${failedBlocks.get()} 块失败")
+            }
             writer = null
             w.close()
             // 单一提交点：末块已写、文件已关，提交前再查一次取消 / 实时抢占，通过才原子发布。
@@ -271,7 +353,7 @@ object OfflineAudioConverter {
             // 新结果就绪后才清理旧产物（取消 / 失败时旧结果仍可试听与导出）。
             dir.listFiles()?.filter { it.isFile && it != outFile && (it.name.endsWith(".wav") || it.name.endsWith(".part")) }
                 ?.forEach { it.delete() }
-            Log.i(TAG, "offline done src=$sourceName in=${decoded.samples} out=${w.samplesWritten} tier=$tier failed=${failedBlocks.get()} truncated=${decoded.truncated}")
+            Log.i(TAG, "offline done src=$sourceName in=${decoded.samples} out=${w.samplesWritten} tier=$tier precision=$precision failed=${failedBlocks.get()} truncated=${decoded.truncated}")
             return Result(
                 outputFile = outFile,
                 sourceUri = sourceUri,
@@ -291,11 +373,10 @@ object OfflineAudioConverter {
             if (e != null) {
                 // 不再等在途块：直接停引擎，后级机架与租约在工作线程全部退出后由回调释放（只一次）。
                 runCatching { e.stop(silent = true) }
-                leaseRelease.armTimeout()
             } else {
-                // 引擎没建起来：机架从未交出，本线程自己释放；租约立即归还。
+                // 引擎没建起来：机架从未交出，本线程自己释放；这一轮立即算作已退出。
                 if (!postRackHandedOff) runCatching { postRack?.close() }
-                leaseRelease.release()
+                exited.countDown()
             }
         }
     }
@@ -311,11 +392,16 @@ object OfflineAudioConverter {
             if (released.compareAndSet(false, true)) runCatching { lease.close() }
         }
 
-        fun armTimeout() {
+        /** 最后一轮工作线程退出即归还；超时兜底归还（机架句柄仍只在线程退出时释放，绝不提前）。 */
+        fun releaseWhenExited(exited: java.util.concurrent.CountDownLatch) {
             if (released.get()) return
+            if (exited.count == 0L) {
+                release()
+                return
+            }
             Thread({
-                runCatching { Thread.sleep(OfflineRenderPlan.BLOCK_TIMEOUT_MS) }
-                if (!released.get()) Log.w(TAG, "离线引擎工作线程超时未退出，兜底归还会话租约（机架句柄保留到线程退出）")
+                val ok = runCatching { exited.await(OfflineRenderPlan.BLOCK_TIMEOUT_MS, TimeUnit.MILLISECONDS) }.getOrDefault(false)
+                if (!ok && !released.get()) Log.w(TAG, "离线引擎工作线程超时未退出，兜底归还会话租约（机架句柄保留到线程退出）")
                 release()
             }, "whale-offline-lease").apply { isDaemon = true; start() }
         }
