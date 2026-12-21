@@ -42,6 +42,9 @@ object AcousticTuning {
     /** D3：爆破音 / 清辅音瞬态保护。 */
     const val KEY_TRANSIENT = "acoustic_transient"
 
+    /** T-107 A2：包络增益改为 dB 域平滑（压低 30 ms / 抬高 180 ms、每 10 ms ≤ 0.5 dB、−6…+3 dB；默认关）。 */
+    const val KEY_ENVELOPE_SMOOTH = "acoustic_envelope_smooth"
+
     /** E05：输出重采样（40k / 32k → 48k）用 4 点三次插值（关 = 旧的 2 点线性插值），即时生效。 */
     const val KEY_CUBIC_RESAMPLE = "acoustic_cubic_resample"
 
@@ -62,6 +65,8 @@ object AcousticTuning {
         val tracker: Boolean = false,
         val prosody: Boolean = true,
         val transientGuard: Boolean = true,
+        /** T-107 A2：dB 域平滑包络增益（默认关；只在 A4 对齐开启时生效）。 */
+        val envelopeSmooth: Boolean = false,
     ) {
         val fcpeThreshold: Float get() = if (fcpeStrict) FCPE_THRESHOLD_STRICT else FCPE_THRESHOLD_LEGACY
     }
@@ -92,6 +97,7 @@ object AcousticTuning {
             append(" · 淡化=").append(if (switches.adaptiveCrossfade) "相关度自适应" else "等增益（对照）")
         }
         append(" | A4 包络对齐=").append(if (switches.rmsAlign) "开" else "关（对照）")
+        if (switches.envelopeSmooth) append(if (switches.rmsAlign) " · 平滑增益" else " · 平滑增益（未对齐不生效）")
         append(" | A5 按帧检索保护=").append(if (switches.frameWeights) "开" else "关（对照）")
         append(" | B1 后级机架=").append(if (switches.postRack) "开（EQ / 压缩 / 混响在变声后）" else "关（对照：全部在变声前）")
         append(" | C2 音域映射=").append(PitchRangeSession.summary(switches.rangeMap))

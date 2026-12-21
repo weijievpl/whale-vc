@@ -76,7 +76,7 @@ class PostRackSplitTest {
         val engine = src("nativeengine/NativeRvcEngine.kt")
         val emit = engine.substringAfter("private fun emit(").substringBefore("private fun rememberOutputTail(")
         val post = emit.indexOf("com.rvc.app.EchidnaRack.processPost(output, output.size)")
-        assertTrue("包络混合之后、交给输出环之前", post > emit.indexOf("RmsEnvelopeMix.apply(output, inputEnvelope, rmsMix)") && post < emit.indexOf("onOutput(output)"))
+        assertTrue("包络混合之后、交给输出环之前", post > emit.indexOf("RmsEnvelopeMix.applyWith(output, inputEnvelope, rmsMix, synthOutEnv, synthGains)") && post < emit.indexOf("onOutput(output)"))
         val silence = engine.substringAfter("val output = NativeSola.fadeOutToSilence(").substringBefore("onOutput(output)")
         assertTrue("静音块也过后级，混响尾巴自然收尾", silence.contains("com.rvc.app.EchidnaRack.processPost(output, output.size)"))
         val preview = src("AppAudioPreview.kt")

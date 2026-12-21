@@ -749,6 +749,12 @@ class NativeRvcEngine(
      * 某块的包络被复用前它的合成任务必已结束（名额在 emit 之后才释放），与 [windowPool] 同一论证；失败路径不归还也安全。
      */
     private val envelopePool = FeatureWindowPool(MAX_IN_FLIGHT, RmsEnvelopeMix.frames(config.tier.blockSamples))
+    /** T-107 A2：逐帧 rEff 槽（三块在途各用各的，不串写）。 */
+    private val ratePool = FeatureWindowPool(MAX_IN_FLIGHT, RmsEnvelopeMix.frames(config.tier.blockSamples))
+    /** T-107 A2：合成线程自有的包络 / 增益缓冲与平滑增益状态（单写者，零分配）。 */
+    private val synthOutEnv = FloatArray(RmsEnvelopeMix.frames(config.tier.blockSamples))
+    private val synthGains = FloatArray(RmsEnvelopeMix.frames(config.tier.blockSamples))
+    private val smoothedGain = SmoothedEnvelopeGain(maxFrames = RmsEnvelopeMix.frames(config.tier.blockSamples))
     private val fadeIn = FloatArray(XF) { i -> (0.5 - 0.5 * cos(PI * (i + 0.5) / XF)).toFloat() }
     private var prevTail: FloatArray? = null
     private val outputTail = FloatArray(NativeHotSwapCrossfade.FADE_SAMPLES)
@@ -867,6 +873,7 @@ class NativeRvcEngine(
             tracker = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_TRACKER, false),
             prosody = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_PROSODY, true),
             transientGuard = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_TRANSIENT, true),
+            envelopeSmooth = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_ENVELOPE_SMOOTH, false),
         )
     }
 
@@ -1639,7 +1646,18 @@ class NativeRvcEngine(
                 // 【声学 A4】输入包络取与本块输出同一时间段的窗口帧；开关关闭时保留旧取法作对照。
                 // 【声学 D1】开启时用追踪器的本块动态 rmsMix（用户为 1 直通时它也保持 1）。
                 val rmsMixEff = driver?.blockRmsMix ?: params.rmsMix
-                val inputEnvelope = if (RmsEnvelopeMix.isBypass(rmsMixEff)) null
+                // T-107 A2：平滑增益实验（默认关，且只在 A4 对齐时）——增益只由这一处决定：用户 r0 为准，
+                // D1 只按帧、单向、有限地往直通方向拉（不再整块平均再叠一层 AGC）。
+                val rateFrames = if (acoustic.envelopeSmooth && acoustic.rmsAlign && !RmsEnvelopeMix.isBypass(params.rmsMix)) {
+                    ratePool.next().also { rates ->
+                        val emittedStart = T - XF_FR - config.tier.block
+                        for (f in rates.indices) {
+                            val rD1 = driver?.rmsMixAt(emittedStart + f) ?: params.rmsMix
+                            rates[f] = EnvelopeRate.effective(params.rmsMix, rD1, aligned = true)
+                        }
+                    }
+                } else null
+                val inputEnvelope = if (rateFrames == null && RmsEnvelopeMix.isBypass(rmsMixEff)) null
                 else if (acoustic.rmsAlign) RmsEnvelopeMix.envelopeInto(
                     win48, RmsEnvelopeMix.emittedInputOffset(T, config.tier.block, XF_FR, UPP), config.tier.blockSamples,
                     envelopePool.next(),
@@ -1690,7 +1708,7 @@ class NativeRvcEngine(
                         val t2 = System.nanoTime()
                         lastSynMs = (t2 - t1) / 1_000_000
                         emit(
-                            y, generator, rmsMix = rmsMixEff, inputEnvelope = inputEnvelope,
+                            y, generator, rmsMix = rmsMixEff, inputEnvelope = inputEnvelope, rateFrames = rateFrames,
                             formantSt = if (acoustic.formantShift) com.rvc.app.audio.FormantShifter.autoShiftSt(params.pitchShift) else 0f,
                         )
                         val t3 = System.nanoTime()
@@ -1923,6 +1941,8 @@ class NativeRvcEngine(
         inputEnvelope: FloatArray? = null,
         /** 【声学 C3】本块共振峰偏移（半音）；0 = 不偏移。 */
         formantSt: Float = 0f,
+        /** T-107 A2：逐帧 rEff（平滑增益实验）；null = 旧路径。 */
+        rateFrames: FloatArray? = null,
     ): Int {
         if (!running) return 0
         val blockSamples = config.tier.blockSamples
@@ -1967,7 +1987,9 @@ class NativeRvcEngine(
             spliced.pcm
         }
         // RMS 包络混合在合成线程、交给 onOutput 之前完成；rmsMix ≥ 0.999 时为零运算直通。
-        RmsEnvelopeMix.apply(output, inputEnvelope, rmsMix)
+        // T-107 A2：两条路径都用合成线程自有缓冲，每块零分配；平滑增益只在实验开关 + A4 对齐时走。
+        if (rateFrames != null) smoothedGain.apply(output, inputEnvelope, rateFrames)
+        else RmsEnvelopeMix.applyWith(output, inputEnvelope, rmsMix, synthOutEnv, synthGains)
         // 【声学 C3】输出侧共振峰偏移（默认关）：倒谱包络弯折，用生成器 50ms 前视补齐帧，不增加延迟、不改音高。
         if (acoustic.formantShift) formantShifter.process(output, output.size, spliced.nextTail, formantSt)
         // 【声学 B1】后级机架：EQ / 压缩 / 混响 / 限幅作用在变声后的声音上（合成线程，原生零分配；没有后级时直通）。

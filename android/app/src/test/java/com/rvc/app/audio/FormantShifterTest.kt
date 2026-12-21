@@ -144,7 +144,7 @@ class FormantShifterTest {
         val engine = File("src/main/java/com/rvc/app/nativeengine/NativeRvcEngine.kt").readText().replace("\r\n", "\n")
         val emit = engine.substringAfter("private fun emit(").substringBefore("private fun rememberOutputTail(")
         val shift = emit.indexOf("if (acoustic.formantShift) formantShifter.process(output, output.size, spliced.nextTail, formantSt)")
-        assertTrue("包络混合之后、后级机架之前", shift > emit.indexOf("RmsEnvelopeMix.apply(output, inputEnvelope, rmsMix)") &&
+        assertTrue("包络混合之后、后级机架之前", shift > emit.indexOf("RmsEnvelopeMix.applyWith(output, inputEnvelope, rmsMix, synthOutEnv, synthGains)") &&
             shift < emit.indexOf("com.rvc.app.EchidnaRack.processPost(output, output.size)"))
         assertTrue("静音块重置历史", engine.substringAfter("val output = NativeSola.fadeOutToSilence(").substringBefore("onOutput(output)")
             .contains("if (acoustic.formantShift) formantShifter.reset()"))

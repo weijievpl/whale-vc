@@ -156,7 +156,8 @@ import xml.etree.ElementTree as ET
 # T-107 F2 offline precision kit: strict recipe parser (H/F rows, one destination per R, all 12 shipped plans pass), round-to-nearest-even binary16 writer, streaming initializer writer byte-equal to initMsg, H/F mixed build without calibration, digest-checked recipe kit, voiced/exact-length variant dry-run checks (+8=1839); only increase.
 # T-107 F3 offline precision use: purpose/precision admission (mix16 = OFFLINE+ORT only), descriptor-checked generator selection with base fallback, strict precision_recipes.json (current APK ships none -> no toggle), mixed attempt failures rerun once with QDQ only after workers exit (+6=1845); only increase.
 # T-107 A1 role atomic apply: D1 center policy (reference -> C2 -> 180 Hz), driver prebuilt per target role and published with the generator, per-block driver from the leased session, same-role reference/profile change swaps driver only when the snapshot changes, long-silence tracker reset (+5=1850); only increase.
-DEFAULT_MIN_TESTS = 1850
+# T-107 A2 envelope gain decided in one place: zero-alloc applyWith bit-identical to legacy mix, per-frame one-way bounded D1 rate (A4 aligned only), dB-domain smoothed gain experiment (default off, 30/180 ms, 0.5 dB per 10 ms, -6..+3 dB, block-size invariant), in-flight rate slots (+7=1857); only increase.
+DEFAULT_MIN_TESTS = 1857
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
