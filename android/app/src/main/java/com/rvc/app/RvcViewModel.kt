@@ -3339,7 +3339,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val _gateThresholdDb = MutableStateFlow(core.prefs.getFloat("rack_gate_th", -50f))
     val gateThresholdDb: StateFlow<Float> = _gateThresholdDb.asStateFlow()
     /** 审查 C02：门限释放时间只随场景预设写入（界面没有单独滑块），必须持久化并真正交给 DSP。 */
-    private val _gateReleaseMs = MutableStateFlow(core.prefs.getFloat("rack_gate_rel", EchidnaRack.Params().gateReleaseMs))
+    private val _gateReleaseMs = MutableStateFlow(EchidnaRack.readGateReleaseMs(core.prefs))
     private val _eqOn = MutableStateFlow(core.prefs.getBoolean("rack_eq_on", false))
     val eqOn: StateFlow<Boolean> = _eqOn.asStateFlow()
     private val _eqGains = MutableStateFlow(
@@ -3407,7 +3407,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _highpassHz.value = p.highpassHz
         _gateOn.value = p.gateOn
         _gateThresholdDb.value = p.gateThresholdDb
-        _gateReleaseMs.value = p.gateReleaseMs
+        _gateReleaseMs.value = EchidnaRack.decodeGateReleaseMs(p.gateReleaseMs)
         _eqOn.value = p.eqOn
         _eqGains.value = p.eqGains
         _compOn.value = p.compOn

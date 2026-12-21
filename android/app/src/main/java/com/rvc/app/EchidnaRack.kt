@@ -219,10 +219,32 @@ object EchidnaRack {
         }
     }
 
+    /** 门限释放时间的默认值与原生收敛区间（与 whale_dsp_rack.hpp 的 clampFinite(5, 2000, 120) 同口径）。 */
+    const val GATE_RELEASE_DEFAULT_MS = 120f
+    const val GATE_RELEASE_MIN_MS = 5f
+    const val GATE_RELEASE_MAX_MS = 2000f
+    const val PREF_GATE_RELEASE = "rack_gate_rel"
+
+    /**
+     * T-107 R1（Astra 规格 P2）：`rack_gate_rel` 的唯一解码口径。缺键 / 读不出 / 非有限值用 120 ms，
+     * 有限值收敛到原生 5–2000 ms。冷启动前级（RvcCore）、热下发（RvcViewModel）与离线转换共用，
+     * 预设写入的 200 / 220 / 300 ms 不会在冷启动或离线时悄悄回到 120 ms。
+     */
+    fun decodeGateReleaseMs(raw: Float?): Float = when {
+        raw == null || !raw.isFinite() -> GATE_RELEASE_DEFAULT_MS
+        else -> raw.coerceIn(GATE_RELEASE_MIN_MS, GATE_RELEASE_MAX_MS)
+    }
+
+    fun readGateReleaseMs(prefs: android.content.SharedPreferences): Float = decodeGateReleaseMs(
+        if (!prefs.contains(PREF_GATE_RELEASE)) null
+        else runCatching { prefs.getFloat(PREF_GATE_RELEASE, GATE_RELEASE_DEFAULT_MS) }.getOrNull(),
+    )
+
     fun fromPreferences(prefs: android.content.SharedPreferences): Params = Params(
             masterEnabled = prefs.getBoolean("rack_enabled", false),
             gateOn = prefs.getBoolean("rack_gate_on", false),
             gateThresholdDb = prefs.getFloat("rack_gate_th", -50f),
+            gateReleaseMs = readGateReleaseMs(prefs),
             eqOn = prefs.getBoolean("rack_eq_on", false),
             eqGains = (0..4).map { prefs.getFloat("rack_eq$it", 0f) },
             compOn = prefs.getBoolean("rack_comp_on", false),
