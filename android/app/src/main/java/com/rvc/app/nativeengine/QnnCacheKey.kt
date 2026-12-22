@@ -220,9 +220,15 @@ object QnnContextCache {
         }
     }
 
-    /** 验收并整代原子发布；不合格返回 false 并清掉临时目录（只清自己的）。 */
+    /**
+     * 验收并整代原子发布；不合格返回 false 并清掉临时目录（只清自己的）。
+     * T-110 P1-5：写清单 / 改名等文件错误（磁盘满、目录被占）同样返回 false——只是本次不能复用，不往上抛。
+     */
     @Synchronized
-    fun publish(root: File, key: String, staged: File): Boolean {
+    fun publish(
+        root: File, key: String, staged: File,
+        move: (java.nio.file.Path, java.nio.file.Path) -> Unit = { from, to -> Files.move(from, to, ATOMIC_MOVE) },
+    ): Boolean {
         val tmp = staged.parentFile ?: return false
         try {
             if (tmp.parentFile?.canonicalFile != root.canonicalFile || !tmp.name.startsWith("$TMP$key-")) return false
@@ -234,11 +240,13 @@ object QnnContextCache {
             val dest = File(root, key)
             val failure = File(dest, FAILURE).takeIf { it.isFile }?.readText()
             if (dest.exists()) dest.deleteRecursively()
-            Files.move(tmp.toPath(), dest.toPath(), ATOMIC_MOVE)
+            move(tmp.toPath(), dest.toPath())
             if (failure != null) runCatching { File(dest, FAILURE).writeText(failure) }
             return true
+        } catch (_: java.io.IOException) {
+            return false
         } finally {
-            if (tmp.exists() && tmp.name.startsWith(TMP)) tmp.deleteRecursively()
+            if (tmp.exists() && tmp.name.startsWith(TMP)) runCatching { tmp.deleteRecursively() }
         }
     }
 
@@ -254,8 +262,10 @@ object QnnContextCache {
         runCatching { File(File(root, key), META).setLastModified(System.currentTimeMillis()) }
     }
 
-    fun readFailure(root: File, key: String): QnnFailurePolicy.Record? =
-        File(File(root, key), FAILURE).takeIf { it.isFile && it.length() < 16 * 1024 }?.let { QnnFailurePolicy.decode(it.readText()) }
+    fun readFailure(root: File, key: String): QnnFailurePolicy.Record? = readSmall(File(File(root, key), FAILURE))?.let(QnnFailurePolicy::decode)
+
+    /** 读一个小记录文件；不存在、过大、或读到一半被替换 / 读不出来都当作没有记录。 */
+    private fun readSmall(f: File): String? = runCatching { f.takeIf { it.isFile && it.length() < 16 * 1024 }?.readText() }.getOrNull()
 
     fun writeFailure(root: File, record: QnnFailurePolicy.Record) {
         val dir = File(root, record.key)
@@ -267,8 +277,7 @@ object QnnContextCache {
         }.onFailure { tmp.delete() }
     }
 
-    fun readPlacement(root: File, key: String): ProviderProfile.Result? =
-        File(File(root, key), PLACEMENT).takeIf { it.isFile && it.length() < 16 * 1024 }?.let { ProviderProfile.decode(it.readText()) }
+    fun readPlacement(root: File, key: String): ProviderProfile.Result? = readSmall(File(File(root, key), PLACEMENT))?.let(ProviderProfile::decode)
 
     /** 只落盘有结论的放置（CPU_ONLY / MIXED / QNN_ONLY_OBSERVED）。 */
     fun writePlacement(root: File, key: String, result: ProviderProfile.Result): Boolean {

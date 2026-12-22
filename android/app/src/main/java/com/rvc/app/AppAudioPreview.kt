@@ -589,7 +589,13 @@ object AppAudioPreview {
                     ringProbe = ringProbe,
                     appContext = context.applicationContext,
                 )
-                nativeEngine!!.start()
+                try {
+                    nativeEngine!!.start()
+                } catch (t: Throwable) {
+                    // T-110：启动途中用户已经停止（例如正在等上一次引擎释放模型）是取消，不是失败。
+                    if (PreviewSession.isStopped(sid) || !PreviewSession.isOwner(sid)) throw PreviewSupersededException("原生引擎启动")
+                    throw t
+                }
                 // PR-D3B 二次 owner 检查：start() 可能耗时数秒，期间会话可能已被取代或停止。
                 // 失效则不发布到全局 activeNativeEngine，由 finally 就地 stop 本地引擎。
                 val engineToPublish = nativeEngine

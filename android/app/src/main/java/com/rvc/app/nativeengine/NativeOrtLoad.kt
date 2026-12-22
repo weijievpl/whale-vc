@@ -45,8 +45,11 @@ object NativeOrtLoad {
         }
 
     internal fun closeOwned(session: OrtSession) {
-        session.close()
-        synchronized(keep) { keep.remove(session) }?.options?.close()
+        try {
+            session.close()
+        } finally {
+            synchronized(keep) { keep.remove(session) }?.options?.close()
+        }
     }
 
     fun create(env: OrtEnvironment, path: String, mk: () -> OrtSession.SessionOptions) =
@@ -136,6 +139,19 @@ object NativeOrtLoad {
 
 /** Close a session together with its retained options and mapped model bytes. */
 internal fun OrtSession.closeOwned() = NativeOrtLoad.closeOwned(this)
+
+/**
+ * T-110 P1-5：会话选项从创建起就有人管——配置到一半抛错时先把它关掉再原样抛出；配置成功后交给
+ * [NativeOrtLoad] 的建会话流程（建失败由它关，建成功随会话一起关），任何路径都只关一次。
+ */
+internal inline fun <T : AutoCloseable> T.closeOnFailure(configure: T.() -> Unit) {
+    try {
+        configure()
+    } catch (t: Throwable) {
+        runCatching { close() }
+        throw t
+    }
+}
 
 /** Feature graphs run synchronously, one at a time on each calling thread, including during model probes. */
 internal object NativeFeatureInput {

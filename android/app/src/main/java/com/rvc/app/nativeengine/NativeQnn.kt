@@ -97,22 +97,32 @@ internal object NativeQnn {
      * - 同一键单飞；命中时以 `ctx.onnx` 作模型加载，加载失败只淘汰本键产物、从实际图冷建至多一次；
      * - 冷建时把上下文写进同卷临时目录，确认 EPContext 完整后整代原子发布；成功清掉本键失败记录，失败按类别记冷却。
      */
-    fun openSession(env: OrtEnvironment, qnn: QnnContext, model: File, mk: () -> OrtSession.SessionOptions): OrtSession {
+    fun openSession(env: OrtEnvironment, qnn: QnnContext, model: File, mk: () -> OrtSession.SessionOptions): OrtSession =
+        openOwned(qnn, model) { graph, contextOut -> create(env, qnn, graph, contextOut, mk) }
+
+    /**
+     * T-110 P1-5：[openSession] 的缓存与所有权流程（会话类型抽象掉，单测用假会话逐点注入失败）。
+     * [create] 成功返回之后只剩缓存记账：发布 / 写清单 / 改名 / 清记录的任何文件错误都只让本次不复用缓存，
+     * 会话照常返回给调用方，绝不因此丢掉一张已经打开、没人关的会话。
+     */
+    internal fun <S : Any> openOwned(qnn: QnnContext, model: File, create: (graph: File, contextOut: File?) -> S): S {
         val key = qnn.key
         val root = qnn.cacheRoot
         val t0 = System.nanoTime()
         synchronized(QnnCacheKey.lockFor(key ?: model.absolutePath)) {
             if (key != null && root != null) {
-                val hit = QnnContextCache.lookup(root, key)
+                val hit = runCatching { QnnContextCache.lookup(root, key) }.getOrNull()
                 if (hit != null) {
-                    val s = runCatching { create(env, qnn, hit, contextOut = null, mk) }
+                    val s = runCatching { create(hit, null) }
                         .onFailure {
                             Log.w(TAG, "QNN 上下文缓存加载失败，淘汰本键并冷建一次：${it.message}")
                             QnnContextCache.invalidate(root, key)
                         }.getOrNull()
                     if (s != null) {
-                        QnnContextCache.markHit(root, key)
-                        QnnContextCache.clearFailure(root, key)
+                        bookkeeping {
+                            QnnContextCache.markHit(root, key)
+                            QnnContextCache.clearFailure(root, key)
+                        }
                         qnn.openMode = "HIT"
                         qnn.openMs = (System.nanoTime() - t0) / 1_000_000
                         return s
@@ -120,36 +130,44 @@ internal object NativeQnn {
                 }
             }
             val staged = if (key != null && root != null) runCatching { QnnContextCache.stage(root, key) }.getOrNull() else null
-            try {
-                val s = create(env, qnn, model, staged, mk)
-                if (key != null && root != null) {
-                    if (staged != null && QnnContextCache.publish(root, key, staged)) {
-                        runCatching { QnnContextCache.prune(root, setOf(key)) }
-                    }
-                    QnnContextCache.clearFailure(root, key)
-                }
-                qnn.openMode = "COLD"
-                qnn.openMs = (System.nanoTime() - t0) / 1_000_000
-                return s
+            val s = try {
+                create(model, staged)
             } catch (t: Throwable) {
                 staged?.parentFile?.let { runCatching { it.deleteRecursively() } }
                 recordFailure(qnn, "compile", t)
                 throw t
             }
+            if (key != null && root != null) {
+                bookkeeping {
+                    if (staged != null && QnnContextCache.publish(root, key, staged)) QnnContextCache.prune(root, setOf(key))
+                }
+                bookkeeping { QnnContextCache.clearFailure(root, key) }
+            }
+            qnn.openMode = "COLD"
+            qnn.openMs = (System.nanoTime() - t0) / 1_000_000
+            return s
         }
+    }
+
+    /** 会话已经打开之后的缓存记账：失败只记日志、停用本次复用，不影响会话。 */
+    private inline fun bookkeeping(block: () -> Unit) {
+        runCatching(block).onFailure { Log.w(TAG, "QNN 缓存记账失败，本次不复用：${it.message}") }
     }
 
     private fun create(env: OrtEnvironment, qnn: QnnContext, model: File, contextOut: File?, mk: () -> OrtSession.SessionOptions): OrtSession =
         NativeOrtLoad.create(env, model.absolutePath) {
             mk().apply {
-                if (contextOut != null) {
-                    addConfigEntry("ep.context_enable", "1")
-                    addConfigEntry("ep.context_file_path", contextOut.absolutePath)
-                    addConfigEntry("ep.context_embed_mode", "1")
+                // T-110 P1-5：addQnn / 配置项抛错时选项在这里就关掉，不留到没人接手。
+                closeOnFailure {
+                    if (contextOut != null) {
+                        addConfigEntry("ep.context_enable", "1")
+                        addConfigEntry("ep.context_file_path", contextOut.absolutePath)
+                        addConfigEntry("ep.context_embed_mode", "1")
+                    }
+                    addQnn(EP_OPTIONS + ("backend_path" to File(qnn.dir, "libQnnHtp.so").absolutePath))
+                    // T-108 N2：只在首次准入（本键还没有放置证据）时开短 profile；admit 跑完探针即 endProfiling 并删除文件。
+                    qnn.profileFile?.let { enableProfiling(it.absolutePath) }
                 }
-                addQnn(EP_OPTIONS + ("backend_path" to File(qnn.dir, "libQnnHtp.so").absolutePath))
-                // T-108 N2：只在首次准入（本键还没有放置证据）时开短 profile；admit 跑完探针即 endProfiling 并删除文件。
-                qnn.profileFile?.let { enableProfiling(it.absolutePath) }
             }
         }
 
@@ -216,14 +234,16 @@ internal object NativeQnn {
         }
     }
 
-    /** 按类别记失败（不落盘的类别直接忽略）；关键身份缺失时不写。 */
+    /** 按类别记失败（不落盘的类别直接忽略）；关键身份缺失时不写。记录本身失败只记日志，绝不盖掉原来的错误。 */
     fun recordFailure(qnn: QnnContext, stage: String, t: Throwable?, cls: QnnFailurePolicy.FailureClass = QnnFailurePolicy.classify(t)) {
         val key = qnn.key ?: return
         val root = qnn.cacheRoot ?: return
-        val now = System.currentTimeMillis()
-        val next = QnnFailurePolicy.next(QnnContextCache.readFailure(root, key), key, stage, cls, now) ?: return
-        QnnContextCache.writeFailure(root, next)
-        Log.w(TAG, "QNN 失败已记录（${next.failureClass}，第 ${next.count} 次，冷却到 ${next.retryAfter}）：${t?.message}")
+        runCatching {
+            val now = System.currentTimeMillis()
+            val next = QnnFailurePolicy.next(QnnContextCache.readFailure(root, key), key, stage, cls, now) ?: return
+            QnnContextCache.writeFailure(root, next)
+            Log.w(TAG, "QNN 失败已记录（${next.failureClass}，第 ${next.count} 次，冷却到 ${next.retryAfter}）：${t?.message}")
+        }.onFailure { Log.w(TAG, "QNN 失败记录写不进去：${it.message}") }
     }
 
     /** 设置页「清除 NPU 失败记录」：所有键的失败记录 + 旧版 bad.json，不经过会被冷却拦截的 prepare。 */

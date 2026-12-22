@@ -1769,7 +1769,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
         // 复审 #6：离线转换持有会话租约期间（含引擎退出收尾），实时变声不启动。
         if (active && PreviewSession.exclusiveHolder() == PreviewSession.OFFLINE_HOLDER) {
-            _notice.value = "离线转换进行中，请先取消或等它完成再开启实时变声"
+            _notice.value = PreviewSession.exclusiveNote() ?: "离线转换进行中，请先取消或等它完成再开启实时变声"
             return
         }
           RvcDiagnostics.record("ViewModel.setHalActive active=$active")
