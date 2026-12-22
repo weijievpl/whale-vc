@@ -1251,6 +1251,9 @@ object AppAudioPreview {
         val rackOut = FloatArray(INPUT_BLOCK + 480)
         val playBuf = FloatArray(PLAY_BLOCK)
         val localPlaybackBuf = FloatArray(PLAY_BLOCK)
+        // T-117：最近 10 秒成品的写端（缓冲进程内只分配一次，这里不在实时线程）；回听期间由 replayHold 暂停收音。
+        val replayWriter = LiveReplay.shelf.ring.openWriter()
+        val replayHold = LiveReplay.hold
         val STARVE_LIMIT = 250
         val SILENT_LIMIT = InputDeadFuse.DEFAULT_LIMIT_BLOCKS
         val capture = Thread({
@@ -1498,6 +1501,12 @@ object AppAudioPreview {
                         )
                         onStatus("麦克风连续 5 秒读到全零 —— 已自动关闭注入并恢复原始麦克风。")
                     }
+                    // T-117：正在回听，扬声器里的成品不能再被收进来变一次声。放在全零熔断之后（熔断只看真实输入）、
+                    // 自激检测之前（回听的声音不算自激）。
+                    if (replayHold.active()) {
+                        java.util.Arrays.fill(captureBuf, 0, n, 0f)
+                        inputLevel = 0f
+                    }
                     // 自激回灌：只降本地播放音量，不动写者线程。
                     var cross = 0; var prev = captureBuf[0]
                     for (i in 1 until n) {
@@ -1661,8 +1670,10 @@ object AppAudioPreview {
                     val gapUs = if (prevWorkStartNs > 0L) ((workStartNs - prevWorkStartNs) / 1_000L).toInt() else 0
                     prevWorkStartNs = workStartNs
                     // Oboe 故障交接进行中：本机输出尚未启用，按静音处理（不写 AudioTrack、软件时钟控速）。
+                    // T-117：回听期间本机监听让位，注入照常写（收音已静音，对方听到的是安静）。
+                    val replaying = replayHold.active()
                     val effectiveMuted = muteLocalPlayback || sess.localOutputMuted || sess.localWrite.suspended ||
-                        oboeHandover.pending
+                        oboeHandover.pending || replaying
                     if (effectiveMuted) {
                         val staleSamples = PlaybackPacingPolicy.mutedBacklogTrimSamples(
                             sess.output.bufferedSamples(), playBuf.size, hopSamples,
@@ -1672,6 +1683,8 @@ object AppAudioPreview {
                     val readSamples = sess.output.read(playBuf, 0, playBuf.size)
                     val ringUnderran = readSamples < playBuf.size
                     AudioMixBus.mixInPlace(playBuf, playBuf.size, nativeEngine.lagP50Ms)
+                    // T-117：收录最终成品（零分配、不取锁）；回听时不收，免得静音把片段顶掉。
+                    if (replaying) replayWriter.skip() else replayWriter.write(playBuf, playBuf.size)
                     if (effectiveMuted != lastAppliedEffectiveMute) {
                         lastAppliedEffectiveMute = effectiveMuted
                         runCatching { track.setVolume(if (effectiveMuted) 0f else localPlaybackGain) }

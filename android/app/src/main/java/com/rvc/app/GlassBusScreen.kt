@@ -444,6 +444,9 @@ fun GlassBusScreen(
                             }
                         }
 
+                        // ---- T-117：回听刚才 10 秒（没有声音时不可点；保存 / 分享 / 清空收在 ⋯ 里） ----
+                        GlassEntrance(2) { BusReplayCard(vm = vm, running = running) }
+
                         // ---- 横向音色速切条（1步秒换音色，无需离开首页） ----
                         if (roles.size > 1) {
                             // 阶段 2-3：模型库筛选胶囊同款 + 迷你封面；读屏按标签页朗读并报告选中态。
@@ -535,7 +538,10 @@ fun GlassBusScreen(
                             GlassEntrance(4) {
                                 OfflineConvertEntryCard(
                                     state = offlineConvert,
-                                    onClick = { showOfflineConvert = true },
+                                    onClick = {
+                                        ReplayPlayer.stop()
+                                        showOfflineConvert = true
+                                    },
                                 )
                             }
                         }

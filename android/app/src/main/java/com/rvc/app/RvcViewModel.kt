@@ -1391,6 +1391,68 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _offlineConvert.value = _offlineConvert.value.copy(error = null)
     }
 
+    // ---------------- T-117：回听片段的保存 / 分享 / 清空 ----------------
+
+    /** 打开「⋯」时定格的片段：之后继续变声也不影响这次要保存的内容。 */
+    private val _replayExport = MutableStateFlow<ReplayClip?>(null)
+    internal val replayExport: StateFlow<ReplayClip?> = _replayExport.asStateFlow()
+    private val _replayExporting = MutableStateFlow(false)
+    val replayExporting: StateFlow<Boolean> = _replayExporting.asStateFlow()
+
+    fun openReplayExport() {
+        viewModelScope.launch {
+            val clip = withContext(Dispatchers.Default) { LiveReplay.shelf.current() }
+            if (clip == null) _notice.value = ReplayPolicy.EMPTY else _replayExport.value = clip
+        }
+    }
+
+    fun closeReplayExport() {
+        _replayExport.value = null
+    }
+
+    fun clearReplay() {
+        ReplayPlayer.stop()
+        LiveReplay.shelf.clear()
+        _replayExport.value = null
+    }
+
+    /** 保存到系统文件选择器选定的位置。 */
+    fun saveReplay(target: Uri) = exportReplay("保存") { file ->
+        withContext(Dispatchers.IO) {
+            val out = getApplication<Application>().contentResolver.openOutputStream(target, "w")
+                ?: throw IllegalStateException("无法写入所选位置")
+            out.use { o -> file.inputStream().use { it.copyTo(o) } }
+        }
+        _notice.value = "已保存变声成品 WAV"
+    }
+
+    /** 写好 WAV 后回到主线程交给 [open]（由界面拉起系统分享）。 */
+    fun shareReplay(open: (File) -> Unit) = exportReplay("分享") { file -> open(file) }
+
+    private fun exportReplay(action: String, deliver: suspend (File) -> Unit) {
+        val clip = _replayExport.value
+        if (clip == null) {
+            _notice.value = "这段声音已经不在内存里了，请重新录一段"
+            return
+        }
+        if (!_replayExporting.compareAndSet(false, true)) return
+        viewModelScope.launch {
+            try {
+                val file = withContext(Dispatchers.IO) {
+                    ReplayExport.write(File(OfflineAudioConverter.outputDir(getApplication()), ReplayExport.DIR), clip, System.currentTimeMillis())
+                }
+                deliver(file)
+                _replayExport.value = null
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (t: Exception) {
+                _notice.value = "${action}失败：${t.message ?: t.javaClass.simpleName}"
+            } finally {
+                _replayExporting.value = false
+            }
+        }
+    }
+
     /** 拉取 catalog.roles(自己的角色库)。 */
     fun refreshCatalogRoles() {
         if (_catalogLoading.value) return
