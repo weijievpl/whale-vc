@@ -4,7 +4,6 @@
  */
 package com.rvc.app
 
-import com.rvc.app.ui.design.WhaleDialogPolicy
 import com.rvc.app.ui.design.WhaleSegmentPolicy
 import com.rvc.app.ui.design.WhaleTone
 import java.io.File
