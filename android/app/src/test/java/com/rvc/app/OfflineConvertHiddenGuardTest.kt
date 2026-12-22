@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 零假功能：入口卡与工坊弹窗始终包在 [OfflineConvertFeature.ENTRY_VISIBLE] 开关内。
+ * 零假功能：入口卡与工坊页始终受 [OfflineConvertFeature.ENTRY_VISIBLE] 开关控制（T-119 起工坊是底栏里的独立一席）。
  * v0.9.6 PR 2 起转换器是真实的原生实现、入口开放；若转换器再次退化为抛错桩，开关必须关闭。
  */
 class OfflineConvertHiddenGuardTest {
@@ -36,19 +36,22 @@ class OfflineConvertHiddenGuardTest {
         assertFalse("开关与入口卡之间不得提前闭合", bus.substring(gate, call).contains("\n                        }"))
     }
 
-    @Test fun workshopDialogIsGatedToo() {
-        assertTrue(bus.contains("if (OfflineConvertFeature.ENTRY_VISIBLE && showOfflineConvert) {"))
-        assertEquals("工坊弹窗只有一处调用", 1, Regex("GlassOfflineConvertDialog\\(").findAll(bus).count())
+    @Test fun workshopSeatIsGatedToo() {
+        assertEquals("开关关掉就没有这一席", GlassTab.entries - GlassTab.WORKSHOP, GlassTab.shown(workshop = false))
+        assertEquals(GlassTab.shown(OfflineConvertFeature.ENTRY_VISIBLE), GlassTab.visible)
+        val shell = src("GlassAppShell.kt")
+        assertTrue("底栏只列看得见的页面", shell.contains("val tabs = GlassTab.visible\n"))
+        assertTrue("看不见的页面跳不过去", shell.contains("{ tab -> tabs.indexOf(tab).let { if (it >= 0) selectTab(it) } }"))
+        assertEquals("工坊页只有一处调用", 1, Regex("GlassOfflineWorkshop\\(").findAll(shell).count())
+        assertTrue(shell.contains("GlassTab.WORKSHOP -> GlassOfflineWorkshop("))
     }
 
     @Test fun noOtherScreenOpensTheWorkshopAndFlagIsPureJvm() {
         val root = File("src/main/java").let { if (it.exists()) it else File("android/app/src/main/java") }
-        val callers = root.walkTopDown()
-            .filter { it.isFile && it.extension == "kt" && it.name != "GlassOfflineConvert.kt" }
-            .filter { f -> f.readText().let { it.contains("OfflineConvertEntryCard(") || it.contains("GlassOfflineConvertDialog(") } }
-            .map { it.name }
-            .toList()
-        assertEquals(listOf("GlassBusScreen.kt"), callers)
+        val others = root.walkTopDown().filter { it.isFile && it.extension == "kt" && it.name != "GlassOfflineConvert.kt" }
+            .associate { it.name to it.readText() }
+        assertEquals(setOf("GlassBusScreen.kt"), others.filterValues { it.contains("OfflineConvertEntryCard(") }.keys)
+        assertEquals(setOf("GlassAppShell.kt"), others.filterValues { it.contains("GlassOfflineWorkshop(") }.keys)
         assertFalse("开关保持纯 JVM", Regex("(?m)^\\s*import android\\.").containsMatchIn(src("OfflineConvertFeature.kt")))
     }
 }

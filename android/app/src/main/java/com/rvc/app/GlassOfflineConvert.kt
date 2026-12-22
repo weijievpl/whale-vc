@@ -10,22 +10,20 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -41,24 +39,34 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rvc.app.nativeengine.VoiceParamDefaults
 import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
+import com.rvc.app.ui.design.WhaleStatusTag
+import com.rvc.app.ui.design.WhaleTone
 import top.yukonga.miuix.kmp.basic.Text
 
 /**
- * 总线页底部精炼入口卡：点击弹出「音频文件变声工坊」。
+ * 总线页底部精炼入口卡：点击前往「工坊」页，转换中与有成品时把进度 / 结果带回总线。
  * 支持三套材质（frost / eng / clay）× 明暗主题，免 Root 可直接试听 A/B 对比与分享 WAV。
  */
 @Composable
@@ -133,30 +141,42 @@ fun OfflineConvertEntryCard(
     }
 }
 
+/** 磁带插画的画幅；光晕半径按它取，最亮的一段只落在插画后面。 */
+private const val REEL_ART_WIDTH_DP = 128f
+private const val REEL_ART_HEIGHT_DP = 104f
+private const val REEL_TICKS = 50
+
 /**
- * 离线音频文件变声工坊弹窗：选文件 → 流式推理进度 → 原声/变声 A/B 对比试听 → 分享 WAV。
+ * T-119 独立工坊页：选文件 → 流式推理进度 → 原声 / 变声 A/B 对比试听 → 保存或分享 WAV。
+ * 转换任务、互斥租约与结果都在 ViewModel 里：离开本页只停试听，不打断转换，回来接着看进度。
  */
 @Composable
-fun GlassOfflineConvertDialog(
+internal fun GlassOfflineWorkshop(
     vm: RvcViewModel,
-    onDismiss: () -> Unit,
+    contentPadding: PaddingValues,
+    active: Boolean,
+    onGoBus: () -> Unit,
+    onGoModel: () -> Unit,
+    onGoRack: () -> Unit,
+    onGoVmic: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val state by vm.offlineConvert.collectAsStateWithLifecycle()
     val halActive by vm.halActive.collectAsStateWithLifecycle()
     val roles by vm.roles.collectAsStateWithLifecycle()
     val currentRoleId by vm.currentRoleId.collectAsStateWithLifecycle()
+    val avatarRevision by vm.avatarRevision.collectAsStateWithLifecycle()
+    val rackEnabled by vm.rackEnabled.collectAsStateWithLifecycle()
+    val tier by vm.nativeTierSetting.collectAsStateWithLifecycle()
     val reduceMotion = LocalGlassReduceMotion.current
     // T-107 F3：只有当前角色确有已验收的离线混合 FP16 附图时才出现高精度开关（零假功能）。
     val offlineVariant by vm.offlineVariant.collectAsStateWithLifecycle()
     val offlineHighPrecision by vm.offlineHighPrecision.collectAsStateWithLifecycle()
-    LaunchedEffect(currentRoleId) { vm.refreshOfflineQuality() }
+    // 每次进来、换音色或换档位都重新核对一次附图还在不在。
+    LaunchedEffect(active, currentRoleId, tier) { if (active) vm.refreshOfflineQuality() }
 
-    val curRoleName = roles.firstOrNull { it.modelId == currentRoleId }?.name?.let(::voiceDisplayName) ?: "当前音色"
-    val pitch = vm.paramsKey()
-    val rms = vm.paramsRms()
-    val idx = vm.paramsIdx()
-    val prot = vm.paramsProt()
+    val current = roles.firstOrNull { it.modelId == currentRoleId }
+    var editParams by remember(currentRoleId, active) { mutableStateOf(false) }
 
     // A/B 试听播放器状态："orig" | "conv" | null
     var playingTrack by remember { mutableStateOf<String?>(null) }
@@ -176,41 +196,43 @@ fun GlassOfflineConvertDialog(
         }
         stopPlayback()
         runCatching {
-            val mp = MediaPlayer().apply {
-                setDataSource(ctx, uri)
-                setOnPreparedListener { readyPlayer ->
-                    if (player === readyPlayer) {
-                        runCatching { readyPlayer.start() }.onFailure {
-                            stopPlayback()
-                            vm.showNotice("试听播放失败：${it.message ?: "无法启动播放"}")
-                        }
-                    } else {
-                        runCatching { readyPlayer.release() }
-                    }
-                }
-                setOnCompletionListener {
-                    playingTrack = null
-                    runCatching { release() }
-                    player = null
-                }
-                setOnErrorListener { _, _, _ ->
-                    playingTrack = null
-                    runCatching { release() }
-                    player = null
-                    true
-                }
-                prepareAsync()
-            }
+            val mp = MediaPlayer()
+            // 先登记再准备：准备途中失败也能释放；迟到的回调只认自己还是不是当前这一个。
             player = mp
             playingTrack = kind
+            mp.setDataSource(ctx, uri)
+            mp.setOnPreparedListener { ready ->
+                if (player === ready) {
+                    runCatching { ready.start() }.onFailure {
+                        stopPlayback()
+                        vm.showNotice("试听播放失败：${it.message ?: "无法启动播放"}")
+                    }
+                }
+            }
+            mp.setOnCompletionListener { finished -> if (player === finished) stopPlayback() }
+            mp.setOnErrorListener { failed, _, _ ->
+                if (player === failed) {
+                    stopPlayback()
+                    vm.showNotice("试听播放失败：无法解码该音频")
+                }
+                true
+            }
+            mp.prepareAsync()
         }.onFailure {
             stopPlayback()
             vm.showNotice("试听播放失败：${it.message ?: "无法解码该音频"}")
         }
     }
 
-    DisposableEffect(Unit) {
-        onDispose { stopPlayback() }
+    // 切到别的页或退到后台时本页生命周期降到 STOP：只停试听，转换照常进行。
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) stopPlayback() }
+        owner.lifecycle.addObserver(observer)
+        onDispose {
+            owner.lifecycle.removeObserver(observer)
+            stopPlayback()
+        }
     }
 
     val saveLauncher = rememberLauncherForActivityResult(
@@ -228,256 +250,51 @@ fun GlassOfflineConvertDialog(
         }
     }
 
-    val animProgress by animateFloatAsState(
+    // 只在绘制阶段读：进度推进时重画刻度，不逐帧重组整页。
+    val drawnProgress = animateFloatAsState(
         targetValue = state.progress.coerceIn(0f, 1f),
         animationSpec = if (reduceMotion) snap() else tween(220),
         label = "offline-progress",
     )
+    val pageScroll = rememberPageScroll(GlassTab.WORKSHOP)
 
-    // 与统一弹窗骨架（WhaleDialog）同一套圆角、底面与描边。
-    val dialogShape = RoundedCornerShape(GlassPalette.cardRadius().dp)
-
-    Dialog(
-        onDismissRequest = {
-            if (!state.running) {
-                stopPlayback()
-                onDismiss()
-            }
-        },
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(contentPadding)
+            .padding(horizontal = BusHomeGeometry.PAGE_SIDE_PADDING_DP.dp),
+        verticalArrangement = Arrangement.spacedBy(BusHomeGeometry.SECTION_SPACING_DP.dp),
     ) {
+        // 标题栏（固定）
+        WhalePageHeader(title = "变声工坊") { GlobalChannelPill(vm, onClick = onGoVmic) }
+
+        // T-111：标题与底部主按钮固定，中间正文是唯一一层滚动；小屏或大字号下按钮不会被挤出屏幕。
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = BusHomeGeometry.PAGE_SIDE_PADDING_DP.dp, vertical = 24.dp)
-                .clip(dialogShape)
-                .background(GlassPalette.modalDialogSurface())
-                .border(1.dp, GlassPalette.LineStrong, dialogShape)
-                .padding(BusHomeGeometry.CARD_PADDING_DP.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(pageScroll),
+            verticalArrangement = Arrangement.spacedBy(BusHomeGeometry.SECTION_SPACING_DP.dp),
         ) {
-            // 标题栏（固定）
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "音频文件变声工坊",
-                        fontSize = WhaleType.Headline,
-                        color = GlassPalette.Ink,
-                        fontWeight = FontWeight(700),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "最长 5 分钟 · 导出 48 kHz WAV",
-                        fontSize = WhaleType.Caption,
-                        color = GlassPalette.Ink3,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                // 【第四波 7b】可见 32dp 圆钮，触控热区补足 48dp，读屏朗读「关闭」。
-                Box(
-                    modifier = Modifier
-                        .size(WhaleDialogPolicy.MIN_TOUCH_DP.dp)
-                        .clickable(enabled = !state.running, role = Role.Button, onClickLabel = "关闭变声工坊") {
-                            stopPlayback()
-                            onDismiss()
-                        }
-                        .semantics { contentDescription = "关闭" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(GlassPalette.neutralFill()),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        WhaleGlyphIcon(
-                            WhaleGlyph.CLOSE,
-                            tint = if (state.running) GlassPalette.Ink3.copy(alpha = .4f) else GlassPalette.Ink2,
-                            size = 14.dp,
-                        )
-                    }
-                }
-            }
+            WorkshopReel(state) { drawnProgress.value }
 
-            // T-111：标题与底部主按钮固定，中间正文是唯一一层滚动；小屏或大字号下按钮不会被挤出屏幕。
-            Column(
-                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                // 当前生效音色与参数：名字独占一行，参数在下一行，长音色名不再被参数挤没。
-                val wellShape = RoundedCornerShape(GlassPalette.wellRadius().dp)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(wellShape)
-                        .glassWell(wellShape)
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = curRoleName,
-                        fontSize = WhaleType.Body,
-                        color = GlassPalette.Ink,
-                        fontWeight = FontWeight(600),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "${BusHomeCopy.paramsLine(pitch, idx, rms)} · 辅音保护 ${VoiceParamText.format(prot)}",
-                        fontSize = WhaleType.Micro,
-                        color = GlassPalette.Ink2,
-                        style = WhaleType.Tabular,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text("同时使用当前机架效果", fontSize = WhaleType.Micro, color = GlassPalette.Ink3)
-                }
+            // 实时变声占用提示
+            if (halActive) WorkshopNote("实时变声正在运行，先停止变声再转换文件。", WhaleTone.WARN)
 
-                if (offlineVariant != null) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
-                            .clip(wellShape)
-                            .glassWell(wellShape)
-                            .toggleable(
-                                value = offlineHighPrecision,
-                                enabled = !state.running,
-                                role = Role.Switch,
-                                onValueChange = { vm.setOfflineHighPrecision(it) },
-                            )
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("高精度（混合 FP16）", fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(600))
-                            Text("更慢、更占内存；失败会自动改用标准精度重跑一次", fontSize = WhaleType.Micro, color = GlassPalette.Ink3)
-                        }
-                        // 整行是读屏唯一的开关，右侧只负责显示，与全站开关行一致。
-                        Box(Modifier.clearAndSetSemantics { }) {
-                            GlassSwitch(on = offlineHighPrecision, enabled = !state.running, onChange = { vm.setOfflineHighPrecision(it) })
-                        }
-                    }
-                }
+            // 错误提示
+            state.error?.let { WorkshopNote(it, WhaleTone.DANGER) }
 
-                // 实时变声占用提示
-                if (halActive) {
-                    Text(
-                        text = "实时变声正在运行，先停止变声再转换文件。",
-                        fontSize = WhaleType.Caption,
-                        color = GlassPalette.WarnInk,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(wellShape)
-                            .background(GlassPalette.warnSoft())
-                            .padding(12.dp),
-                    )
-                }
-
-                // 进度区（转换中显示）
-                if (state.running) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(wellShape)
-                            .glassWell(wellShape)
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            // 转换结果 + A/B 对比试听 + 保存 / 分享 WAV
+            state.result?.let { res ->
+                if (!state.running) {
+                    WhaleGroup(header = "试听与导出") {
+                        WhaleGroupBlock(last = true) {
+                            val truncTag = if (res.truncated) " · 已截断至 5 分钟" else ""
+                            val failTag = if (res.failedBlocks > 0) " · ${res.failedBlocks} 块失败已补静音" else ""
                             Text(
-                                text = state.stage,
-                                fontSize = WhaleType.Callout,
-                                color = GlassPalette.Ink,
-                                fontWeight = FontWeight(600),
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = "${(animProgress * 100).toInt()}%",
+                                text = "输出 ${"%.1f".format(res.outputDurationSec)}s · 耗时 ${"%.1f".format(res.elapsedMs / 1000.0)}s · RTF ${"%.2f".format(res.rtf)}x$truncTag$failTag",
                                 fontSize = WhaleType.Caption,
-                                color = GlassPalette.PrimaryInk,
-                                style = WhaleType.Tabular,
-                                fontWeight = FontWeight(700),
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(GlassPalette.PillShape)
-                                .background(GlassPalette.Line),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(animProgress.coerceAtLeast(0.03f))
-                                    .height(6.dp)
-                                    .clip(GlassPalette.PillShape)
-                                    .background(GlassPalette.Primary),
-                            )
-                        }
-                        if (state.detail.isNotBlank()) {
-                            Text(
-                                text = state.detail,
-                                fontSize = WhaleType.Micro,
-                                color = GlassPalette.Ink3,
+                                // 有补静音就不再用绿色报喜：这条结果需要用户留意。
+                                color = if (res.failedBlocks > 0) GlassPalette.WarnInk else GlassPalette.OkInk,
                                 style = WhaleType.Tabular,
                             )
-                        }
-                    }
-                }
-
-                // 错误提示
-                state.error?.let { err ->
-                    Text(
-                        text = err,
-                        fontSize = WhaleType.Caption,
-                        color = GlassPalette.DangerInk,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(wellShape)
-                            .background(GlassPalette.dangerSoft())
-                            .padding(12.dp),
-                    )
-                }
-
-                // 转换结果 + A/B 对比试听 + 分享 WAV
-                state.result?.let { res ->
-                    if (!state.running) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(wellShape)
-                                .glassWell(wellShape)
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = res.sourceName,
-                                    fontSize = WhaleType.Callout,
-                                    color = GlassPalette.Ink,
-                                    fontWeight = FontWeight(600),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                val truncTag = if (res.truncated) " · 已截断至 5 分钟" else ""
-                                val failTag = if (res.failedBlocks > 0) " · ${res.failedBlocks} 块失败已补静音" else ""
-                                Text(
-                                    text = "输出 ${"%.1f".format(res.outputDurationSec)}s · 耗时 ${"%.1f".format(res.elapsedMs / 1000.0)}s · RTF ${"%.2f".format(res.rtf)}x$truncTag$failTag",
-                                    fontSize = WhaleType.Micro,
-                                    // 有补静音就不再用绿色报喜：这条结果需要用户留意。
-                                    color = if (res.failedBlocks > 0) GlassPalette.WarnInk else GlassPalette.OkInk,
-                                    style = WhaleType.Tabular,
-                                )
-                            }
-
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -499,7 +316,6 @@ fun GlassOfflineConvertDialog(
                                     onClick = { togglePlay("conv", Uri.fromFile(res.outputFile)) },
                                 )
                             }
-
                             OfflineActionPill(
                                 label = "保存 48kHz WAV 到文件…",
                                 active = false,
@@ -511,7 +327,6 @@ fun GlassOfflineConvertDialog(
                                     saveLauncher.launch("${base}_鲸变.wav")
                                 },
                             )
-
                             OfflineActionPill(
                                 label = "分享 WAV 到微信或其他应用",
                                 active = false,
@@ -545,27 +360,257 @@ fun GlassOfflineConvertDialog(
                 }
             }
 
-            // 底部主按钮（选文件 / 取消）。【第四波 7b】统一为 48dp 大按钮，取消转换为危险红色。
-            if (state.running) {
-                WhaleButton(
-                    "取消转换",
-                    onClick = { vm.cancelOfflineConvert() },
-                    Modifier.fillMaxWidth(),
-                    tier = WhaleButtonTier.LARGE,
-                    style = WhaleButtonStyle.DANGER,
+            // 本次转换用到的设置。转换中只读：引擎已经带着开始时的设置在跑，改了也不会影响这一次。
+            val editable = !state.running
+            WhaleGroup(header = "转换设置") {
+                WorkshopVoiceRow(
+                    vm = vm,
+                    role = current,
+                    avatarRevision = avatarRevision,
+                    onClick = onGoModel.takeIf { editable },
                 )
-            } else {
-                val canPick = !halActive
-                WhaleButton(
-                    if (state.result != null) "选择其他音频 / 视频文件" else "选择音频 / 视频文件开始变声",
-                    onClick = { filePicker.launch(arrayOf("audio/*", "video/*")) },
-                    Modifier.fillMaxWidth(),
-                    tier = WhaleButtonTier.LARGE,
-                    style = WhaleButtonStyle.PRIMARY,
-                    enabled = canPick,
+                WhaleRowDivider()
+                if (current != null && editable) {
+                    WhaleRow("调节声音参数", onClick = { editParams = true }, onClickLabel = "打开音色参数")
+                }
+                WhaleRow(
+                    "效果机架",
+                    value = if (rackEnabled) "已串联" else "已旁路",
+                    onClick = onGoRack.takeIf { editable },
+                    onClickLabel = "打开机架",
+                )
+                WhaleRow("输出格式", value = "WAV · 48 kHz", last = offlineVariant == null)
+                if (offlineVariant != null) {
+                    WhaleSwitchRow(
+                        title = "高精度（混合 FP16）",
+                        note = "更慢、更占内存；失败会自动改用标准精度重跑一次",
+                        checked = offlineHighPrecision,
+                        onCheckedChange = { vm.setOfflineHighPrecision(it) },
+                        enabled = editable,
+                        last = true,
+                    )
+                }
+            }
+        }
+
+        // 底部主按钮（选文件 / 取消）：永远只有一颗，写明按下去会发生什么。
+        when {
+            state.running -> WhaleButton(
+                "取消转换",
+                onClick = { vm.cancelOfflineConvert() },
+                Modifier.fillMaxWidth(),
+                tier = WhaleButtonTier.LARGE,
+                style = WhaleButtonStyle.DANGER,
+            )
+            halActive -> WhaleButton(
+                "前往总线停止变声",
+                onClick = onGoBus,
+                Modifier.fillMaxWidth(),
+                tier = WhaleButtonTier.LARGE,
+                style = WhaleButtonStyle.TONAL,
+            )
+            current == null -> WhaleButton(
+                "去音色库选择音色",
+                onClick = onGoModel,
+                Modifier.fillMaxWidth(),
+                tier = WhaleButtonTier.LARGE,
+                style = WhaleButtonStyle.PRIMARY,
+            )
+            else -> WhaleButton(
+                if (state.result != null) "选取其他文件并转换" else "选取文件并开始转换",
+                onClick = {
+                    stopPlayback()
+                    filePicker.launch(arrayOf("audio/*", "video/*"))
+                },
+                Modifier.fillMaxWidth(),
+                tier = WhaleButtonTier.LARGE,
+                style = WhaleButtonStyle.PRIMARY,
+            )
+        }
+    }
+
+    if (editParams && current != null && !state.running) {
+        VoiceParamsSheet(vm, current.name) { editParams = false }
+    }
+}
+
+/**
+ * 磁带主卡：在转什么、转到哪了。刻度就是进度条（不是波形，不假装画出了声音的样子），
+ * 没有任务时停在 0，有成品时走满并写出真实时长。
+ */
+@Composable
+private fun WorkshopReel(state: RvcViewModel.OfflineConvertUiState, progress: () -> Float) {
+    val result = state.result.takeUnless { state.running }
+    val tag = when {
+        state.running -> "正在转换" to WhaleTone.INFO
+        result != null -> "上次输出" to (if (result.failedBlocks > 0) WhaleTone.WARN else WhaleTone.OK)
+        state.error != null -> "没有完成" to WhaleTone.WARN
+        else -> "待转换" to WhaleTone.NEUTRAL
+    }
+    val headline = when {
+        state.running -> state.stage
+        result != null -> result.sourceName
+        else -> "音频或视频文件"
+    }
+    val detail = when {
+        state.running -> state.detail
+        result != null -> "WAV · 48 kHz"
+        else -> "取出音轨，只在本机处理"
+    }
+    val reelEnd = when {
+        state.running -> "${(state.progress.coerceIn(0f, 1f) * 100).toInt()}%"
+        result != null -> "${"%.1f".format(result.outputDurationSec)} 秒"
+        else -> "最长 5 分钟"
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .whaleGroupSurface()
+            // 与总线主卡同一套：不透明卡片底 + 右上角一团静态光晕，字色推导已把它算进去。
+            .background(GlassPalette.Surface)
+            .busHeroGlow(2f * (BusHomeGeometry.CARD_PADDING_DP + REEL_ART_WIDTH_DP))
+            .padding(BusHomeGeometry.CARD_PADDING_DP.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                WhaleStatusTag(tag.first, tag.second)
+                Text(
+                    text = headline,
+                    fontSize = WhaleType.Headline,
+                    color = GlassPalette.Ink,
+                    fontWeight = FontWeight(700),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (detail.isNotBlank()) {
+                    Text(
+                        text = detail,
+                        fontSize = WhaleType.Caption,
+                        color = GlassPalette.Ink2,
+                        style = WhaleType.Tabular,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            AstraArtwork(AstraArt.Tape, Modifier.width(REEL_ART_WIDTH_DP.dp).height(REEL_ART_HEIGHT_DP.dp), plate = false)
+        }
+        val from = GlassPalette.Primary
+        val to = GlassPalette.waveOutputEnd()
+        val idle = GlassPalette.Ink3.copy(alpha = .42f)
+        Canvas(
+            Modifier.fillMaxWidth().height(24.dp).then(
+                if (!state.running) Modifier.clearAndSetSemantics { } else Modifier.semantics {
+                    contentDescription = "转换进度"
+                    progressBarRangeInfo = ProgressBarRangeInfo(state.progress.coerceIn(0f, 1f), 0f..1f)
+                },
+            ),
+        ) {
+            val done = when {
+                state.running -> progress()
+                result != null -> 1f
+                else -> 0f
+            }
+            val inset = 1.dp.toPx()
+            for (i in 0..REEL_TICKS) {
+                val at = i / REEL_TICKS.toFloat()
+                val x = inset + (size.width - 2f * inset) * at
+                val half = size.height * if (i % 5 == 0) .42f else .20f
+                drawLine(
+                    color = if (done > 0f && at <= done) lerp(from, to, at) else idle,
+                    start = Offset(x, center.y - half),
+                    end = Offset(x, center.y + half),
+                    strokeWidth = 2.dp.toPx(),
+                    cap = StrokeCap.Round,
                 )
             }
         }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = when {
+                    state.running -> "转换进度"
+                    result != null -> "输出时长"
+                    else -> "MP3 / M4A / WAV / 视频"
+                },
+                modifier = Modifier.weight(1f),
+                fontSize = WhaleType.Caption,
+                color = GlassPalette.Ink2,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(text = reelEnd, fontSize = WhaleType.Caption, color = GlassPalette.Ink2, style = WhaleType.Tabular, maxLines = 1)
+        }
+    }
+}
+
+/** 占用 / 失败提示：同色柔底压在不透明卡片底上，雾面背景上也读得清；读屏会主动念出来。 */
+@Composable
+private fun WorkshopNote(text: String, tone: WhaleTone) {
+    Text(
+        text = text,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(GlassPalette.wellRadius().dp))
+            .background(GlassPalette.Surface)
+            .background(GlassPalette.toneSoft(tone))
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .padding(12.dp),
+        fontSize = WhaleType.Callout,
+        color = GlassPalette.toneInk(tone),
+    )
+}
+
+/** 当前生效音色与参数：名字独占一行，参数在下一行，长音色名不会被参数挤没。 */
+@Composable
+private fun WorkshopVoiceRow(vm: RvcViewModel, role: RoleInfo?, avatarRevision: Long, onClick: (() -> Unit)?) {
+    val keyText by vm.debugKey.collectAsStateWithLifecycle()
+    val idxText by vm.debugIdx.collectAsStateWithLifecycle()
+    val rmsText by vm.debugRms.collectAsStateWithLifecycle()
+    val protText by vm.debugProt.collectAsStateWithLifecycle()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = "选择音色", onClick = onClick) else Modifier)
+            .padding(horizontal = WhaleGroupPolicy.ROW_PADDING_H_DP.dp, vertical = WhaleGroupPolicy.ROW_PADDING_V_DP.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (role != null) {
+            RoleAvatarView(role.name, role.dir, size = 48.dp, revision = avatarRevision)
+        } else {
+            AstraArtwork(AstraArt.Whale, Modifier.size(48.dp).clip(WhaleRadius.Medium))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = role?.name?.let(::voiceDisplayName) ?: "还没有选择音色",
+                fontSize = WhaleType.Body,
+                color = GlassPalette.Ink,
+                fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (role != null) {
+                val pitch = VoiceParamText.parseKey(keyText)
+                val idx = VoiceParamText.parse(idxText, VoiceParamDefaults.INDEX_RATE)
+                val rms = VoiceParamText.parse(rmsText, VoiceParamDefaults.RMS_MIX)
+                val prot = VoiceParamText.parse(protText, VoiceParamDefaults.PROTECT)
+                Text(
+                    text = "${BusHomeCopy.paramsLine(pitch, idx, rms)} · 辅音保护 ${VoiceParamText.format(prot)}",
+                    fontSize = WhaleType.Caption,
+                    color = GlassPalette.Ink2,
+                    style = WhaleType.Tabular,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (onClick != null) WhaleGlyphIcon(WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)
     }
 }
 
@@ -606,11 +651,12 @@ private fun OfflineActionPill(
     }
 }
 
+/** 五根频谱柱：总线入口卡与底栏「工坊」共用的图形，纯装饰。 */
 @Composable
-private fun AudioFileWaveGlyph(color: Color) {
-    Canvas(Modifier.size(20.dp)) {
-        val w = size.width
-        val h = size.height
+internal fun AudioFileWaveGlyph(color: Color, size: Dp = 20.dp) {
+    Canvas(Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
         val sw = 1.8.dp.toPx()
         // 5 根简洁音频频谱柱
         val xs = floatArrayOf(0.16f, 0.33f, 0.50f, 0.67f, 0.84f)

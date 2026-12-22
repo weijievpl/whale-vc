@@ -171,7 +171,8 @@ import xml.etree.ElementTree as ET
 # T-116 PR 2 live tail-19 FP32: recipe identity from shipped templates, original-weight check on both ONNX layouts, build / dry-run / cancel leave nothing behind, role scan keeps work in progress, per-role readiness, switch rules, admission, stall / failure / overdue fall back to base QDQ with honest labels, base graph never replaced (+17=1994); only increase.
 # T-117 rolling 10 s replay: real length, wrap-around order, clip kept across stop / next session, nothing recorded while replaying, silence rolls out, clear, concurrent reader never sees mixed laps, trimming, kept clip, self-expiring mic hold, yielding, WAV export (+17=2011); only increase.
 # T-119 PR 1 hybrid bus home: 11 transparent WebP artworks and stable default covers, bounded decode cache, hero glow vs text, long names step down, three live dials (steps, dedupe, semantics), exact-match standard-tier recovery that never opens the mic, no banner over the channel pill, hero / failure-card contrast in 6 skins, earback + replay in one card (+11=2022); only increase.
-DEFAULT_MIN_TESTS = 2022
+# T-119 PR 2 five-seat bar + workshop page: seats gated by the feature flag and never addressed by ordinal, solid bar with a short edge fade that spares floating bars, audit shots named after pages and really scrolled to the bottom, workshop playback stops on leave without cancelling the job, honest reel progress, 2x2 scenes + the rest = all nine presets, real radio semantics (+10=2032); only increase.
+DEFAULT_MIN_TESTS = 2032
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

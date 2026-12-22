@@ -5,6 +5,10 @@ import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -16,9 +20,35 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 /** Debug-only visual tour. It only drives existing skin/theme setters and the shell tab state. */
-data class UiAuditStep(val skin: String, val theme: String, val tab: Int, val bottom: Boolean = false)
+internal data class UiAuditStep(val skin: String, val theme: String, val tab: GlassTab, val bottom: Boolean = false) {
+    /** 截图名只由皮肤、深浅与页面名组成，与底栏次序无关，前后两版可以直接逐张对比。 */
+    val fileName: String get() = "${skin}_${theme}_${tab.auditKey}${if (bottom) "_bottom" else ""}.png"
+}
 
-object UiAuditController {
+/** 巡检路线：六套外观 × 底栏里真实存在的每一页，再把长页面滚到底各拍一张，核对最后一项有没有被底栏挡住。 */
+internal fun uiAuditTour(tabs: List<GlassTab> = GlassTab.visible): List<UiAuditStep> =
+    listOf("eng", "frost", "clay").flatMap { skin ->
+        listOf("light", "dark").flatMap { theme ->
+            tabs.map { UiAuditStep(skin, theme, it) } +
+                tabs.filter { it != GlassTab.MODEL }.map { UiAuditStep(skin, theme, it, bottom = true) }
+        }
+    }
+
+/** 整页滚动状态。只有调试版跑巡检时才听步骤：标了 bottom 的滚到底，其余回到顶；正式版就是普通的滚动状态。 */
+@Composable
+internal fun rememberPageScroll(tab: GlassTab): ScrollState {
+    val scroll = rememberScrollState()
+    if (BuildConfig.DEBUG) {
+        LaunchedEffect(scroll, tab) {
+            UiAuditController.steps.collect { step ->
+                if (step.tab == tab) scroll.scrollTo(if (step.bottom) scroll.maxValue else 0)
+            }
+        }
+    }
+    return scroll
+}
+
+internal object UiAuditController {
     val steps = MutableSharedFlow<UiAuditStep>(extraBufferCapacity = 1)
     private val scope = CoroutineScope(Dispatchers.Main)
     private var job: Job? = null
@@ -29,19 +59,10 @@ object UiAuditController {
         if (!BuildConfig.DEBUG) return
         job?.cancel()
         job = scope.launch {
-            val tour = buildList {
-                listOf("eng", "frost", "clay").forEach { skin ->
-                    listOf("light", "dark").forEach { theme ->
-                        (0..4).forEach { tab -> add(UiAuditStep(skin, theme, tab)) }
-                        add(UiAuditStep(skin, theme, 3, bottom = true))
-                        add(UiAuditStep(skin, theme, 4, bottom = true))
-                    }
-                }
-            }
             clearAuditFiles(activity)
             // Let the shell leave DebugScreen and register its collector before the first state.
             delay(300)
-            for (step in tour) {
+            for (step in uiAuditTour()) {
                 steps.emit(step)
                 delay(650)
                 captureAwait(activity, step)
@@ -60,9 +81,7 @@ object UiAuditController {
         val bitmap = Bitmap.createBitmap(root.width.coerceAtLeast(1), root.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         PixelCopy.request(activity.window, bitmap, { result ->
             if (result == PixelCopy.SUCCESS) {
-                val page = listOf("bus", "model", "rack", "vmic", "settings")[step.tab]
-                val suffix = if (step.bottom) "_bottom" else ""
-                val name = "${step.skin}_${step.theme}_${page}${suffix}.png"
+                val name = step.fileName
                 val privateOut = File(activity.filesDir, "ui_audit/tour/$name")
                 privateOut.parentFile?.mkdirs()
                 privateOut.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }

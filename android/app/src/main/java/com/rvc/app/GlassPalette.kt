@@ -663,6 +663,17 @@ object GlassPalette {
         )
     }
 
+    /**
+     * 【T-119】悬浮底栏上下沿的柔和收边（静态渐变，零模糊）：[startY] 处全透明，到胶囊上沿 [solidFrom] 渐实，
+     * 从胶囊下沿 [solidTo] 起渐隐回透明。颜色就是各皮肤的页面底色。
+     */
+    fun floatingBarEdge(solidFrom: Float, solidTo: Float, startY: Float, endY: Float): Brush {
+        val page = if (isLiquidGlass()) Bg else Surface
+        val solid = page.copy(alpha = FloatingBarGeometry.EDGE_FADE_ALPHA)
+        val clear = page.copy(alpha = 0f)
+        return Brush.verticalGradient(0f to clear, solidFrom to solid, solidTo to solid, 1f to clear, startY = startY, endY = endY)
+    }
+
     /** 悬浮底栏胶囊的轻阴影：去掉底部遮罩后靠它与穿透内容分层（与迷你条同一套阴影）。 */
     fun floatingBarShadow(): Color = miniBarShadow()
 

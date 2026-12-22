@@ -66,7 +66,7 @@ class LayoutRhythmGuardTest {
                 "\"\$qnnProgress%\"", "downloadState ?:", "SettingsGeometry.latencySummary(latencyMs, lastBlockMs)",
                 "text = audioTelemetryLine,", "text = uiTelemetryLine,", "text = valueLabel,",
             ),
-            "GlassOfflineConvert.kt" to listOf("(animProgress * 100).toInt()", "text = state.detail,", "BusHomeCopy.paramsLine("),
+            "GlassOfflineConvert.kt" to listOf("text = reelEnd,", "text = detail,", "text = \"输出 ", "BusHomeCopy.paramsLine("),
             "UpdateRow.kt" to listOf("\"下载中 \${"),
         )
         for ((file, markers) in sites) {
@@ -138,7 +138,7 @@ class LayoutRhythmGuardTest {
     // ---------- 悬浮底栏与弹窗的安全区 ----------
 
     @Test fun cardTextDoesNotGhostThroughTheFloatingBar() {
-        assertTrue("底栏胶囊要盖得住滑到下面的文字", FloatingBarGeometry.CAPSULE_SURFACE_ALPHA >= 0.98f)
+        assertTrue("底栏胶囊要盖得住滑到下面的文字", FloatingBarGeometry.CAPSULE_SURFACE_ALPHA >= 1f)
         val bar = FloatingBarGeometry
         for (inset in listOf(0f, 16f, 24f, 48f)) {
             assertTrue(
@@ -149,12 +149,12 @@ class LayoutRhythmGuardTest {
     }
 
     @Test fun offlineWorkshopScrollsBetweenAFixedTitleAndButton() {
-        val dialog = src("GlassOfflineConvert.kt").substringAfter("// 标题栏（固定）").substringBefore("private fun OfflineActionPill(")
-        val scroll = "Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())"
-        assertEquals("正文是唯一一层滚动", 1, dialog.occurrences("verticalScroll("))
-        assertTrue(dialog.contains(scroll))
-        assertTrue("标题在滚动区之前", dialog.indexOf("音频文件变声工坊") < dialog.indexOf(scroll))
-        assertTrue("主按钮在滚动区之后，小屏也不会被挤出屏幕", dialog.indexOf(scroll) < dialog.indexOf("// 底部主按钮（选文件 / 取消）"))
+        val page = src("GlassOfflineConvert.kt").substringAfter("// 标题栏（固定）").substringBefore("private fun OfflineActionPill(")
+        val scroll = "Modifier.fillMaxWidth().weight(1f).verticalScroll(pageScroll)"
+        assertEquals("正文是唯一一层滚动", 1, page.occurrences("verticalScroll("))
+        assertTrue(page.contains(scroll))
+        assertTrue("标题在滚动区之前", page.indexOf("WhalePageHeader(title = \"变声工坊\")") in 0 until page.indexOf(scroll))
+        assertTrue("主按钮在滚动区之后，小屏也不会被挤出屏幕", page.indexOf(scroll) < page.indexOf("// 底部主按钮（选文件 / 取消）"))
     }
 
     // ---------- 360dp 窄屏与长名字 ----------
