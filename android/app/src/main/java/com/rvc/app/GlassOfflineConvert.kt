@@ -78,7 +78,7 @@ fun OfflineConvertEntryCard(
     val hasResult = state.result != null
     val subtitle = when {
         // 百分比只在右侧出现一次，副标题只说正在做什么。
-        state.running -> state.stage + if (state.detail.isNotBlank()) " · ${state.detail}" else ""
+        state.running -> state.stage + if (state.detail.isNotBlank()) " · ${voiceDisplayName(state.detail)}" else ""
         state.result != null -> "已生成 ${"%.1f".format(state.result.outputDurationSec)}s · 点击试听或分享 WAV"
         else -> "MP3 / M4A / WAV / 视频音轨 · 免 Root"
     }
@@ -453,7 +453,7 @@ private fun WorkshopReel(state: RvcViewModel.OfflineConvertUiState, progress: ()
         else -> "音频或视频文件"
     }
     val detail = when {
-        state.running -> state.detail
+        state.running -> voiceDisplayName(state.detail)
         result != null -> "WAV · 48 kHz"
         else -> "取出音轨，只在本机处理"
     }

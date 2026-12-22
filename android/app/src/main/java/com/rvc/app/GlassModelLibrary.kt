@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,8 +63,11 @@ import androidx.compose.ui.unit.dp
 import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Tune
 
 /**
  * 模型库旗舰视觉（PR-D2b）的 UI 组件：标题、筛选胶囊、搜索框、双列封面卡、
@@ -639,6 +643,7 @@ internal fun ImportModelTile(onClick: () -> Unit, modifier: Modifier = Modifier)
  */
 @Composable
 internal fun CurrentVoiceMiniBar(
+    vm: RvcViewModel,
     role: RoleInfo,
     avatarRevision: Long,
     running: Boolean,
@@ -660,7 +665,10 @@ internal fun CurrentVoiceMiniBar(
         RoleAvatarView(name, role.dir, size = 46.dp, corner = 14.dp, revision = avatarRevision)
         Spacer(Modifier.width(12.dp))
         // 两行：音色名 + 状态。「当前音色」四个字只留给读屏，看得见的地方头像和名字已经说明了。
-        val status = if (running) "实时试听中 · 参数实时生效" else "待命 · 点右侧试听"
+        // T-119：状态里带上当前音调，右侧参数入口收成图标，长音色名多出约 30dp。
+        val key by vm.debugKey.collectAsStateWithLifecycle()
+        val pitch = "音调 ${BusHomeCopy.signed(VoiceParamText.parseKey(key))}"
+        val status = if (running) "试听中 · $pitch" else "$pitch · 点右侧试听"
         Column(
             Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = "当前音色：$name，$status" },
             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -670,11 +678,18 @@ internal fun CurrentVoiceMiniBar(
                 status,
                 color = if (running) GlassPalette.PrimaryInk else GlassPalette.Ink2,
                 fontSize = WhaleType.Micro,
+                style = WhaleType.Tabular,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        ModelActionPill("音色参数", onClick = onOpenParams)
+        Box(
+            Modifier.size(G.TOUCH_TARGET_DP.dp).clip(CircleShape)
+                .clickable(role = Role.Button, onClickLabel = "调节音色参数", onClick = onOpenParams),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painter = rememberVectorPainter(MiuixIcons.Tune), contentDescription = "音色参数", tint = GlassPalette.Ink2, modifier = Modifier.size(22.dp))
+        }
         Box(
             Modifier.size(G.TOUCH_TARGET_DP.dp)
                 .clickable(role = Role.Button, onClickLabel = if (running) "停止试听" else "开始试听", onClick = onTogglePreview)

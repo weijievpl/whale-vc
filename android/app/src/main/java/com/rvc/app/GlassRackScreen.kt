@@ -110,12 +110,6 @@ fun GlassRackScreen(
     val deessTh by vm.deesserThresholdDb.collectAsStateWithLifecycle()
     val reverbOn by vm.reverbOn.collectAsStateWithLifecycle()
 
-    val rackContentAlpha by animateFloatAsState(
-        // 旁路时只轻轻压一点：这些参数照样能调，字要读得清（.68 时二级灰只剩 3.5:1）。
-        targetValue = if (rackEnabled) 1f else .92f,
-        animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(260),
-        label = "rack-content-alpha",
-    )
     // 审查 C10：分子、分母来自同一组可见模块（高通 / 噪声门 / 均衡器 / 去齿音 / 压缩器）。
     val rackModules = listOf(hpOn, gateOn, eqOn, deessOn, compOn)
     val activeModuleCount = rackModules.count { it }
@@ -271,9 +265,9 @@ fun GlassRackScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    // 旁路时不再整块压暗：总控卡写明「直通旁路中」，各模块自己变灰；整块半透明会把小字压到 4.5:1 以下。
                     .whaleGroupSurface()
-                    .then(if (rackReduceMotion) Modifier else Modifier.animateContentSize())
-                    .graphicsLayer { alpha = rackContentAlpha },
+                    .then(if (rackReduceMotion) Modifier else Modifier.animateContentSize()),
             ) {
                 Row(
                     modifier = Modifier

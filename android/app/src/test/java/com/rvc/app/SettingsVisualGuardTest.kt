@@ -25,8 +25,7 @@ class SettingsVisualGuardTest {
 
     @Test fun accessibilityLabelsAreStableAndHuman() {
         assertEquals(6, SettingsGeometry.ACCENT_SWATCH_COUNT)
-        assertEquals("强调色 1", SettingsGeometry.accentSwatchLabel(0))
-        assertEquals("强调色 5", SettingsGeometry.accentSwatchLabel(4))
+        assertEquals("强调色 海蓝", SettingsGeometry.accentSwatchLabel(1))
         assertEquals("强调色 玫瑰", SettingsGeometry.accentSwatchLabel(5))
         assertEquals("已展开", SettingsGeometry.expandState(true))
         assertEquals("已收起", SettingsGeometry.expandState(false))
@@ -44,10 +43,7 @@ class SettingsVisualGuardTest {
 
     @Test fun everyClickableExposesRoleAndTouchTarget() {
         val bareClickable = Regex("\\.clickable \\{").findAll(settings).count()
-        // 唯一允许的裸 clickable 是主题分段控件：它在同一修饰链上已声明 Role.Tab + selected。
-        assertEquals(1, bareClickable)
-        val segmented = settings.substringAfter("private fun HtmlSegmentedTheme(").substringBefore("private fun ThemeModeGlyph(")
-        assertTrue(segmented.contains("role = Role.Tab; this.selected = active") && segmented.contains(".clickable { onPick(modes[index]) }"))
+        assertEquals("没有不带角色的点击", 0, bareClickable)
         assertEquals("三处折叠头都报告展开 / 收起", 3, Regex("stateDescription = SettingsGeometry\\.expandState\\(").findAll(settings).count())
         assertEquals("引擎档位 / 触发模式 / 按键等单选 + 三套皮肤", 2, Regex("\\.selectable\\(selected = (active|on),").findAll(settings).count())
         assertTrue(settings.contains("role = Role.RadioButton"))
@@ -79,10 +75,10 @@ class SettingsVisualGuardTest {
             "vm.downloadAllRequiredBaseModels()", "vm::setNativeTier", "vm::setF0Backend", "vm::setSpliceMode",
             "vm.setQnnEnabled(it)", "vm.acceptQnnLicenseAndDownload()", "vm.deleteQnnComponents()",
             "vm::setGlassSkin", "vm.setGlassReduceMotion(it)", "vm.setGlassThemeMode(mode)", "photoPicker.launch(arrayOf(\"image/*\"))",
-            "themeStore.setAccent(", "android.graphics.Color.argb(", "IslandOverlayService.setEnabled(settingsContext, true)",
+            "themeStore.setAccent(swatches[index].toArgb())", "themeStore::setOverlay", "themeStore.removePhoto()", "IslandOverlayService.setEnabled(settingsContext, true)",
             "VolumeKeyTransportController.enable(settingsContext, enabled)", "VolumeKeyTransportController.setExpandKey(settingsContext, picked)",
             "IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)", "vm.purgeRetainedSharedTransactions()",
-            "RomKeepAliveCard(settingsContext)", "vm::setTelemetryEnabled", "UpdateRow()", "PREF_GITHUB_CATALOG",
+            "RomKeepAliveCard(settingsContext)", "InferenceScheduleSwitches()", "LiveTail19Switch(vm)", "AcousticTuningSwitches()", "onOpenDebug()", "vm::setTelemetryEnabled", "UpdateRow()", "PREF_GITHUB_CATALOG",
         )) assertTrue("设置页缺少 $wired", settings.contains(wired))
     }
 }

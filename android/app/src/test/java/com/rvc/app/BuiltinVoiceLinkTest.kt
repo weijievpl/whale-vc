@@ -92,7 +92,7 @@ class BuiltinVoiceLinkTest {
         val library = src("GlassModelLibrary.kt")
         assertTrue(library.contains("maxLines = subtitleLines,"))
         assertTrue("已安装也显示勾选徽标", library.contains("if (selected || installed) {"))
-        assertTrue(library.contains("\"待命 · 点右侧试听\""))
+        assertTrue(library.contains("else \"\$pitch · 点右侧试听\""))
         assertFalse(library.contains("点右侧播放键开始实时试听"))
     }
 

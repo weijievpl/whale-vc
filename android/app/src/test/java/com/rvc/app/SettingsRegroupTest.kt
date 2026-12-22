@@ -41,8 +41,8 @@ class SettingsRegroupTest {
     @Test
     fun formerlyBareGroupsNowLiveInCards() {
         val appearance = group("外观")
-        assertTrue("外观：深浅 / 强调色 / 照片 / 减弱动效收进同一组底面", appearance.contains(".whaleGroupSurface()"))
-        for (sub in listOf("SettingsSubLabel(\"深浅模式\")", "SettingsSubLabel(\"强调色\")", "SettingsSubLabel(\"自定义照片背景\")")) {
+        assertTrue("外观：跟随系统 / 强调色 / 照片 / 减弱动效收进同一组底面", appearance.contains(".whaleGroupSurface()"))
+        for (sub in listOf("ThemeSceneCards(themeMode)", "title = \"跟随系统\"", "WhaleParamLine(\"强调色\", ", "title = \"照片背景\"", "SettingsSubLabel(\"界面材质\")")) {
             assertTrue("外观卡缺少 $sub", appearance.contains(sub))
         }
         assertTrue("减弱动效改为卡内开关行", appearance.contains("title = \"减弱动效\""))

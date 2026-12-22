@@ -1,0 +1,110 @@
+/*
+ * Copyright (C) 2026 WhaleVC contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+package com.rvc.app
+
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** T-119 PR 3：设置页日夜海景双卡、强调色与照片背景，音色库的第一步与迷你条。 */
+class SettingsSceneAndLibraryTest {
+
+    private fun src(rel: String) = File("src/main/java/com/rvc/app/$rel").readText().replace("\r\n", "\n")
+    private val settings by lazy { src("GlassSettingsScreen.kt") }
+
+    // ---------- 深浅模式 ----------
+
+    @Test fun pickingASceneFixesThatModeAndFollowingTheSystemIsASeparateSwitch() {
+        val p = ThemeModePolicy
+        assertEquals(listOf("light", "dark"), p.SCENES)
+        assertFalse(p.followsSystem("light"))
+        assertFalse(p.followsSystem("dark"))
+        assertTrue(p.followsSystem(p.AUTO))
+        assertTrue("读不懂的旧值按跟随系统", p.followsSystem("dim"))
+        for (effective in p.SCENES) {
+            assertEquals("跟随系统时，勾打在此刻生效的那一张", effective, p.shown(p.AUTO, effective))
+            assertEquals("固定以后不看系统", "light", p.shown("light", effective))
+            assertEquals("关掉开关画面不跳变", effective, p.afterToggle(followSystem = false, effective = effective))
+            assertEquals(p.AUTO, p.afterToggle(followSystem = true, effective = effective))
+        }
+        val saved = src("RvcViewModel.kt").substringAfter("fun setGlassThemeMode(value: String) {").substringBefore("\n    }\n")
+        for (value in p.SCENES + p.AUTO) assertTrue("ViewModel 认得 $value", saved.contains("\"$value\""))
+        assertTrue(settings.contains("vm.setGlassThemeMode(ThemeModePolicy.afterToggle(it, GlassPalette.themeMode))"))
+    }
+
+    @Test fun sceneCardsAreRadioButtonsDrawnOnce() {
+        val cards = src("ThemeSceneCards.kt")
+        assertTrue(cards.contains(".selectableGroup()") && cards.contains(".selectable(selected = selected, role = Role.RadioButton, onClick = onClick)"))
+        assertTrue("选中时打勾，不只靠颜色", cards.contains("WhaleGlyphIcon(WhaleGlyph.CHECK, tint = GlassPalette.OnPrimary"))
+        assertTrue("热区不小于 48dp", cards.contains("heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)"))
+        val scene = cards.substringAfter("private fun Modifier.seascape(day: Boolean): Modifier = ").substringBefore("\n}\n")
+        assertTrue("路径与画笔只建一次", scene.startsWith("drawWithCache {"))
+        assertFalse("绘制阶段不再新建路径或画笔", scene.substringAfter("onDrawBehind {").let { it.contains("Path()") || it.contains("Brush.") })
+        for (banned in listOf("saveLayer", "BlendMode", ".blur(", "Color(0x", "rememberInfiniteTransition")) assertFalse("海景不用 $banned", cards.contains(banned))
+    }
+
+    // ---------- 强调色与照片 ----------
+
+    @Test fun accentStatusTellsWhatIsReallyInEffect() {
+        val g = SettingsGeometry
+        assertEquals("名字不重复", g.ACCENT_NAMES.size, g.ACCENT_NAMES.toSet().size)
+        assertEquals("海蓝", g.accentStatus(chosen = true, index = 1, fromPhoto = false, skin = "frost"))
+        assertEquals("自己选的优先于照片取色", "玫瑰", g.accentStatus(chosen = true, index = 5, fromPhoto = true, skin = "clay"))
+        assertEquals("旧版本存下的其他颜色", "自选", g.accentStatus(chosen = true, index = -1, fromPhoto = false, skin = "eng"))
+        assertEquals("取自照片", g.accentStatus(chosen = false, index = -1, fromPhoto = true, skin = "frost"))
+        assertEquals("默认仍是暖珊瑚", "默认 · 珊瑚", g.accentStatus(chosen = false, index = -1, fromPhoto = false, skin = "frost"))
+        assertEquals("默认 · 珊瑚", g.accentStatus(chosen = false, index = -1, fromPhoto = false, skin = "eng"))
+        assertEquals("默认 · 陶土", g.accentStatus(chosen = false, index = -1, fromPhoto = false, skin = "clay"))
+        assertEquals(0xFFEC6A4A.toInt(), ThemeAccentResolver.skinDefaultPrimary("frost", light = true))
+    }
+
+    @Test fun removingThePhotoKeepsTheAccentTheUserPicked() {
+        val store = src("theme/CustomThemeStore.kt")
+        val remove = store.substringAfter("fun removePhoto(){").substringBefore("}\n")
+        assertTrue(remove.contains("imageFile.delete()") && remove.contains("remove(\"photo_color\")") && remove.contains("changed()"))
+        assertFalse("自选强调色不能被顺手清掉", remove.contains("\"accent\""))
+        assertTrue("还原默认色有单独的按钮，只在真的选过时出现",
+            settings.contains("if (chosenAccent != null) {\n                            WhaleButton(\"恢复默认配色\", onClick = { themeStore.setAccent(Color.Transparent.toArgb()) }"))
+        assertTrue("透明色就是「不指定」", store.contains("if ((color ushr 24) == 0) { prefs.edit().remove(\"accent\").apply(); changed(); return }"))
+    }
+
+    @Test fun photoControlsAppearOnlyWhenTheyDoSomething() {
+        val photo = settings.substringAfter("visible = photoOpen,").substringBefore("title = \"减弱动效\"")
+        val gated = photo.substringAfter("if (customBackground) {")
+        assertTrue("没有照片时没有压暗滑杆", gated.contains("PhotoThemeSlider(") && !photo.substringBefore("if (customBackground) {").contains("PhotoThemeSlider("))
+        assertTrue(gated.contains("GlassActionButton(\"移除照片\""))
+        assertTrue("导入完成会自己刷新，不靠重进页面", settings.contains("val customBackground = remember(themeStore, appearanceVersion) { themeStore.image() != null }"))
+        val row = src("WhaleGroup.kt").substringAfter("internal fun WhaleRow(").substringBefore("internal fun WhaleSwitchRow(")
+        assertTrue("可展开的行报告展开状态", row.contains("if (expanded) \"已展开\" else \"已收起\"") && row.contains("WhaleGlyphIcon(WhaleGlyph.EXPAND"))
+    }
+
+    @Test fun allThreeMaterialsStaySelectable() {
+        val group = settings.substringAfter("SettingsSubLabel(\"界面材质\")").substringBefore("// ===== 2.")
+        for (skin in listOf("eng", "frost", "clay")) assertTrue("缺少 $skin", group.contains("SkinCard(\"$skin\", ") && group.contains("skin, vm::setGlassSkin)"))
+        assertTrue(group.contains("Modifier.selectableGroup()"))
+    }
+
+    // ---------- 音色库 ----------
+
+    @Test fun anEmptyLibraryOffersARealFirstStep() {
+        val screen = src("GlassRealModelScreen.kt")
+        assertTrue(screen.contains("FirstVoiceCard(onBrowse = { sourceTab = 1 })"))
+        val card = screen.substringAfter("private fun FirstVoiceCard(").substringBefore("\n}\n")
+        assertTrue(card.contains("WhaleButton(\"浏览内置音色\", onClick = onBrowse,") && card.contains("AstraArtwork(AstraArt.Jelly,"))
+        assertTrue("导入在「我的模型」顶部就够得着", screen.contains("if (sourceTab == 0) ModelActionPill(\"导入\", onClick = { showImportChooser = true })"))
+        assertTrue("列表末尾的导入格仍在", screen.contains("ImportModelTile(onClick = { showImportChooser = true })"))
+    }
+
+    @Test fun miniBarShowsTheLivePitchAndKeepsBothActions() {
+        val bar = src("GlassModelLibrary.kt").substringAfter("internal fun CurrentVoiceMiniBar(").substringBefore("\n}\n")
+        assertTrue("音调与参数弹层同源", bar.contains("val key by vm.debugKey.collectAsStateWithLifecycle()") && bar.contains("BusHomeCopy.signed(VoiceParamText.parseKey(key))"))
+        assertTrue("数字等宽，不左右跳", bar.contains("style = WhaleType.Tabular"))
+        assertTrue(bar.contains("onClickLabel = \"调节音色参数\", onClick = onOpenParams)") && bar.contains("contentDescription = \"音色参数\""))
+        assertTrue(bar.contains("onClick = onTogglePreview)"))
+        assertEquals("两个动作都是 48dp 热区", 2, bar.split("Modifier.size(G.TOUCH_TARGET_DP.dp)").size - 1)
+    }
+}
