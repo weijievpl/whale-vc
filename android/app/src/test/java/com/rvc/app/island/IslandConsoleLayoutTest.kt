@@ -34,7 +34,7 @@ class IslandConsoleLayoutTest {
         assertTrue(panel.contains("IslandEngineButton(running = state.engineRunning, stateText = islandStateDescription(state))"))
         assertTrue(panel.contains("onCommand(IslandCommand.ToggleEngine)"))
         assertTrue("收起热区 ≥48dp", panel.contains(".heightIn(min = IslandConsoleLayout.MIN_TOUCH_DP.dp)") &&
-            panel.contains(".widthIn(min = IslandConsoleLayout.MIN_TOUCH_DP.dp)"))
+            panel.contains(".width(IslandConsoleLayout.CLOSE_WIDTH_DP.dp)") && IslandConsoleLayout.CLOSE_WIDTH_DP >= IslandConsoleLayout.MIN_TOUCH_DP)
         assertTrue(panel.contains("onClickLabel = \"收起灵动岛\") { onCommand(IslandCommand.SetExpanded(false)) }"))
         assertTrue("原声保命用警示色开关", panel.contains("warning = true,") && panel.contains("onCommand(IslandCommand.ToggleBypass)"))
         assertTrue(panel.contains("onCommand(IslandCommand.SetEarbackEnabled(!state.earbackEnabled))"))
@@ -54,7 +54,7 @@ class IslandConsoleLayoutTest {
         assertTrue(src.contains("val loadedEffects = soundSlots.filterNotNull()"))
         assertTrue(src.contains("if (loadedEffects.isEmpty())"))
         assertFalse(src.contains("Color(0x"))
-        assertTrue("不新增裸白 / 黑", Regex("Color\\.(White|Black)\\b").findAll(src).count() <= 6)
+        assertFalse("颜色全部来自 GlassPalette", Regex("Color\\.(White|Black)\\b").containsMatchIn(src))
         for (banned in listOf("RenderEffect", "Haze", ".blur(", "FLAG_BLUR_BEHIND", ".statusBarsPadding()")) {
             assertFalse("灵动岛禁止 $banned", src.contains(banned))
         }

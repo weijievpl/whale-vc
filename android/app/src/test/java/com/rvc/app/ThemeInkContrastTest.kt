@@ -288,6 +288,34 @@ class ThemeInkContrastTest {
         }
     }
 
+    /**
+     * T-120：灵动岛恒为深底，不随主题翻转。主色字、次要字、警示字压在岛底、同色柔底和按钮底上都 ≥ 4.5:1；
+     * 岛底留了一点点透明，按后面正好是一页白的最坏情况算。
+     */
+    @Test fun islandTextReadsOnItsOwnDarkShell() {
+        fun token(name: String): Int =
+            checkNotNull(Regex("val $name: Color = Color\\(0x([0-9A-F]{8})\\)").find(palette)) { "GlassPalette 里没有 $name" }.groupValues[1].toLong(16).toInt()
+        val backs = listOf("IslandDarkTop", "IslandDarkMid", "IslandDarkBottom", "IslandCollapsedBg").map { over(token(it), WHITE) }
+        val pills = backs.map { over(token("IslandConsolePillBg"), it) }
+        val wash = GlassPalette.ISLAND_WASH_ALPHA
+        for (accent in themes.map { it.primary } + CUSTOM_ACCENTS) {
+            val ink = Policy.readableInkArgb(accent, backs.toIntArray(), washAlpha = wash)
+            for (back in backs) {
+                assertReads("岛上的主色字", ink, back)
+                assertReads("岛上选中的音色", ink, Policy.blendArgb(back, accent, wash))
+            }
+        }
+        for (name in listOf("IslandConsoleText", "IslandConsoleText2", "IslandDotBypass", "IslandDotLive")) {
+            (backs + pills).forEach { assertReads(name, token(name), it) }
+        }
+        backs.forEach { assertReads("「原声保命」开着", token("IslandDotBypass"), Policy.blendArgb(it, token("IslandDotBypass"), wash)) }
+        for (dot in listOf("IslandHandle", "IslandHandleHeld")) backs.forEach { assertReads("拖动圆点", over(token(dot), it), it, Policy.LARGE_TEXT_CONTRAST) }
+        val derive = palette.substringAfter("private fun islandAccentInk(accent: Color): Color = Color(").substringBefore("\n    )\n")
+        assertTrue("推导用的就是上面这组底", derive.contains("listOf(IslandDarkTop, IslandDarkMid, IslandDarkBottom, IslandCollapsedBg).map { it.compositeOver(Color.White)") &&
+            derive.contains("washAlpha = ISLAND_WASH_ALPHA,"))
+        assertTrue("换主色时岛跟着换", palette.contains("IslandAccentInk = islandAccentInk(Primary)\n"))
+    }
+
     /** 流程节点右上角的 ✓ / !：浅色用白，深色的绿和红本身是亮色，改用卡片底色。 */
     @Test fun statusGlyphReadsOnItsBadge() {
         for (theme in themes) for (tone in listOf("Ok", "Danger")) {

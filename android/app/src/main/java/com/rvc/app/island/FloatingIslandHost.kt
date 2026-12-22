@@ -4,200 +4,117 @@
  */
 package com.rvc.app.island
 
-
-import com.rvc.app.AppPrefs
-import com.rvc.app.PrefStore
+import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Insets
 import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
+import android.view.Display
+import android.view.DisplayCutout
 import android.view.Gravity
+import android.view.ViewTreeObserver
+import android.view.WindowInsets
 import android.view.WindowManager
-import androidx.compose.runtime.collectAsState
-import androidx.lifecycle.ViewModelStoreOwner
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.ViewCompositionStrategy
-import com.rvc.app.GlassPalette
+import com.rvc.app.AppPrefs
+import com.rvc.app.LocalGlassReduceMotion
+import com.rvc.app.PrefStore
+import com.rvc.app.REDUCE_MOTION_KEY
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /**
- * WindowManager bridge. All LayoutParams x/y values are screen-pixel left/top offsets under
- * TOP|START gravity. The collapsed anchor is persisted separately and never overwritten while
- * the expanded full-width panel is displayed.
+ * WindowManager bridge (T-120). All LayoutParams x/y values are screen-pixel left/top offsets under
+ * TOP|START gravity.
+ *
+ * 胶囊和控制台各用一扇窗口，大小在动画里从不改变：外形由界面层按进度裁出来，宿主只跟着同一个进度挪窗口。
+ * 换形态一律先挂新窗口、等它画出第一帧再拆旧的，中间不出现空白帧。
  */
-internal class FloatingIslandHost(private val context: Context) {
+internal class FloatingIslandHost(
+    private val context: Context,
+    /** 挂不上窗口（权限被收回、系统拒绝）：由服务关掉开关并说明原因。 */
+    private val onUnavailable: () -> Unit,
+) {
+    /** 屏幕上的一扇窗口，连同它自己的动画与位置。 */
+    private class IslandWindow(
+        val kind: IslandPresence,
+        val mode: IslandTriggerMode,
+        val params: WindowManager.LayoutParams,
+        val motion: IslandMotion,
+        /** 贴着挖孔那一端的胶囊（屏幕坐标）：从它长出来，也缩回它。 */
+        var capsule: CutoutAnchorCalculator.RectPx,
+        var track: IslandTrack,
+        seed: IslandSeed,
+    ) {
+        /** 只在图层与绘制阶段读。 */
+        var seed by mutableStateOf(seed)
+        val owner = IslandLifecycleHost()
+        lateinit var view: IslandWindowView
+
+        var leaving = false
+        /** 第几次缩回去：迟到的兜底定时器只认自己那一次。 */
+        var turn = 0
+        /** 用户拖过它。 */
+        var moved = false
+    }
+
     private val wm = context.getSystemService(WindowManager::class.java)
-    private var owner: IslandLifecycleHost? = null
-    private var view: ComposeView? = null
-    private var params: WindowManager.LayoutParams? = null
-    private var collapsedAnchor = CutoutAnchorCalculator.AnchorPx(0, 0)
+    private val handler = Handler(Looper.getMainLooper())
+    private val prefs = AppPrefs.of(context, PrefStore.ISLAND)
+    private val density: Float get() = context.resources.displayMetrics.density
+
+    private var wanted = IslandPresence.HIDDEN
+    private var current: IslandWindow? = null
+    /** 已被新窗口盖住、等交接完再拆的旧窗口（hide() 时一并立即回收）。 */
+    private val retired = mutableListOf<IslandWindow>()
+
     private var anchorWasPersisted = false
-    private var originX = 0
-    private var originY = 0
-    private var userMovedSinceShow = false
-    private var initialCutout: android.view.DisplayCutout? = null
-    private var laidOutTriggerMode: IslandTriggerMode = IslandTriggerMode.HYBRID
     /** 上次排版时的物理屏尺寸：小窗 / 分屏只改进程配置，物理屏不变就不重算锚点。 */
     private var laidOutDisplay: IslandLayoutStabilityPolicy.DisplaySizePx? = null
-    private var attachedExpanded: Boolean? = null
-    private val prefs = AppPrefs.of(context, PrefStore.ISLAND)
-    /** 【第三波 6a】形态切换时先挂新窗口、交接延时后再拆的旧窗口（hide() 时一并立即回收）。 */
-    private val staleWindows = mutableListOf<Pair<ComposeView, IslandLifecycleHost?>>()
-    private val handoffHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var cutout: DisplayCutout? = null
     /** 【第三波 6b】收起态胶囊中间的挖孔留空（dp），随物理挖孔重算；胶囊宽度由 IslandCapsuleLayout 唯一决定。 */
     private var capsuleGapDp = IslandCapsuleLayout.MIN_GAP_DP
     private var capsuleSideDp = IslandCapsuleLayout.SIDE_MIN_DP
+    /** 控制台能停的范围。边衬要跨进程问系统，所以只在挂窗口前量一次，拖动时不再问。 */
+    private var safeArea = IslandPlacementPolicy.AreaPx(0, 0, 0, 0)
 
-    fun show(expanded: Boolean = IslandStateBus.snapshot.value.expanded): Boolean {
-        if (view != null && attachedExpanded == expanded) return true
-        // 【第三波 6a】旧窗口不立刻拆：先挂好新窗口（新内容从透明开始做进场动画），交接延时后再拆旧窗口，
-        // 两个窗口之间不出现空白帧。仍然每次形态切换都重建 ComposeView（防半截），从不复用旧窗口。
-        val previous = view?.let { it to owner }
-        val previousCapsuleWidth = if (attachedExpanded == false) view?.width?.takeIf { it > 0 } else null
-        if (previous != null) {
-            view = null; params = null; attachedExpanded = null; owner = null
+    /** 让屏幕上变成 [target] 的样子。可以反复调用：已经是了就什么也不做，正往回缩就掉头。 */
+    fun present(target: IslandPresence) {
+        wanted = target
+        val window = current
+        when (IslandStagePolicy.step(window?.kind, target)) {
+            IslandStagePolicy.Step.NOTHING -> Unit
+            IslandStagePolicy.Step.ATTACH -> attach(target, window)
+            IslandStagePolicy.Step.LEAVE -> window?.let(::leave)
+            IslandStagePolicy.Step.STAY -> window?.let(::stay)
         }
-        if (!Settings.canDrawOverlays(context)) {
-            previous?.let { disposeWindow(it.first, it.second) }
-            return false
-        }
-        laidOutDisplay = physicalDisplaySize()
-        initialCutout = displayCutoutBeforeAttach()
-        capsuleGapDp = IslandCapsuleLayout.gapDp(topCutoutWidthPx(), context.resources.displayMetrics.density)
-        capsuleSideDp = capsuleSideColumnDp()
-        val hasV2X = prefs.contains(KEY_X_V2)
-        val hasV2Y = prefs.contains(KEY_Y_V2)
-        if (CutoutAnchorCalculator.shouldResetLegacyAnchor(
-                hasV2X, hasV2Y,
-                prefs.contains("collapsed_x_px") || prefs.contains("x"),
-                prefs.contains("collapsed_y_px") || prefs.contains("y"),
-            )) {
-            prefs.edit().remove(KEY_X_V2).remove(KEY_Y_V2).also { edit -> LEGACY_KEYS.forEach(edit::remove) }.apply()
-        }
-        val initialMode = IslandStateBus.snapshot.value.triggerMode
-        laidOutTriggerMode = initialMode
-        val pillWidth = collapsedWidthPx(initialMode)
-        val savedX = readCollapsedX()
-        val savedY = readCollapsedY()
-        anchorWasPersisted = savedX != null && savedY != null
-        collapsedAnchor = if (savedX != null && savedY != null) {
-            val clamped = CutoutAnchorCalculator.clampCollapsedAnchor(savedX, savedY, displayWidthPx(), displayHeightPx(), pillWidth, estimatedPillHeightPx())
-            enforceSafeTouchAnchor(clamped).also { lifted ->
-                if (lifted != clamped) persistCollapsedAnchor(lifted)
-            }
-        } else initialAnchor(pillWidth)
+    }
 
-        val placement = IslandWindowPolicy.forMode(
-            expanded, initialMode, collapsedAnchor, displayWidthPx(), context.resources.displayMetrics.density,
-        )
-        val targetWidth = when (placement.width) {
-            IslandWindowPolicy.Width.MATCH_PARENT -> WindowManager.LayoutParams.MATCH_PARENT
-            IslandWindowPolicy.Width.WRAP_CONTENT -> WindowManager.LayoutParams.WRAP_CONTENT
-            IslandWindowPolicy.Width.FIXED -> placement.explicitWidthPx ?: IslandWindowPolicy.expandedWidthPx(displayWidthPx(), context.resources.displayMetrics.density)
-        }
-        val targetY = if (expanded) maxOf(placement.y, expandedSafeTopPx()) else placement.y
-        val panelWidthPx = if (targetWidth > 0) targetWidth else displayWidthPx()
-        val pillWidthPx = (previousCapsuleWidth ?: collapsedWidthPx(initialMode)).toFloat()
-        val enterGeometry = IslandTransitionPolicy.enterGeometry(
-            capsuleCenterPx = collapsedAnchor.x + pillWidthPx / 2f,
-            pillWidthPx = pillWidthPx,
-            panelLeftPx = placement.x.toFloat(),
-            panelWidthPx = panelWidthPx.toFloat(),
-        )
-
-        val currentOwner = IslandLifecycleHost().apply { create() }
-        owner = currentOwner
-        val lp = WindowManager.LayoutParams(
-            targetWidth,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE,
-            IslandWindowPolicy.islandFlags(expanded = expanded, mode = initialMode),
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) fitInsetsTypes = 0
-            x = placement.x
-            y = targetY
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            }
-        }
-        val compose = ComposeView(context).apply {
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
-            setViewTreeLifecycleOwner(currentOwner)
-            setViewTreeSavedStateRegistryOwner(currentOwner)
-            setViewTreeViewModelStoreOwner(currentOwner)
-            setContent {
-                val snapshot = IslandStateBus.snapshot.collectAsState().value
-                if (expanded) IslandConsole(enter = enterGeometry)
-                else IslandCollapsedCapsule(
-                    onCommand = IslandStateBus::command,
-                    microDot = snapshot.triggerMode == IslandTriggerMode.VOLUME_KEY_ONLY,
-                    onDragStart = { beginCollapsedDrag() },
-                    onDrag = { dx, dy -> moveCollapsedDrag(dx, dy) },
-                    onDragEnd = { finishCollapsedDrag() },
-                    holeGapDp = capsuleGapDp,
-                    sideColumnDp = capsuleSideDp,
-                )
-            }
-            if (!expanded) {
-                addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-                    // 只为首次放置自动居中，且偏移 > 2px 才 updateViewLayout：否则每次重排都会再触发本回调，
-                    // 小窗 / 分屏下形成「重排 → 回调 → 重排」的自激抖动。
-                    if (!IslandLayoutStabilityPolicy.canAutoRecenter(anchorWasPersisted, userMovedSinceShow, attachedExpanded == false) ||
-                        v.width <= 0
-                    ) return@addOnLayoutChangeListener
-                    val target = initialAnchor(v.width)
-                    if (!IslandLayoutStabilityPolicy.movedBeyondTolerance(lp.x, lp.y, target.x, target.y)) {
-                        return@addOnLayoutChangeListener
-                    }
-                    collapsedAnchor = target
-                    lp.x = target.x
-                    lp.y = target.y
-                    runCatching { wm.updateViewLayout(v, lp) }
-                }
-            }
-            setOnTouchListener { _, event ->
-                if (event.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE && attachedExpanded == true) {
-                    IslandStateBus.command(IslandCommand.SetExpanded(false))
-                    true
-                } else false
-            }
-        }
-        return try {
-            wm.addView(compose, lp)
-            view = compose; params = lp; attachedExpanded = expanded
-            previous?.let { retireAfterHandoff(it.first, it.second) }
-            // The root insets/cutout are only available after attachment. Re-center the initial
-            // collapsed anchor using the measured pill width, never overriding a user-dragged anchor.
-            if (!expanded) {
-                compose.post {
-                    if (view === compose &&
-                        IslandLayoutStabilityPolicy.canAutoRecenter(anchorWasPersisted, userMovedSinceShow, attachedExpanded == false)
-                    ) {
-                        val target = initialAnchor(compose.width.takeIf { it > 0 } ?: estimatedPillWidthPx())
-                        if (IslandLayoutStabilityPolicy.movedBeyondTolerance(lp.x, lp.y, target.x, target.y)) {
-                            collapsedAnchor = target
-                            lp.x = target.x; lp.y = target.y
-                            runCatching { wm.updateViewLayout(compose, lp) }
-                        }
-                    }
-                }
-            }
-            true
-        } catch (_: SecurityException) {
-            view = null; params = null; attachedExpanded = null
-            currentOwner.close(); owner = null
-            previous?.let { disposeWindow(it.first, it.second) }
-            false
-        } catch (_: RuntimeException) {
-            view = null; params = null; attachedExpanded = null
-            currentOwner.close(); owner = null
-            previous?.let { disposeWindow(it.first, it.second) }
-            false
-        }
+    /** 立刻收掉一切窗口（关掉开关、服务停止、权限没了）：不留残窗，排队中的动作也全部作废。 */
+    fun hide() {
+        wanted = IslandPresence.HIDDEN
+        handler.removeCallbacksAndMessages(null)
+        disposeRetired()
+        val window = current ?: return
+        current = null
+        dispose(window)
     }
 
     fun onConfigurationChanged() {
@@ -206,164 +123,465 @@ internal class FloatingIslandHost(private val context: Context) {
         val display = physicalDisplaySize()
         if (!IslandLayoutStabilityPolicy.displayChanged(laidOutDisplay, display)) return
         laidOutDisplay = display
-        initialCutout = displayCutoutBeforeAttach()
-        capsuleGapDp = IslandCapsuleLayout.gapDp(topCutoutWidthPx(), context.resources.displayMetrics.density)
-        capsuleSideDp = capsuleSideColumnDp()
-        val mode = IslandStateBus.snapshot.value.triggerMode
-        val width = collapsedWidthPx(mode)
-        collapsedAnchor = initialAnchor(width)
-        anchorWasPersisted = false
         // 只重排已显示的岛：用户关掉悬浮后，配置变化不得把它重新弹出来。
-        if (view != null) relayoutForExpanded(IslandStateBus.snapshot.value.expanded)
+        val window = current ?: return
+        if (window.leaving) finishLeaving(window) else attach(window.kind, window, recenter = true)
     }
 
-    /** Resize/reposition without mutating the persisted collapsed anchor. */
-    fun relayoutForExpanded(expanded: Boolean): Boolean {
-        val mode = IslandStateBus.snapshot.value.triggerMode
-        if (view == null || attachedExpanded != expanded) {
-            return show(expanded)
+    /** 忘掉胶囊被拖到的位置，回到挖孔正中。 */
+    fun resetToSafeAnchor() {
+        forgetAnchor()
+        val window = current ?: return
+        if (window.kind == IslandPresence.CAPSULE && !window.leaving) moveTo(window, initialAnchor(capsuleWidthPx(window)))
+    }
+
+    fun updatePosition(x: Int, y: Int) {
+        val window = current ?: return
+        if (window.kind != IslandPresence.CAPSULE || window.leaving) return
+        val anchor = clampCapsule(window, x, y)
+        moveTo(window, anchor)
+        persistAnchor(anchor)
+    }
+
+    // ---------------------------------------------------------------- 上场
+
+    /**
+     * 挂一扇新窗口。[previous] 是此刻屏幕上的那一扇：新窗口从它的位置接手，画出第一帧后才拆掉它。
+     * [recenter] = true（旋转 / 折叠之后）：旧位置已经没有意义，直接在新位置停稳。
+     */
+    private fun attach(kind: IslandPresence, previous: IslandWindow?, recenter: Boolean = false) {
+        if (!Settings.canDrawOverlays(context)) {
+            hide()
+            onUnavailable()
+            return
         }
-        val v = view ?: return false
-        val lp = params ?: return false
-        if (!expanded && mode != laidOutTriggerMode) {
-            // Never persist micro-dot (8dp) coordinates into normal pill anchor; recenter cleanly when switching modes.
-            if (!anchorWasPersisted) {
-                collapsedAnchor = initialAnchor(collapsedWidthPx(mode))
+        measureDisplay()
+        val mode = IslandStateBus.snapshot.value.triggerMode
+        val panel = kind == IslandPresence.PANEL
+        val reduced = reduceMotion()
+        val capsule = capsuleRect(mode, previous, recenter)
+
+        val width = if (panel) IslandPlacementPolicy.panelWidthPx(displayWidthPx(), density) else WindowManager.LayoutParams.WRAP_CONTENT
+        val track = if (panel) {
+            val guess = (IslandPlacementPolicy.PANEL_HEIGHT_GUESS_DP * density).roundToInt()
+            IslandTrack(
+                IslandPlacementPolicy.dock(capsule, width, displayWidthPx()),
+                IslandPlacementPolicy.home(capsule, width, guess, safeArea),
+            )
+        } else IslandPlacementPolicy.PointPx(capsule.left, capsule.top).let { IslandTrack(it, it) }
+
+        // 从胶囊换成胶囊（换了触发模式）、或控制台缩成了胶囊：两边此刻一模一样，直接停稳。
+        // 减弱动效时控制台是原地淡出的，胶囊要自己淡入。
+        val seamless = !panel && previous != null && (previous.kind == kind || !reduced)
+        val motion = IslandMotion(reduced = reduced, arrived = recenter || seamless, fades = previous == null)
+        val window = IslandWindow(
+            kind = kind,
+            mode = mode,
+            params = layoutParams(panel, mode, width),
+            motion = motion,
+            capsule = capsule,
+            track = track,
+            seed = if (panel) panelSeed(capsule, track.dockX) else holeSeed(capsule),
+        )
+        window.params.x = track.x(motion.form).roundToInt()
+        window.params.y = track.y(motion.form).roundToInt()
+        window.owner.create()
+        window.view = createView(window)
+        afterFirstFrame(window, if (previous == null) 0L else IslandMotionPolicy.HANDOFF_MS)
+        try {
+            wm.addView(window.view, window.params)
+        } catch (_: RuntimeException) {
+            window.owner.close()
+            hide()
+            onUnavailable()
+            return
+        }
+        current = window
+        if (previous != null) retired += previous
+    }
+
+    private fun createView(window: IslandWindow): IslandWindowView {
+        val grip = Grip(window)
+        val gap = capsuleGapDp
+        val side = capsuleSideDp
+        val view = IslandWindowView(context, onOutsideTouch = { onOutsideTouch(window) }) {
+            IslandWindowScope(window.motion) {
+                if (window.kind == IslandPresence.PANEL) IslandConsole(
+                    motion = window.motion,
+                    seed = { window.seed },
+                    panelWidthPx = window.params.width,
+                    grip = grip,
+                    onMoveTo = { spot -> movePanelTo(window, spot) },
+                    onCapsuleMeasured = { size -> onCapsuleMeasured(window, size) },
+                    holeGapDp = gap,
+                    sideColumnDp = side,
+                ) else IslandCollapsedCapsule(
+                    motion = window.motion,
+                    seed = { window.seed },
+                    grip = grip,
+                    microDot = IslandTriggerPolicy.isMicroDot(window.mode),
+                    holeGapDp = gap,
+                    sideColumnDp = side,
+                )
             }
         }
-        laidOutTriggerMode = mode
-        val placement = IslandWindowPolicy.forMode(
-            expanded, mode, collapsedAnchor, displayWidthPx(), context.resources.displayMetrics.density,
-        )
-        val width = when (placement.width) {
-            IslandWindowPolicy.Width.MATCH_PARENT -> WindowManager.LayoutParams.MATCH_PARENT
-            IslandWindowPolicy.Width.WRAP_CONTENT -> WindowManager.LayoutParams.WRAP_CONTENT
-            IslandWindowPolicy.Width.FIXED -> placement.explicitWidthPx ?: IslandWindowPolicy.expandedWidthPx(displayWidthPx(), context.resources.displayMetrics.density)
+        view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+        view.setViewTreeLifecycleOwner(window.owner)
+        view.setViewTreeSavedStateRegistryOwner(window.owner)
+        view.setViewTreeViewModelStoreOwner(window.owner)
+        view.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            // 每次挪窗口都会回到这里：大小没变就不理，否则会形成「重排 → 回调 → 重排」的自激抖动。
+            if (right - left == oldRight - oldLeft && bottom - top == oldBottom - oldTop) return@addOnLayoutChangeListener
+            onMeasured(window, right - left, bottom - top)
         }
-        val height = WindowManager.LayoutParams.WRAP_CONTENT
-        val targetY = if (expanded) maxOf(placement.y, expandedSafeTopPx()) else placement.y
-        val targetFlags = IslandWindowPolicy.islandFlags(expanded, mode)
-        if (lp.width == width && lp.height == height && lp.x == placement.x && lp.y == targetY &&
-            lp.flags == targetFlags) return true
-        lp.width = width
-        lp.height = height
-        lp.gravity = Gravity.TOP or Gravity.START
-        lp.flags = targetFlags
-        lp.x = placement.x
-        lp.y = targetY
-        return runCatching {
-            wm.updateViewLayout(v, lp)
-            v.requestLayout()
-            v.post { if (view === v) runCatching { wm.updateViewLayout(v, lp) } }
-            true
-        }.getOrElse {
-            hide()
-            false
-        }
+        return view
     }
 
-    private fun expandedSafeTopPx(): Int {
-        val cutoutTop = (initialCutout ?: view?.let(::displayCutout))?.safeInsetTop ?: 0
-        val insetStatusBar = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            runCatching {
-                wm.currentWindowMetrics.windowInsets
-                    .getInsetsIgnoringVisibility(android.view.WindowInsets.Type.statusBars()).top
-            }.getOrDefault(0)
-        } else 0
-        val resId = context.resources.getIdentifier("status_bar_height", "dimen", "android")
-        val dimenStatusBar = if (resId > 0) context.resources.getDimensionPixelSize(resId) else 0
-        return IslandWindowPolicy.expandedSafeTopPx(
-            cutoutTopPx = cutoutTop,
-            insetStatusBarPx = insetStatusBar,
-            dimenStatusBarPx = dimenStatusBar,
-            density = context.resources.displayMetrics.density,
+    /** 界面层的公共环境：减弱动效与字号上限跟主界面一致，动画用界面自己的作用域跑。 */
+    @Composable
+    private fun IslandWindowScope(motion: IslandMotion, content: @Composable () -> Unit) {
+        val density = LocalDensity.current
+        val scope = rememberCoroutineScope()
+        DisposableEffect(motion) {
+            motion.start(scope)
+            onDispose { }
+        }
+        CompositionLocalProvider(
+            LocalGlassReduceMotion provides motion.reduced,
+            LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(MAX_FONT_SCALE)),
+            content = content,
         )
     }
 
-    fun resetToSafeAnchor() {
-        val mode = IslandStateBus.snapshot.value.triggerMode
-        val width = collapsedWidthPx(mode)
-        collapsedAnchor = initialAnchor(width)
-        anchorWasPersisted = false
-        prefs.edit().remove(KEY_X_V7).remove(KEY_Y_V7).also { edit -> LEGACY_KEYS.forEach(edit::remove) }.apply()
-        relayoutForExpanded(false)
+    private fun layoutParams(panel: Boolean, mode: IslandTriggerMode, width: Int) = WindowManager.LayoutParams(
+        width,
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        IslandWindowPolicy.islandFlags(expanded = panel, mode = mode),
+        PixelFormat.TRANSLUCENT,
+    ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) fitInsetsTypes = 0
+        // 位置由我们逐帧给出：系统自带的移动动画会让窗口总是慢半拍，拖动时追不上手指。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) setCanPlayMoveAnimation(false)
     }
 
-    fun updatePosition(x: Int, y: Int) = updateCollapsedPosition(x, y, persist = true)
-
-    private fun updateCollapsedPosition(x: Int, y: Int, persist: Boolean) {
-        if (IslandStateBus.snapshot.value.expanded) return
-        val lp = params ?: return
-        val pillW = view?.width?.takeIf { it > 0 } ?: estimatedPillWidthPx()
-        val pillH = view?.height?.takeIf { it > 0 } ?: estimatedPillHeightPx()
-        collapsedAnchor = enforceSafeTouchAnchor(
-            CutoutAnchorCalculator.clampCollapsedAnchor(x, y, displayWidthPx(), displayHeightPx(), pillW, pillH),
-        )
-        if (IslandStateBus.snapshot.value.expanded) return
-        lp.gravity = Gravity.TOP or Gravity.START
-        lp.x = collapsedAnchor.x; lp.y = collapsedAnchor.y
-        view?.let { runCatching { wm.updateViewLayout(it, lp) } }
-        if (persist) persistCollapsedAnchor()
+    /** 新窗口画出第一帧后（再等 [handoffMs] 让它真正上屏）拆掉旧窗口并开始动画；迟迟不画也有兜底。 */
+    private fun afterFirstFrame(window: IslandWindow, handoffMs: Long) {
+        val ready = Runnable { enter(window) }
+        window.view.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                window.view.viewTreeObserver.removeOnPreDrawListener(this)
+                handler.removeCallbacks(ready)
+                handler.postDelayed(ready, handoffMs)
+                return true
+            }
+        })
+        handler.postDelayed(ready, IslandMotionPolicy.FIRST_FRAME_TIMEOUT_MS)
     }
 
-    private fun beginCollapsedDrag() {
-        val lp = params ?: return
-        originX = lp.x
-        originY = lp.y
-        userMovedSinceShow = true
+    private fun enter(window: IslandWindow) {
+        if (current !== window) return
+        disposeRetired()
+        if (!window.leaving && !window.motion.arrived) go(window, 1f)
     }
 
-    private fun moveCollapsedDrag(dx: Float, dy: Float) {
-        if (params == null) return
-        updateCollapsedPosition(originX + dx.toInt(), originY + dy.toInt(), persist = false)
-    }
+    // ---------------------------------------------------------------- 退场
 
-    private fun finishCollapsedDrag() {
-        val v = view ?: return
-        val topMagnetPx = (48f * context.resources.displayMetrics.density).toInt()
-        val cutout = displayCutout(v)
-        val rects = cutout?.boundingRects.orEmpty().map {
-            CutoutAnchorCalculator.RectPx(it.left, it.top, it.right, it.bottom)
+    private fun leave(window: IslandWindow) {
+        // 什么也不留时靠近挖孔顺便淡掉；要留下胶囊时外形必须一直实着，才接得上。
+        window.motion.fades = wanted == IslandPresence.HIDDEN
+        if (window.leaving) return
+        window.leaving = true
+        window.view.acceptsTouch = false
+        if (window.kind == IslandPresence.PANEL) {
+            // 收起必回顶部正中：不管控制台被拖到哪里、胶囊之前停在哪里。
+            forgetAnchor()
+            val capsule = capsuleRect(IslandStateBus.snapshot.value.triggerMode, previous = null, recenter = true)
+            val dock = IslandPlacementPolicy.dock(capsule, window.params.width, displayWidthPx())
+            window.capsule = capsule
+            window.track = window.track.headingToDock(window.motion.form, dock)
+            window.seed = panelSeed(capsule, dock.x.toFloat()).copy(width = window.seed.width, height = window.seed.height)
         }
-        val safeTop = cutout?.safeInsetTop ?: 0
-        val targetWidth = currentCollapsedWidthPx()
-        val minTop = (6f * context.resources.displayMetrics.density).toInt()
-        collapsedAnchor = enforceSafeTouchAnchor(
+        go(window, 0f)
+        val turn = ++window.turn
+        handler.postDelayed({ if (window.turn == turn) finishLeaving(window) }, IslandMotionPolicy.LEAVE_TIMEOUT_MS)
+    }
+
+    /** 缩到一半又要它了：掉头，窗口不重建。 */
+    private fun stay(window: IslandWindow) {
+        if (window.kind == IslandPresence.CAPSULE && window.mode != IslandStateBus.snapshot.value.triggerMode) {
+            attach(IslandPresence.CAPSULE, window)
+            return
+        }
+        if (!window.leaving) return
+        window.leaving = false
+        window.view.acceptsTouch = true
+        if (window.kind == IslandPresence.PANEL) {
+            window.moved = false
+            window.track = window.track.headingToRest(window.motion.form, panelHome(window))
+        }
+        go(window, 1f)
+    }
+
+    private fun finishLeaving(window: IslandWindow) {
+        if (current !== window || !window.leaving) return
+        if (IslandStagePolicy.afterLeaving(window.kind, wanted) == IslandPresence.CAPSULE) {
+            attach(IslandPresence.CAPSULE, window)
+            return
+        }
+        current = null
+        // 刚挂上就被收走时，被它盖住的旧窗口还没来得及拆。
+        disposeRetired()
+        dispose(window)
+    }
+
+    private fun disposeRetired() {
+        retired.forEach(::dispose)
+        retired.clear()
+    }
+
+    private fun dispose(window: IslandWindow) {
+        runCatching { window.view.disposeComposition() }
+        runCatching { wm.removeViewImmediate(window.view) }
+        window.owner.close()
+    }
+
+    // ---------------------------------------------------------------- 位置
+
+    private fun go(window: IslandWindow, target: Float) {
+        val travel = hypot(window.track.restX - window.track.dockX, window.track.restY - window.track.dockY)
+        window.motion.go(
+            target = target,
+            travelPx = maxOf(travel, window.view.width.toFloat(), window.view.height.toFloat()),
+            onFrame = { place(window) },
+            onArrived = { if (target == 0f) finishLeaving(window) },
+        )
+    }
+
+    /** 按当前进度摆窗口；位置没变就不打扰系统。 */
+    private fun place(window: IslandWindow) {
+        if (current !== window) return
+        val progress = window.motion.form.coerceAtLeast(0f)
+        val x = window.track.x(progress).roundToInt()
+        val y = window.track.y(progress).roundToInt()
+        val params = window.params
+        if (params.x == x && params.y == y) return
+        params.x = x
+        params.y = y
+        runCatching { wm.updateViewLayout(window.view, params) }
+    }
+
+    /** 直接停到这里，不管动画走到哪一步。 */
+    private fun moveTo(window: IslandWindow, point: IslandPlacementPolicy.PointPx) {
+        window.track = IslandTrack(point, point)
+        place(window)
+    }
+
+    private fun moveTo(window: IslandWindow, anchor: CutoutAnchorCalculator.AnchorPx) =
+        moveTo(window, IslandPlacementPolicy.PointPx(anchor.x, anchor.y))
+
+    /** 窗口第一次量出大小，或内容变了高度（音色列表载入、音效增减）。 */
+    private fun onMeasured(window: IslandWindow, width: Int, height: Int) {
+        if (current !== window || window.leaving || width <= 0 || height <= 0) return
+        val here = IslandPlacementPolicy.PointPx(window.track.restX.roundToInt(), window.track.restY.roundToInt())
+        val target = when {
+            window.kind == IslandPresence.PANEL && window.moved -> IslandPlacementPolicy.clamp(here.x, here.y, width, height, safeArea)
+            window.kind == IslandPresence.PANEL -> panelHome(window)
+            // 胶囊只为首次放置按真实宽度居中一次；用户拖过、存过的位置一律不动。
+            IslandLayoutStabilityPolicy.canAutoRecenter(anchorWasPersisted, window.moved, collapsed = true) ->
+                initialAnchor(width).let { IslandPlacementPolicy.PointPx(it.x, it.y) }
+            else -> return
+        }
+        if (!IslandLayoutStabilityPolicy.movedBeyondTolerance(here.x, here.y, target.x, target.y)) return
+        window.track = if (window.kind == IslandPresence.PANEL) window.track.headingToRest(window.motion.form, target) else IslandTrack(target, target)
+        place(window)
+    }
+
+    private fun onCapsuleMeasured(window: IslandWindow, size: IntSize) {
+        if (size.width <= 0 || size.height <= 0) return
+        window.seed = window.seed.copy(width = size.width.toFloat(), height = size.height.toFloat())
+    }
+
+    private fun onOutsideTouch(window: IslandWindow) {
+        // 拖走了就是要一边用别的应用一边看着它，点窗口外面不收；没拖过的照旧点外面就收起。
+        if (current !== window || window.kind != IslandPresence.PANEL || window.leaving || window.moved) return
+        IslandStateBus.command(IslandCommand.SetExpanded(false))
+    }
+
+    private fun movePanelTo(window: IslandWindow, spot: IslandPlacementPolicy.Spot) {
+        if (current !== window || window.leaving) return
+        window.moved = true
+        moveTo(window, IslandPlacementPolicy.spot(spot, window.params.width, window.view.height, safeArea))
+    }
+
+    /** 手指拖着窗口走：位移按手指的屏幕坐标算，与窗口自己挪到哪里无关。 */
+    private inner class Grip(private val window: IslandWindow) : IslandGrip {
+        private var dragging = false
+        private var fingerX = 0f
+        private var fingerY = 0f
+        private var originX = 0
+        private var originY = 0
+
+        override fun press() = window.view.finger.hold()
+
+        override fun drag() {
+            if (current !== window || window.leaving) return
+            dragging = true
+            window.moved = true
+            fingerX = window.view.finger.x
+            fingerY = window.view.finger.y
+            originX = window.params.x
+            originY = window.params.y
+            moveTo(window, IslandPlacementPolicy.PointPx(originX, originY))
+            window.view.onFingerMove = ::follow
+        }
+
+        private fun follow() {
+            if (current !== window || window.leaving) return
+            val x = originX + (window.view.finger.x - fingerX).roundToInt()
+            val y = originY + (window.view.finger.y - fingerY).roundToInt()
+            if (window.kind == IslandPresence.PANEL) {
+                moveTo(window, IslandPlacementPolicy.clamp(x, y, window.params.width, window.view.height, safeArea))
+            } else moveTo(window, clampCapsule(window, x, y))
+        }
+
+        override fun release() {
+            window.view.onFingerMove = null
+            window.view.finger.release()
+            if (!dragging) return
+            dragging = false
+            if (window.kind == IslandPresence.CAPSULE && current === window && !window.leaving) dropCapsule(window)
+        }
+    }
+
+    /** 松手：靠近顶部就吸回挖孔正中，其余地方原地停下并记住。 */
+    private fun dropCapsule(window: IslandWindow) {
+        val here = CutoutAnchorCalculator.AnchorPx(window.params.x, window.params.y)
+        val anchor = enforceSafeTouchAnchor(
             CutoutAnchorCalculator.magnetToTopCutout(
-                collapsedAnchor, displayWidthPx(), targetWidth, safeTop, rects, topMagnetPx, minTop,
+                here,
+                displayWidthPx(),
+                capsuleWidthPx(window),
+                cutout?.safeInsetTop ?: 0,
+                cutoutRects(),
+                magnetBandPx = (48f * density).toInt(),
+                minimumTopPx = capsuleMinTopPx(),
             ),
         )
-        updateCollapsedPosition(collapsedAnchor.x, collapsedAnchor.y, persist = true)
-        anchorWasPersisted = true
+        moveTo(window, anchor)
+        persistAnchor(anchor)
     }
 
-    private fun initialAnchor(pillWidthPx: Int): CutoutAnchorCalculator.AnchorPx {
-        val cutout = initialCutout ?: view?.let(::displayCutout)
-        val rects = cutout?.boundingRects.orEmpty().map {
-            CutoutAnchorCalculator.RectPx(it.left, it.top, it.right, it.bottom)
-        }
-        // 灵动岛回归原生顶部挖孔正中位置（约 6dp 贴合挖孔），不压进页面内容区。
-        val minTop = (6f * context.resources.displayMetrics.density).toInt()
+    private fun clampCapsule(window: IslandWindow, x: Int, y: Int): CutoutAnchorCalculator.AnchorPx {
+        val height = window.view.height.takeIf { it > 0 } ?: estimatedPillHeightPx()
         return enforceSafeTouchAnchor(
+            CutoutAnchorCalculator.clampCollapsedAnchor(x, y, displayWidthPx(), displayHeightPx(), capsuleWidthPx(window), height),
+        )
+    }
+
+    /** 正显示着的胶囊有多宽；还没量出来就按分栏算。 */
+    private fun capsuleWidthPx(window: IslandWindow): Int = window.view.width.takeIf { it > 0 } ?: collapsedWidthPx(window.mode)
+
+    /** 展开后默认停的地方。 */
+    private fun panelHome(window: IslandWindow): IslandPlacementPolicy.PointPx {
+        val height = window.view.height.takeIf { it > 0 } ?: (IslandPlacementPolicy.PANEL_HEIGHT_GUESS_DP * density).roundToInt()
+        return IslandPlacementPolicy.home(window.capsule, window.params.width, height, safeArea)
+    }
+
+    /** 控制台缩回去时要重合的那枚胶囊，坐标换到控制台窗口里。 */
+    private fun panelSeed(capsule: CutoutAnchorCalculator.RectPx, dockX: Float) =
+        IslandSeed(capsule.width.toFloat(), capsule.height.toFloat(), capsule.centerX - dockX)
+
+    /** 胶囊缩没的地方：挖孔那么大的一个圆；没有挖孔就缩成一个小点。 */
+    private fun holeSeed(capsule: CutoutAnchorCalculator.RectPx): IslandSeed {
+        val size = (topCutoutWidthPx() ?: (IslandCapsuleLayout.MICRO_DOT_DP * density).toInt()).coerceIn(1, capsule.height.coerceAtLeast(1))
+        return IslandSeed(size.toFloat(), size.toFloat())
+    }
+
+    /** 胶囊在屏幕上的位置：正显示着就用它真实的位置与大小，否则用记住的锚点，再不然就是挖孔正中。 */
+    private fun capsuleRect(mode: IslandTriggerMode, previous: IslandWindow?, recenter: Boolean): CutoutAnchorCalculator.RectPx {
+        val shown = previous?.takeIf { it.kind == IslandPresence.CAPSULE && it.mode == mode && it.view.width > 0 && !recenter }
+        if (shown != null) {
+            val params = shown.params
+            return CutoutAnchorCalculator.RectPx(params.x, params.y, params.x + shown.view.width, params.y + shown.view.height)
+        }
+        val width = collapsedWidthPx(mode)
+        val height = if (IslandTriggerPolicy.isMicroDot(mode)) width else estimatedPillHeightPx()
+        val saved = if (recenter) null else readAnchor()
+        anchorWasPersisted = saved != null
+        val anchor = if (saved == null) initialAnchor(width) else enforceSafeTouchAnchor(
+            CutoutAnchorCalculator.clampCollapsedAnchor(saved.x, saved.y, displayWidthPx(), displayHeightPx(), width, height),
+        )
+        return CutoutAnchorCalculator.RectPx(anchor.x, anchor.y, anchor.x + width, anchor.y + height)
+    }
+
+    private fun initialAnchor(pillWidthPx: Int): CutoutAnchorCalculator.AnchorPx =
+        // 灵动岛回归原生顶部挖孔正中位置（约 6dp 贴合挖孔），不压进页面内容区。
+        enforceSafeTouchAnchor(
             CutoutAnchorCalculator.initialCollapsedAnchor(
                 // 两栏等宽：胶囊自身中心即留空区中心，直接以胶囊中心对准挖孔中心（不再传非对称偏移）。
-                displayWidthPx(), pillWidthPx, cutout?.safeInsetTop ?: 0, rects, fallbackTopPx = minTop,
+                displayWidthPx(), pillWidthPx, cutout?.safeInsetTop ?: 0, cutoutRects(), fallbackTopPx = capsuleMinTopPx(),
             ),
         )
-    }
 
     private fun enforceSafeTouchAnchor(anchor: CutoutAnchorCalculator.AnchorPx): CutoutAnchorCalculator.AnchorPx {
         val maxY = (displayHeightPx() - estimatedPillHeightPx()).coerceAtLeast(0)
         return anchor.copy(y = anchor.y.coerceIn(0, maxY))
     }
 
-    private fun displayCutoutBeforeAttach(): android.view.DisplayCutout? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            runCatching { wm.currentWindowMetrics.windowInsets.displayCutout }.getOrNull()
-        } else null
+    /** 胶囊离屏幕上边至少留这么多。 */
+    private fun capsuleMinTopPx(): Int {
+        val minTop = (6f * context.resources.displayMetrics.density).toInt()
+        return minTop
+    }
 
-    private fun displayCutout(v: ComposeView): android.view.DisplayCutout? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) v.rootWindowInsets?.displayCutout else null
+    // ---------------------------------------------------------------- 屏幕
+
+    /** 挂窗口前重新量一次屏幕：物理屏尺寸、挖孔、系统栏，以及由它们决定的胶囊分栏和控制台活动范围。 */
+    private fun measureDisplay() {
+        laidOutDisplay = physicalDisplaySize()
+        val insets = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { wm.maximumWindowMetrics.windowInsets }.getOrNull()
+        } else null
+        // 悬浮窗服务拿到的窗口边衬在部分系统上是空的，所以挖孔再向屏幕本身问一次。
+        cutout = insets?.displayCutout ?: runCatching {
+            context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)?.cutout
+        }.getOrNull()
+        capsuleGapDp = IslandCapsuleLayout.gapDp(topCutoutWidthPx(), context.resources.displayMetrics.density)
+        capsuleSideDp = capsuleSideColumnDp()
+        safeArea = measureSafeArea(insets)
+    }
+
+    /** 控制台能停的范围：状态栏以下、导航条以上，横屏时两侧再让开挖孔。 */
+    private fun measureSafeArea(insets: WindowInsets?): IslandPlacementPolicy.AreaPx {
+        var statusTop = 0
+        var navigation: Insets = Insets.of(0, 0, 0, if (insets == null) dimenPx("navigation_bar_height") else 0)
+        if (insets != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            statusTop = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
+            navigation = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars())
+        }
+        return IslandPlacementPolicy.safeArea(
+            displayWidthPx = displayWidthPx(),
+            displayHeightPx = displayHeightPx(),
+            safeTopPx = IslandWindowPolicy.expandedSafeTopPx(
+                cutoutTopPx = cutout?.safeInsetTop ?: 0,
+                insetStatusBarPx = statusTop,
+                dimenStatusBarPx = dimenPx("status_bar_height"),
+                density = density,
+            ),
+            insetLeftPx = maxOf(cutout?.safeInsetLeft ?: 0, navigation.left),
+            insetRightPx = maxOf(cutout?.safeInsetRight ?: 0, navigation.right),
+            insetBottomPx = maxOf(cutout?.safeInsetBottom ?: 0, navigation.bottom),
+            density = density,
+        )
+    }
+
+    private fun dimenPx(name: String): Int {
+        val id = context.resources.getIdentifier(name, "dimen", "android")
+        return if (id > 0) context.resources.getDimensionPixelSize(id) else 0
+    }
 
     /**
      * 物理屏尺寸。不能用 currentWindowMetrics / displayMetrics：主界面进小窗后，本进程（含悬浮岛服务）
@@ -381,17 +599,17 @@ internal class FloatingIslandHost(private val context: Context) {
             IslandLayoutStabilityPolicy.DisplaySizePx(real.x, real.y)
         }
 
-    private fun displayWidthPx(): Int = physicalDisplaySize().width
+    private fun displayWidthPx(): Int = (laidOutDisplay ?: physicalDisplaySize()).width
 
-    private fun displayHeightPx(): Int = physicalDisplaySize().height
-
-    private fun currentCollapsedWidthPx(): Int = collapsedWidthPx(IslandStateBus.snapshot.value.triggerMode)
-    private fun collapsedWidthPx(mode: IslandTriggerMode): Int =
-        if (mode == IslandTriggerMode.VOLUME_KEY_ONLY) (8f * context.resources.displayMetrics.density).toInt()
-        else (IslandCapsuleLayout.widthDp(capsuleGapDp, capsuleSideDp) * context.resources.displayMetrics.density).toInt()
+    private fun displayHeightPx(): Int = (laidOutDisplay ?: physicalDisplaySize()).height
 
     /** 【第三波 6b】胶囊宽度与 Compose 布局同源（两栏 + 挖孔留空），居中 / 磁吸不再按 128dp 估算。 */
-    private fun estimatedPillWidthPx() = (IslandCapsuleLayout.widthDp(capsuleGapDp, capsuleSideDp) * context.resources.displayMetrics.density).toInt()
+    private fun collapsedWidthPx(mode: IslandTriggerMode): Int {
+        val widthDp = if (IslandTriggerPolicy.isMicroDot(mode)) IslandCapsuleLayout.MICRO_DOT_DP else IslandCapsuleLayout.widthDp(capsuleGapDp, capsuleSideDp)
+        return (widthDp * context.resources.displayMetrics.density).toInt()
+    }
+
+    private fun estimatedPillHeightPx() = (40f * context.resources.displayMetrics.density).toInt()
 
     /** 两栏共同宽度：按物理屏宽与顶部挖孔中心反推（不随小窗 / 分屏的应用窗口变化）。 */
     private fun capsuleSideColumnDp(): Float {
@@ -399,76 +617,69 @@ internal class FloatingIslandHost(private val context: Context) {
         return IslandCapsuleLayout.sideDp(displayWidthPx() / density, topCutoutRect()?.exactCenterX()?.div(density), capsuleGapDp)
     }
 
+    private fun cutoutRects(): List<CutoutAnchorCalculator.RectPx> =
+        cutout?.boundingRects.orEmpty().map { CutoutAnchorCalculator.RectPx(it.left, it.top, it.right, it.bottom) }
+
     /** 顶部挖孔中最靠近屏幕中线的那一个的物理宽度（像素）；没有顶部挖孔返回 null。 */
     private fun topCutoutWidthPx(): Int? = topCutoutRect()?.width()
 
     private fun topCutoutRect(): android.graphics.Rect? {
-        val cutout = initialCutout ?: return null
+        val cutout = cutout ?: return null
         val center = displayWidthPx() / 2f
         return cutout.boundingRects
             .filter { it.width() > 0 && it.top <= cutout.safeInsetTop }
             .minByOrNull { kotlin.math.abs(it.exactCenterX() - center) }
     }
-    private fun estimatedPillHeightPx() = (40f * context.resources.displayMetrics.density).toInt()
 
-    private fun readCollapsedX(): Int? {
-        if (prefs.contains(KEY_X_V7) && prefs.contains(KEY_Y_V7)) return prefs.getInt(KEY_X_V7, 0)
-        if (prefs.contains(KEY_X_V7) != prefs.contains(KEY_Y_V7) || LEGACY_KEYS.any(prefs::contains)) {
-            prefs.edit().remove(KEY_X_V7).remove(KEY_Y_V7).apply {
-                LEGACY_KEYS.forEach(::remove)
-            }.apply()
+    /** 应用里的「减弱动效」与系统的「移除动画」任一打开都算。 */
+    private fun reduceMotion(): Boolean =
+        AppPrefs.main(context).getBoolean(REDUCE_MOTION_KEY, false) || !ValueAnimator.areAnimatorsEnabled()
+
+    // ---------------------------------------------------------------- 记住的位置
+
+    private fun readAnchor(): CutoutAnchorCalculator.AnchorPx? {
+        val hasX = prefs.contains(KEY_X_V7)
+        val hasY = prefs.contains(KEY_Y_V7)
+        val hasLegacy = LEGACY_KEYS.any(prefs::contains)
+        if (!CutoutAnchorCalculator.shouldResetLegacyAnchor(hasX, hasY, hasLegacy, hasLegacy)) {
+            return CutoutAnchorCalculator.AnchorPx(prefs.getInt(KEY_X_V7, 0), prefs.getInt(KEY_Y_V7, 0))
         }
+        if (hasX || hasY || hasLegacy) forgetAnchor()
         return null
     }
-    private fun readCollapsedY(): Int? = if (prefs.contains(KEY_X_V7) && prefs.contains(KEY_Y_V7)) prefs.getInt(KEY_Y_V7, 0) else null
-    private fun persistCollapsedAnchor(anchor: CutoutAnchorCalculator.AnchorPx = collapsedAnchor) {
+
+    private fun persistAnchor(anchor: CutoutAnchorCalculator.AnchorPx) {
+        anchorWasPersisted = true
         prefs.edit().putInt(KEY_X_V7, anchor.x).putInt(KEY_Y_V7, anchor.y).apply {
             LEGACY_KEYS.forEach(::remove)
         }.apply()
     }
 
-    fun hide() {
-        // 交接中的旧窗口也立即回收：服务停止 / 关闭悬浮时不留任何残窗。
-        handoffHandler.removeCallbacksAndMessages(null)
-        staleWindows.toList().forEach { (stale, staleOwner) -> disposeWindow(stale, staleOwner) }
-        staleWindows.clear()
-        val v = view ?: return
-        view = null; params = null; attachedExpanded = null
-        runCatching { v.disposeComposition() }
-        runCatching { wm.removeViewImmediate(v) }
-        owner?.close(); owner = null
+    private fun forgetAnchor() {
+        anchorWasPersisted = false
+        prefs.edit().remove(KEY_X_V7).remove(KEY_Y_V7).apply {
+            LEGACY_KEYS.forEach(::remove)
+        }.apply()
     }
 
-    /** 【第三波 6a】新窗口已挂上：旧窗口再停留 HANDOFF_MS（约 3 帧）后拆除。 */
-    private fun retireAfterHandoff(stale: ComposeView, staleOwner: IslandLifecycleHost?) {
-        val entry = stale to staleOwner
-        staleWindows += entry
-        handoffHandler.postDelayed({
-            if (staleWindows.remove(entry)) disposeWindow(stale, staleOwner)
-        }, IslandTransitionPolicy.HANDOFF_MS)
-    }
+    private companion object {
+        /** 与主界面同一个上限：字再大，胶囊和控制台的一行也放不下。 */
+        const val MAX_FONT_SCALE = 1.15f
 
-    private fun disposeWindow(stale: ComposeView, staleOwner: IslandLifecycleHost?) {
-        runCatching { stale.disposeComposition() }
-        runCatching { wm.removeViewImmediate(stale) }
-        staleOwner?.close()
-    }
-
-    companion object {
-        private const val KEY_X_V2 = "collapsed_x_px_v2"
-        private const val KEY_Y_V2 = "collapsed_y_px_v2"
-        private const val KEY_X_V3 = "collapsed_x_px_v3"
-        private const val KEY_Y_V3 = "collapsed_y_px_v3"
-        private const val KEY_X_V4 = "collapsed_x_px_v4"
-        private const val KEY_Y_V4 = "collapsed_y_px_v4"
-        private const val KEY_X_V5 = "collapsed_x_px_v5"
-        private const val KEY_Y_V5 = "collapsed_y_px_v5"
+        const val KEY_X_V2 = "collapsed_x_px_v2"
+        const val KEY_Y_V2 = "collapsed_y_px_v2"
+        const val KEY_X_V3 = "collapsed_x_px_v3"
+        const val KEY_Y_V3 = "collapsed_y_px_v3"
+        const val KEY_X_V4 = "collapsed_x_px_v4"
+        const val KEY_Y_V4 = "collapsed_y_px_v4"
+        const val KEY_X_V5 = "collapsed_x_px_v5"
+        const val KEY_Y_V5 = "collapsed_y_px_v5"
         // 【去 AI 味 I1】非对称分栏后旧的居中锚点会让留空偏离摄像头：升级到 v6，v5 一并按旧键清理并重新居中。
-        private const val KEY_X_V6 = "collapsed_x_px_v6"
-        private const val KEY_Y_V6 = "collapsed_y_px_v6"
+        const val KEY_X_V6 = "collapsed_x_px_v6"
+        const val KEY_Y_V6 = "collapsed_y_px_v6"
         // 【真机验收】改回左右对称后 v6 的锚点是按留空区偏移存的：升级到 v7，v6 一并按旧键清理并重新居中一次。
-        private const val KEY_X_V7 = "collapsed_x_px_v7"
-        private const val KEY_Y_V7 = "collapsed_y_px_v7"
-        private val LEGACY_KEYS = listOf("collapsed_x_px", "collapsed_y_px", "x", "y", KEY_X_V2, KEY_Y_V2, KEY_X_V3, KEY_Y_V3, KEY_X_V4, KEY_Y_V4, KEY_X_V5, KEY_Y_V5, KEY_X_V6, KEY_Y_V6)
+        const val KEY_X_V7 = "collapsed_x_px_v7"
+        const val KEY_Y_V7 = "collapsed_y_px_v7"
+        val LEGACY_KEYS = listOf("collapsed_x_px", "collapsed_y_px", "x", "y", KEY_X_V2, KEY_Y_V2, KEY_X_V3, KEY_Y_V3, KEY_X_V4, KEY_Y_V4, KEY_X_V5, KEY_Y_V5, KEY_X_V6, KEY_Y_V6)
     }
 }

@@ -61,6 +61,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _engineStartStatus.value = null
         _engineStartError.value = msg
         _notice.value = msg
+        WhaleCommandCoordinator.startFailed(starting)
     }
 
     init {
@@ -149,7 +150,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     val glassThemeMode: StateFlow<String> = _glassThemeMode.asStateFlow()
 
     private val _glassReduceMotion = MutableStateFlow(
-        core.prefs.getBoolean("glass_reduce_motion", false)
+        core.prefs.getBoolean(REDUCE_MOTION_KEY, false)
     )
     val glassReduceMotion: StateFlow<Boolean> = _glassReduceMotion.asStateFlow()
 
@@ -167,7 +168,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setGlassReduceMotion(value: Boolean) {
         _glassReduceMotion.value = value
-        core.prefs.edit().putBoolean("glass_reduce_motion", value).apply()
+        core.prefs.edit().putBoolean(REDUCE_MOTION_KEY, value).apply()
     }
 
     // ---------------- 角色(① 转化脚本角色:本地已导入) ----------------
@@ -1912,11 +1913,13 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         UiFrameContext.noteAction(if (active) "开始变声" else "停止变声", android.os.SystemClock.uptimeMillis())
         if (active && roleDeletionInProgress) {
             _notice.value = "角色删除停机事务进行中，请稍后再启动"
+            WhaleCommandCoordinator.startFailed()
             return
         }
         // 复审 #6：离线转换持有会话租约期间（含引擎退出收尾），实时变声不启动。
         if (active && PreviewSession.exclusiveHolder() == PreviewSession.OFFLINE_HOLDER) {
             _notice.value = PreviewSession.exclusiveNote() ?: "离线转换进行中，请先取消或等它完成再开启实时变声"
+            WhaleCommandCoordinator.startFailed()
             return
         }
           RvcDiagnostics.record("ViewModel.setHalActive active=$active")
@@ -1947,6 +1950,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         if (!forceStop && active == voiceIsRunning && (active || !injectionBusy) &&
             pendingStart == null && pendingInjection == null && voiceStopJob?.isActive != true) {
             _halActive.value = active
+            // 本来就是这个状态：状态流不会再发一次，灵动岛上的「正在启动 / 正在停止」要在这里收回来。
+            WhaleCommandCoordinator.syncRuntime(active, _injectRunning.value)
             return
         }
         if (!active && voiceStopJob?.isActive == true) return
@@ -2113,11 +2118,15 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             voiceStopJob = job
         }
-        job.invokeOnCompletion {
+        job.invokeOnCompletion { cause ->
             if (active) {
                 if (voiceStartJob === job) voiceStartJob = null
-            } else if (voiceStopJob === job) {
-                voiceStopJob = null
+                // 没选角色、缺基础模型这类提前返回只在应用里提示：从灵动岛点的启动也要有个交代，不能一直「正在启动」。
+                if (cause == null && _engineStartError.value == null && !AppAudioPreview.isRunning()) WhaleCommandCoordinator.startFailed()
+            } else {
+                if (voiceStopJob === job) voiceStopJob = null
+                // 启动到一半就停下时运行状态从没变过，状态流同样不会再发；已经又点了启动就不插手。
+                if (voiceStartJob?.isActive != true && !AppAudioPreview.isRunning()) WhaleCommandCoordinator.syncRuntime(engineRunning = false, injectRunning = false)
             }
         }
         job.start()

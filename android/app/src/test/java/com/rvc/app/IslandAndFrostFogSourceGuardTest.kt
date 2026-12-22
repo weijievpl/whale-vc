@@ -1,6 +1,7 @@
 package com.rvc.app
 
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,28 +23,31 @@ class IslandAndFrostFogSourceGuardTest {
         assertTrue(size.contains("getRealSize(real)"))
         assertFalse("小窗下 currentWindowMetrics 是小窗尺寸", host.contains("currentWindowMetrics.bounds"))
         assertFalse(host.contains("displayMetrics.widthPixels") || host.contains("displayMetrics.heightPixels"))
-        assertTrue(host.contains("private fun displayWidthPx(): Int = physicalDisplaySize().width"))
+        assertTrue(host.contains("private fun displayWidthPx(): Int = (laidOutDisplay ?: physicalDisplaySize()).width"))
+        val sources = Regex("laidOutDisplay = (\\w+(?:\\(\\))?)").findAll(host).map { it.groupValues[1] }.toSet()
+        assertEquals("记下来的也只能是物理屏", setOf("physicalDisplaySize()", "display"), sources)
+        assertTrue(host.contains("val display = physicalDisplaySize()\n") || host.contains("val display = physicalDisplaySize()\r\n"))
     }
 
     @Test fun islandConfigChangeOnlyRecentersWhenThePhysicalDisplayChanges() {
         val host = src("island/FloatingIslandHost.kt")
-        val config = body(host, "fun onConfigurationChanged()", "/** Resize/reposition")
+        val config = body(host, "fun onConfigurationChanged()", "fun resetToSafeAnchor()")
         val gate = config.indexOf("if (!IslandLayoutStabilityPolicy.displayChanged(laidOutDisplay, display)) return")
-        assertTrue(gate >= 0 && gate < config.indexOf("initialAnchor("))
-        assertTrue("隐藏的岛不得被配置变化重新弹出", config.contains("if (view != null) relayoutForExpanded("))
-        assertTrue(body(host, "fun show(", "val hasV2X").contains("laidOutDisplay = physicalDisplaySize()"))
+        val shown = config.indexOf("val window = current ?: return")
+        assertTrue("隐藏的岛不得被配置变化重新弹出", gate >= 0 && gate < shown && shown < config.indexOf("attach("))
+        assertTrue("物理屏真的变了才重新居中", config.contains("attach(window.kind, window, recenter = true)"))
+        assertTrue(body(host, "private fun measureDisplay() {", "private fun measureSafeArea(").contains("laidOutDisplay = physicalDisplaySize()"))
     }
 
     @Test fun islandLayoutCallbacksUseTheToleranceGate() {
         val host = src("island/FloatingIslandHost.kt")
-        val listener = body(host, "addOnLayoutChangeListener {", "setOnTouchListener")
-        val canRecenter = listener.indexOf("IslandLayoutStabilityPolicy.canAutoRecenter(")
-        val moved = listener.indexOf("IslandLayoutStabilityPolicy.movedBeyondTolerance(lp.x, lp.y, target.x, target.y)")
-        val update = listener.indexOf("wm.updateViewLayout(v, lp)")
-        assertTrue(canRecenter in 0 until moved && moved < update)
-        val post = body(host, "compose.post {", "catch (_: SecurityException)")
-        assertTrue(post.contains("IslandLayoutStabilityPolicy.canAutoRecenter("))
-        assertTrue(post.indexOf("IslandLayoutStabilityPolicy.movedBeyondTolerance(") < post.indexOf("wm.updateViewLayout(compose, lp)"))
+        val listener = body(host, "addOnLayoutChangeListener {", "return view")
+        val sameSize = listener.indexOf("if (right - left == oldRight - oldLeft && bottom - top == oldBottom - oldTop) return@addOnLayoutChangeListener")
+        assertTrue("挪窗口也会触发布局回调：大小没变就不理", sameSize in 0 until listener.indexOf("onMeasured(window, "))
+        val measured = body(host, "private fun onMeasured(", "private fun onCapsuleMeasured(")
+        val canRecenter = measured.indexOf("IslandLayoutStabilityPolicy.canAutoRecenter(anchorWasPersisted, window.moved, collapsed = true)")
+        val moved = measured.indexOf("if (!IslandLayoutStabilityPolicy.movedBeyondTolerance(here.x, here.y, target.x, target.y)) return")
+        assertTrue(canRecenter in 0 until moved && moved < measured.indexOf("place(window)"))
     }
 
     @Test fun shellPaintsStaticFogOnlyForFrostWithoutCustomPhoto() {

@@ -153,6 +153,7 @@ fun GlassSettingsScreen(
     var photoOpen by remember { mutableStateOf(false) }
     var islandEnabled by remember { mutableStateOf(com.rvc.app.island.IslandOverlayService.isEnabled(settingsContext)) }
     var islandTriggerMode by remember { mutableStateOf(com.rvc.app.island.IslandOverlayService.triggerMode(settingsContext)) }
+    var islandAutoHide by remember { mutableStateOf(com.rvc.app.island.IslandOverlayService.autoHideInApp(settingsContext)) }
     var volumeArbiterEnabled by remember { mutableStateOf(com.rvc.app.hotkey.VolumeKeyTransportController.isEnabled(settingsContext)) }
     var volumeExpandKey by remember { mutableStateOf(com.rvc.app.hotkey.VolumeKeyTransportController.expandKey(settingsContext)) }
     val volumeArbiterStatus by com.rvc.app.hotkey.VolumeKeyTransportController.status.collectAsState()
@@ -307,7 +308,8 @@ fun GlassSettingsScreen(
                 modifier = Modifier.fillMaxWidth().whaleGroupSurface().padding(start = SettingsGeometry.CARD_PADDING_DP.dp, end = SettingsGeometry.CARD_PADDING_DP.dp, bottom = SettingsGeometry.CARD_PADDING_DP.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                SettingsSwitchRow(title="灵动岛悬浮工作台", checked=islandEnabled, onCheckedChange={ enabled ->
+                // 默认在应用内自动隐藏：开关打开后这里看不到岛，所以说一声它会在哪儿出现。
+                SettingsSwitchRow(title="灵动岛悬浮工作台", subtitle = if (islandEnabled && islandAutoHide) "已开启，离开鲸变后出现在屏幕顶部" else null, checked=islandEnabled, onCheckedChange={ enabled ->
                     if (!enabled) {
                         enableIslandAfterPermission = false
                         com.rvc.app.island.IslandOverlayService.setEnabled(settingsContext, false)
@@ -321,6 +323,15 @@ fun GlassSettingsScreen(
                         islandPermissionLauncher.launch(intent)
                     }
                 })
+                SettingsSwitchRow(
+                    title = "在鲸变应用内自动隐藏灵动岛",
+                    subtitle = if (islandAutoHide) "回到鲸变时收起，切到别的应用再出现" else "在鲸变里也一直显示",
+                    checked = islandAutoHide,
+                    onCheckedChange = { enabled ->
+                        islandAutoHide = enabled
+                        com.rvc.app.island.IslandOverlayService.setAutoHideInApp(settingsContext, enabled)
+                    },
+                )
                 val rootRouteAvailable = rootType !in setOf("none", "检测中", "检测失败", "无", "")
                 val volumeKeyModeAllowed = rootRouteAvailable || volumeArbiterEnabled
                 LaunchedEffect(volumeKeyModeAllowed, islandTriggerMode) {

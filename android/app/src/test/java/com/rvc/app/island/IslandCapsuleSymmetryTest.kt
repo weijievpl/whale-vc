@@ -94,15 +94,18 @@ class IslandCapsuleSymmetryTest {
         assertTrue("内边距与间距和几何同源", capsule.contains("IslandCapsuleLayout.PADDING_DP.dp") &&
             capsule.contains("Arrangement.spacedBy(IslandCapsuleLayout.SPACING_DP.dp)"))
         val host = source("FloatingIslandHost.kt")
-        assertTrue(host.contains("sideColumnDp = capsuleSideDp,"))
-        assertEquals("show 与配置变化都重算栏宽", 2, Regex(Regex.escape("capsuleSideDp = capsuleSideColumnDp()")).findAll(host).count())
+        assertTrue(host.contains("val side = capsuleSideDp\n"))
+        assertEquals("胶囊与控制台底下那一份同宽", 2, Regex("sideColumnDp = side,").findAll(host).count())
+        val measure = host.substringAfter("private fun measureDisplay() {").substringBefore("\n    }\n")
+        assertTrue("每次挂窗口（含旋转 / 折叠之后）都重算栏宽", measure.contains("capsuleSideDp = capsuleSideColumnDp()") &&
+            host.substringAfter("private fun attach(").substringBefore("\n    }\n").contains("measureDisplay()"))
         assertFalse("不再传非对称偏移", host.contains("anchorOffsetPx = anchorOffsetPx("))
         assertTrue("栏宽按物理屏宽计算", host.substringAfter("private fun capsuleSideColumnDp()").substringBefore("\n    }").contains("displayWidthPx()"))
         assertTrue("锚点升级到 v7 重新居中一次", host.contains("prefs.edit().putInt(KEY_X_V7, anchor.x)") &&
             host.contains("KEY_X_V6, KEY_Y_V6)"))
         // #107 / #121：物理屏、配置变化闸门、2px 容差防抖、首次自动居中保持不变。
         for (kept in listOf("maximumWindowMetrics", "IslandLayoutStabilityPolicy.displayChanged(laidOutDisplay, display)",
-            "movedBeyondTolerance", "canAutoRecenter", "attachedExpanded != expanded")) {
+            "movedBeyondTolerance", "canAutoRecenter", "IslandStagePolicy.step(window?.kind, target)")) {
             assertTrue("缺少 $kept", host.contains(kept))
         }
         assertFalse(host.contains("displayMetrics.widthPixels"))

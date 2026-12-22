@@ -32,8 +32,9 @@ class IslandServiceLifecyclePolicyTest {
     @Test fun volumeOnlyKeepsVisibleUntouchableDotWhenCollapsedAndShowsPanelWhenExpanded() {
         assertTrue(IslandTriggerPolicy.shouldShowVisibleOverlay(true,true,IslandTriggerMode.VOLUME_KEY_ONLY))
         assertTrue(IslandTriggerPolicy.shouldShowVisibleOverlay(true,true,IslandTriggerMode.VOLUME_KEY_ONLY,expanded=true))
-        assertFalse(IslandWindowPolicy.forMode(false,IslandTriggerMode.VOLUME_KEY_ONLY,CutoutAnchorCalculator.AnchorPx(5,6)).notTouchable)
-        assertFalse(IslandWindowPolicy.forMode(true,IslandTriggerMode.VOLUME_KEY_ONLY,CutoutAnchorCalculator.AnchorPx(5,6)).notTouchable)
+        for(expanded in listOf(true,false)) {
+            assertEquals(0,IslandWindowPolicy.islandFlags(expanded,IslandTriggerMode.VOLUME_KEY_ONLY) and android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+        }
     }
     @Test fun touchAndHybridModesShowCollapsedPillWhenEnabled() {
         assertTrue(IslandTriggerPolicy.shouldShowVisibleOverlay(true,true,IslandTriggerMode.TOUCH_ONLY))

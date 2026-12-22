@@ -175,7 +175,8 @@ import xml.etree.ElementTree as ET
 # T-119 PR 3 settings seascape cards + library polish: fixed light / dark vs follow-system, cached static scene, six named accents readable in six appearances, honest accent status, removing a photo keeps the picked accent, photo controls only when effective, three materials kept, real first step in an empty library, mini bar with live pitch (+9=2041); only increase.
 # T-120 PR 1 clean floating bar: nothing painted around the capsule (the milky edge band and its guard are gone), one see-through fill for three materials with labels >= 4.5:1 and icons >= 3:1 over the worst content behind it, bus card only when the bar has no workshop seat and then it really opens the page (-1 +3 = 2043); only increase.
 # T-120 PR 2: 19 new tests (one accent slider app-wide, 2x2 sound pads with per-pad mode and local audition, single denoise card, honest backing-track states, one-button system player until access is granted, full effect chain, slider groove contrast; 2043 + 19 = 2062); only increase.
-DEFAULT_MIN_TESTS = 2062
+# T-120 PR 3 floating island 2.0: hidden inside the app by default and back outside (late stop, recreation, small window), every presence sequence with turn-arounds, dragged panel clamped to the safe area and always flying home to the punch hole, one progress for shape / fade / position run on real springs, reduced motion only fades, hand-off / touch / settings wiring, failed starts reach the island, dark-shell ink >= 4.5:1; obsolete two-size window tests replaced (-13 +53; 2062 + 40 = 2102); only increase.
+DEFAULT_MIN_TESTS = 2102
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

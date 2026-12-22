@@ -77,7 +77,7 @@ class SettingsVisualGuardTest {
             "vm::setGlassSkin", "vm.setGlassReduceMotion(it)", "vm.setGlassThemeMode(mode)", "photoPicker.launch(arrayOf(\"image/*\"))",
             "themeStore.setAccent(swatches[index].toArgb())", "themeStore::setOverlay", "themeStore.removePhoto()", "IslandOverlayService.setEnabled(settingsContext, true)",
             "VolumeKeyTransportController.enable(settingsContext, enabled)", "VolumeKeyTransportController.setExpandKey(settingsContext, picked)",
-            "IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)", "vm.purgeRetainedSharedTransactions()",
+            "IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)", "IslandOverlayService.setAutoHideInApp(settingsContext, enabled)", "vm.purgeRetainedSharedTransactions()",
             "RomKeepAliveCard(settingsContext)", "InferenceScheduleSwitches()", "LiveTail19Switch(vm)", "AcousticTuningSwitches()", "onOpenDebug()", "vm::setTelemetryEnabled", "UpdateRow()", "PREF_GITHUB_CATALOG",
         )) assertTrue("设置页缺少 $wired", settings.contains(wired))
     }

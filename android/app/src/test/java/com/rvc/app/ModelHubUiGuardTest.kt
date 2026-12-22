@@ -175,13 +175,15 @@ class ModelHubUiGuardTest {
         assertFalse(settings.contains("color.value.toLong().toInt()"))
         assertTrue(themeStore.contains("(it ushr 24) != 0"))
         assertFalse(console.contains(".statusBarsPadding()"))
-        assertTrue(host.contains("v.requestLayout()"))
+        // 「半截」的根因是一扇窗口在两种大小之间改来改去：现在大小在创建时就定死，内容按自己的高度量。
+        assertFalse(Regex("\\.(width|height) = ").containsMatchIn(host))
+        assertTrue(host.contains("width,\n        WindowManager.LayoutParams.WRAP_CONTENT,") || host.contains("width,\r\n        WindowManager.LayoutParams.WRAP_CONTENT,"))
     }
 
     @Test fun floatingIslandRecreatesWindowOnExpandTransitionAndRunsOverlayCommandsOnMainLooper() {
         val host = source("island/FloatingIslandHost.kt")
         val svc = source("island/IslandOverlayService.kt")
-        assertTrue(host.contains("attachedExpanded != expanded"))
+        assertTrue("胶囊和控制台各用一扇窗口，换形态必重建", host.contains("IslandStagePolicy.Step.ATTACH -> attach(target, window)"))
         assertTrue(host.contains("KEY_X_V7"))
         assertTrue(host.contains("IslandWindowPolicy.expandedSafeTopPx("))
         assertTrue(svc.contains("Looper.getMainLooper()"))

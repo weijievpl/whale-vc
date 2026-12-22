@@ -211,6 +211,7 @@ class RvcComposeActivity : ComponentActivity() {
         RvcDiagnostics.flushTimeline("Activity.onStop")
         super.onStop()
         appInBackground = true
+        AppForeground.onStop(isChangingConfigurations)
         vm.setUiVisible(false)
         // 【v0.4.1】无条件走"后台让路"流程。
         // 旧代码写成 `if (!VirtualMicEngine.isRunning())`，意思是：
@@ -225,6 +226,7 @@ class RvcComposeActivity : ComponentActivity() {
         super.onStart()
         RvcDiagnostics.record("Activity.onStart")
         appInBackground = false
+        AppForeground.onStart(isInMultiWindowMode)
         vm.setUiVisible(true)
         // 如果是因为切后台被挂起，回到前台自动恢复
         if (vm.isSuspendedByBackground()) {
@@ -239,6 +241,12 @@ class RvcComposeActivity : ComponentActivity() {
         vm.reconcileAfterForeground()
         com.rvc.app.island.IslandOverlayService.reconcile(applicationContext)
         AndroidUiFrameMonitor.attach(window)
+    }
+
+    /** 缩成小窗 / 分屏时旁边就是别的应用，灵动岛该出来。 */
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        AppForeground.onWindowModeChanged(isInMultiWindowMode)
     }
 
     override fun onPause() {
