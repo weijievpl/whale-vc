@@ -5,7 +5,7 @@
 [![Platform: Android 10+](https://img.shields.io/badge/Platform-Android%2010%2B-green.svg)](https://developer.android.com)
 [![Tests: 1965 @Test](https://img.shields.io/badge/Tests-1965%20%40Test-green.svg)](tools/ci-assert-tests.py)
 [![16KB ELF: 8/8](https://img.shields.io/badge/arm64%2016KB%20ELF-8%2F8%20PASS-purple.svg)](tools/check-16kb-elf.py)
-[![APK: 15.5 MiB](https://img.shields.io/badge/APK-15.5%20MiB-blue.svg)](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.6)
+[![APK: 15.7 MiB](https://img.shields.io/badge/APK-15.7%20MiB-blue.svg)](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.6)
 [![English README](https://img.shields.io/badge/README-English-blue.svg)](README_EN.md)
 
 **安卓端本地实时 AI 变声器（GPL-3.0 开源免费）。**
@@ -20,7 +20,7 @@
 ## 1 分钟上手
 
 1. **安装**
-   - 正式版：从 [v0.9.6 Release](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.6) 下载官方签名 `app-release.apk`（包名 `com.whalevc.app`，约 15.5 MiB，支持应用内 OTA 并校验 SHA-256）。
+   - 正式版：从 [v0.9.6 Release](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.6) 下载官方签名 `app-release.apk`（包名 `com.whalevc.app`，约 15.7 MiB，支持应用内 OTA 并校验 SHA-256）。
    - 尝鲜 `main`：打开任意一次成功的 [`verify` 工作流运行](https://github.com/weijievpl/whale-vc/actions/workflows/verify.yml)，下载 `design-preview-apk` 产物（包名 `com.whalevc.design`，可与正式版共存，保留 7 天）。
 2. **授权**：按首次引导授予麦克风、通知、后台电池无限制等权限；免 Root 注入需要先运行官方 [Shizuku](https://github.com/RikkaApps/Shizuku)。
 3. **基础模型**：「设置 → 原生引擎」下载或本地导入 `HuBERT` 与 `RMVPE`（只在你主动点击时联网）。

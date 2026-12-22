@@ -33,6 +33,7 @@
 
 ### 工程
 - JVM 单测 1965 项，CI 棘轮下限 1965；arm64 原生库 16KB ELF 对齐。
+- 正式签名 `app-release.apk`：**16,450,997 B ≈ 15.69 MiB**，SHA-256 `8afef2bfa2d7d1c035a733ac47ce104e08cbc76152bb4c5fcab17d1bb9ad5653`；云端 `apksigner` 核验通过（RSA 4096 位，证书与 v0.9.5 相同），8/8 个 arm64 `.so` 通过 16KB ELF 检查。仓库根 `update.json` 与 Release 附件一致。
 
 ### 已知边界
 - 待真机实测：离线变声、V79 NPU、声学实验档（默认关闭）与新界面观感。
