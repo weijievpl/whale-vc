@@ -96,16 +96,21 @@ class WorkshopAndScenesTest {
         val all = featured + RackScenes.others.map { it.id }
         assertEquals("「全部」里没有漏掉也没有重复", EchidnaRackPresets.all.map { it.id }.toSet(), all.toSet())
         assertEquals(9, all.size)
+        assertEquals("抽屉里先是页面上那四款，再是其余的", all, RackScenes.all.map { it.id })
         for ((preset, _) in RackScenes.featured) assertEquals("参数就是预设本身", EchidnaRackPresets.all.first { it.id == preset.id }, preset)
     }
 
-    @Test fun currentSceneIsAlwaysNamedEvenWhenCollapsed() {
-        assertEquals("手改过参数", "当前 · 自定义", RackScenes.currentLine(null))
-        for (preset in EchidnaRackPresets.all) {
-            val line = RackScenes.currentLine(preset)
-            assertTrue(line.startsWith("当前 · " + RackGuidePolicy.badge(preset)))
-            assertTrue("说明写全，不截断", line.endsWith(preset.subtitle))
-        }
+    @Test fun allScenesOpenInASheetInsteadOfStretchingThePage() {
+        val rack = src("GlassRackScreen.kt")
+        val card = rack.substringAfter("private fun ScenePresetCard(").substringBefore("\n}\n")
+        val sheet = card.substringAfter("if (allOpen) {")
+        assertTrue("「全部」打开底部抽屉", card.contains("onAction = { allOpen = true }") && sheet.contains("WhaleSheet(") && sheet.contains("scrollable = true,"))
+        assertTrue("九款都在抽屉里", sheet.contains("RackScenes.all.forEachIndexed { index, preset ->"))
+        assertTrue("选完就收起，套用后的说明才看得见", sheet.contains("onPick(preset)\n                            allOpen = false"))
+        assertFalse("页面上不再原地展开列表", card.substringBefore("if (allOpen) {").contains("SceneRow("))
+        assertTrue("现在用的是哪一款只在总控卡里写一次", rack.contains("\${RackGuidePolicy.badge(activePreset)} · \$activeModuleCount / \${rackModules.size} 模块开启"))
+        assertFalse(rack.contains("currentLine") || src("RackScenes.kt").contains("当前 · "))
+        assertEquals("手改过参数就写自定义", "自定义", RackGuidePolicy.badge(null))
     }
 
     @Test fun sceneCardsAreRealRadioButtons() {
@@ -118,8 +123,8 @@ class WorkshopAndScenesTest {
             assertTrue("$part 选中时打勾，不只靠颜色", body.contains("WhaleGlyphIcon(WhaleGlyph.CHECK,"))
             assertTrue("$part 热区不小于 48dp", body.contains("heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp)"))
         }
-        val header = src("WhaleGroup.kt").substringAfter("internal fun WhaleDisclosureHeader(").substringBefore("\n}\n")
-        assertTrue(header.contains("heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp)") && header.contains("if (expanded) \"已展开\" else \"已收起\""))
+        val header = src("WhaleGroup.kt").substringAfter("internal fun WhaleActionHeader(").substringBefore("\n}\n")
+        assertTrue(header.contains("heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp)") && header.contains("role = Role.Button, onClickLabel = \"打开\$title\""))
         assertTrue("效果链念一句谁在工作", rack.contains("\"效果链：没有模块在工作\""))
     }
 }

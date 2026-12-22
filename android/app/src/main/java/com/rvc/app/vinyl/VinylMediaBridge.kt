@@ -19,6 +19,20 @@ class VinylMediaBridge(private val context:Context) {
         override fun equals(other:Any?):Boolean = other is SystemTrack && packageName==other.packageName && title==other.title && artist==other.artist && album==other.album && (albumArtBytes?.contentEquals(other.albumArtBytes?:ByteArray(0))?: (other.albumArtBytes==null))
         override fun hashCode():Int {var result=packageName.hashCode();result=31*result+title.hashCode();result=31*result+artist.hashCode();result=31*result+album.hashCode();result=31*result+(albumArtBytes?.contentHashCode()?:0);return result}
     }
+    /** 正在播放的应用此刻的状态。不含封面：页面可见时会反复查，封面只在换歌时取一次（[currentTrack]）。 */
+    data class NowPlaying(val packageName:String,val title:String,val artist:String,val playing:Boolean) {
+        fun sameTrack(other:NowPlaying?):Boolean = other!=null && packageName==other.packageName && title==other.title && artist==other.artist
+    }
+    fun nowPlaying():NowPlaying? {
+        val controller=active()?:return null
+        val meta=controller.metadata?:return null
+        return NowPlaying(
+            controller.packageName,
+            meta.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty(),
+            meta.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty(),
+            controller.playbackState?.state==android.media.session.PlaybackState.STATE_PLAYING,
+        )
+    }
     fun notificationAccessGranted():Boolean {
         val enabled=Settings.Secure.getString(context.contentResolver,"enabled_notification_listeners").orEmpty()
         return enabled.split(':').any { ComponentName.unflattenFromString(it)?.packageName==context.packageName && it.contains(VinylNotificationListener::class.java.name) }

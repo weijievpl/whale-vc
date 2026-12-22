@@ -12,9 +12,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -30,7 +27,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -47,7 +43,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -58,19 +53,15 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rvc.app.ui.design.WhaleGlyph
@@ -79,6 +70,7 @@ import com.rvc.app.ui.design.WhaleSegmentedControl
 import top.yukonga.miuix.kmp.basic.Text
 import kotlin.math.ln
 import kotlin.math.pow
+import kotlin.math.sign
 
 /**
  * 【磨砂玻璃 UI · 细节精修版】机架页（真实 DSP 数据与实时曲线呈现）。
@@ -195,26 +187,7 @@ fun GlassRackScreen(
                     }
                     GlassSwitch(rackEnabled) { vm.setRackEnabled(it) }
                 }
-                // 阶段 2-3：去掉 fadeHorizontalEnd（局部 Offscreen 合成层），横向滚动直接裁在卡片内，零离屏。
-                // 读屏只念一句「谁在工作」，不逐颗念胶囊。
-                val working = listOf("高通", "噪声门", "均衡", "去齿音", "压缩").filterIndexed { i, _ -> rackEnabled && rackModules[i] }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clearAndSetSemantics {
-                            contentDescription = if (working.isEmpty()) "效果链：没有模块在工作" else "效果链：${working.joinToString("、")}在工作"
-                        }
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = RackGeometry.CARD_PADDING_DP.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    GlassPill("高通", rackEnabled && hpOn); ChainArrow(rackEnabled && hpOn)
-                    GlassPill("噪声门", rackEnabled && gateOn); ChainArrow(rackEnabled && gateOn)
-                    GlassPill("均衡", rackEnabled && eqOn); ChainArrow(rackEnabled && eqOn)
-                    GlassPill("去齿音", rackEnabled && deessOn); ChainArrow(rackEnabled && deessOn)
-                    GlassPill("压缩", rackEnabled && compOn)
-                }
+                RackChain(listOf("高通", "噪声门", "均衡", "去齿音", "压缩").mapIndexed { i, name -> name to (rackEnabled && rackModules[i]) })
             }
         }
         GlassEntrance(1) {
@@ -401,10 +374,10 @@ fun GlassRackScreen(
                 }
             }
         }
-        // 音频体验区：面板内部已是 6 张独立磨砂子卡，外层不再套一层玻璃卡
+        // 音频体验区：面板内部已是一张张独立子卡，外层不再套一层玻璃卡
         // （玻璃套玻璃会把两层半透明叠成一片灰雾，正是本轮要消灭的"脏"观感）。
         }
-        GlassEntrance(5) { AudioExperiencePanel(onApplyCalibration=vm::applyVoiceCalibration,canCalibrate=!halActive,vm=vm,cards=RackSegments.panelCards(segment)) }
+        GlassEntrance(5) { AudioExperiencePanel(onApplyCalibration=vm::applyVoiceCalibration,live=halActive,vm=vm,cards=RackSegments.panelCards(segment)) }
     }
 }
 
@@ -521,66 +494,73 @@ fun GlassSwitch(
     }
 }
 
-/** 效果链节点：一块中性底，开启看主色圆点与正文黑，关闭退成灰点灰字；一整排也不会连成粉色描边。 */
+/**
+ * T-120 效果链：五个模块各占等宽一格，按信号走向连成一条线；在工作的是主色实心点，没在工作的是空心圈。
+ * 不横滑，末尾的「压缩」不会再被卡片边裁掉一半；系统字号调大时名字换行，仍然写全。
+ * 读屏只念一句「谁在工作」，不逐格念。
+ */
 @Composable
-private fun GlassPill(label: String, on: Boolean) {
-    val reduceMotion = LocalGlassReduceMotion.current
-    val pillTextColor by animateColorAsState(
-        targetValue = if (on) GlassPalette.Ink else GlassPalette.Ink2,
-        animationSpec = if (reduceMotion) snap() else tween(260),
-        label = "rack-pill-text-$label",
-    )
-    Row(
-        modifier = Modifier
-            .clip(WhaleRadius.Pill)
-            .background(GlassPalette.neutralFill())
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+private fun RackChain(modules: List<Pair<String, Boolean>>) {
+    val working = modules.filter { it.second }.map { it.first }
+    val on = GlassPalette.Primary
+    val off = GlassPalette.Ink3
+    val wire = GlassPalette.sliderGroove()
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clearAndSetSemantics {
+                contentDescription = if (working.isEmpty()) "效果链：没有模块在工作" else "效果链：${working.joinToString("、")}在工作"
+            }
+            .padding(horizontal = RackGeometry.CARD_PADDING_DP.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Box(
-            Modifier
-                .size(5.dp)
-                .clip(CircleShape)
-                .background(if (on) GlassPalette.Primary else GlassPalette.Ink3.copy(alpha = .45f)),
-        )
-        Text(
-            text = label,
-            fontSize = WhaleType.Caption,
-            color = pillTextColor,
-            fontWeight = FontWeight(if (on) 600 else 500),
-        )
-    }
-}
-
-@Composable
-private fun ChainArrow(active: Boolean) {
-    val col = if (active) GlassPalette.Primary.copy(alpha = .75f) else GlassPalette.Ink3.copy(alpha = .45f)
-    Canvas(Modifier.size(10.dp)) {
-        val p = Path().apply {
-            moveTo(size.width * .28f, size.height * .20f)
-            lineTo(size.width * .72f, size.height * .50f)
-            lineTo(size.width * .28f, size.height * .80f)
+        Canvas(Modifier.fillMaxWidth().height(16.dp)) {
+            val cell = size.width / modules.size
+            val rtl = layoutDirection == LayoutDirection.Rtl
+            fun node(i: Int): Offset = (cell * (i + .5f)).let { Offset(if (rtl) size.width - it else it, center.y) }
+            val radius = 5.dp.toPx()
+            val ring = 1.5.dp.toPx()
+            val gap = Offset((if (rtl) -1 else 1) * (radius + 4.dp.toPx()), 0f)
+            for (i in 0 until modules.lastIndex) {
+                val from = node(i) + gap
+                val to = node(i + 1) - gap
+                drawLine(wire, from, to, 2.dp.toPx(), StrokeCap.Round)
+                // 线中间一枚小箭头：声音从左往右依次经过这些模块。
+                val tip = (from + to) / 2f + Offset(gap.x.sign * 2.dp.toPx(), 0f)
+                val arm = 3.dp.toPx()
+                drawLine(off, tip, tip + Offset(-gap.x.sign * arm, -arm), ring, StrokeCap.Round)
+                drawLine(off, tip, tip + Offset(-gap.x.sign * arm, arm), ring, StrokeCap.Round)
+            }
+            modules.forEachIndexed { i, (_, active) ->
+                if (active) drawCircle(on, radius, node(i)) else drawCircle(off, radius - ring / 2f, node(i), style = Stroke(ring))
+            }
         }
-        drawPath(p, col, style = Stroke(1.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        Row(Modifier.fillMaxWidth()) {
+            modules.forEach { (label, active) ->
+                Text(
+                    text = label,
+                    modifier = Modifier.weight(1f),
+                    fontSize = WhaleType.Caption,
+                    color = if (active) GlassPalette.Ink else GlassPalette.Ink2,
+                    fontWeight = FontWeight(if (active) 600 else 400),
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                )
+            }
+        }
     }
 }
 
 /**
- * T-119 场景预设：四款常用场景各配一张插画，2×2 摆开；其余的收在「全部」里。点一下一步到位——
- * 机架参数 + （场景预设带的）检索 / 保护 / 包络 + 按个人声纹算出的移调，套用后由通知说明为什么这么调。
- * 选中态只看实时参数反查，手改任何一个滑杆就回到「自定义」。
+ * T-119 场景预设：四款常用场景各配一张插画，2×2 摆开；全部九款在底部抽屉里挑（T-120），不在页面原地撑开一长墙。
+ * 点一下一步到位——机架参数 + （场景预设带的）检索 / 保护 / 包络 + 按个人声纹算出的移调，套用后由通知说明为什么这么调。
+ * 选中态只看实时参数反查，手改任何一个滑杆就回到「自定义」；现在用的是哪一款写在上面的总控卡里。
  */
 @Composable
 private fun ScenePresetCard(activePreset: EchidnaRackPresets.Preset?, onPick: (EchidnaRackPresets.Preset) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
+    var allOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        WhaleDisclosureHeader(
-            title = "场景预设",
-            action = if (expanded) "收起" else "全部 ${EchidnaRackPresets.all.size} 款",
-            expanded = expanded,
-            onToggle = { expanded = !expanded },
-        )
+        WhaleActionHeader(title = "场景预设", action = "全部 ${RackScenes.all.size} 款", onAction = { allOpen = true })
         RackScenes.featured.chunked(RackScenes.COLUMNS).forEach { pair ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 pair.forEach { (preset, art) ->
@@ -594,21 +574,30 @@ private fun ScenePresetCard(activePreset: EchidnaRackPresets.Preset?, onPick: (E
                 }
             }
         }
-        if (expanded) {
-            WhaleGroup {
-                RackScenes.others.forEachIndexed { index, preset ->
-                    SceneRow(preset, selected = preset.id == activePreset?.id, onClick = { onPick(preset) })
-                    if (index != RackScenes.others.lastIndex) WhaleRowDivider()
+    }
+    if (allOpen) {
+        WhaleSheet(
+            title = "场景预设",
+            subtitle = "点一款立即套用，当前是「${RackGuidePolicy.badge(activePreset)}」",
+            onDismiss = { allOpen = false },
+            doneLabel = "关闭",
+            scrollable = true,
+        ) {
+            WhaleGroup(Modifier.selectableGroup()) {
+                RackScenes.all.forEachIndexed { index, preset ->
+                    SceneRow(
+                        preset,
+                        selected = preset.id == activePreset?.id,
+                        // 选完就收起：套用后的说明从页面上弹出来，留着抽屉会把它挡住。
+                        onClick = {
+                            onPick(preset)
+                            allOpen = false
+                        },
+                    )
+                    if (index != RackScenes.all.lastIndex) WhaleRowDivider()
                 }
             }
         }
-        // 收起时也看得到正在用的是哪一款，哪怕它不在这四张里。
-        Text(
-            text = RackScenes.currentLine(activePreset),
-            fontSize = WhaleType.Caption,
-            color = GlassPalette.Ink2,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
     }
 }
 
@@ -1122,7 +1111,7 @@ private fun RackSlider(
         label = "rack-slider-value-$label",
     )
     val valueText = RackSliderMath.format(value, dec, unit, showPlus)
-    // 滑杆画布本身已是 48dp 触控区，外层纵向留白收紧，整体高度与旧版接近。
+    // 滑杆画布本身已是 48dp 触控区，外层纵向留白收紧。
     Column(Modifier.padding(vertical = 2.dp)) {
         // 标题行只做视觉；读屏信息（名称 + 当前值）统一由下方滑杆节点提供，避免重复朗读。
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clearAndSetSemantics { }) {
@@ -1136,135 +1125,14 @@ private fun RackSlider(
                 color = valueColor,
             )
         }
-        RackHtmlRange(
-            value = value,
-            min = min,
-            max = max,
+        WhaleSlider(
             label = label,
+            value = value,
             valueText = valueText,
-            steps = RackSliderMath.steps(min, max, step),
-            onDragState = { dragging = it },
-            onWrite = { onWrite(RackSliderMath.snap(it, min, max, step)) },
             valueRange = min..max,
+            step = step,
+            onDragState = { dragging = it },
+            onValueChange = onWrite,
         )
     }
 }
-
-@Composable
-private fun RackHtmlRange(
-    value: Float,
-    min: Float,
-    max: Float,
-    label: String,
-    valueText: String,
-    steps: Int,
-    onDragState: (Boolean) -> Unit,
-    onWrite: (Float) -> Unit,
-    valueRange: ClosedFloatingPointRange<Float>,
-) {
-    var widthPx by remember { mutableIntStateOf(0) }
-    var dragging by remember { mutableStateOf(false) }
-    val clay = GlassPalette.skin == "clay"
-    val grooveBg = GlassPalette.wellBackground()
-    val grooveBorder = GlassPalette.wellBorder()
-    val thumbScale by animateFloatAsState(
-        targetValue = if (dragging) 1.18f else 1f,
-        animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(
-            200, easing = CubicBezierEasing(.3f, 1.6f, .5f, 1f),
-        ),
-        label = "rack-range-thumb-scale",
-    )
-    Canvas(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(RackGeometry.SLIDER_HEIGHT_DP.dp)
-            .onSizeChanged { widthPx = it.width }
-            // 阶段 2-3：原先纯 Canvas 拖拽读屏完全无法操作；现在暴露为可调进度条（名称 / 当前值 / 量程 / 步进），
-            // TalkBack 上下滑即可调参，与拖拽共用同一个写回口与步进吸附。
-            .semantics {
-                contentDescription = label
-                stateDescription = valueText
-                progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(min, max), min..max, steps)
-                setProgress { target ->
-                    onWrite(target.coerceIn(min, max))
-                    true
-                }
-            }
-            .pointerInput(min, max, widthPx) {
-                detectTapGestures { pos ->
-                    RackSliderMath.valueAt(pos.x, widthPx.toFloat(), RackGeometry.SLIDER_THUMB_PAD_DP.dp.toPx(), min, max)?.let(onWrite)
-                }
-            }
-            .pointerInput(min, max, widthPx) {
-                fun writeAt(x: Float) {
-                    RackSliderMath.valueAt(x, widthPx.toFloat(), RackGeometry.SLIDER_THUMB_PAD_DP.dp.toPx(), min, max)?.let(onWrite)
-                }
-                detectDragGestures(
-                    onDragStart = { pos -> dragging = true; onDragState(true); writeAt(pos.x) },
-                    onDragEnd = { dragging = false; onDragState(false) },
-                    onDragCancel = { dragging = false; onDragState(false) },
-                    onDrag = { change, _ -> change.consume(); writeAt(change.position.x) },
-                )
-            },
-    ) {
-        val pad = RackGeometry.SLIDER_THUMB_PAD_DP.dp.toPx()
-        val trackLen = (size.width - pad * 2f).coerceAtLeast(1f)
-        val pct = ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start)).coerceIn(0f, 1f)
-        val y = size.height / 2f
-        val thumbX = pad + trackLen * pct
-        val accent = GlassPalette.Primary
-        val trackH = if (clay) 8.dp.toPx() else 6.dp.toPx()
-
-        // 精细刻度线
-        for (t in 0..4) {
-            val tx = pad + trackLen * (t / 4f)
-            drawLine(grooveBorder, Offset(tx, y + trackH * .8f), Offset(tx, y + trackH * 1.45f), 1.dp.toPx())
-        }
-
-        // 内凹滑槽
-        drawRoundRect(
-            color = grooveBg,
-            topLeft = Offset(pad, y - trackH / 2f),
-            size = Size(trackLen, trackH),
-            cornerRadius = CornerRadius(trackH / 2f),
-        )
-        drawRoundRect(
-            color = grooveBorder,
-            topLeft = Offset(pad, y - trackH / 2f),
-            size = Size(trackLen, trackH),
-            cornerRadius = CornerRadius(trackH / 2f),
-            style = Stroke(.7.dp.toPx()),
-        )
-
-        // 双极/单极活性填充
-        val bipolar = min < 0f && max > 0f
-        val startX = if (bipolar) pad + trackLen * (-min / (max - min)) else pad
-        val fillLeft = minOf(startX, thumbX)
-        val fillW = kotlin.math.abs(thumbX - startX)
-        if (fillW > 1f) {
-            drawRoundRect(
-                brush = Brush.horizontalGradient(listOf(accent.copy(alpha = .76f), accent)),
-                topLeft = Offset(fillLeft, y - trackH / 2f),
-                size = Size(fillW, trackH),
-                cornerRadius = CornerRadius(trackH / 2f),
-            )
-        }
-        if (bipolar) {
-            drawLine(
-                GlassPalette.Ink3.copy(alpha = .65f),
-                Offset(startX, y - trackH * 1.25f),
-                Offset(startX, y - trackH * .55f),
-                1.2.dp.toPx(),
-                cap = StrokeCap.Round,
-            )
-        }
-
-        // 精密旋钮拇指
-        val radius = 10.dp.toPx() * thumbScale
-        drawCircle(GlassPalette.rackSliderThumbShadow(), radius + 1.dp.toPx(), Offset(thumbX, y + 1.dp.toPx()))
-        drawCircle(GlassPalette.sliderThumb(), radius, Offset(thumbX, y))
-        drawCircle(if (dragging) accent else grooveBorder, radius, Offset(thumbX, y), style = Stroke(1.1.dp.toPx()))
-        drawCircle(accent, radius * .28f, Offset(thumbX, y))
-    }
-}
-

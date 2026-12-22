@@ -24,7 +24,7 @@ class RackSettingsTokensCleanupTest {
             assertFalse("$file 圆角只走 4 级令牌", Regex("RoundedCornerShape\\(\\d").containsMatchIn(src))
             assertTrue(src.contains("fontSize = WhaleType."))
         }
-        val switch = source("GlassRackScreen.kt").substringAfter("fun GlassSwitch(").substringBefore("private fun GlassPill(")
+        val switch = source("GlassRackScreen.kt").substringAfter("fun GlassSwitch(").substringBefore("private fun RackChain(")
         assertTrue("开关轨道走胶囊档", switch.contains("val pill = WhaleRadius.Pill"))
     }
 

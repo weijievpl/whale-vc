@@ -77,11 +77,11 @@ internal fun WhaleGroup(
 }
 
 /**
- * 【T-119】直接写在页面上的小节标题，右侧一个展开 / 收起动作：标题与 [WhaleGroup] 的组标题同一套，
- * 动作整块 ≥48dp，带矢量箭头与「已展开 / 已收起」语义。
+ * 【T-120】直接写在页面上的小节标题，右侧一个「去看全部」的动作：标题与 [WhaleGroup] 的组标题同一套，
+ * 动作整块 ≥48dp、带矢量箭头；全部内容在抽屉里打开，不在页面原地撑开一长墙。
  */
 @Composable
-internal fun WhaleDisclosureHeader(title: String, action: String, expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+internal fun WhaleActionHeader(title: String, action: String, onAction: () -> Unit, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             title,
@@ -92,14 +92,13 @@ internal fun WhaleDisclosureHeader(title: String, action: String, expanded: Bool
         )
         Row(
             Modifier.heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp)
-                .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
-                .clickable(role = Role.Button, onClickLabel = action, onClick = onToggle)
+                .clickable(role = Role.Button, onClickLabel = "打开$title", onClick = onAction)
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(action, fontSize = WhaleType.Callout, color = GlassPalette.PrimaryInk, fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG))
-            WhaleGlyphIcon(if (expanded) WhaleGlyph.EXPAND else WhaleGlyph.FORWARD, tint = GlassPalette.PrimaryInk, size = 14.dp)
+            WhaleGlyphIcon(WhaleGlyph.FORWARD, tint = GlassPalette.PrimaryInk, size = 14.dp)
         }
     }
 }

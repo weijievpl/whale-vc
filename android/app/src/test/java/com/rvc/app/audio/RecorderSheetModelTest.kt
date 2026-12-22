@@ -4,6 +4,9 @@
  */
 package com.rvc.app.audio
 
+import com.rvc.app.AudioPanelTokens
+import com.rvc.app.RackGeometry
+import com.rvc.app.ui.design.WhaleTokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -57,6 +60,12 @@ class RecorderSheetModelTest {
         assertTrue(VoiceprintCard.rangeLine(null).startsWith("还没建立"))
         assertEquals("开始录制", VoiceprintCard.primaryLabel(null))
         assertEquals("重新标定", VoiceprintCard.primaryLabel(bass))
-        assertTrue("四个目标都完整：两行两列", VoiceprintCard.targetRows().all { it.size == 2 } && VoiceprintCard.targetRows().size == 2)
+        // 360dp 宽的卡片里四格等分：最长的「磁性男」和「245 Hz」都放得下，不省略、不折行。
+        val cell = (360f - 2 * RackGeometry.PAGE_SIDE_PADDING_DP - 2 * AudioPanelTokens.CardPaddingDp) / VoiceprintCard.TARGETS.size
+        assertEquals(4, VoiceprintCard.TARGETS.size)
+        for ((label, hz) in VoiceprintCard.TARGETS) {
+            assertTrue(label, label.length * WhaleTokens.Type.callout <= cell - 8f)
+            assertTrue("$hz Hz", "$hz Hz".length * WhaleTokens.Type.micro * .6f <= cell - 8f)
+        }
     }
 }

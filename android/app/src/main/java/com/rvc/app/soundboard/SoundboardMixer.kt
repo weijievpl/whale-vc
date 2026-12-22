@@ -75,6 +75,10 @@ class SoundboardMixer(val slotCount: Int = 4, private val sampleRate: Int = 48_0
     fun stopAll() { for (i in slots.indices) stop(i) }
     fun setVolume(index: Int, volume: Float) { if (index in slots.indices) slots[index].volume = volume.coerceIn(0f, 2f) }
     fun activeCount(): Int { var n = 0; for (slot in slots) if (slot.playing) n++; return n }
+    /** 正在响的槽，按位表示；给界面低频轮询用，不发布状态。 */
+    fun playingMask(): Int { var mask = 0; for (i in slots.indices) if (slots[i].playing) mask = mask or (1 shl i); return mask }
+    /** 槽里那段 48 kHz 单声道样本（只读）：没开变声时本机试听直接用它，不再读一遍盘。 */
+    fun clip(index: Int): FloatArray? = slots.getOrNull(index)?.pcm?.takeIf { it.isNotEmpty() }
 
     /** Sole-writer mixing hook. Does not allocate, perform IO, or publish state. */
     fun mixInPlace(playBuf: FloatArray, length: Int = playBuf.size) {

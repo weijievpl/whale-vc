@@ -24,7 +24,6 @@ internal object RackScenes {
     val others: List<EchidnaRackPresets.Preset> =
         EchidnaRackPresets.all.filter { preset -> artwork.none { it.first == preset.id } }
 
-    /** 卡片下面那一行：现在用的是哪一款、它做了什么。手改过参数就是「自定义」。 */
-    fun currentLine(active: EchidnaRackPresets.Preset?): String =
-        "当前 · " + RackGuidePolicy.badge(active) + active?.subtitle.orEmpty().let { if (it.isBlank()) "" else "\n$it" }
+    /** 「全部」抽屉里的顺序：先是页面上那四款，再是其余的。 */
+    val all: List<EchidnaRackPresets.Preset> = featured.map { it.first } + others
 }

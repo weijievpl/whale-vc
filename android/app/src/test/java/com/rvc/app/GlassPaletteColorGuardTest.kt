@@ -37,7 +37,6 @@ class GlassPaletteColorGuardTest {
         "com/rvc/app/GlassVoicePlazaSection.kt" to (0 to 0),
         "com/rvc/app/GlassWidgets.kt" to (0 to 3),
         "com/rvc/app/island/IslandConsole.kt" to (0 to 5),
-        "com/rvc/app/theme/PhotoThemeSlider.kt" to (0 to 1),
         "com/rvc/app/ui/design/WhaleDynamicPalette.kt" to (10 to 0),
         "com/rvc/app/ui/design/WhaleGlassCard.kt" to (0 to 8),
         "com/rvc/app/ui/design/WhaleStatusPill.kt" to (4 to 0),

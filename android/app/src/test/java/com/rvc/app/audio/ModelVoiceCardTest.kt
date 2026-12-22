@@ -109,8 +109,9 @@ class ModelVoiceCardTest {
         val map = feature.indexOf("com.rvc.app.audio.PitchRangeMapper.apply(f0, T, rangeConfig, params.pitchShift)")
         assertTrue("在 F0 后处理之后、protect 与 f0ToPitch 之前", map > feature.indexOf("f0Refiner.refine(") &&
             map < feature.indexOf("NativeProtect.applyFlat(") && map < feature.indexOf("Rmvpe.f0ToPitch(f0"))
-        val panel = src("AudioExperiencePanel.kt")
-        assertTrue(panel.contains("GlassMicroCapsule(text=\"按声纹贴合\",onClick={ vm?.applyProfileFitToCurrentModel() })"))
+        val fit = src("AudioExperiencePanel.kt").replace("\r\n", "\n").substringAfter("\"按声纹贴合\",").substringBefore("\n                )")
+        assertTrue("贴合是卡片里的主按钮，没有参考音高时置灰", fit.contains("onClick = { vm?.applyProfileFitToCurrentModel() },") &&
+            fit.contains("style = WhaleButtonStyle.PRIMARY,") && fit.contains("enabled = roleProfile != null,"))
         assertTrue(src("GlassSettingsScreen.kt").contains("AcousticTuning.KEY_RANGE_MAP, on"))
         assertFalse("引擎侧不直接读声纹偏好（由 ViewModel 维护会话配置）", engine.contains("VoiceProfile.PREF_KEY"))
     }

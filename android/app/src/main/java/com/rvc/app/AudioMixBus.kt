@@ -48,7 +48,8 @@ object AudioMixBus {
         })
     }
     @Volatile var vinyl: LocalTrackStreamer? = null
-    @Volatile var vinylTitle: String = "选择本地伴奏开始播放"
+    /** 当前伴奏的文件名；还没选过则为 null。 */
+    @Volatile var vinylTitle: String? = null
     @Synchronized fun ensureVinyl(appContext: Context): LocalTrackStreamer {
         vinyl?.let { return it }
         return LocalTrackStreamer(appContext.applicationContext).also { vinyl = it }

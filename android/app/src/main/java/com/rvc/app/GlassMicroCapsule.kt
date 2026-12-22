@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -52,8 +54,8 @@ import top.yukonga.miuix.kmp.basic.Text
  *   · 胶囊可视高度 36dp、触控热区 48dp；等分一行时底色铺满自己的格子，不再只画文字那么宽
  */
 
-/** 音频面板六大功能块。枚举而不是散落字符串：漏一个/重名一个，单测立刻红。 */
-internal enum class AudioCardKey { SOUNDBOARD, DENOISE, GTCRN, CALIBRATION, VINYL, SYSTEM_PLAYER }
+/** 音频面板五大功能块（T-120：两种降噪并成一张）。枚举而不是散落字符串：漏一个/重名一个，单测立刻红。 */
+internal enum class AudioCardKey { SOUNDBOARD, DENOISE, CALIBRATION, VINYL, SYSTEM_PLAYER }
 
 /** 纯视觉常量：无 Compose 依赖，可直接在 JVM 单测里断言。 */
 internal object AudioPanelTokens {
@@ -71,15 +73,14 @@ internal object AudioPanelTokens {
     /** 一张子卡的纯数据描述（标题 + 一句人话副说明）。 */
     data class Card(val key: AudioCardKey, val title: String, val hint: String)
 
-    /** 六大功能块，顺序即渲染顺序。 */
+    /** 五大功能块，顺序即渲染顺序。 */
     val cards: List<Card> = listOf(
         // 【去 AI 味 G3】标题与说明只讲用户能感知的效果，不再写库名 / 采样率 / 回退策略。
-        Card(AudioCardKey.SOUNDBOARD, "音效板", "4 个槽位，可叠加或压低人声播放"),
-        Card(AudioCardKey.DENOISE, "降噪与环境音", "保留一点环境音，或只在说话时开麦"),
-        Card(AudioCardKey.GTCRN, "AI 降噪", "更强的降噪，需要先下载模型"),
-        Card(AudioCardKey.CALIBRATION, "声纹标定", "先对着麦克风建立我的声纹；给当前模型导入参考音是可选项"),
-        Card(AudioCardKey.VINYL, "伴奏", "本地播放，音量与循环独立于变声"),
-        Card(AudioCardKey.SYSTEM_PLAYER, "系统播放器联动", "需要授权通知访问，未授权时只用本地播放"),
+        Card(AudioCardKey.SOUNDBOARD, "音效板", "点一下播放；变声时会混进你的声音里"),
+        Card(AudioCardKey.DENOISE, "降噪与环境音", "压低底噪，说话时才开麦，或留一点环境音"),
+        Card(AudioCardKey.CALIBRATION, "声纹标定", "先录一段自己的声音，再让当前音色贴合你的音高"),
+        Card(AudioCardKey.VINYL, "伴奏", "跟着变声一起播放，音量单独调"),
+        Card(AudioCardKey.SYSTEM_PLAYER, "系统播放器联动", "允许读取通知后，能在这里切歌"),
     )
 
     fun card(key: AudioCardKey): Card = cards.first { it.key == key }
@@ -249,13 +250,14 @@ private fun GlassCapsuleBase(
  * 音频面板的磨砂玻璃分区子卡：统一标题层级 + 统一组内距。
  *
  * 标题/副说明字号与间距全部取自 [AudioPanelTokens]，改一处即全应用同步，
- * 且被 `UiTokenAndPresetTest` 钉住。
+ * 且被 `UiTokenAndPresetTest` 钉住。[action] 是标题右侧的一个轻量动作；没有 [content] 时卡片只有标题这一行。
  */
 @Composable
 internal fun AudioGlassCard(
     key: AudioCardKey,
     modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
+    action: (@Composable () -> Unit)? = null,
+    content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val card = AudioPanelTokens.card(key)
     Column(
@@ -263,23 +265,28 @@ internal fun AudioGlassCard(
             .fillMaxWidth()
             .whaleGroupSurface()
             .padding(AudioPanelTokens.CardPaddingDp.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Text(
-            text = card.title,
-            fontSize = WhaleTokens.Type.snap(AudioPanelTokens.GroupTitleSp).sp,
-            color = GlassPalette.Ink,
-            fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
-        )
-        Text(
-            text = card.hint,
-            fontSize = AudioPanelTokens.GroupHintSp.sp,
-            color = GlassPalette.Ink2,
-            maxLines = 2,
-        )
-        Spacer(Modifier.height(AudioPanelTokens.InnerGapDp.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(AudioPanelTokens.InnerGapDp.dp)) {
-            content()
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AudioPanelTokens.InnerGapDp.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = card.title,
+                    modifier = Modifier.semantics { heading() },
+                    fontSize = WhaleTokens.Type.snap(AudioPanelTokens.GroupTitleSp).sp,
+                    color = GlassPalette.Ink,
+                    fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
+                )
+                Text(
+                    text = card.hint,
+                    fontSize = AudioPanelTokens.GroupHintSp.sp,
+                    color = GlassPalette.Ink2,
+                    maxLines = 2,
+                )
+            }
+            action?.invoke()
+        }
+        if (content != null) {
+            Spacer(Modifier.height(AudioPanelTokens.InnerGapDp.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(AudioPanelTokens.InnerGapDp.dp), content = content)
         }
     }
 }

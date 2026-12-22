@@ -64,7 +64,6 @@ import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Tune
@@ -738,13 +737,13 @@ internal fun VoiceParamsSheet(vm: RvcViewModel, roleName: String, onDismiss: () 
         // T-111：名称在左、当前值靠右对齐（等宽数字），拖动时数字原地变化，不再夹在说明文字里左右移动。
         // 名称、单位与总线首页的参数行同一套（BusHomeCopy），说明里给出对应的 RVC 叫法。
         WhaleParamLine("音调", BusHomeCopy.signed(keyValue.toInt()), note = "半音，正数更高")
-        Slider(value = keyValue, onValueChange = { vm.setDebugKey(it.toInt().toString()) }, valueRange = -12f..12f, modifier = Modifier.fillMaxWidth())
+        WhaleSlider("音调", keyValue, "${BusHomeCopy.signed(keyValue.toInt())} 半音", -12f..12f, { vm.setDebugKey(VoiceParamText.format(it, 0)) }, step = 1f)
         WhaleParamLine("音量比", BusHomeCopy.percent(rmsValue), note = "音量包络，100% = 保留模型包络")
-        Slider(value = rmsValue, onValueChange = { vm.setDebugRms(VoiceParamText.format(it)) }, valueRange = 0f..1f, modifier = Modifier.fillMaxWidth())
+        WhaleSlider("音量比", rmsValue, BusHomeCopy.percent(rmsValue), 0f..1f, { vm.setDebugRms(VoiceParamText.format(it)) }, step = .01f)
         WhaleParamLine("音色度", BusHomeCopy.percent(idxValue), note = "检索率，越高越像模型音色")
-        Slider(value = idxValue, onValueChange = { vm.setDebugIdx(VoiceParamText.format(it)) }, valueRange = 0f..1f, modifier = Modifier.fillMaxWidth())
+        WhaleSlider("音色度", idxValue, BusHomeCopy.percent(idxValue), 0f..1f, { vm.setDebugIdx(VoiceParamText.format(it)) }, step = .01f)
         WhaleParamLine("辅音保护", VoiceParamText.format(protValue), note = "越小保护越强，0.50 = 关闭")
-        Slider(value = protValue, onValueChange = { vm.setDebugProt(VoiceParamText.format(it)) }, valueRange = 0f..0.5f, modifier = Modifier.fillMaxWidth())
+        WhaleSlider("辅音保护", protValue, VoiceParamText.format(protValue), 0f..0.5f, { vm.setDebugProt(VoiceParamText.format(it)) }, step = .01f)
         WhaleButton("恢复默认", onClick = { vm.resetVoiceParams() }, tier = WhaleButtonTier.SMALL)
     }
 }

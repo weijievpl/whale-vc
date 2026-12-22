@@ -65,13 +65,13 @@ class MaterialConsistencyGuardTest {
         assertEquals("滑块可见高度 40dp", 40f, WhaleSegmentPolicy.CELL_HEIGHT_DP - 2 * inset, 0f)
     }
 
-    /** 机架分段 / 音色来源 / 录音方式直接用整套控件；注入方式有守卫锁定的外形，共用同一条槽与滑块。 */
+    /** 机架分段 / 音色来源 / 录音方式直接用整套控件；注入方式与目标音高（一格两行字）共用同一条槽与滑块。 */
     @Test fun oneSegmentedControlForTheWholeApp() {
         val control = "ui/design/WhaleSegmentedControl.kt"
         for (token in listOf("segmentTrackBg()", "segmentSelectedBg()", "segmentSelectedRim()", "segmentSelectedShadow()")) {
             assertEquals("$token 只由分段控件使用", setOf("GlassPalette.kt", control), usersOf(token))
         }
-        assertEquals(setOf("GlassVmicScreen.kt", control), usersOf(".whaleSegmentTrack("))
+        assertEquals(setOf("AudioExperiencePanel.kt", "GlassVmicScreen.kt", control), usersOf(".whaleSegmentTrack("))
         assertEquals(setOf("CalibrationRecorderSheet.kt", "GlassRackScreen.kt", "GlassRealModelScreen.kt", control), usersOf("WhaleSegmentedControl("))
     }
 

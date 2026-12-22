@@ -275,6 +275,19 @@ class ThemeInkContrastTest {
         }
     }
 
+    /** T-120：滑杆的空槽在卡片上看得见有多长，又明显弱于彩色的一段，不会看成「已经拉满」。 */
+    @Test fun sliderGrooveIsVisibleButQuiet() {
+        for (theme in themes) {
+            val card = theme["Surface"]
+            val groove = Policy.blendArgb(card, theme["Ink"], alphaOf("sliderGroove", theme.light))
+            val seen = Policy.contrastRatio(groove, card)
+            assertTrue("${theme.label} 空槽 ${"%.2f".format(seen)}:1", seen in 1.2..2.0)
+            for (accent in listOf(theme.primary) + CUSTOM_ACCENTS.filter { Policy.contrastRatio(it, card) >= Policy.LARGE_TEXT_CONTRAST }) {
+                assertTrue("${theme.label} 彩色一段压得住空槽", Policy.contrastRatio(accent, card) > seen)
+            }
+        }
+    }
+
     /** 流程节点右上角的 ✓ / !：浅色用白，深色的绿和红本身是亮色，改用卡片底色。 */
     @Test fun statusGlyphReadsOnItsBadge() {
         for (theme in themes) for (tone in listOf("Ok", "Danger")) {

@@ -868,6 +868,8 @@ object GlassPalette {
     fun switchThumbShadowSpot(): Color = Color.Black.copy(alpha = if (isLight()) .24f else .28f)
     /** 机架曲线预览上的关键点高光（高通拐点 / 门限点 / EQ 频点 / 压缩拐点）。 */
     fun rackCurveKnot(): Color = Color.White
+    /** 【T-120】滑杆的空槽、效果链的连线：全站同一种，压在卡片与中性槽上都看得出槽在哪里。 */
+    fun sliderGroove(): Color = Ink.copy(alpha = if (isLight()) .12f else .18f)
     /** 机架滑杆拇指下的接触阴影。 */
     fun rackSliderThumbShadow(): Color = Color.Black.copy(alpha = if (isLight()) .10f else .14f)
     /** 黑胶伴奏转盘的纹路与中心轴。 */

@@ -54,6 +54,8 @@ class LocalTrackStreamer(private val context: Context) : AutoCloseable {
     private val ring=SpscFloatRing(RING_CAPACITY)
     private val oneSample=FloatArray(1)
     @Volatile private var decoderThread:Thread?=null
+    @Volatile private var currentUri:Uri?=null
+    @Volatile private var loading=false
     @Volatile private var stopRequested=true
     @Volatile var fadeTarget=0f
     @Volatile var volume=0.5f
@@ -68,14 +70,24 @@ class LocalTrackStreamer(private val context: Context) : AutoCloseable {
     private var fadeGain=0f
     private var fadeStep=1f/LOOP_FADE_SAMPLES
 
+    /** 这首已经放到头：解码线程收工、缓冲也取空。再按播放要 [replay]，光把淡入目标改回 1 不会有声音。 */
+    val ended:Boolean get() = !loading && currentUri!=null && decoderThread?.isAlive!=true && ring.bufferedSamples()==0
+
+    /** 从头再放一遍当前这首；与 [loadTrack] 一样只能在 IO / 控制协程里调用。 */
+    fun replay() { currentUri?.let { loadTrack(it, loop) } }
+
     /** Must be called from an IO/control coroutine, never the main thread. */
     fun loadTrack(uri:Uri, repeat:Boolean=false) {
-        stopAndJoin()
-        resetting=true
-        while(readerActive) Thread.yield()
-        ring.reset(); consumedSamples=0L; durationOutputSamples=0L
-        loop=repeat; fadeTarget=1f; resettingFade=true; stopRequested=false; resetting=false
-        decoderThread=Thread({ decodeLoop(uri,repeat) },"whale-vinyl-decoder").apply { isDaemon=true; start() }
+        loading=true
+        try {
+            stopAndJoin()
+            currentUri=uri
+            resetting=true
+            while(readerActive) Thread.yield()
+            ring.reset(); consumedSamples=0L; durationOutputSamples=0L
+            loop=repeat; fadeTarget=1f; resettingFade=true; stopRequested=false; resetting=false
+            decoderThread=Thread({ decodeLoop(uri) },"whale-vinyl-decoder").apply { isDaemon=true; start() }
+        } finally { loading=false }
     }
     fun setLooping(value:Boolean){loop=value}
     fun changeVolume(value:Float){volume=value.coerceIn(0f,1f)}
@@ -125,11 +137,12 @@ class LocalTrackStreamer(private val context: Context) : AutoCloseable {
         decoderThread=null
     }
 
-    private fun decodeLoop(uri:Uri,repeat:Boolean) {
+    private fun decodeLoop(uri:Uri) {
         try {
             do {
                 val finished=decodePass(uri)
-                if(!finished||!repeat||stopRequested)break
+                // 读实时的 [loop]：播放途中打开「单曲循环」也算数，不只看载入那一刻。
+                if(!finished||!loop||stopRequested)break
             } while(!stopRequested)
         } catch (_:InterruptedException) { Thread.currentThread().interrupt() }
           catch (_:Throwable) { fadeTarget=0f }
