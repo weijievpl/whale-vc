@@ -4,13 +4,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -37,31 +32,26 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.IntState
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -82,7 +72,8 @@ import top.yukonga.miuix.kmp.basic.Text
  */
 @Composable
 fun GlassEntrance(index: Int, content: @Composable () -> Unit) {
-    val reduceMotion = LocalGlassReduceMotion.current
+    // 纯平档也直接出内容：淡入要把每一段先画进离屏缓冲，正是这一档要省掉的。
+    val reduceMotion = LocalGlassReduceMotion.current || GlassPalette.flatMaterial()
     val animate = remember { EntrancePolicy.shouldAnimate(android.os.SystemClock.uptimeMillis(), reduceMotion) }
     if (!animate) {
         content()
@@ -205,6 +196,8 @@ fun WaveCanvas(
                 .fillMaxSize()
                 // 上边让出图例一行，波形再大也不压字；中线落在 52dp，待命胶囊按同一条线居中。
                 .padding(top = 24.dp, bottom = 8.dp)
+                // T-121：自成一层。原来每 50ms 采样一次，整张主卡的字、封面与光晕都要跟着重录一遍。
+                .isolateRedraw()
                 .drawWithCache {
                     val w = size.width
                     val h = size.height
@@ -451,36 +444,28 @@ fun LevelBar(history: LiveLevelHistory, drawTick: IntState, accent: Boolean, seg
     }
 }
 
-/** 状态格（2×2 语义状态矩阵）：图标 + 轻语义柔光 + 等宽数字（tnum），不单靠颜色区分状态。 */
+private val TileWashDraw: CacheDrawScope.(Color) -> DrawResult = { wash ->
+    val fade = Brush.verticalGradient(listOf(wash, wash.copy(alpha = 0f)))
+    onDrawBehind { drawRect(fade) }
+}
+
+/** 状态格（2×2 语义状态矩阵）：图标 + 轻语义柔光 + 等宽数字（tnum），不单靠颜色区分状态。颜色随读数当场换，不逐帧过渡。 */
 @Composable
 fun StatusTile(label: String, value: String, on: Boolean, warn: Boolean = false) {
-    val reduceMotion = LocalGlassReduceMotion.current
-    val valueColor by animateColorAsState(
-        targetValue = when {
-            warn -> GlassPalette.WarnInk
-            on -> GlassPalette.OkInk
-            else -> GlassPalette.Ink2
-        },
-        animationSpec = if (reduceMotion) snap() else tween(260),
-        label = "status-tile-color-$label",
-    )
-    val washColor by animateColorAsState(
-        targetValue = when {
-            warn -> GlassPalette.warnSoft()
-            on -> GlassPalette.okSoft()
-            else -> Color.Transparent
-        },
-        animationSpec = if (reduceMotion) snap() else tween(260),
-        label = "status-tile-wash-$label",
-    )
+    val valueColor = when {
+        warn -> GlassPalette.WarnInk
+        on -> GlassPalette.OkInk
+        else -> GlassPalette.Ink2
+    }
+    val wash = when {
+        warn -> GlassPalette.warnSoft()
+        on -> GlassPalette.okSoft()
+        else -> null
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .drawBehind {
-                if (washColor.alpha > 0.001f) {
-                    drawRect(Brush.verticalGradient(listOf(washColor, Color.Transparent)))
-                }
-            }
+            .then(if (wash == null) Modifier else Modifier.drawCached(wash, TileWashDraw))
             .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp, vertical = 12.dp),
     ) {
         Row(
@@ -503,49 +488,101 @@ fun StatusTile(label: String, value: String, on: Boolean, warn: Boolean = false)
     }
 }
 
+private data class StatusMark(val on: Boolean, val warn: Boolean, val ink: Color)
+
+private val StatusMarkDraw: CacheDrawScope.(StatusMark) -> DrawResult = { mark ->
+    val w = size.width
+    val h = size.height
+    val line = Stroke(1.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val ring = Stroke(1.3.dp.toPx())
+    val soft = mark.ink.copy(alpha = .20f)
+    val faint = mark.ink.copy(alpha = .55f)
+    val figure = Path().apply {
+        if (mark.warn) {
+            moveTo(w * .50f, h * .12f)
+            lineTo(w * .88f, h * .84f)
+            lineTo(w * .12f, h * .84f)
+            close()
+        } else {
+            moveTo(w * .26f, h * .52f)
+            lineTo(w * .44f, h * .70f)
+            lineTo(w * .76f, h * .34f)
+        }
+    }
+    onDrawBehind {
+        when {
+            mark.warn -> {
+                drawPath(figure, soft)
+                drawPath(figure, mark.ink, style = line)
+            }
+            mark.on -> {
+                drawCircle(soft, radius = w * .46f)
+                drawPath(figure, mark.ink, style = line)
+            }
+            else -> drawCircle(faint, radius = w * .34f, style = ring)
+        }
+    }
+}
+
 /** 非纯色语义状态微图标：○ 待命 / ✓ 正常活跃 / ▲ 需注意 */
 @Composable
 private fun StatusGlyph(on: Boolean, warn: Boolean) {
-    val col = when {
+    val ink = when {
         warn -> GlassPalette.Warn
         on -> GlassPalette.Ok
         else -> GlassPalette.Ink3
     }
-    Canvas(Modifier.size(12.dp)) {
-        val w = size.width
-        val h = size.height
-        val sw = 1.4.dp.toPx()
-        when {
-            warn -> {
-                val p = Path().apply {
-                    moveTo(w * .50f, h * .12f)
-                    lineTo(w * .88f, h * .84f)
-                    lineTo(w * .12f, h * .84f)
-                    close()
-                }
-                drawPath(p, col.copy(alpha = .20f))
-                drawPath(p, col, style = Stroke(sw, join = StrokeJoin.Round))
-            }
-            on -> {
-                drawCircle(col.copy(alpha = .20f), radius = w * .46f)
-                val p = Path().apply {
-                    moveTo(w * .26f, h * .52f)
-                    lineTo(w * .44f, h * .70f)
-                    lineTo(w * .76f, h * .34f)
-                }
-                drawPath(p, col, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
-            }
-            else -> {
-                drawCircle(col.copy(alpha = .55f), radius = w * .34f, style = Stroke(1.3.dp.toPx()))
-            }
-        }
-    }
+    Spacer(Modifier.size(12.dp).drawCached(StatusMark(on, warn, ink), StatusMarkDraw))
 }
 
 /** 信号链路节点四态：待命 / 活跃 / 旁路（虚线） / 故障（红圈感叹号） */
 enum class FlowNodeState { Idle, Active, Bypass, Fault }
 
-/** 流程图节点（采集→机架→变声→注入），支持 4 态非纯色表达与点击直达对应页面。 */
+/** 节点圆底与圆环；两种颜色都在渐变，只在绘制阶段读。[bevel] 不为空时是哑光待命态的立体圆环。 */
+private data class FlowRing(val state: FlowNodeState, val fill: State<Color>, val rim: State<Color>, val bevel: Pair<Color, Color>?)
+
+private val FlowRingDraw: CacheDrawScope.(FlowRing) -> DrawResult = { ring ->
+    val lit = ring.state == FlowNodeState.Active || ring.state == FlowNodeState.Fault
+    val width = if (lit) 1.6.dp.toPx() else 1.2.dp.toPx()
+    val radius = size.minDimension / 2f - width / 2f
+    val dash = if (ring.state == FlowNodeState.Bypass) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())) else null
+    val line = Stroke(width = width, pathEffect = dash)
+    val bevel = ring.bevel?.let { (top, foot) -> Brush.linearGradient(listOf(top, Color.Transparent, foot)) }
+    val bevelLine = Stroke(width = 1.3.dp.toPx())
+    onDrawBehind {
+        drawRect(ring.fill.value)
+        if (bevel != null) drawCircle(bevel, radius, style = bevelLine) else drawCircle(ring.rim.value, radius, style = line)
+    }
+}
+
+/** 节点右上角的 ✓ / ! 角标。 */
+private data class FlowBadge(val fault: Boolean, val ink: Color)
+
+private val FlowBadgeDraw: CacheDrawScope.(FlowBadge) -> DrawResult = { badge ->
+    val w = size.width
+    val h = size.height
+    val line = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val dot = .95.dp.toPx()
+    val figure = Path().apply {
+        if (badge.fault) {
+            moveTo(w * .5f, h * .18f)
+            lineTo(w * .5f, h * .58f)
+        } else {
+            moveTo(w * .18f, h * .52f)
+            lineTo(w * .42f, h * .76f)
+            lineTo(w * .84f, h * .26f)
+        }
+    }
+    onDrawBehind {
+        drawPath(figure, badge.ink, style = line)
+        if (badge.fault) drawCircle(badge.ink, radius = dot, center = Offset(w * .5f, h * .80f))
+    }
+}
+
+/**
+ * 流程图节点（采集→机架→变声→注入），支持 4 态非纯色表达与点击直达对应页面。
+ * 【T-121】启停时四个节点、三条连线一起渐变，颜色全部只在绘制阶段读：不重组，也不再每帧新建路径与画笔。
+ */
 @Composable
 fun FlowNode(
     icon: String,
@@ -566,7 +603,7 @@ fun FlowNode(
         label = "flow-node-press-$label",
     )
 
-    val nodeBorder by animateColorAsState(
+    val nodeBorder = animateColorAsState(
         targetValue = when (state) {
             FlowNodeState.Active -> GlassPalette.Ok
             FlowNodeState.Fault -> GlassPalette.Danger
@@ -576,7 +613,7 @@ fun FlowNode(
         animationSpec = if (reduceMotion) snap() else tween(280),
         label = "flow-node-border-$label",
     )
-    val nodeBackground by animateColorAsState(
+    val nodeBackground = animateColorAsState(
         targetValue = when (state) {
             FlowNodeState.Active -> GlassPalette.okSoft()
             FlowNodeState.Fault -> GlassPalette.dangerSoft()
@@ -589,7 +626,7 @@ fun FlowNode(
         animationSpec = if (reduceMotion) snap() else tween(280),
         label = "flow-node-background-$label",
     )
-    val nodeIconColor by animateColorAsState(
+    val nodeIconColor = animateColorAsState(
         targetValue = when (state) {
             FlowNodeState.Active -> GlassPalette.Ok
             FlowNodeState.Fault -> GlassPalette.Danger
@@ -617,7 +654,7 @@ fun FlowNode(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(modifier = Modifier.size(52.dp), contentAlignment = Alignment.Center) {
-            val bevelTop = GlassPalette.clayBevelTop()
+            val bevel = if (clay && state == FlowNodeState.Idle) GlassPalette.clayBevelTop() to GlassPalette.flowNodeIdleBorder() else null
             Box(
                 modifier = Modifier
                     .size(52.dp)
@@ -628,26 +665,7 @@ fun FlowNode(
                         spot = GlassPalette.ClayShadow.copy(alpha = .48f),
                     )
                     .clip(CircleShape)
-                    .background(nodeBackground)
-                    .drawBehind {
-                        val sw = if (state == FlowNodeState.Active || state == FlowNodeState.Fault) 1.6.dp.toPx() else 1.2.dp.toPx()
-                        val effect = if (state == FlowNodeState.Bypass) {
-                            PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
-                        } else null
-                        if (clay && state == FlowNodeState.Idle) {
-                            drawCircle(
-                                brush = Brush.linearGradient(listOf(bevelTop, Color.Transparent, nodeBorder)),
-                                radius = size.minDimension / 2f - sw / 2f,
-                                style = Stroke(width = 1.3.dp.toPx()),
-                            )
-                        } else {
-                            drawCircle(
-                                color = nodeBorder,
-                                radius = size.minDimension / 2f - sw / 2f,
-                                style = Stroke(width = sw, pathEffect = effect),
-                            )
-                        }
-                    },
+                    .drawCached(FlowRing(state, nodeBackground, nodeBorder, bevel), FlowRingDraw),
                 contentAlignment = Alignment.Center,
             ) {
                 FlowGlyph(icon, nodeIconColor)
@@ -668,21 +686,7 @@ fun FlowNode(
                         .border(1.5.dp, badgeInk, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Canvas(Modifier.size(9.dp)) {
-                        val w = size.width
-                        val h = size.height
-                        if (state == FlowNodeState.Active) {
-                            val p = Path().apply {
-                                moveTo(w * .18f, h * .52f)
-                                lineTo(w * .42f, h * .76f)
-                                lineTo(w * .84f, h * .26f)
-                            }
-                            drawPath(p, badgeInk, style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                        } else {
-                            drawLine(badgeInk, Offset(w * .5f, h * .18f), Offset(w * .5f, h * .58f), 1.6.dp.toPx(), cap = StrokeCap.Round)
-                            drawCircle(badgeInk, radius = .95.dp.toPx(), center = Offset(w * .5f, h * .80f))
-                        }
-                    }
+                    Spacer(Modifier.size(9.dp).drawCached(FlowBadge(state == FlowNodeState.Fault, badgeInk), FlowBadgeDraw))
                 }
             }
         }
@@ -708,75 +712,75 @@ fun FlowNode(
     }
 }
 
-/** 线性音频向量图标：使用 dp 转换线宽，确保在 320-600dpi 真机上饱满清晰。 */
-@Composable
-private fun FlowGlyph(kind: String, color: Color) {
-    Canvas(Modifier.size(22.dp)) {
-        val sw = 1.75.dp.toPx()
-        val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val w = size.width
-        val h = size.height
-        fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
-            drawLine(color, Offset(x1, y1), Offset(x2, y2), sw, cap = StrokeCap.Round)
-        when (kind) {
+private data class FlowMark(val kind: String, val ink: State<Color>)
+
+private val FlowMarkDraw: CacheDrawScope.(FlowMark) -> DrawResult = { mark ->
+    val w = size.width
+    val h = size.height
+    val line = Stroke(width = 1.75.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val figure = Path().apply {
+        fun stick(x1: Float, y1: Float, x2: Float, y2: Float) {
+            moveTo(w * x1, h * y1)
+            lineTo(w * x2, h * y2)
+        }
+        when (mark.kind) {
             "mic" -> {
-                drawRoundRect(
-                    color,
-                    topLeft = Offset(w * .36f, h * .12f),
-                    size = Size(w * .28f, h * .46f),
-                    cornerRadius = CornerRadius(w * .14f),
-                    style = stroke,
-                )
-                drawArc(
-                    color, 0f, 180f, false,
-                    topLeft = Offset(w * .22f, h * .34f),
-                    size = Size(w * .56f, h * .40f),
-                    style = stroke,
-                )
-                line(w * .50f, h * .74f, w * .50f, h * .90f)
-                line(w * .34f, h * .90f, w * .66f, h * .90f)
+                addRoundRect(RoundRect(w * .36f, h * .12f, w * .64f, h * .58f, CornerRadius(w * .14f)))
+                addArc(Rect(w * .22f, h * .34f, w * .78f, h * .74f), 0f, 180f)
+                stick(.50f, .74f, .50f, .90f)
+                stick(.34f, .90f, .66f, .90f)
             }
             "sliders" -> {
-                line(w * .14f, h * .32f, w * .64f, h * .32f)
-                line(w * .84f, h * .32f, w * .90f, h * .32f)
-                line(w * .14f, h * .70f, w * .24f, h * .70f)
-                line(w * .44f, h * .70f, w * .90f, h * .70f)
-                drawCircle(color, radius = w * .10f, center = Offset(w * .74f, h * .32f), style = stroke)
-                drawCircle(color, radius = w * .10f, center = Offset(w * .34f, h * .70f), style = stroke)
+                stick(.14f, .32f, .64f, .32f)
+                stick(.84f, .32f, .90f, .32f)
+                stick(.14f, .70f, .24f, .70f)
+                stick(.44f, .70f, .90f, .70f)
+                addOval(Rect(center = Offset(w * .74f, h * .32f), radius = w * .10f))
+                addOval(Rect(center = Offset(w * .34f, h * .70f), radius = w * .10f))
             }
             "wave" -> {
-                line(w * .12f, h * .50f, w * .18f, h * .50f)
-                line(w * .31f, h * .32f, w * .31f, h * .68f)
-                line(w * .49f, h * .16f, w * .49f, h * .84f)
-                line(w * .67f, h * .30f, w * .67f, h * .70f)
-                line(w * .84f, h * .42f, w * .84f, h * .58f)
+                stick(.12f, .50f, .18f, .50f)
+                stick(.31f, .32f, .31f, .68f)
+                stick(.49f, .16f, .49f, .84f)
+                stick(.67f, .30f, .67f, .70f)
+                stick(.84f, .42f, .84f, .58f)
             }
             else -> {
-                val p = Path().apply {
-                    moveTo(w * .14f, h * .39f)
-                    lineTo(w * .34f, h * .39f)
-                    lineTo(w * .58f, h * .20f)
-                    lineTo(w * .58f, h * .80f)
-                    lineTo(w * .34f, h * .61f)
-                    lineTo(w * .14f, h * .61f)
-                    close()
-                }
-                drawPath(p, color, style = stroke)
-                drawArc(
-                    color, -52f, 104f, false,
-                    topLeft = Offset(w * .53f, h * .31f),
-                    size = Size(w * .28f, h * .38f),
-                    style = stroke,
-                )
-                drawArc(
-                    color, -52f, 104f, false,
-                    topLeft = Offset(w * .55f, h * .16f),
-                    size = Size(w * .40f, h * .68f),
-                    style = stroke,
-                )
+                moveTo(w * .14f, h * .39f)
+                lineTo(w * .34f, h * .39f)
+                lineTo(w * .58f, h * .20f)
+                lineTo(w * .58f, h * .80f)
+                lineTo(w * .34f, h * .61f)
+                lineTo(w * .14f, h * .61f)
+                close()
+                addArc(Rect(w * .53f, h * .31f, w * .81f, h * .69f), -52f, 104f)
+                addArc(Rect(w * .55f, h * .16f, w * .95f, h * .84f), -52f, 104f)
             }
         }
     }
+    onDrawBehind { drawPath(figure, mark.ink.value, style = line) }
+}
+
+/** 线性音频向量图标：使用 dp 转换线宽，确保在 320-600dpi 真机上饱满清晰；每枚图标是一条建好就不变的路径。 */
+@Composable
+private fun FlowGlyph(kind: String, color: State<Color>) {
+    Spacer(Modifier.size(22.dp).drawCached(FlowMark(kind, color), FlowMarkDraw))
+}
+
+private val FlowArrowDraw: CacheDrawScope.(State<Color>) -> DrawResult = { ink ->
+    val y = size.height / 2f
+    val inset = 3.dp.toPx()
+    val head = 4.2.dp.toPx()
+    val endX = (size.width - inset).coerceAtLeast(inset + 4f)
+    val line = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val arrow = Path().apply {
+        moveTo(inset, y)
+        lineTo(endX, y)
+        moveTo(endX - head, y - head * .78f)
+        lineTo(endX, y)
+        lineTo(endX - head, y + head * .78f)
+    }
+    onDrawBehind { drawPath(arrow, ink.value, style = line) }
 }
 
 /** 方向性信号链路箭头连接线：严格对齐 52dp 圆心，左右对称留白 + 清晰右向箭头，0 持续动画开销。 */
@@ -788,7 +792,7 @@ fun FlowConnector(
     modifier: Modifier = Modifier,
 ) {
     val reduceMotion = LocalGlassReduceMotion.current
-    val lineColor by animateColorAsState(
+    val lineColor = animateColorAsState(
         targetValue = when {
             fault -> GlassPalette.Danger.copy(alpha = .78f)
             active -> GlassPalette.Ok.copy(alpha = .82f)
@@ -797,31 +801,5 @@ fun FlowConnector(
         animationSpec = if (reduceMotion) snap() else tween(260),
         label = "flow-line-color-$delayMillis",
     )
-    Canvas(modifier.height(52.dp)) {
-        val y = size.height / 2f
-        val sw = 1.6.dp.toPx()
-        val inset = 3.dp.toPx()
-        val arrowLen = 4.2.dp.toPx()
-        val startX = inset
-        val endX = (size.width - inset).coerceAtLeast(startX + 4f)
-        drawLine(
-            color = lineColor,
-            start = Offset(startX, y),
-            end = Offset(endX, y),
-            strokeWidth = sw,
-            cap = StrokeCap.Round,
-        )
-        val arrowPath = Path().apply {
-            moveTo(endX - arrowLen, y - arrowLen * .78f)
-            lineTo(endX, y)
-            lineTo(endX - arrowLen, y + arrowLen * .78f)
-        }
-        drawPath(
-            path = arrowPath,
-            color = lineColor,
-            style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-    }
+    Spacer(modifier.height(52.dp).isolateRedraw().drawCached(lineColor, FlowArrowDraw))
 }
-
-private fun accent(): Color = GlassPalette.Aurora().c1

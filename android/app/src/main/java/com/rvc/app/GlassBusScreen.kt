@@ -12,7 +12,6 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,15 +53,14 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -146,7 +144,8 @@ fun GlassBusScreen(
     val curRole = roles.firstOrNull { it.modelId == currentRoleId } ?: roles.firstOrNull()
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
 
-    val heroBorder by animateColorAsState(
+    // T-121：主卡的描边、投影与封面光圈都把渐变留到图层 / 绘制阶段读，启停那 450ms 里整张主卡不逐帧重组。
+    val heroBorder = animateColorAsState(
         targetValue = when {
             heroClay -> Color.Transparent
             heroFault -> GlassPalette.Danger.copy(alpha = .55f)
@@ -209,7 +208,7 @@ fun GlassBusScreen(
                                 onGoModel = onGoModel,
                             )
                         }
-                        val heroElevation by animateDpAsState(
+                        val heroElevation = animateDpAsState(
                             targetValue = when {
                                 running -> 16.dp
                                 heroClay -> 10.dp
@@ -261,7 +260,7 @@ fun GlassBusScreen(
                                                 )
                                                 .clip(heroShape)
                                                 .background(GlassPalette.Surface)
-                                                .border(1.dp, heroBorder, heroShape)
+                                                .fadingRim(heroShape, 1.dp, heroBorder)
                                         },
                                     )
                                     .busHeroGlow(BusHomeGeometry.heroGlowRadiusDp(screenWidthDp))
@@ -277,7 +276,7 @@ fun GlassBusScreen(
                                     animationSpec = if (reduceMotion) snap() else tween(160),
                                     label = "bus-role-press",
                                 )
-                                val avatarHalo by animateColorAsState(
+                                val avatarHalo = animateColorAsState(
                                     targetValue = GlassPalette.busCoverHalo(running = running, fault = heroFault),
                                     animationSpec = if (reduceMotion) snap() else tween(280),
                                     label = "avatar-halo",
@@ -934,27 +933,28 @@ private fun EngineModeLine(mode: String?, ctxOk: String?, failReason: String?) {
     }
 }
 
+private data class ActionMark(val running: Boolean, val ink: Color)
+
+private val ActionMarkDraw: CacheDrawScope.(ActionMark) -> DrawResult = { mark ->
+    val w = size.width
+    val h = size.height
+    val corner = CornerRadius(2.2.dp.toPx())
+    val play = Path().apply {
+        moveTo(w * .36f, h * .20f)
+        lineTo(w * .80f, h * .50f)
+        lineTo(w * .36f, h * .80f)
+        close()
+    }
+    onDrawBehind {
+        if (mark.running) drawRoundRect(mark.ink, Offset(w * .24f, h * .24f), Size(w * .52f, h * .52f), corner)
+        else drawPath(play, mark.ink)
+    }
+}
+
 /** 播放/停止向量图标 */
 @Composable
 private fun BusActionGlyph(running: Boolean, color: Color) {
-    Canvas(Modifier.size(16.dp)) {
-        if (running) {
-            drawRoundRect(
-                color = color,
-                topLeft = Offset(size.width * .24f, size.height * .24f),
-                size = Size(size.width * .52f, size.height * .52f),
-                cornerRadius = CornerRadius(2.2.dp.toPx()),
-            )
-        } else {
-            val path = Path().apply {
-                moveTo(size.width * .36f, size.height * .20f)
-                lineTo(size.width * .80f, size.height * .50f)
-                lineTo(size.width * .36f, size.height * .80f)
-                close()
-            }
-            drawPath(path, color)
-        }
-    }
+    Spacer(Modifier.size(16.dp).drawCached(ActionMark(running, color), ActionMarkDraw))
 }
 
 /** 电平表单元：标签 + 等宽数字 dB（4Hz 叶子文本，靠右对齐）+ 16 段 LED 玻璃槽（绘制阶段 20Hz）。 */

@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.CacheDrawModifierNode
 import androidx.compose.ui.draw.CacheDrawScope
@@ -20,9 +21,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.node.DelegatingNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
@@ -65,9 +69,54 @@ private class DrawCachedNode<K : Any>(
     }
 }
 
+private val EmptyLayer: GraphicsLayerScope.() -> Unit = {}
+
+/**
+ * 自成一层：每秒要重画几十次的小块（波形、刻度、滑块、连线）单独录制，数值一变只重录这一小块，
+ * 不带着整张卡片上的字和图一起重录。这一层不裁切、不改透明度，所以不会离屏。
+ */
+internal fun Modifier.isolateRedraw(): Modifier = graphicsLayer(EmptyLayer)
+
+/**
+ * 整块淡入淡出。有投影的两档整层合成，投影才会跟着一起淡；纯平档没有投影，透明度直接乘到每一笔上，不为它开离屏缓冲。
+ */
+internal fun GraphicsLayerScope.fadeTo(alpha: Float) {
+    this.alpha = alpha
+    if (GlassPalette.flatMaterial()) compositingStrategy = CompositingStrategy.ModulateAlpha
+}
+
 /** 全站唯一的投影入口：纯平档一律不投影，也就不多建那一层；裁切仍由调用方自己的 clip 负责。 */
 internal fun Modifier.materialShadow(elevation: Dp, shape: Shape, ambient: Color, spot: Color = ambient): Modifier =
     if (elevation <= 0.dp || GlassPalette.flatMaterial()) this else shadow(elevation, shape, ambientColor = ambient, spotColor = spot)
+
+/** 高度会渐变的投影：高度只在图层里读，渐变期间不重组、不重录卡片内容。 */
+internal fun Modifier.materialShadow(elevation: State<Dp>, shape: Shape, ambient: Color, spot: Color = ambient): Modifier =
+    if (GlassPalette.flatMaterial()) this else graphicsLayer {
+        shadowElevation = elevation.value.toPx()
+        this.shape = shape
+        ambientShadowColor = ambient
+        spotShadowColor = spot
+    }
+
+/** 颜色会渐变的描边。 */
+private data class FadingRim(val shape: Shape, val width: Dp, val color: State<Color>)
+
+private val FadingRimDraw: CacheDrawScope.(FadingRim) -> DrawResult = { rim ->
+    val outline = rim.shape.createOutline(size, layoutDirection, this)
+    // 以轮廓为中线画双倍宽，外面一半由前面的 clip 收掉。
+    val stroke = Stroke(rim.width.toPx() * 2f)
+    onDrawWithContent {
+        drawContent()
+        drawOutline(outline, rim.color.value, style = stroke)
+    }
+}
+
+/**
+ * 颜色会渐变的描边，放在同一个形状的 `clip` 之后。颜色只在绘制阶段读，渐变期间不重组；
+ * 连续圆角也直接描路径——`border` 遇到这种形状会先画进一张和卡片一样大的位图，颜色每变一次就重画、重新上传一次。
+ */
+internal fun Modifier.fadingRim(shape: Shape, width: Dp, color: State<Color>): Modifier =
+    drawCached(FadingRim(shape, width, color), FadingRimDraw)
 
 /** 纯平档的卡面：一层纯色加一条细线。 */
 internal fun Modifier.flatPanel(shape: Shape, rim: Color): Modifier =

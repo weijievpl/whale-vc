@@ -48,10 +48,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -81,6 +87,8 @@ import com.rvc.app.GlassPalette
 import com.rvc.app.LocalGlassReduceMotion
 import com.rvc.app.WhaleRadius
 import com.rvc.app.WhaleType
+import com.rvc.app.drawCached
+import com.rvc.app.isolateRedraw
 import com.rvc.app.soundboard.SoundPadPlayer
 import com.rvc.app.soundboard.SoundPadPolicy
 import com.rvc.app.soundboard.SoundboardLibrary
@@ -173,6 +181,7 @@ internal fun IslandConsole(
                 .graphicsLayer {
                     translationX = IslandMorph.centerX(motion.form, panelWidthPx.toFloat(), seed()) - size.width / 2f
                     alpha = IslandMorph.seedAlpha(motion.form)
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
                 }
                 .clearAndSetSemantics {},
         )
@@ -412,7 +421,10 @@ internal fun IslandCollapsedCapsule(
             sideColumnDp = sideColumnDp,
             live = true,
             faded = autoFaded,
-            modifier = Modifier.graphicsLayer { alpha = IslandMorph.contentAlpha(motion.form) },
+            modifier = Modifier.graphicsLayer {
+                alpha = IslandMorph.contentAlpha(motion.form)
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+            },
         )
     }
 }
@@ -444,7 +456,10 @@ private fun IslandCapsuleFace(
         Box(
             modifier
                 .size(IslandCapsuleLayout.MICRO_DOT_DP.dp)
-                .graphicsLayer { alpha = breath?.value ?: 0.85f }
+                .graphicsLayer {
+                    alpha = breath?.value ?: 0.85f
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                }
                 .background(GlassPalette.IslandConsoleText, CircleShape),
         )
         return
@@ -518,7 +533,7 @@ private fun ActionPill(label: String, selected: Boolean = false, selectable: Boo
 /**
  * 【第三波 6b】收起态右栏 3 柱实时电平。只在变声运行中、亮屏、胶囊未淡出时以 ≤20Hz 只读
  * AppAudioPreview 的 @Volatile 输入电平（不碰音频线程），写进预分配的三柱数组后只递增一个绘制节拍；
- * 节拍只在 drawBehind 里读取：每次只重绘这块 18×14dp 的小画布，不重组。灭屏 / 淡出 / 停止时零循环。
+ * 节拍只在 drawBehind 里读取：每次只重绘这块 18×14dp 的小画布（自成一层，不带着整颗胶囊重录），不重组。灭屏 / 淡出 / 停止时零循环。
  */
 @Composable
 private fun IslandLevelMeter(running: Boolean, faded: Boolean, live: Boolean) {
@@ -564,20 +579,38 @@ private fun IslandLevelMeter(running: Boolean, faded: Boolean, live: Boolean) {
     }
     val ink = if (running) GlassPalette.IslandAccentInk else GlassPalette.IslandConsoleText.copy(alpha = 0.45f)
     Spacer(
-        Modifier.size(width = 18.dp, height = 14.dp).drawBehind {
+        Modifier.size(width = 18.dp, height = 14.dp).isolateRedraw().drawBehind {
             tick.intValue // 绘制阶段读取：只重绘这块小画布
             val barW = size.width / 5f
             for (i in 0 until IslandMeterPolicy.BARS) {
                 val h = size.height * IslandMeterPolicy.barFraction(bars[i])
                 drawRoundRect(
                     color = ink,
-                    topLeft = androidx.compose.ui.geometry.Offset(barW * (i * 2), (size.height - h) / 2f),
-                    size = androidx.compose.ui.geometry.Size(barW, h),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW / 2f),
+                    topLeft = Offset(barW * (i * 2), (size.height - h) / 2f),
+                    size = Size(barW, h),
+                    cornerRadius = CornerRadius(barW / 2f),
                 )
             }
         },
     )
+}
+
+private data class EngineMark(val running: Boolean, val ink: Color)
+
+private val EngineMarkDraw: CacheDrawScope.(EngineMark) -> DrawResult = { mark ->
+    val w = size.width
+    val h = size.height
+    val corner = CornerRadius(w * .12f)
+    val play = Path().apply {
+        moveTo(w * .30f, h * .16f)
+        lineTo(w * .86f, h * .50f)
+        lineTo(w * .30f, h * .84f)
+        close()
+    }
+    onDrawBehind {
+        if (mark.running) drawRoundRect(mark.ink, Offset(w * .2f, h * .2f), Size(w * .6f, h * .6f), corner)
+        else drawPath(play, mark.ink)
+    }
 }
 
 /** 【第三波 6c】大号圆形启停主按钮：停止态主色实心 + 播放三角，运行态绿环 + 停止方块；读屏报告动作与运行状态。 */
@@ -600,28 +633,7 @@ private fun IslandEngineButton(running: Boolean, stateText: String, onClick: () 
             },
         contentAlignment = Alignment.Center,
     ) {
-        Spacer(
-            Modifier.size(20.dp).drawBehind {
-                val w = size.width
-                val h = size.height
-                if (running) {
-                    drawRoundRect(
-                        color = glyph,
-                        topLeft = androidx.compose.ui.geometry.Offset(w * .2f, h * .2f),
-                        size = androidx.compose.ui.geometry.Size(w * .6f, h * .6f),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * .12f),
-                    )
-                } else {
-                    val path = androidx.compose.ui.graphics.Path().apply {
-                        moveTo(w * .30f, h * .16f)
-                        lineTo(w * .86f, h * .50f)
-                        lineTo(w * .30f, h * .84f)
-                        close()
-                    }
-                    drawPath(path, glyph)
-                }
-            },
-        )
+        Spacer(Modifier.size(20.dp).drawCached(EngineMark(running, glyph), EngineMarkDraw))
     }
 }
 

@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -251,12 +252,15 @@ private fun WhaleBottomBarTab(
                 .graphicsLayer {
                     val f = highlight()
                     alpha = if (f.isNaN()) (if (selected) 0f else 1f) else 1f - f
+                    // 图标和字互不重叠，透明度直接乘到每一笔上，滑动时不必为每一格开离屏缓冲。
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
                 },
         ) { content(index, false) }
         Box(
             Modifier.graphicsLayer {
                 val f = highlight()
                 alpha = if (f.isNaN()) (if (selected) 1f else 0f) else f
+                compositingStrategy = CompositingStrategy.ModulateAlpha
             },
         ) { content(index, true) }
     }

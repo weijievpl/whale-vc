@@ -40,7 +40,8 @@ class MaterialTierGuardTest {
         assertEquals(setOf("MaterialSurface.kt"), sources().filterValues { raw.containsMatchIn(it) }.keys)
         assertEquals(1, raw.findAll(src("MaterialSurface.kt")).count())
         assertTrue(src("MaterialSurface.kt").contains("if (elevation <= 0.dp || GlassPalette.flatMaterial()) this else shadow("))
-        assertFalse("也不从图层里绕过去", sources().values.any { it.contains("shadowElevation") })
+        assertEquals("也不从图层里绕过去", setOf("MaterialSurface.kt"), usersOf("shadowElevation"))
+        assertTrue("会渐变的投影同样听档位的", src("MaterialSurface.kt").contains("if (GlassPalette.flatMaterial()) this else graphicsLayer {\n        shadowElevation = elevation.value.toPx()"))
     }
 
     /** 红线：三档都没有模糊、没有背景采样、没有离屏层；许可证页里的库名不算。 */

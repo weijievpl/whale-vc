@@ -44,9 +44,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -54,6 +57,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -117,7 +122,7 @@ internal fun CalibrationRecorderSheet(
     var startRequests by remember { mutableIntStateOf(0) }
     val cancelled = remember { AtomicBoolean(false) }
     val ring = remember { WaveformRing() }
-    // 帧时钟与计时：只在 Canvas 绘制阶段读，录音中逐帧重画、不重组。
+    // 帧时钟与计时：只在绘制阶段读，录音中逐帧重画、不重组。
     val frameNanos = remember { mutableLongStateOf(0L) }
     val recordedBeforeMs = remember { mutableLongStateOf(0L) }
     val segmentStartNanos = remember { mutableLongStateOf(0L) }
@@ -128,6 +133,8 @@ internal fun CalibrationRecorderSheet(
         val inSegment = if (start > 0L && now > start) ((now - start) / 1_000_000L).coerceAtMost(segmentCapMs.longValue) else 0L
         return recordedBeforeMs.longValue + inSegment
     }
+
+    val elapsedNow = remember { { elapsedMs(frameNanos.longValue) } }
 
     fun stopRecording(message: String?) {
         cancelled.set(true)
@@ -283,13 +290,11 @@ internal fun CalibrationRecorderSheet(
                 color = GlassPalette.Ink,
             )
             // 大号等宽计时：在绘制阶段读帧时钟，跳字不重组。
-            Box(
+            Spacer(
                 Modifier.fillMaxWidth().height(56.dp)
                     .semantics { contentDescription = "录音计时" }
-                    .drawBehind {
-                        val layout = measurer.measure(RecorderClock.format(elapsedMs(frameNanos.longValue)), timerStyle)
-                        drawText(layout, topLeft = Offset((size.width - layout.size.width) / 2f, (size.height - layout.size.height) / 2f))
-                    },
+                    .isolateRedraw()
+                    .drawCached(ClockFace(measurer, timerStyle, elapsedNow), ClockFaceDraw),
             )
             Text(
                 CalibrationPrompter.segmentTag(cue),
@@ -315,7 +320,7 @@ internal fun CalibrationRecorderSheet(
                 textAlign = TextAlign.Center,
                 maxLines = 2,
             )
-            RecorderWaveform(ring, frameNanos, ::elapsedMs)
+            RecorderWaveform(ring, elapsedNow)
             Row(
                 Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
@@ -365,7 +370,8 @@ private fun BreathingPrompt(text: String, breathing: Boolean) {
     val modifier = if (breathing) {
         val transition = rememberInfiniteTransition(label = "prompt-breath")
         val alpha = transition.animateFloat(0.72f, 1f, infiniteRepeatable(tween(1_600), RepeatMode.Reverse), label = "prompt-alpha")
-        Modifier.graphicsLayer { this.alpha = alpha.value }
+        // 这一层只有一段字，透明度直接乘上去，不为它开离屏缓冲。
+        Modifier.graphicsLayer { this.alpha = alpha.value; compositingStrategy = CompositingStrategy.ModulateAlpha }
     } else Modifier
     Text(
         text,
@@ -377,30 +383,69 @@ private fun BreathingPrompt(text: String, breathing: Boolean) {
     )
 }
 
-/**
- * 实时滚动柱状波形：每 40ms 一根柱，按录音时长定位，新柱从中轴播放头处出现并向左滚；
- * 播放头右侧是还没录到的部分（一条细基线）；底部整秒刻度 00:00 / 00:01 随之滚动。全部在绘制阶段完成。
- */
-@Composable
-private fun RecorderWaveform(
-    ring: WaveformRing,
-    frameNanos: androidx.compose.runtime.MutableLongState,
-    elapsedMs: (Long) -> Long,
-) {
-    val measurer = rememberTextMeasurer()
-    val tickStyle = TextStyle(fontSize = WhaleType.Micro, fontFeatureSettings = "tnum", color = GlassPalette.waveformTick())
-    Canvas(
-        Modifier.fillMaxWidth().height(132.dp).clearAndSetSemantics { contentDescription = "实时声音波形" },
-    ) {
-        val elapsed = elapsedMs(frameNanos.longValue)
-        val pitch = 4.dp.toPx()
-        val pxPerMs = pitch / VoiceCalibrationLevel.CHUNK_MS
-        val tickArea = 22.dp.toPx()
-        val waveH = size.height - tickArea
-        val midY = waveH / 2f
-        val playheadX = size.width / 2f
-        val barColor = GlassPalette.waveformBar()
-        drawLine(GlassPalette.waveformTick(), Offset(playheadX, midY), Offset(size.width, midY), 1.dp.toPx())
+/** 计时要用到的一切；[elapsedMs] 只在绘制阶段读。 */
+private data class ClockFace(val measurer: TextMeasurer, val style: TextStyle, val elapsedMs: () -> Long)
+
+private val ClockFaceDraw: CacheDrawScope.(ClockFace) -> DrawResult = { face ->
+    val glyphs = Array(RecorderClock.GLYPHS.length) { face.measurer.measure(RecorderClock.GLYPHS[it].toString(), face.style) }
+    // 数字一律占同样宽的格子：字体就算没有等宽数字，跳字时也不左右晃。
+    val cell = (0..9).maxOf { glyphs[it].size.width }
+    val left = (size.width - 6 * cell - glyphs[10].size.width - glyphs[11].size.width) / 2f
+    val top = (size.height - glyphs[0].size.height) / 2f
+    onDrawBehind {
+        val ms = face.elapsedMs()
+        var x = left
+        for (slot in 0 until RecorderClock.SLOTS) {
+            val index = RecorderClock.glyphAt(ms, slot)
+            val glyph = glyphs[index]
+            val width = if (index < 10) cell else glyph.size.width
+            drawText(glyph, topLeft = Offset(x + (width - glyph.size.width) / 2f, top))
+            x += width
+        }
+    }
+}
+
+/** 整秒刻度的字：每个数只排一次版。 */
+private class SecondLabels(private val measurer: TextMeasurer, private val style: TextStyle) {
+    private val laidOut = ArrayList<TextLayoutResult>()
+
+    fun of(second: Int): TextLayoutResult {
+        while (laidOut.size <= second) laidOut += measurer.measure(RecorderClock.tickLabel(laidOut.size), style)
+        return laidOut[second]
+    }
+}
+
+/** 波形要用到的一切；[ring] 与 [elapsedMs] 只在绘制阶段读。 */
+private data class RecorderWave(
+    val ring: WaveformRing,
+    val elapsedMs: () -> Long,
+    val measurer: TextMeasurer,
+    val label: TextStyle,
+    val bar: Color,
+    val tick: Color,
+    val head: Color,
+)
+
+private val RecorderWaveDraw: CacheDrawScope.(RecorderWave) -> DrawResult = { wave ->
+    val ring = wave.ring
+    val pitch = 4.dp.toPx()
+    val pxPerMs = pitch / VoiceCalibrationLevel.CHUNK_MS
+    val waveH = size.height - 22.dp.toPx()
+    val midY = waveH / 2f
+    val playheadX = size.width / 2f
+    val hairline = 1.dp.toPx()
+    val barWidth = 3.dp.toPx()
+    val headWidth = 2.dp.toPx()
+    val headDot = 4.dp.toPx()
+    val tickTop = waveH + 2.dp.toPx()
+    val tickFoot = waveH + 7.dp.toPx()
+    val labelTop = waveH + 8.dp.toPx()
+    val leftSpanMs = (playheadX / pxPerMs).toLong()
+    val rightSpanMs = ((size.width - playheadX) / pxPerMs).toLong()
+    val labels = SecondLabels(wave.measurer, wave.label)
+    onDrawBehind {
+        val elapsed = wave.elapsedMs()
+        drawLine(wave.tick, Offset(playheadX, midY), Offset(size.width, midY), hairline)
         val count = ring.count
         var back = 0
         while (back < count && back < ring.capacity) {
@@ -408,23 +453,43 @@ private fun RecorderWaveform(
             val x = (playheadX - (elapsed - (index + 0.5f) * VoiceCalibrationLevel.CHUNK_MS) * pxPerMs).coerceAtMost(playheadX)
             if (x < -pitch) break
             val h = VoiceCalibrationLevel.barFraction(ring.fromNewest(back)) * waveH * 0.92f
-            drawLine(barColor, Offset(x, midY - h / 2f), Offset(x, midY + h / 2f), 3.dp.toPx(), cap = StrokeCap.Round)
+            drawLine(wave.bar, Offset(x, midY - h / 2f), Offset(x, midY + h / 2f), barWidth, cap = StrokeCap.Round)
             back++
         }
-        val tickColor = GlassPalette.waveformTick()
-        val rightSpanMs = ((size.width - playheadX) / pxPerMs).toLong()
-        var second = RecorderClock.firstTickSecond(elapsed, (playheadX / pxPerMs).toLong())
+        var second = RecorderClock.firstTickSecond(elapsed, leftSpanMs)
         while (second * 1_000L <= elapsed + rightSpanMs) {
             val x = playheadX - (elapsed - second * 1_000L) * pxPerMs
-            drawLine(tickColor, Offset(x, waveH + 2.dp.toPx()), Offset(x, waveH + 7.dp.toPx()), 1.dp.toPx())
-            val label = measurer.measure(RecorderClock.tickLabel(second), tickStyle)
-            drawText(label, topLeft = Offset(x - label.size.width / 2f, waveH + 8.dp.toPx()))
+            drawLine(wave.tick, Offset(x, tickTop), Offset(x, tickFoot), hairline)
+            val label = labels.of(second)
+            drawText(label, topLeft = Offset(x - label.size.width / 2f, labelTop))
             second++
         }
-        val head = GlassPalette.waveformPlayhead()
-        drawLine(head, Offset(playheadX, 4.dp.toPx()), Offset(playheadX, waveH), 2.dp.toPx())
-        drawCircle(head, radius = 4.dp.toPx(), center = Offset(playheadX, 4.dp.toPx()))
+        drawLine(wave.head, Offset(playheadX, headDot), Offset(playheadX, waveH), headWidth)
+        drawCircle(wave.head, radius = headDot, center = Offset(playheadX, headDot))
     }
+}
+
+/**
+ * 实时滚动柱状波形：每 40ms 一根柱，按录音时长定位，新柱从中轴播放头处出现并向左滚；
+ * 播放头右侧是还没录到的部分（一条细基线）；底部整秒刻度 00:00 / 00:01 随之滚动。
+ * 录音中逐帧重画，全部在绘制阶段完成；尺寸换算与刻度的字只算一次。
+ */
+@Composable
+private fun RecorderWaveform(ring: WaveformRing, elapsedMs: () -> Long) {
+    val wave = RecorderWave(
+        ring = ring,
+        elapsedMs = elapsedMs,
+        measurer = rememberTextMeasurer(),
+        label = TextStyle(fontSize = WhaleType.Micro, fontFeatureSettings = "tnum", color = GlassPalette.waveformTick()),
+        bar = GlassPalette.waveformBar(),
+        tick = GlassPalette.waveformTick(),
+        head = GlassPalette.waveformPlayhead(),
+    )
+    Spacer(
+        Modifier.fillMaxWidth().height(132.dp).clearAndSetSemantics { contentDescription = "实时声音波形" }
+            .isolateRedraw()
+            .drawCached(wave, RecorderWaveDraw),
+    )
 }
 
 /** 居中大号红底圆角胶囊：录制 / 停止（≥56dp，按下在 graphicsLayer 里缩放反馈）。 */
@@ -438,10 +503,10 @@ private fun RecordButton(recording: Boolean, enabled: Boolean, label: String, on
             .graphicsLayer {
                 scaleX = scale.value
                 scaleY = scale.value
-                alpha = if (enabled) 1f else 0.45f
             }
             .clip(GlassPalette.PillShape)
-            .background(GlassPalette.recordButtonFill())
+            // 不可用时只淡底色，字不跟着变淡；也不必为整颗按钮开离屏缓冲。
+            .background(GlassPalette.recordButtonFill().let { if (enabled) it else it.copy(alpha = it.alpha * 0.45f) })
             .clickable(
                 interactionSource = interaction,
                 indication = null,

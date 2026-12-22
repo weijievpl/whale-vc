@@ -6,6 +6,7 @@ package com.rvc.app
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -46,12 +47,15 @@ class MaterialSurfaceTest {
      */
     @Test fun rebuildingACardChangesNothing() {
         val source = MutableInteractionSource()
+        val fading = mutableStateOf(Color.Black)
         everyLook { look ->
             val pieces: List<() -> Modifier> = listOf(
                 { Modifier.whaleGroupSurface() },
                 { Modifier.materialEdge(shape, rim = 1.dp) },
                 { Modifier.materialPress(shape, source, rim = 1.dp) },
                 { Modifier.materialShadow(8.dp, shape, Color.Black) },
+                { Modifier.isolateRedraw() },
+                { Modifier.fadingRim(shape, 1.dp, fading) },
                 { Modifier.primaryCoralSurface(shape) },
                 { Modifier.heroCtaSurface(running = true, fault = true, shape = shape) },
                 { Modifier.claySculptedSurface(shape, accentRim = GlassPalette.Primary) },
@@ -89,15 +93,18 @@ class MaterialSurfaceTest {
 
     /** 投影要多建一层，雾面要多铺一整屏：纯平档都不要。 */
     @Test fun theFlatTierBuildsNoShadowAndNoGlow() {
+        val lift = mutableStateOf(8.dp)
         everyLook { look ->
             assertSame("高度为零就不投影：$look", Modifier, Modifier.materialShadow(0.dp, shape, Color.Black))
             if (GlassPalette.material.tier == MaterialTier.LOW) {
                 assertSame(look, Modifier, Modifier.materialShadow(8.dp, shape, Color.Black))
+                assertSame("会渐变的投影也一样：$look", Modifier, Modifier.materialShadow(lift, shape, Color.Black))
                 assertSame(look, Modifier, Modifier.busHeroGlow(240f))
                 assertEquals("三套材质都是同一种实色卡", Modifier.flatPanel(shape, GlassPalette.LineStrong), Modifier.claySculptedSurface(shape))
                 assertEquals(Modifier.flatPanel(shape, GlassPalette.LineStrong), Modifier.engPanelSurface(shape))
             } else {
                 assertNotEquals(look, Modifier, Modifier.materialShadow(8.dp, shape, Color.Black))
+                assertNotEquals(look, Modifier, Modifier.materialShadow(lift, shape, Color.Black))
                 assertNotEquals(look, Modifier, Modifier.busHeroGlow(240f))
             }
         }

@@ -253,7 +253,10 @@ private fun VoiceDialControl(
         val groove = GlassPalette.sliderGroove()
         val knob = GlassPalette.sliderThumb()
         val resting = dial.fraction(value)
-        Canvas(Modifier.fillMaxWidth().height(BusHomeGeometry.DIAL_TRACK_DP.dp)) {
+        val density = LocalDensity.current
+        val ring = remember(density) { Stroke(with(density) { 2.dp.toPx() }) }
+        // T-121：自成一层，拖动时只重录这一小条，不带着三支滑杆的字一起重录。
+        Canvas(Modifier.fillMaxWidth().height(BusHomeGeometry.DIAL_TRACK_DP.dp).isolateRedraw()) {
             val r = 6.dp.toPx().coerceAtMost(size.width / 2f)
             val fraction = if (dragging) live.floatValue else resting
             fun at(f: Float): Offset = (r + (size.width - 2f * r) * f).let { Offset(if (rtl) size.width - it else it, center.y) }
@@ -262,7 +265,7 @@ private fun VoiceDialControl(
             drawLine(groove, at(0f), at(1f), 4.dp.toPx(), StrokeCap.Round)
             drawLine(mark, from, to, 4.dp.toPx(), StrokeCap.Round)
             drawCircle(knob, r, to)
-            drawCircle(mark, r - 1.dp.toPx(), to, style = Stroke(2.dp.toPx()))
+            drawCircle(mark, r - 1.dp.toPx(), to, style = ring)
         }
     }
 }

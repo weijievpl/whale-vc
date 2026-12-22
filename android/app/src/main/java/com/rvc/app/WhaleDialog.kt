@@ -245,7 +245,7 @@ internal fun WhaleSheet(
                     .onSizeChanged { sheetHeightPx = it.height }
                     .graphicsLayer {
                         translationY = (1f - enter.value) * 80.dp.toPx() + dragPx
-                        alpha = 0.4f + 0.6f * enter.value
+                        fadeTo(0.4f + 0.6f * enter.value)
                     }
                     .clip(shape)
                     // 滚动抽屉里是一组组卡片：抽屉铺页面底色，卡片才浮得出来；其余抽屉直接放控件，用卡片底色。

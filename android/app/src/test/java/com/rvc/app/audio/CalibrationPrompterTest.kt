@@ -87,10 +87,13 @@ class CalibrationPrompterTest {
         assertTrue(sheet.contains("segment(CalibrationPrompter.fine(i, CalibrationPrompter.Phase.RECORDING), style.seconds)"))
         val frame = sheet.substringAfter("LaunchedEffect(stage) {").substringBefore("\n    }\n")
         assertTrue("只在录音中推进帧时钟", frame.contains("if (stage == RecorderStage.RECORDING) while (true) withFrameNanos { frameNanos.longValue = it }"))
-        assertTrue("等宽大号计时在绘制阶段读帧时钟",
-            sheet.contains(".drawBehind {") && sheet.contains("RecorderClock.format(elapsedMs(frameNanos.longValue))") && sheet.contains("fontFeatureSettings = \"tnum\""))
-        val wave = sheet.substringAfter("private fun RecorderWaveform(").substringBefore("\n}\n")
-        assertTrue("纯 Canvas 波形", wave.contains("Canvas(") && wave.contains("elapsedMs(frameNanos.longValue)") && wave.contains("ring.fromNewest(back)"))
+        assertTrue("帧时钟只经过这一个读数口", sheet.contains("val elapsedNow = remember { { elapsedMs(frameNanos.longValue) } }"))
+        val clock = sheet.substringAfter("private val ClockFaceDraw").substringBefore("\n}\n")
+        assertTrue("等宽大号计时在绘制阶段读帧时钟，十二个字形只排一次版",
+            clock.indexOf("face.measurer.measure(") in 0 until clock.indexOf("onDrawBehind {") &&
+                clock.indexOf("face.elapsedMs()") > clock.indexOf("onDrawBehind {") && sheet.contains("fontFeatureSettings = \"tnum\""))
+        val wave = sheet.substringAfter("private val RecorderWaveDraw").substringBefore("\n}\n").substringAfter("onDrawBehind {")
+        assertTrue("波形在绘制阶段读帧时钟与真实电平", wave.contains("wave.elapsedMs()") && wave.contains("ring.fromNewest(back)"))
         assertFalse("零模糊", sheet.contains("blur(") || sheet.contains("Haze") || sheet.contains("layerBackdrop"))
         val button = sheet.substringAfter("private fun RecordButton(").substringBefore("\n}\n")
         assertTrue("红色大胶囊 ≥56dp，按压在 graphicsLayer 里",

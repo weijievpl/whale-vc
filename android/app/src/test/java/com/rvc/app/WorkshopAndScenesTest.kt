@@ -76,11 +76,14 @@ class WorkshopAndScenesTest {
     }
 
     @Test fun reelIsAnHonestProgressBarNotAFakeWaveform() {
-        val reel = src("GlassOfflineConvert.kt").substringAfter("private fun WorkshopReel(").substringBefore("\n}\n")
-        assertTrue("没有任务时停在 0", reel.contains("else -> 0f"))
-        assertTrue("进度只在绘制阶段读", reel.indexOf("progress()") > reel.indexOf("Canvas("))
-        assertTrue("读屏听得到进度", reel.contains("contentDescription = \"转换进度\"") && reel.contains("progressBarRangeInfo = ProgressBarRangeInfo("))
-        for (fake in listOf("Random", "sin(", "cos(")) assertFalse("不画编出来的波形：$fake", reel.contains(fake))
+        val text = src("GlassOfflineConvert.kt")
+        val reel = text.substringAfter("private fun WorkshopReel(").substringBefore("\n}\n")
+        val scale = text.substringAfter("private fun ReelProgressScale(").substringBefore("\n}\n")
+        val draw = text.substringAfter("private val ReelScaleDraw").substringBefore("\n}\n")
+        assertTrue("没有任务时停在 0", scale.contains("else -> 0f"))
+        assertTrue("过渡中的进度只在绘制阶段读", draw.indexOf("scale.done.value") > draw.indexOf("onDrawBehind {") && !scale.contains("done.value"))
+        assertTrue("读屏听得到进度", scale.contains("contentDescription = \"转换进度\"") && scale.contains("progressBarRangeInfo = ProgressBarRangeInfo("))
+        for (fake in listOf("Random", "sin(", "cos(")) assertFalse("不画编出来的波形：$fake", (reel + scale + draw).contains(fake))
         assertTrue("复古磁带插画浮在卡片上", reel.contains("AstraArtwork(AstraArt.Tape,") && reel.contains("plate = false"))
     }
 

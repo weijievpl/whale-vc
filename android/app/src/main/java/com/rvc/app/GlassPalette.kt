@@ -1,10 +1,8 @@
 package com.rvc.app
 
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
@@ -114,16 +112,7 @@ object GlassPalette {
     /** 主色上的文字/图标色：由 [ThemeAccentResolver] 按对比度推导，主色本身永不被改写。 */
     var OnPrimary: Color by mutableStateOf(Color(0xFFFFFFFF))
         private set
-    /** 原网页 `--acc`：角色封面/极光色，随当前模型 700ms 过渡；只给封面与极光，绝不进入 Primary。 */
-    var CoverAccent: Color by mutableStateOf(Color(0xFFFF5A3C))
-        private set
-
-    /** 仅由 Shell 在 SideEffect 中写入（角色过渡动画），不影响任何可操作控件的主色。 */
-    fun updateCoverAccent(color: Color) {
-        CoverAccent = color
-    }
-
-    /** 网页原型 MODELS 的强调色序；索引来自真实角色列表。 */
+    /** 网页原型 MODELS 的强调色序：设置页前五个可选强调色。换音色不改任何控件的颜色。 */
     fun accentForRole(index: Int): Color = listOf(
         Color(0xFFFF5A3C), Color(0xFF5B8CFF), Color(0xFF2FD3A6),
         Color(0xFFD56BFF), Color(0xFFFFB020),
@@ -133,7 +122,6 @@ object GlassPalette {
      * 当前材质展示的强调色。哑光保留模型换色，但向陶土琥珀收敛，避免在棕色
      * 底材上突然跳出高饱和蓝紫；工程和磨砂保持模型原色。
      */
-    /** 角色色仅用于 Aurora/封面；所有可操作控件固定使用珊瑚主色。 */
     fun displayAccent(): Color = Primary
 
     /**
@@ -258,14 +246,6 @@ object GlassPalette {
     /** 页面切换曲线 (.2,.8,.2,1) 近似 */
     const val EasePage = 220
 
-    // ============ frost 极光背景（.bgx 三色球 blur56px + 噪点 7%） ============
-    // 原型色值：--acc #ff5a3c / #6a5cff / #12c4b0；运行时 acc 跟随当前角色。
-    data class Aurora(
-        val c1: Color = CoverAccent,
-        val c2: Color = Color(0xFF6A5CFF),
-        val c3: Color = Color(0xFF12C4B0),
-    )
-
     // ===================== T-119：主卡光晕、波形、插画与失败恢复卡 =====================
 
     /** 鲸尾标志与输入波形的两种蓝绿，与桌面图标同一组；不随强调色变化。 */
@@ -332,32 +312,6 @@ object GlassPalette {
         "clay" -> Surface
         else -> Surface.copy(alpha = HeroAlpha)
     }
-
-    /**
-     * 极光背景画笔：三个大半径径向渐变叠在 Bg 上。
-     * 原型用 blur(56px) 的实色圆；Compose 用 radial gradient 中心到透明
-     * 近似（无 blur pass，但视觉等效）。
-     */
-    fun auroraBrush(a: Aurora = Aurora()): Brush = Brush.radialGradient(
-        colors = listOf(a.c1.copy(alpha = 0.55f), Color.Transparent),
-        center = Offset(0f, -40f),
-        radius = 620f,
-        tileMode = TileMode.Decal,
-    )
-
-    fun auroraBrush2(a: Aurora = Aurora()): Brush = Brush.radialGradient(
-        colors = listOf(a.c2.copy(alpha = 0.42f), Color.Transparent),
-        center = Offset(1000f, 700f),
-        radius = 560f,
-        tileMode = TileMode.Decal,
-    )
-
-    fun auroraBrush3(a: Aurora = Aurora()): Brush = Brush.radialGradient(
-        colors = listOf(a.c3.copy(alpha = 0.38f), Color.Transparent),
-        center = Offset(380f, 2400f),
-        radius = 520f,
-        tileMode = TileMode.Decal,
-    )
 
     /** 卡片边框：原型 color-mix(ink 12%) → LineStrong（必须动态读取，否则切浅色会滞留深色白边） */
     val cardBorder: Color get() = LineStrong
