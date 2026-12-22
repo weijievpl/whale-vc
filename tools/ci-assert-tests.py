@@ -164,7 +164,8 @@ import xml.etree.ElementTree as ET
 # T-108 N2 placement evidence: ORT profile parsing (Node *_kernel_time within model_run, dedup by provider+node_index) into CPU_ONLY / MIXED / QNN_ONLY_OBSERVED / UNKNOWN, NPU label only with evidence, CPU_ONLY records zero-partition cooldown, placement persisted per key (UNKNOWN never), route summary in telemetry (+4=1887); only increase.
 # T-108 N2b dual-session route bundle: candidate lease counted apart from the base QDQ (acquire/release on synth, revoke/retire on control, closes once after runs exit), lock-free measurement slots + run heartbeat, <=20 ms control loop driving the C1 fallback (slow / hard error / 2H request / 4H stuck / CPU-confirmed retire), swap retires A's candidate first and probes B's later within budget (+7=1894); only increase.
 # T-111 PR 1 layout rhythm: tnum on every live number, no monospace / half steps on pages, spacing scale ratchet, one card edge + hairline, floating-bar opacity + scroll clearance, workshop body scrolls between fixed title and button, long-name ellipsis, soundboard fits 360dp, one parameter vocabulary, latency readouts, shared 48dp buttons, honest onboarding buttons (+15=1909); only increase.
-DEFAULT_MIN_TESTS = 1909
+# T-111 PR 2 material consistency: six appearances parsed from applyTheme, tone inks >= 4.5:1 on card / page fog / neutral / own wash / well for default and arbitrary accents, greys, main button label, segment thumb vs track, badge glyph, white cover buttons, soft-fill ceiling; one segmented control, one status tag, one card surface, skin-following cover corners, two-line mini bar, page-tone grouped sheets, unknown permission never shown as granted (+22=1931); only increase.
+DEFAULT_MIN_TESTS = 1931
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

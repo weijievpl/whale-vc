@@ -1,0 +1,200 @@
+/*
+ * Copyright (C) 2026 WhaleVC contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+package com.rvc.app
+
+import com.rvc.app.ui.design.WhaleDynamicPalettePolicy as Policy
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 【T-111】六套外观（液态玻璃 / 哑光 / 工程 × 浅 / 深）的文字对比度。
+ * 基础色从 GlassPalette.applyTheme 的源码里读出来，再跑真实的推导函数：改动任何一个色值都会重新计算。
+ */
+class ThemeInkContrastTest {
+
+    private val palette = File("src/main/java/com/rvc/app/GlassPalette.kt").readText().replace("\r\n", "\n")
+
+    private inner class Theme(val skin: String, val light: Boolean, private val tokens: Map<String, Int>) {
+        val label = "$skin/${if (light) "浅" else "深"}"
+        operator fun get(token: String): Int = tokens.getValue(token)
+        val primary: Int = ThemeAccentResolver.skinDefaultPrimary(skin, light)
+        val surfaces = intArrayOf(this["Surface"], this["Bg"])
+        val neutralButton: Int = Policy.blendArgb(this["Surface"], this["Ink"], alphaOf("neutralFill", light))
+        /** 与 applyTheme 传给推导函数的同一组「只写字」的底。 */
+        val plain: IntArray = intArrayOf(neutralButton) +
+            (if (skin == "frost") FrostFogTokens.peakArgbs(light, this["Bg"]) else IntArray(0))
+        val well: Int = over(wells.getValue(skin to light), this["Surface"])
+        fun ink(tone: Int): Int = Policy.readableInkArgb(tone, surfaces, plain)
+    }
+
+    private val wells: Map<Pair<String, Boolean>, Int> = run {
+        val body = palette.substringAfter("fun wellBackground(): Color = when {").substringBefore("\n    }")
+        val values = Regex("Color\\(0x([0-9A-F]{8})\\)").findAll(body).map { it.groupValues[1].toLong(16).toInt() }.toList()
+        assertEquals("内凹槽应当正好六个色值", 6, values.size)
+        listOf("clay" to true, "clay" to false, "eng" to true, "eng" to false, "frost" to true, "frost" to false).zip(values).toMap()
+    }
+
+    private val themes: List<Theme> = run {
+        val body = palette.substringAfter("fun applyTheme(").substringBefore("Primary = Color(accent.primary)")
+        val (baseLight, baseDark) = lightAndDark(body)
+        val fogBase = assignments(block(body, "if (s == \"frost\" && light) {"))
+        listOf("frost", "clay", "eng").flatMap { skin ->
+            val (ownLight, ownDark) = if (skin == "frost") fogBase to emptyMap<String, Int>() else lightAndDark(block(body, "if (s == \"$skin\") {"))
+            listOf(Theme(skin, true, baseLight + ownLight), Theme(skin, false, baseDark + ownDark))
+        }
+    }
+
+    private fun lightAndDark(text: String): Pair<Map<String, Int>, Map<String, Int>> {
+        val light = block(text, "if (light) {")
+        return assignments(light) to assignments(block(text.substringAfter(light), "else {"))
+    }
+
+    private fun block(text: String, opening: String): String {
+        val at = text.indexOf(opening)
+        assertTrue("applyTheme 里找不到 $opening", at >= 0)
+        val from = at + opening.length
+        var depth = 1
+        for (i in from until text.length) {
+            if (text[i] == '{') depth++
+            if (text[i] == '}' && --depth == 0) return text.substring(from, i)
+        }
+        error("花括号不配平：$opening")
+    }
+
+    private fun assignments(text: String): Map<String, Int> =
+        Regex("\\b([A-Z]\\w*) = Color(?:\\(0x([0-9A-F]{8})\\)|(\\.White)|\\(FrostFogTokens\\.LIGHT_BASE_ARGB\\))").findAll(text).associate { m ->
+            val (name, hex, white) = m.destructured
+            name to when {
+                hex.isNotEmpty() -> hex.toLong(16).toInt()
+                white.isNotEmpty() -> WHITE
+                else -> FrostFogTokens.LIGHT_BASE_ARGB.toInt()
+            }
+        }
+
+    /** `fun name(): Color = X.copy(alpha = if (浅) .06f else .10f)` 里的两档透明度。 */
+    private fun alphaOf(name: String, light: Boolean): Float {
+        val m = Regex("fun $name\\(\\): Color = \\w+\\.copy\\(alpha = if \\([^\\n]*?\\) (\\.\\d+)f else (\\.\\d+)f\\)").find(palette)
+        return checkNotNull(m) { "GlassPalette 里 $name 的写法变了" }.groupValues[if (light) 1 else 2].toFloat()
+    }
+
+    private fun over(argb: Int, base: Int): Int = Policy.blendArgb(base, argb, (argb ushr 24) / 255f)
+
+    private fun assertReads(what: String, ink: Int, back: Int, minimum: Double = Policy.TEXT_CONTRAST) {
+        val ratio = Policy.contrastRatio(ink, back)
+        assertTrue("$what：${"%08X".format(ink)} 压在 ${"%08X".format(back)} 上只有 ${"%.2f".format(ratio)}:1", ratio >= minimum)
+    }
+
+    private fun assertInkReadsEverywhere(theme: Theme, name: String, tone: Int) {
+        val ink = theme.ink(tone)
+        val washed = theme.surfaces.map { Policy.blendArgb(it, tone, Policy.INK_WASH_ALPHA) }
+        (theme.surfaces.toList() + washed + theme.plain.toList()).forEach { assertReads("${theme.label} $name", ink, it) }
+    }
+
+    @Test fun allSixAppearancesAreParsed() {
+        assertEquals(6, themes.map { it.label }.toSet().size)
+        assertEquals("六套页面底色互不相同，说明没有读串", 6, themes.map { it["Bg"] }.toSet().size)
+    }
+
+    /** 就绪 / 运行 / 警告 / 失败 / 进行中 / 主色：小字在卡片、页面、雾面柔光、中性按钮、同色柔底和内凹槽上都读得清。 */
+    @Test fun smallTonedTextReadsOnEveryBackdrop() {
+        for (theme in themes) {
+            val tones = mapOf("主色" to theme.primary) + listOf("Ok", "Warn", "Danger", "Info").associateWith { theme[it] }
+            for ((name, tone) in tones) {
+                assertInkReadsEverywhere(theme, name, tone)
+                assertReads("${theme.label} $name（内凹槽）", theme.ink(tone), theme.well)
+            }
+        }
+        assertEquals("五种字色都走同一个推导", 5, Regex("(Primary|Ok|Warn|Danger|Info)Ink = inkOf\\(").findAll(palette).count())
+    }
+
+    /** 用户可以自选任何主色：浅黄、薄荷、纯白、近黑都不能让「展开」「保存」这类小字消失。 */
+    @Test fun anyAccentTheUserPicksStaysReadable() {
+        for (theme in themes) for (accent in CUSTOM_ACCENTS) assertInkReadsEverywhere(theme, "自选主色", accent)
+    }
+
+    @Test fun tonesThatAlreadyReadAreLeftExactlyAsDesigned() {
+        for (theme in themes.filterNot { it.light }) for (tone in listOf("Ok", "Warn")) {
+            assertEquals("${theme.label} $tone 本来就够清楚，不应改动", theme[tone], theme.ink(theme[tone]))
+        }
+    }
+
+    /** 灰阶：二级灰到处可用；三级灰只写在卡片、内凹槽和输入框里，直接写在雾面页面上的说明用二级灰。 */
+    @Test fun greyTextReadsWhereItIsUsed() {
+        for (theme in themes) {
+            val fields = listOf(theme["Surface"], theme["Bg"], theme["SurfaceAlt"], theme.well)
+            (fields + theme.plain.toList()).forEach { assertReads("${theme.label} 二级灰", theme["Ink2"], it) }
+            fields.forEach { assertReads("${theme.label} 三级灰", theme["Ink3"], it) }
+        }
+        val library = File("src/main/java/com/rvc/app/GlassRealModelScreen.kt").readText()
+        assertEquals("音色库里直接写在页面上的四处说明", 4, library.split("GlassPalette.groupFooterInk()").size - 1)
+        assertTrue(palette.contains("fun groupFooterInk(): Color = Ink2"))
+    }
+
+    /** 一键变声：主色顶端到底端，17sp 粗体都 ≥ 3:1；品牌珊瑚仍是白字，浅色系主色自动换深字。 */
+    @Test fun mainButtonLabelReadsOnAnyAccent() {
+        for (accent in themes.map { it.primary } + CUSTOM_ACCENTS) {
+            val ink = Policy.largeTextOnAccentArgb(accent, Policy.bestOnColorArgb(accent))
+            assertReads("一键变声顶端", ink, accent, Policy.LARGE_TEXT_CONTRAST)
+            assertReads("一键变声底端", ink, Policy.blendArgb(accent, 0xFF7A1E0A.toInt(), .18f), Policy.LARGE_TEXT_CONTRAST)
+        }
+        val coral = ThemeAccentResolver.DEFAULT_PRIMARY_ARGB
+        assertEquals(WHITE, Policy.largeTextOnAccentArgb(coral, Policy.bestOnColorArgb(coral)))
+        assertNotEquals(WHITE, Policy.largeTextOnAccentArgb(CUSTOM_ACCENTS[0], Policy.bestOnColorArgb(CUSTOM_ACCENTS[0])))
+        assertTrue("渐变顶端就是主色，不再提亮", palette.contains("fun heroStartTop(): Color = Primary\n"))
+        assertTrue(palette.contains("fun heroStartBottom(): Color = lerp(Primary, Color(0xFF7A1E0A), .18f)"))
+    }
+
+    /** 分段滑块：任何皮肤都比它躺着的槽亮，不会反过来陷进去；选中的字压在滑块上、未选的字压在槽上都清楚。 */
+    @Test fun selectedSegmentIsLighterThanItsTrack() {
+        val lift = Regex("fun segmentSelectedBg\\(\\): Color = if \\(isLight\\(\\)\\) Surface else Ink\\.copy\\(alpha = (\\.\\d+)f\\)\\.compositeOver\\(Surface\\)").find(palette)
+        val alpha = checkNotNull(lift) { "滑块底色的写法变了" }.groupValues[1].toFloat()
+        for (theme in themes) {
+            val thumb = if (theme.light) theme["Surface"] else Policy.blendArgb(theme["Surface"], theme["Ink"], alpha)
+            val pages = theme.surfaces + if (theme.skin == "frost") FrostFogTokens.peakArgbs(theme.light, theme["Bg"]) else IntArray(0)
+            for (page in pages) {
+                val track = Policy.blendArgb(page, theme["Ink"], alphaOf("neutralFill", theme.light))
+                assertTrue("${theme.label} 滑块比槽亮", Policy.relativeLuminance(thumb) > Policy.relativeLuminance(track))
+                assertReads("${theme.label} 滑块与槽", thumb, track, if (theme.light) 1.1 else 1.25)
+                assertReads("${theme.label} 未选中的分段字", theme["Ink2"], track)
+            }
+            assertReads("${theme.label} 选中的分段字", theme["Ink"], thumb, 7.0)
+        }
+    }
+
+    /** 流程节点右上角的 ✓ / !：浅色用白，深色的绿和红本身是亮色，改用卡片底色。 */
+    @Test fun statusGlyphReadsOnItsBadge() {
+        for (theme in themes) for (tone in listOf("Ok", "Danger")) {
+            assertReads("${theme.label} $tone 角标", if (theme.light) WHITE else theme["Surface"], theme[tone], Policy.LARGE_TEXT_CONTRAST)
+        }
+        val widgets = File("src/main/java/com/rvc/app/GlassWidgets.kt").readText()
+        assertTrue(widgets.contains("val badgeInk = if (light) Color.White else GlassPalette.Surface"))
+    }
+
+    /** 封面可能是纯白的：右上角「更多」图标 ≥ 3:1，左下角「试听」小字 ≥ 4.5:1。 */
+    @Test fun coverButtonsSurviveAPureWhiteCover() {
+        val black = 0xFF000000.toInt()
+        assertReads("封面图标", WHITE, Policy.blendArgb(WHITE, black, GlassPalette.COVER_MENU_ALPHA), Policy.LARGE_TEXT_CONTRAST)
+        assertReads("封面小字", WHITE, Policy.blendArgb(WHITE, black, GlassPalette.COVER_LABEL_ALPHA))
+        assertTrue(palette.contains("fun libraryMenuButtonBg(): Color = Color.Black.copy(alpha = COVER_MENU_ALPHA)"))
+        assertTrue(palette.contains("fun libraryPlayButtonBg(): Color = Color.Black.copy(alpha = COVER_LABEL_ALPHA)"))
+    }
+
+    /** 字色是按「最浓的同色柔底」推导的，任何一种柔底都不能比它更浓。 */
+    @Test fun softFillsNeverExceedTheWashInksAreDerivedFor() {
+        for (soft in listOf("okSoft", "warnSoft", "dangerSoft", "primarySoft")) for (light in listOf(true, false)) {
+            assertTrue("$soft 太浓", alphaOf(soft, light) <= Policy.INK_WASH_ALPHA)
+        }
+        val info = Regex("WhaleTone\\.INFO -> Info\\.copy\\(alpha = if \\([^\\n]*?\\) (\\.\\d+)f else (\\.\\d+)f\\)").find(palette)
+        assertTrue("进行中标签的柔底", checkNotNull(info).groupValues.drop(1).all { it.toFloat() <= Policy.INK_WASH_ALPHA })
+    }
+
+    private companion object {
+        const val WHITE: Int = -1
+        val CUSTOM_ACCENTS: List<Int> = listOf(0xFFFFF4C2, 0xFF2FD3A6, 0xFFFFB020, 0xFF5B7CF0, 0xFF101820, 0xFFFFFFFF, 0xFF000000).map { it.toInt() }
+    }
+}

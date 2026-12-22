@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
+import com.rvc.app.ui.design.WhaleSegmentedControl
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.Role
@@ -426,7 +427,8 @@ internal fun GlassRealModelScreen(
                         onSearch = if (sourceTab == 2) ::searchModels else null,
                     )
                     if (sourceTab == 2) {
-                        ModelActionPill(if (modelLoading) "搜索中…" else "搜索", accent = true, onClick = ::searchModels)
+                        // 这一行直接压在雾面背景上（下面没有卡片）：按钮用正文黑，主色字留给卡片与弹层里的动作。
+                        ModelActionPill(if (modelLoading) "搜索中…" else "搜索", onClick = ::searchModels)
                     } else {
                         ModelFilterButton(
                             selected = libraryFilter,
@@ -445,14 +447,14 @@ internal fun GlassRealModelScreen(
                 0 -> {
                     if (roles.isEmpty()) {
                         fullSpan("mine-empty") {
-                            ModelEmptyCard("还没有本地模型", "点下方「导入模型」选择 .pth/.index 或 .zip，会在本机转换并显示真实状态。")
+                            ModelEmptyCard("还没有本地模型", "点下方「导入模型」，选择 .pth 或 .zip 文件，转换在本机完成。")
                         }
                     } else if (visibleRoles.isEmpty()) {
                         fullSpan("mine-filtered-empty") {
                             ModelEmptyCard(
                                 if (libraryFilter == LibraryFilter.RECENT) "还没有最近使用的模型" else "没有符合条件的模型",
                                 if (libraryFilter == LibraryFilter.ALL || libraryFilter == LibraryFilter.RECENT) "换个搜索词试试。"
-                                else "本地导入的模型默认没有分类，可在卡片右上角「更多」按钮里编辑分类标签。",
+                                else "导入的模型默认没有分类，点卡片右上角「更多」就能设置。",
                             )
                         }
                     }
@@ -492,19 +494,19 @@ internal fun GlassRealModelScreen(
                     }
                     gridItem("import-tile") { ImportModelTile(onClick = { showImportChooser = true }) }
                     fullSpan("mine-note") {
-                        Text("支持 RVC .pth + 可选 .index，以及本地角色 ZIP。只显示可检测到的真实导入状态。",
-                            color = GlassPalette.Ink3, fontSize = WhaleType.Micro)
+                        Text("支持 RVC 的 .pth（可带 .index）和角色 ZIP。",
+                            color = GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro)
                     }
                 }
                 1 -> {
                     if (githubEntries.isNotEmpty()) {
                         // 主动刷新入口：真的重新拉一次官方目录（失败时保留当前列表并说明原因）。
                         fullSpan("builtin-refresh") {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     githubError?.let { "刷新失败，显示上次的列表：$it" } ?: if (catalogOrigins.isEmpty()) "官方精选 · 共 ${githubEntries.size} 个音色"
                                     else "官方精选 ${catalogView.officialCount} · 自定义源 ${catalogOrigins.size} 个音色",
-                                    color = if (githubError != null) GlassPalette.Warn else GlassPalette.Ink3,
+                                    color = if (githubError != null) GlassPalette.WarnInk else GlassPalette.groupFooterInk(),
                                     fontSize = WhaleType.Micro,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -519,20 +521,21 @@ internal fun GlassRealModelScreen(
                         // 启用了任何自定义源：常驻免责声明与各源的刷新问题。
                         fullSpan("builtin-custom-note") {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(CatalogSources.DISCLAIMER, color = GlassPalette.Warn, fontSize = WhaleType.Micro, fontWeight = FontWeight(600))
-                                customIssues.forEach { Text(it, color = GlassPalette.Ink3, fontSize = WhaleType.Micro, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                                Text(CatalogSources.DISCLAIMER, color = GlassPalette.WarnInk, fontSize = WhaleType.Micro, fontWeight = FontWeight(600))
+                                customIssues.forEach { Text(it, color = GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                             }
                         }
                     }
                     if (githubLoading && githubEntries.isEmpty()) {
-                        fullSpan("builtin-loading") { ModelEmptyCard("正在准备官方音色库…", "首次进入会静默读取官方精选目录。") }
+                        fullSpan("builtin-loading") { ModelEmptyCard("正在准备官方音色库…", "第一次打开需要联网读取目录。") }
                     }
                     if (!githubLoading && githubEntries.isEmpty()) {
                         fullSpan("builtin-empty") {
                             ModelSurfaceCard {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text("官方音色库筹备中，敬请期待", color = GlassPalette.Ink, fontSize = WhaleType.Body, fontWeight = FontWeight(700))
-                                    Text("暂时没有可用的精选音色，请稍后再试。", color = GlassPalette.Ink2, fontSize = WhaleType.Micro)
+                                    Text(githubError ?: "暂时没有可用的精选音色，请稍后再试。",
+                                        color = GlassPalette.Ink2, fontSize = WhaleType.Micro, maxLines = 3, overflow = TextOverflow.Ellipsis)
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         ModelActionPill("刷新", accent = true, onClick = ::refreshBuiltInModels)
                                         ModelActionPill("模型源", onClick = { showSources = true })
@@ -595,15 +598,15 @@ internal fun GlassRealModelScreen(
                     }
                     if (githubEntries.isNotEmpty()) {
                         fullSpan("builtin-note") {
-                            Text("官方精选音色 · 点击封面下载并在本机转换；已安装的音色可直接点播放键实时试听。",
-                                color = GlassPalette.Ink3, fontSize = WhaleType.Micro)
+                            Text("点封面下载，转换在本机完成；装好后点播放键就能实时试听。",
+                                color = GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro)
                         }
                     }
                 }
                 else -> {
                     fullSpan("community-note") {
                         Text("只检索 modelscope.cn 公开信息。开始下载前会要求确认模型来源与使用合规。",
-                            color = GlassPalette.Warn, fontSize = WhaleType.Micro)
+                            color = GlassPalette.WarnInk, fontSize = WhaleType.Micro)
                     }
                     modelError?.let { message -> fullSpan("community-error") { ModelEmptyCard("搜索状态", message) } }
                     gridItems(communityCards, key = { "ms:${it.repoId}" }) { model ->
@@ -833,7 +836,12 @@ private fun ModelScopeDetailDialog(
     onDismiss: () -> Unit,
 ) {
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        ModelSurfaceCard(Modifier.fillMaxWidth().heightIn(max = 720.dp)) {
+        // 弹窗直接浮在暗化层上，底必须不透明；页面里的说明卡才用半透明的分组卡材质。
+        val shape = RoundedCornerShape(GlassPalette.cardRadius().dp)
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = 720.dp).clip(shape).background(GlassPalette.sheetSurface())
+                .border(1.dp, GlassPalette.sheetRim(), shape).padding(BusHomeGeometry.CARD_PADDING_DP.dp),
+        ) {
             Column(Modifier.fillMaxWidth().fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     ModelActionPill("返回", onClick = onDismiss)
@@ -844,7 +852,7 @@ private fun ModelScopeDetailDialog(
                     }
                 }
                 Text(model.description.orEmpty().ifBlank { "暂无简介" }, color = GlassPalette.Ink2, fontSize = WhaleType.Micro, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                Text("许可：${model.license ?: "未声明 · 需自行核验"}", color = GlassPalette.Warn, fontSize = WhaleType.Micro)
+                Text("许可：${model.license ?: "未声明 · 需自行核验"}", color = GlassPalette.WarnInk, fontSize = WhaleType.Micro)
                 ModelInput(filter, onFilter, "筛选目录路径 / 文件名")
                 if (loading) {
                     Text("正在读取仓库文件…", color = GlassPalette.Ink2, fontSize = WhaleType.Micro)
@@ -853,7 +861,7 @@ private fun ModelScopeDetailDialog(
                     val visibleFiles = remember(files, query) {
                         if (query.isBlank()) files else files.filter { it.metadata.path.lowercase().contains(query) }
                     }
-                    error?.let { Text(it, color = GlassPalette.Warn, fontSize = WhaleType.Micro) }
+                    error?.let { Text(it, color = GlassPalette.WarnInk, fontSize = WhaleType.Micro) }
                     LazyColumn(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         contentPadding = PaddingValues(vertical = 2.dp),
@@ -911,24 +919,7 @@ private fun ModelScopeDetailDialog(
 
 @Composable
 private fun ModelSourceTabs(selected: Int, onSelect: (Int) -> Unit) {
-    val labels = listOf("我的模型", "内置模型", "魔搭社区")
-    // 三段胶囊：轨道与选中块都是纯色 token，不做模糊。
-    val track = GlassPalette.PillShape
-    Row(Modifier.fillMaxWidth().clip(track).background(GlassPalette.segmentTrackBg())
-        .border(1.dp, GlassPalette.Line, track).padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        labels.forEachIndexed { index, label ->
-            val active = index == selected
-            Box(Modifier.weight(1f).clip(GlassPalette.PillShape)
-                .background(if (active) GlassPalette.segmentSelectedBg() else GlassPalette.segmentTrackBg())
-                .clickable(role = androidx.compose.ui.semantics.Role.Tab, onClickLabel = "切换到$label") { onSelect(index) }
-                .semantics { this.selected = active }
-                .padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
-                Text(label, color = if (active) GlassPalette.Primary else GlassPalette.Ink2,
-                    fontSize = WhaleType.Callout, fontWeight = if (active) FontWeight(700) else FontWeight(500), maxLines = 1)
-            }
-        }
-    }
+    WhaleSegmentedControl(listOf("我的模型", "内置模型", "魔搭社区"), selected, onSelect)
 }
 
 private fun LazyGridScope.fullSpan(key: String, content: @Composable () -> Unit) =
@@ -945,10 +936,8 @@ private fun ModelSurfaceCard(
     modifier: Modifier = Modifier,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
-    // T-111：圆角与内边距同全站卡片（跟随皮肤 24 / 14，16dp），不再是单独的 16 圆角 + 13dp。
-    val shape = RoundedCornerShape(GlassPalette.cardRadius().dp)
-    Column(modifier.fillMaxWidth().clip(shape).background(GlassPalette.Surface)
-        .border(1.dp, GlassPalette.LineStrong, shape).padding(BusHomeGeometry.CARD_PADDING_DP.dp), content = content)
+    // T-111：与其它页面的分组卡同一块材质、同一圆角与内边距，不再是单独的 16 圆角 + 13dp 实色卡。
+    Column(modifier.fillMaxWidth().whaleGroupSurface().padding(BusHomeGeometry.CARD_PADDING_DP.dp), content = content)
 }
 
 @Composable

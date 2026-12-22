@@ -53,7 +53,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -76,6 +75,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.rvc.app.ui.design.WhaleSegmentedControl
 import top.yukonga.miuix.kmp.basic.Text
 
 /** 录音机的四个阶段：待录 / 录音中（含每段的准备）/ 分析中 / 结果页。 */
@@ -350,29 +350,13 @@ internal fun CalibrationRecorderSheet(
 /** 顶部模式切换：5 秒快标 | 25 秒精调（录音中锁定）。 */
 @Composable
 private fun RecorderModeSwitch(mode: CalibrationPrompter.Mode, enabled: Boolean, onPick: (CalibrationPrompter.Mode) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(GlassPalette.PillShape).background(GlassPalette.segmentTrackBg()).padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        listOf(CalibrationPrompter.Mode.QUICK to "5 秒快标", CalibrationPrompter.Mode.FINE to "25 秒精调").forEach { (m, label) ->
-            val active = m == mode
-            Box(
-                Modifier.weight(1f).heightIn(min = 40.dp).clip(GlassPalette.PillShape)
-                    .background(if (active) GlassPalette.segmentSelectedBg() else GlassPalette.segmentTrackBg())
-                    .clickable(enabled = enabled, role = Role.Tab, onClickLabel = "切换到$label") { onPick(m) }
-                    .semantics { selected = active },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label,
-                    color = if (active) GlassPalette.Primary else GlassPalette.Ink2,
-                    fontSize = WhaleType.Callout,
-                    fontWeight = FontWeight(if (active) WhaleGroupPolicy.WEIGHT_STRONG else WhaleGroupPolicy.WEIGHT_REGULAR),
-                    maxLines = 1,
-                )
-            }
-        }
-    }
+    val modes = listOf(CalibrationPrompter.Mode.QUICK to "5 秒快标", CalibrationPrompter.Mode.FINE to "25 秒精调")
+    WhaleSegmentedControl(
+        labels = modes.map { it.second },
+        selectedIndex = modes.indexOfFirst { it.first == mode },
+        onSelect = { onPick(modes[it].first) },
+        enabled = enabled,
+    )
 }
 
 /** 居中大字提词：只显示当前这一句；录音中透明度在 graphicsLayer 里轻轻呼吸（不重组）。 */

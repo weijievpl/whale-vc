@@ -6,6 +6,7 @@ package com.rvc.app
 
 import com.rvc.app.inject.InjectMode
 import com.rvc.app.ui.design.WhaleStatusPillPolicy
+import com.rvc.app.ui.design.WhaleTone
 
 /**
  * Honest UI status and latency-metric projection policy (PR-A).
@@ -33,7 +34,14 @@ object BusStatusProjection {
         val warn: Boolean,
     )
 
-    enum class Tone { IDLE, NORMAL, INFO, WARN, DANGER }
+    /** [tag] 是这一档在界面上的语气，标签与数值共用同一套颜色。 */
+    enum class Tone(val tag: WhaleTone) {
+        IDLE(WhaleTone.NEUTRAL),
+        NORMAL(WhaleTone.OK),
+        INFO(WhaleTone.INFO),
+        WARN(WhaleTone.WARN),
+        DANGER(WhaleTone.DANGER),
+    }
 
     /**
      * 实时延迟卡的内容。【T-111】数值与名称拆开（[singleBlockValue] 等），首页按等分读数排版；
@@ -160,7 +168,7 @@ object BusStatusProjection {
                 singleBlockValue = UNMEASURED,
                 queueLagValue = UNMEASURED,
                 budgetValue = budgetLabel,
-                bufferNoteText = "引擎未运行 · 需真实推理后显示（不含系统音频链路）",
+                bufferNoteText = "开始变声后显示实测值",
             )
         }
         val validWork = inferenceBlockMs.takeIf { it > 0L }
@@ -172,7 +180,7 @@ object BusStatusProjection {
                 singleBlockValue = UNMEASURED,
                 queueLagValue = UNMEASURED,
                 budgetValue = budgetLabel,
-                bufferNoteText = "输出环缓冲 ${outRingMs.coerceAtLeast(0)} ms（尚无有效语音块）",
+                bufferNoteText = "输出缓冲 ${outRingMs.coerceAtLeast(0)} ms · 等待第一块语音",
             )
         }
         val measured = validWork ?: validLag ?: 0L
@@ -188,7 +196,7 @@ object BusStatusProjection {
             singleBlockValue = validWork?.let { "$it ms" } ?: UNMEASURED,
             queueLagValue = validLag?.let { "$it ms" } ?: UNMEASURED,
             budgetValue = budgetLabel,
-            bufferNoteText = "输出环缓冲 ${outRingMs.coerceAtLeast(0)} ms · 仅原生管线实测（不含系统音频链路）",
+            bufferNoteText = "输出缓冲 ${outRingMs.coerceAtLeast(0)} ms · 不含系统音频链路",
         )
     }
 }

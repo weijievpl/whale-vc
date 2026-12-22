@@ -83,7 +83,7 @@ internal fun GlassVoicePlazaSection(
                     text = if (plaza.loading) "同步中…" else "刷新",
                     fontSize = WhaleType.Caption,
                     fontWeight = FontWeight.SemiBold,
-                    color = GlassPalette.Primary,
+                    color = GlassPalette.PrimaryInk,
                     modifier = Modifier
                         .clip(GlassPalette.PillShape)
                         .background(GlassPalette.primarySoft())
@@ -116,7 +116,7 @@ internal fun GlassVoicePlazaSection(
                         fontSize = WhaleType.Caption,
                         style = WhaleType.Tabular,
                         fontWeight = FontWeight.Bold,
-                        color = GlassPalette.Primary,
+                        color = GlassPalette.PrimaryInk,
                     )
                 }
                 Spacer(Modifier.height(8.dp))
@@ -131,7 +131,7 @@ internal fun GlassVoicePlazaSection(
             Text(
                 text = err,
                 fontSize = WhaleType.Caption,
-                color = GlassPalette.Warn,
+                color = GlassPalette.WarnInk,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
@@ -178,7 +178,7 @@ internal fun GlassVoicePlazaSection(
                                     text = entry.license,
                                     fontSize = WhaleType.Micro,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = GlassPalette.Ok,
+                                    color = GlassPalette.OkInk,
                                     modifier = Modifier
                                         .clip(WhaleRadius.Small)
                                         .background(GlassPalette.okSoft())
@@ -217,7 +217,7 @@ internal fun GlassVoicePlazaSection(
                                         }
                                     },
                                     fontSize = WhaleType.Micro,
-                                    color = if (safeLicenseUrl != null) GlassPalette.Primary else GlassPalette.Ink3,
+                                    color = if (safeLicenseUrl != null) GlassPalette.PrimaryInk else GlassPalette.Ink3,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.then(
@@ -282,8 +282,8 @@ internal fun GlassVoicePlazaSection(
                                     fontWeight = FontWeight.SemiBold,
                                     style = WhaleType.Tabular,
                                     color = when {
-                                        isCurrent -> GlassPalette.Ok
-                                        matchedRole != null -> GlassPalette.Primary
+                                        isCurrent -> GlassPalette.OkInk
+                                        matchedRole != null -> GlassPalette.PrimaryInk
                                         anyBusy -> GlassPalette.Ink3
                                         else -> GlassPalette.OnPrimary
                                     },

@@ -27,13 +27,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.rvc.app.ui.design.WhaleStatusTag
+import com.rvc.app.ui.design.WhaleTone
 import top.yukonga.miuix.kmp.basic.Text
 
 /** First-run onboarding and a required permission gate shown whenever a required grant is missing. */
@@ -133,7 +134,7 @@ internal fun OnboardingScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("进入鲸变前 · 权限准备", fontSize = WhaleType.Title, fontWeight = FontWeight.Bold, color = GlassPalette.Ink)
-        Text("完成 4 项必选权限后即可进入。麦克风用于实时变声；其余权限帮助导入本地模型、保障后台运行。悬浮窗只用于灵动岛，可稍后再开。", fontSize = WhaleType.Callout, color = GlassPalette.Ink2)
+        Text("授权下面 4 项就能进入。推荐设置可以以后再开，不影响变声。", fontSize = WhaleType.Callout, color = GlassPalette.Ink2)
         PermissionRow("麦克风权限", "实时变声采集必需", snapshot.microphone, "去授权") { request(RequiredPermission.MICROPHONE) }
         PermissionRow("全部文件访问", "读取/导入 .pth、.index 与角色目录必需", snapshot.allFiles, "去授权") { request(RequiredPermission.ALL_FILES) }
         PermissionRow("后台无限制", "忽略电池优化，降低 HyperOS/MIUI 后台中断风险", snapshot.backgroundUnrestricted, "去设置") { request(RequiredPermission.BACKGROUND_UNRESTRICTED) }
@@ -143,7 +144,7 @@ internal fun OnboardingScreen(
         PermissionRow("应用内更新安装", "允许安装已校验的应用内更新", optionalInstallGranted, "去设置", optional = true) {
             if (Build.VERSION.SDK_INT >= 26) openSystemIntent(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
         }
-        PermissionRow("应用权限与后台自启动", "可在系统应用信息中补充自启动、后台弹出等厂商选项", true, "打开", optional = true) {
+        PermissionRow("应用权限与后台自启动", "可在系统应用信息中补充自启动、后台弹出等厂商选项", null, "打开", optional = true) {
             openSystemIntent(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
         }
         RomKeepAliveCard(context, compact = true)
@@ -167,7 +168,7 @@ internal fun OnboardingScreen(
             style = if (missing == 0) WhaleButtonStyle.PRIMARY else WhaleButtonStyle.SECONDARY,
             enabled = missing == 0,
         )
-        Text("所有权限均由系统弹窗/设置页授予；可选项不会阻断使用。", fontSize = WhaleType.Micro, color = GlassPalette.Ink3)
+        Text("权限都在系统弹窗或设置页里授予。", fontSize = WhaleType.Micro, color = GlassPalette.Ink3)
     }
 }
 
@@ -175,13 +176,12 @@ internal fun OnboardingScreen(
 private fun PermissionRow(
     title: String,
     subtitle: String,
-    granted: Boolean,
+    /** null = 系统不提供查询（厂商自启动等）：只给入口，不替用户报「已授权」。 */
+    granted: Boolean?,
     action: String,
     optional: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val badgeBg = if (granted) GlassPalette.okSoft() else GlassPalette.warnSoft()
-    val badgeFg = if (granted) GlassPalette.Ok else GlassPalette.Warn
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -194,17 +194,11 @@ private fun PermissionRow(
             Text(title, fontSize = WhaleType.Body, fontWeight = FontWeight.SemiBold, color = GlassPalette.Ink)
             Text(subtitle, fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
         }
-        Text(
-            text = if (granted) "已授权" else if (optional) "可选" else "待授权",
-            fontSize = WhaleType.Micro,
-            maxLines = 1,
-            fontWeight = FontWeight.SemiBold,
-            color = badgeFg,
-            modifier = Modifier
-                .clip(GlassPalette.PillShape)
-                .background(badgeBg)
-                .padding(horizontal = 8.dp, vertical = 2.dp),
-        )
-        if (!granted || optional) GlassSmallActionButton(action, onClick)
+        when {
+            granted == true -> WhaleStatusTag("已授权", WhaleTone.OK)
+            optional -> WhaleStatusTag("可选", WhaleTone.NEUTRAL)
+            else -> WhaleStatusTag("待授权", WhaleTone.WARN)
+        }
+        if (granted != true || optional) GlassSmallActionButton(action, onClick)
     }
 }

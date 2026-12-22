@@ -57,11 +57,11 @@ internal fun CatalogSourcesDialog(
 
     WhaleDialog(
         title = "模型源",
-        message = "默认只有官方精选源。可以订阅其他公开的 catalog.json，卡片、封面、试听、SHA-256 校验与下载流程与官方一致。",
+        message = "可以订阅其他公开的 catalog.json，下载时同样校验 SHA-256。",
         onDismissRequest = onDismiss,
         secondary = WhaleDialogAction("完成", onClick = onDismiss),
     ) {
-        Text(CatalogSources.DISCLAIMER, color = GlassPalette.Warn, fontSize = WhaleType.Caption, fontWeight = FontWeight(600))
+        Text(CatalogSources.DISCLAIMER, color = GlassPalette.WarnInk, fontSize = WhaleType.Caption, fontWeight = FontWeight(600))
 
         Column(
             Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
@@ -130,7 +130,7 @@ internal fun CatalogSourcesDialog(
             Text("仅支持公网 HTTPS（443 端口）且以 .json 结尾的地址，最多 ${CatalogSources.MAX_CUSTOM} 个。",
                 color = GlassPalette.Ink3, fontSize = WhaleType.Micro)
         }
-        error?.let { Text(it, color = GlassPalette.Danger, fontSize = WhaleType.Caption) }
+        error?.let { Text(it, color = GlassPalette.DangerInk, fontSize = WhaleType.Caption) }
     }
 }
 

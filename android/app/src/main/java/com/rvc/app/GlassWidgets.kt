@@ -289,7 +289,7 @@ fun WaveCanvas(
                     .padding(start = 12.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.End,
                 fontSize = WhaleType.Micro,
-                color = modeLabelColor ?: if (running) accent else GlassPalette.Ink3,
+                color = modeLabelColor ?: if (running) GlassPalette.PrimaryInk else GlassPalette.Ink3,
                 fontWeight = FontWeight(600),
                 style = WhaleType.Tabular,
                 // 第一波 1b：启动进度（如「原生角色就绪：长音色名 · 300ms」）也走这里，单行省略不挤图例。
@@ -463,8 +463,8 @@ fun StatusTile(label: String, value: String, on: Boolean, warn: Boolean = false)
     val reduceMotion = LocalGlassReduceMotion.current
     val valueColor by animateColorAsState(
         targetValue = when {
-            warn -> GlassPalette.Warn
-            on -> GlassPalette.Ok
+            warn -> GlassPalette.WarnInk
+            on -> GlassPalette.OkInk
             else -> GlassPalette.Ink2
         },
         animationSpec = if (reduceMotion) snap() else tween(260),
@@ -606,8 +606,8 @@ fun FlowNode(
         label = "flow-node-icon-$label",
     )
     val subColor = when (state) {
-        FlowNodeState.Active -> GlassPalette.Ok
-        FlowNodeState.Fault -> GlassPalette.Danger
+        FlowNodeState.Active -> GlassPalette.OkInk
+        FlowNodeState.Fault -> GlassPalette.DangerInk
         FlowNodeState.Bypass -> GlassPalette.Ink3
         FlowNodeState.Idle -> GlassPalette.Ink3
     }
@@ -664,6 +664,8 @@ fun FlowNode(
             // 右上角非纯色状态角标（✓ 活跃 / ! 故障）
             if (state == FlowNodeState.Active || state == FlowNodeState.Fault) {
                 val badgeBg = if (state == FlowNodeState.Active) GlassPalette.Ok else GlassPalette.Danger
+                // T-111：深色主题的绿 / 红都是亮色，白勾压上去看不清；改用卡片底色，与角标外圈同色。
+                val badgeInk = if (light) Color.White else GlassPalette.Surface
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -671,7 +673,7 @@ fun FlowNode(
                         .size(17.dp)
                         .clip(CircleShape)
                         .background(badgeBg)
-                        .border(1.5.dp, if (light) Color.White else GlassPalette.Surface, CircleShape),
+                        .border(1.5.dp, badgeInk, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Canvas(Modifier.size(9.dp)) {
@@ -683,10 +685,10 @@ fun FlowNode(
                                 lineTo(w * .42f, h * .76f)
                                 lineTo(w * .84f, h * .26f)
                             }
-                            drawPath(p, Color.White, style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                            drawPath(p, badgeInk, style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
                         } else {
-                            drawLine(Color.White, Offset(w * .5f, h * .18f), Offset(w * .5f, h * .58f), 1.6.dp.toPx(), cap = StrokeCap.Round)
-                            drawCircle(Color.White, radius = .95.dp.toPx(), center = Offset(w * .5f, h * .80f))
+                            drawLine(badgeInk, Offset(w * .5f, h * .18f), Offset(w * .5f, h * .58f), 1.6.dp.toPx(), cap = StrokeCap.Round)
+                            drawCircle(badgeInk, radius = .95.dp.toPx(), center = Offset(w * .5f, h * .80f))
                         }
                     }
                 }

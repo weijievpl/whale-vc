@@ -74,6 +74,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rvc.app.ui.design.WhaleGlyphIcon
 import com.rvc.app.ui.design.WhaleGlyph
+import com.rvc.app.ui.design.WhaleStatusTag
+import com.rvc.app.ui.design.WhaleTone
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import top.yukonga.miuix.kmp.basic.Text
@@ -136,7 +138,6 @@ fun GlassBusScreen(
     // T-101：启动失败常驻显示（不是静默回到「待命」），直到下一次启动或改档位。
     val startFailure = BusStatusProjection.startFailure(running, starting, engineStartError)
     val heroClay = GlassPalette.skin == "clay"
-    val light = GlassPalette.themeMode == "light"
     val reduceMotion = LocalGlassReduceMotion.current
     val curRole = roles.firstOrNull { it.modelId == currentRoleId } ?: roles.firstOrNull()
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -251,7 +252,8 @@ fun GlassBusScreen(
                                 )
                                 // 阶段 2-3：与模型库同一套大封面语言（真实封面 / 渐变首字占位，圆角与模型库一致）。
                                 val heroCoverSize = BusHomeGeometry.heroCoverDp(screenWidthDp).dp
-                                val heroCoverShape = RoundedCornerShape(BusHomeGeometry.HERO_COVER_CORNER_DP.dp)
+                                val heroCoverCorner = minOf(BusHomeGeometry.HERO_COVER_CORNER_DP, GlassPalette.coverRadius())
+                                val heroCoverShape = RoundedCornerShape(heroCoverCorner.dp)
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -276,7 +278,7 @@ fun GlassBusScreen(
                                             name = curRole?.name ?: "?",
                                             dir = curRole?.dir,
                                             modifier = Modifier.fillMaxSize(),
-                                            corner = (BusHomeGeometry.HERO_COVER_CORNER_DP - 2f).dp,
+                                            corner = (heroCoverCorner - 2f).dp,
                                             revision = avatarRevision,
                                             decodeSize = 128.dp,
                                             initialFontSize = 24.sp,
@@ -394,7 +396,7 @@ fun GlassBusScreen(
                                     Text(
                                         text = if (running) "停止变声" else "一键变声",
                                         fontSize = WhaleType.Headline,
-                                        color = GlassPalette.busCtaInk(),
+                                        color = GlassPalette.busCtaInk(running),
                                         fontWeight = FontWeight(700),
                                     )
                                 }
@@ -403,7 +405,7 @@ fun GlassBusScreen(
 
                         // ---- 耳返一键开关 ----
                         GlassEntrance(2) {
-                            // 阶段 2-3：模型库同款卡片（实色底 + 细描边，开启时主色描边）+ 右侧 GlassSwitch；
+                            // T-111：与下面几张卡同一层分组底，开启时只多一圈极淡的主色边 + 右侧 GlassSwitch；
                             // 读屏按「开关」朗读并报告开 / 关状态。
                             val earShape = RoundedCornerShape(GlassPalette.cardRadius().dp)
                             val toggleEarback = {
@@ -509,7 +511,6 @@ fun GlassBusScreen(
                                 injectFault = injectFault,
                                 injectMode = injectMode,
                                 isNormalMode = isNormalMode,
-                                light = light,
                                 onGoVmic = onGoVmic,
                                 onGoRack = onGoRack,
                                 onGoModel = onGoModel,
@@ -621,7 +622,6 @@ private fun BusSignalChainCard(
     injectFault: Boolean,
     injectMode: com.rvc.app.inject.InjectMode,
     isNormalMode: Boolean,
-    light: Boolean,
     onGoVmic: () -> Unit,
     onGoRack: () -> Unit,
     onGoModel: () -> Unit,
@@ -650,19 +650,11 @@ private fun BusSignalChainCard(
         injectMode = injectMode,
         injectFault = injectFault,
     )
-    val chainSummary = chainProjection.label
-    val chainSummaryColor = when (chainProjection.tone) {
-        BusStatusProjection.Tone.DANGER -> GlassPalette.Danger
-        BusStatusProjection.Tone.WARN -> GlassPalette.Warn
-        BusStatusProjection.Tone.INFO -> GlassPalette.Info
-        BusStatusProjection.Tone.NORMAL -> GlassPalette.Ok
-        BusStatusProjection.Tone.IDLE -> GlassPalette.Ink3
-    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glassMaterialCard()
+            .whaleGroupSurface()
             .padding(BusHomeGeometry.CARD_PADDING_DP.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -680,17 +672,7 @@ private fun BusSignalChainCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = chainSummary,
-                fontSize = WhaleType.Micro,
-                color = chainSummaryColor,
-                fontWeight = FontWeight(600),
-                maxLines = 1,
-                modifier = Modifier
-                    .clip(GlassPalette.PillShape)
-                    .background(chainSummaryColor.copy(alpha = if (light) .10f else .15f))
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-            )
+            WhaleStatusTag(chainProjection.label, chainProjection.tone.tag)
         }
 
         Row(
@@ -766,13 +748,7 @@ private fun BusLiveTelemetryCard(
         blockBudgetMs = activeBlockBudgetMs,
         outRingMs = activeOutRingMs,
     )
-    val healthColor = when (latency.tone) {
-        BusStatusProjection.Tone.NORMAL -> GlassPalette.Ok
-        BusStatusProjection.Tone.INFO -> GlassPalette.Info
-        BusStatusProjection.Tone.WARN -> GlassPalette.Warn
-        BusStatusProjection.Tone.DANGER -> GlassPalette.Danger
-        BusStatusProjection.Tone.IDLE -> GlassPalette.Ink3
-    }
+    val healthColor = GlassPalette.toneInk(latency.tone.tag)
     val injectTile = BusStatusProjection.injectTile(
         running = running,
         injectRunning = injectRunning,
@@ -781,7 +757,7 @@ private fun BusLiveTelemetryCard(
     )
 
     Column(
-        modifier = Modifier.fillMaxWidth().glassMaterialCard(),
+        modifier = Modifier.fillMaxWidth().whaleGroupSurface(),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(BusHomeGeometry.CARD_PADDING_DP.dp),
@@ -790,12 +766,7 @@ private fun BusLiveTelemetryCard(
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("实时延迟", fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG))
                 Spacer(Modifier.weight(1f))
-                Text(
-                    latency.badgeLabel,
-                    fontSize = WhaleType.Micro,
-                    color = healthColor,
-                    fontWeight = FontWeight(700),
-                )
+                WhaleStatusTag(latency.badgeLabel, latency.tone.tag)
             }
             // T-111：三个读数等分一行、数字等宽；数值跳动只在自己的格子里变，不再推着旁边的字左右抖。
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -849,9 +820,9 @@ private fun formatSigned(value: Int): String = if (value > 0) "+$value" else val
 @Composable
 private fun HeroStatePill(running: Boolean, fault: Boolean, starting: Boolean = false, failedLabel: String? = null) {
     val color = when {
-        fault || failedLabel != null -> GlassPalette.Danger
-        starting -> GlassPalette.Info
-        running -> GlassPalette.Ok
+        fault || failedLabel != null -> GlassPalette.DangerInk
+        starting -> GlassPalette.InfoInk
+        running -> GlassPalette.OkInk
         else -> GlassPalette.Ink3
     }
     val text = when {
@@ -879,37 +850,37 @@ private fun EngineModeLine(mode: String?, ctxOk: String?, failReason: String?) {
 
     val badge: String
     val text: String
-    val color: Color
+    val tone: WhaleTone
     when {
         mode == null -> {
             badge = "待命"
             text = "执行路径 —（引擎未启动）"
-            color = GlassPalette.Ink3
+            tone = WhaleTone.NEUTRAL
         }
         isHtp && allCtxOk -> {
             badge = "HTP"
             text = "ctxOk=$ctxOk · 硬件加速"
-            color = GlassPalette.Primary
+            tone = WhaleTone.ACCENT
         }
         isHtp && ctxOk != null -> {
             badge = "HTP"
             text = "ctxOk=$ctxOk" + (failReason?.let { " · $it" } ?: " · 有 ctx 未加载")
-            color = GlassPalette.Warn
+            tone = WhaleTone.WARN
         }
         isHtp -> {
             badge = "HTP"
             text = "mode=HTP"
-            color = GlassPalette.Primary
+            tone = WhaleTone.ACCENT
         }
         isCpu -> {
             badge = "CPU"
             text = "回退（原因：" + (failReason ?: "HTP ctx 不可用") + "）"
-            color = GlassPalette.Danger
+            tone = WhaleTone.DANGER
         }
         else -> {
             badge = "INFO"
             text = "mode=$mode"
-            color = GlassPalette.Ink3
+            tone = WhaleTone.NEUTRAL
         }
     }
 
@@ -921,20 +892,11 @@ private fun EngineModeLine(mode: String?, ctxOk: String?, failReason: String?) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            text = badge,
-            fontSize = WhaleType.Micro,
-            color = color,
-            fontWeight = FontWeight(700),
-            modifier = Modifier
-                .clip(WhaleRadius.Small)
-                .background(color.copy(alpha = if (GlassPalette.themeMode == "light") .12f else .18f))
-                .padding(horizontal = 8.dp, vertical = 2.dp),
-        )
+        WhaleStatusTag(badge, tone)
         Text(
             text = text,
             fontSize = WhaleType.Caption,
-            color = if (mode == null) GlassPalette.Ink3 else color,
+            color = if (mode == null) GlassPalette.Ink3 else GlassPalette.toneInk(tone),
             style = WhaleType.Tabular,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,

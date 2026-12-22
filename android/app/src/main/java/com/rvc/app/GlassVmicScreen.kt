@@ -4,6 +4,8 @@ import com.rvc.app.inject.InjectMode
 import androidx.compose.ui.semantics.stateDescription
 import com.rvc.app.ui.design.WhaleGlyphIcon
 import com.rvc.app.ui.design.WhaleGlyph
+import com.rvc.app.ui.design.WhaleSegmentPolicy
+import com.rvc.app.ui.design.whaleSegmentTrack
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
@@ -51,7 +53,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -144,7 +145,7 @@ private fun VmicSheetBody(vm: RvcViewModel) {
                 Text(
                     headline.detail,
                     fontSize = WhaleType.Callout,
-                    color = if (headline.tone == VmicChannelPolicy.Tone.WARN) GlassPalette.Warn else GlassPalette.Ink2,
+                    color = if (headline.tone == VmicChannelPolicy.Tone.WARN) GlassPalette.WarnInk else GlassPalette.Ink2,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -162,26 +163,23 @@ private fun VmicSheetBody(vm: RvcViewModel) {
         }
 
         // ===== 模式：Shizuku | Root | 仅试听（短标签分段，任何字号下都不截断） =====
-        Row(
-            Modifier.fillMaxWidth().clip(GlassPalette.PillShape).background(GlassPalette.wellBackground()).padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
+        val modeIndex = VmicChannelPolicy.MODES.indexOfFirst { it.first == injectMode }
+        Row(Modifier.fillMaxWidth().whaleSegmentTrack(VmicChannelPolicy.MODES.size, modeIndex)) {
             VmicChannelPolicy.MODES.forEach { (mode, title) ->
                 val selected = injectMode == mode
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = WhaleButtonTier.MEDIUM.visualDp.dp)
+                        .heightIn(min = WhaleSegmentPolicy.CELL_HEIGHT_DP.dp)
                         .clip(GlassPalette.PillShape)
-                        .background(if (selected) GlassPalette.Surface else Color.Transparent)
                         .semantics { role = Role.Tab; this.selected = selected }
                         .clickable(enabled = !injectOpening) { vm.setInjectMode(mode) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = title,
-                        color = if (selected) GlassPalette.Ink else GlassPalette.Ink2,
-                        fontSize = WhaleType.Body,
+                        color = GlassPalette.segmentInk(selected),
+                        fontSize = WhaleType.Callout,
                         fontWeight = if (selected) FontWeight(700) else FontWeight(500),
                         maxLines = 1,
                         softWrap = false,
@@ -194,7 +192,7 @@ private fun VmicSheetBody(vm: RvcViewModel) {
         val showOnDemand = VmicChannelPolicy.showOnDemand(injectMode)
         val showComfort = VmicChannelPolicy.showComfortNoise(injectMode)
         if (showOnDemand || showComfort) {
-            Column(Modifier.fillMaxWidth().glassMaterialCard().padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp)) {
+            Column(Modifier.fillMaxWidth().whaleGroupSurface().padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp)) {
                 if (showOnDemand) {
                     VmicSwitchRow(
                         title = "按需注入",
@@ -277,7 +275,7 @@ private fun VmicSheetBody(vm: RvcViewModel) {
             passCount = selfTestReport?.passCount ?: 0,
             totalCount = selfTestReport?.totalCount ?: 0,
         )
-        Column(Modifier.fillMaxWidth().glassMaterialCard().padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp)) {
+        Column(Modifier.fillMaxWidth().whaleGroupSurface().padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp)) {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp).padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -292,9 +290,9 @@ private fun VmicSheetBody(vm: RvcViewModel) {
                         fontSize = WhaleType.Caption,
                         fontWeight = FontWeight(if (selfLine.tone == VmicSelfTestPolicy.Tone.NEUTRAL) 400 else 600),
                         color = when (selfLine.tone) {
-                            VmicSelfTestPolicy.Tone.OK -> GlassPalette.Ok
-                            VmicSelfTestPolicy.Tone.WARN -> GlassPalette.Warn
-                            VmicSelfTestPolicy.Tone.FAIL -> GlassPalette.Danger
+                            VmicSelfTestPolicy.Tone.OK -> GlassPalette.OkInk
+                            VmicSelfTestPolicy.Tone.WARN -> GlassPalette.WarnInk
+                            VmicSelfTestPolicy.Tone.FAIL -> GlassPalette.DangerInk
                             else -> GlassPalette.Ink2
                         },
                     )
@@ -410,7 +408,7 @@ private fun InfoCard(content: @Composable androidx.compose.foundation.layout.Col
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glassMaterialCard()
+            .whaleGroupSurface()
             .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp),
         content = content,
     )
@@ -433,7 +431,7 @@ private fun InfoRow(label: String, value: String, warn: Boolean = false, last: B
                 text = value,
                 fontSize = WhaleType.Body,
                 fontWeight = FontWeight(if (warn) 600 else 400),
-                color = if (warn) GlassPalette.Warn else GlassPalette.Ink2,
+                color = if (warn) GlassPalette.WarnInk else GlassPalette.Ink2,
                 textAlign = TextAlign.End,
                 style = WhaleType.Tabular,
                 modifier = Modifier.weight(1f).padding(start = 12.dp),
