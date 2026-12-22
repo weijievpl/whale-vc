@@ -375,6 +375,8 @@ object LibraryTaskPolicy {
         localStage: String?,
         localPercent: Int,
         localCancellable: Boolean,
+        /** T-116：本地任务是在给已装音色生成附图，不是导入新音色。 */
+        localBuildingVariant: Boolean = false,
     ): Task? = when {
         builtin != null -> Task(
             kind = Kind.BUILTIN_DOWNLOAD,
@@ -392,8 +394,8 @@ object LibraryTaskPolicy {
         )
         localImporting -> Task(
             kind = Kind.LOCAL_IMPORT,
-            title = "正在导入本地模型",
-            detail = localStage?.takeIf { it.isNotBlank() } ?: "正在导入…",
+            title = if (localBuildingVariant) "正在生成末级 FP32 附图" else "正在导入本地模型",
+            detail = localStage?.takeIf { it.isNotBlank() } ?: if (localBuildingVariant) "正在生成…" else "正在导入…",
             percent = DownloadProgressPolicy.bucket(localPercent),
             cancellable = localCancellable,
         )

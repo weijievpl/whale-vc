@@ -641,6 +641,92 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _notice.value = if (enabled) "QNN 后端已启用（启动时不可用会回退 ORT）" else "QNN 后端已关闭，使用 ORT"
     }
 
+    // ---- T-116：实时末级 19 层 FP32（实验） ----
+
+    private val _liveTail19Enabled = MutableStateFlow(core.prefs.getBoolean(com.rvc.app.nativeengine.LivePrecisionPolicy.KEY, false))
+    val liveTail19Enabled: StateFlow<Boolean> = _liveTail19Enabled.asStateFlow()
+    private val _tail19Status = MutableStateFlow<com.rvc.app.nativeengine.Tail19Status>(com.rvc.app.nativeengine.Tail19Status.Checking)
+    /** 当前角色在当前档位下能不能用末级 FP32。 */
+    val tail19Status: StateFlow<com.rvc.app.nativeengine.Tail19Status> = _tail19Status.asStateFlow()
+    private val _tail19Building = MutableStateFlow(false)
+    val tail19Building: StateFlow<Boolean> = _tail19Building.asStateFlow()
+
+    /** 某个已安装角色的附图状态（要核对文件摘要，在 IO 线程做）。 */
+    suspend fun tail19StatusOf(roleId: String?): com.rvc.app.nativeengine.Tail19Status = withContext(Dispatchers.IO) {
+        val app = getApplication<Application>()
+        try {
+            com.rvc.app.nativeengine.LiveTail19.status(
+                core.filesDir, roleId?.let { RoleManager.resolveRoleDir(core.filesDir, it) },
+                com.rvc.app.nativeengine.NativeEngineConfig.Tier.fromPref(_nativeTierSetting.value),
+            ) { app.assets.open("pthkit.zip") }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            com.rvc.app.nativeengine.Tail19Status.Unsupported("这个音色读取失败，不能使用末级 FP32")
+        }
+    }
+
+    /** 设置页的开发者选项打开、换角色、换档位、生成完成后调用。 */
+    suspend fun refreshTail19Status() {
+        _tail19Status.value = com.rvc.app.nativeengine.Tail19Status.Checking
+        _tail19Status.value = tail19StatusOf(_currentRoleId.value)
+    }
+
+    fun setLiveTail19(enabled: Boolean) {
+        if (AppAudioPreview.isRunning()) { _notice.value = "请先停止变声，再切换末级 FP32"; return }
+        if (enabled) {
+            com.rvc.app.nativeengine.LivePrecisionPolicy.refuseEnable(_qnnEnabledSetting.value, _tail19Status.value)?.let {
+                _notice.value = it
+                return
+            }
+        }
+        _liveTail19Enabled.value = enabled
+        core.prefs.edit().putBoolean(com.rvc.app.nativeengine.LivePrecisionPolicy.KEY, enabled).apply()
+    }
+
+    /** 用原 .pth 给已安装的角色生成附图；不改角色包，可取消，与导入 / 下载互斥。 */
+    fun buildTail19(roleId: String, uri: Uri) {
+        if (_downloading.value) { _notice.value = "已有下载或导入任务正在进行"; return }
+        val roleDir = RoleManager.resolveRoleDir(core.filesDir, roleId) ?: run { _notice.value = "未找到这个角色，请刷新角色列表"; return }
+        _downloading.value = true
+        _tail19Building.value = true
+        _downloadProgress.value = 0
+        _downloadState.value = "正在准备…"
+        _pthImportCancellable.value = true
+        pthImportJob = viewModelScope.launch {
+            try {
+                val app = getApplication<Application>()
+                withContext(Dispatchers.IO) {
+                    val job = coroutineContext[kotlinx.coroutines.Job]
+                    com.rvc.app.pthimport.Tail19Convert.run(
+                        app, roleDir,
+                        openSource = { app.contentResolver.openInputStream(uri) },
+                        progress = { stage, pct ->
+                            _downloadProgress.value = pct.coerceIn(0, 100)
+                            _downloadState.value = stage
+                        },
+                        isCancelled = { job?.isActive == false },
+                    )
+                }
+                _notice.value = "末级 FP32 附图已生成，可在开发者选项里打开"
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                _notice.value = "已取消生成，音色没有改动"
+                throw cancelled
+            } catch (e: Exception) {
+                _notice.value = com.rvc.app.pthimport.Tail19Build.userMessage(e)
+            } catch (oom: OutOfMemoryError) {
+                _notice.value = "内存不足，附图没有生成，音色没有改动"
+            } finally {
+                _pthImportCancellable.value = false
+                pthImportJob = null
+                _tail19Building.value = false
+                _downloading.value = false
+                _downloadProgress.value = 0
+                _downloadState.value = null
+            }
+        }
+    }
+
     fun setBlockSec(value: String) {
         // Compatibility for older screens: map their two choices to the new tiers.
         setNativeTier(if (value == "0.32") "advanced" else "standard")

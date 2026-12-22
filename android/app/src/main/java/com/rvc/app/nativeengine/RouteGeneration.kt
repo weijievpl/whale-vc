@@ -21,7 +21,13 @@ internal enum class DeliveryPermit { CANDIDATE, CPU_ONLY, STOPPED }
  * 控制侧方法（[step] / [isolate] / [close] / [stop]）只在 [RouteSupervisor] 的锁内调用；合成线程只读 [permit]、[lease]
  * 并写 [slots]，不取锁。
  */
-internal class RouteGeneration<S : Any>(val epoch: Long, val lease: CandidateLease<S>, val hMs: Long) {
+internal class RouteGeneration<S : Any>(
+    val epoch: Long,
+    val lease: CandidateLease<S>,
+    val hMs: Long,
+    /** T-116：候选是 NPU 还是末级 FP32；只影响文案里怎么称呼它、退回的是什么。 */
+    val kind: CandidateKind = CandidateKind.NPU,
+) {
     val slots = RouteSlots()
 
     @Volatile var permit: DeliveryPermit = DeliveryPermit.CANDIDATE
@@ -95,7 +101,7 @@ internal class RouteGeneration<S : Any>(val epoch: Long, val lease: CandidateLea
  * 每个序号只有一次写环的机会（[claim]），CPU 块完整写进环之后才报给控制线程（[delivered]）。
  */
 internal class RouteSynth {
-    /** 本块采用的是候选（NPU）结果。 */
+    /** 本块采用的是候选（NPU / 末级 FP32）结果。 */
     var fromCandidate = false
     private var lastOutput = Long.MIN_VALUE
 
@@ -144,7 +150,7 @@ internal class RouteSynth {
                 fromCandidate = true
                 return wave
             }
-            if (tookMs > route.hMs) throw NativeEngineException("NPU 结果用了 $tookMs ms，已经过期，没有采用")
+            if (tookMs > route.hMs) throw NativeEngineException("${route.kind.label} 结果用了 $tookMs ms，已经过期，没有采用")
         }
         return base()
     }
@@ -202,11 +208,17 @@ internal class RouteSupervisor<S : Any>(
      * 一次性提交候选：仍是当前这张票、没有停机、[accept] 通过、会话还肯接收（[adopt] 非空）才成立。
      * 返回 false 时什么都没留下，候选由调用方关闭并归还额度。[publish] 是最后一步，之后合成线程才看得到这一代。
      */
-    fun install(t: Long, accept: () -> Boolean, adopt: () -> CandidateLease<S>?, publish: (RouteGeneration<S>) -> Unit): Boolean = synchronized(lock) {
+    fun install(
+        t: Long,
+        accept: () -> Boolean,
+        adopt: () -> CandidateLease<S>?,
+        kind: CandidateKind = CandidateKind.NPU,
+        publish: (RouteGeneration<S>) -> Unit,
+    ): Boolean = synchronized(lock) {
         if (stopping || ticket != t || !accept()) return@synchronized false
         startTimerLocked()
         val lease = adopt() ?: return@synchronized false
-        val next = RouteGeneration(++epochs, lease, hMs)
+        val next = RouteGeneration(++epochs, lease, hMs, kind)
         lastTickMs = -1L
         current = next
         publish(next)
@@ -225,6 +237,7 @@ internal class RouteSupervisor<S : Any>(
     internal fun tick() {
         var signals = 0
         var reason: RouteController.Reason? = null
+        var kind = CandidateKind.NPU
         synchronized(lock) {
             val g = current
             if (stopping || g == null) {
@@ -236,17 +249,18 @@ internal class RouteSupervisor<S : Any>(
             lastTickMs = now
             signals = g.step(now)
             reason = g.lastReason
+            kind = g.kind
             if (signals and RouteGeneration.CPU_DELIVERED != 0) onCpuInUse()
             // 首个完整 CPU 块已进输出环：等候选在用的推理退出后关闭并归还额度（工作线程等，不占看门狗）。
             if (signals and RouteGeneration.CPU_CONFIRMED != 0) submit { g.lease.retire(4 * hMs) }
         }
         if (signals == 0 || stopping) return
         if (signals and RouteGeneration.STUCK != 0) {
-            onStatus("NPU 推理超过 4 倍块长仍未返回，已停止采用它的结果；若一直没有声音，请停止变声并重启应用")
+            onStatus("${kind.label} 推理超过 4 倍块长仍未返回，已停止采用它的结果；若一直没有声音，请停止变声并重启应用")
         } else if (signals and RouteGeneration.FELL_BACK != 0 && reason != RouteController.Reason.HARD_ERROR) {
-            onStatus("NPU 失速（${reason?.name}），正在改用 CPU")
+            onStatus("${kind.label} 失速（${reason?.name}），正在改用${kind.fallback}")
         }
-        if (signals and RouteGeneration.CPU_CONFIRMED != 0) onStatus("已改用 CPU，变声继续")
+        if (signals and RouteGeneration.CPU_CONFIRMED != 0) onStatus("已改用${kind.fallback}，变声继续")
     }
 
     /**

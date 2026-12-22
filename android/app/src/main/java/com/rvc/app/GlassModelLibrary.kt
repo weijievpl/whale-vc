@@ -784,6 +784,9 @@ internal fun RoleCardMenuDialog(
     onRename: (String, (Boolean) -> Unit) -> Unit,
     onSetTags: (Set<String>) -> Unit,
     onDelete: () -> Unit,
+    /** T-116：末级 FP32 附图状态；null = 不展示（开发者选项未解锁，或还在检查）。 */
+    tail19: com.rvc.app.nativeengine.Tail19Status? = null,
+    onBuildTail19: () -> Unit = {},
 ) {
     var confirmDel by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf(role.name) }
@@ -868,6 +871,22 @@ internal fun RoleCardMenuDialog(
                     }
                 }
             }
+        }
+
+        // 只在开发者选项解锁后出现；五级模板只说明原因，不给点了没用的按钮。
+        when (tail19) {
+            is com.rvc.app.nativeengine.Tail19Status.Missing -> WhaleButton(
+                "用原 .pth 生成末级 FP32 附图",
+                onClick = { onDismiss(); onBuildTail19() },
+                Modifier.fillMaxWidth(),
+                tier = WhaleButtonTier.LARGE,
+                style = WhaleButtonStyle.TONAL,
+            )
+            is com.rvc.app.nativeengine.Tail19Status.Ready ->
+                Text("末级 FP32 附图已就绪", color = GlassPalette.Ink3, fontSize = WhaleType.Caption)
+            is com.rvc.app.nativeengine.Tail19Status.Unsupported ->
+                Text(tail19.reason, color = GlassPalette.Ink3, fontSize = WhaleType.Caption)
+            else -> Unit
         }
 
         if (isDiskRole) {
