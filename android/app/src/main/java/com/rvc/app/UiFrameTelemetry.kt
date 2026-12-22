@@ -57,7 +57,22 @@ class UiFrameTracker(
         val slowFrames: List<SlowFrame> = emptyList(),
         /** 同一帧被重复回调、已按帧 vsync 去重丢弃的次数。 */
         val duplicateFramesDropped: Long = 0L,
+        /** 每个页面各自的帧时间，按第一次打开的先后排。 */
+        val pages: List<PageSummary> = emptyList(),
     )
+
+    /** 一个页面从启动到现在的帧时间；分位数按 [PageFrames.STEP_NS] 一格取上沿。 */
+    data class PageSummary(
+        val page: String,
+        val frames: Long,
+        val deadlineMissFrames: Long,
+        val p50Ms: Double,
+        val p95Ms: Double,
+        val p99Ms: Double,
+        val maxMs: Double,
+    ) {
+        val deadlineMissRatePct: Double get() = if (frames > 0L) deadlineMissFrames * 100.0 / frames else 0.0
+    }
 
     /** 超过 [SLOW_FRAME_NS] 的慢帧：当时所在页面、最近一次 UI 操作与距该操作的时间。 */
     data class SlowFrame(
@@ -87,6 +102,8 @@ class UiFrameTracker(
     private var slowCursor = 0
     private var slowCount = 0
     private var deadlineMissFrames = 0L
+    /** 上面的环只留最近几秒：走到诊断页导出报告时，别的页面早被冲掉了。所以每个页面另记一份，从启动累计。 */
+    private val pageFrames = ArrayList<PageFrames>(MAX_PAGES)
 
     private var writeCursor = 0
     private var retainedCount = 0
@@ -123,6 +140,7 @@ class UiFrameTracker(
             slowCursor = 0
             slowCount = 0
             slowRing.fill(null)
+            pageFrames.clear()
             lastVsyncNs = 0L
             lastTotalNs = 0L
             duplicateFrames = 0L
@@ -152,13 +170,14 @@ class UiFrameTracker(
         if (totalDurationNs <= 0L) return
         val budgetNs = currentFrameBudgetNs()
         val effectiveDeadlineNs = if (deadlineNs > 0L) deadlineNs else budgetNs
+        val page = UiFrameContext.page
         // 慢帧在锁外读上下文（@Volatile 字段），锁内只做一次引用写入。
         val slow = if (totalDurationNs > SLOW_FRAME_NS) {
             val actionAt = UiFrameContext.lastActionUptimeMs
             SlowFrame(
                 uptimeMs = nowUptimeMs,
                 totalMs = totalDurationNs / 1_000_000.0,
-                page = UiFrameContext.page,
+                page = page,
                 lastAction = UiFrameContext.lastAction,
                 sinceActionMs = if (actionAt > 0L && nowUptimeMs >= actionAt) nowUptimeMs - actionAt else -1L,
             )
@@ -184,7 +203,9 @@ class UiFrameTracker(
             inputNsRing[idx] = inputNs.coerceAtLeast(0L)
             animationNsRing[idx] = animationNs.coerceAtLeast(0L)
             gpuNsRing[idx] = gpuNs.coerceAtLeast(0L)
-            if (totalDurationNs > effectiveDeadlineNs) deadlineMissFrames++
+            val missed = totalDurationNs > effectiveDeadlineNs
+            if (missed) deadlineMissFrames++
+            framesOf(page)?.record(totalDurationNs, missed)
             if (slow != null) {
                 slowRing[slowCursor] = slow
                 slowCursor = (slowCursor + 1) % SLOW_FRAME_CAPACITY
@@ -202,6 +223,13 @@ class UiFrameTracker(
         }
     }
 
+    /** 只在锁内调用。第一次打开的页面才新建一份，之后每帧零分配；还没进任何页面时的帧只算进总数。 */
+    private fun framesOf(page: String): PageFrames? {
+        for (i in pageFrames.indices) if (pageFrames[i].page == page) return pageFrames[i]
+        if (page == UiFrameContext.NO_PAGE || pageFrames.size >= MAX_PAGES) return null
+        return PageFrames(page).also { pageFrames.add(it) }
+    }
+
     fun summary(): Summary {
         val hz = refreshHz
         val budgetMs = 1000.0 / hz.toDouble()
@@ -217,6 +245,7 @@ class UiFrameTracker(
         val animations: LongArray
         val gpus: LongArray
         val slowList: List<SlowFrame>
+        val pageList: List<PageSummary>
         val duplicates: Long
         val deadlineMiss: Long
         val tot: Long
@@ -237,6 +266,7 @@ class UiFrameTracker(
             slowList = (0 until slowCount).mapNotNull { i ->
                 slowRing[(slowCursor - slowCount + i + SLOW_FRAME_CAPACITY) % SLOW_FRAME_CAPACITY]
             }
+            pageList = pageFrames.map { it.summary() }
             val n = retainedCount
             totals = LongArray(n)
             layouts = LongArray(n)
@@ -297,6 +327,7 @@ class UiFrameTracker(
             gpuP95Ms = percentileMs(gpus, 0.95),
             slowFrames = slowList,
             duplicateFramesDropped = duplicates,
+            pages = pageList,
         )
     }
 
@@ -344,6 +375,17 @@ class UiFrameTracker(
             .append(" | input=").append(fmt2(s.inputP95Ms ?: 0.0)).append("ms")
             .append(" | animation=").append(fmt2(s.animationP95Ms ?: 0.0)).append("ms")
             .append(" | gpu=").append(fmt2(s.gpuP95Ms ?: 0.0)).append("ms\n")
+        if (s.pages.isNotEmpty()) {
+            sb.append("- 分页（从启动累计，掉帧 = 总耗时 > 系统 DEADLINE）:\n")
+            for (p in s.pages) {
+                sb.append("  - ").append(p.page).append(": 帧=").append(p.frames)
+                    .append(" | 掉帧=").append(p.deadlineMissFrames).append(" (").append(fmt2(p.deadlineMissRatePct)).append("%)")
+                    .append(" | p50=").append(fmt2(p.p50Ms)).append("ms")
+                    .append(" | p95=").append(fmt2(p.p95Ms)).append("ms")
+                    .append(" | p99=").append(fmt2(p.p99Ms)).append("ms")
+                    .append(" | max=").append(fmt2(p.maxMs)).append("ms\n")
+            }
+        }
         if (s.slowFrames.isEmpty()) {
             sb.append("- 慢帧（>").append(SLOW_FRAME_NS / 1_000_000).append("ms）: 无\n")
         } else {
@@ -365,6 +407,8 @@ class UiFrameTracker(
         /** 慢帧阈值：超过 50ms 的帧记录上下文，用来定位 400ms 级尖峰。 */
         const val SLOW_FRAME_NS = 50_000_000L
         const val SLOW_FRAME_CAPACITY = 16
+        /** 底栏一共五席，多留几格；再多的不记，这张表不会越来越长。 */
+        const val MAX_PAGES = 8
 
         val shared = UiFrameTracker()
 
@@ -381,12 +425,48 @@ class UiFrameTracker(
     }
 }
 
+/** 一个页面的帧时间分布：固定格子计数，记一帧只加几个数，不分配。由 [UiFrameTracker] 在锁内读写。 */
+private class PageFrames(val page: String) {
+    /** 最后一格装 [STEPS] 格以外的长帧。 */
+    private val counts = LongArray(STEPS + 1)
+    private var frames = 0L
+    private var missed = 0L
+    private var maxNs = 0L
+
+    fun record(totalNs: Long, overDeadline: Boolean) {
+        counts[(totalNs / STEP_NS).coerceAtMost(STEPS.toLong()).toInt()]++
+        frames++
+        if (overDeadline) missed++
+        if (totalNs > maxNs) maxNs = totalNs
+    }
+
+    fun summary() = UiFrameTracker.PageSummary(page, frames, missed, atMs(.50), atMs(.95), atMs(.99), maxNs / 1_000_000.0)
+
+    /** 落在哪一格就报那一格的上沿，不超过实际最长的一帧。 */
+    private fun atMs(p: Double): Double {
+        var left = ((frames - 1) * p).toLong()
+        for (i in 0 until STEPS) {
+            left -= counts[i]
+            if (left < 0L) return minOf((i + 1) * STEP_NS, maxNs) / 1_000_000.0
+        }
+        return maxNs / 1_000_000.0
+    }
+
+    companion object {
+        /** 0.25 ms 一格，一共 64 ms。 */
+        const val STEP_NS = 250_000L
+        const val STEPS = 256
+    }
+}
+
 /**
  * 【P1】慢帧上下文：当前页面与最近一次 UI 操作（纯 JVM，@Volatile 单写多读）。
  * 由 Shell（切页 / 打开抽屉）与 ViewModel（开始 / 停止变声）写入，帧回调线程只读。
  */
 object UiFrameContext {
-    @Volatile var page: String = "—"
+    /** 还没进任何页面。 */
+    const val NO_PAGE = "—"
+    @Volatile var page: String = NO_PAGE
         private set
     @Volatile var lastAction: String = "—"
         private set
@@ -404,7 +484,7 @@ object UiFrameContext {
     }
 
     internal fun resetForTest() {
-        page = "—"; lastAction = "—"; lastActionUptimeMs = 0L
+        page = NO_PAGE; lastAction = "—"; lastActionUptimeMs = 0L
     }
 }
 

@@ -180,7 +180,8 @@ import xml.etree.ElementTree as ET
 # T-121 PR 2: per-frame drawing reuses brushes and paths, fades are read in the draw or layer phase, plus a real composition counter (+11 = 2139); only increase.
 # T-121 PR 3: rack, slider and settings hot paths (slider thumb on a real frame clock, rack recomposition counts, curve maths, leaf readouts) (+13 = 2152); only increase.
 # T-121 PR 4: library covers come from a byte-bounded in-memory cache, off-thread checks, downloads recompose only the dock and their own card (+11 = 2163); only increase.
-DEFAULT_MIN_TESTS = 2163
+# T-121 PR 5: the exported frame report keeps frame times per page, so every page can be measured on a device (+4 = 2167); only increase.
+DEFAULT_MIN_TESTS = 2167
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
