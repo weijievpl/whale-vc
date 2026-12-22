@@ -48,13 +48,13 @@ class RenderHotPathGuardTest {
     /** 画笔、路径、描边、文字排版都在建缓存时备好。表里是还没改到的存量，改一处就得同时往下调。 */
     @Test fun nothingIsAllocatedWhileDrawing() {
         val left = sources().mapValues { (_, text) -> drawBlocks(text).sumOf { fresh.findAll(it).count() } }.filterValues { it > 0 }
-        assertEquals(mapOf("GlassModelLibrary.kt" to 5, "GlassRackScreen.kt" to 29, "GlassSettingsScreen.kt" to 8, "WhaleSlider.kt" to 1), left)
+        assertEquals(mapOf("GlassModelLibrary.kt" to 5), left)
     }
 
     /** `by animateColorAsState` 等于每一帧都重组读它的那块界面；要么把 State 交给绘制阶段，要么直接切换。 */
     @Test fun fadingColoursAndSizesStayOutOfComposition() {
         val reader = Regex("by animate(?:Color|Dp|Size|Offset)AsState\\(")
-        assertEquals(mapOf("GlassRackScreen.kt" to 4), sources().mapValues { (_, text) -> reader.findAll(text).count() }.filterValues { it > 0 })
+        assertEquals(emptySet<String>(), sources().filterValues { reader.containsMatchIn(it) }.keys)
     }
 
     /** 图层默认会把半透明的内容先画进一块离屏缓冲。每一处淡入淡出都要选好：直接乘到每一笔上，或者走 fadeTo（纯平档不离屏）。 */
@@ -87,10 +87,12 @@ class RenderHotPathGuardTest {
             "GlassOfflineConvert.kt" to listOf("private fun ReelProgressScale("),
             "CalibrationRecorderSheet.kt" to listOf("internal fun CalibrationRecorderSheet(", "private fun RecorderWaveform("),
             "island/IslandConsole.kt" to listOf("private fun IslandLevelMeter("),
+            "WhaleSlider.kt" to listOf("internal fun WhaleSlider("),
         )
         for ((file, owners) in live) for (owner in owners) {
             assertTrue("$file 的 $owner", src(file).substringAfter(owner, "").substringBefore("\n}\n").contains(".isolateRedraw()"))
         }
+        assertEquals("机架四条曲线", 4, src("RackCurves.kt").occurrences("isolateRedraw().drawCached("))
         assertTrue("空图层：不裁切、不改透明度", src("MaterialSurface.kt").contains("private val EmptyLayer: GraphicsLayerScope.() -> Unit = {}"))
     }
 
@@ -101,5 +103,53 @@ class RenderHotPathGuardTest {
         assertTrue(bus.contains(".fadingRim(heroShape, 1.dp, heroBorder)") && bus.contains("elevation = heroElevation,") && bus.contains("photoRim = avatarHalo,"))
         for (read in listOf("heroBorder.value", "heroElevation.value", "avatarHalo.value")) assertFalse("组合里不读 $read", bus.contains(read))
         assertTrue(src("RoleAvatar.kt").contains("photoRim: State<Color>? = null,"))
+    }
+
+    /** 去掉声明、赋值和 [leaves] 这些小块的调用以后，[page] 里还有谁在直接读 [live]。 */
+    private fun readsOutsideLeaves(page: String, live: List<String>, leaves: List<String>): Set<String> {
+        var rest = page
+        for (leaf in leaves) {
+            while (true) {
+                val call = Regex("(?<!fun )\\b$leaf ?[({]").find(rest) ?: break
+                val body = rest.inside(call.range.last)
+                rest = rest.removeRange(call.range.first, call.range.last + body.length + 2)
+            }
+        }
+        val lines = rest.lines().filterNot { line -> live.any { Regex("^\\s*(?:va[lr] $it by |$it = )").containsMatchIn(line) } }
+        return live.filter { name -> lines.any { Regex("(?<![\\w.])$name\\b").containsMatchIn(it) } }.toSet()
+    }
+
+    /** 拖一根滑杆，每走一格只有三小块跟着变：标题旁的读数、曲线、这根滑杆自己。总控卡、场景卡和其余模块都不读连续值。 */
+    @Test fun rackSlidersMoveOnlyTheirOwnReadouts() {
+        val page = src("GlassRackScreen.kt").substringAfter("fun GlassRackScreen(").substringBefore("\n}\n")
+        val live = listOf("hpHz", "gateTh", "eqGains", "compTh", "compRatio", "compMakeup", "deessTh")
+        val leaves = listOf("activeRackPreset", "summary =", "HpfCurvePreview", "GateCurvePreview", "EqCurvePreview", "CompCurvePreview", "RackSlider")
+        assertEquals(emptySet<String>(), readsOutsideLeaves(page, live, leaves))
+        assertEquals("这几个值确实在页面里", live.toSet(), readsOutsideLeaves(page, live, emptyList()))
+        val rack = src("GlassRackScreen.kt")
+        assertTrue("读数单独一块", rack.substringAfter("private fun ModuleReading(").substringBefore("\n}\n").contains("val summary = read()"))
+        for (curve in listOf("cutoffHz: () -> Float", "thresholdDb: () -> Float", "gains: () -> List<Float>")) assertTrue(curve, rack.contains(curve))
+    }
+
+    /** 设置页会自己变的数字各占一行小块；拖「蒙层压暗」只重画照片上的那层黑。 */
+    @Test fun settingsReadoutsRefreshOnTheirOwn() {
+        val page = src("GlassSettingsScreen.kt").substringAfter("fun GlassSettingsScreen(").substringBefore("\n}\n")
+        val live = listOf("lastBlockMs", "nativePerf", "downloadProgress", "downloadState", "qnnProgress", "qnnStatus", "audioTelemetryLine", "uiTelemetryLine")
+        val leaves = listOf("LiveLine", "LiveProgress", "LatencyTimeline", "LatencyInfoRow")
+        assertEquals(emptySet<String>(), readsOutsideLeaves(page, live, leaves))
+        assertEquals("这几个值确实在页面里", live.toSet(), readsOutsideLeaves(page, live, emptyList()))
+        val shell = src("GlassAppShell.kt")
+        assertEquals(1, shell.occurrences("themeOverlay.value"))
+        assertTrue(shell.contains(".isolateRedraw().drawBehind { drawRect(GlassPalette.OverlayBlack80.copy(alpha = themeOverlay.value)) }"))
+    }
+
+    /** 拖动时圆钮的位置只在绘制阶段读；手势被系统收走也会收尾。 */
+    @Test fun theSliderThumbIsDrawnNotComposed() {
+        val slider = src("WhaleSlider.kt").substringAfter("internal fun WhaleSlider(").substringBefore("\n}\n")
+        val draw = slider.substring(slider.indexOf("val pad = "))
+        assertEquals("位置只读一次", 1, slider.occurrences("thumb.position("))
+        assertTrue(draw.contains("thumb.position(resting = RackSliderMath.fraction(shown, min, max))"))
+        val closing = slider.substringAfter("} finally {").substringBefore("thumb.release()")
+        assertTrue("停用、换量程、离开页面都算松手", closing.contains("dragging = false") && closing.contains("notifyDrag(false)"))
     }
 }

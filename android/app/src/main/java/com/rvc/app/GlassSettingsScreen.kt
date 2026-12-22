@@ -12,7 +12,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,7 +19,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -32,7 +30,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -56,14 +53,19 @@ import com.rvc.app.ui.design.WhaleGlyphIcon
 import com.rvc.app.ui.design.WhaleStatusTag
 import com.rvc.app.ui.design.WhaleTone
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
@@ -77,6 +79,9 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -440,8 +445,8 @@ fun GlassSettingsScreen(
                     onImport = { importingBaseModelKind = NativeBaseModels.Kind.RMVPE; baseModelPicker.launch(arrayOf("*/*")) },
                 )
                 if (downloading) {
-                    LinearProgressIndicator(progress = downloadProgress / 100f, modifier = Modifier.fillMaxWidth())
-                    Text(downloadState ?: "正在处理…", fontSize = WhaleType.Micro, color = GlassPalette.Ink3, style = WhaleType.Tabular)
+                    LiveProgress { downloadProgress }
+                    LiveLine({ downloadState }, idle = "正在处理…")
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth()
@@ -476,11 +481,11 @@ fun GlassSettingsScreen(
                 }
                 // 性能统计是一长串数字：标题在上、数值整行铺开，窄屏不再被标题挤成一列。
                 SettingsSubLabel("原生引擎状态")
-                Text(
-                    nativePerf ?: if (halActive) "正在读取性能统计…" else "未运行",
-                    fontSize = WhaleType.Micro,
-                    style = WhaleType.Tabular,
-                    color = if (nativePerf != null) GlassPalette.OkInk else GlassPalette.Ink3,
+                LiveLine(
+                    { nativePerf },
+                    color = GlassPalette.OkInk,
+                    idle = if (halActive) "正在读取性能统计…" else "未运行",
+                    idleColor = GlassPalette.Ink3,
                 )
                     NativeBaseModelRow(
                         kind = NativeBaseModels.Kind.FCPE,
@@ -502,13 +507,10 @@ fun GlassSettingsScreen(
                     }
                     WhaleHairline()
                     SettingsSubLabel("QNN NPU 组件")
-                    Text(qnnStatus, fontSize = WhaleType.Caption, color = GlassPalette.Ink3)
+                    LiveLine({ qnnStatus }, fontSize = WhaleType.Caption)
                     if (qnnBusy) {
-                    LinearProgressIndicator(
-                        progress = qnnProgress / 100f,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text("$qnnProgress%", fontSize = WhaleType.Micro, color = GlassPalette.Ink3, style = WhaleType.Tabular)
+                    LiveProgress { qnnProgress }
+                    LiveLine({ "$qnnProgress%" })
                 }
                 SettingsSwitchRow(
                     title = "启用 QNN 后端",
@@ -683,14 +685,7 @@ fun GlassSettingsScreen(
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("端到端延迟", fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_REGULAR))
-                            Text(
-                                SettingsGeometry.latencySummary(latencyMs, lastBlockMs),
-                                fontSize = WhaleType.Caption,
-                                color = GlassPalette.Ink3,
-                                style = WhaleType.Tabular,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            LiveLine({ SettingsGeometry.latencySummary(latencyMs, lastBlockMs) }, fontSize = WhaleType.Caption, maxLines = 1)
                         }
                         Text(if (latencyOpen) "收起" else "展开", fontSize = WhaleType.Caption, color = GlassPalette.PrimaryInk, fontWeight = FontWeight(600))
                     }
@@ -728,7 +723,7 @@ fun GlassSettingsScreen(
                                 )
                             }
                             Spacer(Modifier.height(12.dp))
-                            LatencyTimeline(windowMs = tierSpec.windowMs, hopMs = tierSpec.blockMs, lastBlockMs = lastBlockMs, reduceMotion = motionOff)
+                            LatencyTimeline(windowMs = tierSpec.windowMs, hopMs = tierSpec.blockMs, lastBlockMs = { lastBlockMs })
                             Spacer(Modifier.height(8.dp))
                             Text(
                                 "示意图：推理排在每块末尾，总延迟还要加上系统缓冲",
@@ -736,13 +731,9 @@ fun GlassSettingsScreen(
                                 color = GlassPalette.Ink3,
                             )
                             Spacer(Modifier.height(4.dp))
-                            LatencyInfoRow("块长", "%.2f s".format(tierSpec.windowMs / 1000.0), GlassPalette.Info)
-                            LatencyInfoRow("步进", "%.2f s".format(tierSpec.blockMs / 1000.0), GlassPalette.Ok)
-                            LatencyInfoRow(
-                                "每块处理耗时",
-                                if (lastBlockMs > 0) "${lastBlockMs} ms" else "—",
-                                GlassPalette.Primary, last = true,
-                            )
+                            LatencyInfoRow("块长", { "%.2f s".format(tierSpec.windowMs / 1000.0) }, GlassPalette.Info)
+                            LatencyInfoRow("步进", { "%.2f s".format(tierSpec.blockMs / 1000.0) }, GlassPalette.Ok)
+                            LatencyInfoRow("每块处理耗时", { if (lastBlockMs > 0) "${lastBlockMs} ms" else "—" }, GlassPalette.Primary, last = true)
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 "块长与步进取自处理档位，处理耗时为本机实测",
@@ -779,18 +770,8 @@ fun GlassSettingsScreen(
                         onCheckedChange = vm::setTelemetryEnabled,
                         last = true,
                     )
-                    Text(
-                        text = audioTelemetryLine,
-                        fontSize = WhaleType.Micro,
-                        style = WhaleType.Tabular,
-                        color = GlassPalette.Ink2,
-                    )
-                    Text(
-                        text = uiTelemetryLine,
-                        fontSize = WhaleType.Micro,
-                        style = WhaleType.Tabular,
-                        color = GlassPalette.Ink3,
-                    )
+                    LiveLine({ audioTelemetryLine }, color = GlassPalette.Ink2)
+                    LiveLine({ uiTelemetryLine })
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         GlassSmallActionButton(
                             text = "复制并分享报告",
@@ -1453,6 +1434,36 @@ private fun InferenceScheduleSwitches() {
     )
 }
 
+/**
+ * T-121 会自己变的一行字：每块耗时、下载百分比、遥测摘要。读数在这里面读，变一次只重组这一行，整组卡片不动；
+ * 等宽数字，变的时候不左右抖。还没有读数时写 [idle]。
+ */
+@Composable
+private fun LiveLine(
+    read: () -> String?,
+    color: Color = GlassPalette.Ink3,
+    fontSize: TextUnit = WhaleType.Micro,
+    idle: String = "",
+    idleColor: Color = color,
+    maxLines: Int = Int.MAX_VALUE,
+) {
+    val words = read()
+    Text(
+        text = words ?: idle,
+        fontSize = fontSize,
+        color = if (words == null) idleColor else color,
+        style = WhaleType.Tabular,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** 进度条：百分比在走时只重组这一条。 */
+@Composable
+private fun LiveProgress(percent: () -> Int) {
+    LinearProgressIndicator(progress = percent() / 100f, modifier = Modifier.fillMaxWidth())
+}
+
 @Composable
 private fun SectionLabel2(label: String) {
     Text(
@@ -1543,7 +1554,7 @@ private fun RowScope.SkinCard(
     ) {
         val swatchCorner = GlassPalette.wellRadius().dp
         Box(modifier = Modifier.fillMaxWidth().height(42.dp)) {
-            SkinPreview(id, Modifier.fillMaxSize().clip(RoundedCornerShape(swatchCorner)), swatchCorner = swatchCorner)
+            Spacer(Modifier.fillMaxSize().clip(RoundedCornerShape(swatchCorner)).drawCached(SkinSwatch(id, swatchCorner), SkinSwatchDraw))
             if (on) {
                 Box(
                     modifier = Modifier
@@ -1555,22 +1566,7 @@ private fun RowScope.SkinCard(
                         .background(GlassPalette.Primary),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Canvas(Modifier.width(9.dp).height(9.dp)) {
-                        val p = androidx.compose.ui.graphics.Path().apply {
-                            moveTo(size.width * .16f, size.height * .52f)
-                            lineTo(size.width * .42f, size.height * .76f)
-                            lineTo(size.width * .84f, size.height * .26f)
-                        }
-                        drawPath(
-                            p,
-                            GlassPalette.skinCardCheckInk(),
-                            style = Stroke(
-                                1.5.dp.toPx(),
-                                cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                                join = androidx.compose.ui.graphics.StrokeJoin.Round,
-                            ),
-                        )
-                    }
+                    Spacer(Modifier.size(9.dp).drawCached(GlassPalette.skinCardCheckInk(), SkinCheckDraw))
                 }
             }
         }
@@ -1592,90 +1588,97 @@ private fun RowScope.SkinCard(
     }
 }
 
-@Composable
-private fun SkinPreview(id: String, modifier: Modifier = Modifier, swatchCorner: androidx.compose.ui.unit.Dp) {
-    val light = GlassPalette.themeMode == "light"
-    val frostBg = GlassPalette.skinPreviewFrostBg()
-    val clayBg = GlassPalette.skinPreviewClayBg()
-    val clayCard = GlassPalette.skinPreviewClayCard()
-    val clayAccent = GlassPalette.skinPreviewClayAccent()
-    val engBg = GlassPalette.skinPreviewEngBg()
-    Canvas(modifier) {
-        when (id) {
-            "frost" -> {
-                drawRect(frostBg)
-                drawCircle(
-                    brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                        listOf(GlassPalette.SkinPreviewFrostMint.copy(alpha = .78f), Color.Transparent),
-                        center = Offset(size.width * .18f, size.height * .25f), radius = size.width * .62f,
-                    ),
-                    radius = size.width * .62f, center = Offset(size.width * .18f, size.height * .25f),
-                )
-                drawCircle(
-                    brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                        listOf(GlassPalette.SkinPreviewFrostViolet.copy(alpha = .72f), Color.Transparent),
-                        center = Offset(size.width * .84f, size.height * .76f), radius = size.width * .58f,
-                    ),
-                    radius = size.width * .58f, center = Offset(size.width * .84f, size.height * .76f),
-                )
-                drawRoundRect(
-                    color = GlassPalette.skinPreviewFrostPane(),
-                    topLeft = Offset(size.width * .16f, size.height * .26f),
-                    size = androidx.compose.ui.geometry.Size(size.width * .68f, size.height * .48f),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()),
-                )
-                drawRoundRect(
-                    color = GlassPalette.skinPreviewFrostPaneRim(),
-                    topLeft = Offset(size.width * .16f, size.height * .26f),
-                    size = androidx.compose.ui.geometry.Size(size.width * .68f, size.height * .48f),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()),
-                    style = Stroke(.8.dp.toPx()),
-                )
-            }
-            "clay" -> {
-                val inset = 5.dp.toPx()
-                val corner = androidx.compose.ui.geometry.CornerRadius(7.dp.toPx())
-                drawRoundRect(clayBg, cornerRadius = corner)
-                drawRoundRect(
-                    clayCard,
-                    topLeft = Offset(inset, inset),
-                    size = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height * .42f),
-                    cornerRadius = corner,
-                )
-                drawRoundRect(
-                    clayAccent,
-                    topLeft = Offset(inset, size.height * .56f),
-                    size = androidx.compose.ui.geometry.Size((size.width - inset * 2) * .62f, size.height * .26f),
-                    cornerRadius = corner,
-                )
-            }
-            else -> {
-                drawRect(engBg)
-                val step = 7.dp.toPx()
-                var x = 0f
-                while (x <= size.width) {
-                    drawLine(GlassPalette.LineStrong.copy(alpha = .52f), Offset(x, 0f), Offset(x, size.height), .6.dp.toPx())
-                    x += step
-                }
-                var y = 0f
-                while (y <= size.height) {
-                    drawLine(GlassPalette.LineStrong.copy(alpha = .52f), Offset(0f, y), Offset(size.width, y), .6.dp.toPx())
-                    y += step
-                }
-                drawCircle(GlassPalette.Primary, radius = 3.dp.toPx(), center = Offset(size.width * .28f, size.height * .52f))
-                drawLine(GlassPalette.Primary, Offset(size.width * .28f, size.height * .52f), Offset(size.width * .72f, size.height * .52f), 1.4.dp.toPx())
-            }
-        }
-        drawRoundRect(GlassPalette.cardBorder, cornerRadius = androidx.compose.ui.geometry.CornerRadius(swatchCorner.toPx()), style = Stroke(.8.dp.toPx()))
+private val SkinCheckDraw: CacheDrawScope.(Color) -> DrawResult = { ink ->
+    val tick = Path().apply {
+        moveTo(size.width * .16f, size.height * .52f)
+        lineTo(size.width * .42f, size.height * .76f)
+        lineTo(size.width * .84f, size.height * .26f)
+    }
+    val line = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    onDrawBehind { drawPath(tick, ink, style = line) }
+}
+
+/** 三套材质的小样。颜色在建缓存时从调色板取：换主题会自己重建，平时滚动不重画渐变。 */
+private data class SkinSwatch(val id: String, val corner: Dp)
+
+private val SkinSwatchDraw: CacheDrawScope.(SkinSwatch) -> DrawResult = { swatch ->
+    val sample = when (swatch.id) {
+        "frost" -> frostSample()
+        "clay" -> claySample()
+        else -> engSample()
+    }
+    val border = GlassPalette.cardBorder
+    val corner = CornerRadius(swatch.corner.toPx())
+    val rim = Stroke(.8.dp.toPx())
+    onDrawBehind {
+        sample()
+        drawRoundRect(border, cornerRadius = corner, style = rim)
+    }
+}
+
+private fun CacheDrawScope.frostSample(): DrawScope.() -> Unit {
+    val w = size.width
+    val h = size.height
+    fun glow(color: Color, center: Offset, radius: Float) = Brush.radialGradient(listOf(color, Color.Transparent), center = center, radius = radius)
+    val left = Offset(w * .18f, h * .25f)
+    val right = Offset(w * .84f, h * .76f)
+    val mint = glow(GlassPalette.SkinPreviewFrostMint.copy(alpha = .78f), left, w * .62f)
+    val violet = glow(GlassPalette.SkinPreviewFrostViolet.copy(alpha = .72f), right, w * .58f)
+    val base = GlassPalette.skinPreviewFrostBg()
+    val pane = GlassPalette.skinPreviewFrostPane()
+    val paneRim = GlassPalette.skinPreviewFrostPaneRim()
+    val at = Offset(w * .16f, h * .26f)
+    val area = Size(w * .68f, h * .48f)
+    val corner = CornerRadius(6.dp.toPx())
+    val line = Stroke(.8.dp.toPx())
+    return {
+        drawRect(base)
+        drawCircle(mint, w * .62f, left)
+        drawCircle(violet, w * .58f, right)
+        drawRoundRect(pane, at, area, corner)
+        drawRoundRect(paneRim, at, area, corner, line)
+    }
+}
+
+private fun CacheDrawScope.claySample(): DrawScope.() -> Unit {
+    val inset = 5.dp.toPx()
+    val inner = size.width - inset * 2
+    val h = size.height
+    val corner = CornerRadius(7.dp.toPx())
+    val base = GlassPalette.skinPreviewClayBg()
+    val card = GlassPalette.skinPreviewClayCard()
+    val accent = GlassPalette.skinPreviewClayAccent()
+    return {
+        drawRoundRect(base, cornerRadius = corner)
+        drawRoundRect(card, Offset(inset, inset), Size(inner, h * .42f), corner)
+        drawRoundRect(accent, Offset(inset, h * .56f), Size(inner * .62f, h * .26f), corner)
+    }
+}
+
+private fun CacheDrawScope.engSample(): DrawScope.() -> Unit {
+    val w = size.width
+    val h = size.height
+    val step = 7.dp.toPx()
+    val hair = .6.dp.toPx()
+    val base = GlassPalette.skinPreviewEngBg()
+    val grid = GlassPalette.LineStrong.copy(alpha = .52f)
+    val accent = GlassPalette.Primary
+    val from = Offset(w * .28f, h * .52f)
+    return {
+        drawRect(base)
+        for (i in 0..(w / step).toInt()) drawLine(grid, Offset(i * step, 0f), Offset(i * step, h), hair)
+        for (i in 0..(h / step).toInt()) drawLine(grid, Offset(0f, i * step), Offset(w, i * step), hair)
+        drawCircle(accent, 3.dp.toPx(), from)
+        drawLine(accent, from, Offset(w * .72f, from.y), 1.4.dp.toPx())
     }
 }
 
 /** 内凹 3 轨重叠时间轴：按引擎档位的窗口 / 步进与实测 inferenceMs 绘制块长 / 步进 / 推理比例与毫秒刻度轴。 */
 @Composable
-private fun LatencyTimeline(windowMs: Int, hopMs: Int, lastBlockMs: Long, reduceMotion: Boolean) {
+private fun LatencyTimeline(windowMs: Int, hopMs: Int, lastBlockMs: () -> Long) {
     val blockMs = windowMs.toFloat().coerceIn(200f, 1200f)
     val hopMs = hopMs.toFloat().coerceIn(50f, blockMs)
-    val inferenceMs = lastBlockMs.coerceAtLeast(0L).toFloat()
+    val inferenceMs = lastBlockMs().coerceAtLeast(0L).toFloat()
     val displayInfMs = if (inferenceMs > 0f) inferenceMs else 60f
     val totalMs = (blockMs + displayInfMs).coerceAtLeast(blockMs + 100f)
 
@@ -1741,24 +1744,19 @@ private fun TimelineTrackRow(
             color = GlassPalette.Ink2,
             modifier = Modifier.width(SettingsGeometry.TIMELINE_LABEL_WIDTH_DP.dp),
         )
-        BoxWithConstraints(
-            modifier = Modifier
+        Spacer(
+            Modifier
                 .weight(1f)
                 .height(10.dp)
                 .clip(WhaleRadius.Small)
-                .background(GlassPalette.Line),
-        ) {
-            val startDp = maxWidth * startFrac
-            val barW = (maxWidth * widthFrac).coerceAtLeast(10.dp)
-            Box(
-                modifier = Modifier
-                    .offset(x = startDp)
-                    .width(barW)
-                    .height(10.dp)
-                    .clip(WhaleRadius.Small)
-                    .background(color),
-            )
-        }
+                .background(GlassPalette.Line)
+                .drawBehind {
+                    val long = (size.width * widthFrac).coerceAtLeast(10.dp.toPx())
+                    val from = size.width * startFrac
+                    val left = if (layoutDirection == LayoutDirection.Rtl) size.width - from - long else from
+                    drawRoundRect(color, Offset(left, 0f), Size(long, size.height), CornerRadius(size.height / 2f))
+                },
+        )
         Text(
             text = valueLabel,
             fontSize = WhaleType.Micro,
@@ -1772,7 +1770,7 @@ private fun TimelineTrackRow(
 }
 
 @Composable
-private fun LatencyInfoRow(label: String, value: String, color: Color, last: Boolean = false) {
+private fun LatencyInfoRow(label: String, value: () -> String, color: Color, last: Boolean = false) {
     Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
@@ -1782,7 +1780,7 @@ private fun LatencyInfoRow(label: String, value: String, color: Color, last: Boo
             Spacer(Modifier.width(8.dp))
             Text(label, fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_REGULAR))
             Spacer(Modifier.weight(1f))
-            Text(value, fontSize = WhaleType.Callout, color = GlassPalette.Ink, style = WhaleType.Tabular, fontWeight = FontWeight(600), maxLines = 1)
+            Text(value(), fontSize = WhaleType.Callout, color = GlassPalette.Ink, style = WhaleType.Tabular, fontWeight = FontWeight(600), maxLines = 1)
         }
         if (!last) WhaleHairline()
     }

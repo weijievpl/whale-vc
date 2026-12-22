@@ -62,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
@@ -255,7 +256,7 @@ fun GlassAppShell(
     val themeContext = LocalContext.current
     val themeStore = remember(themeContext) { com.rvc.app.theme.CustomThemeStore(themeContext) }
     val themeVersion by com.rvc.app.theme.CustomThemeStore.changes.collectAsState()
-    val themeOverlay by com.rvc.app.theme.CustomThemeStore.overlayAlpha.collectAsState()
+    val themeOverlay = com.rvc.app.theme.CustomThemeStore.overlayAlpha.collectAsState()
     var themePhoto by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     LaunchedEffect(themeStore, themeVersion) {
         val decoded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -365,7 +366,8 @@ fun GlassAppShell(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
-            Box(Modifier.fillMaxSize().background(GlassPalette.OverlayBlack80.copy(alpha = themeOverlay)))
+            // T-121：深浅只在绘制阶段读，拖设置里的「蒙层压暗」时只重画这一层，外壳和五个页面都不重组。
+            Spacer(Modifier.fillMaxSize().isolateRedraw().drawBehind { drawRect(GlassPalette.OverlayBlack80.copy(alpha = themeOverlay.value)) })
         }
         // 灵动岛多半浮在别的应用上面，那时本页停在后台不会重组；所以直接收集状态流，
         // 在岛上换音色、开关耳返才会当场变过来，而不是等回到鲸变。

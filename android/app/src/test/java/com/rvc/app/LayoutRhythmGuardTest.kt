@@ -66,10 +66,7 @@ class LayoutRhythmGuardTest {
                 "it, fontSize = WhaleType.Micro, color = GlassPalette.Ink2", // 行内说明：下载百分比、模型参考音
             ),
             "GlassModelLibrary.kt" to listOf("\"\$percent%\"", "\"\${task.percent}\"", "task.detail,"),
-            "GlassSettingsScreen.kt" to listOf(
-                "\"\$qnnProgress%\"", "downloadState ?:", "SettingsGeometry.latencySummary(latencyMs, lastBlockMs)",
-                "text = audioTelemetryLine,", "text = uiTelemetryLine,", "text = valueLabel,",
-            ),
+            "GlassSettingsScreen.kt" to listOf("text = words ?: idle,", "Text(value(),", "text = valueLabel,"),
             "GlassOfflineConvert.kt" to listOf("text = reelEnd,", "text = detail,", "text = \"输出 ", "BusHomeCopy.paramsLine("),
             "UpdateRow.kt" to listOf("\"下载中 \${"),
         )
@@ -79,6 +76,12 @@ class LayoutRhythmGuardTest {
                 assertTrue("$file 的「$marker」要用等宽数字，数值变化时才不会左右抖", callAround(text, marker).contains("style = WhaleType.Tabular"))
             }
         }
+        // 设置页会自己变的字都经过 LiveLine（上面第一条已锁定它等宽）。
+        val settings = src("GlassSettingsScreen.kt")
+        for (live in listOf(
+            "\"\$qnnProgress%\"", "{ qnnStatus }", "{ downloadState }", "{ nativePerf }", "{ audioTelemetryLine }", "{ uiTelemetryLine }",
+            "SettingsGeometry.latencySummary(latencyMs, lastBlockMs)",
+        )) callAround(settings, live, "LiveLine(")
         val readout = src("WhaleReadout.kt")
         assertEquals("两种读数组件的数值都等宽", 2, readout.occurrences("style = WhaleType.Tabular,"))
     }

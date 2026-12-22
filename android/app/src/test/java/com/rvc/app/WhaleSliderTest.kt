@@ -4,7 +4,12 @@
  */
 package com.rvc.app
 
+import androidx.compose.runtime.BroadcastFrameClock
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -66,5 +71,76 @@ class WhaleSliderTest {
         assertEquals(0f, RackSliderMath.valueAt(pad, 296f, pad, 0f, 1f) ?: -1f, 1e-6f)
         assertEquals(1f, RackSliderMath.valueAt(296f - pad, 296f, pad, 0f, 1f) ?: -1f, 1e-6f)
         assertEquals(26, (0..296).map { RackSliderMath.snap(RackSliderMath.valueAt(it.toFloat(), 296f, pad, 0f, .25f) ?: -1f, 0f, .25f, .01f) }.toSet().size)
+    }
+
+    // ---------------------------------------------------------------- 圆钮
+
+    /** 跑在真实帧时钟上的一颗圆钮。 */
+    private class Rig : AutoCloseable {
+        private val clock = BroadcastFrameClock()
+        private val scope = CoroutineScope(Dispatchers.Unconfined + Job() + clock)
+        private var now = 0L
+        val thumb = SliderThumb(scope)
+
+        /** 走 [ms] 毫秒，返回每一帧圆钮画在哪里；[resting] 是数值此刻的位置。 */
+        fun run(ms: Long, resting: Float): List<Float> = (0 until ms / FRAME_MS).map {
+            now += FRAME_MS * 1_000_000L
+            clock.sendFrame(now)
+            thumb.position(resting)
+        }
+
+        override fun close() = scope.cancel()
+    }
+
+    @Test fun theThumbStaysUnderTheFingerBetweenSteps() = Rig().use { rig ->
+        assertEquals("没人碰：跟着数值走", .25f, rig.thumb.position(.25f), 0f)
+        for (finger in listOf(.31f, .334f, .38f, .02f)) {
+            rig.thumb.follow(finger)
+            assertEquals("数值还停在上一格，圆钮已经跟着手指", finger, rig.thumb.position(.25f), 0f)
+        }
+        rig.thumb.release()
+        assertEquals("手势被收走：立刻交还给数值", .25f, rig.thumb.position(.25f), 0f)
+    }
+
+    /** 松手后从手指的位置滑到吸附好的那一格；新数值晚几帧才回来，途中不会闪回旧位置。 */
+    @Test fun lettingGoGlidesToTheStepWithoutFlashingBack() = Rig().use { rig ->
+        rig.thumb.follow(.43f)
+        rig.thumb.settle(resting = .5f, to = .5f, calm = false)
+        val path = rig.run(SliderThumb.SETTLE_MS + 2 * FRAME_MS, resting = 0f)
+        val glide = path.takeWhile { it != 0f }
+        assertTrue("一路往前，不回头也不越过：$glide", glide.zipWithNext().all { (a, b) -> b >= a } && glide.first() >= .43f && glide.last() <= .5f + 1e-4f)
+        assertTrue("真的有过渡", glide.count { it > .431f && it < .499f } >= 3)
+        assertEquals("走完就交还给数值", 0f, path.last(), 0f)
+        assertEquals(.9f, rig.thumb.position(.9f), 0f)
+    }
+
+    @Test fun aTapGlidesFromWhereTheThumbWas() = Rig().use { rig ->
+        rig.thumb.settle(resting = .2f, to = .8f, calm = false)
+        assertEquals("数值先变了，圆钮从原位出发", .2f, rig.thumb.position(.8f), 0f)
+        val path = rig.run(SliderThumb.SETTLE_MS + 2 * FRAME_MS, resting = .8f)
+        assertTrue(path.zipWithNext().all { (a, b) -> b >= a - 1e-4f } && path.any { it > .3f && it < .7f })
+        assertEquals(.8f, path.last(), 1e-4f)
+    }
+
+    /** 还在滑的时候又按住：马上跟手，上一段过渡不再插手。 */
+    @Test fun grabbingAgainStopsTheGlide() = Rig().use { rig ->
+        rig.thumb.settle(resting = .2f, to = .8f, calm = false)
+        rig.run(4 * FRAME_MS, resting = .8f)
+        rig.thumb.follow(.1f)
+        assertEquals(setOf(.1f), rig.run(SliderThumb.SETTLE_MS + 4 * FRAME_MS, resting = .8f).toSet())
+    }
+
+    @Test fun reducedMotionGoesStraightToTheStep() = Rig().use { rig ->
+        rig.thumb.follow(.43f)
+        rig.thumb.settle(resting = .5f, to = .5f, calm = true)
+        assertEquals("不过渡，但在新数值回来之前守住位置", .5f, rig.thumb.position(.4f), 0f)
+        assertEquals(setOf(.5f), rig.run(SliderThumb.SETTLE_MS - 2 * FRAME_MS, resting = .4f).toSet())
+        assertEquals(.4f, rig.run(6 * FRAME_MS, resting = .4f).last(), 0f)
+        rig.thumb.settle(resting = .5f, to = Float.NaN, calm = false)
+        assertEquals("量程算不出位置就不动", .4f, rig.thumb.position(.4f), 0f)
+    }
+
+    private companion object {
+        const val FRAME_MS = 8L
     }
 }
