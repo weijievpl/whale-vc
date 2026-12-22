@@ -29,20 +29,31 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -60,10 +71,12 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -226,24 +239,21 @@ internal fun ModelFilterButton(
 /** 筛选胶囊的小箭头：矢量笔画，不依赖字体回退的 Unicode 字形。 */
 @Composable
 private fun FilterChevron(expanded: Boolean, color: Color) {
-    Spacer(
-        Modifier.size(10.dp).drawBehind {
-            val w = size.width
-            val h = size.height
-            val path = androidx.compose.ui.graphics.Path().apply {
-                if (expanded) {
-                    moveTo(w * .15f, h * .68f); lineTo(w * .5f, h * .32f); lineTo(w * .85f, h * .68f)
-                } else {
-                    moveTo(w * .15f, h * .32f); lineTo(w * .5f, h * .68f); lineTo(w * .85f, h * .32f)
-                }
-            }
-            drawPath(
-                path,
-                color,
-                style = Stroke(1.6.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round),
-            )
-        },
-    )
+    Spacer(Modifier.size(10.dp).drawCached(Chevron(expanded, color), ChevronDraw))
+}
+
+private data class Chevron(val up: Boolean, val ink: Color)
+
+private val ChevronDraw: CacheDrawScope.(Chevron) -> DrawResult = { chevron ->
+    val tip = size.height * if (chevron.up) .32f else .68f
+    val foot = size.height - tip
+    val path = Path().apply {
+        moveTo(size.width * .15f, foot)
+        lineTo(size.width * .5f, tip)
+        lineTo(size.width * .85f, foot)
+    }
+    val stroke = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    onDrawBehind { drawPath(path, chevron.ink, style = stroke) }
 }
 
 /** 卡片右下角 ▶/■ 的真实状态与动作。 */
@@ -422,7 +432,7 @@ private fun CoverRoundButton(
     }
 }
 
-/** 下载前试听按钮的状态：[active] 这张卡正在取音频或播放；[progress] 只在绘制阶段读。 */
+/** 下载前试听按钮的状态：[active] 这张卡正在取音频或播放；[progress] 由按钮自己定时去取。 */
 internal data class CoverAuditionButton(
     val active: Boolean,
     val playing: Boolean,
@@ -431,15 +441,24 @@ internal data class CoverAuditionButton(
     val onClick: () -> Unit,
 )
 
+/** 试听进度多久取一次：一段试听十秒上下，走一格 1% 大约要一百毫秒。 */
+private const val AUDITION_POLL_MS = 50L
+
 /**
  * 封面左下角的下载前试听：平时是轻盈的「▶ 试听」小胶囊；取音频 / 播放中变成 ■ + 环形进度。
- * 48dp 热区；播放中逐帧刷新进度环，只在绘制阶段读，不重组整张卡。
+ * 48dp 热区。进度每秒取十几次（取一次要跨进程问播放器，不能每帧都问），走满一格才重画这枚圆环，不重组卡片。
  */
 @Composable
 private fun CoverAuditionChip(button: CoverAuditionButton, modifier: Modifier = Modifier) {
     val ink = GlassPalette.libraryCoverButtonInk()
-    val frame = remember { mutableLongStateOf(0L) }
-    if (button.active) LaunchedEffect(Unit) { while (true) withFrameNanos { frame.longValue = it } }
+    val percent = remember(button.active) { mutableIntStateOf(0) }
+    if (button.active) LaunchedEffect(percent) {
+        while (true) {
+            // 界面看不见时帧时钟是停的，这里也就跟着停。
+            withFrameNanos { percent.intValue = (button.progress() * 100f).toInt() }
+            delay(AUDITION_POLL_MS)
+        }
+    }
     Box(
         modifier.heightIn(min = G.TOUCH_TARGET_DP.dp).widthIn(min = G.TOUCH_TARGET_DP.dp)
             .clickable(role = Role.Button, onClickLabel = button.description, onClick = button.onClick)
@@ -458,10 +477,7 @@ private fun CoverAuditionChip(button: CoverAuditionButton, modifier: Modifier = 
             val playingInk = GlassPalette.libraryPlayingButtonInk()
             Box(
                 Modifier.size(G.PLAY_BUTTON_VISUAL_DP.dp).clip(CircleShape).background(GlassPalette.libraryPlayingButtonBg())
-                    .drawBehind {
-                        frame.longValue
-                        drawProgressArc((button.progress() * 100f).toInt(), track, playingInk, 2.dp.toPx())
-                    }
+                    .progressRing(percent, track, playingInk, 2.dp)
                     .clearAndSetSemantics { },
                 contentAlignment = Alignment.Center,
             ) {
@@ -500,11 +516,11 @@ private fun CoverDownloadButton(description: String, onClick: () -> Unit, modifi
                     val w = size.width
                     val h = size.height
                     val sw = 1.8.dp.toPx()
-                    val cap = androidx.compose.ui.graphics.StrokeCap.Round
-                    drawLine(ink, androidx.compose.ui.geometry.Offset(w * .5f, h * .12f), androidx.compose.ui.geometry.Offset(w * .5f, h * .62f), sw, cap = cap)
-                    drawLine(ink, androidx.compose.ui.geometry.Offset(w * .28f, h * .42f), androidx.compose.ui.geometry.Offset(w * .5f, h * .64f), sw, cap = cap)
-                    drawLine(ink, androidx.compose.ui.geometry.Offset(w * .72f, h * .42f), androidx.compose.ui.geometry.Offset(w * .5f, h * .64f), sw, cap = cap)
-                    drawLine(ink, androidx.compose.ui.geometry.Offset(w * .18f, h * .88f), androidx.compose.ui.geometry.Offset(w * .82f, h * .88f), sw, cap = cap)
+                    val cap = StrokeCap.Round
+                    drawLine(ink, Offset(w * .5f, h * .12f), Offset(w * .5f, h * .62f), sw, cap = cap)
+                    drawLine(ink, Offset(w * .28f, h * .42f), Offset(w * .5f, h * .64f), sw, cap = cap)
+                    drawLine(ink, Offset(w * .72f, h * .42f), Offset(w * .5f, h * .64f), sw, cap = cap)
+                    drawLine(ink, Offset(w * .18f, h * .88f), Offset(w * .82f, h * .88f), sw, cap = cap)
                 },
             )
         }
@@ -517,26 +533,28 @@ private fun CoverProgressRing(percent: Int) {
     val ink = GlassPalette.libraryCoverButtonInk()
     val track = GlassPalette.libraryProgressTrack()
     Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
-        Spacer(Modifier.matchParentSize().drawBehind { drawProgressArc(percent, track, ink, 4.dp.toPx()) })
+        Spacer(Modifier.matchParentSize().progressRing(rememberUpdatedState(percent), track, ink, 4.dp))
         Text("$percent%", color = ink, fontSize = WhaleType.Body, fontWeight = FontWeight(700), style = WhaleType.Tabular)
     }
 }
 
-/** 进度弧：整圈轨道 + 从 12 点钟方向顺时针的进度弧，圆头笔画。 */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawProgressArc(percent: Int, track: Color, ink: Color, strokePx: Float) {
-    val inset = strokePx / 2f
-    val arcSize = androidx.compose.ui.geometry.Size(size.width - strokePx, size.height - strokePx)
-    val topLeft = androidx.compose.ui.geometry.Offset(inset, inset)
-    drawArc(track, startAngle = 0f, sweepAngle = 360f, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(strokePx))
-    drawArc(
-        ink,
-        startAngle = -90f,
-        sweepAngle = 360f * percent.coerceIn(0, 100) / 100f,
-        useCenter = false,
-        topLeft = topLeft,
-        size = arcSize,
-        style = Stroke(strokePx, cap = androidx.compose.ui.graphics.StrokeCap.Round),
-    )
+/** 进度环：整圈轨道 + 从 12 点钟方向顺时针的进度弧，圆头笔画。[percent] 只在绘制阶段读。 */
+private fun Modifier.progressRing(percent: State<Int>, track: Color, ink: Color, width: Dp): Modifier =
+    drawCached(ProgressRing(percent, track, ink, width), ProgressRingDraw)
+
+private data class ProgressRing(val percent: State<Int>, val track: Color, val ink: Color, val width: Dp)
+
+private val ProgressRingDraw: CacheDrawScope.(ProgressRing) -> DrawResult = { ring ->
+    val width = ring.width.toPx()
+    val origin = Offset(width / 2f, width / 2f)
+    val oval = Size(size.width - width, size.height - width)
+    val base = Stroke(width)
+    val done = Stroke(width, cap = StrokeCap.Round)
+    onDrawBehind {
+        drawArc(ring.track, startAngle = 0f, sweepAngle = 360f, useCenter = false, topLeft = origin, size = oval, style = base)
+        val sweep = 360f * ring.percent.value.coerceIn(0, 100) / 100f
+        drawArc(ring.ink, startAngle = -90f, sweepAngle = sweep, useCenter = false, topLeft = origin, size = oval, style = done)
+    }
 }
 
 /**
@@ -563,7 +581,7 @@ internal fun LibraryTaskBar(task: LibraryTaskPolicy.Task, onCancel: () -> Unit, 
         val ink = GlassPalette.Primary
         val track = GlassPalette.primarySoft()
         Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-            Spacer(Modifier.matchParentSize().drawBehind { drawProgressArc(task.percent, track, ink, 3.dp.toPx()) })
+            Spacer(Modifier.matchParentSize().progressRing(rememberUpdatedState(task.percent), track, ink, 3.dp))
             Text("${task.percent}", color = GlassPalette.Ink, fontSize = WhaleType.Micro, fontWeight = FontWeight(700), style = WhaleType.Tabular)
         }
         Spacer(Modifier.width(12.dp))
@@ -582,16 +600,16 @@ internal fun LibraryTaskBar(task: LibraryTaskPolicy.Task, onCancel: () -> Unit, 
  * 解码只在 IO 线程；内存命中时首帧直接出图，滚动不闪。
  */
 @Composable
-internal fun RemoteCoverView(name: String, coverUrl: String?, modifier: Modifier, decodeSize: androidx.compose.ui.unit.Dp = 220.dp) {
+internal fun RemoteCoverView(name: String, coverUrl: String?, modifier: Modifier, decodeSize: Dp = 220.dp) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val targetPx = with(androidx.compose.ui.platform.LocalDensity.current) { decodeSize.roundToPx().coerceAtLeast(24) }
     var settled by remember(coverUrl, targetPx) { mutableStateOf(coverUrl == null) }
-    val bitmap by androidx.compose.runtime.produceState(
-        initialValue = CoverImageLoader.peek(coverUrl, targetPx)?.asImageBitmap(),
-        coverUrl, targetPx,
-    ) {
-        if (value == null && coverUrl != null) value = CoverImageLoader.load(context, coverUrl, targetPx)?.asImageBitmap()
-        settled = true
+    // 查内存也要先校验地址、算一次 SHA-256：同一张封面只查一次。目录换了图（地址变了）就从头取，不留着旧图。
+    val bitmap by key(coverUrl, targetPx) {
+        produceState(remember { CoverImageLoader.peek(coverUrl, targetPx)?.asImageBitmap() }) {
+            if (value == null && coverUrl != null) value = CoverImageLoader.load(context, coverUrl, targetPx)?.asImageBitmap()
+            settled = true
+        }
     }
     val image = bitmap
     if (image != null) {
@@ -617,16 +635,7 @@ internal fun ImportModelTile(onClick: () -> Unit, modifier: Modifier = Modifier)
     Column(
         modifier.fillMaxWidth().clip(shape)
             .background(GlassPalette.libraryImportTileBg())
-            .drawBehind {
-                val stroke = 1.5.dp.toPx()
-                drawRoundRect(
-                    color = dash,
-                    topLeft = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2),
-                    size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
-                    cornerRadius = CornerRadius(corner.toPx() - stroke / 2),
-                    style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))),
-                )
-            }
+            .drawCached(DashedRim(corner, dash), DashedRimDraw)
             .clickable(role = Role.Button, onClickLabel = "导入模型", onClick = onClick)
             .padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -642,6 +651,17 @@ internal fun ImportModelTile(onClick: () -> Unit, modifier: Modifier = Modifier)
         Text(".pth / .index / .zip", color = GlassPalette.Ink3, fontSize = WhaleType.Micro, maxLines = 1)
         Text("本机转换 · 不上传", Modifier.padding(vertical = 2.dp), color = GlassPalette.Ink3, fontSize = WhaleType.Micro, maxLines = 1)
     }
+}
+
+private data class DashedRim(val corner: Dp, val ink: Color)
+
+private val DashedRimDraw: CacheDrawScope.(DashedRim) -> DrawResult = { rim ->
+    val width = 1.5.dp.toPx()
+    val origin = Offset(width / 2f, width / 2f)
+    val frame = Size(size.width - width, size.height - width)
+    val radius = CornerRadius(rim.corner.toPx() - width / 2f)
+    val dashes = Stroke(width, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx())))
+    onDrawBehind { drawRoundRect(rim.ink, topLeft = origin, size = frame, cornerRadius = radius, style = dashes) }
 }
 
 /**
