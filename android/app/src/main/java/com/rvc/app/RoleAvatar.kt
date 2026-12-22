@@ -1,11 +1,11 @@
 package com.rvc.app
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
@@ -127,7 +127,8 @@ fun RoleCoverView(
     /** 本地目录里没有任何封面时，回退到该远程封面（内置模型安装早于封面联动时）。 */
     fallbackCoverUrl: String? = null,
     floatingArt: Boolean = false,
-    photoRim: Color? = null,
+    /** 照片封面外沿的光圈；颜色会渐变，只在绘制阶段读。 */
+    photoRim: State<Color>? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     // 【v0.3.4】文件定位在 remember 里做（只是 stat + listFiles，微秒级），
@@ -159,7 +160,7 @@ fun RoleCoverView(
             bitmap = bmp,
             contentDescription = name,
             contentScale = ContentScale.Crop,
-            modifier = modifier.clip(shape).then(photoRim?.let { Modifier.border(BusHomeGeometry.HERO_COVER_HALO_DP.dp, it, shape) } ?: Modifier),
+            modifier = modifier.clip(shape).then(photoRim?.let { Modifier.fadingRim(shape, BusHomeGeometry.HERO_COVER_HALO_DP.dp, it) } ?: Modifier),
         )
     } else if (cover.done) {
         AstraArtwork(AstraArt.forVoice(name), if (floatingArt) modifier else modifier.clip(shape), plate = !floatingArt)

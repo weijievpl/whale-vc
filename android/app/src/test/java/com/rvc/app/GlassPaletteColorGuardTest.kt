@@ -75,11 +75,13 @@ class GlassPaletteColorGuardTest {
         assertTrue("旧的多处主色写口不得复活：$legacy", legacy.isEmpty())
     }
 
-    @Test fun roleAccentOnlyFeedsCoverAccentAfterComposition() {
+    /** T-121：换音色不改任何控件的颜色。跟着角色渐变的那支取色早就没有画面在用，却让整个外壳每次换音色都重组 700ms，已撤掉。 */
+    @Test fun roleColoursNeverReachTheControls() {
         val src = composeSources()
-        val callers = src.filterValues { it.contains("GlassPalette.updateCoverAccent(") }.keys
-        assertEquals(setOf("com/rvc/app/GlassAppShell.kt"), callers)
-        assertTrue(src.getValue("com/rvc/app/GlassAppShell.kt").contains("SideEffect { GlassPalette.updateCoverAccent(animatedAccent) }"))
+        for (gone in listOf("CoverAccent", "animatedAccent", "Aurora(")) {
+            assertEquals("撤掉的角色取色不得复活：$gone", emptySet<String>(), src.filterValues { it.contains(gone) }.keys)
+        }
+        assertEquals("色序只给设置页的可选强调色用", setOf(palettePath), src.filterValues { it.contains("accentForRole(") }.keys)
     }
 
     @Test fun shellResolvesAccentThroughResolverOnly() {

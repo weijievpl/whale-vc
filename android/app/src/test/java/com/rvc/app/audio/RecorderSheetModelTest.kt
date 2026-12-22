@@ -7,6 +7,7 @@ package com.rvc.app.audio
 import com.rvc.app.AudioPanelTokens
 import com.rvc.app.RackGeometry
 import com.rvc.app.ui.design.WhaleTokens
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,12 +15,18 @@ import org.junit.Test
 /** 录音机式声纹标定的纯 JVM 部件：计时、波形环、柱高、刻度与卡片摘要。 */
 class RecorderSheetModelTest {
 
+    /** 界面就是这样一格一格摆出来的。 */
+    private fun clock(ms: Long): String = (0 until RecorderClock.SLOTS).joinToString("") { RecorderClock.GLYPHS[RecorderClock.glyphAt(ms, it)].toString() }
+
     @Test
     fun theClockAndTicksUseFixedWidthDigits() {
-        assertEquals("00:00.00", RecorderClock.format(0L))
-        assertEquals("00:05.00", RecorderClock.format(5_000L))
-        assertEquals("01:01.23", RecorderClock.format(61_234L))
-        assertEquals("负数不出现", "00:00.00", RecorderClock.format(-40L))
+        assertEquals("00:00.00", clock(0L))
+        assertEquals("00:05.00", clock(5_000L))
+        assertEquals("01:01.23", clock(61_234L))
+        assertEquals("负数不出现", "00:00.00", clock(-40L))
+        for (ms in 0L..130_000L step 37L) {
+            assertEquals(String.format(Locale.US, "%02d:%02d.%02d", ms / 60_000L, (ms / 1_000L) % 60L, (ms / 10L) % 100L), clock(ms))
+        }
         assertEquals("01:05", RecorderClock.tickLabel(65))
         assertEquals("播放头左侧 2 秒内第一个整秒", 4, RecorderClock.firstTickSecond(5_400L, 2_000L))
         assertEquals("刚开始从 00:00 画起", 0, RecorderClock.firstTickSecond(500L, 2_000L))

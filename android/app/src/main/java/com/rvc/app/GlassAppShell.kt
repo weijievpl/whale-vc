@@ -10,7 +10,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Image
@@ -47,6 +46,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -62,10 +62,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -85,7 +85,9 @@ import androidx.compose.ui.unit.IntOffset
 import com.rvc.app.ui.liquid.WhaleSlidingBottomBar
 import com.rvc.app.island.IslandCommand
 import com.rvc.app.island.IslandStateBus
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -138,6 +140,27 @@ internal object GlassBottomNavGeometry {
     val ItemTop: Dp = 11.dp
     val IconLabelGap: Dp = 3.dp
     val LabelSize = 11.sp
+}
+
+/** 键盘弹出时把页面抬到它上方。键盘升降时高度逐帧变，所以只在测量阶段读：每一帧重新测量，不重组外壳。 */
+private class ImeLiftPadding(
+    private val ime: WindowInsets,
+    private val navigation: WindowInsets,
+    private val density: Density,
+) : PaddingValues {
+    override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp = 0.dp
+    override fun calculateTopPadding(): Dp = 0.dp
+    override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp = 0.dp
+    override fun calculateBottomPadding(): Dp = with(density) {
+        FloatingBarGeometry.imeLiftDp(ime.getBottom(this).toDp().value, navigation.getBottom(this).toDp().value).dp
+    }
+}
+
+@Composable
+private fun rememberImeLift(density: Density): PaddingValues {
+    val ime = WindowInsets.ime
+    val navigation = WindowInsets.navigationBars
+    return remember(ime, navigation, density) { ImeLiftPadding(ime, navigation, density) }
 }
 
 @Composable
@@ -225,7 +248,7 @@ fun GlassAppShell(
     // 【镂空悬浮底栏】页面贯通到屏幕底部，滚动内容从悬浮胶囊两侧与下方穿过；
     // 四页滚动末尾统一留出「胶囊占高 + 手势条 + 安全余量」，最后一项总能完整露在胶囊上方。
     val navBottom = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
-    val imeBottom = with(density) { WindowInsets.ime.getBottom(this).toDp() }
+    val imeLift = rememberImeLift(density)
     val pagePadding = remember(safeTop, navBottom) {
         PaddingValues(top = safeTop + 6.dp, bottom = FloatingBarGeometry.contentBottomDp(navBottom.value).dp)
     }
@@ -257,8 +280,6 @@ fun GlassAppShell(
     val skin by vm.glassSkin.collectAsStateWithLifecycle()
     val themeMode by vm.glassThemeMode.collectAsStateWithLifecycle()
     val reduceMotion by vm.glassReduceMotion.collectAsStateWithLifecycle()
-    val roles by vm.roles.collectAsStateWithLifecycle()
-    val currentRoleId by vm.currentRoleId.collectAsStateWithLifecycle()
     val resolvedThemeMode = if (themeMode == "auto") {
         if (isSystemInDarkTheme()) "dark" else "light"
     } else themeMode
@@ -320,21 +341,6 @@ fun GlassAppShell(
         }
         onDispose { }
     }
-    // HTML 的 `--acc` 在换模型时以 .7s 过渡整套强调色。真实角色没有
-    // 自带 UI 色，因此按真实角色列表的稳定位置使用网页原型的色序。
-    val roleIndex = roles.indexOfFirst { it.modelId == currentRoleId }.coerceAtLeast(0)
-    val accentTarget = GlassPalette.accentForRole(roleIndex)
-    val animatedAccent by animateColorAsState(
-        targetValue = accentTarget,
-        animationSpec = if (reduceMotion) {
-            androidx.compose.animation.core.snap()
-        } else {
-            tween(700)
-        },
-        label = "role-accent",
-    )
-    // 角色色只驱动封面/极光（CoverAccent），在组合提交后写入，绝不触碰 Primary。
-    androidx.compose.runtime.SideEffect { GlassPalette.updateCoverAccent(animatedAccent) }
     CompositionLocalProvider(LocalGlassReduceMotion provides reduceMotion) {
     BoxWithConstraints(
         modifier = Modifier
@@ -390,15 +396,15 @@ fun GlassAppShell(
         Box(
             // 不再在底栏上方提前裁切；只在软键盘弹出时抬到键盘上方（输入框照常可见）。
             modifier = Modifier.fillMaxSize().clipToBounds()
-                .padding(bottom = FloatingBarGeometry.imeLiftDp(imeBottom.value, navBottom.value).dp),
+                .padding(imeLift),
         ) {
             pages.forEachIndexed { index, tab ->
                 if (index in visitedTabs) {
                     val active = current == index
-                    val alpha = animateFloatAsState(
+                    val presence = animateFloatAsState(
                         targetValue = if (active) 1f else 0f,
                         animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else
-                            tween(150, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                            tween(PageFadePolicy.DURATION_MS, easing = androidx.compose.animation.core.FastOutSlowInEasing),
                         label = "glass-tab-alpha-$index",
                     )
                     val pageOwner = remember(index) { GlassTabLifecycleOwner() }
@@ -414,10 +420,10 @@ fun GlassAppShell(
                         modifier = Modifier.fillMaxSize()
                             .zIndex(if (active) 1f else 0f)
                             .graphicsLayer {
-                                this.alpha = alpha.value
-                                val distance = with(density) { 18.dp.toPx() }
-                                translationX = if (active) pageDirection * distance * (1f - alpha.value)
-                                    else -pageDirection * distance * (1f - alpha.value)
+                                fadeTo(PageFadePolicy.alpha(presence.value))
+                                val distance = PageFadePolicy.SHIFT_DP.dp.toPx()
+                                translationX = if (active) pageDirection * distance * (1f - presence.value)
+                                    else -pageDirection * distance * (1f - presence.value)
                             }
                             .pointerInput(active) {
                                 awaitPointerEventScope {
@@ -478,19 +484,25 @@ fun GlassAppShell(
         }
 
         // 主题/皮肤/强调色切换时的柔和全局微光渐变过渡（无突兀圆环，静止时 0 节点、0 GPU 开销）。
-        val revealP = revealProgress.value
-        if (revealP < 0.999f) {
-            val fade = ((1f - revealP) * (1f - revealP)).coerceIn(0f, 1f)
+        // T-121：组合里只问「要不要这一层」，浓淡在图层里读，过渡的 360ms 里外壳不逐帧重组。
+        val revealing by remember { derivedStateOf { revealProgress.value < 0.999f } }
+        if (revealing) {
             Box(
-                Modifier.fillMaxSize().background(
-                    GlassPalette.themeRevealRimColor(fade * 0.11f),
-                ),
+                Modifier.fillMaxSize()
+                    .graphicsLayer {
+                        val rest = (1f - revealProgress.value).coerceIn(0f, 1f)
+                        alpha = rest * rest
+                        // 这一层只有一笔纯色，透明度直接乘上去就行，不必为它开一块整屏缓冲。
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                    }
+                    .background(GlassPalette.themeRevealRimColor(0.11f)),
             )
         }
 
         // Paint-only status scrim keeps scrolled content out of status-bar/dynamic-island area.
-        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(safeTop + 28.dp).background(
-            androidx.compose.ui.graphics.Brush.verticalGradient(listOf(GlassPalette.Bg.copy(alpha = .85f), androidx.compose.ui.graphics.Color.Transparent))))
+        val scrimTop = GlassPalette.Bg.copy(alpha = .85f)
+        val statusScrim = remember(scrimTop) { Brush.verticalGradient(listOf(scrimTop, scrimTop.copy(alpha = 0f))) }
+        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(safeTop + 28.dp).background(statusScrim))
 
         // 【镂空悬浮底栏】这一层只负责把胶囊摆到位，自己不画任何底色：内容直接从胶囊两侧、背后与下方穿过，
         // 胶囊靠自身的微透底、细描边与柔和投影分层（零模糊）。T-120：T-119 加的上下沿乳白收边已撤掉。

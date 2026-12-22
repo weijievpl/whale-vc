@@ -12,10 +12,29 @@ import kotlin.math.log10
  * 绘制全部在 Canvas 的绘制阶段读这些数据，录音中不触发 Compose 重组。
  */
 object RecorderClock {
-    /** mm:ss.cc（百分之一秒），配合 tnum 等宽数字，跳秒时不左右晃。 */
-    fun format(ms: Long): String {
+    /**
+     * 计时 mm:ss.cc（百分之一秒）用到的十二个字形。界面把它们各排一次版存着，每帧只挑来摆：
+     * 录音时每一帧读数都在变，逐帧拼字符串再重新排版，垃圾回收的压力都落在绘制里。
+     */
+    const val GLYPHS = "0123456789:."
+    const val SLOTS = 8
+
+    /** 读数从左数第 [slot] 位（0 起）是 [GLYPHS] 里的第几个。 */
+    fun glyphAt(ms: Long, slot: Int): Int {
         val t = ms.coerceAtLeast(0L)
-        return String.format(Locale.US, "%02d:%02d.%02d", (t / 60_000L).coerceAtMost(99L), (t / 1_000L) % 60L, (t / 10L) % 100L)
+        val minutes = (t / 60_000L).coerceAtMost(99L).toInt()
+        val seconds = ((t / 1_000L) % 60L).toInt()
+        val hundredths = ((t / 10L) % 100L).toInt()
+        return when (slot) {
+            0 -> minutes / 10
+            1 -> minutes % 10
+            2 -> 10
+            3 -> seconds / 10
+            4 -> seconds % 10
+            5 -> 11
+            6 -> hundredths / 10
+            else -> hundredths % 10
+        }
     }
 
     /** 波形底部的整秒刻度：00:00、00:01 …… */

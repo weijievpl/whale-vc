@@ -12,7 +12,6 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,6 +21,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -45,8 +45,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -630,11 +636,22 @@ private fun VinylDisc(vinyl: LocalTrackStreamer, live: Boolean) {
             }
         }
     }
-    Canvas(Modifier.size(56.dp).graphicsLayer { rotationZ = angle.floatValue }) {
-        drawCircle(GlassPalette.VinylDiscBase, radius = size.minDimension * .49f)
-        for (r in floatArrayOf(.28f, .34f, .40f, .46f)) drawCircle(GlassPalette.vinylGroove(), radius = size.minDimension * r, style = Stroke(width = 1.dp.toPx()))
-        drawCircle(GlassPalette.Primary, radius = size.minDimension * .14f)
-        drawCircle(GlassPalette.vinylSpindle(), radius = size.minDimension * .025f)
+    val face = VinylFace(GlassPalette.VinylDiscBase, GlassPalette.vinylGroove(), GlassPalette.Primary, GlassPalette.vinylSpindle())
+    Spacer(Modifier.size(56.dp).graphicsLayer { rotationZ = angle.floatValue }.drawCached(face, VinylFaceDraw))
+}
+
+private data class VinylFace(val base: Color, val groove: Color, val label: Color, val spindle: Color)
+
+private val VinylFaceDraw: CacheDrawScope.(VinylFace) -> DrawResult = { face ->
+    val unit = size.minDimension
+    val middle = Offset(size.width / 2f, size.height / 2f)
+    val grooves = Path().apply { for (i in 0..3) addOval(Rect(middle, unit * (.28f + .06f * i))) }
+    val line = Stroke(width = 1.dp.toPx())
+    onDrawBehind {
+        drawCircle(face.base, radius = unit * .49f)
+        drawPath(grooves, face.groove, style = line)
+        drawCircle(face.label, radius = unit * .14f)
+        drawCircle(face.spindle, radius = unit * .025f)
     }
 }
 

@@ -63,7 +63,10 @@ class FloatingBarPassThroughTest {
         assertFalse("不再铺底部渐变洗白挡板", shell.contains("BottomScrim"))
         assertFalse("GlassBackdrop 里也不再保留定义", source("GlassBackdrop.kt").contains("BottomScrim"))
         assertFalse("页面容器不再在底栏上方提前裁切", shell.contains(".padding(bottom = GlassBottomNavGeometry.BarHeight"))
-        assertTrue(shell.contains(".padding(bottom = FloatingBarGeometry.imeLiftDp(imeBottom.value, navBottom.value).dp)"))
+        // T-121：键盘升降时高度逐帧在变，所以抬高量放进 PaddingValues，在测量阶段才读；算法还是同一个 imeLiftDp。
+        assertTrue(shell.contains("Modifier.fillMaxSize().clipToBounds()\n                .padding(imeLift),"))
+        assertTrue(shell.substringAfter("private class ImeLiftPadding(").substringBefore("\n}\n").substringAfter("override fun calculateBottomPadding()")
+            .contains("FloatingBarGeometry.imeLiftDp(ime.getBottom(this).toDp().value, navigation.getBottom(this).toDp().value).dp"))
         assertTrue(shell.contains("PaddingValues(top = safeTop + 6.dp, bottom = FloatingBarGeometry.contentBottomDp(navBottom.value).dp)"))
         assertTrue("底栏高度与间距同源", shell.contains("val BarHeight: Dp = FloatingBarGeometry.BAR_HEIGHT_DP.dp") &&
             shell.contains("bottom = FloatingBarGeometry.BAR_BOTTOM_GAP_DP.dp)"))

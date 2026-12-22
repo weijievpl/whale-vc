@@ -8,7 +8,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,16 +28,24 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -142,10 +149,13 @@ fun OfflineConvertEntryCard(
     }
 }
 
+/** 工坊页面要跟着重组的那一份状态：去掉进度，其余字段没变就还是同一个对象。 */
+internal fun workshopPageState(live: State<RvcViewModel.OfflineConvertUiState>): State<RvcViewModel.OfflineConvertUiState> =
+    derivedStateOf(structuralEqualityPolicy()) { live.value.copy(progress = 0f) }
+
 /** 磁带插画的画幅；光晕半径按它取，最亮的一段只落在插画后面。 */
 private const val REEL_ART_WIDTH_DP = 128f
 private const val REEL_ART_HEIGHT_DP = 104f
-private const val REEL_TICKS = 50
 
 /**
  * T-119 独立工坊页：选文件 → 流式推理进度 → 原声 / 变声 A/B 对比试听 → 保存或分享 WAV。
@@ -162,14 +172,15 @@ internal fun GlassOfflineWorkshop(
     onGoVmic: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    val state by vm.offlineConvert.collectAsStateWithLifecycle()
+    // T-121：转换时进度每处理一块就变一次。页面只跟着阶段、结果这些真正会换内容的字段重组，进度留给磁带卡里的叶子自己读。
+    val live = vm.offlineConvert.collectAsStateWithLifecycle()
+    val state by remember { workshopPageState(live) }
     val halActive by vm.halActive.collectAsStateWithLifecycle()
     val roles by vm.roles.collectAsStateWithLifecycle()
     val currentRoleId by vm.currentRoleId.collectAsStateWithLifecycle()
     val avatarRevision by vm.avatarRevision.collectAsStateWithLifecycle()
     val rackEnabled by vm.rackEnabled.collectAsStateWithLifecycle()
     val tier by vm.nativeTierSetting.collectAsStateWithLifecycle()
-    val reduceMotion = LocalGlassReduceMotion.current
     // T-107 F3：只有当前角色确有已验收的离线混合 FP16 附图时才出现高精度开关（零假功能）。
     val offlineVariant by vm.offlineVariant.collectAsStateWithLifecycle()
     val offlineHighPrecision by vm.offlineHighPrecision.collectAsStateWithLifecycle()
@@ -251,12 +262,6 @@ internal fun GlassOfflineWorkshop(
         }
     }
 
-    // 只在绘制阶段读：进度推进时重画刻度，不逐帧重组整页。
-    val drawnProgress = animateFloatAsState(
-        targetValue = state.progress.coerceIn(0f, 1f),
-        animationSpec = if (reduceMotion) snap() else tween(220),
-        label = "offline-progress",
-    )
     val pageScroll = rememberPageScroll(GlassTab.WORKSHOP)
 
     Column(
@@ -274,7 +279,7 @@ internal fun GlassOfflineWorkshop(
             modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(pageScroll),
             verticalArrangement = Arrangement.spacedBy(BusHomeGeometry.SECTION_SPACING_DP.dp),
         ) {
-            WorkshopReel(state) { drawnProgress.value }
+            WorkshopReel(state) { live.value.progress.coerceIn(0f, 1f) }
 
             // 实时变声占用提示
             if (halActive) WorkshopNote("实时变声正在运行，先停止变声再转换文件。", WhaleTone.WARN)
@@ -435,6 +440,78 @@ internal fun GlassOfflineWorkshop(
     }
 }
 
+/** 刻度条的颜色与走到哪了；[done] 只在绘制阶段读。 */
+private data class ReelScale(val from: Color, val to: Color, val idle: Color, val done: State<Float>)
+
+/** 五十一根刻度是一条建好就不变的路径：走过的一段上色、没走到的一段留灰，每帧只画两笔，不再逐根算位置和颜色。 */
+private val ReelScaleDraw: CacheDrawScope.(ReelScale) -> DrawResult = { scale ->
+    val inset = 1.dp.toPx()
+    val span = size.width - 2f * inset
+    val ticks = Path().apply {
+        for (i in 0..ReelTicks.LAST) {
+            val x = inset + span * i / ReelTicks.LAST
+            val half = size.height * if (i % 5 == 0) .42f else .20f
+            moveTo(x, size.height / 2f - half)
+            lineTo(x, size.height / 2f + half)
+        }
+    }
+    val line = Stroke(2.dp.toPx(), cap = StrokeCap.Round)
+    val sweep = Brush.horizontalGradient(List(9) { lerp(scale.from, scale.to, it / 8f) }, startX = inset, endX = inset + span)
+    onDrawBehind {
+        val split = inset + span * ReelTicks.split(scale.done.value)
+        if (split > 0f) clipRect(right = split) { drawPath(ticks, sweep, style = line) }
+        if (split < size.width) clipRect(left = split) { drawPath(ticks, scale.idle, style = line) }
+    }
+}
+
+/** 磁带刻度的分界（纯 JVM，可单测）。 */
+internal object ReelTicks {
+    const val LAST = 50
+
+    /** 进度走到 [done] 时，上色与留灰的分界在整条里的位置：总落在两根刻度正中，不会把一根刻度切成两种颜色。 */
+    fun split(done: Float): Float = when {
+        !(done > 0f) -> -1f
+        done >= 1f -> 2f
+        else -> ((done * LAST).toInt() + .5f) / LAST
+    }
+}
+
+/** 转换中的刻度条：自己收进度、自己过渡、自己报给读屏，整张卡与整页都不跟着重组。 */
+@Composable
+private fun ReelProgressScale(running: Boolean, finished: Boolean, progress: () -> Float) {
+    val reduceMotion = LocalGlassReduceMotion.current
+    val target = when {
+        running -> progress()
+        finished -> 1f
+        else -> 0f
+    }
+    val done = animateFloatAsState(target, if (reduceMotion || !running) snap() else tween(220), label = "offline-progress")
+    val scale = ReelScale(GlassPalette.Primary, GlassPalette.waveOutputEnd(), GlassPalette.Ink3.copy(alpha = .42f), done)
+    Spacer(
+        Modifier.fillMaxWidth().height(24.dp)
+            .then(
+                if (!running) Modifier.clearAndSetSemantics { } else Modifier.semantics {
+                    contentDescription = "转换进度"
+                    progressBarRangeInfo = ProgressBarRangeInfo(progress(), 0f..1f)
+                },
+            )
+            .isolateRedraw()
+            .drawCached(scale, ReelScaleDraw),
+    )
+}
+
+/** 刻度条右下角的读数；百分比变化只重组这几个字。 */
+@Composable
+private fun ReelReading(state: RvcViewModel.OfflineConvertUiState, progress: () -> Float) {
+    val result = state.result
+    val reelEnd = when {
+        state.running -> "${(progress() * 100).toInt()}%"
+        result != null -> "${"%.1f".format(result.outputDurationSec)} 秒"
+        else -> "最长 5 分钟"
+    }
+    Text(text = reelEnd, fontSize = WhaleType.Caption, color = GlassPalette.Ink2, style = WhaleType.Tabular, maxLines = 1)
+}
+
 /**
  * 磁带主卡：在转什么、转到哪了。刻度就是进度条（不是波形，不假装画出了声音的样子），
  * 没有任务时停在 0，有成品时走满并写出真实时长。
@@ -457,11 +534,6 @@ private fun WorkshopReel(state: RvcViewModel.OfflineConvertUiState, progress: ()
         state.running -> voiceDisplayName(state.detail)
         result != null -> "WAV · 48 kHz"
         else -> "取出音轨，只在本机处理"
-    }
-    val reelEnd = when {
-        state.running -> "${(state.progress.coerceIn(0f, 1f) * 100).toInt()}%"
-        result != null -> "${"%.1f".format(result.outputDurationSec)} 秒"
-        else -> "最长 5 分钟"
     }
     Column(
         modifier = Modifier
@@ -501,36 +573,7 @@ private fun WorkshopReel(state: RvcViewModel.OfflineConvertUiState, progress: ()
             }
             AstraArtwork(AstraArt.Tape, Modifier.width(REEL_ART_WIDTH_DP.dp).height(REEL_ART_HEIGHT_DP.dp), plate = false)
         }
-        val from = GlassPalette.Primary
-        val to = GlassPalette.waveOutputEnd()
-        val idle = GlassPalette.Ink3.copy(alpha = .42f)
-        Canvas(
-            Modifier.fillMaxWidth().height(24.dp).then(
-                if (!state.running) Modifier.clearAndSetSemantics { } else Modifier.semantics {
-                    contentDescription = "转换进度"
-                    progressBarRangeInfo = ProgressBarRangeInfo(state.progress.coerceIn(0f, 1f), 0f..1f)
-                },
-            ),
-        ) {
-            val done = when {
-                state.running -> progress()
-                result != null -> 1f
-                else -> 0f
-            }
-            val inset = 1.dp.toPx()
-            for (i in 0..REEL_TICKS) {
-                val at = i / REEL_TICKS.toFloat()
-                val x = inset + (size.width - 2f * inset) * at
-                val half = size.height * if (i % 5 == 0) .42f else .20f
-                drawLine(
-                    color = if (done > 0f && at <= done) lerp(from, to, at) else idle,
-                    start = Offset(x, center.y - half),
-                    end = Offset(x, center.y + half),
-                    strokeWidth = 2.dp.toPx(),
-                    cap = StrokeCap.Round,
-                )
-            }
-        }
+        ReelProgressScale(running = state.running, finished = result != null, progress = progress)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 text = when {
@@ -544,7 +587,7 @@ private fun WorkshopReel(state: RvcViewModel.OfflineConvertUiState, progress: ()
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(text = reelEnd, fontSize = WhaleType.Caption, color = GlassPalette.Ink2, style = WhaleType.Tabular, maxLines = 1)
+            ReelReading(state, progress)
         }
     }
 }
@@ -652,26 +695,26 @@ private fun OfflineActionPill(
     }
 }
 
+private val SpectrumDraw: CacheDrawScope.(Color) -> DrawResult = { ink ->
+    val w = size.width
+    val h = size.height
+    val line = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round)
+    val bars = Path().apply {
+        fun bar(x: Float, tall: Float) {
+            moveTo(w * x, h * (.5f - tall / 2f))
+            lineTo(w * x, h * (.5f + tall / 2f))
+        }
+        bar(.16f, .26f)
+        bar(.33f, .54f)
+        bar(.50f, .78f)
+        bar(.67f, .46f)
+        bar(.84f, .30f)
+    }
+    onDrawBehind { drawPath(bars, ink, style = line) }
+}
+
 /** 五根频谱柱：总线入口卡与底栏「工坊」共用的图形，纯装饰。 */
 @Composable
 internal fun AudioFileWaveGlyph(color: Color, size: Dp = 20.dp) {
-    Canvas(Modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val sw = 1.8.dp.toPx()
-        // 5 根简洁音频频谱柱
-        val xs = floatArrayOf(0.16f, 0.33f, 0.50f, 0.67f, 0.84f)
-        val hs = floatArrayOf(0.26f, 0.54f, 0.78f, 0.46f, 0.30f)
-        for (i in xs.indices) {
-            val x = w * xs[i]
-            val half = h * hs[i] * 0.5f
-            drawLine(
-                color = color,
-                start = Offset(x, h * 0.5f - half),
-                end = Offset(x, h * 0.5f + half),
-                strokeWidth = sw,
-                cap = StrokeCap.Round,
-            )
-        }
-    }
+    Spacer(Modifier.size(size).drawCached(color, SpectrumDraw))
 }

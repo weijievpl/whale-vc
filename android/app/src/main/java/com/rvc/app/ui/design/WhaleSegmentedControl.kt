@@ -24,6 +24,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -73,6 +74,8 @@ internal fun Modifier.whaleSegmentTrack(count: Int, selectedIndex: Int): Modifie
     val thumb = GlassPalette.segmentSelectedBg()
     val rim = GlassPalette.segmentSelectedRim()
     val shadow = GlassPalette.segmentSelectedShadow()
+    val hairline = with(LocalDensity.current) { 1.dp.toPx() }
+    val rimLine = remember(hairline) { Stroke(hairline) }
     return this
         .clip(GlassPalette.PillShape)
         .background(GlassPalette.segmentTrackBg())
@@ -82,11 +85,10 @@ internal fun Modifier.whaleSegmentTrack(count: Int, selectedIndex: Int): Modifie
             val left = WhaleSegmentPolicy.thumbLeft(position.value, size.width, count, inset, layoutDirection == LayoutDirection.Rtl)
             val thumbSize = Size(WhaleSegmentPolicy.thumbWidth(size.width, count, inset), size.height - 2 * inset)
             val corner = CornerRadius(thumbSize.height / 2f)
-            val hairline = 1.dp.toPx()
             // 贴着滑块下沿的一道接触阴影，代替模糊投影。
             drawRoundRect(shadow, Offset(left, inset + hairline), thumbSize, corner)
             drawRoundRect(thumb, Offset(left, inset), thumbSize, corner)
-            drawRoundRect(rim, Offset(left, inset), thumbSize, corner, style = Stroke(hairline))
+            drawRoundRect(rim, Offset(left, inset), thumbSize, corner, style = rimLine)
         }
 }
 

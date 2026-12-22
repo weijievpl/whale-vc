@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -23,15 +24,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
@@ -110,9 +113,10 @@ object WhaleTitaniumEasterEggPolicy {
     """
 }
 
-fun Modifier.whaleTitaniumTilt(xDegrees: Float, yDegrees: Float): Modifier = graphicsLayer {
-    rotationX = WhaleTitaniumEasterEggPolicy.clampTilt(xDegrees)
-    rotationY = WhaleTitaniumEasterEggPolicy.clampTilt(yDegrees)
+/** 倾角只在图层里读：拖动与回弹时每帧只改这一层的变换，整张控制台不重组。 */
+private fun Modifier.whaleTitaniumTilt(xDegrees: State<Float>, yDegrees: State<Float>): Modifier = graphicsLayer {
+    rotationX = WhaleTitaniumEasterEggPolicy.clampTilt(xDegrees.value)
+    rotationY = WhaleTitaniumEasterEggPolicy.clampTilt(yDegrees.value)
     cameraDistance = 24f * density
 }
 
@@ -136,17 +140,17 @@ fun WhaleTitaniumEasterEggHost(
     val springSpec = remember {
         spring<Float>(dampingRatio = 0.68f, stiffness = 140f)
     }
-    val tiltX by animateFloatAsState(
+    val tiltX = animateFloatAsState(
         targetValue = if (active) targetTiltX else 0f,
         animationSpec = springSpec,
         label = "titanium-tilt-x",
     )
-    val tiltY by animateFloatAsState(
+    val tiltY = animateFloatAsState(
         targetValue = if (active) targetTiltY else 0f,
         animationSpec = springSpec,
         label = "titanium-tilt-y",
     )
-    val intensity by animateFloatAsState(
+    val intensity = animateFloatAsState(
         targetValue = if (active) 1f else 0f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "titanium-intensity",
@@ -165,33 +169,36 @@ fun WhaleTitaniumEasterEggHost(
         modifier = modifier
             .whaleTitaniumTilt(tiltX, tiltY)
             .then(surface)
-            .drawWithContent {
-                hostWidthPx = size.width.coerceAtLeast(1f)
-                hostHeightPx = size.height.coerceAtLeast(1f)
-                drawContent()
-                if (intensity > 0.01f) {
-                    val normX = (tiltX / WhaleTitaniumEasterEggPolicy.MAX_TILT_DEGREES).coerceIn(-1f, 1f)
-                    val normY = (tiltY / WhaleTitaniumEasterEggPolicy.MAX_TILT_DEGREES).coerceIn(-1f, 1f)
-                    if (shader != null && Build.VERSION.SDK_INT >= 33) {
-                        shader.setFloatUniform("uSize", size.width, size.height)
-                        shader.setFloatUniform("uTilt", normX, normY)
-                        shader.setFloatUniform("uIntensity", intensity)
-                        drawRect(brush = ShaderBrush(shader), blendMode = BlendMode.Screen)
-                    } else {
-                        // Graceful API < 33 brushed sheen sweep fallback
-                        val shift = normY * size.width * 0.35f
-                        drawRect(
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    Color.White.copy(alpha = 0.28f * intensity),
-                                    Color.Transparent,
-                                ),
-                                start = Offset(shift, 0f),
-                                end = Offset(size.width + shift, size.height),
-                            ),
-                            blendMode = BlendMode.Screen,
-                        )
+            .onSizeChanged {
+                hostWidthPx = it.width.toFloat()
+                hostHeightPx = it.height.toFloat()
+            }
+            .drawWithCache {
+                // 画笔只建一次：倾斜时只改 uniform 或平移，不逐帧新建。
+                val metal = shader?.let { ShaderBrush(it) }
+                val sweep = Brush.linearGradient(
+                    colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.28f), Color.Transparent),
+                    start = Offset.Zero,
+                    end = Offset(size.width, size.height),
+                )
+                onDrawWithContent {
+                    drawContent()
+                    val strength = intensity.value
+                    if (strength > 0.01f) {
+                        val normX = (tiltX.value / WhaleTitaniumEasterEggPolicy.MAX_TILT_DEGREES).coerceIn(-1f, 1f)
+                        val normY = (tiltY.value / WhaleTitaniumEasterEggPolicy.MAX_TILT_DEGREES).coerceIn(-1f, 1f)
+                        if (shader != null && metal != null && Build.VERSION.SDK_INT >= 33) {
+                            shader.setFloatUniform("uSize", size.width, size.height)
+                            shader.setFloatUniform("uTilt", normX, normY)
+                            shader.setFloatUniform("uIntensity", strength)
+                            drawRect(brush = metal, blendMode = BlendMode.Screen)
+                        } else {
+                            // Graceful API < 33 brushed sheen sweep fallback
+                            val shift = normY * size.width * 0.35f
+                            translate(left = shift) {
+                                drawRect(sweep, topLeft = Offset(-shift, 0f), size = size, alpha = strength.coerceAtMost(1f), blendMode = BlendMode.Screen)
+                            }
+                        }
                     }
                 }
             },
