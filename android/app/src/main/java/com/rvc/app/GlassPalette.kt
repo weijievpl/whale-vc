@@ -99,6 +99,9 @@ object GlassPalette {
         private set
     var InfoInk: Color by mutableStateOf(Color(0xFF5B7CF0))
         private set
+    /** 【T-120】底栏选中项的字色：胶囊微透，按「背后正好穿过纯黑 / 纯白内容」这个最坏情况推导，仍 ≥ 4.5:1。 */
+    var BarInk: Color by mutableStateOf(Color(0xFFEC6A4A))
+        private set
 
     /** 当前材料皮肤。仅 Settings 修改；所有 Glass* 组件读取它即时换色。 */
     var skin: String by mutableStateOf("frost")
@@ -218,6 +221,8 @@ object GlassPalette {
             WarnInk = inkOf(Warn)
             DangerInk = inkOf(Danger)
             InfoInk = inkOf(Info)
+            val behindBar = capsuleTop().copy(alpha = FloatingBarGeometry.capsuleAlpha(light)).compositeOver(if (light) Color.Black else Color.White)
+            BarInk = Color(WhaleDynamicPalettePolicy.readableInkArgb(Primary.toArgb(), surfaces + behindBar.toArgb(), plain))
         }
     }
 
@@ -490,7 +495,7 @@ object GlassPalette {
         else -> Primary.copy(alpha = if (themeMode == "light") .34f else .46f)
     }
 
-    fun bottomNavSelectedTint(): Color = PrimaryInk
+    fun bottomNavSelectedTint(): Color = BarInk
 
     /** 底栏「总线」运行点的描边：与底栏底色拉开一圈，浅色白边、深色取页面底色。 */
     fun bottomNavDotRim(): Color = if (themeMode == "light") Color.White else Bg
@@ -654,41 +659,31 @@ object GlassPalette {
         )
     }
 
-    /** 底部液态胶囊基底：高透玻璃微折射渐变。 */
-    /**
-     * 悬浮底栏胶囊底色。【镂空悬浮底栏】页面内容会从胶囊背后穿过，所以浅 / 深色两端都不低于
-     * [FloatingBarGeometry.CAPSULE_SURFACE_ALPHA]：顶端只保留一点提亮的高光层次，图标与文字始终压得住。
-     * 旧版深色顶端只有 17% 白，内容穿过时会透出来与图标打架。
-     */
-    fun liquidCapsuleBaseBrush(): Brush = if (themeMode == "light") {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color.White.copy(alpha = FloatingBarGeometry.CAPSULE_SURFACE_ALPHA),
-                Surface.copy(alpha = FloatingBarGeometry.CAPSULE_SURFACE_ALPHA),
-            ),
-        )
-    } else {
-        Brush.verticalGradient(
-            colors = listOf(
-                lerp(Surface, Color.White, 0.10f).copy(alpha = FloatingBarGeometry.CAPSULE_SURFACE_ALPHA),
-                Surface.copy(alpha = FloatingBarGeometry.CAPSULE_SURFACE_ALPHA),
-            ),
-        )
+    /** 胶囊顶端的提亮高光；哑光 / 工程没有高光，上下同色。 */
+    private fun capsuleTop(): Color = when {
+        !isLiquidGlass() -> Surface
+        isLight() -> Color.White
+        else -> lerp(Surface, Color.White, 0.10f)
     }
 
     /**
-     * 【T-119】悬浮底栏上下沿的柔和收边（静态渐变，零模糊）：[startY] 处全透明，到胶囊上沿 [solidFrom] 渐实，
-     * 从胶囊下沿 [solidTo] 起渐隐回透明。颜色就是各皮肤的页面底色。
+     * 悬浮底栏胶囊底色。【T-120】三套材质同一层微透（[FloatingBarGeometry.capsuleAlpha]）：页面内容从胶囊背后穿过时
+     * 隐约透过来，图标与文字始终压得住；胶囊以外不再画任何底色。
      */
-    fun floatingBarEdge(solidFrom: Float, solidTo: Float, startY: Float, endY: Float): Brush {
-        val page = if (isLiquidGlass()) Bg else Surface
-        val solid = page.copy(alpha = FloatingBarGeometry.EDGE_FADE_ALPHA)
-        val clear = page.copy(alpha = 0f)
-        return Brush.verticalGradient(0f to clear, solidFrom to solid, solidTo to solid, 1f to clear, startY = startY, endY = endY)
+    fun liquidCapsuleBaseBrush(): Brush {
+        val alpha = FloatingBarGeometry.capsuleAlpha(isLight())
+        return Brush.verticalGradient(colors = listOf(capsuleTop().copy(alpha = alpha), Surface.copy(alpha = alpha)))
     }
 
-    /** 悬浮底栏胶囊的轻阴影：去掉底部遮罩后靠它与穿透内容分层（与迷你条同一套阴影）。 */
-    fun floatingBarShadow(): Color = miniBarShadow()
+    /** 胶囊描边：浅色液态玻璃用一圈极淡墨线，叠在白卡片上也看得清轮廓；其余沿用各自的描边。 */
+    fun liquidCapsuleRimBrush(): Brush = when {
+        !isLiquidGlass() -> SolidColor(LineStrong)
+        isLight() -> Brush.verticalGradient(colors = listOf(Ink.copy(alpha = .08f), Ink.copy(alpha = .14f)))
+        else -> liquidGlassRimBrush()
+    }
+
+    /** 悬浮底栏胶囊的柔和投影：没有收边带以后，靠它与描边把胶囊从内容上托起来。 */
+    fun floatingBarShadow(): Color = Color.Black.copy(alpha = if (isLight()) .55f else .70f)
 
     // ===== 【去 AI 味 G1】分组列表与层级（深浅色都由皮肤基础色派生，不新增裸 ARGB） =====
     /** 分组底面：液态玻璃沿用卡片渐变，其余皮肤为实色 Surface。 */

@@ -30,19 +30,6 @@ class WorkshopAndScenesTest {
         assertTrue(shell.contains("val HorizontalInset: Dp = 16.dp"))
     }
 
-    @Test fun barEdgeFadeIsShortAndStaysOffFloatingBars() {
-        val g = FloatingBarGeometry
-        assertTrue("收边不盖到底栏上方的迷你条", g.EDGE_FADE_DP <= g.FLOATING_GAP_DP)
-        assertTrue("也不盖到滚到底的最后一项", g.EDGE_FADE_DP < g.CONTENT_GAP_DP)
-        val shell = src("GlassAppShell.kt")
-        val edge = shell.substringAfter("private fun Modifier.floatingBarEdge()").substringBefore("\n}\n")
-        assertTrue("画笔只在尺寸或主题变化时重建", edge.contains("drawWithCache {") && edge.contains("onDrawBehind { drawRect(brush,"))
-        assertTrue("自定义照片上不多出一条色带", shell.contains(".then(if (photo == null) Modifier.floatingBarEdge() else Modifier)"))
-        val brush = src("GlassPalette.kt").substringAfter("fun floatingBarEdge(").substringBefore("\n    }\n")
-        assertTrue("两头都渐隐到全透明，手势条区域仍通透", brush.contains("0f to clear,") && brush.contains("1f to clear,"))
-        assertFalse(brush.contains("Color(0x"))
-    }
-
     // ---------- 界面巡检 ----------
 
     @Test fun auditShotsAreNamedAfterThePageNotItsPosition() {

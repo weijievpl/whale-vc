@@ -28,20 +28,37 @@ class OfflineConvertHiddenGuardTest {
         assertTrue(OfflineConvertFeature.ENTRY_VISIBLE)
     }
 
+    /** T-120：五席时总线末尾不再重复放一张卡；退回四席时卡片回来，而且真的打得开工坊；功能不可用时两处都没有。 */
+    @Test fun busCardOnlyStandsInWhenTheBarHasNoWorkshopSeat() {
+        assertFalse("五席：不重复", OfflineConvertFeature.busCardVisible(available = true, ownSeat = true))
+        assertTrue("四席：由卡片承接", OfflineConvertFeature.busCardVisible(available = true, ownSeat = false))
+        assertFalse("功能不可用：没有卡片", OfflineConvertFeature.busCardVisible(available = false, ownSeat = true))
+        assertFalse("功能不可用：退回四席也没有卡片", OfflineConvertFeature.busCardVisible(available = false, ownSeat = false))
+        assertFalse("现在就是五席", OfflineConvertFeature.busCardVisible())
+        assertEquals(5, GlassTab.visible.size)
+
+        val four = GlassTab.shown(workshop = false)
+        assertEquals("退回四席时工坊仍是能打开的页面，排在席位之后", four + GlassTab.WORKSHOP, GlassTab.pages(four, busCard = true))
+        assertEquals("功能不可用时工坊彻底打不开", four, GlassTab.pages(four, busCard = false))
+        assertEquals("五席时没有多余的页面", GlassTab.visible, GlassTab.reachable)
+        assertTrue("没有席位的页面开着时底栏仍亮总线", src("GlassAppShell.kt").contains("selectedIndex = if (current < tabs.size) current else tabs.indexOf(GlassTab.BUS),"))
+    }
+
     @Test fun busEntryCardIsGatedByTheFeatureFlag() {
-        val gate = bus.indexOf("if (OfflineConvertFeature.ENTRY_VISIBLE) {")
+        val gate = bus.indexOf("if (OfflineConvertFeature.busCardVisible()) {")
         val call = bus.indexOf("OfflineConvertEntryCard(")
         assertTrue("入口卡必须包在开关内", gate >= 0 && call > gate)
         assertEquals("总线页只有一处入口卡调用", 1, Regex("OfflineConvertEntryCard\\(").findAll(bus).count())
         assertFalse("开关与入口卡之间不得提前闭合", bus.substring(gate, call).contains("\n                        }"))
+        assertTrue("卡片不出现时，整页也不跟着转换进度重组", bus.indexOf("vm.offlineConvert.") in gate..call)
     }
 
     @Test fun workshopSeatIsGatedToo() {
         assertEquals("开关关掉就没有这一席", GlassTab.entries - GlassTab.WORKSHOP, GlassTab.shown(workshop = false))
-        assertEquals(GlassTab.shown(OfflineConvertFeature.ENTRY_VISIBLE), GlassTab.visible)
+        assertEquals(GlassTab.shown(OfflineConvertFeature.ENTRY_VISIBLE && OfflineConvertFeature.OWN_SEAT), GlassTab.visible)
         val shell = src("GlassAppShell.kt")
         assertTrue("底栏只列看得见的页面", shell.contains("val tabs = GlassTab.visible\n"))
-        assertTrue("看不见的页面跳不过去", shell.contains("{ tab -> tabs.indexOf(tab).let { if (it >= 0) selectTab(it) } }"))
+        assertTrue("打不开的页面跳不过去", shell.contains("{ tab -> pages.indexOf(tab).let { if (it >= 0) selectTab(it) } }") && shell.contains("val pages = GlassTab.reachable\n"))
         assertEquals("工坊页只有一处调用", 1, Regex("GlassOfflineWorkshop\\(").findAll(shell).count())
         assertTrue(shell.contains("GlassTab.WORKSHOP -> GlassOfflineWorkshop("))
     }

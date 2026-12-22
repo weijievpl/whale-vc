@@ -67,6 +67,7 @@ import top.yukonga.miuix.kmp.basic.Text
 
 /**
  * 总线页底部精炼入口卡：点击前往「工坊」页，转换中与有成品时把进度 / 结果带回总线。
+ * 【T-120】底栏已有独立的工坊席位时不出现（见 [OfflineConvertFeature.busCardVisible]），只在退回四席时使用。
  * 支持三套材质（frost / eng / clay）× 明暗主题，免 Root 可直接试听 A/B 对比与分享 WAV。
  */
 @Composable

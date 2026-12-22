@@ -40,7 +40,21 @@ class FloatingBarPassThroughTest {
         assertEquals("键盘低于手势条时不抬高", 0f, g.imeLiftDp(10f, 24f), 0f)
         assertEquals(276f, g.imeLiftDp(300f, 24f), 0f)
         assertEquals(0f, g.imeLiftDp(Float.NaN, 24f), 0f)
-        assertEquals("T-119：胶囊是实底，内容穿过时一点字影都不透", 1f, g.CAPSULE_SURFACE_ALPHA, 0f)
+    }
+
+    /** T-120 老板真机反馈：胶囊微透，能隐约看见背后穿过的卡片与背景色；胶囊以外什么底色都不画。 */
+    @Test
+    fun capsuleIsFaintlySeeThroughAndNothingIsPaintedAroundIt() {
+        for (light in listOf(true, false)) assertTrue("微透：既不是实底，也不会让背后的字和标签打架", g.capsuleAlpha(light) in .85f..0.94f)
+        val shell = source("GlassAppShell.kt")
+        val holder = shell.substringAfter("// 【镂空悬浮底栏】这一层只负责把胶囊摆到位").substringBefore("WhaleSlidingBottomBar(\n").substringAfter("Box(\n")
+        assertTrue(holder.contains(".align(Alignment.BottomCenter)") && holder.contains(".navigationBarsPadding()"))
+        for (paint in listOf("background(", "drawWithCache", "drawBehind", "drawWithContent", "Brush", "border(", ".shadow(", "Edge")) {
+            assertFalse("胶囊外面不得再铺一块底色或收边带：$paint", holder.contains(paint))
+        }
+        for (gone in listOf("floatingBarEdge", "EDGE_FADE")) for (file in listOf("GlassAppShell.kt", "GlassPalette.kt", "FloatingBarGeometry.kt")) {
+            assertFalse("$file 里不再留着收边带的代码：$gone", source(file).contains(gone))
+        }
     }
 
     @Test
@@ -75,8 +89,9 @@ class FloatingBarPassThroughTest {
         val bar = File(root, "ui/liquid/WhaleSlidingBottomBar.kt").readText()
         val shadow = bar.indexOf(".shadow(14.dp, RoundedCornerShape(32.dp)")
         assertTrue("轻阴影画在裁切之外", shadow >= 0 && shadow < bar.indexOf(".clip(RoundedCornerShape(32.dp))", shadow))
-        val palette = source("GlassPalette.kt").substringAfter("fun liquidCapsuleBaseBrush(): Brush").substringBefore("fun floatingBarShadow()")
-        assertEquals("浅 / 深色两端都用统一的不透明度", 4, Regex(Regex.escape("alpha = FloatingBarGeometry.CAPSULE_SURFACE_ALPHA")).findAll(palette).count())
-        assertFalse(palette.contains("Color(0x"))
+        val fill = source("GlassPalette.kt").substringAfter("private fun capsuleTop(): Color").substringBefore("fun liquidCapsuleRimBrush()")
+        assertTrue("上下两端都用同一个不透明度", fill.contains("listOf(capsuleTop().copy(alpha = alpha), Surface.copy(alpha = alpha))"))
+        assertFalse(fill.contains("Color(0x"))
+        assertTrue("三套材质共用同一层微透底与描边", bar.contains(".background(GlassPalette.liquidCapsuleBaseBrush())") && bar.contains(".border(1.dp, GlassPalette.liquidCapsuleRimBrush(),"))
     }
 }
