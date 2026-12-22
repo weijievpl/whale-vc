@@ -10,7 +10,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 镂空悬浮底栏：页面贯通到底、无 BottomScrim、四页末尾留白与浮条避让统一。 */
+/** 镂空悬浮底栏：页面贯通到底、无 BottomScrim、五页末尾留白与浮条避让统一。 */
 class FloatingBarPassThroughTest {
 
     private val root = File("src/main/java/com/rvc/app")
@@ -59,14 +59,27 @@ class FloatingBarPassThroughTest {
     }
 
     @Test
-    fun allFourPagesReserveTheSameEndPadding() {
+    fun allFivePagesReserveTheSameEndPadding() {
         // 总线（含横屏双栏）/ 机架（两段同一滚动列）/ 设置：滚动列整体套用 Shell 的 contentPadding。
         for (file in listOf("GlassBusScreen.kt", "GlassRackScreen.kt", "GlassSettingsScreen.kt")) {
             val src = source(file)
-            val scroll = src.indexOf(".verticalScroll(rememberScrollState())")
+            val scroll = if (file == "GlassBusScreen.kt") {
+                assertTrue(src.contains("val pageScroll = rememberScrollState()"))
+                assertTrue("启动失败要能看见恢复卡", src.contains("if (startFailure != null) pageScroll.scrollTo(0)"))
+                src.indexOf(".verticalScroll(pageScroll)")
+            } else {
+                src.indexOf(".verticalScroll(rememberScrollState())")
+            }
             assertTrue("$file 有滚动列", scroll >= 0)
             assertTrue("$file 滚动列末尾套用统一留白", src.indexOf(".padding(contentPadding)", scroll) in scroll..scroll + 120)
         }
+        val workshop = source("GlassOfflineConvert.kt").substringAfter("internal fun GlassOfflineWorkshop(")
+        val frame = workshop.indexOf("Modifier.fillMaxSize().padding(contentPadding)")
+        val body = workshop.indexOf(".weight(1f).verticalScroll(rememberScrollState())")
+        val cta = workshop.indexOf("// 底部主按钮（选文件 / 取消）")
+        assertTrue("工坊按钮固定在滚动区域外、悬浮栏安全区内", frame >= 0 && body > frame && cta > body)
+        val shell = source("GlassAppShell.kt")
+        assertEquals("五页统一接收安全区", 5, Regex(Regex.escape("contentPadding = pagePadding,")).findAll(shell).count())
         val library = source("GlassRealModelScreen.kt")
         assertTrue(library.contains("val barClearanceDp = contentPadding.calculateBottomPadding().value"))
         assertTrue(library.contains("bottom = ModelLibraryGeometry.gridBottomPaddingDp(miniBarVisible, barClearanceDp).dp"))

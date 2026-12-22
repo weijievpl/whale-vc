@@ -61,7 +61,7 @@ class ModelLibraryGeometryTest {
         assertTrue(library.contains("val key by vm.debugKey.collectAsStateWithLifecycle()"))
         assertTrue(library.contains("style = WhaleType.Tabular"))
         assertEquals(AstraArt.Whale, AstraArt.forVoice("?"))
-        assertEquals(AstraArt.forVoice("海岸"), AstraArt.forVoice("海岸"))
+        assertEquals(AstraArt.forVoice(" 海岸_清亮 "), AstraArt.forVoice("海岸 清亮"))
         assertEquals(6, (0..100).map { AstraArt.forVoice("海岸$it") }.toSet().size)
     }
 }

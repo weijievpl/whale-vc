@@ -130,6 +130,8 @@ fun GlassBusScreen(
     val heroFault = BusStatusProjection.heroFault(injectFault, startProgress)
     // T-101：启动失败常驻显示（不是静默回到「待命」），直到下一次启动或改档位。
     val startFailure = BusStatusProjection.startFailure(running, starting, engineStartError)
+    // A previous failure can remain sticky after the user picks a different voice.
+    val failureVoice = remember(startFailure) { currentRoleId }
     val tier by vm.nativeTierSetting.collectAsStateWithLifecycle()
     val light = GlassPalette.themeMode == "light"
     val reduceMotion = LocalGlassReduceMotion.current
@@ -170,13 +172,14 @@ fun GlassBusScreen(
                 left = {
                     Column(verticalArrangement = Arrangement.spacedBy(BusHomeGeometry.SECTION_SPACING_DP.dp)) {
                         if (startFailure != null && startFailureLabel != null) {
-                            val canSwitch = standardTierAction(startFailure, tier)
+                            val sameVoice = curRole != null && curRole.modelId == failureVoice
+                            val canSwitch = sameVoice && standardTierAction(startFailure, tier)
                             BusFailureBanner(
-                                title = startFailureLabel,
+                                title = if (sameVoice) startFailureLabel else "上次 · $startFailureLabel",
                                 detail = EngineStartFailure.heroDetail(startFailure),
                                 suggestStandard = canSwitch,
                                 onPrimary = {
-                                    if (canSwitch && !vm.halActive.value &&
+                                    if (canSwitch && !vm.halActive.value && vm.currentRoleId.value == failureVoice &&
                                         standardTierAction(vm.engineStartError.value, vm.nativeTierSetting.value)
                                     ) vm.setNativeTier("standard") else onGoSettings()
                                 },

@@ -52,8 +52,12 @@ internal enum class AstraArt(val image: Int, val glass: Int) {
     companion object {
         private val marine = listOf(Whale, Jelly, Shell, Star, Ray, Turtle)
 
-        fun forVoice(name: String): AstraArt = if (name.isBlank() || name == "?") Whale
-            else marine[(name.hashCode() and Int.MAX_VALUE) % marine.size]
+        fun forVoice(name: String): AstraArt {
+            // The mini bar uses a display name, while the bus receives the original model name.
+            val key = name.replace('_', ' ').trim()
+            return if (key.isEmpty() || key == "?") Whale
+                else marine[(key.hashCode() and Int.MAX_VALUE) % marine.size]
+        }
     }
 }
 

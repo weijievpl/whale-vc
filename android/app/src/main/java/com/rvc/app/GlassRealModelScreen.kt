@@ -423,11 +423,11 @@ internal fun GlassRealModelScreen(
                             Modifier.weight(1f),
                             onSearch = if (sourceTab == 2) ::searchModels else null,
                         )
-                        when (sourceTab) {
-                            0 -> WhaleButton("导入", onClick = { showImportChooser = true }, style = WhaleButtonStyle.TONAL,
+                        if (sourceTab == 0) {
+                            WhaleButton("导入", onClick = { showImportChooser = true }, style = WhaleButtonStyle.TONAL,
                                 tier = WhaleButtonTier.LARGE, shape = WhaleRadius.Medium, onClickLabel = "导入本机模型")
-                            2 -> ModelActionPill(if (modelLoading) "搜索中…" else "搜索", accent = true, onClick = ::searchModels)
-                            else -> Unit
+                        } else if (sourceTab == 2) {
+                            ModelActionPill(if (modelLoading) "搜索中…" else "搜索", accent = true, onClick = ::searchModels)
                         }
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

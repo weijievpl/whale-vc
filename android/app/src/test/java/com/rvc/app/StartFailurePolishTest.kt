@@ -66,6 +66,8 @@ class StartFailurePolishTest {
         assertFalse(standardTierAction(null, "power_save"))
         val bus = src("GlassBusScreen.kt")
         assertTrue(bus.contains("BusFailureBanner("))
+        assertTrue(bus.contains("val canSwitch = sameVoice && standardTierAction(startFailure, tier)"))
+        assertTrue(bus.contains("vm.currentRoleId.value == failureVoice"))
         assertTrue(bus.contains("vm.setNativeTier(\"standard\")"))
         assertEquals(1, Regex(Regex.escape("EngineStartFailure.heroDetail(startFailure)")).findAll(bus).count())
         assertTrue(bus.contains("val startFailureLabel = startFailure?.let(EngineStartFailure::shortLabel)"))

@@ -1428,7 +1428,7 @@ private fun SectionLabel2(label: String) {
         text = label,
         fontSize = WhaleType.Headline,
         color = GlassPalette.Ink,
-        fontWeight = FontWeight(750),
+        fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
         modifier = Modifier.padding(start = 2.dp, end = 2.dp, top = 6.dp).semantics { heading() },
     )
 }

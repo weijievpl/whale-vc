@@ -151,7 +151,7 @@ internal fun GlassOfflineWorkshop(
     val currentRoleId by vm.currentRoleId.collectAsStateWithLifecycle()
     val reduceMotion = LocalGlassReduceMotion.current
     // T-107 F3：只有当前角色确有已验收的离线混合 FP16 附图时才出现高精度开关（零假功能）。
-    val offlineVariant by vm.offlineVariant.collectAsStateWithLifecycle()
+    val acceptedVariant by vm.offlineVariant.collectAsStateWithLifecycle()
     val offlineHighPrecision by vm.offlineHighPrecision.collectAsStateWithLifecycle()
 
     val tier by vm.nativeTierSetting.collectAsStateWithLifecycle()
@@ -159,6 +159,7 @@ internal fun GlassOfflineWorkshop(
         if (active && currentRoleId != null) vm.refreshOfflineQuality()
     }
     val current = roles.firstOrNull { it.modelId == currentRoleId }
+    val offlineVariant = acceptedVariant.takeIf { current != null && active }
     val rackEnabled by vm.rackEnabled.collectAsStateWithLifecycle()
     val avatarRevision by vm.avatarRevision.collectAsStateWithLifecycle()
     var editParams by remember(currentRoleId, active) { mutableStateOf(false) }
