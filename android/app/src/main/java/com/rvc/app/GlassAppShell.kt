@@ -55,7 +55,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -352,20 +354,23 @@ fun GlassAppShell(
             )
             Box(Modifier.fillMaxSize().background(GlassPalette.OverlayBlack80.copy(alpha = themeOverlay)))
         }
-        val engineRunning by vm.halActive.collectAsStateWithLifecycle()
-        val injectRunning by vm.injectRunning.collectAsStateWithLifecycle()
-        val earbackEnabled by vm.earbackEnabled.collectAsStateWithLifecycle()
-        LaunchedEffect(engineRunning, injectRunning, currentRoleId, roles, earbackEnabled) {
-            val role = roles.firstOrNull { it.modelId == currentRoleId }
-            WhaleCommandCoordinator.syncRuntime(engineRunning, injectRunning, WhaleCommandCoordinator.currentMode() == EngineMode.BYPASS)
-            IslandStateBus.update {
-                it.copy(
-                    engineRunning = engineRunning,
-                    voiceName = role?.let { voiceDisplayName(it.name) } ?: "待命",
-                    voiceRoles = roles.map { r -> r.modelId to voiceDisplayName(r.name) },
-                    earbackEnabled = earbackEnabled,
-                )
-            }
+        // 灵动岛多半浮在别的应用上面，那时本页停在后台不会重组；所以直接收集状态流，
+        // 在岛上换音色、开关耳返才会当场变过来，而不是等回到鲸变。
+        LaunchedEffect(vm) {
+            combine(
+                vm.halActive, vm.injectRunning, vm.currentRoleId, vm.roles, vm.earbackEnabled,
+            ) { engineRunning, injectRunning, currentRoleId, roles, earbackEnabled ->
+                val role = roles.firstOrNull { it.modelId == currentRoleId }
+                WhaleCommandCoordinator.syncRuntime(engineRunning, injectRunning, WhaleCommandCoordinator.currentMode() == EngineMode.BYPASS)
+                IslandStateBus.update {
+                    it.copy(
+                        engineRunning = engineRunning,
+                        voiceName = role?.let { voiceDisplayName(it.name) } ?: "待命",
+                        voiceRoles = roles.map { r -> r.modelId to voiceDisplayName(r.name) },
+                        earbackEnabled = earbackEnabled,
+                    )
+                }
+            }.collect()
         }
         val animatedSurface by animateColorAsState(
             targetValue = GlassPalette.Surface,

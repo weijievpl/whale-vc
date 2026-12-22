@@ -82,9 +82,10 @@ class IslandCapsuleLayoutTest {
         assertTrue("节拍只在绘制阶段读取", draw >= 0 && meter.indexOf("tick.intValue // 绘制阶段读取") > draw)
         assertTrue("灭屏感知", meter.contains("android.content.Intent.ACTION_SCREEN_OFF"))
         val host = source("FloatingIslandHost.kt")
-        assertTrue(host.contains("holeGapDp = capsuleGapDp,"))
-        assertEquals("show 与配置变化都按物理挖孔重算留空", 2,
-            Regex(Regex.escape("capsuleGapDp = IslandCapsuleLayout.gapDp(topCutoutWidthPx(), context.resources.displayMetrics.density)")).findAll(host).count())
+        assertTrue(host.contains("val gap = capsuleGapDp\n"))
+        assertEquals("胶囊与控制台底下那一份留同一道空", 2, Regex("holeGapDp = gap,").findAll(host).count())
+        assertTrue("每次挂窗口都按物理挖孔重算留空", host.substringAfter("private fun measureDisplay() {").substringBefore("\n    }\n")
+            .contains("capsuleGapDp = IslandCapsuleLayout.gapDp(topCutoutWidthPx(), context.resources.displayMetrics.density)"))
         assertFalse("不再按 128dp 估算胶囊宽", host.contains("128f * context.resources.displayMetrics.density"))
         assertTrue(host.contains("IslandCapsuleLayout.widthDp(capsuleGapDp, capsuleSideDp)"))
     }

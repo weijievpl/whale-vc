@@ -122,8 +122,8 @@ class MaterialConsistencyGuardTest {
     /** 小字不直接用纯状态色 / 主色（浅色主题只有 2.2～3.4:1），改用按底色推导的同名 Ink。 */
     @Test fun smallTextNeverUsesARawTone() {
         val raw = Regex("GlassPalette\\.(?:Primary|Ok|Warn|Danger|Info)\\b(?!\\.copy)")
-        // 存量例外：调试用组件页；常黑的灵动岛控制台。
-        val over = overBaseline(mapOf("GlassDesignSystem.kt" to 1, "island/IslandConsole.kt" to 1)) { text ->
+        // 存量例外：调试用组件页。
+        val over = overBaseline(mapOf("GlassDesignSystem.kt" to 1)) { text ->
             textCalls(text).count { raw.containsMatchIn(it) }
         }
         assertTrue("文字请用 PrimaryInk / OkInk / WarnInk / DangerInk / InfoInk：$over", over.isEmpty())

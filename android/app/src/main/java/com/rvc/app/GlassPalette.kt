@@ -223,6 +223,7 @@ object GlassPalette {
             InfoInk = inkOf(Info)
             val behindBar = capsuleTop().copy(alpha = FloatingBarGeometry.capsuleAlpha(light)).compositeOver(if (light) Color.Black else Color.White)
             BarInk = Color(WhaleDynamicPalettePolicy.readableInkArgb(Primary.toArgb(), surfaces + behindBar.toArgb(), plain))
+            IslandAccentInk = islandAccentInk(Primary)
         }
     }
 
@@ -383,10 +384,30 @@ object GlassPalette {
     val IslandCollapsedBg: Color = Color(0xF50E1015)
     val ThemeSwatchRose: Color = Color(0xFFE84C88)
     val IslandConsoleText: Color = Color(0xFFF4F6FA)
+    /** 岛上的次要文字（状态行、说明）：岛恒为深色，不随浅 / 深主题翻转。 */
+    val IslandConsoleText2: Color = Color(0xFFB6BCCA)
+    /** 岛的描边，以及拖动手柄平时 / 按住时的圆点。 */
+    val IslandRim: Color = Color(0x33FFFFFF)
+    val IslandHandle: Color = Color(0x8CFFFFFF)
+    val IslandHandleHeld: Color = Color(0xFFF4F6FA)
     val IslandConsolePillBg: Color = Color(0x1EFFFFFF)
     val IslandConsolePillBorder: Color = Color(0x2EFFFFFF)
     val IslandDotBypass: Color = Color(0xFFFFA43A)
     val IslandDotLive: Color = Color(0xFF58D68D)
+    /** 岛上选中项、开着的开关垫的那层同色柔底。 */
+    const val ISLAND_WASH_ALPHA = 0.24f
+    /** 岛上的主色字与图形：按岛自己的深色底推导，压在同色柔底上也 ≥ 4.5:1。 */
+    var IslandAccentInk: Color by mutableStateOf(islandAccentInk(Primary))
+        private set
+
+    /** 岛的底留了一点点透明：按后面正好是一页白的最坏情况算。 */
+    private fun islandAccentInk(accent: Color): Color = Color(
+        WhaleDynamicPalettePolicy.readableInkArgb(
+            accent.toArgb(),
+            listOf(IslandDarkTop, IslandDarkMid, IslandDarkBottom, IslandCollapsedBg).map { it.compositeOver(Color.White).toArgb() }.toIntArray(),
+            washAlpha = ISLAND_WASH_ALPHA,
+        ),
+    )
 
     fun frostRim(): Color = if (themeMode == "light") FrostLightRim else Color(0x3DFFFFFF)
     fun frostHeroRim(): Color = if (themeMode == "light") Color(0xF5FFFFFF) else Color(0x4DFFFFFF)
@@ -891,6 +912,9 @@ val LocalGlassTheme = staticCompositionLocalOf { GlassTheme() }
 
 /** 设置页“减弱动效”的组合局部状态，供极光、轮播等持续动效统一读取。 */
 val LocalGlassReduceMotion = staticCompositionLocalOf { false }
+
+/** “减弱动效”存在主偏好里的键：灵动岛的窗口不在主界面的组合树里，挂窗口时自己读一次。 */
+internal const val REDUCE_MOTION_KEY = "glass_reduce_motion"
 
 /** 全应用统一的 120Hz 物理弹簧曲线，确保切页、开关、胶囊滑动可打断且零生硬感。 */
 object GlassMotion {

@@ -68,18 +68,23 @@ object WhaleCommandCoordinator {
         if (overlayHandled) return true
 
         val backends = synchronized(lock) { listOfNotNull(primary, fallback).distinct() }
-        for (backend in backends) {
-            if (runCatching { backend.execute(command, target) }.getOrDefault(false)) {
-                if (target != null) synchronized(lock) {
-                    mode = when (target) {
-                        EngineMode.RUNNING -> EngineMode.STARTING
-                        EngineMode.OFF -> EngineMode.STOPPING
-                        else -> target
-                    }
-                    projectSnapshotLocked()
+        // 先进入「正在启动 / 正在停止」再交给后端：后端当场就没启动成时会自己报回来，不能反过来被这里盖掉。
+        val before = if (target == null) null else synchronized(lock) {
+            mode.also {
+                mode = when (target) {
+                    EngineMode.RUNNING -> EngineMode.STARTING
+                    EngineMode.OFF -> EngineMode.STOPPING
+                    else -> target
                 }
-                return true
+                projectSnapshotLocked()
             }
+        }
+        for (backend in backends) {
+            if (runCatching { backend.execute(command, target) }.getOrDefault(false)) return true
+        }
+        if (before != null) synchronized(lock) {
+            mode = before
+            projectSnapshotLocked()
         }
         return false
     }
@@ -89,6 +94,15 @@ object WhaleCommandCoordinator {
             mode = EngineModePolicy.project(engineRunning, injectRunning, bypass)
             projectSnapshotLocked()
         }
+    }
+
+    /** 启动没成（[starting] = false：跑到一半断了）：回到待命，灵动岛上也说一声；具体原因在鲸变里看。 */
+    fun startFailed(starting: Boolean = true) {
+        syncRuntime(engineRunning = false, injectRunning = false, bypass = false)
+        IslandStateBus.notify(
+            if (starting) "没能开始变声，打开鲸变看原因" else "变声中断了，打开鲸变看原因",
+            com.rvc.app.island.IslandNoticePolicy.ERROR_TTL_MS,
+        )
     }
 
     private fun projectSnapshotLocked() {

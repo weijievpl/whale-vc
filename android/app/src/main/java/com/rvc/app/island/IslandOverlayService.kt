@@ -14,11 +14,14 @@ import android.content.res.Configuration
 import android.os.IBinder
 import android.provider.Settings
 import com.rvc.app.AppAudioPreview
+import com.rvc.app.AppForeground
 import com.rvc.app.EarbackPolicy
 import com.rvc.app.RvcAudioService
 import com.rvc.app.WhaleCommandCoordinator
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import android.content.pm.ServiceInfo
 import android.os.Build
@@ -33,8 +36,6 @@ class IslandOverlayService : Service() {
     private val prefs by lazy { AppPrefs.of(this, PrefStore.ISLAND) }
     private var fallbackBackend: WhaleCommandCoordinator.Backend? = null
     private var overlayPort: WhaleCommandCoordinator.OverlayPort? = null
-    /** 【第三波 6a】收起换窗的代际：再次展开 / 新的切换会让排队中的换窗作废。 */
-    private var collapseSeq = 0
 
     private fun runOnMain(block: () -> Unit) {
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) block()
@@ -44,12 +45,12 @@ class IslandOverlayService : Service() {
     override fun onCreate() {
         super.onCreate()
         if (!BackgroundServiceNotice.promote(this, "悬浮岛控制已就绪")) stopSelf()
-        host = FloatingIslandHost(this)
+        host = FloatingIslandHost(this, onUnavailable = ::onOverlayUnavailable)
         val mode = IslandTriggerMode.fromStorage(prefs.getString(KEY_TRIGGER_MODE, null))
         val earbackEnabled = AppPrefs.of(this, PrefStore.MAIN)
             .getBoolean(EarbackPolicy.PREFERENCE_KEY, true)
         AppAudioPreview.muteLocalPlayback = EarbackPolicy.muteLocalPlayback(earbackEnabled)
-        IslandStateBus.update { it.copy(triggerMode = mode, earbackEnabled = earbackEnabled) }
+        IslandStateBus.update { it.copy(triggerMode = mode, earbackEnabled = earbackEnabled, autoHideInApp = autoHideInApp(this)) }
         val fallback = WhaleCommandCoordinator.ServiceBackend(this)
         val port = object : WhaleCommandCoordinator.OverlayPort {
             override fun execute(command: IslandCommand): Boolean = when (command) {
@@ -77,6 +78,7 @@ class IslandOverlayService : Service() {
                     runOnMain {
                         IslandStateBus.update { it.copy(expanded = false) }
                         host?.resetToSafeAnchor()
+                        applyPresence()
                     }
                     true
                 }
@@ -88,6 +90,22 @@ class IslandOverlayService : Service() {
         WhaleCommandCoordinator.attachFallback(fallback)
         WhaleCommandCoordinator.attachOverlay(port)
         WhaleCommandCoordinator.installBus()
+        followForeground()
+    }
+
+    /** 回到鲸变就收起、离开就出现；拨动「在鲸变应用内自动隐藏灵动岛」也当场生效。 */
+    private fun followForeground() {
+        scope.launch {
+            combine(
+                AppForeground.inApp,
+                IslandStateBus.snapshot.map { it.autoHideInApp }.distinctUntilChanged(),
+            ) { inApp, autoHide -> inApp to autoHide }.collect { (inApp, autoHide) ->
+                IslandStateBus.update {
+                    if (IslandPresencePolicy.collapseOnReturn(autoHide, inApp, it.expanded)) it.copy(expanded = false) else it
+                }
+                applyPresence()
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -99,10 +117,9 @@ class IslandOverlayService : Service() {
         val requested = intent?.getBooleanExtra(EXTRA_ENABLED, true) == true
         if (requested && Settings.canDrawOverlays(this)) {
             IslandStateBus.update { it.copy(floating = true) }
-            applyVisibility()
+            applyPresence()
         } else {
             IslandStateBus.update { it.copy(floating = false, expanded = false) }
-            host?.relayoutForExpanded(false)
             host?.hide()
         }
         return START_NOT_STICKY
@@ -111,7 +128,6 @@ class IslandOverlayService : Service() {
     private fun setFloating(enabled: Boolean) {
         if (!enabled) {
             IslandStateBus.update { it.copy(floating = false, expanded = false) }
-            host?.relayoutForExpanded(false)
             host?.hide()
             return
         }
@@ -121,7 +137,7 @@ class IslandOverlayService : Service() {
             return
         }
         IslandStateBus.update { it.copy(floating = true) }
-        applyVisibility()
+        applyPresence()
     }
 
     private fun setExpanded(expanded: Boolean) {
@@ -131,55 +147,43 @@ class IslandOverlayService : Service() {
             host?.hide()
             return
         }
-        collapseSeq++
-        // 【第三波 6a】展开 → 收起：总线先置 expanded = false，让展开面板播完反向动画，EXIT_MS 后再换回胶囊窗口；
-        // 期间再次展开（或任何新的切换）会让 collapseSeq 前进，排队中的换窗作废，面板直接动画回展开态。
-        if (IslandTransitionPolicy.shouldDeferCollapse(snapshot.expanded, expanded)) {
-            IslandStateBus.update { it.copy(expanded = false) }
-            val seq = collapseSeq
-            mainHandler.postDelayed({
-                if (seq == collapseSeq && !IslandStateBus.snapshot.value.expanded) applyVisibility()
-            }, IslandTransitionPolicy.EXIT_MS)
-            return
-        }
         IslandStateBus.update { it.copy(expanded = expanded) }
-        applyVisibility()
+        applyPresence()
     }
 
     private fun setTriggerMode(mode: IslandTriggerMode) {
         prefs.edit().putString(KEY_TRIGGER_MODE, mode.storageValue).apply()
         IslandStateBus.update { it.copy(triggerMode = mode, expanded = false) }
-        applyVisibility()
+        applyPresence()
     }
 
-    private fun applyVisibility() {
+    /** 把总开关、权限、展开状态与前后台合成一个「该是什么样子」交给宿主；怎么走过去（动画、换窗）由宿主决定。 */
+    private fun applyPresence() {
         val state = IslandStateBus.snapshot.value
-        if (!state.floating || !Settings.canDrawOverlays(this)) {
+        val allowed = Settings.canDrawOverlays(this)
+        if (!state.floating || !allowed) {
             host?.hide()
-            if (!Settings.canDrawOverlays(this)) {
-                prefs.edit().putBoolean(KEY_ENABLED, false).apply()
-            }
+            if (!allowed) prefs.edit().putBoolean(KEY_ENABLED, false).apply()
             IslandStateBus.update { it.copy(floating = false, expanded = false) }
             return
         }
-        if (!IslandTriggerPolicy.shouldShowVisibleOverlay(true, true, state.triggerMode, state.expanded)) {
-            host?.hide()
-            IslandStateBus.update { it.copy(expanded = false) }
-            return
-        }
-        val attached = host?.show(state.expanded) == true
-        if (!attached) {
-            prefs.edit().putBoolean(KEY_ENABLED, false).apply()
-            IslandStateBus.update { it.copy(floating = false, expanded = false) }; IslandStateBus.notify("悬浮窗未能显示，请检查权限", IslandNoticePolicy.ERROR_TTL_MS)
-            host?.hide()
-        } else {
-            val laidOut = host?.relayoutForExpanded(state.expanded) == true
-            if (!laidOut) {
-                prefs.edit().putBoolean(KEY_ENABLED, false).apply()
-                IslandStateBus.update { it.copy(floating = false, expanded = false) }; IslandStateBus.notify("悬浮窗布局已失效，请重新开启", IslandNoticePolicy.ERROR_TTL_MS)
-                host?.hide()
-            }
-        }
+        host?.present(
+            IslandPresencePolicy.target(
+                floating = true,
+                canDrawOverlays = true,
+                mode = state.triggerMode,
+                expanded = state.expanded,
+                autoHideInApp = state.autoHideInApp,
+                inApp = AppForeground.inApp.value,
+            ),
+        )
+    }
+
+    /** 窗口挂不上：如实关掉开关并说明原因（应用内自动隐藏不算，那时本来就不该有窗口）。 */
+    private fun onOverlayUnavailable() {
+        prefs.edit().putBoolean(KEY_ENABLED, false).apply()
+        IslandStateBus.update { it.copy(floating = false, expanded = false) }
+        IslandStateBus.notify("悬浮窗未能显示，请检查权限", IslandNoticePolicy.ERROR_TTL_MS)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -189,7 +193,6 @@ class IslandOverlayService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onDestroy() {
-        collapseSeq++ // 作废排队中的收起换窗，服务销毁后不再碰窗口。
         scope.cancel()
         overlayPort?.let(WhaleCommandCoordinator::detachOverlay)
         fallbackBackend?.let(WhaleCommandCoordinator::detachFallback)
@@ -265,5 +268,15 @@ class IslandOverlayService : Service() {
 
         fun triggerMode(context: Context): IslandTriggerMode =
             IslandTriggerMode.fromStorage(AppPrefs.of(context, PrefStore.ISLAND).getString(KEY_TRIGGER_MODE, null))
+
+        /** 「在鲸变应用内自动隐藏灵动岛」，默认开启。 */
+        fun autoHideInApp(context: Context): Boolean =
+            AppPrefs.of(context, PrefStore.ISLAND).getBoolean(IslandPresencePolicy.KEY_AUTO_HIDE, IslandPresencePolicy.AUTO_HIDE_DEFAULT)
+
+        /** 只改开关，不改总开关；服务在运行就当场收起或出现。 */
+        fun setAutoHideInApp(context: Context, enabled: Boolean) {
+            AppPrefs.of(context, PrefStore.ISLAND).edit().putBoolean(IslandPresencePolicy.KEY_AUTO_HIDE, enabled).apply()
+            IslandStateBus.update { it.copy(autoHideInApp = enabled) }
+        }
     }
 }

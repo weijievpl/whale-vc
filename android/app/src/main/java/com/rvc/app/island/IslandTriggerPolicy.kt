@@ -10,7 +10,10 @@ object IslandTriggerPolicy {
     fun acceptsTouch(mode: IslandTriggerMode): Boolean = mode != IslandTriggerMode.VOLUME_KEY_ONLY
     fun acceptsVolumeKey(mode: IslandTriggerMode): Boolean = mode != IslandTriggerMode.TOUCH_ONLY
 
-    /** Volume-only uses a visible but non-touchable 8dp anchor until a hardware key expands it. */
+    /** 「仅音量键」时收起态只留一个小点；它仍能按住拖走，只是点了不展开。 */
+    fun isMicroDot(mode: IslandTriggerMode): Boolean = mode == IslandTriggerMode.VOLUME_KEY_ONLY
+
+    /** Volume-only keeps a visible 8dp dot (draggable, tap does nothing) until a hardware key expands it. */
     fun shouldShowVisibleOverlay(enabled: Boolean, canDrawOverlays: Boolean, mode: IslandTriggerMode, expanded: Boolean = false): Boolean =
         enabled && canDrawOverlays
 

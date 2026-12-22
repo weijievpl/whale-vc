@@ -19,6 +19,9 @@ object IslandCapsuleLayout {
     const val SIDE_MIN_DP = 58f
     const val SIDE_MAX_DP = 62f
     const val PADDING_DP = 12f
+    const val PADDING_VERTICAL_DP = 9f
+    /** 大于胶囊半高即可：外壳会按高度收成半圆头。 */
+    const val RADIUS_DP = 30f
     /** 胶囊 Row 的子项间距（留空两侧各一份）。 */
     const val SPACING_DP = 6f
     /** 摄像头两侧额外留白。 */
@@ -27,8 +30,11 @@ object IslandCapsuleLayout {
     const val MIN_GAP_DP = 4f
     /** 左侧系统状态栏（时间 + 首个图标）大约占用的屏宽比例：胶囊左缘尽量不越过这条线。 */
     const val STATUS_SAFE_LEFT_FRACTION = 0.22f
+    const val DOT_DP = 6f
     /** 左栏里状态点 + 与名字的间距。 */
     const val DOT_WITH_GAP_DP = 12f
+    /** 「仅音量键」模式的隐身小点。 */
+    const val MICRO_DOT_DP = 8f
 
     /** 中间留空 Spacer 的宽度：挖孔宽 + 两侧留白，扣掉 Row 已经在留空两侧各加的一份间距。 */
     fun gapDp(cutoutWidthPx: Int?, density: Float): Float {

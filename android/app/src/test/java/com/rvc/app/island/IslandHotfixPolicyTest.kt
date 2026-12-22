@@ -35,6 +35,7 @@ class IslandHotfixPolicyTest {
         assertEquals(1f,IslandRestingAlphaPolicy.targetAlpha(false,true,99_000L),0f)
     }
     @Test fun expandedWindowRemainsTouchEnabledInVolumeOnlyMode() {
-        assertFalse(IslandWindowPolicy.forMode(true, IslandTriggerMode.VOLUME_KEY_ONLY, CutoutAnchorCalculator.AnchorPx(2,72)).notTouchable)
+        val flags = IslandWindowPolicy.islandFlags(expanded = true, mode = IslandTriggerMode.VOLUME_KEY_ONLY)
+        assertEquals(0, flags and android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
     }
 }

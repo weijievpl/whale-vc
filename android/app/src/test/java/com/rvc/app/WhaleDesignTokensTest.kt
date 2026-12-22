@@ -30,10 +30,8 @@ class WhaleDesignTokensTest {
         WhaleTokens.Type.SCALE.forEach { assertEquals(it, WhaleTokens.Type.snap(it), 0f) }
     }
 
-    /** 存量 .5sp 半档字号基线：只允许下调；新文件一律为 0。 */
-    private val halfStepBaseline = mapOf(
-        "com/rvc/app/island/IslandConsole.kt" to 3,
-    )
+    /** 存量 .5sp 半档字号基线：只允许下调；T-120 起全站清零。 */
+    private val halfStepBaseline = emptyMap<String, Int>()
 
     @Test
     fun halfStepFontSizesOnlyShrink() {

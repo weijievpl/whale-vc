@@ -105,7 +105,6 @@ class LayoutRhythmGuardTest {
             "GlassAppShell.kt" to 1, // 状态栏下 6dp，另有守卫锁定
             "GlassDesignSystem.kt" to 1,
             "RvcComposeActivity.kt" to 1,
-            "island/IslandConsole.kt" to 12,
             "ui/design/WhaleGlassCard.kt" to 1,
             "ui/liquid/WhaleSlidingBottomBar.kt" to 1,
         )

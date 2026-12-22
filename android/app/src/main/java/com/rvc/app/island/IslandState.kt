@@ -54,6 +54,8 @@ data class IslandSnapshot(
     val latencyText: String = "",
     val triggerMode: IslandTriggerMode = IslandTriggerMode.HYBRID,
     val earbackEnabled: Boolean = true,
+    /** 回到鲸变时自动收起（T-120），默认开启。 */
+    val autoHideInApp: Boolean = IslandPresencePolicy.AUTO_HIDE_DEFAULT,
 )
 
 object IslandStateBus {

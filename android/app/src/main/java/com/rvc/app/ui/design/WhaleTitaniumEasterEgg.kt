@@ -119,11 +119,15 @@ fun Modifier.whaleTitaniumTilt(xDegrees: Float, yDegrees: Float): Modifier = gra
 /**
  * Wraps an overlay card (such as the expanded Dynamic Island console) with the hidden
  * bottom-right corner 1.5s long-press 3D titanium reflection easter egg.
+ *
+ * [surface] is the card's own shape and fill: it sits inside the tilt and outside the sheen, so the
+ * whole card turns as one piece and the reflection is clipped to the card.
  */
 @Composable
 fun WhaleTitaniumEasterEggHost(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    surface: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
     var active by remember { mutableStateOf(false) }
@@ -160,6 +164,7 @@ fun WhaleTitaniumEasterEggHost(
     Box(
         modifier = modifier
             .whaleTitaniumTilt(tiltX, tiltY)
+            .then(surface)
             .drawWithContent {
                 hostWidthPx = size.width.coerceAtLeast(1f)
                 hostHeightPx = size.height.coerceAtLeast(1f)
