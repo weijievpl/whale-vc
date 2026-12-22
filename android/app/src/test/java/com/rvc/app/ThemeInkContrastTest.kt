@@ -47,7 +47,7 @@ class ThemeInkContrastTest {
 
     /** 哑光 / 工程主卡自己的渐变色，从源码读；液态玻璃没有登记，用卡片底叠淡光。 */
     private val heroSurfaces: Map<Pair<String, Boolean>, List<Int>> = listOf("clay" to "claySurfaceColors", "eng" to "engSurfaceColors").flatMap { (skin, name) ->
-        val lists = Regex("listOf\\(([^\\n]*)\\)\\n").findAll(palette.substringAfter("fun $name(): List<Color> = ").substringBefore("\n    }\n")).map { m ->
+        val lists = Regex("(?m)listOf\\((.*)\\)$").findAll(palette.substringAfter("fun $name(): List<Color> = ").substringBefore("\n    }\n")).map { m ->
             Regex("Color(?:\\(0x([0-9A-F]{8})\\)|\\.White)").findAll(m.groupValues[1]).map { c -> c.groupValues[1].ifEmpty { "FFFFFFFF" }.toLong(16).toInt() }.toList()
         }.toList()
         assertEquals("$name 应当正好浅 / 深两组", 2, lists.size)
