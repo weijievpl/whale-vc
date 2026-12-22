@@ -24,7 +24,7 @@ class RackHotPathTest {
         val live = mutableStateOf(preset.params)
         var pages = 0
         var readings = 0
-        var shown: String? = null
+        var shown: EchidnaRackPresets.Id? = null
         fun bass(db: Float) {
             live.value = live.value.copy(eqGains = listOf(db) + preset.params.eqGains.drop(1))
         }
@@ -51,7 +51,7 @@ class RackHotPathTest {
     }
 
     @Test fun everyPresetRecognisesItself() {
-        for (preset in EchidnaRackPresets.all) assertNotNull(preset.id, activeRackPreset { preset.params }.value)
+        for (preset in EchidnaRackPresets.all) assertNotNull(preset.id.name, activeRackPreset { preset.params }.value)
         assertEquals(null, activeRackPreset { EchidnaRack.Params(highpassHz = 83f) }.value)
     }
 
