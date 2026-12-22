@@ -33,17 +33,17 @@ class ModelLibraryUiGuardTest {
         }
         val palette = source("GlassPalette.kt")
         listOf("fun librarySelectedRim()", "fun miniBarBg()", "fun filterChipSelectedBg()", "fun segmentSelectedBg()",
-            "fun libraryImportTileDash()", "fun coverGradientFor(", "fun sheetSurface()").forEach {
+            "fun libraryImportTileDash()", "fun sculptureColors(", "fun sheetSurface()").forEach {
             assertTrue("GlassPalette 缺少 token $it", palette.contains(it))
         }
     }
 
-    @Test fun coverGradientsHaveLightAndDarkSets() {
-        val palette = source("GlassPalette.kt")
-        assertTrue(palette.contains("coverGradientsDark"))
-        assertTrue(palette.contains("coverGradientsLight"))
-        assertTrue(palette.contains("val list = if (isLight()) coverGradientsLight else coverGradientsDark"))
-        assertTrue(source("RoleAvatar.kt").contains("GlassPalette.coverGradientFor(name)"))
+    /** T-119：没有封面的音色改用默认琉璃插画，六种底板都有浅 / 深两套；首字渐变已退场。 */
+    @Test fun defaultCoverPlatesHaveLightAndDarkSets() {
+        val plates = source("GlassPalette.kt").substringAfter("fun sculptureColors(index: Int)").substringBefore("\n    }\n")
+        assertEquals(6, Regex("if \\(light\\) Color\\(0x\\w+\\) to Color\\(0x\\w+\\) else Color\\(0x\\w+\\) to Color\\(0x\\w+\\)").findAll(plates).count())
+        assertTrue(source("RoleAvatar.kt").contains("AstraArtwork(AstraArt.forVoice(name)"))
+        assertFalse(source("GlassModelLibrary.kt").contains("GradientCover("))
     }
 
     @Test fun paramsSheetUsesLiveSettersAndNeverStopsPreview() {

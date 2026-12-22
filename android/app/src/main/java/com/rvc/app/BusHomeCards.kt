@@ -1,0 +1,263 @@
+/*
+ * Copyright (C) 2026 WhaleVC contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+package com.rvc.app
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rvc.app.nativeengine.VoiceParamDefaults
+import com.rvc.app.ui.design.WhaleGlyph
+import com.rvc.app.ui.design.WhaleGlyphIcon
+import top.yukonga.miuix.kmp.basic.Text
+
+/**
+ * T-119 总线主卡的光晕：从右上角（插画那一侧）铺开，静态渐变，零模糊。
+ * 半径按封面大小取（[BusHomeGeometry.heroGlowRadiusDp]），最亮的一段只落在插画后面；
+ * 音色名、状态与波形图例所在的位置最多只剩 [GlassPalette.heroGlowSoft] 那一层，字色推导已把它算进去。
+ */
+internal fun Modifier.busHeroGlow(radiusDp: Float): Modifier = drawWithCache {
+    val glow = Brush.radialGradient(
+        0f to GlassPalette.heroGlowPeak(),
+        .5f to GlassPalette.heroGlowSoft(),
+        1f to GlassPalette.heroGlowSoft().copy(alpha = 0f),
+        center = Offset(size.width, 0f),
+        radius = radiusDp.dp.toPx().coerceAtLeast(1f),
+    )
+    onDrawBehind { drawRect(glow) }
+}
+
+/**
+ * T-119 启动失败恢复卡：在主卡上方占自己的一行，不浮在页面上，也就不会压住右上角的通道胶囊。
+ * 原因整句只在这里出现一次。两个按钮都是真的：能确定换成标准档就好的，直接给「切换标准档」；其余去设置页查诊断。
+ */
+@Composable
+internal fun BusFailureCard(
+    title: String,
+    detail: String,
+    suggestStandard: Boolean,
+    onSwitchStandard: () -> Unit,
+    onGoSettings: () -> Unit,
+    onGoModel: () -> Unit,
+) {
+    val shape = RoundedCornerShape(GlassPalette.cardRadius().dp)
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(shape)
+            .background(GlassPalette.failureSurface())
+            .border(1.dp, GlassPalette.dangerRim(), shape)
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Column(
+            Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(title, fontSize = WhaleType.Body, fontWeight = FontWeight(700), color = GlassPalette.DangerInk)
+            Text(detail, fontSize = WhaleType.Callout, color = GlassPalette.Ink)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (suggestStandard) {
+                WhaleButton("切换标准档", onClick = onSwitchStandard, style = WhaleButtonStyle.TONAL)
+            } else {
+                WhaleButton("查看设置", onClick = onGoSettings, style = WhaleButtonStyle.TONAL)
+            }
+            WhaleButton("换音色", onClick = onGoModel, style = WhaleButtonStyle.SECONDARY)
+        }
+    }
+}
+
+/**
+ * T-119 首页「声音调节」：音调 / 音色度 / 音量比三支滑杆，左右拖动立即生效（与音色参数弹层写的是同一份设置），
+ * 点一下打开完整弹层做精细调节。还没有音色时不可拖，点一下去音色库。
+ */
+@Composable
+internal fun BusVoiceDeck(vm: RvcViewModel, hasVoice: Boolean, onOpenAll: () -> Unit, onPickVoice: () -> Unit) {
+    val key by vm.debugKey.collectAsStateWithLifecycle()
+    val index by vm.debugIdx.collectAsStateWithLifecycle()
+    val rms by vm.debugRms.collectAsStateWithLifecycle()
+    val values = listOf(
+        VoiceDial.PITCH to VoiceParamText.parseKey(key).toFloat(),
+        VoiceDial.TIMBRE to VoiceParamText.parse(index, VoiceParamDefaults.INDEX_RATE),
+        VoiceDial.LOUDNESS to VoiceParamText.parse(rms, VoiceParamDefaults.RMS_MIX),
+    )
+    val open = if (hasVoice) onOpenAll else onPickVoice
+    val commit: (VoiceDial, Float) -> Unit = { dial, value ->
+        when (dial) {
+            VoiceDial.PITCH -> vm.setDebugKey(VoiceParamText.format(value, 0))
+            VoiceDial.TIMBRE -> vm.setDebugIdx(VoiceParamText.format(value))
+            VoiceDial.LOUDNESS -> vm.setDebugRms(VoiceParamText.format(value))
+        }
+    }
+    Column(Modifier.fillMaxWidth().whaleGroupSurface()) {
+        Row(
+            Modifier.fillMaxWidth()
+                .heightIn(min = BusHomeGeometry.TOUCH_TARGET_DP.dp)
+                .clickable(role = Role.Button, onClickLabel = if (hasVoice) "打开全部参数" else "打开音色库", onClick = open)
+                .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                "声音调节",
+                Modifier.weight(1f).semantics { heading() },
+                fontSize = WhaleType.Body,
+                color = GlassPalette.Ink,
+                fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
+            )
+            Text(if (hasVoice) "全部参数" else "先选音色", fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
+            WhaleGlyphIcon(WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)
+        }
+        val inset = Modifier.fillMaxWidth()
+            .padding(start = BusHomeGeometry.CARD_PADDING_DP.dp, end = BusHomeGeometry.CARD_PADDING_DP.dp, bottom = 8.dp)
+        // 系统字号调大后三列放不下「+12 半音」，改成一支一行，不截断数字。
+        if (LocalDensity.current.fontScale > BusHomeGeometry.DECK_STACK_FONT_SCALE) {
+            Column(inset, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                values.forEach { (dial, value) -> VoiceDialControl(dial, value, hasVoice, open, { commit(dial, it) }, Modifier.fillMaxWidth()) }
+            }
+        } else {
+            Row(inset, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                values.forEach { (dial, value) -> VoiceDialControl(dial, value, hasVoice, open, { commit(dial, it) }, Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/** 一支滑杆：整块（≥48dp 高）都能左右拖、都能点；竖着滑仍是滚动页面。拖动中的位置只在绘制阶段读，不逐帧重组。 */
+@Composable
+private fun VoiceDialControl(
+    dial: VoiceDial,
+    value: Float,
+    enabled: Boolean,
+    onOpen: () -> Unit,
+    onChange: (Float) -> Unit,
+    modifier: Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val held by rememberUpdatedState(value)
+    val send by rememberUpdatedState(onChange)
+    var dragging by remember { mutableStateOf(false) }
+    val live = remember { mutableFloatStateOf(0f) }
+    // 本次拖动里最后写出去的值：设置要等下一次重组才回到 held，不靠它去重会把同一格写两遍、震两下。
+    val sent = remember { mutableFloatStateOf(0f) }
+    val shown = dial.text(value)
+    Column(
+        modifier
+            .heightIn(min = BusHomeGeometry.DIAL_HEIGHT_DP.dp)
+            .clickable(role = Role.Button, onClickLabel = if (enabled) "打开全部参数" else "打开音色库", onClick = onOpen)
+            .then(
+                if (!enabled) Modifier else Modifier.pointerInput(dial, rtl) {
+                    detectHorizontalDragGestures(
+                        onDragStart = {
+                            live.floatValue = dial.fraction(held)
+                            sent.floatValue = held
+                            dragging = true
+                        },
+                        onDragEnd = { dragging = false },
+                        onDragCancel = { dragging = false },
+                    ) { change, delta ->
+                        change.consume()
+                        live.floatValue = dial.moved(live.floatValue, if (rtl) -delta else delta, size.width.toFloat())
+                        val next = dial.snap(live.floatValue)
+                        // 只在跨过一格时写一次设置，不随每个触摸点重复提交。
+                        if (dial.differs(next, sent.floatValue)) {
+                            sent.floatValue = next
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            send(next)
+                        }
+                    }
+                },
+            )
+            .semantics(mergeDescendants = true) {
+                contentDescription = dial.label
+                stateDescription = shown + dial.unit
+                if (enabled) {
+                    progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(dial.min, dial.max), dial.min..dial.max, dial.steps)
+                    setProgress { target ->
+                        val next = dial.snap(dial.fraction(target))
+                        if (dial.differs(next, value)) onChange(next)
+                        true
+                    }
+                }
+            },
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(dial.label, Modifier.clearAndSetSemantics { }, fontSize = WhaleType.Caption, color = GlassPalette.Ink2, maxLines = 1)
+        Row(Modifier.clearAndSetSemantics { }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                shown,
+                fontSize = WhaleType.Headline,
+                style = WhaleType.Tabular,
+                fontWeight = FontWeight(700),
+                color = if (enabled) GlassPalette.Ink else GlassPalette.Ink3,
+                maxLines = 1,
+            )
+            if (dial.unit.isNotEmpty()) {
+                Text(dial.unit, fontSize = WhaleType.Micro, color = GlassPalette.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        val mark = if (enabled) GlassPalette.Primary else GlassPalette.Ink3
+        val groove = GlassPalette.neutralFill()
+        val knob = GlassPalette.sliderThumb()
+        val resting = dial.fraction(value)
+        Canvas(Modifier.fillMaxWidth().height(BusHomeGeometry.DIAL_TRACK_DP.dp)) {
+            val r = 6.dp.toPx().coerceAtMost(size.width / 2f)
+            val fraction = if (dragging) live.floatValue else resting
+            fun at(f: Float): Offset = (r + (size.width - 2f * r) * f).let { Offset(if (rtl) size.width - it else it, center.y) }
+            val from = at(dial.origin)
+            val to = at(fraction)
+            drawLine(groove, at(0f), at(1f), 4.dp.toPx(), StrokeCap.Round)
+            drawLine(mark, from, to, 4.dp.toPx(), StrokeCap.Round)
+            drawCircle(knob, r, to)
+            drawCircle(mark, r - 1.dp.toPx(), to, style = Stroke(2.dp.toPx()))
+        }
+    }
+}

@@ -17,12 +17,16 @@ object BusHomeGeometry {
     const val HERO_PADDING_DP = WhaleTokens.Spacing.lg
     const val HERO_INNER_SPACING_DP = WhaleTokens.Spacing.md
 
-    /** 当前音色大封面：圆角与模型库封面一致；窄屏收一档避免挤压名字与参数。 */
-    const val HERO_COVER_DP = 64f
-    const val HERO_COVER_COMPACT_DP = 56f
+    /** 【T-119】当前音色大封面放在主卡右侧：圆角与模型库封面一致；窄屏收一档避免挤压名字。 */
+    const val HERO_COVER_DP = 118f
+    const val HERO_COVER_COMPACT_DP = 88f
     const val COMPACT_WIDTH_DP = 360
     const val HERO_COVER_CORNER_DP = ModelLibraryGeometry.COVER_CORNER_DP
     const val HERO_COVER_HALO_DP = 1.5f
+    /** 名字与封面之间、名字与尾部箭头之间的留白，以及箭头本身。 */
+    const val HERO_COVER_GAP_DP = WhaleTokens.Spacing.sm
+    const val HERO_CHEVRON_DP = 14f
+    const val HERO_CHEVRON_GAP_DP = WhaleTokens.Spacing.xs
 
     /** 一键变声主按钮。 */
     const val CTA_HEIGHT_DP = 56f
@@ -42,6 +46,27 @@ object BusHomeGeometry {
     /** 【T-111】速切胶囊里名字的最大宽度：360dp 宽的屏幕上，最长的名字也能让旁边露出下一颗。 */
     const val ROLE_CHIP_NAME_MAX_DP = 136f
 
+    /** 【T-119】「声音调节」：一支滑杆的高度（整块可拖可点）与轨道高度；系统字号超过这个倍数就改成一支一行。 */
+    const val DIAL_HEIGHT_DP = 56f
+    const val DIAL_TRACK_DP = 16f
+    const val DECK_STACK_FONT_SCALE = 1.18f
+
     fun heroCoverDp(screenWidthDp: Int): Float =
         if (screenWidthDp in 1 until COMPACT_WIDTH_DP) HERO_COVER_COMPACT_DP else HERO_COVER_DP
+
+    /** 主卡光晕的半径：一半正好盖住封面和它的边距，文字全部落在淡的那一半里。 */
+    fun heroGlowRadiusDp(screenWidthDp: Int): Float = 2f * (heroCoverDp(screenWidthDp) + HERO_PADDING_DP)
+
+    /** 主卡左侧留给音色名的宽度。[paneWidthDp] 是主卡所在一栏的宽度（含页边距）。 */
+    fun heroNameWidthDp(paneWidthDp: Float, screenWidthDp: Int): Float =
+        paneWidthDp - 2 * PAGE_SIDE_PADDING_DP - 2 * HERO_PADDING_DP - heroCoverDp(screenWidthDp) -
+            HERO_COVER_GAP_DP - HERO_CHEVRON_GAP_DP - HERO_CHEVRON_DP
+
+    /** 音色名两行内放得下就用页标题字号；放不下的长名字退到卡片标题字号，不让人只看到半个名字。 */
+    fun heroNameUsesTitle(name: String, nameWidthDp: Float, fontScale: Float): Boolean {
+        val perLine = nameWidthDp / (WhaleTokens.Type.title * fontScale.coerceAtLeast(.5f))
+        // 汉字占一个字宽，字母数字按 0.58 估；折行时词尾会空出一截，所以两行只按 1.8 行算。
+        val units = name.fold(0f) { sum, c -> sum + if (c.code >= 0x2E80) 1f else .58f }
+        return units <= perLine * 1.8f
+    }
 }

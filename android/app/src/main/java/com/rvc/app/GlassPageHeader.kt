@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import top.yukonga.miuix.kmp.basic.Text
 
+private const val BRAND_NAME = "鲸变"
+
 /**
  * 四页共用页头（第一波 2）：28sp 标题（读屏标题语义）+ 可选副标题 + 右侧状态胶囊。
  * 总线 / 音色 / 机架 / 设置的页头从此是同一个组件，不再各写一套字号与间距。
@@ -49,6 +51,8 @@ fun WhalePageHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        // T-119：总线页的标题就是应用名，前面放鲸尾标志；其它页只写页名。
+        if (title == BRAND_NAME) WhaleTailMark()
         Column(Modifier.weight(1f)) {
             Text(
                 title,

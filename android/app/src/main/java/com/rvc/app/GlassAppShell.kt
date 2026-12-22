@@ -422,6 +422,7 @@ fun GlassAppShell(
                                     contentPadding = pagePadding,
                                     onGoModel = { selectTab(GlassTab.MODEL.ordinal) },
                                     onGoRack = { selectTab(GlassTab.RACK.ordinal) },
+                                    onGoSettings = { selectTab(GlassTab.SETTINGS.ordinal) },
                                     onGoVmic = { showVmicDrawer = true },
                                     vm = vm,
                                 )
@@ -515,11 +516,11 @@ fun GlassAppShell(
         if (noticeText != null) {
             displayedNotice = noticeText
         }
-        // T-106：总线页上的启动失败横幅缩成一行（整句原因已常驻 Hero），不再三行压住音色名上半截；其它页 / 其它提示照旧整句。
+        // T-119：总线页的启动失败只在常驻恢复卡里说一次，横幅不再重复，也不压住右上角通道胶囊；其它页 / 其它提示照旧整句。
         val engineStartError by vm.engineStartError.collectAsStateWithLifecycle()
         val onBusPage = tabs[current] == GlassTab.BUS
-        val bannerText = EngineStartFailure.bannerText(displayedNotice, engineStartError, onBusPage)
-        val noticeTone = remember(bannerText) { NoticePolicy.classify(bannerText) }
+        val bannerVisible = noticeText != null && EngineStartFailure.bannerVisible(noticeText, engineStartError, onBusPage)
+        val noticeTone = remember(displayedNotice) { NoticePolicy.classify(displayedNotice) }
         LaunchedEffect(noticeText) {
             if (noticeText != null) {
                 delay(NoticePolicy.durationMs(NoticePolicy.classify(noticeText), noticeText.length))
@@ -529,9 +530,9 @@ fun GlassAppShell(
         val statusBarInsets = WindowInsets.statusBars
         val statusBarTopDp = with(density) { statusBarInsets.getTop(this).toDp().value }
         WhaleNoticeCapsule(
-            text = bannerText,
+            text = displayedNotice,
             tone = noticeTone,
-            visible = noticeText != null,
+            visible = bannerVisible,
             reduceMotion = reduceMotion,
             onDismiss = { vm.consumeNotice() },
             modifier = Modifier

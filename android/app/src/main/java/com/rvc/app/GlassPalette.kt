@@ -202,10 +202,16 @@ object GlassPalette {
             Primary = Color(accent.primary)
             OnPrimary = Color(accent.onPrimary)
             // 字色随底色与主色在同一个快照里落位，不会出现「新底配旧字」的中间帧。
-            val surfaces = intArrayOf(Surface.toArgb(), Bg.toArgb())
-            // 只会直接写字、不再叠同色柔底的几种底：按钮的中性底，以及液态玻璃雾面里四团柔光最浓的圆心。
-            val plain = intArrayOf(neutralFill().compositeOver(Surface).toArgb()) +
-                (if (s == "frost") FrostFogTokens.peakArgbs(light, Bg.toArgb()) else IntArray(0))
+            // T-119：总线主卡上也写状态标签，所以主卡文字区的底色与卡片底、页面底一起参与推导。
+            val surfaces = intArrayOf(Surface.toArgb(), Bg.toArgb()) + heroTextBacks().map { it.toArgb() }
+            // 只会直接写字、不再叠同色柔底的几种底：按钮的中性底，以及液态玻璃雾面里四团柔光最浓的圆心；
+            // T-119 再加上启动失败恢复卡的底色，和它上面按钮的中性底。
+            val failure = failureSurface()
+            val plain = intArrayOf(
+                neutralFill().compositeOver(Surface).toArgb(),
+                failure.toArgb(),
+                neutralFill().compositeOver(failure).toArgb(),
+            ) + (if (s == "frost") FrostFogTokens.peakArgbs(light, Bg.toArgb()) else IntArray(0))
             fun inkOf(tone: Color): Color = Color(WhaleDynamicPalettePolicy.readableInkArgb(tone.toArgb(), surfaces, plain))
             PrimaryInk = inkOf(Primary)
             OkInk = inkOf(Ok)
@@ -249,6 +255,47 @@ object GlassPalette {
         val c2: Color = Color(0xFF6A5CFF),
         val c3: Color = Color(0xFF12C4B0),
     )
+
+    // ===================== T-119：主卡光晕、波形、插画与失败恢复卡 =====================
+
+    /** 鲸尾标志与输入波形的两种蓝绿，与桌面图标同一组；不随强调色变化。 */
+    fun brandBlue(): Color = if (themeMode == "light") Color(0xFF1859FF) else Color(0xFF5BDCFF)
+    fun brandTeal(): Color = if (themeMode == "light") Color(0xFF078D98) else Color(0xFF3FE7B2)
+    /** 波形：输入是青绿，输出从当前强调色过渡到藤紫（珊瑚 → 紫像晚霞，换成海蓝就是海面）。 */
+    fun waveInput(): Color = brandTeal()
+    fun waveOutputEnd(): Color = if (themeMode == "light") Color(0xFF744AF6) else Color(0xFFBC97FF)
+
+    /** 主卡文字区里允许剩下的光晕浓度。改它必须重跑 ThemeInkContrastTest。 */
+    const val HERO_GLOW_SOFT_ALPHA = .10f
+    /** 主卡右上角的光晕：最亮处取当前强调色，只落在插画后面；哑光与工程更克制，文字区完全不染色。 */
+    fun heroGlowPeak(): Color = Primary.copy(
+        alpha = if (skin == "frost") (if (themeMode == "light") .34f else .38f) else (if (themeMode == "light") .16f else .22f),
+    )
+    fun heroGlowSoft(): Color = waveOutputEnd().copy(alpha = if (skin == "frost") HERO_GLOW_SOFT_ALPHA else 0f)
+    /** 主卡上写字的地方可能遇到的底色：液态玻璃是卡片底叠一层淡光，哑光 / 工程是它们自己的立体渐变。 */
+    fun heroTextBacks(): List<Color> = when (skin) {
+        "clay" -> claySurfaceColors()
+        "eng" -> engSurfaceColors()
+        else -> listOf(heroGlowSoft().compositeOver(Surface))
+    }
+
+    /** 启动失败恢复卡：卡片底上叠一点危险色，不透明，不会透出后面的内容。 */
+    fun failureSurface(): Color = Danger.copy(alpha = .07f).compositeOver(Surface)
+
+    /** 插画底板（按 [AstraArt.glass] 取）、轨道光与投影。 */
+    fun artEdge(): Color = Color.White.copy(alpha = if (themeMode == "light") .76f else .24f)
+    fun artShadow(): Color = if (themeMode == "light") Color(0x39254998) else Color(0x7703132B)
+    fun sculptureColors(index: Int): Pair<Color, Color> {
+        val light = themeMode == "light"
+        return when (index) {
+            1 -> if (light) Color(0xFFF6EEFF) to Color(0xFFC6BBFF) else Color(0xFF423478) to Color(0xFF6C4195)
+            2 -> if (light) Color(0xFFFFF2E4) to Color(0xFFFFC2AC) else Color(0xFF63364A) to Color(0xFF905036)
+            3 -> if (light) Color(0xFFFFF1F4) to Color(0xFFFFBDD4) else Color(0xFF6E305B) to Color(0xFF903D6A)
+            4 -> if (light) Color(0xFFDDFAFF) to Color(0xFFB5BCFA) else Color(0xFF1A566C) to Color(0xFF2D3D90)
+            5 -> if (light) Color(0xFFEEFFF6) to Color(0xFFA8EADF) else Color(0xFF144F5F) to Color(0xFF126775)
+            else -> if (light) Color(0xFFDFF6FF) to Color(0xFFB5CEFF) else Color(0xFF174073) to Color(0xFF403989)
+        }
+    }
 
     /** 磨砂卡片表面：半透明 + 顶部高光描边由 GlassCard 画。 */
     fun cardSurface(): Color = when (skin) {
@@ -299,11 +346,6 @@ object GlassPalette {
     val ClayPreviewLight: Color = Color(0xFF5A3526)
     val ClayPreviewDark: Color = Color(0xFF21130E)
     val ClayShadow: Color = Color(0x80301008)
-    /** frost 网页规则 --gt：深色磨砂玻璃的通透烟熏底（允许极光柔和透色）。 */
-    val FrostSmoke: Color = Color(0x68121724)
-    /** Hero 与底栏采用稍稳的烟熏玻璃，保证波形与按钮高可读同时保留玻璃通透感。 */
-    val FrostHeroSmoke: Color = Color(0x82131927)
-    val FrostBarSmoke: Color = Color(0x9C141A28)
     /** 浅色 frost 不是纯白实体卡：用足够清晰的柔白雾保证文字对比。 */
     val FrostLightVeil: Color = Color(0x9EFFFFFF)
     /** 浅色 frost 的高光玻璃边；避免沿用深色的黑色分隔线。 */
@@ -330,7 +372,6 @@ object GlassPalette {
 
     fun frostRim(): Color = if (themeMode == "light") FrostLightRim else Color(0x3DFFFFFF)
     fun frostHeroRim(): Color = if (themeMode == "light") Color(0xF5FFFFFF) else Color(0x4DFFFFFF)
-    fun frostOuterOutline(): Color = if (themeMode == "light") Color(0x1618223C) else Color(0x22FFFFFF)
     fun frostSheenTop(): Color = if (themeMode == "light") FrostLightSheenTop else FrostDarkSheenTop
     fun frostSheenBottom(): Color = if (themeMode == "light") FrostLightSheenBottom else FrostDarkSheenBottom
     /** Level 1：普通控制不画 rim、不模糊整块背景，只给足够的可读性底色。 */
@@ -455,7 +496,6 @@ object GlassPalette {
     fun glassInkSecondary(): Color = if (themeMode == "light") Ink2 else Color.White.copy(alpha = .70f)
 
     /** V3 inset shade avoids hard-coded colors in drawing code. */
-    fun shadowIndigo(): Color = Color(0xFF2B2F6B)
     fun switchThumb(): Color = when {
         skin == "clay" && themeMode == "light" -> Color(0xFFFFFBF7)
         skin == "clay" -> Color(0xFFF4E6DC)
@@ -497,11 +537,7 @@ object GlassPalette {
     fun actionButtonInk(): Color = if (themeMode != "light") Color(0xFFF2F4FA) else Color(0xFF252A35)
     fun actionButtonStroke(): Color = if (themeMode != "light") Color(0x66FFFFFF) else Color(0x55343A48)
 
-    /** Frost 磨砂中段透光色与内凹槽底高光 */
-    fun frostFillMid(fillTop: Float, fillBottom: Float): Color =
-        if (themeMode == "light") Color(0xFFF6FAFF).copy(alpha = (fillTop + fillBottom) * .5f)
-        else Color(0xFF9CB4FF).copy(alpha = .035f)
-
+    /** 内凹槽底高光 */
     fun wellBottomHighlight(): Color = when {
         skin == "clay" && themeMode == "light" -> Color(0x88FFFBF6)
         skin == "clay" -> Color(0x18FFE8DA)
@@ -768,32 +804,6 @@ object GlassPalette {
         NoticeTone.WARN, NoticeTone.ERROR -> noticeToneInk(tone).copy(alpha = if (isLight()) .42f else .52f)
         NoticeTone.INFO, NoticeTone.SUCCESS -> LineStrong
     }
-    /** 无封面时首字占位的文字色。 */
-    fun coverInitialInk(): Color = Color.White
-
-    private val coverGradientsDark: List<Pair<Color, Color>> = listOf(
-        Color(0xFF2FBF9B) to Color(0xFF1B6E8C),   // 薄荷
-        Color(0xFFB57BE8) to Color(0xFFE77BB0),   // 粉紫
-        Color(0xFFF08A4B) to Color(0xFFE85A5A),   // 橙珊瑚
-        Color(0xFF5B6CF0) to Color(0xFF3A3FB8),   // 靛蓝
-        Color(0xFF39B6E8) to Color(0xFF2E7BD6),   // 冰蓝
-        Color(0xFFE0A93C) to Color(0xFFD9683A),   // 琥珀
-    )
-    private val coverGradientsLight: List<Pair<Color, Color>> = listOf(
-        Color(0xFF5AD6B4) to Color(0xFF3B92B0),
-        Color(0xFFC79AF0) to Color(0xFFF09BC4),
-        Color(0xFFF6A36E) to Color(0xFFF07A7A),
-        Color(0xFF7D8BF6) to Color(0xFF5A5FD0),
-        Color(0xFF65C9F0) to Color(0xFF5296E2),
-        Color(0xFFEDC060) to Color(0xFFE88A5C),
-    )
-
-    /** 无封面占位渐变：按名字稳定取色，同一角色每次一致。 */
-    fun coverGradientFor(seed: String): Pair<Color, Color> {
-        val list = if (isLight()) coverGradientsLight else coverGradientsDark
-        return list[(seed.hashCode() and 0x7fffffff) % list.size]
-    }
-
     // ===================== 总线首页（阶段 2-3）：与模型库同一套卡片语言 =====================
     // 全部派生自皮肤相关的基础 token（Surface / Line / Primary…），浅深色与三套皮肤自动适配；无模糊。
 

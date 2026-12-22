@@ -111,10 +111,11 @@ class CoverImagePolicyTest {
         val screen = src("GlassRealModelScreen.kt")
         assertTrue(screen.contains("else RemoteCoverView(entry.name, entry.coverUrl, m)"))
         assertTrue(screen.contains("fallbackCoverUrl = entry.coverUrl"))
-        assertFalse(screen.contains("else GradientCover(entry.name, m)"))
+        assertFalse(screen.contains("else AstraArtwork("))
         val library = src("GlassModelLibrary.kt")
         val remote = library.substringAfter("internal fun RemoteCoverView(").substringBefore("/** 内嵌在网格里的虚线")
-        assertTrue("加载中 / 失败回退渐变占位", remote.contains("GradientCover(name, modifier)"))
+        assertTrue("失败才换成默认插画，加载中只铺底板", remote.contains("} else if (settled) {\n        AstraArtwork(AstraArt.forVoice(name), modifier)") &&
+            remote.contains("ArtworkPlate(name, modifier)"))
         assertFalse("UI 层不得直接发起网络请求", remote.contains("HttpURLConnection"))
     }
 }

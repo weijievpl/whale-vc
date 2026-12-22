@@ -94,7 +94,7 @@ class MaterialConsistencyGuardTest {
             assertFalse("只读标签不能有 $banned，免得看着像按钮", tag.contains(banned))
         }
         val uses = mapOf(
-            "GlassBusScreen.kt" to listOf("WhaleStatusTag(chainProjection.label, ", "WhaleStatusTag(latency.badgeLabel, ", "WhaleStatusTag(badge, tone)"),
+            "GlassBusScreen.kt" to listOf("WhaleStatusTag(chainProjection.label, ", "WhaleStatusTag(latency.badgeLabel, ", "WhaleStatusTag(badge, tone)", "WhaleStatusTag(text, tone)"),
             "GlassSettingsScreen.kt" to listOf("WhaleStatusTag(if (ready) \"已就绪\" else \"待获取\"", "WhaleStatusTag(badge, WhaleTone.NEUTRAL)"),
             "OnboardingScreen.kt" to listOf("WhaleStatusTag(\"已授权\", WhaleTone.OK)", "WhaleStatusTag(\"可选\", WhaleTone.NEUTRAL)", "WhaleStatusTag(\"待授权\", WhaleTone.WARN)"),
         )
@@ -121,8 +121,8 @@ class MaterialConsistencyGuardTest {
     /** 小字不直接用纯状态色 / 主色（浅色主题只有 2.2～3.4:1），改用按底色推导的同名 Ink。 */
     @Test fun smallTextNeverUsesARawTone() {
         val raw = Regex("GlassPalette\\.(?:Primary|Ok|Warn|Danger|Info)\\b(?!\\.copy)")
-        // 存量例外：总线启动失败说明的红字由 EngineStartFailureTest 锁定；调试用组件页；常黑的灵动岛控制台。
-        val over = overBaseline(mapOf("GlassBusScreen.kt" to 1, "GlassDesignSystem.kt" to 1, "island/IslandConsole.kt" to 1)) { text ->
+        // 存量例外：调试用组件页；常黑的灵动岛控制台。
+        val over = overBaseline(mapOf("GlassDesignSystem.kt" to 1, "island/IslandConsole.kt" to 1)) { text ->
             textCalls(text).count { raw.containsMatchIn(it) }
         }
         assertTrue("文字请用 PrimaryInk / OkInk / WarnInk / DangerInk / InfoInk：$over", over.isEmpty())

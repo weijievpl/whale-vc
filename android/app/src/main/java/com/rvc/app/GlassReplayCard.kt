@@ -47,10 +47,11 @@ import top.yukonga.miuix.kmp.basic.Text
 
 /**
  * T-117：总线页「回听刚才 10 秒」。整行点一下播放、再点一下停止；没有可听的声音时不可点。
+ * T-119：不再自带卡片底，与「耳返监听」同在一张「听」的卡片里，由总线页铺底。
  * 右侧「⋯」里是保存、分享与清空，只在确有声音时出现。离开本页或切到后台立即停止。
  */
 @Composable
-internal fun BusReplayCard(vm: RvcViewModel, running: Boolean) {
+internal fun BusReplayRow(vm: RvcViewModel, running: Boolean) {
     val playback by ReplayPlayer.state.collectAsStateWithLifecycle()
     val exportClip by vm.replayExport.collectAsStateWithLifecycle()
     val owner = LocalLifecycleOwner.current
@@ -83,7 +84,7 @@ internal fun BusReplayCard(vm: RvcViewModel, running: Boolean) {
     val playing = playback.playing
     val enabled = playing || ready
     Row(
-        Modifier.fillMaxWidth().whaleGroupSurface(),
+        Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(

@@ -4,6 +4,7 @@
  */
 package com.rvc.app
 
+import com.rvc.app.nativeengine.NativeEngineConfig
 import java.util.Locale
 
 /**
@@ -13,6 +14,10 @@ import java.util.Locale
 object BusHomeCopy {
     fun paramsLine(key: Int, indexRate: Float, rmsMix: Float): String =
         "音调 ${signed(key)} · 音色度 ${percent(indexRate)} · 音量比 ${percent(rmsMix)}"
+
+    /** 【T-119】主卡音色名下面一行：现在用哪一档、耳返开没开。参数本身已在下面的三支滑杆里。 */
+    fun tierLine(tierPref: String, earback: Boolean): String =
+        EngineStartFailure.tierName(NativeEngineConfig.Tier.fromPref(tierPref)) + if (earback) " · 耳返开" else " · 耳返关"
 
     /** 带符号的半音数；音色参数弹层与变声工坊共用。 */
     fun signed(value: Int): String = if (value > 0) "+$value" else value.toString()

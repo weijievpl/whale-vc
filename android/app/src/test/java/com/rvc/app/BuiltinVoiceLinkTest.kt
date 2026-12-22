@@ -164,7 +164,7 @@ class BuiltinVoiceLinkTest {
         assertTrue("迷你条走同一个封面组件", src("GlassModelLibrary.kt").contains("RoleAvatarView(name, role.dir, size = 46.dp, corner = 14.dp, revision = avatarRevision)"))
         assertTrue("「我的模型」卡片走同一个封面组件", src("GlassRealModelScreen.kt").contains("cover = { m -> RoleCoverView(role.name, role.dir, m, corner = 0.dp, revision = avatarRevision) },"))
         val bus = src("GlassBusScreen.kt")
-        assertTrue("总线首页 Hero 走同一个封面组件", bus.contains("RoleCoverView(\n                                            name = curRole?.name ?: \"?\",\n                                            dir = curRole?.dir,"))
+        assertTrue("总线首页 Hero 走同一个封面组件", bus.contains("RoleCoverView(\n                                        name = curRole?.name ?: \"?\",\n                                        dir = curRole?.dir,"))
         val link = src("RvcViewModel.kt").substringAfter("fun linkBuiltinCatalog(").substringBefore("\n    }\n")
         assertTrue("已关联的内置角色补写目录封面", link.contains("BuiltinVoiceLink.coverBackfill(it, entry.coverUrl)"))
         assertTrue("后台静默缓存封面到角色目录，不覆盖用户自己的图",

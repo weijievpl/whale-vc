@@ -316,12 +316,12 @@ class RollingReplayTest {
 
     @Test fun theBusEntryIsRealAndStopsWithThePage() {
         val card = src("GlassReplayCard.kt")
-        val row = card.substringAfter("internal fun BusReplayCard(").substringBefore("private fun ReplayExportDialog(")
+        val row = card.substringAfter("internal fun BusReplayRow(").substringBefore("private fun ReplayExportDialog(")
         assertTrue("没有声音时不可点", row.contains("val enabled = playing || ready") && row.contains("enabled = enabled,"))
         assertTrue("「⋯」只在有声音时出现", row.contains("if (ready && !playing) {"))
         assertTrue("切页、切后台立即停止", row.contains("if (event == Lifecycle.Event.ON_STOP) ReplayPlayer.stop()"))
         assertTrue("热区不小于 48dp", WhaleGroupPolicy.ROW_MIN_HEIGHT_DP >= 48f && BusHomeGeometry.TOUCH_TARGET_DP >= 48f)
-        assertEquals(1, src("GlassBusScreen.kt").split("BusReplayCard(").size - 1)
+        assertEquals(1, src("GlassBusScreen.kt").split("BusReplayRow(").size - 1)
         assertTrue("经已有的 FileProvider 目录分享", File("src/main/res/xml/diagnostic_paths.xml").readText().contains("path=\"converted/\""))
         val vm = src("RvcViewModel.kt").substringAfter("private fun exportReplay(").substringBefore("\n    }\n")
         assertTrue("写文件在后台线程", vm.contains("withContext(Dispatchers.IO)") && vm.contains("ReplayExport.write("))

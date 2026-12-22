@@ -50,21 +50,23 @@ object EngineStartFailure {
     /** 极短状态字：Hero 状态字与示波器图例只放它，不塞整句原因。 */
     fun shortLabel(error: String): String = if (error.startsWith(RUNTIME_PREFIX)) INTERRUPTED_LABEL else START_FAILED_LABEL
 
-    /** Hero 红字只写原因：前缀已由旁边的状态字说了，不再重复「变声启动失败：」。 */
+    /** 恢复卡正文只写原因：前缀已由卡片标题说了，不再重复「变声启动失败：」。 */
     fun heroDetail(error: String): String = reasonFromNotice(error).trim().ifBlank { error }
 
-    /** 总线页上的横幅一行说完，整句原因留在 Hero 常驻，横幅不再三行压住音色名。 */
-    const val BANNER_ON_BUS_START = "变声启动失败，原因见音色卡"
-    // 横幅措辞须含 NoticePolicy 的失败关键词，才按失败分级（红色描边、5 s 起停留）。
-    const val BANNER_ON_BUS_RUNTIME = "变声中途失败，原因见音色卡"
+    /**
+     * T-119：总线页有常驻的恢复卡，顶部横幅不再重复同一条失败，也就不会压住右上角的通道胶囊；
+     * 其它页面、其它提示照旧整句弹出，原因不丢。
+     */
+    fun bannerVisible(notice: String, engineStartError: String?, onBusPage: Boolean): Boolean =
+        !onBusPage || engineStartError.isNullOrBlank() || notice != engineStartError
 
     /**
-     * 顶部全局横幅实际显示的文字：只有「当前提示就是常驻的启动失败」且用户正停在总线页（Hero 就在下方）时才缩成一行；
-     * 其它页面、其它提示照旧整句显示，原因不丢。
+     * T-119：恢复卡能不能直接给「切换标准档」。只认一种情况——正在用省电档，且失败原因与
+     * 「只有 350 ms 生成器、档位需要 550 ms」的预检文字逐字相同；看不准的失败一律不替用户改档位。
      */
-    fun bannerText(notice: String, engineStartError: String?, onBusPage: Boolean): String = when {
-        !onBusPage || engineStartError.isNullOrBlank() || notice != engineStartError -> notice
-        notice.startsWith(RUNTIME_PREFIX) -> BANNER_ON_BUS_RUNTIME
-        else -> BANNER_ON_BUS_START
+    fun suggestsStandardTier(error: String?, tierPref: String): Boolean {
+        if (error == null || NativeEngineConfig.Tier.fromPref(tierPref) != NativeEngineConfig.Tier.POWER_SAVE) return false
+        val known = tierPreflight(NativeEngineConfig.Tier.STANDARD.len, NativeEngineConfig.Tier.POWER_SAVE) ?: return false
+        return error == notice(known)
     }
 }
