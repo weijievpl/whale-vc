@@ -169,7 +169,8 @@ import xml.etree.ElementTree as ET
 # T-110 PR 2 route generations: per-epoch slots/heartbeat/confirmation (A->B->C), stop and swap latched between check and install, 2H/4H/stop/late/hard-error/ring-full delivery with a fake clock, watchdog independent of slow work, negative placement cleared with its failure (+15=1965); only increase.
 # T-116 PR 1 acoustic P2-A1..A4: one effective voice snapshot per generator (params / C2 / D1 / revision, loading, A->B->C, concurrent blocks), smoothed gain restarts after bypass / silence / role change, plosive masks without an index, role crossfade after the post stages (+12=1977); only increase.
 # T-116 PR 2 live tail-19 FP32: recipe identity from shipped templates, original-weight check on both ONNX layouts, build / dry-run / cancel leave nothing behind, role scan keeps work in progress, per-role readiness, switch rules, admission, stall / failure / overdue fall back to base QDQ with honest labels, base graph never replaced (+17=1994); only increase.
-DEFAULT_MIN_TESTS = 1994
+# T-117 rolling 10 s replay: real length, wrap-around order, clip kept across stop / next session, nothing recorded while replaying, silence rolls out, clear, concurrent reader never sees mixed laps, trimming, kept clip, self-expiring mic hold, yielding, WAV export (+17=2011); only increase.
+DEFAULT_MIN_TESTS = 2011
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
