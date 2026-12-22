@@ -154,6 +154,30 @@ internal class ProsodyCounters {
 }
 
 /**
+ * T-116 P2-A3：本窗的耳语 / 瞬态掩码（特征线程独占，零分配）。只看声音与音高，和有没有检索索引无关：
+ * 有原特征时用来调检索与保护，开了 C3 时用来让爆破与气声走干声。旧版只在有原特征时才算，
+ * 没有索引（或检索率为 0）的角色开 C3 会把爆破当浊音做偏移。
+ */
+internal class SpeechMasks(private val frames: Int) {
+    val whisper = BooleanArray(frames)
+    val transient = BooleanArray(frames)
+
+    fun update(
+        prosody: Boolean,
+        transientGuard: Boolean,
+        f0: FloatArray,
+        lowEnergy: BooleanArray,
+        energies: FloatArray,
+        win: FloatArray,
+        upp: Int,
+        counters: ProsodyCounters,
+    ) {
+        if (prosody) counters.whisperFrames += FrameWeights.whisperMask(f0, lowEnergy, frames, whisper)
+        if (transientGuard) counters.transients += FrameWeights.transientMask(win, energies, lowEnergy, frames, upp, transient)
+    }
+}
+
+/**
  * T-107 A3（Astra v0.9.6 规格 2C · C3）：共振峰偏移的逐帧清浊判定（特征线程，零分配，纯 JVM）。
  *
  * 只有「原始与精修 F0 都有声、能量有效、不是耳语 / 爆破、峰值置信度达标」的帧才允许湿声；

@@ -730,7 +730,6 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             val restored = params()
             val accepted = AppAudioPreview.requestNativeRoleHotSwap(
                 selected.dir, restored.key, restored.rms, restored.idx, restored.prot,
-                profileRev = _voiceProfile.value?.encode(),
             ) { reason ->
                 // The preview bridge has already stopped its local workers. Force the regular
                 // lifecycle-serialized stop transaction as well, so injection/service state is
@@ -3517,6 +3516,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     /** 当前角色的参考音高（角色档案或目录提示），没有时为 null。 */
     fun currentRoleRefF0(): Float? = roleRefF0(_currentRoleId.value)
 
+    private fun currentRoleDir(): File? = _currentRoleId.value?.let { mid -> _roles.value.firstOrNull { it.modelId == mid }?.dir }
+
     private fun roleRefF0(mid: String?): Float? {
         val dir = _roles.value.firstOrNull { it.modelId == mid }?.dir ?: return null
         return runCatching { RoleReferenceProfiler.read(dir)?.refF0Hz }.getOrNull()?.takeIf { it in 70f..500f }
@@ -3528,19 +3529,19 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * 【声学 C2】刷新音域软映射配置：只有角色模型（锁舒适区）+ 已建立个人声纹 + 模型有参考音高时才映射；
-     * 特征线程每块读一次，运行中切模型 / 改标签 / 重建声纹都即时生效。
+     * T-116 P2-A1：快照标明所属角色，运行中改标签 / 参考音高 / 重建声纹只更新该角色；切模型时随新生成器一起生效。
      */
     private fun updateRangeSession(tagsOverride: Set<String>? = null) {
         val mid = _currentRoleId.value
         val profile = _voiceProfile.value
         val ref = roleRefF0(mid)
         val lock = com.rvc.app.audio.ModelVoiceCard.defaults(modelKind(mid, tagsOverride)).lockComfortZone
-        com.rvc.app.audio.PitchRangeSession.config = if (lock && profile != null && ref != null) {
+        val config = if (lock && profile != null && ref != null) {
             com.rvc.app.audio.PitchRangeMapper.Config(profile.f0P10, profile.f0P50, profile.f0P90, ref).takeIf { it.isValid() }
         } else null
         // T-107 A1：同一角色的参考音高 / 声纹变了，运行中的 D1 驱动按新快照原子替换（快照没变不动）。
-        val dir = _roles.value.firstOrNull { it.modelId == mid }?.dir
-        if (dir != null && AppAudioPreview.isRunning()) AppAudioPreview.updateNativeRoleCenter(dir, ref, profile?.encode())
+        val range = com.rvc.app.audio.PitchRangeSession.publish(currentRoleDir(), config, ref, profile?.encode())
+        if (range != null && AppAudioPreview.isRunning()) AppAudioPreview.updateNativeRoleRange(range)
     }
 
     /**
@@ -3811,7 +3812,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private fun onVoiceParamsChanged() {
         if (!AppAudioPreview.isRunning()) return
         val p = params()
-        AppAudioPreview.updateLiveParams(p.key, p.rms, p.idx, p.prot)
+        AppAudioPreview.updateLiveParams(currentRoleDir(), p.key, p.rms, p.idx, p.prot)
     }
 
     // 音高算法 / 亮度仍需重建管线：运行中自动停止，提示重新开启。

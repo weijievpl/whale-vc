@@ -83,6 +83,8 @@ object AcousticTuning {
         prosodyLabel: String = "",
         /** E05：输出重采样插值核（报告生成时读取的当前值）。 */
         cubicResample: Boolean = true,
+        /** 当前生效角色的 C2 映射配置（null = 未生效）。 */
+        range: PitchRangeMapper.Config? = null,
     ): String = buildString {
         append("A2 F0 后处理=").append(if (switches.f0Refine) "开" else "关（对照）")
         if (switches.f0Refine) {
@@ -100,7 +102,7 @@ object AcousticTuning {
         if (switches.envelopeSmooth) append(if (switches.rmsAlign) " · 平滑增益" else " · 平滑增益（未对齐不生效）")
         append(" | A5 按帧检索保护=").append(if (switches.frameWeights) "开" else "关（对照）")
         append(" | B1 后级机架=").append(if (switches.postRack) "开（EQ / 压缩 / 混响在变声后）" else "关（对照：全部在变声前）")
-        append(" | C2 音域映射=").append(PitchRangeSession.summary(switches.rangeMap))
+        append(" | C2 音域映射=").append(PitchRangeSession.summary(switches.rangeMap, range))
         append(" | C3 共振峰偏移=").append(if (switches.formantShift) "开（自动 = 移调 × 0.3，±3 半音内）" else "关")
         append(" | D1 动态磨合=").append(if (switches.tracker) trackerLabel.ifBlank { "开" } else "关")
         append(" | D2 语气保留=").append(if (switches.prosody) prosodyLabel.ifBlank { "开" } else "关（对照）")

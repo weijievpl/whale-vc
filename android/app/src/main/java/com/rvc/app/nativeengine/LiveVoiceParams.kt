@@ -182,15 +182,38 @@ class SmoothedEnvelopeGain(private val frame: Int = RmsEnvelopeMix.FRAME, maxFra
     /** 上一帧（跨块）的增益，dB。 */
     var lastDb = 0f
         private set
+    /** 上一块所属的生成器会话序号：换了角色就从 0 dB 重新接入。 */
+    private var owner = NO_OWNER
 
     fun reset() { lastDb = 0f }
+
+    /**
+     * T-116 P2-A2：合成线程每块调一次，三种情况都从 0 dB 重新接入，不带着旧增益跳一下：
+     * 换了角色（[roleSerial] 变了）、这一块走旁路（[rates] 为 null 或全部直通）、静音块（调用方直接 [reset]）。
+     * @return true = 本块已由平滑增益处理；false = 旁路，由调用方走普通混合。
+     */
+    fun applyBlock(out: FloatArray, inputEnvelope: FloatArray?, rates: FloatArray?, roleSerial: Long): Boolean {
+        if (roleSerial != owner) {
+            owner = roleSerial
+            reset()
+        }
+        if (rates == null) {
+            reset()
+            return false
+        }
+        apply(out, inputEnvelope, rates)
+        return true
+    }
 
     /**
      * @param rates 本块逐帧 rEff（长度 ≥ 帧数）
      */
     fun apply(out: FloatArray, inputEnvelope: FloatArray?, rates: FloatArray): FloatArray {
         val count = RmsEnvelopeMix.frames(out.size, frame)
-        if (inputEnvelope == null || out.isEmpty()) return out
+        if (inputEnvelope == null || out.isEmpty()) {
+            reset()
+            return out
+        }
         require(count <= frameDb.size && rates.size >= count) { "包络帧数超出预分配" }
         var allBypass = true
         for (f in 0 until count) if (!RmsEnvelopeMix.isBypass(rates[f])) { allBypass = false; break }
@@ -233,6 +256,7 @@ class SmoothedEnvelopeGain(private val frame: Int = RmsEnvelopeMix.FRAME, maxFra
     }
 
     companion object {
+        private const val NO_OWNER = Long.MIN_VALUE
         const val MIN_DB = -6f
         const val MAX_DB = 3f
         const val ATTACK_MS = 30f

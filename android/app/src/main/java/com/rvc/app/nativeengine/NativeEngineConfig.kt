@@ -62,6 +62,8 @@ data class NativeEngineConfig(
     val precision: com.rvc.app.pthimport.Precision = com.rvc.app.pthimport.Precision.QDQ,
     /** T-107 F3：已验收的候选附图；冷启动时再按角色逐项核对，不合即退基础图。 */
     val variant: com.rvc.app.pthimport.GeneratorAsset? = null,
+    /** T-116 P2-A1：本角色的音域快照（C2 映射、参考音高、声纹修订）；引擎启动时冻结，之后只随角色更新。 */
+    val roleRange: com.rvc.app.audio.RoleRange? = null,
 ) {
     /** 档位（MicMask LiveRvc.kt:82-100 同构；blockMs = block×10，blockSamples = block×480）。 */
     enum class Tier(val len: Int, val cut: Int, val block: Int) {

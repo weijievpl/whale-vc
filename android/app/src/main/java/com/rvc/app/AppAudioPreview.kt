@@ -343,13 +343,13 @@ object AppAudioPreview {
         rms: Float,
         indexRate: Float,
         protect: Float,
-        profileRev: String? = null,
         onFallback: (String) -> Unit,
     ): Boolean {
         val engine = activeNativeEngine?.takeIf { it.running } ?: return false
         // 审查 B01：新角色恢复出的四项参数随新生成器同一切换点生效，不再沿用旧角色的快照。
         val params = com.rvc.app.nativeengine.LiveVoiceParams.clamped(key.toFloat(), indexRate, rms, protect)
-        return engine.requestRoleHotSwap(roleDir, params, profileRev) { reason ->
+        // T-116 P2-A1：音域映射、参考音高与声纹取本角色已发布的快照，和参数、生成器一起生效；加载期间旧角色不受影响。
+        return engine.requestRoleHotSwap(roleDir, params, com.rvc.app.audio.PitchRangeSession.forRole(roleDir)) { reason ->
             if (activeNativeEngine === engine && engine.running) {
                 stop()
                 onFallback(reason)
@@ -357,18 +357,18 @@ object AppAudioPreview {
         }
     }
 
-    /** T-107 A1：同一角色的参考音高 / 声纹变了：让运行中的引擎按新快照换 D1 驱动（不换生成器、不停流）。 */
-    fun updateNativeRoleCenter(roleDir: java.io.File, roleRefHz: Float?, profileRev: String?): Boolean =
-        activeNativeEngine?.takeIf { it.running }?.updateRoleCenter(roleDir, roleRefHz, profileRev) ?: false
+    /** T-107 A1：某个角色的标签 / 参考音高 / 声纹变了：运行中的引擎只更新该角色自己的快照（不换生成器、不停流）。 */
+    fun updateNativeRoleRange(range: com.rvc.app.audio.RoleRange): Boolean =
+        activeNativeEngine?.takeIf { it.running }?.updateRoleRange(range) ?: false
 
     /**
      * 滑块实时生效（PR-D2a / P2-13）：把四个参数作为一份不可变快照交给正在运行的原生引擎，
-     * 下一块开始生效，不重启试听。返回 false 表示当前没有运行中的引擎。
+     * 下一块开始生效，不重启试听。[roleDir] 是这组参数所属的角色：它还在加载时随它一起生效。
+     * 返回 false 表示当前没有运行中的引擎，或引擎里已经不是这个角色。
      */
-    fun updateLiveParams(key: Int, rms: Float, indexRate: Float, protect: Float): Boolean {
+    fun updateLiveParams(roleDir: java.io.File?, key: Int, rms: Float, indexRate: Float, protect: Float): Boolean {
         val engine = activeNativeEngine?.takeIf { it.running } ?: return false
-        engine.updateLiveParams(com.rvc.app.nativeengine.LiveVoiceParams.clamped(key.toFloat(), indexRate, rms, protect))
-        return true
+        return engine.updateLiveParams(roleDir, com.rvc.app.nativeengine.LiveVoiceParams.clamped(key.toFloat(), indexRate, rms, protect))
     }
 
     fun start(
@@ -563,6 +563,7 @@ object AppAudioPreview {
                     backend = backend,
                     splice = splice,
                     qnnContext = if (backend == NativeEngineConfig.BackendPreference.QNN) context.applicationContext else null,
+                    roleRange = com.rvc.app.audio.PitchRangeSession.forRole(selectedRoleDir),
                 )
                 val ringProbe = object : AudioTimelineTelemetry.RingProbe {
                     override fun inRingMs(): Int = tripleSession.input.bufferedMs(INPUT_RATE)
@@ -603,6 +604,8 @@ object AppAudioPreview {
                 if (!PreviewSession.publishIfOwner(sid) { activeNativeEngine = engineToPublish }) {
                     throw PreviewSupersededException("原生引擎启动")
                 }
+                // T-116 P2-A1：启动要几秒，期间改过标签 / 声纹 / 参考音高的按最新快照补一次（更旧的修订会被忽略）。
+                com.rvc.app.audio.PitchRangeSession.forRole(selectedRoleDir)?.let { engineToPublish?.updateRoleRange(it) }
                 onStatus("原生角色就绪：${selectedRoleDir.name} · ${tier.blockMs}ms")
 
                 // 【v233 关键修复：采集编码必须用 HAL 原生的 PCM16】

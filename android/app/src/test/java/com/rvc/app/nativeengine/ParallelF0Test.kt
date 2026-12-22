@@ -114,7 +114,7 @@ class ParallelF0Test {
         val feature = engine.substringAfter("fun submitHop(").substringAfter("featExec.execute {").substringBefore("synExec.execute {")
         assertTrue(feature.contains("ParallelFeature.run(\n                    executor = if (parallelF0Active) f0Exec else null,"))
         assertTrue("汇合在 protect 之前", feature.indexOf("ParallelFeature.run(") < feature.indexOf("NativeProtect.applyFlat("))
-        assertEquals("每块只读一次参数快照", 1, Regex("= liveParams\\b").findAll(feature).count())
+        assertEquals("每块只读一次参数快照", 1, Regex("= generatorAtFeature\\.voice\\.value\\b").findAll(feature).count())
         assertTrue("音高会话绑音高线程的同簇核", engine.contains("sessionOptions(effF, feature = true, f0 = true)"))
         assertTrue(engine.contains("f0 && parallelF0Active -> f0StageCores"))
         val close = engine.substringAfter("private fun closeSessionsWhenWorkersExit()").substringBefore("\n    }\n")

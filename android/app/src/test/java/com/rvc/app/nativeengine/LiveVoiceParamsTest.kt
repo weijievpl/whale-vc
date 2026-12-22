@@ -128,7 +128,7 @@ class LiveVoiceParamsTest {
         val mix = emit.indexOf("RmsEnvelopeMix.applyWith(output, inputEnvelope, rmsMix, synthOutEnv, synthGains)")
         assertTrue(mix in 0 until emit.indexOf("onOutput(output)"))
         val feature = engine.substringAfter("fun submitHop(").substringAfter("featExec.execute {").substringBefore("synExec.execute {")
-        assertEquals("每块只读一次参数快照", 1, Regex("= liveParams\\b").findAll(feature).count())
+        assertEquals("每块只读一次参数快照", 1, Regex("= generatorAtFeature\\.voice\\.value\\b").findAll(feature).count())
         assertFalse(feature.contains("config.indexRate") || feature.contains("config.protect") || feature.contains("config.pitchShift"))
         // Oboe 回调与输出环写者完全不认识实时参数。
         listOf("com/rvc/app/OboeAudioBridge.kt", "com/rvc/app/AudioRingBuffers.kt").forEach { rel ->
