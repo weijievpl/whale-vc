@@ -107,7 +107,7 @@ class RouteSlots(private val capacity: Int = 16) {
         private set
     @Volatile var runEpoch: Long = -1L
         private set
-    /** 撤销后第一个合格 CPU 块的代次（-1 = 还没有）。 */
+    /** 撤销后第一个完整写进输出环的 CPU 块的代次（-1 = 还没有）。 */
     @Volatile var cpuDeliveredEpoch: Long = -1L
         private set
 
@@ -159,7 +159,10 @@ class RouteLoop(
     private val onFallback: (RouteController.Reason) -> Unit,
     private val onStuck: () -> Unit,
     private val onCpuConfirmed: () -> Unit,
+    /** 撤销后首个完整 CPU 块已写进输出环（卡住后也会报，但不算恢复）。 */
+    private val onCpuDelivered: () -> Unit = {},
 ) {
+    private var cpuSeen = false
     private var cursor = 0L
     private var lastUnderruns = -1L
 
@@ -172,6 +175,10 @@ class RouteLoop(
         val start = slots.runStartMs
         if (start >= 0) controller.runStarted(slots.runEpoch, start) else controller.runFinished(controller.routeEpoch)
         handle(controller.tick(nowMs))
+        if (!cpuSeen && slots.cpuDeliveredEpoch == controller.routeEpoch) {
+            cpuSeen = true
+            onCpuDelivered()
+        }
         if (controller.state == RouteController.State.REQUESTED && slots.cpuDeliveredEpoch == controller.routeEpoch) {
             if (controller.confirmCpu(controller.routeEpoch)) onCpuConfirmed()
         }

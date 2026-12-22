@@ -10,9 +10,10 @@ package com.rvc.app.nativeengine
  * - 单一控制执行器串行调用本类；合成 / 特征线程只写预分配的数值槽，控制线程每 ≤ 20 ms 读一次后喂给 [onBlock] / [tick]。
  * - 所有判决只用同一单调时钟的毫秒数；不与墙钟混用。
  * - 回落只撤销候选：基础 QDQ 常驻，声纹、机架、来源都不动；本会话默认不自动升回。
+ * - 合成线程不碰本类：能不能交付看控制端发布的 [DeliveryPermit]，由 [RouteSynth] 在输出前判定一次（T-110 P1-4）。
  *
  * 状态：BASE_READY → PROBING → ACTIVE → REQUESTED → CPU_HOLD；任何时刻停机优先进 STOPPING；
- * 同一 run 年龄 > 2H 请求回落，> 4H 仍未退出升级为 STUCK（取消后续投递、淡出并报告卡住）。
+ * 同一 run 年龄 > 2H 请求回落，> 4H 仍未退出升级为 STUCK（隔离候选并报告卡住，不虚报恢复）。
  */
 class RouteController(
     /** 档位步长 H（ms）：标准 300 / 省电 500 / 高级 250。 */
@@ -60,7 +61,6 @@ class RouteController(
     private var waitStreak = 0
     private var prevQueueDepth = -1
     private var requestedEpoch = -1L
-    private var lastDeliveredSeq = Long.MIN_VALUE
     private var runStartMs = -1L
     private var runEpoch = -1L
 
@@ -82,10 +82,11 @@ class RouteController(
         if (state == State.PROBING) state = State.BASE_READY
     }
 
-    /** 候选通过准入并原子切换：新的路由代次，统计窗清零。 */
-    fun activate(): Long {
+    /** 候选通过准入并原子切换：新的路由代次（[epoch] 由 [RouteSupervisor] 分配，只增不减），统计窗清零。 */
+    fun activate(epoch: Long = routeEpoch + 1): Long {
         check(state == State.PROBING) { "只有探测通过才能启用候选" }
-        routeEpoch++
+        require(epoch > routeEpoch) { "路由代次只能递增：$routeEpoch → $epoch" }
+        routeEpoch = epoch
         state = State.ACTIVE
         resetWindow()
         return routeEpoch
@@ -141,17 +142,6 @@ class RouteController(
         if (state != State.REQUESTED || epoch != requestedEpoch) return false
         state = State.CPU_HOLD
         resetWindow()
-        return true
-    }
-
-    /**
-     * 输出前的唯一闸门：同一 seq 至多交付一次；路由已撤销（[routeEpoch] 之前的候选结果）在输出前丢弃。
-     */
-    fun shouldDeliver(seq: Long, producedOnEpoch: Long, fromCandidate: Boolean): Boolean {
-        if (state == State.STOPPING || state == State.STUCK) return false
-        if (seq <= lastDeliveredSeq) return false
-        if (fromCandidate && (state != State.ACTIVE || producedOnEpoch != routeEpoch)) return false
-        lastDeliveredSeq = seq
         return true
     }
 

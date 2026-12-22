@@ -88,8 +88,8 @@ class ProviderProfileTest {
         // T-110 P1-5：冷启动与热切共用 CandidateFlow（无证据即关掉候选、留在 CPU，见 GeneratorOwnershipTest 的逐点注入）。
         assertTrue("无证据不启用候选", engine.contains("hasEvidence = { it.npuEvidence },"))
         assertEquals("冷启动与热切都走同一条要证据的流程", 3, engine.split("openCandidate(").size - 1)
-        assertTrue("角色已换 / 已停机不安装", engine.contains("if (!wanted()) false else {") &&
-            engine.contains("val wanted = { running && activeGenerator === session && probeTicket.get() == ticket }"))
+        assertTrue("角色已换 / 已停机不安装", engine.contains("routes.install(ticket, accept, adopt = {") &&
+            engine.contains("accept = { running && activeGenerator === session }"))
         assertTrue("报告头写放置证据", engine.contains("append(\" · 放置 \").append(placement.summary())"))
         val qnn = src("nativeengine/NativeQnn.kt")
         val admit = qnn.substringAfter("fun admit(").substringBefore("const val PROBE_RUNS")

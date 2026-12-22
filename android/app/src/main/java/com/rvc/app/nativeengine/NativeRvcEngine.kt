@@ -527,8 +527,11 @@ internal fun resolveHubertDim(
 class NativeRvcEngine(
     private val config: NativeEngineConfig,
     private val filesDir: File,
-    /** 合成出的 PCM（@48k，float）交给调用方（AppAudioPreview 的 OutputSpscRing）。只在 synExec 线程内调用。 */
-    private val onOutput: (FloatArray) -> Unit,
+    /**
+     * 合成出的 PCM（@48k，float）交给调用方（AppAudioPreview 的 OutputSpscRing）。只在 synExec 线程内同步调用；
+     * 返回真正收下的采样数（输出环写满时会少于整块，不算送达）。
+     */
+    private val onOutput: (FloatArray) -> Int,
     /** 状态/错误文案（UI 可直接展示；不得把原始堆栈直接展示给用户）。 */
     private val onStatus: (String) -> Unit,
     private val telemetry: AudioTimelineTelemetry? = null,
@@ -576,12 +579,20 @@ class NativeRvcEngine(
         @Volatile var placement: ProviderProfile.Result? = initialPlacement
             private set
 
-        /** 接管候选的所有权（会话 + 额度）：之后只由路由束关闭一次，关完归还额度。 */
-        fun installCandidate(owner: OwnedGenerator<OrtSession>, ctx: NativeQnn.QnnContext?, evidence: ProviderProfile.Result) {
-            candidateCtx = ctx
-            placement = evidence
-            candidate = CandidateLease(owner.session) { owner.close() }
-        }
+        /** T-110 P1-2：候选所属的那一代路由（租约 + 槽 + 心跳 + 许可）；合成线程每块读一次，发布前为 null（走基础图）。 */
+        @Volatile var route: RouteGeneration<OrtSession>? = null
+
+        /**
+         * 接管候选的所有权（会话 + 额度）：之后只由路由束关闭一次，关完归还额度。
+         * T-110 P1-3：本会话已经要求关闭时返回 null（不接收，由调用方关掉候选）——关闭动作只做一次，迟到的候选没人再收。
+         */
+        fun adoptCandidate(owner: OwnedGenerator<OrtSession>, ctx: NativeQnn.QnnContext?, evidence: ProviderProfile.Result): CandidateLease<OrtSession>? =
+            synchronized(closeLock) {
+                if (closeRequested.get() || closed.get()) return@synchronized null
+                candidateCtx = ctx
+                placement = evidence
+                CandidateLease(owner.session) { owner.close() }.also { candidate = it }
+            }
 
         @Volatile var driver: AdaptiveFrameDriver? = initialDriver
         /**
@@ -724,77 +735,31 @@ class NativeRvcEngine(
     @Volatile var gated = 0L; private set
     /** T-108 N2：后端标签只认放置证据（NPU / NPU+CPU / CPU），不再在建会话或 run 成功后宣称 QNN。 */
     @Volatile var backendInUse: String = "CPU"; private set
-    /** T-108 N2：失速回落闭环——每 ≤ 20 ms 驱动 C1 状态机的控制线程、合成线程写的测量槽与当前路由代次。 */
-    private val routeSlots = RouteSlots()
-    @Volatile private var routeController: RouteController? = null
-    @Volatile private var routeLoop: RouteLoop? = null
-    @Volatile private var routeEpochNow: Long = 0L
-    @Volatile private var routeExec: java.util.concurrent.ScheduledExecutorService? = null
-    /** 合成线程单写：本块候选是否硬错（写进测量槽后清零）。 */
-    private var synHardError = false
-    /** T-110：候选的安装与「换角色 / 停机」在同一把锁里排队；[probeTicket] 一变，进行中的探测就不准再装上来。 */
-    private val candidateLock = Any()
-    private val probeTicket = AtomicLong(0L)
-
-    private fun ensureRouteExec(): java.util.concurrent.ScheduledExecutorService = synchronized(routeSlots) {
-        routeExec ?: java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
-            Thread(r, "whale-route-ctl").apply { isDaemon = true }
-        }.also { exec ->
-            routeExec = exec
-            // 与遥测开关解耦：关遥测照样回落。控制线程只读数值槽、改路由标志，不碰音频环、不做推理。
-            exec.scheduleAtFixedRate({ runCatching { routeLoop?.step(System.nanoTime() / 1_000_000) } }, ROUTE_TICK_MS, ROUTE_TICK_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
-        }
-    }
-
-    /** 候选已装好且有放置证据：开一个新路由代次，交给控制线程盯失速。 */
-    private fun activateCandidate(session: GeneratorSession) {
-        if (!session.candidate.present) return
-        val controller = RouteController(config.tier.blockMs.toLong())
-        controller.beginProbe()
-        routeEpochNow = controller.activate()
-        routeController = controller
-        val h = config.tier.blockMs.toLong()
-        routeLoop = RouteLoop(
-            controller, routeSlots,
-            onFallback = { reason ->
-                session.candidate.revoke()
-                backendInUse = "CPU"
-                onStatus("NPU 失速（${reason.name}），已回落 CPU")
-            },
-            onStuck = {
-                session.candidate.revoke()
-                onStatus("NPU 推理超过 4 倍块长仍未返回，已停止向它投递；若持续无声请停止后重新开启")
-            },
-            onCpuConfirmed = {
-                // 首个合格 CPU 块已送达：等候选在用的 run 退出后关闭并归还额度（控制线程，不在合成线程等）。
-                routeExec?.execute { session.candidate.retire(4 * h) }
-            },
-        )
-        session.candidate.route()
-        ensureRouteExec()
-    }
+    /**
+     * T-110 P1-2 / P1-3：失速回落闭环与候选的安装、切角色、停机都归它管（每 ≤ 20 ms 巡检一次，每代独立快照）。
+     * 标签只在三处改：安装候选时（有放置证据）、CPU 块真正写进输出环之后、换角色时。
+     */
+    private val routes = RouteSupervisor<OrtSession>(
+        config.tier.blockMs.toLong(), ROUTE_TICK_MS, onCpuInUse = { backendInUse = "CPU" }, onStatus = onStatus,
+    )
+    /** T-110 P1-4：合成线程独占的出口判定（采用候选 / 补算 / 丢弃，每个序号只写一次环）。 */
+    private val routeSynth = RouteSynth()
 
     /** 切角色前先退当前候选：等 run 真实退出、归还额度；等不到就拒绝热切（不并发关正在 run 的会话）。 */
     private fun retireCandidateForSwap(session: GeneratorSession) {
-        // T-110 P1-1：先让进行中的探测作废（它占着额度），再退已装好的候选；锁保证两者之间没有空窗。
-        synchronized(candidateLock) { probeTicket.incrementAndGet() }
-        if (!session.candidate.present) return
-        routeLoop = null
-        routeController?.stop()
-        if (!session.candidate.retire(4L * config.tier.blockMs)) {
+        // T-110 P1-1：进行中的探测（它占着额度）与已装好的候选在同一把锁里一起作废，两者之间没有空窗。
+        if (!routes.withdraw() || (running && session.candidate.present)) {
             throw NativeEngineException("NPU 调用超过 4 倍块长未返回，暂不能热切，请停止后重新开启")
         }
-        backendInUse = "CPU"
     }
 
     /** 热切生效后按余量在后台探测新角色的候选（额度不够就等旧角色退完，最多约 5 s）。 */
     private fun probeCandidateLater(session: GeneratorSession) {
         if (config.backend != NativeEngineConfig.BackendPreference.QNN) return
-        val ticket = probeTicket.incrementAndGet()
-        val wanted = { running && activeGenerator === session && probeTicket.get() == ticket }
-        ensureRouteExec().execute {
-            if (session.candidate.present) return@execute
-            openCandidate(session, session.role.generatorFor(config.tier), wanted) { genFile ->
+        val ticket = routes.newTicket()
+        routes.submit {
+            if (session.candidate.present) return@submit
+            openCandidate(session, session.role.generatorFor(config.tier), ticket, accept = { running && activeGenerator === session }) { genFile ->
                 if (config.phaseLock) PhaseLock.prepare(genFile, session.role.generatorSha256(genFile)) ?: genFile else genFile
             }
         }
@@ -804,7 +769,8 @@ class NativeRvcEngine(
      * T-110 P1-5：冷启动与热切共用的候选（NPU）流程，所有权全在 [CandidateFlow]：先占额度再建会话，证据不足、
      * 出错或角色已换都在里面关掉并归还额度；这里只把结果翻译成状态文案，绝不影响已经可用的 CPU 基础图。
      */
-    private fun openCandidate(session: GeneratorSession, genFile: File, wanted: () -> Boolean, effectiveGraph: (File) -> File) {
+    private fun openCandidate(session: GeneratorSession, genFile: File, ticket: Long, accept: () -> Boolean, effectiveGraph: (File) -> File) {
+        val wanted = { routes.isCurrent(ticket) && accept() }
         var forUse = genFile
         val outcome = CandidateFlow.run(
             budget = generatorBudget,
@@ -828,14 +794,10 @@ class NativeRvcEngine(
             },
             hasEvidence = { it.npuEvidence },
             install = { ctx, owner, evidence ->
-                synchronized(candidateLock) {
-                    if (!wanted()) false else {
-                        session.installCandidate(owner, ctx, evidence)
-                        // 已经接管：此后出错只能撤销路由、由路由束等 run 退出后关，流程不能再直接关可能在用的会话。
-                        runCatching { activateCandidate(session) }.onFailure { session.candidate.revoke() }
-                        backendInUse = if (session.candidate.routed) ProviderProfile.backendLabel(evidence) else "CPU"
-                        true
-                    }
+                // T-110 P1-3：停机、换角色与提交在同一把锁里判定；不成立就由流程关掉候选、归还额度。
+                routes.install(ticket, accept, adopt = { session.adoptCandidate(owner, ctx, evidence) }) { generation ->
+                    backendInUse = ProviderProfile.backendLabel(evidence)
+                    session.route = generation
                 }
             },
         )
@@ -1372,7 +1334,7 @@ class NativeRvcEngine(
             startingBase = null
             // QNN EP 整图候选（仅 backend=QNN 时尝试；T-108 N2：有执行证据才启用、才标 NPU）。任何失败都留在 CPU，不抛错。
             if (config.backend == NativeEngineConfig.BackendPreference.QNN) {
-                openCandidate(initialGenerator, genFile, wanted = { true }) { genForUse }
+                openCandidate(initialGenerator, genFile, routes.newTicket(), accept = { true }) { genForUse }
             }
             telemetry?.updateRouteSummary {
                 val placement = qnnPlacement
@@ -1381,7 +1343,7 @@ class NativeRvcEngine(
                     append(" · SoC ").append(QnnPack.deviceSoc() ?: "未知").append(" · 精度 ").append(config.precision.name)
                     if (placement != null) append(" · 放置 ").append(placement.summary())
                     if (qnnOpenInfo.isNotBlank()) append(" · 建会话 ").append(qnnOpenInfo)
-                    routeController?.let { append(" · ").append(it.summary()) }
+                    routes.summary()?.let { append(" · ").append(it) }
                     append(" · 生成器会话 ${generatorBudget.active}/${generatorBudget.max}（峰值 ${generatorBudget.peak}，等额度 ${generatorBudget.waits} 次）")
                 }
             }
@@ -1407,10 +1369,13 @@ class NativeRvcEngine(
             phAcc = 0f
             sola.reset()
             speechGate.reset()
+            // T-110 P1-3：启动途中已经停机就不再拉起来，由下面的 catch 统一收尾。
+            if (routes.isStopping) throw NativeEngineException("启动已取消")
             running = true
             onStatus("原生引擎已启动（${config.tier}档 ${config.tier.blockMs}ms，后端 $backendInUse，特征 ${effF}线/合成 ${effS}线${if (serial) "·串行" else "·并行"}）")
             Log.i(TAG, "native start role=${role.vid} tier=${config.tier} backend=$backendInUse emb=$netGEmb sr=${role.sr} out=$genOutputRate L=$genFrames index=${index != null}")
         } catch (t: Throwable) {
+            routes.stop()
             hotSwapCoordinator?.shutdown()
             hotSwapCoordinator?.closeRetireExecutor()
             hotSwapCoordinator = null
@@ -1925,7 +1890,8 @@ class NativeRvcEngine(
                         // Frames already in flight may finish after publication; their lease keeps
                         // the old session alive. The first frame using the new snapshot owns fade-in.
                         val generator = generatorAtFeature
-                        val yRaw = runNetG(generator, phone, pitch, pitchf)
+                        // T-110 P1-4：能不能用候选结果在这里一次定下来，早于相位、尾音和输出；null = 已停机，这一块不输出。
+                        val yRaw = runNetG(generator, id, phone, pitch, pitchf) ?: return@execute
                         // P0：先按图实际长度（L × 每帧点数）对齐，再只取档位需要的尾部 len 帧。
                         val y = GeneratorOutputRate.fitTail(
                             fitOutput(yRaw, generator.frames * GeneratorOutputRate.samplesPerFrame(generator.outputSampleRate)),
@@ -1944,10 +1910,11 @@ class NativeRvcEngine(
                         }
                         val t2 = System.nanoTime()
                         lastSynMs = (t2 - t1) / 1_000_000
-                        emit(
-                            y, generator, rmsMix = rmsMixEff, inputEnvelope = inputEnvelope, rateFrames = rateFrames, voicing = voicing,
+                        val written = emit(
+                            y, generator, seq = id, rmsMix = rmsMixEff, inputEnvelope = inputEnvelope, rateFrames = rateFrames, voicing = voicing,
                             formantSt = if (acoustic.formantShift) com.rvc.app.audio.FormantShifter.autoShiftSt(params.pitchShift) else 0f,
                         )
+                        routeSynth.delivered(generator.route, complete = written == config.tier.blockSamples)
                         val t3 = System.nanoTime()
                         reportInferenceAdpf(synAdpfSession, t1, t3)
                         val lag = (t3 - tAvail) / 1_000_000
@@ -1988,17 +1955,17 @@ class NativeRvcEngine(
                             engineDropsCum = dropped,
                             overBudget = slow > blockMs,
                         )
-                        // T-108 N2：候选在场时把本块测量写进预分配槽（零分配），控制线程每 ≤ 20 ms 读一次判失速。
-                        if (generator.candidate.present) {
+                        // T-108 N2：候选算出的块把测量写进本代的预分配槽（零分配），控制线程每 ≤ 20 ms 读一次判失速；尾音块不计入性能窗。
+                        val route = generator.route
+                        if (route != null && routeSynth.fromCandidate) {
                             val emitMs = (t3 - t2) / 1_000_000f
                             val synMsF = (t2 - t1) / 1_000_000f
                             val cost = if (serialBlock) featMs + synMsF + emitMs else maxOf(featMs.toFloat(), synMsF + emitMs)
-                            routeSlots.write(
-                                id, routeEpochNow, cost, monoLag.toFloat(), (t1 - tQ) / 1_000_000f, blockOrder.pending,
-                                ringProbe?.outUnderruns() ?: 0L, voiced = true, hardError = synHardError,
+                            route.slots.write(
+                                id, route.epoch, cost, monoLag.toFloat(), (t1 - tQ) / 1_000_000f, blockOrder.pending,
+                                ringProbe?.outUnderruns() ?: 0L, voiced = gateCode == AudioTimelineTelemetry.GATE_ACTIVE, hardError = false,
                             )
                         }
-                        synHardError = false
                         if (Log.isLoggable(TAG, Log.DEBUG)) {
                             Log.d(TAG, "native 块#$id hubert=${(tR - tH) / 1_000_000}${if (idxMs > 0) "(检索 $idxMs)" else ""} " +
                                 "f0=${(tE - tR) / 1_000_000} 特征=${featMs} 排队=${(t1 - tQ) / 1_000_000} 合成=$lastSynMs " +
@@ -2006,8 +1973,11 @@ class NativeRvcEngine(
                         }
                     } catch (t: Throwable) {
                         Log.e(TAG, "native 合成失败", t)
-                        onStatus("合成失败：${t.message}（本块已补静音）")
-                        emit(FloatArray(config.tier.len * GeneratorOutputRate.samplesPerFrame(generatorAtFeature.outputSampleRate)), generatorAtFeature, applyHotSwapTransition = false)
+                        // 本块已经写过环（之后的统计才出错）就不再补一块静音。
+                        if (!routeSynth.hasOutput(id)) {
+                            onStatus("合成失败：${t.message}（本块已补静音）")
+                            emit(FloatArray(config.tier.len * GeneratorOutputRate.samplesPerFrame(generatorAtFeature.outputSampleRate)), generatorAtFeature, seq = id, applyHotSwapTransition = false)
+                        }
                         val tErr = System.nanoTime()
                         telemetry?.recordBlock(
                             seq = id,
@@ -2103,40 +2073,28 @@ class NativeRvcEngine(
     }
 
     /**
-     * 合成：QNN EP 整图优先（未损坏时），失败即在本块回退 ORT 整图并记 qnnBroken（之后所有块直接走 ORT）。
-     * 输出按名取 "audio"（ORT Java 1.22 规则：get(String) 返回 Optional，必须 .orElse(null)）；
+     * 合成：本代有候选（QNN EP 整图）且许可还在时用候选，否则走基础 QDQ。判定全在 [RouteSynth.produce]：
+     * 迟到或出错的候选结果不采用，用时没超过一个块长就用基础图补算一次，超过则按缺块处理（抛错，调用方补静音）。
+     * 返回 null 表示已停机。输出按名取 "audio"（ORT Java 1.22 规则：get(String) 返回 Optional，必须 .orElse(null)）；
      * 按名取不到时回退按序取第 0 个输出（与 MicMask runOrt 的 res.get(0) 同款）。
      */
-    private fun runNetG(generator: GeneratorSession, phone: FloatArray, pitch: LongArray, pitchf: FloatArray): FloatArray {
-        // T-108 N2：候选只在路由开启时用；run 前后写单调心跳给看门狗。硬错（异常 / NaN / 长度错）立即撤销路由，
-        // 本块用基础 QDQ 重算一次（同一角色、同一输入），同一 seq 只交付一次。
-        val lease = generator.candidate
-        val q = lease.acquire()
-        if (q != null) {
-            routeSlots.runStarted(routeEpochNow, System.nanoTime() / 1_000_000)
-            try {
+    private fun runNetG(generator: GeneratorSession, seq: Long, phone: FloatArray, pitch: LongArray, pitchf: FloatArray): FloatArray? =
+        routeSynth.produce(
+            generator.route, seq, nowMs = { System.nanoTime() / 1_000_000 },
+            candidate = { q ->
                 val y = runOrt(q, phone, pitch, pitchf)
                 val expected = generator.frames * GeneratorOutputRate.samplesPerFrame(generator.outputSampleRate)
                 if (y.size != expected) throw NativeEngineException("NPU 输出长度 ${y.size} ≠ $expected（截长补短前）")
-                backendInUse = ProviderProfile.backendLabel(generator.placement)
-                return y
-            } catch (t: Throwable) {
-                synHardError = true
-                lease.revoke()
-                backendInUse = "CPU"
+                y
+            },
+            onHardError = { t ->
                 // T-108 N1：运行失败按类别记冷却（落盘放到后台线程，合成线程不做文件 IO）。
                 generator.candidateCtx?.let { ctx -> Thread({ NativeQnn.recordFailure(ctx, "run", t) }, "whale-qnn-failure").apply { isDaemon = true; start() } }
-                Log.e(TAG, "QNN EP 合成失败，回退 ORT 整图", t)
-                onStatus("NPU 合成失败，已回退 CPU（本块走 CPU）")
-            } finally {
-                routeSlots.runFinished()
-                lease.release()
-            }
-        }
-        val y = runOrt(generator.ort, phone, pitch, pitchf)
-        if (lease.present && !lease.routed) routeSlots.cpuDelivered(routeEpochNow)
-        return y
-    }
+                Log.e(TAG, "QNN EP 合成失败，改用 ORT 整图", t)
+                onStatus("NPU 合成失败，正在改用 CPU")
+            },
+            base = { runOrt(generator.ort, phone, pitch, pitchf) },
+        )
 
     private fun runOrt(s: OrtSession, phone: FloatArray, pitch: LongArray, pitchf: FloatArray): FloatArray {
         withStreamResult(s, phone, pitch, pitchf) { res ->
@@ -2194,12 +2152,14 @@ class NativeRvcEngine(
 
     /**
      * 拼接并播出：SOLA2（固定 hop 长度）或固定 50 ms 淡化，AUTO 时按生成器是否相位锁定选择（声学 A3）；非 48k 角色先经 FloatResampler 对齐到 48k 后交 onOutput。
-     * @return 播出的 float 采样数，始终恒等于 BLOCK_S。
+     * @return 真正写进输出的 float 采样数：整块写入时等于 BLOCK_S；已停机、本序号已写过或输出环写不下时更少。
      */
     private fun emit(
         y: FloatArray,
         generator: GeneratorSession = activeGenerator
             ?: throw NativeEngineException("播出时没有活动生成器"),
+        /** T-110 P1-4：本块序号，每个序号只写一次环。 */
+        seq: Long,
         applyHotSwapTransition: Boolean = true,
         rmsMix: Float = VoiceParamDefaults.RMS_MIX,
         inputEnvelope: FloatArray? = null,
@@ -2265,8 +2225,7 @@ class NativeRvcEngine(
         // 【声学 B1】后级机架：EQ / 压缩 / 混响 / 限幅作用在变声后的声音上（合成线程，原生零分配；没有后级时直通）。
         if (detachedPostRack != null) detachedPostRack.processInPlace(output, output.size) else com.rvc.app.EchidnaRack.processPost(output, output.size)
         rememberOutputTail(output)
-        onOutput(output)
-        return output.size
+        return if (routeSynth.claim(seq)) onOutput(output) else 0
     }
 
     /** Keep the final 30 ms, not the model overlap, for the next generator-boundary transition. */
@@ -2289,7 +2248,7 @@ class NativeRvcEngine(
         block: NativeBlockOrder.Block,
         tAvail: Long,
         t0: Long = System.nanoTime(),
-        seq: Long = 0L,
+        seq: Long,
         tSubmitMono: Long = t0,
         clockSkewMs: Int = 0,
         gateCode: Int = AudioTimelineTelemetry.GATE_QUIET,
@@ -2311,7 +2270,7 @@ class NativeRvcEngine(
                     // 【声学 B1】静音块也过后级：混响尾巴与压缩释放自然收尾，不在门限处被一刀切断。
                     if (detachedPostRack != null) detachedPostRack.processInPlace(output, output.size) else com.rvc.app.EchidnaRack.processPost(output, output.size)
                     rememberOutputTail(output)
-                    onOutput(output)
+                    if (routeSynth.claim(seq)) onOutput(output)
                     val t3 = System.nanoTime()
                     val lag = (t3 - tAvail) / 1_000_000
                     lastLagMs = lag
@@ -2360,7 +2319,7 @@ class NativeRvcEngine(
 
     private fun closeSessionsWhenWorkersExit() {
         // 【性能 P6】音高线程也用着音高会话：三个执行线程都退出后才关会话。
-        if (featExec.isTerminated && f0Exec.isTerminated && synExec.isTerminated) {
+        if (featExec.isTerminated && f0Exec.isTerminated && synExec.isTerminated && routes.isTerminated) {
             closeSessions()
             hotSwapCoordinator?.closeRetireExecutor()
             notifyWorkersExited()
@@ -2378,7 +2337,15 @@ class NativeRvcEngine(
                     interrupted = true
                 }
             }
+            // 基础图先关、额度先还（马上重开要用）；探测还在建会话时再等它退出并关掉候选，才算清理完成。
             closeSessions()
+            while (!routes.isTerminated) {
+                try {
+                    routes.awaitExit(1_000L)
+                } catch (_: InterruptedException) {
+                    interrupted = true
+                }
+            }
             hotSwapCoordinator?.closeRetireExecutor()
             notifyWorkersExited()
             if (interrupted) Thread.currentThread().interrupt()
@@ -2387,11 +2354,9 @@ class NativeRvcEngine(
 
     /** 停止引擎：中断两个执行器，等会话调用真正退出后关 owned sessions；进程级 ORT Environment 不归本引擎所有。 */
     fun stop(silent: Boolean = false) {
-        // T-108 N2：停机优先于一切恢复操作。T-110：进行中的探测同时作废，迟到的候选只会被关掉、归还额度。
-        synchronized(candidateLock) { probeTicket.incrementAndGet() }
-        routeController?.stop()
-        routeLoop = null
-        synchronized(routeSlots) { routeExec?.shutdownNow(); routeExec = null }
+        // T-108 N2：停机优先于一切恢复操作。T-110 P1-3：先在路由边界里标记停止——进行中的探测作废、在途候选结果不再采用、
+        // 控制线程关掉且不会再建；迟到的候选只会被关掉并归还额度。
+        routes.stop()
         val wasRunning = running
         synchronized(generatorLeaseLock) {
             running = false

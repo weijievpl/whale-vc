@@ -166,7 +166,8 @@ import xml.etree.ElementTree as ET
 # T-111 PR 1 layout rhythm: tnum on every live number, no monospace / half steps on pages, spacing scale ratchet, one card edge + hairline, floating-bar opacity + scroll clearance, workshop body scrolls between fixed title and button, long-name ellipsis, soundboard fits 360dp, one parameter vocabulary, latency readouts, shared 48dp buttons, honest onboarding buttons (+15=1909); only increase.
 # T-111 PR 2 material consistency: six appearances parsed from applyTheme, tone inks >= 4.5:1 on card / page fog / neutral / own wash / well for default and arbitrary accents, greys, main button label, segment thumb vs track, badge glyph, white cover buttons, soft-fill ceiling; one segmented control, one status tag, one card surface, skin-following cover corners, two-line mini bar, page-tone grouped sheets, unknown permission never shown as granted (+22=1931); only increase.
 # T-110 PR 1 session ownership: quota reserved before every generator build (independent open/close counters with apply, probe and close latched), CLOSING vs CLOSED, option/session close-once on injected QNN failures, offline lease held until workers really exit (+19=1950); only increase.
-DEFAULT_MIN_TESTS = 1950
+# T-110 PR 2 route generations: per-epoch slots/heartbeat/confirmation (A->B->C), stop and swap latched between check and install, 2H/4H/stop/late/hard-error/ring-full delivery with a fake clock, watchdog independent of slow work, negative placement cleared with its failure (+15=1965); only increase.
+DEFAULT_MIN_TESTS = 1965
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
