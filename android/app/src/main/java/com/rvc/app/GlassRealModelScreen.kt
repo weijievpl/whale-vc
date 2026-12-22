@@ -447,6 +447,8 @@ internal fun GlassRealModelScreen(
                             onSelect = { libraryFilter = it; showFilters = false },
                             onDismiss = { showFilters = false },
                         )
+                        // T-119：音色多了以后不必滚到最底下才找得到导入。
+                        if (sourceTab == 0) ModelActionPill("导入", onClick = { showImportChooser = true })
                     }
                 }
             }
@@ -457,7 +459,7 @@ internal fun GlassRealModelScreen(
                 0 -> {
                     if (roles.isEmpty()) {
                         fullSpan("mine-empty") {
-                            ModelEmptyCard("还没有本地模型", "点下方「导入模型」，选择 .pth 或 .zip 文件，转换在本机完成。")
+                            FirstVoiceCard(onBrowse = { sourceTab = 1 })
                         }
                     } else if (visibleRoles.isEmpty()) {
                         fullSpan("mine-filtered-empty") {
@@ -662,6 +664,7 @@ internal fun GlassRealModelScreen(
             )
         } else if (currentRoleInfo != null) {
             CurrentVoiceMiniBar(
+                vm = vm,
                 role = currentRoleInfo,
                 avatarRevision = avatarRevision,
                 running = halActive,
@@ -956,6 +959,22 @@ private fun ModelSurfaceCard(
 ) {
     // T-111：与其它页面的分组卡同一块材质、同一圆角与内边距，不再是单独的 16 圆角 + 13dp 实色卡。
     Column(modifier.fillMaxWidth().whaleGroupSurface().padding(BusHomeGeometry.CARD_PADDING_DP.dp), content = content)
+}
+
+/** 一个音色都没有时的第一步：先去装内置音色，或用下面的「导入模型」装自己的。 */
+@Composable
+private fun FirstVoiceCard(onBrowse: () -> Unit) {
+    ModelSurfaceCard {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("添加第一个音色", color = GlassPalette.Ink, fontSize = WhaleType.Headline, fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG))
+                Text("可以先装一个内置音色，也可以导入自己的 .pth 或 .zip，转换在本机完成。", color = GlassPalette.Ink2, fontSize = WhaleType.Callout)
+            }
+            AstraArtwork(AstraArt.Jelly, Modifier.width(112.dp).height(96.dp), plate = false)
+        }
+        Spacer(Modifier.height(12.dp))
+        WhaleButton("浏览内置音色", onClick = onBrowse, modifier = Modifier.fillMaxWidth(), style = WhaleButtonStyle.PRIMARY)
+    }
 }
 
 @Composable

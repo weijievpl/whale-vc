@@ -5,7 +5,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -31,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -55,7 +55,6 @@ import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
 import com.rvc.app.ui.design.WhaleStatusTag
 import com.rvc.app.ui.design.WhaleTone
-import com.rvc.app.ui.design.whaleSegmentTrack
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
@@ -67,6 +66,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -86,7 +86,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 
 private const val PREF_GITHUB_CATALOG = "model_hub_github_catalog_url"
@@ -146,7 +145,12 @@ fun GlassSettingsScreen(
             .getString(PREF_GITHUB_CATALOG, ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL)
             ?: ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL)
     }
-    var customBackground by remember { mutableStateOf(themeStore.image() != null) }
+    // 照片与强调色以落盘值为准：导入在后台线程完成，也会经 changes 通知回来。
+    val appearanceVersion by com.rvc.app.theme.CustomThemeStore.changes.collectAsStateWithLifecycle()
+    val customBackground = remember(themeStore, appearanceVersion) { themeStore.image() != null }
+    val chosenAccent = remember(themeStore, appearanceVersion) { themeStore.accentColor() }
+    val photoAccent = remember(themeStore, appearanceVersion) { themeStore.photoColor() != null }
+    var photoOpen by remember { mutableStateOf(false) }
     var islandEnabled by remember { mutableStateOf(com.rvc.app.island.IslandOverlayService.isEnabled(settingsContext)) }
     var islandTriggerMode by remember { mutableStateOf(com.rvc.app.island.IslandOverlayService.triggerMode(settingsContext)) }
     var volumeArbiterEnabled by remember { mutableStateOf(com.rvc.app.hotkey.VolumeKeyTransportController.isEnabled(settingsContext)) }
@@ -219,7 +223,7 @@ fun GlassSettingsScreen(
             .padding(horizontal = SettingsGeometry.PAGE_SIDE_PADDING_DP.dp),
         verticalArrangement = Arrangement.spacedBy(SettingsGeometry.SECTION_SPACING_DP.dp),
     ) {
-        // 【第一波 2】四页共用页头 + 通道状态胶囊（如实投影，点按打开通道抽屉）。
+        // 【第一波 2】各页共用页头 + 通道状态胶囊（如实投影，点按打开通道抽屉）。
         GlassEntrance(0) {
             WhalePageHeader(title = "设置") { GlobalChannelPill(vm, onClick = onGoVmic) }
         }
@@ -231,61 +235,66 @@ fun GlassSettingsScreen(
         GlassEntrance(1) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
             SectionLabel2("外观")
             Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.SECTION_SPACING_DP.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SkinCard("eng", "工程", "细线 · 等宽数字", skin, vm::setGlassSkin)
-                    SkinCard("frost", "液态玻璃", "高透 · 轻量高光", skin, vm::setGlassSkin)
-                    SkinCard("clay", "哑光", "低绘制 · 轻量", skin, vm::setGlassSkin)
-                }
-                Column(
-                    modifier = Modifier.fillMaxWidth().whaleGroupSurface().padding(SettingsGeometry.CARD_PADDING_DP.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SettingsSubLabel("深浅模式")
-                    HtmlSegmentedTheme(themeMode = themeMode, reduceMotion = motionOff) { mode ->
-                        vm.setGlassThemeMode(mode)
+                ThemeSceneCards(themeMode) { mode -> vm.setGlassThemeMode(mode) }
+                Column(Modifier.fillMaxWidth().whaleGroupSurface()) {
+                    WhaleSwitchRow(
+                        title = "跟随系统",
+                        checked = ThemeModePolicy.followsSystem(themeMode),
+                        onCheckedChange = { vm.setGlassThemeMode(ThemeModePolicy.afterToggle(it, GlassPalette.themeMode)) },
+                    )
+                    WhaleGroupBlock {
+                        val swatches = GlassPalette.accentSwatches()
+                        val chosenIndex = swatches.indexOfFirst { it.toArgb() == chosenAccent }
+                        WhaleParamLine("强调色", SettingsGeometry.accentStatus(chosenAccent != null, chosenIndex, photoAccent, skin))
+                        Column(Modifier.fillMaxWidth().selectableGroup()) {
+                            for (line in swatches.indices.chunked(SettingsGeometry.ACCENT_COLUMNS)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    for (index in line) {
+                                        AccentSwatch(index, swatches[index], selected = index == chosenIndex, Modifier.weight(1f)) {
+                                            themeStore.setAccent(swatches[index].toArgb())
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (chosenAccent != null) {
+                            WhaleButton("恢复默认配色", onClick = { themeStore.setAccent(Color.Transparent.toArgb()) }, modifier = Modifier.fillMaxWidth())
+                        }
                     }
-                    SettingsSubLabel("强调色")
-                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                        (0 until SettingsGeometry.ACCENT_SWATCH_COUNT).forEach { index ->
-                            val color = if (index < 5) GlassPalette.accentForRole(index) else GlassPalette.ThemeSwatchRose
-                            // 阶段 2-3：色块视觉仍 30dp，外层 48dp 触控区 + 读屏名称；写入的仍是真实 ARGB。
-                            androidx.compose.foundation.layout.Box(
-                                Modifier
-                                    .weight(1f)
-                                    .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
-                                    .semantics { contentDescription = SettingsGeometry.accentSwatchLabel(index) }
-                                    .clickable(onClickLabel = "设为强调色", role = Role.Button) {
-                                        themeStore.setAccent(androidx.compose.ui.graphics.Color(color.value).let { c ->
-                                            android.graphics.Color.argb(
-                                                (c.alpha * 255f + 0.5f).toInt().coerceIn(0, 255),
-                                                (c.red * 255f + 0.5f).toInt().coerceIn(0, 255),
-                                                (c.green * 255f + 0.5f).toInt().coerceIn(0, 255),
-                                                (c.blue * 255f + 0.5f).toInt().coerceIn(0, 255),
-                                            )
-                                        })
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                androidx.compose.foundation.layout.Box(
-                                    Modifier.fillMaxWidth().height(SettingsGeometry.ACCENT_SWATCH_VISUAL_DP.dp).clip(GlassPalette.PillShape).background(color),
-                                )
+                    WhaleRow(
+                        title = "照片背景",
+                        value = if (customBackground) "已设置" else "未设置",
+                        onClick = { photoOpen = !photoOpen },
+                        onClickLabel = SettingsGeometry.expandAction(photoOpen, "照片背景"),
+                        expanded = photoOpen,
+                    )
+                    AnimatedVisibility(
+                        visible = photoOpen,
+                        enter = if (motionOff) fadeIn(snap()) else expandVertically() + fadeIn(),
+                        exit = if (motionOff) fadeOut(snap()) else shrinkVertically() + fadeOut(),
+                    ) {
+                        WhaleGroupBlock {
+                            GlassActionButton(if (customBackground) "更换照片" else "选择照片", onClick = { photoPicker.launch(arrayOf("image/*")) })
+                            // 压暗只作用在照片上：没有照片时不摆一根拖了没反应的滑杆。
+                            if (customBackground) {
+                                WhaleParamLine("蒙层压暗", "${(overlayAlpha*100).toInt()}%")
+                                com.rvc.app.theme.PhotoThemeSlider(value=overlayAlpha, valueRange=0f..1f, onValueChange=themeStore::setOverlay)
+                                GlassActionButton("移除照片", onClick = { themeStore.removePhoto() })
                             }
                         }
                     }
-                    SettingsSubLabel("自定义照片背景")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GlassActionButton("选择照片", onClick = { photoPicker.launch(arrayOf("image/*")) }, modifier = Modifier.weight(1f))
-                        GlassActionButton("恢复纯色背景", onClick = { themeStore.clear(); customBackground = false }, modifier = Modifier.weight(1f))
-                    }
-                    WhaleParamLine("蒙层压暗", "${(overlayAlpha*100).toInt()}%")
-                    com.rvc.app.theme.PhotoThemeSlider(value=overlayAlpha, valueRange=0f..1f, onValueChange=themeStore::setOverlay)
-                    WhaleHairline()
-                    SettingsSwitchRow(
+                    WhaleSwitchRow(
                         title = "减弱动效",
                         checked = motionOff,
                         onCheckedChange = { vm.setGlassReduceMotion(it) },
                         last = true,
                     )
+                }
+                SettingsSubLabel("界面材质")
+                Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SkinCard("eng", "工程", "细线 · 等宽数字", skin, vm::setGlassSkin)
+                    SkinCard("frost", "液态玻璃", "高透 · 轻量高光", skin, vm::setGlassSkin)
+                    SkinCard("clay", "哑光", "低绘制 · 轻量", skin, vm::setGlassSkin)
                 }
             }
         } }
@@ -1147,96 +1156,32 @@ private fun RowScope.StreamParamTile(
     }
 }
 
+/** 一颗强调色：30dp 圆点 + 名字，整行 48dp 可点；选中时圆点里打勾、名字加重。 */
 @Composable
-private fun HtmlSegmentedTheme(
-    themeMode: String,
-    reduceMotion: Boolean,
-    onPick: (String) -> Unit,
-) {
-    val modes = listOf("auto", "dark", "light")
-    val labels = listOf("跟随系统", "深色", "浅色")
-    val selected = modes.indexOf(themeMode).coerceAtLeast(0)
-    // 三套皮肤统一圆润胶囊造型，避免切换「工程」后主题分段条突变为方角。
-    val outerShape = GlassPalette.PillShape
-    val thumbShape = GlassPalette.PillShape
-    // 【T-111】槽与滑块和全站分段控件同一套（whaleSegmentTrack，绘制阶段位移），这里只多一枚日月图标。
+private fun AccentSwatch(index: Int, color: Color, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(outerShape)
-            .whaleSegmentTrack(modes.size, selected),
+        modifier
+            .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
+            .clip(WhaleRadius.Small)
+            .semantics { contentDescription = SettingsGeometry.accentSwatchLabel(index) }
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        labels.forEachIndexed { index, label ->
-            val active = index == selected
-            val segmentTextColor by animateColorAsState(
-                targetValue = GlassPalette.segmentInk(active),
-                animationSpec = if (reduceMotion) snap() else tween(240),
-                label = "theme-segment-text-$index",
-            )
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
-                    .clip(thumbShape)
-                    .semantics { role = Role.Tab; this.selected = active }
-                    .clickable { onPick(modes[index]) },
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ThemeModeGlyph(mode = modes[index], color = segmentTextColor)
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = label,
-                    fontSize = WhaleType.Callout,
-                    color = segmentTextColor,
-                    fontWeight = FontWeight(if (active) 700 else 500),
-                    maxLines = 1,
-                )
-            }
+        Box(
+            Modifier.size(SettingsGeometry.ACCENT_SWATCH_VISUAL_DP.dp).clip(CircleShape).background(color).border(1.dp, GlassPalette.LineStrong, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) WhaleGlyphIcon(WhaleGlyph.CHECK, tint = GlassPalette.swatchCheckInk(color), size = 16.dp)
         }
-    }
-}
-
-@Composable
-private fun ThemeModeGlyph(mode: String, color: Color) {
-    Canvas(Modifier.width(13.dp).height(13.dp)) {
-        val w = size.width
-        val h = size.height
-        val sw = 1.4.dp.toPx()
-        when (mode) {
-            "light" -> {
-                drawCircle(color, radius = w * .24f, center = Offset(w * .5f, h * .5f))
-                for (k in 0 until 8) {
-                    val rad = k * Math.PI / 4.0
-                    val c = kotlin.math.cos(rad).toFloat()
-                    val s = kotlin.math.sin(rad).toFloat()
-                    drawLine(
-                        color,
-                        Offset(w * .5f + c * w * .34f, h * .5f + s * h * .34f),
-                        Offset(w * .5f + c * w * .47f, h * .5f + s * h * .47f),
-                        1.2.dp.toPx(),
-                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                    )
-                }
-            }
-            "dark" -> {
-                drawArc(
-                    color, startAngle = 40f, sweepAngle = 240f, useCenter = false,
-                    topLeft = Offset(w * .14f, h * .14f),
-                    size = androidx.compose.ui.geometry.Size(w * .72f, h * .72f),
-                    style = Stroke(sw, cap = androidx.compose.ui.graphics.StrokeCap.Round),
-                )
-            }
-            else -> {
-                drawCircle(color, radius = w * .38f, style = Stroke(sw))
-                drawArc(
-                    color, startAngle = -90f, sweepAngle = 180f, useCenter = true,
-                    topLeft = Offset(w * .12f, h * .12f),
-                    size = androidx.compose.ui.geometry.Size(w * .76f, h * .76f),
-                )
-            }
-        }
+        Text(
+            text = SettingsGeometry.ACCENT_NAMES[index],
+            modifier = Modifier.clearAndSetSemantics { },
+            fontSize = WhaleType.Callout,
+            color = GlassPalette.Ink,
+            fontWeight = FontWeight(if (selected) WhaleGroupPolicy.WEIGHT_STRONG else WhaleGroupPolicy.WEIGHT_REGULAR),
+            maxLines = 1,
+        )
     }
 }
 
@@ -1625,7 +1570,7 @@ private fun RowScope.SkinCard(
         Text(
             text = sub,
             fontSize = WhaleType.Micro,
-            color = GlassPalette.Ink3,
+            color = GlassPalette.Ink2,
             maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )

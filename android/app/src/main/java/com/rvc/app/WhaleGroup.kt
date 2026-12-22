@@ -122,7 +122,7 @@ internal fun WhaleHairline(modifier: Modifier = Modifier) {
 
 /**
  * 【去 AI 味 G1】信息 / 跳转行：标题 400、值用正文黑 400；可点的行一律带尾部矢量箭头与按钮语义，
- * 纯信息行没有箭头、不可点。note 只写会变化的状态或后果。
+ * 纯信息行没有箭头、不可点。note 只写会变化的状态或后果。[expanded] 非空时这一行就地展开内容，箭头随之朝下。
  */
 @Composable
 internal fun WhaleRow(
@@ -133,11 +133,13 @@ internal fun WhaleRow(
     onClick: (() -> Unit)? = null,
     onClickLabel: String? = null,
     last: Boolean = false,
+    expanded: Boolean? = null,
 ) {
     Column(modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth()
                 .heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp)
+                .then(if (expanded != null) Modifier.semantics { stateDescription = if (expanded) "已展开" else "已收起" } else Modifier)
                 .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = onClickLabel, onClick = onClick) else Modifier)
                 .padding(horizontal = WhaleGroupPolicy.ROW_PADDING_H_DP.dp, vertical = WhaleGroupPolicy.ROW_PADDING_V_DP.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -160,7 +162,8 @@ internal fun WhaleRow(
             }
             if (onClick != null) {
                 Spacer(Modifier.width(8.dp))
-                WhaleGlyphIcon(WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)
+                if (expanded == true) WhaleGlyphIcon(WhaleGlyph.EXPAND, tint = GlassPalette.Ink3, size = 14.dp)
+                else WhaleGlyphIcon(WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)
             }
         }
         if (!last) WhaleRowDivider()

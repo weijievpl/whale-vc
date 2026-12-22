@@ -36,7 +36,8 @@ class CustomThemeStore(private val context: Context) {
     fun overlay():Float=ThemeColorPolicies.clampOverlay(prefs.getFloat("overlay",ThemeColorPolicies.DEFAULT_OVERLAY))
     fun setBlur(value:Float){ val v=ThemeColorPolicies.clampBlur(value); prefs.edit().putFloat("blur",v).apply(); _blur.value=v }
     fun setOverlay(value:Float){ val v=ThemeColorPolicies.clampOverlay(value); prefs.edit().putFloat("overlay",v).apply(); _overlay.value=v }
-    fun clear(){ imageFile.delete(); prefs.edit().remove("photo_color").remove("accent").apply(); changed() }
+    /** 只移除照片和从照片里取的颜色；用户自己选的强调色不动，要还原有单独的「恢复默认配色」。 */
+    fun removePhoto(){ imageFile.delete(); prefs.edit().remove("photo_color").apply(); changed() }
     /** 导入结果：成功（可能没提取到主色）或失败原因。 */
     sealed interface ImportResult {
         data class Ok(val extractedColor:Int?) : ImportResult

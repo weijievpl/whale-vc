@@ -378,8 +378,8 @@ fun GlassAppShell(
             IslandStateBus.update {
                 it.copy(
                     engineRunning = engineRunning,
-                    voiceName = role?.name ?: "待命",
-                    voiceRoles = roles.map { r -> r.modelId to r.name },
+                    voiceName = role?.let { voiceDisplayName(it.name) } ?: "待命",
+                    voiceRoles = roles.map { r -> r.modelId to voiceDisplayName(r.name) },
                     earbackEnabled = earbackEnabled,
                 )
             }

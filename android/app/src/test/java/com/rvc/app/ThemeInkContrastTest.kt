@@ -139,6 +139,24 @@ class ThemeInkContrastTest {
         for (theme in themes) for (accent in CUSTOM_ACCENTS) assertInkReadsEverywhere(theme, "自选主色", accent)
     }
 
+    /** T-119：设置页摆出来的六种强调色，在六套外观里当小字用都 ≥ 4.5:1；圆点上的对勾也是。 */
+    @Test fun everyAccentOnTheSettingsPageReads() {
+        val listed = Regex("Color\\(0x([0-9A-F]{8})\\)").findAll(palette.substringAfter("fun accentForRole(index: Int): Color = listOf(").substringBefore(")[index.mod(5)]"))
+        val rose = checkNotNull(Regex("val ThemeSwatchRose: Color = Color\\(0x([0-9A-F]{8})\\)").find(palette))
+        val swatches = (listed + rose).map { it.groupValues[1].toLong(16).toInt() }.toList()
+        assertEquals("每种颜色都有自己的名字", SettingsGeometry.ACCENT_NAMES.size, swatches.toSet().size)
+        assertEquals(SettingsGeometry.ACCENT_SWATCH_COUNT, swatches.size)
+        for (swatch in swatches) {
+            for (theme in themes) assertInkReadsEverywhere(theme, "可选强调色", swatch)
+            assertReads("色块对勾", Policy.bestOnColorArgb(swatch), swatch)
+            val label = Policy.largeTextOnAccentArgb(swatch, Policy.bestOnColorArgb(swatch))
+            assertReads("一键变声顶端", label, swatch, Policy.LARGE_TEXT_CONTRAST)
+            assertReads("一键变声底端", label, Policy.blendArgb(swatch, 0xFF7A1E0A.toInt(), .18f), Policy.LARGE_TEXT_CONTRAST)
+        }
+        assertTrue("色板与这里读到的是同一组", palette.contains("fun accentSwatches(): List<Color> = List(5) { accentForRole(it) } + ThemeSwatchRose"))
+        assertTrue(palette.contains("Color(WhaleDynamicPalettePolicy.bestOnColorArgb(swatch.toArgb()))"))
+    }
+
     @Test fun tonesThatAlreadyReadAreLeftExactlyAsDesigned() {
         for (theme in themes.filterNot { it.light }) for (tone in listOf("Ok", "Warn")) {
             assertEquals("${theme.label} $tone 本来就够清楚，不应改动", theme[tone], theme.ink(theme[tone]))
@@ -177,6 +195,8 @@ class ThemeInkContrastTest {
             (fields + theme.plain.toList()).forEach { assertReads("${theme.label} 二级灰", theme["Ink2"], it) }
             fields.forEach { assertReads("${theme.label} 三级灰", theme["Ink3"], it) }
         }
+        val rack = File("src/main/java/com/rvc/app/GlassRackScreen.kt").readText()
+        assertTrue("机架旁路时不整块压暗，否则上面推导的对比度全部作废", !Regex("graphicsLayer \\{ alpha =").containsMatchIn(rack))
         val library = File("src/main/java/com/rvc/app/GlassRealModelScreen.kt").readText()
         assertEquals("音色库里直接写在页面上的四处说明", 4, library.split("GlassPalette.groupFooterInk()").size - 1)
         assertTrue(palette.contains("fun groupFooterInk(): Color = Ink2"))

@@ -14,7 +14,9 @@ object SettingsGeometry {
     const val GROUP_LABEL_SPACING_DP = 8f
     const val CARD_PADDING_DP = BusHomeGeometry.CARD_PADDING_DP
     const val TOUCH_TARGET_DP = ModelLibraryGeometry.TOUCH_TARGET_DP
-    /** 强调色色块：视觉 30dp 高，外层 48dp 触控区。 */
+    /** 日夜海景卡里风景的高度。 */
+    const val SCENE_HEIGHT_DP = 96f
+    /** 强调色色块：视觉 30dp 圆点，外层整行 48dp 触控区。 */
     const val ACCENT_SWATCH_VISUAL_DP = 30f
     const val ACCENT_SWATCH_COUNT = 6
     /** 延迟时间轴：左侧名称列 / 右侧数值列的宽度；轨道、刻度与数值靠它们对齐。 */
@@ -46,11 +48,43 @@ object SettingsGeometry {
         }
     }
 
-    /** 读屏：强调色色块的名称（按色板顺序，第 6 颗为玫瑰色）。 */
-    fun accentSwatchLabel(index: Int): String =
-        if (index == ACCENT_SWATCH_COUNT - 1) "强调色 玫瑰" else "强调色 ${index + 1}"
+    /** 强调色的名字，顺序与 GlassPalette.accentSwatches 一一对应。 */
+    val ACCENT_NAMES: List<String> = listOf("朱橙", "海蓝", "薄荷", "紫藤", "琥珀", "玫瑰")
+    const val ACCENT_COLUMNS = 3
+
+    /** 读屏：强调色色块的名称。 */
+    fun accentSwatchLabel(index: Int): String = "强调色 ${ACCENT_NAMES[index]}"
+
+    /**
+     * 现在生效的强调色叫什么。优先级与 [ThemeAccentResolver] 相同：自己选的 > 照片取色 > 皮肤默认；
+     * [index] 是所选颜色在色板里的位置，旧版本存下的其他颜色找不到位置（-1），如实写「自选」。
+     */
+    fun accentStatus(chosen: Boolean, index: Int, fromPhoto: Boolean, skin: String): String = when {
+        chosen -> ACCENT_NAMES.getOrNull(index) ?: "自选"
+        fromPhoto -> "取自照片"
+        skin == "clay" -> "默认 · 陶土"
+        else -> "默认 · 珊瑚"
+    }
 
     /** 读屏：可折叠区域的状态与点击动作。 */
     fun expandState(open: Boolean): String = if (open) "已展开" else "已收起"
     fun expandAction(open: Boolean, what: String): String = (if (open) "收起" else "展开") + what
+}
+
+/**
+ * 【T-119】深浅模式：两张海景卡各代表一种固定模式，「跟随系统」是独立开关。
+ * 跟随系统时，勾打在此刻真正生效的那一张上；点任意一张都会固定下来。
+ */
+object ThemeModePolicy {
+    const val AUTO = "auto"
+    val SCENES: List<String> = listOf("light", "dark")
+
+    /** 只有明确存了浅色或深色才算固定，其余（含读不懂的旧值）都按跟随系统处理。 */
+    fun followsSystem(saved: String): Boolean = saved !in SCENES
+
+    /** 勾在哪一张上：[effective] 是界面此刻真正使用的模式。 */
+    fun shown(saved: String, effective: String): String = if (followsSystem(saved)) effective else saved
+
+    /** 关掉「跟随系统」时停在当前的样子，画面不跳变。 */
+    fun afterToggle(followSystem: Boolean, effective: String): String = if (followSystem) AUTO else effective
 }

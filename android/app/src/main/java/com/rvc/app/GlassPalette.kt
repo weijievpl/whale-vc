@@ -297,6 +297,19 @@ object GlassPalette {
         }
     }
 
+    // ===================== T-119：设置页日夜海景与强调色 =====================
+
+    /** 海景卡的天空（上 → 海平线）、海水与日月。画的是「选了会怎样」，所以不随当前深浅变化。 */
+    fun sceneSky(day: Boolean): Pair<Color, Color> =
+        if (day) Color(0xFF81D0FD) to Color(0xFFE8EEFF) else Color(0xFF162047) to Color(0xFF625CD5)
+    fun sceneSea(day: Boolean): Color = if (day) Color(0xFF4070EC) else Color(0xFF2438A0)
+    fun sceneSun(day: Boolean): Color = if (day) Color(0xFFFFF2B7) else Color(0xFFFDFAFF)
+
+    /** 设置页可选的强调色，顺序与 SettingsGeometry.ACCENT_NAMES 对应；默认的珊瑚 / 陶土在 [ThemeAccentResolver]。 */
+    fun accentSwatches(): List<Color> = List(5) { accentForRole(it) } + ThemeSwatchRose
+    /** 色块上的对勾：深浅两种墨色里对比更高的那一种。 */
+    fun swatchCheckInk(swatch: Color): Color = Color(WhaleDynamicPalettePolicy.bestOnColorArgb(swatch.toArgb()))
+
     /** 磨砂卡片表面：半透明 + 顶部高光描边由 GlassCard 画。 */
     fun cardSurface(): Color = when (skin) {
         "eng" -> Surface
@@ -777,7 +790,7 @@ object GlassPalette {
     fun filterChipSelectedRim(): Color = Primary.copy(alpha = if (isLight()) .30f else .36f)
     fun filterChipSelectedInk(): Color = PrimaryInk
     /**
-     * 【T-111】分段控件（机架分段 / 音色来源 / 录音方式 / 深浅模式 / 注入方式）共用一套：
+     * 【T-111】分段控件（机架分段 / 音色来源 / 录音方式 / 注入方式）共用一套：
      * 中性槽里浮一枚滑块，选中靠明度与字重，不靠主色。槽用半透明中性底，放在页面、卡片、抽屉上都比底色深一档。
      */
     fun segmentTrackBg(): Color = neutralFill()

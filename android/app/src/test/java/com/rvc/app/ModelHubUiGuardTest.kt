@@ -122,8 +122,8 @@ class ModelHubUiGuardTest {
         val settings = source("GlassSettingsScreen.kt")
         val vm = source("RvcViewModel.kt")
         val vmic = source("GlassVmicScreen.kt")
-        assertTrue(settings.contains("val outerShape = GlassPalette.PillShape"))
-        assertTrue(settings.contains("val thumbShape = GlassPalette.PillShape"))
+        assertTrue("T-119：深浅模式改为海景双卡，圆角跟随皮肤", settings.contains("ThemeSceneCards(themeMode) { mode ->"))
+        assertTrue(source("ThemeSceneCards.kt").contains("val shape = RoundedCornerShape(GlassPalette.cardRadius().dp)"))
         assertTrue(vm.contains("ShizukuSelfTestPolicy.evaluate("))
         assertTrue(vmic.contains("按需待命：目标 App 开麦时自动接管注入轨"))
     }
