@@ -1,18 +1,18 @@
 # 鲸变 · WhaleVC
 
-[![Release: v0.9.5](https://img.shields.io/badge/Release-v0.9.5-brightgreen.svg)](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.5)
+[![Release: v0.9.6](https://img.shields.io/badge/Release-v0.9.6-brightgreen.svg)](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.6)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![Platform: Android 10+](https://img.shields.io/badge/Platform-Android%2010%2B-green.svg)](https://developer.android.com)
-[![Tests: 1661 @Test](https://img.shields.io/badge/Tests-1661%20%40Test-green.svg)](tools/ci-assert-tests.py)
+[![Tests: 1965 @Test](https://img.shields.io/badge/Tests-1965%20%40Test-green.svg)](tools/ci-assert-tests.py)
 [![16KB ELF: 8/8](https://img.shields.io/badge/arm64%2016KB%20ELF-8%2F8%20PASS-purple.svg)](tools/check-16kb-elf.py)
-[![APK: 15.5 MiB](https://img.shields.io/badge/APK-15.5%20MiB-blue.svg)](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.5)
+[![APK: 15.5 MiB](https://img.shields.io/badge/APK-15.5%20MiB-blue.svg)](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.6)
 [![English README](https://img.shields.io/badge/README-English-blue.svg)](README_EN.md)
 
 **安卓端本地实时 AI 变声器（GPL-3.0 开源免费）。**
 说话的同时，手机在本地把你的声音实时转换成任意 RVC 音色：**不上传音频、不设账号**。变声后的声音通过 **Shizuku 免 Root** 或 **Root** 虚拟麦克风注入，实时送进微信 / QQ / 抖音 / 游戏 / 连麦 / 直播等录音应用；两者都不可用时，自动回退为本机试听。
 
 > [!NOTE]
-> 最新正式版 **[v0.9.5](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.5)**（`versionCode 258`）。本 README 以 `main` 分支源码为准，逐版变化见 [CHANGELOG](CHANGELOG.md)。
+> 最新正式版 **[v0.9.6](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.6)**（`versionCode 259`）。本 README 以 `main` 分支源码为准，逐版变化见 [CHANGELOG](CHANGELOG.md)。
 > 文中真机数据均来自 **小米 15 Pro（骁龙 8 至尊版）/ Android 17**，不代表所有机型。
 
 ---
@@ -20,7 +20,7 @@
 ## 1 分钟上手
 
 1. **安装**
-   - 正式版：从 [v0.9.5 Release](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.5) 下载官方签名 `app-release.apk`（包名 `com.whalevc.app`，约 15.5 MiB，支持应用内 OTA 并校验 SHA-256）。
+   - 正式版：从 [v0.9.6 Release](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.6) 下载官方签名 `app-release.apk`（包名 `com.whalevc.app`，约 15.5 MiB，支持应用内 OTA 并校验 SHA-256）。
    - 尝鲜 `main`：打开任意一次成功的 [`verify` 工作流运行](https://github.com/weijievpl/whale-vc/actions/workflows/verify.yml)，下载 `design-preview-apk` 产物（包名 `com.whalevc.design`，可与正式版共存，保留 7 天）。
 2. **授权**：按首次引导授予麦克风、通知、后台电池无限制等权限；免 Root 注入需要先运行官方 [Shizuku](https://github.com/RikkaApps/Shizuku)。
 3. **基础模型**：「设置 → 原生引擎」下载或本地导入 `HuBERT` 与 `RMVPE`（只在你主动点击时联网）。
@@ -101,7 +101,7 @@
 
 ### 7. 工程与合规护栏
 
-- **1,661 条源码 `@Test`**，CI 棘轮门禁（`tools/ci-assert-tests.py` 的 `DEFAULT_MIN_TESTS`）**只升不降**，并校验 JUnit 实际执行数等于源码 `@Test` 数。
+- **1,965 条源码 `@Test`**，CI 棘轮门禁（`tools/ci-assert-tests.py` 的 `DEFAULT_MIN_TESTS`）**只升不降**，并校验 JUnit 实际执行数等于源码 `@Test` 数。
 - **arm64 全部 8 个 `.so` 16 KB ELF 页对齐**（`tools/check-16kb-elf.py`），两个构建变体与正式包都校验。
 - 正式包由 `release.yml` 云端签名：可信提交校验 → 版本一致性闸门 → 单测 → 签名 → `apksigner` / 包信息 / 16 KB ELF 自检 → 发布；构建与发布分 Job 隔离。
 - CI 密钥扫描、护栏脚本正反例自测；源码守卫禁止恢复全屏模糊、禁止在 `GlassPalette.kt` 之外新增裸色值、禁止无障碍服务、禁止点击无效果的装饰按钮或假试听。

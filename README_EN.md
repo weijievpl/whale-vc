@@ -1,11 +1,11 @@
 # WhaleVC — Real-Time AI Voice Changer for Android
 
-[![Release: v0.9.5](https://img.shields.io/badge/Release-v0.9.5-brightgreen.svg)](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.5)
+[![Release: v0.9.6](https://img.shields.io/badge/Release-v0.9.6-brightgreen.svg)](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.6)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![Platform: Android 10+](https://img.shields.io/badge/Platform-Android%2010%2B-green.svg)](https://developer.android.com)
-[![Tests: 1661 @Test](https://img.shields.io/badge/Tests-1661%20%40Test-green.svg)](tools/ci-assert-tests.py)
+[![Tests: 1965 @Test](https://img.shields.io/badge/Tests-1965%20%40Test-green.svg)](tools/ci-assert-tests.py)
 [![16KB ELF: 8/8](https://img.shields.io/badge/arm64%2016KB%20ELF-8%2F8%20PASS-purple.svg)](tools/check-16kb-elf.py)
-[![APK: 15.5 MiB](https://img.shields.io/badge/APK-15.5%20MiB-blue.svg)](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.5)
+[![APK: 15.5 MiB](https://img.shields.io/badge/APK-15.5%20MiB-blue.svg)](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.6)
 [![中文 README](https://img.shields.io/badge/README-%E4%B8%AD%E6%96%87-blue.svg)](README.md)
 
 **A local, real-time AI voice changer for Android, free and open source under GPL-3.0.**
@@ -13,7 +13,7 @@
 WhaleVC converts your voice into any RVC voice model as you speak — entirely on the phone, with **no audio uploads and no account**. Through **rootless Shizuku** or **Root** virtual-microphone injection, the converted voice goes straight into apps such as WeChat, QQ, Douyin, games, voice chat, and live streaming. When neither injection path is available, it falls back to local monitoring.
 
 > [!NOTE]
-> The latest release is **[v0.9.5](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.5)** (`versionCode 258`). This README describes the `main` branch; see [CHANGELOG](CHANGELOG.md) (Chinese) for per-version changes.
+> The latest release is **[v0.9.6](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.6)** (`versionCode 259`). This README describes the `main` branch; see [CHANGELOG](CHANGELOG.md) (Chinese) for per-version changes.
 > All on-device measurements come from a **Xiaomi 15 Pro (Snapdragon 8 Elite) on Android 17** and are not a cross-device guarantee.
 
 ---
@@ -21,7 +21,7 @@ WhaleVC converts your voice into any RVC voice model as you speak — entirely o
 ## Quick Start
 
 1. **Install**
-   - Release: download the officially signed `app-release.apk` from [v0.9.5](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.5) (package `com.whalevc.app`, about 15.5 MiB; in-app OTA updates verify SHA-256).
+   - Release: download the officially signed `app-release.apk` from [v0.9.6](https://github.com/weijievpl/whale-vc/releases/tag/v0.9.6) (package `com.whalevc.app`, about 15.5 MiB; in-app OTA updates verify SHA-256).
    - Try `main`: open a successful [verify workflow run](https://github.com/weijievpl/whale-vc/actions/workflows/verify.yml) and download the `design-preview-apk` artifact (package `com.whalevc.design`; installs alongside the release build and is kept for 7 days).
 2. **Grant permissions** following the first-run guide: microphone, notifications, and unrestricted background battery. Rootless injection also requires [Shizuku](https://github.com/RikkaApps/Shizuku).
 3. **Install base models** in *Settings → Native engine*: download or import `HuBERT` and `RMVPE` locally. Network access happens only when you initiate it.
@@ -102,7 +102,7 @@ WhaleVC converts your voice into any RVC voice model as you speak — entirely o
 
 ### 7. Engineering and compliance guards
 
-- **1,661 source `@Test`s**, with a CI ratchet (`DEFAULT_MIN_TESTS` in `tools/ci-assert-tests.py`) that only goes up and checks that executed JUnit tests equal the source `@Test` count.
+- **1,965 source `@Test`s**, with a CI ratchet (`DEFAULT_MIN_TESTS` in `tools/ci-assert-tests.py`) that only goes up and checks that executed JUnit tests equal the source `@Test` count.
 - **16 KB ELF page alignment for all 8 arm64 `.so` files** (`tools/check-16kb-elf.py`), checked for both build variants and the release APK.
 - Release APKs are signed in the cloud by `release.yml`: trusted-commit check → version consistency gate → unit tests → signing → `apksigner` / badging / 16 KB ELF self-check → publish, with build and publish isolated in separate jobs.
 - CI secret scanning and guard-script self-tests; source guards forbid full-screen blur, bare color values outside `GlassPalette.kt`, accessibility services, and decorative buttons or fake previews that do nothing.
