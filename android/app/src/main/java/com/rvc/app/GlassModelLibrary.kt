@@ -1,11 +1,13 @@
 /* Copyright (C) 2026 WhaleVC contributors; SPDX-License-Identifier: GPL-3.0-only */
 package com.rvc.app
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,7 +42,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
@@ -208,7 +209,7 @@ internal fun ModelFilterButton(
                 Box(
                     Modifier
                         .widthIn(max = G.FILTER_POPUP_MAX_WIDTH_DP.dp)
-                        .shadow(12.dp, panel, ambientColor = GlassPalette.miniBarShadow(), spotColor = GlassPalette.miniBarShadow())
+                        .materialShadow(12.dp, panel, GlassPalette.miniBarShadow())
                         .clip(panel)
                         .background(GlassPalette.sheetSurface())
                         .border(1.dp, GlassPalette.sheetRim(), panel)
@@ -282,15 +283,21 @@ internal fun ModelCoverCard(
     // 外框与封面隔 8dp 内边距同心；工程皮肤两者一起收紧，不再是一排仪器卡里混进大圆角。
     val cardShape = RoundedCornerShape(GlassPalette.coverCardRadius().dp)
     val coverShape = RoundedCornerShape(GlassPalette.coverRadius().dp)
+    val rim = if (selected) 2.dp else 1.dp
+    val interaction = remember { MutableInteractionSource() }
     Column(
         modifier.fillMaxWidth().clip(cardShape)
             .background(GlassPalette.libraryCardSurface())
+            .materialEdge(cardShape, rim)
             .border(
-                width = if (selected) 2.dp else 1.dp,
+                width = rim,
                 color = if (selected) GlassPalette.librarySelectedRim() else GlassPalette.libraryCardRim(),
                 shape = cardShape,
             )
+            .materialPress(cardShape, interaction, rim)
             .combinedClickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
                 role = Role.Button,
                 onClickLabel = onClickLabel,
                 onLongClick = onMenu,
@@ -541,9 +548,10 @@ internal fun LibraryTaskBar(task: LibraryTaskPolicy.Task, onCancel: () -> Unit, 
     val shape = WhaleRadius.Large
     Row(
         modifier.fillMaxWidth().height(G.MINI_BAR_HEIGHT_DP.dp)
-            .shadow(12.dp, shape, ambientColor = GlassPalette.miniBarShadow(), spotColor = GlassPalette.miniBarShadow())
+            .materialShadow(12.dp, shape, GlassPalette.miniBarShadow())
             .clip(shape)
             .background(GlassPalette.miniBarBg())
+            .materialEdge(shape, rim = 1.dp)
             .border(1.dp, GlassPalette.miniBarRim(), shape)
             .semantics(mergeDescendants = true) {
                 progressBarRangeInfo = ProgressBarRangeInfo(task.percent / 100f, 0f..1f)
@@ -654,9 +662,10 @@ internal fun CurrentVoiceMiniBar(
     val name = voiceDisplayName(role.name)
     Row(
         modifier.fillMaxWidth().height(G.MINI_BAR_HEIGHT_DP.dp)
-            .shadow(12.dp, shape, ambientColor = GlassPalette.miniBarShadow(), spotColor = GlassPalette.miniBarShadow())
+            .materialShadow(12.dp, shape, GlassPalette.miniBarShadow())
             .clip(shape)
             .background(GlassPalette.miniBarBg())
+            .materialEdge(shape, rim = 1.dp)
             .border(1.dp, GlassPalette.miniBarRim(), shape)
             .padding(start = 8.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,

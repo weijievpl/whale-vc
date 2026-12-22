@@ -26,8 +26,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
@@ -58,12 +59,7 @@ import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
 import top.yukonga.miuix.kmp.basic.Text
 
-/**
- * T-119 总线主卡的光晕：从右上角（插画那一侧）铺开，静态渐变，零模糊。
- * 半径按封面大小取（[BusHomeGeometry.heroGlowRadiusDp]），最亮的一段只落在插画后面；
- * 音色名、状态与波形图例所在的位置最多只剩 [GlassPalette.heroGlowSoft] 那一层，字色推导已把它算进去。
- */
-internal fun Modifier.busHeroGlow(radiusDp: Float): Modifier = drawWithCache {
+private val HeroGlowDraw: CacheDrawScope.(Float) -> DrawResult = { radiusDp ->
     val glow = Brush.radialGradient(
         0f to GlassPalette.heroGlowPeak(),
         .5f to GlassPalette.heroGlowSoft(),
@@ -73,6 +69,15 @@ internal fun Modifier.busHeroGlow(radiusDp: Float): Modifier = drawWithCache {
     )
     onDrawBehind { drawRect(glow) }
 }
+
+/**
+ * T-119 总线主卡的光晕：从右上角（插画那一侧）铺开，静态渐变，零模糊。
+ * 半径按封面大小取（[BusHomeGeometry.heroGlowRadiusDp]），最亮的一段只落在插画后面；
+ * 音色名、状态与波形图例所在的位置最多只剩 [GlassPalette.heroGlowSoft] 那一层，字色推导已把它算进去。
+ * 【T-121】画笔按半径缓存，主卡重组时不重建；纯平档不铺。
+ */
+internal fun Modifier.busHeroGlow(radiusDp: Float): Modifier =
+    if (GlassPalette.flatMaterial()) this else drawCached(radiusDp, HeroGlowDraw)
 
 /**
  * T-119 启动失败恢复卡：在主卡上方占自己的一行，不浮在页面上，也就不会压住右上角的通道胶囊。

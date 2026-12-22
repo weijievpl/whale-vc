@@ -49,7 +49,7 @@ class FloatingBarPassThroughTest {
         val shell = source("GlassAppShell.kt")
         val holder = shell.substringAfter("// 【镂空悬浮底栏】这一层只负责把胶囊摆到位").substringBefore("WhaleSlidingBottomBar(\n").substringAfter("Box(\n")
         assertTrue(holder.contains(".align(Alignment.BottomCenter)") && holder.contains(".navigationBarsPadding()"))
-        for (paint in listOf("background(", "drawWithCache", "drawBehind", "drawWithContent", "Brush", "border(", ".shadow(", "Edge")) {
+        for (paint in listOf("background(", "drawWithCache", "drawCached", "drawBehind", "drawWithContent", "Brush", "border(", ".shadow(", "Shadow(", "Edge")) {
             assertFalse("胶囊外面不得再铺一块底色或收边带：$paint", holder.contains(paint))
         }
         for (gone in listOf("floatingBarEdge", "EDGE_FADE")) for (file in listOf("GlassAppShell.kt", "GlassPalette.kt", "FloatingBarGeometry.kt")) {
@@ -87,8 +87,9 @@ class FloatingBarPassThroughTest {
         assertTrue(library.contains("bottom = ModelLibraryGeometry.gridBottomPaddingDp(miniBarVisible, barClearanceDp).dp"))
         assertFalse("浮条不再贴着页面底边（会钻到胶囊下面）", library.contains(".padding(bottom = ModelLibraryGeometry.MINI_BAR_GAP_DP.dp)"))
         val bar = File(root, "ui/liquid/WhaleSlidingBottomBar.kt").readText()
-        val shadow = bar.indexOf(".shadow(14.dp, RoundedCornerShape(32.dp)")
-        assertTrue("轻阴影画在裁切之外", shadow >= 0 && shadow < bar.indexOf(".clip(RoundedCornerShape(32.dp))", shadow))
+        assertTrue(bar.contains("val barShape = RoundedCornerShape(32.dp)"))
+        val shadow = bar.indexOf(".materialShadow(14.dp, barShape, ")
+        assertTrue("轻阴影画在裁切之外", shadow >= 0 && shadow < bar.indexOf(".clip(barShape)", shadow))
         val fill = source("GlassPalette.kt").substringAfter("private fun capsuleTop(): Color").substringBefore("fun liquidCapsuleRimBrush()")
         assertTrue("上下两端都用同一个不透明度", fill.contains("listOf(capsuleTop().copy(alpha = alpha), Surface.copy(alpha = alpha))"))
         assertFalse(fill.contains("Color(0x"))

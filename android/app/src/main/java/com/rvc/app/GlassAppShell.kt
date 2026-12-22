@@ -297,8 +297,16 @@ fun GlassAppShell(
             ),
         )
     }
-    remember(skin, resolvedThemeMode, themeAccent) {
-        GlassPalette.applyTheme(skin, resolvedThemeMode, themeAccent)
+    // T-121 材质档：手机能到哪一档启动时看一次，省电模式、材质与减弱动效再往下压；和主题在同一个快照里落位。
+    val materialDevice = remember(themeContext) { MaterialTierMonitor.device(themeContext) }
+    val powerSaverAtStart = remember(themeContext) { MaterialTierMonitor.powerSaverOn(themeContext) }
+    val powerSaverChanges = remember(themeContext) { MaterialTierMonitor.powerSaver(themeContext) }
+    val powerSaver by powerSaverChanges.collectAsStateWithLifecycle(initialValue = powerSaverAtStart)
+    val material = remember(materialDevice, skin, powerSaver, reduceMotion) {
+        MaterialTierPolicy.resolve(materialDevice, skin, powerSaver, reduceMotion)
+    }
+    remember(skin, resolvedThemeMode, themeAccent, material) {
+        GlassPalette.applyTheme(skin, resolvedThemeMode, themeAccent, material)
         themeAccent
     }
     // Glass 主题不等于 XML 宿主主题；切换时必须同步状态栏/导航栏图标的明暗。
@@ -341,8 +349,7 @@ fun GlassAppShell(
         Box(
             modifier = Modifier
                 .then(if (wide) Modifier.width(containerWidthDp) else Modifier.fillMaxWidth())
-                .fillMaxHeight()
-                .background(GlassPalette.Bg),
+                .fillMaxHeight(),
         ) {
         val photo = themePhoto
         if (photo != null) {
@@ -372,18 +379,12 @@ fun GlassAppShell(
                 }
             }.collect()
         }
-        val animatedSurface by animateColorAsState(
-            targetValue = GlassPalette.Surface,
-            animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(280),
-            label = "glass-surface-color",
-        )
         // 120Hz foreground: keep the page backing surface static. The old animated
         // aurora, grain and backdrop capture continuously invalidated full-screen layers.
-        // 液态玻璃且无自定义照片：静态多彩雾面（drawWithCache 缓存画笔，零动画）；其余皮肤保持纯色底。
+        // 液态玻璃且无自定义照片：静态多彩雾面（drawWithCache 缓存画笔，零动画）。其余皮肤露出最外层的页面底色 Bg；
+        // T-121 撤掉了这里原先多铺的一层 Surface：它和卡片同色，工程 / 哑光浅色里卡片会融进页面。
         if (FrostFogTokens.enabled(skin, hasCustomPhoto = photo != null)) {
             Box(Modifier.fillMaxSize().frostFogBackground())
-        } else if (photo == null) {
-            Box(Modifier.fillMaxSize().background(animatedSurface))
         }
 
         Box(

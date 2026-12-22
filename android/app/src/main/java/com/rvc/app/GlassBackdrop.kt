@@ -1,24 +1,16 @@
 package com.rvc.app
 
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.CacheDrawScope
 import androidx.compose.ui.draw.DrawResult
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -39,176 +31,145 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import kotlin.math.roundToInt
 
-/** 内凹仪器槽：WaveScope、DSP 曲线、延迟时间轴与微参数芯片共用的三材质内凹面板。 */
-@Composable
-fun Modifier.glassWell(shape: Shape = androidx.compose.foundation.shape.RoundedCornerShape(GlassPalette.wellRadius().dp)): Modifier {
-    val light = GlassPalette.themeMode == "light"
-    val clay = GlassPalette.skin == "clay"
-    val bg = GlassPalette.wellBackground()
-    val borderCol = GlassPalette.wellBorder()
-    val topShade = GlassPalette.wellTopShade()
-    val botHighlight = GlassPalette.wellBottomHighlight()
-    return this
-        .clip(shape)
-        .background(bg)
-        .drawBehind {
-            drawRect(
-                Brush.verticalGradient(
-                    listOf(topShade, Color.Transparent),
-                    endY = 10.dp.toPx(),
-                ),
-            )
-            drawLine(
-                botHighlight,
-                Offset(12.dp.toPx(), size.height - .5.dp.toPx()),
-                Offset(size.width - 12.dp.toPx(), size.height - .5.dp.toPx()),
-                .8.dp.toPx(),
-            )
-        }
-        .border(1.dp, borderCol, shape)
+/** 陶土面的倒角：顶部柔光枕面、左上暖白到右下暖暗的一圈，状态变化时再叠一圈强调描边。 */
+private data class ClayBevel(val radius: Dp, val pillow: Color, val light: Color, val dark: Color, val accent: Color?)
+
+private val ClayBevelDraw: CacheDrawScope.(ClayBevel) -> DrawResult = { clay ->
+    val corner = CornerRadius(clay.radius.toPx())
+    val band = Size(size.width, 16.dp.toPx())
+    val pillow = Brush.verticalGradient(listOf(clay.pillow, Color.Transparent), endY = band.height)
+    val bevel = Brush.linearGradient(listOf(clay.light, Color.Transparent, clay.dark), Offset.Zero, Offset(size.width, size.height))
+    val bevelLine = Stroke(1.4.dp.toPx())
+    val accentLine = Stroke(1.25.dp.toPx())
+    onDrawBehind {
+        drawRect(pillow, size = band)
+        drawRoundRect(brush = bevel, cornerRadius = corner, style = bevelLine)
+        if (clay.accent != null) drawRoundRect(color = clay.accent, cornerRadius = corner, style = accentLine)
+    }
 }
 
-/** 哑光软质立体陶土表面：柔和双层落影 + 暖陶渐变 + 顶部柔光枕面 + 左上暖象牙倒角高光 + 右下暗部轮廓。 */
-@Composable
+/**
+ * 哑光软质立体陶土表面：柔和双层落影 + 暖陶渐变 + 顶部柔光枕面 + 左上暖象牙倒角高光 + 右下暗部轮廓。
+ * 【T-121】画笔与描边按值缓存，重组和重绘都不再新建；纯平档只剩一层实色加一圈细线。
+ */
 fun Modifier.claySculptedSurface(
     shape: Shape,
     radiusDp: Dp = GlassPalette.RBig.dp,
     elevation: Dp = 8.dp,
     accentRim: Color? = null,
 ): Modifier {
+    if (GlassPalette.flatMaterial()) return flatPanel(shape, accentRim ?: GlassPalette.LineStrong)
     val light = GlassPalette.themeMode == "light"
-    val clayColors = GlassPalette.claySurfaceColors()
     val bevelTop = GlassPalette.clayBevelTop()
-    val bevelBot = GlassPalette.clayBevelBottom()
     val shadowCol = if (light) GlassPalette.ClayShadow.copy(alpha = .40f) else Color.Black.copy(alpha = .58f)
     return this
-        .shadow(elevation, shape, ambientColor = shadowCol, spotColor = shadowCol)
+        .materialShadow(elevation, shape, shadowCol)
         .clip(shape)
-        .background(Brush.verticalGradient(clayColors))
-        .drawBehind {
-            val cr = androidx.compose.ui.geometry.CornerRadius(radiusDp.toPx())
-            // 顶部柔光枕面（塑造温润陶瓷弧度）
-            drawRect(
-                Brush.verticalGradient(
-                    listOf(bevelTop.copy(alpha = if (light) .52f else .16f), Color.Transparent),
-                    endY = 16.dp.toPx(),
-                ),
-                size = androidx.compose.ui.geometry.Size(size.width, 16.dp.toPx()),
-            )
-            // 左上暖白高光 -> 右下暖暗边
-            drawRoundRect(
-                brush = Brush.linearGradient(
-                    listOf(bevelTop, Color.Transparent, bevelBot),
-                    Offset.Zero,
-                    Offset(size.width, size.height),
-                ),
-                cornerRadius = cr,
-                style = Stroke(1.4.dp.toPx()),
-            )
-            if (accentRim != null && accentRim != Color.Transparent) {
-                drawRoundRect(color = accentRim, cornerRadius = cr, style = Stroke(1.25.dp.toPx()))
-            }
-        }
+        .background(Brush.verticalGradient(GlassPalette.claySurfaceColors()))
+        .drawCached(
+            ClayBevel(radiusDp, bevelTop.copy(alpha = if (light) .52f else .16f), bevelTop, GlassPalette.clayBevelBottom(), accentRim),
+            ClayBevelDraw,
+        )
 }
 
-/** 工程精密仪器面板：收紧机械圆角 + 1dp 精准细线边框 + 阳极氧化金属顶高光（Hero 带顶部珊瑚标尺与精密角标）。 */
-@Composable
+/** 工程面板的细节：顶高光线、外框，主机面板再加一根居中刻度条（[scale] 非空时）和两侧微刻。 */
+private data class EngPanel(val radius: Dp, val highlight: Color, val rim: Color, val scale: Color?, val tick: Color)
+
+private val EngPanelDraw: CacheDrawScope.(EngPanel) -> DrawResult = { eng ->
+    val radius = eng.radius.toPx()
+    val hairline = 1.dp.toPx()
+    val topY = .8.dp.toPx()
+    val rimLine = Stroke(hairline)
+    // 工程主机面板顶部居中精密珊瑚刻度条 + 两侧极淡校准微刻
+    val bar = Size(36.dp.toPx(), 2.5.dp.toPx())
+    val barLeft = (size.width - bar.width) / 2f
+    val barCorner = CornerRadius(1.5.dp.toPx())
+    val gap = 14.dp.toPx()
+    val tick = 4.dp.toPx()
+    val tickWidth = 1.2.dp.toPx()
+    onDrawBehind {
+        drawLine(eng.highlight, Offset(radius, topY), Offset(size.width - radius, topY), hairline)
+        if (eng.scale != null) {
+            drawRoundRect(color = eng.scale, topLeft = Offset(barLeft, 0f), size = bar, cornerRadius = barCorner)
+            drawLine(eng.tick, Offset(barLeft - gap, hairline), Offset(barLeft - gap + tick, hairline), tickWidth)
+            drawLine(eng.tick, Offset(barLeft + bar.width + gap - tick, hairline), Offset(barLeft + bar.width + gap, hairline), tickWidth)
+        }
+        drawRoundRect(color = eng.rim, cornerRadius = CornerRadius(radius), style = rimLine)
+    }
+}
+
+/**
+ * 工程精密仪器面板：收紧机械圆角 + 1dp 精准细线边框 + 阳极氧化金属顶高光（Hero 带顶部珊瑚标尺与精密角标）。
+ * 【T-121】几何与描边按值缓存；纯平档只剩一层实色加一圈细线。
+ */
 fun Modifier.engPanelSurface(
     shape: Shape,
     radiusDp: Dp = 14.dp,
     rimColor: Color = GlassPalette.LineStrong,
     isHero: Boolean = false,
 ): Modifier {
+    if (GlassPalette.flatMaterial()) return flatPanel(shape, rimColor)
     val light = GlassPalette.themeMode == "light"
-    val engColors = GlassPalette.engSurfaceColors()
-    val topHighlight = if (light) Color.White else Color.White.copy(alpha = .11f)
-    val accent = GlassPalette.Primary
-    val elevation = if (isHero) (if (light) 3.dp else 0.dp) else (if (light) 1.dp else 0.dp)
-    val shadowCol = GlassPalette.EngLightShadow
+    val elevation = if (!light) 0.dp else if (isHero) 3.dp else 1.dp
+    val panel = EngPanel(
+        radius = radiusDp,
+        highlight = if (light) Color.White else Color.White.copy(alpha = .11f),
+        rim = rimColor,
+        scale = if (isHero) GlassPalette.Primary.copy(alpha = if (light) .76f else .88f) else null,
+        tick = rimColor.copy(alpha = if (light) .55f else .42f),
+    )
     return this
-        .then(if (elevation > 0.dp) Modifier.shadow(elevation, shape, ambientColor = shadowCol, spotColor = shadowCol) else Modifier)
+        .materialShadow(elevation, shape, GlassPalette.EngLightShadow)
         .clip(shape)
-        .background(Brush.verticalGradient(engColors))
-        .drawBehind {
-            val cr = androidx.compose.ui.geometry.CornerRadius(radiusDp.toPx())
-            drawLine(
-                color = topHighlight,
-                start = Offset(radiusDp.toPx(), .8.dp.toPx()),
-                end = Offset(size.width - radiusDp.toPx(), .8.dp.toPx()),
-                strokeWidth = 1.dp.toPx(),
-            )
-            if (isHero) {
-                // 工程主机面板顶部居中精密珊瑚刻度条 + 两侧极淡校准微刻
-                val barW = 36.dp.toPx()
-                val left = (size.width - barW) / 2f
-                drawRoundRect(
-                    color = accent.copy(alpha = if (light) .76f else .88f),
-                    topLeft = Offset(left, 0f),
-                    size = androidx.compose.ui.geometry.Size(barW, 2.5.dp.toPx()),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.5.dp.toPx()),
-                )
-                val tickCol = rimColor.copy(alpha = if (light) .55f else .42f)
-                val tickGap = 14.dp.toPx()
-                val tickLen = 4.dp.toPx()
-                drawLine(tickCol, Offset(left - tickGap, 1.dp.toPx()), Offset(left - tickGap + tickLen, 1.dp.toPx()), 1.2.dp.toPx())
-                drawLine(tickCol, Offset(left + barW + tickGap - tickLen, 1.dp.toPx()), Offset(left + barW + tickGap, 1.dp.toPx()), 1.2.dp.toPx())
-            }
-            drawRoundRect(
-                color = rimColor,
-                cornerRadius = cr,
-                style = Stroke(1.dp.toPx()),
-            )
-        }
+        .background(Brush.verticalGradient(GlassPalette.engSurfaceColors()))
+        .drawCached(panel, EngPanelDraw)
 }
 
 fun Modifier.glassSelected(shape: Shape): Modifier =
     background(GlassPalette.selectedGlassFill(), shape)
         .border(1.5.dp, GlassPalette.selectedGlassRim(), shape)
 
-/** 固定珊瑚主操作面：不透明渐变、高光与轻染色外光，禁用态由调用方 alpha 处理。 */
-fun Modifier.primaryCoralSurface(shape: Shape): Modifier =
-    shadow(8.dp, shape, ambientColor = GlassPalette.Primary.copy(alpha = .24f), spotColor = GlassPalette.Primary.copy(alpha = .28f))
+/** 主按钮顶上的光泽：往下隐去的高光，加顶沿一道细亮线。 */
+private data class ButtonGloss(val sheen: Color, val depth: Float, val line: Color, val inset: Dp, val width: Dp)
+
+private val ButtonGlossDraw: CacheDrawScope.(ButtonGloss) -> DrawResult = { gloss ->
+    val sheen = Brush.verticalGradient(listOf(gloss.sheen, Color.Transparent), endY = size.height * gloss.depth)
+    val y = .75.dp.toPx()
+    val from = Offset(gloss.inset.toPx(), y)
+    val to = Offset(size.width - gloss.inset.toPx(), y)
+    val width = gloss.width.toPx()
+    onDrawBehind {
+        drawRect(sheen)
+        drawLine(gloss.line, from, to, width)
+    }
+}
+
+/** 固定珊瑚主操作面：不透明渐变、高光与轻染色外光，禁用态由调用方 alpha 处理；纯平档是一整块主色。 */
+fun Modifier.primaryCoralSurface(shape: Shape): Modifier = if (GlassPalette.flatMaterial()) {
+    clip(shape).background(GlassPalette.heroStartTop())
+} else {
+    materialShadow(8.dp, shape, GlassPalette.Primary.copy(alpha = .24f), GlassPalette.Primary.copy(alpha = .28f))
         .clip(shape)
         .background(Brush.verticalGradient(listOf(GlassPalette.heroStartTop(), GlassPalette.heroStartBottom())))
-        .drawBehind {
-            drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = .24f), Color.Transparent), endY = size.height * .48f))
-            drawLine(Color.White.copy(alpha = .48f), Offset(16.dp.toPx(), .75.dp.toPx()), Offset(size.width - 16.dp.toPx(), .75.dp.toPx()), 1.dp.toPx())
-        }
+        .drawCached(ButtonGloss(Color.White.copy(alpha = .24f), .48f, Color.White.copy(alpha = .48f), inset = 16.dp, width = 1.dp), ButtonGlossDraw)
+}
 
 /** 总线启停主操作面：待命态为光泽珊瑚渐变，运行态切换为高对比深曜石玻璃条（故障态叠危险色细边）。 */
 fun Modifier.heroCtaSurface(
     running: Boolean,
     fault: Boolean = false,
     shape: Shape = GlassPalette.PillShape,
-): Modifier = if (!running) {
-    primaryCoralSurface(shape)
-} else {
+): Modifier {
+    if (!running) return primaryCoralSurface(shape)
     val rim = if (fault) GlassPalette.Danger.copy(alpha = .75f) else GlassPalette.heroStopRim()
+    if (GlassPalette.flatMaterial()) return clip(shape).background(GlassPalette.heroStopTop()).border(1.dp, rim, shape)
     val shadowCol = if (fault) GlassPalette.Danger.copy(alpha = .28f) else Color.Black.copy(alpha = .32f)
-    shadow(8.dp, shape, ambientColor = shadowCol, spotColor = shadowCol)
+    return materialShadow(8.dp, shape, shadowCol)
         .clip(shape)
         .background(Brush.verticalGradient(listOf(GlassPalette.heroStopTop(), GlassPalette.heroStopBottom())))
-        .drawBehind {
-            drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = .11f), Color.Transparent), endY = size.height * .45f))
-            drawLine(Color.White.copy(alpha = .26f), Offset(18.dp.toPx(), .75.dp.toPx()), Offset(size.width - 18.dp.toPx(), .75.dp.toPx()), .9.dp.toPx())
-        }
+        .drawCached(ButtonGloss(Color.White.copy(alpha = .11f), .45f, Color.White.copy(alpha = .26f), inset = 18.dp, width = .9.dp), ButtonGlossDraw)
         .border(1.dp, rim, shape)
 }
-
-/** 横向右侧柔隐，避免横向滚动胶囊栏在右边缘生硬裁切箭头。 */
-fun Modifier.fadeHorizontalEnd(width: Dp = 24.dp): Modifier =
-    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    listOf(Color.Black, Color.Transparent),
-                    startX = (size.width - width.toPx()).coerceAtLeast(0f),
-                    endX = size.width,
-                ),
-                blendMode = BlendMode.DstIn,
-            )
-        }
 
 /** Debug-only safe prototype switch. The actual card image remains static until explicitly enabled. */
 object FrostTwinPrototype {
@@ -242,14 +203,19 @@ fun Modifier.frostFogBackground(): Modifier = graphicsLayer(FrostFogLayerBlock).
 private val FrostFogLayerBlock: GraphicsLayerScope.() -> Unit = {}
 
 private val FrostFogCacheBlock: CacheDrawScope.() -> DrawResult = {
-    val dstW = size.width.roundToInt().coerceAtLeast(1)
-    val dstH = size.height.roundToInt().coerceAtLeast(1)
-    val (bakeW, bakeH) = FrostFogTokens.bakeSize(dstW, dstH)
-    val baked = bakeFrostFog(bakeW, bakeH, GlassPalette.frostFogBase(), GlassPalette.frostFogBlobs())
-    val srcSize = IntSize(bakeW, bakeH)
-    val dstSize = IntSize(dstW, dstH)
-    onDrawBehind {
-        drawImage(baked, srcSize = srcSize, dstSize = dstSize, filterQuality = FilterQuality.Low)
+    if (!GlassPalette.flatMaterial()) {
+        val dstW = size.width.roundToInt().coerceAtLeast(1)
+        val dstH = size.height.roundToInt().coerceAtLeast(1)
+        val (bakeW, bakeH) = FrostFogTokens.bakeSize(dstW, dstH)
+        val baked = bakeFrostFog(bakeW, bakeH, GlassPalette.frostFogBase(), GlassPalette.frostFogBlobs())
+        val srcSize = IntSize(bakeW, bakeH)
+        val dstSize = IntSize(dstW, dstH)
+        onDrawBehind {
+            drawImage(baked, srcSize = srcSize, dstSize = dstSize, filterQuality = FilterQuality.Low)
+        }
+    } else {
+        // 【T-121】纯平档：不烘焙也不铺，露出外壳的页面底色。
+        onDrawBehind { }
     }
 }
 
