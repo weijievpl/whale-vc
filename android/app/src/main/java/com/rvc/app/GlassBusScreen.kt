@@ -55,7 +55,6 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -221,10 +220,12 @@ fun GlassBusScreen(
                         )
                         GlassEntrance(1) {
                             val heroRadDp = GlassPalette.heroRadius().dp
-                            val heroShape = com.kyant.capsule.ContinuousRoundedRectangle(
-                                heroRadDp,
-                                continuity = com.kyant.capsule.continuities.G2Continuity(),
-                            )
+                            val heroShape = remember(heroRadDp) {
+                                com.kyant.capsule.ContinuousRoundedRectangle(
+                                    heroRadDp,
+                                    continuity = com.kyant.capsule.continuities.G2Continuity(),
+                                )
+                            }
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -252,13 +253,11 @@ fun GlassBusScreen(
                                             )
                                             // 液态玻璃：不透明卡片底，柔光只来自下面那一层光晕。
                                             else -> Modifier
-                                                .then(
-                                                    if (heroElevation > 0.dp) Modifier.shadow(
-                                                        elevation = heroElevation,
-                                                        shape = heroShape,
-                                                        ambientColor = if (heroFault) GlassPalette.Danger.copy(alpha = .26f) else GlassPalette.Primary.copy(alpha = .24f),
-                                                        spotColor = if (running) (if (heroFault) GlassPalette.Danger.copy(alpha = .32f) else GlassPalette.Primary.copy(alpha = .32f)) else Color.Transparent,
-                                                    ) else Modifier,
+                                                .materialShadow(
+                                                    elevation = heroElevation,
+                                                    shape = heroShape,
+                                                    ambient = if (heroFault) GlassPalette.Danger.copy(alpha = .26f) else GlassPalette.Primary.copy(alpha = .24f),
+                                                    spot = if (running) (if (heroFault) GlassPalette.Danger.copy(alpha = .32f) else GlassPalette.Primary.copy(alpha = .32f)) else Color.Transparent,
                                                 )
                                                 .clip(heroShape)
                                                 .background(GlassPalette.Surface)
@@ -266,6 +265,7 @@ fun GlassBusScreen(
                                         },
                                     )
                                     .busHeroGlow(BusHomeGeometry.heroGlowRadiusDp(screenWidthDp))
+                                    .materialEdge(heroShape, rim = 1.dp)
                                     .padding(BusHomeGeometry.HERO_PADDING_DP.dp),
                                 verticalArrangement = Arrangement.spacedBy(BusHomeGeometry.HERO_INNER_SPACING_DP.dp),
                             ) {
@@ -440,6 +440,7 @@ fun GlassBusScreen(
                                     .fillMaxWidth()
                                     .clip(earShape)
                                     .background(GlassPalette.busToggleRowSurface())
+                                    .materialEdge(earShape, rim = 1.dp)
                                     .border(1.dp, GlassPalette.busToggleRowRim(earbackEnabled), earShape),
                             ) {
                                 Row(

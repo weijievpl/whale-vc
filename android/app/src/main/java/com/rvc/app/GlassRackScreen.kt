@@ -42,7 +42,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -466,16 +465,11 @@ fun GlassSwitch(
                 modifier = Modifier
                     .offset { androidx.compose.ui.unit.IntOffset(thumbX.roundToPx(), 3.dp.roundToPx()) }
                     .size(22.dp)
-                    .then(
-                        if (clay) Modifier.shadow(
-                            4.dp, CircleShape,
-                            ambientColor = GlassPalette.ClayShadow.copy(alpha = .56f),
-                            spotColor = GlassPalette.ClayShadow,
-                        ) else Modifier.shadow(
-                            2.5.dp, CircleShape,
-                            ambientColor = GlassPalette.switchThumbShadowAmbient(),
-                            spotColor = GlassPalette.switchThumbShadowSpot(),
-                        ),
+                    .materialShadow(
+                        elevation = if (clay) 4.dp else 2.5.dp,
+                        shape = CircleShape,
+                        ambient = if (clay) GlassPalette.ClayShadow.copy(alpha = .56f) else GlassPalette.switchThumbShadowAmbient(),
+                        spot = if (clay) GlassPalette.ClayShadow else GlassPalette.switchThumbShadowSpot(),
                     )
                     .clip(CircleShape)
                     .background(GlassPalette.switchThumb().copy(alpha = if (enabled) 1f else .55f))

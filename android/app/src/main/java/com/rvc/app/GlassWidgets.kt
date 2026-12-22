@@ -52,7 +52,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -116,9 +115,10 @@ fun Modifier.glassMaterialCard(
 ): Modifier {
     val radDp = GlassPalette.cardRadius().dp
     val effectiveShape = shape ?: RoundedCornerShape(radDp)
-    return if (GlassPalette.isLiquidGlass()) {
+    return if (GlassPalette.layeredGlass()) {
         this.clip(effectiveShape)
             .background(GlassPalette.liquidGlassCardBrush(), effectiveShape)
+            .materialEdge(effectiveShape, rim = 1.dp)
             .border(1.dp, GlassPalette.liquidGlassRimBrush(), effectiveShape)
     } else {
         this.clip(effectiveShape)
@@ -621,13 +621,11 @@ fun FlowNode(
             Box(
                 modifier = Modifier
                     .size(52.dp)
-                    .then(
-                        if (clay && state != FlowNodeState.Bypass) Modifier.shadow(
-                            4.dp,
-                            CircleShape,
-                            ambientColor = GlassPalette.ClayShadow.copy(alpha = .38f),
-                            spotColor = GlassPalette.ClayShadow.copy(alpha = .48f),
-                        ) else Modifier,
+                    .materialShadow(
+                        elevation = if (clay && state != FlowNodeState.Bypass) 4.dp else 0.dp,
+                        shape = CircleShape,
+                        ambient = GlassPalette.ClayShadow.copy(alpha = .38f),
+                        spot = GlassPalette.ClayShadow.copy(alpha = .48f),
                     )
                     .clip(CircleShape)
                     .background(nodeBackground)

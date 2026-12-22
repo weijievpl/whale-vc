@@ -298,6 +298,8 @@ fun GlassSettingsScreen(
                     SkinCard("frost", "液态玻璃", "高透 · 轻量高光", skin, vm::setGlassSkin)
                     SkinCard("clay", "哑光", "低绘制 · 轻量", skin, vm::setGlassSkin)
                 }
+                // T-121：材质档自动定，这里只如实说现在是哪一档、因为什么，不摆一个假开关。
+                Text(MaterialTierPolicy.caption(GlassPalette.material), fontSize = WhaleType.Caption, color = GlassPalette.groupFooterInk())
             }
         } }
 
@@ -1532,6 +1534,7 @@ private fun RowScope.SkinCard(
                     )
                 },
             )
+            .materialPress(cardShape, interaction, rim = 1.5.dp)
             // 阶段 2-3：三套皮肤是单选组，读屏报告选中态。
             .selectable(selected = on, interactionSource = interaction, indication = null, role = Role.RadioButton) {
                 onPick(id)

@@ -61,7 +61,7 @@ class BusHomeHybridTest {
             assertTrue("$screen dp：名字与状态在亮的那一半之外", BusHomeGeometry.HERO_PADDING_DP + cover + BusHomeGeometry.HERO_COVER_GAP_DP >= half)
             assertTrue("$screen dp：波形图例也在亮的那一半之外", BusHomeGeometry.HERO_PADDING_DP + cover + BusHomeGeometry.HERO_INNER_SPACING_DP >= half)
         }
-        val glow = src("BusHomeCards.kt").substringAfter("fun Modifier.busHeroGlow(").substringBefore("\n}\n")
+        val glow = src("BusHomeCards.kt").substringAfter("private val HeroGlowDraw").substringBefore("\n}\n")
         assertTrue(glow.contains(".5f to GlassPalette.heroGlowSoft(),") && glow.contains("center = Offset(size.width, 0f),"))
     }
 

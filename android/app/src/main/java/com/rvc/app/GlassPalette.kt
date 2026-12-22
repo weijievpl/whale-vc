@@ -108,6 +108,9 @@ object GlassPalette {
         private set
     var themeMode: String by mutableStateOf("dark")
         private set
+    /** 【T-121】当前材质档与原因（[MaterialTierPolicy]），由 [applyTheme] 和皮肤、深浅一起写入。 */
+    var material: MaterialDecision by mutableStateOf(MaterialDecision(MaterialTier.BALANCED, MaterialTierReason.DEVICE))
+        private set
     /** 主色上的文字/图标色：由 [ThemeAccentResolver] 按对比度推导，主色本身永不被改写。 */
     var OnPrimary: Color by mutableStateOf(Color(0xFFFFFFFF))
         private set
@@ -135,15 +138,16 @@ object GlassPalette {
 
     /**
      * 主题唯一写入口（PR-D2a）：只由 GlassAppShell 在子页面读取 token 之前调用一次。
-     * 皮肤底色、深浅与强调色在同一个快照里落位，不存在“先重置成珊瑚再改回”的中间帧。
+     * 皮肤底色、深浅、材质档与强调色在同一个快照里落位，不存在“先重置成珊瑚再改回”的中间帧。
      */
-    fun applyTheme(s: String, mode: String, accent: ThemeAccentTokens) {
+    fun applyTheme(s: String, mode: String, accent: ThemeAccentTokens, decision: MaterialDecision) {
         // 一个主题切换会同时改十余个 token。若逐项写入，每一次写入都可能
         // 触发读到该 token 的组件重组，形成“先白后恢复”的中间帧；网页 CSS
         // 变量是同一次 style 变更落位的，这里用 mutable snapshot 复刻原子语义。
         Snapshot.withMutableSnapshot {
             skin = s
             themeMode = mode
+            material = decision
             val light = mode == "light"
             if (light) {
                 Bg = Color(0xFFEEF3FA)
@@ -649,6 +653,26 @@ object GlassPalette {
     /** 液态玻璃模式判断（与皮肤 key `frost` 保持兼容）。 */
     fun isLiquidGlass(): Boolean = skin == "frost"
 
+    // ===================== T-121：三档硬件材质 =====================
+    /** 旗舰档：液态玻璃卡片带内缘高光与按压微光。 */
+    fun richMaterial(): Boolean = material.tier == MaterialTier.HIGH
+    /** 纯平档：卡片、胶囊与主按钮都是纯色，不投影，页面不铺雾面。 */
+    fun flatMaterial(): Boolean = material.tier == MaterialTier.LOW
+    /** 液态玻璃的渐变卡面、提亮顶沿与镜面描边，纯平档不用。 */
+    fun layeredGlass(): Boolean = isLiquidGlass() && !flatMaterial()
+
+    /** 内缘高光：左上迎光处最亮；右下收回的那一点，浅色是极淡的墨线（白卡片上才看得出厚度），深色是反光。 */
+    fun materialEdgeBright(): Color = Color.White.copy(alpha = if (isLight()) .95f else .40f)
+    fun materialEdgeDim(): Color = if (isLight()) Ink.copy(alpha = .08f) else Color.White.copy(alpha = .14f)
+    /**
+     * 上沿往里渗的提亮、下沿往里渗的压暗，都只有 [MaterialTierPolicy.SHEEN_DP] 高，落在卡片内边距里；
+     * 就算字正好压在最浓的那一行，三级灰也还有 4.5:1（见 MaterialSurfaceTest）。
+     */
+    fun materialSheen(): Color = Color.White.copy(alpha = if (isLight()) .55f else .045f)
+    fun materialShade(): Color = if (isLight()) Ink.copy(alpha = .03f) else Color.Black.copy(alpha = .16f)
+    /** 按住整张卡片时亮起的那一圈：浅色用主色，深色用白光。 */
+    fun materialPressGlow(): Color = if (isLight()) Primary.copy(alpha = .60f) else Color.White.copy(alpha = .55f)
+
     /**
      * 液态玻璃卡片表面：轻度顶光通透渐变，零离屏模糊。
      * 浅色是半透明白（顶 0.76 → 底 0.68），让多彩雾面柔和透出；正文对比度见 FrostFogTokensTest。
@@ -680,9 +704,9 @@ object GlassPalette {
         )
     }
 
-    /** 胶囊顶端的提亮高光；哑光 / 工程没有高光，上下同色。 */
+    /** 胶囊顶端的提亮高光；哑光 / 工程与纯平档没有高光，上下同色。 */
     private fun capsuleTop(): Color = when {
-        !isLiquidGlass() -> Surface
+        !layeredGlass() -> Surface
         isLight() -> Color.White
         else -> lerp(Surface, Color.White, 0.10f)
     }
@@ -698,7 +722,7 @@ object GlassPalette {
 
     /** 胶囊描边：浅色液态玻璃用一圈极淡墨线，叠在白卡片上也看得清轮廓；其余沿用各自的描边。 */
     fun liquidCapsuleRimBrush(): Brush = when {
-        !isLiquidGlass() -> SolidColor(LineStrong)
+        !layeredGlass() -> SolidColor(LineStrong)
         isLight() -> Brush.verticalGradient(colors = listOf(Ink.copy(alpha = .08f), Ink.copy(alpha = .14f)))
         else -> liquidGlassRimBrush()
     }
@@ -707,8 +731,8 @@ object GlassPalette {
     fun floatingBarShadow(): Color = Color.Black.copy(alpha = if (isLight()) .55f else .70f)
 
     // ===== 【去 AI 味 G1】分组列表与层级（深浅色都由皮肤基础色派生，不新增裸 ARGB） =====
-    /** 分组底面：液态玻璃沿用卡片渐变，其余皮肤为实色 Surface。 */
-    fun groupSurfaceBrush(): Brush = if (isLiquidGlass()) liquidGlassCardBrush() else SolidColor(Surface)
+    /** 分组底面：液态玻璃沿用卡片渐变，其余皮肤与纯平档为实色 Surface。 */
+    fun groupSurfaceBrush(): Brush = if (layeredGlass()) liquidGlassCardBrush() else SolidColor(Surface)
     /** 浅色不描边、只靠底色分层；深色留极弱描边。 */
     fun groupRim(): Color = if (WhaleGroupPolicy.drawsRim(isLight())) Line else Color.Transparent
     fun rowDivider(): Color = Line

@@ -34,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
@@ -102,7 +101,7 @@ internal fun WhaleNoticeCapsule(
             }
             .widthIn(max = NoticeGeometry.MAX_WIDTH_DP.dp)
             .heightIn(min = NoticeGeometry.MIN_HEIGHT_DP.dp)
-            .shadow(8.dp, shape, ambientColor = GlassPalette.noticeShadow(), spotColor = GlassPalette.noticeShadow())
+            .materialShadow(8.dp, shape, GlassPalette.noticeShadow())
             .clip(shape)
             .background(GlassPalette.noticeSurface())
             .border(1.dp, GlassPalette.noticeRim(tone), shape)

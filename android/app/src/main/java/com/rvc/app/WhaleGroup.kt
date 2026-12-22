@@ -38,6 +38,7 @@ import top.yukonga.miuix.kmp.basic.Text
 
 /**
  * 【去 AI 味 G1】分组底面：一组只有这一层。浅色不描边、只靠底色分层；深色留极弱描边。
+ * 【T-121】旗舰档再加一圈内缘高光；每一段都按值相等，卡片重组时这层底不会跟着重画。
  */
 internal fun Modifier.whaleGroupSurface(): Modifier {
     // 【T-111】圆角跟随皮肤（液态玻璃 / 哑光 24、工程 14），与总线卡片、弹窗同一个来源。
@@ -46,6 +47,7 @@ internal fun Modifier.whaleGroupSurface(): Modifier {
     return this.clip(shape)
         .background(GlassPalette.groupSurfaceBrush(), shape)
         .then(if (rim.alpha > 0f) Modifier.border(0.8.dp, rim, shape) else Modifier)
+        .materialEdge(shape)
 }
 
 /**

@@ -21,10 +21,6 @@ import androidx.compose.ui.unit.dp
 import com.kyant.capsule.ContinuousRoundedRectangle
 import com.kyant.capsule.continuities.G2Continuity
 import com.rvc.app.GlassPalette
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
 
 /**
  * Flagship G2-continuous squircle glass surface for WhaleVC v1.0.
@@ -32,13 +28,12 @@ import dev.chrisbanes.haze.hazeEffect
  * - Light mode uses a true nested dual-stroke rim (outer 8% dark edge + 1dp inset 85% white
  *   specular highlight) so glass never looks washed out on light/photo backgrounds.
  * - Dark mode uses a subtle top-lit translucent rim.
- * - When [hazeState] is supplied, applies real Haze 1.5 progressive backdrop blur.
+ * - The surface is a plain fill: no backdrop capture and no blur.
  */
 @Composable
 fun WhaleGlassCard(
     modifier: Modifier = Modifier,
     lightMode: Boolean = GlassPalette.themeMode == "light",
-    hazeState: HazeState? = null,
     cornerRadius: Dp = WhaleTokens.CornerRadius.lg.dp,
     contentPadding: PaddingValues = PaddingValues(WhaleTokens.Spacing.lg.dp),
     accentBorder: Color? = null,
@@ -69,30 +64,12 @@ fun WhaleGlassCard(
         )
     }
 
-    val fillColor = if (hazeState != null) {
-        if (lightMode) Color.White.copy(alpha = 0.62f) else GlassPalette.Bg.copy(alpha = 0.56f)
-    } else {
-        if (lightMode) Color.White.copy(alpha = 0.80f) else GlassPalette.Surface
-    }
-
-    val hazeModifier = if (hazeState != null) {
-        Modifier.hazeEffect(
-            state = hazeState,
-            style = HazeStyle(
-                backgroundColor = GlassPalette.Bg,
-                blurRadius = 22.dp,
-                tint = HazeTint(fillColor),
-                noiseFactor = if (lightMode) 0.02f else 0.04f,
-            ),
-        )
-    } else {
-        Modifier.background(fillColor)
-    }
+    val fillColor = if (lightMode) Color.White.copy(alpha = 0.80f) else GlassPalette.Surface
 
     Box(
         modifier = modifier
             .clip(outerShape)
-            .then(hazeModifier)
+            .background(fillColor)
             .border(1.dp, outerStroke, outerShape)
             .padding(1.dp)
             .clip(innerShape)
