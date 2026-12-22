@@ -60,7 +60,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
@@ -102,15 +105,33 @@ import top.yukonga.miuix.kmp.icon.extended.VolumeUp
  * 旧的 v60-v62 仍套 Miuix Scaffold 顶栏/底栏，页面轮廓与网页从根上不一致。
  * 本壳按原型固定为：
  * - 全屏 max-width 440 的单个 app canvas（手机上占满）
- * - 页面 inset，底部为 66dp 自定义 tabs；页面内容 padding bottom=100dp
+ * - 页面 inset，底部为悬浮胶囊底栏（几何见 [FloatingBarGeometry]），页面内容在末尾统一留白
  * - 页面按方向 slide 22dp + fade，进入后每页子组件再做 rise（由各页面负责）
  * - frost 三色极光永远在 page 下方，tabs 为 50% 背景磨砂模拟
  */
-private enum class GlassTab(val label: String, val icon: ImageVector) {
-    BUS("总线", MiuixIcons.Home),
-    MODEL("音色", MiuixIcons.Mic),
-    RACK("机架", MiuixIcons.Tune),
-    SETTINGS("设置", MiuixIcons.Settings),
+private val GlassTab.icon: ImageVector?
+    get() = when (this) {
+        GlassTab.BUS -> MiuixIcons.Home
+        GlassTab.MODEL -> MiuixIcons.Mic
+        GlassTab.RACK -> MiuixIcons.Tune
+        GlassTab.WORKSHOP -> null // 图标库里没有音频文件，用与总线入口卡同一枚波形图形
+        GlassTab.SETTINGS -> MiuixIcons.Settings
+    }
+
+/**
+ * T-119 底栏的柔和收边：胶囊上沿往上一小段、下沿到手势条之间，页面内容渐渐淡进页面底色，
+ * 胶囊边上不再露出半截字。一条静态渐变，只画在底栏这一带，不铺满屏、不模糊。
+ */
+private fun Modifier.floatingBarEdge(): Modifier = drawWithCache {
+    val rise = FloatingBarGeometry.EDGE_FADE_DP.dp.toPx()
+    val span = rise + size.height
+    val brush = GlassPalette.floatingBarEdge(
+        solidFrom = rise / span,
+        solidTo = 1f - FloatingBarGeometry.BAR_BOTTOM_GAP_DP.dp.toPx() / span,
+        startY = -rise,
+        endY = size.height,
+    )
+    onDrawBehind { drawRect(brush, topLeft = Offset(0f, -rise), size = Size(size.width, span)) }
 }
 
 /** Independent lifecycle gates expensive page StateFlow collectors while tabs stay composed. */
@@ -125,7 +146,7 @@ private class GlassTabLifecycleOwner : androidx.lifecycle.LifecycleOwner {
  */
 internal object GlassBottomNavGeometry {
     val BarHeight: Dp = FloatingBarGeometry.BAR_HEIGHT_DP.dp
-    val HorizontalInset: Dp = 18.dp
+    val HorizontalInset: Dp = 16.dp
     // True concentric capsule: outer R=32dp, inner R=26dp -> symmetric 6dp gap on top/bottom/left/right.
     val IndicatorHeight: Dp = 52.dp
     val IndicatorTop: Dp = 6.dp
@@ -185,7 +206,7 @@ fun GlassAppShell(
 
     var current by remember { mutableIntStateOf(0) }
     var showVmicDrawer by remember { mutableStateOf(false) }
-    val tabs = GlassTab.entries
+    val tabs = GlassTab.visible
     val visitedTabs = remember { mutableStateListOf(0) }
     var pageDirection by remember { mutableIntStateOf(1) }
     val selectTab: (Int) -> Unit = remember(tabs.size, visitedTabs) {
@@ -196,6 +217,10 @@ fun GlassAppShell(
             if (next !in visitedTabs) visitedTabs.add(next)
         }
     }
+    // 按页面找它在底栏里的位置：工坊隐藏时设置会前移一席，写死序号会跳错页。
+    val openTab: (GlassTab) -> Unit = remember(tabs, selectTab) {
+        { tab -> tabs.indexOf(tab).let { if (it >= 0) selectTab(it) } }
+    }
     // 【P1】慢帧上下文：记录当前页面与打开虚拟麦通道，便于定位 400ms 级尖峰。
     LaunchedEffect(current) { UiFrameContext.notePage(tabs[current].label, android.os.SystemClock.uptimeMillis()) }
     LaunchedEffect(showVmicDrawer) {
@@ -205,7 +230,7 @@ fun GlassAppShell(
         UiAuditController.steps.collectLatest { step ->
             vm.setGlassSkin(step.skin)
             vm.setGlassThemeMode(step.theme)
-            selectTab(step.tab)
+            openTab(step.tab)
         }
     }
     // Shell 是唯一消费 edge-to-edge 安全区的地方，子页面不能重复追加状态栏/底栏 inset。
@@ -420,29 +445,39 @@ fun GlassAppShell(
                             when (tab) {
                                 GlassTab.BUS -> GlassBusScreen(
                                     contentPadding = pagePadding,
-                                    onGoModel = { selectTab(GlassTab.MODEL.ordinal) },
-                                    onGoRack = { selectTab(GlassTab.RACK.ordinal) },
-                                    onGoSettings = { selectTab(GlassTab.SETTINGS.ordinal) },
+                                    onGoModel = { openTab(GlassTab.MODEL) },
+                                    onGoRack = { openTab(GlassTab.RACK) },
+                                    onGoSettings = { openTab(GlassTab.SETTINGS) },
+                                    onGoWorkshop = { openTab(GlassTab.WORKSHOP) },
                                     onGoVmic = { showVmicDrawer = true },
                                     vm = vm,
                                 )
-                                // 【第一波 2】四页页头的通道状态胶囊一律点按打开通道抽屉。
+                                // 【第一波 2】各页页头的通道状态胶囊一律点按打开通道抽屉。
                                 GlassTab.MODEL -> GlassModelScreen(
                                     contentPadding = pagePadding,
-                                    onGoBus = { selectTab(GlassTab.BUS.ordinal) },
+                                    onGoBus = { openTab(GlassTab.BUS) },
                                     onGoVmic = { showVmicDrawer = true },
                                     vm = vm,
                                 )
                                 GlassTab.RACK -> GlassRackScreen(
                                     contentPadding = pagePadding,
-                                    onGoBus = { selectTab(GlassTab.BUS.ordinal) },
+                                    onGoBus = { openTab(GlassTab.BUS) },
                                     onGoVmic = { showVmicDrawer = true },
                                     vm = vm,
+                                )
+                                GlassTab.WORKSHOP -> GlassOfflineWorkshop(
+                                    vm = vm,
+                                    contentPadding = pagePadding,
+                                    active = active,
+                                    onGoBus = { openTab(GlassTab.BUS) },
+                                    onGoModel = { openTab(GlassTab.MODEL) },
+                                    onGoRack = { openTab(GlassTab.RACK) },
+                                    onGoVmic = { showVmicDrawer = true },
                                 )
                                 GlassTab.SETTINGS -> GlassSettingsScreen(
                                     contentPadding = pagePadding,
                                     onOpenDebug = onOpenDebug,
-                                    onGoBus = { selectTab(GlassTab.BUS.ordinal) },
+                                    onGoBus = { openTab(GlassTab.BUS) },
                                     onGoVmic = { showVmicDrawer = true },
                                     vm = vm,
                                 )
@@ -468,14 +503,15 @@ fun GlassAppShell(
         Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(safeTop + 28.dp).background(
             androidx.compose.ui.graphics.Brush.verticalGradient(listOf(GlassPalette.Bg.copy(alpha = .85f), androidx.compose.ui.graphics.Color.Transparent))))
 
-        // 【镂空悬浮底栏】不再铺 102dp 的底部渐变洗白挡板：内容直接从胶囊两侧与下方穿过，
-        // 胶囊靠自身近不透明底色 + 描边 + 轻阴影与内容分层（零模糊、少一层全宽绘制）。
-        // 原型 .tabs：height=66、top highlight pill（pl）跟随 tab 位置。
+        // 【镂空悬浮底栏】不再铺 102dp 的底部渐变洗白挡板：内容直接从胶囊下方穿过，
+        // 胶囊靠自身实底 + 描边 + 轻阴影与内容分层（零模糊）。T-119：再加上下沿一小段柔和收边；
+        // 用了自定义照片时不加，免得在照片上多出一条色带。
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .then(if (photo == null) Modifier.floatingBarEdge() else Modifier)
                 .padding(start = GlassBottomNavGeometry.HorizontalInset, end = GlassBottomNavGeometry.HorizontalInset, bottom = FloatingBarGeometry.BAR_BOTTOM_GAP_DP.dp)
                 .height(GlassBottomNavGeometry.BarHeight),
         ) {
@@ -489,7 +525,13 @@ fun GlassAppShell(
                 val tint = if (selected) GlassPalette.bottomNavSelectedTint() else GlassPalette.Ink2
                 androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(painter = rememberVectorPainter(tab.icon), contentDescription = tab.label, tint = tint, modifier = Modifier.width(GlassBottomNavGeometry.IconSize).height(GlassBottomNavGeometry.IconSize))
+                        // 图标不带读屏名：下面的文字已经读一遍，不重复。
+                        val icon = tab.icon
+                        if (icon != null) {
+                            Icon(painter = rememberVectorPainter(icon), contentDescription = null, tint = tint, modifier = Modifier.width(GlassBottomNavGeometry.IconSize).height(GlassBottomNavGeometry.IconSize))
+                        } else {
+                            AudioFileWaveGlyph(color = tint, size = GlassBottomNavGeometry.IconSize)
+                        }
                         // 【第一波 2】找回旧底栏的运行点：叶子组件自己收集状态，不进胶囊的逐帧图层。
                         if (tab == GlassTab.BUS) {
                             BusTabStatusDot(vm, Modifier.align(Alignment.TopEnd).offset(x = 3.dp, y = (-2).dp))

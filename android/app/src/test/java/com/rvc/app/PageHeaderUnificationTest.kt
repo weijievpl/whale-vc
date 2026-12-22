@@ -12,7 +12,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 第一波 2：四页页头与通道状态胶囊统一，各页口径一致，不再误报「注入异常」。 */
+/** 第一波 2：各页页头与通道状态胶囊统一，各页口径一致，不再误报「注入异常」。 */
 class PageHeaderUnificationTest {
 
     private fun source(rel: String): String = File("src/main/java/com/rvc/app/$rel").readText()
@@ -44,11 +44,12 @@ class PageHeaderUnificationTest {
     }
 
     @Test
-    fun allFourPagesShareHeaderAndHonestChannelPill() {
+    fun allPagesShareHeaderAndHonestChannelPill() {
         for ((file, title) in listOf(
             "GlassBusScreen.kt" to "鲸变",
             "GlassRackScreen.kt" to "机架",
             "GlassSettingsScreen.kt" to "设置",
+            "GlassOfflineConvert.kt" to "变声工坊",
         )) {
             assertTrue("$file 必须用共用页头 + 通道胶囊",
                 source(file).contains("WhalePageHeader(title = \"$title\") { GlobalChannelPill(vm, onClick = onGoVmic) }"))
@@ -80,13 +81,13 @@ class PageHeaderUnificationTest {
         assertTrue("页标题与底栏「音色」对应", library.contains("title = \"音色库\""))
         assertFalse("旧标题「模型库」不再作为页标题", library.contains("\"模型库\","))
         assertFalse("不再单独使用 26sp 页标题", library.contains("fontSize = 26.sp"))
-        assertTrue(source("GlassAppShell.kt").contains("MODEL(\"音色\""))
+        assertEquals("音色", GlassTab.MODEL.label)
     }
 
     @Test
     fun shellWiresChannelDrawerAndBusTabDot() {
         val shell = source("GlassAppShell.kt")
-        assertEquals("四页的通道胶囊都打开同一个通道抽屉", 4,
+        assertEquals("五页的通道胶囊都打开同一个通道抽屉", 5,
             Regex(Regex.escape("onGoVmic = { showVmicDrawer = true }")).findAll(shell).count())
         val barIdx = shell.indexOf("WhaleSlidingBottomBar(")
         val dotIdx = shell.indexOf("BusTabStatusDot(vm", barIdx)

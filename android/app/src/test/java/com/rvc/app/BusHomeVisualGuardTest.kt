@@ -62,7 +62,7 @@ class BusHomeVisualGuardTest {
             "vm.setHalActive(false)", "vm.setHalActive(true)", "micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)",
             "vm.setEarbackEnabled(!earbackEnabled)", "vm.setCurrentRole(role.modelId)", "onClick = onGoVmic",
             "BusLiveWaveAndMeters(", "BusSignalChainCard(", "BusLiveTelemetryCard(", "OfflineConvertEntryCard(",
-            "GlassOfflineConvertDialog(", ".padding(contentPadding)", "{ onGoModel() }",
+            "onGoWorkshop()", ".padding(contentPadding)", "{ onGoModel() }",
         )) assertTrue("缺少 $wired", bus.contains(wired))
     }
 

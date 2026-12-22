@@ -10,7 +10,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 镂空悬浮底栏：页面贯通到底、无 BottomScrim、四页末尾留白与浮条避让统一。 */
+/** 镂空悬浮底栏：页面贯通到底、无 BottomScrim、各页末尾留白与浮条避让统一。 */
 class FloatingBarPassThroughTest {
 
     private val root = File("src/main/java/com/rvc/app")
@@ -40,7 +40,7 @@ class FloatingBarPassThroughTest {
         assertEquals("键盘低于手势条时不抬高", 0f, g.imeLiftDp(10f, 24f), 0f)
         assertEquals(276f, g.imeLiftDp(300f, 24f), 0f)
         assertEquals(0f, g.imeLiftDp(Float.NaN, 24f), 0f)
-        assertTrue("胶囊底色足够不透明，内容穿过时压得住图标", g.CAPSULE_SURFACE_ALPHA >= 0.9f)
+        assertEquals("T-119：胶囊是实底，内容穿过时一点字影都不透", 1f, g.CAPSULE_SURFACE_ALPHA, 0f)
     }
 
     @Test
@@ -63,8 +63,8 @@ class FloatingBarPassThroughTest {
         // 总线（含横屏双栏）/ 机架（两段同一滚动列）/ 设置：滚动列整体套用 Shell 的 contentPadding。
         for (file in listOf("GlassBusScreen.kt", "GlassRackScreen.kt", "GlassSettingsScreen.kt")) {
             val src = source(file)
-            // T-119：总线页要在失败时滚回顶部，滚动状态提到了外面；仍是同一条滚动列。
-            val scroll = src.indexOf(if (file == "GlassBusScreen.kt") ".verticalScroll(pageScroll)" else ".verticalScroll(rememberScrollState())")
+            // T-119：滚动状态提到了外面（总线页失败时回顶部，巡检时滚到底）；仍是同一条滚动列。
+            val scroll = src.indexOf(".verticalScroll(pageScroll)")
             assertTrue("$file 有滚动列", scroll >= 0)
             assertTrue("$file 滚动列末尾套用统一留白", src.indexOf(".padding(contentPadding)", scroll) in scroll..scroll + 120)
         }

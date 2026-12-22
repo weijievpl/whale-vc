@@ -22,7 +22,7 @@ class RackPanelDeAiTest {
             assertFalse("$file 不再有带描边的磨砂卡片", src.contains(".glassMaterialCard()"))
             assertFalse("$file 不再有内嵌灰框", src.contains(".glassWell("))
         }
-        assertEquals("机架四张卡（含场景预设）为单层底面", 4, Regex(Regex.escape(".whaleGroupSurface()")).findAll(source("GlassRackScreen.kt")).count())
+        assertEquals("机架的总开关卡 / 场景卡 / 专业参数都是单层底面", 3, Regex(Regex.escape(".whaleGroupSurface()")).findAll(source("GlassRackScreen.kt")).count())
         assertTrue(source("GlassMicroCapsule.kt").substringAfter("internal fun AudioGlassCard(").contains(".whaleGroupSurface()"))
         val icon = source("GlassRackScreen.kt").substringAfter("private fun RackModuleIcon(").substringBefore("Canvas(")
         assertFalse("模块图标不再装进粉底描边徽章", icon.contains("primarySoft()") || icon.contains("primaryRim()"))
@@ -52,7 +52,8 @@ class RackPanelDeAiTest {
         val rack = source("GlassRackScreen.kt")
         assertFalse("总开关下不再写静态说明", rack.contains("人声先过机架再变声，更干净通透"))
         assertTrue(rack.contains("\"机架已旁路，打开上方「效果机架」后生效\""))
-        val master = rack.substringAfter("text = if (rackEnabled) \"已串联\" else \"已旁路\"").substringBefore("GlassSwitch(rackEnabled)")
+        assertTrue(rack.contains("模块开启\" else \"直通旁路中\","))
+        val master = rack.substringAfter("模块开启\" else \"直通旁路中\",").substringBefore("GlassSwitch(rackEnabled)")
         assertFalse("串联 / 旁路是纯文字，不再是装饰胶囊", master.contains(".background("))
         assertFalse("静态刻度不再用等宽字体", Regex("Text\\(\"(20Hz|2kHz)\"[^\\n]*FontFamily\\.Monospace").containsMatchIn(rack))
         assertFalse(source("AudioExperiencePanel.kt").contains("系统播放器联动需用户在系统设置中授权通知访问"))

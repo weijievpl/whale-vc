@@ -140,7 +140,7 @@ class BusHomeHybridTest {
         assertFalse("切回标准档不自动开麦", action.contains("setHalActive(") || action.contains("micPermissionLauncher"))
         assertTrue("恢复卡在主卡上方", bus.indexOf("BusFailureCard(") in 0 until bus.indexOf(".busHeroGlow("))
         assertTrue("失败时回到页面顶部", bus.contains("if (startFailure != null) pageScroll.scrollTo(0)"))
-        assertTrue("「查看设置」真的去设置页", src("GlassAppShell.kt").contains("onGoSettings = { selectTab(GlassTab.SETTINGS.ordinal) },"))
+        assertTrue("「查看设置」真的去设置页", src("GlassAppShell.kt").contains("onGoSettings = { openTab(GlassTab.SETTINGS) },"))
     }
 
     @Test fun earbackAndReplayShareOneCard() {

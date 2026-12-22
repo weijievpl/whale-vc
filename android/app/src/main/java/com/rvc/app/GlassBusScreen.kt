@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -98,6 +97,7 @@ fun GlassBusScreen(
     onGoModel: () -> Unit,
     onGoRack: () -> Unit = {},
     onGoSettings: () -> Unit,
+    onGoWorkshop: () -> Unit,
     onGoVmic: () -> Unit = {},
     vm: RvcViewModel = viewModel(),
 ) {
@@ -124,7 +124,6 @@ fun GlassBusScreen(
     val engineStartStatus by vm.engineStartStatus.collectAsStateWithLifecycle()
     val engineStartError by vm.engineStartError.collectAsStateWithLifecycle()
     val tierPref by vm.nativeTierSetting.collectAsStateWithLifecycle()
-    var showOfflineConvert by remember { mutableStateOf(false) }
     var showVoiceParams by remember(currentRoleId) { mutableStateOf(false) }
 
     val running = halActive
@@ -170,7 +169,7 @@ fun GlassBusScreen(
     }
 
     // T-119：恢复卡在页面最上面，失败时回到顶部，正往下翻的人也看得到原因和按钮。
-    val pageScroll = rememberScrollState()
+    val pageScroll = rememberPageScroll(GlassTab.BUS)
     LaunchedEffect(startFailure) {
         if (startFailure != null) pageScroll.scrollTo(0)
     }
@@ -569,7 +568,7 @@ fun GlassBusScreen(
                                     state = offlineConvert,
                                     onClick = {
                                         ReplayPlayer.stop()
-                                        showOfflineConvert = true
+                                        onGoWorkshop()
                                     },
                                 )
                             }
@@ -582,12 +581,6 @@ fun GlassBusScreen(
 
     if (showVoiceParams && curRole != null) {
         VoiceParamsSheet(vm, curRole.name) { showVoiceParams = false }
-    }
-    if (OfflineConvertFeature.ENTRY_VISIBLE && showOfflineConvert) {
-        GlassOfflineConvertDialog(
-            vm = vm,
-            onDismiss = { showOfflineConvert = false },
-        )
     }
 }
 

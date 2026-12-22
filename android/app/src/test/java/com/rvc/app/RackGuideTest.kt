@@ -91,9 +91,8 @@ class RackGuideTest {
         assertTrue("点引导条直接打开录音机 Sheet", screen.substring(guideAt).substringBefore("ScenePresetCard(").contains("recorderOpen = true"))
         assertTrue(screen.contains("if (recorderOpen) CalibrationRecorderSheet("))
         val card = screen.substringAfter("private fun ScenePresetCard(").substringBefore("\n}\n")
-        assertTrue("与效果机架同一张白底分组卡", card.contains(".whaleGroupSurface()"))
-        assertTrue(card.contains("text = \"场景预设\",") && card.contains("GlassPill(RackGuidePolicy.badge(activePreset), activePreset != null)"))
-        assertTrue(card.contains("onClick = { onPick(preset) },"))
-        assertEquals("场景预设成为第四张分组卡", 4, Regex(Regex.escape(".whaleGroupSurface()")).findAll(screen).count())
+        assertTrue(card.contains("title = \"场景预设\",") && card.contains("text = RackScenes.currentLine(activePreset),"))
+        assertEquals("四张场景卡与「全部」里的每一行都真的套用", 2, Regex(Regex.escape("onClick = { onPick(preset) }")).findAll(card).count())
+        assertEquals("合并后的总开关卡 / 场景卡 / 专业参数，各一层底", 3, Regex(Regex.escape(".whaleGroupSurface()")).findAll(screen).count())
     }
 }

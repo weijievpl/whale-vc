@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,6 +72,34 @@ internal fun WhaleGroup(
         Column(Modifier.fillMaxWidth().whaleGroupSurface(), content = content)
         footer?.let {
             Text(it, Modifier.padding(horizontal = 4.dp), fontSize = WhaleType.Caption, color = GlassPalette.groupFooterInk())
+        }
+    }
+}
+
+/**
+ * 【T-119】直接写在页面上的小节标题，右侧一个展开 / 收起动作：标题与 [WhaleGroup] 的组标题同一套，
+ * 动作整块 ≥48dp，带矢量箭头与「已展开 / 已收起」语义。
+ */
+@Composable
+internal fun WhaleDisclosureHeader(title: String, action: String, expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            title,
+            Modifier.weight(1f).semantics { heading() },
+            fontSize = WhaleType.Callout,
+            color = GlassPalette.Ink2,
+            fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
+        )
+        Row(
+            Modifier.heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp)
+                .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
+                .clickable(role = Role.Button, onClickLabel = action, onClick = onToggle)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(action, fontSize = WhaleType.Callout, color = GlassPalette.PrimaryInk, fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG))
+            WhaleGlyphIcon(if (expanded) WhaleGlyph.EXPAND else WhaleGlyph.FORWARD, tint = GlassPalette.PrimaryInk, size = 14.dp)
         }
     }
 }
