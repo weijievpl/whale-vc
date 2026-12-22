@@ -277,8 +277,9 @@ fun GlassSettingsScreen(
                             GlassActionButton(if (customBackground) "更换照片" else "选择照片", onClick = { photoPicker.launch(arrayOf("image/*")) })
                             // 压暗只作用在照片上：没有照片时不摆一根拖了没反应的滑杆。
                             if (customBackground) {
-                                WhaleParamLine("蒙层压暗", "${(overlayAlpha*100).toInt()}%")
-                                com.rvc.app.theme.PhotoThemeSlider(value=overlayAlpha, valueRange=0f..1f, onValueChange=themeStore::setOverlay)
+                                val dim = "${(overlayAlpha*100).toInt()}%"
+                                WhaleParamLine("蒙层压暗", dim)
+                                WhaleSlider("蒙层压暗", overlayAlpha, dim, 0f..1f, themeStore::setOverlay, step = .01f)
                                 GlassActionButton("移除照片", onClick = { themeStore.removePhoto() })
                             }
                         }

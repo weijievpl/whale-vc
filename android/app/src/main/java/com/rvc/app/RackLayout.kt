@@ -20,8 +20,11 @@ object RackGeometry {
     const val SCENE_ART_HEIGHT_DP = 96f
     /** 滑杆可触控高度：画布本身就是 48dp 触控区（原 32dp 低于最小触控目标）。 */
     const val SLIDER_HEIGHT_DP = TOUCH_TARGET_DP
-    /** 滑杆两端留给拇指的内边距。 */
-    const val SLIDER_THUMB_PAD_DP = 10f
+    /** 滑杆两端留给圆钮的内边距，也就是圆钮半径：滑到头时圆钮边缘正好与卡片文字对齐。 */
+    const val SLIDER_THUMB_PAD_DP = 8f
+    /** 音效板一格的最小高度：两行字加一枚图标，2×2 四格一次全看得见。 */
+    const val SOUND_PAD_HEIGHT_DP = 76f
+    const val SOUND_PAD_COLUMNS = 2
 }
 
 /** 机架滑杆的纯数学（触摸位置 ↔ 数值 ↔ 步进），供 Canvas 绘制、手势与读屏 setProgress 共用。 */
@@ -52,6 +55,13 @@ object RackSliderMath {
         return (((max - min) / step).roundToInt() - 1).coerceAtLeast(0)
     }
 
+    /** 读屏上下划一次调一格；格子太细（超过 [MAX_SPOKEN_STEPS]）就报成连续量，由系统按 5% 一档走，不用划上百次。 */
+    fun spokenSteps(min: Float, max: Float, step: Float): Int = steps(min, max, step).let { if (it > MAX_SPOKEN_STEPS) 0 else it }
+    const val MAX_SPOKEN_STEPS = 60
+
+    /** 彩色一段从哪里画起（0..1）：量程跨过 0 就从 0 往两边，否则从最左边。 */
+    fun origin(min: Float, max: Float): Float = if (min < 0f && max > 0f) fraction(0f, min, max) else 0f
+
     /** 数值显示文本（读屏 stateDescription 与界面共用同一份格式）。 */
     fun format(value: Float, dec: Int, unit: String, showPlus: Boolean): String =
         (if (showPlus && value > 0f) "+" else "") + ("%." + dec.coerceIn(0, 3) + "f").format(value) + unit
@@ -67,9 +77,9 @@ object RackSegments {
     /** 只有「人声处理」段显示预设、总开关、效果链与专业参数等机架模块。 */
     fun showsRackModules(segment: Segment): Boolean = segment == Segment.VOICE
 
-    /** 音频面板子卡按段分配；两段互不重叠、合起来正好是全部六张。 */
+    /** 音频面板子卡按段分配；两段互不重叠、合起来正好是全部五张。 */
     internal fun panelCards(segment: Segment): Set<AudioCardKey> = when (segment) {
-        Segment.VOICE -> setOf(AudioCardKey.DENOISE, AudioCardKey.GTCRN, AudioCardKey.CALIBRATION)
+        Segment.VOICE -> setOf(AudioCardKey.DENOISE, AudioCardKey.CALIBRATION)
         Segment.MEDIA -> setOf(AudioCardKey.SOUNDBOARD, AudioCardKey.VINYL, AudioCardKey.SYSTEM_PLAYER)
     }
 }
@@ -95,6 +105,50 @@ object VinylMotion {
     fun playedSeconds(consumedSamples: Long, sampleRate: Int): Int =
         if (consumedSamples <= 0L || sampleRate <= 0) 0 else (consumedSamples / sampleRate).toInt()
 
-    /** 只有真在播放（淡入目标 > 0）才逐帧转动；暂停 / 减弱动效时不请求帧。 */
-    fun spins(fadeTarget: Float, reduceMotion: Boolean): Boolean = !reduceMotion && fadeTarget > 0f
+    /** 只有真在播放（淡入目标 > 0，且变声在跑、有人取数据）才逐帧转动；暂停 / 没开变声 / 减弱动效时不请求帧。 */
+    fun spins(fadeTarget: Float, reduceMotion: Boolean, live: Boolean = true): Boolean = !reduceMotion && live && fadeTarget > 0f
+}
+
+/** T-120 伴奏卡此刻的状态（纯 JVM，可单测）：标题下那一行怎么写、主按钮是播放还是暂停。 */
+internal object BackingTrackPolicy {
+    enum class Kind { NONE, WAITING, PLAYING, PAUSED, ENDED, BROKEN }
+
+    data class View(val kind: Kind, val playedSeconds: Int = 0, val totalSeconds: Int = 0)
+
+    /**
+     * 伴奏由变声的播放线程取走，没开变声时按下播放只是「准备好」，要如实写明，不装作正在放。
+     * [ended] = 解码收工且缓冲取空；一个样本都没放出来就到头，说明这个文件解不开。
+     */
+    fun view(
+        hasTrack: Boolean, armed: Boolean, live: Boolean, ended: Boolean,
+        consumedSamples: Long, durationMs: Long, sampleRate: Int,
+    ): View = View(
+        kind = when {
+            !hasTrack -> Kind.NONE
+            ended -> if (consumedSamples > 0L) Kind.ENDED else Kind.BROKEN
+            !armed -> Kind.PAUSED
+            live -> Kind.PLAYING
+            else -> Kind.WAITING
+        },
+        playedSeconds = VinylMotion.playedSeconds(consumedSamples, sampleRate),
+        totalSeconds = (durationMs.coerceAtLeast(0L) / 1_000L).toInt(),
+    )
+
+    /** 主按钮此刻是「暂停」（再点一下就停），否则是「播放」。 */
+    fun showsPause(view: View): Boolean = view.kind == Kind.PLAYING || view.kind == Kind.WAITING
+
+    /** 没选曲子、或文件解不开时播放键置灰，不留一颗点了没反应的按钮。 */
+    fun playable(view: View): Boolean = view.kind != Kind.NONE && view.kind != Kind.BROKEN
+
+    fun status(view: View): String {
+        val clock = "${view.playedSeconds}s / ${if (view.totalSeconds > 0) "${view.totalSeconds}s" else "--"}"
+        return when (view.kind) {
+            Kind.NONE -> "选一首本地音乐当伴奏"
+            Kind.WAITING -> "已就绪，开启变声后开始播放"
+            Kind.PLAYING -> "已播放 $clock"
+            Kind.PAUSED -> "已暂停 · $clock"
+            Kind.ENDED -> "已放完，再点播放从头开始"
+            Kind.BROKEN -> "这个文件放不了，换一首试试"
+        }
+    }
 }

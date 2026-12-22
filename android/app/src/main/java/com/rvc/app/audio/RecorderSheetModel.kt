@@ -76,12 +76,10 @@ object VoiceCalibrationLevel {
     }
 }
 
-/** 机架卡片上的声纹摘要与目标音域网格。 */
+/** 机架卡片上的声纹摘要与目标音高快捷档。 */
 object VoiceprintCard {
-    /** 目标音域预设：两行两列排布，四个都完整显示，绝不裁半个字。 */
+    /** 目标音高快捷档：一行四格等分，名字一行、赫兹一行，四个都完整显示，绝不裁半个字。 */
     val TARGETS: List<Pair<String, Int>> = listOf("萝莉" to 245, "女声" to 210, "少年" to 160, "磁性男" to 115)
-
-    fun targetRows(): List<List<Pair<String, Int>>> = TARGETS.chunked(2)
 
     /** 一行：音高中位 + 完整区间；没建立时给一句行动提示。 */
     fun rangeLine(profile: VoiceProfile?): String = if (profile == null) {

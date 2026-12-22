@@ -51,20 +51,20 @@ class RackVisualGuardTest {
     }
 
     @Test fun slidersAndHeadersExposeRealSemantics() {
-        val range = rack.substringAfter("private fun RackHtmlRange(").substringBefore("// 精细刻度线")
-        assertTrue(range.contains("progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(min, max), min..max, steps)"))
+        val range = src("WhaleSlider.kt").substringAfter("internal fun WhaleSlider(")
+        assertTrue(range.contains("progressBarRangeInfo = ProgressBarRangeInfo(shown, min..max, RackSliderMath.spokenSteps(min, max, step))"))
         assertTrue("读屏可直接调参", range.contains("setProgress { target ->"))
         assertTrue(range.contains("contentDescription = label"))
         assertTrue(range.contains("stateDescription = valueText"))
         assertTrue("点按即跳到对应值", range.contains("detectTapGestures"))
         assertTrue(range.contains(".height(RackGeometry.SLIDER_HEIGHT_DP.dp)"))
         assertFalse("滑杆不再只有 32dp", range.contains(".height(32.dp)"))
-        val slider = rack.substringAfter("private fun RackSlider(").substringBefore("private fun RackHtmlRange(")
+        val slider = rack.substringAfter("private fun RackSlider(")
         assertTrue("标题行不重复朗读", slider.contains("Modifier.clearAndSetSemantics { }"))
-        assertTrue(slider.contains("onWrite = { onWrite(RackSliderMath.snap(it, min, max, step)) }"))
+        assertTrue(slider.contains("valueRange = min..max,") && slider.contains("step = step,") && slider.contains("onValueChange = onWrite,"))
         assertTrue(rack.contains("stateDescription = if (expertExpanded) \"已展开\" else \"已收起\""))
         assertTrue(rack.contains("onClickLabel = if (expertExpanded) \"收起专业参数\" else \"展开专业参数\""))
-        val switch = rack.substringAfter("fun GlassSwitch(").substringBefore("private fun GlassPill(")
+        val switch = rack.substringAfter("fun GlassSwitch(").substringBefore("private fun RackChain(")
         assertTrue(switch.contains("role = Role.Switch") && switch.contains(".height(48.dp)"))
     }
 
@@ -87,7 +87,7 @@ class RackVisualGuardTest {
         val palette = src("GlassPalette.kt")
         val section = palette.substringAfter("机架页（阶段 2-3 第 2 页）").substringBefore("\n}")
         for (token in listOf("switchTrackOffBottom", "switchOnMark", "switchThumbShadowAmbient", "switchThumbShadowSpot",
-            "rackCurveKnot", "rackSliderThumbShadow", "vinylGroove", "vinylSpindle")) {
+            "rackCurveKnot", "sliderGroove", "rackSliderThumbShadow", "vinylGroove", "vinylSpindle")) {
             assertTrue("缺少 token $token", section.contains("fun $token("))
         }
         assertFalse(section.contains("Color(0x"))
@@ -105,8 +105,8 @@ class RackVisualGuardTest {
         )) assertTrue("缺少 $wired", rack.contains(wired))
         assertTrue("预设仍经 safeParams 校验", src("RvcViewModel.kt").substringAfter("fun applyRackPreset(").contains("EchidnaRackPresets.safeParams(preset)"))
         val panel = src("AudioExperiencePanel.kt")
-        for (wired in listOf("library.play(selectedSlot,SoundboardMode.OVERLAY)", "library::stopAll", "vinyl.changeVolume(it)",
-            "vinyl.setLooping(it)", "AudioMixBus.loadVadModel(vadModel)", "AudioMixBus.enableGtcrn(model)")) {
+        for (wired in listOf("library.play(slot, SoundPadPolicy.modeOf(library.duckMask.value, slot))", "library.stopAll()", "vinyl.changeVolume(it)",
+            "vinyl.setLooping(it)", "AudioMixBus.loadVadModel(vadModel)", "AudioMixBus.enableGtcrn(file)")) {
             assertTrue("音频面板缺少 $wired", panel.contains(wired))
         }
     }

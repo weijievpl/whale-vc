@@ -69,8 +69,8 @@ class VoiceQualityFixTest {
             dir.deleteRecursively()
         }
         val panel = src("AudioExperiencePanel.kt")
-        assertTrue("点胶囊即生效", panel.contains("onClick = { targetCenterHz=hz; vm?.applyTargetRange(hz.toFloat())?.let { roleProfile = it } }"))
-        assertFalse(panel.contains("onClick = { targetCenterHz=hz },"))
+        assertTrue("点一格即生效", panel.contains("onPick = { hz -> targetHz = hz; vm?.applyTargetRange(hz.toFloat())?.let { roleProfile = it } },"))
+        assertFalse("没点过、也没有参考音时不假装选了哪一档", panel.contains("mutableIntStateOf(210)") || panel.contains("DEFAULT_TARGET_HZ)"))
         val apply = src("RvcViewModel.kt").substringAfter("fun applyTargetRange(targetHz: Float)").substringBefore("\n    }\n")
         assertTrue("有声纹就写引擎移调", apply.contains("setDebugKey(pitch.toString())"))
         assertTrue("只覆盖目标估算，不覆盖目录或用户提取的参考音",

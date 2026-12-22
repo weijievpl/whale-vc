@@ -245,7 +245,7 @@ private fun VoiceDialControl(
             }
         }
         val mark = if (enabled) GlassPalette.Primary else GlassPalette.Ink3
-        val groove = GlassPalette.neutralFill()
+        val groove = GlassPalette.sliderGroove()
         val knob = GlassPalette.sliderThumb()
         val resting = dial.fraction(value)
         Canvas(Modifier.fillMaxWidth().height(BusHomeGeometry.DIAL_TRACK_DP.dp)) {

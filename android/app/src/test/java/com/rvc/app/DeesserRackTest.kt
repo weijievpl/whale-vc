@@ -49,7 +49,9 @@ class DeesserRackTest {
         val section = screen.substringAfter("kind = \"deess\",").substringBefore("RackDivider()")
         assertTrue(section.contains("title = \"去齿音\"") && section.contains("onToggle = { vm.setDeesserOn(it) }"))
         assertTrue(section.contains("onWrite = { vm.setDeesserThresholdDb(it) }"))
-        assertTrue("链路条显示去齿音", screen.contains("GlassPill(\"去齿音\", rackEnabled && deessOn)"))
+        assertTrue("链路条显示去齿音，名字与开关按同一顺序对应",
+            screen.contains("RackChain(listOf(\"高通\", \"噪声门\", \"均衡\", \"去齿音\", \"压缩\").mapIndexed { i, name -> name to (rackEnabled && rackModules[i]) })") &&
+                screen.contains("val rackModules = listOf(hpOn, gateOn, eqOn, deessOn, compOn)"))
         val apply = src("java/com/rvc/app/RvcViewModel.kt").substringAfter("fun applyRackPreset(").substringBefore("\n    }\n")
         assertTrue("点预设同步去齿音", apply.contains("_deesserOn.value = p.deesserOn") && apply.contains(".putBoolean(\"rack_deess_on\", p.deesserOn)"))
         val vm = src("java/com/rvc/app/RvcViewModel.kt")

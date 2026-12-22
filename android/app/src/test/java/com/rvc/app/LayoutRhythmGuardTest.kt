@@ -61,7 +61,10 @@ class LayoutRhythmGuardTest {
             "GlassWidgets.kt" to listOf("text = modeLabel ?:", "text = sub,"),
             "GlassRackScreen.kt" to listOf("text = valueText,", "text = summary,", "text = \"门限 ", "模块开启"),
             "GlassMicroCapsule.kt" to listOf("fontSize = GlassCapsulePolicy.LabelSp.sp,"),
-            "AudioExperiencePanel.kt" to listOf("\"已播放 ", "VoiceprintCard.rangeLine(voiceProfile)", "?: \"模型参考音 · 未设置（可选）\""),
+            "AudioExperiencePanel.kt" to listOf(
+                "BackingTrackPolicy.status(view)", "VoiceprintCard.rangeLine(voiceProfile)", "SoundPadPolicy.caption(", "\"\$hz Hz\"",
+                "it, fontSize = WhaleType.Micro, color = GlassPalette.Ink2", // 行内说明：下载百分比、模型参考音
+            ),
             "GlassModelLibrary.kt" to listOf("\"\$percent%\"", "\"\${task.percent}\"", "task.detail,"),
             "GlassSettingsScreen.kt" to listOf(
                 "\"\$qnnProgress%\"", "downloadState ?:", "SettingsGeometry.latencySummary(latencyMs, lastBlockMs)",
@@ -197,14 +200,16 @@ class LayoutRhythmGuardTest {
 
     @Test fun soundboardActionsFitANarrowScreen() {
         val panel = src("AudioExperiencePanel.kt")
-        for (label in listOf("叠加试播", "压麦试播", "停止全部")) {
-            assertTrue("「$label」要等分整行，不能被挤出卡片",
-                callAround(panel, "text=\"$label\"", "GlassMicroCapsule(").contains("modifier=Modifier.weight(1f)"))
+        // 选中一格后的一行操作：叠加 / 压麦 / 替换 / 清空，四颗等分整行。
+        assertTrue(callAround(panel, "selected = mode == target,", "GlassSelectableCapsule(").contains("modifier = Modifier.weight(1f)"))
+        for (label in listOf("替换", "清空")) {
+            assertTrue("「$label」要等分整行，不能被挤出卡片", callAround(panel, "\"$label\"", "WhaleButton(").contains("Modifier.weight(1f)"))
         }
-        // 三颗四字胶囊在 360dp 宽的卡片里放得下（字宽按字号估算）。
+        // 四颗两字胶囊在 360dp 宽的卡片里放得下（字宽按字号估算）。
         val inner = 360f - 2 * RackGeometry.PAGE_SIDE_PADDING_DP - 2 * AudioPanelTokens.CardPaddingDp
-        val cell = (inner - 2 * AudioPanelTokens.InnerGapDp) / 3f
-        assertTrue(4 * GlassCapsulePolicy.LabelSp + 2 * GlassCapsulePolicy.HorizontalPaddingDp <= cell)
+        val cell = (inner - 3 * AudioPanelTokens.InnerGapDp) / 4f
+        assertTrue(2 * GlassCapsulePolicy.LabelSp + 2 * GlassCapsulePolicy.HorizontalPaddingDp <= cell)
+        assertTrue(2 * WhaleButtonTier.SMALL.fontSp + 2 * WhaleButtonTier.SMALL.horizontalPaddingDp <= cell)
         val base = src("GlassMicroCapsule.kt").substringAfter("private fun GlassCapsuleBase(")
         assertTrue("底色铺满自己的格子、可见高度到 36dp",
             base.contains("propagateMinConstraints = true,") && base.contains(".requiredHeightIn(min = GlassCapsulePolicy.VisualHeightDp.dp)"))

@@ -110,7 +110,7 @@ class ModelHubUiGuardTest {
         // PR-D2b：封面改为双列大封面（RoleCoverView），音色参数迁入底部弹层 VoiceParamsSheet。
         assertTrue(screen.contains("RoleCoverView("))
         assertTrue(library.contains("RoleAvatarView("))
-        assertTrue(library.contains("Slider(value = keyValue"))
+        assertTrue(library.contains("WhaleSlider(\"音调\", keyValue,"))
         assertTrue(screen.contains("onChangeCover = {"))
         assertTrue(settings.contains("一键下载全部必备资源"))
         assertTrue(settings.contains("液态玻璃"))

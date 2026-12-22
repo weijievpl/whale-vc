@@ -16,7 +16,7 @@ class RackSegmentsTest {
     private fun source(rel: String) = File("src/main/java/com/rvc/app/$rel").readText().replace("\r\n", "\n")
 
     @Test
-    fun segmentsSplitAllSixCardsWithoutOverlap() {
+    fun segmentsSplitAllFiveCardsWithoutOverlap() {
         val voice = RackSegments.panelCards(RackSegments.Segment.VOICE)
         val media = RackSegments.panelCards(RackSegments.Segment.MEDIA)
         assertTrue((voice intersect media).isEmpty())
@@ -35,6 +35,7 @@ class RackSegmentsTest {
         assertTrue(VinylMotion.spins(1f, reduceMotion = false))
         assertFalse("暂停不请求帧", VinylMotion.spins(0f, reduceMotion = false))
         assertFalse("减弱动效不转", VinylMotion.spins(1f, reduceMotion = true))
+        assertFalse("没开变声就没有人取数据，转盘不假装在放", VinylMotion.spins(1f, reduceMotion = false, live = false))
     }
 
     @Test
@@ -43,7 +44,7 @@ class RackSegmentsTest {
         assertFalse(panel.contains("LaunchedEffect(vinyl){while(true){consumed=vinyl.consumedSamples;delay(100)}}"))
         assertFalse(panel.contains("var consumed by remember"))
         assertTrue("角度只在 graphicsLayer 里读", panel.contains("graphicsLayer { rotationZ = angle.floatValue }"))
-        assertEquals("转盘与秒数都只在页面可见时运行", 2, Regex("repeatOnLifecycle\\(Lifecycle\\.State\\.RESUMED\\)").findAll(panel).count())
+        assertEquals("转盘与低频查看都只在页面可见时运行", 2, Regex("repeatOnLifecycle\\(Lifecycle\\.State\\.RESUMED\\)").findAll(panel).count())
         assertFalse("用户可见文案不露 SPSC 代号", panel.contains("SPSC 缓存"))
         for (key in AudioCardKey.entries) assertTrue(panel.contains("if (AudioCardKey.${key.name} in cards)"))
     }

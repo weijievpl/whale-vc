@@ -36,7 +36,7 @@ class RackPanelDeAiTest {
             assertTrue("${card.title} 的标题 / 说明不得出现库名或实现细节",
                 jargon.none { card.title.contains(it) || card.hint.contains(it) })
         }
-        assertEquals("AI 降噪", AudioPanelTokens.card(AudioCardKey.GTCRN).title)
+        assertEquals("降噪与环境音", AudioPanelTokens.card(AudioCardKey.DENOISE).title)
         val panel = source("AudioExperiencePanel.kt")
         assertTrue(panel.contains("UserFacingLabels.audioModuleTitle(\"RNNoise 残差环境音\")"))
         assertTrue(panel.contains("UserFacingLabels.audioModuleTitle(\"Silero VAD\")"))
@@ -57,7 +57,7 @@ class RackPanelDeAiTest {
         assertFalse("串联 / 旁路是纯文字，不再是装饰胶囊", master.contains(".background("))
         assertFalse("静态刻度不再用等宽字体", Regex("Text\\(\"(20Hz|2kHz)\"[^\\n]*FontFamily\\.Monospace").containsMatchIn(rack))
         assertFalse(source("AudioExperiencePanel.kt").contains("系统播放器联动需用户在系统设置中授权通知访问"))
-        for (wired in listOf("AudioMixBus.loadVadModel(vadModel)", "AudioMixBus.enableGtcrn(model)", "AudioMixBus.ambient.percent=", "vm.setRackEnabled(it)")) {
+        for (wired in listOf("AudioMixBus.loadVadModel(vadModel)", "AudioMixBus.enableGtcrn(file)", "AudioMixBus.ambient.percent = it", "vm.setRackEnabled(it)")) {
             assertTrue("真实接线仍在：$wired", (source("AudioExperiencePanel.kt") + rack).contains(wired))
         }
     }

@@ -53,7 +53,7 @@ class ModelLibraryUiGuardTest {
             assertTrue("参数面板缺少 $it", sheet.contains(it))
         }
         assertFalse(sheet.contains("setHalActive"))
-        assertEquals("四个滑块", 4, Regex("""Slider\(value = """).findAll(sheet).count())
+        assertEquals("四个滑块", 4, Regex("""WhaleSlider\(""").findAll(sheet).count())
     }
 
     @Test fun menuKeepsDiskModelsNonDestructive() {

@@ -6,10 +6,12 @@ package com.rvc.app.soundboard
 
 import android.content.Context
 import android.net.Uri
+import com.rvc.app.AppPrefs
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.updateAndGet
 
 /**
  * 四个私有音效槽，总量 32 MiB（PR-D2a 起落盘持久化）。
@@ -23,6 +25,15 @@ class SoundboardLibrary private constructor(
     private val store: SoundboardStore,
 ) {
     @Volatile private var restored = false
+    private val prefs = AppPrefs.main(context)
+    private val _duckMask = MutableStateFlow(prefs.getInt(KEY_DUCK_MASK, 0))
+    /** 哪几格播放时压低人声（按位）；点声垫就照这一格自己的方式放，重启后仍记得。 */
+    val duckMask: StateFlow<Int> = _duckMask.asStateFlow()
+
+    fun setMode(slot: Int, mode: SoundboardMode) {
+        val next = _duckMask.updateAndGet { SoundPadPolicy.withMode(it, slot, mode) }
+        prefs.edit().putInt(KEY_DUCK_MASK, next).apply()
+    }
 
     /** 进程启动后从磁盘恢复已保存的槽位到混音器（幂等）。 */
     @Synchronized
@@ -52,6 +63,7 @@ class SoundboardLibrary private constructor(
     fun remove(slot: Int) {
         mixer.stop(slot)
         store.remove(slot)
+        setMode(slot, SoundboardMode.OVERLAY)
         publish(store.list())
     }
 
@@ -66,9 +78,13 @@ class SoundboardLibrary private constructor(
         return true
     }
 
+    /** 已装载槽位的样本（只读），空槽返回 null。 */
+    fun clip(slot: Int): FloatArray? = if (isLoaded(slot)) mixer.clip(slot) else null
+
     fun stopAll() { mixer.stopAll() }
 
     companion object {
+        private const val KEY_DUCK_MASK = "soundboard_duck_mask"
         private val _slots = MutableStateFlow<List<SoundboardStore.SlotInfo?>>(List(SoundboardDecoder.MAX_SLOTS) { null })
         /** 真实槽位状态（null = 空槽），灵动岛与设置页共同订阅。 */
         val slots: StateFlow<List<SoundboardStore.SlotInfo?>> = _slots.asStateFlow()

@@ -5,7 +5,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * PR #77 §交付1.1 的纯 JVM 护栏：钉住「磨砂玻璃微胶囊 + 音频六子卡」真正使用的那份
+ * PR #77 §交付1.1 的纯 JVM 护栏：钉住「磨砂玻璃微胶囊 + 音频五子卡」真正使用的那份
  * 视觉常量，以及机架预设的诚实文案（声学 B3 起「人声增亮」并入「播音磁性」）。
  *
  * 为什么断言常量而不是截图：Compose 的 Color/dp 在无 Android 的 JVM 单测里不可断言，
@@ -14,13 +14,13 @@ import org.junit.Test
  */
 class UiTokenAndPresetTest {
 
-    // ---------- 音频面板六子卡 ----------
+    // ---------- 音频面板五子卡 ----------
 
-    @Test fun sixAudioSubcardsAndNoMissingKey() {
+    @Test fun fiveAudioSubcardsAndNoMissingKey() {
         val cards = AudioPanelTokens.cards
-        assertEquals(6, cards.size)
+        assertEquals("T-120：两种降噪并成一张", 5, cards.size)
         assertEquals(AudioCardKey.values().toList(), cards.map { it.key })
-        assertEquals(6, cards.map { it.title }.distinct().size)
+        assertEquals(5, cards.map { it.title }.distinct().size)
         assertTrue(cards.all { it.title.isNotBlank() && it.hint.isNotBlank() })
     }
 
