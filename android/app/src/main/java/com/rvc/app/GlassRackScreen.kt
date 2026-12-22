@@ -1,7 +1,6 @@
 package com.rvc.app
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -16,6 +15,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -40,18 +41,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -60,6 +60,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -67,8 +70,6 @@ import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
 import com.rvc.app.ui.design.WhaleSegmentedControl
 import top.yukonga.miuix.kmp.basic.Text
-import kotlin.math.ln
-import kotlin.math.pow
 import kotlin.math.sign
 
 /**
@@ -104,24 +105,26 @@ fun GlassRackScreen(
     // 审查 C10：分子、分母来自同一组可见模块（高通 / 噪声门 / 均衡器 / 去齿音 / 压缩器）。
     val rackModules = listOf(hpOn, gateOn, eqOn, deessOn, compOn)
     val activeModuleCount = rackModules.count { it }
-    // 预设胶囊的选中态不靠本地 remember，而是拿实时参数反查——用户手改任何一个
-    // 滑杆，选中态就会自动熄灭，不会出现"显示已选中但参数早被改过"的假高亮。
-    val liveRackParams = EchidnaRack.Params(
-        gateOn = gateOn,
-        gateThresholdDb = gateTh,
-        eqOn = eqOn,
-        eqGains = eqGains,
-        compOn = compOn,
-        compThresholdDb = compTh,
-        compRatio = compRatio,
-        compMakeupDb = compMakeup,
-        highpassOn = hpOn,
-        highpassHz = hpHz,
-        deesserOn = deessOn,
-        deesserThresholdDb = deessTh,
-        reverbOn = reverbOn,
-    )
-    val activePreset = EchidnaRackPresets.all.firstOrNull { EchidnaRackPresets.matches(it, liveRackParams) }
+    // T-121：门限、切频这些连续值只在这个反查和各自的模块里读，拖滑杆时整页不跟着重组。
+    val activePreset by remember {
+        activeRackPreset {
+            EchidnaRack.Params(
+                gateOn = gateOn,
+                gateThresholdDb = gateTh,
+                eqOn = eqOn,
+                eqGains = eqGains,
+                compOn = compOn,
+                compThresholdDb = compTh,
+                compRatio = compRatio,
+                compMakeupDb = compMakeup,
+                highpassOn = hpOn,
+                highpassHz = hpHz,
+                deesserOn = deessOn,
+                deesserThresholdDb = deessTh,
+                reverbOn = reverbOn,
+            )
+        }
+    }
     val voiceProfile by vm.voiceProfile.collectAsStateWithLifecycle()
     val lastCalibration by vm.lastCalibration.collectAsStateWithLifecycle()
     val hasVoiceprint = voiceProfile != null || lastCalibration?.let { it.voicedFrames > 0 } == true
@@ -144,7 +147,8 @@ fun GlassRackScreen(
         var recorderOpen by remember { mutableStateOf(false) }
         var recorderTargetHz by remember { mutableIntStateOf(RackGuidePolicy.DEFAULT_TARGET_HZ) }
         var expertExpanded by remember { mutableStateOf(activePreset == null && rackEnabled) }
-        val rackReduceMotion = LocalGlassReduceMotion.current
+        // 展开时高度逐帧撑开、下面的卡片逐帧重排：减弱动效与纯平档都直接换成新高度。
+        val unfoldAtOnce = LocalGlassReduceMotion.current || GlassPalette.flatMaterial()
         // 【第三波 R】机架页拆成「人声处理 | 音效与伴奏」两段，解决一页塞六类功能的信息过载。
         GlassEntrance(1) {
             WhaleSegmentedControl(
@@ -218,12 +222,7 @@ fun GlassRackScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Canvas(Modifier.size(14.dp)) {
-                    val sw = 1.4.dp.toPx()
-                    drawCircle(GlassPalette.Ink3, radius = size.minDimension * .42f, style = Stroke(sw))
-                    drawLine(GlassPalette.Ink3, Offset(size.width * .5f, size.height * .44f), Offset(size.width * .5f, size.height * .72f), sw, cap = StrokeCap.Round)
-                    drawCircle(GlassPalette.Ink3, radius = .85.dp.toPx(), center = Offset(size.width * .5f, size.height * .29f))
-                }
+                Spacer(Modifier.size(14.dp).drawCached(GlassPalette.Ink3, HintMarkDraw))
                 Text(
                     text = "机架已旁路，打开上方「效果机架」后生效",
                     fontSize = WhaleType.Caption,
@@ -239,7 +238,7 @@ fun GlassRackScreen(
                     .fillMaxWidth()
                     // 旁路时不再整块压暗：总控卡写明「直通旁路中」，各模块自己变灰；整块半透明会把小字压到 4.5:1 以下。
                     .whaleGroupSurface()
-                    .then(if (rackReduceMotion) Modifier else Modifier.animateContentSize()),
+                    .then(if (unfoldAtOnce) Modifier else Modifier.animateContentSize()),
             ) {
                 Row(
                     modifier = Modifier
@@ -279,12 +278,12 @@ fun GlassRackScreen(
                     kind = "hpf",
                     title = "高通滤波",
                     sub = "去低频轰隆声与喷麦",
-                    summary = "${hpHz.toInt()} Hz",
+                    summary = { "${hpHz.toInt()} Hz" },
                     on = hpOn,
                     enabled = rackEnabled,
                     onToggle = { vm.setHighpassOn(it) },
                 ) {
-                    HpfCurvePreview(cutoffHz = hpHz)
+                    HpfCurvePreview(cutoffHz = { hpHz })
                     Spacer(Modifier.height(8.dp))
                     RackSlider(
                         "切频", hpHz, 20f, 300f, 5f, unit = " Hz", dec = 0,
@@ -296,12 +295,12 @@ fun GlassRackScreen(
                     kind = "gate",
                     title = "噪声门",
                     sub = "安静时自动压低环境底噪",
-                    summary = "${gateTh.toInt()} dB",
+                    summary = { "${gateTh.toInt()} dB" },
                     on = gateOn,
                     enabled = rackEnabled,
                     onToggle = { vm.setGateOn(it) },
                 ) {
-                    GateCurvePreview(thresholdDb = gateTh)
+                    GateCurvePreview(thresholdDb = { gateTh })
                     Spacer(Modifier.height(8.dp))
                     RackSlider(
                         "门限", gateTh, -60f, 0f, 1f, unit = " dB", dec = 0,
@@ -313,12 +312,12 @@ fun GlassRackScreen(
                     kind = "eq",
                     title = "均衡器",
                     sub = "五段人声频谱塑形",
-                    summary = "5 段",
+                    summary = { "5 段" },
                     on = eqOn,
                     enabled = rackEnabled,
                     onToggle = { vm.setEqOn(it) },
                 ) {
-                    EqCurvePreview(gains = eqGains)
+                    EqCurvePreview(gains = { eqGains })
                     Spacer(Modifier.height(8.dp))
                     val labels = listOf("低频", "中低", "中频", "中高", "高频")
                     labels.forEachIndexed { i, label ->
@@ -335,7 +334,7 @@ fun GlassRackScreen(
                     kind = "deess",
                     title = "去齿音",
                     sub = "收住「s / sh / 嘶」的刺耳高频，其余频段不动",
-                    summary = "${deessTh.toInt()} dB",
+                    summary = { "${deessTh.toInt()} dB" },
                     on = deessOn,
                     enabled = rackEnabled,
                     onToggle = { vm.setDeesserOn(it) },
@@ -350,12 +349,12 @@ fun GlassRackScreen(
                     kind = "comp",
                     title = "压缩器",
                     sub = "小声放大、大声压平防破音",
-                    summary = "${"%.1f".format(compRatio)}:1",
+                    summary = { "${"%.1f".format(compRatio)}:1" },
                     on = compOn,
                     enabled = rackEnabled,
                     onToggle = { vm.setCompOn(it) },
                 ) {
-                    CompCurvePreview(thresholdDb = compTh, ratio = compRatio, makeupDb = compMakeup)
+                    CompCurvePreview(thresholdDb = { compTh }, ratio = { compRatio }, makeupDb = { compMakeup })
                     Spacer(Modifier.height(8.dp))
                     RackSlider(
                         "门限", compTh, -60f, 0f, 1f, unit = " dB", dec = 0,
@@ -380,6 +379,46 @@ fun GlassRackScreen(
     }
 }
 
+/** 「机架已旁路」那一行前面的小提示标。 */
+private val HintMarkDraw: CacheDrawScope.(Color) -> DrawResult = { ink ->
+    val line = 1.4.dp.toPx()
+    val ring = Stroke(line)
+    onDrawBehind {
+        drawCircle(ink, radius = size.minDimension * .42f, style = ring)
+        drawLine(ink, Offset(size.width * .5f, size.height * .44f), Offset(size.width * .5f, size.height * .72f), line, cap = StrokeCap.Round)
+        drawCircle(ink, radius = .85.dp.toPx(), center = Offset(size.width * .5f, size.height * .29f))
+    }
+}
+
+/** 开关轨道：关、开各一套上下渐变；[lit] 是拨过去了多少，只在绘制阶段读。 */
+private data class SwitchTrack(
+    val on: Boolean,
+    val resting: Pair<Color, Color>,
+    val working: Pair<Color, Color>,
+    val strength: Float,
+    val mark: Color,
+    val ring: Color,
+    val lit: State<Float>,
+)
+
+private val SwitchTrackDraw: CacheDrawScope.(SwitchTrack) -> DrawResult = { track ->
+    val resting = Brush.verticalGradient(listOf(track.resting.first, track.resting.second))
+    val working = Brush.verticalGradient(listOf(track.working.first, track.working.second))
+    val ring = Stroke(1.3.dp.toPx())
+    val inset = 11.dp.toPx()
+    onDrawBehind {
+        val lit = track.lit.value
+        if (lit < 1f) drawRect(resting, alpha = track.strength)
+        if (lit > 0f) drawRect(working, alpha = lit * track.strength)
+        // 非纯色轨道状态标：左端 "I"（开启） / 右端 "○"（关闭）
+        if (track.on) {
+            drawLine(track.mark, Offset(inset, size.height * .32f), Offset(inset, size.height * .68f), 1.6.dp.toPx(), cap = StrokeCap.Round)
+        } else {
+            drawCircle(track.ring, radius = 3.2.dp.toPx(), center = Offset(size.width - inset, size.height * .5f), style = ring)
+        }
+    }
+}
+
 /** 精致内凹触感开关（全 App 共用：机架 / 声卡 / 设置 / Gallery） */
 @Composable
 fun GlassSwitch(
@@ -391,26 +430,19 @@ fun GlassSwitch(
     val pressed by interaction.collectIsPressedAsState()
     val reduceMotion = LocalGlassReduceMotion.current
     val clay = GlassPalette.skin == "clay"
-    val light = GlassPalette.themeMode == "light"
 
     val pressScale by animateFloatAsState(
         targetValue = if (pressed) .94f else 1f,
         animationSpec = GlassMotion.press(reduceMotion),
         label = "switch-press",
     )
-    val trackTop by animateColorAsState(
-        targetValue = (if (on) GlassPalette.heroStartTop() else GlassPalette.switchTrack(false))
-            .copy(alpha = if (enabled) 1f else .45f),
-        animationSpec = if (reduceMotion) snap() else tween(200),
-        label = "switch-track-top",
+    // 拨动只改两套渐变的浓淡，不重组；停用时整条是半透明的，两套叠在一起会忽深忽浅，直接切换。
+    val lit = animateFloatAsState(
+        targetValue = if (on) 1f else 0f,
+        animationSpec = if (reduceMotion || !enabled) snap() else tween(200),
+        label = "switch-track",
     )
-    val trackBottom by animateColorAsState(
-        targetValue = (if (on) GlassPalette.heroStartBottom() else GlassPalette.switchTrackOffBottom())
-            .copy(alpha = if (enabled) 1f else .45f),
-        animationSpec = if (reduceMotion) snap() else tween(200),
-        label = "switch-track-bottom",
-    )
-    val thumbX by animateDpAsState(
+    val thumbX = animateDpAsState(
         targetValue = if (on) 23.dp else 3.dp,
         animationSpec = GlassMotion.snappy(reduceMotion),
         label = "switch-thumb-x",
@@ -435,35 +467,27 @@ fun GlassSwitch(
                 .width(48.dp)
                 .height(28.dp)
                 .clip(pill)
-                .background(Brush.verticalGradient(listOf(trackTop, trackBottom)))
+                .drawCached(
+                    SwitchTrack(
+                        on = on,
+                        resting = GlassPalette.switchTrack(false) to GlassPalette.switchTrackOffBottom(),
+                        working = GlassPalette.heroStartTop() to GlassPalette.heroStartBottom(),
+                        strength = if (enabled) 1f else .45f,
+                        mark = GlassPalette.switchOnMark(),
+                        ring = GlassPalette.switchOffRing(),
+                        lit = lit,
+                    ),
+                    SwitchTrackDraw,
+                )
                 .border(
                     width = .9.dp,
                     color = if (on) GlassPalette.Primary.copy(alpha = .55f) else GlassPalette.wellBorder(),
                     shape = pill,
-                )
-                .drawBehind {
-                    // 非纯色轨道状态标：左端 "I"（开启） / 右端 "○"（关闭）
-                    if (on) {
-                        drawLine(
-                            color = GlassPalette.switchOnMark(),
-                            start = Offset(11.dp.toPx(), size.height * .32f),
-                            end = Offset(11.dp.toPx(), size.height * .68f),
-                            strokeWidth = 1.6.dp.toPx(),
-                            cap = StrokeCap.Round,
-                        )
-                    } else {
-                        drawCircle(
-                            color = GlassPalette.switchOffRing(),
-                            radius = 3.2.dp.toPx(),
-                            center = Offset(size.width - 11.dp.toPx(), size.height * .5f),
-                            style = Stroke(1.3.dp.toPx()),
-                        )
-                    }
-                },
+                ),
         ) {
             Box(
                 modifier = Modifier
-                    .offset { androidx.compose.ui.unit.IntOffset(thumbX.roundToPx(), 3.dp.roundToPx()) }
+                    .offset { IntOffset(thumbX.value.roundToPx(), 3.dp.roundToPx()) }
                     .size(22.dp)
                     .materialShadow(
                         elevation = if (clay) 4.dp else 2.5.dp,
@@ -499,6 +523,8 @@ private fun RackChain(modules: List<Pair<String, Boolean>>) {
     val on = GlassPalette.Primary
     val off = GlassPalette.Ink3
     val wire = GlassPalette.sliderGroove()
+    val density = LocalDensity.current
+    val hollow = remember(density) { Stroke(with(density) { 1.5.dp.toPx() }) }
     Column(
         Modifier
             .fillMaxWidth()
@@ -513,7 +539,7 @@ private fun RackChain(modules: List<Pair<String, Boolean>>) {
             val rtl = layoutDirection == LayoutDirection.Rtl
             fun node(i: Int): Offset = (cell * (i + .5f)).let { Offset(if (rtl) size.width - it else it, center.y) }
             val radius = 5.dp.toPx()
-            val ring = 1.5.dp.toPx()
+            val ring = hollow.width
             val gap = Offset((if (rtl) -1 else 1) * (radius + 4.dp.toPx()), 0f)
             for (i in 0 until modules.lastIndex) {
                 val from = node(i) + gap
@@ -526,7 +552,7 @@ private fun RackChain(modules: List<Pair<String, Boolean>>) {
                 drawLine(off, tip, tip + Offset(-gap.x.sign * arm, arm), ring, StrokeCap.Round)
             }
             modules.forEachIndexed { i, (_, active) ->
-                if (active) drawCircle(on, radius, node(i)) else drawCircle(off, radius - ring / 2f, node(i), style = Stroke(ring))
+                if (active) drawCircle(on, radius, node(i)) else drawCircle(off, radius - ring / 2f, node(i), style = hollow)
             }
         }
         Row(Modifier.fillMaxWidth()) {
@@ -682,160 +708,36 @@ private fun VoiceprintGuideBar(onClick: () -> Unit) {
     }
 }
 
-/** DSP 模块线性向量图标徽章（高通 / 噪声门 / 均衡器 / 压缩器 / 总机架） */
+/** DSP 模块图标：开启时垫一块中性浅底，关闭时只有线条（【去 AI 味 G3】不装进粉底描边徽章）。 */
 @Composable
 private fun RackModuleIcon(kind: String, active: Boolean) {
-    val shape = WhaleRadius.Small
-    // 【去 AI 味 G3】图标不再装进粉底描边徽章：开启时只给一块中性浅底，关闭时只有线条图标。
-    val bg = if (active) GlassPalette.neutralFill() else Color.Transparent
-    val rim = Color.Transparent
-    val tint = if (active) GlassPalette.Primary else GlassPalette.Ink3
     Box(
         modifier = Modifier
             .size(34.dp)
-            .clip(shape)
-            .background(bg)
-            .border(.8.dp, rim, shape),
+            .then(if (active) Modifier.background(GlassPalette.neutralFill(), WhaleRadius.Small) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(18.dp)) {
-            val w = size.width
-            val h = size.height
-            val sw = 1.65.dp.toPx()
-            val stroke = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            when (kind) {
-                "hpf" -> {
-                    // 高通曲线图标
-                    val p = Path().apply {
-                        moveTo(w * .10f, h * .82f)
-                        lineTo(w * .38f, h * .28f)
-                        lineTo(w * .90f, h * .28f)
-                    }
-                    drawPath(p, tint, style = stroke)
-                    drawCircle(tint, radius = 2.dp.toPx(), center = Offset(w * .38f, h * .28f))
-                }
-                "gate" -> {
-                    // 噪声门阶跃门限图标
-                    drawLine(tint.copy(alpha = .45f), Offset(w * .10f, h * .55f), Offset(w * .90f, h * .55f), 1.dp.toPx())
-                    val p = Path().apply {
-                        moveTo(w * .10f, h * .82f)
-                        lineTo(w * .45f, h * .82f)
-                        lineTo(w * .45f, h * .22f)
-                        lineTo(w * .90f, h * .22f)
-                    }
-                    drawPath(p, tint, style = stroke)
-                }
-                "eq" -> {
-                    // 三柱均衡器图标
-                    drawLine(tint, Offset(w * .20f, h * .16f), Offset(w * .20f, h * .84f), sw, cap = StrokeCap.Round)
-                    drawLine(tint, Offset(w * .50f, h * .16f), Offset(w * .50f, h * .84f), sw, cap = StrokeCap.Round)
-                    drawLine(tint, Offset(w * .80f, h * .16f), Offset(w * .80f, h * .84f), sw, cap = StrokeCap.Round)
-                    drawCircle(tint, radius = 2.4.dp.toPx(), center = Offset(w * .20f, h * .64f))
-                    drawCircle(tint, radius = 2.4.dp.toPx(), center = Offset(w * .50f, h * .34f))
-                    drawCircle(tint, radius = 2.4.dp.toPx(), center = Offset(w * .80f, h * .54f))
-                }
-                "deess" -> {
-                    // 去齿音：平直后在高频端下压的曲线
-                    val p = Path().apply {
-                        moveTo(w * .10f, h * .40f)
-                        lineTo(w * .56f, h * .40f)
-                        lineTo(w * .90f, h * .78f)
-                    }
-                    drawPath(p, tint, style = stroke)
-                    drawCircle(tint, radius = 2.2.dp.toPx(), center = Offset(w * .56f, h * .40f))
-                }
-                "comp" -> {
-                    // 压缩器拐点曲线图标
-                    val p = Path().apply {
-                        moveTo(w * .12f, h * .86f)
-                        lineTo(w * .54f, h * .44f)
-                        lineTo(w * .88f, h * .30f)
-                    }
-                    drawPath(p, tint, style = stroke)
-                    drawCircle(tint, radius = 2.2.dp.toPx(), center = Offset(w * .54f, h * .44f))
-                }
-                else -> {
-                    // 总机架双推子图标
-                    drawLine(tint, Offset(w * .14f, h * .34f), Offset(w * .86f, h * .34f), sw, cap = StrokeCap.Round)
-                    drawLine(tint, Offset(w * .14f, h * .68f), Offset(w * .86f, h * .68f), sw, cap = StrokeCap.Round)
-                    drawCircle(tint, radius = 2.5.dp.toPx(), center = Offset(w * .64f, h * .34f))
-                    drawCircle(tint, radius = 2.5.dp.toPx(), center = Offset(w * .36f, h * .68f))
-                }
-            }
-        }
+        Spacer(Modifier.size(18.dp).moduleMark(kind, if (active) GlassPalette.Primary else GlassPalette.Ink3))
     }
 }
 
-/** 高通滤波响应曲线（真实跟随 cutoffHz 20..300Hz，纯数据驱动，无空闲帧动画） */
+/** 曲线与读数写在同一块中性浅底上。 */
 @Composable
-private fun HpfCurvePreview(cutoffHz: Float) {
-    val gridCol = GlassPalette.Line
-    val accent = GlassPalette.Primary
-    val wellShape = RoundedCornerShape(GlassPalette.wellRadius().dp)
-    val fMin = 20f
-    val fMax = 2000f
-    fun freqFrac(f: Float): Float = (ln(f / fMin) / ln(fMax / fMin)).coerceIn(0f, 1f)
-
+private fun CurveWell(height: Dp, content: @Composable BoxScope.() -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(80.dp)
-            .background(GlassPalette.neutralFill(), wellShape),
-    ) {
-        Canvas(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp)) {
-            val w = size.width
-            val h = size.height
-            fun freqToX(f: Float): Float = freqFrac(f) * w
+            .height(height)
+            .background(GlassPalette.neutralFill(), RoundedCornerShape(GlassPalette.wellRadius().dp)),
+        content = content,
+    )
+}
 
-            // 对数网格线与下方刻度文案一一精准对齐
-            listOf(100f, 300f, 1000f).forEach { f ->
-                val gx = freqToX(f)
-                drawLine(gridCol, Offset(gx, 0f), Offset(gx, h), .8.dp.toPx())
-            }
-            val topY = h * .20f
-            val botY = h * .92f
-            drawLine(gridCol, Offset(0f, topY), Offset(w, topY), .8.dp.toPx())
-
-            val curve = Path()
-            val fill = Path()
-            val steps = 48
-            for (i in 0..steps) {
-                val frac = i.toFloat() / steps
-                val freq = fMin * (fMax / fMin).pow(frac)
-                val ratio = cutoffHz / freq
-                val mag = 1f / kotlin.math.sqrt(1f + ratio.pow(4))
-                val db = (20.0 * kotlin.math.log10(mag.coerceAtLeast(0.01f).toDouble())).toFloat().coerceIn(-30f, 0f)
-                val y = topY + (-db / 30f) * (botY - topY)
-                val x = frac * w
-                if (i == 0) {
-                    curve.moveTo(x, y)
-                    fill.moveTo(x, h)
-                    fill.lineTo(x, y)
-                } else {
-                    curve.lineTo(x, y)
-                    fill.lineTo(x, y)
-                }
-            }
-            fill.lineTo(w, h)
-            fill.close()
-
-            drawPath(
-                fill,
-                Brush.verticalGradient(listOf(accent.copy(alpha = .28f), accent.copy(alpha = .02f))),
-            )
-            drawPath(curve, accent, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-
-            val cx = freqToX(cutoffHz)
-            val cy = topY + (3f / 30f) * (botY - topY)
-            drawLine(
-                accent.copy(alpha = .55f),
-                Offset(cx, cy), Offset(cx, h),
-                1.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())),
-            )
-            drawCircle(accent, radius = 3.5.dp.toPx(), center = Offset(cx, cy))
-            drawCircle(GlassPalette.rackCurveKnot(), radius = 1.6.dp.toPx(), center = Offset(cx, cy))
-        }
+/** 高通滤波响应曲线（真实跟随切频 20..300Hz，没有空闲动画） */
+@Composable
+private fun HpfCurvePreview(cutoffHz: () -> Float) {
+    CurveWell(80.dp) {
+        Spacer(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp).hpfCurve(cutoffHz))
         androidx.compose.foundation.layout.BoxWithConstraints(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -847,62 +749,25 @@ private fun HpfCurvePreview(cutoffHz: Float) {
             Text(
                 "100Hz", fontSize = WhaleType.Micro, color = GlassPalette.Ink2,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier.width(34.dp).offset(x = (w * freqFrac(100f) - 17.dp).coerceAtLeast(24.dp)),
+                modifier = Modifier.width(34.dp).offset(x = (w * RackCurveMath.hpfAt(100f) - 17.dp).coerceAtLeast(24.dp)),
             )
             Text(
                 "300Hz", fontSize = WhaleType.Micro, color = GlassPalette.Ink2,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier.width(34.dp).offset(x = w * freqFrac(300f) - 17.dp),
+                modifier = Modifier.width(34.dp).offset(x = w * RackCurveMath.hpfAt(300f) - 17.dp),
             )
             Text("2kHz", fontSize = WhaleType.Micro, color = GlassPalette.Ink2, modifier = Modifier.align(Alignment.CenterEnd))
         }
     }
 }
 
-/** 噪声门传输曲线（真实跟随 thresholdDb -60..0 dB） */
+/** 噪声门传输曲线（真实跟随门限 -60..0 dB） */
 @Composable
-private fun GateCurvePreview(thresholdDb: Float) {
-    val gridCol = GlassPalette.Line
-    val accent = GlassPalette.Primary
-    val wellShape = RoundedCornerShape(GlassPalette.wellRadius().dp)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(64.dp)
-            .background(GlassPalette.neutralFill(), wellShape),
-    ) {
-        Canvas(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
-            val w = size.width
-            val h = size.height
-            drawLine(
-                gridCol, Offset(0f, h), Offset(w, 0f), 1.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())),
-            )
-            val pct = ((thresholdDb + 60f) / 60f).coerceIn(0.05f, 0.95f)
-            val kx = w * pct
-            val ky = h * (1f - pct)
-
-            drawRect(
-                color = GlassPalette.Ink3.copy(alpha = .08f),
-                topLeft = Offset.Zero,
-                size = Size(kx, h),
-            )
-            val p = Path().apply {
-                moveTo(0f, h * .96f)
-                lineTo(kx * .92f, h * .94f)
-                lineTo(kx, ky)
-                lineTo(w, 0f)
-            }
-            drawPath(p, accent, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-            drawLine(
-                accent.copy(alpha = .5f), Offset(kx, 0f), Offset(kx, h), 1.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())),
-            )
-            drawCircle(accent, radius = 3.5.dp.toPx(), center = Offset(kx, ky))
-            drawCircle(GlassPalette.rackCurveKnot(), radius = 1.6.dp.toPx(), center = Offset(kx, ky))
-        }
+private fun GateCurvePreview(thresholdDb: () -> Float) {
+    CurveWell(64.dp) {
+        Spacer(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp).gateCurve(thresholdDb))
         Text(
-            text = "门限 ${thresholdDb.toInt()} dB",
+            text = "门限 ${thresholdDb().toInt()} dB",
             fontSize = WhaleType.Micro,
             color = GlassPalette.Ink2,
             style = WhaleType.Tabular,
@@ -913,50 +778,9 @@ private fun GateCurvePreview(thresholdDb: Float) {
 
 /** 5 段均衡器频谱曲线（节点与底部 5 列文案严格同心对齐） */
 @Composable
-private fun EqCurvePreview(gains: List<Float>) {
-    val gridCol = GlassPalette.Line
-    val accent = GlassPalette.Primary
-    val wellShape = RoundedCornerShape(GlassPalette.wellRadius().dp)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(80.dp)
-            .background(GlassPalette.neutralFill(), wellShape),
-    ) {
-        Canvas(Modifier.fillMaxSize().padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 24.dp)) {
-            val w = size.width
-            val h = size.height
-            val midY = h / 2f
-            drawLine(gridCol, Offset(0f, midY), Offset(w, midY), 1.dp.toPx())
-
-            // 五等分槽中心 (i + 0.5) / 5f，与下方 5 个 weight(1f) 居中标签达成 0px 级对齐
-            val pts = List(5) { i ->
-                val g = gains.getOrElse(i) { 0f }.coerceIn(-12f, 12f)
-                Offset(w * ((i + 0.5f) / 5f), midY - (g / 12f) * (h * .44f))
-            }
-            val curve = Path().apply {
-                moveTo(0f, pts[0].y)
-                lineTo(pts[0].x, pts[0].y)
-                for (i in 0 until pts.size - 1) {
-                    val midX = (pts[i].x + pts[i + 1].x) / 2f
-                    cubicTo(midX, pts[i].y, midX, pts[i + 1].y, pts[i + 1].x, pts[i + 1].y)
-                }
-                lineTo(w, pts.last().y)
-            }
-            val fill = Path().apply {
-                addPath(curve)
-                lineTo(w, midY)
-                lineTo(0f, midY)
-                close()
-            }
-            drawPath(fill, accent.copy(alpha = .18f))
-            drawPath(curve, accent, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
-            pts.forEach { pt ->
-                drawLine(gridCol, Offset(pt.x, 0f), Offset(pt.x, h), .7.dp.toPx())
-                drawCircle(accent, radius = 3.2.dp.toPx(), center = pt)
-                drawCircle(GlassPalette.rackCurveKnot(), radius = 1.4.dp.toPx(), center = pt)
-            }
-        }
+private fun EqCurvePreview(gains: () -> List<Float>) {
+    CurveWell(80.dp) {
+        Spacer(Modifier.fillMaxSize().padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 24.dp).eqCurve(gains))
         Row(
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         ) {
@@ -973,47 +797,13 @@ private fun EqCurvePreview(gains: List<Float>) {
     }
 }
 
-/** 压缩器传输曲线（真实跟随 thresholdDb / ratio / makeupDb） */
+/** 压缩器传输曲线（真实跟随门限 / 压缩比 / 补偿） */
 @Composable
-private fun CompCurvePreview(thresholdDb: Float, ratio: Float, makeupDb: Float) {
-    val gridCol = GlassPalette.Line
-    val accent = GlassPalette.Primary
-    val wellShape = RoundedCornerShape(GlassPalette.wellRadius().dp)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(64.dp)
-            .background(GlassPalette.neutralFill(), wellShape),
-    ) {
-        Canvas(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
-            val w = size.width
-            val h = size.height
-            fun dbToX(db: Float) = ((db + 60f) / 60f).coerceIn(0f, 1f) * w
-            fun dbToY(db: Float) = h - ((db + 60f) / 60f).coerceIn(0f, 1f) * h
-
-            // 1:1 参考对角线
-            drawLine(
-                gridCol, Offset(0f, h), Offset(w, 0f), 1.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())),
-            )
-            val safeRatio = ratio.coerceAtLeast(1f)
-            val outAtMin = (-60f + makeupDb).coerceIn(-60f, 0f)
-            val outAtTh = (thresholdDb + makeupDb).coerceIn(-60f, 0f)
-            val outAtMax = (thresholdDb + (0f - thresholdDb) / safeRatio + makeupDb).coerceIn(-60f, 0f)
-
-            val p = Path().apply {
-                moveTo(dbToX(-60f), dbToY(outAtMin))
-                lineTo(dbToX(thresholdDb), dbToY(outAtTh))
-                lineTo(dbToX(0f), dbToY(outAtMax))
-            }
-            drawPath(p, accent, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-            val kx = dbToX(thresholdDb)
-            val ky = dbToY(outAtTh)
-            drawCircle(accent, radius = 3.5.dp.toPx(), center = Offset(kx, ky))
-            drawCircle(GlassPalette.rackCurveKnot(), radius = 1.6.dp.toPx(), center = Offset(kx, ky))
-        }
+private fun CompCurvePreview(thresholdDb: () -> Float, ratio: () -> Float, makeupDb: () -> Float) {
+    CurveWell(64.dp) {
+        Spacer(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp).compCurve(thresholdDb, ratio, makeupDb))
         Text(
-            text = "${thresholdDb.toInt()}dB · ${"%.1f".format(ratio)}:1 · +${"%.1f".format(makeupDb)}dB",
+            text = "${thresholdDb().toInt()}dB · ${"%.1f".format(ratio())}:1 · +${"%.1f".format(makeupDb())}dB",
             fontSize = WhaleType.Micro,
             color = GlassPalette.Ink2,
             style = WhaleType.Tabular,
@@ -1022,24 +812,41 @@ private fun CompCurvePreview(thresholdDb: Float, ratio: Float, makeupDb: Float) 
     }
 }
 
+/** 标题旁的参数读数。单独一块：拖滑杆时每走一格只重组这几个字，整个模块不动。 */
+@Composable
+private fun ModuleReading(lit: Boolean, read: () -> String) {
+    val summary = read()
+    Text(
+        text = summary,
+        fontSize = WhaleType.Micro,
+        color = if (lit) GlassPalette.PrimaryInk else GlassPalette.Ink2,
+        fontWeight = FontWeight(600),
+        style = WhaleType.Tabular,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(WhaleRadius.Pill)
+            .background(if (lit) GlassPalette.primarySoft() else GlassPalette.neutralFill())
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+    )
+}
+
+/** 模块开关时参数区撑开 / 收起的节奏。 */
+private val ModuleUnfold = tween<IntSize>(320, easing = CubicBezierEasing(.2f, .8f, .2f, 1f))
+
 /** 展开式 DSP 模块卡：向量图标 + 标题/说明 + 参数摘要胶囊 + 开关 + 展开参数/曲线 */
 @Composable
 private fun GlassModuleSection(
     kind: String,
     title: String,
     sub: String,
-    summary: String,
+    summary: () -> String,
     on: Boolean,
     enabled: Boolean = true,
     onToggle: (Boolean) -> Unit,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
-    Column(
-        modifier = Modifier.fillMaxWidth().animateContentSize(
-            animationSpec = if (LocalGlassReduceMotion.current) snap()
-            else tween(320, easing = CubicBezierEasing(.2f, .8f, .2f, 1f)),
-        ),
-    ) {
+    val unfoldAtOnce = LocalGlassReduceMotion.current || GlassPalette.flatMaterial()
+    Column(modifier = Modifier.fillMaxWidth().then(if (unfoldAtOnce) Modifier else Modifier.animateContentSize(ModuleUnfold))) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1060,18 +867,7 @@ private fun GlassModuleSection(
                         color = if (enabled) GlassPalette.Ink else GlassPalette.Ink3,
                         fontWeight = FontWeight(600),
                     )
-                    Text(
-                        text = summary,
-                        fontSize = WhaleType.Micro,
-                        color = if (enabled && on) GlassPalette.PrimaryInk else GlassPalette.Ink2,
-                        fontWeight = FontWeight(600),
-                        style = WhaleType.Tabular,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .clip(WhaleRadius.Pill)
-                            .background(if (enabled && on) GlassPalette.primarySoft() else GlassPalette.neutralFill())
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
+                    ModuleReading(lit = enabled && on, read = summary)
                 }
                 Text(sub, fontSize = WhaleType.Caption, color = GlassPalette.Ink3)
             }
@@ -1098,12 +894,6 @@ private fun RackSlider(
     onWrite: (Float) -> Unit,
 ) {
     var dragging by remember { mutableStateOf(false) }
-    val reduceMotion = LocalGlassReduceMotion.current
-    val valueColor by animateColorAsState(
-        targetValue = if (dragging) GlassPalette.PrimaryInk else GlassPalette.Ink,
-        animationSpec = if (reduceMotion) snap() else tween(180),
-        label = "rack-slider-value-$label",
-    )
     val valueText = RackSliderMath.format(value, dec, unit, showPlus)
     // 滑杆画布本身已是 48dp 触控区，外层纵向留白收紧。
     Column(Modifier.padding(vertical = 2.dp)) {
@@ -1116,7 +906,7 @@ private fun RackSlider(
                 fontSize = WhaleType.Callout,
                 fontWeight = FontWeight(600),
                 style = WhaleType.Tabular,
-                color = valueColor,
+                color = if (dragging) GlassPalette.PrimaryInk else GlassPalette.Ink,
             )
         }
         WhaleSlider(

@@ -22,7 +22,7 @@ class UiTruthfulLabelsTest {
         assertEquals(listOf(350, 550, 350), listOf(NativeEngineConfig.Tier.STANDARD, NativeEngineConfig.Tier.POWER_SAVE, NativeEngineConfig.Tier.ADVANCED).map { it.windowMs })
         val settings = src("java/com/rvc/app/GlassSettingsScreen.kt")
         assertFalse("不再把步进算成块长减 0.10 s", settings.contains("blkSec - 0.10") || settings.contains("blockMs - 100f"))
-        assertTrue(settings.contains("LatencyInfoRow(\"步进\", \"%.2f s\".format(tierSpec.blockMs / 1000.0)"))
+        assertTrue(settings.contains("LatencyInfoRow(\"步进\", { \"%.2f s\".format(tierSpec.blockMs / 1000.0) }"))
         // 与引擎启动时的档位映射保持一致。
         val preview = src("java/com/rvc/app/AppAudioPreview.kt")
         assertTrue(preview.contains("\"power_save\" -> NativeEngineConfig.Tier.POWER_SAVE") && preview.contains("\"advanced\" -> NativeEngineConfig.Tier.ADVANCED"))

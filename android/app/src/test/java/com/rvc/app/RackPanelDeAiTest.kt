@@ -24,7 +24,7 @@ class RackPanelDeAiTest {
         }
         assertEquals("机架的总开关卡 / 场景卡 / 专业参数都是单层底面", 3, Regex(Regex.escape(".whaleGroupSurface()")).findAll(source("GlassRackScreen.kt")).count())
         assertTrue(source("GlassMicroCapsule.kt").substringAfter("internal fun AudioGlassCard(").contains(".whaleGroupSurface()"))
-        val icon = source("GlassRackScreen.kt").substringAfter("private fun RackModuleIcon(").substringBefore("Canvas(")
+        val icon = source("GlassRackScreen.kt").substringAfter("private fun RackModuleIcon(").substringBefore("\n}\n")
         assertFalse("模块图标不再装进粉底描边徽章", icon.contains("primarySoft()") || icon.contains("primaryRim()"))
     }
 

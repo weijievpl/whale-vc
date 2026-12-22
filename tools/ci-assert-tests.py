@@ -178,7 +178,8 @@ import xml.etree.ElementTree as ET
 # T-120 PR 3 floating island 2.0: hidden inside the app by default and back outside (late stop, recreation, small window), every presence sequence with turn-arounds, dragged panel clamped to the safe area and always flying home to the punch hole, one progress for shape / fade / position run on real springs, reduced motion only fades, hand-off / touch / settings wiring, failed starts reach the island, dark-shell ink >= 4.5:1; obsolete two-size window tests replaced (-13 +53; 2062 + 40 = 2102); only increase.
 # T-121 PR 1 material tiers: device ceiling from real hardware facts, power saver / solid skin / reduced motion only ever lower it, truthful settings caption, one shadow entry point, edge light and press glow in the top tier only, flat tier without shadow / fog / glow, modifiers equal by value across recompositions, cached drawings that never allocate per frame, page tone differs from card tone in every skin, no blur or offscreen layer anywhere (+26 = 2128); only increase.
 # T-121 PR 2: per-frame drawing reuses brushes and paths, fades are read in the draw or layer phase, plus a real composition counter (+11 = 2139); only increase.
-DEFAULT_MIN_TESTS = 2139
+# T-121 PR 3: rack, slider and settings hot paths (slider thumb on a real frame clock, rack recomposition counts, curve maths, leaf readouts) (+13 = 2152); only increase.
+DEFAULT_MIN_TESTS = 2152
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
