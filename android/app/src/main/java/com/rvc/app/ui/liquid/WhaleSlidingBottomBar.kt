@@ -75,21 +75,12 @@ fun WhaleSlidingBottomBar(
     val viewConfiguration = LocalViewConfiguration.current
     val liquidGlass = GlassPalette.isLiquidGlass()
     BoxWithConstraints(
-        // 【镂空悬浮底栏】轻阴影画在裁切之外，与从下方穿过的页面内容分层；不是模糊，也不离屏。
+        // 【镂空悬浮底栏】柔和投影画在裁切之外，与从下方穿过的页面内容分层；不是模糊，也不离屏。
         modifier.fillMaxSize()
             .shadow(14.dp, RoundedCornerShape(32.dp), ambientColor = GlassPalette.floatingBarShadow(), spotColor = GlassPalette.floatingBarShadow())
             .clip(RoundedCornerShape(32.dp))
-            .then(
-                if (liquidGlass) {
-                    Modifier
-                        .background(GlassPalette.liquidCapsuleBaseBrush())
-                        .border(1.2.dp, GlassPalette.liquidGlassRimBrush(), RoundedCornerShape(32.dp))
-                } else {
-                    Modifier
-                        .background(GlassPalette.Surface)
-                        .border(1.dp, GlassPalette.LineStrong, RoundedCornerShape(32.dp))
-                },
-            )
+            .background(GlassPalette.liquidCapsuleBaseBrush())
+            .border(1.dp, GlassPalette.liquidCapsuleRimBrush(), RoundedCornerShape(32.dp))
             .pointerInput(count) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)

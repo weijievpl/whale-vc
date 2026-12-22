@@ -4,6 +4,7 @@
  */
 package com.rvc.app
 
+import com.rvc.app.ui.design.WhaleDynamicPalettePolicy
 import com.rvc.app.ui.design.WhaleTokens
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -137,9 +138,17 @@ class LayoutRhythmGuardTest {
 
     // ---------- 悬浮底栏与弹窗的安全区 ----------
 
-    @Test fun cardTextDoesNotGhostThroughTheFloatingBar() {
-        assertTrue("底栏胶囊要盖得住滑到下面的文字", FloatingBarGeometry.CAPSULE_SURFACE_ALPHA >= 1f)
+    /** T-120：胶囊改为微透。背后卡片上的字只剩一层淡影（对比不超过 1.35:1），不会和底栏自己的标签抢着读。 */
+    @Test fun cardTextIsOnlyAFaintTraceBehindTheFloatingBar() {
         val bar = FloatingBarGeometry
+        for ((light, card, ink) in listOf(Triple(true, 0xFFFFFFFF.toInt(), 0xFF111521.toInt()), Triple(false, 0xFF141824.toInt(), 0xFFF3F5FA.toInt()))) {
+            val alpha = bar.capsuleAlpha(light)
+            val trace = WhaleDynamicPalettePolicy.contrastRatio(
+                WhaleDynamicPalettePolicy.blendArgb(ink, card, alpha), WhaleDynamicPalettePolicy.blendArgb(card, card, alpha),
+            )
+            assertTrue("背后的字影太重：${"%.2f".format(trace)}:1", trace <= 1.35)
+            assertTrue("也不是实底：背后的卡片要隐约看得见", trace > 1.1)
+        }
         for (inset in listOf(0f, 16f, 24f, 48f)) {
             assertTrue(
                 "手势条 ${inset}dp 时，最后一张卡片仍完整露在底栏上方",

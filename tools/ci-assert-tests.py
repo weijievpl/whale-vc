@@ -173,7 +173,8 @@ import xml.etree.ElementTree as ET
 # T-119 PR 1 hybrid bus home: 11 transparent WebP artworks and stable default covers, bounded decode cache, hero glow vs text, long names step down, three live dials (steps, dedupe, semantics), exact-match standard-tier recovery that never opens the mic, no banner over the channel pill, hero / failure-card contrast in 6 skins, earback + replay in one card (+11=2022); only increase.
 # T-119 PR 2 five-seat bar + workshop page: seats gated by the feature flag and never addressed by ordinal, solid bar with a short edge fade that spares floating bars, audit shots named after pages and really scrolled to the bottom, workshop playback stops on leave without cancelling the job, honest reel progress, 2x2 scenes + the rest = all nine presets, real radio semantics (+10=2032); only increase.
 # T-119 PR 3 settings seascape cards + library polish: fixed light / dark vs follow-system, cached static scene, six named accents readable in six appearances, honest accent status, removing a photo keeps the picked accent, photo controls only when effective, three materials kept, real first step in an empty library, mini bar with live pitch (+9=2041); only increase.
-DEFAULT_MIN_TESTS = 2041
+# T-120 PR 1 clean floating bar: nothing painted around the capsule (the milky edge band and its guard are gone), one see-through fill for three materials with labels >= 4.5:1 and icons >= 3:1 over the worst content behind it, bus card only when the bar has no workshop seat and then it really opens the page (-1 +3 = 2043); only increase.
+DEFAULT_MIN_TESTS = 2043
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

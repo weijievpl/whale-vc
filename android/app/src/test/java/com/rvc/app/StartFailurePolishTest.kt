@@ -62,7 +62,7 @@ class StartFailurePolishTest {
         assertTrue(bus.contains("scopeModeAlert = startFailureLabel != null && startProgress == null,"))
         assertEquals("整句原因全页只出现一次", 1, bus.split("EngineStartFailure.heroDetail(startFailure),").size - 1)
         val shell = src("GlassAppShell.kt")
-        assertTrue("横幅只在总线页让位", shell.contains("val onBusPage = tabs[current] == GlassTab.BUS"))
+        assertTrue("横幅只在总线页让位", shell.contains("val onBusPage = pages[current] == GlassTab.BUS"))
         assertTrue(shell.contains("val engineStartError by vm.engineStartError.collectAsStateWithLifecycle()"))
         assertTrue("图标 / 描边按实际显示的文字分级", shell.contains("val noticeTone = remember(displayedNotice) { NoticePolicy.classify(displayedNotice) }"))
     }

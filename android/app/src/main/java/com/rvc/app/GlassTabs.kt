@@ -20,6 +20,12 @@ internal enum class GlassTab(val label: String, val auditKey: String) {
         /** 离线转换关掉时底栏退回四席，不留一个点进去什么都做不了的工坊（零假功能）。 */
         fun shown(workshop: Boolean): List<GlassTab> = entries.filter { workshop || it != WORKSHOP }
 
-        val visible: List<GlassTab> = shown(OfflineConvertFeature.ENTRY_VISIBLE)
+        /** 底栏的席位。 */
+        val visible: List<GlassTab> = shown(OfflineConvertFeature.ENTRY_VISIBLE && OfflineConvertFeature.OWN_SEAT)
+
+        /** 能打开的页面：底栏席位在前；没有自己一席的工坊排在最后，只由总线的入口卡打开。 */
+        fun pages(seats: List<GlassTab>, busCard: Boolean): List<GlassTab> = if (busCard) seats + WORKSHOP else seats
+
+        val reachable: List<GlassTab> = pages(visible, OfflineConvertFeature.busCardVisible())
     }
 }

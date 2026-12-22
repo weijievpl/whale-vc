@@ -60,10 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
@@ -117,22 +114,6 @@ private val GlassTab.icon: ImageVector?
         GlassTab.WORKSHOP -> null // 图标库里没有音频文件，用与总线入口卡同一枚波形图形
         GlassTab.SETTINGS -> MiuixIcons.Settings
     }
-
-/**
- * T-119 底栏的柔和收边：胶囊上沿往上一小段、下沿到手势条之间，页面内容渐渐淡进页面底色，
- * 胶囊边上不再露出半截字。一条静态渐变，只画在底栏这一带，不铺满屏、不模糊。
- */
-private fun Modifier.floatingBarEdge(): Modifier = drawWithCache {
-    val rise = FloatingBarGeometry.EDGE_FADE_DP.dp.toPx()
-    val span = rise + size.height
-    val brush = GlassPalette.floatingBarEdge(
-        solidFrom = rise / span,
-        solidTo = 1f - FloatingBarGeometry.BAR_BOTTOM_GAP_DP.dp.toPx() / span,
-        startY = -rise,
-        endY = size.height,
-    )
-    onDrawBehind { drawRect(brush, topLeft = Offset(0f, -rise), size = Size(size.width, span)) }
-}
 
 /** Independent lifecycle gates expensive page StateFlow collectors while tabs stay composed. */
 private class GlassTabLifecycleOwner : androidx.lifecycle.LifecycleOwner {
@@ -207,22 +188,24 @@ fun GlassAppShell(
     var current by remember { mutableIntStateOf(0) }
     var showVmicDrawer by remember { mutableStateOf(false) }
     val tabs = GlassTab.visible
+    // 底栏的席位在前，没有自己一席的页面（退回四席时的工坊）排在最后，仍能由入口卡打开。
+    val pages = GlassTab.reachable
     val visitedTabs = remember { mutableStateListOf(0) }
     var pageDirection by remember { mutableIntStateOf(1) }
-    val selectTab: (Int) -> Unit = remember(tabs.size, visitedTabs) {
+    val selectTab: (Int) -> Unit = remember(pages.size, visitedTabs) {
         { requested ->
-            val next = requested.coerceIn(0, tabs.lastIndex)
+            val next = requested.coerceIn(0, pages.lastIndex)
             if (next != current) pageDirection = if (next > current) 1 else -1
             current = next
             if (next !in visitedTabs) visitedTabs.add(next)
         }
     }
     // 按页面找它在底栏里的位置：工坊隐藏时设置会前移一席，写死序号会跳错页。
-    val openTab: (GlassTab) -> Unit = remember(tabs, selectTab) {
-        { tab -> tabs.indexOf(tab).let { if (it >= 0) selectTab(it) } }
+    val openTab: (GlassTab) -> Unit = remember(pages, selectTab) {
+        { tab -> pages.indexOf(tab).let { if (it >= 0) selectTab(it) } }
     }
     // 【P1】慢帧上下文：记录当前页面与打开虚拟麦通道，便于定位 400ms 级尖峰。
-    LaunchedEffect(current) { UiFrameContext.notePage(tabs[current].label, android.os.SystemClock.uptimeMillis()) }
+    LaunchedEffect(current) { UiFrameContext.notePage(pages[current].label, android.os.SystemClock.uptimeMillis()) }
     LaunchedEffect(showVmicDrawer) {
         if (showVmicDrawer) UiFrameContext.noteAction("打开虚拟麦通道", android.os.SystemClock.uptimeMillis())
     }
@@ -403,7 +386,7 @@ fun GlassAppShell(
             modifier = Modifier.fillMaxSize().clipToBounds()
                 .padding(bottom = FloatingBarGeometry.imeLiftDp(imeBottom.value, navBottom.value).dp),
         ) {
-            tabs.forEachIndexed { index, tab ->
+            pages.forEachIndexed { index, tab ->
                 if (index in visitedTabs) {
                     val active = current == index
                     val alpha = animateFloatAsState(
@@ -503,20 +486,19 @@ fun GlassAppShell(
         Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(safeTop + 28.dp).background(
             androidx.compose.ui.graphics.Brush.verticalGradient(listOf(GlassPalette.Bg.copy(alpha = .85f), androidx.compose.ui.graphics.Color.Transparent))))
 
-        // 【镂空悬浮底栏】不再铺 102dp 的底部渐变洗白挡板：内容直接从胶囊下方穿过，
-        // 胶囊靠自身实底 + 描边 + 轻阴影与内容分层（零模糊）。T-119：再加上下沿一小段柔和收边；
-        // 用了自定义照片时不加，免得在照片上多出一条色带。
+        // 【镂空悬浮底栏】这一层只负责把胶囊摆到位，自己不画任何底色：内容直接从胶囊两侧、背后与下方穿过，
+        // 胶囊靠自身的微透底、细描边与柔和投影分层（零模糊）。T-120：T-119 加的上下沿乳白收边已撤掉。
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .then(if (photo == null) Modifier.floatingBarEdge() else Modifier)
                 .padding(start = GlassBottomNavGeometry.HorizontalInset, end = GlassBottomNavGeometry.HorizontalInset, bottom = FloatingBarGeometry.BAR_BOTTOM_GAP_DP.dp)
                 .height(GlassBottomNavGeometry.BarHeight),
         ) {
             WhaleSlidingBottomBar(
-                selectedIndex = current,
+                // 没有席位的页面是从总线打开的，底栏仍亮着总线。
+                selectedIndex = if (current < tabs.size) current else tabs.indexOf(GlassTab.BUS),
                 onSelected = selectTab,
                 tabsCount = tabs.size,
                 modifier = Modifier.fillMaxSize(),
@@ -560,7 +542,7 @@ fun GlassAppShell(
         }
         // T-119：总线页的启动失败只在常驻恢复卡里说一次，横幅不再重复，也不压住右上角通道胶囊；其它页 / 其它提示照旧整句。
         val engineStartError by vm.engineStartError.collectAsStateWithLifecycle()
-        val onBusPage = tabs[current] == GlassTab.BUS
+        val onBusPage = pages[current] == GlassTab.BUS
         val bannerVisible = noticeText != null && EngineStartFailure.bannerVisible(noticeText, engineStartError, onBusPage)
         val noticeTone = remember(displayedNotice) { NoticePolicy.classify(displayedNotice) }
         LaunchedEffect(noticeText) {

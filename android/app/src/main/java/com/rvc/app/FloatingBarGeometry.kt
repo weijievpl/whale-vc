@@ -27,20 +27,14 @@ object FloatingBarGeometry {
     const val FLOATING_GAP_DP = 10f
 
     /**
-     * 胶囊底色的不透明度：内容会从胶囊背后穿过，图标与文字必须始终压得住。
-     * 【T-111】0.94 → 0.98：真机截图里 0.94 仍看得见背后卡片的字影（字影对比 1.13–1.17）。
-     * 【T-119】0.98 → 1：五席后字更密，深色下 0.98 还剩一点明暗，直接用实底。
+     * 胶囊底色的不透明度。【T-120】老板真机反馈：要微透的琉璃，外围不要任何乳白收边带（T-119 的实底与渐隐带一并撤掉）。
+     * 卡片和背景色从背后隐约透过来；就算背后正好是纯黑（浅色）或纯白（深色）的内容，标签仍 ≥ 4.5:1、图标 ≥ 3:1，
+     * 由 ThemeInkContrastTest 按标签与图标的真实位置在六套外观上核算。深色底上白字的残影更显眼，所以深色略实一点。
      */
-    const val CAPSULE_SURFACE_ALPHA = 1f
+    const val CAPSULE_ALPHA_LIGHT = 0.88f
+    const val CAPSULE_ALPHA_DARK = 0.92f
 
-    /**
-     * 【T-119】柔和收边：胶囊上沿往上这一小段，页面内容渐渐淡进页面底色，不会贴着胶囊露出半截字。
-     * 不超过 [FLOATING_GAP_DP]，否则会盖到音色库的迷你条。这不是铺满底部的遮罩：胶囊下方的手势条区域仍然通透。
-     */
-    const val EDGE_FADE_DP = FLOATING_GAP_DP
-
-    /** 收边最实处的不透明度。 */
-    const val EDGE_FADE_ALPHA = 0.92f
+    fun capsuleAlpha(light: Boolean): Float = if (light) CAPSULE_ALPHA_LIGHT else CAPSULE_ALPHA_DARK
 
     /** 胶囊顶边到屏幕底边的距离（= 被胶囊挡住的高度）。 */
     fun barTopDp(navBottomDp: Float): Float = safe(navBottomDp) + BAR_BOTTOM_GAP_DP + BAR_HEIGHT_DP

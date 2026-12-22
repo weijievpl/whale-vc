@@ -88,7 +88,7 @@ class UiFrameDeadlineTest {
         assertTrue("DEADLINE / GPU_DURATION 只在 API 31+ 读取",
             Regex("Build\\.VERSION_CODES\\.S\\) metrics\\.getMetric\\(FrameMetrics\\.DEADLINE\\)").containsMatchIn(bridge))
         val shell = File(root, "GlassAppShell.kt").readText()
-        assertTrue(shell.contains("UiFrameContext.notePage(tabs[current].label"))
+        assertTrue(shell.contains("UiFrameContext.notePage(pages[current].label"))
         assertTrue(File(root, "RvcViewModel.kt").readText().contains("UiFrameContext.noteAction(if (active) \"开始变声\" else \"停止变声\""))
     }
 }

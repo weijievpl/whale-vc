@@ -120,7 +120,6 @@ fun GlassBusScreen(
     val engineMode by vm.engineMode.collectAsStateWithLifecycle()
     val engineCtxOk by vm.engineCtxOk.collectAsStateWithLifecycle()
     val engineFailReason by vm.engineFailReason.collectAsStateWithLifecycle()
-    val offlineConvert by vm.offlineConvert.collectAsStateWithLifecycle()
     val engineStartStatus by vm.engineStartStatus.collectAsStateWithLifecycle()
     val engineStartError by vm.engineStartError.collectAsStateWithLifecycle()
     val tierPref by vm.nativeTierSetting.collectAsStateWithLifecycle()
@@ -561,9 +560,10 @@ fun GlassBusScreen(
                             )
                         }
 
-                        // ---- 离线音视频文件变声工坊：原生 ORT 独立引擎整段转换；开关仍保留（转换器退化为桩时必须关闭，零假功能） ----
-                        if (OfflineConvertFeature.ENTRY_VISIBLE) {
+                        // ---- 音频文件变声：底栏已有独立的工坊页，这里不再重复放卡；只有退回四席时才由它打开工坊 ----
+                        if (OfflineConvertFeature.busCardVisible()) {
                             GlassEntrance(4) {
+                                val offlineConvert by vm.offlineConvert.collectAsStateWithLifecycle()
                                 OfflineConvertEntryCard(
                                     state = offlineConvert,
                                     onClick = {
