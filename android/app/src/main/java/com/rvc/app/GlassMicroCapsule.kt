@@ -47,7 +47,7 @@ import top.yukonga.miuix.kmp.basic.Text
  *
  * 令牌来源（任务书 PR #77 §交付1.1）：
  *   · 未选态：GlassPalette.wellBackground() 底色 + 0.8dp GlassPalette.wellBorder() 描边
- *   · 选中态：GlassPalette.Primary.copy(alpha = 0.16f) 底色 + 1dp Primary 描边 + Primary 字色
+ *   · 选中态：GlassPalette.Primary.copy(alpha = 0.16f) 底色 + 1dp 柔和主色描边 + PrimaryInk 字色（与分类筛选胶囊同一套）
  *   · 组标题 13.5sp Bold / 副说明 11sp（上屏时并入 7 级字阶，标题实际 14sp）；组距 12dp / 组内距 8dp / 卡片内边距 16dp
  *   · 胶囊可视高度 36dp、触控热区 48dp；等分一行时底色铺满自己的格子，不再只画文字那么宽
  */
@@ -193,10 +193,10 @@ private fun GlassCapsuleBase(
         isSelected -> GlassPalette.Primary.copy(alpha = GlassCapsulePolicy.fillAlpha(true, true))
         else -> well
     }
-    val stroke = if (isSelected) GlassPalette.Primary else GlassPalette.wellBorder()
+    val stroke = if (isSelected) GlassPalette.filterChipSelectedRim() else GlassPalette.wellBorder()
     val label = when {
         !enabled -> GlassPalette.Ink.copy(alpha = GlassCapsulePolicy.DisabledContentAlpha)
-        isSelected -> GlassPalette.Primary
+        isSelected -> GlassPalette.PrimaryInk
         else -> GlassPalette.Ink
     }
     Box(

@@ -99,7 +99,6 @@ class LayoutRhythmGuardTest {
             "CalibrationRecorderSheet.kt" to 1, // 与左侧按钮等宽的占位，用来把录音键居中
             "GlassAppShell.kt" to 1, // 状态栏下 6dp，另有守卫锁定
             "GlassDesignSystem.kt" to 1,
-            "GlassRealModelScreen.kt" to 1,
             "RvcComposeActivity.kt" to 1,
             "island/IslandConsole.kt" to 12,
             "ui/design/WhaleGlassCard.kt" to 1,

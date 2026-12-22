@@ -1,0 +1,141 @@
+/*
+ * Copyright (C) 2026 WhaleVC contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+package com.rvc.app.ui.design
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import com.rvc.app.GlassMotion
+import com.rvc.app.GlassPalette
+import com.rvc.app.LocalGlassReduceMotion
+import com.rvc.app.WhaleType
+import top.yukonga.miuix.kmp.basic.Text
+
+/** 分段控件的几何（纯 JVM，可单测）。 */
+object WhaleSegmentPolicy {
+    /** 每一格的可点高度，也是整条槽的高度。 */
+    const val CELL_HEIGHT_DP: Float = 48f
+    /** 滑块四周留给槽的边。 */
+    const val INSET_DP: Float = 4f
+    const val DISABLED_ALPHA: Float = 0.38f
+
+    fun thumbWidth(trackWidth: Float, count: Int, inset: Float): Float =
+        (trackWidth / count.coerceAtLeast(1) - 2 * inset).coerceAtLeast(0f)
+
+    /** 滑块左缘。[position] 是动画中的格序（可为小数）；从右往左排版时整体镜像。 */
+    fun thumbLeft(position: Float, trackWidth: Float, count: Int, inset: Float, rtl: Boolean): Float {
+        val cells = count.coerceAtLeast(1)
+        val cell = trackWidth / cells
+        val slot = position.coerceIn(0f, (cells - 1).toFloat())
+        return (if (rtl) trackWidth - (slot + 1f) * cell else slot * cell) + inset
+    }
+}
+
+/**
+ * 【T-111】分段控件的槽与滑块。滑块位置只在绘制阶段读取：切换时不重组、不重新测量（120Hz）。
+ * [selectedIndex] 不在范围内时只画槽，不假装选中了某一格。
+ */
+@Composable
+internal fun Modifier.whaleSegmentTrack(count: Int, selectedIndex: Int): Modifier {
+    val position = animateFloatAsState(
+        targetValue = selectedIndex.coerceIn(0, (count - 1).coerceAtLeast(0)).toFloat(),
+        animationSpec = GlassMotion.snappy(LocalGlassReduceMotion.current),
+        label = "segment-thumb",
+    )
+    val visible = selectedIndex in 0 until count
+    val thumb = GlassPalette.segmentSelectedBg()
+    val rim = GlassPalette.segmentSelectedRim()
+    val shadow = GlassPalette.segmentSelectedShadow()
+    return this
+        .clip(GlassPalette.PillShape)
+        .background(GlassPalette.segmentTrackBg())
+        .drawBehind {
+            if (!visible) return@drawBehind
+            val inset = WhaleSegmentPolicy.INSET_DP.dp.toPx()
+            val left = WhaleSegmentPolicy.thumbLeft(position.value, size.width, count, inset, layoutDirection == LayoutDirection.Rtl)
+            val thumbSize = Size(WhaleSegmentPolicy.thumbWidth(size.width, count, inset), size.height - 2 * inset)
+            val corner = CornerRadius(thumbSize.height / 2f)
+            val hairline = 1.dp.toPx()
+            // 贴着滑块下沿的一道接触阴影，代替模糊投影。
+            drawRoundRect(shadow, Offset(left, inset + hairline), thumbSize, corner)
+            drawRoundRect(thumb, Offset(left, inset), thumbSize, corner)
+            drawRoundRect(rim, Offset(left, inset), thumbSize, corner, style = Stroke(hairline))
+        }
+}
+
+/**
+ * 【T-111】全站唯一的文字分段控件：48dp 可点、滑块 40dp，选中靠明度与字重。
+ * 整条是一个单选组，每一格报出自己的选中状态。
+ */
+@Composable
+internal fun WhaleSegmentedControl(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    role: Role = Role.Tab,
+    onClickLabel: (String) -> String = { "切换到$it" },
+) {
+    Row(
+        modifier.fillMaxWidth().whaleSegmentTrack(labels.size, selectedIndex).selectableGroup(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        labels.forEachIndexed { index, label ->
+            val active = index == selectedIndex
+            val ink = GlassPalette.segmentInk(active)
+            Box(
+                Modifier.weight(1f)
+                    .heightIn(min = WhaleSegmentPolicy.CELL_HEIGHT_DP.dp)
+                    .semantics { selected = active }
+                    // 滑块移动就是按下的反馈，不再叠一层涟漪。
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        enabled = enabled,
+                        role = role,
+                        onClickLabel = onClickLabel(label),
+                    ) { onSelect(index) }
+                    .padding(horizontal = WhaleTokens.Spacing.sm.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    fontSize = WhaleType.Callout,
+                    color = if (enabled) ink else ink.copy(alpha = WhaleSegmentPolicy.DISABLED_ALPHA),
+                    fontWeight = FontWeight(if (active) 700 else 500),
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}

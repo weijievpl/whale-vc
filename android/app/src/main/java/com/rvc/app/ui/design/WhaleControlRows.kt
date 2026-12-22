@@ -125,7 +125,7 @@ fun WhaleSliderRow(
                 fontSize = WhaleType.Caption,
                 style = WhaleType.Tabular,
                 fontWeight = FontWeight.SemiBold,
-                color = GlassPalette.Primary,
+                color = GlassPalette.PrimaryInk,
             )
             onReset?.let { reset ->
                 WhaleButton(

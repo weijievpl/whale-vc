@@ -92,7 +92,7 @@ fun UpdateRow(customUrl: String? = null) {
             Text(
                 status,
                 fontSize = WhaleType.Caption,
-                color = if (status.contains("失败") || status.contains("404")) GlassPalette.Danger
+                color = if (status.contains("失败") || status.contains("404")) GlassPalette.DangerInk
                 else GlassPalette.Ink2,
                 textAlign = TextAlign.End,
                 style = WhaleType.Tabular,
@@ -134,7 +134,7 @@ fun UpdateRow(customUrl: String? = null) {
                 Text(
                     "下载中 ${(progress * 100).toInt()}%",
                     fontSize = WhaleType.Caption,
-                    color = GlassPalette.Primary,
+                    color = GlassPalette.PrimaryInk,
                     style = WhaleType.Tabular,
                 )
             }

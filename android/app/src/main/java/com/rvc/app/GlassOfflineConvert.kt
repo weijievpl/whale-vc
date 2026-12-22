@@ -80,8 +80,8 @@ fun OfflineConvertEntryCard(
         else -> "打开"
     }
     val badgeColor = when {
-        active -> GlassPalette.Primary
-        hasResult -> GlassPalette.Ok
+        active -> GlassPalette.PrimaryInk
+        hasResult -> GlassPalette.OkInk
         else -> GlassPalette.Ink2
     }
 
@@ -119,7 +119,7 @@ fun OfflineConvertEntryCard(
             Text(
                 text = subtitle,
                 fontSize = WhaleType.Caption,
-                color = if (active) GlassPalette.Primary else GlassPalette.Ink3,
+                color = if (active) GlassPalette.PrimaryInk else GlassPalette.Ink3,
                 style = WhaleType.Tabular,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -370,9 +370,9 @@ fun GlassOfflineConvertDialog(
                 // 实时变声占用提示
                 if (halActive) {
                     Text(
-                        text = "实时变声正在运行：为避免冲突，请先停止实时变声再转换文件。",
+                        text = "实时变声正在运行，先停止变声再转换文件。",
                         fontSize = WhaleType.Caption,
-                        color = GlassPalette.Warn,
+                        color = GlassPalette.WarnInk,
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(wellShape)
@@ -402,7 +402,7 @@ fun GlassOfflineConvertDialog(
                             Text(
                                 text = "${(animProgress * 100).toInt()}%",
                                 fontSize = WhaleType.Caption,
-                                color = GlassPalette.Primary,
+                                color = GlassPalette.PrimaryInk,
                                 style = WhaleType.Tabular,
                                 fontWeight = FontWeight(700),
                             )
@@ -438,7 +438,7 @@ fun GlassOfflineConvertDialog(
                     Text(
                         text = err,
                         fontSize = WhaleType.Caption,
-                        color = GlassPalette.Danger,
+                        color = GlassPalette.DangerInk,
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(wellShape)
@@ -473,7 +473,7 @@ fun GlassOfflineConvertDialog(
                                     text = "输出 ${"%.1f".format(res.outputDurationSec)}s · 耗时 ${"%.1f".format(res.elapsedMs / 1000.0)}s · RTF ${"%.2f".format(res.rtf)}x$truncTag$failTag",
                                     fontSize = WhaleType.Micro,
                                     // 有补静音就不再用绿色报喜：这条结果需要用户留意。
-                                    color = if (res.failedBlocks > 0) GlassPalette.Warn else GlassPalette.Ok,
+                                    color = if (res.failedBlocks > 0) GlassPalette.WarnInk else GlassPalette.OkInk,
                                     style = WhaleType.Tabular,
                                 )
                             }
@@ -581,7 +581,7 @@ private fun OfflineActionPill(
     // 与 WhaleButton 同一套：中性底胶囊，强调只用主色字；正在播放的那颗是主色实底。
     val fg = when {
         active -> GlassPalette.OnPrimary
-        accent -> GlassPalette.Primary
+        accent -> GlassPalette.PrimaryInk
         else -> GlassPalette.Ink
     }
     Row(

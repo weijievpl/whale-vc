@@ -56,7 +56,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -65,7 +64,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
@@ -73,6 +71,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.rvc.app.ui.design.WhaleSegmentedControl
 import top.yukonga.miuix.kmp.basic.Text
 import kotlin.math.ln
 import kotlin.math.pow
@@ -157,25 +156,12 @@ fun GlassRackScreen(
         val rackReduceMotion = LocalGlassReduceMotion.current
         // 【第三波 R】机架页拆成「人声处理 | 音效与伴奏」两段，解决一页塞六类功能的信息过载。
         GlassEntrance(1) {
-            Row(
-                Modifier.fillMaxWidth().clip(GlassPalette.PillShape).background(GlassPalette.segmentTrackBg())
-                    .border(1.dp, GlassPalette.Line, GlassPalette.PillShape).padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                RackSegments.Segment.entries.forEach { seg ->
-                    val active = seg == segment
-                    Box(
-                        Modifier.weight(1f).heightIn(min = 40.dp).clip(GlassPalette.PillShape)
-                            .background(if (active) GlassPalette.segmentSelectedBg() else GlassPalette.segmentTrackBg())
-                            .clickable(role = Role.Tab, onClickLabel = "切换到${seg.label}") { segment = seg }
-                            .semantics { this.selected = active },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(seg.label, color = if (active) GlassPalette.Primary else GlassPalette.Ink2, fontSize = WhaleType.Callout,
-                            fontWeight = FontWeight(if (active) 700 else 500), maxLines = 1)
-                    }
-                }
-            }
+            WhaleSegmentedControl(
+                labels = RackSegments.Segment.entries.map { it.label },
+                selectedIndex = segment.ordinal,
+                onSelect = { segment = RackSegments.Segment.entries[it] },
+                role = Role.Tab,
+            )
         }
         if (RackSegments.showsRackModules(segment)) {
         GlassEntrance(1) {
@@ -222,7 +208,7 @@ fun GlassRackScreen(
                         Text(
                             text = if (rackEnabled) "已串联" else "已旁路",
                             fontSize = WhaleType.Micro,
-                            color = if (rackEnabled) GlassPalette.Ok else GlassPalette.Ink3,
+                            color = if (rackEnabled) GlassPalette.OkInk else GlassPalette.Ink3,
                             fontWeight = FontWeight(600),
                         )
                     }
@@ -254,7 +240,7 @@ fun GlassRackScreen(
                     Text(
                         text = if (rackEnabled) "$activeModuleCount / ${rackModules.size} 模块开启" else "直通旁路中",
                         fontSize = WhaleType.Micro,
-                        color = if (rackEnabled) GlassPalette.Primary else GlassPalette.Ink3,
+                        color = if (rackEnabled) GlassPalette.PrimaryInk else GlassPalette.Ink3,
                         fontWeight = FontWeight(600),
                         style = WhaleType.Tabular,
                     )
@@ -341,7 +327,7 @@ fun GlassRackScreen(
                     Text(
                         text = if (expertExpanded) "收起" else "展开",
                         fontSize = WhaleType.Caption,
-                        color = GlassPalette.Primary,
+                        color = GlassPalette.PrimaryInk,
                         fontWeight = FontWeight(600),
                     )
                 }
@@ -565,43 +551,19 @@ fun GlassSwitch(
     }
 }
 
+/** 效果链节点 / 场景徽标：一块中性底，开启看主色圆点与正文黑，关闭退成灰点灰字；一整排也不会连成粉色描边。 */
 @Composable
 private fun GlassPill(label: String, on: Boolean) {
     val reduceMotion = LocalGlassReduceMotion.current
-    val clay = GlassPalette.skin == "clay"
     val pillTextColor by animateColorAsState(
-        targetValue = if (on) GlassPalette.Primary else GlassPalette.Ink2,
+        targetValue = if (on) GlassPalette.Ink else GlassPalette.Ink2,
         animationSpec = if (reduceMotion) snap() else tween(260),
         label = "rack-pill-text-$label",
     )
-    val pillBackground by animateColorAsState(
-        targetValue = when {
-            clay && on -> lerp(GlassPalette.Surface, GlassPalette.Primary, .14f)
-            clay -> GlassPalette.Surface
-            on -> GlassPalette.primarySoft()
-            else -> GlassPalette.wellBackground()
-        },
-        animationSpec = if (reduceMotion) snap() else tween(260),
-        label = "rack-pill-background-$label",
-    )
-    val pillBorder by animateColorAsState(
-        targetValue = if (on) GlassPalette.primaryRim() else GlassPalette.wellBorder(),
-        animationSpec = if (reduceMotion) snap() else tween(260),
-        label = "rack-pill-border-$label",
-    )
-    val pillShape = WhaleRadius.Pill
     Row(
         modifier = Modifier
-            .then(
-                if (clay) Modifier.shadow(
-                    3.dp, pillShape,
-                    ambientColor = GlassPalette.ClayShadow.copy(alpha = .34f),
-                    spotColor = GlassPalette.ClayShadow.copy(alpha = .48f),
-                ) else Modifier,
-            )
-            .clip(pillShape)
-            .background(pillBackground)
-            .border(.8.dp, pillBorder, pillShape)
+            .clip(WhaleRadius.Pill)
+            .background(GlassPalette.neutralFill())
             .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -702,7 +664,8 @@ private fun VoiceprintGuideBar(onClick: () -> Unit) {
         Text(
             text = RackGuidePolicy.GUIDE_TEXT,
             fontSize = WhaleType.Caption,
-            color = GlassPalette.Primary,
+            // 直接压在雾面背景上的中性条：用正文黑，主色字留给卡片里的动作。
+            color = GlassPalette.Ink,
             fontWeight = FontWeight(600),
             maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -871,18 +834,18 @@ private fun HpfCurvePreview(cutoffHz: Float) {
                 .padding(start = 12.dp, end = 12.dp, bottom = 4.dp),
         ) {
             val w = maxWidth
-            Text("20Hz", fontSize = WhaleType.Micro, color = GlassPalette.Ink3, modifier = Modifier.align(Alignment.CenterStart))
+            Text("20Hz", fontSize = WhaleType.Micro, color = GlassPalette.Ink2, modifier = Modifier.align(Alignment.CenterStart))
             Text(
-                "100Hz", fontSize = WhaleType.Micro, color = GlassPalette.Ink3,
+                "100Hz", fontSize = WhaleType.Micro, color = GlassPalette.Ink2,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.width(34.dp).offset(x = (w * freqFrac(100f) - 17.dp).coerceAtLeast(24.dp)),
             )
             Text(
-                "300Hz", fontSize = WhaleType.Micro, color = GlassPalette.Ink3,
+                "300Hz", fontSize = WhaleType.Micro, color = GlassPalette.Ink2,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.width(34.dp).offset(x = w * freqFrac(300f) - 17.dp),
             )
-            Text("2kHz", fontSize = WhaleType.Micro, color = GlassPalette.Ink3, modifier = Modifier.align(Alignment.CenterEnd))
+            Text("2kHz", fontSize = WhaleType.Micro, color = GlassPalette.Ink2, modifier = Modifier.align(Alignment.CenterEnd))
         }
     }
 }
@@ -932,7 +895,7 @@ private fun GateCurvePreview(thresholdDb: Float) {
         Text(
             text = "门限 ${thresholdDb.toInt()} dB",
             fontSize = WhaleType.Micro,
-            color = GlassPalette.Ink3,
+            color = GlassPalette.Ink2,
             style = WhaleType.Tabular,
             modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 12.dp, vertical = 8.dp),
         )
@@ -992,7 +955,7 @@ private fun EqCurvePreview(gains: List<Float>) {
                 Text(
                     text = it,
                     fontSize = WhaleType.Micro,
-                    color = GlassPalette.Ink3,
+                    color = GlassPalette.Ink2,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     modifier = Modifier.weight(1f),
                 )
@@ -1043,7 +1006,7 @@ private fun CompCurvePreview(thresholdDb: Float, ratio: Float, makeupDb: Float) 
         Text(
             text = "${thresholdDb.toInt()}dB · ${"%.1f".format(ratio)}:1 · +${"%.1f".format(makeupDb)}dB",
             fontSize = WhaleType.Micro,
-            color = GlassPalette.Ink3,
+            color = GlassPalette.Ink2,
             style = WhaleType.Tabular,
             modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 12.dp, vertical = 8.dp),
         )
@@ -1091,13 +1054,13 @@ private fun GlassModuleSection(
                     Text(
                         text = summary,
                         fontSize = WhaleType.Micro,
-                        color = if (enabled && on) GlassPalette.Primary else GlassPalette.Ink3,
+                        color = if (enabled && on) GlassPalette.PrimaryInk else GlassPalette.Ink2,
                         fontWeight = FontWeight(600),
                         style = WhaleType.Tabular,
                         maxLines = 1,
                         modifier = Modifier
-                            .clip(WhaleRadius.Small)
-                            .background(if (enabled && on) GlassPalette.primarySoft() else GlassPalette.wellBackground())
+                            .clip(WhaleRadius.Pill)
+                            .background(if (enabled && on) GlassPalette.primarySoft() else GlassPalette.neutralFill())
                             .padding(horizontal = 8.dp, vertical = 2.dp),
                     )
                 }
@@ -1128,7 +1091,7 @@ private fun RackSlider(
     var dragging by remember { mutableStateOf(false) }
     val reduceMotion = LocalGlassReduceMotion.current
     val valueColor by animateColorAsState(
-        targetValue = if (dragging) GlassPalette.Primary else GlassPalette.Ink,
+        targetValue = if (dragging) GlassPalette.PrimaryInk else GlassPalette.Ink,
         animationSpec = if (reduceMotion) snap() else tween(180),
         label = "rack-slider-value-$label",
     )

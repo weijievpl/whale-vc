@@ -46,6 +46,47 @@ object WhaleDynamicPalettePolicy {
         lightInkArgb
     }
 
+    /** 小字的最低对比度（WCAG AA 正文）；17sp 粗体以上按大字计，只要 [LARGE_TEXT_CONTRAST]。 */
+    const val TEXT_CONTRAST: Double = 4.5
+    const val LARGE_TEXT_CONTRAST: Double = 3.0
+    /** 字色推导时预留的同色柔底浓度：标签、选中胶囊、底栏滑块的底色都不超过它。 */
+    const val INK_WASH_ALPHA: Float = 0.18f
+    private const val INK_STEPS: Int = 64
+    private const val BLACK_ARGB: Int = 0xFF shl 24
+    private const val WHITE_ARGB: Int = -1
+
+    /**
+     * 【T-111】把主色 / 语义色推导成可以写小字的「字色」：沿原色朝黑（浅色底）或朝白（深色底）逐级走，
+     * 直到在每一种底 [surfacesArgb]、叠了一层同色柔底（[washAlpha]）的底、以及控件的中性底 [plainArgb] 上都 ≥ [minimum]。
+     * 原色本来就够清楚时原样返回；原色本身从不改写，图标、圆点、描边仍用原色。
+     */
+    fun readableInkArgb(
+        toneArgb: Int,
+        surfacesArgb: IntArray,
+        plainArgb: IntArray = IntArray(0),
+        washAlpha: Float = INK_WASH_ALPHA,
+        minimum: Double = TEXT_CONTRAST,
+    ): Int {
+        val tone = toneArgb or BLACK_ARGB
+        val washed = IntArray(surfacesArgb.size) { blendArgb(surfacesArgb[it], tone, washAlpha) }
+        val backs = (surfacesArgb + washed + plainArgb).map { relativeLuminance(it) }
+        fun readable(argb: Int): Boolean {
+            val ink = relativeLuminance(argb)
+            return backs.all { (maxOf(ink, it) + 0.05) / (minOf(ink, it) + 0.05) >= minimum }
+        }
+        // 底色亮度过半（对比度中点 0.18）就往黑走，否则往白走。
+        val target = if (backs.average() > 0.18) BLACK_ARGB else WHITE_ARGB
+        for (step in 0..INK_STEPS) {
+            val candidate = if (step == 0) tone else blendArgb(tone, target, step.toFloat() / INK_STEPS)
+            if (readable(candidate)) return candidate
+        }
+        return target
+    }
+
+    /** 主按钮大字的颜色：主色上白字够 [LARGE_TEXT_CONTRAST] 就用白，浅色系主色（浅黄、薄荷…）改用推导出的 [onAccentArgb]。 */
+    fun largeTextOnAccentArgb(accentArgb: Int, onAccentArgb: Int): Int =
+        if (contrastRatio(WHITE_ARGB, accentArgb) >= LARGE_TEXT_CONTRAST) WHITE_ARGB else onAccentArgb
+
     internal const val DARK_SURFACE_ARGB: Int = 0xFF141824.toInt()
     internal const val LIGHT_SURFACE_ARGB: Int = 0xFFF4F7FC.toInt()
     internal const val DARK_ON_SURFACE_ARGB: Int = 0xFFF3F5FA.toInt()

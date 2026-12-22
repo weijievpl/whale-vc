@@ -87,7 +87,7 @@ private val G = ModelLibraryGeometry
 internal fun ModelLibraryHeader(count: Int, countLabel: String, trailing: @Composable () -> Unit = {}) {
     WhalePageHeader(
         title = "音色库",
-        subtitle = "共 $count 个$countLabel · 安全导入 · 端上转换",
+        subtitle = "共 $count 个$countLabel",
         trailing = trailing,
     )
 }
@@ -278,8 +278,9 @@ internal fun ModelCoverCard(
     /** 未下载内置音色的下载前试听（封面左下角）；与右下角的下载键各占 48dp 热区，互不误触。 */
     audition: CoverAuditionButton? = null,
 ) {
-    val cardShape = RoundedCornerShape(G.CARD_CORNER_DP.dp)
-    val coverShape = RoundedCornerShape(G.COVER_CORNER_DP.dp)
+    // 外框与封面隔 8dp 内边距同心；工程皮肤两者一起收紧，不再是一排仪器卡里混进大圆角。
+    val cardShape = RoundedCornerShape(GlassPalette.coverCardRadius().dp)
+    val coverShape = RoundedCornerShape(GlassPalette.coverRadius().dp)
     Column(
         modifier.fillMaxWidth().clip(cardShape)
             .background(GlassPalette.libraryCardSurface())
@@ -305,6 +306,8 @@ internal fun ModelCoverCard(
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(G.COVER_ASPECT_RATIO).clip(coverShape)) {
             cover(Modifier.fillMaxSize())
+            // 封面内沿一道细边：白底头像不融进白卡，黑底头像不融进黑卡，也压住裁切毛边。
+            Spacer(Modifier.matchParentSize().border(1.dp, GlassPalette.libraryCoverEdge(), coverShape))
             if (selected || installed) {
                 Box(
                     Modifier.align(Alignment.TopStart).padding(8.dp).size(24.dp).clip(CircleShape)
@@ -371,8 +374,8 @@ internal fun ModelCoverCard(
             if (selected) "使用中" else subtitle,
             Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
             color = when {
-                selected -> GlassPalette.Primary
-                subtitleWarn -> GlassPalette.Warn
+                selected -> GlassPalette.PrimaryInk
+                subtitleWarn -> GlassPalette.WarnInk
                 else -> GlassPalette.Ink3
             },
             fontSize = WhaleType.Micro,
@@ -609,7 +612,8 @@ internal fun RemoteCoverView(name: String, coverUrl: String?, modifier: Modifier
 /** 内嵌在网格里的虚线「导入模型」卡，支持 .pth / .index / .zip。 */
 @Composable
 internal fun ImportModelTile(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(G.CARD_CORNER_DP.dp)
+    val corner = GlassPalette.coverCardRadius().dp
+    val shape = RoundedCornerShape(corner)
     val dash = GlassPalette.libraryImportTileDash()
     Column(
         modifier.fillMaxWidth().clip(shape)
@@ -620,7 +624,7 @@ internal fun ImportModelTile(onClick: () -> Unit, modifier: Modifier = Modifier)
                     color = dash,
                     topLeft = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2),
                     size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
-                    cornerRadius = CornerRadius(G.CARD_CORNER_DP.dp.toPx()),
+                    cornerRadius = CornerRadius(corner.toPx() - stroke / 2),
                     style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))),
                 )
             }
@@ -667,12 +671,16 @@ internal fun CurrentVoiceMiniBar(
     ) {
         RoleAvatarView(name, role.dir, size = 46.dp, corner = 14.dp, revision = avatarRevision)
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f).semantics(mergeDescendants = true) { }) {
-            Text("当前音色", color = GlassPalette.Ink3, fontSize = WhaleType.Micro, maxLines = 1)
+        // 两行：音色名 + 状态。「当前音色」四个字只留给读屏，看得见的地方头像和名字已经说明了。
+        val status = if (running) "实时试听中 · 参数实时生效" else "待命 · 点右侧试听"
+        Column(
+            Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = "当前音色：$name，$status" },
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Text(name, color = GlassPalette.Ink, fontSize = WhaleType.Body, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                if (running) "实时试听中 · 参数实时生效" else "待命 · 点右侧试听",
-                color = if (running) GlassPalette.Primary else GlassPalette.Ink2,
+                status,
+                color = if (running) GlassPalette.PrimaryInk else GlassPalette.Ink2,
                 fontSize = WhaleType.Micro,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -867,7 +875,7 @@ internal fun RoleCardMenuDialog(
         } else {
             if (isCurrent && confirmDel) {
                 Text("这是当前使用中的模型：删除前会先停止试听与注入，然后切到下一个可用模型。",
-                    color = GlassPalette.Warn, fontSize = WhaleType.Caption)
+                    color = GlassPalette.WarnInk, fontSize = WhaleType.Caption)
             }
             WhaleButton(
                 if (confirmDel) "再次点击确认删除" else "删除该模型",

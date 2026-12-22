@@ -98,15 +98,15 @@ internal fun WhaleButton(
         WhaleButtonStyle.SECONDARY -> Color.Transparent
         WhaleButtonStyle.TONAL -> Color.Transparent
         WhaleButtonStyle.PRIMARY -> GlassPalette.Primary
-        WhaleButtonStyle.DANGER -> GlassPalette.dangerRim()
+        WhaleButtonStyle.DANGER -> Color.Transparent
         WhaleButtonStyle.PLAIN -> Color.Transparent
     }
     val ink = when (style) {
         WhaleButtonStyle.SECONDARY -> GlassPalette.Ink
-        WhaleButtonStyle.TONAL -> GlassPalette.Primary
+        WhaleButtonStyle.TONAL -> GlassPalette.PrimaryInk
         WhaleButtonStyle.PRIMARY -> GlassPalette.OnPrimary
-        WhaleButtonStyle.DANGER -> GlassPalette.Danger
-        WhaleButtonStyle.PLAIN -> GlassPalette.Primary
+        WhaleButtonStyle.DANGER -> GlassPalette.DangerInk
+        WhaleButtonStyle.PLAIN -> GlassPalette.PrimaryInk
     }
     val fade = if (enabled) 1f else 0.45f
     val interaction = remember { MutableInteractionSource() }
@@ -248,7 +248,8 @@ internal fun WhaleSheet(
                         alpha = 0.4f + 0.6f * enter.value
                     }
                     .clip(shape)
-                    .background(GlassPalette.sheetSurface())
+                    // 滚动抽屉里是一组组卡片：抽屉铺页面底色，卡片才浮得出来；其余抽屉直接放控件，用卡片底色。
+                    .background(if (scrollable) GlassPalette.sheetGroupedSurface() else GlassPalette.sheetSurface())
                     .border(1.dp, GlassPalette.sheetRim(), shape)
                     .semantics { paneTitle = title }
                     .navigationBarsPadding()
