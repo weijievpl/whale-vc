@@ -18,6 +18,8 @@ object PreviewSession {
 
     private var diagActive = false
     private var diagToken = 0
+    /** T-110：租约编号只增不减（关闭也不归零）；否则下一位会拿到同一个号，旧租约重复关闭会误放它。 */
+    private var diagSerial = 0
     private var diagHolder = DIAG_HOLDER
     /** T-110 P1-6：持有者附带的当前状况（例如离线转换「正在停止」）；没有则用默认提示。 */
     private var diagNote: String? = null
@@ -119,8 +121,9 @@ object PreviewSession {
      */
     fun acquireExclusiveLease(holder: String): DiagLease? = synchronized(lock) {
         if (ownerSession != 0 || diagActive) return@synchronized null
-        diagToken++
-        if (diagToken == 0) diagToken++
+        diagSerial++
+        if (diagSerial == 0) diagSerial++
+        diagToken = diagSerial
         diagActive = true
         diagHolder = holder
         diagNote = null
@@ -134,6 +137,7 @@ object PreviewSession {
             stopRequested = 0
             diagActive = false
             diagToken = 0
+            diagSerial = 0
             diagHolder = DIAG_HOLDER
             diagNote = null
             startRejectedByDiag = 0
