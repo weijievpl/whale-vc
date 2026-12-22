@@ -55,7 +55,8 @@ class LayoutRhythmGuardTest {
     /** 会跳动的 dB / Hz / ms / 百分比 / 时长：每一处都必须带等宽数字样式。 */
     @Test fun everyLiveNumberUsesTabularFigures() {
         val sites = mapOf(
-            "GlassBusScreen.kt" to listOf("text = dbText.value,", "latency.bufferNoteText,", "BusHomeCopy.paramsLine("),
+            "GlassBusScreen.kt" to listOf("text = dbText.value,", "latency.bufferNoteText,"),
+            "BusHomeCards.kt" to listOf("                shown,"),
             "GlassWidgets.kt" to listOf("text = modeLabel ?:", "text = sub,"),
             "GlassRackScreen.kt" to listOf("text = valueText,", "text = summary,", "text = \"门限 ", "模块开启"),
             "GlassMicroCapsule.kt" to listOf("fontSize = GlassCapsulePolicy.LabelSp.sp,"),

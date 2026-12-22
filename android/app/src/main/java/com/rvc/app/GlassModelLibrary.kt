@@ -41,7 +41,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -60,7 +59,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -567,34 +565,22 @@ internal fun LibraryTaskBar(task: LibraryTaskPolicy.Task, onCancel: () -> Unit, 
     }
 }
 
-/** 无封面的模型（内置 / 魔搭）用名字稳定取色的渐变 + 首字占位。 */
-@Composable
-internal fun GradientCover(name: String, modifier: Modifier) {
-    val (a, b) = GlassPalette.coverGradientFor(name)
-    Box(modifier.background(Brush.linearGradient(listOf(a, b))), contentAlignment = Alignment.Center) {
-        Text(
-            name.trim().take(1).uppercase().ifEmpty { "?" },
-            Modifier.clearAndSetSemantics { },
-            color = GlassPalette.coverInitialInk(),
-            fontSize = WhaleType.Display,
-            fontWeight = FontWeight.Bold,
-        )
-    }
-}
-
 /**
- * 内置模型的真实封面：HTTPS 下载 + 内存 / 磁盘缓存（[CoverImageLoader]），加载中或失败时显示渐变首字占位。
+ * 内置模型的真实封面：HTTPS 下载 + 内存 / 磁盘缓存（[CoverImageLoader]）。
+ * 加载中只铺琉璃底板，没有封面或加载失败才换成默认插画（T-119）。
  * 解码只在 IO 线程；内存命中时首帧直接出图，滚动不闪。
  */
 @Composable
 internal fun RemoteCoverView(name: String, coverUrl: String?, modifier: Modifier, decodeSize: androidx.compose.ui.unit.Dp = 220.dp) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val targetPx = with(androidx.compose.ui.platform.LocalDensity.current) { decodeSize.roundToPx().coerceAtLeast(24) }
+    var settled by remember(coverUrl, targetPx) { mutableStateOf(coverUrl == null) }
     val bitmap by androidx.compose.runtime.produceState(
         initialValue = CoverImageLoader.peek(coverUrl, targetPx)?.asImageBitmap(),
         coverUrl, targetPx,
     ) {
         if (value == null && coverUrl != null) value = CoverImageLoader.load(context, coverUrl, targetPx)?.asImageBitmap()
+        settled = true
     }
     val image = bitmap
     if (image != null) {
@@ -604,8 +590,10 @@ internal fun RemoteCoverView(name: String, coverUrl: String?, modifier: Modifier
             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
             modifier = modifier,
         )
+    } else if (settled) {
+        AstraArtwork(AstraArt.forVoice(name), modifier)
     } else {
-        GradientCover(name, modifier)
+        ArtworkPlate(name, modifier)
     }
 }
 

@@ -20,7 +20,10 @@ class BusHomeFocusTest {
         assertEquals("音调 +2 · 音色度 75% · 音量比 80%", BusHomeCopy.paramsLine(2, 0.75f, 0.8f))
         assertEquals("音调 -3 · 音色度 0% · 音量比 100%", BusHomeCopy.paramsLine(-3, 0f, 1f))
         assertEquals("音调 0 · 音色度 0% · 音量比 100%", BusHomeCopy.paramsLine(0, Float.NaN, 3f))
-        assertTrue(bus.contains("BusHomeCopy.paramsLine(vm.paramsKey(), vm.paramsIdx(), vm.paramsRms())"))
+        // T-119：首页的三个参数改成「声音调节」三支滑杆，音色名下面只写档位与耳返；整行写法留给变声工坊。
+        assertTrue(bus.contains("BusHomeCopy.tierLine(tierPref, earbackEnabled)") && bus.contains("BusVoiceDeck("))
+        assertEquals("标准档 · 耳返关", BusHomeCopy.tierLine("standard", earback = false))
+        assertEquals("省电档 · 耳返开", BusHomeCopy.tierLine("power_save", earback = true))
         assertFalse("不再是三颗参数胶囊", bus.contains("ParamChip("))
     }
 
@@ -30,7 +33,8 @@ class BusHomeFocusTest {
         assertFalse("不再到处挂 48 kHz", bus.contains("48 kHz"))
         assertTrue(bus.contains("else -> UserFacingLabels.executionPath(engineMode)"))
         val state = bus.substringAfter("private fun HeroStatePill(").substringBefore("\n}\n")
-        assertFalse("状态是纯文字，不再是带圆点的描边胶囊", state.contains("PillShape") || state.contains("CircleShape"))
+        assertTrue("状态用全站同一枚只读标签", state.contains("WhaleStatusTag(text, tone)"))
+        assertFalse("不再是带圆点的描边胶囊", state.contains("PillShape") || state.contains("CircleShape"))
         assertTrue("音色行只留一枚尾部矢量箭头", bus.contains("WhaleGlyphIcon(WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)"))
         assertFalse(bus.contains("ChevronRightGlyph("))
     }
@@ -48,7 +52,7 @@ class BusHomeFocusTest {
     @Test
     fun theBigButtonIsTheOnlyPrimaryFocus() {
         assertFalse("引导文案不再抢主色", bus.contains("Text(\"点击前往音色广场下载免费音色\", fontSize = WhaleType.Caption, color = GlassPalette.Primary)"))
-        assertTrue(bus.contains("text = if (running) \"停止变声\" else \"一键变声\""))
+        assertTrue(bus.contains("text = if (running) \"停止变声\" else if (curRole == null) \"选择音色\" else \"一键变声\""))
         assertTrue(bus.contains(".heroCtaSurface(running = running, fault = heroFault"))
         assertTrue("真实接线仍在", bus.contains("vm.setHalActive(true)") && bus.contains("vm.setHalActive(false)"))
     }

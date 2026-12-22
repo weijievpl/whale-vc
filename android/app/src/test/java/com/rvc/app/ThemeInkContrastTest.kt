@@ -25,11 +25,17 @@ class ThemeInkContrastTest {
         val primary: Int = ThemeAccentResolver.skinDefaultPrimary(skin, light)
         val surfaces = intArrayOf(this["Surface"], this["Bg"])
         val neutralButton: Int = Policy.blendArgb(this["Surface"], this["Ink"], alphaOf("neutralFill", light))
+        /** T-119：总线主卡上会写字的底色，与 GlassPalette.heroTextBacks 同一组。 */
+        val heroBacks: List<Int> = heroSurfaces[skin to light] ?: listOf(Policy.blendArgb(this["Surface"], waveEnd(light), GlassPalette.HERO_GLOW_SOFT_ALPHA))
+        /** T-119：启动失败恢复卡，以及它上面按钮的中性底。 */
+        val failure: Int = Policy.blendArgb(this["Surface"], this["Danger"], failureAlpha)
+        val failureButton: Int = Policy.blendArgb(failure, this["Ink"], alphaOf("neutralFill", light))
+        val inkSurfaces: IntArray = surfaces + heroBacks
         /** 与 applyTheme 传给推导函数的同一组「只写字」的底。 */
-        val plain: IntArray = intArrayOf(neutralButton) +
+        val plain: IntArray = intArrayOf(neutralButton, failure, failureButton) +
             (if (skin == "frost") FrostFogTokens.peakArgbs(light, this["Bg"]) else IntArray(0))
         val well: Int = over(wells.getValue(skin to light), this["Surface"])
-        fun ink(tone: Int): Int = Policy.readableInkArgb(tone, surfaces, plain)
+        fun ink(tone: Int): Int = Policy.readableInkArgb(tone, inkSurfaces, plain)
     }
 
     private val wells: Map<Pair<String, Boolean>, Int> = run {
@@ -38,6 +44,22 @@ class ThemeInkContrastTest {
         assertEquals("内凹槽应当正好六个色值", 6, values.size)
         listOf("clay" to true, "clay" to false, "eng" to true, "eng" to false, "frost" to true, "frost" to false).zip(values).toMap()
     }
+
+    /** 哑光 / 工程主卡自己的渐变色，从源码读；液态玻璃没有登记，用卡片底叠淡光。 */
+    private val heroSurfaces: Map<Pair<String, Boolean>, List<Int>> = listOf("clay" to "claySurfaceColors", "eng" to "engSurfaceColors").flatMap { (skin, name) ->
+        val lists = Regex("(?m)listOf\\((.*)\\)$").findAll(palette.substringAfter("fun $name(): List<Color> = ").substringBefore("\n    }\n")).map { m ->
+            Regex("Color(?:\\(0x([0-9A-F]{8})\\)|\\.White)").findAll(m.groupValues[1]).map { c -> c.groupValues[1].ifEmpty { "FFFFFFFF" }.toLong(16).toInt() }.toList()
+        }.toList()
+        assertEquals("$name 应当正好浅 / 深两组", 2, lists.size)
+        listOf((skin to true) to lists[0], (skin to false) to lists[1])
+    }.toMap()
+
+    private fun waveEnd(light: Boolean): Int =
+        checkNotNull(Regex("fun waveOutputEnd\\(\\): Color = if \\([^\\n]*?\\) Color\\(0x([0-9A-F]{8})\\) else Color\\(0x([0-9A-F]{8})\\)").find(palette))
+            .groupValues[if (light) 1 else 2].toLong(16).toInt()
+
+    private val failureAlpha: Float =
+        checkNotNull(Regex("fun failureSurface\\(\\): Color = Danger\\.copy\\(alpha = (\\.\\d+)f\\)\\.compositeOver\\(Surface\\)").find(palette)).groupValues[1].toFloat()
 
     private val themes: List<Theme> = run {
         val body = palette.substringAfter("fun applyTheme(").substringBefore("Primary = Color(accent.primary)")
@@ -91,8 +113,8 @@ class ThemeInkContrastTest {
 
     private fun assertInkReadsEverywhere(theme: Theme, name: String, tone: Int) {
         val ink = theme.ink(tone)
-        val washed = theme.surfaces.map { Policy.blendArgb(it, tone, Policy.INK_WASH_ALPHA) }
-        (theme.surfaces.toList() + washed + theme.plain.toList()).forEach { assertReads("${theme.label} $name", ink, it) }
+        val washed = theme.inkSurfaces.map { Policy.blendArgb(it, tone, Policy.INK_WASH_ALPHA) }
+        (theme.inkSurfaces.toList() + washed + theme.plain.toList()).forEach { assertReads("${theme.label} $name", ink, it) }
     }
 
     @Test fun allSixAppearancesAreParsed() {
@@ -121,6 +143,31 @@ class ThemeInkContrastTest {
         for (theme in themes.filterNot { it.light }) for (tone in listOf("Ok", "Warn")) {
             assertEquals("${theme.label} $tone 本来就够清楚，不应改动", theme[tone], theme.ink(theme[tone]))
         }
+    }
+
+    /** T-119：主卡（音色名、档位、状态标签、波形图例）与启动失败恢复卡，正文 / 二级灰 / 中性标签在六套皮肤里都 ≥ 4.5:1。 */
+    @Test fun heroAndFailureCardTextReads() {
+        for (theme in themes) {
+            for (back in theme.heroBacks + theme["Surface"]) {
+                assertReads("${theme.label} 主卡正文", theme["Ink"], back, 7.0)
+                assertReads("${theme.label} 主卡二级灰", theme["Ink2"], back)
+                assertReads("${theme.label} 主卡中性标签", theme["Ink2"], Policy.blendArgb(back, theme["Ink"], alphaOf("neutralFill", theme.light)))
+            }
+            for (back in listOf(theme.failure, theme.failureButton)) {
+                assertReads("${theme.label} 恢复卡正文", theme["Ink"], back, 7.0)
+                assertReads("${theme.label} 恢复卡标题", theme.ink(theme["Danger"]), back)
+                for (accent in listOf(theme.primary) + CUSTOM_ACCENTS) assertReads("${theme.label} 恢复卡按钮", theme.ink(accent), back)
+            }
+        }
+        assertTrue("推导用的底与主卡真正画的底同源", palette.contains("intArrayOf(Surface.toArgb(), Bg.toArgb()) + heroTextBacks().map { it.toArgb() }"))
+        assertTrue(palette.contains("else -> listOf(heroGlowSoft().compositeOver(Surface))"))
+        assertTrue("哑光 / 工程的文字区不染色", palette.contains("copy(alpha = if (skin == \"frost\") HERO_GLOW_SOFT_ALPHA else 0f)"))
+        // 主卡上的小字不用三级灰（它在液态玻璃主卡上只有 3.2～4.5:1）；那枚箭头是图形，不是字。
+        val bus = File("src/main/java/com/rvc/app/GlassBusScreen.kt").readText().replace("\r\n", "\n")
+        val hero = bus.substringAfter("BusFailureCard(").substringBefore("T-119：声音调节")
+        assertEquals(1, hero.split("GlassPalette.Ink3").size - 1)
+        val scope = File("src/main/java/com/rvc/app/GlassWidgets.kt").readText().substringAfter("fun WaveCanvas(").substringBefore("fun levelToDb(")
+        assertEquals("示波区图例不用三级灰", 0, scope.split("GlassPalette.Ink3").size - 1)
     }
 
     /** 灰阶：二级灰到处可用；三级灰只写在卡片、内凹槽和输入框里，直接写在雾面页面上的说明用二级灰。 */

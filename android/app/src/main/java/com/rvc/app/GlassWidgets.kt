@@ -106,11 +106,6 @@ fun GlassEntrance(index: Int, content: @Composable () -> Unit) {
 /** Frost 表面按信息层级而非“所有东西都玻璃化”区分。 */
 enum class FrostLevel { Control, Card, Hero, Bar }
 
-/** 磨砂玻璃透光梯度：兼顾真实磨砂透色与高对比可读性。 */
-enum class GlassLevel(val radius: androidx.compose.ui.unit.Dp, val fillTop: Float, val fillBottom: Float) {
-    Hero(30.dp, .68f, .48f), Card(24.dp, .56f, .36f), Inset(16.dp, 0f, 0f), Bar(32.dp, .74f, .56f),
-}
-
 /** 120Hz 卡片材质：液态玻璃启用轻量顶光渐变与斜向镜面高光边（零离屏模糊），工程/哑光保持纯净实体面。 */
 @Composable
 fun Modifier.glassMaterialCard(
@@ -180,8 +175,8 @@ fun ParamChip(label: String, value: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * 双波形仪器槽（WaveScope）：内凹玻璃示波槽 + 刻度参考线 + 输入/输出图例 + 待命胶囊。
- * 输入波（灰描边）+ 输出波（主色梯度填充 + 亮顶边），随真实 RMS 起伏；
+ * 双波形（WaveScope）：直接铺在主卡上的示波区 + 刻度参考线 + 输入/输出图例 + 待命胶囊。
+ * 【T-119】不再套一层内凹槽；输入波（青绿描边）+ 输出波（强调色到藤紫的渐变填充 + 亮顶边），随真实 RMS 起伏；
  * 值只来自真实 RMS：无输入/无输出时波形收敛到中线，绝不捏造波形。
  *
  * 【第一波 3】数据来自 [LiveLevelHistory]（首页叶子组件 20Hz 采样），[drawTick] 只在下面的
@@ -199,14 +194,12 @@ fun WaveCanvas(
     modeLabel: String? = null,
     modeLabelColor: Color? = null,
 ) {
-    val scopeShape = RoundedCornerShape(GlassPalette.wellRadius().dp)
     val gridCol = GlassPalette.Line
     val midCol = GlassPalette.LineStrong
-    val inCol = GlassPalette.Ink2
+    val inCol = GlassPalette.waveInput()
+    val endCol = GlassPalette.waveOutputEnd()
 
-    Box(
-        modifier = modifier.glassWell(scopeShape),
-    ) {
+    Box(modifier = modifier) {
         Spacer(
             modifier = Modifier
                 .fillMaxSize()
@@ -227,20 +220,20 @@ fun WaveCanvas(
                     )
                     val ampScale = h * 0.42f
                     val fillBrush = Brush.verticalGradient(
-                        listOf(accent.copy(alpha = .78f), accent.copy(alpha = .24f), accent.copy(alpha = .78f)),
+                        listOf(accent.copy(alpha = .56f), accent.copy(alpha = .16f), endCol.copy(alpha = .48f)),
                         startY = mid - ampScale,
                         endY = mid + ampScale,
                     )
                     val hair = 1.dp.toPx()
                     val tickHalf = 3.dp.toPx()
                     val idleDash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
-                    val edgeStroke = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round)
-                    val inputStroke = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round)
+                    val edgeStroke = Stroke(2.dp.toPx(), cap = StrokeCap.Round)
+                    val inputStroke = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round)
                     val inputArea = Path()
                     val outputArea = Path()
                     val outputTop = Path()
-                    val outputTopCol = accent.copy(alpha = .95f)
-                    val inputCol = inCol.copy(alpha = .58f)
+                    val outputTopBrush = Brush.horizontalGradient(listOf(accent, endCol, accent))
+                    val inputCol = inCol.copy(alpha = .86f)
                     onDrawBehind {
                         // 绘制阶段读取：每次 20Hz 采样只让这块画布重绘，整页零重组。
                         drawTick.intValue
@@ -259,7 +252,7 @@ fun WaveCanvas(
                             drawPath(inputArea, inputCol, style = inputStroke)
                             buildScopeRibbon(history, output = true, area = outputArea, top = outputTop, mid = mid, dx = dx, ampScale = ampScale)
                             drawPath(outputArea, fillBrush)
-                            drawPath(outputTop, outputTopCol, style = edgeStroke)
+                            drawPath(outputTop, outputTopBrush, style = edgeStroke)
                         }
                     }
                 },
@@ -270,12 +263,12 @@ fun WaveCanvas(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.width(10.dp).height(2.dp).clip(CircleShape).background(GlassPalette.Ink3))
+            Box(Modifier.width(10.dp).height(2.dp).clip(CircleShape).background(inCol))
             Spacer(Modifier.width(4.dp))
-            Text("输入", fontSize = WhaleType.Micro, color = GlassPalette.Ink3)
+            Text("输入", fontSize = WhaleType.Micro, color = GlassPalette.Ink2, fontWeight = FontWeight(500))
             Spacer(Modifier.width(12.dp))
             Box(Modifier.width(10.dp).height(2.5.dp).clip(CircleShape).background(accent))
             Spacer(Modifier.width(4.dp))
@@ -289,7 +282,7 @@ fun WaveCanvas(
                     .padding(start = 12.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.End,
                 fontSize = WhaleType.Micro,
-                color = modeLabelColor ?: if (running) GlassPalette.PrimaryInk else GlassPalette.Ink3,
+                color = modeLabelColor ?: if (running) GlassPalette.PrimaryInk else GlassPalette.Ink2,
                 fontWeight = FontWeight(600),
                 style = WhaleType.Tabular,
                 // 第一波 1b：启动进度（如「原生角色就绪：长音色名 · 300ms」）也走这里，单行省略不挤图例。
@@ -317,7 +310,7 @@ fun WaveCanvas(
                     drawCircle(GlassPalette.Primary, radius = size.minDimension * .26f)
                 }
                 Text(
-                    "引擎待命 · 点击下方启动变声",
+                    if (modeLabelColor == null) "启动后显示实时波形" else "等待重新启动",
                     fontSize = WhaleType.Micro,
                     color = GlassPalette.Ink2,
                     fontWeight = FontWeight(500),
@@ -403,8 +396,9 @@ fun LevelBar(history: LiveLevelHistory, drawTick: IntState, accent: Boolean, seg
     val unlitCol = GlassPalette.meterUnlitSegment()
     val okCol = GlassPalette.Ok
     val warnCol = GlassPalette.Warn
-    val hotCol = GlassPalette.Primary
-    val inputCol = GlassPalette.Info
+    // T-119：过载段固定用危险色，不跟着强调色变；输入段与波形里的输入线同色。
+    val hotCol = GlassPalette.Danger
+    val inputCol = GlassPalette.waveInput()
 
     Canvas(
         modifier = Modifier

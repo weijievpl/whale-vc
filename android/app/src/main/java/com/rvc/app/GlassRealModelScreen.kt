@@ -627,7 +627,7 @@ internal fun GlassRealModelScreen(
                             selected = false,
                             onClick = { openModel(model) },
                             onClickLabel = "查看仓库文件",
-                            cover = { m -> GradientCover(title, m) },
+                            cover = { m -> AstraArtwork(AstraArt.forVoice(title), m) },
                         )
                     }
                 }

@@ -63,7 +63,8 @@ class FloatingBarPassThroughTest {
         // 总线（含横屏双栏）/ 机架（两段同一滚动列）/ 设置：滚动列整体套用 Shell 的 contentPadding。
         for (file in listOf("GlassBusScreen.kt", "GlassRackScreen.kt", "GlassSettingsScreen.kt")) {
             val src = source(file)
-            val scroll = src.indexOf(".verticalScroll(rememberScrollState())")
+            // T-119：总线页要在失败时滚回顶部，滚动状态提到了外面；仍是同一条滚动列。
+            val scroll = src.indexOf(if (file == "GlassBusScreen.kt") ".verticalScroll(pageScroll)" else ".verticalScroll(rememberScrollState())")
             assertTrue("$file 有滚动列", scroll >= 0)
             assertTrue("$file 滚动列末尾套用统一留白", src.indexOf(".padding(contentPadding)", scroll) in scroll..scroll + 120)
         }

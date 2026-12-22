@@ -51,7 +51,7 @@ class BusHomeVisualGuardTest {
     @Test fun controlsExposeRealSemantics() {
         assertTrue(bus.contains(".toggleable(value = earbackEnabled, role = Role.Switch)"))
         assertTrue(bus.contains("this.role = Role.Tab; this.selected = selected"))
-        assertTrue(bus.contains("onClickLabel = if (running) \"停止变声\" else \"开始变声\""))
+        assertTrue(bus.contains("onClickLabel = if (running) \"停止变声\" else if (curRole == null) \"打开音色库\" else \"开始变声\""))
         assertTrue(bus.contains("onClickLabel = \"打开音色库\""))
         assertEquals(2, Regex("heightIn\\(min = BusHomeGeometry\\.TOUCH_TARGET_DP\\.dp\\)").findAll(bus).count())
     }

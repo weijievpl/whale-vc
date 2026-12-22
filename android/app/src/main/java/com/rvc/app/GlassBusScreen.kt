@@ -43,9 +43,11 @@ import androidx.compose.runtime.IntState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -64,6 +66,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.role
@@ -76,7 +79,6 @@ import com.rvc.app.ui.design.WhaleGlyphIcon
 import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleStatusTag
 import com.rvc.app.ui.design.WhaleTone
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -95,6 +97,7 @@ fun GlassBusScreen(
     contentPadding: androidx.compose.foundation.layout.PaddingValues,
     onGoModel: () -> Unit,
     onGoRack: () -> Unit = {},
+    onGoSettings: () -> Unit,
     onGoVmic: () -> Unit = {},
     vm: RvcViewModel = viewModel(),
 ) {
@@ -120,7 +123,9 @@ fun GlassBusScreen(
     val offlineConvert by vm.offlineConvert.collectAsStateWithLifecycle()
     val engineStartStatus by vm.engineStartStatus.collectAsStateWithLifecycle()
     val engineStartError by vm.engineStartError.collectAsStateWithLifecycle()
+    val tierPref by vm.nativeTierSetting.collectAsStateWithLifecycle()
     var showOfflineConvert by remember { mutableStateOf(false) }
+    var showVoiceParams by remember(currentRoleId) { mutableStateOf(false) }
 
     val running = halActive
     val isNormalMode = injectMode == com.rvc.app.inject.InjectMode.NORMAL
@@ -137,6 +142,8 @@ fun GlassBusScreen(
     val heroFault = BusStatusProjection.heroFault(injectFault, startProgress)
     // T-101：启动失败常驻显示（不是静默回到「待命」），直到下一次启动或改档位。
     val startFailure = BusStatusProjection.startFailure(running, starting, engineStartError)
+    // 失败会一直留到下一次启动或改档位；记住它属于哪个音色，换了音色后如实写成「上次」。
+    val failedVoiceId = key(startFailure) { rememberSaveable { currentRoleId.orEmpty() } }
     val heroClay = GlassPalette.skin == "clay"
     val reduceMotion = LocalGlassReduceMotion.current
     val curRole = roles.firstOrNull { it.modelId == currentRoleId } ?: roles.firstOrNull()
@@ -145,7 +152,7 @@ fun GlassBusScreen(
     val heroBorder by animateColorAsState(
         targetValue = when {
             heroClay -> Color.Transparent
-            heroFault || startFailure != null -> GlassPalette.Danger.copy(alpha = .55f)
+            heroFault -> GlassPalette.Danger.copy(alpha = .55f)
             running -> GlassPalette.Primary.copy(alpha = .50f)
             else -> GlassPalette.frostHeroRim()
         },
@@ -154,7 +161,7 @@ fun GlassBusScreen(
     )
 
     // 【去 AI 味 G4】示波器标签只说人话：不再到处挂采样率。
-    // T-106：图例只放极短状态字（「启动失败」/「已中断」），整句原因只在 Hero 红字里出现一次。
+    // T-106：图例只放极短状态字（「启动失败」/「已中断」），整句原因只在主卡上方的恢复卡里出现一次。
     val startFailureLabel = startFailure?.let(EngineStartFailure::shortLabel)
     val scopeModeLabel = startProgress ?: startFailureLabel ?: when {
         !running -> "待命"
@@ -162,12 +169,18 @@ fun GlassBusScreen(
         else -> UserFacingLabels.executionPath(engineMode)
     }
 
+    // T-119：恢复卡在页面最上面，失败时回到顶部，正往下翻的人也看得到原因和按钮。
+    val pageScroll = rememberScrollState()
+    LaunchedEffect(startFailure) {
+        if (startFailure != null) pageScroll.scrollTo(0)
+    }
+
     androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val screenWidthDp = maxWidth.value.toInt()
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(pageScroll)
                 .padding(contentPadding)
                 .padding(horizontal = BusHomeGeometry.PAGE_SIDE_PADDING_DP.dp),
             verticalArrangement = Arrangement.spacedBy(BusHomeGeometry.SECTION_SPACING_DP.dp),
@@ -182,6 +195,23 @@ fun GlassBusScreen(
                 widthDp = screenWidthDp,
                 left = {
                     Column(verticalArrangement = Arrangement.spacedBy(BusHomeGeometry.SECTION_SPACING_DP.dp)) {
+                        // ---- T-119：启动失败恢复卡（占自己的一行，不浮在主卡或页头上） ----
+                        if (startFailure != null && startFailureLabel != null) {
+                            val sameVoice = currentRoleId.orEmpty() == failedVoiceId
+                            BusFailureCard(
+                                title = if (sameVoice) startFailureLabel else "上次$startFailureLabel",
+                                detail = EngineStartFailure.heroDetail(startFailure),
+                                suggestStandard = sameVoice && EngineStartFailure.suggestsStandardTier(startFailure, tierPref),
+                                onSwitchStandard = {
+                                    // 点下去的一刻再核对一次；只改档位，不替用户打开麦克风。
+                                    if (!vm.halActive.value && vm.currentRoleId.value.orEmpty() == failedVoiceId &&
+                                        EngineStartFailure.suggestsStandardTier(vm.engineStartError.value, vm.nativeTierSetting.value)
+                                    ) vm.setNativeTier("standard")
+                                },
+                                onGoSettings = onGoSettings,
+                                onGoModel = onGoModel,
+                            )
+                        }
                         val heroElevation by animateDpAsState(
                             targetValue = when {
                                 running -> 16.dp
@@ -202,16 +232,6 @@ fun GlassBusScreen(
                                     .fillMaxWidth()
                                     .then(
                                         when (GlassPalette.skin) {
-                                            "frost" -> Modifier
-                                                .then(
-                                                    if (heroElevation > 0.dp) Modifier.shadow(
-                                                        elevation = heroElevation,
-                                                        shape = heroShape,
-                                                        ambientColor = if (heroFault) GlassPalette.Danger.copy(alpha = .26f) else GlassPalette.Primary.copy(alpha = .24f),
-                                                        spotColor = if (running) (if (heroFault) GlassPalette.Danger.copy(alpha = .32f) else GlassPalette.Primary.copy(alpha = .32f)) else Color.Transparent,
-                                                    ) else Modifier,
-                                                )
-                                                .frostBackdrop(heroShape, heroBorder, FrostLevel.Hero)
                                             "clay" -> Modifier.claySculptedSurface(
                                                 shape = heroShape,
                                                 radiusDp = heroRadDp,
@@ -222,7 +242,7 @@ fun GlassBusScreen(
                                                     else -> null
                                                 },
                                             )
-                                            else -> Modifier.engPanelSurface(
+                                            "eng" -> Modifier.engPanelSurface(
                                                 shape = heroShape,
                                                 radiusDp = heroRadDp,
                                                 rimColor = when {
@@ -232,8 +252,22 @@ fun GlassBusScreen(
                                                 },
                                                 isHero = true,
                                             )
+                                            // 液态玻璃：不透明卡片底，柔光只来自下面那一层光晕。
+                                            else -> Modifier
+                                                .then(
+                                                    if (heroElevation > 0.dp) Modifier.shadow(
+                                                        elevation = heroElevation,
+                                                        shape = heroShape,
+                                                        ambientColor = if (heroFault) GlassPalette.Danger.copy(alpha = .26f) else GlassPalette.Primary.copy(alpha = .24f),
+                                                        spotColor = if (running) (if (heroFault) GlassPalette.Danger.copy(alpha = .32f) else GlassPalette.Primary.copy(alpha = .32f)) else Color.Transparent,
+                                                    ) else Modifier,
+                                                )
+                                                .clip(heroShape)
+                                                .background(GlassPalette.Surface)
+                                                .border(1.dp, heroBorder, heroShape)
                                         },
                                     )
+                                    .busHeroGlow(BusHomeGeometry.heroGlowRadiusDp(screenWidthDp))
                                     .padding(BusHomeGeometry.HERO_PADDING_DP.dp),
                                 verticalArrangement = Arrangement.spacedBy(BusHomeGeometry.HERO_INNER_SPACING_DP.dp),
                             ) {
@@ -250,10 +284,16 @@ fun GlassBusScreen(
                                     animationSpec = if (reduceMotion) snap() else tween(280),
                                     label = "avatar-halo",
                                 )
-                                // 阶段 2-3：与模型库同一套大封面语言（真实封面 / 渐变首字占位，圆角与模型库一致）。
+                                // T-119：左边是状态、大号音色名与档位，右边是大封面；没有封面的音色浮一只默认琉璃插画。
                                 val heroCoverSize = BusHomeGeometry.heroCoverDp(screenWidthDp).dp
                                 val heroCoverCorner = minOf(BusHomeGeometry.HERO_COVER_CORNER_DP, GlassPalette.coverRadius())
-                                val heroCoverShape = RoundedCornerShape(heroCoverCorner.dp)
+                                val paneWidthDp = if (com.rvc.app.ui.design.WhaleAdaptiveLayoutPolicy.isTwoPane(screenWidthDp)) screenWidthDp / 2f else screenWidthDp.toFloat()
+                                val heroName = curRole?.let { voiceDisplayName(it.name) }.orEmpty()
+                                val bigName = BusHomeGeometry.heroNameUsesTitle(
+                                    heroName,
+                                    BusHomeGeometry.heroNameWidthDp(paneWidthDp, screenWidthDp),
+                                    LocalDensity.current.fontScale,
+                                )
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -266,73 +306,46 @@ fun GlassBusScreen(
                                         ) { onGoModel() },
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(heroCoverSize)
-                                            .clip(heroCoverShape)
-                                            .border(BusHomeGeometry.HERO_COVER_HALO_DP.dp, avatarHalo, heroCoverShape)
-                                            .padding(2.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        RoleCoverView(
-                                            name = curRole?.name ?: "?",
-                                            dir = curRole?.dir,
-                                            modifier = Modifier.fillMaxSize(),
-                                            corner = (heroCoverCorner - 2f).dp,
-                                            revision = avatarRevision,
-                                            decodeSize = 128.dp,
-                                            initialFontSize = 24.sp,
-                                        )
-                                    }
-                                    Spacer(Modifier.width(12.dp))
                                     Column(
                                         modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
+                                        HeroStatePill(running = running, fault = heroFault, starting = starting, failedLabel = startFailureLabel)
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(BusHomeGeometry.HERO_CHEVRON_GAP_DP.dp),
                                         ) {
-                                            // T-111：长名字在自己的格子里省略，状态字永远完整可见。
                                             Text(
                                                 text = curRole?.let { voiceDisplayName(it.name) } ?: "未选择音色",
                                                 modifier = Modifier.weight(1f, fill = false),
-                                                fontSize = WhaleType.Headline,
+                                                fontSize = if (bigName) WhaleType.Title else WhaleType.Headline,
                                                 color = GlassPalette.Ink,
                                                 fontWeight = FontWeight(700),
-                                                maxLines = 1,
+                                                maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
-                                            HeroStatePill(running = running, fault = heroFault, starting = starting, failedLabel = startFailureLabel)
+                                            // 可点的音色行只留一枚尾部矢量箭头，不再套描边圆钮。
+                                            WhaleGlyphIcon(WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)
                                         }
-                                        if (curRole == null) {
-                                            Text("点击前往音色广场下载免费音色", fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
-                                        } else {
-                                            // 【去 AI 味 G4】参数不再是三颗胶囊，一行纯文字。
-                                            Text(
-                                                BusHomeCopy.paramsLine(vm.paramsKey(), vm.paramsIdx(), vm.paramsRms()),
-                                                fontSize = WhaleType.Caption,
-                                                color = GlassPalette.Ink2,
-                                                style = WhaleType.Tabular,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                        // T-101：启动失败原因整句常驻（示波器标签单行会被截断），直到下一次启动或改档位。
-                                        // T-106：只写原因，「启动失败」已由名字旁的状态字说明，不重复前缀。
-                                        if (startFailure != null) {
-                                            Text(
-                                                EngineStartFailure.heroDetail(startFailure),
-                                                fontSize = WhaleType.Caption,
-                                                color = GlassPalette.Danger,
-                                                maxLines = 3,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
+                                        Text(
+                                            if (curRole == null) "去音色库下载或导入一个" else BusHomeCopy.tierLine(tierPref, earbackEnabled),
+                                            fontSize = WhaleType.Caption,
+                                            color = GlassPalette.Ink2,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
-                                    Spacer(Modifier.width(8.dp))
-                                    // 可点的音色行只留一枚尾部矢量箭头，不再套描边圆钮。
-                                    WhaleGlyphIcon(WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)
+                                    Spacer(Modifier.width(BusHomeGeometry.HERO_COVER_GAP_DP.dp))
+                                    RoleCoverView(
+                                        name = curRole?.name ?: "?",
+                                        dir = curRole?.dir,
+                                        modifier = Modifier.size(heroCoverSize),
+                                        corner = heroCoverCorner.dp,
+                                        revision = avatarRevision,
+                                        decodeSize = 128.dp,
+                                        floatingArt = true,
+                                        photoRim = avatarHalo,
+                                    )
                                 }
 
                                 // ---- 独立叶节点：20Hz 波形 + 双路电平（只在绘制阶段读取，绝不触发整页重组！） ----
@@ -362,12 +375,14 @@ fun GlassBusScreen(
                                         .clickable(
                                             interactionSource = goInteraction,
                                             indication = null,
-                                            onClickLabel = if (running) "停止变声" else "开始变声",
+                                            onClickLabel = if (running) "停止变声" else if (curRole == null) "打开音色库" else "开始变声",
                                             role = Role.Button,
                                         ) {
                                             haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                                             if (running) {
                                                 vm.setHalActive(false)
+                                            } else if (curRole == null) {
+                                                onGoModel()
                                             } else if (activity != null && ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                                                 vm.setHalActive(true)
                                             } else if (activity != null) {
@@ -394,7 +409,7 @@ fun GlassBusScreen(
                                     }
                                     Spacer(Modifier.width(8.dp))
                                     Text(
-                                        text = if (running) "停止变声" else "一键变声",
+                                        text = if (running) "停止变声" else if (curRole == null) "选择音色" else "一键变声",
                                         fontSize = WhaleType.Headline,
                                         color = GlassPalette.busCtaInk(running),
                                         fontWeight = FontWeight(700),
@@ -403,7 +418,17 @@ fun GlassBusScreen(
                             }
                         }
 
-                        // ---- 耳返一键开关 ----
+                        // ---- T-119：声音调节（音调 / 音色度 / 音量比三支滑杆，与音色参数弹层同一份设置） ----
+                        GlassEntrance(2) {
+                            BusVoiceDeck(
+                                vm = vm,
+                                hasVoice = curRole != null && currentRoleId != null,
+                                onOpenAll = { showVoiceParams = true },
+                                onPickVoice = onGoModel,
+                            )
+                        }
+
+                        // ---- 「听」：耳返监听开关 + T-117 回听刚才 10 秒，同一张卡片两行 ----
                         GlassEntrance(2) {
                             // T-111：与下面几张卡同一层分组底，开启时只多一圈极淡的主色边 + 右侧 GlassSwitch；
                             // 读屏按「开关」朗读并报告开 / 关状态。
@@ -412,40 +437,45 @@ fun GlassBusScreen(
                                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                 vm.setEarbackEnabled(!earbackEnabled)
                             }
-                            Row(
-                                modifier = Modifier
+                            Column(
+                                Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = BusHomeGeometry.TOUCH_TARGET_DP.dp)
                                     .clip(earShape)
                                     .background(GlassPalette.busToggleRowSurface())
-                                    .border(1.dp, GlassPalette.busToggleRowRim(earbackEnabled), earShape)
-                                    .toggleable(value = earbackEnabled, role = Role.Switch) { toggleEarback() }
-                                    .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                    .border(1.dp, GlassPalette.busToggleRowRim(earbackEnabled), earShape),
                             ) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = "耳返监听",
-                                        fontSize = WhaleType.Body,
-                                        color = GlassPalette.Ink,
-                                        fontWeight = FontWeight(700),
-                                    )
-                                    Text(
-                                        text = if (earbackEnabled) "耳机可听到变声后的自己" else "连麦防回声：本机监听已静音",
-                                        fontSize = WhaleType.Micro,
-                                        color = GlassPalette.Ink3,
-                                    )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = BusHomeGeometry.TOUCH_TARGET_DP.dp)
+                                        .toggleable(value = earbackEnabled, role = Role.Switch) { toggleEarback() }
+                                        .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = "耳返监听",
+                                            fontSize = WhaleType.Body,
+                                            color = GlassPalette.Ink,
+                                            fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
+                                        )
+                                        Text(
+                                            text = if (earbackEnabled) "耳机可听到变声后的自己" else "连麦防回声：本机监听已静音",
+                                            fontSize = WhaleType.Caption,
+                                            color = GlassPalette.Ink2,
+                                        )
+                                    }
+                                    // 【第四波 8a】统一改用全 App 共用的 GlassSwitch；整行仍是读屏的唯一开关，
+                                    // 开关本身对读屏隐藏，避免同一功能被朗读两次。
+                                    Box(Modifier.clearAndSetSemantics { }) {
+                                        GlassSwitch(on = earbackEnabled, onChange = { toggleEarback() })
+                                    }
                                 }
-                                // 【第四波 8a】统一改用全 App 共用的 GlassSwitch；整行仍是读屏的唯一开关，
-                                // 开关本身对读屏隐藏，避免同一功能被朗读两次。
-                                Box(Modifier.clearAndSetSemantics { }) {
-                                    GlassSwitch(on = earbackEnabled, onChange = { toggleEarback() })
-                                }
+                                WhaleHairline(Modifier.padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp))
+                                // 没有声音时不可点；保存 / 分享 / 清空收在 ⋯ 里。
+                                BusReplayRow(vm = vm, running = running)
                             }
                         }
-
-                        // ---- T-117：回听刚才 10 秒（没有声音时不可点；保存 / 分享 / 清空收在 ⋯ 里） ----
-                        GlassEntrance(2) { BusReplayCard(vm = vm, running = running) }
 
                         // ---- 横向音色速切条（1步秒换音色，无需离开首页） ----
                         if (roles.size > 1) {
@@ -484,7 +514,6 @@ fun GlassBusScreen(
                                             corner = 999.dp,
                                             revision = avatarRevision,
                                             decodeSize = 48.dp,
-                                            initialFontSize = 11.sp,
                                         )
                                         Text(
                                             text = voiceDisplayName(role.name),
@@ -551,6 +580,9 @@ fun GlassBusScreen(
         }
     }
 
+    if (showVoiceParams && curRole != null) {
+        VoiceParamsSheet(vm, curRole.name) { showVoiceParams = false }
+    }
     if (OfflineConvertFeature.ENTRY_VISIBLE && showOfflineConvert) {
         GlassOfflineConvertDialog(
             vm = vm,
@@ -607,7 +639,7 @@ private fun BusLiveWaveAndMeters(
         running = running,
         accent = GlassPalette.Primary,
         modeLabel = scopeModeLabel,
-        modeLabelColor = if (scopeModeAlert) GlassPalette.Danger else null,
+        modeLabelColor = if (scopeModeAlert) GlassPalette.DangerInk else null,
         modifier = Modifier
             .fillMaxWidth()
             .height(88.dp),
@@ -821,15 +853,13 @@ private fun BusLiveTelemetryCard(
     }
 }
 
-private fun formatSigned(value: Int): String = if (value > 0) "+$value" else value.toString()
-
 @Composable
 private fun HeroStatePill(running: Boolean, fault: Boolean, starting: Boolean = false, failedLabel: String? = null) {
-    val color = when {
-        fault || failedLabel != null -> GlassPalette.DangerInk
-        starting -> GlassPalette.InfoInk
-        running -> GlassPalette.OkInk
-        else -> GlassPalette.Ink3
+    val tone = when {
+        fault || failedLabel != null -> WhaleTone.DANGER
+        starting -> WhaleTone.INFO
+        running -> WhaleTone.OK
+        else -> WhaleTone.NEUTRAL
     }
     val text = when {
         fault -> "注入断开"
@@ -838,8 +868,8 @@ private fun HeroStatePill(running: Boolean, fault: Boolean, starting: Boolean = 
         running -> "变声中"
         else -> "待命就绪"
     }
-    // 【去 AI 味 G4】状态是纯文字，不再是带小圆点的描边胶囊（全页唯一的实时状态点留在底栏总线图标上）。
-    Text(text, fontSize = WhaleType.Caption, color = color, fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG), maxLines = 1)
+    // T-119：用全站同一枚只读状态标签（同色柔底、无描边、无圆点）；全页唯一的实时状态点仍在底栏总线图标上。
+    WhaleStatusTag(text, tone)
 }
 
 /**
@@ -958,7 +988,7 @@ private fun BusMeter(
                     Modifier
                         .size(5.dp)
                         .clip(CircleShape)
-                        .background(if (accent) GlassPalette.Primary else GlassPalette.Info),
+                        .background(if (accent) GlassPalette.Primary else GlassPalette.waveInput()),
                 )
                 Text(label, fontSize = WhaleType.Caption, color = GlassPalette.Ink2, fontWeight = FontWeight(500))
             }
@@ -976,7 +1006,7 @@ private fun MeterDbText(dbText: State<String>, running: Boolean) {
         fontSize = WhaleType.Caption,
         fontWeight = FontWeight(600),
         style = WhaleType.Tabular,
-        color = if (running) GlassPalette.Ink else GlassPalette.Ink3,
+        color = if (running) GlassPalette.Ink else GlassPalette.Ink2,
         maxLines = 1,
     )
 }

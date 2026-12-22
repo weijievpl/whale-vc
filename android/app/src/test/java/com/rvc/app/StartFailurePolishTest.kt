@@ -8,7 +8,7 @@ import org.junit.Test
 
 /**
  * T-106（Muse T-104 真机截图 t104-screen7-error-2s）：启动失败时同一段长报错不再三处刷屏——
- * 示波器图例只放极短状态字且不与「输出」粘连，Hero 红字只写原因，总线页横幅一行说完不压音色名。
+ * 示波器图例只放极短状态字且不与「输出」粘连，整句原因只在恢复卡里写一次（T-119），总线页不再弹同一条横幅。
  */
 class StartFailurePolishTest {
     private fun src(rel: String): String = File("src/main/java/com/rvc/app/$rel").readText().replace("\r\n", "\n")
@@ -28,18 +28,15 @@ class StartFailurePolishTest {
         assertTrue("短标签足够短，图例一行放得下", EngineStartFailure.shortLabel(start).length <= 4)
     }
 
-    @Test fun busBannerShrinksToOneLineOnlyForTheStickyStartFailure() {
+    @Test fun busBannerStaysAwayOnlyForTheStickyStartFailure() {
         val start = EngineStartFailure.notice(reason)
         val runtime = EngineStartFailure.notice(reason, starting = false)
-        assertEquals(EngineStartFailure.BANNER_ON_BUS_START, EngineStartFailure.bannerText(start, start, onBusPage = true))
-        assertEquals(EngineStartFailure.BANNER_ON_BUS_RUNTIME, EngineStartFailure.bannerText(runtime, runtime, onBusPage = true))
-        assertEquals("其它页没有 Hero：整句原因照旧", start, EngineStartFailure.bannerText(start, start, onBusPage = false))
-        assertEquals("别的提示不受影响", "已导入 2 个模型", EngineStartFailure.bannerText("已导入 2 个模型", start, onBusPage = true))
-        assertEquals("失败已被清掉时不缩写", start, EngineStartFailure.bannerText(start, null, onBusPage = true))
-        for (short in listOf(EngineStartFailure.BANNER_ON_BUS_START, EngineStartFailure.BANNER_ON_BUS_RUNTIME)) {
-            assertEquals("缩短后仍按失败分级（红色描边）", NoticeTone.ERROR, NoticePolicy.classify(short))
-            assertTrue("一行能放下：$short", short.length <= 16)
-        }
+        assertFalse("恢复卡已写清原因，不再叠一条盖住通道胶囊", EngineStartFailure.bannerVisible(start, start, onBusPage = true))
+        assertFalse(EngineStartFailure.bannerVisible(runtime, runtime, onBusPage = true))
+        assertTrue("其它页没有恢复卡：照旧弹", EngineStartFailure.bannerVisible(start, start, onBusPage = false))
+        assertTrue("别的提示不受影响", EngineStartFailure.bannerVisible("已导入 2 个模型", start, onBusPage = true))
+        assertTrue("失败已被清掉时没有恢复卡，照旧弹", EngineStartFailure.bannerVisible(start, null, onBusPage = true))
+        assertTrue(EngineStartFailure.bannerVisible(start, "", onBusPage = true))
     }
 
     @Test fun waveLegendLabelOwnsItsCellAndCannotGlueToOutput() {
@@ -61,13 +58,13 @@ class StartFailurePolishTest {
         assertTrue(bus.contains("val startFailureLabel = startFailure?.let(EngineStartFailure::shortLabel)"))
         assertTrue("图例不再塞整句原因", bus.contains("val scopeModeLabel = startProgress ?: startFailureLabel ?: when {"))
         assertFalse(bus.contains("startProgress ?: startFailure ?:"))
-        assertTrue("图例错误态用 Danger 语义色", bus.contains("modeLabelColor = if (scopeModeAlert) GlassPalette.Danger else null,"))
+        assertTrue("图例错误态用 Danger 语义色", bus.contains("modeLabelColor = if (scopeModeAlert) GlassPalette.DangerInk else null,"))
         assertTrue(bus.contains("scopeModeAlert = startFailureLabel != null && startProgress == null,"))
-        assertTrue("Hero 红字只写原因", bus.contains("EngineStartFailure.heroDetail(startFailure),"))
+        assertEquals("整句原因全页只出现一次", 1, bus.split("EngineStartFailure.heroDetail(startFailure),").size - 1)
         val shell = src("GlassAppShell.kt")
-        assertTrue("横幅只在总线页缩写", shell.contains("val onBusPage = tabs[current] == GlassTab.BUS"))
+        assertTrue("横幅只在总线页让位", shell.contains("val onBusPage = tabs[current] == GlassTab.BUS"))
         assertTrue(shell.contains("val engineStartError by vm.engineStartError.collectAsStateWithLifecycle()"))
-        assertTrue("图标 / 描边按实际显示的文字分级", shell.contains("val noticeTone = remember(bannerText) { NoticePolicy.classify(bannerText) }"))
+        assertTrue("图标 / 描边按实际显示的文字分级", shell.contains("val noticeTone = remember(displayedNotice) { NoticePolicy.classify(displayedNotice) }"))
     }
 
     @Test fun readmesDescribeElevenOfElevenPreviewEverywhere() {

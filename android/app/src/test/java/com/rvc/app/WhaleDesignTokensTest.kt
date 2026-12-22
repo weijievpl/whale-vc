@@ -76,7 +76,7 @@ class WhaleDesignTokensTest {
         assertFalse("总线首页不再写字号字面量", Regex("fontSize = \\d").containsMatchIn(bus))
         assertTrue(bus.contains("fontSize = WhaleType."))
         assertFalse(bus.contains("RoundedCornerShape(6.dp)"))
-        val ear = bus.substringAfter("// ---- 耳返一键开关 ----").substringBefore("// ---- 横向音色速切条")
+        val ear = bus.substringAfter("// ---- 「听」：耳返监听开关").substringBefore("// ---- 横向音色速切条")
         assertTrue("耳返统一用 GlassSwitch", ear.contains("GlassSwitch(on = earbackEnabled, onChange = { toggleEarback() })"))
         assertTrue("开关对读屏隐藏，整行是唯一开关", ear.contains("Box(Modifier.clearAndSetSemantics { }) {"))
         assertFalse("不再用文字「开 / 关」胶囊", ear.contains("GlassPalette.busToggleStateInk("))
