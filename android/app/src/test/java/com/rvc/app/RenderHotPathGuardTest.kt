@@ -45,10 +45,10 @@ class RenderHotPathGuardTest {
 
     private val fresh = Regex("Brush\\.|Stroke\\(|(?<!\\w)Path\\(\\)|PathEffect\\.|[lL]istOf\\(|[aA]rrayOf\\(|FloatArray\\(|createOutline\\(|TextStyle\\(|\\.measure\\(|\\.format\\(")
 
-    /** 画笔、路径、描边、文字排版都在建缓存时备好。表里是还没改到的存量，改一处就得同时往下调。 */
+    /** 画笔、路径、描边、文字排版都在建缓存时备好：全站一处例外都没有。 */
     @Test fun nothingIsAllocatedWhileDrawing() {
         val left = sources().mapValues { (_, text) -> drawBlocks(text).sumOf { fresh.findAll(it).count() } }.filterValues { it > 0 }
-        assertEquals(mapOf("GlassModelLibrary.kt" to 5), left)
+        assertEquals(emptyMap<String, Int>(), left)
     }
 
     /** `by animateColorAsState` 等于每一帧都重组读它的那块界面；要么把 State 交给绘制阶段，要么直接切换。 */
@@ -151,5 +151,17 @@ class RenderHotPathGuardTest {
         assertTrue(draw.contains("thumb.position(resting = RackSliderMath.fraction(shown, min, max))"))
         val closing = slider.substringAfter("} finally {").substringBefore("thumb.release()")
         assertTrue("停用、换量程、离开页面都算松手", closing.contains("dragging = false") && closing.contains("notifyDrag(false)"))
+    }
+
+    /** 下载时阶段文字一秒能变好几次：音色库整页只问「有没有任务」，文字和百分比留给底部浮条和正在下载的那一张卡。 */
+    @Test fun downloadsMoveOnlyTheDockAndTheirOwnCard() {
+        val screen = src("GlassRealModelScreen.kt")
+        val page = screen.substringAfter("internal fun GlassRealModelScreen(").substringBefore("\n}\n")
+        val live = listOf("downloading", "downloadState", "progress", "builtinProgress", "communityProgressText", "communityProgressPercent", "pthImportCancellable", "tail19Building", "audition")
+        val leaves = listOf("derivedStateOf", "LibraryDock")
+        assertEquals(emptySet<String>(), readsOutsideLeaves(page, live, leaves))
+        assertEquals("这几个值确实在页面里", live.toSet(), readsOutsideLeaves(page, live, emptyList()))
+        assertTrue("浮条自成一个重组范围", screen.contains("@Composable\nprivate fun LibraryDock(content: @Composable () -> Unit) = content()"))
+        assertTrue("任务只在浮条里读", page.substringAfter("LibraryDock {").trimStart().startsWith("val task = libraryTask.value"))
     }
 }

@@ -41,6 +41,9 @@ object CoverImageLoader {
         return memory.get(memoryKey(safe, targetPx))
     }
 
+    /** 退到后台时放掉内存里的一份；磁盘缓存还在，再看时不用重新下载。 */
+    fun clearMemory() = memory.evictAll()
+
     /** 取封面位图：内存 → 磁盘 → 网络。失败返回 null。 */
     suspend fun load(context: Context, url: String?, targetPx: Int): Bitmap? = withContext(Dispatchers.IO) {
         val safe = CoverImagePolicy.validateUrl(url) ?: return@withContext null
@@ -146,7 +149,8 @@ object CoverImageLoader {
             inSampleSize = CoverImagePolicy.sampleSize(bounds.outWidth, bounds.outHeight, targetPx)
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-        BitmapFactory.decodeFile(file.absolutePath, opts)
+        // 解码完就在后台交给显卡：第一次画它的那一帧不用再等上传。
+        BitmapFactory.decodeFile(file.absolutePath, opts)?.also { it.prepareToDraw() }
     }.getOrNull()
 
     private fun evict(dir: File) {

@@ -78,7 +78,10 @@ private object ArtworkCache {
     fun peek(id: Int): ImageBitmap? = images.get(id)
 
     suspend fun load(resources: Resources, id: Int): ImageBitmap? = withContext(decoder) {
-        peek(id) ?: BitmapFactory.decodeResource(resources, id)?.asImageBitmap()?.also { images.put(id, it) }
+        peek(id) ?: BitmapFactory.decodeResource(resources, id)?.asImageBitmap()?.also {
+            it.prepareToDraw()
+            images.put(id, it)
+        }
     }
 }
 

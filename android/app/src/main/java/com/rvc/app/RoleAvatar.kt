@@ -8,19 +8,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -109,11 +105,9 @@ fun RoleAvatarView(
     decodeSize = size,
 )
 
-/** 封面取图的结果：[done] 之前只铺底板，确定没有封面才换成默认插画，避免先闪一张插画再变成照片。 */
-private class CoverLoad(val done: Boolean, val image: ImageBitmap?)
-
 /**
  * 角色封面（模型库双列大封面与小头像共用）。尺寸由 [modifier] 决定，[decodeSize] 只用于采样解码。
+ * 找文件、解码都在后台，取过的封面留在内存里（[RoleCovers]）。
  * [floatingArt] = true 时默认插画不带底板，直接浮在主卡上；[photoRim] 只描在真正的封面图上。
  */
 @Composable
@@ -131,42 +125,30 @@ fun RoleCoverView(
     photoRim: State<Color>? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    // 【v0.3.4】文件定位在 remember 里做（只是 stat + listFiles，微秒级），
-    // 真正的解码交给 produceState 在 IO 线程执行 —— 主线程零解码。
-    // key 带上文件修改时间与目标像素：换图或改尺寸都会重新解码。
-    val file = remember(dir?.absolutePath, revision) { RoleAvatar.find(dir) }
     val targetPx = with(LocalDensity.current) {
         decodeSize.roundToPx().coerceAtLeast(24)
     }
+    val request = remember(dir, targetPx, fallbackCoverUrl) { CoverRequest(dir?.absolutePath, targetPx, fallbackCoverUrl) }
     // 换了音色就从头取：上一个音色的封面不会在新名字旁边多留一会儿。
     val cover by key(dir?.absolutePath, name) {
-        produceState(
-            initialValue = CoverLoad(done = false, image = null),
-            key1 = listOf(dir?.absolutePath, file?.absolutePath, file?.lastModified() ?: 0L, targetPx, revision, fallbackCoverUrl),
-        ) {
-            if (file == null) {
-                // 本地没有封面：调用方给的远程封面 > 内置关联文件里记录的目录封面（「我的模型」/ 迷你条 / 总线首页共用）。
-                val url = fallbackCoverUrl ?: withContext(Dispatchers.IO) { BuiltinVoiceLink.coverUrlOf(dir) }
-                value = CoverLoad(done = true, image = url?.let { CoverImageLoader.load(context, it, targetPx)?.asImageBitmap() })
-                return@produceState
-            }
-            value = CoverLoad(done = true, image = withContext(Dispatchers.IO) { RoleAvatar.decodeScaled(file, targetPx)?.asImageBitmap() })
-        }
+        RoleCovers.observe(request, revision) { url, px -> CoverImageLoader.load(context, url, px)?.asImageBitmap() }
     }
     val shape = RoundedCornerShape(corner)
+    // 卡片上的大封面不带圆角，外面的框已经裁好，不再为它多建一层。
+    val framed = if (corner > 0.dp) modifier.clip(shape) else modifier
     val bmp = cover.image
     if (bmp != null) {
         Image(
             bitmap = bmp,
             contentDescription = name,
             contentScale = ContentScale.Crop,
-            modifier = modifier.clip(shape).then(photoRim?.let { Modifier.fadingRim(shape, BusHomeGeometry.HERO_COVER_HALO_DP.dp, it) } ?: Modifier),
+            modifier = framed.then(photoRim?.let { Modifier.fadingRim(shape, BusHomeGeometry.HERO_COVER_HALO_DP.dp, it) } ?: Modifier),
         )
     } else if (cover.done) {
-        AstraArtwork(AstraArt.forVoice(name), if (floatingArt) modifier else modifier.clip(shape), plate = !floatingArt)
+        AstraArtwork(AstraArt.forVoice(name), if (floatingArt) modifier else framed, plate = !floatingArt)
     } else if (floatingArt) {
         Spacer(modifier)
     } else {
-        ArtworkPlate(name, modifier.clip(shape))
+        ArtworkPlate(name, framed)
     }
 }

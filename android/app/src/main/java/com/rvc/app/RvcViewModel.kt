@@ -178,6 +178,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val _roles = MutableStateFlow<List<RoleInfo>>(emptyList())
     val roles: StateFlow<List<RoleInfo>> = _roles.asStateFlow()
 
+    /** 缺文件的角色 → 缺什么。要读清单、核对好几个文件，所以跟角色列表同一趟后台扫描、同一刻发布；界面只查表。 */
+    private val _roleIssues = MutableStateFlow<Map<String, String>>(emptyMap())
+    val roleIssues: StateFlow<Map<String, String>> = _roleIssues.asStateFlow()
+
     private val _avatarRevision = MutableStateFlow(0L)
     val avatarRevision: StateFlow<Long> = _avatarRevision.asStateFlow()
 
@@ -768,6 +772,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             }
             val meta = runCatching { roleMetaStore.load() }.getOrDefault(emptyMap())
             val links = list.mapNotNull { r -> BuiltinVoiceLink.read(r.dir)?.let { it.catalogId to r.modelId } }.toMap()
+            val issues = list.mapNotNull { r -> ModelIntegrity.reason(r.dir)?.let { r.modelId to it } }.toMap()
             // P0：本版修正 32k / 40k 角色的输出采样率。装有这类角色的老用户只提示一次：移调自定义值原样保留。
             val outputRateNotice = if (core.prefs.getBoolean(com.rvc.app.nativeengine.OutputRateUpgradeNotice.PREF_KEY, false)) {
                 null
@@ -778,6 +783,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             }
             withContext(Dispatchers.Main) {
                 outputRateNotice?.let { _notice.value = it }
+                _roleIssues.value = issues
                 _roles.value = list
                 _roleMeta.value = meta
                 _builtinLinks.value = links

@@ -158,9 +158,11 @@ class BuiltinVoiceLinkTest {
     @Test
     fun myModelsMiniBarAndBusHeroFallBackToTheLinkedCover() {
         val avatar = src("RoleAvatar.kt").substringAfter("fun RoleCoverView(")
-        assertTrue("本地无封面：调用方远程封面 > 关联文件里的目录封面",
-            avatar.contains("val url = fallbackCoverUrl ?: withContext(Dispatchers.IO) { BuiltinVoiceLink.coverUrlOf(dir) }"))
-        assertTrue("换角色即重新取图", avatar.contains("key1 = listOf(dir?.absolutePath, file?.absolutePath,"))
+        assertTrue("本地无封面：调用方远程封面 > 关联文件里的目录封面（先后顺序在 LibraryHotPathTest 里按真实行为测）",
+            avatar.contains("CoverRequest(dir?.absolutePath, targetPx, fallbackCoverUrl)") &&
+                src("RoleCovers.kt").contains("linkedUrl = { dir -> BuiltinVoiceLink.coverUrlOf(File(dir)) },"))
+        assertTrue("换角色即重新取图", avatar.contains("val request = remember(dir, targetPx, fallbackCoverUrl) {") &&
+            avatar.contains("RoleCovers.observe(request, revision) { url, px -> CoverImageLoader.load(context, url, px)?.asImageBitmap() }"))
         assertTrue("迷你条走同一个封面组件", src("GlassModelLibrary.kt").contains("RoleAvatarView(name, role.dir, size = 46.dp, corner = 14.dp, revision = avatarRevision)"))
         assertTrue("「我的模型」卡片走同一个封面组件", src("GlassRealModelScreen.kt").contains("cover = { m -> RoleCoverView(role.name, role.dir, m, corner = 0.dp, revision = avatarRevision) },"))
         val bus = src("GlassBusScreen.kt")

@@ -179,7 +179,8 @@ import xml.etree.ElementTree as ET
 # T-121 PR 1 material tiers: device ceiling from real hardware facts, power saver / solid skin / reduced motion only ever lower it, truthful settings caption, one shadow entry point, edge light and press glow in the top tier only, flat tier without shadow / fog / glow, modifiers equal by value across recompositions, cached drawings that never allocate per frame, page tone differs from card tone in every skin, no blur or offscreen layer anywhere (+26 = 2128); only increase.
 # T-121 PR 2: per-frame drawing reuses brushes and paths, fades are read in the draw or layer phase, plus a real composition counter (+11 = 2139); only increase.
 # T-121 PR 3: rack, slider and settings hot paths (slider thumb on a real frame clock, rack recomposition counts, curve maths, leaf readouts) (+13 = 2152); only increase.
-DEFAULT_MIN_TESTS = 2152
+# T-121 PR 4: library covers come from a byte-bounded in-memory cache, off-thread checks, downloads recompose only the dock and their own card (+11 = 2163); only increase.
+DEFAULT_MIN_TESTS = 2163
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

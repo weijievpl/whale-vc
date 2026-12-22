@@ -79,7 +79,9 @@ class BuiltinPreviewAudioTest {
                 library.contains("modifier = Modifier.align(Alignment.BottomEnd),"))
         val chip = library.substringAfter("private fun CoverAuditionChip(").substringBefore("\n}\n")
         assertTrue("48dp 热区", chip.contains("heightIn(min = G.TOUCH_TARGET_DP.dp).widthIn(min = G.TOUCH_TARGET_DP.dp)"))
-        assertTrue("进度只在绘制阶段读", chip.contains("drawProgressArc((button.progress() * 100f).toInt()"))
+        assertTrue("进度定时去取，不是每帧都跨进程问播放器；界面看不见时跟着帧时钟停",
+            chip.contains("withFrameNanos { percent.intValue = (button.progress() * 100f).toInt() }") && chip.contains("delay(AUDITION_POLL_MS)"))
+        assertTrue("取到的进度只在绘制阶段读", chip.contains(".progressRing(percent, track, playingInk, 2.dp)") && !chip.contains("percent.value"))
         val gradle = File("build.gradle.kts").readText()
         for (lib in listOf("exoplayer", "media3", "vlc", "ijkplayer")) assertFalse("不引入第三方播放器 $lib", gradle.contains(lib, ignoreCase = true))
     }

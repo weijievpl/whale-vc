@@ -44,6 +44,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -84,6 +85,7 @@ internal fun GlassRealModelScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val roles by vm.roles.collectAsStateWithLifecycle()
+    val roleIssues by vm.roleIssues.collectAsStateWithLifecycle()
     val currentRole by vm.currentRoleId.collectAsStateWithLifecycle()
     val avatarRevision by vm.avatarRevision.collectAsStateWithLifecycle()
     val downloadState by vm.downloadState.collectAsStateWithLifecycle()
@@ -181,8 +183,10 @@ internal fun GlassRealModelScreen(
     // 本页发起的内置音色下载任务：只有持有真实 Job 时才给「取消」（零假按钮）。
     var plazaJob by remember { mutableStateOf<Job?>(null) }
     var plazaCancelling by remember { mutableStateOf(false) }
-    LaunchedEffect(builtinProgress == null) {
-        if (builtinProgress == null) plazaCancelling = false
+    // 页面只关心「有没有内置下载」；走到百分之几由那张卡和底部浮条自己读，整页不跟着重组。
+    val plazaIdle by remember { derivedStateOf { builtinProgress == null } }
+    LaunchedEffect(plazaIdle) {
+        if (plazaIdle) plazaCancelling = false
     }
 
     val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -346,32 +350,42 @@ internal fun GlassRealModelScreen(
             }
         }
     }
+    // 图标没变就一直是同一个对象：启停、换音色时只有一停一播那两张卡重组，其余的卡直接跳过。
+    @Composable
     fun previewButton(roleId: String, name: String): CoverPreviewButton {
-        val icon = LibraryPreviewPolicy.icon(roleId, currentRole, halActive)
-        return CoverPreviewButton(
-            icon = icon,
-            description = if (icon == LibraryPreviewPolicy.Icon.STOP) "停止实时试听：$name" else "切换到 $name 并实时试听",
-            onClick = { togglePreview(roleId) },
-        )
+        val icon by remember(roleId) { derivedStateOf { LibraryPreviewPolicy.icon(roleId, currentRole, halActive) } }
+        return remember(roleId, name, icon) {
+            CoverPreviewButton(
+                icon = icon,
+                description = if (icon == LibraryPreviewPolicy.Icon.STOP) "停止实时试听：$name" else "切换到 $name 并实时试听",
+                onClick = { togglePreview(roleId) },
+            )
+        }
     }
 
     val currentRoleInfo = roles.firstOrNull { it.modelId == currentRole }
     // 【第二波 5b】导入 / 下载期间底部迷你条切换为任务条（同一时刻只显示一个任务）。
-    val libraryTask = LibraryTaskPolicy.current(
-        builtin = builtinProgress,
-        builtinName = builtinProgress?.let { p -> githubEntries.firstOrNull { it.id == p.voiceId }?.name },
-        builtinCancellable = plazaJob?.isActive == true,
-        builtinCancelling = plazaCancelling,
-        communityImporting = communityImporting,
-        communityStage = communityProgressText,
-        communityPercent = communityProgressPercent,
-        localImporting = downloading,
-        localStage = downloadState,
-        localPercent = progress,
-        localCancellable = pthImportCancellable,
-        localBuildingVariant = tail19Building,
-    )
-    val miniBarVisible = currentRoleInfo != null || libraryTask != null
+    // 阶段文字一秒能变好几次：算成派生状态，只有底部浮条去读；页面只问有没有任务在跑（决定网格末尾留多少空）。
+    val libraryTask = remember {
+        derivedStateOf {
+            LibraryTaskPolicy.current(
+                builtin = builtinProgress,
+                builtinName = builtinProgress?.let { p -> catalogView.entries.firstOrNull { it.id == p.voiceId }?.name },
+                builtinCancellable = plazaJob?.isActive == true,
+                builtinCancelling = plazaCancelling,
+                communityImporting = communityImporting,
+                communityStage = communityProgressText,
+                communityPercent = communityProgressPercent,
+                localImporting = downloading,
+                localStage = downloadState,
+                localPercent = progress,
+                localCancellable = pthImportCancellable,
+                localBuildingVariant = tail19Building,
+            )
+        }
+    }
+    val taskRunning by remember { derivedStateOf { libraryTask.value != null } }
+    val miniBarVisible = currentRoleInfo != null || taskRunning
     val builtinRoleIds = remember(builtinLinks) { builtinLinks.values.toSet() }
     val visibleRoles = remember(roles, roleMeta, libraryFilter, query) {
         ModelLibraryFilter.apply(
@@ -471,7 +485,7 @@ internal fun GlassRealModelScreen(
                         }
                     }
                     gridItems(visibleRoles, key = { "role:${it.modelId}" }) { role ->
-                        val missing = remember(role.dir.absolutePath, roles) { ModelIntegrity.reason(role.dir) }
+                        val missing = roleIssues[role.modelId]
                         val selected = role.modelId == currentRole
                         val tags = roleMeta[role.modelId]?.tags.orEmpty()
                         val displayName = voiceDisplayName(role.name)
@@ -561,8 +575,11 @@ internal fun GlassRealModelScreen(
                     gridItems(visibleEntries, key = { "builtin:${it.id}" }) { entry ->
                         val installedRole = builtinLinks[entry.id]?.let { roleId -> roles.firstOrNull { it.modelId == roleId } }
                         val selected = installedRole != null && installedRole.modelId == currentRole
-                        // 【第二波 5b】只有正在下载的那一张卡拿到进度（5% 档位），其它卡参数不变、不重组。
-                        val entryProgress = builtinProgress?.takeIf { installedRole == null && it.voiceId == entry.id }
+                        // 【第二波 5b】只有正在下载的那一张卡拿到进度（5% 档位）、正在试听的那一张拿到试听状态；其它卡不重组。
+                        val entryProgress = remember(entry.id, installedRole == null) {
+                            derivedStateOf { builtinProgress?.takeIf { installedRole == null && it.voiceId == entry.id } }
+                        }.value
+                        val listening = remember(entry.id) { derivedStateOf { audition.takeIf { it.voiceId == entry.id } } }.value
                         ModelCoverCard(
                             title = entry.name,
                             subtitle = when {
@@ -591,14 +608,15 @@ internal fun GlassRealModelScreen(
                             progress = entryProgress?.percent,
                             // 未下载且目录带试听音频：封面左下角「▶ 试听」；已安装的照常走右下角的本地实时试听。
                             audition = entry.previewAudioUrl?.takeIf { installedRole == null && entryProgress == null }?.let { url ->
-                                val active = audition.voiceId == entry.id
-                                CoverAuditionButton(
-                                    active = active,
-                                    playing = active && audition.playing,
-                                    progress = BuiltinPreviewPlayer::progress,
-                                    description = if (active) "停止试听：${entry.name}" else "试听：${entry.name}",
-                                    onClick = { BuiltinPreviewPlayer.toggle(context, entry.id, url) { message -> vm.postNotice(message) } },
-                                )
+                                remember(entry.id, entry.name, url, listening) {
+                                    CoverAuditionButton(
+                                        active = listening != null,
+                                        playing = listening?.playing == true,
+                                        progress = BuiltinPreviewPlayer::progress,
+                                        description = if (listening != null) "停止试听：${entry.name}" else "试听：${entry.name}",
+                                        onClick = { BuiltinPreviewPlayer.toggle(context, entry.id, url) { message -> vm.postNotice(message) } },
+                                    )
+                                }
                             },
                             cover = { m ->
                                 // 已安装：优先本地封面（安装时已自动保存），缺失再回退远程；未安装：直接显示目录里的真实封面。
@@ -643,37 +661,39 @@ internal fun GlassRealModelScreen(
                 .background(GlassPalette.libraryTopScrim(topClearance / (topClearance + topFade))),
         )
 
-        val task = libraryTask
-        if (task != null) {
-            LibraryTaskBar(
-                task = task,
-                onCancel = {
-                    when (task.kind) {
-                        LibraryTaskPolicy.Kind.BUILTIN_DOWNLOAD -> {
-                            plazaCancelling = true
-                            plazaJob?.cancel()
-                            vm.postNotice("已取消下载，临时文件会自动清理")
+        LibraryDock {
+            val task = libraryTask.value
+            if (task != null) {
+                LibraryTaskBar(
+                    task = task,
+                    onCancel = {
+                        when (task.kind) {
+                            LibraryTaskPolicy.Kind.BUILTIN_DOWNLOAD -> {
+                                plazaCancelling = true
+                                plazaJob?.cancel()
+                                vm.postNotice("已取消下载，临时文件会自动清理")
+                            }
+                            LibraryTaskPolicy.Kind.COMMUNITY_IMPORT -> communityImportJob?.cancel()
+                            LibraryTaskPolicy.Kind.LOCAL_IMPORT -> if (pthImportCancellable) vm.cancelPthImport()
                         }
-                        LibraryTaskPolicy.Kind.COMMUNITY_IMPORT -> communityImportJob?.cancel()
-                        LibraryTaskPolicy.Kind.LOCAL_IMPORT -> if (pthImportCancellable) vm.cancelPthImport()
-                    }
-                },
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .padding(horizontal = side)
-                    .padding(bottom = floatingBottom),
-            )
-        } else if (currentRoleInfo != null) {
-            CurrentVoiceMiniBar(
-                vm = vm,
-                role = currentRoleInfo,
-                avatarRevision = avatarRevision,
-                running = halActive,
-                onTogglePreview = { togglePreview(currentRoleInfo.modelId) },
-                onOpenParams = { showParams = true },
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .padding(horizontal = side)
-                    .padding(bottom = floatingBottom),
-            )
+                    },
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .padding(horizontal = side)
+                        .padding(bottom = floatingBottom),
+                )
+            } else if (currentRoleInfo != null) {
+                CurrentVoiceMiniBar(
+                    vm = vm,
+                    role = currentRoleInfo,
+                    avatarRevision = avatarRevision,
+                    running = halActive,
+                    onTogglePreview = { togglePreview(currentRoleInfo.modelId) },
+                    onOpenParams = { showParams = true },
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .padding(horizontal = side)
+                        .padding(bottom = floatingBottom),
+                )
+            }
         }
     }
 
@@ -943,14 +963,21 @@ private fun ModelSourceTabs(selected: Int, onSelect: (Int) -> Unit) {
     WhaleSegmentedControl(listOf("我的模型", "内置模型", "魔搭社区"), selected, onSelect)
 }
 
+/** 底部浮条自成一个重组范围：任务文字变了只重组这一条，上面的网格不动。 */
+@Composable
+private fun LibraryDock(content: @Composable () -> Unit) = content()
+
+/** 封面卡只和封面卡互相复用：滚出屏幕的卡片换个音色就能再用，不会被拿去改成标题行，反过来也一样。 */
+private const val COVER_CARD = "cover-card"
+
 private fun LazyGridScope.fullSpan(key: String, content: @Composable () -> Unit) =
-    item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
+    item(key = key, span = { GridItemSpan(maxLineSpan) }, contentType = key) { content() }
 
 private fun LazyGridScope.gridItem(key: String, content: @Composable () -> Unit) =
-    item(key = key) { content() }
+    item(key = key, contentType = key) { content() }
 
 private fun <T> LazyGridScope.gridItems(list: List<T>, key: (T) -> Any, content: @Composable (T) -> Unit) =
-    items(count = list.size, key = { index -> key(list[index]) }) { index -> content(list[index]) }
+    items(count = list.size, key = { index -> key(list[index]) }, contentType = { COVER_CARD }) { index -> content(list[index]) }
 
 @Composable
 private fun ModelSurfaceCard(

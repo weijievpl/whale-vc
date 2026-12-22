@@ -186,5 +186,13 @@ class RvcApplication : Application() {
         // RoleManager.scanRoles performs the same recovery under recoveryLock on Dispatchers.IO;
         // do not repeat filesystem recovery on Android's main application-start thread.
     }
-    override fun onTrimMemory(level: Int) { RvcDiagnostics.record("Application.onTrimMemory level=$level"); super.onTrimMemory(level) }
+    override fun onTrimMemory(level: Int) {
+        RvcDiagnostics.record("Application.onTrimMemory level=$level")
+        // 界面看不见了：放掉不在屏幕上的封面，内存留给变声引擎；正在显示的由界面自己拿着，回来不用重新解码。
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            RoleCovers.clear()
+            CoverImageLoader.clearMemory()
+        }
+        super.onTrimMemory(level)
+    }
 }
