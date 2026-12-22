@@ -460,6 +460,27 @@ object PthImport {
     private fun f32(a: FloatArray) = ByteBuffer.allocate(a.size * 4).order(ByteOrder.LITTLE_ENDIAN).also { it.asFloatBuffer().put(a) }.array()
     private fun i32(a: IntArray) = ByteBuffer.allocate(a.size * 4).order(ByteOrder.LITTLE_ENDIAN).also { it.asIntBuffer().put(a) }.array()
 
+    /** 一张权重的逐通道 INT8 量化结果。 */
+    internal class QuantizedWeight(val scale: FloatArray, val data: ByteArray)
+
+    /** 沿 [axis] 逐通道对称量化到 ±127；[build] 与「是不是原 .pth」的核对（[SourceMatch]）共用，口径逐字节一致。 */
+    internal fun quantizeWeight(data: FloatArray, dims: List<Int>, axis: Int): QuantizedWeight {
+        val ch = dims[axis]; val inner = dims.drop(axis + 1).fold(1) { x, y -> x * y }; val outer = dims.take(axis).fold(1) { x, y -> x * y }
+        val amax = FloatArray(ch)
+        for (oi in 0 until outer) for (c in 0 until ch) for (ii in 0 until inner) {
+            val x = Math.abs(data[(oi * ch + c) * inner + ii]); if (x > amax[c]) amax[c] = x
+        }
+        val sc = FloatArray(ch) { if (amax[it] > 0f) 2f * amax[it] / 254f else 1f }
+        val q = ByteArray(data.size)
+        for (oi in 0 until outer) for (c in 0 until ch) for (ii in 0 until inner) {
+            val k = (oi * ch + c) * inner + ii
+            q[k] = Math.rint((data[k] / sc[c]).toDouble()).coerceIn(-127.0, 127.0).toInt().toByte()
+        }
+        return QuantizedWeight(sc, q)
+    }
+
+    internal fun littleEndian(a: FloatArray): ByteArray = f32(a)
+
     class Cal(val phone: List<FloatArray>, val pitch: List<LongArray>, val pitchf: List<FloatArray>)
 
     fun readCal(f: File, emb: Int): Cal {
@@ -552,17 +573,10 @@ object PthImport {
                 if (name in f32Names) o.write(initMsg(name, FLOAT, d, f32(data)))
                 if (name in wAxis) {
                     val axis = wAxis.getValue(name)
-                    val ch = d[axis]; val inner = d.drop(axis + 1).fold(1) { x, y -> x * y }; val outer = d.take(axis).fold(1) { x, y -> x * y }
-                    val amax = FloatArray(ch)
-                    for (oi in 0 until outer) for (c in 0 until ch) for (ii in 0 until inner) {
-                        val x = Math.abs(data[(oi * ch + c) * inner + ii]); if (x > amax[c]) amax[c] = x
-                    }
-                    val sc = FloatArray(ch) { if (amax[it] > 0f) 2f * amax[it] / 254f else 1f }
-                    val q = ByteArray(data.size)
-                    for (oi in 0 until outer) for (c in 0 until ch) for (ii in 0 until inner) {
-                        val k = (oi * ch + c) * inner + ii
-                        q[k] = Math.rint((data[k] / sc[c]).toDouble()).coerceIn(-127.0, 127.0).toInt().toByte()
-                    }
+                    val ch = d[axis]
+                    val quantized = quantizeWeight(data, d, axis)
+                    val sc = quantized.scale
+                    val q = quantized.data
                     wScale[name] = sc
                     o.write(initMsg(name + "_quantized", INT8, d, q))
                     o.write(initMsg(name + "_scale", FLOAT, listOf(ch), f32(sc)))

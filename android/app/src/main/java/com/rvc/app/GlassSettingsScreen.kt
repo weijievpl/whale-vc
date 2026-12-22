@@ -898,6 +898,8 @@ fun GlassSettingsScreen(
                     // 【性能 P5–P7】推理调度 A/B 开关：只在开发者选项里出现，下次开启变声时生效。
                     InferenceScheduleSwitches()
                     WhaleHairline()
+                    LiveTail19Switch(vm)
+                    WhaleHairline()
                     // 【声学 A 批】去电音 A/B 开关：只在开发者选项里出现。
                     AcousticTuningSwitches()
                     WhaleHairline()
@@ -1236,6 +1238,25 @@ private fun ThemeModeGlyph(mode: String, color: Color) {
             }
         }
     }
+}
+
+/** T-116：实时末级 19 层 FP32（实验）。副标题只写当前角色的真实状态；不满足条件时打不开，并给出原因。 */
+@Composable
+private fun LiveTail19Switch(vm: RvcViewModel) {
+    val enabled by vm.liveTail19Enabled.collectAsStateWithLifecycle()
+    val npuOn by vm.qnnEnabledSetting.collectAsStateWithLifecycle()
+    val status by vm.tail19Status.collectAsStateWithLifecycle()
+    val roleId by vm.currentRoleId.collectAsStateWithLifecycle()
+    val tier by vm.nativeTierSetting.collectAsStateWithLifecycle()
+    val building by vm.tail19Building.collectAsStateWithLifecycle()
+    LaunchedEffect(roleId, tier, building) { if (!building) vm.refreshTail19Status() }
+    SettingsSwitchRow(
+        title = com.rvc.app.nativeengine.LivePrecisionPolicy.TITLE,
+        subtitle = com.rvc.app.nativeengine.LivePrecisionPolicy.subtitle(enabled, npuOn, status),
+        checked = enabled,
+        onCheckedChange = vm::setLiveTail19,
+        last = true,
+    )
 }
 
 /** 【声学 A 批】去电音开关（写主配置文件；播放端限幅即时生效）。 */

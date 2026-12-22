@@ -36,6 +36,22 @@ object VoiceVariants {
         return Files.createTempDirectory(root.toPath(), TMP_PREFIX).toFile()
     }
 
+    /** 本进程正在写的临时目录名：扫描角色时的 [recover] 不得把它们当成中断残留删掉。 */
+    private val busy = HashSet<String>()
+
+    /** 开一个临时目录给 [block] 用；结束后（发布成功、失败或取消）清掉剩下的，绝不留半成品。 */
+    fun <T> withStaging(root: File, block: (File) -> T): T {
+        val staging = synchronized(this) { newStaging(root).also { busy += it.name } }
+        try {
+            return block(staging)
+        } finally {
+            synchronized(this) {
+                busy -= staging.name
+                if (staging.exists()) staging.deleteRecursively()
+            }
+        }
+    }
+
     /**
      * 验收并原子发布：图必须在 [root] 下的临时目录里、非空、摘要与 [asset] 一致；同一配方已有合格附图时直接复用。
      * 失败只清本次的临时目录。返回指向已发布图的资产。
@@ -84,7 +100,7 @@ object VoiceVariants {
         val entries = root.listFiles() ?: return
         for (f in entries) {
             if (f.name.startsWith(TMP_PREFIX)) {
-                runCatching { f.deleteRecursively() }
+                if (f.name !in busy) runCatching { f.deleteRecursively() }
                 continue
             }
             if (!f.isDirectory || !isSha256(f.name)) continue

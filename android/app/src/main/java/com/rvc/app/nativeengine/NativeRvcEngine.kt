@@ -565,7 +565,7 @@ class NativeRvcEngine(
         val ort: OrtSession get() = base.session
 
         /**
-         * T-108 N2：候选（NPU）与基础 QDQ 分开计数的路由束。合成线程只 acquire / release；撤销、关闭由控制线程做，
+         * T-108 N2：候选（NPU / 末级 FP32）与基础 QDQ 分开计数的路由束。合成线程只 acquire / release；撤销、关闭由控制线程做，
          * 等在用的 run 真实退出后只关一次并归还额度。
          */
         @Volatile var candidate: CandidateLease<OrtSession> = CandidateLease(null) {}
@@ -582,7 +582,7 @@ class NativeRvcEngine(
          * 接管候选的所有权（会话 + 额度）：之后只由路由束关闭一次，关完归还额度。
          * T-110 P1-3：本会话已经要求关闭时返回 null（不接收，由调用方关掉候选）——关闭动作只做一次，迟到的候选没人再收。
          */
-        fun adoptCandidate(owner: OwnedGenerator<OrtSession>, ctx: NativeQnn.QnnContext?, evidence: ProviderProfile.Result): CandidateLease<OrtSession>? =
+        fun adoptCandidate(owner: OwnedGenerator<OrtSession>, ctx: NativeQnn.QnnContext?, evidence: ProviderProfile.Result?): CandidateLease<OrtSession>? =
             synchronized(closeLock) {
                 if (closeRequested.get() || closed.get()) return@synchronized null
                 candidateCtx = ctx
@@ -683,6 +683,8 @@ class NativeRvcEngine(
         const val START_QUOTA_WAIT_MS = 10_000L
         const val HOT_SWAP_QUOTA_WAIT_MS = 30_000L
         const val CANDIDATE_QUOTA_WAIT_MS = 5_000L
+        /** T-116：末级 FP32 准入时计时的探针次数（首跑不计）。 */
+        const val TAIL19_TIMED_PROBES = 3
         /** RMVPE 解码阈值（与 F0FrontEnds 的默认 thred 同值）：C3 清浊双阈按它标定。 */
         const val RMVPE_THRESHOLD = 0.03f
         const val WIN48 = (T * UPP) + 960 // 1.02 s @48k（让 HuBERT 正好出 50 帧）
@@ -735,30 +737,46 @@ class NativeRvcEngine(
     @Volatile var gated = 0L; private set
     /** T-108 N2：后端标签只认放置证据（NPU / NPU+CPU / CPU），不再在建会话或 run 成功后宣称 QNN。 */
     @Volatile var backendInUse: String = "CPU"; private set
+    /** T-116：实际在出声的生成器精度；末级 FP32 候选装好才是 LIVE_TAIL19，完整的基础图块写进输出环后回到 QDQ。 */
+    @Volatile private var precisionInUse = com.rvc.app.pthimport.Precision.QDQ
+    /** T-116：请求了末级 FP32 却没在用的原因（报告头用）。 */
+    @Volatile private var tail19Note: String? = null
     /**
      * T-110 P1-2 / P1-3：失速回落闭环与候选的安装、切角色、停机都归它管（每 ≤ 20 ms 巡检一次，每代独立快照）。
      * 标签只在三处改：安装候选时（有放置证据）、CPU 块真正写进输出环之后、换角色时。
      */
     private val routes = RouteSupervisor<OrtSession>(
-        config.tier.blockMs.toLong(), ROUTE_TICK_MS, onCpuInUse = { backendInUse = "CPU" }, onStatus = onStatus,
+        config.tier.blockMs.toLong(), ROUTE_TICK_MS, onCpuInUse = { baseInUse() }, onStatus = onStatus,
     )
     /** T-110 P1-4：合成线程独占的出口判定（采用候选 / 补算 / 丢弃，每个序号只写一次环）。 */
     private val routeSynth = RouteSynth()
+
+    /** 出声的是基础 QDQ（CPU）；只改字段。 */
+    private fun baseInUse() {
+        backendInUse = "CPU"
+        precisionInUse = com.rvc.app.pthimport.Precision.QDQ
+    }
+
+    private val tail19Requested = config.precision == com.rvc.app.pthimport.Precision.LIVE_TAIL19
 
     /** 切角色前先退当前候选：等 run 真实退出、归还额度；等不到就拒绝热切（不并发关正在 run 的会话）。 */
     private fun retireCandidateForSwap(session: GeneratorSession) {
         // T-110 P1-1：进行中的探测（它占着额度）与已装好的候选在同一把锁里一起作废，两者之间没有空窗。
         if (!routes.withdraw() || (running && session.candidate.present)) {
-            throw NativeEngineException("NPU 调用超过 4 倍块长未返回，暂不能热切，请停止后重新开启")
+            throw NativeEngineException("${session.route?.kind?.label ?: "候选"} 推理超过 4 倍块长未返回，暂不能热切，请停止后重新开启")
         }
     }
 
     /** 热切生效后按余量在后台探测新角色的候选（额度不够就等旧角色退完，最多约 5 s）。 */
     private fun probeCandidateLater(session: GeneratorSession) {
-        if (config.backend != NativeEngineConfig.BackendPreference.QNN) return
+        if (config.backend != NativeEngineConfig.BackendPreference.QNN && !tail19Requested) return
         val ticket = routes.newTicket()
         routes.submit {
             if (session.candidate.present) return@submit
+            if (tail19Requested) {
+                openTail19(session, ticket, accept = { running && activeGenerator === session })
+                return@submit
+            }
             openCandidate(session, session.role.generatorFor(config.tier), ticket, accept = { running && activeGenerator === session }) { genFile ->
                 if (config.phaseLock) PhaseLock.prepare(genFile, session.role.generatorSha256(genFile)) ?: genFile else genFile
             }
@@ -810,6 +828,93 @@ class NativeRvcEngine(
             )
             CandidateFlow.Outcome.NoQuota -> onStatus("生成器会话额度不足（旧角色仍在退出），本角色暂用 CPU")
             is CandidateFlow.Outcome.Installed, CandidateFlow.Outcome.Superseded -> Unit
+        }
+    }
+
+    /** 末级 FP32 候选：附图、实际建会话的图（与基础图同样经相位改写）与它的缓存身份。 */
+    private class Tail19Graph(val asset: com.rvc.app.pthimport.GeneratorAsset, val file: File, val identity: String)
+    private class Tail19Admission(val reason: String?, val runMs: Long)
+
+    /**
+     * T-116：实时末级 19 层 FP32 候选。与 NPU 候选走同一条 [CandidateFlow] / [RouteSupervisor]：基础 QDQ 常驻，额度最多两张，
+     * 失速、出错、超时都由同一套控制线程收回并退回基础图。没有附图、探针不合格或跟不上就不启用，原因写进报告头。
+     */
+    private fun openTail19(session: GeneratorSession, ticket: Long, accept: () -> Boolean) {
+        val wanted = { routes.isCurrent(ticket) && accept() }
+        tail19Note = "正在准备"
+        val outcome = withSessionCreationNice {
+            CandidateFlow.run(
+                budget = generatorBudget,
+                quotaWaitMs = CANDIDATE_QUOTA_WAIT_MS,
+                wanted = wanted,
+                prepare = { prepareTail19(session) },
+                open = { g -> NativeOrtLoad.create(env, g.file, g.identity) { sessionOptions(effS) } },
+                close = { s: OrtSession -> s.closeOwned() },
+                admit = { g, s -> admitTail19(session, g, s) },
+                hasEvidence = { it.reason == null },
+                install = { _, owner, _ ->
+                    routes.install(ticket, accept, adopt = { session.adoptCandidate(owner, null, null) }, kind = CandidateKind.TAIL19) { generation ->
+                        precisionInUse = com.rvc.app.pthimport.Precision.LIVE_TAIL19
+                        // 只在之后退回基础图时才会被读到；具体原因在路由状态里。
+                        tail19Note = "运行中已退回，原因见路由状态"
+                        session.route = generation
+                    }
+                },
+            )
+        }
+        if (!wanted()) return
+        val why = when (outcome) {
+            is CandidateFlow.Outcome.Installed -> {
+                onStatus("末级 FP32 已启用（单次推理 ${outcome.evidence.runMs} ms）")
+                return
+            }
+            is CandidateFlow.Outcome.NoEvidence -> outcome.evidence.reason ?: "未通过准入"
+            is CandidateFlow.Outcome.Failed -> outcome.cause.message?.lineSequence()?.firstOrNull() ?: "建会话失败"
+            CandidateFlow.Outcome.NoQuota -> "旧角色的模型仍在退出，额度不足"
+            CandidateFlow.Outcome.Superseded -> return
+        }
+        Log.w(TAG, "末级 FP32 候选未启用：$why")
+        tail19Note = why
+        onStatus("末级 FP32 未启用（$why），使用标准 QDQ")
+    }
+
+    private fun prepareTail19(session: GeneratorSession): Tail19Graph {
+        val assets = appContext?.assets ?: throw NativeEngineException("读不到安装包模板")
+        val found = LiveTail19.find(
+            filesDir, session.role, session.role.generatorFor(config.tier), config.tier.len, config.phaseLock, session.outputSampleRate,
+        ) { assets.open("pthkit.zip") }
+        val asset = found.asset ?: throw NativeEngineException(found.reason)
+        val locked = if (session.phaseLocked) PhaseLock.prepare(asset.graph, asset.graphSha256) else null
+        return Tail19Graph(asset, locked ?: asset.graph, if (locked == null) asset.graphSha256 else "pl${PhaseLock.VERSION}-${asset.graphSha256}")
+    }
+
+    /** 首跑含一次性准备，不计时；之后取最快的一次与块长比。 */
+    private fun admitTail19(session: GeneratorSession, graph: Tail19Graph, candidate: OrtSession): Tail19Admission {
+        val expected = com.rvc.app.pthimport.ModelCheck.expectedAudioLength(session.frames, session.outputSampleRate)
+        var probe = com.rvc.app.pthimport.ModelCheck.probeVoiced(env, candidate, graph.asset.emb, expected)
+        var best = Long.MAX_VALUE
+        repeat(TAIL19_TIMED_PROBES) {
+            if (probe.problem != null) return@repeat
+            val started = System.nanoTime()
+            probe = com.rvc.app.pthimport.ModelCheck.probeVoiced(env, candidate, graph.asset.emb, expected)
+            best = minOf(best, (System.nanoTime() - started) / 1_000_000)
+        }
+        val reason = LiveTail19.rejectReason(
+            probe, best, config.tier.blockMs, phaseLocked = PhaseLock.INPUT in candidate.inputNames, basePhaseLocked = session.phaseLocked,
+        )
+        return Tail19Admission(reason, best)
+    }
+
+    /** 【性能 P5】ORT 工作线程继承建会话线程的 nice：候选与基础图用同一档，建完恢复原值。 */
+    private inline fun <R> withSessionCreationNice(block: () -> R): R {
+        val nice = InferenceSchedulePolicy.sessionCreationNice(schedule) ?: return block()
+        val tid = Process.myTid()
+        val before = runCatching { Process.getThreadPriority(tid) }.getOrNull()
+        runCatching { Process.setThreadPriority(nice) }
+        try {
+            return block()
+        } finally {
+            if (before != null) runCatching { Process.setThreadPriority(before) }
         }
     }
 
@@ -1336,11 +1441,13 @@ class NativeRvcEngine(
             if (config.backend == NativeEngineConfig.BackendPreference.QNN) {
                 openCandidate(initialGenerator, genFile, routes.newTicket(), accept = { true }) { genForUse }
             }
+            // T-116：末级 FP32 候选在开始出声之前准入，探针不和实时推理抢核；失败照常用基础图启动。
+            if (tail19Requested) openTail19(initialGenerator, routes.newTicket(), accept = { true })
             telemetry?.updateRouteSummary {
                 val placement = qnnPlacement
                 buildString {
                     append("请求 ").append(config.backend.name).append(" · 生效 ").append(backendInUse)
-                    append(" · SoC ").append(QnnPack.deviceSoc() ?: "未知").append(" · 精度 ").append(config.precision.name)
+                    append(" · SoC ").append(QnnPack.deviceSoc() ?: "未知").append(" · 精度 ").append(LivePrecisionPolicy.describe(config.precision, precisionInUse, tail19Note))
                     if (placement != null) append(" · 放置 ").append(placement.summary())
                     if (qnnOpenInfo.isNotBlank()) append(" · 建会话 ").append(qnnOpenInfo)
                     routes.summary()?.let { append(" · ").append(it) }
@@ -1371,7 +1478,7 @@ class NativeRvcEngine(
             // T-110 P1-3：启动途中已经停机就不再拉起来，由下面的 catch 统一收尾。
             if (routes.isStopping) throw NativeEngineException("启动已取消")
             running = true
-            onStatus("原生引擎已启动（${config.tier}档 ${config.tier.blockMs}ms，后端 $backendInUse，特征 ${effF}线/合成 ${effS}线${if (serial) "·串行" else "·并行"}）")
+            onStatus("原生引擎已启动（${config.tier}档 ${config.tier.blockMs}ms，后端 $backendInUse${if (precisionInUse == com.rvc.app.pthimport.Precision.LIVE_TAIL19) "·末级 FP32" else ""}，特征 ${effF}线/合成 ${effS}线${if (serial) "·串行" else "·并行"}）")
             Log.i(TAG, "native start role=${role.vid} tier=${config.tier} backend=$backendInUse emb=$netGEmb sr=${role.sr} out=$genOutputRate L=$genFrames index=${index != null}")
         } catch (t: Throwable) {
             routes.stop()
@@ -1522,7 +1629,7 @@ class NativeRvcEngine(
         role = candidate.role
         index = candidate.index
         netGEmb = candidate.embeddingDim
-        backendInUse = "CPU"
+        baseInUse()
         swapFade.arm()
         probeCandidateLater(candidate)
         return old
@@ -2052,7 +2159,7 @@ class NativeRvcEngine(
     }
 
     /**
-     * 合成：本代有候选（QNN EP 整图）且许可还在时用候选，否则走基础 QDQ。判定全在 [RouteSynth.produce]：
+     * 合成：本代有候选（QNN EP 整图 / 末级 FP32）且许可还在时用候选，否则走基础 QDQ。判定全在 [RouteSynth.produce]：
      * 迟到或出错的候选结果不采用，用时没超过一个块长就用基础图补算一次，超过则按缺块处理（抛错，调用方补静音）。
      * 返回 null 表示已停机。输出按名取 "audio"（ORT Java 1.22 规则：get(String) 返回 Optional，必须 .orElse(null)）；
      * 按名取不到时回退按序取第 0 个输出（与 MicMask runOrt 的 res.get(0) 同款）。
@@ -2063,14 +2170,15 @@ class NativeRvcEngine(
             candidate = { q ->
                 val y = runOrt(q, phone, pitch, pitchf)
                 val expected = generator.frames * GeneratorOutputRate.samplesPerFrame(generator.outputSampleRate)
-                if (y.size != expected) throw NativeEngineException("NPU 输出长度 ${y.size} ≠ $expected（截长补短前）")
+                if (y.size != expected) throw NativeEngineException("${generator.route?.kind?.label} 输出长度 ${y.size} ≠ $expected（截长补短前）")
                 y
             },
             onHardError = { t ->
                 // T-108 N1：运行失败按类别记冷却（落盘放到后台线程，合成线程不做文件 IO）。
                 generator.candidateCtx?.let { ctx -> Thread({ NativeQnn.recordFailure(ctx, "run", t) }, "whale-qnn-failure").apply { isDaemon = true; start() } }
-                Log.e(TAG, "QNN EP 合成失败，改用 ORT 整图", t)
-                onStatus("NPU 合成失败，正在改用 CPU")
+                val kind = generator.route?.kind ?: CandidateKind.NPU
+                Log.e(TAG, "${kind.label} 合成失败，改用基础图", t)
+                onStatus("${kind.label} 合成失败，正在改用${kind.fallback}")
             },
             base = { runOrt(generator.ort, phone, pitch, pitchf) },
         )

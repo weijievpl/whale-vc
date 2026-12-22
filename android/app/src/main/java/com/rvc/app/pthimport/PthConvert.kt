@@ -334,7 +334,7 @@ object PthConvert {
         return vid
     }
 
-    private fun hasDiskHeadroom(ctx: Context, bytes: Long, times: Int): Boolean {
+    internal fun hasDiskHeadroom(ctx: Context, bytes: Long, times: Int): Boolean {
         val need = bytes * times
         return StatFs(ctx.cacheDir.path).availableBytes > need &&
             StatFs(ctx.filesDir.path).availableBytes > need

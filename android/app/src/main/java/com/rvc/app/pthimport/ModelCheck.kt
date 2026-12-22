@@ -169,26 +169,33 @@ object ModelCheck {
                         ((info.info as? ai.onnxruntime.TensorInfo)?.type?.name) ?: "UNKNOWN"
                     }
                     checkInputTypes(types, hasPh0)?.let { return DryRun("附图输入不符：$it", 0) }
-                    val (phoneData, pitchData, pitchfData) = voicedProbe(emb)
-                    val t = 100L
-                    val extra = HashMap<String, OnnxTensor>()
-                    try {
-                        OnnxTensor.createTensor(env, FloatBuffer.wrap(phoneData), longArrayOf(1L, t, emb.toLong())).use { phone ->
-                            OnnxTensor.createTensor(env, LongBuffer.wrap(pitchData), longArrayOf(1L, t)).use { pitch ->
-                                OnnxTensor.createTensor(env, FloatBuffer.wrap(pitchfData), longArrayOf(1L, t)).use { pitchf ->
-                                    val inputs = hashMapOf("phone" to phone, "pitch" to pitch, "pitchf" to pitchf)
-                                    if (hasPh0) OnnxTensor.createTensor(env, FloatBuffer.allocate(1), longArrayOf(1L, 1L, 1L)).also { extra["ph0"] = it; inputs["ph0"] = it }
-                                    session.run(inputs).use { out -> audioOf(out, expected) }
-                                }
-                            }
-                        }
-                    } finally {
-                        extra.values.forEach { runCatching { it.close() } }
-                    }
+                    probeVoiced(env, session, emb, expected)
                 }
             }
         } catch (e: Exception) {
             DryRun("ORT 干跑失败：${e.message}", 0)
+        }
+    }
+
+    /** 用固定的浊音探针跑一次已建好的会话（声明了 ph0 时给 0）；[expected] 是外部重采样前的精确长度。只在加载线程调用。 */
+    fun probeVoiced(env: OrtEnvironment, session: OrtSession, emb: Int, expected: Long): DryRun {
+        val (phoneData, pitchData, pitchfData) = voicedProbe(emb)
+        val t = 100L
+        val extra = HashMap<String, OnnxTensor>()
+        try {
+            return OnnxTensor.createTensor(env, FloatBuffer.wrap(phoneData), longArrayOf(1L, t, emb.toLong())).use { phone ->
+                OnnxTensor.createTensor(env, LongBuffer.wrap(pitchData), longArrayOf(1L, t)).use { pitch ->
+                    OnnxTensor.createTensor(env, FloatBuffer.wrap(pitchfData), longArrayOf(1L, t)).use { pitchf ->
+                        val inputs = hashMapOf("phone" to phone, "pitch" to pitch, "pitchf" to pitchf)
+                        if ("ph0" in session.inputNames) {
+                            OnnxTensor.createTensor(env, FloatBuffer.allocate(1), longArrayOf(1L, 1L, 1L)).also { extra["ph0"] = it; inputs["ph0"] = it }
+                        }
+                        session.run(inputs).use { out -> audioOf(out, expected) }
+                    }
+                }
+            }
+        } finally {
+            extra.values.forEach { runCatching { it.close() } }
         }
     }
 

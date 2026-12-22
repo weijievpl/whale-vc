@@ -168,7 +168,8 @@ import xml.etree.ElementTree as ET
 # T-110 PR 1 session ownership: quota reserved before every generator build (independent open/close counters with apply, probe and close latched), CLOSING vs CLOSED, option/session close-once on injected QNN failures, offline lease held until workers really exit (+19=1950); only increase.
 # T-110 PR 2 route generations: per-epoch slots/heartbeat/confirmation (A->B->C), stop and swap latched between check and install, 2H/4H/stop/late/hard-error/ring-full delivery with a fake clock, watchdog independent of slow work, negative placement cleared with its failure (+15=1965); only increase.
 # T-116 PR 1 acoustic P2-A1..A4: one effective voice snapshot per generator (params / C2 / D1 / revision, loading, A->B->C, concurrent blocks), smoothed gain restarts after bypass / silence / role change, plosive masks without an index, role crossfade after the post stages (+12=1977); only increase.
-DEFAULT_MIN_TESTS = 1977
+# T-116 PR 2 live tail-19 FP32: recipe identity from shipped templates, original-weight check on both ONNX layouts, build / dry-run / cancel leave nothing behind, role scan keeps work in progress, per-role readiness, switch rules, admission, stall / failure / overdue fall back to base QDQ with honest labels, base graph never replaced (+17=1994); only increase.
+DEFAULT_MIN_TESTS = 1994
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

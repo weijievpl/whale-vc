@@ -563,6 +563,10 @@ object AppAudioPreview {
                     backend = backend,
                     splice = splice,
                     qnnContext = if (backend == NativeEngineConfig.BackendPreference.QNN) context.applicationContext else null,
+                    // T-116：默认关；开了 NPU 时不参与。附图有没有、跟不跟得上由引擎准入时决定，否则一直用基础 QDQ。
+                    precision = com.rvc.app.nativeengine.LivePrecisionPolicy.requested(
+                        core.prefs.getBoolean(com.rvc.app.nativeengine.LivePrecisionPolicy.KEY, false), backend,
+                    ),
                     roleRange = com.rvc.app.audio.PitchRangeSession.forRole(selectedRoleDir),
                 )
                 val ringProbe = object : AudioTimelineTelemetry.RingProbe {

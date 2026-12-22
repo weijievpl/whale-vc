@@ -66,6 +66,11 @@ class StreamQdqRole private constructor(
     /** manifest 记录的该生成器输出采样率；没有记录返回 null（老包由运行时按图推定）。 */
     fun recordedOutputRate(generator: File): Int? = recordedOutputRates[generator.name]
 
+    /** 已安装的全部生成器图（标准档在前）。 */
+    fun generators(): List<File> = listOfNotNull(generatorStdName, generatorB50Name).distinct()
+        .map { ArchivePathSafety.resolveContained(dir, ArchivePathSafety.validateRelativePath(it)) }
+        .filter { it.isFile && it.length() > 0L }
+
     fun generatorFor(tier: NativeEngineConfig.Tier): File {
         val requested = if (tier == NativeEngineConfig.Tier.POWER_SAVE) generatorB50Name else generatorStdName
         val fallback = if (tier == NativeEngineConfig.Tier.POWER_SAVE) generatorStdName else generatorB50Name

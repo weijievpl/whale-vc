@@ -96,6 +96,10 @@ internal fun GlassRealModelScreen(
     var sourceTab by remember { mutableIntStateOf(0) }
     var manageTarget by remember { mutableStateOf<RoleInfo?>(null) }
     var avatarTargetId by remember { mutableStateOf<String?>(null) }
+    // T-116：等用户选原 .pth 的角色；系统选文件期间进程可能被回收，所以存进可恢复状态。
+    var tail19TargetId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val developerUnlocked by DeveloperMode.unlocked.collectAsStateWithLifecycle()
+    val tail19Building by vm.tail19Building.collectAsStateWithLifecycle()
     // 模型库（PR-D2b）：真实试听状态、分类元数据、筛选/搜索与弹层开关。
     val halActive by vm.halActive.collectAsStateWithLifecycle()
     // 实时变声一开启就停掉试听，绝不和实时音频抢通道。
@@ -205,6 +209,11 @@ internal fun GlassRealModelScreen(
         val id = avatarTargetId
         avatarTargetId = null
         if (uri != null && id != null) vm.setCustomCover(id, uri)
+    }
+    val tail19Picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val id = tail19TargetId
+        tail19TargetId = null
+        if (uri != null && id != null) vm.buildTail19(id, uri)
     }
     val batchPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) vm.importBatch(uris)
@@ -360,6 +369,7 @@ internal fun GlassRealModelScreen(
         localStage = downloadState,
         localPercent = progress,
         localCancellable = pthImportCancellable,
+        localBuildingVariant = tail19Building,
     )
     val miniBarVisible = currentRoleInfo != null || libraryTask != null
     val builtinRoleIds = remember(builtinLinks) { builtinLinks.values.toSet() }
@@ -726,6 +736,9 @@ internal fun GlassRealModelScreen(
         )
     }
     manageTarget?.let { role ->
+        val tail19 by androidx.compose.runtime.produceState<com.rvc.app.nativeengine.Tail19Status?>(null, role.modelId, developerUnlocked) {
+            value = if (developerUnlocked && !role.modelId.startsWith("disk:")) vm.tail19StatusOf(role.modelId) else null
+        }
         RoleCardMenuDialog(
             role = role,
             isCurrent = role.modelId == currentRole,
@@ -746,6 +759,11 @@ internal fun GlassRealModelScreen(
             onSetTags = { tags -> vm.setRoleTags(role.modelId, tags) },
             // 删除当前激活模型：ViewModel 删除事务先停止试听/注入，删除后自动切到下一个可用模型。
             onDelete = { vm.deleteRole(role.modelId) },
+            tail19 = tail19,
+            onBuildTail19 = {
+                tail19TargetId = role.modelId
+                tail19Picker.launch(arrayOf("*/*"))
+            },
         )
     }
     if (showSources) {

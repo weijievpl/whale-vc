@@ -58,7 +58,7 @@ data class NativeEngineConfig(
     val qnnContext: Context? = null,
     /** T-107 F3：用途（默认实时）。附图精度按用途准入，见 [GeneratorSelection.admissible]。 */
     val purpose: GeneratorPurpose = GeneratorPurpose.LIVE,
-    /** T-107 F3：请求的生成器精度（默认基础 QDQ，永远可回退）。 */
+    /** T-107 F3：请求的生成器精度（默认基础 QDQ，永远可回退）。T-116：LIVE_TAIL19 = 基础 QDQ 常驻 + 末级 FP32 候选。 */
     val precision: com.rvc.app.pthimport.Precision = com.rvc.app.pthimport.Precision.QDQ,
     /** T-107 F3：已验收的候选附图；冷启动时再按角色逐项核对，不合即退基础图。 */
     val variant: com.rvc.app.pthimport.GeneratorAsset? = null,
@@ -105,5 +105,7 @@ data class NativeEngineConfig(
         require(backend != BackendPreference.QNN || qnnContext != null) { "backend=QNN 时须传 qnnContext" }
         GeneratorSelection.admissible(purpose, precision, backend)?.let { throw IllegalArgumentException(it) }
         require(variant == null || precision != com.rvc.app.pthimport.Precision.QDQ) { "基础 QDQ 不带附图" }
+        // T-116：实时末级 FP32 只能作为路由候选（引擎自己按角色查附图），绝不顶替常驻的基础图。
+        require(variant == null || precision != com.rvc.app.pthimport.Precision.LIVE_TAIL19) { "实时末级 FP32 不能顶替基础图" }
     }
 }
