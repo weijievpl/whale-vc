@@ -21,9 +21,12 @@ class CandidateLease<S : Any>(candidate: S?, private val closer: (S) -> Unit) {
         private set
     @Volatile private var retiring = false
     private val users = AtomicInteger(0)
-    private val closed = AtomicBoolean(false)
+    /** T-110 P2-C1：关闭分两段——CLOSING（有人拿到唯一关闭权、关闭还没返回）与 CLOSED（关闭已返回）。 */
+    private val closing = AtomicBoolean(false)
+    @Volatile private var closed = false
 
-    val present: Boolean get() = session != null && !closed.get()
+    /** 会话还没真正关完（包括正在关）时为 true。 */
+    val present: Boolean get() = session != null && !closed
     val inUse: Int get() = users.get()
 
     /** 合成线程：拿到候选才用；未路由 / 退役中 / 已关返回 null（走基础图）。 */
@@ -31,7 +34,7 @@ class CandidateLease<S : Any>(candidate: S?, private val closer: (S) -> Unit) {
         if (!routed || retiring) return null
         users.incrementAndGet()
         val s = session
-        if (!routed || retiring || s == null || closed.get()) {
+        if (!routed || retiring || s == null || closed) {
             users.decrementAndGet()
             return null
         }
@@ -49,12 +52,13 @@ class CandidateLease<S : Any>(candidate: S?, private val closer: (S) -> Unit) {
 
     /** 控制线程：重新启用（只用于同一候选通过准入后首次启用）。 */
     fun route() {
-        if (!retiring && !closed.get() && session != null) routed = true
+        if (!retiring && !closed && session != null) routed = true
     }
 
     /**
      * 控制线程：撤销并等在用的 run 真实退出后关闭（只关一次）。[timeoutMs] 内没等到返回 false——不关、不并发关，
      * 由调用方按「卡住」处理（禁止再建一个写同一环的合成器）。
+     * 返回 true 只有一个含义：关闭动作已经返回。别人正在关时后来者等同一个完成信号，等不到同样返回 false。
      */
     fun retire(timeoutMs: Long, sleep: (Long) -> Unit = { Thread.sleep(it) }, nowMs: () -> Long = { System.nanoTime() / 1_000_000 }): Boolean {
         routed = false
@@ -64,10 +68,18 @@ class CandidateLease<S : Any>(candidate: S?, private val closer: (S) -> Unit) {
             if (nowMs() >= deadline) return false
             sleep(1L)
         }
-        if (closed.compareAndSet(false, true)) {
-            val s = session
-            session = null
-            if (s != null) closer(s)
+        if (closing.compareAndSet(false, true)) {
+            try {
+                session?.let(closer)
+            } finally {
+                session = null
+                closed = true
+            }
+            return true
+        }
+        while (!closed) {
+            if (nowMs() >= deadline) return false
+            sleep(1L)
         }
         return true
     }

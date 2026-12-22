@@ -85,9 +85,11 @@ class ProviderProfileTest {
         val engine = src("nativeengine/NativeRvcEngine.kt")
         assertTrue(engine.contains("@Volatile var backendInUse: String = \"CPU\"; private set"))
         assertFalse("不再在建会话或 run 成功后宣称 QNN", engine.contains("backendInUse = \"QNN\""))
-        assertTrue("无证据关掉候选、标 CPU", engine.contains("if (!placement.npuEvidence) {") && engine.contains("runCatching { qnnNow.closeOwned() }"))
-        // T-108 N2b：热切目标的候选改为切换生效后后台探测，同样要证据。
-        assertTrue("热切目标同样要证据", engine.contains("if (!evidence.npuEvidence || !running || activeGenerator !== session) {"))
+        // T-110 P1-5：冷启动与热切共用 CandidateFlow（无证据即关掉候选、留在 CPU，见 GeneratorOwnershipTest 的逐点注入）。
+        assertTrue("无证据不启用候选", engine.contains("hasEvidence = { it.npuEvidence },"))
+        assertEquals("冷启动与热切都走同一条要证据的流程", 3, engine.split("openCandidate(").size - 1)
+        assertTrue("角色已换 / 已停机不安装", engine.contains("if (!wanted()) false else {") &&
+            engine.contains("val wanted = { running && activeGenerator === session && probeTicket.get() == ticket }"))
         assertTrue("报告头写放置证据", engine.contains("append(\" · 放置 \").append(placement.summary())"))
         val qnn = src("nativeengine/NativeQnn.kt")
         val admit = qnn.substringAfter("fun admit(").substringBefore("const val PROBE_RUNS")

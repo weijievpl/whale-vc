@@ -333,12 +333,17 @@ internal class NativeRoleHotSwapCoordinator<C : Any>(
 
     fun request(request: NativeHotSwapRequest): Boolean {
         val generation: Long
+        val superseded: List<PendingCandidate<C>>
         synchronized(lock) {
             if (stopped) return false
             generation = nextGeneration.incrementAndGet()
             currentGeneration = generation
+            // T-110 P1-1：被取代的待应用候选现在就退役，不等它排到的 apply——它占着额度，新请求要等它真正关完才能建。
+            superseded = pending.toList()
+            pending.clear()
             publishLocked(NativeHotSwapState.Loading(request.roleId))
         }
+        superseded.forEach(::retireAsync)
         return try {
             loaderExecutor.execute { loadOne(request, generation) }
             true
@@ -542,9 +547,8 @@ class NativeRvcEngine(
 ) {
     private class GeneratorSession(
         val role: StreamQdqRole,
-        val ort: OrtSession,
-        val qnn: OrtSession?,
-        val qnnContext: NativeQnn.QnnContext?,
+        /** T-110 P1-1：基础图会话连同它预占的额度，由本对象唯一持有，真正关完才归还。 */
+        private val base: OwnedGenerator<OrtSession>,
         val index: FaissIvfIndex?,
         val embeddingDim: Int,
         /** P0：选中生成器图的帧数 L（标准 / 高级档图 35，省电档图 55）。 */
@@ -559,6 +563,8 @@ class NativeRvcEngine(
         /** T-108 N2：QNN 候选的放置证据（只有 npuEvidence 才会留下 qnn 会话、才标 NPU）。 */
         initialPlacement: ProviderProfile.Result? = null,
     ) {
+        val ort: OrtSession get() = base.session
+
         /**
          * T-108 N2：候选（NPU）与基础 QDQ 分开计数的路由束。合成线程只 acquire / release；撤销、关闭由控制线程做，
          * 等在用的 run 真实退出后只关一次并归还额度。
@@ -570,18 +576,14 @@ class NativeRvcEngine(
         @Volatile var placement: ProviderProfile.Result? = initialPlacement
             private set
 
-        fun installCandidate(session: OrtSession, ctx: NativeQnn.QnnContext?, evidence: ProviderProfile.Result, onClosed: () -> Unit) {
+        /** 接管候选的所有权（会话 + 额度）：之后只由路由束关闭一次，关完归还额度。 */
+        fun installCandidate(owner: OwnedGenerator<OrtSession>, ctx: NativeQnn.QnnContext?, evidence: ProviderProfile.Result) {
             candidateCtx = ctx
             placement = evidence
-            candidate = CandidateLease(session) { s ->
-                runCatching { s.closeOwned() }
-                runCatching { onClosed() }
-            }
+            candidate = CandidateLease(owner.session) { owner.close() }
         }
 
         @Volatile var driver: AdaptiveFrameDriver? = initialDriver
-        /** T-107 C1：关闭后归还额度的回调（只调用一次，随 closed CAS）。 */
-        @Volatile var onClosed: (() -> Unit)? = null
         /**
          * 【声学 A3】相位锁定是否真正生效：改写后的模型声明了 ph0 输入（PhaseLock.prepare 失败时回退原模型，没有 ph0）。
          * T-108 N2：候选由同一张相位改写图建会话，相位接口与基础图一致。
@@ -618,9 +620,8 @@ class NativeRvcEngine(
             if (closed.compareAndSet(false, true)) {
                 // 基础租约已清零：候选不会再有在用的 run，立即关（只关一次，并归还它的额度）。
                 runCatching { candidate.retire(0L) }
-                runCatching { ort.closeOwned() }
-                // T-107 C1：会话真正关闭后才归还生成器额度（待关闭的实例也占额度）。
-                runCatching { onClosed?.invoke() }
+                // T-107 C1 / T-110 P1-1：会话真正关闭后才归还生成器额度（待关闭的实例也占额度）。
+                runCatching { base.close() }
             }
             if (interrupted) Thread.currentThread().interrupt()
         }
@@ -672,6 +673,10 @@ class NativeRvcEngine(
         const val XF_FR = 5               // 交叉淡化帧数（50 ms）
         /** T-108 N2：失速控制线程的读槽周期（规格：≤ 20 ms）。 */
         const val ROUTE_TICK_MS = 20L
+        /** T-110 P1-1：等额度的上限——重开时等上一次引擎关完、热切时等旧角色 / 探测退完、候选只在有余量时用。 */
+        const val START_QUOTA_WAIT_MS = 10_000L
+        const val HOT_SWAP_QUOTA_WAIT_MS = 30_000L
+        const val CANDIDATE_QUOTA_WAIT_MS = 5_000L
         /** RMVPE 解码阈值（与 F0FrontEnds 的默认 thred 同值）：C3 清浊双阈按它标定。 */
         const val RMVPE_THRESHOLD = 0.03f
         const val WIN48 = (T * UPP) + 960 // 1.02 s @48k（让 HuBERT 正好出 50 帧）
@@ -727,6 +732,9 @@ class NativeRvcEngine(
     @Volatile private var routeExec: java.util.concurrent.ScheduledExecutorService? = null
     /** 合成线程单写：本块候选是否硬错（写进测量槽后清零）。 */
     private var synHardError = false
+    /** T-110：候选的安装与「换角色 / 停机」在同一把锁里排队；[probeTicket] 一变，进行中的探测就不准再装上来。 */
+    private val candidateLock = Any()
+    private val probeTicket = AtomicLong(0L)
 
     private fun ensureRouteExec(): java.util.concurrent.ScheduledExecutorService = synchronized(routeSlots) {
         routeExec ?: java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
@@ -768,6 +776,8 @@ class NativeRvcEngine(
 
     /** 切角色前先退当前候选：等 run 真实退出、归还额度；等不到就拒绝热切（不并发关正在 run 的会话）。 */
     private fun retireCandidateForSwap(session: GeneratorSession) {
+        // T-110 P1-1：先让进行中的探测作废（它占着额度），再退已装好的候选；锁保证两者之间没有空窗。
+        synchronized(candidateLock) { probeTicket.incrementAndGet() }
         if (!session.candidate.present) return
         routeLoop = null
         routeController?.stop()
@@ -780,44 +790,64 @@ class NativeRvcEngine(
     /** 热切生效后按余量在后台探测新角色的候选（额度不够就等旧角色退完，最多约 5 s）。 */
     private fun probeCandidateLater(session: GeneratorSession) {
         if (config.backend != NativeEngineConfig.BackendPreference.QNN) return
+        val ticket = probeTicket.incrementAndGet()
+        val wanted = { running && activeGenerator === session && probeTicket.get() == ticket }
         ensureRouteExec().execute {
-            if (!running || activeGenerator !== session || session.candidate.present) return@execute
-            var token: GeneratorBudget.Token? = null
-            for (i in 0 until 50) {
-                token = generatorBudget.tryAcquire("candidate")
-                if (token != null || !running || activeGenerator !== session) break
-                Thread.sleep(100L)
+            if (session.candidate.present) return@execute
+            openCandidate(session, session.role.generatorFor(config.tier), wanted) { genFile ->
+                if (config.phaseLock) PhaseLock.prepare(genFile, session.role.generatorSha256(genFile)) ?: genFile else genFile
             }
-            val tk = token ?: run {
-                if (running) onStatus("生成器会话额度不足（旧角色仍在退出），本角色暂用 CPU")
-                return@execute
-            }
-            var installed = false
-            try {
-                val genFile = session.role.generatorFor(config.tier)
-                val forUse = if (config.phaseLock) PhaseLock.prepare(genFile, session.role.generatorSha256(genFile)) ?: genFile else genFile
+        }
+    }
+
+    /**
+     * T-110 P1-5：冷启动与热切共用的候选（NPU）流程，所有权全在 [CandidateFlow]：先占额度再建会话，证据不足、
+     * 出错或角色已换都在里面关掉并归还额度；这里只把结果翻译成状态文案，绝不影响已经可用的 CPU 基础图。
+     */
+    private fun openCandidate(session: GeneratorSession, genFile: File, wanted: () -> Boolean, effectiveGraph: (File) -> File) {
+        var forUse = genFile
+        val outcome = CandidateFlow.run(
+            budget = generatorBudget,
+            quotaWaitMs = CANDIDATE_QUOTA_WAIT_MS,
+            wanted = wanted,
+            prepare = {
+                forUse = effectiveGraph(genFile)
                 val ctx = NativeQnn.prepare(config.copy(roleDir = session.role.dir)) { arch, libs ->
                     qnnIdentity(session.role, genFile, forUse, session.frames, session.outputSampleRate, session.embeddingDim, arch, libs)
                 }
                 config.qnnContext?.cacheDir?.let { NativeQnn.profilePrefixIfNeeded(ctx, it) }
-                val q = NativeQnn.openSession(env, ctx, forUse) { sessionOptions(effS) }
-                val evidence = NativeQnn.admit(env, ctx, q, session.embeddingDim, hasPh0 = forUse != genFile)
-                qnnPlacement = evidence
-                qnnOpenInfo = "${ctx.openMode} ${ctx.openMs}ms · ${ctx.arch} · K=${ctx.key?.take(12) ?: "无（不复用）"}"
-                if (!evidence.npuEvidence || !running || activeGenerator !== session) {
-                    runCatching { q.closeOwned() }
-                    if (running) onStatus("NPU 未证实承担计算（${evidence.summary()}），本角色用 CPU")
-                    return@execute
+                ctx
+            },
+            open = { ctx -> NativeQnn.openSession(env, ctx, forUse) { sessionOptions(effS) } },
+            close = { q: OrtSession -> q.closeOwned() },
+            admit = { ctx, q ->
+                NativeQnn.admit(env, ctx, q, session.embeddingDim, hasPh0 = forUse != genFile).also {
+                    qnnPlacement = it
+                    qnnOpenInfo = "${ctx.openMode} ${ctx.openMs}ms · ${ctx.arch} · K=${ctx.key?.take(12) ?: "无（不复用）"}"
                 }
-                session.installCandidate(q, ctx, evidence) { generatorBudget.release(tk) }
-                installed = true
-                activateCandidate(session)
-                backendInUse = ProviderProfile.backendLabel(evidence)
-            } catch (t: Throwable) {
-                if (running) onStatus("NPU 候选未启用：${t.message ?: t.javaClass.simpleName}")
-            } finally {
-                if (!installed) generatorBudget.release(tk)
-            }
+            },
+            hasEvidence = { it.npuEvidence },
+            install = { ctx, owner, evidence ->
+                synchronized(candidateLock) {
+                    if (!wanted()) false else {
+                        session.installCandidate(owner, ctx, evidence)
+                        // 已经接管：此后出错只能撤销路由、由路由束等 run 退出后关，流程不能再直接关可能在用的会话。
+                        runCatching { activateCandidate(session) }.onFailure { session.candidate.revoke() }
+                        backendInUse = if (session.candidate.routed) ProviderProfile.backendLabel(evidence) else "CPU"
+                        true
+                    }
+                }
+            },
+        )
+        if (outcome is CandidateFlow.Outcome.Failed) Log.w(TAG, "NPU 候选未启用（${outcome.stage}）：${outcome.cause.message}")
+        if (!wanted()) return
+        when (outcome) {
+            is CandidateFlow.Outcome.NoEvidence -> onStatus("NPU 未证实承担计算（${outcome.evidence.summary()}），已用 CPU")
+            is CandidateFlow.Outcome.Failed -> onStatus(
+                if (outcome.stage == CandidateFlow.Stage.PREPARE) "NPU 不可用，已回退 CPU（${outcome.cause.message}）" else "NPU 建会话失败，已回退 CPU",
+            )
+            CandidateFlow.Outcome.NoQuota -> onStatus("生成器会话额度不足（旧角色仍在退出），本角色暂用 CPU")
+            is CandidateFlow.Outcome.Installed, CandidateFlow.Outcome.Superseded -> Unit
         }
     }
 
@@ -829,8 +859,8 @@ class NativeRvcEngine(
     private lateinit var env: OrtEnvironment
     private var hubert: OrtSession? = null
     private var f0Session: OrtSession? = null
-    private var netGOrt: OrtSession? = null
-    private var netGQnn: OrtSession? = null
+    /** 冷启动刚建好、还没交给 [activeGenerator] 的基础图；启动半途失败由 [closeSessions] 关。 */
+    private var startingBase: OwnedGenerator<OrtSession>? = null
     private var hubertEmb = 768
     private var netGEmb = 768
     private var index: FaissIvfIndex? = null
@@ -858,15 +888,10 @@ class NativeRvcEngine(
     /** 【声学 D1】按帧动态磨合（开关打开时在 start() 里建；特征线程独占）。 */
     @Volatile private var frameDriver: AdaptiveFrameDriver? = null
     /**
-     * T-107 C1：全局生成器会话额度（含正在建、探测、待关闭）。现行 QDQ 热切只记账并报峰值；
-     * 实验候选通道（末级 19 层 FP32 / NPU）由路由控制器按它强制，额度不足拒绝候选、保留基础图。
+     * T-107 C1 / T-110 P1-1：全进程共用的生成器会话额度（含构造中、待应用、探测、在用、退役中的每一张）。
+     * 基础图、热切目标、NPU 候选都先占额度再建会话；额度不足时热切在加载线程等旧会话真正关完，候选则放弃、保留基础图。
      */
-    private val generatorBudget = GeneratorBudget()
-
-    private fun accountGenerator(session: GeneratorSession, kind: String) {
-        val token = generatorBudget.tryAcquire(kind) ?: return
-        session.onClosed = { generatorBudget.release(token) }
-    }
+    private val generatorBudget = GeneratorBudget.process
 
     /** T-107 A1：所有 D1 驱动共用的诊断计数（换角色不清零）。 */
     private val driverCounters = AdaptiveFrameDriver.Counters()
@@ -1106,7 +1131,6 @@ class NativeRvcEngine(
     private var serial = false
     private var blkSeq = 0L
     private var lastOverWarn = 0L
-    private var qnnCtx: NativeQnn.QnnContext? = null
 
     // ---- 滚动统计（最近 30 块）与 20 块汇总（MicMask LiveRvc.kt:609-660 record/perf 的结构移植） ----
     private val wWork = ArrayDeque<Long>()
@@ -1179,20 +1203,23 @@ class NativeRvcEngine(
     }
 
     private fun sessionOptions(threads: Int, feature: Boolean = false, f0: Boolean = false) = OrtSession.SessionOptions().apply {
-        setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-        setIntraOpNumThreads(threads)
-        setInterOpNumThreads(1)
-        // Let intra-op workers sleep between Run calls to avoid idle CPU use.
-        // Keep each stage inside one homogeneous L2/frequency cluster (zero cross-cluster barrier stalls).
-        addConfigEntry("session.intra_op.allow_spinning", "0")
-        // 【性能 P6】并行音高时音高会话的 ORT 工作线程绑在音高线程的同簇核上，不与 HuBERT 抢核。
-        val stageCores = when {
-            f0 && parallelF0Active -> f0StageCores
-            feature -> featStageCores
-            else -> synStageCores
-        }
-        CpuPin.ortStageAffinities(threads, stageCores.ifEmpty { workerCpuIds })?.let {
-            addConfigEntry("session.intra_op_thread_affinities", it)
+        // T-110 P1-5：配置到一半抛错时选项自己先关掉，不泄漏原生对象。
+        closeOnFailure {
+            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            setIntraOpNumThreads(threads)
+            setInterOpNumThreads(1)
+            // Let intra-op workers sleep between Run calls to avoid idle CPU use.
+            // Keep each stage inside one homogeneous L2/frequency cluster (zero cross-cluster barrier stalls).
+            addConfigEntry("session.intra_op.allow_spinning", "0")
+            // 【性能 P6】并行音高时音高会话的 ORT 工作线程绑在音高线程的同簇核上，不与 HuBERT 抢核。
+            val stageCores = when {
+                f0 && parallelF0Active -> f0StageCores
+                feature -> featStageCores
+                else -> synStageCores
+            }
+            CpuPin.ortStageAffinities(threads, stageCores.ifEmpty { workerCpuIds })?.let {
+                addConfigEntry("session.intra_op_thread_affinities", it)
+            }
         }
     }
 
@@ -1284,8 +1311,14 @@ class NativeRvcEngine(
             val genForUse = if (config.phaseLock && candidate == null) PhaseLock.prepare(genFile, role.generatorSha256(genFile)) ?: genFile else genFile
             // T-108 N1：CPU .ort 缓存按图内容身份隔离（源摘要 + 相位改写版本 / 附图摘要），不再只看名字、长度与时间。
             val genIdentity = candidate?.graphSha256 ?: role.generatorSha256(genFile)?.let { sha -> if (genForUse == genFile) sha else "pl${PhaseLock.VERSION}-$sha" }
-            val genOrt = NativeOrtLoad.create(env, genForUse, genIdentity) { sessionOptions(effS) }
-            netGOrt = genOrt
+            // T-110 P1-1：先占额度再建；停止后马上重开时，在这里等上一次引擎的会话真正关完。
+            val baseOwner = OwnedGenerator.reserve(generatorBudget, "base", START_QUOTA_WAIT_MS, closer = { s: OrtSession -> s.closeOwned() }) {
+                NativeOrtLoad.create(env, genForUse, genIdentity) { sessionOptions(effS) }
+            } ?: throw NativeEngineException(
+                if (Thread.currentThread().isInterrupted) "启动已取消" else "上一次变声的模型还没释放完，请稍等几秒再开启；一直这样请重启应用",
+            )
+            startingBase = baseOwner
+            val genOrt = baseOwner.session
             netGEmb = HubertFeature.embOf(genOrt)
             if (candidate != null && netGEmb != candidate.emb) {
                 throw NativeEngineException("附图实际特征维 $netGEmb 与描述符 ${candidate.emb} 不符，已拒绝使用")
@@ -1331,57 +1364,16 @@ class NativeRvcEngine(
                     onStatus("检索索引已跳过（${it.message}），继续变声")
                 }.getOrNull()
             }
-            // QNN EP 整图会话（仅 backend=QNN 时尝试；任何失败都回退 ORT，不抛错）。
-            if (config.backend == NativeEngineConfig.BackendPreference.QNN) {
-                qnnCtx = runCatching {
-                    NativeQnn.prepare(config) { arch, libs -> qnnIdentity(role, genFile, genForUse, genFrames, genOutputRate, netGEmb, arch, libs) }
-                }.onFailure {
-                    Log.w(TAG, "QNN EP 不可用，回退 ORT：${it.message}")
-                    onStatus("NPU 不可用，已回退 CPU（${it.message}）")
-                }.getOrNull()
-                qnnCtx?.let { ctx -> config.qnnContext?.cacheDir?.let { NativeQnn.profilePrefixIfNeeded(ctx, it) } }
-                netGQnn = qnnCtx?.let { ctx ->
-                    runCatching { NativeQnn.openSession(env, ctx, genForUse) { sessionOptions(effS) } }
-                        .onFailure {
-                            Log.w(TAG, "QNN EP 建会话失败，回退 ORT：${it.message}")
-                            onStatus("NPU 建会话失败，已回退 CPU")
-                            qnnCtx = null
-                        }.getOrNull()
-                }
-                // T-108 N2：只有执行证据表明 NPU 参与才保留 QNN 会话、才标 NPU；纯 CPU 记「零分区」冷却，未知保持 CPU。
-                val ctxNow = qnnCtx
-                val qnnNow = netGQnn
-                if (ctxNow != null && qnnNow != null) {
-                    val placement = NativeQnn.admit(env, ctxNow, qnnNow, netGEmb, hasPh0 = genForUse != genFile)
-                    qnnPlacement = placement
-                    qnnOpenInfo = "${ctxNow.openMode} ${ctxNow.openMs}ms · ${ctxNow.arch} · K=${ctxNow.key?.take(12) ?: "无（不复用）"}"
-                    if (!placement.npuEvidence) {
-                        onStatus("NPU 未证实承担计算（${placement.summary()}），已用 CPU")
-                        runCatching { qnnNow.closeOwned() }
-                        netGQnn = null
-                        qnnCtx = null
-                    }
-                }
-                backendInUse = if (netGQnn != null) ProviderProfile.backendLabel(qnnPlacement) else "CPU"
-            }
             val initialGenerator = GeneratorSession(
-                role, genOrt, null, null, index, netGEmb, genFrames, genOutputRate, initialDriver = frameDriver,
+                role, baseOwner, index, netGEmb, genFrames, genOutputRate, initialDriver = frameDriver,
             )
-            // T-108 N2：候选单独占一份额度；拿不到（不应发生）就不用候选。
-            val coldCandidate = netGQnn
-            val coldEvidence = qnnPlacement
-            if (coldCandidate != null && coldEvidence != null) {
-                val token = generatorBudget.tryAcquire("candidate")
-                if (token != null) {
-                    initialGenerator.installCandidate(coldCandidate, qnnCtx, coldEvidence) { generatorBudget.release(token) }
-                } else {
-                    runCatching { coldCandidate.closeOwned() }
-                    netGQnn = null
-                    backendInUse = "CPU"
-                }
+            // 从这里起基础图归 activeGenerator 所有，启动后半段失败由 closeSessions 统一收尾。
+            activeGenerator = initialGenerator
+            startingBase = null
+            // QNN EP 整图候选（仅 backend=QNN 时尝试；T-108 N2：有执行证据才启用、才标 NPU）。任何失败都留在 CPU，不抛错。
+            if (config.backend == NativeEngineConfig.BackendPreference.QNN) {
+                openCandidate(initialGenerator, genFile, wanted = { true }) { genForUse }
             }
-            accountGenerator(initialGenerator, "base")
-            if (initialGenerator.candidate.present) activateCandidate(initialGenerator)
             telemetry?.updateRouteSummary {
                 val placement = qnnPlacement
                 buildString {
@@ -1390,10 +1382,9 @@ class NativeRvcEngine(
                     if (placement != null) append(" · 放置 ").append(placement.summary())
                     if (qnnOpenInfo.isNotBlank()) append(" · 建会话 ").append(qnnOpenInfo)
                     routeController?.let { append(" · ").append(it.summary()) }
-                    append(" · 生成器会话 ${generatorBudget.active}/${generatorBudget.max}（峰值 ${generatorBudget.peak}，超额 ${generatorBudget.rejected}）")
+                    append(" · 生成器会话 ${generatorBudget.active}/${generatorBudget.max}（峰值 ${generatorBudget.peak}，等额度 ${generatorBudget.waits} 次）")
                 }
             }
-            activeGenerator = initialGenerator
             hotSwapCoordinator = NativeRoleHotSwapCoordinator(
                 load = { request, generation -> loadGeneratorSession(request, generation) },
                 applyExecutor = synExec,
@@ -1504,14 +1495,21 @@ class NativeRvcEngine(
             targetMeasuredEmbeddingDim = targetRole.embHint,
         )?.let { throw NativeEngineException(it) }
         val targetFile = targetRole.generatorFor(config.tier)
-        var targetOrt: OrtSession? = null
-        var targetQnn: OrtSession? = null
-        var targetQnnCtx: NativeQnn.QnnContext? = null
+        var targetOwner: OwnedGenerator<OrtSession>? = null
         try {
             val targetForUse = if (config.phaseLock) PhaseLock.prepare(targetFile, targetRole.generatorSha256(targetFile)) ?: targetFile else targetFile
             val targetIdentity = targetRole.generatorSha256(targetFile)?.let { sha -> if (targetForUse == targetFile) sha else "pl${PhaseLock.VERSION}-$sha" }
-            val targetOrtSession = NativeOrtLoad.create(env, targetForUse, targetIdentity) { sessionOptions(effS) }
-            targetOrt = targetOrtSession
+            // T-110 P1-1：先占额度再建。没有额度就在加载线程等旧会话真正关完（A 照常出声）；等待中被更新的请求取代或停机立即放弃。
+            val owner = OwnedGenerator.reserve(
+                generatorBudget, "hot-swap", HOT_SWAP_QUOTA_WAIT_MS,
+                wanted = { running && hotSwapCoordinator?.isCurrent(generation) == true },
+                closer = { s: OrtSession -> s.closeOwned() },
+            ) { NativeOrtLoad.create(env, targetForUse, targetIdentity) { sessionOptions(effS) } } ?: run {
+                ensureHotSwapCurrent(generation)
+                throw NativeEngineException("旧角色的模型还没释放完，暂时换不了角色，请稍后再试")
+            }
+            targetOwner = owner
+            val targetOrtSession = owner.session
             ensureHotSwapCurrent(generation)
             val targetEmb = HubertFeature.embOf(targetOrtSession)
             val (targetFrames, targetOutputRate) = resolveGeneratorOutput(targetRole, targetFile, targetOrtSession, targetEmb)
@@ -1539,14 +1537,13 @@ class NativeRvcEngine(
                 AdaptiveFrameDriver.forRole(T, center, RoleCenterPolicy.snapshotKey(targetRole.vid, center, request.profileRev), driverCounters)
             } else null
             return GeneratorSession(
-                targetRole, targetOrtSession, null, null, targetIndex, targetEmb,
+                targetRole, owner, targetIndex, targetEmb,
                 frames = targetFrames, outputSampleRate = targetOutputRate,
                 params = request.params, paramsBase = request.paramsBase,
                 initialDriver = targetDriver,
-            ).also { accountGenerator(it, "hot-swap") }
+            )
         } catch (t: Throwable) {
-            runCatching { targetQnn?.closeOwned() }
-            runCatching { targetOrt?.closeOwned() }
+            runCatching { targetOwner?.close() }
             throw t
         }
     }
@@ -1573,9 +1570,6 @@ class NativeRvcEngine(
         activeGenerator = candidate
         role = candidate.role
         index = candidate.index
-        netGOrt = candidate.ort
-        netGQnn = null
-        qnnCtx = null
         netGEmb = candidate.embeddingDim
         backendInUse = "CPU"
         // 审查 B01：新角色的移调 / 检索 / 保护 / 包络与新生成器同一切换点发布；加载期间用户改过则以用户为准。
@@ -2393,7 +2387,8 @@ class NativeRvcEngine(
 
     /** 停止引擎：中断两个执行器，等会话调用真正退出后关 owned sessions；进程级 ORT Environment 不归本引擎所有。 */
     fun stop(silent: Boolean = false) {
-        // T-108 N2：停机优先于一切恢复操作。
+        // T-108 N2：停机优先于一切恢复操作。T-110：进行中的探测同时作废，迟到的候选只会被关掉、归还额度。
+        synchronized(candidateLock) { probeTicket.incrementAndGet() }
         routeController?.stop()
         routeLoop = null
         synchronized(routeSlots) { routeExec?.shutdownNow(); routeExec = null }
@@ -2433,17 +2428,12 @@ class NativeRvcEngine(
         }
         runCatching { hubert?.closeOwned() }
         runCatching { f0Session?.closeOwned() }
-        val active = activeGenerator
-        if (active != null) {
-            active.closeWhenIdle()
-        } else {
-            runCatching { netGOrt?.closeOwned() }
-            runCatching { netGQnn?.closeOwned() }
-        }
-        hubert = null; f0Session = null; netGOrt = null; netGQnn = null
+        activeGenerator?.closeWhenIdle()
+        // 冷启动半途失败：基础图还没移交，由这里关（只关一次，额度随之归还）。
+        runCatching { startingBase?.close() }
+        hubert = null; f0Session = null; startingBase = null
         activeGenerator = null
         index = null
-        qnnCtx = null
         closeInferenceAdpf(featAdpfSession); featAdpfSession = null
         closeInferenceAdpf(synAdpfSession); synAdpfSession = null
         closeInferenceAdpf(f0AdpfSession); f0AdpfSession = null

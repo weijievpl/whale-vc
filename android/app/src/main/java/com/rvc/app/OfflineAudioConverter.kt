@@ -109,13 +109,13 @@ object OfflineAudioConverter {
     ): Result {
         val startedAt = SystemClock.elapsedRealtime()
         // 复审 #6：与实时变声共用原子会话租约（覆盖启动 → 运行 → 引擎工作线程退出）；实时在册时拿不到，
-        // 持有期间实时启动一律被拒绝。租约在最后一轮引擎工作线程退出后归还（另有超时兜底，见 [LeaseRelease]）。
+        // 持有期间实时启动一律被拒绝。租约只在最后一轮引擎工作线程真实退出后归还（T-110：等得再久也不提前放，见 [LeaseRelease]）。
         val lease = PreviewSession.acquireExclusiveLease(PreviewSession.OFFLINE_HOLDER)
             ?: throw IllegalStateException(
                 if (AppAudioPreview.isRunning() || PreviewSession.exclusiveHolder() == null) {
                     "实时变声正在运行，请先停止实时变声再转换文件"
                 } else {
-                    "${PreviewSession.exclusiveHolder()}正在占用音频资源，请稍后再转换"
+                    PreviewSession.exclusiveNote() ?: "${PreviewSession.exclusiveHolder()}正在占用音频资源，请稍后再转换"
                 },
             )
         val leaseRelease = LeaseRelease(lease)
@@ -138,7 +138,7 @@ object OfflineAudioConverter {
             }
             return outcome.value.copy(precisionUsed = outcome.precision, fallbackReason = outcome.fallbackReason)
         } finally {
-            // 租约只在最后一轮引擎工作线程退出后归还（未建引擎的一轮已立即计数）；超时兜底见 [LeaseRelease]。
+            // 租约只在最后一轮引擎工作线程退出后归还（未建引擎的一轮已立即计数）。
             val exit = lastExit
             if (exit == null) leaseRelease.release() else leaseRelease.releaseWhenExited(exit)
         }
@@ -382,28 +382,24 @@ object OfflineAudioConverter {
     }
 
     /**
-     * 租约只归还一次：正常由引擎工作线程退出回调归还；若某个推理调用迟迟不返回，
-     * [BLOCK_TIMEOUT_MS][OfflineRenderPlan.BLOCK_TIMEOUT_MS] 后兜底归还（机架句柄仍只在线程退出时释放，绝不提前）。
+     * 租约归还的接线：唯一归还与「不提前放」的判定在纯 JVM 的 [OfflineLeaseRelease]，这里只给它一条等待线程和提示文案。
+     * T-110 P1-6：某个推理调用迟迟不返回时只更新提示，互斥与机架句柄都保留到工作线程真实退出。
      */
     private class LeaseRelease(private val lease: PreviewSession.DiagLease) {
-        private val released = AtomicBoolean(false)
+        private val owner = OfflineLeaseRelease(lease, onStillStopping = { waitedMs ->
+            lease.note("离线转换的推理超过 ${waitedMs / 1000} 秒还没返回，仍在等它退出；长时间没有恢复请重启应用")
+            Log.w(TAG, "离线引擎工作线程 ${waitedMs / 1000} 秒仍未退出，继续持有会话租约")
+        })
 
-        fun release() {
-            if (released.compareAndSet(false, true)) runCatching { lease.close() }
-        }
+        fun release() = owner.release()
 
-        /** 最后一轮工作线程退出即归还；超时兜底归还（机架句柄仍只在线程退出时释放，绝不提前）。 */
         fun releaseWhenExited(exited: java.util.concurrent.CountDownLatch) {
-            if (released.get()) return
             if (exited.count == 0L) {
-                release()
+                owner.release()
                 return
             }
-            Thread({
-                val ok = runCatching { exited.await(OfflineRenderPlan.BLOCK_TIMEOUT_MS, TimeUnit.MILLISECONDS) }.getOrDefault(false)
-                if (!ok && !released.get()) Log.w(TAG, "离线引擎工作线程超时未退出，兜底归还会话租约（机架句柄保留到线程退出）")
-                release()
-            }, "whale-offline-lease").apply { isDaemon = true; start() }
+            lease.note("离线转换正在停止，请等它退出后再试")
+            Thread({ owner.releaseWhenExited(exited) }, "whale-offline-lease").apply { isDaemon = true; start() }
         }
     }
 

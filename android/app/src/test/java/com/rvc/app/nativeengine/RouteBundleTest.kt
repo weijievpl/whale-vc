@@ -151,7 +151,8 @@ class RouteBundleTest {
         assertFalse("加载期间不再同步建 B 的候选（防三开）", load.contains("NativeQnn.openSession("))
         assertTrue("切换生效后后台探测 B 的候选", engine.substringAfter("private fun applyGeneratorSession(").substringBefore("\n    }\n").contains("probeCandidateLater(candidate)"))
         val probe = engine.substringAfter("private fun probeCandidateLater(").substringBefore("/** T-108 N2：最近一次 QNN 准入")
-        assertTrue("候选单独占额度，拿不到不建", probe.contains("generatorBudget.tryAcquire(\"candidate\")"))
+        // T-110 P1-1：占不到额度就不建，由 CandidateFlow 保证（GeneratorOwnershipTest 行为覆盖）。
+        assertTrue("候选单独占额度，拿不到不建", probe.contains("budget = generatorBudget,") && probe.contains("quotaWaitMs = CANDIDATE_QUOTA_WAIT_MS,"))
         val stop = engine.substringAfter("fun stop(silent: Boolean = false) {").substringBefore("val wasRunning = running")
         assertTrue("停机优先：先停控制线程", stop.contains("routeController?.stop()") && stop.contains("routeExec?.shutdownNow()"))
         val slotWrite = engine.substringAfter("if (generator.candidate.present) {\n                            val emitMs").substringBefore("synHardError = false")

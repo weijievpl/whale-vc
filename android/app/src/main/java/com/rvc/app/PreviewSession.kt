@@ -18,7 +18,11 @@ object PreviewSession {
 
     private var diagActive = false
     private var diagToken = 0
+    /** T-110：租约编号只增不减（关闭也不归零）；否则下一位会拿到同一个号，旧租约重复关闭会误放它。 */
+    private var diagSerial = 0
     private var diagHolder = DIAG_HOLDER
+    /** T-110 P1-6：持有者附带的当前状况（例如离线转换「正在停止」）；没有则用默认提示。 */
+    private var diagNote: String? = null
 
     /** 独占租约持有者名称（诊断自检 / 离线转换）。 */
     const val DIAG_HOLDER = "诊断自检"
@@ -48,7 +52,10 @@ object PreviewSession {
     fun exclusiveHolder(): String? = synchronized(lock) { if (diagActive) diagHolder else null }
 
     /** 实时变声被独占租约拒绝时的提示。 */
-    fun busyMessage(): String = "${exclusiveHolder() ?: DIAG_HOLDER}正在占用音频资源，请等它结束后再开启变声"
+    fun busyMessage(): String = exclusiveNote() ?: "${exclusiveHolder() ?: DIAG_HOLDER}正在占用音频资源，请等它结束后再开启变声"
+
+    /** 独占租约的持有者留下的状况说明（没有持有者或没留说明则 null）。 */
+    fun exclusiveNote(): String? = synchronized(lock) { if (diagActive) diagNote else null }
     fun noteStartRejectedByDiag() { synchronized(lock) { startRejectedByDiag++ } }
     fun isOwner(sid: Int): Boolean = sid != 0 && sid == ownerSession
     fun isStopped(sid: Int): Boolean = sid != 0 && sid == stopRequested
@@ -90,11 +97,17 @@ object PreviewSession {
     class DiagLease internal constructor(private val token: Int) : AutoCloseable {
         fun stillValid(): Boolean = synchronized(lock) { diagActive && diagToken == token }
 
+        /** 说明自己为什么还占着（只改提示，不影响互斥；旧租约的说明不会盖掉新持有者的）。 */
+        fun note(message: String) {
+            synchronized(lock) { if (diagActive && diagToken == token) diagNote = message }
+        }
+
         override fun close() {
             synchronized(lock) {
                 if (diagToken == token) {
                     diagToken = 0
                     diagActive = false
+                    diagNote = null
                 }
             }
         }
@@ -108,10 +121,12 @@ object PreviewSession {
      */
     fun acquireExclusiveLease(holder: String): DiagLease? = synchronized(lock) {
         if (ownerSession != 0 || diagActive) return@synchronized null
-        diagToken++
-        if (diagToken == 0) diagToken++
+        diagSerial++
+        if (diagSerial == 0) diagSerial++
+        diagToken = diagSerial
         diagActive = true
         diagHolder = holder
+        diagNote = null
         DiagLease(diagToken)
     }
 
@@ -122,7 +137,9 @@ object PreviewSession {
             stopRequested = 0
             diagActive = false
             diagToken = 0
+            diagSerial = 0
             diagHolder = DIAG_HOLDER
+            diagNote = null
             startRejectedByDiag = 0
             seq.set(0)
         }

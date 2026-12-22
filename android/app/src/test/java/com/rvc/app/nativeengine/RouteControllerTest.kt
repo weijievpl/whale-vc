@@ -119,9 +119,18 @@ class RouteControllerTest {
 
     @Test fun engineAccountsEverySessionAndReportsTheRoute() {
         val engine = File("src/main/java/com/rvc/app/nativeengine/NativeRvcEngine.kt").readText().replace("\r\n", "\n")
-        assertTrue("会话真正关闭后才归还额度", engine.contains("runCatching { ort.closeOwned() }\n                // T-107 C1：会话真正关闭后才归还生成器额度（待关闭的实例也占额度）。\n                runCatching { onClosed?.invoke() }"))
-        assertTrue(engine.contains("accountGenerator(initialGenerator, \"base\")"))
-        assertTrue(engine.contains(").also { accountGenerator(it, \"hot-swap\") }"))
+        // T-110 P1-1：原来固定「建完再登记」的断言，换成 GeneratorOwnershipTest 的真实计数 / 闩锁；这里只守接线——
+        // 每一处建生成器会话都在占到额度之后，且全进程共用一本账。
+        assertTrue("全进程共用一本账", engine.contains("private val generatorBudget = GeneratorBudget.process"))
+        for (create in listOf("NativeOrtLoad.create(env, genForUse, genIdentity)", "NativeOrtLoad.create(env, targetForUse, targetIdentity)")) {
+            assertEquals(create, 1, engine.split(create).size - 1)
+            val gate = engine.substringBefore(create).substringAfterLast("OwnedGenerator.reserve(", "")
+            assertTrue("$create 在占到额度之后才执行", gate.contains("generatorBudget, ") && gate.length < 400)
+        }
+        assertEquals("NPU 候选只从所有权流程里建", 1, engine.split("NativeQnn.openSession(").size - 1)
+        val flow = engine.substringAfter("CandidateFlow.run(").substringBefore("if (outcome is CandidateFlow.Outcome.Failed)")
+        assertTrue(flow.contains("budget = generatorBudget,") && flow.contains("open = { ctx -> NativeQnn.openSession("))
+        assertTrue("会话真正关闭后才归还额度", engine.contains("runCatching { base.close() }"))
         val telemetry = File("src/main/java/com/rvc/app/nativeengine/AudioTimelineTelemetry.kt").readText()
         assertTrue("缺测显示「未测」", telemetry.contains("routeSummary() }.getOrDefault(\"\").ifBlank { \"未测\" }"))
         val controller = File("src/main/java/com/rvc/app/nativeengine/RouteController.kt").readText()
