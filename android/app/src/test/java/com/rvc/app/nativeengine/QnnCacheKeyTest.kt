@@ -111,6 +111,39 @@ class QnnCacheKeyTest {
         }
     }
 
+    /** T-110 P2-N3：清除失败记录 / 冷却到期后，旧的「没有分到 NPU」结论也要作废，否则永远不会重新探测。 */
+    @Test fun clearingOrExpiringAFailureAlsoDropsTheNegativePlacement() {
+        val root = tmp()
+        try {
+            val cpu = ProviderProfile.Result(ProviderProfile.Placement.CPU_ONLY, runs = 3, cpuUnits = 10)
+            val npu = ProviderProfile.Result(ProviderProfile.Placement.MIXED, runs = 3, qnnUnits = 5, cpuUnits = 5)
+            val now = 1_000_000L
+            val cooling = QnnFailurePolicy.next(null, sha('1'), "placement", QnnFailurePolicy.FailureClass.UNSUPPORTED, now)!!
+            QnnContextCache.writeFailure(root, cooling)
+            assertTrue(QnnContextCache.writePlacement(root, sha('1'), cpu))
+            assertEquals("冷却中：拦下，结论保留", cooling, QnnContextCache.activeCooldown(root, sha('1'), now + 1))
+            assertEquals(cpu, QnnContextCache.readPlacement(root, sha('1')))
+            assertNull("到期：放行", QnnContextCache.activeCooldown(root, sha('1'), cooling.retryAfter))
+            assertNull("并且重新探测", QnnContextCache.readPlacement(root, sha('1')))
+
+            assertTrue(QnnContextCache.writePlacement(root, sha('1'), cpu))
+            assertTrue(QnnContextCache.writePlacement(root, sha('2'), npu))
+            QnnContextCache.writeFailure(root, cooling.copy(key = sha('2')))
+            assertTrue(QnnContextCache.writePlacement(root, sha('3'), npu))
+            assertEquals("按键计数，一个键只算一次", 2, QnnContextCache.clearAllFailures(root))
+            assertNull(QnnContextCache.readPlacement(root, sha('1')))
+            assertNull(QnnContextCache.readFailure(root, sha('1')))
+            assertNull(QnnContextCache.readFailure(root, sha('2')))
+            assertEquals("有 NPU 证据的结论保留", npu, QnnContextCache.readPlacement(root, sha('2')))
+            assertEquals(npu, QnnContextCache.readPlacement(root, sha('3')))
+            assertEquals("没有可清的", 0, QnnContextCache.clearAllFailures(root))
+        } finally {
+            root.deleteRecursively()
+        }
+        val qnn = File("src/main/java/com/rvc/app/nativeengine/NativeQnn.kt").readText()
+        assertTrue("准备时按同一口径判冷却", qnn.contains("QnnContextCache.activeCooldown(root, key, System.currentTimeMillis())?.let"))
+    }
+
     @Test fun quotaEvictsTheLeastRecentlyUsedButNeverAnActiveKey() {
         val root = tmp()
         try {

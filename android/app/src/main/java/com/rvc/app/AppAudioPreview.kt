@@ -576,13 +576,14 @@ object AppAudioPreview {
                     filesDir = context.filesDir,
                     onOutput = { output ->
                         // Native synExec callback is the only output-ring writer.
-                        tripleSession?.output?.write(output)
+                        val written = tripleSession?.output?.write(output) ?: 0
                         engineProduced += output.size.toLong()
                         if (output.isNotEmpty()) {
                             var power = 0.0
                             for (v in output) power += v.toDouble() * v
                             outputLevel = kotlin.math.sqrt(power / output.size).toFloat()
                         }
+                        written
                     },
                     onStatus = onStatus,
                     telemetry = AudioTimelineTelemetry.shared,

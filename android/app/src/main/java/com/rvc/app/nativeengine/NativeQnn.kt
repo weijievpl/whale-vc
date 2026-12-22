@@ -80,9 +80,9 @@ internal object NativeQnn {
         val key = runCatching { identity(arch, QnnCacheKey.libsDigest(QnnPack.files(arch).associateWith { QnnPack.expectedSha256(it) })) }
             .getOrNull()?.let(QnnCacheKey::of)
         if (key != null) {
-            val failure = QnnContextCache.readFailure(root, key)
-            if (QnnFailurePolicy.blocked(failure, key, System.currentTimeMillis())) {
-                throw NativeEngineException("本机 QNN 此模型处于冷却期（${failure?.failureClass}，${failure?.stage}），已回退 CPU")
+            // T-110 P2-N3：冷却已过（或被用户清除）时，旧的负放置结论一并作废，本次重新探测。
+            QnnContextCache.activeCooldown(root, key, System.currentTimeMillis())?.let { failure ->
+                throw NativeEngineException("本机 QNN 此模型处于冷却期（${failure.failureClass}，${failure.stage}），已回退 CPU")
             }
         } else {
             Log.w(TAG, "QNN 身份不完整：本次不读写持久缓存与失败记录")
@@ -246,7 +246,7 @@ internal object NativeQnn {
         }.onFailure { Log.w(TAG, "QNN 失败记录写不进去：${it.message}") }
     }
 
-    /** 设置页「清除 NPU 失败记录」：所有键的失败记录 + 旧版 bad.json，不经过会被冷却拦截的 prepare。 */
+    /** 设置页「清除 NPU 失败记录」：所有键的失败记录、对应的负放置结论与旧版 bad.json，不经过会被冷却拦截的 prepare。 */
     fun clearFailures(context: android.content.Context): Int {
         var n = QnnContextCache.clearAllFailures(QnnContextCache.root(context.noBackupFilesDir))
         QnnPack.deviceArch()?.let { arch ->

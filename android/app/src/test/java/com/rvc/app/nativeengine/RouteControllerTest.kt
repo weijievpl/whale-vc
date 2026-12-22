@@ -58,7 +58,6 @@ class RouteControllerTest {
         assertEquals(RouteController.Action.EscalateStuck(1), c.tick(1_001 + 4 * h))
         assertEquals("未返回的 run：绝不虚报已恢复", RouteController.State.STUCK, c.state)
         assertFalse("卡住后迟到的确认无权改状态", c.confirmCpu(1))
-        assertFalse("卡住后不再交付", c.shouldDeliver(99, 1, fromCandidate = false))
     }
 
     @Test fun confirmationsAreEpochBoundAndStopWins() {
@@ -80,15 +79,34 @@ class RouteControllerTest {
         assertEquals("探测失败留在基础图", RouteController.State.BASE_READY, probe.state)
     }
 
+    /** T-110 P1-4：判定从控制器移到合成侧的 [RouteSynth]（只读控制端发布的许可）；并发 / 时序见 RouteGenerationTest。 */
     @Test fun eachSeqIsDeliveredAtMostOnceAndRevokedCandidatesAreDropped() {
-        val c = active()
-        assertTrue(c.shouldDeliver(1, 1, fromCandidate = true))
-        assertFalse("同一 seq 不交付第二次", c.shouldDeliver(1, 1, fromCandidate = false))
-        assertFalse("乱序旧块不交付", c.shouldDeliver(0, 1, fromCandidate = false))
-        sample(c, 2, err = true)
-        assertFalse("路由已撤销：候选的迟到结果在输出前丢弃", c.shouldDeliver(2, 1, fromCandidate = true))
-        assertTrue("CPU 重算的同一 seq 可以交付一次", c.shouldDeliver(2, 1, fromCandidate = false))
-        assertFalse(c.shouldDeliver(2, 1, fromCandidate = false))
+        val g = RouteGeneration(1, CandidateLease("npu") {}, h)
+        val synth = RouteSynth()
+        fun run(seq: Long): Float? = synth.produce(g, seq, { 0L }, { _: String -> floatArrayOf(0.9f) }, {}) { floatArrayOf(0.1f) }?.get(0)
+        assertEquals(0.9f, run(1))
+        assertTrue(synth.claim(1))
+        assertFalse("同一 seq 不交付第二次", synth.claim(1))
+        assertFalse("乱序旧块不交付", synth.claim(0))
+        assertEquals(0.9f, synth.produce(g, 2, { 0L }, { _: String -> floatArrayOf(0.9f) }, {}) { floatArrayOf(0.1f) }?.get(0))
+        // 推理途中被撤销：迟到结果丢弃，CPU 补算的同一 seq 可以交付一次。
+        assertEquals(0.1f, synth.produce(g, 2, { 0L }, { _: String -> g.isolate(); floatArrayOf(0.9f) }, {}) { floatArrayOf(0.1f) }?.get(0))
+        assertFalse(synth.fromCandidate)
+        assertTrue(synth.claim(2))
+        assertFalse(synth.claim(2))
+        assertTrue("只认真正写过的序号", synth.hasOutput(2) && !synth.hasOutput(3))
+    }
+
+    @Test fun epochsOnlyMoveForward() {
+        val c = RouteController(h)
+        assertTrue(c.beginProbe())
+        assertEquals(7L, c.activate(7))
+        assertEquals("用分配到的代次请求回落", RouteController.Action.RequestFallback(7, RouteController.Reason.HARD_ERROR), sample(c, 1, err = true))
+        assertTrue(c.confirmCpu(7))
+        c.baseReady()
+        assertTrue(c.beginProbe())
+        assertTrue("旧代次不能再启用", runCatching { c.activate(7) }.exceptionOrNull() is IllegalArgumentException)
+        assertEquals(8L, c.activate())
     }
 
     @Test fun budgetNeverExceedsTwoAndNeverUnderflowsUnderConcurrency() {

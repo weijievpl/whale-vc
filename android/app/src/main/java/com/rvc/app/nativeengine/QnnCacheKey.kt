@@ -291,11 +291,33 @@ object QnnContextCache {
         runCatching { File(File(root, key), FAILURE).delete() }
     }
 
-    /** 设置页「清除 NPU 失败记录」：删掉所有键的失败记录（不需要先通过会被拦的 prepare）。 */
+    /**
+     * 设置页「清除 NPU 失败记录」：删掉所有键的失败记录（不需要先通过会被拦的 prepare）。返回清掉记录的键数。
+     * T-110 P2-N3：同键「没有分到 NPU」的旧放置结论一并删掉，否则下次直接沿用旧结论，等于没清。
+     */
     fun clearAllFailures(root: File): Int {
         var n = 0
-        for (dir in root.listFiles().orEmpty()) if (File(dir, FAILURE).let { it.isFile && it.delete() }) n++
+        for (dir in root.listFiles().orEmpty()) {
+            if (!dir.isDirectory) continue
+            val failure = File(dir, FAILURE).let { it.isFile && it.delete() }
+            if (dropNegativePlacement(root, dir.name) || failure) n++
+        }
         return n
+    }
+
+    /** 本键仍在冷却就返回那条记录；否则返回 null，并删掉随冷却一起过期的负放置，让这次真正重新探测。 */
+    fun activeCooldown(root: File, key: String, now: Long): QnnFailurePolicy.Record? {
+        val failure = readFailure(root, key)
+        if (QnnFailurePolicy.blocked(failure, key, now)) return failure
+        dropNegativePlacement(root, key)
+        return null
+    }
+
+    /** 删掉没有 NPU 证据的放置结论；有证据的（MIXED / QNN_ONLY_OBSERVED）保留。 */
+    fun dropNegativePlacement(root: File, key: String): Boolean {
+        val known = readPlacement(root, key) ?: return false
+        if (known.npuEvidence) return false
+        return runCatching { File(File(root, key), PLACEMENT).delete() }.getOrDefault(false)
     }
 
     /** 清中断残留，并按配额回收未使用的最久项；[active] 里的键不删。 */

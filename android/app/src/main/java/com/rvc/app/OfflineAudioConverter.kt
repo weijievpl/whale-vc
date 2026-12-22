@@ -231,7 +231,7 @@ object OfflineAudioConverter {
                 onOutput = { pcm ->
                     // 离线引擎自有的合成线程：复制后交给转换线程写盘（不在合成线程做文件 IO）。
                     // 名额保证队列不会满；转换已结束后迟到的块直接丢弃，绝不阻塞合成线程。
-                    outputs.offer(pcm.copyOf())
+                    if (outputs.offer(pcm.copyOf())) pcm.size else 0
                 },
                 onStatus = { msg -> if (msg.contains("本块已补静音")) failedBlocks.incrementAndGet() },
                 appContext = context.applicationContext,
