@@ -62,7 +62,7 @@ class NativeHotSwapTest {
 
         val previous = FloatArray(NativeHotSwapCrossfade.FADE_SAMPLES) { 0.8f }
         val next = FloatArray(NativeHotSwapCrossfade.FADE_SAMPLES + 32) { 0f }
-        val out = NativeHotSwapCrossfade.apply(previous, next)
+        val out = next.copyOf().also { NativeHotSwapCrossfade.blendInPlace(previous, it) }
 
         assertEquals(next.size, out.size)
         assertTrue(out[0] > 0.79f)
@@ -188,7 +188,7 @@ class NativeHotSwapTest {
         val next = FloatArray(NativeHotSwapCrossfade.FADE_SAMPLES + 2) { Float.NaN }
         next[next.lastIndex] = 7f
 
-        val out = NativeHotSwapCrossfade.apply(previous, next)
+        val out = next.copyOf().also { NativeHotSwapCrossfade.blendInPlace(previous, it) }
         for (value in out) {
             assertTrue("non-finite output: $value", value.isFinite())
             assertTrue("overshoot: $value", abs(value) <= 1f)

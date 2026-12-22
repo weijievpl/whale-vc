@@ -87,21 +87,48 @@ object PitchRangeMapper {
 }
 
 /**
- * 【声学 C2】当前会话的音域映射配置（ViewModel 写、特征线程每块读一次）。null = 不映射。
- * 只有角色模型 + 已建立个人声纹 + 模型有参考音高时才有配置。
+ * 【声学 C2】某个角色的音域快照（不可变）：映射配置、参考音高、声纹修订一起冻结，并标明属于哪个角色。
+ * [config] 为 null = 不映射。[rev] 只增不减，迟到的旧快照不会覆盖新的。
+ */
+data class RoleRange(
+    val roleKey: String,
+    val config: PitchRangeMapper.Config? = null,
+    val roleRefHz: Float? = null,
+    val profileRev: String? = null,
+    val rev: Long = 0L,
+)
+
+/**
+ * 【声学 C2】界面当前选中角色的音域快照（ViewModel 发布）。只有角色模型 + 已建立个人声纹 + 模型有参考音高时才有映射配置。
+ * T-116 P2-A1：引擎不再每块读这里——冷启动、热切换、离线各取一次本角色的快照，之后只认随生成器生效的那一份，
+ * 因此切角色的加载期间旧角色读不到新角色的音域。
  */
 object PitchRangeSession {
-    @Volatile var config: PitchRangeMapper.Config? = null
+    @Volatile private var latest: RoleRange? = null
+    private var serial = 0L
     @Volatile var kneeFrames: Long = 0L
         private set
+
+    fun keyOf(roleDir: java.io.File): String = roleDir.absoluteFile.path
+
+    /** 发布 [roleDir] 的新快照；没有选中角色时清空并返回 null。 */
+    @Synchronized
+    fun publish(roleDir: java.io.File?, config: PitchRangeMapper.Config?, roleRefHz: Float?, profileRev: String?): RoleRange? {
+        latest = roleDir?.let { RoleRange(keyOf(it), config, roleRefHz, profileRev, ++serial) }
+        return latest
+    }
+
+    /** 只取属于 [roleDir] 的快照；界面已经选了别的角色时返回 null。 */
+    fun forRole(roleDir: java.io.File): RoleRange? = latest?.takeIf { it.roleKey == keyOf(roleDir) }
 
     internal fun addKnee(n: Int) {
         if (n > 0) kneeFrames += n
     }
 
-    fun summary(enabled: Boolean): String {
+    /** @param active 当前生效角色的映射配置（来自引擎的生效快照） */
+    fun summary(enabled: Boolean, active: PitchRangeMapper.Config?): String {
         if (!enabled) return "关（对照）"
-        val c = config ?: return "开（未生效：需角色模型 + 个人声纹 + 模型参考音高）"
+        val c = active ?: return "开（未生效：需角色模型 + 个人声纹 + 模型参考音高）"
         return "开（中心 ${String.format(java.util.Locale.US, "%.0f", c.roleCenterHz)}Hz · 起伏系数 " +
             "${String.format(java.util.Locale.US, "%.2f", c.k)} · 收拢 $kneeFrames 帧）"
     }

@@ -196,6 +196,8 @@ object OfflineAudioConverter {
                 purpose = com.rvc.app.nativeengine.GeneratorPurpose.OFFLINE,
                 precision = precision,
                 variant = variant,
+                // T-116 P2-A1：音域映射在开始时冻结，转换途中界面换角色不影响这次转换。
+                roleRange = com.rvc.app.audio.PitchRangeSession.forRole(roleDir),
             )
             val sourceName = displayName(context, sourceUri)
             val stamp = System.currentTimeMillis()

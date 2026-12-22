@@ -234,12 +234,11 @@ internal data class NativeHotSwapRequest(
     val roleId: String,
     val roleDir: File,
     val onFallback: ((String) -> Unit)? = null,
-    /** 新角色的实时参数：与新生成器在同一切换点生效（审查 B01）。null = 沿用当前参数。 */
-    val params: LiveVoiceParams? = null,
-    /** 请求时刻的参数快照；落地时若参数已被用户改过（不再是它）则不覆盖。 */
-    val paramsBase: LiveVoiceParams? = null,
-    /** T-107 A1：请求时刻的声纹修订（null = 无声纹）；与目标角色中心一起冻结进新驱动的快照键。 */
-    val profileRev: String? = null,
+    /**
+     * T-116 P2-A1：新角色的声音快照（参数 / C2 / D1 驱动），随新生成器在同一切换点生效。
+     * 加载期间用户的调整直接写进这一格，落地时不会被请求时的旧值覆盖。
+     */
+    val voice: RoleVoiceCell? = null,
 )
 
 /** Return a reason when the target generator cannot share the running feature contract. */
@@ -272,10 +271,9 @@ internal object NativeHotSwapCrossfade {
     const val FADE_MS = 30
     const val FADE_SAMPLES = SAMPLE_RATE * FADE_MS / 1_000
 
-    fun apply(previousTail: FloatArray?, next: FloatArray): FloatArray {
-        val out = next.copyOf()
+    /** 把 [previousTail] 等功率淡出、叠进 [out] 开头（原地，零分配）；两边必须处在同一个处理阶段（见 [SwapFade]）。 */
+    fun blendInPlace(previousTail: FloatArray, out: FloatArray) {
         for (i in out.indices) out[i] = out[i].finiteOrZero().coerceIn(-1f, 1f)
-        if (previousTail == null || out.isEmpty()) return out
         val count = minOf(FADE_SAMPLES, out.size, previousTail.size)
         val oldStart = previousTail.size - count
         for (i in 0 until count) {
@@ -288,7 +286,6 @@ internal object NativeHotSwapCrossfade {
                 .finiteOrZero()
                 .coerceIn(-1f, 1f)
         }
-        return out
     }
 
     private fun Float.finiteOrZero(): Float = if (isFinite()) this else 0f
@@ -558,11 +555,10 @@ class NativeRvcEngine(
         val frames: Int,
         /** P0：该图的实际输出采样率（pthkit 模板为 48k），与角色训练率 role.sr 无关。 */
         val outputSampleRate: Int,
-        /** 热切换候选携带的新角色参数（初始生成器为 null）。 */
-        val params: LiveVoiceParams? = null,
-        val paramsBase: LiveVoiceParams? = null,
-        /** T-107 A1：随这个生成器一起生效的 D1 驱动（非实时侧预建）；特征线程每块按租到的会话读一次。 */
-        initialDriver: AdaptiveFrameDriver? = null,
+        /** T-116 P2-A1：随这个生成器一起生效的声音快照（参数 / C2 / D1 驱动）；特征线程每块租到会话后读一次。 */
+        val voice: RoleVoiceCell,
+        /** T-116 P2-A2：会话序号，合成线程据此认出换了角色。 */
+        val serial: Long,
         /** T-108 N2：QNN 候选的放置证据（只有 npuEvidence 才会留下 qnn 会话、才标 NPU）。 */
         initialPlacement: ProviderProfile.Result? = null,
     ) {
@@ -594,7 +590,6 @@ class NativeRvcEngine(
                 CandidateLease(owner.session) { owner.close() }.also { candidate = it }
             }
 
-        @Volatile var driver: AdaptiveFrameDriver? = initialDriver
         /**
          * 【声学 A3】相位锁定是否真正生效：改写后的模型声明了 ph0 输入（PhaseLock.prepare 失败时回退原模型，没有 ph0）。
          * T-108 N2：候选由同一张相位改写图建会话，相位接口与基础图一致。
@@ -708,17 +703,22 @@ class NativeRvcEngine(
         private set
 
     /**
-     * 实时音色参数（PR-D2a / P2-13）：UI 线程整体替换不可变快照，特征线程每块开头读一次。
-     * 不触碰 Oboe 回调、输出环写者或热切换代际闸门。
+     * T-116 P2-A1：角色声音快照（参数 / C2 音域 / D1 驱动）的唯一写入口。每个生成器会话自带一格不可变快照，
+     * 特征线程每块租到会话后读一次；不触碰 Oboe 回调、输出环写者或热切换代际闸门。
      */
-    private val liveParamsCell = SnapshotCell(LiveVoiceParams.from(config))
-    private val liveParams: LiveVoiceParams get() = liveParamsCell.value
+    private val voiceBoard = RoleVoiceBoard { centerHz, key -> newFrameDriver(centerHz, key) }
+    private val generatorSerial = AtomicLong(0L)
 
-    fun updateLiveParams(params: LiveVoiceParams) {
-        liveParamsCell.set(params)
-    }
+    /** 【声学 D1】开关打开时才建追踪器（非实时线程调用）。 */
+    private fun newFrameDriver(centerHz: Float, snapshotKey: String): AdaptiveFrameDriver? =
+        if (acoustic.tracker) AdaptiveFrameDriver.forRole(T, centerHz, snapshotKey, driverCounters) else null
 
-    fun currentLiveParams(): LiveVoiceParams = liveParams
+    /**
+     * 用户调参（PR-D2a / P2-13）：写给参数所属的角色，下一块生效。新角色还在加载时记给新角色、随它一起生效，
+     * 正在出声的旧角色不受影响。
+     */
+    fun updateLiveParams(roleDir: File?, params: LiveVoiceParams): Boolean =
+        voiceBoard.updateParams(roleDir?.let { com.rvc.app.audio.PitchRangeSession.keyOf(it) }, params)
 
     private val _hotSwapState = MutableStateFlow<NativeHotSwapState>(NativeHotSwapState.Idle)
     val hotSwapState: StateFlow<NativeHotSwapState> = _hotSwapState.asStateFlow()
@@ -823,6 +823,8 @@ class NativeRvcEngine(
     private var f0Session: OrtSession? = null
     /** 冷启动刚建好、还没交给 [activeGenerator] 的基础图；启动半途失败由 [closeSessions] 关。 */
     private var startingBase: OwnedGenerator<OrtSession>? = null
+    /** 冷启动冻结的角色声音快照，随初始生成器会话生效。 */
+    private var initialVoice: RoleVoiceCell? = null
     private var hubertEmb = 768
     private var netGEmb = 768
     private var index: FaissIvfIndex? = null
@@ -847,8 +849,6 @@ class NativeRvcEngine(
     private val frameLowEnergy = BooleanArray(T)
     private val frameIndexFactor = FloatArray(T)
     private val frameProtectWeight = FloatArray(T)
-    /** 【声学 D1】按帧动态磨合（开关打开时在 start() 里建；特征线程独占）。 */
-    @Volatile private var frameDriver: AdaptiveFrameDriver? = null
     /**
      * T-107 C1 / T-110 P1-1：全进程共用的生成器会话额度（含构造中、待应用、探测、在用、退役中的每一张）。
      * 基础图、热切目标、NPU 候选都先占额度再建会话；额度不足时热切在加载线程等旧会话真正关完，候选则放弃、保留基础图。
@@ -864,10 +864,9 @@ class NativeRvcEngine(
     private val f0RawScratch = FloatArray(T)
     /** T-107 A3：逐帧清浊目标（本块播出帧 + 前瞻帧），三块在途各用各的槽。 */
     private val voicingPool = FeatureWindowPool(MAX_IN_FLIGHT, config.tier.block + XF_FR)
-    /** 【声学 D2】耳语 / 气声帧（特征线程独占）与计数。 */
-    private val frameWhisper = BooleanArray(T)
-    /** 【声学 D3】瞬态保护帧（特征线程独占）与本次变声起点（每分钟计数用）。 */
-    private val frameTransient = BooleanArray(T)
+    /** 【声学 D2 / D3】耳语 / 气声与瞬态掩码（特征线程独占；与有没有检索无关，T-116 P2-A3）。 */
+    private val speechMasks = SpeechMasks(T)
+    /** 本次变声起点（每分钟计数用）。 */
     @Volatile private var acousticStartNs = 0L
     private val prosodyCounters = ProsodyCounters()
     /** 【声学 C3】输出侧共振峰偏移（合成线程独占；开关打开时才首次分配缓冲）。 */
@@ -897,9 +896,8 @@ class NativeRvcEngine(
     private val smoothedGain = SmoothedEnvelopeGain(maxFrames = RmsEnvelopeMix.frames(config.tier.blockSamples))
     private val fadeIn = FloatArray(XF) { i -> (0.5 - 0.5 * cos(PI * (i + 0.5) / XF)).toFloat() }
     private var prevTail: FloatArray? = null
-    private val outputTail = FloatArray(NativeHotSwapCrossfade.FADE_SAMPLES)
-    private var outputTailValid = false
-    private var hotSwapCrossfadePending = false
+    /** 跨角色 30 ms 淡化与成品尾音（合成线程独占，T-116 P2-A4）。 */
+    private val swapFade = SwapFade()
     @Volatile private var phAcc = 0f
     @Volatile private var ph0Now = 0f
 
@@ -1022,15 +1020,17 @@ class NativeRvcEngine(
         val switches = acoustic
         val refiner = f0Refiner
         val splice = spliceState
-        val tracker = frameDriver
+        val voices = voiceBoard
+        val trackerStats = driverCounters
         val prosodyStats = prosodyCounters
         telemetry?.updateAcousticSummary {
             com.rvc.app.audio.AcousticTuning.engineSummary(
                 switches, refiner.octaveFixes, refiner.gapsFilled, refiner.blipsRemoved, refiner.spikesSmoothed,
                 spliceLabel = splice.label(),
-                trackerLabel = tracker?.let { "开（防破音 ${it.kneeFrames} 帧 · 清音降检索 ${it.softenedIndexFrames} 帧）" } ?: "",
+                trackerLabel = "开（防破音 ${trackerStats.kneeFrames} 帧 · 清音降检索 ${trackerStats.softenedIndexFrames} 帧）",
                 prosodyLabel = "开（耳语 / 气声 ${prosodyStats.whisperFrames} 帧 · 气泡音 ${refiner.fryFrames} 帧）",
                 cubicResample = com.rvc.app.RvcResampler.cubicEnabled,
+                range = voices.activeRange,
             )
         }
         // 【声学 D3】全套开关一行 + 每分钟修正计数一行（生成报告时才计算）。
@@ -1046,8 +1046,8 @@ class NativeRvcEngine(
                         blipsRemoved = refiner.blipsRemoved,
                         spikesSmoothed = refiner.spikesSmoothed,
                         rangeKneeFrames = com.rvc.app.audio.PitchRangeSession.kneeFrames,
-                        trackerKneeFrames = tracker?.kneeFrames ?: 0L,
-                        trackerSoftenedFrames = tracker?.softenedIndexFrames ?: 0L,
+                        trackerKneeFrames = trackerStats.kneeFrames,
+                        trackerSoftenedFrames = trackerStats.softenedIndexFrames,
                         whisperFrames = prosodyStats.whisperFrames,
                         fryFrames = refiner.fryFrames,
                         transients = prosodyStats.transients,
@@ -1223,13 +1223,11 @@ class NativeRvcEngine(
         acousticStartNs = System.nanoTime()
         f0Refiner.prosodyGuard = acoustic.prosody
         // 【声学 D1】追踪器的角色中心：角色有效参考音高 → 同角色有效 C2 中心 → 180 Hz（T-107 A1，统一口径）。
-        frameDriver = if (acoustic.tracker) {
-            val center = RoleCenterPolicy.center(
-                runCatching { com.rvc.app.RoleReferenceProfiler.read(config.roleDir)?.refF0Hz }.getOrNull(),
-                com.rvc.app.audio.PitchRangeSession.config?.roleCenterHz,
-            )
-            AdaptiveFrameDriver.forRole(T, center, RoleCenterPolicy.snapshotKey(config.roleDir.name, center, null), driverCounters)
-        } else null
+        // T-116 P2-A1：参数、C2 映射与驱动在这里冻结成本角色的第一份快照，交给初始生成器会话。
+        initialVoice = voiceBoard.start(
+            com.rvc.app.audio.PitchRangeSession.keyOf(config.roleDir), LiveVoiceParams.from(config), config.roleRange,
+            runCatching { com.rvc.app.RoleReferenceProfiler.read(config.roleDir)?.refF0Hz }.getOrNull(),
+        )
         publishAcoustic()
         // 【性能 P5】ORT 在建会话时创建自己的 intra-op 原生工作线程，它们继承建会话线程的 nice（调用方是 -16 的
         // rvc-app-preview）。建会话 + 预热期间临时降到 -4，结束后恢复调用线程原值。
@@ -1327,7 +1325,9 @@ class NativeRvcEngine(
                 }.getOrNull()
             }
             val initialGenerator = GeneratorSession(
-                role, baseOwner, index, netGEmb, genFrames, genOutputRate, initialDriver = frameDriver,
+                role, baseOwner, index, netGEmb, genFrames, genOutputRate,
+                voice = initialVoice ?: throw NativeEngineException("引擎没有角色声音快照"),
+                serial = generatorSerial.incrementAndGet(),
             )
             // 从这里起基础图归 activeGenerator 所有，启动后半段失败由 closeSessions 统一收尾。
             activeGenerator = initialGenerator
@@ -1363,9 +1363,8 @@ class NativeRvcEngine(
             history.clear()
             floatResampler.reset()
             prevTail = null
-            outputTail.fill(0f)
-            outputTailValid = false
-            hotSwapCrossfadePending = false
+            swapFade.reset()
+            smoothedGain.reset()
             phAcc = 0f
             sola.reset()
             speechGate.reset()
@@ -1392,18 +1391,21 @@ class NativeRvcEngine(
      */
     fun requestRoleHotSwap(
         targetRoleDir: File,
-        params: LiveVoiceParams? = null,
-        profileRev: String? = null,
+        params: LiveVoiceParams,
+        range: com.rvc.app.audio.RoleRange? = null,
         onFallback: (String) -> Unit,
     ): Boolean {
         if (!running) return false
         val current = activeGenerator ?: return false
+        val roleKey = com.rvc.app.audio.PitchRangeSession.keyOf(targetRoleDir)
         if (current.role.dir.absoluteFile == targetRoleDir.absoluteFile) {
             hotSwapCoordinator?.cancelPending()
-            params?.let { liveParamsCell.set(it) }
-            _hotSwapState.value = NativeHotSwapState.Applied(current.role.vid)
-            onStatus("已保持当前角色 ${current.role.vid}，音频流保持运行")
-            return true
+            // 作废之后不会再有切换落地；若在那之前恰好已经切走，就不是「保持」，往下按普通热切换换回来。
+            if (voiceBoard.returnToActive(roleKey, params, range)) {
+                _hotSwapState.value = NativeHotSwapState.Applied(current.role.vid)
+                onStatus("已保持当前角色 ${current.role.vid}，音频流保持运行")
+                return true
+            }
         }
         onStatus("正在后台加载角色 ${targetRoleDir.name}，音频流保持运行")
         val coordinator = hotSwapCoordinator ?: return false
@@ -1417,32 +1419,20 @@ class NativeRvcEngine(
                         onFallback(reason)
                     }
                 },
-                params = params,
-                paramsBase = params?.let { liveParams },
-                profileRev = profileRev,
+                voice = voiceBoard.request(roleKey, params, range),
             ),
         )
     }
 
     /**
-     * T-107 A1：同一角色的参考音高或声纹变了（不换生成器）。在调用方线程按新快照预建驱动，
-     * 只在当前生效的仍是该角色时原子替换；快照没变则不动（不无故清历史）。旧角色 / 迟到请求一律忽略。
+     * T-107 A1 / T-116 P2-A1：某个角色的标签、参考音高或声纹变了（不换生成器）。只更新它自己的快照：
+     * 正在出声就从下一块起生效，还在加载就随它一起生效；别的角色与更旧的修订一律忽略。
      */
-    fun updateRoleCenter(roleDir: File, roleRefHz: Float?, profileRev: String?): Boolean {
-        if (!running || !acoustic.tracker) return false
-        val session = activeGenerator ?: return false
-        if (session.role.dir.absoluteFile != roleDir.absoluteFile) return false
-        val center = RoleCenterPolicy.center(roleRefHz, null)
-        val key = RoleCenterPolicy.snapshotKey(session.role.vid, center, profileRev)
-        if (session.driver?.snapshotKey == key) return true
-        val next = AdaptiveFrameDriver.forRole(T, center, key, driverCounters)
-        session.driver = next
-        if (activeGenerator === session) frameDriver = next
-        return true
-    }
+    fun updateRoleRange(range: com.rvc.app.audio.RoleRange): Boolean = running && voiceBoard.updateRange(range)
 
     private fun loadGeneratorSession(request: NativeHotSwapRequest, generation: Long): GeneratorSession {
         val old = activeGenerator ?: throw NativeEngineException("热切换时原生引擎没有活动生成器")
+        val voice = request.voice ?: throw NativeEngineException("热切换请求没有带角色声音快照")
         ensureHotSwapCurrent(generation)
         // T-108 N2：切角色先退 A 的候选（等 run 真实退出、归还额度），加载期间最多 A-QDQ + B-QDQ 两张；
         // B 的候选在切换生效、A 退役后再按余量后台探测。
@@ -1496,16 +1486,10 @@ class NativeRvcEngine(
                 }.getOrNull()
             }
             ensureHotSwapCurrent(generation)
-            // T-107 A1：D1 驱动按目标角色在加载线程预建，随新生成器同一切换点生效；旧角色未退前不提前换音域。
-            val targetDriver = if (acoustic.tracker) {
-                val center = RoleCenterPolicy.center(runCatching { com.rvc.app.RoleReferenceProfiler.read(targetRole.dir)?.refF0Hz }.getOrNull(), null)
-                AdaptiveFrameDriver.forRole(T, center, RoleCenterPolicy.snapshotKey(targetRole.vid, center, request.profileRev), driverCounters)
-            } else null
             return GeneratorSession(
                 targetRole, owner, targetIndex, targetEmb,
                 frames = targetFrames, outputSampleRate = targetOutputRate,
-                params = request.params, paramsBase = request.paramsBase,
-                initialDriver = targetDriver,
+                voice = voice, serial = generatorSerial.incrementAndGet(),
             )
         } catch (t: Throwable) {
             runCatching { targetOwner?.close() }
@@ -1532,17 +1516,14 @@ class NativeRvcEngine(
             targetDeclaredEmbeddingDim = candidate.role.embHint,
             targetMeasuredEmbeddingDim = candidate.embeddingDim,
         )?.let { throw NativeEngineException(it) }
+        // T-116 P2-A1：移调 / 检索 / 保护 / 包络、C2 音域与 D1 驱动都在新会话自带的快照里，换这一个指针就同时生效。
         activeGenerator = candidate
+        voiceBoard.activate(candidate.voice)
         role = candidate.role
         index = candidate.index
         netGEmb = candidate.embeddingDim
         backendInUse = "CPU"
-        // 审查 B01：新角色的移调 / 检索 / 保护 / 包络与新生成器同一切换点发布；加载期间用户改过则以用户为准。
-        val nextParams = candidate.params
-        val baseParams = candidate.paramsBase
-        if (nextParams != null && baseParams != null) liveParamsCell.replaceIfSame(baseParams, nextParams)
-        frameDriver = candidate.driver
-        hotSwapCrossfadePending = true
+        swapFade.arm()
         probeCandidateLater(candidate)
         return old
     }
@@ -1716,8 +1697,6 @@ class NativeRvcEngine(
             try {
                 val serialBlock = serial
                 val t0 = System.nanoTime()
-                // 每块只读一次实时参数快照，整块（特征 + 合成 + 包络）使用同一组值。
-                val params = liveParams
                 // 门限用原声判断（RNNoise 降噪已在采集侧过滤底噪毛刺，此处保持用户 gateDb 不误切轻声人声）。
                 // 审查 B07：闭包内只用长度 adv，不再引用调用方的 hop 数组（submitHop 返回后调用方即可复写它）。
                 val decision = speechGate.inspect(win48, adv, config.gateDb)
@@ -1740,8 +1719,11 @@ class NativeRvcEngine(
                 val (generatorAtFeature, lease) = acquireActiveGeneratorLease()
                     ?: throw NativeEngineException("热切换/停止期间没有可租用的活动生成器")
                 generatorLease = lease
-                // T-107 A1：驱动跟着本块租到的生成器走——旧代已排队的块用旧驱动，新角色首块用新驱动（历史为空）。
-                val driver = generatorAtFeature.driver
+                // T-116 P2-A1：每块只在租到生成器之后读一次它自带的快照，整块（特征 + 合成 + 包络）用同一组
+                // 参数、C2 音域与 D1 驱动——旧角色的块读不到新角色的，新角色首块用自己的新驱动（历史为空）。
+                val voice = generatorAtFeature.voice.value
+                val params = voice.params
+                val driver = voice.driver
                 // 【声学 D1】追踪器要按帧调检索比例：开启时即使用户关了保护也保留原特征。
                 // 【声学 D2】耳语 / 气声要把检索清零：语气保留开启时同样保留原特征。
                 val prosody = acoustic.prosody
@@ -1791,7 +1773,7 @@ class NativeRvcEngine(
                 // 【声学 A2】F0 后处理 + 跨块连续（上一块已播出的帧原样承接）；protect、f0ToPitch 与相位累进都用这份结果。
                 if (formantShift) System.arraycopy(f0, 0, f0RawScratch, 0, T)
                 if (acoustic.f0Refine) f0Refiner.refine(f0, id, config.tier.block, T - XF_FR - config.tier.block)
-                // 【声学 C2】对数域音域软映射：角色模型锁舒适区（每块读一次会话配置，原地处理、零分配）。
+                // 【声学 C2】对数域音域软映射：角色模型锁舒适区（用本块快照里的配置，原地处理、零分配）。
                 // 【声学 D1】按帧动态磨合（默认关）：峰值置信度 + 帧能量驱动追踪器（用 C2 映射前的音高估计说话人音域）。
                 if (driver != null) {
                     val peaks = f0PeakCount
@@ -1801,12 +1783,16 @@ class NativeRvcEngine(
                         f0, frameConfidence, frameEnergy, params.pitchShift, params.indexRate, params.protect, params.rmsMix,
                     )
                 }
-                val rangeConfig = if (acoustic.rangeMap) com.rvc.app.audio.PitchRangeSession.config else null
+                val rangeConfig = if (acoustic.rangeMap) voice.range else null
                 if (rangeConfig != null) {
                     com.rvc.app.audio.PitchRangeSession.addKnee(com.rvc.app.audio.PitchRangeMapper.apply(f0, T, rangeConfig, params.pitchShift))
                 }
                 // 角色模型已由 C2 锁舒适区时不再叠加追踪器的防破音软拐点。
                 if (driver != null && rangeConfig == null) driver.applyPitch(f0)
+                // T-116 P2-A3：耳语 / 瞬态掩码不看有没有检索；保护权重（有原特征时）和 C3 清浊判定都用这一份。
+                if (hubOut.raw != null || formantShift) {
+                    speechMasks.update(prosody, transientGuard, f0, frameLowEnergy, frameEnergy, win48, UPP, prosodyCounters)
+                }
                 hubOut.raw?.let { raw ->
                     if (driver != null || frameWeighting || prosody || transientGuard) {
                         when {
@@ -1815,15 +1801,9 @@ class NativeRvcEngine(
                             else -> FrameWeights.flatWeights(f0, T, params.protect, frameProtectWeight)
                         }
                         // 【声学 D2】耳语 / 气声段：保护拉满、检索为 0。
-                        if (prosody) {
-                            prosodyCounters.whisperFrames += FrameWeights.whisperMask(f0, frameLowEnergy, T, frameWhisper)
-                            FrameWeights.applyWhisper(frameWhisper, T, frameProtectWeight)
-                        }
+                        if (prosody) FrameWeights.applyWhisper(speechMasks.whisper, T, frameProtectWeight)
                         // 【声学 D3】爆破音 / 清辅音瞬态：命中后 30ms 保护拉满、检索为 0。
-                        if (transientGuard) {
-                            prosodyCounters.transients += FrameWeights.transientMask(win48, frameEnergy, frameLowEnergy, T, UPP, frameTransient)
-                            FrameWeights.applyTransient(frameTransient, T, frameProtectWeight)
-                        }
+                        if (transientGuard) FrameWeights.applyTransient(speechMasks.transient, T, frameProtectWeight)
                         NativeProtect.applyWeights(phone, raw, hubertEmb, T, frameProtectWeight)
                     } else {
                         NativeProtect.applyFlat(phone, raw, hubertEmb, T, f0, params.protect)
@@ -1833,11 +1813,10 @@ class NativeRvcEngine(
                 val voicing = if (formantShift) voicingPool.next().also { slot ->
                     val peaks = f0PeakCount
                     for (i in 0 until T) frameConfidence[i] = if (peaks > 0) f0Peak[minOf(i + 1, peaks - 1)] else Float.NaN
-                    val raw = hubOut.raw != null
                     FormantVoicing.targets(
                         f0Refined = f0, f0Raw = f0RawScratch, lowEnergy = frameLowEnergy,
-                        whisper = if (prosody && raw) frameWhisper else null,
-                        transient = if (transientGuard && raw) frameTransient else null,
+                        whisper = if (prosody) speechMasks.whisper else null,
+                        transient = if (transientGuard) speechMasks.transient else null,
                         confidence = frameConfidence,
                         threshold = if (f0KindInUse == 1) acoustic.fcpeThreshold else RMVPE_THRESHOLD,
                         start = T - XF_FR - config.tier.block, count = slot.size, out = slot,
@@ -2205,36 +2184,29 @@ class NativeRvcEngine(
             else -> sola.fixedFade(tail, yFit, blockSamples, fadeIn, adaptive)
         }
         prevTail = spliced.nextTail
-        val isPublishedGenerator = generator === activeGenerator
-        val output = if (applyHotSwapTransition && hotSwapCrossfadePending && isPublishedGenerator) {
-            hotSwapCrossfadePending = false
-            if (outputTailValid) NativeHotSwapCrossfade.apply(outputTail, spliced.pcm) else spliced.pcm
-        } else {
-            spliced.pcm
+        val output = spliced.pcm
+        // T-116 P2-A4：先把本块自己的声音走完全部后级，再和旧角色的成品尾音淡化——旧尾音不会再过一遍增益 / C3 / 机架。
+        swapFade.finish(output, ownsFade = applyHotSwapTransition && generator === activeGenerator) {
+            // RMS 包络混合在合成线程、交给 onOutput 之前完成；rmsMix ≥ 0.999 时为零运算直通。
+            // T-107 A2：两条路径都用合成线程自有缓冲，每块零分配；平滑增益只在实验开关 + A4 对齐时走，
+            // 旁路、静音与换角色时从 0 dB 重新接入（T-116 P2-A2）。
+            if (!smoothedGain.applyBlock(output, inputEnvelope, rateFrames, generator.serial)) {
+                RmsEnvelopeMix.applyWith(output, inputEnvelope, rmsMix, synthOutEnv, synthGains)
+            }
+            // 【声学 C3】输出侧共振峰偏移（默认关）：倒谱包络弯折，用生成器 50ms 前视补齐帧，不增加延迟、不改音高。
+            // T-107 A3：按对应音频时刻做清浊渐变——掩码按 SOLA 位移对齐，稳定清音逐点等于干声，前视只读不改。
+            if (acoustic.formantShift) {
+                if (voicing != null) formantShifter.processBlend(output, output.size, spliced.nextTail, formantSt, voicing, config.tier.block, spliced.shift)
+                else formantShifter.process(output, output.size, spliced.nextTail, formantSt)
+            }
+            // 【声学 B1】后级机架：EQ / 压缩 / 混响 / 限幅作用在变声后的声音上（合成线程，原生零分配；没有后级时直通）。
+            if (detachedPostRack != null) detachedPostRack.processInPlace(output, output.size) else com.rvc.app.EchidnaRack.processPost(output, output.size)
         }
-        // RMS 包络混合在合成线程、交给 onOutput 之前完成；rmsMix ≥ 0.999 时为零运算直通。
-        // T-107 A2：两条路径都用合成线程自有缓冲，每块零分配；平滑增益只在实验开关 + A4 对齐时走。
-        if (rateFrames != null) smoothedGain.apply(output, inputEnvelope, rateFrames)
-        else RmsEnvelopeMix.applyWith(output, inputEnvelope, rmsMix, synthOutEnv, synthGains)
-        // 【声学 C3】输出侧共振峰偏移（默认关）：倒谱包络弯折，用生成器 50ms 前视补齐帧，不增加延迟、不改音高。
-        // T-107 A3：按对应音频时刻做清浊渐变——掩码按 SOLA 位移对齐，稳定清音逐点等于干声，前视只读不改。
-        if (acoustic.formantShift) {
-            if (voicing != null) formantShifter.processBlend(output, output.size, spliced.nextTail, formantSt, voicing, config.tier.block, spliced.shift)
-            else formantShifter.process(output, output.size, spliced.nextTail, formantSt)
-        }
-        // 【声学 B1】后级机架：EQ / 压缩 / 混响 / 限幅作用在变声后的声音上（合成线程，原生零分配；没有后级时直通）。
-        if (detachedPostRack != null) detachedPostRack.processInPlace(output, output.size) else com.rvc.app.EchidnaRack.processPost(output, output.size)
-        rememberOutputTail(output)
         return if (routeSynth.claim(seq)) onOutput(output) else 0
     }
 
-    /** Keep the final 30 ms, not the model overlap, for the next generator-boundary transition. */
-    private fun rememberOutputTail(pcm: FloatArray) {
-        outputTail.fill(0f)
-        val count = minOf(outputTail.size, pcm.size)
-        if (count > 0) System.arraycopy(pcm, pcm.size - count, outputTail, outputTail.size - count, count)
-        outputTailValid = true
-    }
+    /** 静音块也要更新成品尾音：静音之后切角色时不会淡入一段更早的声音。 */
+    private fun rememberOutputTail(pcm: FloatArray) = swapFade.remember(pcm)
 
     /**
      * 静音块：经合成线程送出（MicMask LiveRvc.kt:1903-1927 emitSilence 同款路由）。
@@ -2267,6 +2239,8 @@ class NativeRvcEngine(
                     prevTail = null
                     sola.reset()
                     if (acoustic.formantShift) formantShifter.reset()
+                    // T-116 P2-A2：静音之后平滑增益从 0 dB 重新接入。
+                    smoothedGain.reset()
                     // 【声学 B1】静音块也过后级：混响尾巴与压缩释放自然收尾，不在门限处被一刀切断。
                     if (detachedPostRack != null) detachedPostRack.processInPlace(output, output.size) else com.rvc.app.EchidnaRack.processPost(output, output.size)
                     rememberOutputTail(output)

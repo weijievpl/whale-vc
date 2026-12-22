@@ -97,7 +97,7 @@ class AdaptiveFrameDriverTest {
         assertFalse(AcousticTuning.EngineSwitches().tracker)
         val engine = File("src/main/java/com/rvc/app/nativeengine/NativeRvcEngine.kt").readText().replace("\r\n", "\n")
         // T-107 A1：冷启动按统一中心口径建驱动。
-        assertTrue("关闭时不建追踪器", engine.contains("frameDriver = if (acoustic.tracker) {") && engine.contains("AdaptiveFrameDriver.forRole(T, center,"))
+        assertTrue("关闭时不建追踪器", engine.contains("if (acoustic.tracker) AdaptiveFrameDriver.forRole(T, centerHz, snapshotKey, driverCounters) else null"))
         val feature = engine.substringAfter("fun submitHop(").substringAfter("featExec.execute {").substringBefore("synExec.execute {")
         assertTrue("开启时保留原特征", feature.contains("params.protect < 0.5f || driver != null"))
         val step = feature.indexOf("driver.step(")

@@ -83,8 +83,8 @@ class TransientGuardTest {
         val engine = File("src/main/java/com/rvc/app/nativeengine/NativeRvcEngine.kt").readText().replace("\r\n", "\n")
         val feature = engine.substringAfter("fun submitHop(").substringAfter("featExec.execute {").substringBefore("synExec.execute {")
         assertTrue(feature.contains("params.protect < 0.5f || driver != null || prosody || transientGuard"))
-        val transient = feature.indexOf("FrameWeights.applyTransient(frameTransient, T, frameProtectWeight)")
-        assertTrue("耳语之后、套用权重之前", transient > feature.indexOf("FrameWeights.applyWhisper(frameWhisper, T, frameProtectWeight)") &&
+        val transient = feature.indexOf("FrameWeights.applyTransient(speechMasks.transient, T, frameProtectWeight)")
+        assertTrue("耳语之后、套用权重之前", transient > feature.indexOf("FrameWeights.applyWhisper(speechMasks.whisper, T, frameProtectWeight)") &&
             transient < feature.indexOf("NativeProtect.applyWeights(phone, raw, hubertEmb, T, frameProtectWeight)"))
         assertTrue("报告时才拼字符串", engine.contains("telemetry?.updateAcousticDetail("))
         assertTrue(File("src/main/java/com/rvc/app/GlassSettingsScreen.kt").readText().contains("AcousticTuning.KEY_TRANSIENT, on"))

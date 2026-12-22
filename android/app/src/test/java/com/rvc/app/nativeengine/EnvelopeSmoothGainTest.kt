@@ -135,7 +135,8 @@ class EnvelopeSmoothGainTest {
         val engine = src("nativeengine/NativeRvcEngine.kt")
         assertTrue(engine.contains("val rateFrames = if (acoustic.envelopeSmooth && acoustic.rmsAlign && !RmsEnvelopeMix.isBypass(params.rmsMix)) {"))
         val emit = engine.substringAfter("private fun emit(").substringBefore("private fun rememberOutputTail(")
-        assertTrue("平滑路径与旧路径二选一", emit.contains("if (rateFrames != null) smoothedGain.apply(output, inputEnvelope, rateFrames)\n        else RmsEnvelopeMix.applyWith(output, inputEnvelope, rmsMix, synthOutEnv, synthGains)"))
+        assertTrue("平滑路径与旧路径二选一", emit.contains("if (!smoothedGain.applyBlock(output, inputEnvelope, rateFrames, generator.serial)) {\n                RmsEnvelopeMix.applyWith(output, inputEnvelope, rmsMix, synthOutEnv, synthGains)"))
+        assertTrue("静音块之后从 0 dB 重新接入", engine.substringAfter("val output = NativeSola.fadeOutToSilence(").substringBefore("onOutput(output)").contains("smoothedGain.reset()"))
         assertFalse("合成线程不再每块分配包络 / 增益数组", emit.contains("RmsEnvelopeMix.apply(output"))
         assertTrue("设置页有开关", src("GlassSettingsScreen.kt").contains("AcousticTuning.KEY_ENVELOPE_SMOOTH, on"))
     }
