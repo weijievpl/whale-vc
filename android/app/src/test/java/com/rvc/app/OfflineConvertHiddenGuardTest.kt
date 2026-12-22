@@ -36,19 +36,29 @@ class OfflineConvertHiddenGuardTest {
         assertFalse("开关与入口卡之间不得提前闭合", bus.substring(gate, call).contains("\n                        }"))
     }
 
-    @Test fun workshopDialogIsGatedToo() {
-        assertTrue(bus.contains("if (OfflineConvertFeature.ENTRY_VISIBLE && showOfflineConvert) {"))
-        assertEquals("工坊弹窗只有一处调用", 1, Regex("GlassOfflineConvertDialog\\(").findAll(bus).count())
+    @Test fun workshopTabAndContentAreGatedToo() {
+        val shell = src("GlassAppShell.kt")
+        assertTrue(shell.contains("val visible = entries.filter { it != WORKSHOP || OfflineConvertFeature.ENTRY_VISIBLE }"))
+        assertTrue(shell.contains("val tabs = GlassTab.visible"))
+        assertTrue(shell.contains("if (OfflineConvertFeature.ENTRY_VISIBLE) selectTab(tabs.indexOf(GlassTab.WORKSHOP))"))
+        val guard = "GlassTab.WORKSHOP -> if (OfflineConvertFeature.ENTRY_VISIBLE) {"
+        assertTrue(shell.contains(guard))
+        val content = shell.substringAfter(guard).trimStart()
+        assertTrue(content.startsWith("GlassOfflineWorkshop("))
+        assertEquals(1, Regex("GlassOfflineWorkshop\\(").findAll(shell).count())
+        assertTrue(bus.contains("onClick = onGoWorkshop"))
     }
 
     @Test fun noOtherScreenOpensTheWorkshopAndFlagIsPureJvm() {
         val root = File("src/main/java").let { if (it.exists()) it else File("android/app/src/main/java") }
         val callers = root.walkTopDown()
             .filter { it.isFile && it.extension == "kt" && it.name != "GlassOfflineConvert.kt" }
-            .filter { f -> f.readText().let { it.contains("OfflineConvertEntryCard(") || it.contains("GlassOfflineConvertDialog(") } }
-            .map { it.name }
+            .filter { f -> f.readText().let { it.contains("OfflineConvertEntryCard(") || it.contains("GlassOfflineWorkshop(") || it.contains("GlassOfflineConvertDialog(") } }
+            .map { it.name }.sorted()
             .toList()
-        assertEquals(listOf("GlassBusScreen.kt"), callers)
+        assertEquals(listOf("GlassAppShell.kt", "GlassBusScreen.kt"), callers)
+        assertFalse(bus.contains("GlassOfflineConvertDialog("))
+        assertFalse(bus.contains("GlassOfflineWorkshop("))
         assertFalse("开关保持纯 JVM", Regex("(?m)^\\s*import android\\.").containsMatchIn(src("OfflineConvertFeature.kt")))
     }
 }

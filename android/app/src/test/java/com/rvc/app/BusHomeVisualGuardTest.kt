@@ -44,6 +44,12 @@ class BusHomeVisualGuardTest {
         assertEquals("左右两栏与页面同一卡片间距", 3, Regex("Arrangement\\.spacedBy\\(BusHomeGeometry\\.SECTION_SPACING_DP\\.dp\\)").findAll(bus).count())
         assertFalse("页面不再残留 11dp 魔法间距", bus.contains("spacedBy(11.dp)"))
         assertTrue(bus.contains("GlassPalette.busRoleChipBg(selected)"))
+        assertTrue(bus.contains("BusParameterDeck(vm)"))
+        assertTrue(bus.contains("VoiceParamsSheet(vm, curRole.name)"))
+        assertTrue(bus.contains("floatingArt = true"))
+        assertTrue(bus.contains("style = WhaleType.Tabular"))
+        assertTrue(src("GlassWidgets.kt").contains("val inCol = GlassPalette.WaveInput"))
+        assertTrue(src("GlassWidgets.kt").contains("val endCol = GlassPalette.WaveEnd"))
         assertTrue(bus.contains("GlassPalette.busToggleRowRim(earbackEnabled)"))
         assertFalse("首页不再用 emoji 当图标", bus.contains("🎧"))
     }
@@ -51,7 +57,7 @@ class BusHomeVisualGuardTest {
     @Test fun controlsExposeRealSemantics() {
         assertTrue(bus.contains(".toggleable(value = earbackEnabled, role = Role.Switch)"))
         assertTrue(bus.contains("this.role = Role.Tab; this.selected = selected"))
-        assertTrue(bus.contains("onClickLabel = if (running) \"停止变声\" else \"开始变声\""))
+        assertTrue(bus.contains("onClickLabel = if (running) \"停止变声\" else if (curRole == null) \"选择音色\" else \"开始变声\""))
         assertTrue(bus.contains("onClickLabel = \"打开音色库\""))
         assertEquals(2, Regex("heightIn\\(min = BusHomeGeometry\\.TOUCH_TARGET_DP\\.dp\\)").findAll(bus).count())
     }
@@ -62,7 +68,7 @@ class BusHomeVisualGuardTest {
             "vm.setHalActive(false)", "vm.setHalActive(true)", "micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)",
             "vm.setEarbackEnabled(!earbackEnabled)", "vm.setCurrentRole(role.modelId)", "onClick = onGoVmic",
             "BusLiveWaveAndMeters(", "BusSignalChainCard(", "BusLiveTelemetryCard(", "OfflineConvertEntryCard(",
-            "GlassOfflineConvertDialog(", ".padding(contentPadding)", "{ onGoModel() }",
+            "onClick = onGoWorkshop", ".padding(contentPadding)", "{ onGoModel() }",
         )) assertTrue("缺少 $wired", bus.contains(wired))
     }
 

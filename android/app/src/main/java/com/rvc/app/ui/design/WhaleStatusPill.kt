@@ -67,11 +67,15 @@ fun WhaleStatusPill(
 
     Row(
         modifier = modifier
+            .then(
+                if (onClick != null) Modifier.defaultMinSize(minHeight = 48.dp)
+                    .clip(shape).clickable(role = Role.Button, onClick = onClick).padding(vertical = 7.dp)
+                else Modifier,
+            )
             .defaultMinSize(minHeight = 34.dp)
             .clip(shape)
-            .background(tint.copy(alpha = bgAlpha))
+            .background(GlassPalette.Surface).background(tint.copy(alpha = bgAlpha))
             .border(1.dp, tint.copy(alpha = borderAlpha), shape)
-            .then(onClick?.let { Modifier.clickable(role = Role.Button, onClick = it) } ?: Modifier)
             .padding(horizontal = WhaleTokens.Spacing.md.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,

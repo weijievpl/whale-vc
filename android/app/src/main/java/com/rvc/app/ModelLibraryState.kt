@@ -230,7 +230,7 @@ object ModelLibraryGeometry {
      * [FloatingBarGeometry.contentBottomDp]（胶囊占高 + 手势条 + 安全余量）作为基础留白。
      */
     const val PAGE_BASE_BOTTOM_DP = 28f
-    const val MINI_BAR_HEIGHT_DP = 64f
+    const val MINI_BAR_HEIGHT_DP = 70f
     const val MINI_BAR_GAP_DP = 10f
 
     /** 卡片上的 ⋯ 与 ▶：视觉圆 + 不小于 48dp 的触控区。 */
@@ -239,7 +239,7 @@ object ModelLibraryGeometry {
     const val PLAY_BUTTON_VISUAL_DP = 36f
 
     /** 【第二波 5a】搜索框右侧筛选胶囊与其浮层（浮层顶边在胶囊下方 8dp）。 */
-    const val FILTER_BUTTON_HEIGHT_DP = 44f
+    const val FILTER_BUTTON_HEIGHT_DP = 48f
     const val FILTER_POPUP_OFFSET_DP = FILTER_BUTTON_HEIGHT_DP + 8f
     const val FILTER_POPUP_MAX_WIDTH_DP = 340f
 

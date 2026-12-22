@@ -118,12 +118,16 @@ class ModelHubUiGuardTest {
         assertFalse(manifest.contains("VolumeKeyService"))
     }
 
-    @Test fun c6UnifiesThemePillShapeAndRoutesShizukuSelfTestWithoutFalseRedLoopback() {
+    @Test fun c6UnifiesThemeCardShapeAndRoutesShizukuSelfTestWithoutFalseRedLoopback() {
         val settings = source("GlassSettingsScreen.kt")
         val vm = source("RvcViewModel.kt")
         val vmic = source("GlassVmicScreen.kt")
-        assertTrue(settings.contains("val outerShape = GlassPalette.PillShape"))
-        assertTrue(settings.contains("val thumbShape = GlassPalette.PillShape"))
+        assertTrue(settings.contains("AstraThemeCards(themeMode)"))
+        val cards = source("AstraThemeCards.kt")
+        assertTrue(cards.contains(".clip(WhaleRadius.Large)"))
+        assertTrue(cards.contains(".border(if (selected) 2.dp else 1.dp,"))
+        assertTrue(cards.contains("GlassPalette.LineStrong, WhaleRadius.Large)"))
+        assertTrue(cards.contains("if (selected) AstraCheck()"))
         assertTrue(vm.contains("ShizukuSelfTestPolicy.evaluate("))
         assertTrue(vmic.contains("按需待命：目标 App 开麦时自动接管注入轨"))
     }

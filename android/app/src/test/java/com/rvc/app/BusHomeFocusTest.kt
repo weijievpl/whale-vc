@@ -20,7 +20,14 @@ class BusHomeFocusTest {
         assertEquals("音调 +2 · 音色度 75% · 音量比 80%", BusHomeCopy.paramsLine(2, 0.75f, 0.8f))
         assertEquals("音调 -3 · 音色度 0% · 音量比 100%", BusHomeCopy.paramsLine(-3, 0f, 1f))
         assertEquals("音调 0 · 音色度 0% · 音量比 100%", BusHomeCopy.paramsLine(0, Float.NaN, 3f))
-        assertTrue(bus.contains("BusHomeCopy.paramsLine(vm.paramsKey(), vm.paramsIdx(), vm.paramsRms())"))
+        val deck = File("src/main/java/com/rvc/app/AstraBusControls.kt").readText()
+        assertTrue(deck.contains("BusHomeCopy.paramsLine(vm.paramsKey(), vm.paramsIdx(), vm.paramsRms())"))
+        assertTrue(deck.contains("contentDescription = summary"))
+        assertTrue(deck.contains("val value = voiceReadout(vm)"))
+        val numbers = AstraVoiceReadout(12, .5f, .3f, .33f)
+        assertEquals("+12", numbers.signedPitch)
+        assertEquals("50", numbers.indexPercent)
+        assertEquals("30", numbers.rmsPercent)
         assertFalse("不再是三颗参数胶囊", bus.contains("ParamChip("))
     }
 
@@ -48,7 +55,7 @@ class BusHomeFocusTest {
     @Test
     fun theBigButtonIsTheOnlyPrimaryFocus() {
         assertFalse("引导文案不再抢主色", bus.contains("Text(\"点击前往音色广场下载免费音色\", fontSize = WhaleType.Caption, color = GlassPalette.Primary)"))
-        assertTrue(bus.contains("text = if (running) \"停止变声\" else \"一键变声\""))
+        assertTrue(bus.contains("text = if (running) \"停止变声\" else if (curRole == null) \"选择音色\" else \"一键变声\""))
         assertTrue(bus.contains(".heroCtaSurface(running = running, fault = heroFault"))
         assertTrue("真实接线仍在", bus.contains("vm.setHalActive(true)") && bus.contains("vm.setHalActive(false)"))
     }

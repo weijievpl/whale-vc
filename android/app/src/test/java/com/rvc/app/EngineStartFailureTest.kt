@@ -57,7 +57,14 @@ class EngineStartFailureTest {
         val bus = src("GlassBusScreen.kt")
         assertTrue(bus.contains("val startFailure = BusStatusProjection.startFailure(running, starting, engineStartError)"))
         assertTrue(bus.contains("failedLabel != null -> failedLabel"))
-        assertTrue("原因整句常驻 Hero", bus.contains("EngineStartFailure.heroDetail(startFailure),\n") && bus.contains("color = GlassPalette.Danger,\n                                                maxLines = 3,"))
+        assertTrue("原因整句常驻总线", bus.contains("detail = EngineStartFailure.heroDetail(startFailure),"))
+        val banner = src("AstraBusControls.kt").substringAfter("internal fun BusFailureBanner(").substringBefore("\n}\n")
+        assertTrue(banner.contains("Text(detail,") && banner.contains("color = GlassPalette.Danger"))
+        assertTrue(banner.contains("liveRegion = LiveRegionMode.Polite"))
+        assertTrue("整句可换行且不可截断", !banner.contains("maxLines") && !banner.contains("Ellipsis"))
+        val shell = src("GlassAppShell.kt")
+        assertTrue(shell.contains("onBusPage && engineStartError != null && noticeText == engineStartError"))
+        assertTrue(shell.contains("visible = noticeText != null && !inlineFailure"))
         assertTrue(bus.contains("val scopeModeLabel = startProgress ?: startFailureLabel ?: when {"))
     }
 

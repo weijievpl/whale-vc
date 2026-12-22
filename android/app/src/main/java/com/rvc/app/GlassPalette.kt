@@ -1,5 +1,8 @@
 package com.rvc.app
 
+import androidx.compose.ui.graphics.toArgb
+import com.rvc.app.ui.design.WhaleDynamicPalettePolicy
+
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -75,12 +78,12 @@ object GlassPalette {
     var Danger: Color by mutableStateOf(Color(0xFFFF4D4F))
         private set
     /** 全 App 唯一主色：主按钮不再随着模型强调色各自变成不同橙色。 */
-    var Primary: Color by mutableStateOf(Color(0xFFEC6A4A))
+    var Primary: Color by mutableStateOf(Color(ThemeAccentResolver.SEA_DARK_PRIMARY_ARGB))
         private set
     var Info: Color by mutableStateOf(Color(0xFF5B7CF0))
         private set
 
-    /** 当前材料皮肤。仅 Settings 修改；所有 Glass* 组件读取它即时换色。 */
+    /** 当前材料皮肤。所有 Glass* 组件读取它即时换色。 */
     var skin: String by mutableStateOf("frost")
         private set
     var themeMode: String by mutableStateOf("dark")
@@ -103,12 +106,54 @@ object GlassPalette {
         Color(0xFFD56BFF), Color(0xFFFFB020),
     )[index.mod(5)]
 
-    /**
-     * 当前材质展示的强调色。哑光保留模型换色，但向陶土琥珀收敛，避免在棕色
-     * 底材上突然跳出高饱和蓝紫；工程和磨砂保持模型原色。
-     */
-    /** 角色色仅用于 Aurora/封面；所有可操作控件固定使用珊瑚主色。 */
+    /** 角色色只给封面与背景。操作色始终按设置和当前主题解析。 */
     fun displayAccent(): Color = Primary
+
+    /** Primary remains the user's exact swatch. Small text gets a separate, contrast-tested ink. */
+    var PrimaryInk: Color by mutableStateOf(Ink)
+        private set
+    private var seaDefault by mutableStateOf(false)
+    val ActionTop: Color get() = if (!seaDefault) Primary else if (isLight()) Color(0xFF285DEA) else Color(0xFF96E3FF)
+    val ActionBottom: Color get() = if (!seaDefault) Primary else if (isLight()) Color(0xFF084CD0) else Color(0xFF87B7FF)
+    val ActionInk: Color get() = if (!seaDefault) OnPrimary else if (isLight()) Color.White else Color(0xFF081F43)
+    val HeroBase: Color get() = if (skin != "frost") Surface else if (isLight()) Color(0xFFE8F4FF) else Color(0xFF142C53)
+    val HeroArc: Color get() = if (skin != "frost") SurfaceAlt else if (isLight()) Color(0xFFB2E2FF) else Color(0xFF11549A)
+    val HeroLake: Color get() = if (skin != "frost") SurfaceAlt else if (isLight()) Color(0xFFDDDFFF) else Color(0xFF332B70)
+    val WaveInput: Color get() = if (isLight()) Color(0xFF078D98) else Color(0xFF3FE7B2)
+    val WaveOutput: Color get() = if (isLight()) Color(0xFF1859FF) else Color(0xFF5BDCFF)
+    val WaveEnd: Color get() = if (isLight()) Color(0xFF744AF6) else Color(0xFFBC97FF)
+    val SkyTop: Color get() = if (isLight()) Color(0xFFDFF6FF) else Color(0xFF174073)
+    val GlassEdge: Color get() = Color.White.copy(alpha = if (isLight()) .76f else .24f)
+    val ArtShadow: Color get() = if (isLight()) Color(0x39254998) else Color(0x7703132B)
+    // A swatch records a single explicit sRGB value. The adaptive default lives in the resolver.
+    fun buttonSwatches(): List<Color> = listOf(
+        Color(ThemeAccentResolver.DEFAULT_PRIMARY_ARGB), accentForRole(0), accentForRole(2),
+        accentForRole(3), accentForRole(4), ThemeSwatchRose,
+    )
+    fun swatchInk(color: Color): Color = Color(SeaLegibility.onFill(color.toArgb()))
+    val CalmSurface: Color get() = Color(WhaleDynamicPalettePolicy.blendArgb(Surface.toArgb(), Primary.toArgb(), .12f))
+    val ErrorSurface: Color get() = lerp(Surface, Danger, .07f)
+    val ReadySurface: Color get() = lerp(Surface, Ok, .09f)
+    val ButtonAlertInk: Color get() = Color(SeaLegibility.onFill(Danger.toArgb()))
+
+    /** Static art is separate from semantic status colors and custom role photos. */
+    fun sculptureColors(index: Int): Pair<Color, Color> {
+        val light = isLight()
+        return when (index) {
+            1 -> if (light) Color(0xFFF6EEFF) to Color(0xFFC6BBFF) else Color(0xFF423478) to Color(0xFF6C4195)
+            2 -> if (light) Color(0xFFFFF2E4) to Color(0xFFFFC2AC) else Color(0xFF63364A) to Color(0xFF905036)
+            3 -> if (light) Color(0xFFFFF1F4) to Color(0xFFFFBDD4) else Color(0xFF6E305B) to Color(0xFF903D6A)
+            4 -> if (light) Color(0xFFDDFAFF) to Color(0xFFB5BCFA) else Color(0xFF1A566C) to Color(0xFF2D3D90)
+            5 -> if (light) Color(0xFFEEFFF6) to Color(0xFFA8EADF) else Color(0xFF144F5F) to Color(0xFF126775)
+            else -> if (light) SkyTop to Color(0xFFB5CEFF) else SkyTop to Color(0xFF403989)
+        }
+    }
+
+    fun sky(day: Boolean) = if (day) Color(0xFF81D0FD) to Color(0xFFE8EEFF)
+        else Color(0xFF162047) to Color(0xFF625CD5)
+    fun ocean(day: Boolean) = if (day) Color(0xFF4070EC) else Color(0xFF2438A0)
+    fun sun(day: Boolean) = if (day) Color(0xFFFFF2B7) else Color(0xFFFDFAFF)
+
 
     /**
      * 主题唯一写入口（PR-D2a）：只由 GlassAppShell 在子页面读取 token 之前调用一次。
@@ -179,8 +224,32 @@ object GlassPalette {
                     Info = Color(0xFF8CA4D4)
                 }
             }
+            if (s == "frost") {
+                Surface = if (light) Color.White else Color(0xFF12223A)
+                SurfaceAlt = if (light) Color(0xFFEAF0F8) else Color(0xFF1C304C)
+                Ink = if (light) Color(0xFF101F39) else Color(0xFFF4F8FF)
+                Ink2 = if (light) Color(0xFF354766) else Color(0xFFD9E6FF)
+                Ink3 = if (light) Color(0xFF516381) else Color(0xFFB3C5E1)
+                Line = if (light) Color(0xFFDCE5F0) else Color(0xFF2C4363)
+                LineStrong = if (light) Color(0xFFDCE5F2) else Color(0xFF334D6E)
+                Danger = if (light) Color(0xFF9B2539) else Color(0xFFFFB7C1)
+                Ok = if (light) Color(0xFF00624C) else Color(0xFF82F6D2)
+                Bg = if (light) Color(0xFFF1F5FB) else Color(0xFF081425)
+            }
             Primary = Color(accent.primary)
             OnPrimary = Color(accent.onPrimary)
+            seaDefault = s != "clay" && accent.source == ThemeAccentTokens.Source.SKIN_DEFAULT
+            // Compute once per theme, never in the meter draw path.
+            val backgrounds = intArrayOf(Bg.toArgb(), Surface.toArgb(), SurfaceAlt.toArgb(), HeroBase.toArgb())
+            val baseInk = Ink.toArgb()
+            fun readable(color: Color) = Color(SeaLegibility.onCards(color.toArgb(), baseInk, backgrounds))
+            PrimaryInk = readable(Primary)
+            Ink3 = readable(Ink3)
+            Ink2 = readable(Ink2)
+            Danger = readable(Danger)
+            Ok = readable(Ok)
+            Warn = readable(Warn)
+            Info = readable(Info)
         }
     }
 
@@ -199,7 +268,7 @@ object GlassPalette {
     const val RIc = 50
     const val RBtn = 50
     /** Hero / cover cards remain large rounded rectangles, never capsules. */
-    const val RHero = 30
+    const val RHero = 28
     const val RBig = 24
 
     // ============ 动画曲线（原型 cubic-bezier 提取） ============
@@ -312,7 +381,7 @@ object GlassPalette {
     fun warnRim(): Color = Warn.copy(alpha = if (themeMode == "light") .38f else .48f)
     fun dangerSoft(): Color = Danger.copy(alpha = if (themeMode == "light") .11f else .17f)
     fun dangerRim(): Color = Danger.copy(alpha = if (themeMode == "light") .40f else .52f)
-    fun primarySoft(): Color = Primary.copy(alpha = if (themeMode == "light") .12f else .18f)
+    fun primarySoft(): Color = Primary.copy(alpha = if (themeMode == "light") .12f else .16f)
     fun primaryRim(): Color = Primary.copy(alpha = if (themeMode == "light") .38f else .48f)
 
     /** 内凹仪器槽（WaveScope / DSP 曲线 / 参数微芯片 / 延迟时间轴） */
@@ -335,20 +404,10 @@ object GlassPalette {
     fun wellTopShade(): Color = if (themeMode == "light") Color(0x161B2340) else Color(0x52000000)
 
     /** Hero 启停主按钮的双态高对比渐变 token */
-    fun heroStartTop(): Color = lerp(Primary, Color.White, .14f)
-    fun heroStartBottom(): Color = lerp(Primary, Color(0xFF7A1E0A), .10f)
-    fun heroStopTop(): Color = when {
-        skin == "clay" && themeMode == "light" -> Color(0xFF3E2921)
-        skin == "clay" -> Color(0xFF432820)
-        themeMode == "light" -> Color(0xFF1F2330)
-        else -> Color(0xFF282026)
-    }
-    fun heroStopBottom(): Color = when {
-        skin == "clay" && themeMode == "light" -> Color(0xFF281A14)
-        skin == "clay" -> Color(0xFF2B1813)
-        themeMode == "light" -> Color(0xFF12151E)
-        else -> Color(0xFF191419)
-    }
+    fun heroStartTop(): Color = ActionTop
+    fun heroStartBottom(): Color = ActionBottom
+    fun heroStopTop(): Color = ActionTop
+    fun heroStopBottom(): Color = ActionBottom
     fun heroStopRim(): Color = if (themeMode == "light") Color(0x2EFFFFFF) else Primary.copy(alpha = .58f)
 
     /** 三材质独立圆角语言：工程采用精密仪器收紧圆角，磨砂与哑光保留柔和圆润 */
@@ -384,7 +443,7 @@ object GlassPalette {
         else -> Primary.copy(alpha = if (themeMode == "light") .34f else .46f)
     }
 
-    fun bottomNavSelectedTint(): Color = Primary
+    fun bottomNavSelectedTint(): Color = PrimaryInk
 
     /** 底栏「总线」运行点的描边：与底栏底色拉开一圈，浅色白边、深色取页面底色。 */
     fun bottomNavDotRim(): Color = if (themeMode == "light") Color.White else Bg
@@ -553,7 +612,6 @@ object GlassPalette {
         )
     }
 
-    /** 底部液态胶囊基底：高透玻璃微折射渐变。 */
     /**
      * 悬浮底栏胶囊底色。【镂空悬浮底栏】页面内容会从胶囊背后穿过，所以浅 / 深色两端都不低于
      * [FloatingBarGeometry.CAPSULE_SURFACE_ALPHA]：顶端只保留一点提亮的高光层次，图标与文字始终压得住。
@@ -569,7 +627,7 @@ object GlassPalette {
     } else {
         Brush.verticalGradient(
             colors = listOf(
-                lerp(Surface, Color.White, 0.10f).copy(alpha = FloatingBarGeometry.CAPSULE_SURFACE_ALPHA),
+                SurfaceAlt.copy(alpha = FloatingBarGeometry.CAPSULE_SURFACE_ALPHA),
                 Surface.copy(alpha = FloatingBarGeometry.CAPSULE_SURFACE_ALPHA),
             ),
         )
@@ -579,8 +637,8 @@ object GlassPalette {
     fun floatingBarShadow(): Color = miniBarShadow()
 
     // ===== 【去 AI 味 G1】分组列表与层级（深浅色都由皮肤基础色派生，不新增裸 ARGB） =====
-    /** 分组底面：液态玻璃沿用卡片渐变，其余皮肤为实色 Surface。 */
-    fun groupSurfaceBrush(): Brush = if (isLiquidGlass()) liquidGlassCardBrush() else SolidColor(Surface)
+    /** 分组底面使用实色，始终隔离用户照片与滚动内容。 */
+    fun groupSurfaceBrush(): Brush = SolidColor(Surface)
     /** 浅色不描边、只靠底色分层；深色留极弱描边。 */
     fun groupRim(): Color = if (WhaleGroupPolicy.drawsRim(isLight())) Line else Color.Transparent
     fun rowDivider(): Color = Line
@@ -592,7 +650,7 @@ object GlassPalette {
 
     /** 录音机：录制键实底（红）与字色、波形柱、播放头与时间刻度（只从皮肤基础色派生，深浅两套随之切换）。 */
     fun recordButtonFill(): Color = Danger
-    fun recordButtonInk(): Color = OnPrimary
+    fun recordButtonInk(): Color = ButtonAlertInk
     fun waveformBar(): Color = Ink.copy(alpha = if (isLight()) .55f else .62f)
     fun waveformPlayhead(): Color = Danger
     fun waveformTick(): Color = Ink3
@@ -605,15 +663,9 @@ object GlassPalette {
     )
 
     /** 底部滑动液态水滴内层高光渐变。 */
-    fun liquidLensFillBrush(): Brush = if (themeMode == "light") {
-        Brush.verticalGradient(
-            colors = listOf(Color(0xB8FFFFFF), Primary.copy(alpha = 0.18f), primarySoft()),
-        )
-    } else {
-        Brush.verticalGradient(
-            colors = listOf(Color(0x38FFFFFF), Primary.copy(alpha = 0.24f), primarySoft()),
-        )
-    }
+    fun liquidLensFillBrush(): Brush = Brush.verticalGradient(
+        listOf(Surface, CalmSurface, Primary.copy(alpha = .15f)),
+    )
 
     /** 底部滑动液态水滴镜面光边。 */
     fun liquidLensRimBrush(): Brush = if (themeMode == "light") {
@@ -635,7 +687,7 @@ object GlassPalette {
     /** 四团柔光：浅色 珊瑚桃 / 天空冰蓝 / 薰衣草 / 薄荷；深色为深邃微极光。 */
     fun frostFogBlobs(): List<FrostFogTokens.Blob> =
         if (themeMode == "light") FrostFogTokens.LIGHT_BLOBS else FrostFogTokens.DARK_BLOBS
-    fun frostFogColor(blob: FrostFogTokens.Blob): Color = Color(blob.argb).copy(alpha = blob.alpha)
+    fun frostFogColor(blob: FrostFogTokens.Blob): Color = Color(blob.argb).copy(alpha = blob.alpha * .26f)
 
     // ===================== 模型库（PR-D2b）：浅色/深色各一套 =====================
     // 全部是纯色/半透明色，不使用任何离屏模糊（120Hz 红线）。
@@ -646,28 +698,28 @@ object GlassPalette {
     fun libraryCardSurface(): Color = Surface
     fun libraryCardRim(): Color = LineStrong
     /** 选中态：主色描边 + 左上角勾选徽标。 */
-    fun librarySelectedRim(): Color = Primary
+    fun librarySelectedRim(): Color = PrimaryInk
     fun librarySelectedBadgeBg(): Color = Primary
     fun librarySelectedBadgeInk(): Color = OnPrimary
     /** 封面上 ⋯ / ▶ 的半透明托底与前景（白字压在黑托底上，深浅色对比都足够）。 */
-    fun libraryMenuButtonBg(): Color = Color.Black.copy(alpha = if (isLight()) .26f else .34f)
-    fun libraryPlayButtonBg(): Color = Color.Black.copy(alpha = if (isLight()) .30f else .40f)
+    fun libraryMenuButtonBg(): Color = Color.Black.copy(alpha = .64f)
+    fun libraryPlayButtonBg(): Color = Color.Black.copy(alpha = .64f)
     fun libraryPlayingButtonBg(): Color = Primary
     fun libraryCoverButtonInk(): Color = Color.White
     fun libraryPlayingButtonInk(): Color = OnPrimary
     /** 【第二波 5b】下载中封面压暗遮罩与进度环轨道（环与百分比用 libraryCoverButtonInk）。 */
-    fun libraryCoverDim(): Color = Color.Black.copy(alpha = if (isLight()) .42f else .52f)
+    fun libraryCoverDim(): Color = Color.Black.copy(alpha = .64f)
     fun libraryProgressTrack(): Color = Color.White.copy(alpha = .28f)
     /** 「＋ 导入模型」虚线卡。 */
     fun libraryImportTileBg(): Color = Primary.copy(alpha = if (isLight()) .05f else .07f)
     fun libraryImportTileDash(): Color = Ink3.copy(alpha = if (isLight()) .55f else .45f)
-    fun libraryImportTileInk(): Color = Primary
+    fun libraryImportTileInk(): Color = PrimaryInk
     /** 分类筛选胶囊。 */
     fun filterChipBg(): Color = SurfaceAlt
     fun filterChipRim(): Color = Line
     fun filterChipSelectedBg(): Color = Primary.copy(alpha = if (isLight()) .13f else .16f)
     fun filterChipSelectedRim(): Color = Primary.copy(alpha = .70f)
-    fun filterChipSelectedInk(): Color = Primary
+    fun filterChipSelectedInk(): Color = PrimaryInk
     /** 三段来源切换的选中块。 */
     fun segmentTrackBg(): Color = SurfaceAlt
     fun segmentSelectedBg(): Color = Primary.copy(alpha = if (isLight()) .16f else .22f)
@@ -675,7 +727,7 @@ object GlassPalette {
     fun searchFieldBg(): Color = SurfaceAlt
     fun searchFieldRim(): Color = Line
     /** 底部悬浮「当前音色」迷你条：半透明实色 + 描边 + 阴影，无模糊。 */
-    fun miniBarBg(): Color = Surface.copy(alpha = if (isLight()) .95f else .92f)
+    fun miniBarBg(): Color = Surface
     fun miniBarRim(): Color = LineStrong
     fun miniBarShadow(): Color = Color.Black.copy(alpha = if (isLight()) .14f else .45f)
     /** 音色参数底部弹层。 */
@@ -727,19 +779,11 @@ object GlassPalette {
     // ===================== 总线首页（阶段 2-3）：与模型库同一套卡片语言 =====================
     // 全部派生自皮肤相关的基础 token（Surface / Line / Primary…），浅深色与三套皮肤自动适配；无模糊。
 
-    /** 一键变声主按钮上的文字 / 图标：压在主色渐变或深色运行条上，深浅色都用白。 */
-    fun busCtaInk(): Color = Color.White
-    /** 主按钮左侧图标托底：待命态白色微透，运行 / 故障态取对应语义色。 */
-    fun busCtaGlyphWell(running: Boolean, fault: Boolean): Color = when {
-        fault -> Danger.copy(alpha = .24f)
-        running -> Primary.copy(alpha = .24f)
-        else -> Color.White.copy(alpha = .22f)
-    }
-    fun busCtaGlyphInk(running: Boolean, fault: Boolean): Color = when {
-        fault -> Danger
-        running -> Primary
-        else -> busCtaInk()
-    }
+    /** 主按钮前景在渐变的两端都要清楚。热态用停止图标，不用低对比的同色圆点。 */
+    fun busCtaInk(): Color = ActionInk
+    fun busCtaGlyphWell(running: Boolean, fault: Boolean): Color =
+        ActionInk.copy(alpha = if (fault) .20f else if (running) .14f else .10f)
+    fun busCtaGlyphInk(running: Boolean, fault: Boolean): Color = ActionInk
     /** 当前音色大封面的状态光晕：故障红 / 运行绿 / 待命同模型库常态描边。 */
     fun busCoverHalo(running: Boolean, fault: Boolean): Color = when {
         fault -> Danger
@@ -825,7 +869,8 @@ data class ThemeAccentTokens(val primary: Int, val onPrimary: Int, val source: S
  * 对比度不足时只换 onPrimary，不改写用户点的颜色；照片取色是推断值，才做亮度协调。
  */
 object ThemeAccentResolver {
-    const val DEFAULT_PRIMARY_ARGB: Int = 0xFFEC6A4A.toInt()
+    const val DEFAULT_PRIMARY_ARGB: Int = 0xFF235BE1.toInt()
+    const val SEA_DARK_PRIMARY_ARGB: Int = 0xFF98D8FF.toInt()
     const val CLAY_LIGHT_PRIMARY_ARGB: Int = 0xFFC96749.toInt()
     const val CLAY_DARK_PRIMARY_ARGB: Int = 0xFFDF8556.toInt()
     private const val OPAQUE: Int = 0xFF000000.toInt()
@@ -833,6 +878,7 @@ object ThemeAccentResolver {
     fun skinDefaultPrimary(skin: String, light: Boolean): Int = when {
         skin == "clay" && light -> CLAY_LIGHT_PRIMARY_ARGB
         skin == "clay" -> CLAY_DARK_PRIMARY_ARGB
+        !light -> SEA_DARK_PRIMARY_ARGB
         else -> DEFAULT_PRIMARY_ARGB
     }
 
@@ -856,7 +902,7 @@ object ThemeAccentResolver {
                 source = ThemeAccentTokens.Source.SKIN_DEFAULT
             }
         }
-        val onPrimary = com.rvc.app.ui.design.WhaleDynamicPalettePolicy.bestOnColorArgb(primary)
+        val onPrimary = SeaLegibility.onFill(primary)
         return ThemeAccentTokens(primary, onPrimary, source)
     }
 }
@@ -920,5 +966,22 @@ object FrostFogTokens {
         val longDst = Math.round(longSrc.toDouble() * shortDst / shortSrc).toInt()
             .coerceIn(shortDst, BAKE_MAX_LONG_SIDE_PX.coerceAtLeast(shortDst))
         return if (w <= h) shortDst to longDst else longDst to shortDst
+    }
+}
+/** All inputs are opaque sRGB ARGB. Shared by theme application and local JVM guards. */
+internal object SeaLegibility {
+    private const val DARK = 0xFF000000.toInt()
+    private const val LIGHT = 0xFFFFFFFF.toInt()
+
+    fun onFill(fill: Int): Int = WhaleDynamicPalettePolicy.bestOnColorArgb(fill, DARK, LIGHT)
+
+    fun onCards(seed: Int, ink: Int, surfaces: IntArray): Int {
+        val policy = WhaleDynamicPalettePolicy
+        val checks = surfaces.flatMap { listOf(it, policy.blendArgb(it, seed, .16f)) }
+        for (i in 0..32) {
+            val value = policy.blendArgb(seed, ink, i / 32f)
+            if (checks.all { policy.contrastRatio(value, it) >= 4.55 }) return value
+        }
+        return ink
     }
 }

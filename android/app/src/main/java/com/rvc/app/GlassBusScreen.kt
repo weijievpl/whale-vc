@@ -1,14 +1,10 @@
 package com.rvc.app
 
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
-import android.content.pm.PackageManager
-import android.Manifest
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -46,22 +42,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -72,10 +60,15 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.rvc.app.ui.design.WhaleGlyphIcon
-import com.rvc.app.ui.design.WhaleGlyph
-import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.rvc.app.ui.design.WhaleGlyph
+import com.rvc.app.ui.design.WhaleGlyphIcon
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
 
 /**
@@ -93,6 +86,8 @@ fun GlassBusScreen(
     contentPadding: androidx.compose.foundation.layout.PaddingValues,
     onGoModel: () -> Unit,
     onGoRack: () -> Unit = {},
+    onGoWorkshop: () -> Unit,
+    onGoSettings: () -> Unit,
     onGoVmic: () -> Unit = {},
     vm: RvcViewModel = viewModel(),
 ) {
@@ -118,7 +113,7 @@ fun GlassBusScreen(
     val offlineConvert by vm.offlineConvert.collectAsStateWithLifecycle()
     val engineStartStatus by vm.engineStartStatus.collectAsStateWithLifecycle()
     val engineStartError by vm.engineStartError.collectAsStateWithLifecycle()
-    var showOfflineConvert by remember { mutableStateOf(false) }
+    var editVoice by remember(currentRoleId) { mutableStateOf(false) }
 
     val running = halActive
     val isNormalMode = injectMode == com.rvc.app.inject.InjectMode.NORMAL
@@ -135,25 +130,14 @@ fun GlassBusScreen(
     val heroFault = BusStatusProjection.heroFault(injectFault, startProgress)
     // T-101：启动失败常驻显示（不是静默回到「待命」），直到下一次启动或改档位。
     val startFailure = BusStatusProjection.startFailure(running, starting, engineStartError)
-    val heroClay = GlassPalette.skin == "clay"
+    val tier by vm.nativeTierSetting.collectAsStateWithLifecycle()
     val light = GlassPalette.themeMode == "light"
     val reduceMotion = LocalGlassReduceMotion.current
-    val curRole = roles.firstOrNull { it.modelId == currentRoleId } ?: roles.firstOrNull()
+    val curRole = roles.firstOrNull { it.modelId == currentRoleId }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
 
-    val heroBorder by animateColorAsState(
-        targetValue = when {
-            heroClay -> Color.Transparent
-            heroFault || startFailure != null -> GlassPalette.Danger.copy(alpha = .55f)
-            running -> GlassPalette.Primary.copy(alpha = .50f)
-            else -> GlassPalette.frostHeroRim()
-        },
-        animationSpec = if (reduceMotion) snap() else tween(450),
-        label = "hero-border",
-    )
-
     // 【去 AI 味 G4】示波器标签只说人话：不再到处挂采样率。
-    // T-106：图例只放极短状态字（「启动失败」/「已中断」），整句原因只在 Hero 红字里出现一次。
+    // T-106：图例只放极短状态字（「启动失败」/「已中断」），整句原因只在常驻报错卡里出现一次。
     val startFailureLabel = startFailure?.let(EngineStartFailure::shortLabel)
     val scopeModeLabel = startProgress ?: startFailureLabel ?: when {
         !running -> "待命"
@@ -161,12 +145,16 @@ fun GlassBusScreen(
         else -> UserFacingLabels.executionPath(engineMode)
     }
 
+    val pageScroll = rememberScrollState()
+    LaunchedEffect(startFailure) {
+        if (startFailure != null) pageScroll.scrollTo(0)
+    }
     androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val screenWidthDp = maxWidth.value.toInt()
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(pageScroll)
                 .padding(contentPadding)
                 .padding(horizontal = BusHomeGeometry.PAGE_SIDE_PADDING_DP.dp),
             verticalArrangement = Arrangement.spacedBy(BusHomeGeometry.SECTION_SPACING_DP.dp),
@@ -181,58 +169,25 @@ fun GlassBusScreen(
                 widthDp = screenWidthDp,
                 left = {
                     Column(verticalArrangement = Arrangement.spacedBy(BusHomeGeometry.SECTION_SPACING_DP.dp)) {
-                        val heroElevation by animateDpAsState(
-                            targetValue = when {
-                                running -> 16.dp
-                                heroClay -> 10.dp
-                                else -> 0.dp
-                            },
-                            animationSpec = if (reduceMotion) snap() else tween(450),
-                            label = "hero-elevation",
-                        )
-                        GlassEntrance(1) {
-                            val heroRadDp = GlassPalette.heroRadius().dp
-                            val heroShape = com.kyant.capsule.ContinuousRoundedRectangle(
-                                heroRadDp,
-                                continuity = com.kyant.capsule.continuities.G2Continuity(),
+                        if (startFailure != null && startFailureLabel != null) {
+                            val canSwitch = standardTierAction(startFailure, tier)
+                            BusFailureBanner(
+                                title = startFailureLabel,
+                                detail = EngineStartFailure.heroDetail(startFailure),
+                                suggestStandard = canSwitch,
+                                onPrimary = {
+                                    if (canSwitch && !vm.halActive.value &&
+                                        standardTierAction(vm.engineStartError.value, vm.nativeTierSetting.value)
+                                    ) vm.setNativeTier("standard") else onGoSettings()
+                                },
+                                onGoModel = onGoModel,
                             )
+                        }
+                        GlassEntrance(1) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .then(
-                                        when (GlassPalette.skin) {
-                                            "frost" -> Modifier
-                                                .then(
-                                                    if (heroElevation > 0.dp) Modifier.shadow(
-                                                        elevation = heroElevation,
-                                                        shape = heroShape,
-                                                        ambientColor = if (heroFault) GlassPalette.Danger.copy(alpha = .26f) else GlassPalette.Primary.copy(alpha = .24f),
-                                                        spotColor = if (running) (if (heroFault) GlassPalette.Danger.copy(alpha = .32f) else GlassPalette.Primary.copy(alpha = .32f)) else Color.Transparent,
-                                                    ) else Modifier,
-                                                )
-                                                .frostBackdrop(heroShape, heroBorder, FrostLevel.Hero)
-                                            "clay" -> Modifier.claySculptedSurface(
-                                                shape = heroShape,
-                                                radiusDp = heroRadDp,
-                                                elevation = if (running) 14.dp else 10.dp,
-                                                accentRim = when {
-                                                    heroFault -> GlassPalette.Danger.copy(alpha = .65f)
-                                                    running -> GlassPalette.Primary.copy(alpha = .45f)
-                                                    else -> null
-                                                },
-                                            )
-                                            else -> Modifier.engPanelSurface(
-                                                shape = heroShape,
-                                                radiusDp = heroRadDp,
-                                                rimColor = when {
-                                                    heroFault -> GlassPalette.Danger.copy(alpha = .65f)
-                                                    running -> GlassPalette.Primary.copy(alpha = .55f)
-                                                    else -> GlassPalette.LineStrong
-                                                },
-                                                isHero = true,
-                                            )
-                                        },
-                                    )
+                                    .astraHero()
                                     .padding(BusHomeGeometry.HERO_PADDING_DP.dp),
                                 verticalArrangement = Arrangement.spacedBy(BusHomeGeometry.HERO_INNER_SPACING_DP.dp),
                             ) {
@@ -244,12 +199,7 @@ fun GlassBusScreen(
                                     animationSpec = if (reduceMotion) snap() else tween(160),
                                     label = "bus-role-press",
                                 )
-                                val avatarHalo by animateColorAsState(
-                                    targetValue = GlassPalette.busCoverHalo(running = running, fault = heroFault),
-                                    animationSpec = if (reduceMotion) snap() else tween(280),
-                                    label = "avatar-halo",
-                                )
-                                // 阶段 2-3：与模型库同一套大封面语言（真实封面 / 渐变首字占位，圆角与模型库一致）。
+
                                 val heroCoverSize = BusHomeGeometry.heroCoverDp(screenWidthDp).dp
                                 val heroCoverShape = RoundedCornerShape(BusHomeGeometry.HERO_COVER_CORNER_DP.dp)
                                 Row(
@@ -264,70 +214,43 @@ fun GlassBusScreen(
                                         ) { onGoModel() },
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        HeroStatePill(running = running, fault = heroFault, starting = starting, failedLabel = startFailureLabel)
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = curRole?.name ?: "选择音色",
+                                                modifier = Modifier.weight(1f, fill = false),
+                                                fontSize = if (screenWidthDp < 360) WhaleType.Reading else WhaleType.Title,
+                                                color = GlassPalette.Ink,
+                                                fontWeight = FontWeight(800),
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            WhaleGlyphIcon(WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)
+                                        }
+                                        val tierTitle = EngineStartFailure.tierName(com.rvc.app.nativeengine.NativeEngineConfig.Tier.fromPref(tier))
+                                        Text(
+                                            if (curRole == null) "从音色库导入或下载" else "$tierTitle · " + (if (earbackEnabled) "耳返开" else "耳返关"),
+                                            fontSize = WhaleType.Caption,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = GlassPalette.Ink2,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(6.dp))
                                     Box(
-                                        modifier = Modifier
-                                            .size(heroCoverSize)
-                                            .clip(heroCoverShape)
-                                            .border(BusHomeGeometry.HERO_COVER_HALO_DP.dp, avatarHalo, heroCoverShape)
-                                            .padding(2.dp),
+                                        modifier = Modifier.size(heroCoverSize).clip(heroCoverShape),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         RoleCoverView(
                                             name = curRole?.name ?: "?",
                                             dir = curRole?.dir,
                                             modifier = Modifier.fillMaxSize(),
-                                            corner = (BusHomeGeometry.HERO_COVER_CORNER_DP - 2f).dp,
+                                            corner = BusHomeGeometry.HERO_COVER_CORNER_DP.dp,
                                             revision = avatarRevision,
                                             decodeSize = 128.dp,
-                                            initialFontSize = 24.sp,
+                                            floatingArt = true,
                                         )
                                     }
-                                    Spacer(Modifier.width(14.dp))
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                        ) {
-                                            Text(
-                                                text = curRole?.name ?: "未选择音色",
-                                                fontSize = WhaleType.Headline,
-                                                color = GlassPalette.Ink,
-                                                fontWeight = FontWeight(700),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            HeroStatePill(running = running, fault = heroFault, starting = starting, failedLabel = startFailureLabel)
-                                        }
-                                        if (curRole == null) {
-                                            Text("点击前往音色广场下载免费音色", fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
-                                        } else {
-                                            // 【去 AI 味 G4】参数不再是三颗胶囊，一行纯文字。
-                                            Text(
-                                                BusHomeCopy.paramsLine(vm.paramsKey(), vm.paramsIdx(), vm.paramsRms()),
-                                                fontSize = WhaleType.Caption,
-                                                color = GlassPalette.Ink2,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                        // T-101：启动失败原因整句常驻（示波器标签单行会被截断），直到下一次启动或改档位。
-                                        // T-106：只写原因，「启动失败」已由名字旁的状态字说明，不重复前缀。
-                                        if (startFailure != null) {
-                                            Text(
-                                                EngineStartFailure.heroDetail(startFailure),
-                                                fontSize = WhaleType.Caption,
-                                                color = GlassPalette.Danger,
-                                                maxLines = 3,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                    Spacer(Modifier.width(6.dp))
-                                    // 可点的音色行只留一枚尾部矢量箭头，不再套描边圆钮。
-                                    WhaleGlyphIcon(WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)
                                 }
 
                                 // ---- 独立叶节点：20Hz 波形 + 双路电平（只在绘制阶段读取，绝不触发整页重组！） ----
@@ -351,19 +274,24 @@ fun GlassBusScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(BusHomeGeometry.CTA_HEIGHT_DP.dp)
+                                        .heightIn(min = BusHomeGeometry.CTA_HEIGHT_DP.dp)
                                         .graphicsLayer { scaleX = goScale; scaleY = goScale }
-                                        .heroCtaSurface(running = running, fault = heroFault, shape = GlassPalette.PillShape)
+                                        .heroCtaSurface(running = running, fault = heroFault, shape = WhaleRadius.Medium)
                                         .clickable(
                                             interactionSource = goInteraction,
                                             indication = null,
-                                            onClickLabel = if (running) "停止变声" else "开始变声",
+                                            onClickLabel = if (running) "停止变声" else if (curRole == null) "选择音色" else "开始变声",
                                             role = Role.Button,
                                         ) {
                                             haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                                             if (running) {
                                                 vm.setHalActive(false)
-                                            } else if (activity != null && ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                            } else if (curRole == null) {
+                                                onGoModel()
+                                            } else if (activity != null && ContextCompat.checkSelfPermission(
+                                                    activity, Manifest.permission.RECORD_AUDIO,
+                                                ) == PackageManager.PERMISSION_GRANTED
+                                            ) {
                                                 vm.setHalActive(true)
                                             } else if (activity != null) {
                                                 micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -389,7 +317,7 @@ fun GlassBusScreen(
                                     }
                                     Spacer(Modifier.width(10.dp))
                                     Text(
-                                        text = if (running) "停止变声" else "一键变声",
+                                        text = if (running) "停止变声" else if (curRole == null) "选择音色" else "一键变声",
                                         fontSize = WhaleType.Headline,
                                         color = GlassPalette.busCtaInk(),
                                         fontWeight = FontWeight(700),
@@ -398,6 +326,9 @@ fun GlassBusScreen(
                             }
                         }
 
+                        BusParameterDeck(vm) {
+                            if (curRole == null) onGoModel() else editVoice = true
+                        }
                         // ---- 耳返一键开关 ----
                         GlassEntrance(2) {
                             // 阶段 2-3：模型库同款卡片（实色底 + 细描边，开启时主色描边）+ 右侧 GlassSwitch；
@@ -475,7 +406,6 @@ fun GlassBusScreen(
                                             corner = 999.dp,
                                             revision = avatarRevision,
                                             decodeSize = 48.dp,
-                                            initialFontSize = 11.sp,
                                         )
                                         Text(
                                             text = role.name,
@@ -527,7 +457,7 @@ fun GlassBusScreen(
                             GlassEntrance(4) {
                                 OfflineConvertEntryCard(
                                     state = offlineConvert,
-                                    onClick = { showOfflineConvert = true },
+                                    onClick = onGoWorkshop,
                                 )
                             }
                         }
@@ -536,12 +466,8 @@ fun GlassBusScreen(
             )
         }
     }
-
-    if (OfflineConvertFeature.ENTRY_VISIBLE && showOfflineConvert) {
-        GlassOfflineConvertDialog(
-            vm = vm,
-            onDismiss = { showOfflineConvert = false },
-        )
+    if (editVoice && curRole != null) {
+        VoiceParamsSheet(vm, curRole.name) { editVoice = false }
     }
 }
 
@@ -591,12 +517,12 @@ private fun BusLiveWaveAndMeters(
         history = history,
         drawTick = drawTick,
         running = running,
-        accent = GlassPalette.Primary,
+        accent = GlassPalette.WaveOutput,
         modeLabel = scopeModeLabel,
         modeLabelColor = if (scopeModeAlert) GlassPalette.Danger else null,
         modifier = Modifier
             .fillMaxWidth()
-            .height(88.dp),
+            .height(92.dp),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         BusMeter("输入", inputDb, history, drawTick, running, false, Modifier.weight(1f))
@@ -861,10 +787,16 @@ private fun HeroStatePill(running: Boolean, fault: Boolean, starting: Boolean = 
         failedLabel != null -> failedLabel
         starting -> "启动中"
         running -> "变声中"
-        else -> "待命就绪"
+        else -> "已停止"
     }
     // 【去 AI 味 G4】状态是纯文字，不再是带小圆点的描边胶囊（全页唯一的实时状态点留在底栏总线图标上）。
-    Text(text, fontSize = WhaleType.Caption, color = color, fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG), maxLines = 1)
+    val fill = when {
+        fault || failedLabel != null -> GlassPalette.ErrorSurface
+        running && !starting -> GlassPalette.ReadySurface
+        else -> GlassPalette.Surface
+    }
+    Text(text, Modifier.clip(WhaleRadius.Pill).background(fill).padding(horizontal = 10.dp, vertical = 4.dp),
+        fontSize = WhaleType.Caption, color = color, fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG))
 }
 
 /**
@@ -891,7 +823,7 @@ private fun EngineModeLine(mode: String?, ctxOk: String?, failReason: String?) {
         isHtp && allCtxOk -> {
             badge = "HTP"
             text = "ctxOk=$ctxOk · 硬件加速"
-            color = GlassPalette.Primary
+            color = GlassPalette.PrimaryInk
         }
         isHtp && ctxOk != null -> {
             badge = "HTP"
@@ -901,7 +833,7 @@ private fun EngineModeLine(mode: String?, ctxOk: String?, failReason: String?) {
         isHtp -> {
             badge = "HTP"
             text = "mode=HTP"
-            color = GlassPalette.Primary
+            color = GlassPalette.PrimaryInk
         }
         isCpu -> {
             badge = "CPU"
@@ -994,7 +926,7 @@ private fun BusMeter(
                     Modifier
                         .size(5.dp)
                         .clip(CircleShape)
-                        .background(if (accent) GlassPalette.Primary else GlassPalette.Info),
+                        .background(if (accent) GlassPalette.WaveOutput else GlassPalette.WaveInput),
                 )
                 Text(label, fontSize = WhaleType.Caption, color = GlassPalette.Ink2, fontWeight = FontWeight(500))
             }
@@ -1009,6 +941,7 @@ private fun BusMeter(
 private fun MeterDbText(dbText: State<String>, running: Boolean) {
     Text(
         text = dbText.value,
+        style = WhaleType.Tabular,
         fontSize = WhaleType.Caption,
         fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight(600),

@@ -13,11 +13,11 @@ object BusHomeGeometry {
 
     /** 主驾驶舱（hero）内边距与内部行距。 */
     const val HERO_PADDING_DP = 16f
-    const val HERO_INNER_SPACING_DP = 14f
+    const val HERO_INNER_SPACING_DP = 9f
 
     /** 当前音色大封面：圆角与模型库封面一致；窄屏收一档避免挤压名字与参数。 */
-    const val HERO_COVER_DP = 64f
-    const val HERO_COVER_COMPACT_DP = 56f
+    const val HERO_COVER_DP = 118f
+    const val HERO_COVER_COMPACT_DP = 88f
     const val COMPACT_WIDTH_DP = 360
     const val HERO_COVER_CORNER_DP = ModelLibraryGeometry.COVER_CORNER_DP
     const val HERO_COVER_HALO_DP = 1.5f

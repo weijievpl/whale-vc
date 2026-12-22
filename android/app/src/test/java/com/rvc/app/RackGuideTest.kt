@@ -91,9 +91,19 @@ class RackGuideTest {
         assertTrue("点引导条直接打开录音机 Sheet", screen.substring(guideAt).substringBefore("ScenePresetCard(").contains("recorderOpen = true"))
         assertTrue(screen.contains("if (recorderOpen) CalibrationRecorderSheet("))
         val card = screen.substringAfter("private fun ScenePresetCard(").substringBefore("\n}\n")
-        assertTrue("与效果机架同一张白底分组卡", card.contains(".whaleGroupSurface()"))
-        assertTrue(card.contains("text = \"场景预设\",") && card.contains("GlassPill(RackGuidePolicy.badge(activePreset), activePreset != null)"))
+        assertTrue("二级预设仍走同一套分组", card.contains(".whaleGroupSurface()"))
+        assertTrue(card.contains("\"场景预设\",") && card.contains("RackGuidePolicy.badge(activePreset)"))
         assertTrue(card.contains("onClick = { onPick(preset) },"))
-        assertEquals("场景预设成为第四张分组卡", 4, Regex(Regex.escape(".whaleGroupSurface()")).findAll(screen).count())
+        assertTrue(card.contains("filterNot { it.id in featuredScenes }"))
+        assertTrue(card.contains("active = id == chosen"))
+        assertTrue(card.contains("val active = preset.id == chosen"))
+        assertTrue(card.contains("if (expanded) {"))
+        assertTrue(card.contains(".selectable(active, role = Role.RadioButton) { onPick(preset) }"))
+        val featured = screen.substringAfter("private val featuredScenes = linkedMapOf(").substringBefore("\n)")
+        for (pair in listOf("M2F to AstraArt.Note", "F2M to AstraArt.Planet", "ANCHOR to AstraArt.Mic", "GAME_NOISE to AstraArt.Game")) {
+            assertTrue(featured.contains(pair))
+        }
+        assertEquals(4, Regex(Regex.escape(" to AstraArt.")).findAll(featured).count())
+        assertEquals("主卡、专业参数、预设列表、单张场景卡共用底面", 4, Regex(Regex.escape(".whaleGroupSurface()")).findAll(screen).count())
     }
 }

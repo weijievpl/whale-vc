@@ -203,13 +203,13 @@ fun WaveCanvas(
     modeLabel: String? = null,
     modeLabelColor: Color? = null,
 ) {
-    val scopeShape = RoundedCornerShape(GlassPalette.wellRadius().dp)
     val gridCol = GlassPalette.Line
     val midCol = GlassPalette.LineStrong
-    val inCol = GlassPalette.Ink2
+    val inCol = GlassPalette.WaveInput
+    val endCol = GlassPalette.WaveEnd
 
     Box(
-        modifier = modifier.glassWell(scopeShape),
+        modifier = modifier.clip(WhaleRadius.Medium),
     ) {
         Spacer(
             modifier = Modifier
@@ -230,20 +230,20 @@ fun WaveCanvas(
                     )
                     val ampScale = h * 0.42f
                     val fillBrush = Brush.verticalGradient(
-                        listOf(accent.copy(alpha = .78f), accent.copy(alpha = .24f), accent.copy(alpha = .78f)),
+                        listOf(accent.copy(alpha = .48f), accent.copy(alpha = .10f), endCol.copy(alpha = .42f)),
                         startY = mid - ampScale,
                         endY = mid + ampScale,
                     )
                     val hair = 1.dp.toPx()
                     val tickHalf = 3.dp.toPx()
                     val idleDash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
-                    val edgeStroke = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round)
-                    val inputStroke = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round)
+                    val edgeStroke = Stroke(2.dp.toPx(), cap = StrokeCap.Round)
+                    val inputStroke = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round)
                     val inputArea = Path()
                     val outputArea = Path()
                     val outputTop = Path()
-                    val outputTopCol = accent.copy(alpha = .95f)
-                    val inputCol = inCol.copy(alpha = .58f)
+                    val outputTopCol = Brush.horizontalGradient(listOf(accent, endCol, accent))
+                    val inputCol = inCol.copy(alpha = .92f)
                     onDrawBehind {
                         // 绘制阶段读取：每次 20Hz 采样只让这块画布重绘，整页零重组。
                         drawTick.intValue
@@ -273,16 +273,16 @@ fun WaveCanvas(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 2.dp, vertical = 1.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.width(10.dp).height(2.dp).clip(CircleShape).background(GlassPalette.Ink3))
+            Box(Modifier.width(10.dp).height(2.dp).clip(CircleShape).background(inCol))
             Spacer(Modifier.width(4.dp))
-            Text("输入", fontSize = 10.sp, color = GlassPalette.Ink3)
+            Text("输入", fontSize = WhaleType.Caption, color = GlassPalette.Ink3)
             Spacer(Modifier.width(10.dp))
             Box(Modifier.width(10.dp).height(2.5.dp).clip(CircleShape).background(accent))
             Spacer(Modifier.width(4.dp))
-            Text("输出", fontSize = 10.sp, color = GlassPalette.Ink2, fontWeight = FontWeight(500))
+            Text("输出", fontSize = WhaleType.Caption, color = GlassPalette.Ink2, fontWeight = FontWeight(500))
             // T-106：模式徽标自己占满剩余宽度并右对齐、左侧固定留白——长标签只会在自己的格子里省略，
             // 不会再把「输出」和标签挤成「输出变声启动失败…」一串（旧写法 Spacer(weight) 被长文本挤成 0 宽）。
             Text(
@@ -291,8 +291,8 @@ fun WaveCanvas(
                     .weight(1f)
                     .padding(start = 12.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                fontSize = 10.sp,
-                color = modeLabelColor ?: if (running) accent else GlassPalette.Ink3,
+                fontSize = WhaleType.Caption,
+                color = modeLabelColor ?: GlassPalette.Ink2,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight(600),
                 // 第一波 1b：启动进度（如「原生角色就绪：长音色名 · 300ms」）也走这里，单行省略不挤图例。
@@ -320,7 +320,7 @@ fun WaveCanvas(
                     drawCircle(GlassPalette.Primary, radius = size.minDimension * .26f)
                 }
                 Text(
-                    "引擎待命 · 点击下方启动变声",
+                    if (modeLabelColor == null) "启动后显示实时电平" else "等待重新启动",
                     fontSize = 11.sp,
                     color = GlassPalette.Ink2,
                     fontWeight = FontWeight(500),
@@ -406,8 +406,8 @@ fun LevelBar(history: LiveLevelHistory, drawTick: IntState, accent: Boolean, seg
     val unlitCol = GlassPalette.meterUnlitSegment()
     val okCol = GlassPalette.Ok
     val warnCol = GlassPalette.Warn
-    val hotCol = GlassPalette.Primary
-    val inputCol = GlassPalette.Info
+    val hotCol = GlassPalette.Danger
+    val inputCol = GlassPalette.WaveInput
 
     Canvas(
         modifier = Modifier
@@ -497,7 +497,7 @@ fun StatusTile(label: String, value: String, on: Boolean, warn: Boolean = false)
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             StatusGlyph(on = on, warn = warn)
-            Text(label, fontSize = 11.5.sp, color = GlassPalette.Ink3, fontWeight = FontWeight(500))
+            Text(label, fontSize = 12.sp, color = GlassPalette.Ink3, fontWeight = FontWeight(500))
         }
         Spacer(Modifier.height(5.dp))
         Text(
@@ -697,7 +697,7 @@ fun FlowNode(
         Spacer(Modifier.height(7.dp))
         Text(
             text = label,
-            fontSize = 12.5.sp,
+            fontSize = 13.sp,
             color = if (state == FlowNodeState.Bypass) GlassPalette.Ink2 else GlassPalette.Ink,
             fontWeight = FontWeight(600),
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -706,7 +706,7 @@ fun FlowNode(
         Spacer(Modifier.height(2.dp))
         Text(
             text = sub,
-            fontSize = 10.5.sp,
+            fontSize = 11.sp,
             color = subColor,
             fontFamily = FontFamily.Monospace,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,

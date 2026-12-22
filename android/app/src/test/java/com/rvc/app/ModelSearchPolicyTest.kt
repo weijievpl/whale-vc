@@ -47,7 +47,9 @@ class ModelSearchPolicyTest {
         val effect = screen.substringAfter("LaunchedEffect(sourceTab) {").substringBefore("\n    }\n")
         assertTrue("切到魔搭按策略自动搜", effect.contains("ModelSearchPolicy.shouldAutoSearch(lastCommunityQuery, query)") && effect.contains("searchModels()"))
         val search = screen.substringAfter("fullSpan(\"search\")").substringBefore("when (sourceTab) {")
-        assertTrue("筛选收进搜索行", search.contains("ModelFilterButton("))
+        assertTrue("筛选和计数一起收进搜索区", search.contains("ModelFilterButton("))
+        assertTrue(search.contains("导入本机模型"))
+        assertTrue(search.contains("\$sectionLabel · \$sectionCount"))
         assertTrue(search.contains("ModelSearchPolicy.hint(sourceTab)"))
         assertFalse("不再单独占一整行筛选胶囊", screen.contains("fullSpan(\"filters\")"))
     }
@@ -62,7 +64,7 @@ class ModelSearchPolicyTest {
         for (banned in listOf("blur(", "RenderEffect", "Haze", "layerBackdrop", "Color(0x", "▾", "▴")) {
             assertFalse("筛选胶囊不得出现 $banned", button.contains(banned))
         }
-        assertTrue(ModelLibraryGeometry.FILTER_BUTTON_HEIGHT_DP >= 44f)
+        assertTrue(ModelLibraryGeometry.FILTER_BUTTON_HEIGHT_DP >= 48f)
         assertTrue(ModelLibraryGeometry.FILTER_POPUP_OFFSET_DP > ModelLibraryGeometry.FILTER_BUTTON_HEIGHT_DP)
     }
 }

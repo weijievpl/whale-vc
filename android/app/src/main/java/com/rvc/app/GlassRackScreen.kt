@@ -1,6 +1,5 @@
 package com.rvc.app
 
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.CubicBezierEasing
@@ -31,6 +30,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -65,18 +66,17 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import top.yukonga.miuix.kmp.basic.Text
 import kotlin.math.ln
 import kotlin.math.pow
+import top.yukonga.miuix.kmp.basic.Text
 
 /**
  * 【磨砂玻璃 UI · 细节精修版】机架页（真实 DSP 数据与实时曲线呈现）。
@@ -109,7 +109,7 @@ fun GlassRackScreen(
     val reverbOn by vm.reverbOn.collectAsStateWithLifecycle()
 
     val rackContentAlpha by animateFloatAsState(
-        targetValue = if (rackEnabled) 1f else .68f,
+        targetValue = if (rackEnabled) 1f else .92f,
         animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(260),
         label = "rack-content-alpha",
     )
@@ -158,128 +158,69 @@ fun GlassRackScreen(
         val rackReduceMotion = LocalGlassReduceMotion.current
         // 【第三波 R】机架页拆成「人声处理 | 音效与伴奏」两段，解决一页塞六类功能的信息过载。
         GlassEntrance(1) {
-            Row(
-                Modifier.fillMaxWidth().clip(GlassPalette.PillShape).background(GlassPalette.segmentTrackBg())
-                    .border(1.dp, GlassPalette.Line, GlassPalette.PillShape).padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                RackSegments.Segment.entries.forEach { seg ->
-                    val active = seg == segment
-                    Box(
-                        Modifier.weight(1f).heightIn(min = 40.dp).clip(GlassPalette.PillShape)
-                            .background(if (active) GlassPalette.segmentSelectedBg() else GlassPalette.segmentTrackBg())
-                            .clickable(role = Role.Tab, onClickLabel = "切换到${seg.label}") { segment = seg }
-                            .semantics { this.selected = active },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(seg.label, color = if (active) GlassPalette.Primary else GlassPalette.Ink2, fontSize = WhaleType.Callout,
-                            fontWeight = FontWeight(if (active) 700 else 500), maxLines = 1)
-                    }
-                }
-            }
+            AstraSegments(RackSegments.Segment.entries, segment, { it.label }, { segment = it })
         }
         if (RackSegments.showsRackModules(segment)) {
-        GlassEntrance(1) {
-            Column(verticalArrangement = Arrangement.spacedBy(RackGeometry.SECTION_SPACING_DP.dp)) {
-                // 从未建立声纹时才露一条单行引导（点开录音机 Sheet）；已有声纹整条隐藏，不占机架头屏。
-                if (RackGuidePolicy.showsVoiceprintGuide(hasVoiceprint)) {
-                    VoiceprintGuideBar(onClick = {
-                        recorderTargetHz = vm.currentRoleRefF0()?.let { kotlin.math.round(it).toInt() } ?: RackGuidePolicy.DEFAULT_TARGET_HZ
-                        recorderOpen = true
-                    })
-                }
-                ScenePresetCard(activePreset = activePreset, onPick = { vm.applyScenePreset(it) })
-            }
-        }
-        if (recorderOpen) CalibrationRecorderSheet(
-            vm = vm,
-            canCalibrate = !halActive,
-            targetCenterHz = recorderTargetHz,
-            onApplyPlan = vm::applyVoiceCalibration,
-            onDismiss = { recorderOpen = false },
-        )
-        // ===== 总开关卡 =====
-        GlassEntrance(2) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .whaleGroupSurface()
-                    .padding(RackGeometry.CARD_PADDING_DP.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RackModuleIcon("master", active = rackEnabled)
-                Spacer(Modifier.width(RackGeometry.MODULE_ICON_GAP_DP.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        Text(
-                            text = "效果机架",
-                            fontSize = WhaleType.Headline,
-                            color = GlassPalette.Ink,
-                            fontWeight = FontWeight(700),
-                        )
-                        Text(
-                            text = if (rackEnabled) "已串联" else "已旁路",
-                            fontSize = WhaleType.Micro,
-                            color = if (rackEnabled) GlassPalette.Ok else GlassPalette.Ink3,
-                            fontWeight = FontWeight(600),
-                        )
-                    }
-                }
-                GlassSwitch(rackEnabled) { vm.setRackEnabled(it) }
-            }
-        }
-
-        // ===== 信号链顺序胶囊卡 =====
-        GlassEntrance(2) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .whaleGroupSurface()
-                    .padding(vertical = RackGeometry.CARD_PADDING_DP.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = RackGeometry.CARD_PADDING_DP.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            GlassEntrance(1) {
+                Column(
+                    Modifier.fillMaxWidth().whaleGroupSurface().padding(vertical = RackGeometry.CARD_PADDING_DP.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = "效果链顺序",
-                        fontSize = WhaleType.Caption,
-                        color = GlassPalette.Ink2,
-                        fontWeight = FontWeight(600),
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        text = if (rackEnabled) "$activeModuleCount / ${rackModules.size} 模块开启" else "直通旁路中",
-                        fontSize = WhaleType.Micro,
-                        color = if (rackEnabled) GlassPalette.Primary else GlassPalette.Ink3,
-                        fontWeight = FontWeight(600),
-                    )
-                }
-                // 阶段 2-3：去掉 fadeHorizontalEnd（局部 Offscreen 合成层），横向滚动直接裁在卡片内，零离屏。
-                Box(modifier = Modifier.fillMaxWidth()) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = RackGeometry.CARD_PADDING_DP.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = RackGeometry.CARD_PADDING_DP.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RackModuleIcon("master", active = rackEnabled)
+                        Spacer(Modifier.width(RackGeometry.MODULE_ICON_GAP_DP.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            val label = if (rackEnabled) RackGuidePolicy.badge(activePreset) else "已旁路"
+                            Text("效果机架 · $label", fontSize = WhaleType.Control,
+                                color = GlassPalette.Ink, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = if (rackEnabled) "$activeModuleCount / ${rackModules.size} 模块开启" else "直通旁路中",
+                                fontSize = WhaleType.Caption, style = WhaleType.Tabular, color = GlassPalette.Ink2,
+                            )
+                        }
+                        GlassSwitch(rackEnabled) { vm.setRackEnabled(it) }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                            .padding(horizontal = RackGeometry.CARD_PADDING_DP.dp)
+                            .semantics(mergeDescendants = true) { contentDescription = "效果链顺序" },
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        GlassPill("输入", true); ChainArrow(true)
-                        GlassPill("高通", rackEnabled && hpOn); ChainArrow(rackEnabled && hpOn)
-                        GlassPill("噪声门", rackEnabled && gateOn); ChainArrow(rackEnabled && gateOn)
-                        GlassPill("均衡", rackEnabled && eqOn); ChainArrow(rackEnabled && eqOn)
-                        GlassPill("去齿音", rackEnabled && deessOn); ChainArrow(rackEnabled && deessOn)
-                        GlassPill("压缩", rackEnabled && compOn); ChainArrow(rackEnabled && compOn)
-                        GlassPill("输出", rackEnabled)
+                        GlassPill("高通", rackEnabled && hpOn)
+                        ChainArrow(rackEnabled && hpOn)
+                        GlassPill("噪声门", rackEnabled && gateOn)
+                        ChainArrow(rackEnabled && gateOn)
+                        GlassPill("均衡", rackEnabled && eqOn)
+                        ChainArrow(rackEnabled && eqOn)
+                        GlassPill("去齿音", rackEnabled && deessOn)
+                        ChainArrow(rackEnabled && deessOn)
+                        GlassPill("压缩", rackEnabled && compOn)
                     }
                 }
             }
-        }
+            GlassEntrance(1) {
+                Column(verticalArrangement = Arrangement.spacedBy(RackGeometry.SECTION_SPACING_DP.dp)) {
+                    // 从未建立声纹时才露一条单行引导（点开录音机 Sheet）；已有声纹整条隐藏，不占机架头屏。
+                    if (RackGuidePolicy.showsVoiceprintGuide(hasVoiceprint)) {
+                        VoiceprintGuideBar(onClick = {
+                            recorderTargetHz = vm.currentRoleRefF0()?.let { kotlin.math.round(it).toInt() } ?: RackGuidePolicy.DEFAULT_TARGET_HZ
+                            recorderOpen = true
+                        })
+                    }
+                    ScenePresetCard(activePreset = activePreset, onPick = { vm.applyScenePreset(it) })
+                }
+            }
+            if (recorderOpen) CalibrationRecorderSheet(
+                vm = vm,
+                canCalibrate = !halActive,
+                targetCenterHz = recorderTargetHz,
+                onApplyPlan = vm::applyVoiceCalibration,
+                onDismiss = { recorderOpen = false },
+            )
 
         if (!rackEnabled) {
             Row(
@@ -327,7 +268,7 @@ fun GlassRackScreen(
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "专业参数精调",
+                            text = "模块调节",
                             fontSize = WhaleType.Body,
                             color = GlassPalette.Ink,
                             fontWeight = FontWeight(600),
@@ -341,7 +282,7 @@ fun GlassRackScreen(
                     Text(
                         text = if (expertExpanded) "收起" else "展开",
                         fontSize = WhaleType.Caption,
-                        color = GlassPalette.Primary,
+                        color = GlassPalette.PrimaryInk,
                         fontWeight = FontWeight(600),
                     )
                 }
@@ -570,7 +511,7 @@ private fun GlassPill(label: String, on: Boolean) {
     val reduceMotion = LocalGlassReduceMotion.current
     val clay = GlassPalette.skin == "clay"
     val pillTextColor by animateColorAsState(
-        targetValue = if (on) GlassPalette.Primary else GlassPalette.Ink2,
+        targetValue = if (on) GlassPalette.PrimaryInk else GlassPalette.Ink2,
         animationSpec = if (reduceMotion) snap() else tween(260),
         label = "rack-pill-text-$label",
     )
@@ -640,48 +581,87 @@ private fun ChainArrow(active: Boolean) {
  */
 @Composable
 private fun ScenePresetCard(activePreset: EchidnaRackPresets.Preset?, onPick: (EchidnaRackPresets.Preset) -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .whaleGroupSurface()
-            .padding(vertical = RackGeometry.CARD_PADDING_DP.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = RackGeometry.CARD_PADDING_DP.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "场景预设",
-                fontSize = WhaleType.Headline,
-                color = GlassPalette.Ink,
-                fontWeight = FontWeight(700),
-                modifier = Modifier.weight(1f),
-            )
-            GlassPill(RackGuidePolicy.badge(activePreset), activePreset != null)
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = RackGeometry.CARD_PADDING_DP.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            EchidnaRackPresets.all.forEach { preset ->
-                GlassSelectableCapsule(
-                    text = preset.title,
-                    selected = preset.id == activePreset?.id,
-                    onClick = { onPick(preset) },
-                )
+    var expanded by remember { mutableStateOf(false) }
+    val more = remember { EchidnaRackPresets.all.filterNot { it.id in featuredScenes } }
+    val chosen = activePreset?.id
+    val current = RackGuidePolicy.badge(activePreset)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        AstraSection(
+            "场景预设",
+            if (expanded) "收起" else "全部 ${EchidnaRackPresets.all.size} 款",
+            { expanded = !expanded },
+        )
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(RackGeometry.SECTION_SPACING_DP.dp)) {
+            for (pair in featuredScenes.entries.chunked(2)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(RackGeometry.SECTION_SPACING_DP.dp)) {
+                    for ((id, art) in pair) {
+                        val preset = EchidnaRackPresets.all.first { it.id == id }
+                        SceneArtwork(
+                            modifier = Modifier.weight(1f),
+                            art = art,
+                            title = preset.title,
+                            active = id == chosen,
+                            onClick = { onPick(preset) },
+                        )
+                    }
+                }
+            }
+            if (expanded) {
+                Column(Modifier.fillMaxWidth().whaleGroupSurface()) {
+                    more.forEachIndexed { index, preset ->
+                        val active = preset.id == chosen
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp)
+                                .selectable(active, role = Role.RadioButton) { onPick(preset) }
+                                .padding(horizontal = RackGeometry.CARD_PADDING_DP.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(preset.title, fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight.Bold)
+                                if (preset.subtitle.isNotBlank()) {
+                                    Text(preset.subtitle, fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
+                                }
+                            }
+                            if (active) AstraCheck()
+                        }
+                        if (index != more.lastIndex) WhaleRowDivider()
+                    }
+                }
             }
         }
-        activePreset?.subtitle?.takeIf { it.isNotBlank() }?.let { line ->
-            Text(
-                text = line,
-                fontSize = WhaleType.Caption,
-                color = GlassPalette.Ink3,
-                modifier = Modifier.padding(horizontal = RackGeometry.CARD_PADDING_DP.dp),
-            )
+        // 选中态只看实时反查，手动改参立即回到自定义。折叠时也保留非首屏预设的名称。
+        val hint = activePreset?.subtitle.orEmpty()
+        if (hint.isNotBlank() || chosen == null || chosen !in featuredScenes) {
+            Text(if (hint.isBlank()) "当前 · $current" else "$current · $hint",
+                Modifier.padding(horizontal = 4.dp), fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
+        }
+    }
+}
+
+private val featuredScenes = linkedMapOf(
+    EchidnaRackPresets.Id.M2F to AstraArt.Note,
+    EchidnaRackPresets.Id.F2M to AstraArt.Planet,
+    EchidnaRackPresets.Id.ANCHOR to AstraArt.Mic,
+    EchidnaRackPresets.Id.GAME_NOISE to AstraArt.Game,
+)
+
+@Composable
+private fun SceneArtwork(modifier: Modifier, art: AstraArt, title: String, active: Boolean, onClick: () -> Unit) {
+    Column(
+        modifier.whaleGroupSurface()
+            .border(if (active) 2.dp else 1.dp, if (active) GlassPalette.PrimaryInk else GlassPalette.Line, WhaleRadius.Large)
+            .selectable(active, role = Role.RadioButton, onClick = onClick)
+            .padding(3.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.fillMaxWidth().clip(WhaleRadius.Large)) {
+            AstraArtwork(art, Modifier.fillMaxWidth().height(96.dp))
+            if (active) AstraCheck(Modifier.align(Alignment.TopEnd).padding(7.dp))
+        }
+        Box(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 4.dp, vertical = 5.dp),
+            contentAlignment = Alignment.Center) {
+            Text(title, fontSize = WhaleType.Body, fontWeight = FontWeight.Bold,
+                color = if (active) GlassPalette.PrimaryInk else GlassPalette.Ink)
         }
     }
 }
@@ -702,7 +682,7 @@ private fun VoiceprintGuideBar(onClick: () -> Unit) {
         Text(
             text = RackGuidePolicy.GUIDE_TEXT,
             fontSize = WhaleType.Caption,
-            color = GlassPalette.Primary,
+            color = GlassPalette.PrimaryInk,
             fontWeight = FontWeight(600),
             maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -717,7 +697,7 @@ private fun RackModuleIcon(kind: String, active: Boolean) {
     // 【去 AI 味 G3】图标不再装进粉底描边徽章：开启时只给一块中性浅底，关闭时只有线条图标。
     val bg = if (active) GlassPalette.neutralFill() else Color.Transparent
     val rim = Color.Transparent
-    val tint = if (active) GlassPalette.Primary else GlassPalette.Ink3
+    val tint = if (active) GlassPalette.PrimaryInk else GlassPalette.Ink3
     Box(
         modifier = Modifier
             .size(34.dp)
@@ -1090,7 +1070,7 @@ private fun GlassModuleSection(
                     Text(
                         text = summary,
                         fontSize = WhaleType.Micro,
-                        color = if (enabled && on) GlassPalette.Primary else GlassPalette.Ink3,
+                        color = if (enabled && on) GlassPalette.PrimaryInk else GlassPalette.Ink3,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight(600),
                         modifier = Modifier
@@ -1276,4 +1256,3 @@ private fun RackHtmlRange(
         drawCircle(accent, radius * .28f, Offset(thumbX, y))
     }
 }
-

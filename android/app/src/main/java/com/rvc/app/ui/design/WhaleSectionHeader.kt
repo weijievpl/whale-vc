@@ -47,7 +47,7 @@ fun WhaleSectionHeader(
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    fontSize = 11.5.sp,
+                    fontSize = 12.sp,
                     color = GlassPalette.Ink3,
                 )
             }

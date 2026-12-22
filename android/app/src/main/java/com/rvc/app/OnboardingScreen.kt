@@ -189,7 +189,7 @@ private fun PermissionRow(
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = GlassPalette.Ink)
             Spacer(Modifier.height(2.dp))
-            Text(subtitle, fontSize = 11.5.sp, color = GlassPalette.Ink2)
+            Text(subtitle, fontSize = 12.sp, color = GlassPalette.Ink2)
         }
         Text(
             text = if (granted) "已授权" else if (optional) "可选" else "待授权",

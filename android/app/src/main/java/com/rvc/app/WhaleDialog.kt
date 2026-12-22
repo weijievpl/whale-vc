@@ -102,10 +102,10 @@ internal fun WhaleButton(
     }
     val ink = when (style) {
         WhaleButtonStyle.SECONDARY -> GlassPalette.Ink
-        WhaleButtonStyle.TONAL -> GlassPalette.Primary
+        WhaleButtonStyle.TONAL -> GlassPalette.PrimaryInk
         WhaleButtonStyle.PRIMARY -> GlassPalette.OnPrimary
         WhaleButtonStyle.DANGER -> GlassPalette.Danger
-        WhaleButtonStyle.PLAIN -> GlassPalette.Primary
+        WhaleButtonStyle.PLAIN -> GlassPalette.PrimaryInk
     }
     val fade = if (enabled) 1f else 0.45f
     val interaction = remember { MutableInteractionSource() }

@@ -43,8 +43,12 @@ class WhaleDialogMigrationTest {
         assertTrue(before(community, "secondary = WhaleDialogAction(\"取消\")", "primary = WhaleDialogAction(\"我已核验，开始导入\")"))
         assertTrue("仍需核验 SHA-256 才导入", community.contains("!pth.sha256.isNullOrBlank()"))
         val offline = source("GlassOfflineConvert.kt")
-        assertTrue("关闭钮热区 ≥48dp", offline.contains(".size(WhaleDialogPolicy.MIN_TOUCH_DP.dp)"))
-        assertTrue(offline.contains("role = Role.Button, onClickLabel = \"关闭变声工坊\""))
+        assertFalse("独立工坊页不再使用悬空弹窗", offline.contains("Dialog("))
+        assertTrue(offline.contains("WhalePageHeader(title = \"变声工坊\")"))
+        assertTrue(offline.contains(".heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)"))
+        assertTrue(offline.contains("if (!active) stopPlayback()"))
+        assertTrue(offline.contains("onDispose { stopPlayback() }"))
+        assertTrue(offline.contains("onClick = { vm.cancelOfflineConvert() }"))
         val bottom = offline.substringAfter("// 底部主按钮（选文件 / 取消）").substringBefore("private fun OfflineActionPill(")
         assertTrue("取消转换为危险红色", bottom.contains("style = WhaleButtonStyle.DANGER"))
         assertTrue("HAL 占用时禁用选文件", bottom.contains("enabled = canPick"))
@@ -61,7 +65,6 @@ class WhaleDialogMigrationTest {
         val raw = files.filterValues { Regex("(?m)(window\\.Dialog\\(|^\\s*Dialog\\()").containsMatchIn(it) }.keys
         val allowed = setOf(
             "WhaleDialog.kt", // 统一骨架本身
-            "GlassOfflineConvert.kt", // 变声工坊整页工具
             "GlassRealModelScreen.kt", // ModelScope 文件列表（虚拟化长列表）
         )
         assertTrue("新弹窗请用 WhaleDialog / WhaleSheet：${raw - allowed}", allowed.containsAll(raw))

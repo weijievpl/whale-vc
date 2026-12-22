@@ -208,7 +208,7 @@ fun IslandConsole(
                             .padding(horizontal = 8.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("收起", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = primaryInk, maxLines = 1, softWrap = false)
+                        Text("收起", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = primaryInk, maxLines = 1, softWrap = false)
                     }
                 }
                 // 次级：「原声保命」独立警示色开关 + 耳返开关（读屏按开关朗读并报告状态）。
@@ -443,7 +443,7 @@ private fun ActionPill(label: String, selected: Boolean = false, selectable: Boo
     val rim = if (selected) GlassPalette.Primary else GlassPalette.IslandConsolePillBorder
     Text(
         label,
-        fontSize = 11.5.sp,
+        fontSize = 12.sp,
         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
         color = if (selected) GlassPalette.Primary else GlassPalette.IslandConsoleText,
         modifier = Modifier
@@ -596,7 +596,7 @@ private fun IslandTogglePill(label: String, on: Boolean, warning: Boolean, state
         if (warning) Box(Modifier.size(6.dp).clip(CircleShape).background(accent))
         Text(
             label,
-            fontSize = 12.5.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             color = if (on || warning) accent else GlassPalette.IslandConsoleText,
             maxLines = 1,

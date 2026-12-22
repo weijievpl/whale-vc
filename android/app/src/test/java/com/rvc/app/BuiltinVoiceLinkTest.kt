@@ -92,7 +92,11 @@ class BuiltinVoiceLinkTest {
         val library = src("GlassModelLibrary.kt")
         assertTrue(library.contains("maxLines = subtitleLines,"))
         assertTrue("已安装也显示勾选徽标", library.contains("if (selected || installed) {"))
-        assertTrue(library.contains("\"待命 · 点右侧试听\""))
+        val mini = library.substringAfter("internal fun CurrentVoiceMiniBar(").substringBefore("internal fun VoiceParamsSheet(")
+        assertTrue(mini.contains("if (running) \"试听中\" else \"当前音色\""))
+        assertTrue(mini.contains("if (running) \"停止试听\" else \"开始试听\""))
+        assertTrue(mini.contains("VoiceParamText.parseKey(key)"))
+        assertTrue(mini.contains("onClick = onOpenParams"))
         assertFalse(library.contains("点右侧播放键开始实时试听"))
     }
 

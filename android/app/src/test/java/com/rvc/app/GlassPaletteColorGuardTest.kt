@@ -30,7 +30,7 @@ class GlassPaletteColorGuardTest {
         "com/rvc/app/GlassBackdrop.kt" to (0 to 21),
         "com/rvc/app/GlassBusScreen.kt" to (0 to 0),
         "com/rvc/app/GlassDesignSystem.kt" to (0 to 1),
-                "com/rvc/app/GlassOfflineConvert.kt" to (0 to 3),
+        "com/rvc/app/GlassOfflineConvert.kt" to (0 to 0),
         "com/rvc/app/GlassRackScreen.kt" to (0 to 0),
         "com/rvc/app/GlassSettingsScreen.kt" to (0 to 0),
         "com/rvc/app/GlassVmicScreen.kt" to (0 to 0),

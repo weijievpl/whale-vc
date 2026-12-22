@@ -45,7 +45,7 @@ import top.yukonga.miuix.kmp.basic.Text
  * 令牌来源（任务书 PR #77 §交付1.1）：
  *   · 未选态：GlassPalette.wellBackground() 底色 + 0.8dp GlassPalette.wellBorder() 描边
  *   · 选中态：GlassPalette.Primary.copy(alpha = 0.16f) 底色 + 1dp Primary 描边 + Primary 字色
- *   · 组标题 13.5sp Bold / 副说明 11sp；组距 10dp / 组内距 8dp
+ *   · 组标题 14sp Bold / 副说明 11sp；组距 10dp / 组内距 8dp
  */
 
 /** 音频面板六大功能块。枚举而不是散落字符串：漏一个/重名一个，单测立刻红。 */
@@ -53,8 +53,8 @@ internal enum class AudioCardKey { SOUNDBOARD, DENOISE, GTCRN, CALIBRATION, VINY
 
 /** 纯视觉常量：无 Compose 依赖，可直接在 JVM 单测里断言。 */
 internal object AudioPanelTokens {
-    /** 组标题字号（任务书：13.5sp Bold）。 */
-    const val GroupTitleSp = 13.5f
+    /** 组标题字号（任务书：14sp Bold）。 */
+    const val GroupTitleSp = 14f
     /** 组副说明字号（任务书：11sp）。 */
     const val GroupHintSp = 11f
     /** 组与组之间（子卡之间）的呼吸感间距：阶段 2-3 起与机架 / 模型库卡片间距一致（12dp）。 */
@@ -192,7 +192,7 @@ private fun GlassCapsuleBase(
     val stroke = if (isSelected) GlassPalette.Primary else GlassPalette.wellBorder()
     val label = when {
         !enabled -> GlassPalette.Ink.copy(alpha = GlassCapsulePolicy.DisabledContentAlpha)
-        isSelected -> GlassPalette.Primary
+        isSelected -> GlassPalette.PrimaryInk
         else -> GlassPalette.Ink
     }
     Box(

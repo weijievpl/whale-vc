@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 WhaleVC contributors; SPDX-License-Identifier: GPL-3.0-only */
 package com.rvc.app.theme
 
+import com.rvc.app.SeaLegibility
 import com.rvc.app.ThemeAccentInputs
 import com.rvc.app.ThemeAccentResolver
 import com.rvc.app.ThemeAccentTokens
@@ -40,7 +41,9 @@ class ThemeAccentResolverTest {
     }
 
     @Test fun skinDefaultsAreStablePerSkinAndMode() {
-        assertEquals(ThemeAccentResolver.DEFAULT_PRIMARY_ARGB, resolve("frost", "dark").primary)
+        assertEquals(ThemeAccentResolver.SEA_DARK_PRIMARY_ARGB, resolve("frost", "dark").primary)
+        assertEquals(ThemeAccentResolver.DEFAULT_PRIMARY_ARGB, resolve("frost", "light").primary)
+        assertEquals(ThemeAccentResolver.SEA_DARK_PRIMARY_ARGB, resolve("eng", "dark").primary)
         assertEquals(ThemeAccentResolver.DEFAULT_PRIMARY_ARGB, resolve("eng", "light").primary)
         assertEquals(ThemeAccentResolver.CLAY_LIGHT_PRIMARY_ARGB, resolve("clay", "light").primary)
         assertEquals(ThemeAccentResolver.CLAY_DARK_PRIMARY_ARGB, resolve("clay", "dark").primary)
@@ -53,13 +56,45 @@ class ThemeAccentResolverTest {
     }
 
     @Test fun onPrimaryAlwaysHasTheBetterContrast() {
-        listOf(0xFFFFF4C2.toInt(), 0xFF101820.toInt(), 0xFFEC6A4A.toInt(), 0xFF2FD3A6.toInt()).forEach { c ->
+        val policy = WhaleDynamicPalettePolicy
+        val darkInk = 0xFF000000.toInt()
+        val lightInk = 0xFFFFFFFF.toInt()
+        val extremes = listOf(0xFFFFF4C2.toInt(), 0xFF101820.toInt(), 0xFFEC6A4A.toInt(), 0xFF2FD3A6.toInt())
+        for (c in extremes + (0..255).map { darkInk or (it * 0x010101) }) {
             val t = resolve(explicit = c)
-            val dark = WhaleDynamicPalettePolicy.contrastRatio(0xFF141824.toInt(), c)
-            val light = WhaleDynamicPalettePolicy.contrastRatio(0xFFF7F9FC.toInt(), c)
-            val got = WhaleDynamicPalettePolicy.contrastRatio(t.onPrimary, c)
+            val dark = policy.contrastRatio(darkInk, c)
+            val light = policy.contrastRatio(lightInk, c)
+            val got = policy.contrastRatio(t.onPrimary, c)
             assertEquals(maxOf(dark, light), got, 1e-9)
+            assertTrue("solid CTA contrast $got", got >= 4.5)
+            assertEquals(c, t.primary)
         }
+
+        // Real light/dark page, card, well and hero colors. Check text over both plain and tinted surfaces.
+        val themes = listOf(
+            0xFF101F39 to listOf(0xFFF1F5FB, 0xFFFFFFFF, 0xFFEAF0F8, 0xFFE8F4FF),
+            0xFFF4F8FF to listOf(0xFF081425, 0xFF12223A, 0xFF1C304C, 0xFF142C53),
+            0xFF11131A to listOf(0xFFEEEFF4, 0xFFFFFFFF, 0xFFE5E7F0),
+            0xFFF2F4F8 to listOf(0xFF0A0C10, 0xFF13161E, 0xFF1C202B),
+            0xFF2B1D18 to listOf(0xFFE8DDD2, 0xFFF4EBE3, 0xFFDFCEBF),
+            0xFFF6EAE1 to listOf(0xFF1C1410, 0xFF2B201A, 0xFF140E0B),
+        )
+        for ((ink, canvas) in themes) {
+            val surfaces = canvas.map { it.toInt() }.toIntArray()
+            val seeds = extremes + listOf(darkInk, lightInk, 0xFF777777.toInt(),
+                ThemeAccentResolver.DEFAULT_PRIMARY_ARGB, ThemeAccentResolver.SEA_DARK_PRIMARY_ARGB)
+            for (seed in seeds) {
+                val text = SeaLegibility.onCards(seed, ink.toInt(), surfaces)
+                for (bg in surfaces) {
+                    for (alpha in listOf(0f, .09f, .12f, .16f)) {
+                        val ratio = policy.contrastRatio(text, policy.blendArgb(bg, seed, alpha))
+                        assertTrue("card contrast $ratio seed=$seed bg=$bg", ratio >= 4.5)
+                    }
+                }
+            }
+        }
+        for (c in listOf(0xFF285DEA, 0xFF084CD0)) assertTrue(policy.contrastRatio(lightInk, c.toInt()) >= 4.5)
+        for (c in listOf(0xFF96E3FF, 0xFF87B7FF)) assertTrue(policy.contrastRatio(0xFF081F43.toInt(), c.toInt()) >= 4.5)
     }
 
     @Test fun resolverIsDeterministic() {

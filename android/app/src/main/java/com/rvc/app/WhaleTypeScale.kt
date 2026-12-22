@@ -13,6 +13,9 @@ import com.rvc.app.ui.design.WhaleTokens
 
 /** 【第四波 8a】字号 7 级的 Compose 取值（数值唯一来源：[WhaleTokens.Type]）。 */
 internal object WhaleType {
+    val Tabular = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+    val Reading = 22.sp
+    val Control = 16.sp
     val Display: TextUnit = WhaleTokens.Type.display.sp
     val Title: TextUnit = WhaleTokens.Type.title.sp
     val Headline: TextUnit = WhaleTokens.Type.headline.sp

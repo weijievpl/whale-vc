@@ -27,24 +27,24 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -60,12 +60,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Tune
 
 /**
  * 模型库旗舰视觉（PR-D2b）的 UI 组件：标题、筛选胶囊、搜索框、双列封面卡、
@@ -84,12 +86,8 @@ private val G = ModelLibraryGeometry
  * 标题与底栏「音色」对应为「音色库」；数量并入副标题，右侧放与其它页同一颗通道状态胶囊。
  */
 @Composable
-internal fun ModelLibraryHeader(count: Int, countLabel: String, trailing: @Composable () -> Unit = {}) {
-    WhalePageHeader(
-        title = "音色库",
-        subtitle = "共 $count 个$countLabel · 安全导入 · 端上转换",
-        trailing = trailing,
-    )
+internal fun ModelLibraryHeader(trailing: @Composable () -> Unit = {}) {
+    WhalePageHeader(title = "音色库", trailing = trailing)
 }
 
 /** 圆角搜索框；[onSearch] 非空时键盘回车触发搜索（魔搭），否则为本地实时过滤。 */
@@ -105,7 +103,7 @@ internal fun ModelSearchField(
     BasicTextField(
         value = value,
         onValueChange = onValue,
-        modifier = modifier.fillMaxWidth().clip(shape).background(GlassPalette.searchFieldBg())
+        modifier = modifier.fillMaxWidth().heightIn(min = G.TOUCH_TARGET_DP.dp).clip(shape).background(GlassPalette.searchFieldBg())
             .border(1.dp, GlassPalette.searchFieldRim(), shape)
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .semantics { contentDescription = hint },
@@ -299,14 +297,7 @@ internal fun ModelCoverCard(
         Box(Modifier.fillMaxWidth().aspectRatio(G.COVER_ASPECT_RATIO).clip(coverShape)) {
             cover(Modifier.fillMaxSize())
             if (selected || installed) {
-                Box(
-                    Modifier.align(Alignment.TopStart).padding(8.dp).size(24.dp).clip(CircleShape)
-                        .background(GlassPalette.librarySelectedBadgeBg())
-                        .clearAndSetSemantics { },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    WhaleGlyphIcon(WhaleGlyph.CHECK, tint = GlassPalette.librarySelectedBadgeInk(), size = 14.dp)
-                }
+                AstraCheck(Modifier.align(Alignment.TopStart).padding(8.dp).clearAndSetSemantics { })
             }
             if (onMenu != null) {
                 CoverRoundButton(
@@ -355,20 +346,20 @@ internal fun ModelCoverCard(
             title,
             Modifier.padding(horizontal = 4.dp),
             color = GlassPalette.Ink,
-            fontSize = WhaleType.Body,
+            fontSize = WhaleType.Control,
             fontWeight = FontWeight(700),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            if (selected) "使用中" else subtitle,
+            if (selected && !subtitleWarn) "使用中 · $subtitle" else subtitle,
             Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
             color = when {
-                selected -> GlassPalette.Primary
                 subtitleWarn -> GlassPalette.Warn
+                selected -> GlassPalette.PrimaryInk
                 else -> GlassPalette.Ink3
             },
-            fontSize = WhaleType.Micro,
+            fontSize = WhaleType.Caption,
             fontWeight = if (selected) FontWeight(700) else FontWeight(500),
             maxLines = subtitleLines,
             overflow = TextOverflow.Ellipsis,
@@ -543,7 +534,7 @@ internal fun LibraryTaskBar(task: LibraryTaskPolicy.Task, onCancel: () -> Unit, 
         val track = GlassPalette.primarySoft()
         Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
             Spacer(Modifier.matchParentSize().drawBehind { drawProgressArc(task.percent, track, ink, 3.dp.toPx()) })
-            Text("${task.percent}", color = GlassPalette.Ink, fontSize = WhaleType.Micro, fontWeight = FontWeight(700))
+            Text("${task.percent}", style = WhaleType.Tabular, color = GlassPalette.Ink, fontSize = WhaleType.Micro, fontWeight = FontWeight(700))
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
@@ -558,16 +549,7 @@ internal fun LibraryTaskBar(task: LibraryTaskPolicy.Task, onCancel: () -> Unit, 
 /** 无封面的模型（内置 / 魔搭）用名字稳定取色的渐变 + 首字占位。 */
 @Composable
 internal fun GradientCover(name: String, modifier: Modifier) {
-    val (a, b) = GlassPalette.coverGradientFor(name)
-    Box(modifier.background(Brush.linearGradient(listOf(a, b))), contentAlignment = Alignment.Center) {
-        Text(
-            name.trim().take(1).uppercase().ifEmpty { "?" },
-            Modifier.clearAndSetSemantics { },
-            color = GlassPalette.coverInitialInk(),
-            fontSize = WhaleType.Display,
-            fontWeight = FontWeight.Bold,
-        )
-    }
+    AstraArtwork(AstraArt.forVoice(name), modifier)
 }
 
 /**
@@ -578,11 +560,13 @@ internal fun GradientCover(name: String, modifier: Modifier) {
 internal fun RemoteCoverView(name: String, coverUrl: String?, modifier: Modifier, decodeSize: androidx.compose.ui.unit.Dp = 220.dp) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val targetPx = with(androidx.compose.ui.platform.LocalDensity.current) { decodeSize.roundToPx().coerceAtLeast(24) }
-    val bitmap by androidx.compose.runtime.produceState(
-        initialValue = CoverImageLoader.peek(coverUrl, targetPx)?.asImageBitmap(),
-        coverUrl, targetPx,
-    ) {
-        if (value == null && coverUrl != null) value = CoverImageLoader.load(context, coverUrl, targetPx)?.asImageBitmap()
+    val bitmap by androidx.compose.runtime.key(coverUrl, targetPx) {
+        androidx.compose.runtime.produceState(
+            initialValue = CoverImageLoader.peek(coverUrl, targetPx)?.asImageBitmap(),
+            coverUrl, targetPx,
+        ) {
+            if (value == null && coverUrl != null) value = CoverImageLoader.load(context, coverUrl, targetPx)?.asImageBitmap()
+        }
     }
     val image = bitmap
     if (image != null) {
@@ -638,6 +622,7 @@ internal fun ImportModelTile(onClick: () -> Unit, modifier: Modifier = Modifier)
  */
 @Composable
 internal fun CurrentVoiceMiniBar(
+    vm: RvcViewModel,
     role: RoleInfo,
     avatarRevision: Long,
     running: Boolean,
@@ -659,17 +644,25 @@ internal fun CurrentVoiceMiniBar(
         RoleAvatarView(name, role.dir, size = 46.dp, corner = 14.dp, revision = avatarRevision)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) { }) {
-            Text("当前音色", color = GlassPalette.Ink3, fontSize = WhaleType.Micro, maxLines = 1)
-            Text(name, color = GlassPalette.Ink, fontSize = WhaleType.Body, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                if (running) "实时试听中 · 参数实时生效" else "待命 · 点右侧试听",
-                color = if (running) GlassPalette.Primary else GlassPalette.Ink2,
-                fontSize = WhaleType.Micro,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Text(name, color = GlassPalette.Ink, fontSize = WhaleType.Control, fontWeight = FontWeight(750),
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (running) Box(Modifier.size(6.dp).clip(CircleShape).background(GlassPalette.Ok))
+                val key by vm.debugKey.collectAsStateWithLifecycle()
+                val pitch = VoiceParamText.parseKey(key)
+                val label = if (running) "试听中" else "当前音色"
+                Text("$label · ${if (pitch > 0) "+" else ""}$pitch 半音", color = GlassPalette.Ink2,
+                    style = WhaleType.Tabular, fontSize = WhaleType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
-        ModelActionPill("音色参数", onClick = onOpenParams)
+        Box(
+            Modifier.size(G.TOUCH_TARGET_DP.dp).clip(CircleShape)
+                .clickable(role = Role.Button, onClickLabel = "调节音色参数", onClick = onOpenParams),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painter = rememberVectorPainter(MiuixIcons.Tune), contentDescription = "音色参数",
+                tint = GlassPalette.Ink2, modifier = Modifier.size(22.dp))
+        }
         Box(
             Modifier.size(G.TOUCH_TARGET_DP.dp)
                 .clickable(role = Role.Button, onClickLabel = if (running) "停止试听" else "开始试听", onClick = onTogglePreview)
@@ -687,7 +680,7 @@ internal fun CurrentVoiceMiniBar(
             ) {
                 WhaleGlyphIcon(
                     if (running) WhaleGlyph.STOP else WhaleGlyph.PLAY,
-                    tint = if (running) GlassPalette.libraryPlayingButtonInk() else GlassPalette.Primary,
+                    tint = if (running) GlassPalette.libraryPlayingButtonInk() else GlassPalette.PrimaryInk,
                     size = 18.dp,
                 )
             }

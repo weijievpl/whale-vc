@@ -29,8 +29,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import top.yukonga.miuix.kmp.basic.Text
 
 /**
- * 四页共用页头（第一波 2）：28sp 标题（读屏标题语义）+ 可选副标题 + 右侧状态胶囊。
- * 总线 / 音色 / 机架 / 设置的页头从此是同一个组件，不再各写一套字号与间距。
+ * 五页共用页头（第一波 2）：28sp 标题（读屏标题语义）+ 可选副标题 + 右侧状态胶囊。
+ * 总线 / 音色 / 机架 / 工坊 / 设置的页头从此是同一个组件，不再各写一套字号与间距。
  */
 @Composable
 fun WhalePageHeader(
@@ -39,38 +39,47 @@ fun WhalePageHeader(
     subtitle: String? = null,
     trailing: @Composable () -> Unit = {},
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = 4.dp, start = 2.dp, end = 2.dp, bottom = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                title,
-                Modifier.semantics { heading() },
-                fontSize = GlassPalette.Compact.PageTitle.sp,
-                color = GlassPalette.Ink,
-                fontWeight = FontWeight(700),
-                maxLines = 1,
-            )
-            if (!subtitle.isNullOrBlank()) {
+    val inset = modifier.fillMaxWidth().padding(top = 4.dp, start = 2.dp, end = 2.dp, bottom = 2.dp)
+    val headingBlock: @Composable (Modifier) -> Unit = { width ->
+        Row(width, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (title == "鲸变") WhaleTailMark()
+            Column(Modifier.weight(1f)) {
                 Text(
-                    subtitle,
-                    fontSize = 11.sp,
-                    color = GlassPalette.Ink2,
-                    maxLines = 1,
+                    title,
+                    Modifier.semantics { heading() },
+                    fontSize = GlassPalette.Compact.PageTitle.sp,
+                    color = GlassPalette.Ink,
+                    fontWeight = FontWeight(800),
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(subtitle, fontSize = WhaleType.Caption, color = GlassPalette.Ink2,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
-        trailing()
+    }
+    // 长通道状态与系统大字号组合时给胶囊独立一行，标题不会被剩余宽度压扁。
+    androidx.compose.foundation.layout.BoxWithConstraints(inset) {
+        val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+        if (fontScale > 1.16f || maxWidth < 292.dp || (title.length > 3 && maxWidth < 316.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                headingBlock(Modifier.fillMaxWidth())
+                trailing()
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                headingBlock(Modifier.weight(1f))
+                trailing()
+            }
+        }
     }
 }
 
 /**
- * 四页共用的通道状态胶囊（第一波 2）：一律走 [BusStatusProjection.channelPill] 如实投影，点按打开通道抽屉。
+ * 五页共用的通道状态胶囊（第一波 2）：一律走 [BusStatusProjection.channelPill] 如实投影，点按打开通道抽屉。
  * 机架 / 设置页不再自拼 `halActive && !injectRunning`（仅试听时会误报「注入异常」）。
  * 自己收集状态的叶子组件：状态变化只重组这颗胶囊，不牵动整页。
  */

@@ -1,31 +1,24 @@
 package com.rvc.app
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Text
-import java.io.File
 
 /**
  * 角色头像（v0.3.2）。
@@ -114,7 +107,6 @@ fun RoleAvatarView(
     corner = corner,
     revision = revision,
     decodeSize = size,
-    initialFontSize = (size.value * 0.42f).sp,
 )
 
 /**
@@ -128,9 +120,9 @@ fun RoleCoverView(
     corner: Dp,
     revision: Long = 0L,
     decodeSize: Dp = 220.dp,
-    initialFontSize: androidx.compose.ui.unit.TextUnit = 44.sp,
     /** 本地目录里没有任何封面时，回退到该远程封面（内置模型安装早于封面联动时）。 */
     fallbackCoverUrl: String? = null,
+    floatingArt: Boolean = false,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     // 【v0.3.4】文件定位在 remember 里做（只是 stat + listFiles，微秒级），
@@ -140,18 +132,20 @@ fun RoleCoverView(
     val targetPx = with(LocalDensity.current) {
         decodeSize.roundToPx().coerceAtLeast(24)
     }
-    val img by produceState<ImageBitmap?>(
-        initialValue = null,
-        key1 = listOf(dir?.absolutePath, file?.absolutePath, file?.lastModified() ?: 0L, targetPx, revision, fallbackCoverUrl),
-    ) {
-        if (file == null) {
-            // 本地没有封面：调用方给的远程封面 > 内置关联文件里记录的目录封面（「我的模型」/ 迷你条 / 总线首页共用）。
-            val url = fallbackCoverUrl ?: withContext(Dispatchers.IO) { BuiltinVoiceLink.coverUrlOf(dir) }
-            value = url?.let { CoverImageLoader.load(context, it, targetPx)?.asImageBitmap() }
-            return@produceState
-        }
-        value = withContext(Dispatchers.IO) {
-            RoleAvatar.decodeScaled(file, targetPx)?.asImageBitmap()
+    val img by androidx.compose.runtime.key(dir?.absolutePath, name, revision, fallbackCoverUrl, targetPx) {
+        produceState<ImageBitmap?>(
+            initialValue = null,
+            key1 = listOf(dir?.absolutePath, file?.absolutePath, file?.lastModified() ?: 0L, targetPx, revision, fallbackCoverUrl),
+        ) {
+            if (file == null) {
+                // 本地没有封面：调用方给的远程封面 > 内置关联文件里记录的目录封面（「我的模型」/ 迷你条 / 总线首页共用）。
+                val url = fallbackCoverUrl ?: withContext(Dispatchers.IO) { BuiltinVoiceLink.coverUrlOf(dir) }
+                value = url?.let { CoverImageLoader.load(context, it, targetPx)?.asImageBitmap() }
+                return@produceState
+            }
+            value = withContext(Dispatchers.IO) {
+                RoleAvatar.decodeScaled(file, targetPx)?.asImageBitmap()
+            }
         }
     }
     val shape = RoundedCornerShape(corner)
@@ -164,19 +158,10 @@ fun RoleCoverView(
             modifier = modifier.clip(shape),
         )
     } else {
-        val (a, b) = RoleAvatar.gradientOf(name)
-        Box(
-            modifier = modifier
-                .clip(shape)
-                .background(Brush.linearGradient(listOf(a, b))),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = name.take(1).uppercase(),
-                fontSize = initialFontSize,
-                fontWeight = FontWeight.Bold,
-                color = GlassPalette.coverInitialInk(),
-            )
-        }
+        AstraArtwork(
+            art = AstraArt.forVoice(name),
+            modifier = modifier.clip(shape),
+            plate = !floatingArt,
+        )
     }
 }

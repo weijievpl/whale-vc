@@ -306,23 +306,16 @@ fun Modifier.primaryCoralSurface(shape: Shape): Modifier =
             drawLine(Color.White.copy(alpha = .48f), Offset(16.dp.toPx(), .75.dp.toPx()), Offset(size.width - 16.dp.toPx(), .75.dp.toPx()), 1.dp.toPx())
         }
 
-/** 总线启停主操作面：待命态为光泽珊瑚渐变，运行态切换为高对比深曜石玻璃条（故障态叠危险色细边）。 */
+/** 一键变声。启停共用色阶，故障只改变边框。 */
 fun Modifier.heroCtaSurface(
     running: Boolean,
     fault: Boolean = false,
     shape: Shape = GlassPalette.PillShape,
-): Modifier = if (!running) {
-    primaryCoralSurface(shape)
-} else {
-    val rim = if (fault) GlassPalette.Danger.copy(alpha = .75f) else GlassPalette.heroStopRim()
-    val shadowCol = if (fault) GlassPalette.Danger.copy(alpha = .28f) else Color.Black.copy(alpha = .32f)
-    shadow(8.dp, shape, ambientColor = shadowCol, spotColor = shadowCol)
-        .clip(shape)
-        .background(Brush.verticalGradient(listOf(GlassPalette.heroStopTop(), GlassPalette.heroStopBottom())))
-        .drawBehind {
-            drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = .11f), Color.Transparent), endY = size.height * .45f))
-            drawLine(Color.White.copy(alpha = .26f), Offset(18.dp.toPx(), .75.dp.toPx()), Offset(size.width - 18.dp.toPx(), .75.dp.toPx()), .9.dp.toPx())
-        }
+): Modifier {
+    val top = if (running) GlassPalette.heroStopTop() else GlassPalette.heroStartTop()
+    val bottom = if (running) GlassPalette.heroStopBottom() else GlassPalette.heroStartBottom()
+    val rim = if (fault) GlassPalette.Danger else GlassPalette.GlassEdge
+    return clip(shape).background(Brush.verticalGradient(listOf(top, bottom)))
         .border(1.dp, rim, shape)
 }
 

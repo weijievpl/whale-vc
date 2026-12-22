@@ -1,21 +1,8 @@
 package com.rvc.app
 
 import android.Manifest
-import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyGridScope
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import com.rvc.app.ui.design.WhaleGlyph
-import com.rvc.app.ui.design.WhaleGlyphIcon
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.Role
-import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,17 +15,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,14 +44,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import kotlinx.coroutines.Dispatchers
+import com.rvc.app.ui.design.WhaleGlyph
+import com.rvc.app.ui.design.WhaleGlyphIcon
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -380,8 +377,8 @@ internal fun GlassRealModelScreen(
     }
     val communityCards = remember(modelResults) { modelResults.distinctBy { it.repoId } }
     val sectionCount = when (sourceTab) {
-        0 -> roles.size
-        1 -> githubEntries.size
+        0 -> visibleRoles.size
+        1 -> visibleEntries.size
         else -> communityCards.size
     }
     val sectionLabel = when (sourceTab) {
@@ -411,30 +408,41 @@ internal fun GlassRealModelScreen(
             verticalArrangement = Arrangement.spacedBy(ModelLibraryGeometry.GRID_SPACING_DP.dp),
         ) {
             fullSpan("header") {
-                ModelLibraryHeader(sectionCount, sectionLabel) { GlobalChannelPill(vm, onClick = onGoVmic) }
+                ModelLibraryHeader() { GlobalChannelPill(vm, onClick = onGoVmic) }
             }
             fullSpan("tabs") { ModelSourceTabs(sourceTab) { sourceTab = it } }
-            // 【第二波 5a】标题下的控件由三行（Tab / 搜索 / 筛选胶囊排）压成两行：筛选收进搜索框右侧的一颗胶囊，
-            // 点开浮出原筛选胶囊排；首屏多露一行封面。搜索词三个 Tab 共用。
+            // 搜索词跨来源共用。本地导入紧靠搜索框，筛选与本组计数对齐。
             fullSpan("search") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ModelSearchField(
-                        query,
-                        { query = it },
-                        ModelSearchPolicy.hint(sourceTab),
-                        Modifier.weight(1f),
-                        onSearch = if (sourceTab == 2) ::searchModels else null,
-                    )
-                    if (sourceTab == 2) {
-                        ModelActionPill(if (modelLoading) "搜索中…" else "搜索", accent = true, onClick = ::searchModels)
-                    } else {
-                        ModelFilterButton(
-                            selected = libraryFilter,
-                            expanded = showFilters,
-                            onToggle = { showFilters = !showFilters },
-                            onSelect = { libraryFilter = it; showFilters = false },
-                            onDismiss = { showFilters = false },
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        ModelSearchField(
+                            query,
+                            { query = it },
+                            ModelSearchPolicy.hint(sourceTab),
+                            Modifier.weight(1f),
+                            onSearch = if (sourceTab == 2) ::searchModels else null,
                         )
+                        when (sourceTab) {
+                            0 -> WhaleButton("导入", onClick = { showImportChooser = true }, style = WhaleButtonStyle.TONAL,
+                                tier = WhaleButtonTier.LARGE, shape = WhaleRadius.Medium, onClickLabel = "导入本机模型")
+                            2 -> ModelActionPill(if (modelLoading) "搜索中…" else "搜索", accent = true, onClick = ::searchModels)
+                            else -> Unit
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("$sectionLabel · $sectionCount", Modifier.weight(1f).semantics { heading() },
+                            fontSize = WhaleType.Headline, color = GlassPalette.Ink, fontWeight = FontWeight.Bold,
+                            style = WhaleType.Tabular)
+                        if (sourceTab != 2) {
+                            ModelFilterButton(
+                                selected = libraryFilter,
+                                expanded = showFilters,
+                                onToggle = { showFilters = !showFilters },
+                                onSelect = { libraryFilter = it; showFilters = false },
+                                onDismiss = { showFilters = false },
+                            )
+                        }
                     }
                 }
             }
@@ -445,7 +453,22 @@ internal fun GlassRealModelScreen(
                 0 -> {
                     if (roles.isEmpty()) {
                         fullSpan("mine-empty") {
-                            ModelEmptyCard("还没有本地模型", "点下方「导入模型」选择 .pth/.index 或 .zip，会在本机转换并显示真实状态。")
+                            Column(
+                                Modifier.fillMaxWidth().astraHero().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text("添加第一个音色", fontSize = WhaleType.Headline,
+                                            color = GlassPalette.Ink, fontWeight = FontWeight.Bold)
+                                        Text("试听内置音色，或导入本机的 .pth / .zip 模型。",
+                                            fontSize = WhaleType.Callout, color = GlassPalette.Ink2)
+                                    }
+                                    AstraArtwork(AstraArt.Jelly, Modifier.width(112.dp).height(90.dp), plate = false)
+                                }
+                                WhaleButton("浏览内置音色", onClick = { sourceTab = 1 }, Modifier.fillMaxWidth(),
+                                    style = WhaleButtonStyle.PRIMARY, shape = WhaleRadius.Medium)
+                            }
                         }
                     } else if (visibleRoles.isEmpty()) {
                         fullSpan("mine-filtered-empty") {
@@ -649,6 +672,7 @@ internal fun GlassRealModelScreen(
             )
         } else if (currentRoleInfo != null) {
             CurrentVoiceMiniBar(
+                vm = vm,
                 role = currentRoleInfo,
                 avatarRevision = avatarRevision,
                 running = halActive,
@@ -878,7 +902,7 @@ private fun ModelScopeDetailDialog(
                                         .border(1.4.dp, if (selected) GlassPalette.Primary else GlassPalette.Ink3, CircleShape),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    if (selected) WhaleGlyphIcon(WhaleGlyph.CHECK, tint = GlassPalette.Primary, size = 12.dp)
+                                    if (selected) WhaleGlyphIcon(WhaleGlyph.CHECK, tint = GlassPalette.PrimaryInk, size = 12.dp)
                                 }
                                 Spacer(Modifier.width(7.dp))
                                 Column(Modifier.weight(1f)) {
@@ -912,23 +936,7 @@ private fun ModelScopeDetailDialog(
 @Composable
 private fun ModelSourceTabs(selected: Int, onSelect: (Int) -> Unit) {
     val labels = listOf("我的模型", "内置模型", "魔搭社区")
-    // 三段胶囊：轨道与选中块都是纯色 token，不做模糊。
-    val track = GlassPalette.PillShape
-    Row(Modifier.fillMaxWidth().clip(track).background(GlassPalette.segmentTrackBg())
-        .border(1.dp, GlassPalette.Line, track).padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        labels.forEachIndexed { index, label ->
-            val active = index == selected
-            Box(Modifier.weight(1f).clip(GlassPalette.PillShape)
-                .background(if (active) GlassPalette.segmentSelectedBg() else GlassPalette.segmentTrackBg())
-                .clickable(role = androidx.compose.ui.semantics.Role.Tab, onClickLabel = "切换到$label") { onSelect(index) }
-                .semantics { this.selected = active }
-                .padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
-                Text(label, color = if (active) GlassPalette.Primary else GlassPalette.Ink2,
-                    fontSize = WhaleType.Callout, fontWeight = if (active) FontWeight(700) else FontWeight(500), maxLines = 1)
-            }
-        }
-    }
+    AstraSegments(labels.indices.toList(), selected, { labels[it] }, onSelect)
 }
 
 private fun LazyGridScope.fullSpan(key: String, content: @Composable () -> Unit) =

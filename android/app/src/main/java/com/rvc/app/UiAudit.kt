@@ -32,9 +32,12 @@ object UiAuditController {
             val tour = buildList {
                 listOf("eng", "frost", "clay").forEach { skin ->
                     listOf("light", "dark").forEach { theme ->
-                        (0..4).forEach { tab -> add(UiAuditStep(skin, theme, tab)) }
-                        add(UiAuditStep(skin, theme, 3, bottom = true))
-                        add(UiAuditStep(skin, theme, 4, bottom = true))
+                        GlassTab.visible.indices.forEach { tab -> add(UiAuditStep(skin, theme, tab)) }
+                        GlassTab.visible.forEachIndexed { index, page ->
+                            if (page == GlassTab.WORKSHOP || page == GlassTab.SETTINGS) {
+                                add(UiAuditStep(skin, theme, index, bottom = true))
+                            }
+                        }
                     }
                 }
             }
@@ -60,7 +63,7 @@ object UiAuditController {
         val bitmap = Bitmap.createBitmap(root.width.coerceAtLeast(1), root.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         PixelCopy.request(activity.window, bitmap, { result ->
             if (result == PixelCopy.SUCCESS) {
-                val page = listOf("bus", "model", "rack", "vmic", "settings")[step.tab]
+                val page = GlassTab.visible[step.tab].auditKey
                 val suffix = if (step.bottom) "_bottom" else ""
                 val name = "${step.skin}_${step.theme}_${page}${suffix}.png"
                 val privateOut = File(activity.filesDir, "ui_audit/tour/$name")

@@ -86,7 +86,7 @@ internal fun GlassVoicePlazaSection(
                     text = if (plaza.loading) "同步中…" else "刷新",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = GlassPalette.Primary,
+                    color = GlassPalette.PrimaryInk,
                     modifier = Modifier
                         .clip(GlassPalette.PillShape)
                         .background(GlassPalette.primarySoft())
@@ -107,7 +107,7 @@ internal fun GlassVoicePlazaSection(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = active.stage,
-                        fontSize = 12.5.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         color = GlassPalette.Ink,
                         modifier = Modifier.weight(1f),
@@ -119,7 +119,7 @@ internal fun GlassVoicePlazaSection(
                         fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
-                        color = GlassPalette.Primary,
+                        color = GlassPalette.PrimaryInk,
                     )
                 }
                 Spacer(Modifier.height(8.dp))
@@ -170,7 +170,7 @@ internal fun GlassVoicePlazaSection(
                             ) {
                                 Text(
                                     text = entry.name,
-                                    fontSize = 13.5.sp,
+                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = GlassPalette.Ink,
                                     modifier = Modifier.weight(1f),
@@ -179,7 +179,7 @@ internal fun GlassVoicePlazaSection(
                                 )
                                 Text(
                                     text = entry.license,
-                                    fontSize = 9.5.sp,
+                                    fontSize = 11.sp,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.SemiBold,
                                     color = GlassPalette.Ok,
@@ -221,7 +221,7 @@ internal fun GlassVoicePlazaSection(
                                         }
                                     },
                                     fontSize = 10.sp,
-                                    color = if (safeLicenseUrl != null) GlassPalette.Primary else GlassPalette.Ink3,
+                                    color = if (safeLicenseUrl != null) GlassPalette.PrimaryInk else GlassPalette.Ink3,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.then(

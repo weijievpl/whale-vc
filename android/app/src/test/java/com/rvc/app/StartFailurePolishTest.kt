@@ -57,7 +57,17 @@ class StartFailurePolishTest {
     }
 
     @Test fun busScreenShowsTheLongReasonExactlyOnce() {
+        val tier = com.rvc.app.nativeengine.NativeEngineConfig.Tier.POWER_SAVE
+        val mismatch = EngineStartFailure.tierPreflight(35, tier)
+        assertTrue(standardTierAction(EngineStartFailure.notice(mismatch), "power_save"))
+        assertFalse(standardTierAction(EngineStartFailure.notice(mismatch), "standard"))
+        assertFalse(standardTierAction(EngineStartFailure.notice(mismatch, starting = false), "power_save"))
+        assertFalse(standardTierAction(EngineStartFailure.notice("缺少基础模型"), "power_save"))
+        assertFalse(standardTierAction(null, "power_save"))
         val bus = src("GlassBusScreen.kt")
+        assertTrue(bus.contains("BusFailureBanner("))
+        assertTrue(bus.contains("vm.setNativeTier(\"standard\")"))
+        assertEquals(1, Regex(Regex.escape("EngineStartFailure.heroDetail(startFailure)")).findAll(bus).count())
         assertTrue(bus.contains("val startFailureLabel = startFailure?.let(EngineStartFailure::shortLabel)"))
         assertTrue("图例不再塞整句原因", bus.contains("val scopeModeLabel = startProgress ?: startFailureLabel ?: when {"))
         assertFalse(bus.contains("startProgress ?: startFailure ?:"))

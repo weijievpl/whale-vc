@@ -12,7 +12,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 第一波 2：四页页头与通道状态胶囊统一，各页口径一致，不再误报「注入异常」。 */
+/** 第一波 2：五页页头与通道状态胶囊统一，各页口径一致，不再误报「注入异常」。 */
 class PageHeaderUnificationTest {
 
     private fun source(rel: String): String = File("src/main/java/com/rvc/app/$rel").readText()
@@ -44,10 +44,11 @@ class PageHeaderUnificationTest {
     }
 
     @Test
-    fun allFourPagesShareHeaderAndHonestChannelPill() {
+    fun allFivePagesShareHeaderAndHonestChannelPill() {
         for ((file, title) in listOf(
             "GlassBusScreen.kt" to "鲸变",
             "GlassRackScreen.kt" to "机架",
+            "GlassOfflineConvert.kt" to "变声工坊",
             "GlassSettingsScreen.kt" to "设置",
         )) {
             assertTrue("$file 必须用共用页头 + 通道胶囊",
@@ -66,7 +67,7 @@ class PageHeaderUnificationTest {
     fun noLivePageInventsItsOwnInjectionFault() {
         for (file in listOf(
             "GlassBusScreen.kt", "GlassRealModelScreen.kt", "GlassModelLibrary.kt",
-            "GlassRackScreen.kt", "GlassSettingsScreen.kt", "GlassAppShell.kt",
+            "GlassRackScreen.kt", "GlassOfflineConvert.kt", "GlassSettingsScreen.kt", "GlassAppShell.kt",
         )) {
             val text = source(file)
             assertFalse("$file 不得自拼 halActive && !injectRunning（仅试听会误报注入异常）", text.contains("halActive && !injectRunning"))
@@ -86,8 +87,11 @@ class PageHeaderUnificationTest {
     @Test
     fun shellWiresChannelDrawerAndBusTabDot() {
         val shell = source("GlassAppShell.kt")
-        assertEquals("四页的通道胶囊都打开同一个通道抽屉", 4,
+        assertEquals("五页的通道胶囊都打开同一个通道抽屉", 5,
             Regex(Regex.escape("onGoVmic = { showVmicDrawer = true }")).findAll(shell).count())
+        assertTrue(shell.contains("WORKSHOP(\"工坊\""))
+        assertTrue(shell.contains("tabsCount = tabs.size"))
+        assertTrue(source("UiAudit.kt").contains("GlassTab.visible[step.tab].auditKey"))
         val barIdx = shell.indexOf("WhaleSlidingBottomBar(")
         val dotIdx = shell.indexOf("BusTabStatusDot(vm", barIdx)
         assertTrue("底栏总线图标必须找回运行点", barIdx >= 0 && dotIdx > barIdx)

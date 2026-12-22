@@ -55,6 +55,10 @@ class RackSegmentsTest {
         assertTrue(rack.contains("cards=RackSegments.panelCards(segment)"))
         val gate = rack.indexOf("if (RackSegments.showsRackModules(segment))")
         assertTrue("折叠状态在分段之外声明，切段不丢", rack.indexOf("var expertExpanded by remember") in 0 until gate)
-        assertTrue(rack.contains("role = Role.Tab"))
+        assertTrue(rack.contains("AstraSegments(RackSegments.Segment.entries, segment, { it.label }, { segment = it })"))
+        val tabs = source("AstraControls.kt")
+        assertTrue(tabs.contains(".selectableGroup()"))
+        assertTrue(tabs.contains(".selectable(selected, role = Role.Tab)"))
+        assertTrue(tabs.contains(".heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)"))
     }
 }

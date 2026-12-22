@@ -44,8 +44,9 @@ object SettingsGeometry {
     }
 
     /** 读屏：强调色色块的名称（按色板顺序，第 6 颗为玫瑰色）。 */
-    fun accentSwatchLabel(index: Int): String =
-        if (index == ACCENT_SWATCH_COUNT - 1) "强调色 玫瑰" else "强调色 ${index + 1}"
+    private val accentNames = listOf("海蓝", "珊瑚", "薄荷", "紫藤", "琥珀", "玫瑰")
+    fun accentName(index: Int): String = accentNames.getOrNull(index) ?: "自选"
+    fun accentSwatchLabel(index: Int): String = "强调色 ${accentName(index)}"
 
     /** 读屏：可折叠区域的状态与点击动作。 */
     fun expandState(open: Boolean): String = if (open) "已展开" else "已收起"

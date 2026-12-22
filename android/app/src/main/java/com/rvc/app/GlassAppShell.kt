@@ -1,92 +1,74 @@
 package com.rvc.app
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-
-import androidx.compose.animation.AnimatedVisibility
+import android.app.Activity
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.zIndex
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
-import androidx.core.view.WindowCompat
-import android.app.Activity
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.unit.IntOffset
-import com.rvc.app.ui.liquid.WhaleSlidingBottomBar
-import com.rvc.app.island.IslandCommand
-import com.rvc.app.island.IslandStateBus
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.rvc.app.island.IslandStateBus
+import com.rvc.app.ui.liquid.WhaleSlidingBottomBar
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -94,23 +76,18 @@ import top.yukonga.miuix.kmp.icon.extended.Home
 import top.yukonga.miuix.kmp.icon.extended.Mic
 import top.yukonga.miuix.kmp.icon.extended.Settings
 import top.yukonga.miuix.kmp.icon.extended.Tune
-import top.yukonga.miuix.kmp.icon.extended.VolumeUp
 
-/**
- * 【v0.4.23a / 1:1 原生复刻】原型 `.app + .page + .tabs` 的 Compose 外壳。
- *
- * 旧的 v60-v62 仍套 Miuix Scaffold 顶栏/底栏，页面轮廓与网页从根上不一致。
- * 本壳按原型固定为：
- * - 全屏 max-width 440 的单个 app canvas（手机上占满）
- * - 页面 inset，底部为 66dp 自定义 tabs；页面内容 padding bottom=100dp
- * - 页面按方向 slide 22dp + fade，进入后每页子组件再做 rise（由各页面负责）
- * - frost 三色极光永远在 page 下方，tabs 为 50% 背景磨砂模拟
- */
-private enum class GlassTab(val label: String, val icon: ImageVector) {
-    BUS("总线", MiuixIcons.Home),
-    MODEL("音色", MiuixIcons.Mic),
-    RACK("机架", MiuixIcons.Tune),
-    SETTINGS("设置", MiuixIcons.Settings),
+/** 单一导航顺序。截图巡检也从这里取可见页面，隐藏工坊时设置自动前移。 */
+internal enum class GlassTab(val label: String, val icon: ImageVector?, val auditKey: String) {
+    BUS("总线", MiuixIcons.Home, "bus"),
+    MODEL("音色", MiuixIcons.Mic, "model"),
+    RACK("机架", MiuixIcons.Tune, "rack"),
+    WORKSHOP("工坊", null, "offline"),
+    SETTINGS("设置", MiuixIcons.Settings, "settings");
+
+    companion object {
+        val visible = entries.filter { it != WORKSHOP || OfflineConvertFeature.ENTRY_VISIBLE }
+    }
 }
 
 /** Independent lifecycle gates expensive page StateFlow collectors while tabs stay composed. */
@@ -125,7 +102,7 @@ private class GlassTabLifecycleOwner : androidx.lifecycle.LifecycleOwner {
  */
 internal object GlassBottomNavGeometry {
     val BarHeight: Dp = FloatingBarGeometry.BAR_HEIGHT_DP.dp
-    val HorizontalInset: Dp = 18.dp
+    val HorizontalInset: Dp = 16.dp
     // True concentric capsule: outer R=32dp, inner R=26dp -> symmetric 6dp gap on top/bottom/left/right.
     val IndicatorHeight: Dp = 52.dp
     val IndicatorTop: Dp = 6.dp
@@ -133,7 +110,7 @@ internal object GlassBottomNavGeometry {
     val IconSize: Dp = 22.dp
     val ItemTop: Dp = 11.dp
     val IconLabelGap: Dp = 3.dp
-    val LabelSize = 11.sp
+    val LabelSize = WhaleType.Caption
 }
 
 @Composable
@@ -185,7 +162,7 @@ fun GlassAppShell(
 
     var current by remember { mutableIntStateOf(0) }
     var showVmicDrawer by remember { mutableStateOf(false) }
-    val tabs = GlassTab.entries
+    val tabs = GlassTab.visible
     val visitedTabs = remember { mutableStateListOf(0) }
     var pageDirection by remember { mutableIntStateOf(1) }
     val selectTab: (Int) -> Unit = remember(tabs.size, visitedTabs) {
@@ -213,7 +190,7 @@ fun GlassAppShell(
     val safeInsets = WindowInsets.safeDrawing
     val safeTop = with(density) { safeInsets.getTop(this).toDp() }
     // 【镂空悬浮底栏】页面贯通到屏幕底部，滚动内容从悬浮胶囊两侧与下方穿过；
-    // 四页滚动末尾统一留出「胶囊占高 + 手势条 + 安全余量」，最后一项总能完整露在胶囊上方。
+    // 各页滚动末尾统一留出「胶囊占高 + 手势条 + 安全余量」，最后一项总能完整露在胶囊上方。
     val navBottom = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
     val imeBottom = with(density) { WindowInsets.ime.getBottom(this).toDp() }
     val pagePadding = remember(safeTop, navBottom) {
@@ -422,10 +399,14 @@ fun GlassAppShell(
                                     contentPadding = pagePadding,
                                     onGoModel = { selectTab(GlassTab.MODEL.ordinal) },
                                     onGoRack = { selectTab(GlassTab.RACK.ordinal) },
+                                    onGoWorkshop = {
+                                        if (OfflineConvertFeature.ENTRY_VISIBLE) selectTab(tabs.indexOf(GlassTab.WORKSHOP))
+                                    },
+                                    onGoSettings = { selectTab(tabs.indexOf(GlassTab.SETTINGS)) },
                                     onGoVmic = { showVmicDrawer = true },
                                     vm = vm,
                                 )
-                                // 【第一波 2】四页页头的通道状态胶囊一律点按打开通道抽屉。
+                                // 【第一波 2】各页页头的通道状态胶囊一律点按打开通道抽屉。
                                 GlassTab.MODEL -> GlassModelScreen(
                                     contentPadding = pagePadding,
                                     onGoBus = { selectTab(GlassTab.BUS.ordinal) },
@@ -438,6 +419,17 @@ fun GlassAppShell(
                                     onGoVmic = { showVmicDrawer = true },
                                     vm = vm,
                                 )
+                                GlassTab.WORKSHOP -> if (OfflineConvertFeature.ENTRY_VISIBLE) {
+                                    GlassOfflineWorkshop(
+                                        vm = vm,
+                                        contentPadding = pagePadding,
+                                        active = active,
+                                        onGoBus = { selectTab(GlassTab.BUS.ordinal) },
+                                        onGoModel = { selectTab(GlassTab.MODEL.ordinal) },
+                                        onGoRack = { selectTab(GlassTab.RACK.ordinal) },
+                                        onGoVmic = { showVmicDrawer = true },
+                                    )
+                                } else Unit
                                 GlassTab.SETTINGS -> GlassSettingsScreen(
                                     contentPadding = pagePadding,
                                     onOpenDebug = onOpenDebug,
@@ -469,7 +461,7 @@ fun GlassAppShell(
 
         // 【镂空悬浮底栏】不再铺 102dp 的底部渐变洗白挡板：内容直接从胶囊两侧与下方穿过，
         // 胶囊靠自身近不透明底色 + 描边 + 轻阴影与内容分层（零模糊、少一层全宽绘制）。
-        // 原型 .tabs：height=66、top highlight pill（pl）跟随 tab 位置。
+        // 胶囊高度与页面底部留白共用 FloatingBarGeometry。
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -488,7 +480,12 @@ fun GlassAppShell(
                 val tint = if (selected) GlassPalette.bottomNavSelectedTint() else GlassPalette.Ink2
                 androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(painter = rememberVectorPainter(tab.icon), contentDescription = tab.label, tint = tint, modifier = Modifier.width(GlassBottomNavGeometry.IconSize).height(GlassBottomNavGeometry.IconSize))
+                        if (tab.icon != null) {
+                            Icon(painter = rememberVectorPainter(tab.icon), contentDescription = null, tint = tint,
+                                modifier = Modifier.width(GlassBottomNavGeometry.IconSize).height(GlassBottomNavGeometry.IconSize))
+                        } else {
+                            AudioFileWaveGlyph(tint)
+                        }
                         // 【第一波 2】找回旧底栏的运行点：叶子组件自己收集状态，不进胶囊的逐帧图层。
                         if (tab == GlassTab.BUS) {
                             BusTabStatusDot(vm, Modifier.align(Alignment.TopEnd).offset(x = 3.dp, y = (-2).dp))
@@ -519,6 +516,8 @@ fun GlassAppShell(
         val engineStartError by vm.engineStartError.collectAsStateWithLifecycle()
         val onBusPage = tabs[current] == GlassTab.BUS
         val bannerText = EngineStartFailure.bannerText(displayedNotice, engineStartError, onBusPage)
+        // 总线内联卡已经给出原因和恢复动作。只去掉同一条错误的叠加提示。
+        val inlineFailure = onBusPage && engineStartError != null && noticeText == engineStartError
         val noticeTone = remember(bannerText) { NoticePolicy.classify(bannerText) }
         LaunchedEffect(noticeText) {
             if (noticeText != null) {
@@ -531,7 +530,7 @@ fun GlassAppShell(
         WhaleNoticeCapsule(
             text = bannerText,
             tone = noticeTone,
-            visible = noticeText != null,
+            visible = noticeText != null && !inlineFailure,
             reduceMotion = reduceMotion,
             onDismiss = { vm.consumeNotice() },
             modifier = Modifier
@@ -551,4 +550,3 @@ fun GlassAppShell(
     }
 }
 }
-

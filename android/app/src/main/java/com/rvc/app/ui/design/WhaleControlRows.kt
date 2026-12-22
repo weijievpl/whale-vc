@@ -64,7 +64,7 @@ fun WhaleSwitchRow(
         ) {
             Text(
                 text = title,
-                fontSize = 14.5.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 color = GlassPalette.Ink,
             )
@@ -124,7 +124,7 @@ fun WhaleSliderRow(
             Spacer(Modifier.weight(1f))
             Text(
                 text = valueLabel,
-                fontSize = 12.5.sp,
+                fontSize = 13.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.SemiBold,
                 color = GlassPalette.Primary,
@@ -148,7 +148,7 @@ fun WhaleSliderRow(
                 ) {
                     Text(
                         text = "重置",
-                        fontSize = 11.5.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = GlassPalette.Ink2,
                     )

@@ -55,6 +55,13 @@ class ModelLibraryGeometryTest {
     }
 
     @Test fun miniBarHeightComesFromGeometry() {
-        assertTrue(source("GlassModelLibrary.kt").contains(".height(G.MINI_BAR_HEIGHT_DP.dp)"))
+        val library = source("GlassModelLibrary.kt")
+        assertEquals(2, Regex(Regex.escape(".height(G.MINI_BAR_HEIGHT_DP.dp)")).findAll(library).count())
+        assertTrue(g.MINI_BAR_HEIGHT_DP >= g.TOUCH_TARGET_DP + 16f)
+        assertTrue(library.contains("val key by vm.debugKey.collectAsStateWithLifecycle()"))
+        assertTrue(library.contains("style = WhaleType.Tabular"))
+        assertEquals(AstraArt.Whale, AstraArt.forVoice("?"))
+        assertEquals(AstraArt.forVoice("海岸"), AstraArt.forVoice("海岸"))
+        assertEquals(6, (0..100).map { AstraArt.forVoice("海岸$it") }.toSet().size)
     }
 }
