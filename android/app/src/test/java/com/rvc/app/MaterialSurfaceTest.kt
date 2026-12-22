@@ -124,9 +124,9 @@ class MaterialSurfaceTest {
 
     // ---------------------------------------------------------------- 字还看得清
 
-    private fun assertReads(what: String, ink: Color, back: Color) {
+    private fun assertReads(what: String, ink: Color, back: Color, rounding: Double = 0.0) {
         val ratio = WhaleDynamicPalettePolicy.contrastRatio(ink.toArgb(), back.toArgb())
-        assertTrue("$what 只有 ${"%.2f".format(ratio)}:1", ratio >= WhaleDynamicPalettePolicy.TEXT_CONTRAST)
+        assertTrue("$what 只有 ${"%.3f".format(ratio)}:1", ratio >= WhaleDynamicPalettePolicy.TEXT_CONTRAST - rounding)
     }
 
     /** 柔光带落在内边距里；就算字正好压在最浓的那一行，三级灰也还读得清。 */
@@ -140,14 +140,17 @@ class MaterialSurfaceTest {
         }
     }
 
-    /** 纯平档的底栏没有提亮顶沿：背后就算正好是纯黑或纯白的内容，选中与未选中的标签也都读得清。 */
+    /**
+     * 纯平档的底栏没有提亮顶沿：背后就算正好是纯黑或纯白的内容，选中与未选中的标签也都读得清。
+     * 选中色是压着 4.5:1 推导出来的，两层半透明各取整一次会差出 0.01 左右，这里给它留 0.02。
+     */
     @Test fun flatBarLabelsRead() {
         for (skin in skins) for (mode in modes) {
             wear(MaterialTier.LOW, skin, mode)
             val light = mode == "light"
             val bar = GlassPalette.Surface.copy(alpha = FloatingBarGeometry.capsuleAlpha(light)).compositeOver(if (light) Color.Black else Color.White)
             assertReads("$skin $mode 底栏标签", GlassPalette.Ink2, bar)
-            assertReads("$skin $mode 底栏选中标签", GlassPalette.bottomNavSelectedTint(), GlassPalette.primarySoft().compositeOver(bar))
+            assertReads("$skin $mode 底栏选中标签", GlassPalette.bottomNavSelectedTint(), GlassPalette.primarySoft().compositeOver(bar), rounding = 0.02)
         }
     }
 }

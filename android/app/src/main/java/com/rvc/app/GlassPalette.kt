@@ -668,7 +668,7 @@ object GlassPalette {
      * 上沿往里渗的提亮、下沿往里渗的压暗，都只有 [MaterialTierPolicy.SHEEN_DP] 高，落在卡片内边距里；
      * 就算字正好压在最浓的那一行，三级灰也还有 4.5:1（见 MaterialSurfaceTest）。
      */
-    fun materialSheen(): Color = Color.White.copy(alpha = if (isLight()) .55f else .05f)
+    fun materialSheen(): Color = Color.White.copy(alpha = if (isLight()) .55f else .045f)
     fun materialShade(): Color = if (isLight()) Ink.copy(alpha = .03f) else Color.Black.copy(alpha = .16f)
     /** 按住整张卡片时亮起的那一圈：浅色用主色，深色用白光。 */
     fun materialPressGlow(): Color = if (isLight()) Primary.copy(alpha = .60f) else Color.White.copy(alpha = .55f)
