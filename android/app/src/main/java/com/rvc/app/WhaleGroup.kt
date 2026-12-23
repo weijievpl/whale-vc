@@ -105,10 +105,10 @@ internal fun WhaleActionHeader(title: String, action: String, onAction: () -> Un
     }
 }
 
-/** 行间发丝线：左侧缩进与行内边距对齐。 */
+/** 行间发丝线：两端都与行内边距对齐，左边齐着文字、右边齐着开关和数值。 */
 @Composable
 internal fun WhaleRowDivider() {
-    WhaleHairline(Modifier.padding(start = WhaleGroupPolicy.DIVIDER_INSET_DP.dp))
+    WhaleHairline(Modifier.padding(horizontal = WhaleGroupPolicy.DIVIDER_INSET_DP.dp))
 }
 
 /** 【T-111】全站唯一一种分隔线：粗细与颜色只在这里定，卡片内整宽、行间由调用方给缩进。 */

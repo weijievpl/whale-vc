@@ -148,7 +148,9 @@ class ModelHubUiGuardTest {
         val rootSvc = source("hotkey/RootInputService.kt")
         assertFalse(host.contains("FLAG_NOT_TOUCHABLE"))
         assertTrue(host.contains("enforceSafeTouchAnchor("))
-        assertTrue(settings.contains("IslandTriggerPolicy.effectiveModeForChannel("))
+        // T-129：选哪种模式由人说了算；音量键接不上时由岛自己退回「手点也行」，不再靠设置页改掉人的选择。
+        assertTrue(source("island/IslandOverlayService.kt").contains("IslandTriggerPolicy.effectiveModeForChannel(triggerMode(context), VolumeKeyTransportController.reachable.value)"))
+        assertFalse(settings.contains("effectiveModeForChannel("))
         assertFalse(settings.contains("重置位置到安全区"))
         assertTrue(shell.contains("VolumeKeyTransportController.reconcile("))
         assertTrue(rootSvc.contains("if (active) IslandStateBus.notify("))

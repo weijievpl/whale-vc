@@ -20,6 +20,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -72,6 +73,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -159,7 +161,6 @@ fun GlassSettingsScreen(
     var islandEnabled by remember { mutableStateOf(com.rvc.app.island.IslandOverlayService.isEnabled(settingsContext)) }
     var islandTriggerMode by remember { mutableStateOf(com.rvc.app.island.IslandOverlayService.triggerMode(settingsContext)) }
     var islandAutoHide by remember { mutableStateOf(com.rvc.app.island.IslandOverlayService.autoHideInApp(settingsContext)) }
-    var volumeArbiterEnabled by remember { mutableStateOf(com.rvc.app.hotkey.VolumeKeyTransportController.isEnabled(settingsContext)) }
     var volumeExpandKey by remember { mutableStateOf(com.rvc.app.hotkey.VolumeKeyTransportController.expandKey(settingsContext)) }
     val volumeArbiterStatus by com.rvc.app.hotkey.VolumeKeyTransportController.status.collectAsState()
     var enableIslandAfterPermission by remember { mutableStateOf(false) }
@@ -174,7 +175,6 @@ fun GlassSettingsScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, settingsContext) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) {
-            volumeArbiterEnabled = com.rvc.app.hotkey.VolumeKeyTransportController.isEnabled(settingsContext)
             volumeExpandKey = com.rvc.app.hotkey.VolumeKeyTransportController.expandKey(settingsContext)
             // 物理音量键仅由 Root/Shizuku 路线提供，不触发无障碍服务刷新。
             islandEnabled = com.rvc.app.island.IslandOverlayService.isEnabled(settingsContext)
@@ -297,113 +297,98 @@ fun GlassSettingsScreen(
                         last = true,
                     )
                 }
-                SettingsSubLabel("界面材质")
-                Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SkinCard("eng", "工程", "细线 · 等宽数字", skin, vm::setGlassSkin)
-                    SkinCard("frost", "液态玻璃", "高透 · 轻量高光", skin, vm::setGlassSkin)
-                    SkinCard("clay", "哑光", "低绘制 · 轻量", skin, vm::setGlassSkin)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.padding(horizontal = 4.dp)) { SettingsSubLabel("界面材质") }
+                    Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SkinCard("eng", "工程", "细线 · 等宽数字", skin, vm::setGlassSkin)
+                        SkinCard("frost", "液态玻璃", "高透 · 轻量高光", skin, vm::setGlassSkin)
+                        SkinCard("clay", "哑光", "低绘制 · 轻量", skin, vm::setGlassSkin)
+                    }
+                    // T-121：材质档自动定，这里只如实说现在是哪一档、因为什么，不摆一个假开关。
+                    Text(MaterialTierPolicy.caption(GlassPalette.material), Modifier.padding(horizontal = 4.dp), fontSize = WhaleType.Caption, color = GlassPalette.groupFooterInk())
                 }
-                // T-121：材质档自动定，这里只如实说现在是哪一档、因为什么，不摆一个假开关。
-                Text(MaterialTierPolicy.caption(GlassPalette.material), fontSize = WhaleType.Caption, color = GlassPalette.groupFooterInk())
             }
         } }
 
         // ===== 2. 悬浮与快捷（灵动岛 / 音量键） =====
         GlassEntrance(2) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
             SectionLabel2("悬浮与快捷")
-            Column(
-                modifier = Modifier.fillMaxWidth().whaleGroupSurface().padding(start = SettingsGeometry.CARD_PADDING_DP.dp, end = SettingsGeometry.CARD_PADDING_DP.dp, bottom = SettingsGeometry.CARD_PADDING_DP.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                // 默认在应用内自动隐藏：开关打开后这里看不到岛，所以说一声它会在哪儿出现。
-                SettingsSwitchRow(title="灵动岛悬浮工作台", subtitle = if (islandEnabled && islandAutoHide) "已开启，离开鲸变后出现在屏幕顶部" else null, checked=islandEnabled, onCheckedChange={ enabled ->
-                    if (!enabled) {
-                        enableIslandAfterPermission = false
-                        com.rvc.app.island.IslandOverlayService.setEnabled(settingsContext, false)
-                        islandEnabled = false
-                    } else if (android.provider.Settings.canDrawOverlays(settingsContext)) {
-                        islandEnabled = com.rvc.app.island.IslandOverlayService.setEnabled(settingsContext, true)
-                    } else {
-                        islandEnabled = false
-                        enableIslandAfterPermission = true
-                        val intent = android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:${settingsContext.packageName}"))
-                        islandPermissionLauncher.launch(intent)
-                    }
-                })
-                SettingsSwitchRow(
+            Column(Modifier.fillMaxWidth().whaleGroupSurface()) {
+                WhaleSwitchRow(
+                    title = "灵动岛悬浮工作台",
+                    checked = islandEnabled,
+                    onCheckedChange = { enabled ->
+                        if (!enabled) {
+                            enableIslandAfterPermission = false
+                            com.rvc.app.island.IslandOverlayService.setEnabled(settingsContext, false)
+                            islandEnabled = false
+                        } else if (android.provider.Settings.canDrawOverlays(settingsContext)) {
+                            islandEnabled = com.rvc.app.island.IslandOverlayService.setEnabled(settingsContext, true)
+                        } else {
+                            islandEnabled = false
+                            enableIslandAfterPermission = true
+                            val intent = android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:${settingsContext.packageName}"))
+                            islandPermissionLauncher.launch(intent)
+                        }
+                    },
+                    // 默认在应用内自动隐藏：开关打开后这里看不到岛，所以说一声它会在哪儿出现。
+                    note = if (islandEnabled && islandAutoHide) "已开启，离开鲸变后出现在屏幕顶部" else null,
+                )
+                WhaleSwitchRow(
                     title = "在鲸变应用内自动隐藏灵动岛",
-                    subtitle = if (islandAutoHide) "回到鲸变时收起，切到别的应用再出现" else "在鲸变里也一直显示",
                     checked = islandAutoHide,
                     onCheckedChange = { enabled ->
                         islandAutoHide = enabled
                         com.rvc.app.island.IslandOverlayService.setAutoHideInApp(settingsContext, enabled)
                     },
+                    note = if (islandAutoHide) "回到鲸变时收起，切到别的应用再出现" else "在鲸变里也一直显示",
                 )
-                val rootRouteAvailable = rootType !in setOf("none", "检测中", "检测失败", "无", "")
-                val volumeKeyModeAllowed = rootRouteAvailable || volumeArbiterEnabled
-                LaunchedEffect(volumeKeyModeAllowed, islandTriggerMode) {
-                    val effective = com.rvc.app.island.IslandTriggerPolicy.effectiveModeForChannel(islandTriggerMode, volumeKeyModeAllowed)
-                    if (effective != islandTriggerMode) {
-                        islandTriggerMode = effective
-                        com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, effective)
+                // T-129：音量键接不接管只看这里选哪种，不再另设开关；选「仅手点」就放手，下面几项随之收起。
+                val pickTriggerMode = { picked: String ->
+                    islandTriggerMode = com.rvc.app.island.IslandTriggerMode.fromStorage(picked)
+                    com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)
+                }
+                WhaleGroupBlock(last = true) {
+                    SettingsSection("灵动岛触发模式") {
+                        Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            M3EngineChoice(com.rvc.app.island.IslandTriggerMode.TOUCH_ONLY.storageValue, "仅手点", "不接管音量键", islandTriggerMode.storageValue, pickTriggerMode, Modifier.weight(1f))
+                            M3EngineChoice(com.rvc.app.island.IslandTriggerMode.VOLUME_KEY_ONLY.storageValue, "仅音量键", "隐身盲操", islandTriggerMode.storageValue, pickTriggerMode, Modifier.weight(1f))
+                            M3EngineChoice(com.rvc.app.island.IslandTriggerMode.HYBRID.storageValue, "混合", "手点+音量键", islandTriggerMode.storageValue, pickTriggerMode, Modifier.weight(1f))
+                        }
                     }
                 }
-                SettingsSwitchRow(
-                    title = "物理音量键盲操",
-                    // 【去 AI 味 G2】探测器的原始调试串只给开发者，这里只显示一句人话。
-                    subtitle = UserFacingLabels.volumeKeyStatus(volumeArbiterStatus),
-                    checked = volumeArbiterEnabled,
-                    onCheckedChange = { enabled ->
-                        if (enabled) vm.refreshGuard()
-                        volumeArbiterEnabled = enabled
-                        com.rvc.app.hotkey.VolumeKeyTransportController.enable(settingsContext, enabled)
-                    },
-                )
-                if (volumeKeyModeAllowed) {
-                    SettingsSubLabel("灵动岛触发模式")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        M3EngineChoice(com.rvc.app.island.IslandTriggerMode.TOUCH_ONLY.storageValue, "仅手点", "触摸展开", islandTriggerMode.storageValue, { value ->
-                            islandTriggerMode = com.rvc.app.island.IslandTriggerMode.fromStorage(value)
-                            com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)
-                        }, Modifier.weight(1f))
-                        M3EngineChoice(com.rvc.app.island.IslandTriggerMode.VOLUME_KEY_ONLY.storageValue, "仅音量键", "隐身盲操", islandTriggerMode.storageValue, { value ->
-                            islandTriggerMode = com.rvc.app.island.IslandTriggerMode.fromStorage(value)
-                            com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)
-                        }, Modifier.weight(1f))
-                        M3EngineChoice(com.rvc.app.island.IslandTriggerMode.HYBRID.storageValue, "混合", "手点+音量键", islandTriggerMode.storageValue, { value ->
-                            islandTriggerMode = com.rvc.app.island.IslandTriggerMode.fromStorage(value)
-                            com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)
-                        }, Modifier.weight(1f))
-                    }
-                    SettingsSubLabel("长按 / 双击唤出悬浮窗的按键（单击正常调音量）")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        M3EngineChoice(
-                            com.rvc.app.hotkey.VolumeKeyStateMachine.Key.VOLUME_UP.storageValue,
-                            "音量上键（默认）",
-                            "长按/双击下键保命原声",
-                            volumeExpandKey.storageValue,
-                            { value ->
-                                val picked = com.rvc.app.hotkey.VolumeKeyStateMachine.Key.fromStorage(value)
-                                volumeExpandKey = picked
-                                com.rvc.app.hotkey.VolumeKeyTransportController.setExpandKey(settingsContext, picked)
-                            },
-                            Modifier.weight(1f),
+                AnimatedVisibility(
+                    visible = com.rvc.app.island.IslandTriggerPolicy.acceptsVolumeKey(islandTriggerMode),
+                    enter = if (motionOff) fadeIn(snap()) else expandVertically() + fadeIn(),
+                    exit = if (motionOff) fadeOut(snap()) else shrinkVertically() + fadeOut(),
+                ) {
+                    Column(Modifier.fillMaxWidth()) {
+                        WhaleRowDivider()
+                        // 【去 AI 味 G2】探测器的原始调试串只给开发者，这里只显示一句人话；接不上时点进通道页去授权。
+                        val takeover = UserFacingLabels.takeoverRow(volumeArbiterStatus, islandEnabled)
+                        WhaleRow(
+                            title = "音量键接管",
+                            value = takeover.value,
+                            note = takeover.note,
+                            onClick = if (takeover.blocked) onGoVmic else null,
+                            onClickLabel = "打开通道页授权",
                         )
-                        M3EngineChoice(
-                            com.rvc.app.hotkey.VolumeKeyStateMachine.Key.VOLUME_DOWN.storageValue,
-                            "音量下键",
-                            "兼容旧版手感",
-                            volumeExpandKey.storageValue,
-                            { value ->
-                                val picked = com.rvc.app.hotkey.VolumeKeyStateMachine.Key.fromStorage(value)
-                                volumeExpandKey = picked
-                                com.rvc.app.hotkey.VolumeKeyTransportController.setExpandKey(settingsContext, picked)
-                            },
-                            Modifier.weight(1f),
-                        )
+                        WhaleGroupBlock(last = true) {
+                            SettingsSection("长按 / 双击唤出悬浮窗的按键（单击正常调音量）") {
+                                val pickExpandKey = { value: String ->
+                                    val picked = com.rvc.app.hotkey.VolumeKeyStateMachine.Key.fromStorage(value)
+                                    volumeExpandKey = picked
+                                    com.rvc.app.hotkey.VolumeKeyTransportController.setExpandKey(settingsContext, picked)
+                                }
+                                Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    M3EngineChoice(com.rvc.app.hotkey.VolumeKeyStateMachine.Key.VOLUME_UP.storageValue, "音量上键（默认）", "长按/双击下键保命原声", volumeExpandKey.storageValue, pickExpandKey, Modifier.weight(1f))
+                                    M3EngineChoice(com.rvc.app.hotkey.VolumeKeyStateMachine.Key.VOLUME_DOWN.storageValue, "音量下键", "兼容旧版手感", volumeExpandKey.storageValue, pickExpandKey, Modifier.weight(1f))
+                                }
+                            }
+                            Text("音量键盲操无需无障碍服务，不读取屏幕内容。", fontSize = WhaleType.Caption, color = GlassPalette.groupFooterInk())
+                        }
                     }
                 }
-                Text("音量键盲操无需无障碍服务，不读取屏幕内容。", fontSize = WhaleType.Caption, color = GlassPalette.groupFooterInk())
             }
         } }
 
@@ -411,126 +396,150 @@ fun GlassSettingsScreen(
         GlassEntrance(3) {
             Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
                 SectionLabel2("引擎与资源")
-                Column(
-                modifier = Modifier.fillMaxWidth().whaleGroupSurface().padding(SettingsGeometry.CARD_PADDING_DP.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                SettingsSubLabel("处理档位")
-                val environmentReady = baseModelStatus.hubertReady && baseModelStatus.rmvpeReady
-                Text(if (environmentReady) "运行环境已就绪" else "还缺少必备资源，建议一键下载",
-                    fontSize = WhaleType.Caption, color = if (environmentReady) GlassPalette.OkInk else GlassPalette.WarnInk,
-                    fontWeight = FontWeight(600))
-                GlassSmallActionButton(
-                    if (downloading) "资源准备中…" else "一键下载全部必备资源",
-                    onClick = { if (!downloading) vm.downloadAllRequiredBaseModels() },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    M3EngineChoice("standard", "标准", "300ms", nativeTier, vm::setNativeTier, Modifier.weight(1f))
-                    M3EngineChoice("power_save", "省电", "500ms", nativeTier, vm::setNativeTier, Modifier.weight(1f))
-                    M3EngineChoice("advanced", "高级", "250ms", nativeTier, vm::setNativeTier, Modifier.weight(1f))
-                }
-                NativeBaseModelRow(
-                    kind = NativeBaseModels.Kind.HUBERT,
-                    ready = baseModelStatus.hubertReady,
-                    downloading = downloading,
-                    onDownload = { vm.downloadBaseModel(NativeBaseModels.Kind.HUBERT) },
-                    onImport = { importingBaseModelKind = NativeBaseModels.Kind.HUBERT; baseModelPicker.launch(arrayOf("*/*")) },
-                )
-                NativeBaseModelRow(
-                    kind = NativeBaseModels.Kind.RMVPE,
-                    ready = baseModelStatus.rmvpeReady,
-                    downloading = downloading,
-                    onDownload = { vm.downloadBaseModel(NativeBaseModels.Kind.RMVPE) },
-                    onImport = { importingBaseModelKind = NativeBaseModels.Kind.RMVPE; baseModelPicker.launch(arrayOf("*/*")) },
-                )
-                if (downloading) {
-                    LiveProgress { downloadProgress }
-                    LiveLine({ downloadState }, idle = "正在处理…")
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth()
-                        .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
-                        .clip(GlassPalette.PillShape)
-                        .semantics { stateDescription = SettingsGeometry.expandState(advancedEngineOpen) }
-                        .clickable(onClickLabel = SettingsGeometry.expandAction(advancedEngineOpen, "高级引擎与加速"), role = Role.Button) { advancedEngineOpen = !advancedEngineOpen }
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // 【第四波 8c】矢量展开 / 收起箭头，不再依赖字体里的 ⌄ › 字符。
-                    WhaleGlyphIcon(if (advancedEngineOpen) WhaleGlyph.EXPAND else WhaleGlyph.FORWARD, tint = GlassPalette.PrimaryInk, size = 14.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Text("高级引擎与加速", fontSize = WhaleType.Callout, color = GlassPalette.PrimaryInk, fontWeight = FontWeight(600))
-                }
-                AnimatedVisibility(
-                    visible = advancedEngineOpen,
-                    enter = if (motionOff) fadeIn(snap()) else expandVertically() + fadeIn(),
-                    exit = if (motionOff) fadeOut(snap()) else shrinkVertically() + fadeOut(),
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SettingsSubLabel("F0 算法")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    M3EngineChoice("rmvpe", "RMVPE", "默认", nativeF0Backend, vm::setF0Backend, Modifier.weight(1f))
-                    M3EngineChoice("fcpe", "FCPE", "可选", nativeF0Backend, vm::setF0Backend, Modifier.weight(1f))
-                }
-                SettingsSubLabel("拼接模式")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    M3EngineChoice("AUTO", "自动", "默认 · 按模型", spliceMode, vm::setSpliceMode, Modifier.weight(1f))
-                    M3EngineChoice("FIXED_FADE", "固定淡化", "50ms", spliceMode, vm::setSpliceMode, Modifier.weight(1f))
-                    M3EngineChoice("SOLA", "SOLA2", "可选", spliceMode, vm::setSpliceMode, Modifier.weight(1f))
-                }
-                // 性能统计是一长串数字：标题在上、数值整行铺开，窄屏不再被标题挤成一列。
-                SettingsSubLabel("原生引擎状态")
-                LiveLine(
-                    { nativePerf },
-                    color = GlassPalette.OkInk,
-                    idle = if (halActive) "正在读取性能统计…" else "未运行",
-                    idleColor = GlassPalette.Ink3,
-                )
-                    NativeBaseModelRow(
-                        kind = NativeBaseModels.Kind.FCPE,
-                        ready = baseModelStatus.fcpeReady,
-                        downloading = downloading,
-                        onDownload = { vm.downloadBaseModel(NativeBaseModels.Kind.FCPE) },
-                        onImport = { importingBaseModelKind = NativeBaseModels.Kind.FCPE; baseModelPicker.launch(arrayOf("*/*")) },
-                    )
-                    NativeBaseModelRow(
-                        kind = NativeBaseModels.Kind.SILERO_VAD,
-                        ready = baseModelStatus.vadReady,
-                        downloading = downloading,
-                        onDownload = { vm.downloadBaseModel(NativeBaseModels.Kind.SILERO_VAD) },
-                        onImport = { importingBaseModelKind = NativeBaseModels.Kind.SILERO_VAD; baseModelPicker.launch(arrayOf("*/*")) },
-                    )
-                    val importMessage = importResult
-                    if (!downloading && !importMessage.isNullOrBlank()) {
-                        Text(importMessage, fontSize = WhaleType.Micro, color = GlassPalette.Ink3)
+                Column(Modifier.fillMaxWidth().whaleGroupSurface()) {
+                    WhaleGroupBlock {
+                        SettingsSection("处理档位") {
+                            Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                M3EngineChoice("standard", "标准", "300ms", nativeTier, vm::setNativeTier, Modifier.weight(1f))
+                                M3EngineChoice("power_save", "省电", "500ms", nativeTier, vm::setNativeTier, Modifier.weight(1f))
+                                M3EngineChoice("advanced", "高级", "250ms", nativeTier, vm::setNativeTier, Modifier.weight(1f))
+                            }
+                        }
                     }
-                    WhaleHairline()
-                    SettingsSubLabel("QNN NPU 组件")
-                    LiveLine({ qnnStatus }, fontSize = WhaleType.Caption)
-                    if (qnnBusy) {
-                    LiveProgress { qnnProgress }
-                    LiveLine({ "$qnnProgress%" })
-                }
-                SettingsSwitchRow(
-                    title = "启用 QNN 后端",
-                    subtitle = if (qnnEnabled) "启动时优先使用 NPU，不可用时自动回退" else "需要先同意许可并下载组件",
-                    checked = qnnEnabled,
-                    onCheckedChange = { vm.setQnnEnabled(it) },
-                    last = true,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassSmallActionButton(if (qnnBusy) "下载中…" else if (qnnConsent) "下载 / 更新 QNN 组件" else "阅读许可并下载",
-                        onClick={ if (!qnnBusy) { if (qnnConsent) vm.acceptQnnLicenseAndDownload() else showQnnLicense = true } }, modifier=Modifier.weight(1f))
-                    GlassSmallActionButton("删除组件", onClick={ if (!qnnBusy) vm.deleteQnnComponents() }, modifier=Modifier.weight(1f))
-                }
-                // T-108 N1：失败按类别冷却（不支持 24 h、临时错误指数退避）；这里随时可清除并重新尝试。
-                GlassSmallActionButton("清除 NPU 失败记录", onClick={ if (!qnnBusy) vm.clearQnnFailures() }, modifier=Modifier.fillMaxWidth())
-                Text("组件只在你同意许可后从官方源下载，安装包不内置任何专有库。", fontSize = WhaleType.Caption, color = GlassPalette.groupFooterInk())
+                    WhaleGroupBlock {
+                        val environmentReady = baseModelStatus.hubertReady && baseModelStatus.rmvpeReady
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            SettingsSubLabel("必备资源")
+                            Text(
+                                if (environmentReady) "运行环境已就绪" else "还缺少必备资源，建议一键下载",
+                                Modifier.weight(1f),
+                                fontSize = WhaleType.Caption,
+                                color = if (environmentReady) GlassPalette.OkInk else GlassPalette.WarnInk,
+                                fontWeight = FontWeight(600),
+                                textAlign = TextAlign.End,
+                            )
+                        }
+                        Column {
+                            NativeBaseModelRow(
+                                kind = NativeBaseModels.Kind.HUBERT,
+                                ready = baseModelStatus.hubertReady,
+                                downloading = downloading,
+                                onDownload = { vm.downloadBaseModel(NativeBaseModels.Kind.HUBERT) },
+                                onImport = { importingBaseModelKind = NativeBaseModels.Kind.HUBERT; baseModelPicker.launch(arrayOf("*/*")) },
+                            )
+                            NativeBaseModelRow(
+                                kind = NativeBaseModels.Kind.RMVPE,
+                                ready = baseModelStatus.rmvpeReady,
+                                downloading = downloading,
+                                onDownload = { vm.downloadBaseModel(NativeBaseModels.Kind.RMVPE) },
+                                onImport = { importingBaseModelKind = NativeBaseModels.Kind.RMVPE; baseModelPicker.launch(arrayOf("*/*")) },
+                            )
+                        }
+                        if (downloading) {
+                            LiveProgress { downloadProgress }
+                            LiveLine({ downloadState }, idle = "正在处理…")
+                        }
+                        GlassSmallActionButton(
+                            if (downloading) "资源准备中…" else "一键下载全部必备资源",
+                            onClick = { if (!downloading) vm.downloadAllRequiredBaseModels() },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    Column(Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth()
+                                .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
+                                .semantics { stateDescription = SettingsGeometry.expandState(advancedEngineOpen) }
+                                .clickable(onClickLabel = SettingsGeometry.expandAction(advancedEngineOpen, "高级引擎与加速"), role = Role.Button) { advancedEngineOpen = !advancedEngineOpen }
+                                .padding(horizontal = SettingsGeometry.CARD_PADDING_DP.dp, vertical = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            // 【第四波 8c】矢量展开 / 收起箭头，不再依赖字体里的 ⌄ › 字符。
+                            WhaleGlyphIcon(if (advancedEngineOpen) WhaleGlyph.EXPAND else WhaleGlyph.FORWARD, tint = GlassPalette.PrimaryInk, size = 14.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text("高级引擎与加速", fontSize = WhaleType.Callout, color = GlassPalette.PrimaryInk, fontWeight = FontWeight(600))
+                        }
+                        AnimatedVisibility(
+                            visible = advancedEngineOpen,
+                            enter = if (motionOff) fadeIn(snap()) else expandVertically() + fadeIn(),
+                            exit = if (motionOff) fadeOut(snap()) else shrinkVertically() + fadeOut(),
+                        ) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(start = SettingsGeometry.CARD_PADDING_DP.dp, end = SettingsGeometry.CARD_PADDING_DP.dp, bottom = SettingsGeometry.CARD_PADDING_DP.dp),
+                                verticalArrangement = Arrangement.spacedBy(16.dp),
+                            ) {
+                                SettingsSection("F0 算法") {
+                                    Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        M3EngineChoice("rmvpe", "RMVPE", "默认", nativeF0Backend, vm::setF0Backend, Modifier.weight(1f))
+                                        M3EngineChoice("fcpe", "FCPE", "可选", nativeF0Backend, vm::setF0Backend, Modifier.weight(1f))
+                                    }
+                                }
+                                SettingsSection("拼接模式") {
+                                    Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        M3EngineChoice("AUTO", "自动", "默认 · 按模型", spliceMode, vm::setSpliceMode, Modifier.weight(1f))
+                                        M3EngineChoice("FIXED_FADE", "固定淡化", "50ms", spliceMode, vm::setSpliceMode, Modifier.weight(1f))
+                                        M3EngineChoice("SOLA", "SOLA2", "可选", spliceMode, vm::setSpliceMode, Modifier.weight(1f))
+                                    }
+                                }
+                                // 性能统计是一长串数字：标题在上、数值整行铺开，窄屏不再被标题挤成一列。
+                                SettingsSection("原生引擎状态") {
+                                    LiveLine(
+                                        { nativePerf },
+                                        color = GlassPalette.OkInk,
+                                        idle = if (halActive) "正在读取性能统计…" else "未运行",
+                                        idleColor = GlassPalette.Ink3,
+                                    )
+                                }
+                                SettingsSection("可选资源") {
+                                    Column {
+                                        NativeBaseModelRow(
+                                            kind = NativeBaseModels.Kind.FCPE,
+                                            ready = baseModelStatus.fcpeReady,
+                                            downloading = downloading,
+                                            onDownload = { vm.downloadBaseModel(NativeBaseModels.Kind.FCPE) },
+                                            onImport = { importingBaseModelKind = NativeBaseModels.Kind.FCPE; baseModelPicker.launch(arrayOf("*/*")) },
+                                        )
+                                        NativeBaseModelRow(
+                                            kind = NativeBaseModels.Kind.SILERO_VAD,
+                                            ready = baseModelStatus.vadReady,
+                                            downloading = downloading,
+                                            onDownload = { vm.downloadBaseModel(NativeBaseModels.Kind.SILERO_VAD) },
+                                            onImport = { importingBaseModelKind = NativeBaseModels.Kind.SILERO_VAD; baseModelPicker.launch(arrayOf("*/*")) },
+                                        )
+                                    }
+                                    val importMessage = importResult
+                                    if (!downloading && !importMessage.isNullOrBlank()) {
+                                        Text(importMessage, fontSize = WhaleType.Micro, color = GlassPalette.Ink3)
+                                    }
+                                }
+                                WhaleHairline()
+                                SettingsSection("QNN NPU 组件") {
+                                    LiveLine({ qnnStatus }, fontSize = WhaleType.Caption)
+                                    if (qnnBusy) {
+                                        LiveProgress { qnnProgress }
+                                        LiveLine({ "$qnnProgress%" })
+                                    }
+                                    SettingsSwitchRow(
+                                        title = "启用 QNN 后端",
+                                        subtitle = if (qnnEnabled) "启动时优先使用 NPU，不可用时自动回退" else "需要先同意许可并下载组件",
+                                        checked = qnnEnabled,
+                                        onCheckedChange = { vm.setQnnEnabled(it) },
+                                        last = true,
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        GlassSmallActionButton(if (qnnBusy) "下载中…" else if (qnnConsent) "下载 / 更新 QNN 组件" else "阅读许可并下载",
+                                            onClick={ if (!qnnBusy) { if (qnnConsent) vm.acceptQnnLicenseAndDownload() else showQnnLicense = true } }, modifier=Modifier.weight(1f))
+                                        GlassSmallActionButton("删除组件", onClick={ if (!qnnBusy) vm.deleteQnnComponents() }, modifier=Modifier.weight(1f))
+                                    }
+                                    // T-108 N1：失败按类别冷却（不支持 24 h、临时错误指数退避）；这里随时可清除并重新尝试。
+                                    GlassSmallActionButton("清除 NPU 失败记录", onClick={ if (!qnnBusy) vm.clearQnnFailures() }, modifier=Modifier.fillMaxWidth())
+                                    Text("组件只在你同意许可后从官方源下载，安装包不内置任何专有库。", fontSize = WhaleType.Caption, color = GlassPalette.groupFooterInk())
+                                }
+                            }
+                        }
                     }
                 }
             }
-        }
         }
 
         if (showQnnLicense) {
@@ -756,44 +765,39 @@ fun GlassSettingsScreen(
                         }
                     }
                 }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .whaleGroupSurface()
-                        .padding(horizontal = SettingsGeometry.CARD_PADDING_DP.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SettingsSwitchRow(
+                Column(Modifier.fillMaxWidth().whaleGroupSurface()) {
+                    WhaleSwitchRow(
                         title = "采集音频与界面帧遥测",
-                        subtitle = "只保存在本机，关闭后不再记录，绝不上传",
                         checked = telemetryEnabled,
                         onCheckedChange = vm::setTelemetryEnabled,
-                        last = true,
+                        note = "只保存在本机，关闭后不再记录，绝不上传",
                     )
-                    LiveLine({ audioTelemetryLine }, color = GlassPalette.Ink2)
-                    LiveLine({ uiTelemetryLine })
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GlassSmallActionButton(
-                            text = "复制并分享报告",
-                            onClick = {
-                                val report = vm.buildTelemetryReportMarkdown()
-                                val ok = RvcDiagnostics.exportTelemetryMarkdown(settingsContext, report)
-                                vm.postNotice(
-                                    if (ok) "遥测报告已复制到剪贴板并生成 Markdown 分享文件"
-                                    else "遥测报告导出失败，请重试",
-                                )
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        GlassSmallActionButton(
-                            text = "清空采样",
-                            onClick = {
-                                vm.resetTelemetrySamples()
-                                audioTelemetryLine = com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.compactStatusLine()
-                                uiTelemetryLine = UiFrameTracker.shared.compactStatusLine()
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
+                    WhaleGroupBlock(last = true) {
+                        LiveLine({ audioTelemetryLine }, color = GlassPalette.Ink2)
+                        LiveLine({ uiTelemetryLine })
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GlassSmallActionButton(
+                                text = "复制并分享报告",
+                                onClick = {
+                                    val report = vm.buildTelemetryReportMarkdown()
+                                    val ok = RvcDiagnostics.exportTelemetryMarkdown(settingsContext, report)
+                                    vm.postNotice(
+                                        if (ok) "遥测报告已复制到剪贴板并生成 Markdown 分享文件"
+                                        else "遥测报告导出失败，请重试",
+                                    )
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            GlassSmallActionButton(
+                                text = "清空采样",
+                                onClick = {
+                                    vm.resetTelemetrySamples()
+                                    audioTelemetryLine = com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.compactStatusLine()
+                                    uiTelemetryLine = UiFrameTracker.shared.compactStatusLine()
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
             }
@@ -1488,7 +1492,8 @@ private fun SectionLabel2(label: String) {
         fontSize = WhaleType.Callout,
         color = GlassPalette.Ink2,
         fontWeight = androidx.compose.ui.text.font.FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
-        modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp),
+        // 组与组之间 24dp（页面间距 12 + 这里 12），组内卡片之间 12dp：一眼分得出谁跟谁一组。
+        modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp).semantics { heading() },
     )
 }
 
@@ -1500,8 +1505,16 @@ private fun SettingsSubLabel(label: String) {
         fontSize = WhaleType.Caption,
         color = GlassPalette.Ink2,
         fontWeight = androidx.compose.ui.text.font.FontWeight(600),
-        modifier = Modifier.padding(top = 2.dp),
     )
+}
+
+/** 卡片里的一小节：标题与自己的内容隔 8dp，节与节由外层拉到 12dp 以上。 */
+@Composable
+private fun SettingsSection(label: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsSubLabel(label)
+        content()
+    }
 }
 
 @Composable

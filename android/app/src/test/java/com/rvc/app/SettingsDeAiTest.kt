@@ -41,7 +41,8 @@ class SettingsDeAiTest {
 
     @Test
     fun debugCodesAndEnglishValuesAreTranslated() {
-        assertTrue(settings.contains("subtitle = UserFacingLabels.volumeKeyStatus(volumeArbiterStatus),"))
+        assertTrue(settings.contains("val takeover = UserFacingLabels.takeoverRow(volumeArbiterStatus, islandEnabled)"))
+        assertEquals("原始状态串只经过这一道翻译，不直接上屏", 2, settings.split("volumeArbiterStatus").size - 1)
         assertFalse("设置页上屏文案里不再出现音量键调试码", settings.contains("V-01") || settings.contains("input="))
         assertTrue("Root 不再显示 none", settings.contains("value = UserFacingLabels.rootLabel(rootType),"))
         val info = settings.substringAfter("private fun GlassInfoRow(").substringBefore("\n}\n")
@@ -56,7 +57,7 @@ class SettingsDeAiTest {
         assertTrue("分组标题 700", header.contains("WhaleGroupPolicy.WEIGHT_STRONG"))
         assertEquals("分组顺序不变", SettingsGeometry.GROUP_ORDER,
             Regex("SectionLabel2\\(\"([^\"]+)\"\\)").findAll(settings).map { it.groupValues[1] }.toList())
-        for (wired in listOf("vm.setGlassReduceMotion(it)", "com.rvc.app.hotkey.VolumeKeyTransportController.enable(settingsContext, enabled)",
+        for (wired in listOf("vm.setGlassReduceMotion(it)", "com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)",
             "vm.downloadAllRequiredBaseModels()", "vm.setQnnEnabled(it)", "vm.acceptQnnLicenseAndDownload()", "vm::setTelemetryEnabled",
             "DeveloperMode.unlock()", "SettingsGeometry.developerUnlockReached(taps)")) {
             assertTrue("缺少真实接线 $wired", settings.contains(wired))

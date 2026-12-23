@@ -15,7 +15,9 @@ import android.os.Parcel
 import com.rvc.app.BuildConfig
 import com.rvc.app.inject.WhaleShizukuLauncher
 import com.rvc.app.island.IslandCommand
+import com.rvc.app.island.IslandOverlayService
 import com.rvc.app.island.IslandStateBus
+import com.rvc.app.island.IslandTriggerPolicy
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -201,14 +203,19 @@ object ShizukuVolumeKeyTransport {
     }
 }
 
-/** Default-off opt-in arbiter coordinating Root -> Shizuku UserService; there is no third route. */
+/**
+ * 音量键接管的总控：先试 Root，再试 Shizuku，没有第三条路；默认不监听任何按键。
+ * T-129：这里没有自己的开关，接不接管只看「灵动岛触发模式」——「仅手点」放手，其余两种接管。
+ */
 object VolumeKeyTransportController {
-    private const val PREF_ENABLED = "enabled"
+    private const val PREF_LEGACY_SWITCH = "enabled"
     private const val PREF_EXPAND_KEY = "expand_key"
     val arbiter = VolumeKeyTransportArbiter()
     private val mutableStatus = MutableStateFlow("已关闭 · 默认不监听任何按键")
     val status: StateFlow<String> = mutableStatus.asStateFlow()
-    @Volatile private var appContext: Context? = null
+    private val mutableReachable = MutableStateFlow(true)
+    /** 音量键这条路走得通吗：两条通道都试过、都不行才是 false；重连途中沿用上一次的结论，不来回跳。 */
+    val reachable: StateFlow<Boolean> = mutableReachable.asStateFlow()
     @Volatile private var cachedExpandKey: VolumeKeyStateMachine.Key = VolumeKeyStateMachine.Key.VOLUME_UP
 
     fun currentExpandKey(): VolumeKeyStateMachine.Key = cachedExpandKey
@@ -226,31 +233,41 @@ object VolumeKeyTransportController {
             .apply()
     }
 
-    fun isEnabled(context: Context): Boolean = AppPrefs.of(context, PrefStore.VOLUME_KEY_ARBITER).getBoolean(PREF_ENABLED, false)
+    /** 旧版「物理音量键盲操」开关留下的值：只在升级后第一次读触发模式时参考，此后不再读写。 */
+    fun legacySwitchOn(context: Context): Boolean =
+        AppPrefs.of(context, PrefStore.VOLUME_KEY_ARBITER).getBoolean(PREF_LEGACY_SWITCH, false)
 
-    /** App 启动或回到前台时自动恢复用户已开启的物理音量键监听，无需手动关开。 */
+    /** 现在该不该接管音量键：只问触发模式。 */
+    private fun wanted(context: Context): Boolean =
+        IslandTriggerPolicy.acceptsVolumeKey(IslandOverlayService.triggerMode(context))
+
+    /** 换了触发模式、App 启动或回到前台时对一次：该接的接上（断了就重连），该放的放掉；已经接着的不重来。 */
     fun reconcile(context: Context) {
         val ctx = context.applicationContext
-        if (!isEnabled(ctx)) return
-        val st = arbiter.state()
-        if (st == VolumeKeyTransportArbiter.State.IDLE || st == VolumeKeyTransportArbiter.State.FAILED) {
-            enable(ctx, true)
+        val state = arbiter.state()
+        if (!wanted(ctx)) {
+            if (state != VolumeKeyTransportArbiter.State.IDLE) release(ctx)
+        } else if (state == VolumeKeyTransportArbiter.State.IDLE || state == VolumeKeyTransportArbiter.State.FAILED) {
+            connect(ctx)
         }
     }
 
-    fun enable(context: Context, enabled: Boolean) {
-        val ctx = context.applicationContext
-        appContext = ctx
+    private fun release(ctx: Context) {
+        // Invalidate the route first so in-flight callbacks are dropped before transports stop.
+        arbiter.stop()
+        ShizukuVolumeKeyTransport.stop()
+        RootInputService.setEnabled(ctx, false)
+        settle("已关闭 · 不监听音量键", reachable = true)
+    }
+
+    /** 一次尝试有了结果：先记下走不走得通，再换状态文字。 */
+    private fun settle(message: String, reachable: Boolean) {
+        mutableReachable.value = reachable
+        mutableStatus.value = message
+    }
+
+    private fun connect(ctx: Context) {
         expandKey(ctx)
-        AppPrefs.of(ctx, PrefStore.VOLUME_KEY_ARBITER).edit().putBoolean(PREF_ENABLED, enabled).apply()
-        if (!enabled) {
-            // Invalidate the route first so in-flight callbacks are dropped before transports stop.
-            arbiter.stop()
-            ShizukuVolumeKeyTransport.stop()
-            RootInputService.setEnabled(ctx, false)
-            mutableStatus.value = "已关闭 · 不监听音量键"
-            return
-        }
         // Tear down any prior winner first. During cleanup the arbiter is IDLE, so late callbacks
         // from the old transport cannot activate or forward events.
         arbiter.stop()
@@ -265,12 +282,12 @@ object VolumeKeyTransportController {
     }
 
     fun onRootState(context: Context, active: Boolean, message: String) {
-        if (!isEnabled(context)) return
+        if (!wanted(context)) return
         if (active && message.startsWith("已监听")) {
             if (arbiter.state() == VolumeKeyTransportArbiter.State.PROBING_ROOT) {
                 arbiter.rootReady()
                 ShizukuVolumeKeyTransport.stop()
-                mutableStatus.value = "Root 通道已激活 · Shizuku 通道停用"
+                settle("Root 通道已激活 · Shizuku 通道停用", reachable = true)
             }
         } else if (!active && arbiter.state() == VolumeKeyTransportArbiter.State.PROBING_ROOT) {
             arbiter.rootFailed()
@@ -280,30 +297,30 @@ object VolumeKeyTransportController {
     }
 
     private fun startShizuku(context: Context) {
-        if (!isEnabled(context)) return
+        if (!wanted(context)) return
         if (arbiter.state() != VolumeKeyTransportArbiter.State.PROBING_SHIZUKU) {
             if (arbiter.state() == VolumeKeyTransportArbiter.State.PROBING_ROOT) arbiter.rootFailed()
             else return
         }
         mutableStatus.value = "正在探测 Shizuku UserService（最多 2 秒）…"
         ShizukuVolumeKeyTransport.start(context) { ok, message ->
-            if (!isEnabled(context) || arbiter.state() != VolumeKeyTransportArbiter.State.PROBING_SHIZUKU) return@start
+            if (!wanted(context) || arbiter.state() != VolumeKeyTransportArbiter.State.PROBING_SHIZUKU) return@start
             if (ok && arbiter.shizukuReady()) {
-                mutableStatus.value = message
+                settle(message, reachable = true)
                 IslandStateBus.notify("Shizuku 免 Root 已就绪")
             } else {
                 arbiter.shizukuFailed()
                 arbiter.fail()
-                mutableStatus.value = "$message · Root/Shizuku 均不可用"
+                settle("$message · Root/Shizuku 均不可用", reachable = false)
             }
         }
     }
 
     fun onShizukuLost(context: Context) {
-        if (!isEnabled(context) || arbiter.state() != VolumeKeyTransportArbiter.State.ACTIVE_SHIZUKU) return
+        if (!wanted(context) || arbiter.state() != VolumeKeyTransportArbiter.State.ACTIVE_SHIZUKU) return
         ShizukuVolumeKeyTransport.stop()
         arbiter.shizukuFailed()
         arbiter.fail()
-        mutableStatus.value = "Shizuku 连接中断 · Root/Shizuku 均不可用"
+        settle("Shizuku 连接中断 · Root/Shizuku 均不可用", reachable = false)
     }
 }
