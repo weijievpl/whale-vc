@@ -1210,6 +1210,9 @@ private fun AcousticTuningSwitches() {
     var cubicResample by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_CUBIC_RESAMPLE, true))
     }
+    var nativeHotPath by remember {
+        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_NATIVE_HOTPATH, true))
+    }
     var f0Refine by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_F0_REFINE, true))
     }
@@ -1264,6 +1267,20 @@ private fun AcousticTuningSwitches() {
             cubicResample = on
             RvcResampler.cubicEnabled = on
             prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_CUBIC_RESAMPLE, on).apply()
+        },
+    )
+    SettingsSwitchRow(
+        title = "逐样本计算交给 C++（T-122）",
+        subtitle = when {
+            !nativeHotPath -> "对照：Kotlin 实现（旧行为）"
+            com.rvc.app.nativeengine.WhaleHotPath.unavailable -> "C++ 在这台手机上没能启用，正在用 Kotlin，原因见诊断报告"
+            else -> "重采样、拼接与音量包络整块用 C++ 计算，声音与 Kotlin 一致，即时生效"
+        },
+        checked = nativeHotPath,
+        onCheckedChange = { on ->
+            nativeHotPath = on
+            com.rvc.app.nativeengine.WhaleHotPath.enabled = on
+            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_NATIVE_HOTPATH, on).apply()
         },
     )
     SettingsSwitchRow(

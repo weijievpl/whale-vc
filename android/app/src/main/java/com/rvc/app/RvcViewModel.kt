@@ -3851,6 +3851,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         // 审查 E05：输出重采样插值核（默认三次插值；关 = 线性对照）。
         RvcResampler.cubicEnabled =
             core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_CUBIC_RESAMPLE, true)
+        // T-122：逐样本计算走 C++（默认；关 = Kotlin 对照）。C++ 库不可用时与开关无关，一律走 Kotlin。
+        com.rvc.app.nativeengine.WhaleHotPath.enabled =
+            core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_NATIVE_HOTPATH, true)
     }
 
     private fun restoreInjectComfort() {

@@ -687,7 +687,8 @@ class AudioTimelineTelemetry(
                 appendMetricRow(sb, "F0 音高提取", s.f0Ms)
                 appendMetricRow(sb, "队列等待 queueWait", s.queueWaitMs)
                 appendMetricRow(sb, "合成器 syn", s.synMs)
-                appendMetricRow(sb, "拼接推送 emit", s.emitMs)
+                // 这一段本来就只有零点几到几毫秒，一位小数看不出 T-122 前后的差别。
+                appendMetricRow(sb, "拼接推送 emit", s.emitMs, digits = 2)
             }
         }
 
@@ -782,16 +783,15 @@ class AudioTimelineTelemetry(
             )
         }
 
-        private fun appendMetricRow(sb: StringBuilder, name: String, pct: Percentiles?) {
+        private fun appendMetricRow(sb: StringBuilder, name: String, pct: Percentiles?, digits: Int = 1) {
             if (pct == null) return
             sb.append("| ").append(name)
-                .append(" | ").append(fmt1(pct.p50))
-                .append(" | ").append(fmt1(pct.p95))
-                .append(" | ").append(fmt1(pct.p99))
-                .append(" | ").append(fmt1(pct.max))
-                .append(" |\n")
+            for (value in doubleArrayOf(pct.p50, pct.p95, pct.p99, pct.max)) sb.append(" | ").append(fmt(value, digits))
+            sb.append(" |\n")
         }
 
-        private fun fmt1(value: Double): String = String.format(Locale.US, "%.1f", value)
+        private fun fmt1(value: Double): String = fmt(value, 1)
+
+        private fun fmt(value: Double, digits: Int): String = String.format(Locale.US, "%.${digits}f", value)
     }
 }

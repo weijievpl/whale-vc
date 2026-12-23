@@ -5,12 +5,14 @@
 package com.rvc.app.nativeengine
 
 import com.rvc.app.RvcResampler
+import com.rvc.app.audio.AcousticTuning
 import com.rvc.app.nativeengine.HotPathSignals.assertSameBits
 import com.rvc.app.nativeengine.HotPathSignals.noise
 import com.rvc.app.nativeengine.HotPathSignals.voice
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -176,6 +178,43 @@ class WhaleHotPathLiveTest {
         }
     }
 
+    /** 不做快慢断言（共享 runner 抖动大），只把标准档一块的主机实测写进 CI 日志，供审查对照。 */
+    @Test fun hostTimingsAreLoggedForTheReviewer() {
+        class Stage(val name: String, val run: (Int) -> Unit)
+        val y48 = List(outputs.size) { k -> voice(block + xf, 140.0, k + 1L) }
+        val tail = y48[0].copyOfRange(block, block + xf)
+        val out = FloatArray(block)
+        val envelope = FloatArray(frames)
+        val gains = FloatArray(frames)
+        val scratch = FloatArray(frames)
+        val rates = FloatArray(frames) { 0.35f }
+        val resampler = FloatResampler()
+        val splicer = NativeSola(reuseBuffers = true).also { it.prime(y48[0]) }
+        val smoothed = SmoothedEnvelopeGain(maxFrames = frames)
+        RmsEnvelopeMix.envelopeInto(input, 0, block, envelope)
+        val stages = listOf(
+            Stage("重采样 40k→48k") { k -> resampler.process(outputs[k % outputs.size], 40_000) },
+            Stage("SOLA 搜索+拼接") { k -> splicer.splice(tail, y48[k % y48.size], block) },
+            Stage("固定淡化") { k -> splicer.fixedFade(tail, y48[k % y48.size], block, fadeIn) },
+            Stage("音量包络") { RmsEnvelopeMix.envelopeInto(input, 0, block, scratch) },
+            Stage("包络+帧增益") { RmsEnvelopeMix.applyWith(input.copyInto(out), envelope, 0.35f, scratch, gains) },
+            Stage("包络+dB 平滑增益") { smoothed.apply(input.copyInto(out), envelope, rates) },
+        )
+        for (stage in stages) {
+            val (kotlin, cpp) = listOf(false, true).map { native ->
+                WhaleHotPath.enabled = native
+                val micros = DoubleArray(300) { k ->
+                    val start = System.nanoTime()
+                    stage.run(k)
+                    (System.nanoTime() - start) / 1e3
+                }
+                micros.sliceArray(150 until 300).sorted()[75]
+            }
+            HostNativeBuild.note("[T-122] 主机实测 ${stage.name}：Kotlin/HotSpot %.1f µs → C++ %.1f µs".format(kotlin, cpp))
+            assertTrue(kotlin > 0 && cpp > 0)
+        }
+    }
+
     @Test fun theInjectionStreamStaysOnKotlin() {
         val before = WhaleHotPath.handledCalls + WhaleHotPath.rejectedCalls
         assertTrue(RvcResampler.Stream().process(noise(4_800, 2L), 40_000).isNotEmpty())
@@ -191,14 +230,34 @@ class WhaleHotPathLiveTest {
         assertEquals("只在一处加载", listOf("nativeengine/NativeRvcEngine.kt"), sources.filterValues { it.contains("WhaleHotPath.prepare(") }.keys.toList())
         val start = sources.getValue("nativeengine/NativeRvcEngine.kt").substringAfter("    fun start() {").substringBefore("    private fun startEngine() {")
         assertTrue("建会话之前就绪", start.indexOf("WhaleHotPath.prepare()") in 0 until start.indexOf("startEngine()"))
+        val emit = sources.getValue("nativeengine/NativeRvcEngine.kt").substringAfter("    private fun emit(").substringBefore("\n    }\n")
+        assertTrue(emit.contains("System.arraycopy(y48, cutSamples, cutBuf, 0, kept)"))
+        assertFalse("高级档裁掉开头也写进复用缓冲，不逐块新建", emit.contains("copyOf"))
         val stream = sources.getValue("RvcResampler.kt").substringAfter("class Stream {").substringBefore("class Core {")
         assertTrue("注入口固定走 Kotlin", stream.contains("private val core = Core().apply { allowNative = false }"))
     }
 
-    /** 本线程至今分配的字节数。android.jar 里没有 java.lang.management，单测只能反射取。 */
-    private fun allocatedBytes(): Long = allocated.invoke(threads, Thread.currentThread().id) as Long
+    @Test fun theComparisonSwitchIsDeveloperOnlyDefaultsToCppAndSurvivesARestart() {
+        fun source(rel: String) = HostNativeBuild.appFile("src/main/java/com/rvc/app/$rel").readText().replace("\r\n", "\n")
+        assertEquals("acoustic_native_hotpath", AcousticTuning.KEY_NATIVE_HOTPATH)
+        val restore = source("RvcViewModel.kt").substringAfter("private fun restoreAcousticTuning() {").substringBefore("\n    }\n")
+        assertTrue(
+            restore.contains(
+                "com.rvc.app.nativeengine.WhaleHotPath.enabled =\n            core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_NATIVE_HOTPATH, true)",
+            ),
+        )
+        val settings = source("GlassSettingsScreen.kt")
+        assertTrue("开关只在开发者选项", settings.substringAfter("if (developerUnlocked)").contains("AcousticTuningSwitches()"))
+        val row = settings.substringAfter("private fun AcousticTuningSwitches() {").substringAfter("title = \"逐样本计算交给 C++（T-122）\"").substringBefore("SettingsSwitchRow(")
+        assertTrue("C++ 没能启用时如实说", row.contains("WhaleHotPath.unavailable -> \"C++ 在这台手机上没能启用"))
+        assertTrue("当场生效", row.contains("WhaleHotPath.enabled = on"))
+        assertTrue("记住选择", row.contains("putBoolean(com.rvc.app.audio.AcousticTuning.KEY_NATIVE_HOTPATH, on).apply()"))
+        assertEquals("界面上只有这一个开关", 1, Regex("WhaleHotPath\\.enabled = on").findAll(settings).count())
+    }
 
-    private val threads: Any = Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null)
-    private val allocated = Class.forName("com.sun.management.ThreadMXBean")
-        .getMethod("getThreadAllocatedBytes", Long::class.javaPrimitiveType)
+    /** 本线程至今分配的字节数。android.jar 里没有 java.lang.management，单测只能反射取。 */
+    private fun allocatedBytes(): Long = allocated.invoke(threads) as Long
+
+    private val threads: Any? = Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null)
+    private val allocated = Class.forName("com.sun.management.ThreadMXBean").getMethod("getCurrentThreadAllocatedBytes")
 }

@@ -48,6 +48,9 @@ object AcousticTuning {
     /** E05：输出重采样（40k / 32k → 48k）用 4 点三次插值（关 = 旧的 2 点线性插值），即时生效。 */
     const val KEY_CUBIC_RESAMPLE = "acoustic_cubic_resample"
 
+    /** T-122：重采样 / 拼接 / 音量包络的逐样本计算整块交给 C++（关 = Kotlin 参考实现，对照耗时与听感），即时生效。 */
+    const val KEY_NATIVE_HOTPATH = "acoustic_native_hotpath"
+
     const val FCPE_THRESHOLD_STRICT = 0.02f
     const val FCPE_THRESHOLD_LEGACY = 0.006f
 
