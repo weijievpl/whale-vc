@@ -325,29 +325,4 @@ class WhaleHotPathParityTest {
         WhaleHotPath.nativeResample(y, 0, FloatArray(3), 0.8, position, 0L, true, out)
         assertEquals("被拒绝的调用不动时间轴", 5.0, position[0], 0.0)
     }
-
-    /** 不做快慢断言（共享 runner 抖动大），只把主机实测写进 CI 日志，供审查对照。 */
-    @Test fun hostTimingsAreLoggedForTheReviewer() {
-        val block = 14_400
-        val stream = voice(120_000, 150.0, 1L)
-        val blocks = List(6) { stream.copyOfRange(it * 14_500, it * 14_500 + block + xf) }
-        val kotlin = NativeSola(reuseBuffers = true)
-        val cpp = CppSplicer(kotlin.fadeSamples, kotlin.searchSamples, xf)
-        val tail = blocks[0].copyOfRange(block, block + xf)
-        kotlin.prime(blocks[0])
-        cpp.splice(null, blocks[0], block, true)
-        fun median(body: (Int) -> Unit): Double {
-            val t = DoubleArray(60)
-            for (k in t.indices) {
-                val start = System.nanoTime()
-                body(k)
-                t[k] = (System.nanoTime() - start) / 1e3
-            }
-            return t.sliceArray(20 until 60).sorted()[20]
-        }
-        val a = median { kotlin.splice(tail, blocks[it % blocks.size], block) }
-        val b = median { cpp.splice(tail, blocks[it % blocks.size], block, true) }
-        HostNativeBuild.note("[T-122] 主机实测 SOLA 整块拼接（block=$block，中位数）：Kotlin/HotSpot %.0f µs，C++ %.0f µs".format(a, b))
-        assertTrue(a > 0 && b > 0)
-    }
 }

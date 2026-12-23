@@ -64,6 +64,42 @@ class AudioTimelineTelemetryTest {
         assertEquals(listOf(4L, 5L, 6L, 7L), summary.recentBlocks.map { it.seq })
     }
 
+    /** T-122：拼接推送只有零点几到几毫秒，报告要看得出前后差别；其余阶段仍是一位小数。 */
+    @Test
+    fun theEmitRowKeepsTwoDecimalsSoTheHotPathComparisonIsReadable() {
+        val telemetry = AudioTimelineTelemetry(capacity = 4)
+        telemetry.beginSession(AudioTimelineTelemetry.SessionMeta(tierName = "STANDARD", blockMs = 300), startNanoTime = 1_000_000L)
+        telemetry.recordBlock(
+            seq = 1L,
+            nowNanoTime = 301_000_000L,
+            gateCode = AudioTimelineTelemetry.GATE_ACTIVE,
+            decimUs = 1_000,
+            hubertUs = 30_000,
+            indexUs = 2_000,
+            f0Us = 15_000,
+            featUs = 50_000,
+            queueWaitUs = 500,
+            synUs = 40_120,
+            emitUs = 347,
+            workMs = 60,
+            blockBudgetMs = 300,
+            monotonicLagMs = 90,
+            legacyLagMs = 90,
+            clockSkewMs = 0,
+            inFlight = 1,
+            inRingMs = 20,
+            outRingMs = 50,
+            outUnderrunsCum = 0L,
+            inOverrunsCum = 0L,
+            inDropsCum = 0L,
+            engineDropsCum = 0L,
+            overBudget = false,
+        )
+        val report = telemetry.formatMarkdownReport()
+        assertTrue(report, report.contains("| 拼接推送 emit | 0.35 | 0.35 | 0.35 | 0.35 |\n"))
+        assertTrue(report, report.contains("| 合成器 syn | 40.1 | 40.1 | 40.1 | 40.1 |\n"))
+    }
+
     @Test
     fun disabledToggleStopsAllBlockCaptureAndPlaybackWrites() {
         val telemetry = AudioTimelineTelemetry(capacity = 8)

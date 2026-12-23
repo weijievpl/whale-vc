@@ -26,6 +26,7 @@ class NativeKernelGateTest {
             }
         }
         assertTrue(gate.active)
+        assertFalse(gate.unavailable)
         assertEquals("全进程只做一次", listOf("加载", "自检"), steps)
         assertEquals("C++（自检逐位一致）", gate.verdict())
         val close = NativeKernelGate().also { it.prepare({}) { HotPathSelfCheck.Result(null, bitExact = false) } }
@@ -38,6 +39,7 @@ class NativeKernelGateTest {
         var checked = false
         gate.prepare({ throw UnsatisfiedLinkError("no whale_dsp") }) { checked = true; exact }
         assertFalse(gate.active)
+        assertTrue(gate.unavailable)
         assertFalse("没载入就不自检", checked)
         assertEquals("Kotlin（C++ 库不可用：UnsatisfiedLinkError）", gate.verdict())
         gate.prepare({}) { exact }
@@ -47,6 +49,7 @@ class NativeKernelGateTest {
     @Test fun aFailedOrCrashingSelfCheckKeepsKotlin() {
         val wrong = NativeKernelGate().also { it.prepare({}) { HotPathSelfCheck.Result("SOLA 拼接", bitExact = false) } }
         assertFalse(wrong.active)
+        assertTrue(wrong.unavailable)
         assertEquals("Kotlin（C++ 自检未通过：SOLA 拼接）", wrong.verdict())
         val crashed = NativeKernelGate().also { it.prepare({}) { throw UnsatisfiedLinkError("符号不符") } }
         assertFalse(crashed.active)
@@ -57,6 +60,7 @@ class NativeKernelGateTest {
         val gate = NativeKernelGate().also { it.prepare({}) { exact } }
         gate.enabled = false
         assertFalse(gate.active)
+        assertFalse("自己关掉的不算不可用", gate.unavailable)
         assertEquals("Kotlin（开发者对照，C++ 可用）", gate.verdict())
         gate.enabled = true
         assertTrue(gate.active)
@@ -65,6 +69,7 @@ class NativeKernelGateTest {
         gate.enabled = false
         gate.enabled = true
         assertFalse("出过错就不再启用", gate.active)
+        assertTrue(gate.unavailable)
         assertEquals("Kotlin（C++ 调用出错已停用：IllegalStateException）", gate.verdict())
     }
 

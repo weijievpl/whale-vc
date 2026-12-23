@@ -990,6 +990,8 @@ class NativeRvcEngine(
     private val blockOrder = NativeBlockOrder()
     /** 审查 B07：合成线程独占，输出 / 尾巴 / 上一块写进复用缓冲（onOutput 同步拷走后才进入下一块）。 */
     private val sola = NativeSola(reuseBuffers = true)
+    /** T-122：高级档裁掉开头后的本块（合成线程独占，拼接时同步拷走）。 */
+    private var cutBuf = FloatArray(0)
     /** 审查 B07：静音块输出缓冲（合成线程独占，onOutput 同步拷走）。 */
     private val silenceBuf = FloatArray(config.tier.blockSamples)
     /**
@@ -2279,7 +2281,10 @@ class NativeRvcEngine(
         val cutSamples = config.tier.cut * UPP
         val yCut = if (cutSamples > 0) {
             require(y48.size > cutSamples) { "生成器输出 ${y48.size} 短于 CUT $cutSamples" }
-            y48.copyOfRange(cutSamples, y48.size)
+            val kept = y48.size - cutSamples
+            if (cutBuf.size != kept) cutBuf = FloatArray(kept)
+            System.arraycopy(y48, cutSamples, cutBuf, 0, kept)
+            cutBuf
         } else y48
         val yFit = fitOutput(yCut, blockSamples + XF)
         val tail = prevTail

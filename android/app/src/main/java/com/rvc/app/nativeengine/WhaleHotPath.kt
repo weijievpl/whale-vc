@@ -34,6 +34,9 @@ internal object WhaleHotPath {
             gate.enabled = value
         }
 
+    /** C++ 试过但没能启用；开关界面据此如实显示。 */
+    val unavailable: Boolean get() = gate.unavailable
+
     val handledCalls: Long get() = gate.handled
     val rejectedCalls: Long get() = gate.rejected
 

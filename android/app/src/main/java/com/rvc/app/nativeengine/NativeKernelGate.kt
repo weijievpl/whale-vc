@@ -24,6 +24,10 @@ internal class NativeKernelGate {
 
     val active: Boolean get() = ready && enabled
 
+    /** 试过但上不了岗（库、自检或调用出错）；开关界面据此如实显示。 */
+    @Volatile var unavailable = false
+        private set
+
     /** C++ 实际处理的次数 / 被拒后改由 Kotlin 重算的次数。 */
     val handled: Long get() = handledCount.get()
     val rejected: Long get() = rejectedCount.get()
@@ -37,21 +41,20 @@ internal class NativeKernelGate {
             load()
             selfCheck()
         } catch (t: Throwable) {
-            verdict = "Kotlin（C++ 库不可用：${t.javaClass.simpleName}）"
-            return
+            return stayOnKotlin("C++ 库不可用：${t.javaClass.simpleName}")
         }
-        if (result.failed != null) {
-            verdict = "Kotlin（C++ 自检未通过：${result.failed}）"
-            return
-        }
+        if (result.failed != null) return stayOnKotlin("C++ 自检未通过：${result.failed}")
         verdict = if (result.bitExact) "C++（自检逐位一致）" else "C++（自检误差在容差内）"
         ready = true
     }
 
     /** 原生调用抛了异常：本进程内不再尝试，免得每块都抛一次。 */
-    fun disable(error: Throwable) {
+    fun disable(error: Throwable) = stayOnKotlin("C++ 调用出错已停用：${error.javaClass.simpleName}")
+
+    private fun stayOnKotlin(reason: String) {
         ready = false
-        verdict = "Kotlin（C++ 调用出错已停用：${error.javaClass.simpleName}）"
+        unavailable = true
+        verdict = "Kotlin（$reason）"
     }
 
     fun count(rejected: Boolean) {
