@@ -13,8 +13,8 @@
  * - 无状态、noexcept、零堆分配：跨块状态（时间轴、上一块、尾巴、增益末值）仍由 Kotlin 侧持有，
  *   缓冲全部由调用方预分配，临时窗口放在栈上且有固定上限。
  * - 与 Kotlin 参考实现（RvcResampler.Core / NativeSola / RmsEnvelopeMix）逐位一致，
- *   唯一例外是 applyDecibelRamp（见其说明）。SIMD 只让「互相独立的累加」并行，
- *   每个累加器内部的求和次序与 Kotlin 相同，浮点舍入因此也相同。
+ *   唯一例外是 applyDecibelRamp（见其说明）。SIMD 只让互相独立的累加或输出点并行，
+ *   每一路内部的运算次序与 Kotlin 相同，浮点舍入因此也相同。
  * - 必须带 -ffp-contract=off 编译：arm64 默认会把乘加合成 FMA，少一次舍入就不再逐位一致。
  * - 指针与长度由 JNI 桥先校验。返回 kRejected = 没有写过输出，请改用 Kotlin 参考实现。
  */
@@ -39,6 +39,8 @@ struct ResampleResult {
 
 /**
  * 绝对时间轴重采样到 48k（4 点 Catmull-Rom 或 2 点线性），对应 RvcResampler.Core.processInto 的非直通分支。
+ *
+ * 四个输出点一组并行计算；位置仍逐点累加（不能写成 position + i × ratio，那样舍入就变了）。
  *
  * @param history 全局 blockStart−3 .. blockStart−1 的样本
  * @param ratio 源采样率 / 48000
