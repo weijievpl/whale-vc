@@ -12,10 +12,85 @@ package com.rvc.app.nativeengine
  *    不持有句柄。因此没有建 / 拆竞态，任何一块都可以改由 Kotlin 参考实现接手。
  *  - 数组全部由调用方预分配，原生侧零拷贝借用；输出数组不得与输入是同一个对象。
  *  - 返回 [REJECTED] = 参数不在支持范围内：输出与状态都没有被改动，调用方照旧走 Kotlin 参考实现。
+ *
+ * 双保险：
+ *  1. [prepare] 在建会话线程上加载库并逐内核自检，全部通过之后 [active] 才为真；
+ *  2. 此后某一块被拒，只有那一块改由 Kotlin 重算；原生调用一旦抛异常，本进程内停用 C++。
+ * 两种情况下调用方的跨块状态都没有动过，声音不会断。
  */
 internal object WhaleHotPath {
-    /** 原生侧拒绝处理本块。取 Int.MIN_VALUE，不会与合法的样本数或 SOLA 位移（可为负）混淆。 */
+    /** 没有交给 C++（未启用 / 被拒 / 出错）。取 Int.MIN_VALUE，不会与合法的样本数或 SOLA 位移（可为负）混淆。 */
     const val REJECTED = Int.MIN_VALUE
+
+    private val gate = NativeKernelGate()
+
+    /** 本块能否交给 C++。未启用时下面各入口直接返回 [REJECTED]，不跨 JNI。 */
+    val active: Boolean get() = gate.active
+
+    /** 开发者对照开关，下一块生效；关掉后全部走 Kotlin 参考实现。 */
+    var enabled: Boolean
+        get() = gate.enabled
+        set(value) {
+            gate.enabled = value
+        }
+
+    val handledCalls: Long get() = gate.handled
+    val rejectedCalls: Long get() = gate.rejected
+
+    /** 加载 + 自检，全进程只做一次。须在后台线程调用（引擎 start），实时线程只读结论。 */
+    fun prepare(load: () -> Unit = { System.loadLibrary("whale_dsp") }) = gate.prepare(load) { HotPathSelfCheck.run() }
+
+    fun verdict(): String = gate.verdict()
+
+    fun describe(handledBefore: Long, rejectedBefore: Long): String = gate.describe(handledBefore, rejectedBefore)
+
+    /** 见 [nativeResample]。 */
+    fun resample(
+        source: FloatArray, sourceLength: Int, history: FloatArray, ratio: Double,
+        position: DoubleArray, base: Long, cubic: Boolean, out: FloatArray,
+    ): Int = guarded { nativeResample(source, sourceLength, history, ratio, position, base, cubic, out) }
+
+    /** 见 [nativeSolaSplice]。 */
+    fun solaSplice(
+        previous: FloatArray, referenceStart: Int, tail: FloatArray?, current: FloatArray, out: FloatArray,
+        gainIn: FloatArray, powerIn: FloatArray, powerOut: FloatArray,
+        block: Int, overlap: Int, searchHalf: Int, adaptive: Boolean,
+    ): Int = guarded {
+        nativeSolaSplice(
+            previous, referenceStart, tail, current, out, gainIn, powerIn, powerOut, block, overlap, searchHalf, adaptive,
+        )
+    }
+
+    /** 见 [nativeFixedFade]。 */
+    fun fixedFade(
+        tail: FloatArray, current: FloatArray, out: FloatArray,
+        gainIn: FloatArray, powerIn: FloatArray, powerOut: FloatArray, block: Int, adaptive: Boolean,
+    ): Int = guarded { nativeFixedFade(tail, current, out, gainIn, powerIn, powerOut, block, adaptive) }
+
+    /** 见 [nativeFrameRms]。 */
+    fun frameRms(samples: FloatArray, offset: Int, length: Int, frame: Int, envelope: FloatArray): Int =
+        guarded { nativeFrameRms(samples, offset, length, frame, envelope) }
+
+    /** 见 [nativeFrameGains]。 */
+    fun frameGains(samples: FloatArray, gains: FloatArray, count: Int, frame: Int): Int =
+        guarded { nativeFrameGains(samples, gains, count, frame) }
+
+    /** 见 [nativeDecibelRamp]。 */
+    fun decibelRamp(samples: FloatArray, frameDb: FloatArray, count: Int, frame: Int, previousDb: Float): Int =
+        guarded { nativeDecibelRamp(samples, frameDb, count, frame, previousDb) }
+
+    /** 内联，不产生 lambda 对象；异常只可能发生在原生侧动笔之前（符号缺失、数组借不出来），此时输出还没有被写过。 */
+    private inline fun guarded(kernel: () -> Int): Int {
+        if (!gate.active) return REJECTED
+        val result = try {
+            kernel()
+        } catch (t: Throwable) {
+            gate.disable(t)
+            return REJECTED
+        }
+        gate.count(rejected = result == REJECTED)
+        return result
+    }
 
     /**
      * [com.rvc.app.RvcResampler.Core] 的非直通分支。

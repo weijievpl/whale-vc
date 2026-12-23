@@ -1,5 +1,7 @@
 package com.rvc.app
 
+import com.rvc.app.nativeengine.WhaleHotPath
+
 /**
  * RVC 输出（float32 @ 源采样率）→ 48k 的重采样。
  *
@@ -51,7 +53,7 @@ object RvcResampler {
      * 零逐块分配：内核扩展缓冲与 float 中转缓冲都只在遇到更大的块时增长一次；输出写入调用方复用的 ShortArray。
      */
     class Stream {
-        private val core = Core()
+        private val core = Core().apply { allowNative = false }
         private var floatOut = FloatArray(0)
         private val resetRequest = ResetRequest()
 
@@ -96,12 +98,20 @@ object RvcResampler {
      * 注入口 [Stream] 与引擎内的 FloatResampler 共用它，保证两条链路的插值完全一致。
      */
     class Core {
+        /**
+         * T-122：非 48k 源的逐样本插值是否允许整块交给 C++（与下面的参考实现逐位一致，不可用时自动退回）。
+         * 注入口 [Stream] 跑在 rvc-playback 硬实时线程上，创建时就关掉，固定留在 Kotlin，不跨 JNI。
+         */
+        internal var allowNative = true
+
         /** 下一个输出点在全局源坐标中的位置（绝对，不重置）。 */
         private var nextAbs = 0.0
         private var blockStart = 0L
         private val hist = FloatArray(HISTORY)
         private var hasHist = false
         private var ext = FloatArray(0)
+        /** 传给 C++ 的时间轴（传入 / 带回），预分配。 */
+        private val position = DoubleArray(1)
 
         fun reset() {
             nextAbs = 0.0
@@ -140,6 +150,16 @@ object RvcResampler {
             }
 
             val ratio = srcRate.toDouble() / INJECT_RATE
+            if (allowNative) {
+                position[0] = nextAbs
+                val produced = WhaleHotPath.resample(src, n, hist, ratio, position, blockStart - HISTORY, cubic, out)
+                if (produced != WhaleHotPath.REJECTED) {
+                    nextAbs = position[0]
+                    blockStart += n
+                    pushHistory(src, n)
+                    return produced
+                }
+            }
             // ext[0..2] = 全局 blockStart-3..blockStart-1 的历史样本，ext[3..n+2] = 本块
             if (ext.size < n + HISTORY) ext = FloatArray(n + HISTORY)
             val e = ext
@@ -171,7 +191,7 @@ object RvcResampler {
             return count
         }
 
-        /** 直通块也要更新历史，保证之后切回非 48k 源时插值连续。 */
+        /** 历史 = 「旧历史 + 本块」的最后 3 个样本。直通块也要更新，保证之后切回非 48k 源时插值连续。 */
         private fun pushHistory(src: FloatArray, n: Int) {
             if (n >= HISTORY) {
                 System.arraycopy(src, n - HISTORY, hist, 0, HISTORY)
