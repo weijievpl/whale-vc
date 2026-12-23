@@ -83,6 +83,8 @@ class NoFakeButtonGuardTest {
     @Test fun islandHidesEmptySoundboardSlots() {
         val console = source("island/IslandConsole.kt")
         assertTrue(console.contains("val loadedEffects = soundSlots.filterNotNull()"))
-        assertTrue(console.contains("if (loadedEffects.isEmpty())"))
+        val pads = console.substringAfter("if (loadedEffects.isNotEmpty()) Row(", "")
+        assertTrue("音效按钮只在装了音效时出现，而且只为装好的槽画", pads.contains("loadedEffects.forEach { effect ->") && pads.contains("PadPill("))
+        assertFalse("没有别的地方再画一份", console.substringBefore("if (loadedEffects.isNotEmpty()) Row(").contains("PadPill("))
     }
 }

@@ -332,10 +332,16 @@ object GlassPalette {
     val FrostLightSheenTop: Color = Color(0x70FFFFFF)
     val FrostLightSheenBottom: Color = Color(0x1EFFFFFF)
 
-    /** 灵动岛悬浮工作台语义色（收敛全部岛内硬编码色） */
-    val IslandDarkTop: Color = Color(0xFA1B1F2A)
-    val IslandDarkMid: Color = Color(0xF7141720)
-    val IslandDarkBottom: Color = Color(0xF80F121A)
+    /**
+     * 灵动岛悬浮工作台语义色（收敛全部岛内硬编码色）。
+     * 控制台是微透的深色玻璃（T-129）：三段同一个不透明度，背后只透出一点影子；后面正好是一页白时小字也 ≥ 4.5:1。
+     */
+    val IslandDarkTop: Color = Color(0xE0141822)
+    val IslandDarkMid: Color = Color(0xE00F121A)
+    val IslandDarkBottom: Color = Color(0xE00B0D14)
+    /** 玻璃内缘那圈 1dp 高光：上沿迎光，往下隐去。 */
+    val IslandEdgeLit: Color = Color(0x73FFFFFF)
+    val IslandEdgeDim: Color = Color(0x1FFFFFFF)
     val IslandLightTop: Color = Color(0xFAFFFFFF)
     val IslandLightMid: Color = Color(0xF5F7F9FD)
     val IslandLightBottom: Color = Color(0xF5F0F3F9)
@@ -348,24 +354,37 @@ object GlassPalette {
     val IslandRim: Color = Color(0x33FFFFFF)
     val IslandHandle: Color = Color(0x8CFFFFFF)
     val IslandHandleHeld: Color = Color(0xFFF4F6FA)
-    val IslandConsolePillBg: Color = Color(0x1EFFFFFF)
+    val IslandConsolePillBg: Color = Color(0x1AFFFFFF)
     val IslandConsolePillBorder: Color = Color(0x2EFFFFFF)
     val IslandDotBypass: Color = Color(0xFFFFA43A)
     val IslandDotLive: Color = Color(0xFF58D68D)
-    /** 岛上选中项、开着的开关垫的那层同色柔底。 */
+    /** 「原声保命」开着时，琥珀圆盘上的图标。 */
+    val IslandOnBypass: Color = Color(0xFF241505)
+    /** 岛上的字下面，同色柔光最浓只到这里。 */
     const val ISLAND_WASH_ALPHA = 0.24f
+    /** 亮着的圆盘向外透的光：贴着圆盘边最浓，往外匀着淡掉（T-129）。 */
+    const val ISLAND_GLOW_ALPHA = 0.28f
+    /** 变声运行中，启停圆盘里垫的那层淡绿。 */
+    const val ISLAND_RUNNING_ALPHA = 0.18f
     /** 岛上的主色字与图形：按岛自己的深色底推导，压在同色柔底上也 ≥ 4.5:1。 */
     var IslandAccentInk: Color by mutableStateOf(islandAccentInk(Primary))
         private set
 
-    /** 岛的底留了一点点透明：按后面正好是一页白的最坏情况算。 */
-    private fun islandAccentInk(accent: Color): Color = Color(
-        WhaleDynamicPalettePolicy.readableInkArgb(
-            accent.toArgb(),
-            listOf(IslandDarkTop, IslandDarkMid, IslandDarkBottom, IslandCollapsedBg).map { it.compositeOver(Color.White).toArgb() }.toIntArray(),
-            washAlpha = ISLAND_WASH_ALPHA,
-        ),
-    )
+    /** 岛的底留了一点点透明：按后面正好是一页白的最坏情况算；选中的音色压在胶囊底上，那一层也算进去。 */
+    private fun islandAccentInk(accent: Color): Color {
+        val shells = listOf(IslandDarkTop, IslandDarkMid, IslandDarkBottom, IslandCollapsedBg).map { it.compositeOver(Color.White) }
+        return Color(
+            WhaleDynamicPalettePolicy.readableInkArgb(
+                accent.toArgb(),
+                shells.map { it.toArgb() }.toIntArray(),
+                shells.map { IslandConsolePillBg.compositeOver(it).toArgb() }.toIntArray(),
+                washAlpha = ISLAND_WASH_ALPHA,
+            ),
+        )
+    }
+
+    /** 岛上压在主色圆盘上的图标（≥ 3:1）：主色上白图标够清楚就用白，浅色系主色改用深色。 */
+    fun islandOnAccent(): Color = busCtaInk(running = false)
 
     fun frostRim(): Color = if (themeMode == "light") FrostLightRim else Color(0x3DFFFFFF)
     fun frostHeroRim(): Color = if (themeMode == "light") Color(0xF5FFFFFF) else Color(0x4DFFFFFF)

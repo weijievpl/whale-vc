@@ -184,7 +184,8 @@ import xml.etree.ElementTree as ET
 # 2026-12-23 T-122 PR 1: C++17 hot path kernels checked sample by sample against Kotlin on the CI host, plus sanitizer self-test and guards (+14 = 2181); only increase.
 # T-122 PR 2 wires the C++ hot path into the live chain: load gate, self-check and transparent Kotlin fallback (+13 = 2194); only increase.
 # T-122 PR 3 adds the developer C++ / Kotlin comparison switch and a two-decimal emit row in the telemetry report (+2 = 2196); only increase.
-DEFAULT_MIN_TESTS = 2196
+# 2026-12-23 T-129 PR 1: island 3.0, free 2D dragging with a cannot-lose-it guard rail, compact glass HUD, prewarmed panel and faster springs (+14 = 2210); only increase.
+DEFAULT_MIN_TESTS = 2210
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

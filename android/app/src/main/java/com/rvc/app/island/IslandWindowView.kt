@@ -7,6 +7,8 @@ package com.rvc.app.island
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.MotionEvent
+import android.view.View
+import android.view.accessibility.AccessibilityEvent
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.AbstractComposeView
 
@@ -70,6 +72,16 @@ internal class IslandWindowView(
 
     @Composable
     override fun Content() = content()
+
+    /** 新窗口已经盖上来了：先隐去、不再接触摸，等动画停稳再拆，免得拆窗口的那一下掉帧。 */
+    fun veil() {
+        acceptsTouch = false
+        alpha = 0f
+    }
+
+    /** 提前备好、还没露面的控制台不往读屏发任何动静。 */
+    override fun onRequestSendAccessibilityEvent(child: View, event: AccessibilityEvent): Boolean =
+        isShown && super.onRequestSendAccessibilityEvent(child, event)
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {

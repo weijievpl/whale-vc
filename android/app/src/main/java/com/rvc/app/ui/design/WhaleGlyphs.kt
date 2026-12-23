@@ -23,6 +23,16 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+/** 一段圆弧拆成的折线。角度按屏幕方向：0° 朝右，90° 朝下，270° 朝上。 */
+private fun arc(cx: Float, cy: Float, radius: Float, from: Int, to: Int, steps: Int = 12): FloatArray =
+    FloatArray((steps + 1) * 2) { i ->
+        val angle = (from + (to - from) * (i / 2) / steps.toDouble()) * PI / 180.0
+        if (i % 2 == 0) (cx + radius * cos(angle)).toFloat() else (cy + radius * sin(angle)).toFloat()
+    }
 
 /**
  * 【第四波 8a】轻量矢量图标：24×24 视口里的折线与圆（纯数据，可单测），替代 ⌕ ✓ ⋯ ▶ ■ ＋ 〰 × ‹ › ⌄ 等
@@ -52,6 +62,24 @@ enum class WhaleGlyph(
     BACK("‹", listOf(floatArrayOf(14.5f, 5.5f, 8f, 12f, 14.5f, 18.5f))),
     FORWARD("›", listOf(floatArrayOf(9.5f, 5.5f, 16f, 12f, 9.5f, 18.5f))),
     EXPAND("⌄", listOf(floatArrayOf(5.5f, 9f, 12f, 15.5f, 18.5f, 9f))),
+    COLLAPSE("⌃", listOf(floatArrayOf(5.5f, 15f, 12f, 8.5f, 18.5f, 15f))),
+    MIC(
+        "🎤",
+        listOf(
+            arc(12f, 6.4f, 3.1f, 180, 360) + arc(12f, 10.6f, 3.1f, 0, 180) + floatArrayOf(8.9f, 6.4f),
+            arc(12f, 10.6f, 6.4f, 0, 180),
+            floatArrayOf(12f, 17f, 12f, 20.6f),
+            floatArrayOf(8.8f, 20.6f, 15.2f, 20.6f),
+        ),
+    ),
+    HEADPHONES(
+        "🎧",
+        listOf(
+            arc(12f, 12.6f, 8.2f, 180, 360),
+            floatArrayOf(3.8f, 12.6f, 7.4f, 13.4f, 7.4f, 19.4f, 5.2f, 19.4f, 3.8f, 17.6f, 3.8f, 12.6f),
+            floatArrayOf(20.2f, 12.6f, 16.6f, 13.4f, 16.6f, 19.4f, 18.8f, 19.4f, 20.2f, 17.6f, 20.2f, 12.6f),
+        ),
+    ),
     ;
 
     companion object {

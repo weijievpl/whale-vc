@@ -16,6 +16,7 @@ import android.provider.Settings
 import android.view.Display
 import android.view.DisplayCutout
 import android.view.Gravity
+import android.view.View
 import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -46,6 +47,8 @@ import kotlin.math.roundToInt
  *
  * 胶囊和控制台各用一扇窗口，大小在动画里从不改变：外形由界面层按进度裁出来，宿主只跟着同一个进度挪窗口。
  * 换形态一律先挂新窗口、等它画出第一帧再拆旧的，中间不出现空白帧。
+ *
+ * 胶囊停稳后，宿主趁空把下一次要用的控制台先排好、藏着待命（T-129，见 [IslandPrewarmPolicy]）：点开时直接亮出来。
  */
 internal class FloatingIslandHost(
     private val context: Context,
@@ -58,6 +61,8 @@ internal class FloatingIslandHost(
         val mode: IslandTriggerMode,
         val params: WindowManager.LayoutParams,
         val motion: IslandMotion,
+        /** 按什么环境排的版。 */
+        val key: IslandPrewarmPolicy.Key,
         /** 贴着挖孔那一端的胶囊（屏幕坐标）：从它长出来，也缩回它。 */
         var capsule: CutoutAnchorCalculator.RectPx,
         var track: IslandTrack,
@@ -67,6 +72,8 @@ internal class FloatingIslandHost(
         var seed by mutableStateOf(seed)
         val owner = IslandLifecycleHost()
         lateinit var view: IslandWindowView
+        /** 控制台里垫着的那份胶囊量出来的真实大小。 */
+        var face: IntSize? = null
 
         var leaving = false
         /** 第几次缩回去：迟到的兜底定时器只认自己那一次。 */
@@ -84,6 +91,9 @@ internal class FloatingIslandHost(
     private var current: IslandWindow? = null
     /** 已被新窗口盖住、等交接完再拆的旧窗口（hide() 时一并立即回收）。 */
     private val retired = mutableListOf<IslandWindow>()
+    /** 排好了藏着待命的控制台。只在屏幕上是胶囊时才有，而且一定比那枚胶囊挂得晚，亮出来就盖在它上面。 */
+    private var spare: IslandWindow? = null
+    private val prewarm = Runnable { prepareSpare() }
 
     private var anchorWasPersisted = false
     /** 上次排版时的物理屏尺寸：小窗 / 分屏只改进程配置，物理屏不变就不重算锚点。 */
@@ -92,8 +102,9 @@ internal class FloatingIslandHost(
     /** 【第三波 6b】收起态胶囊中间的挖孔留空（dp），随物理挖孔重算；胶囊宽度由 IslandCapsuleLayout 唯一决定。 */
     private var capsuleGapDp = IslandCapsuleLayout.MIN_GAP_DP
     private var capsuleSideDp = IslandCapsuleLayout.SIDE_MIN_DP
-    /** 控制台能停的范围。边衬要跨进程问系统，所以只在挂窗口前量一次，拖动时不再问。 */
+    /** 控制台自动停放的范围，以及手指能把它拖到多远。边衬要跨进程问系统，所以只在挂窗口前量一次，拖动时不再问。 */
     private var safeArea = IslandPlacementPolicy.AreaPx(0, 0, 0, 0)
+    private var reach = IslandPlacementPolicy.ReachPx(0, 0, 0, 0, 0)
 
     /** 让屏幕上变成 [target] 的样子。可以反复调用：已经是了就什么也不做，正往回缩就掉头。 */
     fun present(target: IslandPresence) {
@@ -112,6 +123,7 @@ internal class FloatingIslandHost(
         wanted = IslandPresence.HIDDEN
         handler.removeCallbacksAndMessages(null)
         disposeRetired()
+        dropSpare()
         val window = current ?: return
         current = null
         dispose(window)
@@ -155,7 +167,30 @@ internal class FloatingIslandHost(
             onUnavailable()
             return
         }
+        val ready = if (kind == IslandPresence.PANEL && !recenter) takeSpare() else null
+        if (ready != null) {
+            reveal(ready, previous)
+            return
+        }
+        dropSpare()
         measureDisplay()
+        val window = build(kind, previous, recenter)
+        window.view = createView(window)
+        afterFirstFrame(window, if (previous == null) 0L else IslandMotionPolicy.HANDOFF_MS)
+        try {
+            wm.addView(window.view, window.params)
+        } catch (_: RuntimeException) {
+            window.owner.close()
+            hide()
+            onUnavailable()
+            return
+        }
+        current = window
+        if (previous != null) retired += previous
+    }
+
+    /** 算好一扇窗口有多大、从哪里长出来、停在哪里；还没有挂上去。 */
+    private fun build(kind: IslandPresence, previous: IslandWindow?, recenter: Boolean): IslandWindow {
         val mode = IslandStateBus.snapshot.value.triggerMode
         val panel = kind == IslandPresence.PANEL
         val reduced = reduceMotion()
@@ -179,25 +214,83 @@ internal class FloatingIslandHost(
             mode = mode,
             params = layoutParams(panel, mode, width),
             motion = motion,
+            key = layoutKey(laidOutDisplay ?: physicalDisplaySize()),
             capsule = capsule,
             track = track,
-            seed = if (panel) panelSeed(capsule, track.dockX) else holeSeed(capsule),
+            seed = if (panel) panelSeed(capsule, track.dockX, face = null) else holeSeed(capsule),
         )
         window.params.x = track.x(motion.form).roundToInt()
         window.params.y = track.y(motion.form).roundToInt()
         window.owner.create()
+        return window
+    }
+
+    // ---------------------------------------------------------------- 备好的控制台
+
+    /** 排版时记的是当时量过的那块屏幕，取用时拿此刻的屏幕来对。 */
+    private fun layoutKey(display: IslandLayoutStabilityPolicy.DisplaySizePx) = IslandPrewarmPolicy.Key(
+        display = display,
+        density = density,
+        fontScale = context.resources.configuration.fontScale,
+        reduced = reduceMotion(),
+        mode = IslandStateBus.snapshot.value.triggerMode,
+    )
+
+    private fun schedulePrewarm() {
+        handler.removeCallbacks(prewarm)
+        handler.postDelayed(prewarm, IslandPrewarmPolicy.DELAY_MS)
+    }
+
+    /**
+     * 胶囊停稳了：把下一次要用的控制台排好挂上，但不显示，所以没有画面，也接不到触摸。
+     * 用 INVISIBLE 而不是 GONE：前者系统照常给窗口排尺寸，后者连它要多大都不记，亮出来时还得重排一遍。
+     */
+    private fun prepareSpare() {
+        val shown = current ?: return
+        when (IslandPrewarmPolicy.next(shown.kind, shown.leaving, dragging = shown.view.onFingerMove != null, ready = spare != null)) {
+            IslandPrewarmPolicy.Step.SKIP -> return
+            IslandPrewarmPolicy.Step.LATER -> return schedulePrewarm()
+            IslandPrewarmPolicy.Step.PREPARE -> Unit
+        }
+        val window = build(IslandPresence.PANEL, shown, recenter = false)
         window.view = createView(window)
-        afterFirstFrame(window, if (previous == null) 0L else IslandMotionPolicy.HANDOFF_MS)
+        window.view.visibility = View.INVISIBLE
         try {
             wm.addView(window.view, window.params)
         } catch (_: RuntimeException) {
+            // 备不成不要紧：点开时照常现建，真有问题那时再说。
             window.owner.close()
-            hide()
-            onUnavailable()
             return
         }
+        spare = window
+    }
+
+    /** 备好的那一扇还对得上此刻的屏幕和设置就交出来；对不上的当场拆掉。 */
+    private fun takeSpare(): IslandWindow? {
+        val window = spare?.takeIf { it.key == layoutKey(physicalDisplaySize()) }
+        if (window == null) dropSpare() else spare = null
+        return window
+    }
+
+    private fun dropSpare() {
+        val window = spare ?: return
+        spare = null
+        dispose(window)
+    }
+
+    /** 备好的控制台亮出来：先摆到胶囊此刻的位置上再显示，第一帧就与胶囊重合；界面早就排好了，点下去几乎立刻就动。 */
+    private fun reveal(window: IslandWindow, previous: IslandWindow?) {
+        val capsule = capsuleRect(window.mode, previous, recenter = false)
+        val dock = IslandPlacementPolicy.dock(capsule, window.params.width, displayWidthPx())
+        window.capsule = capsule
+        window.track = IslandTrack(dock, panelHome(window))
+        window.seed = panelSeed(capsule, dock.x.toFloat(), window.face)
+        window.motion.fades = previous == null
+        afterFirstFrame(window, if (previous == null) 0L else IslandMotionPolicy.HANDOFF_MS)
         current = window
         if (previous != null) retired += previous
+        place(window)
+        window.view.visibility = View.VISIBLE
     }
 
     private fun createView(window: IslandWindow): IslandWindowView {
@@ -267,24 +360,37 @@ internal class FloatingIslandHost(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) setCanPlayMoveAnimation(false)
     }
 
-    /** 新窗口画出第一帧后（再等 [handoffMs] 让它真正上屏）拆掉旧窗口并开始动画；迟迟不画也有兜底。 */
+    /**
+     * 新窗口画出第一帧后就开始动（它盖在旧窗口上面，不必等旧的让开），再过 [handoffMs] 确定已经上屏，才让旧窗口退下。
+     * 迟迟不画（灭屏、系统正忙）也有兜底。
+     */
     private fun afterFirstFrame(window: IslandWindow, handoffMs: Long) {
-        val ready = Runnable { enter(window) }
+        val start = Runnable { enter(window) }
+        val relieve = Runnable { handOver(window) }
         window.view.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
                 window.view.viewTreeObserver.removeOnPreDrawListener(this)
-                handler.removeCallbacks(ready)
-                handler.postDelayed(ready, handoffMs)
+                handler.removeCallbacks(start)
+                handler.removeCallbacks(relieve)
+                handler.postDelayed(start, minOf(handoffMs, IslandMotionPolicy.START_MS))
+                handler.postDelayed(relieve, handoffMs)
                 return true
             }
         })
-        handler.postDelayed(ready, IslandMotionPolicy.FIRST_FRAME_TIMEOUT_MS)
+        handler.postDelayed(start, IslandMotionPolicy.FIRST_FRAME_TIMEOUT_MS)
+        handler.postDelayed(relieve, IslandMotionPolicy.FIRST_FRAME_TIMEOUT_MS)
     }
 
     private fun enter(window: IslandWindow) {
         if (current !== window) return
-        disposeRetired()
         if (!window.leaving && !window.motion.arrived) go(window, 1f)
+        if (window.kind == IslandPresence.CAPSULE) schedulePrewarm()
+    }
+
+    /** 旧窗口退下。动画正跑着就只是隐去，拆窗口这种重活等停稳了再做，免得正好掉一帧。 */
+    private fun handOver(window: IslandWindow) {
+        if (current !== window) return
+        if (window.motion.arrived) disposeRetired() else retired.forEach { it.view.veil() }
     }
 
     // ---------------------------------------------------------------- 退场
@@ -302,7 +408,7 @@ internal class FloatingIslandHost(
             val dock = IslandPlacementPolicy.dock(capsule, window.params.width, displayWidthPx())
             window.capsule = capsule
             window.track = window.track.headingToDock(window.motion.form, dock)
-            window.seed = panelSeed(capsule, dock.x.toFloat()).copy(width = window.seed.width, height = window.seed.height)
+            window.seed = panelSeed(capsule, dock.x.toFloat(), window.face)
         }
         go(window, 0f)
         val turn = ++window.turn
@@ -318,6 +424,7 @@ internal class FloatingIslandHost(
         if (!window.leaving) return
         window.leaving = false
         window.view.acceptsTouch = true
+        if (window.kind == IslandPresence.CAPSULE) schedulePrewarm()
         if (window.kind == IslandPresence.PANEL) {
             window.moved = false
             window.track = window.track.headingToRest(window.motion.form, panelHome(window))
@@ -334,6 +441,7 @@ internal class FloatingIslandHost(
         current = null
         // 刚挂上就被收走时，被它盖住的旧窗口还没来得及拆。
         disposeRetired()
+        dropSpare()
         dispose(window)
     }
 
@@ -356,7 +464,7 @@ internal class FloatingIslandHost(
             target = target,
             travelPx = maxOf(travel, window.view.width.toFloat(), window.view.height.toFloat()),
             onFrame = { place(window) },
-            onArrived = { if (target == 0f) finishLeaving(window) },
+            onArrived = { if (target == 0f) finishLeaving(window) else if (current === window) disposeRetired() },
         )
     }
 
@@ -387,7 +495,7 @@ internal class FloatingIslandHost(
         if (current !== window || window.leaving || width <= 0 || height <= 0) return
         val here = IslandPlacementPolicy.PointPx(window.track.restX.roundToInt(), window.track.restY.roundToInt())
         val target = when {
-            window.kind == IslandPresence.PANEL && window.moved -> IslandPlacementPolicy.clamp(here.x, here.y, width, height, safeArea)
+            window.kind == IslandPresence.PANEL && window.moved -> IslandPlacementPolicy.roam(here.x, here.y, width, height, reach, density)
             window.kind == IslandPresence.PANEL -> panelHome(window)
             // 胶囊只为首次放置按真实宽度居中一次；用户拖过、存过的位置一律不动。
             IslandLayoutStabilityPolicy.canAutoRecenter(anchorWasPersisted, window.moved, collapsed = true) ->
@@ -401,6 +509,7 @@ internal class FloatingIslandHost(
 
     private fun onCapsuleMeasured(window: IslandWindow, size: IntSize) {
         if (size.width <= 0 || size.height <= 0) return
+        window.face = size
         window.seed = window.seed.copy(width = size.width.toFloat(), height = size.height.toFloat())
     }
 
@@ -443,7 +552,7 @@ internal class FloatingIslandHost(
             val x = originX + (window.view.finger.x - fingerX).roundToInt()
             val y = originY + (window.view.finger.y - fingerY).roundToInt()
             if (window.kind == IslandPresence.PANEL) {
-                moveTo(window, IslandPlacementPolicy.clamp(x, y, window.params.width, window.view.height, safeArea))
+                moveTo(window, IslandPlacementPolicy.roam(x, y, window.params.width, window.view.height, reach, density))
             } else moveTo(window, clampCapsule(window, x, y))
         }
 
@@ -490,9 +599,9 @@ internal class FloatingIslandHost(
         return IslandPlacementPolicy.home(window.capsule, window.params.width, height, safeArea)
     }
 
-    /** 控制台缩回去时要重合的那枚胶囊，坐标换到控制台窗口里。 */
-    private fun panelSeed(capsule: CutoutAnchorCalculator.RectPx, dockX: Float) =
-        IslandSeed(capsule.width.toFloat(), capsule.height.toFloat(), capsule.centerX - dockX)
+    /** 控制台缩回去时要重合的那枚胶囊，坐标换到控制台窗口里；大小以里面那份胶囊实际量到的 [face] 为准。 */
+    private fun panelSeed(capsule: CutoutAnchorCalculator.RectPx, dockX: Float, face: IntSize?) =
+        IslandSeed((face?.width ?: capsule.width).toFloat(), (face?.height ?: capsule.height).toFloat(), capsule.centerX - dockX)
 
     /** 胶囊缩没的地方：挖孔那么大的一个圆；没有挖孔就缩成一个小点。 */
     private fun holeSeed(capsule: CutoutAnchorCalculator.RectPx): IslandSeed {
@@ -551,29 +660,45 @@ internal class FloatingIslandHost(
         }.getOrNull()
         capsuleGapDp = IslandCapsuleLayout.gapDp(topCutoutWidthPx(), context.resources.displayMetrics.density)
         capsuleSideDp = capsuleSideColumnDp()
-        safeArea = measureSafeArea(insets)
+        measureSafeArea(insets)
     }
 
-    /** 控制台能停的范围：状态栏以下、导航条以上，横屏时两侧再让开挖孔。 */
-    private fun measureSafeArea(insets: WindowInsets?): IslandPlacementPolicy.AreaPx {
+    /**
+     * 自动停放的范围：状态栏以下、导航条以上，横屏时两侧再让开挖孔。
+     * 手指能拖到的范围宽得多，只避开系统会先拿走触摸的地方（竖屏的状态栏、两侧返回手势、底部手势条）。
+     */
+    private fun measureSafeArea(insets: WindowInsets?) {
         var statusTop = 0
+        var sideGesture = 0
         var navigation: Insets = Insets.of(0, 0, 0, if (insets == null) dimenPx("navigation_bar_height") else 0)
         if (insets != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             statusTop = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
             navigation = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars())
+            sideGesture = insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemGestures()).let { maxOf(it.left, it.right) }
         }
-        return IslandPlacementPolicy.safeArea(
-            displayWidthPx = displayWidthPx(),
-            displayHeightPx = displayHeightPx(),
-            safeTopPx = IslandWindowPolicy.expandedSafeTopPx(
-                cutoutTopPx = cutout?.safeInsetTop ?: 0,
-                insetStatusBarPx = statusTop,
-                dimenStatusBarPx = dimenPx("status_bar_height"),
+        val cutoutTop = cutout?.safeInsetTop ?: 0
+        val statusDimen = dimenPx("status_bar_height")
+        val width = displayWidthPx()
+        val height = displayHeightPx()
+        safeArea = IslandPlacementPolicy.safeArea(
+            displayWidthPx = width,
+            displayHeightPx = height,
+            safeTopPx = IslandWindowPolicy.panelTopPx(
+                landscape = width > height,
+                expandedSafeTopPx = IslandWindowPolicy.expandedSafeTopPx(cutoutTop, statusTop, statusDimen, density),
                 density = density,
             ),
             insetLeftPx = maxOf(cutout?.safeInsetLeft ?: 0, navigation.left),
             insetRightPx = maxOf(cutout?.safeInsetRight ?: 0, navigation.right),
             insetBottomPx = maxOf(cutout?.safeInsetBottom ?: 0, navigation.bottom),
+            density = density,
+        )
+        reach = IslandPlacementPolicy.reach(
+            displayWidthPx = width,
+            displayHeightPx = height,
+            statusBarPx = IslandWindowPolicy.statusBarPx(cutoutTop, statusTop, statusDimen, density),
+            sideGesturePx = sideGesture,
+            bottomInsetPx = navigation.bottom,
             density = density,
         )
     }

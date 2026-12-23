@@ -31,13 +31,27 @@ class IslandWindowPolicyTest {
         assertEquals(150 + 28, top)
     }
 
-    @Test fun expandedFlagsOmitNoLimitsWhileCollapsedRetainsCutoutPlacement() {
-        val expandedFlags = IslandWindowPolicy.islandFlags(expanded = true, mode = IslandTriggerMode.HYBRID)
-        val collapsedFlags = IslandWindowPolicy.islandFlags(expanded = false, mode = IslandTriggerMode.HYBRID)
+    /** T-129：少了「允许越界」，系统会把控制台按回屏幕里，贴不到真正的边角；窗口外的点按仍只有控制台要知道。 */
+    @Test fun bothShapesMayReachTheScreenEdgeAndOnlyThePanelHearsOutsideTouches() {
         val noLimits = android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         val watchOutside = android.view.WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-        assertEquals(0, expandedFlags and noLimits)
-        assertNotEquals(0, expandedFlags and watchOutside)
-        assertNotEquals(0, collapsedFlags and noLimits)
+        for (mode in IslandTriggerMode.entries) {
+            val expandedFlags = IslandWindowPolicy.islandFlags(expanded = true, mode = mode)
+            val collapsedFlags = IslandWindowPolicy.islandFlags(expanded = false, mode = mode)
+            assertNotEquals(0, expandedFlags and noLimits)
+            assertNotEquals(0, collapsedFlags and noLimits)
+            assertNotEquals(0, expandedFlags and watchOutside)
+            assertEquals(0, collapsedFlags and watchOutside)
+        }
+    }
+
+    /** 横屏游戏里状态栏是收着的：贴着上沿展开。竖屏照旧让到状态栏下面。 */
+    @Test fun landscapeOpensAtTheVeryTopInsteadOfLeavingRoomForAStatusBar() {
+        val bar = IslandWindowPolicy.statusBarPx(cutoutTopPx = 100, insetStatusBarPx = 126, dimenStatusBarPx = 120, density = 3.5f)
+        assertEquals(126, bar)
+        val safe = IslandWindowPolicy.expandedSafeTopPx(cutoutTopPx = 100, insetStatusBarPx = 126, dimenStatusBarPx = 120, density = 3.5f)
+        assertEquals("状态栏下沿再空 8dp", bar + 28, safe)
+        assertEquals(safe, IslandWindowPolicy.panelTopPx(landscape = false, expandedSafeTopPx = safe, density = 3.5f))
+        assertEquals("只留 8dp", 28, IslandWindowPolicy.panelTopPx(landscape = true, expandedSafeTopPx = safe, density = 3.5f))
     }
 }
