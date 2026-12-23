@@ -48,10 +48,29 @@ class SettingsRegroupTest {
         assertTrue("减弱动效改为卡内开关行", appearance.contains("title = \"减弱动效\""))
         val floating = group("悬浮与快捷")
         assertTrue("灵动岛与音量键收进同一组底面", floating.contains(".whaleGroupSurface()"))
-        assertTrue(floating.contains("title=\"灵动岛悬浮工作台\""))
-        assertTrue(floating.contains("title = \"物理音量键盲操\""))
+        assertTrue(floating.contains("title = \"灵动岛悬浮工作台\""))
+        assertTrue(floating.contains("SettingsSection(\"灵动岛触发模式\")") && floating.contains("title = \"音量键接管\""))
         assertTrue("诊断组同时承载延迟与遥测", group("诊断").let { it.contains("LatencyTimeline(") && it.contains("vm::setTelemetryEnabled") })
         assertTrue("开发者选项沉到最后", group("开发者选项").contains("PREF_GITHUB_CATALOG"))
+    }
+
+    /** 开关行自带上下留白和发丝线：外面再套一层等距排列，线的两边就一宽一窄。 */
+    @Test
+    fun everydayRowsAreNeverSpacedTwice() {
+        for (label in listOf("外观", "悬浮与快捷", "诊断")) {
+            val rows = group(label)
+            assertTrue("$label 用分组列表的开关行", rows.contains("WhaleSwitchRow("))
+            assertFalse("$label 不再混用另一套行距", rows.contains("SettingsSwitchRow("))
+        }
+        val engine = group("引擎与资源")
+        val order = listOf(
+            "SettingsSection(\"处理档位\") {", "M3EngineChoice(\"standard\"", // 标题紧挨着自己的选项
+            "SettingsSubLabel(\"必备资源\")", "NativeBaseModels.Kind.HUBERT", "NativeBaseModels.Kind.RMVPE", "\"一键下载全部必备资源\"",
+            "\"高级引擎与加速\"", "SettingsSection(\"F0 算法\") {", "SettingsSection(\"可选资源\") {", "SettingsSection(\"QNN NPU 组件\") {",
+        ).map { engine.indexOf(it) }
+        assertTrue("引擎组按「档位 → 必备资源 → 高级」排：$order", order.all { it >= 0 } && order == order.sorted())
+        val divider = File("src/main/java/com/rvc/app/WhaleGroup.kt").readText().substringAfter("internal fun WhaleRowDivider() {").substringBefore("}")
+        assertTrue("发丝线两端都与行内容对齐", divider.contains("Modifier.padding(horizontal = WhaleGroupPolicy.DIVIDER_INSET_DP.dp)"))
     }
 
     @Test

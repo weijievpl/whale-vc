@@ -58,6 +58,23 @@ object UserFacingLabels {
         }
     }
 
+    /** 设置页「音量键接管」一行：右边 [value] 是状态，[note] 只在用不了或用不全时写一句；[blocked] 时点进去授权。 */
+    data class TakeoverRow(val value: String, val note: String?, val blocked: Boolean)
+
+    fun takeoverRow(raw: String?, islandOn: Boolean): TakeoverRow {
+        val status = volumeKeyStatus(raw)
+        val blocked = status.startsWith("不可用")
+        return TakeoverRow(
+            value = if (blocked) "不可用" else status,
+            note = when {
+                blocked -> "需要 Shizuku 或 Root；没接上时，手点也能展开灵动岛"
+                status.startsWith("已接管") && !islandOn -> "灵动岛还没打开，音量键现在只能切原声"
+                else -> null
+            },
+            blocked = blocked,
+        )
+    }
+
     /** 上屏前的最后一道闸：带英文调试键值的串不给普通用户看。 */
     fun looksTechnical(text: String): Boolean =
         Regex("""\b[A-Za-z]-\d{2}\b|=\s*(yes|no|true|false)\b|\bnone\b|UserService|\bgrant=|\bctxOk\b|\bmode=""", RegexOption.IGNORE_CASE)

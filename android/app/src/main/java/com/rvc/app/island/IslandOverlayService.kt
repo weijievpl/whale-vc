@@ -18,6 +18,7 @@ import com.rvc.app.AppForeground
 import com.rvc.app.EarbackPolicy
 import com.rvc.app.RvcAudioService
 import com.rvc.app.WhaleCommandCoordinator
+import com.rvc.app.hotkey.VolumeKeyTransportController
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -46,11 +47,10 @@ class IslandOverlayService : Service() {
         super.onCreate()
         if (!BackgroundServiceNotice.promote(this, "悬浮岛控制已就绪")) stopSelf()
         host = FloatingIslandHost(this, onUnavailable = ::onOverlayUnavailable)
-        val mode = IslandTriggerMode.fromStorage(prefs.getString(KEY_TRIGGER_MODE, null))
         val earbackEnabled = AppPrefs.of(this, PrefStore.MAIN)
             .getBoolean(EarbackPolicy.PREFERENCE_KEY, true)
         AppAudioPreview.muteLocalPlayback = EarbackPolicy.muteLocalPlayback(earbackEnabled)
-        IslandStateBus.update { it.copy(triggerMode = mode, earbackEnabled = earbackEnabled, autoHideInApp = autoHideInApp(this)) }
+        IslandStateBus.update { it.copy(triggerMode = effectiveTriggerMode(this), earbackEnabled = earbackEnabled, autoHideInApp = autoHideInApp(this)) }
         val fallback = WhaleCommandCoordinator.ServiceBackend(this)
         val port = object : WhaleCommandCoordinator.OverlayPort {
             override fun execute(command: IslandCommand): Boolean = when (command) {
@@ -91,6 +91,20 @@ class IslandOverlayService : Service() {
         WhaleCommandCoordinator.attachOverlay(port)
         WhaleCommandCoordinator.installBus()
         followForeground()
+        followKeyChannel()
+    }
+
+    /** 音量键接上或断开时，重新对一次真正生效的触发方式；正展开着的控制台不受影响。 */
+    private fun followKeyChannel() {
+        scope.launch {
+            VolumeKeyTransportController.reachable.collect {
+                val mode = effectiveTriggerMode(this@IslandOverlayService)
+                if (mode != IslandStateBus.snapshot.value.triggerMode) {
+                    IslandStateBus.update { it.copy(triggerMode = mode) }
+                    applyPresence()
+                }
+            }
+        }
     }
 
     /** 回到鲸变就收起、离开就出现；拨动「在鲸变应用内自动隐藏灵动岛」也当场生效。 */
@@ -152,8 +166,8 @@ class IslandOverlayService : Service() {
     }
 
     private fun setTriggerMode(mode: IslandTriggerMode) {
-        prefs.edit().putString(KEY_TRIGGER_MODE, mode.storageValue).apply()
-        IslandStateBus.update { it.copy(triggerMode = mode, expanded = false) }
+        saveTriggerMode(this, mode)
+        IslandStateBus.update { it.copy(triggerMode = effectiveTriggerMode(this), expanded = false) }
         applyPresence()
     }
 
@@ -208,6 +222,8 @@ class IslandOverlayService : Service() {
         const val EXTRA_ENABLED = "enabled"
         private const val KEY_ENABLED = "enabled"
         private const val KEY_TRIGGER_MODE = "trigger_mode"
+        /** 有这个记号，说明存下的触发模式已经管着音量键（T-129）；没有就是旧版留下的，要先折算一次。 */
+        private const val KEY_MODE_DRIVES_KEYS = "trigger_mode_drives_keys"
 
         fun isEnabled(context: Context): Boolean =
             AppPrefs.of(context, PrefStore.ISLAND).getBoolean(KEY_ENABLED, false) &&
@@ -259,15 +275,33 @@ class IslandOverlayService : Service() {
             }
         }
 
-        /** Model/API-only trigger configuration; settings UI may bind this without duplicating policy. */
+        /** 触发模式是唯一的开关：先落盘，音量键跟着接上或放开，正在运行的岛当场换过去。 */
         fun setTriggerMode(context: Context, mode: IslandTriggerMode) {
-            AppPrefs.of(context, PrefStore.ISLAND).edit().putString(KEY_TRIGGER_MODE, mode.storageValue).apply()
-            IslandStateBus.update { it.copy(triggerMode = mode, expanded = false) }
+            saveTriggerMode(context, mode)
+            VolumeKeyTransportController.reconcile(context)
+            IslandStateBus.update { it.copy(triggerMode = effectiveTriggerMode(context), expanded = false) }
             IslandStateBus.command(IslandCommand.SetTriggerMode(mode))
         }
 
-        fun triggerMode(context: Context): IslandTriggerMode =
-            IslandTriggerMode.fromStorage(AppPrefs.of(context, PrefStore.ISLAND).getString(KEY_TRIGGER_MODE, null))
+        /** 用户选的触发模式。升级后第一次读到时，把旧版单独的音量键开关折算进来并落盘，此后只认这一个值。 */
+        fun triggerMode(context: Context): IslandTriggerMode {
+            val prefs = AppPrefs.of(context, PrefStore.ISLAND)
+            val stored = prefs.getString(KEY_TRIGGER_MODE, null)
+            if (prefs.getBoolean(KEY_MODE_DRIVES_KEYS, false)) return IslandTriggerMode.fromStorage(stored)
+            return IslandTriggerPolicy.migrated(stored, VolumeKeyTransportController.legacySwitchOn(context))
+                .also { saveTriggerMode(context, it) }
+        }
+
+        private fun saveTriggerMode(context: Context, mode: IslandTriggerMode) {
+            AppPrefs.of(context, PrefStore.ISLAND).edit()
+                .putString(KEY_TRIGGER_MODE, mode.storageValue)
+                .putBoolean(KEY_MODE_DRIVES_KEYS, true)
+                .apply()
+        }
+
+        /** 此刻真正生效的触发方式：音量键接不上时先按「仅手点」用着。 */
+        private fun effectiveTriggerMode(context: Context): IslandTriggerMode =
+            IslandTriggerPolicy.effectiveModeForChannel(triggerMode(context), VolumeKeyTransportController.reachable.value)
 
         /** 「在鲸变应用内自动隐藏灵动岛」，默认开启。 */
         fun autoHideInApp(context: Context): Boolean =
