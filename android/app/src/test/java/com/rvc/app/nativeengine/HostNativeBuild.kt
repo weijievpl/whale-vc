@@ -1,0 +1,106 @@
+/*
+ * Copyright (C) 2026 WhaleVC contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+package com.rvc.app.nativeengine
+
+import java.io.File
+import java.io.FileDescriptor
+import java.io.FileOutputStream
+import java.util.concurrent.TimeUnit
+import kotlin.io.path.createTempDirectory
+
+/**
+ * T-122：把**真正出货**的 C++ 热路径源码编成主机动态库 / 自测程序，供 JVM 单测经真实 JNI 桥调用。
+ *
+ * CI 的 ubuntu 自带 g++，JDK 自带 jni.h。找不到编译器或编译失败一律判失败，绝不静默跳过——
+ * 否则「C++ 与 Kotlin 一致」就成了没人验证过的口头声明。
+ */
+internal object HostNativeBuild {
+    private val cppDir = appFile("src/main/cpp")
+    private val kernel = File(cppDir, "whale_audio_hotpath.cpp")
+    private val bridge = File(cppDir, "whale_audio_hotpath_jni.cpp")
+    private val selfTest = appFile("src/test/cpp/whale_audio_hotpath_selftest.cpp")
+    private val warnings = listOf("-Wall", "-Wextra", "-Wpedantic", "-Wconversion", "-Wshadow")
+    private val outDir: File by lazy { createTempDirectory("whale-hotpath").toFile().also { it.deleteOnExit() } }
+
+    fun appFile(rel: String): File = File(rel).takeIf { it.exists() } ?: File("android/app/$rel")
+
+    /** CMake 里热路径源码的真实编译选项；主机用同一组，保证「测的」与「出货的」是同一种浮点语义。 */
+    val shippedFlags: List<String> by lazy {
+        val cmake = File(cppDir, "CMakeLists.txt").readText().replace("\r\n", "\n")
+        val match = Regex(
+            "set_source_files_properties\\(whale_audio_hotpath\\.cpp whale_audio_hotpath_jni\\.cpp PROPERTIES\\s+COMPILE_OPTIONS \"([^\"]+)\"\\)",
+        ).find(cmake) ?: throw AssertionError("CMakeLists.txt 里找不到热路径的编译选项")
+        match.groupValues[1].split(';')
+    }
+
+    private val compiler: String by lazy {
+        listOfNotNull(System.getenv("CXX"), "g++", "clang++").firstOrNull { name ->
+            runCatching { run(listOf(name, "--version"), 30).first == 0 }.getOrDefault(false)
+        } ?: throw AssertionError("找不到 C++ 编译器（g++ / clang++）：热路径必须在主机上真编译、真对照，不允许跳过")
+    }
+
+    private val loaded: Boolean by lazy {
+        val headers = File(System.getProperty("java.home"), "include")
+        val platform = headers.listFiles()?.firstOrNull { File(it, "jni_md.h").isFile }
+        if (!File(headers, "jni.h").isFile || platform == null) throw AssertionError("JDK 里没有 jni.h：$headers")
+        val library = outFile(System.mapLibraryName("whale_hotpath_host"))
+        compile(
+            listOf("-shared", "-fPIC") + shippedFlags + listOf("-I$headers", "-I$platform", kernel.path, bridge.path),
+            library,
+        )
+        System.load(library.absolutePath)
+        true
+    }
+
+    /** 载入主机动态库；同一个 JVM 里只编译、载入一次。 */
+    fun load() {
+        check(loaded)
+    }
+
+    /** 以地址 / 未定义行为 / 泄漏检查编译并运行 C++ 自测，返回（退出码，输出）。 */
+    fun runSanitizedSelfTest(): Pair<Int, String> {
+        val program = outFile("whale_hotpath_selftest")
+        compile(
+            listOf(
+                "-O1", "-g", "-fno-omit-frame-pointer", "-ffp-contract=off",
+                "-fsanitize=address,undefined,float-cast-overflow", "-fno-sanitize-recover=all",
+                kernel.path, selfTest.path,
+            ),
+            program,
+        )
+        // 关掉地址随机化：部分内核的随机化位数会与 ASan 的影子内存撞车，与被测代码无关。
+        val arch = if (System.getProperty("os.arch") == "amd64") "x86_64" else System.getProperty("os.arch")
+        val fixedLayout: List<String> = if (File("/usr/bin/setarch").canExecute()) listOf("/usr/bin/setarch", arch, "-R") else emptyList()
+        return run(fixedLayout + program.absolutePath, 180)
+    }
+
+    /** 绕过 Gradle 对 System.out 的截留，直接写进 CI 日志，方便审查时核对。 */
+    fun note(text: String) {
+        FileOutputStream(FileDescriptor.out).write("$text\n".toByteArray())
+    }
+
+    private fun outFile(name: String) = File(outDir, name).also { it.deleteOnExit() }
+
+    private fun compile(arguments: List<String>, output: File) {
+        val command = listOf(compiler, "-std=c++17") + warnings + listOf("-I$cppDir") + arguments + listOf("-o", output.path)
+        val (exit, log) = run(command, 180)
+        if (exit != 0) throw AssertionError("C++ 编译失败（$exit）：${command.joinToString(" ")}\n$log")
+        if (log.isNotBlank()) note("[T-122] 编译告警：\n$log")
+    }
+
+    private fun run(command: List<String>, seconds: Long): Pair<Int, String> {
+        val log = File.createTempFile("whale-hotpath", ".log")
+        try {
+            val process = ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log).start()
+            if (!process.waitFor(seconds, TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+                throw AssertionError("超过 $seconds 秒没有结束：${command.joinToString(" ")}\n${log.readText()}")
+            }
+            return process.exitValue() to log.readText()
+        } finally {
+            log.delete()
+        }
+    }
+}
