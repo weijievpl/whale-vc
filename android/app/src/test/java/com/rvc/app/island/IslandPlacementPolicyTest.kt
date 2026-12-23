@@ -9,7 +9,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** T-120：控制台能拖到哪、停在哪，以及收起时一定回到挖孔正中。数值按小米 15 Pro 的量级取。 */
+/** T-120 / T-129：控制台能拖到哪、停在哪，以及收起时一定回到挖孔正中。数值按小米 15 Pro 的量级取。 */
 class IslandPlacementPolicyTest {
 
     private val place = IslandPlacementPolicy
@@ -18,7 +18,9 @@ class IslandPlacementPolicyTest {
     private val screenH = 3200
     private val hole = CutoutAnchorCalculator.RectPx(670, 0, 770, 100)
     private val panelW = place.panelWidthPx(screenW, density)
-    private val panelH = 980
+    private val panelH = (IslandConsoleLayout.heightDp(pads = true) * density).toInt()
+    private val upright = place.reach(screenW, screenH, statusBarPx = 126, sideGesturePx = 0, bottomInsetPx = 56, density = density)
+    private val sideways = place.reach(screenH, screenW, statusBarPx = 126, sideGesturePx = 0, bottomInsetPx = 56, density = density)
     private val portrait = place.safeArea(screenW, screenH, safeTopPx = 154, insetLeftPx = 0, insetRightPx = 0, insetBottomPx = 56, density = density)
     private val landscape = place.safeArea(screenH, screenW, safeTopPx = 133, insetLeftPx = 100, insetRightPx = 0, insetBottomPx = 56, density = density)
 
@@ -49,22 +51,80 @@ class IslandPlacementPolicyTest {
         assertEquals("横屏时左边让开挖孔", IslandPlacementPolicy.AreaPx(128, 133, 3172, 1356), landscape)
     }
 
-    @Test fun theFingerCanGoAnywhereButThePanelStaysInTheSafeArea() {
+    /** 自动停放（刚展开、读屏的三个动作）仍守着安全区。 */
+    @Test fun automaticParkingStaysInTheSafeArea() {
         for (x in -4000..6000 step 500) for (y in -4000..6000 step 500) {
-            assertInside("竖屏拖到 $x,$y", place.clamp(x, y, panelW, panelH, portrait), portrait)
-            assertInside("横屏拖到 $x,$y", place.clamp(x, y, panelW, panelH, landscape), landscape)
+            assertInside("竖屏停到 $x,$y", place.clamp(x, y, panelW, panelH, portrait), portrait)
+            assertInside("横屏停到 $x,$y", place.clamp(x, y, panelW, panelH, landscape), landscape)
         }
         for (p in listOf(IslandPlacementPolicy.PointPx(28, 154), IslandPlacementPolicy.PointPx(200, 900), IslandPlacementPolicy.PointPx(292, 2136))) {
             assertEquals("安全区里面一个像素都不改", p, place.clamp(p.x, p.y, panelW, panelH, portrait))
         }
     }
 
+    // ---------------------------------------------------------------- T-129 自由拖动
+
+    /** 老板圈出来的位置：左上、左下、中上、中下、右上、右下，加上左右两边，横竖屏都能严丝合缝地贴住。 */
+    @Test fun everyEdgeAndCornerCanBeReachedExactly() {
+        for ((name, reach) in mapOf("竖屏" to upright, "横屏" to sideways)) {
+            val right = reach.width - panelW
+            val bottom = reach.height - panelH
+            for (x in listOf(0, right / 2, right)) for (y in listOf(reach.top, bottom / 2, bottom)) {
+                val p = place.roam(x, y, panelW, panelH, reach, density)
+                assertEquals("$name 停在 $x,$y", IslandPlacementPolicy.PointPx(x, y), p)
+            }
+        }
+        assertEquals("横屏能贴到屏幕最上沿", 0, sideways.top)
+        assertEquals("竖屏最高贴着状态栏下沿：再往上三个圆点就按不到了", 126, upright.top)
+        assertTrue("比安全区大得多", place.roam(0, 0, panelW, panelH, sideways, density) != place.clamp(0, 0, panelW, panelH, landscape))
+    }
+
+    /** 中间任何一处都一个像素不改：手指走多少，控制台就走多少。 */
+    @Test fun insideTheScreenThePanelFollowsThePixelUnderTheFinger() {
+        for (reach in listOf(upright, sideways)) for (x in 0..(reach.width - panelW) step 37) for (y in reach.top..(reach.height - panelH) step 41) {
+            assertEquals(IslandPlacementPolicy.PointPx(x, y), place.roam(x, y, panelW, panelH, reach, density))
+        }
+    }
+
+    /** 防拖丢的护栏：不管手指甩到哪里，三个圆点都完整露着、不在系统手势里，每颗按钮都至少露一半。 */
+    @Test fun noFlingCanLoseThePanel() {
+        val layout = IslandConsoleLayout
+        for (reach in listOf(upright, sideways, place.reach(1080, 2400, 80, 400, 144, 3f), place.reach(720, 1280, 48, 0, 96, 2f))) {
+            val scale = if (reach.width == 1080) 3f else if (reach.width == 720) 2f else density
+            val w = place.panelWidthPx(reach.width, scale)
+            for (pads in listOf(false, true)) {
+                val h = (layout.heightDp(pads) * scale).toInt()
+                for (x in listOf(-99999, -300, 0, 5000, 99999)) for (y in listOf(-99999, -300, 0, 5000, 99999)) {
+                    val p = place.roam(x, y, w, h, reach, scale)
+                    val what = "$reach 甩到 $x,$y 停在 $p"
+                    val handleLeft = p.x + (w - layout.HANDLE_WIDTH_DP * scale) / 2f
+                    assertTrue("$what：圆点完整", handleLeft >= 0f && handleLeft + layout.HANDLE_WIDTH_DP * scale <= reach.width)
+                    assertTrue("$what：圆点避开返回手势", handleLeft >= reach.side - 1 && handleLeft + layout.HANDLE_WIDTH_DP * scale <= reach.width - reach.side + 1)
+                    assertTrue("$what：标题行在底部手势之上", p.y >= reach.top && p.y + layout.HEADER_DP * scale <= reach.height - reach.bottom + 1)
+                    val button = p.x + layout.PADDING_DP * scale
+                    val close = p.x + w - layout.PADDING_DP * scale
+                    assertTrue("$what：启停露一半", button + layout.MAIN_BUTTON_DP * scale / 2f >= -1f)
+                    assertTrue("$what：收起露一半", close - layout.CLOSE_WIDTH_DP * scale / 2f <= reach.width + 1f)
+                    assertTrue("$what：最下面一排露一半", p.y + h - (layout.BOTTOM_DP + layout.MIN_TOUCH_DP / 2f) * scale <= reach.height + 1f)
+                }
+            }
+        }
+    }
+
+    /** 系统报的返回手势宽度可能是 0，也可能离谱：都收在 24–48dp 之间。 */
+    @Test fun sideGestureWidthIsSane() {
+        assertEquals(84, place.reach(1440, 3200, 126, 0, 56, density).side)
+        assertEquals(100, place.reach(1440, 3200, 126, 100, 56, density).side)
+        assertEquals(168, place.reach(1440, 3200, 126, 900, 56, density).side)
+    }
+
     /** 字号调大、音色很多时控制台可能比横屏还高：保住上边，三个圆点和收起按钮永远够得着。 */
     @Test fun aPanelTallerThanTheScreenKeepsItsHandleReachable() {
         for (y in listOf(-900, 0, 700, 5000)) {
-            val p = place.clamp(300, y, panelW, 2400, landscape)
-            assertEquals(landscape.top, p.y)
-            assertTrue(p.x >= landscape.left)
+            val parked = place.clamp(300, y, panelW, 2400, landscape)
+            assertEquals(landscape.top, parked.y)
+            assertTrue(parked.x >= landscape.left)
+            assertEquals("拖动时也一样", sideways.top, place.roam(300, y, panelW, 2400, sideways, density).y)
         }
     }
 
@@ -94,11 +154,12 @@ class IslandPlacementPolicyTest {
         }
     }
 
-    /** 老板的要求：无论拖到哪里，收起都飞回顶部挖孔正中。 */
+    /** 老板的要求：无论拖到哪里，收起都飞回顶部挖孔正中；探出屏幕外的那几个角也一样。 */
     @Test fun closingLandsOnTheHoleFromAnywhere() {
         val dock = place.dock(capsule, panelW, screenW)
         val seed = IslandSeed(capsule.width.toFloat(), capsule.height.toFloat(), capsule.centerX - dock.x)
-        val corners = listOf(-9999, 0, 9999).flatMap { x -> listOf(-9999, 1500, 9999).map { y -> place.clamp(x, y, panelW, panelH, portrait) } }
+        val corners = listOf(-9999, 0, 9999).flatMap { x -> listOf(-9999, 1500, 9999).map { y -> place.roam(x, y, panelW, panelH, upright, density) } }
+        assertEquals("九个落点各不相同", 9, corners.toSet().size)
         for (from in corners) {
             val track = IslandTrack(from, from).headingToDock(1f, dock)
             assertEquals("从手指松开的地方起飞", from.x.toFloat(), track.x(1f), .01f)

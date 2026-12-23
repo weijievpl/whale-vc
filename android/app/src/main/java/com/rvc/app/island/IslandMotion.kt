@@ -17,8 +17,10 @@ import kotlinx.coroutines.launch
 
 /** 灵动岛动画与换窗的节奏（纯 JVM，可单测；T-120）。 */
 internal object IslandMotionPolicy {
-    /** 新窗口画出第一帧后，旧窗口再留这么久（约 3 帧 @60Hz）才拆：两扇窗口此刻一模一样，换手看不出来。 */
+    /** 新窗口画出第一帧后，旧窗口再留这么久（约 3 帧 @60Hz）才隐去：两扇窗口叠在一起，换手看不出来。 */
     const val HANDOFF_MS = 48L
+    /** 不等旧窗口（T-129）：新窗口盖在它上面，第一帧送上屏（约 2 帧 @120Hz）就可以动了。 */
+    const val START_MS = 16L
     /** 第一帧迟迟不来（灭屏、系统正忙）时最多等这么久。 */
     const val FIRST_FRAME_TIMEOUT_MS = 250L
     /** 缩回去最多给这么久：灭屏后动画不走，窗口也照样要收掉。 */
@@ -26,11 +28,11 @@ internal object IslandMotionPolicy {
     /** 减弱动效时只淡入淡出。 */
     const val FADE_MS = 120
 
-    /** 展开：略带一点弹性；飞回挖孔：干脆利落，不来回晃。 */
-    const val OPEN_DAMPING = .82f
-    const val OPEN_STIFFNESS = 420f
-    const val HOME_DAMPING = .9f
-    const val HOME_STIFFNESS = 460f
+    /** 展开：跟手、干脆，只留一丝弹性；飞回挖孔：更利落，不来回晃（T-129 提速）。 */
+    const val OPEN_DAMPING = .84f
+    const val OPEN_STIFFNESS = 700f
+    const val HOME_DAMPING = .92f
+    const val HOME_STIFFNESS = 620f
 
     /** 离终点不到半个像素就算到了；路程越远，按进度算的门槛越小。 */
     fun threshold(travelPx: Float): Float = (.5f / travelPx.coerceAtLeast(1f)).coerceIn(.0004f, .004f)

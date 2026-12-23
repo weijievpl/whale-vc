@@ -62,6 +62,17 @@ class IslandMotionTest {
         assertEquals("离挖孔远的时候一直是实的", 1f, IslandMorph.vanishAlpha(.5f), 0f)
     }
 
+    /** T-129：展开途中玻璃和胶囊的底叠在一起，合起来直直地从胶囊的浓度走到玻璃的浓度，不会中途忽然透一下。 */
+    @Test fun theShellNeverThinsOutHalfway() {
+        val capsule = 245 / 255f
+        val panel = 224 / 255f
+        val total = steps.map { p -> 1f - (1f - IslandMorph.underlay(p, capsule, panel)) * (1f - panel * p) }
+        assertEquals("贴着挖孔时就是胶囊的底", capsule, IslandMorph.underlay(0f, capsule, panel), 1e-4f)
+        assertEquals("撑满以后只剩玻璃", 0f, IslandMorph.underlay(1f, capsule, panel), 1e-4f)
+        assertTrue("一路平稳", total.zipWithNext().all { (a, b) -> b <= a + 1e-4f } && total.all { it >= panel - 1e-4f })
+        assertEquals("玻璃本身不透明时也不会除以零", 0f, IslandMorph.underlay(1f, 1f, 1f), 0f)
+    }
+
     // ---------------------------------------------------------------- 节奏
 
     @Test fun longTravelsStopWithinHalfAPixel() {
@@ -110,6 +121,20 @@ class IslandMotionTest {
             assertEquals(1, arrivals)
             assertTrue("走了 $took ms，兜底定时器会先动手", took < IslandMotionPolicy.LEAVE_TIMEOUT_MS)
         }
+    }
+
+    /** T-129：眨眼就撑开九成；胶囊自己的出场也赶在备窗动手之前走完，两件事不会撞在一起掉帧。 */
+    @Test fun openingIsQuickAndDoneBeforeThePrewarm() {
+        val motion = IslandMotion(reduced = false, arrived = false, fades = false)
+        val seen = mutableListOf<Float>()
+        val took = play {
+            motion.start(this)
+            motion.go(1f, 700f, onFrame = { seen += motion.form }, onArrived = {})
+        }
+        val ms = seen.indexOfFirst { it >= .9f } * 1000 / 120
+        assertTrue("$ms ms 才撑开九成", ms in 1..133)
+        assertTrue("冲过头的那一点看着只是轻轻一弹：${seen.max()}", seen.max() in 1f..1.02f)
+        assertTrue("胶囊 $took ms 才停稳", took < IslandPrewarmPolicy.DELAY_MS)
     }
 
     /** 走到一半改主意：从当前位置掉头，先前那一趟的「到了」不会再来，窗口也就不会被误拆。 */
@@ -169,5 +194,6 @@ class IslandMotionTest {
         assertTrue(IslandMotionPolicy.HANDOFF_MS < IslandMotionPolicy.FIRST_FRAME_TIMEOUT_MS)
         assertTrue(IslandMotionPolicy.FIRST_FRAME_TIMEOUT_MS < IslandMotionPolicy.LEAVE_TIMEOUT_MS)
         assertTrue("60 Hz 也至少留出两帧换手", IslandMotionPolicy.HANDOFF_MS >= 32L)
+        assertTrue("新窗口先动起来，旧窗口随后才退下", IslandMotionPolicy.START_MS in 1L until IslandMotionPolicy.HANDOFF_MS)
     }
 }

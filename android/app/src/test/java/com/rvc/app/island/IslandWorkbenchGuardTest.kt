@@ -10,7 +10,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** T-120：灵动岛 2.0 里跑不进 JVM 的那一层（窗口、触摸、服务、设置），用源码守卫锁住关键接线。 */
+/** T-120 / T-129：灵动岛里跑不进 JVM 的那一层（窗口、触摸、服务、设置），用源码守卫锁住关键接线。 */
 class IslandWorkbenchGuardTest {
 
     private fun source(rel: String) = File("src/main/java/com/rvc/app/$rel").readText().replace("\r\n", "\n")
@@ -35,17 +35,48 @@ class IslandWorkbenchGuardTest {
 
     // ---------------------------------------------------------------- 换窗
 
-    /** 先挂新窗口，等它画出第一帧再拆旧的；中间任何一刻屏幕上都有东西。 */
+    /** 先挂新窗口，等它画出第一帧再让旧的退下；中间任何一刻屏幕上都有东西。 */
     @Test fun theNewWindowIsDrawnBeforeTheOldOneIsRemoved() {
         val attach = host.body("private fun attach(kind: IslandPresence, previous: IslandWindow?, recenter: Boolean = false) {")
         assertInOrder("attach", attach, "window.view = createView(window)", "afterFirstFrame(window, if (previous == null) 0L else IslandMotionPolicy.HANDOFF_MS)",
             "wm.addView(window.view, window.params)", "current = window", "if (previous != null) retired += previous")
         assertFalse("挂新窗口时不得顺手拆旧窗口", attach.contains("dispose("))
-        assertInOrder("第一帧之后", host.body("private fun afterFirstFrame("), "addOnPreDrawListener", "handler.postDelayed(ready, handoffMs)", "IslandMotionPolicy.FIRST_FRAME_TIMEOUT_MS")
-        assertInOrder("交接", host.body("private fun enter(window: IslandWindow) {"), "if (current !== window) return", "disposeRetired()", "go(window, 1f)")
+        assertInOrder("第一帧之后", host.body("private fun afterFirstFrame("), "addOnPreDrawListener",
+            "handler.postDelayed(start, minOf(handoffMs, IslandMotionPolicy.START_MS))", "handler.postDelayed(relieve, handoffMs)",
+            "handler.postDelayed(start, IslandMotionPolicy.FIRST_FRAME_TIMEOUT_MS)", "handler.postDelayed(relieve, IslandMotionPolicy.FIRST_FRAME_TIMEOUT_MS)")
+        val enter = host.body("private fun enter(window: IslandWindow) {")
+        assertInOrder("起步", enter, "if (current !== window) return", "go(window, 1f)")
+        assertFalse("起步时旧窗口还垫在下面", enter.contains("dispose") || enter.contains("veil"))
+        assertInOrder("交接", host.body("private fun handOver(window: IslandWindow) {"), "if (current !== window) return",
+            "if (window.motion.arrived) disposeRetired() else retired.forEach { it.view.veil() }")
+        assertInOrder("隐去的旧窗口不再接触摸", view.body("fun veil() {"), "acceptsTouch = false", "alpha = 0f")
+        assertTrue("动画停稳就拆，不会一直留着", host.body("private fun go(window: IslandWindow, target: Float) {")
+            .contains("onArrived = { if (target == 0f) finishLeaving(window) else if (current === window) disposeRetired() },"))
         val hide = host.body("fun hide() {")
-        assertTrue("关掉时连排队的动作和交接中的旧窗口一起清", hide.contains("handler.removeCallbacksAndMessages(null)") && hide.contains("disposeRetired()") && hide.contains("dispose(window)"))
+        for (part in listOf("handler.removeCallbacksAndMessages(null)", "disposeRetired()", "dropSpare()", "dispose(window)")) {
+            assertTrue("关掉时连排队的动作、交接中的旧窗口和备好的控制台一起清：$part", hide.contains(part))
+        }
         assertTrue(host.body("private fun dispose(window: IslandWindow) {").contains("wm.removeViewImmediate(window.view)"))
+    }
+
+    /** T-129 瞬开：胶囊停稳后先把控制台排好、藏着；点开时摆到位再亮出来。它总比那枚胶囊挂得晚，所以盖在上面。 */
+    @Test fun theNextPanelIsLaidOutHiddenAndShownOnlyOnceInPlace() {
+        val prepare = host.body("private fun prepareSpare() {")
+        assertInOrder("备窗", prepare, "IslandPrewarmPolicy.next(shown.kind, shown.leaving, dragging = shown.view.onFingerMove != null, ready = spare != null)",
+            "window.view = createView(window)", "window.view.visibility = View.INVISIBLE", "wm.addView(window.view, window.params)", "spare = window")
+        assertFalse("备不成不影响正在用的岛", listOf("hide()", "onUnavailable()", "current = ").any { prepare.contains(it) })
+        val attach = host.body("private fun attach(kind: IslandPresence, previous: IslandWindow?, recenter: Boolean = false) {")
+        assertInOrder("先看有没有备好的，没有就现建；每挂一扇新的，旧的备窗都作废", attach, "Settings.canDrawOverlays(context)",
+            "if (kind == IslandPresence.PANEL && !recenter) takeSpare() else null", "reveal(ready, previous)", "dropSpare()", "measureDisplay()")
+        val reveal = host.body("private fun reveal(window: IslandWindow, previous: IslandWindow?) {")
+        assertInOrder("亮出来", reveal, "window.track = IslandTrack(dock, panelHome(window))", "window.motion.fades = previous == null",
+            "afterFirstFrame(window, if (previous == null) 0L else IslandMotionPolicy.HANDOFF_MS)", "current = window",
+            "if (previous != null) retired += previous", "place(window)", "window.view.visibility = View.VISIBLE")
+        for (slow in listOf("measureDisplay", "createView", "addView")) assertFalse("点下去的那一刻不做重活：$slow", reveal.contains(slow))
+        assertTrue("屏幕、字号、减弱动效、触发模式有一样变了就重排", host.body("private fun takeSpare(): IslandWindow? {").contains("spare?.takeIf { it.key == layoutKey(physicalDisplaySize()) }"))
+        assertTrue("岛整个收走时备窗也不留", host.body("private fun finishLeaving(window: IslandWindow) {").contains("dropSpare()"))
+        assertTrue("藏着的窗口不往读屏发动静", view.contains("isShown && super.onRequestSendAccessibilityEvent(child, event)"))
+        assertTrue("展开了才当成新面板报出来", console.contains("semantics { if (open) paneTitle = \"鲸变灵动岛控制台\" }"))
     }
 
     /** 120 Hz：动画期间窗口大小不变，每帧最多挪一次位置，位置没变就不打扰系统。 */
@@ -102,7 +133,8 @@ class IslandWorkbenchGuardTest {
     /** 手指位移只认屏幕坐标，拖动中不问系统、不写偏好；窗口跟着走时手指在窗口里不动，所以要赶在界面层之前拿到。 */
     @Test fun draggingFollowsTheFingerOnScreen() {
         val grip = host.body("private inner class Grip(", "\n    /** 松手")
-        assertTrue(grip.contains("IslandPlacementPolicy.clamp(x, y, window.params.width, window.view.height, safeArea)"))
+        assertTrue("横竖屏都能拖到每一个边角，只留防丢的护栏（T-129）", grip.contains("IslandPlacementPolicy.roam(x, y, window.params.width, window.view.height, reach, density)"))
+        assertTrue("拖走之后内容变高，也按同一条护栏让位", host.body("private fun onMeasured(").contains("window.moved -> IslandPlacementPolicy.roam(here.x, here.y, width, height, reach, density)"))
         assertTrue(grip.contains("window.view.onFingerMove = ::follow") && grip.contains("window.view.onFingerMove = null"))
         for (slow in listOf("maximumWindowMetrics", "windowInsets", "prefs", "measure", "getSystemService")) assertFalse("拖动中不该 $slow", grip.contains(slow))
         assertTrue(view.contains("x = event.getRawX(index)") && view.contains("y = event.getRawY(index)"))

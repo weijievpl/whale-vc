@@ -72,7 +72,8 @@ private data class IslandOutline(val frame: IslandFrame) : Shape {
 
 /**
  * 胶囊和控制台共用的外壳：外形、底色、描边都跟着同一个进度走，只在图层与绘制阶段读它，动画期间不重组、不重排。
- * 进度为 0 的控制台与胶囊同底同边，两扇窗口才能换手而看不出来。
+ * 进度为 0 的控制台与胶囊同底同边，两扇窗口才能换手而看不出来；撑开的途中底色由胶囊的近黑渐渐换成微透的玻璃，
+ * 描边换成上沿迎光的 1dp 内缘高光（T-129）。画笔都在缓存里建好，每帧只改透明度。
  */
 internal fun Modifier.islandShell(
     motion: IslandMotion,
@@ -86,27 +87,29 @@ internal fun Modifier.islandShell(
     alpha = motion.alpha * restingAlpha()
     compositingStrategy = CompositingStrategy.ModulateAlpha
 }.drawWithCache {
-    val panelFill = Brush.verticalGradient(listOf(GlassPalette.IslandDarkTop, GlassPalette.IslandDarkMid, GlassPalette.IslandDarkBottom))
+    val capsule = GlassPalette.IslandCollapsedBg
+    val under = capsule.copy(alpha = 1f)
+    val glass = Brush.verticalGradient(listOf(GlassPalette.IslandDarkTop, GlassPalette.IslandDarkMid, GlassPalette.IslandDarkBottom))
+    val lit = Brush.verticalGradient(0f to GlassPalette.IslandEdgeLit, .5f to GlassPalette.IslandEdgeDim, 1f to GlassPalette.IslandEdgeDim)
     val radius = radiusDp.dp.toPx()
     val line = 1.dp.toPx()
     val rim = Stroke(line)
     onDrawWithContent {
-        drawRect(GlassPalette.IslandCollapsedBg)
-        if (panel) drawRect(panelFill, alpha = IslandMorph.settle(motion.form))
+        val open = if (panel) IslandMorph.settle(motion.form) else 0f
+        drawRect(under, alpha = IslandMorph.underlay(open, capsule.alpha, GlassPalette.IslandDarkMid.alpha))
+        if (open > 0f) drawRect(glass, alpha = open)
         drawContent()
         val frame = IslandMorph.frame(motion.form, size.width, size.height, seed(), radius)
-        drawRoundRect(
-            color = GlassPalette.IslandRim,
-            topLeft = Offset(frame.left + line / 2f, line / 2f),
-            size = Size((frame.width - line).coerceAtLeast(0f), (frame.bottom - line).coerceAtLeast(0f)),
-            cornerRadius = CornerRadius((frame.radius - line / 2f).coerceAtLeast(0f)),
-            style = rim,
-        )
+        val at = Offset(frame.left + line / 2f, line / 2f)
+        val box = Size((frame.width - line).coerceAtLeast(0f), (frame.bottom - line).coerceAtLeast(0f))
+        val corner = CornerRadius((frame.radius - line / 2f).coerceAtLeast(0f))
+        if (open < 1f) drawRoundRect(GlassPalette.IslandRim, at, box, corner, rim, alpha = 1f - open)
+        if (open > 0f) drawRoundRect(lit, at, box, corner, alpha = open, style = rim)
     }
 }
 
 /**
- * 控制台顶部正中的三个圆点：按住就能把整个控制台拖到安全区里的任何位置。
+ * 控制台顶部正中的三个圆点：按住就能把整个控制台拖到屏幕任何一个角落（T-129）。
  * 热区只占标题行中间没有按钮的那一段，不抢两侧的启停与收起；读屏用户改用「移到顶部 / 中间 / 底部」。
  */
 @Composable

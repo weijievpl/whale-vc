@@ -4,6 +4,7 @@
  */
 package com.rvc.app
 
+import com.rvc.app.island.IslandConsoleLayout
 import com.rvc.app.ui.design.WhaleDynamicPalettePolicy as Policy
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -297,22 +298,29 @@ class ThemeInkContrastTest {
             checkNotNull(Regex("val $name: Color = Color\\(0x([0-9A-F]{8})\\)").find(palette)) { "GlassPalette 里没有 $name" }.groupValues[1].toLong(16).toInt()
         val backs = listOf("IslandDarkTop", "IslandDarkMid", "IslandDarkBottom", "IslandCollapsedBg").map { over(token(it), WHITE) }
         val pills = backs.map { over(token("IslandConsolePillBg"), it) }
-        val wash = GlassPalette.ISLAND_WASH_ALPHA
+        val amber = token("IslandDotBypass")
+        val live = token("IslandDotLive")
+        // T-129：选中的音色与开着的状态块不再垫一大片同色柔底，改成亮圆盘加一圈光；光照到字下面时也不比推导字色用的柔底浓。
+        val glow = GlassPalette.ISLAND_GLOW_ALPHA * IslandConsoleLayout.glowAtLabel()
+        assertTrue("字下面的光太浓：$glow", glow <= GlassPalette.ISLAND_WASH_ALPHA)
         for (accent in themes.map { it.primary } + CUSTOM_ACCENTS) {
-            val ink = Policy.readableInkArgb(accent, backs.toIntArray(), washAlpha = wash)
-            for (back in backs) {
-                assertReads("岛上的主色字", ink, back)
-                assertReads("岛上选中的音色", ink, Policy.blendArgb(back, accent, wash))
-            }
+            val ink = Policy.readableInkArgb(accent, backs.toIntArray(), pills.toIntArray(), washAlpha = GlassPalette.ISLAND_WASH_ALPHA)
+            (backs + pills).forEach { assertReads("岛上的主色字、选中的音色", ink, it) }
+            backs.forEach { assertReads("「耳返」开着时的字", token("IslandConsoleText"), Policy.blendArgb(it, accent, glow)) }
         }
         for (name in listOf("IslandConsoleText", "IslandConsoleText2", "IslandDotBypass", "IslandDotLive")) {
             (backs + pills).forEach { assertReads(name, token(name), it) }
         }
-        backs.forEach { assertReads("「原声保命」开着", token("IslandDotBypass"), Policy.blendArgb(it, token("IslandDotBypass"), wash)) }
+        backs.forEach { back ->
+            assertReads("「原声」开着时的字", token("IslandConsoleText"), Policy.blendArgb(back, amber, glow))
+            assertReads("运行中的停止方块", live, Policy.blendArgb(back, live, GlassPalette.ISLAND_RUNNING_ALPHA), Policy.LARGE_TEXT_CONTRAST)
+        }
+        assertReads("琥珀圆盘上的图标", token("IslandOnBypass"), amber)
+        assertTrue("主色圆盘上的图标与主按钮同一条规则（mainButtonLabelReadsOnAnyAccent 已验）", palette.contains("fun islandOnAccent(): Color = busCtaInk(running = false)\n"))
         for (dot in listOf("IslandHandle", "IslandHandleHeld")) backs.forEach { assertReads("拖动圆点", over(token(dot), it), it, Policy.LARGE_TEXT_CONTRAST) }
-        val derive = palette.substringAfter("private fun islandAccentInk(accent: Color): Color = Color(").substringBefore("\n    )\n")
-        assertTrue("推导用的就是上面这组底", derive.contains("listOf(IslandDarkTop, IslandDarkMid, IslandDarkBottom, IslandCollapsedBg).map { it.compositeOver(Color.White)") &&
-            derive.contains("washAlpha = ISLAND_WASH_ALPHA,"))
+        val derive = palette.substringAfter("private fun islandAccentInk(accent: Color): Color {").substringBefore("\n    }\n")
+        assertTrue("推导用的就是上面这组底", derive.contains("listOf(IslandDarkTop, IslandDarkMid, IslandDarkBottom, IslandCollapsedBg).map { it.compositeOver(Color.White) }") &&
+            derive.contains("shells.map { IslandConsolePillBg.compositeOver(it).toArgb() }.toIntArray(),") && derive.contains("washAlpha = ISLAND_WASH_ALPHA,"))
         assertTrue("换主色时岛跟着换", palette.contains("IslandAccentInk = islandAccentInk(Primary)\n"))
     }
 

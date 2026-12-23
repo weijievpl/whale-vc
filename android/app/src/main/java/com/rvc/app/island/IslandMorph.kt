@@ -22,8 +22,8 @@ internal data class IslandFrame(val left: Float, val right: Float, val bottom: F
 internal object IslandMorph {
     /** 胶囊上的字在展开的头 1/4 里淡掉；控制台的内容等外形撑开一些才出现，不会挤成一团。 */
     private const val SEED_GONE_AT = .25f
-    private const val CONTENT_FROM = .35f
-    private const val CONTENT_SPAN = .5f
+    private const val CONTENT_FROM = .28f
+    private const val CONTENT_SPAN = .42f
     private const val VANISH_SPAN = .35f
 
     /** 弹簧冲过头的那一点折回来：窗口就这么大，画到外面也看不见，看起来是碰到边轻轻弹了一下。 */
@@ -47,6 +47,17 @@ internal object IslandMorph {
     fun seedAlpha(progress: Float): Float = (1f - settle(progress) / SEED_GONE_AT).coerceIn(0f, 1f)
 
     fun contentAlpha(progress: Float): Float = ((settle(progress) - CONTENT_FROM) / CONTENT_SPAN).coerceIn(0f, 1f)
+
+    /**
+     * 控制台的玻璃比胶囊透一点（T-129）。展开到一半时两层叠着，垫在下面的胶囊底要画多浓，
+     * 合起来的不透明度才会从 [capsule] 直直走到 [panel]，中途不会忽然透一下。
+     */
+    fun underlay(progress: Float, capsule: Float, panel: Float): Float {
+        val p = settle(progress)
+        val seenThrough = 1f - panel * p
+        if (seenThrough <= 0f) return 0f
+        return (1f - (1f - lerp(capsule, panel, p)) / seenThrough).coerceIn(0f, 1f)
+    }
 
     /** 缩回去什么也不留（自动隐藏）时，靠近挖孔的那一段顺便淡出。 */
     fun vanishAlpha(progress: Float): Float = (settle(progress) / VANISH_SPAN).coerceIn(0f, 1f)
