@@ -84,6 +84,8 @@ object RmsEnvelopeMix {
         require(offset >= 0 && length >= 0 && offset + length <= src.size) { "envelope 越界" }
         val count = frames(length, frame)
         require(out.size == count) { "包络缓冲长度 ${out.size} != $count" }
+        // T-122：逐样本部分优先整块交给 C++（逐位一致），没启用或被拒时照常往下算；本文件另两处同理。
+        if (count > 0 && WhaleHotPath.frameRms(src, offset, length, frame, out) != WhaleHotPath.REJECTED) return out
         val env = out
         for (f in 0 until count) {
             val start = offset + f * frame
@@ -134,6 +136,7 @@ object RmsEnvelopeMix {
         val n = gainsInto(inputEnvelope, outEnv, rate, gainScratch)
         if (n == 0) return out
         val g = gainScratch
+        if (WhaleHotPath.frameGains(out, g, n, frame) != WhaleHotPath.REJECTED) return out
         val half = frame / 2f
         for (s in out.indices) {
             val pos = (s - half) / frame
@@ -238,18 +241,8 @@ class SmoothedEnvelopeGain(private val frame: Int = RmsEnvelopeMix.FRAME, maxFra
             db += step
             frameDb[f] = db
         }
-        // 帧内插值：从上一帧末值线性走到本帧值，块间连续、无台阶。
-        var prev = lastDb
-        for (f in 0 until count) {
-            val start = f * frame
-            val end = min(out.size, start + frame)
-            val next = frameDb[f]
-            val len = (end - start).coerceAtLeast(1)
-            for (s in start until end) {
-                val t = (s - start + 1).toFloat() / len
-                out[s] *= fromDb(prev + (next - prev) * t)
-            }
-            prev = next
+        if (WhaleHotPath.decibelRamp(out, frameDb, count, frame, lastDb) == WhaleHotPath.REJECTED) {
+            ramp(out, frameDb, count, frame, lastDb)
         }
         lastDb = db
         return out
@@ -267,6 +260,22 @@ class SmoothedEnvelopeGain(private val frame: Int = RmsEnvelopeMix.FRAME, maxFra
         private const val FRAME_S = 0.01
         val ATTACK_ALPHA = (1.0 - kotlin.math.exp(-FRAME_S / (ATTACK_MS / 1000.0))).toFloat()
         val RELEASE_ALPHA = (1.0 - kotlin.math.exp(-FRAME_S / (RELEASE_MS / 1000.0))).toFloat()
+
+        /** 逐样本增益（参考实现）：每帧从上一帧末值线性（dB 域）走到本帧值，块间连续、无台阶。 */
+        internal fun ramp(out: FloatArray, frameDb: FloatArray, count: Int, frame: Int, previousDb: Float) {
+            var prev = previousDb
+            for (f in 0 until count) {
+                val start = f * frame
+                val end = min(out.size, start + frame)
+                val next = frameDb[f]
+                val len = (end - start).coerceAtLeast(1)
+                for (s in start until end) {
+                    val t = (s - start + 1).toFloat() / len
+                    out[s] *= fromDb(prev + (next - prev) * t)
+                }
+                prev = next
+            }
+        }
 
         private fun toDb(v: Float): Float = 20f * kotlin.math.log10(max(v, 1e-9f))
         private fun fromDb(db: Float): Float = 10f.pow(db / 20f)

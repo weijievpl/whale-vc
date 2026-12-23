@@ -5,14 +5,17 @@
 package com.rvc.app.nativeengine
 
 import com.rvc.app.RvcResampler
+import com.rvc.app.nativeengine.HotPathSignals.assertSameBits
+import com.rvc.app.nativeengine.HotPathSignals.noise
+import com.rvc.app.nativeengine.HotPathSignals.voice
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 
@@ -24,31 +27,9 @@ class WhaleHotPathParityTest {
     private val xf = NativeRvcEngine.XF
     private val frame = RmsEnvelopeMix.FRAME
 
-    @Before fun loadNative() = HostNativeBuild.load()
-
-    private fun noise(n: Int, seed: Long, amp: Float = 0.5f): FloatArray {
-        var x = seed
-        return FloatArray(n) {
-            x = x * 6364136223846793005L + 1442695040888963407L
-            amp * (((x ushr 40).toInt() and 0xFFFFFF) / 8388608f - 1f)
-        }
-    }
-
-    /** 带颤音的谐波串加一点气声：相关曲线有多个相近的峰，比纯噪声更考验「选中同一个位移」。 */
-    private fun voice(n: Int, f0: Double, seed: Long): FloatArray {
-        val breath = noise(n, seed, 0.02f)
-        var phase = 0.0
-        return FloatArray(n) { i ->
-            phase += 2 * PI * f0 * (1 + 0.02 * sin(2 * PI * 5.0 * i / 48_000)) / 48_000
-            (0.30 * sin(phase) + 0.15 * sin(2 * phase + 0.4) + 0.08 * sin(5 * phase + 1.1)).toFloat() + breath[i]
-        }
-    }
-
-    private fun assertSameBits(what: String, kotlin: FloatArray, cpp: FloatArray) {
-        assertEquals("$what 长度", kotlin.size, cpp.size)
-        for (i in kotlin.indices) {
-            if (kotlin[i].toBits() != cpp[i].toBits()) fail("$what：第 $i 个样本 Kotlin=${kotlin[i]} C++=${cpp[i]}")
-        }
+    @Before fun loadNative() {
+        HostNativeBuild.load()
+        assertFalse("对照的一方必须是 Kotlin，不能两边都是 C++", WhaleHotPath.active)
     }
 
     /** 与 [RvcResampler.Core] 相同的跨块状态，只把每块的插值交给 C++。 */

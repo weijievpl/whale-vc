@@ -17,6 +17,9 @@ import kotlin.math.sqrt
  *
  * 【声学 A3】淡化按相关度自适应：两段越相关越接近等增益（同相信号不鼓包），越不相关越接近等功率
  * （气声 / 齿音等不相关内容在块边界不再凹陷约 3dB）。adaptive=false 时退回纯等增益（旧行为）。
+ *
+ * T-122：搜索与逐样本拼接优先整块交给 C++（[WhaleHotPath]），结果与这里的参考实现逐位一致；
+ * 跨块状态（上一块、尾巴、位移）始终由本类持有，所以任何一块都可以改由参考实现计算。
  */
 internal class NativeSola(
     val fadeSamples: Int = 1584,
@@ -43,10 +46,11 @@ internal class NativeSola(
     private var outBuf = FloatArray(0)
     private val tailBuf = FloatArray(overlap)
     private var priorBuf = FloatArray(0)
-    private val solaPowerIn = FloatArray(fadeSamples) { (sin(0.5 * PI * (it + 0.5) / fadeSamples)).toFloat() }
-    private val solaPowerOut = FloatArray(fadeSamples) { (cos(0.5 * PI * (it + 0.5) / fadeSamples)).toFloat() }
-    private val fixedPowerIn = FloatArray(overlap) { (sin(0.5 * PI * (it + 0.5) / overlap)).toFloat() }
-    private val fixedPowerOut = FloatArray(overlap) { (cos(0.5 * PI * (it + 0.5) / overlap)).toFloat() }
+    private val solaGainIn = equalGainIn(fadeSamples)
+    private val solaPowerIn = equalPowerIn(fadeSamples)
+    private val solaPowerOut = equalPowerOut(fadeSamples)
+    private val fixedPowerIn = equalPowerIn(overlap)
+    private val fixedPowerOut = equalPowerOut(overlap)
 
     /** SOLA 是否已有上一块（模式刚切到 SOLA 时没有，需要先 [prime]）。 */
     fun hasPrior(): Boolean = previousY != null
@@ -111,6 +115,11 @@ internal class NativeSola(
         val half = searchSamples / 2
         val refStart = blockSamples + previousD
         require(refStart >= 0 && refStart + f <= previousLen) { "SOLA2 previous continuation 越界" }
+        val out = output(blockSamples)
+        val shift = WhaleHotPath.solaSplice(
+            prior, refStart, prevTail, y, out, solaGainIn, solaPowerIn, solaPowerOut, blockSamples, overlap, half, adaptive,
+        )
+        if (shift != WhaleHotPath.REJECTED) return finish(out, y, blockSamples, shift)
         var refEnergy = 0.0
         for (i in 0 until f) { val v = prior[refStart + i].toDouble(); refEnergy += v * v }
         var bestD = 0
@@ -131,7 +140,6 @@ internal class NativeSola(
             }
         }
         val alpha = if (adaptive) adaptiveAlpha(bestCorr) else 1f
-        val out = output(blockSamples)
         for (i in 0 until blockSamples) {
             val current = curAt(prevTail, y, i + bestD)
             if (i < f) {
@@ -142,12 +150,16 @@ internal class NativeSola(
                 out[i] = reference * wOut + current * wIn
             } else out[i] = current
         }
+        return finish(out, y, blockSamples, bestD)
+    }
+
+    private fun finish(pcm: FloatArray, y: FloatArray, blockSamples: Int, shift: Int): Spliced {
         // Keep only the generator's pure lookahead. Do not cache the crossfaded output here.
-        // 复用模式：prevTail 可能就是 tailBuf，上面的循环已读完它，这里才覆写。
+        // 复用模式：prevTail 可能就是 tailBuf，拼接已读完它，这里才覆写。
         val nextTail = tailOf(y, blockSamples)
         rememberPrior(y)
-        previousD = bestD
-        return Spliced(out, nextTail, bestD)
+        previousD = shift
+        return Spliced(pcm, nextTail, shift)
     }
 
     /** k<0 samples come from the preceding block's already-buffered tail. */
@@ -165,8 +177,11 @@ internal class NativeSola(
     fun fixedFade(prevTail: FloatArray, y: FloatArray, blockSamples: Int, fadeIn: FloatArray, adaptive: Boolean = true): Spliced {
         require(prevTail.size == overlap && fadeIn.size == overlap)
         require(y.size >= blockSamples + overlap)
-        val alpha = if (adaptive) adaptiveAlpha(correlation(prevTail, y, overlap)) else 1f
         val out = output(blockSamples)
+        if (WhaleHotPath.fixedFade(prevTail, y, out, fadeIn, fixedPowerIn, fixedPowerOut, blockSamples, adaptive) != WhaleHotPath.REJECTED) {
+            return Spliced(out, tailOf(y, blockSamples), 0)
+        }
+        val alpha = if (adaptive) adaptiveAlpha(correlation(prevTail, y, overlap)) else 1f
         for (i in out.indices) {
             var value = y[i]
             if (i < overlap) {
@@ -183,6 +198,11 @@ internal class NativeSola(
 
     companion object {
         const val SILENCE_FADE_SAMPLES = 240 // 5 ms @48 kHz
+
+        /** 淡化权重表：Kotlin 与 C++ 用同一张，两边就不会因三角函数末位不同而有出入。 */
+        fun equalGainIn(n: Int): FloatArray = FloatArray(n) { (0.5 - 0.5 * cos(PI * (it + 0.5) / n)).toFloat() }
+        fun equalPowerIn(n: Int): FloatArray = FloatArray(n) { (sin(0.5 * PI * (it + 0.5) / n)).toFloat() }
+        fun equalPowerOut(n: Int): FloatArray = FloatArray(n) { (cos(0.5 * PI * (it + 0.5) / n)).toFloat() }
 
         /** 相关度 → 等增益权重 α：≤ 0 全等功率，≥ 1 全等增益。两段都近乎静音时按等增益（无所谓）。 */
         fun adaptiveAlpha(correlation: Double): Float = correlation.coerceIn(0.0, 1.0).toFloat()

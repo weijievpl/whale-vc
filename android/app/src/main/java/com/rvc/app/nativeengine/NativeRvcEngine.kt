@@ -204,12 +204,14 @@ internal object NativeProtect {
  *
  * 审查 E05：插值核默认 4 点三次插值，开发者开关 [RvcResampler.cubicEnabled] 可切回线性对照；
  * 两种插值共用时间轴，每块产出长度与旧线性实现逐块相同（40k 角色 14,000 → 16,800）。
- * 内核的扩展缓冲与中转缓冲只在遇到更大的块时增长一次；返回给 emit 的数组每块一份（与旧实现相同）。
+ * 内核的扩展缓冲与中转缓冲只在遇到更大的块时增长一次；返回的数组在长度不变时复用（稳态零分配），
+ * 只在下一次 [process] 之前有效——emit 在同一次调用里就把它拷进拼接缓冲。
  * 48k 角色不走本类（直通）；状态随引擎 start()/stop() 重置。
  */
 internal class FloatResampler {
     private val core = com.rvc.app.RvcResampler.Core()
     private var scratch = FloatArray(0)
+    private var exact = FloatArray(0)
 
     fun reset() = core.reset()
 
@@ -218,7 +220,9 @@ internal class FloatResampler {
         val need = core.maxOutputFor(src.size, srcRate)
         if (scratch.size < need) scratch = FloatArray(need)
         val count = core.processInto(src, src.size, srcRate, scratch, com.rvc.app.RvcResampler.cubicEnabled)
-        return scratch.copyOf(count)
+        if (exact.size != count) exact = FloatArray(count)
+        System.arraycopy(scratch, 0, exact, 0, count)
+        return exact
     }
 }
 
@@ -1128,6 +1132,8 @@ class NativeRvcEngine(
         val voices = voiceBoard
         val trackerStats = driverCounters
         val prosodyStats = prosodyCounters
+        val nativeHandled = WhaleHotPath.handledCalls
+        val nativeRejected = WhaleHotPath.rejectedCalls
         telemetry?.updateAcousticSummary {
             com.rvc.app.audio.AcousticTuning.engineSummary(
                 switches, refiner.octaveFixes, refiner.gapsFilled, refiner.blipsRemoved, refiner.spikesSmoothed,
@@ -1136,6 +1142,7 @@ class NativeRvcEngine(
                 prosodyLabel = "开（耳语 / 气声 ${prosodyStats.whisperFrames} 帧 · 气泡音 ${refiner.fryFrames} 帧）",
                 cubicResample = com.rvc.app.RvcResampler.cubicEnabled,
                 range = voices.activeRange,
+                hotPath = WhaleHotPath.describe(nativeHandled, nativeRejected),
             )
         }
         // 【声学 D3】全套开关一行 + 每分钟修正计数一行（生成报告时才计算）。
@@ -1325,6 +1332,9 @@ class NativeRvcEngine(
     fun start() {
         schedule = readSchedule()
         acoustic = readAcoustic()
+        // T-122：在建会话线程上加载并自检 C++ 热路径（全进程一次）；不成也不影响开启，逐样本计算照旧走 Kotlin。
+        WhaleHotPath.prepare()
+        Log.i(TAG, "数值热路径：${WhaleHotPath.verdict()}")
         acousticStartNs = System.nanoTime()
         f0Refiner.prosodyGuard = acoustic.prosody
         // 【声学 D1】追踪器的角色中心：角色有效参考音高 → 同角色有效 C2 中心 → 180 Hz（T-107 A1，统一口径）。

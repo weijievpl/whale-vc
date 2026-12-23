@@ -85,6 +85,8 @@ object AcousticTuning {
         cubicResample: Boolean = true,
         /** 当前生效角色的 C2 映射配置（null = 未生效）。 */
         range: PitchRangeMapper.Config? = null,
+        /** T-122：逐样本计算走 C++ 还是 Kotlin、为什么（报告生成时读取）。 */
+        hotPath: String = "",
     ): String = buildString {
         append("A2 F0 后处理=").append(if (switches.f0Refine) "开" else "关（对照）")
         if (switches.f0Refine) {
@@ -107,5 +109,6 @@ object AcousticTuning {
         append(" | D1 动态磨合=").append(if (switches.tracker) trackerLabel.ifBlank { "开" } else "关")
         append(" | D2 语气保留=").append(if (switches.prosody) prosodyLabel.ifBlank { "开" } else "关（对照）")
         append(" | E05 输出重采样=").append(if (cubicResample) "三次插值" else "线性插值（对照）")
+        if (hotPath.isNotBlank()) append(" | 数值热路径=").append(hotPath)
     }
 }
