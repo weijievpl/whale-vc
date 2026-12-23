@@ -3,7 +3,12 @@ project(whale_dsp_rack LANGUAGES C CXX)
 
 find_package(oboe REQUIRED CONFIG)
 
-add_library(whale_dsp SHARED whale_dsp_jni.cpp cpu_pin.cpp)
+add_library(whale_dsp SHARED
+    whale_dsp_jni.cpp
+    cpu_pin.cpp
+    whale_audio_hotpath.cpp
+    whale_audio_hotpath_jni.cpp
+)
 add_library(oboe_audio_engine SHARED oboe_audio_engine.cpp)
 
 set_target_properties(whale_dsp PROPERTIES OUTPUT_NAME whale_dsp)
@@ -23,6 +28,11 @@ foreach(target whale_dsp oboe_audio_engine)
     target_link_options(${target} PRIVATE -Wl,--gc-sections -Wl,-z,max-page-size=16384)
 endforeach()
 target_include_directories(whale_dsp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+# T-122 实时数值热路径：
+#   -O3                 debug 变体（CI 预览包）默认不优化，逐样本循环会比 Kotlin 还慢，必须显式打开；
+#   -ffp-contract=off   禁止把乘加合成 FMA，保证与 Kotlin 参考实现逐位一致。不得加 -ffast-math。
+set_source_files_properties(whale_audio_hotpath.cpp whale_audio_hotpath_jni.cpp PROPERTIES
+    COMPILE_OPTIONS "-O3;-ffp-contract=off")
 target_link_libraries(oboe_audio_engine PRIVATE oboe::oboe)
 
 # ---- RNNoise v0.2（官方 Xiph 源码，可复现构建；替代来源不可追溯的预编译 librnnoise.so）----

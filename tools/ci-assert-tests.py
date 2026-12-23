@@ -181,7 +181,8 @@ import xml.etree.ElementTree as ET
 # T-121 PR 3: rack, slider and settings hot paths (slider thumb on a real frame clock, rack recomposition counts, curve maths, leaf readouts) (+13 = 2152); only increase.
 # T-121 PR 4: library covers come from a byte-bounded in-memory cache, off-thread checks, downloads recompose only the dock and their own card (+11 = 2163); only increase.
 # T-121 PR 5: the exported frame report keeps frame times per page, so every page can be measured on a device (+4 = 2167); only increase.
-DEFAULT_MIN_TESTS = 2167
+# 2026-12-23 T-122 PR 1: C++17 hot path kernels checked sample by sample against Kotlin on the CI host, plus sanitizer self-test and guards (+14 = 2181); only increase.
+DEFAULT_MIN_TESTS = 2181
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
