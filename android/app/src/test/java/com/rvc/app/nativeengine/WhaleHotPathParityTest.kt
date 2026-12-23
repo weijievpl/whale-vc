@@ -93,11 +93,14 @@ class WhaleHotPathParityTest {
 
     @Test fun resamplerMatchesKotlinBitForBitAcrossRatesKernelsAndBlockSizes() {
         val sizes = intArrayOf(14_000, 480, 1, 2, 3, 333, 960, 25, 11_200)
+        // 每 97 个样本插一个异常值：C++ 四个点一组算，这样 7 种异常值会落遍四路、落遍窗口的四个位置。
+        val odd = floatArrayOf(0f, -0f, 1e-42f, Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.MAX_VALUE)
         for (rate in listOf(40_000, 32_000, 44_100, 24_000, 16_000, 96_000)) {
-            for (cubic in listOf(true, false)) {
+            val clean = voice(90_000, 210.0, rate.toLong())
+            val dirty = FloatArray(clean.size) { if (it % 97 == 50) odd[it / 97 % odd.size] else clean[it] }
+            for ((stream, cubic) in listOf(clean to true, clean to false, dirty to true, dirty to false)) {
                 val kotlin = RvcResampler.Core()
                 val cpp = CppResampler()
-                val stream = voice(90_000, 210.0, rate.toLong())
                 var at = 0
                 var k = 0
                 while (at < stream.size) {

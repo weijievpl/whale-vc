@@ -17,9 +17,13 @@ namespace {
  * CI 在主机上与 Kotlin 对照的就是真机跑的这段代码，不依赖编译器会不会自动向量化。
  */
 typedef double F64x2 __attribute__((vector_size(16)));
+/** 四路 float 向量，用途与语义同上。 */
+typedef float F32x4 __attribute__((vector_size(16)));
 
 /** 一次并行计算的相邻位移数。 */
 constexpr int kLanes = 8;
+/** 重采样一次并行计算的输出点数。 */
+constexpr int kPoints = 4;
 constexpr double kEnergyFloor = 1e-12;
 
 constexpr double kMinRatio = 1.0 / 64.0;
@@ -33,14 +37,55 @@ inline F64x2 load2(const double* p) noexcept {
     return v;
 }
 
+inline F32x4 load4(const float* p) noexcept {
+    F32x4 v;
+    std::memcpy(&v, p, sizeof v);
+    return v;
+}
+
 inline void copySamples(float* to, const float* from, int count) noexcept {
     if (count > 0) std::memcpy(to, from, static_cast<std::size_t>(count) * sizeof(float));
 }
 
-/** 与 RvcResampler.catmullRom 同一个表达式、同样的 float 运算次序。 */
-inline float catmullRom(float y0, float y1, float y2, float y3, float t) noexcept {
+/**
+ * 三次（与 RvcResampler.catmullRom 同一个表达式、同样的运算次序）或线性插值。
+ * V = float 算一个点，V = F32x4 四个点各算各的；同一条公式，两种走法的舍入因此相同。
+ */
+template <typename V>
+inline V interpolate(bool cubic, V y0, V y1, V y2, V y3, V t) noexcept {
+    if (!cubic) return y1 + (y2 - y1) * t;
     return y1 + 0.5F * t * (y2 - y0 + t * (2.0F * y0 - 5.0F * y1 + 4.0F * y2 - y3 +
                                            t * (3.0F * (y1 - y2) + y3 - y0)));
+}
+
+/** 一个输出点取哪四个源样本：窗口起点在 source 里的下标（负数 = 还在历史样本里）与窗口内的相对位置。 */
+struct Point {
+    int first;
+    float t;
+};
+
+/** @param r 插值点在「3 个历史样本 + 本块」里的位置 */
+inline Point locate(double r) noexcept {
+    const int k = static_cast<int>(r);
+    return {k - 1 - kHistory, static_cast<float>(r - static_cast<double>(k))};
+}
+
+/** 四个输出点一起算：各取自己的四点窗口，转置成 y0..y3 四列后并行求值。四个窗口都必须完全落在 source 里。 */
+inline F32x4 interpolateFour(const float* source, bool cubic, Point a, Point b, Point c, Point d) noexcept {
+    const F32x4 wa = load4(source + a.first);
+    const F32x4 wb = load4(source + b.first);
+    const F32x4 wc = load4(source + c.first);
+    const F32x4 wd = load4(source + d.first);
+    const F32x4 ab01 = __builtin_shufflevector(wa, wb, 0, 4, 1, 5);
+    const F32x4 ab23 = __builtin_shufflevector(wa, wb, 2, 6, 3, 7);
+    const F32x4 cd01 = __builtin_shufflevector(wc, wd, 0, 4, 1, 5);
+    const F32x4 cd23 = __builtin_shufflevector(wc, wd, 2, 6, 3, 7);
+    const F32x4 y0 = __builtin_shufflevector(ab01, cd01, 0, 1, 4, 5);
+    const F32x4 y1 = __builtin_shufflevector(ab01, cd01, 2, 3, 6, 7);
+    const F32x4 y2 = __builtin_shufflevector(ab23, cd23, 0, 1, 4, 5);
+    const F32x4 y3 = __builtin_shufflevector(ab23, cd23, 2, 3, 6, 7);
+    const F32x4 t = {a.t, b.t, c.t, d.t};
+    return interpolate(cubic, y0, y1, y2, y3, t);
 }
 
 /**
@@ -135,27 +180,26 @@ ResampleResult resample(const float* source, int sourceLength, const float (&his
             continue;
         }
         if (r >= end) break;
-        const int k = static_cast<int>(r);
-        const float t = static_cast<float>(r - static_cast<double>(k));
-        const int first = k - 1 - kHistory;  // 四点窗口第一个样本在 source 里的下标，负数 = 还在历史样本里
-        float y0;
-        float y1;
-        float y2;
-        float y3;
-        if (first >= 0) {
-            y0 = source[first];
-            y1 = source[first + 1];
-            y2 = source[first + 2];
-            y3 = source[first + 3];
-        } else {
-            const auto at = [&](int j) noexcept { return j < 0 ? history[j + kHistory] : source[j]; };
-            y0 = at(first);
-            y1 = at(first + 1);
-            y2 = at(first + 2);
-            y3 = at(first + 3);
+        const Point a = locate(r);
+        if (a.first >= 0 && outCapacity - count >= kPoints) {
+            // 往后 3 个点也还在本块里，就四个一起算。位置仍逐点累加，与参考实现的舍入相同。
+            const double p1 = p + ratio;
+            const double p2 = p1 + ratio;
+            const double p3 = p2 + ratio;
+            const double r3 = p3 - origin - 1.0;
+            if (r3 < end) {
+                const F32x4 y = interpolateFour(source, cubic, a, locate(p1 - origin - 1.0),
+                                                locate(p2 - origin - 1.0), locate(r3));
+                std::memcpy(out + count, &y, sizeof y);
+                count += kPoints;
+                p = p3 + ratio;
+                continue;
+            }
         }
+        // 块首（窗口还跨着历史样本）、块尾不足 4 个点、输出快放满：逐点算。
         if (count < outCapacity) {
-            out[count++] = cubic ? catmullRom(y0, y1, y2, y3, t) : y1 + (y2 - y1) * t;
+            const auto at = [&](int j) noexcept { return j < 0 ? history[j + kHistory] : source[j]; };
+            out[count++] = interpolate(cubic, at(a.first), at(a.first + 1), at(a.first + 2), at(a.first + 3), a.t);
         }
         p += ratio;
     }

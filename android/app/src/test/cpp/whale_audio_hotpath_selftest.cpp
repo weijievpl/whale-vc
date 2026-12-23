@@ -39,6 +39,9 @@ bool sameBits(float a, float b) {
     return x == y;
 }
 
+/** 逐位相同，或都是 NaN（NaN 的符号与尾数取决于编译器怎么排操作数，不属于约定）。 */
+bool sameValue(float a, float b) { return sameBits(a, b) || (std::isnan(a) && std::isnan(b)); }
+
 bool allFinite(const Samples& v) {
     return std::all_of(v.begin(), v.end(), [](float x) { return std::isfinite(x); });
 }
@@ -92,13 +95,18 @@ void checkResample(int n, double ratio, bool cubic, Kind kind) {
     require(full.position - static_cast<double>(base) - 1.0 >= static_cast<double>(n) + 1.0, "resample consumed the block");
     if (finiteKind(kind)) require(allFinite(wide), "resample finite");
     for (int i = full.count; i < roomy; ++i) require(sameBits(wide[static_cast<std::size_t>(i)], -9.0F), "resample wrote past count");
-    // 输出恰好够、少一个、一个都放不下：只截断，不越界，时间轴照常推进。
-    for (const int cap : {full.count, full.count - 1, 1}) {
+    // 输出恰好够、截在四个一组的中间、只放得下一个：只截断，不越界，时间轴照常推进。
+    // 截断处附近改走逐点计算，已写出的样本必须与四个一组算出来的相同。
+    for (const int cap : {full.count, full.count - 1, full.count - 2, full.count - 3, full.count - 6, 1}) {
         if (cap < 1) continue;
         Samples exact(static_cast<std::size_t>(cap));
         const hot::ResampleResult cut =
             hot::resample(source.data(), n, history, ratio, position, base, cubic, exact.data(), cap);
         require(cut.count == std::min(cap, full.count), "resample truncated count");
+        for (int i = 0; i < cut.count; ++i) {
+            const auto at = static_cast<std::size_t>(i);
+            require(sameValue(exact[at], wide[at]), "resample grouped and pointwise samples agree");
+        }
         require(!(cut.position < full.position) && !(cut.position > full.position), "resample timeline");
     }
 }
@@ -244,7 +252,7 @@ void checkRejections() {
 
 int main() {
     for (const Kind kind : kKinds) {
-        for (const int n : {1, 2, 3, 4, 5, 7, 480, 1600}) {
+        for (const int n : {1, 2, 3, 4, 5, 6, 7, 8, 9, 13, 480, 1600}) {
             for (const double ratio : {40.0 / 48.0, 32.0 / 48.0, 44.1 / 48.0, 8.0 / 48.0, 4.0}) {
                 checkResample(n, ratio, true, kind);
                 checkResample(n, ratio, false, kind);
