@@ -34,7 +34,11 @@ object VoiceCalibrationCapture {
     fun recordSeconds(context:Context,seconds:Int,source:Int,onLevel:(Float)->Unit,isCancelled:()->Boolean):FloatArray =
         record(context,SAMPLE_RATE*seconds.coerceIn(1,30),source,onLevel,isCancelled)
 
-    private fun record(context:Context,samples:Int,source:Int,onLevel:(Float)->Unit,isCancelled:()->Boolean):FloatArray {
+    /** 录到 [done] 为真、或者录满 [maxSeconds] 秒为止，返回录到的部分。 */
+    fun recordUntil(context:Context,maxSeconds:Int,source:Int,onLevel:(Float)->Unit,done:()->Boolean):FloatArray =
+        record(context,SAMPLE_RATE*maxSeconds,source,onLevel,{false},done)
+
+    private fun record(context:Context,samples:Int,source:Int,onLevel:(Float)->Unit,isCancelled:()->Boolean,done:()->Boolean={false}):FloatArray {
         check(ContextCompat.checkSelfPermission(context,Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED){"请先授权麦克风"}
         val min=AudioRecord.getMinBufferSize(SAMPLE_RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT)
         require(min>0){"这台手机录不了 48 kHz 单声道"}
@@ -44,7 +48,7 @@ object VoiceCalibrationCapture {
         require(recorder.state==AudioRecord.STATE_INITIALIZED){recorder.release();"无法启动麦克风校准录音"}
         try {
             recorder.startRecording();var offset=0
-            while(offset<shorts.size){
+            while(offset<shorts.size&&!done()){
                 if(isCancelled()) throw java.util.concurrent.CancellationException("校准录音已停止")
                 val want=minOf(com.rvc.app.audio.VoiceCalibrationLevel.CHUNK_SAMPLES,shorts.size-offset)
                 val n=recorder.read(shorts,offset,want,AudioRecord.READ_BLOCKING);if(n<0)error("校准录音读取失败: $n");if(n==0)continue
@@ -52,7 +56,7 @@ object VoiceCalibrationCapture {
                 onLevel(kotlin.math.sqrt(sum/n).toFloat())
                 offset+=n
             }
-            return FloatArray(shorts.size){shorts[it]/32768f}
+            return FloatArray(offset){shorts[it]/32768f}
         } finally {runCatching{recorder.stop()};recorder.release()}
     }
 }

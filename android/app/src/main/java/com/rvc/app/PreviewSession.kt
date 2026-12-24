@@ -24,9 +24,10 @@ object PreviewSession {
     /** T-110 P1-6：持有者附带的当前状况（例如离线转换「正在停止」）；没有则用默认提示。 */
     private var diagNote: String? = null
 
-    /** 独占租约持有者名称（诊断自检 / 离线转换）。 */
+    /** 独占租约持有者名称（诊断自检 / 离线转换 / 试衣间）。 */
     const val DIAG_HOLDER = "诊断自检"
     const val OFFLINE_HOLDER = "离线转换"
+    const val FITTING_HOLDER = "试衣间"
 
     fun beginIfNoDiag(): Int? = synchronized(lock) {
         if (diagActive) {
