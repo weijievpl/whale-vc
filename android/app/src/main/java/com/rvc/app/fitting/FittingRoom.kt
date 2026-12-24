@@ -119,6 +119,7 @@ internal class FittingRoom(
     private val wardrobe = Wardrobe()
     private val tried = HashMap<String, Look>()
     @Volatile private var saidEnough = false
+    private var away = false
 
     /** 开始录，旧样本作废。录完马上用 [voice] 变给你听，引擎趁录音先开好。 */
     fun record(voice: String) {
@@ -168,8 +169,16 @@ internal class FittingRoom(
     /** 停下正在算和正在播的；样本和算完的成品都还在。 */
     fun hush() = turnTo {}
 
-    /** 切到后台：停下并马上放掉引擎和麦克风，样本还在。 */
-    fun rest() = turnTo(idle = 0L) {}
+    /** 切到后台：停下并马上放掉引擎和麦克风，样本还在。这之后才到的操作（松手晚了一步）只记下，不出声。 */
+    fun goAway() {
+        away = true
+        rest()
+    }
+
+    /** 又回到前台。 */
+    fun comeBack() {
+        away = false
+    }
 
     /** 关门：什么都不留。 */
     fun close() {
@@ -185,6 +194,8 @@ internal class FittingRoom(
         rest()
         job?.join()
     }
+
+    private fun rest() = turnTo(idle = 0L) {}
 
     private fun turnTo(idle: Long = idleMs, work: suspend () -> Unit) {
         job?.cancel()
@@ -206,6 +217,7 @@ internal class FittingRoom(
     }
 
     private fun enter(): Boolean {
+        if (away) return false
         val refused = stage.enter() ?: return true
         _state.update { it.copy(message = refused) }
         return false

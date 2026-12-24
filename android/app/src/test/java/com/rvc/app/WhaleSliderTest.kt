@@ -5,6 +5,9 @@
 package com.rvc.app
 
 import androidx.compose.runtime.BroadcastFrameClock
+import com.rvc.app.audio.ModelVoiceCard
+import com.rvc.app.nativeengine.LiveVoiceParams
+import com.rvc.app.nativeengine.VoiceParamDefaults
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -76,6 +79,22 @@ class WhaleSliderTest {
         assertEquals(0f, RackSliderMath.valueAt(pad, 296f, pad, 0f, 1f) ?: -1f, 1e-6f)
         assertEquals(1f, RackSliderMath.valueAt(296f - pad, 296f, pad, 0f, 1f) ?: -1f, 1e-6f)
         assertEquals(26, (0..296).map { RackSliderMath.snap(RackSliderMath.valueAt(it.toFloat(), 296f, pad, 0f, .25f) ?: -1f, 0f, .25f, .01f) }.toSet().size)
+    }
+
+    /** 98 Hz 的男声对准 210 Hz 的女声要 +13：读数写着 +13、圆钮却停在 +12，一碰就再也回不去。 */
+    @Test fun everyPitchTheAppCanPickIsOnTheSlider() {
+        val limit = VoiceParamDefaults.PITCH_LIMIT
+        assertEquals(13, ModelVoiceCard.pitchTo(98f, 210f))
+        val picked = listOf(50f to 1_000f, 98f to 210f, 400f to 50f).mapNotNull { (from, to) -> ModelVoiceCard.pitchTo(from, to) } +
+            listOfNotNull(RackGuidePolicy.pitchToward(50f, 1_000f), RackGuidePolicy.pitchToward(400f, 50f))
+        assertEquals(5, picked.size)
+        for (key in picked) {
+            assertEquals("滑杆停得到 $key", key.toFloat(), RackSliderMath.snap(key.toFloat(), -limit, limit, 1f), 0f)
+            assertEquals("引擎也照 $key 唱", key.toFloat(), LiveVoiceParams.clamped(key.toFloat(), 0f, 1f, .33f).pitchShift, 0f)
+        }
+        assertEquals("读屏仍是一次一个半音", 47, RackSliderMath.spokenSteps(-limit, limit, 1f))
+        assertTrue(src("GlassModelLibrary.kt").contains("半音\", -pitchLimit..pitchLimit, { vm.setDebugKey("))
+        assertTrue(src("FittingRoomSheet.kt").contains("look.pitch.toFloat(), -reach..reach, 1f,"))
     }
 
     // ---------------------------------------------------------------- 圆钮

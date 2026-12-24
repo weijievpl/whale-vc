@@ -71,7 +71,8 @@ class FittingRoomSheetTest {
 
     @Test fun closingOrLeavingGivesTheMicrophoneBack() {
         val life = sheet.substringAfter("DisposableEffect(owner) {").substringBefore("\n    }\n")
-        assertTrue("切到后台就放开", life.contains("if (event == Lifecycle.Event.ON_STOP) room.rest()"))
+        assertTrue("切到后台就放开", life.contains("if (event == Lifecycle.Event.ON_STOP) room.goAway()"))
+        assertTrue("回来接着用", life.contains("if (event == Lifecycle.Event.ON_START) room.comeBack()"))
         assertTrue("关掉什么都不留", life.substringAfter("onDispose {").contains("room.close()"))
         assertFalse("页面说了只在内存里", Regex("FileOutputStream|openFileOutput|writeBytes\\(|MediaStore|createTempFile").containsMatchIn(sheet))
         assertTrue(sheet.contains("subtitle = FittingCopy.PRIVACY,") && FittingCopy.PRIVACY.contains("只放在内存里"))

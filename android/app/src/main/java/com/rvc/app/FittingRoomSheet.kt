@@ -148,7 +148,10 @@ internal fun FittingRoomSheet(vm: RvcViewModel, onDismiss: () -> Unit) {
 
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) room.rest() }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) room.comeBack()
+            if (event == Lifecycle.Event.ON_STOP) room.goAway()
+        }
         owner.lifecycle.addObserver(observer)
         onDispose {
             owner.lifecycle.removeObserver(observer)
@@ -324,7 +327,8 @@ private fun WornPane(
     }
     // 对这个音色不起作用的参数不给滑杆，说明原因。
     if (worn.pitched) {
-        FittingDial("音调", "半音，正数更高", look.pitch.toFloat(), -12f..12f, 1f, { BusHomeCopy.signed(it.roundToInt()) }, " 半音") {
+        val reach = VoiceParamDefaults.PITCH_LIMIT
+        FittingDial("音调", "半音，正数更高", look.pitch.toFloat(), -reach..reach, 1f, { BusHomeCopy.signed(it.roundToInt()) }, " 半音") {
             change(look.adjusted(pitch = it.roundToInt()))
         }
         state.matchingPitch?.let { target ->
