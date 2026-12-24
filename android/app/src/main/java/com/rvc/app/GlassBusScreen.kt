@@ -410,7 +410,7 @@ fun GlassBusScreen(
                         GlassEntrance(2) {
                             BusVoiceDeck(
                                 vm = vm,
-                                hasVoice = curRole != null && currentRoleId != null,
+                                voice = curRole.takeIf { currentRoleId != null },
                                 onOpenAll = { showVoiceParams = true },
                                 onPickVoice = onGoModel,
                             )

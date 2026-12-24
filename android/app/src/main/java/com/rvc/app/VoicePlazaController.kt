@@ -311,6 +311,7 @@ object VoicePlazaController {
                     version = result.version,
                     allowSingleTier = true,
                     outputSampleRates = result.outputSampleRates,
+                    info = result.info,
                 )
                 val registeredId = registration.id
                 val installedDir = File(RoleManager.rolesDir(appCtx.filesDir), registeredId)

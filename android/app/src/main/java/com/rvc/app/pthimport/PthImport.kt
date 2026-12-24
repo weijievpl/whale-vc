@@ -209,6 +209,8 @@ object PthImport {
         val vocoder: String = PthTraits.STANDARD_VOCODER,
         val embedder: String? = null,
         val speakers: Int = 0,
+        /** T-133：训练了几个人；0 = 文件没写明（见 [PthTraits.trained]）。 */
+        val trained: Int = 0,
     )
     fun info(p: Pth): Info {
         val root = p.root
@@ -216,6 +218,7 @@ object PthImport {
         val cfg = (root["config"] as? List<*>) ?: emptyList<Any?>()
         val version = PthTraits.version(root["version"], shapes[PthTraits.PHONE_EMBEDDING])
         val upsample = (cfg.getOrNull(12) as? List<*>) ?: emptyList<Any?>()
+        val speakers = shapes[PthTraits.SPEAKER_TABLE]?.firstOrNull()?.toInt() ?: 0
         return Info(
             version = version,
             sr = TemplateFit.sampleRate(version, shapes, upsample) ?: (cfg.lastOrNull() as? Number)?.toInt() ?: PthTraits.sampleRate(root["sr"]),
@@ -223,7 +226,8 @@ object PthImport {
             upsample = upsample,
             vocoder = PthTraits.vocoder(root["vocoder"], shapes.keys),
             embedder = PthTraits.embedder(root["embedder_model"]),
-            speakers = shapes[PthTraits.SPEAKER_TABLE]?.firstOrNull()?.toInt() ?: 0,
+            speakers = speakers,
+            trained = PthTraits.trained(root["speakers_id"], speakers),
         )
     }
 

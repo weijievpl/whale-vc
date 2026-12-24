@@ -38,4 +38,15 @@ internal enum class VoiceDial(val label: String, val unit: String, val min: Floa
     fun differs(next: Float, current: Float): Boolean = abs(next - current) > 1e-4f
 
     fun text(value: Float): String = if (this == PITCH) BusHomeCopy.signed(value.roundToInt()) else BusHomeCopy.percent(value)
+
+    /** T-133：这支滑杆对 [role] 不起作用的原因；起作用返回 null。 */
+    fun idleReason(role: RoleInfo?): String? = when {
+        role == null -> null
+        this == PITCH && !role.pitched -> "模型没有音高"
+        this == TIMBRE && !role.indexed -> "没有检索索引"
+        else -> null
+    }
 }
+
+/** 参数对当前音色不起作用时，数值的位置写这个。 */
+internal const val IDLE_PARAM = "不适用"

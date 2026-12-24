@@ -125,7 +125,8 @@ internal fun BusFailureCard(
  * 点一下打开完整弹层做精细调节。还没有音色时不可拖，点一下去音色库。
  */
 @Composable
-internal fun BusVoiceDeck(vm: RvcViewModel, hasVoice: Boolean, onOpenAll: () -> Unit, onPickVoice: () -> Unit) {
+internal fun BusVoiceDeck(vm: RvcViewModel, voice: RoleInfo?, onOpenAll: () -> Unit, onPickVoice: () -> Unit) {
+    val hasVoice = voice != null
     val key by vm.debugKey.collectAsStateWithLifecycle()
     val index by vm.debugIdx.collectAsStateWithLifecycle()
     val rms by vm.debugRms.collectAsStateWithLifecycle()
@@ -135,6 +136,7 @@ internal fun BusVoiceDeck(vm: RvcViewModel, hasVoice: Boolean, onOpenAll: () -> 
         VoiceDial.LOUDNESS to VoiceParamText.parse(rms, VoiceParamDefaults.RMS_MIX),
     )
     val open = if (hasVoice) onOpenAll else onPickVoice
+    val openLabel = if (hasVoice) "打开全部参数" else "打开音色库"
     val commit: (VoiceDial, Float) -> Unit = { dial, value ->
         when (dial) {
             VoiceDial.PITCH -> vm.setDebugKey(VoiceParamText.format(value, 0))
@@ -146,7 +148,7 @@ internal fun BusVoiceDeck(vm: RvcViewModel, hasVoice: Boolean, onOpenAll: () -> 
         Row(
             Modifier.fillMaxWidth()
                 .heightIn(min = BusHomeGeometry.TOUCH_TARGET_DP.dp)
-                .clickable(role = Role.Button, onClickLabel = if (hasVoice) "打开全部参数" else "打开音色库", onClick = open)
+                .clickable(role = Role.Button, onClickLabel = openLabel, onClick = open)
                 .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -166,11 +168,15 @@ internal fun BusVoiceDeck(vm: RvcViewModel, hasVoice: Boolean, onOpenAll: () -> 
         // 系统字号调大后三列放不下「+12 半音」，改成一支一行，不截断数字。
         if (LocalDensity.current.fontScale > BusHomeGeometry.DECK_STACK_FONT_SCALE) {
             Column(inset, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                values.forEach { (dial, value) -> VoiceDialControl(dial, value, hasVoice, open, { commit(dial, it) }, Modifier.fillMaxWidth()) }
+                values.forEach { (dial, value) ->
+                    VoiceDialControl(dial, value, hasVoice, dial.idleReason(voice), openLabel, open, { commit(dial, it) }, Modifier.fillMaxWidth())
+                }
             }
         } else {
             Row(inset, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                values.forEach { (dial, value) -> VoiceDialControl(dial, value, hasVoice, open, { commit(dial, it) }, Modifier.weight(1f)) }
+                values.forEach { (dial, value) ->
+                    VoiceDialControl(dial, value, hasVoice, dial.idleReason(voice), openLabel, open, { commit(dial, it) }, Modifier.weight(1f))
+                }
             }
         }
     }
@@ -199,11 +205,15 @@ internal fun EarbackVolumeRow(vm: RvcViewModel) {
 private fun VoiceDialControl(
     dial: VoiceDial,
     value: Float,
-    enabled: Boolean,
+    hasVoice: Boolean,
+    /** T-133：对当前音色不起作用的原因。有原因就不给拖，点开弹层看说明。 */
+    idle: String?,
+    openLabel: String,
     onOpen: () -> Unit,
     onChange: (Float) -> Unit,
     modifier: Modifier,
 ) {
+    val enabled = hasVoice && idle == null
     val haptics = rememberWhaleHaptics()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val held by rememberUpdatedState(value)
@@ -212,11 +222,11 @@ private fun VoiceDialControl(
     val live = remember { mutableFloatStateOf(0f) }
     // 本次拖动里最后写出去的值：设置要等下一次重组才回到 held，不靠它去重会把同一格写两遍、震两下。
     val sent = remember { mutableFloatStateOf(0f) }
-    val shown = dial.text(value)
+    val shown = if (idle == null) dial.text(value) else IDLE_PARAM
     Column(
         modifier
             .heightIn(min = BusHomeGeometry.DIAL_HEIGHT_DP.dp)
-            .clickable(role = Role.Button, onClickLabel = if (enabled) "打开全部参数" else "打开音色库", onClick = onOpen)
+            .clickable(role = Role.Button, onClickLabel = openLabel, onClick = onOpen)
             .then(
                 if (!enabled) Modifier else Modifier.pointerInput(dial, rtl) {
                     detectHorizontalDragGestures(
@@ -244,6 +254,7 @@ private fun VoiceDialControl(
             .semantics(mergeDescendants = true) {
                 contentDescription = dial.label
                 stateDescription = shown + dial.unit
+                idle?.let { stateDescription = "$shown，$it" }
                 if (enabled) {
                     progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(dial.min, dial.max), dial.min..dial.max, dial.steps)
                     setProgress { target ->
@@ -265,7 +276,7 @@ private fun VoiceDialControl(
                 color = if (enabled) GlassPalette.Ink else GlassPalette.Ink3,
                 maxLines = 1,
             )
-            if (dial.unit.isNotEmpty()) {
+            if (dial.unit.isNotEmpty() && idle == null) {
                 Text(dial.unit, fontSize = WhaleType.Micro, color = GlassPalette.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }

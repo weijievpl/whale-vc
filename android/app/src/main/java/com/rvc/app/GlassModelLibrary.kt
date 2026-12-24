@@ -695,7 +695,7 @@ internal fun CurrentVoiceMiniBar(
         // 两行：音色名 + 状态。「当前音色」四个字只留给读屏，看得见的地方头像和名字已经说明了。
         // T-119：状态里带上当前音调，右侧参数入口收成图标，长音色名多出约 30dp。
         val key by vm.debugKey.collectAsStateWithLifecycle()
-        val pitch = "音调 ${BusHomeCopy.signed(VoiceParamText.parseKey(key))}"
+        val pitch = if (role.pitched) "音调 ${BusHomeCopy.signed(VoiceParamText.parseKey(key))}" else "没有音高"
         val status = if (running) "试听中 · $pitch" else "$pitch · 点右侧试听"
         Column(
             Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = "当前音色：$name，$status" },
@@ -758,6 +758,7 @@ internal fun VoiceParamsSheet(vm: RvcViewModel, roleName: String, onDismiss: () 
     val rmsValue = VoiceParamText.parse(rmsText, com.rvc.app.nativeengine.VoiceParamDefaults.RMS_MIX)
     val idxValue = VoiceParamText.parse(idxText, com.rvc.app.nativeengine.VoiceParamDefaults.INDEX_RATE)
     val protValue = VoiceParamText.parse(protText, com.rvc.app.nativeengine.VoiceParamDefaults.PROTECT)
+    val voice = vm.currentVoice()
     WhaleSheet(
         title = "音色参数 · ${voiceDisplayName(roleName)}",
         subtitle = "拖动即时作用于正在试听的引擎，不会中断试听",
@@ -765,14 +766,24 @@ internal fun VoiceParamsSheet(vm: RvcViewModel, roleName: String, onDismiss: () 
     ) {
         // T-111：名称在左、当前值靠右对齐（等宽数字），拖动时数字原地变化，不再夹在说明文字里左右移动。
         // 名称、单位与总线首页的参数行同一套（BusHomeCopy），说明里给出对应的 RVC 叫法。
-        WhaleParamLine("音调", BusHomeCopy.signed(keyValue.toInt()), note = "半音，正数更高")
-        WhaleSlider("音调", keyValue, "${BusHomeCopy.signed(keyValue.toInt())} 半音", -12f..12f, { vm.setDebugKey(VoiceParamText.format(it, 0)) }, step = 1f)
+        // T-133：对这个音色不起作用的参数不给滑杆，说明原因（零假按钮）。
+        if (voice?.pitched != false) {
+            WhaleParamLine("音调", BusHomeCopy.signed(keyValue.toInt()), note = "半音，正数更高")
+            WhaleSlider("音调", keyValue, "${BusHomeCopy.signed(keyValue.toInt())} 半音", -12f..12f, { vm.setDebugKey(VoiceParamText.format(it, 0)) }, step = 1f)
+        } else {
+            WhaleParamLine("音调", IDLE_PARAM, note = "模型没有音高，语调由它自己决定")
+        }
         WhaleParamLine("音量比", BusHomeCopy.percent(rmsValue), note = "音量包络，100% = 保留模型包络")
         WhaleSlider("音量比", rmsValue, BusHomeCopy.percent(rmsValue), 0f..1f, { vm.setDebugRms(VoiceParamText.format(it)) }, step = .01f)
-        WhaleParamLine("音色度", BusHomeCopy.percent(idxValue), note = "检索率，越高越像模型音色")
-        WhaleSlider("音色度", idxValue, BusHomeCopy.percent(idxValue), 0f..1f, { vm.setDebugIdx(VoiceParamText.format(it)) }, step = .01f)
-        WhaleParamLine("辅音保护", VoiceParamText.format(protValue), note = "越小保护越强，0.50 = 关闭")
-        WhaleSlider("辅音保护", protValue, VoiceParamText.format(protValue), 0f..0.5f, { vm.setDebugProt(VoiceParamText.format(it)) }, step = .01f)
+        if (voice?.indexed != false) {
+            WhaleParamLine("音色度", BusHomeCopy.percent(idxValue), note = "检索率，越高越像模型音色")
+            WhaleSlider("音色度", idxValue, BusHomeCopy.percent(idxValue), 0f..1f, { vm.setDebugIdx(VoiceParamText.format(it)) }, step = .01f)
+            WhaleParamLine("辅音保护", VoiceParamText.format(protValue), note = "越小保护越强，0.50 = 关闭")
+            WhaleSlider("辅音保护", protValue, VoiceParamText.format(protValue), 0f..0.5f, { vm.setDebugProt(VoiceParamText.format(it)) }, step = .01f)
+        } else {
+            WhaleParamLine("音色度", IDLE_PARAM, note = "没有检索索引，导入时选上 .index 才有")
+            WhaleParamLine("辅音保护", IDLE_PARAM, note = "只在用到检索索引时起作用")
+        }
         WhaleButton("恢复默认", onClick = { vm.resetVoiceParams() }, tier = WhaleButtonTier.SMALL)
     }
 }
@@ -799,7 +810,7 @@ internal fun ImportChooserDialog(onPth: () -> Unit, onZip: () -> Unit, onBatch: 
 }
 
 /**
- * 卡片 ⋯ / 长按菜单：更换封面 / 恢复默认封面 / 重命名 / 编辑分类标签 / 删除模型。
+ * 卡片 ⋯ / 长按菜单：体检身份证 / 更换封面 / 恢复默认封面 / 重命名 / 编辑分类标签 / 删除模型。
  * 删除当前激活模型时沿用 ViewModel 的删除事务：先停止试听与注入，再切到下一个可用模型。
  */
 @Composable
@@ -818,6 +829,7 @@ internal fun RoleCardMenuDialog(
     /** T-116：末级 FP32 附图状态；null = 不展示（开发者选项未解锁，或还在检查）。 */
     tail19: com.rvc.app.nativeengine.Tail19Status? = null,
     onBuildTail19: () -> Unit = {},
+    onShowPassport: () -> Unit = {},
 ) {
     var confirmDel by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf(role.name) }
@@ -831,6 +843,9 @@ internal fun RoleCardMenuDialog(
         secondary = WhaleDialogAction("关闭", onClick = onDismiss),
     ) {
         val fieldShape = RoundedCornerShape(GlassPalette.wellRadius().dp)
+        if (role.passport != null) {
+            WhaleButton("模型体检身份证", onClick = { onDismiss(); onShowPassport() }, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE, style = WhaleButtonStyle.TONAL)
+        }
         WhaleButton("更换封面图片", onClick = { onDismiss(); onChangeCover() }, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE)
         if (hasCustomCover) {
             WhaleButton(

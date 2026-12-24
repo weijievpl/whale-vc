@@ -97,6 +97,8 @@ internal fun GlassRealModelScreen(
     val pthImportCancellable by vm.pthImportCancellable.collectAsStateWithLifecycle()
     var sourceTab by remember { mutableIntStateOf(0) }
     var manageTarget by remember { mutableStateOf<RoleInfo?>(null) }
+    var passportOf by remember { mutableStateOf<RoleInfo?>(null) }
+    val justImported by vm.importedVoice.collectAsStateWithLifecycle()
     var avatarTargetId by remember { mutableStateOf<String?>(null) }
     // T-116：等用户选原 .pth 的角色；系统选文件期间进程可能被回收，所以存进可恢复状态。
     var tail19TargetId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
@@ -746,6 +748,7 @@ internal fun GlassRealModelScreen(
                             if (imported != null) {
                                 vm.refreshRoles().join()
                                 vm.setCurrentRole(imported.roleId)
+                                vm.showImported(imported.roleId)
                             }
                         } catch (_: CancellationException) {
                             vm.postNotice("社区模型导入已取消")
@@ -787,7 +790,23 @@ internal fun GlassRealModelScreen(
                 tail19TargetId = role.modelId
                 tail19Picker.launch(arrayOf("*/*"))
             },
+            onShowPassport = { passportOf = role },
         )
+    }
+    passportOf?.let { role ->
+        role.passport?.let { ModelPassportSheet(role.name, it, onDismiss = { passportOf = null }) }
+    }
+    // 刚导入完：先看体检结果，再决定要不要用。
+    justImported?.let { role ->
+        role.passport?.let { passport ->
+            ModelPassportSheet(
+                role.name, passport,
+                onDismiss = vm::dismissImported,
+                onUse = if (role.modelId == currentRole) null else {
+                    { vm.setCurrentRole(role.modelId); vm.dismissImported() }
+                },
+            )
+        }
     }
     if (showSources) {
         CatalogSourcesDialog(

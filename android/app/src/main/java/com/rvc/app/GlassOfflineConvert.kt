@@ -640,12 +640,12 @@ private fun WorkshopVoiceRow(vm: RvcViewModel, role: RoleInfo?, avatarRevision: 
                 overflow = TextOverflow.Ellipsis,
             )
             if (role != null) {
-                val pitch = VoiceParamText.parseKey(keyText)
-                val idx = VoiceParamText.parse(idxText, VoiceParamDefaults.INDEX_RATE)
+                val pitch = if (role.pitched) VoiceParamText.parseKey(keyText) else null
+                val idx = if (role.indexed) VoiceParamText.parse(idxText, VoiceParamDefaults.INDEX_RATE) else null
                 val rms = VoiceParamText.parse(rmsText, VoiceParamDefaults.RMS_MIX)
                 val prot = VoiceParamText.parse(protText, VoiceParamDefaults.PROTECT)
                 Text(
-                    text = "${BusHomeCopy.paramsLine(pitch, idx, rms)} · 辅音保护 ${VoiceParamText.format(prot)}",
+                    text = BusHomeCopy.paramsLine(pitch, idx, rms) + if (role.indexed) " · 辅音保护 ${VoiceParamText.format(prot)}" else "",
                     fontSize = WhaleType.Caption,
                     color = GlassPalette.Ink2,
                     style = WhaleType.Tabular,

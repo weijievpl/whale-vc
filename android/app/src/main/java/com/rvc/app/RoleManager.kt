@@ -6,12 +6,20 @@ import android.net.Uri
 import android.util.Log
 import org.json.JSONObject
 import java.io.File
+import com.rvc.app.pthimport.ModelPassport
+import com.rvc.app.pthimport.PthImport
 import com.rvc.app.pthimport.PthInstall
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
-/** 角色信息(从 filesDir/roles/<model_id>/manifest.json 读)。 */
-data class RoleInfo(val modelId: String, val name: String, val dir: File)
+/** 角色信息(从 filesDir/roles/<model_id>/manifest.json 读)。外部目录和旧版角色没有 [passport]。 */
+data class RoleInfo(val modelId: String, val name: String, val dir: File, val passport: ModelPassport? = null) {
+    /** 模型跟着音高走，移调对它有用。 */
+    val pitched: Boolean get() = passport?.pitched != false
+
+    /** 有检索索引，音色度和辅音保护对它有用。 */
+    val indexed: Boolean get() = passport == null || passport.indexVectors > 0
+}
 
 /**
  * 【v223.3 / P3】模型目录完整性。
@@ -314,7 +322,7 @@ object RoleManager {
                     onInvalid("role manifest id mismatch: dir=${d.name}, manifest=$manifestId")
                     return@mapNotNull null
                 }
-                RoleInfo(directoryId, j.optString("name", directoryId), d.canonicalFile)
+                RoleInfo(directoryId, j.optString("name", directoryId), d.canonicalFile, ModelPassport.read(j, d))
             } catch (e: Exception) {
                 onInvalid("bad role manifest: ${mf.name} (${e.javaClass.simpleName})")
                 null
@@ -717,8 +725,9 @@ object RoleManager {
         allowSingleTier: Boolean,
         /** P0：生成器文件名 → 输出采样率（导入干跑实测）；写入 manifest 的 output_sr，空则不写。 */
         outputSampleRates: Map<String, Int> = emptyMap(),
+        info: PthImport.Info? = null,
     ): String = registerImportedRoleDetailed(
-        filesDir, vid, generatorStd, generatorB50, indexBin, sr, version, allowSingleTier, outputSampleRates,
+        filesDir, vid, generatorStd, generatorB50, indexBin, sr, version, allowSingleTier, outputSampleRates, info,
     ).id
 
     /**
@@ -735,6 +744,8 @@ object RoleManager {
         version: String,
         allowSingleTier: Boolean,
         outputSampleRates: Map<String, Int> = emptyMap(),
+        /** T-133：原模型的结构，记进 manifest 供「模型体检身份证」显示。 */
+        info: PthImport.Info? = null,
     ): RoleRegistrationPolicy.Registration = synchronized(recoveryLock) {
         ArchivePathSafety.validateModelId(vid)
         var generators = listOfNotNull(generatorStd, generatorB50)
@@ -799,6 +810,7 @@ object RoleManager {
                 put("model_id", targetId); put("name", targetId); put("author", "第三方（端上直导）")
                 put("license", "第三方模型，使用前请确认授权"); put("runtime", "stream-qdq")
                 put("rvc_version", version); put("sr", sr)
+                info?.let { put(ModelPassport.KEY, ModelPassport.record(it)) }
                 generatorStd?.let { put("generator", it.name) }
                 generatorB50?.let { put("generator_b50", it.name) }
                 if (stagedIndex != null) put("index", stagedIndex.name)

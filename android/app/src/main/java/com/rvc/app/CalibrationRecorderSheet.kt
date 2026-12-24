@@ -250,6 +250,7 @@ internal fun CalibrationRecorderSheet(
     }
 
     val busy = stage == RecorderStage.RECORDING || stage == RecorderStage.ANALYZING
+    val pitched = vm?.currentVoice()?.pitched != false
     WhaleSheet(
         title = "声纹标定",
         doneLabel = "关闭",
@@ -271,7 +272,7 @@ internal fun CalibrationRecorderSheet(
                 status = status,
                 onApply = { plan ->
                     onApplyPlan(plan)
-                    status = "已套用「${plan.title}」：移调 ${"%+d".format(plan.pitchShift)} 半音"
+                    status = "已套用「${plan.title}」" + if (pitched) "：移调 ${"%+d".format(plan.pitchShift)} 半音" else "；当前模型没有音高，移调不起作用"
                 },
                 onRedo = { stage = RecorderStage.READY; startRecording() },
                 onDelete = {
