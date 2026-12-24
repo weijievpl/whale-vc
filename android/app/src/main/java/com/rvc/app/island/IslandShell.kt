@@ -35,9 +35,7 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -46,6 +44,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.rvc.app.GlassPalette
+import com.rvc.app.ui.design.WhaleHaptic
+import com.rvc.app.ui.design.rememberWhaleHaptics
 
 /** 拖动窗口的三个时机。位移由宿主按手指的屏幕坐标算，界面层不传坐标。 */
 internal interface IslandGrip {
@@ -114,7 +114,7 @@ internal fun Modifier.islandShell(
  */
 @Composable
 internal fun IslandHandle(grip: IslandGrip, onMoveTo: (IslandPlacementPolicy.Spot) -> Unit, modifier: Modifier = Modifier) {
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberWhaleHaptics()
     val currentGrip by rememberUpdatedState(grip)
     var held by remember { mutableStateOf(false) }
     Box(
@@ -136,7 +136,7 @@ internal fun IslandHandle(grip: IslandGrip, onMoveTo: (IslandPlacementPolicy.Spo
                     down.consume()
                     val active = currentGrip
                     held = true
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    haptics.perform(WhaleHaptic.PICK)
                     active.press()
                     active.drag()
                     try {

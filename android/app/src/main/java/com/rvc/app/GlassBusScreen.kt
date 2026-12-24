@@ -7,16 +7,13 @@ import android.content.pm.PackageManager
 import android.Manifest
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,7 +58,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -71,10 +67,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.rvc.app.ui.design.PressRebound
 import com.rvc.app.ui.design.WhaleGlyphIcon
 import com.rvc.app.ui.design.WhaleGlyph
+import com.rvc.app.ui.design.WhaleHaptic
 import com.rvc.app.ui.design.WhaleStatusTag
 import com.rvc.app.ui.design.WhaleTone
+import com.rvc.app.ui.design.pressRebound
+import com.rvc.app.ui.design.rememberWhaleHaptics
 import androidx.lifecycle.viewmodel.compose.viewModel
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -142,7 +142,7 @@ fun GlassBusScreen(
     val heroClay = GlassPalette.skin == "clay"
     val reduceMotion = LocalGlassReduceMotion.current
     val curRole = roles.firstOrNull { it.modelId == currentRoleId } ?: roles.firstOrNull()
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val haptics = rememberWhaleHaptics()
 
     // T-121：主卡的描边、投影与封面光圈都把渐变留到图层 / 绘制阶段读，启停那 450ms 里整张主卡不逐帧重组。
     val heroBorder = animateColorAsState(
@@ -270,12 +270,6 @@ fun GlassBusScreen(
                             ) {
                                 // ---- 当前音色行（点击前往音色与广场） ----
                                 val roleInteraction = remember { MutableInteractionSource() }
-                                val rolePressed by roleInteraction.collectIsPressedAsState()
-                                val roleScale by animateFloatAsState(
-                                    targetValue = if (rolePressed) .98f else 1f,
-                                    animationSpec = if (reduceMotion) snap() else tween(160),
-                                    label = "bus-role-press",
-                                )
                                 val avatarHalo = animateColorAsState(
                                     targetValue = GlassPalette.busCoverHalo(running = running, fault = heroFault),
                                     animationSpec = if (reduceMotion) snap() else tween(280),
@@ -294,7 +288,7 @@ fun GlassBusScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .graphicsLayer { scaleX = roleScale; scaleY = roleScale }
+                                        .pressRebound(roleInteraction, PressRebound.CARD)
                                         .clickable(
                                             interactionSource = roleInteraction,
                                             indication = null,
@@ -355,19 +349,11 @@ fun GlassBusScreen(
 
                                 // ---- 56dp 一键变声核心主按钮 ----
                                 val goInteraction = remember { MutableInteractionSource() }
-                                val goPressed by goInteraction.collectIsPressedAsState()
-                                val goScale by animateFloatAsState(
-                                    targetValue = if (goPressed) .97f else 1f,
-                                    animationSpec = if (reduceMotion) snap() else tween(
-                                        200, easing = CubicBezierEasing(.3f, 1.5f, .5f, 1f),
-                                    ),
-                                    label = "bus-go-press",
-                                )
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(BusHomeGeometry.CTA_HEIGHT_DP.dp)
-                                        .graphicsLayer { scaleX = goScale; scaleY = goScale }
+                                        .pressRebound(goInteraction, PressRebound.BUTTON)
                                         .heroCtaSurface(running = running, fault = heroFault, shape = GlassPalette.PillShape)
                                         .clickable(
                                             interactionSource = goInteraction,
@@ -375,7 +361,7 @@ fun GlassBusScreen(
                                             onClickLabel = if (running) "停止变声" else if (curRole == null) "打开音色库" else "开始变声",
                                             role = Role.Button,
                                         ) {
-                                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                            haptics.perform(WhaleHaptic.HOLD)
                                             if (running) {
                                                 vm.setHalActive(false)
                                             } else if (curRole == null) {
@@ -430,10 +416,7 @@ fun GlassBusScreen(
                             // T-111：与下面几张卡同一层分组底，开启时只多一圈极淡的主色边 + 右侧 GlassSwitch；
                             // 读屏按「开关」朗读并报告开 / 关状态。
                             val earShape = RoundedCornerShape(GlassPalette.cardRadius().dp)
-                            val toggleEarback = {
-                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                vm.setEarbackEnabled(!earbackEnabled)
-                            }
+                            val toggleEarback = { vm.setEarbackEnabled(!earbackEnabled) }
                             Column(
                                 Modifier
                                     .fillMaxWidth()
@@ -446,7 +429,10 @@ fun GlassBusScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(min = BusHomeGeometry.TOUCH_TARGET_DP.dp)
-                                        .toggleable(value = earbackEnabled, role = Role.Switch) { toggleEarback() }
+                                        .toggleable(value = earbackEnabled, role = Role.Switch) { on ->
+                                            haptics.toggled(on)
+                                            toggleEarback()
+                                        }
                                         .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
@@ -497,7 +483,7 @@ fun GlassBusScreen(
                                             .border(if (selected) 1.dp else .8.dp, GlassPalette.busRoleChipRim(selected), chipShape)
                                             .semantics { this.role = Role.Tab; this.selected = selected }
                                             .clickable {
-                                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                                haptics.picked(already = selected)
                                                 vm.setCurrentRole(role.modelId)
                                             }
                                             // 24dp 封面在 48dp 胶囊里上下各空 12dp，左侧同样空 12dp 才同心。

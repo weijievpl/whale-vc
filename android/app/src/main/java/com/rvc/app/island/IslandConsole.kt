@@ -61,11 +61,9 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -97,7 +95,9 @@ import com.rvc.app.soundboard.SoundboardLibrary
 import com.rvc.app.soundboard.SoundboardMode
 import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
+import com.rvc.app.ui.design.WhaleHaptic
 import com.rvc.app.ui.design.WhaleTitaniumEasterEggHost
+import com.rvc.app.ui.design.rememberWhaleHaptics
 import top.yukonga.miuix.kmp.basic.Text
 
 /** 当前应显示的状态行：未过期的瞬态通知优先，过期后由一次性定时器 compare-and-clear。 */
@@ -168,7 +168,7 @@ internal fun IslandConsole(
     val statusLine = islandStatusLine(state)
     val soundSlots by SoundboardLibrary.slots.collectAsState()
     val context = LocalContext.current
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberWhaleHaptics()
     val open = state.expanded
 
     WhaleTitaniumEasterEggHost(
@@ -209,7 +209,7 @@ internal fun IslandConsole(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IslandEngineButton(running = state.engineRunning, stateText = islandStateDescription(state)) {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        haptics.perform(WhaleHaptic.HOLD)
                         onCommand(IslandCommand.ToggleEngine)
                     }
                     Spacer(Modifier.width(8.dp))
@@ -262,7 +262,7 @@ internal fun IslandConsole(
                         warning = true,
                         stateText = IslandConsoleLayout.bypassStateDescription(state.bypass),
                     ) {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        haptics.perform(WhaleHaptic.HOLD)
                         onCommand(IslandCommand.ToggleBypass)
                     }
                     Spacer(Modifier.width(4.dp))
@@ -274,7 +274,7 @@ internal fun IslandConsole(
                         warning = false,
                         stateText = IslandConsoleLayout.earbackStateDescription(state.earbackEnabled),
                     ) {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        haptics.toggled(!state.earbackEnabled)
                         onCommand(IslandCommand.SetEarbackEnabled(!state.earbackEnabled))
                     }
                     // 音色：左右滑到面板边缘才被裁掉，看得出还有更多。
@@ -293,7 +293,7 @@ internal fun IslandConsole(
                             items(state.voiceRoles) { (id, name) ->
                                 val selected = id == state.voiceName || name == state.voiceName
                                 ActionPill(name, selected = selected, selectable = true) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    haptics.picked(already = selected)
                                     onCommand(IslandCommand.SelectVoice(id))
                                 }
                             }
@@ -311,11 +311,11 @@ internal fun IslandConsole(
                             effect.name,
                             Modifier.weight(1f, fill = false),
                             onPlay = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                haptics.perform(WhaleHaptic.PICK)
                                 playIslandPad(context, effect.slot, duck = false)
                             },
                             onDuck = {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                haptics.perform(WhaleHaptic.HOLD)
                                 playIslandPad(context, effect.slot, duck = true)
                             },
                         )

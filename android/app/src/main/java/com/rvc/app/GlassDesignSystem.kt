@@ -1,13 +1,11 @@
 package com.rvc.app
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,7 +31,6 @@ import androidx.compose.ui.draw.CacheDrawScope
 import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -42,6 +39,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rvc.app.ui.design.PressRebound
+import com.rvc.app.ui.design.pressRebound
 import top.yukonga.miuix.kmp.basic.Text
 
 /** 渐变中的底色只在绘制阶段读。 */
@@ -63,13 +62,7 @@ fun GlassPrimaryButton(
     modifier: Modifier = Modifier,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
     val reduceMotion = LocalGlassReduceMotion.current
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) .97f else 1f,
-        animationSpec = if (reduceMotion) snap() else tween(160),
-        label = "primary-button-press",
-    )
     val background = animateColorAsState(
         targetValue = when {
             !enabled -> GlassPalette.SurfaceAlt
@@ -83,7 +76,7 @@ fun GlassPrimaryButton(
         modifier = modifier
             .fillMaxWidth()
             .height(GlassPalette.Compact.PrimaryButtonHeight.dp)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .pressRebound(interaction, PressRebound.BUTTON)
             .clip(GlassPalette.PillShape)
             .drawCached(background, ButtonFillDraw)
             .semantics {

@@ -122,7 +122,7 @@ class WorkshopAndScenesTest {
         assertTrue(card.contains(".selectableGroup()") && card.contains("selected = preset.id == activePreset?.id"))
         for (part in listOf("private fun SceneTile(", "private fun SceneRow(")) {
             val body = rack.substringAfter(part).substringBefore("\n}\n")
-            assertTrue("$part 读屏知道选没选中", body.contains(".selectable(selected = selected, role = Role.RadioButton, onClick = onClick)"))
+            assertTrue("$part 读屏知道选没选中，换到另一款才震", Regex("\\.selectable\\(selected = selected, [^\\n]*role = Role\\.RadioButton\\) \\{\\n\\s+haptics\\.picked\\(already = selected\\)\\n\\s+onClick\\(\\)\\n").containsMatchIn(body))
             assertTrue("$part 选中时打勾，不只靠颜色", body.contains("WhaleGlyphIcon(WhaleGlyph.CHECK,"))
             assertTrue("$part 热区不小于 48dp", body.contains("heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp)"))
         }

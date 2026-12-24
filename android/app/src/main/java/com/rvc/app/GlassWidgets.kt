@@ -2,7 +2,6 @@ package com.rvc.app
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
@@ -15,7 +14,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,10 +53,11 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.rvc.app.ui.design.PressRebound
+import com.rvc.app.ui.design.pressRebound
 import top.yukonga.miuix.kmp.basic.Text
 
 /**
@@ -596,13 +595,6 @@ fun FlowNode(
     val clay = GlassPalette.skin == "clay"
     val light = GlassPalette.themeMode == "light"
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (pressed && onClick != null) .93f else 1f,
-        animationSpec = if (reduceMotion) snap() else tween(160, easing = CubicBezierEasing(.3f, 1.5f, .5f, 1f)),
-        label = "flow-node-press-$label",
-    )
-
     val nodeBorder = animateColorAsState(
         targetValue = when (state) {
             FlowNodeState.Active -> GlassPalette.Ok
@@ -646,7 +638,7 @@ fun FlowNode(
     Column(
         modifier = Modifier
             .width(58.dp)
-            .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
+            .pressRebound(interaction, PressRebound.SMALL)
             .then(
                 if (onClick != null) Modifier.clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
                 else Modifier,

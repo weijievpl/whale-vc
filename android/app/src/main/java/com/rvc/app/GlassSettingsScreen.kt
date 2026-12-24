@@ -5,9 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -16,7 +14,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,10 +46,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import com.rvc.app.ui.design.PressRebound
 import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
 import com.rvc.app.ui.design.WhaleStatusTag
 import com.rvc.app.ui.design.WhaleTone
+import com.rvc.app.ui.design.pressRebound
+import com.rvc.app.ui.design.rememberWhaleHaptics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.CacheDrawScope
 import androidx.compose.ui.draw.DrawResult
@@ -68,7 +68,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -984,6 +983,7 @@ private fun M3EngineChoice(
     modifier: Modifier = Modifier,
 ) {
     val active = value == selected
+    val haptics = rememberWhaleHaptics()
     val shape = RoundedCornerShape(GlassPalette.wellRadius().dp)
     Column(
         modifier = modifier
@@ -993,7 +993,10 @@ private fun M3EngineChoice(
             .border(if (active) 0.dp else 0.8.dp, if (active) androidx.compose.ui.graphics.Color.Transparent else GlassPalette.rowDivider(), shape)
             // 阶段 2-3：单选组语义（读屏报告「已选中」），最小 48dp 触控高度。
             .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
-            .selectable(selected = active, role = Role.RadioButton) { onSelect(value) }
+            .selectable(selected = active, role = Role.RadioButton) {
+                haptics.picked(already = active)
+                onSelect(value)
+            }
             .padding(horizontal = 8.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -1086,6 +1089,7 @@ private fun SettingsSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     last: Boolean = false,
 ) {
+    val haptics = rememberWhaleHaptics()
     Column(Modifier.fillMaxWidth()) {
         Row(
             // 与分组列表的开关行（WhaleSwitchRow）同一套：整行可点、整行是读屏唯一的开关，上下各 8dp + 48dp 开关。
@@ -1095,7 +1099,10 @@ private fun SettingsSwitchRow(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     role = Role.Switch,
-                    onValueChange = onCheckedChange,
+                    onValueChange = { on ->
+                        haptics.toggled(on)
+                        onCheckedChange(on)
+                    },
                 )
                 .padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1504,19 +1511,12 @@ private fun RowScope.SkinCard(
     val cardRadDp = GlassPalette.cardRadius().dp
     val cardShape = RoundedCornerShape(cardRadDp)
     val interaction = remember(id) { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) .96f else 1f,
-        animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(
-            240, easing = androidx.compose.animation.core.CubicBezierEasing(.3f, 1.4f, .5f, 1f),
-        ),
-        label = "skin-card-press-$id",
-    )
+    val haptics = rememberWhaleHaptics()
     val selectedRim = GlassPalette.selectedGlassRim()
     Column(
         modifier = Modifier
             .weight(1f)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .pressRebound(interaction, PressRebound.BUTTON)
             .then(
                 when (GlassPalette.skin) {
                     "frost" -> Modifier
@@ -1538,6 +1538,7 @@ private fun RowScope.SkinCard(
             .materialPress(cardShape, interaction, rim = 1.5.dp)
             // 阶段 2-3：三套皮肤是单选组，读屏报告选中态。
             .selectable(selected = on, interactionSource = interaction, indication = null, role = Role.RadioButton) {
+                haptics.picked(already = on)
                 onPick(id)
             }
             .padding(8.dp),

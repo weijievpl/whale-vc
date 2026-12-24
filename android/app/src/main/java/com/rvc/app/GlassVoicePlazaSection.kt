@@ -25,9 +25,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,8 +34,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kyant.capsule.ContinuousRoundedRectangle
 import com.kyant.capsule.continuities.G2Continuity
 import com.rvc.app.ui.design.WhaleGlassCard
+import com.rvc.app.ui.design.WhaleHaptic
 import com.rvc.app.ui.design.WhaleSectionHeader
 import com.rvc.app.ui.design.WhaleTokens
+import com.rvc.app.ui.design.rememberWhaleHaptics
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
@@ -58,7 +58,7 @@ internal fun GlassVoicePlazaSection(
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val haptic = LocalHapticFeedback.current
+    val haptics = rememberWhaleHaptics()
     val plaza by VoicePlazaController.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
@@ -266,7 +266,7 @@ internal fun GlassVoicePlazaSection(
                                         enabled = !anyBusy || matchedRole != null,
                                         role = Role.Button,
                                     ) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        haptics.perform(WhaleHaptic.PICK)
                                         if (matchedRole != null) {
                                             onUseRole(matchedRole.modelId)
                                         } else if (!anyBusy) {

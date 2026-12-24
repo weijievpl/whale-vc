@@ -88,6 +88,14 @@ class WhaleHaptics internal constructor(private val view: View) {
         }
         view.performHapticFeedback(WhaleHapticPolicy.constant(kind, Build.VERSION.SDK_INT))
     }
+
+    /** 开关拨到了哪一边，就给哪一边的手感。 */
+    fun toggled(on: Boolean) = perform(if (on) WhaleHaptic.ON else WhaleHaptic.OFF)
+
+    /** 点了单选里的一项；点的就是正在用的那一项时不震。 */
+    fun picked(already: Boolean) {
+        if (!already) perform(WhaleHaptic.PICK)
+    }
 }
 
 @Composable

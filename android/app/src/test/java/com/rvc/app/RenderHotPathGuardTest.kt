@@ -68,12 +68,16 @@ class RenderHotPathGuardTest {
         assertTrue(src("MaterialSurface.kt").contains("if (GlassPalette.flatMaterial()) compositingStrategy = CompositingStrategy.ModulateAlpha"))
     }
 
-    /** 外壳包着五个页面：切页、切主题、键盘升降都不能让它逐帧重组。 */
+    /** 外壳包着五个页面：切页、换外观、键盘升降都不能让它逐帧重组。 */
     @Test fun theShellNeverRecomposesPerFrame() {
         val shell = src("GlassAppShell.kt")
         assertTrue(shell.contains("fadeTo(PageFadePolicy.alpha(presence.value))"))
-        assertTrue("组合里只问要不要这一层", shell.contains("val revealing by remember { derivedStateOf { revealProgress.value < 0.999f } }"))
-        assertEquals("过渡进度只在那一问和图层里各读一次", 2, shell.occurrences("revealProgress.value"))
+        assertFalse("换外观的进度不进外壳", Regex("looks\\.(?:progress|old)").containsMatchIn(shell))
+        val cover = src("LookFade.kt").substringAfter("internal fun OldLookCover(").substringBefore("\n}\n")
+        assertTrue("组合里只问有没有旧画面，没有就整层不存在", cover.contains("val old = fader.old ?: return\n"))
+        assertEquals("过渡进度只在旧画面自己的图层里读一次", 1, cover.occurrences("fader.progress"))
+        assertTrue(cover.indexOf(".graphicsLayer {") in 0 until cover.indexOf("fader.progress"))
+        assertTrue(cover.indexOf("fader.progress") < cover.indexOf(".drawBehind {"))
         for (banned in listOf("animateColorAsState", "updateCoverAccent", "vm.roles.collectAs", "vm.currentRoleId.collectAs", "WindowInsets.ime.getBottom(")) {
             assertFalse("外壳里不能有 $banned", shell.contains(banned))
         }

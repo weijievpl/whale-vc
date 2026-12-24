@@ -58,6 +58,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rvc.app.ui.design.PressRebound
+import com.rvc.app.ui.design.WhaleHaptic
+import com.rvc.app.ui.design.pressRebound
+import com.rvc.app.ui.design.rememberWhaleHaptics
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import top.yukonga.miuix.kmp.basic.Text
@@ -110,6 +114,7 @@ internal fun WhaleButton(
     }
     val fade = if (enabled) 1f else 0.45f
     val interaction = remember { MutableInteractionSource() }
+    val haptics = rememberWhaleHaptics()
     Box(
         modifier
             .heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
@@ -120,13 +125,17 @@ internal fun WhaleButton(
                 enabled = enabled,
                 role = Role.Button,
                 onClickLabel = onClickLabel,
-                onClick = onClick,
-            ),
+            ) {
+                // 一屏最多一颗主按钮，只有它按下去带触感；次要按钮只有回弹，不处处都震。
+                if (style == WhaleButtonStyle.PRIMARY) haptics.perform(WhaleHaptic.PICK)
+                onClick()
+            },
         propagateMinConstraints = true,
         contentAlignment = Alignment.Center,
     ) {
         Box(
             Modifier
+                .pressRebound(interaction, PressRebound.BUTTON)
                 .requiredHeightIn(min = tier.visualDp.dp)
                 .clip(shape)
                 .background(bg.copy(alpha = bg.alpha * fade))

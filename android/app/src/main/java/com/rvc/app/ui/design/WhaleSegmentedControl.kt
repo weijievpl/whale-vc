@@ -106,6 +106,7 @@ internal fun WhaleSegmentedControl(
     role: Role = Role.Tab,
     onClickLabel: (String) -> String = { "切换到$it" },
 ) {
+    val haptics = rememberWhaleHaptics()
     Row(
         modifier.fillMaxWidth().whaleSegmentTrack(labels.size, selectedIndex).selectableGroup(),
         verticalAlignment = Alignment.CenterVertically,
@@ -124,7 +125,10 @@ internal fun WhaleSegmentedControl(
                         enabled = enabled,
                         role = role,
                         onClickLabel = onClickLabel(label),
-                    ) { onSelect(index) }
+                    ) {
+                        haptics.picked(already = active)
+                        onSelect(index)
+                    }
                     .padding(horizontal = WhaleTokens.Spacing.sm.dp),
                 contentAlignment = Alignment.Center,
             ) {

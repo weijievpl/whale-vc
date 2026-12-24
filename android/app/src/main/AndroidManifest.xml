@@ -62,8 +62,10 @@
         <uses-native-library android:name="vendor.qti.hardware.dsp-V1-ndk.so" android:required="false" />
 
         <!-- P2:Compose + Miuix 新 UI 入口(launcher) -->
+        <!-- uiMode：系统切换深浅时不重建页面，由界面自己换外观并带过渡，打开着的页面和滚动位置都留着。 -->
         <activity
             android:name=".RvcComposeActivity"
+            android:configChanges="uiMode"
             android:exported="true"
             android:launchMode="singleTop">
             <intent-filter>

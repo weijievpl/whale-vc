@@ -32,10 +32,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -160,7 +158,7 @@ fun WhaleTitaniumEasterEggHost(
             runCatching { RuntimeShader(WhaleTitaniumEasterEggPolicy.TITANIUM_AGSL) }.getOrNull()
         } else null
     }
-    val haptic = LocalHapticFeedback.current
+    val haptics = rememberWhaleHaptics()
     val scope = rememberCoroutineScope()
     var hostWidthPx by remember { mutableFloatStateOf(1f) }
     var hostHeightPx by remember { mutableFloatStateOf(1f) }
@@ -219,7 +217,7 @@ fun WhaleTitaniumEasterEggHost(
                                 delay(WhaleTitaniumEasterEggPolicy.LONG_PRESS_MS)
                                 unlocked = true
                                 active = true
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                haptics.perform(WhaleHaptic.HOLD)
                             }
                             try {
                                 while (true) {

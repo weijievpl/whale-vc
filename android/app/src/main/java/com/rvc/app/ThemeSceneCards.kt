@@ -4,8 +4,10 @@
  */
 package com.rvc.app
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +23,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,8 +34,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.rvc.app.ui.design.PressRebound
 import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
+import com.rvc.app.ui.design.pressRebound
+import com.rvc.app.ui.design.rememberWhaleHaptics
 import top.yukonga.miuix.kmp.basic.Text
 
 /** 【T-119】浅色 / 深色各一张海景卡（画法出自 Astra 的 T-112 提案），点一张就固定成那种模式。 */
@@ -53,11 +59,17 @@ internal fun ThemeSceneCards(themeMode: String, onPick: (String) -> Unit) {
 @Composable
 private fun ThemeSceneCard(day: Boolean, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val shape = RoundedCornerShape(GlassPalette.cardRadius().dp)
+    val haptics = rememberWhaleHaptics()
+    val interaction = remember { MutableInteractionSource() }
     Column(
         modifier
+            .pressRebound(interaction, PressRebound.CARD)
             .whaleGroupSurface()
             .then(if (selected) Modifier.border(2.dp, GlassPalette.PrimaryInk, shape) else Modifier)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
+            .selectable(selected = selected, interactionSource = interaction, indication = LocalIndication.current, role = Role.RadioButton) {
+                haptics.picked(already = selected)
+                onClick()
+            },
     ) {
         Spacer(Modifier.fillMaxWidth().height(SettingsGeometry.SCENE_HEIGHT_DP.dp).seascape(day))
         Row(

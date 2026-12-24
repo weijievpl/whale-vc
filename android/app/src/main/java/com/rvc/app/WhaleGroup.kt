@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
+import com.rvc.app.ui.design.rememberWhaleHaptics
 import top.yukonga.miuix.kmp.basic.Text
 
 /**
@@ -184,11 +185,15 @@ internal fun WhaleSwitchRow(
     enabled: Boolean = true,
     last: Boolean = false,
 ) {
+    val haptics = rememberWhaleHaptics()
     Column(modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth()
                 .heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp)
-                .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+                .toggleable(value = checked, enabled = enabled, role = Role.Switch) { on ->
+                    haptics.toggled(on)
+                    onCheckedChange(on)
+                }
                 .padding(horizontal = WhaleGroupPolicy.ROW_PADDING_H_DP.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

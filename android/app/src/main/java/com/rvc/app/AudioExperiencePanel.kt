@@ -83,6 +83,7 @@ import com.rvc.app.soundboard.SoundboardMode
 import com.rvc.app.soundboard.SoundboardStore
 import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
+import com.rvc.app.ui.design.rememberWhaleHaptics
 import com.rvc.app.ui.design.whaleSegmentTrack
 import com.rvc.app.vinyl.LocalTrackStreamer
 import com.rvc.app.vinyl.VinylMediaBridge
@@ -514,6 +515,7 @@ private fun RoleReferenceProfiler.Profile.trustedHz(): Int? = refF0Hz.takeIf { i
 private fun TargetPitchRow(selectedHz: Int?, onPick: (Int) -> Unit) {
     val targets = VoiceprintCard.TARGETS
     val selectedIndex = targets.indexOfFirst { it.second == selectedHz }
+    val haptics = rememberWhaleHaptics()
     Row(Modifier.fillMaxWidth().whaleSegmentTrack(targets.size, selectedIndex).selectableGroup()) {
         targets.forEachIndexed { index, (label, hz) ->
             val active = index == selectedIndex
@@ -526,7 +528,10 @@ private fun TargetPitchRow(selectedHz: Int?, onPick: (Int) -> Unit) {
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         role = Role.RadioButton,
-                        onClick = { onPick(hz) },
+                        onClick = {
+                            haptics.picked(already = active)
+                            onPick(hz)
+                        },
                     )
                     .padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -733,10 +738,14 @@ private fun decodeCover(bytes: ByteArray): ImageBitmap? = BitmapFactory.decodeBy
 /** 卡片里的一行开关：整行都能点，读屏念「名称 + 说明 + 开关状态」一次，右侧开关本体不再重复念。 */
 @Composable
 private fun PanelSwitchRow(title: String, note: String?, on: Boolean, onChange: (Boolean) -> Unit) {
+    val haptics = rememberWhaleHaptics()
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp)
-            .toggleable(value = on, role = Role.Switch, onValueChange = onChange),
+            .toggleable(value = on, role = Role.Switch) { next ->
+                haptics.toggled(next)
+                onChange(next)
+            },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

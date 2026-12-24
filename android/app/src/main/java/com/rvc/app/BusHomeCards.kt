@@ -33,10 +33,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -57,6 +55,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rvc.app.nativeengine.VoiceParamDefaults
 import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
+import com.rvc.app.ui.design.WhaleHapticPolicy
+import com.rvc.app.ui.design.rememberWhaleHaptics
 import top.yukonga.miuix.kmp.basic.Text
 
 private val HeroGlowDraw: CacheDrawScope.(Float) -> DrawResult = { radiusDp ->
@@ -185,7 +185,7 @@ private fun VoiceDialControl(
     onChange: (Float) -> Unit,
     modifier: Modifier,
 ) {
-    val haptic = LocalHapticFeedback.current
+    val haptics = rememberWhaleHaptics()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val held by rememberUpdatedState(value)
     val send by rememberUpdatedState(onChange)
@@ -212,10 +212,11 @@ private fun VoiceDialControl(
                         change.consume()
                         live.floatValue = dial.moved(live.floatValue, if (rtl) -delta else delta, size.width.toFloat())
                         val next = dial.snap(live.floatValue)
+                        val felt = WhaleHapticPolicy.whileSliding(sent.floatValue, next, dial.min, dial.max, dial.step)
                         // 只在跨过一格时写一次设置，不随每个触摸点重复提交。
                         if (dial.differs(next, sent.floatValue)) {
                             sent.floatValue = next
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            felt?.let(haptics::perform)
                             send(next)
                         }
                     }

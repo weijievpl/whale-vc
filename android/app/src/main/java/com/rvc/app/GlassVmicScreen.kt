@@ -6,6 +6,7 @@ import com.rvc.app.ui.design.WhaleGlyphIcon
 import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleSegmentPolicy
 import com.rvc.app.ui.design.whaleSegmentTrack
+import com.rvc.app.ui.design.rememberWhaleHaptics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -144,6 +145,7 @@ private fun VmicSheetBody(vm: RvcViewModel) {
 
         // ===== 模式：Shizuku | Root | 仅试听（短标签分段，任何字号下都不截断） =====
         val modeIndex = VmicChannelPolicy.MODES.indexOfFirst { it.first == injectMode }
+        val haptics = rememberWhaleHaptics()
         Row(Modifier.fillMaxWidth().whaleSegmentTrack(VmicChannelPolicy.MODES.size, modeIndex)) {
             VmicChannelPolicy.MODES.forEach { (mode, title) ->
                 val selected = injectMode == mode
@@ -153,7 +155,10 @@ private fun VmicSheetBody(vm: RvcViewModel) {
                         .heightIn(min = WhaleSegmentPolicy.CELL_HEIGHT_DP.dp)
                         .clip(GlassPalette.PillShape)
                         .semantics { role = Role.Tab; this.selected = selected }
-                        .clickable(enabled = !injectOpening) { vm.setInjectMode(mode) },
+                        .clickable(enabled = !injectOpening) {
+                            haptics.picked(already = selected)
+                            vm.setInjectMode(mode)
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(

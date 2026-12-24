@@ -11,8 +11,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -50,7 +50,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -66,9 +65,12 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.rvc.app.ui.design.PressRebound
 import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
 import com.rvc.app.ui.design.WhaleSegmentedControl
+import com.rvc.app.ui.design.pressRebound
+import com.rvc.app.ui.design.rememberWhaleHaptics
 import top.yukonga.miuix.kmp.basic.Text
 import kotlin.math.sign
 
@@ -427,15 +429,10 @@ fun GlassSwitch(
     onChange: (Boolean) -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
+    val haptics = rememberWhaleHaptics()
     val reduceMotion = LocalGlassReduceMotion.current
     val clay = GlassPalette.skin == "clay"
 
-    val pressScale by animateFloatAsState(
-        targetValue = if (pressed) .94f else 1f,
-        animationSpec = GlassMotion.press(reduceMotion),
-        label = "switch-press",
-    )
     // 拨动只改两套渐变的浓淡，不重组；停用时整条是半透明的，两套叠在一起会忽深忽浅，直接切换。
     val lit = animateFloatAsState(
         targetValue = if (on) 1f else 0f,
@@ -444,7 +441,8 @@ fun GlassSwitch(
     )
     val thumbX = animateDpAsState(
         targetValue = if (on) 23.dp else 3.dp,
-        animationSpec = GlassMotion.snappy(reduceMotion),
+        // 滑到头会多冲约 1dp 再弹回来，两头各有 3dp 的余地，不会冲出轨道。
+        animationSpec = GlassMotion.press(reduceMotion),
         label = "switch-thumb-x",
     )
 
@@ -452,12 +450,15 @@ fun GlassSwitch(
         modifier = Modifier
             .width(50.dp)
             .height(48.dp)
-            .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
+            .pressRebound(interaction, PressRebound.SMALL)
             .semantics {
                 role = Role.Switch
                 stateDescription = if (on) "已开启" else "已关闭"
             }
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled) { onChange(!on) }
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled) {
+                haptics.toggled(!on)
+                onChange(!on)
+            }
             .debugBounds("switch", BuildConfig.DEBUG),
         contentAlignment = Alignment.Center,
     ) {
@@ -625,11 +626,17 @@ private fun ScenePresetCard(activePreset: EchidnaRackPresets.Preset?, onPick: (E
 @Composable
 private fun SceneTile(title: String, art: AstraArt, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val shape = RoundedCornerShape(GlassPalette.cardRadius().dp)
+    val haptics = rememberWhaleHaptics()
+    val interaction = remember { MutableInteractionSource() }
     Column(
         modifier
+            .pressRebound(interaction, PressRebound.CARD)
             .whaleGroupSurface()
             .then(if (selected) Modifier.border(2.dp, GlassPalette.PrimaryInk, shape) else Modifier)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
+            .selectable(selected = selected, interactionSource = interaction, indication = LocalIndication.current, role = Role.RadioButton) {
+                haptics.picked(already = selected)
+                onClick()
+            },
     ) {
         Box(Modifier.fillMaxWidth()) {
             AstraArtwork(art, Modifier.fillMaxWidth().height(RackGeometry.SCENE_ART_HEIGHT_DP.dp))
@@ -661,11 +668,15 @@ private fun SceneTile(title: String, art: AstraArt, selected: Boolean, onClick: 
 /** 「全部」里的一行：名字 + 一句话说明，选中打勾。 */
 @Composable
 private fun SceneRow(preset: EchidnaRackPresets.Preset, selected: Boolean, onClick: () -> Unit) {
+    val haptics = rememberWhaleHaptics()
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .selectable(selected = selected, role = Role.RadioButton) {
+                haptics.picked(already = selected)
+                onClick()
+            }
             .padding(horizontal = RackGeometry.CARD_PADDING_DP.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),

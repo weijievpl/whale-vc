@@ -96,8 +96,9 @@ class CalibrationPrompterTest {
         assertTrue("波形在绘制阶段读帧时钟与真实电平", wave.contains("wave.elapsedMs()") && wave.contains("ring.fromNewest(back)"))
         assertFalse("零模糊", sheet.contains("blur(") || sheet.contains("Haze") || sheet.contains("layerBackdrop"))
         val button = sheet.substringAfter("private fun RecordButton(").substringBefore("\n}\n")
-        assertTrue("红色大胶囊 ≥56dp，按压在 graphicsLayer 里",
-            button.contains("heightIn(min = 60.dp)") && button.contains("GlassPalette.recordButtonFill()") && button.contains("scaleX = scale.value"))
+        assertTrue("红色大胶囊 ≥56dp，按压回弹走全站同一个（只在图层里读）",
+            button.contains("heightIn(min = 60.dp)") && button.contains("GlassPalette.recordButtonFill()") && button.contains(".pressRebound(interaction, PressRebound.BUTTON)"))
+        assertFalse("录音按钮不震：一震就录进声纹里了", button.contains("aptic"))
         val dispose = sheet.substringAfter("DisposableEffect(Unit) {").substringBefore("\n    }\n")
         assertTrue("关闭 / 离开页面即停录", dispose.contains("cancelled.set(true)") && dispose.contains("job?.cancel()"))
         assertTrue("实时变声开启即停录", sheet.contains("if (!canCalibrate && stage == RecorderStage.RECORDING) stopRecording("))
