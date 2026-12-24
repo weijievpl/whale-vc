@@ -196,13 +196,14 @@ internal fun GlassRealModelScreen(
     }
     val pthPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            pthUri = uri
             pthName = runCatching {
                 context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                     val col = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
                     if (c.moveToFirst() && col >= 0) c.getString(col) else null
                 }
             }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "model.pth"
+            // 在这里选了压缩包也行：索引在包里自己找，不用再问。
+            if (pthName.endsWith(".zip", ignoreCase = true)) vm.importRole(uri) else pthUri = uri
         }
     }
     val indexPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->

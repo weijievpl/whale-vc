@@ -28,6 +28,8 @@ data class ModelPassport(
     val indexVectors: Int = 0,
     /** 导入时记过体检结果；内置音色和旧版导入的没有。 */
     val recorded: Boolean = true,
+    /** 导入时带了索引、却没用上的原因。 */
+    val indexNote: String? = null,
 ) {
     data class Row(val label: String, val value: String, val note: String? = null)
 
@@ -52,6 +54,7 @@ data class ModelPassport(
         add(
             when {
                 indexVectors > 0 -> Row("检索索引", String.format(Locale.ROOT, "%,d 条", indexVectors))
+                indexVectors == 0 && indexNote != null -> Row("检索索引", "没用上", indexNote)
                 indexVectors == 0 -> Row("检索索引", "没有", "导入时选上 .index 才有音色度可调")
                 else -> Row("检索索引", "读不出来", "删除后重新导入可以修复")
             },
@@ -69,17 +72,19 @@ data class ModelPassport(
     companion object {
         /** manifest 里放体检记录的键；版本和采样率 manifest 本来就有。 */
         const val KEY = "traits"
+        private const val MAX_NOTE = 120
         private val contentVec = setOf("contentvec", "contentvec_base", "hubert", "hubert_base")
 
         fun of(info: PthImport.Info): ModelPassport = ModelPassport(
             info.version, info.sr, pitched = info.f0 != 0, vocoder = info.vocoder, speakers = info.trained, embedder = info.embedder,
         )
 
-        fun record(info: PthImport.Info): JSONObject = JSONObject().apply {
+        fun record(info: PthImport.Info, indexNote: String? = null): JSONObject = JSONObject().apply {
             put("f0", info.f0)
             put("vocoder", info.vocoder)
             put("speakers", info.trained)
             info.embedder?.let { put("embedder", it) }
+            indexNote?.let { put("index_note", it.take(MAX_NOTE)) }
         }
 
         /** 从角色包的 manifest 里读（字段和引擎打开角色时读的一样）。旧格式的角色，或者版本、采样率写得不对的，返回 null。 */
@@ -99,6 +104,7 @@ data class ModelPassport(
                 embedder = traits?.optString("embedder").orEmpty().ifEmpty { null },
                 indexVectors = if (index.isEmpty()) 0 else vectorsIn(dir, index),
                 recorded = traits != null,
+                indexNote = traits?.optString("index_note").orEmpty().ifEmpty { null },
             )
         }
 

@@ -798,9 +798,9 @@ internal fun ImportChooserDialog(onPth: () -> Unit, onZip: () -> Unit, onBatch: 
         secondary = WhaleDialogAction("取消", onClick = onDismiss),
     ) {
         WhaleButton("RVC 模型 .pth（可再选同名 .index）", onClick = { onDismiss(); onPth() }, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE)
-        WhaleButton("角色包 .zip", onClick = { onDismiss(); onZip() }, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE)
+        WhaleButton("压缩包 .zip（模型和索引自动配对）", onClick = { onDismiss(); onZip() }, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE)
         WhaleButton(
-            "批量导入（多选 .pth / .zip，排队转换）",
+            "批量导入（多选 .pth / .index / .zip）",
             onClick = { onDismiss(); onBatch() },
             Modifier.fillMaxWidth(),
             tier = WhaleButtonTier.LARGE,

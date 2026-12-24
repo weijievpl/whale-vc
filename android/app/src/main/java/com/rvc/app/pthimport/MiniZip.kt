@@ -13,6 +13,7 @@ package com.rvc.app.pthimport
  *     超限直接抛 IllegalArgumentException，不读内容；另加目录过大与目录越界检查。
  *  3. 上游 entries 是构造时解析的 val、Entry 字段名为 lho；此处按 M2 骨架改为
  *     entries() 函数（结果惰性缓存，只解析一次）与 Entry.offset 字段，语义不变。
+ *  4. T-133：条目名不是 UTF-8 时按 GB18030 读（见 [decodeName]），认出加了密码的条目，可直接按条目打开。
  * 其余逻辑（EOCD/EOCD64 定位、ZIP64 额外字段、stored/deflate）照搬上游。
  * 本项目以 GNU General Public License v3.0 发布；本文件同样遵循 GPL-3.0。
  * 完整许可证见仓库根目录 LICENSE。
@@ -24,6 +25,8 @@ import java.io.InputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.charset.Charset
+import java.util.zip.CRC32
 import java.util.zip.Inflater
 import java.util.zip.InflaterInputStream
 
@@ -41,9 +44,30 @@ class MiniZip(private val file: File) : AutoCloseable {
         const val MAX_ENTRIES = 65_536
         /** 单条目解压后大小上限 2 GiB（与 SafeZipInstaller 展开总量上限对齐）。 */
         const val MAX_ENTRY_BYTES = 2L * 1024 * 1024 * 1024
+
+        /**
+         * 条目名的编码。标明是 UTF-8 的、本来就合乎 UTF-8 的照 UTF-8 读；其余按 GB18030 读——
+         * 中文 Windows 自带的压缩和不少老工具写中文名用的就是它，硬当 UTF-8 读会变成一串问号。
+         */
+        internal fun decodeName(raw: ByteArray, markedUtf8: Boolean): String {
+            if (markedUtf8) return String(raw, Charsets.UTF_8)
+            return try {
+                Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(raw)).toString()
+            } catch (_: java.nio.charset.CharacterCodingException) {
+                String(raw, runCatching { Charset.forName("GB18030") }.getOrDefault(Charsets.UTF_8))
+            }
+        }
     }
 
-    data class Entry(val name: String, val method: Int, val csize: Long, val size: Long, val offset: Long)
+    data class Entry(
+        val name: String,
+        val method: Int,
+        val csize: Long,
+        val size: Long,
+        val offset: Long,
+        /** 加了密码：能看到名字，内容读不出来。 */
+        val encrypted: Boolean = false,
+    )
 
     private fun buf(pos: Long, n: Int): ByteBuffer {
         val a = ByteArray(n)
@@ -79,6 +103,7 @@ class MiniZip(private val file: File) : AutoCloseable {
         var p = 0
         repeat(count.toInt()) {
             require(cd.getInt(p) == 0x02014b50) { "zip 目录项损坏" }
+            val flags = cd.getShort(p + 8).toInt()
             val method = cd.getShort(p + 10).toInt() and 0xffff
             var cs = cd.getInt(p + 20).toLong() and 0xffffffffL
             var us = cd.getInt(p + 24).toLong() and 0xffffffffL
@@ -86,7 +111,8 @@ class MiniZip(private val file: File) : AutoCloseable {
             val xl = cd.getShort(p + 30).toInt() and 0xffff
             val cl = cd.getShort(p + 32).toInt() and 0xffff
             var lho = cd.getInt(p + 42).toLong() and 0xffffffffL
-            val name = String(ByteArray(nl).also { a -> cd.position(p + 46); cd.get(a) }, Charsets.UTF_8)
+            val rawName = ByteArray(nl).also { a -> cd.position(p + 46); cd.get(a) }
+            var name = decodeName(rawName, flags and 0x800 != 0)
             var x = p + 46 + nl; val xe = x + xl
             while (x + 4 <= xe) {
                 val id = cd.getShort(x).toInt() and 0xffff; val sz = cd.getShort(x + 2).toInt() and 0xffff
@@ -96,9 +122,13 @@ class MiniZip(private val file: File) : AutoCloseable {
                     if (cs == 0xffffffffL) { cs = cd.getLong(q); q += 8 }
                     if (lho == 0xffffffffL) { lho = cd.getLong(q) }
                 }
+                // WinRAR 等把 UTF-8 名字另放一份，前 5 字节是版本和原名的校验值，对得上才用。
+                if (id == 0x7075 && sz > 5 && x + 4 + sz <= xe && cd.getInt(x + 5) == CRC32().apply { update(rawName) }.value.toInt()) {
+                    name = String(ByteArray(sz - 5).also { a -> cd.position(x + 9); cd.get(a) }, Charsets.UTF_8)
+                }
                 x += 4 + sz
             }
-            list += Entry(name, method, cs, us, lho)
+            list += Entry(name, method, cs, us, lho, encrypted = flags and 1 != 0)
             p += 46 + nl + xl + cl
         }
         return list
@@ -140,10 +170,12 @@ class MiniZip(private val file: File) : AutoCloseable {
         return e.offset + 30 + (h.getShort(26).toInt() and 0xffff) + (h.getShort(28).toInt() and 0xffff)
     }
 
-    fun openStream(name: String, maxBytes: Long = MAX_ENTRY_BYTES): InputStream {
-        require(maxBytes >= 0) { "条目读取上限不能为负数：$name" }
-        val e = entries().firstOrNull { it.name == name }
-            ?: throw IllegalArgumentException("zip 内无条目：$name")
+    fun openStream(name: String, maxBytes: Long = MAX_ENTRY_BYTES): InputStream =
+        openStream(entries().firstOrNull { it.name == name } ?: throw IllegalArgumentException("zip 内无条目：$name"), maxBytes)
+
+    fun openStream(e: Entry, maxBytes: Long = MAX_ENTRY_BYTES): InputStream {
+        require(maxBytes >= 0) { "条目读取上限不能为负数：${e.name}" }
+        require(!e.encrypted) { "压缩包有密码，请先解开再导入" }
         val limit = minOf(MAX_ENTRY_BYTES, maxBytes)
         require(e.size >= 0) { "zip 条目声明大小为负数：${e.name}" }
         require(e.size <= MAX_ENTRY_BYTES) { "条目超过 2 GiB 上限：${e.name}" }
@@ -172,7 +204,7 @@ class MiniZip(private val file: File) : AutoCloseable {
         }
         val decoded = when (e.method) {
             0 -> raw
-            8 -> InflaterInputStream(raw, Inflater(true))
+            8 -> InflaterInputStream(raw, Inflater(true), 64 * 1024)
             else -> throw IllegalArgumentException("不支持的压缩方式 method=${e.method}（仅 stored/deflate）")
         }
         return object : InputStream() {

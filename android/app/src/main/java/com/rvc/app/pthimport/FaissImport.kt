@@ -5,7 +5,7 @@ package com.rvc.app.pthimport
  * 本文件移植自 https://github.com/Taocrypt/MicMask
  * （commit 705e5505a9edf8bf9796493b2a8a914689ae496d，
  *  原文件 core/src/main/kotlin/micmask/core/FaissImport.kt，209 行）。
- * 改动：包名改为 com.rvc.app.pthimport；新增 File 重载转发给 InputStream 主签名；其余未改。
+ * 改动：包名改为 com.rvc.app.pthimport；新增 File 重载转发给 InputStream 主签名；T-133 加 [peek]；其余未改。
  * 本项目以 GNU General Public License v3.0 发布；本文件同样遵循 GPL-3.0。
  * 完整许可证见仓库根目录 LICENSE。
  */
@@ -21,6 +21,27 @@ object FaissImport {
     const val MAX_DIM = 4096
     const val MAX_NLIST = 262_144
     const val MAX_CENTROID_BYTES = 128L * 1024 * 1024
+    const val HEADER_BYTES = 16
+    private val KINDS = setOf("IwFl", "IvFl", "IwSq")
+
+    /** 文件开头写着的种类、维度和条数。 */
+    class Header(val kind: String, val d: Int, val vectors: Long) {
+        /** 这一种读得懂。读不懂的，后面两个数也不可信。 */
+        val known: Boolean get() = kind in KINDS
+    }
+
+    /** 只读开头 16 字节。索引有没有内容、配不配得上模型，看这里就知道，不用先读完几百 MB。文件太短时为 null。 */
+    fun peek(input: InputStream): Header? {
+        val head = ByteArray(HEADER_BYTES)
+        var n = 0
+        while (n < head.size) {
+            val r = input.read(head, n, head.size - n)
+            if (r < 0) return null
+            n += r
+        }
+        val b = ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN)
+        return Header(String(head, 0, 4, Charsets.US_ASCII), b.getInt(4), b.getLong(8))
+    }
 
     class Info(
         val d: Int, val nlist: Int, val ntotal: Long, val kept: Int, val lists: Int = nlist,

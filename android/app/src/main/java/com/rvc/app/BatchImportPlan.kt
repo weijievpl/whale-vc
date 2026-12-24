@@ -20,6 +20,9 @@ class BatchImportPlan(val items: List<Item>) {
     fun outcome(index: Int): Outcome = outcomes[index]
     fun isPending(index: Int): Boolean = outcomes[index] == Outcome.PENDING
 
+    /** 失败、跳过的原因，或者成功时要提醒的话。 */
+    fun reason(index: Int): String? = reasons[index]
+
     fun overallPercent(index: Int, itemPercent: Int): Int {
         if (items.isEmpty()) return 0
         return ((index.coerceIn(0, items.size) * 100 + itemPercent.coerceIn(0, 100)) / items.size).coerceIn(0, 100)
@@ -28,7 +31,8 @@ class BatchImportPlan(val items: List<Item>) {
     fun stageText(index: Int, name: String, stage: String): String =
         "第 ${index + 1}/${items.size} 个 · ${shortName(name)} · $stage"
 
-    fun ok(index: Int) = settle(index, Outcome.OK, null)
+    /** [note]：成功了，但有一点要告诉用户（比如附带的索引没用上）。 */
+    fun ok(index: Int, note: String? = null) = settle(index, Outcome.OK, note)
     fun fail(index: Int, reason: String) = settle(index, Outcome.FAILED, reason)
     fun skip(index: Int, reason: String) = settle(index, Outcome.SKIPPED, reason)
     fun cancelFrom(index: Int) = settle(index, Outcome.CANCELLED, null)
@@ -39,23 +43,23 @@ class BatchImportPlan(val items: List<Item>) {
 
     fun count(outcome: Outcome): Int = outcomes.count { it == outcome }
 
-    /** 结束提示：成功数在前；失败 / 跳过逐个列出文件名与原因（最多 3 个，其余计数）。 */
-    fun summary(): String {
-        val ok = count(Outcome.OK)
-        val parts = mutableListOf("批量导入结束：成功 $ok/${items.size} 个")
-        fun list(o: Outcome, label: String) {
-            val idx = outcomes.indices.filter { outcomes[it] == o }
+    /** 结束提示：成功数在前；失败 / 跳过 / 要提醒的逐个列出文件名与原因（最多 3 个，其余计数）。 */
+    fun summary(): String = (listOf("批量导入结束：成功 ${count(Outcome.OK)}/${items.size} 个") + remarks()).joinToString("\n")
+
+    /** 除了成功数还要说的话；全都顺利时为空。 */
+    fun remarks(): List<String> = buildList {
+        fun list(label: String, idx: List<Int>) {
             if (idx.isEmpty()) return
             val shown = idx.take(3).joinToString("；") { i ->
                 shortName(items[i].name) + (reasons[i]?.let { "（${it.take(60)}）" } ?: "")
             }
-            parts += "$label ${idx.size} 个：$shown" + if (idx.size > 3) " 等" else ""
+            add("$label ${idx.size} 个：$shown" + if (idx.size > 3) " 等" else "")
         }
-        list(Outcome.FAILED, "失败")
-        list(Outcome.SKIPPED, "跳过")
+        list("失败", outcomes.indices.filter { outcomes[it] == Outcome.FAILED })
+        list("跳过", outcomes.indices.filter { outcomes[it] == Outcome.SKIPPED })
         val cancelled = count(Outcome.CANCELLED)
-        if (cancelled > 0) parts += "已取消 $cancelled 个"
-        return parts.joinToString("\n")
+        if (cancelled > 0) add("已取消 $cancelled 个")
+        list("提醒", outcomes.indices.filter { outcomes[it] == Outcome.OK && reasons[it] != null })
     }
 
     private fun settle(index: Int, outcome: Outcome, reason: String?) {

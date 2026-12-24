@@ -183,6 +183,32 @@ class ZipStreamCopySafetyTest {
         }
     }
 
+    @Test
+    fun `rar and 7z files say what they are`() {
+        val archives = mapOf(
+            "RAR" to byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00),
+            "7z" to byteArrayOf(0x37, 0x7A, 0xBC.toByte(), 0xAF.toByte(), 0x27, 0x1C),
+        )
+        for ((name, bytes) in archives) {
+            val out = ByteArrayOutputStream()
+            val msg = runCatching { BoundedStreams.copyZipStreamBounded(bytes.inputStream(), out, 1L shl 20, "超过上限") }.exceptionOrNull()?.message.orEmpty()
+            assertTrue("$name → $msg", msg.startsWith("这是 $name 压缩包") && msg.contains("重新压成 ZIP"))
+            assertEquals("$name: 不得写出任何字节", 0, out.size())
+        }
+    }
+
+    @Test
+    fun `a cancelled copy stops at the next block`() {
+        var asked = 0
+        val out = ByteArrayOutputStream()
+        val zip = byteArrayOf(0x50, 0x4B, 0x03, 0x04) + ByteArray(1_000_000)
+        val stopped = runCatching {
+            BoundedStreams.copyZipStreamBounded(CancellableInput(zip.inputStream()) { ++asked > 3 }, out, 1L shl 30, "超过上限")
+        }.exceptionOrNull()
+        assertTrue("$stopped", stopped is com.rvc.app.pthimport.PthImportCancelled)
+        assertTrue("只写了取消之前的几块：${out.size()}", out.size() in 1..200_000)
+    }
+
     // ---------------------------------------------------------------- 源码护栏
 
     private fun source(rel: String): String {

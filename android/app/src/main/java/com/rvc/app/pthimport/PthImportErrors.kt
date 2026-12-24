@@ -14,6 +14,7 @@ object PthImportErrors {
     const val ERR_TOO_LARGE = "模型过大，当前设备内存不足，请在电脑上转换"
     const val ERR_NO_DISK = "存储空间不足"
     const val ERR_TEMPLATE_MISSING = "转换模板缺失，请确认安装包完整"
+    const val ERR_VOICE_EXISTS = "该音色已存在，如需更新索引请先删除后重新导入"
     const val ERR_INDEX_UNKNOWN_VOICE = "不知道该索引属于哪个音色，请和 .pth 一起导入，或把文件名改成含音色名"
 
     /** Issue #195：所有「结构对不上」类失败的统一收尾指引。 */
