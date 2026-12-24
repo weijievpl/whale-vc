@@ -212,7 +212,8 @@ import xml.etree.ElementTree as ET
 # T-135: early process notes archived under docs/archive, repository layout guards (+3 = 2480); only increase.
 # T-135 3-second tuning advice: gate threshold checked against the shipped C++ gate, flavours, take denoiser alignment (+14 = 2494); only increase.
 # T-135 PR C fitting-room core: take trimming, aligned rendering on a reused engine, one-job-at-a-time room, exclusive lease wiring (+25 = 2519); only increase.
-DEFAULT_MIN_TESTS = 2519
+# T-135 fitting-room sheet: copy, live strip, drag rules, entries and mic release (+8 = 2527); only increase.
+DEFAULT_MIN_TESTS = 2527
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

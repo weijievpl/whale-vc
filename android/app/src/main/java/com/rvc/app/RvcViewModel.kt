@@ -1680,6 +1680,13 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _missingModelPrompt.value = false
     }
 
+    /** 还没点开始就知道缺基础模型的地方（试衣间）也用同一个弹窗。 */
+    fun showMissingModels() {
+        refreshBaseModelStatus()
+        _importResult.value = null
+        _missingModelPrompt.value = true
+    }
+
     /** 本地 SAF 选择的基础模型，校验后安装到 app 私有 native-models 目录。 */
     fun importBaseModel(uri: Uri, kind: NativeBaseModels.Kind) {
         if (_downloading.value) { _importResult.value = "已有下载或导入任务正在进行"; return }

@@ -30,8 +30,8 @@ class WhaleSliderTest {
         assertTrue("组件库自带的滑杆不跟随强调色：$foreign", foreign.isEmpty())
         val uses = all.mapValues { (_, text) -> text.occurrences("WhaleSlider(") }.filterValues { it > 0 }
         assertEquals(
-            "环境音 / 伴奏音量、耳返音量、音色参数五根、机架模块、照片压暗都是同一根",
-            mapOf("AudioExperiencePanel.kt" to 2, "BusHomeCards.kt" to 1, "GlassModelLibrary.kt" to 5, "GlassRackScreen.kt" to 1, "GlassSettingsScreen.kt" to 1, "WhaleSlider.kt" to 1),
+            "环境音 / 伴奏音量、耳返音量、试衣间、音色参数五根、机架模块、照片压暗都是同一根",
+            mapOf("AudioExperiencePanel.kt" to 2, "BusHomeCards.kt" to 1, "FittingRoomSheet.kt" to 1, "GlassModelLibrary.kt" to 5, "GlassRackScreen.kt" to 1, "GlassSettingsScreen.kt" to 1, "WhaleSlider.kt" to 1),
             uses,
         )
         val bars = all.mapValues { (_, text) -> text.occurrences("SlideBar(") }.filterValues { it > 0 }

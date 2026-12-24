@@ -578,9 +578,9 @@ private fun RecorderWaveform(ring: WaveformRing, elapsedMs: () -> Long) {
     )
 }
 
-/** 居中大号红底圆角胶囊：录制 / 停止（≥56dp，按下缩一点再弹回）。不带触感：手机一震，刚开录的那一下就被录进声纹里了。 */
+/** 居中大号红底圆角胶囊：录制 / 停止（≥56dp，按下缩一点再弹回），试衣间也用它。不带触感：手机一震，刚开录的那一下就被录进去了。 */
 @Composable
-private fun RecordButton(recording: Boolean, enabled: Boolean, label: String, onClick: () -> Unit) {
+internal fun RecordButton(recording: Boolean, enabled: Boolean, label: String, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     Box(
         Modifier.heightIn(min = 60.dp).widthIn(min = 160.dp)

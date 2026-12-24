@@ -132,6 +132,7 @@ internal fun GlassRealModelScreen(
     var showFilters by remember { mutableStateOf(false) }
     var showImportChooser by remember { mutableStateOf(false) }
     var showParams by remember { mutableStateOf(false) }
+    var showFitting by remember { mutableStateOf(false) }
     var pthUri by remember { mutableStateOf<Uri?>(null) }
     var pthName by remember { mutableStateOf("") }
     var communityModel by remember { mutableStateOf<ModelScopeCatalog.ModelCard?>(null) }
@@ -474,6 +475,14 @@ internal fun GlassRealModelScreen(
 
             when (sourceTab) {
                 0 -> {
+                    // T-135：音色多了不用一个个切过去开口试；正在搜索时让位给结果。
+                    if (roles.isNotEmpty() && query.isBlank()) {
+                        fullSpan("fitting") {
+                            WhaleGroup {
+                                WhaleRow(FittingCopy.TITLE, note = FittingCopy.ENTRY, onClick = { showFitting = true }, onClickLabel = "打开试衣间", last = true)
+                            }
+                        }
+                    }
                     if (roles.isEmpty()) {
                         fullSpan("mine-empty") {
                             FirstVoiceCard(onBrowse = { sourceTab = 1 })
@@ -840,6 +849,7 @@ internal fun GlassRealModelScreen(
         )
     }
     val paramsRole = roles.firstOrNull { it.modelId == currentRole }
+    if (showFitting) FittingRoomSheet(vm) { showFitting = false }
     if (showParams && paramsRole != null) {
         VoiceParamsSheet(vm = vm, roleName = paramsRole.name, onDismiss = { showParams = false })
     }
