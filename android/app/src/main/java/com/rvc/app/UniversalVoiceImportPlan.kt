@@ -15,7 +15,7 @@ import java.security.MessageDigest
  *     落盘前后各一次整份校验），先 .pth、后可选 .index；
  *  3. 落盘复验：本文件的 verifyDownloaded（size + SHA-256 本地重算，与下载器互相独立）；
  *  4. 模型准入：PthImport.openPth + PthImport.info + PthConvert.checkAdmissible
- *    （f0=1、v1/v2、32k/40k/48k 三项）；
+ *    （声码器、特征、v1/v2、32k/40k/48k、上采样倍数）；
  *  5. 量化入库：调用方持本计划的 QuantizeHandoff，走既有 M2 链
  *     PthConvert.runFiles → RoleManager.registerImportedRole → PthInstall.publish；
  *  6. 基频写入：RoleReferenceProfiler.writeCatalogReference(roleDir, refF0Hz)。
@@ -105,7 +105,7 @@ object UniversalVoiceImportPlan {
                 add(ImportStep(ImportStepKind.DOWNLOAD_INDEX, "下载 .index（${entry.index?.size ?: 0} 字节，SHA-256 校验）"))
             }
             add(ImportStep(ImportStepKind.VERIFY_FILES, "本地重算 size + SHA-256，复验已下载文件"))
-            add(ImportStep(ImportStepKind.INSPECT_PTH, "打开 .pth 核对 f0/version/sr 准入"))
+            add(ImportStep(ImportStepKind.INSPECT_PTH, "打开 .pth 核对声码器、版本和采样率"))
             add(ImportStep(ImportStepKind.QUANTIZE_AND_REGISTER, "M2 量化直导并注册角色（PthConvert.runFiles，index 直通 indexBin）"))
             if (entry.refF0Hz != null) {
                 add(ImportStep(ImportStepKind.WRITE_REFERENCE, "写入角色舒适基频 ${entry.refF0Hz} Hz"))

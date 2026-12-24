@@ -6,6 +6,7 @@ package com.rvc.app.pthimport
 
 import com.rvc.app.NoticePolicy
 import com.rvc.app.NoticeTone
+import com.rvc.app.nativeengine.HostNativeBuild
 import java.io.File
 import java.util.zip.ZipFile
 import kotlin.io.path.createTempDirectory
@@ -82,17 +83,18 @@ class ApplioImportTest {
         val standard = mapOf("dec.conv_pre.weight" to PthFixture.noise(1), "dec.ups.0.weight_g" to PthFixture.noise(1), "dec.resblocks.0.convs1.0.weight_g" to PthFixture.noise(1), "dec.noise_convs.0.weight" to PthFixture.noise(1), "dec.m_source.l_linear.weight" to PthFixture.noise(1))
         assertNull("Applio 的默认声码器", refusal("vocoder" to "HiFi-GAN", "weight" to standard))
         assertNull("老模型没写", refusal("weight" to standard))
-        for (name in listOf("MRF HiFi-GAN", "RefineGAN", "RingFormer")) {
+        for (name in listOf("RefineGAN", "RingFormer_v1", "APEX-GAN")) {
             val why = refusal("vocoder" to name, "weight" to standard).orEmpty()
             assertTrue("说出是哪一种：$why", why.contains("用的是 $name 声码器"))
             assertTrue("说出在哪里改：$why", why.contains("Applio") && why.contains("把声码器选成 HiFi-GAN"))
             assertEquals("按失败提示显示", NoticeTone.ERROR, NoticePolicy.classify(why))
         }
         val silent = mapOf(
-            "dec.mrfs.0.0.layers.0.conv1.weight_g" to "MRF HiFi-GAN",
-            "dec.mel_conv.weight_g" to "RefineGAN",
-            "dec.upsample_conv_blocks.0.input_conv.weight" to "RefineGAN",
-            "dec.conformers.0.attn.weight" to "非标准声码器",
+            "dec.mel_conv.weight_g" to " RefineGAN 声码器",
+            "dec.upsample_conv_blocks.0.input_conv.weight" to " RefineGAN 声码器",
+            "dec.conformers.0.attn.weight" to " RingFormer 声码器",
+            "dec.phase_convs.0.weight" to " APEX-GAN 声码器",
+            "dec.snakes.0.alpha" to "非标准声码器",
             "dec.resblocks.0.acts1.0.alpha" to "非标准声码器",
         )
         for ((tensor, name) in silent) {
@@ -100,6 +102,25 @@ class ApplioImportTest {
             assertTrue("没写也能从张量认出来：$tensor → $why", why.contains(name))
             assertTrue("写成标准款也骗不过去", refusal("vocoder" to "HiFi-GAN", "weight" to standard + (tensor to PthFixture.noise(1))) == why)
         }
+    }
+
+    /** T-133：MRF 款能转了。名字和张量说法不一时看张量，因为选哪套模板由张量决定。 */
+    @Test fun mrfIsRecognisedHoweverTheFileNamesIt() {
+        val mix = PthTraits.SOURCE_MIX to PthFixture.noise(1, 9)
+        val mrf = mapOf("dec.mrfs.0.0.layers.0.conv1.weight_g" to PthFixture.noise(1), mix)
+        for (said in listOf("MRF HiFi-GAN", "MRF-HiFi-GAN", "HiFi-GAN", null)) {
+            val found = info("version" to "v2", "sr" to 40000, "vocoder" to said, "weight" to mrf)
+            assertEquals("写的是 $said", PthTraits.MRF_VOCODER, found.vocoder)
+            assertNull(PthConvert.checkAdmissible(found))
+        }
+        withPth(mapOf("weight" to mrf)) { assertEquals("基频加 8 条泛音", 9, PthTraits.harmonics(it.shapes)) }
+        val plain = info("vocoder" to "MRF HiFi-GAN", "weight" to mapOf("dec.resblocks.0.convs1.0.weight_g" to PthFixture.noise(1)))
+        assertEquals("名字写错了，权重是标准款", PthTraits.STANDARD_VOCODER, plain.vocoder)
+
+        val convert = HostNativeBuild.appFile("src/main/java/com/rvc/app/pthimport/PthConvert.kt").readText()
+        val unpacked = convert.indexOf("PthTemplateKit.extractNeeded(")
+        val rewritten = convert.indexOf("MrfTemplate.rewrite(kit, it, harmonics)")
+        assertTrue("模板解出来就改，之后每一步用的都是改好的", unpacked in 0 until rewritten && rewritten < convert.indexOf("kit.plan("))
     }
 
     @Test fun modelsTrainedOnOtherFeaturesAreRefusedWithTheReason() {
@@ -123,6 +144,7 @@ class ApplioImportTest {
         assertEquals("音高写成 0 / 1", listOf(1, 0), listOf(1, 0).map { info("f0" to it).f0 })
         assertEquals("没写就看有没有音高表", 0, info("weight" to v2 - "enc_p.emb_pitch.weight").f0)
         assertEquals(1, info("weight" to v2).f0)
+        assertEquals("写着有，权重里却没有，以权重为准", 0, info("f0" to true, "weight" to v2 - "enc_p.emb_pitch.weight").f0)
         assertEquals("版本漏写时看特征宽度", "v2", info("weight" to v2).version)
         assertEquals("v1", info("weight" to v1).version)
         assertEquals("写反了也以张量为准", "v2", info("version" to "v1", "weight" to v2).version)

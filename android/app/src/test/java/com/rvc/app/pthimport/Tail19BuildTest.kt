@@ -1,5 +1,6 @@
 package com.rvc.app.pthimport
 
+import com.rvc.app.nativeengine.HostNativeBuild
 import java.io.ByteArrayInputStream
 import java.io.EOFException
 import java.io.File
@@ -43,6 +44,16 @@ class Tail19BuildTest {
         assertEquals("引擎与生成入口得到同一身份", requireNotNull(Tail19Kit.fromZip(kit.inputStream(), "v2_40k", 35)).key, first)
         assertEquals(first, Tail19Kit.keyFor("v2_40k", 35) { opens++; kit.inputStream() })
         assertEquals("同一进程只推导一次", after, opens)
+    }
+
+    /** 配方是按标准声码器推导的；MRF 款的残差块换了结构，最后一层还多一个偏置。 */
+    @Test fun mrfVoicesKeepTheStandardGraph() {
+        assertNull(Tail19Kit.unsupportedVocoder(PthTraits.STANDARD_VOCODER))
+        val why = requireNotNull(Tail19Kit.unsupportedVocoder(PthTraits.MRF_VOCODER))
+        assertTrue(why, why.contains("MRF HiFi-GAN") && why.contains("继续用标准 QDQ"))
+        val run = HostNativeBuild.appFile("src/main/java/com/rvc/app/pthimport/Tail19Build.kt").readText().substringAfter("object Tail19Convert")
+        val refused = run.indexOf("Tail19Kit.unsupportedVocoder(info.vocoder)?.let { throw Tail19Build.Refused(it) }")
+        assertTrue("动手之前就拒绝", refused in 0 until run.indexOf("PthTemplateKit.extractNeeded("))
     }
 
     // ---- 原权重核对 ----

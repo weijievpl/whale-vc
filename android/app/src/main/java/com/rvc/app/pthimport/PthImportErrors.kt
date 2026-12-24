@@ -34,9 +34,14 @@ object PthImportErrors {
     /** T-130：Applio 等工具能选别的声码器，结构完全不同。说清是哪一项、在哪里改。 */
     fun otherVocoder(name: String): String {
         val what = if (name == PthTraits.UNKNOWN_VOCODER) "非标准声码器" else " $name 声码器"
-        return "这个模型用的是$what，本应用只支持标准 HiFi-GAN，无法转换。请在训练工具（如 Applio）里把声码器选成 HiFi-GAN 重新训练，" +
+        return "这个模型用的是$what，本应用支持 HiFi-GAN 和 MRF HiFi-GAN，无法转换。请在训练工具（如 Applio）里把声码器选成 HiFi-GAN 重新训练，" +
             "或换一个标准 RVC v1 / v2 模型。"
     }
+
+    /** T-133：形状都对得上、倍率却不同的模型，硬转出来是杂音，所以在导入前拦下。 */
+    fun otherUpsampling(actual: List<Int>, base: String, expected: List<Int>): String =
+        "这个模型每级放大的倍数是 ${actual.joinToString("×")}，标准的 ${base.replace('_', ' ')} 是 ${expected.joinToString("×")}，" +
+            "转出来会是杂音，无法导入。请换一个用标准配置训练的 RVC v1 / v2 模型。"
 
     /** T-130：特征不是同一套，转换能成功、声音却听不清，所以在导入前拦下。 */
     fun otherEmbedder(name: String): String =

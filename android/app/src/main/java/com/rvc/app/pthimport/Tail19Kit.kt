@@ -22,6 +22,10 @@ internal object Tail19Kit {
     fun unsupportedReason(base: String): String? =
         if (base in SUPPORTED_BASES) null else "$base 是五级模板，不支持末级 FP32，继续用标准 QDQ"
 
+    /** 配方按标准声码器推导；MRF 款的残差块和最后一层都不一样，先不做。 */
+    fun unsupportedVocoder(vocoder: String): String? =
+        if (vocoder == PthTraits.STANDARD_VOCODER) null else "$vocoder 声码器的音色不支持末级 FP32，继续用标准 QDQ"
+
     fun derive(base: String, frames: Int, planText: String, graph: ByteArray): Tail19Template {
         val sourcePlan = PrecisionPlan.parseStrict(planText)
         val model = OnnxGraph.read(graph)

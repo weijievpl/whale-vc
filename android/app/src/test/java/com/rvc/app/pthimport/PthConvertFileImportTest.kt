@@ -143,7 +143,7 @@ class PthConvertFileImportTest {
     @Test
     fun checkAdmissibleUnchangedAndNoIndexSemanticsHold() {
         assertNull(PthConvert.checkAdmissible(PthImport.Info(version = "v2", sr = 40000, f0 = 1, upsample = emptyList())))
-        assertNotNull(PthConvert.checkAdmissible(PthImport.Info(version = "v2", sr = 40000, f0 = 0, upsample = emptyList())))
+        assertNull("T-133：没有音高的也能转", PthConvert.checkAdmissible(PthImport.Info(version = "v2", sr = 40000, f0 = 0, upsample = emptyList())))
         assertNotNull(PthConvert.checkAdmissible(PthImport.Info(version = "v3", sr = 40000, f0 = 1, upsample = emptyList())))
         assertNotNull(PthConvert.checkAdmissible(PthImport.Info(version = "v1", sr = 22050, f0 = 1, upsample = emptyList())))
         val dir = tempDir("uri-compat")
