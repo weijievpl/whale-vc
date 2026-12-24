@@ -351,6 +351,13 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     /** T-130：降噪档位、AI 降噪模型与尾音收口，机架卡片直接用它。 */
     val denoise = DenoiseControl(viewModelScope, core)
 
+    /** T-135：试衣间。不跟着 viewModelScope 走：页面没了也要等引擎关干净。 */
+    internal val fitting = com.rvc.app.fitting.FittingRoom(
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main.immediate),
+        com.rvc.app.fitting.FittingDevice(getApplication(), core, ::outfitOf),
+        FittingRoomShelf(),
+    )
+
     // ---- 【OPT-B】流式块长/前瞻（生产 RVCStream 路径） ----
     // Optional DPDFNet stays session-only and requires an explicit Debug-page action.
     private val _dpdfStatus = MutableStateFlow("未下载可选 DPDFNet 模型")
@@ -1451,6 +1458,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         )
 
         val job = viewModelScope.launch {
+            fitting.vacate()
             val outcome = withContext(Dispatchers.IO) {
                 runCatching {
                     OfflineAudioConverter.convert(
@@ -2140,6 +2148,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             if (active) {
                 pendingStop?.join()
+                // 试衣间占着麦克风和一台引擎，先请它让出来。
+                fitting.vacate()
             } else {
                 pendingStart?.join()
                 pendingInjection?.join()
@@ -3950,13 +3960,75 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val mid = _currentRoleId.value
         val profile = _voiceProfile.value
         val ref = roleRefF0(mid)
-        val lock = com.rvc.app.audio.ModelVoiceCard.defaults(modelKind(mid, tagsOverride)).lockComfortZone
-        val config = if (lock && profile != null && ref != null) {
-            com.rvc.app.audio.PitchRangeMapper.Config(profile.f0P10, profile.f0P50, profile.f0P90, ref).takeIf { it.isValid() }
-        } else null
+        val config = comfortZone(mid, ref, tagsOverride)
         // T-107 A1：同一角色的参考音高 / 声纹变了，运行中的 D1 驱动按新快照原子替换（快照没变不动）。
         val range = com.rvc.app.audio.PitchRangeSession.publish(currentRoleDir(), config, ref, profile?.encode())
         if (range != null && AppAudioPreview.isRunning()) AppAudioPreview.updateNativeRoleRange(range)
+    }
+
+    /** 某个音色的音域映射；实时变声和试衣间都从这里取，听到的才一样。 */
+    private fun comfortZone(mid: String?, ref: Float?, tagsOverride: Set<String>? = null): com.rvc.app.audio.PitchRangeMapper.Config? {
+        val profile = _voiceProfile.value
+        val lock = com.rvc.app.audio.ModelVoiceCard.defaults(modelKind(mid, tagsOverride)).lockComfortZone
+        return if (lock && profile != null && ref != null) {
+            com.rvc.app.audio.PitchRangeMapper.Config(profile.f0P10, profile.f0P50, profile.f0P90, ref).takeIf { it.isValid() }
+        } else null
+    }
+
+    /** 试衣间要穿哪个音色：模型目录，加上选中它时会用的那份音域。 */
+    private fun outfitOf(voice: String): com.rvc.app.fitting.Outfit? {
+        val dir = _roles.value.firstOrNull { it.modelId == voice }?.dir ?: return null
+        val ref = roleRefF0(voice)
+        val range = com.rvc.app.audio.RoleRange(
+            com.rvc.app.audio.PitchRangeSession.keyOf(dir), comfortZone(voice, ref), ref, _voiceProfile.value?.encode(),
+        )
+        return com.rvc.app.fitting.Outfit(dir, range)
+    }
+
+    /** 试衣间的音色架。起步的那一套和 [restoreParams] 选中音色时同一个次序。 */
+    private inner class FittingRoomShelf : com.rvc.app.fitting.FittingShelf {
+        override fun startingLook(voice: String, sampleHz: Float?): com.rvc.app.fitting.Look {
+            fun saved(name: String) = paramPrefKey(voice, name)?.let { core.prefs.getString(it, null) }
+            val kind = modelKind(voice)
+            val card = com.rvc.app.audio.ModelVoiceCard.defaults(kind)
+            val preset = PresetStore.resolve(getApplication(), voice, _roles.value.firstOrNull { it.modelId == voice }?.name)
+            val protect = if (preset.source == "user" || kind == com.rvc.app.audio.ModelVoiceCard.Kind.GENERIC) preset.prot else card.protect
+            val pitch = com.rvc.app.fitting.FittingPolicy.startingPitch(
+                saved("key")?.let(VoiceParamText::parseKey), preset, matchingPitch(voice, null), matchingPitch(voice, sampleHz),
+            )
+            return com.rvc.app.fitting.Look.of(
+                voice, pitch,
+                formant = VoiceParamText.parse(saved(VoiceParamText.FORMANT_KEY), com.rvc.app.nativeengine.VoiceParamDefaults.FORMANT),
+                index = VoiceParamText.parse(saved(VoiceParamText.INDEX_RATE_KEY), card.indexRate),
+                protect = VoiceParamText.parse(saved("prot"), protect),
+                rms = VoiceParamText.parse(saved(VoiceParamText.RMS_MIX_KEY), card.rmsMix),
+            )
+        }
+
+        /** 有声纹就按声纹算，它听你说过更多话；没有才用样本的音高。没有音高的模型移调不起作用，不给。 */
+        override fun matchingPitch(voice: String, sampleHz: Float?): Int? {
+            val ref = roleRefF0(voice)?.takeIf { pitched(voice) }
+            return com.rvc.app.audio.ModelVoiceCard.autoPitch(_voiceProfile.value, ref) ?: com.rvc.app.audio.ModelVoiceCard.pitchTo(sampleHz, ref)
+        }
+    }
+
+    /** 试衣间里挑中了：换成这个音色，这一套调法也记成它自己的。 */
+    internal fun adopt(look: com.rvc.app.fitting.Look) {
+        val live = AppAudioPreview.isRunning()
+        if (_currentRoleId.value != look.voice) setCurrentRole(look.voice)
+        // 没换成的话，原因 setCurrentRole 已经说了。
+        if (_currentRoleId.value != look.voice) return
+        _debugKey.value = look.pitch.toString()
+        _debugFormant.value = VoiceParamText.format(look.formant, 1)
+        _debugIdx.value = VoiceParamText.format(look.index)
+        _debugProt.value = VoiceParamText.format(look.protect)
+        _debugRms.value = VoiceParamText.format(look.rms)
+        persistParams()
+        onVoiceParamsChanged()
+        // 变声中换音色，一开口就听到了；换不成时 setCurrentRole 有话要说，别盖掉它。
+        if (live) return
+        val name = _roles.value.firstOrNull { it.modelId == look.voice }?.name.orEmpty()
+        _notice.value = "已切换到「${voiceDisplayName(name)}」，音调和参数也记住了"
     }
 
     /**
@@ -4267,6 +4339,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         offlineCancelFlag.set(true)
+        fitting.close()
         RvcAudioService.stopEverythingAsync(getApplication())
         super.onCleared()
     }

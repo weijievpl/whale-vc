@@ -67,8 +67,11 @@ object ModelVoiceCard {
     }
 
     /** 用户音高中位对准模型参考音高的移调（四舍五入，±24 内）；任一未知返回 null。 */
-    fun autoPitch(profile: VoiceProfile?, roleRefF0: Float?): Int? {
-        val user = profile?.f0P50 ?: return null
+    fun autoPitch(profile: VoiceProfile?, roleRefF0: Float?): Int? = pitchTo(profile?.f0P50, roleRefF0)
+
+    /** 同一把尺子，说话人的音高不来自声纹、直接给赫兹。 */
+    fun pitchTo(userHz: Float?, roleRefF0: Float?): Int? {
+        val user = userHz?.takeIf { it > 0f } ?: return null
         val target = roleRefF0?.takeIf { it in 50f..1000f } ?: return null
         return (12f * ln(target / user) / ln(2f)).roundToInt().coerceIn(-24, 24)
     }
