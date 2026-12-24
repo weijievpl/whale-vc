@@ -404,7 +404,7 @@ class RouteGenerationTest {
     @Test fun engineDecidesDeliveryBeforePhaseTailAndRing() {
         val engine = File("src/main/java/com/rvc/app/nativeengine/NativeRvcEngine.kt").readText().replace("\r\n", "\n")
         val task = engine.substringAfter("val generator = generatorAtFeature").substringBefore("} catch (t: Throwable) {")
-        val order = listOf("runNetG(generator, id, phone, pitch, pitchf) ?: return@execute", "phAcc = (a", "val written = emit(", "routeSynth.delivered(generator.route, complete = written == config.tier.blockSamples)")
+        val order = listOf("runNetG(generator, id, phone, pitch, pitchf) ?: return@execute", "phaseCarry.advance(", "val written = emit(", "routeSynth.delivered(generator.route, complete = written == config.tier.blockSamples)")
             .map { task.indexOf(it) }
         assertTrue("判定 → 相位 → 写环 → 报告送达：$order", order.all { it >= 0 } && order == order.sorted())
         assertEquals("两处写环都先领序号", 2, engine.split("if (routeSynth.claim(seq)) onOutput(output)").size - 1)

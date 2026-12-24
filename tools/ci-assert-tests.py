@@ -203,7 +203,8 @@ import xml.etree.ElementTree as ET
 # T-133 PR 3: ZIP import - nested archives, GBK names, model/index pairing, ASCII index file, index checked before use (+25 = 2413); only increase.
 # T-133 PR 4: per-voice formant slider with a pitch-following envelope (+11 = 2424); only increase.
 # T-133: sliders moved while the engine is still loading are kept and delivered once it is ready; the voice parameter sheet scrolls (+6 = 2430); only increase.
-DEFAULT_MIN_TESTS = 2430
+# T-133: the phase-lock start phase is taken at the first decoded frame, so tiers that discard decoded frames join without a phase step (+5 = 2435); only increase.
+DEFAULT_MIN_TESTS = 2435
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

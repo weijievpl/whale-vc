@@ -1015,7 +1015,8 @@ class NativeRvcEngine(
     private var prevTail: FloatArray? = null
     /** 跨角色 30 ms 淡化与成品尾音（合成线程独占，T-116 P2-A4）。 */
     private val swapFade = SwapFade()
-    @Volatile private var phAcc = 0f
+    /** 相位锁定的跨块承接（合成线程独占）。 */
+    private val phaseCarry = PhaseCarry()
     @Volatile private var ph0Now = 0f
 
     @Volatile private var workerCpuIds: List<Int> = emptyList()
@@ -1506,7 +1507,7 @@ class NativeRvcEngine(
             prevTail = null
             swapFade.reset()
             smoothedGain.reset()
-            phAcc = 0f
+            phaseCarry.reset()
             sola.reset()
             speechGate.reset()
             // T-110 P1-3：启动途中已经停机就不再拉起来，由下面的 catch 统一收尾。
@@ -2025,11 +2026,14 @@ class NativeRvcEngine(
                         if (!lease.start()) return@execute
                         inferenceThreads.keep(InferenceStage.SYNTH)
                         val t1 = System.nanoTime()
-                        val pl = config.phaseLock; if (pl) ph0Now = phAcc
+                        val pl = config.phaseLock
                         // Feature/index and generator stay on the same immutable role snapshot.
                         // Frames already in flight may finish after publication; their lease keeps
                         // the old session alive. The first frame using the new snapshot owns fade-in.
                         val generator = generatorAtFeature
+                        // 本块播出的第一帧；正弦激励却是从这张图解的第一帧起算的（T-133，见 PhaseCarry）。
+                        val emittedStart = T - XF_FR - config.tier.block
+                        if (pl) ph0Now = phaseCarry.startPhase(pitchf, T - generator.frames, emittedStart)
                         // T-110 P1-4：能不能用候选结果在这里一次定下来，早于相位、尾音和输出；null = 已停机，这一块不输出。
                         val yRaw = runNetG(generator, id, phone, pitch, pitchf) ?: return@execute
                         // P0：先按图实际长度（L × 每帧点数）对齐，再只取档位需要的尾部 len 帧。
@@ -2037,17 +2041,7 @@ class NativeRvcEngine(
                             fitOutput(yRaw, generator.frames * GeneratorOutputRate.samplesPerFrame(generator.outputSampleRate)),
                             generator.frames, config.tier.len, generator.outputSampleRate,
                         )
-                        if (pl) {
-                            // 相位累进覆盖本块实际播出的 BLOCK 帧（窗口帧 T-BLOCK-XF_FR .. T-XF_FR-1；
-                            // 与 MicMask 的 o = T - y.size/UPP 同款，只是此处 y 尚未过 CUT，故直接用档位算）。
-                            var a = phAcc.toDouble()
-                            val o = T - config.tier.block - XF_FR
-                            for (j in 0 until config.tier.block) {
-                                val r = pitchf[o + j] / 100.0 + 0.5
-                                a += r - Math.floor(r) - 0.5
-                            }
-                            phAcc = (a - Math.floor(a)).toFloat()
-                        }
+                        if (pl) phaseCarry.advance(pitchf, emittedStart, config.tier.block)
                         val t2 = System.nanoTime()
                         lastSynMs = (t2 - t1) / 1_000_000
                         val written = emit(
