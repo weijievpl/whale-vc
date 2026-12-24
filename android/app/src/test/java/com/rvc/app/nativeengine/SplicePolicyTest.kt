@@ -55,12 +55,12 @@ class SplicePolicyTest {
         val first = base.copyOfRange(2_000, 2_000 + block + xf)
         val second = base.copyOfRange(2_000 + block - 350, 2_000 + block - 350 + block + xf)
         val sola = NativeSola()
-        val head = sola.splice(null, first, block)
-        val out = sola.splice(head.nextTail, second, block)
+        sola.splice(first, block)
+        val out = sola.splice(second, block)
         assertTrue("60Hz 偏移 350 样本被找到：${out.shift}", out.shift in 348..352)
         val old = NativeSola(fadeSamples = 1920, searchSamples = 480)
-        val oldHead = old.splice(null, first, block)
-        assertTrue("旧的 ±5ms 搜不到", old.splice(oldHead.nextTail, second, block).shift <= 240)
+        old.splice(first, block)
+        assertTrue("旧的 ±5ms 搜不到", old.splice(second, block).shift <= 240)
         assertTrue("新参数：F+S 正好用满重叠区", sola.fadeSamples + sola.searchSamples <= xf && sola.searchSamples / 2 * 2 >= 48_000 / 60)
     }
 
@@ -97,7 +97,7 @@ class SplicePolicyTest {
         sola.prime(y)
         assertTrue(sola.hasPrior())
         val next = noise(block + xf, 4)
-        assertEquals(block, sola.splice(y.copyOfRange(block, block + xf), next, block).pcm.size)
+        assertEquals(block, sola.splice(next, block).pcm.size)
         sola.reset()
         assertFalse(sola.hasPrior())
     }

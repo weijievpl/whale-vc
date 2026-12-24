@@ -55,7 +55,7 @@ class WhaleHotPathParityTest {
     }
 
     /** 与 [NativeSola] 相同的跨块状态，只把「搜索 + 拼接」交给 C++。 */
-    private class CppSplicer(private val fade: Int, private val search: Int, private val overlap: Int) {
+    private class CppSplicer(private val fade: Int, private val search: Int) {
         private val gainIn = FloatArray(fade) { (0.5 - 0.5 * cos(PI * (it + 0.5) / fade)).toFloat() }
         private val powerIn = FloatArray(fade) { (sin(0.5 * PI * (it + 0.5) / fade)).toFloat() }
         private val powerOut = FloatArray(fade) { (cos(0.5 * PI * (it + 0.5) / fade)).toFloat() }
@@ -63,14 +63,14 @@ class WhaleHotPathParityTest {
         var shift = 0
             private set
 
-        fun splice(tail: FloatArray?, y: FloatArray, block: Int, adaptive: Boolean): FloatArray {
+        fun splice(y: FloatArray, block: Int, adaptive: Boolean): FloatArray {
             val out = FloatArray(block)
             val prior = previous
             if (prior == null) {
                 y.copyInto(out, 0, 0, block)
             } else {
                 shift = WhaleHotPath.nativeSolaSplice(
-                    prior, block + shift, tail, y, out, gainIn, powerIn, powerOut, block, overlap, search / 2, adaptive,
+                    prior, block + shift, y, out, gainIn, powerIn, powerOut, block, search / 2, adaptive,
                 )
                 assertTrue("C++ 拒绝了合法输入", shift != WhaleHotPath.REJECTED)
             }
@@ -80,14 +80,12 @@ class WhaleHotPathParityTest {
     }
 
     private fun compareSola(what: String, blocks: List<FloatArray>, block: Int, adaptive: Boolean, reference: NativeSola = NativeSola()) {
-        val cpp = CppSplicer(reference.fadeSamples, reference.searchSamples, reference.overlap)
-        var tail: FloatArray? = null
+        val cpp = CppSplicer(reference.fadeSamples, reference.searchSamples)
         for ((k, y) in blocks.withIndex()) {
-            val expected = reference.splice(tail, y, block, adaptive)
-            val actual = cpp.splice(tail, y, block, adaptive)
+            val expected = reference.splice(y, block, adaptive)
+            val actual = cpp.splice(y, block, adaptive)
             assertEquals("$what 第 $k 块位移", expected.shift, cpp.shift)
             assertSameBits("$what 第 $k 块", expected.pcm, actual)
-            tail = expected.nextTail
         }
     }
 
@@ -170,18 +168,23 @@ class WhaleHotPathParityTest {
         for (adaptive in listOf(true, false)) compareSola("退化输入 adaptive=$adaptive", blocks, block, adaptive)
     }
 
-    @Test fun solaWithoutAPreviousTailFallsBackToTheFirstSampleLikeKotlin() {
-        val block = 1_920
-        val stream = noise(20_000, 13L)
-        val y1 = stream.copyOfRange(0, block + xf)
-        // 本块比上一块的延续晚 200 个样本：最佳位移为负，且没有尾巴可读。
-        val y2 = stream.copyOfRange(block + 200, block + 200 + block + xf)
-        val kotlin = NativeSola().also { it.prime(y1) }
-        val cpp = CppSplicer(kotlin.fadeSamples, kotlin.searchSamples, xf).also { it.splice(null, y1, block, true) }
-        val expected = kotlin.splice(null, y2, block)
-        assertSameBits("无尾巴", expected.pcm, cpp.splice(null, y2, block, true))
-        assertEquals(expected.shift, cpp.shift)
-        assertTrue("用例确实走到负位移：${expected.shift}", expected.shift < 0)
+    /** 本块比上一块的延续晚或早几毫秒：两边都要找到那个位移，并且接出来的就是原来那段声音。 */
+    @Test fun aBlockThatIsLateOrEarlyContinuesTheStreamOnBothSides() {
+        val stream = noise(40_000, 13L)
+        for (block in listOf(1_920, 12_000)) {
+            for (late in listOf(200, 408, 9, -9, -200, -408)) {
+                val y1 = stream.copyOfRange(0, block + xf)
+                val y2 = stream.copyOfRange(block + late, block + late + block + xf)
+                val kotlin = NativeSola().also { it.prime(y1) }
+                val cpp = CppSplicer(kotlin.fadeSamples, kotlin.searchSamples).also { it.splice(y1, block, true) }
+                val expected = kotlin.splice(y2, block)
+                val actual = cpp.splice(y2, block, true)
+                assertEquals("block=$block late=$late", -late, cpp.shift)
+                assertEquals("block=$block late=$late", -late, expected.shift)
+                assertSameBits("block=$block late=$late", expected.pcm, actual)
+                for (i in 0 until block) assertEquals("block=$block late=$late i=$i", stream[block + i], actual[i], 1e-6f)
+            }
+        }
     }
 
     @Test fun fixedFadeMatchesKotlinBitForBit() {
@@ -288,9 +291,8 @@ class WhaleHotPathParityTest {
             return WhaleHotPath.nativeResample(source, sourceLength, history, ratio, position, base, true, to)
         }
         fun splice(
-            start: Int = block, before: FloatArray? = tail, current: FloatArray = y, to: FloatArray = out, gain: FloatArray = table,
-            size: Int = block, overlap: Int = xf, half: Int = 408,
-        ) = WhaleHotPath.nativeSolaSplice(y, start, before, current, to, gain, table, table, size, overlap, half, true)
+            start: Int = block, current: FloatArray = y, to: FloatArray = out, gain: FloatArray = table, size: Int = block, half: Int = 408,
+        ) = WhaleHotPath.nativeSolaSplice(y, start, current, to, gain, table, table, size, half, true)
         val calls = listOf(
             "样本数超过数组" to resample(sourceLength = y.size + 1),
             "样本数为 0" to resample(sourceLength = 0),
@@ -301,15 +303,15 @@ class WhaleHotPathParityTest {
             "时间轴落后太多" to resample(base = 1L shl 40),
             "输出与输入同一数组" to resample(source = out, to = out),
             "输出为空" to resample(to = FloatArray(0)),
-            "上一块不够长" to splice(start = y.size - 100),
+            "上一块不够长" to splice(start = y.size - 1_991),
             "起点为负" to splice(start = -1),
-            "尾巴长度不对" to splice(before = FloatArray(xf - 1)),
-            "本块不够长" to splice(current = FloatArray(block + xf - 1)),
+            "本块比淡化加搜索还短" to splice(current = FloatArray(1_991)),
+            "本块往后挪就不够播" to splice(size = 1_920, to = FloatArray(1_920), current = FloatArray(2_327)),
             "输出不够长" to splice(to = FloatArray(block - 1)),
             "权重表长度不一致" to splice(gain = FloatArray(1_583)),
-            "搜索范围超出重叠区" to splice(half = 409),
+            "搜索范围为负" to splice(half = -1),
+            "搜索范围超出上一块" to splice(half = 817),
             "块长为 0" to splice(size = 0),
-            "重叠区为负" to splice(overlap = -1),
             "输出就是本块" to splice(to = y),
             "固定淡化权重不够长" to WhaleHotPath.nativeFixedFade(tail, y, out, table, wide, wide, block, true),
             "固定淡化本块不够长" to WhaleHotPath.nativeFixedFade(tail, tail, out, wide, wide, wide, block, true),

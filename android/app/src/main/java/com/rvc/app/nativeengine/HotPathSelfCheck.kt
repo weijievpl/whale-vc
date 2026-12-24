@@ -79,15 +79,14 @@ internal object HotPathSelfCheck {
     private fun sola(): Float {
         val stream = signal(3 * (BLOCK + OVERLAP), 2)
         val first = stream.copyOfRange(0, BLOCK + OVERLAP)
-        // 本块比上一块的延续晚 9 个样本：最佳位移是 −9，要从上一块尾巴里取数。
+        // 本块比上一块的延续晚 9 个样本：最佳位移是 −9，先接着放上一块的 9 个样本。
         val second = stream.copyOfRange(BLOCK + 9, BLOCK + 9 + BLOCK + OVERLAP)
-        val tail = first.copyOfRange(BLOCK, BLOCK + OVERLAP)
-        val expected = NativeSola(FADE, SEARCH, OVERLAP).also { it.prime(first) }.splice(tail, second, BLOCK)
+        val expected = NativeSola(FADE, SEARCH, OVERLAP).also { it.prime(first) }.splice(second, BLOCK)
         val actual = FloatArray(BLOCK)
         val shift = WhaleHotPath.nativeSolaSplice(
-            first, BLOCK, tail, second, actual,
+            first, BLOCK, second, actual,
             NativeSola.equalGainIn(FADE), NativeSola.equalPowerIn(FADE), NativeSola.equalPowerOut(FADE),
-            BLOCK, OVERLAP, SEARCH / 2, true,
+            BLOCK, SEARCH / 2, true,
         )
         return if (shift == expected.shift) worst(expected.pcm, actual) else Float.POSITIVE_INFINITY
     }

@@ -26,7 +26,7 @@ inline constexpr std::int32_t kRejected = std::numeric_limits<std::int32_t>::min
 /** 三次插值需要的历史样本数（RvcResampler.HISTORY）。 */
 inline constexpr int kHistory = 3;
 
-/** SOLA 搜索窗（淡化长度 + 搜索范围）的栈上上限；出货参数是 1584 + 816 = 2400。 */
+/** SOLA 每段声音（淡化长度 + 单侧搜索范围）的栈上上限；出货参数是 1584 + 408 = 1992。 */
 inline constexpr int kMaxSolaWindow = 4096;
 
 /** 单块样本数上限：远大于最大档位的 24,000，同时保证样本下标能被 float 精确表示。 */
@@ -52,20 +52,21 @@ ResampleResult resample(const float* source, int sourceLength, const float (&his
                         float* out, int outCapacity) noexcept;
 
 struct SolaBlock {
-    const float* reference;  // 上一块在同一时刻的延续（previousY + block + previousD），长 fade
-    const float* tail;       // 上一块的前瞻尾巴，长 overlap；没有时为 nullptr，负位移改取 current[0]
-    const float* current;    // 本块生成器输出，长 ≥ block + overlap
+    const float* reference;  // 上一块在同一时刻的延续（previousY + block + previousD），长 ≥ fade + searchHalf
+    const float* current;    // 本块生成器输出，长 ≥ max(block, fade) + searchHalf
     const float* gainIn;     // 等增益淡入表，长 fade
     const float* powerIn;    // 等功率淡入表，长 fade
     const float* powerOut;   // 等功率淡出表，长 fade
     int block;
     int fade;
-    int searchHalf;  // 搜索范围 ±searchHalf，要求 fade + 2·searchHalf ≤ overlap
-    int overlap;
+    int searchHalf;  // 搜索范围 ±searchHalf
     bool adaptive;  // 按相关度在等功率与等增益之间过渡；false = 纯等增益
 };
 
-/** 在 ±searchHalf 内找相关度最高的位移并按它交叉淡化，写 out[0, block)；返回该位移。 */
+/**
+ * 在 ±searchHalf 内找相关度最高的位移 d 并按它交叉淡化，写 out[0, block)；返回该位移。
+ * d ≥ 0：本块从 current[d] 播起，开头就淡化。d < 0：本块在接缝之前没有声音，先接着放 reference 的 −d 个样本，再从 current[0] 淡入。
+ */
 std::int32_t solaSplice(const SolaBlock& in, float* out) noexcept;
 
 /** 固定淡化：out[0, block) = 上一块尾巴淡出 + 本块淡入（权重表长 overlap）。 */

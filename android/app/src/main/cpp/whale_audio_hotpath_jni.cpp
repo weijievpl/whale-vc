@@ -62,35 +62,30 @@ Java_com_rvc_app_nativeengine_WhaleHotPath_nativeResample(
 
 extern "C" JNIEXPORT jint JNICALL
 Java_com_rvc_app_nativeengine_WhaleHotPath_nativeSolaSplice(
-    JNIEnv* env, jobject, jfloatArray previous, jint referenceStart, jfloatArray tail, jfloatArray current,
-    jfloatArray out, jfloatArray gainIn, jfloatArray powerIn, jfloatArray powerOut, jint block, jint overlap,
-    jint searchHalf, jboolean adaptive) {
+    JNIEnv* env, jobject, jfloatArray previous, jint referenceStart, jfloatArray current, jfloatArray out,
+    jfloatArray gainIn, jfloatArray powerIn, jfloatArray powerOut, jint block, jint searchHalf, jboolean adaptive) {
     const jsize fade = lengthOf(env, gainIn);
     if (fade <= 0 || lengthOf(env, powerIn) != fade || lengthOf(env, powerOut) != fade ||
-        !inRange(block, 1, kMaxSamples) || !inRange(overlap, 1, kMaxSamples) || !inRange(searchHalf, 0, overlap) ||
-        static_cast<std::int64_t>(fade) + 2 * static_cast<std::int64_t>(searchHalf) > overlap) {
+        !inRange(block, 1, kMaxSamples) || !inRange(searchHalf, 0, kMaxSamples) || referenceStart < 0) {
         return kRejected;
     }
-    if (referenceStart < 0 || static_cast<std::int64_t>(referenceStart) + fade > lengthOf(env, previous) ||
-        lengthOf(env, current) < block + overlap || lengthOf(env, out) < block ||
-        (tail != nullptr && lengthOf(env, tail) != overlap)) {
+    const std::int64_t reach = static_cast<std::int64_t>(fade) + searchHalf;
+    if (referenceStart + reach > lengthOf(env, previous) || reach > lengthOf(env, current) ||
+        static_cast<std::int64_t>(block) + searchHalf > lengthOf(env, current) || lengthOf(env, out) < block) {
         return kRejected;
     }
     const BorrowedFloats prior(env, previous, JNI_ABORT);
-    const BorrowedFloats ahead(env, tail, JNI_ABORT);
     const BorrowedFloats now(env, current, JNI_ABORT);
     const BorrowedFloats equalGain(env, gainIn, JNI_ABORT);
     const BorrowedFloats rise(env, powerIn, JNI_ABORT);
     const BorrowedFloats fall(env, powerOut, JNI_ABORT);
     const BorrowedFloats to(env, out, 0);
-    if (prior.get() == nullptr || (tail != nullptr && ahead.get() == nullptr) || now.get() == nullptr ||
-        equalGain.get() == nullptr || rise.get() == nullptr || fall.get() == nullptr || to.get() == nullptr ||
-        to.get() == prior.get() || to.get() == ahead.get() || to.get() == now.get()) {
+    if (prior.get() == nullptr || now.get() == nullptr || equalGain.get() == nullptr || rise.get() == nullptr ||
+        fall.get() == nullptr || to.get() == nullptr || to.get() == prior.get() || to.get() == now.get()) {
         return kRejected;
     }
     whale_hotpath::SolaBlock in{};
     in.reference = prior.get() + referenceStart;
-    in.tail = ahead.get();
     in.current = now.get();
     in.gainIn = equalGain.get();
     in.powerIn = rise.get();
@@ -98,7 +93,6 @@ Java_com_rvc_app_nativeengine_WhaleHotPath_nativeSolaSplice(
     in.block = block;
     in.fade = fade;
     in.searchHalf = searchHalf;
-    in.overlap = overlap;
     in.adaptive = adaptive != JNI_FALSE;
     return whale_hotpath::solaSplice(in, to.get());
 }

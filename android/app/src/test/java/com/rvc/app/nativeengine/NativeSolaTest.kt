@@ -14,7 +14,7 @@ import kotlin.math.sin
  *
  * 源码口径（NativeSola.kt）：
  *  - 输出长度恒为 blockSamples（固定长度，负位移不会让播出变短）；
- *  - 负位移 k<0 时 curAt 从上一块的 prevTail[overlap + k] 取，不会索引 y[-n]；
+ *  - 负位移 d<0 时本块在接缝之前没有声音，先接着放上一块的 −d 个样本，再从 y[0] 淡入；
  *  - 参数约束 F + S <= XF，且 S 必须为偶数。
  */
 class NativeSolaTest {
@@ -37,13 +37,13 @@ class NativeSolaTest {
     fun `identity sine keeps zero shift and fixed block length`() {
         val sola = NativeSola()
         val first = sine(0, blockSamples + xf)
-        val head = sola.splice(null, first, blockSamples)
+        val head = sola.splice(first, blockSamples)
         assertEquals(blockSamples, head.pcm.size)
         assertEquals(xf, head.nextTail.size)
         assertEquals(0, head.shift)
 
         val second = sine(blockSamples, blockSamples + xf)
-        val out = sola.splice(head.nextTail, second, blockSamples)
+        val out = sola.splice(second, blockSamples)
         assertEquals(blockSamples, out.pcm.size)
         assertEquals(0, out.shift)
 
@@ -54,29 +54,26 @@ class NativeSolaTest {
     }
 
     @Test
-    fun `negative shift reads the previous tail and keeps fixed length`() {
-        val sola = NativeSola()
-        val base = noise(7000)
-        val first = base.copyOfRange(0, blockSamples + xf)
-        val head = sola.splice(null, first, blockSamples)
-
-        // 当前块相对上一块前移 100 采样 => 对齐需要 d* = -100（负偏移走 prevTail 分支）
-        val second = base.copyOfRange(blockSamples + 100, blockSamples + 100 + blockSamples + xf)
-        val out = sola.splice(head.nextTail, second, blockSamples)
-
-        assertTrue("shift=${out.shift}", out.shift in -102..-98)
-        // 固定长度：负位移不改播出长度
-        assertEquals(blockSamples, out.pcm.size)
-        assertEquals(xf, out.nextTail.size)
-        for (v in out.pcm) assertTrue("not finite: $v", v.isFinite())
+    fun `a block that starts late or early still continues the previous one sample by sample`() {
+        for (late in listOf(100, 408, 1, 0, -1, -100, -408)) {
+            val sola = NativeSola()
+            val base = noise(9000)
+            sola.splice(base.copyOfRange(0, blockSamples + xf), blockSamples)
+            val from = blockSamples + late
+            val out = sola.splice(base.copyOfRange(from, from + blockSamples + xf), blockSamples)
+            assertEquals("晚 $late 个样本就往回挪这么多", -late, out.shift)
+            assertEquals("固定长度", blockSamples, out.pcm.size)
+            assertEquals(xf, out.nextTail.size)
+            for (i in 0 until blockSamples) assertEquals("late=$late i=$i", base[blockSamples + i], out.pcm[i], 1e-6f)
+        }
     }
 
     @Test
     fun `silence yields zeros without nan`() {
         val sola = NativeSola()
         val zeros = FloatArray(blockSamples + xf)
-        val head = sola.splice(null, zeros, blockSamples)
-        val out = sola.splice(head.nextTail, zeros, blockSamples)
+        sola.splice(zeros, blockSamples)
+        val out = sola.splice(zeros, blockSamples)
 
         assertEquals(0, out.shift)
         assertEquals(blockSamples, out.pcm.size)
@@ -91,7 +88,6 @@ class NativeSolaTest {
         val sola = NativeSola()
         val step = blockSamples + 240
         val base = noise(200 * step + blockSamples + xf)
-        var prevTail: FloatArray? = null
         var maxAbsShift = 0
 
         // 【声学 A3】搜索范围扩到 ±S/2（±408 样本 = ±8.5ms）：平移始终落在搜索范围内。
@@ -99,11 +95,10 @@ class NativeSolaTest {
         repeat(200) { block ->
             val offset = block * step
             val y = base.copyOfRange(offset, offset + blockSamples + xf)
-            val spliced = sola.splice(prevTail, y, blockSamples)
+            val spliced = sola.splice(y, blockSamples)
             assertEquals(blockSamples, spliced.pcm.size)
             assertTrue("block=$block shift=${spliced.shift}", abs(spliced.shift) <= half)
             maxAbsShift = maxOf(maxAbsShift, abs(spliced.shift))
-            prevTail = spliced.nextTail
         }
         assertTrue("maxAbsShift=$maxAbsShift", maxAbsShift <= half)
     }

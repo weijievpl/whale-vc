@@ -58,13 +58,10 @@ internal object WhaleHotPath {
 
     /** 见 [nativeSolaSplice]。 */
     fun solaSplice(
-        previous: FloatArray, referenceStart: Int, tail: FloatArray?, current: FloatArray, out: FloatArray,
-        gainIn: FloatArray, powerIn: FloatArray, powerOut: FloatArray,
-        block: Int, overlap: Int, searchHalf: Int, adaptive: Boolean,
+        previous: FloatArray, referenceStart: Int, current: FloatArray, out: FloatArray,
+        gainIn: FloatArray, powerIn: FloatArray, powerOut: FloatArray, block: Int, searchHalf: Int, adaptive: Boolean,
     ): Int = guarded {
-        nativeSolaSplice(
-            previous, referenceStart, tail, current, out, gainIn, powerIn, powerOut, block, overlap, searchHalf, adaptive,
-        )
+        nativeSolaSplice(previous, referenceStart, current, out, gainIn, powerIn, powerOut, block, searchHalf, adaptive)
     }
 
     /** 见 [nativeFixedFade]。 */
@@ -112,14 +109,13 @@ internal object WhaleHotPath {
 
     /**
      * [NativeSola.splice] 有上一块时的整块计算：±[searchHalf] 互相关搜索 + 交叉淡化，写 out[0, block)。
+     * 两段声音都要在淡化之外再多出 [searchHalf] 个样本，供往前、往回滑动比较。
      * @param referenceStart 上一块输出里与本块开头同一时刻的位置（block + previousD）
-     * @param tail 上一块的前瞻尾巴，长度须等于 [overlap]；null 时负位移改取 current[0]
      * @return 选中的位移
      */
     external fun nativeSolaSplice(
-        previous: FloatArray, referenceStart: Int, tail: FloatArray?, current: FloatArray, out: FloatArray,
-        gainIn: FloatArray, powerIn: FloatArray, powerOut: FloatArray,
-        block: Int, overlap: Int, searchHalf: Int, adaptive: Boolean,
+        previous: FloatArray, referenceStart: Int, current: FloatArray, out: FloatArray,
+        gainIn: FloatArray, powerIn: FloatArray, powerOut: FloatArray, block: Int, searchHalf: Int, adaptive: Boolean,
     ): Int
 
     /** [NativeSola.fixedFade] 的整块计算，重叠区长度 = tail.size。返回 0 = 已写好 out[0, block)。 */

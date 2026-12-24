@@ -18,6 +18,9 @@ import kotlin.math.sqrt
  * 【声学 A3】淡化按相关度自适应：两段越相关越接近等增益（同相信号不鼓包），越不相关越接近等功率
  * （气声 / 齿音等不相关内容在块边界不再凹陷约 3dB）。adaptive=false 时退回纯等增益（旧行为）。
  *
+ * T-134：需要往回挪时，本块在接缝之前本来就没有声音，那几毫秒接着放上一块的延续，再从本块开头淡入。
+ * 旧版在那里填的是上一块前视的末尾（晚了约 50 ms 的声音），搜索因此看不见往回的位移，低沉嗓音的接缝上会有轻微的咔哒声。
+ *
  * T-122：搜索与逐样本拼接优先整块交给 C++（[WhaleHotPath]），结果与这里的参考实现逐位一致；
  * 跨块状态（上一块、尾巴、位移）始终由本类持有，所以任何一块都可以改由参考实现计算。
  */
@@ -96,12 +99,10 @@ internal class NativeSola(
     data class Spliced(val pcm: FloatArray, val nextTail: FloatArray, val shift: Int)
 
     /**
-     * Compare and fade against the same continuation of the previous generator block:
-     * previousY[BLOCK_S + previousD + i]. Current reads use curAt so negative search offsets
-     * map to the already buffered previous tail instead of indexing y[-n].
+     * 找出和上一块的延续（previousY[blockSamples + previousD + i]）最像的位移 d，再按它交叉淡化。
+     * d ≥ 0：本块从 y[d] 播起，接缝处就开始淡化。d < 0：先接着放上一块 −d 个样本，之后才从 y[0] 淡入。
      */
-    fun splice(prevTail: FloatArray?, y: FloatArray, blockSamples: Int, adaptive: Boolean = true): Spliced {
-        require(prevTail == null || prevTail.size == overlap) { "prevTail 长度须 == XF=$overlap" }
+    fun splice(y: FloatArray, blockSamples: Int, adaptive: Boolean = true): Spliced {
         require(y.size >= blockSamples + overlap) { "生成器输出长度不足：${y.size} < ${blockSamples + overlap}" }
         val prior = previousY
         if (prior == null) {
@@ -114,63 +115,51 @@ internal class NativeSola(
         val f = fadeSamples
         val half = searchSamples / 2
         val refStart = blockSamples + previousD
-        require(refStart >= 0 && refStart + f <= previousLen) { "SOLA2 previous continuation 越界" }
+        require(refStart >= 0 && refStart + f + half <= previousLen) { "SOLA2 previous continuation 越界" }
         val out = output(blockSamples)
-        val shift = WhaleHotPath.solaSplice(
-            prior, refStart, prevTail, y, out, solaGainIn, solaPowerIn, solaPowerOut, blockSamples, overlap, half, adaptive,
-        )
+        val shift = WhaleHotPath.solaSplice(prior, refStart, y, out, solaGainIn, solaPowerIn, solaPowerOut, blockSamples, half, adaptive)
         if (shift != WhaleHotPath.REJECTED) return finish(out, y, blockSamples, shift)
-        var refEnergy = 0.0
-        for (i in 0 until f) { val v = prior[refStart + i].toDouble(); refEnergy += v * v }
         var bestD = 0
         var bestCorr = -2.0
-        if (refEnergy > 1e-12) {
-            for (d in -half..half) {
-                var dot = 0.0
-                var curEnergy = 0.0
-                for (i in 0 until f) {
-                    val value = curAt(prevTail, y, i + d).toDouble()
-                    val reference = prior[refStart + i].toDouble()
-                    dot += reference * value
-                    curEnergy += value * value
-                }
-                if (curEnergy <= 1e-12) continue
-                val corr = dot / sqrt(refEnergy * curEnergy)
-                if (corr > bestCorr) { bestCorr = corr; bestD = d }
+        for (step in 0..2 * half) {
+            val d = if (step <= half) step else half - step // 0, 1 … half, −1 … −half
+            val held = refStart + maxOf(-d, 0)
+            val start = maxOf(d, 0)
+            var dot = 0.0
+            var refEnergy = 0.0
+            var curEnergy = 0.0
+            for (i in 0 until f) {
+                val reference = prior[held + i].toDouble()
+                val value = y[start + i].toDouble()
+                dot += reference * value
+                refEnergy += reference * reference
+                curEnergy += value * value
             }
+            if (refEnergy <= 1e-12 || curEnergy <= 1e-12) continue
+            val corr = dot / sqrt(refEnergy * curEnergy)
+            if (corr > bestCorr) { bestCorr = corr; bestD = d }
         }
         val alpha = if (adaptive) adaptiveAlpha(bestCorr) else 1f
-        for (i in 0 until blockSamples) {
-            val current = curAt(prevTail, y, i + bestD)
-            if (i < f) {
-                val reference = prior[refStart + i]
-                val gainIn = (0.5 - 0.5 * cos(PI * (i + 0.5) / f)).toFloat()
-                val wIn = alpha * gainIn + (1f - alpha) * solaPowerIn[i]
-                val wOut = alpha * (1f - gainIn) + (1f - alpha) * solaPowerOut[i]
-                out[i] = reference * wOut + current * wIn
-            } else out[i] = current
+        val wait = minOf(maxOf(-bestD, 0), blockSamples)
+        System.arraycopy(prior, refStart, out, 0, wait)
+        for (k in 0 until blockSamples - wait) {
+            var value = y[maxOf(bestD, 0) + k]
+            if (k < f) {
+                val wIn = alpha * solaGainIn[k] + (1f - alpha) * solaPowerIn[k]
+                val wOut = alpha * (1f - solaGainIn[k]) + (1f - alpha) * solaPowerOut[k]
+                value = prior[refStart + wait + k] * wOut + value * wIn
+            }
+            out[wait + k] = value
         }
         return finish(out, y, blockSamples, bestD)
     }
 
     private fun finish(pcm: FloatArray, y: FloatArray, blockSamples: Int, shift: Int): Spliced {
         // Keep only the generator's pure lookahead. Do not cache the crossfaded output here.
-        // 复用模式：prevTail 可能就是 tailBuf，拼接已读完它，这里才覆写。
         val nextTail = tailOf(y, blockSamples)
         rememberPrior(y)
         previousD = shift
         return Spliced(pcm, nextTail, shift)
-    }
-
-    /** k<0 samples come from the preceding block's already-buffered tail. */
-    private fun curAt(prevTail: FloatArray?, y: FloatArray, k: Int): Float = when {
-        k >= 0 -> y[k]
-        prevTail != null -> {
-            val at = overlap + k
-            require(at in prevTail.indices) { "SOLA2 current sample is outside previous tail" }
-            prevTail[at]
-        }
-        else -> y[0]
     }
 
     /** Fixed 50 ms cosine fade（adaptive 时按两段相关度在等增益与等功率之间插值）。 */

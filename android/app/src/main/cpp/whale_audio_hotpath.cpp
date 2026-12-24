@@ -209,68 +209,59 @@ ResampleResult resample(const float* source, int sourceLength, const float (&his
 std::int32_t solaSplice(const SolaBlock& in, float* out) noexcept {
     const int fade = in.fade;
     const int half = in.searchHalf;
-    const int windowLength = fade + 2 * half;
-    if (windowLength > kMaxSolaWindow) return kRejected;
+    const int reach = fade + half;
+    if (reach > kMaxSolaWindow) return kRejected;
 
-    double reference[kMaxSolaWindow];
-    double referenceEnergy = 0.0;
-    for (int i = 0; i < fade; ++i) {
-        const double v = static_cast<double>(in.reference[i]);
-        reference[i] = v;
-        referenceEnergy += v * v;
+    double before[kMaxSolaWindow];
+    double now[kMaxSolaWindow];
+    for (int i = 0; i < reach; ++i) {
+        before[i] = static_cast<double>(in.reference[i]);
+        now[i] = static_cast<double>(in.current[i]);
     }
 
     int bestShift = 0;
     double bestCorrelation = -2.0;
-    if (referenceEnergy > kEnergyFloor) {
-        // window[j] = 本块样本 k = j − half；k < 0 落在上一块已缓存的尾巴里。
-        double window[kMaxSolaWindow];
-        for (int j = 0; j < half; ++j) {
-            window[j] = static_cast<double>(in.tail != nullptr ? in.tail[in.overlap - half + j] : in.current[0]);
-        }
-        for (int j = half; j < windowLength; ++j) window[j] = static_cast<double>(in.current[j - half]);
-
-        const auto consider = [&](int offset, double dot, double energy) noexcept {
+    // 一段停在开头，另一段从 first 起往后滑：滑本块是正位移，滑上一块的延续是负位移。
+    const auto slide = [&](const double* still, const double* moving, int first, int sign) noexcept {
+        double stillEnergy = 0.0;
+        for (int i = 0; i < fade; ++i) stillEnergy += still[i] * still[i];
+        if (stillEnergy <= kEnergyFloor) return;
+        const auto consider = [&](int distance, double dot, double energy) noexcept {
             if (energy <= kEnergyFloor) return;
-            const double correlation = dot / std::sqrt(referenceEnergy * energy);
+            const double correlation = dot / std::sqrt(stillEnergy * energy);
             if (correlation > bestCorrelation) {
                 bestCorrelation = correlation;
-                bestShift = offset - half;
+                bestShift = sign * distance;
             }
         };
-        const int offsets = 2 * half + 1;
-        int offset = 0;
-        for (; offset + kLanes <= offsets; offset += kLanes) {
+        int distance = first;
+        for (; distance + kLanes <= half + 1; distance += kLanes) {
             double dot[kLanes];
             double energy[kLanes];
-            correlateLanes(reference, window + offset, fade, dot, energy);
-            for (int lane = 0; lane < kLanes; ++lane) consider(offset + lane, dot[lane], energy[lane]);
+            correlateLanes(still, moving + distance, fade, dot, energy);
+            for (int lane = 0; lane < kLanes; ++lane) consider(distance + lane, dot[lane], energy[lane]);
         }
-        for (; offset < offsets; ++offset) {
+        for (; distance <= half; ++distance) {
             double dot = 0.0;
             double energy = 0.0;
             for (int i = 0; i < fade; ++i) {
-                const double v = window[offset + i];
-                dot += reference[i] * v;
+                const double v = moving[distance + i];
+                dot += still[i] * v;
                 energy += v * v;
             }
-            consider(offset, dot, energy);
+            consider(distance, dot, energy);
         }
-    }
+    };
+    slide(before, now, 0, 1);
+    slide(now, before, 1, -1);
 
-    // 先放好平移后的本块，再原地淡化开头 fade 个样本。
-    const int block = in.block;
-    const int ahead = std::max(bestShift, 0);    // 本块从这里开始取
-    const int behind = std::max(-bestShift, 0);  // 负位移：开头这么多样本来自上一块尾巴
-    const int fromTail = std::min(behind, block);
-    if (in.tail != nullptr) {
-        copySamples(out, in.tail + in.overlap - behind, fromTail);
-    } else {
-        std::fill_n(out, fromTail, in.current[0]);
-    }
-    copySamples(out + fromTail, in.current + ahead, block - fromTail);
+    // 先放好平移后的本块，再原地淡化接下来的 fade 个样本。
+    const int wait = std::min(std::max(-bestShift, 0), in.block);  // 本块还没有声音：接着放上一块
+    const int rest = in.block - wait;
+    copySamples(out, in.reference, wait);
+    copySamples(out + wait, in.current + std::max(bestShift, 0), rest);
     const float alpha = in.adaptive ? equalGainWeight(bestCorrelation) : 1.0F;
-    crossfadeInPlace(out, in.reference, in.gainIn, in.powerIn, in.powerOut, alpha, std::min(fade, block));
+    crossfadeInPlace(out + wait, in.reference + wait, in.gainIn, in.powerIn, in.powerOut, alpha, std::min(fade, rest));
     return bestShift;
 }
 
