@@ -56,8 +56,8 @@ class RecorderSheetModelTest {
         assertEquals(VoiceCalibrationLevel.MIN_BAR, VoiceCalibrationLevel.barFraction(Float.NaN), 0f)
         assertEquals("0dB 顶满", 1f, VoiceCalibrationLevel.barFraction(1f), 1e-6f)
         assertEquals("−30dB 半高", 0.5f, VoiceCalibrationLevel.barFraction(0.0316228f), 1e-3f)
-        assertEquals("40ms 一格 = 16kHz 下 640 样本", 640, VoiceCalibrationLevel.CHUNK_MS * 16)
-        assertEquals(VoiceCalibrationLevel.CHUNK_SAMPLES, VoiceCalibrationLevel.CHUNK_MS * 16)
+        assertEquals("40ms 一格 = 48kHz 下 1920 样本", 1_920, VoiceCalibrationLevel.CHUNK_MS * 48)
+        assertEquals(VoiceCalibrationLevel.CHUNK_SAMPLES, VoiceCalibrationLevel.CHUNK_MS * com.rvc.app.VoiceCalibrationCapture.SAMPLE_RATE / 1000)
     }
 
     @Test

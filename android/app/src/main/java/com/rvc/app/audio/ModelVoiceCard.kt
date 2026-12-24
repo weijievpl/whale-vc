@@ -4,6 +4,7 @@
  */
 package com.rvc.app.audio
 
+import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.roundToInt
 
@@ -57,6 +58,13 @@ object ModelVoiceCard {
 
     /** 男低音转女声（98Hz → 210Hz 约 +13 半音）一类大移调的参数甜点：检索 0.50 · 保护 0.40 · 包络 0.30。 */
     val CROSS_GENDER = Defaults(indexRate = 0.50f, protect = 0.40f, rmsMix = 0.30f, lockComfortZone = true)
+
+    /** 移调 [pitch] 半音时的起点：大移调用跨性别甜点（全音域模型保留它更强的保护），其余用名片默认值。 */
+    fun defaultsAt(kind: Kind, pitch: Int?): Defaults {
+        val card = defaults(kind)
+        if (pitch == null || abs(pitch) < CROSS_GENDER_SHIFT) return card
+        return if (kind == Kind.FULL_RANGE) CROSS_GENDER.copy(protect = card.protect) else CROSS_GENDER
+    }
 
     /** 用户音高中位对准模型参考音高的移调（四舍五入，±24 内）；任一未知返回 null。 */
     fun autoPitch(profile: VoiceProfile?, roleRefF0: Float?): Int? {

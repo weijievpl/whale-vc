@@ -6,6 +6,7 @@ package com.rvc.app
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.media.MediaRecorder
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
@@ -29,6 +30,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -67,6 +71,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rvc.app.audio.CalibrationPrompter
 import com.rvc.app.audio.RecorderClock
+import com.rvc.app.audio.Tuning
+import com.rvc.app.audio.TuningAdvisor
 import com.rvc.app.audio.VoiceCalibrationLevel
 import com.rvc.app.audio.VoiceProfile
 import com.rvc.app.audio.VoiceProfileAnalyzer
@@ -79,8 +85,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.rvc.app.ui.design.PressRebound
+import com.rvc.app.ui.design.WhaleGlyph
+import com.rvc.app.ui.design.WhaleGlyphIcon
 import com.rvc.app.ui.design.WhaleSegmentedControl
 import com.rvc.app.ui.design.pressRebound
+import com.rvc.app.ui.design.rememberWhaleHaptics
 import top.yukonga.miuix.kmp.basic.Text
 
 /** 录音机的四个阶段：待录 / 录音中（含每段的准备）/ 分析中 / 结果页。 */
@@ -89,9 +98,11 @@ internal enum class RecorderStage { READY, RECORDING, ANALYZING, RESULT }
 /**
  * 【PR 3】录音机式声纹标定（参考 HyperOS 系统录音机，零模糊 120Hz）。
  *
- * 顶：模式切换（5 秒快标 | 25 秒精调）+ 关闭；中上：等宽大号计时 `00:00.00` + 极简段标 + 居中大字提词（只显示当前这一句，
+ * 顶：模式切换（3 秒建议 | 5 秒快标 | 25 秒精调）+ 关闭；中上：等宽大号计时 `00:00.00` + 极简段标 + 居中大字提词（只显示当前这一句，
  * 录音中轻微呼吸）；正中：纯 Canvas 实时滚动柱状波形（随真实麦克风电平从右向左滚，中轴固定播放头 + 底部整秒刻度）；
- * 底：红色录制 / 停止胶囊 + 重录。录完切到结果页：声纹区间 + 三套方案一键套用。
+ * 底：红色录制 / 停止胶囊 + 重录。录完切到结果页：你的音高、房间底噪、噪声门建议，三种风味点一下整套套用、可撤回。
+ *
+ * T-135：第一段的准备时间没人说话，顺手录下房间有多吵；「3 秒建议」只算参数，不动已保存的声纹。
  *
  * 计时、波形与刻度都只在绘制阶段读帧时钟与电平环（[WaveformRing]），录音中不触发 Compose 重组；
  * 关闭 Sheet、离开页面或实时变声开启时立即停录并释放麦克风。录音只在内存里分析，不落盘。
@@ -100,9 +111,10 @@ internal enum class RecorderStage { READY, RECORDING, ANALYZING, RESULT }
 internal fun CalibrationRecorderSheet(
     vm: RvcViewModel?,
     canCalibrate: Boolean,
-    targetCenterHz: Int,
-    onApplyPlan: (VoiceAutoCalibrator.Plan) -> Unit,
+    /** 移调对准的音高；null = 模型没有参考音，也没选过目标。 */
+    targetCenterHz: Int?,
     onDismiss: () -> Unit,
+    startMode: CalibrationPrompter.Mode = CalibrationPrompter.Mode.QUICK,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -110,15 +122,24 @@ internal fun CalibrationRecorderSheet(
     val voiceProfile = vm?.voiceProfile?.collectAsStateWithLifecycle()?.value
     val reduceMotion = LocalGlassReduceMotion.current
 
-    var mode by remember { mutableStateOf(CalibrationPrompter.Mode.QUICK) }
-    fun previewCue(m: CalibrationPrompter.Mode) =
-        if (m == CalibrationPrompter.Mode.QUICK) CalibrationPrompter.quick(CalibrationPrompter.Phase.IDLE)
-        else CalibrationPrompter.fine(0, CalibrationPrompter.Phase.IDLE)
-    var cue by remember { mutableStateOf(previewCue(CalibrationPrompter.Mode.QUICK)) }
+    var mode by remember { mutableStateOf(startMode) }
+    fun previewCue(m: CalibrationPrompter.Mode) = when (m) {
+        CalibrationPrompter.Mode.TUNE -> CalibrationPrompter.tune(CalibrationPrompter.Phase.IDLE)
+        CalibrationPrompter.Mode.QUICK -> CalibrationPrompter.quick(CalibrationPrompter.Phase.IDLE)
+        CalibrationPrompter.Mode.FINE -> CalibrationPrompter.fine(0, CalibrationPrompter.Phase.IDLE)
+    }
+    var cue by remember { mutableStateOf(previewCue(startMode)) }
     var stage by remember { mutableStateOf(RecorderStage.READY) }
     var status by remember { mutableStateOf<String?>(null) }
-    var calibrationPlans by remember { mutableStateOf<List<VoiceAutoCalibrator.Plan>>(emptyList()) }
+    var advice by remember { mutableStateOf<TuningAdvisor.Advice?>(null) }
+    /** 这份建议是替哪个音色算的；换了音色就不能再套。 */
+    var advisedRole by remember { mutableStateOf<String?>(null) }
+    var applied by remember { mutableStateOf<TuningAdvisor.Flavor?>(null) }
+    /** 套用之前的整套参数，连试几种也只记最早那份。 */
+    var before by remember { mutableStateOf<Tuning?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
+    /** 刚被叫停、可能还没放开麦克风的那一次录音。 */
+    var leaving by remember { mutableStateOf<Job?>(null) }
     var startRequests by remember { mutableIntStateOf(0) }
     val cancelled = remember { AtomicBoolean(false) }
     val ring = remember { WaveformRing() }
@@ -139,6 +160,7 @@ internal fun CalibrationRecorderSheet(
     fun stopRecording(message: String?) {
         cancelled.set(true)
         job?.cancel()
+        leaving = job
         job = null
         segmentStartNanos.longValue = 0L
         stage = RecorderStage.READY
@@ -152,28 +174,38 @@ internal fun CalibrationRecorderSheet(
             startRequests = -1
             return
         }
-        cancelled.set(false)
         ring.clear()
         recordedBeforeMs.longValue = 0L
         segmentStartNanos.longValue = 0L
-        calibrationPlans = emptyList()
+        advice = null
+        applied = null
+        before = null
         status = null
         stage = RecorderStage.RECORDING
-        val selectedTargetCenterHz = targetCenterHz.toFloat()
+        val selectedTargetCenterHz = (targetCenterHz ?: RackGuidePolicy.DEFAULT_TARGET_HZ).toFloat()
         val recordMode = mode
+        val role = vm?.currentRoleId?.value
+        val microphone = vm?.captureSource() ?: MediaRecorder.AudioSource.MIC
+        val last = leaving
         job = scope.launch(Dispatchers.IO) {
+            // 「重录」是停下马上再开：等上一次真正停住再清标志，否则它会当作没人叫停，两边一起录。
+            last?.join()
+            cancelled.set(false)
             val result = runCatching {
+                // 房间有多吵：趁第一段的准备时间没人说话，顺手录下来。
+                var room: FloatArray? = null
                 // 一段：先准备 1.2 秒看清文案，再按段长录音；电平每 40ms 进波形环。
                 suspend fun segment(recordingCue: CalibrationPrompter.Cue, seconds: Int): FloatArray {
                     withContext(Dispatchers.Main) { cue = recordingCue.copy(phase = CalibrationPrompter.Phase.PREPARE) }
-                    delay(CalibrationPrompter.PREPARE_MS)
+                    if (room != null) delay(CalibrationPrompter.PREPARE_MS)
+                    else room = VoiceCalibrationCapture.recordRoom(context, microphone) { cancelled.get() }
                     withContext(Dispatchers.Main) {
                         cue = recordingCue
                         segmentCapMs.longValue = seconds * 1_000L
                         segmentStartNanos.longValue = System.nanoTime()
                     }
                     val captured = VoiceCalibrationCapture.recordSeconds(
-                        context, seconds,
+                        context, seconds, microphone,
                         onLevel = { ring.push(it, System.nanoTime()) },
                         isCancelled = { cancelled.get() },
                     )
@@ -183,35 +215,49 @@ internal fun CalibrationRecorderSheet(
                     }
                     return captured
                 }
-                if (recordMode == CalibrationPrompter.Mode.QUICK) {
-                    val captured = segment(CalibrationPrompter.quick(CalibrationPrompter.Phase.RECORDING), VoiceProfileAnalyzer.QUICK_SECONDS)
-                    withContext(Dispatchers.Main) { stage = RecorderStage.ANALYZING; cue = CalibrationPrompter.analyzing(recordMode) }
-                    val estimate = VoiceCalibrationF0.estimate(context.filesDir, captured, f0Backend)
-                    val profile = VoiceProfileAnalyzer.analyze(listOf(VoiceProfileAnalyzer.Segment(null, captured, estimate.frames)), VoiceProfile.Mode.QUICK)
-                    VoiceAutoCalibrator.calibrate(estimate.frames, selectedTargetCenterHz) to profile
-                } else {
+                lateinit var talk: FloatArray
+                val calibration: VoiceAutoCalibrator.Result
+                val profile: VoiceProfile?
+                if (recordMode == CalibrationPrompter.Mode.FINE) {
                     val styles = VoiceProfileAnalyzer.Style.entries
                     val segments = styles.mapIndexed { i, style ->
                         val captured = segment(CalibrationPrompter.fine(i, CalibrationPrompter.Phase.RECORDING), style.seconds)
-                        VoiceProfileAnalyzer.Segment(style, captured, VoiceCalibrationF0.estimate(context.filesDir, captured, f0Backend).frames)
+                        // 噪声门按平常说话的音量定，用「平常聊天」那一段。
+                        if (i == 0) talk = captured
+                        val pcm16k = VoiceCalibrationCapture.to16k(captured)
+                        VoiceProfileAnalyzer.Segment(style, pcm16k, VoiceCalibrationF0.estimate(context.filesDir, pcm16k, f0Backend).frames)
                     }
                     withContext(Dispatchers.Main) { stage = RecorderStage.ANALYZING; cue = CalibrationPrompter.analyzing(recordMode) }
-                    val profile = VoiceProfileAnalyzer.analyze(segments, VoiceProfile.Mode.FINE)
+                    profile = VoiceProfileAnalyzer.analyze(segments, VoiceProfile.Mode.FINE)
                     val voicedF0 = segments.filter { it.style != VoiceProfileAnalyzer.Style.CONSONANT }.flatMap { it.f0Hz.asList() }.toFloatArray()
-                    VoiceAutoCalibrator.calibrate(voicedF0, selectedTargetCenterHz) to profile
+                    calibration = VoiceAutoCalibrator.calibrate(voicedF0, selectedTargetCenterHz)
+                } else {
+                    val tuneOnly = recordMode == CalibrationPrompter.Mode.TUNE
+                    talk = if (tuneOnly) segment(CalibrationPrompter.tune(CalibrationPrompter.Phase.RECORDING), TuningAdvisor.TALK_SECONDS)
+                    else segment(CalibrationPrompter.quick(CalibrationPrompter.Phase.RECORDING), VoiceProfileAnalyzer.QUICK_SECONDS)
+                    withContext(Dispatchers.Main) { stage = RecorderStage.ANALYZING; cue = CalibrationPrompter.analyzing(recordMode) }
+                    val pcm16k = VoiceCalibrationCapture.to16k(talk)
+                    val frames = VoiceCalibrationF0.estimate(context.filesDir, pcm16k, f0Backend).frames
+                    profile = if (tuneOnly) null
+                    else VoiceProfileAnalyzer.analyze(listOf(VoiceProfileAnalyzer.Segment(null, pcm16k, frames)), VoiceProfile.Mode.QUICK)
+                    calibration = VoiceAutoCalibrator.calibrate(frames, selectedTargetCenterHz)
                 }
+                val userHz = profile?.f0P50 ?: calibration.medianF0.takeIf { calibration.voicedFrames >= VoiceProfileAnalyzer.MIN_VOICED_FRAMES }
+                val suggested = userHz?.let { vm?.tuningAdvice(room ?: FloatArray(0), talk, it, selectedTargetCenterHz) }
+                Triple(calibration, profile, suggested)
             }
             withContext(Dispatchers.Main) {
                 if (cancelled.get()) return@withContext
                 job = null
                 cue = previewCue(mode)
-                result.onSuccess { (calibration, profile) ->
-                    calibrationPlans = calibration.plans
+                result.onSuccess { (calibration, profile, suggested) ->
                     vm?.recordCalibration(calibration)
-                    if (profile != null) {
-                        vm?.saveVoiceProfile(profile)
+                    profile?.let { vm?.saveVoiceProfile(it) }
+                    advice = suggested
+                    advisedRole = role
+                    if (suggested != null && (profile != null || recordMode == CalibrationPrompter.Mode.TUNE)) {
                         stage = RecorderStage.RESULT
-                        status = "声纹已保存（只存统计数字，录音已丢弃）"
+                        status = if (profile != null) "声纹已保存（只存统计数字，录音已丢弃）" else "录音已丢弃，保存的声纹没有动"
                     } else {
                         stage = RecorderStage.READY
                         status = "没听清，请靠近麦克风再录一次"
@@ -249,11 +295,35 @@ internal fun CalibrationRecorderSheet(
         }
     }
 
+    fun applyFlavor(flavor: TuningAdvisor.Flavor, tuning: Tuning) {
+        if (vm == null) return
+        if (vm.currentRoleId.value != advisedRole) {
+            status = "音色已经换了，重新念一次再套用"
+            return
+        }
+        if (before == null) before = vm.currentTuning()
+        vm.applyTuning(tuning)
+        applied = flavor
+        status = "已套用「${flavor.title}」，不合适可以撤回"
+    }
+
+    fun undoFlavor() {
+        val old = before ?: return
+        before = null
+        applied = null
+        status = if (vm == null || vm.currentRoleId.value != advisedRole) "音色已经换了，没有撤回" else {
+            vm.applyTuning(old)
+            "已撤回到套用之前的参数"
+        }
+    }
+
     val busy = stage == RecorderStage.RECORDING || stage == RecorderStage.ANALYZING
-    val pitched = vm?.currentVoice()?.pitched != false
     WhaleSheet(
         title = "声纹标定",
         doneLabel = "关闭",
+        // 结果页比录音页长：小屏、大字号下要能滚到底。
+        scrollable = true,
+        grouped = false,
         onDismiss = {
             if (busy) stopRecording(null)
             onDismiss()
@@ -265,21 +335,28 @@ internal fun CalibrationRecorderSheet(
             if (stage == RecorderStage.RESULT) stage = RecorderStage.READY
             status = null
         }
-        if (stage == RecorderStage.RESULT && voiceProfile != null) {
+        val shown = advice
+        if (stage == RecorderStage.RESULT && shown != null) {
             RecorderResultPane(
-                profile = voiceProfile,
-                plans = calibrationPlans,
-                status = status,
-                onApply = { plan ->
-                    onApplyPlan(plan)
-                    status = "已套用「${plan.title}」" + if (pitched) "：移调 ${"%+d".format(plan.pitchShift)} 半音" else "；当前模型没有音高，移调不起作用"
+                advice = shown,
+                caption = when {
+                    mode != CalibrationPrompter.Mode.TUNE -> VoiceprintCard.rangeLine(voiceProfile)
+                    targetCenterHz == null -> "模型没有参考音，先按女声 ${RackGuidePolicy.DEFAULT_TARGET_HZ} Hz 算"
+                    else -> "对准 $targetCenterHz Hz"
                 },
+                applied = applied,
+                status = status,
+                canUndo = before != null,
+                onApply = ::applyFlavor,
+                onUndo = ::undoFlavor,
                 onRedo = { stage = RecorderStage.READY; startRecording() },
-                onDelete = {
-                    vm?.clearVoiceProfile()
-                    calibrationPlans = emptyList()
-                    stage = RecorderStage.READY
-                    status = "已删除个人声纹"
+                onDelete = if (voiceProfile == null) null else {
+                    {
+                        vm?.clearVoiceProfile()
+                        advice = null
+                        stage = RecorderStage.READY
+                        status = "已删除个人声纹"
+                    }
                 },
             )
         } else {
@@ -308,12 +385,16 @@ internal fun CalibrationRecorderSheet(
             BreathingPrompt(cue.text, breathing = stage == RecorderStage.RECORDING && !reduceMotion)
             Text(
                 when {
-                    stage == RecorderStage.ANALYZING -> "分析中…只存统计数字，录音算完即丢"
-                    cue.phase == CalibrationPrompter.Phase.PREPARE -> "准备…看清这句再开口"
+                    stage == RecorderStage.ANALYZING -> "分析中…录音算完即丢"
+                    cue.phase == CalibrationPrompter.Phase.PREPARE -> CalibrationPrompter.prepareLabel(cue)
                     stage == RecorderStage.RECORDING && mode == CalibrationPrompter.Mode.FINE -> "照着念，约 ${cue.seconds} 秒后自动切到下一段"
                     stage == RecorderStage.RECORDING -> "照着念，${cue.seconds} 秒后自动结束"
                     !canCalibrate -> "实时变声中：先停止变声再标定"
-                    else -> status ?: if (mode == CalibrationPrompter.Mode.QUICK) "点下方录制，照着大字念 5 秒" else "四段共 25 秒，会自动切换并高亮当前段"
+                    else -> status ?: when (mode) {
+                        CalibrationPrompter.Mode.TUNE -> "点下方录制，先安静一秒，再照着大字念 3 秒"
+                        CalibrationPrompter.Mode.QUICK -> "点下方录制，照着大字念 5 秒"
+                        CalibrationPrompter.Mode.FINE -> "四段共 25 秒，会自动切换并高亮当前段"
+                    }
                 },
                 Modifier.fillMaxWidth(),
                 color = GlassPalette.Ink3,
@@ -344,7 +425,7 @@ internal fun CalibrationRecorderSheet(
                     onClick = { if (stage == RecorderStage.RECORDING) stopRecording("已停止，本次未保存") else startRecording() },
                 )
                 if (voiceProfile != null && !busy) {
-                    GlassMicroCapsule(text = "删除声纹", onClick = { vm?.clearVoiceProfile(); calibrationPlans = emptyList(); status = "已删除个人声纹" })
+                    GlassMicroCapsule(text = "删除声纹", onClick = { vm?.clearVoiceProfile(); advice = null; status = "已删除个人声纹" })
                 } else {
                     Spacer(Modifier.width(72.dp))
                 }
@@ -353,10 +434,14 @@ internal fun CalibrationRecorderSheet(
     }
 }
 
-/** 顶部模式切换：5 秒快标 | 25 秒精调（录音中锁定）。 */
+/** 顶部模式切换：3 秒建议 | 5 秒快标 | 25 秒精调（录音中锁定）。 */
 @Composable
 private fun RecorderModeSwitch(mode: CalibrationPrompter.Mode, enabled: Boolean, onPick: (CalibrationPrompter.Mode) -> Unit) {
-    val modes = listOf(CalibrationPrompter.Mode.QUICK to "5 秒快标", CalibrationPrompter.Mode.FINE to "25 秒精调")
+    val modes = listOf(
+        CalibrationPrompter.Mode.TUNE to "3 秒建议",
+        CalibrationPrompter.Mode.QUICK to "5 秒快标",
+        CalibrationPrompter.Mode.FINE to "25 秒精调",
+    )
     WhaleSegmentedControl(
         labels = modes.map { it.second },
         selectedIndex = modes.indexOfFirst { it.first == mode },
@@ -526,39 +611,71 @@ private fun RecordButton(recording: Boolean, enabled: Boolean, label: String, on
     }
 }
 
-/** 结果页：你的声纹（音高中位大字 + 完整区间）+ 三套方案一键套用 + 重新标定 / 删除。 */
+/** 结果页：你的音高（大字）、房间底噪与噪声门建议、三种风味一键套用，最后是撤回 / 重录 / 删除。 */
 @Composable
 private fun RecorderResultPane(
-    profile: VoiceProfile,
-    plans: List<VoiceAutoCalibrator.Plan>,
+    advice: TuningAdvisor.Advice,
+    caption: String,
+    applied: TuningAdvisor.Flavor?,
     status: String?,
-    onApply: (VoiceAutoCalibrator.Plan) -> Unit,
+    canUndo: Boolean,
+    onApply: (TuningAdvisor.Flavor, Tuning) -> Unit,
+    onUndo: () -> Unit,
     onRedo: () -> Unit,
-    onDelete: () -> Unit,
+    onDelete: (() -> Unit)?,
 ) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("你的声纹", color = GlassPalette.Ink2, fontSize = WhaleType.Caption)
+        Text("你的音高", color = GlassPalette.Ink2, fontSize = WhaleType.Caption)
         Text(
-            "${"%.0f".format(profile.f0P50)} Hz",
+            "${"%.0f".format(advice.userHz)} Hz",
             color = GlassPalette.Ink,
             fontSize = WhaleType.Display,
             fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
         )
-        Text(VoiceprintCard.rangeLine(profile), color = GlassPalette.Ink2, fontSize = WhaleType.Caption, textAlign = TextAlign.Center)
-        status?.let { Text(it, color = GlassPalette.Ink3, fontSize = WhaleType.Micro, textAlign = TextAlign.Center) }
-        if (plans.isNotEmpty()) {
-            Text("一键套用方案", Modifier.fillMaxWidth().padding(top = 8.dp), color = GlassPalette.Ink2, fontSize = WhaleType.Caption)
-            plans.forEach { plan ->
-                GlassMicroCapsule(
-                    text = "${plan.title} · 移调 ${"%+d".format(plan.pitchShift)} 半音",
-                    onClick = { onApply(plan) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+        Text(caption, color = GlassPalette.Ink2, fontSize = WhaleType.Caption, textAlign = TextAlign.Center)
+        advice.hearing?.let { WhaleParamLine("房间底噪", "${"%.0f".format(it.noiseDb)} dB", note = "说话声 ${"%.0f".format(it.speechDb)} dB") }
+        WhaleParamLine("噪声门", advice.gate.value(), note = advice.gate.reason())
+        Text("点一种，整套套用", Modifier.fillMaxWidth().padding(top = 8.dp), color = GlassPalette.Ink2, fontSize = WhaleType.Caption)
+        Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((flavor, tuning) in advice.tunings) FlavorRow(flavor, tuning, selected = flavor == applied) { onApply(flavor, tuning) }
         }
+        status?.let { Text(it, color = GlassPalette.Ink2, fontSize = WhaleType.Caption, textAlign = TextAlign.Center) }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GlassMicroCapsule(text = "重新标定", onClick = onRedo, modifier = Modifier.weight(1f))
-            GlassMicroCapsule(text = "删除声纹", onClick = onDelete, modifier = Modifier.weight(1f))
+            if (canUndo) GlassMicroCapsule(text = "撤回", onClick = onUndo, modifier = Modifier.weight(1f))
+            GlassMicroCapsule(text = "重新录", onClick = onRedo, modifier = Modifier.weight(1f))
+            if (onDelete != null) GlassMicroCapsule(text = "删除声纹", onClick = onDelete, modifier = Modifier.weight(1f))
         }
+    }
+}
+
+/** 一种风味：名字、会写入的三个数、听起来的差别；套用后右边打勾。 */
+@Composable
+private fun FlavorRow(flavor: TuningAdvisor.Flavor, tuning: Tuning, selected: Boolean, onPick: () -> Unit) {
+    val haptics = rememberWhaleHaptics()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp)
+            .clip(RoundedCornerShape(GlassPalette.wellRadius().dp))
+            .background(GlassPalette.neutralFill())
+            .selectable(selected = selected, role = Role.RadioButton) {
+                haptics.picked(already = selected)
+                onPick()
+            }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                flavor.title,
+                color = if (selected) GlassPalette.PrimaryInk else GlassPalette.Ink,
+                fontSize = WhaleType.Body,
+                fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
+            )
+            Text(tuning.line(), color = GlassPalette.Ink, fontSize = WhaleType.Caption, style = WhaleType.Tabular)
+            Text(flavor.note, color = GlassPalette.Ink2, fontSize = WhaleType.Caption)
+        }
+        if (selected) WhaleGlyphIcon(WhaleGlyph.CHECK, tint = GlassPalette.PrimaryInk, size = 18.dp)
     }
 }

@@ -110,7 +110,7 @@ class VoiceProfileTest {
         val sheet = File("src/main/java/com/rvc/app/CalibrationRecorderSheet.kt").readText()
         assertTrue(sheet.contains("segment(CalibrationPrompter.quick(CalibrationPrompter.Phase.RECORDING), VoiceProfileAnalyzer.QUICK_SECONDS)"))
         assertTrue("精调逐段念四种语气", sheet.contains("val styles = VoiceProfileAnalyzer.Style.entries"))
-        assertTrue(sheet.contains("GlassMicroCapsule(text = \"删除声纹\", onClick = { vm?.clearVoiceProfile(); calibrationPlans = emptyList(); status = \"已删除个人声纹\" })"))
+        assertTrue(sheet.contains("GlassMicroCapsule(text = \"删除声纹\", onClick = { vm?.clearVoiceProfile(); advice = null; status = \"已删除个人声纹\" })"))
         val vm = File("src/main/java/com/rvc/app/RvcViewModel.kt").readText().replace("\r\n", "\n")
         assertTrue(vm.substringAfter("fun clearVoiceProfile() {").substringBefore("\n    }").contains("remove(com.rvc.app.audio.VoiceProfile.PREF_KEY)"))
     }

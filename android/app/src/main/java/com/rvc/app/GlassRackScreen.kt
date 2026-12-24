@@ -35,7 +35,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -65,6 +64,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.rvc.app.audio.CalibrationPrompter
 import com.rvc.app.ui.design.PressRebound
 import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
@@ -72,6 +72,7 @@ import com.rvc.app.ui.design.WhaleSegmentedControl
 import com.rvc.app.ui.design.pressRebound
 import com.rvc.app.ui.design.rememberWhaleHaptics
 import top.yukonga.miuix.kmp.basic.Text
+import kotlin.math.roundToInt
 import kotlin.math.sign
 
 /**
@@ -147,7 +148,13 @@ fun GlassRackScreen(
 
         var segment by remember { mutableStateOf(RackSegments.Segment.VOICE) }
         var recorderOpen by remember { mutableStateOf(false) }
-        var recorderTargetHz by remember { mutableIntStateOf(RackGuidePolicy.DEFAULT_TARGET_HZ) }
+        var recorderTargetHz by remember { mutableStateOf<Int?>(null) }
+        var recorderMode by remember { mutableStateOf(CalibrationPrompter.Mode.QUICK) }
+        val openRecorder: (CalibrationPrompter.Mode) -> Unit = { mode ->
+            recorderTargetHz = vm.currentRoleRefF0()?.roundToInt()
+            recorderMode = mode
+            recorderOpen = true
+        }
         var expertExpanded by remember { mutableStateOf(activePreset == null && rackEnabled) }
         // 展开时高度逐帧撑开、下面的卡片逐帧重排：减弱动效与纯平档都直接换成新高度。
         val unfoldAtOnce = LocalGlassReduceMotion.current || GlassPalette.flatMaterial()
@@ -199,20 +206,21 @@ fun GlassRackScreen(
             Column(verticalArrangement = Arrangement.spacedBy(RackGeometry.SECTION_SPACING_DP.dp)) {
                 // 从未建立声纹时才露一条单行引导（点开录音机 Sheet）；已有声纹整条隐藏，不占机架头屏。
                 if (RackGuidePolicy.showsVoiceprintGuide(hasVoiceprint)) {
-                    VoiceprintGuideBar(onClick = {
-                        recorderTargetHz = vm.currentRoleRefF0()?.let { kotlin.math.round(it).toInt() } ?: RackGuidePolicy.DEFAULT_TARGET_HZ
-                        recorderOpen = true
-                    })
+                    RecorderBar(RackGuidePolicy.GUIDE_TEXT, "打开声纹录音") { openRecorder(CalibrationPrompter.Mode.QUICK) }
                 }
                 ScenePresetCard(activePreset = activePreset, onPick = { vm.applyScenePreset(it) })
+                // T-135：挑不准场景时，念 3 秒按自己的声音和房间算一套。没声纹的人先走上面那条，结果页里同样有建议。
+                if (!RackGuidePolicy.showsVoiceprintGuide(hasVoiceprint)) {
+                    RecorderBar(RackGuidePolicy.TUNE_TEXT, "打开 3 秒调参建议") { openRecorder(CalibrationPrompter.Mode.TUNE) }
+                }
             }
         }
         if (recorderOpen) CalibrationRecorderSheet(
             vm = vm,
             canCalibrate = !halActive,
             targetCenterHz = recorderTargetHz,
-            onApplyPlan = vm::applyVoiceCalibration,
             onDismiss = { recorderOpen = false },
+            startMode = recorderMode,
         )
 
         if (!rackEnabled) {
@@ -377,7 +385,7 @@ fun GlassRackScreen(
         // 音频体验区：面板内部已是一张张独立子卡，外层不再套一层玻璃卡
         // （玻璃套玻璃会把两层半透明叠成一片灰雾，正是本轮要消灭的"脏"观感）。
         }
-        GlassEntrance(5) { AudioExperiencePanel(onApplyCalibration=vm::applyVoiceCalibration,live=halActive,vm=vm,cards=RackSegments.panelCards(segment)) }
+        GlassEntrance(5) { AudioExperiencePanel(live=halActive,vm=vm,cards=RackSegments.panelCards(segment)) }
     }
 }
 
@@ -694,21 +702,21 @@ private fun SceneRow(preset: EchidnaRackPresets.Preset, selected: Boolean, onCli
     }
 }
 
-/** 从未建立声纹时的单行引导条：点按直接打开沉浸式录音机 Sheet。 */
+/** 一行字的入口条：点按直接打开沉浸式录音机 Sheet。 */
 @Composable
-private fun VoiceprintGuideBar(onClick: () -> Unit) {
+private fun RecorderBar(text: String, action: String, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp)
             .clip(GlassPalette.PillShape)
             .background(GlassPalette.neutralFill())
-            .clickable(role = Role.Button, onClickLabel = "打开声纹录音", onClick = onClick)
+            .clickable(role = Role.Button, onClickLabel = action, onClick = onClick)
             .padding(horizontal = RackGeometry.CARD_PADDING_DP.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = RackGuidePolicy.GUIDE_TEXT,
+            text = text,
             fontSize = WhaleType.Caption,
             // 直接压在雾面背景上的中性条：用正文黑，主色字留给卡片里的动作。
             color = GlassPalette.Ink,

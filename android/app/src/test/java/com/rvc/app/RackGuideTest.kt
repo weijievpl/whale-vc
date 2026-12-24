@@ -88,7 +88,12 @@ class RackGuideTest {
         val guideAt = screen.indexOf("if (RackGuidePolicy.showsVoiceprintGuide(hasVoiceprint)) {")
         assertTrue("引导条在预设卡上方", guideAt in 0 until screen.indexOf("ScenePresetCard(activePreset = activePreset, onPick = { vm.applyScenePreset(it) })"))
         assertTrue(screen.contains("val hasVoiceprint = voiceProfile != null || lastCalibration?.let { it.voicedFrames > 0 } == true"))
-        assertTrue("点引导条直接打开录音机 Sheet", screen.substring(guideAt).substringBefore("ScenePresetCard(").contains("recorderOpen = true"))
+        assertTrue("点引导条直接打开录音机 Sheet", screen.substring(guideAt).substringBefore("ScenePresetCard(").contains("{ openRecorder(CalibrationPrompter.Mode.QUICK) }"))
+        assertTrue(screen.substringAfter("val openRecorder: ").substringBefore("\n        }\n").contains("recorderOpen = true"))
+        val tuneAt = screen.indexOf("if (!RackGuidePolicy.showsVoiceprintGuide(hasVoiceprint)) {")
+        assertTrue("有声纹的人在预设卡下面多一条 3 秒建议，两条不会同时出现",
+            tuneAt > guideAt && screen.substring(tuneAt).substringBefore("\n                }\n").contains("RackGuidePolicy.TUNE_TEXT") &&
+                screen.substring(tuneAt).substringBefore("\n                }\n").contains("{ openRecorder(CalibrationPrompter.Mode.TUNE) }"))
         assertTrue(screen.contains("if (recorderOpen) CalibrationRecorderSheet("))
         val card = screen.substringAfter("private fun ScenePresetCard(").substringBefore("\n}\n")
         assertTrue(card.contains("title = \"场景预设\",") && card.contains("RackGuidePolicy.badge(activePreset)"))
