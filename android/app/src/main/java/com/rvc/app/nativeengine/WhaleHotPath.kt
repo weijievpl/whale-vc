@@ -47,6 +47,9 @@ internal object WhaleHotPath {
 
     fun describe(handledBefore: Long, rejectedBefore: Long): String = gate.describe(handledBefore, rejectedBefore)
 
+    /** T-130：机架把音量包络一并做完的那次调用不经过 [guarded]，由调用方补记一次，诊断里的次数才对得上。 */
+    fun countCombined() = gate.count(rejected = false)
+
     /** 见 [nativeResample]。 */
     fun resample(
         source: FloatArray, sourceLength: Int, history: FloatArray, ratio: Double,

@@ -1,5 +1,7 @@
 package com.rvc.app
 
+import com.rvc.app.nativeengine.RmsEnvelopeMix
+
 /**
  * Native, allocation-free DSP rack.
  *
@@ -61,12 +63,18 @@ object EchidnaRack {
         }
     }
 
-    // Keep these four external declarations in sync with whale_dsp_jni.cpp.
+    // 与 whale_dsp_jni.cpp 一一对应，改一边必须同步改另一边。样本数组由原生侧零拷贝借用。
     private external fun nativeCreate(
         sampleRate: Int, channels: Int, quality: Int, maxFrames: Int, json: String,
     ): Long
 
-    private external fun nativeProcess(handle: Long, input: FloatArray, output: FloatArray, frames: Int): Int
+    /** [input] 与 [output] 可以是同一个数组（原地处理）；[peaks] 非空时带回处理前 / 后的最大绝对值。 */
+    private external fun nativeProcess(handle: Long, input: FloatArray, output: FloatArray, frames: Int, peaks: FloatArray?): Int
+
+    /** T-130：音量包络匹配 + 机架，原地、一次跨 JNI。返回非 0 = [buffer] 一个样本都没有改过。 */
+    private external fun nativeFinish(
+        handle: Long, buffer: FloatArray, frames: Int, inputEnvelope: FloatArray, rate: Float, window: Int,
+    ): Int
 
     private external fun nativeConfigure(handle: Long, json: String): Boolean
 
@@ -91,9 +99,12 @@ object EchidnaRack {
     fun configure(json: String): Boolean =
         engine.use { h -> runCatching { nativeConfigure(h, json) }.getOrDefault(false) } ?: false
 
-    /** Process one interleaved audio block (capture thread only). Input/output must contain frames * channels samples. */
-    fun process(input: FloatArray, output: FloatArray, frames: Int): Boolean =
-        engine.use { h -> nativeProcess(h, input, output, frames) == 0 } ?: false
+    /**
+     * Process one interleaved audio block (capture thread only). Input/output must contain frames * channels samples.
+     * [peaks]（长度 2）带回处理前 / 后的最大绝对值，调用方做增益体检时不必再把整块扫两遍。
+     */
+    fun process(input: FloatArray, output: FloatArray, frames: Int, peaks: FloatArray? = null): Boolean =
+        engine.use { h -> nativeProcess(h, input, output, frames, peaks) == 0 } ?: false
 
     fun release() {
         synchronized(lifecycleLock) {
@@ -121,12 +132,30 @@ object EchidnaRack {
         postPending.set(json)
     }
 
+    /** 合成线程在处理一块之前调用：把配置线程挂起的那份配置用上。 */
+    private fun applyPendingPost(handle: Long) {
+        val json = postPending.getAndSet(null) ?: return
+        runCatching { nativeConfigure(handle, json) }
+    }
+
     /** 合成线程唯一调用者：先应用挂起的配置，再原地处理整块变声输出。没有后级时原样返回 false。 */
     fun processPost(buffer: FloatArray, frames: Int): Boolean {
         if (!splitStages || frames <= 0 || frames > POST_MAX_FRAMES) return false
         return postEngine.use { h ->
-            postPending.getAndSet(null)?.let { json -> runCatching { nativeConfigure(h, json) } }
-            nativeProcess(h, buffer, buffer, frames) == 0
+            applyPendingPost(h)
+            nativeProcess(h, buffer, buffer, frames, null) == 0
+        } ?: false
+    }
+
+    /**
+     * T-130：[RmsEnvelopeMix.applyWith] 与 [processPost] 合成一次跨 JNI（合成线程唯一调用者）。
+     * 没有后级或参数不支持时返回 false，[buffer] 没有动过，调用方分两步照旧处理。
+     */
+    fun finishPost(buffer: FloatArray, frames: Int, inputEnvelope: FloatArray, rate: Float): Boolean {
+        if (!splitStages || frames <= 0 || frames > POST_MAX_FRAMES) return false
+        return postEngine.use { h ->
+            applyPendingPost(h)
+            nativeFinish(h, buffer, frames, inputEnvelope, rate, RmsEnvelopeMix.FRAME) == 0
         } ?: false
     }
 
@@ -143,7 +172,14 @@ object EchidnaRack {
         fun processInPlace(buffer: FloatArray, frames: Int): Boolean {
             val h = handleRef.get()
             if (h == 0L || frames <= 0 || frames > maxFrames || frames > buffer.size) return false
-            return EchidnaRack.nativeProcess(h, buffer, buffer, frames) == 0
+            return EchidnaRack.nativeProcess(h, buffer, buffer, frames, null) == 0
+        }
+
+        /** T-130：同 [EchidnaRack.finishPost]，用本实例自己的句柄。false = [buffer] 没有动过。 */
+        fun finishInPlace(buffer: FloatArray, frames: Int, inputEnvelope: FloatArray, rate: Float): Boolean {
+            val h = handleRef.get()
+            if (h == 0L || frames <= 0 || frames > maxFrames || frames > buffer.size) return false
+            return EchidnaRack.nativeFinish(h, buffer, frames, inputEnvelope, rate, RmsEnvelopeMix.FRAME) == 0
         }
 
         /** 复审 #6：原子取走句柄，多次 / 多线程调用也只销毁一次。 */

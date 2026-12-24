@@ -2314,6 +2314,8 @@ class NativeRvcEngine(
             // T-107 A2：两条路径都用合成线程自有缓冲，每块零分配；平滑增益只在实验开关 + A4 对齐时走，
             // 旁路、静音与换角色时从 0 dB 重新接入（T-116 P2-A2）。
             if (!smoothedGain.applyBlock(output, inputEnvelope, rateFrames, generator.serial)) {
+                // T-130：中间没有共振峰这一步时，包络匹配与后级机架合成一次跨 JNI；做不了就照旧分两步。
+                if (!acoustic.formantShift && finishInOneCall(output, inputEnvelope, rmsMix)) return@finish
                 RmsEnvelopeMix.applyWith(output, inputEnvelope, rmsMix, synthOutEnv, synthGains)
             }
             // 【声学 C3】输出侧共振峰偏移（默认关）：倒谱包络弯折，用生成器 50ms 前视补齐帧，不增加延迟、不改音高。
@@ -2326,6 +2328,15 @@ class NativeRvcEngine(
             if (detachedPostRack != null) detachedPostRack.processInPlace(output, output.size) else com.rvc.app.EchidnaRack.processPost(output, output.size)
         }
         return if (routeSynth.claim(seq)) onOutput(output) else 0
+    }
+
+    /** 返回 false = [output] 没有动过：直通、没有包络、开发者对照选了 Kotlin，或没有后级机架。 */
+    private fun finishInOneCall(output: FloatArray, inputEnvelope: FloatArray?, rmsMix: Float): Boolean {
+        if (inputEnvelope == null || RmsEnvelopeMix.isBypass(rmsMix) || !WhaleHotPath.active) return false
+        val done = if (detachedPostRack != null) detachedPostRack.finishInPlace(output, output.size, inputEnvelope, rmsMix)
+        else com.rvc.app.EchidnaRack.finishPost(output, output.size, inputEnvelope, rmsMix)
+        if (done) WhaleHotPath.countCombined()
+        return done
     }
 
     /** 静音块也要更新成品尾音：静音之后切角色时不会淡入一段更早的声音。 */

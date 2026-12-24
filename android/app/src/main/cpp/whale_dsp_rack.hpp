@@ -9,7 +9,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <memory>
 
 namespace whale_dsp {
 
@@ -256,6 +255,42 @@ inline float runBiquad(float input, const BiquadCoefficients& c, BiquadState& s)
     return output;
 }
 
+/** 交织缓冲里的一个声道：首地址、样本数、步长（单声道步长为 1）。 */
+struct Lane {
+    float* data;
+    std::size_t count;
+    std::size_t stride;
+    float& operator[](std::size_t index) const { return data[index * stride]; }
+};
+
+/**
+ * N 个二阶节串联，原地处理整块。逐样本穿过整串：各节的反馈链互不等待，乱序核能重叠执行，
+ * 比一节一节扫整块更快。系数与历史先取到局部变量，编译器才敢把它们留在寄存器里。
+ */
+template <std::size_t N>
+inline void runCascade(const Lane& lane, const std::array<BiquadCoefficients, N>& sections,
+                       std::array<BiquadState, N>& history) {
+    const std::array<BiquadCoefficients, N> coefficients = sections;
+    std::array<BiquadState, N> state = history;
+    for (std::size_t i = 0; i < lane.count; ++i) {
+        float sample = lane[i];
+        for (std::size_t section = 0; section < N; ++section)
+            sample = runBiquad(sample, coefficients[section], state[section]);
+        lane[i] = sample;
+    }
+    history = state;
+}
+
+/** 最大绝对值；NaN 不参与比较。 */
+inline float peakMagnitude(const float* samples, std::size_t count) {
+    float peak = 0.0f;
+    for (std::size_t i = 0; i < count; ++i) {
+        const float magnitude = std::fabs(samples[i]);
+        if (magnitude > peak) peak = magnitude;
+    }
+    return peak;
+}
+
 inline float softLimit(float sample) {
     // -1 dBFS knee with a smooth tanh asymptote at full scale.
     constexpr float threshold = 0.8912509381f;
@@ -347,7 +382,6 @@ public:
                const RackConfig& config)
         : sampleRate_(static_cast<float>(sampleRate)),
           channels_(channels), maxFrames_(maxFrames), config_(config),
-          highpass_(detail::makeHighpass(config.highpassHz, sampleRate_)),
           gateThreshold_(detail::dbToLinear(config.gateThresholdDb)),
           gateRelease_(detail::smoothingCoefficient(config.gateReleaseMs, sampleRate_)),
           gateEnvelopeRelease_(detail::smoothingCoefficient(40.0f, sampleRate_)),
@@ -356,9 +390,7 @@ public:
           compressorRelease_(detail::smoothingCoefficient(100.0f, sampleRate_)),
           deesserAttack_(detail::smoothingCoefficient(1.0f, sampleRate_)),
           deesserRelease_(detail::smoothingCoefficient(60.0f, sampleRate_)),
-          reverbDelays_(makeReverbDelays(sampleRate)),
-          inputScratch_(new float[maxFrames * channels]),
-          outputScratch_(new float[maxFrames * channels]) {
+          reverbDelays_(makeReverbDelays(sampleRate)) {
         refreshCoefficients();
         config_.reverbWet = detail::clampFinite(config_.reverbWet, 0.0f, 0.5f, 0.12f);
     }
@@ -380,123 +412,40 @@ public:
         refreshCoefficients();
     }
 
+    /**
+     * T-130：逐级整块处理。每一级只依赖自己的历史、没有跨级反馈，所以整块跑完一级再跑下一级，
+     * 与原来逐样本穿过整条链逐位一致（主机自测拿改写前的实现逐点对照）。
+     * output 可以就是 input（原地处理，不需要中转缓冲）；不支持部分重叠。
+     */
     int process(const float* input, float* output, std::size_t frames) {
         if (input == nullptr || output == nullptr || frames == 0) return kStatusInvalidArgument;
         if (frames > maxFrames_) return kStatusFrameLimit;
         const std::size_t samples = frames * channels_;
         if (!config_.enabled) {
-            std::copy(input, input + samples, output);
+            if (input != output) std::copy(input, input + samples, output);
             return kStatusOk;
         }
-        for (std::size_t i = 0; i < samples; ++i) {
-            const std::size_t channel = i % channels_;
+        for (std::size_t i = 0; i < samples; ++i) output[i] = std::isfinite(input[i]) ? input[i] : 0.0f;
+        for (std::size_t channel = 0; channel < channels_; ++channel) {
             ChannelState& state = state_[channel];
-            float sample = std::isfinite(input[i]) ? input[i] : 0.0f;
-            if (config_.highpassEnabled)
-                sample = detail::runBiquad(sample, highpass_, state.highpass);
-            if (config_.eqEnabled) {
-                for (std::size_t band = 0; band < kMaxEqBands; ++band)
-                    sample = detail::runBiquad(sample, equalizers_[band], state.eq[band]);
-            }
-            if (config_.gateEnabled) {
-                const float magnitude = std::fabs(sample);
-                state.gateEnvelope = magnitude >= state.gateEnvelope ? magnitude :
-                    magnitude + gateEnvelopeRelease_ * (state.gateEnvelope - magnitude);
-                // 6 dB hysteresis: opening uses the configured threshold; closing uses half.
-                if (state.gateOpen) {
-                    if (state.gateEnvelope < gateThreshold_ * 0.5011872f) state.gateOpen = false;
-                } else if (state.gateEnvelope >= gateThreshold_) {
-                    state.gateOpen = true;
-                }
-                const float target = state.gateOpen ? 1.0f : 0.0f;
-                const float coefficient = target > state.gateGain ? gateAttack_ : gateRelease_;
-                state.gateGain = target + coefficient * (state.gateGain - target);
-                sample *= state.gateGain;
-            }
-            if (config_.deesserEnabled) {
-                // Detection: 2nd-order high-pass sidechain (selective). Application: a 1st-order
-                // split, so sample - (1 - g) * applyBand never exceeds unity gain at any frequency
-                // (audit E01: subtracting a 2nd-order band lifted ~1 dB below/around the cutoff).
-                // g == 1 still reconstructs the input exactly.
-                const float band = detail::runBiquad(sample, deesserBand_, state.deesser);
-                const float applyBand = detail::runBiquad(sample, deesserApplyBand_, state.deesserApply);
-                const float bandMagnitude = std::fabs(band);
-                state.deesserEnvelope = bandMagnitude >= state.deesserEnvelope ? bandMagnitude :
-                    bandMagnitude + deesserRelease_ * (state.deesserEnvelope - bandMagnitude);
-                const float bandDb = 20.0f * std::log10(std::max(state.deesserEnvelope, 1.0e-8f));
-                const float overDb = bandDb - config_.deesserThresholdDb;
-                const float cutDb = overDb > 0.0f ? std::min(config_.deesserMaxCutDb, overDb * 0.75f) : 0.0f;
-                const float targetGain = cutDb > 0.0f ? detail::dbToLinear(-cutDb) : 1.0f;
-                const float coefficient = targetGain < state.deesserGain ? deesserAttack_ : deesserRelease_;
-                state.deesserGain = targetGain + coefficient * (state.deesserGain - targetGain);
-                sample = (sample - applyBand) + applyBand * state.deesserGain;
-            }
-            if (config_.compressorEnabled) {
-                const float magnitude = std::fabs(sample);
-                state.compressorEnvelope = magnitude >= state.compressorEnvelope ? magnitude :
-                    magnitude + compressorRelease_ * (state.compressorEnvelope - magnitude);
-                const float levelDb = 20.0f * std::log10(std::max(state.compressorEnvelope, 1.0e-8f));
-                constexpr float kneeDb = 6.0f;
-                const float over = levelDb - config_.compressorThresholdDb;
-                float reductionDb = 0.0f;
-                if (over <= -0.5f * kneeDb) {
-                    reductionDb = 0.0f;
-                } else if (over >= 0.5f * kneeDb) {
-                    reductionDb = over * (1.0f / config_.compressorRatio - 1.0f);
-                } else {
-                    const float kneePosition = over + 0.5f * kneeDb;
-                    reductionDb = (1.0f / config_.compressorRatio - 1.0f) *
-                        kneePosition * kneePosition / (2.0f * kneeDb);
-                }
-                const float targetGain = detail::dbToLinear(config_.compressorMakeupDb + reductionDb);
-                const float coefficient = targetGain < state.compressorGain ? compressorAttack_ : compressorRelease_;
-                state.compressorGain = targetGain + coefficient * (state.compressorGain - targetGain);
-                sample *= state.compressorGain;
-            }
-            if (config_.reverbEnabled) {
-                std::array<float, kReverbLines> taps{};
-                for (std::size_t line = 0; line < kReverbLines; ++line)
-                    taps[line] = state.reverb[line][state.reverbIndex[line]];
-                // Independent 16-line feedback-delay network, using a normalized
-                // Walsh-Hadamard diffuser rather than copied Airwindows source.
-                std::array<float, kReverbLines> feedback = taps;
-                for (std::size_t span = 1; span < kReverbLines; span *= 2) {
-                    for (std::size_t base = 0; base < kReverbLines; base += 2 * span) {
-                        for (std::size_t offset = 0; offset < span; ++offset) {
-                            const float a = feedback[base + offset];
-                            const float b = feedback[base + span + offset];
-                            feedback[base + offset] = a + b;
-                            feedback[base + span + offset] = a - b;
-                        }
-                    }
-                }
-                float wet = 0.0f;
-                for (std::size_t line = 0; line < kReverbLines; ++line) {
-                    const std::size_t delay = reverbDelays_[line];
-                    const float diffused = feedback[line] * 0.25f;
-                    state.reverbDamped[line] = diffused * 0.2f + state.reverbDamped[line] * 0.8f;
-                    const float nonlinearFeedback = state.reverbDamped[line] /
-                        (1.0f + std::fabs(state.reverbDamped[line]));
-                    state.reverb[line][state.reverbIndex[line]] =
-                        sample * 0.25f + nonlinearFeedback * 0.72f;
-                    state.reverbIndex[line] = (state.reverbIndex[line] + 1) % delay;
-                    wet += taps[line] * 0.25f;
-                }
-                sample = sample * (1.0f - config_.reverbWet) + wet * config_.reverbWet;
-            }
-            output[i] = detail::softLimit(sample);
+            const detail::Lane lane{output + channel, frames, channels_};
+            if (config_.highpassEnabled) detail::runCascade(lane, highpass_, state.highpass);
+            if (config_.eqEnabled) detail::runCascade(lane, equalizers_, state.eq);
+            if (config_.gateEnabled) runGate(lane, state);
+            if (config_.deesserEnabled) runDeesser(lane, state);
+            if (config_.compressorEnabled) runCompressor(lane, state);
+            if (config_.reverbEnabled) runReverb(lane, state);
         }
+        for (std::size_t i = 0; i < samples; ++i) output[i] = detail::softLimit(output[i]);
         return kStatusOk;
     }
 
     uint32_t channels() const { return channels_; }
     std::size_t maxFrames() const { return maxFrames_; }
-    float* inputScratch() { return inputScratch_.get(); }
-    float* outputScratch() { return outputScratch_.get(); }
 
 private:
     void refreshCoefficients() {
-        highpass_ = detail::makeHighpass(config_.highpassHz, sampleRate_);
+        highpass_[0] = detail::makeHighpass(config_.highpassHz, sampleRate_);
         gateThreshold_ = detail::dbToLinear(config_.gateThresholdDb);
         gateRelease_ = detail::smoothingCoefficient(config_.gateReleaseMs, sampleRate_);
         for (std::size_t i = 0; i < kMaxEqBands; ++i) {
@@ -505,6 +454,10 @@ private:
         }
         deesserBand_ = detail::makeHighpass(config_.deesserFrequencyHz, sampleRate_);
         deesserApplyBand_ = detail::makeFirstOrderHighpass(config_.deesserFrequencyHz, sampleRate_);
+        // 低于这两个线性电平时，逐样本的 log10 必然判为「没过门限」，可以免算；
+        // 门限下方留万分之一（约 0.0009 dB，远大于 float 对数的误差）照旧算，结论才不会变。
+        deesserIdleBelow_ = detail::dbToLinear(config_.deesserThresholdDb) * kIdleMargin;
+        compressorIdleBelow_ = detail::dbToLinear(config_.compressorThresholdDb - 0.5f * kKneeDb) * kIdleMargin;
     }
 
     static std::array<std::size_t, kReverbLines> makeReverbDelays(uint32_t sampleRate) {
@@ -521,8 +474,11 @@ private:
         return delays;
     }
 
+    static constexpr float kKneeDb = 6.0f;
+    static constexpr float kIdleMargin = 0.9999f;
+
     struct ChannelState {
-        detail::BiquadState highpass{};
+        std::array<detail::BiquadState, 1> highpass{};
         std::array<detail::BiquadState, kMaxEqBands> eq{};
         bool gateOpen = false;
         float gateEnvelope = 0.0f;
@@ -538,11 +494,160 @@ private:
         std::array<float, kReverbLines> reverbDamped{};
     };
 
+    // 以下各级都把历史先取到局部变量、整块跑完再写回：样本与历史同为 float，
+    // 直接读写成员的话，编译器每个样本都得回写内存。
+
+    void runGate(const detail::Lane& lane, ChannelState& state) const {
+        const float openAt = gateThreshold_;
+        // 6 dB hysteresis: opening uses the configured threshold; closing uses half.
+        const float closeBelow = gateThreshold_ * 0.5011872f;
+        const float envelopeRelease = gateEnvelopeRelease_;
+        const float attack = gateAttack_;
+        const float release = gateRelease_;
+        float envelope = state.gateEnvelope;
+        float gain = state.gateGain;
+        bool open = state.gateOpen;
+        for (std::size_t i = 0; i < lane.count; ++i) {
+            const float sample = lane[i];
+            const float magnitude = std::fabs(sample);
+            envelope = magnitude >= envelope ? magnitude : magnitude + envelopeRelease * (envelope - magnitude);
+            if (open) {
+                if (envelope < closeBelow) open = false;
+            } else if (envelope >= openAt) {
+                open = true;
+            }
+            const float target = open ? 1.0f : 0.0f;
+            const float coefficient = target > gain ? attack : release;
+            gain = target + coefficient * (gain - target);
+            lane[i] = sample * gain;
+        }
+        state.gateEnvelope = envelope;
+        state.gateGain = gain;
+        state.gateOpen = open;
+    }
+
+    void runDeesser(const detail::Lane& lane, ChannelState& state) const {
+        const detail::BiquadCoefficients detect = deesserBand_;
+        const detail::BiquadCoefficients split = deesserApplyBand_;
+        const float idleBelow = deesserIdleBelow_;
+        const float thresholdDb = config_.deesserThresholdDb;
+        const float maxCutDb = config_.deesserMaxCutDb;
+        const float attack = deesserAttack_;
+        const float release = deesserRelease_;
+        detail::BiquadState detectState = state.deesser;
+        detail::BiquadState splitState = state.deesserApply;
+        float envelope = state.deesserEnvelope;
+        float gain = state.deesserGain;
+        for (std::size_t i = 0; i < lane.count; ++i) {
+            // Detection: 2nd-order high-pass sidechain (selective). Application: a 1st-order
+            // split, so sample - (1 - g) * applyBand never exceeds unity gain at any frequency
+            // (audit E01: subtracting a 2nd-order band lifted ~1 dB below/around the cutoff).
+            // g == 1 still reconstructs the input exactly.
+            const float sample = lane[i];
+            const float band = detail::runBiquad(sample, detect, detectState);
+            const float applyBand = detail::runBiquad(sample, split, splitState);
+            const float bandMagnitude = std::fabs(band);
+            envelope = bandMagnitude >= envelope ? bandMagnitude :
+                bandMagnitude + release * (envelope - bandMagnitude);
+            float targetGain = 1.0f;
+            if (!(envelope < idleBelow)) {
+                const float bandDb = 20.0f * std::log10(std::max(envelope, 1.0e-8f));
+                const float overDb = bandDb - thresholdDb;
+                const float cutDb = overDb > 0.0f ? std::min(maxCutDb, overDb * 0.75f) : 0.0f;
+                if (cutDb > 0.0f) targetGain = detail::dbToLinear(-cutDb);
+            }
+            const float coefficient = targetGain < gain ? attack : release;
+            gain = targetGain + coefficient * (gain - targetGain);
+            lane[i] = (sample - applyBand) + applyBand * gain;
+        }
+        state.deesser = detectState;
+        state.deesserApply = splitState;
+        state.deesserEnvelope = envelope;
+        state.deesserGain = gain;
+    }
+
+    void runCompressor(const detail::Lane& lane, ChannelState& state) const {
+        const float idleBelow = compressorIdleBelow_;
+        const float idleGain = detail::dbToLinear(config_.compressorMakeupDb);
+        const float thresholdDb = config_.compressorThresholdDb;
+        const float makeupDb = config_.compressorMakeupDb;
+        const float slope = 1.0f / config_.compressorRatio - 1.0f;
+        const float attack = compressorAttack_;
+        const float release = compressorRelease_;
+        float envelope = state.compressorEnvelope;
+        float gain = state.compressorGain;
+        for (std::size_t i = 0; i < lane.count; ++i) {
+            const float sample = lane[i];
+            const float magnitude = std::fabs(sample);
+            envelope = magnitude >= envelope ? magnitude : magnitude + release * (envelope - magnitude);
+            float targetGain = idleGain;
+            if (!(envelope < idleBelow)) {
+                const float levelDb = 20.0f * std::log10(std::max(envelope, 1.0e-8f));
+                const float over = levelDb - thresholdDb;
+                float reductionDb = 0.0f;
+                if (over <= -0.5f * kKneeDb) {
+                    reductionDb = 0.0f;
+                } else if (over >= 0.5f * kKneeDb) {
+                    reductionDb = over * slope;
+                } else {
+                    const float kneePosition = over + 0.5f * kKneeDb;
+                    reductionDb = slope * kneePosition * kneePosition / (2.0f * kKneeDb);
+                }
+                targetGain = detail::dbToLinear(makeupDb + reductionDb);
+            }
+            const float coefficient = targetGain < gain ? attack : release;
+            gain = targetGain + coefficient * (gain - targetGain);
+            lane[i] = sample * gain;
+        }
+        state.compressorEnvelope = envelope;
+        state.compressorGain = gain;
+    }
+
+    // Independent 16-line feedback-delay network, using a normalized
+    // Walsh-Hadamard diffuser rather than copied Airwindows source.
+    void runReverb(const detail::Lane& lane, ChannelState& state) const {
+        const float wetMix = config_.reverbWet;
+        const std::array<std::size_t, kReverbLines> delays = reverbDelays_;
+        std::array<std::size_t, kReverbLines> index = state.reverbIndex;
+        std::array<float, kReverbLines> damped = state.reverbDamped;
+        for (std::size_t i = 0; i < lane.count; ++i) {
+            const float sample = lane[i];
+            std::array<float, kReverbLines> taps{};
+            for (std::size_t line = 0; line < kReverbLines; ++line) taps[line] = state.reverb[line][index[line]];
+            std::array<float, kReverbLines> feedback = taps;
+            for (std::size_t span = 1; span < kReverbLines; span *= 2) {
+                for (std::size_t base = 0; base < kReverbLines; base += 2 * span) {
+                    for (std::size_t offset = 0; offset < span; ++offset) {
+                        const float a = feedback[base + offset];
+                        const float b = feedback[base + span + offset];
+                        feedback[base + offset] = a + b;
+                        feedback[base + span + offset] = a - b;
+                    }
+                }
+            }
+            for (std::size_t line = 0; line < kReverbLines; ++line) {
+                const float diffused = feedback[line] * 0.25f;
+                damped[line] = diffused * 0.2f + damped[line] * 0.8f;
+                const float nonlinearFeedback = damped[line] / (1.0f + std::fabs(damped[line]));
+                feedback[line] = sample * 0.25f + nonlinearFeedback * 0.72f;
+            }
+            float wet = 0.0f;
+            for (std::size_t line = 0; line < kReverbLines; ++line) {
+                state.reverb[line][index[line]] = feedback[line];
+                index[line] = index[line] + 1 == delays[line] ? 0 : index[line] + 1;
+                wet += taps[line] * 0.25f;
+            }
+            lane[i] = sample * (1.0f - wetMix) + wet * wetMix;
+        }
+        state.reverbIndex = index;
+        state.reverbDamped = damped;
+    }
+
     float sampleRate_;
     uint32_t channels_;
     std::size_t maxFrames_;
     RackConfig config_;
-    detail::BiquadCoefficients highpass_;
+    std::array<detail::BiquadCoefficients, 1> highpass_{};
     std::array<detail::BiquadCoefficients, kMaxEqBands> equalizers_{};
     std::array<ChannelState, 2> state_{};
     float gateThreshold_;
@@ -553,11 +658,11 @@ private:
     float compressorRelease_;
     float deesserAttack_;
     float deesserRelease_;
+    float deesserIdleBelow_ = 0.0f;
+    float compressorIdleBelow_ = 0.0f;
     detail::BiquadCoefficients deesserBand_{};
     detail::BiquadCoefficients deesserApplyBand_{};
     std::array<std::size_t, kReverbLines> reverbDelays_;
-    std::unique_ptr<float[]> inputScratch_;
-    std::unique_ptr<float[]> outputScratch_;
 };
 
 } // namespace whale_dsp

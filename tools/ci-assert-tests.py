@@ -188,7 +188,8 @@ import xml.etree.ElementTree as ET
 # 2026-12-23 T-129 PR 2: the island trigger mode becomes the only driver of volume keys, one-time migration, dead-channel fallback, settings rhythm (+7 = 2217); only increase.
 # T-129 PR3: continuous accent hue bar - brightness window, round trip, old preset names, notch haptics, preview only while dragging (+13 = 2230); only increase.
 # T-129 PR 4 look fade and shared touch feel: LookFaderTest (+7) and PressReboundTest (+7) = 2244; only increase.
-DEFAULT_MIN_TESTS = 2244
+# T-130 PR A: rack staged processing vs frozen per-sample reference under sanitizers, one-crossing finish parity, peaks, refusals, zero allocation, bridge and wiring guards (+8 = 2252); only increase.
+DEFAULT_MIN_TESTS = 2252
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

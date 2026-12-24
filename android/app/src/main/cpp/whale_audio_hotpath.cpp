@@ -343,6 +343,25 @@ void applyFrameGains(float* samples, int length, const float* gains, int gainCou
     for (; s < length; ++s) samples[s] *= last;
 }
 
+void matchEnvelope(float* samples, int length, const float* inputEnvelope, int inputFrames, float rate,
+                   int frame) noexcept {
+    constexpr float kFloor = 1e-6F;    // RmsEnvelopeMix.EPS
+    constexpr float kMaxGain = 4.0F;   // RmsEnvelopeMix.MAX_GAIN
+    float level[kMaxEnvelopeFrames];
+    float gains[kMaxEnvelopeFrames];
+    frameRms(samples, length, frame, level);
+    const int count = std::min(inputFrames, static_cast<int>(frameCount(length, frame)));
+    const float mix = std::clamp(rate, 0.0F, 1.0F);
+    const double keep = static_cast<double>(1.0F - mix);
+    const double undo = static_cast<double>(mix - 1.0F);
+    for (int f = 0; f < count; ++f) {
+        const double wanted = std::pow(static_cast<double>(std::max(inputEnvelope[f], kFloor)), keep);
+        const double actual = std::pow(static_cast<double>(std::max(level[f], kFloor)), undo);
+        gains[f] = std::clamp(static_cast<float>(wanted * actual), 0.0F, kMaxGain);
+    }
+    applyFrameGains(samples, length, gains, count, frame);
+}
+
 void applyDecibelRamp(float* samples, int length, const float* frameDb, int frame, float previousDb) noexcept {
     double from = static_cast<double>(previousDb);
     for (int f = 0, start = 0; start < length; ++f, start += frame) {

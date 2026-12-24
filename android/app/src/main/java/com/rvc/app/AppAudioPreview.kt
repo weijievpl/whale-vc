@@ -1249,6 +1249,7 @@ object AppAudioPreview {
         val gtcrnOut = FloatArray(INPUT_BLOCK)
         val rnnOut = FloatArray(INPUT_BLOCK + 480)
         val rackOut = FloatArray(INPUT_BLOCK + 480)
+        val rackPeaks = FloatArray(2)
         val playBuf = FloatArray(PLAY_BLOCK)
         val localPlaybackBuf = FloatArray(PLAY_BLOCK)
         // T-117：最近 10 秒成品的写端（缓冲进程内只分配一次，这里不在实时线程）；回听期间由 replayHold 暂停收音。
@@ -1553,12 +1554,11 @@ object AppAudioPreview {
                             sess.rackConfig.retryIfNoNewer(pendingRackJson)
                             core.logNative("[rack] 实时参数更新失败，保留上一组参数")
                         }
-                        var prePk = 0.0
-                        for (i in 0 until nproc) { val v = kotlin.math.abs(block[i]).toDouble(); if (v > prePk) prePk = v }
-                        if (rack.process(block, rackOut, nproc)) {
+                        if (rack.process(block, rackOut, nproc, rackPeaks)) {
                             block = rackOut
-                            var outPk = 0.0
-                            for (i in 0 until nproc) { val v = kotlin.math.abs(rackOut[i]).toDouble(); if (v > outPk) outPk = v }
+                            // T-130：处理前 / 后的峰值由机架顺带量出，不再为体检把整块多扫两遍。
+                            val prePk = rackPeaks[0].toDouble()
+                            val outPk = rackPeaks[1].toDouble()
                             if (prePk > 1e-4 && outPk > prePk * 2.5 && outPk > 1.0) {
                                 if (++rackBad >= 3) { rackBypassed = true; core.logNative("[rack] 机架增益异常，三线程模式已旁路") }
                             } else rackBad = 0

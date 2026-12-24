@@ -9,50 +9,19 @@
 #include <cstdint>
 
 #include "whale_audio_hotpath.hpp"
+#include "whale_jni_arrays.hpp"
 
 namespace {
 
+using whale_hotpath::frameCount;
 using whale_hotpath::kMaxSamples;
 using whale_hotpath::kRejected;
+using whale_jni::BorrowedFloats;
+using whale_jni::lengthOf;
 
 constexpr jint kDone = 0;
 
-/**
- * 借出 Java 数组的直接指针，析构时归还。持有期间不得再调其他 JNI 函数、不得阻塞，
- * 所以全部长度校验都在借用之前做完。只读数组用 JNI_ABORT 归还（不写回）。
- */
-class BorrowedFloats {
-public:
-    BorrowedFloats(JNIEnv* env, jfloatArray array, jint releaseMode) noexcept
-        : env_(env), array_(array), releaseMode_(releaseMode),
-          data_(array == nullptr ? nullptr
-                                 : static_cast<float*>(env->GetPrimitiveArrayCritical(array, nullptr))) {}
-    ~BorrowedFloats() {
-        if (data_ != nullptr) env_->ReleasePrimitiveArrayCritical(array_, data_, releaseMode_);
-    }
-    BorrowedFloats(const BorrowedFloats&) = delete;
-    BorrowedFloats& operator=(const BorrowedFloats&) = delete;
-
-    float* get() const noexcept { return data_; }
-
-private:
-    JNIEnv* env_;
-    jfloatArray array_;
-    jint releaseMode_;
-    float* data_;
-};
-
-/** 空引用按 −1 处理，后面的长度校验自然不通过。 */
-inline jsize lengthOf(JNIEnv* env, jarray array) noexcept {
-    return array == nullptr ? -1 : env->GetArrayLength(array);
-}
-
 inline bool inRange(jint value, jint low, jint high) noexcept { return value >= low && value <= high; }
-
-/** 按 frame 分帧的帧数，末帧可不满。 */
-inline std::int64_t framesOf(jint length, jint frame) noexcept {
-    return (static_cast<std::int64_t>(length) + frame - 1) / frame;
-}
 
 }  // namespace
 
@@ -156,7 +125,7 @@ Java_com_rvc_app_nativeengine_WhaleHotPath_nativeFrameRms(
     JNIEnv* env, jobject, jfloatArray samples, jint offset, jint length, jint frame, jfloatArray envelope) {
     if (offset < 0 || !inRange(length, 1, kMaxSamples) || !inRange(frame, 1, kMaxSamples) ||
         static_cast<std::int64_t>(offset) + length > lengthOf(env, samples) ||
-        lengthOf(env, envelope) != framesOf(length, frame)) {
+        lengthOf(env, envelope) != frameCount(length, frame)) {
         return kRejected;
     }
     const BorrowedFloats from(env, samples, JNI_ABORT);
@@ -186,7 +155,7 @@ Java_com_rvc_app_nativeengine_WhaleHotPath_nativeDecibelRamp(
     JNIEnv* env, jobject, jfloatArray samples, jfloatArray frameDb, jint count, jint frame, jfloat previousDb) {
     const jsize length = lengthOf(env, samples);
     if (!inRange(length, 1, kMaxSamples) || !inRange(frame, 1, kMaxSamples) || count > lengthOf(env, frameDb) ||
-        framesOf(length, frame) != count) {
+        frameCount(length, frame) != count) {
         return kRejected;
     }
     const BorrowedFloats to(env, samples, 0);

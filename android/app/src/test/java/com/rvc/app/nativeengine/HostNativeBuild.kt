@@ -20,17 +20,20 @@ internal object HostNativeBuild {
     private val cppDir = appFile("src/main/cpp")
     private val kernel = File(cppDir, "whale_audio_hotpath.cpp")
     private val bridge = File(cppDir, "whale_audio_hotpath_jni.cpp")
+    /** T-130：机架桥（机架本体是头文件）。 */
+    private val rackBridge = File(cppDir, "whale_dsp_jni.cpp")
     private val selfTest = appFile("src/test/cpp/whale_audio_hotpath_selftest.cpp")
+    private val rackSelfTest = appFile("src/test/cpp/whale_dsp_rack_selftest.cpp")
     private val warnings = listOf("-Wall", "-Wextra", "-Wpedantic", "-Wconversion", "-Wshadow")
     private val outDir: File by lazy { createTempDirectory("whale-hotpath").toFile().also { it.deleteOnExit() } }
 
     fun appFile(rel: String): File = File(rel).takeIf { it.exists() } ?: File("android/app/$rel")
 
-    /** CMake 里热路径源码的真实编译选项；主机用同一组，保证「测的」与「出货的」是同一种浮点语义。 */
+    /** CMake 里热路径与机架源码的真实编译选项；主机用同一组，保证「测的」与「出货的」是同一种浮点语义。 */
     val shippedFlags: List<String> by lazy {
         val cmake = File(cppDir, "CMakeLists.txt").readText().replace("\r\n", "\n")
         val match = Regex(
-            "set_source_files_properties\\(whale_audio_hotpath\\.cpp whale_audio_hotpath_jni\\.cpp PROPERTIES\\s+COMPILE_OPTIONS \"([^\"]+)\"\\)",
+            "set_source_files_properties\\(whale_dsp_jni\\.cpp whale_audio_hotpath\\.cpp whale_audio_hotpath_jni\\.cpp PROPERTIES\\s+COMPILE_OPTIONS \"([^\"]+)\"\\)",
         ).find(cmake) ?: throw AssertionError("CMakeLists.txt 里找不到热路径的编译选项")
         match.groupValues[1].split(';')
     }
@@ -47,7 +50,7 @@ internal object HostNativeBuild {
         if (!File(headers, "jni.h").isFile || platform == null) throw AssertionError("JDK 里没有 jni.h：$headers")
         val library = outFile(System.mapLibraryName("whale_hotpath_host"))
         compile(
-            listOf("-shared", "-fPIC") + shippedFlags + listOf("-I$headers", "-I$platform", kernel.path, bridge.path),
+            listOf("-shared", "-fPIC") + shippedFlags + listOf("-I$headers", "-I$platform", kernel.path, bridge.path, rackBridge.path),
             library,
         )
         System.load(library.absolutePath)
@@ -60,14 +63,25 @@ internal object HostNativeBuild {
     }
 
     /** 以地址 / 未定义行为 / 泄漏检查编译并运行 C++ 自测，返回（退出码，输出）。 */
-    fun runSanitizedSelfTest(): Pair<Int, String> {
-        val program = outFile("whale_hotpath_selftest")
+    fun runSanitizedSelfTest(): Pair<Int, String> = runSanitized("whale_hotpath_selftest", listOf(kernel.path, selfTest.path))
+
+    /** T-130：同上，机架与改写前实现的逐点对照。 */
+    fun runSanitizedRackSelfTest(): Pair<Int, String> = runSanitized("whale_rack_selftest", listOf(rackSelfTest.path))
+
+    /** T-130：机架改写前后的单块耗时；[flags] 取 -O0 时等于以前预览包的编译方式。 */
+    fun runRackBench(name: String, flags: List<String>): Pair<Int, String> {
+        val program = outFile("whale_rack_bench_$name")
+        compile(flags + rackSelfTest.path, program)
+        return run(listOf(program.absolutePath, "bench"), 120)
+    }
+
+    private fun runSanitized(name: String, sources: List<String>): Pair<Int, String> {
+        val program = outFile(name)
         compile(
             listOf(
                 "-O1", "-g", "-fno-omit-frame-pointer", "-ffp-contract=off",
                 "-fsanitize=address,undefined,float-cast-overflow", "-fno-sanitize-recover=all",
-                kernel.path, selfTest.path,
-            ),
+            ) + sources,
             program,
         )
         // 关掉地址随机化：部分内核的随机化位数会与 ASan 的影子内存撞车，与被测代码无关。

@@ -28,10 +28,10 @@ foreach(target whale_dsp oboe_audio_engine)
     target_link_options(${target} PRIVATE -Wl,--gc-sections -Wl,-z,max-page-size=16384)
 endforeach()
 target_include_directories(whale_dsp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-# T-122 实时数值热路径：
+# T-122 实时数值热路径，T-130 起机架（whale_dsp_jni.cpp + whale_dsp_rack.hpp）同样处理：
 #   -O3                 debug 变体（CI 预览包）默认不优化，逐样本循环会比 Kotlin 还慢，必须显式打开；
-#   -ffp-contract=off   禁止把乘加合成 FMA，保证与 Kotlin 参考实现逐位一致。不得加 -ffast-math。
-set_source_files_properties(whale_audio_hotpath.cpp whale_audio_hotpath_jni.cpp PROPERTIES
+#   -ffp-contract=off   禁止把乘加合成 FMA，保证与参考实现逐位一致。不得加 -ffast-math。
+set_source_files_properties(whale_dsp_jni.cpp whale_audio_hotpath.cpp whale_audio_hotpath_jni.cpp PROPERTIES
     COMPILE_OPTIONS "-O3;-ffp-contract=off")
 target_link_libraries(oboe_audio_engine PRIVATE oboe::oboe)
 
