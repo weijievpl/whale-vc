@@ -212,6 +212,7 @@ class ZipStreamCopySafetyTest {
         val body = functionBody(source("RoleManager.kt"), "fun importUri(")
         assertTrue("必须调用 copyZipStreamBounded", body.contains("copyZipStreamBounded("))
         assertTrue("SIZE 元查询必须有 runCatching 兜底", body.contains("runCatching"))
+        assertTrue("临时包要登记在用，不然会被安装前的清理删掉", body.contains("withIncoming(filesDir) { tmp ->"))
         assertEquals(
             "整个 importUri 只允许打开一次流",
             1,

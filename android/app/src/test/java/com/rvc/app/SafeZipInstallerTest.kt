@@ -167,6 +167,52 @@ class SafeZipInstallerTest {
         } finally { base.deleteRecursively() }
     }
 
+    /** 从手机里选的、别的应用分享来的包都先落成临时包再安装，而安装的第一步就是清残留。 */
+    @Test
+    fun aPackageCopiedInFromThePhoneInstallsInsteadOfBeingCleanedUpFirst() {
+        val base = tempDir("zip-incoming-")
+        try {
+            val files = File(base, "files").apply { mkdirs() }
+            val payload = "partial-model".toByteArray()
+            var used: File? = null
+            val id = RoleManager.withIncoming(files) { tmp ->
+                used = tmp
+                makeZip(tmp, listOf(
+                    "manifest.json" to modelManifest("picked", listOf("readme.txt" to sha(payload))),
+                    "readme.txt" to payload,
+                ))
+                RoleManager.importZipFile(tmp, files)
+            }
+            assertEquals("picked", id)
+            val installed = RoleManager.resolveRoleDir(files, "picked") ?: error("role should be installed")
+            assertEquals("partial-model", File(installed, "readme.txt").readText())
+            assertEquals("临时包就放在私有目录里", files.canonicalFile, used?.parentFile?.canonicalFile)
+            assertFalse("用完就删", used?.exists() == true)
+        } finally { base.deleteRecursively() }
+    }
+
+    @Test
+    fun aPackageStillBeingCopiedSurvivesARoleScanAndIsRemovedEvenWhenTheImportFails() {
+        val base = tempDir("zip-incoming-scan-")
+        try {
+            val files = File(base, "files").apply { mkdirs() }
+            val stale = File(files, ".incoming-1-stale.zip").apply { writeText("上次没装完的") }
+            var used: File? = null
+            val failure = runCatching {
+                RoleManager.withIncoming<Unit>(files) { tmp ->
+                    used = tmp
+                    tmp.writeText("才拷到一半")
+                    RoleManager.recoverPendingImports(files)
+                    assertEquals("才拷到一半", tmp.readText())
+                    assertFalse("真正的残留照常清掉", stale.exists())
+                    error("拷贝中断")
+                }
+            }.exceptionOrNull()
+            assertEquals("拷贝中断", failure?.message)
+            assertFalse("失败也不留垃圾", used?.exists() == true)
+        } finally { base.deleteRecursively() }
+    }
+
     @Test
     fun roleScanIgnoresHiddenMismatchedAndSymlinkedDirectories() {
         val base = tempDir("role-scan-")

@@ -199,7 +199,8 @@ import xml.etree.ElementTree as ET
 # T-130 PR 8: tell apart each recording of an app, hold takeover during rapid voice messages, retake a mic held by Bluetooth (+19 = 2367); only increase.
 # T-133 PR 1: pitchless and MRF HiFi-GAN models share the shipped templates, structure decides the rate, exact refusals (+10 = 2377); only increase.
 # T-133 PR 2: model ID card - what it says, what it leaves out, manifest round trip, idle parameters (+9 = 2386); only increase.
-DEFAULT_MIN_TESTS = 2386
+# T-133 fix: a ZIP picked or shared on the phone is no longer deleted by the cleanup that runs before installing it (+2 = 2388); only increase.
+DEFAULT_MIN_TESTS = 2388
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
