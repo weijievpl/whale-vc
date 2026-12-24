@@ -173,6 +173,27 @@ class FittingRoomTest {
         assertEquals("算过的不用再开引擎", 1, stage.count("dress"))
     }
 
+    /** 松手和切后台撞在一起时，松手那一下可能晚到：记下就好，不能在后台开引擎、放声音、碰麦克风。 */
+    @Test fun aLateTouchInTheBackgroundIsOnlyRemembered() {
+        val stage = FakeStage()
+        val room = room(stage)
+        room.record("a")
+        room.goAway()
+        assertEquals("引擎和麦克风当场放掉", "leave", stage.log.last())
+        val late = room.lookOf("a").copy(pitch = 13)
+        room.tryOn(late)
+        room.playOriginal()
+        room.record("a")
+        assertEquals(listOf(1, 1, 1), listOf("record", "dress", "play").map(stage::count))
+        assertEquals("拖到哪儿还是记得的", late, room.state.value.look)
+        assertEquals("样本没有丢", FittingStep.READY, room.state.value.step)
+        assertNotNull(room.state.value.sample)
+        assertNull("也不冒一句看不懂的提示", room.state.value.message)
+        room.comeBack()
+        room.tryOn(room.lookOf("a"))
+        assertEquals("回来点一下就能听", "play 13", stage.log.last())
+    }
+
     @Test fun closingTheDoorLeavesNothingBehind() {
         val stage = FakeStage()
         val room = room(stage)

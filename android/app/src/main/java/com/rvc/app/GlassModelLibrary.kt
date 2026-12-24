@@ -760,6 +760,7 @@ internal fun VoiceParamsSheet(vm: RvcViewModel, roleName: String, onDismiss: () 
     val idxValue = VoiceParamText.parse(idxText, com.rvc.app.nativeengine.VoiceParamDefaults.INDEX_RATE)
     val protValue = VoiceParamText.parse(protText, com.rvc.app.nativeengine.VoiceParamDefaults.PROTECT)
     val formantValue = VoiceParamText.parse(formantText, com.rvc.app.nativeengine.VoiceParamDefaults.FORMANT)
+    val pitchLimit = com.rvc.app.nativeengine.VoiceParamDefaults.PITCH_LIMIT
     val formantLimit = com.rvc.app.nativeengine.VoiceParamDefaults.FORMANT_LIMIT
     val voice = vm.currentVoice()
     WhaleSheet(
@@ -775,7 +776,7 @@ internal fun VoiceParamsSheet(vm: RvcViewModel, roleName: String, onDismiss: () 
         // T-133：对这个音色不起作用的参数不给滑杆，说明原因（零假按钮）。
         if (voice?.pitched != false) {
             WhaleParamLine("音调", BusHomeCopy.signed(keyValue.toInt()), note = "半音，正数更高")
-            WhaleSlider("音调", keyValue, "${BusHomeCopy.signed(keyValue.toInt())} 半音", -12f..12f, { vm.setDebugKey(VoiceParamText.format(it, 0)) }, step = 1f)
+            WhaleSlider("音调", keyValue, "${BusHomeCopy.signed(keyValue.toInt())} 半音", -pitchLimit..pitchLimit, { vm.setDebugKey(VoiceParamText.format(it, 0)) }, step = 1f)
         } else {
             WhaleParamLine("音调", IDLE_PARAM, note = "模型没有音高，语调由它自己决定")
         }

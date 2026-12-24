@@ -22,6 +22,8 @@ object VoiceParamDefaults {
     const val RMS_MIX: Float = 1f
     const val PROTECT: Float = 0.33f
     const val FORMANT: Float = 0f
+    /** 音调的量程：±24 半音。低沉男声对准女声常常要十三四个半音，滑杆够不着就拖不回来。 */
+    const val PITCH_LIMIT: Float = 24f
     /** 共振峰滑杆的量程：±2 半音。再大就不像人声了。 */
     const val FORMANT_LIMIT: Float = 2f
 }
@@ -45,7 +47,7 @@ data class LiveVoiceParams(
             protect: Float,
             formantShift: Float = VoiceParamDefaults.FORMANT,
         ): LiveVoiceParams = LiveVoiceParams(
-            pitchShift = pitchShift.finiteOr(VoiceParamDefaults.PITCH).coerceIn(-24f, 24f),
+            pitchShift = pitchShift.finiteOr(VoiceParamDefaults.PITCH).coerceIn(-VoiceParamDefaults.PITCH_LIMIT, VoiceParamDefaults.PITCH_LIMIT),
             indexRate = indexRate.finiteOr(VoiceParamDefaults.INDEX_RATE).coerceIn(0f, 1f),
             rmsMix = rmsMix.finiteOr(VoiceParamDefaults.RMS_MIX).coerceIn(0f, 1f),
             protect = protect.finiteOr(VoiceParamDefaults.PROTECT).coerceIn(0f, 0.5f),
