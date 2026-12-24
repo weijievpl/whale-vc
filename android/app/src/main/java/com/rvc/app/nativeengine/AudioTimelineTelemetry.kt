@@ -5,6 +5,7 @@
 package com.rvc.app.nativeengine
 
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Bounded, toggleable per-block audio timeline and playback/capture telemetry (PR-A).
@@ -259,7 +260,7 @@ class AudioTimelineTelemetry(
 
     // 复审 #4：播放 / 采集计数改为「单写者 + 序号快照」，实时线程写入不取锁、不分配：
     // - 只有 rvc-playback 写 pb*、只有 rvc-capture 写 cap*；写前后各推进一次序号（奇数 = 写入中）；
-    // - 后台 summary() 读序号 → 读字段 → 再读序号，前后一致且为偶数才算有效快照（有限次重试）；
+    // - 后台 summary() 读序号 → 读字段 → 再读序号，前后一致且为偶数才算有效快照；重试用尽时退回上一份有效快照；
     // - 跨线程重置只投递请求序号，由写者在下一次写入时清零；请求未应用前读端直接报零。
     @Volatile private var pbSeq = 0L
     @Volatile private var pbResetReq = 0L
@@ -286,6 +287,16 @@ class AudioTimelineTelemetry(
     @Volatile private var capSilentBlocks = 0L
     @Volatile private var capEchoTriggered = false
     @Volatile private var capMaxDspUs = 0
+
+    /** 读端拿到过的最新一份有效快照：[seq] 是当时的写序号，[resets] 是当时已应用的重置序号。 */
+    private class Whole<T>(val seq: Long, val resets: Long, val stats: T)
+
+    private val pbWhole = AtomicReference(Whole(0L, 0L, EMPTY_PLAYBACK))
+    private val capWhole = AtomicReference(Whole(0L, 0L, EMPTY_CAPTURE))
+
+    /** 记下一份有效快照并返回最新的那份：两个读者同时进来时，晚到的旧快照盖不掉新的。 */
+    private fun <T> AtomicReference<Whole<T>>.keepNewest(seq: Long, resets: Long, stats: T): T =
+        updateAndGet { held -> if (held.seq > seq) held else Whole(seq, resets, stats) }.stats
 
     fun beginSession(meta: SessionMeta, startNanoTime: Long = System.nanoTime()) {
         reset()
@@ -497,10 +508,10 @@ class AudioTimelineTelemetry(
     }
 
     private fun readPlayback(): PlaybackStats {
-        var last: PlaybackStats? = null
         repeat(SNAPSHOT_RETRIES) {
             val s1 = pbSeq
-            val stats = if (pbResetReq != pbResetSeen) EMPTY_PLAYBACK else PlaybackStats(
+            val resets = pbResetSeen
+            val stats = if (pbResetReq != resets) EMPTY_PLAYBACK else PlaybackStats(
                 quanta = pbQuanta,
                 ringUnderruns = pbRingUnderruns,
                 workOver20ms = pbWorkOver20ms,
@@ -515,29 +526,30 @@ class AudioTimelineTelemetry(
                 oboeActiveNow = pbOboeActive,
                 adpfActiveNow = pbAdpfActive,
             )
-            if ((s1 and 1L) == 0L && s1 == pbSeq) return stats
-            last = stats
+            if ((s1 and 1L) == 0L && s1 == pbSeq) return pbWhole.keepNewest(s1, resets, stats)
             Thread.yield()
         }
-        return last ?: EMPTY_PLAYBACK
+        // 写者一直没给出空档：宁可旧一点，也不拼出写到一半的计数。重置之前的旧快照不再作数。
+        val held = pbWhole.get()
+        return if (pbResetReq == held.resets) held.stats else EMPTY_PLAYBACK
     }
 
     private fun readCapture(): CaptureStats {
-        var last: CaptureStats? = null
         repeat(SNAPSHOT_RETRIES) {
             val s1 = capSeq
-            val stats = if (capResetReq != capResetSeen) EMPTY_CAPTURE else CaptureStats(
+            val resets = capResetSeen
+            val stats = if (capResetReq != resets) EMPTY_CAPTURE else CaptureStats(
                 reads = capReads,
                 shortOrZeroReads = capShortOrZeroReads,
                 silentBlocks = capSilentBlocks,
                 echoTriggered = capEchoTriggered,
                 maxDspUs = capMaxDspUs,
             )
-            if ((s1 and 1L) == 0L && s1 == capSeq) return stats
-            last = stats
+            if ((s1 and 1L) == 0L && s1 == capSeq) return capWhole.keepNewest(s1, resets, stats)
             Thread.yield()
         }
-        return last ?: EMPTY_CAPTURE
+        val held = capWhole.get()
+        return if (capResetReq == held.resets) held.stats else EMPTY_CAPTURE
     }
 
     /** Export a consistent snapshot off the audio threads. */

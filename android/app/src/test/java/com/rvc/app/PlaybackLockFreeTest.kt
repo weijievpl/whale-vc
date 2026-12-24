@@ -61,6 +61,38 @@ class PlaybackLockFreeTest {
         assertEquals(200_000L, final.capture.reads)
     }
 
+    @Test fun aReaderThatNeverFindsAGapFallsBackToTheLastWholeSnapshot() {
+        fun AudioTimelineTelemetry.setLong(name: String, value: (Long) -> Long) {
+            val field = AudioTimelineTelemetry::class.java.getDeclaredField(name).apply { isAccessible = true }
+            field.setLong(this, value(field.getLong(this)))
+        }
+        // 把写者定格在「写到一半」：序号停在奇数，成对的两个计数只推进了前一个。
+        fun AudioTimelineTelemetry.freezeMidWrite() {
+            setLong("pbSeq") { it + 1 }
+            setLong("pbQuanta") { 99L }
+            setLong("capSeq") { it + 1 }
+            setLong("capReads") { 99L }
+        }
+        fun AudioTimelineTelemetry.counts() = summary(recentLimit = 0).let {
+            listOf(it.playback.quanta, it.playback.ringUnderruns, it.capture.reads, it.capture.shortOrZeroReads)
+        }
+
+        val fresh = AudioTimelineTelemetry(capacity = 8)
+        fresh.freezeMidWrite()
+        assertEquals("还没有过完整快照时报零", listOf(0L, 0L, 0L, 0L), fresh.counts())
+
+        val t = AudioTimelineTelemetry(capacity = 8)
+        repeat(5) {
+            t.recordPlaybackQuantum(ringUnderran = true, workUs = 1_000, gapUs = 20_000, outRingMs = 40)
+            t.recordCaptureBlock(samplesRead = 0, expectedSamples = 960, silent = true, echoTriggered = false, dspUs = 100)
+        }
+        assertEquals(listOf(5L, 5L, 5L, 5L), t.counts())
+        t.freezeMidWrite()
+        assertEquals("宁可旧一点，也不拼出写到一半的计数", listOf(5L, 5L, 5L, 5L), t.counts())
+        t.reset()
+        assertEquals("重置之前的旧快照不再作数", listOf(0L, 0L, 0L, 0L), t.counts())
+    }
+
     @Test fun aCrossThreadResetIsOnlyRequestedAndAppliedByTheWriter() {
         val t = AudioTimelineTelemetry(capacity = 8)
         repeat(5) { t.recordPlaybackQuantum(ringUnderran = false, workUs = 1_000, gapUs = 20_000, outRingMs = 40) }

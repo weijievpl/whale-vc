@@ -189,7 +189,8 @@ import xml.etree.ElementTree as ET
 # T-129 PR3: continuous accent hue bar - brightness window, round trip, old preset names, notch haptics, preview only while dragging (+13 = 2230); only increase.
 # T-129 PR 4 look fade and shared touch feel: LookFaderTest (+7) and PressReboundTest (+7) = 2244; only increase.
 # T-130 PR A: rack staged processing vs frozen per-sample reference under sanitizers, one-crossing finish parity, peaks, refusals, zero allocation, bridge and wiring guards (+8 = 2252); only increase.
-DEFAULT_MIN_TESTS = 2252
+# T-130 PR A: a starved telemetry reader falls back to the last whole snapshot instead of a torn one (+1 = 2253); only increase.
+DEFAULT_MIN_TESTS = 2253
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

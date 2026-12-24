@@ -36,15 +36,19 @@ class DeesserRackTest {
         val process = hpp.substringAfter("int process(const float* input, float* output, std::size_t frames) {").substringBefore("uint32_t channels() const")
         // T-130：逐级整块处理，先后次序就是这几行调用的次序。
         val order = listOf(
-            "if (config_.highpassEnabled) detail::runCascade(lane, highpass_, state.highpass);",
-            "if (config_.eqEnabled) detail::runCascade(lane, equalizers_, state.eq);",
-            "if (config_.gateEnabled) runGate(lane, state);",
+            "if (config_.highpassEnabled || config_.eqEnabled || config_.gateEnabled) runFront(lane, state);",
             "if (config_.deesserEnabled) runDeesser(lane, state);",
             "if (config_.compressorEnabled) runCompressor(lane, state);",
             "if (config_.reverbEnabled) runReverb(lane, state);",
-            "output[i] = detail::softLimit(output[i]);",
+            "detail::limitBlock(output, samples);",
         ).map { process.indexOf(it) }
         assertTrue("EQ 之后、压缩之前；限幅在最后：$order", order.first() >= 0 && order == order.sorted() && order.distinct().size == order.size)
+        assertTrue("runFront 里 0 号是高通、后面依次是均衡各段，噪声门在它们之后",
+            hpp.contains("filters_[0] = detail::makeHighpass(config_.highpassHz, sampleRate_);") &&
+                hpp.contains("filters_[1 + i] = detail::makePeaking(") &&
+                hpp.substringAfter("inline void runCascade(").substringBefore("\n}\n").let {
+                    it.indexOf("sample = runBiquad(") in 0 until it.indexOf("lane[i] = step(sample);")
+                })
         val stage = hpp.substringAfter("void runDeesser(const detail::Lane& lane, ChannelState& state) const {").substringBefore("\n    }\n")
         assertTrue("只压高频带，未触发时逐样本重建原信号", stage.contains("lane[i] = (sample - applyBand) + applyBand * gain;"))
         assertTrue("4:1，最多压 maxCut", stage.contains("const float maxCutDb = config_.deesserMaxCutDb;") && stage.contains("std::min(maxCutDb, overDb * 0.75f)"))

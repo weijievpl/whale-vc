@@ -263,22 +263,64 @@ struct Lane {
     float& operator[](std::size_t index) const { return data[index * stride]; }
 };
 
+/** 噪声门的一步。参数与历史放在一起，整块跑的时候可以一直留在寄存器里。 */
+struct GateStep {
+    float openAt;
+    float closeBelow;
+    float envelopeRelease;
+    float attack;
+    float release;
+    float envelope;
+    float gain;
+    bool open;
+
+    float operator()(float sample) {
+        const float magnitude = std::fabs(sample);
+        envelope = magnitude >= envelope ? magnitude : magnitude + envelopeRelease * (envelope - magnitude);
+        if (open) {
+            if (envelope < closeBelow) open = false;
+        } else if (envelope >= openAt) {
+            open = true;
+        }
+        const float target = open ? 1.0f : 0.0f;
+        const float coefficient = target > gain ? attack : release;
+        gain = target + coefficient * (gain - target);
+        return sample * gain;
+    }
+};
+
+/** 没开噪声门：原样通过。 */
+struct NoGate {
+    float operator()(float sample) const { return sample; }
+};
+
 /**
- * N 个二阶节串联，原地处理整块。逐样本穿过整串：各节的反馈链互不等待，乱序核能重叠执行，
- * 比一节一节扫整块更快。系数与历史先取到局部变量，编译器才敢把它们留在寄存器里。
+ * N 个二阶节串联，末尾再走一步 gate，原地处理整块。
+ * 逐样本穿过整串：每一节、噪声门各有各的反馈链，互不等待，乱序核能把它们叠着算；
+ * 拆开各扫一遍反而要一段等一段。系数与历史先取到局部变量，编译器才敢把它们留在寄存器里。
  */
-template <std::size_t N>
-inline void runCascade(const Lane& lane, const std::array<BiquadCoefficients, N>& sections,
-                       std::array<BiquadState, N>& history) {
-    const std::array<BiquadCoefficients, N> coefficients = sections;
-    std::array<BiquadState, N> state = history;
+template <std::size_t N, typename Gate>
+inline void runCascade(const Lane& lane, const BiquadCoefficients* sections, BiquadState* history, Gate& gate) {
+    std::array<BiquadCoefficients, N> coefficients{};
+    std::array<BiquadState, N> state{};
+    std::copy(sections, sections + N, coefficients.begin());
+    std::copy(history, history + N, state.begin());
+    Gate step = gate;
     for (std::size_t i = 0; i < lane.count; ++i) {
         float sample = lane[i];
-        for (std::size_t section = 0; section < N; ++section)
-            sample = runBiquad(sample, coefficients[section], state[section]);
-        lane[i] = sample;
+        if constexpr (N > 0) {
+            for (std::size_t section = 0; section < N; ++section)
+                sample = runBiquad(sample, coefficients[section], state[section]);
+        }
+        lane[i] = step(sample);
     }
-    history = state;
+    std::copy(state.begin(), state.end(), history);
+    gate = step;
+}
+
+/** NaN 与无穷大换成 0：它们一旦进了滤波器的历史就再也出不来。 */
+inline void dropNonFinite(float* samples, std::size_t count) {
+    for (std::size_t i = 0; i < count; ++i) samples[i] = std::isfinite(samples[i]) ? samples[i] : 0.0f;
 }
 
 /** 最大绝对值；NaN 不参与比较。 */
@@ -291,14 +333,27 @@ inline float peakMagnitude(const float* samples, std::size_t count) {
     return peak;
 }
 
+inline constexpr float kLimitKnee = 0.8912509381f;
+
 inline float softLimit(float sample) {
     // -1 dBFS knee with a smooth tanh asymptote at full scale.
-    constexpr float threshold = 0.8912509381f;
     const float magnitude = std::fabs(sample);
-    if (magnitude <= threshold) return sample;
-    const float limited = threshold + (1.0f - threshold) *
-        std::tanh((magnitude - threshold) / (1.0f - threshold));
+    if (magnitude <= kLimitKnee) return sample;
+    const float limited = kLimitKnee + (1.0f - kLimitKnee) *
+        std::tanh((magnitude - kLimitKnee) / (1.0f - kLimitKnee));
     return std::copysign(std::min(1.0f, limited), sample);
+}
+
+/** 末级软限幅。多数时候整段都在拐点以下、一个样本也不用改：先成片判断，碰到超限的片段才逐样本处理。 */
+inline void limitBlock(float* samples, std::size_t count) {
+    constexpr std::size_t kSpan = 64;
+    for (std::size_t start = 0; start < count; start += kSpan) {
+        const std::size_t end = std::min(count, start + kSpan);
+        unsigned over = 0;
+        for (std::size_t i = start; i < end; ++i) over |= std::fabs(samples[i]) <= kLimitKnee ? 0u : 1u;
+        if (over == 0) continue;
+        for (std::size_t i = start; i < end; ++i) samples[i] = softLimit(samples[i]);
+    }
 }
 
 inline bool parseConfig(const char* json, std::size_t length, RackConfig* config) {
@@ -421,22 +476,18 @@ public:
         if (input == nullptr || output == nullptr || frames == 0) return kStatusInvalidArgument;
         if (frames > maxFrames_) return kStatusFrameLimit;
         const std::size_t samples = frames * channels_;
-        if (!config_.enabled) {
-            if (input != output) std::copy(input, input + samples, output);
-            return kStatusOk;
-        }
-        for (std::size_t i = 0; i < samples; ++i) output[i] = std::isfinite(input[i]) ? input[i] : 0.0f;
+        if (input != output) std::copy(input, input + samples, output);
+        if (!config_.enabled) return kStatusOk;
+        detail::dropNonFinite(output, samples);
         for (std::size_t channel = 0; channel < channels_; ++channel) {
             ChannelState& state = state_[channel];
             const detail::Lane lane{output + channel, frames, channels_};
-            if (config_.highpassEnabled) detail::runCascade(lane, highpass_, state.highpass);
-            if (config_.eqEnabled) detail::runCascade(lane, equalizers_, state.eq);
-            if (config_.gateEnabled) runGate(lane, state);
+            if (config_.highpassEnabled || config_.eqEnabled || config_.gateEnabled) runFront(lane, state);
             if (config_.deesserEnabled) runDeesser(lane, state);
             if (config_.compressorEnabled) runCompressor(lane, state);
             if (config_.reverbEnabled) runReverb(lane, state);
         }
-        for (std::size_t i = 0; i < samples; ++i) output[i] = detail::softLimit(output[i]);
+        detail::limitBlock(output, samples);
         return kStatusOk;
     }
 
@@ -445,11 +496,11 @@ public:
 
 private:
     void refreshCoefficients() {
-        highpass_[0] = detail::makeHighpass(config_.highpassHz, sampleRate_);
+        filters_[0] = detail::makeHighpass(config_.highpassHz, sampleRate_);
         gateThreshold_ = detail::dbToLinear(config_.gateThresholdDb);
         gateRelease_ = detail::smoothingCoefficient(config_.gateReleaseMs, sampleRate_);
         for (std::size_t i = 0; i < kMaxEqBands; ++i) {
-            equalizers_[i] = detail::makePeaking(config_.eqFrequencyHz[i], config_.eqGainDb[i],
+            filters_[1 + i] = detail::makePeaking(config_.eqFrequencyHz[i], config_.eqGainDb[i],
                                                   config_.eqQ[i], sampleRate_);
         }
         deesserBand_ = detail::makeHighpass(config_.deesserFrequencyHz, sampleRate_);
@@ -474,12 +525,13 @@ private:
         return delays;
     }
 
+    /** 高通 1 节 + 均衡 kMaxEqBands 节，按处理次序连续存放：0 号是高通。 */
+    static constexpr std::size_t kFilters = 1 + kMaxEqBands;
     static constexpr float kKneeDb = 6.0f;
     static constexpr float kIdleMargin = 0.9999f;
 
     struct ChannelState {
-        std::array<detail::BiquadState, 1> highpass{};
-        std::array<detail::BiquadState, kMaxEqBands> eq{};
+        std::array<detail::BiquadState, kFilters> filters{};
         bool gateOpen = false;
         float gateEnvelope = 0.0f;
         float gateGain = 1.0f;
@@ -497,33 +549,35 @@ private:
     // 以下各级都把历史先取到局部变量、整块跑完再写回：样本与历史同为 float，
     // 直接读写成员的话，编译器每个样本都得回写内存。
 
-    void runGate(const detail::Lane& lane, ChannelState& state) const {
-        const float openAt = gateThreshold_;
-        // 6 dB hysteresis: opening uses the configured threshold; closing uses half.
-        const float closeBelow = gateThreshold_ * 0.5011872f;
-        const float envelopeRelease = gateEnvelopeRelease_;
-        const float attack = gateAttack_;
-        const float release = gateRelease_;
-        float envelope = state.gateEnvelope;
-        float gain = state.gateGain;
-        bool open = state.gateOpen;
-        for (std::size_t i = 0; i < lane.count; ++i) {
-            const float sample = lane[i];
-            const float magnitude = std::fabs(sample);
-            envelope = magnitude >= envelope ? magnitude : magnitude + envelopeRelease * (envelope - magnitude);
-            if (open) {
-                if (envelope < closeBelow) open = false;
-            } else if (envelope >= openAt) {
-                open = true;
-            }
-            const float target = open ? 1.0f : 0.0f;
-            const float coefficient = target > gain ? attack : release;
-            gain = target + coefficient * (gain - target);
-            lane[i] = sample * gain;
+    /** 高通 → 均衡 → 噪声门，合在一个循环里（理由见 detail::runCascade）。 */
+    void runFront(const detail::Lane& lane, ChannelState& state) const {
+        if (!config_.gateEnabled) {
+            detail::NoGate none;
+            runFilters(lane, state, none);
+            return;
         }
-        state.gateEnvelope = envelope;
-        state.gateGain = gain;
-        state.gateOpen = open;
+        // 6 dB hysteresis: opening uses the configured threshold; closing uses half.
+        detail::GateStep gate{gateThreshold_, gateThreshold_ * 0.5011872f,
+                              gateEnvelopeRelease_, gateAttack_, gateRelease_,
+                              state.gateEnvelope, state.gateGain, state.gateOpen};
+        runFilters(lane, state, gate);
+        state.gateEnvelope = gate.envelope;
+        state.gateGain = gate.gain;
+        state.gateOpen = gate.open;
+    }
+
+    template <typename Gate>
+    void runFilters(const detail::Lane& lane, ChannelState& state, Gate& gate) const {
+        const std::size_t first = config_.highpassEnabled ? 0 : 1;
+        const std::size_t end = config_.eqEnabled ? kFilters : 1;
+        const detail::BiquadCoefficients* const sections = filters_.data() + first;
+        detail::BiquadState* const history = state.filters.data() + first;
+        switch (end - first) {
+            case 0: detail::runCascade<0>(lane, sections, history, gate); break;
+            case 1: detail::runCascade<1>(lane, sections, history, gate); break;
+            case kMaxEqBands: detail::runCascade<kMaxEqBands>(lane, sections, history, gate); break;
+            default: detail::runCascade<kFilters>(lane, sections, history, gate); break;
+        }
     }
 
     void runDeesser(const detail::Lane& lane, ChannelState& state) const {
@@ -647,8 +701,7 @@ private:
     uint32_t channels_;
     std::size_t maxFrames_;
     RackConfig config_;
-    std::array<detail::BiquadCoefficients, 1> highpass_{};
-    std::array<detail::BiquadCoefficients, kMaxEqBands> equalizers_{};
+    std::array<detail::BiquadCoefficients, kFilters> filters_{};
     std::array<ChannelState, 2> state_{};
     float gateThreshold_;
     float gateRelease_;
