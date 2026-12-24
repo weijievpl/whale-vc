@@ -16,18 +16,23 @@ package com.rvc.app.nativeengine
  * - P7 synthAvoidPrime（默认关）：合成阶段从超大核簇（sm8750 为 4.32 GHz 的 [6,7]）挪到次一级簇里剩余的同簇 2 核
  *   （sm8750 为 3.53 GHz 的 [4,5]），把超大核整簇留给 UI 主线程与渲染线程；没有备选同簇 2 核时留在原簇。
  *
+ * - P9 workersInCluster（默认关）：ORT 工作线程收进与本阶段同一档频率的核（sm8750 上合成 → [6,7]，特征 / 音高 → [0–5]）。
+ *   关着时只保证不掉到小核上；sm8750 没有小核，工作线程由系统在 8 个核里自由安排。
+ *
  * 开关只在开发者选项里出现，用于真机 A/B；默认值即推荐值。
  */
 data class InferenceSchedule(
     val lowPriorityWorkers: Boolean = true,
     val parallelF0: Boolean = true,
     val synthAvoidPrime: Boolean = false,
+    val workersInCluster: Boolean = false,
 )
 
 object InferenceSchedulePolicy {
     const val KEY_LOW_PRIORITY = "perf_infer_low_priority"
     const val KEY_PARALLEL_F0 = "perf_parallel_f0"
     const val KEY_SYNTH_AVOID_PRIME = "perf_synth_avoid_prime"
+    const val KEY_WORKERS_IN_CLUSTER = "perf_ort_workers_in_cluster"
 
     /** 合成阶段实际绑的核：开关打开且有备选同簇 2 核时用备选，否则保持同簇规划给出的合成核。 */
     fun synthCores(schedule: InferenceSchedule, plannedSynCores: List<Int>, synAltCores: List<Int>): List<Int> =
@@ -84,5 +89,6 @@ object InferenceSchedulePolicy {
         )
         append(" | 绑核 特征=").append(featCores).append(" 音高=").append(if (parallelF0Effective(schedule, f0Cores)) f0Cores.toString() else "随特征")
         append(" 合成=").append(synCores)
+        if (schedule.workersInCluster) append(" | P9 ORT 工作线程收进同簇=开")
     }
 }

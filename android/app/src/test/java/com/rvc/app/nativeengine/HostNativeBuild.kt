@@ -22,6 +22,9 @@ internal object HostNativeBuild {
     private val bridge = File(cppDir, "whale_audio_hotpath_jni.cpp")
     /** T-130：机架桥（机架本体是头文件）。 */
     private val rackBridge = File(cppDir, "whale_dsp_jni.cpp")
+    /** T-130：核掩码桥，以及测试用来起原生线程的探针。 */
+    private val pinBridge = File(cppDir, "cpu_pin.cpp")
+    private val workerProbe = appFile("src/test/cpp/native_worker_probe.cpp")
     private val selfTest = appFile("src/test/cpp/whale_audio_hotpath_selftest.cpp")
     private val rackSelfTest = appFile("src/test/cpp/whale_dsp_rack_selftest.cpp")
     private val warnings = listOf("-Wall", "-Wextra", "-Wpedantic", "-Wconversion", "-Wshadow")
@@ -50,7 +53,8 @@ internal object HostNativeBuild {
         if (!File(headers, "jni.h").isFile || platform == null) throw AssertionError("JDK 里没有 jni.h：$headers")
         val library = outFile(System.mapLibraryName("whale_hotpath_host"))
         compile(
-            listOf("-shared", "-fPIC") + shippedFlags + listOf("-I$headers", "-I$platform", kernel.path, bridge.path, rackBridge.path),
+            listOf("-shared", "-fPIC", "-pthread") + shippedFlags + listOf("-I$headers", "-I$platform") +
+                listOf(kernel, bridge, rackBridge, pinBridge, workerProbe).map { it.path },
             library,
         )
         System.load(library.absolutePath)

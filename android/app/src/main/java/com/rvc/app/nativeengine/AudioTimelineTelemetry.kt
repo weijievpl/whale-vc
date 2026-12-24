@@ -41,6 +41,13 @@ class AudioTimelineTelemetry(
         scheduleSummary = text
     }
 
+    /** T-130：推理线程此刻实际在哪些核上（生成报告时才去内核读）。 */
+    @Volatile private var coreSummary: () -> String = { "" }
+
+    fun updateCoreSummary(provider: () -> String) {
+        coreSummary = provider
+    }
+
     /** 【声学 A 批】引擎登记的声学处理摘要（开关 + 累计计数）；生成报告时才调用，不在音频线程上拼字符串。 */
     @Volatile private var acousticSummary: () -> String = { "" }
     /** 【声学 D3】全套开关一行与每分钟修正计数一行（引擎登记，生成报告时才调用）。 */
@@ -632,6 +639,7 @@ class AudioTimelineTelemetry(
             sb.append("- CPU 拓扑: ").append(meta.onlineCoresDesc.ifBlank { "未知" }).append('\n')
             // 【性能 P5–P7】推理调度开关与实际生效的优先级 / 绑核，真机 A/B 核对用。
             sb.append("- 推理调度: ").append(scheduleSummary.ifBlank { "未上报" }).append('\n')
+            sb.append("- 实际核心（读自内核）: ").append(runCatching { coreSummary() }.getOrDefault("").ifBlank { "未上报" }).append('\n')
             // 【声学 A1】播放端限幅开关与压缩统计。
             sb.append("- 播放限幅: ").append(com.rvc.app.audio.PlaybackLimiterStats.summary()).append('\n')
             sb.append("- 声学处理: ").append(runCatching { acousticSummary() }.getOrDefault("").ifBlank { "未上报" }).append('\n')

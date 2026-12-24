@@ -147,7 +147,7 @@ class RouteControllerTest {
         }
         assertEquals("NPU 候选只从所有权流程里建", 1, engine.split("NativeQnn.openSession(").size - 1)
         val flow = engine.substringAfter("CandidateFlow.run(").substringBefore("if (outcome is CandidateFlow.Outcome.Failed)")
-        assertTrue(flow.contains("budget = generatorBudget,") && flow.contains("open = { ctx -> NativeQnn.openSession("))
+        assertTrue(flow.contains("budget = generatorBudget,") && flow.contains("open = { ctx -> inferenceThreads.creating(InferenceStage.SYNTH) { NativeQnn.openSession("))
         assertTrue("会话真正关闭后才归还额度", engine.contains("runCatching { base.close() }"))
         val telemetry = File("src/main/java/com/rvc/app/nativeengine/AudioTimelineTelemetry.kt").readText()
         assertTrue("缺测显示「未测」", telemetry.contains("routeSummary() }.getOrDefault(\"\").ifBlank { \"未测\" }"))

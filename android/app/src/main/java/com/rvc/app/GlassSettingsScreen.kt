@@ -1379,6 +1379,9 @@ private fun InferenceScheduleSwitches() {
     var synthAvoidPrime by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_SYNTH_AVOID_PRIME, false))
     }
+    var workersInCluster by remember {
+        mutableStateOf(prefs.getBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_WORKERS_IN_CLUSTER, false))
+    }
     var arbiterEventDriven by remember {
         mutableStateOf(prefs.getBoolean(InjectArbiterPacer.KEY_EVENT_DRIVEN, true))
     }
@@ -1407,6 +1410,15 @@ private fun InferenceScheduleSwitches() {
         onCheckedChange = { on ->
             synthAvoidPrime = on
             prefs.edit().putBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_SYNTH_AVOID_PRIME, on).apply()
+        },
+    )
+    SettingsSwitchRow(
+        title = "工作线程收进同簇（P9）",
+        subtitle = if (workersInCluster) "ORT 工作线程只在本阶段那一簇核上跑，下次开启变声生效" else "只保证不掉到小核，其余由系统安排（默认）",
+        checked = workersInCluster,
+        onCheckedChange = { on ->
+            workersInCluster = on
+            prefs.edit().putBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_WORKERS_IN_CLUSTER, on).apply()
         },
     )
     // 【性能 P8】按需注入仲裁的节拍：事件驱动（默认）/ 旧的每秒轮询，最迟 10 秒内生效。

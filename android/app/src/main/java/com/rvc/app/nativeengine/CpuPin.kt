@@ -62,36 +62,43 @@ internal object CpuPin {
         return if (subset.isNotEmpty()) subset else cpus
     }
 
-    /**
-     * Same-cluster ORT intra-op affinities (1-based IDs) for a stage whose caller is pinned to
-     * [stageCoreIds].first(): assigns the remaining intra-op workers to stageCoreIds[1..].
-     *
-     * Returns null (leaving placement to the Linux scheduler) if [threadCount] exceeds the number
-     * of distinct cores in [stageCoreIds], preventing oversubscribed manual configurations from
-     * pinning multiple ORT workers onto the same CPU core.
-     */
-    fun ortStageAffinities(threadCount: Int, stageCoreIds: List<Int>): String? {
-        if (threadCount <= 1) return null
-        val cpus = stageCoreIds.filter { it >= 0 }.distinct()
-        if (cpus.size < threadCount) return null
-        return (1 until threadCount).joinToString(";") { idx ->
-            (cpus[idx] + 1).toString()
+    /** 第 n 位 = cpu n；没有可用的核时为 0。 */
+    fun maskOf(coreIds: List<Int>): Long =
+        coreIds.fold(0L) { mask, id -> if (id in 0 until Long.SIZE_BITS) mask or (1L shl id) else mask }
+
+    /** 给人看的写法：「cpu0-5,7」。 */
+    fun describe(mask: Long): String {
+        val ids = (0 until Long.SIZE_BITS).filter { (mask ushr it) and 1L == 1L }
+        if (ids.isEmpty()) return "未读到"
+        val ranges = ArrayList<String>()
+        var first = ids[0]
+        for ((index, id) in ids.withIndex()) {
+            if (ids.getOrNull(index + 1) == id + 1) continue
+            ranges += if (first == id) "$id" else "$first-$id"
+            first = ids.getOrElse(index + 1) { id }
         }
+        return ranges.joinToString(",", prefix = "cpu")
     }
 }
 
+/** 读、写线程的核掩码：第 n 位 = cpu n；线程号 0 = 当前线程。 */
+internal interface CoreMasks {
+    /** 读不到时为 0。 */
+    fun read(threadId: Int = 0): Long
+    /** 内核会与进程的 cpuset 取交集，实际生效的核要写完再读一次。 */
+    fun write(mask: Long, threadId: Int = 0): Boolean
+}
+
 /** Platform adapter isolated so the affinity policy remains a plain JVM-testable Kotlin file. */
-internal object AndroidCpuPin {
-    fun pinCurrentThread(coreIds: List<Int>): Boolean = runCatching {
-        val ids = coreIds.filter { it >= 0 }.distinct()
-        if (ids.isEmpty() || !loadLibrary()) return false
-        nativePinThread(android.os.Process.myTid(), ids.toIntArray())
-    }.getOrDefault(false)
+internal object AndroidCpuPin : CoreMasks {
+    /** 顺手试读一次：库在但符号对不上时也当作不可用，不会在推理线程上抛错。 */
+    private val usable: Boolean by lazy { runCatching { System.loadLibrary("whale_dsp"); nativeReadMask(0) }.isSuccess }
 
-    private external fun nativePinThread(threadId: Int, coreIds: IntArray): Boolean
+    override fun read(threadId: Int): Long = if (usable) nativeReadMask(threadId) else 0L
+    override fun write(mask: Long, threadId: Int): Boolean = usable && nativeWriteMask(threadId, mask)
 
-    private fun loadLibrary(): Boolean = runCatching {
-        System.loadLibrary("whale_dsp")
-        true
-    }.getOrDefault(false)
+    fun pinCurrentThread(coreIds: List<Int>): Boolean = write(CpuPin.maskOf(coreIds))
+
+    private external fun nativeReadMask(threadId: Int): Long
+    private external fun nativeWriteMask(threadId: Int, mask: Long): Boolean
 }

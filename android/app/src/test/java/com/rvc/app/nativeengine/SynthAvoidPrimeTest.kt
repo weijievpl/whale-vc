@@ -73,7 +73,7 @@ class SynthAvoidPrimeTest {
         assertTrue(plan.contains("synStageCores = InferenceSchedulePolicy.synthCores(schedule, stagePlan.synCores, auxPlan.synAltCores)"))
         assertFalse("不再无条件写死同簇规划的合成核", plan.contains("synStageCores = stagePlan.synCores"))
         assertTrue("whale-syn 线程按 synStageCores 绑核", engine.contains("val pinCores = synStageCores.firstOrNull()?.let { listOf(it) } ?: workerCpuIds"))
-        assertTrue("生成器会话的 ORT 亲和性同样跟随", engine.contains("            else -> synStageCores"))
+        assertTrue("生成器会话的 ORT 工作线程同样跟随", engine.contains("        InferenceStage.SYNTH -> synStageCores"))
         assertTrue(engine.contains("prefs.getBoolean(InferenceSchedulePolicy.KEY_SYNTH_AVOID_PRIME, false)"))
         val settings = source("GlassSettingsScreen.kt").substringAfter("private fun InferenceScheduleSwitches()")
         assertTrue(settings.contains("InferenceSchedulePolicy.KEY_SYNTH_AVOID_PRIME, on"))

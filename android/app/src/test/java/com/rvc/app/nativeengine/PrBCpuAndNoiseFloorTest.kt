@@ -65,20 +65,17 @@ class PrBCpuAndNoiseFloorTest {
     }
 
     @Test
-    fun ortStageAffinitiesAssignSameClusterWorkerCoreAndRejectOversubscribedManualThreads() {
-        // Caller pins to stageCores[0], ORT intra-op worker pins to stageCores[1] (1-based ID).
-        val featAff = CpuPin.ortStageAffinities(threadCount = 2, stageCoreIds = listOf(0, 1))
-        val synAff = CpuPin.ortStageAffinities(threadCount = 2, stageCoreIds = listOf(6, 7))
-        assertEquals("2", featAff)
-        assertEquals("8", synAff)
-        assertNull(CpuPin.ortStageAffinities(threadCount = 1, stageCoreIds = listOf(6, 7)))
-        // Manual 3..8 threads on a 2-core stage must return null instead of pinning two workers to the same CPU.
-        assertNull(CpuPin.ortStageAffinities(threadCount = 3, stageCoreIds = listOf(6, 7)))
-        assertNull(CpuPin.ortStageAffinities(threadCount = 8, stageCoreIds = listOf(0, 1)))
-        // Distinct 4-core cluster supports 4 threads with zero duplicate IDs and no collision with caller core 0.
-        val four = CpuPin.ortStageAffinities(threadCount = 4, stageCoreIds = listOf(0, 1, 2, 3))
-        assertEquals("2;3;4", four)
-        assertEquals(3, four!!.split(";").toSet().size)
+    fun sameClusterWorkersNeverSpillIntoAnotherClusterOrShareTooFewCores() {
+        // T-130：安卓版 ORT 不执行逐线程的绑核配置，改为整簇的核掩码；同簇、不超员的要求不变。
+        val sm8750 = (0..5).map { CpuCore(it, 3_532_800L) } + listOf(CpuCore(6, 4_320_000L), CpuCore(7, 4_320_000L))
+        fun workers(stage: List<Int>, threads: Int) = CpuTopology.workerCores(sm8750, stage, threads, totalThreads = 6, sameCluster = true)
+        assertEquals(listOf(0, 1, 2, 3, 4, 5), workers(listOf(0, 1), 2))
+        assertEquals(listOf(6, 7), workers(listOf(6, 7), 2))
+        assertEquals(listOf(6, 7), workers(listOf(6, 7), 1))
+        // Manual 3..8 threads on a 2-core cluster must fall back instead of squeezing several workers onto one CPU.
+        assertEquals(emptyList<Int>(), workers(listOf(6, 7), 3))
+        assertEquals(emptyList<Int>(), workers(listOf(0, 1), 8))
+        assertEquals("六核一簇装得下 4 条线程", listOf(0, 1, 2, 3, 4, 5), workers(listOf(0, 1, 2, 3), 4))
     }
 
     @Test
@@ -155,7 +152,7 @@ class PrBCpuAndNoiseFloorTest {
         )
         val engine = src("nativeengine/NativeRvcEngine.kt")
         assertTrue(engine.contains("CpuTopology.planHomogeneousStages(onlineCores)"))
-        assertTrue(engine.contains("CpuPin.ortStageAffinities(threads, stageCores.ifEmpty { workerCpuIds })"))
+        assertTrue(engine.contains("CpuTopology.workerCores("))
         // 审查 B07：闭包内用局部长度 adv（不再引用调用方的 hop 数组），门限语义不变。
         assertTrue(engine.contains("speechGate.inspect(win48, adv, config.gateDb)"))
         assertFalse(engine.contains("AdaptiveNoiseFloorTracker"))
