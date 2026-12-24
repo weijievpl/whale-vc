@@ -757,9 +757,6 @@ object GlassPalette {
         )
     }
 
-    /** 主题切换圆形水波纹扩散时的前缘高光色。 */
-    fun themeRevealRimColor(alpha: Float): Color = Primary.copy(alpha = alpha)
-
     // ===================== 液态玻璃多彩雾面背景（无自定义照片时）=====================
     /** 雾面底色即当前 Bg（浅色为暖雾白，深色为夜幕底）。 */
     fun frostFogBase(): Color = Bg

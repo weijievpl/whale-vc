@@ -38,7 +38,7 @@ class SettingsSceneAndLibraryTest {
 
     @Test fun sceneCardsAreRadioButtonsDrawnOnce() {
         val cards = src("ThemeSceneCards.kt")
-        assertTrue(cards.contains(".selectableGroup()") && cards.contains(".selectable(selected = selected, role = Role.RadioButton, onClick = onClick)"))
+        assertTrue(cards.contains(".selectableGroup()") && cards.contains(".selectable(selected = selected, interactionSource = interaction, indication = LocalIndication.current, role = Role.RadioButton) {\n                haptics.picked(already = selected)\n                onClick()\n            }"))
         assertTrue("选中时打勾，不只靠颜色", cards.contains("WhaleGlyphIcon(WhaleGlyph.CHECK, tint = GlassPalette.OnPrimary"))
         assertTrue("热区不小于 48dp", cards.contains("heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)"))
         val scene = cards.substringAfter("private fun Modifier.seascape(day: Boolean): Modifier = ").substringBefore("\n}\n")

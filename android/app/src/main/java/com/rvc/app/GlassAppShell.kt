@@ -20,7 +20,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -46,7 +45,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -66,7 +64,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -162,6 +159,50 @@ private fun rememberImeLift(density: Density): PaddingValues {
     val ime = WindowInsets.ime
     val navigation = WindowInsets.navigationBars
     return remember(ime, navigation, density) { ImeLiftPadding(ime, navigation, density) }
+}
+
+/**
+ * 现在应该是什么外观：材质、深浅（含跟随系统）、强调色、材质档，四样一次算齐。
+ * 主题唯一真相源（PR-D2a）：材质 / 深浅来自 ViewModel，自选色与照片取色来自 CustomThemeStore（themeVersion 驱动），
+ * 由 ThemeAccentResolver 求值一次，再由外壳写入 GlassPalette。别处不得再写 Primary。
+ */
+@Composable
+private fun wantedLook(
+    vm: RvcViewModel,
+    themeContext: android.content.Context,
+    themeStore: com.rvc.app.theme.CustomThemeStore,
+    themeVersion: Long,
+    reduceMotion: Boolean,
+): WhaleLook {
+    val skin by vm.glassSkin.collectAsStateWithLifecycle()
+    val themeMode by vm.glassThemeMode.collectAsStateWithLifecycle()
+    val resolvedThemeMode = if (themeMode == "auto") {
+        if (isSystemInDarkTheme()) "dark" else "light"
+    } else themeMode
+    val themeColors = remember(themeStore, themeVersion) {
+        val explicit = themeStore.accentColor()
+        val photoColor = themeStore.photoColor()
+        explicit to photoColor
+    }
+    val themeAccent = remember(skin, resolvedThemeMode, themeColors) {
+        ThemeAccentResolver.resolve(
+            ThemeAccentInputs(
+                skin = skin,
+                mode = resolvedThemeMode,
+                explicitAccent = themeColors.first,
+                photoColor = themeColors.second,
+            ),
+        )
+    }
+    // T-121 材质档：手机能到哪一档启动时看一次，省电模式、材质与减弱动效再往下压；和主题在同一个快照里落位。
+    val materialDevice = remember(themeContext) { MaterialTierMonitor.device(themeContext) }
+    val powerSaverAtStart = remember(themeContext) { MaterialTierMonitor.powerSaverOn(themeContext) }
+    val powerSaverChanges = remember(themeContext) { MaterialTierMonitor.powerSaver(themeContext) }
+    val powerSaver by powerSaverChanges.collectAsStateWithLifecycle(initialValue = powerSaverAtStart)
+    val material = remember(materialDevice, skin, powerSaver, reduceMotion) {
+        MaterialTierPolicy.resolve(materialDevice, skin, powerSaver, reduceMotion)
+    }
+    return WhaleLook(skin, resolvedThemeMode, themeAccent, material)
 }
 
 @Composable
@@ -278,55 +319,10 @@ fun GlassAppShell(
         }
         themePhoto = decoded
     }
-    val skin by vm.glassSkin.collectAsStateWithLifecycle()
-    val themeMode by vm.glassThemeMode.collectAsStateWithLifecycle()
     val reduceMotion by vm.glassReduceMotion.collectAsStateWithLifecycle()
-    val resolvedThemeMode = if (themeMode == "auto") {
-        if (isSystemInDarkTheme()) "dark" else "light"
-    } else themeMode
-    var revealInitialized by remember { mutableStateOf(false) }
-    val revealProgress = remember { androidx.compose.animation.core.Animatable(1f) }
-    LaunchedEffect(resolvedThemeMode, skin, themeVersion) {
-        if (!revealInitialized) {
-            revealInitialized = true
-            return@LaunchedEffect
-        }
-        if (reduceMotion) {
-            revealProgress.snapTo(1f)
-        } else {
-            revealProgress.snapTo(0f)
-            revealProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(360, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-            )
-        }
-    }
-    // 主题唯一真相源（PR-D2a）：皮肤/深浅来自 ViewModel StateFlow，显式选色/照片取色来自
-    // CustomThemeStore（themeVersion 驱动）；ThemeAccentResolver 一次求值后，在任何 Glass*
-    // 子页面读取 token 之前原子写入 GlassPalette。别处不得再写 Primary。
-    val themeColors = remember(themeStore, themeVersion) {
-        val explicit = themeStore.accentColor()
-        val photoColor = themeStore.photoColor()
-        explicit to photoColor
-    }
-    val themeAccent = remember(skin, resolvedThemeMode, themeColors) {
-        ThemeAccentResolver.resolve(
-            ThemeAccentInputs(
-                skin = skin,
-                mode = resolvedThemeMode,
-                explicitAccent = themeColors.first,
-                photoColor = themeColors.second,
-            ),
-        )
-    }
-    // T-121 材质档：手机能到哪一档启动时看一次，省电模式、材质与减弱动效再往下压；和主题在同一个快照里落位。
-    val materialDevice = remember(themeContext) { MaterialTierMonitor.device(themeContext) }
-    val powerSaverAtStart = remember(themeContext) { MaterialTierMonitor.powerSaverOn(themeContext) }
-    val powerSaverChanges = remember(themeContext) { MaterialTierMonitor.powerSaver(themeContext) }
-    val powerSaver by powerSaverChanges.collectAsStateWithLifecycle(initialValue = powerSaverAtStart)
-    val material = remember(materialDevice, skin, powerSaver, reduceMotion) {
-        MaterialTierPolicy.resolve(materialDevice, skin, powerSaver, reduceMotion)
-    }
+    // T-129：下面四样是「正画着的」外观。材质、深浅、强调色一变，先盖上旧画面，底下一次换齐，再淡出来。
+    val looks = rememberLookFader(wantedLook(vm, themeContext, themeStore, themeVersion, reduceMotion), reduceMotion)
+    val (skin, resolvedThemeMode, themeAccent, material) = looks.shown
     remember(skin, resolvedThemeMode, themeAccent, material) {
         GlassPalette.applyTheme(skin, resolvedThemeMode, themeAccent, material)
         themeAccent
@@ -485,22 +481,6 @@ fun GlassAppShell(
             }
         }
 
-        // 主题/皮肤/强调色切换时的柔和全局微光渐变过渡（无突兀圆环，静止时 0 节点、0 GPU 开销）。
-        // T-121：组合里只问「要不要这一层」，浓淡在图层里读，过渡的 360ms 里外壳不逐帧重组。
-        val revealing by remember { derivedStateOf { revealProgress.value < 0.999f } }
-        if (revealing) {
-            Box(
-                Modifier.fillMaxSize()
-                    .graphicsLayer {
-                        val rest = (1f - revealProgress.value).coerceIn(0f, 1f)
-                        alpha = rest * rest
-                        // 这一层只有一笔纯色，透明度直接乘上去就行，不必为它开一块整屏缓冲。
-                        compositingStrategy = CompositingStrategy.ModulateAlpha
-                    }
-                    .background(GlassPalette.themeRevealRimColor(0.11f)),
-            )
-        }
-
         // Paint-only status scrim keeps scrolled content out of status-bar/dynamic-island area.
         val scrimTop = GlassPalette.Bg.copy(alpha = .85f)
         val statusScrim = remember(scrimTop) { Brush.verticalGradient(listOf(scrimTop, scrimTop.copy(alpha = 0f))) }
@@ -593,6 +573,8 @@ fun GlassAppShell(
             GlassVmicSheet(vm = vm, onDismiss = { showVmicDrawer = false })
         }
     }
+        // 换外观时盖在所有东西上面的旧画面；平时没有这一层，过渡的 300ms 里只有它自己在变淡，外壳不逐帧重组。
+        OldLookCover(looks, Modifier.matchParentSize())
     }
 }
 }

@@ -20,6 +20,9 @@ internal enum class VoiceDial(val label: String, val unit: String, val min: Floa
     /** 读屏用的中间刻度数（不含两端）。 */
     val steps: Int get() = cells - 1
 
+    /** 相邻两格差多少。 */
+    val step: Float get() = (max - min) / cells
+
     /** 彩色一段从哪里画起：音调从正中的 0 往两边，百分比从最左边。 */
     val origin: Float get() = if (this == PITCH) .5f else 0f
 

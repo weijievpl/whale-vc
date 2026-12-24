@@ -137,8 +137,8 @@ class ModelHubUiGuardTest {
         assertTrue(bottom.contains("GlassPalette.liquidCapsuleBaseBrush()"))
         assertTrue(bottom.contains("GlassPalette.liquidLensFillBrush()"))
         assertTrue(bottom.contains("GlassPalette.liquidLensRimBrush()"))
-        assertTrue(shell.contains("revealProgress"))
-        assertTrue(shell.contains("GlassPalette.themeRevealRimColor("))
+        assertTrue("T-129：换外观改成整屏平滑过渡，画出来的四样由同一处换上", shell.contains("val (skin, resolvedThemeMode, themeAccent, material) = looks.shown\n"))
+        assertTrue("旧画面盖在所有东西上面", shell.substringAfter("GlassVmicSheet(vm = vm,").contains("OldLookCover(looks, Modifier.matchParentSize())"))
     }
 
     @Test fun c7KeepsFloatingIslandClickableBelowStatusBarAndNonRootTouchOnly() {

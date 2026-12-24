@@ -10,7 +10,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -18,7 +17,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -80,7 +78,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.rvc.app.ui.design.PressRebound
 import com.rvc.app.ui.design.WhaleSegmentedControl
+import com.rvc.app.ui.design.pressRebound
 import top.yukonga.miuix.kmp.basic.Text
 
 /** 录音机的四个阶段：待录 / 录音中（含每段的准备）/ 分析中 / 结果页。 */
@@ -492,18 +492,13 @@ private fun RecorderWaveform(ring: WaveformRing, elapsedMs: () -> Long) {
     )
 }
 
-/** 居中大号红底圆角胶囊：录制 / 停止（≥56dp，按下在 graphicsLayer 里缩放反馈）。 */
+/** 居中大号红底圆角胶囊：录制 / 停止（≥56dp，按下缩一点再弹回）。不带触感：手机一震，刚开录的那一下就被录进声纹里了。 */
 @Composable
 private fun RecordButton(recording: Boolean, enabled: Boolean, label: String, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale = animateFloatAsState(if (pressed) 0.94f else 1f, label = "record-press")
     Box(
         Modifier.heightIn(min = 60.dp).widthIn(min = 160.dp)
-            .graphicsLayer {
-                scaleX = scale.value
-                scaleY = scale.value
-            }
+            .pressRebound(interaction, PressRebound.BUTTON)
             .clip(GlassPalette.PillShape)
             // 不可用时只淡底色，字不跟着变淡；也不必为整颗按钮开离屏缓冲。
             .background(GlassPalette.recordButtonFill().let { if (enabled) it else it.copy(alpha = it.alpha * 0.45f) })

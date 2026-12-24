@@ -35,10 +35,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.role
@@ -49,6 +47,8 @@ import androidx.compose.ui.unit.dp
 import com.rvc.app.GlassPalette
 import com.rvc.app.materialEdge
 import com.rvc.app.materialShadow
+import com.rvc.app.ui.design.WhaleHaptic
+import com.rvc.app.ui.design.rememberWhaleHaptics
 import kotlinx.coroutines.launch
 
 @Composable
@@ -60,7 +60,7 @@ fun WhaleSlidingBottomBar(
     content: @Composable (index: Int, selected: Boolean) -> Unit,
 ) {
     val count = tabsCount.coerceAtLeast(1)
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberWhaleHaptics()
     val drag = remember { ReleaseCommitDrag() }
     var settled by remember { mutableIntStateOf(LiquidGlassPolicies.clampIndex(selectedIndex, count)) }
     var dragging by remember { mutableStateOf(false) }
@@ -124,11 +124,13 @@ fun WhaleSlidingBottomBar(
                         if (visualSelected != nextVisual) visualSelected = nextVisual
                         if (slot != previousSlot) {
                             previousSlot = slot
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            haptics.perform(WhaleHaptic.PICK)
                         }
                         change.consume()
                     }
                     val committed = drag.onRelease()
+                    // 拖过去时每跨一席已经震过；直接点另一席的，在松手换页这一下补上。
+                    if (!dragging) haptics.picked(already = committed == settled)
                     // 松手这一帧就让胶囊出发：点击时不再等父级切页重组完成、LaunchedEffect
                     // 重启后才开始滑动（那段等待正是“胶囊还没到、图标先亮”的来源）。
                     val releaseOffset = if (dragging) dragOffsetPx else Float.NaN
