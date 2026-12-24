@@ -1,7 +1,7 @@
 # 交接文档 · 鲸变 WhaleVC 0.5.0（2026-12-01 ~ 12-02 工作总结）
 
 > 写给接手的 AI / 开发者。先读本文，再读 `README.md`、`CHANGELOG.md`、`docs/ROADMAP.md`。
-> 更早期的历史交接见根目录 `HANDOVER.md`（里面的包名 `com.rvc.app` 已过时，以本文为准）。
+> 更早期的历史交接见 [`archive/HANDOVER.md`](archive/HANDOVER.md)（里面的包名 `com.rvc.app` 已过时，以本文为准）。
 
 ## 0. 一句话
 安卓本地实时 RVC 变声器：推理全在手机（高通 QNN HTP NPU），Root 注入 AudioPolicy 把变声送进微信/QQ/游戏。
