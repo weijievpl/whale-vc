@@ -64,7 +64,7 @@ class WhaleHotPathLiveTest {
             val fit = if (y48.size == block + xf) y48 else y48.copyOf(block + xf)
             val before = tail
             val spliced = when {
-                sola -> splicer.splice(before, fit, block)
+                sola -> splicer.splice(fit, block)
                 before == null -> splicer.passthrough(fit, block)
                 else -> splicer.fixedFade(before, fit, block, fadeIn)
             }
@@ -126,12 +126,7 @@ class WhaleHotPathLiveTest {
         fun render(native: Boolean): List<FloatArray> {
             WhaleHotPath.enabled = native
             val splicer = NativeSola(fadeSamples = overlap, searchSamples = 0, overlap = overlap, reuseBuffers = true)
-            var tail: FloatArray? = null
-            val spliced = List(4) { k ->
-                val result = splicer.splice(tail, stream.copyOfRange(k * hop, k * hop + hop + overlap), hop)
-                tail = result.nextTail
-                result.pcm.copyOf()
-            }
+            val spliced = List(4) { k -> splicer.splice(stream.copyOfRange(k * hop, k * hop + hop + overlap), hop).pcm.copyOf() }
             val resampler = RvcResampler.Core()
             val out = FloatArray(300)
             val resampled = List(3) { k ->
@@ -195,7 +190,7 @@ class WhaleHotPathLiveTest {
         RmsEnvelopeMix.envelopeInto(input, 0, block, envelope)
         val stages = listOf(
             Stage("重采样 40k→48k") { k -> resampler.process(outputs[k % outputs.size], 40_000) },
-            Stage("SOLA 搜索+拼接") { k -> splicer.splice(tail, y48[k % y48.size], block) },
+            Stage("SOLA 搜索+拼接") { k -> splicer.splice(y48[k % y48.size], block) },
             Stage("固定淡化") { k -> splicer.fixedFade(tail, y48[k % y48.size], block, fadeIn) },
             Stage("音量包络") { RmsEnvelopeMix.envelopeInto(input, 0, block, scratch) },
             Stage("包络+帧增益") { RmsEnvelopeMix.applyWith(input.copyInto(out), envelope, 0.35f, scratch, gains) },

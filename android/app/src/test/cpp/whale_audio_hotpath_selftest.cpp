@@ -115,13 +115,12 @@ struct SolaCase {
     int block;
     int fade;
     int half;
-    int overlap;
 };
 
-void checkSola(const SolaCase& c, bool withTail, bool adaptive, Kind kind) {
-    const Samples reference = make(c.fade, kind);
-    const Samples tail = make(c.overlap, kind);
-    const Samples current = make(c.block + c.overlap, kind);
+void checkSola(const SolaCase& c, bool adaptive, Kind kind) {
+    // 两段都按「刚好够用」的长度分配：内核多读一个样本，AddressSanitizer 就会报错。
+    const Samples reference = make(c.fade + c.half, kind);
+    const Samples current = make(std::max(c.block, c.fade) + c.half, kind);
     Samples gainIn(static_cast<std::size_t>(c.fade));
     Samples powerIn(gainIn.size());
     Samples powerOut(gainIn.size());
@@ -134,7 +133,6 @@ void checkSola(const SolaCase& c, bool withTail, bool adaptive, Kind kind) {
     Samples out(static_cast<std::size_t>(c.block));
     hot::SolaBlock in{};
     in.reference = reference.data();
-    in.tail = withTail ? tail.data() : nullptr;
     in.current = current.data();
     in.gainIn = gainIn.data();
     in.powerIn = powerIn.data();
@@ -142,44 +140,46 @@ void checkSola(const SolaCase& c, bool withTail, bool adaptive, Kind kind) {
     in.block = c.block;
     in.fade = c.fade;
     in.searchHalf = c.half;
-    in.overlap = c.overlap;
     in.adaptive = adaptive;
     const std::int32_t shift = hot::solaSplice(in, out.data());
 
-    const auto at = [&](int k) {
-        if (k >= 0) return current[static_cast<std::size_t>(k)];
-        return withTail ? tail[static_cast<std::size_t>(c.overlap + k)] : current[0];
-    };
-    double referenceEnergy = 0.0;
-    for (const float v : reference) referenceEnergy += static_cast<double>(v) * static_cast<double>(v);
     int bestShift = 0;
     double best = -2.0;
-    if (referenceEnergy > 1e-12) {
-        for (int d = -c.half; d <= c.half; ++d) {
-            double dot = 0.0;
-            double energy = 0.0;
-            for (int i = 0; i < c.fade; ++i) {
-                const double v = static_cast<double>(at(i + d));
-                dot += static_cast<double>(reference[static_cast<std::size_t>(i)]) * v;
-                energy += v * v;
-            }
-            if (energy <= 1e-12) continue;
-            const double corr = dot / std::sqrt(referenceEnergy * energy);
-            if (corr > best) {
-                best = corr;
-                bestShift = d;
-            }
+    for (int step = 0; step <= 2 * c.half; ++step) {
+        const int d = step <= c.half ? step : c.half - step;
+        double dot = 0.0;
+        double before = 0.0;
+        double now = 0.0;
+        for (int i = 0; i < c.fade; ++i) {
+            const double r = static_cast<double>(reference[static_cast<std::size_t>(std::max(-d, 0) + i)]);
+            const double v = static_cast<double>(current[static_cast<std::size_t>(std::max(d, 0) + i)]);
+            dot += r * v;
+            before += r * r;
+            now += v * v;
+        }
+        if (before <= 1e-12 || now <= 1e-12) continue;
+        const double corr = dot / std::sqrt(before * now);
+        if (corr > best) {
+            best = corr;
+            bestShift = d;
         }
     }
     require(shift == bestShift, "sola shift equals the naive search");
     const float alpha = adaptive ? static_cast<float>(std::min(1.0, std::max(0.0, best))) : 1.0F;
     for (int i = 0; i < c.block; ++i) {
         const auto k = static_cast<std::size_t>(i);
-        float expected = at(i + shift);
-        if (i < c.fade) {
-            const float wIn = alpha * gainIn[k] + (1.0F - alpha) * powerIn[k];
-            const float wOut = alpha * (1.0F - gainIn[k]) + (1.0F - alpha) * powerOut[k];
-            expected = reference[k] * wOut + expected * wIn;
+        const int fading = i + std::min(shift, 0);
+        float expected = 0.0F;
+        if (fading < 0) {
+            expected = reference[k];
+        } else {
+            expected = current[static_cast<std::size_t>(i + shift)];
+            if (fading < c.fade) {
+                const auto f = static_cast<std::size_t>(fading);
+                const float wIn = alpha * gainIn[f] + (1.0F - alpha) * powerIn[f];
+                const float wOut = alpha * (1.0F - gainIn[f]) + (1.0F - alpha) * powerOut[f];
+                expected = reference[k] * wOut + expected * wIn;
+            }
         }
         require(sameBits(out[k], expected) || (std::isnan(out[k]) && std::isnan(expected)), "sola sample");
     }
@@ -287,16 +287,14 @@ int main() {
             }
         }
         const SolaCase cases[] = {
-            {14400, 1584, 408, 2400},                      // 出货参数，标准档
-            {1920, 1920, 240, 2400}, {960, 48, 16, 80},    // 旧参数与小窗口
-            {3, 7, 0, 7}, {1, 1, 0, 1}, {5, 9, 20, 49},    // 块比淡化区、比位移还短
-            {40, 48, 3, 54}, {64, 33, 4, 41},              // 位移数不足 8 / 恰好 8 + 1
+            {14400, 1584, 408},                 // 出货参数，标准档
+            {1920, 1920, 240}, {960, 48, 16},   // 旧参数与小窗口
+            {3, 7, 0}, {1, 1, 0}, {5, 9, 20},   // 块比淡化区、比位移还短
+            {40, 48, 3}, {64, 33, 8},           // 每一侧的位移数不足 8 / 恰好 8 与 8 + 1
         };
         for (const SolaCase& c : cases) {
-            for (const bool withTail : {true, false}) {
-                checkSola(c, withTail, true, kind);
-                checkSola(c, withTail, false, kind);
-            }
+            checkSola(c, true, kind);
+            checkSola(c, false, kind);
         }
         for (const int block : {1, 239, 240, 960}) {
             checkFixedFade(block, 240, true, kind);

@@ -39,7 +39,7 @@ class BufferOwnershipTest {
             val y = y0.copyOf()
             val tail = prevTail
             val spliced = when (modes[k]) {
-                0 -> if (tail == null || sola.hasPrior()) sola.splice(tail, y, block) else sola.fixedFade(tail, y, block, fadeIn).also { sola.prime(y) }
+                0 -> if (tail == null || sola.hasPrior()) sola.splice(y, block) else sola.fixedFade(tail, y, block, fadeIn).also { sola.prime(y) }
                 1 -> if (tail == null) sola.passthrough(y, block) else sola.fixedFade(tail, y, block, fadeIn)
                 else -> { sola.reset(); prevTail = null; out += Triple(FloatArray(0), null, 0); continue }
             }
@@ -69,13 +69,13 @@ class BufferOwnershipTest {
         val y1 = noise(block + xf, 1)
         val y2 = noise(block + xf, 2)
         val reuse = NativeSola(reuseBuffers = true)
-        val a = reuse.splice(null, y1, block)
-        val b = reuse.splice(a.nextTail, y2, block)
+        val a = reuse.splice(y1, block)
+        val b = reuse.splice(y2, block)
         assertSame("输出缓冲复用", a.pcm, b.pcm)
         assertSame("尾巴缓冲复用（先读完再覆写）", a.nextTail, b.nextTail)
         val fresh = NativeSola()
-        val c = fresh.splice(null, y1, block)
-        assertNotSame(c.pcm, fresh.splice(c.nextTail, y2, block).pcm)
+        val c = fresh.splice(y1, block)
+        assertNotSame(c.pcm, fresh.splice(y2, block).pcm)
     }
 
     @Test fun silenceBlocksReuseAClearedBufferWithTheSameFade() {

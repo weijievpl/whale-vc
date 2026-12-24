@@ -2358,7 +2358,7 @@ class NativeRvcEngine(
         val adaptive = acoustic.adaptiveCrossfade
         val spliced = when {
             mode == NativeEngineConfig.SpliceMode.SOLA && (tail == null || sola.hasPrior()) ->
-                sola.splice(tail, yFit, blockSamples, adaptive)
+                sola.splice(yFit, blockSamples, adaptive)
             tail == null -> sola.passthrough(yFit, blockSamples)
             // 刚切到 SOLA 的那一块还没有上一块可比：先固定淡化，同时记成 SOLA 的上一块。
             mode == NativeEngineConfig.SpliceMode.SOLA ->

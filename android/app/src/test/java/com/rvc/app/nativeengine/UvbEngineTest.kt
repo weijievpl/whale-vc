@@ -48,7 +48,7 @@ class UvbEngineTest {
         fun play(generated: FloatArray, real: FloatArray?, search: Boolean = false): FloatArray {
             val last = tail
             val spliced = when {
-                search -> sola.splice(last, generated, block)
+                search -> sola.splice(generated, block)
                 last == null -> sola.passthrough(generated, block)
                 else -> sola.fixedFade(last, generated, block, fade)
             }
@@ -86,7 +86,7 @@ class UvbEngineTest {
         val expected = UvbSignals.blend(s.voice, s.model).out
         val p = Pipeline(NativeEngineConfig.Tier.STANDARD, s.voice)
         val out = FloatArray(expected.size)
-        val late = listOf(0, 120, 313, 37, 250, 390)
+        val late = listOf(0, 120, -200, 37, -313, 390)
         for (b in 0 until expected.size / p.block) {
             p.play(generated(s.model, p.block, b, late[b]), p.uvb.capture(p.window(b)), search = true).copyInto(out, b * p.block)
         }
