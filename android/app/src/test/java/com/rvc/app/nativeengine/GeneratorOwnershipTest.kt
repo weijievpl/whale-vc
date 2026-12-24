@@ -358,6 +358,7 @@ class GeneratorOwnershipTest {
         assertEquals("配置成功：交给建会话流程，不在这里关", 0, good.closes)
         fun src(rel: String) = File("src/main/java/com/rvc/app/nativeengine/$rel").readText().replace("\r\n", "\n")
         assertTrue("QNN 选项", src("NativeQnn.kt").substringAfter("private fun create(").substringBefore("addQnn(").contains("closeOnFailure {"))
-        assertTrue("CPU 选项", src("NativeRvcEngine.kt").substringAfter("private fun sessionOptions(").substringBefore("setOptimizationLevel(").contains("closeOnFailure {"))
+        assertTrue("CPU 选项", src("NativeOrtLoad.kt").substringAfter("internal fun cpuSessionOptions(", "").substringBefore("setOptimizationLevel(").contains("closeOnFailure {"))
+        assertTrue("引擎各会话只用这一份 CPU 选项", src("NativeRvcEngine.kt").contains("private fun sessionOptions(threads: Int) = cpuSessionOptions(threads)\n"))
     }
 }

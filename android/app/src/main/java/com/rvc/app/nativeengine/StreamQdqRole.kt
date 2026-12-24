@@ -93,6 +93,9 @@ class StreamQdqRole private constructor(
         /** manifest 有界读上限（与 RoleManager.MAX_MANIFEST_BYTES 同口径，RoleManager.kt:66）。 */
         const val MAX_MANIFEST_BYTES = 256 * 1024
 
+        /** T-130：每次开始变声前后都要各验一遍；文件没动过就不再整份重读。 */
+        private val verifiedDigests = DigestMemo { sha256Hex(it) }
+
         /**
          * 打开并校验角色包。任一校验失败即抛 StreamQdqRoleException。
          * @param roleDir roles/<vid>/ 目录。
@@ -140,7 +143,7 @@ class StreamQdqRole private constructor(
                 }
                 val f = contained(name)
                 if (!f.isFile) throw StreamQdqRoleException("角色 $vid 缺文件 $name（manifest 有记录但磁盘无文件）")
-                val actual = sha256Hex(f)
+                val actual = verifiedDigests.digest(f)
                 if (actual != sha) throw StreamQdqRoleException("角色 $vid 的 $name SHA-256 不符（manifest $sha，实测 $actual），文件可能损坏或被篡改")
                 seen += name
                 verified[name] = actual

@@ -191,7 +191,8 @@ import xml.etree.ElementTree as ET
 # T-130 PR A: rack staged processing vs frozen per-sample reference under sanitizers, one-crossing finish parity, peaks, refusals, zero allocation, bridge and wiring guards (+8 = 2252); only increase.
 # T-130 PR A: a starved telemetry reader falls back to the last whole snapshot instead of a torn one (+1 = 2253); only increase.
 # T-130 PR 2: inference threads stay off little cores (inherited affinity for ORT workers, repair after cpuset switches, truthful core report) (+9 = 2262); only increase.
-DEFAULT_MIN_TESTS = 2262
+# T-130 PR 3 fast start: FastStartTest: remembered package digests, sessions opened together, warm-up steps, start timeline (+17 = 2279); only increase.
+DEFAULT_MIN_TESTS = 2279
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

@@ -228,7 +228,10 @@ class WhaleHotPathLiveTest {
             .associate { it.relativeTo(main).invariantSeparatorsPath to it.readText().replace("\r\n", "\n") }
         val audio = sources.filterValues { Regex("WhaleHotPath\\.(resample|solaSplice|fixedFade|frameRms|frameGains|decibelRamp)\\(").containsMatchIn(it) }
         assertEquals(setOf("RvcResampler.kt", "nativeengine/LiveVoiceParams.kt", "nativeengine/NativeSola.kt"), audio.keys)
-        assertEquals("只在一处加载", listOf("nativeengine/NativeRvcEngine.kt"), sources.filterValues { it.contains("WhaleHotPath.prepare(") }.keys.toList())
+        assertEquals(
+            "只在引擎启动和后台预热里加载", setOf("nativeengine/NativeRvcEngine.kt", "nativeengine/EngineWarmUp.kt"),
+            sources.filterValues { it.contains("WhaleHotPath.prepare(") }.keys,
+        )
         val start = sources.getValue("nativeengine/NativeRvcEngine.kt").substringAfter("    fun start() {").substringBefore("    private fun startEngine() {")
         assertTrue("建会话之前就绪", start.indexOf("WhaleHotPath.prepare()") in 0 until start.indexOf("startEngine()"))
         val emit = sources.getValue("nativeengine/NativeRvcEngine.kt").substringAfter("    private fun emit(").substringBefore("\n    }\n")

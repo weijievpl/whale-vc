@@ -548,6 +548,8 @@ class NativeRvcEngine(
      * 在任何线程上都只执行一次；引擎从未启动时 [stop] 之后同样会调用。
      */
     private val onWorkersExited: (() -> Unit)? = null,
+    /** T-130：这次启动每一步的用时，由发起方建好传进来（从点下开始算起）；离线转换不关心，用默认的即可。 */
+    private val timeline: StartTimeline = StartTimeline(),
 ) {
     private class GeneratorSession(
         val role: StreamQdqRole,
@@ -1287,16 +1289,7 @@ class NativeRvcEngine(
     }
 
     /** 工作线程待在哪些核上不归这里管：安卓版 ORT 不执行绑核配置，见 [InferenceThreads]。 */
-    private fun sessionOptions(threads: Int) = OrtSession.SessionOptions().apply {
-        // T-110 P1-5：配置到一半抛错时选项自己先关掉，不泄漏原生对象。
-        closeOnFailure {
-            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-            setIntraOpNumThreads(threads)
-            setInterOpNumThreads(1)
-            // Let intra-op workers sleep between Run calls to avoid idle CPU use.
-            addConfigEntry("session.intra_op.allow_spinning", "0")
-        }
-    }
+    private fun sessionOptions(threads: Int) = cpuSessionOptions(threads)
 
     /** 各阶段用哪些核；音高没有并行时跟着特征走。 */
     private fun stageCores(stage: InferenceStage): List<Int> = when (stage) {
@@ -1350,7 +1343,7 @@ class NativeRvcEngine(
         schedule = readSchedule()
         acoustic = readAcoustic()
         // T-122：在建会话线程上加载并自检 C++ 热路径（全进程一次）；不成也不影响开启，逐样本计算照旧走 Kotlin。
-        WhaleHotPath.prepare()
+        timeline.step("C++ 自检") { WhaleHotPath.prepare() }
         Log.i(TAG, "数值热路径：${WhaleHotPath.verdict()}")
         acousticStartNs = System.nanoTime()
         f0Refiner.prosodyGuard = acoustic.prosody
@@ -1379,7 +1372,7 @@ class NativeRvcEngine(
     private fun startEngine() {
         check(!running) { "引擎已在运行" }
         effThreads()
-        role = StreamQdqRole.open(config.roleDir)
+        role = timeline.step("角色复核") { StreamQdqRole.open(config.roleDir) }
         val store = config.modelStore
         val hubertFile = store.resolveHubert(filesDir)
             ?: throw NativeEngineException(NativeModelStore.missingBaseModelMessage("HuBERT 特征模型（hubert.onnx）"))
@@ -1396,16 +1389,29 @@ class NativeRvcEngine(
         if (config.precision != com.rvc.app.pthimport.Precision.QDQ) Log.i(TAG, "生成器选择：${selection.reason}")
         val candidate = selection.candidate
         val genFile = selection.graph
+        val openings = ArrayList<EarlyOpen<OrtSession>>(2)
         try {
-            env = OrtEnvironment.getEnvironment()
+            env = timeline.step("推理环境") { OrtEnvironment.getEnvironment() }
+            // T-130：HuBERT、音高、生成器三个会话互不依赖，同时开，总用时取决于最慢的一个而不是三个相加。
+            // 只在两个基础模型都有现成 .ort 缓存时才同时开：从 .onnx 头一次优化很吃内存，还是一个一个来。
+            f0KindInUse = config.f0Kind
+            val f0File = if (config.f0Kind == 1) store.resolveFcpe(filesDir) ?: rmvpeFile else rmvpeFile
+            val together = NativeOrtLoad.isCached(hubertFile) && NativeOrtLoad.isCached(f0File)
+            val hubertOpening = earlySession(together, "特征模型", "whale-open-feat") {
+                inferenceThreads.creating(InferenceStage.FEATURE) { NativeOrtLoad.create(env, hubertFile) { sessionOptions(effF) } }
+            }.also { openings += it }
+            // 音高会话：要 FCPE 但文件缺失或加载失败时退回 RMVPE 并记警告（MicMask LiveRvc.kt:2201-2228 openF0 同款）。
+            val f0Opening = earlySession(together, "音高模型", "whale-open-f0") { openF0(config.f0Kind, rmvpeFile, store) }
+                .also { openings += it }
             // Load the generator first: its phone input dimension determines RVC v1/v2 feature selection.
             // 附图不经相位改写（它的相位接口由描述符声明）。
             val genForUse = if (config.phaseLock && candidate == null) PhaseLock.prepare(genFile, role.generatorSha256(genFile)) ?: genFile else genFile
-            // T-108 N1：CPU .ort 缓存按图内容身份隔离（源摘要 + 相位改写版本 / 附图摘要），不再只看名字、长度与时间。
-            val genIdentity = candidate?.graphSha256 ?: role.generatorSha256(genFile)?.let { sha -> if (genForUse == genFile) sha else "pl${PhaseLock.VERSION}-$sha" }
+            val genIdentity = candidate?.graphSha256 ?: PhaseLock.cacheIdentity(genFile, genForUse, role.generatorSha256(genFile))
             // T-110 P1-1：先占额度再建；停止后马上重开时，在这里等上一次引擎的会话真正关完。
-            val baseOwner = OwnedGenerator.reserve(generatorBudget, "base", START_QUOTA_WAIT_MS, closer = { s: OrtSession -> s.closeOwned() }) {
-                inferenceThreads.creating(InferenceStage.SYNTH) { NativeOrtLoad.create(env, genForUse, genIdentity) { sessionOptions(effS) } }
+            val baseOwner = timeline.step("生成器") {
+                OwnedGenerator.reserve(generatorBudget, "base", START_QUOTA_WAIT_MS, closer = { s: OrtSession -> s.closeOwned() }) {
+                    inferenceThreads.creating(InferenceStage.SYNTH) { NativeOrtLoad.create(env, genForUse, genIdentity) { sessionOptions(effS) } }
+                }
             } ?: throw NativeEngineException(
                 if (Thread.currentThread().isInterrupted) "启动已取消" else "上一次变声的模型还没释放完，请稍等几秒再开启；一直这样请重启应用",
             )
@@ -1422,7 +1428,7 @@ class NativeRvcEngine(
                 recordedRate = candidate?.outputHz ?: role.recordedOutputRate(genFile),
             )
 
-            val hubertSession = inferenceThreads.creating(InferenceStage.FEATURE) { NativeOrtLoad.create(env, hubertFile) { sessionOptions(effF) } }
+            val hubertSession = hubertOpening.take()
             hubert = hubertSession
             val availableOutputs = hubertSession.outputInfo.mapNotNull { (name, node) ->
                 val dims = (node.info as? TensorInfo)?.shape
@@ -1446,12 +1452,10 @@ class NativeRvcEngine(
                 // v1 can reuse hubert_dyn8's native feat9[1,T,256] output when no separate head exists.
                 hubert = hubertSession
             }
-            // 音高会话：要 FCPE 但文件缺失或加载失败时退回 RMVPE 并记警告（MicMask LiveRvc.kt:2201-2228 openF0 同款）。
-            f0KindInUse = config.f0Kind
-            f0Session = openF0(config.f0Kind, rmvpeFile, store)
+            f0Session = f0Opening.take()
             // 检索索引：失败只记警告并跳过（MicMask LiveRvc.kt:486-489 同款：无索引降级，不阻断变声）。
             index = role.indexBin?.let { file ->
-                runCatching { FaissIvfIndex.load(file, netGEmb) }.onFailure {
+                runCatching { timeline.step("检索索引") { FaissIvfIndex.load(file, netGEmb) } }.onFailure {
                     Log.w(TAG, "live 检索索引已跳过：${it.message}")
                     onStatus("检索索引已跳过（${it.message}），继续变声")
                 }.getOrNull()
@@ -1493,7 +1497,7 @@ class NativeRvcEngine(
             )
             _hotSwapState.value = NativeHotSwapState.Applied(role.vid)
             // 预热一次（弱噪声跑 hubert + f0，不输出；与 MicMask LiveRvc.kt:2128-2144 warmFeat 的首跑同构）。
-            runCatching { warmFeat() }.onFailure { Log.w(TAG, "引擎预热失败（继续启动，首块可能较慢）", it) }
+            runCatching { timeline.step("首次推理") { warmFeat() } }.onFailure { Log.w(TAG, "引擎预热失败（继续启动，首块可能较慢）", it) }
             history.clear()
             floatResampler.reset()
             prevTail = null
@@ -1505,6 +1509,7 @@ class NativeRvcEngine(
             // T-110 P1-3：启动途中已经停机就不再拉起来，由下面的 catch 统一收尾。
             if (routes.isStopping) throw NativeEngineException("启动已取消")
             running = true
+            timeline.ready()
             onStatus("原生引擎已启动（${config.tier}档 ${config.tier.blockMs}ms，后端 $backendInUse${if (precisionInUse == com.rvc.app.pthimport.Precision.LIVE_TAIL19) "·末级 FP32" else ""}，特征 ${effF}线/合成 ${effS}线${if (serial) "·串行" else "·并行"}）")
             Log.i(TAG, "native start role=${role.vid} tier=${config.tier} backend=$backendInUse emb=$netGEmb sr=${role.sr} out=$genOutputRate L=$genFrames index=${index != null}")
         } catch (t: Throwable) {
@@ -1512,6 +1517,8 @@ class NativeRvcEngine(
             hotSwapCoordinator?.shutdown()
             hotSwapCoordinator?.closeRetireExecutor()
             hotSwapCoordinator = null
+            // 还在后台开着的会话等它开完再关，失败路径里不留半启动的引擎。
+            openings.forEach { it.abandon() }
             closeSessions()
             if (t is NativeEngineException || t is StreamQdqRoleException) throw t
             throw NativeEngineException("原生引擎启动失败：${t.message}", t)
@@ -1587,7 +1594,7 @@ class NativeRvcEngine(
         var targetOwner: OwnedGenerator<OrtSession>? = null
         try {
             val targetForUse = if (config.phaseLock) PhaseLock.prepare(targetFile, targetRole.generatorSha256(targetFile)) ?: targetFile else targetFile
-            val targetIdentity = targetRole.generatorSha256(targetFile)?.let { sha -> if (targetForUse == targetFile) sha else "pl${PhaseLock.VERSION}-$sha" }
+            val targetIdentity = PhaseLock.cacheIdentity(targetFile, targetForUse, targetRole.generatorSha256(targetFile))
             // T-110 P1-1：先占额度再建。没有额度就在加载线程等旧会话真正关完（A 照常出声）；等待中被更新的请求取代或停机立即放弃。
             val owner = OwnedGenerator.reserve(
                 generatorBudget, "hot-swap", HOT_SWAP_QUOTA_WAIT_MS,
@@ -1727,6 +1734,15 @@ class NativeRvcEngine(
 
     private fun retireGeneratorSession(session: GeneratorSession) {
         session.closeWhenIdle()
+    }
+
+    /** 新线程的优先级不会跟着调用线程走，而 ORT 工作线程继承的正是建会话那条线程的优先级，所以先照抄过去。 */
+    private fun earlySession(early: Boolean, label: String, threadName: String, open: () -> OrtSession): EarlyOpen<OrtSession> {
+        val nice = runCatching { Process.getThreadPriority(Process.myTid()) }.getOrNull()
+        return EarlyOpen(early, threadName, discard = { it.closeOwned() }) {
+            if (nice != null) runCatching { Process.setThreadPriority(nice) }
+            timeline.step(label, open)
+        }
     }
 
     /** 加载音高会话：要 FCPE 但文件缺失或加载失败时退回 RMVPE。 */

@@ -22,6 +22,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.nio.channels.FileChannel
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 模型加载：首次把 .onnx 优化后另存为 .ort（ORT 格式），之后 mmap 直接加载。
@@ -56,8 +57,14 @@ object NativeOrtLoad {
         open(mk()) { env.createSession(path, it) }
 
     private fun ver() = runCatching { OrtEnvironment.getEnvironment().version }.getOrDefault("x").replace(Regex("[^0-9A-Za-z.]"), "")
-    private fun cacheOf(f: File, identity: String? = null) =
+    internal fun cacheOf(f: File, identity: String? = null) =
         File(File(f.parentFile, DIR), "${f.name}.${identity?.let { "id-$it" } ?: "${f.length()}.${f.lastModified()}"}.v${ver()}.ort")
+
+    /** 有没有现成的 .ort 缓存：有就是内存映射加载，没有就要从 .onnx 重新优化一遍，慢得多也吃内存得多。 */
+    internal fun isCached(f: File, identity: String? = null): Boolean = cacheOf(f, identity).let { it.isFile && it.length() > 0 }
+
+    /** T-130：同一份缓存同时只许一条线程生成。后台预热和开始变声撞上时，后到的等前一个写完直接用，不会两边写同一个临时文件。 */
+    private val builders = ConcurrentHashMap<String, Any>()
 
     /** 删掉某个模型的全部 .ort 缓存（删模型时调用，不然缓存会孤零零留着占空间）。 */
     fun dropCache(f: File) {
@@ -71,19 +78,29 @@ object NativeOrtLoad {
      */
     fun create(env: OrtEnvironment, f: File, identity: String? = null, mk: () -> OrtSession.SessionOptions): OrtSession {
         val c = cacheOf(f, identity)
-        if (c.isFile && c.length() > 0) {
-            val t = System.nanoTime()
-            val s = runCatching {
-                val buf = RandomAccessFile(c, "r").use { it.channel.map(FileChannel.MapMode.READ_ONLY, 0, it.length()) }
-                open(mk(), buf) { options ->
-                    options.addConfigEntry("session.use_ort_model_bytes_directly", "1")
-                    options.addConfigEntry("session.use_ort_model_bytes_for_initializers", "1")
-                    env.createSession(buf, options)
-                }
-            }.onFailure { Log.e(TAG, "ort 缓存加载失败，删除并回退 onnx：${c.name}", it); c.delete() }.getOrNull()
-            if (s != null) { Log.i(TAG, "ort mmap 加载 ${f.name} 用时 ${(System.nanoTime() - t) / 1_000_000}ms"); return s }
-        }
-        // 首次：正常加载，顺便另存 .ort
+        mapped(env, f, c, mk)?.let { return it }
+        // 等锁的这段时间里别的线程可能已经生成好了，进去先再看一眼。
+        return synchronized(builders.getOrPut(c.absolutePath) { Any() }) { mapped(env, f, c, mk) ?: firstLoad(env, f, c, mk) }
+    }
+
+    /** 从 .ort 缓存映射加载；没有缓存或缓存坏了（顺手删掉）返回 null。 */
+    private fun mapped(env: OrtEnvironment, f: File, c: File, mk: () -> OrtSession.SessionOptions): OrtSession? {
+        if (!c.isFile || c.length() <= 0) return null
+        val t = System.nanoTime()
+        return runCatching {
+            val buf = RandomAccessFile(c, "r").use { it.channel.map(FileChannel.MapMode.READ_ONLY, 0, it.length()) }
+            open(mk(), buf) { options ->
+                options.addConfigEntry("session.use_ort_model_bytes_directly", "1")
+                options.addConfigEntry("session.use_ort_model_bytes_for_initializers", "1")
+                env.createSession(buf, options)
+            }
+        }.onSuccess { Log.i(TAG, "ort mmap 加载 ${f.name} 用时 ${(System.nanoTime() - t) / 1_000_000}ms") }
+            .onFailure { Log.e(TAG, "ort 缓存加载失败，删除并回退 onnx：${c.name}", it); c.delete() }
+            .getOrNull()
+    }
+
+    /** 首次：正常加载，顺便另存 .ort */
+    private fun firstLoad(env: OrtEnvironment, f: File, c: File, mk: () -> OrtSession.SessionOptions): OrtSession {
         val t = System.nanoTime()
         val dir = c.parentFile
         val tmp = File(dir, c.name + ".tmp")
@@ -135,6 +152,18 @@ object NativeOrtLoad {
     /** 所有缓存占用（字节），给设置页显示/清理用。 */
     fun size(modelDir: File) = File(modelDir, DIR).listFiles()?.sumOf { it.length() } ?: 0L
     fun clear(modelDir: File) = File(modelDir, DIR).deleteRecursively()
+}
+
+/** 引擎各会话共用的 CPU 选项；后台预热生成 .ort 缓存时也用它，生成出来的图才和引擎自己生成的一样。 */
+internal fun cpuSessionOptions(threads: Int) = OrtSession.SessionOptions().apply {
+    // T-110 P1-5：配置到一半抛错时选项自己先关掉，不泄漏原生对象。
+    closeOnFailure {
+        setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+        setIntraOpNumThreads(threads)
+        setInterOpNumThreads(1)
+        // Let intra-op workers sleep between Run calls to avoid idle CPU use.
+        addConfigEntry("session.intra_op.allow_spinning", "0")
+    }
 }
 
 /** Close a session together with its retained options and mapped model bytes. */

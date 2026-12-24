@@ -8,6 +8,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancelAndJoin
@@ -869,7 +872,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                         },
                         delete = {
                             withContext(Dispatchers.IO) {
-                                runCatching { RoleManager.deleteRole(core.filesDir, core.prefs, modelId) }
+                                // 后台预热可能正往这个角色目录里写 .ort 缓存，等它放手再删，免得删到一半又冒出新文件。
+                                runCatching { warmUp.excluding { RoleManager.deleteRole(core.filesDir, core.prefs, modelId) } }
                                     .getOrDefault(false)
                             }
                         },
@@ -1913,7 +1917,28 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     @Volatile private var roleDeletionInProgress = false
-    private var voiceStartJob: kotlinx.coroutines.Job? = null
+    /** 后台预热在别的线程上看它，用户一点开始就让路。 */
+    @Volatile private var voiceStartJob: kotlinx.coroutines.Job? = null
+    private val warmUp = com.rvc.app.nativeengine.EngineWarmUp(getApplication<Application>(), core)
+
+    /**
+     * T-130：当前角色或基础模型一变就在后台把一键变声要用的东西备好。停留够久才动手，连着换角色时不白做；
+     * 正在变声、正在启动、正在下载或导入、正在删角色、诊断或离线转换占着时都不做。
+     */
+    private suspend fun keepWarm() {
+        combine(_roles, _currentRoleId, _baseModelStatus) { roles, id, models -> roles.any { it.modelId == id } to (id to models) }
+            .distinctUntilChanged()
+            .collectLatest {
+                kotlinx.coroutines.delay(com.rvc.app.nativeengine.EngineWarmUp.SETTLE_MS)
+                withContext(Dispatchers.IO) {
+                    val roleDir = RoleManager.currentRoleDir(core.filesDir, core.prefs)?.let(::File)
+                    warmUp.run(roleDir?.takeIf { RoleManager.isStreamQdqRole(it) }) { isActive && mayWarmUp() }
+                }
+            }
+    }
+
+    private fun mayWarmUp(): Boolean = !AppAudioPreview.isRunning() && voiceStartJob?.isActive != true &&
+        !_downloading.value && !roleDeletionInProgress && !PreviewSession.isDiagActive()
     private var voiceStopJob: kotlinx.coroutines.Job? = null
 
     /** 先启动本机变声，再按当前模式和授权状态自动建立注入。 */
@@ -1963,6 +1988,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         if (!active && voiceStopJob?.isActive == true) return
+        val timeline = com.rvc.app.nativeengine.StartTimeline(warmedUp = warmUp.describe())
         val pendingStop = if (active) voiceStopJob?.takeIf { it.isActive } else null
         val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             if (active) {
@@ -2028,7 +2054,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             val roleCheck = withContext(Dispatchers.IO) {
-                runCatching { com.rvc.app.nativeengine.StreamQdqRole.open(File(roleDir)) }
+                runCatching { timeline.step("角色校验") { com.rvc.app.nativeengine.StreamQdqRole.open(File(roleDir)) } }
             }
             if (roleCheck.isFailure) {
                 _halActive.value = false
@@ -2077,6 +2103,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 indexRate = p.idx,
                 protect = p.prot,
                 roleDir = roleDir,
+                timeline = timeline,
                 onStatus = { msg ->
                     debugLog(msg)
                     _engineDetail.value = msg
@@ -4677,6 +4704,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         refreshRoles()
         refreshCatalogRoles()
         refreshRetainedSharedSummary()
+        viewModelScope.launch { keepWarm() }
     }
 
     /**
