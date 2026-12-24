@@ -27,7 +27,7 @@ WhaleVC converts your voice into any RVC voice model as you speak — entirely o
 3. **Install base models** in *Settings → Native engine*: download or import `HuBERT` and `RMVPE` locally. Network access happens only when you initiate it.
 4. **Pick a voice** in *Models*: choose from **My models | Built-in | ModelScope**. All 11 built-in voices have covers, and 11/11 can be previewed before download. You can also tap **+ Import model** to load a stock RVC `.pth` (optionally with `.index`) or a `.zip` pack.
 5. **Build a voiceprint (recommended)**: at the top of the *Rack* tab, tap the 5-second voiceprint prompt and read along. WhaleVC computes the pitch shift for you; afterwards one tap on a *Scene presets* card applies both the rack settings and the pitch shift.
-6. **Start voice changing** from the *Bus* tab with one tap. WhaleVC tries Shizuku first, then Root; if neither works, local monitoring remains available. Monitor playback can be toggled independently from Home or the Dynamic Island.
+6. **Start voice changing** from the *Bus* tab with one tap. WhaleVC tries Shizuku first, then Root; if neither works, local monitoring remains available. Monitor playback can be toggled independently from Home or the Dynamic Island, and Home has its own monitor volume that never changes what others hear.
 
 ---
 
@@ -98,6 +98,7 @@ WhaleVC converts your voice into any RVC voice model as you speak — entirely o
 
 - **No `AccessibilityService`.** None exists in the manifest or source, enforced by a CI source guard.
 - **Physical volume-key control.** Shizuku rootless dual engine (system long-press grant + a UserService reading input events directly; after a double-press, the real volume is checked and rolled back on mismatch). The Root path is optional and off by default.
+- **Quick Settings tile.** One tap in the notification shade stops or starts voice changing, and the tile follows the real state while the panel is open. Add it from *Settings* (Android 13+).
 - **`WhaleCommandCoordinator`.** A process-wide command coordinator with `EngineMode` as the single source of truth, shared by Home, the Dynamic Island, the Quick Settings tile, and the notification.
 
 ### 7. Engineering and compliance guards

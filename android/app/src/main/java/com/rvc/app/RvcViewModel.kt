@@ -78,6 +78,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         core.prefs.edit().putBoolean("engine_onnx", true).apply()
         VirtualMicEngine.currentMode = runCatching { InjectMode.valueOf(core.prefs.getString("vm_inject_mode", "SHIZUKU") ?: "SHIZUKU") }.getOrDefault(InjectMode.SHIZUKU)
         AppAudioPreview.muteLocalPlayback = !core.prefs.getBoolean(EarbackPolicy.PREFERENCE_KEY, EarbackPolicy.DEFAULT_ENABLED)
+        AppAudioPreview.earbackGain = EarbackVolume.gain(core.prefs.getInt(EarbackVolume.PREFERENCE_KEY, EarbackVolume.DEFAULT_PERCENT))
         val telemetryOn = core.prefs.getBoolean(
             com.rvc.app.nativeengine.AudioTimelineTelemetry.PREFERENCE_KEY,
             com.rvc.app.nativeengine.AudioTimelineTelemetry.DEFAULT_ENABLED,
@@ -125,7 +126,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         append("- 当前通道状态: halActive=").append(_halActive.value)
             .append(" injectMode=").append(_injectMode.value.name)
             .append(" injectRunning=").append(_injectRunning.value)
-            .append(" earback=").append(_earbackEnabled.value).append('\n')
+            .append(" earback=").append(_earbackEnabled.value)
+            .append(" earbackVolume=").append(_earbackVolume.value).append("%\n")
         append("- 当前音色与注入目标: role=").append(_currentRoleId.value ?: "none")
             .append(" injectGain=").append(AppAudioPreview.injectGain)
             .append(" targets=").append(core.prefs.getStringSet("vm_inject_targets", null)?.sorted()?.joinToString(",") ?: "DEFAULT_ALL")
@@ -1536,6 +1538,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _baseModelStatus.value = readBaseModelStatus()
     }
 
+    /** 点了开始却缺基础模型：由外壳上的弹窗接手，把缺哪个文件、怎么补一次说清。 */
+    private val _missingModelPrompt = MutableStateFlow(false)
+    val missingModelPrompt: StateFlow<Boolean> = _missingModelPrompt.asStateFlow()
+
+    fun dismissMissingModelPrompt() {
+        _missingModelPrompt.value = false
+    }
+
     /** 本地 SAF 选择的基础模型，校验后安装到 app 私有 native-models 目录。 */
     fun importBaseModel(uri: Uri, kind: NativeBaseModels.Kind) {
         if (_downloading.value) { _importResult.value = "已有下载或导入任务正在进行"; return }
@@ -2092,7 +2102,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (missingBase.isNotEmpty()) {
                 _halActive.value = false
-                _notice.value = com.rvc.app.nativeengine.NativeModelStore.missingBaseModelMessage(missingBase.joinToString("、"))
+                debugLog(com.rvc.app.nativeengine.NativeModelStore.missingBaseModelMessage(missingBase.joinToString("、")))
+                refreshBaseModelStatus()
+                _importResult.value = null
+                _missingModelPrompt.value = true
                 return@launch
             }
             val p = params()
@@ -3161,6 +3174,20 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setEarbackEnabled(enabled: Boolean) {
         setMutePlayback(EarbackPolicy.muteLocalPlayback(enabled))
+    }
+
+    private val _earbackVolume = MutableStateFlow(
+        EarbackVolume.clamp(core.prefs.getInt(EarbackVolume.PREFERENCE_KEY, EarbackVolume.DEFAULT_PERCENT))
+    )
+    val earbackVolume: StateFlow<Int> = _earbackVolume.asStateFlow()
+
+    /** 拖动时当场生效，不用重开变声；对方听到的大小不变。 */
+    fun setEarbackVolume(percent: Int) {
+        val next = EarbackVolume.clamp(percent)
+        if (next == _earbackVolume.value) return
+        _earbackVolume.value = next
+        AppAudioPreview.earbackGain = EarbackVolume.gain(next)
+        core.prefs.edit().putInt(EarbackVolume.PREFERENCE_KEY, next).apply()
     }
 
     /** 用内置样本跑 A/B。 */

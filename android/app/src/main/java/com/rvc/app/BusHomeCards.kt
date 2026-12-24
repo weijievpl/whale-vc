@@ -57,6 +57,7 @@ import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
 import com.rvc.app.ui.design.WhaleHapticPolicy
 import com.rvc.app.ui.design.rememberWhaleHaptics
+import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Text
 
 private val HeroGlowDraw: CacheDrawScope.(Float) -> DrawResult = { radiusDp ->
@@ -172,6 +173,24 @@ internal fun BusVoiceDeck(vm: RvcViewModel, hasVoice: Boolean, onOpenAll: () -> 
                 values.forEach { (dial, value) -> VoiceDialControl(dial, value, hasVoice, open, { commit(dial, it) }, Modifier.weight(1f)) }
             }
         }
+    }
+}
+
+/** T-130 耳返音量：跟在「耳返监听」开关下面，关着时不占地方。0–100% 一格 1%，拖动当场生效。 */
+@Composable
+internal fun EarbackVolumeRow(vm: RvcViewModel) {
+    val percent by vm.earbackVolume.collectAsStateWithLifecycle()
+    val words = "$percent%"
+    Column(Modifier.fillMaxWidth().padding(start = BusHomeGeometry.CARD_PADDING_DP.dp, end = BusHomeGeometry.CARD_PADDING_DP.dp, bottom = 8.dp)) {
+        WhaleParamLine("耳返音量", words, note = "只调自己听到的大小，对方听到的不变")
+        WhaleSlider(
+            label = "耳返音量",
+            value = percent / 100f,
+            valueText = words,
+            valueRange = 0f..1f,
+            onValueChange = { vm.setEarbackVolume((it * 100f).roundToInt()) },
+            step = .01f,
+        )
     }
 }
 

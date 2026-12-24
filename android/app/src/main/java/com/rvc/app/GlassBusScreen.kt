@@ -6,10 +6,15 @@ import androidx.core.content.ContextCompat
 import android.content.pm.PackageManager
 import android.Manifest
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -455,6 +460,11 @@ fun GlassBusScreen(
                                         GlassSwitch(on = earbackEnabled, onChange = { toggleEarback() })
                                     }
                                 }
+                                AnimatedVisibility(
+                                    visible = earbackEnabled,
+                                    enter = if (reduceMotion) fadeIn(snap()) else expandVertically() + fadeIn(),
+                                    exit = if (reduceMotion) fadeOut(snap()) else shrinkVertically() + fadeOut(),
+                                ) { EarbackVolumeRow(vm) }
                                 WhaleHairline(Modifier.padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp))
                                 // 没有声音时不可点；保存 / 分享 / 清空收在 ⋯ 里。
                                 BusReplayRow(vm = vm, running = running)

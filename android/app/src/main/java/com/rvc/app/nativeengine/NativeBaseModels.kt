@@ -77,6 +77,9 @@ object NativeBaseModels {
                     }
                 }
             }
+            // 选错文件：几个基础模型大小各不相同，正好等于另一个的，就不装进这个位置（否则要到开始变声才报错）。
+            val other = Kind.entries.firstOrNull { it != kind && it.size == part.length() }
+            require(other == null) { "选的是 ${other?.targetName}，请在它自己那一行导入" }
             val problem = ModelCheck.onnxProblem(part)
             require(problem == null) { "ONNX 模型校验失败：$problem" }
             if (kind == Kind.SILERO_VAD) require(sha256(part).equals(kind.sha256, ignoreCase = true)) { "Silero VAD SHA-256 校验失败" }

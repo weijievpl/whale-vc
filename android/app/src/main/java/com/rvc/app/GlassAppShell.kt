@@ -572,6 +572,7 @@ fun GlassAppShell(
             // 【去 AI 味 V1】虚拟麦通道走统一的贴底抽屉（WhaleSheet，单层滚动），不再是四角悬空的旧式 Dialog。
             GlassVmicSheet(vm = vm, onDismiss = { showVmicDrawer = false })
         }
+        MissingModelDialog(vm)
     }
         // 换外观时盖在所有东西上面的旧画面；平时没有这一层，过渡的 300ms 里只有它自己在变淡，外壳不逐帧重组。
         OldLookCover(looks, Modifier.matchParentSize())

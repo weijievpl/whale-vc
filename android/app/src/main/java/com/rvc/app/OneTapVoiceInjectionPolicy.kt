@@ -27,3 +27,17 @@ object EarbackPolicy {
     fun muteLocalPlayback(earbackEnabled: Boolean): Boolean = !earbackEnabled
     fun earbackEnabled(muteLocalPlayback: Boolean): Boolean = !muteLocalPlayback
 }
+
+/** 耳返音量，0–100%、一格 1%。只管自己耳机里听到的大小；对方听到的由注入音量决定，两边互不影响。 */
+internal object EarbackVolume {
+    const val PREFERENCE_KEY = "earback_volume"
+    const val DEFAULT_PERCENT = 100
+
+    fun clamp(percent: Int): Int = percent.coerceIn(0, 100)
+
+    /** 平方曲线：50% 是 −12 dB，听起来差不多就是一半响。直接按比例乘，滑杆的后半截几乎听不出变化。 */
+    fun gain(percent: Int): Float {
+        val part = clamp(percent) / 100f
+        return part * part
+    }
+}
