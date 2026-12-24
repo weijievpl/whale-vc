@@ -78,6 +78,22 @@ void frameRms(const float* samples, int length, int frame, float* envelope) noex
 /** A4：帧增益在相邻帧中心之间线性插值，原地乘到 samples 上（首末帧中心之外取端点增益）。 */
 void applyFrameGains(float* samples, int length, const float* gains, int gainCount, int frame) noexcept;
 
+/** matchEnvelope 的帧数上限（帧表放在栈上）；出货的最长一块是 24,000 / 480 = 50 帧。 */
+inline constexpr int kMaxEnvelopeFrames = 128;
+
+/** 按 frame 分帧的帧数，末帧可不满。 */
+inline constexpr std::int64_t frameCount(int length, int frame) noexcept {
+    return (static_cast<std::int64_t>(length) + frame - 1) / frame;
+}
+
+/**
+ * T-130：整块音量包络匹配（Kotlin RmsEnvelopeMix.applyWith），原地。等于 frameRms → 每帧增益 → applyFrameGains 连做，
+ * 帧增益 = 输入帧 RMS^(1 − rate) × 输出帧 RMS^(rate − 1)，夹到 [0, 4]。
+ * 调用方保证 length ≥ 1、frame ≥ 1、inputFrames ≥ 1、frameCount(length, frame) ≤ kMaxEnvelopeFrames。
+ */
+void matchEnvelope(float* samples, int length, const float* inputEnvelope, int inputFrames, float rate,
+                   int frame) noexcept;
+
 /**
  * A4 平滑增益：每帧从上一帧末值线性（dB 域）走到本帧值，原地乘到 samples 上。
  * 参考实现逐样本调用 pow；这里每帧只算两次 pow，帧内用 double 几何递推，

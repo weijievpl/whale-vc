@@ -6,6 +6,7 @@ package com.rvc.app.nativeengine
 
 import com.rvc.app.RvcResampler
 import com.rvc.app.audio.AcousticTuning
+import com.rvc.app.nativeengine.HotPathSignals.allocatedBytes
 import com.rvc.app.nativeengine.HotPathSignals.assertSameBits
 import com.rvc.app.nativeengine.HotPathSignals.noise
 import com.rvc.app.nativeengine.HotPathSignals.voice
@@ -254,10 +255,4 @@ class WhaleHotPathLiveTest {
         assertTrue("记住选择", row.contains("putBoolean(com.rvc.app.audio.AcousticTuning.KEY_NATIVE_HOTPATH, on).apply()"))
         assertEquals("界面上只有这一个开关", 1, Regex("WhaleHotPath\\.enabled = on").findAll(settings).count())
     }
-
-    /** 本线程至今分配的字节数。android.jar 里没有 java.lang.management，单测只能反射取。 */
-    private fun allocatedBytes(): Long = allocated.invoke(threads) as Long
-
-    private val threads: Any? = Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null)
-    private val allocated = Class.forName("com.sun.management.ThreadMXBean").getMethod("getCurrentThreadAllocatedBytes")
 }

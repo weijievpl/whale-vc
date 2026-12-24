@@ -199,6 +199,33 @@ void checkFixedFade(int block, int overlap, bool adaptive, Kind kind) {
     if (finiteKind(kind)) require(allFinite(out), "fixed fade finite");
 }
 
+/** T-130 合并内核 = 三步连做；输入包络可以比输出短，也可以比输出长（多出来的不看）。 */
+void checkMatchEnvelope(const Samples& samples, int frame, const Samples& envelope, bool finite) {
+    const int length = static_cast<int>(samples.size());
+    const int frames = static_cast<int>(envelope.size());
+    for (const int count : {frames, 1, frames + 3}) {
+        Samples wanted = make(count, Kind::kNoise);
+        for (float& v : wanted) v = std::fabs(v);
+        for (const float rate : {-0.5F, 0.0F, 0.35F, 0.9F, 1.0F}) {
+            Samples actual = samples;
+            hot::matchEnvelope(actual.data(), length, wanted.data(), count, rate, frame);
+            const int used = std::min(count, frames);
+            Samples gains(static_cast<std::size_t>(used));
+            const float mix = std::min(1.0F, std::max(0.0F, rate));
+            for (std::size_t f = 0; f < gains.size(); ++f) {
+                const double in = std::pow(static_cast<double>(std::max(wanted[f], 1.0e-6F)), static_cast<double>(1.0F - mix));
+                const double out = std::pow(static_cast<double>(std::max(envelope[f], 1.0e-6F)), static_cast<double>(mix - 1.0F));
+                const float gain = static_cast<float>(in * out);
+                gains[f] = gain > 4.0F ? 4.0F : gain;
+            }
+            Samples expected = samples;
+            hot::applyFrameGains(expected.data(), length, gains.data(), used, frame);
+            for (std::size_t i = 0; i < expected.size(); ++i) require(sameValue(actual[i], expected[i]), "combined envelope match");
+            if (finite) require(allFinite(actual), "combined envelope match finite");
+        }
+    }
+}
+
 void checkEnvelope(int length, int frame, Kind kind) {
     const Samples samples = make(length, kind);
     const int frames = (length + frame - 1) / frame;
@@ -215,6 +242,7 @@ void checkEnvelope(int length, int frame, Kind kind) {
         hot::applyFrameGains(mixed.data(), length, table.data(), count, frame);
         if (finiteKind(kind)) require(allFinite(mixed), "frame gains finite");
     }
+    if (frames <= hot::kMaxEnvelopeFrames) checkMatchEnvelope(samples, frame, envelope, finiteKind(kind));
     Samples ramp = make(frames, Kind::kNoise);
     for (float& v : ramp) v *= 12.0F;  // −6 .. +6 dB
     Samples smoothed = samples;

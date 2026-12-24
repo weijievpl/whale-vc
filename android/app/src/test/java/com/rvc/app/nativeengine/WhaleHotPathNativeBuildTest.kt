@@ -53,8 +53,14 @@ class WhaleHotPathNativeBuildTest {
         for (copying in listOf("GetFloatArrayElements", "NewFloatArray", "NewGlobalRef", "FindClass", "GetMethodID", "FastNative", "CriticalNative")) {
             assertFalse("JNI 桥不得使用 $copying", bridge.contains(copying))
         }
-        assertEquals("借用只有一个入口", 1, Regex("GetPrimitiveArrayCritical\\(").findAll(bridge).count())
-        assertEquals("归还只有一个出口（析构）", 1, Regex("ReleasePrimitiveArrayCritical\\(").findAll(bridge).count())
+        // T-130：借用类搬到共用头文件，机架桥也用它；两座桥自己都不碰 Critical。
+        val borrow = code("src/main/cpp/whale_jni_arrays.hpp")
+        assertEquals("借用只有一个入口", 1, Regex("GetPrimitiveArrayCritical\\(").findAll(borrow).count())
+        assertEquals("归还只有一个出口（析构）", 1, Regex("ReleasePrimitiveArrayCritical\\(").findAll(borrow).count())
+        for (user in listOf(bridge, code("src/main/cpp/whale_dsp_jni.cpp"))) {
+            assertTrue(user.contains("using whale_jni::BorrowedFloats;"))
+            assertFalse("只能经借用类拿指针", user.contains("PrimitiveArrayCritical("))
+        }
         assertFalse("内核不依赖 JNI", kernel.contains("jni.h") || code("src/main/cpp/whale_audio_hotpath.hpp").contains("jni.h"))
     }
 

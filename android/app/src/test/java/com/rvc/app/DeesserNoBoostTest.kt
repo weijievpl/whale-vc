@@ -68,8 +68,10 @@ class DeesserNoBoostTest {
         val hpp = File("src/main/cpp/whale_dsp_rack.hpp").let { if (it.exists()) it else File("android/app/src/main/cpp/whale_dsp_rack.hpp") }
             .readText().replace("\r\n", "\n")
         assertTrue(hpp.contains("deesserApplyBand_ = detail::makeFirstOrderHighpass(config_.deesserFrequencyHz, sampleRate_);"))
-        assertTrue(hpp.contains("const float applyBand = detail::runBiquad(sample, deesserApplyBand_, state.deesserApply);"))
+        assertTrue(hpp.contains("const detail::BiquadCoefficients split = deesserApplyBand_;"))
+        assertTrue(hpp.contains("const float applyBand = detail::runBiquad(sample, split, splitState);"))
         assertTrue(hpp.contains("return {norm, -norm, 0.0f, (k - 1.0f) * norm, 0.0f};"))
-        assertTrue("检测侧保留 2 阶高通", hpp.contains("const float band = detail::runBiquad(sample, deesserBand_, state.deesser);"))
+        assertTrue("检测侧保留 2 阶高通", hpp.contains("const detail::BiquadCoefficients detect = deesserBand_;") &&
+            hpp.contains("const float band = detail::runBiquad(sample, detect, detectState);"))
     }
 }

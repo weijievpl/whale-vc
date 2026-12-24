@@ -66,8 +66,18 @@ class PostRackSplitTest {
             EchidnaRack.splitStages = before
         }
         val rack = src("EchidnaRack.kt")
-        val process = rack.substringAfter("fun processPost(buffer: FloatArray, frames: Int): Boolean {").substringBefore("\n    }")
-        assertTrue("挂起的配置在处理前、同一线程上应用", process.indexOf("postPending.getAndSet(null)") in 0 until process.indexOf("nativeProcess(h, buffer, buffer, frames)"))
+        val apply = rack.substringAfter("private fun applyPendingPost(handle: Long) {").substringBefore("\n    }")
+        assertTrue(apply.indexOf("postPending.getAndSet(null)") in 0 until apply.indexOf("nativeConfigure(handle, json)"))
+        // T-130：整块输出有两个入口（单独过后级 / 与音量包络合成一次），挂起的配置都要先用上。
+        for ((entry, native) in listOf(
+            "fun processPost(buffer: FloatArray, frames: Int): Boolean {" to "nativeProcess(h, buffer, buffer, frames, null)",
+            "fun finishPost(buffer: FloatArray, frames: Int, inputEnvelope: FloatArray, rate: Float): Boolean {" to
+                "nativeFinish(h, buffer, frames, inputEnvelope, rate, RmsEnvelopeMix.FRAME)",
+        )) {
+            val process = rack.substringAfter(entry).substringBefore("\n    }")
+            assertTrue("$entry 挂起的配置在处理前、同一线程上应用", process.indexOf("applyPendingPost(h)") in 0 until process.indexOf(native))
+            assertTrue("拆分关闭时后级不处理", process.contains("if (!splitStages || frames <= 0 || frames > POST_MAX_FRAMES) return false"))
+        }
         assertTrue("会话结束一并释放后级", rack.substringAfter("fun release() {").substringBefore("\n    }\n").contains("postEngine.clear()"))
     }
 

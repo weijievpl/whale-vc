@@ -29,6 +29,12 @@ internal object HotPathSignals {
         }
     }
 
+    /** 本线程至今分配的字节数。android.jar 里没有 java.lang.management，单测只能反射取。 */
+    fun allocatedBytes(): Long = allocated.invoke(threads) as Long
+
+    private val threads: Any? = Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null)
+    private val allocated = Class.forName("com.sun.management.ThreadMXBean").getMethod("getCurrentThreadAllocatedBytes")
+
     fun assertSameBits(what: String, kotlin: FloatArray, cpp: FloatArray) {
         assertEquals("$what 长度", kotlin.size, cpp.size)
         for (i in kotlin.indices) {

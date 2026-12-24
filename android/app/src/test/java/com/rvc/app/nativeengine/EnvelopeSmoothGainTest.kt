@@ -135,7 +135,10 @@ class EnvelopeSmoothGainTest {
         val engine = src("nativeengine/NativeRvcEngine.kt")
         assertTrue(engine.contains("val rateFrames = if (acoustic.envelopeSmooth && acoustic.rmsAlign && !RmsEnvelopeMix.isBypass(params.rmsMix)) {"))
         val emit = engine.substringAfter("private fun emit(").substringBefore("private fun rememberOutputTail(")
-        assertTrue("平滑路径与旧路径二选一", emit.contains("if (!smoothedGain.applyBlock(output, inputEnvelope, rateFrames, generator.serial)) {\n                RmsEnvelopeMix.applyWith(output, inputEnvelope, rmsMix, synthOutEnv, synthGains)"))
+        // T-130：没有平滑增益时先试「包络 + 机架」合成一次跨 JNI，做不了才走这里；两条路逐位一致（RackNativeTest）。
+        val legacy = emit.substringAfter("if (!smoothedGain.applyBlock(output, inputEnvelope, rateFrames, generator.serial)) {\n").substringBefore("\n            }\n")
+        assertTrue("平滑路径与旧路径二选一", legacy.endsWith("                RmsEnvelopeMix.applyWith(output, inputEnvelope, rmsMix, synthOutEnv, synthGains)"))
+        assertEquals("旧路径只有这一处", 1, Regex("RmsEnvelopeMix\\.applyWith\\(").findAll(emit).count())
         assertTrue("静音块之后从 0 dB 重新接入", engine.substringAfter("val output = NativeSola.fadeOutToSilence(").substringBefore("onOutput(output)").contains("smoothedGain.reset()"))
         assertFalse("合成线程不再每块分配包络 / 增益数组", emit.contains("RmsEnvelopeMix.apply(output"))
         assertTrue("设置页有开关", src("GlassSettingsScreen.kt").contains("AcousticTuning.KEY_ENVELOPE_SMOOTH, on"))
