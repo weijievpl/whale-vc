@@ -217,7 +217,7 @@ object InitializerWriter {
             while (i < data.size) {
                 val n = minOf(8192, data.size - i)
                 buf.clear()
-                for (k in 0 until n) buf.putFloat(data[i + k])
+                buf.asFloatBuffer().put(data, i, n)
                 sink.write(buf.array(), 0, n * 4)
                 i += n
             }

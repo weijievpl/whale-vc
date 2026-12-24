@@ -8,6 +8,7 @@ package com.rvc.app.pthimport
  * 头注释（PthImport.kt:8-19）写明“手机上直接导入 RVC .pth（借鉴 mobile-rvc 的思路，代码自写）”。
  * M2 改动：删除全量 storage 缓存 cache，改为分块流式读（floatsStreamed / weightsToSink）；
  * 配方错误文案带张量名与期望形状；Plan 统一行表，Cal 保留上游三字段结构；其余逻辑未改。
+ * T-130 改动：权重只读一遍、逐张写盘，不再整份缓存；补齐单说话人表；导入前认出声码器与特征（[PthTraits]）。
  * 本项目以 GNU General Public License v3.0 发布；本文件同样遵循 GPL-3.0。
  * 完整许可证见仓库根目录 LICENSE。
  */
@@ -37,9 +38,14 @@ object PthImport {
 
     class Pth(val zip: MiniZip, val root: Map<String, Any?>, val prefix: String) : AutoCloseable {
         @Suppress("UNCHECKED_CAST")
+        private val table: Map<String, Tensor>? by lazy {
+            (root["weight"] as? Map<String, Any?>)?.mapNotNull { (k, v) -> (v as? Tensor)?.let { PthTraits.plainName(k) to it } }?.toMap()
+        }
         val weight: Map<String, Tensor>
-            get() = (root["weight"] as? Map<String, Any?>)?.mapNotNull { (k, v) -> (v as? Tensor)?.let { k to it } }?.toMap()
-                ?: throw IllegalArgumentException("没有 weight（不是 RVC 推理模型，可能是训练存档 G_xxx.pth）")
+            get() = table ?: throw IllegalArgumentException("没有 weight（不是 RVC 推理模型，可能是训练存档 G_xxx.pth）")
+
+        /** 各张权重的形状，只看目录、不读数据；没有权重表时为空。 */
+        val shapes: Map<String, LongArray> by lazy { table.orEmpty().mapValues { it.value.shape } }
         override fun close() = runCatching { zip.close() }.let { }
     }
 
@@ -66,11 +72,14 @@ object PthImport {
         }
     }
 
+    /** 半精度次正规数的一格：2 的 −24 次方。 */
+    private const val HALF_STEP = 1f / 16_777_216f
+
     private fun halfToFloat(h: Short): Float {
         val x = h.toInt() and 0xffff
         val s = x ushr 15; val e = (x ushr 10) and 0x1f; val m = x and 0x3ff
         val v = when (e) {
-            0 -> if (m == 0) 0f else (m / 1024f) * Math.pow(2.0, -14.0).toFloat()
+            0 -> m * HALF_STEP
             31 -> if (m == 0) Float.POSITIVE_INFINITY else Float.NaN
             else -> java.lang.Float.intBitsToFloat(((e - 15 + 127) shl 23) or (m shl 13))
         }
@@ -191,27 +200,28 @@ object PthImport {
         }
     }
 
-    data class Info(val version: String, val sr: Int, val f0: Int, val upsample: List<Any?>)
+    data class Info(
+        val version: String,
+        val sr: Int,
+        val f0: Int,
+        val upsample: List<Any?>,
+        val vocoder: String = PthTraits.STANDARD_VOCODER,
+        val embedder: String? = null,
+        val speakers: Int = 0,
+    )
     fun info(p: Pth): Info {
         val root = p.root
-        val version = (root["version"] as? String) ?: "v1"
+        val shapes = p.shapes
         val cfg = (root["config"] as? List<*>) ?: emptyList<Any?>()
-        val sr = run {
-            val last = cfg.lastOrNull()
-            when (last) {
-                is Number -> last.toInt()
-                else -> when ((root["sr"] as? String)) {
-                    "32k" -> 32000
-                    "40k" -> 40000
-                    "48k" -> 48000
-                    else -> 0
-                }
-            }
-        }
-        val f0 = (root["f0"] as? Number)?.toInt() ?: 1
-        @Suppress("UNCHECKED_CAST")
-        val upsample = (cfg.getOrNull(12) as? List<Any?>) ?: emptyList()
-        return Info(version, sr, f0, upsample)
+        return Info(
+            version = PthTraits.version(root["version"], shapes[PthTraits.PHONE_EMBEDDING]),
+            sr = (cfg.lastOrNull() as? Number)?.toInt() ?: PthTraits.sampleRate(root["sr"]),
+            f0 = PthTraits.f0(root["f0"], shapes.keys),
+            upsample = (cfg.getOrNull(12) as? List<*>) ?: emptyList<Any?>(),
+            vocoder = PthTraits.vocoder(root["vocoder"], shapes.keys),
+            embedder = PthTraits.embedder(root["embedder_model"]),
+            speakers = shapes[PthTraits.SPEAKER_TABLE]?.firstOrNull()?.toInt() ?: 0,
+        )
     }
 
     data class Plan(val rows: List<PlanRow>)
@@ -285,16 +295,17 @@ object PthImport {
             if (row.kind != 'R') continue
             val n = row.dims.fold(1L) { a, b -> a * b }
             val a: FloatArray = when (row.algo) {
-                "wn" -> {
+                // 有的工具导出时已经把两半合成一张，直接用。
+                "wn" -> if (row.src in ws && row.src + "_v" !in ws) floatsFull(p, tensorOf(row.src)) else {
                     val g = floatsFull(p, tensorOf(row.src + "_g"))
                     val vt = tensorOf(row.src + "_v")
-                    val v = floatsFull(p, vt)
-                    val per = v.size / vt.shape[0].toInt()
-                    FloatArray(v.size).also { o ->
+                    // 就地乘：这张数组刚读出来，没有别人在用，不必再开一张同样大的。
+                    floatsFull(p, vt).also { v ->
+                        val per = v.size / vt.shape[0].toInt()
                         for (c in 0 until vt.shape[0].toInt()) {
                             var s = 0.0; for (i in 0 until per) { val x = v[c * per + i].toDouble(); s += x * x }
                             val k = g[c] / Math.sqrt(s)
-                            for (i in 0 until per) o[c * per + i] = (v[c * per + i] * k).toFloat()
+                            for (i in 0 until per) v[c * per + i] = (v[c * per + i] * k).toFloat()
                         }
                     }
                 }
@@ -309,7 +320,13 @@ object PthImport {
                     require(tt.shape.size >= 2) { "row0 张量 ${row.src} 维度不足 2，实际形状 ${tt.shape.toList()}，结构和模板不一致" }
                     floatsFull(p, tt).copyOf(tt.shape[1].toInt())
                 }
-                else -> floatsFull(p, tensorOf(row.src))
+                else -> {
+                    val t = tensorOf(row.src)
+                    val x = floatsFull(p, t)
+                    val speakers = row.src == PthTraits.SPEAKER_TABLE && row.dims.size == 2 &&
+                        t.shape.size == 2 && t.shape[0] > 0L && t.shape[1] == row.dims[1].toLong()
+                    if (speakers) PthTraits.speakerRows(x, width = row.dims[1], rows = row.dims[0]) else x
+                }
             }
             if (a.size.toLong() != n) {
                 throw IllegalArgumentException("${row.src} 形状不符：期望 ${row.dims}（$n 个元素），实际 ${a.size} 个元素，结构和模板不一致")
@@ -318,6 +335,17 @@ object PthImport {
         }
     }
 
+    /** 类型只判断一次：一份模型有两千多万个元素，不能每个元素都比一遍字符串。 */
+    private fun decode(from: ByteBuffer, type: String, out: FloatArray, n: Int) {
+        when (type) {
+            "HalfStorage" -> for (i in 0 until n) out[i] = halfToFloat(from.short)
+            "BFloat16Storage" -> for (i in 0 until n) out[i] = java.lang.Float.intBitsToFloat((from.short.toInt() and 0xffff) shl 16)
+            "FloatStorage" -> for (i in 0 until n) out[i] = from.float
+            else -> for (i in 0 until n) out[i] = from.double.toFloat()
+        }
+    }
+
+    /** 逐块解码。传给 [chunkSink] 的数组每块都是同一个，只有前面那几个元素有效，要留就自己拷走。 */
     fun floatsStreamed(p: Pth, t: Tensor, chunkSink: (FloatArray, Int) -> Unit) {
         val es = elementSize(t.storage.type)
         val entry = p.zip.entries().firstOrNull { it.name == p.prefix + "data/" + t.storage.key }
@@ -340,6 +368,7 @@ object PthImport {
         p.zip.openStream(entry.name).use { raw ->
             val work = ByteBuffer.allocate(STREAM_CHUNK_BYTES + 8).order(ByteOrder.LITTLE_ENDIAN)
             val tmp = ByteArray(STREAM_CHUNK_BYTES)
+            val out = FloatArray(work.capacity() / es)
             var delivered = 0L
             while (true) {
                 val r = raw.read(tmp)
@@ -349,15 +378,7 @@ object PthImport {
                 work.flip()
                 val nElem = work.remaining() / es
                 if (nElem > 0) {
-                    val out = FloatArray(nElem)
-                    for (i in 0 until nElem) {
-                        out[i] = when (t.storage.type) {
-                            "HalfStorage" -> halfToFloat(work.short)
-                            "BFloat16Storage" -> java.lang.Float.intBitsToFloat((work.short.toInt() and 0xffff) shl 16)
-                            "FloatStorage" -> work.float
-                            else -> work.double.toFloat()
-                        }
-                    }
+                    decode(work, t.storage.type, out, nElem)
                     chunkSink(out, nElem)
                     delivered += nElem
                 }
@@ -377,7 +398,7 @@ object PthImport {
         val storage = FloatArray(storageElems.toInt())
         var pos = 0
         floatsStreamed(p, t) { chunk, n ->
-            chunk.copyInto(storage, pos)
+            chunk.copyInto(storage, pos, 0, n)
             pos += n
         }
         val n = t.numel
@@ -495,6 +516,26 @@ object PthImport {
         }
     }
 
+    /** 配方里每个权重该写成什么，拆一次，后面按名字查。 */
+    private class Recipe(plan: Plan) {
+        /** 按浮点写进成品的。 */
+        val float: Set<String> = (plan.rows.filter { it.kind == 'F' }.map { it.name } +
+            plan.rows.filter { it.kind == 'W' && weightQuantizationPolicy(plan, it.name).writeFloat32 }.map { it.name }).toSet()
+        /** 按 INT8 写进成品的 → 量化轴。 */
+        val axis: Map<String, Int> = plan.rows.filter { it.kind == 'W' }
+            .filter { weightQuantizationPolicy(plan, it.name).quantizeInt8 }
+            .associate { it.name to it.src.toInt() }
+        val biases: List<PlanRow> = plan.rows.filter { it.kind == 'B' }
+        val biasNames: Set<String> = biases.map { it.name }.toSet()
+        val activations: List<String> = plan.rows.filter { it.kind == 'A' }.map { it.name }
+    }
+
+    /** [assemble] 之后还要留在内存里的：INT8 权重的缩放，和要等校准完才能量化的偏置。加起来几百 KB。 */
+    internal class Pending(val weightScale: Map<String, FloatArray>, val bias: Map<String, FloatArray>)
+
+    /** 每个激活在校准语料上的最小值与最大值。 */
+    internal class Ranges(val low: Map<String, Float>, val high: Map<String, Float>)
+
     fun build(
         env: OrtEnvironment,
         plan: Plan,
@@ -508,35 +549,72 @@ object PthImport {
         threads: Int = 4,
         progress: (String, Float) -> Unit = { _, _ -> },
     ) {
-        val f32Names: Set<String> = (plan.rows.filter { it.kind == 'F' }.map { it.name } +
-            plan.rows.filter { it.kind == 'W' && weightQuantizationPolicy(plan, it.name).writeFloat32 }.map { it.name }).toSet()
-        val wAxis: Map<String, Int> = plan.rows.filter { it.kind == 'W' }
-            .filter { weightQuantizationPolicy(plan, it.name).quantizeInt8 }
-            .associate { it.name to it.src.toInt() }
-        val biasRows: List<PlanRow> = plan.rows.filter { it.kind == 'B' }
-        val biasByName: Map<String, PlanRow> = biasRows.associateBy { it.name }
-        val actNames: List<String> = plan.rows.filter { it.kind == 'A' }.map { it.name }
-        val cachedWeights: List<Triple<String, FloatArray, List<Int>>>? = if (Runtime.getRuntime().maxMemory() >= 384L * 1024 * 1024) {
-            val cache = ArrayList<Triple<String, FloatArray, List<Int>>>()
-            weights { name, data, dims -> cache += Triple(name, data.copyOf(), dims.toList()) }
-            cache
-        } else null
-        fun visitWeights(sink: WeightSink) {
-            val cache = cachedWeights
-            if (cache == null) weights(sink) else cache.forEach { (name, data, dims) -> sink.onWeight(name, data, dims) }
+        val quantized = File(tmp.path + ".int8")
+        try {
+            progress("拼装 fp32", 0f)
+            val pending = assemble(plan, weights, tplF32, tmp, quantized) { progress("拼装 fp32", 0.1f * it) }
+            val ranges = calibrate(env, tmp, plan, cal, emb, threads, progress)
+            tmp.delete()
+            progress("量化", 0.85f)
+            finish(plan, tplQdq, ranges, pending, quantized, out)
+        } finally {
+            tmp.delete()
+            quantized.delete()
         }
-        progress("拼装 fp32", 0f)
-        tmp.outputStream().buffered(1 shl 20).use { o ->
-            o.write(tplF32.readBytes())
-            visitWeights { name, data, d -> o.write(initMsg(name, FLOAT, d, f32(data))) }
-            for (a in actNames) o.write(outputMsg(a))
+        progress("完成", 1f)
+    }
+
+    /**
+     * T-130：权重只读一遍。每张到手就写进校准用的浮点图 [floatGraph]，它在成品里的样子同时写进 [quantized]
+     * （最后原样接上去），随即放手——任何时刻只有一张权重在内存里。
+     * 以前是先把整份模型缓存成浮点（约 105 MB），写每张时再拼出好几份完整副本。
+     */
+    internal fun assemble(
+        plan: Plan,
+        weights: (WeightSink) -> Unit,
+        tplF32: File,
+        floatGraph: File,
+        quantized: File,
+        onProgress: (Float) -> Unit = {},
+    ): Pending {
+        val recipe = Recipe(plan)
+        val total = plan.rows.count { it.kind == 'R' }.coerceAtLeast(1)
+        val scales = HashMap<String, FloatArray>()
+        val biases = HashMap<String, FloatArray>()
+        var done = 0
+        floatGraph.outputStream().buffered(1 shl 18).use { a ->
+            quantized.outputStream().buffered(1 shl 18).use { b ->
+                tplF32.inputStream().use { it.copyTo(a, 1 shl 16) }
+                weights { name, data, dims ->
+                    InitializerWriter.writeFloat(a, name, dims, data)
+                    if (name in recipe.float) InitializerWriter.writeFloat(b, name, dims, data)
+                    recipe.axis[name]?.let { axis ->
+                        val channels = dims[axis]
+                        val q = quantizeWeight(data, dims, axis)
+                        scales[name] = q.scale
+                        InitializerWriter.write(b, name + "_quantized", INT8, dims, q.data.size.toLong()) { it.write(q.data) }
+                        b.write(initMsg(name + "_scale", FLOAT, listOf(channels), f32(q.scale)))
+                        b.write(initMsg(name + "_zero_point", INT8, listOf(channels), ByteArray(channels)))
+                    }
+                    if (name in recipe.biasNames) biases[name] = data
+                    done++
+                    onProgress(done.toFloat() / total)
+                }
+                for (name in recipe.activations) a.write(outputMsg(name))
+            }
         }
+        return Pending(scales, biases)
+    }
+
+    private fun calibrate(
+        env: OrtEnvironment, graph: File, plan: Plan, cal: Cal, emb: Int, threads: Int, progress: (String, Float) -> Unit,
+    ): Ranges {
         val mn = HashMap<String, Float>(); val mx = HashMap<String, Float>()
         val activationScratch = FloatArray(8192)
         OrtSession.SessionOptions().use { so ->
             so.setIntraOpNumThreads(threads)
-            env.createSession(tmp.absolutePath, so).use { s ->
-                val want = actNames.toSet()
+            env.createSession(graph.absolutePath, so).use { s ->
+                val want = Recipe(plan).activations.toSet()
                 for (i in cal.phone.indices) {
                     progress("校准 ${i + 1}/${cal.phone.size}", 0.1f + 0.7f * i / cal.phone.size)
                     val ins = mapOf(
@@ -555,38 +633,27 @@ object PthImport {
                 }
             }
         }
-        tmp.delete()
-        progress("量化", 0.85f)
-        val aScale = HashMap<String, Float>(); val wScale = HashMap<String, FloatArray>()
-        val pendingBias = LinkedHashMap<String, FloatArray>()
-        out.outputStream().buffered(1 shl 20).use { o ->
-            o.write(tplQdq.readBytes())
-            for (a in actNames) {
-                val lo = minOf(mn[a] ?: 0f, 0f); val hi = maxOf(mx[a] ?: 0f, 0f)
+        return Ranges(mn, mx)
+    }
+
+    /** 成品 = 模板 + 激活的缩放 + [assemble] 已经写好的权重 + 偏置（要用到前两样，所以最后写）。 */
+    internal fun finish(plan: Plan, tplQdq: File, ranges: Ranges, pending: Pending, quantized: File, out: File) {
+        val recipe = Recipe(plan)
+        val aScale = HashMap<String, Float>()
+        out.outputStream().buffered(1 shl 18).use { o ->
+            tplQdq.inputStream().use { it.copyTo(o, 1 shl 16) }
+            for (a in recipe.activations) {
+                val lo = minOf(ranges.low[a] ?: 0f, 0f); val hi = maxOf(ranges.high[a] ?: 0f, 0f)
                 val sc = if (hi > lo) (hi - lo) / 255f else 1f
                 val zp = Math.round(-lo / sc).coerceIn(0, 255)
                 aScale[a] = sc
                 o.write(initMsg(a + "_scale", FLOAT, emptyList(), f32(floatArrayOf(sc))))
                 o.write(initMsg(a + "_zero_point", UINT8, emptyList(), byteArrayOf(zp.toByte())))
             }
-            visitWeights { name, data, d ->
-                if (name in f32Names) o.write(initMsg(name, FLOAT, d, f32(data)))
-                if (name in wAxis) {
-                    val axis = wAxis.getValue(name)
-                    val ch = d[axis]
-                    val quantized = quantizeWeight(data, d, axis)
-                    val sc = quantized.scale
-                    val q = quantized.data
-                    wScale[name] = sc
-                    o.write(initMsg(name + "_quantized", INT8, d, q))
-                    o.write(initMsg(name + "_scale", FLOAT, listOf(ch), f32(sc)))
-                    o.write(initMsg(name + "_zero_point", INT8, listOf(ch), ByteArray(ch)))
-                }
-                if (name in biasByName) pendingBias[name] = data
-            }
-            for (br in biasRows) {
-                val b = pendingBias[br.name] ?: throw IllegalArgumentException("模型缺少偏置 ${br.name}，结构和模板不一致")
-                val ws = wScale[br.algo] ?: throw IllegalArgumentException("偏置 ${br.name} 的配对权重 ${br.algo} 未参与量化，结构和模板不一致")
+            quantized.inputStream().use { it.copyTo(o, 1 shl 16) }
+            for (br in recipe.biases) {
+                val b = pending.bias[br.name] ?: throw IllegalArgumentException("模型缺少偏置 ${br.name}，结构和模板不一致")
+                val ws = pending.weightScale[br.algo] ?: throw IllegalArgumentException("偏置 ${br.name} 的配对权重 ${br.algo} 未参与量化，结构和模板不一致")
                 val asc = aScale[br.src] ?: throw IllegalArgumentException("偏置 ${br.name} 的激活 ${br.src} 未校准，结构和模板不一致")
                 val bs = FloatArray(b.size) { (asc * ws[it]).let { s -> if (s == 0f) 1e-8f else s } }
                 val q = IntArray(b.size) { Math.rint((b[it] / bs[it]).toDouble()).coerceIn(Int.MIN_VALUE.toDouble(), Int.MAX_VALUE.toDouble()).toInt() }
@@ -596,7 +663,6 @@ object PthImport {
                 o.write(initMsg(br.name + "_quantized_zero_point", INT32, dl, i32(IntArray(b.size))))
             }
         }
-        progress("完成", 1f)
     }
 
     /**

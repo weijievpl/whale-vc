@@ -57,7 +57,7 @@
 
 - **端上推理，零上传**：HuBERT / ContentVec 特征 + RMVPE / FCPE 基频 + FAISS `.index` 检索 + `stream-qdq` 生成器，全部在手机本地运行（ONNX Runtime 1.22.0，默认 CPU）。高通 QNN NPU 组件默认关闭，同意许可后才从官方源按需下载，APK 不内置任何专有库。
 - **多核并行**：HuBERT 与音高提取真正并行，推理线程优先级归位，合成阶段可选避开超大核。`c42c97f` 基线时小米 15 Pro 实测单块耗时 p50 **154 ms** / p95 **202 ms**，超预算块 **2.1%**，AudioTrack 硬件欠载 0。
-- **端上 `.pth` 直导**：支持 32k / 40k / 48k、v1 / v2，可附 `.index`，也可只建单档快编。
+- **端上 `.pth` 直导**：支持 32k / 40k / 48k、v1 / v2，可附 `.index`，也可只建单档快编；Applio 导出的单说话人模型同样能导，换过声码器（MRF HiFi-GAN、RefineGAN 等）或特征的会在转换前说明原因。
 
 ### 2. 注入：Shizuku 免 Root / Root / 本机试听
 

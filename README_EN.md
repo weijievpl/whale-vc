@@ -58,7 +58,7 @@ WhaleVC converts your voice into any RVC voice model as you speak — entirely o
 
 - **No cloud dependency for audio.** HuBERT/ContentVec features, RMVPE/FCPE pitch, FAISS `.index` retrieval, and the `stream-qdq` generator all run locally through ONNX Runtime 1.22.0 (CPU by default). The Qualcomm QNN NPU component is off by default and is downloaded from the official source only after you accept its license; the APK bundles no proprietary libraries.
 - **Multi-core parallel inference.** HuBERT and pitch extraction run truly in parallel, the inference thread runs at a sane priority, and synthesis can optionally avoid the prime core. At baseline `c42c97f`, a Xiaomi 15 Pro measured per-block work at **p50 154 ms / p95 202 ms**, **2.1%** over budget, and zero AudioTrack hardware underruns.
-- **Model import on device.** Stock RVC `.pth` files at 32 / 40 / 48 kHz, v1/v2, with an optional `.index`, are converted and registered locally; a single-tier quick build is also available.
+- **Model import on device.** Stock RVC `.pth` files at 32 / 40 / 48 kHz, v1/v2, with an optional `.index`, are converted and registered locally; a single-tier quick build is also available. Single-speaker exports from Applio work too; models trained with another vocoder (MRF HiFi-GAN, RefineGAN, …) or another feature extractor are refused up front with the reason.
 
 ### 2. Injection: rootless Shizuku / Root / local monitor
 

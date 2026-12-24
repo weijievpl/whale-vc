@@ -195,7 +195,8 @@ import xml.etree.ElementTree as ET
 # T-130 PR 4: AI denoiser band split without the noise leak, ambience aligned to each denoiser's delay (+18 = 2297); only increase.
 # T-130 PR 5: tail gate, three denoise levels, their control, the second download source (+28 = 2325); only increase.
 # T-130 PR 6: earback volume (4), quick settings tile (5), missing base model dialog (5) (+14 = 2339); only increase.
-DEFAULT_MIN_TESTS = 2339
+# T-130 PR 7: Applio .pth traits and speaker table (6), one-pass conversion incl. a full-size run in a 48 MB heap (3) (+9 = 2348); only increase.
+DEFAULT_MIN_TESTS = 2348
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

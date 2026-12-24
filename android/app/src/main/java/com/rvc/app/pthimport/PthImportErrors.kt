@@ -31,6 +31,18 @@ object PthImportErrors {
     const val ERR_TRAINING_CHECKPOINT =
         "这是训练过程存档（G_xxx.pth / D_xxx.pth），不是可直接使用的推理权重。" + GUIDE_STANDARD_RVC
 
+    /** T-130：Applio 等工具能选别的声码器，结构完全不同。说清是哪一项、在哪里改。 */
+    fun otherVocoder(name: String): String {
+        val what = if (name == PthTraits.UNKNOWN_VOCODER) "非标准声码器" else " $name 声码器"
+        return "这个模型用的是$what，本应用只支持标准 HiFi-GAN，无法转换。请在训练工具（如 Applio）里把声码器选成 HiFi-GAN 重新训练，" +
+            "或换一个标准 RVC v1 / v2 模型。"
+    }
+
+    /** T-130：特征不是同一套，转换能成功、声音却听不清，所以在导入前拦下。 */
+    fun otherEmbedder(name: String): String =
+        "这个模型是按 $name 特征训练的，本应用用的是 ContentVec，转出来会听不清在说什么，无法导入。" +
+            "请在训练工具（如 Applio）里把特征提取选成 contentvec 重新训练，或换一个标准 RVC v1 / v2 模型。"
+
     fun userMessage(e: Exception): String {
         val m = e.message ?: return "导入失败（未知错误）"
         return when {
