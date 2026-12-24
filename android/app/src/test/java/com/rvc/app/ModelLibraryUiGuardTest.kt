@@ -56,6 +56,15 @@ class ModelLibraryUiGuardTest {
         assertEquals("五个滑块", 5, Regex("""WhaleSlider\(""").findAll(sheet).count())
     }
 
+    /** 五根滑杆加「恢复默认」约 670dp 高：小屏、横屏或大字号下超出一屏，要能滚到底，底色不变。 */
+    @Test fun paramsSheetScrollsToItsLastControl() {
+        val library = source("GlassModelLibrary.kt")
+        val sheet = library.substringAfter("internal fun VoiceParamsSheet(").substringBefore("internal fun ImportChooserDialog(")
+        val opening = sheet.substringAfter("WhaleSheet(").substringBefore("WhaleParamLine(")
+        assertTrue(opening.contains("scrollable = true,") && opening.contains("grouped = false,"))
+        assertTrue("最后一项也在抽屉里", sheet.indexOf("WhaleButton(\"恢复默认\"") > sheet.lastIndexOf("WhaleSlider("))
+    }
+
     @Test fun menuKeepsDiskModelsNonDestructive() {
         val library = source("GlassModelLibrary.kt")
         val menu = library.substringAfter("internal fun RoleCardMenuDialog(")

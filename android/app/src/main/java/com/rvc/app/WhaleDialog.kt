@@ -222,6 +222,8 @@ internal fun WhaleSheet(
     subtitle: String? = null,
     doneLabel: String = "完成",
     scrollable: Boolean = false,
+    /** 正文是一组组卡片：抽屉铺页面底色，卡片才浮得出来。直接放滑杆这类控件的抽屉传 false，仍用卡片底色。 */
+    grouped: Boolean = scrollable,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val reduceMotion = LocalGlassReduceMotion.current
@@ -257,8 +259,7 @@ internal fun WhaleSheet(
                         fadeTo(0.4f + 0.6f * enter.value)
                     }
                     .clip(shape)
-                    // 滚动抽屉里是一组组卡片：抽屉铺页面底色，卡片才浮得出来；其余抽屉直接放控件，用卡片底色。
-                    .background(if (scrollable) GlassPalette.sheetGroupedSurface() else GlassPalette.sheetSurface())
+                    .background(if (grouped) GlassPalette.sheetGroupedSurface() else GlassPalette.sheetSurface())
                     .border(1.dp, GlassPalette.sheetRim(), shape)
                     .semantics { paneTitle = title }
                     .navigationBarsPadding()
@@ -300,7 +301,7 @@ internal fun WhaleSheet(
                 if (scrollable) {
                     Column(
                         Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (grouped) 12.dp else 8.dp),
                     ) { content() }
                 } else {
                     content()

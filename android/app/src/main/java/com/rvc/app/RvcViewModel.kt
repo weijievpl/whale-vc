@@ -2287,6 +2287,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     refreshNativePerf()
                 },
             )
+            // T-133：取参数到这里的几毫秒里又动过滑杆的话也补上（引擎还没就绪，会先记住、就绪后送达）。
+            onVoiceParamsChanged()
             kotlinx.coroutines.delay(200)
             val alive = AppAudioPreview.isRunning()
             _halActive.value = alive

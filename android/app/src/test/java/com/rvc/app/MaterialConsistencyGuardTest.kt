@@ -172,9 +172,11 @@ class MaterialConsistencyGuardTest {
         assertTrue(bar.contains("contentDescription = \"当前音色：\$name，\$status\""))
     }
 
-    /** 抽屉里放卡片时用页面底色，卡片才浮得出来；只有一段内容的抽屉仍是卡片底。 */
+    /** 抽屉里放卡片时用页面底色，卡片才浮得出来；直接放控件的抽屉仍是卡片底，能不能滚动与底色无关。 */
     @Test fun groupedSheetsUseThePageTone() {
-        assertTrue(src("WhaleDialog.kt").contains("if (scrollable) GlassPalette.sheetGroupedSurface() else GlassPalette.sheetSurface()"))
+        val dialog = src("WhaleDialog.kt")
+        assertTrue("能滚动的抽屉默认就是放卡片的", dialog.contains("grouped: Boolean = scrollable,"))
+        assertTrue(dialog.contains("if (grouped) GlassPalette.sheetGroupedSurface() else GlassPalette.sheetSurface()"))
         val palette = src("GlassPalette.kt")
         assertTrue(palette.contains("fun sheetGroupedSurface(): Color = Bg"))
         assertTrue(palette.contains("fun sheetSurface(): Color = Surface"))

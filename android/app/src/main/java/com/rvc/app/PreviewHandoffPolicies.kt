@@ -29,6 +29,31 @@ internal class SessionResourceOwner {
     @Synchronized fun currentOwner(): Int = owner
 }
 
+/**
+ * T-133：开始变声到引擎就绪要几秒，这段时间里拖的滑杆没有引擎可送。旧版直接丢掉：界面是新值，听到的是旧值，直到下次再动滑杆。
+ * 这里只记最后一份，引擎发布之后补送。「送」与「补送」在同一把短锁里，补送的旧值不会盖掉同一时刻刚拖出来的新值。
+ */
+internal class LatestUntilReady<T : Any> {
+    private var held: T? = null
+
+    /** [deliver] 返回 null = 还没有接收方，先记着；其他返回值就是送达结果。 */
+    @Synchronized fun offer(value: T, deliver: (T) -> Boolean?): Boolean {
+        val accepted = deliver(value)
+        held = if (accepted == null) value else null
+        return accepted == true
+    }
+
+    /** 接收方已经发布：补送记着的那一份（没有就什么都不做）。 */
+    @Synchronized fun flush(deliver: (T) -> Boolean?) {
+        held?.let(deliver)
+        held = null
+    }
+
+    @Synchronized fun clear() {
+        held = null
+    }
+}
+
 /** Snapshot of one input device, so route selection stays JVM-testable. */
 internal data class InputCandidate(val id: Int, val type: Int, val isSource: Boolean)
 

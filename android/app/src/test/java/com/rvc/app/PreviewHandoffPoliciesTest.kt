@@ -170,4 +170,54 @@ class PreviewHandoffPoliciesTest {
         assertNull("no built-in → platform default route", InputRouteRecoveryPolicy.pickRecoveryInput(listOf(usb.copy(type = 3)), preferredId = 31))
         assertNull("sinks are never chosen", InputRouteRecoveryPolicy.pickRecoveryInput(listOf(InputCandidate(15, 15, false)), preferredId = 15))
     }
+
+    // ---------------------------------------------------------------- T-133：引擎加载途中改的参数
+
+    @Test fun aChangeMadeWhileTheEngineLoadsIsDeliveredOnceItIsReady() {
+        val box = LatestUntilReady<Int>()
+        val got = mutableListOf<Int>()
+        assertFalse("还没有引擎，不算送达", box.offer(1) { null })
+        assertFalse(box.offer(2) { null })
+        box.flush { got.add(it) }
+        assertEquals("只补最后一份", listOf(2), got)
+        box.flush { got.add(it) }
+        assertEquals("也只补一次", listOf(2), got)
+    }
+
+    @Test fun aRunningEngineGetsTheValueDirectlyAndNothingOldIsLeftBehind() {
+        val box = LatestUntilReady<Int>()
+        val got = mutableListOf<Int>()
+        box.offer(1) { null }
+        assertTrue(box.offer(2) { got.add(it) })
+        assertFalse("引擎里已经不是这个角色：没收下", box.offer(3) { got.add(it); false })
+        box.flush { got.add(it) }
+        assertEquals("直接送达之后不再补更早的值", listOf(2, 3), got)
+    }
+
+    @Test fun aNewStartForgetsWhatAnAbortedOneWasHolding() {
+        val box = LatestUntilReady<Int>()
+        val got = mutableListOf<Int>()
+        box.offer(5) { null }
+        box.clear()
+        box.flush { got.add(it) }
+        assertEquals(emptyList<Int>(), got)
+    }
+
+    /** 界面一直在拖，引擎随时可能就绪：不管两边怎么交错，最后一次拖动总是最后生效的值。 */
+    @Test fun whicheverWayTheThreadsInterleaveTheLastDragWins() {
+        repeat(300) { round ->
+            val box = LatestUntilReady<Int>()
+            val engine = java.util.concurrent.atomic.AtomicReference<java.util.concurrent.atomic.AtomicInteger>()
+            val worker = Thread {
+                repeat(round % 60) { Thread.yield() }
+                val ready = java.util.concurrent.atomic.AtomicInteger(0)
+                engine.set(ready)
+                box.flush { ready.set(it); true }
+            }
+            worker.start()
+            for (value in 1..50) box.offer(value) { v -> engine.get()?.let { it.set(v); true } }
+            worker.join(5_000)
+            assertEquals("第 $round 轮", 50, engine.get().get())
+        }
+    }
 }

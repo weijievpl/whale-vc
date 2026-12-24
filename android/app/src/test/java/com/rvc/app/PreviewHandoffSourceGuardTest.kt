@@ -75,4 +75,15 @@ class PreviewHandoffSourceGuardTest {
         val policy = src("PreviewHandoffPolicies.kt")
         assertFalse("策略保持纯 JVM", policy.contains("import android."))
     }
+
+    /** T-133：引擎加载要几秒，期间拖的滑杆先记住、发布之后补送；新一次启动不带上一次没送出去的。 */
+    @Test fun slidersMovedWhileTheEngineLoadsAreNotLost() {
+        assertTrue(preview.substringAfter("fun updateLiveParams(").substringBefore("fun start(").contains("return startupParams.offer(roleDir to params) {"))
+        val afterStart = preview.substringAfter("nativeEngine!!.start()").substringBefore("onStatus(\"原生角色就绪")
+        assertTrue("先发布再补送", afterStart.indexOf("activeNativeEngine = engineToPublish") in 0 until afterStart.indexOf("startupParams.flush {"))
+        val claim = preview.substringAfter("RvcDiagnostics.record(\"AppAudioPreview.start requested\")").substringBefore("prev = session")
+        assertTrue("占位之前先清掉旧的", claim.indexOf("startupParams.clear()") in 0 until claim.indexOf("running = true"))
+        val started = src("RvcViewModel.kt").substringAfter("AppAudioPreview.start(").substringBefore("val alive = AppAudioPreview.isRunning()")
+        assertTrue("取参数之后、占位之前改的也补上", started.contains("onVoiceParamsChanged()"))
+    }
 }
