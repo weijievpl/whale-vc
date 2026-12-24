@@ -1376,7 +1376,7 @@ class NativeRvcEngine(
     private fun startEngine() {
         check(!running) { "引擎已在运行" }
         effThreads()
-        role = timeline.step("角色复核") { StreamQdqRole.open(config.roleDir) }
+        role = timeline.step("角色复核") { withTierGraph(StreamQdqRole.open(config.roleDir)) }
         val store = config.modelStore
         val hubertFile = store.resolveHubert(filesDir)
             ?: throw NativeEngineException(NativeModelStore.missingBaseModelMessage("HuBERT 特征模型（hubert.onnx）"))
@@ -1582,7 +1582,7 @@ class NativeRvcEngine(
         // T-108 N2：切角色先退 A 的候选（等 run 真实退出、归还额度），加载期间最多 A-QDQ + B-QDQ 两张；
         // B 的候选在切换生效、A 退役后再按余量后台探测。
         retireCandidateForSwap(old)
-        val targetRole = StreamQdqRole.open(request.roleDir)
+        val targetRole = withTierGraph(StreamQdqRole.open(request.roleDir))
         ensureHotSwapCurrent(generation)
         // 预检只看版本与特征维；输出采样率要等建好会话、按实际图判定后再比（P0）。
         hotSwapCompatibilityReason(
@@ -1643,6 +1643,10 @@ class NativeRvcEngine(
             throw t
         }
     }
+
+    /** T-133：这个音色还没有当前档位要用的生成器图，就先补出来；从总线页开始变声时已经补过，这里什么也不做。 */
+    private fun withTierGraph(role: StreamQdqRole): StreamQdqRole =
+        appContext?.let { com.rvc.app.pthimport.TierGraph.ensure(it, role, config.tier) } ?: role
 
     private fun ensureHotSwapCurrent(generation: Long) {
         check(running && hotSwapCoordinator?.isCurrent(generation) == true) {

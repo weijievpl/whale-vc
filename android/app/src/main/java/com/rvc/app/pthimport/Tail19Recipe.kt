@@ -191,6 +191,10 @@ internal object OnnxGraph {
         return n.toByteArray()
     }
 
+    /** 一张 TensorProto 的形状：[b] 是它所在的字节，[fields] 是它的各个字段。 */
+    fun dims(b: ByteArray, fields: List<Span>): List<Int> =
+        fields.filter { it.field == 1 && it.wire == 0 }.map { varint(b, it.payloadStart).first.toInt() }
+
     /** Constant 节点里的浮点数和形状；不是浮点常数返回 null。 */
     fun floatConstant(node: Node): Pair<List<Int>, FloatArray>? {
         val b = node.raw
@@ -200,7 +204,7 @@ internal object OnnxGraph {
         val type = fields.firstOrNull { it.field == 2 && it.wire == 0 } ?: return null
         val raw = fields.firstOrNull { it.field == 9 && it.wire == 2 } ?: return null
         if (varint(b, type.payloadStart).first != PthImport.FLOAT.toLong()) return null
-        val dims = fields.filter { it.field == 1 && it.wire == 0 }.map { varint(b, it.payloadStart).first.toInt() }
+        val dims = dims(b, fields)
         val values = java.nio.ByteBuffer.wrap(b, raw.payloadStart, raw.end - raw.payloadStart).order(java.nio.ByteOrder.LITTLE_ENDIAN)
         return dims to FloatArray((raw.end - raw.payloadStart) / 4) { values.float }
     }

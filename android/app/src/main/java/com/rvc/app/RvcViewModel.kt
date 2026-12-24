@@ -2082,11 +2082,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val warmUp = com.rvc.app.nativeengine.EngineWarmUp(getApplication<Application>(), core)
 
     /**
-     * T-130：当前角色或基础模型一变就在后台把一键变声要用的东西备好。停留够久才动手，连着换角色时不白做；
+     * T-130：当前角色、档位或基础模型一变就在后台把一键变声要用的东西备好。停留够久才动手，连着换角色时不白做；
      * 正在变声、正在启动、正在下载或导入、正在删角色、诊断或离线转换占着时都不做。
      */
     private suspend fun keepWarm() {
-        combine(_roles, _currentRoleId, _baseModelStatus) { roles, id, models -> roles.any { it.modelId == id } to (id to models) }
+        combine(_roles, _currentRoleId, _baseModelStatus, _nativeTierSetting) { roles, id, models, tier -> listOf(roles.any { it.modelId == id }, id, models, tier) }
             .distinctUntilChanged()
             .collectLatest {
                 kotlinx.coroutines.delay(com.rvc.app.nativeengine.EngineWarmUp.SETTLE_MS)
@@ -2213,8 +2213,25 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 _notice.value = "角色目录不可用，请重新扫描角色列表"
                 return@launch
             }
+            val tier = com.rvc.app.nativeengine.NativeEngineConfig.Tier.fromPref(core.prefs.getString("tier", "standard"))
             val roleCheck = withContext(Dispatchers.IO) {
-                runCatching { timeline.step("角色校验") { com.rvc.app.nativeengine.StreamQdqRole.open(File(roleDir)) } }
+                runCatching {
+                    val opened = timeline.step("角色校验") { com.rvc.app.nativeengine.StreamQdqRole.open(File(roleDir)) }
+                    // T-133：导入时只按当时的档位转了一张图；缺当前档位要用的那张，就从已有的补出来，只需一次。
+                    if (com.rvc.app.pthimport.TierGraph.has(opened, tier)) opened
+                    else try {
+                        _engineStartStatus.value = com.rvc.app.pthimport.TierGraph.PROGRESS
+                        timeline.step("档位模型") { com.rvc.app.pthimport.TierGraph.ensure(getApplication(), opened, tier) }
+                    } finally {
+                        // 补到一半就停下时也要收回这句进度。
+                        _engineStartStatus.value = null
+                    }
+                }
+            }
+            val refused = roleCheck.exceptionOrNull() as? com.rvc.app.pthimport.TierGraph.Refused
+            if (refused != null) {
+                reportStartFailure(refused.message)
+                return@launch
             }
             if (roleCheck.isFailure) {
                 _halActive.value = false
@@ -2224,7 +2241,6 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             // T-101：档位与生成器不匹配（如只有标准档却选了省电档）在启动前就能判定：直接拦下并显式报错，
             // 不再进引擎后只在日志里抛 NativeEngineException、界面静默回到待命。
             val tierReason = roleCheck.getOrNull()?.let { role ->
-                val tier = com.rvc.app.nativeengine.NativeEngineConfig.Tier.fromPref(core.prefs.getString("tier", "standard"))
                 runCatching { EngineStartFailure.tierPreflight(role.generatorFrames(role.generatorFor(tier)), tier) }.getOrNull()
             }
             if (tierReason != null) {

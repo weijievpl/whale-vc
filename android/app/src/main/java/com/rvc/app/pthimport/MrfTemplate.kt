@@ -43,8 +43,11 @@ internal object MrfTemplate {
         val float = OnnxGraph.read(f32)
         // 偏置的缩放要用到它那层的输入激活；浮点图里直接就是激活的名字。
         val lastActivation = lastConv(float).inputs[0]
-        return Adapted(adaptPlan(plan, harmonics, lastActivation), adaptGraph(float, harmonics), adaptGraph(OnnxGraph.read(qdq), harmonics))
+        return Adapted(adaptPlan(plan, harmonics, lastActivation), adaptGraph(float, harmonics), quantized(qdq, harmonics))
     }
+
+    /** 只改量化图：给已经装好的 MRF 音色补另一档的图时用，见 [TierGraph]。 */
+    fun quantized(qdq: ByteArray, harmonics: Int): ByteArray = adaptGraph(OnnxGraph.read(qdq), harmonics)
 
     /** 标准模型里的张量名 → MRF 模型里的张量名。 */
     fun sourceName(standard: String): String {

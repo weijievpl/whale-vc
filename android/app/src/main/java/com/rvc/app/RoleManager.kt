@@ -521,6 +521,31 @@ object RoleManager {
     }
 
     /**
+     * T-133：给已经装好的音色多登记一张 [frames] 帧的生成器图（见 [com.rvc.app.pthimport.TierGraph]）。
+     * 图先放进角色目录，清单最后才换：中途被杀时清单还是旧的，下次重做一遍就好。
+     * 音色已经不在、不是应用自己目录里的那一份，或者清单里已经没有补图时用的那张原图（[madeFrom]），返回 false，什么也不动。
+     */
+    internal fun addGenerator(filesDir: File, roleDir: File, graph: File, frames: Int, outputRate: Int, madeFrom: String?): Boolean {
+        val digest = sha256(graph)
+        return synchronized(recoveryLock) {
+            val (dir, manifest) = resolveOwnedRoleDirLocked(filesDir, roleDir.name) ?: return@synchronized false
+            if (dir.canonicalFile != roleDir.canonicalFile || madeFrom !in readExpected(manifest).values) return@synchronized false
+            val long = frames > com.rvc.app.nativeengine.GeneratorOutputRate.STD_FRAMES
+            val name = dir.name + PthInstall.suffixes[if (long) 1 else 0]
+            java.nio.file.Files.move(
+                graph.toPath(), File(dir, name).toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+            )
+            manifest.put(if (long) "generator_b50" else "generator", name)
+            manifest.getJSONArray("files").put(JSONObject().put("name", name).put("sha256", digest))
+            manifest.put("output_sr", (manifest.optJSONObject("output_sr") ?: JSONObject()).put(name, outputRate))
+            writeManifestAtomically(File(dir, "manifest.json"), manifest.toString())
+            true
+        }
+    }
+
+    /**
      * 【A3】只读统计「无 journal 的孤立共享件备份」占用（持 [recoveryLock]，与导入互斥）。
      */
     internal fun retainedSharedSummary(filesDir: File): SafeZipInstaller.RetainedSharedSummary = synchronized(recoveryLock) {

@@ -73,16 +73,32 @@ internal object InitializerDigests {
 
     fun read(input: InputStream, wanted: Set<String>): Map<String, String> {
         val out = HashMap<String, String>()
+        find(input, wanted) { name, tensor, fields ->
+            fields.firstOrNull { it.field == 9 && it.wire == 2 }?.let { out[name] = digest(tensor, it.payloadStart, it.end - it.payloadStart) }
+        }
+        return out
+    }
+
+    /** 名叫 [name] 的张量是什么形状；文件里没有就返回 null。 */
+    fun shape(file: File, name: String): List<Int>? {
+        var shape: List<Int>? = null
+        file.inputStream().buffered(1 shl 20).use { input ->
+            find(input, setOf(name)) { _, tensor, fields -> shape = OnnxGraph.dims(tensor, fields) }
+        }
+        return shape
+    }
+
+    private fun find(input: InputStream, wanted: Set<String>, found: (String, ByteArray, List<OnnxGraph.Span>) -> Unit) {
         val src = Source(input)
         while (true) {
             val first = src.byteOrEof()
-            if (first < 0) return out
+            if (first < 0) return
             val key = src.varint(first)
-            if (key == GRAPH) graph(src, src.varint(), wanted, out) else src.skipField((key and 7).toInt())
+            if (key == GRAPH) graph(src, src.varint(), wanted, found) else src.skipField((key and 7).toInt())
         }
     }
 
-    private fun graph(src: Source, length: Long, wanted: Set<String>, out: MutableMap<String, String>) {
+    private fun graph(src: Source, length: Long, wanted: Set<String>, found: (String, ByteArray, List<OnnxGraph.Span>) -> Unit) {
         val end = src.pos + length
         while (src.pos < end) {
             val key = src.varint()
@@ -94,9 +110,7 @@ internal object InitializerDigests {
             val fields = OnnxGraph.scan(tensor)
             val nameSpan = fields.firstOrNull { it.field == 8 && it.wire == 2 } ?: continue
             val name = String(tensor, nameSpan.payloadStart, nameSpan.end - nameSpan.payloadStart, Charsets.UTF_8)
-            if (name !in wanted) continue
-            val raw = fields.firstOrNull { it.field == 9 && it.wire == 2 } ?: continue
-            out[name] = digest(tensor, raw.payloadStart, raw.end - raw.payloadStart)
+            if (name in wanted) found(name, tensor, fields)
         }
     }
 
