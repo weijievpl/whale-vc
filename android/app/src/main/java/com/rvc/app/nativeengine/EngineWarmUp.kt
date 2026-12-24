@@ -14,11 +14,12 @@ import com.rvc.app.OboeAudioBridge
 import com.rvc.app.OboeOutputPolicy
 import com.rvc.app.RNNoiseDenoiser
 import com.rvc.app.RvcCore
+import com.rvc.app.pthimport.TierGraph
 import java.io.File
 
 /**
  * T-130：应用打开、还没开始变声的空档里，在后台把「一键变声」要用的东西先备好——原生库与 C++ 自检、推理环境、角色验签、
- * 缺的 .ort 缓存，最后把要映射的模型文件读进系统的文件缓存。
+ * 当前档位缺的生成器图、缺的 .ort 缓存，最后把要映射的模型文件读进系统的文件缓存。
  *
  * 除了 AI 降噪那份 523 KB 的小模型，不留常驻会话，也不占麦克风和播放设备；就算预热完用户一直没开始，也不多占多少内存。
  * 用户一点开始就让路（见 [WarmStart]）。
@@ -68,6 +69,16 @@ internal class EngineWarmUp(private val context: Context, private val core: RvcC
                 role = roleDir?.let { StreamQdqRole.open(it) }
                 role?.vid ?: "还没选角色"
             },
+            WarmStart.Step("档位模型") {
+                val opened = role
+                if (opened == null || TierGraph.has(opened, tier())) null
+                else if (freeMemory() <= BUILD_FREE_BYTES) "内存偏紧，留到开始变声时"
+                else {
+                    val ready = TierGraph.ensure(context, opened, tier())
+                    role = ready
+                    if (TierGraph.has(ready, tier())) "补好了" else "补不出来"
+                }
+            },
             WarmStart.Step("模型缓存") { buildMissingCaches(baseModels, role, stillWanted) },
             WarmStart.Step("读入模型") {
                 val files = baseModels.map { NativeOrtLoad.cacheOf(it) } +
@@ -102,10 +113,12 @@ internal class EngineWarmUp(private val context: Context, private val core: RvcC
 
     /** 引擎按当前档位会加载的那张基础图，以及它的缓存身份。 */
     private fun generatorOf(role: StreamQdqRole): Pair<File, String?> {
-        val source = role.generatorFor(NativeEngineConfig.Tier.fromPref(core.prefs.getString("tier", "standard")))
+        val source = role.generatorFor(tier())
         val used = PhaseLock.prepare(source, role.generatorSha256(source)) ?: source
         return used to PhaseLock.cacheIdentity(source, used, role.generatorSha256(source))
     }
+
+    private fun tier(): NativeEngineConfig.Tier = NativeEngineConfig.Tier.fromPref(core.prefs.getString("tier", "standard"))
 
     /** 离系统开始清理后台应用还有多少余量。 */
     private fun freeMemory(): Long {
