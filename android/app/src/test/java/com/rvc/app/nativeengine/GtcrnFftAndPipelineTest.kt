@@ -12,16 +12,20 @@ class GtcrnFftAndPipelineTest {
         assertTrue(GtcrnDenoiser.processAllowed(false))
         assertFalse(GtcrnDenoiser.processAllowed(true))
     }
-    @Test fun threeSampleUpsamplingInterpolatesInsteadOfRepeating() {
-        val out=FloatArray(3)
-        GtcrnDenoiser.interpolate3(0f,3f,out)
-        assertArrayEquals(floatArrayOf(1f,2f,3f),out,0f)
+    /** 16 kHz → 48 kHz 由低通滤波插值（见 GtcrnStreamTest 的镜像测试），既不重复样本，也不再是会压暗高频的直线插值。 */
+    @Test fun upsamplingIsAFilterNotRepetitionOrStraightLines() {
+        val source=java.io.File("src/main/java/com/rvc/app/nativeengine/GtcrnStream.kt").readText()
+        assertTrue(source.contains("filtered += KERNEL[tap] * change[back and CHANGE_MASK]"))
+        assertFalse(java.io.File("src/main/java/com/rvc/app/nativeengine/GtcrnDenoiser.kt").readText().contains("interpolate3"))
     }
-    @Test fun interpolationIsMonotonicAndMatchesEndpoints() {
-        val out=FloatArray(3)
-        GtcrnDenoiser.interpolate3(-2f,4f,out)
-        assertArrayEquals(floatArrayOf(0f,2f,4f),out,0f)
-        assertTrue(out[0] < out[1] && out[1] < out[2])
+    /** 直流稳态：三个相位的抽头各自归一，台阶稳定后每个样本都相等。 */
+    @Test fun aSteadyLevelStaysSteadyAcrossAllThreePhases() {
+        val halve=object:GtcrnFrameModel{
+            override fun enhance(noisy:FloatArray,enhanced:FloatArray){for(i in noisy.indices)enhanced[i]=noisy[i]*.5f}
+            override fun reset(){}
+        }
+        val out=FloatArray(9_600);GtcrnStream(halve).process(FloatArray(9_600){.25f},out,9_600)
+        for(i in 6_000 until 9_600) assertEquals(.125f,out[i],1e-4f)
     }
     @Test fun fftIfftRoundTripBelowOneE4() {
         val r=FloatArray(512){sin(it*0.071).toFloat()}; val original=r.copyOf(); val i=FloatArray(512)

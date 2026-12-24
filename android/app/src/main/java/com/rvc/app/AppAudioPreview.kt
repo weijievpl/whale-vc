@@ -1269,6 +1269,8 @@ object AppAudioPreview {
             var echoWarned = false
             var rackBad = 0
             var rackBypassed = false
+            // 轻度降噪被 AI 降噪顶替期间，里面停着切换前的几十毫秒旧声音，再用之前要清掉。
+            var rnnStale = false
             var usingShellMic = false
             var lastShellMicFailMs = 0L
             // B06：shell 代际（读取线程按它拒收迟到包）；pending = 已启动 shell 麦、等首个有效包再交接。
@@ -1536,18 +1538,20 @@ object AppAudioPreview {
                         if (AudioMixBus.processGtcrn(captureBuf, gtcrnOut, n)) {
                             block = gtcrnOut
                             gtcrnApplied = true
-                            AudioMixBus.captureRawResidual(rawCopy, n, gtcrnOut, n)
+                            rnnStale = true
+                            AudioMixBus.captureRawResidual(rawCopy, n, gtcrnOut, n, AudioMixBus.aiDenoiserLatency())
                         } else {
-                            AudioMixBus.disableGtcrn()
+                            AudioMixBus.abandonAiDenoiser()
                         }
                     }
                     if (!gtcrnApplied && rnn != null) {
                         if (!AudioMixBus.gtcrnEnabled) System.arraycopy(captureBuf, 0, rawCopy, 0, n)
+                        if (rnnStale) { rnn.reset(); rnnStale = false }
                         // PR-D3D：只送本次实际读到的 n 个样本；量程换算只在 C 层做一次，captureBuf 不被改写。
                         val m = rnn.process(captureBuf, n, rnnOut)
-                        AudioMixBus.captureRawResidual(rawCopy, n, rnnOut, m)
                         // 审查 B03：m == 0 表示还在攒帧，本次不投递；不能把这段原声先送出去。
                         if (CaptureDenoiseDelivery.useDenoised(m)) {
+                            AudioMixBus.captureRawResidual(rawCopy, n, rnnOut, m, RNNoiseDenoiser.LATENCY_SAMPLES)
                             block = rnnOut; nproc = m
                         }
                     }

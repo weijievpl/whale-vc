@@ -1,6 +1,7 @@
 package com.rvc.app
 
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -68,6 +69,14 @@ class RealtimeThreadIsolationSourceGuardTest {
         assertTrue(process.contains("dpdfSlot.use"))
         assertTrue(process.contains("gtcrnSlot.use"))
         assertTrue(process.contains("if (dpdfReset.consume()) d.reset()"))
+        assertTrue(process.contains("if (gtcrnReset.consume()) g.reset()"))
+        // T-130：处理失败时采集线程只改标志，不进 configLock（配置线程可能正拿着它加载模型）。
+        val giveUp = body(bus, "fun abandonAiDenoiser()", "fun aiDenoiserLatency()")
+        assertTrue(giveUp.contains("gtcrnEnabled = false") && !giveUp.contains("synchronized") && !giveUp.contains(".clear()"))
+        val capture = body(src("AppAudioPreview.kt"), "val capture = Thread({", "val playback = Thread({")
+        assertTrue(capture.contains("AudioMixBus.abandonAiDenoiser()"))
+        assertFalse(capture.contains("AudioMixBus.disableGtcrn()"))
+        assertTrue("出过错的句柄重新启用时换新", bus.contains("if (gtcrnSlot.use { !it.failed } != true) gtcrnSlot.install("))
         val vad = body(bus, "fun loadVadModel(", "fun requestSessionReset()")
         assertTrue(vad.contains("vadSlot.install(adapter)"))
         assertFalse("IO 线程不得直接 close 旧 VAD 或同步重置门控", vad.contains(".close()") || vad.contains("installPredictor"))
@@ -109,5 +118,17 @@ class RealtimeThreadIsolationSourceGuardTest {
         val bus = src("AudioMixBus.kt")
         val reset = body(bus, "fun requestSessionReset() {", "}")
         assertTrue(reset.contains("vad.requestReset()") && reset.contains("ambient.requestReset()") && reset.contains("dpdfReset.request()"))
+        assertTrue("上一次会话停在 AI 降噪里的声音不能带进下一次", reset.contains("gtcrnReset.request()"))
+    }
+
+    /** T-130：三种降噪的输出都比原声晚，环境音必须按各自的延迟配对，否则会混进没变声的原声。 */
+    @Test fun ambienceIsPairedWithEachDenoisersOwnDelay() {
+        val capture = body(src("AppAudioPreview.kt"), "val capture = Thread({", "val playback = Thread({")
+        assertTrue(capture.contains("AudioMixBus.captureRawResidual(rawCopy, n, gtcrnOut, n, AudioMixBus.aiDenoiserLatency())"))
+        assertTrue(capture.contains("AudioMixBus.captureRawResidual(rawCopy, n, rnnOut, m, RNNoiseDenoiser.LATENCY_SAMPLES)"))
+        assertEquals("没有第三处不带延迟的调用", 2, Regex("captureRawResidual\\(").findAll(capture).count())
+        val latency = body(src("AudioMixBus.kt"), "fun aiDenoiserLatency()", "fun flushDpdf(")
+        assertTrue(latency.contains("if (dpdfActive)") && latency.contains("DpdfDenoiser.LATENCY_SAMPLES") && latency.contains("GtcrnDenoiser.LATENCY_SAMPLES"))
+        assertTrue("换回轻度降噪前先清掉停在里面的旧声音", capture.contains("if (rnnStale) { rnn.reset(); rnnStale = false }"))
     }
 }

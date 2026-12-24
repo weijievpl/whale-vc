@@ -88,6 +88,23 @@ class RnnoiseSourceBuildGuardTest {
             assertTrue(jni.contains("Java_com_rvc_app_RNNoiseDenoiser_$name(JNIEnv *env, jobject thiz, jlong ptr"))
         }
         assertEquals(480, RNNoiseDenoiser.FRAME_SIZE)
+    }
+
+    /**
+     * T-130：环境音要按降噪延迟对齐，这个延迟由随包的 C 源码决定。
+     * 分析窗 = 上一帧 + 这一帧（晚一帧）；合成用的是上一次的频谱 delayed_X（再晚一帧）。升级 RNNoise 时在这里先红。
+     */
+    @Test
+    fun theOutputIsExactlyTwoFramesLate() {
+        val denoise = text("src/main/cpp/third_party/rnnoise/src/denoise.c")
+        assertTrue(denoise.contains("RNN_COPY(x, st->analysis_mem, FRAME_SIZE);"))
+        assertTrue(denoise.contains("for (i=0;i<FRAME_SIZE;i++) x[FRAME_SIZE + i] = in[i];"))
+        assertTrue(denoise.contains("for (i=0;i<FRAME_SIZE;i++) out[i] = x[i] + st->synthesis_mem[i];"))
+        val process = denoise.substringAfter("float rnnoise_process_frame(")
+        val synthesis = process.indexOf("frame_synthesis(st, out, st->delayed_X);")
+        val remember = process.indexOf("RNN_COPY(st->delayed_X, X, FREQ_SIZE);")
+        assertTrue("先用上一次的频谱合成，再记住这一次的", synthesis in 0 until remember)
+        assertEquals(2 * 480, RNNoiseDenoiser.LATENCY_SAMPLES)
         assertTrue(jni.contains("#define FRAME 480"))
     }
 

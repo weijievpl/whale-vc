@@ -40,6 +40,7 @@ object AudioMixBus {
     private val dpdfSlot = QuiescentSlot<com.rvc.app.nativeengine.DpdfDenoiser> { closeLater(it) }
     private val vadSlot = QuiescentSlot<com.rvc.app.nativeengine.SileroVadOrtAdapter> { closeLater(it) }
     private val dpdfReset = ResetRequest()
+    private val gtcrnReset = ResetRequest()
 
     init {
         // VAD 只安装一次“借用槽位”的谓词；换模型 = 替换槽内句柄，不再从 IO 线程调用 installPredictor()/reset()。
@@ -62,7 +63,9 @@ object AudioMixBus {
 
     fun enableGtcrn(model: java.io.File) = synchronized(configLock) {
         require(com.rvc.app.nativeengine.GtcrnAssets.isVerified(model)) { "GTCRN 模型未通过 SHA-256 验签" }
-        if (!gtcrnSlot.isPresent()) gtcrnSlot.install(com.rvc.app.nativeengine.GtcrnDenoiser(model))
+        // 出过错的那一份不能接着用；还好着的留用，只是忘掉上次停在里面的声音。
+        if (gtcrnSlot.use { !it.failed } != true) gtcrnSlot.install(com.rvc.app.nativeengine.GtcrnDenoiser(model))
+        gtcrnReset.request()
         dpdfActive = false
         dpdfSlot.clear()
         gtcrnEnabled = true
@@ -94,9 +97,16 @@ object AudioMixBus {
                 d.process48k(input, output, count)
             } == true
         } else {
-            gtcrnSlot.use { it.process48k(input, output, count) } == true
+            gtcrnSlot.use { g ->
+                if (gtcrnReset.consume()) g.reset()
+                g.process48k(input, output, count)
+            } == true
         }
     }
+    /** 采集线程：这一块 AI 降噪没处理成，先停用。只改标志，不等配置锁；出错的句柄留到下次启用时换掉。 */
+    fun abandonAiDenoiser() { gtcrnEnabled = false }
+    /** 正在用的 AI 降噪，输出比原声晚多少个 48 kHz 样本。 */
+    fun aiDenoiserLatency(): Int = if (dpdfActive) com.rvc.app.nativeengine.DpdfDenoiser.LATENCY_SAMPLES else com.rvc.app.nativeengine.GtcrnDenoiser.LATENCY_SAMPLES
     fun flushDpdf(output: FloatArray): Int = if (dpdfActive) dpdfSlot.use { it.flush(output) } ?: 0 else 0
     fun isDpdfActive(): Boolean = dpdfActive
     /** 请求重置 DPDF 流状态：由采集线程在下一块处理前应用（不在调用线程直接改写推理状态）。 */
@@ -124,17 +134,18 @@ object AudioMixBus {
 
     /**
      * PR-D3C：会话边界重置（只由当前 owner 会话调用：AppAudioPreview 认领 / owner 门控释放时）。
-     * 只发请求，VAD / ambient / DPDF 由各自唯一写者在块边界应用，旧会话迟到也无法同步改写新会话的状态。
+     * 只发请求，VAD / ambient / 两种 AI 降噪由各自唯一写者在块边界应用，旧会话迟到也无法同步改写新会话的状态。
      */
     fun requestSessionReset() {
         vad.requestReset()
         ambient.requestReset()
         dpdfReset.request()
+        gtcrnReset.request()
         playbackLimiter.requestReset()
     }
     fun captureVadInPlace(buffer:FloatArray,length:Int):Boolean=vad.process48kInPlace(buffer,length)
-    fun captureRawResidual(raw: FloatArray, rawCount: Int, denoised: FloatArray, denoisedCount: Int) =
-        ambient.capturePair(raw, rawCount, denoised, denoisedCount)
+    fun captureRawResidual(raw: FloatArray, rawCount: Int, denoised: FloatArray, denoisedCount: Int, latencySamples: Int) =
+        ambient.capturePair(raw, rawCount, denoised, denoisedCount, latencySamples)
     fun mixInPlace(buffer: FloatArray, length: Int, lagP50Ms:Long=this.lagP50Ms) {
         this.lagP50Ms=lagP50Ms
         ambient.mixInPlace(buffer, length, lagP50Ms)

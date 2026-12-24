@@ -62,6 +62,9 @@ class RNNoiseDenoiser {
         /** RNNoise v0.2 帧长：480 样本 @48kHz（10ms）。 */
         const val FRAME_SIZE = 480
 
+        /** 输出比输入晚两帧（20 ms）：分析窗跨前后两帧，v0.2 的网络又多看一帧再给出增益（denoise.c 的 delayed_X）。 */
+        const val LATENCY_SAMPLES = 2 * FRAME_SIZE
+
         @Volatile private var loaded = false
 
         fun load(): Boolean =

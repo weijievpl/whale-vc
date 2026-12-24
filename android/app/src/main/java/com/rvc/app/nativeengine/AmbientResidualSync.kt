@@ -10,10 +10,11 @@ import kotlin.math.cos
 /** Zero-allocations-on-playback residual ambience delay alignment. Capture owner calls capturePair. */
 class AmbientResidualSync(private val sampleRate: Int = 48_000, ringSeconds: Int = 2) {
     private val ring=FloatArray(sampleRate*ringSeconds)
-    private val pendingRaw=FloatArray(4096)
-    private val pendingDenoised=FloatArray(4096)
-    private var pendingRawLen=0
-    private var pendingDenoisedLen=0
+    /** 最近的原声。降噪输出晚到多少，就回头取多早的原声来减。 */
+    private val voice=FloatArray(VOICE_SIZE)
+    private var voiceAt=0L
+    private var denoisedAt=0L
+    private var latency=0
     @Volatile private var writePos=0L
     @Volatile var percent=0f
         set(value){field=value.coerceIn(0f,.30f)}
@@ -34,32 +35,28 @@ class AmbientResidualSync(private val sampleRate: Int = 48_000, ringSeconds: Int
     private var playbackEpoch=0
     fun requestReset(){resetRequested.incrementAndGet()}
 
-    /** Called on capture thread before RNNoise mutates raw. Pairs only matching sample spans. */
-    fun capturePair(raw:FloatArray, rawLength:Int, denoised:FloatArray, denoisedLength:Int) {
-        require(rawLength in 0..raw.size && denoisedLength in 0..denoised.size)
+    /**
+     * 采集线程每块调用一次：环境音 = 原声 − 降噪后的声音，两边必须是同一时刻。
+     *
+     * [latencySamples] 是降噪输出比原声晚的样本数。旧写法按到达顺序直接相减，三种降噪都晚 20–33 ms，
+     * 减不掉的不是环境音，而是整段没变声的原声：开了环境音，对方会隐约听到你本来的嗓音。
+     * 降噪还没攒满一帧时 [denoisedLength] 为 0，原声先存着，等结果到了再配对。
+     */
+    fun capturePair(raw:FloatArray, rawLength:Int, denoised:FloatArray, denoisedLength:Int, latencySamples:Int=0) {
+        require(rawLength in 0..raw.size && denoisedLength in 0..denoised.size && latencySamples in 0..MAX_LATENCY)
         val pending=resetRequested.get()
         if(pending!=resetApplied){
             resetApplied=pending
-            pendingRawLen=0;pendingDenoisedLen=0;ring.fill(0f);writePos=0;epoch++
+            clearCapture();epoch++
         }
-        if(denoisedLength==0) {
-            val take=minOf(rawLength,pendingRaw.size-pendingRawLen)
-            raw.copyInto(pendingRaw,pendingRawLen,0,take);pendingRawLen+=take
-            return
+        // 中途换了一种降噪：之前没配上的尾巴作废，从这一块重新对齐。
+        if(latencySamples!=latency){latency=latencySamples;denoisedAt=voiceAt}
+        for(i in 0 until rawLength){voice[(voiceAt and VOICE_MASK).toInt()]=raw[i];voiceAt++}
+        for(i in 0 until denoisedLength) {
+            val source=denoisedAt-latency
+            val r=if(source>=0L && source<voiceAt) voice[(source and VOICE_MASK).toInt()] else 0f
+            ring[(writePos%ring.size).toInt()]=r-denoised[i];writePos++;denoisedAt++
         }
-        val rawTotal=pendingRawLen+rawLength
-        val denTotal=pendingDenoisedLen+denoisedLength
-        val paired=minOf(rawTotal,denTotal)
-        for(i in 0 until paired) {
-            val r=if(i<pendingRawLen) pendingRaw[i] else raw[i-pendingRawLen]
-            val d=if(i<pendingDenoisedLen) pendingDenoised[i] else denoised[i-pendingDenoisedLen]
-            ring[(writePos%ring.size).toInt()]=r-d;writePos++
-        }
-        val rawRemain=rawTotal-paired
-        val denRemain=denTotal-paired
-        for(i in 0 until rawRemain) pendingRaw[i]=if(paired+i<pendingRawLen) pendingRaw[paired+i] else raw[paired+i-pendingRawLen]
-        for(i in 0 until denRemain) pendingDenoised[i]=if(paired+i<pendingDenoisedLen) pendingDenoised[paired+i] else denoised[paired+i-pendingDenoisedLen]
-        pendingRawLen=rawRemain.coerceAtMost(pendingRaw.size);pendingDenoisedLen=denRemain.coerceAtMost(pendingDenoised.size)
     }
 
     /** rvc-playback sole-writer hook; no allocation/IO/StateFlow. */
@@ -87,6 +84,14 @@ class AmbientResidualSync(private val sampleRate: Int = 48_000, ringSeconds: Int
             playBuf[i]+=residual*amount
         }
     }
-    fun reset(){pendingRawLen=0;pendingDenoisedLen=0;writePos=0;activeDelay=0;targetDelay=0;oldDelay=0;xfadeRemaining=0;ring.fill(0f)}
-    internal fun pendingLengths()=pendingRawLen to pendingDenoisedLen
+    fun reset(){clearCapture();activeDelay=0;targetDelay=0;oldDelay=0;xfadeRemaining=0}
+    private fun clearCapture(){voice.fill(0f);voiceAt=0;denoisedAt=0;ring.fill(0f);writePos=0}
+    /** 还没等到降噪结果的原声样本数。 */
+    internal fun pendingRaw():Int=(voiceAt-denoisedAt).toInt()
+    companion object {
+        private const val VOICE_SIZE=8192
+        private const val VOICE_MASK=VOICE_SIZE-1L
+        /** 余下的一半留给还没配对的样本和当前这一块。 */
+        const val MAX_LATENCY=VOICE_SIZE/2
+    }
 }
