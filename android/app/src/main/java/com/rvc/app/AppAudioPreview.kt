@@ -688,7 +688,8 @@ object AppAudioPreview {
                     }
                     built
                 }
-                val openLocalRecord: () -> AudioRecord = { openRecordOn(preferredInput) }
+                // T-130：连着蓝牙时手机麦克风可能被占住、读到的全是零；占住过之后再开本地录音都指定手机自己的麦克风。
+                val bluetoothMic = BluetoothMicGuard()
                 // PR-D3B：输入路由丢失后的受控重建 —— 仍在的用户首选输入 > 内置麦 > 平台默认路由。
                 val openRecoveryRecord: () -> AudioRecord = {
                     val inputs = runCatching {
@@ -697,11 +698,14 @@ object AppAudioPreview {
                     }.getOrNull().orEmpty()
                     val pickedId = InputRouteRecoveryPolicy.pickRecoveryInput(
                         inputs.map { InputCandidate(it.id, it.type, it.isSource) },
-                        selectedCaptureId,
+                        if (bluetoothMic.phoneMicOnly) -1 else selectedCaptureId,
                     )
                     val target = inputs.firstOrNull { it.id == pickedId }
                     core.logNative("[route-recover] 重建采集路由 → ${target?.let { "${it.id}/${it.type}/${it.productName}" } ?: "平台默认"}")
                     openRecordOn(target)
+                }
+                val openLocalRecord: () -> AudioRecord = {
+                    if (bluetoothMic.phoneMicOnly) openRecoveryRecord() else openRecordOn(preferredInput)
                 }
                 val watchedInputIds = java.util.concurrent.atomic.AtomicReference<Set<Int>>(emptySet())
                 val noteCaptureRoute: (AudioRecord) -> Unit = { r ->
@@ -996,9 +1000,15 @@ object AppAudioPreview {
                 // 与输出侧“耳机拔出变吵”静音广播（LocalAudioOutputMonitor）完全解耦。
                 val routeRecovery = InputRouteRecoveryPolicy()
                 val callback = object : android.media.AudioDeviceCallback() {
+                    // 注册时系统会先把已经连着的设备整个报一遍，开变声之前就连上的蓝牙也算数。
+                    override fun onAudioDevicesAdded(addedDevices: Array<out android.media.AudioDeviceInfo>?) {
+                        bluetoothMic.onDevicesAdded(addedDevices.orEmpty().map { InputCandidate(it.id, it.type, it.isSource) })
+                    }
+
                     override fun onAudioDevicesRemoved(removedDevices: Array<out android.media.AudioDeviceInfo>?) {
-                        if (tripleSession.stopping || !PreviewSession.isOwner(sid) || PreviewSession.isStopped(sid)) return
                         val removed = removedDevices.orEmpty().map { InputCandidate(it.id, it.type, it.isSource) }
+                        bluetoothMic.onDevicesRemoved(removed)
+                        if (tripleSession.stopping || !PreviewSession.isOwner(sid) || PreviewSession.isStopped(sid)) return
                         if (routeRecovery.onInputDevicesRemoved(removed, watchedInputIds.get(), SystemClock.elapsedRealtime())) {
                             runCatching { core.logNative("[route-recover] 输入设备已移除：${removed.filter { it.isSource }.joinToString { "${it.id}/${it.type}" }}，${InputRouteRecoveryPolicy.DEBOUNCE_MS}ms 防抖后重建采集") }
                         }
@@ -1012,7 +1022,7 @@ object AppAudioPreview {
                 runTriplePipeline(
                     tripleSession, sid, rec, capSrc, openLocalRecord, track, oboeBridge, capIsFloat, rnn, rack,
                     core, context, onStatus, engine, tier.blockSamples, failed,
-                    routeRecovery, openRecoveryRecord, noteCaptureRoute,
+                    routeRecovery, openRecoveryRecord, noteCaptureRoute, bluetoothMic,
                 )
             } catch (t: Throwable) {
                 failed.set(true)
@@ -1174,6 +1184,7 @@ object AppAudioPreview {
         routeRecovery: InputRouteRecoveryPolicy,
         openRecoveryRecord: () -> AudioRecord,
         noteCaptureRoute: (AudioRecord) -> Unit,
+        bluetoothMic: BluetoothMicGuard,
     ) {
         sess.inputRate = INPUT_RATE
         sess.outputRate = OUTPUT_RATE
@@ -1282,6 +1293,9 @@ object AppAudioPreview {
             AudioMixBus.aiDenoiseLoad.reset()
             var usingShellMic = false
             var lastShellMicFailMs = 0L
+            // 「通话」录音源自带降噪，安静时本来就会给出全零，不能当成麦克风被占。
+            val localNoiseGated = capSrc == android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION
+            bluetoothMic.onInputOpened(noiseGated = localNoiseGated)
             // B06：shell 代际（读取线程按它拒收迟到包）；pending = 已启动 shell 麦、等首个有效包再交接。
             var shellGen = 0L
             var shellPending = false
@@ -1299,6 +1313,23 @@ object AppAudioPreview {
                 shellGen = 0L
                 shellPending = false
                 return queued
+            }
+
+            // 离开 shell 麦、回到本地录音。复审 #3：本地录音由控制线程重开并 owner 校验发布，优先于远端 stop，不等远端返回；
+            // 采集线程在结果出来前不读本地、不触发路由重建。控制线程不可用时交给路由重建兜底。
+            fun backToLocalMic() {
+                usingShellMic = false
+                val needLocal = activeLocalRecRef.get() == null
+                if (!dropShellMic(reopenLocal = needLocal) && needLocal) {
+                    routeRecovery.onRecorderLost(SystemClock.elapsedRealtime())
+                }
+                bluetoothMic.onInputOpened(noiseGated = localNoiseGated)
+                if (!shellSessionAlive()) return
+                AudioTimelineTelemetry.shared.updateSessionRuntimeFlags(
+                    captureSource = "${sourceName(capSrc)}($capSrc)",
+                    injectMode = VirtualMicEngine.currentMode.name,
+                    injectRunning = VirtualMicEngine.isRunning(),
+                )
             }
 
             // PR-D3B：输入路由丢失后的受控重建。只在本 capture 线程执行（单写者）；
@@ -1341,6 +1372,7 @@ object AppAudioPreview {
                 }
                 routeRecovery.onRebuildSucceeded()
                 noteCaptureRoute(fresh)
+                bluetoothMic.onInputOpened(noiseGated = localNoiseGated)
                 // 原 AEC 绑定在旧 audioSessionId 上。输出若已落到外放 / 听筒（例如蓝牙耳机断开），
                 // 新录音会话必须重新挂上回声消除，否则外放声音会被录回形成自激。
                 val outType = runCatching { track.routedDevice?.type ?: -1 }.getOrDefault(-1)
@@ -1355,7 +1387,7 @@ object AppAudioPreview {
                 }
                 val rd = runCatching { fresh.routedDevice }.getOrNull()
                 runCatching { core.logNative("[route-recover] 本地采集已重建：rec_dev=${rd?.type}/${rd?.productName} AEC=$speakerLike") }
-                onStatus("输入设备已变化，已自动切换到可用麦克风")
+                onStatus(if (bluetoothMic.suspect) BluetoothMicGuard.RETAKE_TEXT else "输入设备已变化，已自动切换到可用麦克风")
                 return true
             }
 
@@ -1399,6 +1431,9 @@ object AppAudioPreview {
                         if (shellReader.firstPacketReady(shellGen) && shellReader.hasPacket(shellGen)) {
                             usingShellMic = true
                             shellPending = false
+                            bluetoothMic.onInputOpened(
+                                noiseGated = shellStartedSource == android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                            )
                             // 只交换录音快照；stop / release 与登记表清理由控制线程做。
                             val oldLocal = activeLocalRecRef.getAndSet(null)
                             if (oldLocal != null && !shellControl.retireLocal(oldLocal)) activeLocalRecRef.set(oldLocal)
@@ -1440,20 +1475,9 @@ object AppAudioPreview {
                                 },
                             )
                         ) {
-                            usingShellMic = false
+                            backToLocalMic()
                             lastShellMicFailMs = SystemClock.elapsedRealtime()
-                            // 复审 #3：本地录音由控制线程重开并 owner 校验发布，优先于远端 stop，不等远端返回；
-                            // 采集线程在结果出来前不读本地、不触发路由重建。控制线程不可用时交给路由重建兜底。
-                            val needLocal = activeLocalRecRef.get() == null
-                            if (!dropShellMic(reopenLocal = needLocal) && needLocal) {
-                                routeRecovery.onRecorderLost(SystemClock.elapsedRealtime())
-                            }
                             if (sess.stopping || !PreviewSession.isOwner(sid) || PreviewSession.isStopped(sid)) break
-                            AudioTimelineTelemetry.shared.updateSessionRuntimeFlags(
-                                captureSource = "${sourceName(capSrc)}($capSrc)",
-                                injectMode = VirtualMicEngine.currentMode.name,
-                                injectRunning = VirtualMicEngine.isRunning(),
-                            )
                             core.logNative("[shell-mic] shell 采集已断开（rc=$pulled err=${shellReader.lastError}），已回退至 App 本地 AudioRecord")
                             continue
                         }
@@ -1513,9 +1537,33 @@ object AppAudioPreview {
                         releaseInjectAsync(
                             context, core,
                             "[input-dead] 连续 ${inputDeadFuse.consecutiveSilentBlocks} 个块麦克风全零",
-                            fuseGen, InputDeadFuse.INPUT_DEAD_REASON,
+                            fuseGen, if (bluetoothMic.suspect) BluetoothMicGuard.FUSE_REASON else InputDeadFuse.INPUT_DEAD_REASON,
                         )
-                        onStatus("麦克风连续 5 秒读到全零 —— 已自动关闭注入并恢复原始麦克风。")
+                        onStatus(
+                            if (bluetoothMic.suspect) BluetoothMicGuard.FUSE_REASON
+                            else "麦克风连续 5 秒读到全零 —— 已自动关闭注入并恢复原始麦克风。",
+                        )
+                    }
+                    // T-130：连着蓝牙、又不在通话，麦克风却全零：多半被蓝牙设备占住了，不等熔断先重新接管。
+                    // 这里只数块、换录音；系统状态由聚块线程去查。
+                    when (bluetoothMic.onBlock(isSilent = pk < 1e-4, samples = n)) {
+                        BluetoothMicGuard.Step.RETAKE -> {
+                            core.logNative("[bt-mic] 连着蓝牙、不在通话，麦克风全零 → 重新打开手机麦克风（${if (usingShellMic) "shell" else "本地"}）")
+                            if (usingShellMic) {
+                                onStatus(BluetoothMicGuard.RETAKE_TEXT)
+                                backToLocalMic()
+                                // 不是 shell 麦出错，不用等失败后的冷却：控制线程一空下来就重新接管。
+                                lastShellMicFailMs = 0L
+                            } else if (!rebuildLocalRecord()) {
+                                break
+                            }
+                            continue
+                        }
+                        BluetoothMicGuard.Step.TELL -> {
+                            core.logNative("[bt-mic] 重新打开手机麦克风后仍然全零")
+                            onStatus(BluetoothMicGuard.STILL_SILENT_TEXT)
+                        }
+                        BluetoothMicGuard.Step.NONE -> Unit
                     }
                     // T-117：正在回听，扬声器里的成品不能再被收进来变一次声。放在全零熔断之后（熔断只看真实输入）、
                     // 自激检测之前（回听的声音不算自激）。
@@ -1851,6 +1899,9 @@ object AppAudioPreview {
         val starveTimeoutNs = 5_000_000_000L
         try {
             while (!sess.stopping && PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid)) {
+                // T-130：采集线程说连着蓝牙却一直全零，请这里看一眼现场（系统查询不能放进采集 / 播放线程）。
+                val lookTicket = bluetoothMic.lookTicket()
+                if (lookTicket != 0) bluetoothMic.answer(lookTicket, lookAtSilentMic(context, activeLocalRecRef.get()))
                 val nowNs = SystemClock.elapsedRealtimeNanos()
                 val producedNow = engineProduced
                 if (producedNow != lastOutputCount) {
@@ -1892,6 +1943,25 @@ object AppAudioPreview {
             sess.stopping = true
             sess.interruptAndUnpark()
         }
+    }
+
+    /** 连着蓝牙时麦克风全零：是不是在通话、录音有没有被系统静音、走的哪个麦克风、蓝牙通话链路开没开。 */
+    private fun lookAtSilentMic(context: Context, local: AudioRecord?): Int {
+        val am = context.getSystemService(AudioManager::class.java)
+        val callDevice = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { am?.communicationDevice?.type }.getOrNull()
+        } else {
+            null
+        }
+        @Suppress("DEPRECATION")
+        val scoOn = runCatching { am?.isBluetoothScoOn }.getOrNull() == true
+        return BluetoothMicGuard.sceneOf(
+            inCall = CallMode.isCall(runCatching { am?.mode }.getOrNull() ?: AudioManager.MODE_NORMAL),
+            silencedBySystem = runCatching { local?.activeRecordingConfiguration?.isClientSilenced }.getOrNull() == true,
+            routedType = runCatching { local?.routedDevice?.type }.getOrNull(),
+            callDeviceType = callDevice,
+            scoOn = scoOn,
+        )
     }
 
     private fun signalTripleFatal(

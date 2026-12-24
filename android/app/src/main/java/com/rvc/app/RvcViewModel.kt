@@ -4632,10 +4632,19 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile private var arbiterEventDriven = false
     /** 【性能 P8】上一次成功读到的录音活动里是否有注入目标。 */
     @Volatile private var arbiterSawTargets = false
+    /** T-130：连发语音时缓一缓再接管；[takeoverHeld] = 正缓着，提示只弹一次。 */
+    private val takeoverHold = InjectTakeoverHold()
+    @Volatile private var takeoverHeld = false
+
+    private fun phoneInCallMode(): Boolean {
+        val am = getApplication<Application>().getSystemService(android.media.AudioManager::class.java)
+        return CallMode.isCall(runCatching { am?.mode }.getOrNull() ?: android.media.AudioManager.MODE_NORMAL)
+    }
 
     /**
      * 读一次录音活动 → 决策 → 执行。
-     * 返回 null = 读不到（调度器稍后重试）；[InjectArbiterPacer.NO_CLOSE_DUE] = 不在冷却；≥0 = 冷却还剩多久到期。
+     * 返回 null = 读不到（调度器稍后重试）；[InjectArbiterPacer.NO_CLOSE_DUE] = 不用提前再读；
+     * ≥0 = 过多久该再读一次（冷却到期该关闭，或正缓着接管）。
      */
     private suspend fun tickArbiter(): Long? = withContext(Dispatchers.IO) {
         val selfUid = getApplication<Application>().applicationInfo.uid
@@ -4657,6 +4666,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             nowMs = System.currentTimeMillis(),
         )
         arbiterSawTargets = targets.isNotEmpty()
+        val uptimeMs = android.os.SystemClock.elapsedRealtime()
+        takeoverHold.observe(targets, uptimeMs)
         _injectTargetsLive.value = targets.map {
             it.pkg.ifEmpty { "uid=${it.uid}" } + "（${it.src}）"
         }
@@ -4672,7 +4683,21 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             nowMs = System.currentTimeMillis(),
             lastActiveMs = lastActiveMs,
             userOwned = open && !arbiterOwnsInjection,
+            routedByUid = VirtualMicEngine.currentMode == InjectMode.SHIZUKU,
         )
+        if (action is InjectArbiter.Action.Open) {
+            // T-130：目标刚录完又在通话模式里开录（典型是 QQ 连发语音），现在拆 / 建注入会打断它的录音，先缓一缓。
+            val holdMs = takeoverHold.remainingMs(action.targetUids, phoneInCallMode(), uptimeMs)
+            if (holdMs > 0L) {
+                if (!takeoverHeld) {
+                    takeoverHeld = true
+                    _notice.value = InjectTakeoverHold.NOTICE
+                    debugLog("[arbiter] ${action.reason}，但目标刚停过录音且在通话模式 → 最多再等 ${holdMs}ms 接管")
+                }
+                return@withContext minOf(holdMs, InjectTakeoverHold.RECHECK_MS)
+            }
+        }
+        takeoverHeld = false
         when (action) {
             is InjectArbiter.Action.Open -> {
                 if (open) {
