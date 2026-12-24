@@ -43,6 +43,7 @@ class ApplioImportTest {
         for (speakers in listOf(1, 4, 109, 130)) {
             withPth(mapOf("weight" to mapOf("emb_g.weight" to PthFixture.noise(speakers, 256)))) { p ->
                 assertEquals(speakers, PthImport.info(p).speakers)
+                assertEquals("109 行是 RVC 的固定表，说不出训练了几个人", if (speakers == 109) 0 else speakers, PthImport.info(p).trained)
                 val table = read(p, wanted).values.single()
                 assertEquals(109 * 256, table.size)
                 fun row(i: Int) = table.copyOfRange(i * 256, (i + 1) * 256)

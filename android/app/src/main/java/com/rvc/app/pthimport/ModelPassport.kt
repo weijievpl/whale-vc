@@ -1,0 +1,109 @@
+/*
+ * Copyright (C) 2026 WhaleVC contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+package com.rvc.app.pthimport
+
+import com.rvc.app.ArchivePathSafety
+import com.rvc.app.nativeengine.FaissIvfIndex
+import java.io.File
+import java.util.Locale
+import org.json.JSONObject
+
+/**
+ * T-133：模型体检身份证——一份模型是什么结构、哪些参数对它有用（纯 JVM）。
+ *
+ * 导入时从张量形状和配置里读出来，随角色包记进 manifest；索引条数每次从索引文件头现读。
+ * 内置音色和旧版导入的没有这份记录：它们都是带音高的标准声码器，这两项仍然确定；说话人和特征模型就不显示，不猜。
+ */
+data class ModelPassport(
+    val version: String,
+    val sampleRate: Int,
+    val pitched: Boolean = true,
+    val vocoder: String = PthTraits.STANDARD_VOCODER,
+    /** 训练了几个人；0 = 文件没写明。 */
+    val speakers: Int = 0,
+    val embedder: String? = null,
+    /** 索引里的特征条数；0 = 没有索引，-1 = 文件读不出来。 */
+    val indexVectors: Int = 0,
+    /** 导入时记过体检结果；内置音色和旧版导入的没有。 */
+    val recorded: Boolean = true,
+) {
+    data class Row(val label: String, val value: String, val note: String? = null)
+
+    /** 一行说完，转换进度里用。 */
+    fun brief(): String = listOf("RVC $version", rate(), if (pitched) "有音高" else "没有音高", vocoder).joinToString(" · ")
+
+    /** 能不能用，哪些参数对它不起作用。 */
+    fun verdict(): String {
+        val idle = listOfNotNull("移调".takeIf { !pitched }, "音色度".takeIf { indexVectors <= 0 }, "辅音保护".takeIf { indexVectors <= 0 })
+        return if (idle.isEmpty()) "可以正常使用，全部参数都起作用" else "可以正常使用，${idle.joinToString("、")}对它不起作用"
+    }
+
+    fun rows(): List<Row> = buildList {
+        add(Row("版本", "RVC $version", if (version == "v1") "256 维特征" else "768 维特征"))
+        add(Row("训练采样率", rate(), "变声时统一输出 48 kHz"))
+        add(if (pitched) Row("音高", "有", "可以移调") else Row("音高", "没有", "语调由模型决定，不能移调"))
+        add(Row("声码器", vocoder))
+        if (recorded) {
+            add(Row("说话人", if (speakers > 0) "$speakers 个" else "没写明", if (speakers == 1) null else "固定用第 1 个"))
+            add(embedderRow())
+        }
+        add(
+            when {
+                indexVectors > 0 -> Row("检索索引", String.format(Locale.ROOT, "%,d 条", indexVectors))
+                indexVectors == 0 -> Row("检索索引", "没有", "导入时选上 .index 才有音色度可调")
+                else -> Row("检索索引", "读不出来", "删除后重新导入可以修复")
+            },
+        )
+    }
+
+    private fun rate(): String = "${sampleRate / 1000} kHz"
+
+    private fun embedderRow(): Row = when {
+        embedder == null -> Row("特征模型", "没写明", "按 ContentVec 处理")
+        embedder.lowercase(Locale.ROOT).replace('-', '_') in contentVec -> Row("特征模型", "ContentVec")
+        else -> Row("特征模型", embedder, "不是 ContentVec 时，咬字可能不清楚")
+    }
+
+    companion object {
+        /** manifest 里放体检记录的键；版本和采样率 manifest 本来就有。 */
+        const val KEY = "traits"
+        private val contentVec = setOf("contentvec", "contentvec_base", "hubert", "hubert_base")
+
+        fun of(info: PthImport.Info): ModelPassport = ModelPassport(
+            info.version, info.sr, pitched = info.f0 != 0, vocoder = info.vocoder, speakers = info.trained, embedder = info.embedder,
+        )
+
+        fun record(info: PthImport.Info): JSONObject = JSONObject().apply {
+            put("f0", info.f0)
+            put("vocoder", info.vocoder)
+            put("speakers", info.trained)
+            info.embedder?.let { put("embedder", it) }
+        }
+
+        /** 从角色包的 manifest 里读（字段和引擎打开角色时读的一样）。旧格式的角色，或者版本、采样率写得不对的，返回 null。 */
+        fun read(manifest: JSONObject, dir: File): ModelPassport? {
+            if (manifest.optString("runtime") != "stream-qdq") return null
+            val version = "v" + (manifest.opt("rvc_version") ?: manifest.opt("version") ?: 2).toString().removePrefix("v")
+            val sampleRate = manifest.optInt("sr")
+            if (TemplateFit.base(version, sampleRate) !in TemplateFit.templates) return null
+            val traits = manifest.optJSONObject(KEY)
+            val index = manifest.optString("index")
+            return ModelPassport(
+                version = version,
+                sampleRate = sampleRate,
+                pitched = traits == null || traits.optInt("f0", 1) != 0,
+                vocoder = traits?.optString("vocoder").orEmpty().ifEmpty { PthTraits.STANDARD_VOCODER },
+                speakers = traits?.optInt("speakers") ?: 0,
+                embedder = traits?.optString("embedder").orEmpty().ifEmpty { null },
+                indexVectors = if (index.isEmpty()) 0 else vectorsIn(dir, index),
+                recorded = traits != null,
+            )
+        }
+
+        private fun vectorsIn(dir: File, index: String): Int = runCatching {
+            FaissIvfIndex.vectorCount(ArchivePathSafety.resolveContained(dir, ArchivePathSafety.validateRelativePath(index)))
+        }.getOrDefault(-1)
+    }
+}

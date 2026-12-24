@@ -12,8 +12,12 @@ import java.util.Locale
  * 当前音色的参数不再是三颗胶囊，而是一行纯文字。
  */
 object BusHomeCopy {
-    fun paramsLine(key: Int, indexRate: Float, rmsMix: Float): String =
-        "音调 ${signed(key)} · 音色度 ${percent(indexRate)} · 音量比 ${percent(rmsMix)}"
+    /** 对当前音色不起作用的那一项传 null，不显示。 */
+    fun paramsLine(key: Int?, indexRate: Float?, rmsMix: Float): String = listOfNotNull(
+        key?.let { "音调 ${signed(it)}" },
+        indexRate?.let { "音色度 ${percent(it)}" },
+        "音量比 ${percent(rmsMix)}",
+    ).joinToString(" · ")
 
     /** 【T-119】主卡音色名下面一行：现在用哪一档、耳返开没开。参数本身已在下面的三支滑杆里。 */
     fun tierLine(tierPref: String, earback: Boolean): String =

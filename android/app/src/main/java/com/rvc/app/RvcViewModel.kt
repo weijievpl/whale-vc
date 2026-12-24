@@ -812,6 +812,19 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Select a native stream-qdq role; legacy role data remains visible but cannot run in M3. */
+    // T-133：刚导入的音色，音色库据此弹出它的体检身份证。
+    private val _importedVoice = MutableStateFlow<RoleInfo?>(null)
+    val importedVoice: StateFlow<RoleInfo?> = _importedVoice.asStateFlow()
+
+    /** 要先刷新过角色列表。 */
+    fun showImported(roleId: String) {
+        _importedVoice.value = _roles.value.firstOrNull { it.modelId == roleId && it.passport != null }
+    }
+
+    fun dismissImported() {
+        _importedVoice.value = null
+    }
+
     fun setCurrentRole(id: String) {
         if (roleDeletionInProgress) {
             _notice.value = "角色删除停机事务进行中，请稍后再切换"
@@ -1030,7 +1043,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 if (result != null) {
-                    refreshRoles(); refreshSharedStatus()
+                    refreshRoles().join(); refreshSharedStatus()
+                    showImported(result.first)
                     _importResult.value = "音色已导入：${result.first}（端上直导 · 可在模型页选用）" + (result.second?.let { "；$it" } ?: "")
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -1108,7 +1122,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 .onSuccess { index = it }
                 .onFailure { warning = "索引未关联：${it.message ?: "格式不支持"}" }
         }
-        val finalId = RoleManager.registerImportedRole(core.filesDir, converted.vid, converted.generatorStd, converted.generatorB50, index, converted.sr, converted.version, true, converted.outputSampleRates)
+        val finalId = RoleManager.registerImportedRole(core.filesDir, converted.vid, converted.generatorStd, converted.generatorB50, index, converted.sr, converted.version, true, converted.outputSampleRates, converted.info)
         // T-107 F1：缓存只认注册事务确认的最终角色（复用 / 重名另存后的 ID）。
         converted.buildKey?.let { PthInstall.bindFinal(it, finalId) }
         stage("导入完成", 100)
@@ -3782,7 +3796,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      * 返回当前模型的参考档案（供面板刷新显示）。
      */
     fun applyTargetRange(targetHz: Float): RoleReferenceProfiler.Profile? {
-        if (!targetHz.isFinite() || targetHz !in 70f..500f) return null
+        if (!targetHz.isFinite() || targetHz !in 70f..500f || refusePitchless()) return null
         val mid = _currentRoleId.value
         val dir = _roles.value.firstOrNull { it.modelId == mid }?.dir
         val existing = dir?.let { d -> runCatching { RoleReferenceProfiler.read(d) }.getOrNull() }
@@ -3814,8 +3828,18 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         return dir?.let { d -> runCatching { RoleReferenceProfiler.read(d) }.getOrNull() }
     }
 
+    private fun pitched(mid: String?): Boolean = _roles.value.firstOrNull { it.modelId == mid }?.pitched != false
+
+    /** T-133：当前模型没有音高时，只为移调的一键操作不假装生效，说明原因。 */
+    private fun refusePitchless(): Boolean {
+        if (pitched(_currentRoleId.value)) return false
+        _notice.value = "当前模型没有音高，语调由模型决定，不能移调"
+        return true
+    }
+
     /** 【声学 C2】用户点「按声纹贴合」：按个人声纹把当前模型的移调对准模型参考音高（显式操作）。 */
     fun applyProfileFitToCurrentModel() {
+        if (refusePitchless()) return
         val profile = _voiceProfile.value ?: run { _notice.value = "先在声纹标定卡对着麦克风做「5 秒快标」建立个人声纹"; return }
         val ref = currentRoleRefF0() ?: run { _notice.value = "当前模型还没有参考音：在声纹标定卡「为当前模型导入参考音」后再试"; return }
         val pitch = com.rvc.app.audio.ModelVoiceCard.autoPitch(profile, ref) ?: return
@@ -3843,6 +3867,12 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             applyVoiceHint(hint)
             _notice.value = RackGuidePolicy.explainKeptPitch(scene)
             return _debugKey.value.toIntOrNull() ?: 0
+        }
+        if (!pitched(_currentRoleId.value)) {
+            applyRackPreset(scene)
+            applyVoiceHint(hint)
+            _notice.value = RackGuidePolicy.explainPitchless(scene)
+            return null
         }
         val calibration = _lastCalibration.value?.takeIf { it.voicedFrames > 0 }
         // 【声学 C1】本次没录但有保存的声纹档案：用档案音高中位对准当前角色的参考音高。
@@ -4023,7 +4053,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val displayName = _roles.value.firstOrNull { it.modelId == mid }?.name
         val preset = PresetStore.resolve(getApplication(), mid, displayName)
         // 【声学 C2】自动移调：用户手动预设 > 个人声纹对准模型参考音高 > 其他预设 / 文件名提示。
-        val auto = if (preset.source == "user") null else com.rvc.app.audio.ModelVoiceCard.autoPitch(_voiceProfile.value, roleRefF0(mid))
+        // T-133：没有音高的模型不能移调，不报「已自动移调」。
+        val pitched = pitched(mid)
+        val auto = if (preset.source == "user") null else com.rvc.app.audio.ModelVoiceCard.autoPitch(_voiceProfile.value, roleRefF0(mid)).takeIf { pitched }
         _debugKey.value = (auto ?: preset.key).toString()
         _debugProt.value = VoiceParamText.format(
             if (preset.source == "user" || kind == com.rvc.app.audio.ModelVoiceCard.Kind.GENERIC) preset.prot else card.protect,
@@ -4031,7 +4063,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         if (auto != null) {
             val sign = if (auto >= 0) "+" else ""
             _notice.value = "已按你的声纹为「${kind.label}」自动移调 ${sign}${auto} 半音（手动调整后以你为准）"
-        } else if (preset.source == "filename") {
+        } else if (preset.source == "filename" && pitched) {
             val sign = if (preset.key >= 0) "+" else ""
             _notice.value = "已从模型名自动识别变调 ${sign}${preset.key} 半音（手动调整后自动记住）"
         }

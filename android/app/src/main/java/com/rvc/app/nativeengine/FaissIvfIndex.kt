@@ -195,6 +195,14 @@ internal class FaissIvfIndex private constructor(
     companion object {
         private val MAGIC = "ATRIIDX1".toByteArray(Charsets.US_ASCII)
 
+        /** T-133：只读文件头，看索引里有几条特征；不是这种文件就抛异常。 */
+        fun vectorCount(file: File): Int {
+            val head = ByteArray(20)
+            java.io.DataInputStream(file.inputStream()).use { it.readFully(head) }
+            require(head.copyOf(MAGIC.size).contentEquals(MAGIC)) { "不是 ATRIIDX1 格式: ${file.name}" }
+            return ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN).getInt(16)
+        }
+
         /**
          * 分块读（MicMask alpha.27 起；PR #3 同样改为分块并加了长度/倒排表/编号校验）：不再把整个文件读进一个 ByteBuffer 再拷一遍
          * （峰值约 2× 文件大小，且文件 > 2 GB 时 size.toInt() 溢出）。[expectedDim] 非空时校验维度与模型一致。

@@ -31,6 +31,8 @@ data class PthImportResult(
     val outputSampleRates: Map<String, Int> = emptyMap(),
     /** T-107 F1：本次导入的内容身份；注册确认最终角色 ID 后用 [PthInstall.bindFinal] 绑定。 */
     val buildKey: BuildKey? = null,
+    /** T-133：原模型的结构，注册时记进 manifest，见 [ModelPassport]。 */
+    val info: PthImport.Info? = null,
 ) {
     init { require(generatorStd != null || generatorB50 != null) { "至少要有一个生成器档位" } }
     val primaryGenerator: File get() = generatorStd ?: generatorB50 ?: error("至少要有一个生成器档位")
@@ -236,7 +238,7 @@ object PthConvert {
             checkAdmissible(info)?.let { fail(it) }
             val base = TemplateFit.base(info.version, info.sr)
             val emb = if (info.version == "v2") 768 else 256
-            progress("正在准备转换模板…", 10)
+            progress("体检完成：${ModelPassport.of(info).brief()}", 10)
             val kit = PthTemplateKit.extractNeeded(ctx, base, File(work, "kit"))
                 ?: fail("模板缺失：$base（请确认 assets/pthkit.zip 完整）")
             if (info.vocoder == PthTraits.MRF_VOCODER) {
@@ -316,6 +318,7 @@ object PthConvert {
                 generatorB50 = outputs["b50"],
                 indexBin = indexBin,
                 outputSampleRates = outputRates,
+                info = info,
             )
         }
     }

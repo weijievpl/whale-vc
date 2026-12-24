@@ -76,6 +76,10 @@ object RackGuidePolicy {
         return "已套用「${scene.title}」：$why；检索 / 保护 / 包络用场景推荐值，之后手动调整以你为准"
     }
 
+    /** T-133：当前模型没有音高时，场景只套机架和其余参数。 */
+    fun explainPitchless(scene: EchidnaRackPresets.Preset): String =
+        "已套用「${scene.title}」：当前模型没有音高，不能移调；其余参数用场景推荐值，之后手动调整以你为准"
+
     /** 「不移调」场景套用后的说明。 */
     fun explainKeptPitch(scene: EchidnaRackPresets.Preset): String =
         "已套用「${scene.title}」：移调保持不变；检索 / 保护 / 包络用场景推荐值，之后手动调整以你为准"

@@ -24,6 +24,8 @@ internal object PthTraits {
     /** 能转换的声码器；MRF 款靠改写模板支持，见 [MrfTemplate]。 */
     val convertible = setOf(STANDARD_VOCODER, MRF_VOCODER)
 
+    private const val RVC_SPEAKER_ROWS = 109
+
     private val standardNames = setOf("hifigan", "nsfhifigan", "hifigannsf", "nsf", "default")
     private val decoderModules = setOf("conv_pre", "conv_post", "cond", "ups", "resblocks", "noise_convs", "m_source")
     private val blockModules = setOf("convs", "convs1", "convs2")
@@ -73,6 +75,12 @@ internal object PthTraits {
 
     /** 整个模型一处音高都没有。缺一半留一半的不算，那是文件坏了。 */
     fun pitchless(tensors: Set<String>): Boolean = PHONE_EMBEDDING in tensors && tensors.none(::isPitchPart)
+
+    /** 训练了几个人：Applio 写在 speakers_id 里；没写就看说话人表，RVC 不管几个人都是 109 行，看不出来，返回 0。 */
+    fun trained(declared: Any?, tableRows: Int): Int {
+        val said = (declared as? Number)?.toInt() ?: 0
+        return if (said > 0) said else if (tableRows == RVC_SPEAKER_ROWS) 0 else tableRows
+    }
 
     /** 音源有几条：基频加泛音。 */
     fun harmonics(shapes: Map<String, LongArray>): Int =

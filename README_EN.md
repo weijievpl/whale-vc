@@ -58,7 +58,7 @@ WhaleVC converts your voice into any RVC voice model as you speak — entirely o
 
 - **No cloud dependency for audio.** HuBERT/ContentVec features, RMVPE/FCPE pitch, FAISS `.index` retrieval, and the `stream-qdq` generator all run locally through ONNX Runtime 1.22.0 (CPU by default). The Qualcomm QNN NPU component is off by default and is downloaded from the official source only after you accept its license; the APK bundles no proprietary libraries.
 - **Multi-core parallel inference.** HuBERT and pitch extraction run truly in parallel, the inference thread runs at a sane priority, and synthesis can optionally avoid the prime core. At baseline `c42c97f`, a Xiaomi 15 Pro measured per-block work at **p50 154 ms / p95 202 ms**, **2.1%** over budget, and zero AudioTrack hardware underruns.
-- **Model import on device.** Stock RVC `.pth` files at 32 / 40 / 48 kHz, v1/v2, with or without pitch guidance and with an optional `.index`, are converted and registered locally; a single-tier quick build is also available. Single-speaker exports from Applio work too, including its MRF HiFi-GAN vocoder; models trained with another vocoder (RefineGAN, RingFormer, …) or another feature extractor are refused up front with the reason.
+- **Model import on device.** Stock RVC `.pth` files at 32 / 40 / 48 kHz, v1/v2, with or without pitch guidance and with an optional `.index`, are converted and registered locally; a single-tier quick build is also available. Single-speaker exports from Applio work too, including its MRF HiFi-GAN vocoder; models trained with another vocoder (RefineGAN, RingFormer, …) or another feature extractor are refused up front with the reason. After an import you get a model ID card (version, sample rate, pitch guidance, vocoder, speakers, index size), and sliders that have no effect on that voice are marked as not applicable.
 
 ### 2. Injection: rootless Shizuku / Root / local monitor
 
@@ -82,7 +82,7 @@ WhaleVC converts your voice into any RVC voice model as you speak — entirely o
 
 ### 4. Three-source model library: My models | Built-in | ModelScope
 
-- **Two-column cover grid** with selection outline, checkmark, and “In use” state, plus an inline **+ Import model** card; the `⋯` menu changes cover, renames, edits tags, or deletes.
+- **Two-column cover grid** with selection outline, checkmark, and “In use” state, plus an inline **+ Import model** card; the `⋯` menu shows the model ID card, changes cover, renames, edits tags, or deletes.
 - **Built-in voices.** The official [`weijievpl/whale-vc-models`](https://github.com/weijievpl/whale-vc-models) catalog (`catalog.json`, `schema = 2`) lists 11 voices under Apache-2.0 / CC-BY-4.0 / MIT, all with covers; 11/11 offer a pre-download preview (public HTTPS, 1 MiB cache, mutually exclusive with live voice changing).
 - **Covers.** HTTPS loading with strict validation (public HTTPS only, manual redirects, 2 MiB limit, format sniffing) and memory + disk caching. Built-in covers also appear in *My models*, the current-voice mini bar, and the Bus home. Local imports without a cover show a gradient placeholder.
 - **Filters and search.** All / Male / Female / Character / Recent, with one search term shared across the three tabs; downloads show a progress ring and a cancellable task bar.
