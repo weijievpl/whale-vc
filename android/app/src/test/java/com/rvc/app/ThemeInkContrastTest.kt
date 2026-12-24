@@ -5,6 +5,7 @@
 package com.rvc.app
 
 import com.rvc.app.island.IslandConsoleLayout
+import com.rvc.app.theme.AccentHue
 import com.rvc.app.ui.design.WhaleDynamicPalettePolicy as Policy
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -140,22 +141,26 @@ class ThemeInkContrastTest {
         for (theme in themes) for (accent in CUSTOM_ACCENTS) assertInkReadsEverywhere(theme, "自选主色", accent)
     }
 
-    /** T-119：设置页摆出来的六种强调色，在六套外观里当小字用都 ≥ 4.5:1；圆点上的对勾也是。 */
+    /** T-129：渐变条上的每一格，再加上旧版本的六种颜色，在六套外观里当小字用都 ≥ 4.5:1；压在上面的按钮字也读得清。 */
     @Test fun everyAccentOnTheSettingsPageReads() {
-        val listed = Regex("Color\\(0x([0-9A-F]{8})\\)").findAll(palette.substringAfter("fun accentForRole(index: Int): Color = listOf(").substringBefore(")[index.mod(5)]"))
-        val rose = checkNotNull(Regex("val ThemeSwatchRose: Color = Color\\(0x([0-9A-F]{8})\\)").find(palette))
-        val swatches = (listed + rose).map { it.groupValues[1].toLong(16).toInt() }.toList()
-        assertEquals("每种颜色都有自己的名字", SettingsGeometry.ACCENT_NAMES.size, swatches.toSet().size)
-        assertEquals(SettingsGeometry.ACCENT_SWATCH_COUNT, swatches.size)
-        for (swatch in swatches) {
-            for (theme in themes) assertInkReadsEverywhere(theme, "可选强调色", swatch)
-            assertReads("色块对勾", Policy.bestOnColorArgb(swatch), swatch)
-            val label = Policy.largeTextOnAccentArgb(swatch, Policy.bestOnColorArgb(swatch))
-            assertReads("一键变声顶端", label, swatch, Policy.LARGE_TEXT_CONTRAST)
-            assertReads("一键变声底端", label, Policy.blendArgb(swatch, 0xFF7A1E0A.toInt(), .18f), Policy.LARGE_TEXT_CONTRAST)
+        val band = (0..AccentHue.SLOTS).map { AccentHue.argbAt(it * AccentHue.STEP) }
+        for (accent in band + OLD_PRESETS) {
+            for (theme in themes) assertInkReadsEverywhere(theme, "可选强调色", accent)
+            val small = Policy.bestOnColorArgb(accent)
+            assertReads("主色底上的小字与图标", small, accent)
+            val label = Policy.largeTextOnAccentArgb(accent, small)
+            assertReads("一键变声顶端", label, accent, Policy.LARGE_TEXT_CONTRAST)
+            assertReads("一键变声底端", label, Policy.blendArgb(accent, 0xFF7A1E0A.toInt(), .18f), Policy.LARGE_TEXT_CONTRAST)
         }
-        assertTrue("色板与这里读到的是同一组", palette.contains("fun accentSwatches(): List<Color> = List(5) { accentForRole(it) } + ThemeSwatchRose"))
-        assertTrue(palette.contains("Color(WhaleDynamicPalettePolicy.bestOnColorArgb(swatch.toArgb()))"))
+        for (accent in band) {
+            assertEquals("渐变条上的颜色和珊瑚一样压白字，主按钮不会忽白忽黑", WHITE, Policy.largeTextOnAccentArgb(accent, Policy.bestOnColorArgb(accent)))
+            // 浅色哑光的卡片本身偏暗，图形在那里只有 2.6:1 左右；字不受影响，上面已经逐格验过。
+            for (theme in themes.filterNot { it.skin == "clay" && it.light }) {
+                assertReads("${theme.label} 卡片上的开关、滑杆与图标", accent, theme["Surface"], Policy.LARGE_TEXT_CONTRAST)
+            }
+        }
+        assertTrue("拖动中的读数与正式的字色同一个推导、同一组底", palette.contains("fun accentInk(accent: Color): Color = Color(WhaleDynamicPalettePolicy.readableInkArgb(accent.toArgb(), inkSurfaces(), inkPlain()))"))
+        assertTrue(palette.contains("            val surfaces = inkSurfaces()\n            val plain = inkPlain()\n"))
     }
 
     @Test fun tonesThatAlreadyReadAreLeftExactlyAsDesigned() {
@@ -356,6 +361,8 @@ class ThemeInkContrastTest {
         const val BLACK: Int = 0xFF shl 24
         val BAR_ICON = 14..36
         val BAR_LABEL = 39..54
+        /** 渐变条之前的六颗圆点：老用户存下的就是这几个值。 */
+        val OLD_PRESETS: List<Int> = listOf(0xFFFF5A3C, 0xFF5B8CFF, 0xFF2FD3A6, 0xFFD56BFF, 0xFFFFB020, 0xFFE84C88).map { it.toInt() }
         val CUSTOM_ACCENTS: List<Int> = listOf(0xFFFFF4C2, 0xFF2FD3A6, 0xFFFFB020, 0xFF5B7CF0, 0xFF101820, 0xFFFFFFFF, 0xFF000000).map { it.toInt() }
     }
 }

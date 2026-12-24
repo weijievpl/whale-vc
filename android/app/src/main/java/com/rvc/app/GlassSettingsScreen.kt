@@ -72,7 +72,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -249,23 +248,13 @@ fun GlassSettingsScreen(
                         onCheckedChange = { vm.setGlassThemeMode(ThemeModePolicy.afterToggle(it, GlassPalette.themeMode)) },
                     )
                     WhaleGroupBlock {
-                        val swatches = GlassPalette.accentSwatches()
-                        val chosenIndex = swatches.indexOfFirst { it.toArgb() == chosenAccent }
-                        WhaleParamLine("强调色", SettingsGeometry.accentStatus(chosenAccent != null, chosenIndex, photoAccent, skin))
-                        Column(Modifier.fillMaxWidth().selectableGroup()) {
-                            for (line in swatches.indices.chunked(SettingsGeometry.ACCENT_COLUMNS)) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    for (index in line) {
-                                        AccentSwatch(index, swatches[index], selected = index == chosenIndex, Modifier.weight(1f)) {
-                                            themeStore.setAccent(swatches[index].toArgb())
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if (chosenAccent != null) {
-                            WhaleButton("恢复默认配色", onClick = { themeStore.setAccent(Color.Transparent.toArgb()) }, modifier = Modifier.fillMaxWidth())
-                        }
+                        AccentBar(
+                            chosen = chosenAccent,
+                            fromPhoto = photoAccent,
+                            skin = skin,
+                            onPick = themeStore::setAccent,
+                            onReset = { themeStore.setAccent(Color.Transparent.toArgb()) },
+                        )
                     }
                     WhaleRow(
                         title = "照片背景",
@@ -1152,35 +1141,6 @@ private fun RowScope.StreamParamTile(
             color = GlassPalette.Ink,
         )
         Text(hint, fontSize = WhaleType.Micro, style = WhaleType.Tabular, color = GlassPalette.Ink2, maxLines = 1)
-    }
-}
-
-/** 一颗强调色：30dp 圆点 + 名字，整行 48dp 可点；选中时圆点里打勾、名字加重。 */
-@Composable
-private fun AccentSwatch(index: Int, color: Color, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Row(
-        modifier
-            .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
-            .clip(WhaleRadius.Small)
-            .semantics { contentDescription = SettingsGeometry.accentSwatchLabel(index) }
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Box(
-            Modifier.size(SettingsGeometry.ACCENT_SWATCH_VISUAL_DP.dp).clip(CircleShape).background(color).border(1.dp, GlassPalette.LineStrong, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (selected) WhaleGlyphIcon(WhaleGlyph.CHECK, tint = GlassPalette.swatchCheckInk(color), size = 16.dp)
-        }
-        Text(
-            text = SettingsGeometry.ACCENT_NAMES[index],
-            modifier = Modifier.clearAndSetSemantics { },
-            fontSize = WhaleType.Callout,
-            color = GlassPalette.Ink,
-            fontWeight = FontWeight(if (selected) WhaleGroupPolicy.WEIGHT_STRONG else WhaleGroupPolicy.WEIGHT_REGULAR),
-            maxLines = 1,
-        )
     }
 }
 

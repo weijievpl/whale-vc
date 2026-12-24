@@ -36,7 +36,7 @@ class RenderHotPathGuardTest {
     /** 每帧都会执行的绘制代码块。 */
     private fun drawBlocks(text: String): List<String> {
         val blocks = Regex("(?:\\.drawBehind|\\.drawWithContent|onDrawBehind|onDrawWithContent) \\{").findAll(text).map { text.inside(it.range.last) }.toMutableList()
-        for (canvas in Regex("(?<![\\w.])Canvas\\(").findAll(text)) {
+        for (canvas in Regex("(?<![\\w.])(?<!fun )(?:Canvas|SlideBar)\\(").findAll(text)) {
             val after = canvas.range.last + text.inside(canvas.range.last).length + 2
             if (text.startsWith(" {", after)) blocks += text.inside(after + 1)
         }
@@ -87,7 +87,7 @@ class RenderHotPathGuardTest {
             "GlassOfflineConvert.kt" to listOf("private fun ReelProgressScale("),
             "CalibrationRecorderSheet.kt" to listOf("internal fun CalibrationRecorderSheet(", "private fun RecorderWaveform("),
             "island/IslandConsole.kt" to listOf("private fun IslandLevelMeter("),
-            "WhaleSlider.kt" to listOf("internal fun WhaleSlider("),
+            "WhaleSlider.kt" to listOf("internal fun SlideBar("),
         )
         for ((file, owners) in live) for (owner in owners) {
             assertTrue("$file 的 $owner", src(file).substringAfter(owner, "").substringBefore("\n}\n").contains(".isolateRedraw()"))
@@ -145,10 +145,11 @@ class RenderHotPathGuardTest {
 
     /** 拖动时圆钮的位置只在绘制阶段读；手势被系统收走也会收尾。 */
     @Test fun theSliderThumbIsDrawnNotComposed() {
-        val slider = src("WhaleSlider.kt").substringAfter("internal fun WhaleSlider(").substringBefore("\n}\n")
-        val draw = slider.substring(slider.indexOf("val pad = "))
+        val slider = src("WhaleSlider.kt").substringAfter("internal fun SlideBar(").substringBefore("\n}\n")
+        val draw = drawBlocks(slider)
         assertEquals("位置只读一次", 1, slider.occurrences("thumb.position("))
-        assertTrue(draw.contains("thumb.position(resting = RackSliderMath.fraction(shown, min, max))"))
+        assertEquals("画布里只有这一句", listOf("paint(thumb.position(resting = RackSliderMath.fraction(shown, min, max)), grow.value)"), draw.map { it.trim() })
+        assertEquals("滑杆与渐变条的画法都按绘制代码检查", listOf(1, 1), listOf("WhaleSlider.kt", "AccentBar.kt").map { file -> drawBlocks(src(file)).count { it.contains("slideSpot(at, ") } })
         val closing = slider.substringAfter("} finally {").substringBefore("thumb.release()")
         assertTrue("停用、换量程、离开页面都算松手", closing.contains("dragging = false") && closing.contains("notifyDrag(false)"))
     }

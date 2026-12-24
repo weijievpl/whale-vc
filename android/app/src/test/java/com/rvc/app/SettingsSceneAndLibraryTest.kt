@@ -51,15 +51,35 @@ class SettingsSceneAndLibraryTest {
 
     @Test fun accentStatusTellsWhatIsReallyInEffect() {
         val g = SettingsGeometry
-        assertEquals("名字不重复", g.ACCENT_NAMES.size, g.ACCENT_NAMES.toSet().size)
-        assertEquals("海蓝", g.accentStatus(chosen = true, index = 1, fromPhoto = false, skin = "frost"))
-        assertEquals("自己选的优先于照片取色", "玫瑰", g.accentStatus(chosen = true, index = 5, fromPhoto = true, skin = "clay"))
-        assertEquals("旧版本存下的其他颜色", "自选", g.accentStatus(chosen = true, index = -1, fromPhoto = false, skin = "eng"))
-        assertEquals("取自照片", g.accentStatus(chosen = false, index = -1, fromPhoto = true, skin = "frost"))
-        assertEquals("默认仍是暖珊瑚", "默认 · 珊瑚", g.accentStatus(chosen = false, index = -1, fromPhoto = false, skin = "frost"))
-        assertEquals("默认 · 珊瑚", g.accentStatus(chosen = false, index = -1, fromPhoto = false, skin = "eng"))
-        assertEquals("默认 · 陶土", g.accentStatus(chosen = false, index = -1, fromPhoto = false, skin = "clay"))
+        val blue = 0xFF5B8CFF.toInt()
+        assertEquals("海蓝 · 色相 222°", g.accentStatus(chosen = blue, fromPhoto = false, skin = "frost"))
+        assertEquals("自己选的优先于照片取色", "玫瑰 · 色相 337°", g.accentStatus(chosen = 0xFFE84C88.toInt(), fromPhoto = true, skin = "clay"))
+        assertEquals("旧版本存下的灰没有色相，如实写自选", "自选", g.accentStatus(chosen = 0xFF808080.toInt(), fromPhoto = false, skin = "eng"))
+        assertEquals("取自照片", g.accentStatus(chosen = null, fromPhoto = true, skin = "frost"))
+        for (skin in listOf("frost", "eng")) {
+            assertEquals("默认仍是暖珊瑚", "默认 · 珊瑚", g.accentStatus(chosen = null, fromPhoto = false, skin = skin))
+            assertEquals("复位按钮写清楚会回到哪种颜色", "默认珊瑚", g.accentReset(skin))
+        }
+        assertEquals("默认 · 陶土", g.accentStatus(chosen = null, fromPhoto = false, skin = "clay"))
+        assertEquals("默认陶土", g.accentReset("clay"))
         assertEquals(0xFFEC6A4A.toInt(), ThemeAccentResolver.skinDefaultPrimary("frost", light = true))
+    }
+
+    /** T-129：拖着渐变条时只动圆钮和那行读数，松手才换全站的颜色；色带的画笔只建一次。 */
+    @Test fun draggingTheAccentMovesOnlyTheKnobAndTheReadout() {
+        val file = src("AccentBar.kt")
+        val bar = file.substringAfter("internal fun AccentBar(").substringBefore("\n}\n")
+        assertTrue("拖动中只预览", bar.contains("preview.intValue = AccentHue.argbAt(at)\n                if (!dragging) onPick(preview.intValue)"))
+        assertTrue("松手才写回，没动过就不写", bar.contains("dragging = down\n                if (!down && preview.intValue != 0) onPick(preview.intValue)"))
+        assertTrue("新颜色落定后读数自己换过去，不会闪回旧名字", bar.contains("val preview = remember(chosen) { mutableIntStateOf(0) }"))
+        val composed = bar.substringBefore("        SlideBar(")
+        assertFalse("组合里不读预览值", composed.contains("preview.intValue"))
+        assertTrue(composed.contains("AccentReadout(preview, resting, status)"))
+        assertTrue("停着时画真正在用的颜色，动起来才取色带上的那一格", bar.contains("Color(if (at == place) resting else AccentHue.argbAt(at))"))
+        val band = file.substringAfter("private val accentBandDraw: CacheDrawScope.(AccentBand) -> DrawResult = { band ->").substringBefore("\n}\n")
+        assertTrue(band.substringBefore("onDrawBehind {").contains("Brush.horizontalGradient("))
+        assertTrue(bar.contains("Modifier.drawCached(AccentBand(GlassPalette.accentBandRim(), rtl), accentBandDraw)"))
+        for (banned in listOf("Color(0x", ".blur(", "saveLayer", "rememberInfiniteTransition", "!!")) assertFalse("渐变条不用 $banned", file.contains(banned))
     }
 
     @Test fun removingThePhotoKeepsTheAccentTheUserPicked() {
@@ -68,7 +88,8 @@ class SettingsSceneAndLibraryTest {
         assertTrue(remove.contains("imageFile.delete()") && remove.contains("remove(\"photo_color\")") && remove.contains("changed()"))
         assertFalse("自选强调色不能被顺手清掉", remove.contains("\"accent\""))
         assertTrue("还原默认色有单独的按钮，只在真的选过时出现",
-            settings.contains("if (chosenAccent != null) {\n                            WhaleButton(\"恢复默认配色\", onClick = { themeStore.setAccent(Color.Transparent.toArgb()) }"))
+            src("AccentBar.kt").contains("if (chosen != null) {\n                WhaleButton(SettingsGeometry.accentReset(skin), onClick = onReset,"))
+        assertTrue(settings.contains("chosen = chosenAccent,") && settings.contains("onReset = { themeStore.setAccent(Color.Transparent.toArgb()) },"))
         assertTrue("透明色就是「不指定」", store.contains("if ((color ushr 24) == 0) { prefs.edit().remove(\"accent\").apply(); changed(); return }"))
     }
 

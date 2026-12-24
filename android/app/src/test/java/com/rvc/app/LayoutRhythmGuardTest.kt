@@ -57,6 +57,7 @@ class LayoutRhythmGuardTest {
     @Test fun everyLiveNumberUsesTabularFigures() {
         val sites = mapOf(
             "GlassBusScreen.kt" to listOf("text = dbText.value,", "latency.bufferNoteText,"),
+            "AccentBar.kt" to listOf("text = if (live == 0) status"),
             "BusHomeCards.kt" to listOf("                shown,"),
             "GlassWidgets.kt" to listOf("text = modeLabel ?:", "text = sub,"),
             "GlassRackScreen.kt" to listOf("text = valueText,", "text = summary,", "text = \"门限 ", "模块开启"),

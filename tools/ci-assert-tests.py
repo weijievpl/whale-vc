@@ -186,7 +186,8 @@ import xml.etree.ElementTree as ET
 # T-122 PR 3 adds the developer C++ / Kotlin comparison switch and a two-decimal emit row in the telemetry report (+2 = 2196); only increase.
 # 2026-12-23 T-129 PR 1: island 3.0, free 2D dragging with a cannot-lose-it guard rail, compact glass HUD, prewarmed panel and faster springs (+14 = 2210); only increase.
 # 2026-12-23 T-129 PR 2: the island trigger mode becomes the only driver of volume keys, one-time migration, dead-channel fallback, settings rhythm (+7 = 2217); only increase.
-DEFAULT_MIN_TESTS = 2217
+# T-129 PR3: continuous accent hue bar - brightness window, round trip, old preset names, notch haptics, preview only while dragging (+13 = 2230); only increase.
+DEFAULT_MIN_TESTS = 2230
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

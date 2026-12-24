@@ -19,14 +19,15 @@ class SettingsVisualGuardTest {
         assertEquals(BusHomeGeometry.CARD_PADDING_DP, SettingsGeometry.CARD_PADDING_DP, 0f)
         assertEquals(RackGeometry.CARD_PADDING_DP, SettingsGeometry.CARD_PADDING_DP, 0f)
         assertEquals(ModelLibraryGeometry.TOUCH_TARGET_DP, SettingsGeometry.TOUCH_TARGET_DP, 0f)
-        assertTrue("色块视觉小于触控区（外层 48dp 包裹）", SettingsGeometry.ACCENT_SWATCH_VISUAL_DP < SettingsGeometry.TOUCH_TARGET_DP)
+        assertTrue("渐变条整条可拖，不低于触控尺寸", SettingsGeometry.ACCENT_BAR_HEIGHT_DP >= SettingsGeometry.TOUCH_TARGET_DP)
+        assertTrue("圆钮比色带高一圈，又不超出触控区", SettingsGeometry.ACCENT_BAND_DP < SettingsGeometry.ACCENT_KNOB_DP && SettingsGeometry.ACCENT_KNOB_DP < SettingsGeometry.ACCENT_BAR_HEIGHT_DP)
         assertTrue(SettingsGeometry.GROUP_LABEL_SPACING_DP < SettingsGeometry.SECTION_SPACING_DP)
     }
 
     @Test fun accessibilityLabelsAreStableAndHuman() {
-        assertEquals(6, SettingsGeometry.ACCENT_SWATCH_COUNT)
-        assertEquals("强调色 海蓝", SettingsGeometry.accentSwatchLabel(1))
-        assertEquals("强调色 玫瑰", SettingsGeometry.accentSwatchLabel(5))
+        val bar = src("AccentBar.kt")
+        assertTrue("读屏念的名称与当前颜色", bar.contains("label = \"强调色\",") && bar.contains("valueText = status,"))
+        assertTrue(bar.contains("onClickLabel = \"恢复默认强调色\""))
         assertEquals("已展开", SettingsGeometry.expandState(true))
         assertEquals("已收起", SettingsGeometry.expandState(false))
         assertEquals("收起内置模型源", SettingsGeometry.expandAction(true, "内置模型源"))
@@ -51,7 +52,7 @@ class SettingsVisualGuardTest {
         val touchTargets = Regex("heightIn\\(min = SettingsGeometry\\.TOUCH_TARGET_DP\\.dp\\)").findAll(settings).count() +
             Regex("WhaleButton\\(|WhaleDialogAction\\(").findAll(settings).count()
         assertTrue(touchTargets >= 9)
-        assertTrue(settings.contains("contentDescription = SettingsGeometry.accentSwatchLabel(index)"))
+        assertTrue("六颗圆点换成一条，没有留下旧的", settings.contains("AccentBar(") && !settings.contains("AccentSwatch"))
     }
 
     @Test fun settingsColorsLiveInThePaletteAndNoBlur() {
@@ -75,7 +76,7 @@ class SettingsVisualGuardTest {
             "vm.downloadAllRequiredBaseModels()", "vm::setNativeTier", "vm::setF0Backend", "vm::setSpliceMode",
             "vm.setQnnEnabled(it)", "vm.acceptQnnLicenseAndDownload()", "vm.deleteQnnComponents()",
             "vm::setGlassSkin", "vm.setGlassReduceMotion(it)", "vm.setGlassThemeMode(mode)", "photoPicker.launch(arrayOf(\"image/*\"))",
-            "themeStore.setAccent(swatches[index].toArgb())", "themeStore::setOverlay", "themeStore.removePhoto()", "IslandOverlayService.setEnabled(settingsContext, true)",
+            "onPick = themeStore::setAccent", "onReset = { themeStore.setAccent(Color.Transparent.toArgb()) }", "themeStore::setOverlay", "themeStore.removePhoto()", "IslandOverlayService.setEnabled(settingsContext, true)",
             "VolumeKeyTransportController.status.collectAsState()", "VolumeKeyTransportController.setExpandKey(settingsContext, picked)",
             "IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)", "IslandOverlayService.setAutoHideInApp(settingsContext, enabled)", "vm.purgeRetainedSharedTransactions()",
             "RomKeepAliveCard(settingsContext)", "InferenceScheduleSwitches()", "LiveTail19Switch(vm)", "AcousticTuningSwitches()", "onOpenDebug()", "vm::setTelemetryEnabled", "UpdateRow()", "PREF_GITHUB_CATALOG",
