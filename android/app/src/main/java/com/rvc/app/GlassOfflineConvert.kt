@@ -189,6 +189,7 @@ internal fun GlassOfflineWorkshop(
 
     val current = roles.firstOrNull { it.modelId == currentRoleId }
     var editParams by remember(currentRoleId, active) { mutableStateOf(false) }
+    var fitting by remember(active) { mutableStateOf(false) }
 
     // A/B 试听播放器状态："orig" | "conv" | null
     var playingTrack by remember { mutableStateOf<String?>(null) }
@@ -378,6 +379,7 @@ internal fun GlassOfflineWorkshop(
                 WhaleRowDivider()
                 if (current != null && editable) {
                     WhaleRow("调节声音参数", onClick = { editParams = true }, onClickLabel = "打开音色参数")
+                    WhaleRow(FittingCopy.TITLE, note = FittingCopy.ENTRY, onClick = { stopPlayback(); fitting = true }, onClickLabel = "打开试衣间")
                 }
                 WhaleRow(
                     "效果机架",
@@ -438,6 +440,7 @@ internal fun GlassOfflineWorkshop(
     if (editParams && current != null && !state.running) {
         VoiceParamsSheet(vm, current.name) { editParams = false }
     }
+    if (fitting) FittingRoomSheet(vm) { fitting = false }
 }
 
 /** 刻度条的颜色与走到哪了；[done] 只在绘制阶段读。 */

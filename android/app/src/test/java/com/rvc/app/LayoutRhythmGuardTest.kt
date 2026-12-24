@@ -69,6 +69,7 @@ class LayoutRhythmGuardTest {
             "GlassModelLibrary.kt" to listOf("\"\$percent%\"", "\"\${task.percent}\"", "task.detail,"),
             "GlassSettingsScreen.kt" to listOf("text = words ?: idle,", "Text(value(),", "text = valueLabel,"),
             "GlassOfflineConvert.kt" to listOf("text = reelEnd,", "text = detail,", "text = \"输出 ", "BusHomeCopy.paramsLine("),
+            "FittingRoomSheet.kt" to listOf("FittingCopy.listening(", "FittingCopy.status("),
             "UpdateRow.kt" to listOf("\"下载中 \${"),
         )
         for ((file, markers) in sites) {

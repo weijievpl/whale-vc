@@ -41,6 +41,8 @@ class RecorderSheetModelTest {
         assertEquals(0.6f, ring.fromNewest(0), 1e-6f)
         assertEquals("环满后最旧的被覆盖", 0.3f, ring.fromNewest(3), 1e-6f)
         assertEquals("超出容量返回 0", 0f, ring.fromNewest(4), 0f)
+        assertEquals("从头数也找得到", listOf(0f, 0.3f, 0.6f, 0f), listOf(1, 2, 5, 6).map(ring::at))
+        assertEquals(0f, ring.at(-1), 0f)
         assertEquals(240_000_000L, ring.lastPushNanos)
         ring.push(Float.NaN, 1L)
         ring.push(3f, 2L)

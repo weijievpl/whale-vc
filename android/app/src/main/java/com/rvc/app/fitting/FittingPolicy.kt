@@ -7,6 +7,7 @@ package com.rvc.app.fitting
 import com.rvc.app.ModelPreset
 import com.rvc.app.VoiceAutoCalibrator
 import com.rvc.app.audio.VoiceCalibrationLevel
+import com.rvc.app.audio.WaveformRing
 import com.rvc.app.nativeengine.LiveVoiceParams
 import kotlin.math.log10
 import kotlin.math.max
@@ -24,6 +25,9 @@ internal data class Look(
     val rms: Float,
 ) {
     fun params(): LiveVoiceParams = LiveVoiceParams.clamped(pitch.toFloat(), index, rms, protect, formant)
+
+    /** 同一个音色换个调法。 */
+    fun adjusted(pitch: Int = this.pitch, formant: Float = this.formant, index: Float = this.index): Look = of(voice, pitch, formant, index, protect, rms)
 
     companion object {
         fun of(voice: String, pitch: Int, formant: Float, index: Float, protect: Float, rms: Float): Look =
@@ -61,6 +65,7 @@ internal object FittingPolicy {
     private const val EDGE = RATE / 200
 
     private const val MIN_VOICED_FRAMES = 30
+    private const val LEVELS = MAX_SECONDS * 1_000 / VoiceCalibrationLevel.CHUNK_MS
 
     /** 掐头去尾，只留说话的那一截，换音色时一点就能听到人声。没怎么说话就说明原因。 */
     fun trim(raw: FloatArray, clean: FloatArray): Take {
@@ -89,6 +94,19 @@ internal object FittingPolicy {
         val from = (pcm.size.toLong() * it / count).toInt()
         val to = (pcm.size.toLong() * (it + 1) / count).toInt()
         VoiceCalibrationLevel.barFraction(rms(pcm, from, to - from))
+    }
+
+    /** 录音时第 [slot] 根柱子多高：[count] 根正好铺满最长时长，听到第 [heard] 格就长到哪儿，后面的是 0。 */
+    fun liveBar(ring: WaveformRing, heard: Int, slot: Int, count: Int): Float {
+        val from = slot * LEVELS / count
+        val to = min(heard, (slot + 1) * LEVELS / count)
+        if (from >= to) return 0f
+        var sum = 0f
+        for (i in from until to) {
+            val level = ring.at(i)
+            sum += level * level
+        }
+        return VoiceCalibrationLevel.barFraction(sqrt(sum / (to - from)))
     }
 
     /** 这段话大概多高（赫兹），听不出来返回 null。只给移调定个起点，差一个半音以内就够用。 */

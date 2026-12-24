@@ -90,6 +90,7 @@ class RenderHotPathGuardTest {
             "BusHomeCards.kt" to listOf("fun VoiceDialControl("),
             "GlassOfflineConvert.kt" to listOf("private fun ReelProgressScale("),
             "CalibrationRecorderSheet.kt" to listOf("internal fun CalibrationRecorderSheet(", "private fun RecorderWaveform("),
+            "FittingRoomSheet.kt" to listOf("private fun TakeStripView("),
             "island/IslandConsole.kt" to listOf("private fun IslandLevelMeter("),
             "WhaleSlider.kt" to listOf("internal fun SlideBar("),
         )

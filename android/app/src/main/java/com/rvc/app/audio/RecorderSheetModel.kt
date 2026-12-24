@@ -73,6 +73,12 @@ class WaveformRing(val capacity: Int = 512) {
         return levels[(c - 1 - back) % capacity]
     }
 
+    /** 从头数第 [index] 格（0 起）；还没写到、或已经被盖掉时返回 0。 */
+    fun at(index: Int): Float {
+        val c = count
+        return if (index < 0 || index >= c || index < c - capacity) 0f else levels[index % capacity]
+    }
+
     /** 只在不录音时调用（新一轮开始前）。 */
     fun clear() {
         count = 0

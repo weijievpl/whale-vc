@@ -134,4 +134,11 @@ class FittingPolicyTest {
         wardrobe.clear()
         assertNull(wardrobe[a])
     }
+
+    @Test fun adjustingOneThingKeepsTheRest() {
+        val look = Look.of("a", 3, 0.5f, 0.3f, 0.33f, 1f)
+        assertEquals(look, look.adjusted())
+        assertEquals(look.copy(pitch = 5), look.adjusted(pitch = 5))
+        assertEquals("调过去又调回来还是那一套，不用重算", look, look.adjusted(formant = 0.7f, index = 0.9f).adjusted(formant = 0.1f + 0.4f, index = 0.1f * 3f))
+    }
 }
