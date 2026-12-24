@@ -198,6 +198,9 @@ object RoleManager {
 
     private val recoveryLock = Any()
 
+    /** 正在拷贝或安装的临时包名。扫描音色随时会顺手清理残留，用着的包不能被当成残留删掉。 */
+    private val incomingInUse = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     /** Recover interrupted role swaps and remove stale scratch directories. */
     internal fun recoverPendingImports(filesDir: File) = synchronized(recoveryLock) {
         recoverAndCleanupImportsLocked(filesDir)
@@ -238,7 +241,7 @@ object RoleManager {
 
     private fun recoverAndCleanupImportsLocked(filesDir: File) {
         SafeZipInstaller.recoverSharedTransactions(filesDir)
-        filesDir.listFiles { file -> file.name.startsWith(".incoming-") }
+        filesDir.listFiles { file -> file.name.startsWith(".incoming-") && file.name !in incomingInUse }
             ?.forEach { if (it.isDirectory) it.deleteRecursively() else it.delete() }
         val root = rolesDir(filesDir).canonicalFile
         PthInstall.recover(root)
@@ -622,9 +625,8 @@ object RoleManager {
         REQUIRED_SHARED.all { File(filesDir, it).isFile }
 
     /** 从 SAF content:// 导入 shared.zip 或 role.zip;返回 model_id(shared 返回 "shared")。 */
-    fun importUri(context: Context, uri: Uri, filesDir: File): String {
-        val tmp = SafeZipInstaller.newScratchFile(filesDir, ".incoming")
-        try {
+    fun importUri(context: Context, uri: Uri, filesDir: File): String =
+        withIncoming(filesDir) { tmp ->
             // 【A2】部分第三方 provider 的 SIZE 元查询会抛 SecurityException /
             // UnsupportedOperationException；元查询只是优化提示，失败不应阻断导入——
             // 真正的硬保护是下面的流式 2 GiB 上限。
@@ -646,9 +648,18 @@ object RoleManager {
                     )
                 }
             } ?: error("无法打开所选文件")
-            return importZipFile(tmp, filesDir)
+            importZipFile(tmp, filesDir)
+        }
+
+    /** 借一个临时包给 [block] 用。用完就删；用着的时候残留清理不会碰它（安装的第一步就是清残留）。 */
+    internal fun <T> withIncoming(filesDir: File, block: (File) -> T): T {
+        val tmp = SafeZipInstaller.newScratchFile(filesDir, ".incoming")
+        incomingInUse += tmp.name
+        try {
+            return block(tmp)
         } finally {
             tmp.delete()
+            incomingInUse -= tmp.name
         }
     }
 
