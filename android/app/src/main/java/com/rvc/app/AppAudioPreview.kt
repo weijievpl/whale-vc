@@ -379,6 +379,7 @@ object AppAudioPreview {
         indexRate: Float,
         protect: Float,
         roleDir: String?,
+        timeline: com.rvc.app.nativeengine.StartTimeline,
         onStatus: (String) -> Unit,
     ) {
         // ============ 【P1-A】诊断事务在跑 → 快速拒绝（仅提示，不是安全保障） ============
@@ -582,6 +583,7 @@ object AppAudioPreview {
                     onOutput = { output ->
                         // Native synExec callback is the only output-ring writer.
                         val written = tripleSession?.output?.write(output) ?: 0
+                        timeline.firstOutput()
                         engineProduced += output.size.toLong()
                         if (output.isNotEmpty()) {
                             var power = 0.0
@@ -594,7 +596,9 @@ object AppAudioPreview {
                     telemetry = AudioTimelineTelemetry.shared,
                     ringProbe = ringProbe,
                     appContext = context.applicationContext,
+                    timeline = timeline,
                 )
+                AudioTimelineTelemetry.shared.updateStartSummary(timeline::describe)
                 try {
                     nativeEngine!!.start()
                 } catch (t: Throwable) {

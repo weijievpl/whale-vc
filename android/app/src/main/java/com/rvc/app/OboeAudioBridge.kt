@@ -125,7 +125,8 @@ class OboeAudioBridge(
         @Volatile private var libraryLoaded = false
         @Volatile private var loadAttempted = false
 
-        private fun loadNativeLibrary(): Boolean {
+        /** 只加载一次；后台预热提前调它，真正开始时就不用再等。 */
+        internal fun loadNativeLibrary(): Boolean {
             if (libraryLoaded) return true
             synchronized(this) {
                 if (libraryLoaded) return true

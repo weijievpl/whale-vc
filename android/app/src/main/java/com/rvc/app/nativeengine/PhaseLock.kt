@@ -82,12 +82,19 @@ internal object PhaseLock {
     /** T-108 N1：改写算法版本（变了就重做，正 / 负结果都不复用）。 */
     const val VERSION = 1
 
+    /** T-130：改写结果直接写在模型旁边，后台预热和开始变声不能同时写同一份；后到的等前一个写完直接用。 */
+    private val writers = java.util.concurrent.ConcurrentHashMap<String, Any>()
+
     /**
      * @param sourceSha256 源图的完整摘要（角色 manifest 已验签）。给出时正 / 负结果都按「改写版本 + 源摘要」核对，
      *   不再只看长度与修改时间（同名同大小同时间但内容不同的图必然重做）；不给时保留旧的时间口径。
      */
     fun prepare(model: File, sourceSha256: String? = null): File? {
         if (model.name.endsWith(".pl.onnx")) return model
+        return synchronized(writers.getOrPut(model.absolutePath) { Any() }) { rewriteOnce(model, sourceSha256) }
+    }
+
+    private fun rewriteOnce(model: File, sourceSha256: String?): File? {
         val dst = File(model.parentFile, model.name.removeSuffix(".onnx") + ".pl.onnx")
         val no = File(model.parentFile, model.name + ".nopl")
         val meta = File(model.parentFile, dst.name + ".meta")
@@ -115,6 +122,10 @@ internal object PhaseLock {
             Log.w("WhaleNativeRvc", "相位锁定：改写 ${model.name} 时内存不足，本进程不再尝试，照常用原模型"); null
         } catch (t: Throwable) { Log.e("WhaleNativeRvc", "相位锁定改写 ${model.name} 失败", t); dst.delete(); null }
     }
+
+    /** T-108 N1：CPU .ort 缓存按图内容身份隔离（源摘要 + 相位改写版本），不再只看名字、长度与时间。 */
+    fun cacheIdentity(source: File, used: File, sourceSha256: String?): String? =
+        sourceSha256?.let { sha -> if (used == source) sha else "pl$VERSION-$sha" }
 
     private fun rewrite(src: File, dst: File): Boolean {
         val b = java.io.RandomAccessFile(src, "r").use { B(it.channel.map(java.nio.channels.FileChannel.MapMode.READ_ONLY, 0, it.length())) }

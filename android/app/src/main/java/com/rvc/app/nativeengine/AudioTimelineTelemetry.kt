@@ -48,6 +48,13 @@ class AudioTimelineTelemetry(
         coreSummary = provider
     }
 
+    /** T-130：这次从点下开始到出声，每一步花了多久。 */
+    @Volatile private var startSummary: () -> String = { "" }
+
+    fun updateStartSummary(provider: () -> String) {
+        startSummary = provider
+    }
+
     /** 【声学 A 批】引擎登记的声学处理摘要（开关 + 累计计数）；生成报告时才调用，不在音频线程上拼字符串。 */
     @Volatile private var acousticSummary: () -> String = { "" }
     /** 【声学 D3】全套开关一行与每分钟修正计数一行（引擎登记，生成报告时才调用）。 */
@@ -640,6 +647,7 @@ class AudioTimelineTelemetry(
             // 【性能 P5–P7】推理调度开关与实际生效的优先级 / 绑核，真机 A/B 核对用。
             sb.append("- 推理调度: ").append(scheduleSummary.ifBlank { "未上报" }).append('\n')
             sb.append("- 实际核心（读自内核）: ").append(runCatching { coreSummary() }.getOrDefault("").ifBlank { "未上报" }).append('\n')
+            sb.append("- 启动分段（用时@开始时刻）: ").append(runCatching { startSummary() }.getOrDefault("").ifBlank { "未上报" }).append('\n')
             // 【声学 A1】播放端限幅开关与压缩统计。
             sb.append("- 播放限幅: ").append(com.rvc.app.audio.PlaybackLimiterStats.summary()).append('\n')
             sb.append("- 声学处理: ").append(runCatching { acousticSummary() }.getOrDefault("").ifBlank { "未上报" }).append('\n')
