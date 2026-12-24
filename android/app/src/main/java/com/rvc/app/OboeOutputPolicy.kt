@@ -22,4 +22,12 @@ internal object OboeOutputPolicy {
         require(count in 0..input.size && count <= output.size)
         for (i in 0 until count) output[i] = input[i] * gain
     }
+
+    /** 从上一块的音量 [from] 平滑走到 [to]：拖音量滑杆时不会每跳一格就咔哒一声。最后一个采样正好是 [to]。 */
+    fun copyWithGainRamp(input: FloatArray, output: FloatArray, from: Float, to: Float, count: Int = input.size) {
+        if (from == to || count == 0) return copyWithLocalGain(input, output, to, count)
+        require(count in 0..input.size && count <= output.size)
+        val step = (to - from) / count
+        for (i in 0 until count) output[i] = input[i] * (from + step * (i + 1))
+    }
 }

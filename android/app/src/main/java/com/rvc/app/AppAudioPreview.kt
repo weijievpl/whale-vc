@@ -60,6 +60,12 @@ object AppAudioPreview {
     @Volatile private var running = false
     @Volatile var localPlaybackGain: Float = 1.0f
         private set
+
+    /** T-130 耳返音量（[EarbackVolume.gain]）。和自激保护相乘，只作用在本机监听这一路，注入与回听都不碰。 */
+    @Volatile var earbackGain: Float = 1.0f
+
+    private fun localOutputGain(): Float = localPlaybackGain * earbackGain
+
     @Volatile var useTripleThreading: Boolean = true
     private var worker: Thread? = null
     private var recorder: AudioRecord? = null
@@ -910,14 +916,14 @@ object AppAudioPreview {
                     if (PreviewSession.isOwner(sid) && !PreviewSession.isStopped(sid)) {
                         tripleSession.localOutputMuted = safetyMuted
                         val effectiveMuted = safetyMuted || muteLocalPlayback
-                        runCatching { track.setVolume(if (effectiveMuted) 0f else localPlaybackGain) }
+                        runCatching { track.setVolume(if (effectiveMuted) 0f else localOutputGain()) }
                         oboeBridge?.setOutputMuted(effectiveMuted)
                         core.logNative("[local-output] safetyMuted=$safetyMuted effectiveMuted=$effectiveMuted session=$sid")
                     }
                 }
                 tripleSession.localOutputMuted = localOutputSafety!!.start()
                 val initialEffectiveMuted = tripleSession.localOutputMuted || muteLocalPlayback
-                runCatching { track.setVolume(if (initialEffectiveMuted) 0f else localPlaybackGain) }
+                runCatching { track.setVolume(if (initialEffectiveMuted) 0f else localOutputGain()) }
                 oboeBridge?.setOutputMuted(initialEffectiveMuted)
                 // AudioTrack.play() is started in rvc-playback right after startup pre-roll fills
                 // OutputSpscRing, preventing ~30 dry-run startup underruns before the first RVC block arrives.
@@ -1528,7 +1534,7 @@ object AppAudioPreview {
                     if (!echoWarned && echoScore >= 8) {
                         echoWarned = true
                         localPlaybackGain = 0.25f
-                        runCatching { track.setVolume(if (sess.localOutputMuted || muteLocalPlayback) 0f else localPlaybackGain) }
+                        runCatching { track.setVolume(if (sess.localOutputMuted || muteLocalPlayback) 0f else localOutputGain()) }
                         core.logNative("[echo] 三线程模式检测到自激，已把本地播放音量降到 25%")
                         onStatus("检测到外放声音被麦克风录回（自激）。已自动降低播放音量。")
                     }
@@ -1641,6 +1647,9 @@ object AppAudioPreview {
                 oboeOutputActive = false
             }
             var lastAppliedEffectiveMute = muteLocalPlayback || sess.localOutputMuted || sess.localWrite.suspended
+            // T-130：耳返音量拖动时当场生效——每块看一眼，变了才写一次。初值取不可能的数，第一块必写。
+            var trackGain = -1f
+            var oboeGain = localOutputGain()
             // B05：写端与闸门在进入循环前各建一次（循环内零分配）；闸门每次写调用前查停止 / 代际 / 静音。
             val localSink = LocalTrackWriter.Sink { buffer, offset, size -> track.write(buffer, offset, size, AudioTrack.WRITE_BLOCKING) }
             val localGate = LocalTrackWriter.Gate {
@@ -1710,9 +1719,14 @@ object AppAudioPreview {
                     AudioMixBus.mixInPlace(playBuf, playBuf.size, nativeEngine.lagP50Ms)
                     // T-117：收录最终成品（零分配、不取锁）；回听时不收，免得静音把片段顶掉。
                     if (replaying) replayWriter.skip() else replayWriter.write(playBuf, playBuf.size)
+                    val localGain = localOutputGain()
+                    val wantedGain = if (effectiveMuted) 0f else localGain
+                    if (wantedGain != trackGain) {
+                        trackGain = wantedGain
+                        runCatching { track.setVolume(wantedGain) }
+                    }
                     if (effectiveMuted != lastAppliedEffectiveMute) {
                         lastAppliedEffectiveMute = effectiveMuted
-                        runCatching { track.setVolume(if (effectiveMuted) 0f else localPlaybackGain) }
                         if (oboeOutputActive) oboeBridge?.setOutputMuted(effectiveMuted)
                     }
                     var oboeShortfall = false
@@ -1720,7 +1734,8 @@ object AppAudioPreview {
                     var writeElapsedNs = 0L
                     if (!effectiveMuted) {
                         if (oboeOutputActive) {
-                            OboeOutputPolicy.copyWithLocalGain(playBuf, localPlaybackBuf, localPlaybackGain)
+                            OboeOutputPolicy.copyWithGainRamp(playBuf, localPlaybackBuf, oboeGain, localGain)
+                            oboeGain = localGain
                             val writeStartNs = SystemClock.elapsedRealtimeNanos()
                             val accepted = oboeBridge?.writeOutput(localPlaybackBuf, 0, localPlaybackBuf.size) ?: 0
                             writeElapsedNs = SystemClock.elapsedRealtimeNanos() - writeStartNs

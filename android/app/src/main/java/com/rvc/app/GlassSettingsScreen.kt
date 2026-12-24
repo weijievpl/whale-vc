@@ -381,6 +381,8 @@ fun GlassSettingsScreen(
                         }
                     }
                 }
+                WhaleRowDivider()
+                QuickTileRow { vm.postNotice(it) }
             }
         } }
 

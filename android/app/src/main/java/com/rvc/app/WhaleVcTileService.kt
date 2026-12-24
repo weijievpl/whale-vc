@@ -1,12 +1,21 @@
 package com.rvc.app
 
 import android.app.PendingIntent
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import com.rvc.app.island.IslandCommand
+import com.rvc.app.island.IslandStateBus
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /**
  * 系统控制中心快捷磁贴（借鉴 Sonic-Keyframe / UniWave）。
@@ -20,32 +29,55 @@ import android.service.quicksettings.TileService
  */
 class WhaleVcTileService : TileService() {
 
-    override fun onStartListening() {
-        super.onStartListening()
-        syncTile()
-    }
+    private val scope = MainScope()
+    private var watching: Job? = null
+    private var stopping = false
 
     override fun onTileAdded() {
         super.onTileAdded()
-        syncTile()
+        QuickTile.note(this, added = true)
+        show(face())
+    }
+
+    override fun onTileRemoved() {
+        QuickTile.note(this, added = false)
+        super.onTileRemoved()
+    }
+
+    /** 面板拉开：先写一次，之后状态每变一次就跟着改，直到面板收起。 */
+    override fun onStartListening() {
+        super.onStartListening()
+        QuickTile.note(this, added = true)
+        stopping = false
+        show(face())
+        watching?.cancel()
+        watching = scope.launch {
+            combine(revision, IslandStateBus.snapshot) { _, _ -> face() }.distinctUntilChanged().collect { show(it) }
+        }
+    }
+
+    override fun onStopListening() {
+        watching?.cancel()
+        watching = null
+        super.onStopListening()
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
     }
 
     override fun onClick() {
         super.onClick()
         val running = AppAudioPreview.isRunning() || VirtualMicEngine.isRunning()
-        if (running) {
-            qsTile?.let { tile ->
-                tile.state = Tile.STATE_INACTIVE
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    tile.subtitle = "正在停止…"
-                }
-                tile.updateTile()
-            }
-            if (!WhaleCommandCoordinator.dispatch(com.rvc.app.island.IslandCommand.StopEngine)) {
+        if (running || WhaleCommandCoordinator.currentMode() == EngineMode.STARTING) {
+            stopping = true
+            show(TileFace(false, "正在停止…"))
+            // 真正停下来之后，状态自己会变，磁贴跟着改成「点击开启变声」；这里不提前替它宣布。
+            if (!WhaleCommandCoordinator.dispatch(IslandCommand.StopEngine)) {
                 RvcAudioService.stopEverythingAsync(applicationContext)
+                if (!running) WhaleCommandCoordinator.syncRuntime(engineRunning = false, injectRunning = false)
             }
-            WhaleCommandCoordinator.syncRuntime(engineRunning = false, injectRunning = false)
-            syncTile()
             return
         }
 
@@ -81,20 +113,18 @@ class WhaleVcTileService : TileService() {
         }
     }
 
-    private fun syncTile() {
+    private fun face(): TileFace {
+        val engine = AppAudioPreview.isRunning()
+        val inject = VirtualMicEngine.isRunning()
+        if (!engine && !inject) stopping = false
+        return TileFace.of(WhaleCommandCoordinator.currentMode(), engine, inject, stopping)
+    }
+
+    private fun show(face: TileFace) {
         val tile = qsTile ?: return
-        val running = AppAudioPreview.isRunning()
-        val injectOn = VirtualMicEngine.isRunning()
-        tile.label = if (BuildConfig.DESIGN_BUILD) "鲸变 UI" else "鲸变变声"
-        tile.state = if (running || injectOn) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            tile.subtitle = when {
-                running && injectOn -> "运行中 · 注入已开"
-                running -> "运行中 · 试听"
-                injectOn -> "注入通道已开"
-                else -> "点击开启变声"
-            }
-        }
+        tile.label = QuickTile.label
+        tile.state = if (face.on) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        tile.subtitle = face.words
         tile.updateTile()
     }
 
@@ -102,14 +132,14 @@ class WhaleVcTileService : TileService() {
         const val EXTRA_QUICK_START = "whalevc_quick_start"
         private const val REQ_QUICK_START = 1002
 
-        fun requestSync(ctx: Context) {
-            runCatching {
-                val appCtx = ctx.applicationContext
-                requestListeningState(
-                    appCtx,
-                    ComponentName(appCtx, WhaleVcTileService::class.java),
-                )
-            }
-        }
+        /** 变声或注入状态变了就加一：面板开着的磁贴当场改字；没开时什么都不用做，下次拉开面板会重新读。 */
+        private val revision = MutableStateFlow(0)
+
+        /**
+         * 不用系统的 requestListeningState：它只对「主动模式」的磁贴生效。
+         * 也不改成主动模式——那样进程一旦被系统收走，磁贴会一直停在「运行中」。
+         */
+        @Suppress("UNUSED_PARAMETER")
+        fun requestSync(ctx: Context) = revision.update { it + 1 }
     }
 }
