@@ -206,7 +206,8 @@ import xml.etree.ElementTree as ET
 # T-133: the phase-lock start phase is taken at the first decoded frame, so tiers that discard decoded frames join without a phase step (+5 = 2435); only increase.
 # T-133: a voice gets the generator graph its new latency tier needs from the graph it already has: same recipe for both frame counts, byte-identical to a fresh conversion, MRF voices, failures that leave the installed voice untouched, identity checks and call order (+6 = 2441); only increase.
 # T-133 long-context quality tier: seams decoded with context on both sides, HuBERT hears half a second more, load fuse, chip offer and honest cost text (+10 = 2451); only increase.
-DEFAULT_MIN_TESTS = 2451
+# T-134 PR 1: UVB blend kernel in libwhale_dsp.so - voiced bit-exact, consonant attack, metallic ring, comb filter, level match, noise gate, clipping, bad samples, switch, block sizes, cost, zero allocation, sanitizers (+15 = 2466); only increase.
+DEFAULT_MIN_TESTS = 2466
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
