@@ -6,7 +6,6 @@ package com.rvc.app
 
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -24,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
@@ -36,20 +36,19 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.rvc.app.ui.design.WhaleHaptic
+import com.rvc.app.ui.design.WhaleHapticPolicy
+import com.rvc.app.ui.design.rememberWhaleHaptics
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
  * T-120：全站唯一的滑杆——细槽、主色填充、浅底主色环的圆钮，颜色跟随当前强调色，不再混进系统默认的粗蓝条。
- *
- * - 画布本身就是 48dp 触控区。只认左右拖动，竖着滑仍是滚动页面；点一下直接跳到那个位置。
- * - 量程跨过 0（均衡、音调）时从 0 往两边填色。
- * - [step] 大于 0 时先吸附再回写，同一格不重复写；圆钮自己始终跟手（T-121），一格一格的只有数值。
- * - 圆钮的位置与缩放只在绘制阶段读，滑杆自成一层：拖动时每帧只重画这一小条。
- * - 读屏把它念成一根可调的进度条：名称、当前值、量程、步进都来自同一份参数。
+ * 量程跨过 0（均衡、音调）时从 0 往两边填色。手势、读屏与触感都在 [SlideBar]。
  */
 @Composable
 internal fun WhaleSlider(
@@ -63,6 +62,52 @@ internal fun WhaleSlider(
     enabled: Boolean = true,
     onDragState: (Boolean) -> Unit = {},
 ) {
+    val origin = RackSliderMath.origin(valueRange.start, valueRange.endInclusive)
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val groove = GlassPalette.sliderGroove()
+    val mark = if (enabled) GlassPalette.Primary else GlassPalette.Ink3
+    val knob = GlassPalette.sliderThumb()
+    val shade = GlassPalette.rackSliderThumbShadow()
+    val density = LocalDensity.current
+    val ring = remember(density) { Stroke(with(density) { 2.dp.toPx() }) }
+    SlideBar(label, value, valueText, valueRange, onValueChange, modifier, step, enabled, onDragState = onDragState) { at, grow ->
+        val pad = RackGeometry.SLIDER_THUMB_PAD_DP.dp.toPx()
+        val line = 4.dp.toPx()
+        val to = slideSpot(at, pad, rtl)
+        drawLine(groove, slideSpot(0f, pad, rtl), slideSpot(1f, pad, rtl), line, StrokeCap.Round)
+        drawLine(mark, slideSpot(origin, pad, rtl), to, line, StrokeCap.Round)
+        val radius = pad * grow
+        drawCircle(shade, radius + 1.dp.toPx(), to + Offset(0f, 1.dp.toPx()))
+        drawCircle(knob, radius, to)
+        drawCircle(mark, radius - ring.width / 2f, to, style = ring)
+    }
+}
+
+/**
+ * T-129：滑杆的骨架。左右拖、点一下、圆钮跟手、刻度触感与读屏都在这里，长什么样由 [paint] 决定；
+ * [WhaleSlider] 与设置页的强调色渐变条（[AccentBar]）共用，手感完全一样。
+ *
+ * - 整条都是触控区（[height]，不低于 48dp）。只认左右拖动，竖着滑仍是滚动页面；点一下直接跳到那个位置。
+ * - [step] 大于 0 时先吸附再回写，同一格不重复写；圆钮自己始终跟手（T-121），一格一格的只有数值。
+ * - 圆钮的位置与缩放只在绘制阶段读，整条自成一层：拖动时每帧只重画这一小条。[paint] 收到的就是这两个数，里面同样不新建对象。
+ * - 读屏把它念成一根可调的进度条：名称、当前值、量程、步进都来自同一份参数。
+ */
+@Composable
+internal fun SlideBar(
+    label: String,
+    value: Float,
+    valueText: String,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    step: Float = 0f,
+    enabled: Boolean = true,
+    height: Dp = RackGeometry.SLIDER_HEIGHT_DP.dp,
+    pad: Dp = RackGeometry.SLIDER_THUMB_PAD_DP.dp,
+    heldScale: Float = 1.18f,
+    onDragState: (Boolean) -> Unit = {},
+    paint: DrawScope.(at: Float, grow: Float) -> Unit,
+) {
     val min = valueRange.start
     val max = valueRange.endInclusive
     val shown = if (value.isNaN()) min else value.coerceIn(min, max)
@@ -71,24 +116,19 @@ internal fun WhaleSlider(
     val send by rememberUpdatedState(onValueChange)
     val notifyDrag by rememberUpdatedState(onDragState)
     val calm by rememberUpdatedState(LocalGlassReduceMotion.current)
+    val haptics = rememberWhaleHaptics()
     val scope = rememberCoroutineScope()
     val thumb = remember(scope) { SliderThumb(scope) }
     var dragging by remember { mutableStateOf(false) }
     val grow = animateFloatAsState(
-        targetValue = if (dragging) 1.18f else 1f,
-        animationSpec = if (LocalGlassReduceMotion.current) snap() else tween(180),
+        targetValue = if (dragging) heldScale else 1f,
+        animationSpec = GlassMotion.press(LocalGlassReduceMotion.current),
         label = "slider-knob",
     )
-    val groove = GlassPalette.sliderGroove()
-    val mark = if (enabled) GlassPalette.Primary else GlassPalette.Ink3
-    val knob = GlassPalette.sliderThumb()
-    val shade = GlassPalette.rackSliderThumbShadow()
-    val density = LocalDensity.current
-    val ring = remember(density) { Stroke(with(density) { 2.dp.toPx() }) }
     Canvas(
         modifier
             .fillMaxWidth()
-            .height(RackGeometry.SLIDER_HEIGHT_DP.dp)
+            .height(height)
             .semantics {
                 contentDescription = label
                 stateDescription = valueText
@@ -106,8 +146,9 @@ internal fun WhaleSlider(
                 if (!enabled) Modifier else Modifier
                     .pointerInput(min, max, step, rtl) {
                         detectTapGestures { at ->
-                            val next = RackSliderMath.snap(sliderValueAt(at.x, min, max, rtl) ?: return@detectTapGestures, min, max, step)
+                            val next = RackSliderMath.snap(sliderValueAt(at.x, pad.toPx(), min, max, rtl) ?: return@detectTapGestures, min, max, step)
                             if (next == held) return@detectTapGestures
+                            haptics.perform(WhaleHaptic.PICK)
                             thumb.settle(resting = RackSliderMath.fraction(held, min, max), to = RackSliderMath.fraction(next, min, max), calm = calm)
                             send(next)
                         }
@@ -116,10 +157,11 @@ internal fun WhaleSlider(
                         // 本次拖动里最后写出去的值：设置要等下一次重组才回到 held，不靠它去重会把同一格写很多遍。
                         var sent = Float.NaN
                         fun write(x: Float) {
-                            val under = sliderValueAt(x, min, max, rtl) ?: return
+                            val under = sliderValueAt(x, pad.toPx(), min, max, rtl) ?: return
                             thumb.follow(RackSliderMath.fraction(under, min, max))
                             val next = RackSliderMath.snap(under, min, max, step)
                             if (next == sent) return
+                            WhaleHapticPolicy.whileSliding(sent, next, min, max, step)?.let(haptics::perform)
                             sent = next
                             send(next)
                         }
@@ -155,27 +197,20 @@ internal fun WhaleSlider(
             )
             .isolateRedraw(),
     ) {
-        val pad = RackGeometry.SLIDER_THUMB_PAD_DP.dp.toPx()
-        val line = 4.dp.toPx()
-        fun at(fraction: Float): Offset {
-            val x = pad + (size.width - 2f * pad).coerceAtLeast(0f) * fraction
-            return Offset(if (rtl) size.width - x else x, center.y)
-        }
-        val from = at(RackSliderMath.origin(min, max))
-        val to = at(thumb.position(resting = RackSliderMath.fraction(shown, min, max)))
-        drawLine(groove, at(0f), at(1f), line, StrokeCap.Round)
-        drawLine(mark, from, to, line, StrokeCap.Round)
-        val radius = pad * grow.value
-        drawCircle(shade, radius + 1.dp.toPx(), to + Offset(0f, 1.dp.toPx()))
-        drawCircle(knob, radius, to)
-        drawCircle(mark, radius - ring.width / 2f, to, style = ring)
+        paint(thumb.position(resting = RackSliderMath.fraction(shown, min, max)), grow.value)
     }
 }
 
+/** 圆钮（或槽的两端）此刻的圆心：两端各让出 [padPx]；从右往左排版时镜像。 */
+internal fun DrawScope.slideSpot(fraction: Float, padPx: Float, rtl: Boolean): Offset {
+    val x = padPx + (size.width - 2f * padPx).coerceAtLeast(0f) * fraction
+    return Offset(if (rtl) size.width - x else x, center.y)
+}
+
 /** 手指横坐标 → 正下方的数值（还没吸附）；从右往左排版时镜像。宽度未知时返回 null，不写回。 */
-private fun PointerInputScope.sliderValueAt(x: Float, min: Float, max: Float, rtl: Boolean): Float? {
+private fun PointerInputScope.sliderValueAt(x: Float, padPx: Float, min: Float, max: Float, rtl: Boolean): Float? {
     val width = size.width.toFloat()
-    return RackSliderMath.valueAt(if (rtl) width - x else x, width, RackGeometry.SLIDER_THUMB_PAD_DP.dp.toPx(), min, max)
+    return RackSliderMath.valueAt(if (rtl) width - x else x, width, padPx, min, max)
 }
 
 /**

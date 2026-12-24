@@ -1,5 +1,7 @@
 package com.rvc.app
 
+import com.rvc.app.theme.AccentHue
+
 /**
  * 设置页布局几何（纯 JVM，可单测）。
  *
@@ -16,9 +18,10 @@ object SettingsGeometry {
     const val TOUCH_TARGET_DP = ModelLibraryGeometry.TOUCH_TARGET_DP
     /** 日夜海景卡里风景的高度。 */
     const val SCENE_HEIGHT_DP = 96f
-    /** 强调色色块：视觉 30dp 圆点，外层整行 48dp 触控区。 */
-    const val ACCENT_SWATCH_VISUAL_DP = 30f
-    const val ACCENT_SWATCH_COUNT = 6
+    /** 强调色渐变条：28dp 高的长椭圆色带，34dp 的圆钮骑在上面，整条 56dp 都能拖。圆钮滑到头时边缘正好与卡片文字对齐。 */
+    const val ACCENT_BAR_HEIGHT_DP = 56f
+    const val ACCENT_BAND_DP = 28f
+    const val ACCENT_KNOB_DP = 34f
     /** 延迟时间轴：左侧名称列 / 右侧数值列的宽度；轨道、刻度与数值靠它们对齐。 */
     const val TIMELINE_LABEL_WIDTH_DP = 36f
     const val TIMELINE_VALUE_WIDTH_DP = 52f
@@ -48,23 +51,20 @@ object SettingsGeometry {
         }
     }
 
-    /** 强调色的名字，顺序与 GlassPalette.accentSwatches 一一对应。 */
-    val ACCENT_NAMES: List<String> = listOf("朱橙", "海蓝", "薄荷", "紫藤", "琥珀", "玫瑰")
-    const val ACCENT_COLUMNS = 3
-
-    /** 读屏：强调色色块的名称。 */
-    fun accentSwatchLabel(index: Int): String = "强调色 ${ACCENT_NAMES[index]}"
-
     /**
-     * 现在生效的强调色叫什么。优先级与 [ThemeAccentResolver] 相同：自己选的 > 照片取色 > 皮肤默认；
-     * [index] 是所选颜色在色板里的位置，旧版本存下的其他颜色找不到位置（-1），如实写「自选」。
+     * 现在生效的强调色叫什么。优先级与 [ThemeAccentResolver] 相同：自己选的 > 照片取色 > 皮肤默认。
+     * [chosen] 是自己选过的颜色（没选过是 null），名字按色相起，旧版本存下的颜色也叫得出来。
      */
-    fun accentStatus(chosen: Boolean, index: Int, fromPhoto: Boolean, skin: String): String = when {
-        chosen -> ACCENT_NAMES.getOrNull(index) ?: "自选"
+    fun accentStatus(chosen: Int?, fromPhoto: Boolean, skin: String): String = when {
+        chosen != null -> AccentHue.describe(chosen)
         fromPhoto -> "取自照片"
-        skin == "clay" -> "默认 · 陶土"
-        else -> "默认 · 珊瑚"
+        else -> "默认 · ${accentDefaultName(skin)}"
     }
+
+    /** 一键复位按钮上的字：写清楚会回到哪种颜色。 */
+    fun accentReset(skin: String): String = "默认${accentDefaultName(skin)}"
+
+    private fun accentDefaultName(skin: String): String = if (skin == "clay") "陶土" else "珊瑚"
 
     /** 读屏：可折叠区域的状态与点击动作。 */
     fun expandState(open: Boolean): String = if (open) "已展开" else "已收起"

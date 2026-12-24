@@ -34,6 +34,8 @@ class WhaleSliderTest {
             mapOf("AudioExperiencePanel.kt" to 2, "GlassModelLibrary.kt" to 4, "GlassRackScreen.kt" to 1, "GlassSettingsScreen.kt" to 1, "WhaleSlider.kt" to 1),
             uses,
         )
+        val bars = all.mapValues { (_, text) -> text.occurrences("SlideBar(") }.filterValues { it > 0 }
+        assertEquals("强调色渐变条与滑杆共用一套手势", mapOf("AccentBar.kt" to 1, "WhaleSlider.kt" to 2), bars)
         // 自己画的可拖控件只剩这一根与总线首页的三联滑杆。
         assertEquals(setOf("BusHomeCards.kt", "WhaleSlider.kt"), all.filterValues { it.contains("detectHorizontalDragGestures(") }.keys)
         assertEquals("两处的空槽同一个颜色", setOf("BusHomeCards.kt", "GlassPalette.kt", "GlassRackScreen.kt", "WhaleSlider.kt"), all.filterValues { it.contains("sliderGroove()") }.keys)
@@ -43,13 +45,16 @@ class WhaleSliderTest {
         val slider = src("WhaleSlider.kt").substringAfter("internal fun WhaleSlider(").substringBefore("\n}\n")
         assertTrue("填充与圆钮的环都是当前强调色", slider.contains("val mark = if (enabled) GlassPalette.Primary else GlassPalette.Ink3"))
         assertFalse("不写死颜色", slider.contains("Color("))
-        assertTrue("只认左右拖动，竖着滑仍是滚动页面", slider.contains("detectHorizontalDragGestures(") && !slider.contains("detectDragGestures("))
-        assertTrue("同一格不重复写", slider.contains("if (next == sent) return"))
-        assertTrue("量程或步进变了就换新的手势，不拿旧量程算数", slider.occurrences(".pointerInput(min, max, step, rtl)") == 2)
-        val draw = slider.substring(slider.indexOf("RackGeometry.SLIDER_THUMB_PAD_DP.dp.toPx()"))
-        assertTrue("圆钮的缩放只在绘制阶段读，拖动时不重组", slider.occurrences("grow.value") == 1 && draw.contains("grow.value"))
-        assertTrue("减弱动效时不缩放动画", slider.contains("if (LocalGlassReduceMotion.current) snap() else tween("))
         assertTrue("4dp 圆头细槽", slider.contains("val line = 4.dp.toPx()") && slider.contains("StrokeCap.Round"))
+        val bar = src("WhaleSlider.kt").substringAfter("internal fun SlideBar(").substringBefore("\n}\n")
+        assertTrue("只认左右拖动，竖着滑仍是滚动页面", bar.contains("detectHorizontalDragGestures(") && !bar.contains("detectDragGestures("))
+        assertTrue("同一格不重复写", bar.contains("if (next == sent) return"))
+        assertTrue("量程或步进变了就换新的手势，不拿旧量程算数", bar.occurrences(".pointerInput(min, max, step, rtl)") == 2)
+        assertTrue("圆钮的位置与缩放只在绘制阶段读，拖动时不重组", bar.occurrences("grow.value") == 1 &&
+            bar.contains("    ) {\n        paint(thumb.position(resting = RackSliderMath.fraction(shown, min, max)), grow.value)\n    }"))
+        assertTrue("按下松手带一点回弹；减弱动效时直接到位", bar.contains("animationSpec = GlassMotion.press(LocalGlassReduceMotion.current),"))
+        assertTrue("每跨过一个刻度震一下，点一下也震", bar.contains("WhaleHapticPolicy.whileSliding(sent, next, min, max, step)?.let(haptics::perform)") &&
+            bar.contains("haptics.perform(WhaleHaptic.PICK)"))
     }
 
     @Test fun fillStartsAtZeroOnlyWhenTheRangeCrossesIt() {

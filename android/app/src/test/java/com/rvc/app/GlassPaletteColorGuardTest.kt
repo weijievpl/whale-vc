@@ -78,10 +78,14 @@ class GlassPaletteColorGuardTest {
     /** T-121：换音色不改任何控件的颜色。跟着角色渐变的那支取色早就没有画面在用，却让整个外壳每次换音色都重组 700ms，已撤掉。 */
     @Test fun roleColoursNeverReachTheControls() {
         val src = composeSources()
-        for (gone in listOf("CoverAccent", "animatedAccent", "Aurora(")) {
-            assertEquals("撤掉的角色取色不得复活：$gone", emptySet<String>(), src.filterValues { it.contains(gone) }.keys)
+        for (gone in listOf("CoverAccent", "animatedAccent", "Aurora(", "accentForRole(", "accentSwatches(")) {
+            assertEquals("撤掉的角色取色与固定色板不得复活：$gone", emptySet<String>(), src.filterValues { it.contains(gone) }.keys)
         }
-        assertEquals("色序只给设置页的可选强调色用", setOf(palettePath), src.filterValues { it.contains("accentForRole(") }.keys)
+        assertEquals(
+            "渐变条的颜色只由它自己和取名的地方用，不会流到别的控件上",
+            setOf("com/rvc/app/AccentBar.kt", "com/rvc/app/SettingsLayout.kt"),
+            src.filterValues { it.contains("import com.rvc.app.theme.AccentHue\n") || it.contains("import com.rvc.app.theme.AccentHue\r\n") }.keys,
+        )
     }
 
     @Test fun shellResolvesAccentThroughResolverOnly() {

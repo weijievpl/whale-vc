@@ -169,12 +169,12 @@ class ModelHubUiGuardTest {
         assertTrue(bridge.contains("VolumeChangeDoubleTapDetector"))
     }
 
-    @Test fun accentSwatchesAvoidZeroColorBitBugAndIslandConsoleAvoidsBottomClipping() {
+    @Test fun accentBarAvoidsZeroColorBitBugAndIslandConsoleAvoidsBottomClipping() {
         val settings = source("GlassSettingsScreen.kt")
         val themeStore = source("theme/CustomThemeStore.kt")
         val console = source("island/IslandConsole.kt")
         val host = source("island/FloatingIslandHost.kt")
-        assertFalse(settings.contains("color.value.toLong().toInt()"))
+        for (page in listOf(settings, source("AccentBar.kt"))) assertFalse(page.contains("value.toLong().toInt()"))
         assertTrue(themeStore.contains("(it ushr 24) != 0"))
         assertFalse(console.contains(".statusBarsPadding()"))
         // 「半截」的根因是一扇窗口在两种大小之间改来改去：现在大小在创建时就定死，内容按自己的高度量。

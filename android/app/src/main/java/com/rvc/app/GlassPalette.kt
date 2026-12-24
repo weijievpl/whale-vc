@@ -112,12 +112,6 @@ object GlassPalette {
     /** 主色上的文字/图标色：由 [ThemeAccentResolver] 按对比度推导，主色本身永不被改写。 */
     var OnPrimary: Color by mutableStateOf(Color(0xFFFFFFFF))
         private set
-    /** 网页原型 MODELS 的强调色序：设置页前五个可选强调色。换音色不改任何控件的颜色。 */
-    fun accentForRole(index: Int): Color = listOf(
-        Color(0xFFFF5A3C), Color(0xFF5B8CFF), Color(0xFF2FD3A6),
-        Color(0xFFD56BFF), Color(0xFFFFB020),
-    )[index.mod(5)]
-
     /**
      * 当前材质展示的强调色。哑光保留模型换色，但向陶土琥珀收敛，避免在棕色
      * 底材上突然跳出高饱和蓝紫；工程和磨砂保持模型原色。
@@ -197,16 +191,8 @@ object GlassPalette {
             Primary = Color(accent.primary)
             OnPrimary = Color(accent.onPrimary)
             // 字色随底色与主色在同一个快照里落位，不会出现「新底配旧字」的中间帧。
-            // T-119：总线主卡上也写状态标签，所以主卡文字区的底色与卡片底、页面底一起参与推导。
-            val surfaces = intArrayOf(Surface.toArgb(), Bg.toArgb()) + heroTextBacks().map { it.toArgb() }
-            // 只会直接写字、不再叠同色柔底的几种底：按钮的中性底，以及液态玻璃雾面里四团柔光最浓的圆心；
-            // T-119 再加上启动失败恢复卡的底色，和它上面按钮的中性底。
-            val failure = failureSurface()
-            val plain = intArrayOf(
-                neutralFill().compositeOver(Surface).toArgb(),
-                failure.toArgb(),
-                neutralFill().compositeOver(failure).toArgb(),
-            ) + (if (s == "frost") FrostFogTokens.peakArgbs(light, Bg.toArgb()) else IntArray(0))
+            val surfaces = inkSurfaces()
+            val plain = inkPlain()
             fun inkOf(tone: Color): Color = Color(WhaleDynamicPalettePolicy.readableInkArgb(tone.toArgb(), surfaces, plain))
             PrimaryInk = inkOf(Primary)
             OkInk = inkOf(Ok)
@@ -217,6 +203,25 @@ object GlassPalette {
             BarInk = Color(WhaleDynamicPalettePolicy.readableInkArgb(Primary.toArgb(), surfaces + behindBar.toArgb(), plain))
             IslandAccentInk = islandAccentInk(Primary)
         }
+    }
+
+    /**
+     * 推导字色时要照顾到的底，会叠一层同色柔底的那几种。
+     * T-119：总线主卡上也写状态标签，所以主卡文字区的底色与卡片底、页面底一起参与推导。
+     */
+    private fun inkSurfaces(): IntArray = intArrayOf(Surface.toArgb(), Bg.toArgb()) + heroTextBacks().map { it.toArgb() }
+
+    /**
+     * 只会直接写字、不再叠同色柔底的几种底：按钮的中性底，以及液态玻璃雾面里四团柔光最浓的圆心；
+     * T-119 再加上启动失败恢复卡的底色，和它上面按钮的中性底。
+     */
+    private fun inkPlain(): IntArray {
+        val failure = failureSurface()
+        return intArrayOf(
+            neutralFill().compositeOver(Surface).toArgb(),
+            failure.toArgb(),
+            neutralFill().compositeOver(failure).toArgb(),
+        ) + (if (skin == "frost") FrostFogTokens.peakArgbs(isLight(), Bg.toArgb()) else IntArray(0))
     }
 
     /** frost 卡片表面透明度：原型 color-mix(in srgb, var(--s1) 46%, transparent) */
@@ -287,7 +292,7 @@ object GlassPalette {
         }
     }
 
-    // ===================== T-119：设置页日夜海景与强调色 =====================
+    // ===================== T-119：设置页日夜海景；T-129：强调色渐变条 =====================
 
     /** 海景卡的天空（上 → 海平线）、海水与日月。画的是「选了会怎样」，所以不随当前深浅变化。 */
     fun sceneSky(day: Boolean): Pair<Color, Color> =
@@ -295,10 +300,12 @@ object GlassPalette {
     fun sceneSea(day: Boolean): Color = if (day) Color(0xFF4070EC) else Color(0xFF2438A0)
     fun sceneSun(day: Boolean): Color = if (day) Color(0xFFFFF2B7) else Color(0xFFFDFAFF)
 
-    /** 设置页可选的强调色，顺序与 SettingsGeometry.ACCENT_NAMES 对应；默认的珊瑚 / 陶土在 [ThemeAccentResolver]。 */
-    fun accentSwatches(): List<Color> = List(5) { accentForRole(it) } + ThemeSwatchRose
-    /** 色块上的对勾：深浅两种墨色里对比更高的那一种。 */
-    fun swatchCheckInk(swatch: Color): Color = Color(WhaleDynamicPalettePolicy.bestOnColorArgb(swatch.toArgb()))
+    /** 渐变条内缘那圈 1dp 高光；色带本身的颜色由 [com.rvc.app.theme.AccentHue] 算出，深浅通用。 */
+    fun accentBandRim(): Color = Color.White.copy(alpha = if (isLight()) .34f else .20f)
+    /** 圆钮外那圈光，由里到外第 [ring] 层（0..2）的浓度：深色底上要亮一点才看得见。 */
+    fun accentGlowAlpha(ring: Int): Float = (if (isLight()) .15f else .22f) / (1 + ring)
+    /** 还在手指底下、没有选定的强调色写成小字时的字色，与 [PrimaryInk] 同一个推导、同一组底。 */
+    fun accentInk(accent: Color): Color = Color(WhaleDynamicPalettePolicy.readableInkArgb(accent.toArgb(), inkSurfaces(), inkPlain()))
 
     /** 磨砂卡片表面：半透明 + 顶部高光描边由 GlassCard 画。 */
     fun cardSurface(): Color = when (skin) {
@@ -346,7 +353,6 @@ object GlassPalette {
     val IslandLightMid: Color = Color(0xF5F7F9FD)
     val IslandLightBottom: Color = Color(0xF5F0F3F9)
     val IslandCollapsedBg: Color = Color(0xF50E1015)
-    val ThemeSwatchRose: Color = Color(0xFFE84C88)
     val IslandConsoleText: Color = Color(0xFFF4F6FA)
     /** 岛上的次要文字（状态行、说明）：岛恒为深色，不随浅 / 深主题翻转。 */
     val IslandConsoleText2: Color = Color(0xFFB6BCCA)
