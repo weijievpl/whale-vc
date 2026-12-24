@@ -115,8 +115,10 @@ class ParallelF0Test {
         assertTrue(feature.contains("ParallelFeature.run(\n                    executor = if (parallelF0Active) f0Exec else null,"))
         assertTrue("汇合在 protect 之前", feature.indexOf("ParallelFeature.run(") < feature.indexOf("NativeProtect.applyFlat("))
         assertEquals("每块只读一次参数快照", 1, Regex("= generatorAtFeature\\.voice\\.value\\b").findAll(feature).count())
-        assertTrue("音高会话绑音高线程的同簇核", engine.contains("sessionOptions(effF, feature = true, f0 = true)"))
-        assertTrue(engine.contains("f0 && parallelF0Active -> f0StageCores"))
+        for (model in listOf("fcpeFile", "rmvpeFile")) {
+            assertTrue("音高会话的工作线程跟音高线程走", engine.contains("inferenceThreads.creating(InferenceStage.PITCH) { NativeOrtLoad.create(env, $model)"))
+        }
+        assertTrue(engine.contains("InferenceStage.PITCH -> if (parallelF0Active) f0StageCores else featStageCores"))
         val close = engine.substringAfter("private fun closeSessionsWhenWorkersExit()").substringBefore("\n    }\n")
         assertTrue("三个执行线程都退出后才关会话", close.contains("featExec.isTerminated && f0Exec.isTerminated && synExec.isTerminated") &&
             close.contains("f0Exec.awaitTermination(1, TimeUnit.SECONDS)"))

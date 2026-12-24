@@ -46,7 +46,11 @@ object SileroVadAssets {
 /** ONNX Runtime adapter for Silero's [1,576] input, [2,1,128] recurrent state and sr=16000. */
 class SileroVadOrtAdapter(model:File):SileroVadGate.Predictor,AutoCloseable {
     private val env=OrtEnvironment.getEnvironment()
-    private val session=env.createSession(model.absolutePath,OrtSession.SessionOptions())
+    // 跑在采集线程上，图又很小：默认选项会按核数建一池工作线程，每次推理都要等它们（有小核的手机上还会等小核）。
+    private val session=OrtSession.SessionOptions().use { options->
+        options.setIntraOpNumThreads(1)
+        env.createSession(model.absolutePath,options)
+    }
     override fun probability(input576:FloatArray,state256:FloatArray,sampleRate:Int):Float {
         val audio=OnnxTensor.createTensor(env,java.nio.FloatBuffer.wrap(input576),longArrayOf(1,576))
         val state=OnnxTensor.createTensor(env,java.nio.FloatBuffer.wrap(state256),longArrayOf(2,1,128))

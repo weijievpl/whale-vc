@@ -15,16 +15,24 @@ internal object CpuTopology {
     const val BIG_CORE_MIN_PERCENT_OF_MAX = 85L
 
     /**
-     * A core is considered performance-class unless it is both below the absolute floor
-     * and below 85% of the fastest observed core. Missing frequencies remain eligible.
+     * 频率再高，低于最快核 72% 的也算小核：骁龙 8 Gen 3 的 A520 标到 2.265 GHz，天玑 9400 的能效簇标到 2.4 GHz，
+     * 只看绝对频率会被当成大核。性能核离最快核没有这么远：骁龙 870 的 A77 是 76%，骁龙 8 至尊版是 82%。
+     */
+    const val LITTLE_CORE_BELOW_PERCENT_OF_MAX = 72L
+
+    /**
+     * A core is considered performance-class unless it is far slower than the fastest observed core, or
+     * both below the absolute floor and below 85% of it. Missing frequencies remain eligible.
      */
     fun bigCores(cores: List<CpuCore>): List<CpuCore> {
         val highest = cores.mapNotNull { it.maxFrequencyKHz }.maxOrNull()
         return cores.asSequence()
             .filter { core ->
                 val frequency = core.maxFrequencyKHz
-                frequency == null || highest == null ||
-                    !(frequency < BIG_CORE_MIN_KHZ && frequency * 100 < highest * BIG_CORE_MIN_PERCENT_OF_MAX)
+                frequency == null || highest == null || (
+                    frequency * 100 >= highest * LITTLE_CORE_BELOW_PERCENT_OF_MAX &&
+                        (frequency >= BIG_CORE_MIN_KHZ || frequency * 100 >= highest * BIG_CORE_MIN_PERCENT_OF_MAX)
+                    )
             }
             .sortedBy { it.id }
             .toList()
@@ -136,13 +144,33 @@ internal object CpuTopology {
                 featThreads = 1,
                 synThreads = 2,
             )
+            // 只有两个大核：两个阶段各先占一个，不能都挤在第一个上、让另一个空着。
             else -> HomogeneousStagePlan(
-                featCores = flat,
+                featCores = flat.reversed(),
                 synCores = flat,
                 featThreads = 1,
                 synThreads = 1,
             )
         }
+    }
+
+    /**
+     * 某个阶段的 ORT 工作线程允许跑在哪些核上；空 = 不限制。
+     *
+     * 默认只管一件事：芯片有小核、大核又够全部 [totalThreads] 条推理线程用时，不许工作线程掉到小核上。
+     * [sameCluster]（开发者对照）再收进与阶段线程同一档频率的核，不必等更慢的核上那一份；装不下就退回默认。
+     * 这里按频率分组而不看二级缓存：不少芯片每个核独占二级缓存，按缓存分就只剩单核了。
+     */
+    fun workerCores(
+        cores: List<CpuCore>, stageCores: List<Int>, stageThreads: Int, totalThreads: Int, sameCluster: Boolean,
+    ): List<Int> {
+        if (sameCluster) {
+            val home = cores.firstOrNull { it.id == stageCores.firstOrNull() }
+            val peers = bigCores(cores).filter { it.maxFrequencyKHz == home?.maxFrequencyKHz }.map { it.id }
+            if (home != null && peers.size >= stageThreads) return peers
+        }
+        val big = bigCoreIds(cores)
+        return if (big.size < cores.size && big.size >= totalThreads) big else emptyList()
     }
 
     /** Read online CPU IDs, cpufreq max values, and sysfs L2/cpufreq cluster keys. */

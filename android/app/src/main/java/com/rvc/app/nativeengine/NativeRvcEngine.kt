@@ -806,7 +806,7 @@ class NativeRvcEngine(
                 config.qnnContext?.cacheDir?.let { NativeQnn.profilePrefixIfNeeded(ctx, it) }
                 ctx
             },
-            open = { ctx -> NativeQnn.openSession(env, ctx, forUse) { sessionOptions(effS) } },
+            open = { ctx -> inferenceThreads.creating(InferenceStage.SYNTH) { NativeQnn.openSession(env, ctx, forUse) { sessionOptions(effS) } } },
             close = { q: OrtSession -> q.closeOwned() },
             admit = { ctx, q ->
                 NativeQnn.admit(env, ctx, q, session.embeddingDim, hasPh0 = forUse != genFile).also {
@@ -852,7 +852,9 @@ class NativeRvcEngine(
                 quotaWaitMs = CANDIDATE_QUOTA_WAIT_MS,
                 wanted = wanted,
                 prepare = { prepareTail19(session) },
-                open = { g -> NativeOrtLoad.create(env, g.file, g.identity) { sessionOptions(effS) } },
+                open = { g ->
+                    inferenceThreads.creating(InferenceStage.SYNTH) { NativeOrtLoad.create(env, g.file, g.identity) { sessionOptions(effS) } }
+                },
                 close = { s: OrtSession -> s.closeOwned() },
                 admit = { g, s -> admitTail19(session, g, s) },
                 hasEvidence = { it.reason == null },
@@ -1054,12 +1056,15 @@ class NativeRvcEngine(
     @Volatile private var synNiceActual: Int? = null
     @Volatile private var ortWorkerNiceActual: Int? = null
 
+    /** T-130：三条阶段线程与 ORT 工作线程各待在哪些核上。 */
+    private val inferenceThreads = InferenceThreads(AndroidCpuPin)
+
     private val featExec = Executors.newSingleThreadExecutor { r ->
         Thread({
             featNiceActual = boost()
             publishSchedule()
             val pinCores = featStageCores.firstOrNull()?.let { listOf(it) } ?: workerCpuIds
-            AndroidCpuPin.pinCurrentThread(pinCores)
+            inferenceThreads.pin(InferenceStage.FEATURE, pinCores)
             featAdpfSession = openInferenceAdpfForCurrentThread()
             r.run()
         }, "whale-feat")
@@ -1069,7 +1074,7 @@ class NativeRvcEngine(
         Thread({
             f0NiceActual = boost()
             val pinCores = f0StageCores.firstOrNull()?.let { listOf(it) } ?: workerCpuIds
-            AndroidCpuPin.pinCurrentThread(pinCores)
+            inferenceThreads.pin(InferenceStage.PITCH, pinCores)
             f0AdpfSession = openInferenceAdpfForCurrentThread()
             publishSchedule()
             r.run()
@@ -1080,7 +1085,7 @@ class NativeRvcEngine(
             synNiceActual = boost()
             publishSchedule()
             val pinCores = synStageCores.firstOrNull()?.let { listOf(it) } ?: workerCpuIds
-            AndroidCpuPin.pinCurrentThread(pinCores)
+            inferenceThreads.pin(InferenceStage.SYNTH, pinCores)
             synAdpfSession = openInferenceAdpfForCurrentThread()
             r.run()
         }, "whale-syn")
@@ -1103,6 +1108,7 @@ class NativeRvcEngine(
             lowPriorityWorkers = prefs.getBoolean(InferenceSchedulePolicy.KEY_LOW_PRIORITY, true),
             parallelF0 = prefs.getBoolean(InferenceSchedulePolicy.KEY_PARALLEL_F0, true),
             synthAvoidPrime = prefs.getBoolean(InferenceSchedulePolicy.KEY_SYNTH_AVOID_PRIME, false),
+            workersInCluster = prefs.getBoolean(InferenceSchedulePolicy.KEY_WORKERS_IN_CLUSTER, false),
         )
     }
 
@@ -1183,6 +1189,7 @@ class NativeRvcEngine(
                 synAltCores = synAltStageCores,
             ),
         )
+        telemetry?.updateCoreSummary(inferenceThreads::describe)
     }
 
     private fun acquireGeneratorLease(session: GeneratorSession): GeneratorLease? = synchronized(generatorLeaseLock) {
@@ -1221,8 +1228,9 @@ class NativeRvcEngine(
     private val stLag = ArrayList<Long>()
 
     fun workerCpuIdsSnapshot(): List<Int> = workerCpuIds.toList()
-    fun ortFeatAffinitySnapshot(): String = CpuPin.ortStageAffinities(effF, featStageCores.ifEmpty { workerCpuIds }).orEmpty()
-    fun ortSynAffinitySnapshot(): String = CpuPin.ortStageAffinities(effS, synStageCores.ifEmpty { workerCpuIds }).orEmpty()
+    /** ORT 工作线程允许跑在哪些核上；此刻实际在哪看 [InferenceThreads.describe]。 */
+    fun ortFeatAffinitySnapshot(): String = inferenceThreads.allowance(InferenceStage.FEATURE)
+    fun ortSynAffinitySnapshot(): String = inferenceThreads.allowance(InferenceStage.SYNTH)
     fun effFeatThreadsSnapshot(): Int = effF
     fun effSynThreadsSnapshot(): Int = effS
     fun serialModeSnapshot(): Boolean = serial
@@ -1278,25 +1286,23 @@ class NativeRvcEngine(
         }
     }
 
-    private fun sessionOptions(threads: Int, feature: Boolean = false, f0: Boolean = false) = OrtSession.SessionOptions().apply {
+    /** 工作线程待在哪些核上不归这里管：安卓版 ORT 不执行绑核配置，见 [InferenceThreads]。 */
+    private fun sessionOptions(threads: Int) = OrtSession.SessionOptions().apply {
         // T-110 P1-5：配置到一半抛错时选项自己先关掉，不泄漏原生对象。
         closeOnFailure {
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
             setIntraOpNumThreads(threads)
             setInterOpNumThreads(1)
             // Let intra-op workers sleep between Run calls to avoid idle CPU use.
-            // Keep each stage inside one homogeneous L2/frequency cluster (zero cross-cluster barrier stalls).
             addConfigEntry("session.intra_op.allow_spinning", "0")
-            // 【性能 P6】并行音高时音高会话的 ORT 工作线程绑在音高线程的同簇核上，不与 HuBERT 抢核。
-            val stageCores = when {
-                f0 && parallelF0Active -> f0StageCores
-                feature -> featStageCores
-                else -> synStageCores
-            }
-            CpuPin.ortStageAffinities(threads, stageCores.ifEmpty { workerCpuIds })?.let {
-                addConfigEntry("session.intra_op_thread_affinities", it)
-            }
         }
+    }
+
+    /** 各阶段用哪些核；音高没有并行时跟着特征走。 */
+    private fun stageCores(stage: InferenceStage): List<Int> = when (stage) {
+        InferenceStage.FEATURE -> featStageCores
+        InferenceStage.PITCH -> if (parallelF0Active) f0StageCores else featStageCores
+        InferenceStage.SYNTH -> synStageCores
     }
 
     /**
@@ -1318,6 +1324,15 @@ class NativeRvcEngine(
         effF = if (config.featThreads != 0) config.featThreads.coerceIn(1, 8) else stagePlan.featThreads
         effS = if (config.synThreads != 0) config.synThreads.coerceIn(1, 8) else stagePlan.synThreads
         serial = config.serial
+        val totalThreads = effF + effS + if (parallelF0Active) effF else 0
+        inferenceThreads.allowWorkers(
+            InferenceStage.entries.associateWith { stage ->
+                CpuTopology.workerCores(
+                    onlineCores, stageCores(stage), stageThreads = if (stage == InferenceStage.SYNTH) effS else effF,
+                    totalThreads = totalThreads, sameCluster = schedule.workersInCluster,
+                )
+            },
+        )
         val topologyCount = if (prioritizedBigCores.isEmpty()) logicalCores else prioritizedBigCores.size
         Log.i(TAG, "同簇线程规划：logical=$logicalCores feat=$featStageCores($effF) syn=$synStageCores($effS) serial=$serial")
         if ((config.featThreads != 0 || config.synThreads != 0) && effF + effS > topologyCount) {
@@ -1390,7 +1405,7 @@ class NativeRvcEngine(
             val genIdentity = candidate?.graphSha256 ?: role.generatorSha256(genFile)?.let { sha -> if (genForUse == genFile) sha else "pl${PhaseLock.VERSION}-$sha" }
             // T-110 P1-1：先占额度再建；停止后马上重开时，在这里等上一次引擎的会话真正关完。
             val baseOwner = OwnedGenerator.reserve(generatorBudget, "base", START_QUOTA_WAIT_MS, closer = { s: OrtSession -> s.closeOwned() }) {
-                NativeOrtLoad.create(env, genForUse, genIdentity) { sessionOptions(effS) }
+                inferenceThreads.creating(InferenceStage.SYNTH) { NativeOrtLoad.create(env, genForUse, genIdentity) { sessionOptions(effS) } }
             } ?: throw NativeEngineException(
                 if (Thread.currentThread().isInterrupted) "启动已取消" else "上一次变声的模型还没释放完，请稍等几秒再开启；一直这样请重启应用",
             )
@@ -1407,7 +1422,7 @@ class NativeRvcEngine(
                 recordedRate = candidate?.outputHz ?: role.recordedOutputRate(genFile),
             )
 
-            val hubertSession = NativeOrtLoad.create(env, hubertFile) { sessionOptions(effF, true) }
+            val hubertSession = inferenceThreads.creating(InferenceStage.FEATURE) { NativeOrtLoad.create(env, hubertFile) { sessionOptions(effF) } }
             hubert = hubertSession
             val availableOutputs = hubertSession.outputInfo.mapNotNull { (name, node) ->
                 val dims = (node.info as? TensorInfo)?.shape
@@ -1418,7 +1433,7 @@ class NativeRvcEngine(
             hubertEmb = resolveHubertDim(netGEmb, availableOutputs, v1Head != null)
             hubert = hubertSession
             if (netGEmb == 256 && v1Head != null) {
-                val headSession = NativeOrtLoad.create(env, v1Head) { sessionOptions(effF, true) }
+                val headSession = inferenceThreads.creating(InferenceStage.FEATURE) { NativeOrtLoad.create(env, v1Head) { sessionOptions(effF) } }
                 val headDim = HubertFeature.embOf(headSession)
                 if (headDim != 256) {
                     runCatching { headSession.closeOwned() }
@@ -1578,7 +1593,9 @@ class NativeRvcEngine(
                 generatorBudget, "hot-swap", HOT_SWAP_QUOTA_WAIT_MS,
                 wanted = { running && hotSwapCoordinator?.isCurrent(generation) == true },
                 closer = { s: OrtSession -> s.closeOwned() },
-            ) { NativeOrtLoad.create(env, targetForUse, targetIdentity) { sessionOptions(effS) } } ?: run {
+            ) {
+                inferenceThreads.creating(InferenceStage.SYNTH) { NativeOrtLoad.create(env, targetForUse, targetIdentity) { sessionOptions(effS) } }
+            } ?: run {
                 ensureHotSwapCurrent(generation)
                 throw NativeEngineException("旧角色的模型还没释放完，暂时换不了角色，请稍后再试")
             }
@@ -1718,13 +1735,13 @@ class NativeRvcEngine(
             val r = runCatching {
                 val fcpeFile = store.resolveFcpe(filesDir)
                     ?: throw IllegalStateException("没有 fcpe.onnx（未下载，或下载后还没重新开始变声）")
-                NativeOrtLoad.create(env, fcpeFile) { sessionOptions(effF, feature = true, f0 = true) }
+                inferenceThreads.creating(InferenceStage.PITCH) { NativeOrtLoad.create(env, fcpeFile) { sessionOptions(effF) } }
             }
             r.getOrNull()?.let { return it }
             Log.w(TAG, "live FCPE 不可用（${r.exceptionOrNull()?.message}），用 RMVPE")
             onStatus("FCPE 不可用，已回退 RMVPE")
         }
-        return NativeOrtLoad.create(env, rmvpeFile) { sessionOptions(effF, feature = true, f0 = true) }
+        return inferenceThreads.creating(InferenceStage.PITCH) { NativeOrtLoad.create(env, rmvpeFile) { sessionOptions(effF) } }
     }
 
     /** 变声中切换音高算法：后台线程建新会话，再到特征线程上换掉旧的并测速（不停流、不重载 HuBERT / 合成器）。 */
@@ -1814,6 +1831,7 @@ class NativeRvcEngine(
                 var synEnqueued = false
                 var generatorLease: GeneratorLease? = null
             try {
+                inferenceThreads.keep(InferenceStage.FEATURE)
                 val serialBlock = serial
                 val t0 = System.nanoTime()
                 // 门限用原声判断（RNNoise 降噪已在采集侧过滤底噪毛刺，此处保持用户 gateDb 不误切轻声人声）。
@@ -1864,6 +1882,7 @@ class NativeRvcEngine(
                 val (hubOut, f0Result) = ParallelFeature.run(
                     executor = if (parallelF0Active) f0Exec else null,
                     secondary = java.util.concurrent.Callable {
+                        if (parallelF0Active) inferenceThreads.keep(InferenceStage.PITCH)
                         val f0Start = System.nanoTime()
                         val out = runF0(a16, f0Advance)
                         val f0End = System.nanoTime()
@@ -1982,6 +2001,7 @@ class NativeRvcEngine(
                 synExec.execute {
                     try {
                         if (!lease.start()) return@execute
+                        inferenceThreads.keep(InferenceStage.SYNTH)
                         val t1 = System.nanoTime()
                         val pl = config.phaseLock; if (pl) ph0Now = phAcc
                         // Feature/index and generator stay on the same immutable role snapshot.
