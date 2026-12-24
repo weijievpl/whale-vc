@@ -39,8 +39,8 @@ object PthImportErrors {
     }
 
     /** T-133：形状都对得上、倍率却不同的模型，硬转出来是杂音，所以在导入前拦下。 */
-    fun otherUpsampling(actual: List<Int>, base: String, expected: List<Int>): String =
-        "这个模型每级放大的倍数是 ${actual.joinToString("×")}，标准的 ${base.replace('_', ' ')} 是 ${expected.joinToString("×")}，" +
+    fun otherUpsampling(actual: List<Int>, version: String, sr: Int, expected: List<Int>): String =
+        "这个模型每级放大的倍数是 ${actual.joinToString("×")}，标准的 $version ${sr / 1000}k 是 ${expected.joinToString("×")}，" +
             "转出来会是杂音，无法导入。请换一个用标准配置训练的 RVC v1 / v2 模型。"
 
     /** T-130：特征不是同一套，转换能成功、声音却听不清，所以在导入前拦下。 */

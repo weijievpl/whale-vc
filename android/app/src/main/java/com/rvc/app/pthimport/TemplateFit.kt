@@ -45,10 +45,9 @@ internal object TemplateFit {
 
     /** 不能套用对应模板的原因；能套用返回 null。版本和采样率由调用方先查。 */
     fun problem(info: PthImport.Info): String? {
-        val name = base(info.version, info.sr)
-        val expected = templates[name]?.rates ?: return null
+        val expected = templates[base(info.version, info.sr)]?.rates ?: return null
         val rates = ratesOf(info.upsample)
-        return if (rates.isEmpty() || rates == expected) null else PthImportErrors.otherUpsampling(rates, name, expected)
+        return if (rates.isEmpty() || rates == expected) null else PthImportErrors.otherUpsampling(rates, info.version, info.sr, expected)
     }
 
     /** 配置里的上采样倍数；看着不像倍数（个数或大小离谱）就当没写。 */
