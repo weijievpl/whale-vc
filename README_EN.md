@@ -184,7 +184,7 @@ android/app/src/main/java/com/rvc/app/
 android/app/src/main/cpp/       Whale DSP rack, Oboe engine, CpuPin, RNNoise v0.2 source and JNI
 android/app/src/main/jniLibs/   Prebuilt ONNX Runtime (arm64-v8a)
 tools/                          CI guards: test ratchet, 16 KB ELF, secret scan, verify.sh
-docs/                           Audit records, experiment reports, roadmap
+docs/                           Audit records, experiment reports, roadmap; early process notes in docs/archive/
 model-builder/                  RVC model conversion / packaging helpers
 ```
 

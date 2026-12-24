@@ -184,7 +184,7 @@ android/app/src/main/java/com/rvc/app/
 android/app/src/main/cpp/       Whale DSP 机架、Oboe 引擎、CpuPin、RNNoise v0.2 源码与 JNI
 android/app/src/main/jniLibs/   ONNX Runtime 预编译库（arm64-v8a）
 tools/                          CI 护栏：单测棘轮、16KB ELF、密钥扫描、verify.sh
-docs/                           审计记录、实验报告与路线图
+docs/                           审计记录、实验报告与路线图；早期过程文件在 docs/archive/
 model-builder/                  RVC 模型转换 / 打包辅助工具
 ```
 
