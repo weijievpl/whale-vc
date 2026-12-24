@@ -48,6 +48,6 @@ class EngineStartNoticeGate(private val windowMs: Long = STARTUP_WINDOW_MS) {
         const val STARTUP_WINDOW_MS = 15_000L
         /** AppAudioPreview 三线程管线真正跑起来时的最后一条启动进度。 */
         const val PIPELINE_READY_MARKER = "三线程原生音频管线已启动"
-        const val STARTING_TEXT = "正在启动变声引擎…"
+        const val STARTING_TEXT = "正在启动变声…"
     }
 }

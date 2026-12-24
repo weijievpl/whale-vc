@@ -59,7 +59,7 @@ class RvcAudioService : Service() {
                 "变声运行中",
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "保持音频引擎在后台运行"
+                description = "让变声在后台继续运行"
                 setShowBadge(false)
             }
             nm.createNotificationChannel(ch)
@@ -88,7 +88,7 @@ class RvcAudioService : Service() {
 
         val notif = builder
             .setContentTitle("变声运行中")
-            .setContentText("麦克风 → 变声 → 注入，后台保持运行")
+            .setContentText("点一下回到鲸变")
             .setSmallIcon(com.rvc.app.R.drawable.ic_stat_whale)
             .setContentIntent(open)
             .addAction(

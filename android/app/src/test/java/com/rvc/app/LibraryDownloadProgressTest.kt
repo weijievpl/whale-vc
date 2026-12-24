@@ -34,9 +34,9 @@ class LibraryDownloadProgressTest {
         assertEquals("正在准备", DownloadProgressPolicy.phase(2))
         assertEquals("下载中", DownloadProgressPolicy.phase(5))
         assertEquals("下载中", DownloadProgressPolicy.phase(71))
-        assertEquals("正在校验文件", DownloadProgressPolicy.phase(72))
-        assertEquals("本机量化中", DownloadProgressPolicy.phase(80))
-        assertEquals("正在注册音色", DownloadProgressPolicy.phase(97))
+        assertEquals("正在检查文件", DownloadProgressPolicy.phase(72))
+        assertEquals("正在转换", DownloadProgressPolicy.phase(80))
+        assertEquals("正在装进音色库", DownloadProgressPolicy.phase(97))
     }
 
     @Test

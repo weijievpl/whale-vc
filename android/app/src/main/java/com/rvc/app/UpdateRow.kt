@@ -92,7 +92,7 @@ fun UpdateRow(customUrl: String? = null) {
             Text(
                 status,
                 fontSize = WhaleType.Caption,
-                color = if (status.contains("失败") || status.contains("404")) GlassPalette.DangerInk
+                color = if (NoticePolicy.classify(status) == NoticeTone.ERROR) GlassPalette.DangerInk
                 else GlassPalette.Ink2,
                 textAlign = TextAlign.End,
                 style = WhaleType.Tabular,
@@ -112,7 +112,7 @@ fun UpdateRow(customUrl: String? = null) {
         ) {
             Text(
                 "当前 ${BuildConfig.VERSION_NAME} → ${info.version}" +
-                    if (info.forces()) "（此版本为强制更新）" else "",
+                    if (info.forces()) "（这个版本必须更新）" else "",
                 fontSize = WhaleType.Body,
                 color = GlassPalette.Ink,
                 fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
@@ -124,8 +124,7 @@ fun UpdateRow(customUrl: String? = null) {
             )
             if (info.size > 0) {
                 Text(
-                    "安装包 ${"%.1f".format(info.size / 1048576.0)} MB" +
-                        if (info.sha256.isNotBlank()) " · 已启用 SHA-256 校验" else "",
+                    "安装包 ${"%.1f".format(info.size / 1048576.0)} MB",
                     fontSize = WhaleType.Micro,
                     color = GlassPalette.Ink3,
                 )
@@ -153,11 +152,11 @@ fun UpdateRow(customUrl: String? = null) {
                                 status = "下载完成，正在安装…"
                                 val ok = Updater.install(ctx, f)
                                 if (!ok) {
-                                    status = "已跳转设置：请允许「安装未知应用」后重新点检查更新"
+                                    status = "请允许「安装未知应用」，再点一次检查更新"
                                 }
                                 showDialog = false
                             } catch (t: Throwable) {
-                                status = "下载失败：" + (t.message ?: t.javaClass.simpleName)
+                                status = "下载失败：" + PlainWords.why(t)
                             } finally {
                                 downloading = false
                             }

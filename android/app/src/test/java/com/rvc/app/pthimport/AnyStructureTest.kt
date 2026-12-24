@@ -6,6 +6,7 @@ package com.rvc.app.pthimport
 
 import com.rvc.app.NoticePolicy
 import com.rvc.app.NoticeTone
+import com.rvc.app.PlainWords
 import java.io.File
 import java.util.zip.ZipFile
 import kotlin.io.path.createTempDirectory
@@ -283,8 +284,16 @@ class AnyStructureTest {
         assertEquals("标着 48k，结构是 40k", 40_000, mislabelled.sr)
         assertNull(PthConvert.checkAdmissible(mislabelled))
 
-        val odd = PthConvert.checkAdmissible(info("weight" to shapes, "config" to config(listOf(8, 5, 5, 2), 40_000))).orEmpty()
-        assertTrue(odd, odd.contains("8×5×5×2") && odd.contains("10×10×2×2") && odd.contains("v2 40k") && odd.contains("杂音"))
+        val kept = ArrayList<String>()
+        PlainWords.keepOriginal = { kept.add(it) }
+        val odd = try {
+            PthConvert.checkAdmissible(info("weight" to shapes, "config" to config(listOf(8, 5, 5, 2), 40_000))).orEmpty()
+        } finally {
+            PlainWords.keepOriginal = {}
+        }
+        assertTrue("给用户的只说后果和办法：$odd", odd.contains("杂音") && PlainWords.isPlain(odd) && "×" !in odd)
+        val found = kept.single()
+        assertTrue("差在哪里留给诊断报告：$found", found.contains("8×5×5×2") && found.contains("10×10×2×2") && found.contains("v2 40k"))
         assertEquals("按失败提示显示", NoticeTone.ERROR, NoticePolicy.classify(odd))
 
         val applio24 = PthConvert.checkAdmissible(info("config" to config(listOf(10, 6, 2, 2), 24_000))).orEmpty()

@@ -20,8 +20,8 @@ class QuickTileTest {
         assertEquals(TileFace(false, "点击开启变声"), TileFace.of(EngineMode.OFF, engine = false, inject = false))
         assertEquals(TileFace(true, "正在启动…"), TileFace.of(EngineMode.STARTING, engine = false, inject = false))
         assertEquals(TileFace(true, "运行中 · 试听"), TileFace.of(EngineMode.PREVIEW, engine = true, inject = false))
-        assertEquals(TileFace(true, "运行中 · 注入已开"), TileFace.of(EngineMode.INJECTING, engine = true, inject = true))
-        assertEquals(TileFace(true, "注入通道已开"), TileFace.of(EngineMode.OFF, engine = false, inject = true))
+        assertEquals(TileFace(true, "运行中 · 通道已开"), TileFace.of(EngineMode.INJECTING, engine = true, inject = true))
+        assertEquals(TileFace(true, "通道已开"), TileFace.of(EngineMode.OFF, engine = false, inject = true))
         for (mode in EngineMode.entries.filter { it != EngineMode.STARTING }) {
             assertEquals("什么都没在跑就不能亮着：$mode", TileFace(false, "点击开启变声"), TileFace.of(mode, engine = false, inject = false, stopping = true))
         }

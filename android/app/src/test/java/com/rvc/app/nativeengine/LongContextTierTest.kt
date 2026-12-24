@@ -173,7 +173,7 @@ class LongContextTierTest {
         val vm = src("RvcViewModel.kt")
         assertTrue("启动时的整理不把它改回标准档", vm.contains("\"standard\", \"power_save\", \"advanced\", \"long_context\" -> existing.lowercase()"))
         val setter = vm.substringAfter("fun setNativeTier(").substringBefore("fun setSpliceMode(")
-        assertTrue(setter.contains("\"long_context\")) return") && setter.contains("\"long_context\" -> \"高音质档：400ms（声音更晚一些，下次启动生效）\""))
+        assertTrue("选中的卡片自己会亮，不再弹一句重复的话", setter.contains("\"long_context\")) return") && "_notice.value = \"高音质" !in setter)
         assertTrue("新导入的音色直接转它要的那张图", vm.contains("Tier.fromPref(_nativeTierSetting.value).len >\n                com.rvc.app.nativeengine.GeneratorOutputRate.STD_FRAMES) \"b50\" else \"std\","))
         assertEquals("默认仍是标准档", NativeEngineConfig.Tier.STANDARD, NativeEngineConfig.Tier.fromPref(null))
     }

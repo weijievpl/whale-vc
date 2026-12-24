@@ -120,7 +120,7 @@ class AuditOfflineLibraryFixesTest {
             val lease = PreviewSession.acquireExclusiveLease(PreviewSession.OFFLINE_HOLDER)
             assertNotNull(lease)
             assertNull("离线持有期间实时取号被拒", PreviewSession.beginIfNoDiag())
-            assertEquals("离线转换正在占用音频资源，请等它结束后再开启变声", PreviewSession.busyMessage())
+            assertEquals("文件转换还没结束，请等它完成再开启变声", PreviewSession.busyMessage())
             assertNull("诊断也拿不到", PreviewSession.acquireDiagLease())
             lease!!.close()
             val sid = PreviewSession.beginIfNoDiag()
@@ -128,7 +128,7 @@ class AuditOfflineLibraryFixesTest {
             assertNull("实时在册时离线拿不到", PreviewSession.acquireExclusiveLease(PreviewSession.OFFLINE_HOLDER))
             PreviewSession.endIfOwner(sid!!) {}
             val diag = PreviewSession.acquireDiagLease()
-            assertEquals("诊断文案不变", "诊断自检正在占用音频资源，请等它结束后再开启变声", PreviewSession.busyMessage())
+            assertEquals("诊断占着时也是同一句", "诊断自检还没结束，请等它完成再开启变声", PreviewSession.busyMessage())
             diag!!.close()
             lease.close()
             assertNull("旧租约重复关闭不影响别人", PreviewSession.exclusiveHolder())
@@ -292,13 +292,17 @@ class AuditOfflineLibraryFixesTest {
     @Test fun shapeMismatchAndTrainingCheckpointsGetPlainChineseGuidance() {
         val shape = PthImportErrors.userMessage(IllegalArgumentException("enc_p.emb_phone.weight 形状不符：期望 [192, 768]（147456 个元素），实际 98304 个元素，结构和模板不一致"))
         assertEquals(PthImportErrors.ERR_STRUCTURE_MISMATCH, shape)
-        for (key in listOf("GPT-SoVITS", "So-VITS-SVC", "G_xxx.pth", "D_xxx.pth", "HuBERT", "RVC v1 / v2", "内置模型")) {
+        for (key in listOf("GPT-SoVITS", "So-VITS-SVC", "G_xxx.pth", "D_xxx.pth", "RVC v1 / v2", "内置模型")) {
             assertTrue("文案提到 $key", shape.contains(key))
         }
         assertEquals(PthImportErrors.ERR_STRUCTURE_MISMATCH, PthImportErrors.userMessage(IllegalArgumentException("模型缺少 dec.ups.0.weight，结构和模板不一致")))
         assertEquals(PthImportErrors.ERR_TRAINING_CHECKPOINT,
             PthImportErrors.userMessage(IllegalArgumentException("没有 weight（不是 RVC 推理模型，可能是训练存档 G_xxx.pth）")))
         assertFalse("不再把张量名和元素数直接甩给用户", shape.contains("enc_p"))
+        assertTrue(shape, PlainWords.isPlain(shape) && PlainWords.isPlain(PthImportErrors.ERR_TRAINING_CHECKPOINT))
+        for (refusal in listOf(shape, PthImportErrors.ERR_TRAINING_CHECKPOINT, PthImportErrors.ERR_TOO_LARGE, PthImportErrors.ERR_CONVERT, PthImportErrors.ERR_BAD_RESULT)) {
+            assertEquals("按失败提示显示：$refusal", NoticeTone.ERROR, NoticePolicy.classify(refusal))
+        }
         assertEquals(PthImportErrors.ERR_NOT_PTH, PthImportErrors.userMessage(IllegalArgumentException("不是新版 PyTorch 格式")))
     }
 

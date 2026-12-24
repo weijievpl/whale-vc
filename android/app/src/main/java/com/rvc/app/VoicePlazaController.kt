@@ -164,7 +164,7 @@ object VoicePlazaController {
                 }
             }
         }
-        publish("正在准备导入任务…", 0)
+        publish("正在准备…", 0)
         try {
             currentCoroutineContext().ensureActive()
             val installedId = block(::publish)
@@ -194,15 +194,16 @@ object VoicePlazaController {
         val appCtx = context.applicationContext
         runExclusiveImport(
             voiceId = entry.id,
-            onBusy = { onStatus("已有音色正在下载或量化，请等待当前任务完成") },
+            onBusy = { onStatus("正在下载别的音色，请等它完成") },
         ) { publish ->
             val plan = runCatching { UniversalVoiceImportPlan.build(entry, appCtx.filesDir) }
                 .getOrElse { err ->
-                    onStatus("音色校验未通过：${err.message ?: "条目不合格"}")
+                    PlainWords.keepOriginal("「${entry.id}」条目不合格：${err.message}")
+                    onStatus("「${entry.name}」的信息不完整，暂时不能下载")
                     return@runExclusiveImport null
                 }
 
-            publish("正在测速选择最快下载源…", 2)
+            publish("正在挑最快的下载地址…", 2)
             // 【第二波 5b】音色库任务条可取消：下载器是阻塞 IO，不看协程取消；在进度回调里发现任务已取消
             // 就立刻抛出，下载器中止并返回失败，随后 ensureActive 让整单按「取消」收尾（不弹失败提示）。
             val installJob = currentCoroutineContext()[kotlinx.coroutines.Job]
@@ -212,12 +213,12 @@ object VoicePlazaController {
                 val pthSource = UniversalVoiceCatalog.probeBestSource(entry)
                     ?: SharedDownloader.validateHttpsSource("pth", entry.pth.url)
                 if (pthSource == null) {
-                    onStatus("未能连通「${entry.name}」的下载源，请检查网络或切换代理后重试")
+                    onStatus("连不上「${entry.name}」的下载地址，请检查网络后再试")
                     return@runExclusiveImport null
                 }
 
                 currentCoroutineContext().ensureActive()
-                publish("正在下载模型权重（${formatMb(entry.pth.size)}）…", 5)
+                publish("正在下载音色（${formatMb(entry.pth.size)}）…", 5)
                 val pthOk = SharedDownloader.download(
                     source = pthSource,
                     dest = plan.pthDest,
@@ -227,12 +228,12 @@ object VoicePlazaController {
                         if (installJob?.isActive == false) throw kotlinx.coroutines.CancellationException("下载已取消")
                         val denom = (total ?: entry.pth.size).coerceAtLeast(1L)
                         val pct = 5 + ((got * 45L) / denom).toInt()
-                        publish("下载模型 ${formatMb(got)} / ${formatMb(denom)}", pct)
+                        publish("正在下载音色 ${formatMb(got)} / ${formatMb(denom)}", pct)
                     },
                 )
                 if (!pthOk) {
                     currentCoroutineContext().ensureActive()
-                    onStatus("下载「${entry.name}」模型失败或校验未通过，请重试")
+                    onStatus("「${entry.name}」下载失败，请再试一次")
                     return@runExclusiveImport null
                 }
 
@@ -242,10 +243,10 @@ object VoicePlazaController {
                 if (indexMeta != null && indexDest != null) {
                     val indexSource = SharedDownloader.validateHttpsSource("index", indexMeta.url)
                     if (indexSource == null) {
-                        onStatus("「${entry.name}」的索引下载地址不合规，已中止导入")
+                        onStatus("「${entry.name}」的下载地址有问题，没能安装")
                         return@runExclusiveImport null
                     }
-                    publish("正在下载音色特征索引（${formatMb(indexMeta.size)}）…", 52)
+                    publish("正在下载索引（${formatMb(indexMeta.size)}）…", 52)
                     val idxOk = SharedDownloader.download(
                         source = indexSource,
                         dest = indexDest,
@@ -255,32 +256,32 @@ object VoicePlazaController {
                             if (installJob?.isActive == false) throw kotlinx.coroutines.CancellationException("下载已取消")
                             val denom = (total ?: indexMeta.size).coerceAtLeast(1L)
                             val pct = 52 + ((got * 18L) / denom).toInt()
-                            publish("下载索引 ${formatMb(got)} / ${formatMb(denom)}", pct)
+                            publish("正在下载索引 ${formatMb(got)} / ${formatMb(denom)}", pct)
                         },
                     )
                     if (!idxOk) {
                         currentCoroutineContext().ensureActive()
-                        onStatus("下载「${entry.name}」特征索引失败，已整单取消以防音色失真")
+                        onStatus("「${entry.name}」下载失败，请再试一次")
                         return@runExclusiveImport null
                     }
                 }
 
                 currentCoroutineContext().ensureActive()
-                publish("正在复核文件完整性…", 72)
+                publish("正在检查文件…", 72)
                 if (!UniversalVoiceImportPlan.verifyPlanFiles(plan)) {
-                    onStatus("「${entry.name}」本地 SHA-256 复验未通过，请重新下载")
+                    onStatus("「${entry.name}」的文件不完整，请重新下载")
                     return@runExclusiveImport null
                 }
 
                 val req = UniversalVoiceImportPlan.localImportRequest(plan)
                 if (req == null) {
-                    onStatus("「${entry.name}」落盘文件不完整，无法进入量化")
+                    onStatus("「${entry.name}」的文件不完整，请重新下载")
                     return@runExclusiveImport null
                 }
 
                 currentCoroutineContext().ensureActive()
                 var failReason: String? = null
-                publish("正在手机端量化优化音色…", 76)
+                publish("正在转换成手机能用的格式…", 76)
                 val convertJob = currentCoroutineContext()[kotlinx.coroutines.Job]
                 val result = PthConvert.runFiles(
                     ctx = appCtx,
@@ -295,12 +296,12 @@ object VoicePlazaController {
                     isCancelled = { convertJob?.isActive == false },
                 )
                 if (result == null) {
-                    onStatus("量化「${entry.name}」失败：${failReason ?: "未知原因"}")
+                    onStatus("「${entry.name}」转换失败：${failReason?.removePrefix("导入失败：") ?: PlainWords.UNKNOWN}")
                     return@runExclusiveImport null
                 }
 
                 currentCoroutineContext().ensureActive()
-                publish("正在注册音色与声纹基频…", 97)
+                publish("正在装进音色库…", 97)
                 val registration = RoleManager.registerImportedRoleDetailed(
                     filesDir = appCtx.filesDir,
                     vid = result.vid,
@@ -330,24 +331,24 @@ object VoicePlazaController {
                     // 封面联动：目录带封面时保存为本地 cover.<ext>（已加载过则直接取磁盘缓存），
                     // 让安装后的本地音色离线也能显示封面。任何失败都忽略，绝不阻断安装。
                     if (entry.coverUrl != null) {
-                        publish("正在保存音色封面…", 99)
+                        publish("正在保存封面…", 99)
                         runCatching { CoverImageLoader.saveCoverInto(appCtx, entry.coverUrl, installedDir) }
                     }
                 }
                 publish("安装完成", 100)
                 onStatus(
                     when {
-                        !writeMeta -> "本机已有相同权重的模型「$registeredId」，未改动它的归属与音高设置"
+                        !writeMeta -> "手机里已经有这个音色了：$registeredId"
                         registration.outcome == RoleRegistrationPolicy.Outcome.RENAMED_CONFLICT ->
-                            "已安装开源音色「${entry.name}」（与本机同名模型不同，另存为「$registeredId」）"
-                        else -> "已安装开源音色「${entry.name}」，可立即一键变声"
+                            "已安装「${entry.name}」，另存为「$registeredId」"
+                        else -> "已安装「${entry.name}」，可以开始变声了"
                     },
                 )
                 registeredId
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
-                onStatus("安装「${entry.name}」异常：${t.message ?: t.javaClass.simpleName}")
+                onStatus("「${entry.name}」安装失败：${PlainWords.why(t)}")
                 null
             } finally {
                 runCatching { plan.stagingDir.deleteRecursively() }

@@ -279,9 +279,10 @@ internal fun GlassRealModelScreen(
         modelError = null
         scope.launch {
             val result = runCatching { ModelHubNetwork.searchModelScope(communityQuery) }
-                .getOrElse { ModelScopeCatalog.SearchResult(emptyList(), listOf(it.message ?: "搜索失败")) }
+                .getOrElse { ModelScopeCatalog.SearchResult(emptyList(), listOf(it.message ?: it.javaClass.simpleName)) }
             modelResults = result.models
-            modelError = result.issues.joinToString("；").ifBlank { if (result.models.isEmpty()) "没有找到公开模型" else null }
+            // 有结果就不说哪几条没读懂；一条都没有时才说为什么。
+            modelError = if (result.models.isNotEmpty()) null else result.issues.firstOrNull()?.let(PlainWords::reason) ?: "没有找到，换个词试试"
             modelLoading = false
         }
     }
@@ -300,11 +301,15 @@ internal fun GlassRealModelScreen(
         fileFilter = ""
         detailJob = scope.launch {
             val result = runCatching { ModelHubNetwork.listModelScopeFiles(model) }
-                .getOrElse { ModelHubNetwork.ModelScopeFilesResult(emptyList(), emptyList(), listOf(it.message ?: "读取仓库文件失败")) }
+                .getOrElse { ModelHubNetwork.ModelScopeFilesResult(emptyList(), emptyList(), listOf(it.message ?: it.javaClass.simpleName)) }
             if (!detailGate.isCurrent(token) || detailModel?.repoId != model.repoId) return@launch
             modelFiles = result.files
-            filesError = (result.issues + result.rejected.take(3).map { "已过滤不安全文件：$it" }).joinToString("；")
-                .ifBlank { if (result.files.isEmpty()) "仓库中没有可导入的 .pth/.index 文件" else null }
+            filesError = when {
+                result.issues.isNotEmpty() -> PlainWords.reason(result.issues.first())
+                result.files.isEmpty() -> "这里面没有能导入的 .pth"
+                result.rejected.isNotEmpty() -> "有 ${result.rejected.size} 个文件不能下载：太大，或无法确认是不是原版"
+                else -> null
+            }
             filesLoading = false
         }
     }
@@ -315,7 +320,7 @@ internal fun GlassRealModelScreen(
         // 归属文件与目录标签已在安装事务里落盘（角色 ID 由显示名生成，不等于目录 ID）；这里只重扫并切过去。
         vm.refreshRoles().join()
         vm.setCurrentRole(id)
-        vm.postNotice("模型导入完成，可在我的模型中使用")
+        vm.postNotice("导入完成，在「我的模型」里")
     }
     // 拿到目录或本地角色变化后对一次账：算「已安装」，并给老版本按显示名装下的内置角色回填归属 / 标签 / 参考基频。
     LaunchedEffect(githubEntries, roles) {
@@ -754,14 +759,14 @@ internal fun GlassRealModelScreen(
                                 },
                             )
                             val imported = result.imported
-                            vm.postNotice(result.error ?: "ModelScope 模型已导入")
+                            vm.postNotice(result.error ?: "已导入，在「我的模型」里")
                             if (imported != null) {
                                 vm.refreshRoles().join()
                                 vm.setCurrentRole(imported.roleId)
                                 vm.showImported(imported.roleId)
                             }
                         } catch (_: CancellationException) {
-                            vm.postNotice("社区模型导入已取消")
+                            vm.postNotice("导入已取消")
                         } finally {
                             communityImporting = false
                             communityImportJob = null
@@ -878,9 +883,9 @@ internal fun GlassRealModelScreen(
             onImport = {
                 when {
                     // 审查 C04：没选权重时点「下载并导入」要说清楚，不能毫无反应。
-                    selectedPth == null -> filesError = "请先在上方文件列表里选择一个 .pth 权重文件"
-                    selectedPth?.sha256.isNullOrBlank() -> filesError = "所选 .pth 没有可验证的 SHA-256，已禁用下载"
-                    selectedIndex != null && selectedIndex?.sha256.isNullOrBlank() -> filesError = "所选 .index 没有可验证的 SHA-256，已禁用整单导入"
+                    selectedPth == null -> filesError = "请先选一个 .pth 文件"
+                    selectedPth?.sha256.isNullOrBlank() -> filesError = "这个 .pth 无法确认是不是原版，不能下载"
+                    selectedIndex != null && selectedIndex?.sha256.isNullOrBlank() -> filesError = "这个 .index 无法确认是不是原版，不能下载"
                     else -> confirmCommunity = true
                 }
             },

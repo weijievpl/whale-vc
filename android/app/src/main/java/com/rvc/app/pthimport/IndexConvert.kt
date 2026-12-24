@@ -2,6 +2,7 @@ package com.rvc.app.pthimport
 
 
 import com.rvc.app.AppPrefs
+import com.rvc.app.PlainWords
 import com.rvc.app.PrefStore
 /*
  * Copyright (C) 2026 Taocrypt (MicMask) — 原始实现见 MicMask。
@@ -110,8 +111,13 @@ object IndexConvert {
     /** 当场用一次：能读回来、能搜到相近的特征，才算数。 */
     private fun trial(out: File, dim: Int): String? = try {
         val hit = FaissIvfIndex.load(out, dim).search(FloatArray(dim))
-        if (hit.indices[0] >= 0 && hit.distances[0].isFinite()) null else "索引转换后搜不到特征"
+        if (hit.indices[0] >= 0 && hit.distances[0].isFinite()) null else broken("转换后搜不到特征")
     } catch (e: Exception) {
-        "索引转换后读不回来（${e.message ?: e.javaClass.simpleName}）"
+        broken("转换后读不回来：${e.message ?: e.javaClass.simpleName}")
+    }
+
+    private fun broken(found: String): String {
+        PlainWords.keepOriginal("索引$found")
+        return "这个索引用不了，请换一个"
     }
 }

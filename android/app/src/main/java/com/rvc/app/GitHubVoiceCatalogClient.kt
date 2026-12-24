@@ -15,15 +15,15 @@ object GitHubVoiceCatalogClient {
 
     fun fetch(rawUrl: String): Result {
         val config = GitHubModelSource.fromRawCatalogUrl(rawUrl)
-            ?: return Result(emptyList(), "请输入有效的 GitHub raw catalog.json 地址")
+            ?: return Result(emptyList(), "地址不对，请填 GitHub 上 catalog.json 的 raw 地址")
         val connection = open(config.catalogUrl)
         return try {
             val code = connection.responseCode
-            if (code == 404) return Result(emptyList(), "仓库或目录尚未创建（HTTP 404）；请按目录格式添加 catalog.json")
-            if (code !in 200..299) return Result(emptyList(), "GitHub 目录请求失败（HTTP $code）")
+            if (code == 404) return Result(emptyList(), "这个地址上没有音色目录")
+            if (code !in 200..299) return Result(emptyList(), "目录打不开（错误 $code）")
             parseBody(connection)
         } catch (e: Exception) {
-            Result(emptyList(), "GitHub 目录读取失败：${e.message ?: e.javaClass.simpleName}")
+            Result(emptyList(), "目录读取失败：${PlainWords.why(e)}")
         } finally {
             connection.disconnect()
         }
@@ -35,28 +35,28 @@ object GitHubVoiceCatalogClient {
      */
     fun fetchCustom(url: String): Result {
         var current = CatalogSources.normalize(url)
-            ?: return Result(emptyList(), "源地址无效：需公网 HTTPS 且以 .json 结尾")
+            ?: return Result(emptyList(), "地址不对，要以 https 开头、.json 结尾")
         repeat(MAX_CUSTOM_REDIRECTS + 1) {
             val connection = open(current)
             try {
                 val code = connection.responseCode
                 if (code in 300..399) {
                     val location = connection.getHeaderField("Location")
-                        ?: return Result(emptyList(), "源重定向缺少目标地址")
+                        ?: return Result(emptyList(), "这个地址会跳到别处，为了安全没有读取")
                     val next = runCatching { URL(URL(current), location).toString() }.getOrNull()
                     current = next?.takeIf { PublicHttpsUrlPolicy.isPublicHttps(it) }
-                        ?: return Result(emptyList(), "源重定向到非公网 HTTPS 地址，已拒绝")
+                        ?: return Result(emptyList(), "这个地址会跳到别处，为了安全没有读取")
                     return@repeat
                 }
-                if (code !in 200..299) return Result(emptyList(), "目录请求失败（HTTP $code）")
+                if (code !in 200..299) return Result(emptyList(), "目录打不开（错误 $code）")
                 return parseBody(connection)
             } catch (e: Exception) {
-                return Result(emptyList(), "目录读取失败：${e.message ?: e.javaClass.simpleName}")
+                return Result(emptyList(), "目录读取失败：${PlainWords.why(e)}")
             } finally {
                 connection.disconnect()
             }
         }
-        return Result(emptyList(), "源重定向次数过多，已拒绝")
+        return Result(emptyList(), "这个地址会跳到别处，为了安全没有读取")
     }
 
     private fun open(url: String): HttpURLConnection =
@@ -73,7 +73,7 @@ object GitHubVoiceCatalogClient {
 
     private fun parseBody(connection: HttpURLConnection): Result {
         val declared = connection.contentLengthLong
-        if (declared > MAX_BYTES) return Result(emptyList(), "目录超过 2 MiB 上限")
+        if (declared > MAX_BYTES) return Result(emptyList(), "目录文件太大，读不了")
         val bytes = connection.inputStream.use { input ->
             val out = java.io.ByteArrayOutputStream()
             val buffer = ByteArray(8 * 1024)
@@ -82,7 +82,7 @@ object GitHubVoiceCatalogClient {
                 val count = input.read(buffer)
                 if (count < 0) break
                 total += count
-                require(total <= MAX_BYTES) { "目录超过 2 MiB 上限" }
+                require(total <= MAX_BYTES) { "目录文件太大，读不了" }
                 out.write(buffer, 0, count)
             }
             out.toByteArray()
@@ -90,8 +90,11 @@ object GitHubVoiceCatalogClient {
         val parsed = UniversalVoiceCatalog.parse(bytes.toString(Charsets.UTF_8))
         val entries = parsed.catalog?.voices.orEmpty()
         val error = when {
-            parsed.catalog == null -> parsed.issues.joinToString("；").ifBlank { "catalog.json 格式无效" }
-            entries.isEmpty() -> "目录有效但暂无模型；请参考专属仓库目录格式添加 roles 条目"
+            parsed.catalog == null -> {
+                PlainWords.keepOriginal(parsed.issues.joinToString("；"))
+                "目录的格式不对"
+            }
+            entries.isEmpty() -> "目录里还没有音色"
             else -> null
         }
         return Result(entries, error)

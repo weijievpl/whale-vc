@@ -63,7 +63,7 @@ class CustomThemeStore(private val context: Context) {
             changed()
             ImportResult.Ok(extracted)
         } catch (e: java.io.IOException) {
-            ImportResult.Failed("保存背景失败：${e.message ?: e.javaClass.simpleName}")
+            ImportResult.Failed(com.rvc.app.PlainWords.why(e))
         } finally { bitmap.recycle() }
     }
     fun accentColor():Int?=if(prefs.contains("accent")) prefs.getInt("accent",0).takeIf { (it ushr 24) != 0 } else null

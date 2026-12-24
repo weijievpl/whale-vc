@@ -1,0 +1,72 @@
+/*
+ * Copyright (C) 2026 WhaleVC contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+package com.rvc.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** T-138：普通用户看得到的地方不出现内部编号、工程黑话和异常原话。日志、诊断报告和开发者页面不受限制。 */
+class PlainWordsGuardTest {
+    private val sources by lazy { SourceLiterals.mainFiles() }
+
+    /** 交给日志、诊断或翻译层的不算上屏。 */
+    private val logged = Regex(
+        """(?:Log\.[a-z]+|RvcDiagnostics\.\w+|IslandDiagnostics\.\w+|InjectTrace\.\w+|debugLog|logNative|noteAction|keepOriginal|broken|timeline\.step|InjectorBlackBox[\w.]*|UserFacingLabels\.\w+)\((?:[^)]*,\s*)?[^"]*$""",
+    )
+
+    /** 引擎、注入、模型转换和各种探针：它们说的是原话，出门前由 [PlainWords] 翻译。 */
+    private val engineSide = Regex(
+        "^(?:nativeengine|inject|hotkey)/|^pthimport/(?:ModelCheck|PthImport|VoiceVariants)\\.kt$|^(?:AppAudioPreview|VirtualMic|VirtualMicEngine|ShellMicControl|OrtQnnProbe|" +
+            "HtpDeploy|Catalog|UniversalVoiceCatalog|UniversalVoiceImportPlan|PresetFiles|DebugScreen|PlainWords)\\.kt$",
+    )
+
+    private fun shown(source: String) = SourceLiterals.chinese(source).filterNot { logged.containsMatchIn(it.before) }
+
+    @Test fun noScreenPastesARawException() {
+        val rawError = Regex("""\.message\b|simpleName|^(?:t|e|err|error|ex)$""")
+        val pasted = sources.filterKeys { !engineSide.containsMatchIn(it) }.flatMap { (file, source) ->
+            shown(source).filter { literal -> literal.code.any { rawError.containsMatchIn(it) } }.map { "$file ${it.text}" }
+        }
+        // 剩下的三句都在开发者页面：麦克风探针和系统录音策略探针。
+        assertEquals(listOf("RvcViewModel.kt 探测失败: 某", "RvcViewModel.kt 探测失败: 某", "RvcViewModel.kt 探测异常: 某"), pasted)
+    }
+
+    @Test fun messagesCarryNoJargon() {
+        val files = listOf(
+            "AudioExperiencePanel.kt", "CalibrationRecorderSheet.kt", "EngineStartFailure.kt", "FittingRoomSheet.kt", "GitHubVoiceCatalogClient.kt",
+            "MissingModelDialog.kt", "PreviewSession.kt", "QuickTile.kt", "ReplayPlayer.kt", "RvcAudioService.kt", "UpdateRow.kt",
+            "VoicePlazaController.kt", "WhaleCommandCoordinator.kt", "fitting/FittingPolicy.kt", "fitting/FittingRoom.kt", "theme/CustomThemeStore.kt",
+        )
+        val found = files.flatMap { file ->
+            shown(sources.getValue(file)).mapNotNull { literal -> PlainWords.JARGON.find(literal.text)?.let { "$file:${literal.line} [${it.value}] ${literal.text}" } }
+        }
+        assertEquals(found.joinToString("\n"), 0, found.size)
+    }
+
+    /** 弹给用户的提示和进度。视图模型里 `progress(` 报的是开发者页面一键体检的步骤，不算。 */
+    private val notices by lazy {
+        val toUser = Regex("""(?:_notice|_importResult|_downloadState|_engineStartStatus|_qnnStatus)\.value = [^;"]*$|(?<!\w)(?:ImportEnd|postNotice|showNotice|onMessage|publish|progress|stage)\([^;"]*$""")
+        sources.filterKeys { !engineSide.containsMatchIn(it) }.flatMap { (file, source) ->
+            shown(source).filter { toUser.containsMatchIn(it.before) && !(file == "RvcViewModel.kt" && Regex("""progress\([^"]*$""").containsMatchIn(it.before)) }
+                .map { file to it }
+        }
+    }
+
+    @Test fun everyNoticeIsPlain() {
+        assertTrue("找到 ${notices.size} 句", notices.size > 120)
+        val found = notices.mapNotNull { (file, literal) -> PlainWords.JARGON.find(literal.text)?.let { "$file:${literal.line} [${it.value}] ${literal.text}" } }
+        assertEquals(found.joinToString("\n"), 0, found.size)
+    }
+
+    /** 「没有成功」里也有「成功」两个字：说失败的提示不能是绿色的对勾。AI 降噪没下载到不影响使用，是例外。 */
+    @Test fun aFailureNeverWearsATick() {
+        val failed = Regex("没(?:有|能)?[^，；。]{0,4}(?:成功|完成)|未能?[^，；。]{0,4}(?:成功|完成)")
+        val wrong = notices.filter { (_, it) -> failed.containsMatchIn(it.text) && NoticePolicy.classify(it.text) == NoticeTone.SUCCESS }
+            .map { (file, it) -> "$file:${it.line} ${it.text}" }.filterNot { "先用轻度降噪" in it }
+        assertEquals(wrong.joinToString("\n"), 0, wrong.size)
+        assertEquals("「没能」一律算失败", NoticeTone.ERROR, NoticePolicy.classify("没能完成检测"))
+    }
+}

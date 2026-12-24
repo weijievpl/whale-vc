@@ -70,7 +70,7 @@ internal object ReplayPlayer {
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (t: Throwable) {
-                    "回听播放失败：${t.message ?: t.javaClass.simpleName}"
+                    "播放失败：${PlainWords.why(t)}"
                 } finally {
                     publish(mine, State())
                 }

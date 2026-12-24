@@ -15,7 +15,7 @@ class StartFailurePolishTest {
     private fun root(rel: String): String =
         (File("../../$rel").takeIf { it.exists() } ?: File(rel)).readText().replace("\r\n", "\n")
 
-    private val reason = "该音色缺少省电档所需的生成器（现有生成器只覆盖 350 ms，档位需要 550 ms），请切换到标准档或重新导入双档"
+    private val reason = PlainWords.noTier("省电档")
 
     @Test fun legendAndPillOnlyCarryAShortLabelWhileHeroCarriesTheReasonOnce() {
         val start = EngineStartFailure.notice(reason)

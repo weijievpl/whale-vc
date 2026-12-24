@@ -15,6 +15,7 @@ import ai.onnxruntime.OrtEnvironment
 import android.content.Context
 import android.os.StatFs
 import com.rvc.app.ArchivePathSafety
+import com.rvc.app.PlainWords
 import com.rvc.app.PthImportProgress
 import java.io.File
 import java.io.InputStream
@@ -61,8 +62,8 @@ object PthConvert {
     fun checkAdmissible(info: PthImport.Info): String? {
         if (info.vocoder !in PthTraits.convertible) return PthImportErrors.otherVocoder(info.vocoder)
         if (PthTraits.foreign(info.embedder)) return PthImportErrors.otherEmbedder(info.embedder.orEmpty())
-        if (info.version !in setOf("v1", "v2")) return "仅支持 RVC v1/v2，该模型 version=${info.version}"
-        if (info.sr !in setOf(32000, 40000, 48000)) return "仅支持 32k/40k/48k，该模型 sr=${info.sr}"
+        if (info.version !in setOf("v1", "v2")) return "这个模型是 RVC ${info.version} 的，鲸变只认 v1 / v2，用不了"
+        if (info.sr !in setOf(32000, 40000, 48000)) return "这个模型是 ${info.sr} Hz 的，鲸变只认 32k / 40k / 48k，用不了"
         return TemplateFit.problem(info)
     }
 
@@ -239,7 +240,8 @@ object PthConvert {
         inPth: File,
         onStaged: (File) -> Unit,
     ): PthImportResult? {
-        fun fail(reason: String): Nothing {
+        fun fail(reason: String, found: String? = null): Nothing {
+            if (found != null) PlainWords.keepOriginal(found)
             onFail(reason)
             throw ImportFailed()
         }
@@ -253,7 +255,7 @@ object PthConvert {
         }
         checkpoint()
         if (!hasDiskHeadroom(ctx, inPth.length(), 3)) {
-            fail("存储空间不足：导入需要约 ${inPth.length() * 3 / 1024 / 1024} MB 可用空间")
+            fail("手机存储空间不够，导入需要约 ${inPth.length() * 3 / 1024 / 1024} MB")
         }
         return PthImport.openPth(inPth).use { pth ->
             val info = PthImport.info(pth)
@@ -262,7 +264,7 @@ object PthConvert {
             val emb = featureDim(info.version)
             progress("体检完成：${ModelPassport.of(info).brief()}", 10)
             val kit = PthTemplateKit.extractNeeded(ctx, base, File(work, "kit"))
-                ?: fail("模板缺失：$base（请确认 assets/pthkit.zip 完整）")
+                ?: fail(PthImportErrors.ERR_TEMPLATE_MISSING, "模板缺失：$base")
             if (info.vocoder == PthTraits.MRF_VOCODER) {
                 val harmonics = PthTraits.harmonics(pth.shapes)
                 PthTierPolicy.selected(preferredTier, buildBothTiers).forEach { MrfTemplate.rewrite(kit, it, harmonics) }
@@ -271,7 +273,7 @@ object PthConvert {
             PthImport.estimatePeak(inPth, kit.plan(peakTier).readText())?.let { estimate ->
                 val budget = Runtime.getRuntime().maxMemory() * 3 / 4
                 if (estimate > budget) {
-                    fail("模型过大，当前设备内存不足，请在电脑上转换（预估峰值 ${estimate / 1024 / 1024} MB，上限 ${budget / 1024 / 1024} MB）")
+                    fail(PthImportErrors.ERR_TOO_LARGE, "预估峰值 ${estimate / 1024 / 1024} MB，上限 ${budget / 1024 / 1024} MB")
                 }
             }
             val cal = PthImport.readCal(kit.calBin, emb)
@@ -293,30 +295,30 @@ object PthConvert {
             for ((tierIndex, tierAndSuffix) in tiers.withIndex()) {
                 val (tier, suffix) = tierAndSuffix
                 val tierName = if (tier == "std") "标准档" else "省电档 / 高音质档"
-                val buildLabel = if (buildBothTiers) "正在生成双档音色 (${tierIndex + 1}/2 $tierName)" else "正在生成${tierName}音色"
-                progress("$buildLabel：准备中", if (tierIndex == 0) 12 else 58)
+                val buildLabel = if (buildBothTiers) "正在转换音色（${tierIndex + 1}/2）…" else "正在转换音色…"
+                progress(buildLabel, if (tierIndex == 0) 12 else 58)
                 val plan = PthImport.parsePlan(kit.plan(tier).readText())
                 val tmp = File(work, "tmp_f32.onnx")
                 val out = File(staged, vid + suffix)
                 PthImport.build(
                     env, plan, { sink -> PthImport.weightsToSink(pth, plan, sink) },
                     kit.tplF32(tier), kit.tplQdq(tier), cal, emb, tmp, out, threads,
-                ) { stage, fraction ->
-                    progress("$buildLabel：$stage", if (buildBothTiers) PthImportProgress.tierPercent(tierIndex, fraction) else PthTierPolicy.singleTierPercent(fraction))
+                ) { _, fraction ->
+                    progress(buildLabel, if (buildBothTiers) PthImportProgress.tierPercent(tierIndex, fraction) else PthTierPolicy.singleTierPercent(fraction))
                 }
-                if (!out.isFile || out.length() <= 0) fail("转换产物为空（$tierName），请重试")
+                if (!out.isFile || out.length() <= 0) fail(PthImportErrors.ERR_CONVERT, "转换产物为空（$tierName）")
                 val validationPct = if (!buildBothTiers) 97 else if (tier == "std") 55 else 95
-                progress("$buildLabel：干跑校验", validationPct)
+                progress("正在检查转换结果…", validationPct)
                 val dryRun = ModelCheck.dryRunQdqDetailed(env, out, emb)
                 dryRun.problem?.let { problem ->
-                    fail("转换产物校验失败（$tierName）：$problem")
+                    fail(PthImportErrors.ERR_BAD_RESULT, "转换产物校验失败（$tierName）：$problem")
                 }
                 // P0：按图帧数 L 与 audio 末维推定输出采样率（pthkit 模板图尾为 48k：[1,1,L×480]），
                 // 不再把训练采样率当输出率。无法唯一判定即拒绝发布。
                 val frames = if (tier == "std") com.rvc.app.nativeengine.GeneratorOutputRate.STD_FRAMES
                     else com.rvc.app.nativeengine.GeneratorOutputRate.B50_FRAMES
                 val outputRate = com.rvc.app.nativeengine.GeneratorOutputRate.fromOutputLength(dryRun.audioLength, frames)
-                    ?: fail("转换产物校验失败（$tierName）：输出长度 ${dryRun.audioLength} 无法对应 ${frames} 帧的 32k / 40k / 48k 输出")
+                    ?: fail(PthImportErrors.ERR_BAD_RESULT, "转换产物校验失败（$tierName）：输出长度 ${dryRun.audioLength} 无法对应 ${frames} 帧的 32k / 40k / 48k 输出")
                 outputRates[out.name] = outputRate
                 outputs[tier] = out
                 if (tier == "std") System.gc()
@@ -332,10 +334,10 @@ object PthConvert {
                     indexNote = useless.message
                     null
                 } catch (e: Exception) {
-                    fail("索引转换失败：${PthImportErrors.userMessage(e)}")
+                    fail(PthImportErrors.userMessage(e))
                 }
             }
-            progress("正在注册音色…", 97)
+            progress("正在装进音色库…", 97)
             PthImportResult(
                 vid = vid,
                 sr = info.sr,

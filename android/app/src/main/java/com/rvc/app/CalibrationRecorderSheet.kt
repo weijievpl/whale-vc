@@ -264,7 +264,7 @@ internal fun CalibrationRecorderSheet(
                     }
                 }.onFailure {
                     stage = RecorderStage.READY
-                    status = "标定失败：${it.message ?: it.javaClass.simpleName}"
+                    status = "没能录好：${PlainWords.why(it)}"
                 }
             }
         }

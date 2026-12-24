@@ -30,8 +30,15 @@ import com.rvc.app.pthimport.VoicePackage
 import com.rvc.app.pthimport.VoiceSource
 import com.rvc.app.nativeengine.NativeBaseModels
 import com.rvc.app.nativeengine.NativeModelStore
-import org.json.JSONArray
 import org.json.JSONObject
+
+/** 反复用到的提示只写一处，说法才不会越写越不一样。 */
+private const val BUSY = "正在下载或导入，请等它完成"
+private const val PICK_VOICE = "请先在「音色」页选一个音色"
+private const val VOICE_GONE = "未找到这个音色，可能已经被删除"
+private const val OLD_VOICE = "旧版音色无法使用，请用原来的 .pth 重新导入"
+private const val NEED_SHIZUKU = "请先在 Shizuku 里授权鲸变，或改用 Root、仅试听"
+private const val LISTEN_ONLY = "「仅试听」不接管麦克风，需要换成 Shizuku 或 Root"
 
 /**
  * P2:Compose 新 UI 的 ViewModel。
@@ -63,7 +70,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     /** T-101：启动失败统一出口——停在待命态、结束启动期进度，原因同时进全局提示与 Hero 常驻状态。 */
     private fun reportStartFailure(reason: String?, starting: Boolean = true) {
-        val msg = EngineStartFailure.notice(reason, starting)
+        val msg = EngineStartFailure.notice(reason?.let { PlainWords.reason(it) }, starting)
         _halActive.value = false
         startNoticeGate.end()
         _engineStartStatus.value = null
@@ -110,7 +117,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     fun resetTelemetrySamples() {
         com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.reset()
         UiFrameTracker.shared.reset()
-        postNotice("已清空音频与界面帧遥测采样")
+        postNotice("性能记录已清空")
     }
 
     fun buildTelemetryReportMarkdown(): String = buildString {
@@ -147,6 +154,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             shellLogs.forEach { append(it).append('\n') }
             append("```\n")
         }
+        append("\n## 7. 最近事件\n```text\n")
+        RvcDiagnostics.recentEvents().forEach { append(it).append('\n') }
+        append("```\n")
         // 黑匣子：App 侧镜像，注入进程退成 unbound 后仍保留最后 30 行真实日志、死因、拉起路径与 shell 麦结果
         append(com.rvc.app.inject.InjectorBlackBox.shared.formatMarkdown())
     }
@@ -306,17 +316,6 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val _importResult = MutableStateFlow<String?>(null)
     val importResult: StateFlow<String?> = _importResult.asStateFlow()
 
-    // ---------------- 自己的角色库(② 对接 catalog.roles) ----------------
-
-    private val _catalogRoles = MutableStateFlow<List<Catalog.RoleEntry>>(emptyList())
-    val catalogRoles: StateFlow<List<Catalog.RoleEntry>> = _catalogRoles.asStateFlow()
-
-    private val _catalogLoading = MutableStateFlow(false)
-    val catalogLoading: StateFlow<Boolean> = _catalogLoading.asStateFlow()
-
-    private val _catalogError = MutableStateFlow<String?>(null)
-    val catalogError: StateFlow<String?> = _catalogError.asStateFlow()
-
     /** R3：默认 CPU，只有 R1 运行时对拍通过后才允许改 HTP。 */
     private val _f0BackendSetting = MutableStateFlow(
         core.prefs.getString("f0_backend", "rmvpe")?.lowercase() ?: "rmvpe"
@@ -433,39 +432,12 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                         if (_dpdfEnabled.value) "DPDFNet 已启用；下一次试听使用（仅本次进程）"
                         else "DPDFNet 已关闭；下一次试听恢复原降噪路径"
                     },
-                    onFailure = { "操作失败：${it.message ?: it.javaClass.simpleName}" },
+                    onFailure = { "操作失败：${PlainWords.why(it)}" },
                 )
             } finally {
                 _dpdfBusy.value = false
             }
         }
-    }
-
-    val streamBSetting: Int get() = core.prefs.getInt("stream_b", 37)
-    val streamFutureSetting: Int get() = core.prefs.getInt("stream_future", 12)
-
-    fun setStreamB(v: Int) {
-        if (AppAudioPreview.isRunning()) {
-            _notice.value = "请先停止变声，再切换流式块长"; return
-        }
-        val v2 = if (v < 20) 37 else v   // 37→30→25→20 循环，20 以下回 37
-        core.prefs.edit().putInt("stream_b", v2).apply()
-        _notice.value = "流式块长 B=$v2 帧（下次启动生效；延迟≈(B+前瞻)×10ms）"
-    }
-
-    fun setStreamFuture(v: Int) {
-        if (AppAudioPreview.isRunning()) {
-            _notice.value = "请先停止变声，再切换前瞻"; return
-        }
-        val v2 = if (v < 4) 12 else v   // 12→8→6→4 循环
-        core.prefs.edit().putInt("stream_future", v2).apply()
-        _notice.value = "流式前瞻 FUTURE=$v2 帧（下次启动生效）"
-    }
-
-    /** Native engine timing is reported by perf(); no synthetic audio is submitted for diagnostics. */
-    fun measureStreamLatency() {
-        refreshNativePerf()
-        _notice.value = AppAudioPreview.nativePerf() ?: "原生引擎未运行，暂无性能统计"
     }
 
     /** One-time migration required by PR68: 0.64→STANDARD, 0.32→ADVANCED, else STANDARD. */
@@ -521,29 +493,18 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setNativeTier(value: String) {
         if (value !in setOf("standard", "power_save", "advanced", "long_context")) return
-        if (AppAudioPreview.isRunning()) { _notice.value = "请先停止变声，再切换引擎档位"; return }
+        if (AppAudioPreview.isRunning()) { _notice.value = "请先停止变声，再换处理档位"; return }
         _nativeTierSetting.value = value
         core.prefs.edit().putString("tier", value).apply()
         // T-101：换了档位，上一次因档位不匹配的启动失败不再适用。
         _engineStartError.value = null
-        _notice.value = when (value) {
-            "power_save" -> "省电档：500ms（下次启动生效）"
-            "advanced" -> "高级档：250ms（低延迟，下次启动生效）"
-            "long_context" -> "高音质档：400ms（声音更晚一些，下次启动生效）"
-            else -> "标准档：300ms（下次启动生效）"
-        }
     }
 
     fun setSpliceMode(value: String) {
         if (value !in setOf("AUTO", "FIXED_FADE", "SOLA")) return
-        if (AppAudioPreview.isRunning()) { _notice.value = "请先停止变声，再切换拼接模式"; return }
+        if (AppAudioPreview.isRunning()) { _notice.value = "请先停止变声，再换拼接方式"; return }
         _spliceModeSetting.value = value
         core.prefs.edit().putString("splice_mode", value).apply()
-        _notice.value = when (value) {
-            "SOLA" -> "拼接：SOLA2（下次启动生效）"
-            "FIXED_FADE" -> "拼接：固定淡化（50ms，下次启动生效）"
-            else -> "拼接：自动（默认，按模型是否相位锁定选择）"
-        }
     }
 
     fun refreshNativePerf() {
@@ -553,16 +514,13 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshQnnStatus() {
         val arch = com.rvc.app.nativeengine.QnnPack.deviceArch()
         if (arch == null) {
-            _qnnStatus.value = "本机不是已识别的骁龙架构，NPU 组件不可用"
+            _qnnStatus.value = "这台手机的芯片用不了 NPU 加速"
             return
         }
         val dirs = com.rvc.app.nativeengine.QnnPack.appDirs(getApplication(), arch, allowInternal = false)
         val installed = com.rvc.app.nativeengine.QnnPack.installedDir(dirs, arch)
-        _qnnStatus.value = if (installed != null) {
-            "QNN ${com.rvc.app.nativeengine.QnnPack.VERSION} · $arch 已安装${if (com.rvc.app.nativeengine.QnnPack.verified(arch)) "（已验证架构）" else "（未真机验证，仅 V75 验证过）"}"
-        } else {
-            "QNN ${com.rvc.app.nativeengine.QnnPack.VERSION} · $arch 未下载${if (com.rvc.app.nativeengine.QnnPack.verified(arch)) "" else "（未真机验证，仅 V75 验证过）"}"
-        }
+        _qnnStatus.value = (if (installed != null) "已安装" else "未下载") +
+            if (com.rvc.app.nativeengine.QnnPack.verified(arch)) "" else "，这款芯片还没实测过"
     }
 
     /** Called only after the user explicitly accepts Qualcomm's license in the UI. */
@@ -574,7 +532,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         core.prefs.edit().putBoolean("qnn_license_agreed", true).apply()
         _qnnBusy.value = true
         _qnnProgress.value = 0
-        _qnnStatus.value = "正在准备 QNN 组件…"
+        _qnnStatus.value = "正在准备 NPU 组件…"
         viewModelScope.launch {
             val outcome = withContext(Dispatchers.IO) {
                 runCatching {
@@ -587,7 +545,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                         storageState = { android.os.Environment.getExternalStorageState() },
                         onProgress = { p ->
                             _qnnProgress.value = if (p.total > 0L) ((p.done * 100L) / p.total).toInt().coerceIn(0, 100) else 0
-                            _qnnStatus.value = "下载 ${p.file} · ${_qnnProgress.value}% · ${p.mirror}"
+                            _qnnStatus.value = "正在下载 ${_qnnProgress.value}%"
                         },
                     )
                     dir
@@ -596,9 +554,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             _qnnBusy.value = false
             outcome.onSuccess {
                 refreshQnnStatus()
-                _notice.value = "QNN 组件已校验并安装。可在设置中启用 NPU 后端"
+                _notice.value = "NPU 组件已安装，可以打开 NPU 加速了"
             }.onFailure {
-                _qnnStatus.value = "下载失败：${it.message ?: it.javaClass.simpleName}"
+                _qnnStatus.value = "下载失败：${PlainWords.why(it)}"
                 _notice.value = _qnnStatus.value
             }
         }
@@ -606,7 +564,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteQnnComponents() {
         if (_qnnBusy.value) return
-        if (AppAudioPreview.isRunning()) { _notice.value = "请先停止变声，再删除 QNN 组件"; return }
+        if (AppAudioPreview.isRunning()) { _notice.value = "请先停止变声，再删除 NPU 组件"; return }
         val arch = com.rvc.app.nativeengine.QnnPack.deviceArch()
         if (arch == null) { refreshQnnStatus(); _notice.value = _qnnStatus.value; return }
         viewModelScope.launch(Dispatchers.IO) {
@@ -619,24 +577,24 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 _qnnEnabledSetting.value = false
                 core.prefs.edit().putBoolean("qnn_enabled", false).apply()
                 refreshQnnStatus()
-                _notice.value = if (ok) "QNN 组件已删除，后端已回到 ORT CPU" else "部分 QNN 文件未能删除"
+                _notice.value = if (ok) "NPU 组件已删除，改用 CPU" else "NPU 组件未能删干净，请重启应用后再试"
             }
         }
     }
 
     /** T-108 N1：清除所有 NPU 失败记录（含旧版 bad.json），下次开启变声重新尝试；不需要先通过会被冷却拦截的准备步骤。 */
     fun clearQnnFailures() {
-        if (AppAudioPreview.isRunning()) { _notice.value = "请先停止变声，再清除 NPU 失败记录"; return }
+        if (AppAudioPreview.isRunning()) { _notice.value = "请先停止变声，再清除 NPU 记录"; return }
         viewModelScope.launch(Dispatchers.IO) {
             val n = runCatching { com.rvc.app.nativeengine.NativeQnn.clearFailures(getApplication()) }.getOrDefault(0)
             withContext(Dispatchers.Main) {
-                _notice.value = if (n > 0) "已清除 $n 条 NPU 失败记录，下次开启变声会重新尝试" else "没有需要清除的 NPU 失败记录"
+                _notice.value = if (n > 0) "已清除，下次开始变声会再试一次 NPU" else "没有要清除的记录"
             }
         }
     }
 
     fun setQnnEnabled(enabled: Boolean) {
-        if (AppAudioPreview.isRunning()) { _notice.value = "请先停止变声，再切换 QNN 后端"; return }
+        if (AppAudioPreview.isRunning()) { _notice.value = "请先停止变声，再开关 NPU 加速"; return }
         if (enabled) {
             val arch = com.rvc.app.nativeengine.QnnPack.deviceArch()
             val installed = arch?.let {
@@ -645,14 +603,13 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             if (!_qnnConsentAccepted.value || installed == null) {
-                _notice.value = if (!_qnnConsentAccepted.value) "请先阅读并同意高通 AI Stack 许可，再下载组件" else "请先下载并校验 QNN 组件"
+                _notice.value = if (!_qnnConsentAccepted.value) "请先同意高通许可，再下载 NPU 组件" else "请先下载 NPU 组件"
                 refreshQnnStatus()
                 return
             }
         }
         _qnnEnabledSetting.value = enabled
         core.prefs.edit().putBoolean("qnn_enabled", enabled).apply()
-        _notice.value = if (enabled) "QNN 后端已启用（启动时不可用会回退 ORT）" else "QNN 后端已关闭，使用 ORT"
     }
 
     // ---- T-116：实时末级 19 层 FP32（实验） ----
@@ -676,7 +633,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (e: Exception) {
-            com.rvc.app.nativeengine.Tail19Status.Unsupported("这个音色读取失败，不能使用末级 FP32")
+            com.rvc.app.nativeengine.Tail19Status.Unsupported("这个音色读取失败，用不了高精度实验")
         }
     }
 
@@ -687,7 +644,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setLiveTail19(enabled: Boolean) {
-        if (AppAudioPreview.isRunning()) { _notice.value = "请先停止变声，再切换末级 FP32"; return }
+        if (AppAudioPreview.isRunning()) { _notice.value = "请先停止变声，再开关高精度实验"; return }
         if (enabled) {
             com.rvc.app.nativeengine.LivePrecisionPolicy.refuseEnable(_qnnEnabledSetting.value, _tail19Status.value)?.let {
                 _notice.value = it
@@ -700,8 +657,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 用原 .pth 给已安装的角色生成附图；不改角色包，可取消，与导入 / 下载互斥。 */
     fun buildTail19(roleId: String, uri: Uri) {
-        if (_downloading.value) { _notice.value = "已有下载或导入任务正在进行"; return }
-        val roleDir = RoleManager.resolveRoleDir(core.filesDir, roleId) ?: run { _notice.value = "未找到这个角色，请刷新角色列表"; return }
+        if (_downloading.value) { _notice.value = BUSY; return }
+        val roleDir = RoleManager.resolveRoleDir(core.filesDir, roleId) ?: run { _notice.value = VOICE_GONE; return }
         _downloading.value = true
         _tail19Building.value = true
         _downloadProgress.value = 0
@@ -722,14 +679,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                         isCancelled = { job?.isActive == false },
                     )
                 }
-                _notice.value = "末级 FP32 附图已生成，可在开发者选项里打开"
+                _notice.value = "高精度实验要用的文件已生成，可在开发者选项里打开"
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 _notice.value = "已取消生成，音色没有改动"
                 throw cancelled
             } catch (e: Exception) {
                 _notice.value = com.rvc.app.pthimport.Tail19Build.userMessage(e)
             } catch (oom: OutOfMemoryError) {
-                _notice.value = "内存不足，附图没有生成，音色没有改动"
+                _notice.value = "手机内存不够，没能生成，音色没有改动"
             } finally {
                 _pthImportCancellable.value = false
                 pthImportJob = null
@@ -741,17 +698,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setBlockSec(value: String) {
-        // Compatibility for older screens: map their two choices to the new tiers.
-        setNativeTier(if (value == "0.32") "advanced" else "standard")
-    }
-
     fun setF0Backend(value: String) {
         if (value !in setOf("rmvpe", "fcpe")) return
-        if (AppAudioPreview.isRunning()) { _notice.value = "请先停止变声，再切换 F0 算法"; return }
+        if (AppAudioPreview.isRunning()) { _notice.value = "请先停止变声，再换音高算法"; return }
         _f0BackendSetting.value = value
         core.prefs.edit().putString("f0_backend", value).apply()
-        _notice.value = "F0 算法：${value.uppercase()}（下次启动生效）"
     }
 
     // ---------------- 动作 ----------------
@@ -825,13 +776,13 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setCurrentRole(id: String) {
         if (roleDeletionInProgress) {
-            _notice.value = "角色删除停机事务进行中，请稍后再切换"
+            _notice.value = "正在删除音色，请稍后再换"
             return
         }
         val selected = _roles.value.firstOrNull { it.modelId == id }
-        if (selected == null) { _notice.value = "未找到这个角色，请刷新角色列表"; return }
+        if (selected == null) { _notice.value = VOICE_GONE; return }
         if (!RoleManager.isStreamQdqRole(selected.dir)) {
-            _notice.value = "这是旧版角色，当前引擎无法使用；请用 .pth 重新导入为端上直导角色。旧角色数据已保留。"
+            _notice.value = OLD_VOICE
             return
         }
         persistParams()
@@ -850,14 +801,12 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 // lifecycle-serialized stop transaction as well, so injection/service state is
                 // released instead of being left behind by a local-only stop.
                 setHalActive(false, forceStop = true)
-                _notice.value = "热切换失败：$reason；已停止，请重新开启变声"
+                _notice.value = "换音色失败：${PlainWords.reason(reason)}；变声已停止，请重新开启"
             }
             if (!accepted) {
                 setHalActive(false, forceStop = true)
-                _notice.value = "角色已切换；旧引擎已停止，请重新开启变声"
+                _notice.value = "音色已切换，请重新开启变声"
             }
-        } else {
-            _notice.value = "已选择端上直导 · 原生 48kHz 角色：${selected.name}"
         }
     }
 
@@ -869,7 +818,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun deleteRole(modelId: String) {
         if (roleDeletionInProgress) {
-            _notice.value = "已有角色删除事务正在进行"
+            _notice.value = "正在删除另一个音色，请稍等"
             return
         }
         roleDeletionInProgress = true
@@ -883,7 +832,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                             setHalActive(false, forceStop = true)
                             voiceStopJob?.join()
                             check(!AppAudioPreview.isRunning() && !VirtualMicEngine.isRunning()) {
-                                "统一停机事务结束后音频句柄仍处于运行状态"
+                                "变声还没有完全停下"
                             }
                             stoppedCurrentRole = true
                         },
@@ -905,9 +854,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 // Keep start/switch gated until the post-delete role scan has committed its state.
                 refreshRoles().join()
                 _notice.value = when {
-                    ok && stoppedCurrentRole -> "角色已删除，变声与注入通道已安全停止"
-                    ok -> "角色已删除"
-                    else -> "删除失败；当前角色停机事务未完成或角色文件不可删除"
+                    ok && stoppedCurrentRole -> "音色已删除，变声已停止"
+                    ok -> "音色已删除"
+                    else -> "删除失败，请停止变声后再试一次"
                 }
             } finally {
                 roleDeletionInProgress = false
@@ -960,9 +909,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             withContext(Dispatchers.Main) {
                 _retainedShared.value = after
                 _notice.value = if (removed > 0) {
-                    "已清理 $removed 份残留备份，释放约 $freedMb MB"
+                    "已清理 $removed 份旧备份，腾出约 $freedMb MB"
                 } else {
-                    "没有可清理的残留备份"
+                    "没有可清理的旧备份"
                 }
             }
         }
@@ -983,7 +932,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }.onFailure { error ->
                 withContext(Dispatchers.Main) {
-                    _notice.value = "封面更换失败：${error.message ?: "未知错误"}"
+                    _notice.value = "封面更换失败：${PlainWords.why(error)}"
                 }
             }
         }
@@ -995,7 +944,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             val removed = runCatching { RoleManager.restoreDefaultCover(core.filesDir, modelId) }.getOrDefault(false)
             withContext(Dispatchers.Main) {
                 if (removed) _avatarRevision.value++
-                _notice.value = if (removed) "已恢复默认封面" else "该模型没有自选封面"
+                _notice.value = if (removed) "已恢复默认封面" else "这个音色没有换过封面"
             }
         }
     }
@@ -1016,15 +965,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     /** SAF 端上原版 .pth + 可选 .index 导入；仅提示变声状态，不控制引擎。 */
     fun importPth(uri: Uri, indexUri: Uri?, displayName: String) {
-        if (_downloading.value) { _importResult.value = "已有下载或导入任务正在进行"; return }
+        if (_downloading.value) { _importResult.value = BUSY; return }
         _downloading.value = true
         _downloadProgress.value = 0
-        _downloadState.value = "正在准备导入 .pth…"
+        _downloadState.value = "正在准备导入…"
         _pthImportCancellable.value = true
         pthImportJob = viewModelScope.launch {
             _importResult.value = null
             try {
-                val engineWasRunning = VirtualMicEngine.isRunning()
                 val app = getApplication<Application>()
                 val result = withContext(Dispatchers.IO) {
                     val importJob = coroutineContext[kotlinx.coroutines.Job]
@@ -1032,7 +980,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                         app, pickedVoice(app, uri, indexUri, displayName),
                         stage = { stage, pct ->
                             _downloadProgress.value = pct.coerceIn(0, 100)
-                            _downloadState.value = (if (engineWasRunning) "变声运行中（导入不影响）· " else "") + stage
+                            _downloadState.value = stage
                         },
                         onFail = { message -> _importResult.value = message },
                         isCancelled = { importJob?.isActive == false },
@@ -1041,15 +989,15 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 if (result != null) {
-                    refreshRoles().join(); refreshSharedStatus()
+                    refreshRoles().join()
                     showImported(result.first)
-                    _importResult.value = "音色已导入：${result.first}（端上直导 · 可在模型页选用）" + (result.second?.let { "；$it" } ?: "")
+                    _importResult.value = "音色已导入：${result.first}" + (result.second?.let { "；$it" } ?: "")
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                _importResult.value = "PTH 导入已取消"
+                _importResult.value = "导入已取消"
                 throw cancelled
             } catch (e: Throwable) {
-                _importResult.value = "PTH 导入失败：${e.message ?: e.javaClass.simpleName}"
+                _importResult.value = "导入失败：${PlainWords.why(e)}"
             } finally {
                 PthInstall.invalidate(uri.toString(), displayName)
                 // Issue #195 / 真机反馈：结果（成功 / 失败原因 / 取消）同时发全局提示——
@@ -1134,7 +1082,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         var index = converted.indexBin
         var indexNote = source.indexNote
         if (source.convertIndex != null) {
-            stage("正在关联可选索引…", 97)
+            stage("正在处理索引…", 97)
             val stagingDir = converted.primaryGenerator.parentFile
             if (stagingDir == null || !stagingDir.name.startsWith(".pth-stage-")) {
                 throw IllegalStateException(PthImportErrors.ERR_VOICE_EXISTS)
@@ -1142,12 +1090,12 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             // 索引只影响像不像：它有问题时音色照装，原因记进体检身份证。
             runCatching { source.convertIndex.invoke(stagingDir, converted.featureDim) }
                 .onSuccess { index = it }
-                .onFailure { indexNote = if (it is Exception) it.message ?: "格式不支持" else "手机内存不够，没能转换" }
+                .onFailure { indexNote = PlainWords.why(it) }
         }
         val finalId = RoleManager.registerImportedRole(core.filesDir, converted.vid, converted.generatorStd, converted.generatorB50, index, converted.sr, converted.version, true, converted.outputSampleRates, converted.info, indexNote)
         // T-107 F1：缓存只认注册事务确认的最终角色（复用 / 重名另存后的 ID）。
         converted.buildKey?.let { PthInstall.bindFinal(it, finalId) }
-        val warning = indexNote?.let { "索引未关联：$it" }
+        val warning = indexNote?.let { "索引没用上：$it" }
         stage("导入完成", 100)
         return finalId to warning
     }
@@ -1206,7 +1154,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 if (!cancel.get()) throw c
                 plan.cancelFrom(i)
             } catch (e: Throwable) {
-                plan.fail(i, e.message ?: e.javaClass.simpleName)
+                plan.fail(i, PlainWords.why(e))
             }
         }
         if (cancel.get()) plan.cancelRemaining()
@@ -1231,8 +1179,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     /** 批量导入和压缩包导入的共同外壳：与别的下载、导入互斥，可以取消，收尾一定复位任务条。[work] 在 IO 线程上跑。 */
     private fun startImport(firstStage: String, work: (ImportTask) -> ImportEnd) {
         if (_downloading.value) {
-            _importResult.value = "已有下载或导入任务正在进行"
-            _notice.value = "已有下载或导入任务正在进行"
+            _importResult.value = BUSY
+            _notice.value = BUSY
             return
         }
         val cancel = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -1263,7 +1211,6 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 _downloading.value = false
                 _downloadProgress.value = 0
                 _downloadState.value = null
-                refreshSharedStatus()
                 _importResult.value = end.message
                 // 模型页没有常驻结果区：结果同时走一次性提示，用户在音色库就能看到成功 / 失败明细。
                 _notice.value = end.message
@@ -1302,15 +1249,15 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun importZip(uri: Uri, outside: Boolean) {
-        if (outside) _notice.value = "正在校验并导入模型压缩包…"
+        if (outside) _notice.value = "正在导入压缩包…"
         startImport("正在读取压缩包…") { task ->
             try {
                 val result = installZip(task, uri, displayNameOf(task.app, uri), ::showProgress)
                 val only = result.ids.firstOrNull()
                 when {
                     result.plan.size > 1 -> ImportEnd(result.plan.summary())
-                    only == null -> error(result.plan.reason(0) ?: "没有装上")
-                    only == "shared" -> ImportEnd("共享件已导入")
+                    only == null -> error(result.plan.reason(0) ?: "没能装上")
+                    only == "shared" -> ImportEnd("公共文件已导入")
                     // 从外面分享进来时用户未必在音色库，不弹窗，只提示。
                     else -> ImportEnd("音色已导入：$only" + (result.plan.reason(0)?.let { "；$it" } ?: ""), voice = only.takeIf { !outside })
                 }
@@ -1328,7 +1275,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 val detail = "${e.javaClass.simpleName}: ${e.message ?: ""}".take(200)
                 android.util.Log.w("RvcViewModel", "importExternalZip failed uri=$safeUri -> $detail")
                 RvcDiagnostics.record("外部 ZIP 导入失败 uri=$safeUri -> $detail")
-                ImportEnd("导入失败：${(e.message ?: e.javaClass.simpleName).removePrefix("导入失败：")}")
+                ImportEnd("导入失败：${PlainWords.why(e).removePrefix("导入失败：")}")
             }
         }
     }
@@ -1339,7 +1286,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         fun asOneItem(): String? {
             val remarks = if (plan.size == 1) plan.reason(0) else plan.remarks().joinToString("，").ifEmpty { null }
             if (ids.size == plan.size) return remarks
-            error(if (plan.size == 1) remarks ?: "没有装上" else "里面 ${plan.size} 个装上了 ${ids.size} 个，$remarks")
+            error(if (plan.size == 1) remarks ?: "没能装上" else "里面 ${plan.size} 个装上了 ${ids.size} 个，$remarks")
         }
     }
 
@@ -1352,7 +1299,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val ids = ArrayList<String>()
         val plan = RoleManager.importUri(task.app, uri, core.filesDir, task.isCancelled) { zip ->
             if (RoleManager.isRolePackage(zip)) {
-                stage("正在校验并解包…", 0)
+                stage("正在解压…", 0)
                 ids += RoleManager.importZipFile(zip, core.filesDir)
                 BatchImportPlan(listOf(BatchImportPlan.Item(uri.toString(), name))).apply { ok(0) }
             } else {
@@ -1377,7 +1324,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             when (val item = pack.items[i]) {
                 is VoicePackage.Broken -> error(item.reason)
                 is VoicePackage.Pack -> {
-                    report("正在校验并解包…", 0)
+                    report("正在解压…", 0)
                     ids += RoleManager.importZipFile(item.file, core.filesDir)
                     null
                 }
@@ -1432,20 +1379,20 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         if (_offlineConvert.value.running) return
         if (AppAudioPreview.isRunning()) {
             _offlineConvert.value = _offlineConvert.value.copy(
-                error = "实时变声正在运行，请先在「总线」页停止实时变声后再转换文件",
+                error = "请先停止变声，再转换文件",
             )
             return
         }
         val roleDir = RoleManager.currentRoleDir(core.filesDir, core.prefs)?.let { File(it) }
         if (roleDir == null || !RoleManager.isStreamQdqRole(roleDir)) {
             _offlineConvert.value = _offlineConvert.value.copy(
-                error = "请先在模型页选择一个端上直导角色（旧版角色需用 .pth 重新导入）",
+                error = PICK_VOICE,
             )
             return
         }
         val cancel = java.util.concurrent.atomic.AtomicBoolean(false)
         offlineCancelFlag = cancel
-        val roleName = _roles.value.firstOrNull { it.modelId == _currentRoleId.value }?.name ?: "当前模型"
+        val roleName = _roles.value.firstOrNull { it.modelId == _currentRoleId.value }?.name ?: "当前音色"
         val p = params()
 
         _offlineConvert.value = OfflineConvertUiState(
@@ -1486,18 +1433,18 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             outcome.onSuccess { res ->
-                val failedTag = if (res.failedBlocks > 0) " · ${res.failedBlocks} 块失败已补静音" else ""
+                val failedTag = if (res.failedBlocks > 0) " · 有 ${res.failedBlocks} 小段没算出来，成了静音" else ""
                 // T-107 F3：如实说明实际生效的精度与回退原因。
                 val precisionTag = when {
-                    res.fallbackReason != null -> " · ${res.fallbackReason}，已用标准精度完成"
-                    res.precisionUsed != com.rvc.app.pthimport.Precision.QDQ -> " · 高精度（混合 FP16）"
+                    res.fallbackReason != null -> " · 高精度没用上，已按标准精度完成"
+                    res.precisionUsed != com.rvc.app.pthimport.Precision.QDQ -> " · 高精度"
                     else -> ""
                 }
                 _offlineConvert.value = OfflineConvertUiState(
                     running = false,
                     stage = "转换完成",
                     progress = 1f,
-                    detail = "${"%.1f".format(res.outputDurationSec)}s · RTF ${"%.2f".format(res.rtf)}x$failedTag$precisionTag",
+                    detail = "${"%.1f".format(res.outputDurationSec)} 秒$failedTag$precisionTag",
                     result = res,
                     error = null,
                 )
@@ -1507,7 +1454,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     stage = if (err is OfflineAudioConverter.Cancelled) "已取消" else "",
                     progress = 0f,
                     detail = "",
-                    error = if (err is OfflineAudioConverter.Cancelled) null else (err.message ?: err.javaClass.simpleName),
+                    error = if (err is OfflineAudioConverter.Cancelled) null else PlainWords.why(err),
                 )
             }
         }
@@ -1527,8 +1474,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             _notice.value = ok.fold(
-                onSuccess = { "已保存 48kHz WAV：${res.outputFile.length() / 1024} KB" },
-                onFailure = { "保存失败：${it.message ?: it.javaClass.simpleName}" },
+                onSuccess = { "已保存" },
+                onFailure = { "保存失败：${PlainWords.why(it)}" },
             )
         }
     }
@@ -1576,7 +1523,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 ?: throw IllegalStateException("无法写入所选位置")
             out.use { o -> file.inputStream().use { it.copyTo(o) } }
         }
-        _notice.value = "已保存变声成品 WAV"
+        _notice.value = "变声录音已保存"
     }
 
     /** 写好 WAV 后回到主线程交给 [open]（由界面拉起系统分享）。 */
@@ -1599,31 +1546,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (t: Exception) {
-                _notice.value = "${action}失败：${t.message ?: t.javaClass.simpleName}"
+                _notice.value = "${action}失败：${PlainWords.why(t)}"
             } finally {
                 _replayExporting.value = false
             }
-        }
-    }
-
-    /** 拉取 catalog.roles(自己的角色库)。 */
-    fun refreshCatalogRoles() {
-        if (_catalogLoading.value) return
-        _catalogLoading.value = true
-        _catalogError.value = null
-        viewModelScope.launch {
-            val (roles, err) = withContext(Dispatchers.IO) {
-                try {
-                    val c = Catalog.fetch()
-                    if (c == null) emptyList<Catalog.RoleEntry>() to "在线目录不可达"
-                    else c.roles to null
-                } catch (e: Throwable) {
-                    emptyList<Catalog.RoleEntry>() to (e.message ?: "拉取失败")
-                }
-            }
-            _catalogRoles.value = roles
-            _catalogError.value = err
-            _catalogLoading.value = false
         }
     }
 
@@ -1631,14 +1557,6 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     fun consumeImportResult() {
         _importResult.value = null
     }
-
-    // ---------------- 在线库(共享件 + 在线角色) ----------------
-
-    /** 共享件状态:已就绪/缺失 + 已装版本。 */
-    data class SharedStatus(val ready: Boolean, val version: Int)
-
-    private val _sharedStatus = MutableStateFlow(SharedStatus(false, 0))
-    val sharedStatus: StateFlow<SharedStatus> = _sharedStatus.asStateFlow()
 
     private val _downloadState = MutableStateFlow<String?>(null)   // 状态文案
     private val _downloadProgress = MutableStateFlow(0)            // 0..100
@@ -1650,9 +1568,6 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val _pthImportCancellable = MutableStateFlow(false)
     val pthImportCancellable: StateFlow<Boolean> = _pthImportCancellable.asStateFlow()
     private var pthImportJob: kotlinx.coroutines.Job? = null
-    private val _downloadingRoleId = MutableStateFlow<String?>(null)
-    val downloadingRoleId: StateFlow<String?> = _downloadingRoleId.asStateFlow()
-
     data class BaseModelStatus(val hubertReady: Boolean, val rmvpeReady: Boolean, val fcpeReady: Boolean, val vadReady:Boolean)
 
     private val _baseModelStatus = MutableStateFlow(readBaseModelStatus())
@@ -1689,7 +1604,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 本地 SAF 选择的基础模型，校验后安装到 app 私有 native-models 目录。 */
     fun importBaseModel(uri: Uri, kind: NativeBaseModels.Kind) {
-        if (_downloading.value) { _importResult.value = "已有下载或导入任务正在进行"; return }
+        if (_downloading.value) { _importResult.value = BUSY; return }
         _downloading.value = true
         _downloadProgress.value = 0
         _downloadState.value = "正在导入 ${kind.title}…"
@@ -1699,9 +1614,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 try {
                     val input = getApplication<Application>().contentResolver.openInputStream(uri)
                         ?: throw IllegalArgumentException("无法读取所选文件")
-                    NativeBaseModels.installFromStream(core.filesDir, kind, input).let { "${kind.title} 导入并校验成功" }
+                    NativeBaseModels.installFromStream(core.filesDir, kind, input).let { "${kind.title} 已导入" }
                 } catch (e: Throwable) {
-                    "${kind.title} 导入失败：${e.message ?: e.javaClass.simpleName}"
+                    "${kind.title} 导入失败：${PlainWords.why(e)}"
                 }
             }
             _downloadState.value = message
@@ -1714,10 +1629,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 只由设置页“下载”按钮主动调用，不在启动/状态刷新时自动联网。 */
     fun downloadBaseModel(kind: NativeBaseModels.Kind) {
-        if (_downloading.value) { _importResult.value = "已有下载或导入任务正在进行"; return }
+        if (_downloading.value) { _importResult.value = BUSY; return }
         _downloading.value = true
         _downloadProgress.value = 0
-        _downloadState.value = "准备下载 ${kind.title}…"
+        _downloadState.value = "正在下载 ${kind.title}…"
         _importResult.value = null
         viewModelScope.launch {
             val success = withContext(Dispatchers.IO) {
@@ -1727,7 +1642,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     _downloadState.value = "${kind.title}：${done / 1048576} MB / ${(total ?: kind.size) / 1048576} MB"
                 }
             }
-            val message = if (success) "${kind.title} 下载、SHA-256 与 ONNX 校验成功" else "${kind.title} 下载或 ONNX 校验失败，请检查网络后重试或本地导入"
+            val message = if (success) "${kind.title} 已下载" else "${kind.title} 下载失败，请检查网络后再试，或从手机里导入"
             _downloadState.value = message
             _importResult.value = message
             _downloadProgress.value = if (success) 100 else 0
@@ -1738,7 +1653,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 面向普通用户的一键准备：按稳定顺序补齐 HuBERT、RMVPE，再顺带取回 AI 降噪的小模型。 */
     fun downloadAllRequiredBaseModels() {
-        if (_downloading.value) { _importResult.value = "已有下载或导入任务正在进行"; return }
+        if (_downloading.value) { _importResult.value = BUSY; return }
         _downloading.value = true
         _downloadProgress.value = 0
         _importResult.value = null
@@ -1749,7 +1664,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 kinds.forEachIndexed { index, kind ->
                     if (!success) return@forEachIndexed
                     if (readBaseModelStatus().let { if (kind == NativeBaseModels.Kind.HUBERT) it.hubertReady else it.rmvpeReady }) return@forEachIndexed
-                    _downloadState.value = "准备 ${kind.title}…"
+                    _downloadState.value = "正在下载 ${kind.title}…"
                     val ok = NativeBaseModels.download(core.filesDir, kind) { done, total ->
                         val local = if (total != null && total > 0) (done * 100 / total).toInt() else 0
                         _downloadProgress.value = ((index * 100) + local) / kinds.size
@@ -1759,180 +1674,16 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             }
             _downloadProgress.value = if (success) 100 else _downloadProgress.value
             // T-130：AI 降噪只有 523 KB，拿不到也不影响变声，如实说一声，先用内置的轻度降噪。
-            if (success) _downloadState.value = "准备 AI 降噪…"
+            if (success) _downloadState.value = "正在下载 AI 降噪…"
             val denoiseReady = !success || denoise.fetch()
             _downloadState.value = when {
-                !success -> "资源准备失败，请重试"
-                denoiseReady -> "运行环境已就绪"
-                else -> "运行环境已就绪；AI 降噪没下载成功，先用轻度降噪"
+                !success -> "必备资源下载失败，请检查网络后再试"
+                denoiseReady -> "必备资源已就绪"
+                else -> "必备资源已就绪；AI 降噪没下载成功，先用轻度降噪"
             }
             _importResult.value = _downloadState.value
             _downloading.value = false
             refreshBaseModelStatus()
-        }
-    }
-
-    /** SAF 导入 shared.zip 后的结果消息。 */
-    private val _sharedImportResult = MutableStateFlow<String?>(null)
-    val sharedImportResult: StateFlow<String?> = _sharedImportResult.asStateFlow()
-
-    /** 在线授权角色(compatibleRoles:catalog 里 permission=authorized 且匹配本机 SoC)。 */
-    private val _onlineRoles = MutableStateFlow<List<Pair<Catalog.RoleEntry, Catalog.RoleFile>>>(emptyList())
-    val onlineRoles: StateFlow<List<Pair<Catalog.RoleEntry, Catalog.RoleFile>>> = _onlineRoles.asStateFlow()
-
-    fun refreshSharedStatus() {
-        _sharedStatus.value = SharedStatus(
-            ready = RoleManager.isSharedReady(core.filesDir),
-            version = RoleManager.installedSharedVersion(core.filesDir),
-        )
-    }
-
-    /** 从 catalog 下载共享件(自动选源,带进度)。 */
-    fun downloadSharedFromCatalog() {
-        if (_downloading.value) return
-        _downloading.value = true
-        _downloadProgress.value = 0
-        _downloadState.value = "拉取目录并确认 SoC…"
-        viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                try {
-                    val catalog = Catalog.fetch()
-                        ?: return@withContext "在线目录不可达 → 请用 SAF 导入 shared.zip"
-                    val soc = RoleManager.effectiveSoc()
-                    if (soc.isEmpty()) return@withContext "未识别到 SoC → 请用 SAF 导入 shared.zip"
-                    val shared = Catalog.compatibleShared(catalog, soc)
-                        ?: return@withContext "软件暂不支持 $soc(目录里没有对应共享件)"
-                    if (shared.sha256.isBlank() || !shared.sha256.matches(Regex("[0-9a-fA-F]{64}")) || shared.size <= 0L) {
-                        return@withContext "目录中的共享件校验信息无效"
-                    }
-                    if (shared.version < RoleManager.MIN_MODEL_VERSION) {
-                        return@withContext "该共享件版本过低(v${shared.version} < v${RoleManager.MIN_MODEL_VERSION}),请升级 App"
-                    }
-                    if (RoleManager.isSharedReady(core.filesDir) &&
-                        RoleManager.installedSharedVersion(core.filesDir) >= shared.version
-                    ) {
-                        return@withContext "共享件已是最新(v${shared.version}),无需下载"
-                    }
-                    val sources = shared.mirrors.mapNotNull { (name, url) ->
-                        SharedDownloader.validateHttpsSource(name, url)
-                    }
-                    if (sources.isEmpty()) return@withContext "目录没有可信的 HTTPS 共享件源 → 请用 SAF 导入"
-                    val src = SharedDownloader.probeAndPick(sources)
-                        ?: return@withContext "共享件源不可达 → 请用 SAF 导入"
-                    val dest = File(core.filesDir, "shared.zip")
-                    val ok = SharedDownloader.download(src, dest, shared.size, shared.sha256, onProgress = { done, total ->
-                        val pct = if (total != null && total > 0) ((done * 100) / total).toInt() else 0
-                        _downloadProgress.value = pct
-                        _downloadState.value = "下载 ${done / 1048576}MB / ${(total ?: 0) / 1048576}MB"
-                    })
-                    if (!ok) return@withContext "共享件下载或 SHA-256 校验失败 → 请用 SAF 导入"
-                    try {
-                        RoleManager.importZipFile(dest, core.filesDir)
-                        dest.delete()
-                        "共享件下载+解压完成 ✔"
-                    } catch (e: Throwable) {
-                        "共享件解压/校验失败: ${e.message ?: e}"
-                    }
-                } catch (e: Throwable) {
-                    "下载失败: ${e.message ?: e}"
-                }
-            }
-            _downloadState.value = result
-            _downloading.value = false
-            refreshSharedStatus()
-        }
-    }
-
-    /** SAF 导入 shared.zip(content:// uri)。 */
-    fun importShared(uri: Uri) {
-        viewModelScope.launch {
-            _sharedImportResult.value = null
-            val msg = try {
-                withContext(Dispatchers.IO) {
-                    RoleManager.importUri(getApplication(), uri, core.filesDir)
-                }
-                refreshSharedStatus()
-                "共享件导入成功"
-            } catch (e: Throwable) {
-                "共享件导入失败: ${e.message ?: e}"
-            }
-            _sharedImportResult.value = msg
-        }
-    }
-
-    fun consumeSharedImportResult() {
-        _sharedImportResult.value = null
-    }
-
-    /** 拉取在线授权角色(catalog.roles 中 permission=authorized 且匹配本机 SoC)。 */
-    fun refreshOnlineRoles() {
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                try {
-                    val c = Catalog.fetch()
-                    if (c != null) {
-                        _onlineRoles.value = Catalog.compatibleRoles(c, RoleManager.effectiveSoc())
-                    }
-                } catch (_: Throwable) {
-                }
-            }
-        }
-    }
-
-    /** 从 catalog 下载在线角色(自动选源)。 */
-    fun downloadOnlineRole(role: Catalog.RoleEntry, file: Catalog.RoleFile) {
-        if (_downloading.value) { _importResult.value = "已有下载或导入任务正在进行"; return }
-        _downloadingRoleId.value = role.id
-        _downloading.value = true
-        _downloadProgress.value = 0
-        _downloadState.value = "探测角色源…"
-        viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                try {
-                    if (!role.canOneTapDownload) return@withContext "该角色未声明可用许可信息，出于版权合规暂不提供一键下载"
-                    val safeRoleId = runCatching { ArchivePathSafety.validateModelId(role.id) }.getOrNull()
-                        ?: return@withContext "目录中的角色 ID 无效"
-                    if (file.sha256.isBlank() || !file.sha256.matches(Regex("[0-9a-fA-F]{64}")) || file.size <= 0L) {
-                        return@withContext "目录中的角色文件校验信息无效"
-                    }
-                    val sources = if (file.parts.isNotEmpty()) {
-                        listOfNotNull(SharedDownloader.validateHttpsSource("part-0", file.parts.first()))
-                    } else (file.mirrors + role.mirrors.filterKeys { it !in file.mirrors })
-                        .mapNotNull { (name, url) -> SharedDownloader.validateHttpsSource(name, url) }
-                    if (sources.isEmpty()) return@withContext "角色没有可信的 HTTPS 下载源"
-                    val src = if (file.parts.isNotEmpty()) sources.first() else SharedDownloader.probeAndPick(sources) ?: return@withContext "角色源不可达"
-                    val dest = File(core.filesDir, "role_${safeRoleId}.zip")
-                    val ok = SharedDownloader.download(src, dest, file.size, file.sha256, onProgress = { done, total ->
-                        val pct = if (total != null && total > 0) ((done * 100) / total).toInt() else 0
-                        _downloadProgress.value = pct
-                        _downloadState.value = "下载 ${done / 1048576}MB / ${(total ?: 0) / 1048576}MB"
-                    }, parts = file.parts)
-                    if (!ok) return@withContext "角色下载失败"
-                    try {
-                        val installedId = RoleManager.importZipFile(dest, core.filesDir, expectedModelId = safeRoleId)
-                        require(installedId == safeRoleId) { "下载角色 ID 与音色包清单不一致" }
-                        role.refF0Hz?.let { refF0 ->
-                            val roleDir = RoleManager.resolveRoleDir(core.filesDir, safeRoleId)
-                            if (roleDir == null) {
-                                android.util.Log.w("RvcViewModel", "catalog refF0Hz metadata target missing for $safeRoleId")
-                            } else {
-                                runCatching { RoleReferenceProfiler.writeCatalogReference(roleDir, refF0) }
-                                    .onFailure { android.util.Log.w("RvcViewModel", "catalog refF0Hz metadata write failed for $safeRoleId", it) }
-                            }
-                        }
-                        dest.delete()
-                        refreshRoles()
-                        "角色 ${role.name} 安装完成 ✔"
-                    } catch (e: Throwable) {
-                        "角色解压/校验失败: ${e.message ?: e}"
-                    }
-                } catch (e: Throwable) {
-                    "下载失败: ${e.message ?: e}"
-                }
-            }
-            _downloadState.value = result
-            _downloading.value = false
-            _downloadingRoleId.value = null
         }
     }
 
@@ -2024,7 +1775,6 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 suspendedLocalPreview = false
                 // 注入通道已开或正在开启：保持前台服务常驻，保证微信/游戏等目标应用持续收到变声。
                 runCatching { RvcAudioService.start(getApplication()) }
-                _notice.value = "已切到后台：变声注入继续运行（前台服务常驻）"
                 debugLog("[lifecycle] onStop → 保持引擎+注入+前台服务（后台续跑）" +
                     " engineOn=$engineOn injectOn=$injectOn")
             }
@@ -2033,7 +1783,6 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 setHalActive(false)
                 suspendedByBackground = true
                 suspendedLocalPreview = true
-                _notice.value = "已切到后台：仅试听模式已自动释放麦克风"
                 debugLog("[lifecycle] onStop → 仅试听退后台释放麦克风 engineOn=$engineOn injectOn=false")
             }
         }
@@ -2050,7 +1799,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             _halActive.value = false
             _injectRunning.value = false
             _injectOpening.value = false
-            _notice.value = "后台状态已失效，已安全回落为停止"
+            _notice.value = "变声在后台被系统停掉了，请重新开启"
             RvcDiagnostics.record("状态回落 Stopped: stale audio/native handle avoided")
         }
     }
@@ -2065,16 +1814,12 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             if (!AppAudioPreview.isRunning()) {
                 setHalActive(true)
             }
-            _notice.value = "已回到前台：已自动恢复本机试听"
+            _notice.value = "试听已恢复"
             debugLog("[lifecycle] onStart → 恢复退后台前暂停的本机试听")
             return
         }
-        // 注入后台续跑期间引擎未中断，回前台无需重建。
-        if (AppAudioPreview.isRunning() || VirtualMicEngine.isRunning()) {
-            _notice.value = "已回到前台：变声一直在运行"
-        } else {
-            _notice.value = "已回到前台。需要变声时请手动开启。"
-        }
+        // 注入后台续跑期间引擎未中断，回前台无需重建，也不用说什么；停掉了才要告诉用户。
+        if (!AppAudioPreview.isRunning() && !VirtualMicEngine.isRunning()) _notice.value = "变声已停止，需要时再开启"
         debugLog("[lifecycle] onStart → 不重建引擎（后台未中断）")
     }
 
@@ -2107,13 +1852,13 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     fun setHalActive(active: Boolean, forceStop: Boolean = false) {
         UiFrameContext.noteAction(if (active) "开始变声" else "停止变声", android.os.SystemClock.uptimeMillis())
         if (active && roleDeletionInProgress) {
-            _notice.value = "角色删除停机事务进行中，请稍后再启动"
+            _notice.value = "正在删除音色，请稍后再开启"
             WhaleCommandCoordinator.startFailed()
             return
         }
         // 复审 #6：离线转换持有会话租约期间（含引擎退出收尾），实时变声不启动。
         if (active && PreviewSession.exclusiveHolder() == PreviewSession.OFFLINE_HOLDER) {
-            _notice.value = PreviewSession.exclusiveNote() ?: "离线转换进行中，请先取消或等它完成再开启实时变声"
+            _notice.value = PreviewSession.exclusiveNote() ?: "正在转换文件，请等它完成，或先取消"
             WhaleCommandCoordinator.startFailed()
             return
         }
@@ -2168,9 +1913,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 val stopGen = StatusSnapshot.currentGeneration()
                 val injectWasOn = _injectRunning.value || _injectOpening.value || VirtualMicEngine.isRunning()
                 val noticeMsg = if (injectWasOn) {
-                    "变声已停止，注入通道同时关闭（否则对方会听到静音），麦克风已释放"
+                    "变声已停止，其他 App 用回原来的麦克风"
                 } else {
-                    "变声已停止，麦克风已释放"
+                    "变声已停止"
                 }
                 val teardownRan = withContext(Dispatchers.IO) {
                     StatusSnapshot.runTeardownIfCurrent(stopGen) {
@@ -2203,18 +1948,18 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             val roleInfo = _roles.value.firstOrNull { it.modelId == roleId }
             if (roleId == null || roleInfo == null) {
                 _halActive.value = false
-                _notice.value = "请先在模型页选择一个端上直导角色"
+                _notice.value = PICK_VOICE
                 return@launch
             }
             if (!RoleManager.isStreamQdqRole(roleInfo.dir)) {
                 _halActive.value = false
-                _notice.value = "这是旧版角色，当前引擎无法使用；请用 .pth 重新导入为端上直导角色。旧角色数据已保留。"
+                _notice.value = OLD_VOICE
                 return@launch
             }
             val roleDir = RoleManager.currentRoleDir(core.filesDir, core.prefs)
             if (roleDir == null) {
                 _halActive.value = false
-                _notice.value = "角色目录不可用，请重新扫描角色列表"
+                _notice.value = "这个音色的文件不见了，请重新导入"
                 return@launch
             }
             val tier = com.rvc.app.nativeengine.NativeEngineConfig.Tier.fromPref(core.prefs.getString("tier", "standard"))
@@ -2239,7 +1984,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (roleCheck.isFailure) {
                 _halActive.value = false
-                _notice.value = "原生角色校验失败：${roleCheck.exceptionOrNull()?.message ?: "请重新导入该 .pth 角色"}"
+                _notice.value = "变声没能开启：${roleCheck.exceptionOrNull()?.let { PlainWords.why(it) } ?: PlainWords.UNKNOWN}"
                 return@launch
             }
             // T-101：档位与生成器不匹配（如只有标准档却选了省电档）在启动前就能判定：直接拦下并显式报错，
@@ -2271,7 +2016,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             withContext(Dispatchers.IO) { StatusSnapshot.advanceGeneration() }
             if (!RvcAudioService.start(getApplication())) {
                 _halActive.value = false
-                _notice.value = "无法启动麦克风前台服务，未开启变声"
+                _notice.value = "无法在后台使用麦克风，变声没有开启"
                 return@launch
             }
             // 【第一波 1b】启动期分流：进度只写首页 Hero 的状态行，不再连弹约 6 条全局提示；
@@ -2298,9 +2043,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                         reportStartFailure(startFailure, starting = startNoticeGate.isStarting(now))
                         return@start
                     }
+                    // 引擎说的是给开发者看的话：翻成人话再上屏，对用户没用的那几句只留在日志里。
+                    val plain = PlainWords.status(msg)
                     when (startNoticeGate.route(msg, now)) {
-                        EngineStartNoticeGate.Route.INLINE -> _engineStartStatus.value = msg
-                        EngineStartNoticeGate.Route.TOAST -> _notice.value = msg
+                        EngineStartNoticeGate.Route.INLINE -> if (plain != null) _engineStartStatus.value = plain
+                        EngineStartNoticeGate.Route.TOAST -> if (plain != null) _notice.value = plain
                     }
                     if (!startNoticeGate.isStarting(now)) _engineStartStatus.value = null
                     _halActive.value = AppAudioPreview.isRunning()
@@ -2378,7 +2125,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 if (error != null) debugLog("[一键变声] 注入未启动，继续本机试听：$error")
             }
             OneTapVoiceInjectionPolicy.Action.SWITCH_TO_ROOT -> {
-                _notice.value = "Shizuku 未就绪，检测到 Root，正在切换 Root 注入；本机试听不中断"
+                _notice.value = "Shizuku 未就绪，正在改用 Root，试听不会中断"
                 if (switchToRootForOneTap(app) && AppAudioPreview.isRunning()) {
                     val error = setInjectRunning(true)
                     if (error != null) debugLog("[一键变声] Root 注入未启动，继续本机试听：$error")
@@ -2408,7 +2155,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (t: Throwable) {
-            _notice.value = "Root 自动切换失败，本机耳返仍可使用：${t.message ?: t.javaClass.simpleName}"
+            _notice.value = "改用 Root 失败，试听不受影响：${PlainWords.why(t)}"
             false
         } finally {
             _injectOpening.value = false
@@ -3876,7 +3623,6 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         setDebugIdx(String.format(java.util.Locale.US, "%.2f", hint.indexRate))
         setDebugProt(String.format(java.util.Locale.US, "%.2f", hint.protect))
         setDebugRms(String.format(java.util.Locale.US, "%.2f", hint.rmsMix))
-        _notice.value = "已套用推荐的检索 / 保护 / 包络；移调在声纹标定的「3 秒建议」里按你的声音算"
     }
 
     /** 录声纹与实时变声用同一路麦克风，量出来的电平才对得上。 */
@@ -3942,7 +3688,6 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _voiceProfile.value = null
         _lastCalibration.value = null
         updateRangeSession()
-        _notice.value = "已删除个人声纹档案（本机只存过统计数字，从未保存录音）"
     }
 
     /** 当前角色的参考音高（角色档案或目录提示），没有时为 null。 */
@@ -4060,7 +3805,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             setDebugKey(pitch.toString())
             val signed = if (pitch > 0) "+$pitch" else "$pitch"
             // 跨性别大移调：检索 / 保护 / 包络一并落到甜点（全音域模型保留它更强的保护）。
-            val sweet = if (kotlin.math.abs(pitch) >= com.rvc.app.audio.ModelVoiceCard.CROSS_GENDER_SHIFT) {
+            if (kotlin.math.abs(pitch) >= com.rvc.app.audio.ModelVoiceCard.CROSS_GENDER_SHIFT) {
                 val cross = com.rvc.app.audio.ModelVoiceCard.CROSS_GENDER
                 val prot = if (modelKind(mid) == com.rvc.app.audio.ModelVoiceCard.Kind.FULL_RANGE) {
                     com.rvc.app.audio.ModelVoiceCard.defaults(com.rvc.app.audio.ModelVoiceCard.Kind.FULL_RANGE).protect
@@ -4068,11 +3813,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 setDebugIdx(VoiceParamText.format(cross.indexRate))
                 setDebugProt(VoiceParamText.format(prot))
                 setDebugRms(VoiceParamText.format(cross.rmsMix))
-                "；跨性别甜点：检索 ${VoiceParamText.format(cross.indexRate)} · 保护 ${VoiceParamText.format(prot)} · 包络 ${VoiceParamText.format(cross.rmsMix)}"
-            } else ""
-            _notice.value = "已按目标音域 ${"%.0f".format(targetHz)}Hz 移调 $signed 半音（你 ${"%.0f".format(profile.f0P50)}Hz）$sweet；之后手动调整以你为准"
+            }
+            _notice.value = "已移调 $signed 半音，对准 ${"%.0f".format(targetHz)} Hz"
         } else {
-            _notice.value = "已选目标音域 ${"%.0f".format(targetHz)}Hz：先在上方对着麦克风建立个人声纹，才能按你的音高算出移调"
+            _notice.value = "请先标定声纹，才能按你的音高移调"
         }
         updateRangeSession()
         return dir?.let { d -> runCatching { RoleReferenceProfiler.read(d) }.getOrNull() }
@@ -4083,19 +3827,19 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     /** T-133：当前模型没有音高时，只为移调的一键操作不假装生效，说明原因。 */
     private fun refusePitchless(): Boolean {
         if (pitched(_currentRoleId.value)) return false
-        _notice.value = "当前模型没有音高，语调由模型决定，不能移调"
+        _notice.value = "这个音色不能移调，语调由它自己决定"
         return true
     }
 
     /** 【声学 C2】用户点「按声纹贴合」：按个人声纹把当前模型的移调对准模型参考音高（显式操作）。 */
     fun applyProfileFitToCurrentModel() {
         if (refusePitchless()) return
-        val profile = _voiceProfile.value ?: run { _notice.value = "先在声纹标定卡对着麦克风做「5 秒快标」建立个人声纹"; return }
-        val ref = currentRoleRefF0() ?: run { _notice.value = "当前模型还没有参考音：在声纹标定卡「为当前模型导入参考音」后再试"; return }
+        val profile = _voiceProfile.value ?: run { _notice.value = "请先做一次「5 秒快标」"; return }
+        val ref = currentRoleRefF0() ?: run { _notice.value = "这个音色还没有参考音，请先在声纹标定里导入"; return }
         val pitch = com.rvc.app.audio.ModelVoiceCard.autoPitch(profile, ref) ?: return
         setDebugKey(pitch.toString())
         val signed = if (pitch > 0) "+$pitch" else "$pitch"
-        _notice.value = "已按你的声纹贴合当前模型：移调 $signed 半音（你 ${"%.0f".format(profile.f0P50)}Hz → 模型 ${"%.0f".format(ref)}Hz）；之后手动调整以你为准"
+        _notice.value = "已按你的声音移调 $signed 半音"
     }
 
     /** 机架页「场景预设」卡：点一下一步到位（纯机架预设只写机架；场景预设连同声纹移调一起写）。 */
@@ -4214,11 +3958,6 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _injectComfort.value = v
         VirtualMicEngine.comfortNoiseEnabled = v
         core.prefs.edit().putBoolean("inject_comfort", v).apply()
-        _notice.value = if (v) {
-            "已开启防静音断流底噪（-60 dBFS 粉噪，人耳不可闻）"
-        } else {
-            "已关闭注入防断流底噪"
-        }
     }
 
     // ---------- v0.2.8 模型预设 UI 用的读写助手 ----------
@@ -4316,10 +4055,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         )
         if (auto != null) {
             val sign = if (auto >= 0) "+" else ""
-            _notice.value = "已按你的声纹为「${kind.label}」自动移调 ${sign}${auto} 半音（手动调整后以你为准）"
+            _notice.value = "已按你的声音自动移调 ${sign}${auto} 半音"
         } else if (preset.source == "filename" && pitched) {
             val sign = if (preset.key >= 0) "+" else ""
-            _notice.value = "已从模型名自动识别变调 ${sign}${preset.key} 半音（手动调整后自动记住）"
+            _notice.value = "已按音色名里写的移调 ${sign}${preset.key} 半音"
         }
         updateRangeSession()
     }
@@ -4340,7 +4079,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { AppAudioPreview.stop() }
             _halActive.value = false
-            _notice.value = "参数已修改，试听已停止，请重新开启"
+            _notice.value = "参数已修改，请重新开启变声"
         }
     }
 
@@ -4462,7 +4201,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     /** Native perf snapshot replaces the old synthetic-input Python timing test. */
     fun runLatencyTest() {
         refreshNativePerf()
-        _notice.value = AppAudioPreview.nativePerf() ?: "原生引擎未运行，暂无性能统计"
+        _notice.value = AppAudioPreview.nativePerf() ?: "变声没有在运行，暂时没有性能数据"
     }
 
     /**
@@ -4555,12 +4294,12 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val app = getApplication<Application>()
         if (mode == InjectMode.SHIZUKU && !WhaleShizukuLauncher.shizukuPermitted(app)) {
             WhaleShizukuLauncher.requestShizukuPermission(app) { granted ->
-                if (granted) setInjectMode(InjectMode.SHIZUKU) else _notice.value = "需要先授权官方 Shizuku，或切换到 Root/普通模式"
+                if (granted) setInjectMode(InjectMode.SHIZUKU) else _notice.value = NEED_SHIZUKU
             }
             return
         }
         val blocked = if (mode == InjectMode.SHIZUKU) WhaleShizukuLauncher.gateBlockedReason(app) else null
-        if (blocked != null) { _notice.value = blocked; return }
+        if (blocked != null) { _notice.value = PlainWords.reason(blocked); return }
         injectWatchdog?.cancel()
         injectWatchdog = null
         injectReqSeq.invalidateAll()
@@ -4576,7 +4315,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 core.prefs.edit().putString("vm_inject_mode", mode.name).apply()
                 _injectRunning.value = false
             } catch (t: Throwable) {
-                _notice.value = "切换注入模式失败：${t.message ?: t.javaClass.simpleName}"
+                _notice.value = "切换失败：${PlainWords.why(t)}"
             } finally {
                 _injectOpening.value = false
             }
@@ -4621,20 +4360,6 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** 设置采集源。 */
-    fun setCaptureSource(ep: VirtualMic.Endpoint) {
-        _captureDeviceId.value = ep.id
-        _captureSourceName.value = ep.name
-        core.prefs.edit()
-            .putInt("vm_capture_id", ep.id)
-            .putString("vm_capture_name", ep.name)
-            .apply()
-        // 采集源变更需要重启音频链路才生效
-        if (AppAudioPreview.isRunning()) {
-            _notice.value = "采集源已切换，重启变声后生效"
-        }
-    }
-
     /** 设置注入目标。 */
     fun setInjectTargets(targets: Set<VirtualMicEngine.Target>) {
         _injectTargets.value = targets
@@ -4671,7 +4396,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             withContext(Dispatchers.IO) { VirtualMicEngine.release(getApplication()) }
             _injectRunning.value = false
             _injectOpening.value = false
-            return "注入通道已关闭，目标应用恢复原始麦克风"
+            return "通道已关闭，其他 App 用回原来的麦克风"
         }
         if (_injectRunning.value || VirtualMicEngine.isRunning()) return null
         // 【v0.3.6 关键修复：注入必须有音源，否则目标 App 听到的是静音】
@@ -4690,15 +4415,15 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         //
         // 现在：自动帮他开变声，开成功后继续建立注入通道。
         // 只有变声确实起不来（缺模型等）才报错，并且说清楚缺什么。
-        if (_injectMode.value == InjectMode.NORMAL) return "普通模式不建立注入通道"
+        if (_injectMode.value == InjectMode.NORMAL) return LISTEN_ONLY
         if (_injectMode.value == InjectMode.SHIZUKU) {
-            WhaleShizukuLauncher.gateBlockedReason(getApplication())?.let { return it }
+            WhaleShizukuLauncher.gateBlockedReason(getApplication())?.let { return PlainWords.reason(it) }
         }
         if (_injectMode.value == InjectMode.SHIZUKU && !WhaleShizukuLauncher.shizukuPermitted(getApplication())) {
-            return "需要先安装官方 Shizuku 并授予鲸变权限，或切换到 Root/普通模式"
+            return NEED_SHIZUKU
         }
         if (!AppAudioPreview.isRunning()) {
-            _notice.value = "正在先启动变声（注入需要音源）…"
+            _notice.value = "正在先开启变声…"
             setHalActive(true)
             // 给引擎一点时间越过初始化（模型加载是异步的）
             var waited = 0
@@ -4707,30 +4432,22 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 waited += 200
             }
             if (!AppAudioPreview.isRunning()) {
-                return "变声启动失败，注入通道无法建立。原因：${_engineDetail.value}\n" +
-                    "请在「模型」页确认已选好模型。"
+                val why = _engineStartError.value?.let(EngineStartFailure::reasonFromNotice) ?: PlainWords.reason(_engineDetail.value)
+                return "变声没有开启，通道也没能打开：$why"
             }
         }
         if (_injectRunning.value || VirtualMicEngine.isRunning()) return null
-        if (_injectOpening.value) return "注入通道正在建立，请稍候"
+        if (_injectOpening.value) return "通道正在打开，请稍等"
         // 【v0.3.6】注入开启后不可能处于"后台挂起"状态 —— 清掉标记，
         // 避免回前台时 resumeFromBackground 又走一遍启动流程（重复创建引擎）。
         suspendedByBackground = false
-        if (_injectMode.value == InjectMode.NORMAL) return "普通模式不建立注入通道"
+        if (_injectMode.value == InjectMode.NORMAL) return LISTEN_ONLY
         if (!kotlinx.coroutines.currentCoroutineContext().isActive) {
             throw kotlinx.coroutines.CancellationException("Injection start cancelled")
         }
         _injectOpening.value = true
         // 【第一波 1b】「正在建立注入通道…」由页头通道胶囊与首页 Hero 状态行显示，不再额外弹全局提示。
         openInjectAsync()
-        return null
-    }
-
-    /** 关闭变声前必须先判断：注入还开着就会变成静音，必须一起关。 */
-    fun canStopVoiceNow(): String? {
-        if (VirtualMicEngine.isRunning()) {
-            return "注入通道还开着。请先关闭注入通道，否则目标应用会听到静音。"
-        }
         return null
     }
 
@@ -4757,7 +4474,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 if (latest) {
                     _injectOpening.value = false
                     _injectRunning.value = false
-                    _notice.value = "注入通道建立被新的请求取代，正在重试…"
+                    _notice.value = "正在重新打开通道…"
                 }
                 return@completion
             }
@@ -4768,14 +4485,13 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             }
             _injectRunning.value = ok
             _injectOpening.value = false
-            _notice.value = if (ok) "注入通道已开启，覆盖 ${targets.size} 类录音源"
-                            else "注入通道创建失败：${err ?: "未知原因"}"
+            _notice.value = if (ok) "通道已打开，其他 App 会听到变声后的声音" else "通道打开失败：${PlainWords.reason(err)}"
             if (ok) startInjectWatchdog()
         }
         when (_injectMode.value) {
             InjectMode.SHIZUKU -> VirtualMicEngine.startShizuku(ctx, targets.toList(), onState = completion)
             InjectMode.ROOT -> VirtualMicEngine.startHelper(ctx, targets.toList(), completion)
-            else -> completion(false, "普通模式不建立注入通道", false)
+            else -> completion(false, LISTEN_ONLY, false)
         }
     }
 
@@ -4812,7 +4528,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 if (!VirtualMicEngine.isRunning()) {
                     _injectRunning.value = false
                     val why = VirtualMicEngine.lastError ?: "helper 已退出"
-                    _notice.value = "注入通道已断开：$why\n请重新开启注入通道。"
+                    _notice.value = "通道已断开：${PlainWords.reason(why)}；请重新打开"
                     debugLog("[watchdog] 注入通道断开：$why")
                     break
                 }
@@ -4849,11 +4565,6 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _injectAuto.value = on
         core.prefs.edit().putBoolean("inject_auto", on).apply()
         if (on) startArbiter() else stopArbiter()
-        _notice.value = if (on) {
-            "已开启按需注入：只在微信/通话等真正录音时接管，其余时间把麦克风还给系统（你手动开启的注入通道不会被自动关闭）"
-        } else {
-            "已关闭按需注入：注入通道常驻（更省事，但系统里会一直挂着路由策略）"
-        }
         debugLog("[arbiter] setInjectAuto=$on")
     }
 
@@ -5053,7 +4764,6 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         restoreInjectComfort()
         restoreAcousticTuning()
         refreshRoles()
-        refreshCatalogRoles()
         refreshRetainedSharedSummary()
         viewModelScope.launch { keepWarm() }
     }
@@ -5085,7 +4795,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun startArbiterTargetUidInjection() {
         val ctx = getApplication<Application>()
         if (!AppAudioPreview.isRunning()) {
-            _notice.value = "按需注入需要变声音源，正在启动…"
+            _notice.value = "正在开启变声…"
             setHalActive(true)
             var waited = 0
             while (waited < 6000 && !AppAudioPreview.isRunning()) {
@@ -5094,7 +4804,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (!AppAudioPreview.isRunning()) {
                 _injectOpening.value = false
-                _notice.value = "按需注入失败：变声引擎未能启动"
+                _notice.value = "变声未能开启，没有接管麦克风"
                 return
             }
         }
@@ -5120,9 +4830,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             arbiterOwnsInjection = ok
             _injectRunning.value = ok
             _injectOpening.value = false
-            if (!cancelled) {
-                _notice.value = if (ok) "按需注入已按目标录音 UID 接管" else "按需注入失败：${err ?: "未知原因"}"
-            }
+            // 接上了不用说：这时用户多半在别的 App 里，灵动岛和通道状态已经看得到。
+            if (!cancelled && !ok) _notice.value = "没能接管麦克风：${PlainWords.reason(err)}"
             if (ok) startInjectWatchdog()
         }
         when (_injectMode.value) {
@@ -5133,11 +4842,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             )
             InjectMode.NORMAL -> {
                 _injectOpening.value = false
-                _notice.value = "普通模式不建立注入通道"
+                _notice.value = LISTEN_ONLY
             }
             InjectMode.PRIV_APP, InjectMode.SHM -> {
                 _injectOpening.value = false
-                _notice.value = "按需注入 UID 路由目前仅支持 Shizuku 或 Root 模式"
+                _notice.value = LISTEN_ONLY
             }
         }
     }
@@ -5521,8 +5230,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      */
     suspend fun selfTestInject(): SelfTestReport {
         val targets = _injectTargets.value.toList()
-        if (!VirtualMicEngine.isRunning()) return SelfTestReport(0, targets.size, "请先开启注入通道", 0)
-        if (targets.isEmpty()) return SelfTestReport(0, 0, "没有启用任何注入目标", 0)
+        if (!VirtualMicEngine.isRunning()) return SelfTestReport(0, targets.size, "请先打开通道", 0)
+        if (targets.isEmpty()) return SelfTestReport(0, 0, "还没选要接管哪些录音", 0)
 
         val app = getApplication<Application>()
         if (VirtualMicEngine.currentMode == InjectMode.SHIZUKU) {
@@ -5562,7 +5271,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             result.isEmpty() -> 1
             else -> 2
         }
-        val prefix = if (toneSamples.get() > 0L) "已并发写入 1kHz 测试音 ${toneSamples.get()} samples" else "测试音写入失败"
+        val prefix = if (toneSamples.get() > 0L) "测试音已送出" else "测试音没能送出"
         val report = SelfTestReport.fromResults(testTargets, result, stage, prefix)
         val saved = report.summary
         withContext(Dispatchers.IO) {

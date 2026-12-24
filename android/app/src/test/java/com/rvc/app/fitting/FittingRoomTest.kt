@@ -155,7 +155,7 @@ class FittingRoomTest {
         room.record("a")
         stage.spoiled = IllegalStateException("模型坏了")
         room.tryOn(room.lookOf("b"))
-        assertEquals("出了点问题：模型坏了", room.state.value.message)
+        assertEquals("模型坏了", room.state.value.message)
         assertNull(room.state.value.percent)
         stage.spoiled = null
         room.tryOn(room.lookOf("b"))

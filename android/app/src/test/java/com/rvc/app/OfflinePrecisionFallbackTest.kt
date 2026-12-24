@@ -151,7 +151,7 @@ class OfflinePrecisionFallbackTest {
             assertEquals("$name：不重跑", 1, case.second.size)
         }
         assertTrue("取消原样抛出，界面按取消处理", run(listOf(OfflineAudioConverter.Cancelled())).first.exceptionOrNull() is OfflineAudioConverter.Cancelled)
-        assertTrue(run(listOf(failure(OfflinePrecisionPolicy.FailureKind.INFERENCE)), exited = false).first.exceptionOrNull()!!.message!!.contains("尚未退出"))
+        assertTrue(run(listOf(failure(OfflinePrecisionPolicy.FailureKind.INFERENCE)), exited = false).first.exceptionOrNull()!!.message!!.contains("还没完全停下"))
     }
 
     @Test fun converterEngineAndUiAreWiredWithoutTouchingRealtime() {

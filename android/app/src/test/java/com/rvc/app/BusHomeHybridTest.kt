@@ -118,7 +118,7 @@ class BusHomeHybridTest {
         val known = EngineStartFailure.notice(
             checkNotNull(EngineStartFailure.tierPreflight(NativeEngineConfig.Tier.STANDARD.len, NativeEngineConfig.Tier.POWER_SAVE)),
         )
-        assertTrue("就是 350 / 550 ms 这一种", known.contains("350 ms") && known.contains("550 ms"))
+        assertTrue("就是缺省电档这一种，说的是人话：$known", known.contains("没有省电档的版本") && PlainWords.isPlain(known))
         assertTrue(EngineStartFailure.suggestsStandardTier(known, "power_save"))
         val quality = EngineStartFailure.notice(
             checkNotNull(EngineStartFailure.tierPreflight(NativeEngineConfig.Tier.STANDARD.len, NativeEngineConfig.Tier.LONG_CONTEXT)),
@@ -127,7 +127,7 @@ class BusHomeHybridTest {
         assertFalse("说的不是正在用的档位", EngineStartFailure.suggestsStandardTier(quality, "power_save"))
         assertFalse("已经是标准档就不再建议", EngineStartFailure.suggestsStandardTier(known, "standard"))
         assertFalse(EngineStartFailure.suggestsStandardTier(known, "advanced"))
-        for (other in listOf(null, "", "变声启动失败：麦克风被占用", known.replace("350", "250"), "$known。", known.removePrefix("变声启动失败："))) {
+        for (other in listOf(null, "", "变声启动失败：麦克风被占用", known.replace("标准档", "高级档"), "$known。", known.removePrefix("变声启动失败："))) {
             assertFalse("看不准就不替用户改档位：$other", EngineStartFailure.suggestsStandardTier(other, "power_save"))
         }
     }

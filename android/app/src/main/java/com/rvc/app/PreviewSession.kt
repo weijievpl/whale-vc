@@ -24,9 +24,9 @@ object PreviewSession {
     /** T-110 P1-6：持有者附带的当前状况（例如离线转换「正在停止」）；没有则用默认提示。 */
     private var diagNote: String? = null
 
-    /** 独占租约持有者名称（诊断自检 / 离线转换 / 试衣间）。 */
+    /** 独占租约持有者名称（诊断自检 / 文件转换 / 试衣间），会出现在提示里。 */
     const val DIAG_HOLDER = "诊断自检"
-    const val OFFLINE_HOLDER = "离线转换"
+    const val OFFLINE_HOLDER = "文件转换"
     const val FITTING_HOLDER = "试衣间"
 
     fun beginIfNoDiag(): Int? = synchronized(lock) {
@@ -53,7 +53,7 @@ object PreviewSession {
     fun exclusiveHolder(): String? = synchronized(lock) { if (diagActive) diagHolder else null }
 
     /** 实时变声被独占租约拒绝时的提示。 */
-    fun busyMessage(): String = exclusiveNote() ?: "${exclusiveHolder() ?: DIAG_HOLDER}正在占用音频资源，请等它结束后再开启变声"
+    fun busyMessage(): String = exclusiveNote() ?: "${exclusiveHolder() ?: DIAG_HOLDER}还没结束，请等它完成再开启变声"
 
     /** 独占租约的持有者留下的状况说明（没有持有者或没留说明则 null）。 */
     fun exclusiveNote(): String? = synchronized(lock) { if (diagActive) diagNote else null }

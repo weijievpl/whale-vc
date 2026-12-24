@@ -45,7 +45,7 @@ class EngineStartFailureTest {
         assertEquals(NoticeTone.ERROR, NoticePolicy.classify(notice))
         assertEquals("变声已中断：$raw", EngineStartFailure.notice(raw, starting = false))
         assertEquals(raw, EngineStartFailure.reasonFromNotice(notice))
-        assertTrue("没有原因也给出可操作的话", EngineStartFailure.notice(null).contains("诊断日志"))
+        assertTrue("没有原因也给出可操作的话", EngineStartFailure.notice(null).contains("诊断报告"))
     }
 
     @Test fun heroShowsTheFailureUntilTheNextStart() {

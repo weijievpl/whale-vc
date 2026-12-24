@@ -27,9 +27,9 @@ internal data class TileFace(val on: Boolean, val words: String) {
          */
         fun of(mode: EngineMode, engine: Boolean, inject: Boolean, stopping: Boolean = false): TileFace = when {
             (engine || inject) && (stopping || mode == EngineMode.STOPPING) -> TileFace(false, "正在停止…")
-            engine && inject -> TileFace(true, "运行中 · 注入已开")
+            engine && inject -> TileFace(true, "运行中 · 通道已开")
             engine -> TileFace(true, "运行中 · 试听")
-            inject -> TileFace(true, "注入通道已开")
+            inject -> TileFace(true, "通道已开")
             mode == EngineMode.STARTING -> TileFace(true, "正在启动…")
             else -> TileFace(false, "点击开启变声")
         }

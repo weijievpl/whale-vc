@@ -156,17 +156,12 @@ object ModelHubNetwork {
         var conversionStage: File? = null
         try {
             currentCoroutineContext().ensureActive()
-            if (!licenseConfirmed) return@withContext ImportResult(null, "请先确认该社区模型的许可与使用条件")
-            val licenseNotice = if (card.license.isNullOrBlank()) {
-                "许可未声明（用户已确认自行核验）"
-            } else {
-                "许可${card.license}（用户已确认）"
-            }
+            if (!licenseConfirmed) return@withContext ImportResult(null, "请先确认这个模型的使用许可")
             if (pth.metadata.kind != ModelScopeCatalog.FileKind.PTH) {
                 return@withContext ImportResult(null, "请选择 .pth 模型文件")
             }
             if (index != null && index.metadata.kind != ModelScopeCatalog.FileKind.INDEX) {
-                return@withContext ImportResult(null, "关联文件必须是 .index 索引")
+                return@withContext ImportResult(null, "索引要选 .index 文件")
             }
             if (preferredTier !in setOf("std", "b50")) {
                 return@withContext ImportResult(null, "转换档位无效")
@@ -188,30 +183,30 @@ object ModelHubNetwork {
                 onProgress(Progress(stage, percent, done, total))
             }
 
-            progress("正在下载模型文件… $licenseNotice", 0L, pth.metadata.sizeBytes)
+            progress("正在下载音色…", 0L, pth.metadata.sizeBytes)
             downloadModelScopeFile(
                 rawUrl = pth.metadata.downloadUrl,
                 dest = pthFile,
                 expectedSize = pth.metadata.sizeBytes,
-                expectedSha256 = requireNotNull(pth.sha256) { "模型文件缺少 SHA-256，拒绝下载" },
+                expectedSha256 = requireNotNull(pth.sha256) { "这个文件无法确认是不是原版，为了安全没有下载" },
                 checkActive = ::cancellationCheck,
-                onProgress = { done, total -> progress("正在下载模型文件… $licenseNotice", done, total) },
+                onProgress = { done, total -> progress("正在下载音色…", done, total) },
             )
 
             if (index != null && indexFile != null) {
-                progress("正在下载可选索引…", 0L, index.metadata.sizeBytes)
+                progress("正在下载索引…", 0L, index.metadata.sizeBytes)
                 downloadModelScopeFile(
                     rawUrl = index.metadata.downloadUrl,
                     dest = indexFile,
                     expectedSize = index.metadata.sizeBytes,
-                    expectedSha256 = requireNotNull(index.sha256) { "索引文件缺少 SHA-256，拒绝下载" },
+                    expectedSha256 = requireNotNull(index.sha256) { "这个文件无法确认是不是原版，为了安全没有下载" },
                     checkActive = ::cancellationCheck,
-                    onProgress = { done, total -> progress("正在下载可选索引…", done, total) },
+                    onProgress = { done, total -> progress("正在下载索引…", done, total) },
                 )
                 cancellationCheck()
             }
 
-            progress("正在端上转换音色…")
+            progress("正在转换成手机能用的格式…")
             var conversionError: String? = null
             val converted = PthConvert.runFiles(
                 ctx = appContext,
@@ -230,16 +225,16 @@ object ModelHubNetwork {
             cancellationCheck()
             if (converted == null) return@withContext ImportResult(null, conversionError ?: "模型转换失败")
 
-            val stage = conversionStage ?: return@withContext ImportResult(null, "转换未生成有效模型目录")
+            val stage = conversionStage ?: return@withContext ImportResult(null, "转换中途出错，请再试一次")
             val safeStage = stage.canonicalFile
             val rolesDir = RoleManager.rolesDir(appContext.filesDir).canonicalFile
             require(safeStage.parentFile == rolesDir && safeStage.name.startsWith(".pth-stage-")) {
                 "转换暂存目录不符合安全边界"
             }
             if (RoleManager.resolveRoleDir(appContext.filesDir, converted.vid) != null) {
-                return@withContext ImportResult(null, "同名音色已存在；请先在本地列表处理旧音色")
+                return@withContext ImportResult(null, "已经有同名的音色，请先改名或删掉旧的")
             }
-            progress("正在登记本地音色…")
+            progress("正在装进音色库…")
             val finalId = RoleManager.registerImportedRole(
                 filesDir = appContext.filesDir,
                 vid = converted.vid,
@@ -264,7 +259,7 @@ object ModelHubNetwork {
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (e: Exception) {
-            ImportResult(null, e.message ?: e.javaClass.simpleName)
+            ImportResult(null, PlainWords.why(e))
         } finally {
             conversionStage?.let { safeDeleteStage(it, appContext.filesDir) }
             downloadStage?.let { runCatching { it.deleteRecursively() } }
@@ -273,13 +268,13 @@ object ModelHubNetwork {
 
     private fun validateDownloadFile(file: ModelScopeFile): String? {
         if (file.sha256.isNullOrBlank() || !Regex(SHA256).matches(file.sha256)) {
-            return "${file.metadata.name}没有可验证的SHA-256，出于安全原因拒绝下载"
+            return "${file.metadata.name} 无法确认是不是原版，为了安全不能下载"
         }
         if (file.metadata.sizeBytes !in 1..ModelScopeCatalog.MAX_FILE_BYTES) {
-            return "${file.metadata.name}体积无效或超过2 GiB上限"
+            return "${file.metadata.name} 太大或大小不对，不能下载"
         }
         if (ModelScopeCatalog.validateUrl(file.metadata.downloadUrl) == null) {
-            return "${file.metadata.name}下载URL不是允许的ModelScope HTTPS地址"
+            return "${file.metadata.name} 的下载地址有问题，不能下载"
         }
         return null
     }

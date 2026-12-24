@@ -85,7 +85,7 @@ class V090OneTapFeaturePolicyTest {
         val shizukuLifecycle = shizukuStart.substringAfter("gen = synchronized(lifecycleCleanupLock) {").substringBefore("\n            if (gen == 0)")
         assertTrue(shizukuLifecycle.indexOf("helperStartRequests.isCurrent(startRequest)") < shizukuLifecycle.indexOf("life.beginAfterCleanup"))
         val setInject = viewModel.substringAfter("suspend fun setInjectRunning(on: Boolean)")
-            .substringBefore("/** 关闭变声前必须先判断")
+            .substringBefore("private fun openInjectAsync()")
         assertTrue(setInject.contains("currentCoroutineContext().isActive"))
     }
 

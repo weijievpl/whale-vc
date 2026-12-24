@@ -33,6 +33,8 @@ object RvcDiagnostics {
         app = application
         record("Application.onCreate pid=${android.os.Process.myPid()}")
         ioExecutor.execute {
+            // 上屏的话都翻成了人话，原话记在这里，诊断报告里查得到。翻译表的几十条正则也顺便在后台先建好。
+            PlainWords.keepOriginal = { record("原话：$it") }
             runCatching { exportHistoricalExitReasons(application) }
                 .onFailure { record("Historical exit export failed: ${it.javaClass.simpleName}") }
         }
@@ -50,6 +52,9 @@ object RvcDiagnostics {
             events.addLast(line)
         }
     }
+
+    /** 最近的事件，旧的在前。 */
+    fun recentEvents(): List<String> = lock.withLock { events.toList() }
 
     fun flushTimeline(reason: String) {
         val context = app ?: return
@@ -92,32 +97,32 @@ object RvcDiagnostics {
         context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
             type = "application/zip"; putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }, "导出 RVC 诊断").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }, "导出诊断报告").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true
     }.getOrDefault(false)
 
-    /** Copy PR-A Markdown telemetry report to clipboard, save under cache/external files, and share. */
+    /** Copy the Markdown telemetry report to clipboard, save under cache/external files, and share. */
     fun exportTelemetryMarkdown(context: Context, markdown: String): Boolean = runCatching {
         val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
-        clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("WhaleVC PR-A Telemetry", markdown))
+        clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("鲸变诊断报告", markdown))
         val outDir = File(context.cacheDir, "diagnostics").apply { mkdirs() }
-        val reportFile = File(outDir, "whalevc_telemetry_pr_a.md")
+        val reportFile = File(outDir, "whalevc_diagnostics.md")
         reportFile.writeText(markdown, Charsets.UTF_8)
         runCatching {
             context.getExternalFilesDir(null)?.let { extDir ->
-                File(extDir, "whalevc_telemetry_pr_a.md").writeText(markdown, Charsets.UTF_8)
+                File(extDir, "whalevc_diagnostics.md").writeText(markdown, Charsets.UTF_8)
             }
         }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", reportFile)
         val share = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "WhaleVC PR-A 性能遥测报告")
+            putExtra(Intent.EXTRA_SUBJECT, "鲸变诊断报告")
             putExtra(Intent.EXTRA_TEXT, markdown)
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(
-            Intent.createChooser(share, "分享 WhaleVC PR-A 性能遥测报告")
+            Intent.createChooser(share, "分享诊断报告")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
         true
