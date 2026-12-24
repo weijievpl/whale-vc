@@ -119,7 +119,7 @@ internal fun AudioExperiencePanel(
         verticalArrangement = Arrangement.spacedBy(AudioPanelTokens.GroupGapDp.dp),
     ) {
         if (AudioCardKey.SOUNDBOARD in cards) SoundboardCard(scope, notify)
-        if (AudioCardKey.DENOISE in cards && vm != null) DenoiseCard(vm.denoise, scope, notify)
+        if (AudioCardKey.DENOISE in cards) vm?.let { DenoiseCard(it.denoise, scope, notify) }
         if (AudioCardKey.CALIBRATION in cards) CalibrationCard(live, vm, scope, onApplyCalibration, notify)
         if (AudioCardKey.VINYL in cards) BackingTrackCard(live, scope)
         if (AudioCardKey.SYSTEM_PLAYER in cards) SystemPlayerCard()
