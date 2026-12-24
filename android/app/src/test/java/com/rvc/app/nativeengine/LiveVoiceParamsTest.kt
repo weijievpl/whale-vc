@@ -21,6 +21,7 @@ class LiveVoiceParamsTest {
         assertEquals(0.3f, VoiceParamDefaults.INDEX_RATE)
         assertEquals(1f, VoiceParamDefaults.RMS_MIX)
         assertEquals(0.33f, VoiceParamDefaults.PROTECT)
+        assertEquals("默认不动共振峰", 0f, VoiceParamDefaults.FORMANT)
         val p = ModelPreset.DEFAULT
         assertEquals(VoiceParamDefaults.INDEX_RATE, p.idx)
         assertEquals(VoiceParamDefaults.RMS_MIX, p.rms)
@@ -28,16 +29,18 @@ class LiveVoiceParamsTest {
     }
 
     @Test fun clampKeepsEveryValueInsideEngineContract() {
-        val p = LiveVoiceParams.clamped(99f, 3f, -1f, 0.9f)
+        val p = LiveVoiceParams.clamped(99f, 3f, -1f, 0.9f, 7f)
         assertEquals(24f, p.pitchShift)
         assertEquals(1f, p.indexRate)
         assertEquals(0f, p.rmsMix)
         assertEquals(0.5f, p.protect)
+        assertEquals(2f, p.formantShift)
+        assertEquals(-2f, LiveVoiceParams.clamped(0f, 0f, 1f, 0.33f, -2.01f).formantShift)
     }
 
     @Test fun nonFiniteInputsFallBackToDefaults() {
-        val p = LiveVoiceParams.clamped(Float.NaN, Float.POSITIVE_INFINITY, Float.NaN, Float.NaN)
-        assertEquals(LiveVoiceParams(0f, 0.3f, 1f, 0.33f), p)
+        val p = LiveVoiceParams.clamped(Float.NaN, Float.POSITIVE_INFINITY, Float.NaN, Float.NaN, Float.NEGATIVE_INFINITY)
+        assertEquals(LiveVoiceParams(0f, 0.3f, 1f, 0.33f, 0f), p)
     }
 
     private fun sine(n: Int, amp: Float) = FloatArray(n) { (amp * sin(2 * PI * 220.0 * it / 48_000.0)).toFloat() }
@@ -129,7 +132,7 @@ class LiveVoiceParamsTest {
         assertTrue(mix in 0 until emit.indexOf("onOutput(output)"))
         val feature = engine.substringAfter("fun submitHop(").substringAfter("featExec.execute {").substringBefore("synExec.execute {")
         assertEquals("每块只读一次参数快照", 1, Regex("= generatorAtFeature\\.voice\\.value\\b").findAll(feature).count())
-        assertFalse(feature.contains("config.indexRate") || feature.contains("config.protect") || feature.contains("config.pitchShift"))
+        assertFalse(listOf("indexRate", "protect", "pitchShift", "formantShift").any { feature.contains("config.$it") })
         // Oboe 回调与输出环写者完全不认识实时参数。
         listOf("com/rvc/app/OboeAudioBridge.kt", "com/rvc/app/AudioRingBuffers.kt").forEach { rel ->
             val s = src(rel)
@@ -139,7 +142,7 @@ class LiveVoiceParamsTest {
 
     @Test fun voiceSlidersUpdateLiveInsteadOfStoppingPreview() {
         val vm = src("com/rvc/app/RvcViewModel.kt")
-        listOf("Key", "Rms", "Idx", "Prot").forEach { name ->
+        listOf("Key", "Rms", "Idx", "Prot", "Formant").forEach { name ->
             assertTrue(name, vm.contains("fun setDebug$name(v: String) { _debug$name.value = v; persistParams(); onVoiceParamsChanged() }"))
         }
         val live = vm.substringAfter("private fun onVoiceParamsChanged()").substringBefore("private fun onParamsChanged()")

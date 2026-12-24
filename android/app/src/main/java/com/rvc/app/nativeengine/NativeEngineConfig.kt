@@ -42,6 +42,8 @@ data class NativeEngineConfig(
     val protect: Float = 0.33f,
     /** 音量包络混合（RVC rms_mix_rate）；1 = 完全保留模型包络（直通），0 = 完全贴合输入包络。 */
     val rmsMix: Float = VoiceParamDefaults.RMS_MIX,
+    /** T-133：共振峰偏移（半音，±[VoiceParamDefaults.FORMANT_LIMIT]）；0 = 不处理。 */
+    val formantShift: Float = VoiceParamDefaults.FORMANT,
     /** 相位锁定：把生成器 l_sin_gen 的初相换成 ph0 输入（MicMask 默认开）。 */
     val phaseLock: Boolean = true,
     /** true = 特征与合成串行（等这块合成完才接下一块）；false = 两段并行流水。 */
@@ -101,6 +103,7 @@ data class NativeEngineConfig(
         require(indexRate in 0f..1f) { "indexRate 须在 0..1 内" }
         require(protect in 0f..0.5f) { "protect 须在 0..0.5 内（0.5 = 关闭）" }
         require(rmsMix in 0f..1f) { "rmsMix 须在 0..1 内（1 = 直通）" }
+        require(formantShift in -VoiceParamDefaults.FORMANT_LIMIT..VoiceParamDefaults.FORMANT_LIMIT) { "formantShift 须在 ±2 半音内" }
         require(featThreads in 0..8 && synThreads in 0..8) { "线程数须为 0（自适应）或 1..8" }
         require(backend != BackendPreference.QNN || qnnContext != null) { "backend=QNN 时须传 qnnContext" }
         GeneratorSelection.admissible(purpose, precision, backend)?.let { throw IllegalArgumentException(it) }

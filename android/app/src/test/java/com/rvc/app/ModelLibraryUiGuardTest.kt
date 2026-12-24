@@ -49,11 +49,11 @@ class ModelLibraryUiGuardTest {
     @Test fun paramsSheetUsesLiveSettersAndNeverStopsPreview() {
         val library = source("GlassModelLibrary.kt")
         val sheet = library.substringAfter("internal fun VoiceParamsSheet(").substringBefore("internal fun ImportChooserDialog(")
-        listOf("vm.setDebugKey(", "vm.setDebugRms(", "vm.setDebugIdx(", "vm.setDebugProt(", "vm.resetVoiceParams()").forEach {
+        listOf("vm.setDebugKey(", "vm.setDebugFormant(", "vm.setDebugRms(", "vm.setDebugIdx(", "vm.setDebugProt(", "vm.resetVoiceParams()").forEach {
             assertTrue("参数面板缺少 $it", sheet.contains(it))
         }
         assertFalse(sheet.contains("setHalActive"))
-        assertEquals("四个滑块", 4, Regex("""WhaleSlider\(""").findAll(sheet).count())
+        assertEquals("五个滑块", 5, Regex("""WhaleSlider\(""").findAll(sheet).count())
     }
 
     @Test fun menuKeepsDiskModelsNonDestructive() {

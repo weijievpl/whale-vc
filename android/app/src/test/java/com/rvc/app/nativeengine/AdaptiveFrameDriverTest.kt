@@ -107,7 +107,7 @@ class AdaptiveFrameDriverTest {
         assertTrue(feature.contains("driver.weights(f0, if (frameWeighting) frameLowEnergy else null, params.protect >= 0.5f, frameProtectWeight)"))
         assertTrue("关闭时用户 rmsMix 原样", feature.contains("val rmsMixEff = driver?.blockRmsMix ?: params.rmsMix"))
         // T-107 A3：needConfidence = tracker || formantShift。
-        assertTrue(engine.contains(".also { if (acoustic.tracker || acoustic.formantShift) f0PeakCount = F0Confidence.peaks(all, frames, d, f0Peak) }"))
+        assertTrue(engine.contains("confidence = acoustic.tracker || formantShift)") && engine.contains(".also { if (confidence) f0PeakCount = F0Confidence.peaks(all, frames, d, f0Peak) }"))
         assertTrue(File("src/main/java/com/rvc/app/GlassSettingsScreen.kt").readText().contains("AcousticTuning.KEY_TRACKER, on"))
     }
 }

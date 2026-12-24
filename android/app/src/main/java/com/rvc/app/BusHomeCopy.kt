@@ -6,6 +6,7 @@ package com.rvc.app
 
 import com.rvc.app.nativeengine.NativeEngineConfig
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * 总线首页的面向用户文案（纯 JVM，可单测；去 AI 味 G4）。
@@ -25,6 +26,12 @@ object BusHomeCopy {
 
     /** 带符号的半音数；音色参数弹层与变声工坊共用。 */
     fun signed(value: Int): String = if (value > 0) "+$value" else value.toString()
+
+    /** 带符号、一位小数的半音数（共振峰）；不会显示成「-0.0」。 */
+    fun signedTenths(value: Float): String {
+        val tenths = if (value.isFinite()) (value * 10f).roundToInt() else 0
+        return (if (tenths > 0) "+" else "") + String.format(Locale.ROOT, "%.1f", tenths / 10f)
+    }
 
     /** 0..1 的参数一律显示成整数百分比；音色参数弹层与变声工坊共用。 */
     fun percent(fraction: Float): String {

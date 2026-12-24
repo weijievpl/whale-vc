@@ -10,16 +10,20 @@ import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
- * 四个音色参数的统一默认值（PR-D2a / P2-13）。UI、ViewModel、预设与引擎都只引用这里。
+ * 五个音色参数的统一默认值（PR-D2a / P2-13，共振峰是 T-133 加的）。UI、ViewModel、预设与引擎都只引用这里。
  *  - rmsMix = 1：RVC rms_mix_rate 的“完全保留模型包络”，即默认不改变既有听感；
  *  - indexRate = 0.3：此前引擎实际一直写死使用的检索率；
- *  - protect = 0.33：RVC 官方口径，0.5 为关闭。
+ *  - protect = 0.33：RVC 官方口径，0.5 为关闭；
+ *  - formantShift = 0：不动共振峰，合成输出逐点原样。
  */
 object VoiceParamDefaults {
     const val PITCH: Float = 0f
     const val INDEX_RATE: Float = 0.3f
     const val RMS_MIX: Float = 1f
     const val PROTECT: Float = 0.33f
+    const val FORMANT: Float = 0f
+    /** 共振峰滑杆的量程：±2 半音。再大就不像人声了。 */
+    const val FORMANT_LIMIT: Float = 2f
 }
 
 /** 实时参数快照：不可变；引擎每块开头读一次引用，块内不会被改到一半。 */
@@ -28,19 +32,28 @@ data class LiveVoiceParams(
     val indexRate: Float,
     val rmsMix: Float,
     val protect: Float,
+    /** T-133：共振峰偏移（半音），与音高无关；没有音高的模型同样有效。 */
+    val formantShift: Float = VoiceParamDefaults.FORMANT,
 ) {
     companion object {
         private fun Float.finiteOr(fallback: Float): Float = if (isFinite()) this else fallback
 
-        fun clamped(pitchShift: Float, indexRate: Float, rmsMix: Float, protect: Float): LiveVoiceParams = LiveVoiceParams(
+        fun clamped(
+            pitchShift: Float,
+            indexRate: Float,
+            rmsMix: Float,
+            protect: Float,
+            formantShift: Float = VoiceParamDefaults.FORMANT,
+        ): LiveVoiceParams = LiveVoiceParams(
             pitchShift = pitchShift.finiteOr(VoiceParamDefaults.PITCH).coerceIn(-24f, 24f),
             indexRate = indexRate.finiteOr(VoiceParamDefaults.INDEX_RATE).coerceIn(0f, 1f),
             rmsMix = rmsMix.finiteOr(VoiceParamDefaults.RMS_MIX).coerceIn(0f, 1f),
             protect = protect.finiteOr(VoiceParamDefaults.PROTECT).coerceIn(0f, 0.5f),
+            formantShift = formantShift.finiteOr(VoiceParamDefaults.FORMANT).coerceIn(-VoiceParamDefaults.FORMANT_LIMIT, VoiceParamDefaults.FORMANT_LIMIT),
         )
 
         fun from(config: NativeEngineConfig): LiveVoiceParams =
-            clamped(config.pitchShift, config.indexRate, config.rmsMix, config.protect)
+            clamped(config.pitchShift, config.indexRate, config.rmsMix, config.protect, config.formantShift)
     }
 }
 

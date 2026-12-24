@@ -8,7 +8,7 @@ import com.rvc.app.audio.PitchRangeMapper
 import com.rvc.app.audio.RoleRange
 
 /**
- * T-116 P2-A1：一个角色此刻对声音生效的全部取值（不可变）——四项参数、C2 音域映射、D1 驱动与它们的修订号。
+ * T-116 P2-A1：一个角色此刻对声音生效的全部取值（不可变）——五项参数、C2 音域映射、D1 驱动与它们的修订号。
  * 特征线程每块在租到生成器之后从 [RoleVoiceCell.value] 读一次引用，整块只用这一份，不会出现「A 的参数配 B 的音域」。
  */
 internal class RoleVoice(
@@ -44,6 +44,9 @@ internal class RoleVoiceBoard(
 
     /** 当前生效角色的音域映射（报告用）。 */
     val activeRange: PitchRangeMapper.Config? get() = active?.value?.range
+
+    /** 当前生效角色的参数（报告用）。 */
+    val activeParams: LiveVoiceParams? get() = active?.value?.params
 
     /** 冷启动：建好即生效。[roleRefHz] 是启动线程从角色目录读到的参考音高，读不到时用快照里的。 */
     fun start(roleKey: String, params: LiveVoiceParams, range: RoleRange?, roleRefHz: Float?): RoleVoiceCell {

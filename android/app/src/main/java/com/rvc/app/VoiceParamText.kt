@@ -15,6 +15,8 @@ object VoiceParamText {
     /** P2-13 起改存的新键：旧的 rms/idx 键里的值从未真正进入引擎。 */
     const val RMS_MIX_KEY = "rmsmix"
     const val INDEX_RATE_KEY = "idxrate"
+    /** T-133：共振峰偏移（半音，一位小数）。 */
+    const val FORMANT_KEY = "formant"
 
     fun format(value: Float, decimals: Int = 2): String =
         if (decimals <= 0) value.roundToInt().toString() else String.format(Locale.US, "%.${decimals}f", value)

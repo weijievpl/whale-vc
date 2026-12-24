@@ -102,6 +102,7 @@ object OfflineAudioConverter {
         indexRate: Float,
         protect: Float,
         rmsMix: Float,
+        formant: Float,
         cancelFlag: AtomicBoolean,
         onProgress: (Progress) -> Unit,
         /** T-107 F3：已验收的离线混合 FP16 附图；null = 只用基础 QDQ（默认）。 */
@@ -132,7 +133,7 @@ object OfflineAudioConverter {
                 val exited = java.util.concurrent.CountDownLatch(1)
                 lastExit = exited
                 runAttempt(
-                    context, core, sourceUri, roleDir, roleName, pitch, indexRate, protect, rmsMix, cancelFlag, onProgress,
+                    context, core, sourceUri, roleDir, roleName, pitch, indexRate, protect, rmsMix, formant, cancelFlag, onProgress,
                     startedAt, precision, variant.takeIf { precision != com.rvc.app.pthimport.Precision.QDQ }, exited,
                 )
             }
@@ -155,6 +156,7 @@ object OfflineAudioConverter {
         indexRate: Float,
         protect: Float,
         rmsMix: Float,
+        formant: Float,
         cancelFlag: AtomicBoolean,
         onProgress: (Progress) -> Unit,
         startedAt: Long,
@@ -190,6 +192,9 @@ object OfflineAudioConverter {
                 indexRate = indexRate.coerceIn(0f, 1f),
                 protect = protect.coerceIn(0f, 0.5f),
                 rmsMix = rmsMix.coerceIn(0f, 1f),
+                formantShift = formant.coerceIn(
+                    -com.rvc.app.nativeengine.VoiceParamDefaults.FORMANT_LIMIT, com.rvc.app.nativeengine.VoiceParamDefaults.FORMANT_LIMIT,
+                ),
                 backend = NativeEngineConfig.BackendPreference.ORT,
                 splice = splice,
                 // T-107 F3：离线用途；混合 FP16 附图只在这里传入，绝不写进全局偏好（实时永远读不到）。

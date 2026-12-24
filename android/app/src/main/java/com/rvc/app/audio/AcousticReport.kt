@@ -34,7 +34,7 @@ object AcousticReport {
         "A5 按帧检索" to s.frameWeights,
         "B1 后级机架" to s.postRack,
         "C2 音域映射" to s.rangeMap,
-        "C3 共振峰" to s.formantShift,
+        "C3 共振峰自动补偿" to s.formantShift,
         "D1 动态磨合" to s.tracker,
         "D2 语气保留" to s.prosody,
         "D3 瞬态保护" to s.transientGuard,

@@ -45,6 +45,18 @@ class RoleVoiceBoardTest {
         assertSame("旧角色在途的块照旧用自己的", before, a.value)
     }
 
+    /** T-133：共振峰和其他参数一样跟着角色走。 */
+    @Test fun theFormantShiftChangesHandsWithTheRole() {
+        fun voice(formant: Float) = LiveVoiceParams.clamped(0f, 0.3f, 1f, 0.33f, formant)
+        val board = board()
+        board.start("A", voice(1.5f), range("A", 210f, 1), null)
+        val b = board.request("B", voice(-1f), range("B", 120f, 2))
+        assertEquals("新角色还在加载，旧角色的声道粗细不变", 1.5f, board.activeParams?.formantShift ?: 0f, 0f)
+        board.updateParams("B", voice(-0.5f))
+        board.activate(b)
+        assertEquals("落地时以用户最后一次拖动为准", -0.5f, board.activeParams?.formantShift ?: 0f, 0f)
+    }
+
     @Test fun switchingToAThirdRoleDropsTheSecondOne() {
         val board = board()
         val a = board.start("A", params(1f), range("A", 210f, 1), null)

@@ -17,7 +17,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 声学 C3：输出侧共振峰偏移（倒谱包络弯折，零附加延迟、分块无缝、音高与响度不变、默认关）。 */
+/** 声学 C3：输出侧共振峰偏移（倒谱包络弯折，零附加延迟、分块无缝、音高与响度不变；自动补偿默认关）。 */
 class FormantShifterTest {
 
     private val sr = 48_000
@@ -148,8 +148,9 @@ class FormantShifterTest {
         assertTrue("包络混合之后、后级机架之前", shift > emit.indexOf("RmsEnvelopeMix.applyWith(output, inputEnvelope, rmsMix, synthOutEnv, synthGains)") &&
             shift < emit.indexOf("com.rvc.app.EchidnaRack.processPost(output, output.size)"))
         assertTrue("静音块重置历史", engine.substringAfter("val output = NativeSola.fadeOutToSilence(").substringBefore("onOutput(output)")
-            .contains("if (acoustic.formantShift) formantShifter.reset()"))
-        assertTrue(engine.contains("formantSt = if (acoustic.formantShift) com.rvc.app.audio.FormantShifter.autoShiftSt(params.pitchShift) else 0f,"))
+            .contains("\n                    formantShifter.reset()\n"))
+        // T-133：音色自己的滑杆永远算数，开发者开关只是另加一份自动量。
+        assertTrue(engine.contains("val formantSt = params.formantShift + if (acoustic.formantShift) com.rvc.app.audio.FormantShifter.autoShiftSt(params.pitchShift) else 0f"))
         assertTrue(File("src/main/java/com/rvc/app/GlassSettingsScreen.kt").readText().contains("AcousticTuning.KEY_FORMANT_SHIFT, on"))
     }
 }

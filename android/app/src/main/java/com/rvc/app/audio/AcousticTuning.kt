@@ -30,7 +30,7 @@ object AcousticTuning {
     /** C2：对数域音域软映射（角色模型锁舒适区）。 */
     const val KEY_RANGE_MAP = "acoustic_range_map"
 
-    /** C3：输出侧共振峰偏移（默认关）。 */
+    /** C3：在音色自己的共振峰滑杆之外，再按移调自动补偿（默认关）。 */
     const val KEY_FORMANT_SHIFT = "acoustic_formant_shift"
 
     /** D1：按帧驱动 AdaptiveVocalTracker（默认关）。 */
@@ -90,6 +90,8 @@ object AcousticTuning {
         range: PitchRangeMapper.Config? = null,
         /** T-122：逐样本计算走 C++ 还是 Kotlin、为什么（报告生成时读取）。 */
         hotPath: String = "",
+        /** T-133：当前音色共振峰滑杆的值（半音，报告生成时读取）。 */
+        formantSt: Float = 0f,
     ): String = buildString {
         append("A2 F0 后处理=").append(if (switches.f0Refine) "开" else "关（对照）")
         if (switches.f0Refine) {
@@ -108,10 +110,16 @@ object AcousticTuning {
         append(" | A5 按帧检索保护=").append(if (switches.frameWeights) "开" else "关（对照）")
         append(" | B1 后级机架=").append(if (switches.postRack) "开（EQ / 压缩 / 混响在变声后）" else "关（对照：全部在变声前）")
         append(" | C2 音域映射=").append(PitchRangeSession.summary(switches.rangeMap, range))
-        append(" | C3 共振峰偏移=").append(if (switches.formantShift) "开（自动 = 移调 × 0.3，±3 半音内）" else "关")
+        append(" | C3 共振峰偏移=").append(formantLabel(formantSt, switches.formantShift))
         append(" | D1 动态磨合=").append(if (switches.tracker) trackerLabel.ifBlank { "开" } else "关")
         append(" | D2 语气保留=").append(if (switches.prosody) prosodyLabel.ifBlank { "开" } else "关（对照）")
         append(" | E05 输出重采样=").append(if (cubicResample) "三次插值" else "线性插值（对照）")
         if (hotPath.isNotBlank()) append(" | 数值热路径=").append(hotPath)
     }
+
+    /** 滑杆与自动补偿可以同时有，报告里分开写。 */
+    private fun formantLabel(sliderSt: Float, auto: Boolean): String = listOfNotNull(
+        if (sliderSt != 0f) String.format(java.util.Locale.US, "滑杆 %+.1f 半音", sliderSt) else null,
+        if (auto) "自动补偿（移调 × 0.3，±3 半音内）" else null,
+    ).joinToString(" + ").ifEmpty { "关" }
 }
