@@ -92,6 +92,8 @@ object AcousticTuning {
         hotPath: String = "",
         /** T-133：当前音色共振峰滑杆的值（半音，报告生成时读取）。 */
         formantSt: Float = 0f,
+        /** T-133：高音质档的 HuBERT 现在听多长、为什么；别的档位为空。 */
+        longContext: String = "",
     ): String = buildString {
         append("A2 F0 后处理=").append(if (switches.f0Refine) "开" else "关（对照）")
         if (switches.f0Refine) {
@@ -115,6 +117,7 @@ object AcousticTuning {
         append(" | D2 语气保留=").append(if (switches.prosody) prosodyLabel.ifBlank { "开" } else "关（对照）")
         append(" | E05 输出重采样=").append(if (cubicResample) "三次插值" else "线性插值（对照）")
         if (hotPath.isNotBlank()) append(" | 数值热路径=").append(hotPath)
+        if (longContext.isNotBlank()) append(" | 高音质档=").append(longContext)
     }
 
     /** 滑杆与自动补偿可以同时有，报告里分开写。 */

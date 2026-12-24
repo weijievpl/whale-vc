@@ -323,7 +323,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     )
     val f0BackendSetting: StateFlow<String> = _f0BackendSetting.asStateFlow()
 
-    /** M3 block tier: STANDARD 300ms / POWER_SAVE 500ms / ADVANCED 250ms. */
+    /** M3 block tier: STANDARD 300ms / POWER_SAVE 500ms / ADVANCED 250ms / LONG_CONTEXT 400ms. */
     private val _nativeTierSetting = MutableStateFlow(
         core.prefs.getString("tier", "standard") ?: "standard"
     )
@@ -333,16 +333,6 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         core.prefs.getString("splice_mode", "AUTO") ?: "AUTO"
     )
     val spliceModeSetting: StateFlow<String> = _spliceModeSetting.asStateFlow()
-
-    // Kept for the offline conversion UI, which still consumes a seconds string.
-    private val _blockSecSetting = MutableStateFlow(
-        when (core.prefs.getString("tier", "standard")) {
-            "power_save" -> "0.50"
-            "advanced" -> "0.25"
-            else -> "0.30"
-        }
-    )
-    val blockSecSetting: StateFlow<String> = _blockSecSetting.asStateFlow()
 
     private val _nativePerf = MutableStateFlow<String?>(null)
     val nativePerf: StateFlow<String?> = _nativePerf.asStateFlow()
@@ -476,7 +466,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val prefs = core.prefs
         val existing = prefs.getString("tier", null)
         val tier = when (existing?.lowercase()) {
-            "standard", "power_save", "advanced" -> existing.lowercase()
+            "standard", "power_save", "advanced", "long_context" -> existing.lowercase()
             else -> when (prefs.getString("block_sec", null)) {
                 "0.32" -> "advanced"
                 "0.64" -> "standard"
@@ -523,20 +513,16 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setNativeTier(value: String) {
-        if (value !in setOf("standard", "power_save", "advanced")) return
+        if (value !in setOf("standard", "power_save", "advanced", "long_context")) return
         if (AppAudioPreview.isRunning()) { _notice.value = "请先停止变声，再切换引擎档位"; return }
         _nativeTierSetting.value = value
-        _blockSecSetting.value = when (value) {
-            "power_save" -> "0.50"
-            "advanced" -> "0.25"
-            else -> "0.30"
-        }
         core.prefs.edit().putString("tier", value).apply()
         // T-101：换了档位，上一次因档位不匹配的启动失败不再适用。
         _engineStartError.value = null
         _notice.value = when (value) {
             "power_save" -> "省电档：500ms（下次启动生效）"
             "advanced" -> "高级档：250ms（低延迟，下次启动生效）"
+            "long_context" -> "高音质档：400ms（声音更晚一些，下次启动生效）"
             else -> "标准档：300ms（下次启动生效）"
         }
     }
@@ -1122,7 +1108,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             app, source,
             progress = stage,
             onFail = onFail,
-            preferredTier = if (_nativeTierSetting.value == "power_save") "b50" else "std",
+            preferredTier = if (com.rvc.app.nativeengine.NativeEngineConfig.Tier.fromPref(_nativeTierSetting.value).len >
+                com.rvc.app.nativeengine.GeneratorOutputRate.STD_FRAMES) "b50" else "std",
             buildBothTiers = false,
             isCancelled = isCancelled,
         ) ?: return null

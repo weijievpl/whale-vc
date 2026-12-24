@@ -27,7 +27,7 @@ class StreamQdqRoleException(message: String, cause: Throwable? = null) : Illega
  * 目录契约（M2 定稿）：
  *   roles/<vid>/manifest.json            // model_id == <vid>，runtime == "stream-qdq"
  *   roles/<vid>/_stream_qdq.onnx        // 标准 / 高级档生成器（L=35 帧；pthkit 模板图尾输出 48k）
- *   roles/<vid>/_stream_b50_qdq.onnx    // 省电档生成器（L=55 帧；pthkit 模板图尾输出 48k）
+ *   roles/<vid>/_stream_b50_qdq.onnx    // 省电 / 高音质档生成器（L=55 帧；pthkit 模板图尾输出 48k）
  *   roles/<vid>/manifest.json 可选 output_sr：{生成器文件名: 输出采样率}（导入干跑实测）
  *   roles/<vid>/_stream_index.bin       // 可选，ATRIIDX1 检索索引
  *   roles/<vid>/manifest.json 的 files[] 逐项含 {name, sha256}，本文件逐项验签。
@@ -57,7 +57,7 @@ class StreamQdqRole private constructor(
     /** 该生成器已验签的完整摘要；不是本角色的生成器返回 null。 */
     fun generatorSha256(generator: File): String? = generatorDigests[generator.name]
 
-    /** 选中生成器图的帧数 L：标准档图 35，省电档图 55（M2 / pthkit 契约）。 */
+    /** 选中生成器图的帧数 L：标准 / 高级档图 35，省电 / 高音质档图 55（M2 / pthkit 契约）。 */
     fun generatorFrames(generator: File): Int = when (generator.name) {
         generatorB50Name -> GeneratorOutputRate.B50_FRAMES
         else -> GeneratorOutputRate.STD_FRAMES
@@ -72,8 +72,9 @@ class StreamQdqRole private constructor(
         .filter { it.isFile && it.length() > 0L }
 
     fun generatorFor(tier: NativeEngineConfig.Tier): File {
-        val requested = if (tier == NativeEngineConfig.Tier.POWER_SAVE) generatorB50Name else generatorStdName
-        val fallback = if (tier == NativeEngineConfig.Tier.POWER_SAVE) generatorStdName else generatorB50Name
+        val long = tier.len > GeneratorOutputRate.STD_FRAMES
+        val requested = if (long) generatorB50Name else generatorStdName
+        val fallback = if (long) generatorStdName else generatorB50Name
         for (name in listOfNotNull(requested, fallback).distinct()) {
             val f = try { ArchivePathSafety.resolveContained(dir, ArchivePathSafety.validateRelativePath(name)) }
             catch (t: Throwable) { throw StreamQdqRoleException("角色 $vid 的生成器路径非法：$name", t) }

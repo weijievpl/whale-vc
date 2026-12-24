@@ -20,12 +20,15 @@ class PhaseCarryTest {
     private val xf = NativeRvcEngine.XF_FR
     private val upp = NativeRvcEngine.UPP
 
-    /** 一张图解的帧数配一个块长。 */
-    private class Layout(val name: String, val decodedFrames: Int, val block: Int)
+    /** 一张图解的帧数配一个档位（块长、播出的第一帧在哪）。 */
+    private class Layout(val name: String, val decodedFrames: Int, tier: NativeEngineConfig.Tier) {
+        val block = tier.block
+        val emitted = tier.emittedStart
+    }
 
     /** 真实会出现的组合：每一档用自己的图，外加只有 55 帧图的角色跑标准档。 */
-    private val layouts = NativeEngineConfig.Tier.entries.map { Layout("${it.name} 用 ${it.len} 帧图", it.len, it.block) } +
-        Layout("标准档用 55 帧图", 55, NativeEngineConfig.Tier.STANDARD.block)
+    private val layouts = NativeEngineConfig.Tier.entries.map { Layout("${it.name} 用 ${it.len} 帧图", it.len, it) } +
+        Layout("标准档用 55 帧图", 55, NativeEngineConfig.Tier.STANDARD)
 
     /** 每 10 ms 一帧的音高线。 */
     private val lines: Map<String, (Int) -> Double> = mapOf(
@@ -39,7 +42,7 @@ class PhaseCarryTest {
     /** 照引擎的顺序逐块走：取 ph0 → 合成 → 推进。[backUp] = false 就是旧版：播出处的相位直接当成第一帧的。 */
     private fun blocks(layout: Layout, line: (Int) -> Double, backUp: Boolean, count: Int = 24): List<Block> {
         val carry = PhaseCarry()
-        val emitted = t - xf - layout.block
+        val emitted = layout.emitted
         return List(count) { k ->
             val pitchf = FloatArray(t) { line(k * layout.block + it).toFloat() }
             val ph0 = carry.startPhase(pitchf, if (backUp) t - layout.decodedFrames else emitted, emitted)
@@ -51,7 +54,7 @@ class PhaseCarryTest {
     /** 相邻两块在同一时刻（后一块的播出起点）的相位差，单位周，折到半周以内。 */
     private fun gaps(layout: Layout, line: (Int) -> Double, backUp: Boolean): List<Double> {
         val decoded = t - layout.decodedFrames
-        val emitted = t - xf - layout.block
+        val emitted = layout.emitted
         fun phaseAt(block: Block, frame: Int) = block.ph0 + (decoded until frame).sumOf { block.pitchf[it] / 100.0 }
         return blocks(layout, line, backUp).zipWithNext { a, b ->
             val d = phaseAt(a, emitted + layout.block) - phaseAt(b, emitted)
@@ -70,7 +73,7 @@ class PhaseCarryTest {
     @Test fun ignoringTheDiscardedHeadPutsTheSeamsAQuarterTurnOff() {
         for (layout in layouts) for ((name, line) in lines) {
             val median = gaps(layout, line, backUp = false).sorted().let { it[it.size / 2] }
-            val discards = t - layout.decodedFrames < t - xf - layout.block
+            val discards = t - layout.decodedFrames < layout.emitted
             if (discards) assertTrue("${layout.name}，$name：旧规则应当错开，实得 $median 周", median > 0.1)
             else assertTrue("${layout.name}，$name：本来就对得上，实得 $median 周", median < 1e-5)
         }
@@ -81,7 +84,7 @@ class PhaseCarryTest {
         val advanced = layouts.first { it.name.startsWith("ADVANCED") }
         fun similarity(backUp: Boolean): Double {
             val decoded = t - advanced.decodedFrames
-            val head = (t - xf - advanced.block - decoded) * upp
+            val head = (advanced.emitted - decoded) * upp
             val voices = blocks(advanced, lines.getValue("说话 200±40 Hz"), backUp, count = 14).map { voice(it, decoded) }
             return voices.zipWithNext { a, b ->
                 val from = head + advanced.block * upp
@@ -106,7 +109,7 @@ class PhaseCarryTest {
     /** 标准档与省电档没有多解的帧：喂给模型的相位和旧版逐位相同（清音帧也算在内）。 */
     @Test fun tiersThatPlayEverythingTheyDecodeAreBitIdentical() {
         for (tier in listOf(NativeEngineConfig.Tier.STANDARD, NativeEngineConfig.Tier.POWER_SAVE)) {
-            val emitted = t - xf - tier.block
+            val emitted = tier.emittedStart
             assertEquals(t - tier.len, emitted)
             val carry = PhaseCarry()
             val random = java.util.Random(133)
@@ -131,7 +134,7 @@ class PhaseCarryTest {
         val engine = File("src/main/java/com/rvc/app/nativeengine/NativeRvcEngine.kt").readText().replace("\r\n", "\n")
         val task = engine.substringAfter("val generator = generatorAtFeature").substringBefore("val written = emit(")
         val order = listOf(
-            "val emittedStart = T - XF_FR - config.tier.block",
+            "val emittedStart = config.tier.emittedStart",
             "ph0Now = phaseCarry.startPhase(pitchf, T - generator.frames, emittedStart)",
             "runNetG(generator, id, phone, pitch, pitchf)",
             "phaseCarry.advance(pitchf, emittedStart, config.tier.block)",

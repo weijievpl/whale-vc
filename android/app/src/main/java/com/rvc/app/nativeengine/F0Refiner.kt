@@ -54,7 +54,7 @@ internal class F0Refiner(private val frames: Int = NativeRvcEngine.T) {
      * 原地修正 [f0]（Hz，0 = 清音）的前 [frames] 帧。
      * @param seq 本块序号（每个进特征线程的块 +1）
      * @param shiftFrames 窗口相对上一块右移的帧数（= 档位 block）
-     * @param anchorFrames 当前窗口里上一块已经播出的帧数（= T − XF_FR − block）
+     * @param anchorFrames 当前窗口里上一块已经播出的帧数（= Tier.emittedStart）
      */
     fun refine(f0: FloatArray, seq: Long, shiftFrames: Int, anchorFrames: Int) {
         val n = minOf(frames, f0.size)

@@ -393,10 +393,21 @@ fun GlassSettingsScreen(
                 Column(Modifier.fillMaxWidth().whaleGroupSurface()) {
                     WhaleGroupBlock {
                         SettingsSection("处理档位") {
+                            // T-133：高音质档算得更多，只在跟得上的旗舰芯片上给；已经选了它的（比如换机恢复的设置）也要看得到、换得回来。
+                            val offersQuality = remember {
+                                com.rvc.app.nativeengine.DeviceTierAutoTuner.offersLongContext(com.rvc.app.nativeengine.QnnPack.deviceSoc())
+                            } || nativeTier == "long_context"
                             Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 M3EngineChoice("standard", "标准", "300ms", nativeTier, vm::setNativeTier, Modifier.weight(1f))
                                 M3EngineChoice("power_save", "省电", "500ms", nativeTier, vm::setNativeTier, Modifier.weight(1f))
                                 M3EngineChoice("advanced", "高级", "250ms", nativeTier, vm::setNativeTier, Modifier.weight(1f))
+                                if (offersQuality) M3EngineChoice("long_context", "高音质", "400ms", nativeTier, vm::setNativeTier, Modifier.weight(1f))
+                            }
+                            if (offersQuality) {
+                                Text(
+                                    "高音质：拖长音和连音接得更顺，但比标准档再晚约 0.3 秒、更费电，每个音色多占约 120 MB。效果待真机实测，卡顿请换回标准档。",
+                                    fontSize = WhaleType.Caption, color = GlassPalette.groupFooterInk(),
+                                )
                             }
                         }
                     }

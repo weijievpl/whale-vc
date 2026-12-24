@@ -17,15 +17,18 @@ class UiTruthfulLabelsTest {
         assertEquals(NativeEngineConfig.Tier.STANDARD, NativeEngineConfig.Tier.fromPref(null))
         assertEquals(NativeEngineConfig.Tier.POWER_SAVE, NativeEngineConfig.Tier.fromPref("power_save"))
         assertEquals(NativeEngineConfig.Tier.ADVANCED, NativeEngineConfig.Tier.fromPref("ADVANCED"))
-        // 每次推进的就是 blockSamples：标准 300 / 省电 500 / 高级 250 ms（此前面板显示 200 / 400 / 150）。
-        assertEquals(listOf(300, 500, 250), listOf(NativeEngineConfig.Tier.STANDARD, NativeEngineConfig.Tier.POWER_SAVE, NativeEngineConfig.Tier.ADVANCED).map { it.blockMs })
-        assertEquals(listOf(350, 550, 350), listOf(NativeEngineConfig.Tier.STANDARD, NativeEngineConfig.Tier.POWER_SAVE, NativeEngineConfig.Tier.ADVANCED).map { it.windowMs })
+        assertEquals(NativeEngineConfig.Tier.LONG_CONTEXT, NativeEngineConfig.Tier.fromPref("long_context"))
+        // 每次推进的就是 blockSamples：标准 300 / 省电 500 / 高级 250 ms（此前面板显示 200 / 400 / 150）/ 高音质 400。
+        val tiers = listOf(NativeEngineConfig.Tier.STANDARD, NativeEngineConfig.Tier.POWER_SAVE, NativeEngineConfig.Tier.ADVANCED, NativeEngineConfig.Tier.LONG_CONTEXT)
+        assertEquals("新加的档位也要在这里核对", NativeEngineConfig.Tier.entries.toSet(), tiers.toSet())
+        assertEquals(listOf(300, 500, 250, 400), tiers.map { it.blockMs })
+        assertEquals(listOf(350, 550, 350, 550), tiers.map { it.windowMs })
         val settings = src("java/com/rvc/app/GlassSettingsScreen.kt")
         assertFalse("不再把步进算成块长减 0.10 s", settings.contains("blkSec - 0.10") || settings.contains("blockMs - 100f"))
         assertTrue(settings.contains("LatencyInfoRow(\"步进\", { \"%.2f s\".format(tierSpec.blockMs / 1000.0) }"))
-        // 与引擎启动时的档位映射保持一致。
+        // 引擎启动时用的是同一个档位映射，不另写一份。
         val preview = src("java/com/rvc/app/AppAudioPreview.kt")
-        assertTrue(preview.contains("\"power_save\" -> NativeEngineConfig.Tier.POWER_SAVE") && preview.contains("\"advanced\" -> NativeEngineConfig.Tier.ADVANCED"))
+        assertTrue(preview.contains("val tier = NativeEngineConfig.Tier.fromPref(core.prefs.getString(\"tier\", \"standard\"))"))
     }
 
     @Test fun communityImportWithoutWeightsExplainsInsteadOfDoingNothing() {

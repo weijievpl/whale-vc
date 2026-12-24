@@ -25,8 +25,8 @@ class OfflineConvertNativeTest {
 
     @Test fun latencyIsCrossfadePlusWindowLookaheadForEveryTier() {
         for (tier in NativeEngineConfig.Tier.values()) {
-            val l = OfflineRenderPlan.latencySamples(NativeRvcEngine.WIN48, NativeRvcEngine.T, NativeRvcEngine.XF_FR, tier.block, NativeRvcEngine.UPP)
-            assertEquals("$tier", NativeRvcEngine.XF + (NativeRvcEngine.WIN48 - NativeRvcEngine.T * NativeRvcEngine.UPP), l)
+            val l = OfflineRenderPlan.latencySamples(NativeRvcEngine.WIN48, NativeRvcEngine.T, NativeRvcEngine.XF_FR + tier.ahead, tier.block, NativeRvcEngine.UPP)
+            assertEquals("$tier", NativeRvcEngine.XF + tier.ahead * NativeRvcEngine.UPP + (NativeRvcEngine.WIN48 - NativeRvcEngine.T * NativeRvcEngine.UPP), l)
         }
         assertEquals(3360, latency)
     }
@@ -61,7 +61,7 @@ class OfflineConvertNativeTest {
     @Test fun pipelineRestoresSampleExactAlignmentForEveryTier() {
         for (tier in NativeEngineConfig.Tier.values()) {
             val hop = tier.blockSamples
-            val lat = OfflineRenderPlan.latencySamples(NativeRvcEngine.WIN48, NativeRvcEngine.T, NativeRvcEngine.XF_FR, tier.block, NativeRvcEngine.UPP)
+            val lat = OfflineRenderPlan.latencySamples(NativeRvcEngine.WIN48, NativeRvcEngine.T, NativeRvcEngine.XF_FR + tier.ahead, tier.block, NativeRvcEngine.UPP)
             val input = FloatArray(53_219) { ((it * 7919) % 2001 - 1000) / 1000f }
             val delay = ArrayDeque<Float>().apply { repeat(lat) { addLast(0f) } }
             val aligner = OfflineRenderPlan.OutputAligner(lat, input.size.toLong())

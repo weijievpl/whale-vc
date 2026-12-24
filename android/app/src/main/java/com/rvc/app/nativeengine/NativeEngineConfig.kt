@@ -67,15 +67,26 @@ data class NativeEngineConfig(
     /** T-116 P2-A1：本角色的音域快照（C2 映射、参考音高、声纹修订）；引擎启动时冻结，之后只随角色更新。 */
     val roleRange: com.rvc.app.audio.RoleRange? = null,
 ) {
-    /** 档位（MicMask LiveRvc.kt:82-100 同构；blockMs = block×10，blockSamples = block×480）。 */
-    enum class Tier(val len: Int, val cut: Int, val block: Int) {
+    /**
+     * 档位（MicMask LiveRvc.kt:82-100 同构；blockMs = block×10，blockSamples = block×480）。
+     * 解码的 [len] 帧依次是：丢掉的 [cut]、播出的 [block]、和下一块淡化用的 [NativeRvcEngine.XF_FR]、丢掉的 [ahead]。
+     */
+    enum class Tier(val len: Int, val cut: Int, val block: Int, val ahead: Int = 0) {
         /** 标准 300 ms：LEN=35，CUT=0，BLOCK=30。 */
         STANDARD(35, 0, 30),
         /** 省电 500 ms：LEN=55，CUT=0，BLOCK=50，用 _stream_b50_qdq.onnx。 */
         POWER_SAVE(55, 0, 50),
         /** 高级 250 ms：LEN=35，CUT=5，BLOCK=25，用标准模型。 */
-        ADVANCED(35, 5, 25);
+        ADVANCED(35, 5, 25),
+        /**
+         * T-133 高音质 400 ms：LEN=55，CUT=5，BLOCK=40，AHEAD=5。解码器越靠近一段的两头越不准，因为它看不到外面；
+         * 两头各多解 5 帧再丢掉，接缝就落在看得全的地方。HuBERT 也多听前面半秒，见 [LongHubertWindow]。
+         * 比标准档每块多等 100 ms，播出位置再往后退 50 ms。
+         */
+        LONG_CONTEXT(55, 5, 40, ahead = 5);
 
+        /** 播出的第一帧在 [NativeRvcEngine.T] 帧窗口里的位置；音高承接、输入包络、相位都以它为准。 */
+        val emittedStart: Int get() = NativeRvcEngine.T - NativeRvcEngine.XF_FR - ahead - block
         val blockMs: Int get() = block * 10
         val blockSamples: Int get() = block * (NativeRvcEngine.UPP)
         /** 每次推理的窗口时长（含前瞻上下文），毫秒；步进为 [blockMs]。 */
@@ -86,6 +97,7 @@ data class NativeEngineConfig(
             fun fromPref(key: String?): Tier = when (key?.lowercase()) {
                 "power_save" -> POWER_SAVE
                 "advanced" -> ADVANCED
+                "long_context" -> LONG_CONTEXT
                 else -> STANDARD
             }
         }

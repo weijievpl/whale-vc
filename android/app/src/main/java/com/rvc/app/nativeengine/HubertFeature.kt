@@ -24,20 +24,24 @@ internal class HubertOut(val phone: FloatArray, val indexMs: Long, val raw: Floa
     val first get() = phone
 }
 
-/** Nearest-neighbour 2x, then the same trailing-window alignment and channel padding as the synth input. */
+/**
+ * Nearest-neighbour 2x, then the same trailing-window alignment and channel padding as the synth input.
+ * [retrieved] 可以只含最后几行：前面的行本来就用不上。
+ */
 internal fun packHubertPhone(flat: FloatArray, channels: Int, frames: Int, width: Int,
                              retrieved: Array<FloatArray>? = null): FloatArray {
     require(channels > 0 && flat.isNotEmpty() && flat.size % channels == 0)
     val rows = flat.size / channels
-    require(retrieved == null || retrieved.size == rows)
     val phone = FloatArray(frames * width)
     val start = maxOf(0, 2 * rows - frames)
+    val unretrieved = rows - (retrieved?.size ?: rows)
+    require(unretrieved in 0..start / 2)
     for (i in 0 until frames) {
         val row = minOf((start + i) / 2, rows - 1)
         if (retrieved == null) {
             System.arraycopy(flat, row * channels, phone, i * width, minOf(channels, width))
         } else {
-            val mixed = retrieved[row]
+            val mixed = retrieved[row - unretrieved]
             System.arraycopy(mixed, 0, phone, i * width, minOf(mixed.size, width))
         }
     }
@@ -85,11 +89,13 @@ internal class HubertFeature(
                 val flat = o.floatBuffer.takeCopiedFloats()
                 require(flat.size.toLong() == t.toLong() * d) { "HuBERT 输出形状异常" }
                 var indexMs = 0L
+                // T-133：高音质档多听的那半秒只为把后面的行算准，它自己的行不送进生成器，也就不用检索。
+                val unused = maxOf(0, t - NativeRvcEngine.T / 2)
                 val mixed = if (ix != null && rate > 0.01f) {
-                    val rows = Array(t) { i -> flat.copyOfRange(i * d, (i + 1) * d) }
+                    val rows = Array(t - unused) { i -> flat.copyOfRange((unused + i) * d, (unused + i + 1) * d) }
                     val started = System.nanoTime()
                     val mixedRows = if (frameIndexFactors != null) {
-                        val rates = FloatArray(t) { r -> rate * FrameWeights.rowFactor(frameIndexFactors, NativeRvcEngine.T, t, r) }
+                        val rates = FloatArray(rows.size) { r -> rate * FrameWeights.rowFactor(frameIndexFactors, NativeRvcEngine.T, t, unused + r) }
                         ix.mixPerFrame(rows, rates)
                     } else ix.mix(rows, rate)
                     mixedRows.also { indexMs = (System.nanoTime() - started) / 1_000_000 }

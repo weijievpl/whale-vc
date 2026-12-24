@@ -30,7 +30,7 @@ object AudioMixBus {
     /** 【T-130】尾音收口：降噪之后、机架之前（rvc-capture 唯一调用者）。 */
     val tailGate = com.rvc.app.audio.TailGate()
     /** 【T-130】AI 降噪花掉多少采集时间（rvc-capture 唯一写者）；长期超过一半就让路。 */
-    internal val aiDenoiseLoad = DenoiseLoadFuse()
+    internal val aiDenoiseLoad = LoadFuse()
 
     /** 只串行化“配置写者”（enable/load/disable），实时采集线程永远不拿这把锁。 */
     private val configLock = Any()

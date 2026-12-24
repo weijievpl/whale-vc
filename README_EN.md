@@ -49,6 +49,7 @@ WhaleVC converts your voice into any RVC voice model as you speak — entirely o
 | Reproducible RNNoise v0.2 build | ✅ v0.9.5 | Official Xiph source compiled via CMake; prebuilt binary removed |
 | Accessibility-free volume-key control | ✅ | Shizuku dual engine / Root; every `AccessibilityService` removed |
 | Formant slider (vocal-tract size) | 🧪 pending device check | Per voice, −2.0 to +2.0 semitones, 0 by default (audio left untouched); independent of pitch, takes effect while you drag, and also applies to file conversion |
+| High-quality tier (400 ms) | 🧪 pending device check | Offered only on Snapdragon 8 Elite, Dimensity 9400 and newer flagship chips. Each block is decoded with an extra 50 ms at both ends that is thrown away, and HuBERT hears an extra half second of the past, so the joins are cleaner. Costs about 0.3 s more delay than the standard tier (estimate) and more battery; if the phone cannot keep up, the extra half second is dropped |
 | Offline audio-file conversion | 🧪 pending device check | Whole-file conversion on the native engine with the current voice, parameters and rack; original / converted A/B; 48 kHz WAV export; up to 5 minutes |
 
 ---
