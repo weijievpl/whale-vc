@@ -20,7 +20,8 @@ import java.io.File
  * T-130：应用打开、还没开始变声的空档里，在后台把「一键变声」要用的东西先备好——原生库与 C++ 自检、推理环境、角色验签、
  * 缺的 .ort 缓存，最后把要映射的模型文件读进系统的文件缓存。
  *
- * 不留常驻会话、不占麦克风和播放设备；所以就算预热完用户一直没开始，也不多占应用内存。用户一点开始就让路（见 [WarmStart]）。
+ * 除了 AI 降噪那份 523 KB 的小模型，不留常驻会话，也不占麦克风和播放设备；就算预热完用户一直没开始，也不多占多少内存。
+ * 用户一点开始就让路（见 [WarmStart]）。
  */
 internal class EngineWarmUp(private val context: Context, private val core: RvcCore) {
     private val steps = WarmStart()
@@ -54,7 +55,7 @@ internal class EngineWarmUp(private val context: Context, private val core: RvcC
             WarmStart.Step("原生库与自检") {
                 WhaleHotPath.prepare()
                 EchidnaRack.load()
-                if (core.rnNoiseEnabled()) RNNoiseDenoiser.load()
+                RNNoiseDenoiser.load()
                 if (core.prefs.getBoolean(OboeOutputPolicy.PREFERENCE_KEY, false)) OboeAudioBridge.loadNativeLibrary()
                 null
             },
@@ -62,6 +63,7 @@ internal class EngineWarmUp(private val context: Context, private val core: RvcC
                 OrtEnvironment.getEnvironment()
                 null
             },
+            WarmStart.Step("降噪") { core.prepareDenoise().label },
             WarmStart.Step("角色验签") {
                 role = roleDir?.let { StreamQdqRole.open(it) }
                 role?.vid ?: "还没选角色"

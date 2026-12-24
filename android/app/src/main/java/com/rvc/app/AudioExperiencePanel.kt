@@ -73,7 +73,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.rvc.app.audio.VoiceprintCard
-import com.rvc.app.nativeengine.GtcrnAssets
 import com.rvc.app.nativeengine.NativeModelStore
 import com.rvc.app.soundboard.SoundPadPlayer
 import com.rvc.app.soundboard.SoundPadPolicy
@@ -83,11 +82,11 @@ import com.rvc.app.soundboard.SoundboardMode
 import com.rvc.app.soundboard.SoundboardStore
 import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
+import com.rvc.app.ui.design.WhaleSegmentedControl
 import com.rvc.app.ui.design.rememberWhaleHaptics
 import com.rvc.app.ui.design.whaleSegmentTrack
 import com.rvc.app.vinyl.LocalTrackStreamer
 import com.rvc.app.vinyl.VinylMediaBridge
-import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -110,10 +109,9 @@ internal fun AudioExperiencePanel(
     vm: RvcViewModel? = null,
     cards: Set<AudioCardKey> = AudioCardKey.entries.toSet(),
 ) {
-    // 导入、下载、解析都挂在面板上而不是某张卡上：切到另一段时卡片会被移走，做到一半的事不能跟着断。
+    // 导入与解析都挂在面板上而不是某张卡上：切到另一段时卡片会被移走，做到一半的事不能跟着断。
     val scope = rememberCoroutineScope()
     val notify: (String) -> Unit = { vm?.postNotice(it) }
-    val denoiseModel = rememberDenoiseModel(scope, notify)
     Column(
         // 横向 0 让子卡与机架页其它卡片左右边缘严格对齐；上下也不再另加留白，
         // 与上一张机架卡之间就是页面统一的卡片间距。
@@ -121,7 +119,7 @@ internal fun AudioExperiencePanel(
         verticalArrangement = Arrangement.spacedBy(AudioPanelTokens.GroupGapDp.dp),
     ) {
         if (AudioCardKey.SOUNDBOARD in cards) SoundboardCard(scope, notify)
-        if (AudioCardKey.DENOISE in cards) DenoiseCard(denoiseModel, scope, notify)
+        if (AudioCardKey.DENOISE in cards && vm != null) DenoiseCard(vm.denoise, scope, notify)
         if (AudioCardKey.CALIBRATION in cards) CalibrationCard(live, vm, scope, onApplyCalibration, notify)
         if (AudioCardKey.VINYL in cards) BackingTrackCard(live, scope)
         if (AudioCardKey.SYSTEM_PLAYER in cards) SystemPlayerCard()
@@ -316,73 +314,49 @@ private fun SoundPad(
 
 // ===== 降噪与环境音 =====
 
-/** AI 降噪模型在不在、下到哪了。由面板持有，切段时下载不中断、也不会重复下第二遍。 */
-private class DenoiseModel(val file: File?, val percent: Int?, val download: () -> Unit)
-
+/** 唯一一张降噪卡：降噪档位、尾音收口、说话时才开麦、保留多少环境音，从常用到少用排下来。 */
 @Composable
-private fun rememberDenoiseModel(scope: CoroutineScope, onMessage: (String) -> Unit): DenoiseModel {
-    val context = LocalContext.current
-    var file by remember(context) { mutableStateOf(NativeModelStore().resolveGtcrn(context.filesDir)) }
-    var percent by remember { mutableStateOf<Int?>(null) }
-    return DenoiseModel(file, percent) {
-        if (file == null && percent == null) {
-            percent = 0
-            scope.launch(Dispatchers.IO) {
-                val saved = GtcrnAssets.download(context.filesDir) { done, total ->
-                    if (total != null && total > 0) scope.launch(Dispatchers.Main) { if (percent != null) percent = (done * 100 / total).toInt().coerceIn(0, 100) }
-                }
-                withContext(Dispatchers.Main) {
-                    file = saved
-                    percent = null
-                    if (saved == null) onMessage("模型下载失败，请重试")
-                }
-            }
-        }
-    }
-}
-
-/** 唯一一张降噪卡：AI 降噪、说话时才开麦、保留多少环境音，从常用到少用排下来。 */
-@Composable
-private fun DenoiseCard(model: DenoiseModel, scope: CoroutineScope, onMessage: (String) -> Unit) {
+private fun DenoiseCard(control: DenoiseControl, scope: CoroutineScope, onMessage: (String) -> Unit) {
     val context = LocalContext.current
     val vadModel = remember(context) { NativeModelStore().resolveSileroVad(context.filesDir) }
-    var denoiseOn by remember { mutableStateOf(AudioMixBus.gtcrnEnabled) }
+    val state by control.state.collectAsStateWithLifecycle()
+    // AI 降噪没跑起来时，实时线程只留下一个记号，界面自己去看。
+    var gaveUp by remember { mutableStateOf(AudioMixBus.aiDenoiserGaveUp) }
+    PollWhileVisible(Unit, DENOISE_POLL_MS) { gaveUp = AudioMixBus.aiDenoiserGaveUp }
     var vadOn by remember { mutableStateOf(AudioMixBus.vad.enabled) }
     var ambient by remember { mutableFloatStateOf(AudioMixBus.ambient.percent) }
     AudioGlassCard(AudioCardKey.DENOISE) {
-        val file = model.file
-        if (file == null) {
-            // 模型还没下载时只给「下载」，不摆一个打不开的开关。
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PanelLabel("AI 降噪", if (model.percent == null) "更强的降噪，先下载模型（523 KB）" else "正在下载模型 ${model.percent}%", Modifier.weight(1f))
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            PanelLabel("降噪档位", state.note(gaveUp), Modifier.weight(1f))
+            if (state.offersDownload) {
                 WhaleButton(
-                    if (model.percent == null) "下载" else "下载中",
-                    onClick = model.download,
+                    if (state.percent == null) "下载" else "下载中",
+                    onClick = { control.download { onMessage("模型下载失败，请重试") } },
                     tier = WhaleButtonTier.SMALL,
                     style = WhaleButtonStyle.TONAL,
-                    enabled = model.percent == null,
+                    enabled = state.percent == null,
                     onClickLabel = "下载 AI 降噪模型",
                 )
             }
-        } else {
-            PanelSwitchRow(
-                title = "AI 降噪",
-                note = "风扇、键盘声明显时打开",
-                on = denoiseOn,
-                onChange = { enabled ->
-                    if (!enabled) {
-                        denoiseOn = false
-                        AudioMixBus.gtcrnEnabled = false
-                    } else scope.launch(Dispatchers.IO) {
-                        val result = runCatching { AudioMixBus.enableGtcrn(file) }
-                        withContext(Dispatchers.Main) {
-                            denoiseOn = result.isSuccess
-                            if (result.isFailure) onMessage("AI 降噪启用失败，请重试")
-                        }
-                    }
-                },
-            )
         }
+        WhaleSegmentedControl(
+            labels = DenoiseLevel.entries.map { it.label },
+            selectedIndex = state.level.ordinal,
+            onSelect = { control.choose(DenoiseLevel.entries[it]) },
+            role = Role.RadioButton,
+            onClickLabel = { "降噪改为$it" },
+        )
+        WhaleHairline()
+        PanelSwitchRow(
+            title = "尾音收口",
+            note = "一句话说完就收到全静音，不拖电音尾巴",
+            on = state.tailGate,
+            onChange = control::setTailGate,
+        )
         WhaleHairline()
         PanelSwitchRow(
             title = UserFacingLabels.audioModuleTitle("Silero VAD"),
@@ -398,18 +372,23 @@ private fun DenoiseCard(model: DenoiseModel, scope: CoroutineScope, onMessage: (
         Column(Modifier.padding(top = 4.dp)) {
             val name = UserFacingLabels.audioModuleTitle("RNNoise 残差环境音")
             val amount = if (ambient > 0f) "${(ambient * 100f).roundToInt()}%" else "关"
-            WhaleParamLine(name, amount, note = "推荐 8%–15%，拖到最左关闭")
+            // 环境音就是被降噪去掉的那部分，关掉降噪就没有可留的。
+            val usable = state.level != DenoiseLevel.OFF
+            WhaleParamLine(name, amount, note = if (usable) "推荐 8%–15%，拖到最左关闭" else "打开降噪后才有可留的环境音")
             WhaleSlider(
                 label = name,
                 value = ambient,
                 valueText = amount,
                 valueRange = 0f..0.25f,
                 step = .01f,
+                enabled = usable,
                 onValueChange = { ambient = it; AudioMixBus.ambient.percent = it },
             )
         }
     }
 }
+
+private const val DENOISE_POLL_MS = 1_000L
 
 // ===== 声纹标定 =====
 

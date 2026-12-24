@@ -24,7 +24,7 @@ class EngineStartNoticeGateTest {
         val progress = listOf(
             "正在加载原生 48kHz 角色引擎…",
             "原生角色就绪：派蒙 · 300ms",
-            "RNNoise 轻降噪已启用",
+            "轻度降噪已启用",
             "实时机架就绪（参数可无缝更新）",
             "输出走耳机 → 已关闭系统 AGC/降噪/回声消除（保留原始麦克风信号）",
             "原生 48 kHz 角色试听已启动（300 ms hop）",
@@ -40,7 +40,7 @@ class EngineStartNoticeGateTest {
         val gate = EngineStartNoticeGate()
         gate.begin(nowMs = 0L)
         assertEquals(toast, gate.route("机架引擎创建失败，本次不启用机架", 200L))
-        assertEquals(toast, gate.route("RNNoise 引擎创建失败，本次不启用", 300L))
+        assertEquals(toast, gate.route("轻度降噪创建失败，本次不启用", 300L))
         assertEquals(toast, gate.route("诊断自检正在占用音频资源，请等它结束后再开启变声", 10L))
         assertEquals(toast, gate.route("上一轮引擎仍在收敛（2 个 NPU 调用未返回），请稍等几秒再开启", 20L))
         assertEquals(toast, gate.route("试听启动失败：IllegalStateException", 400L))

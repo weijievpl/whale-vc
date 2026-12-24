@@ -55,6 +55,13 @@ class AudioTimelineTelemetry(
         startSummary = provider
     }
 
+    /** 【T-130】此刻真正在跑的降噪：说话中途可以换档，开始时记下的那份会过时。生成报告时才调用。 */
+    @Volatile private var denoiseSummary: () -> String = { "" }
+
+    fun updateDenoiseSummary(provider: () -> String) {
+        denoiseSummary = provider
+    }
+
     /** 【声学 A 批】引擎登记的声学处理摘要（开关 + 累计计数）；生成报告时才调用，不在音频线程上拼字符串。 */
     @Volatile private var acousticSummary: () -> String = { "" }
     /** 【声学 D3】全套开关一行与每分钟修正计数一行（引擎登记，生成报告时才调用）。 */
@@ -681,6 +688,7 @@ class AudioTimelineTelemetry(
                 .append(' ').append(RackTelemetryLabel.format(meta.rackReady, meta.rackMasterEnabled, meta.rackModules))
                 .append(" VAD=").append(meta.vadEnabled)
                 .append(" GTCRN/DPDF=").append(meta.gtcrnOrDpdfEnabled).append('\n')
+            sb.append("- 降噪实况: ").append(runCatching { denoiseSummary() }.getOrDefault("").ifBlank { "未上报" }).append('\n')
         }
 
         sb.append("\n## 1. 音频推理块统计\n")

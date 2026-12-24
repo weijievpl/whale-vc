@@ -63,7 +63,7 @@ class NativeModelStore(
     /** FCPE 音高模型。 */
     fun resolveFcpe(filesDir: File): File? = find(filesDir, "fcpe.onnx", "fcpe_q8.onnx")
 
-    /** Optional GTCRN weights are stored under filesDir/models/ and fetched only on user action. */
+    /** AI 降噪的模型放在 filesDir/models/，只在用户点「一键下载」或「下载」时取回。 */
     fun resolveGtcrn(filesDir: File): File? = File(File(filesDir, "models"), GtcrnAssets.FILE_NAME).takeIf { GtcrnAssets.isVerified(it) }
 
     /** Optional DPDFNet weights are stored under filesDir/models/ and fetched only on user action. */

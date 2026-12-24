@@ -10,6 +10,7 @@ import com.rvc.app.nativeengine.SileroVadGate
 import com.rvc.app.soundboard.BgmSoftLimiter
 import com.rvc.app.soundboard.SoundboardMixer
 import com.rvc.app.vinyl.LocalTrackStreamer
+import kotlin.math.roundToInt
 
 /**
  * Shared sole-writer bus; only rvc-playback calls mixInPlace before output.
@@ -26,6 +27,10 @@ object AudioMixBus {
     val ambient = AmbientResidualSync()
     /** 【声学 A1】播放端拐点限幅（rvc-playback 唯一调用者）；开关关闭时回到旧的全程 tanh 软削。 */
     val playbackLimiter = com.rvc.app.audio.PlaybackKneeLimiter()
+    /** 【T-130】尾音收口：降噪之后、机架之前（rvc-capture 唯一调用者）。 */
+    val tailGate = com.rvc.app.audio.TailGate()
+    /** 【T-130】AI 降噪花掉多少采集时间（rvc-capture 唯一写者）；长期超过一半就让路。 */
+    internal val aiDenoiseLoad = DenoiseLoadFuse()
 
     /** 只串行化“配置写者”（enable/load/disable），实时采集线程永远不拿这把锁。 */
     private val configLock = Any()
@@ -57,10 +62,31 @@ object AudioMixBus {
     }
     @Volatile var lagP50Ms: Long = 0L
     @Volatile var gtcrnEnabled: Boolean = false
+    /** 内置的轻度降噪要不要跑。AI 档也留着它：AI 没跑起来时由它顶上。 */
+    @Volatile var lightDenoise: Boolean = true
+        private set
+    /** AI 降噪在这次运行里没跑起来（处理失败、或手机跟不上），已换回轻度；用户再点一次才重试，免得每次开始变声都先卡一下。 */
+    @Volatile var aiDenoiserGaveUp: Boolean = false
+        private set
     // DPDFNet shares the capture's existing exclusive denoiser slot so the untouched
     // capture loop skips RNNoise whenever either stateful model succeeds.
     @Volatile private var dpdfActive: Boolean = false
 
+    /**
+     * 按档位备好降噪，返回真正在用的那一档：AI 档没有模型、或打不开时退到轻度。要读模型、建会话，不在实时线程上调用。
+     * 开发者的深度降噪实验开着时不动它。
+     */
+    fun applyDenoise(wanted: DenoiseLevel, model: java.io.File?, retry: Boolean = false): DenoiseLevel = synchronized(configLock) {
+        if (dpdfActive) return@synchronized wanted
+        if (retry) aiDenoiserGaveUp = false
+        lightDenoise = wanted != DenoiseLevel.OFF
+        if (wanted == DenoiseLevel.AI && model != null && !aiDenoiserGaveUp) {
+            if (runCatching { enableGtcrn(model) }.isSuccess) return@synchronized DenoiseLevel.AI
+            aiDenoiserGaveUp = true
+        }
+        disableGtcrn()
+        if (lightDenoise) DenoiseLevel.LIGHT else DenoiseLevel.OFF
+    }
     fun enableGtcrn(model: java.io.File) = synchronized(configLock) {
         require(com.rvc.app.nativeengine.GtcrnAssets.isVerified(model)) { "GTCRN 模型未通过 SHA-256 验签" }
         // 出过错的那一份不能接着用；还好着的留用，只是忘掉上次停在里面的声音。
@@ -103,12 +129,26 @@ object AudioMixBus {
             } == true
         }
     }
-    /** 采集线程：这一块 AI 降噪没处理成，先停用。只改标志，不等配置锁；出错的句柄留到下次启用时换掉。 */
-    fun abandonAiDenoiser() { gtcrnEnabled = false }
+    /** 采集线程：AI 降噪没处理成、或长期跟不上，先停用。只改标志，不等配置锁；句柄留到下次按档位生效时回收。 */
+    fun abandonAiDenoiser() {
+        if (!dpdfActive) aiDenoiserGaveUp = true
+        gtcrnEnabled = false
+    }
     /** 正在用的 AI 降噪，输出比原声晚多少个 48 kHz 样本。 */
     fun aiDenoiserLatency(): Int = if (dpdfActive) com.rvc.app.nativeengine.DpdfDenoiser.LATENCY_SAMPLES else com.rvc.app.nativeengine.GtcrnDenoiser.LATENCY_SAMPLES
     fun flushDpdf(output: FloatArray): Int = if (dpdfActive) dpdfSlot.use { it.flush(output) } ?: 0 else 0
     fun isDpdfActive(): Boolean = dpdfActive
+    /** 诊断报告里的一行：此刻真正在跑的降噪、AI 降噪花掉的采集时间、尾音收口。 */
+    fun describeDenoise(): String {
+        val running = when {
+            dpdfActive -> "DPDFNet 实验"
+            gtcrnEnabled -> "AI（处理用时占采集时长 ${(aiDenoiseLoad.share * 100f).roundToInt()}%）"
+            aiDenoiserGaveUp -> "AI 没跑起来，已换回轻度"
+            lightDenoise -> "轻度"
+            else -> "关闭"
+        }
+        return "$running | 尾音收口=${if (tailGate.enabled) "开" else "关"}"
+    }
     /** 请求重置 DPDF 流状态：由采集线程在下一块处理前应用（不在调用线程直接改写推理状态）。 */
     fun resetDpdf() { dpdfReset.request() }
 
@@ -134,13 +174,14 @@ object AudioMixBus {
 
     /**
      * PR-D3C：会话边界重置（只由当前 owner 会话调用：AppAudioPreview 认领 / owner 门控释放时）。
-     * 只发请求，VAD / ambient / 两种 AI 降噪由各自唯一写者在块边界应用，旧会话迟到也无法同步改写新会话的状态。
+     * 只发请求，VAD / ambient / 两种 AI 降噪 / 尾音收口由各自唯一写者在块边界应用，旧会话迟到也无法同步改写新会话的状态。
      */
     fun requestSessionReset() {
         vad.requestReset()
         ambient.requestReset()
         dpdfReset.request()
         gtcrnReset.request()
+        tailGate.requestReset()
         playbackLimiter.requestReset()
     }
     fun captureVadInPlace(buffer:FloatArray,length:Int):Boolean=vad.process48kInPlace(buffer,length)

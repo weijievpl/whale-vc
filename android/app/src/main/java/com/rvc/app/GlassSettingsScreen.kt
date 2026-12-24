@@ -39,6 +39,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -132,6 +133,9 @@ fun GlassSettingsScreen(
     val qnnEnabled by vm.qnnEnabledSetting.collectAsStateWithLifecycle()
     val qnnConsent by vm.qnnConsentAccepted.collectAsStateWithLifecycle()
     val baseModelStatus by vm.baseModelStatus.collectAsStateWithLifecycle()
+    val denoiseState = vm.denoise.state.collectAsStateWithLifecycle()
+    // 只关心模型缺不缺：下载进度每跳一格不重组整页。
+    val aiDenoiseMissing by remember { derivedStateOf { denoiseState.value.model == DenoiseModel.MISSING } }
     val downloading by vm.downloading.collectAsStateWithLifecycle()
     val downloadProgress by vm.downloadProgress.collectAsStateWithLifecycle()
     val downloadState by vm.downloadState.collectAsStateWithLifecycle()
@@ -426,6 +430,8 @@ fun GlassSettingsScreen(
                         if (downloading) {
                             LiveProgress { downloadProgress }
                             LiveLine({ downloadState }, idle = "正在处理…")
+                        } else if (aiDenoiseMissing) {
+                            Text("一键下载会顺带取回 AI 降噪（523 KB）", fontSize = WhaleType.Micro, color = GlassPalette.Ink2)
                         }
                         GlassSmallActionButton(
                             if (downloading) "资源准备中…" else "一键下载全部必备资源",
