@@ -38,6 +38,8 @@ data class PthImportResult(
 
 object PthConvert {
     fun checkAdmissible(info: PthImport.Info): String? {
+        if (info.vocoder != PthTraits.STANDARD_VOCODER) return PthImportErrors.otherVocoder(info.vocoder)
+        if (PthTraits.foreign(info.embedder)) return PthImportErrors.otherEmbedder(info.embedder.orEmpty())
         if (info.f0 != 1) return "仅支持 f0 模型（f0=1），该模型 f0=${info.f0}"
         if (info.version !in setOf("v1", "v2")) return "仅支持 RVC v1/v2，该模型 version=${info.version}"
         if (info.sr !in setOf(32000, 40000, 48000)) return "仅支持 32k/40k/48k，该模型 sr=${info.sr}"

@@ -520,7 +520,7 @@ internal fun GlassRealModelScreen(
                     }
                     gridItem("import-tile") { ImportModelTile(onClick = { showImportChooser = true }) }
                     fullSpan("mine-note") {
-                        Text("支持 RVC 的 .pth（可带 .index）和角色 ZIP。",
+                        Text("支持 RVC、Applio 的 .pth（可带 .index）和角色 ZIP。",
                             color = GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro)
                     }
                 }
