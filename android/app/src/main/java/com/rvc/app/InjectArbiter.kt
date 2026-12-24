@@ -36,6 +36,8 @@ object InjectArbiter {
         val pkg: String,
         val src: String,
         val silenced: Boolean,
+        /** 系统给这一次录音的编号，用来分清同一个 App 的前后两条录音。 */
+        val recorder: String = "",
     )
 
     /** 解析后的单条事件。 */
@@ -82,6 +84,7 @@ object InjectArbiter {
      *   `11-10 08:23:17:086 rec update riid:2713367 uid:10318 session:2713601 src:MIC not silenced pack:com.tencent.mm`
      *   `11-10 08:23:19:285 rec stop   riid:2713367 uid:10318 ...`
      * 字段顺序不保证，所以按 key 前缀提取，而不是按下标切分。
+     * 没停就直接释放（例如录着音的 App 被杀掉）时系统记的是 `rec release`，同样算结束。
      *
      * @return 解析成功返回事件；无关行返回 null（不抛异常 —— 系统日志格式会随版本微调）
      */
@@ -90,13 +93,15 @@ object InjectArbiter {
         val kind = when {
             line.contains(" rec start ") -> Event.Kind.START
             line.contains(" rec update ") -> Event.Kind.UPDATE
-            line.contains(" rec stop ") -> Event.Kind.STOP
+            line.contains(" rec stop ") || line.contains(" rec release ") -> Event.Kind.STOP
             else -> return null
         }
         var uid = -1
         var pkg = ""
         var src = ""
         var silenced = false
+        var riid = ""
+        var session = ""
         val tokens = line.trim().split(Regex("\\s+"))
         for (i in tokens.indices) {
             val tok = tokens[i]
@@ -104,6 +109,8 @@ object InjectArbiter {
                 tok.startsWith("uid:") -> uid = tok.removePrefix("uid:").toIntOrNull() ?: -1
                 tok.startsWith("src:") -> src = tok.removePrefix("src:")
                 tok.startsWith("pack:") -> pkg = tok.removePrefix("pack:")
+                tok.startsWith("riid:") -> riid = tok
+                tok.startsWith("session:") -> session = tok
                 // 真机格式是 "not silenced" / "silenced" 两种。
                 // 不能只判 tok == "silenced" —— "not silenced" 里的第二个 token
                 // 也叫 "silenced"，会把它误判成被静音（本条由用例 1e 抓到）。
@@ -112,7 +119,8 @@ object InjectArbiter {
         }
         // 没有 uid 或没有 src 的行不是我们关心的录音活动（例如别的日志混进来）
         if (uid < 0 || src.isEmpty()) return null
-        return Event(kind, Rec(uid, pkg, src, silenced))
+        // 走原生接口的录音 riid 一律是 -1，改用会话号区分。
+        return Event(kind, Rec(uid, pkg, src, silenced, recorder = if (riid == "riid:-1") session else riid))
     }
 
     /**
@@ -121,17 +129,19 @@ object InjectArbiter {
      * 为什么不直接数 "rec start"：
      *   同一个 uid 可能反复 start/update/stop（搜狗输入法实测 5 秒一轮），
      *   只有把整段日志按序重放才能知道**最终**谁还在录。
+     *
+     * 按「哪一次录音」记，不按 App 记：连发语音时常常是新的一条先开、上一条后停，
+     * 按 App 记会把还在录的当成已经停了，注入随后就在它录到一半时被拆掉。
      */
     fun replay(lines: List<String>): Map<Int, Rec> {
-        val live = LinkedHashMap<Int, Rec>()
+        val live = LinkedHashMap<String, Rec>()
         for (raw in lines) {
             val ev = parse(raw) ?: continue
-            when (ev.kind) {
-                Event.Kind.START, Event.Kind.UPDATE -> live[ev.rec.uid] = ev.rec
-                Event.Kind.STOP -> live.remove(ev.rec.uid)
-            }
+            val key = "${ev.rec.uid} ${ev.rec.recorder}"
+            live.remove(key)
+            if (ev.kind != Event.Kind.STOP) live[key] = ev.rec
         }
-        return live
+        return live.values.associateBy { it.uid }
     }
 
     /** 绝不应作为变声注入目标的系统保留音频源（如小爱同学常驻 HOTWORD 唤醒词）。 */
@@ -200,6 +210,7 @@ object InjectArbiter {
      * @param lastActiveMs 最近一次"有目标在录音"的时间戳
      * @param graceMs      目标停止后的冷却；短于它不急着关，避免微信^^发完一句就断
      * @param openUids     仲裁器上次按目标 UID 建立注入时用的 uid 集合
+     * @param routedByUid  当前注入按 uid 接管（Shizuku）：目标 App 换了录音源照样覆盖得到，不用重建
      * @param userOwned    当前开着的注入是用户（手动 / 一键变声 / 改目标热重建）开的，而不是仲裁器开的。
      *                     仲裁器绝不拆用户的注入：拆注入 = 杀注入进程 = 连带杀掉 shell 并发麦，
      *                     前台 App 正在录音时本地采集会被系统静音成全零。
@@ -215,6 +226,7 @@ object InjectArbiter {
         graceMs: Long = DEFAULT_GRACE_MS,
         openUids: Set<Int> = emptySet(),
         userOwned: Boolean = false,
+        routedByUid: Boolean = false,
     ): Action {
         if (open && userOwned) return Action.Keep("用户开启的注入通道由用户掌控：仲裁器不重建、不关闭")
         if (!enabled) {
@@ -240,10 +252,13 @@ object InjectArbiter {
             )
         }
         val targetUids = t.map { it.uid }.toSet()
-        if (!openPresets.containsAll(presets) || !openUids.containsAll(targetUids)) {
+        val sourcesCovered = routedByUid || openPresets.containsAll(presets)
+        if (!sourcesCovered || !openUids.containsAll(targetUids)) {
             // 出现了当前规则覆盖不到的目标 / 音频源（例如从微信语音切到录音机）→ 规则必须重建。
-            // 已覆盖的目标（含其中一个目标先停）不重建：每次重建都会杀注入进程里的 shell 并发麦。
-            return Action.Open(presets, "目标/音频源变化 → 重建", targetUids)
+            // 已覆盖的目标（含其中一个目标先停）不重建：每次重建都会杀注入进程里的 shell 并发麦，
+            // 还会打断对方正在进行的录音（QQ 连发语音时就报「音频被禁止」）。
+            // 重建时连同已经覆盖的录音源一起带上，同一个 App 来回换录音源只重建一次。
+            return Action.Open(openPresets + presets, "目标/音频源变化 → 重建", targetUids)
         }
         return Action.Keep("目标仍在录音")
     }
@@ -251,8 +266,11 @@ object InjectArbiter {
     /** 兜底全集：src 未知时按"全都覆盖"，宁可多盖也不要漏。 */
     val ALL_PRESETS: Set<Int> = setOf(0, 1, 5, 6, 7, 8, 9, 10)
 
-    /** 目标停止后的冷却时间。 */
-    const val DEFAULT_GRACE_MS = 3000L
+    /**
+     * 目标停止后的冷却时间，与 [InjectTakeoverHold.WINDOW_MS] 同长：连发语音两条之间常隔好几秒，
+     * 注入一直留着，下一条从第一个字起就是变声，也不用在它录音时临时接管。
+     */
+    const val DEFAULT_GRACE_MS = InjectTakeoverHold.WINDOW_MS
 
     /** 轮询周期。1 秒足够跟上"微信点按住说话"这种秒级动作，又不至于吃 CPU。 */
     const val POLL_MS = 1000L

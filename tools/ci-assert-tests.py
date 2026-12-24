@@ -196,7 +196,8 @@ import xml.etree.ElementTree as ET
 # T-130 PR 5: tail gate, three denoise levels, their control, the second download source (+28 = 2325); only increase.
 # T-130 PR 6: earback volume (4), quick settings tile (5), missing base model dialog (5) (+14 = 2339); only increase.
 # T-130 PR 7: Applio .pth traits and speaker table (6), one-pass conversion incl. a full-size run in a 48 MB heap (3) (+9 = 2348); only increase.
-DEFAULT_MIN_TESTS = 2348
+# T-130 PR 8: tell apart each recording of an app, hold takeover during rapid voice messages, retake a mic held by Bluetooth (+19 = 2367); only increase.
+DEFAULT_MIN_TESTS = 2367
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

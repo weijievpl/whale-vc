@@ -32,7 +32,7 @@ object InjectArbiterPacer {
     const val RETRY_MS = 2_000L
     /** 低频兜底：万一漏了回调，最迟这么久也会读一次。 */
     const val FALLBACK_MS = 10_000L
-    /** tickArbiter 返回值：不在冷却中（没有需要按时补读的关闭）。 */
+    /** tickArbiter 返回值：不用提前补读（既不在冷却，也没有缓着的接管）。 */
     const val NO_CLOSE_DUE = -1L
 
     data class State(
@@ -43,7 +43,7 @@ object InjectArbiterPacer {
         val lastReadOk: Boolean = true,
         /** 收到录音变化事件、还没成功读过的最早时间；null = 没有待读事件。 */
         val pendingSinceMs: Long? = null,
-        /** 冷却到期、该补读一次以便关闭的时间；null = 不在冷却。 */
+        /** 该补读一次的时间：冷却到期好按时关闭，或缓着的接管好按时动手；null = 都没有。 */
         val closeDueMs: Long? = null,
         /** 上一拍变声没在运行（只做廉价的空转检查，不读录音活动）。 */
         val idle: Boolean = false,
@@ -71,7 +71,7 @@ object InjectArbiterPacer {
     fun waitMs(s: State, nowMs: Long): Long = (dueAtMs(s) - nowMs).coerceAtLeast(0L)
 
     /**
-     * 读完一次。closeInMs：null = 读失败（保留待读事件稍后重试）；[NO_CLOSE_DUE] = 不在冷却；≥0 = 冷却还剩多久到期。
+     * 读完一次。closeInMs：null = 读失败（保留待读事件稍后重试）；[NO_CLOSE_DUE] = 不用提前补读；≥0 = 过多久补读。
      */
     fun afterRead(s: State, nowMs: Long, closeInMs: Long?): State = if (closeInMs == null) {
         s.copy(lastReadMs = nowMs, lastReadOk = false, pendingSinceMs = s.pendingSinceMs ?: nowMs, idle = false)

@@ -68,6 +68,8 @@ WhaleVC converts your voice into any RVC voice model as you speak — entirely o
 - **Steady-state pacing.** Monotonic absolute pacing drops stale backlog when the mic opens; the output ring settles at about 50 ms. A measured run of 7,446 consecutive ticks had **zero underruns**.
 - **Generation guards.** Injection cycles, track rebuilds, and push threads carry an `armGen` token; shared `AudioPolicy` / `AudioTrack` handles are taken or published only under `genLock`. Late stale operations reclaim only their own local objects.
 - **Event-driven arbitration.** The injection target is re-evaluated only when the system's recording state changes, instead of polling every second.
+- **Back-to-back voice messages stay intact.** On-demand injection tells apart each recording an app makes, stays on through a series of messages, and closes 10 seconds after the last one ends. If the target enters call mode right after recording, takeover waits a moment first.
+- **Recovers a mic held by Bluetooth.** If a connected Bluetooth headset leaves the microphone silent outside a call, WhaleVC reopens the phone's own microphone; if that does not help, it says why and what to do.
 
 ### 3. Acoustics: de-robotization and personal voiceprint
 
