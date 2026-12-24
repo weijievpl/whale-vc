@@ -744,7 +744,7 @@ internal fun CurrentVoiceMiniBar(
 }
 
 /**
- * 音色参数底部弹层（模态）：4 个滑块调用 ViewModel 的实时接口，拖动时不停机。
+ * 音色参数底部弹层（模态）：5 个滑块调用 ViewModel 的实时接口，拖动时不停机。
  * 【第四波 7a】改用统一骨架 WhaleSheet：拖动把手下拉关闭 +「完成」，内容不嵌套滚动；
  * 只用系统暗化，进场与拖动只在渲染层位移，不做任何模糊。
  */
@@ -754,10 +754,13 @@ internal fun VoiceParamsSheet(vm: RvcViewModel, roleName: String, onDismiss: () 
     val rmsText by vm.debugRms.collectAsStateWithLifecycle()
     val idxText by vm.debugIdx.collectAsStateWithLifecycle()
     val protText by vm.debugProt.collectAsStateWithLifecycle()
+    val formantText by vm.debugFormant.collectAsStateWithLifecycle()
     val keyValue = VoiceParamText.parseKey(keyText).toFloat()
     val rmsValue = VoiceParamText.parse(rmsText, com.rvc.app.nativeengine.VoiceParamDefaults.RMS_MIX)
     val idxValue = VoiceParamText.parse(idxText, com.rvc.app.nativeengine.VoiceParamDefaults.INDEX_RATE)
     val protValue = VoiceParamText.parse(protText, com.rvc.app.nativeengine.VoiceParamDefaults.PROTECT)
+    val formantValue = VoiceParamText.parse(formantText, com.rvc.app.nativeengine.VoiceParamDefaults.FORMANT)
+    val formantLimit = com.rvc.app.nativeengine.VoiceParamDefaults.FORMANT_LIMIT
     val voice = vm.currentVoice()
     WhaleSheet(
         title = "音色参数 · ${voiceDisplayName(roleName)}",
@@ -773,6 +776,9 @@ internal fun VoiceParamsSheet(vm: RvcViewModel, roleName: String, onDismiss: () 
         } else {
             WhaleParamLine("音调", IDLE_PARAM, note = "模型没有音高，语调由它自己决定")
         }
+        // T-133：声道粗细。作用在合成好的声音上，和音高无关，没有音高的模型也能用。
+        WhaleParamLine("共振峰", BusHomeCopy.signedTenths(formantValue), note = "声道粗细，正数更细更亮")
+        WhaleSlider("共振峰", formantValue, "${BusHomeCopy.signedTenths(formantValue)} 半音", -formantLimit..formantLimit, { vm.setDebugFormant(VoiceParamText.format(it, 1)) }, step = .1f)
         WhaleParamLine("音量比", BusHomeCopy.percent(rmsValue), note = "音量包络，100% = 保留模型包络")
         WhaleSlider("音量比", rmsValue, BusHomeCopy.percent(rmsValue), 0f..1f, { vm.setDebugRms(VoiceParamText.format(it)) }, step = .01f)
         if (voice?.indexed != false) {

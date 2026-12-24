@@ -154,9 +154,12 @@ class ModelPassportTest {
 
     @Test fun screensNeverPretendAnIdleParameterWorks() {
         val sheet = src("GlassModelLibrary.kt").substringAfter("internal fun VoiceParamsSheet(").substringBefore("internal fun ImportChooserDialog(")
-        val pitch = sheet.substringAfter("if (voice?.pitched != false) {").substringBefore("WhaleParamLine(\"音量比\"")
+        val pitch = sheet.substringAfter("if (voice?.pitched != false) {").substringBefore("WhaleParamLine(\"共振峰\"")
         assertTrue(pitch.substringBefore("} else {").contains("vm.setDebugKey("))
         assertTrue(pitch.substringAfter("} else {").contains("WhaleParamLine(\"音调\", IDLE_PARAM") && !pitch.substringAfter("} else {").contains("WhaleSlider("))
+        // T-133：共振峰和音量比作用在合成好的声音上，对哪种模型都有效，不跟着上面两组一起收起。
+        val always = sheet.substringAfter("WhaleParamLine(\"共振峰\"").substringBefore("if (voice?.indexed != false) {")
+        assertTrue(always.contains("vm.setDebugFormant(") && always.contains("vm.setDebugRms(") && !always.contains("IDLE_PARAM"))
         val index = sheet.substringAfter("if (voice?.indexed != false) {")
         assertTrue(index.substringBefore("} else {").contains("vm.setDebugIdx(") && index.substringBefore("} else {").contains("vm.setDebugProt("))
         assertFalse(index.substringAfter("} else {").contains("WhaleSlider("))

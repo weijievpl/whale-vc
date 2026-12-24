@@ -48,6 +48,7 @@ WhaleVC converts your voice into any RVC voice model as you speak — entirely o
 | Multi-core parallel inference and 120 Hz UI | ✅ v0.9.5 | HuBERT and pitch run in parallel; no full-screen offscreen blur |
 | Reproducible RNNoise v0.2 build | ✅ v0.9.5 | Official Xiph source compiled via CMake; prebuilt binary removed |
 | Accessibility-free volume-key control | ✅ | Shizuku dual engine / Root; every `AccessibilityService` removed |
+| Formant slider (vocal-tract size) | 🧪 pending device check | Per voice, −2.0 to +2.0 semitones, 0 by default (audio left untouched); independent of pitch, takes effect while you drag, and also applies to file conversion |
 | Offline audio-file conversion | 🧪 pending device check | Whole-file conversion on the native engine with the current voice, parameters and rack; original / converted A/B; 48 kHz WAV export; up to 5 minutes |
 
 ---
@@ -157,7 +158,7 @@ flowchart LR
 
 - **Offline audio-file conversion was just ported to the native engine.** The *Audio file conversion* entry on the Bus tab is back (separate engine instance, mutually exclusive with live voice changing, up to 5 minutes); speed and sound quality still need on-device checks. Offline conversion skips the capture-side RNNoise / GTCRN denoisers.
 - **Device coverage.** On-device validation was done mainly on a Xiaomi 15 Pro / Android 17. Other devices, ROMs, root setups, and cutout geometries have not been covered one by one; reports are welcome in Issues.
-- **Off by default or experimental.** Formant shift, Oboe AAudio low-latency output (falls back to AudioTrack), DPDFNet denoising, and the Root volume-key path. CpuPin / ADPF auto-tiering and QNN NPU tiers other than V75 still need device calibration.
+- **Off by default or experimental.** Automatic formant compensation (30% of the pitch shift, on top of each voice's own slider), Oboe AAudio low-latency output (falls back to AudioTrack), DPDFNet denoising, and the Root volume-key path. CpuPin / ADPF auto-tiering and QNN NPU tiers other than V75 still need device calibration.
 - **Third-party app compatibility.** Apps may change their recording behavior between versions; injection compatibility depends on the actual app.
 - **Performance numbers.** The inference timings above are the `c42c97f` baseline (before the acoustics work); frame timing and miss rate are the latest single-device measurements, not cross-device guarantees.
 - **Model licensing is your responsibility.** WhaleVC does not bundle unauthorized voice models or training audio. Only import models you have the right to use; the built-in catalog accepts only permissively licensed entries.

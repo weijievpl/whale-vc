@@ -59,7 +59,7 @@ class TransientGuardTest {
         val line = AcousticReport.switchLine(AcousticTuning.EngineSwitches(), limiterOn = true)
         assertEquals(
             "A1 限幅=开 · A2 F0 后处理=开 · A3 自适应淡化=开 · A4 包络对齐=开 · A5 按帧检索=开 · B1 后级机架=开 · " +
-                "C2 音域映射=开 · C3 共振峰=关 · D1 动态磨合=关 · D2 语气保留=开 · D3 瞬态保护=开 · FCPE 阈值=0.006",
+                "C2 音域映射=开 · C3 共振峰自动补偿=关 · D1 动态磨合=关 · D2 语气保留=开 · D3 瞬态保护=开 · FCPE 阈值=0.006",
             line,
         )
     }

@@ -171,7 +171,7 @@ class RackNativeTest {
         val emit = engine.substringAfter("    private fun emit(").substringBefore("\n    }\n")
         val steps = listOf(
             "if (!smoothedGain.applyBlock(output, inputEnvelope, rateFrames, generator.serial)) {",
-            "if (!acoustic.formantShift && finishInOneCall(output, inputEnvelope, rmsMix)) return@finish",
+            "if (!formant && finishInOneCall(output, inputEnvelope, rmsMix)) return@finish",
             "RmsEnvelopeMix.applyWith(output, inputEnvelope, rmsMix, synthOutEnv, synthGains)",
         ).map { emit.indexOf(it) }
         assertTrue("平滑增益优先，合并其次，分步兜底：$steps", steps.first() >= 0 && steps == steps.sorted())

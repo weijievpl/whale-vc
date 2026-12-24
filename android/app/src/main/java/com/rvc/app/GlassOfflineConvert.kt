@@ -616,6 +616,7 @@ private fun WorkshopVoiceRow(vm: RvcViewModel, role: RoleInfo?, avatarRevision: 
     val idxText by vm.debugIdx.collectAsStateWithLifecycle()
     val rmsText by vm.debugRms.collectAsStateWithLifecycle()
     val protText by vm.debugProt.collectAsStateWithLifecycle()
+    val formantText by vm.debugFormant.collectAsStateWithLifecycle()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -644,8 +645,10 @@ private fun WorkshopVoiceRow(vm: RvcViewModel, role: RoleInfo?, avatarRevision: 
                 val idx = if (role.indexed) VoiceParamText.parse(idxText, VoiceParamDefaults.INDEX_RATE) else null
                 val rms = VoiceParamText.parse(rmsText, VoiceParamDefaults.RMS_MIX)
                 val prot = VoiceParamText.parse(protText, VoiceParamDefaults.PROTECT)
+                val formant = VoiceParamText.parse(formantText, VoiceParamDefaults.FORMANT)
                 Text(
-                    text = BusHomeCopy.paramsLine(pitch, idx, rms) + if (role.indexed) " · 辅音保护 ${VoiceParamText.format(prot)}" else "",
+                    text = BusHomeCopy.paramsLine(pitch, idx, rms) + (if (role.indexed) " · 辅音保护 ${VoiceParamText.format(prot)}" else "") +
+                        if (formant != 0f) " · 共振峰 ${BusHomeCopy.signedTenths(formant)}" else "",
                     fontSize = WhaleType.Caption,
                     color = GlassPalette.Ink2,
                     style = WhaleType.Tabular,
