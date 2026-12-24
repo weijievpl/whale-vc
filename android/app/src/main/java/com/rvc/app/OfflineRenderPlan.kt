@@ -21,7 +21,7 @@ object OfflineRenderPlan {
 
     /**
      * 引擎输出相对输入的固定延迟（采样）：窗口长 [window48]，本块输出取自窗口内
-     * `(t - xfFrames - blockFrames) × upp` 起的 `blockFrames × upp` 个采样。
+     * `(t - xfFrames - blockFrames) × upp` 起的 `blockFrames × upp` 个采样。档位在末尾多解的帧（Tier.ahead）一并算进 [xfFrames]。
      */
     fun latencySamples(window48: Int, tFrames: Int, xfFrames: Int, blockFrames: Int, upp: Int): Int {
         val emittedStart = (tFrames - xfFrames - blockFrames) * upp

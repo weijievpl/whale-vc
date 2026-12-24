@@ -292,7 +292,7 @@ object PthConvert {
             }
             for ((tierIndex, tierAndSuffix) in tiers.withIndex()) {
                 val (tier, suffix) = tierAndSuffix
-                val tierName = if (tier == "std") "标准档" else "省电档"
+                val tierName = if (tier == "std") "标准档" else "省电档 / 高音质档"
                 val buildLabel = if (buildBothTiers) "正在生成双档音色 (${tierIndex + 1}/2 $tierName)" else "正在生成${tierName}音色"
                 progress("$buildLabel：准备中", if (tierIndex == 0) 12 else 58)
                 val plan = PthImport.parsePlan(kit.plan(tier).readText())

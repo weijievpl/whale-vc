@@ -39,9 +39,9 @@ class RmsEnvelopeAlignTest {
     @Test
     fun theInputStepLandsOnTheSameOutputFrameWithinOneFrame() {
         for (tier in NativeEngineConfig.Tier.entries) {
-            val emittedStart = t - xfFrames - tier.block
+            val emittedStart = tier.emittedStart
             val stepFrame = emittedStart + 12
-            val aligned = RmsEnvelopeMix.emittedInputOffset(t, tier.block, xfFrames, upp)
+            val aligned = RmsEnvelopeMix.emittedInputOffset(t, tier.block, xfFrames + tier.ahead, upp)
             assertEquals("${tier.name}：包络起点 = 输出块起点帧", emittedStart * upp, aligned)
             val measured = stepFrameInOutput(tier, aligned, stepFrame)
             assertTrue("${tier.name}：阶跃落在第 12 帧（实测 $measured）", abs(measured - 12) <= 1)
@@ -64,7 +64,7 @@ class RmsEnvelopeAlignTest {
         val engine = File("src/main/java/com/rvc/app/nativeengine/NativeRvcEngine.kt").readText().replace("\r\n", "\n")
         val feature = engine.substringAfter("fun submitHop(").substringAfter("featExec.execute {").substringBefore("synExec.execute {")
         // 审查 B07：取法不变，只是写进跨线程包络缓冲环（envelopeInto + envelopePool）。
-        assertTrue(feature.contains("else if (acoustic.rmsAlign) RmsEnvelopeMix.envelopeInto(\n                    win48, RmsEnvelopeMix.emittedInputOffset(T, config.tier.block, XF_FR, UPP), config.tier.blockSamples,"))
+        assertTrue(feature.contains("else if (acoustic.rmsAlign) RmsEnvelopeMix.envelopeInto(\n                    win48, RmsEnvelopeMix.emittedInputOffset(T, config.tier.block, XF_FR + config.tier.ahead, UPP), config.tier.blockSamples,"))
         assertTrue("开关关闭时保留旧取法作对照", feature.contains("else RmsEnvelopeMix.envelopeInto(win48, win48.size - adv, adv, envelopePool.next())"))
         assertTrue(engine.contains("prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_RMS_ALIGN, true)"))
         val settings = File("src/main/java/com/rvc/app/GlassSettingsScreen.kt").readText()

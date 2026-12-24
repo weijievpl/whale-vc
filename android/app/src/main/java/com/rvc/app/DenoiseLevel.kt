@@ -52,10 +52,13 @@ data class DenoiseState(
 }
 
 /**
- * AI 降噪就跑在采集线程上：长期花掉这段声音一半以上的时间，录音就会丢。按约 1 秒的滑动平均看，偶尔慢一次不算。
- * 只由采集线程写，零分配；诊断报告从别的线程读 [share]。
+ * 一道工序长期花掉这段声音 [limit] 以上的时间，就该让路。按约 [seconds] 秒的滑动平均看，偶尔慢一次不算。
+ * AI 降噪就跑在采集线程上，占到一半录音就会丢；高音质档的 HuBERT 也用它。
+ * 只由做这道工序的线程写，零分配；诊断报告从别的线程读 [share]。
  */
-internal class DenoiseLoadFuse(private val limit: Float = 0.5f, private val sampleRate: Int = 48_000) {
+internal class LoadFuse(private val limit: Float = 0.5f, seconds: Int = 1) {
+    private val span = SAMPLE_RATE * seconds
+
     /** 处理一段声音花掉的时间占这段声音的几成。 */
     @Volatile var share = 0f
         private set
@@ -69,9 +72,13 @@ internal class DenoiseLoadFuse(private val limit: Float = 0.5f, private val samp
     /** 返回 true = 长期跟不上，该让路了。 */
     fun onBlock(costNs: Long, samples: Int): Boolean {
         if (samples <= 0) return false
-        val now = costNs * sampleRate / (samples * 1e9f)
-        share += (now - share) * min(1f, samples.toFloat() / sampleRate)
-        seen = min(sampleRate, seen + samples)
-        return seen == sampleRate && share > limit
+        val now = costNs * SAMPLE_RATE / (samples * 1e9f)
+        share += (now - share) * min(1f, samples.toFloat() / span)
+        seen = min(span, seen + samples)
+        return seen == span && share > limit
+    }
+
+    private companion object {
+        const val SAMPLE_RATE = 48_000
     }
 }

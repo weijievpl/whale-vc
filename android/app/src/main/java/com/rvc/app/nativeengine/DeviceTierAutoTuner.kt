@@ -1,6 +1,6 @@
 package com.rvc.app.nativeengine
 
-/** Pure-Kotlin device/thread recommendations; no Android device-name heuristics are used. */
+/** Pure-Kotlin device/thread recommendations; device names are never used, and only [offersLongContext] looks at the chip. */
 internal object DeviceTierAutoTuner {
     data class ThreadPlan(
         val featureThreads: Int,
@@ -75,4 +75,14 @@ internal object DeviceTierAutoTuner {
     }
 
     enum class NativeEngineTier { POWER_SAVE, STANDARD, ADVANCED }
+
+    /**
+     * T-133：高音质档每秒要算的比标准档多一成半。真机耗时只有骁龙 8 Elite（SM8750）的，标准档中位用掉块长的一半；
+     * 所以只在这一代和更新的旗舰芯片上给这个选项，同级的天玑从 9400（MT6991）算起。[soc] 是系统报的型号，读不到就不给。
+     */
+    fun offersLongContext(soc: String?): Boolean {
+        val model = soc.orEmpty().trim().uppercase()
+        fun since(family: String, first: Int) = model.startsWith(family) && (model.drop(2).take(4).toIntOrNull() ?: 0) >= first
+        return since("SM8", 8750) || since("MT69", 6991)
+    }
 }

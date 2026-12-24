@@ -22,6 +22,7 @@ object EngineStartFailure {
     fun tierName(tier: NativeEngineConfig.Tier): String = when (tier) {
         NativeEngineConfig.Tier.POWER_SAVE -> "省电档"
         NativeEngineConfig.Tier.ADVANCED -> "高级档"
+        NativeEngineConfig.Tier.LONG_CONTEXT -> "高音质档"
         NativeEngineConfig.Tier.STANDARD -> "标准档"
     }
 
@@ -61,12 +62,11 @@ object EngineStartFailure {
         !onBusPage || engineStartError.isNullOrBlank() || notice != engineStartError
 
     /**
-     * T-119：恢复卡能不能直接给「切换标准档」。只认一种情况——正在用省电档，且失败原因与
+     * T-119：恢复卡能不能直接给「切换标准档」。只认一种情况——正在用省电档或高音质档，且失败原因与
      * 「只有 350 ms 生成器、档位需要 550 ms」的预检文字逐字相同；看不准的失败一律不替用户改档位。
      */
     fun suggestsStandardTier(error: String?, tierPref: String): Boolean {
-        if (error == null || NativeEngineConfig.Tier.fromPref(tierPref) != NativeEngineConfig.Tier.POWER_SAVE) return false
-        val known = tierPreflight(NativeEngineConfig.Tier.STANDARD.len, NativeEngineConfig.Tier.POWER_SAVE) ?: return false
+        val known = tierPreflight(NativeEngineConfig.Tier.STANDARD.len, NativeEngineConfig.Tier.fromPref(tierPref)) ?: return false
         return error == notice(known)
     }
 }

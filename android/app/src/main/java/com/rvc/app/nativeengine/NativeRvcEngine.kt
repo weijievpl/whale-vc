@@ -557,7 +557,7 @@ class NativeRvcEngine(
         private val base: OwnedGenerator<OrtSession>,
         val index: FaissIvfIndex?,
         val embeddingDim: Int,
-        /** P0：选中生成器图的帧数 L（标准 / 高级档图 35，省电档图 55）。 */
+        /** P0：选中生成器图的帧数 L（标准 / 高级档图 35，省电 / 高音质档图 55）。 */
         val frames: Int,
         /** P0：该图的实际输出采样率（pthkit 模板为 48k），与角色训练率 role.sr 无关。 */
         val outputSampleRate: Int,
@@ -951,6 +951,9 @@ class NativeRvcEngine(
 
     private val history = NativeCaptureWindow(WIN48)
     private val windowPool = FeatureWindowPool(MAX_IN_FLIGHT, WIN48)
+    /** T-133：高音质档让 HuBERT 多听前面半秒；别的档位没有这一份。 */
+    private val longHubert = if (config.tier != NativeEngineConfig.Tier.LONG_CONTEXT) null
+    else LongHubertWindow(MAX_IN_FLIGHT, live = config.purpose == GeneratorPurpose.LIVE)
     /** 【性能 P3】特征线程独占：HuBERT 特征包装与 f0 对齐缓冲按会话复用，不再每块新建。 */
     private var hubertFeatureCache: Pair<OrtSession, HubertFeature>? = null
     private val f0Scratch = FloatArray(T)
@@ -996,7 +999,7 @@ class NativeRvcEngine(
     private val blockOrder = NativeBlockOrder()
     /** 审查 B07：合成线程独占，输出 / 尾巴 / 上一块写进复用缓冲（onOutput 同步拷走后才进入下一块）。 */
     private val sola = NativeSola(reuseBuffers = true)
-    /** T-122：高级档裁掉开头后的本块（合成线程独占，拼接时同步拷走）。 */
+    /** T-122：高级档、高音质档裁掉两头后的本块（合成线程独占，拼接时同步拷走）。 */
     private var cutBuf = FloatArray(0)
     /** 审查 B07：静音块输出缓冲（合成线程独占，onOutput 同步拷走）。 */
     private val silenceBuf = FloatArray(config.tier.blockSamples)
@@ -1145,6 +1148,7 @@ class NativeRvcEngine(
         val voices = voiceBoard
         val trackerStats = driverCounters
         val prosodyStats = prosodyCounters
+        val hubertHealth = longHubert?.health
         val nativeHandled = WhaleHotPath.handledCalls
         val nativeRejected = WhaleHotPath.rejectedCalls
         telemetry?.updateAcousticSummary {
@@ -1157,6 +1161,7 @@ class NativeRvcEngine(
                 range = voices.activeRange,
                 formantSt = voices.activeParams?.formantShift ?: VoiceParamDefaults.FORMANT,
                 hotPath = WhaleHotPath.describe(nativeHandled, nativeRejected),
+                longContext = hubertHealth?.describe().orEmpty(),
             )
         }
         // 【声学 D3】全套开关一行 + 每分钟修正计数一行（生成报告时才计算）。
@@ -1691,11 +1696,7 @@ class NativeRvcEngine(
         frames: Int = role.generatorFrames(genFile),
         recordedRate: Int? = role.recordedOutputRate(genFile),
     ): Pair<Int, Int> {
-        val tierName = when (config.tier) {
-            NativeEngineConfig.Tier.POWER_SAVE -> "省电档"
-            NativeEngineConfig.Tier.ADVANCED -> "高级档"
-            NativeEngineConfig.Tier.STANDARD -> "标准档"
-        }
+        val tierName = com.rvc.app.EngineStartFailure.tierName(config.tier)
         GeneratorOutputRate.tierMismatchReason(frames, config.tier.len, tierName)?.let { throw NativeEngineException(it) }
         val node = session.outputInfo["audio"] ?: session.outputInfo.values.firstOrNull()
         val shape = (node?.info as? TensorInfo)?.shape
@@ -1825,7 +1826,7 @@ class NativeRvcEngine(
         val z = java.util.Random(7).let { r -> FloatArray(HUBERT_IN) { (r.nextFloat() - 0.5f) * 0.01f } }
         val hub = HubertFeature(env, hubert ?: throw NativeEngineException("HuBERT 会话未就绪，无法预热"), effF)
         val a16 = decimator.process(FloatArray(WIN48) { 0f }, 0)
-        hub.runHubert(a16, null, 0f, hubertEmb)
+        if (longHubert?.accepted { hub.runHubert(it, null, 0f, hubertEmb) } != true) hub.runHubert(a16, null, 0f, hubertEmb)
         runF0(z)
     }
 
@@ -1845,6 +1846,7 @@ class NativeRvcEngine(
         history.append(pcm48)
         // 【性能 P3】整窗快照写进特征线程独占的缓冲环，不再每块新建约 196 KB。
         val win48 = history.snapshotInto(windowPool.next())
+        val long48 = longHubert?.append(pcm48)
         val id = ++blkSeq
         val adv = pcm48.size
         val tSubmitMono = System.nanoTime()
@@ -1861,7 +1863,7 @@ class NativeRvcEngine(
                 // 门限用原声判断（RNNoise 降噪已在采集侧过滤底噪毛刺，此处保持用户 gateDb 不误切轻声人声）。
                 // 审查 B07：闭包内只用长度 adv，不再引用调用方的 hop 数组（submitHop 返回后调用方即可复写它）。
                 val decision = speechGate.inspect(win48, adv, config.gateDb)
-                val zeroTail = decision == NativeSpeechGate.Decision.TAIL && hasZeroTail(win48, adv, XF)
+                val zeroTail = decision == NativeSpeechGate.Decision.TAIL && hasZeroTail(win48, adv, XF + config.tier.ahead * UPP)
                 if (decision == NativeSpeechGate.Decision.QUIET || zeroTail) {
                     gated++
                     // 【声学 A2】静音块不进 F0：下一块不再承接旧窗口的 F0。
@@ -1872,6 +1874,7 @@ class NativeRvcEngine(
                 }
                 val tH = System.nanoTime()
                 val a16 = decimator.process(win48, adv)
+                val hubertIn = long48?.let { longHubert?.input(it, adv) } ?: a16
                 val tR = System.nanoTime()
                 val hub = hubertFeatureFor(hubert ?: throw NativeEngineException("HuBERT 会话已关闭（停止 / 热切换中）"))
                 // Read the published generator and acquire its session lease as one operation.
@@ -1918,7 +1921,7 @@ class NativeRvcEngine(
                     },
                     primary = {
                         hub.runHubert(
-                            a16,
+                            hubertIn,
                             generatorAtFeature.index,
                             params.indexRate,
                             dimension = hubertEmb,
@@ -1937,14 +1940,14 @@ class NativeRvcEngine(
                 for (i in 0 until T) f0[i] = f0All[minOf(i + 1, f0All.size - 1)]
                 // 【声学 A2】F0 后处理 + 跨块连续（上一块已播出的帧原样承接）；protect、f0ToPitch 与相位累进都用这份结果。
                 if (formantShift) System.arraycopy(f0, 0, f0RawScratch, 0, T)
-                if (acoustic.f0Refine) f0Refiner.refine(f0, id, config.tier.block, T - XF_FR - config.tier.block)
+                if (acoustic.f0Refine) f0Refiner.refine(f0, id, config.tier.block, config.tier.emittedStart)
                 // 【声学 C2】对数域音域软映射：角色模型锁舒适区（用本块快照里的配置，原地处理、零分配）。
                 // 【声学 D1】按帧动态磨合（默认关）：峰值置信度 + 帧能量驱动追踪器（用 C2 映射前的音高估计说话人音域）。
                 if (driver != null) {
                     val peaks = f0PeakCount
                     for (i in 0 until T) frameConfidence[i] = if (peaks > 0) f0Peak[minOf(i + 1, peaks - 1)] else Float.NaN
                     driver.step(
-                        id, config.tier.block, T - XF_FR - config.tier.block, config.tier.block,
+                        id, config.tier.block, config.tier.emittedStart, config.tier.block,
                         f0, frameConfidence, frameEnergy, params.pitchShift, params.indexRate, params.protect, params.rmsMix,
                     )
                 }
@@ -1984,7 +1987,7 @@ class NativeRvcEngine(
                         transient = if (transientGuard) speechMasks.transient else null,
                         confidence = frameConfidence,
                         threshold = if (f0KindInUse == 1) acoustic.fcpeThreshold else RMVPE_THRESHOLD,
-                        start = T - XF_FR - config.tier.block, count = slot.size, out = slot,
+                        start = config.tier.emittedStart, count = slot.size, out = slot,
                     )
                 } else null
                 val (pitch, pitchf) = Rmvpe.f0ToPitch(f0, params.pitchShift)
@@ -1996,7 +1999,7 @@ class NativeRvcEngine(
                 // D1 只按帧、单向、有限地往直通方向拉（不再整块平均再叠一层 AGC）。
                 val rateFrames = if (acoustic.envelopeSmooth && acoustic.rmsAlign && !RmsEnvelopeMix.isBypass(params.rmsMix)) {
                     ratePool.next().also { rates ->
-                        val emittedStart = T - XF_FR - config.tier.block
+                        val emittedStart = config.tier.emittedStart
                         for (f in rates.indices) {
                             val rD1 = driver?.rmsMixAt(emittedStart + f) ?: params.rmsMix
                             rates[f] = EnvelopeRate.effective(params.rmsMix, rD1, aligned = true)
@@ -2005,12 +2008,18 @@ class NativeRvcEngine(
                 } else null
                 val inputEnvelope = if (rateFrames == null && RmsEnvelopeMix.isBypass(rmsMixEff)) null
                 else if (acoustic.rmsAlign) RmsEnvelopeMix.envelopeInto(
-                    win48, RmsEnvelopeMix.emittedInputOffset(T, config.tier.block, XF_FR, UPP), config.tier.blockSamples,
+                    win48, RmsEnvelopeMix.emittedInputOffset(T, config.tier.block, XF_FR + config.tier.ahead, UPP), config.tier.blockSamples,
                     envelopePool.next(),
                 )
                 else RmsEnvelopeMix.envelopeInto(win48, win48.size - adv, adv, envelopePool.next())
                 val tQ = System.nanoTime()
                 reportInferenceAdpf(featAdpfSession, t0, tQ)
+                longHubert?.health?.let { health ->
+                    if (health.onBlock(tQ - t0, adv)) {
+                        Log.w(TAG, "高音质档：${health.describe()}")
+                        onStatus("手机有点吃力，高音质档先少听半秒前文，保证不断音")
+                    }
+                }
                 lastFeatMs = (tQ - t0) / 1_000_000
                 val featMs = lastFeatMs
                 val decimUs = ((tR - tH) / 1_000L).toInt()
@@ -2036,7 +2045,7 @@ class NativeRvcEngine(
                         // the old session alive. The first frame using the new snapshot owns fade-in.
                         val generator = generatorAtFeature
                         // 本块播出的第一帧；正弦激励却是从这张图解的第一帧起算的（T-133，见 PhaseCarry）。
-                        val emittedStart = T - XF_FR - config.tier.block
+                        val emittedStart = config.tier.emittedStart
                         if (pl) ph0Now = phaseCarry.startPhase(pitchf, T - generator.frames, emittedStart)
                         // T-110 P1-4：能不能用候选结果在这里一次定下来，早于相位、尾音和输出；null = 已停机，这一块不输出。
                         val yRaw = runNetG(generator, id, phone, pitch, pitchf) ?: return@execute
@@ -2317,12 +2326,13 @@ class NativeRvcEngine(
         // 重采样后长度恒为 tier.len×480（40k 角色：14,000×48/40=16,800；32k：11,200×48/32=16,800）。
         // P0：按生成器实际输出率判断；pthkit 模板图尾已是 48k → 直通零损耗，真 32/40k 外部图只转一次。
         val y48 = if (generator.outputSampleRate == SR) y else floatResampler.process(y, generator.outputSampleRate)
-        // 高级档（CUT=5）：丢掉输出最前面 CUT 帧（输出与窗口末端对齐，丢的是最旧的部分；MicMask LiveRvc.kt:95 同款）。
-        // 标准/省电档 CUT=0，不丢。丢完后长度恒为 BLOCK_S + XF（高级：16,800−2,400=14,400=12,000+2,400）。
+        // 高级档、高音质档（CUT=5）：丢掉输出最前面 CUT 帧（输出与窗口末端对齐，丢的是最旧的部分；MicMask LiveRvc.kt:95 同款）；
+        // 高音质档末尾多解的 AHEAD 帧也不要。标准/省电档两头都不丢。剩下的长度恒为 BLOCK_S + XF
+        //（高级：16,800−2,400=14,400=12,000+2,400；高音质：26,400−2,400−2,400=21,600=19,200+2,400）。
         val cutSamples = config.tier.cut * UPP
         val yCut = if (cutSamples > 0) {
             require(y48.size > cutSamples) { "生成器输出 ${y48.size} 短于 CUT $cutSamples" }
-            val kept = y48.size - cutSamples
+            val kept = minOf(y48.size - cutSamples, blockSamples + XF)
             if (cutBuf.size != kept) cutBuf = FloatArray(kept)
             System.arraycopy(y48, cutSamples, cutBuf, 0, kept)
             cutBuf

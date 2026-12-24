@@ -48,11 +48,11 @@ class DenoiseLevelTest {
     @Test fun theFuseTripsOnlyOnALastingOverload() {
         val block = 960
         val blockNs = 20_000_000L
-        val fine = DenoiseLoadFuse()
+        val fine = LoadFuse()
         assertTrue("三成的负载跑多久都没事", (0 until 5_000).none { fine.onBlock(blockNs * 3 / 10, block) })
         assertEquals(.3f, fine.share, .001f)
         assertFalse("偶尔卡 100 ms 不算", fine.onBlock(100_000_000L, block))
-        val slow = DenoiseLoadFuse()
+        val slow = LoadFuse()
         fun blocksUntilTrip() = generateSequence(1) { it + 1 }.first { slow.onBlock(blockNs * 7 / 10, block) }
         val first = blocksUntilTrip()
         assertTrue("七成负载，$first 块后让路", first in 50..100)

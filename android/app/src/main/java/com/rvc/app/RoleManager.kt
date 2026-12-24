@@ -52,7 +52,7 @@ object ModelIntegrity {
     fun missing(dir: File): List<String> {
         val manifest = readRuntime(dir)
         if (manifest?.optString("runtime") == "stream-qdq") {
-            val generators = listOf("generator" to "标准档模型", "generator_b50" to "省电档模型").mapNotNull { (key,label) ->
+            val generators = listOf("generator" to "标准档模型", "generator_b50" to "省电档 / 高音质档模型").mapNotNull { (key,label) ->
                 manifest.optString(key).takeIf { it.isNotBlank() }?.let { label to it }
             }
             fun nonEmpty(relative: String): Boolean = runCatching {

@@ -9,7 +9,7 @@ package com.rvc.app.nativeengine
  * 32k 为 2/3，−7.02 半音）。
  *
  * 规则：
- *  - 每个生成器图的帧数 L 由契约决定：标准 / 高级档图 L=35，省电档图 L=55（[StreamQdqRole.generatorFrames]）。
+ *  - 每个生成器图的帧数 L 由契约决定：标准 / 高级档图 L=35，省电 / 高音质档图 L=55（[StreamQdqRole.generatorFrames]）。
  *  - 输出率只在「输出末维 ÷ L」**整除且每帧唯一落在 320 / 400 / 480 点**时推定为 32k / 40k / 48k，
  *    否则视为无法判定、拒绝使用该图（不猜）。L=35 与 L=55 在三种每帧点数下没有重叠，不存在歧义。
  *  - 来源优先级：图的静态输出形状（图本身是事实）> 清单 `output_sr` 记录 > 干跑一次实测。
@@ -66,6 +66,6 @@ object GeneratorOutputRate {
         return if (graphLen == need) aligned else aligned.copyOfRange(graphLen - need, graphLen)
     }
 
-    /** 档位每块交付给拼接的样本数（@48k）：窗口 len×480 去掉 cut×480 后应恰为 block×480 + 前视 XF。 */
-    fun deliveredSamples48k(tier: NativeEngineConfig.Tier): Int = (tier.len - tier.cut) * 480
+    /** 档位每块交付给拼接的样本数（@48k）：窗口 len×480 两头去掉 cut 与 ahead 后应恰为 block×480 + 前视 XF。 */
+    fun deliveredSamples48k(tier: NativeEngineConfig.Tier): Int = (tier.len - tier.cut - tier.ahead) * 480
 }

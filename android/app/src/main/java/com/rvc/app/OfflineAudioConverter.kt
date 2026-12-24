@@ -261,7 +261,7 @@ object OfflineAudioConverter {
 
             val hop = tier.blockSamples
             val latency = OfflineRenderPlan.latencySamples(
-                NativeRvcEngine.WIN48, NativeRvcEngine.T, NativeRvcEngine.XF_FR, tier.block, NativeRvcEngine.UPP,
+                NativeRvcEngine.WIN48, NativeRvcEngine.T, NativeRvcEngine.XF_FR + tier.ahead, tier.block, NativeRvcEngine.UPP,
             )
             val w = WavPcm16Writer(tmp)
             writer = w

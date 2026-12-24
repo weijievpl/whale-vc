@@ -550,11 +550,7 @@ object AppAudioPreview {
                 onStatus("正在加载原生 48kHz 角色引擎…")
                 val selectedRoleDir = roleDir?.let { java.io.File(it) }
                     ?: throw IllegalArgumentException("请先选择一个 M2 stream-qdq 角色")
-                val tier = when (core.prefs.getString("tier", "standard")?.lowercase()) {
-                    "power_save" -> NativeEngineConfig.Tier.POWER_SAVE
-                    "advanced" -> NativeEngineConfig.Tier.ADVANCED
-                    else -> NativeEngineConfig.Tier.STANDARD
-                }
+                val tier = NativeEngineConfig.Tier.fromPref(core.prefs.getString("tier", "standard"))
                 val splice = when (core.prefs.getString("splice_mode", "AUTO")) {
                     "SOLA" -> NativeEngineConfig.SpliceMode.SOLA
                     "FIXED_FADE" -> NativeEngineConfig.SpliceMode.FIXED_FADE

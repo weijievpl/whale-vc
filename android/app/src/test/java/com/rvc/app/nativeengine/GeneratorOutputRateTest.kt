@@ -105,12 +105,13 @@ class GeneratorOutputRateTest {
         assertTrue("48k、帧数相同：原样直通", GeneratorOutputRate.fitTail(same, 35, 35, 48_000) === same)
     }
 
-    @Test fun threeTiersDeliverBlockPlusLookahead() {
+    @Test fun everyTierDeliversBlockPlusLookahead() {
         val xf = NativeRvcEngine.XF
         assertEquals(2_400, xf)
         assertEquals(14_400 + xf, GeneratorOutputRate.deliveredSamples48k(NativeEngineConfig.Tier.STANDARD))
         assertEquals(24_000 + xf, GeneratorOutputRate.deliveredSamples48k(NativeEngineConfig.Tier.POWER_SAVE))
         assertEquals(12_000 + xf, GeneratorOutputRate.deliveredSamples48k(NativeEngineConfig.Tier.ADVANCED))
+        assertEquals(19_200 + xf, GeneratorOutputRate.deliveredSamples48k(NativeEngineConfig.Tier.LONG_CONTEXT))
         for (tier in NativeEngineConfig.Tier.values()) {
             assertEquals(tier.blockSamples + xf, GeneratorOutputRate.deliveredSamples48k(tier))
         }
@@ -121,6 +122,7 @@ class GeneratorOutputRateTest {
             Triple(NativeEngineConfig.Tier.STANDARD, 35, "标准档 L35"),
             Triple(NativeEngineConfig.Tier.POWER_SAVE, 55, "省电档 L55"),
             Triple(NativeEngineConfig.Tier.ADVANCED, 35, "高级档 L35 先到 48k 再切 5 帧"),
+            Triple(NativeEngineConfig.Tier.LONG_CONTEXT, 55, "高音质档 L55 两头各切 5 帧"),
             Triple(NativeEngineConfig.Tier.STANDARD, 55, "标准档用 L55 图（取尾部）"),
         )
         for ((tier, frames, label) in cases) {
@@ -172,6 +174,8 @@ class GeneratorOutputRateTest {
             val b50File = role.generatorFor(NativeEngineConfig.Tier.POWER_SAVE)
             assertEquals(35, role.generatorFrames(stdFile))
             assertEquals(55, role.generatorFrames(b50File))
+            assertEquals("高音质档也用 55 帧的图", b50File, role.generatorFor(NativeEngineConfig.Tier.LONG_CONTEXT))
+            assertEquals(stdFile, role.generatorFor(NativeEngineConfig.Tier.ADVANCED))
             assertEquals(48_000, role.recordedOutputRate(stdFile))
             assertEquals(48_000, role.recordedOutputRate(b50File))
         } finally { filesDir.deleteRecursively() }
