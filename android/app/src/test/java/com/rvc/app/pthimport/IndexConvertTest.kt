@@ -1,12 +1,13 @@
 package com.rvc.app.pthimport
 
+import com.rvc.app.nativeengine.FaissIvfIndex
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.io.path.createTempDirectory
 
 class IndexConvertTest {
     @Test fun singleVoicePassesThrough() { assertEquals("mira", IndexConvert.pickVoice("any.index", listOf("mira"))) }
@@ -90,27 +91,57 @@ class IndexConvertTest {
         finally { out.delete() }
     }
 
-    /** Small valid IVF-Flat/L2 fixture: d=8, ntotal=4, nlist=1, IxF2, ilar/full. */
-    private fun iwFl(d: Int = 8, ntotal: Int = 4, metric: Int = 1, nlist: Int = 1): ByteArray {
-        val out = ByteArrayOutputStream()
-        fun i32(v: Int) { out.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(v).array()) }
-        fun i64(v: Long) { out.write(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(v).array()) }
-        fun f32(v: Float) { out.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putFloat(v).array()) }
-        out.write("IwFl".toByteArray(Charsets.US_ASCII))
-        i32(d); i64(ntotal.toLong()); i64(0); i64(0); out.write(1); i32(metric)
-        i64(nlist.toLong()); i64(0)
-        out.write("IxF2".toByteArray(Charsets.US_ASCII))
-        i32(d); i64((nlist * d).toLong()); i64(0); i64(0); out.write(1); i32(1)
-        i64((nlist * d).toLong())
-        repeat(nlist * d) { f32(it.toFloat()) }
-        out.write(1); i64(0)
-        out.write("ilar".toByteArray(Charsets.US_ASCII)); i64(nlist.toLong()); i64((d * 4).toLong())
-        out.write("full".toByteArray(Charsets.US_ASCII)); i64(nlist.toLong())
-        val sizes = IntArray(nlist) { ntotal / nlist }; sizes.forEach { i64(it.toLong()) }
-        for (li in 0 until nlist) {
-            repeat(sizes[li]) { repeat(d) { j -> f32((li + j).toFloat()) } }
-            repeat(sizes[li]) { i64(it.toLong()) }
-        }
-        return out.toByteArray()
+    // ---- T-133：装进角色目录的索引 ----
+
+    private fun inFolder(block: (File) -> Unit) {
+        val root = createTempDirectory("index").toFile()
+        try { block(File(root, "胡桃 v2·试听")) } finally { root.deleteRecursively() }
     }
+
+    private fun convert(bytes: ByteArray, dir: File, dim: Int = 256): IndexConvert.Result =
+        IndexConvert.convert(ByteArrayInputStream(bytes), bytes.size.toLong(), dir, dim)
+
+    @Test fun chineseNamesNeverReachTheIndexFileAndSearchStillFindsTheNearest() = inFolder { dir ->
+        val made = convert(iwFl(d = 256, vectors = 16) { v, j -> if (j == v) 1f else 0f }, dir)
+        assertEquals("voice_index.bin", made.outputFile.name)
+        assertTrue("只用英文字母、数字和下划线", made.outputFile.name.all { it.code in 33..126 })
+        assertEquals("放在中文名的角色文件夹里照样读得到", listOf("voice_index.bin"), dir.list()?.toList())
+        val index = FaissIvfIndex.load(made.outputFile, 256)
+        for (want in listOf(0, 5, 15)) {
+            val hit = index.search(FloatArray(256) { if (it == want) 1f else 0f })
+            assertEquals(want, hit.indices[0])
+            assertEquals(0f, hit.distances[0], 1e-6f)
+        }
+    }
+
+    @Test fun anIndexThatCannotHelpIsRefusedWithTheReason() = inFolder { dir ->
+        fun refusal(bytes: ByteArray, dim: Int) = assertThrows(IndexConvert.Unusable::class.java) { convert(bytes, dir, dim) }.message
+        val trained = refusal(iwFl(d = 768, vectors = 0), 768)
+        assertTrue(trained, trained!!.contains("是空的") && trained.contains("added_"))
+        assertEquals("索引是 v1 的（256 维），模型是 v2 的（768 维），配不上", refusal(iwFl(d = 256), 768))
+        assertEquals("索引是 v2 的（768 维），模型是 v1 的（256 维），配不上", refusal(iwFl(d = 768), 256))
+        assertEquals("索引是 1024 维的，模型是 v2 的（768 维），配不上", refusal(iwFl(d = 1024), 768))
+        val poisoned = refusal(iwFl(d = 256) { _, _ -> Float.NaN }, 256)
+        assertTrue("装得下但搜不出东西的也不算数：$poisoned", poisoned!!.contains("搜不到"))
+        assertEquals("都不留下文件", 0, dir.list()?.size ?: 0)
+    }
+
+    @Test fun aDamagedIndexLeavesNothingBehind() = inFolder { dir ->
+        val whole = iwFl(d = 256, vectors = 16)
+        assertThrows(IllegalArgumentException::class.java) { convert(whole.copyOf(whole.size - 500), dir) }
+        assertThrows(IllegalArgumentException::class.java) { convert("not an index at all, just text".toByteArray(), dir) }
+        assertThrows("太短的也说得出原因，不是崩溃", IllegalArgumentException::class.java) { convert(ByteArray(3), dir) }
+        assertEquals(0, dir.list()?.size ?: 0)
+    }
+
+    @Test fun theFirstBytesAreEnoughToJudgeAnIndex() {
+        val head = checkNotNull(FaissImport.peek(ByteArrayInputStream(iwFl(d = 768, vectors = 12))))
+        assertEquals(listOf<Any>(true, 768, 12L), listOf(head.known, head.d, head.vectors))
+        assertFalse("读不懂的种类不下结论", checkNotNull(FaissImport.peek(ByteArrayInputStream("IxPQ".toByteArray() + ByteArray(40)))).known)
+        assertNull(FaissImport.peek(ByteArrayInputStream(ByteArray(15))))
+        assertNull(IndexConvert.mismatch(256, 1, 256))
+    }
+
+    private fun iwFl(d: Int = 8, vectors: Int = 4, metric: Int = 1, nlist: Int = 1, at: ((Int, Int) -> Float)? = null): ByteArray =
+        FaissFixture.iwFl(d, vectors, metric, nlist, at)
 }

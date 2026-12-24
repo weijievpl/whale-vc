@@ -5,6 +5,7 @@ import org.junit.Test
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.charset.Charset
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -66,6 +67,41 @@ class MiniZipTest {
             }
         } finally { f.delete() }
     }
+    // ---- T-133：别人打包的压缩包 ----
+
+    @Test fun chineseNamesFromOldToolsAreReadable() {
+        val f = File.createTempFile("minizip", ".zip")
+        try {
+            for (charset in listOf("GBK", "UTF-8")) {
+                ZipOutputStream(f.outputStream(), Charset.forName(charset)).use { z -> z.putNextEntry(ZipEntry("模型/胡桃 v2.pth")); z.write(1); z.closeEntry() }
+                MiniZip(f).use { assertEquals(charset, listOf("模型/胡桃 v2.pth"), it.names()) }
+            }
+            // WinRAR：原名是一串代号，UTF-8 名字放在附加字段里；校验值对不上的不信。
+            val raw = "____.pth".toByteArray()
+            val real = "胡桃.pth".toByteArray()
+            for ((crcOf, expected) in listOf(raw to "胡桃.pth", real to "____.pth")) {
+                val crc = CRC32().apply { update(crcOf) }.value.toInt()
+                val field = ByteBuffer.allocate(9 + real.size).order(ByteOrder.LITTLE_ENDIAN).putShort(0x7075).putShort((5 + real.size).toShort()).put(1).putInt(crc).put(real).array()
+                ZipOutputStream(f.outputStream()).use { z -> z.putNextEntry(ZipEntry("____.pth").apply { extra = field }); z.write(1); z.closeEntry() }
+                MiniZip(f).use { assertEquals(listOf(expected), it.names()) }
+            }
+        } finally { f.delete() }
+    }
+
+    @Test fun lockedEntriesShowTheirNameButRefuseToOpen() {
+        val f = zip(ZipEntry.DEFLATED, name = "胡桃.pth")
+        try {
+            val b = f.readBytes()
+            val le = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN)
+            for (at in listOf(find(b, 0x04034b50) + 6, find(b, 0x02014b50) + 8)) le.putShort(at, (le.getShort(at).toInt() or 1).toShort())
+            f.writeBytes(b)
+            MiniZip(f).use { z ->
+                assertEquals(listOf("胡桃.pth" to true), z.entries().map { it.name to it.encrypted })
+                assertEquals("压缩包有密码，请先解开再导入", assertThrows(IllegalArgumentException::class.java) { z.openStream("胡桃.pth") }.message)
+            }
+        } finally { f.delete() }
+    }
+
     @Test fun forgedTwoGiBPlusOneEntryIsRejectedAtOpenStreamBoundary() {
         val f = zip(ZipEntry.DEFLATED); try {
             val b = f.readBytes(); val cd = find(b, 0x02014b50)

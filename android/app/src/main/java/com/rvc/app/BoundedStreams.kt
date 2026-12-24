@@ -1,7 +1,17 @@
 package com.rvc.app
 
+import com.rvc.app.pthimport.PthImportCancelled
+import java.io.FilterInputStream
 import java.io.InputStream
 import java.io.OutputStream
+
+/** 读之前先看有没有取消；取消了就抛 [PthImportCancelled]。 */
+internal class CancellableInput(input: InputStream, private val isCancelled: () -> Boolean) : FilterInputStream(input) {
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        if (isCancelled()) throw PthImportCancelled()
+        return super.read(b, off, len)
+    }
+}
 
 /** 有上限的流复制：超过上限立即抛 IllegalArgumentException，避免写满存储。 */
 object BoundedStreams {
@@ -51,7 +61,7 @@ object BoundedStreams {
         if (header[0] != 0x50.toByte() || header[1] != 0x4B.toByte() ||
             header[2] != 0x03.toByte() || header[3] != 0x04.toByte()
         ) {
-            throw IllegalArgumentException(invalidHeaderMessage)
+            throw IllegalArgumentException(otherArchive(header) ?: invalidHeaderMessage)
         }
         output.write(header, 0, 4)
         var copied = 4L
@@ -65,6 +75,13 @@ object BoundedStreams {
             output.write(buffer, 0, n)
             copied += n
         }
+    }
+
+    /** 网上的模型包常见 RAR 和 7z（文件名还常常写着 .zip）：说清楚是什么、怎么办。 */
+    private fun otherArchive(header: ByteArray): String? = when {
+        header.contentEquals("Rar!".toByteArray(Charsets.US_ASCII)) -> "这是 RAR 压缩包，请先解开，再选里面的 .pth，或重新压成 ZIP"
+        header.contentEquals(byteArrayOf(0x37, 0x7A, 0xBC.toByte(), 0xAF.toByte())) -> "这是 7z 压缩包，请先解开，再选里面的 .pth，或重新压成 ZIP"
+        else -> null
     }
 
     /** 有上限地读入字节：超过上限立即抛 IllegalArgumentException。 */

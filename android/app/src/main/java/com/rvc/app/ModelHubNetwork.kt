@@ -251,6 +251,7 @@ object ModelHubNetwork {
                 allowSingleTier = true,
                 outputSampleRates = converted.outputSampleRates,
                 info = converted.info,
+                indexNote = converted.indexNote,
             )
             conversionStage = null // Registration transaction promoted the stage into roles/<vid>.
             // T-107 F1：缓存只认注册事务确认的最终角色 ID。

@@ -22,7 +22,12 @@ import com.rvc.app.inject.InjectMode
 import com.rvc.app.inject.WhaleShizukuLauncher
 import com.rvc.app.pthimport.IndexConvert
 import com.rvc.app.pthimport.PthConvert
+import com.rvc.app.pthimport.PthImportCancelled
+import com.rvc.app.pthimport.PthImportErrors
 import com.rvc.app.pthimport.PthInstall
+import com.rvc.app.pthimport.VoiceNames
+import com.rvc.app.pthimport.VoicePackage
+import com.rvc.app.pthimport.VoiceSource
 import com.rvc.app.nativeengine.NativeBaseModels
 import com.rvc.app.nativeengine.NativeModelStore
 import org.json.JSONArray
@@ -1031,7 +1036,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 val result = withContext(Dispatchers.IO) {
                     val importJob = coroutineContext[kotlinx.coroutines.Job]
                     convertAndRegisterPth(
-                        app, uri, indexUri, displayName,
+                        app, pickedVoice(app, uri, indexUri, displayName),
                         stage = { stage, pct ->
                             _downloadProgress.value = pct.coerceIn(0, 100)
                             _downloadState.value = (if (engineWasRunning) "变声运行中（导入不影响）· " else "") + stage
@@ -1066,16 +1071,38 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** 取消正在进行的本地 .pth 转换；已进入注册阶段时不再可取消。批量导入时：当前 .pth 转换立即停，已在注册 / 解包的那个做完后停。 */
+    /** 取消正在进行的本地 .pth 转换；已进入注册阶段时不再可取消。批量和压缩包导入时：当前 .pth 转换立即停，已在注册 / 解包的那个做完后停。 */
     fun cancelPthImport() {
         val batch = batchCancel
         if (batch != null) {
             batch.set(true)
-            _downloadState.value = "正在取消批量导入…"
+            _downloadState.value = "正在取消导入…"
             return
         }
         if (_pthImportCancellable.value) pthImportJob?.cancel()
     }
+
+    /** 文件选择器里选的 .pth，和（可选的）它的 .index。 */
+    private fun pickedVoice(app: Application, uri: Uri, indexUri: Uri?, displayName: String): VoiceSource = VoiceSource(
+        request = uri.toString(),
+        displayName = displayName,
+        open = { app.contentResolver.openInputStream(uri) },
+        convertIndex = indexUri?.let { index -> { dir: File, dim: Int -> IndexConvert.run(app, index, dir, dim).outputFile } },
+    )
+
+    /** 压缩包里的一个音色：模型和索引都直接从包里读。 */
+    private fun packedVoice(app: Application, uri: Uri, voice: VoicePackage.Voice): VoiceSource = VoiceSource(
+        request = "$uri!/${voice.path}",
+        displayName = "${voice.name}.pth",
+        open = { voice.open() },
+        convertIndex = voice.indexes.takeIf { it.isNotEmpty() }?.let {
+            { dir: File, dim: Int ->
+                val index = voice.indexFor(dim)
+                index.open().use { IndexConvert.runStream(app, it, index.size, dir, dim).outputFile }
+            }
+        },
+        indexNote = voice.indexNote,
+    )
 
     /**
      * 单个 .pth：转换 → （可选）关联索引 → 注册角色。必须在 IO 线程调用。
@@ -1083,16 +1110,16 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      */
     private fun convertAndRegisterPth(
         app: Application,
-        uri: Uri,
-        indexUri: Uri?,
-        displayName: String,
+        source: VoiceSource,
         stage: (String, Int) -> Unit,
         onFail: (String) -> Unit,
         isCancelled: () -> Boolean,
         onRegistering: () -> Unit,
     ): Pair<String, String?>? {
+        // 转换要一两分钟：重名的一开始就说，不等转完才发现。
+        check(RoleManager.resolveRoleDir(core.filesDir, PthConvert.cleanVoiceId(source.displayName)) == null) { PthImportErrors.ERR_VOICE_EXISTS }
         val converted = PthConvert.run(
-            app, uri, displayName,
+            app, source,
             progress = stage,
             onFail = onFail,
             preferredTier = if (_nativeTierSetting.value == "power_save") "b50" else "std",
@@ -1108,93 +1135,133 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     staging.canonicalFile.parentFile == RoleManager.rolesDir(core.filesDir).canonicalFile
                 ) staging.deleteRecursively()
             }
-            throw IllegalStateException("该音色已存在，如需更新索引请先删除后重新导入")
+            throw IllegalStateException(PthImportErrors.ERR_VOICE_EXISTS)
         }
         var index = converted.indexBin
-        var warning: String? = null
-        if (indexUri != null) {
+        var indexNote = source.indexNote
+        if (source.convertIndex != null) {
             stage("正在关联可选索引…", 97)
             val stagingDir = converted.primaryGenerator.parentFile
             if (stagingDir == null || !stagingDir.name.startsWith(".pth-stage-")) {
-                throw IllegalStateException("该音色已存在，如需更新索引请先删除后重新导入")
+                throw IllegalStateException(PthImportErrors.ERR_VOICE_EXISTS)
             }
-            runCatching { IndexConvert.run(app, indexUri, converted.vid, stagingDir).outputFile }
+            // 索引只影响像不像：它有问题时音色照装，原因记进体检身份证。
+            runCatching { source.convertIndex.invoke(stagingDir, converted.featureDim) }
                 .onSuccess { index = it }
-                .onFailure { warning = "索引未关联：${it.message ?: "格式不支持"}" }
+                .onFailure { indexNote = if (it is Exception) it.message ?: "格式不支持" else "手机内存不够，没能转换" }
         }
-        val finalId = RoleManager.registerImportedRole(core.filesDir, converted.vid, converted.generatorStd, converted.generatorB50, index, converted.sr, converted.version, true, converted.outputSampleRates, converted.info)
+        val finalId = RoleManager.registerImportedRole(core.filesDir, converted.vid, converted.generatorStd, converted.generatorB50, index, converted.sr, converted.version, true, converted.outputSampleRates, converted.info, indexNote)
         // T-107 F1：缓存只认注册事务确认的最终角色（复用 / 重名另存后的 ID）。
         converted.buildKey?.let { PthInstall.bindFinal(it, finalId) }
+        val warning = indexNote?.let { "索引未关联：$it" }
         stage("导入完成", 100)
         return finalId to warning
     }
 
     @Volatile private var batchCancel: java.util.concurrent.atomic.AtomicBoolean? = null
 
+    /** 一次能取消的导入。[cancel] 是用户按的取消；[isCancelled] 还包括页面整个关掉。 */
+    private class ImportTask(val app: Application, val cancel: java.util.concurrent.atomic.AtomicBoolean, val isCancelled: () -> Boolean)
+
+    /** 导入结束时给用户看的话；[voice] 不为空就弹出它的体检身份证。 */
+    private class ImportEnd(val message: String, val voice: String? = null)
+
     /**
-     * 批量导入：文件选择器多选的 .pth / .zip 按顺序排队转换（同一时刻只转一个，避免内存与 CPU 叠加）。
-     * 任务条显示「第 x/y 个」与总进度；单个失败只记下原因、继续下一个；取消在安全点生效。
+     * 批量导入：文件选择器多选的 .pth / .zip 按顺序排队转换（同一时刻只转一个，避免内存与 CPU 叠加）；
+     * 一起选上的 .index 按名字配给模型。任务条显示「第 x/y 个」与总进度；取消在安全点生效。
      */
     fun importBatch(uris: List<Uri>) {
         if (uris.isEmpty()) return
-        if (_downloading.value) { _importResult.value = "已有下载或导入任务正在进行"; return }
+        startImport("正在准备导入…") { task ->
+            val names = uris.map { displayNameOf(task.app, it) }
+            val indexOf = VoiceNames.pairFiles(names)
+            val queue = names.indices.filter { it !in indexOf.values }
+            val plan = BatchImportPlan(queue.map { BatchImportPlan.Item(uris[it].toString(), names[it]) })
+            installAll(plan, task, ::showProgress) { i, item, stage ->
+                val uri = uris[queue[i]]
+                when (BatchImportPlan.kindOf(item.name)) {
+                    BatchImportPlan.Kind.SKIP -> {
+                        plan.skip(i, if (item.name.trim().endsWith(".index", ignoreCase = true)) "索引要和同名的 .pth 一起选" else "不是 .pth / .zip")
+                        null
+                    }
+                    BatchImportPlan.Kind.ZIP -> installZip(task, uri, item.name, stage).asOneItem()
+                    BatchImportPlan.Kind.PTH -> installVoice(task, pickedVoice(task.app, uri, indexOf[queue[i]]?.let { uris[it] }, item.name), stage).second
+                }
+            }
+            ImportEnd(plan.summary())
+        }
+    }
+
+    /** 挨个装 [plan] 里的：单个失败只记下原因、继续下一个；取消后停在手头这个。[install] 返回要提醒用户的话。 */
+    private fun installAll(
+        plan: BatchImportPlan,
+        task: ImportTask,
+        show: (String, Int) -> Unit,
+        install: (Int, BatchImportPlan.Item, (String, Int) -> Unit) -> String?,
+    ) {
+        val cancel = task.cancel
+        for ((i, item) in plan.items.withIndex()) {
+            if (cancel.get()) break
+            if (!plan.isPending(i)) continue
+            try {
+                val note = install(i, item) { text, pct ->
+                    show(if (plan.size == 1) text else plan.stageText(i, item.name, text), plan.overallPercent(i, pct))
+                }
+                plan.ok(i, note)
+            } catch (c: java.util.concurrent.CancellationException) {
+                if (!cancel.get()) throw c
+                plan.cancelFrom(i)
+            } catch (e: Throwable) {
+                plan.fail(i, e.message ?: e.javaClass.simpleName)
+            }
+        }
+        if (cancel.get()) plan.cancelRemaining()
+    }
+
+    /** 转换并注册一个音色，返回角色 ID 和要提醒用户的话；不成功时抛出原因。 */
+    private fun installVoice(task: ImportTask, source: VoiceSource, stage: (String, Int) -> Unit): Pair<String, String?> {
+        var reason: String? = null
+        try {
+            return convertAndRegisterPth(
+                task.app, source,
+                stage = stage,
+                onFail = { reason = it },
+                isCancelled = task.isCancelled,
+                onRegistering = {},
+            ) ?: error(reason ?: "转换失败")
+        } finally {
+            PthInstall.invalidate(source.request, source.displayName)
+        }
+    }
+
+    /** 批量导入和压缩包导入的共同外壳：与别的下载、导入互斥，可以取消，收尾一定复位任务条。[work] 在 IO 线程上跑。 */
+    private fun startImport(firstStage: String, work: (ImportTask) -> ImportEnd) {
+        if (_downloading.value) {
+            _importResult.value = "已有下载或导入任务正在进行"
+            _notice.value = "已有下载或导入任务正在进行"
+            return
+        }
         val cancel = java.util.concurrent.atomic.AtomicBoolean(false)
         batchCancel = cancel
         _downloading.value = true
-        _downloadProgress.value = 0
         _pthImportCancellable.value = true
         _importResult.value = null
+        showProgress(firstStage, 0)
         val app = getApplication<Application>()
         pthImportJob = viewModelScope.launch {
-            var started: BatchImportPlan? = null
+            var end = ImportEnd("导入已取消")
             try {
-                val plan = BatchImportPlan(withContext(Dispatchers.IO) {
-                    uris.map { BatchImportPlan.Item(it.toString(), displayNameOf(app, it)) }
-                })
-                started = plan
-                withContext(Dispatchers.IO) {
+                end = withContext(Dispatchers.IO) {
                     val batchJob = coroutineContext[kotlinx.coroutines.Job]
-                    for ((i, item) in plan.items.withIndex()) {
-                        if (cancel.get()) break
-                        if (!plan.isPending(i)) continue
-                        val uri = uris[i]
-                        val kind = BatchImportPlan.kindOf(item.name)
-                        fun stage(text: String, pct: Int) {
-                            _downloadProgress.value = plan.overallPercent(i, pct)
-                            _downloadState.value = plan.stageText(i, item.name, text)
-                        }
-                        when (kind) {
-                            BatchImportPlan.Kind.SKIP -> plan.skip(i, "不是 .pth / .zip")
-                            BatchImportPlan.Kind.ZIP -> {
-                                stage("正在校验并解包…", 0)
-                                runCatching { RoleManager.importUri(app, uri, core.filesDir) }
-                                    .onSuccess { plan.ok(i) }
-                                    .onFailure { plan.fail(i, it.message ?: it.javaClass.simpleName) }
-                            }
-                            BatchImportPlan.Kind.PTH -> {
-                                var failMessage: String? = null
-                                try {
-                                    val r = convertAndRegisterPth(
-                                        app, uri, null, item.name,
-                                        stage = ::stage,
-                                        onFail = { failMessage = it },
-                                        isCancelled = { cancel.get() || batchJob?.isActive == false },
-                                        onRegistering = {},
-                                    )
-                                    if (r != null) plan.ok(i) else plan.fail(i, failMessage ?: "转换失败")
-                                } catch (c: java.util.concurrent.CancellationException) {
-                                    if (!cancel.get()) throw c
-                                    plan.cancelFrom(i)
-                                } catch (e: Throwable) {
-                                    plan.fail(i, e.message ?: e.javaClass.simpleName)
-                                } finally {
-                                    PthInstall.invalidate(uri.toString(), item.name)
-                                }
-                            }
-                        }
-                    }
-                    if (cancel.get()) plan.cancelRemaining()
+                    val task = ImportTask(
+                        app,
+                        cancel,
+                        isCancelled = { cancel.get() || batchJob?.isActive == false },
+                    )
+                    work(task)
                 }
+                refreshRoles().join()
+                end.voice?.let { showImported(it) }
             } finally {
                 batchCancel = null
                 _pthImportCancellable.value = false
@@ -1202,13 +1269,17 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 _downloading.value = false
                 _downloadProgress.value = 0
                 _downloadState.value = null
-                refreshRoles(); refreshSharedStatus()
-                val summary = started?.summary() ?: "批量导入已取消"
-                _importResult.value = summary
-                // 模型页没有常驻结果区：汇总同时走一次性提示，用户在音色库就能看到成功 / 失败明细。
-                _notice.value = summary
+                refreshSharedStatus()
+                _importResult.value = end.message
+                // 模型页没有常驻结果区：结果同时走一次性提示，用户在音色库就能看到成功 / 失败明细。
+                _notice.value = end.message
             }
         }
+    }
+
+    private fun showProgress(text: String, percent: Int) {
+        _downloadProgress.value = percent.coerceIn(0, 100)
+        _downloadState.value = text
     }
 
     private fun displayNameOf(app: Application, uri: Uri): String = runCatching {
@@ -1218,22 +1289,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
     }.getOrNull()?.takeIf { it.isNotBlank() } ?: (uri.lastPathSegment?.substringAfterLast('/') ?: "未命名文件")
 
-    /** SAF 导入角色包(content:// uri)。成功/失败经 importResult 回调。 */
+    /** 文件选择器里挑的压缩包。 */
     fun importRole(uri: Uri) {
-        viewModelScope.launch {
-            _importResult.value = null
-            val msg = try {
-                val id = withContext(Dispatchers.IO) {
-                    RoleManager.importUri(getApplication(), uri, core.filesDir)
-                }
-                refreshRoles()
-                refreshSharedStatus()
-                if (id == "shared") "共享件导入成功" else "角色导入成功: $id"
-            } catch (e: Throwable) {
-                "角色导入失败: ${e.message ?: e}"
-            }
-            _importResult.value = msg
-        }
+        importZip(uri, outside = false)
     }
 
     /**
@@ -1246,31 +1304,97 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      * `BoundedStreams.copyZipStreamBounded` 在**同一条流**里完成。
      */
     fun importExternalZip(uri: Uri) {
-        viewModelScope.launch {
-            _notice.value = "正在校验并导入模型压缩包…"
-            val msg = withContext(Dispatchers.IO) {
-                runCatching {
-                    val app = getApplication<Application>()
-                    val id = RoleManager.importUri(app, uri, core.filesDir)
-                    if (id == "shared") "共享件导入完成 ✔" else "模型导入完成：$id"
-                }.getOrElse {
-                    // 【0.5.1 热修】导入失败不能只有 UI 提示（Glass 壳此前连提示都丢了），
-                    // 必须同时留一条可查诊断，真机排障才有据可依。
-                    // 【顺手建议】URI 可能超长（content:// 带查询串），只留
-                    // scheme+host+lastPathSegment 并限长 120，避免污染诊断日志。
-                    val safeUri = runCatching {
-                        "${uri.scheme}://${uri.host ?: "?"}/${uri.lastPathSegment ?: ""}".take(120)
-                    }.getOrDefault(uri.toString().take(120))
-                    val detail = "${it.javaClass.simpleName}: ${it.message ?: ""}".take(200)
-                    android.util.Log.w("RvcViewModel", "importExternalZip failed uri=$safeUri -> $detail")
-                    RvcDiagnostics.record("外部 ZIP 导入失败 uri=$safeUri -> $detail")
-                    "导入失败：${it.message ?: it.javaClass.simpleName}"
+        importZip(uri, outside = true)
+    }
+
+    private fun importZip(uri: Uri, outside: Boolean) {
+        if (outside) _notice.value = "正在校验并导入模型压缩包…"
+        startImport("正在读取压缩包…") { task ->
+            try {
+                val result = installZip(task, uri, displayNameOf(task.app, uri), ::showProgress)
+                val only = result.ids.firstOrNull()
+                when {
+                    result.plan.size > 1 -> ImportEnd(result.plan.summary())
+                    only == null -> error(result.plan.reason(0) ?: "没有装上")
+                    only == "shared" -> ImportEnd("共享件已导入")
+                    // 从外面分享进来时用户未必在音色库，不弹窗，只提示。
+                    else -> ImportEnd("音色已导入：$only" + (result.plan.reason(0)?.let { "；$it" } ?: ""), voice = only.takeIf { !outside })
+                }
+            } catch (c: java.util.concurrent.CancellationException) {
+                if (!task.cancel.get()) throw c
+                ImportEnd("导入已取消")
+            } catch (e: Throwable) {
+                // 【0.5.1 热修】导入失败不能只有 UI 提示（Glass 壳此前连提示都丢了），
+                // 必须同时留一条可查诊断，真机排障才有据可依。
+                // 【顺手建议】URI 可能超长（content:// 带查询串），只留
+                // scheme+host+lastPathSegment 并限长 120，避免污染诊断日志。
+                val safeUri = runCatching {
+                    "${uri.scheme}://${uri.host ?: "?"}/${uri.lastPathSegment ?: ""}".take(120)
+                }.getOrDefault(uri.toString().take(120))
+                val detail = "${e.javaClass.simpleName}: ${e.message ?: ""}".take(200)
+                android.util.Log.w("RvcViewModel", "importExternalZip failed uri=$safeUri -> $detail")
+                RvcDiagnostics.record("外部 ZIP 导入失败 uri=$safeUri -> $detail")
+                ImportEnd("导入失败：${(e.message ?: e.javaClass.simpleName).removePrefix("导入失败：")}")
+            }
+        }
+    }
+
+    /** 装完一个压缩包：[ids] 是装好的角色，[plan] 是里面每一个的成败。 */
+    private class ZipResult(val ids: List<String>, val plan: BatchImportPlan) {
+        /** 整个压缩包在批量清单里只占一行：有没装上的就算失败，抛出原因；都装上了就返回要提醒的话。 */
+        fun asOneItem(): String? {
+            val remarks = if (plan.size == 1) plan.reason(0) else plan.remarks().joinToString("，").ifEmpty { null }
+            if (ids.size == plan.size) return remarks
+            error(if (plan.size == 1) remarks ?: "没有装上" else "里面 ${plan.size} 个装上了 ${ids.size} 个，$remarks")
+        }
+    }
+
+    /**
+     * 一个压缩包：鲸变自己的角色包、共享件照原来的办法装；别的当成装着 .pth / .index 的普通压缩包，里面的音色一个个转换。
+     * 必须在 IO 线程调用。整个包都不能用时抛出原因。
+     */
+    private fun installZip(task: ImportTask, uri: Uri, name: String, stage: (String, Int) -> Unit): ZipResult {
+        stage("正在读取压缩包…", 0)
+        val ids = ArrayList<String>()
+        val plan = RoleManager.importUri(task.app, uri, core.filesDir, task.isCancelled) { zip ->
+            if (RoleManager.isRolePackage(zip)) {
+                stage("正在校验并解包…", 0)
+                ids += RoleManager.importZipFile(zip, core.filesDir)
+                BatchImportPlan(listOf(BatchImportPlan.Item(uri.toString(), name))).apply { ok(0) }
+            } else {
+                // 同一时刻只有一个导入，用固定的文件夹：上次中途被杀掉留下的，这次开头就清了。
+                val work = File(task.app.cacheDir, "zipimport")
+                try {
+                    work.deleteRecursively()
+                    check(work.isDirectory || work.mkdirs()) { "无法创建临时文件夹" }
+                    VoicePackage.open(zip, name, work, task.isCancelled).use { pack -> installPackage(task, uri, pack, stage, ids) }
+                } finally {
+                    work.deleteRecursively()
                 }
             }
-            refreshRoles()
-            refreshSharedStatus()
-            _notice.value = msg
         }
+        if (ids.isEmpty() && task.cancel.get()) throw PthImportCancelled()
+        return ZipResult(ids, plan)
+    }
+
+    private fun installPackage(task: ImportTask, uri: Uri, pack: VoicePackage, stage: (String, Int) -> Unit, ids: MutableList<String>): BatchImportPlan {
+        val plan = BatchImportPlan(pack.items.map { BatchImportPlan.Item(it.path, it.name) })
+        installAll(plan, task, stage) { i, _, report ->
+            when (val item = pack.items[i]) {
+                is VoicePackage.Broken -> error(item.reason)
+                is VoicePackage.Pack -> {
+                    report("正在校验并解包…", 0)
+                    ids += RoleManager.importZipFile(item.file, core.filesDir)
+                    null
+                }
+                is VoicePackage.Voice -> {
+                    val (id, note) = installVoice(task, packedVoice(task.app, uri, item), report)
+                    ids += id
+                    note
+                }
+            }
+        }
+        return plan
     }
 
     // ---------------- 离线音频/视频文件变声（借鉴 mobile-rvc，免 Root） ----------------

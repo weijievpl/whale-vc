@@ -177,8 +177,8 @@ class RvcComposeActivity : ComponentActivity() {
                     ?.use { c -> if (c.moveToFirst()) c.getString(0).orEmpty() else "" }.orEmpty()
             }.getOrDefault("")
             if (mime.isNotEmpty() && mime !in setOf("application/zip", "application/x-zip-compressed", "application/octet-stream") &&
-                !name.endsWith(".zip", ignoreCase = true)) {
-                vm.postNotice("只支持 ZIP 音色包")
+                !name.endsWith(".zip", ignoreCase = true) && !name.endsWith(".pth", ignoreCase = true)) {
+                vm.postNotice("只支持 ZIP 压缩包和 .pth 模型")
                 return
             }
             vm.importExternalZip(zipUri)

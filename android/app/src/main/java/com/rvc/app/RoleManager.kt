@@ -6,6 +6,8 @@ import android.net.Uri
 import android.util.Log
 import org.json.JSONObject
 import java.io.File
+import com.rvc.app.pthimport.IndexConvert
+import com.rvc.app.pthimport.MiniZip
 import com.rvc.app.pthimport.ModelPassport
 import com.rvc.app.pthimport.PthImport
 import com.rvc.app.pthimport.PthInstall
@@ -626,6 +628,10 @@ object RoleManager {
 
     /** 从 SAF content:// 导入 shared.zip 或 role.zip;返回 model_id(shared 返回 "shared")。 */
     fun importUri(context: Context, uri: Uri, filesDir: File): String =
+        importUri(context, uri, filesDir) { zip -> importZipFile(zip, filesDir) }
+
+    /** 把选中的压缩包拷成临时文件交给 [install]。来源的流只开一次、拷完就关，之后慢慢装也不占着它。 */
+    internal fun <T> importUri(context: Context, uri: Uri, filesDir: File, isCancelled: () -> Boolean = { false }, install: (File) -> T): T =
         withIncoming(filesDir) { tmp ->
             // 【A2】部分第三方 provider 的 SIZE 元查询会抛 SecurityException /
             // UnsupportedOperationException；元查询只是优化提示，失败不应阻断导入——
@@ -641,15 +647,20 @@ object RoleManager {
             context.contentResolver.openInputStream(uri)?.use { input ->
                 tmp.outputStream().buffered().use { output ->
                     BoundedStreams.copyZipStreamBounded(
-                        input,
+                        CancellableInput(input, isCancelled),
                         output,
                         SafeZipInstaller.MAX_ARCHIVE_BYTES,
                         "ZIP 压缩文件超过 2 GiB 导入上限",
                     )
                 }
             } ?: error("无法打开所选文件")
-            importZipFile(tmp, filesDir)
+            install(tmp)
         }
+
+    /** 最外层有 manifest.json 的，是鲸变自己的角色包或共享件；别的当成装着 .pth / .index 的普通压缩包。 */
+    internal fun isRolePackage(zip: File): Boolean =
+        runCatching { MiniZip(zip).use { z -> z.entries().any { it.name == "manifest.json" } } }
+            .getOrElse { runCatching { readManifest(zip) }.isSuccess }
 
     /** 借一个临时包给 [block] 用。用完就删；用着的时候残留清理不会碰它（安装的第一步就是清残留）。 */
     internal fun <T> withIncoming(filesDir: File, block: (File) -> T): T {
@@ -737,8 +748,9 @@ object RoleManager {
         /** P0：生成器文件名 → 输出采样率（导入干跑实测）；写入 manifest 的 output_sr，空则不写。 */
         outputSampleRates: Map<String, Int> = emptyMap(),
         info: PthImport.Info? = null,
+        indexNote: String? = null,
     ): String = registerImportedRoleDetailed(
-        filesDir, vid, generatorStd, generatorB50, indexBin, sr, version, allowSingleTier, outputSampleRates, info,
+        filesDir, vid, generatorStd, generatorB50, indexBin, sr, version, allowSingleTier, outputSampleRates, info, indexNote,
     ).id
 
     /**
@@ -757,6 +769,8 @@ object RoleManager {
         outputSampleRates: Map<String, Int> = emptyMap(),
         /** T-133：原模型的结构，记进 manifest 供「模型体检身份证」显示。 */
         info: PthImport.Info? = null,
+        /** T-133：附带的索引没用上的原因，同样记进 manifest。 */
+        indexNote: String? = null,
     ): RoleRegistrationPolicy.Registration = synchronized(recoveryLock) {
         ArchivePathSafety.validateModelId(vid)
         var generators = listOfNotNull(generatorStd, generatorB50)
@@ -809,7 +823,7 @@ object RoleManager {
             indexBin.parentFile?.canonicalFile == staging.canonicalFile -> indexBin
             else -> {
                 require(indexBin.isFile && indexBin.length() > 0) { "索引文件无效：${indexBin.name}" }
-                File(staging, "${targetId}_stream_index.bin").also { target ->
+                File(staging, IndexConvert.FILE_NAME).also { target ->
                     indexBin.inputStream().use { input -> target.outputStream().use { output -> input.copyTo(output, 64 * 1024) } }
                     require(target.length() == indexBin.length()) { "索引拷贝不完整" }
                 }
@@ -821,7 +835,7 @@ object RoleManager {
                 put("model_id", targetId); put("name", targetId); put("author", "第三方（端上直导）")
                 put("license", "第三方模型，使用前请确认授权"); put("runtime", "stream-qdq")
                 put("rvc_version", version); put("sr", sr)
-                info?.let { put(ModelPassport.KEY, ModelPassport.record(it)) }
+                info?.let { put(ModelPassport.KEY, ModelPassport.record(it, indexNote)) }
                 generatorStd?.let { put("generator", it.name) }
                 generatorB50?.let { put("generator_b50", it.name) }
                 if (stagedIndex != null) put("index", stagedIndex.name)

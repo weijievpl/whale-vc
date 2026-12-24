@@ -13,12 +13,26 @@ package com.rvc.app.pthimport
 
 import ai.onnxruntime.OrtEnvironment
 import android.content.Context
-import android.net.Uri
 import android.os.StatFs
 import com.rvc.app.ArchivePathSafety
 import com.rvc.app.PthImportProgress
 import java.io.File
+import java.io.InputStream
 import java.nio.file.Files
+
+/** T-133：一个待导入的音色，来自文件选择器，或者压缩包里的一项。 */
+internal class VoiceSource(
+    /** 在导入缓存里对号用，不显示。 */
+    val request: String,
+    /** 文件名，角色名由它而来。 */
+    val displayName: String,
+    /** 打开模型，只会调用一次；打不开时为 null。 */
+    val open: () -> InputStream?,
+    /** 把配对的索引转换进给定的文件夹，第二个参数是模型的特征维度；没有索引时为 null。 */
+    val convertIndex: ((File, Int) -> File)? = null,
+    /** 本来有索引、却没法配给它的原因。 */
+    val indexNote: String? = null,
+)
 
 data class PthImportResult(
     val vid: String,
@@ -33,7 +47,12 @@ data class PthImportResult(
     val buildKey: BuildKey? = null,
     /** T-133：原模型的结构，注册时记进 manifest，见 [ModelPassport]。 */
     val info: PthImport.Info? = null,
+    /** T-133：附带的索引没用上的原因，注册时一起记下来。 */
+    val indexNote: String? = null,
 ) {
+    /** 特征维度：v1 是 256，v2 是 768。 */
+    val featureDim: Int get() = PthConvert.featureDim(version)
+
     init { require(generatorStd != null || generatorB50 != null) { "至少要有一个生成器档位" } }
     val primaryGenerator: File get() = generatorStd ?: generatorB50 ?: error("至少要有一个生成器档位")
 }
@@ -47,10 +66,12 @@ object PthConvert {
         return TemplateFit.problem(info)
     }
 
-    fun run(
+    internal fun featureDim(version: String): Int = if (version == "v2") 768 else 256
+
+    /** 只转换模型；[VoiceSource.convertIndex] 由调用方在注册前执行。 */
+    internal fun run(
         ctx: Context,
-        uri: Uri,
-        displayName: String,
+        source: VoiceSource,
         progress: (String, Int) -> Unit,
         onFail: (String) -> Unit,
         preferredTier: String = "std",
@@ -58,8 +79,8 @@ object PthConvert {
         isCancelled: () -> Boolean = { false },
     ): PthImportResult? {
         require(preferredTier == "std" || preferredTier == "b50") { "preferredTier 必须为 std 或 b50" }
-        return runOnce(ctx, uri.toString(), displayName, progress, onFail, preferredTier, buildBothTiers, indexFile = null, isCancelled = isCancelled) { output ->
-            ctx.applicationContext.contentResolver.openInputStream(uri)?.use { input ->
+        return runOnce(ctx, source.request, source.displayName, progress, onFail, preferredTier, buildBothTiers, indexFile = null, isCancelled = isCancelled) { output ->
+            source.open()?.use { input ->
                 copyCancellable(input, output, isCancelled)
                 true
             } ?: false
@@ -86,6 +107,7 @@ object PthConvert {
      * indexFile 非 null 时在同一 staged 暂存目录内经 IndexConvert.runFile 转换并填入
      * PthImportResult.indexBin；index 转换失败 = 整单失败（onFail + 清理 staged），
      * 绝不静默丢 index（与 SAF 路径的 warning 语义不同，SAF 路径不变）。
+     * T-133：索引本身没问题、只是对这个模型没用（空的、另一代的）时音色照装，原因写进 PthImportResult.indexNote。
      */
     fun runFiles(
         ctx: Context,
@@ -237,7 +259,7 @@ object PthConvert {
             val info = PthImport.info(pth)
             checkAdmissible(info)?.let { fail(it) }
             val base = TemplateFit.base(info.version, info.sr)
-            val emb = if (info.version == "v2") 768 else 256
+            val emb = featureDim(info.version)
             progress("体检完成：${ModelPassport.of(info).brief()}", 10)
             val kit = PthTemplateKit.extractNeeded(ctx, base, File(work, "kit"))
                 ?: fail("模板缺失：$base（请确认 assets/pthkit.zip 完整）")
@@ -299,12 +321,16 @@ object PthConvert {
                 outputs[tier] = out
                 if (tier == "std") System.gc()
             }
+            var indexNote: String? = null
             val indexBin = if (indexFile == null) {
                 null
             } else {
                 progress("正在转换索引…", 97)
                 try {
-                    IndexConvert.runFile(ctx, indexFile, vid, staged).outputFile
+                    IndexConvert.runFile(ctx, indexFile, staged, emb).outputFile
+                } catch (useless: IndexConvert.Unusable) {
+                    indexNote = useless.message
+                    null
                 } catch (e: Exception) {
                     fail("索引转换失败：${PthImportErrors.userMessage(e)}")
                 }
@@ -319,6 +345,7 @@ object PthConvert {
                 indexBin = indexBin,
                 outputSampleRates = outputRates,
                 info = info,
+                indexNote = indexNote,
             )
         }
     }

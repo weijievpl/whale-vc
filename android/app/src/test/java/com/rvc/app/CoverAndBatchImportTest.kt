@@ -164,6 +164,18 @@ class CoverAndBatchImportTest {
         assertTrue(text.contains("已取消 1 个"))
     }
 
+    @Test fun successWithARemarkIsStillSuccessButGetsMentioned() {
+        val plan = BatchImportPlan(List(3) { BatchImportPlan.Item("k$it", "v$it.pth") })
+        plan.ok(0)
+        plan.ok(1, "索引未关联：索引是空的")
+        plan.ok(2)
+        assertEquals("批量导入结束：成功 3/3 个\n提醒 1 个：v1.pth（索引未关联：索引是空的）", plan.summary())
+        assertEquals(listOf("提醒 1 个：v1.pth（索引未关联：索引是空的）"), plan.remarks())
+        assertEquals(listOf(null, "索引未关联：索引是空的"), listOf(plan.reason(0), plan.reason(1)))
+        val fine = BatchImportPlan(listOf(BatchImportPlan.Item("k", "v.pth"))).apply { ok(0) }
+        assertEquals("都顺利就不多说", emptyList<String>(), fine.remarks())
+    }
+
     @Test fun batchImportRunsOneAtATimeKeepsGoingOnFailureAndIsCancellable() {
         val vm = src("RvcViewModel.kt")
         val batch = vm.substringAfter("fun importBatch(uris: List<Uri>) {").substringBefore("private fun displayNameOf(")

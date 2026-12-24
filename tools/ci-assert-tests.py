@@ -200,7 +200,8 @@ import xml.etree.ElementTree as ET
 # T-133 PR 1: pitchless and MRF HiFi-GAN models share the shipped templates, structure decides the rate, exact refusals (+10 = 2377); only increase.
 # T-133 PR 2: model ID card - what it says, what it leaves out, manifest round trip, idle parameters (+9 = 2386); only increase.
 # T-133 fix: a ZIP picked or shared on the phone is no longer deleted by the cleanup that runs before installing it (+2 = 2388); only increase.
-DEFAULT_MIN_TESTS = 2388
+# T-133 PR 3: ZIP import - nested archives, GBK names, model/index pairing, ASCII index file, index checked before use (+25 = 2413); only increase.
+DEFAULT_MIN_TESTS = 2413
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

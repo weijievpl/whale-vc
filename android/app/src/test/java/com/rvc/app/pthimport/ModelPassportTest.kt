@@ -101,6 +101,26 @@ class ModelPassportTest {
         }
     }
 
+    @Test fun anIndexThatWasNotUsedIsExplainedOnTheCard() {
+        val filesDir = createTempDirectory("passport").toFile()
+        try {
+            val roles = RoleManager.rolesDir(filesDir)
+            val std = File(File(roles, ".pth-stage-solo").apply { mkdirs() }, "solo_stream_qdq.onnx").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+            val reason = checkNotNull(IndexConvert.mismatch(256, 9, 768))
+            RoleManager.registerImportedRole(filesDir, "solo", std, null, null, 48_000, "v2", true, info = plain, indexNote = reason)
+            val out = LinkedHashMap<String, RoleInfo>()
+            RoleManager.scanPackagedRoles(roles, out) { why -> fail(why) }
+            val row = checkNotNull(out.getValue("solo").passport).rows().single { it.label == "检索索引" }
+            assertEquals(listOf("没用上", reason), listOf(row.value, row.note))
+        } finally {
+            filesDir.deleteRecursively()
+        }
+        fun row(p: ModelPassport) = p.rows().single { it.label == "检索索引" }.value
+        assertEquals("没带索引和没用上是两回事", "没有", row(full.copy(indexVectors = 0)))
+        assertEquals("有索引时不显示旧原因", "10,000 条", row(full.copy(indexNote = "旧原因")))
+        assertEquals("过长的原因截断，不撑大清单文件", 120, ModelPassport.record(plain, "长".repeat(500)).getString("index_note").length)
+    }
+
     @Test fun voicesWithoutARecordShowOnlyWhatIsCertain() {
         val dir = File(".")
         fun manifest(sr: Int = 32_000, version: Any = 2) = JSONObject().put("runtime", "stream-qdq").put("rvc_version", version).put("sr", sr)
