@@ -220,9 +220,10 @@ class PitchSyncSolaTest {
                 val period = RATE / f0[b * BLOCK + FADE / 2]
                 fun search(half: Int) = WhaleHotPath.nativeSolaSplice(prior, start, y, made, gainIn, powerIn, powerOut, BLOCK, half, true)
                 fun within(cycle: Double) = min(HALF, ceil(cycle * 0.55).toInt())
+                var alike: Double? = null
                 val from = System.nanoTime()
                 shift = when (method) {
-                    Method.OLD -> spliceTheOldWay(prior, start, y, made)
+                    Method.OLD -> spliceTheOldWay(prior, start, y, made).let { (move, best) -> alike = best; move }
                     Method.STANDARD -> search(HALF)
                     Method.PERIOD -> search(within(period))
                     Method.OCTAVE_UP -> search(within(period / 2))
@@ -231,7 +232,7 @@ class PitchSyncSolaTest {
                 score.micros += (System.nanoTime() - from) / 1e3
                 check(shift in -HALF..HALF) { "C++ 拒绝了合法输入" }
                 score.moves += abs(shift) / 48.0
-                score.likeness += likeness(prior, start, y, shift)
+                score.likeness += alike ?: likeness(prior, start, y, shift)
                 made.copyInto(out, b * BLOCK)
             }
             return out
@@ -244,8 +245,11 @@ class PitchSyncSolaTest {
             return NativeSola.correlation(prior.copyOfRange(a, a + FADE), y.copyOfRange(b, b + FADE), FADE)
         }
 
-        /** 修正前的取法：往回挪时，接缝前的样本取自上一块前视的末尾，比该取的位置晚约 50 ms。 */
-        fun spliceTheOldWay(prior: FloatArray, start: Int, y: FloatArray, out: FloatArray): Int {
+        /**
+         * 修正前的取法：往回挪时，接缝前的样本取自上一块前视的末尾，比该取的位置晚约 50 ms。
+         * 返回位移，以及它自己叠在一起的那两段有多像（和修正后叠的不是同一段，不能用 [likeness] 量）。
+         */
+        fun spliceTheOldWay(prior: FloatArray, start: Int, y: FloatArray, out: FloatArray): Pair<Int, Double> {
             fun now(k: Int) = if (k >= 0) y[k] else prior[BLOCK + AHEAD + k]
             var best = -2.0
             var shift = 0
@@ -273,7 +277,7 @@ class PitchSyncSolaTest {
                 val fall = equalGain * (1 - gainIn[i]) + (1 - equalGain) * powerOut[i]
                 out[i] = prior[start + i] * fall + out[i] * rise
             }
-            return shift
+            return shift to best
         }
 
         /**
