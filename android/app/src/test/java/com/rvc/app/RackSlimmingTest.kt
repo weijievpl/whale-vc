@@ -61,7 +61,7 @@ class RackSlimmingTest {
         assertTrue(denoise.contains("else \"关\""))
         assertTrue("关掉降噪就没有环境音可留", denoise.contains("enabled = usable,"))
         assertTrue("下载归 ViewModel 管，切段、换页都不中断", src("RvcViewModel.kt").contains("val denoise = DenoiseControl(viewModelScope, core)"))
-        assertTrue(panel.contains("DenoiseCard(vm.denoise, scope, notify)"))
+        assertTrue(panel.contains("DenoiseCard(it.denoise, scope, notify)"))
     }
 
     // ---------- 伴奏 ----------
