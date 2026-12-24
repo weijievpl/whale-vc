@@ -66,7 +66,11 @@ class ScenePresetsTest {
     @Test
     fun presetsApplyInOneShotAndVoiceHintsNeedAnExplicitTap() {
         val vm = src("RvcViewModel.kt")
-        val apply = vm.substringAfter("fun applyRackPreset(preset: EchidnaRackPresets.Preset) {").substringBefore("\n    }\n")
+        val preset = vm.substringAfter("fun applyRackPreset(preset: EchidnaRackPresets.Preset) {").substringBefore("\n    }\n")
+        assertTrue("预设经校验后整台写入，直通预设关掉总开关",
+            preset.contains("writeRack(EchidnaRackPresets.safeParams(preset).copy(masterEnabled = preset.id != EchidnaRackPresets.Id.BYPASS))"))
+        assertFalse("套用机架预设不碰音色参数", preset.contains("setDebug"))
+        val apply = vm.substringAfter("private fun writeRack(p: EchidnaRack.Params) {").substringBefore("\n    }\n")
         assertTrue(apply.contains("_reverbOn.value = p.reverbOn") && apply.contains("_deesserThresholdDb.value = p.deesserThresholdDb"))
         assertEquals("只发布一次配置", 1, Regex(Regex.escape("publishRackConfiguration()")).findAll(apply).count())
         assertFalse("套用机架预设不碰音色参数", apply.contains("setDebug"))

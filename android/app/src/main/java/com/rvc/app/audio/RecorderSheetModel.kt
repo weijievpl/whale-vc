@@ -81,9 +81,9 @@ class WaveformRing(val capacity: Int = 512) {
 }
 
 object VoiceCalibrationLevel {
-    /** 一格波形 = 40ms（16kHz 下 640 样本），每秒 25 格。 */
+    /** 一格波形 = 40ms（48kHz 下 1920 样本），每秒 25 格。 */
     const val CHUNK_MS = 40
-    const val CHUNK_SAMPLES = 640
+    const val CHUNK_SAMPLES = 1_920
     const val FLOOR_DB = -60f
     const val MIN_BAR = 0.06f
 

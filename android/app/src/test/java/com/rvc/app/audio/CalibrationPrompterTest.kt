@@ -26,7 +26,8 @@ class CalibrationPrompterTest {
         assertNull("未开始也能预览", idle.mode)
         assertEquals("今天天气挺不错的，我用平时最舒服的声音试试这套变声自不自然。", idle.text)
         assertEquals("点下方按钮开始 · 共 5 秒", CalibrationPrompter.countdownLabel(idle, 0L))
-        assertEquals("准备…看清这句再开口", CalibrationPrompter.countdownLabel(CalibrationPrompter.quick(Phase.PREPARE), 0L))
+        assertEquals("第一段先听房间，请人别出声", "先别出声，听一下房间有多吵", CalibrationPrompter.countdownLabel(CalibrationPrompter.quick(Phase.PREPARE), 0L))
+        assertEquals("准备…看清这句再开口", CalibrationPrompter.countdownLabel(CalibrationPrompter.fine(1, Phase.PREPARE), 0L))
         val cue = CalibrationPrompter.quick(Phase.RECORDING, startedAtMs = 10_000L)
         assertEquals(CalibrationPrompter.QUICK_TEXT, cue.text)
         assertEquals("还剩 5 秒", CalibrationPrompter.countdownLabel(cue, 10_000L))
@@ -105,7 +106,7 @@ class CalibrationPrompterTest {
         assertEquals("1/4 · 平常聊天", CalibrationPrompter.segmentTag(CalibrationPrompter.fine(0, Phase.RECORDING)))
         assertEquals("快标 · 5 秒", CalibrationPrompter.segmentTag(CalibrationPrompter.quick(Phase.RECORDING)))
         val capture = src("VoiceCalibrationCapture.kt")
-        assertTrue("每 640 样本报一次电平，取消即抛出",
+        assertTrue("每 40 ms 报一次电平，取消即抛出",
             capture.contains("com.rvc.app.audio.VoiceCalibrationLevel.CHUNK_SAMPLES") && capture.contains("if(isCancelled()) throw java.util.concurrent.CancellationException("))
     }
 }

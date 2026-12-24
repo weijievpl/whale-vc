@@ -210,7 +210,8 @@ import xml.etree.ElementTree as ET
 # T-134 (2): the blend runs in the engine behind a default-off switch, wiring, switching and failure tests (+8 = 2474); only increase.
 # T-134 (3): SOLA keeps the previous block playing when it moves backwards; pitch-synchronous search measured against it and not adopted (+3 = 2477); only increase.
 # T-135: early process notes archived under docs/archive, repository layout guards (+3 = 2480); only increase.
-DEFAULT_MIN_TESTS = 2480
+# T-135 3-second tuning advice: gate threshold checked against the shipped C++ gate, flavours, take denoiser alignment (+14 = 2494); only increase.
+DEFAULT_MIN_TESTS = 2494
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

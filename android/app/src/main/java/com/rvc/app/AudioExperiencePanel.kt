@@ -104,7 +104,6 @@ import top.yukonga.miuix.kmp.basic.Text
 @Composable
 internal fun AudioExperiencePanel(
     modifier: Modifier = Modifier,
-    onApplyCalibration: (VoiceAutoCalibrator.Plan) -> Unit = {},
     live: Boolean = false,
     vm: RvcViewModel? = null,
     cards: Set<AudioCardKey> = AudioCardKey.entries.toSet(),
@@ -120,7 +119,7 @@ internal fun AudioExperiencePanel(
     ) {
         if (AudioCardKey.SOUNDBOARD in cards) SoundboardCard(scope, notify)
         if (AudioCardKey.DENOISE in cards) vm?.let { DenoiseCard(it.denoise, scope, notify) }
-        if (AudioCardKey.CALIBRATION in cards) CalibrationCard(live, vm, scope, onApplyCalibration, notify)
+        if (AudioCardKey.CALIBRATION in cards) CalibrationCard(live, vm, scope, notify)
         if (AudioCardKey.VINYL in cards) BackingTrackCard(live, scope)
         if (AudioCardKey.SYSTEM_PLAYER in cards) SystemPlayerCard()
     }
@@ -398,7 +397,6 @@ private fun CalibrationCard(
     live: Boolean,
     vm: RvcViewModel?,
     scope: CoroutineScope,
-    onApplyPlan: (VoiceAutoCalibrator.Plan) -> Unit,
     onMessage: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -480,8 +478,7 @@ private fun CalibrationCard(
     if (recorderOpen) CalibrationRecorderSheet(
         vm = vm,
         canCalibrate = !live,
-        targetCenterHz = targetHz ?: RackGuidePolicy.DEFAULT_TARGET_HZ,
-        onApplyPlan = onApplyPlan,
+        targetCenterHz = targetHz,
         onDismiss = { recorderOpen = false },
     )
 }

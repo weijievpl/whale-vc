@@ -3819,9 +3819,12 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      * 只改机架参数；场景预设的推荐音色参数由 [applyScenePreset] 在用户点选时一并写入（[applyVoiceHint]）。
      */
     fun applyRackPreset(preset: EchidnaRackPresets.Preset) {
-        val p = EchidnaRackPresets.safeParams(preset)
-        val enabled = preset.id != EchidnaRackPresets.Id.BYPASS
-        _rackEnabled.value = enabled
+        writeRack(EchidnaRackPresets.safeParams(preset).copy(masterEnabled = preset.id != EchidnaRackPresets.Id.BYPASS))
+    }
+
+    /** 整台机架一次写好：先写全部状态与偏好，只发布一次配置。 */
+    private fun writeRack(p: EchidnaRack.Params) {
+        _rackEnabled.value = p.masterEnabled
         _highpassOn.value = p.highpassOn
         _highpassHz.value = p.highpassHz
         _gateOn.value = p.gateOn
@@ -3838,7 +3841,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _deesserOn.value = p.deesserOn
         _deesserThresholdDb.value = p.deesserThresholdDb
         val edit = core.prefs.edit()
-            .putBoolean("rack_enabled", enabled)
+            .putBoolean("rack_enabled", p.masterEnabled)
             .putBoolean("rack_hpf_on", p.highpassOn).putFloat("rack_hpf_hz", p.highpassHz)
             .putBoolean("rack_gate_on", p.gateOn).putFloat("rack_gate_th", p.gateThresholdDb).putFloat("rack_gate_rel", p.gateReleaseMs)
             .putBoolean("rack_eq_on", p.eqOn)
@@ -3856,7 +3859,41 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         setDebugIdx(String.format(java.util.Locale.US, "%.2f", hint.indexRate))
         setDebugProt(String.format(java.util.Locale.US, "%.2f", hint.protect))
         setDebugRms(String.format(java.util.Locale.US, "%.2f", hint.rmsMix))
-        _notice.value = "已套用推荐的检索 / 保护 / 包络；移调请用「念 3 秒自动校准」按你的声音计算"
+        _notice.value = "已套用推荐的检索 / 保护 / 包络；移调在声纹标定的「3 秒建议」里按你的声音算"
+    }
+
+    /** 录声纹与实时变声用同一路麦克风，量出来的电平才对得上。 */
+    internal fun captureSource(): Int = core.captureAudioSource()
+
+    /**
+     * T-135：3 秒调参建议。[quiet] 是没人说话时的房间，[talk] 是念的那一段（都是 48 kHz）。
+     * 先过一遍实时变声正在用的降噪，量到的才是噪声门真正听见的；要跑模型，在后台线程上调用。
+     */
+    internal fun tuningAdvice(quiet: FloatArray, talk: FloatArray, userHz: Float, targetHz: Float): com.rvc.app.audio.TuningAdvisor.Advice {
+        val level = core.denoiseLevel()
+        val model = if (level == DenoiseLevel.AI) com.rvc.app.nativeengine.NativeModelStore().resolveGtcrn(core.filesDir) else null
+        val heard = TakeDenoiser.clean(level, model, quiet + talk)
+        val role = _currentRoleId.value
+        return com.rvc.app.audio.TuningAdvisor.advise(
+            com.rvc.app.audio.TuningAdvisor.listen(heard, quiet.size),
+            userHz, targetHz, modelKind(role), pitched(role), tailsCut = core.tailGateEnabled(), aiDenoise = model != null,
+        )
+    }
+
+    /** 现在这套调法。套用别的之前先记下来，好撤回。 */
+    internal fun currentTuning(): com.rvc.app.audio.Tuning =
+        params().let { com.rvc.app.audio.Tuning(it.key, it.idx, it.prot, it.rms, it.formant, rackParams()) }
+
+    /** 整套换上：音色参数与机架各只发布一次，正在变声也不用停。 */
+    internal fun applyTuning(t: com.rvc.app.audio.Tuning) {
+        t.pitch?.let { _debugKey.value = it.toString() }
+        _debugIdx.value = VoiceParamText.format(t.index)
+        _debugProt.value = VoiceParamText.format(t.protect)
+        _debugRms.value = VoiceParamText.format(t.rms)
+        _debugFormant.value = VoiceParamText.format(t.formant, 1)
+        persistParams()
+        onVoiceParamsChanged()
+        writeRack(t.rack)
     }
 
     /** 【声学 B4】最近一次 3 秒校准结果（三步引导用；只在内存里，不保存录音）。 */
@@ -4130,11 +4167,6 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _debugFormant.value = VoiceParamText.format(com.rvc.app.nativeengine.VoiceParamDefaults.FORMANT, 1)
         persistParams()
         onVoiceParamsChanged()
-    }
-    fun applyVoiceCalibration(plan: VoiceAutoCalibrator.Plan) {
-        setDebugKey(plan.pitchShift.toString())
-        setDebugIdx("%.2f".format(java.util.Locale.US,plan.indexRate))
-        setDebugProt("%.2f".format(java.util.Locale.US,plan.protect))
     }
     fun setDebugF0(v: String) { _debugF0.value = v; onParamsChanged() }
     fun setDebugBrightness(v: Int) { _debugBrightness.value = v; onParamsChanged() }

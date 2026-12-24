@@ -18,6 +18,7 @@ object RackGuidePolicy {
     enum class Apply { RACK_ONLY, RACK_AND_VOICE }
 
     const val GUIDE_TEXT = "先建 5 秒个人声纹，自动算好移调参数 →"
+    const val TUNE_TEXT = "挑不准？念 3 秒，按你的声音和房间配一套 →"
     const val CUSTOM_BADGE = "自定义"
     /** 当前模型没有参考音高时录音机按女声中心 210Hz 出方案（与声纹卡默认一致）。 */
     const val DEFAULT_TARGET_HZ = 210
