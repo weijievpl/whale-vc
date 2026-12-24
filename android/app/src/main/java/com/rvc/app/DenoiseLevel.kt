@@ -1,0 +1,77 @@
+/*
+ * Copyright (C) 2026 WhaleVC contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+package com.rvc.app
+
+import com.rvc.app.nativeengine.GtcrnDenoiser
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** 降噪档位（T-130）。存的是用户的选择；AI 档没有模型或跑不动时，真正在跑的是轻度。 */
+enum class DenoiseLevel(val pref: String, val label: String) {
+    OFF("off", "关闭"),
+    LIGHT("light", "轻度"),
+    AI("ai", "AI");
+
+    companion object {
+        const val KEY = "denoise_level"
+
+        /** 没选过时用 AI 档。[lightWasOn] 是旧版那个只有开和关的降噪开关：关掉过的人保持关闭。 */
+        fun saved(value: String?, lightWasOn: Boolean): DenoiseLevel =
+            entries.firstOrNull { it.pref == value } ?: if (lightWasOn) AI else OFF
+    }
+}
+
+enum class DenoiseModel { UNKNOWN, MISSING, READY }
+
+/** 界面要看的全部：选了哪一档、AI 模型在不在、下到哪了（null = 没在下）、尾音收口开没开。 */
+data class DenoiseState(
+    val level: DenoiseLevel,
+    val tailGate: Boolean = true,
+    val model: DenoiseModel = DenoiseModel.UNKNOWN,
+    val percent: Int? = null,
+) {
+    val offersDownload: Boolean get() = level == DenoiseLevel.AI && model == DenoiseModel.MISSING
+
+    /** 档位下面那一行，说清此刻真正在跑的是什么。 */
+    fun note(gaveUp: Boolean): String = when (level) {
+        DenoiseLevel.OFF -> "不处理，房间里的杂音会一起进变声"
+        DenoiseLevel.LIGHT -> "内置，压住平稳的底噪"
+        DenoiseLevel.AI -> when {
+            percent != null -> "正在下载模型 $percent%，先用轻度"
+            model == DenoiseModel.MISSING -> "模型还没下载（523 KB），先用轻度"
+            gaveUp -> "没跑起来，已换回轻度；再点一下 AI 重试"
+            else -> "键盘、风扇声也能压住，比轻度多 $AI_EXTRA_MS 毫秒延迟"
+        }
+    }
+
+    companion object {
+        val AI_EXTRA_MS = ((GtcrnDenoiser.LATENCY_SAMPLES - RNNoiseDenoiser.LATENCY_SAMPLES) / 48f).roundToInt()
+    }
+}
+
+/**
+ * AI 降噪就跑在采集线程上：长期花掉这段声音一半以上的时间，录音就会丢。按约 1 秒的滑动平均看，偶尔慢一次不算。
+ * 只由采集线程写，零分配；诊断报告从别的线程读 [share]。
+ */
+internal class DenoiseLoadFuse(private val limit: Float = 0.5f, private val sampleRate: Int = 48_000) {
+    /** 处理一段声音花掉的时间占这段声音的几成。 */
+    @Volatile var share = 0f
+        private set
+    private var seen = 0
+
+    fun reset() {
+        share = 0f
+        seen = 0
+    }
+
+    /** 返回 true = 长期跟不上，该让路了。 */
+    fun onBlock(costNs: Long, samples: Int): Boolean {
+        if (samples <= 0) return false
+        val now = costNs * sampleRate / (samples * 1e9f)
+        share += (now - share) * min(1f, samples.toFloat() / sampleRate)
+        seen = min(sampleRate, seen + samples)
+        return seen == sampleRate && share > limit
+    }
+}

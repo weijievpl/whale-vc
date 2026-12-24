@@ -48,16 +48,20 @@ class RackSlimmingTest {
 
     // ---------- 降噪与环境音 ----------
 
-    @Test fun denoiseIsOneCardAndHidesTheSwitchUntilTheModelExists() {
+    /** T-130：开关换成三档。没有模型时选了 AI 才出现「下载」，在那之前如实写着先用轻度（文案见 DenoiseLevelTest）。 */
+    @Test fun denoiseIsOneCardAndOffersTheDownloadOnlyWhileTheModelIsMissing() {
         val denoise = card("DenoiseCard")
-        val missing = denoise.substringAfter("if (file == null) {").substringBefore("} else {")
-        assertTrue("模型没下载时只给「下载」", missing.contains("onClick = model.download,") && !missing.contains("PanelSwitchRow("))
-        assertEquals("AI 降噪与人声检测各一个开关", 2, denoise.occurrences("PanelSwitchRow("))
+        assertEquals("只有一条档位", 1, denoise.occurrences("WhaleSegmentedControl("))
+        assertTrue("说明写的是真正在跑的那一档", denoise.contains("PanelLabel(\"降噪档位\", state.note(gaveUp), Modifier.weight(1f))"))
+        val missing = denoise.substringAfter("if (state.offersDownload) {").substringBefore("WhaleSegmentedControl(")
+        assertTrue("缺模型时只给「下载」", missing.contains("control.download {") && !missing.contains("PanelSwitchRow("))
+        assertTrue("下载中不能再点", missing.contains("enabled = state.percent == null,"))
+        assertEquals("尾音收口与人声检测各一个开关", 2, denoise.occurrences("PanelSwitchRow("))
         assertEquals("环境音只有一根滑杆，拉到 0 就是关", 1, denoise.occurrences("WhaleSlider("))
         assertTrue(denoise.contains("else \"关\""))
-        val holder = panel.substringAfter("private fun rememberDenoiseModel(").substringBefore("\n}\n")
-        assertTrue("不会重复下载第二遍", holder.contains("if (file == null && percent == null) {"))
-        assertTrue("下载挂在面板上，切段不中断", panel.contains("val denoiseModel = rememberDenoiseModel(scope, notify)"))
+        assertTrue("关掉降噪就没有环境音可留", denoise.contains("enabled = usable,"))
+        assertTrue("下载归 ViewModel 管，切段、换页都不中断", src("RvcViewModel.kt").contains("val denoise = DenoiseControl(viewModelScope, core)"))
+        assertTrue(panel.contains("DenoiseCard(it.denoise, scope, notify)"))
     }
 
     // ---------- 伴奏 ----------

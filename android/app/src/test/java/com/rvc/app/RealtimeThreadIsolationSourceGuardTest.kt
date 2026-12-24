@@ -119,6 +119,7 @@ class RealtimeThreadIsolationSourceGuardTest {
         val reset = body(bus, "fun requestSessionReset() {", "}")
         assertTrue(reset.contains("vad.requestReset()") && reset.contains("ambient.requestReset()") && reset.contains("dpdfReset.request()"))
         assertTrue("上一次会话停在 AI 降噪里的声音不能带进下一次", reset.contains("gtcrnReset.request()"))
+        assertTrue("上一次说话的音量不影响下一次收尾音", reset.contains("tailGate.requestReset()"))
     }
 
     /** T-130：三种降噪的输出都比原声晚，环境音必须按各自的延迟配对，否则会混进没变声的原声。 */
@@ -126,7 +127,9 @@ class RealtimeThreadIsolationSourceGuardTest {
         val capture = body(src("AppAudioPreview.kt"), "val capture = Thread({", "val playback = Thread({")
         assertTrue(capture.contains("AudioMixBus.captureRawResidual(rawCopy, n, gtcrnOut, n, AudioMixBus.aiDenoiserLatency())"))
         assertTrue(capture.contains("AudioMixBus.captureRawResidual(rawCopy, n, rnnOut, m, RNNoiseDenoiser.LATENCY_SAMPLES)"))
-        assertEquals("没有第三处不带延迟的调用", 2, Regex("captureRawResidual\\(").findAll(capture).count())
+        // 没开降噪时原声减自己，环境音是全静音，但照样往前走：停在原地的话，播放端会把同一小段来回重放。
+        assertTrue(capture.contains("AudioMixBus.captureRawResidual(captureBuf, n, captureBuf, n, 0)"))
+        assertEquals("没有第四处调用", 3, Regex("captureRawResidual\\(").findAll(capture).count())
         val latency = body(src("AudioMixBus.kt"), "fun aiDenoiserLatency()", "fun flushDpdf(")
         assertTrue(latency.contains("if (dpdfActive)") && latency.contains("DpdfDenoiser.LATENCY_SAMPLES") && latency.contains("GtcrnDenoiser.LATENCY_SAMPLES"))
         assertTrue("换回轻度降噪前先清掉停在里面的旧声音", capture.contains("if (rnnStale) { rnn.reset(); rnnStale = false }"))

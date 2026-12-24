@@ -57,7 +57,7 @@ class RackPanelDeAiTest {
         assertFalse("串联 / 旁路是纯文字，不再是装饰胶囊", master.contains(".background("))
         assertFalse("静态刻度不再用等宽字体", Regex("Text\\(\"(20Hz|2kHz)\"[^\\n]*FontFamily\\.Monospace").containsMatchIn(rack))
         assertFalse(source("AudioExperiencePanel.kt").contains("系统播放器联动需用户在系统设置中授权通知访问"))
-        for (wired in listOf("AudioMixBus.loadVadModel(vadModel)", "AudioMixBus.enableGtcrn(file)", "AudioMixBus.ambient.percent = it", "vm.setRackEnabled(it)")) {
+        for (wired in listOf("AudioMixBus.loadVadModel(vadModel)", "control.choose(DenoiseLevel.entries[it])", "AudioMixBus.ambient.percent = it", "vm.setRackEnabled(it)")) {
             assertTrue("真实接线仍在：$wired", (source("AudioExperiencePanel.kt") + rack).contains(wired))
         }
     }

@@ -599,6 +599,7 @@ object AppAudioPreview {
                     timeline = timeline,
                 )
                 AudioTimelineTelemetry.shared.updateStartSummary(timeline::describe)
+                AudioTimelineTelemetry.shared.updateDenoiseSummary(AudioMixBus::describeDenoise)
                 try {
                     nativeEngine!!.start()
                 } catch (t: Throwable) {
@@ -750,19 +751,20 @@ object AppAudioPreview {
                 // 机架自动体检状态（本会话内有效）
                 var rackBadCount = 0
                 var rackBypassed = false
-                // 轻量降噪（RNNoise）：可选，麦克风先降噪再进机架/RVC
-                val useRNNoise = core.rnNoiseEnabled()
+                // 降噪按设置备好，后台预热过的话这里只是确认一遍。轻度降噪总是建好：说话中途换档不用重开变声，AI 没跑起来时也由它顶上。
+                AudioMixBus.tailGate.enabled = core.tailGateEnabled()
+                val denoise = timeline.step("降噪") { core.prepareDenoise() }
                 var rnn: RNNoiseDenoiser? = null
-                if (useRNNoise && RNNoiseDenoiser.load()) {
+                if (RNNoiseDenoiser.load()) {
                     val d = RNNoiseDenoiser()
                     if (d.create()) {
                         rnn = d
                         rnnRef = java.lang.ref.WeakReference(d)
-                        onStatus("RNNoise 轻降噪已启用")
                     } else {
-                        onStatus("RNNoise 引擎创建失败，本次不启用")
+                        onStatus("轻度降噪创建失败，本次不启用")
                     }
                 }
+                if (denoise != DenoiseLevel.OFF) onStatus(if (denoise == DenoiseLevel.AI) "AI 降噪已启用" else "轻度降噪已启用")
                 val rnnOut = FloatArray(INPUT_BLOCK + 480)
                 // WhaleVC 自研 DSP 机架：开启时建引擎，麦克风先过机架再进 RVC
                 // 【声学 B1】本次会话是否前后级拆分：先定下来，前级配置与后级引擎都按它来。
@@ -968,7 +970,7 @@ object AppAudioPreview {
                             aecEnabled = runCatching { aec?.enabled }.getOrNull(),
                             nsEnabled = runCatching { ns?.enabled }.getOrNull(),
                             agcEnabled = runCatching { agc?.enabled }.getOrNull(),
-                            rnNoiseEnabled = rnn != null,
+                            rnNoiseEnabled = rnn != null && AudioMixBus.lightDenoise,
                             rackReady = rack != null,
                             vadEnabled = AudioMixBus.vad.enabled,
                             gtcrnOrDpdfEnabled = AudioMixBus.gtcrnEnabled,
@@ -1269,8 +1271,9 @@ object AppAudioPreview {
             var echoWarned = false
             var rackBad = 0
             var rackBypassed = false
-            // 轻度降噪被 AI 降噪顶替期间，里面停着切换前的几十毫秒旧声音，再用之前要清掉。
+            // 轻度降噪停用期间（换成 AI 或关掉），里面停着切换前的几十毫秒旧声音，再用之前要清掉。
             var rnnStale = false
+            AudioMixBus.aiDenoiseLoad.reset()
             var usingShellMic = false
             var lastShellMicFailMs = 0L
             // B06：shell 代际（读取线程按它拒收迟到包）；pending = 已启动 shell 麦、等首个有效包再交接。
@@ -1535,16 +1538,25 @@ object AppAudioPreview {
                     var gtcrnApplied = false
                     if (AudioMixBus.gtcrnEnabled && n > 0) {
                         System.arraycopy(captureBuf, 0, rawCopy, 0, n)
+                        val aiStartNs = System.nanoTime()
                         if (AudioMixBus.processGtcrn(captureBuf, gtcrnOut, n)) {
+                            val aiNs = System.nanoTime() - aiStartNs
                             block = gtcrnOut
                             gtcrnApplied = true
                             rnnStale = true
                             AudioMixBus.captureRawResidual(rawCopy, n, gtcrnOut, n, AudioMixBus.aiDenoiserLatency())
+                            if (!AudioMixBus.isDpdfActive() && AudioMixBus.aiDenoiseLoad.onBlock(aiNs, n)) {
+                                AudioMixBus.aiDenoiseLoad.reset()
+                                AudioMixBus.abandonAiDenoiser()
+                                core.logNative("[denoise] AI 降噪长期占用超过采集时长的一半，已换回轻度")
+                                onStatus("AI 降噪跟不上，已换回轻度降噪")
+                            }
                         } else {
                             AudioMixBus.abandonAiDenoiser()
+                            core.logNative("[denoise] AI 降噪处理失败，已换回轻度")
                         }
                     }
-                    if (!gtcrnApplied && rnn != null) {
+                    if (!gtcrnApplied && rnn != null && AudioMixBus.lightDenoise) {
                         if (!AudioMixBus.gtcrnEnabled) System.arraycopy(captureBuf, 0, rawCopy, 0, n)
                         if (rnnStale) { rnn.reset(); rnnStale = false }
                         // PR-D3D：只送本次实际读到的 n 个样本；量程换算只在 C 层做一次，captureBuf 不被改写。
@@ -1554,8 +1566,13 @@ object AppAudioPreview {
                             AudioMixBus.captureRawResidual(rawCopy, n, rnnOut, m, RNNoiseDenoiser.LATENCY_SAMPLES)
                             block = rnnOut; nproc = m
                         }
+                    } else if (!gtcrnApplied) {
+                        // 没有降噪就没有「被去掉的声音」：环境音照样往前走，只是全静音，不会把关掉前的那一小段来回重放。
+                        rnnStale = true
+                        AudioMixBus.captureRawResidual(captureBuf, n, captureBuf, n, 0)
                     }
                     if (AudioMixBus.vad.enabled && nproc > 0) AudioMixBus.captureVadInPlace(block, nproc)
+                    if (nproc > 0) AudioMixBus.tailGate.process(block, nproc)
                     if (rack != null && nproc > 0 && !rackBypassed) {
                         val pendingRackJson = sess.rackConfig.take()
                         if (pendingRackJson != null && !rack.configure(pendingRackJson)) {

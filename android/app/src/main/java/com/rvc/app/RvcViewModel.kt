@@ -351,6 +351,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private val _qnnConsentAccepted = MutableStateFlow(core.prefs.getBoolean("qnn_license_agreed", false))
     val qnnConsentAccepted: StateFlow<Boolean> = _qnnConsentAccepted.asStateFlow()
 
+    /** T-130：降噪档位、AI 降噪模型与尾音收口，机架卡片直接用它。 */
+    val denoise = DenoiseControl(viewModelScope, core)
+
     // ---- 【OPT-B】流式块长/前瞻（生产 RVCStream 路径） ----
     // Optional DPDFNet stays session-only and requires an explicit Debug-page action.
     private val _dpdfStatus = MutableStateFlow("未下载可选 DPDFNet 模型")
@@ -420,6 +423,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 _dpdfEnabled.value = AudioMixBus.isDpdfActive()
+                if (!_dpdfEnabled.value) denoise.reapply()
                 _dpdfStatus.value = outcome.fold(
                     onSuccess = {
                         if (_dpdfEnabled.value) "DPDFNet 已启用；下一次试听使用（仅本次进程）"
@@ -1581,7 +1585,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** 面向普通用户的一键准备：按稳定顺序补齐 HuBERT、RMVPE 及可选必备基座。 */
+    /** 面向普通用户的一键准备：按稳定顺序补齐 HuBERT、RMVPE，再顺带取回 AI 降噪的小模型。 */
     fun downloadAllRequiredBaseModels() {
         if (_downloading.value) { _importResult.value = "已有下载或导入任务正在进行"; return }
         _downloading.value = true
@@ -1603,7 +1607,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             _downloadProgress.value = if (success) 100 else _downloadProgress.value
-            _downloadState.value = if (success) "运行环境已就绪" else "资源准备失败，请重试"
+            // T-130：AI 降噪只有 523 KB，拿不到也不影响变声，如实说一声，先用内置的轻度降噪。
+            if (success) _downloadState.value = "准备 AI 降噪…"
+            val denoiseReady = !success || denoise.fetch()
+            _downloadState.value = when {
+                !success -> "资源准备失败，请重试"
+                denoiseReady -> "运行环境已就绪"
+                else -> "运行环境已就绪；AI 降噪没下载成功，先用轻度降噪"
+            }
             _importResult.value = _downloadState.value
             _downloading.value = false
             refreshBaseModelStatus()

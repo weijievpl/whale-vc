@@ -76,7 +76,7 @@ WhaleVC converts your voice into any RVC voice model as you speak — entirely o
 - **Two-stage rack** (in-house C++17 `libwhale_dsp.so`). The pre-stage keeps only high-pass + noise gate to clean the mic; the post-stage — 5-band EQ, compressor, split-band dynamic de-esser, 16-line FDN reverb (off by default), and a −1 dBFS soft limit — acts on the converted voice.
 - **Scene presets.** Bypass, male → female (bright), female → male (thicker), de-robot clean base, broadcast, elderly, child, gaming noise-robust, and late-night quiet. One tap applies the rack settings and the pitch shift derived from your voiceprint; presets that don't shift pitch (such as de-robot or broadcast) keep your current pitch.
 - **Personal voiceprint.** An immersive recorder-style sheet with read-along prompts and segment countdowns: 5-second quick or 25-second four-part calibration. Switching models auto-transposes using each model's acoustic card, with soft log-domain range mapping.
-- **Pick-one denoising.** RNNoise v0.2 (default; official Xiph source, reproducible CMake build), GTCRN (on-demand, signature-verified download), or DPDFNet (Debug experiment); optional Silero VAD.
+- **Three denoise levels.** Off, Light (built-in RNNoise v0.2; official Xiph source, reproducible CMake build) or AI (default; GTCRN, 523 KB, fetched and hash-checked with the one-tap download, Light until then). Phrase endings are faded to true silence; optional Silero VAD; DPDFNet stays a Debug experiment.
 
 ### 4. Three-source model library: My models | Built-in | ModelScope
 
@@ -145,7 +145,7 @@ flowchart LR
 
 - All inference and model conversion happen on the phone; audio is never uploaded.
 - Real-time threads (capture / playback / injection push) do no file IO; the playback and injection-push threads reuse their buffers and never call Binder directly; shared handles are borrowed lock-free through `QuiescentSlot` (RCU-style slots).
-- Known gaps, stated plainly: in shell-mic mode the capture thread pulls audio over Binder and may wait up to about 18 ms per call; the inference pipeline, and the capture side when GTCRN denoising is on, still allocate arrays per block.
+- Known gaps, stated plainly: in shell-mic mode the capture thread pulls audio over Binder and may wait up to about 18 ms per call; the inference pipeline still allocates arrays per block.
 - Output has a single writer per destination; injection push threads are bound to an `armGen` generation.
 
 ---

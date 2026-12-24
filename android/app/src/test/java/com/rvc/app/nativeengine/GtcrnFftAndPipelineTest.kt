@@ -1,5 +1,6 @@
 package com.rvc.app.nativeengine
 
+import com.rvc.app.SharedDownloader
 import org.junit.Assert.*
 import org.junit.Test
 import kotlin.math.PI
@@ -48,6 +49,15 @@ class GtcrnFftAndPipelineTest {
         assertEquals("gtcrn_simple.onnx",GtcrnAssets.FILE_NAME);assertEquals(535638L,GtcrnAssets.SIZE)
         assertEquals("e77603ac0c23dac3227dd2d7135b3a585cbee2679048aecfa886657d3ae1b534",GtcrnAssets.SHA256)
         assertEquals("https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models/gtcrn_simple.onnx",GtcrnAssets.URL)
+    }
+    /** T-130：两个来源放的是同一个文件，测速快的先下，下不动换另一个；测速全不通也都试一遍。 */
+    @Test fun aSlowOrDeadSourceFallsBackToTheOther() {
+        val github=SharedDownloader.validateHttpsSource("GitHub",GtcrnAssets.URL)!!
+        val mirror=SharedDownloader.validateHttpsSource("魔搭",GtcrnAssets.MIRROR_URL)!!
+        val both=listOf(github,mirror)
+        assertEquals(both,GtcrnAssets.inOrder(both,github));assertEquals(listOf(mirror,github),GtcrnAssets.inOrder(both,mirror));assertEquals(both,GtcrnAssets.inOrder(both,null))
+        val assets=java.io.File("src/main/java/com/rvc/app/nativeengine/GtcrnAssets.kt").readText()
+        assertTrue("不管从哪下，大小与 SHA-256 都要对得上",assets.contains("SharedDownloader.download(source, dest, SIZE, SHA256, onProgress)"))
     }
     @Test fun fftSizeAndHopAreCorrectForModel() { assertEquals(512,GtcrnFft.SIZE);assertEquals(256,GtcrnFft.HOP) }
 }

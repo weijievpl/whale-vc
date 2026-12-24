@@ -106,7 +106,7 @@ class RackVisualGuardTest {
         assertTrue("预设仍经 safeParams 校验", src("RvcViewModel.kt").substringAfter("fun applyRackPreset(").contains("EchidnaRackPresets.safeParams(preset)"))
         val panel = src("AudioExperiencePanel.kt")
         for (wired in listOf("library.play(slot, SoundPadPolicy.modeOf(library.duckMask.value, slot))", "library.stopAll()", "vinyl.changeVolume(it)",
-            "vinyl.setLooping(it)", "AudioMixBus.loadVadModel(vadModel)", "AudioMixBus.enableGtcrn(file)")) {
+            "vinyl.setLooping(it)", "AudioMixBus.loadVadModel(vadModel)", "control.choose(DenoiseLevel.entries[it])", "control::setTailGate")) {
             assertTrue("音频面板缺少 $wired", panel.contains(wired))
         }
     }

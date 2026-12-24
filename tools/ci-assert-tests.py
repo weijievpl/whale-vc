@@ -193,7 +193,8 @@ import xml.etree.ElementTree as ET
 # T-130 PR 2: inference threads stay off little cores (inherited affinity for ORT workers, repair after cpuset switches, truthful core report) (+9 = 2262); only increase.
 # T-130 PR 3 fast start: FastStartTest: remembered package digests, sessions opened together, warm-up steps, start timeline (+17 = 2279); only increase.
 # T-130 PR 4: AI denoiser band split without the noise leak, ambience aligned to each denoiser's delay (+18 = 2297); only increase.
-DEFAULT_MIN_TESTS = 2297
+# T-130 PR 5: tail gate, three denoise levels, their control, the second download source (+28 = 2325); only increase.
+DEFAULT_MIN_TESTS = 2325
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
