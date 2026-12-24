@@ -1203,6 +1203,9 @@ private fun AcousticTuningSwitches() {
     var nativeHotPath by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_NATIVE_HOTPATH, true))
     }
+    var realConsonants by remember {
+        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_UVB, false))
+    }
     var f0Refine by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_F0_REFINE, true))
     }
@@ -1271,6 +1274,20 @@ private fun AcousticTuningSwitches() {
             nativeHotPath = on
             com.rvc.app.nativeengine.WhaleHotPath.enabled = on
             prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_NATIVE_HOTPATH, on).apply()
+        },
+    )
+    SettingsSwitchRow(
+        title = "辅音与呼吸用真声（T-134 实验）",
+        subtitle = when {
+            !realConsonants -> "默认：全部由模型合成"
+            com.rvc.app.nativeengine.UvbBlend.unavailable -> "C++ 在这台手机上没能启用，声音仍全部由模型合成，原因见诊断报告"
+            else -> "s、sh、k 和换气声的高频换成你自己的声音，元音不动；边说边开关就能对比，下一块生效"
+        },
+        checked = realConsonants,
+        onCheckedChange = { on ->
+            realConsonants = on
+            com.rvc.app.nativeengine.UvbBlend.enabled = on
+            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_UVB, on).apply()
         },
     )
     SettingsSwitchRow(

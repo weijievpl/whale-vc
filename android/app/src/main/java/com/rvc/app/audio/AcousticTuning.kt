@@ -51,6 +51,9 @@ object AcousticTuning {
     /** T-122：重采样 / 拼接 / 音量包络的逐样本计算整块交给 C++（关 = Kotlin 参考实现，对照耗时与听感），即时生效。 */
     const val KEY_NATIVE_HOTPATH = "acoustic_native_hotpath"
 
+    /** T-134 ①：清辅音与呼吸的高频换成说话人自己的（实验，默认关），下一块生效。 */
+    const val KEY_UVB = "acoustic_uvb"
+
     const val FCPE_THRESHOLD_STRICT = 0.02f
     const val FCPE_THRESHOLD_LEGACY = 0.006f
 
@@ -94,6 +97,8 @@ object AcousticTuning {
         formantSt: Float = 0f,
         /** T-133：高音质档的 HuBERT 现在听多长、为什么；别的档位为空。 */
         longContext: String = "",
+        /** T-134：辅音与呼吸换真声的开关与用量；从没用过为空。 */
+        uvb: String = "",
     ): String = buildString {
         append("A2 F0 后处理=").append(if (switches.f0Refine) "开" else "关（对照）")
         if (switches.f0Refine) {
@@ -118,6 +123,7 @@ object AcousticTuning {
         append(" | E05 输出重采样=").append(if (cubicResample) "三次插值" else "线性插值（对照）")
         if (hotPath.isNotBlank()) append(" | 数值热路径=").append(hotPath)
         if (longContext.isNotBlank()) append(" | 高音质档=").append(longContext)
+        if (uvb.isNotBlank()) append(" | 辅音用真声=").append(uvb)
     }
 
     /** 滑杆与自动补偿可以同时有，报告里分开写。 */

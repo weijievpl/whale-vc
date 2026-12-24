@@ -35,31 +35,81 @@ internal object UvbKernel {
  * 元音与浊辅音全部用模型的声音，一个样本都不动；清辅音（s、sh、k…）与呼吸的 4–16 kHz 换成说话人自己的（已经降过噪）。
  * 真声取自与本块输出同一个窗口的同一段时间，所以不用估时差，也不多加延迟。
  *
- * [capture] 只在特征线程调用，[blend] / [silence] 只在合成线程调用；缓冲在创建时一次建好，每块零分配。
+ * [capture] 只在特征线程调用，[blend] / [silence] 只在合成线程调用。关着时两边都什么也不做；
+ * 第一次打开时在特征线程上一次建好全部缓冲，之后每块零分配。
+ *
+ * @param start 本块输出对应窗口里从哪个样本起的声音
  */
-internal class UvbBlend private constructor(blockSamples: Int, memoryFloats: Int, private val stats: UvbStats) {
-    private val voices = FeatureWindowPool(NativeRvcEngine.MAX_IN_FLIGHT, blockSamples + 2 * MARGIN)
-    private val memory = FloatArray(memoryFloats)
+internal class UvbBlend(
+    private val blockSamples: Int,
+    private val start: Int,
+    private val load: () -> Unit = { System.loadLibrary("whale_dsp") },
+) {
+    val stats = UvbStats()
+
+    private class Buffers(blockSamples: Int, memoryFloats: Int) {
+        val voices = FeatureWindowPool(NativeRvcEngine.MAX_IN_FLIGHT, blockSamples + 2 * MARGIN)
+        val memory = FloatArray(memoryFloats)
+    }
+
+    /** 特征线程建好、合成线程使用；建不起来（库加载失败、自检没过）就一直是 null。 */
+    @Volatile private var buffers: Buffers? = null
+    private var tried = false
+    private var capturing = false
     private var fresh = true
 
-    /** 从 [window] 里取出本块输出那一段时间（从 [start] 起）的麦克风声，前后各多 50 ms 供判断。 */
-    fun capture(window: FloatArray, start: Int): FloatArray {
-        val slot = voices.next()
+    /** 从 [window] 里取出本块那一段时间的麦克风声，前后各多 50 ms 供判断；null = 这一块不混。 */
+    fun capture(window: FloatArray): FloatArray? {
+        val wanted = enabled
+        // 刚关掉的那一块还要再取一次：门可能正开着，有真声才能平滑地收回来。
+        if (!wanted && !capturing) return null
+        capturing = wanted
+        if (!tried) {
+            tried = true
+            buffers = prepare()
+        }
+        val slot = (buffers ?: return null).voices.next()
         System.arraycopy(window, start - MARGIN, slot, 0, slot.size)
         return slot
     }
 
-    /** 混合一块。混进坏样本的那一块保持模型原样，状态从头来过。 */
-    fun blend(block: FloatArray, following: FloatArray, followingStart: Int, voice: FloatArray, open: Boolean) {
+    /**
+     * 混合一块模型输出，[following] 从 [followingStart] 起是它的延续。
+     * 混进坏样本的那一块保持模型原样，状态从头来过。
+     */
+    fun blend(block: FloatArray, following: FloatArray, followingStart: Int, voice: FloatArray?) {
+        val memory = buffers?.memory
+        if (voice == null || memory == null) return silence()
         val from = System.nanoTime()
-        val result = UvbKernel.nativeBlend(block, following, followingStart, voice, memory, fresh, open)
+        val result = UvbKernel.nativeBlend(block, following, followingStart, voice, memory, fresh, enabled)
         fresh = result < 0
         stats.add(result, System.nanoTime() - from)
     }
 
-    /** 这一块是静音：下一块不承接更早的声音。 */
+    /** 这一块是静音或没有混：下一块不承接更早的声音。 */
     fun silence() {
         fresh = true
+    }
+
+    private fun prepare(): Buffers? {
+        var made: Buffers? = null
+        val failure = try {
+            load()
+            val size = UvbKernel.nativeMemoryFloats(blockSamples)
+            when {
+                size <= 0 -> "块长 $blockSamples 不支持"
+                !worksOnAShortNoise() -> "自检没过"
+                else -> {
+                    made = Buffers(blockSamples, size)
+                    null
+                }
+            }
+        } catch (t: Throwable) {
+            "C++ 库打不开：${t.javaClass.simpleName}"
+        }
+        unavailable = failure != null
+        stats.failure = failure
+        return made
     }
 
     companion object {
@@ -72,32 +122,6 @@ internal class UvbBlend private constructor(blockSamples: Int, memoryFloats: Int
         /** 试过但没能启用；开关界面据此如实显示。 */
         @Volatile var unavailable = false
             private set
-
-        /** 建不起来（库加载失败、自检没过）时为 null：声音照旧全部用模型的，原因写进诊断报告。 */
-        fun create(
-            blockSamples: Int,
-            stats: UvbStats,
-            load: () -> Unit = { System.loadLibrary("whale_dsp") },
-        ): UvbBlend? {
-            var made: UvbBlend? = null
-            val failure = try {
-                load()
-                val size = UvbKernel.nativeMemoryFloats(blockSamples)
-                when {
-                    size <= 0 -> "块长 $blockSamples 不支持"
-                    !worksOnAShortNoise() -> "自检没过"
-                    else -> {
-                        made = UvbBlend(blockSamples, size, stats)
-                        null
-                    }
-                }
-            } catch (t: Throwable) {
-                "C++ 库不可用：${t.javaClass.simpleName}"
-            }
-            unavailable = failure != null
-            stats.failure = failure
-            return made
-        }
 
         /** 前半安静、后半是一段噪声：安静处必须原样，噪声处必须换过，而且不出坏样本。 */
         private fun worksOnAShortNoise(): Boolean {
@@ -147,16 +171,16 @@ internal class UvbStats {
         if (result shr 16 != 0) limitedBlocks += 1
     }
 
-    /** 诊断报告里的一段；这次变声从没用过时为空。 */
-    fun describe(): String {
+    /** 诊断报告里的一段，[on] = 开关现在开着；这次变声从没用过时为空。 */
+    fun describe(on: Boolean): String {
         failure?.let { return "没能启用（$it），全部用模型的声音" }
-        if (blocks == 0L) return ""
+        if (blocks == 0L) return if (on) "开，还没有处理过声音" else ""
         val text = String.format(
             Locale.US, "清辅音 %.1f 秒 · 呼吸 %.1f 秒换成真声 · 每块 %.2f ms，最长 %.2f ms",
             consonantHops * HOP_SECONDS, breathHops * HOP_SECONDS, totalNanos / 1e6 / blocks, worstNanos / 1e6,
         )
         return buildString {
-            append(text)
+            append(if (on) "开 · " else "已关 · ").append(text)
             if (limitedBlocks > 0) append(" · 防削波 ").append(limitedBlocks).append(" 块")
             if (rejectedBlocks > 0) append(" · 坏样本跳过 ").append(rejectedBlocks).append(" 块")
         }
