@@ -27,6 +27,8 @@ internal object HostNativeBuild {
     private val workerProbe = appFile("src/test/cpp/native_worker_probe.cpp")
     private val selfTest = appFile("src/test/cpp/whale_audio_hotpath_selftest.cpp")
     private val rackSelfTest = appFile("src/test/cpp/whale_dsp_rack_selftest.cpp")
+    /** T-134：UVB 混合的自测（内核是头文件，经热路径桥编进动态库）。 */
+    private val uvbSelfTest = appFile("src/test/cpp/whale_uvb_blend_selftest.cpp")
     private val warnings = listOf("-Wall", "-Wextra", "-Wpedantic", "-Wconversion", "-Wshadow")
     private val outDir: File by lazy { createTempDirectory("whale-hotpath").toFile().also { it.deleteOnExit() } }
 
@@ -71,6 +73,9 @@ internal object HostNativeBuild {
 
     /** T-130：同上，机架与改写前实现的逐点对照。 */
     fun runSanitizedRackSelfTest(): Pair<Int, String> = runSanitized("whale_rack_selftest", listOf(rackSelfTest.path))
+
+    /** T-134：同上，浊音 / 清辅音 / 呼吸三路混合。 */
+    fun runSanitizedUvbSelfTest(): Pair<Int, String> = runSanitized("whale_uvb_selftest", listOf(uvbSelfTest.path))
 
     /** T-130：机架改写前后的单块耗时；[flags] 取 -O0 时等于以前预览包的编译方式。 */
     fun runRackBench(name: String, flags: List<String>): Pair<Int, String> {

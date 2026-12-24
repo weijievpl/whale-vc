@@ -2,14 +2,15 @@
  * Copyright (C) 2026 WhaleVC contributors
  * SPDX-License-Identifier: GPL-3.0-only
  */
-// com.rvc.app.nativeengine.WhaleHotPath 的 JNI 桥：每个内核每块只跨一次 JNI，
-// 数组零拷贝借用，不分配堆内存、不持有任何句柄。函数签名须与 WhaleHotPath.kt 同步。
+// com.rvc.app.nativeengine.WhaleHotPath 与 UvbKernel 的 JNI 桥：每个内核每块只跨一次 JNI，
+// 数组零拷贝借用，不分配堆内存、不持有任何句柄。函数签名须与 WhaleHotPath.kt、UvbBlend.kt 同步。
 #include <jni.h>
 
 #include <cstdint>
 
 #include "whale_audio_hotpath.hpp"
 #include "whale_jni_arrays.hpp"
+#include "whale_uvb_blend.hpp"
 
 namespace {
 
@@ -22,6 +23,13 @@ using whale_jni::lengthOf;
 constexpr jint kDone = 0;
 
 inline bool inRange(jint value, jint low, jint high) noexcept { return value >= low && value <= high; }
+
+/** UVB 混合一块的跳数；长度不是整跳或太长时为 0。 */
+inline int uvbHops(jint count) noexcept {
+    return inRange(count, whale_uvb::kHop, whale_uvb::kHop * whale_uvb::kMaxHops) && count % whale_uvb::kHop == 0
+               ? count / whale_uvb::kHop
+               : 0;
+}
 
 }  // namespace
 
@@ -163,4 +171,43 @@ Java_com_rvc_app_nativeengine_WhaleHotPath_nativeDecibelRamp(
     if (to.get() == nullptr || ramp.get() == nullptr || to.get() == ramp.get()) return kRejected;
     whale_hotpath::applyDecibelRamp(to.get(), length, ramp.get(), frame, previousDb);
     return kDone;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_rvc_app_nativeengine_UvbKernel_nativeMemoryFloats(JNIEnv*, jobject, jint blockSamples) {
+    const int hops = uvbHops(blockSamples);
+    return hops == 0 ? kRejected : whale_uvb::memoryFloats(hops);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_rvc_app_nativeengine_UvbKernel_nativeBlend(
+    JNIEnv* env, jobject, jfloatArray samples, jfloatArray following, jint followingStart, jfloatArray voice,
+    jfloatArray memory, jboolean fresh, jboolean open) {
+    const jsize count = lengthOf(env, samples);
+    const int hops = uvbHops(count);
+    if (hops == 0 || followingStart < 0 ||
+        static_cast<std::int64_t>(followingStart) + whale_uvb::kHalf > lengthOf(env, following) ||
+        lengthOf(env, voice) != count + 2 * whale_uvb::kMargin ||
+        lengthOf(env, memory) < whale_uvb::memoryFloats(hops)) {
+        return kRejected;
+    }
+    const BorrowedFloats block(env, samples, 0);
+    const BorrowedFloats next(env, following, JNI_ABORT);
+    const BorrowedFloats real(env, voice, JNI_ABORT);
+    const BorrowedFloats state(env, memory, 0);
+    if (block.get() == nullptr || next.get() == nullptr || real.get() == nullptr || state.get() == nullptr ||
+        block.get() == next.get() || block.get() == real.get() || block.get() == state.get() ||
+        state.get() == next.get() || state.get() == real.get()) {
+        return kRejected;
+    }
+    whale_uvb::Block in{};
+    in.samples = block.get();
+    in.next = next.get() + followingStart;
+    in.voice = real.get();
+    in.hops = hops;
+    in.fresh = fresh != JNI_FALSE;
+    in.open = open != JNI_FALSE;
+    const whale_uvb::Report report = whale_uvb::blend(in, state.get());
+    if (!report.accepted) return kRejected;
+    return report.consonants | (report.breaths << 8) | (report.limited ? 1 << 16 : 0);
 }
