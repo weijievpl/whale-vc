@@ -133,6 +133,9 @@ object AppAudioPreview {
      */
     private val globalCaptureResources = SessionResourceOwner()
 
+    /** T-133：引擎还在加载时改的音色参数，发布后补送。 */
+    private val startupParams = LatestUntilReady<Pair<java.io.File?, com.rvc.app.nativeengine.LiveVoiceParams>>()
+
     /** 会话已被取代或已请求停止：本地资源就地释放，绝不发布到全局字段，也不向用户报“试听失败”。 */
     private class PreviewSupersededException(stage: String) : IllegalStateException("预览会话已失效（$stage）")
 
@@ -371,11 +374,11 @@ object AppAudioPreview {
     /**
      * 滑块实时生效（PR-D2a / P2-13）：把全部音色参数作为一份不可变快照交给正在运行的原生引擎，
      * 下一块开始生效，不重启试听。[roleDir] 是这组参数所属的角色：它还在加载时随它一起生效。
-     * 返回 false 表示当前没有运行中的引擎，或引擎里已经不是这个角色。
+     * 返回 false 表示引擎还没就绪（先记住，就绪后补送），或引擎里已经不是这个角色。
      */
     fun updateLiveParams(roleDir: java.io.File?, key: Int, rms: Float, indexRate: Float, protect: Float, formant: Float): Boolean {
-        val engine = activeNativeEngine?.takeIf { it.running } ?: return false
-        return engine.updateLiveParams(roleDir, com.rvc.app.nativeengine.LiveVoiceParams.clamped(key.toFloat(), indexRate, rms, protect, formant))
+        val params = com.rvc.app.nativeengine.LiveVoiceParams.clamped(key.toFloat(), indexRate, rms, protect, formant)
+        return startupParams.offer(roleDir to params) { (dir, latest) -> activeNativeEngine?.takeIf { it.running }?.updateLiveParams(dir, latest) }
     }
 
     fun start(
@@ -417,6 +420,7 @@ object AppAudioPreview {
         val old: Thread?
         synchronized(stateLock) {
             if (running) return
+            startupParams.clear()   // 上一次没启动成时记下的参数作废，这次以传进来的为准
             running = true          // 先占位，阻止并发的第二次 start 走进来
             prev = session
             old = worker
@@ -626,6 +630,8 @@ object AppAudioPreview {
                 }
                 // T-116 P2-A1：启动要几秒，期间改过标签 / 声纹 / 参考音高的按最新快照补一次（更旧的修订会被忽略）。
                 com.rvc.app.audio.PitchRangeSession.forRole(selectedRoleDir)?.let { engineToPublish?.updateRoleRange(it) }
+                // T-133：这几秒里拖过的滑杆同样补上最后一份。
+                startupParams.flush { (dir, latest) -> engineToPublish?.updateLiveParams(dir, latest) }
                 onStatus("原生角色就绪：${selectedRoleDir.name} · ${tier.blockMs}ms")
 
                 // 【v233 关键修复：采集编码必须用 HAL 原生的 PCM16】

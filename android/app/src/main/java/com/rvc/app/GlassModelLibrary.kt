@@ -766,6 +766,9 @@ internal fun VoiceParamsSheet(vm: RvcViewModel, roleName: String, onDismiss: () 
         title = "音色参数 · ${voiceDisplayName(roleName)}",
         subtitle = "拖动即时作用于正在试听的引擎，不会中断试听",
         onDismiss = onDismiss,
+        // 五根滑杆加「恢复默认」在小屏、横屏或大字号下放不下一屏，要能滚到底。
+        scrollable = true,
+        grouped = false,
     ) {
         // T-111：名称在左、当前值靠右对齐（等宽数字），拖动时数字原地变化，不再夹在说明文字里左右移动。
         // 名称、单位与总线首页的参数行同一套（BusHomeCopy），说明里给出对应的 RVC 叫法。
