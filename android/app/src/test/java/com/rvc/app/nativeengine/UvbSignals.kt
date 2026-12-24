@@ -167,6 +167,32 @@ internal object UvbSignals {
         return cut
     }
 
+    class Blended(val out: FloatArray, val consonants: Int, val breaths: Int, val limited: Int)
+
+    /** 直接把整条信号一块一块喂给内核：前视取自下一段模型输出，麦克风声前后各多 50 ms。引擎接线的结果要和它一致。 */
+    fun blend(voice: FloatArray, model: FloatArray, block: Int = 14_400, open: (Int) -> Boolean = { true }): Blended {
+        val margin = UvbBlend.MARGIN
+        val padded = FloatArray(margin + voice.size + margin + block).also { voice.copyInto(it, margin) }
+        val ahead = model.copyOf(model.size + block)
+        val memory = FloatArray(UvbKernel.nativeMemoryFloats(block))
+        val out = FloatArray(model.size / block * block)
+        var consonants = 0
+        var breaths = 0
+        var limited = 0
+        for (b in 0 until model.size / block) {
+            val samples = model.copyOfRange(b * block, (b + 1) * block)
+            val result = UvbKernel.nativeBlend(
+                samples, ahead, (b + 1) * block, padded.copyOfRange(b * block, (b + 1) * block + 2 * margin), memory, b == 0, open(b),
+            )
+            check(result >= 0) { "第 $b 块被拒" }
+            consonants += result and 0xFF
+            breaths += (result shr 8) and 0xFF
+            limited += result shr 16
+            samples.copyInto(out, b * block)
+        }
+        return Blended(out, consonants, breaths, limited)
+    }
+
     fun DoubleArray.toFloats() = FloatArray(size) { this[it].toFloat() }
     fun FloatArray.toDoubles() = DoubleArray(size) { this[it].toDouble() }
 

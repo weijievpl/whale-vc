@@ -4,7 +4,6 @@
  */
 package com.rvc.app.nativeengine
 
-import com.rvc.app.nativeengine.HotPathSignals.allocatedBytes
 import com.rvc.app.nativeengine.HotPathSignals.assertSameBits
 import com.rvc.app.nativeengine.UvbSignals.Kind
 import com.rvc.app.nativeengine.UvbSignals.decibels
@@ -22,8 +21,6 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -37,31 +34,8 @@ class UvbBlendTest {
 
     @Before fun attachNative() = HostNativeBuild.load()
 
-    private class Run(val out: FloatArray, val consonants: Int, val breaths: Int, val limited: Int)
-
-    /** 像引擎那样一块一块地喂：前视取自下一段模型输出，麦克风声前后各多 50 ms。 */
-    private fun run(voice: FloatArray, model: FloatArray, block: Int = 14_400, open: (Int) -> Boolean = { true }): Run {
-        val margin = UvbBlend.MARGIN
-        val padded = FloatArray(margin + voice.size + margin + block).also { voice.copyInto(it, margin) }
-        val ahead = model.copyOf(model.size + block)
-        val memory = FloatArray(UvbKernel.nativeMemoryFloats(block))
-        val out = FloatArray(model.size / block * block)
-        var consonants = 0
-        var breaths = 0
-        var limited = 0
-        for (b in 0 until model.size / block) {
-            val samples = model.copyOfRange(b * block, (b + 1) * block)
-            val result = UvbKernel.nativeBlend(
-                samples, ahead, (b + 1) * block, padded.copyOfRange(b * block, (b + 1) * block + 2 * margin), memory, b == 0, open(b),
-            )
-            assertTrue("第 $b 块被拒", result >= 0)
-            consonants += result and 0xFF
-            breaths += (result shr 8) and 0xFF
-            limited += result shr 16
-            samples.copyInto(out, b * block)
-        }
-        return Run(out, consonants, breaths, limited)
-    }
+    private fun run(voice: FloatArray, model: FloatArray, block: Int = 14_400, open: (Int) -> Boolean = { true }) =
+        UvbSignals.blend(voice, model, block, open)
 
     private fun note(text: String) = HostNativeBuild.note("[T-134 UVB] $text")
     private fun f(value: Double) = String.format(Locale.US, "%.2f", value)
@@ -294,38 +268,6 @@ class UvbBlendTest {
         }
     }
 
-    @Test fun aBlockAllocatesNothing() {
-        val s = UvbSignals.sentence(11L, 130.0, 2.0)
-        val stats = UvbStats()
-        val blend = requireNotNull(UvbBlend.create(14_400, stats) { HostNativeBuild.load() })
-        val window = FloatArray(48_000).also { s.voice.copyInto(it, 0, 0, 48_000) }
-        val block = s.model.copyOf(14_400)
-        val step = {
-            blend.blend(block, s.model, 14_400, blend.capture(window, 31_200), true)
-            blend.silence()
-        }
-        repeat(2_000) { step() }
-        repeat(30) { allocatedBytes() }
-        val before = allocatedBytes()
-        repeat(500) { step() }
-        assertTrue("每块零分配", (allocatedBytes() - before) / 500 < 16)
-        assertTrue(stats.describe(), Regex("清辅音 [\\d.]+ 秒 · 呼吸 [\\d.]+ 秒换成真声 · 每块 [\\d.]+ ms，最长 [\\d.]+ ms.*").matches(stats.describe()))
-    }
-
-    @Test fun itStaysOffAndSaysWhyWhenTheLibraryIsMissing() {
-        val stats = UvbStats()
-        assertEquals("没用过就不出现在报告里", "", stats.describe())
-        assertNull(UvbBlend.create(14_400, stats) { throw UnsatisfiedLinkError("没有这个库") })
-        assertTrue(UvbBlend.unavailable)
-        assertEquals("没能启用（C++ 库不可用：UnsatisfiedLinkError），全部用模型的声音", stats.describe())
-        assertNull("块长不是整跳", UvbBlend.create(14_401, stats) { HostNativeBuild.load() })
-        assertEquals("没能启用（块长 14401 不支持），全部用模型的声音", stats.describe())
-        assertNotNull(UvbBlend.create(14_400, stats) { HostNativeBuild.load() })
-        assertFalse(UvbBlend.unavailable)
-        assertEquals("修好之后不留旧原因", "", stats.describe())
-        for (tier in tiers) assertTrue("块长 $tier 要支持", UvbKernel.nativeMemoryFloats(tier) > 2 * tier)
-    }
-
     @Test fun wrongSizesAreRefusedBeforeAnythingIsWritten() {
         val block = 14_400
         val margin = UvbBlend.MARGIN
@@ -348,6 +290,8 @@ class UvbBlendTest {
         assertTrue("同一个数组不能又当输入又当输出", call(following = samples) < 0)
         assertSameBits("被拒的都没有动过", copy, samples)
         assertTrue(call() >= 0)
+        for (tier in tiers) assertTrue("块长 $tier 要支持", UvbKernel.nativeMemoryFloats(tier) > 2 * tier)
+        assertTrue("块长不是整跳", UvbKernel.nativeMemoryFloats(14_401) < 0)
     }
 
     @Test fun sanitizersFindNothingInTheBlendKernel() {

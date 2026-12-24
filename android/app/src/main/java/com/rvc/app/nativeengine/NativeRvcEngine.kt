@@ -1014,6 +1014,8 @@ class NativeRvcEngine(
     private val synthOutEnv = FloatArray(RmsEnvelopeMix.frames(config.tier.blockSamples))
     private val synthGains = FloatArray(RmsEnvelopeMix.frames(config.tier.blockSamples))
     private val smoothedGain = SmoothedEnvelopeGain(maxFrames = RmsEnvelopeMix.frames(config.tier.blockSamples))
+    /** T-134 ①：清辅音与呼吸的高频换成真声（实验，默认关；关着时不占内存、不花时间）。 */
+    private val uvbBlend = UvbBlend(config.tier.blockSamples, config.tier.emittedStart * UPP)
     private val fadeIn = FloatArray(XF) { i -> (0.5 - 0.5 * cos(PI * (i + 0.5) / XF)).toFloat() }
     private var prevTail: FloatArray? = null
     /** 跨角色 30 ms 淡化与成品尾音（合成线程独占，T-116 P2-A4）。 */
@@ -1149,6 +1151,7 @@ class NativeRvcEngine(
         val trackerStats = driverCounters
         val prosodyStats = prosodyCounters
         val hubertHealth = longHubert?.health
+        val uvbStats = uvbBlend.stats
         val nativeHandled = WhaleHotPath.handledCalls
         val nativeRejected = WhaleHotPath.rejectedCalls
         telemetry?.updateAcousticSummary {
@@ -1162,6 +1165,7 @@ class NativeRvcEngine(
                 formantSt = voices.activeParams?.formantShift ?: VoiceParamDefaults.FORMANT,
                 hotPath = WhaleHotPath.describe(nativeHandled, nativeRejected),
                 longContext = hubertHealth?.describe().orEmpty(),
+                uvb = uvbStats.describe(UvbBlend.enabled),
             )
         }
         // 【声学 D3】全套开关一行 + 每分钟修正计数一行（生成报告时才计算）。
@@ -1512,6 +1516,7 @@ class NativeRvcEngine(
             prevTail = null
             swapFade.reset()
             smoothedGain.reset()
+            uvbBlend.silence()
             phaseCarry.reset()
             sola.reset()
             speechGate.reset()
@@ -2012,6 +2017,7 @@ class NativeRvcEngine(
                     envelopePool.next(),
                 )
                 else RmsEnvelopeMix.envelopeInto(win48, win48.size - adv, adv, envelopePool.next())
+                val realVoice = uvbBlend.capture(win48)
                 val tQ = System.nanoTime()
                 reportInferenceAdpf(featAdpfSession, t0, tQ)
                 longHubert?.health?.let { health ->
@@ -2059,7 +2065,7 @@ class NativeRvcEngine(
                         lastSynMs = (t2 - t1) / 1_000_000
                         val written = emit(
                             y, generator, seq = id, rmsMix = rmsMixEff, inputEnvelope = inputEnvelope, rateFrames = rateFrames, voicing = voicing,
-                            formantSt = formantSt,
+                            formantSt = formantSt, realVoice = realVoice,
                         )
                         routeSynth.delivered(generator.route, complete = written == config.tier.blockSamples)
                         val t3 = System.nanoTime()
@@ -2318,6 +2324,8 @@ class NativeRvcEngine(
         rateFrames: FloatArray? = null,
         /** T-107 A3：C3 逐帧清浊目标（播出帧 + 前瞻帧）；null = 整块偏移（旧行为）。 */
         voicing: FloatArray? = null,
+        /** T-134 ①：与本块同一段时间的麦克风声（见 [UvbBlend.capture]）；null = 不混。 */
+        realVoice: FloatArray? = null,
     ): Int {
         if (!running) return 0
         val blockSamples = config.tier.blockSamples
@@ -2363,6 +2371,8 @@ class NativeRvcEngine(
         val formant = formantSt != 0f || formantShifter.active
         // T-116 P2-A4：先把本块自己的声音走完全部后级，再和旧角色的成品尾音淡化——旧尾音不会再过一遍增益 / C3 / 机架。
         swapFade.finish(output, ownsFade = applyHotSwapTransition && generator === activeGenerator) {
+            // T-134 ①：最先换：后面的音量包络、共振峰和机架对两种声音一视同仁。
+            uvbBlend.blend(output, yFit, blockSamples + spliced.shift, realVoice)
             // RMS 包络混合在合成线程、交给 onOutput 之前完成；rmsMix ≥ 0.999 时为零运算直通。
             // T-107 A2：两条路径都用合成线程自有缓冲，每块零分配；平滑增益只在实验开关 + A4 对齐时走，
             // 旁路、静音与换角色时从 0 dB 重新接入（T-116 P2-A2）。
@@ -2428,6 +2438,7 @@ class NativeRvcEngine(
                     formantShifter.reset()
                     // T-116 P2-A2：静音之后平滑增益从 0 dB 重新接入。
                     smoothedGain.reset()
+                    uvbBlend.silence()
                     // 【声学 B1】静音块也过后级：混响尾巴与压缩释放自然收尾，不在门限处被一刀切断。
                     if (detachedPostRack != null) detachedPostRack.processInPlace(output, output.size) else com.rvc.app.EchidnaRack.processPost(output, output.size)
                     rememberOutputTail(output)

@@ -4083,6 +4083,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         // T-122：逐样本计算走 C++（默认；关 = Kotlin 对照）。C++ 库不可用时与开关无关，一律走 Kotlin。
         com.rvc.app.nativeengine.WhaleHotPath.enabled =
             core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_NATIVE_HOTPATH, true)
+        // T-134：辅音与呼吸用真声是实验，默认关。
+        com.rvc.app.nativeengine.UvbBlend.enabled =
+            core.prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_UVB, false)
     }
 
     private fun restoreInjectComfort() {
