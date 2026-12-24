@@ -186,6 +186,7 @@ class UvbEngineTest {
         val window = s.voice.copyOf(NativeRvcEngine.WIN48)
         val block = s.model.copyOf(14_400)
         val step = {
+            s.model.copyInto(block, 0, 0, block.size) // 每遍都是新的一块，不把上一遍的输出再喂回去
             uvb.blend(block, s.model, 14_400, uvb.capture(window))
             uvb.silence()
         }
