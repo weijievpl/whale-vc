@@ -69,7 +69,7 @@ class PthImportTest {
     @Test fun missingVersionWithStringSrDefaultsToV1ThirtyTwoKhz() { val f = model(pickle(version = null, srString = "32k", configLast = null)); try { val i = info(f); assertEquals("v1", i.version); assertEquals(32000, i.sr) } finally { f.delete() } }
     @Test fun configLastNumericSupportsFortyEightKhz() { val f = model(pickle(configLast = 48000)); try { assertEquals(48000, info(f).sr) } finally { f.delete() } }
     @Test fun missingF0DefaultsToOneAndIsAdmissible() { val f = model(pickle(f0 = null)); try { val i = info(f); assertEquals(1, i.f0); assertNull(PthConvert.checkAdmissible(i)) } finally { f.delete() } }
-    @Test fun f0ZeroRejected() { val f = model(pickle(f0 = 0)); try { assertTrue(PthConvert.checkAdmissible(info(f))!!.contains("f0=0")) } finally { f.delete() } }
+    @Test fun f0ZeroIsAdmissible() { val f = model(pickle(f0 = 0)); try { val i = info(f); assertEquals(0, i.f0); assertNull(PthConvert.checkAdmissible(i)) } finally { f.delete() } }
     @Test fun versionThreeRejected() { val f = model(pickle(version = "v3")); try { assertTrue(PthConvert.checkAdmissible(info(f))!!.contains("version=v3")) } finally { f.delete() } }
     @Test fun twentyTwoKhzRejected() { val f = model(pickle(configLast = 22050)); try { assertTrue(PthConvert.checkAdmissible(info(f))!!.contains("sr=22050")) } finally { f.delete() } }
     @Test fun nonPkMagicRejected() { val f = File.createTempFile("not-pth", ".bin"); try { f.writeBytes(byteArrayOf(1, 2, 3)); assertThrows(IllegalArgumentException::class.java) { PthImport.openPth(f) } } finally { f.delete() } }

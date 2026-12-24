@@ -9,6 +9,7 @@ package com.rvc.app.pthimport
  * M2 改动：删除全量 storage 缓存 cache，改为分块流式读（floatsStreamed / weightsToSink）；
  * 配方错误文案带张量名与期望形状；Plan 统一行表，Cal 保留上游三字段结构；其余逻辑未改。
  * T-130 改动：权重只读一遍、逐张写盘，不再整份缓存；补齐单说话人表；导入前认出声码器与特征（[PthTraits]）。
+ * T-133 改动：采样率以结构为准（[TemplateFit]）；无音高模型缺的那几层补零，用同一套模板转换。
  * 本项目以 GNU General Public License v3.0 发布；本文件同样遵循 GPL-3.0。
  * 完整许可证见仓库根目录 LICENSE。
  */
@@ -213,11 +214,13 @@ object PthImport {
         val root = p.root
         val shapes = p.shapes
         val cfg = (root["config"] as? List<*>) ?: emptyList<Any?>()
+        val version = PthTraits.version(root["version"], shapes[PthTraits.PHONE_EMBEDDING])
+        val upsample = (cfg.getOrNull(12) as? List<*>) ?: emptyList<Any?>()
         return Info(
-            version = PthTraits.version(root["version"], shapes[PthTraits.PHONE_EMBEDDING]),
-            sr = (cfg.lastOrNull() as? Number)?.toInt() ?: PthTraits.sampleRate(root["sr"]),
+            version = version,
+            sr = TemplateFit.sampleRate(version, shapes, upsample) ?: (cfg.lastOrNull() as? Number)?.toInt() ?: PthTraits.sampleRate(root["sr"]),
             f0 = PthTraits.f0(root["f0"], shapes.keys),
-            upsample = (cfg.getOrNull(12) as? List<*>) ?: emptyList<Any?>(),
+            upsample = upsample,
             vocoder = PthTraits.vocoder(root["vocoder"], shapes.keys),
             embedder = PthTraits.embedder(root["embedder_model"]),
             speakers = shapes[PthTraits.SPEAKER_TABLE]?.firstOrNull()?.toInt() ?: 0,
@@ -291,9 +294,15 @@ object PthImport {
     fun weightsToSink(p: Pth, plan: Plan, sink: WeightSink) {
         val ws = p.weight
         fun tensorOf(k: String): Tensor = ws[k] ?: throw IllegalArgumentException("模型缺少 $k，结构和模板不一致")
+        val pitchless = PthTraits.pitchless(ws.keys)
         for (row in plan.rows) {
             if (row.kind != 'R') continue
             val n = row.dims.fold(1L) { a, b -> a * b }
+            // T-133：无音高模型就是同一张网去掉音高那几支。把它们全填零，输出和原模型逐点相同，不必另备模板。
+            if (pitchless && PthTraits.isPitchPart(row.src)) {
+                sink.onWeight(row.name, FloatArray(n.toInt()), row.dims)
+                continue
+            }
             val a: FloatArray = when (row.algo) {
                 // 有的工具导出时已经把两半合成一张，直接用。
                 "wn" -> if (row.src in ws && row.src + "_v" !in ws) floatsFull(p, tensorOf(row.src)) else {

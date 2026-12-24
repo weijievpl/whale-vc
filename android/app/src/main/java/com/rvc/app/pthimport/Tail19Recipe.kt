@@ -140,13 +140,91 @@ internal object OnnxGraph {
                 g.write(model.graphBytes, s.start, s.end - s.start)
             }
         }
+        return withGraph(model, g.toByteArray())
+    }
+
+    private fun withGraph(model: Model, graph: ByteArray): ByteArray {
         val m = ByteArrayOutputStream(model.bytes.size)
         for (s in scan(model.bytes)) {
-            if (s === model.graphSpan || (s.field == 7 && s.wire == 2)) writeBytesField(m, 7, g.toByteArray())
+            if (s === model.graphSpan || (s.field == 7 && s.wire == 2)) writeBytesField(m, 7, graph)
             else m.write(model.bytes, s.start, s.end - s.start)
         }
         return m.toByteArray()
     }
+
+    /**
+     * T-133：逐个节点改图。[change] 返回 null 表示原样保留，否则用返回的节点顶替它（可以多于一个）。
+     * 名字在 [forgetShapes] 里的形状记录（value_info，可有可无）删掉，免得和改后的形状打架。其余字段逐字节保留。
+     */
+    fun edit(model: Model, forgetShapes: Set<String>, change: (Node) -> List<ByteArray>?): ByteArray {
+        val b = model.graphBytes
+        val g = ByteArrayOutputStream(b.size + 1024)
+        var nodeIndex = 0
+        for (s in scan(b)) {
+            val instead = if (s.field == 1 && s.wire == 2) change(model.nodes[nodeIndex++]) else null
+            val stale = s.field == 13 && s.wire == 2 &&
+                scan(b, s.payloadStart, s.end).any { it.field == 1 && it.wire == 2 && str(b, it) in forgetShapes }
+            when {
+                stale -> Unit
+                instead == null -> g.write(b, s.start, s.end - s.start)
+                else -> for (raw in instead) writeBytesField(g, 1, raw)
+            }
+        }
+        return withGraph(model, g.toByteArray())
+    }
+
+    /** 在原有输入后面多接一个。 */
+    fun withInput(node: Node, name: String): ByteArray {
+        val n = ByteArrayOutputStream(node.raw.size + name.length + 4)
+        n.write(node.raw)
+        writeBytesField(n, 1, name.toByteArray(Charsets.UTF_8))
+        return n.toByteArray()
+    }
+
+    /** 同款节点，输入、输出和节点名各换个名字。 */
+    fun renamed(node: Node, rename: (String) -> String): ByteArray {
+        val n = ByteArrayOutputStream(node.raw.size + 32)
+        for (f in scan(node.raw)) {
+            if (f.field in 1..3 && f.wire == 2) writeBytesField(n, f.field, rename(str(node.raw, f)).toByteArray(Charsets.UTF_8))
+            else n.write(node.raw, f.start, f.end - f.start)
+        }
+        return n.toByteArray()
+    }
+
+    /** Constant 节点里的浮点数和形状；不是浮点常数返回 null。 */
+    fun floatConstant(node: Node): Pair<List<Int>, FloatArray>? {
+        val b = node.raw
+        val attribute = scan(b).singleOrNull { it.field == 5 && it.wire == 2 } ?: return null
+        val tensor = scan(b, attribute.payloadStart, attribute.end).singleOrNull { it.field == 5 && it.wire == 2 } ?: return null
+        val fields = scan(b, tensor.payloadStart, tensor.end)
+        val type = fields.firstOrNull { it.field == 2 && it.wire == 0 } ?: return null
+        val raw = fields.firstOrNull { it.field == 9 && it.wire == 2 } ?: return null
+        if (varint(b, type.payloadStart).first != PthImport.FLOAT.toLong()) return null
+        val dims = fields.filter { it.field == 1 && it.wire == 0 }.map { varint(b, it.payloadStart).first.toInt() }
+        val values = java.nio.ByteBuffer.wrap(b, raw.payloadStart, raw.end - raw.payloadStart).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        return dims to FloatArray((raw.end - raw.payloadStart) / 4) { values.float }
+    }
+
+    /** 同一个 Constant 节点，里面换成另一张浮点张量。 */
+    fun withFloatConstant(node: Node, dims: List<Int>, values: FloatArray): ByteArray {
+        val tensor = ByteArrayOutputStream()
+        for (d in dims) { writeVarint(tensor, 1L shl 3); writeVarint(tensor, d.toLong()) }
+        writeVarint(tensor, 2L shl 3); writeVarint(tensor, PthImport.FLOAT.toLong())
+        writeBytesField(tensor, 9, PthImport.littleEndian(values))
+        val attribute = ByteArrayOutputStream()
+        writeBytesField(attribute, 1, "value".toByteArray(Charsets.UTF_8))
+        writeBytesField(attribute, 5, tensor.toByteArray())
+        writeVarint(attribute, 20L shl 3); writeVarint(attribute, TENSOR_ATTRIBUTE)
+        val n = ByteArrayOutputStream(node.raw.size + 64)
+        for (f in scan(node.raw)) {
+            if (f.field == 5 && f.wire == 2) writeBytesField(n, 5, attribute.toByteArray())
+            else n.write(node.raw, f.start, f.end - f.start)
+        }
+        return n.toByteArray()
+    }
+
+    /** AttributeProto.type：值是一张张量。 */
+    private const val TENSOR_ATTRIBUTE = 4L
 }
 
 /**

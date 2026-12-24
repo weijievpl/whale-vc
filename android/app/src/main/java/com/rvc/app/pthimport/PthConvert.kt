@@ -38,12 +38,11 @@ data class PthImportResult(
 
 object PthConvert {
     fun checkAdmissible(info: PthImport.Info): String? {
-        if (info.vocoder != PthTraits.STANDARD_VOCODER) return PthImportErrors.otherVocoder(info.vocoder)
+        if (info.vocoder !in PthTraits.convertible) return PthImportErrors.otherVocoder(info.vocoder)
         if (PthTraits.foreign(info.embedder)) return PthImportErrors.otherEmbedder(info.embedder.orEmpty())
-        if (info.f0 != 1) return "仅支持 f0 模型（f0=1），该模型 f0=${info.f0}"
         if (info.version !in setOf("v1", "v2")) return "仅支持 RVC v1/v2，该模型 version=${info.version}"
         if (info.sr !in setOf(32000, 40000, 48000)) return "仅支持 32k/40k/48k，该模型 sr=${info.sr}"
-        return null
+        return TemplateFit.problem(info)
     }
 
     fun run(
@@ -235,11 +234,15 @@ object PthConvert {
         return PthImport.openPth(inPth).use { pth ->
             val info = PthImport.info(pth)
             checkAdmissible(info)?.let { fail(it) }
-            val base = "${info.version}_${info.sr / 1000}k"
+            val base = TemplateFit.base(info.version, info.sr)
             val emb = if (info.version == "v2") 768 else 256
             progress("正在准备转换模板…", 10)
             val kit = PthTemplateKit.extractNeeded(ctx, base, File(work, "kit"))
                 ?: fail("模板缺失：$base（请确认 assets/pthkit.zip 完整）")
+            if (info.vocoder == PthTraits.MRF_VOCODER) {
+                val harmonics = PthTraits.harmonics(pth.shapes)
+                PthTierPolicy.selected(preferredTier, buildBothTiers).forEach { MrfTemplate.rewrite(kit, it, harmonics) }
+            }
             val peakTier = if (buildBothTiers) "std" else preferredTier
             PthImport.estimatePeak(inPth, kit.plan(peakTier).readText())?.let { estimate ->
                 val budget = Runtime.getRuntime().maxMemory() * 3 / 4

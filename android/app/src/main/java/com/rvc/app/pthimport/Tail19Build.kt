@@ -88,7 +88,8 @@ internal object Tail19Convert {
             return PthImport.openPth(inPth).use { pth ->
                 val info = PthImport.info(pth)
                 PthConvert.checkAdmissible(info)?.let { throw Tail19Build.Refused(it) }
-                val source = "${info.version}_${info.sr / 1000}k"
+                Tail19Kit.unsupportedVocoder(info.vocoder)?.let { throw Tail19Build.Refused(it) }
+                val source = TemplateFit.base(info.version, info.sr)
                 if (source != base) throw Tail19Build.Refused("所选文件是 $source 模型，这个音色是 $base，不是同一份")
                 step("正在准备转换模板…", 6)
                 val kit = PthTemplateKit.extractNeeded(app, base, File(work, "kit")) ?: throw Tail19Build.Refused(PthImportErrors.ERR_TEMPLATE_MISSING)

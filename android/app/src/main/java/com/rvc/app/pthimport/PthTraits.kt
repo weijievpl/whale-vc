@@ -12,10 +12,17 @@ package com.rvc.app.pthimport
  */
 internal object PthTraits {
     const val STANDARD_VOCODER = "HiFi-GAN"
+    const val MRF_VOCODER = "MRF HiFi-GAN"
     const val UNKNOWN_VOCODER = "非标准"
     const val SPEAKER_TABLE = "emb_g.weight"
     const val PHONE_EMBEDDING = "enc_p.emb_phone.weight"
     const val PITCH_EMBEDDING = "enc_p.emb_pitch.weight"
+
+    /** 音源里把基频和泛音合成一路的那层，形状是 [1, 基频加泛音的条数]；标准款只有基频一条。 */
+    const val SOURCE_MIX = "dec.m_source.l_linear.weight"
+
+    /** 能转换的声码器；MRF 款靠改写模板支持，见 [MrfTemplate]。 */
+    val convertible = setOf(STANDARD_VOCODER, MRF_VOCODER)
 
     private val standardNames = setOf("hifigan", "nsfhifigan", "hifigannsf", "nsf", "default")
     private val decoderModules = setOf("conv_pre", "conv_post", "cond", "ups", "resblocks", "noise_convs", "m_source")
@@ -29,15 +36,19 @@ internal object PthTraits {
         .replace(".parametrizations.weight.original0", ".weight_g")
         .replace(".parametrizations.weight.original1", ".weight_v")
 
-    /** 声码器：先看解码器里有哪些模块，再看文件自己怎么说。只有两边都是标准款才算标准。 */
+    /** 声码器：文件自己说是别的款式就信它；说是能转换的两款之一，或者没说，再看解码器里有哪些模块。 */
     fun vocoder(declared: Any?, tensors: Set<String>): String {
         val said = (declared as? String)?.trim().orEmpty()
-        val special = said.takeUnless { it.isEmpty() || it.filter(Char::isLetter).lowercase() in standardNames }
+        val letters = said.filter(Char::isLetter).lowercase()
+        val saysMrf = letters == "mrfhifigan"
+        if (said.isNotEmpty() && letters !in standardNames && !saysMrf) return said
         val paths = tensors.filter { it.startsWith("dec.") }.map { it.split('.') }
         val modules = paths.map { it[1] }.toSet()
-        return special ?: when {
-            "mrfs" in modules -> "MRF HiFi-GAN"
+        return when {
+            "mrfs" in modules || (saysMrf && modules.isEmpty()) -> MRF_VOCODER
             "mel_conv" in modules || "upsample_conv_blocks" in modules -> "RefineGAN"
+            "conformers" in modules -> "RingFormer"
+            "phase_convs" in modules -> "APEX-GAN"
             modules.any { it !in decoderModules } -> UNKNOWN_VOCODER
             paths.any { it[1] == "resblocks" && it.size > 3 && it[3] !in blockModules } -> UNKNOWN_VOCODER
             else -> STANDARD_VOCODER
@@ -48,12 +59,24 @@ internal object PthTraits {
 
     fun foreign(embedder: String?): Boolean = embedder != null && embedder.lowercase() in foreignEmbedders
 
-    /** 有没有音高：老 RVC 写 0 / 1，Applio 写真 / 假；没写就看有没有音高表。 */
-    fun f0(declared: Any?, tensors: Set<String>): Int = when (declared) {
-        is Boolean -> if (declared) 1 else 0
-        is Number -> declared.toInt()
-        else -> if (PHONE_EMBEDDING in tensors && PITCH_EMBEDDING !in tensors) 0 else 1
+    /** 有没有音高：看有没有音高表；读不到张量时才信文件自己写的（老 RVC 写 0 / 1，Applio 写真 / 假）。 */
+    fun f0(declared: Any?, tensors: Set<String>): Int = when {
+        PHONE_EMBEDDING in tensors -> if (PITCH_EMBEDDING in tensors) 1 else 0
+        declared is Boolean -> if (declared) 1 else 0
+        declared is Number -> declared.toInt()
+        else -> 1
     }
+
+    /** 只有带音高的模型才有的权重：音高表、音源，和把音源送进每一级的那几层。 */
+    fun isPitchPart(name: String): Boolean =
+        name == PITCH_EMBEDDING || name.startsWith("dec.m_source.") || name.startsWith("dec.noise_convs.")
+
+    /** 整个模型一处音高都没有。缺一半留一半的不算，那是文件坏了。 */
+    fun pitchless(tensors: Set<String>): Boolean = PHONE_EMBEDDING in tensors && tensors.none(::isPitchPart)
+
+    /** 音源有几条：基频加泛音。 */
+    fun harmonics(shapes: Map<String, LongArray>): Int =
+        shapes[SOURCE_MIX]?.getOrNull(1)?.toInt() ?: throw IllegalArgumentException("模型缺少 $SOURCE_MIX，结构和模板不一致")
 
     /** v1 / v2 的特征宽度是 256 / 768，漏写或写反时以张量为准；别的版本号原样返回，由准入检查拒绝。 */
     fun version(declared: Any?, phoneShape: LongArray?): String {
@@ -66,13 +89,12 @@ internal object PthTraits {
         }
     }
 
-    /** 老 RVC 写「40k」，Applio 直接写 40000。 */
-    fun sampleRate(declared: Any?): Int = when (declared) {
-        is Number -> declared.toInt()
-        "32k" -> 32000
-        "40k" -> 40000
-        "48k" -> 48000
-        else -> 0
+    /** 老 RVC 写「40k」，Applio 直接写 40000；都没有时返回 0。 */
+    fun sampleRate(declared: Any?): Int {
+        if (declared is Number) return declared.toInt()
+        val said = (declared as? String)?.trim()?.lowercase().orEmpty()
+        val number = said.removeSuffix("k").toIntOrNull() ?: return 0
+        return if (said.endsWith("k")) number * 1000 else number
     }
 
     /**
