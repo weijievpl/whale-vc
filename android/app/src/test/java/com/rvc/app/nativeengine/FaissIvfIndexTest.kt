@@ -140,7 +140,7 @@ class FaissIvfIndexTest {
                 vectors = floatArrayOf(1f, 0f, 3f, 0f),
             )
             val idx = FaissIvfIndex.load(f)
-            val r = idx.search(floatArrayOf(1f, 0f), k = 8)
+            val r = idx.search(floatArrayOf(1f, 0f))
             assertEquals(0, r.indices[0])
             assertEquals(0.0, r.distances[0].toDouble(), 1e-5)
             assertEquals(1, r.indices[1])
@@ -166,16 +166,14 @@ class FaissIvfIndexTest {
                 vectors = floatArrayOf(0f, 2f),
             )
             val idx = FaissIvfIndex.load(f)
-            val feats = arrayOf(floatArrayOf(0.5f))
+            fun mixed(rate: Float) = floatArrayOf(0.5f).also { idx.mixRows(it, 0, 1, floatArrayOf(rate)) }[0].toDouble()
 
-            val raw = idx.mix(feats, 0f)
-            assertEquals(0.5, raw[0][0].toDouble(), 0.0)
+            assertEquals(0.5, mixed(0f), 0.0)
 
             // dist0 = 0.25, dist1 = 2.25 => w = (1/d)^2 = 16 / 0.19753…
-            val blended = idx.mix(feats, 1f)
             val w1 = 1.0 / (2.25 * 2.25)
             val expected = 2.0 * w1 / (16.0 + w1)
-            assertEquals(expected, blended[0][0].toDouble(), 1e-4)
+            assertEquals(expected, mixed(1f), 1e-4)
         } finally {
             f.delete()
         }

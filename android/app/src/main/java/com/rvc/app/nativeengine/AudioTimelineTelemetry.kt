@@ -757,7 +757,7 @@ class AudioTimelineTelemetry(
                 appendMetricRow(sb, "单调 lag (submit→emit)", s.monotonicLagMs)
                 appendMetricRow(sb, "特征总计 feat", s.featMs)
                 appendMetricRow(sb, "HuBERT (+检索)", s.hubertMs)
-                appendMetricRow(sb, "FAISS 检索 index", s.indexMs)
+                appendMetricRow(sb, "FAISS 检索 index", s.indexMs, digits = 2)
                 appendMetricRow(sb, "F0 音高提取", s.f0Ms)
                 appendMetricRow(sb, "队列等待 queueWait", s.queueWaitMs)
                 appendMetricRow(sb, "合成器 syn", s.synMs)

@@ -9,7 +9,8 @@ package com.rvc.app.nativeengine
  * 改动清单：runHubert 的会话参数由隐式字段改为显式构造参数（类 HubertFeature 持有 env/session/threads，
  *  便于单测与预热复用）；输出维读取（embOf）为 M3 新写（MicMask 的 emb 由 load() 流程赋值，
  *  M3 的引擎在建会话后直接从会话形状读，见下文）；
- * 其余（feat/feat9 输出名选择、检索混合、packHubertPhone 的最近邻 ×2 与尾窗对齐）照搬。
+ * T-141：检索改成在这一块自己的特征上原地混合，不再每行拷一份。
+ * 其余（feat/feat9 输出名选择、packHubertPhone 的最近邻 ×2 与尾窗对齐）照搬。
  * 本项目以 GNU General Public License v3.0 发布；本文件同样遵循 GPL-3.0。
  * 完整许可证见仓库根目录 LICENSE。
  */
@@ -20,30 +21,19 @@ import ai.onnxruntime.OrtSession
 import ai.onnxruntime.TensorInfo
 
 /** HuBERT 结果：[phone] 已按流式窗口对齐（可能混了检索）；[raw] 仅在 keepRaw 且用了检索时给出同布局的未检索特征（无声段保护用）。 */
-internal class HubertOut(val phone: FloatArray, val indexMs: Long, val raw: FloatArray?) {
+internal class HubertOut(val phone: FloatArray, val indexUs: Int, val raw: FloatArray?) {
     val first get() = phone
 }
 
-/**
- * Nearest-neighbour 2x, then the same trailing-window alignment and channel padding as the synth input.
- * [retrieved] 可以只含最后几行：前面的行本来就用不上。
- */
-internal fun packHubertPhone(flat: FloatArray, channels: Int, frames: Int, width: Int,
-                             retrieved: Array<FloatArray>? = null): FloatArray {
+/** Nearest-neighbour 2x, then the same trailing-window alignment and channel padding as the synth input. */
+internal fun packHubertPhone(flat: FloatArray, channels: Int, frames: Int, width: Int): FloatArray {
     require(channels > 0 && flat.isNotEmpty() && flat.size % channels == 0)
     val rows = flat.size / channels
     val phone = FloatArray(frames * width)
     val start = maxOf(0, 2 * rows - frames)
-    val unretrieved = rows - (retrieved?.size ?: rows)
-    require(unretrieved in 0..start / 2)
     for (i in 0 until frames) {
         val row = minOf((start + i) / 2, rows - 1)
-        if (retrieved == null) {
-            System.arraycopy(flat, row * channels, phone, i * width, minOf(channels, width))
-        } else {
-            val mixed = retrieved[row - unretrieved]
-            System.arraycopy(mixed, 0, phone, i * width, minOf(mixed.size, width))
-        }
+        System.arraycopy(flat, row * channels, phone, i * width, minOf(channels, width))
     }
     return phone
 }
@@ -75,6 +65,9 @@ internal class HubertFeature(
         }
     }
 
+    /** 每一行往索引靠多少；只在特征线程上用。 */
+    private var rates = FloatArray(0)
+
     fun runHubert(x: FloatArray, ix: FaissIvfIndex? = null, rate: Float = 0f,
                   dimension: Int = embOf(session), keepRaw: Boolean = false,
                   /** 【声学 A5】每个窗口帧的检索系数（乘在 rate 上）；null = 全部帧同一比例（旧行为）。 */
@@ -88,20 +81,25 @@ internal class HubertFeature(
                 val t = sh[1].toInt(); val d = sh[2].toInt()
                 val flat = o.floatBuffer.takeCopiedFloats()
                 require(flat.size.toLong() == t.toLong() * d) { "HuBERT 输出形状异常" }
-                var indexMs = 0L
                 // T-133：高音质档多听的那半秒只为把后面的行算准，它自己的行不送进生成器，也就不用检索。
                 val unused = maxOf(0, t - NativeRvcEngine.T / 2)
-                val mixed = if (ix != null && rate > 0.01f) {
-                    val rows = Array(t - unused) { i -> flat.copyOfRange((unused + i) * d, (unused + i + 1) * d) }
+                val retrieving = ix != null && rate > 0.01f
+                // T-141：[flat] 是这一块自己的拷贝，检索直接改在上面；要留原特征的，先拼好再改。
+                val raw = if (keepRaw && retrieving) packHubertPhone(flat, d, NativeRvcEngine.T, dimension) else null
+                var indexUs = 0
+                if (ix != null && retrieving) {
+                    require(ix.d == d) { "检索索引维度 ${ix.d} 与特征 $d 不符" }
+                    val count = t - unused
+                    if (rates.size < count) rates = FloatArray(count)
+                    for (r in 0 until count) {
+                        rates[r] = if (frameIndexFactors == null) rate
+                        else rate * FrameWeights.rowFactor(frameIndexFactors, NativeRvcEngine.T, t, unused + r)
+                    }
                     val started = System.nanoTime()
-                    val mixedRows = if (frameIndexFactors != null) {
-                        val rates = FloatArray(rows.size) { r -> rate * FrameWeights.rowFactor(frameIndexFactors, NativeRvcEngine.T, t, unused + r) }
-                        ix.mixPerFrame(rows, rates)
-                    } else ix.mix(rows, rate)
-                    mixedRows.also { indexMs = (System.nanoTime() - started) / 1_000_000 }
-                } else null
-                val raw = if (keepRaw && mixed != null) packHubertPhone(flat, d, NativeRvcEngine.T, dimension) else null
-                return HubertOut(packHubertPhone(flat, d, NativeRvcEngine.T, dimension, mixed), indexMs, raw)
+                    ix.mixRows(flat, unused, count, rates)
+                    indexUs = ((System.nanoTime() - started) / 1_000L).toInt()
+                }
+                return HubertOut(packHubertPhone(flat, d, NativeRvcEngine.T, dimension), indexUs, raw)
             }
         }
     }

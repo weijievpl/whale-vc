@@ -79,17 +79,23 @@ class LongContextTierTest {
         assertTrue("一段是 292 KB，每块只剩 $perBlock 字节的零碎", perBlock < 256)
     }
 
-    /** 多听出来的 25 行不进生成器：只检索后 50 行，拼出来的特征和全部检索逐位相同。 */
+    /** 多听出来的 25 行不进生成器：前面的行怎么变，拼出来的特征都逐位相同；用得上的第一行正好是检索的第一行。 */
     @Test fun rowsThatNeverReachTheGeneratorAreNotRetrieved() {
         val channels = 6
+        for (rows in listOf(75, 50, 51, 40)) {
+            val flat = HotPathSignals.noise(rows * channels, 9)
+            val packed = packHubertPhone(flat, channels, t, 8)
+            val unused = maxOf(0, rows - t / 2)
+            val before = flat.copyOf().also { for (i in 0 until unused * channels) it[i] = 9f }
+            assertArrayEquals("$rows 行：不检索的前 $unused 行用不上", packed, packHubertPhone(before, channels, t, 8), 0f)
+            for (row in unused until rows) {
+                val touched = flat.copyOf().also { it[row * channels] = 9f }
+                assertFalse("$rows 行：第 $row 行用得上，必须检索", packed.contentEquals(packHubertPhone(touched, channels, t, 8)))
+            }
+        }
         val flat = HotPathSignals.noise(75 * channels, 9)
-        val mixed = Array(75) { r -> FloatArray(channels) { c -> flat[r * channels + c] * 0.3f + r } }
-        val all = packHubertPhone(flat, channels, t, 8, mixed)
-        assertArrayEquals(all, packHubertPhone(flat, channels, t, 8, mixed.copyOfRange(25, 75)), 0f)
-        assertTrue("用得上的行一行都不能少", runCatching { packHubertPhone(flat, channels, t, 8, mixed.copyOfRange(26, 75)) }.isFailure)
         val last = flat.copyOfRange(25 * channels, 75 * channels)
-        assertArrayEquals("不检索时取的也是后 50 行", packHubertPhone(last, channels, t, 8), packHubertPhone(flat, channels, t, 8), 0f)
-        assertTrue("平时的 50 行必须全部检索", runCatching { packHubertPhone(last, channels, t, 8, mixed.copyOfRange(0, 49)) }.isFailure)
+        assertArrayEquals("取的就是后 50 行", packHubertPhone(last, channels, t, 8), packHubertPhone(flat, channels, t, 8), 0f)
         val factors = FloatArray(t) { 0.5f + it / 200f }
         for (row in 0 until 50) {
             assertEquals("第 $row 行的检索比例", FrameWeights.rowFactor(factors, t, 50, row), FrameWeights.rowFactor(factors, t, 75, 25 + row), 0f)
