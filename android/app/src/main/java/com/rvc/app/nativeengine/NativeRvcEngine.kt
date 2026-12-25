@@ -943,6 +943,8 @@ class NativeRvcEngine(
     private var hubertEmb = 768
     private var netGEmb = 768
     private var index: FaissIvfIndex? = null
+    /** T-141：诊断报告里检索那一段。单独存着，停机放掉映射之后还说得出刚才用的是什么；空 = 这个音色没有索引。 */
+    @Volatile private var indexNote = ""
     private var f0KindInUse = 0
     private val f0SwapLock = Any()
     private val generatorLeaseLock = Any()
@@ -1482,6 +1484,7 @@ class NativeRvcEngine(
                     onStatus("检索索引已跳过（${it.message}），继续变声")
                 }.getOrNull()
             }
+            indexNote = index?.describe().orEmpty()
             val initialGenerator = GeneratorSession(
                 role, baseOwner, index, netGEmb, genFrames, genOutputRate,
                 voice = initialVoice ?: throw NativeEngineException("引擎没有角色声音快照"),
@@ -1504,6 +1507,7 @@ class NativeRvcEngine(
                     if (placement != null) append(" · 放置 ").append(placement.summary())
                     if (qnnOpenInfo.isNotBlank()) append(" · 建会话 ").append(qnnOpenInfo)
                     routes.summary()?.let { append(" · ").append(it) }
+                    if (indexNote.isNotEmpty()) append(" · 检索 ").append(indexNote).append("，").append(VoiceIndexKernel.verdict())
                     append(" · 生成器会话 ${generatorBudget.active}/${generatorBudget.max}（峰值 ${generatorBudget.peak}，等额度 ${generatorBudget.waits} 次）")
                 }
             }
@@ -1692,6 +1696,7 @@ class NativeRvcEngine(
         voiceBoard.activate(candidate.voice)
         role = candidate.role
         index = candidate.index
+        indexNote = candidate.index?.describe().orEmpty()
         netGEmb = candidate.embeddingDim
         baseInUse()
         swapFade.arm()
@@ -1955,7 +1960,7 @@ class NativeRvcEngine(
                     },
                 )
                 val phone = hubOut.phone
-                val idxMs = hubOut.indexMs
+                val indexUs = hubOut.indexUs
                 val f0All = f0Result.first
                 val tAfterF0 = tE + f0Result.second
                 check(f0All.isNotEmpty() && f0All.all { it.isFinite() && it >= 0f }) { "基频输出无效" }
@@ -2049,7 +2054,6 @@ class NativeRvcEngine(
                 val featMs = lastFeatMs
                 val decimUs = ((tR - tH) / 1_000L).toInt()
                 val hubertUs = ((tE - tR) / 1_000L).toInt()
-                val indexUs = (idxMs * 1_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                 val f0Us = ((tAfterF0 - tE) / 1_000L).toInt()
                 val featUs = ((tQ - t0) / 1_000L).toInt()
                 val gateCode = if (decision == NativeSpeechGate.Decision.TAIL) {
@@ -2139,7 +2143,7 @@ class NativeRvcEngine(
                             )
                         }
                         if (Log.isLoggable(TAG, Log.DEBUG)) {
-                            Log.d(TAG, "native 块#$id hubert=${(tR - tH) / 1_000_000}${if (idxMs > 0) "(检索 $idxMs)" else ""} " +
+                            Log.d(TAG, "native 块#$id hubert=${(tR - tH) / 1_000_000}${if (indexUs > 0) "(检索 ${indexUs / 1000f})" else ""} " +
                                 "f0=${(tE - tR) / 1_000_000} 特征=${featMs} 排队=${(t1 - tQ) / 1_000_000} 合成=$lastSynMs " +
                                 "推送=${(t3 - t2) / 1_000_000} 就绪到推送=${lag}ms 在途=${blockOrder.pending} blockMs=$blockMs gate=$decision")
                         }

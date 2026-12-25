@@ -70,7 +70,7 @@ class FrameWeightsTest {
     }
 
     @Test
-    fun perFrameMixSkipsZeroRateFramesAndMatchesTheOldMixOtherwise() {
+    fun perFrameMixSkipsZeroRateFramesAndMixesEachRowOnItsOwn() {
         val f = File.createTempFile("atriidx-frame", ".bin")
         try {
             val buf = ByteBuffer.allocate(20 + 4 * (2 + 1 + 2 + 2)).order(ByteOrder.LITTLE_ENDIAN)
@@ -78,10 +78,13 @@ class FrameWeightsTest {
             buf.putInt(0); buf.putInt(2); buf.putFloat(0f); buf.putInt(0); buf.putInt(1); buf.putFloat(0f); buf.putFloat(2f)
             f.writeBytes(buf.array())
             val idx = FaissIvfIndex.load(f)
-            val feats = arrayOf(floatArrayOf(0.5f), floatArrayOf(0.5f))
-            val perFrame = idx.mixPerFrame(feats, floatArrayOf(0f, 0.6f))
-            assertEquals("比例 0 的帧原样保留", 0.5f, perFrame[0][0], 0f)
-            assertEquals("其余帧与旧 mix 同一算法", idx.mix(feats, 0.6f)[1][0], perFrame[1][0], 1e-6f)
+            val rows = floatArrayOf(0.5f, 0.5f)
+            idx.mixRows(rows, 0, 2, floatArrayOf(0f, 0.6f))
+            assertEquals("比例 0 的帧原样保留", 0.5f, rows[0], 0f)
+            val alone = floatArrayOf(0.5f).also { idx.mixRows(it, 0, 1, floatArrayOf(0.6f)) }
+            assertEquals("其余帧与单独算一行相同", alone[0], rows[1], 0f)
+            val w1 = 1.0 / (2.25 * 2.25)
+            assertEquals("往索引靠 0.6", 0.6 * 2.0 * w1 / (16.0 + w1) + 0.4 * 0.5, rows[1].toDouble(), 1e-6)
         } finally {
             f.delete()
         }
@@ -118,7 +121,7 @@ class FrameWeightsTest {
         assertTrue(feature.contains("NativeProtect.applyWeights(phone, raw, hubertEmb, T, frameProtectWeight)"))
         assertTrue("开关关闭时保留旧保护", feature.contains("NativeProtect.applyFlat(phone, raw, hubertEmb, T, f0, params.protect)"))
         val hubert = File("src/main/java/com/rvc/app/nativeengine/HubertFeature.kt").readText()
-        assertTrue(hubert.contains("ix.mixPerFrame(rows, rates)"))
+        assertTrue(hubert.contains("ix.mixRows(flat, unused, count, rates)"))
         val profiler = File("src/main/java/com/rvc/app/VoiceProfiler.kt").readText()
         assertFalse("旧离线适配的 protect 不再超过 0.5", Regex("dynamicRangeDb > \\d+f -> 0\\.[5-9]").containsMatchIn(profiler))
         assertTrue(profiler.contains("val key = kotlin.math.round(semis.coerceIn(-12f, 12f)).toInt()"))

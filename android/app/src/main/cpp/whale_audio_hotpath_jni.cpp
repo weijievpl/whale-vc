@@ -2,8 +2,8 @@
  * Copyright (C) 2026 WhaleVC contributors
  * SPDX-License-Identifier: GPL-3.0-only
  */
-// com.rvc.app.nativeengine.WhaleHotPath 与 UvbKernel 的 JNI 桥：每个内核每块只跨一次 JNI，
-// 数组零拷贝借用，不分配堆内存、不持有任何句柄。函数签名须与 WhaleHotPath.kt、UvbBlend.kt 同步。
+// com.rvc.app.nativeengine.WhaleHotPath、UvbKernel 与 VoiceIndexKernel 的 JNI 桥：每个内核每块只跨一次 JNI，
+// 数组零拷贝借用，不分配堆内存、不持有任何句柄。函数签名须与 WhaleHotPath.kt、UvbBlend.kt、VoiceIndexKernel.kt 同步。
 #include <jni.h>
 
 #include <cstdint>
@@ -11,6 +11,7 @@
 #include "whale_audio_hotpath.hpp"
 #include "whale_jni_arrays.hpp"
 #include "whale_uvb_blend.hpp"
+#include "whale_voice_index.hpp"
 
 namespace {
 
@@ -204,4 +205,27 @@ Java_com_rvc_app_nativeengine_UvbKernel_nativeBlend(
     const whale_uvb::Report report = whale_uvb::blend(in, state.get());
     if (!report.accepted) return kRejected;
     return report.consonants | (report.breaths << 8) | (report.limited ? 1 << 16 : 0);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_rvc_app_nativeengine_VoiceIndexKernel_nativeMix(
+    JNIEnv* env, jobject, jobject file, jfloatArray rows, jint first, jint count, jfloatArray rates) {
+    if (file == nullptr || first < 0 || !inRange(count, 1, whale_index::kMaxRows) || lengthOf(env, rates) < count) {
+        return kRejected;
+    }
+    // 映射由 file 这个引用保着：它是本次调用的参数，调用期间不会被回收。
+    const auto* bytes = static_cast<const unsigned char*>(env->GetDirectBufferAddress(file));
+    whale_index::Index index;
+    if (!whale_index::open(bytes, env->GetDirectBufferCapacity(file), index) ||
+        (static_cast<std::int64_t>(first) + count) * index.dim > lengthOf(env, rows)) {
+        return kRejected;
+    }
+    float share[whale_index::kMaxRows] = {};
+    env->GetFloatArrayRegion(rates, 0, count, share);
+    const BorrowedFloats to(env, rows, 0);
+    if (to.get() == nullptr) return kRejected;
+    for (int i = 0; i < count; ++i) {
+        whale_index::mixRow(index, to.get() + (static_cast<std::int64_t>(first) + i) * index.dim, share[i]);
+    }
+    return kDone;
 }
