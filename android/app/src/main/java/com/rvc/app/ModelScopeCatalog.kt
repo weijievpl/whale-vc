@@ -24,7 +24,26 @@ object ModelScopeCatalog {
     private val apiHosts = setOf("modelscope.cn", "www.modelscope.cn")
     private val lfsCdnHost = Regex("cdn-lfs-[a-z0-9-]+\\.modelscope\\.cn")
 
-    enum class FileKind { PTH, INDEX }
+    enum class FileKind { PTH, INDEX, ZIP }
+
+    /** 魔搭官方搜索支持的四档排序，[api] 是接口认的写法。界面照这里的顺序排，第一个是默认。 */
+    enum class SortBy(val api: String, val label: String) {
+        DOWNLOADS("DownloadsCount", "最多下载"),
+        STARS("StarsCount", "最多收藏"),
+        UPDATED("GmtModified", "最新更新"),
+        OVERALL("Default", "综合"),
+    }
+
+    /** 搜索框里写的是什么。 */
+    sealed interface Input {
+        /** 指名道姓的一个仓库。[fromLink] 是粘贴的链接；不是的话也可能只是个带斜杠的搜索词。 */
+        data class Repo(val namespace: String, val name: String, val fromLink: Boolean) : Input
+
+        data class Words(val text: String) : Input
+
+        /** 是链接，但不是魔搭的模型页。 */
+        data object BadLink : Input
+    }
 
     data class ModelCard(
         val repoId: String,
@@ -38,6 +57,8 @@ object ModelScopeCatalog {
         val license: String?,
         val modelUrl: String,
         val displayName: String? = null,
+        /** 最后更新时间，从 1970 年起的秒数。 */
+        val updatedAtSec: Long? = null,
     )
 
     data class ModelFile(
@@ -49,7 +70,12 @@ object ModelScopeCatalog {
         val downloadUrl: String,
     )
 
-    data class SearchResult(val models: List<ModelCard>, val issues: List<String>)
+    /** [total] 是一共搜到多少个，[received] 是这一页对方给了几条（包括没读懂的）。 */
+    data class SearchResult(val models: List<ModelCard>, val issues: List<String>, val total: Long? = null, val received: Int = 0) {
+        /** 整页都没读懂。和「搜到了 0 个」不是一回事。 */
+        val failed: Boolean get() = models.isEmpty() && issues.isNotEmpty()
+    }
+
     data class FilesResult(val files: List<ModelFile>, val rejected: List<String>, val issues: List<String>)
 
     /** Exact HTTPS host allowlist; rejects user-info, nonstandard ports and malformed URLs. */
@@ -71,19 +97,53 @@ object ModelScopeCatalog {
     data class SearchRequest(val url: String, val jsonBody: String)
 
     /** Current ModelScope public search API (PUT /api/v1/dolphin/models). */
-    fun searchRequest(query: String, page: Int = 1, pageSize: Int = DEFAULT_PAGE_SIZE): SearchRequest {
+    fun searchRequest(query: String, page: Int = 1, pageSize: Int = DEFAULT_PAGE_SIZE, sort: SortBy = SortBy.DOWNLOADS): SearchRequest {
         require(query.isNotBlank()) { "搜索词不能为空" }
         require(page in 1..10_000) { "页码超出范围" }
         require(pageSize in 1..MAX_PAGE_SIZE) { "每页数量超出范围" }
         val body = JSONObject()
             .put("PageSize", pageSize)
             .put("PageNumber", page)
-            .put("SortBy", "Default")
+            .put("SortBy", sort.api)
             .put("Target", "")
             .put("SingleCriterion", JSONArray())
             .put("Name", query.trim())
             .toString()
         return SearchRequest("https://modelscope.cn/api/v1/dolphin/models", body)
+    }
+
+    // 不用 \w：安卓上它连中文也认。
+    private val modelPage = Regex(
+        "(?<![A-Za-z0-9.@/_-])(?:https?://)?(?:www\\.|m\\.)?modelscope\\.cn/models/([A-Za-z0-9][A-Za-z0-9_.-]*)/([A-Za-z0-9_.-]+)",
+        RegexOption.IGNORE_CASE,
+    )
+    private val ownerAndRepo = Regex("([A-Za-z0-9][A-Za-z0-9_.-]*)/([A-Za-z0-9_.-]+)")
+    private val anyLink = Regex("https?://|(?:^|\\s)(?:[a-z0-9-]+\\.)*modelscope\\.[a-z]+(?:/|\\s|$)", RegexOption.IGNORE_CASE)
+
+    /** 粘贴的模型页链接（夹在分享文字里也行）、「作者/仓库名」，或者普通的搜索词。 */
+    fun readInput(raw: String): Input {
+        val text = raw.trim()
+        modelPage.find(text)?.let { hit ->
+            val name = hit.groupValues[2].trimEnd('.')
+            if (isSafeSegment(name)) return Input.Repo(hit.groupValues[1], name, fromLink = true)
+        }
+        if (anyLink.containsMatchIn(text)) return Input.BadLink
+        ownerAndRepo.matchEntire(text)?.let { hit ->
+            if (isSafeSegment(hit.groupValues[2])) return Input.Repo(hit.groupValues[1], hit.groupValues[2], fromLink = false)
+        }
+        return Input.Words(text)
+    }
+
+    /** 单个仓库的介绍：名字、下载量、许可这些。 */
+    fun repoInfoUrl(namespace: String, repository: String): String {
+        require(isSafeSegment(namespace) && isSafeSegment(repository)) { "仓库路径包含非法片段" }
+        return "https://modelscope.cn/api/v1/models/${encodePath(namespace)}/${encodePath(repository)}"
+    }
+
+    /** 读不懂时返回 null。 */
+    fun parseRepoInfo(json: String): ModelCard? {
+        val root = parseRoot(json) ?: return null
+        return readCard(root.objectValue("data") ?: root).card
     }
 
     /** Public repo file listing endpoint. Namespace/repository/revision are single path segments. */
@@ -108,50 +168,53 @@ object ModelScopeCatalog {
                 issues += "第${index + 1}条不是模型对象"
                 continue
             }
-            val rawPath = item.string("path")
-            val itemName = item.string("name", "modelName", "model_name", "repoName", "repo_name")
-            val isPublicSearchShape = !rawPath.isNullOrBlank() && '/' !in rawPath && !itemName.isNullOrBlank()
-            val declaredNamespace = if (isPublicSearchShape) rawPath else item.string("namespace", "owner", "path", "organization", "user")
-                ?: item.objectValue("namespace", "owner")?.string("name", "username", "id")
-            val name = itemName ?: item.string("id")
-                ?: item.objectValue("model", "repository", "repo")?.string("name", "id")
-            val repoId = item.string("repoId", "repo_id", "modelId", "model_id", "fullName", "full_name")
-                ?: if (!declaredNamespace.isNullOrBlank() && !name.isNullOrBlank()) "$declaredNamespace/$name" else null
-            val parts = repoId?.split('/')
-            val actualNamespace = parts?.getOrNull(0)
-            val repoName = parts?.getOrNull(1)
-            val displayName = name?.takeIf { it.isNotBlank() } ?: repoName
-            if (repoId.isNullOrBlank() || parts?.size != 2 || actualNamespace.isNullOrBlank() || repoName.isNullOrBlank() ||
-                (declaredNamespace != null && declaredNamespace != actualNamespace) ||
-                !isSafeSegment(actualNamespace) || !isSafeSegment(repoName)
-            ) {
-                issues += "第${index + 1}条缺少安全的模型仓库标识"
-                continue
-            }
-            val canonicalRepoId = "$actualNamespace/$repoName"
-            val modelUrl = validateUrl(item.string("url", "modelUrl", "model_url", "repoUrl", "repo_url")
-                ?: "https://modelscope.cn/models/${encodePath(actualNamespace)}/${encodePath(repoName)}")
-            if (modelUrl == null) {
-                issues += "$canonicalRepoId 的模型地址不安全"
-                continue
-            }
-            val tags = item.arrayValue("tags", "labels", "tasks")?.let(::stringList).orEmpty()
-            models += ModelCard(
-                repoId = canonicalRepoId,
-                name = displayName ?: repoName,
-                namespace = actualNamespace,
-                author = item.string("author", "creator", "createdBy", "created_by", "username")
-                    ?: item.objectValue("organization")?.string("fullName", "name") ?: actualNamespace,
-                downloads = item.long("downloads", "downloadCount", "download_count", "pullCount", "pull_count"),
-                likes = item.long("likes", "starCount", "stars", "likeCount", "like_count", "star_count"),
-                description = item.string("description", "summary", "readme", "introduction"),
-                tags = tags.take(100),
-                license = item.string("license", "licenseName", "license_name")?.takeIf { it.isNotBlank() },
-                modelUrl = modelUrl,
-                displayName = item.string("chineseName", "chinese_name")?.takeIf { it.isNotBlank() },
-            )
+            val read = readCard(item)
+            read.card?.let { models += it }
+            read.issue?.let { issues += "第${index + 1}条$it" }
         }
-        return SearchResult(models, issues)
+        return SearchResult(models, issues, total = findTotal(root), received = array.length())
+    }
+
+    private class ReadCard(val card: ModelCard?, val issue: String?)
+
+    private fun readCard(item: JSONObject): ReadCard {
+        val rawPath = item.string("path")
+        val itemName = item.string("name", "modelName", "model_name", "repoName", "repo_name")
+        val isPublicSearchShape = !rawPath.isNullOrBlank() && '/' !in rawPath && !itemName.isNullOrBlank()
+        val declaredNamespace = if (isPublicSearchShape) rawPath else item.string("namespace", "owner", "path", "organization", "user")
+            ?: item.objectValue("namespace", "owner")?.string("name", "username", "id")
+        val name = itemName ?: item.string("id")
+            ?: item.objectValue("model", "repository", "repo")?.string("name", "id")
+        val repoId = item.string("repoId", "repo_id", "modelId", "model_id", "fullName", "full_name")
+            ?: if (!declaredNamespace.isNullOrBlank() && !name.isNullOrBlank()) "$declaredNamespace/$name" else null
+        val parts = repoId?.split('/')
+        val actualNamespace = parts?.getOrNull(0)
+        val repoName = parts?.getOrNull(1)
+        val displayName = name?.takeIf { it.isNotBlank() } ?: repoName
+        if (repoId.isNullOrBlank() || parts?.size != 2 || actualNamespace.isNullOrBlank() || repoName.isNullOrBlank() ||
+            (declaredNamespace != null && declaredNamespace != actualNamespace) ||
+            !isSafeSegment(actualNamespace) || !isSafeSegment(repoName)
+        ) return ReadCard(null, "缺少安全的模型仓库标识")
+        val modelUrl = validateUrl(item.string("url", "modelUrl", "model_url", "repoUrl", "repo_url")
+            ?: "https://modelscope.cn/models/${encodePath(actualNamespace)}/${encodePath(repoName)}")
+            ?: return ReadCard(null, "（$actualNamespace/$repoName）的模型地址不安全")
+        val tags = item.arrayValue("tags", "labels", "tasks")?.let(::stringList).orEmpty()
+        val card = ModelCard(
+            repoId = "$actualNamespace/$repoName",
+            name = displayName ?: repoName,
+            namespace = actualNamespace,
+            author = item.string("author", "creator", "createdBy", "created_by", "username")
+                ?: item.objectValue("organization")?.string("fullName", "name") ?: actualNamespace,
+            downloads = item.long("downloads", "downloadCount", "download_count", "pullCount", "pull_count"),
+            likes = item.long("likes", "starCount", "stars", "likeCount", "like_count", "star_count"),
+            description = item.string("description", "summary", "readme", "introduction"),
+            tags = tags.take(100),
+            license = item.string("license", "licenseName", "license_name")?.takeIf { it.isNotBlank() },
+            modelUrl = modelUrl,
+            displayName = item.string("chineseName", "chinese_name")?.takeIf { it.isNotBlank() },
+            updatedAtSec = item.long("lastUpdatedTime", "gmtModified")?.takeIf { it > 0L },
+        )
+        return ReadCard(card, null)
     }
 
     /** Parses common ModelScope repo-file response envelopes; malformed/unsafe files are rejected individually. */
@@ -182,6 +245,7 @@ object ModelScopeCatalog {
             val kind = when {
                 path.endsWith(".pth", ignoreCase = true) -> FileKind.PTH
                 path.endsWith(".index", ignoreCase = true) -> FileKind.INDEX
+                path.endsWith(".zip", ignoreCase = true) -> FileKind.ZIP
                 else -> continue
             }
             val size = item.long("size", "Size", "sizeBytes", "size_bytes", "fileSize", "file_size")
@@ -245,6 +309,13 @@ object ModelScopeCatalog {
             findArray(child, names, depth + 1)?.let { return it }
         }
         return null
+    }
+
+    /** 总数和模型列表放在同一层。 */
+    private fun findTotal(root: JSONObject, depth: Int = 0): Long? {
+        root.long("totalCount", "total")?.let { return it }
+        if (depth > 4) return null
+        return listOf("data", "result", "payload", "model").firstNotNullOfOrNull { key -> root.objectValue(key)?.let { findTotal(it, depth + 1) } }
     }
 
     private fun JSONObject.findKey(vararg names: String): String? {

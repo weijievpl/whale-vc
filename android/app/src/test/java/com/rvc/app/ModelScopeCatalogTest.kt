@@ -89,7 +89,7 @@ class ModelScopeCatalogTest {
         assertEquals("女声 RVC", body.getString("Name"))
         assertEquals(2, body.getInt("PageNumber"))
         assertEquals(50, body.getInt("PageSize"))
-        assertEquals("Default", body.getString("SortBy"))
+        assertEquals("没说按什么排，就按下载量", "DownloadsCount", body.getString("SortBy"))
         assertEquals("", body.getString("Target"))
         assertEquals(0, body.getJSONArray("SingleCriterion").length())
         assertNull(runCatching { ModelScopeCatalog.searchRequest("x", page = 0) }.getOrNull())

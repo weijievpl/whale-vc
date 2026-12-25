@@ -246,7 +246,7 @@ class ThemeInkContrastTest {
         val rack = File("src/main/java/com/rvc/app/GlassRackScreen.kt").readText()
         assertTrue("机架旁路时不整块压暗，否则上面推导的对比度全部作废", !Regex("graphicsLayer \\{ alpha =").containsMatchIn(rack))
         val library = File("src/main/java/com/rvc/app/GlassRealModelScreen.kt").readText()
-        assertEquals("音色库里直接写在页面上的四处说明", 4, library.split("GlassPalette.groupFooterInk()").size - 1)
+        assertEquals("音色库里直接写在页面上的六处说明", 6, library.split("GlassPalette.groupFooterInk()").size - 1)
         assertTrue(palette.contains("fun groupFooterInk(): Color = Ink2"))
     }
 

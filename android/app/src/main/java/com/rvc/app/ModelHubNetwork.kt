@@ -6,6 +6,8 @@ package com.rvc.app
 
 import android.content.Context
 import com.rvc.app.pthimport.PthConvert
+import com.rvc.app.pthimport.PthHead
+import com.rvc.app.pthimport.PthImportErrors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -35,6 +37,8 @@ object ModelHubNetwork {
     const val MAX_JSON_BYTES = 2 * 1024 * 1024
     /** ModelScopeCatalog currently caps one parsed page at 2,000 entries; this controller allows at most 10k. */
     const val MAX_RECURSIVE_FILE_ENTRIES = 10_000
+    /** 实测：再大的仓库，魔搭的文件列表也只给这么多条，也没有下一页。 */
+    const val SERVER_LIST_LIMIT = 3_000
     private const val CONNECT_TIMEOUT_MS = 7_000
     private const val READ_TIMEOUT_MS = 10_000
     private const val MAX_REDIRECTS = 5
@@ -50,7 +54,14 @@ object ModelHubNetwork {
         val files: List<ModelScopeFile>,
         val rejected: List<String>,
         val issues: List<String>,
+        /** 列表里另外那些文件的扩展名（小写）。没有能导入的文件时，靠它说清楚这里面装的是什么。 */
+        val others: Set<String> = emptySet(),
+        /** 仓库太大，列表不全。 */
+        val truncated: Boolean = false,
     )
+
+    /** 对方说没有这个地址。 */
+    private class NotFound : java.io.IOException("ModelScope请求失败（HTTP 404）")
 
     data class Progress(
         val stage: String,
@@ -84,14 +95,13 @@ object ModelHubNetwork {
         GitHubVoiceCatalogClient.fetchCustom(url)
     }
 
-    /** Searches public ModelScope models; the first page is intentionally limited to 20 results. */
+    /** 搜一页公开模型，每页 [SEARCH_PAGE_SIZE] 个。排序交给魔搭，这里不改顺序也不加推荐。 */
     suspend fun searchModelScope(
         query: String,
-        page: Int,
+        sort: ModelScopeCatalog.SortBy = ModelScopeCatalog.SortBy.DOWNLOADS,
+        page: Int = 1,
     ): ModelScopeCatalog.SearchResult = withContext(Dispatchers.IO) {
-        require(query.isNotBlank()) { "搜索词不能为空" }
-        require(page in 1..10_000) { "页码超出范围" }
-        val request = ModelScopeCatalog.searchRequest(query, page, SEARCH_PAGE_SIZE)
+        val request = ModelScopeCatalog.searchRequest(query, page, SEARCH_PAGE_SIZE, sort)
         val response = requestBoundedText(
             startUrl = request.url,
             method = "PUT",
@@ -100,9 +110,15 @@ object ModelHubNetwork {
         ModelScopeCatalog.parseSearchResponse(response.body)
     }
 
-    /** Stable public UI signature: search one keyword and return at most the first 20 cards. */
-    suspend fun searchModelScope(query: String): ModelScopeCatalog.SearchResult =
-        searchModelScope(query, page = 1)
+    /** 直接找一个仓库；没有或没公开时返回 null。 */
+    suspend fun findModelScopeRepo(namespace: String, name: String): ModelScopeCatalog.ModelCard? = withContext(Dispatchers.IO) {
+        try {
+            val body = fetchModelScopeJson(ModelScopeCatalog.repoInfoUrl(namespace, name)).body
+            ModelScopeCatalog.parseRepoInfo(body) ?: error("ModelScope仓库信息JSON无效")
+        } catch (_: NotFound) {
+            null
+        }
+    }
 
     /**
      * Lists recursive PTH/index metadata for one real search result. Only exact modelscope.cn hosts
@@ -166,6 +182,11 @@ object ModelHubNetwork {
             if (preferredTier !in setOf("std", "b50")) {
                 return@withContext ImportResult(null, "转换档位无效")
             }
+            // 一个仓库常常装着几十个人的声音：名字跟着文件走，重名的也在下载前就说。
+            val voiceName = ModelScopeSelectionPolicy.voiceName(pth.metadata.path, card)
+            if (RoleManager.resolveRoleDir(appContext.filesDir, PthConvert.cleanVoiceId("$voiceName.pth")) != null) {
+                return@withContext ImportResult(null, PthImportErrors.ERR_VOICE_EXISTS)
+            }
             validateDownloadFile(pth)?.let { return@withContext ImportResult(null, it) }
             index?.let { validateDownloadFile(it)?.let { reason -> return@withContext ImportResult(null, reason) } }
 
@@ -190,6 +211,8 @@ object ModelHubNetwork {
                 expectedSize = pth.metadata.sizeBytes,
                 expectedSha256 = requireNotNull(pth.sha256) { "这个文件无法确认是不是原版，为了安全没有下载" },
                 checkActive = ::cancellationCheck,
+                // 不是 RVC 的模型，看开头就知道，不用等几十 MB 下完。
+                inspect = { head -> PthHead.refuse(head)?.let { error(it) } },
                 onProgress = { done, total -> progress("正在下载音色…", done, total) },
             )
 
@@ -212,7 +235,7 @@ object ModelHubNetwork {
                 ctx = appContext,
                 pthFile = pthFile,
                 indexFile = indexFile,
-                displayName = card.name,
+                displayName = "$voiceName.pth",
                 progress = { stage, pct -> progress(stage, pct.toLong(), 100L) },
                 onFail = { message -> conversionError = message; onProgress(Progress(message)) },
                 preferredTier = preferredTier,
@@ -264,6 +287,28 @@ object ModelHubNetwork {
             conversionStage?.let { safeDeleteStage(it, appContext.filesDir) }
             downloadStage?.let { runCatching { it.deleteRecursively() } }
         }
+    }
+
+    /**
+     * 把一个 .zip 下载到 [dir]（先清空），大小和内容都对才返回；怎么拆、怎么配对交给本地压缩包那条路。
+     * 在 IO 线程上调用。[checkActive] 抛出就停，[dir] 由调用方删除。
+     */
+    fun downloadModelScopeArchive(file: ModelScopeFile, dir: File, checkActive: () -> Unit, onProgress: (Long, Long?) -> Unit): File {
+        require(file.metadata.kind == ModelScopeCatalog.FileKind.ZIP) { "请选择 .zip 文件" }
+        validateDownloadFile(file)?.let { error(it) }
+        dir.deleteRecursively()
+        check(dir.isDirectory || dir.mkdirs()) { "没能创建临时文件夹" }
+        require(dir.usableSpace == 0L || dir.usableSpace > file.metadata.sizeBytes) { PthImportErrors.ERR_NO_DISK }
+        val zip = File(dir, "voice.zip")
+        downloadModelScopeFile(
+            rawUrl = file.metadata.downloadUrl,
+            dest = zip,
+            expectedSize = file.metadata.sizeBytes,
+            expectedSha256 = requireNotNull(file.sha256),
+            checkActive = checkActive,
+            onProgress = onProgress,
+        )
+        return zip
     }
 
     private fun validateDownloadFile(file: ModelScopeFile): String? {
@@ -318,6 +363,7 @@ object ModelHubNetwork {
                     val next = URL(URL(current), location).toString()
                     current = requireAllowedModelScopeApiUrl(next)
                 } else {
+                    if (code == HttpURLConnection.HTTP_NOT_FOUND) throw NotFound()
                     require(code in 200..299) { "ModelScope请求失败（HTTP $code）" }
                     val body = readBounded(connection, MAX_JSON_BYTES)
                     return HttpText(body.toString(Charsets.UTF_8), current, code)
@@ -349,12 +395,14 @@ object ModelHubNetwork {
     }
 
     /** Bounded one-file transfer: every redirect stays on ModelScope HTTPS and bytes/hash are checked. */
-    private suspend fun downloadModelScopeFile(
+    private fun downloadModelScopeFile(
         rawUrl: String,
         dest: File,
         expectedSize: Long,
         expectedSha256: String,
         checkActive: () -> Unit,
+        /** 收到开头 [PthHead.BYTES] 个字节时看一眼，抛出就不再往下收。 */
+        inspect: (ByteArray) -> Unit = {},
         onProgress: (Long, Long?) -> Unit,
     ) {
         require(expectedSize in 1..ModelScopeCatalog.MAX_FILE_BYTES) { "模型文件大小超出 2 GiB 上限" }
@@ -388,6 +436,8 @@ object ModelHubNetwork {
                     require(declared < 0L || declared <= expectedSize) { "模型响应大于目录声明体积" }
                     val digest = java.security.MessageDigest.getInstance("SHA-256")
                     var total = 0L
+                    val head = ByteArray(PthHead.BYTES)
+                    var seen = 0
                     response.inputStream.use { input ->
                         java.io.FileOutputStream(part).use { output ->
                             val buffer = ByteArray(64 * 1024)
@@ -397,6 +447,12 @@ object ModelHubNetwork {
                                 if (count < 0) break
                                 total += count
                                 require(total <= expectedSize) { "模型下载超过目录声明体积" }
+                                if (seen < head.size) {
+                                    val take = minOf(count, head.size - seen)
+                                    buffer.copyInto(head, seen, 0, take)
+                                    seen += take
+                                    if (seen == head.size) inspect(head)
+                                }
                                 digest.update(buffer, 0, count)
                                 output.write(buffer, 0, count)
                                 onProgress(total, expectedSize)
@@ -435,7 +491,7 @@ object ModelHubNetwork {
         return safe
     }
 
-    private fun parseModelScopeFilesBounded(
+    internal fun parseModelScopeFilesBounded(
         json: String,
         namespace: String,
         repository: String,
@@ -453,6 +509,7 @@ object ModelHubNetwork {
             emptyList(), emptyList(), listOf("递归文件列表超过${MAX_RECURSIVE_FILE_ENTRIES}条上限"),
         )
 
+        val hashes = fileHashes(array)
         val accepted = mutableListOf<ModelScopeFile>()
         val rejected = mutableListOf<String>()
         val issues = mutableListOf<String>()
@@ -467,13 +524,13 @@ object ModelHubNetwork {
             rejected += parsed.rejected
             issues += parsed.issues
             for (modelFile in parsed.files) {
-                val hash = findFileHash(array, modelFile.path)
+                val hash = hashes[modelFile.path]
                 accepted += ModelScopeFile(modelFile, hash)
                 if (hash == null) rejected += "${modelFile.path}（缺少可验证SHA-256，保留显示但禁用下载）"
             }
             offset = end
         }
-        return ModelScopeFilesResult(accepted, rejected, issues)
+        return ModelScopeFilesResult(accepted, rejected, issues, otherTypes(array), truncated = array.length() >= SERVER_LIST_LIMIT)
     }
 
     private fun findFileArray(root: JSONObject, depth: Int = 0): JSONArray? {
@@ -496,16 +553,26 @@ object ModelHubNetwork {
         return null
     }
 
-    private fun findFileHash(array: JSONArray, wantedPath: String): String? {
-        val safeWanted = ModelScopeCatalog.normalizeSafePath(wantedPath) ?: return null
+    /** 每个文件的 SHA-256，只过一遍列表：几千个文件的仓库，一个个去找要卡很久。 */
+    private fun fileHashes(array: JSONArray): Map<String, String> = buildMap {
         for (i in 0 until array.length()) {
             val item = array.optJSONObject(i) ?: continue
-            val rawPath = item.firstString("path", "name", "filePath", "Key") ?: continue
-            if (ModelScopeCatalog.normalizeSafePath(rawPath) != safeWanted) continue
-            findHashInObject(item, 0)?.let { return it.lowercase(Locale.ROOT) }
+            val path = pathOf(item)?.let(ModelScopeCatalog::normalizeSafePath) ?: continue
+            if (path !in this) findHashInObject(item, 0)?.let { put(path, it.lowercase(Locale.ROOT)) }
         }
-        return null
     }
+
+    /** 除了能导入的，还有哪些类型的文件。文件夹不算。 */
+    private fun otherTypes(array: JSONArray): Set<String> = buildSet {
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            if (item.firstString("type").equals("tree", ignoreCase = true)) continue
+            val type = pathOf(item)?.substringAfterLast('/')?.substringAfterLast('.', "")?.lowercase(Locale.ROOT).orEmpty()
+            if (type.isNotEmpty() && type !in setOf("pth", "index", "zip")) add(type)
+        }
+    }
+
+    private fun pathOf(item: JSONObject): String? = item.firstString("path", "name", "filePath", "Key")
 
     private fun findHashInObject(value: JSONObject, depth: Int): String? {
         if (depth > 3) return null

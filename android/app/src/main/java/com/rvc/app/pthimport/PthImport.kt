@@ -52,7 +52,8 @@ object PthImport {
 
     fun openPth(f: File): Pth {
         require(f.length() >= 2) { "文件过小，不是 .pth" }
-        val head = f.inputStream().use { i -> ByteArray(2).also { i.read(it) } }
+        val head = f.inputStream().use { i -> ByteArray(PthHead.BYTES).also { i.read(it) } }
+        PthHead.refuse(head)?.let { throw IllegalArgumentException(it) }
         if (head[0] != 'P'.code.toByte() || head[1] != 'K'.code.toByte())
             throw IllegalArgumentException("不是新版 PyTorch 格式（旧版 .pth 需要先在电脑上用新版 torch 重新保存）")
         val zip = MiniZip(f)

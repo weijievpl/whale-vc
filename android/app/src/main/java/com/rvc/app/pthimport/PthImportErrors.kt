@@ -31,6 +31,9 @@ object PthImportErrors {
     /** Issue #195：没有 weight 键，多半是训练存档。 */
     const val ERR_TRAINING_CHECKPOINT = "这是训练存档（G_xxx.pth、D_xxx.pth），用不了。请选训练完导出的那个 .pth，一般几十 MB"
 
+    const val ERR_GPT_SOVITS = "这是 GPT-SoVITS 的模型，用来把文字念出来的，鲸变用不了。请换一个 RVC v1 / v2 模型"
+    const val ERR_ENCRYPTED = "这个模型加了密，只有它自己的软件能用。请换一个没加密的 .pth"
+
     /** T-130：Applio 等工具能选别的声码器，结构完全不同。说清是哪一项、在哪里改。 */
     fun otherVocoder(name: String): String {
         val what = if (name == PthTraits.UNKNOWN_VOCODER) "非标准声码器" else " $name 声码器"
@@ -50,6 +53,7 @@ object PthImportErrors {
 
     fun userMessage(e: Exception): String {
         val m = e.message ?: return "导入失败：${PlainWords.UNKNOWN}"
+        if (m == ERR_GPT_SOVITS || m == ERR_ENCRYPTED) return m
         val said = when {
             m.contains("不是新版 PyTorch") || m.contains("不支持的压缩方式") -> ERR_NOT_PTH
             m.contains("没有 weight") -> ERR_TRAINING_CHECKPOINT
