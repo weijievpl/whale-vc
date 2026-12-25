@@ -125,11 +125,11 @@ object AcousticTuning {
         append(" | C3 共振峰偏移=").append(formantLabel(formantSt, switches.formantShift))
         append(" | D1 动态磨合=").append(if (switches.tracker) trackerLabel.ifBlank { "开" } else "关")
         append(" | D2 语气保留=").append(if (switches.prosody) prosodyLabel.ifBlank { "开" } else "关（对照）")
+        append(" | 底噪停算=").append(if (switches.roomGate) "开" else "关（对照）")
         append(" | E05 输出重采样=").append(if (cubicResample) "三次插值" else "线性插值（对照）")
         if (hotPath.isNotBlank()) append(" | 数值热路径=").append(hotPath)
         if (longContext.isNotBlank()) append(" | 高音质档=").append(longContext)
         if (uvb.isNotBlank()) append(" | 辅音用真声=").append(uvb)
-        append(" | 底噪停算=").append(if (switches.roomGate) "开" else "关（对照）")
     }
 
     /** 滑杆与自动补偿可以同时有，报告里分开写。 */
