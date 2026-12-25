@@ -68,6 +68,7 @@ import top.yukonga.miuix.kmp.basic.Text
 @Composable
 fun GlassVmicSheet(vm: RvcViewModel, onDismiss: () -> Unit) {
     WhaleSheet(title = "虚拟麦通道", onDismiss = onDismiss, scrollable = true) {
+        MicCheckCard(vm, onlyBroken = true, onFix = onDismiss)
         VmicSheetBody(vm) {
             onDismiss()
             vm.openOtherAppsGuide()
@@ -140,7 +141,7 @@ private fun VmicSheetBody(vm: RvcViewModel, onGuide: () -> Unit) {
                     GlassSwitch(on = false, enabled = false, onChange = { })
                 } else {
                     GlassSwitch(on = injectRunning, onChange = { on ->
-                        scope.launch(Dispatchers.Main) { vm.setInjectRunning(on) }
+                        scope.launch(Dispatchers.Main) { vm.setInjectRunning(on)?.let(vm::postNotice) }
                     })
                 }
             }

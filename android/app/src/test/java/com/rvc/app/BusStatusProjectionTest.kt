@@ -14,76 +14,28 @@ import org.junit.Test
 
 class BusStatusProjectionTest {
 
+    private fun pill(reach: MicCheck.Reach?, running: Boolean = true, mode: InjectMode = InjectMode.SHIZUKU) =
+        BusStatusProjection.channelPill(running = running, injectOpening = false, injectMode = mode, reach = reach)
+
+    private fun tile(reach: MicCheck.Reach?, injecting: Boolean = false) =
+        BusStatusProjection.injectTile(running = true, injectRunning = injecting, reach = reach, injectStats = "48.0k/s")
+
+    /** 仅试听不是坏了，但对方听到的是原声：标黄，不能和「已就绪」一样是绿的。 */
     @Test
-    fun normalPreviewModeIsHealthyAndNeverMarkedAsFault() {
-        assertFalse(
-            BusStatusProjection.isInjectionFault(
-                running = true,
-                injectMode = InjectMode.NORMAL,
-                injectRunning = false,
-                hasTargets = false,
-            ),
-        )
-        val pill = BusStatusProjection.channelPill(
-            running = true,
-            injectOpening = false,
-            injectRunning = false,
-            injectMode = InjectMode.NORMAL,
-            hasTargets = false,
-        )
-        assertEquals(WhaleStatusPillPolicy.Health.Normal, pill.health)
-        assertEquals("仅本机试听", pill.label)
-
-        val notes = BusStatusProjection.stationNotes(
-            running = true, rackEnabled = true, inferenceBlockMs = 150L, fault = false, injectMode = InjectMode.NORMAL,
-        )
-        assertEquals("声音没有送给别的 App，在通道那一节如实写着", "仅试听", notes.channel)
-
-        val tile = BusStatusProjection.injectTile(
-            running = true,
-            injectRunning = false,
-            injectMode = InjectMode.NORMAL,
-            injectStats = "通道未开启",
-        )
-        assertFalse(tile.warn)
-        assertEquals("仅本机试听", tile.value)
+    fun listeningOnlyIsAmberEverywhere() {
+        assertEquals("仅本机试听" to WhaleStatusPillPolicy.Health.Warn, pill(MicCheck.Reach.LISTEN_ONLY).let { it.label to it.health })
+        assertEquals("没开变声时只是个设定", WhaleStatusPillPolicy.Health.Idle, pill(null, running = false, mode = InjectMode.NORMAL).health)
+        assertEquals("仅试听", BusStatusProjection.stationNotes(true, true, 150L, MicCheck.Reach.LISTEN_ONLY).channel)
+        assertEquals("仅本机试听" to false, tile(MicCheck.Reach.LISTEN_ONLY).let { it.value to it.warn })
     }
 
     @Test
-    fun injectionModeWithoutActiveChannelOrTargetsTriggersFault() {
-        assertTrue(
-            BusStatusProjection.isInjectionFault(
-                running = true,
-                injectMode = InjectMode.SHIZUKU,
-                injectRunning = false,
-                hasTargets = true,
-            ),
-        )
-        assertTrue(
-            BusStatusProjection.isInjectionFault(
-                running = true,
-                injectMode = InjectMode.ROOT,
-                injectRunning = true,
-                hasTargets = false,
-            ),
-        )
-        val pill = BusStatusProjection.channelPill(
-            running = true,
-            injectOpening = false,
-            injectRunning = false,
-            injectMode = InjectMode.SHIZUKU,
-            hasTargets = true,
-        )
-        assertEquals(WhaleStatusPillPolicy.Health.Danger, pill.health)
-        assertEquals("说清哪里没通，点一下能去看", "通道没接通 · 点我排查", pill.label)
-
-        val tile = BusStatusProjection.injectTile(
-            running = true,
-            injectRunning = false,
-            injectMode = InjectMode.SHIZUKU,
-            injectStats = "通道未开启",
-        )
-        assertTrue(tile.warn)
+    fun aBrokenChannelIsRedAndAReadyOneIsGreen() {
+        assertEquals("对方听不到变声" to WhaleStatusPillPolicy.Health.Danger, pill(MicCheck.Reach.BROKEN).let { it.label to it.health })
+        assertEquals("通道已就绪" to WhaleStatusPillPolicy.Health.Normal, pill(MicCheck.Reach.READY).let { it.label to it.health })
+        assertTrue(tile(MicCheck.Reach.BROKEN).warn)
+        assertEquals("按需接管时通道关着也算正常", false, tile(MicCheck.Reach.READY).warn)
+        assertTrue(tile(MicCheck.Reach.READY, injecting = true).on)
     }
 
     @Test
@@ -145,8 +97,8 @@ class BusStatusProjectionTest {
     fun theChainCardOnlySaysWhatItsIconsCannot() {
         val fast = BusStatusProjection.latencyView(true, 150L, 210L, blockBudgetMs = 300, outRingMs = 60)
         fun notes(
-            running: Boolean = true, rack: Boolean = true, work: Long = 150L, fault: Boolean = false, mode: InjectMode = InjectMode.SHIZUKU,
-        ) = BusStatusProjection.stationNotes(running, rack, work, fault, mode).let { listOf(it.rack, it.voice, it.channel) }
+            running: Boolean = true, rack: Boolean = true, work: Long = 150L, reach: MicCheck.Reach? = MicCheck.Reach.READY,
+        ) = BusStatusProjection.stationNotes(running, rack, work, reach).let { listOf(it.rack, it.voice, it.channel) }
 
         assertEquals("没开变声时没有要补充的", null, BusStatusProjection.chainSummary(false, false, fast))
         assertEquals(listOf("", "", ""), notes(running = false))
@@ -155,9 +107,9 @@ class BusStatusProjectionTest {
         assertEquals("没量到就空着，不写 0", listOf("", "", ""), notes(work = 0L))
         assertEquals("流畅" to BusStatusProjection.Tone.NORMAL, BusStatusProjection.chainSummary(true, false, fast)?.let { it.label to it.tone })
         assertEquals("通道没接通由那一节自己标，标题不再说一遍", null, BusStatusProjection.chainSummary(true, true, fast))
-        assertEquals("没接通", notes(fault = true)[2])
-        assertEquals("仅试听", notes(mode = InjectMode.NORMAL)[2])
-        val words = notes(fault = true, rack = false) + notes(mode = InjectMode.NORMAL) + listOf(fast.badgeLabel, fast.bufferNoteText, fast.singleBlockText, fast.queueLagText, fast.budgetText)
+        assertEquals("没接通", notes(reach = MicCheck.Reach.BROKEN)[2])
+        assertEquals("仅试听", notes(reach = MicCheck.Reach.LISTEN_ONLY)[2])
+        val words = notes(reach = MicCheck.Reach.BROKEN, rack = false) + notes(reach = MicCheck.Reach.LISTEN_ONLY) + listOf(fast.badgeLabel, fast.bufferNoteText, fast.singleBlockText, fast.queueLagText, fast.budgetText)
         for (word in words) assertTrue(word, word.isEmpty() || PlainWords.isPlain(word) || Regex("\\d+ ms").matches(word))
     }
 

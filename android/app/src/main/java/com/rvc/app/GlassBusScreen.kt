@@ -112,10 +112,8 @@ fun GlassBusScreen(
     val earbackEnabled by vm.earbackEnabled.collectAsStateWithLifecycle()
     val injectRunning by vm.injectRunning.collectAsStateWithLifecycle()
     val injectOpening by vm.injectOpening.collectAsStateWithLifecycle()
-    val injectMode by vm.injectMode.collectAsStateWithLifecycle()
     val roles by vm.roles.collectAsStateWithLifecycle()
     val currentRoleId by vm.currentRoleId.collectAsStateWithLifecycle()
-    val injectTargets by vm.injectTargets.collectAsStateWithLifecycle()
     val avatarRevision by vm.avatarRevision.collectAsStateWithLifecycle()
     val rackEnabled by vm.rackEnabled.collectAsStateWithLifecycle()
     val engineMode by vm.engineMode.collectAsStateWithLifecycle()
@@ -129,19 +127,16 @@ fun GlassBusScreen(
     var more by rememberSaveable { mutableStateOf(false) }
 
     val running = halActive
-    val injectFault = BusStatusProjection.isInjectionFault(
-        running = running,
-        injectMode = injectMode,
-        injectRunning = injectRunning,
-        hasTargets = injectTargets.isNotEmpty(),
-    )
+    // 对方听不听得见：全应用只有这一个结论。
+    val verdict by vm.micCheck.collectAsStateWithLifecycle()
+    val reach = verdict?.reach
     // 【第一波 1b】启动进度在页内显示（示波器标签 + 「启动中」），不再连弹全局提示；
     // 启动、打开通道的那一两秒里通道还没接上是正常的，主卡不标红。
     val startProgress = BusStatusProjection.startProgress(engineStartStatus, injectOpening)
     val starting = startProgress != null
     // 引擎还在启动时麦克风没有真的在收音，链路卡等它起来了再亮；只是打开通道时不熄灯。
     val live = running && engineStartStatus == null
-    val heroFault = BusStatusProjection.heroFault(injectFault, startProgress)
+    val heroFault = BusStatusProjection.heroFault(reach == MicCheck.Reach.BROKEN, startProgress)
     // T-101：启动失败常驻显示（不是静默回到「待命」），直到下一次启动或改档位。
     val startFailure = BusStatusProjection.startFailure(running, starting, engineStartError)
     // 失败会一直留到下一次启动或改档位；记住它属于哪个音色，换了音色后如实写成「上次」。
@@ -213,6 +208,8 @@ fun GlassBusScreen(
                                         EngineStartFailure.suggestsStandardTier(vm.engineStartError.value, vm.nativeTierSetting.value)
                                     ) vm.setNativeTier("standard")
                                 },
+                                fix = MicCheck.fixForStart(startFailure),
+                                onFix = { fix -> applyMicFix(ctx, vm, fix) },
                                 onGoSettings = onGoSettings,
                                 onGoModel = onGoModel,
                             )
@@ -310,7 +307,7 @@ fun GlassBusScreen(
                                         modifier = Modifier.weight(1f),
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        HeroStatePill(running = running, fault = heroFault, starting = starting, failedLabel = startFailureLabel)
+                                        HeroStatePill(running = running, fault = heroFault, starting = starting, failedLabel = startFailureLabel, listenOnly = reach == MicCheck.Reach.LISTEN_ONLY)
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(BusHomeGeometry.HERO_CHEVRON_GAP_DP.dp),
@@ -415,6 +412,9 @@ fun GlassBusScreen(
                                 }
                             }
                         }
+
+                        // ---- 对方听不听得见：绿 / 黄 / 红三种，紧跟在主卡下面，开着变声就一直在 ----
+                        MicCheckCard(vm)
 
                         // ---- 「听」：耳返监听开关 + T-117 回听刚才 10 秒，同一张卡片两行；开着变声时常驻，平时收在「更多」里 ----
                         if (running || more) GlassEntrance(2) {
@@ -574,8 +574,7 @@ fun GlassBusScreen(
                                 starting = starting,
                                 rackEnabled = rackEnabled,
                                 injectRunning = injectRunning,
-                                injectFault = injectFault,
-                                injectMode = injectMode,
+                                reach = reach,
                                 onGoVmic = onGoVmic,
                                 onGoRack = onGoRack,
                                 onGoModel = onGoModel,
@@ -585,7 +584,7 @@ fun GlassBusScreen(
                                     running = live,
                                     latency = latency,
                                     injectRunning = injectRunning,
-                                    injectMode = injectMode,
+                                    reach = reach,
                                     engineMode = engineMode,
                                     engineCtxOk = engineCtxOk,
                                     engineFailReason = engineFailReason,
@@ -673,8 +672,7 @@ private fun BusSignalChainCard(
     starting: Boolean,
     rackEnabled: Boolean,
     injectRunning: Boolean,
-    injectFault: Boolean,
-    injectMode: com.rvc.app.inject.InjectMode,
+    reach: MicCheck.Reach?,
     onGoVmic: () -> Unit,
     onGoRack: () -> Unit,
     onGoModel: () -> Unit,
@@ -692,16 +690,16 @@ private fun BusSignalChainCard(
         outRingMs = activeOutRingMs,
     )
     // 正在打开通道时还没接上是正常的，先不标红。
-    val fault = injectFault && !starting
+    val fault = reach == MicCheck.Reach.BROKEN && !starting
     val chain = BusStatusProjection.chainSummary(running, fault, latency)
-    val notes = BusStatusProjection.stationNotes(running, rackEnabled, inferenceBlockMs, fault, injectMode)
+    val notes = BusStatusProjection.stationNotes(running, rackEnabled, inferenceBlockMs, reach.takeIf { !starting })
 
     val live = if (running) FlowNodeState.Active else FlowNodeState.Idle
     val injectActive = running && injectRunning
     val channel = when {
         fault -> FlowNodeState.Fault
         injectActive -> FlowNodeState.Active
-        running && injectMode == com.rvc.app.inject.InjectMode.NORMAL -> FlowNodeState.Bypass
+        running && reach == MicCheck.Reach.LISTEN_ONLY -> FlowNodeState.Bypass
         else -> FlowNodeState.Idle
     }
 
@@ -758,7 +756,7 @@ private fun BusLiveTelemetryCard(
     running: Boolean,
     latency: BusStatusProjection.LatencyView,
     injectRunning: Boolean,
-    injectMode: com.rvc.app.inject.InjectMode,
+    reach: MicCheck.Reach?,
     engineMode: String?,
     engineCtxOk: String?,
     engineFailReason: String?,
@@ -804,7 +802,7 @@ private fun BusLiveTelemetryCard(
         val injectTile = BusStatusProjection.injectTile(
             running = running,
             injectRunning = injectRunning,
-            injectMode = injectMode,
+            reach = reach,
             injectStats = injectStats,
         )
         WhaleHairline()
@@ -836,17 +834,19 @@ private fun BusLiveTelemetryCard(
 }
 
 @Composable
-private fun HeroStatePill(running: Boolean, fault: Boolean, starting: Boolean = false, failedLabel: String? = null) {
+private fun HeroStatePill(running: Boolean, fault: Boolean, starting: Boolean = false, failedLabel: String? = null, listenOnly: Boolean = false) {
     val tone = when {
         fault || failedLabel != null -> WhaleTone.DANGER
         starting -> WhaleTone.INFO
+        running && listenOnly -> WhaleTone.WARN
         running -> WhaleTone.OK
         else -> WhaleTone.NEUTRAL
     }
     val text = when {
-        fault -> BusStatusProjection.CHANNEL_DOWN
+        fault -> "对方听不到"
         failedLabel != null -> failedLabel
         starting -> "启动中"
+        running && listenOnly -> "仅试听"
         running -> "变声中"
         else -> "待命"
     }

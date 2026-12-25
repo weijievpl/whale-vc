@@ -11,7 +11,7 @@ import com.rvc.app.ui.design.WhaleTone
 /**
  * 首页与页头的状态、延迟读数怎么说（纯 JVM，可单测）。
  *
- * - 仅试听（[InjectMode.NORMAL]）是正常状态，不标红；
+ * - 对方听不听得见只看 [MicCheck] 的结论，这里不另算：仅试听标黄，断了才标红；
  * - 没量到就写「未测」，量到之前不说「流畅」，也不显示负数；
  * - 一件事只说一遍：主卡说开没开，页头胶囊说通道，链路卡只报跑得顺不顺和图标说不了的事。
  */
@@ -75,16 +75,9 @@ object BusStatusProjection {
         else -> "仅试听"
     }
 
-    fun isInjectionFault(
-        running: Boolean,
-        injectMode: InjectMode,
-        injectRunning: Boolean,
-        hasTargets: Boolean,
-    ): Boolean = running && injectMode != InjectMode.NORMAL && (!injectRunning || !hasTargets)
-
     const val INJECT_OPENING_PROGRESS = "正在打开通道…"
 
-    /** 开着变声，其他 App 却听不到：通道没打开，或者没有要接管的录音。 */
+    /** 开着变声，其他应用却听不到：通道本来该通，却断了。 */
     const val CHANNEL_DOWN = "通道没接通"
 
     /**
@@ -108,26 +101,27 @@ object BusStatusProjection {
     fun heroFault(injectFault: Boolean, startProgress: String?): Boolean = injectFault && startProgress == null
 
     const val STARTING_PILL = "正在启动变声…"
+    const val CHECKING_PILL = "正在检查通道…"
 
-    fun channelPill(
+    /** [reach] = [MicCheck] 的结论，null 表示还没查清。 */
+    internal fun channelPill(
         running: Boolean,
         injectOpening: Boolean,
-        injectRunning: Boolean,
         injectMode: InjectMode,
-        hasTargets: Boolean,
+        reach: MicCheck.Reach?,
         starting: Boolean = false,
-    ): ChannelPill {
-        val isNormal = injectMode == InjectMode.NORMAL
-        val fault = isInjectionFault(running, injectMode, injectRunning, hasTargets)
-        return when {
-            injectOpening -> ChannelPill(INJECT_OPENING_PROGRESS, WhaleStatusPillPolicy.Health.Warn)
-            running && injectRunning && !fault -> ChannelPill("通道已打开", WhaleStatusPillPolicy.Health.Normal)
-            // 【第一波 2】引擎启动期通道还没接上是预期状态：显示「正在启动变声…」，不误报。
-            starting -> ChannelPill(STARTING_PILL, WhaleStatusPillPolicy.Health.Warn)
-            running && fault -> ChannelPill("$CHANNEL_DOWN · 点我排查", WhaleStatusPillPolicy.Health.Danger)
-            isNormal -> ChannelPill("仅本机试听", if (running) WhaleStatusPillPolicy.Health.Normal else WhaleStatusPillPolicy.Health.Idle)
-            else -> ChannelPill("${modeTitle(injectMode)} 通道", WhaleStatusPillPolicy.Health.Idle)
+    ): ChannelPill = when {
+        injectOpening -> ChannelPill(INJECT_OPENING_PROGRESS, WhaleStatusPillPolicy.Health.Warn)
+        // 【第一波 2】引擎启动期通道还没接上是预期状态：显示「正在启动变声…」，不误报。
+        starting -> ChannelPill(STARTING_PILL, WhaleStatusPillPolicy.Health.Warn)
+        running -> when (reach) {
+            MicCheck.Reach.READY -> ChannelPill("通道已就绪", WhaleStatusPillPolicy.Health.Normal)
+            MicCheck.Reach.LISTEN_ONLY -> ChannelPill("仅本机试听", WhaleStatusPillPolicy.Health.Warn)
+            MicCheck.Reach.BROKEN -> ChannelPill("对方听不到变声", WhaleStatusPillPolicy.Health.Danger)
+            null -> ChannelPill(CHECKING_PILL, WhaleStatusPillPolicy.Health.Warn)
         }
+        injectMode == InjectMode.NORMAL -> ChannelPill("仅本机试听", WhaleStatusPillPolicy.Health.Idle)
+        else -> ChannelPill("${modeTitle(injectMode)} 通道", WhaleStatusPillPolicy.Health.Idle)
     }
 
     /** 链路卡标题右边只报跑得顺不顺。没开时没什么可报；通道没接通时那一节自己标红，这里不再说一遍。 */
@@ -135,33 +129,33 @@ object BusStatusProjection {
         if (!running || fault) null else ChainSummary(latency.badgeLabel, latency.tone)
 
     /** 只写图标和颜色说不了的事：机架是用户自己关的、变一段要多久、声音为什么没送给别的 App。 */
-    fun stationNotes(
+    internal fun stationNotes(
         running: Boolean,
         rackEnabled: Boolean,
         inferenceBlockMs: Long,
-        fault: Boolean,
-        injectMode: InjectMode,
+        reach: MicCheck.Reach?,
     ): StationNotes = StationNotes(
         rack = if (rackEnabled) "" else "已关",
         voice = if (running && inferenceBlockMs > 0L) "$inferenceBlockMs ms" else "",
         channel = when {
             !running -> ""
-            fault -> "没接通"
-            injectMode == InjectMode.NORMAL -> "仅试听"
+            reach == MicCheck.Reach.BROKEN -> "没接通"
+            reach == MicCheck.Reach.LISTEN_ONLY -> "仅试听"
             else -> ""
         },
     )
 
-    fun injectTile(
+    internal fun injectTile(
         running: Boolean,
         injectRunning: Boolean,
-        injectMode: InjectMode,
+        reach: MicCheck.Reach?,
         injectStats: String,
     ): InjectTile = when {
         !running -> InjectTile("未运行", on = false, warn = false)
         injectRunning -> InjectTile(injectStats, on = true, warn = false)
-        injectMode == InjectMode.NORMAL -> InjectTile("仅本机试听", on = false, warn = false)
-        else -> InjectTile(CHANNEL_DOWN, on = false, warn = true)
+        reach == MicCheck.Reach.BROKEN -> InjectTile(CHANNEL_DOWN, on = false, warn = true)
+        reach == MicCheck.Reach.LISTEN_ONLY -> InjectTile("仅本机试听", on = false, warn = false)
+        else -> InjectTile("等其他应用录音", on = false, warn = false)
     }
 
     fun latencyView(

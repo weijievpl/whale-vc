@@ -65,41 +65,7 @@ class RvcAudioService : Service() {
             nm.createNotificationChannel(ch)
         }
 
-        val open = PendingIntent.getActivity(
-            this, 0,
-            Intent(this, RvcComposeActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
-            },
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        // 使用 BroadcastReceiver 接收通知栏「停止变声」，在 Android 14–16 后台态也 100% 可达
-        val stopPending = PendingIntent.getBroadcast(
-            this, 1,
-            Intent(this, RvcStopReceiver::class.java).apply { action = ACTION_STOP },
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-
-        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(this, CHANNEL_ID)
-        } else {
-            @Suppress("DEPRECATION")
-            Notification.Builder(this)
-        }
-
-        val notif = builder
-            .setContentTitle("变声运行中")
-            .setContentText("点一下回到鲸变")
-            .setSmallIcon(com.rvc.app.R.drawable.ic_stat_whale)
-            .setContentIntent(open)
-            .addAction(
-                Notification.Action.Builder(
-                    null,
-                    "停止变声",
-                    stopPending,
-                ).build(),
-            )
-            .setOngoing(true)
-            .build()
+        val notif = notification(this)
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(
@@ -109,6 +75,7 @@ class RvcAudioService : Service() {
             } else {
                 startForeground(NOTIF_ID, notif)
             }
+            shown = true
             true
         } catch (t: Throwable) {
             // Android 14–16 处于非 TOP_APP 豁免态（如副屏/后台/分屏切换瞬间）启动
@@ -125,6 +92,7 @@ class RvcAudioService : Service() {
      */
     override fun onDestroy() {
         RvcDiagnostics.record("ForegroundService.onDestroy")
+        shown = false
         RvcDiagnostics.flushTimeline("ForegroundService.onDestroy")
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -155,6 +123,46 @@ class RvcAudioService : Service() {
         private const val CHANNEL_ID = "rvc_audio"
         private const val NOTIF_ID = 1001
         const val ACTION_STOP = "${BuildConfig.APPLICATION_ID}.STOP_AUDIO"
+
+        private const val DEFAULT_LINE = "点一下回到鲸变"
+        /** 常驻通知此刻在不在、第二行写什么。读写都在主线程。 */
+        private var shown = false
+        private var line = DEFAULT_LINE
+
+        /** 对方听不听得见变了，通知栏那一行跟着改；没开着就只记下，不凭空冒出一条通知。 */
+        internal fun showReach(ctx: Context, verdict: MicCheck.Verdict?) {
+            val next = verdict?.brief ?: DEFAULT_LINE
+            if (next == line) return
+            line = next
+            if (!shown) return
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            runCatching { nm.notify(NOTIF_ID, notification(ctx)) }
+        }
+
+        private fun notification(ctx: Context): Notification {
+            val open = PendingIntent.getActivity(
+                ctx, 0,
+                Intent(ctx, RvcComposeActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+                },
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            // 使用 BroadcastReceiver 接收通知栏「停止变声」，在 Android 14–16 后台态也 100% 可达
+            val stopPending = PendingIntent.getBroadcast(
+                ctx, 1,
+                Intent(ctx, RvcStopReceiver::class.java).apply { action = ACTION_STOP },
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            return Notification.Builder(ctx, CHANNEL_ID)
+                .setContentTitle("变声运行中")
+                .setContentText(line)
+                .setSmallIcon(com.rvc.app.R.drawable.ic_stat_whale)
+                .setContentIntent(open)
+                .addAction(Notification.Action.Builder(null, "停止变声", stopPending).build())
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .build()
+        }
 
         fun start(ctx: Context): Boolean {
             val i = Intent(ctx, RvcAudioService::class.java)

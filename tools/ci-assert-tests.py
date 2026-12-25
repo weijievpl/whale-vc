@@ -230,7 +230,8 @@ import xml.etree.ElementTree as ET
 # v0.9.7 PR 2: base models from several addresses - order, fallback, speed gate, resume (+7 = 2649); only increase.
 # 底栏五席收成三席：页面来路与返回 5、关掉的工坊哪儿都打不开与入口进度 2、体检结果只说影响使用的问题 1；旧入口卡与连点解锁的测试随功能移除
 # v0.9.7 PR 4：听自己的变声合成一条路，首次打开不再要四项权限
-DEFAULT_MIN_TESTS = 2667
+# v0.9.7 PR 5：对方听不听得见只有一个结论（就绪 / 仅试听 / 断了），接通失败不再悄悄只剩试听
+DEFAULT_MIN_TESTS = 2681
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
