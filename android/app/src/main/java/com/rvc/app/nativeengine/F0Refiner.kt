@@ -13,8 +13,8 @@ import kotlin.math.pow
  *
  * RMVPE / FCPE 的逐帧解码原样进 f0ToPitch 时，八度跳变、单帧清浊抖动、气声被判浊音都会变成 NSF 激励的突变，
  * 听起来就是「电音 / 嗞嗞声 / 句中突然破音」。这里在对数域（log2 Hz）依次做：
- * 1. 八度纠错：与前后 ±[OCTAVE_HALF_WINDOW] 帧浊音中位数之比落在 1.8–2.2 倍（或其倒数）时折回一个八度。
- *    持续超过半个参考窗的真实八度变化，中位数会跟上，不会被折回；
+ * 1. 八度纠错：有原声可听时由 [OctaveJudge] 听着原声裁决；没有（或开发者关掉）时按邻帧多数票——与前后
+ *    ±[OCTAVE_HALF_WINDOW] 帧浊音中位数之比落在 1.8–2.2 倍（或其倒数）时折回一个八度，持续超过半个参考窗的真实变化不折；
  * 2. 清浊滞回之补洞：两侧都是浊音、相差不超过 3 半音的 ≤ [MAX_GAP] 帧清音空洞，按对数线性插值补上；
  * 3. 清浊滞回之去碎：两侧都是清音、短于 [MIN_VOICED] 帧的孤立浊音判为清音（贴着窗口末端的不动，可能是下一段的开头）；
  * 4. 孤立跳变：1–2 帧同时偏离前后两侧超过 4 半音、而两侧彼此相差不超过 2 半音时，按两侧插值；
@@ -31,6 +31,11 @@ internal class F0Refiner(private val frames: Int = NativeRvcEngine.T) {
     private val snapshot = FloatArray(frames)
     private val touched = BooleanArray(frames)
     private val window = FloatArray(2 * OCTAVE_HALF_WINDOW + 1)
+    private val judge = OctaveJudge(frames)
+
+    /** 【T-140 #6】曲线跳了八度、去听了原声的块数；听过后认定真的跳了、原样保留的有几处。 */
+    val octavesAsked: Long get() = judge.asked
+    val octavesKept: Long get() = judge.kept
 
     @Volatile var octaveFixes = 0L
         private set
@@ -55,8 +60,9 @@ internal class F0Refiner(private val frames: Int = NativeRvcEngine.T) {
      * @param seq 本块序号（每个进特征线程的块 +1）
      * @param shiftFrames 窗口相对上一块右移的帧数（= 档位 block）
      * @param anchorFrames 当前窗口里上一块已经播出的帧数（= Tier.emittedStart）
+     * @param pcm16 同一个窗口的 16 kHz 原声：给了就听着原声裁决八度，不给就按邻帧多数票折（旧行为）
      */
-    fun refine(f0: FloatArray, seq: Long, shiftFrames: Int, anchorFrames: Int) {
+    fun refine(f0: FloatArray, seq: Long, shiftFrames: Int, anchorFrames: Int, pcm16: FloatArray? = null) {
         val n = minOf(frames, f0.size)
         if (n <= 0) return
         var anchor = 0
@@ -77,7 +83,7 @@ internal class F0Refiner(private val frames: Int = NativeRvcEngine.T) {
             }
         }
         if (prosodyGuard) removeVocalFry(anchor, n)
-        fixOctaves(anchor, n)
+        if (pcm16 == null) fixOctaves(anchor, n) else octaveFixes += judge.settle(logF, touched, anchor, n, pcm16)
         fillGaps(anchor, n)
         removeBlips(anchor, n)
         smoothSpikes(anchor, n)
@@ -85,6 +91,7 @@ internal class F0Refiner(private val frames: Int = NativeRvcEngine.T) {
         for (i in anchor until n) {
             if (touched[i]) f0[i] = if (logF[i] > 0f) 2f.pow(logF[i]) else 0f
         }
+        if (pcm16 != null) judge.remember(logF, anchorFrames.coerceIn(0, n), (anchorFrames + shiftFrames).coerceIn(0, n))
         System.arraycopy(f0, 0, prev, 0, n)
         prevSeq = seq
     }

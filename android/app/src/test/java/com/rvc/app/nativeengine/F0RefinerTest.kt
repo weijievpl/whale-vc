@@ -126,7 +126,7 @@ class F0RefinerTest {
     fun engineRefinesBeforeProtectAndPitchAndInvalidatesOnSilence() {
         val engine = File("src/main/java/com/rvc/app/nativeengine/NativeRvcEngine.kt").readText().replace("\r\n", "\n")
         val feature = engine.substringAfter("fun submitHop(").substringAfter("featExec.execute {").substringBefore("synExec.execute {")
-        val refine = feature.indexOf("if (acoustic.f0Refine) f0Refiner.refine(f0, id, config.tier.block, config.tier.emittedStart)")
+        val refine = feature.indexOf("if (acoustic.f0Refine) f0Refiner.refine(f0, id, config.tier.block, config.tier.emittedStart, if (acoustic.octaveEar) a16 else null)")
         assertTrue(refine > feature.indexOf("val f0 = f0Scratch"))
         assertTrue("protect 与 f0ToPitch 用修正后的 F0", refine in 0 until feature.indexOf("NativeProtect.applyFlat(") &&
             refine < feature.indexOf("Rmvpe.f0ToPitch(f0"))

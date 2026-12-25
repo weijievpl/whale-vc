@@ -57,6 +57,9 @@ object AcousticTuning {
     /** T-140 #13：停顿里只剩平稳底噪时不跑模型（关 = 只有安静到几乎没声音才停）。 */
     const val KEY_ROOM_GATE = "acoustic_room_gate"
 
+    /** T-140 #6：音高突然差一个八度时听原声裁决（关 = 按邻帧多数票折）。 */
+    const val KEY_OCTAVE_EAR = "acoustic_octave_ear"
+
     const val FCPE_THRESHOLD_STRICT = 0.02f
     const val FCPE_THRESHOLD_LEGACY = 0.006f
 
@@ -78,6 +81,8 @@ object AcousticTuning {
         val envelopeSmooth: Boolean = false,
         /** T-140 #13：认出平稳底噪就不推理。 */
         val roomGate: Boolean = true,
+        /** T-140 #6：八度跳变听原声裁决（F0 后处理开着才有用）。 */
+        val octaveEar: Boolean = true,
     ) {
         val fcpeThreshold: Float get() = if (fcpeStrict) FCPE_THRESHOLD_STRICT else FCPE_THRESHOLD_LEGACY
     }
@@ -104,6 +109,8 @@ object AcousticTuning {
         longContext: String = "",
         /** T-134：辅音与呼吸换真声的开关与用量；从没用过为空。 */
         uvb: String = "",
+        /** T-140 #6：起疑去听了几块、认定真跳了几处。 */
+        octaveLabel: String = "",
     ): String = buildString {
         append("A2 F0 后处理=").append(if (switches.f0Refine) "开" else "关（对照）")
         if (switches.f0Refine) {
@@ -125,6 +132,7 @@ object AcousticTuning {
         append(" | C3 共振峰偏移=").append(formantLabel(formantSt, switches.formantShift))
         append(" | D1 动态磨合=").append(if (switches.tracker) trackerLabel.ifBlank { "开" } else "关")
         append(" | D2 语气保留=").append(if (switches.prosody) prosodyLabel.ifBlank { "开" } else "关（对照）")
+        if (switches.f0Refine) append(" | 八度听原声=").append(if (switches.octaveEar) octaveLabel.ifBlank { "开" } else "关（对照：邻帧多数票）")
         append(" | 底噪停算=").append(if (switches.roomGate) "开" else "关（对照）")
         append(" | E05 输出重采样=").append(if (cubicResample) "三次插值" else "线性插值（对照）")
         if (hotPath.isNotBlank()) append(" | 数值热路径=").append(hotPath)

@@ -1146,6 +1146,7 @@ class NativeRvcEngine(
             transientGuard = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_TRANSIENT, true),
             envelopeSmooth = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_ENVELOPE_SMOOTH, false),
             roomGate = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_ROOM_GATE, true),
+            octaveEar = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_OCTAVE_EAR, true),
         )
     }
 
@@ -1172,6 +1173,7 @@ class NativeRvcEngine(
                 formantSt = voices.activeParams?.formantShift ?: VoiceParamDefaults.FORMANT,
                 hotPath = WhaleHotPath.describe(nativeHandled, nativeRejected),
                 longContext = hubertHealth?.describe().orEmpty(),
+                octaveLabel = "开（起疑 ${refiner.octavesAsked} 块 · 认定真跳 ${refiner.octavesKept} 处）",
                 uvb = uvbStats.describe(UvbBlend.enabled),
             )
         }
@@ -1962,7 +1964,7 @@ class NativeRvcEngine(
                 for (i in 0 until T) f0[i] = f0All[minOf(i + 1, f0All.size - 1)]
                 // 【声学 A2】F0 后处理 + 跨块连续（上一块已播出的帧原样承接）；protect、f0ToPitch 与相位累进都用这份结果。
                 if (formantShift) System.arraycopy(f0, 0, f0RawScratch, 0, T)
-                if (acoustic.f0Refine) f0Refiner.refine(f0, id, config.tier.block, config.tier.emittedStart)
+                if (acoustic.f0Refine) f0Refiner.refine(f0, id, config.tier.block, config.tier.emittedStart, if (acoustic.octaveEar) a16 else null)
                 // 【声学 C2】对数域音域软映射：角色模型锁舒适区（用本块快照里的配置，原地处理、零分配）。
                 // 【声学 D1】按帧动态磨合（默认关）：峰值置信度 + 帧能量驱动追踪器（用 C2 映射前的音高估计说话人音域）。
                 if (driver != null) {
