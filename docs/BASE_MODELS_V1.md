@@ -1,0 +1,36 @@
+# 基础模型自托管清单（base-v1）
+
+App 按这个顺序找基础模型：鲸变自己的发布页 → 它的国内加速 → 原始地址。发布页还没建好时，前几个地址会失败，自动退回原始地址，不影响使用。
+
+## 要上传的文件
+
+放到 `weijievpl/whale-vc-models` 的 Release，标签必须是 `base-v1`，文件名一个字都不能改：
+
+| 文件名 | 字节 | SHA-256 | 许可 |
+| --- | ---: | --- | --- |
+| `hubert_dyn8.onnx` | 123,262,434 | `a2e68d92b6f172c5bbffcae0c957c21e2edfd638f91bd1833ecdd6c176f65cd0` | MIT |
+| `rmvpe_q8.onnx` | 98,579,742 | `ef3d4ffedb4da891b5535c055211d39918fd45839159191e7588c847bbb84129` | Apache-2.0 |
+| `fcpe_q8.onnx` | 14,787,314 | `46c0e81a0d115e068f49df8d957fb29cc19d7e101b23013ce933e190de84f7e6` | MIT |
+| `silero_vad_16k_op15.onnx` | 1,250,932 | `59892301a48e373121ff29ef512598b4e5ff7ebba1a461e05d490fb3c21b354b` | MIT |
+
+源地址（上传前核对 SHA-256）：
+
+- 前三个：`https://www.modelscope.ai/models/Taocrypt/MicMask/resolve/master/base/<文件名>`
+- Silero：`https://github.com/snakers4/silero-vad/raw/refs/heads/master/src/silero_vad/data/silero_vad_16k_op15.onnx`
+
+同一个 Release 里还要附上许可全文，这是 MIT 和 Apache-2.0 允许再分发的条件：
+
+- ContentVec、FCPE、Silero VAD 的 `LICENSE`（MIT）
+- RMVPE 的 `LICENSE`（Apache-2.0）
+- 一句改动说明：「由 MicMask 导出为 ONNX 并做 int8 量化，内容未再改动」
+
+## 许可核实（2026-12-25）
+
+| 模型 | 上游 | 结论 |
+| --- | --- | --- |
+| HuBERT | [ContentVec](https://github.com/auspicious3000/contentvec) 仓库 MIT；[RVC 权重仓](https://huggingface.co/lj1995/VoiceConversionWebUI) 标 MIT | 可再分发 |
+| RMVPE | [Dream-High/RMVPE](https://github.com/Dream-High/RMVPE) 仓库 Apache-2.0 | 可再分发，须写明改动 |
+| FCPE | [CNChTu/FCPE](https://github.com/CNChTu/FCPE) 仓库 MIT | 可再分发 |
+| Silero VAD | [snakers4/silero-vad](https://github.com/snakers4/silero-vad) 仓库 MIT | 可再分发 |
+
+没有查到的：上游都没有给权重单独写许可，这里按仓库整体的许可理解；MicMask 也没有对 HuBERT、RMVPE 的量化文件另写许可。
