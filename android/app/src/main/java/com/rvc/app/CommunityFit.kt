@@ -1,0 +1,74 @@
+/*
+ * Copyright (C) 2026 WhaleVC contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+package com.rvc.app
+
+import com.rvc.app.pthimport.VoiceNames
+
+/**
+ * 魔搭上的文件，下载之前能看出来的毛病（纯 JVM）。
+ *
+ * 只看名字和大小，所以除了训练存档，都只提醒、不拦着：名字起得怪的好模型也有。真能不能用，下载后还会按内容查一遍。
+ */
+internal object CommunityFit {
+    /** [blocks] 为真时不用下载了。 */
+    data class Doubt(val note: String, val blocks: Boolean = false)
+
+    private const val EXPORT_LIMIT = 300L * 1024 * 1024
+
+    /** GPT-SoVITS 训练出来的名字结尾：轮数、步数，再加一个 l32 之类。RVC 没有最后这一段。 */
+    private val gptTail = Regex("_e\\d+_s\\d+_l\\d+\\.pth$", RegexOption.IGNORE_CASE)
+
+    fun doubt(file: ModelScopeCatalog.ModelFile, card: ModelScopeCatalog.ModelCard): Doubt? {
+        if (file.kind == ModelScopeCatalog.FileKind.INDEX) return null
+        val pth = file.kind == ModelScopeCatalog.FileKind.PTH
+        if (pth && VoiceNames.checkpoint(file.path)) return Doubt("这是训练存档或 So-VITS 的模型，用不了", blocks = true)
+        if (pth && gptTail.containsMatchIn(file.path)) return Doubt(GPT)
+        return byName(file.path)
+            ?: byName("${card.name} ${card.displayName.orEmpty()}").takeIf { !mentionsRvc(card) }
+            ?: if (pth && file.sizeBytes > EXPORT_LIMIT) Doubt("成品一般几十 MB，这个太大，多半是训练存档") else null
+    }
+
+    private fun byName(text: String): Doubt? {
+        val plain = text.lowercase().filter { it.isLetterOrDigit() }
+        return when {
+            "gptsovits" in plain -> Doubt(GPT)
+            "sovits" in plain -> Doubt(SO_VITS)
+            else -> null
+        }
+    }
+
+    private fun mentionsRvc(card: ModelScopeCatalog.ModelCard): Boolean =
+        (listOf(card.name, card.displayName.orEmpty()) + card.tags).any { it.contains("rvc", ignoreCase = true) }
+
+    /** 文件列表上面那一句话；一切正常时为 null。 */
+    fun listNote(result: ModelHubNetwork.ModelScopeFilesResult): String? {
+        val kinds = result.files.map { it.metadata.kind }.toSet()
+        return when {
+            result.issues.isNotEmpty() -> PlainWords.reason(result.issues.first())
+            kinds.isEmpty() && result.rejected.isNotEmpty() -> rejectedNote(result.rejected.size)
+            kinds.isEmpty() && result.others.any { it == "rar" || it == "7z" } -> "里面是 RAR / 7z，鲸变打不开。请在电脑上解开，再导入里面的 .pth"
+            kinds.isEmpty() -> "这里面没有能导入的 .pth 或 .zip"
+            kinds == setOf(ModelScopeCatalog.FileKind.INDEX) -> "这里面只有索引（.index），没有模型（.pth）"
+            result.truncated -> "这个仓库太大，魔搭只给出前 ${ModelHubNetwork.SERVER_LIST_LIMIT} 个文件，后面的这里看不到"
+            result.rejected.isNotEmpty() -> rejectedNote(result.rejected.size)
+            else -> null
+        }
+    }
+
+    private fun rejectedNote(count: Int) = "有 $count 个文件不能下载：太大，或无法确认是不是原版"
+
+    private const val GPT = "看名字是 GPT-SoVITS 的模型，用来把文字念出来的，多半用不了"
+    private const val SO_VITS = "看名字是 So-VITS 的模型，多半用不了"
+}
+
+/** 下载并安装一个压缩包时，任务条走到哪了：下载占前一段，拆包和转换占后一段，只往前走。 */
+internal object ArchiveProgress {
+    private const val DOWNLOAD_SHARE = 60
+
+    fun downloading(done: Long, total: Long?): Int =
+        if (total == null || total <= 0L) 0 else (done.coerceIn(0L, total) * DOWNLOAD_SHARE / total).toInt()
+
+    fun installing(percent: Int): Int = DOWNLOAD_SHARE + percent.coerceIn(0, 100) * (100 - DOWNLOAD_SHARE) / 100
+}

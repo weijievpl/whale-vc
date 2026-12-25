@@ -1338,33 +1338,36 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     private fun importZip(uri: Uri, outside: Boolean) {
         if (outside) _notice.value = "正在导入压缩包…"
         startImport("正在读取压缩包…") { task ->
-            try {
-                val result = installZip(task, uri, displayNameOf(task.app, uri), ::showProgress)
-                val only = result.ids.firstOrNull()
-                when {
-                    result.plan.size > 1 -> ImportEnd(result.plan.summary())
-                    only == null -> error(result.plan.reason(0) ?: "没能装上")
-                    only == "shared" -> ImportEnd("公共文件已导入")
-                    // 从外面分享进来时用户未必在音色库，不弹窗，只提示。
-                    else -> ImportEnd("音色已导入：$only" + (result.plan.reason(0)?.let { "；$it" } ?: ""), voice = only.takeIf { !outside })
-                }
-            } catch (c: java.util.concurrent.CancellationException) {
-                if (!task.cancel.get()) throw c
-                ImportEnd("导入已取消")
-            } catch (e: Throwable) {
-                // 【0.5.1 热修】导入失败不能只有 UI 提示（Glass 壳此前连提示都丢了），
-                // 必须同时留一条可查诊断，真机排障才有据可依。
-                // 【顺手建议】URI 可能超长（content:// 带查询串），只留
-                // scheme+host+lastPathSegment 并限长 120，避免污染诊断日志。
-                val safeUri = runCatching {
-                    "${uri.scheme}://${uri.host ?: "?"}/${uri.lastPathSegment ?: ""}".take(120)
-                }.getOrDefault(uri.toString().take(120))
-                val detail = "${e.javaClass.simpleName}: ${e.message ?: ""}".take(200)
-                android.util.Log.w("RvcViewModel", "importExternalZip failed uri=$safeUri -> $detail")
-                RvcDiagnostics.record("外部 ZIP 导入失败 uri=$safeUri -> $detail")
-                ImportEnd("导入失败：${PlainWords.why(e).removePrefix("导入失败：")}")
-            }
+            // 【顺手建议】URI 可能超长（content:// 带查询串），只留
+            // scheme+host+lastPathSegment 并限长 120，避免污染诊断日志。
+            val safeUri = runCatching {
+                "${uri.scheme}://${uri.host ?: "?"}/${uri.lastPathSegment ?: ""}".take(120)
+            }.getOrDefault(uri.toString().take(120))
+            // 从外面分享进来时用户未必在音色库，不弹窗，只提示。
+            endOfZip(task, safeUri, open = !outside) { installZip(task, uri, displayNameOf(task.app, uri), ::showProgress) }
         }
+    }
+
+    /** 装一个压缩包，把结果说成一句话。[from] 只写进诊断；[open] 为真时弹出装好的那个音色的体检身份证。 */
+    private fun endOfZip(task: ImportTask, from: String, open: Boolean, install: () -> ZipResult): ImportEnd = try {
+        val result = install()
+        val only = result.ids.firstOrNull()
+        when {
+            result.plan.size > 1 -> ImportEnd(result.plan.summary())
+            only == null -> error(result.plan.reason(0) ?: "没能装上")
+            only == "shared" -> ImportEnd("公共文件已导入")
+            else -> ImportEnd("音色已导入：$only" + (result.plan.reason(0)?.let { "；$it" } ?: ""), voice = only.takeIf { open })
+        }
+    } catch (c: java.util.concurrent.CancellationException) {
+        if (!task.cancel.get()) throw c
+        ImportEnd("导入已取消")
+    } catch (e: Throwable) {
+        // 【0.5.1 热修】导入失败不能只有 UI 提示（Glass 壳此前连提示都丢了），
+        // 必须同时留一条可查诊断，真机排障才有据可依。
+        val detail = "${e.javaClass.simpleName}: ${e.message ?: ""}".take(200)
+        android.util.Log.w("RvcViewModel", "importExternalZip failed uri=$from -> $detail")
+        RvcDiagnostics.record("外部 ZIP 导入失败 uri=$from -> $detail")
+        ImportEnd("导入失败：${PlainWords.why(e).removePrefix("导入失败：")}")
     }
 
     /** 装完一个压缩包：[ids] 是装好的角色，[plan] 是里面每一个的成败。 */
@@ -1379,12 +1382,12 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * 一个压缩包：鲸变自己的角色包、共享件照原来的办法装；别的当成装着 .pth / .index 的普通压缩包，里面的音色一个个转换。
-     * 必须在 IO 线程调用。整个包都不能用时抛出原因。
+     * 必须在 IO 线程调用。整个包都不能用时抛出原因。[local] 是已经下载到自己缓存里的包，不用再拷一份。
      */
-    private fun installZip(task: ImportTask, uri: Uri, name: String, stage: (String, Int) -> Unit): ZipResult {
+    private fun installZip(task: ImportTask, uri: Uri, name: String, stage: (String, Int) -> Unit, local: File? = null): ZipResult {
         stage("正在读取压缩包…", 0)
         val ids = ArrayList<String>()
-        val plan = RoleManager.importUri(task.app, uri, core.filesDir, task.isCancelled) { zip ->
+        val plan = borrowZip(task, uri, local) { zip ->
             if (RoleManager.isRolePackage(zip)) {
                 stage("正在解压…", 0)
                 ids += RoleManager.importZipFile(zip, core.filesDir)
@@ -1403,6 +1406,32 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (ids.isEmpty() && task.cancel.get()) throw PthImportCancelled()
         return ZipResult(ids, plan)
+    }
+
+    private fun <T> borrowZip(task: ImportTask, uri: Uri, local: File?, install: (File) -> T): T =
+        if (local != null) install(local) else RoleManager.importUri(task.app, uri, core.filesDir, task.isCancelled, install)
+
+    /**
+     * 魔搭上打包成 .zip 的音色：下载核对完，走和本地压缩包同一条路——拆包、配索引、挨个转换。
+     * 下载和安装是同一个任务，随时能取消，离开页面也不断。调用前必须已经让用户确认过许可。
+     */
+    fun importCommunityZip(file: ModelHubNetwork.ModelScopeFile) {
+        startImport("正在下载压缩包…") { task ->
+            // 同一时刻只有一个导入，用固定的文件夹：上次中途被杀掉留下的，这次开头就清了。
+            val dir = File(task.app.cacheDir, "modelzip")
+            try {
+                endOfZip(task, "modelscope/${file.metadata.name}".take(120), open = true) {
+                    val zip = ModelHubNetwork.downloadModelScopeArchive(
+                        file, dir,
+                        checkActive = { if (task.isCancelled()) throw PthImportCancelled() },
+                        onProgress = { done, total -> showProgress("正在下载压缩包…", ArchiveProgress.downloading(done, total)) },
+                    )
+                    installZip(task, Uri.fromFile(zip), file.metadata.name, { text, pct -> showProgress(text, ArchiveProgress.installing(pct)) }, local = zip)
+                }
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
     }
 
     private fun installPackage(task: ImportTask, uri: Uri, pack: VoicePackage, stage: (String, Int) -> Unit, ids: MutableList<String>): BatchImportPlan {

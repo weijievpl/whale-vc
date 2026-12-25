@@ -165,7 +165,13 @@ internal fun GlassRealModelScreen(
     var customIssues by remember { mutableStateOf(emptyList<String>()) }
     var showSources by remember { mutableStateOf(false) }
     var sourcesChanged by remember { mutableStateOf(false) }
-    var modelResults by remember { mutableStateOf(emptyList<ModelScopeCatalog.ModelCard>()) }
+    var community by remember { mutableStateOf(CommunityPage()) }
+    var communitySort by remember { mutableStateOf(ModelScopeCatalog.SortBy.DOWNLOADS) }
+    // 上一次真正拿去搜的词：换排序、加载更多都接着它，不受输入框里没搜的半截字影响。
+    var communityWords by remember { mutableStateOf(ModelSearchPolicy.DEFAULT_COMMUNITY_QUERY) }
+    val searchGate = remember { LatestRequestGate() }
+    var loadingMore by remember { mutableStateOf(false) }
+    var moreError by remember { mutableStateOf<String?>(null) }
     var modelError by remember { mutableStateOf<String?>(null) }
     var modelLoading by remember { mutableStateOf(false) }
     var modelFiles by remember { mutableStateOf(emptyList<ModelHubNetwork.ModelScopeFile>()) }
@@ -270,22 +276,6 @@ internal fun GlassRealModelScreen(
         }
     }
 
-    fun searchModels() {
-        // 【第二波 5a】共用搜索词留空时按默认词检索，绝不因为空词让魔搭页一片空白。
-        val communityQuery = ModelSearchPolicy.communityQuery(query)
-        lastCommunityQuery = communityQuery
-        modelLoading = true
-        modelError = null
-        scope.launch {
-            val result = runCatching { ModelHubNetwork.searchModelScope(communityQuery) }
-                .getOrElse { ModelScopeCatalog.SearchResult(emptyList(), listOf(it.message ?: it.javaClass.simpleName)) }
-            modelResults = result.models
-            // 有结果就不说哪几条没读懂；一条都没有时才说为什么。
-            modelError = if (result.models.isNotEmpty()) null else result.issues.firstOrNull()?.let(PlainWords::reason) ?: "换个词试试。"
-            modelLoading = false
-        }
-    }
-
     fun openModel(model: ModelScopeCatalog.ModelCard) {
         // 防串台：取消上一次详情请求，并只接受最后一次请求的结果。
         detailJob?.cancel()
@@ -303,13 +293,88 @@ internal fun GlassRealModelScreen(
                 .getOrElse { ModelHubNetwork.ModelScopeFilesResult(emptyList(), emptyList(), listOf(it.message ?: it.javaClass.simpleName)) }
             if (!detailGate.isCurrent(token) || detailModel?.repoId != model.repoId) return@launch
             modelFiles = result.files
-            filesError = when {
-                result.issues.isNotEmpty() -> PlainWords.reason(result.issues.first())
-                result.files.isEmpty() -> "这里面没有能导入的 .pth"
-                result.rejected.isNotEmpty() -> "有 ${result.rejected.size} 个文件不能下载：太大，或无法确认是不是原版"
-                else -> null
-            }
+            filesError = CommunityFit.listNote(result)
             filesLoading = false
+        }
+    }
+
+    fun closeModel() {
+        detailGate.invalidate(); detailJob?.cancel(); detailJob = null
+        detailModel = null; communityModel = null; selectedPth = null; selectedIndex = null
+    }
+
+    /** 从第一页重新搜。换词、换排序时，还在路上的旧请求回来也不算数。 */
+    fun searchWords(words: String) {
+        val token = searchGate.begin()
+        communityWords = words
+        modelLoading = true
+        loadingMore = false
+        modelError = null
+        moreError = null
+        scope.launch {
+            val result = runCatching { ModelHubNetwork.searchModelScope(words, communitySort) }
+                .getOrElse { ModelScopeCatalog.SearchResult(emptyList(), listOf(it.message ?: it.javaClass.simpleName)) }
+            if (!searchGate.isCurrent(token)) return@launch
+            community = CommunityPage().plus(result)
+            // 有结果就不说哪几条没读懂；一条都没有时才说为什么。
+            modelError = if (result.models.isNotEmpty()) null else result.issues.firstOrNull()?.let(PlainWords::reason) ?: "换个词试试。"
+            modelLoading = false
+        }
+    }
+
+    fun loadMoreModels() {
+        if (modelLoading || loadingMore || !community.more) return
+        val token = searchGate.begin()
+        loadingMore = true
+        moreError = null
+        scope.launch {
+            val result = runCatching { ModelHubNetwork.searchModelScope(communityWords, communitySort, community.page + 1) }
+                .getOrElse { ModelScopeCatalog.SearchResult(emptyList(), listOf(it.message ?: it.javaClass.simpleName)) }
+            if (!searchGate.isCurrent(token)) return@launch
+            // 没拿到就停在原处，按钮还在，可以再点。
+            if (result.failed) moreError = PlainWords.reason(result.issues.first()) else community = community.plus(result)
+            loadingMore = false
+        }
+    }
+
+    /** 粘贴了链接，或写的是「作者/仓库名」：不用搜，直接打开它的文件列表。 */
+    fun openRepo(repo: ModelScopeCatalog.Input.Repo) {
+        val token = searchGate.begin()
+        modelLoading = true
+        loadingMore = false
+        modelError = null
+        moreError = null
+        scope.launch {
+            val found = runCatching { ModelHubNetwork.findModelScopeRepo(repo.namespace, repo.name) }
+            if (!searchGate.isCurrent(token)) return@launch
+            val model = found.getOrNull()
+            // 没有这个仓库：不是链接的话，可能本来就是个带斜杠的搜索词。
+            if (model == null && found.isSuccess && !repo.fromLink) return@launch searchWords("${repo.namespace}/${repo.name}")
+            community = CommunityPage(listOfNotNull(model), page = 1)
+            modelError = when {
+                model != null -> null
+                found.isSuccess -> "没有这个仓库，可能已经删除，或没有公开。"
+                else -> PlainWords.reason(found.exceptionOrNull()?.message)
+            }
+            modelLoading = false
+            if (model != null) openModel(model)
+        }
+    }
+
+    fun searchModels() {
+        // 【第二波 5a】共用搜索词留空时按默认词检索，绝不因为空词让魔搭页一片空白。
+        val communityQuery = ModelSearchPolicy.communityQuery(query)
+        lastCommunityQuery = communityQuery
+        when (val input = ModelScopeCatalog.readInput(communityQuery)) {
+            is ModelScopeCatalog.Input.Repo -> openRepo(input)
+            is ModelScopeCatalog.Input.Words -> searchWords(input.text)
+            ModelScopeCatalog.Input.BadLink -> {
+                searchGate.begin()
+                modelLoading = false
+                loadingMore = false
+                community = CommunityPage()
+                modelError = "这不是魔搭的模型页链接。要的是 modelscope.cn/models/作者/仓库名 这样的。"
+            }
         }
     }
 
@@ -411,11 +476,11 @@ internal fun GlassRealModelScreen(
             lastUsedAtMs = { roleMeta[it.id]?.lastUsedAtMs },
         )
     }
-    val communityCards = remember(modelResults) { modelResults.distinctBy { it.repoId } }
+    val communityCards = community.cards
     val sectionCount = when (sourceTab) {
         0 -> roles.size
         1 -> githubEntries.size
-        else -> communityCards.size
+        else -> community.total?.toInt() ?: communityCards.size
     }
     val sectionLabel = when (sourceTab) {
         0 -> "音色"
@@ -658,21 +723,54 @@ internal fun GlassRealModelScreen(
                     }
                 }
                 else -> {
+                    fullSpan("community-sort") {
+                        val sorts = ModelScopeCatalog.SortBy.entries
+                        WhaleSegmentedControl(
+                            sorts.map { it.label }, sorts.indexOf(communitySort),
+                            onSelect = { index ->
+                                if (sorts[index] != communitySort) {
+                                    communitySort = sorts[index]
+                                    searchWords(communityWords)
+                                }
+                            },
+                            onClickLabel = { "按「$it」排序" },
+                        )
+                    }
                     fullSpan("community-note") {
-                        Text("搜到的是魔搭（modelscope.cn）上别人公开的模型，下载前请确认可以使用。",
-                            color = GlassPalette.WarnInk, fontSize = WhaleType.Micro)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("搜到的是魔搭（modelscope.cn）上别人公开的模型，下载前请确认可以使用。",
+                                color = GlassPalette.WarnInk, fontSize = WhaleType.Micro)
+                            Text("知道是哪个仓库，可以直接粘贴它的链接，或输入「作者/仓库名」。",
+                                color = GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro)
+                        }
                     }
                     modelError?.let { message -> fullSpan("community-error") { ModelEmptyCard("这次没有搜到", message) } }
                     gridItems(communityCards, key = { "ms:${it.repoId}" }) { model ->
                         val title = model.displayName ?: model.name
                         ModelCoverCard(
                             title = title,
-                            subtitle = "${model.author ?: model.namespace} · 下载 ${model.downloads ?: 0}\n许可：${model.license ?: "没写明，请自己确认"}",
+                            subtitle = "${CommunityCardText.stats(model)}\n${CommunityCardText.updated(model)}",
                             selected = false,
                             onClick = { openModel(model) },
                             onClickLabel = "查看仓库文件",
+                            note = "${CommunityCardText.license(model)}\n${model.author ?: model.namespace}",
                             cover = { m -> AstraArtwork(AstraArt.forVoice(title), m) },
                         )
+                    }
+                    if (community.more) {
+                        fullSpan("community-more") {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                WhaleButton(
+                                    if (loadingMore) "正在加载…" else "加载更多", ::loadMoreModels,
+                                    Modifier.fillMaxWidth(), enabled = !loadingMore && !modelLoading,
+                                )
+                                moreError?.let { Text(it, color = GlassPalette.WarnInk, fontSize = WhaleType.Micro) }
+                            }
+                        }
+                    } else if (community.page > 1) {
+                        fullSpan("community-end") {
+                            Text("已经到底了。", color = GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro)
+                        }
                     }
                 }
             }
@@ -734,14 +832,22 @@ internal fun GlassRealModelScreen(
         // 【第四波 7b】统一弹窗：「取消」在左，「我已核验，开始导入」在右。
         WhaleDialog(
             title = "下载前请确认",
-            message = "这是别人公开的模型。请确认它的来源、许可和你的用途都合规，包括训练用的声音。公开可见不等于可以转发或商用。",
+            message = "这是别人公开的模型。请确认它的来源、许可和你的用途都合规，包括训练用的声音。公开可见不等于可以转发或商用。" +
+                (communityModel?.let { model -> selectedPth?.let { CommunityFit.doubt(it.metadata, model) } }?.let { "\n\n另外，${it.note}。" } ?: ""),
             onDismissRequest = { confirmCommunity = false },
             secondary = WhaleDialogAction("取消") { confirmCommunity = false },
             primary = WhaleDialogAction("我已核验，开始导入") {
                 confirmCommunity = false
                 val model = communityModel
                 val pth = selectedPth
+                val index = selectedIndex
                 if (model != null && pth != null && !pth.sha256.isNullOrBlank()) {
+                    // 进度在页面底部的任务条上，文件列表挡着就看不见了。
+                    closeModel()
+                    if (pth.metadata.kind == ModelScopeCatalog.FileKind.ZIP) {
+                        vm.importCommunityZip(pth)
+                        return@WhaleDialogAction
+                    }
                     communityImporting = true
                     communityProgressPercent = 0
                     communityImportJob = scope.launch {
@@ -752,7 +858,7 @@ internal fun GlassRealModelScreen(
                                 context = context,
                                 card = model,
                                 pth = pth,
-                                index = selectedIndex,
+                                index = index,
                                 licenseConfirmed = true,
                                 onProgress = { state ->
                                     val pct = state.percent?.coerceIn(0, 100) ?: 0
@@ -875,30 +981,28 @@ internal fun GlassRealModelScreen(
             selectedPth = selectedPth,
             selectedIndex = selectedIndex,
             onSelect = { file ->
-                if (file.metadata.kind == ModelScopeCatalog.FileKind.PTH) {
-                    selectedPth = if (selectedPth?.metadata?.path == file.metadata.path) null else file
-                    if (selectedPth != null) {
-                        selectedIndex = ModelScopeSelectionPolicy.uniqueSiblingIndex(file, modelFiles)
-                    } else {
-                        selectedIndex = null
-                    }
-                } else {
+                if (file.metadata.kind == ModelScopeCatalog.FileKind.INDEX) {
                     selectedIndex = if (selectedIndex?.metadata?.path == file.metadata.path) null else file
+                    // 压缩包里的索引装的时候自己配，不和外面的混着选。
+                    if (selectedPth?.metadata?.kind == ModelScopeCatalog.FileKind.ZIP) selectedPth = null
+                } else {
+                    val picked = file.takeIf { selectedPth?.metadata?.path != it.metadata.path }
+                    selectedPth = picked
+                    selectedIndex = picked?.let { ModelScopeSelectionPolicy.uniqueSiblingIndex(it, modelFiles) }
                 }
             },
             onImport = {
+                val hopeless = selectedPth?.let { CommunityFit.doubt(it.metadata, model) }?.takeIf { it.blocks }
                 when {
                     // 审查 C04：没选权重时点「下载并导入」要说清楚，不能毫无反应。
-                    selectedPth == null -> filesError = "请先选一个 .pth 文件"
-                    selectedPth?.sha256.isNullOrBlank() -> filesError = "这个 .pth 无法确认是不是原版，不能下载"
+                    selectedPth == null -> filesError = "请先选一个 .pth 或 .zip 文件"
+                    selectedPth?.sha256.isNullOrBlank() -> filesError = "这个文件无法确认是不是原版，不能下载"
+                    hopeless != null -> filesError = hopeless.note
                     selectedIndex != null && selectedIndex?.sha256.isNullOrBlank() -> filesError = "这个 .index 无法确认是不是原版，不能下载"
                     else -> confirmCommunity = true
                 }
             },
-            onDismiss = {
-                detailGate.invalidate(); detailJob?.cancel(); detailJob = null
-                detailModel = null; communityModel = null; selectedPth = null; selectedIndex = null
-            },
+            onDismiss = ::closeModel,
         )
     }
 }
@@ -930,11 +1034,11 @@ private fun ModelScopeDetailDialog(
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text(model.displayName ?: model.name, color = GlassPalette.Ink, fontSize = WhaleType.Headline, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${model.author ?: model.namespace} · 下载 ${model.downloads ?: 0} · 喜欢 ${model.likes ?: 0}", color = GlassPalette.Ink2, fontSize = WhaleType.Micro)
+                        Text("${model.author ?: model.namespace} · ${CommunityCardText.stats(model)} · ${CommunityCardText.updated(model)}", color = GlassPalette.Ink2, fontSize = WhaleType.Micro)
                     }
                 }
                 Text(model.description.orEmpty().ifBlank { "暂无简介" }, color = GlassPalette.Ink2, fontSize = WhaleType.Micro, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                Text("许可：${model.license ?: "没写明，请自己确认"}", color = GlassPalette.WarnInk, fontSize = WhaleType.Micro)
+                Text(CommunityCardText.license(model), color = GlassPalette.WarnInk, fontSize = WhaleType.Micro)
                 ModelInput(filter, onFilter, "按文件名筛选")
                 if (loading) {
                     Text("正在读取文件列表…", color = GlassPalette.Ink2, fontSize = WhaleType.Micro)
@@ -951,9 +1055,7 @@ private fun ModelScopeDetailDialog(
                     ) {
                         items(visibleFiles, key = { it.metadata.path }) { sourceFile ->
                             val file = sourceFile.metadata
-                            val selected = if (file.kind == ModelScopeCatalog.FileKind.PTH) {
-                                selectedPth?.metadata?.path == file.path
-                            } else selectedIndex?.metadata?.path == file.path
+                            val selected = (if (file.kind == ModelScopeCatalog.FileKind.INDEX) selectedIndex else selectedPth)?.metadata?.path == file.path
                             Row(
                                 Modifier.fillMaxWidth().heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp).clip(WhaleRadius.Small)
                                     .background(if (selected) GlassPalette.primarySoft() else GlassPalette.SurfaceAlt)
@@ -973,7 +1075,8 @@ private fun ModelScopeDetailDialog(
                                 Spacer(Modifier.width(8.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(file.path, color = GlassPalette.Ink2, fontSize = WhaleType.Micro, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Text(if (file.kind == ModelScopeCatalog.FileKind.PTH) "PTH · ${(file.sizeBytes / 1048576).coerceAtLeast(1)} MB" else "INDEX · ${(file.sizeBytes / 1048576).coerceAtLeast(1)} MB", color = GlassPalette.Ink3, fontSize = WhaleType.Micro)
+                                    Text("${file.kind} · ${(file.sizeBytes / 1048576).coerceAtLeast(1)} MB", color = GlassPalette.Ink3, fontSize = WhaleType.Micro)
+                                    remember(file, model) { CommunityFit.doubt(file, model) }?.let { Text(it.note, color = GlassPalette.WarnInk, fontSize = WhaleType.Micro) }
                                 }
                             }
                         }
@@ -983,7 +1086,7 @@ private fun ModelScopeDetailDialog(
                 WhaleHairline()
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = selectedPth?.metadata?.path?.let { "已选 $it" } ?: "还没有选 .pth",
+                        text = selectedPth?.metadata?.path?.let { "已选 $it" } ?: "还没有选 .pth 或 .zip",
                         color = GlassPalette.Ink2,
                         fontSize = WhaleType.Micro,
                         maxLines = 1,
