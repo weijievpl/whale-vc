@@ -226,7 +226,8 @@ import xml.etree.ElementTree as ET
 # T-142 (#9): easing the load before the phone throttles, the switch waits for a gap in the speech (+22 = 2625); only increase.
 # T-142 #20: loopback latency meter - kernel, clocks, refusals, page and wiring (+9 = 2634); only increase.
 # T-142 #16: app capture table - full app x brand matrix, defaults, evidence rule, match simulation, sightings, one place for timings (+6 = 2640); only increase.
-DEFAULT_MIN_TESTS = 2640
+# v0.9.7 PR 1: what each voice preview really is - official clips by file, catalog field, unknown sources (+2 = 2642); only increase.
+DEFAULT_MIN_TESTS = 2642
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

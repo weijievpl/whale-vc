@@ -627,18 +627,22 @@ internal fun GlassRealModelScreen(
                             },
                             onDownload = if (installedRole == null && entryProgress == null) ({ startBuiltinDownload(entry) }) else null,
                             progress = entryProgress?.percent,
-                            // 未下载且目录带试听音频：封面左下角「▶ 试听」；已安装的照常走右下角的本地实时试听。
+                            // 未下载且目录带试听音频：封面左下角「▶ 听原声 / 听转换」；已安装的照常走右下角的本地实时试听。
                             audition = entry.previewAudioUrl?.takeIf { installedRole == null && entryProgress == null }?.let { url ->
-                                remember(entry.id, entry.name, url, listening) {
+                                val source = entry.previewSource ?: PreviewAudioPolicy.Source.UNKNOWN
+                                remember(entry.id, entry.name, url, source, listening) {
                                     CoverAuditionButton(
                                         active = listening != null,
                                         playing = listening?.playing == true,
                                         progress = BuiltinPreviewPlayer::progress,
-                                        description = if (listening != null) "停止试听：${entry.name}" else "试听：${entry.name}",
+                                        description = if (listening != null) "停止试听：${entry.name}" else "${source.note}：${entry.name}",
+                                        label = source.chip,
                                         onClick = { BuiltinPreviewPlayer.toggle(context, entry.id, url) { message -> vm.postNotice(message) } },
                                     )
                                 }
                             },
+                            // 每张卡都占这两行：没装的写明试听放的是什么，装好的告诉人怎么听自己的变声。
+                            note = if (installedRole != null) "已装好，点播放键听自己的变声" else entry.previewSource?.note ?: "没有试听",
                             cover = { m ->
                                 // 已安装：优先本地封面（安装时已自动保存），缺失再回退远程；未安装：直接显示目录里的真实封面。
                                 if (installedRole != null) RoleCoverView(installedRole.name, installedRole.dir, m, corner = 0.dp, revision = avatarRevision, fallbackCoverUrl = entry.coverUrl)
@@ -649,7 +653,7 @@ internal fun GlassRealModelScreen(
                     }
                     if (githubEntries.isNotEmpty()) {
                         fullSpan("builtin-note") {
-                            Text("点封面下载，装好后点播放键试听。",
+                            Text("点封面下载。写着「原声」的是真人录音，不是变声效果；写着「转换」的是模型算出来的，但不是男声变女声。想知道自己变成什么样，要装好后点播放键听。",
                                 color = GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro)
                         }
                     }

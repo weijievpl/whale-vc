@@ -289,6 +289,8 @@ internal fun ModelCoverCard(
     subtitleLines: Int = 2,
     /** 未下载内置音色的下载前试听（封面左下角）；与右下角的下载键各占 48dp 热区，互不误触。 */
     audition: CoverAuditionButton? = null,
+    /** 副标题下面的一句说明；固定占两行，同一排卡片长短不一也等高。 */
+    note: String? = null,
 ) {
     // 外框与封面隔 8dp 内边距同心；工程皮肤两者一起收紧，不再是一排仪器卡里混进大圆角。
     val cardShape = RoundedCornerShape(GlassPalette.coverCardRadius().dp)
@@ -403,6 +405,15 @@ internal fun ModelCoverCard(
             maxLines = subtitleLines,
             overflow = TextOverflow.Ellipsis,
         )
+        if (note != null) Text(
+            note,
+            Modifier.padding(horizontal = 4.dp),
+            color = GlassPalette.Ink2,
+            fontSize = WhaleType.Micro,
+            minLines = 2,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -438,6 +449,8 @@ internal data class CoverAuditionButton(
     val playing: Boolean,
     val progress: () -> Float,
     val description: String,
+    /** 封面上的短字：听的是原声还是转换结果，点之前就看得到。 */
+    val label: String,
     val onClick: () -> Unit,
 )
 
@@ -445,7 +458,7 @@ internal data class CoverAuditionButton(
 private const val AUDITION_POLL_MS = 50L
 
 /**
- * 封面左下角的下载前试听：平时是轻盈的「▶ 试听」小胶囊；取音频 / 播放中变成 ■ + 环形进度。
+ * 封面左下角的下载前试听：平时是轻盈的「▶ 听原声 / 听转换」小胶囊；取音频 / 播放中变成 ■ + 环形进度。
  * 48dp 热区。进度每秒取十几次（取一次要跨进程问播放器，不能每帧都问），走满一格才重画这枚圆环，不重组卡片。
  */
 @Composable
@@ -491,7 +504,7 @@ private fun CoverAuditionChip(button: CoverAuditionButton, modifier: Modifier = 
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 WhaleGlyphIcon(WhaleGlyph.PLAY, tint = ink, size = 12.dp)
-                Text("试听", color = ink, fontSize = WhaleType.Micro, fontWeight = FontWeight(700), maxLines = 1)
+                Text(button.label, color = ink, fontSize = WhaleType.Micro, fontWeight = FontWeight(700), maxLines = 1)
             }
         }
     }
