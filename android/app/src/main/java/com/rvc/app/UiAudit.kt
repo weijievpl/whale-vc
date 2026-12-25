@@ -25,8 +25,8 @@ internal data class UiAuditStep(val skin: String, val theme: String, val tab: Gl
     val fileName: String get() = "${skin}_${theme}_${tab.auditKey}${if (bottom) "_bottom" else ""}.png"
 }
 
-/** 巡检路线：六套外观 × 底栏里真实存在的每一页，再把长页面滚到底各拍一张，核对最后一项有没有被底栏挡住。 */
-internal fun uiAuditTour(tabs: List<GlassTab> = GlassTab.visible): List<UiAuditStep> =
+/** 巡检路线：六套外观 × 每一张打得开的页面，再把长页面滚到底各拍一张，核对最后一项有没有被底栏挡住。 */
+internal fun uiAuditTour(tabs: List<GlassTab> = GlassTab.reachable): List<UiAuditStep> =
     listOf("eng", "frost", "clay").flatMap { skin ->
         listOf("light", "dark").flatMap { theme ->
             tabs.map { UiAuditStep(skin, theme, it) } +

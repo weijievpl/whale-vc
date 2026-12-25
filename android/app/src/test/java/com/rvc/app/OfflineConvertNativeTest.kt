@@ -190,7 +190,7 @@ class OfflineConvertNativeTest {
         assertTrue(ui.contains("ActivityResultContracts.CreateDocument(\"audio/wav\")"))
         assertTrue(ui.contains("if (target != null) vm.exportOfflineResult(target)"))
         assertTrue("旧外部模型目录的授权提示已移除（原生角色在私有目录）", !ui.contains("needsAllFilesAccess"))
-        val pill = ui.substringAfter("private fun OfflineActionPill(").substringBefore("internal fun AudioFileWaveGlyph(")
+        val pill = ui.substringAfter("private fun OfflineActionPill(").substringBefore("\n}\n")
         assertTrue("按钮热区 ≥48dp", pill.contains(".heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)"))
         assertTrue("带读屏语义", pill.contains("onClickLabel = label"))
     }

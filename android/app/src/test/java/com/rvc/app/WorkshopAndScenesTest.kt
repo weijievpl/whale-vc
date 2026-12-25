@@ -10,22 +10,22 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** T-119 PR 2：五席底栏、独立工坊页、机架 2×2 场景卡与界面巡检的稳定页面名。 */
+/** 三席底栏、独立工坊页、机架 2×2 场景卡与界面巡检的稳定页面名。 */
 class WorkshopAndScenesTest {
 
     private fun src(rel: String) = File("src/main/java/com/rvc/app/$rel").readText().replace("\r\n", "\n")
     private fun String.occurrences(part: String): Int = split(part).size - 1
 
-    // ---------- 五席底栏 ----------
+    // ---------- 底栏 ----------
 
-    @Test fun fiveSeatsInTheAgreedOrder() {
-        assertEquals(listOf("总线", "音色", "机架", "工坊", "设置"), GlassTab.shown(workshop = true).map { it.label })
-        assertEquals(listOf("总线", "音色", "机架", "设置"), GlassTab.shown(workshop = false).map { it.label })
+    @Test fun threeSeatsInTheAgreedOrder() {
+        assertEquals(listOf("变声", "音色", "设置"), GlassTab.visible.map { it.label })
+        assertEquals("机架和工坊还在，只是没有席位", listOf("机架", "工坊"), (GlassTab.reachable - GlassTab.visible).map { it.label })
         val shell = src("GlassAppShell.kt")
-        assertFalse("不按写死的序号跳页：工坊隐藏时设置会前移一席", shell.contains(".ordinal"))
-        assertTrue("图标不重复念一遍标签", shell.contains("Icon(painter = rememberVectorPainter(icon), contentDescription = null,"))
+        assertFalse("不按写死的序号跳页", shell.contains(".ordinal"))
+        assertTrue("图标不重复念一遍标签", shell.contains("Icon(painter = rememberVectorPainter(tab.icon), contentDescription = null,"))
         for (screen in listOf(320f, 360f, 393f)) {
-            assertTrue("$screen dp 屏上每一席仍不小于 48dp 宽", (screen - 2 * 16f) / GlassTab.entries.size >= WhaleDialogPolicy.MIN_TOUCH_DP)
+            assertTrue("$screen dp 屏上每一席仍不小于 48dp 宽", (screen - 2 * 16f) / GlassTab.visible.size >= WhaleDialogPolicy.MIN_TOUCH_DP)
         }
         assertTrue(shell.contains("val HorizontalInset: Dp = 16.dp"))
     }
@@ -34,10 +34,10 @@ class WorkshopAndScenesTest {
 
     @Test fun auditShotsAreNamedAfterThePageNotItsPosition() {
         val tour = uiAuditTour()
-        assertEquals("六套外观 ×（五页 + 四张滚到底）", 6 * (5 + 4), tour.size)
+        assertEquals("六套外观 ×（五页 + 四张滚到底），没有席位的页面也要拍", 6 * (5 + 4), tour.size)
         assertEquals("没有两张截图互相覆盖", tour.size, tour.map { it.fileName }.toSet().size)
         assertEquals("frost_dark_workshop_bottom.png", UiAuditStep("frost", "dark", GlassTab.WORKSHOP, bottom = true).fileName)
-        val four = uiAuditTour(GlassTab.shown(workshop = false)).map { it.fileName }
+        val four = uiAuditTour(GlassTab.visible + GlassTab.tools(workshop = false)).map { it.fileName }
         assertTrue("少一席时其余页面的名字不变", tour.map { it.fileName }.containsAll(four))
         assertTrue(four.none { it.contains("workshop") || it.contains("vmic") })
     }
@@ -62,7 +62,7 @@ class WorkshopAndScenesTest {
         // 迟到的播放器回调只认自己还是不是当前这一个，不会停掉后来点开的那一段。
         for (guard in listOf("if (player === ready)", "if (player === finished) stopPlayback()", "if (player === failed)")) assertTrue(guard, page.contains(guard))
         assertTrue("先登记再准备，准备失败也能释放", page.indexOf("player = mp") in 0 until page.indexOf("mp.setDataSource("))
-        assertTrue("去工坊前先停掉首页的回听", src("GlassBusScreen.kt").contains("ReplayPlayer.stop()\n                                        onGoWorkshop()"))
+        assertTrue("去工坊前先停掉首页的回听", src("GlassAppShell.kt").contains("ReplayPlayer.stop()\n                                        openTab(GlassTab.WORKSHOP)"))
     }
 
     @Test fun workshopKeepsEveryRealAbility() {

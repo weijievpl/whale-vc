@@ -5,6 +5,7 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -95,8 +96,6 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Home
 import top.yukonga.miuix.kmp.icon.extended.Mic
 import top.yukonga.miuix.kmp.icon.extended.Settings
-import top.yukonga.miuix.kmp.icon.extended.Tune
-import top.yukonga.miuix.kmp.icon.extended.VolumeUp
 
 /**
  * 【v0.4.23a / 1:1 原生复刻】原型 `.app + .page + .tabs` 的 Compose 外壳。
@@ -108,13 +107,11 @@ import top.yukonga.miuix.kmp.icon.extended.VolumeUp
  * - 页面按方向 slide 22dp + fade，进入后每页子组件再做 rise（由各页面负责）
  * - frost 三色极光永远在 page 下方，tabs 为 50% 背景磨砂模拟
  */
-private val GlassTab.icon: ImageVector?
+private val GlassTab.icon: ImageVector
     get() = when (this) {
         GlassTab.BUS -> MiuixIcons.Home
         GlassTab.MODEL -> MiuixIcons.Mic
-        GlassTab.RACK -> MiuixIcons.Tune
-        GlassTab.WORKSHOP -> null // 图标库里没有音频文件，用与总线入口卡同一枚波形图形
-        GlassTab.SETTINGS -> MiuixIcons.Settings
+        else -> MiuixIcons.Settings
     }
 
 /** Independent lifecycle gates expensive page StateFlow collectors while tabs stay composed. */
@@ -252,25 +249,28 @@ fun GlassAppShell(
         }
     }
 
-    var current by remember { mutableIntStateOf(0) }
+    var trail by remember { mutableStateOf(GlassTrail.HOME) }
     var showVmicDrawer by remember { mutableStateOf(false) }
     val tabs = GlassTab.visible
-    // 底栏的席位在前，没有自己一席的页面（退回四席时的工坊）排在最后，仍能由入口卡打开。
+    // 底栏的席位在前，没有席位的机架与工坊排在后面。
     val pages = GlassTab.reachable
+    val current = pages.indexOf(trail.current)
     val visitedTabs = remember { mutableStateListOf(0) }
     var pageDirection by remember { mutableIntStateOf(1) }
-    val selectTab: (Int) -> Unit = remember(pages.size, visitedTabs) {
-        { requested ->
-            val next = requested.coerceIn(0, pages.lastIndex)
-            if (next != current) pageDirection = if (next > current) 1 else -1
-            current = next
-            if (next !in visitedTabs) visitedTabs.add(next)
+    val goTo: (GlassTrail) -> Unit = remember(visitedTabs) {
+        { next ->
+            if (next != trail) {
+                pageDirection = GlassTrail.direction(trail, next)
+                trail = next
+                val index = pages.indexOf(next.current)
+                if (index !in visitedTabs) visitedTabs.add(index)
+            }
         }
     }
-    // 按页面找它在底栏里的位置：工坊隐藏时设置会前移一席，写死序号会跳错页。
-    val openTab: (GlassTab) -> Unit = remember(pages, selectTab) {
-        { tab -> pages.indexOf(tab).let { if (it >= 0) selectTab(it) } }
-    }
+    val openTab: (GlassTab) -> Unit = remember(goTo) { { tab -> goTo(trail.open(tab)) } }
+    val goBack: () -> Unit = remember(goTo) { { goTo(trail.back()) } }
+    // 机架和工坊里按系统返回键，回到打开它的那一页，不是退出应用。
+    BackHandler(enabled = trail.canGoBack, onBack = goBack)
     // 【P1】慢帧上下文：记录当前页面与打开虚拟麦通道，便于定位 400ms 级尖峰。
     LaunchedEffect(current) { UiFrameContext.notePage(pages[current].label, android.os.SystemClock.uptimeMillis()) }
     LaunchedEffect(showVmicDrawer) {
@@ -441,7 +441,6 @@ fun GlassAppShell(
                                     onGoModel = { openTab(GlassTab.MODEL) },
                                     onGoRack = { openTab(GlassTab.RACK) },
                                     onGoSettings = { openTab(GlassTab.SETTINGS) },
-                                    onGoWorkshop = { openTab(GlassTab.WORKSHOP) },
                                     onGoVmic = { showVmicDrawer = true },
                                     vm = vm,
                                 )
@@ -454,6 +453,7 @@ fun GlassAppShell(
                                 )
                                 GlassTab.RACK -> GlassRackScreen(
                                     contentPadding = pagePadding,
+                                    onBack = goBack,
                                     onGoBus = { openTab(GlassTab.BUS) },
                                     onGoVmic = { showVmicDrawer = true },
                                     vm = vm,
@@ -462,6 +462,7 @@ fun GlassAppShell(
                                     vm = vm,
                                     contentPadding = pagePadding,
                                     active = active,
+                                    onBack = goBack,
                                     onGoBus = { openTab(GlassTab.BUS) },
                                     onGoModel = { openTab(GlassTab.MODEL) },
                                     onGoRack = { openTab(GlassTab.RACK) },
@@ -470,6 +471,12 @@ fun GlassAppShell(
                                 GlassTab.SETTINGS -> GlassSettingsScreen(
                                     contentPadding = pagePadding,
                                     onOpenDebug = onOpenDebug,
+                                    onGoRack = { openTab(GlassTab.RACK) },
+                                    // 首页可能还在回听刚才那段，去工坊前先停掉，两边不同时出声。
+                                    onGoWorkshop = {
+                                        ReplayPlayer.stop()
+                                        openTab(GlassTab.WORKSHOP)
+                                    },
                                     onGoBus = { openTab(GlassTab.BUS) },
                                     onGoVmic = { showVmicDrawer = true },
                                     vm = vm,
@@ -497,9 +504,9 @@ fun GlassAppShell(
                 .height(GlassBottomNavGeometry.BarHeight),
         ) {
             WhaleSlidingBottomBar(
-                // 没有席位的页面是从总线打开的，底栏仍亮着总线。
-                selectedIndex = if (current < tabs.size) current else tabs.indexOf(GlassTab.BUS),
-                onSelected = selectTab,
+                // 开着机架或工坊时，亮的是打开它的那一席；再点一下那一席就回去。
+                selectedIndex = tabs.indexOf(trail.seat),
+                onSelected = { openTab(tabs[it]) },
                 tabsCount = tabs.size,
                 modifier = Modifier.fillMaxSize(),
             ) { index, selected ->
@@ -508,12 +515,7 @@ fun GlassAppShell(
                 androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(contentAlignment = Alignment.Center) {
                         // 图标不带读屏名：下面的文字已经读一遍，不重复。
-                        val icon = tab.icon
-                        if (icon != null) {
-                            Icon(painter = rememberVectorPainter(icon), contentDescription = null, tint = tint, modifier = Modifier.width(GlassBottomNavGeometry.IconSize).height(GlassBottomNavGeometry.IconSize))
-                        } else {
-                            AudioFileWaveGlyph(color = tint, size = GlassBottomNavGeometry.IconSize)
-                        }
+                        Icon(painter = rememberVectorPainter(tab.icon), contentDescription = null, tint = tint, modifier = Modifier.width(GlassBottomNavGeometry.IconSize).height(GlassBottomNavGeometry.IconSize))
                         // 【第一波 2】找回旧底栏的运行点：叶子组件自己收集状态，不进胶囊的逐帧图层。
                         if (tab == GlassTab.BUS) {
                             BusTabStatusDot(vm, Modifier.align(Alignment.TopEnd).offset(x = 3.dp, y = (-2).dp))

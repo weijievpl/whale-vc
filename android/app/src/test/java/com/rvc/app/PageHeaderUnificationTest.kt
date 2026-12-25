@@ -45,14 +45,15 @@ class PageHeaderUnificationTest {
 
     @Test
     fun allPagesShareHeaderAndHonestChannelPill() {
-        for ((file, title) in listOf(
-            "GlassBusScreen.kt" to "鲸变",
-            "GlassRackScreen.kt" to "机架",
-            "GlassSettingsScreen.kt" to "设置",
-            "GlassOfflineConvert.kt" to "变声工坊",
+        // 没有底栏席位的两页要给返回，有席位的不给。
+        for ((file, args) in listOf(
+            "GlassBusScreen.kt" to "title = \"鲸变\"",
+            "GlassSettingsScreen.kt" to "title = \"设置\"",
+            "GlassRackScreen.kt" to "title = \"机架\", onBack = onBack",
+            "GlassOfflineConvert.kt" to "title = \"变声工坊\", onBack = onBack",
         )) {
             assertTrue("$file 必须用共用页头 + 通道胶囊",
-                source(file).contains("WhalePageHeader(title = \"$title\") { GlobalChannelPill(vm, onClick = onGoVmic) }"))
+                source(file).contains("WhalePageHeader($args) { GlobalChannelPill(vm, onClick = onGoVmic) }"))
         }
         val library = source("GlassModelLibrary.kt")
         assertTrue(library.contains("WhalePageHeader("))

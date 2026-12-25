@@ -37,7 +37,7 @@ class RackSettingsTokensCleanupTest {
         }
         assertTrue(settings.contains("WhaleGlyphIcon(if (developerSourceOpen) WhaleGlyph.EXPAND else WhaleGlyph.FORWARD"))
         // 其余折叠头用分组列表的行，箭头由它来画。
-        assertTrue(settings.contains("expanded = advancedEngineOpen,"))
+        assertTrue(settings.contains("expanded = developerUnlocked,"))
         assertTrue(source("WhaleGroup.kt").substringAfter("internal fun WhaleRow(").contains("if (expanded == true) WhaleGlyphIcon(WhaleGlyph.EXPAND"))
     }
 

@@ -42,6 +42,14 @@ data class ModelPassport(
         return if (idle.isEmpty()) "可以正常使用，全部参数都起作用" else "可以正常使用，${idle.joinToString("、")}对它不起作用"
     }
 
+    /** 用的人该知道的问题，一句一条；没有就是空的。结构参数在 [rows] 里，平时不摆出来。 */
+    fun caveats(): List<String> = listOfNotNull(
+        indexNote?.takeIf { indexVectors == 0 }?.let { "索引文件没用上：$it" },
+        "索引文件读不出来，删除后重新导入可以修复".takeIf { indexVectors < 0 },
+        "没有索引文件，导入时选上 .index 才有音色度可调".takeIf { indexVectors == 0 && indexNote == null },
+        "训练时用的不是常见的特征模型，咬字可能不清楚".takeIf { recorded && embedder != null && !usesContentVec() },
+    )
+
     fun rows(): List<Row> = buildList {
         add(Row("版本", "RVC $version", if (version == "v1") "256 维特征" else "768 维特征"))
         add(Row("训练采样率", rate(), "变声时统一输出 48 kHz"))
@@ -63,9 +71,11 @@ data class ModelPassport(
 
     private fun rate(): String = "${sampleRate / 1000} kHz"
 
+    private fun usesContentVec(): Boolean = embedder?.let { it.lowercase(Locale.ROOT).replace('-', '_') in contentVec } == true
+
     private fun embedderRow(): Row = when {
         embedder == null -> Row("特征模型", "没写明", "按 ContentVec 处理")
-        embedder.lowercase(Locale.ROOT).replace('-', '_') in contentVec -> Row("特征模型", "ContentVec")
+        usesContentVec() -> Row("特征模型", "ContentVec")
         else -> Row("特征模型", embedder, "不是 ContentVec 时，咬字可能不清楚")
     }
 

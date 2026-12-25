@@ -7,17 +7,17 @@ package com.rvc.app
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
- * 进程内的「开发者选项已解锁」开关（纯 JVM；去 AI 味 V2）。
- * 设置页连点「版本」解锁后置位，虚拟麦通道详情据此决定是否展示 AudioPolicy、采集源路数等运维信息。
- * 不落盘：与设置页一致，重启应用后重新隐藏。
+ * 「开发者选项」展开了没有（纯 JVM）。设置页最后那一组的折叠状态就是它：
+ * 展开时，通道详情、延迟明细和体检结果也跟着显示原始读数，收起就一起收。不落盘，重启应用后是收起的。
  */
 object DeveloperMode {
     private val _unlocked = MutableStateFlow(false)
     val unlocked: StateFlow<Boolean> = _unlocked.asStateFlow()
 
-    fun unlock() {
-        _unlocked.value = true
+    fun toggle() {
+        _unlocked.update { !it }
     }
 }

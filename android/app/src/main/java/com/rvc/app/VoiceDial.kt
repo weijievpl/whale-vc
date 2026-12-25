@@ -14,8 +14,7 @@ import kotlin.math.roundToInt
  */
 internal enum class VoiceDial(val label: String, val unit: String, val min: Float, val max: Float, private val cells: Int) {
     PITCH("音调", "半音", -12f, 12f, 24),
-    TIMBRE("音色度", "", 0f, 1f, 20),
-    LOUDNESS("音量比", "", 0f, 1f, 20);
+    TIMBRE("音色度", "", 0f, 1f, 20);
 
     /** 读屏用的中间刻度数（不含两端）。 */
     val steps: Int get() = cells - 1

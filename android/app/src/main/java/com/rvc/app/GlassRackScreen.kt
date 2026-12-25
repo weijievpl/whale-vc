@@ -85,6 +85,7 @@ import kotlin.math.sign
 @Composable
 fun GlassRackScreen(
     contentPadding: androidx.compose.foundation.layout.PaddingValues,
+    onBack: () -> Unit,
     onGoBus: () -> Unit = {},
     onGoVmic: () -> Unit = {},
     vm: RvcViewModel = viewModel(),
@@ -142,7 +143,7 @@ fun GlassRackScreen(
     ) {
         // 【第一波 2】四页共用页头 + 通道状态胶囊（如实投影，点按打开通道抽屉）。
         GlassEntrance(0) {
-            WhalePageHeader(title = "机架") { GlobalChannelPill(vm, onClick = onGoVmic) }
+            WhalePageHeader(title = "机架", onBack = onBack) { GlobalChannelPill(vm, onClick = onGoVmic) }
         }
 
         var segment by remember { mutableStateOf(RackSegments.Segment.VOICE) }

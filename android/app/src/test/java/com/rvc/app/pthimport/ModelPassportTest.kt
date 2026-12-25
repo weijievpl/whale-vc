@@ -121,6 +121,19 @@ class ModelPassportTest {
         assertEquals("过长的原因截断，不撑大清单文件", 120, ModelPassport.record(plain, "长".repeat(500)).getString("index_note").length)
     }
 
+    /** 结构参数平时不摆出来，但影响使用的问题一定要说；没有问题就一句都不说。 */
+    @Test fun problemsAreToldWithoutTheTechnicalSheet() {
+        val good = full.copy(indexVectors = 10_000, embedder = "contentvec", recorded = true)
+        assertEquals(emptyList<String>(), good.caveats())
+        assertEquals("没写明特征模型不算问题", emptyList<String>(), good.copy(embedder = null).caveats())
+        assertEquals("写法不同也认得出来", emptyList<String>(), good.copy(embedder = "ContentVec-Base").caveats())
+        assertEquals(listOf("训练时用的不是常见的特征模型，咬字可能不清楚"), good.copy(embedder = "chinese-hubert-large").caveats())
+        assertEquals(listOf("没有索引文件，导入时选上 .index 才有音色度可调"), good.copy(indexVectors = 0).caveats())
+        assertEquals("带了却没用上，说的是原因，不再说一遍没有", listOf("索引文件没用上：对不上"), good.copy(indexVectors = 0, indexNote = "对不上").caveats())
+        assertEquals(listOf("索引文件读不出来，删除后重新导入可以修复"), good.copy(indexVectors = -1).caveats())
+        assertEquals("有索引时旧原因作废", emptyList<String>(), good.copy(indexNote = "旧原因").caveats())
+    }
+
     @Test fun voicesWithoutARecordShowOnlyWhatIsCertain() {
         val dir = File(".")
         fun manifest(sr: Int = 32_000, version: Any = 2) = JSONObject().put("runtime", "stream-qdq").put("rvc_version", version).put("sr", sr)
@@ -147,7 +160,7 @@ class ModelPassportTest {
             assertNull(dial.idleReason(voice(full)))
         }
         val bare = voice(full.copy(pitched = false, indexVectors = 0))
-        assertEquals(listOf("这个音色没有音高", "没有索引文件", null), VoiceDial.entries.map { it.idleReason(bare) })
+        assertEquals(listOf("这个音色没有音高", "没有索引文件"), VoiceDial.entries.map { it.idleReason(bare) })
         assertEquals("音量比 80%", BusHomeCopy.paramsLine(null, null, .8f))
         assertEquals("音调 +2 · 音量比 80%", BusHomeCopy.paramsLine(2, null, .8f))
     }
