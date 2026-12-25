@@ -188,7 +188,7 @@ class LayoutRhythmGuardTest {
         val shell = src("GlassAppShell.kt")
         assertTrue("灵动岛的当前音色", shell.contains("voiceName = role?.let { voiceDisplayName(it.name) } ?: \"待命\","))
         assertTrue("灵动岛的换音色列表", shell.contains("voiceRoles = roles.map { r -> r.modelId to voiceDisplayName(r.name) },"))
-        assertEquals("转换进度里的音色名（入口卡与工坊各一处）", 2, src("GlassOfflineConvert.kt").split("voiceDisplayName(state.detail)").size - 1)
+        assertEquals("转换进度里的音色名（入口卡已撤，只剩工坊一处）", 1, src("GlassOfflineConvert.kt").split("voiceDisplayName(state.detail)").size - 1)
     }
 
     @Test fun longNamesEllipsizeWithoutHidingTheStatusBesideThem() {

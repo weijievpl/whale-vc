@@ -39,7 +39,8 @@ class SettingsVisualGuardTest {
         assertTrue(settings.contains("verticalArrangement = Arrangement.spacedBy(SettingsGeometry.SECTION_SPACING_DP.dp)"))
         assertFalse("不再残留 10dp 分组魔法间距", settings.contains("Column(verticalArrangement = Arrangement.spacedBy(10.dp))"))
         assertFalse("卡片不再残留 16dp 魔法内边距", Regex("glassMaterialCard\\([^)]*\\)\\s*\\.padding\\(horizontal = 16\\.dp").containsMatchIn(settings))
-        assertTrue(Regex("SettingsGeometry\\.CARD_PADDING_DP").findAll(settings).count() >= 8)
+        // 高级区并成一列后，四边共用一个内边距，少写两次。
+        assertTrue(Regex("SettingsGeometry\\.CARD_PADDING_DP").findAll(settings).count() >= 7)
     }
 
     @Test fun everyClickableExposesRoleAndTouchTarget() {
