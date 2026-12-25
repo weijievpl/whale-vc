@@ -96,7 +96,7 @@ class DenoiseLevelTest {
         val extra = oneTap.indexOf("val denoiseReady = !success || denoise.fetch()")
         assertTrue("先下必备的两个，再取这个小的", required in 0 until extra)
         assertFalse("AI 降噪拿不到不算失败", oneTap.substring(extra).contains("success = "))
-        assertTrue(oneTap.contains("运行环境已就绪；AI 降噪没下载成功，先用轻度降噪"))
-        assertEquals("成功但要留意，不标成错误", NoticeTone.SUCCESS, NoticePolicy.classify("运行环境已就绪；AI 降噪没下载成功，先用轻度降噪"))
+        assertTrue(oneTap.contains("必备资源已就绪；AI 降噪没下载成功，先用轻度降噪"))
+        assertEquals("成功但要留意，不标成错误", NoticeTone.SUCCESS, NoticePolicy.classify("必备资源已就绪；AI 降噪没下载成功，先用轻度降噪"))
     }
 }

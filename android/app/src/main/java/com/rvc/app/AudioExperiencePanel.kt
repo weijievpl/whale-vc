@@ -151,7 +151,7 @@ private fun SoundboardCard(scope: CoroutineScope, onMessage: (String) -> Unit) {
                 val result = runCatching { library.import(slot, uri, displayName(context, uri)?.substringBeforeLast('.')) }
                 withContext(Dispatchers.Main) {
                     if (importingSlot == slot) importingSlot = SoundPadPlayer.NONE
-                    result.onFailure { onMessage("音效导入失败：${it.message ?: "这个文件解不开"}") }
+                    result.onFailure { onMessage("音效导入失败：${PlainWords.why(it)}") }
                 }
             }
         }
@@ -419,7 +419,7 @@ private fun CalibrationCard(
                         roleProfile = profile
                         targetHz = profile.trustedHz()
                         onMessage("模型参考音 ${"%.0f".format(profile.refF0Hz)} Hz 已保存")
-                    }.onFailure { onMessage("参考音提取失败：${it.message ?: it.javaClass.simpleName}") }
+                    }.onFailure { onMessage("参考音提取失败：${PlainWords.why(it)}") }
                 }
             }
         }

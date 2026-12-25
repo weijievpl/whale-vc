@@ -24,7 +24,10 @@ object NoticePolicy {
     const val READ_MS_PER_CHAR = 60L
     const val MAX_MS = 7_000L
 
-    private val ERROR_WORDS = listOf("失败", "错误", "无法", "异常", "断开", "不可用", "未能", "损坏")
+    private val ERROR_WORDS = listOf(
+        "失败", "错误", "无法", "异常", "断开", "不可用", "未能", "损坏",
+        "没能", "打不开", "连不上", "用不了", "装不下", "出错", "出了点问题",
+    )
     private val WARN_WORDS = listOf(
         "请先", "请重新", "请稍后", "请稍等", "请等", "请前往", "请填写", "需要", "未就绪", "未找到", "不完整",
         "进行中", "取消", "无效", "取代", "仅支持", "占用",

@@ -218,7 +218,7 @@ internal fun GlassOfflineWorkshop(
                 if (player === ready) {
                     runCatching { ready.start() }.onFailure {
                         stopPlayback()
-                        vm.showNotice("试听播放失败：${it.message ?: "无法启动播放"}")
+                        vm.showNotice("播放失败：${PlainWords.why(it)}")
                     }
                 }
             }
@@ -226,14 +226,14 @@ internal fun GlassOfflineWorkshop(
             mp.setOnErrorListener { failed, _, _ ->
                 if (player === failed) {
                     stopPlayback()
-                    vm.showNotice("试听播放失败：无法解码该音频")
+                    vm.showNotice("播放失败：这个音频打不开")
                 }
                 true
             }
             mp.prepareAsync()
         }.onFailure {
             stopPlayback()
-            vm.showNotice("试听播放失败：${it.message ?: "无法解码该音频"}")
+            vm.showNotice("播放失败：${PlainWords.why(it)}")
         }
     }
 
@@ -358,7 +358,7 @@ internal fun GlassOfflineWorkshop(
                                             },
                                         )
                                     }.onFailure {
-                                        vm.showNotice("分享失败：${it.message}")
+                                        vm.showNotice("分享失败：${PlainWords.why(it)}")
                                     }
                                 },
                             )

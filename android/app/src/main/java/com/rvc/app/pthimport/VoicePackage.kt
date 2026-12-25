@@ -4,6 +4,7 @@
  */
 package com.rvc.app.pthimport
 
+import com.rvc.app.PlainWords
 import com.rvc.app.SafeZipInstaller
 import java.io.File
 import java.io.InputStream
@@ -140,7 +141,7 @@ internal class VoicePackage private constructor(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
-                broken += Broken(path.substringAfterLast('/'), path, e.message ?: e.javaClass.simpleName)
+                broken += Broken(path.substringAfterLast('/'), path, PlainWords.why(e))
             }
         }
 

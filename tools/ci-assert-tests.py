@@ -214,7 +214,8 @@ import xml.etree.ElementTree as ET
 # T-135 PR C fitting-room core: take trimming, aligned rendering on a reused engine, one-job-at-a-time room, exclusive lease wiring (+25 = 2519); only increase.
 # T-135 fitting-room sheet: copy, live strip, drag rules, entries and mic release (+8 = 2527); only increase.
 # T-135 fitting room follow-up: every pitch the app can pick is reachable on the slider, late touches in the background stay silent (+2 = 2529); only increase.
-DEFAULT_MIN_TESTS = 2529
+# T-138 plain words: engine, download and import messages are translated before they reach the screen, with wording guards (+12 = 2541); only increase.
+DEFAULT_MIN_TESTS = 2541
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

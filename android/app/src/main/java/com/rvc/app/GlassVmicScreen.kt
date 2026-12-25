@@ -298,7 +298,7 @@ private fun VmicSheetBody(vm: RvcViewModel) {
                                 selfTestStage = report.stageReached
                             } catch (t: Throwable) {
                                 selfTestStage = 0
-                                selfTestReport = SelfTestReport(0, injectTargets.size, "检测异常：${t.message ?: t.javaClass.simpleName}", 0)
+                                selfTestReport = SelfTestReport(0, injectTargets.size, "没能完成检测：${PlainWords.why(t)}", 0)
                             } finally {
                                 selfTesting = false
                             }

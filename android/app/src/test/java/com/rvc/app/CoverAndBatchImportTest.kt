@@ -167,11 +167,11 @@ class CoverAndBatchImportTest {
     @Test fun successWithARemarkIsStillSuccessButGetsMentioned() {
         val plan = BatchImportPlan(List(3) { BatchImportPlan.Item("k$it", "v$it.pth") })
         plan.ok(0)
-        plan.ok(1, "索引未关联：索引是空的")
+        plan.ok(1, "索引没用上：索引是空的")
         plan.ok(2)
-        assertEquals("批量导入结束：成功 3/3 个\n提醒 1 个：v1.pth（索引未关联：索引是空的）", plan.summary())
-        assertEquals(listOf("提醒 1 个：v1.pth（索引未关联：索引是空的）"), plan.remarks())
-        assertEquals(listOf(null, "索引未关联：索引是空的"), listOf(plan.reason(0), plan.reason(1)))
+        assertEquals("批量导入结束：成功 3/3 个\n提醒 1 个：v1.pth（索引没用上：索引是空的）", plan.summary())
+        assertEquals(listOf("提醒 1 个：v1.pth（索引没用上：索引是空的）"), plan.remarks())
+        assertEquals(listOf(null, "索引没用上：索引是空的"), listOf(plan.reason(0), plan.reason(1)))
         val fine = BatchImportPlan(listOf(BatchImportPlan.Item("k", "v.pth"))).apply { ok(0) }
         assertEquals("都顺利就不多说", emptyList<String>(), fine.remarks())
     }
@@ -181,7 +181,7 @@ class CoverAndBatchImportTest {
         val batch = vm.substringAfter("fun importBatch(uris: List<Uri>) {").substringBefore("private fun displayNameOf(")
         assertTrue("与单个导入互斥", batch.contains("if (_downloading.value) {"))
         assertTrue("顺序排队", batch.contains("for ((i, item) in plan.items.withIndex()) {"))
-        assertTrue("每个失败单独记录", batch.contains("plan.fail(i, e.message ?: e.javaClass.simpleName)"))
+        assertTrue("每个失败单独记录", batch.contains("plan.fail(i, PlainWords.why(e))"))
         assertTrue("取消：当前 .pth 转换立即停", batch.contains("isCancelled = { cancel.get() || batchJob?.isActive == false },"))
         assertTrue("取消只吞自己发起的", batch.contains("if (!cancel.get()) throw c"))
         assertTrue("收尾一定复位任务条", batch.substringAfter("} finally {").contains("_downloading.value = false"))

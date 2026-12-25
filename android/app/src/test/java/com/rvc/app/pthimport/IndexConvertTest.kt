@@ -1,5 +1,6 @@
 package com.rvc.app.pthimport
 
+import com.rvc.app.PlainWords
 import com.rvc.app.nativeengine.FaissIvfIndex
 import org.junit.Assert.*
 import org.junit.Test
@@ -121,8 +122,15 @@ class IndexConvertTest {
         assertEquals("索引是 v1 的（256 维），模型是 v2 的（768 维），配不上", refusal(iwFl(d = 256), 768))
         assertEquals("索引是 v2 的（768 维），模型是 v1 的（256 维），配不上", refusal(iwFl(d = 768), 256))
         assertEquals("索引是 1024 维的，模型是 v2 的（768 维），配不上", refusal(iwFl(d = 1024), 768))
-        val poisoned = refusal(iwFl(d = 256) { _, _ -> Float.NaN }, 256)
-        assertTrue("装得下但搜不出东西的也不算数：$poisoned", poisoned!!.contains("搜不到"))
+        val kept = ArrayList<String>()
+        PlainWords.keepOriginal = { kept.add(it) }
+        val poisoned = try {
+            refusal(iwFl(d = 256) { _, _ -> Float.NaN }, 256)
+        } finally {
+            PlainWords.keepOriginal = {}
+        }
+        assertEquals("装得下但搜不出东西的也不算数", "这个索引用不了，请换一个", poisoned)
+        assertTrue("查到的原因留给诊断报告：$kept", kept.single().contains("搜不到"))
         assertEquals("都不留下文件", 0, dir.list()?.size ?: 0)
     }
 

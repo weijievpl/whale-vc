@@ -38,7 +38,7 @@ class DouyinInjectZeroMicSourceGuardTest {
         assertTrue(tick.contains("userOwned = open && !arbiterOwnsInjection"))
         val open = body(vm, "private fun openInjectAsync()", "val completion")
         assertTrue("用户 / 一键变声建立的注入归用户所有", open.contains("arbiterOwnsInjection = false"))
-        val close = body(vm, "suspend fun setInjectRunning(on: Boolean)", "return \"注入通道已关闭")
+        val close = body(vm, "suspend fun setInjectRunning(on: Boolean)", "return \"通道已关闭")
         assertTrue(close.indexOf("arbiterOwnsInjection = false") in 0 until close.indexOf("VirtualMicEngine.release("))
         val start = body(vm, "private suspend fun startArbiterTargetUidInjection()", "private fun readRecordActivity()")
         val guard = start.indexOf("&& !arbiterOwnsInjection) return")

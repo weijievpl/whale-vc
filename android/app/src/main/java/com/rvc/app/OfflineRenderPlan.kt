@@ -207,13 +207,13 @@ object OfflinePrecisionPolicy {
         replayable: Boolean,
         previousWorkersExited: Boolean,
     ): Next = when {
-        precision == com.rvc.app.pthimport.Precision.QDQ -> Next.Fail("基础精度转换失败")
+        precision == com.rvc.app.pthimport.Precision.QDQ -> Next.Fail("转换失败")
         kind == FailureKind.CANCELLED -> Next.Fail("已取消")
-        kind == FailureKind.NO_SPACE -> Next.Fail("存储空间不足")
-        kind == FailureKind.DECODE -> Next.Fail("音频解码失败")
-        retriesUsed >= 1 -> Next.Fail("已重跑过一次仍失败")
-        !replayable -> Next.Fail("该来源只能读取一次，无法用标准精度重跑，请重新选择文件")
-        !previousWorkersExited -> Next.Fail("上一轮推理尚未退出，无法安全重跑，请稍后重试")
+        kind == FailureKind.NO_SPACE -> Next.Fail("手机存储空间不够")
+        kind == FailureKind.DECODE -> Next.Fail("这个音频打不开")
+        retriesUsed >= 1 -> Next.Fail("重试了一次，还是没能转换")
+        !replayable -> Next.Fail("没能转换完，请重新选择这个文件再试")
+        !previousWorkersExited -> Next.Fail("上一次转换还没完全停下，请稍后再试")
         else -> Next.RetryQdq(
             when (kind) {
                 FailureKind.ENGINE_START -> "高精度图未能启动"
@@ -255,7 +255,10 @@ object OfflinePrecisionPolicy {
                 if (kind == FailureKind.CANCELLED || kind == FailureKind.NO_SPACE || kind == FailureKind.DECODE) throw t
                 val exited = awaitPreviousExit()
                 when (val n = next(precision, kind, retries, replayable, exited)) {
-                    is Next.Fail -> throw IllegalStateException("${n.message}（${t.message ?: t.javaClass.simpleName}）", t)
+                    is Next.Fail -> {
+                        PlainWords.keepOriginal("${n.message}：${t.message ?: t.javaClass.simpleName}")
+                        throw IllegalStateException(n.message, t)
+                    }
                     is Next.RetryQdq -> {
                         retries++
                         fallbackReason = n.reason

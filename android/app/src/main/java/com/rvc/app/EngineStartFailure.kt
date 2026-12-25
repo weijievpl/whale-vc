@@ -26,7 +26,7 @@ object EngineStartFailure {
         NativeEngineConfig.Tier.STANDARD -> "标准档"
     }
 
-    /** 选中生成器的图帧数不够档位窗口时返回拒绝理由（与引擎内同一口径）；够用返回 null。 */
+    /** 选中生成器的图帧数不够档位窗口时返回引擎的原话（差多少写在里面，上屏时才翻成 [PlainWords.noTier]，原话进诊断报告）；够用返回 null。 */
     fun tierPreflight(generatorFrames: Int, tier: NativeEngineConfig.Tier): String? =
         GeneratorOutputRate.tierMismatchReason(generatorFrames, tier.len, tierName(tier))
 
@@ -38,7 +38,7 @@ object EngineStartFailure {
     const val RUNTIME_PREFIX = "变声已中断："
 
     fun notice(reason: String?, starting: Boolean = true): String =
-        (if (starting) NOTICE_PREFIX else RUNTIME_PREFIX) + (reason?.trim()?.ifBlank { null } ?: "原因未知，请查看设置页诊断日志")
+        (if (starting) NOTICE_PREFIX else RUNTIME_PREFIX) + (reason?.trim()?.ifBlank { null } ?: "原因不明，可以在「设置 → 诊断」导出诊断报告")
 
     /** 从已生成的提示里取回原因（两种前缀都认）。 */
     fun reasonFromNotice(notice: String): String = notice.removePrefix(NOTICE_PREFIX).removePrefix(RUNTIME_PREFIX)
@@ -62,11 +62,12 @@ object EngineStartFailure {
         !onBusPage || engineStartError.isNullOrBlank() || notice != engineStartError
 
     /**
-     * T-119：恢复卡能不能直接给「切换标准档」。只认一种情况——正在用省电档或高音质档，且失败原因与
-     * 「只有 350 ms 生成器、档位需要 550 ms」的预检文字逐字相同；看不准的失败一律不替用户改档位。
+     * T-119：恢复卡能不能直接给「切换标准档」。只认一种情况——正在用省电档或高音质档，且失败原因就是
+     * 「这个音色没有这一档的版本」那一句；看不准的失败一律不替用户改档位。
      */
     fun suggestsStandardTier(error: String?, tierPref: String): Boolean {
-        val known = tierPreflight(NativeEngineConfig.Tier.STANDARD.len, NativeEngineConfig.Tier.fromPref(tierPref)) ?: return false
-        return error == notice(known)
+        val tier = NativeEngineConfig.Tier.fromPref(tierPref)
+        if (tierPreflight(NativeEngineConfig.Tier.STANDARD.len, tier) == null) return false
+        return error == notice(PlainWords.noTier(tierName(tier)))
     }
 }

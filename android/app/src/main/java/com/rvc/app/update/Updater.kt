@@ -7,6 +7,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.rvc.app.BuildConfig
+import com.rvc.app.PlainWords
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -180,12 +181,12 @@ object Updater {
                 add(RAW_CHANNEL)
                 if (!customUrl.isNullOrBlank()) add(requireHttpsUrl(customUrl.trim()))
             }
-            var lastErr = "更新源不可达"
+            var lastErr = "连不上更新服务器，请检查网络后再试"
             for (u in urls) {
                 try {
                     val info = parse(JSONObject(getText(u)), u)
                     if (info.version.isBlank()) {
-                        lastErr = "更新源缺少 version 字段"
+                        lastErr = "更新信息有问题，请稍后再试"
                         continue
                     }
                     return@withContext if (info.versionCode > BuildConfig.VERSION_CODE || isNewer(info.version, BuildConfig.VERSION_NAME)) {
@@ -202,9 +203,9 @@ object Updater {
 
     private fun describe(t: Throwable, url: String): String = when {
         t.message?.contains("404") == true ->
-            "更新源返回 404：仓库若为私有，请改为公开，或在设置里填自定义更新源"
-        t.message?.contains("403") == true -> "更新源限流（403），稍后再试"
-        else -> "检查失败：${t.message ?: t.javaClass.simpleName}"
+            "没找到更新信息，请稍后再试"
+        t.message?.contains("403") == true -> "更新服务器忙，请稍后再试"
+        else -> "检查失败：${PlainWords.why(t)}"
     }
 
     internal fun parse(j: JSONObject, from: String): Info {
@@ -351,7 +352,7 @@ object Updater {
                         throw IllegalStateException("SHA-256 校验失败（下载内容与发布信息不一致）")
                     }
                     if (!apkMatchesInstalledIdentity(ctx, tmp, info.versionCode)) {
-                        throw IllegalStateException("APK 包名、签名或 versionCode 与当前应用不匹配")
+                        throw IllegalStateException("下载到的安装包和这次更新对不上，没有安装")
                     }
                     out.delete()
                     if (!tmp.renameTo(out)) throw IllegalStateException("更新包落盘失败（无法重命名临时文件）")

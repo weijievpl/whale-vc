@@ -336,9 +336,9 @@ object DownloadProgressPolicy {
 
     /** 与 VoicePlazaController 的进度分段一致：0–4 准备、5–71 下载、72–75 校验、76–96 量化、97+ 注册收尾。 */
     fun phase(percent: Int): String = when {
-        percent >= 97 -> "正在注册音色"
-        percent >= 76 -> "本机量化中"
-        percent >= 72 -> "正在校验文件"
+        percent >= 97 -> "正在装进音色库"
+        percent >= 76 -> "正在转换"
+        percent >= 72 -> "正在检查文件"
         percent >= 5 -> "下载中"
         else -> "正在准备"
     }

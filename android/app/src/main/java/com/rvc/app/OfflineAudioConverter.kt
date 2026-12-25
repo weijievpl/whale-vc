@@ -114,9 +114,9 @@ object OfflineAudioConverter {
         val lease = PreviewSession.acquireExclusiveLease(PreviewSession.OFFLINE_HOLDER)
             ?: throw IllegalStateException(
                 if (AppAudioPreview.isRunning() || PreviewSession.exclusiveHolder() == null) {
-                    "实时变声正在运行，请先停止实时变声再转换文件"
+                    "请先停止变声，再转换文件"
                 } else {
-                    PreviewSession.exclusiveNote() ?: "${PreviewSession.exclusiveHolder()}正在占用音频资源，请稍后再转换"
+                    PreviewSession.exclusiveNote() ?: "${PreviewSession.exclusiveHolder()}还没结束，请稍后再转换"
                 },
             )
         val leaseRelease = LeaseRelease(lease)
@@ -128,7 +128,10 @@ object OfflineAudioConverter {
                 replayable = sourceUri.scheme == "content" || sourceUri.scheme == "file",
                 cancelled = { it is Cancelled },
                 awaitPreviousExit = { lastExit?.await(OfflineRenderPlan.BLOCK_TIMEOUT_MS, TimeUnit.MILLISECONDS) ?: true },
-                onFallback = { reason -> onProgress(Progress("$reason，改用标准精度重跑…", 0.02f, roleName)) },
+                onFallback = { reason ->
+                    PlainWords.keepOriginal(reason)
+                    onProgress(Progress("高精度没用上，改用标准精度重新转换…", 0.02f, roleName))
+                },
             ) { precision ->
                 val exited = java.util.concurrent.CountDownLatch(1)
                 lastExit = exited
@@ -174,7 +177,7 @@ object OfflineAudioConverter {
         try {
             val dir = outputDir(context).apply { mkdirs() }
             if (dir.usableSpace < OfflineRenderPlan.MIN_FREE_BYTES) {
-                throw OfflinePrecisionPolicy.AttemptFailed(OfflinePrecisionPolicy.FailureKind.NO_SPACE, "存储空间不足：至少需要 64 MB 空闲空间才能导出 WAV")
+                throw OfflinePrecisionPolicy.AttemptFailed(OfflinePrecisionPolicy.FailureKind.NO_SPACE, "手机存储空间不够，至少需要 64 MB")
             }
             val prefs = core.prefs
             val tier = NativeEngineConfig.Tier.fromPref(prefs.getString("tier", "standard"))
@@ -231,7 +234,7 @@ object OfflineAudioConverter {
             var submitted = 0L
             var received = 0L
 
-            onProgress(Progress("加载模型与机架…", 0.02f, roleName))
+            onProgress(Progress("正在加载音色…", 0.02f, roleName))
             val e = NativeRvcEngine(
                 config = config,
                 filesDir = context.filesDir,
@@ -295,13 +298,13 @@ object OfflineAudioConverter {
                 while (!permits.tryAcquire(100, TimeUnit.MILLISECONDS)) {
                     drain()
                     checkAbort(cancelFlag)
-                    if (SystemClock.elapsedRealtime() > deadline) throw OfflinePrecisionPolicy.AttemptFailed(OfflinePrecisionPolicy.FailureKind.TIMEOUT, "离线推理超时（单块超过 30 秒），已中止")
+                    if (SystemClock.elapsedRealtime() > deadline) throw OfflinePrecisionPolicy.AttemptFailed(OfflinePrecisionPolicy.FailureKind.TIMEOUT, "手机太忙，转换超时了，请关掉几个应用再试")
                 }
                 val droppedBefore = e.dropped
                 e.submitHop(block, System.nanoTime())
                 if (e.dropped != droppedBefore) {
                     permits.release()
-                    throw IllegalStateException("离线推理丢块，已中止（请重试）")
+                    throw IllegalStateException("没能转换完，请再试一次")
                 }
                 submitted++
                 drain()
@@ -317,7 +320,7 @@ object OfflineAudioConverter {
                 preRack = preRack,
                 sink = { buf, n -> assembler.push(buf, n) },
             )
-            if (decoded.samples == 0L) throw OfflinePrecisionPolicy.AttemptFailed(OfflinePrecisionPolicy.FailureKind.DECODE, "未能从该文件解码出音频（格式不支持或文件为空）")
+            if (decoded.samples == 0L) throw OfflinePrecisionPolicy.AttemptFailed(OfflinePrecisionPolicy.FailureKind.DECODE, "没能从这个文件里读到声音，请换一个试试")
             expectedInput = decoded.samples
             aligner.finishInput(decoded.samples)
             assembler.finish(OfflineRenderPlan.hopsFor(decoded.samples, hop, latency))
@@ -331,10 +334,10 @@ object OfflineAudioConverter {
                     take(block)
                     report("变声中")
                 } else if (SystemClock.elapsedRealtime() > deadline) {
-                    throw OfflinePrecisionPolicy.AttemptFailed(OfflinePrecisionPolicy.FailureKind.TIMEOUT, "离线推理超时，已中止")
+                    throw OfflinePrecisionPolicy.AttemptFailed(OfflinePrecisionPolicy.FailureKind.TIMEOUT, "手机太忙，转换超时了，请关掉几个应用再试")
                 }
             }
-            onProgress(Progress("写出 WAV…", 0.99f, roleName))
+            onProgress(Progress("正在保存…", 0.99f, roleName))
             // 理论上逐点等长；万一少了（不应发生）补零，保证导出时长与原文件一致。
             val short = aligner.shortfall()
             if (short > 0) {
@@ -394,7 +397,7 @@ object OfflineAudioConverter {
      */
     private class LeaseRelease(private val lease: PreviewSession.DiagLease) {
         private val owner = OfflineLeaseRelease(lease, onStillStopping = { waitedMs ->
-            lease.note("离线转换的推理超过 ${waitedMs / 1000} 秒还没返回，仍在等它退出；长时间没有恢复请重启应用")
+            lease.note("文件转换还没完全停下，请稍等；一直这样就重启应用")
             Log.w(TAG, "离线引擎工作线程 ${waitedMs / 1000} 秒仍未退出，继续持有会话租约")
         })
 
@@ -405,7 +408,7 @@ object OfflineAudioConverter {
                 owner.release()
                 return
             }
-            lease.note("离线转换正在停止，请等它退出后再试")
+            lease.note("文件转换正在停止，请稍后再试")
             Thread({ owner.releaseWhenExited(exited) }, "whale-offline-lease").apply { isDaemon = true; start() }
         }
     }
@@ -418,7 +421,7 @@ object OfflineAudioConverter {
                 java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
             )
         }.onSuccess { return }
-        if (!tmp.renameTo(target)) throw IllegalStateException("写出 WAV 失败（无法保存结果文件）")
+        if (!tmp.renameTo(target)) throw IllegalStateException("没能保存结果文件，请检查存储空间")
     }
 
     private fun writeAligned(aligner: OfflineRenderPlan.StreamingAligner, writer: WavPcm16Writer, block: FloatArray) {
@@ -428,7 +431,7 @@ object OfflineAudioConverter {
 
     private fun checkAbort(cancelFlag: AtomicBoolean) {
         if (cancelFlag.get()) throw Cancelled()
-        if (AppAudioPreview.isRunning()) throw IllegalStateException("实时变声已开启，离线转换已中止（两者不能同时运行）")
+        if (AppAudioPreview.isRunning()) throw IllegalStateException("变声已开启，文件转换停下了，两样不能同时进行")
     }
 
     private class Decoded(val samples: Long, val truncated: Boolean)
@@ -452,16 +455,16 @@ object OfflineAudioConverter {
             extractor.setDataSource(context, uri, null)
             val track = (0 until extractor.trackCount).firstOrNull { i ->
                 extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
-            } ?: throw IllegalArgumentException("所选文件里没有音轨")
+            } ?: throw IllegalArgumentException("这个文件里没有声音")
             extractor.selectTrack(track)
             val inFmt = extractor.getTrackFormat(track)
-            val mime = inFmt.getString(MediaFormat.KEY_MIME) ?: throw IllegalArgumentException("无法识别音轨格式")
+            val mime = inFmt.getString(MediaFormat.KEY_MIME) ?: throw IllegalArgumentException("认不出这个音频的格式，请换一个试试")
             if (inFmt.containsKey(MediaFormat.KEY_DURATION)) onDuration(inFmt.getLong(MediaFormat.KEY_DURATION))
             var rate = if (inFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) inFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE) else 0
             var channels = if (inFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) inFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT) else 1
             var floatPcm = false
             val dec = runCatching { MediaCodec.createDecoderByType(mime) }
-                .getOrElse { throw IllegalArgumentException("本机不支持解码该音频格式（$mime）") }
+                .getOrElse { throw IllegalArgumentException("这台手机打不开这种音频（$mime），请换一个试试") }
             codec = dec
             dec.configure(inFmt, null, null, 0)
             dec.start()
@@ -505,7 +508,7 @@ object OfflineAudioConverter {
                 if (o < 0) continue
                 val buf = dec.getOutputBuffer(o)
                 if (buf != null && info.size > 0) {
-                    if (rate !in 8_000..192_000 || channels !in 1..8) throw IllegalArgumentException("不支持的音频参数（${rate}Hz × ${channels} 声道）")
+                    if (rate !in 8_000..192_000 || channels !in 1..8) throw IllegalArgumentException("没能打开这种音频（$rate Hz，$channels 声道），请换一个试试")
                     buf.position(info.offset)
                     buf.limit(info.offset + info.size)
                     val ordered = buf.order(ByteOrder.nativeOrder())

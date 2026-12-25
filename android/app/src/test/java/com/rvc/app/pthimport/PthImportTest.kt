@@ -70,8 +70,8 @@ class PthImportTest {
     @Test fun configLastNumericSupportsFortyEightKhz() { val f = model(pickle(configLast = 48000)); try { assertEquals(48000, info(f).sr) } finally { f.delete() } }
     @Test fun missingF0DefaultsToOneAndIsAdmissible() { val f = model(pickle(f0 = null)); try { val i = info(f); assertEquals(1, i.f0); assertNull(PthConvert.checkAdmissible(i)) } finally { f.delete() } }
     @Test fun f0ZeroIsAdmissible() { val f = model(pickle(f0 = 0)); try { val i = info(f); assertEquals(0, i.f0); assertNull(PthConvert.checkAdmissible(i)) } finally { f.delete() } }
-    @Test fun versionThreeRejected() { val f = model(pickle(version = "v3")); try { assertTrue(PthConvert.checkAdmissible(info(f))!!.contains("version=v3")) } finally { f.delete() } }
-    @Test fun twentyTwoKhzRejected() { val f = model(pickle(configLast = 22050)); try { assertTrue(PthConvert.checkAdmissible(info(f))!!.contains("sr=22050")) } finally { f.delete() } }
+    @Test fun versionThreeRejected() { val f = model(pickle(version = "v3")); try { assertEquals("这个模型是 RVC v3 的，鲸变只认 v1 / v2，用不了", PthConvert.checkAdmissible(info(f))) } finally { f.delete() } }
+    @Test fun twentyTwoKhzRejected() { val f = model(pickle(configLast = 22050)); try { assertEquals("这个模型是 22050 Hz 的，鲸变只认 32k / 40k / 48k，用不了", PthConvert.checkAdmissible(info(f))) } finally { f.delete() } }
     @Test fun nonPkMagicRejected() { val f = File.createTempFile("not-pth", ".bin"); try { f.writeBytes(byteArrayOf(1, 2, 3)); assertThrows(IllegalArgumentException::class.java) { PthImport.openPth(f) } } finally { f.delete() } }
     @Test fun missingDataPklRejected() { val f = zip(mapOf("archive/data/0" to byteArrayOf(1))); try { assertThrows(IllegalArgumentException::class.java) { PthImport.openPth(f) } } finally { f.delete() } }
     @Test fun unknownPickleOpcodeRejected() { val f = model(byteArrayOf(0x80.toByte(), 2, 0, 0x2e)); try { assertThrows(IllegalArgumentException::class.java) { PthImport.openPth(f) } } finally { f.delete() } }

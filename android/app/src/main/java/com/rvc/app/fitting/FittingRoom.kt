@@ -4,6 +4,7 @@
  */
 package com.rvc.app.fitting
 
+import com.rvc.app.PlainWords
 import com.rvc.app.audio.WaveformRing
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
@@ -207,7 +208,7 @@ internal class FittingRoom(
                 } catch (stopped: CancellationException) {
                     throw stopped
                 } catch (failed: Throwable) {
-                    _state.update { it.copy(message = (failed as? FittingError)?.message ?: "出了点问题：${failed.message ?: failed.javaClass.simpleName}") }
+                    _state.update { it.copy(message = (failed as? FittingError)?.message ?: PlainWords.why(failed)) }
                 }
                 // 接着换下一套时引擎还热着；放着不管就把内存和麦克风让出来。
                 delay(idle)
