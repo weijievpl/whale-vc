@@ -24,7 +24,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
@@ -36,12 +35,6 @@ import top.yukonga.miuix.kmp.basic.NavigationBarItem
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBar
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Home
-import top.yukonga.miuix.kmp.icon.extended.Tune
-import top.yukonga.miuix.kmp.icon.extended.VolumeUp
-import top.yukonga.miuix.kmp.icon.extended.Mic
-import top.yukonga.miuix.kmp.icon.extended.Settings
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
@@ -143,7 +136,7 @@ class RvcComposeActivity : ComponentActivity() {
             val hasMic = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
                 android.content.pm.PackageManager.PERMISSION_GRANTED
             if (!hasMic) {
-                vm.showNotice("快捷开启需要麦克风权限，请在「总线」页点击开启并授权")
+                vm.showNotice("快捷开启需要麦克风权限，请在「变声」页点一键变声并授权")
                 return
             }
             if (!AppAudioPreview.isRunning()) {
@@ -269,15 +262,6 @@ class RvcComposeActivity : ComponentActivity() {
         }
         super.onDestroy()
     }
-}
-
-/** 五个 tab 的枚举：总线 / 变声 / 机架 / 声卡 / 设置。 */
-private enum class RvcTab(val label: String, val icon: ImageVector) {
-    BUS("总线", MiuixIcons.Home),
-    VOICE("模型", MiuixIcons.Mic),
-    RACK("机架", MiuixIcons.Tune),
-    VMIC("声卡", MiuixIcons.VolumeUp),
-    SETTINGS("设置", MiuixIcons.Settings),
 }
 
 @Composable

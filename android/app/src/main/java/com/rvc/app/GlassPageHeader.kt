@@ -33,13 +33,14 @@ private const val BRAND_NAME = "鲸变"
 
 /**
  * 四页共用页头（第一波 2）：28sp 标题（读屏标题语义）+ 可选副标题 + 右侧状态胶囊。
- * 总线 / 音色 / 机架 / 设置的页头从此是同一个组件，不再各写一套字号与间距。
+ * 每一页的页头都是同一个组件，不再各写一套字号与间距。没有底栏席位的页面给 [onBack]，标题前多一颗返回。
  */
 @Composable
 fun WhalePageHeader(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    onBack: (() -> Unit)? = null,
     trailing: @Composable () -> Unit = {},
 ) {
     Row(
@@ -53,6 +54,7 @@ fun WhalePageHeader(
     ) {
         // T-119：总线页的标题就是应用名，前面放鲸尾标志；其它页只写页名。
         if (title == BRAND_NAME) WhaleTailMark()
+        if (onBack != null) WhaleIconButton(com.rvc.app.ui.design.WhaleGlyph.BACK, "返回", onBack)
         Column(Modifier.weight(1f)) {
             Text(
                 title,
@@ -107,7 +109,7 @@ fun GlobalChannelPill(vm: RvcViewModel, onClick: () -> Unit, modifier: Modifier 
 }
 
 /**
- * 底栏「总线」图标右上角的运行点（第一波 2，找回旧底栏的运行指示）：运行中为绿点，注入故障为红点；
+ * 底栏「变声」图标右上角的运行点（第一波 2，找回旧底栏的运行指示）：运行中为绿点，注入故障为红点；
  * 启动 / 建链期注入未就绪是预期状态，不误报。叶子组件，状态变化只重组这一个点，不进底栏胶囊的逐帧图层。
  */
 @Composable

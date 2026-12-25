@@ -59,7 +59,7 @@ class SettingsDeAiTest {
             Regex("SectionLabel2\\(\"([^\"]+)\"\\)").findAll(settings).map { it.groupValues[1] }.toList())
         for (wired in listOf("vm.setGlassReduceMotion(it)", "com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)",
             "vm.downloadAllRequiredBaseModels()", "vm.setQnnEnabled(it)", "vm.acceptQnnLicenseAndDownload()", "vm::setTelemetryEnabled",
-            "DeveloperMode.unlock()", "SettingsGeometry.developerUnlockReached(taps)")) {
+            "DeveloperMode.toggle()", "onClick = onGoRack,", "WorkshopRow(vm, onGoWorkshop)")) {
             assertTrue("缺少真实接线 $wired", settings.contains(wired))
         }
     }

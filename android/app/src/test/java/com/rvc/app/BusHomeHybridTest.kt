@@ -12,7 +12,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** T-119 PR 1：默认琉璃插画、总线主卡、「声音调节」三支滑杆与启动失败恢复卡。 */
+/** T-119 PR 1：默认琉璃插画、总线主卡、「声音调节」滑杆与启动失败恢复卡。 */
 class BusHomeHybridTest {
     private fun src(rel: String): String = File("src/main/java/com/rvc/app/$rel").readText().replace("\r\n", "\n")
     private fun String.occurrences(part: String): Int = split(part).size - 1
@@ -75,7 +75,7 @@ class BusHomeHybridTest {
         assertTrue("没有名字时不出错", BusHomeGeometry.heroNameUsesTitle("", width, 1f))
     }
 
-    // ---------- 三支滑杆 ----------
+    // ---------- 滑杆 ----------
 
     @Test fun dialsSnapToRealStepsAndKeepFineValues() {
         assertEquals(-12f, VoiceDial.PITCH.snap(0f), 0f)
@@ -84,7 +84,7 @@ class BusHomeHybridTest {
         assertEquals("一格一个半音", 25, (0..1000).map { VoiceDial.PITCH.snap(it / 1000f) }.toSet().size)
         assertEquals("一格 5%", 21, (0..1000).map { VoiceDial.TIMBRE.snap(it / 1000f) }.toSet().size)
         assertEquals("+3", VoiceDial.PITCH.text(3f))
-        assertEquals("精细值照实显示，不拖就不取整", "72%", VoiceDial.LOUDNESS.text(.72f))
+        assertEquals("精细值照实显示，不拖就不取整", "72%", VoiceDial.TIMBRE.text(.72f))
         for (dial in VoiceDial.entries) for (step in 0..dial.steps + 1) {
             val value = dial.snap(step / (dial.steps + 1f))
             assertFalse("${dial.label} 往返不漂移", dial.differs(dial.snap(dial.fraction(value)), value))
@@ -121,7 +121,7 @@ class BusHomeHybridTest {
     @Test fun dialsWriteTheSameLiveSettingsAsTheSheet() {
         val cards = src("BusHomeCards.kt")
         val deck = cards.substringAfter("internal fun BusVoiceDeck(").substringBefore("\n}\n")
-        for (setter in listOf("vm.setDebugKey(", "vm.setDebugIdx(", "vm.setDebugRms(")) assertEquals(1, deck.occurrences(setter))
+        for (setter in listOf("vm.setDebugKey(", "vm.setDebugIdx(")) assertEquals(1, deck.occurrences(setter))
         assertFalse("滑杆不启停变声", cards.contains("setHalActive"))
         val dial = cards.substringAfter("private fun VoiceDialControl(")
         assertTrue("只在跨过一格时提交，同一格不重复", dial.contains("if (dial.differs(next, sent.floatValue)) {\n                            sent.floatValue = next"))

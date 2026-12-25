@@ -121,7 +121,7 @@ internal fun BusFailureCard(
 }
 
 /**
- * T-119 首页「声音调节」：音调 / 音色度 / 音量比三支滑杆，左右拖动立即生效（与音色参数弹层写的是同一份设置），
+ * T-119 首页「声音调节」：音调、音色度两支滑杆，左右拖动立即生效（与音色参数弹层写的是同一份设置），音量比只在弹层里调，
  * 点一下打开完整弹层做精细调节。还没有音色时不可拖，点一下去音色库。
  */
 @Composable
@@ -129,11 +129,9 @@ internal fun BusVoiceDeck(vm: RvcViewModel, voice: RoleInfo?, onOpenAll: () -> U
     val hasVoice = voice != null
     val key by vm.debugKey.collectAsStateWithLifecycle()
     val index by vm.debugIdx.collectAsStateWithLifecycle()
-    val rms by vm.debugRms.collectAsStateWithLifecycle()
     val values = listOf(
         VoiceDial.PITCH to VoiceParamText.parseKey(key).toFloat(),
         VoiceDial.TIMBRE to VoiceParamText.parse(index, VoiceParamDefaults.INDEX_RATE),
-        VoiceDial.LOUDNESS to VoiceParamText.parse(rms, VoiceParamDefaults.RMS_MIX),
     )
     val open = if (hasVoice) onOpenAll else onPickVoice
     val openLabel = if (hasVoice) "打开全部参数" else "打开音色库"
@@ -141,7 +139,6 @@ internal fun BusVoiceDeck(vm: RvcViewModel, voice: RoleInfo?, onOpenAll: () -> U
         when (dial) {
             VoiceDial.PITCH -> vm.setDebugKey(VoiceParamText.format(value, 0))
             VoiceDial.TIMBRE -> vm.setDebugIdx(VoiceParamText.format(value))
-            VoiceDial.LOUDNESS -> vm.setDebugRms(VoiceParamText.format(value))
         }
     }
     Column(Modifier.fillMaxWidth().whaleGroupSurface()) {
@@ -165,7 +162,7 @@ internal fun BusVoiceDeck(vm: RvcViewModel, voice: RoleInfo?, onOpenAll: () -> U
         }
         val inset = Modifier.fillMaxWidth()
             .padding(start = BusHomeGeometry.CARD_PADDING_DP.dp, end = BusHomeGeometry.CARD_PADDING_DP.dp, bottom = 8.dp)
-        // 系统字号调大后三列放不下「+12 半音」，改成一支一行，不截断数字。
+        // 系统字号调大后两列放不下「+12 半音」，改成一支一行，不截断数字。
         if (LocalDensity.current.fontScale > BusHomeGeometry.DECK_STACK_FONT_SCALE) {
             Column(inset, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 values.forEach { (dial, value) ->
@@ -178,6 +175,14 @@ internal fun BusVoiceDeck(vm: RvcViewModel, voice: RoleInfo?, onOpenAll: () -> U
                     VoiceDialControl(dial, value, hasVoice, dial.idleReason(voice), openLabel, open, { commit(dial, it) }, Modifier.weight(1f))
                 }
             }
+        }
+        if (voice?.indexed == true) {
+            Text(
+                "音色度低一点更自然，高一点更像这个音色",
+                Modifier.padding(start = BusHomeGeometry.CARD_PADDING_DP.dp, end = BusHomeGeometry.CARD_PADDING_DP.dp, bottom = 12.dp),
+                fontSize = WhaleType.Caption,
+                color = GlassPalette.Ink2,
+            )
         }
     }
 }
@@ -288,7 +293,7 @@ private fun VoiceDialControl(
         val resting = dial.fraction(value)
         val density = LocalDensity.current
         val ring = remember(density) { Stroke(with(density) { 2.dp.toPx() }) }
-        // T-121：自成一层，拖动时只重录这一小条，不带着三支滑杆的字一起重录。
+        // T-121：自成一层，拖动时只重录这一小条，不带着旁边的字一起重录。
         Canvas(Modifier.fillMaxWidth().height(BusHomeGeometry.DIAL_TRACK_DP.dp).isolateRedraw()) {
             val r = 6.dp.toPx().coerceAtMost(size.width / 2f)
             val fraction = if (dragging) live.floatValue else resting

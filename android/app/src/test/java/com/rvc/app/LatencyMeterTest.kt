@@ -268,8 +268,8 @@ class LatencyMeterTest {
         val vm = src("RvcViewModel.kt")
         assertTrue(vm.contains("withContext(Dispatchers.IO) { LoopbackDevice.measure(getApplication(), core) }"))
         assertTrue("诊断报告里有", vm.substringAfter("fun buildTelemetryReportMarkdown()").substringBefore("\n    }\n").contains("append(\"- 声学回环: \")"))
-        val page = src("GlassSettingsScreen.kt").substringAfter("SectionLabel2(\"诊断\")").substringBefore("title = \"记录运行数据\"")
-        assertTrue("设置 → 诊断 → 延迟", page.contains("LatencyMeterBlock(vm)"))
+        val page = src("GlassSettingsScreen.kt").substringAfter("SectionLabel2(\"开发者选项\")")
+        assertTrue("设置 → 开发者选项 → 延迟", page.contains("LatencyMeterBlock(vm)"))
         val engine = src("nativeengine/NativeRvcEngine.kt")
         assertTrue(engine.contains("val now = lagMs + queued + (XF_FR + config.tier.ahead) * UPP / 48f") && engine.contains("noteVoiceDelay(monoLag)"))
     }

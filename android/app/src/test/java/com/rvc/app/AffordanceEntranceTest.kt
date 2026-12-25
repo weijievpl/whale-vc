@@ -60,11 +60,6 @@ class AffordanceEntranceTest {
 
     @Test
     fun clickableCardsEndWithAnArrowNotAPill() {
-        val entry = source("GlassOfflineConvert.kt").substringAfter("fun OfflineConvertEntryCard(").substringBefore("\n}\n")
-        assertTrue(entry.contains("onClickLabel = \"打开音频文件变声工坊\""))
-        assertTrue("可点卡片末尾一枚矢量箭头", entry.contains("WhaleGlyph.FORWARD"))
-        assertFalse("状态不再是等宽字描边胶囊", entry.contains("FontFamily.Monospace"))
-        assertFalse(entry.contains(".glassMaterialCard()"))
         val row = source("WhaleGroup.kt").substringAfter("internal fun WhaleRow(").substringBefore("internal fun WhaleSwitchRow(")
         assertTrue("分组里可点的行同样带箭头", row.contains("if (onClick != null) {") && row.contains("WhaleGlyph.FORWARD"))
     }

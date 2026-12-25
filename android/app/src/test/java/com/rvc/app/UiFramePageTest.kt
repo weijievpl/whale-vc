@@ -78,7 +78,7 @@ class UiFramePageTest {
         assertEquals("同一帧回调两次只算一次", 1L, t.summary().pages.single().frames)
         for (i in 1..20) t.frames("第 $i 页", 1, 4.0)
         assertEquals(UiFrameTracker.MAX_PAGES, t.summary().pages.size)
-        assertTrue("五席都放得下", GlassTab.reachable.size <= UiFrameTracker.MAX_PAGES)
+        assertTrue("能打开的页面都放得下", GlassTab.reachable.size <= UiFrameTracker.MAX_PAGES)
         t.reset()
         assertTrue(t.summary().pages.isEmpty())
     }

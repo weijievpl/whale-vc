@@ -27,17 +27,12 @@ object SettingsGeometry {
     const val TIMELINE_VALUE_WIDTH_DP = 52f
 
     /**
-     * 【第二波 4a】分组顺序按使用频率：最常用的外观与悬浮设置在首屏，诊断与关于沉底，
+     * 【第二波 4a】分组顺序按使用频率：没有底栏席位的工具和最常用的外观在首屏，诊断与关于沉底，
      * 开发者选项永远在最后。源码守卫按这个顺序核对页面上的分组标题。
      */
-    val GROUP_ORDER: List<String> = listOf("外观", "悬浮与快捷", "引擎与资源", "权限与设备", "诊断", "关于", "开发者选项")
+    val GROUP_ORDER: List<String> = listOf("更多工具", "外观", "悬浮与快捷", "引擎与资源", "权限与设备", "诊断", "关于", "开发者选项")
 
-    /** 【第二波 4b】开发者选项默认隐藏：连点「版本」行这么多次后才出现（Android 惯例）。 */
-    const val DEVELOPER_UNLOCK_TAPS = 5
-
-    fun developerUnlockReached(taps: Int): Boolean = taps >= DEVELOPER_UNLOCK_TAPS
-
-    /** 诊断组「延迟」那一行右边的话：测过总延迟就报总延迟，没测过报最近一段的处理用时，都没有就照实说。 */
+    /** 开发者选项里「延迟」那一行右边的话：测过总延迟就报总延迟，没测过报最近一段的处理用时，都没有就照实说。 */
     fun latencySummary(latencyMs: String?, lastBlockMs: Long): String {
         val measured = latencyMs?.trim()?.toIntOrNull()?.takeIf { it > 0 }
         return when {

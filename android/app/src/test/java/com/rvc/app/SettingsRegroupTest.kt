@@ -28,7 +28,7 @@ class SettingsRegroupTest {
     @Test
     fun groupOrderContractPutsEverydaySettingsFirst() {
         val order = SettingsGeometry.GROUP_ORDER
-        assertEquals(listOf("外观", "悬浮与快捷", "引擎与资源", "权限与设备", "诊断", "关于", "开发者选项"), order)
+        assertEquals(listOf("更多工具", "外观", "悬浮与快捷", "引擎与资源", "权限与设备", "诊断", "关于", "开发者选项"), order)
         assertEquals("分组名不重复", order.size, order.toSet().size)
     }
 
@@ -50,7 +50,8 @@ class SettingsRegroupTest {
         assertTrue("灵动岛与音量键收进同一组底面", floating.contains(".whaleGroupSurface()"))
         assertTrue(floating.contains("title = \"灵动岛\","))
         assertTrue(floating.contains("SettingsSection(\"打开方式\")") && floating.contains("title = \"音量键接管\""))
-        assertTrue("诊断组同时承载延迟与遥测", group("诊断").let { it.contains("LatencyTimeline(") && it.contains("vm::setTelemetryEnabled") })
+        assertTrue("诊断组只留运行数据，量延迟的工具在开发者选项里", group("诊断").let { it.contains("vm::setTelemetryEnabled") && !it.contains("LatencyTimeline(") })
+        assertTrue(group("开发者选项").contains("LatencyTimeline("))
         assertTrue("开发者选项沉到最后", group("开发者选项").contains("PREF_GITHUB_CATALOG"))
     }
 
@@ -66,9 +67,12 @@ class SettingsRegroupTest {
         val order = listOf(
             "SettingsSection(\"处理档位\") {", "M3EngineChoice(\"standard\"", // 标题紧挨着自己的选项
             "title = \"必备资源\",", "NativeBaseModels.Kind.HUBERT", "NativeBaseModels.Kind.RMVPE", "\"一键下载全部必备资源\"",
-            "title = \"高级选项\",", "SettingsSection(\"音高算法\") {", "SettingsSection(\"可选资源\") {", "SettingsSection(\"NPU 加速\") {",
         ).map { engine.indexOf(it) }
-        assertTrue("引擎组按「档位 → 必备资源 → 高级」排：$order", order.all { it >= 0 } && order == order.sorted())
+        assertTrue("引擎组按「档位 → 必备资源」排：$order", order.all { it >= 0 } && order == order.sorted())
+        for (lab in listOf("音高算法", "接缝处理", "引擎状态", "可选资源", "NPU 加速")) {
+            assertFalse("「$lab」不在日常分组里", settings.substringBefore("SectionLabel2(\"开发者选项\")").contains("SettingsSection(\"$lab\")"))
+            assertTrue("「$lab」没有丢", group("开发者选项").contains("SettingsSection(\"$lab\") {"))
+        }
         val divider = File("src/main/java/com/rvc/app/WhaleGroup.kt").readText().substringAfter("internal fun WhaleRowDivider() {").substringBefore("}")
         assertTrue("发丝线两端都与行内容对齐", divider.contains("Modifier.padding(horizontal = WhaleGroupPolicy.DIVIDER_INSET_DP.dp)"))
     }
@@ -82,7 +86,7 @@ class SettingsRegroupTest {
         val row = engine.substringAfter("title = \"必备资源\",").substringBefore("AnimatedVisibility(")
         assertTrue("缺的时候不能收起来", row.contains("onClick = if (resourcesComplete) ({ resourcesPicked = !resourcesPicked }) else null,"))
         assertTrue("展开与否读得出来", row.contains("expanded = resourcesOpen,"))
-        val body = engine.substringAfter("visible = resourcesOpen,").substringBefore("title = \"高级选项\",")
+        val body = engine.substringAfter("visible = resourcesOpen,")
         for (kept in listOf("vm.downloadBaseModel(NativeBaseModels.Kind.HUBERT)", "vm.downloadBaseModel(NativeBaseModels.Kind.RMVPE)", "LiveProgress { downloadProgress }", "LiveLine({ downloadState }")) {
             assertTrue("少了 $kept", body.contains(kept))
         }
@@ -92,7 +96,7 @@ class SettingsRegroupTest {
     /** 芯片没有 NPU 时，不摆三个点了只会弹提示的按钮；换机恢复来的开关还开着，就留着让人关掉。 */
     @Test
     fun npuControlsOnlyShowOnChipsThatCanUseThem() {
-        val npu = group("引擎与资源").substringAfter("val npuCapable = remember { com.rvc.app.nativeengine.QnnPack.deviceArch() != null }")
+        val npu = group("开发者选项").substringAfter("val npuCapable = remember { com.rvc.app.nativeengine.QnnPack.deviceArch() != null }")
         assertTrue("状态总要说一句", npu.substringBefore("if (npuCapable").contains("LiveLine({ qnnStatus }"))
         assertTrue(npu.contains("if (npuCapable || qnnEnabled) SettingsSwitchRow("))
         val buttons = npu.substringAfter("if (npuCapable) {")

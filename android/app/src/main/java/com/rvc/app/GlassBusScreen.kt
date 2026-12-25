@@ -99,7 +99,6 @@ fun GlassBusScreen(
     onGoModel: () -> Unit,
     onGoRack: () -> Unit = {},
     onGoSettings: () -> Unit,
-    onGoWorkshop: () -> Unit,
     onGoVmic: () -> Unit = {},
     vm: RvcViewModel = viewModel(),
 ) {
@@ -126,6 +125,9 @@ fun GlassBusScreen(
     val engineStartError by vm.engineStartError.collectAsStateWithLifecycle()
     val tierPref by vm.nativeTierSetting.collectAsStateWithLifecycle()
     var showVoiceParams by remember(currentRoleId) { mutableStateOf(false) }
+    var showFitting by remember { mutableStateOf(false) }
+    // 首屏只留现在用谁、听自己、开始停止和两支滑杆；其余收在「更多」里，默认不展开。
+    var more by rememberSaveable { mutableStateOf(false) }
 
     val running = halActive
     val injectFault = BusStatusProjection.isInjectionFault(
@@ -179,6 +181,8 @@ fun GlassBusScreen(
 
     androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val screenWidthDp = maxWidth.value.toInt()
+        // 横屏和平板右边本来就空着一栏，波形与链路直接摆出来，不用点「更多」。
+        val detailsShown = more || com.rvc.app.ui.design.WhaleAdaptiveLayoutPolicy.isTwoPane(screenWidthDp)
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -325,7 +329,7 @@ fun GlassBusScreen(
                                             WhaleGlyphIcon(WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)
                                         }
                                         Text(
-                                            if (curRole == null) "去音色库下载或导入一个" else BusHomeCopy.tierLine(tierPref),
+                                            startProgress ?: if (curRole == null) "去音色库下载或导入一个" else BusHomeCopy.tierLine(tierPref),
                                             fontSize = WhaleType.Caption,
                                             color = GlassPalette.Ink2,
                                             maxLines = 1,
@@ -344,14 +348,6 @@ fun GlassBusScreen(
                                         photoRim = avatarHalo,
                                     )
                                 }
-
-                                // ---- 独立叶节点：20Hz 波形 + 双路电平（只在绘制阶段读取，绝不触发整页重组！） ----
-                                BusLiveWaveAndMeters(
-                                    running = running,
-                                    scopeModeLabel = scopeModeLabel,
-                                    scopeModeAlert = startFailureLabel != null && startProgress == null,
-                                    reduceMotion = reduceMotion,
-                                )
 
                                 // ---- 56dp 一键变声核心主按钮 ----
                                 val goInteraction = remember { MutableInteractionSource() }
@@ -404,21 +400,25 @@ fun GlassBusScreen(
                                         fontWeight = FontWeight(700),
                                     )
                                 }
+
+                                // ---- 没开变声时先录几秒听听自己；开着的时候用下面的耳返和回听 ----
+                                if (!running && !starting && curRole != null) {
+                                    WhaleButton(
+                                        "听自己的变声",
+                                        onClick = {
+                                            ReplayPlayer.stop()
+                                            showFitting = true
+                                        },
+                                        Modifier.fillMaxWidth(),
+                                        tier = WhaleButtonTier.LARGE,
+                                        onClickLabel = "录几秒，听自己变声后的样子",
+                                    )
+                                }
                             }
                         }
 
-                        // ---- T-119：声音调节（音调 / 音色度 / 音量比三支滑杆，与音色参数弹层同一份设置） ----
-                        GlassEntrance(2) {
-                            BusVoiceDeck(
-                                vm = vm,
-                                voice = curRole.takeIf { currentRoleId != null },
-                                onOpenAll = { showVoiceParams = true },
-                                onPickVoice = onGoModel,
-                            )
-                        }
-
-                        // ---- 「听」：耳返监听开关 + T-117 回听刚才 10 秒，同一张卡片两行 ----
-                        GlassEntrance(2) {
+                        // ---- 「听」：耳返监听开关 + T-117 回听刚才 10 秒，同一张卡片两行；开着变声时常驻，平时收在「更多」里 ----
+                        if (running || more) GlassEntrance(2) {
                             // T-111：与下面几张卡同一层分组底，开启时只多一圈极淡的主色边 + 右侧 GlassSwitch；
                             // 读屏按「开关」朗读并报告开 / 关状态。
                             val earShape = RoundedCornerShape(GlassPalette.cardRadius().dp)
@@ -472,8 +472,32 @@ fun GlassBusScreen(
                             }
                         }
 
+                        // ---- T-119：声音调节（音调 / 音色度两支滑杆，与音色参数弹层同一份设置） ----
+                        GlassEntrance(2) {
+                            BusVoiceDeck(
+                                vm = vm,
+                                voice = curRole.takeIf { currentRoleId != null },
+                                onOpenAll = { showVoiceParams = true },
+                                onPickVoice = onGoModel,
+                            )
+                        }
+
+                        // ---- 其余的默认收着 ----
+                        GlassEntrance(2) {
+                            Column(Modifier.fillMaxWidth().whaleGroupSurface()) {
+                                WhaleRow(
+                                    title = "更多",
+                                    note = "快速换音色、耳返、回听、波形和延迟",
+                                    onClick = { more = !more },
+                                    onClickLabel = if (more) "收起更多内容" else "展开更多内容",
+                                    last = true,
+                                    expanded = more,
+                                )
+                            }
+                        }
+
                         // ---- 横向音色速切条（1步秒换音色，无需离开首页） ----
-                        if (roles.size > 1) {
+                        if (more && roles.size > 1) {
                             // 阶段 2-3：模型库筛选胶囊同款 + 迷你封面；读屏按标签页朗读并报告选中态。
                             androidx.compose.foundation.lazy.LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(BusHomeGeometry.ROLE_CHIP_SPACING_DP.dp),
@@ -527,7 +551,22 @@ fun GlassBusScreen(
                     }
                 },
                 right = {
-                    Column(verticalArrangement = Arrangement.spacedBy(BusHomeGeometry.SECTION_SPACING_DP.dp)) {
+                    if (detailsShown) Column(verticalArrangement = Arrangement.spacedBy(BusHomeGeometry.SECTION_SPACING_DP.dp)) {
+                        // ---- 独立叶节点：20Hz 波形 + 双路电平（只在绘制阶段读取，绝不触发整页重组！） ----
+                        GlassEntrance(2) {
+                            Column(
+                                Modifier.fillMaxWidth().whaleGroupSurface().padding(BusHomeGeometry.CARD_PADDING_DP.dp),
+                                verticalArrangement = Arrangement.spacedBy(BusHomeGeometry.HERO_INNER_SPACING_DP.dp),
+                            ) {
+                                BusLiveWaveAndMeters(
+                                    running = running,
+                                    scopeModeLabel = scopeModeLabel,
+                                    scopeModeAlert = startFailureLabel != null && startProgress == null,
+                                    reduceMotion = reduceMotion,
+                                )
+                            }
+                        }
+
                         // ---- 信号链路（点击直达对应页或通道抽屉），延迟明细收在同一张卡的下半截 ----
                         GlassEntrance(2) {
                             BusSignalChainCard(
@@ -554,26 +593,13 @@ fun GlassBusScreen(
                                 )
                             }
                         }
-
-                        // ---- 音频文件变声：底栏已有独立的工坊页，这里不再重复放卡；只有退回四席时才由它打开工坊 ----
-                        if (OfflineConvertFeature.busCardVisible()) {
-                            GlassEntrance(4) {
-                                val offlineConvert by vm.offlineConvert.collectAsStateWithLifecycle()
-                                OfflineConvertEntryCard(
-                                    state = offlineConvert,
-                                    onClick = {
-                                        ReplayPlayer.stop()
-                                        onGoWorkshop()
-                                    },
-                                )
-                            }
-                        }
                     }
                 },
             )
         }
     }
 
+    if (showFitting) FittingRoomSheet(vm) { showFitting = false }
     if (showVoiceParams && curRole != null) {
         VoiceParamsSheet(vm, curRole.name) { showVoiceParams = false }
     }

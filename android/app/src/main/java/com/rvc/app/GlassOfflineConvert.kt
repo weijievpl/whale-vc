@@ -11,7 +11,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -58,7 +57,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
@@ -72,81 +70,11 @@ import com.rvc.app.ui.design.WhaleStatusTag
 import com.rvc.app.ui.design.WhaleTone
 import top.yukonga.miuix.kmp.basic.Text
 
-/**
- * 总线页底部精炼入口卡：点击前往「工坊」页，转换中与有成品时把进度 / 结果带回总线。
- * 【T-120】底栏已有独立的工坊席位时不出现（见 [OfflineConvertFeature.busCardVisible]），只在退回四席时使用。
- * 支持三套材质（frost / eng / clay）× 明暗主题，免 Root 可直接试听 A/B 对比与分享 WAV。
- */
-@Composable
-fun OfflineConvertEntryCard(
-    state: RvcViewModel.OfflineConvertUiState,
-    onClick: () -> Unit,
-) {
-    val active = state.running
-    val hasResult = state.result != null
-    val subtitle = when {
-        // 百分比只在右侧出现一次，副标题只说正在做什么。
-        state.running -> state.stage + if (state.detail.isNotBlank()) " · ${voiceDisplayName(state.detail)}" else ""
-        state.result != null -> "已生成 ${"%.1f".format(state.result.outputDurationSec)} 秒 · 点开试听或分享"
-        else -> "音频、视频都行"
-    }
-    val badgeText = when {
-        active -> "${(state.progress * 100).toInt()}%"
-        hasResult -> "已就绪"
-        else -> "打开"
-    }
-    val badgeColor = when {
-        active -> GlassPalette.PrimaryInk
-        hasResult -> GlassPalette.OkInk
-        else -> GlassPalette.Ink2
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .whaleGroupSurface()
-            .clickable(role = Role.Button, onClickLabel = "打开音频文件变声工坊", onClick = onClick)
-            .padding(BusHomeGeometry.CARD_PADDING_DP.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val iconColor = if (active) GlassPalette.Primary else GlassPalette.Ink2
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(WhaleRadius.Small)
-                .background(GlassPalette.neutralFill()),
-            contentAlignment = Alignment.Center,
-        ) {
-            AudioFileWaveGlyph(color = iconColor)
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = "音频文件变声",
-                fontSize = WhaleType.Body,
-                color = GlassPalette.Ink,
-                fontWeight = FontWeight(700),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitle,
-                fontSize = WhaleType.Caption,
-                color = if (active) GlassPalette.PrimaryInk else GlassPalette.Ink3,
-                style = WhaleType.Tabular,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        // 【去 AI 味 G5】可点卡片：状态改为纯文字，末尾一枚矢量箭头（不再是等宽字的描边胶囊）。
-        Text(text = badgeText, fontSize = WhaleType.Caption, color = badgeColor, fontWeight = FontWeight(600), style = WhaleType.Tabular, maxLines = 1)
-        Spacer(Modifier.width(8.dp))
-        WhaleGlyphIcon(WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)
-    }
+/** 「更多工具」里工坊那一行右边的字：转换中报进度，转好了说一声，平时不写。 */
+internal fun workshopRowValue(state: RvcViewModel.OfflineConvertUiState): String? = when {
+    state.running -> "转换中 ${(state.progress.coerceIn(0f, 1f) * 100).toInt()}%"
+    state.result != null -> "已转好"
+    else -> null
 }
 
 /** 工坊页面要跟着重组的那一份状态：去掉进度，其余字段没变就还是同一个对象。 */
@@ -166,6 +94,7 @@ internal fun GlassOfflineWorkshop(
     vm: RvcViewModel,
     contentPadding: PaddingValues,
     active: Boolean,
+    onBack: () -> Unit,
     onGoBus: () -> Unit,
     onGoModel: () -> Unit,
     onGoRack: () -> Unit,
@@ -274,7 +203,7 @@ internal fun GlassOfflineWorkshop(
         verticalArrangement = Arrangement.spacedBy(BusHomeGeometry.SECTION_SPACING_DP.dp),
     ) {
         // 标题栏（固定）
-        WhalePageHeader(title = "变声工坊") { GlobalChannelPill(vm, onClick = onGoVmic) }
+        WhalePageHeader(title = "变声工坊", onBack = onBack) { GlobalChannelPill(vm, onClick = onGoVmic) }
 
         // T-111：标题与底部主按钮固定，中间正文是唯一一层滚动；小屏或大字号下按钮不会被挤出屏幕。
         Column(
@@ -422,7 +351,7 @@ internal fun GlassOfflineWorkshop(
                 style = WhaleButtonStyle.DANGER,
             )
             halActive -> WhaleButton(
-                "去总线停止变声",
+                "去「变声」页停下来",
                 onClick = onGoBus,
                 Modifier.fillMaxWidth(),
                 tier = WhaleButtonTier.LARGE,
@@ -710,28 +639,4 @@ private fun OfflineActionPill(
             overflow = TextOverflow.Ellipsis,
         )
     }
-}
-
-private val SpectrumDraw: CacheDrawScope.(Color) -> DrawResult = { ink ->
-    val w = size.width
-    val h = size.height
-    val line = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round)
-    val bars = Path().apply {
-        fun bar(x: Float, tall: Float) {
-            moveTo(w * x, h * (.5f - tall / 2f))
-            lineTo(w * x, h * (.5f + tall / 2f))
-        }
-        bar(.16f, .26f)
-        bar(.33f, .54f)
-        bar(.50f, .78f)
-        bar(.67f, .46f)
-        bar(.84f, .30f)
-    }
-    onDrawBehind { drawPath(bars, ink, style = line) }
-}
-
-/** 五根频谱柱：总线入口卡与底栏「工坊」共用的图形，纯装饰。 */
-@Composable
-internal fun AudioFileWaveGlyph(color: Color, size: Dp = 20.dp) {
-    Spacer(Modifier.size(size).drawCached(color, SpectrumDraw))
 }

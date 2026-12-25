@@ -7,15 +7,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 零假功能：入口卡与工坊页始终受 [OfflineConvertFeature.ENTRY_VISIBLE] 开关控制（T-119 起工坊是底栏里的独立一席）。
+ * 零假功能：「更多工具」里的入口与工坊页始终受 [OfflineConvertFeature.ENTRY_VISIBLE] 开关控制。
  * v0.9.6 PR 2 起转换器是真实的原生实现、入口开放；若转换器再次退化为抛错桩，开关必须关闭。
  */
 class OfflineConvertHiddenGuardTest {
     private fun src(rel: String): String =
         File("src/main/java/com/rvc/app/$rel").let { if (it.exists()) it.readText() else File("android/app/src/main/java/com/rvc/app/$rel").readText() }
             .replace("\r\n", "\n")
-
-    private val bus by lazy { src("GlassBusScreen.kt") }
 
     @Test fun entryVisibleOnlyWhileConverterIsReal() {
         val converter = src("OfflineAudioConverter.kt")
@@ -28,46 +26,34 @@ class OfflineConvertHiddenGuardTest {
         assertTrue(OfflineConvertFeature.ENTRY_VISIBLE)
     }
 
-    /** T-120：五席时总线末尾不再重复放一张卡；退回四席时卡片回来，而且真的打得开工坊；功能不可用时两处都没有。 */
-    @Test fun busCardOnlyStandsInWhenTheBarHasNoWorkshopSeat() {
-        assertFalse("五席：不重复", OfflineConvertFeature.busCardVisible(available = true, ownSeat = true))
-        assertTrue("四席：由卡片承接", OfflineConvertFeature.busCardVisible(available = true, ownSeat = false))
-        assertFalse("功能不可用：没有卡片", OfflineConvertFeature.busCardVisible(available = false, ownSeat = true))
-        assertFalse("功能不可用：退回四席也没有卡片", OfflineConvertFeature.busCardVisible(available = false, ownSeat = false))
-        assertFalse("现在就是五席", OfflineConvertFeature.busCardVisible())
-        assertEquals(5, GlassTab.visible.size)
-
-        val four = GlassTab.shown(workshop = false)
-        assertEquals("退回四席时工坊仍是能打开的页面，排在席位之后", four + GlassTab.WORKSHOP, GlassTab.pages(four, busCard = true))
-        assertEquals("功能不可用时工坊彻底打不开", four, GlassTab.pages(four, busCard = false))
-        assertEquals("五席时没有多余的页面", GlassTab.visible, GlassTab.reachable)
-        assertTrue("没有席位的页面开着时底栏仍亮总线", src("GlassAppShell.kt").contains("selectedIndex = if (current < tabs.size) current else tabs.indexOf(GlassTab.BUS),"))
+    /** 关掉开关，工坊不只是少一个按钮：从哪儿都打不开。 */
+    @Test fun aSwitchedOffWorkshopCannotBeOpenedFromAnywhere() {
+        val without = GlassTab.visible + GlassTab.tools(workshop = false)
+        assertFalse(GlassTab.WORKSHOP in without)
+        assertTrue("机架不受影响", GlassTab.RACK in without)
+        for (seat in GlassTab.visible) {
+            val here = GlassTrail(listOf(seat))
+            assertEquals("停在原来那一页", here, here.open(GlassTab.WORKSHOP, reachable = without))
+            assertEquals(GlassTab.RACK, here.open(GlassTab.RACK, reachable = without).current)
+        }
+        assertEquals("现在是打得开的", OfflineConvertFeature.ENTRY_VISIBLE, GlassTab.WORKSHOP in GlassTab.reachable)
+        assertTrue("入口跟着同一个开关", src("GlassSettingsScreen.kt").contains("if (OfflineConvertFeature.ENTRY_VISIBLE) WorkshopRow(vm, onGoWorkshop)"))
     }
 
-    @Test fun busEntryCardIsGatedByTheFeatureFlag() {
-        val gate = bus.indexOf("if (OfflineConvertFeature.busCardVisible()) {")
-        val call = bus.indexOf("OfflineConvertEntryCard(")
-        assertTrue("入口卡必须包在开关内", gate >= 0 && call > gate)
-        assertEquals("总线页只有一处入口卡调用", 1, Regex("OfflineConvertEntryCard\\(").findAll(bus).count())
-        assertFalse("开关与入口卡之间不得提前闭合", bus.substring(gate, call).contains("\n                        }"))
-        assertTrue("卡片不出现时，整页也不跟着转换进度重组", bus.indexOf("vm.offlineConvert.") in gate..call)
-    }
-
-    @Test fun workshopSeatIsGatedToo() {
-        assertEquals("开关关掉就没有这一席", GlassTab.entries - GlassTab.WORKSHOP, GlassTab.shown(workshop = false))
-        assertEquals(GlassTab.shown(OfflineConvertFeature.ENTRY_VISIBLE && OfflineConvertFeature.OWN_SEAT), GlassTab.visible)
-        val shell = src("GlassAppShell.kt")
-        assertTrue("底栏只列看得见的页面", shell.contains("val tabs = GlassTab.visible\n"))
-        assertTrue("打不开的页面跳不过去", shell.contains("{ tab -> pages.indexOf(tab).let { if (it >= 0) selectTab(it) } }") && shell.contains("val pages = GlassTab.reachable\n"))
-        assertEquals("工坊页只有一处调用", 1, Regex("GlassOfflineWorkshop\\(").findAll(shell).count())
-        assertTrue(shell.contains("GlassTab.WORKSHOP -> GlassOfflineWorkshop("))
+    /** 入口那一行右边的字：在转就报进度，转好了说一声，平时什么都不写。 */
+    @Test fun theEntryRowReportsTheRunningConversion() {
+        val idle = RvcViewModel.OfflineConvertUiState()
+        assertEquals(null, workshopRowValue(idle))
+        assertEquals("转换中 0%", workshopRowValue(idle.copy(running = true)))
+        assertEquals("转换中 45%", workshopRowValue(idle.copy(running = true, progress = .45f)))
+        assertEquals("进度越界也不报 120%", "转换中 100%", workshopRowValue(idle.copy(running = true, progress = 1.2f)))
+        assertEquals("失败了不冒充转好", null, workshopRowValue(idle.copy(error = "文件打不开")))
     }
 
     @Test fun noOtherScreenOpensTheWorkshopAndFlagIsPureJvm() {
         val root = File("src/main/java").let { if (it.exists()) it else File("android/app/src/main/java") }
         val others = root.walkTopDown().filter { it.isFile && it.extension == "kt" && it.name != "GlassOfflineConvert.kt" }
             .associate { it.name to it.readText() }
-        assertEquals(setOf("GlassBusScreen.kt"), others.filterValues { it.contains("OfflineConvertEntryCard(") }.keys)
         assertEquals(setOf("GlassAppShell.kt"), others.filterValues { it.contains("GlassOfflineWorkshop(") }.keys)
         assertFalse("开关保持纯 JVM", Regex("(?m)^\\s*import android\\.").containsMatchIn(src("OfflineConvertFeature.kt")))
     }

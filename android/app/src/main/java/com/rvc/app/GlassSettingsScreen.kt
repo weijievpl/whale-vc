@@ -41,7 +41,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -97,13 +96,15 @@ import top.yukonga.miuix.kmp.basic.Text
 private const val PREF_GITHUB_CATALOG = "model_hub_github_catalog_url"
 
 /**
- * 设置页：外观、悬浮与快捷、引擎与资源、权限与设备、诊断、关于；开发者选项连点五次版本号才出现。
+ * 设置页：更多工具、外观、悬浮与快捷、引擎与资源、权限与设备、诊断、关于；调试和实验开关全部收在最后的开发者选项里，默认折叠。
  * 平时用不到的收在可展开的行里，收起时只留一个状态。数字都是真值，没测过就写「还没测过」。
  */
 @Composable
 fun GlassSettingsScreen(
     contentPadding: androidx.compose.foundation.layout.PaddingValues,
     onOpenDebug: () -> Unit = {},
+    onGoRack: () -> Unit,
+    onGoWorkshop: () -> Unit,
     onGoBus: () -> Unit = {},
     onGoVmic: () -> Unit = {},
     vm: RvcViewModel = viewModel(),
@@ -195,12 +196,8 @@ fun GlassSettingsScreen(
         }
     }
     var resourcesPicked by remember { mutableStateOf(false) }
-    var advancedEngineOpen by remember { mutableStateOf(false) }
-    var taps by remember { mutableIntStateOf(0) }
-    // 【第二波 4b】开发者选项默认隐藏：连点「版本」行 SettingsGeometry.DEVELOPER_UNLOCK_TAPS 次后才出现在页面最底部。
-    var developerUnlocked by remember { mutableStateOf(false) }
-    // 【去 AI 味 V2】解锁状态进程内共享：虚拟麦「通道详情」据此展示运维信息；设置页重建后也保持一致。
-    LaunchedEffect(Unit) { if (DeveloperMode.unlocked.value) developerUnlocked = true }
+    // 开发者选项默认折叠、不落盘；展开时别的页面（通道详情、延迟明细、体检结果）也跟着显示原始读数，收起就一起收。
+    val developerUnlocked by DeveloperMode.unlocked.collectAsStateWithLifecycle()
     // 【A3】无 journal 的孤立共享件备份：为空时整块不渲染，正常用户 0 视觉噪音。
     val retainedSummary by vm.retainedSharedSummary.collectAsStateWithLifecycle()
     var confirmPurge by remember { mutableStateOf(false) }
@@ -231,8 +228,25 @@ fun GlassSettingsScreen(
             WhalePageHeader(title = "设置") { GlobalChannelPill(vm, onClick = onGoVmic) }
         }
 
-        // 【第二波 4a】分组按使用频率重排：外观 → 悬浮与快捷 → 引擎与资源 → 权限与设备 → 诊断 → 关于（开发者选项在最后）。
+        // 【第二波 4a】分组按使用频率重排：更多工具 → 外观 → 悬浮与快捷 → 引擎与资源 → 权限与设备 → 诊断 → 关于（开发者选项在最后）。
         // 每组统一「分组标题 + 卡片 + 行内细分隔线」，不再一段卡片一段裸控件；露给用户的内部代号已清理。
+
+        // ===== 0. 更多工具（没有底栏席位的页面从这里进） =====
+        GlassEntrance(1) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
+            SectionLabel2("更多工具")
+            val rackEnabled by vm.rackEnabled.collectAsStateWithLifecycle()
+            Column(Modifier.fillMaxWidth().whaleGroupSurface()) {
+                WhaleRow(
+                    title = "机架",
+                    value = if (rackEnabled) "已打开" else "已关闭",
+                    note = "给声音加均衡、压缩、混响，还能放音效和伴奏",
+                    onClick = onGoRack,
+                    onClickLabel = "打开机架",
+                    last = !OfflineConvertFeature.ENTRY_VISIBLE,
+                )
+                if (OfflineConvertFeature.ENTRY_VISIBLE) WorkshopRow(vm, onGoWorkshop)
+            }
+        } }
 
         // ===== 1. 外观 =====
         GlassEntrance(1) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
@@ -396,10 +410,10 @@ fun GlassSettingsScreen(
                                 com.rvc.app.nativeengine.DeviceTierAutoTuner.offersLongContext(com.rvc.app.nativeengine.QnnPack.deviceSoc())
                             } || nativeTier == "long_context"
                             Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                M3EngineChoice("standard", "标准", "300ms", nativeTier, vm::setNativeTier, Modifier.weight(1f))
-                                M3EngineChoice("power_save", "省电", "500ms", nativeTier, vm::setNativeTier, Modifier.weight(1f))
-                                M3EngineChoice("advanced", "高级", "250ms", nativeTier, vm::setNativeTier, Modifier.weight(1f))
-                                if (offersQuality) M3EngineChoice("long_context", "高音质", "400ms", nativeTier, vm::setNativeTier, Modifier.weight(1f))
+                                M3EngineChoice("standard", "标准", "推荐", nativeTier, vm::setNativeTier, Modifier.weight(1f))
+                                M3EngineChoice("power_save", "省电", "不容易发烫", nativeTier, vm::setNativeTier, Modifier.weight(1f))
+                                M3EngineChoice("advanced", "高级", "反应更快", nativeTier, vm::setNativeTier, Modifier.weight(1f))
+                                if (offersQuality) M3EngineChoice("long_context", "高音质", "长音更顺", nativeTier, vm::setNativeTier, Modifier.weight(1f))
                             }
                             if (offersQuality) {
                                 Text(
@@ -419,13 +433,14 @@ fun GlassSettingsScreen(
                         onClick = if (resourcesComplete) ({ resourcesPicked = !resourcesPicked }) else null,
                         onClickLabel = SettingsGeometry.expandAction(resourcesOpen, "必备资源"),
                         expanded = resourcesOpen,
+                        last = !resourcesOpen,
                     )
                     AnimatedVisibility(
                         visible = resourcesOpen,
                         enter = if (motionOff) fadeIn(snap()) else expandVertically() + fadeIn(),
                         exit = if (motionOff) fadeOut(snap()) else shrinkVertically() + fadeOut(),
                     ) {
-                        WhaleGroupBlock {
+                        WhaleGroupBlock(last = true) {
                             Column {
                                 NativeBaseModelRow(
                                     kind = NativeBaseModels.Kind.HUBERT,
@@ -454,97 +469,6 @@ fun GlassSettingsScreen(
                                     onClick = { if (!downloading) vm.downloadAllRequiredBaseModels() },
                                     modifier = Modifier.fillMaxWidth(),
                                 )
-                            }
-                        }
-                    }
-                    Column(Modifier.fillMaxWidth()) {
-                        WhaleRow(
-                            title = "高级选项",
-                            onClick = { advancedEngineOpen = !advancedEngineOpen },
-                            onClickLabel = SettingsGeometry.expandAction(advancedEngineOpen, "高级选项"),
-                            expanded = advancedEngineOpen,
-                            last = true,
-                        )
-                        AnimatedVisibility(
-                            visible = advancedEngineOpen,
-                            enter = if (motionOff) fadeIn(snap()) else expandVertically() + fadeIn(),
-                            exit = if (motionOff) fadeOut(snap()) else shrinkVertically() + fadeOut(),
-                        ) {
-                            Column(
-                                Modifier.fillMaxWidth().padding(start = SettingsGeometry.CARD_PADDING_DP.dp, end = SettingsGeometry.CARD_PADDING_DP.dp, bottom = SettingsGeometry.CARD_PADDING_DP.dp),
-                                verticalArrangement = Arrangement.spacedBy(16.dp),
-                            ) {
-                                SettingsSection("音高算法") {
-                                    Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        M3EngineChoice("rmvpe", "RMVPE", "默认", nativeF0Backend, vm::setF0Backend, Modifier.weight(1f))
-                                        M3EngineChoice("fcpe", "FCPE", "可选", nativeF0Backend, vm::setF0Backend, Modifier.weight(1f))
-                                    }
-                                }
-                                SettingsSection("接缝处理") {
-                                    Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        M3EngineChoice("AUTO", "自动", "默认", spliceMode, vm::setSpliceMode, Modifier.weight(1f))
-                                        M3EngineChoice("FIXED_FADE", "固定淡化", "50ms", spliceMode, vm::setSpliceMode, Modifier.weight(1f))
-                                        M3EngineChoice("SOLA", "波形对齐", "可选", spliceMode, vm::setSpliceMode, Modifier.weight(1f))
-                                    }
-                                }
-                                // 性能统计是一长串数字，只给开发者看。
-                                if (developerUnlocked) SettingsSection("引擎状态") {
-                                    LiveLine(
-                                        { nativePerf },
-                                        color = GlassPalette.OkInk,
-                                        idle = if (halActive) "正在读取性能统计…" else "未运行",
-                                        idleColor = GlassPalette.Ink3,
-                                    )
-                                }
-                                SettingsSection("可选资源") {
-                                    Column {
-                                        NativeBaseModelRow(
-                                            kind = NativeBaseModels.Kind.FCPE,
-                                            ready = baseModelStatus.fcpeReady,
-                                            downloading = downloading,
-                                            onDownload = { vm.downloadBaseModel(NativeBaseModels.Kind.FCPE) },
-                                            onImport = { importingBaseModelKind = NativeBaseModels.Kind.FCPE; baseModelPicker.launch(arrayOf("*/*")) },
-                                        )
-                                        NativeBaseModelRow(
-                                            kind = NativeBaseModels.Kind.SILERO_VAD,
-                                            ready = baseModelStatus.vadReady,
-                                            downloading = downloading,
-                                            onDownload = { vm.downloadBaseModel(NativeBaseModels.Kind.SILERO_VAD) },
-                                            onImport = { importingBaseModelKind = NativeBaseModels.Kind.SILERO_VAD; baseModelPicker.launch(arrayOf("*/*")) },
-                                        )
-                                    }
-                                    val importMessage = importResult
-                                    if (!downloading && !importMessage.isNullOrBlank()) {
-                                        Text(importMessage, fontSize = WhaleType.Micro, color = GlassPalette.Ink3)
-                                    }
-                                }
-                                WhaleHairline()
-                                // 芯片用不了 NPU 时只说这一句；只有换机恢复来的开关还开着，才留着让人关掉。
-                                val npuCapable = remember { com.rvc.app.nativeengine.QnnPack.deviceArch() != null }
-                                SettingsSection("NPU 加速") {
-                                    LiveLine({ qnnStatus }, fontSize = WhaleType.Caption)
-                                    if (qnnBusy) {
-                                        LiveProgress { qnnProgress }
-                                        LiveLine({ "$qnnProgress%" })
-                                    }
-                                    if (npuCapable || qnnEnabled) SettingsSwitchRow(
-                                        title = "用 NPU 变声",
-                                        subtitle = if (qnnEnabled) "用不了时自动改用 CPU" else "先同意许可并下载组件",
-                                        checked = qnnEnabled,
-                                        onCheckedChange = { vm.setQnnEnabled(it) },
-                                        last = true,
-                                    )
-                                    if (npuCapable) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            GlassSmallActionButton(if (qnnBusy) "下载中…" else if (qnnConsent) "下载或更新组件" else "阅读许可并下载",
-                                                onClick={ if (!qnnBusy) { if (qnnConsent) vm.acceptQnnLicenseAndDownload() else showQnnLicense = true } }, modifier=Modifier.weight(1f))
-                                            GlassSmallActionButton("删除组件", onClick={ if (!qnnBusy) vm.deleteQnnComponents() }, modifier=Modifier.weight(1f))
-                                        }
-                                        // T-108 N1：失败按类别冷却（不支持 24 h、临时错误指数退避）；这里随时可清除并重新尝试。
-                                        GlassSmallActionButton("清掉失败记录，重新尝试", onClick={ if (!qnnBusy) vm.clearQnnFailures() }, modifier=Modifier.fillMaxWidth())
-                                        Text("组件由高通提供，同意许可后才从官方源下载。", fontSize = WhaleType.Caption, color = GlassPalette.groupFooterInk())
-                                    }
-                                }
                             }
                         }
                     }
@@ -653,12 +577,9 @@ fun GlassSettingsScreen(
             }
         } }
 
-        // ===== 5. 诊断（延迟 + 运行数据：有界、可关闭、不上传） =====
+        // ===== 5. 诊断（运行数据：有界、可关闭、不上传） =====
         GlassEntrance(4) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
             SectionLabel2("诊断")
-            // 每段时长直接取引擎档位，和引擎启动时用的是同一个映射。
-            val tierSpec = com.rvc.app.nativeengine.NativeEngineConfig.Tier.fromPref(nativeTier)
-            var latencyOpen by remember { mutableStateOf(false) }
             val telemetryEnabled by vm.telemetryEnabled.collectAsStateWithLifecycle()
             var audioTelemetryLine by remember { mutableStateOf(com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.compactStatusLine()) }
             var uiTelemetryLine by remember { mutableStateOf(UiFrameTracker.shared.compactStatusLine()) }
@@ -673,18 +594,6 @@ fun GlassSettingsScreen(
                 }
             }
             Column(Modifier.fillMaxWidth().whaleGroupSurface()) {
-                LatencyRow(latencyMs, { lastBlockMs }, open = latencyOpen, onToggle = { latencyOpen = !latencyOpen })
-                AnimatedVisibility(
-                    visible = latencyOpen,
-                    enter = if (motionOff) fadeIn(snap()) else expandVertically() + fadeIn(),
-                    exit = if (motionOff) fadeOut(snap()) else shrinkVertically() + fadeOut(),
-                ) {
-                    WhaleGroupBlock {
-                        LatencyTimeline(blockMs = tierSpec.blockMs, lastBlockMs = { lastBlockMs })
-                        Text("示意图，实际还要加上手机系统的缓冲", fontSize = WhaleType.Caption, color = GlassPalette.groupFooterInk())
-                        LatencyMeterBlock(vm)
-                    }
-                }
                 WhaleSwitchRow(
                     title = "记录运行数据",
                     checked = telemetryEnabled,
@@ -756,14 +665,6 @@ fun GlassSettingsScreen(
                 GlassInfoRow("开源许可与声明", "GPL-3.0", onClick = { showOpenSourceNotices = true })
                 GlassInfoRow(
                     "版本", "${vm.core.appVersionName()} · ${BuildConfig.GIT_BUILD_METADATA}", last = true, leadsSomewhere = false,
-                    onClick = {
-                        taps++
-                        if (!developerUnlocked && SettingsGeometry.developerUnlockReached(taps)) {
-                            developerUnlocked = true
-                            DeveloperMode.unlock()
-                            vm.postNotice("开发者选项已打开，在本页最下面")
-                        }
-                    },
                 )
             }
             if (showOpenSourceNotices) {
@@ -813,11 +714,113 @@ fun GlassSettingsScreen(
             }
         } }
 
-        // ===== 7. 开发者选项（仅供调试；连点版本号解锁后才渲染） =====
-        if (developerUnlocked) GlassEntrance(4) {
+        // ===== 7. 开发者选项（默认折叠，展开才渲染） =====
+        GlassEntrance(4) {
             Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
                 SectionLabel2("开发者选项")
-                Column(
+                Column(Modifier.fillMaxWidth().whaleGroupSurface()) {
+                    WhaleRow(
+                        title = "实验和调试",
+                        note = if (developerUnlocked) "展开期间，其他页面也会显示原始读数" else "平时不用动，改乱了声音可能变差",
+                        onClick = { DeveloperMode.toggle() },
+                        onClickLabel = SettingsGeometry.expandAction(developerUnlocked, "开发者选项"),
+                        last = !developerUnlocked,
+                        expanded = developerUnlocked,
+                    )
+                    if (developerUnlocked) {
+                        // 每段时长直接取引擎档位，和引擎启动时用的是同一个映射。
+                        val tierSpec = com.rvc.app.nativeengine.NativeEngineConfig.Tier.fromPref(nativeTier)
+                        var latencyOpen by remember { mutableStateOf(false) }
+                        LatencyRow(latencyMs, { lastBlockMs }, open = latencyOpen, onToggle = { latencyOpen = !latencyOpen })
+                        AnimatedVisibility(
+                            visible = latencyOpen,
+                            enter = if (motionOff) fadeIn(snap()) else expandVertically() + fadeIn(),
+                            exit = if (motionOff) fadeOut(snap()) else shrinkVertically() + fadeOut(),
+                        ) {
+                            WhaleGroupBlock {
+                                LatencyTimeline(blockMs = tierSpec.blockMs, lastBlockMs = { lastBlockMs })
+                                Text("示意图，实际还要加上手机系统的缓冲", fontSize = WhaleType.Caption, color = GlassPalette.groupFooterInk())
+                                LatencyMeterBlock(vm)
+                            }
+                        }
+                        Column(
+                            Modifier.fillMaxWidth().padding(SettingsGeometry.CARD_PADDING_DP.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            SettingsSection("音高算法") {
+                                Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    M3EngineChoice("rmvpe", "RMVPE", "默认", nativeF0Backend, vm::setF0Backend, Modifier.weight(1f))
+                                    M3EngineChoice("fcpe", "FCPE", "可选", nativeF0Backend, vm::setF0Backend, Modifier.weight(1f))
+                                }
+                            }
+                            SettingsSection("接缝处理") {
+                                Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    M3EngineChoice("AUTO", "自动", "默认", spliceMode, vm::setSpliceMode, Modifier.weight(1f))
+                                    M3EngineChoice("FIXED_FADE", "固定淡化", "50ms", spliceMode, vm::setSpliceMode, Modifier.weight(1f))
+                                    M3EngineChoice("SOLA", "波形对齐", "可选", spliceMode, vm::setSpliceMode, Modifier.weight(1f))
+                                }
+                            }
+                            SettingsSection("引擎状态") {
+                                LiveLine(
+                                    { nativePerf },
+                                    color = GlassPalette.OkInk,
+                                    idle = if (halActive) "正在读取性能统计…" else "未运行",
+                                    idleColor = GlassPalette.Ink3,
+                                )
+                            }
+                            SettingsSection("可选资源") {
+                                Column {
+                                    NativeBaseModelRow(
+                                        kind = NativeBaseModels.Kind.FCPE,
+                                        ready = baseModelStatus.fcpeReady,
+                                        downloading = downloading,
+                                        onDownload = { vm.downloadBaseModel(NativeBaseModels.Kind.FCPE) },
+                                        onImport = { importingBaseModelKind = NativeBaseModels.Kind.FCPE; baseModelPicker.launch(arrayOf("*/*")) },
+                                    )
+                                    NativeBaseModelRow(
+                                        kind = NativeBaseModels.Kind.SILERO_VAD,
+                                        ready = baseModelStatus.vadReady,
+                                        downloading = downloading,
+                                        onDownload = { vm.downloadBaseModel(NativeBaseModels.Kind.SILERO_VAD) },
+                                        onImport = { importingBaseModelKind = NativeBaseModels.Kind.SILERO_VAD; baseModelPicker.launch(arrayOf("*/*")) },
+                                    )
+                                }
+                                val importMessage = importResult
+                                if (!downloading && !importMessage.isNullOrBlank()) {
+                                    Text(importMessage, fontSize = WhaleType.Micro, color = GlassPalette.Ink3)
+                                }
+                            }
+                            WhaleHairline()
+                            // 芯片用不了 NPU 时只说这一句；只有换机恢复来的开关还开着，才留着让人关掉。
+                            val npuCapable = remember { com.rvc.app.nativeengine.QnnPack.deviceArch() != null }
+                            SettingsSection("NPU 加速") {
+                                LiveLine({ qnnStatus }, fontSize = WhaleType.Caption)
+                                if (qnnBusy) {
+                                    LiveProgress { qnnProgress }
+                                    LiveLine({ "$qnnProgress%" })
+                                }
+                                if (npuCapable || qnnEnabled) SettingsSwitchRow(
+                                    title = "用 NPU 变声",
+                                    subtitle = if (qnnEnabled) "用不了时自动改用 CPU" else "先同意许可并下载组件",
+                                    checked = qnnEnabled,
+                                    onCheckedChange = { vm.setQnnEnabled(it) },
+                                    last = true,
+                                )
+                                if (npuCapable) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        GlassSmallActionButton(if (qnnBusy) "下载中…" else if (qnnConsent) "下载或更新组件" else "阅读许可并下载",
+                                            onClick={ if (!qnnBusy) { if (qnnConsent) vm.acceptQnnLicenseAndDownload() else showQnnLicense = true } }, modifier=Modifier.weight(1f))
+                                        GlassSmallActionButton("删除组件", onClick={ if (!qnnBusy) vm.deleteQnnComponents() }, modifier=Modifier.weight(1f))
+                                    }
+                                    // T-108 N1：失败按类别冷却（不支持 24 h、临时错误指数退避）；这里随时可清除并重新尝试。
+                                    GlassSmallActionButton("清掉失败记录，重新尝试", onClick={ if (!qnnBusy) vm.clearQnnFailures() }, modifier=Modifier.fillMaxWidth())
+                                    Text("组件由高通提供，同意许可后才从官方源下载。", fontSize = WhaleType.Caption, color = GlassPalette.groupFooterInk())
+                                }
+                            }
+                        }
+                    }
+                }
+                if (developerUnlocked) Column(
                     Modifier.fillMaxWidth().whaleGroupSurface().padding(SettingsGeometry.CARD_PADDING_DP.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -869,13 +872,27 @@ fun GlassSettingsScreen(
                         }
                     }
                     if (BuildConfig.DEBUG) {
-                        // 原「连点版本号进调试面板」入口保留在这里（仅调试包）。
+                        // 调试面板的入口在这里（仅调试包）。
                         GlassSmallActionButton("打开调试面板", onClick = { showOpenSourceNotices = false; onOpenDebug() }, modifier = Modifier.fillMaxWidth())
                     }
                 }
             }
         }
     }
+}
+
+/** 「变声工坊」这一行：转换进度一秒变几次，只重组这一行。 */
+@Composable
+private fun WorkshopRow(vm: RvcViewModel, onOpen: () -> Unit) {
+    val state by vm.offlineConvert.collectAsStateWithLifecycle()
+    WhaleRow(
+        title = "变声工坊",
+        value = workshopRowValue(state),
+        note = "给录好的音频、视频变声，再存成文件",
+        onClick = onOpen,
+        onClickLabel = "打开变声工坊",
+        last = true,
+    )
 }
 
 @Composable

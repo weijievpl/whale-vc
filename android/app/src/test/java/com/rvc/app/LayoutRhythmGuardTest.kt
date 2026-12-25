@@ -170,7 +170,7 @@ class LayoutRhythmGuardTest {
         val scroll = "Modifier.fillMaxWidth().weight(1f).verticalScroll(pageScroll)"
         assertEquals("正文是唯一一层滚动", 1, page.occurrences("verticalScroll("))
         assertTrue(page.contains(scroll))
-        assertTrue("标题在滚动区之前", page.indexOf("WhalePageHeader(title = \"变声工坊\")") in 0 until page.indexOf(scroll))
+        assertTrue("标题在滚动区之前", page.indexOf("WhalePageHeader(title = \"变声工坊\", onBack = onBack)") in 0 until page.indexOf(scroll))
         assertTrue("主按钮在滚动区之后，小屏也不会被挤出屏幕", page.indexOf(scroll) < page.indexOf("// 底部主按钮（选文件 / 取消）"))
     }
 

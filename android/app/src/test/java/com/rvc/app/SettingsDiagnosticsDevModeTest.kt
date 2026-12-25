@@ -10,20 +10,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 第二波 4b：删空壳卡、延迟收成一行、开发者选项连点版本号解锁，原有功能一个不丢。 */
+/** 第二波 4b：删空壳卡、延迟收成一行、开发者选项默认折叠，原有功能一个不丢。 */
 class SettingsDiagnosticsDevModeTest {
 
     private val settings by lazy {
         File("src/main/java/com/rvc/app/GlassSettingsScreen.kt").readText().replace("\r\n", "\n")
-    }
-
-    @Test
-    fun developerOptionsUnlockAfterFiveVersionTaps() {
-        assertEquals(5, SettingsGeometry.DEVELOPER_UNLOCK_TAPS)
-        assertFalse(SettingsGeometry.developerUnlockReached(0))
-        assertFalse(SettingsGeometry.developerUnlockReached(4))
-        assertTrue(SettingsGeometry.developerUnlockReached(5))
-        assertTrue(SettingsGeometry.developerUnlockReached(9))
     }
 
     @Test
@@ -52,17 +43,18 @@ class SettingsDiagnosticsDevModeTest {
         assertTrue("摘要与展开状态都在这一行里", row.contains("value = SettingsGeometry.latencySummary(measured, lastBlockMs()),") && row.contains("expanded = open,"))
         val reveal = settings.indexOf("visible = latencyOpen")
         assertTrue("示意图只在展开后渲染", reveal >= 0 && settings.indexOf("LatencyTimeline(") > reveal)
-        val diag = settings.indexOf("SectionLabel2(\"诊断\")")
-        assertTrue("延迟摘要在诊断组内", diag >= 0 && settings.indexOf("var latencyOpen") > diag)
+        val dev = settings.indexOf("SectionLabel2(\"开发者选项\")")
+        assertTrue("延迟摘要在开发者选项里", dev >= 0 && settings.indexOf("var latencyOpen") > dev)
     }
 
     @Test
-    fun developerOptionsStayHiddenUntilUnlockedButKeepEveryFunction() {
-        assertTrue(settings.contains("var developerUnlocked by remember { mutableStateOf(false) }"))
-        assertTrue(settings.contains("SettingsGeometry.developerUnlockReached(taps)"))
-        val gate = settings.indexOf("if (developerUnlocked) GlassEntrance(4)")
-        assertTrue("开发者选项必须在解锁后才渲染", gate >= 0 && settings.indexOf("SectionLabel2(\"开发者选项\")") > gate)
-        val dev = settings.substring(gate)
+    fun developerOptionsStayFoldedButKeepEveryFunction() {
+        val label = settings.indexOf("SectionLabel2(\"开发者选项\")")
+        val fold = settings.indexOf("expanded = developerUnlocked,", label)
+        assertTrue("先是折叠头", label >= 0 && fold > label)
+        val dev = settings.substring(fold)
+        assertEquals("里面的东西都在展开之后才渲染", 2, Regex("if \\(developerUnlocked\\)").findAll(dev.substringBefore("private fun WorkshopRow(")).count())
+        assertTrue(dev.indexOf("LatencyRow(latencyMs") > dev.indexOf("if (developerUnlocked) {") && dev.indexOf("InferenceScheduleSwitches()") > dev.indexOf("if (developerUnlocked) Column("))
         for (kept in listOf("PREF_GITHUB_CATALOG", "GitHubModelSource.fromRawCatalogUrl(", "GitHubModelSource.fromRepository(",
             "ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL", "DeveloperSourceInput(")) {
             assertTrue("开发者选项缺少 $kept", dev.contains(kept))
@@ -79,7 +71,7 @@ class SettingsDiagnosticsDevModeTest {
         val lines = diag.substringAfter("WhaleGroupBlock(last = true) {").substringBefore("Row(horizontalArrangement")
         assertTrue(lines.trimStart().startsWith("if (developerUnlocked) {"))
         assertTrue(lines.contains("LiveLine({ audioTelemetryLine }") && lines.contains("LiveLine({ uiTelemetryLine })"))
-        assertTrue(settings.contains("if (developerUnlocked) SettingsSection(\"引擎状态\") {"))
+        assertTrue(settings.substringAfter("SectionLabel2(\"开发者选项\")").contains("SettingsSection(\"引擎状态\") {"))
         assertTrue(settings.contains("while (halActive && developerUnlocked) {"))
         assertTrue("分享报告人人都能用", diag.substringAfter("text = \"分享诊断报告\",").substringBefore("text = \"清空记录\",").contains("RvcDiagnostics.exportTelemetryMarkdown(settingsContext, report)"))
     }
