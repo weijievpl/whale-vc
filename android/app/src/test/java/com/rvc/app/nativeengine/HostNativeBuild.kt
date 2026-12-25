@@ -31,6 +31,8 @@ internal object HostNativeBuild {
     private val uvbSelfTest = appFile("src/test/cpp/whale_uvb_blend_selftest.cpp")
     /** T-141：音色检索的自测（内核是头文件，经热路径桥编进动态库）。 */
     private val indexSelfTest = appFile("src/test/cpp/whale_voice_index_selftest.cpp")
+    /** T-141：输出端抖动缓冲的自测（头文件，随 oboe_audio_engine 出货；Oboe 本身主机上编不了）。 */
+    private val cushionSelfTest = appFile("src/test/cpp/whale_output_cushion_selftest.cpp")
     private val warnings = listOf("-Wall", "-Wextra", "-Wpedantic", "-Wconversion", "-Wshadow")
     private val outDir: File by lazy { createTempDirectory("whale-hotpath").toFile().also { it.deleteOnExit() } }
 
@@ -81,6 +83,9 @@ internal object HostNativeBuild {
 
     /** T-141：同上，音色检索。 */
     fun runSanitizedIndexSelfTest(): Pair<Int, String> = runSanitized("whale_voice_index_selftest", listOf(indexSelfTest.path))
+
+    /** T-141：同上，输出端的环形缓冲与自适应抖动缓冲。 */
+    fun runSanitizedCushionSelfTest(): Pair<Int, String> = runSanitized("whale_output_cushion_selftest", listOf(cushionSelfTest.path))
 
     /** T-130：机架改写前后的单块耗时；[flags] 取 -O0 时等于以前预览包的编译方式。 */
     fun runRackBench(name: String, flags: List<String>): Pair<Int, String> {

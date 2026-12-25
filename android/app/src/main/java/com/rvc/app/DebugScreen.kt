@@ -55,6 +55,14 @@ fun DebugScreen(
             ),
         )
     }
+    var oboeExclusiveEnabled by androidx.compose.runtime.remember(settingsContext) {
+        androidx.compose.runtime.mutableStateOf(
+            AppPrefs.of(settingsContext, PrefStore.MAIN).getBoolean(
+                OboeOutputPolicy.EXCLUSIVE_KEY,
+                OboeOutputPolicy.EXCLUSIVE_DEFAULT,
+            ),
+        )
+    }
     if (showGallery) {
         GlassUiGallery(onClose = { showGallery = false }, onSelectTheme = { skin, mode -> vm.setGlassSkin(skin); vm.setGlassThemeMode(mode) })
         return
@@ -148,6 +156,31 @@ fun DebugScreen(
                                 .apply()
                         },
                     )
+                }
+            }
+            // 独占只对 Oboe 输出有意义：上面没开就不摆出来。
+            if (oboeOutputEnabled) {
+                item(key = "oboe-exclusive-experiment") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = "Oboe 先试独占声卡（延迟更低；系统不给或中途收走时自动改回共享；下一次试听生效）",
+                            fontSize = 12.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            text = if (oboeExclusiveEnabled) "开（点击关闭）" else "关（点击开启）",
+                            onClick = {
+                                oboeExclusiveEnabled = !oboeExclusiveEnabled
+                                AppPrefs.of(settingsContext, PrefStore.MAIN).edit()
+                                    .putBoolean(OboeOutputPolicy.EXCLUSIVE_KEY, oboeExclusiveEnabled)
+                                    .apply()
+                            },
+                        )
+                    }
                 }
             }
 

@@ -4,6 +4,9 @@ package com.rvc.app
 internal object OboeOutputPolicy {
     const val PREFERENCE_KEY = "oboe_output_experiment_enabled"
     const val DEFAULT_ENABLED = false
+    /** T-141：Oboe 开着时再先试独占声卡。单独一个开关，方便和共享来回对比；默认关。 */
+    const val EXCLUSIVE_KEY = "oboe_exclusive_enabled"
+    const val EXCLUSIVE_DEFAULT = false
     private const val MIN_AAUDIO_API = 26
 
     fun shouldAttempt(userEnabled: Boolean, apiLevel: Int, aecAvailable: Boolean): Boolean =

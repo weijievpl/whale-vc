@@ -84,6 +84,13 @@ class AudioTimelineTelemetry(
         routeSummary = provider
     }
 
+    /** T-141：Oboe 输出实况（播放线程登记，生成报告时才拼）；没用 Oboe 时为空。 */
+    @Volatile private var outputSummary: () -> String = { "" }
+
+    fun updateOutputSummary(provider: () -> String) {
+        outputSummary = provider
+    }
+
     data class SessionMeta(
         val startedAtMs: Long = 0L,
         val deviceModel: String = "",
@@ -718,6 +725,8 @@ class AudioTimelineTelemetry(
                 .append(" earback=").append(meta.earbackEnabled)
                 .append(" inject=").append(meta.injectMode)
                 .append("(running=").append(meta.injectRunning).append(")\n")
+            val output = runCatching { outputSummary() }.getOrDefault("")
+            if (output.isNotBlank()) sb.append("- Oboe 输出: ").append(output).append('\n')
             sb.append("- 前端 DSP: AEC=").append(meta.aecEnabled)
                 .append(" NS=").append(meta.nsEnabled)
                 .append(" AGC=").append(meta.agcEnabled)

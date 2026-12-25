@@ -36,11 +36,23 @@ class OboeAudioBridge(
     @Synchronized
     fun isAvailable(): Boolean = !closed && nativeReady && nativeHandle != 0L
 
-    /** Starts AAudio output and optional input; false means callers should retain their fallback. */
+    /**
+     * Starts AAudio output and optional input; false means callers should retain their fallback.
+     *
+     * T-141：[exclusive] 先试独占声卡。系统不给就直接用共享；放到一半被系统收走，原生层自己换成共享接着放，
+     * 期间 [isRunning] 仍为 true。共享流也坏了才变成 false，由调用方改走 AudioTrack。
+     */
     @Synchronized
-    fun start(): Boolean {
+    fun start(exclusive: Boolean = false): Boolean {
         if (closed || !nativeReady || nativeHandle == 0L) return false
-        return runCatching { nativeStart(nativeHandle) }.getOrDefault(false)
+        return runCatching { nativeStart(nativeHandle, exclusive) }.getOrDefault(false)
+    }
+
+    /** T-141：把输出实况抄进 [into]（顺序见 [OboeOutputStats]），返回抄了几个。不分配，也不等换流。 */
+    @Synchronized
+    fun readStats(into: IntArray): Int {
+        if (closed || !nativeReady || nativeHandle == 0L) return 0
+        return runCatching { nativeReadStats(nativeHandle, into) }.getOrDefault(0)
     }
 
     /** Current native stream state; errors transition to false and leave fallback usable. */
@@ -50,7 +62,7 @@ class OboeAudioBridge(
         return runCatching { nativeIsRunning(nativeHandle) }.getOrDefault(false)
     }
 
-    /** Lock-free callback-side mute; native callback drains but zeros queued frames. */
+    /** Lock-free callback-side mute; native callback fades out, then drains the queued frames. */
     @Synchronized
     fun setOutputMuted(muted: Boolean) {
         if (!closed && nativeReady && nativeHandle != 0L)
@@ -104,7 +116,7 @@ class OboeAudioBridge(
 
     private external fun nativeBackendAvailable(): Boolean
     private external fun nativeCreate(sampleRate: Int, channels: Int, inputEnabled: Boolean): Long
-    private external fun nativeStart(handle: Long): Boolean
+    private external fun nativeStart(handle: Long, exclusive: Boolean): Boolean
     private external fun nativeStop(handle: Long): Boolean
     private external fun nativeIsRunning(handle: Long): Boolean
     private external fun nativeSetOutputMuted(handle: Long, muted: Boolean)
@@ -114,6 +126,7 @@ class OboeAudioBridge(
     private external fun nativeReadInput(
         handle: Long, destination: FloatArray, offset: Int, sampleCount: Int,
     ): Int
+    private external fun nativeReadStats(handle: Long, into: IntArray): Int
     private external fun nativeDestroy(handle: Long)
 
     companion object {
