@@ -10,8 +10,8 @@ import java.nio.ByteOrder
 /**
  * T-141：音色检索的 C++ 入口。内核在 `cpp/whale_voice_index.hpp`，编进既有的 libwhale_dsp.so，不新增 .so。
  *
- * 与 [WhaleHotPath] 同一套规矩：无状态、每块只跨一次 JNI；上岗前先拿一份小索引与 Kotlin 参考实现逐位对照，
- * 过不了就一直用 Kotlin；某一块被拒时那一块由 Kotlin 重算，调用一旦抛异常本进程内停用 C++。
+ * 与 [WhaleHotPath] 同一套规矩：无状态、每块只跨一次 JNI；上岗前先拿一份小索引与 Kotlin 参考实现逐个数对照，
+ * 差得超过一百万分之一就一直用 Kotlin；某一块被拒时那一块由 Kotlin 重算，调用一旦抛异常本进程内停用 C++。
  */
 internal object VoiceIndexKernel {
     private val gate = NativeKernelGate()

@@ -906,7 +906,12 @@ object AppAudioPreview {
                             aec?.enabled = true
                             aec?.enabled == true
                         }.getOrDefault(false)
-                        val started = echoControlActive && candidate.isAvailable() && candidate.start()
+                        val started = echoControlActive && candidate.isAvailable() && candidate.start(
+                            exclusive = core.prefs.getBoolean(
+                                OboeOutputPolicy.EXCLUSIVE_KEY,
+                                OboeOutputPolicy.EXCLUSIVE_DEFAULT,
+                            ),
+                        )
                         if (OboeOutputPolicy.shouldUseOboe(
                                 available = candidate.isAvailable(),
                                 started = started,
@@ -1723,6 +1728,9 @@ object AppAudioPreview {
                     onStatus("Oboe 输出异常，已自动回退到 AudioTrack")
                 }
             })
+            // T-141：输出实况每半秒抄一次；没用 Oboe 时报告里不出现这一行。
+            val oboeStats = if (oboeOutputActive) oboeBridge?.let { OboeOutputStats(OUTPUT_RATE, it::readStats) } else null
+            AudioTimelineTelemetry.shared.updateOutputSummary { oboeStats?.describe().orEmpty() }
             var prevWorkStartNs = 0L
             var pbTickCount = 0L
             var cachedTrackUnderruns = -1
@@ -1835,6 +1843,7 @@ object AppAudioPreview {
                     if (!oboeOutputActive && (pbTickCount == 1L || pbTickCount % 25L == 0L)) {
                         cachedTrackUnderruns = runCatching { track.underrunCount }.getOrDefault(cachedTrackUnderruns)
                     }
+                    if (oboeOutputActive && pbTickCount % 25L == 0L) oboeStats?.refresh()
                     AudioTimelineTelemetry.shared.recordPlaybackQuantum(
                         ringUnderran = ringUnderran,
                         workUs = (cpuWorkNs / 1_000L).toInt(),
