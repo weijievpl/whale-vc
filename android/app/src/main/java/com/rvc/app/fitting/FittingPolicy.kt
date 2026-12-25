@@ -117,9 +117,12 @@ internal object FittingPolicy {
         return VoiceAutoCalibrator.robustMedian(voiced.map { VoiceAutoCalibrator.foldTowards(it, middle) })
     }
 
-    /** 从哪个调起步，和真正选用这个音色时同一个次序；只有没标定过声纹时才拿这段录音来算。 */
-    fun startingPitch(saved: Int?, preset: ModelPreset, byProfile: Int?, byTake: Int?): Int =
-        saved ?: preset.key.takeIf { preset.source == "user" } ?: byProfile ?: byTake ?: preset.key
+    /**
+     * 从哪个调起步。自己调过的最大；没标定过声纹时拿这段录音来算。
+     * 换走一个音色时会把它当时的参数一起存下，存着的和默认值一样、又没有亲手选过（[picked]），就不算调过。
+     */
+    fun startingPitch(saved: Int?, picked: Boolean, preset: ModelPreset, byProfile: Int?, byTake: Int?): Int =
+        saved?.takeIf { picked || it != preset.key } ?: preset.key.takeIf { preset.source == "user" } ?: byProfile ?: byTake ?: preset.key
 
     private fun rms(pcm: FloatArray, from: Int, count: Int): Float {
         if (count <= 0) return 0f

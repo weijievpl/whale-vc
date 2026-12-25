@@ -30,67 +30,50 @@ internal object SmartImportRoute {
         if (displayName?.trim()?.endsWith(".pth", ignoreCase = true) == true) SmartImportKind.PTH else SmartImportKind.ZIP
 }
 
-internal object PermissionGate {
-    fun snapshot(context: android.content.Context): PermissionSnapshot {
-        val sdk = android.os.Build.VERSION.SDK_INT
-        val microphone = androidx.core.content.ContextCompat.checkSelfPermission(
-            context, android.Manifest.permission.RECORD_AUDIO,
-        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        val allFiles = if (sdk >= 33) {
-            android.os.Environment.isExternalStorageManager()
-        } else {
-            androidx.core.content.ContextCompat.checkSelfPermission(
-                context, android.Manifest.permission.READ_EXTERNAL_STORAGE,
-            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+/**
+ * 权限什么时候要：打开应用时一项都不要。录音的一刻要麦克风，去别的应用里用时才建议通知和后台，
+ * 灵动岛要悬浮窗，装更新由系统自己问。导入音色走系统的文件选择器，不需要任何存储权限；
+ * 「全部文件访问」只剩把调试文件写到手机存储这一个用处，入口在开发者选项里。
+ */
+internal object AppPermissions {
+    private fun granted(context: android.content.Context, permission: String): Boolean =
+        androidx.core.content.ContextCompat.checkSelfPermission(context, permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    fun microphone(context: android.content.Context): Boolean = granted(context, android.Manifest.permission.RECORD_AUDIO)
+
+    /** Android 12 及更早不用问。 */
+    fun notifications(context: android.content.Context): Boolean =
+        android.os.Build.VERSION.SDK_INT < 33 || granted(context, android.Manifest.permission.POST_NOTIFICATIONS)
+
+    fun background(context: android.content.Context): Boolean =
+        context.getSystemService(android.os.PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) == true
+
+    fun allFiles(context: android.content.Context): Boolean =
+        if (android.os.Build.VERSION.SDK_INT >= 30) android.os.Environment.isExternalStorageManager()
+        else granted(context, android.Manifest.permission.READ_EXTERNAL_STORAGE)
+
+    fun openBackground(context: android.content.Context) = open(context, android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+
+    fun openAllFiles(context: android.content.Context) = open(
+        context,
+        if (android.os.Build.VERSION.SDK_INT >= 30) android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION
+        else android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+    )
+
+    fun openDetails(context: android.content.Context) = open(context, android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+
+    /** 有些系统删掉了单独的设置页，打不开就退到应用信息。 */
+    private fun open(context: android.content.Context, action: String) {
+        for (each in listOf(action, android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)) {
+            val intent = android.content.Intent(each, android.net.Uri.parse("package:${context.packageName}"))
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { context.startActivity(intent) }.isSuccess) return
         }
-        val power = context.getSystemService(android.os.PowerManager::class.java)
-        val background = power?.isIgnoringBatteryOptimizations(context.packageName) == true
-        val notifications = sdk < 33 || androidx.core.content.ContextCompat.checkSelfPermission(
-            context, android.Manifest.permission.POST_NOTIFICATIONS,
-        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        val overlay = android.provider.Settings.canDrawOverlays(context)
-        return PermissionSnapshot.of(microphone, allFiles, background, notifications, sdk, overlay)
     }
-
-    fun canInstallPackages(context: android.content.Context): Boolean =
-        android.os.Build.VERSION.SDK_INT < 26 || context.packageManager.canRequestPackageInstalls()
-}
-
-internal object PermissionSettingsPolicy {
-    fun requiresResume(permission: RequiredPermission, sdkInt: Int): Boolean =
-        permission == RequiredPermission.BACKGROUND_UNRESTRICTED ||
-            (permission == RequiredPermission.ALL_FILES && sdkInt >= 33) ||
-            permission == RequiredPermission.OVERLAY
 }
 
 internal object CustomThemeAccentPolicy {
     fun selectedAccent(photoColor: Int?, explicitAccent: Int?): Int? = explicitAccent ?: photoColor
-}
-
-internal enum class RequiredPermission { MICROPHONE, ALL_FILES, BACKGROUND_UNRESTRICTED, NOTIFICATIONS, OVERLAY }
-
-internal data class PermissionSnapshot(
-    val microphone: Boolean,
-    val allFiles: Boolean,
-    val backgroundUnrestricted: Boolean,
-    val notifications: Boolean,
-    /** 悬浮窗只服务灵动岛：可选，不参与进入主页的必选判断（审查 F01）。 */
-    val overlay: Boolean = true,
-) {
-    fun missing(): List<RequiredPermission> = buildList {
-        if (!microphone) add(RequiredPermission.MICROPHONE)
-        if (!allFiles) add(RequiredPermission.ALL_FILES)
-        if (!backgroundUnrestricted) add(RequiredPermission.BACKGROUND_UNRESTRICTED)
-        if (!notifications) add(RequiredPermission.NOTIFICATIONS)
-    }
-    fun allRequiredGranted(): Boolean = missing().isEmpty()
-    fun nextMissing(): RequiredPermission? = missing().firstOrNull()
-    fun missingCount(): Int = missing().size
-
-    companion object {
-        fun of(microphone: Boolean, allFiles: Boolean, backgroundUnrestricted: Boolean, notifications: Boolean, sdkInt: Int, overlay: Boolean = true): PermissionSnapshot =
-            PermissionSnapshot(microphone, allFiles, backgroundUnrestricted, notifications || sdkInt < 33, overlay)
-    }
 }
 
 internal object NativeFailurePolicy {

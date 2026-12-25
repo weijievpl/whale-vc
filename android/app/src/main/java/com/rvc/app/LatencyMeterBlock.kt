@@ -4,6 +4,9 @@
  */
 package com.rvc.app
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -23,6 +27,9 @@ import top.yukonga.miuix.kmp.basic.Text
 internal fun LatencyMeterBlock(vm: RvcViewModel, modifier: Modifier = Modifier) {
     val ui by vm.latencyMeter.collectAsStateWithLifecycle()
     LaunchedEffect(vm) { vm.loadLatencyReading() }
+    val context = LocalContext.current
+    // 没给权限时照样去量，由它自己说清楚缺什么。
+    val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.measureLatency() }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (line in ui.lines) WhaleParamLine(line.label, line.value, note = line.note)
         Text(
@@ -34,7 +41,9 @@ internal fun LatencyMeterBlock(vm: RvcViewModel, modifier: Modifier = Modifier) 
         )
         WhaleButton(
             ui.action,
-            onClick = vm::measureLatency,
+            onClick = {
+                if (AppPermissions.microphone(context)) vm.measureLatency() else microphone.launch(Manifest.permission.RECORD_AUDIO)
+            },
             tier = WhaleButtonTier.SMALL,
             style = WhaleButtonStyle.TONAL,
             enabled = !ui.measuring,

@@ -221,6 +221,8 @@ fun GlassAppShell(
     LaunchedEffect(Unit) {
         vm.refreshGuard()
         vm.startInjectStats()
+        // 自动截图巡检时不弹。
+        if (!UiAuditController.isActive()) vm.listenOnFirstOpen()
         com.rvc.app.island.IslandOverlayService.reconcile(shellContext)
         com.rvc.app.hotkey.VolumeKeyTransportController.reconcile(shellContext)
     }
@@ -574,6 +576,10 @@ fun GlassAppShell(
             // 【去 AI 味 V1】虚拟麦通道走统一的贴底抽屉（WhaleSheet，单层滚动），不再是四角悬空的旧式 Dialog。
             GlassVmicSheet(vm = vm, onDismiss = { showVmicDrawer = false })
         }
+        val listening by vm.listening.collectAsStateWithLifecycle()
+        if (listening) FittingRoomSheet(vm, onElsewhere = vm::openOtherAppsGuide, onDismiss = vm::closeListening)
+        val otherApps by vm.otherAppsGuide.collectAsStateWithLifecycle()
+        if (otherApps) OtherAppsSheet(vm, onDismiss = vm::closeOtherAppsGuide)
         MissingModelDialog(vm)
     }
         // 换外观时盖在所有东西上面的旧画面；平时没有这一层，过渡的 300ms 里只有它自己在变淡，外壳不逐帧重组。

@@ -64,7 +64,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.rvc.app.audio.CalibrationPrompter
 import com.rvc.app.ui.design.PressRebound
 import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
@@ -72,7 +71,6 @@ import com.rvc.app.ui.design.WhaleSegmentedControl
 import com.rvc.app.ui.design.pressRebound
 import com.rvc.app.ui.design.rememberWhaleHaptics
 import top.yukonga.miuix.kmp.basic.Text
-import kotlin.math.roundToInt
 import kotlin.math.sign
 
 /**
@@ -128,10 +126,6 @@ fun GlassRackScreen(
             )
         }
     }
-    val voiceProfile by vm.voiceProfile.collectAsStateWithLifecycle()
-    val lastCalibration by vm.lastCalibration.collectAsStateWithLifecycle()
-    val hasVoiceprint = voiceProfile != null || lastCalibration?.let { it.voicedFrames > 0 } == true
-
     val pageScroll = rememberPageScroll(GlassTab.RACK)
     Column(
         modifier = Modifier
@@ -147,14 +141,6 @@ fun GlassRackScreen(
         }
 
         var segment by remember { mutableStateOf(RackSegments.Segment.VOICE) }
-        var recorderOpen by remember { mutableStateOf(false) }
-        var recorderTargetHz by remember { mutableStateOf<Int?>(null) }
-        var recorderMode by remember { mutableStateOf(CalibrationPrompter.Mode.QUICK) }
-        val openRecorder: (CalibrationPrompter.Mode) -> Unit = { mode ->
-            recorderTargetHz = vm.currentRoleRefF0()?.roundToInt()
-            recorderMode = mode
-            recorderOpen = true
-        }
         var expertExpanded by remember { mutableStateOf(activePreset == null && rackEnabled) }
         // 展开时高度逐帧撑开、下面的卡片逐帧重排：减弱动效与纯平档都直接换成新高度。
         val unfoldAtOnce = LocalGlassReduceMotion.current || GlassPalette.flatMaterial()
@@ -204,24 +190,9 @@ fun GlassRackScreen(
         }
         GlassEntrance(1) {
             Column(verticalArrangement = Arrangement.spacedBy(RackGeometry.SECTION_SPACING_DP.dp)) {
-                // 从未建立声纹时才露一条单行引导（点开录音机 Sheet）；已有声纹整条隐藏，不占机架头屏。
-                if (RackGuidePolicy.showsVoiceprintGuide(hasVoiceprint)) {
-                    RecorderBar(RackGuidePolicy.GUIDE_TEXT, "打开声纹录音") { openRecorder(CalibrationPrompter.Mode.QUICK) }
-                }
                 ScenePresetCard(activePreset = activePreset, onPick = { vm.applyScenePreset(it) })
-                // T-135：挑不准场景时，念 3 秒按自己的声音和房间算一套。没声纹的人先走上面那条，结果页里同样有建议。
-                if (!RackGuidePolicy.showsVoiceprintGuide(hasVoiceprint)) {
-                    RecorderBar(RackGuidePolicy.TUNE_TEXT, "打开 3 秒调参建议") { openRecorder(CalibrationPrompter.Mode.TUNE) }
-                }
             }
         }
-        if (recorderOpen) CalibrationRecorderSheet(
-            vm = vm,
-            canCalibrate = !halActive,
-            targetCenterHz = recorderTargetHz,
-            onDismiss = { recorderOpen = false },
-            startMode = recorderMode,
-        )
 
         // ===== 可折叠专业调音参数区（默认收起，小白看预设、老手点开细调） =====
         GlassEntrance(3) {
@@ -659,31 +630,6 @@ private fun SceneRow(preset: EchidnaRackPresets.Preset, selected: Boolean, onCli
             if (preset.subtitle.isNotBlank()) Text(text = preset.subtitle, fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
         }
         if (selected) WhaleGlyphIcon(WhaleGlyph.CHECK, tint = GlassPalette.PrimaryInk, size = 16.dp)
-    }
-}
-
-/** 一行字的入口条：点按直接打开沉浸式录音机 Sheet。 */
-@Composable
-private fun RecorderBar(text: String, action: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp)
-            .clip(GlassPalette.PillShape)
-            .background(GlassPalette.neutralFill())
-            .clickable(role = Role.Button, onClickLabel = action, onClick = onClick)
-            .padding(horizontal = RackGeometry.CARD_PADDING_DP.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = text,
-            fontSize = WhaleType.Caption,
-            // 直接压在雾面背景上的中性条：用正文黑，主色字留给卡片里的动作。
-            color = GlassPalette.Ink,
-            fontWeight = FontWeight(600),
-            maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-        )
     }
 }
 

@@ -89,7 +89,7 @@ internal data class FittingState(
 )
 
 /**
- * T-135 试衣间：录一段原声，换音色、调参数都拿这一段来听，不用反复开口。
+ * T-135「听自己的变声」：录一段原声，换音色、调参数都拿这一段来听，不用反复开口。
  *
  * 同一时刻只做一件事，新的一来旧的立刻收尾；算好的成品留着，来回对比一点就响。
  * 样本和成品只在内存里，关门就没了。所有方法都在界面线程上调用。
@@ -122,8 +122,8 @@ internal class FittingRoom(
     @Volatile private var saidEnough = false
     private var away = false
 
-    /** 开始录，旧样本作废。录完马上用 [voice] 变给你听，引擎趁录音先开好。 */
-    fun record(voice: String) {
+    /** 开始录，旧样本作废。录完马上用 [voice] 变给你听，引擎趁录音先开好；[voice] 为空就只把录音留下，等齐了再 [tryOn]。 */
+    fun record(voice: String?) {
         saidEnough = false
         turnTo {
             if (!enter()) return@turnTo
@@ -131,7 +131,7 @@ internal class FittingRoom(
             _state.value = FittingState(FittingStep.RECORDING)
             try {
                 coroutineScope {
-                    launch(background) { runCatching { stage.warm(voice) } }
+                    if (voice != null) launch(background) { runCatching { stage.warm(voice) } }
                     val raw = withContext(background) {
                         stage.record({ levels.push(it, System.nanoTime()) }) { saidEnough || !isActive }
                     }
@@ -141,7 +141,7 @@ internal class FittingRoom(
             } finally {
                 if (take == null) _state.update { it.copy(step = FittingStep.EMPTY) }
             }
-            val look = lookOf(voice)
+            val look = lookOf(voice ?: return@turnTo)
             putOn(look)
             show(look)
         }
@@ -150,6 +150,13 @@ internal class FittingRoom(
     /** 说够了，不等录满。 */
     fun finishRecording() {
         saidEnough = true
+    }
+
+    /** 重录：样本不要了，音色留着，等人再按下录音。 */
+    fun forgetTake() {
+        hush()
+        forget()
+        _state.update { FittingState(look = it.look) }
     }
 
     fun playOriginal() {

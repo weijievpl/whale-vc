@@ -132,7 +132,6 @@ internal fun GlassRealModelScreen(
     var showFilters by remember { mutableStateOf(false) }
     var showImportChooser by remember { mutableStateOf(false) }
     var showParams by remember { mutableStateOf(false) }
-    var showFitting by remember { mutableStateOf(false) }
     var pthUri by remember { mutableStateOf<Uri?>(null) }
     var pthName by remember { mutableStateOf("") }
     var communityModel by remember { mutableStateOf<ModelScopeCatalog.ModelCard?>(null) }
@@ -319,7 +318,7 @@ internal fun GlassRealModelScreen(
         VoicePlazaController.consumeLastInstalledRole(id)
         // 归属文件与目录标签已在安装事务里落盘（角色 ID 由显示名生成，不等于目录 ID）；这里只重扫并切过去。
         vm.refreshRoles().join()
-        vm.setCurrentRole(id)
+        vm.pickVoice(id)
         vm.postNotice("导入完成，在「我的音色」里")
     }
     // 拿到目录或本地角色变化后对一次账：算「已安装」，并给老版本按显示名装下的内置角色回填归属 / 标签 / 参考基频。
@@ -484,7 +483,7 @@ internal fun GlassRealModelScreen(
                     if (roles.isNotEmpty() && query.isBlank()) {
                         fullSpan("fitting") {
                             WhaleGroup {
-                                WhaleRow(FittingCopy.TITLE, note = FittingCopy.ENTRY, onClick = { showFitting = true }, onClickLabel = "打开试衣间", last = true)
+                                WhaleRow(FittingCopy.TITLE, note = FittingCopy.ENTRY, onClick = vm::openListening, onClickLabel = FittingCopy.OPEN, last = true)
                             }
                         }
                     }
@@ -526,7 +525,7 @@ internal fun GlassRealModelScreen(
                                         vm.postNotice("这个音色文件不全，用不了。先删掉，再重新导入")
                                     }
                                     selected -> showParams = true
-                                    else -> vm.setCurrentRole(role.modelId)
+                                    else -> vm.pickVoice(role.modelId)
                                 }
                             },
                             onClickLabel = when {
@@ -826,7 +825,7 @@ internal fun GlassRealModelScreen(
                 role.name, passport,
                 onDismiss = vm::dismissImported,
                 onUse = if (role.modelId == currentRole) null else {
-                    { vm.setCurrentRole(role.modelId); vm.dismissImported() }
+                    { vm.dismissImported(); vm.pickVoice(role.modelId) }
                 },
             )
         }
@@ -862,7 +861,6 @@ internal fun GlassRealModelScreen(
         )
     }
     val paramsRole = roles.firstOrNull { it.modelId == currentRole }
-    if (showFitting) FittingRoomSheet(vm) { showFitting = false }
     if (showParams && paramsRole != null) {
         VoiceParamsSheet(vm = vm, roleName = paramsRole.name, onDismiss = { showParams = false })
     }

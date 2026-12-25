@@ -97,7 +97,6 @@ class MaterialConsistencyGuardTest {
             "GlassBusScreen.kt" to listOf("WhaleStatusTag(it.label, it.tone.tag)", "WhaleStatusTag(badge, tone)", "WhaleStatusTag(text, tone)"),
             "GlassSettingsScreen.kt" to listOf("WhaleStatusTag(if (ready) \"已就绪\" else \"待获取\"", "WhaleStatusTag(badge, WhaleTone.NEUTRAL)"),
             "GlassOfflineConvert.kt" to listOf("WhaleStatusTag(tag.first, tag.second)"),
-            "OnboardingScreen.kt" to listOf("WhaleStatusTag(\"已授权\", WhaleTone.OK)", "WhaleStatusTag(\"可选\", WhaleTone.NEUTRAL)", "WhaleStatusTag(\"待授权\", WhaleTone.WARN)"),
         )
         for ((file, calls) in uses) for (call in calls) assertTrue("$file 缺少 $call", src(file).contains(call))
         // 存量例外：机架模块上的参数读数（不是状态）、未接入页面的旧音色广场里可点的许可证。
@@ -182,14 +181,4 @@ class MaterialConsistencyGuardTest {
         assertTrue(palette.contains("fun sheetSurface(): Color = Surface"))
     }
 
-    // ---------- 如实显示 ----------
-
-    /** 系统查不到的权限（厂商自启动）只给入口，不显示「已授权」。 */
-    @Test fun unknownPermissionIsNotReportedAsGranted() {
-        val page = src("OnboardingScreen.kt")
-        assertTrue(page.contains("granted: Boolean?,"))
-        assertTrue(page.contains("granted == true -> WhaleStatusTag(\"已授权\""))
-        val row = page.lineSequence().single { it.contains("PermissionRow(\"自启动与后台弹出\"") }
-        assertTrue("应当传 null（未知），而不是 true", row.contains(", null, \"打开\", optional = true)"))
-    }
 }

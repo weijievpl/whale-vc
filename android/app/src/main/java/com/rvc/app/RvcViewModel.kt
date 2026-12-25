@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancelAndJoin
@@ -356,7 +357,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     /** T-130：降噪档位、AI 降噪模型与尾音收口，机架卡片直接用它。 */
     val denoise = DenoiseControl(viewModelScope, core)
 
-    /** T-135：试衣间。不跟着 viewModelScope 走：页面没了也要等引擎关干净。 */
+    /** T-135：听自己的变声。不跟着 viewModelScope 走：页面没了也要等引擎关干净。 */
     internal val fitting = com.rvc.app.fitting.FittingRoom(
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main.immediate),
         com.rvc.app.fitting.FittingDevice(getApplication(), core, ::outfitOf),
@@ -778,6 +779,78 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissImported() {
         _importedVoice.value = null
+    }
+
+    // ---------------- 听自己的变声 → 用到别的应用 ----------------
+
+    /** 全站唯一一处「听自己的变声」；首页、音色库、工坊、换音色都打开同一个。 */
+    private val _listening = MutableStateFlow(false)
+    val listening: StateFlow<Boolean> = _listening.asStateFlow()
+
+    fun openListening() {
+        refreshBaseModelStatus()
+        _listening.value = true
+    }
+
+    fun closeListening() {
+        _listening.value = false
+    }
+
+    /** 装好后头一次打开：不先要一堆权限，直接请人说 5 秒。只此一次。 */
+    fun listenOnFirstOpen() {
+        if (core.prefs.getBoolean("onboarded", false)) return
+        core.prefs.edit().putBoolean("onboarded", true).apply()
+        // 从文件管理器点着音色包进来的，先让它导完。
+        if (!_downloading.value) openListening()
+    }
+
+    /** 用户亲手换的音色。头一次用它就带去听一遍；正在变声时不打断。 */
+    fun pickVoice(id: String) {
+        if (_currentRoleId.value == id) return
+        val used = paramPrefKey(id, "key")?.let(core.prefs::contains) == true
+        val live = _halActive.value || voiceStartJob?.isActive == true
+        setCurrentRole(id)
+        if (_currentRoleId.value == id && ListenFlow.opensAfterPicking(live, used)) openListening()
+    }
+
+    private val _otherAppsGuide = MutableStateFlow(false)
+    val otherAppsGuide: StateFlow<Boolean> = _otherAppsGuide.asStateFlow()
+
+    fun openOtherAppsGuide() {
+        _otherAppsGuide.value = true
+    }
+
+    fun closeOtherAppsGuide() {
+        _otherAppsGuide.value = false
+    }
+
+    /** 用到别的应用之前差什么。会问系统和 Shizuku，不在界面线程上调用。 */
+    internal fun otherAppsFacts(): OtherAppsFacts {
+        val app = getApplication<Application>()
+        return OtherAppsFacts(
+            sdk = android.os.Build.VERSION.SDK_INT,
+            rooted = UserFacingLabels.hasRoot(_rootType.value),
+            installed = runCatching { app.packageManager.getPackageInfo(OtherAppsGuide.SHIZUKU_PACKAGE, 0) }.isSuccess,
+            running = WhaleShizukuLauncher.shizukuRunning(),
+            allowed = WhaleShizukuLauncher.shizukuPermitted(app),
+            blocked = WhaleShizukuLauncher.gateBlockedReason(app)?.let(PlainWords::reason),
+            notifications = AppPermissions.notifications(app),
+            background = AppPermissions.background(app),
+        )
+    }
+
+    /** 准备好了，开始在别的应用里用：先换到能用的那条路，再开变声，通道会跟着接上。 */
+    fun startForOtherApps() {
+        viewModelScope.launch {
+            val facts = withContext(Dispatchers.IO) { otherAppsFacts() }
+            if (!OtherAppsGuide.ready(facts)) return@launch
+            val mode = if (facts.allowed && facts.blocked == null) InjectMode.SHIZUKU else InjectMode.ROOT
+            if (_injectMode.value != mode) {
+                setInjectMode(mode)
+                _injectOpening.first { !it }
+            }
+            if (_halActive.value) setInjectRunning(true)?.let { _notice.value = it } else setHalActive(true)
+        }
     }
 
     fun setCurrentRole(id: String) {
@@ -1664,18 +1737,12 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         _downloadProgress.value = 0
         _importResult.value = null
         viewModelScope.launch {
-            val kinds = listOf(NativeBaseModels.Kind.HUBERT, NativeBaseModels.Kind.RMVPE)
-            var success = true
-            withContext(Dispatchers.IO) {
-                kinds.forEachIndexed { index, kind ->
-                    if (!success) return@forEachIndexed
-                    if (readBaseModelStatus().let { if (kind == NativeBaseModels.Kind.HUBERT) it.hubertReady else it.rmvpeReady }) return@forEachIndexed
-                    _downloadState.value = "正在下载 ${kind.title}…"
-                    val ok = NativeBaseModels.download(core.filesDir, kind) { done, total ->
-                        val local = if (total != null && total > 0) (done * 100 / total).toInt() else 0
-                        _downloadProgress.value = ((index * 100) + local) / kinds.size
-                    }
-                    success = success && ok
+            val success = withContext(Dispatchers.IO) {
+                val kinds = MissingModels.missing(readBaseModelStatus())
+                val tally = DownloadTally(kinds.map { it.size })
+                kinds.withIndex().all { (index, kind) ->
+                    showProgress(tally.text(index, 0L), tally.percent(index, 0L))
+                    NativeBaseModels.download(core.filesDir, kind) { got, _ -> showProgress(tally.text(index, got), tally.percent(index, got)) }
                 }
             }
             _downloadProgress.value = if (success) 100 else _downloadProgress.value
@@ -2610,7 +2677,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                             listOf("exit_info.txt", "last_crash.txt", "lifecycle_timeline.txt")
                                 .forEach { name ->
                                     append("\n===== ").append(name).append(" =====\n")
-                                    val f = File("/sdcard/RVC_UI_Audit/$name")
+                                    val f = File(core.filesDir, name)
                                     append(if (f.isFile) f.readText().take(200_000) else "(不存在)")
                                     append('\n')
                                 }
@@ -3752,7 +3819,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             val preset = PresetStore.resolve(getApplication(), voice, _roles.value.firstOrNull { it.modelId == voice }?.name)
             val protect = if (preset.source == "user" || kind == com.rvc.app.audio.ModelVoiceCard.Kind.GENERIC) preset.prot else card.protect
             val pitch = com.rvc.app.fitting.FittingPolicy.startingPitch(
-                saved("key")?.let(VoiceParamText::parseKey), preset, matchingPitch(voice, null), matchingPitch(voice, sampleHz),
+                saved("key")?.let(VoiceParamText::parseKey), picked(voice), preset, matchingPitch(voice, null), matchingPitch(voice, sampleHz),
             )
             return com.rvc.app.fitting.Look.of(
                 voice, pitch,
@@ -3777,6 +3844,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         // 没换成的话，原因 setCurrentRole 已经说了。
         if (_currentRoleId.value != look.voice) return
         _debugKey.value = look.pitch.toString()
+        markPicked(look.voice)
         _debugFormant.value = VoiceParamText.format(look.formant, 1)
         _debugIdx.value = VoiceParamText.format(look.index)
         _debugProt.value = VoiceParamText.format(look.protect)
@@ -3976,7 +4044,15 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     fun paramsIdx(): Float = params().idx
     fun paramsProt(): Float = params().prot
 
-    fun setDebugKey(v: String) { _debugKey.value = v; persistParams(); onVoiceParamsChanged() }
+    fun setDebugKey(v: String) { _debugKey.value = v; _currentRoleId.value?.let(::markPicked); persistParams(); onVoiceParamsChanged() }
+
+    /** 这个音色的音调是不是亲手定过的。 */
+    private fun picked(voice: String): Boolean = paramPrefKey(voice, "picked")?.let { core.prefs.getBoolean(it, false) } == true
+
+    private fun markPicked(voice: String) {
+        paramPrefKey(voice, "picked")?.let { core.prefs.edit().putBoolean(it, true).apply() }
+    }
+
     fun setDebugRms(v: String) { _debugRms.value = v; persistParams(); onVoiceParamsChanged() }
     fun setDebugIdx(v: String) { _debugIdx.value = v; persistParams(); onVoiceParamsChanged() }
     fun setDebugProt(v: String) { _debugProt.value = v; persistParams(); onVoiceParamsChanged() }

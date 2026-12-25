@@ -6,9 +6,14 @@ package com.rvc.app
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +40,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -45,11 +52,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -68,47 +79,61 @@ import com.rvc.app.fitting.FittingSound
 import com.rvc.app.fitting.FittingState
 import com.rvc.app.fitting.FittingStep
 import com.rvc.app.fitting.Look
+import com.rvc.app.nativeengine.NativeBaseModels
 import com.rvc.app.nativeengine.VoiceParamDefaults
 import com.rvc.app.ui.design.rememberWhaleHaptics
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 
-/** 试衣间里的话（纯 JVM，可单测）。 */
+/** 「听自己的变声」里的话（纯 JVM，可单测）。 */
 internal object FittingCopy {
-    const val TITLE = "试衣间"
-    const val ENTRY = "录一段话，挨个音色试给你听"
+    const val TITLE = "听自己的变声"
+    const val ENTRY = "说 5 秒，当场对比原声和变声"
+    const val OPEN = "打开听自己的变声"
     const val PRIVACY = "录音只放在内存里，关掉就没了"
     const val DENIED = "没有麦克风权限，录不了。请到系统设置里给鲸变打开"
+    const val HOLD = "按住说 $GOAL_SECONDS 秒"
+    const val HOLD_HINT = "也可以点一下开始，再点一下结束"
 
-    fun invite(voice: String?): String =
-        "说 ${FittingPolicy.MIN_SECONDS} 到 ${FittingPolicy.MAX_SECONDS} 秒，${if (voice == null) "" else "录完先用「$voice」变给你听。"}换音色、调参数都拿这一段，不用再开口"
+    /** 说到这么长就够准了；最长能录 [FittingPolicy.MAX_SECONDS] 秒。 */
+    const val GOAL_SECONDS = 5
 
-    fun listening(hearing: Boolean, seconds: Int): String =
-        if (hearing) "已录 $seconds 秒，最长 ${FittingPolicy.MAX_SECONDS} 秒" else "麦克风马上就好"
+    /** 开口之前先交代录完会怎样；要下载就先说多大，不等录完才说。 */
+    fun invite(voice: String?, lackingMb: Long = 0L): String = when {
+        lackingMb > 0L -> "变声还要下载 $lackingMb MB 的文件，只下一次。先录，录完再下"
+        voice != null -> "松手就用「$voice」变给你听"
+        else -> "录完再挑一个音色"
+    }
 
-    /** 录音时大按钮上的字：没说够就写还差几秒。 */
-    fun finish(seconds: Int): String =
-        if (seconds < FittingPolicy.MIN_SECONDS) "再说 ${FittingPolicy.MIN_SECONDS - seconds} 秒" else "说完了"
+    fun listening(hearing: Boolean, seconds: Int): String = when {
+        !hearing -> "麦克风马上就好"
+        seconds >= GOAL_SECONDS -> "已录 $seconds 秒，够了"
+        else -> "已录 $seconds 秒"
+    }
+
+    /** 录音时大按钮上的字。按着的人松手，点着的人再点一下。 */
+    fun finish(held: Boolean): String = if (held) "松手就停" else "说完了"
 
     /** 一次只说眼下这一件事；边算边播时，听得见的那件优先。 */
     fun status(state: FittingState, voice: String): String = when {
         state.sound == FittingSound.ORIGINAL -> "正在放原声"
         state.sound == FittingSound.DRESSED -> "正在放「$voice」"
         state.percent != null -> "正在变成「$voice」 ${state.percent}%"
-        else -> "点头像换音色，拖滑杆调参数"
+        else -> "点头像可以换别的音色"
     }
 
     fun match(target: Int, now: Int): String = if (target == now) "音调已经对准这个音色" else "音调对准这个音色 ${BusHomeCopy.signed(target)}"
 }
 
 /**
- * T-135 试衣间：录一段原声，点头像换音色、拖滑杆调参数，听的都是同一段；原声和变声来回一点就能比。
+ * 全站唯一的「听自己的变声」：按住说几秒 → 缺什么补什么 → 对比原声和变声 → 就用这个。听的都是同一段，不用反复开口。
  * 录、算、放都在 [FittingRoom] 里，这一页只管看和点。切到后台就放开麦克风和引擎，关掉则什么都不留。
  */
 @Composable
-internal fun FittingRoomSheet(vm: RvcViewModel, onDismiss: () -> Unit) {
+internal fun FittingRoomSheet(vm: RvcViewModel, onElsewhere: () -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val room = vm.fitting
     val state by room.state.collectAsStateWithLifecycle()
@@ -125,16 +150,18 @@ internal fun FittingRoomSheet(vm: RvcViewModel, onDismiss: () -> Unit) {
         }
     }
     val opening = voices?.let { all -> all.firstOrNull { it.modelId == current } ?: all.firstOrNull() }
+    val lacking = MissingModels.missing(base)
     var denied by remember { mutableStateOf(false) }
+    /** 刚选用的那一套；接着问要不要用到别的应用。 */
+    var chosen by remember { mutableStateOf<Look?>(null) }
     // 录到哪儿、放到哪儿：每帧从 [room] 抄一份，只给声音带画。
     val heard = remember { mutableIntStateOf(0) }
     val head = remember { mutableFloatStateOf(0f) }
 
     fun begin() {
-        val voice = state.look?.voice ?: opening?.modelId ?: return
         denied = false
         heard.intValue = 0
-        room.record(voice)
+        room.record(ListenFlow.voiceAfterRecording(lacking.size, state.look?.voice, opening?.modelId))
     }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -145,6 +172,9 @@ internal fun FittingRoomSheet(vm: RvcViewModel, onDismiss: () -> Unit) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) begin()
         else permission.launch(Manifest.permission.RECORD_AUDIO)
     }
+
+    // 查一次就够：这一页开着时，别的应用那条路不会自己变好。
+    val elsewhereReady by produceState(true) { value = withContext(Dispatchers.IO) { OtherAppsGuide.ready(vm.otherAppsFacts()) } }
 
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
@@ -169,6 +199,14 @@ internal fun FittingRoomSheet(vm: RvcViewModel, onDismiss: () -> Unit) {
         }
     }
 
+    // 录音时还缺东西：一补齐就接着变，不用再点。
+    val sampled = state.step == FittingStep.READY
+    val step = ListenFlow.step(live, sampled, lacking.size, voices?.size)
+    val wearing = voices?.any { it.modelId == state.look?.voice } == true
+    LaunchedEffect(step, wearing, opening?.modelId) {
+        if (step == ListenStep.COMPARE && !wearing && opening != null) room.tryOn(room.lookOf(opening.modelId))
+    }
+
     WhaleSheet(
         title = FittingCopy.TITLE,
         subtitle = FittingCopy.PRIVACY,
@@ -187,17 +225,36 @@ internal fun FittingRoomSheet(vm: RvcViewModel, onDismiss: () -> Unit) {
             passed = GlassPalette.Primary,
             blank = GlassPalette.waveformTick(),
         )
-        val lacking = MissingModels.missing(base)
         val look = state.look
         val worn = voices?.firstOrNull { it.modelId == look?.voice }
+        val used = chosen
         when {
-            live -> FittingHold("正在实时变声，麦克风被它占着", "停止变声") { vm.setHalActive(false) }
-            lacking.isNotEmpty() -> FittingHold("${MissingModels.title(lacking.size)}，没有它们变不了声", "去补齐") {
-                vm.showMissingModels()
-                onDismiss()
-            }
-            voices?.isEmpty() == true -> FittingHold("还没有能试的音色，先下载或导入一个")
-            state.step == FittingStep.READY && look != null && worn != null -> WornPane(
+            used != null -> ChosenPane(
+                voice = voiceDisplayName(voices?.firstOrNull { it.modelId == used.voice }?.name.orEmpty()),
+                onElsewhere = {
+                    onDismiss()
+                    onElsewhere()
+                },
+                onDone = onDismiss,
+            )
+            step == ListenStep.BUSY -> FittingHold("正在实时变声，麦克风被它占着", "停止变声") { vm.setHalActive(false) }
+            step == ListenStep.RECORD -> RecordPane(
+                state = state,
+                invite = FittingCopy.invite(opening?.let { voiceDisplayName(it.name) }, MissingModels.megabytes(lacking)),
+                denied = denied,
+                strip = strip,
+                onRecord = ::record,
+                onFinish = room::finishRecording,
+            )
+            step == ListenStep.PREPARE -> PreparePane(
+                vm = vm,
+                lacking = lacking,
+                voiceless = voices?.isEmpty() == true,
+                strip = strip,
+                playing = state.sound != null,
+                onOriginal = { if (state.sound != null) room.hush() else room.playOriginal() },
+            )
+            look != null && worn != null -> WornPane(
                 room = room,
                 state = state,
                 look = look,
@@ -205,20 +262,15 @@ internal fun FittingRoomSheet(vm: RvcViewModel, onDismiss: () -> Unit) {
                 voices = voices.orEmpty(),
                 revision = revision,
                 strip = strip,
-                onRedo = ::record,
+                onRedo = room::forgetTake,
                 onAdopt = {
                     vm.adopt(look)
-                    onDismiss()
+                    room.hush()
+                    // 别的应用早就能用了，不再多问一步。
+                    if (elsewhereReady) onDismiss() else chosen = look
                 },
             )
-            else -> RecordPane(
-                state = state,
-                opening = opening?.let { voiceDisplayName(it.name) },
-                denied = denied,
-                strip = strip,
-                onRecord = ::record,
-                onFinish = room::finishRecording,
-            )
+            else -> FittingHold("正在准备音色…")
         }
     }
 }
@@ -235,9 +287,37 @@ private fun FittingHold(reason: String, action: String? = null, onAction: () -> 
     if (action != null) WhaleButton(action, onAction, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE, style = WhaleButtonStyle.TONAL)
 }
 
+/** 选好了：先到这里也行，要用到别的应用再去设置。 */
+@Composable
+private fun ChosenPane(voice: String, onElsewhere: () -> Unit, onDone: () -> Unit) {
+    PaneTitle("以后就用「$voice」")
+    Text(
+        "想让微信、QQ 或游戏里的人也听到，还要做几步设置。现在不做也行，首页随时能开。",
+        Modifier.fillMaxWidth(),
+        color = GlassPalette.Ink2,
+        fontSize = WhaleType.Callout,
+        textAlign = TextAlign.Center,
+    )
+    WhaleButton("用到微信 / QQ / 游戏", onElsewhere, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE, style = WhaleButtonStyle.PRIMARY)
+    WhaleButton("先到这里", onDone, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE)
+}
+
+@Composable
+private fun PaneTitle(text: String) {
+    Text(
+        text,
+        Modifier.fillMaxWidth().padding(top = 8.dp),
+        color = GlassPalette.Ink,
+        fontSize = WhaleType.Headline,
+        fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
+        textAlign = TextAlign.Center,
+    )
+}
+
 /** 还没有样本：一句说明、一条声音带、一颗大按钮。 */
 @Composable
-private fun RecordPane(state: FittingState, opening: String?, denied: Boolean, strip: TakeStrip, onRecord: () -> Unit, onFinish: () -> Unit) {
+private fun RecordPane(state: FittingState, invite: String, denied: Boolean, strip: TakeStrip, onRecord: () -> Unit, onFinish: () -> Unit) {
+    val context = LocalContext.current
     val heard = strip.heard
     val hearing by remember(heard) { derivedStateOf { heard.intValue > 0 } }
     val seconds by remember(heard) { derivedStateOf { heard.intValue * VoiceCalibrationLevel.CHUNK_MS / 1_000 } }
@@ -245,18 +325,11 @@ private fun RecordPane(state: FittingState, opening: String?, denied: Boolean, s
     val recording = state.step == FittingStep.RECORDING
     val trouble = state.message ?: if (denied) FittingCopy.DENIED else null
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            if (idle) "说几句话，换着音色听" else if (recording) "随便说点什么" else "录好了",
-            Modifier.fillMaxWidth().padding(top = 8.dp),
-            color = GlassPalette.Ink,
-            fontSize = WhaleType.Headline,
-            fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
-            textAlign = TextAlign.Center,
-        )
+        PaneTitle(if (idle) "说几句话，听听变声后的自己" else if (recording) "随便说点什么" else "录好了")
         Text(
             when {
                 trouble != null -> trouble
-                idle -> FittingCopy.invite(opening)
+                idle -> invite
                 recording -> FittingCopy.listening(hearing, seconds)
                 else -> "正在去掉杂音和首尾的空白"
             },
@@ -267,16 +340,154 @@ private fun RecordPane(state: FittingState, opening: String?, denied: Boolean, s
             style = WhaleType.Tabular,
         )
         TakeStripView(strip)
-        RecordButton(
-            recording = !idle,
-            enabled = if (recording) seconds >= FittingPolicy.MIN_SECONDS else idle && opening != null,
-            label = if (idle) "开始录音" else if (recording) FittingCopy.finish(seconds) else "稍等",
-            onClick = if (recording) onFinish else onRecord,
-        )
+        TalkButton(idle = idle, recording = recording, onRecord = onRecord, onFinish = onFinish)
+        if (denied) WhaleButton("去系统设置", { AppPermissions.openDetails(context) }, onClickLabel = "打开鲸变的应用信息")
+        else Text(FittingCopy.HOLD_HINT, color = GlassPalette.Ink2, fontSize = WhaleType.Caption)
     }
 }
 
-/** 样本录好了：原声变声来回听，点头像换音色，拖滑杆调参数，满意了整套选用。 */
+/** 按住说、松手停，或者点一下开始再点一下停。读屏和外接键盘走后一种。录音中不震动，免得录进去。 */
+@Composable
+private fun TalkButton(idle: Boolean, recording: Boolean, onRecord: () -> Unit, onFinish: () -> Unit) {
+    val press = remember { HoldToTalk() }
+    val touch = remember { MutableInteractionSource() }
+    var held by remember { mutableStateOf(false) }
+    val usable = idle || recording
+    val label = if (idle) FittingCopy.HOLD else if (recording) FittingCopy.finish(held) else "稍等"
+    val act by rememberUpdatedState { what: HoldToTalk.Act ->
+        when (what) {
+            HoldToTalk.Act.START -> onRecord()
+            HoldToTalk.Act.FINISH -> onFinish()
+            HoldToTalk.Act.NONE -> Unit
+        }
+    }
+    val enabled by rememberUpdatedState(usable)
+    val busy by rememberUpdatedState(recording)
+    RecordButton(
+        recording = !idle,
+        enabled = usable,
+        label = label,
+        interaction = touch,
+        gesture = Modifier
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                if (!usable) disabled()
+                onClick(label = if (recording) "结束录音" else "开始录音") {
+                    act(if (busy) HoldToTalk.Act.FINISH else HoldToTalk.Act.START)
+                    true
+                }
+            }
+            // 键不能跟着录音状态变：一变手势就断，松手就收不到了。
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    if (!enabled) return@awaitEachGesture
+                    val pressed = PressInteraction.Press(down.position)
+                    touch.tryEmit(pressed)
+                    held = true
+                    act(press.down(SystemClock.uptimeMillis(), busy))
+                    try {
+                        do {
+                            val event = awaitPointerEvent()
+                            event.changes.forEach { it.consume() }
+                        } while (event.changes.any { it.pressed })
+                    } finally {
+                        held = false
+                        touch.tryEmit(PressInteraction.Release(pressed))
+                        act(press.up(SystemClock.uptimeMillis()))
+                    }
+                }
+            },
+    )
+}
+
+/** 录好了还差东西：文件写明多大、下到哪儿，音色当场就能挑。补齐后自己接着变。 */
+@Composable
+private fun PreparePane(vm: RvcViewModel, lacking: List<NativeBaseModels.Kind>, voiceless: Boolean, strip: TakeStrip, playing: Boolean, onOriginal: () -> Unit) {
+    PaneTitle("录好了，还差一点")
+    TakeStripView(strip)
+    WhaleButton(if (playing) "停下" else "听原声", onOriginal, Modifier.fillMaxWidth())
+    if (lacking.isNotEmpty()) RequiredFiles(vm, lacking)
+    if (voiceless) StarterVoices(vm)
+}
+
+@Composable
+private fun RequiredFiles(vm: RvcViewModel, lacking: List<NativeBaseModels.Kind>) {
+    val busy by vm.downloading.collectAsStateWithLifecycle()
+    val size = MissingModels.megabytes(lacking)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("变声要用的文件", color = GlassPalette.Ink, fontSize = WhaleType.Body)
+        if (busy) {
+            val percent by vm.downloadProgress.collectAsStateWithLifecycle()
+            val words by vm.downloadState.collectAsStateWithLifecycle()
+            LinearProgressIndicator(progress = percent / 100f, modifier = Modifier.fillMaxWidth())
+            Text(words ?: "正在处理…", color = GlassPalette.Ink2, fontSize = WhaleType.Caption, style = WhaleType.Tabular)
+        } else {
+            val result by vm.importResult.collectAsStateWithLifecycle()
+            val failed = result?.takeIf { NoticePolicy.classify(it) == NoticeTone.ERROR }
+            Text(
+                failed ?: "共 $size MB，只下一次，以后没网也能变声。用流量的话留意一下",
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                color = if (failed != null) GlassPalette.DangerInk else GlassPalette.Ink2,
+                fontSize = WhaleType.Caption,
+            )
+            WhaleButton("下载 $size MB", vm::downloadAllRequiredBaseModels, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE, style = WhaleButtonStyle.PRIMARY)
+        }
+    }
+}
+
+/** 一个音色都没有：列几个内置的，点一下就装。更多的在音色库里。 */
+@Composable
+private fun StarterVoices(vm: RvcViewModel) {
+    val context = LocalContext.current
+    var attempt by remember { mutableIntStateOf(0) }
+    val catalog by produceState<GitHubVoiceCatalogClient.Result?>(null, attempt) {
+        value = null
+        value = ModelHubNetwork.fetchGitHubCatalog()
+    }
+    val plaza by VoicePlazaController.state.collectAsStateWithLifecycle()
+    // 全局提示压在这个抽屉下面看不见，装不上的原因就写在这里。
+    var said by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(plaza.lastInstalledRoleId) {
+        val id = plaza.lastInstalledRoleId ?: return@LaunchedEffect
+        VoicePlazaController.consumeLastInstalledRole(id)
+        vm.refreshRoles().join()
+        vm.setCurrentRole(id)
+    }
+    val shown = catalog
+    WhaleGroup(header = "先挑一个音色", footer = said ?: "更多音色在「音色」页") {
+        when {
+            shown == null -> WhaleRow("正在读取音色目录…", last = true)
+            shown.entries.isEmpty() -> WhaleRow(
+                "音色目录没打开", note = shown.error ?: "请检查网络", value = "再试",
+                onClick = { attempt++ }, onClickLabel = "再读一次音色目录", last = true,
+            )
+            else -> {
+                val few = shown.entries.take(STARTER_COUNT)
+                few.forEachIndexed { i, entry ->
+                    val active = plaza.activeImport?.takeIf { it.voiceId == entry.id }
+                    WhaleRow(
+                        voiceDisplayName(entry.name),
+                        note = active?.stage ?: entry.tags.joinToString(" · ").ifBlank { null },
+                        value = active?.let { "${it.percent}%" } ?: VoicePlazaController.formatMb(entry.pth.size + (entry.index?.size ?: 0L)),
+                        // 一次只装一个；正在装时别的行先不能点。
+                        onClick = if (plaza.activeImport != null) null else ({
+                            said = null
+                            VoicePlazaController.launchInstall(context, entry) { said = it }
+                        }),
+                        onClickLabel = "下载这个音色",
+                        last = i == few.lastIndex,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private const val STARTER_COUNT = 4
+
+/** 样本录好了：原声变声来回听，点头像换音色，满意了整套选用。 */
 @Composable
 private fun WornPane(
     room: FittingRoom,
@@ -292,6 +503,7 @@ private fun WornPane(
     val original = state.sound == FittingSound.ORIGINAL
     val dressed = state.sound == FittingSound.DRESSED
     val trouble = state.message
+    var tuning by rememberSaveable { mutableStateOf(false) }
 
     // 拖回原处等于没动，不重放。
     fun change(next: Look) {
@@ -325,7 +537,15 @@ private fun WornPane(
             }
         }
     }
-    // 对这个音色不起作用的参数不给滑杆，说明原因。
+    // 音调已经按你的声音对好；想细调的人自己展开。
+    if (tuning) FineTuning(state, look, worn, ::change)
+    else WhaleButton("自己调一调", { tuning = true }, style = WhaleButtonStyle.PLAIN, onClickLabel = "展开音调、共振峰和音色度")
+    WhaleButton("就用这个", onAdopt, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE, style = WhaleButtonStyle.PRIMARY, onClickLabel = "换成这个音色，并记住这套参数")
+}
+
+/** 三根滑杆。对这个音色不起作用的参数不给滑杆，说明原因。 */
+@Composable
+private fun FineTuning(state: FittingState, look: Look, worn: RoleInfo, change: (Look) -> Unit) {
     if (worn.pitched) {
         val reach = VoiceParamDefaults.PITCH_LIMIT
         FittingDial("音调", "半音，正数更高", look.pitch.toFloat(), -reach..reach, 1f, { BusHomeCopy.signed(it.roundToInt()) }, " 半音") {
@@ -346,7 +566,6 @@ private fun WornPane(
     } else {
         WhaleParamLine("音色度", IDLE_PARAM, note = "没有索引文件，导入时选上 .index 才有")
     }
-    WhaleButton("就用这一套", onAdopt, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE, style = WhaleButtonStyle.PRIMARY, onClickLabel = "换成这个音色，并记住这套参数")
 }
 
 /** 音色架上的一格。点一下换上；正穿着的再点一下，在放就停，没放就重放。 */

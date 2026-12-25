@@ -578,23 +578,32 @@ private fun RecorderWaveform(ring: WaveformRing, elapsedMs: () -> Long) {
     )
 }
 
-/** 居中大号红底圆角胶囊：录制 / 停止（≥56dp，按下缩一点再弹回），试衣间也用它。不带触感：手机一震，刚开录的那一下就被录进去了。 */
+/** 居中大号红底圆角胶囊：录制 / 停止（≥56dp，按下缩一点再弹回），「听自己的变声」也用它。不带触感：手机一震，刚开录的那一下就被录进去了。 */
 @Composable
-internal fun RecordButton(recording: Boolean, enabled: Boolean, label: String, onClick: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
+internal fun RecordButton(
+    recording: Boolean,
+    enabled: Boolean,
+    label: String,
+    interaction: MutableInteractionSource = remember { MutableInteractionSource() },
+    /** 不是「点一下」的按法（按住说话）自己带手势和语义。 */
+    gesture: Modifier? = null,
+    onClick: () -> Unit = {},
+) {
     Box(
         Modifier.heightIn(min = 60.dp).widthIn(min = 160.dp)
             .pressRebound(interaction, PressRebound.BUTTON)
             .clip(GlassPalette.PillShape)
             // 不可用时只淡底色，字不跟着变淡；也不必为整颗按钮开离屏缓冲。
             .background(GlassPalette.recordButtonFill().let { if (enabled) it else it.copy(alpha = it.alpha * 0.45f) })
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                enabled = enabled,
-                role = Role.Button,
-                onClickLabel = label,
-                onClick = onClick,
+            .then(
+                gesture ?: Modifier.clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClickLabel = label,
+                    onClick = onClick,
+                ),
             )
             .padding(horizontal = 24.dp),
         contentAlignment = Alignment.Center,

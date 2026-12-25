@@ -87,6 +87,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
@@ -573,6 +574,15 @@ fun GlassSettingsScreen(
                     }
                 }
 
+                WhaleGroup {
+                    WhaleRow(
+                        "用到微信 / QQ / 游戏",
+                        note = "检查还差哪几步，一步步带你设置",
+                        onClick = vm::openOtherAppsGuide,
+                        onClickLabel = "打开设置步骤",
+                        last = true,
+                    )
+                }
                 RomKeepAliveCard(settingsContext)
             }
         } }
@@ -728,6 +738,7 @@ fun GlassSettingsScreen(
                         expanded = developerUnlocked,
                     )
                     if (developerUnlocked) {
+                        AllFilesRow(settingsContext)
                         // 每段时长直接取引擎档位，和引擎启动时用的是同一个映射。
                         val tierSpec = com.rvc.app.nativeengine.NativeEngineConfig.Tier.fromPref(nativeTier)
                         var latencyOpen by remember { mutableStateOf(false) }
@@ -957,22 +968,22 @@ private fun M3EngineChoice(
     }
 }
 
-/** 各家系统防止后台被关掉的做法。引导页（[compact]）直接摊开；设置页收成一行，点开再看步骤。 */
+/** 各家系统防止后台被关掉的做法。收成一行，点开再看步骤。 */
 @Composable
-internal fun RomKeepAliveCard(context: android.content.Context, compact: Boolean = false) {
+private fun RomKeepAliveCard(context: android.content.Context) {
     val guide = remember { RomAdaptationHelper.guide(android.os.Build.MANUFACTURER, android.os.Build.BRAND) }
     val still = LocalGlassReduceMotion.current
     var open by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().whaleGroupSurface()) {
         WhaleRow(
             title = "防止后台被关掉",
-            onClick = if (compact) null else ({ open = !open }),
+            onClick = { open = !open },
             onClickLabel = SettingsGeometry.expandAction(open, "设置步骤"),
-            expanded = if (compact) null else open,
+            expanded = open,
             last = true,
         )
         AnimatedVisibility(
-            visible = compact || open,
+            visible = open,
             enter = if (still) fadeIn(snap()) else expandVertically() + fadeIn(),
             exit = if (still) fadeOut(snap()) else shrinkVertically() + fadeOut(),
         ) {
@@ -995,6 +1006,23 @@ internal fun RomKeepAliveCard(context: android.content.Context, compact: Boolean
             }
         }
     }
+}
+
+/** 全站唯一还用得上「全部文件访问」的地方：把调试文件写到手机存储。变声、导入音色、分享诊断报告都不需要它。 */
+@Composable
+private fun AllFilesRow(context: android.content.Context) {
+    var granted by remember { mutableStateOf(AppPermissions.allFiles(context)) }
+    LifecycleResumeEffect(context) {
+        granted = AppPermissions.allFiles(context)
+        onPauseOrDispose { }
+    }
+    WhaleRow(
+        title = "全部文件访问",
+        value = if (granted) "已授权" else "未授权",
+        note = "只有想在手机存储里直接找到调试文件时才需要",
+        onClick = { AppPermissions.openAllFiles(context) },
+        onClickLabel = "打开系统设置",
+    )
 }
 
 @Composable

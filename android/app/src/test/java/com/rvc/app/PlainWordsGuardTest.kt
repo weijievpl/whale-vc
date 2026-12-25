@@ -45,9 +45,9 @@ class PlainWordsGuardTest {
             "VmicSelfTestPolicy.kt", "VoiceDial.kt", "audio/CalibrationPrompter.kt", "audio/RecorderSheetModel.kt", "audio/TuningAdvisor.kt",
             // 设置页的零件；页面本身见 settingsKeepJargonForDevelopers
             "AccentBar.kt", "MaterialTierPolicy.kt", "RomAdaptationHelper.kt", "SettingsLayout.kt", "ThemeSceneCards.kt",
-            // 音色、工坊、弹窗与引导页
+            // 音色、工坊、弹窗与「听自己的变声」
             "CatalogSources.kt", "GlassCatalogSources.kt", "GlassModelLibrary.kt", "GlassOfflineConvert.kt", "GlassRealModelScreen.kt",
-            "ModelLibraryState.kt", "ModelPassportSheet.kt", "OnboardingScreen.kt", "pthimport/ModelPassport.kt",
+            "ModelLibraryState.kt", "ModelPassportSheet.kt", "FittingRoomSheet.kt", "OtherAppsGuide.kt", "OtherAppsSheet.kt", "ListenFlow.kt", "pthimport/ModelPassport.kt",
         )
         val found = files.flatMap { file ->
             shown(sources.getValue(file)).mapNotNull { literal -> PlainWords.JARGON.find(literal.text)?.let { "$file:${literal.line} [${it.value}] ${literal.text}" } }

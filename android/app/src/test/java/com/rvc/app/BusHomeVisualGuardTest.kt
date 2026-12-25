@@ -60,8 +60,8 @@ class BusHomeVisualGuardTest {
     @Test fun everyCoreCapabilityIsStillWired() {
         for (wired in listOf(
             "vm.setHalActive(false)", "vm.setHalActive(true)", "micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)",
-            "vm.setEarbackEnabled(!earbackEnabled)", "vm.setCurrentRole(role.modelId)", "onClick = onGoVmic",
-            "BusLiveWaveAndMeters(", "BusSignalChainCard(", "BusLiveTelemetryCard(", "FittingRoomSheet(vm)",
+            "vm.setEarbackEnabled(!earbackEnabled)", "vm.pickVoice(role.modelId)", "onClick = onGoVmic",
+            "BusLiveWaveAndMeters(", "BusSignalChainCard(", "BusLiveTelemetryCard(", "vm.openListening()",
             ".padding(contentPadding)", "{ onGoModel() }",
         )) assertTrue("缺少 $wired", bus.contains(wired))
     }

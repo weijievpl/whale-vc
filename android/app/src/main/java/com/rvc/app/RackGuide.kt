@@ -12,13 +12,11 @@ package com.rvc.app
  *   （对准当前模型的音高中心），并夹在场景的移调范围里保证方向正确；没声纹时用范围中点。
  *   「不移调」的场景（降电音 / 播音）保留用户当前移调，不把男变女的 +12 冲回 0。
  * 点按是用户的显式操作，套用后用一句话说明「为什么这么调」；之后手动拖任何滑块都以用户为准。
- * 声纹引导只在从未建立声纹时显示一条，已有声纹即隐藏。
+ * 录音只有「声纹标定」一个入口，在本页的声纹卡里；平时听效果、对音调走全站的「听自己的变声」。
  */
 object RackGuidePolicy {
     enum class Apply { RACK_ONLY, RACK_AND_VOICE }
 
-    const val GUIDE_TEXT = "录 5 秒你的声音，自动算好音调 →"
-    const val TUNE_TEXT = "挑不准？念 3 秒，按你的声音和房间配一套 →"
     const val CUSTOM_BADGE = "自定义"
     /** 当前模型没有参考音高时录音机按女声中心 210Hz 出方案（与声纹卡默认一致）。 */
     const val DEFAULT_TARGET_HZ = 210
@@ -27,8 +25,6 @@ object RackGuidePolicy {
 
     /** 卡片右上角胶囊：当前生效预设名；手改任一参数后回到「自定义」。 */
     fun badge(active: EchidnaRackPresets.Preset?): String = active?.title ?: CUSTOM_BADGE
-
-    fun showsVoiceprintGuide(hasVoiceprint: Boolean): Boolean = !hasVoiceprint
 
     /** 「不移调」场景：保留用户当前移调。 */
     fun keepsPitch(hint: EchidnaRackPresets.VoiceHint): Boolean = hint.pitchMin == 0 && hint.pitchMax == 0
@@ -70,7 +66,7 @@ object RackGuidePolicy {
     fun explain(scene: EchidnaRackPresets.Preset, pitch: Int, calibratedPitch: Int?): String {
         val to = BusHomeCopy.signed(pitch)
         val why = when {
-            calibratedPitch == null -> "音调先按常见值调到 $to，录 5 秒你的声音会更准"
+            calibratedPitch == null -> "音调先按常见值调到 $to，在「听自己的变声」里说几句会更准"
             calibratedPitch == pitch -> "按你的声音把音调调到 $to"
             else -> "按你的声音该调 ${BusHomeCopy.signed(calibratedPitch)}，超出这个场景的常见范围，先调到 $to"
         }

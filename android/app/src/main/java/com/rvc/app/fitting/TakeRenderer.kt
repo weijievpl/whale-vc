@@ -29,7 +29,7 @@ internal object TakeRenderer {
     /** 一块在听、一块在唱，再多喂也不会更快。 */
     const val IN_FLIGHT = 2
     const val REFUSED = "引擎没有接住这段声音，再点一次试试"
-    const val STUCK = "引擎很久没有回应，关掉试衣间再试一次"
+    const val STUCK = "引擎很久没有回应，关掉这一页再试一次"
 
     private const val POLL_MS = 100L
 

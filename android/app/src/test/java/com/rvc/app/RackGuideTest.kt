@@ -12,7 +12,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 机架页「场景预设」卡：点一下一步到位（机架 + 声纹移调），移调按声纹并夹进场景范围；声纹引导只在没声纹时出现。 */
+/** 机架页「场景预设」卡：点一下一步到位（机架 + 声纹移调），移调按声纹并夹进场景范围。 */
 class RackGuideTest {
 
     private fun scene(id: Id) = EchidnaRackPresets.scenes.first { it.id == id }
@@ -26,9 +26,6 @@ class RackGuideTest {
         for (p in EchidnaRackPresets.scenes) assertEquals("${p.id} 连同声纹移调一起套用", Apply.RACK_AND_VOICE, RackGuidePolicy.applyFor(p))
         assertEquals("男变女 · 清亮", RackGuidePolicy.badge(preset(Id.M2F)))
         assertEquals("手改参数后回到自定义", "自定义", RackGuidePolicy.badge(null))
-        assertTrue("没声纹才显示引导", RackGuidePolicy.showsVoiceprintGuide(hasVoiceprint = false))
-        assertFalse("已有声纹整条隐藏", RackGuidePolicy.showsVoiceprintGuide(hasVoiceprint = true))
-        assertEquals("录 5 秒你的声音，自动算好音调 →", RackGuidePolicy.GUIDE_TEXT)
     }
 
     @Test
@@ -61,7 +58,7 @@ class RackGuideTest {
         assertEquals(-12, RackGuidePolicy.pitchFor(scene(Id.F2M).voice!!, null))
         assertEquals(8, RackGuidePolicy.pitchFor(scene(Id.CHILD).voice!!, null))
         val guessed = RackGuidePolicy.explain(scene(Id.M2F), 12, null)
-        assertEquals("没录过就说是常见值", "已套用「男变女 · 清亮」：音调先按常见值调到 +12，录 5 秒你的声音会更准。其余参数也换成了推荐值", guessed)
+        assertEquals("没录过就说是常见值", "已套用「男变女 · 清亮」：音调先按常见值调到 +12，在「听自己的变声」里说几句会更准。其余参数也换成了推荐值", guessed)
         val matched = RackGuidePolicy.explain(scene(Id.M2F), 10, 10)
         assertEquals("已套用「男变女 · 清亮」：按你的声音把音调调到 +10。其余参数也换成了推荐值", matched)
         val clamped = RackGuidePolicy.explain(scene(Id.F2M), -16, -18)
@@ -73,7 +70,7 @@ class RackGuideTest {
     }
 
     @Test
-    fun presetCardReplacesTheDuplicatedGuideAndOpensTheRecorder() {
+    fun presetCardReplacesTheDuplicatedGuideAndRecorderBars() {
         val vm = src("RvcViewModel.kt")
         val apply = vm.substringAfter("fun applyGuideScene(scene: EchidnaRackPresets.Preset): Int? {").substringBefore("\n    }\n")
         for (step in listOf("applyRackPreset(scene)", "applyVoiceHint(hint)", "setDebugKey(pitch.toString())", "RackGuidePolicy.pitchFor(hint, calibratedPitch)")) {
@@ -88,16 +85,8 @@ class RackGuideTest {
         for (gone in listOf("三步上手", "音色搭子", "点选预设快速套用", "③ 一键套用", "套用推荐参数", "private fun RackGuide(")) {
             assertFalse("机架头屏不再有：$gone", screen.contains(gone))
         }
-        val guideAt = screen.indexOf("if (RackGuidePolicy.showsVoiceprintGuide(hasVoiceprint)) {")
-        assertTrue("引导条在预设卡上方", guideAt in 0 until screen.indexOf("ScenePresetCard(activePreset = activePreset, onPick = { vm.applyScenePreset(it) })"))
-        assertTrue(screen.contains("val hasVoiceprint = voiceProfile != null || lastCalibration?.let { it.voicedFrames > 0 } == true"))
-        assertTrue("点引导条直接打开录音机 Sheet", screen.substring(guideAt).substringBefore("ScenePresetCard(").contains("{ openRecorder(CalibrationPrompter.Mode.QUICK) }"))
-        assertTrue(screen.substringAfter("val openRecorder: ").substringBefore("\n        }\n").contains("recorderOpen = true"))
-        val tuneAt = screen.indexOf("if (!RackGuidePolicy.showsVoiceprintGuide(hasVoiceprint)) {")
-        assertTrue("有声纹的人在预设卡下面多一条 3 秒建议，两条不会同时出现",
-            tuneAt > guideAt && screen.substring(tuneAt).substringBefore("\n                }\n").contains("RackGuidePolicy.TUNE_TEXT") &&
-                screen.substring(tuneAt).substringBefore("\n                }\n").contains("{ openRecorder(CalibrationPrompter.Mode.TUNE) }"))
-        assertTrue(screen.contains("if (recorderOpen) CalibrationRecorderSheet("))
+        assertFalse("录音只留声纹卡里那一个入口", screen.contains("CalibrationRecorderSheet("))
+        assertTrue(src("AudioExperiencePanel.kt").contains("if (recorderOpen) CalibrationRecorderSheet("))
         val card = screen.substringAfter("private fun ScenePresetCard(").substringBefore("\n}\n")
         assertTrue(card.contains("title = \"场景预设\",") && card.contains("RackGuidePolicy.badge(activePreset)"))
         assertEquals("四张场景卡与抽屉里的每一行都真的套用", 2, Regex(Regex.escape("onPick(preset)")).findAll(card).count())
