@@ -40,7 +40,7 @@ class PlainWordsGuardTest {
             "MissingModelDialog.kt", "PreviewSession.kt", "QuickTile.kt", "ReplayPlayer.kt", "RvcAudioService.kt", "UpdateRow.kt",
             "VoicePlazaController.kt", "WhaleCommandCoordinator.kt", "fitting/FittingPolicy.kt", "fitting/FittingRoom.kt", "theme/CustomThemeStore.kt",
             // 总线、机架与通道抽屉
-            "BusHomeCards.kt", "BusHomeCopy.kt", "BusStatusProjection.kt", "GlassMicroCapsule.kt", "GlassPageHeader.kt", "GlassRackScreen.kt",
+            "BusHomeCards.kt", "BusHomeCopy.kt", "BusStatusProjection.kt", "MicCheck.kt", "GlassMicroCapsule.kt", "GlassPageHeader.kt", "GlassRackScreen.kt",
             "GlassReplayCard.kt", "RackGuide.kt", "RackLayout.kt", "RollingReplay.kt", "SelfTestReport.kt", "ShizukuSelfTestPolicy.kt",
             "VmicSelfTestPolicy.kt", "VoiceDial.kt", "audio/CalibrationPrompter.kt", "audio/RecorderSheetModel.kt", "audio/TuningAdvisor.kt",
             // 设置页的零件；页面本身见 settingsKeepJargonForDevelopers

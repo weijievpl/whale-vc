@@ -84,6 +84,31 @@ class WhaleCommandCoordinatorTest {
         }
     }
 
+    /** 人在微信里只看得到灵动岛：变声开着、对方却听不到时，岛上不能还写「变声运行中」。 */
+    @Test fun theIslandSaysWhenOthersCannotHearTheVoice() {
+        withBackend({ true }) {
+            fun words() = IslandStateBus.snapshot.value.runtimeStatus
+            try {
+                val broken = MicCheck.Verdict(MicCheck.Reach.BROKEN, "", "", brief = "通道断了")
+                WhaleCommandCoordinator.syncRuntime(engineRunning = true, injectRunning = true)
+                WhaleCommandCoordinator.reportReach(broken)
+                assertEquals("通道断了", IslandStateBus.snapshot.value.notice?.text)
+                WhaleCommandCoordinator.syncRuntime(engineRunning = true, injectRunning = false)
+                assertEquals("提示过期后还写着", "通道断了", words())
+                val seq = IslandStateBus.snapshot.value.notice?.seq
+                WhaleCommandCoordinator.reportReach(broken.copy(detail = "原因更新了"))
+                assertEquals("一直断着不反复弹", seq, IslandStateBus.snapshot.value.notice?.seq)
+                WhaleCommandCoordinator.reportReach(MicCheck.Verdict(MicCheck.Reach.READY, "", ""))
+                assertEquals("好了就换回来", "变声运行中", words())
+                WhaleCommandCoordinator.reportReach(broken)
+                WhaleCommandCoordinator.syncRuntime(engineRunning = false, injectRunning = false)
+                assertEquals("停了就不再说通道", "鲸变已就绪", words())
+            } finally {
+                WhaleCommandCoordinator.reportReach(null)
+            }
+        }
+    }
+
     @Test fun aCommandNobodyHandlesLeavesTheModeAlone() {
         withBackend({ false }) {
             WhaleCommandCoordinator.syncRuntime(engineRunning = true, injectRunning = false)

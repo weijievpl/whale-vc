@@ -19,28 +19,15 @@ class PageHeaderUnificationTest {
 
     @Test
     fun channelPillDuringStartupIsCalmInsteadOfDanger() {
-        fun pill(starting: Boolean, opening: Boolean = false, injecting: Boolean = false) = BusStatusProjection.channelPill(
-            running = true,
-            injectOpening = opening,
-            injectRunning = injecting,
-            injectMode = InjectMode.SHIZUKU,
-            hasTargets = true,
-            starting = starting,
-        )
+        fun pill(starting: Boolean, opening: Boolean = false, reach: MicCheck.Reach? = MicCheck.Reach.BROKEN) =
+            BusStatusProjection.channelPill(running = true, injectOpening = opening, injectMode = InjectMode.SHIZUKU, reach = reach, starting = starting)
         val startingPill = pill(starting = true)
         assertEquals(BusStatusProjection.STARTING_PILL, startingPill.label)
         assertEquals(WhaleStatusPillPolicy.Health.Warn, startingPill.health)
-        // 启动期结束后通道仍没接上，才如实报「通道没接通」。
+        // 启动期结束后通道仍没接上，才如实报出来。
         assertEquals(WhaleStatusPillPolicy.Health.Danger, pill(starting = false).health)
-        // 已在注入、正在建链都优先于启动中。
-        assertEquals("通道已打开", pill(starting = true, injecting = true).label)
         assertEquals("正在打开通道…", pill(starting = true, opening = true).label)
-        // 仅试听模式启动中也不报红。
-        val normal = BusStatusProjection.channelPill(
-            running = true, injectOpening = false, injectRunning = false,
-            injectMode = InjectMode.NORMAL, hasTargets = false, starting = false,
-        )
-        assertEquals(WhaleStatusPillPolicy.Health.Normal, normal.health)
+        assertEquals("还没查清时不先报喜", BusStatusProjection.CHECKING_PILL, pill(starting = false, reach = null).label)
     }
 
     @Test
@@ -95,7 +82,7 @@ class PageHeaderUnificationTest {
         assertTrue("底栏总线图标必须找回运行点", barIdx >= 0 && dotIdx > barIdx)
         val header = source("GlassPageHeader.kt")
         val dot = header.substring(header.indexOf("fun BusTabStatusDot("))
-        assertTrue("运行点启动 / 建链期不误报", dot.contains("BusStatusProjection.heroFault("))
+        assertTrue("运行点启动 / 建链期不误报", dot.contains("vm.micCheck.collectAsStateWithLifecycle()"))
         assertTrue("运行点描边取自 GlassPalette", dot.contains("GlassPalette.bottomNavDotRim()"))
         assertTrue(source("GlassPalette.kt").contains("fun bottomNavDotRim(): Color"))
     }

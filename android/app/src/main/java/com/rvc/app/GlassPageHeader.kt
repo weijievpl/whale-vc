@@ -87,16 +87,14 @@ fun WhalePageHeader(
 fun GlobalChannelPill(vm: RvcViewModel, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val halActive by vm.halActive.collectAsStateWithLifecycle()
     val injectOpening by vm.injectOpening.collectAsStateWithLifecycle()
-    val injectRunning by vm.injectRunning.collectAsStateWithLifecycle()
     val injectMode by vm.injectMode.collectAsStateWithLifecycle()
-    val injectTargets by vm.injectTargets.collectAsStateWithLifecycle()
     val engineStartStatus by vm.engineStartStatus.collectAsStateWithLifecycle()
+    val verdict by vm.micCheck.collectAsStateWithLifecycle()
     val pill = BusStatusProjection.channelPill(
         running = halActive,
         injectOpening = injectOpening,
-        injectRunning = injectRunning,
         injectMode = injectMode,
-        hasTargets = injectTargets.isNotEmpty(),
+        reach = verdict?.reach,
         starting = engineStartStatus != null,
     )
     com.rvc.app.ui.design.WhaleStatusPill(
@@ -109,32 +107,25 @@ fun GlobalChannelPill(vm: RvcViewModel, onClick: () -> Unit, modifier: Modifier 
 }
 
 /**
- * 底栏「变声」图标右上角的运行点（第一波 2，找回旧底栏的运行指示）：运行中为绿点，注入故障为红点；
- * 启动 / 建链期注入未就绪是预期状态，不误报。叶子组件，状态变化只重组这一个点，不进底栏胶囊的逐帧图层。
+ * 底栏「变声」图标右上角的运行点（第一波 2，找回旧底栏的运行指示）：对方听得到为绿点，仅试听为黄点，断了为红点；
+ * 启动 / 建链期还没有结论，不误报。叶子组件，状态变化只重组这一个点，不进底栏胶囊的逐帧图层。
  */
 @Composable
 fun BusTabStatusDot(vm: RvcViewModel, modifier: Modifier = Modifier) {
     val halActive by vm.halActive.collectAsStateWithLifecycle()
-    val injectOpening by vm.injectOpening.collectAsStateWithLifecycle()
-    val injectRunning by vm.injectRunning.collectAsStateWithLifecycle()
-    val injectMode by vm.injectMode.collectAsStateWithLifecycle()
-    val injectTargets by vm.injectTargets.collectAsStateWithLifecycle()
-    val engineStartStatus by vm.engineStartStatus.collectAsStateWithLifecycle()
+    val verdict by vm.micCheck.collectAsStateWithLifecycle()
     if (!halActive) return
-    val fault = BusStatusProjection.heroFault(
-        injectFault = BusStatusProjection.isInjectionFault(
-            running = true,
-            injectMode = injectMode,
-            injectRunning = injectRunning,
-            hasTargets = injectTargets.isNotEmpty(),
-        ),
-        startProgress = BusStatusProjection.startProgress(engineStartStatus, injectOpening),
-    )
     Box(
         modifier
             .size(7.dp)
             .clip(CircleShape)
-            .background(if (fault) GlassPalette.Danger else GlassPalette.Ok)
+            .background(
+                when (verdict?.reach) {
+                    MicCheck.Reach.BROKEN -> GlassPalette.Danger
+                    MicCheck.Reach.LISTEN_ONLY -> GlassPalette.Warn
+                    else -> GlassPalette.Ok
+                },
+            )
             .border(1.dp, GlassPalette.bottomNavDotRim(), CircleShape),
     )
 }

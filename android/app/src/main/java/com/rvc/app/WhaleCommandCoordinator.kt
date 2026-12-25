@@ -43,6 +43,7 @@ object WhaleCommandCoordinator {
     private var fallback: Backend? = null
     private var overlay: OverlayPort? = null
     private var mode: EngineMode = EngineMode.OFF
+    private var reach: MicCheck.Verdict? = null
 
     fun currentMode(): EngineMode = synchronized(lock) { mode }
 
@@ -105,6 +106,17 @@ object WhaleCommandCoordinator {
         )
     }
 
+    /** 对方听不听得见（[MicCheck]）。变成听不见的那一刻在灵动岛上弹一次，之后一直写着，直到好了。 */
+    internal fun reportReach(verdict: MicCheck.Verdict?) {
+        val broke = synchronized(lock) {
+            val was = reach
+            reach = verdict
+            projectSnapshotLocked()
+            verdict?.reach == MicCheck.Reach.BROKEN && was?.reach != MicCheck.Reach.BROKEN
+        }
+        if (broke) verdict?.brief?.let { IslandStateBus.notify(it, com.rvc.app.island.IslandNoticePolicy.ERROR_TTL_MS) }
+    }
+
     private fun projectSnapshotLocked() {
         val current = mode
         IslandStateBus.update { snapshot ->
@@ -112,8 +124,8 @@ object WhaleCommandCoordinator {
                 engineRunning = current == EngineMode.PREVIEW || current == EngineMode.INJECTING,
                 bypass = current == EngineMode.BYPASS,
                 runtimeStatus = when (current) {
-                    EngineMode.INJECTING -> "变声运行中 · 通道已开"
-                    EngineMode.PREVIEW -> "变声运行中"
+                    EngineMode.INJECTING -> reach?.brief ?: "变声运行中 · 通道已开"
+                    EngineMode.PREVIEW -> reach?.brief ?: "变声运行中"
                     EngineMode.RUNNING -> "正在启动变声…"
                     EngineMode.BYPASS -> "原声保命已开启"
                     EngineMode.STARTING -> "正在启动变声…"

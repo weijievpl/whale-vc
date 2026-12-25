@@ -4,6 +4,9 @@
  */
 package com.rvc.app
 
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,6 +37,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -80,9 +84,64 @@ private val HeroGlowDraw: CacheDrawScope.(Float) -> DrawResult = { radiusDp ->
 internal fun Modifier.busHeroGlow(radiusDp: Float): Modifier =
     if (GlassPalette.flatMaterial()) this else drawCached(radiusDp, HeroGlowDraw)
 
+/** 「变声」页和通道抽屉里的修复按钮都走这里，点下去就真的去做。 */
+internal fun applyMicFix(context: Context, vm: RvcViewModel, fix: MicCheck.Fix) {
+    when (fix) {
+        MicCheck.Fix.SETUP -> vm.openOtherAppsGuide()
+        MicCheck.Fix.SHIZUKU, MicCheck.Fix.CHANNEL -> vm.reconnectChannel()
+        MicCheck.Fix.BLUETOOTH -> runCatching {
+            context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.onFailure { vm.postNotice("打不开蓝牙设置，请到系统设置里断开蓝牙") }
+        MicCheck.Fix.RESTART, MicCheck.Fix.MODEL -> vm.restartVoice()
+    }
+}
+
+/**
+ * 开着变声时，对方听不听得见（[MicCheck]）：绿 = 已就绪，黄 = 仅本机试听，红 = 断了，说清原因并给一个能修的按钮。
+ * [onlyBroken] 给通道抽屉用，那里平时有自己的状态行。
+ */
+@Composable
+internal fun MicCheckCard(vm: RvcViewModel, onlyBroken: Boolean = false, onFix: () -> Unit = {}) {
+    val state by vm.micCheck.collectAsStateWithLifecycle()
+    val verdict = state ?: return
+    if (onlyBroken && verdict.reach != MicCheck.Reach.BROKEN) return
+    val context = LocalContext.current
+    val shape = RoundedCornerShape(GlassPalette.cardRadius().dp)
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(shape)
+            .background(GlassPalette.Surface)
+            .background(GlassPalette.toneSoft(verdict.reach.tone))
+            .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(
+            Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(verdict.title, fontSize = WhaleType.Body, fontWeight = FontWeight(700), color = GlassPalette.toneInk(verdict.reach.tone))
+            Text(verdict.detail, fontSize = WhaleType.Callout, color = GlassPalette.Ink)
+        }
+        if (verdict.fixes.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                verdict.fixes.forEachIndexed { at, fix ->
+                    WhaleButton(
+                        fix.label,
+                        onClick = {
+                            onFix()
+                            applyMicFix(context, vm, fix)
+                        },
+                        style = if (at == 0) WhaleButtonStyle.TONAL else WhaleButtonStyle.SECONDARY,
+                    )
+                }
+            }
+        }
+    }
+}
+
 /**
  * T-119 启动失败恢复卡：在主卡上方占自己的一行，不浮在页面上，也就不会压住右上角的通道胶囊。
- * 原因整句只在这里出现一次。两个按钮都是真的：能确定换成标准档就好的，直接给「切换标准档」；其余去设置页查诊断。
+ * 原因整句只在这里出现一次。两个按钮都是真的：能确定换成标准档就好的，直接给「切换标准档」；知道怎么修的给 [fix]；其余去设置页查诊断。
  */
 @Composable
 internal fun BusFailureCard(
@@ -90,6 +149,8 @@ internal fun BusFailureCard(
     detail: String,
     suggestStandard: Boolean,
     onSwitchStandard: () -> Unit,
+    fix: MicCheck.Fix?,
+    onFix: (MicCheck.Fix) -> Unit,
     onGoSettings: () -> Unit,
     onGoModel: () -> Unit,
 ) {
@@ -112,6 +173,8 @@ internal fun BusFailureCard(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (suggestStandard) {
                 WhaleButton("切换标准档", onClick = onSwitchStandard, style = WhaleButtonStyle.TONAL)
+            } else if (fix != null) {
+                WhaleButton(fix.label, onClick = { onFix(fix) }, style = WhaleButtonStyle.TONAL)
             } else {
                 WhaleButton("查看设置", onClick = onGoSettings, style = WhaleButtonStyle.TONAL)
             }

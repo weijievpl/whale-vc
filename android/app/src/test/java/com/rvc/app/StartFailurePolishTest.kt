@@ -67,13 +67,11 @@ class StartFailurePolishTest {
         assertTrue("图标 / 描边按实际显示的文字分级", shell.contains("val noticeTone = remember(displayedNotice) { NoticePolicy.classify(displayedNotice) }"))
     }
 
-    @Test fun readmesDescribeElevenOfElevenPreviewEverywhere() {
-        val zh = root("README.md")
-        val en = root("README_EN.md")
-        assertTrue(zh.contains("内置音色均带封面，11/11 均可在下载前试听"))
-        assertFalse("中文快速上手不再写「部分可试听」", zh.contains("部分可在下载前试听"))
-        assertTrue(en.contains("All 11 built-in voices have covers, and 11/11 can be previewed before download."))
-        assertFalse("英文不再写 some / 5 个可试听", en.contains("some can be previewed") || Regex("""\b5 (voices|of them)?\s*(can|support)""").containsMatchIn(en))
-        assertEquals("中英文能力表行数一致", zh.lines().count { it.startsWith("| ") && it.contains("待真机验证") }, en.lines().count { it.startsWith("| ") && it.contains("pending device check") })
+    /** README 只讲怎么用，能力表在工程说明里：中英文各有多少项没在真机上验证，要对得上。 */
+    @Test fun bothLanguagesListTheSameUnverifiedFeatures() {
+        val zh = root("docs/ENGINEERING.md").lines().count { it.startsWith("| ") && it.contains("待真机验证") }
+        val en = root("docs/ENGINEERING_EN.md").lines().count { it.startsWith("| ") && it.contains("pending device check") }
+        assertTrue(zh > 0)
+        assertEquals(zh, en)
     }
 }

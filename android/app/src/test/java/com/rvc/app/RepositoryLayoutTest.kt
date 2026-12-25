@@ -35,7 +35,7 @@ class RepositoryLayoutTest {
         val archived = tracked.filter { it.startsWith("docs/archive/") }.map { it.removePrefix("docs/archive/") } - "README.md"
         assertTrue(archived.size >= 14)
         for (name in archived) assertTrue("$name 没写进归档索引", index.contains("]($name)"))
-        for (page in listOf("README.md", "README_EN.md", "docs/archive/README.md", "docs/HANDOVER_0.5.0.md")) {
+        for (page in listOf("README.md", "README_EN.md", "docs/ENGINEERING.md", "docs/ENGINEERING_EN.md", "docs/archive/README.md", "docs/HANDOVER_0.5.0.md")) {
             val folder = File(root, page).absoluteFile.parentFile
             val links = Regex("]\\(([^)\\s#]+)[^)]*\\)").findAll(text(page)).map { it.groupValues[1] }.filter { "://" !in it }.toList()
             for (link in links) assertTrue("$page 里的链接 $link 打不开", File(folder, link).exists())
