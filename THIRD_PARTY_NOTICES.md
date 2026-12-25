@@ -85,9 +85,11 @@ The WhaleVC liquid-glass navigation and floating-island UI are independently imp
 
 ## M3 按需下载的基础模型（不随 APK 分发）
 
-- `hubert_dyn8.onnx`（SHA-256 `a2e68d92b6f172c5bbffcae0c957c21e2edfd638f91bd1833ecdd6c176f65cd0`）：第三方按需下载；权重来源随 RVC/ContentVec 社区生态，使用前请确认授权。其权重许可尚未核实，**不标注 MIT**。
-- `rmvpe_q8.onnx`（SHA-256 `ef3d4ffedb4da891b5535c055211d39918fd45839159191e7588c847bbb84129`）：资产归档记录为 RVC 上游 MIT，下载后校验 SHA-256。
-- `fcpe_q8.onnx`（SHA-256 `46c0e81a0d115e068f49df8d957fb29cc19d7e101b23013ce933e190de84f7e6`）：资产归档记录为 CN_ChiTu MIT（LICENSE-FCPE）。
+下面三个文件的权重都来自允许再分发的上游。MicMask 把它们导出成 ONNX 并做了 int8 量化（这就是 Apache-2.0 第 4(b) 条要求写明的改动），鲸变不再改动，下载后逐个核对 SHA-256。上游没有给权重单独写许可，这里按仓库整体的许可理解。托管清单见 [`docs/BASE_MODELS_V1.md`](docs/BASE_MODELS_V1.md)。
+
+- `hubert_dyn8.onnx`（SHA-256 `a2e68d92b6f172c5bbffcae0c957c21e2edfd638f91bd1833ecdd6c176f65cd0`）：RVC 用的 HuBERT 特征模型，即 [ContentVec](https://github.com/auspicious3000/contentvec)（MIT）；RVC 官方权重仓 [lj1995/VoiceConversionWebUI](https://huggingface.co/lj1995/VoiceConversionWebUI) 分发的 `hubert_base.pt` 同样标 MIT。
+- `rmvpe_q8.onnx`（SHA-256 `ef3d4ffedb4da891b5535c055211d39918fd45839159191e7588c847bbb84129`）：[Dream-High/RMVPE](https://github.com/Dream-High/RMVPE)（Apache-2.0）。以前写成 MIT，那是 RVC 权重仓的标注，现按原作者仓库更正。
+- `fcpe_q8.onnx`（SHA-256 `46c0e81a0d115e068f49df8d957fb29cc19d7e101b23013ce933e190de84f7e6`）：[CNChTu/FCPE](https://github.com/CNChTu/FCPE)（MIT，Copyright (c) 2023 CN_ChiTu）。
 - `hubert-feat9-v1.onnx`（SHA-256 `8b7b62da634853c0ece834336509aa549070ddec1f9c1a53bceb7008f47cf53c`）：目前无公开下载地址；v1 角色缺失该特征头时给出友好错误并拒绝启动，该权重不随 APK 分发。
 
 本功能基于以下开源项目（均为 GPL-3.0 或 MIT，见各文件头部的来源标注）：
