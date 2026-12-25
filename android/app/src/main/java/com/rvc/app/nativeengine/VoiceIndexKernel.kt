@@ -44,26 +44,41 @@ internal object VoiceIndexKernel {
      */
     external fun nativeMix(file: ByteBuffer, rows: FloatArray, first: Int, count: Int, rates: FloatArray): Int
 
-    /** 40 维、一组空着、一组不满 8 条的小索引：整 16 路、零头、补不满三种走法都经过。 */
+    /** 40 维、一组空着、一组不满 8 条的小索引，32 位和 8 位各一份：整 16 路、零头、补不满三种走法都经过。 */
     internal fun selfCheck(): HotPathSelfCheck.Result {
-        val index = FaissIvfIndex.of(sample(), "自检")
-        val expected = numbers(ROWS * DIM, 77)
-        val actual = expected.copyOf()
-        val rates = FloatArray(ROWS) { if (it == 1) 0f else 0.2f + it * 0.2f }
-        index.mixWithKotlin(expected, 0, ROWS, rates)
-        val status = nativeMix(index.file, actual, 0, ROWS, rates)
-        val error = if (status == 0) HotPathSelfCheck.worst(expected, actual) else Float.POSITIVE_INFINITY
-        return HotPathSelfCheck.Result(if (error <= HotPathSelfCheck.TOLERANCE) null else "音色检索", error == 0f)
+        var worst = 0f
+        for (packed in booleanArrayOf(false, true)) {
+            val index = FaissIvfIndex.of(sample(packed), "自检")
+            val expected = numbers(ROWS * DIM, 77)
+            val actual = expected.copyOf()
+            val rates = FloatArray(ROWS) { if (it == 1) 0f else 0.2f + it * 0.2f }
+            index.mixWithKotlin(expected, 0, ROWS, rates)
+            val status = nativeMix(index.file, actual, 0, ROWS, rates)
+            val error = if (status == 0) HotPathSelfCheck.worst(expected, actual) else Float.POSITIVE_INFINITY
+            if (!(error <= HotPathSelfCheck.TOLERANCE)) return HotPathSelfCheck.Result(if (packed) "8 位音色检索" else "音色检索", false)
+            worst = maxOf(worst, error)
+        }
+        return HotPathSelfCheck.Result(null, worst == 0f)
     }
 
-    private fun sample(): ByteBuffer {
+    private fun sample(packed: Boolean): ByteBuffer {
         val starts = intArrayOf(0, 5, 5, TOTAL)
-        val out = ByteBuffer.allocateDirect(FaissIvfIndex.HEADER_BYTES + 4 * (starts.size + 3 * DIM + TOTAL + TOTAL * DIM)).order(ByteOrder.LITTLE_ENDIAN)
-        out.put(FaissIvfIndex.MAGIC).putInt(3).putInt(DIM).putInt(TOTAL)
+        val head = FaissIvfIndex.HEADER_BYTES + 4 * (starts.size + 3 * DIM)
+        val rest = if (packed) 4 * DIM + (8 + DIM) * TOTAL else 4 * (1 + DIM) * TOTAL
+        val out = ByteBuffer.allocateDirect(head + rest).order(ByteOrder.LITTLE_ENDIAN)
+        out.put(if (packed) FaissIvfIndex.PACKED_MAGIC else FaissIvfIndex.MAGIC).putInt(3).putInt(DIM).putInt(TOTAL)
         for (at in starts) out.putInt(at)
         for (v in numbers(3 * DIM, 5)) out.putFloat(v)
-        for (i in 0 until TOTAL) out.putInt(TOTAL - 1 - i)
-        for (v in numbers(TOTAL * DIM, 9)) out.putFloat(v)
+        val values = numbers(TOTAL * DIM, 9)
+        if (packed) {
+            for (j in 0 until DIM) out.putFloat(0.3f + j * 0.01f)
+            for (i in 0 until TOTAL) out.putFloat((1 + i) / 1_024f)
+            for (i in 0 until TOTAL) out.putFloat(1f + i * 0.1f)
+            for (v in values) out.put((v * 127f).toInt().toByte())
+        } else {
+            for (i in 0 until TOTAL) out.putInt(TOTAL - 1 - i)
+            for (v in values) out.putFloat(v)
+        }
         out.flip()
         return out
     }

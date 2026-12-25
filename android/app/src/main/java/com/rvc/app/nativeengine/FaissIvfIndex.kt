@@ -15,6 +15,7 @@ import java.io.EOFException
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.FloatBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.StandardOpenOption
 import java.util.Locale
@@ -23,13 +24,17 @@ import kotlin.math.max
 /**
  * 音色的检索索引（faiss IndexIVFFlat 的导出件），检索口径与 RVC 相同：只看最近的一组（nprobe = 1）、取最近的 8 条。
  *
- * 文件格式（小端）：
- *   char[8]  "ATRIIDX1"
+ * 文件格式（小端），两种都认，后半段不同：
+ *   char[8]  "ATRIIDX1"             或 "WHLIDXQ8"
  *   int32    nlist, d, ntotal
  *   int32    starts[nlist+1]        倒排表 CSR 偏移
  *   float32  centroids[nlist*d]
+ * ATRIIDX1（特征是 32 位浮点；内置音色和以前导入的都是它）：
  *   int32    ids[ntotal]            每个槽位对应的原始向量下标
  *   float32  vectors[ntotal*d]
+ * WHLIDXQ8（特征压成 8 位，只有四分之一大；由 [IndexPacker] 写出，编号就是槽位）：
+ *   float32  scales[d], gains[ntotal], norms[ntotal]
+ *   int8     codes[ntotal*d]        特征 = 所在组的聚类中心 + scales · gain · code，norm 是后一项的平方和
  *
  * 距离口径是 faiss 的 L2²（metric_type=1）。
  *
@@ -42,15 +47,38 @@ internal class FaissIvfIndex private constructor(
     val nlist: Int,
     val d: Int,
     val ntotal: Int,
+    /** 特征压成了 8 位。 */
+    val packed: Boolean,
 ) {
     private val centroidsAt = HEADER_BYTES + 4 * (nlist + 1)
-    private val idsAt = centroidsAt + 4 * nlist * d
+    private val afterCentroids = centroidsAt + 4 * nlist * d
+    /** 32 位的后半段。 */
+    private val idsAt = afterCentroids
     private val vectorsAt = idsAt + 4 * ntotal
+    /** 8 位的后半段。 */
+    private val scalesAt = afterCentroids
+    private val gainsAt = scalesAt + 4 * d
+    private val normsAt = gainsAt + 4 * ntotal
+    private val codesAt = normsAt + 4 * ntotal
 
     class Result(val distances: FloatArray, val indices: IntArray)
 
     /** 诊断报告里的一段：多大、占的是什么内存。 */
-    fun describe(): String = "$ntotal 条 × $d 维，只读映射 ${"%.1f".format(Locale.ROOT, file.capacity() / 1048576.0)} MB（不占 Java 堆）"
+    fun describe(): String =
+        "$ntotal 条 × $d 维，${if (packed) "8 位" else "32 位"}，只读映射 ${"%.1f".format(Locale.ROOT, file.capacity() / 1048576.0)} MB（不占 Java 堆）"
+
+    internal fun start(list: Int): Int = file.getInt(HEADER_BYTES + 4 * list)
+    /** 第 [slot] 个槽位放的是几号特征。 */
+    internal fun idAt(slot: Int): Int = if (packed) slot else file.getInt(idsAt + 4 * slot)
+    internal fun centroidValues(): FloatBuffer = floatsAt(centroidsAt)
+    /** 按编号排的原样特征；只有 32 位的才有。 */
+    internal fun wideVectors(): FloatBuffer {
+        check(!packed) { "8 位的索引里没有原样的特征" }
+        return floatsAt(vectorsAt)
+    }
+
+    private fun bytesAt(at: Int): ByteBuffer = file.duplicate().also { it.position(at) }.slice().order(ByteOrder.LITTLE_ENDIAN)
+    private fun floatsAt(at: Int): FloatBuffer = bytesAt(at).asFloatBuffer()
 
     /** 离 [query] 最近的 8 条，由近到远；不够 8 条时用 (-1, +inf) 补齐。 */
     fun search(query: FloatArray): Result {
@@ -78,22 +106,32 @@ internal class FaissIvfIndex private constructor(
     private val kotlinSide by lazy(LazyThreadSafetyMode.NONE) { KotlinSide() }
 
     private inner class KotlinSide {
-        private val centroids = FloatArray(nlist * d).also { floatsAt(centroidsAt).get(it) }
-        private val vectors = floatsAt(vectorsAt)
+        private val centroids = FloatArray(nlist * d).also { centroidValues().get(it) }
+        private val vectors = if (packed) null else wideVectors()
+        private val codes = if (packed) bytesAt(codesAt) else null
+        private val scales = FloatArray(if (packed) d else 0).also { if (packed) floatsAt(scalesAt).get(it) }
         private val vector = FloatArray(d)
+        private val code = ByteArray(if (packed) d else 0)
+        /** 这一行减掉聚类中心、乘上每维缩放之后的样子；只有 8 位的用。 */
+        private val scaled = FloatArray(if (packed) d else 0)
         private val lanes = FloatArray(LANES)
         private val weight = FloatArray(TOP)
         private val blended = FloatArray(d)
         val distance = FloatArray(TOP)
         val id = IntArray(TOP)
         private var found = 0
+        private var list = -1
 
-        private fun floatsAt(at: Int) = file.duplicate().also { it.position(at) }.slice().order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
-        private fun start(list: Int) = file.getInt(HEADER_BYTES + 4 * list)
-
+        /** 取一条：32 位的原样放进 [vector]，8 位的把码放进去。 */
         private fun read(which: Int): FloatArray {
-            vectors.position(which * d)
-            vectors.get(vector)
+            if (vectors != null) {
+                vectors.position(which * d)
+                vectors.get(vector)
+            } else if (codes != null) {
+                codes.position(which * d)
+                codes.get(code)
+                for (j in 0 until d) vector[j] = code[j].toFloat()
+            }
             return vector
         }
 
@@ -117,6 +155,22 @@ internal class FaissIvfIndex private constructor(
             return sum
         }
 
+        /** Σ a·b，同样分路。 */
+        private fun dot(a: FloatArray, b: FloatArray): Float {
+            lanes.fill(0f)
+            var i = 0
+            while (i + LANES <= d) {
+                for (k in 0 until LANES) lanes[k] += a[i + k] * b[i + k]
+                i += LANES
+            }
+            var sum = gather()
+            while (i < d) {
+                sum += a[i] * b[i]
+                i++
+            }
+            return sum
+        }
+
         private fun gather(): Float {
             for (k in 0 until 4) lanes[k] = (lanes[k] + lanes[k + 4]) + (lanes[k + 8] + lanes[k + 12])
             return (lanes[0] + lanes[1]) + (lanes[2] + lanes[3])
@@ -126,20 +180,29 @@ internal class FaissIvfIndex private constructor(
             found = 0
             distance.fill(Float.MAX_VALUE)
             id.fill(-1)
-            var best = -1
+            list = -1
             var closest = Float.MAX_VALUE
-            for (list in 0 until nlist) {
-                if (start(list) >= start(list + 1)) continue
-                val gap = squaredGap(rows, at, centroids, list * d)
+            for (candidate in 0 until nlist) {
+                if (start(candidate) >= start(candidate + 1)) continue
+                val gap = squaredGap(rows, at, centroids, candidate * d)
                 if (gap < closest) {
                     closest = gap
-                    best = list
+                    list = candidate
                 }
             }
-            if (best < 0) return
-            for (slot in start(best) until start(best + 1)) {
-                val which = file.getInt(idsAt + 4 * slot)
+            if (list < 0) return
+            if (packed) return findPacked(rows, at, energy = closest)
+            for (slot in start(list) until start(list + 1)) {
+                val which = idAt(slot)
                 offer(squaredGap(rows, at, read(which), 0), which)
+            }
+        }
+
+        /** |差 − 缩放·增益·码|² 拆开算：[energy] = |差|²，后两项里只有一次点积要现算。 */
+        private fun findPacked(rows: FloatArray, at: Int, energy: Float) {
+            for (j in 0 until d) scaled[j] = (rows[at + j] - centroids[list * d + j]) * scales[j]
+            for (slot in start(list) until start(list + 1)) {
+                offer(energy + file.getFloat(normsAt + 4 * slot) - 2f * file.getFloat(gainsAt + 4 * slot) * dot(scaled, read(slot)), slot)
             }
         }
 
@@ -171,10 +234,12 @@ internal class FaissIvfIndex private constructor(
             if (!(sum > 0.0)) return
             blended.fill(0f)
             for (i in 0 until found) {
-                val share = (weight[i] / sum).toFloat()
+                var share = (weight[i] / sum).toFloat()
+                if (packed) share *= file.getFloat(gainsAt + 4 * id[i])
                 read(id[i])
                 for (j in 0 until d) blended[j] += vector[j] * share
             }
+            if (packed) for (j in 0 until d) blended[j] = centroids[list * d + j] + scales[j] * blended[j]
             val keep = 1f - rate
             for (j in 0 until d) rows[at + j] = blended[j] * rate + keep * rows[at + j]
         }
@@ -189,12 +254,14 @@ internal class FaissIvfIndex private constructor(
         /** 与 `cpp/whale_voice_index.hpp` 的 kMaxDim 一致。 */
         const val MAX_DIM = 4096
         internal val MAGIC = "ATRIIDX1".toByteArray(Charsets.US_ASCII)
+        internal val PACKED_MAGIC = "WHLIDXQ8".toByteArray(Charsets.US_ASCII)
 
         /** T-133：只读文件头，看索引里有几条特征；不是这种文件就抛异常。 */
         fun vectorCount(file: File): Int {
             val head = ByteArray(HEADER_BYTES)
             java.io.DataInputStream(file.inputStream()).use { it.readFully(head) }
-            require(head.copyOf(MAGIC.size).contentEquals(MAGIC)) { "不是 ATRIIDX1 格式: ${file.name}" }
+            val kind = head.copyOf(MAGIC.size)
+            require(kind.contentEquals(MAGIC) || kind.contentEquals(PACKED_MAGIC)) { "不是 ATRIIDX1 格式: ${file.name}" }
             return ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN).getInt(16)
         }
 
@@ -220,15 +287,17 @@ internal class FaissIvfIndex private constructor(
         internal fun of(buffer: ByteBuffer, name: String, expectedDim: Int? = null): FaissIvfIndex {
             val whole = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
             require(whole.capacity() >= HEADER_BYTES) { "索引数据不完整" }
-            for (i in MAGIC.indices) require(whole.get(i) == MAGIC[i]) { "不是 ATRIIDX1 格式: $name" }
+            val packed = PACKED_MAGIC.indices.all { whole.get(it) == PACKED_MAGIC[it] }
+            require(packed || MAGIC.indices.all { whole.get(it) == MAGIC[it] }) { "不是 ATRIIDX1 格式: $name" }
             val nlist = whole.getInt(8)
             val d = whole.getInt(12)
             val ntotal = whole.getInt(16)
             require(expectedDim == null || d == expectedDim) { "检索索引维度 $d 与模型 $expectedDim 不符" }
             require(nlist > 0 && d in 1..MAX_DIM && ntotal > 0) { "索引维度或向量数无效" }
             // d 不超过 4096，另外两个不超过 2^31，乘起来也在 64 位以内；整个文件不到 2 GB，对得上之后各段位置都放得进 Int。
-            val words = (nlist.toLong() + ntotal) * (d + 1L) + 1L
-            require(HEADER_BYTES + 4 * words == whole.capacity().toLong()) { "索引文件长度不符" }
+            val head = HEADER_BYTES + 4 * (nlist + 1L) + 4L * nlist * d
+            val rest = if (packed) 4L * d + (8L + d) * ntotal else 4L * (1L + d) * ntotal
+            require(head + rest == whole.capacity().toLong()) { "索引文件长度不符" }
             var last = whole.getInt(HEADER_BYTES)
             require(last == 0) { "索引倒排表无效" }
             for (list in 1..nlist) {
@@ -237,7 +306,12 @@ internal class FaissIvfIndex private constructor(
                 last = next
             }
             require(last == ntotal) { "索引倒排表无效" }
-            val index = FaissIvfIndex(whole, nlist, d, ntotal)
+            val index = FaissIvfIndex(whole, nlist, d, ntotal, packed)
+            if (packed) {
+                val sizes = index.floatsAt(index.scalesAt)
+                for (i in 0 until d + 2 * ntotal) require(sizes.get(i) in 0f..Float.MAX_VALUE) { "索引的缩放系数无效" }
+                return index
+            }
             for (slot in 0 until ntotal) require(whole.getInt(index.idsAt + 4 * slot) in 0 until ntotal) { "索引向量编号无效" }
             return index
         }

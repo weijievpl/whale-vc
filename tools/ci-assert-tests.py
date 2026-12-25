@@ -221,7 +221,8 @@ import xml.etree.ElementTree as ET
 # T-140 #13 room tone gate: steady noise is learned and skipped, onsets are inferred, telemetry and engine guards (+12 = 2566); only increase.
 # T-140 #6 octave errors are judged by listening to the voice: folds, real leaps, noise, creak, cost, wiring (+11 = 2577); only increase.
 # T-141 #17 voice index: read-only mapping, C++ retrieval equal bit for bit, damaged files, release, cost, wiring (+11 = 2588); only increase.
-DEFAULT_MIN_TESTS = 2588
+# T-141 #7 8-bit voice index: size, recall, outliers, C++ equal bit for bit, damaged files, import fallback, cost, wiring (+8 = 2596); only increase.
+DEFAULT_MIN_TESTS = 2596
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 
