@@ -1140,6 +1140,20 @@ class NativeRvcEngine(
         thermal?.status = status
     }
 
+    /** T-142：一个采样从引擎收到、到交去播放要多久（毫秒，平滑过）；还没出过声时为 0。 */
+    @Volatile var voiceDelayMs = 0f
+        private set
+
+    /**
+     * 合成线程：输出是连续的，所以每个采样晚的一样多，拿段头那个算：等录满一段 + 接缝和前瞻压着的那几帧 +
+     * 就绪到推送 [lagMs] + 前面排着的。刚推进去的这一段还在播放环里，所以「录满一段 + 前面排着的」正好是环里现在有多少。
+     */
+    private fun noteVoiceDelay(lagMs: Long) {
+        val queued = ringProbe?.outRingMs() ?: return
+        val now = lagMs + queued + (XF_FR + config.tier.ahead) * UPP / 48f
+        voiceDelayMs = if (voiceDelayMs == 0f) now else voiceDelayMs + (now - voiceDelayMs) * 0.1f
+    }
+
     /** 合成线程：每播出一块看一眼要不要先省着；静音没算的块 [workMs] = 0。 */
     private fun watchHeat(doneNs: Long, workMs: Long) {
         thermal?.onBlock(doneNs / 1_000_000L, workMs)?.let { Log.i(TAG, "发热调度：$it") }
@@ -2125,6 +2139,7 @@ class NativeRvcEngine(
                         lastLagMs = lag
                         record(featMs, lastSynMs, lag, monoLag, blockMs, slow)
                         watchHeat(t3, slow)
+                        noteVoiceDelay(monoLag)
                         telemetry?.recordBlock(
                             seq = id,
                             nowNanoTime = t3,

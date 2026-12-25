@@ -151,6 +151,12 @@ object AudioMixBus {
         aiDenoiserRested = rests
         return rests
     }
+    /** T-142：此刻在跑的降噪让声音晚多少毫秒。 */
+    fun denoiseDelayMs(): Float = when {
+        gtcrnEnabled && !aiDenoiserRest.resting -> aiDenoiserLatency()
+        lightDenoise -> RNNoiseDenoiser.LATENCY_SAMPLES
+        else -> 0
+    } / 48f
     fun flushDpdf(output: FloatArray): Int = if (dpdfActive) dpdfSlot.use { it.flush(output) } ?: 0 else 0
     fun isDpdfActive(): Boolean = dpdfActive
     /** 诊断报告里的一行：此刻真正在跑的降噪、AI 降噪花掉的采集时间、尾音收口。 */

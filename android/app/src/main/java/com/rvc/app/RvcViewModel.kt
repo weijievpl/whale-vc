@@ -121,6 +121,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun buildTelemetryReportMarkdown(): String = buildString {
+        loadLatencyReading()
         // 导出前再同步一次机架总开关与模块：报告反映导出这一刻的真实开关，而不是最多 1 秒前的快照。
         com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.updateSessionRuntimeFlags(
             rackMasterEnabled = _rackEnabled.value,
@@ -135,6 +136,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             .append(" reduceMotion=").append(_glassReduceMotion.value)
             .append(" material=").append(GlassPalette.material.tier.name)
             .append('/').append(GlassPalette.material.reason.name).append('\n')
+        val latency = _latencyMeter.value
+        append("- 声学回环: ").append(latency.reading?.describe() ?: "还没量过")
+            .append(if (latency.voiceMs > 0) "；变声本身 ${latency.voiceMs} ms（按最近一次变声的用时算，不是用声音量的）" else "").append('\n')
         append("- 当前通道状态: halActive=").append(_halActive.value)
             .append(" injectMode=").append(_injectMode.value.name)
             .append(" injectRunning=").append(_injectRunning.value)
@@ -4198,6 +4202,29 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         tr.play()
     }
 
+    /** T-142：上次量的结果留着，换手机、换系统版本之前都差不多。 */
+    fun loadLatencyReading() {
+        if (_latencyMeter.value.reading != null) return
+        val saved = LoopReading.restore(core.prefs.getString(LoopReading.KEY, null)) ?: return
+        _latencyMeter.update { it.copy(reading = it.reading ?: saved) }
+    }
+
+    /** T-142：外放半秒提示音、用麦克风听回来，量手机本身的延迟。约三秒，期间开不了变声。 */
+    fun measureLatency() {
+        if (_latencyMeter.value.measuring) return
+        _latencyMeter.update { it.copy(measuring = true, refusal = null) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { LoopbackDevice.measure(getApplication(), core) }
+            when (result) {
+                is LoopResult.Measured -> {
+                    core.prefs.edit().putString(LoopReading.KEY, result.reading.save()).apply()
+                    _latencyMeter.update { it.copy(measuring = false, reading = result.reading) }
+                }
+                is LoopResult.Refused -> _latencyMeter.update { it.copy(measuring = false, refusal = result.detail ?: result.why.words) }
+            }
+        }
+    }
+
     /** Native perf snapshot replaces the old synthetic-input Python timing test. */
     fun runLatencyTest() {
         refreshNativePerf()
@@ -4920,6 +4947,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     val lagP50Ms: StateFlow<Long> = _lagP50Ms.asStateFlow()
     private val _activeBlockBudgetMs = MutableStateFlow(300)
     val activeBlockBudgetMs: StateFlow<Int> = _activeBlockBudgetMs.asStateFlow()
+    /** T-142：用声音量出来的延迟，和变声本身要多久。 */
+    private val _latencyMeter = MutableStateFlow(LatencyMeterUi())
+    internal val latencyMeter: StateFlow<LatencyMeterUi> = _latencyMeter.asStateFlow()
     private val _activeOutRingMs = MutableStateFlow(0)
     val activeOutRingMs: StateFlow<Int> = _activeOutRingMs.asStateFlow()
 
@@ -4995,6 +5025,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     _lagP50Ms.value = latency.second
                     _activeBlockBudgetMs.value = AppAudioPreview.activeTierBlockMs()
                     _activeOutRingMs.value = AppAudioPreview.activeOutRingMs()
+                    // 停下之后留着最近一次的数：量手机延迟必须先停下变声。
+                    val voiceMs = AppAudioPreview.voiceDelayMs()
+                    if (voiceMs > 0) _latencyMeter.update { if (it.voiceMs == voiceMs) it else it.copy(voiceMs = voiceMs) }
                 }
                 com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.updateSessionRuntimeFlags(
                     earbackEnabled = _earbackEnabled.value,

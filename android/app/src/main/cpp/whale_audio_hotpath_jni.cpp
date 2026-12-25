@@ -10,6 +10,7 @@
 
 #include "whale_audio_hotpath.hpp"
 #include "whale_jni_arrays.hpp"
+#include "whale_loopback_meter.hpp"
 #include "whale_uvb_blend.hpp"
 #include "whale_voice_index.hpp"
 
@@ -227,5 +228,34 @@ Java_com_rvc_app_nativeengine_VoiceIndexKernel_nativeMix(
     for (int i = 0; i < count; ++i) {
         whale_index::mixRow(index, to.get() + (static_cast<std::int64_t>(first) + i) * index.dim, share[i]);
     }
+    return kDone;
+}
+
+// T-142：声学回环。不在实时线程上用，工作区由 Kotlin 给一块直接缓冲区。
+extern "C" JNIEXPORT jint JNICALL
+Java_com_rvc_app_nativeengine_LoopbackKernel_nativeTone(JNIEnv* env, jobject, jfloatArray out, jfloat level) {
+    const jsize samples = lengthOf(env, out);
+    if (samples != whale_loopback::kToneSamples) return kRejected;
+    const BorrowedFloats to(env, out, 0);
+    return whale_loopback::tone(to.get(), samples, level) ? kDone : kRejected;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_rvc_app_nativeengine_LoopbackKernel_nativeFind(
+    JNIEnv* env, jobject, jfloatArray recording, jint count, jobject scratch, jfloatArray heard) {
+    constexpr jlong kScratchBytes = static_cast<jlong>(whale_loopback::kScratch) * static_cast<jlong>(sizeof(float));
+    if (scratch == nullptr || count < 0 || count > lengthOf(env, recording) || lengthOf(env, heard) != 4 ||
+        env->GetDirectBufferCapacity(scratch) < kScratchBytes) {
+        return kRejected;
+    }
+    auto* work = static_cast<float*>(env->GetDirectBufferAddress(scratch));
+    {
+        const BorrowedFloats from(env, recording, JNI_ABORT);
+        if (!whale_loopback::load(from.get(), count, work)) return kRejected;
+    }
+    whale_loopback::Heard found;
+    if (!whale_loopback::search(work, count, found)) return kRejected;
+    const jfloat values[4] = {found.at, found.likeness, found.lead, static_cast<float>(found.spread)};
+    env->SetFloatArrayRegion(heard, 0, 4, values);
     return kDone;
 }
