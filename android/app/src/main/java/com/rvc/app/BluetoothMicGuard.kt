@@ -158,19 +158,19 @@ internal class BluetoothMicGuard {
         private const val PER_MS = 48
 
         /** 刚开录 / 刚连上蓝牙，一直没出过声：多久算「没声音」。 */
-        const val FIRST_LOOK = 600 * PER_MS
+        const val FIRST_LOOK = MicTiming.BT_FIRST_LOOK_MS * PER_MS
         /** 刚才还有声音的：停久一点再看，正常说话的停顿不算。 */
-        const val AFTER_SOUND = 2_000 * PER_MS
+        const val AFTER_SOUND = MicTiming.BT_AFTER_SOUND_MS * PER_MS
         /** 重开之后给它一点启动时间。 */
-        const val AFTER_RETAKE = 1_200 * PER_MS
-        const val LOOK_AGAIN = 1_000 * PER_MS
+        const val AFTER_RETAKE = MicTiming.BT_AFTER_RETAKE_MS * PER_MS
+        const val LOOK_AGAIN = MicTiming.BT_LOOK_AGAIN_MS * PER_MS
         /** 刚才还有声音，全零持续这么久、又没有别的解释。 */
-        const val UNEXPLAINED = 3_000 * PER_MS
+        const val UNEXPLAINED = MicTiming.BT_UNEXPLAINED_MS * PER_MS
         /** 累计出声这么久，才算这一路麦克风是好的。 */
         const val SETTLED = 500 * PER_MS
-        const val MAX_RETAKES = 2
+        const val MAX_RETAKES = MicTiming.BT_RETAKES
         /** 连上蓝牙之后总共最多重开这么多次，时好时坏的设备也不会没完没了地重开。 */
-        const val MAX_RETAKES_PER_CONNECT = 6
+        const val MAX_RETAKES_PER_CONNECT = MicTiming.BT_RETAKES_PER_CONNECT
         private const val MAX_COUNT = Int.MAX_VALUE / 2
 
         private const val IN_CALL = 1

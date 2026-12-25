@@ -139,6 +139,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val latency = _latencyMeter.value
         append("- 声学回环: ").append(latency.reading?.describe() ?: "还没量过")
             .append(if (latency.voiceMs > 0) "；变声本身 ${latency.voiceMs} ms（按最近一次变声的用时算，不是用声音量的）" else "").append('\n')
+        append("- 其他应用怎么录音: ")
+            .append(micSightings.describe(RomAdaptationHelper.classify(android.os.Build.MANUFACTURER, android.os.Build.BRAND))).append('\n')
         append("- 当前通道状态: halActive=").append(_halActive.value)
             .append(" injectMode=").append(_injectMode.value.name)
             .append(" injectRunning=").append(_injectRunning.value)
@@ -4660,6 +4662,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile private var arbiterSawTargets = false
     /** T-130：连发语音时缓一缓再接管；[takeoverHeld] = 正缓着，提示只弹一次。 */
     private val takeoverHold = InjectTakeoverHold()
+    /** T-142：上次在录的应用停录后，通道再留多久（[AppCaptureTable]）。 */
+    @Volatile private var arbiterKeepMs = InjectArbiter.DEFAULT_GRACE_MS
+    private val micSightings = MicSightings()
     @Volatile private var takeoverHeld = false
 
     private fun phoneInCallMode(): Boolean {
@@ -4694,6 +4699,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         arbiterSawTargets = targets.isNotEmpty()
         val uptimeMs = android.os.SystemClock.elapsedRealtime()
         takeoverHold.observe(targets, uptimeMs)
+        if (targets.isNotEmpty()) arbiterKeepMs = AppCaptureTable.keepMs(targets.map { it.pkg })
+        micSightings.observe(targets, inCall = targets.isNotEmpty() && phoneInCallMode(), uptimeMs)
         _injectTargetsLive.value = targets.map {
             it.pkg.ifEmpty { "uid=${it.uid}" } + "（${it.src}）"
         }
@@ -4708,6 +4715,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             openUids = arbiterTargetUids.toSet(),
             nowMs = System.currentTimeMillis(),
             lastActiveMs = lastActiveMs,
+            graceMs = arbiterKeepMs,
             userOwned = open && !arbiterOwnsInjection,
             routedByUid = VirtualMicEngine.currentMode == InjectMode.SHIZUKU,
         )
@@ -4726,6 +4734,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         takeoverHeld = false
         when (action) {
             is InjectArbiter.Action.Open -> {
+                micSightings.onTakeover(targets)
                 if (open) {
                     // 目标换了音频源：先撤再建（策略槽位只有一个，必须让位）
                     debugLog("[arbiter] ${action.reason} → 重建注入 presets=${action.presets}")
@@ -4753,7 +4762,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
         // 【性能 P8】仲裁器开着注入、目标已停：告诉调度器冷却何时到期，到点补读一次以便按时关闭。
         if (targets.isEmpty() && VirtualMicEngine.isRunning() && arbiterOwnsInjection) {
-            (lastActiveMs + InjectArbiter.DEFAULT_GRACE_MS - System.currentTimeMillis()).coerceAtLeast(0L)
+            (lastActiveMs + arbiterKeepMs - System.currentTimeMillis()).coerceAtLeast(0L)
         } else {
             InjectArbiterPacer.NO_CLOSE_DUE
         }

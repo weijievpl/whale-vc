@@ -269,8 +269,9 @@ object InjectArbiter {
     /**
      * 目标停止后的冷却时间，与 [InjectTakeoverHold.WINDOW_MS] 同长：连发语音两条之间常隔好几秒，
      * 注入一直留着，下一条从第一个字起就是变声，也不用在它录音时临时接管。
+     * 这是没有专门记录的应用用的；各应用留多久见 [AppCaptureTable]。
      */
-    const val DEFAULT_GRACE_MS = InjectTakeoverHold.WINDOW_MS
+    const val DEFAULT_GRACE_MS = MicTiming.KEEP_MS
 
     /** 轮询周期。1 秒足够跟上"微信点按住说话"这种秒级动作，又不至于吃 CPU。 */
     const val POLL_MS = 1000L
