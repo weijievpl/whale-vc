@@ -47,9 +47,9 @@ internal class InjectTakeoverHold(private val windowMs: Long = WINDOW_MS) {
 
     companion object {
         /** 停录后多久之内再开录算「连发」。 */
-        const val WINDOW_MS = 10_000L
+        const val WINDOW_MS = MicTiming.CALL_HOLD_MS
         /** 等的时候多久再看一次：通话模式一退出就能尽快接管。 */
-        const val RECHECK_MS = 1_000L
+        const val RECHECK_MS = MicTiming.CALL_RECHECK_MS
         const val NOTICE = "目标 App 刚录完又进入通话模式，需要等几秒再接管，免得打断它录音；这期间是原声"
     }
 }
