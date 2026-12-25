@@ -119,6 +119,19 @@ class RoomToneGateTest {
         }
     }
 
+    /** 省电档一块 500 ms，按 60 ms 一段排不满：块尾 40 ms 才开始、没比底噪响多少的轻哼也要听到。 */
+    @Test fun aSoftHumInTheLastMomentOfABlockIsHeard() {
+        val n = Tier.POWER_SAVE.blockSamples
+        val b = 6 * second / n + 2
+        val lead = 40 * 48
+        val hum = FloatArray(lead + n) { i ->
+            val p = 2 * PI * 180 * i / second
+            (.009 * (sin(p) + .5 * sin(2 * p)) * minOf(i / 480.0, 1.0)).toFloat()
+        }
+        val skipped = hear(fan((b + 2) * n, .03f).mix(0, talk(3 * second, .3f)).mix((b + 1) * n - lead, hum), Tier.POWER_SAVE)
+        assertEquals(listOf(true, false, false), skipped.subList(b - 1, b + 2))
+    }
+
     @Test fun heldNotesHumsHushesAndWhispersAreNeverTakenForTheRoom() {
         val intro = whole(5)
         fun after(what: String, sound: FloatArray) {
@@ -212,10 +225,10 @@ class RoomToneGateTest {
         }
         assertTrue(engine.contains("            speechGate.reset()\n            roomGate?.reset()\n"))
         val silence = engine.substringAfter("    private fun emitSilence(").substringBefore("telemetry?.recordBlock(")
-        assertTrue(silence.contains("fadeSamples = if (room) XF else NativeSola.SILENCE_FADE_SAMPLES,") && silence.contains("wakingFromRoom = room\n"))
+        assertTrue(silence.contains("fadeSamples = if (room) XF else NativeSola.SILENCE_FADE_SAMPLES,") && silence.contains("if (room) wakingFromRoom = true\n"))
         val emit = engine.substringAfter("    private fun emit(").substringBefore("\n    }\n")
         val fade = emit.indexOf("if (tail == null) NativeSola.fadeInFromSilence(output, NativeSola.SILENCE_FADE_SAMPLES)")
-        assertTrue("淡入在后级之前", fade > emit.indexOf("val output = spliced.pcm") && fade < emit.indexOf("swapFade.finish("))
+        assertTrue("淡入在换真声之后、其余后级之前", fade > emit.indexOf("uvbBlend.blend(") && fade < emit.indexOf("smoothedGain.applyBlock("))
     }
 
     @Test fun itIsOnByDefaultWithASwitchForComparison() {

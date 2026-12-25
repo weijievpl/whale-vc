@@ -161,8 +161,10 @@ internal class RoomToneGate(private val blockFrames: Int, aheadFrames: Int = 0) 
     private fun periodicity(): Double {
         val size = WINDOW / STEP
         var best = 0.0
-        var from = 0
-        while (from + size <= slow.size) {
+        // 从块尾往前排：开口常在块尾，最后几十毫秒一定要听到；块头不够一段时，和后一段重叠。
+        var to = slow.size
+        while (to > 0) {
+            val from = max(0, to - size)
             var mean = 0.0
             for (i in from until from + size) mean += slow[i]
             mean /= size
@@ -181,7 +183,7 @@ internal class RoomToneGate(private val blockFrames: Int, aheadFrames: Int = 0) 
                 val scale = sqrt(max(head, 0.0) * max(tail, 0.0))
                 if (scale > 1e-12) best = max(best, dot / scale)
             }
-            from += size
+            to -= size
         }
         return best
     }

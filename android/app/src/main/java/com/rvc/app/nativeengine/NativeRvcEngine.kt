@@ -2384,17 +2384,17 @@ class NativeRvcEngine(
         }
         prevTail = spliced.nextTail
         val output = spliced.pcm
-        // T-140：前面是零，这一块开头是底噪，直接接上会有一点「咔」。
-        if (wakingFromRoom) {
-            wakingFromRoom = false
-            if (tail == null) NativeSola.fadeInFromSilence(output, NativeSola.SILENCE_FADE_SAMPLES)
-        }
         // T-133：滑杆在 0 且上一块也没偏移时完全跳过，输出与没有这个功能时逐点相同。
         val formant = formantSt != 0f || formantShifter.active
         // T-116 P2-A4：先把本块自己的声音走完全部后级，再和旧角色的成品尾音淡化——旧尾音不会再过一遍增益 / C3 / 机架。
         swapFade.finish(output, ownsFade = applyHotSwapTransition && generator === activeGenerator) {
             // T-134 ①：最先换：后面的音量包络、共振峰和机架对两种声音一视同仁。
             uvbBlend.blend(output, yFit, blockSamples + spliced.shift, realVoice)
+            // T-140：前面是零，这一块开头是底噪，直接接上会有一点「咔」。
+            if (wakingFromRoom) {
+                wakingFromRoom = false
+                if (tail == null) NativeSola.fadeInFromSilence(output, NativeSola.SILENCE_FADE_SAMPLES)
+            }
             // RMS 包络混合在合成线程、交给 onOutput 之前完成；rmsMix ≥ 0.999 时为零运算直通。
             // T-107 A2：两条路径都用合成线程自有缓冲，每块零分配；平滑增益只在实验开关 + A4 对齐时走，
             // 旁路、静音与换角色时从 0 dB 重新接入（T-116 P2-A2）。
@@ -2457,7 +2457,7 @@ class NativeRvcEngine(
                         fadeSamples = if (room) XF else NativeSola.SILENCE_FADE_SAMPLES,
                         into = silenceBuf,
                     )
-                    wakingFromRoom = room
+                    if (room) wakingFromRoom = true
                     prevTail = null
                     sola.reset()
                     formantShifter.reset()
