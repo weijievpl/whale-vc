@@ -1142,6 +1142,9 @@ private fun AcousticTuningSwitches() {
     var transientGuard by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_TRANSIENT, true))
     }
+    var octaveEar by remember {
+        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_OCTAVE_EAR, true))
+    }
     var roomGate by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_ROOM_GATE, true))
     }
@@ -1200,6 +1203,15 @@ private fun AcousticTuningSwitches() {
         onCheckedChange = { on ->
             f0Refine = on
             prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_F0_REFINE, on).apply()
+        },
+    )
+    SettingsSwitchRow(
+        title = "八度跳变听原声",
+        subtitle = if (octaveEar) "音高突然差一个八度时，先听原声是不是真的跳了再决定改不改，下次开启变声生效" else "对照：只看前后几帧的多数（旧行为）",
+        checked = octaveEar,
+        onCheckedChange = { on ->
+            octaveEar = on
+            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_OCTAVE_EAR, on).apply()
         },
     )
     SettingsSwitchRow(
