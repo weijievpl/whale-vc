@@ -1142,6 +1142,9 @@ private fun AcousticTuningSwitches() {
     var transientGuard by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_TRANSIENT, true))
     }
+    var roomGate by remember {
+        mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_ROOM_GATE, true))
+    }
     SettingsSwitchRow(
         title = "播放端拐点限幅",
         subtitle = if (kneeLimiter) "−3dBFS 以下完全透明，只压过响的部分，即时生效" else "对照：全程 tanh 软削（旧行为）",
@@ -1296,6 +1299,15 @@ private fun AcousticTuningSwitches() {
         onCheckedChange = { on ->
             transientGuard = on
             prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_TRANSIENT, on).apply()
+        },
+    )
+    SettingsSwitchRow(
+        title = "停顿时停算",
+        subtitle = if (roomGate) "停顿里只剩风扇、空调这类平稳底噪时不跑模型，一有人声就恢复，下次开启变声生效" else "对照：几乎没有声音时才停（旧行为）",
+        checked = roomGate,
+        onCheckedChange = { on ->
+            roomGate = on
+            prefs.edit().putBoolean(com.rvc.app.audio.AcousticTuning.KEY_ROOM_GATE, on).apply()
         },
         last = true,
     )

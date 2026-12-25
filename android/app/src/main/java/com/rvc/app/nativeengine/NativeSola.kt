@@ -210,6 +210,12 @@ internal class NativeSola(
             return dot / sqrt(ea * eb)
         }
 
+        /** T-140：静音之后的第一块从零起步，前 [samples] 个样本淡入，其余不动。 */
+        fun fadeInFromSilence(output: FloatArray, samples: Int) {
+            val count = minOf(output.size, samples)
+            for (i in 0 until count) output[i] *= (0.5 - 0.5 * cos(PI * (i + 0.5) / count)).toFloat()
+        }
+
         /** Fade the pending model lookahead into exact zero; unused output samples stay silent. */
         fun fadeOutToSilence(
             previousTail: FloatArray?,

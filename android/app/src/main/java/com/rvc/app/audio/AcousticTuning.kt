@@ -54,6 +54,9 @@ object AcousticTuning {
     /** T-134 ①：清辅音与呼吸的高频换成说话人自己的（实验，默认关），下一块生效。 */
     const val KEY_UVB = "acoustic_uvb"
 
+    /** T-140 #13：停顿里只剩平稳底噪时不跑模型（关 = 只有安静到几乎没声音才停）。 */
+    const val KEY_ROOM_GATE = "acoustic_room_gate"
+
     const val FCPE_THRESHOLD_STRICT = 0.02f
     const val FCPE_THRESHOLD_LEGACY = 0.006f
 
@@ -73,6 +76,8 @@ object AcousticTuning {
         val transientGuard: Boolean = true,
         /** T-107 A2：dB 域平滑包络增益（默认关；只在 A4 对齐开启时生效）。 */
         val envelopeSmooth: Boolean = false,
+        /** T-140 #13：认出平稳底噪就不推理。 */
+        val roomGate: Boolean = true,
     ) {
         val fcpeThreshold: Float get() = if (fcpeStrict) FCPE_THRESHOLD_STRICT else FCPE_THRESHOLD_LEGACY
     }
@@ -120,6 +125,7 @@ object AcousticTuning {
         append(" | C3 共振峰偏移=").append(formantLabel(formantSt, switches.formantShift))
         append(" | D1 动态磨合=").append(if (switches.tracker) trackerLabel.ifBlank { "开" } else "关")
         append(" | D2 语气保留=").append(if (switches.prosody) prosodyLabel.ifBlank { "开" } else "关（对照）")
+        append(" | 底噪停算=").append(if (switches.roomGate) "开" else "关（对照）")
         append(" | E05 输出重采样=").append(if (cubicResample) "三次插值" else "线性插值（对照）")
         if (hotPath.isNotBlank()) append(" | 数值热路径=").append(hotPath)
         if (longContext.isNotBlank()) append(" | 高音质档=").append(longContext)
