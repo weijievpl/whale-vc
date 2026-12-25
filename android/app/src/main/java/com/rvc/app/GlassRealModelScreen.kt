@@ -683,7 +683,7 @@ internal fun GlassRealModelScreen(
                                         on = listening != null,
                                         description = if (listening != null) "停止试听：${entry.name}" else "${source.note}：${entry.name}",
                                         state = if (listening == null) "未试听" else if (listening.playing) "试听中" else "正在加载试听",
-                                        motion = if (listening != null) VoiceMotion.Clip(BuiltinPreviewPlayer::progress) else VoiceMotion.Rest,
+                                        motion = if (listening != null) VoiceMotion.Clip { BuiltinPreviewPlayer.progress() } else VoiceMotion.Rest,
                                         onClick = { BuiltinPreviewPlayer.toggle(context, entry.id, url) { message -> vm.postNotice(message) } },
                                     )
                                 }

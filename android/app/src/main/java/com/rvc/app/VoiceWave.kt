@@ -64,8 +64,8 @@ internal object VoiceWave {
     private const val GRAIN = 97
 
     private fun mix(h: Int): Int {
-        var x = h * -0x61c88647
-        x = (x xor (x ushr 15)) * -0x7a143589
+        var x = h * -1_640_531_527
+        x = (x xor (x ushr 15)) * -2_048_144_777
         return x xor (x ushr 13)
     }
 
