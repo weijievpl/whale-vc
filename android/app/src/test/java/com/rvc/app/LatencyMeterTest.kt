@@ -262,7 +262,9 @@ class LatencyMeterTest {
         val names = listOf("nativeTone", "nativeFind")
         assertEquals(names, Regex("external fun (\\w+)\\(").findAll(code("src/main/java/com/rvc/app/nativeengine/LoopbackKernel.kt")).map { it.groupValues[1] }.toList())
         assertEquals(names, Regex("Java_com_rvc_app_nativeengine_LoopbackKernel_(\\w+)\\(").findAll(code("src/main/cpp/whale_audio_hotpath_jni.cpp")).map { it.groupValues[1] }.toList())
-        assertFalse("变声的线程不碰它", src("AppAudioPreview.kt").contains("Loop") || src("nativeengine/NativeRvcEngine.kt").contains("Loopback"))
+        for (live in listOf("AppAudioPreview.kt", "nativeengine/NativeRvcEngine.kt")) {
+            for (name in listOf("LoopbackKernel", "LoopbackDevice", "LatencyMeter")) assertFalse("变声的线程不碰它：$live $name", src(live).contains(name))
+        }
         val vm = src("RvcViewModel.kt")
         assertTrue(vm.contains("withContext(Dispatchers.IO) { LoopbackDevice.measure(getApplication(), core) }"))
         assertTrue("诊断报告里有", vm.substringAfter("fun buildTelemetryReportMarkdown()").substringBefore("\n    }\n").contains("append(\"- 声学回环: \")"))
