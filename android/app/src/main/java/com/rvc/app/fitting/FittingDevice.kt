@@ -125,7 +125,7 @@ internal class FittingDevice(
 
     companion object {
         const val VOICE_RUNNING = "正在实时变声，先停下来再试"
-        const val LEAVING = "试衣间还在收尾，等一下再试"
+        const val LEAVING = "上一次试听还在收尾，等一下再试"
         const val GONE = "这个音色已经不在了，换一个试试"
         const val PATCHY = "有一小段没算出来，再点一次试试"
         private const val RACK_FRAMES = 4_096

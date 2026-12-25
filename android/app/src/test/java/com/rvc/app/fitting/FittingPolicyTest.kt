@@ -80,15 +80,24 @@ class FittingPolicyTest {
         assertNull("没有人声就不猜", FittingPolicy.pitchOf(FloatArray(48_000)))
     }
 
+    /** 换走音色时参数会一起存下：那份和默认值一样的存档不是人选的，不能挡住按声音对音调。 */
+    @Test fun aSavedDefaultIsNotAChoice() {
+        val hinted = ModelPreset.DEFAULT.copy(key = 4, source = "filename")
+        assertEquals("只是路过存下的", 6, FittingPolicy.startingPitch(4, false, hinted, null, 6))
+        assertEquals("亲手选了正好等于默认的值", 4, FittingPolicy.startingPitch(4, true, hinted, null, 6))
+        assertEquals("存着别的值，必是调过", 9, FittingPolicy.startingPitch(9, false, hinted, 7, 6))
+        assertEquals("亲手选的比声纹大", 0, FittingPolicy.startingPitch(0, true, hinted, 7, 6))
+    }
+
     /** 和真正选用这个音色时同一个次序；拿这段录音来算，只在没标定过声纹时。 */
     @Test fun theStartingPitchFollowsTheSameOrderAsChoosingTheVoice() {
         val hinted = ModelPreset.DEFAULT.copy(key = 4, source = "filename")
         val mine = hinted.copy(key = 9, source = "user")
-        assertEquals("手动调过的最大", 2, FittingPolicy.startingPitch(2, mine, 7, 6))
-        assertEquals(9, FittingPolicy.startingPitch(null, mine, 7, 6))
-        assertEquals(7, FittingPolicy.startingPitch(null, hinted, 7, 6))
-        assertEquals(6, FittingPolicy.startingPitch(null, hinted, null, 6))
-        assertEquals("模型没有参考音高", 4, FittingPolicy.startingPitch(null, hinted, null, null))
+        assertEquals("手动调过的最大", 2, FittingPolicy.startingPitch(2, false, mine, 7, 6))
+        assertEquals(9, FittingPolicy.startingPitch(null, false, mine, 7, 6))
+        assertEquals(7, FittingPolicy.startingPitch(null, false, hinted, 7, 6))
+        assertEquals(6, FittingPolicy.startingPitch(null, false, hinted, null, 6))
+        assertEquals("模型没有参考音高", 4, FittingPolicy.startingPitch(null, false, hinted, null, null))
         assertEquals(12, ModelVoiceCard.pitchTo(110f, 220f))
         assertNull(ModelVoiceCard.pitchTo(null, 220f))
         assertNull(ModelVoiceCard.pitchTo(110f, null))

@@ -2,7 +2,6 @@ package com.rvc.app
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -30,39 +29,7 @@ class ExperiencePoliciesTest {
         assertEquals(SmartImportKind.ZIP, SmartImportRoute.classify(null))
     }
 
-    @Test fun settingsRoundTripPolicyCoversAllSettingsPermissionFlows() {
-        assertTrue(PermissionSettingsPolicy.requiresResume(RequiredPermission.BACKGROUND_UNRESTRICTED, 35))
-        assertTrue(PermissionSettingsPolicy.requiresResume(RequiredPermission.ALL_FILES, 33))
-        assertFalse(PermissionSettingsPolicy.requiresResume(RequiredPermission.ALL_FILES, 32))
-        assertTrue(PermissionSettingsPolicy.requiresResume(RequiredPermission.OVERLAY, 29))
-        assertFalse(PermissionSettingsPolicy.requiresResume(RequiredPermission.MICROPHONE, 35))
-    }
-
-    @Test fun permissionGateRequiresAllFourAndReportsMissingCountAndNextItem() {
-        val all = PermissionSnapshot.of(true, true, true, true, 35, true)
-        assertTrue(all.allRequiredGranted()); assertEquals(0, all.missingCount()); assertNull(all.nextMissing())
-        val permissions = listOf(
-            RequiredPermission.MICROPHONE to { m: Boolean -> PermissionSnapshot.of(m, true, true, true, 35, true) },
-            RequiredPermission.ALL_FILES to { m: Boolean -> PermissionSnapshot.of(true, m, true, true, 35, true) },
-            RequiredPermission.BACKGROUND_UNRESTRICTED to { m: Boolean -> PermissionSnapshot.of(true, true, m, true, 35, true) },
-            RequiredPermission.NOTIFICATIONS to { m: Boolean -> PermissionSnapshot.of(true, true, true, m, 35, true) },
-        )
-        permissions.forEach { (expected, make) ->
-            val snapshot = make(false)
-            assertFalse(snapshot.allRequiredGranted())
-            assertEquals(1, snapshot.missingCount())
-            assertEquals(expected, snapshot.nextMissing())
-        }
-        val allMissing=PermissionSnapshot.of(false,false,false,false,35,false)
-        assertEquals(4,allMissing.missingCount())
-        assertEquals(RequiredPermission.MICROPHONE,allMissing.nextMissing())
-        // 审查 F01：悬浮窗只服务灵动岛，拒绝它不阻断进入主页。
-        assertTrue(PermissionSnapshot.of(true,true,true,true,35,false).allRequiredGranted())
-    }
-
-    @Test fun notificationsAreAutoGrantedBelowAndroid13AndStoppedFeatureErrorsAreSuppressed() {
-        val legacy = PermissionSnapshot.of(true, true, true, false, 32)
-        assertTrue(legacy.allRequiredGranted())
+    @Test fun stoppedFeatureErrorsAreSuppressed() {
         assertFalse(NativeFailurePolicy.suppressFeatureFailure(running = true, rejected = false))
         assertTrue(NativeFailurePolicy.suppressFeatureFailure(running = false, rejected = false))
         assertTrue(NativeFailurePolicy.suppressFeatureFailure(running = true, rejected = true))

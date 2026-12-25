@@ -173,7 +173,7 @@ fun GlassUiGallery(onClose: () -> Unit, onSelectTheme: (skin: String, mode: Stri
                 GlassSwitch(on = true, onChange = { _ -> /* Gallery 仅展示样式 */ })
             }
         }
-        Text("长按/多击设置版本号进入调试页，再点 UI Gallery 返回本页。", fontSize = 12.sp, color = GlassPalette.Ink2)
+        Text("从「设置 → 开发者选项」打开调试页，再点 UI Gallery 返回本页。", fontSize = 12.sp, color = GlassPalette.Ink2)
         Text("‹ 返回调试", color = GlassPalette.Primary, fontSize = 14.sp, modifier = Modifier.clickable(role = Role.Button, onClick = onClose))
     }
 }

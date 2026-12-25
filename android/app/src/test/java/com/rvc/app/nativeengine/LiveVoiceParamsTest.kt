@@ -142,9 +142,11 @@ class LiveVoiceParamsTest {
 
     @Test fun voiceSlidersUpdateLiveInsteadOfStoppingPreview() {
         val vm = src("com/rvc/app/RvcViewModel.kt")
-        listOf("Key", "Rms", "Idx", "Prot", "Formant").forEach { name ->
+        listOf("Rms", "Idx", "Prot", "Formant").forEach { name ->
             assertTrue(name, vm.contains("fun setDebug$name(v: String) { _debug$name.value = v; persistParams(); onVoiceParamsChanged() }"))
         }
+        val key = vm.substringAfter("fun setDebugKey(v: String) {").substringBefore("}\n")
+        assertTrue("音调多记一笔「亲手定过」，其余同一个次序", key.trim().startsWith("_debugKey.value = v;") && key.trim().endsWith("persistParams(); onVoiceParamsChanged()"))
         val live = vm.substringAfter("private fun onVoiceParamsChanged()").substringBefore("private fun onParamsChanged()")
         assertTrue(live.contains("AppAudioPreview.updateLiveParams("))
         assertFalse(live.contains("AppAudioPreview.stop()"))

@@ -69,7 +69,7 @@ class LayoutRhythmGuardTest {
             "GlassModelLibrary.kt" to listOf("\"\$percent%\"", "\"\${task.percent}\"", "task.detail,"),
             "GlassSettingsScreen.kt" to listOf("text = words ?: idle,", "text = valueLabel,"),
             "GlassOfflineConvert.kt" to listOf("text = reelEnd,", "text = detail,", "text = notes.joinToString(", "BusHomeCopy.paramsLine("),
-            "FittingRoomSheet.kt" to listOf("FittingCopy.listening(", "FittingCopy.status("),
+            "FittingRoomSheet.kt" to listOf("FittingCopy.listening(", "FittingCopy.status(", "words ?: \"正在处理…\""),
             "UpdateRow.kt" to listOf("\"下载中 \${"),
         )
         for ((file, markers) in sites) {
@@ -262,12 +262,4 @@ class LayoutRhythmGuardTest {
         assertTrue("检查更新整行可点：先可点、后留白", height >= 0 && click > height && update.indexOf(".padding(vertical = 16.dp)", click) > click)
     }
 
-    @Test fun onboardingShowsOnePrimaryButtonAndNoDeadOne() {
-        val page = src("OnboardingScreen.kt")
-        val authorize = callAround(page, "\"逐项授权", "WhaleButton(")
-        val enter = callAround(page, "\"进入鲸变\" else", "WhaleButton(")
-        assertTrue(authorize.contains("style = if (missing > 0) WhaleButtonStyle.PRIMARY else WhaleButtonStyle.SECONDARY,") && authorize.contains("enabled = missing > 0,"))
-        assertTrue("没授完时如实置灰，不再是点了没反应的主按钮",
-            enter.contains("style = if (missing == 0) WhaleButtonStyle.PRIMARY else WhaleButtonStyle.SECONDARY,") && enter.contains("enabled = missing == 0,"))
-    }
 }

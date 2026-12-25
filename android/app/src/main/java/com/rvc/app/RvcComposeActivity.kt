@@ -306,36 +306,6 @@ private fun RvcApp() {
         LocalNavigationEventDispatcherOwner provides navOwner,
         LocalDensity provides compactDensity,
     ) {
-        // 首次启动引导（只显示一次；prefs onboarded）
-        val _prefs = AppPrefs.main(androidx.compose.ui.platform.LocalContext.current)
-        var onboarded by androidx.compose.runtime.remember {
-            androidx.compose.runtime.mutableStateOf(_prefs.getBoolean("onboarded", false))
-        }
-        var requiredPermissions by androidx.compose.runtime.remember {
-            androidx.compose.runtime.mutableStateOf(PermissionGate.snapshot(_actCtx))
-        }
-        val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-        androidx.compose.runtime.DisposableEffect(lifecycleOwner, _actCtx) {
-            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-                if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) requiredPermissions = PermissionGate.snapshot(_actCtx)
-            }
-            lifecycleOwner.lifecycle.addObserver(observer)
-            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-        }
-        val auditBypass = BuildConfig.DEBUG && UiAuditController.isActive()
-        if (!auditBypass && (!onboarded || !requiredPermissions.allRequiredGranted())) {
-            OnboardingScreen(
-                onSnapshotChanged = { requiredPermissions = it },
-                onDone = {
-                    if (PermissionGate.snapshot(_actCtx).allRequiredGranted()) {
-                        _prefs.edit().putBoolean("onboarded", true).apply()
-                        onboarded = true
-                        requiredPermissions = PermissionGate.snapshot(_actCtx)
-                    }
-                },
-            )
-            return@CompositionLocalProvider
-        }
         if (showDebug) {
             DebugScreen(
                 onClose = { showDebug = false },

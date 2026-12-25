@@ -92,7 +92,7 @@ class DenoiseLevelTest {
 
     @Test fun oneTapDownloadBringsTheAiModelButNeverFailsBecauseOfIt() {
         val oneTap = src("RvcViewModel.kt").substringAfter("fun downloadAllRequiredBaseModels() {").substringBefore("\n    }\n")
-        val required = oneTap.indexOf("success = success && ok")
+        val required = oneTap.indexOf("val success = withContext(Dispatchers.IO) {")
         val extra = oneTap.indexOf("val denoiseReady = !success || denoise.fetch()")
         assertTrue("先下必备的两个，再取这个小的", required in 0 until extra)
         assertFalse("AI 降噪拿不到不算失败", oneTap.substring(extra).contains("success = "))

@@ -34,7 +34,7 @@ import top.yukonga.miuix.kmp.basic.TopAppBar
  *
  * 只放测试相关:动作按钮 + 延迟显示 + 日志流。
  * 参数面板已移回首页「变声」(测试动作仍读取首页设置的参数,状态共用)。
- * 入口:设置页版本号 5 连击;返回(back/左上箭头)即退出并重置计数。
+ * 入口:设置页的开发者选项;返回(back/左上箭头)即退出。
  */
 @Composable
 fun DebugScreen(

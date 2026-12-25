@@ -109,6 +109,35 @@ class FittingRoomTest {
         assertEquals("原声一字不改", "play 1", stage.log.last())
     }
 
+    /** 还缺文件或音色时先录下来，补齐之后同一段接着变，不用重说。 */
+    @Test fun aTakeCanWaitForItsVoice() {
+        val stage = FakeStage()
+        val room = room(stage)
+        room.record(null)
+        assertEquals("不去开引擎", listOf("record", "tidy"), stage.log.toList())
+        assertEquals(FittingStep.READY, room.state.value.step)
+        assertNull(room.state.value.look)
+        room.playOriginal()
+        assertEquals("等的时候能先听原声", "play 1", stage.log.last())
+        room.tryOn(room.lookOf("a"))
+        assertEquals("音调照样按这段录音对准", 5, room.state.value.look?.pitch)
+        assertEquals("没有再录一次", 1, stage.count("record"))
+        assertEquals("play 5", stage.log.last())
+    }
+
+    @Test fun startingOverKeepsTheVoiceButNotTheTake() {
+        val stage = FakeStage()
+        val room = room(stage)
+        room.record("b")
+        room.forgetTake()
+        assertEquals(FittingStep.EMPTY, room.state.value.step)
+        assertEquals("b", room.state.value.look?.voice)
+        assertNull(room.state.value.sample)
+        assertEquals("自己不会去录，等人按下按钮", 1, stage.count("record"))
+        room.playOriginal()
+        assertEquals("旧录音已经没了", 1, stage.count("play"))
+    }
+
     @Test fun comparingBackAndForthNeverRendersTwice() {
         val stage = FakeStage()
         val room = room(stage)

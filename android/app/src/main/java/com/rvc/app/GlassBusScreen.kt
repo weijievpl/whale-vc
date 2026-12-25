@@ -125,7 +125,6 @@ fun GlassBusScreen(
     val engineStartError by vm.engineStartError.collectAsStateWithLifecycle()
     val tierPref by vm.nativeTierSetting.collectAsStateWithLifecycle()
     var showVoiceParams by remember(currentRoleId) { mutableStateOf(false) }
-    var showFitting by remember { mutableStateOf(false) }
     // 首屏只留现在用谁、听自己、开始停止和两支滑杆；其余收在「更多」里，默认不展开。
     var more by rememberSaveable { mutableStateOf(false) }
 
@@ -402,12 +401,12 @@ fun GlassBusScreen(
                                 }
 
                                 // ---- 没开变声时先录几秒听听自己；开着的时候用下面的耳返和回听 ----
-                                if (!running && !starting && curRole != null) {
+                                if (!running && !starting) {
                                     WhaleButton(
-                                        "听自己的变声",
+                                        FittingCopy.TITLE,
                                         onClick = {
                                             ReplayPlayer.stop()
-                                            showFitting = true
+                                            vm.openListening()
                                         },
                                         Modifier.fillMaxWidth(),
                                         tier = WhaleButtonTier.LARGE,
@@ -519,7 +518,7 @@ fun GlassBusScreen(
                                             .semantics { this.role = Role.Tab; this.selected = selected }
                                             .clickable {
                                                 haptics.picked(already = selected)
-                                                vm.setCurrentRole(role.modelId)
+                                                vm.pickVoice(role.modelId)
                                             }
                                             // 24dp 封面在 48dp 胶囊里上下各空 12dp，左侧同样空 12dp 才同心。
                                             .padding(start = 12.dp, end = 16.dp),
@@ -599,7 +598,6 @@ fun GlassBusScreen(
         }
     }
 
-    if (showFitting) FittingRoomSheet(vm) { showFitting = false }
     if (showVoiceParams && curRole != null) {
         VoiceParamsSheet(vm, curRole.name) { showVoiceParams = false }
     }

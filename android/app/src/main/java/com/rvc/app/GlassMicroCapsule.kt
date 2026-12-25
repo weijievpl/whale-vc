@@ -78,7 +78,7 @@ internal object AudioPanelTokens {
         // 【去 AI 味 G3】标题与说明只讲用户能感知的效果，不再写库名 / 采样率 / 回退策略。
         Card(AudioCardKey.SOUNDBOARD, "音效板", "点一下播放；变声时会混进你的声音里"),
         Card(AudioCardKey.DENOISE, "降噪与环境音", "压住底噪，说完话收干净，也能留一点环境音"),
-        Card(AudioCardKey.CALIBRATION, "声纹标定", "先录一段自己的声音，再让当前音色贴合你的音高"),
+        Card(AudioCardKey.CALIBRATION, "声纹标定", "平时用「听自己的变声」就够了。这里给想自己细调的人，音调以最后改的那次为准"),
         Card(AudioCardKey.VINYL, "伴奏", "跟着变声一起播放，音量单独调"),
         Card(AudioCardKey.SYSTEM_PLAYER, "系统播放器联动", "允许读取通知后，能在这里切歌"),
     )

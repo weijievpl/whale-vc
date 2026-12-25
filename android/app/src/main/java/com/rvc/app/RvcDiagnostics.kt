@@ -66,8 +66,7 @@ object RvcDiagnostics {
     }
 
     fun latestExitSummary(context: Context): String {
-        val file = File("/sdcard/RVC_UI_Audit/exit_info.txt")
-        return file.takeIf { it.isFile }?.readLines()?.firstOrNull()?.take(120) ?: "暂无历史退出记录"
+        return runCatching { File(context.filesDir, "exit_info.txt").readLines().firstOrNull()?.take(120) }.getOrNull() ?: "暂无历史退出记录"
     }
 
     fun exportBundle(context: Context): Boolean = runCatching {
@@ -75,7 +74,8 @@ object RvcDiagnostics {
         val zip = File(outDir, "rvc_diagnostics.zip")
         ZipOutputStream(zip.outputStream()).use { zos ->
             listOf("exit_info.txt", "last_crash.txt", "lifecycle_timeline.txt").forEach { name ->
-                val src = File("/sdcard/RVC_UI_Audit/$name")
+                // 私有目录那份每次都会写；手机存储里那份没给权限就写不进去。
+                val src = File(context.filesDir, name)
                 zos.putNextEntry(ZipEntry(name))
                 if (src.isFile) src.inputStream().use { it.copyTo(zos) }
                 zos.closeEntry()

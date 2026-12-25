@@ -46,7 +46,7 @@ class SettingsVisualGuardTest {
     @Test fun everyClickableExposesRoleAndTouchTarget() {
         val bareClickable = Regex("\\.clickable \\{").findAll(settings).count()
         assertEquals("没有不带角色的点击", 0, bareClickable)
-        for (header in listOf("photoOpen", "resourcesOpen", "developerUnlocked", "if (compact) null else open", "open")) {
+        for (header in listOf("photoOpen", "resourcesOpen", "developerUnlocked", "open")) {
             assertTrue("折叠头 $header 报告展开 / 收起", settings.contains("expanded = $header,"))
         }
         assertTrue(settings.contains("stateDescription = SettingsGeometry.expandState(developerSourceOpen)"))

@@ -68,12 +68,15 @@ import top.yukonga.miuix.kmp.basic.Text
 @Composable
 fun GlassVmicSheet(vm: RvcViewModel, onDismiss: () -> Unit) {
     WhaleSheet(title = "虚拟麦通道", onDismiss = onDismiss, scrollable = true) {
-        VmicSheetBody(vm)
+        VmicSheetBody(vm) {
+            onDismiss()
+            vm.openOtherAppsGuide()
+        }
     }
 }
 
 @Composable
-private fun VmicSheetBody(vm: RvcViewModel) {
+private fun VmicSheetBody(vm: RvcViewModel, onGuide: () -> Unit) {
     val injectRunning by vm.injectRunning.collectAsStateWithLifecycle()
     val injectMode by vm.injectMode.collectAsStateWithLifecycle()
     val injectOpening by vm.injectOpening.collectAsStateWithLifecycle()
@@ -141,6 +144,11 @@ private fun VmicSheetBody(vm: RvcViewModel) {
                     })
                 }
             }
+        }
+
+        // 还用不了时，给一条说得清步骤的路。
+        if (headline.tone == VmicChannelPolicy.Tone.WARN) {
+            WhaleButton("一步步设置", onGuide, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE, style = WhaleButtonStyle.PRIMARY)
         }
 
         // ===== 模式：Shizuku | Root | 仅试听（短标签分段，任何字号下都不截断） =====
