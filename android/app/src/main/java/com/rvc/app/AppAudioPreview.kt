@@ -339,6 +339,10 @@ object AppAudioPreview {
             engine.inferenceBlockMs to lag
         } ?: (0L to 0L)
 
+    /** T-142：变声本身让声音晚多少毫秒（降噪、录满一段、处理、排队），不含手机的录音和播放；没在变声时为 0。 */
+    fun voiceDelayMs(): Int = activeNativeEngine?.takeIf { it.running }?.voiceDelayMs?.takeIf { it > 0f }
+        ?.let { (it + AudioMixBus.denoiseDelayMs()).toInt() } ?: 0
+
     fun activeTierBlockMs(): Int = activeNativeEngine?.takeIf { it.running }?.tierBlockMsSnapshot() ?: 300
     fun activeOutRingMs(): Int = activeThreading?.output?.bufferedMs(OUTPUT_RATE) ?: 0
 

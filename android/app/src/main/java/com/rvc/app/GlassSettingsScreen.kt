@@ -682,6 +682,7 @@ fun GlassSettingsScreen(
                     WhaleGroupBlock {
                         LatencyTimeline(blockMs = tierSpec.blockMs, lastBlockMs = { lastBlockMs })
                         Text("示意图，实际还要加上手机系统的缓冲", fontSize = WhaleType.Caption, color = GlassPalette.groupFooterInk())
+                        LatencyMeterBlock(vm)
                     }
                 }
                 WhaleSwitchRow(
