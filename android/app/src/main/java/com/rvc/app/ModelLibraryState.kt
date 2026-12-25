@@ -302,7 +302,7 @@ object LibraryPreviewPolicy {
 /**
  * 【第二波 5a】音色库搜索（纯 JVM，可单测；参考 Orion Store：搜索词跨 Tab 保留）。
  *
- * 三个 Tab 共用一个搜索词：「我的模型 / 内置模型」实时本地过滤，「魔搭社区」按它检索。
+ * 三个 Tab 共用一个搜索词：「我的音色 / 内置音色」实时本地过滤，「魔搭社区」按它检索。
  * 首次进入魔搭自动搜一次（不再一片空白）；之后只有搜索词变了才在切入时重搜，否则保留上次结果，
  * 不重复请求网络。
  */
@@ -315,7 +315,7 @@ object ModelSearchPolicy {
         lastSearched == null || (shared.isNotBlank() && communityQuery(shared) != lastSearched)
 
     fun hint(tab: Int): String = when (tab) {
-        0 -> "搜索我的模型"
+        0 -> "搜索我的音色"
         1 -> "搜索内置音色"
         else -> "搜索魔搭社区（留空搜 $DEFAULT_COMMUNITY_QUERY）"
     }
@@ -387,14 +387,14 @@ object LibraryTaskPolicy {
         )
         communityImporting -> Task(
             kind = Kind.COMMUNITY_IMPORT,
-            title = "正在导入魔搭模型",
-            detail = communityStage.ifBlank { "正在准备社区模型…" },
+            title = "正在导入魔搭音色",
+            detail = communityStage.ifBlank { "正在准备…" },
             percent = DownloadProgressPolicy.bucket(communityPercent),
             cancellable = true,
         )
         localImporting -> Task(
             kind = Kind.LOCAL_IMPORT,
-            title = if (localBuildingVariant) "正在生成末级 FP32 附图" else "正在导入本地模型",
+            title = if (localBuildingVariant) "正在生成高精度文件" else "正在导入音色",
             detail = localStage?.takeIf { it.isNotBlank() } ?: if (localBuildingVariant) "正在生成…" else "正在导入…",
             percent = DownloadProgressPolicy.bucket(localPercent),
             cancellable = localCancellable,

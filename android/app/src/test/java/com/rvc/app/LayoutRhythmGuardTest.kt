@@ -68,7 +68,7 @@ class LayoutRhythmGuardTest {
             ),
             "GlassModelLibrary.kt" to listOf("\"\$percent%\"", "\"\${task.percent}\"", "task.detail,"),
             "GlassSettingsScreen.kt" to listOf("text = words ?: idle,", "text = valueLabel,"),
-            "GlassOfflineConvert.kt" to listOf("text = reelEnd,", "text = detail,", "text = \"输出 ", "BusHomeCopy.paramsLine("),
+            "GlassOfflineConvert.kt" to listOf("text = reelEnd,", "text = detail,", "text = notes.joinToString(", "BusHomeCopy.paramsLine("),
             "FittingRoomSheet.kt" to listOf("FittingCopy.listening(", "FittingCopy.status("),
             "UpdateRow.kt" to listOf("\"下载中 \${"),
         )
@@ -264,7 +264,7 @@ class LayoutRhythmGuardTest {
 
     @Test fun onboardingShowsOnePrimaryButtonAndNoDeadOne() {
         val page = src("OnboardingScreen.kt")
-        val authorize = callAround(page, "\"一键逐项授权", "WhaleButton(")
+        val authorize = callAround(page, "\"逐项授权", "WhaleButton(")
         val enter = callAround(page, "\"进入鲸变\" else", "WhaleButton(")
         assertTrue(authorize.contains("style = if (missing > 0) WhaleButtonStyle.PRIMARY else WhaleButtonStyle.SECONDARY,") && authorize.contains("enabled = missing > 0,"))
         assertTrue("没授完时如实置灰，不再是点了没反应的主按钮",

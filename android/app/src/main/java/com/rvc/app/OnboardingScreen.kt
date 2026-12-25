@@ -133,24 +133,24 @@ internal fun OnboardingScreen(
             .padding(horizontal = BusHomeGeometry.PAGE_SIDE_PADDING_DP.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("进入鲸变前 · 权限准备", fontSize = WhaleType.Title, fontWeight = FontWeight.Bold, color = GlassPalette.Ink)
-        Text("授权下面 4 项就能进入。推荐设置可以以后再开，不影响变声。", fontSize = WhaleType.Callout, color = GlassPalette.Ink2)
-        PermissionRow("麦克风权限", "实时变声采集必需", snapshot.microphone, "去授权") { request(RequiredPermission.MICROPHONE) }
-        PermissionRow("全部文件访问", "读取/导入 .pth、.index 与角色目录必需", snapshot.allFiles, "去授权") { request(RequiredPermission.ALL_FILES) }
-        PermissionRow("后台无限制", "忽略电池优化，降低 HyperOS/MIUI 后台中断风险", snapshot.backgroundUnrestricted, "去设置") { request(RequiredPermission.BACKGROUND_UNRESTRICTED) }
-        PermissionRow("常驻通知", "前台服务保活与通知栏停止入口必需", snapshot.notifications, "去授权") { request(RequiredPermission.NOTIFICATIONS) }
+        Text("先给鲸变几项权限", fontSize = WhaleType.Title, fontWeight = FontWeight.Bold, color = GlassPalette.Ink)
+        Text("给了下面 4 项就能进入。推荐设置以后再开也不影响变声。", fontSize = WhaleType.Callout, color = GlassPalette.Ink2)
+        PermissionRow("麦克风权限", "听到你的声音才能变声", snapshot.microphone, "去授权") { request(RequiredPermission.MICROPHONE) }
+        PermissionRow("全部文件访问", "读取和导入音色文件", snapshot.allFiles, "去授权") { request(RequiredPermission.ALL_FILES) }
+        PermissionRow("后台无限制", "切到别的应用时，变声不容易被系统停掉", snapshot.backgroundUnrestricted, "去设置") { request(RequiredPermission.BACKGROUND_UNRESTRICTED) }
+        PermissionRow("通知", "变声时留在通知栏，随时能停", snapshot.notifications, "去授权") { request(RequiredPermission.NOTIFICATIONS) }
         Text("推荐设置（可选）", fontSize = WhaleType.Body, fontWeight = FontWeight.SemiBold, color = GlassPalette.Ink, modifier = Modifier.padding(top = 8.dp))
-        PermissionRow("悬浮窗权限", "灵动岛需要显示在其他应用上层；不开也能正常变声", snapshot.overlay, "去授权", optional = true) { request(RequiredPermission.OVERLAY) }
-        PermissionRow("应用内更新安装", "允许安装已校验的应用内更新", optionalInstallGranted, "去设置", optional = true) {
+        PermissionRow("悬浮窗权限", "灵动岛要用，不开也能变声", snapshot.overlay, "去授权", optional = true) { request(RequiredPermission.OVERLAY) }
+        PermissionRow("安装更新", "在鲸变里直接装新版本", optionalInstallGranted, "去设置", optional = true) {
             if (Build.VERSION.SDK_INT >= 26) openSystemIntent(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
         }
-        PermissionRow("应用权限与后台自启动", "可在系统应用信息中补充自启动、后台弹出等厂商选项", null, "打开", optional = true) {
+        PermissionRow("自启动与后台弹出", "有些手机要在应用信息里单独打开", null, "打开", optional = true) {
             openSystemIntent(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
         }
         RomKeepAliveCard(context, compact = true)
-        // T-111：任何时候只有一个主按钮——没授完时是「一键逐项授权」，授完后换成「进入鲸变」；另一个如实置灰。
+        // T-111：任何时候只有一个主按钮——没授完时是「逐项授权」，授完后换成「进入鲸变」；另一个如实置灰。
         WhaleButton(
-            "一键逐项授权${if (missing > 0) "（还差 $missing 项）" else "（已完成）"}",
+            "逐项授权${if (missing > 0) "（还差 $missing 项）" else "（已完成）"}",
             onClick = {
                 automaticAuthorization = true
                 nextPermission()
@@ -161,14 +161,13 @@ internal fun OnboardingScreen(
             enabled = missing > 0,
         )
         WhaleButton(
-            if (missing == 0) "进入鲸变" else "还差 $missing 项必选权限未授权",
+            if (missing == 0) "进入鲸变" else "授权后就能进入",
             onClick = { if (snapshot.allRequiredGranted()) onDone() },
             modifier = Modifier.fillMaxWidth(),
             tier = WhaleButtonTier.LARGE,
             style = if (missing == 0) WhaleButtonStyle.PRIMARY else WhaleButtonStyle.SECONDARY,
             enabled = missing == 0,
         )
-        Text("权限都在系统弹窗或设置页里授予。", fontSize = WhaleType.Micro, color = GlassPalette.Ink3)
     }
 }
 

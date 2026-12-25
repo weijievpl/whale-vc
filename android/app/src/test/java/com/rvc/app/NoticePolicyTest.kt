@@ -34,7 +34,7 @@ class NoticePolicyTest {
 
     @Test
     fun successAndInfoMessages() {
-        assertEquals(NoticeTone.SUCCESS, NoticePolicy.classify("模型导入完成，可在我的模型中使用"))
+        assertEquals(NoticeTone.SUCCESS, NoticePolicy.classify("导入完成，在「我的音色」里"))
         assertEquals(NoticeTone.SUCCESS, NoticePolicy.classify("头像已更新：派蒙"))
         assertEquals(NoticeTone.SUCCESS, NoticePolicy.classify("诊断报告已复制，也可以直接分享文件"))
         assertEquals(NoticeTone.INFO, NoticePolicy.classify(BusStatusProjection.INJECT_OPENING_PROGRESS))

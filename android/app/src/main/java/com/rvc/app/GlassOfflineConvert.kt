@@ -87,8 +87,8 @@ fun OfflineConvertEntryCard(
     val subtitle = when {
         // 百分比只在右侧出现一次，副标题只说正在做什么。
         state.running -> state.stage + if (state.detail.isNotBlank()) " · ${voiceDisplayName(state.detail)}" else ""
-        state.result != null -> "已生成 ${"%.1f".format(state.result.outputDurationSec)}s · 点击试听或分享 WAV"
-        else -> "MP3 / M4A / WAV / 视频音轨 · 免 Root"
+        state.result != null -> "已生成 ${"%.1f".format(state.result.outputDurationSec)} 秒 · 点开试听或分享"
+        else -> "音频、视频都行"
     }
     val badgeText = when {
         active -> "${(state.progress * 100).toInt()}%"
@@ -184,6 +184,7 @@ internal fun GlassOfflineWorkshop(
     // T-107 F3：只有当前角色确有已验收的离线混合 FP16 附图时才出现高精度开关（零假功能）。
     val offlineVariant by vm.offlineVariant.collectAsStateWithLifecycle()
     val offlineHighPrecision by vm.offlineHighPrecision.collectAsStateWithLifecycle()
+    val developer by DeveloperMode.unlocked.collectAsStateWithLifecycle()
     // 每次进来、换音色或换档位都重新核对一次附图还在不在。
     LaunchedEffect(active, currentRoleId, tier) { if (active) vm.refreshOfflineQuality() }
 
@@ -283,7 +284,7 @@ internal fun GlassOfflineWorkshop(
             WorkshopReel(state) { live.value.progress.coerceIn(0f, 1f) }
 
             // 实时变声占用提示
-            if (halActive) WorkshopNote("实时变声正在运行，先停止变声再转换文件。", WhaleTone.WARN)
+            if (halActive) WorkshopNote("正在实时变声，停下来才能转换文件。", WhaleTone.WARN)
 
             // 错误提示
             state.error?.let { WorkshopNote(it, WhaleTone.DANGER) }
@@ -293,10 +294,15 @@ internal fun GlassOfflineWorkshop(
                 if (!state.running) {
                     WhaleGroup(header = "试听与导出") {
                         WhaleGroupBlock(last = true) {
-                            val truncTag = if (res.truncated) " · 已截断至 5 分钟" else ""
-                            val failTag = if (res.failedBlocks > 0) " · ${res.failedBlocks} 块失败已补静音" else ""
+                            // 时长和格式磁带卡上写着，这里只说花了多久和需要留意的事。
+                            val notes = listOfNotNull(
+                                "转换用了 ${"%.1f".format(res.elapsedMs / 1000.0)} 秒",
+                                "只取了前 5 分钟".takeIf { res.truncated },
+                                "${res.failedBlocks} 段没转成，已留空".takeIf { res.failedBlocks > 0 },
+                                "RTF ${"%.2f".format(res.rtf)}x".takeIf { developer },
+                            )
                             Text(
-                                text = "输出 ${"%.1f".format(res.outputDurationSec)}s · 耗时 ${"%.1f".format(res.elapsedMs / 1000.0)}s · RTF ${"%.2f".format(res.rtf)}x$truncTag$failTag",
+                                text = notes.joinToString(" · "),
                                 fontSize = WhaleType.Caption,
                                 // 有补静音就不再用绿色报喜：这条结果需要用户留意。
                                 color = if (res.failedBlocks > 0) GlassPalette.WarnInk else GlassPalette.OkInk,
@@ -323,45 +329,50 @@ internal fun GlassOfflineWorkshop(
                                     onClick = { togglePlay("conv", Uri.fromFile(res.outputFile)) },
                                 )
                             }
-                            OfflineActionPill(
-                                label = "保存 48kHz WAV 到文件…",
-                                active = false,
-                                accent = true,
+                            Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                onClick = {
-                                    stopPlayback()
-                                    val base = res.sourceName.substringBeforeLast('.').ifBlank { "whale" }.take(60)
-                                    saveLauncher.launch("${base}_鲸变.wav")
-                                },
-                            )
-                            OfflineActionPill(
-                                label = "分享 WAV 到微信或其他应用",
-                                active = false,
-                                accent = false,
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = {
-                                    stopPlayback()
-                                    runCatching {
-                                        val contentUri = FileProvider.getUriForFile(
-                                            ctx,
-                                            "${BuildConfig.APPLICATION_ID}.fileprovider",
-                                            res.outputFile,
-                                        )
-                                        val send = Intent(Intent.ACTION_SEND).apply {
-                                            type = "audio/wav"
-                                            putExtra(Intent.EXTRA_STREAM, contentUri)
-                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                OfflineActionPill(
+                                    label = "保存到文件",
+                                    active = false,
+                                    accent = false,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        stopPlayback()
+                                        val base = res.sourceName.substringBeforeLast('.').ifBlank { "whale" }.take(60)
+                                        saveLauncher.launch("${base}_鲸变.wav")
+                                    },
+                                )
+                                OfflineActionPill(
+                                    label = "分享",
+                                    active = false,
+                                    accent = false,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        stopPlayback()
+                                        runCatching {
+                                            val contentUri = FileProvider.getUriForFile(
+                                                ctx,
+                                                "${BuildConfig.APPLICATION_ID}.fileprovider",
+                                                res.outputFile,
+                                            )
+                                            val send = Intent(Intent.ACTION_SEND).apply {
+                                                type = "audio/wav"
+                                                putExtra(Intent.EXTRA_STREAM, contentUri)
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            ctx.startActivity(
+                                                Intent.createChooser(send, "分享变声音频").apply {
+                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                },
+                                            )
+                                        }.onFailure {
+                                            vm.showNotice("分享失败：${PlainWords.why(it)}")
                                         }
-                                        ctx.startActivity(
-                                            Intent.createChooser(send, "分享变声音频").apply {
-                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            },
-                                        )
-                                    }.onFailure {
-                                        vm.showNotice("分享失败：${PlainWords.why(it)}")
-                                    }
-                                },
-                            )
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -383,15 +394,15 @@ internal fun GlassOfflineWorkshop(
                 }
                 WhaleRow(
                     "效果机架",
-                    value = if (rackEnabled) "已串联" else "已旁路",
+                    value = if (rackEnabled) "已打开" else "已关闭",
                     onClick = onGoRack.takeIf { editable },
                     onClickLabel = "打开机架",
+                    last = offlineVariant == null,
                 )
-                WhaleRow("输出格式", value = "WAV · 48 kHz", last = offlineVariant == null)
                 if (offlineVariant != null) {
                     WhaleSwitchRow(
-                        title = "高精度（混合 FP16）",
-                        note = "更慢、更占内存；失败会自动改用标准精度重跑一次",
+                        title = "高精度",
+                        note = "更慢、更占内存，转不成会自动换回标准精度",
                         checked = offlineHighPrecision,
                         onCheckedChange = { vm.setOfflineHighPrecision(it) },
                         enabled = editable,
@@ -411,21 +422,21 @@ internal fun GlassOfflineWorkshop(
                 style = WhaleButtonStyle.DANGER,
             )
             halActive -> WhaleButton(
-                "前往总线停止变声",
+                "去总线停止变声",
                 onClick = onGoBus,
                 Modifier.fillMaxWidth(),
                 tier = WhaleButtonTier.LARGE,
                 style = WhaleButtonStyle.TONAL,
             )
             current == null -> WhaleButton(
-                "去音色库选择音色",
+                "先选一个音色",
                 onClick = onGoModel,
                 Modifier.fillMaxWidth(),
                 tier = WhaleButtonTier.LARGE,
                 style = WhaleButtonStyle.PRIMARY,
             )
             else -> WhaleButton(
-                if (state.result != null) "选取其他文件并转换" else "选取文件并开始转换",
+                if (state.result != null) "换个文件再转" else "选择文件，开始转换",
                 onClick = {
                     stopPlayback()
                     filePicker.launch(arrayOf("audio/*", "video/*"))
@@ -536,7 +547,7 @@ private fun WorkshopReel(state: RvcViewModel.OfflineConvertUiState, progress: ()
     val detail = when {
         state.running -> voiceDisplayName(state.detail)
         result != null -> "WAV · 48 kHz"
-        else -> "取出音轨，只在本机处理"
+        else -> "只在本机处理，不会上传"
     }
     Column(
         modifier = Modifier

@@ -70,7 +70,7 @@ class StartFailurePolishTest {
     @Test fun readmesDescribeElevenOfElevenPreviewEverywhere() {
         val zh = root("README.md")
         val en = root("README_EN.md")
-        assertTrue(zh.contains("内置模型均带封面，11/11 均可在下载前试听"))
+        assertTrue(zh.contains("内置音色均带封面，11/11 均可在下载前试听"))
         assertFalse("中文快速上手不再写「部分可试听」", zh.contains("部分可在下载前试听"))
         assertTrue(en.contains("All 11 built-in voices have covers, and 11/11 can be previewed before download."))
         assertFalse("英文不再写 some / 5 个可试听", en.contains("some can be previewed") || Regex("""\b5 (voices|of them)?\s*(can|support)""").containsMatchIn(en))

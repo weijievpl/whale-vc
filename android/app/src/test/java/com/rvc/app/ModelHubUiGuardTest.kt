@@ -82,13 +82,13 @@ class ModelHubUiGuardTest {
         assertFalse(hub.contains("sampleCloudPreviewItems"))
         assertFalse(hub.contains("ModelSource.BuiltIn"))
         assertFalse(hub.contains("guessRoleSource"))
-        assertTrue(source("GlassRealModelScreen.kt").contains("listOf(\"我的模型\", \"内置模型\", \"魔搭社区\")"))
+        assertTrue(source("GlassRealModelScreen.kt").contains("listOf(\"我的音色\", \"内置音色\", \"魔搭社区\")"))
     }
 
     @Test fun builtInModelTabHidesDeveloperSourceDetails() {
         val screen = source("GlassRealModelScreen.kt")
-        assertTrue(screen.contains("listOf(\"我的模型\", \"内置模型\", \"魔搭社区\")"))
-        assertTrue(screen.contains("官方音色库筹备中，敬请期待"))
+        assertTrue(screen.contains("listOf(\"我的音色\", \"内置音色\", \"魔搭社区\")"))
+        assertTrue("没联网时不说「筹备中」", screen.contains("还没读到官方音色") && !screen.contains("敬请期待"))
         assertFalse(screen.contains("catalog.json 使用 schema=2"))
         assertFalse(screen.contains("owner/repo 或 GitHub raw catalog.json"))
     }

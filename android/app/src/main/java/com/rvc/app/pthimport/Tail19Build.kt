@@ -37,7 +37,7 @@ internal object Tail19Build {
             checkpoint()
             build(graph)
             checkpoint()
-            dryRun(graph).problem?.let { throw Refused("附图验收没通过：$it") }
+            dryRun(graph).problem?.let { throw Refused("生成的文件没通过检查：$it") }
             checkpoint()
             VoiceVariants.publish(
                 root,
@@ -83,7 +83,7 @@ internal object Tail19Convert {
                 openSource()?.use { input -> PthConvert.copyCancellable(input, out, isCancelled); true } ?: false
             } ?: throw Tail19Build.Refused("无法读取所选文件")
             if (!PthConvert.hasDiskHeadroom(app, inPth.length(), 3)) {
-                throw Tail19Build.Refused("存储空间不足：生成附图需要约 ${inPth.length() * 3 / 1024 / 1024} MB 可用空间")
+                throw Tail19Build.Refused("存储空间不够，要留出约 ${inPth.length() * 3 / 1024 / 1024} MB")
             }
             return PthImport.openPth(inPth).use { pth ->
                 val info = PthImport.info(pth)
@@ -102,18 +102,18 @@ internal object Tail19Convert {
                 generators.mapIndexed { i, generator ->
                     val frames = role.generatorFrames(generator)
                     val tier = if (frames == GeneratorOutputRate.B50_FRAMES) "b50" else "std"
-                    val label = if (generators.size > 1) "末级 FP32 附图 (${i + 1}/${generators.size})" else "末级 FP32 附图"
+                    val part = if (generators.size > 1) "第 ${i + 1}/${generators.size} 份 · " else ""
                     fun pct(fraction: Float) = (10 + 88 * (i + fraction.coerceIn(0f, 1f)) / generators.size).toInt()
-                    step("$label：核对原权重", pct(0f))
+                    step("${part}正在核对原文件", pct(0f))
                     val template = Tail19Kit.derive(base, frames, kit.plan(tier).readText(), kit.tplQdq(tier).readBytes())
                     SourceMatch.firstMismatch(generator, template.sourcePlan) { sink ->
                         PthImport.weightsToSink(pth, template.sourcePlan) { name, data, dims -> checkpoint(); sink.onWeight(name, data, dims) }
-                    }?.let { throw Tail19Build.Refused("所选 .pth 与这个音色的权重对不上，请选当初导入它的那个文件") }
+                    }?.let { throw Tail19Build.Refused("选的 .pth 和这个音色对不上，请选当初导入它的那个文件") }
                     val outputHz = role.recordedOutputRate(generator)
                         ?: GeneratorOutputRate.fromOutputLength(ModelCheck.dryRunQdqDetailed(env, generator, role.embHint).audioLength, frames)
-                        ?: throw Tail19Build.Refused("无法判定这个音色的输出采样率，不能生成附图")
+                        ?: throw Tail19Build.Refused("看不出这个音色的采样率，没法生成")
                     val target = Tail19Target(
-                        role.generatorSha256(generator) ?: throw Tail19Build.Refused("这个音色缺少校验信息，不能生成附图"), role.embHint, outputHz,
+                        role.generatorSha256(generator) ?: throw Tail19Build.Refused("这个音色的记录不全，没法生成，重新导入后再试"), role.embHint, outputHz,
                     )
                     Tail19Build.publish(
                         VoiceVariants.root(app.filesDir), target, template.key, ::checkpoint,
@@ -122,10 +122,10 @@ internal object Tail19Convert {
                             PthImport.build(
                                 env, template.plan, { sink -> PthImport.weightsToSink(pth, template.plan, sink) },
                                 kit.tplF32(tier), tplQdq, cal, role.embHint, File(work, "tmp_f32.onnx"), out, threads,
-                            ) { stage, fraction -> step("$label：$stage", pct(0.1f + 0.8f * fraction)) }
+                            ) { stage, fraction -> step("$part$stage", pct(0.1f + 0.8f * fraction)) }
                         },
                         dryRun = { out ->
-                            step("$label：干跑验收", pct(0.95f))
+                            step("${part}正在检查结果", pct(0.95f))
                             ModelCheck.dryRunVariant(env, out, role.embHint, frames, outputHz, hasPh0 = false)
                         },
                     )

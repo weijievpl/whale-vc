@@ -184,7 +184,7 @@ class Tail19BuildTest {
                 Tail19Build.publish(root, target, key, {}, write) { ModelCheck.DryRun("干跑 audio 输出长度 1 ≠ 期望 16800", 1) }
                 fail("干跑不过不得发布")
             } catch (e: Tail19Build.Refused) {
-                assertTrue(Tail19Build.userMessage(e).startsWith("附图验收没通过"))
+                assertTrue(Tail19Build.userMessage(e).startsWith("生成的文件没通过检查"))
             }
             assertEquals(emptyList<String>(), leftovers(root))
             // 三个取消点：开始前、构图后、干跑后。

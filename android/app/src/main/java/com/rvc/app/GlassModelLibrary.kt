@@ -626,7 +626,7 @@ internal fun RemoteCoverView(name: String, coverUrl: String?, modifier: Modifier
     }
 }
 
-/** 内嵌在网格里的虚线「导入模型」卡，支持 .pth / .index / .zip。 */
+/** 内嵌在网格里的虚线「导入音色」卡，支持 .pth / .index / .zip。 */
 @Composable
 internal fun ImportModelTile(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val corner = GlassPalette.coverCardRadius().dp
@@ -636,7 +636,7 @@ internal fun ImportModelTile(onClick: () -> Unit, modifier: Modifier = Modifier)
         modifier.fillMaxWidth().clip(shape)
             .background(GlassPalette.libraryImportTileBg())
             .drawCached(DashedRim(corner, dash), DashedRimDraw)
-            .clickable(role = Role.Button, onClickLabel = "导入模型", onClick = onClick)
+            .clickable(role = Role.Button, onClickLabel = "导入音色", onClick = onClick)
             .padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -644,7 +644,7 @@ internal fun ImportModelTile(onClick: () -> Unit, modifier: Modifier = Modifier)
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 WhaleGlyphIcon(WhaleGlyph.PLUS, tint = GlassPalette.libraryImportTileInk(), size = 32.dp)
                 Spacer(Modifier.height(8.dp))
-                Text("导入模型", color = GlassPalette.libraryImportTileInk(), fontSize = WhaleType.Body, fontWeight = FontWeight(700))
+                Text("导入音色", color = GlassPalette.libraryImportTileInk(), fontSize = WhaleType.Body, fontWeight = FontWeight(700))
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -696,7 +696,7 @@ internal fun CurrentVoiceMiniBar(
         // T-119：状态里带上当前音调，右侧参数入口收成图标，长音色名多出约 30dp。
         val key by vm.debugKey.collectAsStateWithLifecycle()
         val pitch = if (role.pitched) "音调 ${BusHomeCopy.signed(VoiceParamText.parseKey(key))}" else "没有音高"
-        val status = if (running) "试听中 · $pitch" else "$pitch · 点右侧试听"
+        val status = if (running) "试听中 · $pitch" else pitch
         Column(
             Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = "当前音色：$name，$status" },
             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -765,52 +765,52 @@ internal fun VoiceParamsSheet(vm: RvcViewModel, roleName: String, onDismiss: () 
     val voice = vm.currentVoice()
     WhaleSheet(
         title = "音色参数 · ${voiceDisplayName(roleName)}",
-        subtitle = "拖动即时作用于正在试听的引擎，不会中断试听",
+        subtitle = "拖动马上生效",
         onDismiss = onDismiss,
         // 五根滑杆加「恢复默认」在小屏、横屏或大字号下放不下一屏，要能滚到底。
         scrollable = true,
         grouped = false,
     ) {
         // T-111：名称在左、当前值靠右对齐（等宽数字），拖动时数字原地变化，不再夹在说明文字里左右移动。
-        // 名称、单位与总线首页的参数行同一套（BusHomeCopy），说明里给出对应的 RVC 叫法。
+        // 名称、单位与总线首页的参数行同一套（BusHomeCopy），说明只写拖动后听起来会怎样。
         // T-133：对这个音色不起作用的参数不给滑杆，说明原因（零假按钮）。
         if (voice?.pitched != false) {
             WhaleParamLine("音调", BusHomeCopy.signed(keyValue.toInt()), note = "半音，正数更高")
             WhaleSlider("音调", keyValue, "${BusHomeCopy.signed(keyValue.toInt())} 半音", -pitchLimit..pitchLimit, { vm.setDebugKey(VoiceParamText.format(it, 0)) }, step = 1f)
         } else {
-            WhaleParamLine("音调", IDLE_PARAM, note = "模型没有音高，语调由它自己决定")
+            WhaleParamLine("音调", IDLE_PARAM, note = "这个音色不能移调，语调由它自己决定")
         }
         // T-133：声道粗细。作用在合成好的声音上，和音高无关，没有音高的模型也能用。
         WhaleParamLine("共振峰", BusHomeCopy.signedTenths(formantValue), note = "声道粗细，正数更细更亮")
         WhaleSlider("共振峰", formantValue, "${BusHomeCopy.signedTenths(formantValue)} 半音", -formantLimit..formantLimit, { vm.setDebugFormant(VoiceParamText.format(it, 1)) }, step = .1f)
-        WhaleParamLine("音量比", BusHomeCopy.percent(rmsValue), note = "音量包络，100% = 保留模型包络")
+        WhaleParamLine("音量比", BusHomeCopy.percent(rmsValue), note = "越低越跟着你的轻重")
         WhaleSlider("音量比", rmsValue, BusHomeCopy.percent(rmsValue), 0f..1f, { vm.setDebugRms(VoiceParamText.format(it)) }, step = .01f)
         if (voice?.indexed != false) {
-            WhaleParamLine("音色度", BusHomeCopy.percent(idxValue), note = "检索率，越高越像模型音色")
+            WhaleParamLine("音色度", BusHomeCopy.percent(idxValue), note = "越高越像这个音色")
             WhaleSlider("音色度", idxValue, BusHomeCopy.percent(idxValue), 0f..1f, { vm.setDebugIdx(VoiceParamText.format(it)) }, step = .01f)
             WhaleParamLine("辅音保护", VoiceParamText.format(protValue), note = "越小保护越强，0.50 = 关闭")
             WhaleSlider("辅音保护", protValue, VoiceParamText.format(protValue), 0f..0.5f, { vm.setDebugProt(VoiceParamText.format(it)) }, step = .01f)
         } else {
-            WhaleParamLine("音色度", IDLE_PARAM, note = "没有检索索引，导入时选上 .index 才有")
-            WhaleParamLine("辅音保护", IDLE_PARAM, note = "只在用到检索索引时起作用")
+            WhaleParamLine("音色度", IDLE_PARAM, note = "没有索引文件，导入时选上 .index 才有")
+            WhaleParamLine("辅音保护", IDLE_PARAM, note = "有索引文件时才起作用")
         }
         WhaleButton("恢复默认", onClick = { vm.resetVoiceParams() }, tier = WhaleButtonTier.SMALL)
     }
 }
 
-/** 「导入模型」的格式选择：两个入口都直接拉起系统文件选择器。 */
+/** 「导入音色」的格式选择：每个入口都直接拉起系统文件选择器。 */
 @Composable
 internal fun ImportChooserDialog(onPth: () -> Unit, onZip: () -> Unit, onBatch: () -> Unit, onDismiss: () -> Unit) {
     WhaleDialog(
-        title = "导入模型",
-        message = "文件只在本机转换，不会上传。",
+        title = "导入音色",
+        message = "支持 RVC 和 Applio，只在本机转换，不会上传。",
         onDismissRequest = onDismiss,
         secondary = WhaleDialogAction("取消", onClick = onDismiss),
     ) {
-        WhaleButton("RVC 模型 .pth（可再选同名 .index）", onClick = { onDismiss(); onPth() }, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE)
-        WhaleButton("压缩包 .zip（模型和索引自动配对）", onClick = { onDismiss(); onZip() }, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE)
+        WhaleButton("选 .pth 文件", onClick = { onDismiss(); onPth() }, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE)
+        WhaleButton("选 .zip 压缩包", onClick = { onDismiss(); onZip() }, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE)
         WhaleButton(
-            "批量导入（多选 .pth / .index / .zip）",
+            "一次选多个",
             onClick = { onDismiss(); onBatch() },
             Modifier.fillMaxWidth(),
             tier = WhaleButtonTier.LARGE,
@@ -820,7 +820,7 @@ internal fun ImportChooserDialog(onPth: () -> Unit, onZip: () -> Unit, onBatch: 
 }
 
 /**
- * 卡片 ⋯ / 长按菜单：体检身份证 / 更换封面 / 恢复默认封面 / 重命名 / 编辑分类标签 / 删除模型。
+ * 卡片 ⋯ / 长按菜单：体检结果 / 更换封面 / 恢复默认封面 / 重命名 / 编辑分类标签 / 删除音色。
  * 删除当前激活模型时沿用 ViewModel 的删除事务：先停止试听与注入，再切到下一个可用模型。
  */
 @Composable
@@ -846,15 +846,16 @@ internal fun RoleCardMenuDialog(
     var savingName by remember { mutableStateOf(false) }
     var editedTags by remember(tags) { mutableStateOf(tags) }
     val isDiskRole = role.modelId.startsWith("disk:")
+    val developer by DeveloperMode.unlocked.collectAsStateWithLifecycle()
     WhaleDialog(
         title = voiceDisplayName(role.name),
-        message = if (isCurrent) "当前正在使用中" else "角色 ID：${role.modelId.removePrefix("disk:")}",
+        message = listOfNotNull("正在使用".takeIf { isCurrent }, "ID ${role.modelId.removePrefix("disk:")}".takeIf { developer }).joinToString(" · ").ifEmpty { null },
         onDismissRequest = onDismiss,
         secondary = WhaleDialogAction("关闭", onClick = onDismiss),
     ) {
         val fieldShape = RoundedCornerShape(GlassPalette.wellRadius().dp)
         if (role.passport != null) {
-            WhaleButton("模型体检身份证", onClick = { onDismiss(); onShowPassport() }, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE, style = WhaleButtonStyle.TONAL)
+            WhaleButton("体检结果", onClick = { onDismiss(); onShowPassport() }, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE, style = WhaleButtonStyle.TONAL)
         }
         WhaleButton("更换封面图片", onClick = { onDismiss(); onChangeCover() }, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE)
         if (hasCustomCover) {
@@ -932,28 +933,28 @@ internal fun RoleCardMenuDialog(
         // 只在开发者选项解锁后出现；五级模板只说明原因，不给点了没用的按钮。
         when (tail19) {
             is com.rvc.app.nativeengine.Tail19Status.Missing -> WhaleButton(
-                "用原 .pth 生成末级 FP32 附图",
+                "用原来的 .pth 生成高精度文件",
                 onClick = { onDismiss(); onBuildTail19() },
                 Modifier.fillMaxWidth(),
                 tier = WhaleButtonTier.LARGE,
                 style = WhaleButtonStyle.TONAL,
             )
             is com.rvc.app.nativeengine.Tail19Status.Ready ->
-                Text("末级 FP32 附图已就绪", color = GlassPalette.Ink3, fontSize = WhaleType.Caption)
+                Text("高精度文件已备好", color = GlassPalette.Ink3, fontSize = WhaleType.Caption)
             is com.rvc.app.nativeengine.Tail19Status.Unsupported ->
                 Text(tail19.reason, color = GlassPalette.Ink3, fontSize = WhaleType.Caption)
             else -> Unit
         }
 
         if (isDiskRole) {
-            Text("外部磁盘目录模型，请在文件管理器中重命名或删除", color = GlassPalette.Ink3, fontSize = WhaleType.Caption)
+            Text("这个音色在手机存储里，改名或删除请用文件管理器", color = GlassPalette.Ink3, fontSize = WhaleType.Caption)
         } else {
             if (isCurrent && confirmDel) {
-                Text("这是当前使用中的模型：删除前会先停止试听与注入，然后切到下一个可用模型。",
+                Text("正在用这个音色，删除时会先停下变声，再换到下一个音色。",
                     color = GlassPalette.WarnInk, fontSize = WhaleType.Caption)
             }
             WhaleButton(
-                if (confirmDel) "再次点击确认删除" else "删除该模型",
+                if (confirmDel) "再次点击确认删除" else "删除这个音色",
                 onClick = {
                     if (!confirmDel) confirmDel = true
                     else { onDelete(); onDismiss() }
@@ -961,7 +962,7 @@ internal fun RoleCardMenuDialog(
                 Modifier.fillMaxWidth(),
                 tier = WhaleButtonTier.LARGE,
                 style = WhaleButtonStyle.DANGER,
-                onClickLabel = if (confirmDel) "确认删除" else "删除该模型",
+                onClickLabel = if (confirmDel) "确认删除" else "删除这个音色",
             )
         }
     }

@@ -33,7 +33,7 @@ class ModelSearchPolicyTest {
 
     @Test
     fun eachTabHasItsOwnHintOnTheSharedField() {
-        assertEquals("搜索我的模型", ModelSearchPolicy.hint(0))
+        assertEquals("搜索我的音色", ModelSearchPolicy.hint(0))
         assertEquals("搜索内置音色", ModelSearchPolicy.hint(1))
         assertTrue(ModelSearchPolicy.hint(2).contains("魔搭社区") && ModelSearchPolicy.hint(2).contains(ModelSearchPolicy.DEFAULT_COMMUNITY_QUERY))
     }

@@ -292,7 +292,7 @@ class AuditOfflineLibraryFixesTest {
     @Test fun shapeMismatchAndTrainingCheckpointsGetPlainChineseGuidance() {
         val shape = PthImportErrors.userMessage(IllegalArgumentException("enc_p.emb_phone.weight 形状不符：期望 [192, 768]（147456 个元素），实际 98304 个元素，结构和模板不一致"))
         assertEquals(PthImportErrors.ERR_STRUCTURE_MISMATCH, shape)
-        for (key in listOf("GPT-SoVITS", "So-VITS-SVC", "G_xxx.pth", "D_xxx.pth", "RVC v1 / v2", "内置模型")) {
+        for (key in listOf("GPT-SoVITS", "So-VITS-SVC", "G_xxx.pth", "D_xxx.pth", "RVC v1 / v2", "内置音色")) {
             assertTrue("文案提到 $key", shape.contains(key))
         }
         assertEquals(PthImportErrors.ERR_STRUCTURE_MISMATCH, PthImportErrors.userMessage(IllegalArgumentException("模型缺少 dec.ups.0.weight，结构和模板不一致")))

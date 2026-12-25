@@ -249,8 +249,8 @@ class DeleteRoleSafetyTest {
         // 唯一的角色菜单是音色库的 RoleCardMenuDialog。
         val menu = source("GlassModelLibrary.kt").substringAfter("internal fun RoleCardMenuDialog(")
         assertTrue("角色菜单应识别 disk: 角色", menu.contains("val isDiskRole = role.modelId.startsWith(\"disk:\")"))
-        assertTrue("角色菜单应给出非破坏性提示", menu.contains("外部磁盘目录模型"))
-        assertTrue("disk: 角色不渲染删除入口", menu.substringAfter("if (isDiskRole) {").substringBefore("} else {").contains("外部磁盘目录模型"))
+        assertTrue("角色菜单应给出非破坏性提示", menu.contains("改名或删除请用文件管理器"))
+        assertTrue("disk: 角色不渲染删除入口", menu.substringAfter("if (isDiskRole) {").substringBefore("} else {").contains("改名或删除请用文件管理器"))
         assertFalse("旧版弹窗已删除", source("GlassModelHub.kt").contains("RoleManageDialog"))
     }
 

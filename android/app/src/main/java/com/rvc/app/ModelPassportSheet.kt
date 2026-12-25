@@ -22,13 +22,13 @@ internal fun RvcViewModel.currentVoice(): RoleInfo? {
 }
 
 /**
- * T-133：模型体检身份证。写的都是导入时从文件里读到的结构，读不到的说没写明。
+ * T-133：模型的体检结果。写的都是导入时从文件里读到的结构，读不到的说没写明。
  * [onUse] 只在这个音色还没在用时给出。
  */
 @Composable
 internal fun ModelPassportSheet(name: String, passport: ModelPassport, onDismiss: () -> Unit, onUse: (() -> Unit)? = null) {
     val rows = remember(passport) { passport.rows() }
-    WhaleSheet(title = "模型体检身份证", subtitle = voiceDisplayName(name), onDismiss = onDismiss, scrollable = true) {
+    WhaleSheet(title = "体检结果", subtitle = voiceDisplayName(name), onDismiss = onDismiss, scrollable = true) {
         Text(passport.verdict(), fontSize = WhaleType.Callout, color = GlassPalette.Ink)
         WhaleGroup(footer = if (passport.recorded) null else "这个音色没有记下说话人和特征模型，所以不列出来。") {
             rows.forEachIndexed { i, row ->

@@ -335,16 +335,16 @@ private fun WornPane(
             GlassMicroCapsule(FittingCopy.match(target, look.pitch), { change(look.adjusted(pitch = target)) }, enabled = target != look.pitch)
         }
     } else {
-        WhaleParamLine("音调", IDLE_PARAM, note = "模型没有音高，语调由它自己决定")
+        WhaleParamLine("音调", IDLE_PARAM, note = "这个音色不能移调，语调由它自己决定")
     }
     val limit = VoiceParamDefaults.FORMANT_LIMIT
     FittingDial("共振峰", "声道粗细，正数更细更亮", look.formant, -limit..limit, .1f, BusHomeCopy::signedTenths, " 半音") {
         change(look.adjusted(formant = it))
     }
     if (worn.indexed) {
-        FittingDial("音色度", "检索率，越高越像模型音色", look.index, 0f..1f, .01f, BusHomeCopy::percent) { change(look.adjusted(index = it)) }
+        FittingDial("音色度", "越高越像这个音色", look.index, 0f..1f, .01f, BusHomeCopy::percent) { change(look.adjusted(index = it)) }
     } else {
-        WhaleParamLine("音色度", IDLE_PARAM, note = "没有检索索引，导入时选上 .index 才有")
+        WhaleParamLine("音色度", IDLE_PARAM, note = "没有索引文件，导入时选上 .index 才有")
     }
     WhaleButton("就用这一套", onAdopt, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE, style = WhaleButtonStyle.PRIMARY, onClickLabel = "换成这个音色，并记住这套参数")
 }

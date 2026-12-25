@@ -53,10 +53,10 @@ data class ModelPassport(
         }
         add(
             when {
-                indexVectors > 0 -> Row("检索索引", String.format(Locale.ROOT, "%,d 条", indexVectors))
-                indexVectors == 0 && indexNote != null -> Row("检索索引", "没用上", indexNote)
-                indexVectors == 0 -> Row("检索索引", "没有", "导入时选上 .index 才有音色度可调")
-                else -> Row("检索索引", "读不出来", "删除后重新导入可以修复")
+                indexVectors > 0 -> Row("索引文件", String.format(Locale.ROOT, "%,d 条", indexVectors))
+                indexVectors == 0 && indexNote != null -> Row("索引文件", "没用上", indexNote)
+                indexVectors == 0 -> Row("索引文件", "没有", "导入时选上 .index 才有音色度可调")
+                else -> Row("索引文件", "读不出来", "删除后重新导入可以修复")
             },
         )
     }

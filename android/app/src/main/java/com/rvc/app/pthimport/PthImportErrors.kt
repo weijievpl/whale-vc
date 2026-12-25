@@ -26,7 +26,7 @@ object PthImportErrors {
     /** Issue #195：形状不符 / 缺张量 / 维度不对——说清哪些能用、哪些不能用。 */
     const val ERR_STRUCTURE_MISMATCH =
         "这个 .pth 用不了，要 RVC v1 / v2 导出的成品。GPT-SoVITS、So-VITS-SVC 的模型和训练存档（G_xxx.pth、D_xxx.pth）都不行。" +
-            "手上没有合适的，可以去「内置模型」下载"
+            "手上没有合适的，可以去「内置音色」下载"
 
     /** Issue #195：没有 weight 键，多半是训练存档。 */
     const val ERR_TRAINING_CHECKPOINT = "这是训练存档（G_xxx.pth、D_xxx.pth），用不了。请选训练完导出的那个 .pth，一般几十 MB"

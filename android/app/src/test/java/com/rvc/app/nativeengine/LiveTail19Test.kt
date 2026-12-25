@@ -261,8 +261,8 @@ class LiveTail19Test {
             communityImporting = false, communityStage = "", communityPercent = 0,
             localImporting = true, localStage = null, localPercent = 40, localCancellable = true, localBuildingVariant = building,
         )
-        assertEquals("正在生成末级 FP32 附图", task(true)?.title)
-        assertEquals("正在导入本地模型", task(false)?.title)
+        assertEquals("正在生成高精度文件", task(true)?.title)
+        assertEquals("正在导入音色", task(false)?.title)
         assertTrue(task(true)?.cancellable == true)
     }
 }
