@@ -50,6 +50,8 @@ fun UpdateRow(customUrl: String? = null) {
     }
 
     var status by remember { mutableStateOf("当前 " + BuildConfig.VERSION_NAME + " · 点击检查") }
+    // 红字看结果，不从文案里猜：「没找到更新信息」里没有失败两个字，也是失败。
+    var failed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<Updater.Info?>(null) }
     var showDialog by remember { mutableStateOf(false) }
@@ -64,6 +66,7 @@ fun UpdateRow(customUrl: String? = null) {
                 .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
                 .clickable(enabled = !busy && !downloading, role = Role.Button, onClickLabel = "检查更新") {
                     busy = true
+                    failed = false
                     status = "检查中…"
                     scope.launch {
                         when (val r = Updater.check(ctx, override)) {
@@ -80,7 +83,10 @@ fun UpdateRow(customUrl: String? = null) {
                                     status = "发现新版本 ${r.info.version}"
                                 }
                             }
-                            is Updater.Result.Fail -> status = r.msg
+                            is Updater.Result.Fail -> {
+                                failed = true
+                                status = r.msg
+                            }
                         }
                         busy = false
                     }
@@ -92,8 +98,7 @@ fun UpdateRow(customUrl: String? = null) {
             Text(
                 status,
                 fontSize = WhaleType.Caption,
-                color = if (NoticePolicy.classify(status) == NoticeTone.ERROR) GlassPalette.DangerInk
-                else GlassPalette.Ink2,
+                color = if (failed) GlassPalette.DangerInk else GlassPalette.Ink2,
                 textAlign = TextAlign.End,
                 style = WhaleType.Tabular,
                 modifier = Modifier.weight(1f).padding(start = 12.dp),
@@ -143,6 +148,7 @@ fun UpdateRow(customUrl: String? = null) {
                     if (!downloading) {
                         downloading = true
                         progress = 0f
+                        failed = false
                         status = "下载中…"
                         scope.launch {
                             try {
@@ -156,6 +162,7 @@ fun UpdateRow(customUrl: String? = null) {
                                 }
                                 showDialog = false
                             } catch (t: Throwable) {
+                                failed = true
                                 status = "下载失败：" + PlainWords.why(t)
                             } finally {
                                 downloading = false
@@ -175,6 +182,7 @@ fun UpdateRow(customUrl: String? = null) {
                         prefs.edit().putString("update_skip_version", info.version).apply()
                         skipVer = info.version
                         showDialog = false
+                        failed = false
                         status = "已跳过 ${info.version}"
                     },
                     modifier = Modifier.weight(1f),

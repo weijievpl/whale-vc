@@ -116,12 +116,12 @@ class BusHomeHybridTest {
 
     @Test fun onlyTheKnownTierMismatchOffersTheStandardTier() {
         val known = EngineStartFailure.notice(
-            checkNotNull(EngineStartFailure.tierPreflight(NativeEngineConfig.Tier.STANDARD.len, NativeEngineConfig.Tier.POWER_SAVE)),
+            PlainWords.reason(EngineStartFailure.tierPreflight(NativeEngineConfig.Tier.STANDARD.len, NativeEngineConfig.Tier.POWER_SAVE)),
         )
         assertTrue("就是缺省电档这一种，说的是人话：$known", known.contains("没有省电档的版本") && PlainWords.isPlain(known))
         assertTrue(EngineStartFailure.suggestsStandardTier(known, "power_save"))
         val quality = EngineStartFailure.notice(
-            checkNotNull(EngineStartFailure.tierPreflight(NativeEngineConfig.Tier.STANDARD.len, NativeEngineConfig.Tier.LONG_CONTEXT)),
+            PlainWords.reason(EngineStartFailure.tierPreflight(NativeEngineConfig.Tier.STANDARD.len, NativeEngineConfig.Tier.LONG_CONTEXT)),
         )
         assertTrue("高音质档缺图也是这一种", quality.contains("高音质档") && EngineStartFailure.suggestsStandardTier(quality, "long_context"))
         assertFalse("说的不是正在用的档位", EngineStartFailure.suggestsStandardTier(quality, "power_save"))

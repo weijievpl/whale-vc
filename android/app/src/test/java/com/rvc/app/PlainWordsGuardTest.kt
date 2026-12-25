@@ -68,5 +68,8 @@ class PlainWordsGuardTest {
             .map { (file, it) -> "$file:${it.line} ${it.text}" }.filterNot { "先用轻度降噪" in it }
         assertEquals(wrong.joinToString("\n"), 0, wrong.size)
         assertEquals("「没能」一律算失败", NoticeTone.ERROR, NoticePolicy.classify("没能完成检测"))
+        val row = sources.getValue("UpdateRow.kt")
+        assertTrue("「没找到更新信息」里没有失败两个字，红字要看结果", row.contains("color = if (failed) GlassPalette.DangerInk else GlassPalette.Ink2,") &&
+            row.substringAfter("is Updater.Result.Fail -> {").substringBefore("}").contains("failed = true"))
     }
 }

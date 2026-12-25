@@ -352,7 +352,7 @@ object Updater {
                         throw IllegalStateException("SHA-256 校验失败（下载内容与发布信息不一致）")
                     }
                     if (!apkMatchesInstalledIdentity(ctx, tmp, info.versionCode)) {
-                        throw IllegalStateException("安装包的签名和现在装的鲸变对不上，没有安装")
+                        throw IllegalStateException("下载到的安装包和这次更新对不上，没有安装")
                     }
                     out.delete()
                     if (!tmp.renameTo(out)) throw IllegalStateException("更新包落盘失败（无法重命名临时文件）")

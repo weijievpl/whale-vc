@@ -27,8 +27,13 @@ class PlainWordsTest {
             "正在加载原生 48kHz 角色引擎…" to "正在加载音色…",
             "机架引擎创建失败，本次不启用机架" to "音效机架没能打开，这次先不用它",
             "检测到外放声音被麦克风录回（自激）。已自动降低播放音量。" to "外放的声音又被录了进去，已自动调低音量",
-            "NPU 失速（SLOW），正在改用CPU" to "NPU 没跟上，已改用 CPU",
-            "末级 FP32 未启用（超时），使用标准 QDQ" to "高精度实验这次没用上，已改用标准精度",
+            "NPU 失速（SLOW），正在改用 CPU" to "NPU 没跟上，正在改用 CPU",
+            "NPU 合成失败，正在改用 CPU" to "NPU 没跟上，正在改用 CPU",
+            "NPU 推理超过 4 倍块长仍未返回，已停止采用它的结果；若一直没有声音，请停止变声并重启应用" to "NPU 没跟上，正在改用 CPU；一直没有声音就重启应用",
+            "已改用 CPU，变声继续" to "已改用 CPU，变声继续",
+            "末级 FP32 未启用（超时），使用标准 QDQ" to "高精度实验这次没用上，继续用标准精度",
+            "末级 FP32 失速（SLOW），正在改用标准 QDQ" to "高精度实验没跟上，正在改用标准精度",
+            "已改用标准 QDQ，变声继续" to "已改用标准精度，变声继续",
             "角色热切换失败（a）：session，已回落停止重启" to "换音色失败，变声已停止，请重新开启",
             "合成失败：Shape mismatch（本块已补静音）" to "有一小段声音处理失败，已跳过",
             "采集失败：连续重建采集失败" to "变声已中断：麦克风断开后没能接上，请检查耳机或麦克风",
@@ -41,7 +46,7 @@ class PlainWordsTest {
     /** 启动时一闪而过的进度、没有变化的状态，说出来只会打断人。 */
     @Test fun progressNobodyCanActOnStaysInTheLog() {
         for (raw in listOf(
-            "三线程原生音频管线已启动", "原生角色就绪：派蒙 · 300ms", "轻度降噪已启用", "已改用CPU，变声继续",
+            "三线程原生音频管线已启动", "原生角色就绪：派蒙 · 300ms", "轻度降噪已启用",
             "原生引擎已停止", "输出走耳机 → 已关闭系统 AGC/降噪/回声消除（保留原始麦克风信号）",
         )) assertNull(raw, PlainWords.status(raw))
     }
@@ -70,6 +75,7 @@ class PlainWordsTest {
             if (tone == NoticeTone.ERROR || tone == NoticeTone.WARN) assertNotNull("有问题就得说：${status.text}", plain)
             if (plain == null) continue
             assertTrue("${status.text} → $plain", PlainWords.isPlain(plain) && plain.length <= 46)
+            if ("正在改用" in status.text || "仍未返回" in status.text) assertFalse("还没换成，不能说已经换了：$plain", "已改用" in plain)
             assertFalse("${status.text} → $plain", PlainWords.SEE_REPORT in plain)
         }
     }
@@ -122,7 +128,13 @@ class PlainWordsTest {
     @Test fun aMissingTierReadsTheSameWhereverItIsNoticed() {
         val tier = NativeEngineConfig.Tier.POWER_SAVE
         val engine = checkNotNull(GeneratorOutputRate.tierMismatchReason(NativeEngineConfig.Tier.STANDARD.len, tier.len, EngineStartFailure.tierName(tier)))
-        assertEquals(EngineStartFailure.tierPreflight(NativeEngineConfig.Tier.STANDARD.len, tier), PlainWords.reason(engine))
-        assertTrue(EngineStartFailure.suggestsStandardTier(EngineStartFailure.notice(PlainWords.reason(engine)), "power_save"))
+        assertEquals("启动前报的就是引擎那句原话", engine, EngineStartFailure.tierPreflight(NativeEngineConfig.Tier.STANDARD.len, tier))
+        val kept = ArrayList<String>()
+        PlainWords.keepOriginal = { kept.add(it) }
+        val shown = EngineStartFailure.notice(PlainWords.reason(engine))
+        assertEquals("变声启动失败：" + PlainWords.noTier("省电档"), shown)
+        assertEquals("差多少毫秒留给诊断报告", listOf(engine), kept)
+        assertTrue(EngineStartFailure.suggestsStandardTier(shown, "power_save"))
+        assertEquals("恢复卡每次重组都会问，问一次不能多记一条", 1, kept.size)
     }
 }
