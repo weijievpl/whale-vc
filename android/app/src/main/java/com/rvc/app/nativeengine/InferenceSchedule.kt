@@ -26,6 +26,8 @@ data class InferenceSchedule(
     val parallelF0: Boolean = true,
     val synthAvoidPrime: Boolean = false,
     val workersInCluster: Boolean = false,
+    /** T-142：手机发烫时先省算力，见 [ThermalGovernor]。 */
+    val thermalEase: Boolean = true,
 )
 
 object InferenceSchedulePolicy {
@@ -33,6 +35,7 @@ object InferenceSchedulePolicy {
     const val KEY_PARALLEL_F0 = "perf_parallel_f0"
     const val KEY_SYNTH_AVOID_PRIME = "perf_synth_avoid_prime"
     const val KEY_WORKERS_IN_CLUSTER = "perf_ort_workers_in_cluster"
+    const val KEY_THERMAL_EASE = "perf_thermal_ease"
 
     /** 合成阶段实际绑的核：开关打开且有备选同簇 2 核时用备选，否则保持同簇规划给出的合成核。 */
     fun synthCores(schedule: InferenceSchedule, plannedSynCores: List<Int>, synAltCores: List<Int>): List<Int> =

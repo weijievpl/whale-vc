@@ -25,12 +25,13 @@ enum class DenoiseLevel(val pref: String, val label: String) {
 
 enum class DenoiseModel { UNKNOWN, MISSING, READY }
 
-/** 界面要看的全部：选了哪一档、AI 模型在不在、下到哪了（null = 没在下）、尾音收口开没开。 */
+/** 界面要看的全部：选了哪一档、AI 模型在不在、下到哪了（null = 没在下）、尾音收口开没开、AI 是不是因为手机热先歇着。 */
 data class DenoiseState(
     val level: DenoiseLevel,
     val tailGate: Boolean = true,
     val model: DenoiseModel = DenoiseModel.UNKNOWN,
     val percent: Int? = null,
+    val resting: Boolean = false,
 ) {
     val offersDownload: Boolean get() = level == DenoiseLevel.AI && model == DenoiseModel.MISSING
 
@@ -42,6 +43,7 @@ data class DenoiseState(
             percent != null -> "正在下载模型 $percent%，先用轻度"
             model == DenoiseModel.MISSING -> "模型还没下载（523 KB），先用轻度"
             gaveUp -> "没跑起来，已换回轻度；再点一下 AI 重试"
+            resting -> "手机有点热，先用轻度；凉下来自动换回 AI"
             else -> "键盘、风扇声也能压住，比轻度多 $AI_EXTRA_MS 毫秒延迟"
         }
     }

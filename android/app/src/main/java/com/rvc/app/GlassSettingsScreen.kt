@@ -1342,6 +1342,9 @@ private fun InferenceScheduleSwitches() {
     var workersInCluster by remember {
         mutableStateOf(prefs.getBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_WORKERS_IN_CLUSTER, false))
     }
+    var thermalEase by remember {
+        mutableStateOf(prefs.getBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_THERMAL_EASE, true))
+    }
     var arbiterEventDriven by remember {
         mutableStateOf(prefs.getBoolean(InjectArbiterPacer.KEY_EVENT_DRIVEN, true))
     }
@@ -1379,6 +1382,15 @@ private fun InferenceScheduleSwitches() {
         onCheckedChange = { on ->
             workersInCluster = on
             prefs.edit().putBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_WORKERS_IN_CLUSTER, on).apply()
+        },
+    )
+    SettingsSwitchRow(
+        title = "发烫时先省算力",
+        subtitle = if (thermalEase) "变热或越算越慢时先少听半秒前文、AI 降噪换轻度，凉下来自动还回，下次开启变声生效" else "对照：再热也按选好的设置算（旧行为）",
+        checked = thermalEase,
+        onCheckedChange = { on ->
+            thermalEase = on
+            prefs.edit().putBoolean(com.rvc.app.nativeengine.InferenceSchedulePolicy.KEY_THERMAL_EASE, on).apply()
         },
     )
     // 【性能 P8】按需注入仲裁的节拍：事件驱动（默认）/ 旧的每秒轮询，最迟 10 秒内生效。

@@ -84,6 +84,13 @@ class AudioTimelineTelemetry(
         routeSummary = provider
     }
 
+    /** T-142：发烫时省了什么、什么时候还的（引擎登记，生成报告时才拼）。 */
+    @Volatile private var thermalSummary: () -> String = { "" }
+
+    fun updateThermalSummary(provider: () -> String) {
+        thermalSummary = provider
+    }
+
     /** T-141：Oboe 输出实况（播放线程登记，生成报告时才拼）；没用 Oboe 时为空。 */
     @Volatile private var outputSummary: () -> String = { "" }
 
@@ -735,6 +742,8 @@ class AudioTimelineTelemetry(
                 .append(" VAD=").append(meta.vadEnabled)
                 .append(" GTCRN/DPDF=").append(meta.gtcrnOrDpdfEnabled).append('\n')
             sb.append("- 降噪实况: ").append(runCatching { denoiseSummary() }.getOrDefault("").ifBlank { "未上报" }).append('\n')
+            val heat = runCatching { thermalSummary() }.getOrDefault("")
+            if (heat.isNotBlank()) sb.append("- 发热与降载: ").append(heat).append('\n')
         }
 
         sb.append("\n## 1. 音频推理块统计\n")
