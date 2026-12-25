@@ -272,7 +272,7 @@ class VoiceIndexTest {
             assertTrue("$name 每块 $each 字节", each < 64)
         }
         quiet("Kotlin") { index.mixWithKotlin(rows, 0, 50, rates) }
-        quiet("C++") { VoiceIndexKernel.nativeMix(index.file, rows, 0, 50, rates) }
+        quiet("C++") { if (VoiceIndexKernel.nativeMix(index.file, rows, 0, 50, rates) != 0) throw AssertionError("被拒的一块不算数") }
     }
 
     /** 每块 50 行、1 万条、128 组（现在导入时的默认规模）。CI 机器上的比例，不代表手机。 */
@@ -292,7 +292,7 @@ class VoiceIndexTest {
             val before = median(15) { old.mixPerFrame(split, rates) }
             val work = rows.copyOf()
             val kotlin = median(15) { index.mixWithKotlin(work, 0, 50, rates) }
-            val cpp = median(40) { VoiceIndexKernel.nativeMix(index.file, work, 0, 50, rates) }
+            val cpp = median(40) { assertEquals(0, VoiceIndexKernel.nativeMix(index.file, work, 0, 50, rates)) }
             note("每块 50 行、1 万条：原来 ${"%.2f".format(before)} ms，C++ ${"%.2f".format(cpp)} ms，Kotlin 接手时 ${"%.2f".format(kotlin)} ms")
             assertTrue("C++ $cpp ms 要明显快过原来的 $before ms", cpp < before / 2)
         }

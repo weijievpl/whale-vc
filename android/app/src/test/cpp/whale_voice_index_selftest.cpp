@@ -179,9 +179,8 @@ void matchesTheNaiveWay(bool packed) {
             const float rate = static_cast<float>(turn + 1) / 8.0F;
             const Row expected = naive(s, row, rate);
             wi::mixRow(index, row.data(), rate);
-            float worst = 0.0F;
-            for (std::size_t j = 0; j < row.size(); ++j) worst = std::max(worst, std::fabs(row[j] - expected[j]));
-            require(worst < 2e-3F, "same as the naive way");
+            // 逐个断言：先取最大值再比的话，NaN 会被 std::max 悄悄漏掉。
+            for (std::size_t j = 0; j < row.size(); ++j) require(std::fabs(row[j] - expected[j]) < 2e-3F, "same as the naive way");
         }
     }
 }

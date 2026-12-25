@@ -101,7 +101,8 @@ class LongContextTierTest {
             assertEquals("第 $row 行的检索比例", FrameWeights.rowFactor(factors, t, 50, row), FrameWeights.rowFactor(factors, t, 75, 25 + row), 0f)
         }
         val hubert = src("nativeengine/HubertFeature.kt")
-        assertTrue(hubert.contains("val unused = maxOf(0, t - NativeRvcEngine.T / 2)"))
+        assertTrue(hubert.contains("val unused = maxOf(0, t - NativeRvcEngine.T / 2)\n"))
+        assertTrue("从第一个用得上的行一直检索到最后一行", hubert.contains("val count = t - unused\n") && hubert.contains("ix.mixRows(flat, unused, count, rates)"))
         assertTrue(hubert.contains("FrameWeights.rowFactor(frameIndexFactors, NativeRvcEngine.T, t, unused + r)"))
     }
 

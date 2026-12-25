@@ -224,13 +224,13 @@ void compare(const std::vector<float>& voice) {
 
 void special(const std::vector<float>& voice) {
     const Weather calm = {"calm", 0.0008, 0, 0};
-    const auto run = [&](const char* name, const Scene& s, double ppm) {
+    const auto run = [&](const char* name, const Scene& s, double ppm, double atMostMs = 30) {
         seed(5);
         const Outcome r = play(voice, makeWrites(s.seconds, calm, ppm), s, false);
         std::printf("SCENE %s: %d breaks, %d hard cuts, mean %.1f ms, end %.1f ms, most %.0f ms, cut %d ms, added %d ms\n",
                     name, r.breaks, r.hardCuts, r.meanMs, r.endMs, r.mostMs, r.cutMs, r.addedMs);
         require(r.refused == 0, "nothing refused");
-        require(r.endMs < 30, "latency comes back down");
+        require(r.endMs < atMostMs, "latency comes back down");
         return r;
     };
     Scene s;
@@ -253,7 +253,8 @@ void special(const std::vector<float>& voice) {
     for (const double ppm : {-300.0, -100.0, 100.0, 300.0}) {
         char name[32];
         std::snprintf(name, sizeof name, "clock %+.0f ppm, 20 min", ppm);
-        const Outcome r = run(name, s, ppm);
+        // 量早晚用的是一分钟的窗口，钟差每分钟漂多少（300 ppm 是 18 ms）就得多留多少；要紧的是 20 分钟后没有越攒越多。
+        const Outcome r = run(name, s, ppm, 30 + std::fabs(ppm) * 60 / 1000);
         require(r.hardCuts == 0 && r.breaks <= 1, "clock drift is absorbed in the pauses");
     }
     s = Scene();

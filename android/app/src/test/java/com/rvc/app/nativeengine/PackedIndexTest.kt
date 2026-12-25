@@ -223,15 +223,15 @@ class PackedIndexTest {
         val split = Array(50) { rows.copyOfRange(it * 768, (it + 1) * 768) }
         val before = median(9) { old.mixPerFrame(split, rates) }
         val work = rows.copyOf()
-        val float = median(40) { VoiceIndexKernel.nativeMix(wide.file, work, 0, 50, rates) }
-        val byte = median(40) { VoiceIndexKernel.nativeMix(small.file, work, 0, 50, rates) }
+        val float = median(40) { assertEquals(0, VoiceIndexKernel.nativeMix(wide.file, work, 0, 50, rates)) }
+        val byte = median(40) { assertEquals(0, VoiceIndexKernel.nativeMix(small.file, work, 0, 50, rates)) }
         val kotlin = median(9) { small.mixWithKotlin(work, 0, 50, rates) }
         note("每块 50 行、1 万条（${report.before shr 10} → ${report.after shr 10} KB，自检召回 ${"%.2f".format(report.recall * 100)} %）：原来 ${"%.2f".format(before)} ms；" +
             "C++ 32 位 ${"%.2f".format(float)} ms、8 位 ${"%.2f".format(byte)} ms；Kotlin 接手 8 位 ${"%.2f".format(kotlin)} ms")
         assertTrue("$byte ms 要明显快过原来的 $before ms", byte < before / 2)
         repeat(30) { allocatedBytes() }
         val start = allocatedBytes()
-        repeat(50) { VoiceIndexKernel.nativeMix(small.file, work, 0, 50, rates) }
+        repeat(50) { if (VoiceIndexKernel.nativeMix(small.file, work, 0, 50, rates) != 0) throw AssertionError("被拒的一块不算数") }
         repeat(5) { small.mixWithKotlin(work, 0, 50, rates) }
         val each = (allocatedBytes() - start) / 55
         assertTrue("每块 $each 字节", each < 64)
