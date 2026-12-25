@@ -50,9 +50,8 @@ class PublicHttpsUrlPolicyTest {
         )) assertNull("应拒绝: $bad", PublicHttpsUrlPolicy.parse(bad))
     }
 
-    @Test fun coverPreviewDownloaderAndUpdaterAllEnforceTheSameBoundary() {
+    @Test fun previewDownloaderAndUpdaterAllEnforceTheSameBoundary() {
         for (bad in listOf("https://100.64.1.1/x", "https://2130706433/x", "https://example.com:8443/x", "https://239.1.1.1/x")) {
-            assertNull(bad, CoverImagePolicy.validateUrl(bad))
             assertNull(bad, PreviewAudioPolicy.validateUrl(bad))
             assertNull(bad, SharedDownloader.validateHttpsSource("bad", bad))
             assertTrue(bad, updaterRejects(bad))

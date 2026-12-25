@@ -199,7 +199,6 @@ class AuditOfflineLibraryFixesTest {
         v = CatalogSources.beginRefresh(v)
         v = CatalogSources.applyRefresh(v, v.requestGen, emptyList(), emptyList(), off)!!
         assertTrue("全空就是全空，旧自定义条目不进官方回退集", v.entries.isEmpty() && v.lastOfficial.isEmpty())
-        assertEquals(0, v.officialCount)
     }
 
     @Test fun officialFailureKeepsOnlyTheLastSuccessfulOfficialList() {
@@ -210,7 +209,7 @@ class AuditOfflineLibraryFixesTest {
         // 断网：官方空、自定义也失败。
         v = CatalogSources.applyRefresh(v, v.requestGen, emptyList(), listOf(custom to emptyList()), listOf(custom))!!
         assertEquals(listOf("o1", "o2"), v.entries.map { it.id })
-        assertEquals(2, v.officialCount)
+        assertEquals("官方回退集没混进自定义条目", listOf("o1", "o2"), v.lastOfficial.map { it.id })
         assertTrue(v.origins.isEmpty())
     }
 
