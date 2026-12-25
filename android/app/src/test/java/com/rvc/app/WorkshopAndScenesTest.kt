@@ -111,7 +111,7 @@ class WorkshopAndScenesTest {
         assertTrue("九款都在抽屉里", sheet.contains("RackScenes.all.forEachIndexed { index, preset ->"))
         assertTrue("选完就收起，套用后的说明才看得见", sheet.contains("onPick(preset)\n                            allOpen = false"))
         assertFalse("页面上不再原地展开列表", card.substringBefore("if (allOpen) {").contains("SceneRow("))
-        assertTrue("现在用的是哪一款只在总控卡里写一次", rack.contains("\${RackGuidePolicy.badge(activePreset)} · \$activeModuleCount / \${rackModules.size} 模块开启"))
+        assertTrue("现在用的是哪一款只在总控卡里写一次", rack.contains("text = if (rackEnabled) RackGuidePolicy.badge(activePreset) else "))
         assertFalse(rack.contains("currentLine") || src("RackScenes.kt").contains("当前 · "))
         assertEquals("手改过参数就写自定义", "自定义", RackGuidePolicy.badge(null))
     }

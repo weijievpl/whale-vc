@@ -3883,7 +3883,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         applyRackPreset(scene)
         applyVoiceHint(hint)
         setDebugKey(pitch.toString())
-        _notice.value = RackGuidePolicy.explain(scene, pitch, calibratedPitch, calibration?.medianF0 ?: profile?.f0P50)
+        _notice.value = RackGuidePolicy.explain(scene, pitch, calibratedPitch)
         return pitch
     }
 
@@ -4903,9 +4903,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * 【v227】输入原始 RMS（不经过任何显示阈值）。
      *
-     * 为什么要单独留一个：UI 上的 "−∞ dB" 是 `levelToDb()` 的结果，
-     * 它对 v≤0.03 一律返回 −∞。用户说"输入一直是 0"时，无法区分
-     * 「麦克风真没信号」和「有信号但低于显示阈值」。
+     * 为什么要单独留一个：界面上的「静音」是 `levelToDb()` 的结果，
+     * 低到 −60 dB 以下一律这么写。用户说"输入一直没声音"时，无法区分
+     * 「麦克风真没信号」和「有信号但低于显示下限」。
      * 这个字段只进诊断文件，用来把这两种情况分开。
      */
     private val _inputLevelRaw = MutableStateFlow(0f)
@@ -4996,10 +4996,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 // 输入电平：这是**麦克风真实 RMS**（AppAudioPreview 每 20ms 更新一次
                 // inputLevel）。诊断已证实它不为 0：真机实测 p50=0.053 / p90=0.231。
                 //
-                // 显示成 "−∞ dB" 的原因在 levelToDb()：阈值 v>0.03 才换算 dB，
-                // 而 0.03 以下一律显示 −∞。用户说话时的 0.02~0.03 低音量段
-                // 就会被显示成 −∞，视觉上等同于"输入一直是 0"。
-                // 这里把**原始 RMS** 一并记录，让诊断能区分"真没信号"和"阈值太高"。
+                // levelToDb() 低到 −60 dB 以下只写「静音」，看不出是真没信号还是声音太小，
+                // 所以这里把**原始 RMS** 一并记录，让诊断分得清。
                 if (visible) {
                     _inputLevelRaw.value = levels.first
                     _inputLevel.value = levels.first
@@ -5243,8 +5241,9 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 engineRunning = VirtualMicEngine.isRunning(),
                 coveredTargets = targets.size,
             )
+            if (!report.isFullPass) RvcDiagnostics.record("通道自检：$rawStatus，接管 ${targets.size} 类")
             withContext(Dispatchers.IO) {
-                runCatching { java.io.File(app.filesDir, "rvc_selftest.txt").writeText(report.summary) }
+                runCatching { java.io.File(app.filesDir, "rvc_selftest.txt").writeText("$rawStatus\n${report.summary}") }
             }
             return report
         }
@@ -5271,9 +5270,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             result.isEmpty() -> 1
             else -> 2
         }
-        val prefix = if (toneSamples.get() > 0L) "测试音已送出" else "测试音没能送出"
+        val prefix = if (toneSamples.get() > 0L) "" else "测试音没能送出，关掉上面的主开关再打开试试"
         val report = SelfTestReport.fromResults(testTargets, result, stage, prefix)
-        val saved = report.summary
+        val measured = testTargets.joinToString { "${it.label}=${result[it.preset]}" }
+        if (!report.isFullPass) RvcDiagnostics.record("通道自检：测试音 ${toneSamples.get()} 个样本，$measured")
+        val saved = "$measured\n${report.summary}"
         withContext(Dispatchers.IO) {
             runCatching { java.io.File(app.filesDir, "rvc_selftest.txt").writeText(saved) }
         }

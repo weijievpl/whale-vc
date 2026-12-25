@@ -21,8 +21,7 @@ class ShizukuSelfTestPolicyTest {
         assertEquals(4, report.passCount)
         assertEquals(4, report.totalCount)
         assertEquals(3, report.stageReached)
-        assertTrue(report.summary.contains("ARMED 待命"))
-        assertTrue(report.summary.contains("防自激隔离已排除本应用自身"))
+        assertEquals("四项都正常", report.summary)
     }
 
     @Test
@@ -34,8 +33,7 @@ class ShizukuSelfTestPolicyTest {
         )
         assertTrue(report.isFullPass)
         assertEquals(4, report.passCount)
-        assertTrue(report.summary.contains("LIVE 实时注入中"))
-        assertTrue(report.summary.contains("50 ms"))
+        assertEquals("四项都正常", report.summary)
     }
 
     @Test
@@ -48,7 +46,7 @@ class ShizukuSelfTestPolicyTest {
         assertTrue(report.isFailure)
         assertEquals(0, report.passCount)
         assertEquals(0, report.stageReached)
-        assertTrue(report.summary.contains("unbound"))
+        assertEquals("没连上 Shizuku。看看 Shizuku 是不是还开着，然后重新检测", report.summary)
     }
 
     @Test
@@ -61,8 +59,8 @@ class ShizukuSelfTestPolicyTest {
         assertFalse(report.isFullPass)
         assertTrue(report.isPartial)
         assertEquals(2, report.passCount)
-        assertTrue(report.summary.contains("policy_denied"))
-        assertTrue(report.summary.contains("980 ms"))
+        assertEquals("报过错，卡在「接好通道」", 1, report.stageReached)
+        assertEquals("运行中报过错，延迟偏高。关掉上面的主开关再打开，然后重新检测", report.summary)
     }
 
     @Test
@@ -74,6 +72,27 @@ class ShizukuSelfTestPolicyTest {
         )
         assertTrue(report.isPartial)
         assertEquals(3, report.passCount)
-        assertTrue(report.summary.contains("覆盖 0 类"))
+        assertEquals("只差路由也标在「接好通道」上，不标到延迟上", 1, report.stageReached)
+        assertEquals("通道还没接好。关掉上面的主开关再打开，然后重新检测", report.summary)
+    }
+
+    /** 上屏的只有没通过的几项，说人话；状态原文进诊断报告和自检文件，查问题的人还看得到。 */
+    @Test
+    fun onlyProblemsReachTheScreenAndTheRawLineReachesTheReport() {
+        fun check(raw: String, targets: Int = 6) = ShizukuSelfTestPolicy.evaluate(raw, engineRunning = true, coveredTargets = targets)
+        val stopped = check("running=false phase=OFF trackWay= outRingMs=20 err=none")
+        assertEquals("通道没有在运行。关掉上面的主开关再打开，然后重新检测", stopped.summary)
+        assertEquals("第一步就没过", 0, stopped.stageReached)
+        val slow = check("running=true phase=LIVE trackWay=manual-LL outRingMs=980 err=none")
+        assertEquals("只有延迟不对，前两步打勾", 2, slow.stageReached)
+        assertEquals("读不到延迟。关掉上面的主开关再打开，然后重新检测", check("running=true phase=LIVE trackWay=manual-LL err=none").summary)
+        for (raw in listOf("", "unbound", "no-reply", "err:dead object", "running=true phase=LIVE outRingMs=980 err=policy_denied", "running=false phase=OFF outRingMs=-1 err=x")) {
+            val text = check(raw).summary
+            assertTrue(text, PlainWords.isPlain(text) && text.none { it in "✅❌ℹ" } && !text.contains("\n"))
+        }
+        val vm = java.io.File("src/main/java/com/rvc/app/RvcViewModel.kt").readText().replace("\r\n", "\n")
+        val test = vm.substringAfter("suspend fun selfTestInject(): SelfTestReport {").substringBefore("\n    }\n")
+        assertEquals("两种通道都留下原始读数", 2, Regex("if \\(!report\\.isFullPass\\) RvcDiagnostics\\.record\\(\"通道自检：").findAll(test).count())
+        assertTrue(test.contains("writeText(\"\$rawStatus\\n\${report.summary}\")"))
     }
 }

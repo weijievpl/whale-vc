@@ -20,10 +20,10 @@ class BusHomeFocusTest {
         assertEquals("音调 +2 · 音色度 75% · 音量比 80%", BusHomeCopy.paramsLine(2, 0.75f, 0.8f))
         assertEquals("音调 -3 · 音色度 0% · 音量比 100%", BusHomeCopy.paramsLine(-3, 0f, 1f))
         assertEquals("音调 0 · 音色度 0% · 音量比 100%", BusHomeCopy.paramsLine(0, Float.NaN, 3f))
-        // T-119：首页的三个参数改成「声音调节」三支滑杆，音色名下面只写档位与耳返；整行写法留给变声工坊。
-        assertTrue(bus.contains("BusHomeCopy.tierLine(tierPref, earbackEnabled)") && bus.contains("BusVoiceDeck("))
-        assertEquals("标准档 · 耳返关", BusHomeCopy.tierLine("standard", earback = false))
-        assertEquals("省电档 · 耳返开", BusHomeCopy.tierLine("power_save", earback = true))
+        // T-119：首页的三个参数改成「声音调节」三支滑杆，整行写法留给变声工坊。T-138：耳返有自己的开关，音色名下面只写档位。
+        assertTrue(bus.contains("BusHomeCopy.tierLine(tierPref)") && bus.contains("BusVoiceDeck("))
+        assertEquals("标准档", BusHomeCopy.tierLine("standard"))
+        assertEquals("省电档", BusHomeCopy.tierLine("power_save"))
         assertFalse("不再是三颗参数胶囊", bus.contains("ParamChip("))
     }
 
@@ -46,7 +46,10 @@ class BusHomeFocusTest {
         assertTrue("吞吐量与执行路径只在开发者选项解锁后出现", gate >= 0 &&
             gate < card.indexOf("label = \"引擎输出\"") && gate < card.indexOf("EngineModeLine("))
         assertTrue(card.contains("val developer by DeveloperMode.unlocked.collectAsStateWithLifecycle()"))
-        assertTrue("实时延迟仍对所有人可见", card.indexOf("实时延迟") in 0 until gate)
+        assertTrue("延迟仍对所有人可见，点开就有", card.indexOf("延迟明细") in 0 until gate)
+        val whole = bus.substringAfter("private fun BusSignalChainCard(").substringBefore("private fun HeroStatePill(")
+        assertEquals("T-138：链路与延迟是一张卡，不再摞两张", 1, whole.split(".whaleGroupSurface()").size - 1)
+        assertTrue("引擎还在启动时链路不亮灯", bus.contains("val live = running && engineStartStatus == null\n") && bus.split("running = live,").size == 3)
     }
 
     @Test

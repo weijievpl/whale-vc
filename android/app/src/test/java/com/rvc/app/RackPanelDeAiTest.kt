@@ -51,10 +51,12 @@ class RackPanelDeAiTest {
     fun staticCaptionsAndDecorativePillsAreGone() {
         val rack = source("GlassRackScreen.kt")
         assertFalse("总开关下不再写静态说明", rack.contains("人声先过机架再变声，更干净通透"))
-        assertTrue(rack.contains("\"机架已旁路，打开上方「效果机架」后生效\""))
-        assertTrue(rack.contains("模块开启\" else \"直通旁路中\","))
-        val master = rack.substringAfter("模块开启\" else \"直通旁路中\",").substringBefore("GlassSwitch(rackEnabled)")
-        assertFalse("串联 / 旁路是纯文字，不再是装饰胶囊", master.contains(".background("))
+        // T-138：开没开、用的哪一款，只在总控卡里写一次；工作中的模块由效果链逐个亮着，不再另外数数、另起一条提示。
+        val state = "text = if (rackEnabled) RackGuidePolicy.badge(activePreset) else \"已关闭，不加任何效果\","
+        assertEquals(1, rack.split(state).size - 1)
+        for (again in listOf("机架已旁路", "直通旁路中", "模块开启", "\"已启用 \$", "点击展开")) assertFalse("不再重复：$again", rack.contains(again))
+        val master = rack.substringAfter(state).substringBefore("GlassSwitch(rackEnabled)")
+        assertFalse("开关状态是纯文字，不再是装饰胶囊", master.contains(".background("))
         assertFalse("静态刻度不再用等宽字体", Regex("Text\\(\"(20Hz|2kHz)\"[^\\n]*FontFamily\\.Monospace").containsMatchIn(rack))
         assertFalse(source("AudioExperiencePanel.kt").contains("系统播放器联动需用户在系统设置中授权通知访问"))
         for (wired in listOf("AudioMixBus.loadVadModel(vadModel)", "control.choose(DenoiseLevel.entries[it])", "AudioMixBus.ambient.percent = it", "vm.setRackEnabled(it)")) {

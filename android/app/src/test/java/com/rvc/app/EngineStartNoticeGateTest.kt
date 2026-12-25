@@ -84,8 +84,8 @@ class EngineStartNoticeGateTest {
         assertEquals(BusStatusProjection.INJECT_OPENING_PROGRESS, BusStatusProjection.startProgress(null, injectOpening = true))
         assertEquals(BusStatusProjection.INJECT_OPENING_PROGRESS, BusStatusProjection.startProgress("  ", injectOpening = true))
         assertNull(BusStatusProjection.startProgress(null, injectOpening = false))
-        // 启动 / 建链期间不误报「注入断开」，进度结束后如实显示。
-        assertFalse(BusStatusProjection.heroFault(injectFault = true, startProgress = "正在建立注入通道…"))
+        // 启动 / 打开通道期间不误报「通道没接通」，进度结束后如实显示。
+        assertFalse(BusStatusProjection.heroFault(injectFault = true, startProgress = BusStatusProjection.INJECT_OPENING_PROGRESS))
         assertTrue(BusStatusProjection.heroFault(injectFault = true, startProgress = null))
         assertFalse(BusStatusProjection.heroFault(injectFault = false, startProgress = null))
     }
@@ -122,7 +122,7 @@ class EngineStartNoticeGateTest {
         assertTrue("进度显示在示波器标签处，不改布局高度", bus.contains("val scopeModeLabel = startProgress ?: startFailureLabel ?: when"))
         assertTrue(bus.contains("HeroStatePill(running = running, fault = heroFault, starting = starting, failedLabel = startFailureLabel)"))
         assertTrue(bus.contains(".heroCtaSurface(running = running, fault = heroFault"))
-        assertTrue("链路卡仍如实显示注入状态", bus.contains("injectFault = injectFault,"))
+        assertTrue("链路卡仍如实显示通道状态，只在启动和打开通道的那一两秒里不标红", bus.contains("injectFault = injectFault,") && bus.contains("val fault = injectFault && !starting\n"))
         val widgets = File("src/main/java/com/rvc/app/GlassWidgets.kt").readText()
         val labelIdx = widgets.indexOf("text = modeLabel ?:")
         assertTrue(labelIdx >= 0)

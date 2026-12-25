@@ -94,7 +94,7 @@ class MaterialConsistencyGuardTest {
             assertFalse("只读标签不能有 $banned，免得看着像按钮", tag.contains(banned))
         }
         val uses = mapOf(
-            "GlassBusScreen.kt" to listOf("WhaleStatusTag(chainProjection.label, ", "WhaleStatusTag(latency.badgeLabel, ", "WhaleStatusTag(badge, tone)", "WhaleStatusTag(text, tone)"),
+            "GlassBusScreen.kt" to listOf("WhaleStatusTag(it.label, it.tone.tag)", "WhaleStatusTag(badge, tone)", "WhaleStatusTag(text, tone)"),
             "GlassSettingsScreen.kt" to listOf("WhaleStatusTag(if (ready) \"已就绪\" else \"待获取\"", "WhaleStatusTag(badge, WhaleTone.NEUTRAL)"),
             "GlassOfflineConvert.kt" to listOf("WhaleStatusTag(tag.first, tag.second)"),
             "OnboardingScreen.kt" to listOf("WhaleStatusTag(\"已授权\", WhaleTone.OK)", "WhaleStatusTag(\"可选\", WhaleTone.NEUTRAL)", "WhaleStatusTag(\"待授权\", WhaleTone.WARN)"),

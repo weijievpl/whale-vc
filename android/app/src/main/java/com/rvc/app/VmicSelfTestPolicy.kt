@@ -22,9 +22,9 @@ object VmicSelfTestPolicy {
 
     /** 面向用户的步骤名：不出现 AudioPolicy / outRingMs 等内部名词。 */
     fun steps(mode: InjectMode): List<String> = if (mode == InjectMode.SHIZUKU) {
-        listOf("连接 Shizuku 服务", "注册音频通道", "确认低延迟与防回声")
+        listOf("连上 Shizuku", "接好通道", "检查延迟")
     } else {
-        listOf("写入测试音", "从麦克风录回", "比对声音特征")
+        listOf("放一段测试音", "从麦克风录回来", "核对录到的声音")
     }
 
     fun line(

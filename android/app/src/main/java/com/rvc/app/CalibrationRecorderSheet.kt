@@ -341,7 +341,7 @@ internal fun CalibrationRecorderSheet(
                 advice = shown,
                 caption = when {
                     mode != CalibrationPrompter.Mode.TUNE -> VoiceprintCard.rangeLine(voiceProfile)
-                    targetCenterHz == null -> "模型没有参考音，先按女声 ${RackGuidePolicy.DEFAULT_TARGET_HZ} Hz 算"
+                    targetCenterHz == null -> "这个音色没有参考音，先按女声 ${RackGuidePolicy.DEFAULT_TARGET_HZ} Hz 算"
                     else -> "对准 $targetCenterHz Hz"
                 },
                 applied = applied,

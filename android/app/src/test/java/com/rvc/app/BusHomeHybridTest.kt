@@ -95,6 +95,29 @@ class BusHomeHybridTest {
         assertEquals("音调从正中往两边画", VoiceDial.PITCH.fraction(0f), VoiceDial.PITCH.origin, 0f)
     }
 
+    /** 98 Hz 的男声对准女声要 +13，比首页滑杆的 ±12 远：碰一下不能把它改成 +12。 */
+    @Test fun aPitchBeyondTheDialSurvivesATouch() {
+        val dial = VoiceDial.PITCH
+        val width = 240f // 24 格，一格 10 像素
+        fun drag(from: Float, px: Float): Float {
+            val start = dial.position(from)
+            return dial.snap(dial.moved(start, px, width, start), start)
+        }
+        assertEquals("按住不动还是 +13", 13f, drag(13f, 0f), 0f)
+        assertEquals("往外拖不会更远", 13f, drag(13f, 500f), 0f)
+        assertEquals("往回一格就是 +12", 12f, drag(13f, -10f), 0f)
+        assertEquals(-12f, drag(13f, -900f), 0f)
+        assertEquals("女变男的 −16 也一样", -16f, drag(-16f, 0f), 0f)
+        assertEquals(-15f, drag(-16f, 10f), 0f)
+        assertEquals("本来在范围里的值，拖到头就是头", 12f, drag(9f, 900f), 0f)
+        assertEquals("圆钮停在最右端，不画出槽外", 1f, dial.fraction(13f), 0f)
+        assertEquals("数字照实写", "+13", dial.text(13f))
+        val control = src("BusHomeCards.kt").substringAfter("private fun VoiceDialControl(")
+        assertTrue("按下去时记住起点", control.contains("start = dial.position(held)\n                            live.floatValue = start\n"))
+        assertTrue("读屏调节也不越界改写", control.contains("dial.snap(dial.position(target), dial.position(value))") &&
+            control.contains("ProgressBarRangeInfo(value, minOf(dial.min, value)..maxOf(dial.max, value), dial.steps)"))
+    }
+
     @Test fun dialsWriteTheSameLiveSettingsAsTheSheet() {
         val cards = src("BusHomeCards.kt")
         val deck = cards.substringAfter("internal fun BusVoiceDeck(").substringBefore("\n}\n")

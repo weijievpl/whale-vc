@@ -23,27 +23,20 @@ data class SelfTestReport(
         ): SelfTestReport {
             val toneConfirmed = stageReached > 0
             val passCount = targets.count { toneConfirmed && (results[it.preset] ?: Double.NEGATIVE_INFINITY) > RMS_THRESHOLD }
-            val lines = targets.map { target ->
+            // 只列没通过的，同一种原因并成一行。测试音没送出去时录到什么都不算数，不逐个列。
+            val failed = if (!toneConfirmed) emptyList() else targets.mapNotNull { target ->
                 val rms = results[target.preset]
                 when {
-                    rms == null -> "❌ ${target.label}：未返回探针结果"
-                    rms == -1.0 -> "❌ ${target.label}：打不开录音端"
-                    rms == -2.0 -> "❌ ${target.label}：录音异常"
-                    rms > RMS_THRESHOLD && toneConfirmed -> "✅ ${target.label}：RMS=${"%.0f".format(rms)}"
-                    rms > RMS_THRESHOLD -> "❌ ${target.label}：测试音未确认写入（RMS=${"%.0f".format(rms)}）"
-                    else -> "❌ ${target.label}：RMS=${"%.0f".format(rms)}"
-                }
-            }
-            val summary = buildList {
-                if (prefix.isNotBlank()) add(prefix)
-                addAll(lines)
-                add("通过 $passCount/${targets.size} 类")
-            }.joinToString("\n")
-            val visibleStage = when {
-                passCount == 0 -> 0
-                targets.isNotEmpty() && passCount == targets.size -> 3
-                else -> stageReached.coerceIn(0, 2)
-            }
+                    rms == null -> "没有录到结果"
+                    rms == -1.0 -> "麦克风没能打开"
+                    rms == -2.0 -> "录音出错"
+                    rms > RMS_THRESHOLD -> null
+                    else -> "没听到测试音"
+                }?.let { it to target.label }
+            }.groupBy({ it.first }, { it.second }).map { (reason, labels) -> "$reason：${labels.joinToString("、")}" }
+            val summary = (listOf(prefix).filter { it.isNotBlank() } + failed).joinToString("\n")
+            // 前面走到哪一步就停在哪一步：测试音送出去了、也录到了，只是对不上，就该标最后一步。
+            val visibleStage = if (targets.isNotEmpty() && passCount == targets.size) 3 else stageReached.coerceIn(0, 2)
             return SelfTestReport(passCount, targets.size, summary, visibleStage)
         }
         const val RMS_THRESHOLD = 300.0

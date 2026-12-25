@@ -105,9 +105,8 @@ fun GlassRackScreen(
     val deessTh by vm.deesserThresholdDb.collectAsStateWithLifecycle()
     val reverbOn by vm.reverbOn.collectAsStateWithLifecycle()
 
-    // 审查 C10：分子、分母来自同一组可见模块（高通 / 噪声门 / 均衡器 / 去齿音 / 压缩器）。
+    // 与总控卡效果链上的五个名字一一对应：高通 / 噪声门 / 均衡 / 去齿音 / 压缩。
     val rackModules = listOf(hpOn, gateOn, eqOn, deessOn, compOn)
-    val activeModuleCount = rackModules.count { it }
     // T-121：门限、切频这些连续值只在这个反查和各自的模块里读，拖滑杆时整页不跟着重组。
     val activePreset by remember {
         activeRackPreset {
@@ -191,10 +190,10 @@ fun GlassRackScreen(
                             fontWeight = FontWeight(700),
                         )
                         Text(
-                            text = if (rackEnabled) "${RackGuidePolicy.badge(activePreset)} · $activeModuleCount / ${rackModules.size} 模块开启" else "直通旁路中",
+                            // 哪几个模块在工作，下面的效果链逐个亮着，这里不再数一遍。
+                            text = if (rackEnabled) RackGuidePolicy.badge(activePreset) else "已关闭，不加任何效果",
                             fontSize = WhaleType.Caption,
                             color = GlassPalette.Ink2,
-                            style = WhaleType.Tabular,
                         )
                     }
                     GlassSwitch(rackEnabled) { vm.setRackEnabled(it) }
@@ -223,30 +222,12 @@ fun GlassRackScreen(
             startMode = recorderMode,
         )
 
-        if (!rackEnabled) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(GlassPalette.neutralFill(), RoundedCornerShape(GlassPalette.wellRadius().dp))
-                    .padding(horizontal = RackGeometry.CARD_PADDING_DP.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Spacer(Modifier.size(14.dp).drawCached(GlassPalette.Ink3, HintMarkDraw))
-                Text(
-                    text = "机架已旁路，打开上方「效果机架」后生效",
-                    fontSize = WhaleType.Caption,
-                    color = GlassPalette.Ink2,
-                )
-            }
-        }
-
         // ===== 可折叠专业调音参数区（默认收起，小白看预设、老手点开细调） =====
         GlassEntrance(3) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    // 旁路时不再整块压暗：总控卡写明「直通旁路中」，各模块自己变灰；整块半透明会把小字压到 4.5:1 以下。
+                    // 机架关着时不整块压暗：总控卡写明「已关闭」，各模块自己变灰；整块半透明会把小字压到 4.5:1 以下。
                     .whaleGroupSurface()
                     .then(if (unfoldAtOnce) Modifier else Modifier.animateContentSize()),
             ) {
@@ -262,32 +243,21 @@ fun GlassRackScreen(
                         .padding(RackGeometry.CARD_PADDING_DP.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "专业参数精调",
-                            fontSize = WhaleType.Body,
-                            color = GlassPalette.Ink,
-                            fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
-                        )
-                        Text(
-                            text = if (expertExpanded) "高通 / 噪声门 / 五段均衡 / 压缩器" else "已启用 $activeModuleCount 个模块 · 点击展开微调",
-                            fontSize = WhaleType.Caption,
-                            color = GlassPalette.Ink3,
-                        )
-                    }
                     Text(
-                        text = if (expertExpanded) "收起" else "展开",
-                        fontSize = WhaleType.Caption,
-                        color = GlassPalette.PrimaryInk,
-                        fontWeight = FontWeight(600),
+                        text = "专业参数",
+                        modifier = Modifier.weight(1f),
+                        fontSize = WhaleType.Body,
+                        color = GlassPalette.Ink,
+                        fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
                     )
+                    WhaleGlyphIcon(if (expertExpanded) WhaleGlyph.EXPAND else WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)
                 }
                 if (expertExpanded) {
                 RackDivider()
                 GlassModuleSection(
                     kind = "hpf",
                     title = "高通滤波",
-                    sub = "去低频轰隆声与喷麦",
+                    sub = "滤掉低频轰隆声和喷麦",
                     summary = { "${hpHz.toInt()} Hz" },
                     on = hpOn,
                     enabled = rackEnabled,
@@ -304,7 +274,7 @@ fun GlassRackScreen(
                 GlassModuleSection(
                     kind = "gate",
                     title = "噪声门",
-                    sub = "安静时自动压低环境底噪",
+                    sub = "不说话时压住底噪",
                     summary = { "${gateTh.toInt()} dB" },
                     on = gateOn,
                     enabled = rackEnabled,
@@ -321,7 +291,7 @@ fun GlassRackScreen(
                 GlassModuleSection(
                     kind = "eq",
                     title = "均衡器",
-                    sub = "五段人声频谱塑形",
+                    sub = "分五段调声音的厚薄明暗",
                     summary = { "5 段" },
                     on = eqOn,
                     enabled = rackEnabled,
@@ -343,7 +313,7 @@ fun GlassRackScreen(
                 GlassModuleSection(
                     kind = "deess",
                     title = "去齿音",
-                    sub = "收住「s / sh / 嘶」的刺耳高频，其余频段不动",
+                    sub = "收住刺耳的嘶嘶声",
                     summary = { "${deessTh.toInt()} dB" },
                     on = deessOn,
                     enabled = rackEnabled,
@@ -358,7 +328,7 @@ fun GlassRackScreen(
                 GlassModuleSection(
                     kind = "comp",
                     title = "压缩器",
-                    sub = "小声放大、大声压平防破音",
+                    sub = "小声提起来，大声压下去",
                     summary = { "${"%.1f".format(compRatio)}:1" },
                     on = compOn,
                     enabled = rackEnabled,
@@ -386,17 +356,6 @@ fun GlassRackScreen(
         // （玻璃套玻璃会把两层半透明叠成一片灰雾，正是本轮要消灭的"脏"观感）。
         }
         GlassEntrance(5) { AudioExperiencePanel(live=halActive,vm=vm,cards=RackSegments.panelCards(segment)) }
-    }
-}
-
-/** 「机架已旁路」那一行前面的小提示标。 */
-private val HintMarkDraw: CacheDrawScope.(Color) -> DrawResult = { ink ->
-    val line = 1.4.dp.toPx()
-    val ring = Stroke(line)
-    onDrawBehind {
-        drawCircle(ink, radius = size.minDimension * .42f, style = ring)
-        drawLine(ink, Offset(size.width * .5f, size.height * .44f), Offset(size.width * .5f, size.height * .72f), line, cap = StrokeCap.Round)
-        drawCircle(ink, radius = .85.dp.toPx(), center = Offset(size.width * .5f, size.height * .29f))
     }
 }
 
@@ -607,7 +566,7 @@ private fun ScenePresetCard(activePreset: EchidnaRackPresets.Preset?, onPick: (E
     if (allOpen) {
         WhaleSheet(
             title = "场景预设",
-            subtitle = "点一款立即套用，当前是「${RackGuidePolicy.badge(activePreset)}」",
+            subtitle = "当前：${RackGuidePolicy.badge(activePreset)}",
             onDismiss = { allOpen = false },
             doneLabel = "关闭",
             scrollable = true,
@@ -881,7 +840,7 @@ private fun GlassModuleSection(
                 ) {
                     Text(
                         text = title,
-                        // T-111：模块在「专业参数精调」卡片里，标题不能比卡片标题还大。
+                        // T-111：模块在「专业参数」卡片里，标题不能比卡片标题还大。
                         fontSize = WhaleType.Body,
                         color = if (enabled) GlassPalette.Ink else GlassPalette.Ink3,
                         fontWeight = FontWeight(600),

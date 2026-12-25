@@ -28,7 +28,7 @@ class RackGuideTest {
         assertEquals("手改参数后回到自定义", "自定义", RackGuidePolicy.badge(null))
         assertTrue("没声纹才显示引导", RackGuidePolicy.showsVoiceprintGuide(hasVoiceprint = false))
         assertFalse("已有声纹整条隐藏", RackGuidePolicy.showsVoiceprintGuide(hasVoiceprint = true))
-        assertEquals("先建 5 秒个人声纹，自动算好移调参数 →", RackGuidePolicy.GUIDE_TEXT)
+        assertEquals("录 5 秒你的声音，自动算好音调 →", RackGuidePolicy.GUIDE_TEXT)
     }
 
     @Test
@@ -37,7 +37,7 @@ class RackGuideTest {
         assertTrue(RackGuidePolicy.keepsPitch(scene(Id.ANCHOR).voice!!))
         for (id in listOf(Id.M2F, Id.F2M, Id.ELDER, Id.CHILD)) assertFalse("$id 要移调", RackGuidePolicy.keepsPitch(scene(id).voice!!))
         val kept = RackGuidePolicy.explainKeptPitch(scene(Id.CLEAN))
-        assertTrue(kept.contains("「降电音 · 干净底声」") && kept.contains("移调保持不变") && kept.contains("之后手动调整以你为准"))
+        assertEquals("已套用「降电音 · 干净底声」：音调没动，其余参数换成了推荐值", kept)
         val apply = src("RvcViewModel.kt").substringAfter("fun applyGuideScene(scene: EchidnaRackPresets.Preset): Int? {").substringBefore("\n    }\n")
         val keepBranch = apply.substringAfter("if (RackGuidePolicy.keepsPitch(hint)) {").substringBefore("\n        }\n")
         assertTrue(keepBranch.contains("applyRackPreset(scene)") && keepBranch.contains("applyVoiceHint(hint)"))
@@ -60,13 +60,16 @@ class RackGuideTest {
         assertEquals(12, RackGuidePolicy.pitchFor(scene(Id.M2F).voice!!, null))
         assertEquals(-12, RackGuidePolicy.pitchFor(scene(Id.F2M).voice!!, null))
         assertEquals(8, RackGuidePolicy.pitchFor(scene(Id.CHILD).voice!!, null))
-        val uncalibrated = RackGuidePolicy.explain(scene(Id.M2F), 10, null, null)
-        assertTrue(uncalibrated.contains("还没录声纹") && uncalibrated.contains("先录 5 秒会更准"))
-        val matched = RackGuidePolicy.explain(scene(Id.M2F), 10, 10, 118f)
-        assertTrue(matched.contains("音高中位 118Hz") && matched.contains("移调 +10 半音"))
-        val clamped = RackGuidePolicy.explain(scene(Id.M2F), 16, 18, 80f)
-        assertTrue(clamped.contains("算出 +18 半音") && clamped.contains("已收进本场景的常见范围 +16 半音"))
-        assertTrue("说明手动调整以用户为准", clamped.contains("之后手动调整以你为准"))
+        val guessed = RackGuidePolicy.explain(scene(Id.M2F), 12, null)
+        assertEquals("没录过就说是常见值", "已套用「男变女 · 清亮」：音调先按常见值调到 +12，录 5 秒你的声音会更准。其余参数也换成了推荐值", guessed)
+        val matched = RackGuidePolicy.explain(scene(Id.M2F), 10, 10)
+        assertEquals("已套用「男变女 · 清亮」：按你的声音把音调调到 +10。其余参数也换成了推荐值", matched)
+        val clamped = RackGuidePolicy.explain(scene(Id.F2M), -16, -18)
+        assertEquals("算出来的和实际用的都写上", "已套用「女变男 · 增厚」：按你的声音该调 -18，超出这个场景的常见范围，先调到 -16。其余参数也换成了推荐值", clamped)
+        for (text in listOf(guessed, matched, clamped, RackGuidePolicy.explainPitchless(scene(Id.M2F)), RackGuidePolicy.explainKeptPitch(scene(Id.CLEAN)))) {
+            assertTrue("说人话，提示胶囊三行放得下：$text", PlainWords.isPlain(text) && text.length <= 65)
+            assertEquals("套用是平常事，不标成出错", NoticeTone.INFO, NoticePolicy.classify(text))
+        }
     }
 
     @Test

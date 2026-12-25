@@ -37,11 +37,13 @@ class SettingsRackTruthTest {
         assertTrue(EchidnaRack.captureJson(night.params.copy(masterEnabled = true)).contains("\"release_ms\":300.0"))
     }
 
-    @Test fun moduleCountDenominatorMatchesTheVisibleModules() {
+    /** 效果链上亮几个，就是真有几个模块在工作：名字和开关同一个顺序，机架关着时一个都不亮。 */
+    @Test fun theChainLightsExactlyTheModulesThatWork() {
         val rack = src("GlassRackScreen.kt")
-        assertFalse(rack.contains("/ 4 模块开启"))
-        assertTrue(rack.contains("\$activeModuleCount / \${rackModules.size} 模块开启"))
         assertTrue(rack.contains("val rackModules = listOf(hpOn, gateOn, eqOn, deessOn, compOn)"))
+        assertTrue(rack.contains("RackChain(listOf(\"高通\", \"噪声门\", \"均衡\", \"去齿音\", \"压缩\").mapIndexed { i, name -> name to (rackEnabled && rackModules[i]) })"))
+        val sections = Regex("title = \"([^\"]+)\",\\n\\s+sub = ").findAll(rack).map { it.groupValues[1] }.toList()
+        assertEquals("专业参数里的五个模块与效果链同序", listOf("高通滤波", "噪声门", "均衡器", "去齿音", "压缩器"), sections)
     }
 
     @Test fun changingDeesserThresholdShowsCustom() {
