@@ -371,6 +371,33 @@ class UniversalVoiceCatalogTest {
         for (bad in listOf("http://example.com/a.mp3", "https://192.168.1.2/a.m4a", "https://localhost/a.mp3", "https://example.com:8443/a.mp3", "not a url")) {
             val entry = singleEntry(JSONObject().put("previewAudioUrl", bad))
             assertNull("不合规的试听地址只置空、不熔断条目：$bad", entry.previewAudioUrl)
+            assertNull("没有试听就没有来源", entry.previewSource)
         }
+    }
+
+    @Test
+    fun theCatalogSaysWhatThePreviewIsAndOldOfficialCatalogsAreRecognisedByFile() {
+        val base = "https://raw.githubusercontent.com/weijievpl/whale-vc-models/main/previews/"
+        fun source(url: String, declared: String? = null) =
+            singleEntry(JSONObject().put("previewAudioUrl", url).apply { declared?.let { put("previewSource", it) } }).previewSource
+        for (id in listOf("vctk_p226_male", "vctk_p274_male", "vctk_p280_mature_female", "vctk_p323_young_female", "vctk_p340_young_female")) {
+            assertEquals("$id 是真人录音", PreviewAudioPolicy.Source.SPEAKER, source("$base$id.m4a"))
+            assertEquals("带版本参数也认得", PreviewAudioPolicy.Source.SPEAKER, source("$base$id.m4a?v=20261218"))
+        }
+        for (id in listOf("yinlai_female_gentle", "yinlai_female_bright", "yinlai_male_deep", "yinlai_male_young", "maobailing", "rio")) {
+            assertEquals("$id 是转换结果", PreviewAudioPolicy.Source.CONVERSION, source("$base$id.m4a?v=20261218"))
+        }
+        assertEquals("以后换成转换结果，目录说了算", PreviewAudioPolicy.Source.CONVERSION, source("${base}vctk_p226_male.m4a", "conversion"))
+    }
+
+    @Test
+    fun aPreviewNobodyVouchesForIsNeverShownAsAConversion() {
+        val url = "https://example.com/previews/vctk_p226_male.m4a"
+        assertEquals("别人的源同名文件不沾官方的光", PreviewAudioPolicy.Source.UNKNOWN, PreviewAudioPolicy.sourceOf(null, url))
+        assertEquals(PreviewAudioPolicy.Source.SPEAKER, PreviewAudioPolicy.sourceOf(" Speaker ", url))
+        assertEquals("看不懂的取值算没写明", PreviewAudioPolicy.Source.UNKNOWN, PreviewAudioPolicy.sourceOf("real", url))
+        assertEquals("空串等于没写", PreviewAudioPolicy.Source.UNKNOWN, PreviewAudioPolicy.sourceOf("", null))
+        assertTrue(PreviewAudioPolicy.Source.SPEAKER.note.contains("非变声结果"))
+        assertTrue(PreviewAudioPolicy.Source.CONVERSION.note.contains("非男转女"))
     }
 }

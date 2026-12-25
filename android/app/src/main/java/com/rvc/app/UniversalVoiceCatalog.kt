@@ -106,6 +106,8 @@ object UniversalVoiceCatalog {
          * 旧目录没有该字段时为 null，向后兼容。
          */
         val previewAudioUrl: String? = null,
+        /** 试听放的是真人原声还是转换结果（目录字段 previewSource，可缺省）；没有试听时为 null。 */
+        val previewSource: PreviewAudioPolicy.Source? = null,
     ) {
         /** 一键下载前置条件：许可已声明且可商用（与 Catalog.RoleEntry.canOneTapDownload 同义）。 */
         val canOneTapDownload: Boolean get() = hasMeaningfulLicense(license) && isCommerciallyUsable(license)
@@ -274,6 +276,7 @@ object UniversalVoiceCatalog {
             }
             value
         }
+        val previewAudioUrl = PreviewAudioPolicy.validateUrl(obj.optString("previewAudioUrl").trim().takeIf { it.isNotEmpty() })
         val entry = UniversalVoiceEntry(
             id = id,
             name = obj.optString("name", id).ifBlank { id },
@@ -295,7 +298,8 @@ object UniversalVoiceCatalog {
             coverUrl = coverUrl,
             defaultPreset = preset,
             tags = parseTags(obj.optJSONArray("tags")),
-            previewAudioUrl = PreviewAudioPolicy.validateUrl(obj.optString("previewAudioUrl").trim().takeIf { it.isNotEmpty() }),
+            previewAudioUrl = previewAudioUrl,
+            previewSource = previewAudioUrl?.let { PreviewAudioPolicy.sourceOf(obj.optString("previewSource"), it) },
         )
         val problems = checkEntry(entry)
         require(problems.isEmpty()) { problems.joinToString("; ") }

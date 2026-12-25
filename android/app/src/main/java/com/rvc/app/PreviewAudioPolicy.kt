@@ -16,6 +16,39 @@ import java.security.MessageDigest
  * - 交互：同一张卡再点即停；点另一张先停掉上一首再放。
  */
 object PreviewAudioPolicy {
+    /**
+     * 这段试听放的到底是什么。放真人录音却不说，等于拿原声冒充变声效果，所以每段试听都必须写明来源。
+     * [chip] 是封面上的短字，[note] 是卡片上的整句，读屏念的也是整句。
+     */
+    enum class Source(val wire: String, val chip: String, val note: String) {
+        SPEAKER("speaker", "听原声", "说话人原声参考（非变声结果）"),
+        CONVERSION("conversion", "听转换", "转换试听（非男转女示例）"),
+        UNKNOWN("", "试听", "试听来源没写明，可能不是变声结果"),
+    }
+
+    private const val OFFICIAL_PREVIEWS = "https://raw.githubusercontent.com/weijievpl/whale-vc-models/main/previews/"
+    private val OFFICIAL_SPEAKER = setOf(
+        "vctk_p226_male", "vctk_p274_male", "vctk_p280_mature_female", "vctk_p323_young_female", "vctk_p340_young_female",
+    )
+    private val OFFICIAL_CONVERSION = setOf(
+        "yinlai_female_gentle", "yinlai_female_bright", "yinlai_male_deep", "yinlai_male_young", "maobailing", "rio",
+    )
+
+    /**
+     * 目录写了 previewSource 就听目录的；没写时，官方目录那 11 段按文件认（手机里缓存的旧目录也能标对），
+     * 其余一律算「没写明」：宁可说不知道，也不替别人的音频打包票。
+     */
+    fun sourceOf(declared: String?, url: String?): Source {
+        val wire = declared?.trim()?.lowercase().orEmpty()
+        if (wire.isNotEmpty()) return Source.entries.firstOrNull { it.wire == wire } ?: Source.UNKNOWN
+        val file = url?.takeIf { it.startsWith(OFFICIAL_PREVIEWS) }?.removePrefix(OFFICIAL_PREVIEWS)?.substringBefore('?')
+        return when (file?.removeSuffix(".m4a")) {
+            in OFFICIAL_SPEAKER -> Source.SPEAKER
+            in OFFICIAL_CONVERSION -> Source.CONVERSION
+            else -> Source.UNKNOWN
+        }
+    }
+
     const val MAX_BYTES = 1L * 1024 * 1024
     const val MAX_DISK_BYTES = 8L * 1024 * 1024
     const val DIR = "builtin_preview_audio"
