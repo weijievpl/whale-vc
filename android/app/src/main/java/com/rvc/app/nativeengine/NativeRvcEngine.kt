@@ -1002,6 +1002,10 @@ class NativeRvcEngine(
     private val speechGate = NativeSpeechGate(SR / 200, GATE_HOLD)
     /** T-140：停顿里只剩平稳底噪时也不推理。转换文件时不用：那里要的是原样，不是省电。 */
     private val roomGate = if (config.purpose == GeneratorPurpose.LIVE) RoomToneGate(config.tier.block, config.tier.ahead) else null
+    /** T-142：手机发烫时先省哪样、什么时候还（合成线程独占）。转换文件不赶时间，也就不用省。 */
+    private val thermal = if (config.purpose == GeneratorPurpose.LIVE) {
+        ThermalGovernor(config.tier.blockMs, listOfNotNull(longHubert?.health, com.rvc.app.AiDenoiseHeatLever))
+    } else null
     /** T-140：刚从底噪跳过里醒来，下一块开头要淡入（合成线程独占）。 */
     private var wakingFromRoom = false
     private val blockOrder = NativeBlockOrder()
@@ -1127,7 +1131,18 @@ class NativeRvcEngine(
             parallelF0 = prefs.getBoolean(InferenceSchedulePolicy.KEY_PARALLEL_F0, true),
             synthAvoidPrime = prefs.getBoolean(InferenceSchedulePolicy.KEY_SYNTH_AVOID_PRIME, false),
             workersInCluster = prefs.getBoolean(InferenceSchedulePolicy.KEY_WORKERS_IN_CLUSTER, false),
+            thermalEase = prefs.getBoolean(InferenceSchedulePolicy.KEY_THERMAL_EASE, true),
         )
+    }
+
+    /** T-142：系统报的热状态变了（任意线程，只记一个数）。 */
+    internal fun onThermalStatus(status: Int) {
+        thermal?.status = status
+    }
+
+    /** 合成线程：每播出一块看一眼要不要先省着；静音没算的块 [workMs] = 0。 */
+    private fun watchHeat(doneNs: Long, workMs: Long) {
+        thermal?.onBlock(doneNs / 1_000_000L, workMs)?.let { Log.i(TAG, "发热调度：$it") }
     }
 
     private fun readAcoustic(): com.rvc.app.audio.AcousticTuning.EngineSwitches {
@@ -1365,6 +1380,7 @@ class NativeRvcEngine(
     @Throws(NativeEngineException::class, StreamQdqRoleException::class)
     fun start() {
         schedule = readSchedule()
+        thermal?.enabled = schedule.thermalEase
         acoustic = readAcoustic()
         // T-122：在建会话线程上加载并自检 C++ 热路径（全进程一次）；不成也不影响开启，逐样本计算照旧走 Kotlin。
         timeline.step("C++ 自检") { WhaleHotPath.prepare() }
@@ -1499,6 +1515,9 @@ class NativeRvcEngine(
             }
             // T-116：末级 FP32 候选在开始出声之前准入，探针不和实时推理抢核；失败照常用基础图启动。
             if (tail19Requested) openTail19(initialGenerator, routes.newTicket(), accept = { true })
+            // 只交出调度器自己：报告会一直拿着它，不能把引擎也留在内存里。
+            val heat = thermal
+            telemetry?.updateThermalSummary { heat?.describe().orEmpty() }
             telemetry?.updateRouteSummary {
                 val placement = qnnPlacement
                 buildString {
@@ -2105,6 +2124,7 @@ class NativeRvcEngine(
                         }
                         lastLagMs = lag
                         record(featMs, lastSynMs, lag, monoLag, blockMs, slow)
+                        watchHeat(t3, slow)
                         telemetry?.recordBlock(
                             seq = id,
                             nowNanoTime = t3,
@@ -2477,6 +2497,7 @@ class NativeRvcEngine(
                     val t3 = System.nanoTime()
                     val lag = (t3 - tAvail) / 1_000_000
                     lastLagMs = lag
+                    watchHeat(t3, 0L)
                     telemetry?.recordBlock(
                         seq = seq,
                         nowNanoTime = t3,

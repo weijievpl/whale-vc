@@ -223,7 +223,8 @@ import xml.etree.ElementTree as ET
 # T-141 #17 voice index: read-only mapping, C++ retrieval equal bit for bit, damaged files, release, cost, wiring (+11 = 2588); only increase.
 # T-141 #7 8-bit voice index: size, recall, outliers, C++ equal bit for bit, damaged files, import fallback, cost, wiring (+8 = 2596); only increase.
 # T-141 PR 3: Oboe exclusive output with a shared way back and an adaptive jitter cushion (+7 = 2603); only increase.
-DEFAULT_MIN_TESTS = 2603
+# T-142 (#9): easing the load before the phone throttles, the switch waits for a gap in the speech (+22 = 2625); only increase.
+DEFAULT_MIN_TESTS = 2625
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

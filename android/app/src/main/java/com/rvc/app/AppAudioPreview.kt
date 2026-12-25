@@ -527,6 +527,7 @@ object AppAudioPreview {
             // PR-D3B：输入路由监听（注册后必须在 finally 里严格注销）。
             var routeAudioManager: AudioManager? = null
             var routeCallback: android.media.AudioDeviceCallback? = null
+            var thermalWatch: ThermalWatch? = null
 
             // 【v0.3.7】系统音频后处理器（AGC/NS/AEC）—— 必须在 try 外声明，
             // 因为 finally 里要释放。不释放会导致下次启动 create() 失败。
@@ -624,6 +625,8 @@ object AppAudioPreview {
                 if (!PreviewSession.publishIfOwner(sid) { activeNativeEngine = engineToPublish }) {
                     throw PreviewSupersededException("原生引擎启动")
                 }
+                // T-142：手机热不热由系统报，引擎据此先省算力；收到只记一个数。
+                thermalWatch = ThermalWatch.open(context) { engineToPublish?.onThermalStatus(it) }
                 // T-116 P2-A1：启动要几秒，期间改过标签 / 声纹 / 参考音高的按最新快照补一次（更旧的修订会被忽略）。
                 com.rvc.app.audio.PitchRangeSession.forRole(selectedRoleDir)?.let { engineToPublish?.updateRoleRange(it) }
                 // T-133：这几秒里拖过的滑杆同样补上最后一份。
@@ -1049,6 +1052,7 @@ object AppAudioPreview {
                 // PR-D3B：先严格注销输入路由监听，之后才释放 AudioRecord。
                 routeCallback?.let { cb -> runCatching { routeAudioManager?.unregisterAudioDeviceCallback(cb) } }
                 routeCallback = null
+                thermalWatch?.close()
                 runCatching { localOutputSafety?.close() }
                 // 【v0.6.0 阶段 2】先停子线程并**有上限 join**，确认它们不再读 rec /
                 // 调 rnn·rack / 写 track·writeRvcOutput，之后才释放这些资源。
@@ -1602,7 +1606,8 @@ object AppAudioPreview {
                     var block = captureBuf
                     var nproc = n
                     var gtcrnApplied = false
-                    if (AudioMixBus.gtcrnEnabled && n > 0) {
+                    val aiDenoise = AudioMixBus.gtcrnEnabled && n > 0 && !AudioMixBus.aiDenoiserRests(captureBuf, n)
+                    if (aiDenoise) {
                         System.arraycopy(captureBuf, 0, rawCopy, 0, n)
                         val aiStartNs = System.nanoTime()
                         if (AudioMixBus.processGtcrn(captureBuf, gtcrnOut, n)) {
@@ -1623,7 +1628,7 @@ object AppAudioPreview {
                         }
                     }
                     if (!gtcrnApplied && rnn != null && AudioMixBus.lightDenoise) {
-                        if (!AudioMixBus.gtcrnEnabled) System.arraycopy(captureBuf, 0, rawCopy, 0, n)
+                        if (!aiDenoise) System.arraycopy(captureBuf, 0, rawCopy, 0, n)
                         if (rnnStale) { rnn.reset(); rnnStale = false }
                         // PR-D3D：只送本次实际读到的 n 个样本；量程换算只在 C 层做一次，captureBuf 不被改写。
                         val m = rnn.process(captureBuf, n, rnnOut)

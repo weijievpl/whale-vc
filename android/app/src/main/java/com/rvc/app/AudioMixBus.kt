@@ -31,6 +31,10 @@ object AudioMixBus {
     val tailGate = com.rvc.app.audio.TailGate()
     /** 【T-130】AI 降噪花掉多少采集时间（rvc-capture 唯一写者）；长期超过一半就让路。 */
     internal val aiDenoiseLoad = LoadFuse()
+    /** 【T-142】手机发烫时 AI 降噪先歇着，由轻度顶上。 */
+    internal val aiDenoiserRest = DenoiseRest()
+    /** 上一块它歇着吗（rvc-capture 独占）。 */
+    private var aiDenoiserRested = false
 
     /** 只串行化“配置写者”（enable/load/disable），实时采集线程永远不拿这把锁。 */
     private val configLock = Any()
@@ -136,12 +140,24 @@ object AudioMixBus {
     }
     /** 正在用的 AI 降噪，输出比原声晚多少个 48 kHz 样本。 */
     fun aiDenoiserLatency(): Int = if (dpdfActive) com.rvc.app.nativeengine.DpdfDenoiser.LATENCY_SAMPLES else com.rvc.app.nativeengine.GtcrnDenoiser.LATENCY_SAMPLES
+    /** 采集线程：这一块 AI 降噪歇着吗。重新上岗那一块先忘掉上次停在里面的声音，用时也从头量。深度降噪实验不归它管。 */
+    fun aiDenoiserRests(input: FloatArray, count: Int): Boolean {
+        if (dpdfActive) return false
+        val rests = aiDenoiserRest.follow(input, count)
+        if (aiDenoiserRested && !rests) {
+            gtcrnReset.request()
+            aiDenoiseLoad.reset()
+        }
+        aiDenoiserRested = rests
+        return rests
+    }
     fun flushDpdf(output: FloatArray): Int = if (dpdfActive) dpdfSlot.use { it.flush(output) } ?: 0 else 0
     fun isDpdfActive(): Boolean = dpdfActive
     /** 诊断报告里的一行：此刻真正在跑的降噪、AI 降噪花掉的采集时间、尾音收口。 */
     fun describeDenoise(): String {
         val running = when {
             dpdfActive -> "DPDFNet 实验"
+            gtcrnEnabled && aiDenoiserRest.resting -> "AI 歇着（手机发热），轻度顶上"
             gtcrnEnabled -> "AI（处理用时占采集时长 ${(aiDenoiseLoad.share * 100f).roundToInt()}%）"
             aiDenoiserGaveUp -> "AI 没跑起来，已换回轻度"
             lightDenoise -> "轻度"
@@ -181,6 +197,7 @@ object AudioMixBus {
         ambient.requestReset()
         dpdfReset.request()
         gtcrnReset.request()
+        aiDenoiserRest.requestReset()
         tailGate.requestReset()
         playbackLimiter.requestReset()
     }

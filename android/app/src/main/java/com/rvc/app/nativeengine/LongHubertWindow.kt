@@ -38,11 +38,21 @@ internal class LongHubertWindow(maxInFlight: Int, live: Boolean) {
         false
     }
 
-    /** 还在不在用长输入、为什么。单独一个小对象：诊断报告会一直拿着它，不能把整窗缓冲也留在内存里。 */
-    class Health(private val live: Boolean) {
+    /**
+     * 还在不在用长输入、为什么。单独一个小对象：诊断报告会一直拿着它，不能把整窗缓冲也留在内存里。
+     * 两种缩短：跟不上就整场都用平时的长度（[shorten]）；手机发烫时只是先省着，凉下来还回来（[ease]，T-142）。
+     */
+    class Health(private val live: Boolean) : HeatLever {
         private val load = LoadFuse(LOAD_LIMIT, seconds = 3)
         @Volatile private var reason: String? = null
-        val shortened: Boolean get() = reason != null
+        @Volatile private var eased = false
+        val shortened: Boolean get() = reason != null || eased
+
+        override val label = "HuBERT 少听半秒前文"
+        override fun applies(): Boolean = live && reason == null
+        override fun ease(on: Boolean) {
+            eased = on
+        }
 
         fun shorten(why: String) {
             reason = why
@@ -53,12 +63,19 @@ internal class LongHubertWindow(maxInFlight: Int, live: Boolean) {
          * 离线转换不赶时间，不退。
          */
         fun onBlock(costNs: Long, samples: Int): Boolean {
-            if (!live || shortened || !load.onBlock(costNs, samples)) return false
+            if (!live || reason != null) return false
+            if (eased) {
+                // 省着的时候本来就快，还回来以后从头量。
+                load.reset()
+                return false
+            }
+            if (!load.onBlock(costNs, samples)) return false
             shorten("特征占到块长的 ${(load.share * 100).roundToInt()}%")
             return true
         }
 
-        fun describe(): String = reason?.let { "HuBERT 听 1.02 秒（$it）" } ?: "HuBERT 听 1.52 秒"
+        fun describe(): String = reason?.let { "HuBERT 听 1.02 秒（$it）" }
+            ?: if (eased) "HuBERT 听 1.02 秒（手机发热，先省着）" else "HuBERT 听 1.52 秒"
     }
 
     companion object {

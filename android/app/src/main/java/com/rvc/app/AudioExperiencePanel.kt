@@ -318,10 +318,15 @@ private fun SoundPad(
 private fun DenoiseCard(control: DenoiseControl, scope: CoroutineScope, onMessage: (String) -> Unit) {
     val context = LocalContext.current
     val vadModel = remember(context) { NativeModelStore().resolveSileroVad(context.filesDir) }
-    val state by control.state.collectAsStateWithLifecycle()
-    // AI 降噪没跑起来时，实时线程只留下一个记号，界面自己去看。
+    val chosen by control.state.collectAsStateWithLifecycle()
+    // AI 降噪没跑起来、或因为手机热先歇着时，实时线程只留下一个记号，界面自己去看。
     var gaveUp by remember { mutableStateOf(AudioMixBus.aiDenoiserGaveUp) }
-    PollWhileVisible(Unit, DENOISE_POLL_MS) { gaveUp = AudioMixBus.aiDenoiserGaveUp }
+    var resting by remember { mutableStateOf(AudioMixBus.aiDenoiserRest.resting) }
+    PollWhileVisible(Unit, DENOISE_POLL_MS) {
+        gaveUp = AudioMixBus.aiDenoiserGaveUp
+        resting = AudioMixBus.aiDenoiserRest.resting
+    }
+    val state = chosen.copy(resting = resting)
     var vadOn by remember { mutableStateOf(AudioMixBus.vad.enabled) }
     var ambient by remember { mutableFloatStateOf(AudioMixBus.ambient.percent) }
     AudioGlassCard(AudioCardKey.DENOISE) {
