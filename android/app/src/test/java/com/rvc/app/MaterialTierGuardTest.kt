@@ -113,7 +113,8 @@ class MaterialTierGuardTest {
     @Test fun settingsTellTheTruthAboutTheTier() {
         val settings = src("GlassSettingsScreen.kt")
         val appearance = settings.substringAfter("SettingsSubLabel(\"界面材质\")").substringBefore("SectionLabel2(")
-        assertTrue(appearance.contains("MaterialTierPolicy.caption(GlassPalette.material)"))
+        assertTrue("卡片变成纯色时说一句为什么，平时不多话", appearance.substringAfter("if (developerUnlocked || GlassPalette.material.tier == MaterialTier.LOW) {")
+            .trimStart().startsWith("Text(MaterialTierPolicy.caption(GlassPalette.material), "))
         assertTrue("诊断报告里也写明", src("RvcViewModel.kt").contains(".append(\" material=\").append(GlassPalette.material.tier.name)"))
     }
 }

@@ -43,11 +43,28 @@ class PlainWordsGuardTest {
             "BusHomeCards.kt", "BusHomeCopy.kt", "BusStatusProjection.kt", "GlassMicroCapsule.kt", "GlassPageHeader.kt", "GlassRackScreen.kt",
             "GlassReplayCard.kt", "RackGuide.kt", "RackLayout.kt", "RollingReplay.kt", "SelfTestReport.kt", "ShizukuSelfTestPolicy.kt",
             "VmicSelfTestPolicy.kt", "VoiceDial.kt", "audio/CalibrationPrompter.kt", "audio/RecorderSheetModel.kt", "audio/TuningAdvisor.kt",
+            // 设置页的零件；页面本身见 settingsKeepJargonForDevelopers
+            "AccentBar.kt", "MaterialTierPolicy.kt", "RomAdaptationHelper.kt", "SettingsLayout.kt", "ThemeSceneCards.kt",
         )
         val found = files.flatMap { file ->
             shown(sources.getValue(file)).mapNotNull { literal -> PlainWords.JARGON.find(literal.text)?.let { "$file:${literal.line} [${it.value}] ${literal.text}" } }
         }
         assertEquals(found.joinToString("\n"), 0, found.size)
+    }
+
+    /** 设置页：开发者选项之前的六组不出现黑话；整页（含开发者开关）和其它界面都不出现内部编号。 */
+    @Test fun settingsKeepJargonForDevelopers() {
+        val page = sources.getValue("GlassSettingsScreen.kt")
+        val everyday = page.substringBefore("// ===== 7. 开发者选项") + page.substringAfter("private fun NativeBaseModelRow(").substringBefore("private fun LiveTail19Switch(") +
+            page.substringAfter("private fun LiveLine(")
+        val found = shown(everyday).mapNotNull { literal -> PlainWords.JARGON.find(literal.text)?.let { "[${it.value}] ${literal.text}" } }
+        assertEquals(found.joinToString("\n"), 0, found.size)
+
+        val code = Regex("""（[A-EP]\d{1,2}(?!\d)[^）]*）|(?<![A-Za-z])T-\d{2,}|(?<![A-Za-z])PR-?[A-Z0-9]""")
+        val leaked = sources.filterKeys { !engineSide.containsMatchIn(it) }.flatMap { (file, source) ->
+            shown(source).filter { code.containsMatchIn(it.text) }.map { "$file:${it.line} ${it.text}" }
+        }
+        assertEquals(leaked.joinToString("\n"), 0, leaked.size)
     }
 
     /** 弹给用户的提示和进度。视图模型里 `progress(` 报的是开发者页面一键体检的步骤，不算。 */

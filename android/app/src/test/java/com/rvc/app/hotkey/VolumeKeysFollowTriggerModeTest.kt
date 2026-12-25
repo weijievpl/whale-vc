@@ -89,7 +89,7 @@ class VolumeKeysFollowTriggerModeTest {
         val fold = group.substringAfter("AnimatedVisibility(")
         assertTrue("展开与否只看触发模式", fold.trimStart().startsWith("visible = com.rvc.app.island.IslandTriggerPolicy.acceptsVolumeKey(islandTriggerMode),"))
         assertTrue("尊重减弱动效", fold.contains("if (motionOff) fadeIn(snap()) else expandVertically() + fadeIn()") && fold.contains("if (motionOff) fadeOut(snap()) else shrinkVertically() + fadeOut()"))
-        for (item in listOf("title = \"音量键接管\"", "VolumeKeyTransportController.setExpandKey(settingsContext, picked)", "音量键盲操无需无障碍服务")) {
+        for (item in listOf("title = \"音量键接管\"", "VolumeKeyTransportController.setExpandKey(settingsContext, picked)", "单击照常调音量，不需要无障碍权限。")) {
             assertTrue("$item 跟着模式收放", fold.contains(item) && !head.contains(item))
         }
         for (mode in IslandTriggerMode.entries) assertTrue("三种模式始终都能选", head.contains("IslandTriggerMode.$mode.storageValue, "))

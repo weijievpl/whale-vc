@@ -22,8 +22,8 @@ object SettingsGeometry {
     const val ACCENT_BAR_HEIGHT_DP = 56f
     const val ACCENT_BAND_DP = 28f
     const val ACCENT_KNOB_DP = 34f
-    /** 延迟时间轴：左侧名称列 / 右侧数值列的宽度；轨道、刻度与数值靠它们对齐。 */
-    const val TIMELINE_LABEL_WIDTH_DP = 36f
+    /** 延迟示意图：左侧名称列（放得下四个字）/ 右侧数值列的宽度，两条轨道靠它们对齐。 */
+    const val TIMELINE_LABEL_WIDTH_DP = 56f
     const val TIMELINE_VALUE_WIDTH_DP = 52f
 
     /**
@@ -37,17 +37,13 @@ object SettingsGeometry {
 
     fun developerUnlockReached(taps: Int): Boolean = taps >= DEVELOPER_UNLOCK_TAPS
 
-    /**
-     * 【第二波 4b】诊断组「端到端延迟」收起时的一行摘要：有脉冲回环实测值就报实测值，
-     * 没有就如实写「未实测」（绝不猜测）；有单块处理实测时一并带上。
-     */
+    /** 诊断组「延迟」那一行右边的话：测过总延迟就报总延迟，没测过报最近一段的处理用时，都没有就照实说。 */
     fun latencySummary(latencyMs: String?, lastBlockMs: Long): String {
         val measured = latencyMs?.trim()?.toIntOrNull()?.takeIf { it > 0 }
-        val block = if (lastBlockMs > 0) "每块处理 $lastBlockMs ms" else null
         return when {
-            measured != null -> listOfNotNull("%.1f 秒 · 脉冲回环实测".format(measured / 1000f), block).joinToString(" · ")
-            block != null -> "端到端未实测 · $block"
-            else -> "未实测 · 点开查看延迟构成"
+            measured != null -> "实测 %.1f 秒".format(measured / 1000f)
+            lastBlockMs > 0 -> "${BusStatusProjection.WORK_LABEL} $lastBlockMs ms"
+            else -> "还没测过"
         }
     }
 

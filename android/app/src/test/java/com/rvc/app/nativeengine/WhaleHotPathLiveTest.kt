@@ -247,7 +247,7 @@ class WhaleHotPathLiveTest {
         )
         val settings = source("GlassSettingsScreen.kt")
         assertTrue("开关只在开发者选项", settings.substringAfter("if (developerUnlocked)").contains("AcousticTuningSwitches()"))
-        val row = settings.substringAfter("private fun AcousticTuningSwitches() {").substringAfter("title = \"逐样本计算交给 C++（T-122）\"").substringBefore("SettingsSwitchRow(")
+        val row = settings.substringAfter("private fun AcousticTuningSwitches() {").substringAfter("title = \"逐样本计算交给 C++\"").substringBefore("SettingsSwitchRow(")
         assertTrue("C++ 没能启用时如实说", row.contains("WhaleHotPath.unavailable -> \"C++ 在这台手机上没能启用"))
         assertTrue("当场生效", row.contains("WhaleHotPath.enabled = on"))
         assertTrue("记住选择", row.contains("putBoolean(com.rvc.app.audio.AcousticTuning.KEY_NATIVE_HOTPATH, on).apply()"))

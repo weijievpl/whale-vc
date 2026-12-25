@@ -216,7 +216,8 @@ import xml.etree.ElementTree as ET
 # T-135 fitting room follow-up: every pitch the app can pick is reachable on the slider, late touches in the background stay silent (+2 = 2529); only increase.
 # T-138 plain words: engine, download and import messages are translated before they reach the screen, with wording guards (+12 = 2541); only increase.
 # T-138 bus, rack and channel drawer: say each status once, plain self-test results, home dial keeps pitches beyond +-12 (+4 = 2545); only increase.
-DEFAULT_MIN_TESTS = 2545
+# Settings on a diet (T-138): finished resources fold into one row, NPU buttons need an NPU, raw readouts and internal codes stay with developers (+5 = 2550); only increase.
+DEFAULT_MIN_TESTS = 2550
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

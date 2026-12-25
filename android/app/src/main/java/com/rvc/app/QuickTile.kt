@@ -12,6 +12,9 @@ import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -98,12 +101,17 @@ internal object QuickTile {
 internal fun QuickTileRow(tell: (String) -> Unit) {
     val context = LocalContext.current
     val added by QuickTile.added.collectAsStateWithLifecycle()
+    var asked by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(context) { QuickTile.load(context) }
     WhaleRow(
         title = "控制中心快捷磁贴",
         value = if (added) "已添加" else "添加",
-        note = if (added) "下拉控制中心点一下，开始或停止变声" else "不进鲸变也能一点就停；没弹出询问就在控制中心的编辑页里拖上去",
-        onClick = if (added) null else ({ QuickTile.ask(context, tell) }),
+        note = when {
+            added -> null
+            asked -> "没弹出询问的话，在控制中心的编辑页里拖上去"
+            else -> "下拉控制中心就能开始或停止变声"
+        },
+        onClick = if (added) null else ({ asked = true; QuickTile.ask(context, tell) }),
         onClickLabel = "添加到控制中心",
         last = true,
     )

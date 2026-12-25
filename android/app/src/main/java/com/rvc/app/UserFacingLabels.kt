@@ -39,6 +39,9 @@ object UserFacingLabels {
         }
     }
 
+    /** 真的拿到了 Root 才算：还在检测、没检测成都不算。 */
+    fun hasRoot(raw: String?): Boolean = rootLabel(raw) !in setOf("未获取", "检测中", "检测失败")
+
     /**
      * 物理音量键盲操的通道状态：探测器给出的是带 V-01 input=… / UserService / bind / grant= 的调试串，
      * 设置页只显示一句人话；原始串只在开发者选项里看得到。

@@ -72,7 +72,7 @@ class ModelHubUiGuardTest {
     @Test fun hiddenSettingsTabStopsNativePerfPolling() {
         val settings = source("GlassSettingsScreen.kt")
         assertTrue(settings.contains("lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED)"))
-        assertTrue(settings.contains("while (halActive)"))
+        assertTrue(settings.contains("while (halActive && developerUnlocked) {"))
     }
 
     @Test fun modelHubDoesNotRenderSamplesOrGuessBuiltinByFilename() {

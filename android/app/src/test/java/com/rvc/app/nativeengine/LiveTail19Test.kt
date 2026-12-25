@@ -89,9 +89,14 @@ class LiveTail19Test {
             assertNotNull("$s 时打不开", LivePrecisionPolicy.refuseEnable(npuOn = false, status = s))
         }
         assertTrue(LivePrecisionPolicy.subtitle(true, npuOn = true, status = Tail19Status.Ready).contains("不生效"))
-        assertTrue(LivePrecisionPolicy.subtitle(true, npuOn = false, status = Tail19Status.Missing).contains("使用标准 QDQ"))
+        assertTrue(LivePrecisionPolicy.subtitle(true, npuOn = false, status = Tail19Status.Missing).contains("使用标准精度"))
         assertTrue(LivePrecisionPolicy.subtitle(true, npuOn = false, status = Tail19Status.Ready).contains("下次开启变声生效"))
         assertFalse("没开就不说可用", LivePrecisionPolicy.subtitle(false, npuOn = false, status = Tail19Status.Ready).contains("生效"))
+        val statuses = listOf(Tail19Status.Checking, Tail19Status.NoRole, Tail19Status.Unsupported("48k 是五级模板，不支持末级 FP32"), Tail19Status.Missing, Tail19Status.Ready)
+        for (s in statuses) for (npu in listOf(true, false)) for (on in listOf(true, false)) {
+            val words = listOfNotNull(LivePrecisionPolicy.subtitle(on, npu, s), LivePrecisionPolicy.refuseEnable(npu, s))
+            for (line in words) assertTrue("$s 说人话：$line", com.rvc.app.PlainWords.isPlain(line) && "QDQ" !in line && "附图" !in line)
+        }
     }
 
     @Test fun reportHeaderNamesWhatIsReallyRunning() {

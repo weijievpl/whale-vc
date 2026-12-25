@@ -25,6 +25,8 @@ class VmicChannelDetailsTest {
         assertEquals("未获取", p.rootLabel(null))
         assertEquals("检测中", p.rootLabel("检测中"))
         assertEquals("Magisk", p.rootLabel("magisk"))
+        assertEquals("还在检测、没检测成都不算有 Root", listOf(true, true, false, false, false, false, false),
+            listOf("magisk", "ksu", "none", "", null, "检测中", "检测失败").map { UserFacingLabels.hasRoot(it) })
         assertEquals("已绑定", p.performanceLabel(adpfActive = true, engineRunning = true))
         assertEquals("启动后自动绑定", p.performanceLabel(adpfActive = false, engineRunning = false))
     }
@@ -44,6 +46,16 @@ class VmicChannelDetailsTest {
         val rootMode = p.detailRows(InjectMode.ROOT, "none", false, false, false, developer = false)
         assertTrue("Root 模式却没有 Root 才提示", rootMode.first { it.label == "Root 权限" }.warn)
         assertFalse(rootMode.first { it.label == "Shizuku" }.warn)
+    }
+
+    /** 没有 Root 照样能用，设置页就不摆一行「未获取」；开发者仍然看得到。 */
+    @Test
+    fun settingsMentionRootOnlyWhenThereIsSomethingToSay() {
+        val device = source("GlassSettingsScreen.kt").substringAfter("// ===== 4. 权限与设备").substringBefore("// ===== 4.1")
+        assertTrue(device.contains("val rooted = UserFacingLabels.hasRoot(rootType)"))
+        val row = device.substringAfter("if (rooted || developerUnlocked) {").substringBefore("\n                    }\n")
+        assertTrue(row.contains("label = \"Root 权限\",") && row.contains("statusOk = rooted,"))
+        assertTrue("上一行知道自己是不是最后一行", device.substringAfter("label = \"处理器\",").substringBefore("if (rooted").contains("last = !rooted && !developerUnlocked,"))
     }
 
     @Test
