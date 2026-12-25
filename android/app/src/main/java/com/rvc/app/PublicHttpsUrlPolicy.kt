@@ -5,7 +5,7 @@ import java.net.URI
 /**
  * 联网地址的统一边界（纯 JVM，可单测）：只接受**公网 HTTPS + 443 端口**。
  *
- * 封面 / 试听（[CoverImagePolicy]、[PreviewAudioPolicy]）、共享件与模型下载（[SharedDownloader]）、
+ * 试听（[PreviewAudioPolicy]）、共享件与模型下载（[SharedDownloader]）、
  * 应用更新（`update.Updater`）都经过这里，重定向链的**每一跳**也重新过一遍。
  *
  * 拒绝：非 HTTPS、带账号密码、非 443 端口、超长 URL、本机 / 内网 / 链路本地 / CGNAT / 文档保留 / 组播与保留段
@@ -15,7 +15,7 @@ import java.net.URI
  * 边界说明（如实）：这里只检查 URL 字面；域名解析到内网地址（DNS rebinding）不在本层拦截。
  */
 object PublicHttpsUrlPolicy {
-    /** 展示类资源（封面、试听）的 URL 长度上限。 */
+    /** 试听音频的 URL 长度上限。 */
     const val MAX_URL_LENGTH = 2048
     /** 下载与更新的 URL 长度上限：CDN 签名重定向（GitHub Release / HuggingFace）可能较长。 */
     const val MAX_DOWNLOAD_URL_LENGTH = 8192

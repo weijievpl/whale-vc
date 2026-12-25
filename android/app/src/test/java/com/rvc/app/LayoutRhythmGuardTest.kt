@@ -66,7 +66,8 @@ class LayoutRhythmGuardTest {
                 "BackingTrackPolicy.status(view)", "VoiceprintCard.rangeLine(voiceProfile)", "SoundPadPolicy.caption(", "\"\$hz Hz\"",
                 "it, fontSize = WhaleType.Micro, color = GlassPalette.Ink2", // 行内说明：下载百分比、模型参考音
             ),
-            "GlassModelLibrary.kt" to listOf("\"\$percent%\"", "\"\${task.percent}\"", "task.detail,"),
+            "GlassModelLibrary.kt" to listOf("\"\$percent\"", "task.detail,"),
+            "VoiceCard.kt" to listOf("else labels,"),
             "GlassSettingsScreen.kt" to listOf("text = words ?: idle,", "text = valueLabel,"),
             "GlassOfflineConvert.kt" to listOf("text = reelEnd,", "text = detail,", "text = notes.joinToString(", "BusHomeCopy.paramsLine("),
             "FittingRoomSheet.kt" to listOf("FittingCopy.listening(", "FittingCopy.status(", "words ?: \"正在处理…\""),
@@ -199,7 +200,7 @@ class LayoutRhythmGuardTest {
         assertTrue("一颗长名字的胶囊不独占整条速切栏", chip.contains("widthIn(max = BusHomeGeometry.ROLE_CHIP_NAME_MAX_DP.dp)") && chip.contains("TextOverflow.Ellipsis"))
         val chipWidth = WhaleTokens.Spacing.md + BusHomeGeometry.ROLE_CHIP_COVER_DP + WhaleTokens.Spacing.sm +
             BusHomeGeometry.ROLE_CHIP_NAME_MAX_DP + WhaleTokens.Spacing.lg
-        assertTrue("360dp 宽时至少露出下一颗胶囊的封面",
+        assertTrue("360dp 宽时至少露出下一颗胶囊的记号",
             BusHomeGeometry.PAGE_SIDE_PADDING_DP + chipWidth + BusHomeGeometry.ROLE_CHIP_SPACING_DP + BusHomeGeometry.ROLE_CHIP_COVER_DP * 2 <= 360f)
     }
 

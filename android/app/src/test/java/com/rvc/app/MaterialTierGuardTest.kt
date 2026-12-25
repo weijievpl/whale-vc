@@ -90,7 +90,7 @@ class MaterialTierGuardTest {
         assertTrue(node.contains("if (strength > 0f) drawOutline("))
         assertTrue(node.substringAfter("override fun onDetach() {").substringBefore("\n    }\n").contains("lit = Animatable(0f)"))
         for (banned in listOf("@Composable", "composed", "collectIsPressedAsState", "animateFloatAsState")) assertFalse(text.contains(banned))
-        assertEquals("整张可点的封面卡与材质卡", setOf("GlassModelLibrary.kt", "GlassSettingsScreen.kt", "MaterialSurface.kt"), usersOf(".materialPress("))
+        assertEquals("整张可点的音色卡与材质卡", setOf("GlassSettingsScreen.kt", "MaterialSurface.kt", "VoiceCard.kt"), usersOf(".materialPress("))
     }
 
     @Test fun flatTierPaintsNoFog() {

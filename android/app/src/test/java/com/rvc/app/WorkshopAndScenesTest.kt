@@ -95,23 +95,21 @@ class WorkshopAndScenesTest {
         assertTrue("过渡中的进度只在绘制阶段读", draw.indexOf("scale.done.value") > draw.indexOf("onDrawBehind {") && !scale.contains("done.value"))
         assertTrue("读屏听得到进度", scale.contains("contentDescription = \"转换进度\"") && scale.contains("progressBarRangeInfo = ProgressBarRangeInfo("))
         for (fake in listOf("Random", "sin(", "cos(")) assertFalse("不画编出来的波形：$fake", (reel + scale + draw).contains(fake))
-        assertTrue("复古磁带插画浮在卡片上", reel.contains("AstraArtwork(AstraArt.Tape,") && reel.contains("plate = false"))
     }
 
     // ---------- 机架场景 ----------
 
-    @Test fun fourPicturedScenesPlusTheRestMakeAllNine() {
-        val featured = RackScenes.featured.map { it.first.id }
+    @Test fun fourCommonScenesPlusTheRestMakeAllNine() {
+        val featured = RackScenes.featured.map { it.id }
         assertEquals(
             listOf(EchidnaRackPresets.Id.M2F, EchidnaRackPresets.Id.F2M, EchidnaRackPresets.Id.ANCHOR, EchidnaRackPresets.Id.GAME_NOISE), featured,
         )
         assertEquals("2×2", 2 * RackScenes.COLUMNS, featured.size)
-        assertEquals("每张卡各用各的插画", featured.size, RackScenes.featured.map { it.second }.toSet().size)
         val all = featured + RackScenes.others.map { it.id }
         assertEquals("「全部」里没有漏掉也没有重复", EchidnaRackPresets.all.map { it.id }.toSet(), all.toSet())
         assertEquals(9, all.size)
         assertEquals("抽屉里先是页面上那四款，再是其余的", all, RackScenes.all.map { it.id })
-        for ((preset, _) in RackScenes.featured) assertEquals("参数就是预设本身", EchidnaRackPresets.all.first { it.id == preset.id }, preset)
+        for (preset in RackScenes.featured) assertEquals("参数就是预设本身", EchidnaRackPresets.all.first { it.id == preset.id }, preset)
     }
 
     @Test fun allScenesOpenInASheetInsteadOfStretchingThePage() {
@@ -135,7 +133,8 @@ class WorkshopAndScenesTest {
             val body = rack.substringAfter(part).substringBefore("\n}\n")
             assertTrue("$part 读屏知道选没选中，换到另一款才震", Regex("\\.selectable\\(selected = selected, [^\\n]*role = Role\\.RadioButton\\) \\{\\n\\s+haptics\\.picked\\(already = selected\\)\\n\\s+onClick\\(\\)\\n").containsMatchIn(body))
             assertTrue("$part 选中时打勾，不只靠颜色", body.contains("WhaleGlyphIcon(WhaleGlyph.CHECK,"))
-            assertTrue("$part 热区不小于 48dp", body.contains("heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp)"))
+            val height = Regex("heightIn\\(min = RackGeometry\\.(\\w+)\\.dp\\)").find(body)!!.groupValues[1]
+            assertTrue("$part 热区不小于 48dp", mapOf("TOUCH_TARGET_DP" to RackGeometry.TOUCH_TARGET_DP, "SCENE_TILE_HEIGHT_DP" to RackGeometry.SCENE_TILE_HEIGHT_DP).getValue(height) >= 48f)
         }
         val header = src("WhaleGroup.kt").substringAfter("internal fun WhaleActionHeader(").substringBefore("\n}\n")
         assertTrue(header.contains("heightIn(min = WhaleGroupPolicy.ROW_MIN_HEIGHT_DP.dp)") && header.contains("role = Role.Button, onClickLabel = \"打开\$title\""))

@@ -22,8 +22,7 @@ import org.json.JSONObject
  * 现在安装时在角色目录写一份 [FILE_NAME]（`source=builtin` + `catalogId` + 名称 / 许可 / 标签 / 参考基频），
  * 音色库按它判定「已安装」；老用户已装的同名内置角色由 [match] 做一次安全匹配，再由调用方回填这份文件。
  *
- * 封面联动：关联文件同时记录目录的 `coverUrl`。「我的模型」、迷你条与总线首页在角色目录里找不到本地封面时，
- * 按这条 URL 走 [CoverImageLoader] 显示内置封面；纯本地导入的模型没有关联文件，照旧显示渐变占位。
+ * 旧版还在这份文件里记过封面地址（`coverUrl`），现在音色不配图，读到了也不管它。
  */
 object BuiltinVoiceLink {
     const val FILE_NAME = "builtin_voice.json"
@@ -36,8 +35,6 @@ object BuiltinVoiceLink {
         val license: String,
         val tags: List<String>,
         val refF0Hz: Float?,
-        /** 目录封面（已过 [CoverImagePolicy.validateUrl]）；旧版关联文件没有这一项。 */
-        val coverUrl: String? = null,
     )
 
     /** 本地角色在匹配时需要的三样信息。 */
@@ -53,19 +50,7 @@ object BuiltinVoiceLink {
     data class Match(val roleId: String, val legacy: Boolean)
 
     fun identityOf(entry: UniversalVoiceCatalog.UniversalVoiceEntry): Identity =
-        Identity(entry.id, entry.name, entry.license, entry.tags, entry.refF0Hz, CoverImagePolicy.validateUrl(entry.coverUrl))
-
-    /**
-     * 已有关联文件的封面回填：目录给了合法封面且与文件里记录的不同，返回更新后的身份（其余字段原样保留）；
-     * 不需要改写返回 null。目录没有封面时不清掉已记录的封面（离线 / 目录临时缺字段不丢图）。
-     */
-    fun coverBackfill(existing: Identity, catalogCoverUrl: String?): Identity? {
-        val url = CoverImagePolicy.validateUrl(catalogCoverUrl) ?: return null
-        return if (existing.coverUrl == url) null else existing.copy(coverUrl = url)
-    }
-
-    /** 角色目录对应的内置封面 URL；不是内置角色或目录没有封面时为 null。 */
-    fun coverUrlOf(roleDir: File?): String? = roleDir?.let { read(it)?.coverUrl }
+        Identity(entry.id, entry.name, entry.license, entry.tags, entry.refF0Hz)
 
     /** 旧版内置安装时生成的角色 ID（与 [PthConvert.runFiles] 同一规则）。 */
     fun legacyRoleId(entryName: String): String = PthConvert.cleanVoiceId(entryName)
@@ -99,7 +84,6 @@ object BuiltinVoiceLink {
         .put("license", identity.license)
         .put("tags", JSONArray(identity.tags))
         .apply { identity.refF0Hz?.let { put("refF0Hz", it.toDouble()) } }
-        .apply { CoverImagePolicy.validateUrl(identity.coverUrl)?.let { put("coverUrl", it) } }
         .toString()
 
     fun decode(text: String): Identity? = runCatching {
@@ -109,8 +93,7 @@ object BuiltinVoiceLink {
         val rawTags = json.optJSONArray("tags")
         val tags = buildList { if (rawTags != null) for (i in 0 until rawTags.length()) (rawTags.opt(i) as? String)?.let(::add) }
         val ref = json.optDouble("refF0Hz", Double.NaN).toFloat().takeIf { it.isFinite() }
-        val cover = CoverImagePolicy.validateUrl(json.optString("coverUrl").takeIf { it.isNotBlank() })
-        Identity(catalogId, json.optString("name"), json.optString("license"), tags, ref, cover)
+        Identity(catalogId, json.optString("name"), json.optString("license"), tags, ref)
     }.getOrNull()
 
     fun read(roleDir: File): Identity? {

@@ -54,7 +54,7 @@ class NoFakeButtonGuardTest {
 
     @Test fun switchAndStartOnlyStartsWhenSwitchWasAccepted() {
         val screen = source("GlassRealModelScreen.kt")
-        val block = screen.substringAfter("LibraryPreviewPolicy.Action.SWITCH_AND_START ->").substringBefore("fun previewButton(")
+        val block = screen.substringAfter("LibraryPreviewPolicy.Action.SWITCH_AND_START ->").substringBefore("fun liveKey(")
         assertTrue(block.contains("vm.setCurrentRole(roleId)"))
         assertTrue(block.contains("if (vm.currentRoleId.value == roleId) startPreviewWithPermission()"))
     }
@@ -69,14 +69,14 @@ class NoFakeButtonGuardTest {
     @Test fun communityCardsHaveNoPlayOrSelectedState() {
         val screen = source("GlassRealModelScreen.kt")
         val community = screen.substringAfter("gridItems(communityCards").substringBefore("if (currentRoleInfo != null)")
-        assertTrue(community.contains("selected = false"))
-        assertFalse(community.contains("preview ="))
+        assertFalse(community.contains("selected ="))
+        assertFalse("搜到的还没下载，没有可放的声音", community.contains("VoiceKey(") || community.contains("liveKey("))
         assertFalse(community.contains("onMenu ="))
     }
 
     @Test fun incompleteModelsNeverOfferPreview() {
         val screen = source("GlassRealModelScreen.kt")
-        assertTrue(screen.contains("preview = if (missing == null) previewButton(role.modelId, displayName) else null"))
+        assertTrue(screen.contains("key = if (missing == null) liveKey(role.modelId, displayName) else null"))
         assertTrue("点了要说清怎么办", screen.substringAfter("missing != null -> {").substringBefore("selected -> showParams = true").contains("vm.postNotice("))
     }
 

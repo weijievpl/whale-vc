@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * v0.9.6 PR 3：「我的模型」自选封面（居中裁方 / ≤512px / WebP ≤300 KB / 可恢复默认）与批量导入排队。
+ * v0.9.6 PR 3：用户给音色放的图片（居中裁方 / ≤512px / WebP ≤300 KB / 可以去掉）与批量导入排队。
  */
 class CoverAndBatchImportTest {
     private fun src(rel: String): String = File("src/main/java/com/rvc/app/$rel").readText().replace("\r\n", "\n")
@@ -74,17 +74,20 @@ class CoverAndBatchImportTest {
         assertTrue(CustomCoverPolicy.QUALITIES.toList() == CustomCoverPolicy.QUALITIES.sortedDescending())
     }
 
-    @Test fun customCoverWinsAndRestoringDefaultBringsThePackCoverBack() {
+    @Test fun onlyThePictureTheUserPutThereIsShown() {
         val dir = Files.createTempDirectory("role").toFile()
         try {
             File(dir, "cover.png").writeBytes(byteArrayOf(1))
-            assertEquals("cover.png", RoleAvatar.find(dir)?.name)
+            File(dir, "avatar.webp").writeBytes(byteArrayOf(1))
+            assertNull("音色包里夹带的、旧版下载的图都不显示", RoleAvatar.find(dir))
             File(dir, CustomCoverPolicy.FILE_NAME).writeBytes(byteArrayOf(2))
-            assertEquals("自选封面压过包内封面", CustomCoverPolicy.FILE_NAME, RoleAvatar.find(dir)?.name)
+            assertEquals(CustomCoverPolicy.FILE_NAME, RoleAvatar.find(dir)?.name)
             assertTrue(RoleManager.hasCustomCover(dir))
             File(dir, CustomCoverPolicy.FILE_NAME).delete()
-            assertEquals("恢复默认：包内原图仍在", "cover.png", RoleAvatar.find(dir)?.name)
+            assertNull("去掉以后回到声纹记号", RoleAvatar.find(dir))
             assertFalse(RoleManager.hasCustomCover(dir))
+            assertEquals("别的图片原样留着", setOf("cover.png", "avatar.webp"), dir.list()!!.toSet())
+            assertNull(RoleAvatar.find(null))
         } finally {
             dir.deleteRecursively()
         }
@@ -101,7 +104,6 @@ class CoverAndBatchImportTest {
         assertTrue(body.contains("Bitmap.CompressFormat.WEBP_LOSSY"))
         assertTrue("先写临时文件再原子替换", body.contains("StandardCopyOption.ATOMIC_MOVE"))
         assertTrue("临时文件不用图片后缀，不会被兜底捡到", body.contains(".cover-src-") && body.contains(".tmp\")"))
-        assertFalse("不再删除包内 avatar / cover", body.contains(".delete()") && body.contains("RoleAvatar.PREFER"))
         assertTrue(body.contains("decoded?.recycle()"))
         val restore = rm.substringAfter("fun restoreDefaultCover(").substringBefore("fun hasCustomCover(")
         assertTrue("恢复默认只删自选封面", restore.contains("File(dir, CustomCoverPolicy.FILE_NAME)") && !restore.contains("deleteRecursively"))
@@ -113,10 +115,6 @@ class CoverAndBatchImportTest {
         assertTrue(set.contains("_avatarRevision.value++"))
         val restore = vm.substringAfter("fun restoreDefaultCover(modelId: String) {").substringBefore("\n    }\n")
         assertTrue(restore.contains("if (removed) _avatarRevision.value++"))
-        // 我的模型卡片 / 迷你条 / 总线首页 Hero 都按同一个 avatarRevision 重新取图。
-        assertTrue(src("GlassRealModelScreen.kt").contains("RoleCoverView(role.name, role.dir, m, corner = 0.dp, revision = avatarRevision)"))
-        assertTrue(src("GlassModelLibrary.kt").contains("revision = avatarRevision)"))
-        assertEquals(2, Regex("revision = avatarRevision,").findAll(src("GlassBusScreen.kt")).count())
     }
 
     @Test fun menuUsesTheSystemPhotoPickerAndOnlyOffersRestoreWhenThereIsACustomCover() {
@@ -127,7 +125,7 @@ class CoverAndBatchImportTest {
         assertTrue(screen.contains("onRestoreCover = { vm.restoreDefaultCover(role.modelId) },"))
         val menu = src("GlassModelLibrary.kt").substringAfter("internal fun RoleCardMenuDialog(")
         val restore = menu.substringAfter("if (hasCustomCover) {").substringBefore("\n        }\n")
-        assertTrue("零假按钮：没有自选封面时不显示", restore.contains("\"恢复默认封面\""))
+        assertTrue("零假按钮：没有自选封面时不显示", restore.contains("\"去掉这张图片\""))
         assertTrue(restore.contains("tier = WhaleButtonTier.LARGE"))
     }
 

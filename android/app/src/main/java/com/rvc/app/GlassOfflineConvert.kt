@@ -81,9 +81,8 @@ internal fun workshopRowValue(state: RvcViewModel.OfflineConvertUiState): String
 internal fun workshopPageState(live: State<RvcViewModel.OfflineConvertUiState>): State<RvcViewModel.OfflineConvertUiState> =
     derivedStateOf(structuralEqualityPolicy()) { live.value.copy(progress = 0f) }
 
-/** 磁带插画的画幅；光晕半径按它取，最亮的一段只落在插画后面。 */
-private const val REEL_ART_WIDTH_DP = 128f
-private const val REEL_ART_HEIGHT_DP = 104f
+/** 主卡右上角那团光晕的宽度，与总线主卡差不多大。 */
+private const val REEL_GLOW_DP = 128f
 
 /**
  * T-119 独立工坊页：选文件 → 流式推理进度 → 原声 / 变声 A/B 对比试听 → 保存或分享 WAV。
@@ -482,7 +481,7 @@ private fun WorkshopReel(state: RvcViewModel.OfflineConvertUiState, progress: ()
             .whaleGroupSurface()
             // 与总线主卡同一套：不透明卡片底 + 右上角一团静态光晕，字色推导已把它算进去。
             .background(GlassPalette.Surface)
-            .busHeroGlow(2f * (BusHomeGeometry.CARD_PADDING_DP + REEL_ART_WIDTH_DP))
+            .busHeroGlow(2f * (BusHomeGeometry.CARD_PADDING_DP + REEL_GLOW_DP))
             .padding(BusHomeGeometry.CARD_PADDING_DP.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -512,7 +511,6 @@ private fun WorkshopReel(state: RvcViewModel.OfflineConvertUiState, progress: ()
                     )
                 }
             }
-            AstraArtwork(AstraArt.Tape, Modifier.width(REEL_ART_WIDTH_DP.dp).height(REEL_ART_HEIGHT_DP.dp), plate = false)
         }
         ReelProgressScale(running = state.running, finished = result != null, progress = progress)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -567,11 +565,7 @@ private fun WorkshopVoiceRow(vm: RvcViewModel, role: RoleInfo?, avatarRevision: 
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (role != null) {
-            RoleAvatarView(role.name, role.dir, size = 48.dp, revision = avatarRevision)
-        } else {
-            AstraArtwork(AstraArt.Whale, Modifier.size(48.dp).clip(WhaleRadius.Medium))
-        }
+        RoleAvatarView(role?.name.orEmpty(), role?.dir, size = 48.dp, revision = avatarRevision)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = role?.name?.let(::voiceDisplayName) ?: "还没有选择音色",

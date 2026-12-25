@@ -9,7 +9,7 @@ import org.json.JSONObject
  * - 默认只有官方 `weijievpl/whale-vc-models`，**不预置任何第三方源**；官方源始终启用、不可删除；
  * - 用户自行添加的源：必须是公网 HTTPS（443 端口，拒内网 / 本机 / 数字别名，与 #196 同一道边界），
  *   路径以 `.json` 结尾；最多 [MAX_CUSTOM] 个，可单独停用 / 删除；
- * - 自定义源的条目与官方条目走完全相同的解析、封面、试听、SHA-256 校验与下载安装流程；
+ * - 自定义源的条目与官方条目走完全相同的解析、试听、SHA-256 校验与下载安装流程；
  *   合并时官方优先，id 冲突的自定义条目被丢弃（防止冒名覆盖官方音色）；
  * - 页面在启用了任何自定义源时常驻 [DISCLAIMER]。
  */
@@ -90,12 +90,15 @@ object CatalogSources {
     fun merge(
         official: List<UniversalVoiceCatalog.UniversalVoiceEntry>,
         customs: List<Pair<Source, List<UniversalVoiceCatalog.UniversalVoiceEntry>>>,
+        /** 官方用过、但没摆出来的编号：自定义条目同样不能冒用。 */
+        reserved: Set<String> = emptySet(),
     ): Merged {
         val seen = HashSet<String>()
         val entries = ArrayList<UniversalVoiceCatalog.UniversalVoiceEntry>()
         val origins = LinkedHashMap<String, String>()
         val urls = LinkedHashMap<String, String>()
         for (e in official) if (seen.add(e.id)) entries += e
+        seen += reserved
         var dropped = 0
         for ((source, list) in customs) {
             for (e in list) {
@@ -126,9 +129,17 @@ object CatalogSources {
         /** 最新一次刷新请求的代际；只有这一代的结果能被应用。 */
         val requestGen: Long = 0L,
         val droppedDuplicates: Int = 0,
+        /** 安装包里带的两个试机音色：读不到官方目录时就用它们。 */
+        val bundled: List<UniversalVoiceCatalog.UniversalVoiceEntry> = emptyList(),
     ) {
-        val officialCount: Int get() = entries.size - origins.size
+        /** 对账用的全部条目：摆出来的，加上不再摆出来、但用户可能早就装过的。 */
+        val known: List<UniversalVoiceCatalog.UniversalVoiceEntry> get() = (entries + lastOfficial).distinctBy { it.id }
     }
+
+    /** 安装包里的试机音色读到了：还没有别的可看时先摆出来，不用等网络。 */
+    fun withBundled(view: View, bundled: List<UniversalVoiceCatalog.UniversalVoiceEntry>): View =
+        if (view.entries.isNotEmpty()) view.copy(bundled = bundled)
+        else view.copy(bundled = bundled, entries = StarterVoices.shown(view.lastOfficial, bundled))
 
     /** 发起一次刷新：代际 +1，之前所有在途请求的结果作废。 */
     fun beginRefresh(view: View): View = view.copy(requestGen = view.requestGen + 1)
@@ -147,8 +158,12 @@ object CatalogSources {
         if (gen != view.requestGen) return null
         val lastOfficial = official.ifEmpty { view.lastOfficial }
         val enabled = currentSources.filter { it.enabled }.map { it.url }.toSet()
-        val merged = merge(lastOfficial, customs.filter { (source, _) -> source.url in enabled })
-        return View(merged.entries, merged.origins, merged.originUrls, lastOfficial, gen, merged.droppedDuplicates)
+        val merged = merge(
+            StarterVoices.shown(lastOfficial, view.bundled),
+            customs.filter { (source, _) -> source.url in enabled },
+            reserved = StarterVoices.RETIRED + lastOfficial.map { it.id },
+        )
+        return View(merged.entries, merged.origins, merged.originUrls, lastOfficial, gen, merged.droppedDuplicates, view.bundled)
     }
 
     /** 订阅设置变化：停用 / 删除的源，其条目立刻从可见列表剔除（不等下一次网络刷新）。 */

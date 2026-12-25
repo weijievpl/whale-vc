@@ -77,6 +77,8 @@ object UniversalVoiceCatalog {
         val url: String,
         val sha256: String,
         val size: Long,
+        /** 同一个文件的别的下载地址（名字 → 地址），下不动时按顺序换。 */
+        val mirrors: Map<String, String> = emptyMap(),
     )
 
     /** 校验通过的通用音色条目（不依赖 SoC groupKey）。 */
@@ -97,12 +99,11 @@ object UniversalVoiceCatalog {
         val f0: Int,
         val schema: Int,
         val attribution: String? = null,
-        val coverUrl: String? = null,
         val defaultPreset: ModelPreset? = null,
         /** 可选分类标签（如 男声/女声/角色），旧目录没有该字段时为空，向后兼容。 */
         val tags: List<String> = emptyList(),
         /**
-         * 可选下载前试听（4–6 秒 .m4a/.mp3）。只收公网 HTTPS（与封面同规则），不合规时置空、不影响条目本身；
+         * 可选下载前试听（4–6 秒 .m4a/.mp3）。只收公网 HTTPS，不合规时置空、不影响条目本身；
          * 旧目录没有该字段时为 null，向后兼容。
          */
         val previewAudioUrl: String? = null,
@@ -254,9 +255,6 @@ object UniversalVoiceCatalog {
             it.isNotBlank() && it.startsWith("https://", ignoreCase = true)
         }
         val attribution = if (obj.isNull("attribution")) null else obj.optString("attribution").trim().ifEmpty { null }
-        val coverUrl = obj.optString("coverUrl").trim().takeIf { it.isNotBlank() }
-            ?.let { SharedDownloader.validateHttpsSource("coverUrl", it)?.url
-                ?: throw IllegalArgumentException("coverUrl 必须是 HTTPS") }
         fun parseTags(arr: org.json.JSONArray?): List<String> {
             if (arr == null) return emptyList()
             // 只接受短的纯文本标签：去空白、去重、最多 8 个、每个最多 12 个字符，坏值直接丢弃。
@@ -295,7 +293,6 @@ object UniversalVoiceCatalog {
             f0 = f0,
             schema = schema,
             attribution = attribution,
-            coverUrl = coverUrl,
             defaultPreset = preset,
             tags = parseTags(obj.optJSONArray("tags")),
             previewAudioUrl = previewAudioUrl,
@@ -332,7 +329,7 @@ object UniversalVoiceCatalog {
         require(SHA256_REGEX.matches(sha256)) { "$label.sha256 必须是 64 位小写十六进制" }
         val size = obj.optLong("size", 0L)
         require(size in 1..MAX_VOICE_FILE_BYTES) { "$label.size 必须为正整数且不超过 2 GiB：$size" }
-        return UniversalVoiceFile(url, sha256, size)
+        return UniversalVoiceFile(url, sha256, size, parseMirrors(obj.optJSONObject("mirrors")))
     }
 
     private fun parseMirrors(obj: JSONObject?): Map<String, String> {
@@ -356,20 +353,25 @@ object UniversalVoiceCatalog {
      *  4. 同一 URL 只保留首次出现。
      * 供 SharedDownloader.probeAndPick 探活选源。
      */
-    fun rankedSources(entry: UniversalVoiceEntry): List<SharedDownloader.Source> {
+    fun rankedSources(entry: UniversalVoiceEntry): List<SharedDownloader.Source> =
+        rankedSources(entry.pth, entry.mirrors)
+
+    /** 一个文件的全部下载地址，排法同上。[shared] 是写在条目上、只指 .pth 的那一组。 */
+    fun rankedSources(file: UniversalVoiceFile, shared: Map<String, String> = emptyMap()): List<SharedDownloader.Source> {
+        val mirrors = file.mirrors + shared
         val ordered = ArrayList<SharedDownloader.Source>()
         val seenUrls = HashSet<String>()
         fun add(name: String, url: String) {
             val source = SharedDownloader.validateHttpsSource(name, url) ?: return
             if (seenUrls.add(source.url)) ordered += source
         }
-        add("canonical", entry.pth.url)
+        add("canonical", file.url)
         for (name in MIRROR_PREFERENCE) {
-            entry.mirrors[name]?.let { add(name, it) }
+            mirrors[name]?.let { add(name, it) }
         }
-        entry.mirrors.keys.sorted()
+        mirrors.keys.sorted()
             .filter { it !in MIRROR_PREFERENCE }
-            .forEach { name -> entry.mirrors[name]?.let { add(name, it) } }
+            .forEach { name -> mirrors[name]?.let { add(name, it) } }
         return ordered
     }
 

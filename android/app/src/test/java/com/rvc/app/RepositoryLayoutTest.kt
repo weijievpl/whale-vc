@@ -45,13 +45,10 @@ class RepositoryLayoutTest {
     /** 装在用户手机上的版本照旧按这些网址来取：挪走或改名，更新检查和音色目录就断了。 */
     @Test fun filesTheAppFetchesFromMainStayWhereTheyAre() {
         val updater = File("src/main/java/com/rvc/app/update/Updater.kt").readText()
-        val plaza = File("src/main/java/com/rvc/app/VoicePlazaController.kt").readText()
         val base = "https://raw.githubusercontent.com/"
-        val fetched = listOf(
-            updater.substringAfter("$base\$OWNER/\$REPO/\$BRANCH/").substringBefore('"'),
-            plaza.substringAfter("${base}weijievpl/whale-vc/main/").substringBefore('"'),
-        )
-        assertEquals(listOf("update.json", "docs/catalog/catalog_v2_apache2.json"), fetched)
+        assertEquals("update.json", updater.substringAfter("$base\$OWNER/\$REPO/\$BRANCH/").substringBefore('"'))
+        // 第二个只有旧版本还在取；新版本的试机音色随安装包带着。
+        val fetched = listOf("update.json", "docs/catalog/catalog_v2_apache2.json")
         for (path in fetched) assertTrue("$path 不在仓库里了", path in tracked)
     }
 }

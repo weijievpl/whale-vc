@@ -1,10 +1,9 @@
 package com.rvc.app
 
 /**
- * 「我的模型」自选封面的尺寸 / 体积策略（纯 JVM，不 import android.*）。
+ * 用户给音色放的图片的尺寸 / 体积策略（纯 JVM，不 import android.*）。
  *
- * - 存成角色目录里单独的 [FILE_NAME]，优先级高于包内自带的 avatar / cover：
- *   「恢复默认封面」只删这一个文件，包里原有的封面、内置目录封面与首字渐变依次回来，绝不误删原图；
+ * - 存成角色目录里单独的 [FILE_NAME]：「去掉这张图片」只删这一个文件，包里原有的图绝不误删；
  * - 居中裁成正方形，边长不超过 [MAX_PX]，WebP 按 [QUALITIES] 从高到低试压，取第一档 ≤ [MAX_BYTES] 的；
  * - 解码前按 2 的幂次降采样：短边够用即止，**同时**保证整幅解码后的像素不超过内存预算
  *   （[MAX_DECODE_PIXELS]，并按进程堆上限再收紧，见 [decodeBudgetPixels]）——超长截图 / 全景图也不会整幅解进内存；
@@ -20,7 +19,7 @@ object CustomCoverPolicy {
     val QUALITIES = intArrayOf(90, 82, 74, 66, 58, 50, 42, 35)
     /** 复审 #7：整幅解码后的像素上限（ARGB_8888 约 16 MiB）。 */
     const val MAX_DECODE_PIXELS = 4_000_000L
-    /** 预算内降采样后短边低于它（极细长图）就拒绝，避免得到糊成一条的封面。 */
+    /** 预算内降采样后短边低于它（极细长图）就拒绝，避免得到糊成一条的图片。 */
     const val MIN_SHORT_SIDE = 64
 
     data class Crop(val x: Int, val y: Int, val side: Int)
@@ -48,7 +47,7 @@ object CustomCoverPolicy {
         return w * h
     }
 
-    /** 降采样后的短边是否还够做封面（不够就拒绝，而不是硬解）。 */
+    /** 降采样后的短边是否还够用（不够就拒绝，而不是硬解）。 */
     fun thickEnough(width: Int, height: Int, sample: Int): Boolean = minOf(width, height) / sample >= MIN_SHORT_SIDE
 
     /** 低内存设备再收紧：整幅解码最多占进程堆上限的 1/16（ARGB 每像素 4 字节），且不超过 [MAX_DECODE_PIXELS]。 */

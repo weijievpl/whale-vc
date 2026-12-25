@@ -13,7 +13,7 @@ class ModelLibraryUiGuardTest {
         listOf(File("src/main/java/com/rvc/app/$path"), File("app/src/main/java/com/rvc/app/$path"))
             .firstOrNull(File::isFile)?.readText() ?: error("Missing source: $path")
 
-    private val libraryFiles = listOf("GlassModelLibrary.kt", "GlassRealModelScreen.kt", "ModelLibraryState.kt")
+    private val libraryFiles = listOf("GlassModelLibrary.kt", "VoiceCard.kt", "VoiceWave.kt", "GlassRealModelScreen.kt", "ModelLibraryState.kt")
 
     @Test fun noFullScreenBlurOrBackdropCapture() {
         val banned = listOf(".layerBackdrop(", "rememberLayerBackdrop", "Haze", "hazeChild", ".fadeVerticalEdges(", ".blur(", "RenderEffect", "createBlurEffect")
@@ -33,17 +33,9 @@ class ModelLibraryUiGuardTest {
         }
         val palette = source("GlassPalette.kt")
         listOf("fun librarySelectedRim()", "fun miniBarBg()", "fun filterChipSelectedBg()", "fun segmentSelectedBg()",
-            "fun libraryImportTileDash()", "fun sculptureColors(", "fun sheetSurface()").forEach {
+            "fun libraryImportTileDash()", "fun voiceLineRest()", "fun voiceMarkBg()", "fun sheetSurface()").forEach {
             assertTrue("GlassPalette 缺少 token $it", palette.contains(it))
         }
-    }
-
-    /** T-119：没有封面的音色改用默认琉璃插画，六种底板都有浅 / 深两套；首字渐变已退场。 */
-    @Test fun defaultCoverPlatesHaveLightAndDarkSets() {
-        val plates = source("GlassPalette.kt").substringAfter("fun sculptureColors(index: Int)").substringBefore("\n    }\n")
-        assertEquals(6, Regex("if \\(light\\) Color\\(0x\\w+\\) to Color\\(0x\\w+\\) else Color\\(0x\\w+\\) to Color\\(0x\\w+\\)").findAll(plates).count())
-        assertTrue(source("RoleAvatar.kt").contains("AstraArtwork(AstraArt.forVoice(name)"))
-        assertFalse(source("GlassModelLibrary.kt").contains("GradientCover("))
     }
 
     @Test fun paramsSheetUsesLiveSettersAndNeverStopsPreview() {
@@ -71,14 +63,14 @@ class ModelLibraryUiGuardTest {
         assertTrue(menu.contains("val isDiskRole = role.modelId.startsWith(\"disk:\")"))
         assertTrue(menu.contains("这个音色在手机存储里，改名或删除请用文件管理器"))
         assertTrue(menu.contains("再次点击确认删除"))
-        assertTrue(menu.contains("更换封面图片"))
+        assertTrue(menu.contains("放一张自己的图片"))
         assertTrue(menu.contains("分类标签"))
     }
 
     /** T-138：缺的是哪个文件只有诊断报告需要；卡片和提示说的是怎么办。 */
     @Test fun anIncompleteVoiceSaysWhatToDo() {
         val card = source("GlassRealModelScreen.kt").substringAfter("gridItems(visibleRoles, ").substringBefore("gridItem(\"import-tile\")")
-        assertTrue(card.contains("missing != null -> \"文件不全\""))
+        assertTrue(card.contains("if (missing != null) \"文件不全\" else"))
         val click = card.substringAfter("onClick = {").substringBefore("onClickLabel")
         assertTrue(click.contains("vm.postNotice(\"这个音色文件不全，用不了。先删掉，再重新导入\")"))
         assertTrue("点了才记一次，不跟着重组重复记", click.contains("RvcDiagnostics.record("))
@@ -105,11 +97,11 @@ class ModelLibraryUiGuardTest {
     }
 
     @Test fun cardsExposeSemanticsForTalkBack() {
-        val library = source("GlassModelLibrary.kt")
-        assertTrue(library.contains("stateDescription = \"使用中\""))
-        assertTrue(library.contains("onLongClickLabel"))
-        assertTrue(library.contains("contentDescription = description"))
-        assertTrue(library.contains("role = Role.Tab"))
+        val card = source("VoiceCard.kt")
+        assertTrue(card.contains("stateDescription = \"使用中\""))
+        assertTrue(card.contains("onLongClickLabel"))
+        assertTrue(card.contains("contentDescription = key.description"))
+        assertTrue(source("GlassModelLibrary.kt").contains("role = Role.Tab"))
     }
 
     @Test fun libraryNeverTouchesInjectorService() {

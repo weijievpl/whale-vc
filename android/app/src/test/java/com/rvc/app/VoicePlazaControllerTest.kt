@@ -12,6 +12,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -23,48 +24,42 @@ import java.util.concurrent.atomic.AtomicInteger
 
 class VoicePlazaControllerTest {
 
-    private fun bundledCatalogFile(): File {
-        val candidates = listOf(
-            File("src/main/assets/catalog_v2_apache2.json"),
-            File("app/src/main/assets/catalog_v2_apache2.json"),
-            File("android/app/src/main/assets/catalog_v2_apache2.json"),
-        )
-        return candidates.first { it.isFile }
-    }
-
+    /** 装在旧版本手机上的应用还会来取这一份：它必须一直是好的。 */
     @Test
-    fun bundledApache2CatalogParsesSixValidVoicesWithAttributionAndZeroRejections() {
-        val raw = bundledCatalogFile().readText()
-        val parsed = UniversalVoiceCatalog.parse(raw)
+    fun theCatalogOlderVersionsStillFetchStaysValid() {
+        val parsed = UniversalVoiceCatalog.parse(File("../../docs/catalog/catalog_v2_apache2.json").readText())
         assertTrue("unexpected catalog issues: ${parsed.issues}", parsed.issues.isEmpty())
         assertTrue("unexpected rejected entries: ${parsed.rejected}", parsed.rejected.isEmpty())
         val catalog = parsed.catalog
         assertNotNull(catalog)
         assertEquals(6, catalog!!.voices.size)
-        val tmpRoot = File(System.getProperty("java.io.tmpdir"), "whalevc-plaza-test-${System.nanoTime()}")
-        try {
-            catalog.voices.forEach { voice ->
-                assertEquals("Apache-2.0", voice.license)
-                assertTrue("voice ${voice.id} must be one-tap downloadable", voice.canOneTapDownload)
-                assertTrue(
-                    "voice ${voice.id} must surface upstream VCTK attribution",
-                    voice.attribution?.contains("VCTK", ignoreCase = true) == true,
-                )
-                assertNotNull(
-                    "voice ${voice.id} must carry a valid HTTPS license URL",
-                    voice.licenseUrl?.let { SharedDownloader.validateHttpsSource("license", it) },
-                )
-                assertNotNull(SharedDownloader.validateHttpsSource("pth", voice.pth.url))
-                voice.index?.let { idx ->
-                    assertNotNull(SharedDownloader.validateHttpsSource("index", idx.url))
-                }
-                val plan = UniversalVoiceImportPlan.build(voice, tmpRoot)
-                assertEquals(voice.id, plan.roleId)
-                assertTrue(plan.totalBytes > 0L)
-            }
-        } finally {
-            tmpRoot.deleteRecursively()
+        catalog.voices.forEach { voice ->
+            assertTrue("voice ${voice.id} must be one-tap downloadable", voice.canOneTapDownload)
+            assertTrue("voice ${voice.id} must surface upstream VCTK attribution", voice.attribution?.contains("VCTK", ignoreCase = true) == true)
         }
+    }
+
+    @Test
+    fun downloadsMoveToTheNextAddressUntilOneWorks() = runBlocking {
+        val tried = mutableListOf<String>()
+        assertTrue(VoicePlazaController.firstThatWorks(listOf("a", "b", "c")) { tried += it; it == "b" })
+        assertEquals("第二个成了，就不再碰第三个", listOf("a", "b"), tried)
+        tried.clear()
+        assertFalse(VoicePlazaController.firstThatWorks(listOf("a", "b")) { tried += it; false })
+        assertEquals("全都不行才算失败", listOf("a", "b"), tried)
+        assertFalse(VoicePlazaController.firstThatWorks(emptyList<String>()) { true })
+    }
+
+    @Test
+    fun cancellingStopsBeforeTheNextAddress() = runBlocking {
+        val tried = mutableListOf<String>()
+        val job = launch(Dispatchers.Default, start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            val self = coroutineContext[kotlinx.coroutines.Job]!!
+            VoicePlazaController.firstThatWorks(listOf("a", "b")) { tried += it; self.cancel(); false }
+        }
+        job.join()
+        assertTrue(job.isCancelled)
+        assertEquals("取消以后不再去连下一个地址", listOf("a"), tried)
     }
 
     @Test

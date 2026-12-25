@@ -13,7 +13,7 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * 内置音色试听音频的安全下载 + 磁盘缓存（阻塞 IO，调用方放在 IO 线程）。
  *
- * - 只接受 [PreviewAudioPolicy.validateUrl] 通过的公网 HTTPS；重定向手动跟随且逐跳复核，最多 [CoverImagePolicy.MAX_REDIRECTS] 跳；
+ * - 只接受 [PreviewAudioPolicy.validateUrl] 通过的公网 HTTPS；重定向手动跟随且逐跳复核，最多 [PreviewAudioPolicy.MAX_REDIRECTS] 跳；
  * - 声明长度与实际读取都不超过 [PreviewAudioPolicy.MAX_BYTES]，先写 .part，魔数嗅探通过才改名入缓存；
  * - 缓存在 cacheDir/[PreviewAudioPolicy.DIR]，按最久未用淘汰；命中时只刷新使用时间，不再联网。
  */
@@ -33,7 +33,12 @@ object PreviewAudioLoader {
             }
             if (!dir.isDirectory && !dir.mkdirs()) return null
             val tmp = File(dir, "$name.part")
-            val ok = runCatching { download(safe, tmp) }.getOrDefault(false)
+            // 两个试机声的试听就在安装包里：没有网也听得到。
+            val asset = StarterVoices.previewAsset(safe)
+            val ok = runCatching {
+                if (asset == null) download(safe, tmp)
+                else context.assets.open(asset).use { input -> tmp.outputStream().use { out -> input.copyTo(out) } } > 0L
+            }.getOrDefault(false)
             if (!ok || sniff(tmp) == null || !tmp.renameTo(file)) {
                 tmp.delete()
                 return null
@@ -45,10 +50,10 @@ object PreviewAudioLoader {
 
     private fun download(startUrl: String, dest: File): Boolean {
         var current = startUrl
-        repeat(CoverImagePolicy.MAX_REDIRECTS + 1) {
+        repeat(PreviewAudioPolicy.MAX_REDIRECTS + 1) {
             val conn = (URL(current).openConnection() as HttpURLConnection).apply {
-                connectTimeout = CoverImagePolicy.CONNECT_TIMEOUT_MS
-                readTimeout = CoverImagePolicy.READ_TIMEOUT_MS
+                connectTimeout = PreviewAudioPolicy.CONNECT_TIMEOUT_MS
+                readTimeout = PreviewAudioPolicy.READ_TIMEOUT_MS
                 instanceFollowRedirects = false
                 requestMethod = "GET"
                 setRequestProperty("User-Agent", "WhaleVC-Preview/1.0")
@@ -91,7 +96,7 @@ object PreviewAudioLoader {
 
     private fun evict(dir: File) {
         val files = dir.listFiles()?.filter { it.isFile }.orEmpty()
-        val victims = PreviewAudioPolicy.evictions(files.map { CoverImagePolicy.CachedFile(it.name, it.length(), it.lastModified()) })
+        val victims = PreviewAudioPolicy.evictions(files.map { PreviewAudioPolicy.CachedFile(it.name, it.length(), it.lastModified()) })
         for (name in victims) File(dir, name).delete()
     }
 }

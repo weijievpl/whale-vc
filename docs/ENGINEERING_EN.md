@@ -17,8 +17,8 @@ On-device measurements come from a **Xiaomi 15 Pro (Snapdragon 8 Elite) on Andro
 | Acoustic de-robotization (A1–D3) | ✅ v0.9.5 | Knee limiter, F0 post-processing, phase-locked splicing, per-frame retrieval and protection, breath / transient preservation |
 | Two-stage rack, de-esser, scene presets | ✅ v0.9.5 | EQ / compressor / reverb now act after conversion; 9 one-tap scene presets |
 | Personal voiceprint and auto pitch on model switch | ✅ v0.9.5 | 5-second quick or 25-second fine calibration in an immersive recorder sheet |
-| Licensed built-in voice library | ✅ v0.9.5 | 11 permissively licensed voices, all with covers; 11/11 can be previewed before download |
-| Custom covers and batch import for My voices | 🧪 pending device check | Pick an image from the system gallery (center-cropped square, saved as WebP, resettable); several `.pth` / `.zip` files are queued and converted one by one, and `.index` files picked with them go to the `.pth` they are named after |
+| Starter voices | 🧪 pending device check | One female and one male Chinese voice under MIT; download details and preview clips ship in the APK, so they can be heard and downloaded even when the catalog cannot be reached |
+| Your own picture for a voice, and batch import | 🧪 pending device check | Pick an image from the system gallery (center-cropped square, saved as WebP, removable); several `.pth` / `.zip` files are queued and converted one by one, and `.index` files picked with them go to the `.pth` they are named after |
 | Custom model-repository subscriptions | 🧪 pending device check | Only the official source by default; add your own public HTTPS `catalog.json` (same SHA-256-verified download flow); custom sources are their maintainers' responsibility |
 | Multi-core parallel inference and 120 Hz UI | ✅ v0.9.5 | HuBERT and pitch run in parallel; no full-screen offscreen blur |
 | Reproducible RNNoise v0.2 build | ✅ v0.9.5 | Official Xiph source compiled via CMake; prebuilt binary removed |
@@ -61,9 +61,9 @@ On-device measurements come from a **Xiaomi 15 Pro (Snapdragon 8 Elite) on Andro
 
 ### 4. Three-source voice library: My voices | Built-in | ModelScope
 
-- **Two-column cover grid** with selection outline, checkmark, and “In use” state, plus an inline **+ Import voice** card; the `⋯` menu shows the check-up report, changes cover, renames, edits tags, or deletes.
-- **Built-in voices.** The official [`weijievpl/whale-vc-models`](https://github.com/weijievpl/whale-vc-models) catalog (`catalog.json`, `schema = 2`) lists 11 voices under Apache-2.0 / CC-BY-4.0 / MIT, all with covers; 11/11 offer a pre-download preview (public HTTPS, 1 MiB cache, mutually exclusive with live voice changing).
-- **Covers.** HTTPS loading with strict validation (public HTTPS only, manual redirects, 2 MiB limit, format sniffing) and memory + disk caching. Built-in covers also appear in *My voices*, the current-voice mini bar, and the 变声 tab. Local imports without a cover show a default illustration.
+- **One card for every voice.** Starter, ModelScope and local voices look the same: a play key, the name, one line of labels, and a voiceprint line. At rest the line is computed from the voice name, only to tell voices apart; it is not a recording. During a preview it follows the real progress, and during live conversion it shows the real output level. One card per row on phones, two on wide screens; the `⋯` menu shows the check-up report, sets a picture, renames, edits tags, or deletes.
+- **Built-in voices.** Only `yinlai_female_gentle` and `yinlai_male_deep` are listed, to get a first conversion working. The nine other voices in the official [`weijievpl/whale-vc-models`](https://github.com/weijievpl/whale-vc-models) catalog (`catalog.json`, `schema = 2`) are only listed by older versions; copies already on a phone keep working. See `StarterVoices`.
+- **No covers.** The app ships no artwork and downloads none. Pictures inside a voice pack are neither shown nor deleted; a picture the user chooses sits behind the play key.
 - **Filters and search.** All / Male / Female / Character / Recent, with one search term shared across the three tabs; downloads show a progress ring and a cancellable task bar.
 - **ModelScope.** Uses ModelScope's public search API; downloaded `.pth` / `.index` files are converted on device into local voices, and conversion can be cancelled.
 - **Voice parameters sheet.** Pitch, RMS envelope mix, retrieval rate (`indexRate`), and consonant protection apply live without stopping.

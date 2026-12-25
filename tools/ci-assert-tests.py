@@ -232,7 +232,8 @@ import xml.etree.ElementTree as ET
 # v0.9.7 PR 4：听自己的变声合成一条路，首次打开不再要四项权限
 # v0.9.7 PR 5：对方听不听得见只有一个结论（就绪 / 仅试听 / 断了），接通失败不再悄悄只剩试听
 # v0.9.7：魔搭搜索四档排序、翻页、粘贴链接直达；.zip 音色包能选；GPT-SoVITS、加密、训练存档说清楚用不了
-DEFAULT_MIN_TESTS = 2706
+# v0.9.7：内置音色只留一女一男两个试机音色（随安装包带着）；全部音色换成同一种声纹卡片，不再配封面
+DEFAULT_MIN_TESTS = 2718
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

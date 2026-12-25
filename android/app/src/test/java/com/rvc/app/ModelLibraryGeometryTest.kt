@@ -33,20 +33,21 @@ class ModelLibraryGeometryTest {
 
     @Test fun coverButtonsKeepAccessibleTouchTargets() {
         assertTrue(g.TOUCH_TARGET_DP >= 48f)
-        assertTrue(g.MENU_BUTTON_VISUAL_DP < g.TOUCH_TARGET_DP)
         assertTrue(g.PLAY_BUTTON_VISUAL_DP < g.TOUCH_TARGET_DP)
     }
 
-    @Test fun gridIsTwoSquareColumns() {
-        assertEquals(2, g.GRID_COLUMNS)
-        assertEquals(1f, g.COVER_ASPECT_RATIO, 0f)
+    @Test fun phonesGetOneVoicePerRowAndWideScreensTwo() {
+        for (phone in listOf(0, 320, 360, 411, 480)) assertEquals("$phone dp", 1, g.columns(phone))
+        for (wide in listOf(720, 840, 1280)) assertEquals("$wide dp", 2, g.columns(wide))
+        val half = (g.WIDE_SCREEN_DP - 2 * g.PAGE_SIDE_PADDING_DP - g.GRID_SPACING_DP) / 2
+        assertTrue("并排时每张不比小屏手机上的窄", half >= 320f - 2 * g.PAGE_SIDE_PADDING_DP)
         assertTrue(g.COVER_CORNER_DP in 8f..g.CARD_CORNER_DP)
     }
 
     @Test fun screenWiresGeometryIntoGridAndMiniBar() {
         val screen = source("GlassRealModelScreen.kt")
         assertTrue(screen.contains("LazyVerticalGrid("))
-        assertTrue(screen.contains("GridCells.Fixed(ModelLibraryGeometry.GRID_COLUMNS)"))
+        assertTrue(screen.contains("GridCells.Fixed(columns)"))
         assertTrue(screen.contains("bottom = ModelLibraryGeometry.gridBottomPaddingDp(miniBarVisible, barClearanceDp).dp"))
         // 迷你条 / 任务条落在悬浮胶囊上方，不钻到底栏下面。
         assertEquals(2, Regex(Regex.escape(".padding(bottom = floatingBottom),")).findAll(screen).count())

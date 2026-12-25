@@ -12,42 +12,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** T-119 PR 1：默认琉璃插画、总线主卡、「声音调节」滑杆与启动失败恢复卡。 */
+/** T-119 PR 1：总线主卡、「声音调节」滑杆与启动失败恢复卡。 */
 class BusHomeHybridTest {
     private fun src(rel: String): String = File("src/main/java/com/rvc/app/$rel").readText().replace("\r\n", "\n")
     private fun String.occurrences(part: String): Int = split(part).size - 1
 
-    // ---------- 插画 ----------
-
-    @Test fun elevenArtworksShipAsSmallTransparentWebp() {
-        val files = File("src/main/res/drawable-nodpi").listFiles { f -> f.name.startsWith("whale_astra_") }.orEmpty().sortedBy { it.name }
-        assertEquals(AstraArt.entries.map { "whale_astra_${it.name.lowercase()}.webp" }.sorted(), files.map { it.name })
-        for (f in files) {
-            val head = f.inputStream().use { input -> ByteArray(21).also { input.read(it) } }
-            assertEquals("${f.name} 是 WebP", "RIFF" to "WEBP", String(head, 0, 4) to String(head, 8, 4))
-            assertEquals("${f.name} 是带透明通道的扩展格式", "VP8X", String(head, 12, 4))
-            assertTrue("${f.name} 声明了透明通道", head[20].toInt() and 0x10 != 0)
-        }
-        assertTrue("11 张合计不超过 512 KB", files.sumOf { it.length() } <= 512 * 1024)
-        assertEquals("每张图各用各的资源", AstraArt.entries.size, AstraArt.entries.map { it.image }.toSet().size)
-    }
-
-    @Test fun oneVoiceAlwaysGetsTheSameArtwork() {
-        assertEquals("文件名与整理过的显示名是同一个音色", AstraArt.forVoice("yinlai_female_bright"), AstraArt.forVoice("yinlai female bright"))
-        for (blank in listOf("", "  ", "?")) assertEquals("还没选音色时是鲸鱼", AstraArt.Whale, AstraArt.forVoice(blank))
-        val marine = setOf(AstraArt.Whale, AstraArt.Jelly, AstraArt.Shell, AstraArt.Star, AstraArt.Ray, AstraArt.Turtle)
-        val drawn = (1..200).map { AstraArt.forVoice("音色 $it") }.toSet()
-        assertEquals("只在六只海洋插画里取，且都取得到；机架与工坊的插画不会冒充封面", marine, drawn)
-    }
-
-    @Test fun artworkDecodesOffTheMainThreadIntoABoundedCache() {
-        val art = src("AstraArtwork.kt")
-        assertTrue(art.contains("private const val MAX_BYTES = 4 * 1024 * 1024") && art.contains("LruCache<Int, ImageBitmap>(MAX_BYTES)"))
-        assertTrue(art.contains("Dispatchers.IO.limitedParallelism(1)") && art.contains("withContext(decoder)"))
-        assertFalse("Compose 可能还在画它，淘汰时不能回收", art.contains("recycle()"))
-        val avatar = src("RoleAvatar.kt").substringAfter("fun RoleCoverView(")
-        assertTrue("确定没有封面才换成插画，不先闪一只鲸鱼再变照片", avatar.contains("} else if (cover.done) {\n        AstraArtwork("))
-        assertTrue("换音色时不留上一个音色的封面", avatar.contains("val cover by key(dir?.absolutePath, name) {"))
+    @Test fun theWhaleTailSitsOnlyBesideTheAppName() {
         val header = src("GlassPageHeader.kt")
         assertTrue("鲸尾标志只在写着应用名的总线页", header.contains("if (title == BRAND_NAME) WhaleTailMark()") && header.contains("BRAND_NAME = \"鲸变\""))
     }

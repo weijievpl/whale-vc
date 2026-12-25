@@ -146,7 +146,7 @@ fun GlassBusScreen(
     val curRole = roles.firstOrNull { it.modelId == currentRoleId } ?: roles.firstOrNull()
     val haptics = rememberWhaleHaptics()
 
-    // T-121：主卡的描边、投影与封面光圈都把渐变留到图层 / 绘制阶段读，启停那 450ms 里整张主卡不逐帧重组。
+    // T-121：主卡的描边、投影与图片光圈都把渐变留到图层 / 绘制阶段读，启停那 450ms 里整张主卡不逐帧重组。
     val heroBorder = animateColorAsState(
         targetValue = when {
             heroClay -> Color.Transparent
@@ -281,7 +281,7 @@ fun GlassBusScreen(
                                     animationSpec = if (reduceMotion) snap() else tween(280),
                                     label = "avatar-halo",
                                 )
-                                // T-119：左边是状态、大号音色名与档位，右边是大封面；没有封面的音色浮一只默认琉璃插画。
+                                // 左边是状态、大号音色名与档位，右边是这个音色的声纹记号（用户自己放了图片就是图片）。
                                 val heroCoverSize = BusHomeGeometry.heroCoverDp(screenWidthDp).dp
                                 val heroCoverCorner = minOf(BusHomeGeometry.HERO_COVER_CORNER_DP, GlassPalette.coverRadius())
                                 val paneWidthDp = if (com.rvc.app.ui.design.WhaleAdaptiveLayoutPolicy.isTwoPane(screenWidthDp)) screenWidthDp / 2f else screenWidthDp.toFloat()
@@ -333,15 +333,13 @@ fun GlassBusScreen(
                                         )
                                     }
                                     Spacer(Modifier.width(BusHomeGeometry.HERO_COVER_GAP_DP.dp))
-                                    RoleCoverView(
-                                        name = curRole?.name ?: "?",
+                                    RoleAvatarView(
+                                        name = curRole?.name.orEmpty(),
                                         dir = curRole?.dir,
-                                        modifier = Modifier.size(heroCoverSize),
+                                        size = heroCoverSize,
                                         corner = heroCoverCorner.dp,
                                         revision = avatarRevision,
-                                        decodeSize = 128.dp,
-                                        floatingArt = true,
-                                        photoRim = avatarHalo,
+                                        rim = avatarHalo,
                                     )
                                 }
 
@@ -497,7 +495,7 @@ fun GlassBusScreen(
 
                         // ---- 横向音色速切条（1步秒换音色，无需离开首页） ----
                         if (more && roles.size > 1) {
-                            // 阶段 2-3：模型库筛选胶囊同款 + 迷你封面；读屏按标签页朗读并报告选中态。
+                            // 阶段 2-3：模型库筛选胶囊同款 + 小记号；读屏按标签页朗读并报告选中态。
                             androidx.compose.foundation.lazy.LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(BusHomeGeometry.ROLE_CHIP_SPACING_DP.dp),
                                 modifier = Modifier.fillMaxWidth(),
@@ -520,18 +518,17 @@ fun GlassBusScreen(
                                                 haptics.picked(already = selected)
                                                 vm.pickVoice(role.modelId)
                                             }
-                                            // 24dp 封面在 48dp 胶囊里上下各空 12dp，左侧同样空 12dp 才同心。
+                                            // 24dp 记号在 48dp 胶囊里上下各空 12dp，左侧同样空 12dp 才同心。
                                             .padding(start = 12.dp, end = 16.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        RoleCoverView(
+                                        RoleAvatarView(
                                             name = role.name,
                                             dir = role.dir,
-                                            modifier = Modifier.size(BusHomeGeometry.ROLE_CHIP_COVER_DP.dp),
+                                            size = BusHomeGeometry.ROLE_CHIP_COVER_DP.dp,
                                             corner = 999.dp,
                                             revision = avatarRevision,
-                                            decodeSize = 48.dp,
                                         )
                                         Text(
                                             text = voiceDisplayName(role.name),

@@ -87,6 +87,36 @@ class CatalogSourcesTest {
         assertEquals(2, merged.droppedDuplicates)
     }
 
+    private val bundled = StarterVoices.IDS.map { entry(it).copy(name = "随包的") }
+
+    @Test fun theBundledStartersFillAnEmptyListButNeverReplaceALoadedOne() {
+        val first = CatalogSources.withBundled(CatalogSources.View(), bundled)
+        assertEquals("没联网也有两个可挑", StarterVoices.IDS, first.entries.map { it.id })
+        val loaded = CatalogSources.View(entries = listOf(entry("newer")), requestGen = 3L)
+        val kept = CatalogSources.withBundled(loaded, bundled)
+        assertEquals(listOf("newer"), kept.entries.map { it.id })
+        assertEquals("记下来，下次断网时用得上", bundled, kept.bundled)
+    }
+
+    @Test fun aFailedRefreshKeepsTheStartersAndRetiredVoicesStayKnown() {
+        val source = CatalogSources.Source("https://one.example.com/catalog.json")
+        val start = CatalogSources.beginRefresh(CatalogSources.withBundled(CatalogSources.View(), bundled))
+        val offline = CatalogSources.applyRefresh(start, start.requestGen, emptyList(), emptyList(), emptyList())!!
+        assertEquals("读不到目录，两个试机音色照样在", StarterVoices.IDS, offline.entries.map { it.id })
+
+        val again = CatalogSources.beginRefresh(offline)
+        val official = StarterVoices.IDS.map { entry(it) } + entry("rio") + entry("maobailing")
+        val online = CatalogSources.applyRefresh(again, again.requestGen, official, listOf(source to listOf(entry("rio"), entry("alpha"))), listOf(source))!!
+        assertEquals("退下来的不再摆出来，自定义源也不能借用它的编号", StarterVoices.IDS + "alpha", online.entries.map { it.id })
+        assertEquals("alpha" to source.label, online.origins.entries.single().toPair())
+        assertEquals(1, online.droppedDuplicates)
+        assertTrue("老用户装过的照样认得", online.known.map { it.id }.containsAll(listOf("rio", "maobailing", "alpha")))
+        assertEquals("换成目录里的那一条，不再用随包的", "yinlai_female_gentle", online.entries.first().name)
+
+        val muted = CatalogSources.withSources(online, listOf(source.copy(enabled = false)))
+        assertEquals("停用自定义源，只剩两个试机音色", StarterVoices.IDS, muted.entries.map { it.id })
+    }
+
     @Test fun customFetchRechecksEveryRedirectHopAndReusesTheSameParser() {
         val client = src("GitHubVoiceCatalogClient.kt")
         val custom = client.substringAfter("fun fetchCustom(url: String): Result {").substringBefore("private fun open(")
@@ -112,12 +142,12 @@ class CatalogSourcesTest {
         assertTrue("复审 #8：按代际应用、官方失败沿用最近成功的官方列表", refresh.contains("CatalogSources.applyRefresh("))
         assertTrue(refresh.contains("?: return@launch"))
         assertTrue(refresh.contains("vm.setCustomCatalogIds(applied.origins.keys)"))
-        val note = screen.substringAfter("if (customSources.any { it.enabled }) {").substringBefore("if (githubLoading && githubEntries.isEmpty())")
+        val note = screen.substringAfter("if (customSources.any { it.enabled }) {").substringBefore("gridItems(visibleEntries")
         assertTrue("启用自定义源时常驻免责声明", note.contains("Text(CatalogSources.DISCLAIMER"))
         assertEquals("自己添加的源由它的维护者负责，请只用获得授权的音色", CatalogSources.DISCLAIMER)
         // 合并后的条目进同一个网格：同一张卡、同一个下载入口（SHA-256 校验在 VoicePlazaController 安装流程里）。
         assertEquals(1, Regex(Regex.escape("gridItems(visibleEntries, key = { \"builtin:\${it.id}\" })")).findAll(screen).count())
-        assertTrue(screen.contains("if (entry.id in catalogOrigins) \"自定义源 · \$size\" else size"))
+        assertTrue(screen.contains("if (entry.id in catalogOrigins) VoiceLabel.Origin.CUSTOM else"))
         assertTrue(src("VoicePlazaController.kt").contains("expectedSha256 = entry.pth.sha256,"))
     }
 

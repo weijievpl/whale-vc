@@ -99,8 +99,8 @@ class MaterialConsistencyGuardTest {
             "GlassOfflineConvert.kt" to listOf("WhaleStatusTag(tag.first, tag.second)"),
         )
         for ((file, calls) in uses) for (call in calls) assertTrue("$file 缺少 $call", src(file).contains(call))
-        // 存量例外：机架模块上的参数读数（不是状态）、未接入页面的旧音色广场里可点的许可证。
-        val handMade = overBaseline(mapOf("GlassRackScreen.kt" to 1, "GlassVoicePlazaSection.kt" to 1, "ui/design/WhaleStatusTag.kt" to 1)) { text ->
+        // 存量例外：机架模块上的参数读数（不是状态）。
+        val handMade = overBaseline(mapOf("GlassRackScreen.kt" to 1, "ui/design/WhaleStatusTag.kt" to 1)) { text ->
             textCalls(text).count { it.contains(".background(") && it.contains("vertical = 2.dp") }
         }
         assertTrue("状态标签一律用 WhaleStatusTag，不再各页自配底色：$handMade", handMade.isEmpty())
@@ -155,10 +155,6 @@ class MaterialConsistencyGuardTest {
         val palette = src("GlassPalette.kt")
         assertTrue(palette.contains("fun coverCardRadius(): Float = minOf(ModelLibraryGeometry.CARD_CORNER_DP, cardRadius().toFloat())"))
         assertTrue(palette.contains("fun coverRadius(): Float = if (skin == \"eng\") 8f else ModelLibraryGeometry.COVER_CORNER_DP"))
-        val library = src("GlassModelLibrary.kt")
-        assertTrue(library.contains("val cardShape = RoundedCornerShape(GlassPalette.coverCardRadius().dp)"))
-        assertTrue(library.contains("val coverShape = RoundedCornerShape(GlassPalette.coverRadius().dp)"))
-        assertTrue("封面内缘有一道发丝线，白封面放在白卡上也有边界", library.contains(".border(1.dp, GlassPalette.libraryCoverEdge(), coverShape)"))
         assertTrue(src("GlassBusScreen.kt").contains("minOf(BusHomeGeometry.HERO_COVER_CORNER_DP, GlassPalette.coverRadius())"))
     }
 

@@ -99,11 +99,7 @@ class LibraryDownloadProgressTest {
             assertFalse("顶部会被滚走的状态卡已由任务条替代：$gone", screen.contains(gone))
         }
         val library = source("GlassModelLibrary.kt")
-        assertTrue(library.contains("progress: Int? = null,"))
-        assertTrue(library.contains("CoverProgressRing(progress)"))
-        assertTrue(library.contains("GlassPalette.libraryCoverDim()"))
         assertTrue(library.contains("progressBarRangeInfo = ProgressBarRangeInfo(task.percent / 100f, 0f..1f)"))
-        assertTrue(source("GlassPalette.kt").contains("fun libraryProgressTrack(): Color"))
     }
 
     @Test
