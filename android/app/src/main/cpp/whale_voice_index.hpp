@@ -13,11 +13,12 @@
  * T-141：音色检索内核。直接在只读映射的索引文件上算，特征不进 Java 堆。
  *
  * 一行特征：找最近的一组 → 在组里找最近的 8 条 → 按 1/距离² 加权平均 → 按比例混回这一行（原地改写）。
+ * 认两种文件：特征存 32 位浮点的 ATRIIDX1，和压成 8 位的 WHLIDXQ8（写法见 IndexPacker.kt）。
  * 与 FaissIvfIndex.kt 里的 Kotlin 参考实现逐位一致：距离固定分 16 路累加，编译选项禁止合并乘加。
  *
  * - 文件是外来数据。每次调用都从文件头重新推出各段位置，总长对不上就拒绝；组的范围和特征编号用到时再查，
  *   越界的当作没有，所以文件坏了也读不到映射外面去。
- * - noexcept、零堆分配、不留状态；工作区在栈上，最多 16 KB。
+ * - noexcept、零堆分配、不留状态；工作区在栈上，最多 32 KB。
  */
 namespace whale_index {
 
@@ -36,13 +37,21 @@ struct Index {
     int total = 0;
     const unsigned char* starts = nullptr;     // int32[lists + 1]
     const unsigned char* centroids = nullptr;  // float32[lists · dim]
-    const unsigned char* ids = nullptr;        // int32[total]
+    const unsigned char* ids = nullptr;        // int32[total]；8 位的没有，编号就是槽位
     const unsigned char* vectors = nullptr;    // float32[total · dim]，按编号排
+    // 只有 8 位的才有。第 i 条 = 它那组的聚类中心 + scales · gains[i] · codes[i]，norms[i] 是后面那一项的平方和。
+    const unsigned char* scales = nullptr;     // float32[dim]
+    const unsigned char* gains = nullptr;      // float32[total]
+    const unsigned char* norms = nullptr;      // float32[total]
+    const unsigned char* codes = nullptr;      // int8[total · dim]，按槽位排
 };
 
 namespace detail {
 
 typedef float F32x4 __attribute__((vector_size(16)));
+typedef std::int16_t I16x4 __attribute__((vector_size(8)));
+typedef std::int16_t I16x8 __attribute__((vector_size(16)));
+typedef std::int8_t I8x8 __attribute__((vector_size(8)));
 
 inline std::int32_t intAt(const unsigned char* table, std::int64_t at) noexcept {
     std::int32_t v;
@@ -95,6 +104,52 @@ inline void addScaled(float* to, const unsigned char* from, float share, int n) 
     for (; i < n; ++i) to[i] += floatAt(from, i) * share;
 }
 
+/** 8 个 8 位码展开成两组浮点。 */
+inline void widen(const unsigned char* codes, F32x4 (&out)[2]) noexcept {
+    I8x8 packed;
+    std::memcpy(&packed, codes, sizeof packed);
+    const I16x8 wide = __builtin_convertvector(packed, I16x8);
+    I16x4 half[2];
+    std::memcpy(half, &wide, sizeof half);
+    out[0] = __builtin_convertvector(half[0], F32x4);
+    out[1] = __builtin_convertvector(half[1], F32x4);
+}
+
+inline float codeAt(const unsigned char* codes, int at) noexcept {
+    return static_cast<float>(static_cast<std::int8_t>(codes[at]));
+}
+
+/** Σ a·码，分路和次序与 squaredGap 相同。 */
+inline float dotCodes(const float* a, const unsigned char* codes, int n) noexcept {
+    F32x4 lane[4] = {};
+    int i = 0;
+    for (; i + 16 <= n; i += 16) {
+        F32x4 low[2];
+        F32x4 high[2];
+        widen(codes + i, low);
+        widen(codes + i + 8, high);
+        lane[0] += load4(a + i) * low[0];
+        lane[1] += load4(a + i + 4) * low[1];
+        lane[2] += load4(a + i + 8) * high[0];
+        lane[3] += load4(a + i + 12) * high[1];
+    }
+    float sum = gather(lane);
+    for (; i < n; ++i) sum += a[i] * codeAt(codes, i);
+    return sum;
+}
+
+/** to += 码 · share。 */
+inline void addCodes(float* to, const unsigned char* codes, float share, int n) noexcept {
+    int i = 0;
+    for (; i + 8 <= n; i += 8) {
+        F32x4 wide[2];
+        widen(codes + i, wide);
+        store4(to + i, load4(to + i) + wide[0] * share);
+        store4(to + i + 4, load4(to + i + 4) + wide[1] * share);
+    }
+    for (; i < n; ++i) to[i] += codeAt(codes, i) * share;
+}
+
 /** 最近的 8 条，由近到远；一样近的，先遇到的在前。 */
 struct Nearest {
     float distance[kTop] = {};
@@ -133,27 +188,60 @@ inline int nearestList(const Index& index, const float* row) noexcept {
     return best;
 }
 
+/** 在第 from 到 to 个槽位里找最近的 8 条，特征是 32 位浮点。 */
+inline void findWide(const Index& index, const float* row, int from, int to, Nearest& nearest) noexcept {
+    for (int slot = from; slot < to; ++slot) {
+        const int id = intAt(index.ids, slot);
+        if (id < 0 || id >= index.total) continue;
+        nearest.offer(squaredGap(row, index.vectors + 4 * std::int64_t{id} * index.dim, index.dim), id);
+    }
+}
+
+/**
+ * 同上，特征是 8 位码。先减掉聚类中心，再把平方拆开：|差 − 缩放·增益·码|² = |差|² + 平方和 − 2·增益·Σ(差·缩放)·码，
+ * 前两项现成，每条只剩一次点积。work 是 dim 个数的工作区。
+ */
+inline void findPacked(const Index& index, const float* row, int list, int from, int to, float* work, Nearest& nearest) noexcept {
+    const unsigned char* centroid = index.centroids + 4 * std::int64_t{list} * index.dim;
+    const float energy = squaredGap(row, centroid, index.dim);
+    for (int j = 0; j < index.dim; ++j) work[j] = (row[j] - floatAt(centroid, j)) * floatAt(index.scales, j);
+    for (int slot = from; slot < to; ++slot) {
+        const float dot = dotCodes(work, index.codes + std::int64_t{slot} * index.dim, index.dim);
+        nearest.offer(energy + floatAt(index.norms, slot) - 2.0F * floatAt(index.gains, slot) * dot, slot);
+    }
+}
+
 }  // namespace detail
 
 /** 认出索引文件并算出各段位置；种类不对、数字离谱、总长对不上时返回 false。 */
 inline bool open(const unsigned char* file, std::int64_t bytes, Index& out) noexcept {
-    if (file == nullptr || bytes < kHeaderBytes || std::memcmp(file, "ATRIIDX1", 8) != 0) return false;
+    if (file == nullptr || bytes < kHeaderBytes) return false;
+    const bool packed = std::memcmp(file, "WHLIDXQ8", 8) == 0;
+    if (!packed && std::memcmp(file, "ATRIIDX1", 8) != 0) return false;
     const std::int64_t lists = detail::intAt(file, 2);
     const std::int64_t dim = detail::intAt(file, 3);
     const std::int64_t total = detail::intAt(file, 4);
     if (lists <= 0 || dim <= 0 || dim > kMaxDim || total <= 0) return false;
     // dim 不超过 4096，另外两个不超过 2^31，下面的乘法都在 64 位以内。
     const std::int64_t centroids = kHeaderBytes + 4 * (lists + 1);
-    const std::int64_t ids = centroids + 4 * lists * dim;
-    const std::int64_t vectors = ids + 4 * total;
-    if (vectors + 4 * total * dim != bytes) return false;
+    const std::int64_t rest = centroids + 4 * lists * dim;
+    const std::int64_t end = packed ? rest + 4 * dim + 8 * total + total * dim : rest + 4 * total + 4 * total * dim;
+    if (end != bytes) return false;
+    out = Index{};
     out.lists = static_cast<int>(lists);
     out.dim = static_cast<int>(dim);
     out.total = static_cast<int>(total);
     out.starts = file + kHeaderBytes;
     out.centroids = file + centroids;
-    out.ids = file + ids;
-    out.vectors = file + vectors;
+    if (packed) {
+        out.scales = file + rest;
+        out.gains = out.scales + 4 * dim;
+        out.norms = out.gains + 4 * total;
+        out.codes = out.norms + 4 * total;
+    } else {
+        out.ids = file + rest;
+        out.vectors = out.ids + 4 * total;
+    }
     return true;
 }
 
@@ -167,11 +255,12 @@ inline void mixRow(const Index& index, float* row, float rate) noexcept {
     const int to = detail::intAt(index.starts, std::int64_t{list} + 1);
     if (from < 0 || to > index.total) return;
 
+    float blended[kMaxDim];
     detail::Nearest nearest;
-    for (int slot = from; slot < to; ++slot) {
-        const int id = detail::intAt(index.ids, slot);
-        if (id < 0 || id >= index.total) continue;
-        nearest.offer(detail::squaredGap(row, index.vectors + 4 * std::int64_t{id} * index.dim, index.dim), id);
+    if (index.codes != nullptr) {
+        detail::findPacked(index, row, list, from, to, blended, nearest);
+    } else {
+        detail::findWide(index, row, from, to, nearest);
     }
 
     float weight[kTop] = {};
@@ -184,11 +273,19 @@ inline void mixRow(const Index& index, float* row, float rate) noexcept {
     }
     if (!(sum > 0.0)) return;
 
-    float blended[kMaxDim];
     std::memset(blended, 0, static_cast<std::size_t>(index.dim) * sizeof(float));
     for (int i = 0; i < nearest.count; ++i) {
         const float share = static_cast<float>(static_cast<double>(weight[i]) / sum);
-        detail::addScaled(blended, index.vectors + 4 * std::int64_t{nearest.id[i]} * index.dim, share, index.dim);
+        const std::int64_t at = std::int64_t{nearest.id[i]} * index.dim;
+        if (index.codes != nullptr) {
+            detail::addCodes(blended, index.codes + at, share * detail::floatAt(index.gains, nearest.id[i]), index.dim);
+        } else {
+            detail::addScaled(blended, index.vectors + 4 * at, share, index.dim);
+        }
+    }
+    if (index.codes != nullptr) {
+        const unsigned char* centroid = index.centroids + 4 * std::int64_t{list} * index.dim;
+        for (int j = 0; j < index.dim; ++j) blended[j] = detail::floatAt(centroid, j) + detail::floatAt(index.scales, j) * blended[j];
     }
     const float keep = 1.0F - rate;
     for (int j = 0; j < index.dim; ++j) row[j] = blended[j] * rate + keep * row[j];

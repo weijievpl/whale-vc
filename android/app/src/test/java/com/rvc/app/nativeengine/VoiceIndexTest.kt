@@ -21,7 +21,7 @@ class VoiceIndexTest {
     private fun note(text: String) = HostNativeBuild.note("[T-141 索引] $text")
 
     /** 一份像样的索引：特征成团，编号打乱，[empty] 组空着。 */
-    private class Sample(val d: Int, val nlist: Int, val ntotal: Int, seed: Long = 11, val empty: Int = -1) {
+    internal class Sample(val d: Int, val nlist: Int, val ntotal: Int, seed: Long = 11, val empty: Int = -1) {
         val centroids = noise(nlist * d, seed)
         val starts = IntArray(nlist + 1).also { at ->
             val used = (0 until nlist).filter { it != empty }
@@ -233,7 +233,7 @@ class VoiceIndexTest {
         note("载入 ${size shr 10} KB：Java 堆原来 ${heap shr 10} KB，现在 ${mapped shr 10} KB；用时原来 ${oldTook / 1_000_000} ms，现在 ${"%.1f".format(took / 1e6)} ms（文件都在缓存里）")
         assertTrue("旧实现整份进堆：$heap", heap > size)
         assertTrue("映射之后堆里只剩零碎：$mapped", mapped < 64 * 1024)
-        assertEquals("6000 条 × 768 维，只读映射 18.0 MB（不占 Java 堆）", index.describe())
+        assertEquals("6000 条 × 768 维，32 位，只读映射 18.0 MB（不占 Java 堆）", index.describe())
     }
 
     /** 没人拿着索引了，映射就要解除（切走一个音色之后不能一直占着地址空间和文件）。 */

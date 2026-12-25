@@ -11,6 +11,7 @@ import com.rvc.app.PrefStore
  *  原文件 app/src/main/kotlin/com/taocrypt/micmask/PthConvert.kt:74-105 的 object IndexConvert），
  * 改动：增加 targetDir 参数，支持与 PthConvert 同批写入暂存目录后再由 RoleManager 原子提交；
  * T-133：产物固定叫 [FILE_NAME]，转换前先看配不配得上模型，转换后当场试用一次。
+ * T-141：试用过关之后压成 8 位，压得不准的留着 32 位。
  * 本项目以 GNU General Public License v3.0 发布；本文件同样遵循 GPL-3.0。
  * 完整许可证见仓库根目录 LICENSE。
  */
@@ -18,9 +19,13 @@ import com.rvc.app.PrefStore
 import android.content.Context
 import android.net.Uri
 import com.rvc.app.nativeengine.FaissIvfIndex
+import com.rvc.app.nativeengine.IndexPacker
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.Locale
 
 /** .index 关联导入：配对 → 转换 → 落盘。 */
 object IndexConvert {
@@ -88,6 +93,7 @@ object IndexConvert {
             if (header != null && header.known) mismatch(header.d, header.vectors, dim)?.let { throw Unusable(it) }
             val info = FaissImport.convert(stream, out, cap = cap, maxBytes = maxBytes, inputLength = length)
             (mismatch(info.d, info.ntotal, dim) ?: trial(out, dim))?.let { throw Unusable(it) }
+            shrink(out)
             return Result(info, out)
         } catch (t: Throwable) {
             out.delete()
@@ -114,6 +120,21 @@ object IndexConvert {
         if (hit.indices[0] >= 0 && hit.distances[0].isFinite()) null else broken("转换后搜不到特征")
     } catch (e: Exception) {
         broken("转换后读不回来：${e.message ?: e.javaClass.simpleName}")
+    }
+
+    /** 只有四分之一大的那种（[IndexPacker]）。压不准、压不成都不要紧：[out] 还是原来那份 32 位的，照样能用。 */
+    private fun shrink(out: File) {
+        if (out.length() < IndexPacker.WORTH_BYTES) return
+        val small = File(out.parentFile, "$FILE_NAME.small")
+        try {
+            val report = IndexPacker.pack(out, small)
+            if (report.good) Files.move(small.toPath(), out.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            else PlainWords.keepOriginal("索引压成 8 位后召回率只有 ${"%.1f".format(Locale.ROOT, report.recall * 100)} %，留着 32 位的")
+        } catch (e: Exception) {
+            PlainWords.keepOriginal("索引没压成 8 位，留着 32 位的：${e.message ?: e.javaClass.simpleName}")
+        } finally {
+            small.delete()
+        }
     }
 
     private fun broken(found: String): String {

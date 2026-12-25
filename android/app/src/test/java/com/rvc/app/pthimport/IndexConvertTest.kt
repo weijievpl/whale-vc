@@ -151,5 +151,5 @@ class IndexConvertTest {
     }
 
     private fun iwFl(d: Int = 8, vectors: Int = 4, metric: Int = 1, nlist: Int = 1, at: ((Int, Int) -> Float)? = null): ByteArray =
-        FaissFixture.iwFl(d, vectors, metric, nlist, at)
+        FaissFixture.iwFl(d, vectors, metric, nlist, at = at)
 }

@@ -79,6 +79,49 @@ struct Sample {
         out.shrink_to_fit();
         return out;
     }
+
+    /** 压成 8 位的同一份：编号就是槽位。顺带把 vectors 和 ids 换成解压后的样子，好与朴素写法对照。 */
+    Bytes packedFile() {
+        Row gains;
+        Row norms;
+        Row scales(static_cast<std::size_t>(dim), 0.8F);
+        if (dim > 2) scales[1] = 0.0F;
+        std::vector<signed char> codes;
+        Row decoded;
+        for (int l = 0; l < lists; ++l) {
+            for (int slot = starts[static_cast<std::size_t>(l)]; slot < starts[static_cast<std::size_t>(l) + 1]; ++slot) {
+                const float gain = (2.0F + uniform()) / 254.0F;
+                double norm = 0.0;
+                for (int j = 0; j < dim; ++j) {
+                    const int code = static_cast<int>(bits() % 255U) - 127;
+                    const float gap = scales[static_cast<std::size_t>(j)] * gain * static_cast<float>(code);
+                    codes.push_back(static_cast<signed char>(code));
+                    decoded.push_back(centroids[static_cast<std::size_t>(l * dim + j)] + gap);
+                    norm += static_cast<double>(gap) * static_cast<double>(gap);
+                }
+                gains.push_back(gain);
+                norms.push_back(static_cast<float>(norm));
+            }
+        }
+        for (int i = 0; i < total; ++i) ids[static_cast<std::size_t>(i)] = i;
+        vectors = decoded;
+        Bytes out;
+        const auto put = [&out](const void* from, std::size_t size) {
+            const auto* p = static_cast<const unsigned char*>(from);
+            out.insert(out.end(), p, p + size);
+        };
+        const std::int32_t header[3] = {lists, dim, total};
+        put("WHLIDXQ8", 8);
+        put(header, sizeof header);
+        put(starts.data(), starts.size() * 4);
+        put(centroids.data(), centroids.size() * 4);
+        put(scales.data(), scales.size() * 4);
+        put(gains.data(), gains.size() * 4);
+        put(norms.data(), norms.size() * 4);
+        put(codes.data(), codes.size());
+        out.shrink_to_fit();
+        return out;
+    }
 };
 
 /** 朴素写法：逐个算距离、整体排序。 */
@@ -122,11 +165,11 @@ Row naive(const Sample& s, const Row& row, float rate) {
     return out;
 }
 
-void matchesTheNaiveWay() {
+void matchesTheNaiveWay(bool packed) {
     const int shapes[][3] = {{1, 1, 1}, {3, 1, 9}, {2, 3, 20}, {4, 15, 40}, {4, 16, 40}, {4, 17, 40}, {5, 31, 60}, {8, 40, 7}, {6, 256, 90}, {12, 768, 200}, {2, 4096, 12}};
     for (const auto& shape : shapes) {
-        const Sample s(shape[0], shape[1], shape[2]);
-        const Bytes file = s.file();
+        Sample s(shape[0], shape[1], shape[2]);
+        const Bytes file = packed ? s.packedFile() : s.file();
         wi::Index index;
         require(wi::open(file.data(), static_cast<std::int64_t>(file.size()), index), "a good file opens");
         for (int turn = 0; turn < 8; ++turn) {
@@ -143,9 +186,9 @@ void matchesTheNaiveWay() {
     }
 }
 
-void hostileFilesNeverReadOutside() {
-    const Sample s(4, 17, 30);
-    const Bytes good = s.file();
+void hostileFilesNeverReadOutside(bool packed) {
+    Sample s(4, 17, 30);
+    const Bytes good = packed ? s.packedFile() : s.file();
     wi::Index index;
     for (std::size_t size = 0; size < good.size(); size += (size < 64 ? 1 : 37)) {
         Bytes cut(good.begin(), good.begin() + static_cast<std::ptrdiff_t>(size));
@@ -208,8 +251,10 @@ void oddRowsAndRates() {
 }  // namespace
 
 int main() {
-    matchesTheNaiveWay();
-    hostileFilesNeverReadOutside();
+    for (const bool packed : {false, true}) {
+        matchesTheNaiveWay(packed);
+        hostileFilesNeverReadOutside(packed);
+    }
     oddRowsAndRates();
     std::printf("voice index selftest OK, %d checks\n", checks);
     return 0;
