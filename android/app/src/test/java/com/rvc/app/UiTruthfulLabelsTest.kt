@@ -25,7 +25,9 @@ class UiTruthfulLabelsTest {
         assertEquals(listOf(350, 550, 350, 550), tiers.map { it.windowMs })
         val settings = src("java/com/rvc/app/GlassSettingsScreen.kt")
         assertFalse("不再把步进算成块长减 0.10 s", settings.contains("blkSec - 0.10") || settings.contains("blockMs - 100f"))
-        assertTrue(settings.contains("LatencyInfoRow(\"步进\", { \"%.2f s\".format(tierSpec.blockMs / 1000.0) }"))
+        assertTrue(settings.contains("LatencyTimeline(blockMs = tierSpec.blockMs, lastBlockMs = { lastBlockMs })"))
+        val timeline = settings.substringAfter("private fun LatencyTimeline(").substringBefore("\n}\n")
+        assertTrue("没有实测时写「—」，不画一个假数字", timeline.contains("valueLabel = if (measuredMs > 0f) \"\${measuredMs.toInt()} ms\" else \"—\","))
         // 引擎启动时用的是同一个档位映射，不另写一份。
         val preview = src("java/com/rvc/app/AppAudioPreview.kt")
         assertTrue(preview.contains("val tier = NativeEngineConfig.Tier.fromPref(core.prefs.getString(\"tier\", \"standard\"))"))

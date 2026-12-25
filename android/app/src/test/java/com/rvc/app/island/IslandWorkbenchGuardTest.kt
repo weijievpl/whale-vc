@@ -178,7 +178,7 @@ class IslandWorkbenchGuardTest {
         assertTrue("当场生效", write.contains("IslandStateBus.update { it.copy(autoHideInApp = enabled) }"))
         assertFalse("不动总开关", write.contains("KEY_ENABLED") || write.contains("startForegroundService"))
         val settings = source("GlassSettingsScreen.kt")
-        assertInOrder("设置 › 悬浮与快捷", settings, "title = \"灵动岛悬浮工作台\",", "title = \"在鲸变应用内自动隐藏灵动岛\",",
+        assertInOrder("设置 › 悬浮与快捷", settings, "title = \"灵动岛\",", "if (islandEnabled) {", "title = \"在鲸变里自动隐藏\",",
             "IslandOverlayService.setAutoHideInApp(settingsContext, enabled)", "IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)")
     }
 

@@ -42,7 +42,7 @@ object NativeBaseModels {
             "silero_vad_16k_op15.onnx", 1_250_932L,
             "59892301a48e373121ff29ef512598b4e5ff7ebba1a461e05d490fb3c21b354b",
             "https://github.com/snakers4/silero-vad/raw/refs/heads/master/src/silero_vad/data/silero_vad_16k_op15.onnx",
-            "MIT", "Silero VAD 6.3 (可选)", false,
+            "MIT", "Silero VAD", false,
         ),
     }
 

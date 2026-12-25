@@ -67,7 +67,7 @@ class LayoutRhythmGuardTest {
                 "it, fontSize = WhaleType.Micro, color = GlassPalette.Ink2", // 行内说明：下载百分比、模型参考音
             ),
             "GlassModelLibrary.kt" to listOf("\"\$percent%\"", "\"\${task.percent}\"", "task.detail,"),
-            "GlassSettingsScreen.kt" to listOf("text = words ?: idle,", "Text(value(),", "text = valueLabel,"),
+            "GlassSettingsScreen.kt" to listOf("text = words ?: idle,", "text = valueLabel,"),
             "GlassOfflineConvert.kt" to listOf("text = reelEnd,", "text = detail,", "text = \"输出 ", "BusHomeCopy.paramsLine("),
             "FittingRoomSheet.kt" to listOf("FittingCopy.listening(", "FittingCopy.status("),
             "UpdateRow.kt" to listOf("\"下载中 \${"),
@@ -82,8 +82,9 @@ class LayoutRhythmGuardTest {
         val settings = src("GlassSettingsScreen.kt")
         for (live in listOf(
             "\"\$qnnProgress%\"", "{ qnnStatus }", "{ downloadState }", "{ nativePerf }", "{ audioTelemetryLine }", "{ uiTelemetryLine }",
-            "SettingsGeometry.latencySummary(latencyMs, lastBlockMs)",
         )) callAround(settings, live, "LiveLine(")
+        callAround(settings, "SettingsGeometry.latencySummary(measured, lastBlockMs())", "WhaleRow(")
+        assertTrue("行右边的值本身就等宽", src("WhaleGroup.kt").substringAfter("internal fun WhaleRow(").substringAfter("value?.let {").substringBefore("if (onClick != null)").contains("style = WhaleType.Tabular"))
         val readout = src("WhaleReadout.kt")
         assertEquals("两种读数组件的数值都等宽", 2, readout.occurrences("style = WhaleType.Tabular,"))
     }

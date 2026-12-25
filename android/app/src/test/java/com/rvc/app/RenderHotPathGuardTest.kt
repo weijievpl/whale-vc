@@ -136,11 +136,11 @@ class RenderHotPathGuardTest {
         for (curve in listOf("cutoffHz: () -> Float", "thresholdDb: () -> Float", "gains: () -> List<Float>")) assertTrue(curve, rack.contains(curve))
     }
 
-    /** 设置页会自己变的数字各占一行小块；拖「蒙层压暗」只重画照片上的那层黑。 */
+    /** 设置页会自己变的数字各占一行小块；拖「压暗」只重画照片上的那层黑。 */
     @Test fun settingsReadoutsRefreshOnTheirOwn() {
         val page = src("GlassSettingsScreen.kt").substringAfter("fun GlassSettingsScreen(").substringBefore("\n}\n")
         val live = listOf("lastBlockMs", "nativePerf", "downloadProgress", "downloadState", "qnnProgress", "qnnStatus", "audioTelemetryLine", "uiTelemetryLine")
-        val leaves = listOf("LiveLine", "LiveProgress", "LatencyTimeline", "LatencyInfoRow")
+        val leaves = listOf("LiveLine", "LiveProgress", "LatencyTimeline", "LatencyRow")
         assertEquals(emptySet<String>(), readsOutsideLeaves(page, live, leaves))
         assertEquals("这几个值确实在页面里", live.toSet(), readsOutsideLeaves(page, live, emptyList()))
         val shell = src("GlassAppShell.kt")

@@ -96,7 +96,7 @@ class SettingsSceneAndLibraryTest {
     @Test fun photoControlsAppearOnlyWhenTheyDoSomething() {
         val photo = settings.substringAfter("visible = photoOpen,").substringBefore("title = \"减弱动效\"")
         val gated = photo.substringAfter("if (customBackground) {")
-        assertTrue("没有照片时没有压暗滑杆", gated.contains("WhaleSlider(\"蒙层压暗\", overlayAlpha,") && !photo.substringBefore("if (customBackground) {").contains("WhaleSlider("))
+        assertTrue("没有照片时没有压暗滑杆", gated.contains("WhaleSlider(\"压暗\", overlayAlpha,") && !photo.substringBefore("if (customBackground) {").contains("WhaleSlider("))
         assertTrue(gated.contains("GlassActionButton(\"移除照片\""))
         assertTrue("导入完成会自己刷新，不靠重进页面", settings.contains("val customBackground = remember(themeStore, appearanceVersion) { themeStore.image() != null }"))
         val row = src("WhaleGroup.kt").substringAfter("internal fun WhaleRow(").substringBefore("internal fun WhaleSwitchRow(")

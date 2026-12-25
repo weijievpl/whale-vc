@@ -18,7 +18,7 @@ enum class CandidateKind(val label: String, val fallback: String) {
     TAIL19("末级 FP32", "标准 QDQ"),
 }
 
-/** 当前角色能不能用「实时末级 19 层 FP32（实验）」。 */
+/** 当前音色能不能用「高精度实验」（末级 19 层 FP32）。 */
 sealed class Tail19Status {
     object Checking : Tail19Status()
     object NoRole : Tail19Status()
@@ -77,10 +77,12 @@ internal object LiveTail19 {
     private const val TEMPLATE_OUTPUT_HZ = 48_000
 }
 
-/** T-116：「实时末级 19 层 FP32（实验）」开关的规则与文案（纯 JVM）。 */
+/** T-116：「高精度实验」（实时末级 19 层 FP32）开关的规则与文案（纯 JVM）。 */
 object LivePrecisionPolicy {
     const val KEY = "live_tail19_fp32"
-    const val TITLE = "实时末级 19 层 FP32（实验）"
+    const val TITLE = "高精度实验（末级 FP32）"
+    /** 不支持的原因不止一种（结构不同、读取失败），这里只说结果；具体原因看诊断报告。 */
+    private const val UNSUPPORTED = "这个音色用不了高精度实验，继续用标准精度"
 
     /** 开了 NPU 时不参与：两种实验不叠加。 */
     fun requested(enabled: Boolean, backend: NativeEngineConfig.BackendPreference): Precision =
@@ -88,23 +90,23 @@ object LivePrecisionPolicy {
 
     /** 现在不能打开的原因；能打开返回 null。关闭永远允许。 */
     fun refuseEnable(npuOn: Boolean, status: Tail19Status): String? = when {
-        npuOn -> "已启用 QNN 后端，请先关闭它再打开末级 FP32"
+        npuOn -> "请先关掉 NPU 加速，再打开高精度实验"
         status is Tail19Status.Ready -> null
-        status is Tail19Status.Unsupported -> status.reason
-        status is Tail19Status.Missing -> "当前角色还没有附图，请先到模型库长按该角色，用原 .pth 生成"
-        status is Tail19Status.NoRole -> "请先选择一个角色"
-        else -> "正在检查当前角色的附图，请稍候再试"
+        status is Tail19Status.Unsupported -> UNSUPPORTED
+        status is Tail19Status.Missing -> "当前音色还没有高精度文件，请先到音色页长按它，用原来的 .pth 生成"
+        status is Tail19Status.NoRole -> "请先选一个音色"
+        else -> "正在检查当前音色，请稍后再试"
     }
 
     fun subtitle(enabled: Boolean, npuOn: Boolean, status: Tail19Status): String {
         val state = when (status) {
-            Tail19Status.Checking -> "正在检查当前角色的附图"
-            Tail19Status.NoRole -> "还没有选择角色"
-            is Tail19Status.Unsupported -> status.reason
-            Tail19Status.Missing -> "当前角色没有附图，使用标准 QDQ"
-            Tail19Status.Ready -> if (enabled) "当前角色可用，下次开启变声生效；跟不上时自动退回标准 QDQ" else "当前角色附图已就绪，默认关"
+            Tail19Status.Checking -> "正在检查当前音色"
+            Tail19Status.NoRole -> "还没有选音色"
+            is Tail19Status.Unsupported -> UNSUPPORTED
+            Tail19Status.Missing -> "当前音色没有高精度文件，使用标准精度"
+            Tail19Status.Ready -> if (enabled) "当前音色可用，下次开启变声生效；跟不上时自动退回标准精度" else "当前音色的高精度文件已备好，默认关"
         }
-        return if (enabled && npuOn) "已启用 QNN 后端，本项不生效" else state
+        return if (enabled && npuOn) "NPU 加速开着，这一项不生效" else state
     }
 
     /** 报告头里的精度：只写实际在用的；请求了但没用上时写明原因。 */

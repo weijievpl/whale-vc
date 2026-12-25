@@ -48,8 +48,8 @@ class SettingsRegroupTest {
         assertTrue("减弱动效改为卡内开关行", appearance.contains("title = \"减弱动效\""))
         val floating = group("悬浮与快捷")
         assertTrue("灵动岛与音量键收进同一组底面", floating.contains(".whaleGroupSurface()"))
-        assertTrue(floating.contains("title = \"灵动岛悬浮工作台\""))
-        assertTrue(floating.contains("SettingsSection(\"灵动岛触发模式\")") && floating.contains("title = \"音量键接管\""))
+        assertTrue(floating.contains("title = \"灵动岛\","))
+        assertTrue(floating.contains("SettingsSection(\"打开方式\")") && floating.contains("title = \"音量键接管\""))
         assertTrue("诊断组同时承载延迟与遥测", group("诊断").let { it.contains("LatencyTimeline(") && it.contains("vm::setTelemetryEnabled") })
         assertTrue("开发者选项沉到最后", group("开发者选项").contains("PREF_GITHUB_CATALOG"))
     }
@@ -65,12 +65,40 @@ class SettingsRegroupTest {
         val engine = group("引擎与资源")
         val order = listOf(
             "SettingsSection(\"处理档位\") {", "M3EngineChoice(\"standard\"", // 标题紧挨着自己的选项
-            "SettingsSubLabel(\"必备资源\")", "NativeBaseModels.Kind.HUBERT", "NativeBaseModels.Kind.RMVPE", "\"一键下载全部必备资源\"",
-            "\"高级引擎与加速\"", "SettingsSection(\"F0 算法\") {", "SettingsSection(\"可选资源\") {", "SettingsSection(\"QNN NPU 组件\") {",
+            "title = \"必备资源\",", "NativeBaseModels.Kind.HUBERT", "NativeBaseModels.Kind.RMVPE", "\"一键下载全部必备资源\"",
+            "title = \"高级选项\",", "SettingsSection(\"音高算法\") {", "SettingsSection(\"可选资源\") {", "SettingsSection(\"NPU 加速\") {",
         ).map { engine.indexOf(it) }
         assertTrue("引擎组按「档位 → 必备资源 → 高级」排：$order", order.all { it >= 0 } && order == order.sorted())
         val divider = File("src/main/java/com/rvc/app/WhaleGroup.kt").readText().substringAfter("internal fun WhaleRowDivider() {").substringBefore("}")
         assertTrue("发丝线两端都与行内容对齐", divider.contains("Modifier.padding(horizontal = WhaleGroupPolicy.DIVIDER_INSET_DP.dp)"))
+    }
+
+    /** 都齐了只占一行，缺了直接摊开：下载按钮只在真的有东西要下的时候出现。 */
+    @Test
+    fun requiredResourcesFoldAwayOnceEverythingIsThere() {
+        val engine = group("引擎与资源")
+        assertTrue(engine.contains("val resourcesComplete = resourcesReady && !aiDenoiseMissing\n"))
+        assertTrue("缺的时候不用先找入口", engine.contains("val resourcesOpen = resourcesPicked || !resourcesComplete\n"))
+        val row = engine.substringAfter("title = \"必备资源\",").substringBefore("AnimatedVisibility(")
+        assertTrue("缺的时候不能收起来", row.contains("onClick = if (resourcesComplete) ({ resourcesPicked = !resourcesPicked }) else null,"))
+        assertTrue("展开与否读得出来", row.contains("expanded = resourcesOpen,"))
+        val body = engine.substringAfter("visible = resourcesOpen,").substringBefore("title = \"高级选项\",")
+        for (kept in listOf("vm.downloadBaseModel(NativeBaseModels.Kind.HUBERT)", "vm.downloadBaseModel(NativeBaseModels.Kind.RMVPE)", "LiveProgress { downloadProgress }", "LiveLine({ downloadState }")) {
+            assertTrue("少了 $kept", body.contains(kept))
+        }
+        assertTrue(body.substringAfter("if (!resourcesComplete) {").contains("vm.downloadAllRequiredBaseModels()"))
+    }
+
+    /** 芯片没有 NPU 时，不摆三个点了只会弹提示的按钮；换机恢复来的开关还开着，就留着让人关掉。 */
+    @Test
+    fun npuControlsOnlyShowOnChipsThatCanUseThem() {
+        val npu = group("引擎与资源").substringAfter("val npuCapable = remember { com.rvc.app.nativeengine.QnnPack.deviceArch() != null }")
+        assertTrue("状态总要说一句", npu.substringBefore("if (npuCapable").contains("LiveLine({ qnnStatus }"))
+        assertTrue(npu.contains("if (npuCapable || qnnEnabled) SettingsSwitchRow("))
+        val buttons = npu.substringAfter("if (npuCapable) {")
+        for (wired in listOf("vm.acceptQnnLicenseAndDownload()", "vm.deleteQnnComponents()", "vm.clearQnnFailures()")) {
+            assertTrue("少了 $wired", buttons.contains(wired) && !npu.substringBefore("if (npuCapable) {").contains(wired))
+        }
     }
 
     @Test

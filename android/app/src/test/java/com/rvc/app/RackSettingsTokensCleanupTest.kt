@@ -35,9 +35,10 @@ class RackSettingsTokensCleanupTest {
         for (glyph in listOf("⌄", "›", "‹", "✓", "▶", "■", "⋯")) {
             assertFalse("设置页字符串里不得再用 $glyph", literals.any { it.contains(glyph) })
         }
-        for (flag in listOf("advancedEngineOpen", "developerSourceOpen")) {
-            assertTrue(settings.contains("WhaleGlyphIcon(if ($flag) WhaleGlyph.EXPAND else WhaleGlyph.FORWARD"))
-        }
+        assertTrue(settings.contains("WhaleGlyphIcon(if (developerSourceOpen) WhaleGlyph.EXPAND else WhaleGlyph.FORWARD"))
+        // 其余折叠头用分组列表的行，箭头由它来画。
+        assertTrue(settings.contains("expanded = advancedEngineOpen,"))
+        assertTrue(source("WhaleGroup.kt").substringAfter("internal fun WhaleRow(").contains("if (expanded == true) WhaleGlyphIcon(WhaleGlyph.EXPAND"))
     }
 
     @Test

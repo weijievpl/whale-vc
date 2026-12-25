@@ -48,9 +48,15 @@ internal object MissingModels {
         else "变声要先有下面标红的文件，共约 ${megabytes(missing)} MB。补一次就好，以后一直能用。"
 
     /** 不只靠颜色：缺的那个在说明里也写着「缺少」。 */
-    fun note(kind: NativeBaseModels.Kind, ready: Boolean): String {
-        val use = if (kind == NativeBaseModels.Kind.HUBERT) "识别说话内容" else "识别音高"
-        return if (ready) use else "缺少 · $use · ${megabytes(listOf(kind))} MB"
+    fun note(kind: NativeBaseModels.Kind, ready: Boolean): String =
+        if (ready) use(kind) else "缺少 · ${use(kind)} · ${megabytes(listOf(kind))} MB"
+
+    /** 它是干什么的；设置页的资源行也用这一句。 */
+    fun use(kind: NativeBaseModels.Kind): String = when (kind) {
+        NativeBaseModels.Kind.HUBERT -> "识别说话内容"
+        NativeBaseModels.Kind.RMVPE -> "识别音高"
+        NativeBaseModels.Kind.FCPE -> "识别音高的另一种算法"
+        NativeBaseModels.Kind.SILERO_VAD -> "分辨有没有人在说话"
     }
 
     fun megabytes(kinds: List<NativeBaseModels.Kind>): Long = kinds.sumOf { it.size }.let { (it + MB - 1) / MB }

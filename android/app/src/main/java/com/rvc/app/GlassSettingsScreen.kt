@@ -97,13 +97,8 @@ import top.yukonga.miuix.kmp.basic.Text
 private const val PREF_GITHUB_CATALOG = "model_hub_github_catalog_url"
 
 /**
- * 【v0.4.21a / 磨砂玻璃 UI】设置页 —— 原型第 5 页复刻，真实数据。
- *
- * 真实数据源：
- *   latencyMs（真实测量延迟，prefs latency_measured_ms）
- *   soc / rootType / appVersion
- *   块长 0.64s + 步进 0.54s（引擎常量，见 AppAudioPreview / onnx_role）
- *   材质四选一 + 深浅色（frost 已实现；eng/clay 下一轮，占位可选）
+ * 设置页：外观、悬浮与快捷、引擎与资源、权限与设备、诊断、关于；开发者选项连点五次版本号才出现。
+ * 平时用不到的收在可展开的行里，收起时只留一个状态。数字都是真值，没测过就写「还没测过」。
  */
 @Composable
 fun GlassSettingsScreen(
@@ -121,8 +116,6 @@ fun GlassSettingsScreen(
     val themeMode by vm.glassThemeMode.collectAsStateWithLifecycle()
     val skin by vm.glassSkin.collectAsStateWithLifecycle()
     val motionOff by vm.glassReduceMotion.collectAsStateWithLifecycle()
-    val audioErr by vm.audioErrCount.collectAsStateWithLifecycle()
-    val audioErrLast by vm.audioErrLast.collectAsStateWithLifecycle()
     val nativeTier by vm.nativeTierSetting.collectAsStateWithLifecycle()
     val nativeF0Backend by vm.f0BackendSetting.collectAsStateWithLifecycle()
     val spliceMode by vm.spliceModeSetting.collectAsStateWithLifecycle()
@@ -201,6 +194,7 @@ fun GlassSettingsScreen(
             }
         }
     }
+    var resourcesPicked by remember { mutableStateOf(false) }
     var advancedEngineOpen by remember { mutableStateOf(false) }
     var taps by remember { mutableIntStateOf(0) }
     // 【第二波 4b】开发者选项默认隐藏：连点「版本」行 SettingsGeometry.DEVELOPER_UNLOCK_TAPS 次后才出现在页面最底部。
@@ -211,11 +205,12 @@ fun GlassSettingsScreen(
     val retainedSummary by vm.retainedSharedSummary.collectAsStateWithLifecycle()
     var confirmPurge by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.refreshBaseModelStatus() }
-    LaunchedEffect(halActive, lifecycleOwner) {
+    LaunchedEffect(halActive, developerUnlocked, lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             vm.refreshQnnStatus()
             vm.refreshNativePerf()
-            while (halActive) {
+            // 性能统计只给开发者看：没解锁就不每秒去读。
+            while (halActive && developerUnlocked) {
                 kotlinx.coroutines.delay(1000)
                 vm.refreshNativePerf()
             }
@@ -276,8 +271,8 @@ fun GlassSettingsScreen(
                             // 压暗只作用在照片上：没有照片时不摆一根拖了没反应的滑杆。
                             if (customBackground) {
                                 val dim = "${(overlayAlpha*100).toInt()}%"
-                                WhaleParamLine("蒙层压暗", dim)
-                                WhaleSlider("蒙层压暗", overlayAlpha, dim, 0f..1f, themeStore::setOverlay, step = .01f)
+                                WhaleParamLine("压暗", dim)
+                                WhaleSlider("压暗", overlayAlpha, dim, 0f..1f, themeStore::setOverlay, step = .01f)
                                 GlassActionButton("移除照片", onClick = { themeStore.removePhoto() })
                             }
                         }
@@ -292,12 +287,14 @@ fun GlassSettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.padding(horizontal = 4.dp)) { SettingsSubLabel("界面材质") }
                     Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SkinCard("eng", "工程", "细线 · 等宽数字", skin, vm::setGlassSkin)
-                        SkinCard("frost", "液态玻璃", "高透 · 轻量高光", skin, vm::setGlassSkin)
-                        SkinCard("clay", "哑光", "低绘制 · 轻量", skin, vm::setGlassSkin)
+                        SkinCard("eng", "工程", skin, vm::setGlassSkin)
+                        SkinCard("frost", "液态玻璃", skin, vm::setGlassSkin)
+                        SkinCard("clay", "哑光", skin, vm::setGlassSkin)
                     }
-                    // T-121：材质档自动定，这里只如实说现在是哪一档、因为什么，不摆一个假开关。
-                    Text(MaterialTierPolicy.caption(GlassPalette.material), Modifier.padding(horizontal = 4.dp), fontSize = WhaleType.Caption, color = GlassPalette.groupFooterInk())
+                    // 材质档自动定。只有卡片变成纯色时才说一句为什么；其余几档看上去就是选的那种，只有开发者需要知道。
+                    if (developerUnlocked || GlassPalette.flatMaterial()) {
+                        Text(MaterialTierPolicy.caption(GlassPalette.material), Modifier.padding(horizontal = 4.dp), fontSize = WhaleType.Caption, color = GlassPalette.groupFooterInk())
+                    }
                 }
             }
         } }
@@ -307,7 +304,7 @@ fun GlassSettingsScreen(
             SectionLabel2("悬浮与快捷")
             Column(Modifier.fillMaxWidth().whaleGroupSurface()) {
                 WhaleSwitchRow(
-                    title = "灵动岛悬浮工作台",
+                    title = "灵动岛",
                     checked = islandEnabled,
                     onCheckedChange = { enabled ->
                         if (!enabled) {
@@ -324,28 +321,29 @@ fun GlassSettingsScreen(
                         }
                     },
                     // 默认在应用内自动隐藏：开关打开后这里看不到岛，所以说一声它会在哪儿出现。
-                    note = if (islandEnabled && islandAutoHide) "已开启，离开鲸变后出现在屏幕顶部" else null,
+                    note = if (islandEnabled && islandAutoHide) "离开鲸变后，出现在屏幕顶部" else null,
                 )
-                WhaleSwitchRow(
-                    title = "在鲸变应用内自动隐藏灵动岛",
-                    checked = islandAutoHide,
-                    onCheckedChange = { enabled ->
-                        islandAutoHide = enabled
-                        com.rvc.app.island.IslandOverlayService.setAutoHideInApp(settingsContext, enabled)
-                    },
-                    note = if (islandAutoHide) "回到鲸变时收起，切到别的应用再出现" else "在鲸变里也一直显示",
-                )
+                if (islandEnabled) {
+                    WhaleSwitchRow(
+                        title = "在鲸变里自动隐藏",
+                        checked = islandAutoHide,
+                        onCheckedChange = { enabled ->
+                            islandAutoHide = enabled
+                            com.rvc.app.island.IslandOverlayService.setAutoHideInApp(settingsContext, enabled)
+                        },
+                    )
+                }
                 // T-129：音量键接不接管只看这里选哪种，不再另设开关；选「仅手点」就放手，下面几项随之收起。
                 val pickTriggerMode = { picked: String ->
                     islandTriggerMode = com.rvc.app.island.IslandTriggerMode.fromStorage(picked)
                     com.rvc.app.island.IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)
                 }
                 WhaleGroupBlock(last = true) {
-                    SettingsSection("灵动岛触发模式") {
+                    SettingsSection("打开方式") {
                         Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             M3EngineChoice(com.rvc.app.island.IslandTriggerMode.TOUCH_ONLY.storageValue, "仅手点", "不接管音量键", islandTriggerMode.storageValue, pickTriggerMode, Modifier.weight(1f))
-                            M3EngineChoice(com.rvc.app.island.IslandTriggerMode.VOLUME_KEY_ONLY.storageValue, "仅音量键", "隐身盲操", islandTriggerMode.storageValue, pickTriggerMode, Modifier.weight(1f))
-                            M3EngineChoice(com.rvc.app.island.IslandTriggerMode.HYBRID.storageValue, "混合", "手点+音量键", islandTriggerMode.storageValue, pickTriggerMode, Modifier.weight(1f))
+                            M3EngineChoice(com.rvc.app.island.IslandTriggerMode.VOLUME_KEY_ONLY.storageValue, "仅音量键", "只留一个小点", islandTriggerMode.storageValue, pickTriggerMode, Modifier.weight(1f))
+                            M3EngineChoice(com.rvc.app.island.IslandTriggerMode.HYBRID.storageValue, "混合", "手点和音量键", islandTriggerMode.storageValue, pickTriggerMode, Modifier.weight(1f))
                         }
                     }
                 }
@@ -366,18 +364,18 @@ fun GlassSettingsScreen(
                             onClickLabel = "打开通道页授权",
                         )
                         WhaleGroupBlock(last = true) {
-                            SettingsSection("长按 / 双击唤出悬浮窗的按键（单击正常调音量）") {
+                            SettingsSection("长按或双击哪个键打开") {
                                 val pickExpandKey = { value: String ->
                                     val picked = com.rvc.app.hotkey.VolumeKeyStateMachine.Key.fromStorage(value)
                                     volumeExpandKey = picked
                                     com.rvc.app.hotkey.VolumeKeyTransportController.setExpandKey(settingsContext, picked)
                                 }
                                 Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    M3EngineChoice(com.rvc.app.hotkey.VolumeKeyStateMachine.Key.VOLUME_UP.storageValue, "音量上键（默认）", "长按/双击下键保命原声", volumeExpandKey.storageValue, pickExpandKey, Modifier.weight(1f))
-                                    M3EngineChoice(com.rvc.app.hotkey.VolumeKeyStateMachine.Key.VOLUME_DOWN.storageValue, "音量下键", "兼容旧版手感", volumeExpandKey.storageValue, pickExpandKey, Modifier.weight(1f))
+                                    M3EngineChoice(com.rvc.app.hotkey.VolumeKeyStateMachine.Key.VOLUME_UP.storageValue, "音量上键", "下键切回原声", volumeExpandKey.storageValue, pickExpandKey, Modifier.weight(1f))
+                                    M3EngineChoice(com.rvc.app.hotkey.VolumeKeyStateMachine.Key.VOLUME_DOWN.storageValue, "音量下键", "和旧版一样", volumeExpandKey.storageValue, pickExpandKey, Modifier.weight(1f))
                                 }
                             }
-                            Text("音量键盲操无需无障碍服务，不读取屏幕内容。", fontSize = WhaleType.Caption, color = GlassPalette.groupFooterInk())
+                            Text("单击照常调音量，不需要无障碍权限。", fontSize = WhaleType.Caption, color = GlassPalette.groupFooterInk())
                         }
                     }
                 }
@@ -405,67 +403,68 @@ fun GlassSettingsScreen(
                             }
                             if (offersQuality) {
                                 Text(
-                                    "高音质：拖长音和连音接得更顺，但比标准档再晚约 0.3 秒、更费电，每个音色多占约 120 MB。效果待真机实测，卡顿请换回标准档。",
+                                    "高音质：长音和连音更顺，但再晚约 0.3 秒、更费电，每个音色多占约 120 MB。效果待真机实测，卡顿就换回标准档。",
                                     fontSize = WhaleType.Caption, color = GlassPalette.groupFooterInk(),
                                 )
                             }
                         }
                     }
-                    WhaleGroupBlock {
-                        val environmentReady = baseModelStatus.hubertReady && baseModelStatus.rmvpeReady
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            SettingsSubLabel("必备资源")
-                            Text(
-                                if (environmentReady) "运行环境已就绪" else "还缺少必备资源，建议一键下载",
-                                Modifier.weight(1f),
-                                fontSize = WhaleType.Caption,
-                                color = if (environmentReady) GlassPalette.OkInk else GlassPalette.WarnInk,
-                                fontWeight = FontWeight(600),
-                                textAlign = TextAlign.End,
-                            )
+                    // 都齐了只留一行；还缺的时候直接摊开，不用先找入口。
+                    val resourcesReady = baseModelStatus.hubertReady && baseModelStatus.rmvpeReady
+                    val resourcesComplete = resourcesReady && !aiDenoiseMissing
+                    val resourcesOpen = resourcesPicked || !resourcesComplete
+                    WhaleRow(
+                        title = "必备资源",
+                        value = if (resourcesComplete) "已就绪" else if (resourcesReady) "还差 AI 降噪" else "还没下载齐",
+                        onClick = if (resourcesComplete) ({ resourcesPicked = !resourcesPicked }) else null,
+                        onClickLabel = SettingsGeometry.expandAction(resourcesOpen, "必备资源"),
+                        expanded = resourcesOpen,
+                    )
+                    AnimatedVisibility(
+                        visible = resourcesOpen,
+                        enter = if (motionOff) fadeIn(snap()) else expandVertically() + fadeIn(),
+                        exit = if (motionOff) fadeOut(snap()) else shrinkVertically() + fadeOut(),
+                    ) {
+                        WhaleGroupBlock {
+                            Column {
+                                NativeBaseModelRow(
+                                    kind = NativeBaseModels.Kind.HUBERT,
+                                    ready = baseModelStatus.hubertReady,
+                                    downloading = downloading,
+                                    onDownload = { vm.downloadBaseModel(NativeBaseModels.Kind.HUBERT) },
+                                    onImport = { importingBaseModelKind = NativeBaseModels.Kind.HUBERT; baseModelPicker.launch(arrayOf("*/*")) },
+                                )
+                                NativeBaseModelRow(
+                                    kind = NativeBaseModels.Kind.RMVPE,
+                                    ready = baseModelStatus.rmvpeReady,
+                                    downloading = downloading,
+                                    onDownload = { vm.downloadBaseModel(NativeBaseModels.Kind.RMVPE) },
+                                    onImport = { importingBaseModelKind = NativeBaseModels.Kind.RMVPE; baseModelPicker.launch(arrayOf("*/*")) },
+                                )
+                            }
+                            if (downloading) {
+                                LiveProgress { downloadProgress }
+                                LiveLine({ downloadState }, idle = "正在处理…")
+                            } else if (aiDenoiseMissing) {
+                                Text("AI 降噪（523 KB）会一起下载", fontSize = WhaleType.Micro, color = GlassPalette.Ink2)
+                            }
+                            if (!resourcesComplete) {
+                                GlassSmallActionButton(
+                                    if (downloading) "下载中…" else "一键下载全部必备资源",
+                                    onClick = { if (!downloading) vm.downloadAllRequiredBaseModels() },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                         }
-                        Column {
-                            NativeBaseModelRow(
-                                kind = NativeBaseModels.Kind.HUBERT,
-                                ready = baseModelStatus.hubertReady,
-                                downloading = downloading,
-                                onDownload = { vm.downloadBaseModel(NativeBaseModels.Kind.HUBERT) },
-                                onImport = { importingBaseModelKind = NativeBaseModels.Kind.HUBERT; baseModelPicker.launch(arrayOf("*/*")) },
-                            )
-                            NativeBaseModelRow(
-                                kind = NativeBaseModels.Kind.RMVPE,
-                                ready = baseModelStatus.rmvpeReady,
-                                downloading = downloading,
-                                onDownload = { vm.downloadBaseModel(NativeBaseModels.Kind.RMVPE) },
-                                onImport = { importingBaseModelKind = NativeBaseModels.Kind.RMVPE; baseModelPicker.launch(arrayOf("*/*")) },
-                            )
-                        }
-                        if (downloading) {
-                            LiveProgress { downloadProgress }
-                            LiveLine({ downloadState }, idle = "正在处理…")
-                        } else if (aiDenoiseMissing) {
-                            Text("一键下载会顺带取回 AI 降噪（523 KB）", fontSize = WhaleType.Micro, color = GlassPalette.Ink2)
-                        }
-                        GlassSmallActionButton(
-                            if (downloading) "资源准备中…" else "一键下载全部必备资源",
-                            onClick = { if (!downloading) vm.downloadAllRequiredBaseModels() },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
                     }
                     Column(Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth()
-                                .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
-                                .semantics { stateDescription = SettingsGeometry.expandState(advancedEngineOpen) }
-                                .clickable(onClickLabel = SettingsGeometry.expandAction(advancedEngineOpen, "高级引擎与加速"), role = Role.Button) { advancedEngineOpen = !advancedEngineOpen }
-                                .padding(horizontal = SettingsGeometry.CARD_PADDING_DP.dp, vertical = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            // 【第四波 8c】矢量展开 / 收起箭头，不再依赖字体里的 ⌄ › 字符。
-                            WhaleGlyphIcon(if (advancedEngineOpen) WhaleGlyph.EXPAND else WhaleGlyph.FORWARD, tint = GlassPalette.PrimaryInk, size = 14.dp)
-                            Spacer(Modifier.width(8.dp))
-                            Text("高级引擎与加速", fontSize = WhaleType.Callout, color = GlassPalette.PrimaryInk, fontWeight = FontWeight(600))
-                        }
+                        WhaleRow(
+                            title = "高级选项",
+                            onClick = { advancedEngineOpen = !advancedEngineOpen },
+                            onClickLabel = SettingsGeometry.expandAction(advancedEngineOpen, "高级选项"),
+                            expanded = advancedEngineOpen,
+                            last = true,
+                        )
                         AnimatedVisibility(
                             visible = advancedEngineOpen,
                             enter = if (motionOff) fadeIn(snap()) else expandVertically() + fadeIn(),
@@ -475,21 +474,21 @@ fun GlassSettingsScreen(
                                 Modifier.fillMaxWidth().padding(start = SettingsGeometry.CARD_PADDING_DP.dp, end = SettingsGeometry.CARD_PADDING_DP.dp, bottom = SettingsGeometry.CARD_PADDING_DP.dp),
                                 verticalArrangement = Arrangement.spacedBy(16.dp),
                             ) {
-                                SettingsSection("F0 算法") {
+                                SettingsSection("音高算法") {
                                     Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         M3EngineChoice("rmvpe", "RMVPE", "默认", nativeF0Backend, vm::setF0Backend, Modifier.weight(1f))
                                         M3EngineChoice("fcpe", "FCPE", "可选", nativeF0Backend, vm::setF0Backend, Modifier.weight(1f))
                                     }
                                 }
-                                SettingsSection("拼接模式") {
+                                SettingsSection("接缝处理") {
                                     Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        M3EngineChoice("AUTO", "自动", "默认 · 按模型", spliceMode, vm::setSpliceMode, Modifier.weight(1f))
+                                        M3EngineChoice("AUTO", "自动", "默认", spliceMode, vm::setSpliceMode, Modifier.weight(1f))
                                         M3EngineChoice("FIXED_FADE", "固定淡化", "50ms", spliceMode, vm::setSpliceMode, Modifier.weight(1f))
-                                        M3EngineChoice("SOLA", "SOLA2", "可选", spliceMode, vm::setSpliceMode, Modifier.weight(1f))
+                                        M3EngineChoice("SOLA", "波形对齐", "可选", spliceMode, vm::setSpliceMode, Modifier.weight(1f))
                                     }
                                 }
-                                // 性能统计是一长串数字：标题在上、数值整行铺开，窄屏不再被标题挤成一列。
-                                SettingsSection("原生引擎状态") {
+                                // 性能统计是一长串数字，只给开发者看。
+                                if (developerUnlocked) SettingsSection("引擎状态") {
                                     LiveLine(
                                         { nativePerf },
                                         color = GlassPalette.OkInk,
@@ -520,27 +519,31 @@ fun GlassSettingsScreen(
                                     }
                                 }
                                 WhaleHairline()
-                                SettingsSection("QNN NPU 组件") {
+                                // 芯片用不了 NPU 时只说这一句；只有换机恢复来的开关还开着，才留着让人关掉。
+                                val npuCapable = remember { com.rvc.app.nativeengine.QnnPack.deviceArch() != null }
+                                SettingsSection("NPU 加速") {
                                     LiveLine({ qnnStatus }, fontSize = WhaleType.Caption)
                                     if (qnnBusy) {
                                         LiveProgress { qnnProgress }
                                         LiveLine({ "$qnnProgress%" })
                                     }
-                                    SettingsSwitchRow(
-                                        title = "启用 QNN 后端",
-                                        subtitle = if (qnnEnabled) "启动时优先使用 NPU，不可用时自动回退" else "需要先同意许可并下载组件",
+                                    if (npuCapable || qnnEnabled) SettingsSwitchRow(
+                                        title = "用 NPU 变声",
+                                        subtitle = if (qnnEnabled) "用不了时自动改用 CPU" else "先同意许可并下载组件",
                                         checked = qnnEnabled,
                                         onCheckedChange = { vm.setQnnEnabled(it) },
                                         last = true,
                                     )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        GlassSmallActionButton(if (qnnBusy) "下载中…" else if (qnnConsent) "下载 / 更新 QNN 组件" else "阅读许可并下载",
-                                            onClick={ if (!qnnBusy) { if (qnnConsent) vm.acceptQnnLicenseAndDownload() else showQnnLicense = true } }, modifier=Modifier.weight(1f))
-                                        GlassSmallActionButton("删除组件", onClick={ if (!qnnBusy) vm.deleteQnnComponents() }, modifier=Modifier.weight(1f))
+                                    if (npuCapable) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            GlassSmallActionButton(if (qnnBusy) "下载中…" else if (qnnConsent) "下载或更新组件" else "阅读许可并下载",
+                                                onClick={ if (!qnnBusy) { if (qnnConsent) vm.acceptQnnLicenseAndDownload() else showQnnLicense = true } }, modifier=Modifier.weight(1f))
+                                            GlassSmallActionButton("删除组件", onClick={ if (!qnnBusy) vm.deleteQnnComponents() }, modifier=Modifier.weight(1f))
+                                        }
+                                        // T-108 N1：失败按类别冷却（不支持 24 h、临时错误指数退避）；这里随时可清除并重新尝试。
+                                        GlassSmallActionButton("清掉失败记录，重新尝试", onClick={ if (!qnnBusy) vm.clearQnnFailures() }, modifier=Modifier.fillMaxWidth())
+                                        Text("组件由高通提供，同意许可后才从官方源下载。", fontSize = WhaleType.Caption, color = GlassPalette.groupFooterInk())
                                     }
-                                    // T-108 N1：失败按类别冷却（不支持 24 h、临时错误指数退避）；这里随时可清除并重新尝试。
-                                    GlassSmallActionButton("清除 NPU 失败记录", onClick={ if (!qnnBusy) vm.clearQnnFailures() }, modifier=Modifier.fillMaxWidth())
-                                    Text("组件只在你同意许可后从官方源下载，安装包不内置任何专有库。", fontSize = WhaleType.Caption, color = GlassPalette.groupFooterInk())
                                 }
                             }
                         }
@@ -554,7 +557,7 @@ fun GlassSettingsScreen(
             // 【第四波 7b】统一弹窗：「不同意」在左、「同意并下载」在右；许可 PDF 为整行按钮。
             WhaleDialog(
                 title = "高通 AI Stack 许可",
-                message = "下载前请阅读高通许可。只有点“同意并下载”后，才会记录同意并开始从官方 Maven 源下载已校验的 QNN 组件。",
+                message = "NPU 组件由高通提供，按高通的许可使用。点「同意并下载」后，才开始从官方源下载。",
                 onDismissRequest = { showQnnLicense = false },
                 secondary = WhaleDialogAction("不同意") { showQnnLicense = false },
                 primary = WhaleDialogAction("同意并下载") { showQnnLicense = false; vm.acceptQnnLicenseAndDownload() },
@@ -592,9 +595,8 @@ fun GlassSettingsScreen(
                 val resolvedSoc = asyncSoc.ifBlank { "检测中…" }
                 val socDisplay = if (resolvedSoc.equals("sm8750", true)) "骁龙 8 Elite" else resolvedSoc
                 val socCode = if (resolvedSoc.equals("sm8750", true)) "sm8750" else null
-                val rootOk = rootType.isNotBlank() && !rootType.equals("none", ignoreCase = true) && rootType != "无"
-                // 【v236 / A5】音频边界错误 —— **只在真的出错时出现**。
-                val audioErrN = audioErr ?: 0
+                // 没有 Root 也能用全部功能：没拿到时不摆一行「未获取」，免得让人以为缺了什么。
+                val rooted = UserFacingLabels.hasRoot(rootType)
 
                 Column(
                     modifier = Modifier
@@ -605,63 +607,38 @@ fun GlassSettingsScreen(
                     DeviceSpecRow(
                         label = "处理器",
                         value = socDisplay,
-                        badge = socCode,
-                        last = false,
+                        badge = socCode.takeIf { developerUnlocked },
+                        last = !rooted && !developerUnlocked,
                     )
-                    DeviceSpecRow(
-                        label = "Root 权限",
-                        value = UserFacingLabels.rootLabel(rootType),
-                        statusOk = rootOk,
-                        last = audioErrN <= 0,
-                    )
-                    if (audioErrN > 0) {
-                        GlassInfoRow(
-                            label = "音频异常",
-                            value = "本次 $audioErrN 块（$audioErrLast）",
+                    if (rooted || developerUnlocked) {
+                        DeviceSpecRow(
+                            label = "Root 权限",
+                            value = UserFacingLabels.rootLabel(rootType),
+                            statusOk = rooted,
                             last = true,
                         )
                     }
                 }
 
-                // ===== 4.1 【A3】异常残留备份（按需显隐：没有残留时完全不渲染） =====
+                // ===== 4.1 上次安装中断留下的旧文件：没有就完全不渲染 =====
                 if (retainedSummary.names.isNotEmpty()) {
                     val retainedMb = retainedSummary.totalBytes / (1024 * 1024)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .whaleGroupSurface()
-                            .padding(horizontal = SettingsGeometry.CARD_PADDING_DP.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
-                                .clickable(onClickLabel = "清理残留备份", role = Role.Button) { confirmPurge = true }
-                                .padding(vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    "异常残留备份",
-                                    fontSize = WhaleType.Body,
-                                    color = GlassPalette.Ink,
-                                    fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_REGULAR),
-                                )
-                                Text(
-                                    "发现 ${retainedSummary.count} 份 · 约 $retainedMb MB · 点击清理",
-                                    fontSize = WhaleType.Caption,
-                                    color = GlassPalette.Ink3,
-                                )
-                            }
-                            Text("清理", fontSize = WhaleType.Callout, color = GlassPalette.PrimaryInk, fontWeight = FontWeight(600))
-                        }
+                    Column(Modifier.fillMaxWidth().whaleGroupSurface()) {
+                        WhaleRow(
+                            title = "上次安装中断留下的文件",
+                            value = "清理",
+                            note = "${retainedSummary.count} 份，约 $retainedMb MB",
+                            onClick = { confirmPurge = true },
+                            onClickLabel = "清理这些文件",
+                            last = true,
+                        )
                     }
 
                     if (confirmPurge) {
                         // 【第四波 7b】「取消」在左，「确认清理」在右并用危险红色。
                         WhaleDialog(
-                            title = "清理残留备份",
-                            message = "仅删除上次异常中断遗留的孤立共享件备份，不影响当前已安装的音色与运行模型。",
+                            title = "清理这些文件？",
+                            message = "它们是上次安装中断时留下的旧文件，删掉不影响现在的音色。",
                             onDismissRequest = { confirmPurge = false },
                             secondary = WhaleDialogAction("取消") { confirmPurge = false },
                             primary = WhaleDialogAction("确认清理", danger = true) {
@@ -676,135 +653,67 @@ fun GlassSettingsScreen(
             }
         } }
 
-        // ===== 5. 诊断（端到端延迟 + 性能遥测：有界、可关闭、无网络上传） =====
+        // ===== 5. 诊断（延迟 + 运行数据：有界、可关闭、不上传） =====
         GlassEntrance(4) { Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.GROUP_LABEL_SPACING_DP.dp)) {
             SectionLabel2("诊断")
-            Column(verticalArrangement = Arrangement.spacedBy(SettingsGeometry.SECTION_SPACING_DP.dp)) {
-                // ===== 【第二波 4b】端到端延迟：默认收成一行摘要，点开再看时间轴与分解 =====
-                // 审查 C07：块长 / 步进直接取引擎档位（此前把步进算成「块长 − 0.10 s」，比实际少 100 ms）。
-                val tierSpec = com.rvc.app.nativeengine.NativeEngineConfig.Tier.fromPref(nativeTier)
-                var latencyOpen by remember { mutableStateOf(false) }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .whaleGroupSurface()
-                        .padding(horizontal = SettingsGeometry.CARD_PADDING_DP.dp),
+            // 每段时长直接取引擎档位，和引擎启动时用的是同一个映射。
+            val tierSpec = com.rvc.app.nativeengine.NativeEngineConfig.Tier.fromPref(nativeTier)
+            var latencyOpen by remember { mutableStateOf(false) }
+            val telemetryEnabled by vm.telemetryEnabled.collectAsStateWithLifecycle()
+            var audioTelemetryLine by remember { mutableStateOf(com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.compactStatusLine()) }
+            var uiTelemetryLine by remember { mutableStateOf(UiFrameTracker.shared.compactStatusLine()) }
+            // 两行原始读数只给开发者看；设置页看得见时每秒刷新，切到其它 Tab / 后台即暂停。
+            if (developerUnlocked) LaunchedEffect(telemetryEnabled, lifecycleOwner) {
+                lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    while (true) {
+                        audioTelemetryLine = com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.compactStatusLine()
+                        uiTelemetryLine = UiFrameTracker.shared.compactStatusLine()
+                        kotlinx.coroutines.delay(1000)
+                    }
+                }
+            }
+            Column(Modifier.fillMaxWidth().whaleGroupSurface()) {
+                LatencyRow(latencyMs, { lastBlockMs }, open = latencyOpen, onToggle = { latencyOpen = !latencyOpen })
+                AnimatedVisibility(
+                    visible = latencyOpen,
+                    enter = if (motionOff) fadeIn(snap()) else expandVertically() + fadeIn(),
+                    exit = if (motionOff) fadeOut(snap()) else shrinkVertically() + fadeOut(),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
-                            .semantics { stateDescription = SettingsGeometry.expandState(latencyOpen) }
-                            .clickable(onClickLabel = SettingsGeometry.expandAction(latencyOpen, "端到端延迟"), role = Role.Button) { latencyOpen = !latencyOpen }
-                            .padding(vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("端到端延迟", fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_REGULAR))
-                            LiveLine({ SettingsGeometry.latencySummary(latencyMs, lastBlockMs) }, fontSize = WhaleType.Caption, maxLines = 1)
-                        }
-                        Text(if (latencyOpen) "收起" else "展开", fontSize = WhaleType.Caption, color = GlassPalette.PrimaryInk, fontWeight = FontWeight(600))
-                    }
-                    AnimatedVisibility(
-                        visible = latencyOpen,
-                        enter = if (motionOff) fadeIn(snap()) else expandVertically() + fadeIn(),
-                        exit = if (motionOff) fadeOut(snap()) else shrinkVertically() + fadeOut(),
-                    ) {
-                        Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
-                            Row(
-                                modifier = Modifier.padding(top = 4.dp),
-                                verticalAlignment = Alignment.Bottom,
-                            ) {
-                                Text(
-                                    latencyMs?.toIntOrNull()?.let { "%.1f".format(it / 1000f) } ?: "—",
-                                    fontSize = if (latencyMs == null) WhaleType.Headline else WhaleType.Display,
-                                    color = if (latencyMs == null) GlassPalette.Ink3 else GlassPalette.Ink,
-                                    style = WhaleType.Tabular,
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight(700),
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text("秒", fontSize = WhaleType.Body, color = GlassPalette.Ink3)
-                                Spacer(Modifier.weight(1f))
-                                WhaleStatusTag(
-                                    text = if (latencyMs == null) "待实测" else "脉冲回环实测",
-                                    tone = if (latencyMs == null) WhaleTone.NEUTRAL else WhaleTone.OK,
-                                )
-                            }
-                            if (latencyMs == null) {
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    "还没测过，测完才显示数值",
-                                    fontSize = WhaleType.Caption,
-                                    color = GlassPalette.Ink3,
-                                )
-                            }
-                            Spacer(Modifier.height(12.dp))
-                            LatencyTimeline(windowMs = tierSpec.windowMs, hopMs = tierSpec.blockMs, lastBlockMs = { lastBlockMs })
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                "示意图：推理排在每块末尾，总延迟还要加上系统缓冲",
-                                fontSize = WhaleType.Micro,
-                                color = GlassPalette.Ink3,
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            LatencyInfoRow("块长", { "%.2f s".format(tierSpec.windowMs / 1000.0) }, GlassPalette.Info)
-                            LatencyInfoRow("步进", { "%.2f s".format(tierSpec.blockMs / 1000.0) }, GlassPalette.Ok)
-                            LatencyInfoRow("每块处理耗时", { if (lastBlockMs > 0) "${lastBlockMs} ms" else "—" }, GlassPalette.Primary, last = true)
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                "块长与步进取自处理档位，处理耗时为本机实测",
-                                fontSize = WhaleType.Micro,
-                                color = GlassPalette.Ink3,
-                            )
-                        }
+                    WhaleGroupBlock {
+                        LatencyTimeline(blockMs = tierSpec.blockMs, lastBlockMs = { lastBlockMs })
+                        Text("示意图，实际还要加上手机系统的缓冲", fontSize = WhaleType.Caption, color = GlassPalette.groupFooterInk())
                     }
                 }
-                val telemetryEnabled by vm.telemetryEnabled.collectAsStateWithLifecycle()
-                var audioTelemetryLine by remember { mutableStateOf(com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.compactStatusLine()) }
-                var uiTelemetryLine by remember { mutableStateOf(UiFrameTracker.shared.compactStatusLine()) }
-                // 【第二波 4b】只在设置页可见时每秒刷新摘要：切到其它 Tab / 后台即暂停，不再常驻 1Hz 重组。
-                LaunchedEffect(telemetryEnabled, lifecycleOwner) {
-                    lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                        while (true) {
-                            audioTelemetryLine = com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.compactStatusLine()
-                            uiTelemetryLine = UiFrameTracker.shared.compactStatusLine()
-                            kotlinx.coroutines.delay(1000)
-                        }
-                    }
-                }
-                Column(Modifier.fillMaxWidth().whaleGroupSurface()) {
-                    WhaleSwitchRow(
-                        title = "采集音频与界面帧遥测",
-                        checked = telemetryEnabled,
-                        onCheckedChange = vm::setTelemetryEnabled,
-                        note = "只保存在本机，关闭后不再记录，绝不上传",
-                    )
-                    WhaleGroupBlock(last = true) {
+                WhaleSwitchRow(
+                    title = "记录运行数据",
+                    checked = telemetryEnabled,
+                    onCheckedChange = vm::setTelemetryEnabled,
+                    note = "只存在这台手机上，不上传",
+                )
+                WhaleGroupBlock(last = true) {
+                    if (developerUnlocked) {
                         LiveLine({ audioTelemetryLine }, color = GlassPalette.Ink2)
                         LiveLine({ uiTelemetryLine })
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            GlassSmallActionButton(
-                                text = "复制并分享报告",
-                                onClick = {
-                                    val report = vm.buildTelemetryReportMarkdown()
-                                    val ok = RvcDiagnostics.exportTelemetryMarkdown(settingsContext, report)
-                                    vm.postNotice(
-                                        if (ok) "遥测报告已复制到剪贴板并生成 Markdown 分享文件"
-                                        else "遥测报告导出失败，请重试",
-                                    )
-                                },
-                                modifier = Modifier.weight(1f),
-                            )
-                            GlassSmallActionButton(
-                                text = "清空采样",
-                                onClick = {
-                                    vm.resetTelemetrySamples()
-                                    audioTelemetryLine = com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.compactStatusLine()
-                                    uiTelemetryLine = UiFrameTracker.shared.compactStatusLine()
-                                },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlassSmallActionButton(
+                            text = "分享诊断报告",
+                            onClick = {
+                                val report = vm.buildTelemetryReportMarkdown()
+                                val ok = RvcDiagnostics.exportTelemetryMarkdown(settingsContext, report)
+                                vm.postNotice(if (ok) "诊断报告已复制，也可以直接分享文件" else "诊断报告导出失败，请重试")
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        GlassSmallActionButton(
+                            text = "清空记录",
+                            onClick = {
+                                vm.resetTelemetrySamples()
+                                audioTelemetryLine = com.rvc.app.nativeengine.AudioTimelineTelemetry.shared.compactStatusLine()
+                                uiTelemetryLine = UiFrameTracker.shared.compactStatusLine()
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                 }
             }
@@ -833,7 +742,7 @@ fun GlassSettingsScreen(
                         )
                     }
                 })
-                GlassInfoRow("更新日志", "Releases", onClick = {
+                GlassInfoRow("更新日志", "在 GitHub 查看", onClick = {
                     runCatching {
                         ctx.startActivity(
                             android.content.Intent(
@@ -845,13 +754,13 @@ fun GlassSettingsScreen(
                 })
                 GlassInfoRow("开源许可与声明", "GPL-3.0", onClick = { showOpenSourceNotices = true })
                 GlassInfoRow(
-                    "版本", "${vm.core.appVersionName()} · ${BuildConfig.GIT_BUILD_METADATA}", last = true,
+                    "版本", "${vm.core.appVersionName()} · ${BuildConfig.GIT_BUILD_METADATA}", last = true, leadsSomewhere = false,
                     onClick = {
                         taps++
                         if (!developerUnlocked && SettingsGeometry.developerUnlockReached(taps)) {
                             developerUnlocked = true
                             DeveloperMode.unlock()
-                            vm.postNotice("已显示开发者选项（仅供调试，位于本页最底部）")
+                            vm.postNotice("开发者选项已打开，在本页最下面")
                         }
                     },
                 )
@@ -869,31 +778,32 @@ fun GlassSettingsScreen(
                 // 【第四波 7b】统一弹窗：两个外链为整行按钮，底部「关闭」。
                 WhaleDialog(
                     title = "开源许可与第三方声明",
-                    message = "鲸变 WhaleVC 应用源码及广场控制器以 GNU General Public License v3.0 (GPL-3.0-only) 发布；音色广场模型权重与训练语料分别适用其各自开源许可与署名要求。",
+                    message = "鲸变以 GPL-3.0 开源。音色权重和训练语料按各自的许可与署名要求使用。",
                     onDismissRequest = { showOpenSourceNotices = false },
                     secondary = WhaleDialogAction("关闭") { showOpenSourceNotices = false },
                 ) {
                     Text(
-                        text = "核心开源依赖与资产归属：\n" +
-                            "• 鲸变客户端与广场控制器：GPL-3.0-only\n" +
+                        text = "用到的开源项目和素材：\n" +
+                            "• 鲸变：GPL-3.0-only\n" +
                             "• ONNX Runtime / Oboe / DPDFNet (MIT / Apache-2.0)\n" +
                             "• RNNoise (BSD-3-Clause)\n" +
                             "• Capsule / Haze / Miuix / Backdrop / MaterialKolor (Apache-2.0)\n" +
-                            "• Shizuku (Apache-2.0) · MicMask 量化链移植 (GPL-3.0)\n" +
-                            "• 广场模型权重：Apache-2.0（Nekochu）；上游语料：CSTR VCTK Corpus (CC-BY-4.0)，每张音色卡均展示署名与许可链接\n" +
-                            "• 本 APK 不内置高通 QNN 等任何专有库。",
+                            "• Shizuku (Apache-2.0)\n" +
+                            "• MicMask (GPL-3.0)，移植了部分代码\n" +
+                            "• 内置音色：Apache-2.0（Nekochu）；训练语料：CSTR VCTK Corpus (CC-BY-4.0)，音色卡上有署名和许可链接\n" +
+                            "• 安装包里没有高通 NPU 组件等专有库。",
                         fontSize = WhaleType.Caption,
                         lineHeight = 18.sp,
                         color = GlassPalette.Ink2,
                     )
                     WhaleButton(
-                        "查看 GPL-3.0 许可证全文 (LICENSE)",
+                        "查看 GPL-3.0 许可证全文",
                         onClick = { openUrl("https://github.com/weijievpl/whale-vc/blob/main/LICENSE") },
                         Modifier.fillMaxWidth(),
                         tier = WhaleButtonTier.LARGE,
                     )
                     WhaleButton(
-                        "查看完整 THIRD_PARTY_NOTICES.md",
+                        "查看完整的第三方声明",
                         onClick = { openUrl("https://github.com/weijievpl/whale-vc/blob/main/THIRD_PARTY_NOTICES.md") },
                         Modifier.fillMaxWidth(),
                         tier = WhaleButtonTier.LARGE,
@@ -922,19 +832,19 @@ fun GlassSettingsScreen(
                         Modifier.fillMaxWidth()
                             .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
                             .semantics { stateDescription = SettingsGeometry.expandState(developerSourceOpen) }
-                            .clickable(onClickLabel = SettingsGeometry.expandAction(developerSourceOpen, "内置模型源"), role = Role.Button) { developerSourceOpen = !developerSourceOpen },
+                            .clickable(onClickLabel = SettingsGeometry.expandAction(developerSourceOpen, "内置音色源"), role = Role.Button) { developerSourceOpen = !developerSourceOpen },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         // 【第四波 8c】矢量展开 / 收起箭头，不再依赖字体里的 ⌄ › 字符。
                         WhaleGlyphIcon(if (developerSourceOpen) WhaleGlyph.EXPAND else WhaleGlyph.FORWARD, tint = GlassPalette.PrimaryInk, size = 14.dp)
                         Spacer(Modifier.width(8.dp))
-                        Text("内置模型源", fontSize = WhaleType.Callout, color = GlassPalette.PrimaryInk, fontWeight = FontWeight(600))
+                        Text("内置音色源", fontSize = WhaleType.Callout, color = GlassPalette.PrimaryInk, fontWeight = FontWeight(600))
                         Spacer(Modifier.weight(1f))
                         Text("仅供调试", color = GlassPalette.Ink3, fontSize = WhaleType.Micro)
                     }
                     AnimatedVisibility(developerSourceOpen) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SettingsSubLabel("自定义 GitHub catalog 源")
+                            SettingsSubLabel("自定义 GitHub 音色源")
                             DeveloperSourceInput(developerGithubCatalog) { developerGithubCatalog = it }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 GlassSmallActionButton("保存源地址", onClick = {
@@ -945,14 +855,14 @@ fun GlassSettingsScreen(
                                         developerGithubCatalog = parsed.catalogUrl
                                         AppPrefs.of(settingsContext, PrefStore.MAIN).edit()
                                             .putString(PREF_GITHUB_CATALOG, parsed.catalogUrl).apply()
-                                        vm.postNotice("内置模型源已保存")
-                                    } else vm.postNotice("源地址格式无效，请填写 owner/repo 或 HTTPS catalog 地址")
+                                        vm.postNotice("内置音色源已保存")
+                                    } else vm.postNotice("地址无效，请填写 owner/repo 或 https 开头的地址")
                                 }, modifier = Modifier.weight(1f))
                                 GlassSmallActionButton("恢复默认", onClick = {
                                     developerGithubCatalog = ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL
                                     AppPrefs.of(settingsContext, PrefStore.MAIN).edit()
                                         .putString(PREF_GITHUB_CATALOG, developerGithubCatalog).apply()
-                                    vm.postNotice("已恢复官方内置模型源")
+                                    vm.postNotice("已恢复官方音色源")
                                 }, modifier = Modifier.weight(1f))
                             }
                         }
@@ -981,10 +891,13 @@ private fun NativeBaseModelRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(kind.title, fontSize = WhaleType.Body, fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_REGULAR), color = GlassPalette.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f)) {
+            Text(kind.title, fontSize = WhaleType.Body, fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_REGULAR), color = GlassPalette.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(MissingModels.use(kind), fontSize = WhaleType.Caption, color = GlassPalette.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         WhaleStatusTag(if (ready) "已就绪" else "待获取", if (ready) WhaleTone.OK else WhaleTone.WARN)
         if (ready) {
-            GlassSmallActionButton("重导", onImport)
+            GlassSmallActionButton("重新导入", onImport)
         } else {
             GlassSmallActionButton(if (downloading) "处理中" else "下载", onDownload)
             GlassSmallActionButton("导入", onImport)
@@ -1026,26 +939,43 @@ private fun M3EngineChoice(
     }
 }
 
+/** 各家系统防止后台被关掉的做法。引导页（[compact]）直接摊开；设置页收成一行，点开再看步骤。 */
 @Composable
 internal fun RomKeepAliveCard(context: android.content.Context, compact: Boolean = false) {
-    val guide = RomAdaptationHelper.guide(android.os.Build.MANUFACTURER, android.os.Build.BRAND)
-    Column(
-        modifier = Modifier.fillMaxWidth().whaleGroupSurface().padding(horizontal = SettingsGeometry.CARD_PADDING_DP.dp, vertical = if (compact) 12.dp else SettingsGeometry.CARD_PADDING_DP.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text("本机品牌后台保活", fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(700))
-        Text(guide.family.displayName, fontSize = WhaleType.Caption, color = GlassPalette.PrimaryInk, fontWeight = FontWeight(600))
-        guide.steps.forEachIndexed { index, step ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-                Text("${index + 1}.", fontSize = WhaleType.Caption, color = GlassPalette.PrimaryInk, fontWeight = FontWeight(700), style = WhaleType.Tabular)
-                Text(step, modifier = Modifier.weight(1f), fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
+    val guide = remember { RomAdaptationHelper.guide(android.os.Build.MANUFACTURER, android.os.Build.BRAND) }
+    val still = LocalGlassReduceMotion.current
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().whaleGroupSurface()) {
+        WhaleRow(
+            title = "防止后台被关掉",
+            onClick = if (compact) null else ({ open = !open }),
+            onClickLabel = SettingsGeometry.expandAction(open, "设置步骤"),
+            expanded = if (compact) null else open,
+            last = true,
+        )
+        AnimatedVisibility(
+            visible = compact || open,
+            enter = if (still) fadeIn(snap()) else expandVertically() + fadeIn(),
+            exit = if (still) fadeOut(snap()) else shrinkVertically() + fadeOut(),
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(start = SettingsGeometry.CARD_PADDING_DP.dp, end = SettingsGeometry.CARD_PADDING_DP.dp, bottom = SettingsGeometry.CARD_PADDING_DP.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(guide.family.displayName, fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
+                guide.steps.forEachIndexed { index, step ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                        Text("${index + 1}.", fontSize = WhaleType.Caption, color = GlassPalette.Ink2, style = WhaleType.Tabular)
+                        Text(step, modifier = Modifier.weight(1f), fontSize = WhaleType.Caption, color = GlassPalette.Ink2)
+                    }
+                }
+                GlassSmallActionButton("去设置", onClick = {
+                    if (!RomAdaptationHelper.open(context)) {
+                        android.widget.Toast.makeText(context, "没能打开系统设置，请在应用信息里允许鲸变后台运行", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                })
             }
         }
-        GlassSmallActionButton("打开本机保活设置", onClick = {
-            if (!RomAdaptationHelper.open(context)) {
-                android.widget.Toast.makeText(context, "未能打开系统设置，请在应用信息中手动调整后台权限。", android.widget.Toast.LENGTH_LONG).show()
-            }
-        })
     }
 }
 
@@ -1140,37 +1070,7 @@ private fun SettingsSwitchRow(
     }
 }
 
-@Composable
-private fun RowScope.StreamParamTile(
-    label: String,
-    value: String,
-    hint: String,
-    onClick: () -> Unit,
-) {
-    val tileShape = RoundedCornerShape(GlassPalette.wellRadius().dp)
-    Column(
-        modifier = Modifier
-            .weight(1f)
-            .clip(tileShape)
-            .background(GlassPalette.neutralFill(), tileShape)
-            .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(label, fontSize = WhaleType.Micro, color = GlassPalette.Ink2, fontWeight = FontWeight(500), maxLines = 1)
-        Text(
-            text = value,
-            fontSize = WhaleType.Headline,
-            fontWeight = FontWeight(700),
-            style = WhaleType.Tabular,
-            color = GlassPalette.Ink,
-        )
-        Text(hint, fontSize = WhaleType.Micro, style = WhaleType.Tabular, color = GlassPalette.Ink2, maxLines = 1)
-    }
-}
-
-/** T-116：实时末级 19 层 FP32（实验）。副标题只写当前角色的真实状态；不满足条件时打不开，并给出原因。 */
+/** T-116：高精度实验（末级 19 层 FP32）。副标题只写当前音色的真实状态；不满足条件时打不开，并给出原因。 */
 @Composable
 private fun LiveTail19Switch(vm: RvcViewModel) {
     val enabled by vm.liveTail19Enabled.collectAsStateWithLifecycle()
@@ -1243,7 +1143,7 @@ private fun AcousticTuningSwitches() {
         mutableStateOf(prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_TRANSIENT, true))
     }
     SettingsSwitchRow(
-        title = "播放端拐点限幅（A1）",
+        title = "播放端拐点限幅",
         subtitle = if (kneeLimiter) "−3dBFS 以下完全透明，只压过响的部分，即时生效" else "对照：全程 tanh 软削（旧行为）",
         checked = kneeLimiter,
         onCheckedChange = { on ->
@@ -1253,7 +1153,7 @@ private fun AcousticTuningSwitches() {
         },
     )
     SettingsSwitchRow(
-        title = "输出重采样三次插值（E05）",
+        title = "输出重采样三次插值",
         subtitle = if (cubicResample) "40k / 32k 模型升到 48k 时用 4 点三次插值，高频毛刺更少，即时生效" else "对照：2 点线性插值（旧行为）",
         checked = cubicResample,
         onCheckedChange = { on ->
@@ -1263,7 +1163,7 @@ private fun AcousticTuningSwitches() {
         },
     )
     SettingsSwitchRow(
-        title = "逐样本计算交给 C++（T-122）",
+        title = "逐样本计算交给 C++",
         subtitle = when {
             !nativeHotPath -> "对照：Kotlin 实现（旧行为）"
             com.rvc.app.nativeengine.WhaleHotPath.unavailable -> "C++ 在这台手机上没能启用，正在用 Kotlin，原因见诊断报告"
@@ -1277,7 +1177,7 @@ private fun AcousticTuningSwitches() {
         },
     )
     SettingsSwitchRow(
-        title = "辅音与呼吸用真声（T-134 实验）",
+        title = "辅音与呼吸用真声（实验）",
         subtitle = when {
             !realConsonants -> "默认：全部由模型合成"
             com.rvc.app.nativeengine.UvbBlend.unavailable -> "C++ 在这台手机上没能启用，声音仍全部由模型合成，原因见诊断报告"
@@ -1291,7 +1191,7 @@ private fun AcousticTuningSwitches() {
         },
     )
     SettingsSwitchRow(
-        title = "F0 后处理（A2）",
+        title = "F0 后处理",
         subtitle = if (f0Refine) "八度纠错、清浊补洞、孤立跳变平滑，下次开启变声生效" else "对照：音高原样进合成（旧行为）",
         checked = f0Refine,
         onCheckedChange = { on ->
@@ -1300,7 +1200,7 @@ private fun AcousticTuningSwitches() {
         },
     )
     SettingsSwitchRow(
-        title = "FCPE 严格清浊判定（A2）",
+        title = "FCPE 严格清浊判定",
         subtitle = if (fcpeStrict) "阈值 0.02：气声更少被当成浊音，但轻声可能被切碎；下次开启变声生效" else "默认：阈值 0.006（与 RVC / w-okada 一致）",
         checked = fcpeStrict,
         onCheckedChange = { on ->
@@ -1309,7 +1209,7 @@ private fun AcousticTuningSwitches() {
         },
     )
     SettingsSwitchRow(
-        title = "块间淡化自适应（A3）",
+        title = "块间淡化自适应",
         subtitle = if (adaptiveCrossfade) "按相关度在等增益与等功率间过渡，气声不再忽弱，下次开启变声生效" else "对照：纯等增益淡化（旧行为）",
         checked = adaptiveCrossfade,
         onCheckedChange = { on ->
@@ -1318,7 +1218,7 @@ private fun AcousticTuningSwitches() {
         },
     )
     SettingsSwitchRow(
-        title = "音量包络对齐（A4）",
+        title = "音量包络对齐",
         subtitle = if (rmsAlign) "rmsMix 跟随的输入包络与输出同一时刻，下次开启变声生效" else "对照：包络晚约 70ms（旧行为）",
         checked = rmsAlign,
         onCheckedChange = { on ->
@@ -1327,7 +1227,7 @@ private fun AcousticTuningSwitches() {
         },
     )
     SettingsSwitchRow(
-        title = "按帧检索与保护（A5）",
+        title = "按帧检索与保护",
         subtitle = if (frameWeights) "换气 / 尾音少贴检索音色，清音气口保留原声，下次开启变声生效" else "对照：所有帧同一检索比例（旧行为）",
         checked = frameWeights,
         onCheckedChange = { on ->
@@ -1336,7 +1236,7 @@ private fun AcousticTuningSwitches() {
         },
     )
     SettingsSwitchRow(
-        title = "机架后级处理（B1）",
+        title = "机架后级处理",
         subtitle = if (postRack) "EQ / 压缩 / 混响作用在变声后的声音上，下次开启变声生效" else "对照：全部模块在变声前（旧行为）",
         checked = postRack,
         onCheckedChange = { on ->
@@ -1345,8 +1245,8 @@ private fun AcousticTuningSwitches() {
         },
     )
     SettingsSwitchRow(
-        title = "角色模型音域软映射（C2）",
-        subtitle = if (rangeMap) "按个人声纹把起伏收进角色常用音域，下次开启变声生效" else "对照：只做整体移调（旧行为）",
+        title = "音域软映射",
+        subtitle = if (rangeMap) "按你的声纹把起伏收进音色的常用音域，下次开启变声生效" else "对照：只做整体移调（旧行为）",
         checked = rangeMap,
         onCheckedChange = { on ->
             rangeMap = on
@@ -1354,7 +1254,7 @@ private fun AcousticTuningSwitches() {
         },
     )
     SettingsSwitchRow(
-        title = "共振峰自动补偿（C3）",
+        title = "共振峰自动补偿",
         subtitle = if (formantShift) "在音色的共振峰滑杆之外，再按移调的 30% 偏移（±3 半音内），下次开启变声生效" else "默认关：只用音色参数里的共振峰滑杆",
         checked = formantShift,
         onCheckedChange = { on ->
@@ -1363,7 +1263,7 @@ private fun AcousticTuningSwitches() {
         },
     )
     SettingsSwitchRow(
-        title = "按帧动态磨合（D1）",
+        title = "按帧动态磨合",
         subtitle = if (tracker) "喊叫防破音、清音降检索并加强保护，下次开启变声生效" else "默认关：参数整块固定",
         checked = tracker,
         onCheckedChange = { on ->
@@ -1372,8 +1272,8 @@ private fun AcousticTuningSwitches() {
         },
     )
     SettingsSwitchRow(
-        title = "包络平滑增益（A4 实验）",
-        subtitle = if (envelopeSmooth) "响度跟随改为 dB 域平滑（压低快、抬高慢，−6…+3 dB），需 A4 对齐开启，下次开启变声生效" else "默认关：沿用原包络混合",
+        title = "包络平滑增益（实验）",
+        subtitle = if (envelopeSmooth) "响度跟随改为 dB 域平滑（压低快、抬高慢，−6…+3 dB），要先开「音量包络对齐」，下次开启变声生效" else "默认关：沿用原包络混合",
         checked = envelopeSmooth,
         onCheckedChange = { on ->
             envelopeSmooth = on
@@ -1381,7 +1281,7 @@ private fun AcousticTuningSwitches() {
         },
     )
     SettingsSwitchRow(
-        title = "语气与气声保留（D2）",
+        title = "语气与气声保留",
         subtitle = if (prosody) "句尾降调不平滑、耳语气声保留原声、气泡音不乱跳八度，下次开启变声生效" else "对照：关闭语气保留（旧行为）",
         checked = prosody,
         onCheckedChange = { on ->
@@ -1390,7 +1290,7 @@ private fun AcousticTuningSwitches() {
         },
     )
     SettingsSwitchRow(
-        title = "爆破音瞬态保护（D3）",
+        title = "爆破音瞬态保护",
         subtitle = if (transientGuard) "b / p / t / k 起音后 30ms 保留原声，不糊成电流声，下次开启变声生效" else "对照：关闭瞬态保护（旧行为）",
         checked = transientGuard,
         onCheckedChange = { on ->
@@ -1422,7 +1322,7 @@ private fun InferenceScheduleSwitches() {
         mutableStateOf(prefs.getBoolean(InjectArbiterPacer.KEY_EVENT_DRIVEN, true))
     }
     SettingsSwitchRow(
-        title = "推理线程让出界面（P5）",
+        title = "推理线程让出界面",
         subtitle = if (lowPriority) "推理线程优先级 -4，下次开启变声生效" else "对照：推理线程优先级 -19（旧行为）",
         checked = lowPriority,
         onCheckedChange = { on ->
@@ -1431,7 +1331,7 @@ private fun InferenceScheduleSwitches() {
         },
     )
     SettingsSwitchRow(
-        title = "HuBERT 与音高并行（P6）",
+        title = "HuBERT 与音高并行",
         subtitle = if (parallelF0) "音高在独立线程与 HuBERT 同时算，下次开启变声生效" else "对照：音高跟在 HuBERT 后串行（旧行为）",
         checked = parallelF0,
         onCheckedChange = { on ->
@@ -1440,7 +1340,7 @@ private fun InferenceScheduleSwitches() {
         },
     )
     SettingsSwitchRow(
-        title = "合成避开超大核（P7）",
+        title = "合成避开超大核",
         subtitle = if (synthAvoidPrime) "合成挪到次一级大核簇，超大核留给界面，下次开启变声生效" else "合成留在最快的超大核簇（默认）",
         checked = synthAvoidPrime,
         onCheckedChange = { on ->
@@ -1449,7 +1349,7 @@ private fun InferenceScheduleSwitches() {
         },
     )
     SettingsSwitchRow(
-        title = "工作线程收进同簇（P9）",
+        title = "工作线程收进同簇",
         subtitle = if (workersInCluster) "ORT 工作线程只在本阶段那一簇核上跑，下次开启变声生效" else "只保证不掉到小核，其余由系统安排（默认）",
         checked = workersInCluster,
         onCheckedChange = { on ->
@@ -1459,7 +1359,7 @@ private fun InferenceScheduleSwitches() {
     )
     // 【性能 P8】按需注入仲裁的节拍：事件驱动（默认）/ 旧的每秒轮询，最迟 10 秒内生效。
     SettingsSwitchRow(
-        title = "注入仲裁事件驱动（P8）",
+        title = "注入仲裁事件驱动",
         subtitle = if (arbiterEventDriven) "录音状态变化时才读一次，平时 10 秒兜底" else "对照：每秒读一次录音活动（旧行为）",
         checked = arbiterEventDriven,
         onCheckedChange = { on ->
@@ -1550,7 +1450,6 @@ private fun DeveloperSourceInput(value: String, onValue: (String) -> Unit) {
 private fun RowScope.SkinCard(
     id: String,
     title: String,
-    sub: String,
     selected: String,
     onPick: (String) -> Unit,
 ) {
@@ -1616,13 +1515,6 @@ private fun RowScope.SkinCard(
             color = GlassPalette.Ink,
             fontWeight = androidx.compose.ui.text.font.FontWeight(700),
             maxLines = 1,
-        )
-        Text(
-            text = sub,
-            fontSize = WhaleType.Micro,
-            color = GlassPalette.Ink2,
-            maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
     }
 }
@@ -1712,14 +1604,26 @@ private fun CacheDrawScope.engSample(): DrawScope.() -> Unit {
     }
 }
 
-/** 内凹 3 轨重叠时间轴：按引擎档位的窗口 / 步进与实测 inferenceMs 绘制块长 / 步进 / 推理比例与毫秒刻度轴。 */
+/** 「延迟」这一行：处理用时一秒变一次，只重组这一行。 */
 @Composable
-private fun LatencyTimeline(windowMs: Int, hopMs: Int, lastBlockMs: () -> Long) {
-    val blockMs = windowMs.toFloat().coerceIn(200f, 1200f)
-    val hopMs = hopMs.toFloat().coerceIn(50f, blockMs)
-    val inferenceMs = lastBlockMs().coerceAtLeast(0L).toFloat()
-    val displayInfMs = if (inferenceMs > 0f) inferenceMs else 60f
-    val totalMs = (blockMs + displayInfMs).coerceAtLeast(blockMs + 100f)
+private fun LatencyRow(measured: String?, lastBlockMs: () -> Long, open: Boolean, onToggle: () -> Unit) {
+    WhaleRow(
+        title = "延迟",
+        value = SettingsGeometry.latencySummary(measured, lastBlockMs()),
+        onClick = onToggle,
+        onClickLabel = SettingsGeometry.expandAction(open, "延迟示意图"),
+        expanded = open,
+    )
+}
+
+/** 一段声音怎么走：先录满 [blockMs]，再处理；处理用时取最近一段的实测 [lastBlockMs]，还没有时画成浅色、写「—」。 */
+@Composable
+private fun LatencyTimeline(blockMs: Int, lastBlockMs: () -> Long) {
+    val recordMs = blockMs.toFloat().coerceIn(50f, 1200f)
+    val measuredMs = lastBlockMs().coerceAtLeast(0L).toFloat()
+    val workMs = if (measuredMs > 0f) measuredMs else 60f
+    val totalMs = (recordMs + workMs).coerceAtLeast(recordMs + 100f)
+    val recorded = (recordMs / totalMs).coerceIn(.06f, .88f)
 
     val wellShape = RoundedCornerShape(GlassPalette.wellRadius().dp)
     Column(
@@ -1730,38 +1634,19 @@ private fun LatencyTimeline(windowMs: Int, hopMs: Int, lastBlockMs: () -> Long) 
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         TimelineTrackRow(
-            label = "块长",
+            label = BusStatusProjection.BLOCK_LABEL,
             startFrac = 0f,
-            widthFrac = (blockMs / totalMs).coerceIn(.06f, 1f),
+            widthFrac = recorded,
             color = GlassPalette.Info,
-            valueLabel = "${blockMs.toInt()}ms",
+            valueLabel = "${recordMs.toInt()} ms",
         )
         TimelineTrackRow(
-            label = "步进",
-            startFrac = 0f,
-            widthFrac = (hopMs / totalMs).coerceIn(.06f, 1f),
-            color = GlassPalette.Ok,
-            valueLabel = "${hopMs.toInt()}ms",
+            label = BusStatusProjection.WORK_LABEL,
+            startFrac = recorded,
+            widthFrac = (workMs / totalMs).coerceIn(.08f, 1f - recorded),
+            color = GlassPalette.Primary.copy(alpha = if (measuredMs > 0f) 1f else .38f),
+            valueLabel = if (measuredMs > 0f) "${measuredMs.toInt()} ms" else "—",
         )
-        TimelineTrackRow(
-            label = "推理",
-            startFrac = (blockMs / totalMs).coerceIn(0f, .88f),
-            widthFrac = (displayInfMs / totalMs).coerceIn(.08f, 1f - (blockMs / totalMs).coerceIn(0f, .88f)),
-            color = GlassPalette.Primary.copy(alpha = if (inferenceMs > 0f) 1f else .38f),
-            valueLabel = if (inferenceMs > 0f) "${inferenceMs.toInt()}ms" else "—",
-        )
-        Row(
-            // 刻度轴与上面三条轨道同宽：左让出名称列、右让出数值列。
-            modifier = Modifier.fillMaxWidth().padding(
-                start = SettingsGeometry.TIMELINE_LABEL_WIDTH_DP.dp,
-                end = SettingsGeometry.TIMELINE_VALUE_WIDTH_DP.dp,
-            ),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text("0ms", fontSize = WhaleType.Micro, color = GlassPalette.Ink2, style = WhaleType.Tabular)
-            Text("${(totalMs * .5f).toInt()}ms", fontSize = WhaleType.Micro, color = GlassPalette.Ink2, style = WhaleType.Tabular)
-            Text("${totalMs.toInt()}ms", fontSize = WhaleType.Micro, color = GlassPalette.Ink2, style = WhaleType.Tabular)
-        }
     }
 }
 
@@ -1809,25 +1694,10 @@ private fun TimelineTrackRow(
 }
 
 @Composable
-private fun LatencyInfoRow(label: String, value: () -> String, color: Color, last: Boolean = false) {
-    Column(Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.width(8.dp).height(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(color))
-            Spacer(Modifier.width(8.dp))
-            Text(label, fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_REGULAR))
-            Spacer(Modifier.weight(1f))
-            Text(value(), fontSize = WhaleType.Callout, color = GlassPalette.Ink, style = WhaleType.Tabular, fontWeight = FontWeight(600), maxLines = 1)
-        }
-        if (!last) WhaleHairline()
-    }
-}
-
-@Composable
 private fun GlassInfoRow(
     label: String, value: String, last: Boolean = false,
+    /** 点了会打开别处才画右箭头。 */
+    leadsSomewhere: Boolean = true,
     onClick: (() -> Unit)? = null,
 ) {
     Column(Modifier.fillMaxWidth()) {
@@ -1857,7 +1727,7 @@ private fun GlassInfoRow(
                 textAlign = androidx.compose.ui.text.style.TextAlign.End,
                 modifier = Modifier.weight(1f),
             )
-            if (onClick != null) {
+            if (onClick != null && leadsSomewhere) {
                 Spacer(Modifier.width(8.dp))
                 WhaleGlyphIcon(WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)
             }

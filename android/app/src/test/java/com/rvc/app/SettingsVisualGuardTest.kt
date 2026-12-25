@@ -30,8 +30,8 @@ class SettingsVisualGuardTest {
         assertTrue(bar.contains("onClickLabel = \"恢复默认强调色\""))
         assertEquals("已展开", SettingsGeometry.expandState(true))
         assertEquals("已收起", SettingsGeometry.expandState(false))
-        assertEquals("收起内置模型源", SettingsGeometry.expandAction(true, "内置模型源"))
-        assertEquals("展开内置模型源", SettingsGeometry.expandAction(false, "内置模型源"))
+        assertEquals("收起内置音色源", SettingsGeometry.expandAction(true, "内置音色源"))
+        assertEquals("展开内置音色源", SettingsGeometry.expandAction(false, "内置音色源"))
     }
 
     @Test fun pageUsesSharedRhythm() {
@@ -45,7 +45,10 @@ class SettingsVisualGuardTest {
     @Test fun everyClickableExposesRoleAndTouchTarget() {
         val bareClickable = Regex("\\.clickable \\{").findAll(settings).count()
         assertEquals("没有不带角色的点击", 0, bareClickable)
-        assertEquals("三处折叠头都报告展开 / 收起", 3, Regex("stateDescription = SettingsGeometry\\.expandState\\(").findAll(settings).count())
+        for (header in listOf("photoOpen", "resourcesOpen", "advancedEngineOpen", "if (compact) null else open", "open")) {
+            assertTrue("折叠头 $header 报告展开 / 收起", settings.contains("expanded = $header,"))
+        }
+        assertTrue(settings.contains("stateDescription = SettingsGeometry.expandState(developerSourceOpen)"))
         assertEquals("引擎档位 / 触发模式 / 按键等单选 + 三套皮肤", 2, Regex("\\.selectable\\(selected = (active|on),").findAll(settings).count())
         assertTrue(settings.contains("role = Role.RadioButton"))
         // 【第四波 7b】弹窗按钮改用 WhaleButton / WhaleDialogAction（自带 ≥48dp 热区），一并计入。

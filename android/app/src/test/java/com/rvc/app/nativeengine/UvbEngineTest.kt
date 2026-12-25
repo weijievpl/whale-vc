@@ -225,7 +225,7 @@ class UvbEngineTest {
         val settings = source("GlassSettingsScreen.kt")
         val switches = settings.substringAfter("private fun AcousticTuningSwitches() {")
         assertTrue("默认关", switches.contains("prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_UVB, false)"))
-        val row = switches.substringAfter("title = \"辅音与呼吸用真声（T-134 实验）\"").substringBefore("SettingsSwitchRow(")
+        val row = switches.substringAfter("title = \"辅音与呼吸用真声（实验）\"").substringBefore("SettingsSwitchRow(")
         assertTrue(row.contains("!realConsonants -> \"默认：全部由模型合成\""))
         assertTrue("没能启用时如实说", row.contains("UvbBlend.unavailable -> \"C++ 在这台手机上没能启用"))
         assertTrue("当场生效", row.contains("UvbBlend.enabled = on"))

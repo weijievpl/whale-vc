@@ -71,7 +71,8 @@ class QuickTileTest {
         assertTrue(group.contains("QuickTileRow { vm.postNotice(it) }"))
         val source = src("QuickTile.kt")
         val row = source.substringAfter("internal fun QuickTileRow(")
-        assertTrue("加上以后不再可点", row.contains("onClick = if (added) null else ({ QuickTile.ask(context, tell) }),"))
+        assertTrue("加上以后不再可点", row.contains("onClick = if (added) null else ({ asked = true; QuickTile.ask(context, tell) }),"))
+        assertTrue("点过了还没加上，就教手动的办法", row.contains("added -> null\n            asked -> \"没弹出询问的话，在控制中心的编辑页里拖上去\"\n"))
         val ask = source.substringAfter("fun ask(").substringBefore("\n    }\n")
         assertTrue("老系统、没有这项服务、出错，都给出能照做的办法", ask.contains("return tell(byHand)") && ask.contains(".onFailure { tell(byHand) }") && ask.contains("Answer.BY_HAND -> tell(byHand)"))
         for (hook in listOf("override fun onTileAdded() {", "override fun onStartListening() {")) {

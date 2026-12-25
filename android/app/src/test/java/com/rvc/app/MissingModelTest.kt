@@ -36,6 +36,7 @@ class MissingModelTest {
         for (kind in MissingModels.required) {
             assertTrue("看不出红色的人也读得到", MissingModels.note(kind, ready = false).startsWith("缺少"))
             assertFalse(MissingModels.note(kind, ready = true).contains("缺少"))
+            assertTrue("弹窗和设置页说同一句", MissingModels.note(kind, ready = false).contains(MissingModels.use(kind)))
         }
     }
 
