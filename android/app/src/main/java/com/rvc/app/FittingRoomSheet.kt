@@ -90,6 +90,9 @@ import top.yukonga.miuix.kmp.basic.Text
 
 /** 「听自己的变声」里的话（纯 JVM，可单测）。 */
 internal object FittingCopy {
+    /** 说到这么长就够准了；最长能录 [FittingPolicy.MAX_SECONDS] 秒。 */
+    const val GOAL_SECONDS = 5
+
     const val TITLE = "听自己的变声"
     const val ENTRY = "说 5 秒，当场对比原声和变声"
     const val OPEN = "打开听自己的变声"
@@ -97,9 +100,6 @@ internal object FittingCopy {
     const val DENIED = "没有麦克风权限，录不了。请到系统设置里给鲸变打开"
     const val HOLD = "按住说 $GOAL_SECONDS 秒"
     const val HOLD_HINT = "也可以点一下开始，再点一下结束"
-
-    /** 说到这么长就够准了；最长能录 [FittingPolicy.MAX_SECONDS] 秒。 */
-    const val GOAL_SECONDS = 5
 
     /** 开口之前先交代录完会怎样；要下载就先说多大，不等录完才说。 */
     fun invite(voice: String?, lackingMb: Long = 0L): String = when {
