@@ -41,7 +41,7 @@ internal object MissingModels {
 
     fun missing(status: RvcViewModel.BaseModelStatus): List<NativeBaseModels.Kind> = required.filterNot { ready(status, it) }
 
-    fun title(missing: Int): String = if (missing == 0) "基础模型齐了" else "还缺 $missing 个基础模型"
+    fun title(missing: Int): String = if (missing == 0) "必备文件齐了" else "还缺 $missing 个必备文件"
 
     fun message(missing: List<NativeBaseModels.Kind>): String =
         if (missing.isEmpty()) "现在可以开始变声了。"

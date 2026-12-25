@@ -116,7 +116,7 @@ class SettingsSceneAndLibraryTest {
         assertTrue(screen.contains("FirstVoiceCard(onBrowse = { sourceTab = 1 })"))
         val card = screen.substringAfter("private fun FirstVoiceCard(").substringBefore("\n}\n")
         assertTrue(card.contains("WhaleButton(\"浏览内置音色\", onClick = onBrowse,") && card.contains("AstraArtwork(AstraArt.Jelly,"))
-        assertTrue("导入在「我的模型」顶部就够得着", screen.contains("if (sourceTab == 0) ModelActionPill(\"导入\", onClick = { showImportChooser = true })"))
+        assertTrue("导入在「我的音色」顶部就够得着", screen.contains("if (sourceTab == 0) ModelActionPill(\"导入\", onClick = { showImportChooser = true })"))
         assertTrue("列表末尾的导入格仍在", screen.contains("ImportModelTile(onClick = { showImportChooser = true })"))
     }
 

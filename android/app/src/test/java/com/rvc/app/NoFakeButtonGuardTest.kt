@@ -77,7 +77,7 @@ class NoFakeButtonGuardTest {
     @Test fun incompleteModelsNeverOfferPreview() {
         val screen = source("GlassRealModelScreen.kt")
         assertTrue(screen.contains("preview = if (missing == null) previewButton(role.modelId, displayName) else null"))
-        assertTrue(screen.contains("missing != null -> vm.postNotice("))
+        assertTrue("点了要说清怎么办", screen.substringAfter("missing != null -> {").substringBefore("selected -> showParams = true").contains("vm.postNotice("))
     }
 
     @Test fun islandHidesEmptySoundboardSlots() {

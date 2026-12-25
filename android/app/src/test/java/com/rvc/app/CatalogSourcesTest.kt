@@ -114,7 +114,7 @@ class CatalogSourcesTest {
         assertTrue(refresh.contains("vm.setCustomCatalogIds(applied.origins.keys)"))
         val note = screen.substringAfter("if (customSources.any { it.enabled }) {").substringBefore("if (githubLoading && githubEntries.isEmpty())")
         assertTrue("启用自定义源时常驻免责声明", note.contains("Text(CatalogSources.DISCLAIMER"))
-        assertEquals("自定义仓库内容由源维护者负责，请确保仅使用已获授权的音色模型", CatalogSources.DISCLAIMER)
+        assertEquals("自己添加的源由它的维护者负责，请只用获得授权的音色", CatalogSources.DISCLAIMER)
         // 合并后的条目进同一个网格：同一张卡、同一个下载入口（SHA-256 校验在 VoicePlazaController 安装流程里）。
         assertEquals(1, Regex(Regex.escape("gridItems(visibleEntries, key = { \"builtin:\${it.id}\" })")).findAll(screen).count())
         assertTrue(screen.contains("if (entry.id in catalogOrigins) \"自定义源 · \$size\" else size"))

@@ -20,7 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
-/** T-133：模型体检身份证——文件里读到什么就写什么，不起作用的参数直接说不起作用。 */
+/** T-133：模型的体检结果——文件里读到什么就写什么，不起作用的参数直接说不起作用。 */
 class ModelPassportTest {
     private val plain = PthImport.Info("v2", 48_000, 1, emptyList())
     private val full = ModelPassport("v2", 48_000, speakers = 1, embedder = "contentvec", indexVectors = 10_000)
@@ -49,19 +49,19 @@ class ModelPassportTest {
     @Test fun rowsRepeatTheFileAndAdmitWhatItLeavesOut() {
         fun rows(p: ModelPassport) = p.rows().associate { it.label to it.value }
         assertEquals(
-            mapOf("版本" to "RVC v2", "训练采样率" to "48 kHz", "音高" to "有", "声码器" to "HiFi-GAN", "说话人" to "1 个", "特征模型" to "ContentVec", "检索索引" to "10,000 条"),
+            mapOf("版本" to "RVC v2", "训练采样率" to "48 kHz", "音高" to "有", "声码器" to "HiFi-GAN", "说话人" to "1 个", "特征模型" to "ContentVec", "索引文件" to "10,000 条"),
             rows(full),
         )
         val quiet = rows(ModelPassport("v1", 32_000, pitched = false, vocoder = PthTraits.MRF_VOCODER, embedder = null))
         assertEquals("没写明的不猜", listOf("没写明", "没写明"), listOf("说话人", "特征模型").map(quiet::getValue))
-        assertEquals(listOf("没有", "MRF HiFi-GAN", "没有"), listOf("音高", "声码器", "检索索引").map(quiet::getValue))
+        assertEquals(listOf("没有", "MRF HiFi-GAN", "没有"), listOf("音高", "声码器", "索引文件").map(quiet::getValue))
         fun note(p: ModelPassport, label: String) = p.rows().single { it.label == label }.note.orEmpty()
         assertTrue(note(full.copy(version = "v1"), "版本").contains("256 维") && note(full, "版本").contains("768 维"))
         assertEquals("只有一个人就不用说选谁", "", note(full, "说话人"))
         assertEquals("固定用第 1 个", note(full.copy(speakers = 3), "说话人"))
         assertEquals("custom", rows(full.copy(embedder = "custom")).getValue("特征模型"))
         assertTrue(note(full.copy(embedder = "custom"), "特征模型").contains("咬字可能不清楚"))
-        assertEquals("读不出来", rows(full.copy(indexVectors = -1)).getValue("检索索引"))
+        assertEquals("读不出来", rows(full.copy(indexVectors = -1)).getValue("索引文件"))
     }
 
     @Test fun trainedVoicesAreCountedOnlyWhenTheFileTells() {
@@ -110,12 +110,12 @@ class ModelPassportTest {
             RoleManager.registerImportedRole(filesDir, "solo", std, null, null, 48_000, "v2", true, info = plain, indexNote = reason)
             val out = LinkedHashMap<String, RoleInfo>()
             RoleManager.scanPackagedRoles(roles, out) { why -> fail(why) }
-            val row = checkNotNull(out.getValue("solo").passport).rows().single { it.label == "检索索引" }
+            val row = checkNotNull(out.getValue("solo").passport).rows().single { it.label == "索引文件" }
             assertEquals(listOf("没用上", reason), listOf(row.value, row.note))
         } finally {
             filesDir.deleteRecursively()
         }
-        fun row(p: ModelPassport) = p.rows().single { it.label == "检索索引" }.value
+        fun row(p: ModelPassport) = p.rows().single { it.label == "索引文件" }.value
         assertEquals("没带索引和没用上是两回事", "没有", row(full.copy(indexVectors = 0)))
         assertEquals("有索引时不显示旧原因", "10,000 条", row(full.copy(indexNote = "旧原因")))
         assertEquals("过长的原因截断，不撑大清单文件", 120, ModelPassport.record(plain, "长".repeat(500)).getString("index_note").length)
@@ -127,10 +127,10 @@ class ModelPassportTest {
         val old = checkNotNull(ModelPassport.read(manifest(), dir))
         assertEquals(ModelPassport("v2", 32_000, recorded = false), old)
         assertEquals("版本写成 v2 或 2 是一回事", old, ModelPassport.read(manifest(version = "v2"), dir))
-        assertEquals("说话人和特征模型不列", listOf("版本", "训练采样率", "音高", "声码器", "检索索引"), old.rows().map { it.label })
+        assertEquals("说话人和特征模型不列", listOf("版本", "训练采样率", "音高", "声码器", "索引文件"), old.rows().map { it.label })
         assertEquals("声明了索引却没有文件", -1, ModelPassport.read(manifest().put("index", "gone.bin"), dir)?.indexVectors)
         assertEquals("不去角色目录外面读", -1, ModelPassport.read(manifest().put("index", "../secret.bin"), dir)?.indexVectors)
-        assertNull("旧格式的角色没有身份证", ModelPassport.read(JSONObject().put("sr", 48_000), dir))
+        assertNull("旧格式的角色没有体检结果", ModelPassport.read(JSONObject().put("sr", 48_000), dir))
         assertNull(ModelPassport.read(manifest(sr = 44_100), dir))
         assertNull(ModelPassport.read(manifest(version = "v3"), dir))
     }
@@ -180,7 +180,7 @@ class ModelPassportTest {
         val screen = src("GlassRealModelScreen.kt")
         assertTrue(screen.contains("onShowPassport = { passportOf = role },") && screen.contains("onUse = if (role.modelId == currentRole) null else {"))
         val menu = src("GlassModelLibrary.kt").substringAfter("internal fun RoleCardMenuDialog(")
-        assertTrue("没有记录就没有这个按钮", menu.substringAfter("if (role.passport != null) {").trimStart().startsWith("WhaleButton(\"模型体检身份证\""))
+        assertTrue("没有记录就没有这个按钮", menu.substringAfter("if (role.passport != null) {").trimStart().startsWith("WhaleButton(\"体检结果\""))
         val convert = src("pthimport/PthConvert.kt")
         assertTrue("过了准入检查才报体检结果", convert.indexOf("checkAdmissible(info)") in 0 until convert.indexOf("体检完成："))
     }

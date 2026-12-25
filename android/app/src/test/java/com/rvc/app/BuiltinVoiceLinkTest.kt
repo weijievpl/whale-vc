@@ -92,7 +92,7 @@ class BuiltinVoiceLinkTest {
         val library = src("GlassModelLibrary.kt")
         assertTrue(library.contains("maxLines = subtitleLines,"))
         assertTrue("已安装也显示勾选徽标", library.contains("if (selected || installed) {"))
-        assertTrue(library.contains("else \"\$pitch · 点右侧试听\""))
+        assertTrue("迷你条没在听时只写音调，右边就是播放键", library.contains("val status = if (running) \"试听中 · \$pitch\" else pitch\n"))
         assertFalse(library.contains("点右侧播放键开始实时试听"))
     }
 
@@ -164,7 +164,7 @@ class BuiltinVoiceLinkTest {
         assertTrue("换角色即重新取图", avatar.contains("val request = remember(dir, targetPx, fallbackCoverUrl) {") &&
             avatar.contains("RoleCovers.observe(request, revision) { url, px -> CoverImageLoader.load(context, url, px)?.asImageBitmap() }"))
         assertTrue("迷你条走同一个封面组件", src("GlassModelLibrary.kt").contains("RoleAvatarView(name, role.dir, size = 46.dp, corner = 14.dp, revision = avatarRevision)"))
-        assertTrue("「我的模型」卡片走同一个封面组件", src("GlassRealModelScreen.kt").contains("cover = { m -> RoleCoverView(role.name, role.dir, m, corner = 0.dp, revision = avatarRevision) },"))
+        assertTrue("「我的音色」卡片走同一个封面组件", src("GlassRealModelScreen.kt").contains("cover = { m -> RoleCoverView(role.name, role.dir, m, corner = 0.dp, revision = avatarRevision) },"))
         val bus = src("GlassBusScreen.kt")
         assertTrue("总线首页 Hero 走同一个封面组件", bus.contains("RoleCoverView(\n                                        name = curRole?.name ?: \"?\",\n                                        dir = curRole?.dir,"))
         val link = src("RvcViewModel.kt").substringAfter("fun linkBuiltinCatalog(").substringBefore("\n    }\n")

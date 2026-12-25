@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Text
 
 /**
- * 内置音色库「模型源」管理（v0.9.6 PR 4）：官方源固定启用；自定义公网 HTTPS catalog.json 可添加 / 停用 / 删除。
+ * 内置音色库「音色源」管理（v0.9.6 PR 4）：官方源固定启用；自定义公网 HTTPS catalog.json 可添加 / 停用 / 删除。
  * 所有改动只改订阅列表，由调用方保存并在关闭后重新拉取目录。
  */
 @Composable
@@ -56,8 +56,8 @@ internal fun CatalogSourcesDialog(
     }
 
     WhaleDialog(
-        title = "模型源",
-        message = "可以订阅其他公开的 catalog.json，下载时同样校验 SHA-256。",
+        title = "音色源",
+        message = "可以添加别人公开的音色目录，下载时一样会核对文件。",
         onDismissRequest = onDismiss,
         secondary = WhaleDialogAction("完成", onClick = onDismiss),
     ) {
@@ -127,7 +127,7 @@ internal fun CatalogSourcesDialog(
                     onClickLabel = "添加自定义源",
                 )
             }
-            Text("仅支持公网 HTTPS（443 端口）且以 .json 结尾的地址，最多 ${CatalogSources.MAX_CUSTOM} 个。",
+            Text("填 https 开头、.json 结尾的公开地址，最多 ${CatalogSources.MAX_CUSTOM} 个。",
                 color = GlassPalette.Ink3, fontSize = WhaleType.Micro)
         }
         error?.let { Text(it, color = GlassPalette.DangerInk, fontSize = WhaleType.Caption) }

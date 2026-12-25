@@ -29,8 +29,8 @@ class MissingModelTest {
     }
 
     @Test fun theWordsNameTheSizeAndNeverRelyOnColourAlone() {
-        assertEquals("还缺 2 个基础模型", MissingModels.title(2))
-        assertEquals("基础模型齐了", MissingModels.title(0))
+        assertEquals("还缺 2 个必备文件", MissingModels.title(2))
+        assertEquals("必备文件齐了", MissingModels.title(0))
         assertTrue(MissingModels.message(MissingModels.required).contains("约 212 MB"))
         assertTrue(MissingModels.message(listOf(NativeBaseModels.Kind.RMVPE)).contains("约 95 MB"))
         for (kind in MissingModels.required) {

@@ -189,7 +189,7 @@ class MaterialConsistencyGuardTest {
         val page = src("OnboardingScreen.kt")
         assertTrue(page.contains("granted: Boolean?,"))
         assertTrue(page.contains("granted == true -> WhaleStatusTag(\"已授权\""))
-        val row = page.lineSequence().single { it.contains("PermissionRow(\"应用权限与后台自启动\"") }
+        val row = page.lineSequence().single { it.contains("PermissionRow(\"自启动与后台弹出\"") }
         assertTrue("应当传 null（未知），而不是 true", row.contains(", null, \"打开\", optional = true)"))
     }
 }

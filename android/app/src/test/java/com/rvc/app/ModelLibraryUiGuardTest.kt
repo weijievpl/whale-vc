@@ -69,10 +69,21 @@ class ModelLibraryUiGuardTest {
         val library = source("GlassModelLibrary.kt")
         val menu = library.substringAfter("internal fun RoleCardMenuDialog(")
         assertTrue(menu.contains("val isDiskRole = role.modelId.startsWith(\"disk:\")"))
-        assertTrue(menu.contains("外部磁盘目录模型"))
+        assertTrue(menu.contains("这个音色在手机存储里，改名或删除请用文件管理器"))
         assertTrue(menu.contains("再次点击确认删除"))
         assertTrue(menu.contains("更换封面图片"))
         assertTrue(menu.contains("分类标签"))
+    }
+
+    /** T-138：缺的是哪个文件只有诊断报告需要；卡片和提示说的是怎么办。 */
+    @Test fun anIncompleteVoiceSaysWhatToDo() {
+        val card = source("GlassRealModelScreen.kt").substringAfter("gridItems(visibleRoles, ").substringBefore("gridItem(\"import-tile\")")
+        assertTrue(card.contains("missing != null -> \"文件不全\""))
+        val click = card.substringAfter("onClick = {").substringBefore("onClickLabel")
+        assertTrue(click.contains("vm.postNotice(\"这个音色文件不全，用不了。先删掉，再重新导入\")"))
+        assertTrue("点了才记一次，不跟着重组重复记", click.contains("RvcDiagnostics.record("))
+        assertEquals("原因不上屏", 1, Regex("\\\$missing").findAll(card).count())
+        assertEquals("说的是用不了，颜色也要对得上", NoticeTone.ERROR, NoticePolicy.classify("这个音色文件不全，用不了。先删掉，再重新导入"))
     }
 
     @Test fun deleteGoesThroughViewModelTransaction() {

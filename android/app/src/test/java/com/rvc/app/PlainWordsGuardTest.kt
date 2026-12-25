@@ -45,6 +45,9 @@ class PlainWordsGuardTest {
             "VmicSelfTestPolicy.kt", "VoiceDial.kt", "audio/CalibrationPrompter.kt", "audio/RecorderSheetModel.kt", "audio/TuningAdvisor.kt",
             // 设置页的零件；页面本身见 settingsKeepJargonForDevelopers
             "AccentBar.kt", "MaterialTierPolicy.kt", "RomAdaptationHelper.kt", "SettingsLayout.kt", "ThemeSceneCards.kt",
+            // 音色、工坊、弹窗与引导页
+            "CatalogSources.kt", "GlassCatalogSources.kt", "GlassModelLibrary.kt", "GlassOfflineConvert.kt", "GlassRealModelScreen.kt",
+            "ModelLibraryState.kt", "ModelPassportSheet.kt", "OnboardingScreen.kt", "pthimport/ModelPassport.kt",
         )
         val found = files.flatMap { file ->
             shown(sources.getValue(file)).mapNotNull { literal -> PlainWords.JARGON.find(literal.text)?.let { "$file:${literal.line} [${it.value}] ${literal.text}" } }
@@ -63,6 +66,15 @@ class PlainWordsGuardTest {
         val code = Regex("""（[A-EP]\d{1,2}(?!\d)[^）]*）|(?<![A-Za-z])T-\d{2,}|(?<![A-Za-z])PR-?[A-Z0-9]""")
         val leaked = sources.filterKeys { !engineSide.containsMatchIn(it) }.flatMap { (file, source) ->
             shown(source).filter { code.containsMatchIn(it.text) }.map { "$file:${it.line} ${it.text}" }
+        }
+        assertEquals(leaked.joinToString("\n"), 0, leaked.size)
+    }
+
+    /** 同一样东西全站只有一个叫法：能换的是「音色」，要补齐的是「必备资源」，配套的是「索引文件」。 */
+    @Test fun oneThingHasOneName() {
+        val old = Regex("我的模型|内置模型|本地模型|社区模型|模型源|基础模型|模型不完整|体检身份证|角色 ID：|检索索引|FP32 附图")
+        val leaked = sources.filterKeys { !engineSide.containsMatchIn(it) }.flatMap { (file, source) ->
+            shown(source).filter { old.containsMatchIn(it.text) }.map { "$file:${it.line} ${it.text}" }
         }
         assertEquals(leaked.joinToString("\n"), 0, leaked.size)
     }

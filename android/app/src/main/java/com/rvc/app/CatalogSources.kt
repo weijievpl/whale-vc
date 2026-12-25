@@ -16,7 +16,7 @@ import org.json.JSONObject
 object CatalogSources {
     const val PREF_KEY = "custom_catalog_sources_v1"
     const val MAX_CUSTOM = 8
-    const val DISCLAIMER = "自定义仓库内容由源维护者负责，请确保仅使用已获授权的音色模型"
+    const val DISCLAIMER = "自己添加的源由它的维护者负责，请只用获得授权的音色"
 
     data class Source(val url: String, val enabled: Boolean = true) {
         val label: String get() = labelOf(url)
@@ -43,7 +43,7 @@ object CatalogSources {
     }
 
     fun add(current: List<Source>, raw: String, officialUrl: String): Change {
-        val url = normalize(raw) ?: return Change(current, "地址无效：需公网 HTTPS（443 端口）且以 .json 结尾的目录地址")
+        val url = normalize(raw) ?: return Change(current, "地址无效：要 https 开头、.json 结尾、不带端口号的公开地址")
         if (url == normalize(officialUrl) || url == normalize(ModelHubNetwork.DEFAULT_GITHUB_CATALOG_URL)) {
             return Change(current, "官方源已默认启用，无需重复添加")
         }

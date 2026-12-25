@@ -75,6 +75,17 @@ class WorkshopAndScenesTest {
         assertTrue("有补静音就不报喜", page.contains("color = if (res.failedBlocks > 0) GlassPalette.WarnInk else GlassPalette.OkInk,"))
     }
 
+    /** T-138：时长和格式磁带卡上写着，结果卡不说第二遍；保存和分享并排一行。 */
+    @Test fun theResultCardSaysOnlyWhatTheReelDoesNot() {
+        val text = src("GlassOfflineConvert.kt")
+        val card = text.substringAfter("WhaleGroup(header = \"试听与导出\") {").substringBefore("WhaleGroup(header = \"转换设置\") {")
+        for (again in listOf("outputDurationSec", "WAV", "kHz")) assertFalse("磁带卡已经写了 $again", card.contains(again))
+        assertTrue("少了哪几段要说", card.contains("段没转成，已留空\".takeIf { res.failedBlocks > 0 }") && card.contains("\"只取了前 5 分钟\".takeIf { res.truncated }"))
+        assertTrue("内部的速度读数只给开发者", card.contains("x\".takeIf { developer }"))
+        assertEquals("听原声、听变声一行，保存、分享一行", listOf(2, 4), listOf(card.occurrences("Row(\n"), card.occurrences("modifier = Modifier.weight(1f),")))
+        assertFalse("输出格式改不了，不占一行设置", text.contains("\"输出格式\""))
+    }
+
     @Test fun reelIsAnHonestProgressBarNotAFakeWaveform() {
         val text = src("GlassOfflineConvert.kt")
         val reel = text.substringAfter("private fun WorkshopReel(").substringBefore("\n}\n")

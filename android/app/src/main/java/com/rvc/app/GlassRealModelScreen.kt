@@ -144,7 +144,7 @@ internal fun GlassRealModelScreen(
     var confirmCommunity by remember { mutableStateOf(false) }
     var communityImportJob by remember { mutableStateOf<Job?>(null) }
     var communityImporting by remember { mutableStateOf(false) }
-    var communityProgressText by remember { mutableStateOf("正在准备社区模型…") }
+    var communityProgressText by remember { mutableStateOf("正在准备…") }
     var communityProgressPercent by remember { mutableIntStateOf(0) }
 
     var githubInput by remember {
@@ -256,7 +256,7 @@ internal fun GlassRealModelScreen(
             catalogView = applied
             vm.setCustomCatalogIds(applied.origins.keys)
             customIssues = customs.mapNotNull { (source, r) -> r.error?.let { "${source.label}：$it" } } +
-                listOfNotNull(applied.droppedDuplicates.takeIf { it > 0 }?.let { "$it 个自定义条目与已有音色同 ID，已忽略" })
+                listOfNotNull(applied.droppedDuplicates.takeIf { it > 0 }?.let { "$it 个自定义音色和已有的重复，没有显示" })
             githubError = official.error
             githubLoading = false
         }
@@ -282,7 +282,7 @@ internal fun GlassRealModelScreen(
                 .getOrElse { ModelScopeCatalog.SearchResult(emptyList(), listOf(it.message ?: it.javaClass.simpleName)) }
             modelResults = result.models
             // 有结果就不说哪几条没读懂；一条都没有时才说为什么。
-            modelError = if (result.models.isNotEmpty()) null else result.issues.firstOrNull()?.let(PlainWords::reason) ?: "没有找到，换个词试试"
+            modelError = if (result.models.isNotEmpty()) null else result.issues.firstOrNull()?.let(PlainWords::reason) ?: "换个词试试。"
             modelLoading = false
         }
     }
@@ -320,7 +320,7 @@ internal fun GlassRealModelScreen(
         // 归属文件与目录标签已在安装事务里落盘（角色 ID 由显示名生成，不等于目录 ID）；这里只重扫并切过去。
         vm.refreshRoles().join()
         vm.setCurrentRole(id)
-        vm.postNotice("导入完成，在「我的模型」里")
+        vm.postNotice("导入完成，在「我的音色」里")
     }
     // 拿到目录或本地角色变化后对一次账：算「已安装」，并给老版本按显示名装下的内置角色回填归属 / 标签 / 参考基频。
     LaunchedEffect(githubEntries, roles) {
@@ -329,7 +329,7 @@ internal fun GlassRealModelScreen(
     LaunchedEffect(sourceTab) {
         showFilters = false
         if (sourceTab != 1) BuiltinPreviewPlayer.stop()
-        // 切到「内置模型」每次都拉新；首次打开音色库（停在「我的模型」）也静默拉一次，老用户的内置角色才能及时对账回填。
+        // 切到「内置音色」每次都拉新；首次打开音色库（停在「我的音色」）也静默拉一次，老用户的内置角色才能及时对账回填。
         if (sourceTab == 1 || githubEntries.isEmpty()) refreshBuiltInModels()
         // 【第二波 5a】首次进入魔搭自动搜一次；之后只有共用搜索词变了才在切入时重搜，否则保留上次结果。
         if (sourceTab == 2 && !modelLoading && ModelSearchPolicy.shouldAutoSearch(lastCommunityQuery, query)) searchModels()
@@ -419,7 +419,7 @@ internal fun GlassRealModelScreen(
         else -> communityCards.size
     }
     val sectionLabel = when (sourceTab) {
-        0 -> "本地模型"
+        0 -> "音色"
         1 -> "内置音色"
         else -> "搜索结果"
     }
@@ -495,9 +495,9 @@ internal fun GlassRealModelScreen(
                     } else if (visibleRoles.isEmpty()) {
                         fullSpan("mine-filtered-empty") {
                             ModelEmptyCard(
-                                if (libraryFilter == LibraryFilter.RECENT) "还没有最近使用的模型" else "没有符合条件的模型",
+                                if (libraryFilter == LibraryFilter.RECENT) "还没有最近用过的音色" else "没有符合条件的音色",
                                 if (libraryFilter == LibraryFilter.ALL || libraryFilter == LibraryFilter.RECENT) "换个搜索词试试。"
-                                else "导入的模型默认没有分类，点卡片右上角「更多」就能设置。",
+                                else "导入的音色默认没有分类，点卡片右上角的「更多」设置。",
                             )
                         }
                     }
@@ -509,24 +509,28 @@ internal fun GlassRealModelScreen(
                         ModelCoverCard(
                             title = displayName,
                             subtitle = when {
-                                missing != null -> "模型不完整：$missing"
+                                missing != null -> "文件不全"
                                 role.modelId in builtinRoleIds -> (listOf("内置") + tags).joinToString(" · ")
                                 tags.isNotEmpty() -> tags.joinToString(" · ")
-                                role.modelId.startsWith("disk:") -> "外部模型 · 已检测"
-                                else -> "本机导入 · 已检测"
+                                role.modelId.startsWith("disk:") -> "手机存储里的音色"
+                                else -> "本机导入"
                             },
                             selected = selected,
                             subtitleWarn = missing != null,
                             subtitleLines = 1,
                             onClick = {
                                 when {
-                                    missing != null -> vm.postNotice("该模型不完整：$missing，无法切换")
+                                    missing != null -> {
+                                        // 缺的是哪个文件只写进诊断报告；用户要知道的是怎么办。
+                                        RvcDiagnostics.record("音色 ${role.modelId} 文件不全：$missing")
+                                        vm.postNotice("这个音色文件不全，用不了。先删掉，再重新导入")
+                                    }
                                     selected -> showParams = true
                                     else -> vm.setCurrentRole(role.modelId)
                                 }
                             },
                             onClickLabel = when {
-                                missing != null -> "查看不可用原因"
+                                missing != null -> "查看原因"
                                 selected -> "打开音色参数"
                                 else -> "使用该音色"
                             },
@@ -537,7 +541,7 @@ internal fun GlassRealModelScreen(
                     }
                     gridItem("import-tile") { ImportModelTile(onClick = { showImportChooser = true }) }
                     fullSpan("mine-note") {
-                        Text("支持 RVC、Applio 的 .pth（可带 .index）和角色 ZIP。",
+                        Text("支持 RVC 和 Applio 训练的音色。",
                             color = GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro)
                     }
                 }
@@ -547,15 +551,15 @@ internal fun GlassRealModelScreen(
                         fullSpan("builtin-refresh") {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    githubError?.let { "刷新失败，显示上次的列表：$it" } ?: if (catalogOrigins.isEmpty()) "官方精选 · 共 ${githubEntries.size} 个音色"
-                                    else "官方精选 ${catalogView.officialCount} · 自定义源 ${catalogOrigins.size} 个音色",
+                                    githubError?.let { "刷新失败，显示上次的列表：$it" } ?: if (catalogOrigins.isEmpty()) "官方精选"
+                                    else "官方精选 ${catalogView.officialCount} 个 · 自定义源 ${catalogOrigins.size} 个",
                                     color = if (githubError != null) GlassPalette.WarnInk else GlassPalette.groupFooterInk(),
                                     fontSize = WhaleType.Micro,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
-                                ModelActionPill("模型源", onClick = { showSources = true })
+                                ModelActionPill("音色源", onClick = { showSources = true })
                                 ModelActionPill(if (githubLoading) "刷新中…" else "刷新", onClick = ::refreshBuiltInModels)
                             }
                         }
@@ -570,18 +574,18 @@ internal fun GlassRealModelScreen(
                         }
                     }
                     if (githubLoading && githubEntries.isEmpty()) {
-                        fullSpan("builtin-loading") { ModelEmptyCard("正在准备官方音色库…", "第一次打开需要联网读取目录。") }
+                        fullSpan("builtin-loading") { ModelEmptyCard("正在读取官方音色…", "第一次打开要联网。") }
                     }
                     if (!githubLoading && githubEntries.isEmpty()) {
                         fullSpan("builtin-empty") {
                             ModelSurfaceCard {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("官方音色库筹备中，敬请期待", color = GlassPalette.Ink, fontSize = WhaleType.Body, fontWeight = FontWeight(700))
-                                    Text(githubError ?: "暂时没有可用的精选音色，请稍后再试。",
+                                    Text("还没读到官方音色", color = GlassPalette.Ink, fontSize = WhaleType.Body, fontWeight = FontWeight(700))
+                                    Text(githubError ?: "稍后再刷新试试。",
                                         color = GlassPalette.Ink2, fontSize = WhaleType.Micro, maxLines = 3, overflow = TextOverflow.Ellipsis)
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         ModelActionPill("刷新", accent = true, onClick = ::refreshBuiltInModels)
-                                        ModelActionPill("模型源", onClick = { showSources = true })
+                                        ModelActionPill("音色源", onClick = { showSources = true })
                                     }
                                 }
                             }
@@ -645,22 +649,22 @@ internal fun GlassRealModelScreen(
                     }
                     if (githubEntries.isNotEmpty()) {
                         fullSpan("builtin-note") {
-                            Text("点封面下载，转换在本机完成；装好后点播放键就能实时试听。",
+                            Text("点封面下载，装好后点播放键试听。",
                                 color = GlassPalette.groupFooterInk(), fontSize = WhaleType.Micro)
                         }
                     }
                 }
                 else -> {
                     fullSpan("community-note") {
-                        Text("只检索 modelscope.cn 公开信息。开始下载前会要求确认模型来源与使用合规。",
+                        Text("搜到的是魔搭（modelscope.cn）上别人公开的模型，下载前请确认可以使用。",
                             color = GlassPalette.WarnInk, fontSize = WhaleType.Micro)
                     }
-                    modelError?.let { message -> fullSpan("community-error") { ModelEmptyCard("搜索状态", message) } }
+                    modelError?.let { message -> fullSpan("community-error") { ModelEmptyCard("这次没有搜到", message) } }
                     gridItems(communityCards, key = { "ms:${it.repoId}" }) { model ->
                         val title = model.displayName ?: model.name
                         ModelCoverCard(
                             title = title,
-                            subtitle = "${model.author ?: model.namespace} · 下载 ${model.downloads ?: 0}\n许可：${model.license ?: "未声明 · 需自行核验"}",
+                            subtitle = "${model.author ?: model.namespace} · 下载 ${model.downloads ?: 0}\n许可：${model.license ?: "没写明，请自己确认"}",
                             selected = false,
                             onClick = { openModel(model) },
                             onClickLabel = "查看仓库文件",
@@ -688,7 +692,7 @@ internal fun GlassRealModelScreen(
                             LibraryTaskPolicy.Kind.BUILTIN_DOWNLOAD -> {
                                 plazaCancelling = true
                                 plazaJob?.cancel()
-                                vm.postNotice("已取消下载，临时文件会自动清理")
+                                vm.postNotice("已取消下载")
                             }
                             LibraryTaskPolicy.Kind.COMMUNITY_IMPORT -> communityImportJob?.cancel()
                             LibraryTaskPolicy.Kind.LOCAL_IMPORT -> if (pthImportCancellable) vm.cancelPthImport()
@@ -716,8 +720,8 @@ internal fun GlassRealModelScreen(
 
     pthUri?.let { source ->
         WhaleDialog(
-            title = "关联可选 .index",
-            message = "模型：$pthName。选择同名索引文件，或跳过直接转换。",
+            title = "要一起选索引文件吗？",
+            message = "已选 $pthName。有同名的 .index 就一起选上，没有就跳过。",
             onDismissRequest = { pthUri = null },
             secondary = WhaleDialogAction("跳过") { vm.importPth(source, null, pthName); pthUri = null },
             primary = WhaleDialogAction("选择 .index") { indexPicker.launch(arrayOf("*/*")) },
@@ -726,8 +730,8 @@ internal fun GlassRealModelScreen(
     if (confirmCommunity) {
         // 【第四波 7b】统一弹窗：「取消」在左，「我已核验，开始导入」在右。
         WhaleDialog(
-            title = "社区模型合规确认",
-            message = "请自行确认模型权重及训练数据的来源、许可和用途符合当地法律及平台规则。ModelScope 的公开可见不代表自动获得再分发或商用授权。下载文件会受 HTTPS 主机、SHA-256 与 2 GiB 单文件上限保护。",
+            title = "下载前请确认",
+            message = "这是别人公开的模型。请确认它的来源、许可和你的用途都合规，包括训练用的声音。公开可见不等于可以转发或商用。",
             onDismissRequest = { confirmCommunity = false },
             secondary = WhaleDialogAction("取消") { confirmCommunity = false },
             primary = WhaleDialogAction("我已核验，开始导入") {
@@ -759,7 +763,7 @@ internal fun GlassRealModelScreen(
                                 },
                             )
                             val imported = result.imported
-                            vm.postNotice(result.error ?: "已导入，在「我的模型」里")
+                            vm.postNotice(result.error ?: "已导入，在「我的音色」里")
                             if (imported != null) {
                                 vm.refreshRoles().join()
                                 vm.setCurrentRole(imported.roleId)
@@ -928,10 +932,10 @@ private fun ModelScopeDetailDialog(
                     }
                 }
                 Text(model.description.orEmpty().ifBlank { "暂无简介" }, color = GlassPalette.Ink2, fontSize = WhaleType.Micro, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                Text("许可：${model.license ?: "未声明 · 需自行核验"}", color = GlassPalette.WarnInk, fontSize = WhaleType.Micro)
-                ModelInput(filter, onFilter, "筛选目录路径 / 文件名")
+                Text("许可：${model.license ?: "没写明，请自己确认"}", color = GlassPalette.WarnInk, fontSize = WhaleType.Micro)
+                ModelInput(filter, onFilter, "按文件名筛选")
                 if (loading) {
-                    Text("正在读取仓库文件…", color = GlassPalette.Ink2, fontSize = WhaleType.Micro)
+                    Text("正在读取文件列表…", color = GlassPalette.Ink2, fontSize = WhaleType.Micro)
                 } else {
                     val query = filter.trim().lowercase()
                     val visibleFiles = remember(files, query) {
@@ -977,16 +981,16 @@ private fun ModelScopeDetailDialog(
                 WhaleHairline()
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = selectedPth?.metadata?.path?.let { "已选 PTH：$it" } ?: "尚未选择 .pth",
+                        text = selectedPth?.metadata?.path?.let { "已选 $it" } ?: "还没有选 .pth",
                         color = GlassPalette.Ink2,
                         fontSize = WhaleType.Micro,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     selectedIndex?.metadata?.path?.let {
-                        Text("已关联 INDEX：$it", color = GlassPalette.Ink3, fontSize = WhaleType.Micro, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("索引 $it", color = GlassPalette.Ink3, fontSize = WhaleType.Micro, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    ModelActionPill("下载并导入${if (selectedIndex != null) " · 已关联 index" else ""}", accent = true, onClick = onImport)
+                    ModelActionPill("下载并导入${if (selectedIndex != null) "（含索引）" else ""}", accent = true, onClick = onImport)
                 }
             }
         }
@@ -995,7 +999,7 @@ private fun ModelScopeDetailDialog(
 
 @Composable
 private fun ModelSourceTabs(selected: Int, onSelect: (Int) -> Unit) {
-    WhaleSegmentedControl(listOf("我的模型", "内置模型", "魔搭社区"), selected, onSelect)
+    WhaleSegmentedControl(listOf("我的音色", "内置音色", "魔搭社区"), selected, onSelect)
 }
 
 /** 底部浮条自成一个重组范围：任务文字变了只重组这一条，上面的网格不动。 */
@@ -1023,14 +1027,14 @@ private fun ModelSurfaceCard(
     Column(modifier.fillMaxWidth().whaleGroupSurface().padding(BusHomeGeometry.CARD_PADDING_DP.dp), content = content)
 }
 
-/** 一个音色都没有时的第一步：先去装内置音色，或用下面的「导入模型」装自己的。 */
+/** 一个音色都没有时的第一步：先去装内置音色，或用下面的「导入音色」装自己的。 */
 @Composable
 private fun FirstVoiceCard(onBrowse: () -> Unit) {
     ModelSurfaceCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("添加第一个音色", color = GlassPalette.Ink, fontSize = WhaleType.Headline, fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG))
-                Text("可以先装一个内置音色，也可以导入自己的 .pth 或 .zip，转换在本机完成。", color = GlassPalette.Ink2, fontSize = WhaleType.Callout)
+                Text("先装一个内置音色，或者导入自己的 .pth、.zip。", color = GlassPalette.Ink2, fontSize = WhaleType.Callout)
             }
             AstraArtwork(AstraArt.Jelly, Modifier.width(112.dp).height(96.dp), plate = false)
         }
@@ -1055,19 +1059,4 @@ private fun ModelInput(value: String, onValue: (String) -> Unit, hint: String, m
         .clip(WhaleRadius.Small).background(GlassPalette.SurfaceAlt).border(1.dp, GlassPalette.LineStrong, WhaleRadius.Small)
         .padding(horizontal = 12.dp, vertical = 12.dp), singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(color = GlassPalette.Ink, fontSize = WhaleType.Caption),
         decorationBox = { inner -> Box { if (value.isEmpty()) Text(hint, color = GlassPalette.Ink3, fontSize = WhaleType.Caption); inner() } })
-}
-
-@Composable
-private fun UniversalEntryCard(entry: UniversalVoiceCatalog.UniversalVoiceEntry, installed: Boolean, onInstall: () -> Unit) {
-    ModelSurfaceCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(entry.name, color = GlassPalette.Ink, fontSize = WhaleType.Body, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${entry.license} · ${entry.sampleRate / 1000} kHz · ${(entry.pth.size / 1048576).coerceAtLeast(1)} MB${if (entry.index != null) " + index" else ""}",
-                    color = GlassPalette.Ink2, fontSize = WhaleType.Micro)
-                entry.attribution?.let { Text(it, color = GlassPalette.Ink3, fontSize = WhaleType.Micro, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-            }
-            ModelActionPill(if (installed) "已安装" else "下载并转换", accent = !installed, onClick = onInstall)
-        }
-    }
 }
