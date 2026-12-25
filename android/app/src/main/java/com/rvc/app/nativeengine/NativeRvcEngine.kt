@@ -741,6 +741,8 @@ class NativeRvcEngine(
     private val monoLagMedianScratch = LongArray(30)
     @Volatile var dropped = 0L; private set
     @Volatile var gated = 0L; private set
+    /** T-140：[gated] 里因为「只剩房间底噪」而跳过的块。 */
+    @Volatile var gatedRoom = 0L; private set
     /** T-108 N2：后端标签只认放置证据（NPU / NPU+CPU / CPU），不再在建会话或 run 成功后宣称 QNN。 */
     @Volatile var backendInUse: String = "CPU"; private set
     /** T-116：实际在出声的生成器精度；末级 FP32 候选装好才是 LIVE_TAIL19，完整的基础图块写进输出环后回到 QDQ。 */
@@ -996,6 +998,10 @@ class NativeRvcEngine(
     private val floatResampler = FloatResampler()
     private val streamMel = NativeMel.Sliding()
     private val speechGate = NativeSpeechGate(SR / 200, GATE_HOLD)
+    /** T-140：停顿里只剩平稳底噪时也不推理。转换文件时不用：那里要的是原样，不是省电。 */
+    private val roomGate = if (config.purpose == GeneratorPurpose.LIVE) RoomToneGate(config.tier.block, config.tier.ahead) else null
+    /** T-140：刚从底噪跳过里醒来，下一块开头要淡入（合成线程独占）。 */
+    private var wakingFromRoom = false
     private val blockOrder = NativeBlockOrder()
     /** 审查 B07：合成线程独占，输出 / 尾巴 / 上一块写进复用缓冲（onOutput 同步拷走后才进入下一块）。 */
     private val sola = NativeSola(reuseBuffers = true)
@@ -1139,6 +1145,7 @@ class NativeRvcEngine(
             prosody = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_PROSODY, true),
             transientGuard = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_TRANSIENT, true),
             envelopeSmooth = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_ENVELOPE_SMOOTH, false),
+            roomGate = prefs.getBoolean(com.rvc.app.audio.AcousticTuning.KEY_ROOM_GATE, true),
         )
     }
 
@@ -1520,6 +1527,7 @@ class NativeRvcEngine(
             phaseCarry.reset()
             sola.reset()
             speechGate.reset()
+            roomGate?.reset()
             // T-110 P1-3：启动途中已经停机就不再拉起来，由下面的 catch 统一收尾。
             if (routes.isStopping) throw NativeEngineException("启动已取消")
             running = true
@@ -1869,12 +1877,21 @@ class NativeRvcEngine(
                 // 审查 B07：闭包内只用长度 adv，不再引用调用方的 hop 数组（submitHop 返回后调用方即可复写它）。
                 val decision = speechGate.inspect(win48, adv, config.gateDb)
                 val zeroTail = decision == NativeSpeechGate.Decision.TAIL && hasZeroTail(win48, adv, XF + config.tier.ahead * UPP)
+                // T-140：每块都听，才跟得上房间底噪的变化。
+                val roomOnly = acoustic.roomGate && roomGate?.hear(win48, adv) == true
                 if (decision == NativeSpeechGate.Decision.QUIET || zeroTail) {
                     gated++
                     // 【声学 A2】静音块不进 F0：下一块不再承接旧窗口的 F0。
                     f0Refiner.invalidate()
                     if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "native 块#$id 静音（${"%.0f".format(speechGate.peakDb)}dB < ${config.gateDb}）跳过推理 gate=$decision zeroTail=$zeroTail")
                     emitSilence(block, tAvail, t0, id, tSubmitMono, clockSkewMs, AudioTimelineTelemetry.GATE_QUIET)
+                    return@execute
+                }
+                if (roomOnly) {
+                    gated++
+                    gatedRoom++
+                    f0Refiner.invalidate()
+                    emitSilence(block, tAvail, t0, id, tSubmitMono, clockSkewMs, AudioTimelineTelemetry.GATE_ROOM)
                     return@execute
                 }
                 val tH = System.nanoTime()
@@ -2367,6 +2384,11 @@ class NativeRvcEngine(
         }
         prevTail = spliced.nextTail
         val output = spliced.pcm
+        // T-140：前面是零，这一块开头是底噪，直接接上会有一点「咔」。
+        if (wakingFromRoom) {
+            wakingFromRoom = false
+            if (tail == null) NativeSola.fadeInFromSilence(output, NativeSola.SILENCE_FADE_SAMPLES)
+        }
         // T-133：滑杆在 0 且上一块也没偏移时完全跳过，输出与没有这个功能时逐点相同。
         val formant = formantSt != 0f || formantShifter.active
         // T-116 P2-A4：先把本块自己的声音走完全部后级，再和旧角色的成品尾音淡化——旧尾音不会再过一遍增益 / C3 / 机架。
@@ -2427,12 +2449,15 @@ class NativeRvcEngine(
                 try {
                     if (!running) return@execute
                     val t1 = System.nanoTime()
+                    // T-140：底噪收得慢一点（整段 50 ms 尾巴都用上），听不出是突然断的。
+                    val room = gateCode == AudioTimelineTelemetry.GATE_ROOM
                     val output = NativeSola.fadeOutToSilence(
                         previousTail = prevTail,
                         outputSamples = config.tier.blockSamples,
-                        fadeSamples = NativeSola.SILENCE_FADE_SAMPLES,
+                        fadeSamples = if (room) XF else NativeSola.SILENCE_FADE_SAMPLES,
                         into = silenceBuf,
                     )
+                    wakingFromRoom = room
                     prevTail = null
                     sola.reset()
                     formantShifter.reset()

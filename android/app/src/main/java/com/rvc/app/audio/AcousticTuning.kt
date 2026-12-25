@@ -54,6 +54,9 @@ object AcousticTuning {
     /** T-134 ①：清辅音与呼吸的高频换成说话人自己的（实验，默认关），下一块生效。 */
     const val KEY_UVB = "acoustic_uvb"
 
+    /** T-140 #13：停顿里只剩平稳底噪时不跑模型（关 = 只有安静到几乎没声音才停）。 */
+    const val KEY_ROOM_GATE = "acoustic_room_gate"
+
     const val FCPE_THRESHOLD_STRICT = 0.02f
     const val FCPE_THRESHOLD_LEGACY = 0.006f
 
@@ -73,6 +76,8 @@ object AcousticTuning {
         val transientGuard: Boolean = true,
         /** T-107 A2：dB 域平滑包络增益（默认关；只在 A4 对齐开启时生效）。 */
         val envelopeSmooth: Boolean = false,
+        /** T-140 #13：认出平稳底噪就不推理。 */
+        val roomGate: Boolean = true,
     ) {
         val fcpeThreshold: Float get() = if (fcpeStrict) FCPE_THRESHOLD_STRICT else FCPE_THRESHOLD_LEGACY
     }
@@ -124,6 +129,7 @@ object AcousticTuning {
         if (hotPath.isNotBlank()) append(" | 数值热路径=").append(hotPath)
         if (longContext.isNotBlank()) append(" | 高音质档=").append(longContext)
         if (uvb.isNotBlank()) append(" | 辅音用真声=").append(uvb)
+        append(" | 底噪停算=").append(if (switches.roomGate) "开" else "关（对照）")
     }
 
     /** 滑杆与自动补偿可以同时有，报告里分开写。 */

@@ -218,7 +218,8 @@ import xml.etree.ElementTree as ET
 # T-138 bus, rack and channel drawer: say each status once, plain self-test results, home dial keeps pitches beyond +-12 (+4 = 2545); only increase.
 # Settings on a diet (T-138): finished resources fold into one row, NPU buttons need an NPU, raw readouts and internal codes stay with developers (+5 = 2550); only increase.
 # T-138 PR 4: library, workshop, dialogs and first-run page in plain words with one name per thing (+4 = 2554); only increase.
-DEFAULT_MIN_TESTS = 2554
+# T-140 #13 room tone gate: steady noise is learned and skipped, onsets are inferred, telemetry and engine guards (+11 = 2565); only increase.
+DEFAULT_MIN_TESTS = 2565
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

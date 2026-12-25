@@ -261,6 +261,11 @@ class AudioTimelineTelemetry(
         val playback: PlaybackStats,
         val capture: CaptureStats,
         val recentBlocks: List<BlockSample>,
+        /** T-140：[quietBlocksRecorded] 里只剩平稳底噪的那些。 */
+        val roomBlocksRecorded: Long = 0L,
+        /** T-140：停顿之后第一块从录满到送出用了多久；醒得慢会在这里看出来。 */
+        val wakeLagMs: Percentiles? = null,
+        val wakeBlocks: Int = 0,
     )
 
     @Volatile var enabled: Boolean = true
@@ -273,6 +278,7 @@ class AudioTimelineTelemetry(
     private var totalBlocks = 0L
     private var speechBlocks = 0L
     private var quietBlocks = 0L
+    private var roomBlocks = 0L
     private var errorBlocks = 0L
     private var overBudgetBlocks = 0L
 
@@ -357,6 +363,7 @@ class AudioTimelineTelemetry(
             totalBlocks = 0L
             speechBlocks = 0L
             quietBlocks = 0L
+            roomBlocks = 0L
             errorBlocks = 0L
             overBudgetBlocks = 0L
         }
@@ -459,6 +466,10 @@ class AudioTimelineTelemetry(
             totalBlocks++
             when (gateCode) {
                 GATE_QUIET -> quietBlocks++
+                GATE_ROOM -> {
+                    quietBlocks++
+                    roomBlocks++
+                }
                 GATE_ERROR -> errorBlocks++
                 else -> {
                     speechBlocks++
@@ -579,12 +590,14 @@ class AudioTimelineTelemetry(
         val tot: Long
         val sp: Long
         val qt: Long
+        val room: Long
         val err: Long
         val over: Long
         synchronized(blockLock) {
             tot = totalBlocks
             sp = speechBlocks
             qt = quietBlocks
+            room = roomBlocks
             err = errorBlocks
             over = overBudgetBlocks
             val n = retainedCount
@@ -599,6 +612,8 @@ class AudioTimelineTelemetry(
         val capture = readCapture()
 
         val speechSamples = blocks.filter { it.gateCode == GATE_ACTIVE || it.gateCode == GATE_TAIL }
+        val waking = blocks.indices.filter { i -> i > 0 && isSkipped(blocks[i - 1].gateCode) && isSpoken(blocks[i].gateCode) }
+            .map { blocks[it].monotonicLagMs.toDouble() }
         val limit = recentLimit.coerceAtLeast(0)
         val recent = if (limit == 0 || blocks.isEmpty()) emptyList() else blocks.takeLast(limit)
 
@@ -626,6 +641,9 @@ class AudioTimelineTelemetry(
             playback = playback,
             capture = capture,
             recentBlocks = recent,
+            roomBlocksRecorded = room,
+            wakeLagMs = percentiles(waking),
+            wakeBlocks = waking.size,
         )
     }
 
@@ -636,6 +654,25 @@ class AudioTimelineTelemetry(
         val work = s.workMs?.let { fmt1(it.p50) + "/" + fmt1(it.p95) + "ms" } ?: "未测"
         return "块=${s.speechBlocksRecorded}声/${s.quietBlocksRecorded}静 超预算=${s.overBudgetBlocksRecorded} " +
             "work p50/p95=$work 播放欠载=${s.playback.ringUnderruns}"
+    }
+
+    /** T-140：停顿里少跑了多少推理。省下的时间按推理块的中位用时估算，不是实测功耗。 */
+    private fun savedLine(s: Summary): String {
+        val total = s.speechBlocksRecorded + s.quietBlocksRecorded
+        if (total == 0L) return "未测"
+        val sb = StringBuilder(160)
+        sb.append("跳过 ").append(s.quietBlocksRecorded).append('/').append(total)
+            .append(" 块（").append(fmt1(s.quietBlocksRecorded * 100.0 / total)).append("%），其中只剩平稳底噪的 ").append(s.roomBlocksRecorded).append(" 块")
+        val work = s.workMs
+        if (work != null) sb.append(" | 按每块 ").append(fmt1(work.p50)).append("ms 估算少算 ").append(fmt1(s.quietBlocksRecorded * work.p50 / 1000)).append(" 秒")
+        val wake = s.wakeLagMs
+        if (wake != null) {
+            sb.append(" | 停顿后第一块 lag p50/p95=").append(fmt1(wake.p50)).append('/').append(fmt1(wake.p95)).append("ms（").append(s.wakeBlocks).append(" 次")
+            val all = s.monotonicLagMs
+            if (all != null) sb.append("，全部语音块 ").append(fmt1(all.p50)).append('/').append(fmt1(all.p95)).append("ms")
+            sb.append('）')
+        }
+        return sb.toString()
     }
 
     fun formatMarkdownReport(recentLimit: Int = 24): String {
@@ -703,6 +740,7 @@ class AudioTimelineTelemetry(
                 .append(", 静音门控=").append(s.quietBlocksRecorded)
                 .append(", 异常=").append(s.errorBlocksRecorded)
                 .append(", 环内保留=").append(s.retainedBlocks).append('/').append(capacity).append("）\n")
+            sb.append("- 停顿省算: ").append(savedLine(s)).append('\n')
             sb.append("- 超预算块: ").append(s.overBudgetBlocksRecorded)
                 .append('/').append(s.speechBlocksRecorded)
                 .append(" (").append(fmt1(overPct)).append("%)\n")
@@ -792,6 +830,11 @@ class AudioTimelineTelemetry(
         const val GATE_TAIL = 1
         const val GATE_QUIET = 2
         const val GATE_ERROR = 3
+        /** T-140：只剩平稳底噪，没有推理。 */
+        const val GATE_ROOM = 4
+
+        private fun isSkipped(code: Int) = code == GATE_QUIET || code == GATE_ROOM
+        private fun isSpoken(code: Int) = code == GATE_ACTIVE || code == GATE_TAIL
 
         /** Process-local shared instance used by NativeRvcEngine, AppAudioPreview, and Settings export. */
         val shared = AudioTimelineTelemetry()
@@ -801,6 +844,7 @@ class AudioTimelineTelemetry(
             GATE_TAIL -> "TAIL"
             GATE_QUIET -> "QUIET"
             GATE_ERROR -> "ERR"
+            GATE_ROOM -> "ROOM"
             else -> "?"
         }
 
