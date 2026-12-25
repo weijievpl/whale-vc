@@ -292,7 +292,7 @@ fun GlassSettingsScreen(
                         SkinCard("clay", "哑光", skin, vm::setGlassSkin)
                     }
                     // 材质档自动定。只有卡片变成纯色时才说一句为什么；其余几档看上去就是选的那种，只有开发者需要知道。
-                    if (developerUnlocked || GlassPalette.material.tier == MaterialTier.LOW) {
+                    if (developerUnlocked || GlassPalette.flatMaterial()) {
                         Text(MaterialTierPolicy.caption(GlassPalette.material), Modifier.padding(horizontal = 4.dp), fontSize = WhaleType.Caption, color = GlassPalette.groupFooterInk())
                     }
                 }
