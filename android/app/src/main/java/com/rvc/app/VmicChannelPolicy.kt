@@ -38,7 +38,7 @@ object VmicChannelPolicy {
         rootAvailable: Boolean,
     ): Headline = when {
         mode == InjectMode.NORMAL -> Headline("仅本机试听", "不接管其他 App 的麦克风，对方会听到原声", Tone.OFF, showMainSwitch = false)
-        injectOpening -> Headline("正在建立通道…", if (mode == InjectMode.ROOT) "Root" else "Shizuku", Tone.BUSY, showMainSwitch = true)
+        injectOpening -> Headline(BusStatusProjection.INJECT_OPENING_PROGRESS, if (mode == InjectMode.ROOT) "Root" else "Shizuku", Tone.BUSY, showMainSwitch = true)
         injectRunning && liveTargets.isNotEmpty() -> Headline("正在接管", liveTargets.joinToString(" / "), Tone.LIVE, showMainSwitch = true)
         injectRunning && injectAuto -> Headline("待命", "目标 App 开麦时自动接管", Tone.READY, showMainSwitch = true)
         injectRunning -> Headline("已接管麦克风", "所有录音都会听到变声后的声音", Tone.LIVE, showMainSwitch = true)
@@ -47,7 +47,7 @@ object VmicChannelPolicy {
         else -> Headline("未启用", "打开后，其他 App 会听到变声后的声音", Tone.OFF, showMainSwitch = true)
     }
 
-    /** 按需注入只在真的会注入时出现。 */
+    /** 「按需接管」只在真的会接管时出现。 */
     fun showOnDemand(mode: InjectMode): Boolean = mode == InjectMode.SHIZUKU || mode == InjectMode.ROOT
 
     /** 防断麦底噪只有 Root 通道需要：Shizuku 通道已由 shell 服务内置微底噪。 */
@@ -84,8 +84,8 @@ object VmicChannelPolicy {
         add(DetailRow("Root 权限", rootLabel(rootType), warn = mode == InjectMode.ROOT && !rootAvailable(rootType)))
         add(DetailRow("Shizuku", if (shizukuGranted) "已授权" else "未授权", warn = mode == InjectMode.SHIZUKU && !shizukuGranted))
         add(DetailRow("变声引擎", if (engineRunning) "运行中" else "未运行"))
-        add(DetailRow("性能核心", performanceLabel(adpfActive, engineRunning)))
         if (developer) {
+            add(DetailRow("性能核心", performanceLabel(adpfActive, engineRunning)))
             add(DetailRow("音频策略", if (policyRegistered) "已注册" else "未注册"))
             add(DetailRow("可用采集源", captureSources?.let { "$it 路" } ?: "读取中"))
             add(DetailRow("系统注入端点", injectEndpoints?.let { "$it 路" } ?: "读取中"))

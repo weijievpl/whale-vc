@@ -61,32 +61,30 @@ internal object ShizukuSelfTestPolicy {
         val errorOk = st.bound && (st.error.isBlank() || st.error == "none")
         val ringOk = st.bound && st.outRingMs in 0..MAX_HEALTHY_OUT_RING_MS
 
-        val checks = listOf(serviceOk, policyOk, errorOk, ringOk)
-        val passed = checks.count { it }
-        val phaseLabel = when (st.phase) {
-            "ARMED" -> "ARMED 待命（目标 App 开麦自动接管）"
-            "LIVE" -> "LIVE 实时注入中"
-            else -> st.phase
-        }
-        val trackLabel = if (st.trackWay.isNotBlank()) " · 轨道 ${st.trackWay}" else ""
-        val lines = buildList {
-            add("Shizuku 免 Root 通道健康核验")
-            add(if (serviceOk) "✅ Shizuku 注入进程 (uid=2000)：已连接且运行中" else "❌ Shizuku 注入进程：未连接或未运行（${st.error}）")
-            add(if (policyOk) "✅ AudioPolicy 虚拟麦路由：$phaseLabel（覆盖 $coveredTargets 类$trackLabel）" else "❌ AudioPolicy 虚拟麦路由：未就绪（phase=${st.phase}，覆盖 $coveredTargets 类）")
-            add(if (errorOk) "✅ 通道异常检测：无错误" else "❌ 通道异常检测：${st.error}")
-            add(if (ringOk) "✅ 注入环缓冲：${st.outRingMs} ms（低延迟健康）" else "❌ 注入环缓冲异常：${st.outRingMs} ms")
-            add("ℹ 防自激隔离已排除本应用自身（不录回自身测试音），请切微信/语音软件开麦实测变声。")
-            add("通过 $passed/4 项")
-        }
+        val passed = listOf(serviceOk, policyOk, errorOk, ringOk).count { it }
+        // 只列没通过的，说人话；状态原文由调用方留给诊断报告。
+        val problems = listOfNotNull(
+            when {
+                !st.bound -> "没连上 Shizuku"
+                !st.running -> "通道没有在运行"
+                !policyOk -> "通道还没接好"
+                else -> null
+            },
+            "运行中报过错".takeIf { st.bound && !errorOk },
+            (if (st.outRingMs < 0) "读不到延迟" else "延迟偏高").takeIf { st.bound && !ringOk },
+        )
+        val remedy = if (st.bound) "关掉上面的主开关再打开，然后重新检测" else "看看 Shizuku 是不是还开着，然后重新检测"
+        // 卡在哪一步，按步骤的先后算，不按通过了几项算：路由没接好就该标「接好通道」，不该标到延迟上。
         val visibleStage = when {
-            passed == 0 -> 0
-            passed == 4 -> 3
-            else -> passed.coerceIn(1, 2)
+            !serviceOk -> 0
+            !policyOk || !errorOk -> 1
+            !ringOk -> 2
+            else -> 3
         }
         return SelfTestReport(
             passCount = passed,
             totalCount = 4,
-            summary = lines.joinToString("\n"),
+            summary = if (problems.isEmpty()) "四项都正常" else problems.joinToString("，") + "。" + remedy,
             stageReached = visibleStage,
         )
     }

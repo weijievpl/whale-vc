@@ -180,7 +180,7 @@ private fun VmicSheetBody(vm: RvcViewModel) {
             Column(Modifier.fillMaxWidth().whaleGroupSurface().padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp)) {
                 if (showOnDemand) {
                     VmicSwitchRow(
-                        title = "按需注入",
+                        title = "按需接管",
                         note = VmicChannelPolicy.onDemandNote(injectAuto),
                         checked = injectAuto,
                         onChange = { vm.setInjectAuto(it) },
@@ -192,7 +192,7 @@ private fun VmicSheetBody(vm: RvcViewModel) {
                 if (showComfort) {
                     VmicSwitchRow(
                         title = "防断麦底噪",
-                        note = "静音时垫入极低底噪，避免被判为断麦",
+                        note = "静音时垫一点听不见的底噪，免得被当成断麦",
                         checked = injectComfort,
                         onChange = { vm.setInjectComfort(it) },
                     )

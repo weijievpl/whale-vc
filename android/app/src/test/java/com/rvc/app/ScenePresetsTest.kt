@@ -48,7 +48,11 @@ class ScenePresetsTest {
     @Test
     fun copyIsHonestAboutWhatTheRackCanDo() {
         for (id in listOf(Id.ELDER, Id.CHILD)) {
-            assertTrue("$id 写明年龄感主要来自模型本身", preset(id).subtitle.contains("主要来自模型本身"))
+            assertTrue("$id 写明年龄感主要靠音色本身", preset(id).subtitle.contains("年龄感主要靠音色本身"))
+        }
+        for (p in EchidnaRackPresets.all) {
+            assertTrue("${p.id} 说人话，不写频率和比例：${p.title} ${p.subtitle}", PlainWords.isPlain(p.title) && PlainWords.isPlain(p.subtitle) && p.subtitle.none { it.isDigit() })
+            assertTrue("${p.id} 一行写得下", p.subtitle.length <= 20)
         }
         for (p in EchidnaRackPresets.scenes) assertTrue("${p.id} 写明作用在变声前 / 后", p.subtitle.contains("变声"))
         assertEquals("建议：移调 +8~+16 半音 · 检索 0.50 · 保护 0.40 · 包络 0.30", preset(Id.M2F).voice!!.summary())
@@ -67,7 +71,7 @@ class ScenePresetsTest {
     fun presetsApplyInOneShotAndVoiceHintsNeedAnExplicitTap() {
         val vm = src("RvcViewModel.kt")
         val preset = vm.substringAfter("fun applyRackPreset(preset: EchidnaRackPresets.Preset) {").substringBefore("\n    }\n")
-        assertTrue("预设经校验后整台写入，直通预设关掉总开关",
+        assertTrue("预设经校验后整台写入，「不加效果」关掉总开关",
             preset.contains("writeRack(EchidnaRackPresets.safeParams(preset).copy(masterEnabled = preset.id != EchidnaRackPresets.Id.BYPASS))"))
         assertFalse("套用机架预设不碰音色参数", preset.contains("setDebug"))
         val apply = vm.substringAfter("private fun writeRack(p: EchidnaRack.Params) {").substringBefore("\n    }\n")

@@ -147,7 +147,7 @@ class ModelPassportTest {
             assertNull(dial.idleReason(voice(full)))
         }
         val bare = voice(full.copy(pitched = false, indexVectors = 0))
-        assertEquals(listOf("模型没有音高", "没有检索索引", null), VoiceDial.entries.map { it.idleReason(bare) })
+        assertEquals(listOf("这个音色没有音高", "没有索引文件", null), VoiceDial.entries.map { it.idleReason(bare) })
         assertEquals("音量比 80%", BusHomeCopy.paramsLine(null, null, .8f))
         assertEquals("音调 +2 · 音量比 80%", BusHomeCopy.paramsLine(2, null, .8f))
     }

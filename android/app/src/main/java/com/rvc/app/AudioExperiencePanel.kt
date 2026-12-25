@@ -334,7 +334,7 @@ private fun DenoiseCard(control: DenoiseControl, scope: CoroutineScope, onMessag
             if (state.offersDownload) {
                 WhaleButton(
                     if (state.percent == null) "下载" else "下载中",
-                    onClick = { control.download { onMessage("模型下载失败，请重试") } },
+                    onClick = { control.download { onMessage("降噪模型没能下载，请重试") } },
                     tier = WhaleButtonTier.SMALL,
                     style = WhaleButtonStyle.TONAL,
                     enabled = state.percent == null,
@@ -352,14 +352,14 @@ private fun DenoiseCard(control: DenoiseControl, scope: CoroutineScope, onMessag
         WhaleHairline()
         PanelSwitchRow(
             title = "尾音收口",
-            note = "一句话说完就收到全静音，不拖电音尾巴",
+            note = "说完就收干净，不拖电音尾巴",
             on = state.tailGate,
             onChange = control::setTailGate,
         )
         WhaleHairline()
         PanelSwitchRow(
             title = UserFacingLabels.audioModuleTitle("Silero VAD"),
-            note = if (vadModel != null) "只在说话时开麦" else "未下载模型时按音量判断",
+            note = if (vadModel != null) "只在说话时开麦" else "还没下载检测模型，先按音量判断",
             on = vadOn,
             onChange = { enabled ->
                 vadOn = enabled
@@ -373,7 +373,7 @@ private fun DenoiseCard(control: DenoiseControl, scope: CoroutineScope, onMessag
             val amount = if (ambient > 0f) "${(ambient * 100f).roundToInt()}%" else "关"
             // 环境音就是被降噪去掉的那部分，关掉降噪就没有可留的。
             val usable = state.level != DenoiseLevel.OFF
-            WhaleParamLine(name, amount, note = if (usable) "推荐 8%–15%，拖到最左关闭" else "打开降噪后才有可留的环境音")
+            WhaleParamLine(name, amount, note = if (usable) "推荐 8%–15%" else "先打开降噪")
             WhaleSlider(
                 label = name,
                 value = ambient,
@@ -418,7 +418,7 @@ private fun CalibrationCard(
                     result.onSuccess { profile ->
                         roleProfile = profile
                         targetHz = profile.trustedHz()
-                        onMessage("模型参考音 ${"%.0f".format(profile.refF0Hz)} Hz 已保存")
+                        onMessage("参考音已保存：${"%.0f".format(profile.refF0Hz)} Hz")
                     }.onFailure { onMessage("参考音提取失败：${PlainWords.why(it)}") }
                 }
             }
@@ -458,11 +458,11 @@ private fun CalibrationCard(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PanelLabel(
                 "目标音高",
-                roleProfile?.let { "模型参考音 ${"%.0f".format(it.refF0Hz)} Hz" } ?: "模型参考音 · 未设置（可选）",
+                roleProfile?.let { "这个音色的参考音 ${"%.0f".format(it.refF0Hz)} Hz" } ?: "这个音色还没有参考音（可选）",
                 Modifier.weight(1f),
             )
             WhaleButton(
-                if (roleDir != null) "导入参考音" else "先选模型",
+                if (roleDir != null) "导入参考音" else "先选音色",
                 onClick = { referencePicker.launch(arrayOf("audio/*", "video/*")) },
                 tier = WhaleButtonTier.SMALL,
                 style = WhaleButtonStyle.PLAIN,

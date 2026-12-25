@@ -37,7 +37,7 @@ class NoticePolicyTest {
         assertEquals(NoticeTone.SUCCESS, NoticePolicy.classify("模型导入完成，可在我的模型中使用"))
         assertEquals(NoticeTone.SUCCESS, NoticePolicy.classify("头像已更新：派蒙"))
         assertEquals(NoticeTone.SUCCESS, NoticePolicy.classify("遥测报告已复制到剪贴板并生成 Markdown 分享文件"))
-        assertEquals(NoticeTone.INFO, NoticePolicy.classify("正在建立注入通道…"))
+        assertEquals(NoticeTone.INFO, NoticePolicy.classify(BusStatusProjection.INJECT_OPENING_PROGRESS))
         assertEquals(NoticeTone.INFO, NoticePolicy.classify("已切到后台：变声注入继续运行（前台服务常驻）"))
         assertEquals(NoticeTone.INFO, NoticePolicy.classify("   "))
     }

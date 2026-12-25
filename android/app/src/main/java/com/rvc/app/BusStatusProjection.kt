@@ -9,13 +9,11 @@ import com.rvc.app.ui.design.WhaleStatusPillPolicy
 import com.rvc.app.ui.design.WhaleTone
 
 /**
- * Honest UI status and latency-metric projection policy (PR-A).
+ * 首页与页头的状态、延迟读数怎么说（纯 JVM，可单测）。
  *
- * Guarantees:
- * - Normal earback-only preview ([InjectMode.NORMAL]) is projected as healthy/calm, never red/orange fault.
- * - Unmeasured metrics are explicitly rendered as "未测" (never "流畅" before real blocks arrive,
- *   and never displaying bogus negative lag values).
- * - Latency口径 is explicit: single-block processing vs block budget vs queue lag p50 vs output ring buffer.
+ * - 仅试听（[InjectMode.NORMAL]）是正常状态，不标红；
+ * - 没量到就写「未测」，量到之前不说「流畅」，也不显示负数；
+ * - 一件事只说一遍：主卡说开没开，页头胶囊说通道，链路卡只报跑得顺不顺和图标说不了的事。
  */
 object BusStatusProjection {
     data class ChannelPill(
@@ -43,8 +41,11 @@ object BusStatusProjection {
         DANGER(WhaleTone.DANGER),
     }
 
+    /** 四个节点下面的小字；空着就是没有要补充的。麦克风没有可补充的，不占一格。 */
+    data class StationNotes(val rack: String, val voice: String, val channel: String)
+
     /**
-     * 实时延迟卡的内容。【T-111】数值与名称拆开（[singleBlockValue] 等），首页按等分读数排版；
+     * 延迟明细的内容。【T-111】数值与名称拆开（[singleBlockValue] 等），首页按等分读数排版；
      * 整句形式（[singleBlockText] 等）给读屏用，口径与屏幕上完全一致。
      */
     data class LatencyView(
@@ -55,10 +56,15 @@ object BusStatusProjection {
         val budgetValue: String,
         val bufferNoteText: String,
     ) {
-        val singleBlockText: String get() = "单块处理 $singleBlockValue"
-        val queueLagText: String get() = "队列滞后 p50 $queueLagValue"
-        val budgetText: String get() = "块预算 $budgetValue"
+        val singleBlockText: String get() = "$WORK_LABEL $singleBlockValue"
+        val queueLagText: String get() = "$LAG_LABEL $queueLagValue"
+        val budgetText: String get() = "$BLOCK_LABEL $budgetValue"
     }
+
+    /** 声音一段一段地变：每段多长、变一段要多久、从这一段录满到送出去要多久（最近 30 段的中位数）。 */
+    const val BLOCK_LABEL = "每段时长"
+    const val WORK_LABEL = "处理用时"
+    const val LAG_LABEL = "录满到送出"
 
     /** 没有真实测量值时一律写「未测」，绝不显示 0 或负数。 */
     private const val UNMEASURED = "未测"
@@ -76,11 +82,14 @@ object BusStatusProjection {
         hasTargets: Boolean,
     ): Boolean = running && injectMode != InjectMode.NORMAL && (!injectRunning || !hasTargets)
 
-    const val INJECT_OPENING_PROGRESS = "正在建立注入通道…"
+    const val INJECT_OPENING_PROGRESS = "正在打开通道…"
+
+    /** 开着变声，其他 App 却听不到：通道没打开，或者没有要接管的录音。 */
+    const val CHANNEL_DOWN = "通道没接通"
 
     /**
      * 【第一波 1b】首页 Hero 的页内进度（显示在示波器标签处）：变声引擎启动期优先，
-     * 其次是正在建立注入通道；都没有则返回 null，示波器标签回到常规模式文案。
+     * 其次是正在打开通道；都没有则返回 null，示波器标签回到常规模式文案。
      */
     fun startProgress(engineStartStatus: String?, injectOpening: Boolean): String? = when {
         !engineStartStatus.isNullOrBlank() -> engineStartStatus
@@ -95,7 +104,7 @@ object BusStatusProjection {
     fun startFailure(running: Boolean, starting: Boolean, engineStartError: String?): String? =
         engineStartError?.takeIf { !running && !starting && it.isNotBlank() }
 
-    /** 启动期 / 建链期注入尚未就绪是预期状态：Hero 不显示「注入断开」，等进度结束再如实判断。 */
+    /** 启动、打开通道的那一两秒里通道还没接上是正常的：主卡不标红，等进度结束再如实判断。 */
     fun heroFault(injectFault: Boolean, startProgress: String?): Boolean = injectFault && startProgress == null
 
     const val STARTING_PILL = "正在启动变声…"
@@ -110,35 +119,38 @@ object BusStatusProjection {
     ): ChannelPill {
         val isNormal = injectMode == InjectMode.NORMAL
         val fault = isInjectionFault(running, injectMode, injectRunning, hasTargets)
-        val title = modeTitle(injectMode)
         return when {
-            injectOpening -> ChannelPill("正在建立通道…", WhaleStatusPillPolicy.Health.Warn)
-            running && injectRunning && !fault -> ChannelPill("$title 注入中", WhaleStatusPillPolicy.Health.Normal)
-            // 【第一波 2】引擎启动期注入尚未建立是预期状态：显示「正在启动变声…」，不误报「注入未就绪」。
+            injectOpening -> ChannelPill(INJECT_OPENING_PROGRESS, WhaleStatusPillPolicy.Health.Warn)
+            running && injectRunning && !fault -> ChannelPill("通道已打开", WhaleStatusPillPolicy.Health.Normal)
+            // 【第一波 2】引擎启动期通道还没接上是预期状态：显示「正在启动变声…」，不误报。
             starting -> ChannelPill(STARTING_PILL, WhaleStatusPillPolicy.Health.Warn)
-            running && isNormal -> ChannelPill("试听运行 · 未注入", WhaleStatusPillPolicy.Health.Normal)
-            running && fault -> ChannelPill("注入未就绪 · 点我排查", WhaleStatusPillPolicy.Health.Danger)
-            !running && isNormal -> ChannelPill("待命 · 仅本机试听", WhaleStatusPillPolicy.Health.Idle)
-            else -> ChannelPill("待命 · $title", WhaleStatusPillPolicy.Health.Idle)
+            running && fault -> ChannelPill("$CHANNEL_DOWN · 点我排查", WhaleStatusPillPolicy.Health.Danger)
+            isNormal -> ChannelPill("仅本机试听", if (running) WhaleStatusPillPolicy.Health.Normal else WhaleStatusPillPolicy.Health.Idle)
+            else -> ChannelPill("${modeTitle(injectMode)} 通道", WhaleStatusPillPolicy.Health.Idle)
         }
     }
 
-    fun chainSummary(
+    /** 链路卡标题右边只报跑得顺不顺。没开时没什么可报；通道没接通时那一节自己标红，这里不再说一遍。 */
+    fun chainSummary(running: Boolean, fault: Boolean, latency: LatencyView): ChainSummary? =
+        if (!running || fault) null else ChainSummary(latency.badgeLabel, latency.tone)
+
+    /** 只写图标和颜色说不了的事：机架是用户自己关的、变一段要多久、声音为什么没送给别的 App。 */
+    fun stationNotes(
         running: Boolean,
         rackEnabled: Boolean,
+        inferenceBlockMs: Long,
+        fault: Boolean,
         injectMode: InjectMode,
-        injectFault: Boolean,
-    ): ChainSummary {
-        val isNormal = injectMode == InjectMode.NORMAL
-        return when {
-            !running && !rackEnabled -> ChainSummary("待命 · 机架旁路", Tone.IDLE)
-            !running -> ChainSummary("全部待命", Tone.IDLE)
-            injectFault -> ChainSummary("注入未就绪", Tone.DANGER)
-            isNormal -> ChainSummary("试听运行 · 未向其他应用注入", Tone.INFO)
-            !rackEnabled -> ChainSummary("运行中 · 机架旁路", Tone.NORMAL)
-            else -> ChainSummary("全链活跃", Tone.NORMAL)
-        }
-    }
+    ): StationNotes = StationNotes(
+        rack = if (rackEnabled) "" else "已关",
+        voice = if (running && inferenceBlockMs > 0L) "$inferenceBlockMs ms" else "",
+        channel = when {
+            !running -> ""
+            fault -> "没接通"
+            injectMode == InjectMode.NORMAL -> "仅试听"
+            else -> ""
+        },
+    )
 
     fun injectTile(
         running: Boolean,
@@ -148,8 +160,8 @@ object BusStatusProjection {
     ): InjectTile = when {
         !running -> InjectTile("未运行", on = false, warn = false)
         injectRunning -> InjectTile(injectStats, on = true, warn = false)
-        injectMode == InjectMode.NORMAL -> InjectTile("未向其他应用注入", on = false, warn = false)
-        else -> InjectTile("注入未建立", on = false, warn = true)
+        injectMode == InjectMode.NORMAL -> InjectTile("仅本机试听", on = false, warn = false)
+        else -> InjectTile(CHANNEL_DOWN, on = false, warn = true)
     }
 
     fun latencyView(
@@ -164,11 +176,11 @@ object BusStatusProjection {
         if (!running) {
             return LatencyView(
                 tone = Tone.IDLE,
-                badgeLabel = "待机",
+                badgeLabel = "待命",
                 singleBlockValue = UNMEASURED,
                 queueLagValue = UNMEASURED,
                 budgetValue = budgetLabel,
-                bufferNoteText = "开始变声后显示实测值",
+                bufferNoteText = "开启变声后显示实测值",
             )
         }
         val validWork = inferenceBlockMs.takeIf { it > 0L }
@@ -176,19 +188,19 @@ object BusStatusProjection {
         if (validWork == null && validLag == null) {
             return LatencyView(
                 tone = Tone.INFO,
-                badgeLabel = "等待首块",
+                badgeLabel = "测量中",
                 singleBlockValue = UNMEASURED,
                 queueLagValue = UNMEASURED,
                 budgetValue = budgetLabel,
-                bufferNoteText = "输出缓冲 ${outRingMs.coerceAtLeast(0)} ms · 等待第一块语音",
+                bufferNoteText = "说句话就有读数",
             )
         }
         val measured = validWork ?: validLag ?: 0L
         val tightThreshold = (safeBudget * 70L) / 100L
         val (tone, badge) = when {
-            measured <= tightThreshold -> Tone.NORMAL to "余量充足"
-            measured <= safeBudget.toLong() -> Tone.WARN to "预算吃紧"
-            else -> Tone.DANGER to "超预算"
+            measured <= tightThreshold -> Tone.NORMAL to "流畅"
+            measured <= safeBudget.toLong() -> Tone.WARN to "有点吃力"
+            else -> Tone.DANGER to "跟不上"
         }
         return LatencyView(
             tone = tone,
@@ -196,7 +208,7 @@ object BusStatusProjection {
             singleBlockValue = validWork?.let { "$it ms" } ?: UNMEASURED,
             queueLagValue = validLag?.let { "$it ms" } ?: UNMEASURED,
             budgetValue = budgetLabel,
-            bufferNoteText = "输出缓冲 ${outRingMs.coerceAtLeast(0)} ms · 不含系统音频链路",
+            bufferNoteText = "另有约 ${outRingMs.coerceAtLeast(0)} ms 播放缓冲，不含手机系统自身的延迟",
         )
     }
 }

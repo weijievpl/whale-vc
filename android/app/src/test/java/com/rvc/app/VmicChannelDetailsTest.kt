@@ -30,15 +30,15 @@ class VmicChannelDetailsTest {
     }
 
     @Test
-    fun usersSeeFourPlainRowsAndDevelopersSeeTheRest() {
+    fun usersSeeThreePlainRowsAndDevelopersSeeTheRest() {
         val user = p.detailRows(InjectMode.SHIZUKU, "none", shizukuGranted = true, engineRunning = true, adpfActive = true, developer = false)
-        assertEquals(listOf("Root 权限", "Shizuku", "变声引擎", "性能核心"), user.map { it.label })
+        assertEquals(listOf("Root 权限", "Shizuku", "变声引擎"), user.map { it.label })
         assertTrue("不再暴露英文值", user.none { it.value.contains("none", ignoreCase = true) })
         assertTrue("Shizuku 模式下没有 Root 不算问题", user.none { it.warn })
         val dev = p.detailRows(InjectMode.SHIZUKU, "none", true, true, true, developer = true,
             policyRegistered = true, captureSources = 8, injectEndpoints = 2, selectedSources = 6)
         assertEquals(8, dev.size)
-        assertTrue(dev.map { it.label }.containsAll(listOf("音频策略", "可用采集源", "系统注入端点", "已选择覆盖源")))
+        assertTrue(dev.map { it.label }.containsAll(listOf("性能核心", "音频策略", "可用采集源", "系统注入端点", "已选择覆盖源")))
         assertEquals("8 路", dev.first { it.label == "可用采集源" }.value)
         assertFalse("不再用 AudioPolicy / ADPF 原名", dev.any { it.label.contains("AudioPolicy") || it.label.contains("ADPF") })
         val rootMode = p.detailRows(InjectMode.ROOT, "none", false, false, false, developer = false)

@@ -128,7 +128,6 @@ fun GlassBusScreen(
     var showVoiceParams by remember(currentRoleId) { mutableStateOf(false) }
 
     val running = halActive
-    val isNormalMode = injectMode == com.rvc.app.inject.InjectMode.NORMAL
     val injectFault = BusStatusProjection.isInjectionFault(
         running = running,
         injectMode = injectMode,
@@ -136,9 +135,11 @@ fun GlassBusScreen(
         hasTargets = injectTargets.isNotEmpty(),
     )
     // 【第一波 1b】启动进度在页内显示（示波器标签 + 「启动中」），不再连弹全局提示；
-    // 启动 / 建链期间注入尚未就绪是预期状态，Hero 不误报「注入断开」。
+    // 启动、打开通道的那一两秒里通道还没接上是正常的，主卡不标红。
     val startProgress = BusStatusProjection.startProgress(engineStartStatus, injectOpening)
     val starting = startProgress != null
+    // 引擎还在启动时麦克风没有真的在收音，链路卡等它起来了再亮；只是打开通道时不熄灯。
+    val live = running && engineStartStatus == null
     val heroFault = BusStatusProjection.heroFault(injectFault, startProgress)
     // T-101：启动失败常驻显示（不是静默回到「待命」），直到下一次启动或改档位。
     val startFailure = BusStatusProjection.startFailure(running, starting, engineStartError)
@@ -165,8 +166,8 @@ fun GlassBusScreen(
     // T-106：图例只放极短状态字（「启动失败」/「已中断」），整句原因只在主卡上方的恢复卡里出现一次。
     val startFailureLabel = startFailure?.let(EngineStartFailure::shortLabel)
     val scopeModeLabel = startProgress ?: startFailureLabel ?: when {
-        !running -> "待命"
-        engineMode.isNullOrBlank() -> "实时变声"
+        // 没开变声时，状态标签和波形中间那句提示已经说过了。
+        !running || engineMode.isNullOrBlank() -> null
         else -> UserFacingLabels.executionPath(engineMode)
     }
 
@@ -324,7 +325,7 @@ fun GlassBusScreen(
                                             WhaleGlyphIcon(WhaleGlyph.FORWARD, tint = GlassPalette.Ink3, size = 14.dp)
                                         }
                                         Text(
-                                            if (curRole == null) "去音色库下载或导入一个" else BusHomeCopy.tierLine(tierPref, earbackEnabled),
+                                            if (curRole == null) "去音色库下载或导入一个" else BusHomeCopy.tierLine(tierPref),
                                             fontSize = WhaleType.Caption,
                                             color = GlassPalette.Ink2,
                                             maxLines = 1,
@@ -449,7 +450,7 @@ fun GlassBusScreen(
                                             fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
                                         )
                                         Text(
-                                            text = if (earbackEnabled) "耳机可听到变声后的自己" else "连麦防回声：本机监听已静音",
+                                            text = "在耳机里听到变声后的自己",
                                             fontSize = WhaleType.Caption,
                                             color = GlassPalette.Ink2,
                                         )
@@ -527,33 +528,31 @@ fun GlassBusScreen(
                 },
                 right = {
                     Column(verticalArrangement = Arrangement.spacedBy(BusHomeGeometry.SECTION_SPACING_DP.dp)) {
-                        // ---- 信号链路卡（点击直达对应页或通道抽屉） ----
+                        // ---- 信号链路（点击直达对应页或通道抽屉），延迟明细收在同一张卡的下半截 ----
                         GlassEntrance(2) {
                             BusSignalChainCard(
                                 vm = vm,
-                                running = running,
+                                running = live,
+                                starting = starting,
                                 rackEnabled = rackEnabled,
                                 injectRunning = injectRunning,
                                 injectFault = injectFault,
                                 injectMode = injectMode,
-                                isNormalMode = isNormalMode,
                                 onGoVmic = onGoVmic,
                                 onGoRack = onGoRack,
                                 onGoModel = onGoModel,
-                            )
-                        }
-
-                        // ---- 独立叶节点：诚实双口径实时延迟 + 吞吐遥测 ----
-                        GlassEntrance(3) {
-                            BusLiveTelemetryCard(
-                                vm = vm,
-                                running = running,
-                                injectRunning = injectRunning,
-                                injectMode = injectMode,
-                                engineMode = engineMode,
-                                engineCtxOk = engineCtxOk,
-                                engineFailReason = engineFailReason,
-                            )
+                            ) { latency ->
+                                BusLiveTelemetryCard(
+                                    vm = vm,
+                                    running = live,
+                                    latency = latency,
+                                    injectRunning = injectRunning,
+                                    injectMode = injectMode,
+                                    engineMode = engineMode,
+                                    engineCtxOk = engineCtxOk,
+                                    engineFailReason = engineFailReason,
+                                )
+                            }
                         }
 
                         // ---- 音频文件变声：底栏已有独立的工坊页，这里不再重复放卡；只有退回四席时才由它打开工坊 ----
@@ -592,7 +591,7 @@ fun GlassBusScreen(
 @Composable
 private fun BusLiveWaveAndMeters(
     running: Boolean,
-    scopeModeLabel: String,
+    scopeModeLabel: String?,
     scopeModeAlert: Boolean,
     reduceMotion: Boolean,
 ) {
@@ -639,135 +638,28 @@ private fun BusLiveWaveAndMeters(
     }
 }
 
-/** Signal chain card with leaf-scoped inference block ms badge. */
+/**
+ * 信号链路：四个节点通没通，图标和颜色已经说明白，下面的小字只写图标说不了的事；标题右边只报跑得顺不顺。
+ * 自己收集每秒一次的耗时，数字变化不牵动整页；[details] 是同一张卡的下半截。
+ */
 @Composable
 private fun BusSignalChainCard(
     vm: RvcViewModel,
     running: Boolean,
+    starting: Boolean,
     rackEnabled: Boolean,
     injectRunning: Boolean,
     injectFault: Boolean,
     injectMode: com.rvc.app.inject.InjectMode,
-    isNormalMode: Boolean,
     onGoVmic: () -> Unit,
     onGoRack: () -> Unit,
     onGoModel: () -> Unit,
-) {
-    val inferenceBlockMs by vm.inferenceBlockMs.collectAsStateWithLifecycle()
-    val captureActive = running
-    val voiceActive = captureActive
-    val injectActive = voiceActive && injectRunning
-
-    val captureState = if (captureActive) FlowNodeState.Active else FlowNodeState.Idle
-    val rackState = when {
-        !rackEnabled -> FlowNodeState.Bypass
-        captureActive -> FlowNodeState.Active
-        else -> FlowNodeState.Idle
-    }
-    val voiceState = if (voiceActive) FlowNodeState.Active else FlowNodeState.Idle
-    val injectState = when {
-        injectActive -> FlowNodeState.Active
-        running && isNormalMode -> FlowNodeState.Bypass
-        running && !injectActive -> FlowNodeState.Fault
-        else -> FlowNodeState.Idle
-    }
-    val chainProjection = BusStatusProjection.chainSummary(
-        running = running,
-        rackEnabled = rackEnabled,
-        injectMode = injectMode,
-        injectFault = injectFault,
-    )
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .whaleGroupSurface()
-            .padding(BusHomeGeometry.CARD_PADDING_DP.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                text = "音频信号链路",
-                modifier = Modifier.weight(1f),
-                fontSize = WhaleType.Body,
-                color = GlassPalette.Ink,
-                fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            WhaleStatusTag(chainProjection.label, chainProjection.tone.tag)
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top,
-        ) {
-            FlowNode(
-                icon = "mic",
-                label = "采集",
-                sub = "48k",
-                active = captureActive,
-                state = captureState,
-                onClick = onGoVmic,
-            )
-            FlowConnector(active = captureActive, delayMillis = 0, modifier = Modifier.weight(1f))
-            FlowNode(
-                icon = "sliders",
-                label = "机架",
-                sub = if (rackEnabled) "开" else "旁路",
-                active = captureActive && rackEnabled,
-                state = rackState,
-                onClick = onGoRack,
-            )
-            FlowConnector(active = voiceActive, delayMillis = 200, modifier = Modifier.weight(1f))
-            FlowNode(
-                icon = "wave",
-                label = "变声",
-                sub = if (inferenceBlockMs > 0L) "${inferenceBlockMs}ms" else "未测",
-                active = voiceActive,
-                state = voiceState,
-                onClick = onGoModel,
-            )
-            FlowConnector(active = injectActive, delayMillis = 400, fault = injectFault, modifier = Modifier.weight(1f))
-            FlowNode(
-                icon = "speaker",
-                label = "通道",
-                sub = when {
-                    injectActive -> "已注入"
-                    isNormalMode -> "试听"
-                    else -> "智能"
-                },
-                active = injectActive,
-                state = injectState,
-                onClick = onGoVmic,
-            )
-        }
-    }
-}
-
-/** Leaf composable: isolates 1Hz latency HUD and engine/injection throughput stats from the rest of the Bus screen. */
-@Composable
-private fun BusLiveTelemetryCard(
-    vm: RvcViewModel,
-    running: Boolean,
-    injectRunning: Boolean,
-    injectMode: com.rvc.app.inject.InjectMode,
-    engineMode: String?,
-    engineCtxOk: String?,
-    engineFailReason: String?,
+    details: @Composable (BusStatusProjection.LatencyView) -> Unit,
 ) {
     val inferenceBlockMs by vm.inferenceBlockMs.collectAsStateWithLifecycle()
     val lagP50Ms by vm.lagP50Ms.collectAsStateWithLifecycle()
     val activeBlockBudgetMs by vm.activeBlockBudgetMs.collectAsStateWithLifecycle()
     val activeOutRingMs by vm.activeOutRingMs.collectAsStateWithLifecycle()
-    val engineStats by vm.engineStats.collectAsStateWithLifecycle()
-    val injectStats by vm.injectStats.collectAsStateWithLifecycle()
-
     val latency = BusStatusProjection.latencyView(
         running = running,
         inferenceBlockMs = inferenceBlockMs,
@@ -775,44 +667,122 @@ private fun BusLiveTelemetryCard(
         blockBudgetMs = activeBlockBudgetMs,
         outRingMs = activeOutRingMs,
     )
-    val healthColor = GlassPalette.toneInk(latency.tone.tag)
-    val injectTile = BusStatusProjection.injectTile(
-        running = running,
-        injectRunning = injectRunning,
-        injectMode = injectMode,
-        injectStats = injectStats,
-    )
+    // 正在打开通道时还没接上是正常的，先不标红。
+    val fault = injectFault && !starting
+    val chain = BusStatusProjection.chainSummary(running, fault, latency)
+    val notes = BusStatusProjection.stationNotes(running, rackEnabled, inferenceBlockMs, fault, injectMode)
 
-    Column(
-        modifier = Modifier.fillMaxWidth().whaleGroupSurface(),
-    ) {
+    val live = if (running) FlowNodeState.Active else FlowNodeState.Idle
+    val injectActive = running && injectRunning
+    val channel = when {
+        fault -> FlowNodeState.Fault
+        injectActive -> FlowNodeState.Active
+        running && injectMode == com.rvc.app.inject.InjectMode.NORMAL -> FlowNodeState.Bypass
+        else -> FlowNodeState.Idle
+    }
+
+    Column(Modifier.fillMaxWidth().whaleGroupSurface()) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(BusHomeGeometry.CARD_PADDING_DP.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("实时延迟", fontSize = WhaleType.Body, color = GlassPalette.Ink, fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG))
-                Spacer(Modifier.weight(1f))
-                WhaleStatusTag(latency.badgeLabel, latency.tone.tag)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "信号链路",
+                    modifier = Modifier.weight(1f),
+                    fontSize = WhaleType.Body,
+                    color = GlassPalette.Ink,
+                    fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                chain?.let { WhaleStatusTag(it.label, it.tone.tag) }
             }
-            // T-111：三个读数等分一行、数字等宽；数值跳动只在自己的格子里变，不再推着旁边的字左右抖。
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val restInk = if (running) GlassPalette.Ink else GlassPalette.Ink3
-                WhaleMetric("单块处理", latency.singleBlockValue, Modifier.weight(1f), if (running) healthColor else restInk, latency.singleBlockText)
-                WhaleMetric("块预算", latency.budgetValue, Modifier.weight(1f), restInk, latency.budgetText)
-                WhaleMetric("队列滞后 p50", latency.queueLagValue, Modifier.weight(1f), restInk, latency.queueLagText)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
+            ) {
+                FlowNode(icon = "mic", label = "麦克风", sub = "", active = running, state = live, onClick = onGoVmic)
+                FlowConnector(active = running, delayMillis = 0, modifier = Modifier.weight(1f))
+                FlowNode(
+                    icon = "sliders",
+                    label = "机架",
+                    sub = notes.rack,
+                    active = running && rackEnabled,
+                    state = if (rackEnabled) live else FlowNodeState.Bypass,
+                    onClick = onGoRack,
+                )
+                FlowConnector(active = running, delayMillis = 200, modifier = Modifier.weight(1f))
+                FlowNode(icon = "wave", label = "变声", sub = notes.voice, active = running, state = live, onClick = onGoModel)
+                FlowConnector(active = injectActive, delayMillis = 400, fault = fault, modifier = Modifier.weight(1f))
+                FlowNode(icon = "speaker", label = "通道", sub = notes.channel, active = injectActive, state = channel, onClick = onGoVmic)
             }
-            Text(
-                latency.bufferNoteText,
-                fontSize = WhaleType.Micro,
-                color = GlassPalette.Ink3,
-                style = WhaleType.Tabular,
-            )
         }
-        // 【去 AI 味 G4】吞吐量（48.0k/s）与执行路径（ctxOk / mode=HTP）是给开发者的遥测：
-        // 普通用户只看上面的实时延迟，设置页连点「版本」解锁开发者选项后才展示。
-        val developer by DeveloperMode.unlocked.collectAsStateWithLifecycle()
-        if (developer) {
+        details(latency)
+    }
+}
+
+/** 链路卡的下半截：延迟明细点开才看，没开变声时整行不出现；吞吐与执行路径只给解锁了开发者选项的人看。 */
+@Composable
+private fun BusLiveTelemetryCard(
+    vm: RvcViewModel,
+    running: Boolean,
+    latency: BusStatusProjection.LatencyView,
+    injectRunning: Boolean,
+    injectMode: com.rvc.app.inject.InjectMode,
+    engineMode: String?,
+    engineCtxOk: String?,
+    engineFailReason: String?,
+) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    if (running) {
+        WhaleHairline(Modifier.padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp))
+        WhaleRow(
+            title = "延迟明细",
+            onClick = { open = !open },
+            onClickLabel = if (open) "收起延迟明细" else "展开延迟明细",
+            last = true,
+            expanded = open,
+        )
+        if (open) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .padding(horizontal = BusHomeGeometry.CARD_PADDING_DP.dp)
+                    .padding(bottom = BusHomeGeometry.CARD_PADDING_DP.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // T-111：三个读数等分一行、数字等宽；数值跳动只在自己的格子里变，不再推着旁边的字左右抖。
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val workInk = GlassPalette.toneInk(latency.tone.tag)
+                    WhaleMetric(BusStatusProjection.WORK_LABEL, latency.singleBlockValue, Modifier.weight(1f), workInk, latency.singleBlockText)
+                    WhaleMetric(BusStatusProjection.BLOCK_LABEL, latency.budgetValue, Modifier.weight(1f), spoken = latency.budgetText)
+                    WhaleMetric(BusStatusProjection.LAG_LABEL, latency.queueLagValue, Modifier.weight(1f), spoken = latency.queueLagText)
+                }
+                Text(
+                    latency.bufferNoteText,
+                    fontSize = WhaleType.Micro,
+                    color = GlassPalette.Ink3,
+                    style = WhaleType.Tabular,
+                )
+            }
+        }
+    }
+    // 【去 AI 味 G4】吞吐量（48.0k/s）与执行路径（ctxOk / mode=HTP）是给开发者的遥测，设置页连点「版本」解锁后才展示。
+    val developer by DeveloperMode.unlocked.collectAsStateWithLifecycle()
+    if (developer) {
+        val engineStats by vm.engineStats.collectAsStateWithLifecycle()
+        val injectStats by vm.injectStats.collectAsStateWithLifecycle()
+        val injectTile = BusStatusProjection.injectTile(
+            running = running,
+            injectRunning = injectRunning,
+            injectMode = injectMode,
+            injectStats = injectStats,
+        )
         WhaleHairline()
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
             Box(Modifier.weight(1f)) {
@@ -838,7 +808,6 @@ private fun BusLiveTelemetryCard(
             ctxOk = engineCtxOk,
             failReason = engineFailReason,
         )
-        }
     }
 }
 
@@ -851,11 +820,11 @@ private fun HeroStatePill(running: Boolean, fault: Boolean, starting: Boolean = 
         else -> WhaleTone.NEUTRAL
     }
     val text = when {
-        fault -> "注入断开"
+        fault -> BusStatusProjection.CHANNEL_DOWN
         failedLabel != null -> failedLabel
         starting -> "启动中"
         running -> "变声中"
-        else -> "待命就绪"
+        else -> "待命"
     }
     // T-119：用全站同一枚只读状态标签（同色柔底、无描边、无圆点）；全页唯一的实时状态点仍在底栏总线图标上。
     WhaleStatusTag(text, tone)
@@ -992,7 +961,7 @@ private fun BusMeter(
 @Composable
 private fun MeterDbText(dbText: State<String>, running: Boolean) {
     Text(
-        text = dbText.value,
+        text = if (running) dbText.value else "—",
         fontSize = WhaleType.Caption,
         fontWeight = FontWeight(600),
         style = WhaleType.Tabular,

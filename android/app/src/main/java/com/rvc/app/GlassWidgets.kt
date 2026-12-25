@@ -37,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.draw.CacheDrawScope
 import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.draw.clip
@@ -268,7 +270,7 @@ fun WaveCanvas(
             // T-106：模式徽标自己占满剩余宽度并右对齐、左侧固定留白——长标签只会在自己的格子里省略，
             // 不会再把「输出」和标签挤成「输出变声启动失败…」一串（旧写法 Spacer(weight) 被长文本挤成 0 宽）。
             Text(
-                text = modeLabel ?: if (running) "48 kHz · LIVE" else "48 kHz · 待命",
+                text = modeLabel ?: "",
                 modifier = Modifier
                     .weight(1f)
                     .padding(start = 12.dp),
@@ -312,10 +314,10 @@ fun WaveCanvas(
     }
 }
 
-/** dB 文案：以 -60dBFS 作为显示下限 */
+/** 电平读数：低到 −60 dB 以下就写「静音」。 */
 fun levelToDb(v: Float): String =
     if (v > 0.001f) "%.1f dB".format(20 * kotlin.math.log10(v + 1e-9))
-    else "−∞ dB"
+    else "静音"
 
 /** 示波器振幅的最小像素：静音时保留一条细线。 */
 private const val MIN_SCOPE_AMP_PX = 1.2f
@@ -579,7 +581,7 @@ private val FlowBadgeDraw: CacheDrawScope.(FlowBadge) -> DrawResult = { badge ->
 }
 
 /**
- * 流程图节点（采集→机架→变声→注入），支持 4 态非纯色表达与点击直达对应页面。
+ * 流程图节点（麦克风→机架→变声→通道），支持 4 态非纯色表达与点击直达对应页面。[sub] 可以空着，照样留一行，节点高度不跳。
  * 【T-121】启停时四个节点、三条连线一起渐变，颜色全部只在绘制阶段读：不重组，也不再每帧新建路径与画笔。
  */
 @Composable
@@ -634,10 +636,18 @@ fun FlowNode(
         FlowNodeState.Bypass -> GlassPalette.Ink3
         FlowNodeState.Idle -> GlassPalette.Ink3
     }
+    // 小字常常空着，读屏的人看不到颜色和角标，由这里念出来。
+    val spoken = when (state) {
+        FlowNodeState.Active -> "工作中"
+        FlowNodeState.Fault -> "有问题"
+        FlowNodeState.Bypass -> "没有用到"
+        FlowNodeState.Idle -> "待命"
+    }
 
     Column(
         modifier = Modifier
             .width(58.dp)
+            .semantics { stateDescription = spoken }
             .pressRebound(interaction, PressRebound.SMALL)
             .then(
                 if (onClick != null) Modifier.clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)

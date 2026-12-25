@@ -229,9 +229,11 @@ private fun VoiceDialControl(
             .clickable(role = Role.Button, onClickLabel = openLabel, onClick = onOpen)
             .then(
                 if (!enabled) Modifier else Modifier.pointerInput(dial, rtl) {
+                    var start = .5f
                     detectHorizontalDragGestures(
                         onDragStart = {
-                            live.floatValue = dial.fraction(held)
+                            start = dial.position(held)
+                            live.floatValue = start
                             sent.floatValue = held
                             dragging = true
                         },
@@ -239,8 +241,8 @@ private fun VoiceDialControl(
                         onDragCancel = { dragging = false },
                     ) { change, delta ->
                         change.consume()
-                        live.floatValue = dial.moved(live.floatValue, if (rtl) -delta else delta, size.width.toFloat())
-                        val next = dial.snap(live.floatValue)
+                        live.floatValue = dial.moved(live.floatValue, if (rtl) -delta else delta, size.width.toFloat(), start)
+                        val next = dial.snap(live.floatValue, start)
                         val felt = WhaleHapticPolicy.whileSliding(sent.floatValue, next, dial.min, dial.max, dial.step)
                         // 只在跨过一格时写一次设置，不随每个触摸点重复提交。
                         if (dial.differs(next, sent.floatValue)) {
@@ -256,9 +258,9 @@ private fun VoiceDialControl(
                 stateDescription = shown + dial.unit
                 idle?.let { stateDescription = "$shown，$it" }
                 if (enabled) {
-                    progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(dial.min, dial.max), dial.min..dial.max, dial.steps)
+                    progressBarRangeInfo = ProgressBarRangeInfo(value, minOf(dial.min, value)..maxOf(dial.max, value), dial.steps)
                     setProgress { target ->
-                        val next = dial.snap(dial.fraction(target))
+                        val next = dial.snap(dial.position(target), dial.position(value))
                         if (dial.differs(next, value)) onChange(next)
                         true
                     }
@@ -292,7 +294,7 @@ private fun VoiceDialControl(
             val fraction = if (dragging) live.floatValue else resting
             fun at(f: Float): Offset = (r + (size.width - 2f * r) * f).let { Offset(if (rtl) size.width - it else it, center.y) }
             val from = at(dial.origin)
-            val to = at(fraction)
+            val to = at(fraction.coerceIn(0f, 1f))
             drawLine(groove, at(0f), at(1f), 4.dp.toPx(), StrokeCap.Round)
             drawLine(mark, from, to, 4.dp.toPx(), StrokeCap.Round)
             drawCircle(knob, r, to)

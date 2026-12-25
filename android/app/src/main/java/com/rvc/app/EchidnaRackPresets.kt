@@ -14,7 +14,7 @@ import kotlin.math.pow
  * - 机架参数（点选即套用，与以前一样）；
  * - 推荐的检索 / 保护 / 包络与移调方向（[VoiceHint]）：用户在「场景预设」卡点选该预设时一并写入当前音色，绝不静默覆盖；
  *   具体移调半音数按个人声纹计算（见 [RackGuidePolicy]）。
- * 文案诚实：副标题只写机架真正做了什么；「老人 / 童声」的年龄感主要来自模型本身，机架只做频谱上的辅助。
+ * 文案诚实：副标题只写机架真正做了什么，用听得到的效果说，不写频率和术语；「老人 / 童声」写明年龄感主要靠音色本身。
  */
 object EchidnaRackPresets {
     enum class Id { BYPASS, M2F, F2M, CLEAN, ANCHOR, ELDER, CHILD, GAME_NOISE, NIGHT }
@@ -53,7 +53,7 @@ object EchidnaRackPresets {
     )
 
     val all: List<Preset> = listOf(
-        Preset(Id.BYPASS, "直通", EchidnaRack.Params(highpassOn = false), 1.00f, "全部模块旁路，原声直出"),
+        Preset(Id.BYPASS, "不加效果", EchidnaRack.Params(highpassOn = false), 1.00f, "关掉机架，只听音色本身"),
         Preset(
             Id.M2F, "男变女 · 清亮",
             EchidnaRack.Params(
@@ -63,7 +63,7 @@ object EchidnaRackPresets {
                 deesserOn = true, deesserThresholdDb = -30f,
             ),
             2.00f,
-            "变声后：减 120 / 400Hz 的闷、提 3kHz 清亮，去齿音收住提亮后的「s」",
+            "变声后去闷、提亮，收住刺耳的齿音",
             // 跨性别甜点：98Hz 男低音到 210Hz 女声要 +13，范围放到 +16；检索 / 保护 / 包络取甜点。
             VoiceHint(8, 16, 0.50f, 0.40f, 0.30f),
         ),
@@ -75,7 +75,7 @@ object EchidnaRackPresets {
                 compOn = true, compThresholdDb = -24f, compRatio = 2.5f, compMakeupDb = 1f,
             ),
             2.00f,
-            "变声后：加厚 120Hz 胸腔感、收 3k / 8kHz 的尖亮",
+            "变声后加厚低音，收掉尖亮",
             VoiceHint(-16, -8, 0.50f, 0.40f, 0.30f),
         ),
         Preset(
@@ -88,7 +88,7 @@ object EchidnaRackPresets {
                 deesserOn = true, deesserThresholdDb = -32f,
             ),
             2.00f,
-            "变声前：门限清底噪；变声后：收 8kHz 电流嘶、去齿音、轻压缩。配合较低检索更干净",
+            "变声前压住底噪，变声后收掉电流嘶声",
             VoiceHint(0, 0, 0.15f, 0.20f, 1.00f),
         ),
         Preset(
@@ -99,7 +99,7 @@ object EchidnaRackPresets {
                 reverbOn = true, reverbWetPercent = 8f,
             ),
             2.00f,
-            "变声后：低频与中高频提亮 + 3:1 压缩 + 8% 轻混响",
+            "变声后更饱满，带一点点混响",
             VoiceHint(0, 0, 0.30f, 0.33f, 1.00f),
         ),
         Preset(
@@ -110,7 +110,7 @@ object EchidnaRackPresets {
                 compOn = true, compThresholdDb = -24f, compRatio = 3f, compMakeupDb = 1f,
             ),
             2.00f,
-            "变声后：加厚 400Hz 低中频、收高频；沧桑感主要来自模型本身，机架只做频谱辅助",
+            "变声后更厚更暗；年龄感主要靠音色本身",
             VoiceHint(-6, -3, 0.35f, 0.30f, 1.00f),
         ),
         Preset(
@@ -122,20 +122,20 @@ object EchidnaRackPresets {
                 deesserOn = true, deesserThresholdDb = -30f,
             ),
             2.00f,
-            "变声后：减低频、提清晰度、去齿音；稚嫩感主要来自模型本身，机架只做频谱辅助",
+            "变声后更轻更清；年龄感主要靠音色本身",
             VoiceHint(5, 10, 0.30f, 0.33f, 1.00f),
         ),
         Preset(
             Id.GAME_NOISE, "游戏抗噪",
             EchidnaRack.Params(gateOn = true, gateThresholdDb = -50f, gateReleaseMs = 220f, eqOn = true, eqGains = listOf(-3f, 0f, 1f, 1f, 0f), compOn = true, compThresholdDb = -28f, compRatio = 2.0f, compMakeupDb = 1f),
             1.58f,
-            "温和噪声门 + 轻压缩，降低键盘与环境声",
+            "不说话时压住键盘声和环境声",
         ),
         Preset(
             Id.NIGHT, "深夜轻声",
             EchidnaRack.Params(gateOn = true, gateThresholdDb = -55f, gateReleaseMs = 300f, compOn = true, compThresholdDb = -34f, compRatio = 2.5f, compMakeupDb = 2f),
             2.00f,
-            "轻压缩 + 慢释放，降低小音量动态起伏",
+            "小声说话也听得清",
         ),
     )
 

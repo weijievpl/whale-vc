@@ -20,9 +20,8 @@ object BusHomeCopy {
         "音量比 ${percent(rmsMix)}",
     ).joinToString(" · ")
 
-    /** 【T-119】主卡音色名下面一行：现在用哪一档、耳返开没开。参数本身已在下面的三支滑杆里。 */
-    fun tierLine(tierPref: String, earback: Boolean): String =
-        EngineStartFailure.tierName(NativeEngineConfig.Tier.fromPref(tierPref)) + if (earback) " · 耳返开" else " · 耳返关"
+    /** 主卡音色名下面一行：现在用哪一档。参数和耳返就在下面的滑杆与开关里，不在这里再报一遍。 */
+    fun tierLine(tierPref: String): String = EngineStartFailure.tierName(NativeEngineConfig.Tier.fromPref(tierPref))
 
     /** 带符号的半音数；音色参数弹层与变声工坊共用。 */
     fun signed(value: Int): String = if (value > 0) "+$value" else value.toString()

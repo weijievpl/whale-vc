@@ -14,6 +14,24 @@ class InjectP0PoliciesTest {
         assertFalse(report.isFullPass)
         assertFalse(report.isPartial)
         assertTrue(report.isFailure)
+        assertEquals("测试音送出去了，卡在录回来这一步", 1, report.stageReached)
+        assertEquals("同一种原因并成一行", "探针无结果\n没有录到结果：a、b、c、d、e", report.summary)
+    }
+
+    /** 只列没通过的，说人话，不贴读数；读数由视图模型留给诊断报告。 */
+    @Test fun rootSelfTestListsOnlyWhatFailedAndWhy() {
+        val targets = listOf("微信语音", "语音通话", "语音识别", "摄像").mapIndexed { i, name -> SelfTestTarget(i + 1, name) }
+        val mixed = SelfTestReport.fromResults(targets, mapOf(1 to 900.0, 2 to 12.0, 3 to -1.0, 4 to 40.0), stageReached = 2)
+        assertEquals("没听到测试音：语音通话、摄像\n麦克风没能打开：语音识别", mixed.summary)
+        assertEquals(1, mixed.passCount)
+        assertEquals("录音出错：微信语音", SelfTestReport.fromResults(targets.take(1), mapOf(1 to -2.0), 2).summary)
+        val silent = SelfTestReport.fromResults(targets, targets.associate { it.preset to 12.0 }, stageReached = 2)
+        assertEquals("送出去也录到了，只是对不上：标最后一步", 2, silent.stageReached)
+        val unsent = SelfTestReport.fromResults(targets, targets.associate { it.preset to 900.0 }, stageReached = 0, prefix = "测试音没能送出")
+        assertEquals("没送出去时录到什么都不算数，不逐个列", "测试音没能送出", unsent.summary)
+        val fine = SelfTestReport.fromResults(targets, targets.associate { it.preset to 900.0 }, stageReached = 2)
+        assertEquals("" to 3, fine.summary to fine.stageReached)
+        for (report in listOf(mixed, silent, unsent)) assertTrue(report.summary, PlainWords.isPlain(report.summary) && report.summary.none { it.isDigit() })
     }
 
     @Test fun successfulProbeCannotPassWhenTestToneWriteWasNotConfirmed() {

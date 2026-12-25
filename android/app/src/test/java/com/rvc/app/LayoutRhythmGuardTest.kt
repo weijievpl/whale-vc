@@ -56,11 +56,11 @@ class LayoutRhythmGuardTest {
     /** 会跳动的 dB / Hz / ms / 百分比 / 时长：每一处都必须带等宽数字样式。 */
     @Test fun everyLiveNumberUsesTabularFigures() {
         val sites = mapOf(
-            "GlassBusScreen.kt" to listOf("text = dbText.value,", "latency.bufferNoteText,"),
+            "GlassBusScreen.kt" to listOf("text = if (running) dbText.value else", "latency.bufferNoteText,"),
             "AccentBar.kt" to listOf("text = if (live == 0) status"),
             "BusHomeCards.kt" to listOf("                shown,"),
             "GlassWidgets.kt" to listOf("text = modeLabel ?:", "text = sub,"),
-            "GlassRackScreen.kt" to listOf("text = valueText,", "text = summary,", "text = \"门限 ", "模块开启"),
+            "GlassRackScreen.kt" to listOf("text = valueText,", "text = summary,", "text = \"门限 "),
             "GlassMicroCapsule.kt" to listOf("fontSize = GlassCapsulePolicy.LabelSp.sp,"),
             "AudioExperiencePanel.kt" to listOf(
                 "BackingTrackPolicy.status(view)", "VoiceprintCard.rangeLine(voiceProfile)", "SoundPadPolicy.caption(", "\"\$hz Hz\"",
@@ -238,9 +238,9 @@ class LayoutRhythmGuardTest {
     @Test fun latencyReadoutsKeepTheSpokenSentence() {
         val v = BusStatusProjection.latencyView(true, 182L, 226L, blockBudgetMs = 500, outRingMs = 60)
         assertEquals(listOf("182 ms", "226 ms", "500 ms"), listOf(v.singleBlockValue, v.queueLagValue, v.budgetValue))
-        assertEquals("单块处理 182 ms", v.singleBlockText)
-        assertEquals("队列滞后 p50 226 ms", v.queueLagText)
-        assertEquals("块预算 500 ms", v.budgetText)
+        assertEquals("处理用时 182 ms", v.singleBlockText)
+        assertEquals("录满到送出 226 ms", v.queueLagText)
+        assertEquals("每段时长 500 ms", v.budgetText)
         val idle = BusStatusProjection.latencyView(false, 0L, 0L, blockBudgetMs = 500, outRingMs = 0)
         assertEquals("没测到就写未测，不显示 0", "未测", idle.singleBlockValue)
         val card = src("GlassBusScreen.kt").substringAfter("private fun BusLiveTelemetryCard(").substringBefore("if (developer) {")

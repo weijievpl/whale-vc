@@ -26,14 +26,20 @@ internal enum class VoiceDial(val label: String, val unit: String, val min: Floa
     /** 彩色一段从哪里画起：音调从正中的 0 往两边，百分比从最左边。 */
     val origin: Float get() = if (this == PITCH) .5f else 0f
 
-    fun fraction(value: Float): Float =
-        if (value.isNaN()) 0f else ((value - min) / (max - min)).coerceIn(0f, 1f)
+    /** 数值在滑杆上的位置，不收进两头：自动移调能给到 +13，比这支滑杆的 ±12 远。 */
+    fun position(value: Float): Float = if (value.isNaN()) 0f else (value - min) / (max - min)
 
-    /** 手指位置（0..1）落在哪一格上。 */
-    fun snap(fraction: Float): Float = min + (max - min) * (fraction.coerceIn(0f, 1f) * cells).roundToInt() / cells
+    /** 圆钮画在哪里（0..1）。 */
+    fun fraction(value: Float): Float = position(value).coerceIn(0f, 1f)
 
-    fun moved(from: Float, deltaPx: Float, widthPx: Float): Float =
-        if (widthPx <= 0f) from else (from + deltaPx / widthPx).coerceIn(0f, 1f)
+    /** 手指位置落在哪一格上。[start] 是按下去时的位置：本来就在滑杆外面的值按住不动不改，往回一格是一格，但不能再往外拖。 */
+    fun snap(position: Float, start: Float = .5f): Float =
+        min + (max - min) * (inReach(position, start) * cells).roundToInt() / cells
+
+    fun moved(from: Float, deltaPx: Float, widthPx: Float, start: Float = .5f): Float =
+        if (widthPx <= 0f) from else inReach(from + deltaPx / widthPx, start)
+
+    private fun inReach(position: Float, start: Float): Float = position.coerceIn(minOf(0f, start), maxOf(1f, start))
 
     fun differs(next: Float, current: Float): Boolean = abs(next - current) > 1e-4f
 
@@ -42,8 +48,8 @@ internal enum class VoiceDial(val label: String, val unit: String, val min: Floa
     /** T-133：这支滑杆对 [role] 不起作用的原因；起作用返回 null。 */
     fun idleReason(role: RoleInfo?): String? = when {
         role == null -> null
-        this == PITCH && !role.pitched -> "模型没有音高"
-        this == TIMBRE && !role.indexed -> "没有检索索引"
+        this == PITCH && !role.pitched -> "这个音色没有音高"
+        this == TIMBRE && !role.indexed -> "没有索引文件"
         else -> null
     }
 }

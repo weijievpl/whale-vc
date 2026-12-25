@@ -30,11 +30,11 @@ class PageHeaderUnificationTest {
         val startingPill = pill(starting = true)
         assertEquals(BusStatusProjection.STARTING_PILL, startingPill.label)
         assertEquals(WhaleStatusPillPolicy.Health.Warn, startingPill.health)
-        // 启动期结束后注入仍未建立，才如实报「注入未就绪」。
+        // 启动期结束后通道仍没接上，才如实报「通道没接通」。
         assertEquals(WhaleStatusPillPolicy.Health.Danger, pill(starting = false).health)
         // 已在注入、正在建链都优先于启动中。
-        assertEquals("Shizuku 注入中", pill(starting = true, injecting = true).label)
-        assertEquals("正在建立通道…", pill(starting = true, opening = true).label)
+        assertEquals("通道已打开", pill(starting = true, injecting = true).label)
+        assertEquals("正在打开通道…", pill(starting = true, opening = true).label)
         // 仅试听模式启动中也不报红。
         val normal = BusStatusProjection.channelPill(
             running = true, injectOpening = false, injectRunning = false,
