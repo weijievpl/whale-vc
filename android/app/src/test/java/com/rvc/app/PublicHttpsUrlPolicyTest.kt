@@ -68,14 +68,13 @@ class PublicHttpsUrlPolicyTest {
 
     @Test fun downloadUrlsMayBeLongButDisplayUrlsStayCapped() {
         val long = "https://objects.example.com/a?sig=" + "x".repeat(3_000)
-        assertNull("封面 / 试听仍限 2048", CoverImagePolicy.validateUrl(long))
+        assertNull("试听地址仍限 2048", PreviewAudioPolicy.validateUrl(long))
         assertNotNull("CDN 签名重定向可以较长", SharedDownloader.validateHttpsSource("cdn", long))
         assertFalse(updaterRejects(long))
         assertTrue(updaterRejects(long + "x".repeat(PublicHttpsUrlPolicy.MAX_DOWNLOAD_URL_LENGTH)))
     }
 
     @Test fun redirectsAreRevalidatedHopByHopThroughThePolicy() {
-        assertTrue(src("CoverImagePolicy.kt").contains("PublicHttpsUrlPolicy.parse(raw, MAX_URL_LENGTH)"))
         assertTrue(src("SharedDownloader.kt").contains("PublicHttpsUrlPolicy.parse(rawUrl, PublicHttpsUrlPolicy.MAX_DOWNLOAD_URL_LENGTH)"))
         val updater = src("update/Updater.kt")
         assertTrue(updater.contains("com.rvc.app.PublicHttpsUrlPolicy.parse(raw, com.rvc.app.PublicHttpsUrlPolicy.MAX_DOWNLOAD_URL_LENGTH)"))

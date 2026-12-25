@@ -282,7 +282,7 @@ class AuditOfflineLibraryFixesTest {
         assertEquals("x_3", p.uniqueId("x") { it == "x_2" })
         val plaza = src("VoicePlazaController.kt")
         val meta = plaza.substringAfter("if (writeMeta) {").substringBefore("publish(\"安装完成\", 100)")
-        for (call in listOf("applyCatalogReference(plan, installedDir)", "BuiltinVoiceLink.write(", "seedTagsIfEmpty(", "PresetStore.saveBuiltin(", "saveCoverInto(")) {
+        for (call in listOf("applyCatalogReference(plan, installedDir)", "BuiltinVoiceLink.write(", "seedTagsIfEmpty(", "PresetStore.saveBuiltin(")) {
             assertTrue("$call 受结果门控", meta.contains(call))
         }
     }

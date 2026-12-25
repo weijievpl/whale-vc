@@ -561,9 +561,9 @@ object RoleManager {
     }
 
     /**
-     * 「更换封面」：系统照片选择器选中的图片 → 居中裁成正方形 → 缩到 ≤512px → WebP（≤300 KB）
-     * 存为角色目录的 [CustomCoverPolicy.FILE_NAME]。不删除包内原有的 avatar / cover，
-     * 「恢复默认封面」（[restoreDefaultCover]）只需删掉这一个文件。
+     * 「放一张自己的图片」：系统照片选择器选中的图片 → 居中裁成正方形 → 缩到 ≤512px → WebP（≤300 KB）
+     * 存为角色目录的 [CustomCoverPolicy.FILE_NAME]。不碰包内原有的 avatar / cover，
+     * 「去掉这张图片」（[restoreDefaultCover]）只需删掉这一个文件。
      * 防 OOM：原文件先有界拷贝（32 MiB），ImageDecoder 按 2 的幂次降采样后再解码（并自动应用 EXIF 方向）。
      * 私有角色与 /sdcard/models 下的 disk: 角色都支持。
      */
@@ -571,7 +571,7 @@ object RoleManager {
         val dir = resolveRoleDir(filesDir, modelId)?.canonicalFile
             ?: error("目标模型目录不存在")
         if (!dir.isDirectory) error("目标模型目录不可用")
-        // 临时文件用非图片后缀，避免导入途中被 RoleAvatar.find 的「目录里任意图片」兜底捡到。
+        // 临时文件用非图片后缀，别的地方不会把写到一半的当成图片。
         val source = File(dir, ".cover-src-${System.nanoTime()}.tmp")
         val temp = File(dir, ".cover-out-${System.nanoTime()}.tmp")
         var decoded: android.graphics.Bitmap? = null
@@ -593,7 +593,7 @@ object RoleManager {
                     val sample = CustomCoverPolicy.sampleSize(
                         w, h, maxDecodePixels = CustomCoverPolicy.decodeBudgetPixels(Runtime.getRuntime().maxMemory()),
                     )
-                    require(CustomCoverPolicy.thickEnough(w, h, sample)) { "图片过于细长（${w}×${h}），请先裁剪后再设为封面" }
+                    require(CustomCoverPolicy.thickEnough(w, h, sample)) { "图片过于细长（${w}×${h}），请先裁剪一下" }
                     decoder.setTargetSampleSize(sample)
                     decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
                 }
@@ -617,8 +617,8 @@ object RoleManager {
                 out.compress(format, q, buf)
                 bytes = buf.toByteArray()
                 bytes.size
-            } ?: error("封面压缩后仍超过 300 KB")
-            require(bytes.isNotEmpty()) { "封面编码失败" }
+            } ?: error("图片压缩后仍超过 300 KB")
+            require(bytes.isNotEmpty()) { "图片编码失败" }
             temp.writeBytes(bytes)
             val target = File(dir, CustomCoverPolicy.FILE_NAME)
             try {
@@ -626,7 +626,7 @@ object RoleManager {
                     java.nio.file.StandardCopyOption.ATOMIC_MOVE,
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING)
             } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
-                require(temp.renameTo(target)) { "保存封面失败" }
+                require(temp.renameTo(target)) { "图片没能保存" }
             }
             android.util.Log.i("RoleManager", "custom cover saved role=$modelId ${side}px q=$quality ${bytes.size}B")
             return target
@@ -639,7 +639,7 @@ object RoleManager {
         }
     }
 
-    /** 「恢复默认封面」：只删自选封面文件；返回是否真的删除了。 */
+    /** 「去掉这张图片」：只删用户自己放的那张；返回是否真的删除了。 */
     fun restoreDefaultCover(filesDir: File, modelId: String): Boolean {
         val dir = resolveRoleDir(filesDir, modelId)?.canonicalFile ?: return false
         val f = File(dir, CustomCoverPolicy.FILE_NAME)

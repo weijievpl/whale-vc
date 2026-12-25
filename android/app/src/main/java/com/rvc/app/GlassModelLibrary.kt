@@ -1,20 +1,15 @@
 /* Copyright (C) 2026 WhaleVC contributors; SPDX-License-Identifier: GPL-3.0-only */
 package com.rvc.app
 
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -32,25 +27,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.CacheDrawScope
 import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -76,14 +65,13 @@ import androidx.compose.ui.unit.dp
 import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Tune
 
 /**
- * 模型库旗舰视觉（PR-D2b）的 UI 组件：标题、筛选胶囊、搜索框、双列封面卡、
+ * 模型库旗舰视觉（PR-D2b）的 UI 组件：标题、筛选胶囊、搜索框、
  * 虚线导入卡、底部「当前音色」迷你条、音色参数底部弹层与卡片 ⋯ 菜单。
  *
  * 红线：
@@ -180,7 +168,7 @@ internal fun ModelFilterChips(selected: LibraryFilter, onSelect: (LibraryFilter)
 
 /**
  * 【第二波 5a】搜索框右侧的筛选胶囊：显示当前筛选，点开在下方浮出原来那排筛选胶囊
- * （同一组件、同一读屏语义），选中即收起。省掉页头一整行，首屏多露一行封面。
+ * （同一组件、同一读屏语义），选中即收起。省掉页头一整行，首屏多露一行音色。（音色卡在 [VoiceCard]。）
  * 浮层是普通 Popup（独立小窗），实色表面 + 细描边 + 轻阴影，无任何模糊。
  */
 @Composable
@@ -256,298 +244,14 @@ private val ChevronDraw: CacheDrawScope.(Chevron) -> DrawResult = { chevron ->
     onDrawBehind { drawPath(path, chevron.ink, style = stroke) }
 }
 
-/** 卡片右下角 ▶/■ 的真实状态与动作。 */
-internal data class CoverPreviewButton(
-    val icon: LibraryPreviewPolicy.Icon,
-    val description: String,
-    val onClick: () -> Unit,
-)
-
-/**
- * 双列方形圆角封面卡。点卡片本体执行 [onClick]（切换音色 / 打开详情），长按与右上角 ⋯ 打开菜单，
- * 右下角 ▶/■ 切换并启停实时试听。选中态：主色描边 + 左上角勾选徽标 + 名称下方「使用中」。
- */
+/** 导入 / 下载的进度环：浅轨道 + 进度弧 + 居中的数字。卡片上和底部任务条里是同一枚。 */
 @Composable
-internal fun ModelCoverCard(
-    title: String,
-    subtitle: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    onClickLabel: String,
-    cover: @Composable (Modifier) -> Unit,
-    modifier: Modifier = Modifier,
-    subtitleWarn: Boolean = false,
-    onMenu: (() -> Unit)? = null,
-    preview: CoverPreviewButton? = null,
-    /** 【第二波 5b】未安装内置音色的唯一主操作「下载」（与点卡片同一动作）。 */
-    onDownload: (() -> Unit)? = null,
-    /** 【第二波 5b】下载中：按 5% 档位的进度；非 null 时封面压暗并显示进度环与百分比。 */
-    progress: Int? = null,
-    /** 已安装（内置音色）：左上角同样显示勾选徽标，与 ▶ 一起表示「已在本机，可直接试听」。 */
-    installed: Boolean = false,
-    /** 副标题行数上限；内置 / 我的模型传 1，保证双列卡片绝对等高。 */
-    subtitleLines: Int = 2,
-    /** 未下载内置音色的下载前试听（封面左下角）；与右下角的下载键各占 48dp 热区，互不误触。 */
-    audition: CoverAuditionButton? = null,
-    /** 副标题下面的一句说明；固定占两行，同一排卡片长短不一也等高。 */
-    note: String? = null,
-) {
-    // 外框与封面隔 8dp 内边距同心；工程皮肤两者一起收紧，不再是一排仪器卡里混进大圆角。
-    val cardShape = RoundedCornerShape(GlassPalette.coverCardRadius().dp)
-    val coverShape = RoundedCornerShape(GlassPalette.coverRadius().dp)
-    val rim = if (selected) 2.dp else 1.dp
-    val interaction = remember { MutableInteractionSource() }
-    Column(
-        modifier.fillMaxWidth().clip(cardShape)
-            .background(GlassPalette.libraryCardSurface())
-            .materialEdge(cardShape, rim)
-            .border(
-                width = rim,
-                color = if (selected) GlassPalette.librarySelectedRim() else GlassPalette.libraryCardRim(),
-                shape = cardShape,
-            )
-            .materialPress(cardShape, interaction, rim)
-            .combinedClickable(
-                interactionSource = interaction,
-                indication = LocalIndication.current,
-                role = Role.Button,
-                onClickLabel = onClickLabel,
-                onLongClick = onMenu,
-                onLongClickLabel = if (onMenu != null) "更多操作" else null,
-                onClick = onClick,
-            )
-            .semantics {
-                this.selected = selected
-                if (selected) stateDescription = "使用中"
-                else if (progress != null) stateDescription = "下载中 $progress%"
-                else if (installed) stateDescription = "已安装"
-            }
-            .padding(8.dp),
-    ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(G.COVER_ASPECT_RATIO).clip(coverShape)) {
-            cover(Modifier.fillMaxSize())
-            // 封面内沿一道细边：白底头像不融进白卡，黑底头像不融进黑卡，也压住裁切毛边。
-            Spacer(Modifier.matchParentSize().border(1.dp, GlassPalette.libraryCoverEdge(), coverShape))
-            if (selected || installed) {
-                Box(
-                    Modifier.align(Alignment.TopStart).padding(8.dp).size(24.dp).clip(CircleShape)
-                        .background(GlassPalette.librarySelectedBadgeBg())
-                        .clearAndSetSemantics { },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    WhaleGlyphIcon(WhaleGlyph.CHECK, tint = GlassPalette.librarySelectedBadgeInk(), size = 14.dp)
-                }
-            }
-            if (onMenu != null) {
-                CoverRoundButton(
-                    glyph = WhaleGlyph.MORE,
-                    visualSize = G.MENU_BUTTON_VISUAL_DP,
-                    background = GlassPalette.libraryMenuButtonBg(),
-                    ink = GlassPalette.libraryCoverButtonInk(),
-                    description = "更多操作：$title",
-                    onClick = onMenu,
-                    modifier = Modifier.align(Alignment.TopEnd),
-                )
-            }
-            if (preview != null) {
-                val stop = preview.icon == LibraryPreviewPolicy.Icon.STOP
-                CoverRoundButton(
-                    glyph = if (stop) WhaleGlyph.STOP else WhaleGlyph.PLAY,
-                    visualSize = G.PLAY_BUTTON_VISUAL_DP,
-                    background = if (stop) GlassPalette.libraryPlayingButtonBg() else GlassPalette.libraryPlayButtonBg(),
-                    ink = if (stop) GlassPalette.libraryPlayingButtonInk() else GlassPalette.libraryCoverButtonInk(),
-                    description = preview.description,
-                    onClick = preview.onClick,
-                    modifier = Modifier.align(Alignment.BottomEnd),
-                )
-            }
-            if (audition != null && progress == null) {
-                CoverAuditionChip(audition, Modifier.align(Alignment.BottomStart))
-            }
-            if (progress != null) {
-                // 下载中：封面压暗 + 进度环 + 百分比（只随 5% 档位变化重绘这一张卡）。
-                Box(
-                    Modifier.matchParentSize().background(GlassPalette.libraryCoverDim()).clearAndSetSemantics { },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CoverProgressRing(progress)
-                }
-            } else if (onDownload != null) {
-                CoverDownloadButton(
-                    description = "下载：$title",
-                    onClick = onDownload,
-                    modifier = Modifier.align(Alignment.BottomEnd),
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            title,
-            Modifier.padding(horizontal = 4.dp),
-            color = GlassPalette.Ink,
-            fontSize = WhaleType.Body,
-            fontWeight = FontWeight(700),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            if (selected) "使用中" else subtitle,
-            Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-            color = when {
-                selected -> GlassPalette.PrimaryInk
-                subtitleWarn -> GlassPalette.WarnInk
-                else -> GlassPalette.Ink3
-            },
-            fontSize = WhaleType.Micro,
-            fontWeight = if (selected) FontWeight(700) else FontWeight(500),
-            // 下载中的副标题带百分比：等宽数字，跳档时整行不抖。
-            style = WhaleType.Tabular,
-            maxLines = subtitleLines,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (note != null) Text(
-            note,
-            Modifier.padding(horizontal = 4.dp),
-            color = GlassPalette.Ink2,
-            fontSize = WhaleType.Micro,
-            minLines = 2,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-/** 封面上的圆形按钮：视觉圆 [visualSize]，触控区不小于 48dp。 */
-@Composable
-private fun CoverRoundButton(
-    glyph: WhaleGlyph,
-    visualSize: Float,
-    background: Color,
-    ink: Color,
-    description: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier.size(G.TOUCH_TARGET_DP.dp)
-            .clickable(role = Role.Button, onClickLabel = description, onClick = onClick)
-            .semantics { contentDescription = description },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier.size(visualSize.dp).clip(CircleShape).background(background).clearAndSetSemantics { },
-            contentAlignment = Alignment.Center,
-        ) {
-            WhaleGlyphIcon(glyph, tint = ink, size = (visualSize * 0.5f).dp)
-        }
-    }
-}
-
-/** 下载前试听按钮的状态：[active] 这张卡正在取音频或播放；[progress] 由按钮自己定时去取。 */
-internal data class CoverAuditionButton(
-    val active: Boolean,
-    val playing: Boolean,
-    val progress: () -> Float,
-    val description: String,
-    /** 封面上的短字：听的是原声还是转换结果，点之前就看得到。 */
-    val label: String,
-    val onClick: () -> Unit,
-)
-
-/** 试听进度多久取一次：一段试听十秒上下，走一格 1% 大约要一百毫秒。 */
-private const val AUDITION_POLL_MS = 50L
-
-/**
- * 封面左下角的下载前试听：平时是轻盈的「▶ 听原声 / 听转换」小胶囊；取音频 / 播放中变成 ■ + 环形进度。
- * 48dp 热区。进度每秒取十几次（取一次要跨进程问播放器，不能每帧都问），走满一格才重画这枚圆环，不重组卡片。
- */
-@Composable
-private fun CoverAuditionChip(button: CoverAuditionButton, modifier: Modifier = Modifier) {
-    val ink = GlassPalette.libraryCoverButtonInk()
-    val percent = remember(button.active) { mutableIntStateOf(0) }
-    if (button.active) LaunchedEffect(percent) {
-        while (true) {
-            // 界面看不见时帧时钟是停的，这里也就跟着停。
-            withFrameNanos { percent.intValue = (button.progress() * 100f).toInt() }
-            delay(AUDITION_POLL_MS)
-        }
-    }
-    Box(
-        modifier.heightIn(min = G.TOUCH_TARGET_DP.dp).widthIn(min = G.TOUCH_TARGET_DP.dp)
-            .clickable(role = Role.Button, onClickLabel = button.description, onClick = button.onClick)
-            .semantics {
-                contentDescription = button.description
-                stateDescription = when {
-                    button.playing -> "试听中"
-                    button.active -> "正在加载试听"
-                    else -> "未试听"
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        if (button.active) {
-            val track = GlassPalette.libraryProgressTrack()
-            val playingInk = GlassPalette.libraryPlayingButtonInk()
-            Box(
-                Modifier.size(G.PLAY_BUTTON_VISUAL_DP.dp).clip(CircleShape).background(GlassPalette.libraryPlayingButtonBg())
-                    .progressRing(percent, track, playingInk, 2.dp)
-                    .clearAndSetSemantics { },
-                contentAlignment = Alignment.Center,
-            ) {
-                WhaleGlyphIcon(WhaleGlyph.STOP, tint = playingInk, size = 14.dp)
-            }
-        } else {
-            Row(
-                Modifier.height(30.dp).clip(GlassPalette.PillShape).background(GlassPalette.libraryPlayButtonBg())
-                    .padding(horizontal = 12.dp).clearAndSetSemantics { },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                WhaleGlyphIcon(WhaleGlyph.PLAY, tint = ink, size = 12.dp)
-                Text(button.label, color = ink, fontSize = WhaleType.Micro, fontWeight = FontWeight(700), maxLines = 1)
-            }
-        }
-    }
-}
-
-/** 【第二波 5b】封面右下角的「下载」按钮：视觉圆 + 48dp 触控区，矢量下载箭头（不依赖字体回退）。 */
-@Composable
-private fun CoverDownloadButton(description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val ink = GlassPalette.libraryCoverButtonInk()
-    Box(
-        modifier.size(G.TOUCH_TARGET_DP.dp)
-            .clickable(role = Role.Button, onClickLabel = description, onClick = onClick)
-            .semantics { contentDescription = description },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier.size(G.PLAY_BUTTON_VISUAL_DP.dp).clip(CircleShape).background(GlassPalette.libraryPlayButtonBg()).clearAndSetSemantics { },
-            contentAlignment = Alignment.Center,
-        ) {
-            Spacer(
-                Modifier.size(16.dp).drawBehind {
-                    val w = size.width
-                    val h = size.height
-                    val sw = 1.8.dp.toPx()
-                    val cap = StrokeCap.Round
-                    drawLine(ink, Offset(w * .5f, h * .12f), Offset(w * .5f, h * .62f), sw, cap = cap)
-                    drawLine(ink, Offset(w * .28f, h * .42f), Offset(w * .5f, h * .64f), sw, cap = cap)
-                    drawLine(ink, Offset(w * .72f, h * .42f), Offset(w * .5f, h * .64f), sw, cap = cap)
-                    drawLine(ink, Offset(w * .18f, h * .88f), Offset(w * .82f, h * .88f), sw, cap = cap)
-                },
-            )
-        }
-    }
-}
-
-/** 【第二波 5b】封面上的下载进度环：半透明轨道 + 进度弧 + 居中百分比。 */
-@Composable
-private fun CoverProgressRing(percent: Int) {
-    val ink = GlassPalette.libraryCoverButtonInk()
-    val track = GlassPalette.libraryProgressTrack()
-    Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
-        Spacer(Modifier.matchParentSize().progressRing(rememberUpdatedState(percent), track, ink, 4.dp))
-        Text("$percent%", color = ink, fontSize = WhaleType.Body, fontWeight = FontWeight(700), style = WhaleType.Tabular)
+internal fun TaskRing(percent: Int, modifier: Modifier = Modifier) {
+    val ink = GlassPalette.Primary
+    val track = GlassPalette.primarySoft()
+    Box(modifier.size(40.dp), contentAlignment = Alignment.Center) {
+        Spacer(Modifier.matchParentSize().progressRing(rememberUpdatedState(percent), track, ink, 3.dp))
+        Text("$percent", color = GlassPalette.Ink, fontSize = WhaleType.Micro, fontWeight = FontWeight(700), style = WhaleType.Tabular)
     }
 }
 
@@ -591,12 +295,7 @@ internal fun LibraryTaskBar(task: LibraryTaskPolicy.Task, onCancel: () -> Unit, 
             .padding(start = 12.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val ink = GlassPalette.Primary
-        val track = GlassPalette.primarySoft()
-        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-            Spacer(Modifier.matchParentSize().progressRing(rememberUpdatedState(task.percent), track, ink, 3.dp))
-            Text("${task.percent}", color = GlassPalette.Ink, fontSize = WhaleType.Micro, fontWeight = FontWeight(700), style = WhaleType.Tabular)
-        }
+        TaskRing(task.percent)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(task.title, color = GlassPalette.Ink, fontSize = WhaleType.Body, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -607,62 +306,28 @@ internal fun LibraryTaskBar(task: LibraryTaskPolicy.Task, onCancel: () -> Unit, 
     }
 }
 
-/**
- * 内置模型的真实封面：HTTPS 下载 + 内存 / 磁盘缓存（[CoverImageLoader]）。
- * 加载中只铺琉璃底板，没有封面或加载失败才换成默认插画（T-119）。
- * 解码只在 IO 线程；内存命中时首帧直接出图，滚动不闪。
- */
-@Composable
-internal fun RemoteCoverView(name: String, coverUrl: String?, modifier: Modifier, decodeSize: Dp = 220.dp) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val targetPx = with(androidx.compose.ui.platform.LocalDensity.current) { decodeSize.roundToPx().coerceAtLeast(24) }
-    var settled by remember(coverUrl, targetPx) { mutableStateOf(coverUrl == null) }
-    // 查内存也要先校验地址、算一次 SHA-256：同一张封面只查一次。目录换了图（地址变了）就从头取，不留着旧图。
-    val bitmap by key(coverUrl, targetPx) {
-        produceState(remember { CoverImageLoader.peek(coverUrl, targetPx)?.asImageBitmap() }) {
-            if (value == null && coverUrl != null) value = CoverImageLoader.load(context, coverUrl, targetPx)?.asImageBitmap()
-            settled = true
-        }
-    }
-    val image = bitmap
-    if (image != null) {
-        androidx.compose.foundation.Image(
-            bitmap = image,
-            contentDescription = "$name 的封面",
-            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-            modifier = modifier,
-        )
-    } else if (settled) {
-        AstraArtwork(AstraArt.forVoice(name), modifier)
-    } else {
-        ArtworkPlate(name, modifier)
-    }
-}
-
 /** 内嵌在网格里的虚线「导入音色」卡，支持 .pth / .index / .zip。 */
 @Composable
 internal fun ImportModelTile(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val corner = GlassPalette.coverCardRadius().dp
     val shape = RoundedCornerShape(corner)
     val dash = GlassPalette.libraryImportTileDash()
-    Column(
-        modifier.fillMaxWidth().clip(shape)
+    Row(
+        modifier.fillMaxWidth().heightIn(min = G.VOICE_CARD_MIN_HEIGHT_DP.dp).clip(shape)
             .background(GlassPalette.libraryImportTileBg())
             .drawCached(DashedRim(corner, dash), DashedRimDraw)
             .clickable(role = Role.Button, onClickLabel = "导入音色", onClick = onClick)
-            .padding(8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .padding(start = 8.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(G.COVER_ASPECT_RATIO), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                WhaleGlyphIcon(WhaleGlyph.PLUS, tint = GlassPalette.libraryImportTileInk(), size = 32.dp)
-                Spacer(Modifier.height(8.dp))
-                Text("导入音色", color = GlassPalette.libraryImportTileInk(), fontSize = WhaleType.Body, fontWeight = FontWeight(700))
-            }
+        Box(Modifier.size(G.TOUCH_TARGET_DP.dp), contentAlignment = Alignment.Center) {
+            WhaleGlyphIcon(WhaleGlyph.PLUS, tint = GlassPalette.libraryImportTileInk(), size = 24.dp)
         }
-        Spacer(Modifier.height(8.dp))
-        Text(".pth / .index / .zip", color = GlassPalette.Ink3, fontSize = WhaleType.Micro, maxLines = 1)
-        Text("本机转换 · 不上传", Modifier.padding(vertical = 2.dp), color = GlassPalette.Ink3, fontSize = WhaleType.Micro, maxLines = 1)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("导入音色", color = GlassPalette.libraryImportTileInk(), fontSize = WhaleType.Headline, fontWeight = FontWeight(700))
+            Text(".pth / .index / .zip，本机转换，不上传", color = GlassPalette.Ink2, fontSize = WhaleType.Caption)
+        }
     }
 }
 
@@ -833,7 +498,7 @@ internal fun ImportChooserDialog(onPth: () -> Unit, onZip: () -> Unit, onBatch: 
 }
 
 /**
- * 卡片 ⋯ / 长按菜单：体检结果 / 更换封面 / 恢复默认封面 / 重命名 / 编辑分类标签 / 删除音色。
+ * 卡片 ⋯ / 长按菜单：体检结果 / 放一张自己的图片 / 去掉这张图片 / 重命名 / 编辑分类标签 / 删除音色。
  * 删除当前激活模型时沿用 ViewModel 的删除事务：先停止试听与注入，再切到下一个可用模型。
  */
 @Composable
@@ -843,7 +508,7 @@ internal fun RoleCardMenuDialog(
     tags: Set<String>,
     onDismiss: () -> Unit,
     onChangeCover: () -> Unit,
-    /** 角色目录里有自选封面（cover_custom.webp）时才显示「恢复默认封面」（零假按钮）。 */
+    /** 放过自己的图片（cover_custom.webp）才显示「去掉这张图片」（零假按钮）。 */
     hasCustomCover: Boolean = false,
     onRestoreCover: () -> Unit = {},
     onRename: (String, (Boolean) -> Unit) -> Unit,
@@ -870,10 +535,10 @@ internal fun RoleCardMenuDialog(
         if (role.passport != null) {
             WhaleButton("体检结果", onClick = { onDismiss(); onShowPassport() }, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE, style = WhaleButtonStyle.TONAL)
         }
-        WhaleButton("更换封面图片", onClick = { onDismiss(); onChangeCover() }, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE)
+        WhaleButton(if (hasCustomCover) "换一张图片" else "放一张自己的图片", onClick = { onDismiss(); onChangeCover() }, Modifier.fillMaxWidth(), tier = WhaleButtonTier.LARGE)
         if (hasCustomCover) {
             WhaleButton(
-                "恢复默认封面",
+                "去掉这张图片",
                 onClick = { onDismiss(); onRestoreCover() },
                 Modifier.fillMaxWidth(),
                 tier = WhaleButtonTier.LARGE,

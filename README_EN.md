@@ -5,7 +5,7 @@
 **A free, open-source real-time voice changer for Android.** You talk, and the people in your WeChat, QQ, Discord or game voice chat hear someone else.
 
 - Everything runs on the phone: no audio uploads and no account.
-- Comes with 11 voices you can preview before downloading, and imports your own RVC voices (`.pth` or `.zip`).
+- Comes with two starter voices, one female and one male, that you can preview before downloading. For more, search ModelScope inside the app or import your own RVC voices (`.pth` or `.zip`).
 - Say a few words and compare your own voice with the converted one before you use it.
 
 ## Will it work on my phone?

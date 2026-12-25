@@ -34,15 +34,44 @@ class BuiltinPreviewAudioTest {
     fun theCacheIsNamedByHashAndEvictsOldestFirst() {
         val name = PreviewAudioPolicy.cacheFileName("https://example.com/a.m4a")
         assertTrue(PreviewAudioPolicy.isCacheFileName(name))
-        assertFalse("封面缓存不归它管", PreviewAudioPolicy.isCacheFileName(name.removeSuffix(".aud") + ".img"))
+        assertFalse("别的缓存不归它管", PreviewAudioPolicy.isCacheFileName(name.removeSuffix(".aud") + ".img"))
         val files = listOf(
-            CoverImagePolicy.CachedFile("a".repeat(64) + ".aud", 600, lastUsedMs = 1),
-            CoverImagePolicy.CachedFile("b".repeat(64) + ".aud", 600, lastUsedMs = 3),
-            CoverImagePolicy.CachedFile("c".repeat(64) + ".aud", 600, lastUsedMs = 2),
-            CoverImagePolicy.CachedFile("keep.txt", 9_999, lastUsedMs = 0),
+            PreviewAudioPolicy.CachedFile("a".repeat(64) + ".aud", 600, lastUsedMs = 1),
+            PreviewAudioPolicy.CachedFile("b".repeat(64) + ".aud", 600, lastUsedMs = 3),
+            PreviewAudioPolicy.CachedFile("c".repeat(64) + ".aud", 600, lastUsedMs = 2),
+            PreviewAudioPolicy.CachedFile("keep.txt", 9_999, lastUsedMs = 0),
         )
         assertEquals(listOf("a".repeat(64) + ".aud", "c".repeat(64) + ".aud"), PreviewAudioPolicy.evictions(files, budgetBytes = 700))
         assertTrue(PreviewAudioPolicy.evictions(files, budgetBytes = 2_000).isEmpty())
+    }
+
+    @Test
+    fun publicHttpsAddressesPassUntouchedExceptTheFragment() {
+        assertEquals("https://cdn.example.com/kiki.m4a", PreviewAudioPolicy.validateUrl(" https://cdn.example.com/kiki.m4a "))
+        assertEquals("https://raw.githubusercontent.com/o/r/main/c%20d.m4a?x=1",
+            PreviewAudioPolicy.validateUrl("https://raw.githubusercontent.com/o/r/main/c%20d.m4a?x=1#frag"))
+        assertEquals("https://cdn.example.com:443/a.mp3", PreviewAudioPolicy.validateUrl("https://cdn.example.com:443/a.mp3"))
+    }
+
+    @Test
+    fun unsafeOrLocalAddressesAreRefused() {
+        for (bad in listOf(
+            null, "", "   ", "http://cdn.example.com/a.mp3", "ftp://cdn.example.com/a.mp3", "file:///sdcard/a.mp3",
+            "content://media/a", "https://user:pw@cdn.example.com/a.mp3", "https://localhost/a.mp3",
+            "https://127.0.0.1/a.mp3", "https://10.0.0.8/a.mp3", "https://192.168.1.2/a.mp3", "https://172.20.0.1/a.mp3",
+            "https://169.254.169.254/latest", "https://[::1]/a.mp3", "https://printer.local/a.mp3",
+            "https://cdn.example.com:8443/a.mp3", "https:///nohost.mp3", "https://cdn.example.com/" + "a".repeat(2100),
+        )) assertNull("应拒绝: $bad", PreviewAudioPolicy.validateUrl(bad))
+    }
+
+    @Test
+    fun cacheNamesNeverCarryAnythingFromTheAddress() {
+        val a = PreviewAudioPolicy.cacheFileName("https://cdn.example.com/a.mp3")
+        assertTrue(Regex("[0-9a-f]{64}\\.aud").matches(a))
+        assertEquals(a, PreviewAudioPolicy.cacheFileName("https://cdn.example.com/a.mp3"))
+        assertTrue(a != PreviewAudioPolicy.cacheFileName("https://cdn.example.com/../../a.mp3"))
+        assertFalse(PreviewAudioPolicy.isCacheFileName("../x.aud"))
+        assertFalse(PreviewAudioPolicy.isCacheFileName("abc.aud"))
     }
 
     @Test
@@ -72,16 +101,6 @@ class BuiltinPreviewAudioTest {
         assertTrue("实时变声开启即停", screen.contains("LaunchedEffect(halActive) { if (halActive) BuiltinPreviewPlayer.stop() }"))
         assertTrue("切到后台即停", screen.contains("if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) BuiltinPreviewPlayer.stop()"))
         assertTrue("离开音色库即停", screen.contains("lifecycleOwner.lifecycle.removeObserver(observer)\n            BuiltinPreviewPlayer.stop()"))
-        assertTrue("只给未下载的卡", screen.contains("audition = entry.previewAudioUrl?.takeIf { installedRole == null && entryProgress == null }?.let { url ->"))
-        val library = src("GlassModelLibrary.kt")
-        assertTrue("试听在左下、下载在右下",
-            library.contains("CoverAuditionChip(audition, Modifier.align(Alignment.BottomStart))") &&
-                library.contains("modifier = Modifier.align(Alignment.BottomEnd),"))
-        val chip = library.substringAfter("private fun CoverAuditionChip(").substringBefore("\n}\n")
-        assertTrue("48dp 热区", chip.contains("heightIn(min = G.TOUCH_TARGET_DP.dp).widthIn(min = G.TOUCH_TARGET_DP.dp)"))
-        assertTrue("进度定时去取，不是每帧都跨进程问播放器；界面看不见时跟着帧时钟停",
-            chip.contains("withFrameNanos { percent.intValue = (button.progress() * 100f).toInt() }") && chip.contains("delay(AUDITION_POLL_MS)"))
-        assertTrue("取到的进度只在绘制阶段读", chip.contains(".progressRing(percent, track, playingInk, 2.dp)") && !chip.contains("percent.value"))
         val gradle = File("build.gradle.kts").readText()
         for (lib in listOf("exoplayer", "media3", "vlc", "ijkplayer")) assertFalse("不引入第三方播放器 $lib", gradle.contains(lib, ignoreCase = true))
     }

@@ -13,10 +13,12 @@ import java.nio.file.StandardCopyOption
  * 这里不依赖 Android / Compose，全部可以在 JVM 单测里直接验证。
  */
 
-/** 角色元数据：分类标签 + 最近一次真实切换到该角色的时间。 */
+/** 角色元数据：分类标签 + 最近一次真实切换到该角色的时间 + 是不是从魔搭来的。 */
 data class RoleMeta(
     val tags: Set<String> = emptySet(),
     val lastUsedAtMs: Long? = null,
+    /** 从魔搭社区导入的；以前导入的没有记，当作本地导入。 */
+    val community: Boolean = false,
 )
 
 /** 分类标签：三类规范标签 + 别名归一。 */
@@ -128,6 +130,13 @@ class RoleMetaStore(private val file: File) {
         it.copy(tags = RoleTags.normalizeAll(tags))
     }
 
+    @Synchronized
+    fun markCommunity(roleIds: Collection<String>): Map<String, RoleMeta> {
+        var out = load()
+        for (id in roleIds) out = mutate(id) { it.copy(community = true) }
+        return out
+    }
+
     /** 只在该角色还没有任何标签时写入（内置目录下载完成后用目录标签做初值，不覆盖用户编辑）。 */
     @Synchronized
     fun seedTagsIfEmpty(roleId: String, tags: Iterable<String>): Map<String, RoleMeta> {
@@ -185,6 +194,7 @@ class RoleMetaStore(private val file: File) {
                 val obj = JSONObject()
                 obj.put("tags", JSONArray(meta.tags.toList()))
                 meta.lastUsedAtMs?.let { obj.put("lastUsedAtMs", it) }
+                if (meta.community) obj.put("community", true)
                 roles.put(id, obj)
             }
             return JSONObject().put("version", SCHEMA_VERSION).put("roles", roles).toString()
@@ -207,7 +217,7 @@ class RoleMetaStore(private val file: File) {
                     }
                 }
                 val lastUsed = obj.optLong("lastUsedAtMs", 0L).takeIf { it > 0L }
-                val meta = RoleMeta(RoleTags.normalizeAll(tags), lastUsed)
+                val meta = RoleMeta(RoleTags.normalizeAll(tags), lastUsed, obj.optBoolean("community", false))
                 if (meta != RoleMeta()) out[id] = meta
             }
             return out
@@ -223,13 +233,17 @@ internal fun voiceDisplayName(name: String): String = name.replace('_', ' ').tri
 
 /** 模型库几何常量（dp 数值）。UI 侧统一由此换算，单测锁定底部留白不被迷你条遮挡。 */
 object ModelLibraryGeometry {
-    const val GRID_COLUMNS = 2
+    /** 手机上一行一张；平板、展开的折叠屏够宽才并排两张。 */
+    const val WIDE_SCREEN_DP = 720
+    fun columns(screenWidthDp: Int): Int = if (screenWidthDp >= WIDE_SCREEN_DP) 2 else 1
     const val GRID_SPACING_DP = 12f
     const val PAGE_SIDE_PADDING_DP = 16f
-    // 【第四波 8b】并入圆角 4 级：卡片 24、封面 16。
+    // 【第四波 8b】并入圆角 4 级：卡片 24、图片 16。
     const val CARD_CORNER_DP = com.rvc.app.ui.design.WhaleTokens.Radius.large
     const val COVER_CORNER_DP = com.rvc.app.ui.design.WhaleTokens.Radius.medium
-    const val COVER_ASPECT_RATIO = 1f
+    /** 音色卡：名字、标签、声纹线三行；导入卡和它一样高。 */
+    const val VOICE_CARD_MIN_HEIGHT_DP = 96f
+    const val VOICE_LINE_HEIGHT_DP = 22f
 
     /**
      * 无悬浮底栏时的基础阅读留白。【镂空悬浮底栏】实际页面由 Shell 传入
@@ -239,10 +253,9 @@ object ModelLibraryGeometry {
     const val MINI_BAR_HEIGHT_DP = 64f
     const val MINI_BAR_GAP_DP = 10f
 
-    /** 卡片上的 ⋯ 与 ▶：视觉圆 + 不小于 48dp 的触控区。 */
+    /** 卡片上的播放键：视觉圆 + 不小于 48dp 的触控区。 */
     const val TOUCH_TARGET_DP = 48f
-    const val MENU_BUTTON_VISUAL_DP = 30f
-    const val PLAY_BUTTON_VISUAL_DP = 36f
+    const val PLAY_BUTTON_VISUAL_DP = 40f
 
     /** 【第二波 5a】搜索框右侧筛选胶囊与其浮层（浮层顶边在胶囊下方 8dp）。 */
     const val FILTER_BUTTON_HEIGHT_DP = 48f
@@ -266,13 +279,13 @@ object ModelLibraryGeometry {
     fun topClearanceDp(shellTopDp: Float): Float =
         maxOf(shellTopDp.coerceAtLeast(0f), NoticeGeometry.islandBottomDp() + NoticeGeometry.GAP_DP)
 
-    /** 未安装内置卡片的副标题：下载总量（权重 + 索引）· 许可，单行，双列等高。 */
+    /** 未安装内置卡片的副标题：下载总量（权重 + 索引）· 许可。 */
     fun builtinSizeLabel(pthBytes: Long, indexBytes: Long?, license: String): String =
         "${((pthBytes + (indexBytes ?: 0L)) / 1_048_576L).coerceAtLeast(1L)} MB · $license"
 }
 
 /**
- * 卡片右下角 ▶/■ 与迷你条按钮的真实语义：切换到该音色并启停实时试听。
+ * 卡片播放键与迷你条按钮的真实语义：切换到该音色并启停实时试听。
  * 图标与动作都由 ViewModel 的真实运行态（halActive）与当前角色决定，不做假试听。
  */
 object LibraryPreviewPolicy {

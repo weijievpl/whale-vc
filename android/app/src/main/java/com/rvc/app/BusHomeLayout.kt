@@ -5,7 +5,7 @@ import com.rvc.app.ui.design.WhaleTokens
 /**
  * 总线首页的布局几何（纯 JVM，可单测）。
  *
- * 阶段 2-3 视觉统一：首页的留白、卡片节奏、封面圆角与触控尺寸全部**派生自模型库**
+ * 阶段 2-3 视觉统一：首页的留白、卡片节奏、圆角与触控尺寸全部**派生自模型库**
  * （[ModelLibraryGeometry]），两页改一处即同步，避免各页各写一套魔法数字。
  */
 object BusHomeGeometry {
@@ -17,13 +17,13 @@ object BusHomeGeometry {
     const val HERO_PADDING_DP = WhaleTokens.Spacing.lg
     const val HERO_INNER_SPACING_DP = WhaleTokens.Spacing.md
 
-    /** 【T-119】当前音色大封面放在主卡右侧：圆角与模型库封面一致；窄屏收一档避免挤压名字。 */
-    const val HERO_COVER_DP = 118f
-    const val HERO_COVER_COMPACT_DP = 88f
+    /** 当前音色的声纹记号放在主卡右侧：圆角与音色库一致；窄屏收一档避免挤压名字。 */
+    const val HERO_COVER_DP = 96f
+    const val HERO_COVER_COMPACT_DP = 76f
     const val COMPACT_WIDTH_DP = 360
     const val HERO_COVER_CORNER_DP = ModelLibraryGeometry.COVER_CORNER_DP
     const val HERO_COVER_HALO_DP = 1.5f
-    /** 名字与封面之间、名字与尾部箭头之间的留白，以及箭头本身。 */
+    /** 名字与记号之间、名字与尾部箭头之间的留白，以及箭头本身。 */
     const val HERO_COVER_GAP_DP = WhaleTokens.Spacing.sm
     const val HERO_CHEVRON_DP = 14f
     const val HERO_CHEVRON_GAP_DP = WhaleTokens.Spacing.xs
@@ -54,7 +54,7 @@ object BusHomeGeometry {
     fun heroCoverDp(screenWidthDp: Int): Float =
         if (screenWidthDp in 1 until COMPACT_WIDTH_DP) HERO_COVER_COMPACT_DP else HERO_COVER_DP
 
-    /** 主卡光晕的半径：一半正好盖住封面和它的边距，文字全部落在淡的那一半里。 */
+    /** 主卡光晕的半径：一半正好盖住记号和它的边距，文字全部落在淡的那一半里。 */
     fun heroGlowRadiusDp(screenWidthDp: Int): Float = 2f * (heroCoverDp(screenWidthDp) + HERO_PADDING_DP)
 
     /** 主卡左侧留给音色名的宽度。[paneWidthDp] 是主卡所在一栏的宽度（含页边距）。 */

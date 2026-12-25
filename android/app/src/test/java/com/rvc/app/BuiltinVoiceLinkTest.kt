@@ -90,8 +90,6 @@ class BuiltinVoiceLinkTest {
         assertEquals("状态栏较矮时让开收起态灵动岛（6 + 40 + 8）", 54f, ModelLibraryGeometry.topClearanceDp(41f), 0f)
         assertEquals("状态栏更高时以 Shell 为准", 80f, ModelLibraryGeometry.topClearanceDp(80f), 0f)
         val library = src("GlassModelLibrary.kt")
-        assertTrue(library.contains("maxLines = subtitleLines,"))
-        assertTrue("已安装也显示勾选徽标", library.contains("if (selected || installed) {"))
         assertTrue("迷你条没在听时只写音调，右边就是播放键", library.contains("val status = if (running) \"试听中 · \$pitch\" else pitch\n"))
         assertFalse(library.contains("点右侧播放键开始实时试听"))
     }
@@ -110,12 +108,10 @@ class BuiltinVoiceLinkTest {
         assertFalse("不再拿目录 ID 当角色 ID", screen.contains("roles.firstOrNull { it.modelId == entry.id }") || screen.contains("vm.setCurrentRole(entry.id)"))
         assertTrue("点已安装卡片直接切过去试听", screen.contains("else -> togglePreview(installedRole.modelId)"))
         assertTrue(screen.contains("installed = installedRole != null,"))
-        assertTrue(screen.contains("if (githubEntries.isNotEmpty()) vm.linkBuiltinCatalog(githubEntries)"))
         assertTrue("真刷新入口", screen.contains("ModelActionPill(if (githubLoading) \"刷新中…\" else \"刷新\", onClick = ::refreshBuiltInModels)"))
         assertTrue("刷新失败保留最近成功的官方列表（复审 #8）", screen.contains("val lastOfficial = official.ifEmpty { view.lastOfficial }") ||
             src("CatalogSources.kt").contains("val lastOfficial = official.ifEmpty { view.lastOfficial }"))
         assertTrue(screen.contains("top = topClearance,"))
-        assertTrue(screen.contains("role.modelId in builtinRoleIds -> (listOf(\"内置\") + tags).joinToString(\" · \")"))
         val vm = src("RvcViewModel.kt")
         val link = vm.substringAfter("fun linkBuiltinCatalog(").substringBefore("\n    }\n")
         assertTrue("回填不覆盖用户提取的参考音", link.contains("if (ref != null && RoleReferenceProfiler.read(role.dir) == null)"))
@@ -123,56 +119,21 @@ class BuiltinVoiceLinkTest {
         assertTrue(src("GitHubVoiceCatalogClient.kt").contains("useCaches = false"))
     }
 
+    /** 旧版在归属文件里还记过封面地址：照样读得懂，再写一次就没有了。 */
     @Test
-    fun theLinkFileCarriesTheCatalogCover() {
-        val dir = Files.createTempDirectory("builtin-cover").toFile()
+    fun linkFilesFromOlderVersionsStillCount() {
+        val dir = Files.createTempDirectory("builtin-old-link").toFile()
         try {
-            val cover = "https://raw.githubusercontent.com/weijievpl/whale-vc-models/main/covers/maobailing.png"
-            val identity = BuiltinVoiceLink.Identity("maobailing", "猫白灵", "apache-2.0", listOf("女声"), null, cover)
-            BuiltinVoiceLink.write(dir, identity)
-            assertEquals(cover, BuiltinVoiceLink.read(dir)?.coverUrl)
-            assertEquals(cover, BuiltinVoiceLink.coverUrlOf(dir))
-            assertNull("旧版关联文件没有封面字段", BuiltinVoiceLink.decode("""{"source":"builtin","catalogId":"rio"}""")?.coverUrl)
-            assertNull("非 HTTPS 封面读回即丢弃", BuiltinVoiceLink.decode("""{"source":"builtin","catalogId":"rio","coverUrl":"http://x.com/a.png"}""")?.coverUrl)
-            assertNull("内网地址不认", BuiltinVoiceLink.decode("""{"source":"builtin","catalogId":"rio","coverUrl":"https://127.0.0.1/a.png"}""")?.coverUrl)
-            assertNull("纯本地导入的模型没有关联文件，照旧走渐变占位", BuiltinVoiceLink.coverUrlOf(File(dir, "科比man")))
-            assertNull(BuiltinVoiceLink.coverUrlOf(null))
+            File(dir, BuiltinVoiceLink.FILE_NAME).writeText(
+                """{"source":"builtin","catalogId":"rio","name":"Rio 男声中音","license":"mit","tags":["男声"],"refF0Hz":118,"coverUrl":"https://example.com/rio.webp"}""",
+            )
+            val old = BuiltinVoiceLink.read(dir)
+            assertEquals(BuiltinVoiceLink.Identity("rio", "Rio 男声中音", "mit", listOf("男声"), 118f), old)
+            BuiltinVoiceLink.write(dir, old!!)
+            assertFalse(File(dir, BuiltinVoiceLink.FILE_NAME).readText().contains("coverUrl"))
+            assertEquals(old, BuiltinVoiceLink.read(dir))
         } finally {
             dir.deleteRecursively()
         }
-    }
-
-    @Test
-    fun coverBackfillOnlyRewritesWhenTheCatalogHasANewValidCover() {
-        val old = BuiltinVoiceLink.Identity("rio", "Rio 男声中音", "mit", listOf("男声"), 118f)
-        val cover = "https://example.com/covers/rio.webp"
-        val filled = BuiltinVoiceLink.coverBackfill(old, cover)
-        assertEquals("只补封面，其余字段原样", old.copy(coverUrl = cover), filled)
-        assertNull("已是同一张封面不重写", BuiltinVoiceLink.coverBackfill(filled!!, cover))
-        assertNull("目录没给封面时不清掉已有封面", BuiltinVoiceLink.coverBackfill(filled, null))
-        assertNull("不合法的封面不写", BuiltinVoiceLink.coverBackfill(old, "ftp://example.com/rio.png"))
-        assertEquals("目录换图跟着换", "https://example.com/covers/rio-v2.webp",
-            BuiltinVoiceLink.coverBackfill(filled, "https://example.com/covers/rio-v2.webp")?.coverUrl)
-    }
-
-    @Test
-    fun myModelsMiniBarAndBusHeroFallBackToTheLinkedCover() {
-        val avatar = src("RoleAvatar.kt").substringAfter("fun RoleCoverView(")
-        assertTrue("本地无封面：调用方远程封面 > 关联文件里的目录封面（先后顺序在 LibraryHotPathTest 里按真实行为测）",
-            avatar.contains("CoverRequest(dir?.absolutePath, targetPx, fallbackCoverUrl)") &&
-                src("RoleCovers.kt").contains("linkedUrl = { dir -> BuiltinVoiceLink.coverUrlOf(File(dir)) },"))
-        assertTrue("换角色即重新取图", avatar.contains("val request = remember(dir, targetPx, fallbackCoverUrl) {") &&
-            avatar.contains("RoleCovers.observe(request, revision) { url, px -> CoverImageLoader.load(context, url, px)?.asImageBitmap() }"))
-        assertTrue("迷你条走同一个封面组件", src("GlassModelLibrary.kt").contains("RoleAvatarView(name, role.dir, size = 46.dp, corner = 14.dp, revision = avatarRevision)"))
-        assertTrue("「我的音色」卡片走同一个封面组件", src("GlassRealModelScreen.kt").contains("cover = { m -> RoleCoverView(role.name, role.dir, m, corner = 0.dp, revision = avatarRevision) },"))
-        val bus = src("GlassBusScreen.kt")
-        assertTrue("总线首页 Hero 走同一个封面组件", bus.contains("RoleCoverView(\n                                        name = curRole?.name ?: \"?\",\n                                        dir = curRole?.dir,"))
-        val link = src("RvcViewModel.kt").substringAfter("fun linkBuiltinCatalog(").substringBefore("\n    }\n")
-        assertTrue("已关联的内置角色补写目录封面", link.contains("BuiltinVoiceLink.coverBackfill(it, entry.coverUrl)"))
-        assertTrue("后台静默缓存封面到角色目录，不覆盖用户自己的图",
-            link.contains("if (entry.coverUrl == null || RoleAvatar.find(role.dir) != null) continue") &&
-                link.contains("CoverImageLoader.saveCoverInto(getApplication<Application>(), entry.coverUrl, role.dir)"))
-        assertTrue("封面变化后刷新所有头像", link.contains("if (coverChanged) _avatarRevision.value++") && link.contains("if (saved) withContext(Dispatchers.Main) { _avatarRevision.value++ }"))
-        assertTrue("新安装也写封面", src("BuiltinVoiceLink.kt").contains("entry.refF0Hz, CoverImagePolicy.validateUrl(entry.coverUrl))"))
     }
 }

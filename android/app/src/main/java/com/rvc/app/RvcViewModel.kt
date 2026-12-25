@@ -268,23 +268,15 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                 BuiltinVoiceLink.RoleRef(r.modelId, BuiltinVoiceLink.read(r.dir)?.catalogId, RoleManager.isStreamQdqRole(r.dir))
             }
             // PR 4：自定义源的条目只按安装时写下的关联文件（catalogId）认领，不做「同名」回填，
-            // 防止第三方目录用同名条目给用户自己的角色挂上封面 / 标签。
+            // 防止第三方目录用同名条目给用户自己的角色挂上标签。
             val matches = BuiltinVoiceLink.match(entries.map { it.id to it.name }, refs)
                 .filter { (entryId, m) -> !m.legacy || entryId !in customIds }
             var backfilled = false
-            var coverChanged = false
             for ((entryId, m) in matches) {
+                if (!m.legacy) continue
                 val entry = entries.firstOrNull { it.id == entryId } ?: continue
                 val role = roles.firstOrNull { it.modelId == m.roleId } ?: continue
-                if (!m.legacy) {
-                    // 已关联的内置角色（含 #179 回填的）补写目录封面，让「我的模型」/ 迷你条 / 总线首页也能出图。
-                    val existing = BuiltinVoiceLink.read(role.dir)
-                    val updated = existing?.let { BuiltinVoiceLink.coverBackfill(it, entry.coverUrl) }
-                    if (updated != null && runCatching { BuiltinVoiceLink.write(role.dir, updated) }.isSuccess) coverChanged = true
-                    continue
-                }
                 runCatching { BuiltinVoiceLink.write(role.dir, BuiltinVoiceLink.identityOf(entry)) }
-                if (entry.coverUrl != null) coverChanged = true
                 runCatching { roleMetaStore.seedTagsIfEmpty(role.modelId, entry.tags) }
                 val ref = entry.refF0Hz
                 if (ref != null && RoleReferenceProfiler.read(role.dir) == null) {
@@ -300,17 +292,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                     _roleMeta.value = meta
                     updateRangeSession()
                 }
-                if (coverChanged) _avatarRevision.value++
             }
-            // 后台静默把封面存进角色目录（cover.<ext>），之后离线也秒出图；用户自己放了图就不覆盖。
-            var saved = false
-            for ((entryId, m) in matches) {
-                val entry = entries.firstOrNull { it.id == entryId } ?: continue
-                val role = roles.firstOrNull { it.modelId == m.roleId } ?: continue
-                if (entry.coverUrl == null || RoleAvatar.find(role.dir) != null) continue
-                if (runCatching { CoverImageLoader.saveCoverInto(getApplication<Application>(), entry.coverUrl, role.dir) }.getOrDefault(false)) saved = true
-            }
-            if (saved) withContext(Dispatchers.Main) { _avatarRevision.value++ }
         }
     }
 
@@ -319,6 +301,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setCustomCatalogIds(ids: Set<String>) {
         customCatalogIds = ids
+    }
+
+    /** 从魔搭导入的记一笔，卡片上写「魔搭导入」。要在刷新角色列表之前调用；记不上也不影响使用。 */
+    suspend fun markCommunityVoices(ids: List<String>) {
+        withContext(Dispatchers.IO) { runCatching { roleMetaStore.markCommunity(ids) } }
     }
 
     /** 内置目录下载完成后用目录标签做初值；用户已编辑过的标签不覆盖。 */
@@ -732,6 +719,8 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun refreshRoles(): kotlinx.coroutines.Job {
         return viewModelScope.launch(Dispatchers.IO) {
+            // 旧版缓存的内置封面，现在音色不配图，用不上了。
+            File(getApplication<Application>().cacheDir, "model-covers").deleteRecursively()
             val list: List<RoleInfo> = runCatching<List<RoleInfo>> {
                 RoleManager.scanRoles(core.filesDir)
             }.getOrElse { emptyList() }
@@ -1005,7 +994,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * 「我的模型 ⋯ → 更换封面」：系统照片选择器的图片居中裁方、压成 WebP 存进角色目录；
+     * 「⋯ → 放一张自己的图片」：系统照片选择器的图片居中裁方、压成 WebP 存进角色目录；
      * 递增 avatarRevision，「我的模型」卡片、迷你条与总线首页 Hero 同时刷新。
      */
     fun setCustomCover(modelId: String, uri: Uri) {
@@ -1015,23 +1004,23 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             }.onSuccess {
                 withContext(Dispatchers.Main) {
                     _avatarRevision.value++
-                    _notice.value = "封面已更新"
+                    _notice.value = "图片已换上"
                 }
             }.onFailure { error ->
                 withContext(Dispatchers.Main) {
-                    _notice.value = "封面更换失败：${PlainWords.why(error)}"
+                    _notice.value = "图片没换成：${PlainWords.why(error)}"
                 }
             }
         }
     }
 
-    /** 「恢复默认封面」：删掉自选封面，回到包内封面 / 内置目录封面 / 首字渐变。 */
+    /** 「去掉这张图片」：删掉用户自己放的那张，回到声纹记号。 */
     fun restoreDefaultCover(modelId: String) {
         viewModelScope.launch(Dispatchers.IO) {
             val removed = runCatching { RoleManager.restoreDefaultCover(core.filesDir, modelId) }.getOrDefault(false)
             withContext(Dispatchers.Main) {
                 if (removed) _avatarRevision.value++
-                _notice.value = if (removed) "已恢复默认封面" else "这个音色没有换过封面"
+                _notice.value = if (removed) "图片已去掉" else "这个音色没有放过图片"
             }
         }
     }
@@ -1427,6 +1416,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
                         onProgress = { done, total -> showProgress("正在下载压缩包…", ArchiveProgress.downloading(done, total)) },
                     )
                     installZip(task, Uri.fromFile(zip), file.metadata.name, { text, pct -> showProgress(text, ArchiveProgress.installing(pct)) }, local = zip)
+                        .also { result -> runCatching { roleMetaStore.markCommunity(result.ids.filter { it != "shared" }) } }
                 }
             } finally {
                 dir.deleteRecursively()

@@ -197,7 +197,7 @@ fun WaveCanvas(
                 .fillMaxSize()
                 // 上边让出图例一行，波形再大也不压字；中线落在 52dp，待命胶囊按同一条线居中。
                 .padding(top = 24.dp, bottom = 8.dp)
-                // T-121：自成一层。原来每 50ms 采样一次，整张主卡的字、封面与光晕都要跟着重录一遍。
+                // T-121：自成一层。原来每 50ms 采样一次，整张主卡的字、记号与光晕都要跟着重录一遍。
                 .isolateRedraw()
                 .drawWithCache {
                     val w = size.width

@@ -38,8 +38,7 @@ class BusHomeVisualGuardTest {
 
     @Test fun homeUsesTheLibraryCardLanguage() {
         assertTrue(bus.contains("BusHomeGeometry.heroCoverDp(screenWidthDp).dp"))
-        assertTrue("大封面走与模型库同一个封面组件", bus.contains("RoleCoverView("))
-        assertFalse("旧的 48dp 小头像已替换", bus.contains("RoleAvatarView("))
+        assertEquals("主卡和速切胶囊画的是同一种记号", 2, bus.split("RoleAvatarView(").size - 1)
         assertTrue(bus.contains(".padding(horizontal = BusHomeGeometry.PAGE_SIDE_PADDING_DP.dp)"))
         assertEquals("左右两栏与页面同一卡片间距", 3, Regex("Arrangement\\.spacedBy\\(BusHomeGeometry\\.SECTION_SPACING_DP\\.dp\\)").findAll(bus).count())
         assertFalse("页面不再残留 11dp 魔法间距", bus.contains("spacedBy(11.dp)"))

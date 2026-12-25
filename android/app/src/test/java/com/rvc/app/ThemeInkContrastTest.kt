@@ -246,7 +246,7 @@ class ThemeInkContrastTest {
         val rack = File("src/main/java/com/rvc/app/GlassRackScreen.kt").readText()
         assertTrue("机架旁路时不整块压暗，否则上面推导的对比度全部作废", !Regex("graphicsLayer \\{ alpha =").containsMatchIn(rack))
         val library = File("src/main/java/com/rvc/app/GlassRealModelScreen.kt").readText()
-        assertEquals("音色库里直接写在页面上的六处说明", 6, library.split("GlassPalette.groupFooterInk()").size - 1)
+        assertEquals("音色库里直接写在页面上的五处说明", 5, library.split("GlassPalette.groupFooterInk()").size - 1)
         assertTrue(palette.contains("fun groupFooterInk(): Color = Ink2"))
     }
 
@@ -338,13 +338,11 @@ class ThemeInkContrastTest {
         assertTrue(widgets.contains("val badgeInk = if (light) Color.White else GlassPalette.Surface"))
     }
 
-    /** 封面可能是纯白的：右上角「更多」图标 ≥ 3:1，左下角「试听」小字 ≥ 4.5:1。 */
-    @Test fun coverButtonsSurviveAPureWhiteCover() {
+    /** 用户放的图片可能是纯白的：垫在播放键底下时压暗，图标 ≥ 3:1。 */
+    @Test fun thePlayGlyphSurvivesAPureWhitePicture() {
         val black = 0xFF000000.toInt()
-        assertReads("封面图标", WHITE, Policy.blendArgb(WHITE, black, GlassPalette.COVER_MENU_ALPHA), Policy.LARGE_TEXT_CONTRAST)
-        assertReads("封面小字", WHITE, Policy.blendArgb(WHITE, black, GlassPalette.COVER_LABEL_ALPHA))
+        assertReads("播放图标", WHITE, Policy.blendArgb(WHITE, black, GlassPalette.COVER_MENU_ALPHA), Policy.LARGE_TEXT_CONTRAST)
         assertTrue(palette.contains("fun libraryMenuButtonBg(): Color = Color.Black.copy(alpha = COVER_MENU_ALPHA)"))
-        assertTrue(palette.contains("fun libraryPlayButtonBg(): Color = Color.Black.copy(alpha = COVER_LABEL_ALPHA)"))
     }
 
     /** 字色是按「最浓的同色柔底」推导的，任何一种柔底都不能比它更浓。 */

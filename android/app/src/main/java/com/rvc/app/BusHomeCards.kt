@@ -77,7 +77,7 @@ private val HeroGlowDraw: CacheDrawScope.(Float) -> DrawResult = { radiusDp ->
 
 /**
  * T-119 总线主卡的光晕：从右上角（插画那一侧）铺开，静态渐变，零模糊。
- * 半径按封面大小取（[BusHomeGeometry.heroGlowRadiusDp]），最亮的一段只落在插画后面；
+ * 半径按音色记号大小取（[BusHomeGeometry.heroGlowRadiusDp]），最亮的一段只落在记号后面；
  * 音色名、状态与波形图例所在的位置最多只剩 [GlassPalette.heroGlowSoft] 那一层，字色推导已把它算进去。
  * 【T-121】画笔按半径缓存，主卡重组时不重建；纯平档不铺。
  */

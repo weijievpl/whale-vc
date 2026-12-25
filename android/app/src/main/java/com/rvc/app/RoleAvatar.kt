@@ -1,6 +1,7 @@
 package com.rvc.app
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,7 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -20,42 +21,15 @@ import androidx.compose.ui.unit.dp
 import java.io.File
 
 /**
- * 角色头像（v0.3.2）。
+ * 音色旁边的小图。
  *
- * 用户需求原话：
- *   「在模型那里面就是我们给对应的名字就是贴那个角色的图片或者之类的插图之类的」
- *
- * 取图顺序（全部在模型目录内，用户不用额外操作）：
- *   0. cover_custom.webp                        —— 用户在「我的模型 ⋯ → 更换封面」自选的封面（v0.9.6 PR 3）
- *   1. avatar.png / avatar.jpg / avatar.webp   —— 约定的头像文件名
- *   2. cover.png / cover.jpg                   —— 封面图（做头像时居中裁切）
- *   3. 目录内任意第一张 png/jpg/webp            —— 用户随手丢进去的图
- *   4. 内置角色（目录里有 builtin_voice.json 且记录了 coverUrl）→ 走 CoverImageLoader 显示内置封面
- *   5. 都没有 → 按音色名稳定取一张默认琉璃插画（[AstraArt.forVoice]，T-119 起替换首字色块）
- *
- * 这样"贴图"的操作对用户来说就是：把图丢进 /sdcard/models/胡桃/ 即可。
+ * 音色一律不配图，画的是按名字算出来的声纹记号（[VoiceMark]），内置的、魔搭来的、自己导入的都一样。
+ * 只有用户在「⋯ → 放一张自己的图片」里亲手放过的，才显示那张图片。
+ * 音色包里夹带的图、旧版下载的内置封面都不再显示；文件原样留着，不删。
  */
 object RoleAvatar {
-    val EXTS = listOf("png", "jpg", "jpeg", "webp")
-    val PREFER = listOf("avatar", "cover", "icon", "portrait")
-
-    /** 在模型目录里找头像文件；找不到返回 null。 */
-    fun find(dir: File?): File? {
-        if (dir == null || !dir.isDirectory) return null
-        // ⓪ 用户自选封面压过包内自带图；「恢复默认封面」只删它。
-        File(dir, CustomCoverPolicy.FILE_NAME).takeIf { it.isFile }?.let { return it }
-        // ① 优先约定名
-        for (name in PREFER) {
-            for (ext in EXTS) {
-                val f = File(dir, "$name.$ext")
-                if (f.isFile) return f
-            }
-        }
-        // ② 目录里任意图片（取修改时间最新的那张，通常是用户刚放的）
-        return dir.listFiles { f ->
-            f.isFile && EXTS.any { f.name.endsWith(".$it", ignoreCase = true) }
-        }?.maxByOrNull { it.lastModified() }
-    }
+    /** 用户亲手放的那张图片；没有返回 null。 */
+    fun find(dir: File?): File? = dir?.let { File(it, CustomCoverPolicy.FILE_NAME) }?.takeIf { it.isFile }
 
     /**
      * 按目标尺寸采样解码。
@@ -89,6 +63,10 @@ object RoleAvatar {
     }
 }
 
+/**
+ * 音色的小图：声纹记号，或者用户自己放的图片。名字旁边都写着，这里不重复朗读。
+ * [rim] 只描在图片上，颜色会渐变，只在绘制阶段读。
+ */
 @Composable
 fun RoleAvatarView(
     name: String,
@@ -96,59 +74,34 @@ fun RoleAvatarView(
     size: Dp = 52.dp,
     corner: Dp = 14.dp,
     revision: Long = 0L,
-) = RoleCoverView(
-    name = name,
-    dir = dir,
-    modifier = Modifier.size(size),
-    corner = corner,
-    revision = revision,
-    decodeSize = size,
-)
-
-/**
- * 角色封面（模型库双列大封面与小头像共用）。尺寸由 [modifier] 决定，[decodeSize] 只用于采样解码。
- * 找文件、解码都在后台，取过的封面留在内存里（[RoleCovers]）。
- * [floatingArt] = true 时默认插画不带底板，直接浮在主卡上；[photoRim] 只描在真正的封面图上。
- */
-@Composable
-fun RoleCoverView(
-    name: String,
-    dir: File?,
-    modifier: Modifier,
-    corner: Dp,
-    revision: Long = 0L,
-    decodeSize: Dp = 220.dp,
-    /** 本地目录里没有任何封面时，回退到该远程封面（内置模型安装早于封面联动时）。 */
-    fallbackCoverUrl: String? = null,
-    floatingArt: Boolean = false,
-    /** 照片封面外沿的光圈；颜色会渐变，只在绘制阶段读。 */
-    photoRim: State<Color>? = null,
+    rim: State<Color>? = null,
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val targetPx = with(LocalDensity.current) {
-        decodeSize.roundToPx().coerceAtLeast(24)
-    }
-    val request = remember(dir, targetPx, fallbackCoverUrl) { CoverRequest(dir?.absolutePath, targetPx, fallbackCoverUrl) }
-    // 换了音色就从头取：上一个音色的封面不会在新名字旁边多留一会儿。
-    val cover by key(dir?.absolutePath, name) {
-        RoleCovers.observe(request, revision) { url, px -> CoverImageLoader.load(context, url, px)?.asImageBitmap() }
-    }
     val shape = RoundedCornerShape(corner)
-    // 卡片上的大封面不带圆角，外面的框已经裁好，不再为它多建一层。
-    val framed = if (corner > 0.dp) modifier.clip(shape) else modifier
-    val bmp = cover.image
-    if (bmp != null) {
+    val photo = observePhoto(name, dir, revision, size)
+    val image = photo.image
+    if (image != null) {
         Image(
-            bitmap = bmp,
-            contentDescription = name,
+            bitmap = image,
+            contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = framed.then(photoRim?.let { Modifier.fadingRim(shape, BusHomeGeometry.HERO_COVER_HALO_DP.dp, it) } ?: Modifier),
+            modifier = Modifier.size(size).clip(shape).then(rim?.let { Modifier.fadingRim(shape, BusHomeGeometry.HERO_COVER_HALO_DP.dp, it) } ?: Modifier),
         )
-    } else if (cover.done) {
-        AstraArtwork(AstraArt.forVoice(name), if (floatingArt) modifier else framed, plate = !floatingArt)
-    } else if (floatingArt) {
-        Spacer(modifier)
+    } else if (photo.done) {
+        VoiceMark(name, Modifier.size(size), shape)
     } else {
-        ArtworkPlate(name, framed)
+        Spacer(Modifier.size(size).clip(shape).background(GlassPalette.voiceMarkBg()))
     }
+}
+
+/** 卡片播放键底下垫的那张图片；没放过就是 null。 */
+@Composable
+internal fun voicePhoto(photo: VoicePhoto, size: Dp): ImageBitmap? = observePhoto("", photo.dir, photo.revision, size).image
+
+/** 找文件、解码都在后台，取过的留在内存里（[RoleCovers]）。换了音色就从头取：上一个音色的图片不会在新名字旁边多留一会儿。 */
+@Composable
+private fun observePhoto(name: String, dir: File?, revision: Long, size: Dp): CoverLoad<ImageBitmap> {
+    val targetPx = with(LocalDensity.current) { size.roundToPx().coerceAtLeast(24) }
+    val request = remember(dir, targetPx) { CoverRequest(dir?.absolutePath, targetPx) }
+    val load by key(dir?.absolutePath, name) { RoleCovers.observe(request, revision) }
+    return load
 }

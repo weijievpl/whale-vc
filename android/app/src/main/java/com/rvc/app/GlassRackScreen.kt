@@ -512,7 +512,7 @@ private fun RackChain(modules: List<Pair<String, Boolean>>) {
 }
 
 /**
- * T-119 场景预设：四款常用场景各配一张插画，2×2 摆开；全部九款在底部抽屉里挑（T-120），不在页面原地撑开一长墙。
+ * T-119 场景预设：四款常用场景 2×2 摆开；全部九款在底部抽屉里挑（T-120），不在页面原地撑开一长墙。
  * 点一下一步到位——机架参数 + （场景预设带的）检索 / 保护 / 包络 + 按个人声纹算出的移调，套用后由通知说明为什么这么调。
  * 选中态只看实时参数反查，手改任何一个滑杆就回到「自定义」；现在用的是哪一款写在上面的总控卡里。
  */
@@ -523,10 +523,9 @@ private fun ScenePresetCard(activePreset: EchidnaRackPresets.Preset?, onPick: (E
         WhaleActionHeader(title = "场景预设", action = "全部 ${RackScenes.all.size} 款", onAction = { allOpen = true })
         RackScenes.featured.chunked(RackScenes.COLUMNS).forEach { pair ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                pair.forEach { (preset, art) ->
+                pair.forEach { preset ->
                     SceneTile(
                         title = preset.title,
-                        art = art,
                         selected = preset.id == activePreset?.id,
                         onClick = { onPick(preset) },
                         modifier = Modifier.weight(1f),
@@ -561,9 +560,9 @@ private fun ScenePresetCard(activePreset: EchidnaRackPresets.Preset?, onPick: (E
     }
 }
 
-/** 一张场景卡：插画铺到卡片边，名字在下面；选中时描主色边、右上角打勾，不只靠颜色区分。 */
+/** 一张场景卡：只写名字；选中时描主色边、前面打勾，不只靠颜色区分。 */
 @Composable
-private fun SceneTile(title: String, art: AstraArt, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun SceneTile(title: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val shape = RoundedCornerShape(GlassPalette.cardRadius().dp)
     val haptics = rememberWhaleHaptics()
     val interaction = remember { MutableInteractionSource() }
@@ -577,23 +576,15 @@ private fun SceneTile(title: String, art: AstraArt, selected: Boolean, onClick: 
                 onClick()
             },
     ) {
-        Box(Modifier.fillMaxWidth()) {
-            AstraArtwork(art, Modifier.fillMaxWidth().height(RackGeometry.SCENE_ART_HEIGHT_DP.dp))
-            if (selected) {
-                Box(
-                    Modifier.align(Alignment.TopEnd).padding(8.dp).size(24.dp).clip(CircleShape).background(GlassPalette.Primary),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    WhaleGlyphIcon(WhaleGlyph.CHECK, tint = GlassPalette.OnPrimary, size = 14.dp)
-                }
-            }
-        }
-        Box(
-            Modifier.fillMaxWidth().heightIn(min = RackGeometry.TOUCH_TARGET_DP.dp).padding(8.dp),
-            contentAlignment = Alignment.Center,
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = RackGeometry.SCENE_TILE_HEIGHT_DP.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         ) {
+            if (selected) WhaleGlyphIcon(WhaleGlyph.CHECK, tint = GlassPalette.PrimaryInk, size = 14.dp)
             Text(
                 text = title,
+                modifier = Modifier.weight(1f, fill = false),
                 fontSize = WhaleType.Body,
                 color = if (selected) GlassPalette.PrimaryInk else GlassPalette.Ink,
                 fontWeight = FontWeight(WhaleGroupPolicy.WEIGHT_STRONG),

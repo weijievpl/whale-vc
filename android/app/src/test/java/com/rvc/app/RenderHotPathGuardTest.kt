@@ -93,6 +93,7 @@ class RenderHotPathGuardTest {
             "FittingRoomSheet.kt" to listOf("private fun TakeStripView("),
             "island/IslandConsole.kt" to listOf("private fun IslandLevelMeter("),
             "WhaleSlider.kt" to listOf("internal fun SlideBar("),
+            "VoiceWave.kt" to listOf("internal fun VoiceLine("),
         )
         for ((file, owners) in live) for (owner in owners) {
             assertTrue("$file 的 $owner", src(file).substringAfter(owner, "").substringBefore("\n}\n").contains(".isolateRedraw()"))
@@ -105,9 +106,9 @@ class RenderHotPathGuardTest {
     @Test fun theHeroCardFadesWithoutRecomposing() {
         val bus = src("GlassBusScreen.kt")
         for (animated in listOf("val heroBorder = animateColorAsState(", "val heroElevation = animateDpAsState(", "val avatarHalo = animateColorAsState(")) assertTrue(animated, bus.contains(animated))
-        assertTrue(bus.contains(".fadingRim(heroShape, 1.dp, heroBorder)") && bus.contains("elevation = heroElevation,") && bus.contains("photoRim = avatarHalo,"))
+        assertTrue(bus.contains(".fadingRim(heroShape, 1.dp, heroBorder)") && bus.contains("elevation = heroElevation,") && bus.contains("rim = avatarHalo,"))
         for (read in listOf("heroBorder.value", "heroElevation.value", "avatarHalo.value")) assertFalse("组合里不读 $read", bus.contains(read))
-        assertTrue(src("RoleAvatar.kt").contains("photoRim: State<Color>? = null,"))
+        assertTrue(src("RoleAvatar.kt").contains("rim: State<Color>? = null,"))
     }
 
     /** 去掉声明、赋值和 [leaves] 这些小块的调用以后，[page] 里还有谁在直接读 [live]。 */

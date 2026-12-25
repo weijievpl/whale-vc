@@ -55,7 +55,7 @@ class ModelSearchPolicyTest {
     @Test
     fun filterButtonReusesChipsInABlurFreePopup() {
         val library = source("GlassModelLibrary.kt")
-        val button = library.substringAfter("internal fun ModelFilterButton(").substringBefore("/** 卡片右下角")
+        val button = library.substringAfter("internal fun ModelFilterButton(").substringBefore("/** 筛选胶囊的小箭头")
         assertTrue(button.contains("androidx.compose.ui.window.Popup("))
         assertTrue("浮层复用原筛选胶囊（保留 Role.Tab 读屏语义）", button.contains("ModelFilterChips(selected, onSelect)"))
         assertTrue(button.contains("stateDescription = \"筛选：\${selected.label}\""))

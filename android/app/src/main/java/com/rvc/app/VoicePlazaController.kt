@@ -22,8 +22,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -31,9 +29,6 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * Manages catalog entries whose model weights carry SPDX-approved open licenses (e.g. Apache-2.0)
  * alongside upstream dataset attributions (e.g. CSTR VCTK Corpus CC-BY-4.0):
- * - Strictly parses v2 JSON via [UniversalVoiceCatalog.parse] (never legacy [Catalog.parse]).
- * - Loads bundled `assets/catalog_v2_apache2.json` immediately for 0ms startup, with optional
- *   bounded HTTPS remote refresh ([BoundedStreams.readBounded], max [UniversalVoiceCatalog.MAX_CATALOG_BYTES]).
  * - Never auto-preloads large FLAC `drySampleUrl` files (48–72 MiB).
  * - Enforces atomic single-import exclusion via [installMutex] + monotonic owner token so rapid
  *   double-taps or concurrent callers can never enter concurrently or clear another task's progress.
@@ -41,10 +36,6 @@ import java.util.concurrent.atomic.AtomicLong
  *   runs [PthConvert.runFiles], registers via [RoleManager.registerImportedRole], and writes `refF0Hz`.
  */
 object VoicePlazaController {
-    private const val BUNDLED_ASSET = "catalog_v2_apache2.json"
-    private const val REMOTE_CATALOG_URL =
-        "https://raw.githubusercontent.com/weijievpl/whale-vc/main/docs/catalog/catalog_v2_apache2.json"
-
     data class ImportProgress(
         val token: Long,
         val voiceId: String,
@@ -53,12 +44,8 @@ object VoicePlazaController {
     )
 
     data class PlazaState(
-        val voices: List<UniversalVoiceCatalog.UniversalVoiceEntry> = emptyList(),
-        val loading: Boolean = false,
-        val error: String? = null,
         val activeImport: ImportProgress? = null,
         val lastInstalledRoleId: String? = null,
-        val fromRemote: Boolean = false,
     )
 
     private val installMutex = Mutex()
@@ -80,50 +67,6 @@ object VoicePlazaController {
             maxBytes = UniversalVoiceCatalog.MAX_CATALOG_BYTES,
             message = "广场目录响应超过 ${UniversalVoiceCatalog.MAX_CATALOG_BYTES / (1024 * 1024)} MiB 上限",
         ).toString(Charsets.UTF_8)
-
-    suspend fun loadCatalog(context: Context, forceRemote: Boolean = false) = withContext(Dispatchers.IO) {
-        if (!forceRemote && _state.value.voices.isNotEmpty()) return@withContext
-        _state.update { it.copy(loading = true, error = null) }
-
-        val bundled = runCatching {
-            context.assets.open(BUNDLED_ASSET).use(::readBoundedCatalog)
-        }.getOrNull()?.let { UniversalVoiceCatalog.parse(it).catalog?.voices }.orEmpty()
-
-        if (!forceRemote && bundled.isNotEmpty()) {
-            _state.update { it.copy(voices = bundled, loading = false, fromRemote = false) }
-            return@withContext
-        }
-
-        val remote = runCatching {
-            val safe = SharedDownloader.validateHttpsSource("remote-catalog", REMOTE_CATALOG_URL)
-                ?: return@runCatching emptyList()
-            val conn = (URL(safe.url).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = false
-                connectTimeout = 8000
-                readTimeout = 10000
-                requestMethod = "GET"
-                setRequestProperty("User-Agent", "WhaleVC-Plaza")
-            }
-            try {
-                if (conn.responseCode in 200..299) {
-                    val text = conn.inputStream.use(::readBoundedCatalog)
-                    UniversalVoiceCatalog.parse(text).catalog?.voices.orEmpty()
-                } else emptyList()
-            } finally {
-                conn.disconnect()
-            }
-        }.getOrNull().orEmpty()
-
-        val chosen = if (remote.isNotEmpty()) remote else bundled
-        _state.update {
-            it.copy(
-                voices = chosen,
-                loading = false,
-                fromRemote = remote.isNotEmpty(),
-                error = if (chosen.isEmpty()) "暂未读取到开源音色目录，请检查网络后重试" else null,
-            )
-        }
-    }
 
     /**
      * Application-lifetime launcher so navigating away from the Plaza tab mid-download keeps the
@@ -210,27 +153,29 @@ object VoicePlazaController {
             try {
                 currentCoroutineContext().ensureActive()
                 plan.stagingDir.mkdirs()
-                val pthSource = UniversalVoiceCatalog.probeBestSource(entry)
-                    ?: SharedDownloader.validateHttpsSource("pth", entry.pth.url)
-                if (pthSource == null) {
+                // 最快的那个先来，断了、内容不对就换下一个地址，全都不行才算失败。
+                val pthSources = (listOfNotNull(UniversalVoiceCatalog.probeBestSource(entry)) + UniversalVoiceCatalog.rankedSources(entry)).distinctBy { it.url }
+                if (pthSources.isEmpty()) {
                     onStatus("连不上「${entry.name}」的下载地址，请检查网络后再试")
                     return@runExclusiveImport null
                 }
 
                 currentCoroutineContext().ensureActive()
                 publish("正在下载音色（${formatMb(entry.pth.size)}）…", 5)
-                val pthOk = SharedDownloader.download(
-                    source = pthSource,
-                    dest = plan.pthDest,
-                    expectedSize = entry.pth.size,
-                    expectedSha256 = entry.pth.sha256,
-                    onProgress = { got, total ->
-                        if (installJob?.isActive == false) throw kotlinx.coroutines.CancellationException("下载已取消")
-                        val denom = (total ?: entry.pth.size).coerceAtLeast(1L)
-                        val pct = 5 + ((got * 45L) / denom).toInt()
-                        publish("正在下载音色 ${formatMb(got)} / ${formatMb(denom)}", pct)
-                    },
-                )
+                val pthOk = firstThatWorks(pthSources) { source ->
+                    SharedDownloader.download(
+                        source = source,
+                        dest = plan.pthDest,
+                        expectedSize = entry.pth.size,
+                        expectedSha256 = entry.pth.sha256,
+                        onProgress = { got, total ->
+                            if (installJob?.isActive == false) throw kotlinx.coroutines.CancellationException("下载已取消")
+                            val denom = (total ?: entry.pth.size).coerceAtLeast(1L)
+                            val pct = 5 + ((got * 45L) / denom).toInt()
+                            publish("正在下载音色 ${formatMb(got)} / ${formatMb(denom)}", pct)
+                        },
+                    )
+                }
                 if (!pthOk) {
                     currentCoroutineContext().ensureActive()
                     onStatus("「${entry.name}」下载失败，请再试一次")
@@ -241,24 +186,26 @@ object VoicePlazaController {
                 val indexMeta = entry.index
                 val indexDest = plan.indexDest
                 if (indexMeta != null && indexDest != null) {
-                    val indexSource = SharedDownloader.validateHttpsSource("index", indexMeta.url)
-                    if (indexSource == null) {
+                    val indexSources = UniversalVoiceCatalog.rankedSources(indexMeta)
+                    if (indexSources.isEmpty()) {
                         onStatus("「${entry.name}」的下载地址有问题，没能安装")
                         return@runExclusiveImport null
                     }
                     publish("正在下载索引（${formatMb(indexMeta.size)}）…", 52)
-                    val idxOk = SharedDownloader.download(
-                        source = indexSource,
-                        dest = indexDest,
-                        expectedSize = indexMeta.size,
-                        expectedSha256 = indexMeta.sha256,
-                        onProgress = { got, total ->
-                            if (installJob?.isActive == false) throw kotlinx.coroutines.CancellationException("下载已取消")
-                            val denom = (total ?: indexMeta.size).coerceAtLeast(1L)
-                            val pct = 52 + ((got * 18L) / denom).toInt()
-                            publish("正在下载索引 ${formatMb(got)} / ${formatMb(denom)}", pct)
-                        },
-                    )
+                    val idxOk = firstThatWorks(indexSources) { source ->
+                        SharedDownloader.download(
+                            source = source,
+                            dest = indexDest,
+                            expectedSize = indexMeta.size,
+                            expectedSha256 = indexMeta.sha256,
+                            onProgress = { got, total ->
+                                if (installJob?.isActive == false) throw kotlinx.coroutines.CancellationException("下载已取消")
+                                val denom = (total ?: indexMeta.size).coerceAtLeast(1L)
+                                val pct = 52 + ((got * 18L) / denom).toInt()
+                                publish("正在下载索引 ${formatMb(got)} / ${formatMb(denom)}", pct)
+                            },
+                        )
+                    }
                     if (!idxOk) {
                         currentCoroutineContext().ensureActive()
                         onStatus("「${entry.name}」下载失败，请再试一次")
@@ -328,12 +275,6 @@ object VoicePlazaController {
                     runCatching { BuiltinVoiceLink.write(installedDir, BuiltinVoiceLink.identityOf(entry)) }
                     runCatching { RoleMetaStore.forFilesDir(appCtx.filesDir).seedTagsIfEmpty(registeredId, entry.tags) }
                     entry.defaultPreset?.let { PresetStore.saveBuiltin(appCtx, registeredId, it) }
-                    // 封面联动：目录带封面时保存为本地 cover.<ext>（已加载过则直接取磁盘缓存），
-                    // 让安装后的本地音色离线也能显示封面。任何失败都忽略，绝不阻断安装。
-                    if (entry.coverUrl != null) {
-                        publish("正在保存封面…", 99)
-                        runCatching { CoverImageLoader.saveCoverInto(appCtx, entry.coverUrl, installedDir) }
-                    }
                 }
                 publish("安装完成", 100)
                 onStatus(
@@ -354,6 +295,15 @@ object VoicePlazaController {
                 runCatching { plan.stagingDir.deleteRecursively() }
             }
         }
+    }
+
+    /** 挨个试，成了就停；中途取消就不再往下试。 */
+    internal suspend fun <T> firstThatWorks(sources: List<T>, attempt: (T) -> Boolean): Boolean {
+        for (source in sources) {
+            currentCoroutineContext().ensureActive()
+            if (attempt(source)) return true
+        }
+        return false
     }
 
     internal fun formatMb(bytes: Long): String {

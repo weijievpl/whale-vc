@@ -88,7 +88,7 @@ class ModelHubUiGuardTest {
     @Test fun builtInModelTabHidesDeveloperSourceDetails() {
         val screen = source("GlassRealModelScreen.kt")
         assertTrue(screen.contains("listOf(\"我的音色\", \"内置音色\", \"魔搭社区\")"))
-        assertTrue("没联网时不说「筹备中」", screen.contains("还没读到官方音色") && !screen.contains("敬请期待"))
+        assertFalse("没联网时不说「筹备中」", screen.contains("敬请期待"))
         assertFalse(screen.contains("catalog.json 使用 schema=2"))
         assertFalse(screen.contains("owner/repo 或 GitHub raw catalog.json"))
     }
@@ -107,8 +107,6 @@ class ModelHubUiGuardTest {
         val library = source("GlassModelLibrary.kt")
         val settings = source("GlassSettingsScreen.kt")
         val manifest = File("src/main/AndroidManifest.xml").let { if (it.isFile) it.readText() else File("app/src/main/AndroidManifest.xml").readText() }
-        // PR-D2b：封面改为双列大封面（RoleCoverView），音色参数迁入底部弹层 VoiceParamsSheet。
-        assertTrue(screen.contains("RoleCoverView("))
         assertTrue(library.contains("RoleAvatarView("))
         assertTrue(library.contains("WhaleSlider(\"音调\", keyValue,"))
         assertTrue(screen.contains("onChangeCover = {"))

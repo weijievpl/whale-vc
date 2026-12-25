@@ -16,8 +16,8 @@ object RackGeometry {
     const val MODULE_HEADER_V_PADDING_DP = 12f
     const val MODULE_ICON_GAP_DP = 12f
     const val TOUCH_TARGET_DP = ModelLibraryGeometry.TOUCH_TARGET_DP
-    /** 场景预设卡里插画的高度：两行四张加上标题，仍能和总开关卡一起露在 360×800 的首屏里。 */
-    const val SCENE_ART_HEIGHT_DP = 96f
+    /** 场景预设一格的最小高度：名字最多两行。 */
+    const val SCENE_TILE_HEIGHT_DP = 56f
     /** 滑杆可触控高度：画布本身就是 48dp 触控区（原 32dp 低于最小触控目标）。 */
     const val SLIDER_HEIGHT_DP = TOUCH_TARGET_DP
     /** 滑杆两端留给圆钮的内边距，也就是圆钮半径：滑到头时圆钮边缘正好与卡片文字对齐。 */

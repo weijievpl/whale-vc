@@ -35,7 +35,7 @@ object RoleRegistrationPolicy {
         throw IllegalStateException("同名模型「$base」已有太多副本，请先清理后再导入")
     }
 
-    /** 是否可以写目录归属 / 参考音高 / 标签 / 预设 / 封面这些元数据。 */
+    /** 是否可以写目录归属 / 参考音高 / 标签 / 预设这些元数据。 */
     fun mayWriteCatalogMetadata(outcome: Outcome, existingLinkMatchesEntry: Boolean): Boolean =
         outcome != Outcome.REUSED_SAME || existingLinkMatchesEntry
 }

@@ -409,7 +409,7 @@ private fun PreparePane(vm: RvcViewModel, lacking: List<NativeBaseModels.Kind>, 
     TakeStripView(strip)
     WhaleButton(if (playing) "停下" else "听原声", onOriginal, Modifier.fillMaxWidth())
     if (lacking.isNotEmpty()) RequiredFiles(vm, lacking)
-    if (voiceless) StarterVoices(vm)
+    if (voiceless) PickStarter(vm)
 }
 
 @Composable
@@ -437,14 +437,12 @@ private fun RequiredFiles(vm: RvcViewModel, lacking: List<NativeBaseModels.Kind>
     }
 }
 
-/** 一个音色都没有：列几个内置的，点一下就装。更多的在音色库里。 */
+/** 一个音色都没有：两个试机音色挑一个，点一下就装。它们随安装包带着，不用先联网读目录。 */
 @Composable
-private fun StarterVoices(vm: RvcViewModel) {
+private fun PickStarter(vm: RvcViewModel) {
     val context = LocalContext.current
-    var attempt by remember { mutableIntStateOf(0) }
-    val catalog by produceState<GitHubVoiceCatalogClient.Result?>(null, attempt) {
-        value = null
-        value = ModelHubNetwork.fetchGitHubCatalog()
+    val starters by produceState(emptyList<UniversalVoiceCatalog.UniversalVoiceEntry>()) {
+        value = withContext(Dispatchers.IO) { runCatching { StarterVoices.bundled(context) }.getOrDefault(emptyList()) }
     }
     val plaza by VoicePlazaController.state.collectAsStateWithLifecycle()
     // 全局提示压在这个抽屉下面看不见，装不上的原因就写在这里。
@@ -455,37 +453,24 @@ private fun StarterVoices(vm: RvcViewModel) {
         vm.refreshRoles().join()
         vm.setCurrentRole(id)
     }
-    val shown = catalog
-    WhaleGroup(header = "先挑一个音色", footer = said ?: "更多音色在「音色」页") {
-        when {
-            shown == null -> WhaleRow("正在读取音色目录…", last = true)
-            shown.entries.isEmpty() -> WhaleRow(
-                "音色目录没打开", note = shown.error ?: "请检查网络", value = "再试",
-                onClick = { attempt++ }, onClickLabel = "再读一次音色目录", last = true,
+    WhaleGroup(header = "先挑一个试机音色", footer = said ?: "合规开源，用来先把变声试通。更多音色在「音色」页，可以从魔搭社区挑，也可以导入自己的") {
+        starters.forEachIndexed { i, entry ->
+            val active = plaza.activeImport?.takeIf { it.voiceId == entry.id }
+            WhaleRow(
+                voiceDisplayName(entry.name),
+                note = active?.stage ?: VoiceLabel.line(entry.tags, null),
+                value = active?.let { "${it.percent}%" } ?: VoicePlazaController.formatMb(entry.pth.size + (entry.index?.size ?: 0L)),
+                // 一次只装一个；正在装时别的行先不能点。
+                onClick = if (plaza.activeImport != null) null else ({
+                    said = null
+                    VoicePlazaController.launchInstall(context, entry) { said = it }
+                }),
+                onClickLabel = "下载这个音色",
+                last = i == starters.lastIndex,
             )
-            else -> {
-                val few = shown.entries.take(STARTER_COUNT)
-                few.forEachIndexed { i, entry ->
-                    val active = plaza.activeImport?.takeIf { it.voiceId == entry.id }
-                    WhaleRow(
-                        voiceDisplayName(entry.name),
-                        note = active?.stage ?: entry.tags.joinToString(" · ").ifBlank { null },
-                        value = active?.let { "${it.percent}%" } ?: VoicePlazaController.formatMb(entry.pth.size + (entry.index?.size ?: 0L)),
-                        // 一次只装一个；正在装时别的行先不能点。
-                        onClick = if (plaza.activeImport != null) null else ({
-                            said = null
-                            VoicePlazaController.launchInstall(context, entry) { said = it }
-                        }),
-                        onClickLabel = "下载这个音色",
-                        last = i == few.lastIndex,
-                    )
-                }
-            }
         }
     }
 }
-
-private const val STARTER_COUNT = 4
 
 /** 样本录好了：原声变声来回听，点头像换音色，满意了整套选用。 */
 @Composable

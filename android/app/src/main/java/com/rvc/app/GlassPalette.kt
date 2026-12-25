@@ -277,21 +277,6 @@ object GlassPalette {
     /** 启动失败恢复卡：卡片底上叠一点危险色，不透明，不会透出后面的内容。 */
     fun failureSurface(): Color = Danger.copy(alpha = .07f).compositeOver(Surface)
 
-    /** 插画底板（按 [AstraArt.glass] 取）、轨道光与投影。 */
-    fun artEdge(): Color = Color.White.copy(alpha = if (themeMode == "light") .76f else .24f)
-    fun artShadow(): Color = if (themeMode == "light") Color(0x39254998) else Color(0x7703132B)
-    fun sculptureColors(index: Int): Pair<Color, Color> {
-        val light = themeMode == "light"
-        return when (index) {
-            1 -> if (light) Color(0xFFF6EEFF) to Color(0xFFC6BBFF) else Color(0xFF423478) to Color(0xFF6C4195)
-            2 -> if (light) Color(0xFFFFF2E4) to Color(0xFFFFC2AC) else Color(0xFF63364A) to Color(0xFF905036)
-            3 -> if (light) Color(0xFFFFF1F4) to Color(0xFFFFBDD4) else Color(0xFF6E305B) to Color(0xFF903D6A)
-            4 -> if (light) Color(0xFFDDFAFF) to Color(0xFFB5BCFA) else Color(0xFF1A566C) to Color(0xFF2D3D90)
-            5 -> if (light) Color(0xFFEEFFF6) to Color(0xFFA8EADF) else Color(0xFF144F5F) to Color(0xFF126775)
-            else -> if (light) Color(0xFFDFF6FF) to Color(0xFFB5CEFF) else Color(0xFF174073) to Color(0xFF403989)
-        }
-    }
-
     // ===================== T-119：设置页日夜海景；T-129：强调色渐变条 =====================
 
     /** 海景卡的天空（上 → 海平线）、海水与日月。画的是「选了会怎样」，所以不随当前深浅变化。 */
@@ -467,7 +452,7 @@ object GlassPalette {
     fun heroRadius(): Int = if (skin == "eng") 18 else RHero
     fun cardRadius(): Int = if (skin == "eng") 14 else RBig
     fun wellRadius(): Int = if (skin == "eng") 10 else 16
-    /** 封面卡与封面的圆角：默认取模型库几何（24 / 16，隔着 8dp 内边距正好同心），工程皮肤两者一起收紧。 */
+    /** 音色卡与图片的圆角：默认取模型库几何（24 / 16），工程皮肤两者一起收紧。 */
     fun coverCardRadius(): Float = minOf(ModelLibraryGeometry.CARD_CORNER_DP, cardRadius().toFloat())
     fun coverRadius(): Float = if (skin == "eng") 8f else ModelLibraryGeometry.COVER_CORNER_DP
 
@@ -770,31 +755,23 @@ object GlassPalette {
 
     private fun isLight(): Boolean = themeMode == "light"
 
-    /** 封面上「⋯」与「试听」托底的黑色浓度（纯白封面是最坏情况，由 ThemeInkContrastTest 校验）。 */
+    /** 用户自己的图片垫在播放键底下时压暗的浓度（纯白图片是最坏情况，由 ThemeInkContrastTest 校验）。 */
     const val COVER_MENU_ALPHA = .46f
-    const val COVER_LABEL_ALPHA = .56f
 
-    /** 封面卡底色与常态描边。 */
+    /** 音色卡底色与常态描边；选中时换主色描边。 */
     fun libraryCardSurface(): Color = Surface
     fun libraryCardRim(): Color = LineStrong
-    /** 选中态：主色描边 + 左上角勾选徽标。 */
     fun librarySelectedRim(): Color = Primary
-    fun librarySelectedBadgeBg(): Color = Primary
-    fun librarySelectedBadgeInk(): Color = OnPrimary
-    /**
-     * 封面上 ⋯ / ▶ 的半透明托底与前景。封面图的明暗与深浅主题无关，所以两套主题同一浓度：
-     * 纯白封面上，⋯ 图标仍 ≥ 3:1，「试听」小字仍 ≥ 4.5:1。
-     */
     fun libraryMenuButtonBg(): Color = Color.Black.copy(alpha = COVER_MENU_ALPHA)
-    fun libraryPlayButtonBg(): Color = Color.Black.copy(alpha = COVER_LABEL_ALPHA)
-    /** 封面内缘的发丝线：白底封面放在白卡片上、黑底封面放在黑卡片上，都仍有边界。 */
-    fun libraryCoverEdge(): Color = if (isLight()) Color.Black.copy(alpha = .08f) else Color.White.copy(alpha = .10f)
-    fun libraryPlayingButtonBg(): Color = Primary
     fun libraryCoverButtonInk(): Color = Color.White
+    fun libraryPlayingButtonBg(): Color = Primary
     fun libraryPlayingButtonInk(): Color = OnPrimary
-    /** 【第二波 5b】下载中封面压暗遮罩与进度环轨道（环与百分比用 libraryCoverButtonInk）。 */
-    fun libraryCoverDim(): Color = Color.Black.copy(alpha = if (isLight()) .42f else .52f)
-    fun libraryProgressTrack(): Color = Color.White.copy(alpha = .28f)
+    /** 声纹线：静止时是安静的灰，放着的时候换主色。 */
+    fun voiceLineRest(): Color = Ink3.copy(alpha = .55f)
+    fun voiceLineLive(): Color = Primary
+    /** 音色小记号：凹槽底色上几根二级灰的声纹，不挑主色也不挑深浅。 */
+    fun voiceMarkBg(): Color = SurfaceAlt
+    fun voiceMarkInk(): Color = Ink2
     /** 「＋ 导入模型」虚线卡。 */
     fun libraryImportTileBg(): Color = Primary.copy(alpha = if (isLight()) .05f else .07f)
     fun libraryImportTileDash(): Color = Ink3.copy(alpha = if (isLight()) .55f else .45f)
@@ -861,7 +838,7 @@ object GlassPalette {
         running -> Primary
         else -> busCtaInk(running = false)
     }
-    /** 当前音色大封面的状态光晕：故障红 / 运行绿 / 待命同模型库常态描边。 */
+    /** 当前音色大图的状态光晕：故障红 / 运行绿 / 待命同模型库常态描边。 */
     fun busCoverHalo(running: Boolean, fault: Boolean): Color = when {
         fault -> Danger
         running -> Ok

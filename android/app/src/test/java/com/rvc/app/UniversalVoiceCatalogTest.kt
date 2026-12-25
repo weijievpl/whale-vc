@@ -96,11 +96,9 @@ class UniversalVoiceCatalogTest {
     }
 
     @Test
-    fun optionalCoverAndDefaultPresetParseWithStrictRanges() {
+    fun defaultPresetParsesWithStrictRanges() {
         val voice = singleEntry(JSONObject()
-            .put("coverUrl", "https://cdn.example.com/kiki.webp")
             .put("defaultPreset", JSONObject().put("pitch", 4).put("rms", .3).put("index", .2).put("protect", .4)))
-        assertEquals("https://cdn.example.com/kiki.webp", voice.coverUrl)
         assertEquals(4, voice.defaultPreset?.key)
         assertEquals(.2f, voice.defaultPreset?.idx ?: -1f, .001f)
     }
@@ -116,8 +114,8 @@ class UniversalVoiceCatalogTest {
     }
 
     @Test
-    fun invalidCoverUrlAndPresetAreRejected() {
-        assertEquals(1, rejectedIds(JSONObject().put("coverUrl", "http://example.com/a.webp")).size)
+    fun aBadPresetIsRejectedButACoverAddressIsSimplyIgnored() {
+        assertEquals("音色不配图：目录里写什么封面都不影响这一条", 0, rejectedIds(JSONObject().put("coverUrl", "http://example.com/a.webp")).size)
         assertEquals(1, rejectedIds(JSONObject().put("defaultPreset", JSONObject().put("pitch", 99))).size)
     }
 
