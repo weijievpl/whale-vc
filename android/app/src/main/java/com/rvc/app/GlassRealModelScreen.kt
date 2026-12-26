@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -36,6 +37,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -56,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -127,8 +131,8 @@ internal fun GlassRealModelScreen(
         }
     }
     var libraryFilter by remember { mutableStateOf(LibraryFilter.ALL) }
-    // 【第二波 5a】三个 Tab 共用同一个搜索词：我的 / 内置实时过滤，魔搭按它检索（留空则搜默认词）。
-    var query by remember { mutableStateOf("") }
+    // 三个标签各记各的搜索词：我的 / 内置边打边筛，魔搭按它检索（留空则搜默认词）。
+    var queries by remember { mutableStateOf(ModelSearchPolicy.Queries()) }
     var lastCommunityQuery by remember { mutableStateOf<String?>(null) }
     var showFilters by remember { mutableStateOf(false) }
     var showImportChooser by remember { mutableStateOf(false) }
@@ -363,8 +367,8 @@ internal fun GlassRealModelScreen(
     }
 
     fun searchModels() {
-        // 【第二波 5a】共用搜索词留空时按默认词检索，绝不因为空词让魔搭页一片空白。
-        val communityQuery = ModelSearchPolicy.communityQuery(query)
+        // 搜索词留空时按默认词检索，绝不因为空词让魔搭页一片空白。
+        val communityQuery = ModelSearchPolicy.communityQuery(queries[ModelSearchPolicy.COMMUNITY])
         lastCommunityQuery = communityQuery
         when (val input = ModelScopeCatalog.readInput(communityQuery)) {
             is ModelScopeCatalog.Input.Repo -> openRepo(input)
@@ -400,8 +404,8 @@ internal fun GlassRealModelScreen(
         }
         // 切到「内置音色」每次都拉新；首次打开音色库（停在「我的音色」）也静默拉一次，老用户的内置角色才能及时对账回填。
         if (sourceTab == 1 || catalogView.requestGen == 0L) refreshBuiltInModels()
-        // 【第二波 5a】首次进入魔搭自动搜一次；之后只有共用搜索词变了才在切入时重搜，否则保留上次结果。
-        if (sourceTab == 2 && !modelLoading && ModelSearchPolicy.shouldAutoSearch(lastCommunityQuery, query)) searchModels()
+        // 【第二波 5a】首次进入魔搭自动搜一次；之后只有搜索词改了还没搜，才在切入时重搜，否则保留上次结果。
+        if (sourceTab == 2 && !modelLoading && ModelSearchPolicy.shouldAutoSearch(lastCommunityQuery, queries[ModelSearchPolicy.COMMUNITY])) searchModels()
     }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -470,17 +474,19 @@ internal fun GlassRealModelScreen(
     // 角色 → 装它的那条目录编号；不是从内置列表装的就没有。
     val catalogIds = remember(builtinLinks) { builtinLinks.entries.associate { (id, roleId) -> roleId to id } }
     val columns = ModelLibraryGeometry.columns(LocalConfiguration.current.screenWidthDp)
-    val visibleRoles = remember(roles, roleMeta, libraryFilter, query) {
+    val myQuery = queries[ModelSearchPolicy.MINE]
+    val visibleRoles = remember(roles, roleMeta, libraryFilter, myQuery) {
         ModelLibraryFilter.apply(
-            roles.distinctBy { it.modelId }, libraryFilter, query,
+            roles.distinctBy { it.modelId }, libraryFilter, myQuery,
             name = { it.name },
             tags = { roleMeta[it.modelId]?.tags.orEmpty() },
             lastUsedAtMs = { roleMeta[it.modelId]?.lastUsedAtMs },
         )
     }
-    val visibleEntries = remember(githubEntries, roleMeta, libraryFilter, query) {
+    val builtinQuery = queries[ModelSearchPolicy.BUILTIN]
+    val visibleEntries = remember(githubEntries, roleMeta, libraryFilter, builtinQuery) {
         ModelLibraryFilter.apply(
-            githubEntries.distinctBy { it.id }, libraryFilter, query,
+            githubEntries.distinctBy { it.id }, libraryFilter, builtinQuery,
             name = { it.name },
             tags = { it.tags.toSet() + roleMeta[it.id]?.tags.orEmpty() },
             lastUsedAtMs = { roleMeta[it.id]?.lastUsedAtMs },
@@ -503,6 +509,13 @@ internal fun GlassRealModelScreen(
     // 顶部安全区：状态栏之外再让开收起态灵动岛；滚动内容在这条遮罩下淡出，不再压到 Tab 与状态栏图标。
     val topClearance = ModelLibraryGeometry.topClearanceDp(contentPadding.calculateTopPadding().value).dp
     val floatingBottom = FloatingBarGeometry.floatingBottomDp(barClearanceDp).dp
+    // 键盘升降时高度逐帧在变：算成「收不收」这一个结果，只在变了的那一下重画浮条。
+    val ime = WindowInsets.ime
+    val navigation = WindowInsets.navigationBars
+    val density = LocalDensity.current
+    val dockVisible = remember(ime, navigation, density) {
+        derivedStateOf { FloatingBarGeometry.dockVisible(ime.getBottom(density), navigation.getBottom(density)) }
+    }
 
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
@@ -523,12 +536,12 @@ internal fun GlassRealModelScreen(
             }
             fullSpan("tabs") { ModelSourceTabs(sourceTab) { sourceTab = it } }
             // 【第二波 5a】标题下的控件由三行（Tab / 搜索 / 筛选胶囊排）压成两行：筛选收进搜索框右侧的一颗胶囊，
-            // 点开浮出原筛选胶囊排；首屏多露一行音色。搜索词三个 Tab 共用。
+            // 点开浮出原筛选胶囊排；首屏多露一行音色。
             fullSpan("search") {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     ModelSearchField(
-                        query,
-                        { query = it },
+                        queries[sourceTab],
+                        { queries = queries.with(sourceTab, it) },
                         ModelSearchPolicy.hint(sourceTab),
                         Modifier.weight(1f),
                         onSearch = if (sourceTab == 2) ::searchModels else null,
@@ -555,7 +568,7 @@ internal fun GlassRealModelScreen(
             when (sourceTab) {
                 0 -> {
                     // T-135：音色多了不用一个个切过去开口试；正在搜索时让位给结果。
-                    if (roles.isNotEmpty() && query.isBlank()) {
+                    if (roles.isNotEmpty() && myQuery.isBlank()) {
                         fullSpan("fitting") {
                             WhaleGroup {
                                 WhaleRow(FittingCopy.TITLE, note = FittingCopy.ENTRY, onClick = vm::openListening, onClickLabel = FittingCopy.OPEN, last = true)
@@ -770,7 +783,9 @@ internal fun GlassRealModelScreen(
 
         LibraryDock {
             val task = libraryTask.value
-            if (task != null) {
+            if (!dockVisible.value) {
+                // 正在打字：浮条让开，收起键盘就回来。
+            } else if (task != null) {
                 LibraryTaskBar(
                     task = task,
                     onCancel = {

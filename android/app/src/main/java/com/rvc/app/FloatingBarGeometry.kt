@@ -52,5 +52,8 @@ object FloatingBarGeometry {
      */
     fun imeLiftDp(imeBottomDp: Float, navBottomDp: Float): Float = (safe(imeBottomDp) - safe(navBottomDp)).coerceAtLeast(0f)
 
+    /** 键盘弹着时底部浮条先收起来：页面被抬高，浮条会跟着升到屏幕中间，正好挡住搜索结果。 */
+    fun dockVisible(imeBottomPx: Int, navBottomPx: Int): Boolean = imeBottomPx <= navBottomPx.coerceAtLeast(0)
+
     private fun safe(v: Float): Float = if (v.isNaN() || v < 0f) 0f else v
 }
