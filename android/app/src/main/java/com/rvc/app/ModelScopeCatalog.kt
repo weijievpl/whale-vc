@@ -236,7 +236,7 @@ object ModelScopeCatalog {
         val rejected = mutableListOf<String>()
         for (i in 0 until array.length()) {
             val item = array.optJSONObject(i) ?: continue
-            val rawPath = item.string("path", "Path", "name", "Name", "filePath", "file_path", "Key") ?: continue
+            val rawPath = item.string("path", "filePath", "file_path", "name", "Key") ?: continue
             val path = normalizeSafePath(rawPath)
             if (path == null) {
                 rejected += rawPath.take(160)
@@ -318,14 +318,24 @@ object ModelScopeCatalog {
         return listOf("data", "result", "payload", "model").firstNotNullOfOrNull { key -> root.objectValue(key)?.let { findTotal(it, depth + 1) } }
     }
 
-    private fun JSONObject.findKey(vararg names: String): String? {
-        val desired = names.map { canonical(it) }.toSet()
-        val keys = keys()
-        while (keys.hasNext()) {
-            val key = keys.next()
-            if (canonical(key) in desired) return key
+    private fun JSONObject.findKey(vararg names: String): String? = pickKey(keys(), names.asList())
+
+    /**
+     * [names] 按先后排优先级，和 JSON 里谁写在前面无关。魔搭每条文件记录里 Name（只有文件名）写在 Path（完整路径）前面，
+     * 碰到哪个用哪个的话，子目录里的 model.pth 会全变成同一个名字，下载地址也跟着错。
+     */
+    internal fun pickKey(keys: Iterator<String>, names: List<String>): String? {
+        val wanted = names.map { canonical(it) }
+        var best: String? = null
+        var bestRank = wanted.size
+        for (key in keys) {
+            val rank = wanted.indexOf(canonical(key))
+            if (rank in 0 until bestRank) {
+                best = key
+                bestRank = rank
+            }
         }
-        return null
+        return best
     }
 
     private fun canonical(value: String): String = value.filter { it.isLetterOrDigit() }.lowercase(Locale.ROOT)

@@ -158,6 +158,47 @@ class ModelScopeCatalogTest {
         assertEquals("https://www.modelscope.cn/files/voice.index", result.files[1].downloadUrl)
     }
 
+    /** 魔搭真实返回的字段和顺序：Name 只有文件名，而且写在 Path 前面。 */
+    private val realFileKeys = listOf(
+        "CommitMessage", "CommittedDate", "CommitterName", "InCheck", "IsLFS", "Mode",
+        "Name", "Path", "Revision", "Sha256", "Size", "Type",
+    )
+
+    private fun realFile(path: String, sha: String, size: Long = 1_024L) =
+        """{"CommitMessage":"","CommittedDate":0,"CommitterName":"","InCheck":false,"IsLFS":true,"Mode":"33188",""" +
+            """"Name":"${path.substringAfterLast('/')}","Path":"$path","Revision":"","Sha256":"$sha","Size":$size,"Type":"blob"}"""
+
+    @Test fun theFullPathWinsOverTheBareNameWhateverOrderTheServerWritesThem() {
+        val names = listOf("path", "filePath", "file_path", "name", "Key")
+        assertEquals("Path", ModelScopeCatalog.pickKey(realFileKeys.iterator(), names))
+        assertEquals("Path", ModelScopeCatalog.pickKey(realFileKeys.reversed().iterator(), names))
+        assertEquals("没有路径才退到文件名", "Name", ModelScopeCatalog.pickKey((realFileKeys - "Path").iterator(), names))
+        assertNull(ModelScopeCatalog.pickKey(listOf("Size", "Type").iterator(), names))
+    }
+
+    /** 回归：YinLai/yinlai-rvc-voices 四个文件夹里都叫 model.pth / model.index，打开就闪退，子目录里的文件也下不了。 */
+    @Test fun sameNamedFilesInDifferentFoldersStayApartAndKeepTheirOwnAddressAndHash() {
+        val folders = listOf("female_bright", "female_gentle", "male_deep", "male_young")
+        val paths = folders.flatMap { listOf("$it/model.index", "$it/model.pth") }
+        fun sha(path: String) = Integer.toHexString(paths.indexOf(path) + 1).repeat(64)
+        val json = """{"Code":200,"Data":{"Files":[${paths.joinToString(",") { realFile(it, sha(it)) }}]},"Success":true}"""
+        val files = ModelHubNetwork.parseModelScopeFilesBounded(json, "YinLai", "yinlai-rvc-voices", "master").files
+        assertEquals("列表拿它当 key，必须个个不同", paths, files.map { it.metadata.path })
+        for (file in files) {
+            val path = file.metadata.path
+            assertEquals("https://modelscope.cn/models/YinLai/yinlai-rvc-voices/resolve/master/$path", file.metadata.downloadUrl)
+            assertEquals("没有校验值就不让下载", sha(path), file.sha256)
+        }
+        val deep = files.single { it.metadata.path == "male_deep/model.pth" }
+        assertEquals("索引配同一个文件夹里的那份", "male_deep/model.index", ModelScopeSelectionPolicy.uniqueSiblingIndex(deep, files)?.metadata?.path)
+    }
+
+    @Test fun aPathListedTwiceShowsUpOnce() {
+        val a = "a".repeat(64)
+        val json = """{"Data":{"Files":[${realFile("x/model.pth", a)},${realFile("x/model.pth", a)},${realFile("y/model.pth", a)}]}}"""
+        assertEquals(listOf("x/model.pth", "y/model.pth"), ModelHubNetwork.parseModelScopeFilesBounded(json, "a", "b", "master").files.map { it.metadata.path })
+    }
+
     @Test fun fileParserSupportsDirectArrayEnvelope() {
         val result = ModelScopeCatalog.parseRepoFiles(
             """{"files":[{"path":"model.pth","size":1}]}""", "user", "repo",

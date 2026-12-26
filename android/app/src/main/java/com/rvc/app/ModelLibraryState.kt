@@ -313,19 +313,29 @@ object LibraryPreviewPolicy {
 }
 
 /**
- * 【第二波 5a】音色库搜索（纯 JVM，可单测；参考 Orion Store：搜索词跨 Tab 保留）。
+ * 【第二波 5a】音色库搜索（纯 JVM，可单测）。
  *
- * 三个 Tab 共用一个搜索词：「我的音色 / 内置音色」实时本地过滤，「魔搭社区」按它检索。
+ * 三个 Tab 各记各的搜索词：「我的音色 / 内置音色」实时本地过滤，「魔搭社区」按它检索。
  * 首次进入魔搭自动搜一次（不再一片空白）；之后只有搜索词变了才在切入时重搜，否则保留上次结果，
  * 不重复请求网络。
  */
 object ModelSearchPolicy {
+    const val MINE = 0
+    const val BUILTIN = 1
+    const val COMMUNITY = 2
+
+    /** 三个标签各记各的搜索词：在魔搭搜过的词，不该把内置音色筛成空的。 */
+    data class Queries(private val byTab: Map<Int, String> = emptyMap()) {
+        operator fun get(tab: Int): String = byTab[tab].orEmpty()
+        fun with(tab: Int, text: String): Queries = Queries(byTab + (tab to text))
+    }
+
     const val DEFAULT_COMMUNITY_QUERY = "RVC"
 
-    fun communityQuery(shared: String): String = shared.trim().ifBlank { DEFAULT_COMMUNITY_QUERY }
+    fun communityQuery(typed: String): String = typed.trim().ifBlank { DEFAULT_COMMUNITY_QUERY }
 
-    fun shouldAutoSearch(lastSearched: String?, shared: String): Boolean =
-        lastSearched == null || (shared.isNotBlank() && communityQuery(shared) != lastSearched)
+    fun shouldAutoSearch(lastSearched: String?, typed: String): Boolean =
+        lastSearched == null || (typed.isNotBlank() && communityQuery(typed) != lastSearched)
 
     fun hint(tab: Int): String = when (tab) {
         0 -> "搜索我的音色"

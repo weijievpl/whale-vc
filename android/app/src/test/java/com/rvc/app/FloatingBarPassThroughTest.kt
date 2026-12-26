@@ -42,6 +42,15 @@ class FloatingBarPassThroughTest {
         assertEquals(0f, g.imeLiftDp(Float.NaN, 24f), 0f)
     }
 
+    @Test fun theFloatingBarStepsAsideWhileTheKeyboardIsUp() {
+        val g = FloatingBarGeometry
+        assertTrue("没有键盘", g.dockVisible(0, 63))
+        assertTrue("键盘完全收到手势条以下才算收起", g.dockVisible(63, 63))
+        assertFalse("刚开始往上升就让开", g.dockVisible(64, 63))
+        assertFalse(g.dockVisible(900, 63))
+        assertFalse("没有手势条的手机", g.dockVisible(900, 0))
+    }
+
     /** T-120 老板真机反馈：胶囊微透，能隐约看见背后穿过的卡片与背景色；胶囊以外什么底色都不画。 */
     @Test
     fun capsuleIsFaintlySeeThroughAndNothingIsPaintedAroundIt() {

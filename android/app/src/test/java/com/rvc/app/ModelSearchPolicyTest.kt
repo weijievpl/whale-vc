@@ -10,7 +10,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 第二波 5a：音色库三 Tab 共用搜索词、魔搭首次进入自动搜、标题下控件压成两行。 */
+/** 第二波 5a：音色库三 Tab 各记各的搜索词、魔搭首次进入自动搜、标题下控件压成两行。 */
 class ModelSearchPolicyTest {
 
     private fun source(rel: String) = File("src/main/java/com/rvc/app/$rel").readText().replace("\r\n", "\n")
@@ -23,29 +23,37 @@ class ModelSearchPolicyTest {
     }
 
     @Test
-    fun autoSearchOnlyOnFirstEntryOrWhenTheSharedQueryChanged() {
+    fun autoSearchOnlyOnFirstEntryOrWhenTheQueryChanged() {
         assertTrue("首次进入魔搭自动搜一次", ModelSearchPolicy.shouldAutoSearch(null, ""))
         assertTrue(ModelSearchPolicy.shouldAutoSearch(null, "派蒙"))
         assertFalse("搜索词没变：保留上次结果，不重复请求", ModelSearchPolicy.shouldAutoSearch("派蒙", " 派蒙 "))
-        assertTrue("在别的 Tab 改了搜索词：切入时按新词重搜", ModelSearchPolicy.shouldAutoSearch("RVC", "钟离"))
+        assertTrue("改了搜索词没按搜索就走开：切回来按新词重搜", ModelSearchPolicy.shouldAutoSearch("RVC", "钟离"))
         assertFalse("清空搜索词不触发重搜", ModelSearchPolicy.shouldAutoSearch("钟离", ""))
     }
 
     @Test
-    fun eachTabHasItsOwnHintOnTheSharedField() {
+    fun eachTabHasItsOwnHint() {
         assertEquals("搜索我的音色", ModelSearchPolicy.hint(0))
         assertEquals("搜索内置音色", ModelSearchPolicy.hint(1))
         assertTrue(ModelSearchPolicy.hint(2).contains("魔搭社区") && ModelSearchPolicy.hint(2).contains(ModelSearchPolicy.DEFAULT_COMMUNITY_QUERY))
     }
 
     @Test
-    fun screenSharesOneQueryAcrossTabsAndAutoSearchesCommunity() {
+    fun wordsTypedInTheCommunityTabNeverFilterTheOtherTabs() {
+        val mine = ModelSearchPolicy.Queries().with(ModelSearchPolicy.MINE, "胡桃")
+        val searched = mine.with(ModelSearchPolicy.COMMUNITY, "YinLai/yinlai-rvc-voices")
+        assertEquals("内置音色没搜过，一个都不该筛掉", "", searched[ModelSearchPolicy.BUILTIN])
+        assertEquals("胡桃", searched[ModelSearchPolicy.MINE])
+        assertEquals("切回魔搭，词和结果还对得上", "YinLai/yinlai-rvc-voices", searched[ModelSearchPolicy.COMMUNITY])
+        assertFalse(ModelSearchPolicy.shouldAutoSearch("YinLai/yinlai-rvc-voices", searched[ModelSearchPolicy.COMMUNITY]))
+        assertEquals("清空只清自己的", "胡桃", searched.with(ModelSearchPolicy.COMMUNITY, "")[ModelSearchPolicy.MINE])
+    }
+
+    @Test
+    fun screenAutoSearchesCommunity() {
         val screen = source("GlassRealModelScreen.kt")
-        assertEquals("只有一个共用搜索词", 1, Regex("var query by remember \\{ mutableStateOf\\(\"\"\\) \\}").findAll(screen).count())
-        assertFalse(screen.contains("libraryQuery") || screen.contains("modelQuery"))
-        assertTrue(screen.contains("ModelSearchPolicy.communityQuery(query)"))
         val effect = screen.substringAfter("LaunchedEffect(sourceTab) {").substringBefore("\n    }\n")
-        assertTrue("切到魔搭按策略自动搜", effect.contains("ModelSearchPolicy.shouldAutoSearch(lastCommunityQuery, query)") && effect.contains("searchModels()"))
+        assertTrue("切到魔搭按策略自动搜", effect.contains("ModelSearchPolicy.shouldAutoSearch(lastCommunityQuery, ") && effect.contains("searchModels()"))
         val search = screen.substringAfter("fullSpan(\"search\")").substringBefore("when (sourceTab) {")
         assertTrue("筛选收进搜索行", search.contains("ModelFilterButton("))
         assertTrue(search.contains("ModelSearchPolicy.hint(sourceTab)"))

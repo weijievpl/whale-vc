@@ -513,6 +513,8 @@ object ModelHubNetwork {
         val accepted = mutableListOf<ModelScopeFile>()
         val rejected = mutableListOf<String>()
         val issues = mutableListOf<String>()
+        // 同一个路径只留一条：列表拿路径当 key，重了界面会直接崩。
+        val seen = HashSet<String>()
         var offset = 0
         while (offset < array.length()) {
             val end = minOf(offset + ModelScopeCatalog.MAX_FILES, array.length())
@@ -524,6 +526,7 @@ object ModelHubNetwork {
             rejected += parsed.rejected
             issues += parsed.issues
             for (modelFile in parsed.files) {
+                if (!seen.add(modelFile.path)) continue
                 val hash = hashes[modelFile.path]
                 accepted += ModelScopeFile(modelFile, hash)
                 if (hash == null) rejected += "${modelFile.path}（缺少可验证SHA-256，保留显示但禁用下载）"
@@ -572,7 +575,7 @@ object ModelHubNetwork {
         }
     }
 
-    private fun pathOf(item: JSONObject): String? = item.firstString("path", "name", "filePath", "Key")
+    private fun pathOf(item: JSONObject): String? = item.firstString("path", "filePath", "file_path", "name", "Key")
 
     private fun findHashInObject(value: JSONObject, depth: Int): String? {
         if (depth > 3) return null
