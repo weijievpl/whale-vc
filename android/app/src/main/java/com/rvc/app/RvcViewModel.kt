@@ -4750,6 +4750,13 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** 注入进程开始拒收，或者又收下了：不等下一次核对。 */
+    private fun noteDelivery() {
+        val route = VirtualMicEngine.liveRoute() ?: return
+        val delivery = VirtualMicEngine.delivery()
+        _channel.update { it.delivered(route.gen, delivery) }
+    }
+
     /** 第 [gen] 代自己断了：绿灯当场撤掉，说清原因。已经换了一代就不理。 */
     private fun onRouteLost(gen: Int) {
         if (_channel.value.route?.gen != gen || VirtualMicEngine.runningGeneration() == gen) return
@@ -4886,8 +4893,10 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             _channel.update { it.unread(why) }
             return@withContext null
         }
-        val active = InjectArbiter.replay(activityLines)
-        val targets = InjectArbiter.targets(active, selfUid)
+        // 判灯逐路看录音；要不要接管、缓多久，一个应用只算一次。
+        val recording = InjectArbiter.targets(InjectArbiter.recordings(activityLines), selfUid)
+        val active = recording.associateBy { it.uid }
+        val targets = active.values.toList()
         lastActiveMs = InjectArbiterPacer.lastActiveAfterRead(
             eventDriven = arbiterEventDriven,
             hadTargets = arbiterSawTargets,
@@ -4919,7 +4928,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             // T-130：目标刚录完又在通话模式里开录（典型是 QQ 连发语音），现在拆 / 建注入会打断它的录音，先缓一缓。
             val holdMs = takeoverHold.remainingMs(action.targetUids, phoneInCallMode(), uptimeMs)
             if (holdMs > 0L) {
-                _channel.update { track -> track.read(targets, held = targets.filter { track.route?.covers(it) != true }.map { it.uid }.toSet()) }
+                _channel.update { track -> track.read(recording, held = recording.filter { track.route?.covers(it) != true }.map { it.uid }.toSet()) }
                 if (!takeoverHeld) {
                     takeoverHeld = true
                     _notice.value = InjectTakeoverHold.NOTICE
@@ -4929,7 +4938,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         takeoverHeld = false
-        _channel.update { it.read(targets) }
+        _channel.update { it.read(recording) }
         when (action) {
             is InjectArbiter.Action.Open -> {
                 micSightings.onTakeover(targets)
@@ -5012,6 +5021,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch { VirtualMicEngine.lostGen.collect { onRouteLost(it) } }
+        viewModelScope.launch { VirtualMicEngine.deliveryTurns.collect { noteDelivery() } }
         restoreInjectAuto()
         restoreInjectComfort()
         restoreAcousticTuning()

@@ -133,7 +133,13 @@ object InjectArbiter {
      * 按「哪一次录音」记，不按 App 记：连发语音时常常是新的一条先开、上一条后停，
      * 按 App 记会把还在录的当成已经停了，注入随后就在它录到一半时被拆掉。
      */
-    fun replay(lines: List<String>): Map<Int, Rec> {
+    fun replay(lines: List<String>): Map<Int, Rec> = recordings(lines).associateBy { it.uid }
+
+    /**
+     * 此刻每一路还开着的录音，最近有动静的在最后。同一个应用可能同时开着几路、录音源还不一样：
+     * 判断对方听到什么要逐路看，只有决定要不要接管时才按应用合并（[replay]）。
+     */
+    fun recordings(lines: List<String>): List<Rec> {
         val live = LinkedHashMap<String, Rec>()
         for (raw in lines) {
             val ev = parse(raw) ?: continue
@@ -141,7 +147,7 @@ object InjectArbiter {
             live.remove(key)
             if (ev.kind != Event.Kind.STOP) live[key] = ev.rec
         }
-        return live.values.associateBy { it.uid }
+        return live.values.toList()
     }
 
     /** 绝不应作为变声注入目标的系统保留音频源（如小爱同学常驻 HOTWORD 唤醒词）。 */
@@ -188,8 +194,10 @@ object InjectArbiter {
      * RecordActivityMonitor 里。它就是「自己」：当成目标会触发 拆注入 → 杀注入进程（连带 shell 并发麦）→
      * 用 uid 2000 重建（被 arm 拒绝）的死循环，采集同时被前台 App 静音成全零。
      */
-    fun targets(active: Map<Int, Rec>, selfUid: Int): List<Rec> =
-        active.values.filter { r ->
+    fun targets(active: Map<Int, Rec>, selfUid: Int): List<Rec> = targets(active.values, selfUid)
+
+    fun targets(recordings: Collection<Rec>, selfUid: Int): List<Rec> =
+        recordings.filter { r ->
             r.uid > 0 &&
                 r.uid != selfUid &&
                 isAppUid(r.uid) &&

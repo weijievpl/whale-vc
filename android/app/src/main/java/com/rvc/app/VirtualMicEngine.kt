@@ -16,6 +16,7 @@ import com.rvc.app.inject.WhaleShizukuLauncher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * 虚拟声卡注入引擎（真机验证版）。
@@ -195,6 +196,10 @@ object VirtualMicEngine {
     /** 最近一次自己断掉的是第几代（注入进程没了、写不进去、熔断）。主动关闭不算。断的那一刻就变，界面不用等下一次核对。 */
     private val _lostGen = MutableStateFlow(0)
     internal val lostGen: StateFlow<Int> = _lostGen.asStateFlow()
+
+    /** 注入进程开始拒收、又重新收下，各变一次：绿灯跟着撤掉或恢复，不等下一次核对。 */
+    private val _deliveryTurns = MutableStateFlow(0)
+    internal val deliveryTurns: StateFlow<Int> = _deliveryTurns.asStateFlow()
 
     private fun binderLost(gen: Int) {
         val current = synchronized(this) {
@@ -1117,10 +1122,11 @@ object VirtualMicEngine {
                         stillCurrent = { currentGen == gen },
                         onWriterStart = { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO) },
                         onDead = { binderLost(gen) },
+                        onTurn = { if (currentGen == gen) _deliveryTurns.update { it + 1 } },
                     )
                     currentGen = gen
                     currentMode = InjectMode.SHIZUKU
-                    route = InjectRoute(gen, uids = uids.toSet().ifEmpty { null }, presets = presets.toSet())
+                    route = InjectRoute.shizuku(gen, uids.toSet(), asked = presets.toSet())
                     routeOpenedNs = System.nanoTime()
                     registered = true
                     lastError = null

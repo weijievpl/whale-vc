@@ -16,7 +16,7 @@ object PthImportErrors {
     const val ERR_TOO_LARGE = "模型太大，这台手机的内存装不下"
     const val ERR_NO_DISK = "手机存储空间不够，请清理后再试"
     const val ERR_TEMPLATE_MISSING = "安装包不完整，请重新安装鲸变"
-    const val ERR_VOICE_EXISTS = "这个音色已经有了；要换索引，请先删掉再导入"
+    const val ERR_VOICE_EXISTS = "你已经有同名的音色了，原来的没动；要换成这一个，先删掉原来的"
 
     /** 不管是哪一步发现转不成，给用户的都是这一句；查到的原因另外记进诊断报告。 */
     const val ERR_CONVERT = "转换中途出错，请再试一次"

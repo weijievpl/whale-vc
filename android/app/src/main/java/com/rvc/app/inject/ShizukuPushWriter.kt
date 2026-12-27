@@ -26,6 +26,8 @@ class ShizukuPushWriter(
     private val clockNs: () -> Long = System::nanoTime,
     /** 发现对面没了的那一刻叫一次，在写线程上；自己被释放不算。 */
     private val onDead: () -> Unit = {},
+    /** 对面还活着，但从收下变成拒收、或者又收下了：各叫一次，在写线程上。 */
+    private val onTurn: () -> Unit = {},
 ) : MicInjectSink {
     override val sinkName: String = inner.sinkName
 
@@ -39,7 +41,9 @@ class ShizukuPushWriter(
 
     @Volatile private var released = false
     @Volatile private var dead = false
-    /** 只有写线程写：真推过去了才更新，排进队列不算。 */
+    /** 只有写线程读写。 */
+    private var refused = false
+    /** 只有写线程写：真推过去了才更新，排进队列不算；被拒收就当场作废，等下一次成功。 */
     @Volatile override var deliveredAtNs: Long = Long.MIN_VALUE
         private set
     private val flushTarget = AtomicLong(NO_FLUSH)
@@ -95,14 +99,25 @@ class ShizukuPushWriter(
             staleDroppedBlocks.incrementAndGet()
         } else {
             val w = runCatching { inner.write(data[idx], 0, lens[idx]) }.getOrDefault(-1)
-            if (w > 0) {
+            if (w >= lens[idx]) {
                 deliveredAtNs = clockNs()
                 pushedBlocks.incrementAndGet()
+                turn(false)
             } else if (w < 0 || !inner.isRunning()) die()
+            else {
+                deliveredAtNs = Long.MIN_VALUE
+                turn(true)
+            }
         }
         head.set(h + 1)
         maybeFlush(h + 1)
         return true
+    }
+
+    private fun turn(refusedNow: Boolean) {
+        if (refused == refusedNow) return
+        refused = refusedNow
+        runCatching(onTurn)
     }
 
     private fun die() {

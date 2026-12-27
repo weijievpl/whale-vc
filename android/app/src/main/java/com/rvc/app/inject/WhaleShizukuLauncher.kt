@@ -470,7 +470,8 @@ object WhaleShizukuLauncher : BinderPushPort {
                 val v = pcm[offset + i].toInt()
                 bytes[2 * i] = v.toByte(); bytes[2 * i + 1] = (v shr 8).toByte()
             }
-            runCatching { call(WhaleInjectorService.TX_LIVE_PUSH, { it.writeByteArray(bytes, 0, need) }) { } }.getOrNull() != null
+            // 对面不认这次调用时不抛异常，只是回一个空包：那也是没收下。
+            runCatching { call(WhaleInjectorService.TX_LIVE_PUSH, { it.writeByteArray(bytes, 0, need) }) { it.dataSize() > 0 } }.getOrNull() == true
         }
     }
 

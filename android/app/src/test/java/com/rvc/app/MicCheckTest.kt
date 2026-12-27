@@ -83,6 +83,50 @@ class MicCheckTest {
         assertEquals("叫不出名字的合成一个，太多就数个数", "正向其他应用、Discord等 4 个应用送声", judge(fresh.read(many).sending())?.title)
     }
 
+    private fun log(kind: String, id: Int, src: String, uid: Int = 12_345, pkg: String = "com.tencent.mm") =
+        "12-27 08:00:00:000 rec $kind riid:$id uid:$uid session:$id src:$src not silenced pack:$pkg"
+
+    /** 从系统的录音日志一路走到结论：和按需接管每次读录音情况时做的一样。 */
+    private fun fromLog(route: InjectRoute, vararg lines: String) =
+        judge(fresh.read(InjectArbiter.targets(InjectArbiter.recordings(lines.toList()), 10_344)).sending(route))!!
+
+    /** 同一个应用同时开着两路录音，漏一路就是黄的，和谁先开、谁后开没有关系。 */
+    @Test fun oneUncoveredRecordingMakesTheWholeAppAmberInEitherOrder() {
+        val root = InjectRoute(gen = 7, uids = null, presets = setOf(1, 6, 7, 9, 5, 10))
+        val (default, mic) = log("start", 101, "DEFAULT") to log("start", 102, "MIC")
+        for ((case, lines) in listOf("先 DEFAULT 后 MIC" to listOf(default, mic), "先 MIC 后 DEFAULT" to listOf(mic, default))) {
+            val both = fromLog(root, *lines.toTypedArray())
+            assertEquals(case, Reach.MISSED, both.reach)
+            assertEquals("$case：不能又说它已接上", "微信录到的是原声", both.brief)
+            assertEquals("$case：停掉没盖住的那路，才是绿的", "正向微信送声", fromLog(root, *lines.toTypedArray(), log("stop", 101, "DEFAULT")).title)
+            assertEquals("$case：停掉盖住的那路，还是黄的", Reach.MISSED, fromLog(root, *lines.toTypedArray(), log("stop", 102, "MIC")).reach)
+            assertEquals("$case：按应用接管时两路都盖得住", Reach.SENDING, fromLog(root.copy(uids = setOf(12_345)), *lines.toTypedArray()).reach)
+            assertEquals("$case：要不要接管仍然一个应用只算一次", setOf(12_345), InjectArbiter.replay(lines).keys)
+        }
+        val withQq = fromLog(root, default, mic, log("start", 103, "VOICE_COMMUNICATION", uid = 10_320, pkg = "com.tencent.mobileqq"))
+        assertEquals("微信录到的是原声，QQ已接上", withQq.brief)
+        val twins = fromLog(root, default, log("start", 104, "MIC", uid = 99_912_345))
+        assertEquals("双开的两个微信同名，不说成又漏又接上", "微信录到的是原声", twins.brief)
+        val hotword = fromLog(root, mic, log("start", 105, "HOTWORD"))
+        assertEquals("唤醒词那一路不算数，也不会盖住真的那一路", Reach.SENDING, hotword.reach)
+    }
+
+    /** Shizuku 按录音源接管时，系统可能悄悄去掉演出录音：盖没盖住说不准，不亮绿灯，也不一口咬定是原声。 */
+    @Test fun aSourceShizukuMayHaveDroppedIsNeverGreen() {
+        val asked = VirtualMicEngine.shizukuPresets(VirtualMicEngine.DEFAULT_TARGETS).toSet()
+        assertTrue("前提：确实申请了", 10 in asked)
+        val route = InjectRoute.shizuku(7, uids = emptySet(), asked = asked)
+        val maybe = fromLog(route, log("start", 101, "VOICE_PERFORMANCE"))
+        assertEquals(Reach.WAITING, maybe.reach)
+        assertTrue(maybe.title, maybe.title.contains("没法确认微信") && PlainWords.isPlain(maybe.detail))
+        assertEquals("和普通麦克风一起开着也一样", Reach.WAITING, fromLog(route, log("start", 101, "VOICE_PERFORMANCE"), log("start", 102, "MIC")).reach)
+        for (sure in listOf("DEFAULT", "MIC", "CAMCORDER", "VOICE_RECOGNITION", "VOICE_COMMUNICATION", "UNPROCESSED")) {
+            assertEquals("备用规则里也有：$sure", Reach.SENDING, fromLog(route, log("start", 101, sure)).reach)
+        }
+        assertEquals("没申请的就是没盖住", Reach.MISSED, fromLog(InjectRoute.shizuku(7, emptySet(), setOf(0, 1)), log("start", 101, "VOICE_PERFORMANCE")).reach)
+        assertEquals("按应用接管不看录音源", Reach.SENDING, fromLog(InjectRoute.shizuku(7, setOf(12_345), asked), log("start", 101, "VOICE_PERFORMANCE")).reach)
+    }
+
     /** 微信正接着，QQ 刚录完又进通话要缓几秒：这几秒 QQ 录到的是原声，不能还亮着绿灯。 */
     @Test fun aTargetHeldBackBreaksTheGreenUntilItIsTakenOver() {
         val hold = InjectTakeoverHold(windowMs = 10_000)

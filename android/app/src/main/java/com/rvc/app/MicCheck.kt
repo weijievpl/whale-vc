@@ -33,7 +33,7 @@ internal data class ChannelLoss(val fault: ChannelFault, val why: String)
  * 这一次开变声以来，通往其他应用的通道走到了哪（纯 JVM）。全应用只有这一份，每一步都由真的发生过的事推进，不靠猜。
  *
  * [settled]：开变声时那次自动接通已经有结果了。[listening]：读得到其他应用有没有在录音，按需接管才靠得住。
- * 三组应用分开记：[observed] 看到在录音的，[holding] 看到了但要缓几秒再接管的，[covered] 当前这条通道真的盖住的。
+ * 分开记：[observed] 看到的每一路录音，[holding] 看到了但要缓几秒再接管的应用，[covered] 当前这条通道真的盖住的。
  * [route] 带着代次：上一代迟到的消息（断了、写成功了）改不动这一代。
  */
 internal data class ChannelTrack(
@@ -46,8 +46,14 @@ internal data class ChannelTrack(
     val holding: Set<Int> = emptySet(),
     private val missed: Int = 0,
 ) {
-    /** 正录到变声的应用。 */
-    val covered: List<InjectArbiter.Rec> get() = observed.filter { it.uid !in holding && route?.covers(it) == true }
+    /** 没盖住的那几路录音。 */
+    val uncovered: List<InjectArbiter.Rec> get() = observed.filter { it.uid in holding || route?.covers(it) != true }
+
+    /** 每一路都盖住了的应用。同一个应用漏掉一路，对方就可能听到原声，整个应用都不算。 */
+    val covered: List<InjectArbiter.Rec> get() {
+        val leaky = uncovered.map { it.uid }.toSet()
+        return observed.filter { it.uid !in leaky }
+    }
 
     /** 连着几次都读不到，不是刚开始还没读。 */
     val blind: Boolean get() = !listening && missed >= MISSES
@@ -83,7 +89,7 @@ internal data class ChannelTrack(
     fun delivered(gen: Int, now: Delivery): ChannelTrack = if (route?.gen == gen) copy(delivery = now) else this
 
     /**
-     * 读到了其他应用的录音情况：[seen] 是此刻在录音的，其中 [held] 要缓几秒再接管。
+     * 读到了其他应用的录音情况：[seen] 是此刻开着的每一路录音，[held] 是要缓几秒再接管的应用。
      * 读得到说明 Shizuku / Root 又能用了；接通失败的原因不因此消失，要真接上才算。
      */
     fun read(seen: List<InjectArbiter.Rec> = emptyList(), held: Set<Int> = emptySet()) = copy(
@@ -182,7 +188,7 @@ internal object MicCheck {
     /** 有应用在录音：盖住的和没盖住的分开说，点名只点真的盖住的。 */
     private fun recording(channel: ChannelTrack): Verdict? {
         val covered = channel.covered
-        val missed = channel.observed - covered.toSet()
+        val missed = channel.uncovered
         if (missed.isEmpty()) return when (channel.delivery) {
             Delivery.PENDING -> null
             Delivery.FRESH -> names(covered).let {
@@ -192,21 +198,31 @@ internal object MicCheck {
                 Reach.WAITING, "声音没有送过去", "通道开着，但这几秒没有声音送进${names(covered)}。一直这样就重新开启变声。", listOf(Fix.RESTART),
             )
         }
-        val left = names(missed)
+        val lost = missed.filterNot { it.uid !in channel.holding && channel.route?.unsure(it) == true }
+        if (lost.isEmpty()) return names(missed).let {
+            Verdict(
+                Reach.WAITING, "没法确认${it}录到的是不是变声", "它用的录音方式，这条通道不一定盖得住。先给自己发一条语音听听。", brief = "没法确认${it}录到的是不是变声",
+            )
+        }
+        val left = names(lost)
         val why = if (missed.any { it.uid in channel.holding }) {
             "它刚录完又进了通话，要等几秒再接管，免得打断录音。先别说话，等这里变绿。"
         } else {
             "通道还没有盖住它的录音。先别说话，等这里变绿；一直不变就停下录音再录一次。"
         }
-        val sending = if (covered.isNotEmpty() && channel.delivery == Delivery.FRESH) "，${names(covered)}已接上" else ""
+        // 双开的两个微信同名：说了一个录到原声，就不再说「微信已接上」。
+        val clear = covered.filter { rec -> missed.none { nameOf(it) == nameOf(rec) } }
+        val sending = if (clear.isNotEmpty() && channel.delivery == Delivery.FRESH) "，${names(clear)}已接上" else ""
         return Verdict(Reach.MISSED, "${left}录到的是原声", why, brief = "${left}录到的是原声$sending")
     }
 
     /** 最多点两个名字，叫不出名字的合成一个「其他应用」。 */
     private fun names(recs: List<InjectArbiter.Rec>): String {
-        val all = recs.map { AppCaptureTable.row(it.pkg)?.name ?: "其他应用" }.distinct()
-        return if (all.size <= 2) all.joinToString("和") else "${all.take(2).joinToString("、")}等 ${recs.size} 个应用"
+        val all = recs.map(::nameOf).distinct()
+        return if (all.size <= 2) all.joinToString("和") else "${all.take(2).joinToString("、")}等 ${recs.distinctBy { it.uid }.size} 个应用"
     }
+
+    private fun nameOf(rec: InjectArbiter.Rec): String = AppCaptureTable.row(rec.pkg)?.name ?: "其他应用"
 
     /** 变声没能开启或中途断了时，能一下解决的直接给按钮；看不准的返回 null，让人去设置里查。 */
     fun fixForStart(reason: String): Fix? = when {

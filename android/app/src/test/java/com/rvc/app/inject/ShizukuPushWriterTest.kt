@@ -103,10 +103,34 @@ class ShizukuPushWriterTest {
         now = 200L; inner.takes = false
         w.write(ShortArray(480)); w.pumpOnce()
         assertTrue("对面没收，但还活着", w.isRunning())
-        assertEquals(100L, w.deliveredAtNs)
+        assertEquals("被拒收，之前的凭据当场作废", Delivery.NEVER, w.deliveredAtNs)
         inner.takes = true; current = false
         w.write(ShortArray(480)); w.pumpOnce()
-        assertEquals("已经换代", 100L, w.deliveredAtNs)
+        assertEquals("已经换代", Delivery.NEVER, w.deliveredAtNs)
+    }
+
+    /** 拒收那一刻绿灯就撤，不等两秒；重新收下马上恢复。各只说一声，不会每块都吵。 */
+    @Test fun aRefusalTakesTheGreenAwayAtOnceAndTheNextSuccessBringsItBack() {
+        val second = 1_000_000_000L
+        var now = 10 * second
+        var turns = 0
+        val inner = FakeSink()
+        val w = ShizukuPushWriter(inner, gen = 3, startThread = false, clockNs = { now }, onTurn = { turns++ })
+        fun push(takes: Boolean): Delivery {
+            inner.takes = takes
+            now += 40_000_000L
+            w.write(ShortArray(480)); w.pumpOnce()
+            return Delivery.of(openedNs = 0L, lastNs = w.deliveredAtNs, nowNs = now)
+        }
+        assertEquals(Delivery.FRESH, push(takes = true))
+        assertEquals("一直正常就不用说", 0, turns)
+        assertEquals("离上次成功才 40 毫秒", Delivery.STALE, push(takes = false))
+        assertEquals(1, turns)
+        assertEquals(Delivery.STALE, push(takes = false))
+        assertEquals("接着拒收不重复说", 1, turns)
+        assertTrue("拒收不是断了", w.isRunning())
+        assertEquals(Delivery.FRESH, push(takes = true))
+        assertEquals(2, turns)
     }
 
     /** 断的那一刻就说一声，而且只说一次；自己被释放不是断。 */

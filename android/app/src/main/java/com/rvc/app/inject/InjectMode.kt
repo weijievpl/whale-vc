@@ -10,6 +10,6 @@ interface MicInjectSink {
     fun release(gen: Int)
     fun flushSilence()
 
-    /** 上一次真的写进去是什么时候（`System.nanoTime`）；从来没有过就是 [com.rvc.app.Delivery.NEVER]。随后端对象走，不会串到下一代。 */
+    /** 上一次真的写进去是什么时候（`System.nanoTime`）；从来没有过、或者刚被拒收，就是 [com.rvc.app.Delivery.NEVER]。随后端对象走，不会串到下一代。 */
     val deliveredAtNs: Long get() = Long.MIN_VALUE
 }

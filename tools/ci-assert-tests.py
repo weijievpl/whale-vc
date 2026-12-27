@@ -236,7 +236,8 @@ import xml.etree.ElementTree as ET
 # T-144 真机反馈：魔搭子目录同名文件不再闪退、下得下来；三个标签各记各的搜索词；键盘弹出时浮条收起
 # T-146：导入的角色包和已有音色同一个 ID 时不再换掉原来的；合集里其余的照装，结果逐个说清楚
 # T-146 P1-1：绿灯只在当前代通道盖住正在录音的应用、且刚写进去过声音时才亮；候接、缓接管、读不到、断代、写不进去逐条验，各处的灯同一种颜色
-DEFAULT_MIN_TESTS = 2738
+# T-148：同一应用逐路判灯、演出录音说不准不亮绿、拒收当场撤绿；注册撞上旧格式或缺件的同 ID 音色一律另存（真写盘）
+DEFAULT_MIN_TESTS = 2744
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

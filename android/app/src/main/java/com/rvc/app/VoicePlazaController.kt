@@ -277,14 +277,7 @@ object VoicePlazaController {
                     entry.defaultPreset?.let { PresetStore.saveBuiltin(appCtx, registeredId, it) }
                 }
                 publish("安装完成", 100)
-                onStatus(
-                    when {
-                        !writeMeta -> "手机里已经有这个音色了：$registeredId"
-                        registration.outcome == RoleRegistrationPolicy.Outcome.RENAMED_CONFLICT ->
-                            "已安装「${entry.name}」，另存为「$registeredId」"
-                        else -> "已安装「${entry.name}」，可以开始变声了"
-                    },
-                )
+                onStatus(RoleRegistrationPolicy.installedNotice(entry.name, wanted = result.vid, done = registration, usedExisting = !writeMeta))
                 registeredId
             } catch (ce: CancellationException) {
                 throw ce
