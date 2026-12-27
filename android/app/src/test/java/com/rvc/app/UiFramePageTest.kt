@@ -60,10 +60,42 @@ class UiFramePageTest {
             assertTrue("$binned 应当在 $exact 之上、不超过一格", binned >= exact && binned - exact <= 0.25 + 1e-9)
         }
         assertEquals(s.maxMs!!, page.maxMs, 0.0)
-        // 比最后一格还长的帧照实报最长的那一帧。
+    }
+
+    @Test
+    fun oneLongFreezeDoesNotDragThePercentilesUp() {
+        val t = UiFrameTracker()
+        t.frames("总线", 94, 16.0)
+        t.frames("总线", 5, 70.0)
+        t.frames("总线", 1, 2_751.0)
+        val page = t.summary().pages.single()
+        assertEquals(16.25, page.p50Ms, 0.001)
+        assertEquals("第 95 帧是 70 ms，不能写成 2751", 64.0, page.p95Ms, 0.0)
+        assertEquals(64.0, page.p99Ms, 0.0)
+        assertEquals("最长的一帧单独记着，是准的", 2_751.0, page.maxMs, 0.0)
+        assertEquals(6L, page.longFrames)
+        assertEquals(listOf(false, true, true), listOf(.50, .95, .99).map(page::atLeast))
+        val report = t.formatMarkdownSection()
+        assertTrue(report, report.contains("| p50=16.25ms | p95=≥64.00ms | p99=≥64.00ms | max=2751.00ms | ≥64.00ms=6 帧\n"))
+    }
+
+    @Test
+    fun theEdgeBetweenMeasuredAndLongFramesIsSharp() {
+        val t = UiFrameTracker()
+        t.frames("音色", 1, 63.9)
+        val under = t.summary().pages.single()
+        assertEquals("没到 64 ms 的照实报", 63.9, under.p99Ms, 0.0)
+        assertFalse(under.atLeast(.99) || under.longFrames > 0L)
         t.reset()
-        t.frames("机架", 3, 480.0)
-        assertEquals(480.0, t.summary().pages.single().p50Ms, 0.0)
+        t.frames("音色", 3, 64.0)
+        val over = t.summary().pages.single()
+        assertEquals(3L, over.longFrames)
+        assertTrue(over.atLeast(.50))
+        assertEquals(64.0, over.p50Ms, 0.0)
+        t.frames("音色", 97, 8.0)
+        val mixed = t.summary().pages.single()
+        assertEquals("三帧长的只占到 98 分位往上", listOf(false, true), listOf(.95, .99).map(mixed::atLeast))
+        assertEquals(8.25, mixed.p95Ms, 0.001)
     }
 
     @Test

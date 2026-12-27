@@ -61,7 +61,10 @@ class UiFrameTracker(
         val pages: List<PageSummary> = emptyList(),
     )
 
-    /** 一个页面从启动到现在的帧时间；分位数按 [PageFrames.STEP_NS] 一格取上沿。 */
+    /**
+     * 一个页面从启动到现在的帧时间；分位数按 [PageFrames.STEP_NS] 一格取上沿。
+     * [LONG_FRAME_MS] 以上的只计了个数，分位数落在里面时写 [LONG_FRAME_MS]，意思是「至少这么长」；最长的一帧另外记着，是准的。
+     */
     data class PageSummary(
         val page: String,
         val frames: Long,
@@ -70,8 +73,13 @@ class UiFrameTracker(
         val p95Ms: Double,
         val p99Ms: Double,
         val maxMs: Double,
+        /** 不短于 [LONG_FRAME_MS] 的帧数。 */
+        val longFrames: Long = 0L,
     ) {
         val deadlineMissRatePct: Double get() = if (frames > 0L) deadlineMissFrames * 100.0 / frames else 0.0
+
+        /** 第 [p] 分位落在长帧里：只知道至少这么长。 */
+        fun atLeast(p: Double): Boolean = ((frames - 1) * p).toLong() >= frames - longFrames
     }
 
     /** 超过 [SLOW_FRAME_NS] 的慢帧：当时所在页面、最近一次 UI 操作与距该操作的时间。 */
@@ -380,10 +388,12 @@ class UiFrameTracker(
             for (p in s.pages) {
                 sb.append("  - ").append(p.page).append(": 帧=").append(p.frames)
                     .append(" | 掉帧=").append(p.deadlineMissFrames).append(" (").append(fmt2(p.deadlineMissRatePct)).append("%)")
-                    .append(" | p50=").append(fmt2(p.p50Ms)).append("ms")
-                    .append(" | p95=").append(fmt2(p.p95Ms)).append("ms")
-                    .append(" | p99=").append(fmt2(p.p99Ms)).append("ms")
-                    .append(" | max=").append(fmt2(p.maxMs)).append("ms\n")
+                    .append(" | p50=").append(shown(p, .50, p.p50Ms))
+                    .append(" | p95=").append(shown(p, .95, p.p95Ms))
+                    .append(" | p99=").append(shown(p, .99, p.p99Ms))
+                    .append(" | max=").append(fmt2(p.maxMs)).append("ms")
+                if (p.longFrames > 0L) sb.append(" | ≥").append(fmt2(LONG_FRAME_MS)).append("ms=").append(p.longFrames).append(" 帧")
+                sb.append('\n')
             }
         }
         if (s.slowFrames.isEmpty()) {
@@ -409,6 +419,8 @@ class UiFrameTracker(
         const val SLOW_FRAME_CAPACITY = 16
         /** 底栏一共五席，多留几格；再多的不记，这张表不会越来越长。 */
         const val MAX_PAGES = 8
+        /** 分页统计能分清长短的上限，再长的只知道不短于它。 */
+        const val LONG_FRAME_MS = PageFrames.STEP_NS * PageFrames.STEPS / 1_000_000.0
 
         val shared = UiFrameTracker()
 
@@ -420,6 +432,7 @@ class UiFrameTracker(
             return sorted[idx] / 1_000_000.0
         }
 
+        private fun shown(page: PageSummary, p: Double, ms: Double): String = (if (page.atLeast(p)) "≥" else "") + fmt2(ms) + "ms"
         private fun fmt1(value: Double): String = String.format(Locale.US, "%.1f", value)
         private fun fmt2(value: Double): String = String.format(Locale.US, "%.2f", value)
     }
@@ -440,16 +453,16 @@ private class PageFrames(val page: String) {
         if (totalNs > maxNs) maxNs = totalNs
     }
 
-    fun summary() = UiFrameTracker.PageSummary(page, frames, missed, atMs(.50), atMs(.95), atMs(.99), maxNs / 1_000_000.0)
+    fun summary() = UiFrameTracker.PageSummary(page, frames, missed, atMs(.50), atMs(.95), atMs(.99), maxNs / 1_000_000.0, counts[STEPS])
 
-    /** 落在哪一格就报那一格的上沿，不超过实际最长的一帧。 */
+    /** 落在哪一格就报那一格的上沿，不超过实际最长的一帧。落在最后那格的报它的下沿：拿最长的一帧顶替，一次卡顿就会把 p95 抬上去。 */
     private fun atMs(p: Double): Double {
         var left = ((frames - 1) * p).toLong()
         for (i in 0 until STEPS) {
             left -= counts[i]
             if (left < 0L) return minOf((i + 1) * STEP_NS, maxNs) / 1_000_000.0
         }
-        return maxNs / 1_000_000.0
+        return UiFrameTracker.LONG_FRAME_MS
     }
 
     companion object {

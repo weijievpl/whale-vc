@@ -32,6 +32,7 @@ import com.rvc.app.pthimport.PthInstall
 import com.rvc.app.pthimport.VoiceNames
 import com.rvc.app.pthimport.VoicePackage
 import com.rvc.app.pthimport.VoiceSource
+import com.rvc.app.update.Updater
 import com.rvc.app.nativeengine.NativeBaseModels
 import com.rvc.app.nativeengine.NativeModelStore
 import org.json.JSONObject
@@ -802,9 +803,37 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     /** 装好后头一次打开：不先要一堆权限，直接请人说 5 秒。只此一次。 */
     fun listenOnFirstOpen() {
         if (core.prefs.getBoolean("onboarded", false)) return
+        firstOpen = true
         core.prefs.edit().putBoolean("onboarded", true).apply()
         // 从文件管理器点着音色包进来的，先让它导完。
         if (!_downloading.value) openListening()
+    }
+
+    /** 这次打开是装好后的头一次。横竖屏切换会重走一遍启动，所以记在这里，不能只看上面那个标记。 */
+    private var firstOpen = false
+
+    /** 启动后查到的新版本；规矩见 [UpdatePrompt]，设置里的「检查更新」不受它限制。 */
+    internal val updatePrompt by lazy {
+        val app = getApplication<Application>()
+        UpdatePrompt(
+            memory = PrefsUpdateMemory(core.prefs),
+            currentCode = BuildConfig.VERSION_CODE.toLong(),
+            check = { Updater.check(app, core.prefs.getString("update_url", null)?.takeIf { it.isNotBlank() }) },
+            fetch = { info, onPercent ->
+                Updater.download(app, info) { got, total, _ -> if (total > 0L) onPercent((got * 100 / total).toInt().coerceIn(0, 100)) }
+            },
+            install = { apk -> Updater.install(app, apk) },
+        )
+    }
+
+    fun lookForUpdate() {
+        // 界面预览版的包名不同，装不上正式版，不去查。
+        if (BuildConfig.DESIGN_BUILD) return
+        viewModelScope.launch { updatePrompt.look(firstOpen) }
+    }
+
+    fun installUpdate() {
+        viewModelScope.launch { updatePrompt.update() }
     }
 
     /** 用户亲手换的音色。头一次用它就带去听一遍；正在变声时不打断。 */
