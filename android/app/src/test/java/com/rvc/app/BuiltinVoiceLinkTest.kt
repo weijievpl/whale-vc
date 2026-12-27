@@ -104,11 +104,12 @@ class BuiltinVoiceLinkTest {
             controller.indexOf("BuiltinVoiceLink.write(installedDir, BuiltinVoiceLink.identityOf(entry))") > registered &&
                 controller.indexOf("RoleMetaStore.forFilesDir(appCtx.filesDir).seedTagsIfEmpty(registeredId, entry.tags)") > registered)
         val screen = src("GlassRealModelScreen.kt")
-        assertTrue(screen.contains("val installedRole = builtinLinks[entry.id]?.let { roleId -> roles.firstOrNull { it.modelId == roleId } }"))
-        assertFalse("不再拿目录 ID 当角色 ID", screen.contains("roles.firstOrNull { it.modelId == entry.id }") || screen.contains("vm.setCurrentRole(entry.id)"))
-        assertTrue("点已安装卡片直接切过去试听", screen.contains("else -> togglePreview(installedRole.modelId)"))
-        assertTrue(screen.contains("installed = installedRole != null,"))
-        assertTrue("真刷新入口", screen.contains("ModelActionPill(if (githubLoading) \"刷新中…\" else \"刷新\", onClick = ::refreshBuiltInModels)"))
+        val sheet = src("StarterSheet.kt")
+        assertTrue(sheet.contains("val installed = links[entry.id]?.let { roleId -> roles.firstOrNull { it.modelId == roleId } }"))
+        assertFalse("不再拿目录 ID 当角色 ID", sheet.contains("it.modelId == entry.id") || sheet.contains("setCurrentRole("))
+        assertTrue("点已安装的卡片直接换上，不再下载", sheet.contains("if (installed == null) onDownload(entry) else onUse(installed)"))
+        assertTrue(sheet.contains("installed = installed != null,"))
+        assertTrue("真刷新入口", sheet.contains("ModelActionPill(if (desk.refreshing) \"刷新中…\" else \"刷新\", onClick = onRefresh)") && screen.contains("onRefresh = ::refreshBuiltInModels,"))
         assertTrue("刷新失败保留最近成功的官方列表（复审 #8）", screen.contains("val lastOfficial = official.ifEmpty { view.lastOfficial }") ||
             src("CatalogSources.kt").contains("val lastOfficial = official.ifEmpty { view.lastOfficial }"))
         assertTrue(screen.contains("top = topClearance,"))

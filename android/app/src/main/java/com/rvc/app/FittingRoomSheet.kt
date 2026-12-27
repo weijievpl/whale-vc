@@ -453,7 +453,7 @@ private fun PickStarter(vm: RvcViewModel) {
         vm.refreshRoles().join()
         vm.setCurrentRole(id)
     }
-    WhaleGroup(header = "先挑一个试机音色", footer = said ?: "合规开源，用来先把变声试通。更多音色在「音色」页，可以从魔搭社区挑，也可以导入自己的") {
+    WhaleGroup(header = "先挑一个试机音色", footer = said ?: "合规开源，用来先把变声试通。更多音色在「音色」页，可以从社区广场挑，也可以导入自己的") {
         starters.forEachIndexed { i, entry ->
             val active = plaza.activeImport?.takeIf { it.voiceId == entry.id }
             WhaleRow(

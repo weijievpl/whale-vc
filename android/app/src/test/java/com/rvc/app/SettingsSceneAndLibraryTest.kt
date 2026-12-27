@@ -113,10 +113,10 @@ class SettingsSceneAndLibraryTest {
 
     @Test fun anEmptyLibraryOffersARealFirstStep() {
         val screen = src("GlassRealModelScreen.kt")
-        assertTrue(screen.contains("FirstVoiceCard(onStarters = { sourceTab = 1 }, onCommunity = { sourceTab = 2 })"))
+        assertTrue(screen.contains("FirstVoiceCard(onStarters = { showStarters = true }, onCommunity = { sourceTab = ModelSearchPolicy.COMMUNITY })"))
         val card = screen.substringAfter("private fun FirstVoiceCard(").substringBefore("\n}\n")
-        assertTrue(card.contains("WhaleButton(\"试机音色\", onClick = onStarters,") && card.contains("WhaleButton(\"魔搭社区\", onClick = onCommunity,"))
-        assertTrue("导入在「我的音色」顶部就够得着", screen.contains("if (sourceTab == 0) ModelActionPill(\"导入\", onClick = { showImportChooser = true })"))
+        assertTrue(card.contains("WhaleButton(\"试机音色\", onClick = onStarters,") && card.contains("WhaleButton(\"社区广场\", onClick = onCommunity,"))
+        assertTrue("导入在「我的音色」顶部就够得着", screen.contains("ModelActionPill(\"导入\", onClick = { showImportChooser = true })"))
         assertTrue("列表末尾的导入格仍在", screen.contains("ImportModelTile(onClick = { showImportChooser = true })"))
     }
 

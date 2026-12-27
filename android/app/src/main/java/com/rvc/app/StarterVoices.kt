@@ -7,7 +7,7 @@ package com.rvc.app
 import android.content.Context
 
 /**
- * 开箱试机音色：一个中文女声、一个中文男声，只用来先把变声试通。想要更多音色，去魔搭社区挑，或导入自己的。
+ * 开箱试机音色：一个中文女声、一个中文男声，只用来先把变声试通。想要更多音色，去社区广场挑，或导入自己的。
  *
  * 这两条的下载地址、大小、校验值和试听音频都随安装包带着：第一次打开、读不到网上的目录时也照样能挑、能听、能下载。
  * 网上的官方目录读到了，就用目录里的那一条（地址换了能跟上）。
@@ -15,13 +15,19 @@ import android.content.Context
 object StarterVoices {
     private const val ASSET = "starter_voices.json"
 
-    /** 内置列表的标题：这两个是干什么用的、能不能放心用，说在最前面。 */
-    const val TITLE = "开箱试机音色（合规开源）"
+    /** 「我的音色」里那一行入口，也是抽屉的标题。 */
+    const val TITLE = "试机音色"
+
+    /** 自己加了音色源、列表比这还长时，抽屉里才给搜索框。 */
+    const val SEARCH_FROM = 8
+
+    /** 入口右边那几个字：有哪两个，还是都装好了。 */
+    fun entryNote(links: Map<String, String>): String = if (IDS.all { it in links }) "都已装好" else "温柔女声、沉稳男声"
 
     /** 顺序就是显示顺序：先女声，后男声。 */
     val IDS = listOf("yinlai_female_gentle", "yinlai_male_deep")
 
-    /** 以前也摆在内置列表里、现在不再推荐下载的九个。已经装在手机里的照常能用，这里只是不再往外摆。 */
+    /** 以前也摆在列表里、现在不再推荐下载的九个。已经装在手机里的照常能用，这里只是不再往外摆。 */
     val RETIRED = setOf(
         "yinlai_female_bright", "yinlai_male_young", "maobailing", "rio",
         "vctk_p340_young_female", "vctk_p323_young_female", "vctk_p280_mature_female", "vctk_p226_male", "vctk_p274_male",
@@ -33,7 +39,7 @@ object StarterVoices {
     fun previewAsset(url: String?): String? = PREVIEWS[url]
 
     /**
-     * 内置列表里摆哪些：两个试机音色在前，[official] 里没有就用安装包里的 [bundled]；
+     * 抽屉里摆哪些：两个试机音色在前，[official] 里没有就用安装包里的 [bundled]；
      * 官方目录以后新加的照常显示，[RETIRED] 里的不显示。
      */
     fun shown(
@@ -67,7 +73,7 @@ internal object VoiceLabel {
 
     private val LANGUAGES = listOf("中文", "粤语", "英文", "日文", "韩文")
 
-    /** [catalogId] 是安装时写下的目录编号，没有就不是从内置列表装的。 */
+    /** [catalogId] 是安装时写下的目录编号，没有就不是从官方目录或音色源装的。 */
     fun originOf(roleId: String, catalogId: String?, community: Boolean): Origin = when (catalogId) {
         null -> if (community) Origin.COMMUNITY else if (roleId.startsWith("disk:")) Origin.STORAGE else Origin.LOCAL
         in StarterVoices.IDS -> Origin.STARTER

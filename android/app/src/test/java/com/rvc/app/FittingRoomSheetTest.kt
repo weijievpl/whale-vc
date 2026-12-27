@@ -117,7 +117,7 @@ class FittingRoomSheetTest {
 
     @Test fun everyWayInOpensTheSameSheet() {
         val library = src("GlassRealModelScreen.kt")
-        val mine = library.substringAfter("                0 -> {\n").substringBefore("                1 -> {\n")
+        val mine = library.substringAfter("                ModelSearchPolicy.MINE -> {\n").substringBefore("                else -> {\n")
         val entry = mine.substringAfter("if (roles.isNotEmpty() && myQuery.isBlank()) {").substringBefore("if (roles.isEmpty()) {")
         assertTrue("有音色、没在搜索时排在最前面", entry.contains("fullSpan(\"fitting\")") && entry.contains("onClick = vm::openListening"))
         val workshop = src("GlassOfflineConvert.kt")

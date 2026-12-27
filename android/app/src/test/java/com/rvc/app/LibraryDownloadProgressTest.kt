@@ -89,11 +89,13 @@ class LibraryDownloadProgressTest {
             screen.contains(".map { DownloadProgressPolicy.view(it.activeImport?.voiceId, it.activeImport?.percent) }") &&
                 screen.contains(".distinctUntilChanged()"))
         assertFalse("不再整包订阅广场状态（每个数据块都会重组整页）", screen.contains("VoicePlazaController.state.collectAsState()"))
-        assertTrue(screen.contains("progress = entryProgress?.percent,"))
-        assertTrue("未安装卡片主操作为「下载」", screen.contains("installedRole == null -> \"下载\""))
-        assertTrue(screen.contains("installedRole == null -> startBuiltinDownload(entry)"))
+        val sheet = source("StarterSheet.kt")
+        assertTrue("抽屉里也按 5% 一档去重", sheet.contains("DownloadProgressPolicy.view(it.activeImport?.voiceId, it.activeImport?.percent) }.distinctUntilChanged()"))
+        assertTrue(sheet.contains("progress = loading?.percent,"))
+        assertTrue("未安装卡片主操作为「下载」", sheet.contains("onClickLabel = if (installed == null) \"下载\" else"))
+        assertTrue(screen.contains("onDownload = ::startBuiltinDownload,"))
         assertTrue(screen.contains("LibraryTaskBar("))
-        assertTrue(screen.contains("LibraryTaskPolicy.Kind.BUILTIN_DOWNLOAD -> {") && screen.contains("plazaJob?.cancel()"))
+        assertTrue(screen.contains("LibraryTaskPolicy.Kind.BUILTIN_DOWNLOAD -> cancelBuiltinDownload()") && screen.contains("plazaJob?.cancel()"))
         assertTrue(screen.contains("LibraryTaskPolicy.Kind.COMMUNITY_IMPORT -> communityImportJob?.cancel()"))
         for (gone in listOf("fullSpan(\"download-status\")", "fullSpan(\"community-status\")", "ModelStatusCard(")) {
             assertFalse("顶部会被滚走的状态卡已由任务条替代：$gone", screen.contains(gone))

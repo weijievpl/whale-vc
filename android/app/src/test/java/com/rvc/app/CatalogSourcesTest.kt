@@ -142,12 +142,13 @@ class CatalogSourcesTest {
         assertTrue("复审 #8：按代际应用、官方失败沿用最近成功的官方列表", refresh.contains("CatalogSources.applyRefresh("))
         assertTrue(refresh.contains("?: return@launch"))
         assertTrue(refresh.contains("vm.setCustomCatalogIds(applied.origins.keys)"))
-        val note = screen.substringAfter("if (customSources.any { it.enabled }) {").substringBefore("gridItems(visibleEntries")
-        assertTrue("启用自定义源时常驻免责声明", note.contains("Text(CatalogSources.DISCLAIMER"))
+        assertTrue("一个源都没启用就没有这段", screen.contains("customNotes = customIssues.takeIf { customSources.any { it.enabled } },"))
+        val sheet = src("StarterSheet.kt")
+        assertTrue("启用自定义源时常驻免责声明", sheet.substringAfter("desk.customNotes?.let { notes ->").substringBefore("item(\"more\")").contains("Text(CatalogSources.DISCLAIMER"))
         assertEquals("自己添加的源由它的维护者负责，请只用获得授权的音色", CatalogSources.DISCLAIMER)
-        // 合并后的条目进同一个网格：同一张卡、同一个下载入口（SHA-256 校验在 VoicePlazaController 安装流程里）。
-        assertEquals(1, Regex(Regex.escape("gridItems(visibleEntries, key = { \"builtin:\${it.id}\" })")).findAll(screen).count())
-        assertTrue(screen.contains("if (entry.id in catalogOrigins) VoiceLabel.Origin.CUSTOM else"))
+        // 合并后的条目进同一个抽屉：同一张卡、同一个下载入口（SHA-256 校验在 VoicePlazaController 安装流程里）。
+        assertEquals(1, sheet.split("VoiceCard(").size - 1)
+        assertTrue(sheet.contains("if (entry.id in view.origins) VoiceLabel.Origin.CUSTOM else"))
         assertTrue(src("VoicePlazaController.kt").contains("expectedSha256 = entry.pth.sha256,"))
     }
 

@@ -86,6 +86,13 @@ class StarterVoicesTest {
         assertTrue("安装包里的也读不到，就老实是空的", StarterVoices.shown(emptyList(), emptyList()).isEmpty())
     }
 
+    @Test fun theEntrySaysWhichTwoUntilBothAreInstalled() {
+        assertEquals("名字和真的能装的那两个一致", bundled.joinToString("、") { it.name }, StarterVoices.entryNote(emptyMap()))
+        assertEquals("装了一个，另一个还等着", "温柔女声、沉稳男声", StarterVoices.entryNote(mapOf("yinlai_female_gentle" to "温柔女声")))
+        assertEquals("都已装好", StarterVoices.entryNote(StarterVoices.IDS.associateWith { "本地_$it" }))
+        assertEquals("以前装的别的音色不算", "温柔女声、沉稳男声", StarterVoices.entryNote(StarterVoices.RETIRED.associateWith { it }))
+    }
+
     @Test fun theNineRetiredVoicesAreHiddenAndLaterOnesAreNot() {
         assertEquals(9, StarterVoices.RETIRED.size)
         assertTrue(StarterVoices.RETIRED.none { it in StarterVoices.IDS })

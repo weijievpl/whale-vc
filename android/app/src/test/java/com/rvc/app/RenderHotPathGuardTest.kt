@@ -164,7 +164,7 @@ class RenderHotPathGuardTest {
     @Test fun downloadsMoveOnlyTheDockAndTheirOwnCard() {
         val screen = src("GlassRealModelScreen.kt")
         val page = screen.substringAfter("internal fun GlassRealModelScreen(").substringBefore("\n}\n")
-        val live = listOf("downloading", "downloadState", "progress", "builtinProgress", "communityProgressText", "communityProgressPercent", "pthImportCancellable", "tail19Building", "audition")
+        val live = listOf("downloading", "downloadState", "progress", "builtinProgress", "communityProgressText", "communityProgressPercent", "pthImportCancellable", "tail19Building")
         val leaves = listOf("derivedStateOf", "LibraryDock")
         assertEquals(emptySet<String>(), readsOutsideLeaves(page, live, leaves))
         assertEquals("这几个值确实在页面里", live.toSet(), readsOutsideLeaves(page, live, emptyList()))

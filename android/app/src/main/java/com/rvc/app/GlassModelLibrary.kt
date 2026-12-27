@@ -84,13 +84,13 @@ private val G = ModelLibraryGeometry
 
 /**
  * 【第一波 2】音色库页头：与总线 / 机架 / 设置共用 [WhalePageHeader]（28sp 标题 + 状态胶囊），
- * 标题与底栏「音色」对应为「音色库」；数量并入副标题，右侧放与其它页同一颗通道状态胶囊。
+ * 标题与底栏「音色」对应为「音色库」；数量并入副标题 [count]，右侧放与其它页同一颗通道状态胶囊。
  */
 @Composable
-internal fun ModelLibraryHeader(count: Int, countLabel: String, trailing: @Composable () -> Unit = {}) {
+internal fun ModelLibraryHeader(count: String, trailing: @Composable () -> Unit = {}) {
     WhalePageHeader(
         title = "音色库",
-        subtitle = "共 $count 个$countLabel",
+        subtitle = count,
         trailing = trailing,
     )
 }
@@ -133,17 +133,24 @@ internal fun ModelSearchField(
 /** 分类筛选胶囊：全部 / 男声 / 女声 / 角色 / 全音域 / 最近使用。 */
 @Composable
 internal fun ModelFilterChips(selected: LibraryFilter, onSelect: (LibraryFilter) -> Unit) {
+    val filters = LibraryFilter.entries
+    ChoiceChips(filters.map { it.label }, filters.indexOf(selected), onClickLabel = { "筛选$it" }) { onSelect(filters[it]) }
+}
+
+/** 一排横向滑动的胶囊，选中的那颗换柔底；[selected] 不在范围内时一颗都不亮。 */
+@Composable
+internal fun ChoiceChips(labels: List<String>, selected: Int, onClickLabel: (String) -> String, onSelect: (Int) -> Unit) {
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        LibraryFilter.entries.forEach { filter ->
-            val active = filter == selected
+        labels.forEachIndexed { index, label ->
+            val active = index == selected
             val shape = GlassPalette.PillShape
             // 可见胶囊约 32dp，外层热区补足到 48dp（与角色菜单里的标签胶囊同一写法）。
             Box(
                 Modifier.heightIn(min = G.TOUCH_TARGET_DP.dp)
-                    .clickable(role = Role.Tab, onClickLabel = "筛选${filter.label}") { onSelect(filter) }
+                    .clickable(role = Role.Tab, onClickLabel = onClickLabel(label)) { onSelect(index) }
                     .semantics { this.selected = active },
                 contentAlignment = Alignment.Center,
             ) {
@@ -154,7 +161,7 @@ internal fun ModelFilterChips(selected: LibraryFilter, onSelect: (LibraryFilter)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                 ) {
                     Text(
-                        filter.label,
+                        label,
                         color = if (active) GlassPalette.filterChipSelectedInk() else GlassPalette.Ink2,
                         fontSize = WhaleType.Caption,
                         fontWeight = if (active) FontWeight(700) else FontWeight(500),

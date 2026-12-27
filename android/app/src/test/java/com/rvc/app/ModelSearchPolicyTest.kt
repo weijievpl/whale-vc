@@ -10,7 +10,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 第二波 5a：音色库三 Tab 各记各的搜索词、魔搭首次进入自动搜、标题下控件压成两行。 */
+/** 第二波 5a：音色库两个标签各记各的搜索词、社区广场首次进入自动搜、标题下控件压成两行。 */
 class ModelSearchPolicyTest {
 
     private fun source(rel: String) = File("src/main/java/com/rvc/app/$rel").readText().replace("\r\n", "\n")
@@ -33,18 +33,19 @@ class ModelSearchPolicyTest {
 
     @Test
     fun eachTabHasItsOwnHint() {
-        assertEquals("搜索我的音色", ModelSearchPolicy.hint(0))
-        assertEquals("搜索内置音色", ModelSearchPolicy.hint(1))
-        assertTrue(ModelSearchPolicy.hint(2).contains("魔搭社区") && ModelSearchPolicy.hint(2).contains(ModelSearchPolicy.DEFAULT_COMMUNITY_QUERY))
+        assertEquals("音色页只有两段，编号和文字对得上", listOf("我的音色", "社区广场"),
+            listOf(ModelSearchPolicy.MINE, ModelSearchPolicy.COMMUNITY).map { ModelSearchPolicy.TABS[it] })
+        assertEquals(2, ModelSearchPolicy.TABS.size)
+        assertEquals("搜索我的音色", ModelSearchPolicy.hint(ModelSearchPolicy.MINE))
+        assertEquals("搜索社区广场（留空搜 RVC）", ModelSearchPolicy.hint(ModelSearchPolicy.COMMUNITY))
     }
 
     @Test
     fun wordsTypedInTheCommunityTabNeverFilterTheOtherTabs() {
         val mine = ModelSearchPolicy.Queries().with(ModelSearchPolicy.MINE, "胡桃")
         val searched = mine.with(ModelSearchPolicy.COMMUNITY, "YinLai/yinlai-rvc-voices")
-        assertEquals("内置音色没搜过，一个都不该筛掉", "", searched[ModelSearchPolicy.BUILTIN])
         assertEquals("胡桃", searched[ModelSearchPolicy.MINE])
-        assertEquals("切回魔搭，词和结果还对得上", "YinLai/yinlai-rvc-voices", searched[ModelSearchPolicy.COMMUNITY])
+        assertEquals("切回社区广场，词和结果还对得上", "YinLai/yinlai-rvc-voices", searched[ModelSearchPolicy.COMMUNITY])
         assertFalse(ModelSearchPolicy.shouldAutoSearch("YinLai/yinlai-rvc-voices", searched[ModelSearchPolicy.COMMUNITY]))
         assertEquals("清空只清自己的", "胡桃", searched.with(ModelSearchPolicy.COMMUNITY, "")[ModelSearchPolicy.MINE])
     }
