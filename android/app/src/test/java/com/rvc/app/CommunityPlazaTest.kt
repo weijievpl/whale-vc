@@ -239,6 +239,32 @@ class CommunityPlazaTest {
         assertNull(CommunityCardText.hidden(plaza.view.value))
     }
 
+    /** 角标说的是真下载量的前三名，不是卡片摆在第几个。 */
+    @Test fun onlyTheRealTopThreeGetARank() {
+        fun made(name: String, downloads: Long?, likes: Long? = null) = card(CommunitySource.MODELSCOPE, name).copy(downloads = downloads, likes = likes)
+        val lane = PlazaPick(source = CommunitySource.MODELSCOPE)
+        fun ranks(cards: List<ModelScopeCatalog.ModelCard>, pick: PlazaPick = lane, starsOpen: Boolean = false): Map<String, Int> {
+            var seen = emptyMap<String, Int>()
+            root.deleteRecursively()
+            answer = { ModelScopeCatalog.SearchResult(cards, emptyList(), received = cards.size, last = true) }
+            app { plaza ->
+                plaza.pick(pick)
+                plaza.settle()
+                assertEquals(cards.size, plaza.names.size)
+                seen = plaza.view.value.copy(starsOpen = starsOpen).ranks.mapKeys { it.key.substringAfterLast('/') }
+            }
+            return seen
+        }
+        val cards = listOf(made("a", 10, 9), made("b", 500), made("c", null, 3), made("d", 70, 5), made("e", 70), made("f", 1))
+        val nobody = emptyMap<String, Int>()
+        assertEquals("看数不看位置；一样多的，摆在前面的在前", mapOf("b" to 1, "d" to 2, "e" to 3), ranks(cards))
+        assertEquals("按收藏排就看收藏", mapOf("a" to 1, "d" to 2, "c" to 3), ranks(cards, lane.copy(sort = SortBy.STARS)))
+        assertEquals("按时间排没有名次", nobody, ranks(cards, lane.copy(sort = SortBy.UPDATED)))
+        assertEquals("自己的收藏不排名", nobody, ranks(cards, starsOpen = true))
+        assertEquals("一共就几个，不排名", nobody, ranks(cards.take(3)))
+        assertEquals("没人下过的不能写第一", nobody, ranks(cards.map { it.copy(downloads = 0) }))
+    }
+
     @Test fun aPastedLinkIsOpenedEvenIfItWouldBeHidden() = app { plaza ->
         look = { source, id -> card(source, "library").copy(displayName = "加密音色库").takeIf { id == "u/library" && source == CommunitySource.MODELSCOPE } }
         plaza.submit("https://modelscope.cn/models/u/library")

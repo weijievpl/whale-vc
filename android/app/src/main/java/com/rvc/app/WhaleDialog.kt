@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -224,6 +225,8 @@ internal fun WhaleSheet(
     scrollable: Boolean = false,
     /** 正文是一组组卡片：抽屉铺页面底色，卡片才浮得出来。直接放滑杆这类控件的抽屉传 false，仍用卡片底色。 */
     grouped: Boolean = scrollable,
+    /** 标题右边、「完成」左边的小按钮。 */
+    actions: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val reduceMotion = LocalGlassReduceMotion.current
@@ -295,6 +298,7 @@ internal fun WhaleSheet(
                             )
                             subtitle?.let { Text(it, color = GlassPalette.Ink3, fontSize = WhaleType.Caption) }
                         }
+                        actions()
                         WhaleButton(doneLabel, onDismiss, tier = WhaleButtonTier.SMALL, style = WhaleButtonStyle.PLAIN)
                     }
                 }

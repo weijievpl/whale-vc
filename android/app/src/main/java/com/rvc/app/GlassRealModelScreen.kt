@@ -1,48 +1,30 @@
 package com.rvc.app
 
 import android.Manifest
-import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import com.rvc.app.ui.design.WhaleGlyph
-import com.rvc.app.ui.design.WhaleGlyphIcon
 import com.rvc.app.ui.design.WhaleSegmentedControl
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.Role
 import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -55,14 +37,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.withStarted
@@ -140,12 +119,6 @@ internal fun GlassRealModelScreen(
     var showParams by remember { mutableStateOf(false) }
     var pthUri by remember { mutableStateOf<Uri?>(null) }
     var pthName by remember { mutableStateOf("") }
-    var communityModel by remember { mutableStateOf<ModelScopeCatalog.ModelCard?>(null) }
-    var detailModel by remember { mutableStateOf<ModelScopeCatalog.ModelCard?>(null) }
-    val detailGate = remember { LatestRequestGate() }
-    var detailJob by remember { mutableStateOf<Job?>(null) }
-    var selectedPth by remember { mutableStateOf<ModelHubNetwork.ModelScopeFile?>(null) }
-    var selectedIndex by remember { mutableStateOf<ModelHubNetwork.ModelScopeFile?>(null) }
     var confirmCommunity by remember { mutableStateOf(false) }
     var communityImportJob by remember { mutableStateOf<Job?>(null) }
     var communityImporting by remember { mutableStateOf(false) }
@@ -167,11 +140,6 @@ internal fun GlassRealModelScreen(
     var showStarters by remember { mutableStateOf(false) }
     var starterSaid by remember { mutableStateOf<String?>(null) }
     var sourcesChanged by remember { mutableStateOf(false) }
-    var modelFiles by remember { mutableStateOf(emptyList<ModelHubNetwork.ModelScopeFile>()) }
-    var filesWhole by remember { mutableStateOf(false) }
-    var filesError by remember { mutableStateOf<String?>(null) }
-    var filesLoading by remember { mutableStateOf(false) }
-    var fileFilter by remember { mutableStateOf("") }
     // 【第二波 5b】只订阅需要的两样：安装完成的角色 ID，与按 5% 档位去重后的试机音色下载进度
     // （下载器按数据块回调，旧版每块都会重组整页）。
     val lastInstalledRoleId by remember {
@@ -285,34 +253,6 @@ internal fun GlassRealModelScreen(
         vm.postNotice("已取消下载")
     }
 
-    fun openModel(model: ModelScopeCatalog.ModelCard) {
-        // 防串台：取消上一次详情请求，并只接受最后一次请求的结果。
-        detailJob?.cancel()
-        val token = detailGate.begin()
-        detailModel = model
-        communityModel = model
-        modelFiles = emptyList()
-        filesError = null
-        filesLoading = true
-        selectedPth = null
-        selectedIndex = null
-        fileFilter = ""
-        detailJob = scope.launch {
-            val result = runCatching { ModelHubNetwork.listCommunityFiles(model) }
-                .getOrElse { ModelHubNetwork.ModelScopeFilesResult(emptyList(), emptyList(), listOf(it.message ?: it.javaClass.simpleName)) }
-            if (!detailGate.isCurrent(token) || detailModel != model) return@launch
-            modelFiles = result.files
-            filesWhole = result.whole
-            filesError = CommunityFit.listNote(result)
-            filesLoading = false
-        }
-    }
-
-    fun closeModel() {
-        detailGate.invalidate(); detailJob?.cancel(); detailJob = null
-        detailModel = null; communityModel = null; selectedPth = null; selectedIndex = null
-    }
-
     LaunchedEffect(lastInstalledRoleId) {
         val id = lastInstalledRoleId ?: return@LaunchedEffect
         VoicePlazaController.consumeLastInstalledRole(id)
@@ -345,7 +285,7 @@ internal fun GlassRealModelScreen(
         lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { if (place.tab == ModelSearchPolicy.COMMUNITY) plaza.freshen() }
     }
     LaunchedEffect(community.direct) {
-        if (community.direct != null) plaza.takeDirect()?.let(::openModel)
+        if (community.direct != null) plaza.takeDirect()?.let(vm.repos::open)
     }
     // 打开抽屉时再拉一次新；两个试机音色不等它。
     LaunchedEffect(showStarters) { if (showStarters) refreshBuiltInModels() }
@@ -582,7 +522,7 @@ internal fun GlassRealModelScreen(
                     val dated = community.pick.sort == ModelScopeCatalog.SortBy.UPDATED && !community.starsOpen
                     items(cards.size, key = { cards[it].key }, contentType = { "community-card" }) { index ->
                         val model = cards[index]
-                        CommunityCard(model, starred = community.isStarred(model), dated = dated, onStar = { plaza.star(model) }, onClick = { openModel(model) })
+                        CommunityCard(model, starred = community.isStarred(model), dated = dated, onStar = { plaza.star(model) }, onClick = { vm.repos.open(model) }, rank = community.ranks[model.key])
                     }
                     if (!community.starsOpen) {
                         val results = community.results
@@ -660,23 +600,24 @@ internal fun GlassRealModelScreen(
         )
     }
     if (confirmCommunity) {
+        val chosen = remember { vm.repos.view.value }
         // 【第四波 7b】统一弹窗：「取消」在左，「我已核验，开始导入」在右。
         WhaleDialog(
             title = "下载前请确认",
             message = "这是别人公开的模型。请确认它的来源、许可和你的用途都合规，包括训练用的声音。公开可见不等于可以转发或商用。" +
-                (communityModel?.let { model -> selectedPth?.let { CommunityFit.doubt(it.metadata, model) } }?.let { "\n\n另外，${it.note}。" } ?: ""),
+                chosen?.picked?.doubt?.let { "\n\n另外，${it.note}。" }.orEmpty(),
             onDismissRequest = { confirmCommunity = false },
             secondary = WhaleDialogAction("取消") { confirmCommunity = false },
             primary = WhaleDialogAction("我已核验，开始导入") {
                 confirmCommunity = false
-                val model = communityModel
-                val pth = selectedPth
-                val index = selectedIndex
+                val model = chosen?.card
+                val pth = chosen?.picked?.main
+                val index = chosen?.index
                 if (model != null && pth != null && !pth.sha256.isNullOrBlank()) {
                     // 进度在页面底部的任务条上，文件列表挡着就看不见了。
-                    closeModel()
+                    vm.repos.close()
                     if (pth.metadata.kind == ModelScopeCatalog.FileKind.ZIP) {
-                        vm.importCommunityZip(pth)
+                        vm.importCommunityZip(model, pth)
                         return@WhaleDialogAction
                     }
                     communityImporting = true
@@ -703,6 +644,7 @@ internal fun GlassRealModelScreen(
                                 },
                             )
                             val imported = result.imported
+                            if (imported == null) vm.repos.forget(model)
                             vm.postNotice(result.error ?: "已导入，在「我的音色」里")
                             if (imported != null) {
                                 vm.markCommunityVoices(listOf(imported.roleId))
@@ -824,144 +766,7 @@ internal fun GlassRealModelScreen(
     if (showParams && paramsRole != null) {
         VoiceParamsSheet(vm = vm, roleName = paramsRole.name, onDismiss = { showParams = false })
     }
-    detailModel?.let { model ->
-        ModelScopeDetailDialog(
-            model = model,
-            starred = community.isStarred(model),
-            onStar = { plaza.star(model) },
-            onSay = vm::postNotice,
-            files = modelFiles,
-            loading = filesLoading,
-            error = filesError,
-            filter = fileFilter,
-            onFilter = { fileFilter = it },
-            selectedPth = selectedPth,
-            selectedIndex = selectedIndex,
-            onSelect = { file ->
-                if (file.metadata.kind == ModelScopeCatalog.FileKind.INDEX) {
-                    selectedIndex = if (selectedIndex?.metadata?.path == file.metadata.path) null else file
-                    // 压缩包里的索引装的时候自己配，不和外面的混着选。
-                    if (selectedPth?.metadata?.kind == ModelScopeCatalog.FileKind.ZIP) selectedPth = null
-                } else {
-                    val picked = file.takeIf { selectedPth?.metadata?.path != it.metadata.path }
-                    selectedPth = picked
-                    selectedIndex = picked?.let { ModelScopeSelectionPolicy.uniqueSiblingIndex(it, modelFiles, filesWhole) }
-                }
-            },
-            onImport = {
-                val refusal = CommunityFit.refusal(model, selectedPth, selectedIndex)
-                if (refusal != null) filesError = refusal else confirmCommunity = true
-            },
-            onDismiss = ::closeModel,
-        )
-    }
-}
-
-@Composable
-private fun ModelScopeDetailDialog(
-    model: ModelScopeCatalog.ModelCard,
-    starred: Boolean,
-    onStar: () -> Unit,
-    onSay: (String) -> Unit,
-    files: List<ModelHubNetwork.ModelScopeFile>,
-    loading: Boolean,
-    error: String?,
-    filter: String,
-    onFilter: (String) -> Unit,
-    selectedPth: ModelHubNetwork.ModelScopeFile?,
-    selectedIndex: ModelHubNetwork.ModelScopeFile?,
-    onSelect: (ModelHubNetwork.ModelScopeFile) -> Unit,
-    onImport: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        // 弹窗直接浮在暗化层上，底必须不透明；页面里的说明卡才用半透明的分组卡材质。
-        val shape = RoundedCornerShape(GlassPalette.cardRadius().dp)
-        Column(
-            Modifier.fillMaxWidth().heightIn(max = 720.dp).clip(shape).background(GlassPalette.sheetSurface())
-                .border(1.dp, GlassPalette.sheetRim(), shape).padding(BusHomeGeometry.CARD_PADDING_DP.dp),
-        ) {
-            Column(Modifier.fillMaxWidth().fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    ModelActionPill("返回", onClick = onDismiss)
-                    Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(model.displayName ?: model.name, color = GlassPalette.Ink, fontSize = WhaleType.Headline, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${model.source.label} · ${model.author ?: model.namespace} · ${CommunityCardText.stats(model)} · ${CommunityCardText.updated(model)}", color = GlassPalette.Ink2, fontSize = WhaleType.Micro)
-                    }
-                    StarKey(starred, model.displayName ?: model.name, onStar)
-                }
-                Text(model.description.orEmpty().ifBlank { "暂无简介" }, color = GlassPalette.Ink2, fontSize = WhaleType.Micro, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val context = LocalContext.current
-                    ModelActionPill("查看原页", onClick = { if (!RepoLinks.openPage(context, model)) onSay("没找到浏览器，打不开原页") })
-                    if (remember(model) { CommunityCardText.foreign(model) }) {
-                        ModelActionPill("翻译简介", onClick = { if (!RepoLinks.translate(context, CommunityCardText.intro(model).orEmpty())) onSay("没找到能翻译的应用") })
-                    }
-                }
-                Text("这是${model.source.label}上别人公开的模型，下载前请确认可以使用。${CommunityCardText.license(model)}", color = GlassPalette.WarnInk, fontSize = WhaleType.Micro)
-                if (model.needsAccount) Text(CommunityFit.NEEDS_ACCOUNT, color = GlassPalette.WarnInk, fontSize = WhaleType.Micro)
-                ModelInput(filter, onFilter, "按文件名筛选")
-                if (loading) {
-                    Text("正在读取文件列表…", color = GlassPalette.Ink2, fontSize = WhaleType.Micro)
-                } else {
-                    val query = filter.trim().lowercase()
-                    val visibleFiles = remember(files, query) {
-                        if (query.isBlank()) files else files.filter { it.metadata.path.lowercase().contains(query) }
-                    }
-                    error?.let { Text(it, color = GlassPalette.WarnInk, fontSize = WhaleType.Micro) }
-                    LazyColumn(
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        contentPadding = PaddingValues(vertical = 2.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        items(visibleFiles, key = { it.metadata.path }) { sourceFile ->
-                            val file = sourceFile.metadata
-                            val selected = (if (file.kind == ModelScopeCatalog.FileKind.INDEX) selectedIndex else selectedPth)?.metadata?.path == file.path
-                            Row(
-                                Modifier.fillMaxWidth().heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp).clip(WhaleRadius.Small)
-                                    .background(if (selected) GlassPalette.primarySoft() else GlassPalette.SurfaceAlt)
-                                    .clickable(role = Role.Checkbox, onClickLabel = if (selected) "取消选择" else "选择") { onSelect(sourceFile) }
-                                    .semantics { stateDescription = if (selected) "已选" else "未选" }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                // 【第四波 8b】矢量勾选 / 空心圈，不再依赖字体里的 ✓ ○ 字符。
-                                Box(
-                                    Modifier.size(18.dp).clip(CircleShape)
-                                        .border(1.4.dp, if (selected) GlassPalette.Primary else GlassPalette.Ink3, CircleShape),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (selected) WhaleGlyphIcon(WhaleGlyph.CHECK, tint = GlassPalette.Primary, size = 12.dp)
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(file.path, color = GlassPalette.Ink2, fontSize = WhaleType.Micro, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Text("${file.kind} · ${(file.sizeBytes / 1048576).coerceAtLeast(1)} MB", color = GlassPalette.Ink3, fontSize = WhaleType.Micro)
-                                    remember(file, model) { CommunityFit.doubt(file, model) }?.let { Text(it.note, color = GlassPalette.WarnInk, fontSize = WhaleType.Micro) }
-                                }
-                            }
-                        }
-                    }
-                }
-                // T-111：弹窗本身已是一张卡，底部操作区用发丝线分开，不再卡中套卡。
-                WhaleHairline()
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = selectedPth?.metadata?.path?.let { "已选 $it" } ?: "还没有选 .pth 或 .zip",
-                        color = GlassPalette.Ink2,
-                        fontSize = WhaleType.Micro,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    selectedIndex?.metadata?.path?.let {
-                        Text("索引 $it", color = GlassPalette.Ink3, fontSize = WhaleType.Micro, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    ModelActionPill("下载并导入${if (selectedIndex != null) "（含索引）" else ""}", accent = true, onClick = onImport)
-                }
-            }
-        }
-    }
+    RepoSheet(vm, onImport = { if (vm.repos.mayImport()) confirmCommunity = true })
 }
 
 /** 底部浮条自成一个重组范围：任务文字变了只重组这一条，上面的网格不动。 */
@@ -1016,12 +821,4 @@ private fun ModelEmptyCard(title: String, detail: String) {
             Text(detail, color = GlassPalette.Ink2, fontSize = WhaleType.Micro)
         }
     }
-}
-
-@Composable
-private fun ModelInput(value: String, onValue: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
-    BasicTextField(value = value, onValueChange = onValue, modifier = modifier.fillMaxWidth()
-        .clip(WhaleRadius.Small).background(GlassPalette.SurfaceAlt).border(1.dp, GlassPalette.LineStrong, WhaleRadius.Small)
-        .padding(horizontal = 12.dp, vertical = 12.dp), singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(color = GlassPalette.Ink, fontSize = WhaleType.Caption),
-        decorationBox = { inner -> Box { if (value.isEmpty()) Text(hint, color = GlassPalette.Ink3, fontSize = WhaleType.Caption); inner() } })
 }

@@ -80,9 +80,27 @@ internal data class PlazaView(
     /** 藏起来几个。 */
     val hidden: Int get() = if (starsOpen) 0 else results.cards.size - cards.size
 
+    /**
+     * 按下载或收藏排的时候，前三名各是第几名。按卡片上的数算，不按摆的位置：晚到的那一家接在后面，也可能排得更前。
+     * 只有几张卡、数是 0 或者没给、贴链接找来的，都不排名。
+     */
+    val ranks: Map<String, Int> =
+        if (starsOpen || results.lanes.isEmpty() || cards.size <= RANKED) emptyMap()
+        else cards.filter { number(it) > 0L }.sortedByDescending(::number).take(RANKED).withIndex().associate { (i, card) -> card.key to i + 1 }
+
+    private fun number(card: ModelScopeCatalog.ModelCard): Long = when (pick.sort) {
+        ModelScopeCatalog.SortBy.DOWNLOADS -> card.downloads
+        ModelScopeCatalog.SortBy.STARS -> card.likes
+        else -> null
+    } ?: 0L
+
     private val starred: Set<String> = stars.mapTo(HashSet()) { it.key }
 
     fun isStarred(card: ModelScopeCatalog.ModelCard): Boolean = card.key in starred
+
+    private companion object {
+        const val RANKED = 3
+    }
 }
 
 /**

@@ -18,7 +18,7 @@ class ModelScopeSelectionPolicyTest {
     @Test fun uniqueSameDirectoryIndexAutoLinks() {
         val pth = file("voices/a/model.pth", ModelScopeCatalog.FileKind.PTH)
         val index = file("voices/a/model.index", ModelScopeCatalog.FileKind.INDEX)
-        assertEquals(index.metadata.path, ModelScopeSelectionPolicy.uniqueSiblingIndex(pth, listOf(pth, index), whole = true)?.metadata?.path)
+        assertEquals(index.metadata.path, ModelScopeSelectionPolicy.siblingIndexes(listOf(pth, index), whole = true)[pth.metadata.path]?.metadata?.path)
     }
 
     @Test fun differentDirectoryAndAmbiguousIndexesStayUnselected() {
@@ -26,14 +26,14 @@ class ModelScopeSelectionPolicyTest {
         val other = file("voices/b/model.index", ModelScopeCatalog.FileKind.INDEX)
         val first = file("voices/a/one.index", ModelScopeCatalog.FileKind.INDEX)
         val second = file("voices/a/two.index", ModelScopeCatalog.FileKind.INDEX)
-        assertNull(ModelScopeSelectionPolicy.uniqueSiblingIndex(pth, listOf(pth, other), whole = true))
-        assertNull(ModelScopeSelectionPolicy.uniqueSiblingIndex(pth, listOf(pth, first, second), whole = true))
+        assertEquals(emptyMap<String, Any>(), ModelScopeSelectionPolicy.siblingIndexes(listOf(pth, other), whole = true))
+        assertEquals(emptyMap<String, Any>(), ModelScopeSelectionPolicy.siblingIndexes(listOf(pth, first, second), whole = true))
     }
 
     /** 选中 [pick] 时自动勾上的索引；[names] 都在同一个文件夹里。 */
     private fun chosen(pick: String, vararg names: String, whole: Boolean = true): String? {
         val files = names.map { file(it, ModelScopeCatalog.FileKind.of(it)!!) }
-        return ModelScopeSelectionPolicy.uniqueSiblingIndex(files.single { it.metadata.path == pick }, files, whole)?.metadata?.path
+        return ModelScopeSelectionPolicy.siblingIndexes(files, whole)[pick]?.metadata?.path
     }
 
     @Test fun anotherVoicesIndexIsNeverTickedForYou() {

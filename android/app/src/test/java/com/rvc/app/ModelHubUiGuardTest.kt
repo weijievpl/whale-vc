@@ -90,13 +90,19 @@ class ModelHubUiGuardTest {
         assertFalse(screen.contains("owner/repo 或 GitHub raw catalog.json"))
     }
 
-    @Test fun modelScopeDetailUsesVirtualizedListAndStickyFooter() {
+    /** T-156：几千个文件的仓库也只画看得见的几条；按路径当 key，同名的不会撞在一起闪退。 */
+    @Test fun repoSheetIsVirtualizedAndKeyedByFullPath() {
+        val sheet = source("RepoSheet.kt")
+        assertTrue(sheet.contains("LazyColumn("))
+        assertTrue(sheet.contains("items(shown, key = { it.key }, contentType = { \"voice\" })"))
+        assertTrue("主按钮浮在列表上面", sheet.contains("ImportBar(view, onImport, Modifier.align(Alignment.BottomCenter))"))
+    }
+
+    @Test fun pthCancelButtonOnlyShownWhileCancellable() {
         val screen = source("GlassRealModelScreen.kt")
-        assertTrue(screen.contains("ModelScopeDetailDialog"))
-        assertTrue(screen.contains("LazyColumn("))
-        assertTrue(screen.contains("Modifier.weight(1f).fillMaxWidth()"))
-        assertTrue(screen.contains("下载并导入"))
-        assertTrue(screen.contains("ModelScopeSelectionPolicy.uniqueSiblingIndex"))
+        // 第二波 5b：导入状态改由底部任务条显示，「取消」只在 pth 转换真正可取消时出现。
+        assertTrue(screen.contains("LibraryTaskPolicy.Kind.LOCAL_IMPORT -> if (pthImportCancellable) vm.cancelPthImport()"))
+        assertTrue(screen.contains("localCancellable = pthImportCancellable,"))
     }
 
     @Test fun c5RestoresRoleArtControlsAndRemovesAccessibilityFallback() {

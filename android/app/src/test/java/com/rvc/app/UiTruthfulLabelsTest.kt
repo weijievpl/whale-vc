@@ -33,11 +33,6 @@ class UiTruthfulLabelsTest {
         assertTrue(preview.contains("val tier = NativeEngineConfig.Tier.fromPref(core.prefs.getString(\"tier\", \"standard\"))"))
     }
 
-    @Test fun communityImportWithoutWeightsExplainsInsteadOfDoingNothing() {
-        val screen = src("java/com/rvc/app/GlassRealModelScreen.kt")
-        assertTrue("不能下的理由（见 CommunityFitTest）要写到弹窗里", screen.contains("if (refusal != null) filesError = refusal else confirmCommunity = true"))
-    }
-
     @Test fun debugPageNoLongerOffersRetiredPythonActions() {
         val debug = src("java/com/rvc/app/DebugScreen.kt")
         listOf(

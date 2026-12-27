@@ -47,7 +47,15 @@ import top.yukonga.miuix.kmp.basic.Text
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun CommunityCard(card: ModelScopeCatalog.ModelCard, starred: Boolean, dated: Boolean, onStar: () -> Unit, onClick: () -> Unit) {
+internal fun CommunityCard(
+    card: ModelScopeCatalog.ModelCard,
+    starred: Boolean,
+    dated: Boolean,
+    onStar: () -> Unit,
+    onClick: () -> Unit,
+    /** 按下载或收藏排的时候第几名，见 [PlazaView.ranks]。 */
+    rank: Int? = null,
+) {
     val shape = RoundedCornerShape(GlassPalette.coverCardRadius().dp)
     val interaction = remember { MutableInteractionSource() }
     val author = card.author ?: card.namespace
@@ -65,13 +73,18 @@ internal fun CommunityCard(card: ModelScopeCatalog.ModelCard, starred: Boolean, 
             AuthorFace(author, card.avatarUrl)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                val title = remember(card) { VoiceTitles(card).ofRepo().text }
                 Text(
-                    card.displayName ?: card.name, color = GlassPalette.Ink, fontSize = WhaleType.Headline, fontWeight = FontWeight(700),
+                    title, color = GlassPalette.Ink, fontSize = WhaleType.Headline, fontWeight = FontWeight(700),
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(author, color = GlassPalette.Ink2, fontSize = WhaleType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.width(8.dp))
+            if (rank != null) {
+                HueTag("#$rank", CommunityHue.ROSE)
+                Spacer(Modifier.width(4.dp))
+            }
             HueTag(card.source.label, card.source.hue)
             StarKey(starred, card.displayName ?: card.name, onStar)
         }
@@ -109,7 +122,7 @@ private fun AuthorFace(name: String, url: String?) {
 
 /** 小标签：淡底深字，字数不定，放不下就换行，单个太长才省略。 */
 @Composable
-private fun HueTag(text: String, hue: CommunityHue) {
+internal fun HueTag(text: String, hue: CommunityHue) {
     Text(
         text,
         Modifier.clip(GlassPalette.PillShape).background(GlassPalette.communitySoft(hue)).padding(horizontal = 8.dp, vertical = 2.dp),

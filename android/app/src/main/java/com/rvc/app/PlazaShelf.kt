@@ -6,7 +6,6 @@ package com.rvc.app
 
 import java.io.File
 import java.io.Reader
-import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -14,7 +13,7 @@ import org.json.JSONObject
  * 社区广场存在手机里的两样（阻塞读写，在同一个后台线程上调用）：收藏放在应用数据里，搜过的列表放在缓存里，系统清缓存时没了也不要紧。
  * 读出来的地址和仓库名都重新检查一遍，读不懂的那一条丢掉，不连累别的。
  *
- * 每个文件最多 [MAX_BYTES]，写之前就量好，写得出就一定读得回。收藏太多装不下时，从最早收藏的开始少记简介和标签，哪家的哪个仓库始终记着。
+ * 每个文件最多 [MAX_BYTES]，写得出就一定读得回（见 [ShelfFile]）。收藏太多装不下时，从最早收藏的开始少记简介和标签，哪家的哪个仓库始终记着。
  * 收藏的文件坏了或者太大，能捡回几个捡几个；没读全之前，不把原来那份备好就不往上写。
  */
 internal class PlazaShelf(
@@ -29,7 +28,7 @@ internal class PlazaShelf(
 
     fun stars(): List<ModelScopeCatalog.ModelCard> {
         val file = starsFile()
-        val saved = read(file)?.optJSONArray("cards")
+        val saved = ShelfFile.read(file)?.optJSONArray("cards")
         val found = when {
             saved != null -> saved.objects().mapNotNull(::card)
             file.length() > 0L -> runCatching {
@@ -47,7 +46,7 @@ internal class PlazaShelf(
         val file = starsFile()
         val fitted = fitted(cards) ?: return false
         if (!starsWhole && !setAside(file)) return false
-        return write(file, fitted).also { if (it) asRead = true }
+        return ShelfFile.write(file, fitted).also { if (it) asRead = true }
     }
 
     /** 收藏写成文件的样子，不超过 [MAX_BYTES]：装得下就全写；装不下，从最早收藏的开始一样样减。减到头还装不下，返回 null。 */
@@ -74,7 +73,7 @@ internal class PlazaShelf(
     /** 没读全的那份原样抄一份放在旁边，留最近两份。没抄成返回 false。 */
     private fun setAside(file: File): Boolean {
         val copy = File(file.parentFile, "${file.name}.${file.lastModified()}$ASIDE")
-        if (copy.length() != file.length() && !place(copy) { file.copyTo(it, overwrite = true) }) return false
+        if (copy.length() != file.length() && !ShelfFile.place(copy) { file.copyTo(it, overwrite = true) }) return false
         file.parentFile?.listFiles { other -> other != copy && other.name.startsWith("${file.name}.") && other.name.endsWith(ASIDE) }.orEmpty()
             .sortedByDescending { it.name }.drop(1).forEach { it.delete() }
         return true
@@ -83,7 +82,7 @@ internal class PlazaShelf(
     /** 存过的那一份；没有、太久了、或者读不懂，返回 null。 */
     fun list(query: PlazaQuery): PlazaHeld? {
         val file = File(lists(), nameOf(query))
-        val root = read(file) ?: return null
+        val root = ShelfFile.read(file) ?: return null
         val at = root.optLong("at")
         if (now() - at !in 0 until EXPIRE_MS) {
             file.delete()
@@ -119,33 +118,8 @@ internal class PlazaShelf(
         }
         val root = JSONObject().put("at", held.at).put("words", query.words)
             .put("cards", JSONArray(held.results.cards.map(::json))).put("lanes", JSONArray(lanes))
-        if (write(File(lists(), nameOf(query)), root.bytes())) trim()
+        if (ShelfFile.write(File(lists(), nameOf(query)), root.bytes())) ShelfFile.trim(lists(), MAX_LISTS)
     }
-
-    /** 只留最近存的那几份。 */
-    private fun trim() {
-        lists().listFiles { file -> file.isFile }.orEmpty().sortedByDescending { it.lastModified() }.drop(MAX_LISTS).forEach { it.delete() }
-    }
-
-    private fun read(file: File): JSONObject? = runCatching {
-        if (file.isFile && file.length() <= MAX_BYTES) JSONObject(file.readText()) else null
-    }.getOrNull()
-
-    /** 读不回来的不写。 */
-    private fun write(file: File, bytes: ByteArray): Boolean = bytes.size <= MAX_BYTES && place(file) { it.writeBytes(bytes) }
-
-    /** 先写到旁边再换过去：写到一半被杀掉，原来那份还是好的。 */
-    private fun place(file: File, fill: (File) -> Unit): Boolean = runCatching {
-        val folder = checkNotNull(file.parentFile)
-        folder.mkdirs()
-        val part = File(folder, file.name + ".part")
-        try {
-            fill(part)
-            part.renameTo(file)
-        } finally {
-            part.delete()
-        }
-    }.getOrDefault(false)
 
     private fun json(card: ModelScopeCatalog.ModelCard): JSONObject = JSONObject()
         .put("src", card.source.name).put("id", card.repoId).put("name", card.name).put("url", card.modelUrl).put("account", card.needsAccount)
@@ -203,7 +177,7 @@ internal class PlazaShelf(
 
         /** 一个星期前的列表，下载量和有没有都不作数了。 */
         const val EXPIRE_MS = 7 * 24 * 3_600_000L
-        const val MAX_BYTES = 2L * 1024 * 1024
+        const val MAX_BYTES = ShelfFile.MAX_BYTES
         private const val MAX_TAGS = 20
         private const val MAX_INTRO = 600
         private const val ASIDE = ".bak"
@@ -217,9 +191,7 @@ internal class PlazaShelf(
             { bare(it) },
         )
 
-        private fun nameOf(query: PlazaQuery): String =
-            MessageDigest.getInstance("SHA-256").digest("${query.source}\n${query.sort}\n${query.words}".toByteArray(Charsets.UTF_8))
-                .take(16).joinToString("") { "%02x".format(it) } + ".json"
+        private fun nameOf(query: PlazaQuery): String = ShelfFile.nameOf("${query.source}\n${query.sort}\n${query.words}")
     }
 }
 

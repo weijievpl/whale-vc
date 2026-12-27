@@ -75,6 +75,11 @@ internal object RepoLinks {
     /** 在浏览器里打开作者写的那一页。官网连不上、在用备用地址时，打开的也是备用地址。没有浏览器返回 false。 */
     fun openPage(context: Context, card: ModelScopeCatalog.ModelCard): Boolean = go(context, Intent(Intent.ACTION_VIEW, Uri.parse(pageOf(card, HuggingFaceCatalog.hosts.current))))
 
+    /** 不认识的名字，用浏览器去搜一下。 */
+    fun lookUp(context: Context, words: String): Boolean = go(context, Intent(Intent.ACTION_VIEW, Uri.parse(searchFor(words))))
+
+    fun searchFor(words: String): String = "https://cn.bing.com/search?q=" + ModelScopeCatalog.encode(words)
+
     fun pageOf(card: ModelScopeCatalog.ModelCard, host: String): String =
         if (card.source == CommunitySource.HUGGINGFACE) HuggingFaceCatalog.onHost(card.modelUrl, host) else card.modelUrl
 
