@@ -99,8 +99,8 @@ class MaterialConsistencyGuardTest {
             "GlassOfflineConvert.kt" to listOf("WhaleStatusTag(tag.first, tag.second)"),
         )
         for ((file, calls) in uses) for (call in calls) assertTrue("$file 缺少 $call", src(file).contains(call))
-        // 存量例外：机架模块上的参数读数（不是状态）。
-        val handMade = overBaseline(mapOf("GlassRackScreen.kt" to 1, "ui/design/WhaleStatusTag.kt" to 1)) { text ->
+        // 例外：机架模块上的参数读数、社区卡片上的来源与许可（都不是状态，颜色也不表示好坏）。
+        val handMade = overBaseline(mapOf("GlassRackScreen.kt" to 1, "CommunityCard.kt" to 1, "ui/design/WhaleStatusTag.kt" to 1)) { text ->
             textCalls(text).count { it.contains(".background(") && it.contains("vertical = 2.dp") }
         }
         assertTrue("状态标签一律用 WhaleStatusTag，不再各页自配底色：$handMade", handMade.isEmpty())

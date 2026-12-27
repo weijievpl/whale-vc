@@ -187,6 +187,6 @@ class LibraryHotPathTest {
         assertTrue(screen.contains("span = { GridItemSpan(maxLineSpan) }, contentType = key) { content() }"))
         val button = screen.substringAfter("fun liveKey(").substringBefore("\n    }\n")
         assertTrue(button.contains("derivedStateOf { LibraryPreviewPolicy.icon(roleId, currentRole, halActive) }") && button.contains("return remember(roleId, name, icon) {"))
-        assertTrue("试听状态只交给正在试听的那一张", screen.contains("remember(entry.id) { derivedStateOf { audition.takeIf { it.voiceId == entry.id } } }.value"))
+        assertTrue("试听状态只交给正在试听的那一张", src("StarterSheet.kt").contains("val listening = audition.takeIf { it.voiceId == entry.id }"))
     }
 }

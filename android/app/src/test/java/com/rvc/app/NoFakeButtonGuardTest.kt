@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 WhaleVC contributors; SPDX-License-Identifier: GPL-3.0-only */
 package com.rvc.app
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -15,7 +16,7 @@ class NoFakeButtonGuardTest {
         listOf(File("src/main/java/com/rvc/app/$path"), File("app/src/main/java/com/rvc/app/$path"))
             .firstOrNull(File::isFile)?.readText() ?: error("Missing source: $path")
 
-    private val guarded = listOf("GlassModelLibrary.kt", "GlassRealModelScreen.kt", "island/IslandConsole.kt")
+    private val guarded = listOf("GlassModelLibrary.kt", "GlassRealModelScreen.kt", "StarterSheet.kt", "CommunityCard.kt", "island/IslandConsole.kt")
 
     private val emptyHandlers = listOf(
         Regex("""onClick\s*=\s*\{\s*}"""),
@@ -67,11 +68,10 @@ class NoFakeButtonGuardTest {
     }
 
     @Test fun communityCardsHaveNoPlayOrSelectedState() {
-        val screen = source("GlassRealModelScreen.kt")
-        val community = screen.substringAfter("gridItems(communityCards").substringBefore("if (currentRoleInfo != null)")
-        assertFalse(community.contains("selected ="))
-        assertFalse("搜到的还没下载，没有可放的声音", community.contains("VoiceKey(") || community.contains("liveKey("))
-        assertFalse(community.contains("onMenu ="))
+        val card = source("CommunityCard.kt")
+        assertFalse(card.contains("selected"))
+        assertFalse("搜到的还没下载，没有可放的声音", card.contains("VoiceKey") || card.contains("WhaleGlyph.PLAY"))
+        assertEquals("整张卡只有打开仓库这一个动作", 1, card.split("clickable(").size - 1)
     }
 
     @Test fun incompleteModelsNeverOfferPreview() {

@@ -783,6 +783,19 @@ object GlassPalette {
     fun filterChipSelectedRim(): Color = Primary.copy(alpha = if (isLight()) .30f else .36f)
     fun filterChipSelectedInk(): Color = PrimaryInk
     /**
+     * 社区卡片的低饱和色，浅 / 深各一套：作者的首字圆标按名字挑一种，小标签按含义挑一种。
+     * 字压在自己的淡底上，六套外观都 ≥ 4.5:1（CommunityCardTest 按这里的真实取值算）。
+     */
+    fun communityInk(hue: CommunityHue): Color = when (hue) {
+        CommunityHue.SLATE -> if (isLight()) Color(0xFF475672) else Color(0xFFB3C0DA)
+        CommunityHue.TEAL -> if (isLight()) Color(0xFF1F655C) else Color(0xFF8FCFC3)
+        CommunityHue.AMBER -> if (isLight()) Color(0xFF7E4E16) else Color(0xFFE6BE8C)
+        CommunityHue.VIOLET -> if (isLight()) Color(0xFF5F4A96) else Color(0xFFC6B6F0)
+        CommunityHue.ROSE -> if (isLight()) Color(0xFF8E3F5E) else Color(0xFFEBB0C6)
+        CommunityHue.OLIVE -> if (isLight()) Color(0xFF4C6128) else Color(0xFFBDD196)
+    }
+    fun communitySoft(hue: CommunityHue): Color = communityInk(hue).copy(alpha = if (isLight()) .12f else .18f)
+    /**
      * 【T-111】分段控件（机架分段 / 音色来源 / 录音方式 / 注入方式）共用一套：
      * 中性槽里浮一枚滑块，选中靠明度与字重，不靠主色。槽用半透明中性底，放在页面、卡片、抽屉上都比底色深一档。
      */

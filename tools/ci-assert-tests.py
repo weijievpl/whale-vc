@@ -237,7 +237,8 @@ import xml.etree.ElementTree as ET
 # T-146：导入的角色包和已有音色同一个 ID 时不再换掉原来的；合集里其余的照装，结果逐个说清楚
 # T-146 P1-1：绿灯只在当前代通道盖住正在录音的应用、且刚写进去过声音时才亮；候接、缓接管、读不到、断代、写不进去逐条验，各处的灯同一种颜色
 # T-148：同一应用逐路判灯、演出录音说不准不亮绿、拒收当场撤绿；注册撞上旧格式或缺件的同 ID 音色一律另存（真写盘）
-DEFAULT_MIN_TESTS = 2744
+# T-150 PR 1：音色页收成两个标签、试机音色抽屉、社区卡片（作者头像 / 简介 / 小标签）与常用词合并搜索
+DEFAULT_MIN_TESTS = 2762
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

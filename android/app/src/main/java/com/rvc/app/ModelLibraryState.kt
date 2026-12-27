@@ -17,7 +17,7 @@ import java.nio.file.StandardCopyOption
 data class RoleMeta(
     val tags: Set<String> = emptySet(),
     val lastUsedAtMs: Long? = null,
-    /** 从魔搭社区导入的；以前导入的没有记，当作本地导入。 */
+    /** 从社区广场导入的；以前导入的没有记，当作本地导入。 */
     val community: Boolean = false,
 )
 
@@ -315,16 +315,18 @@ object LibraryPreviewPolicy {
 /**
  * 【第二波 5a】音色库搜索（纯 JVM，可单测）。
  *
- * 三个 Tab 各记各的搜索词：「我的音色 / 内置音色」实时本地过滤，「魔搭社区」按它检索。
- * 首次进入魔搭自动搜一次（不再一片空白）；之后只有搜索词变了才在切入时重搜，否则保留上次结果，
+ * 两个标签各记各的搜索词：「我的音色」边打边筛，「社区广场」按它去搜。
+ * 首次进入社区广场自动搜一次（不再一片空白）；之后只有搜索词变了才在切入时重搜，否则保留上次结果，
  * 不重复请求网络。
  */
 object ModelSearchPolicy {
     const val MINE = 0
-    const val BUILTIN = 1
-    const val COMMUNITY = 2
+    const val COMMUNITY = 1
 
-    /** 三个标签各记各的搜索词：在魔搭搜过的词，不该把内置音色筛成空的。 */
+    /** 音色页就这两段，顺序和上面的编号一致。 */
+    val TABS = listOf("我的音色", "社区广场")
+
+    /** 两个标签各记各的搜索词：在社区搜过的词，不该把自己的音色筛成空的。 */
     data class Queries(private val byTab: Map<Int, String> = emptyMap()) {
         operator fun get(tab: Int): String = byTab[tab].orEmpty()
         fun with(tab: Int, text: String): Queries = Queries(byTab + (tab to text))
@@ -338,9 +340,8 @@ object ModelSearchPolicy {
         lastSearched == null || (typed.isNotBlank() && communityQuery(typed) != lastSearched)
 
     fun hint(tab: Int): String = when (tab) {
-        0 -> "搜索我的音色"
-        1 -> "搜索内置音色"
-        else -> "搜索魔搭社区（留空搜 $DEFAULT_COMMUNITY_QUERY）"
+        MINE -> "搜索我的音色"
+        else -> "搜索社区广场（留空搜 $DEFAULT_COMMUNITY_QUERY）"
     }
 }
 
@@ -372,7 +373,7 @@ object DownloadProgressPolicy {
 
 /**
  * 【第二波 5b】音色库底部任务条（纯 JVM，可单测）：导入 / 下载期间迷你条切换为任务条。
- * 同一时刻只显示一个任务，优先级：内置音色下载 > 魔搭社区导入 > 本地 .pth / ZIP 导入。
+ * 同一时刻只显示一个任务，优先级：试机音色下载 > 社区导入 > 本地 .pth / ZIP 导入。
  * 只有真正能取消的任务才给「取消」（零假按钮）。
  */
 object LibraryTaskPolicy {
@@ -403,7 +404,7 @@ object LibraryTaskPolicy {
     ): Task? = when {
         builtin != null -> Task(
             kind = Kind.BUILTIN_DOWNLOAD,
-            title = "正在下载「${builtinName?.takeIf { it.isNotBlank() } ?: "内置音色"}」",
+            title = "正在下载「${builtinName?.takeIf { it.isNotBlank() } ?: StarterVoices.TITLE}」",
             detail = if (builtinCancelling) "正在取消…" else "${builtin.phase} · ${builtin.percent}%",
             percent = builtin.percent,
             cancellable = builtinCancellable && !builtinCancelling,

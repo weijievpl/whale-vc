@@ -196,6 +196,7 @@ class RvcApplication : Application() {
         // 界面看不见了：放掉不在屏幕上的图片，内存留给变声引擎；正在显示的由界面自己拿着，回来不用重新解码。
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             RoleCovers.clear()
+            AuthorFaces.clear()
         }
         super.onTrimMemory(level)
     }

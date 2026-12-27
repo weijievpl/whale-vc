@@ -59,6 +59,9 @@ object ModelScopeCatalog {
         val displayName: String? = null,
         /** 最后更新时间，从 1970 年起的秒数。 */
         val updatedAtSec: Long? = null,
+        /** 作者公开头像的地址，已经过 [AuthorFacePolicy.address]；没设或不认识的为 null。 */
+        val avatarUrl: String? = null,
+        val source: CommunitySource = CommunitySource.MODELSCOPE,
     )
 
     data class ModelFile(
@@ -199,12 +202,14 @@ object ModelScopeCatalog {
             ?: "https://modelscope.cn/models/${encodePath(actualNamespace)}/${encodePath(repoName)}")
             ?: return ReadCard(null, "（$actualNamespace/$repoName）的模型地址不安全")
         val tags = item.arrayValue("tags", "labels", "tasks")?.let(::stringList).orEmpty()
+        // 组织名下的仓库，作者就是这个组织；CreatedBy 只是替它上传的那个账号。
+        val organization = item.objectValue("organization")
+        val team = organization?.string("fullName") ?: organization?.string("name")
         val card = ModelCard(
             repoId = "$actualNamespace/$repoName",
             name = displayName ?: repoName,
             namespace = actualNamespace,
-            author = item.string("author", "creator", "createdBy", "created_by", "username")
-                ?: item.objectValue("organization")?.string("fullName", "name") ?: actualNamespace,
+            author = team ?: item.string("author", "creator", "createdBy", "created_by", "username") ?: actualNamespace,
             downloads = item.long("downloads", "downloadCount", "download_count", "pullCount", "pull_count"),
             likes = item.long("likes", "starCount", "stars", "likeCount", "like_count", "star_count"),
             description = item.string("description", "summary", "readme", "introduction"),
@@ -213,6 +218,7 @@ object ModelScopeCatalog {
             modelUrl = modelUrl,
             displayName = item.string("chineseName", "chinese_name")?.takeIf { it.isNotBlank() },
             updatedAtSec = item.long("lastUpdatedTime", "gmtModified")?.takeIf { it > 0L },
+            avatarUrl = AuthorFacePolicy.address(if (team != null) organization?.string("avatar") else item.string("avatar")),
         )
         return ReadCard(card, null)
     }
