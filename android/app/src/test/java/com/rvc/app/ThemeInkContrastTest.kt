@@ -198,7 +198,7 @@ class ThemeInkContrastTest {
 
     /**
      * T-120：底栏胶囊微透。就算背后正好是纯黑（浅色）或纯白（深色）的内容，标签仍 ≥ 4.5:1、图标 ≥ 3:1；
-     * 选中项还压着一枚水滴，任何强调色也一样。位置按 68dp 胶囊里图标（14–36dp）与标签（39–54dp）的真实高度取。
+     * 选中项还压着一枚水滴，任何强调色也一样。位置按 58dp 胶囊里图标（11–30dp）与标签（33–47dp）的真实高度取。
      */
     @Test fun translucentBarKeepsItsIconsAndLabelsReadable() {
         for (theme in themes) {
@@ -239,18 +239,19 @@ class ThemeInkContrastTest {
                 assertReads("${theme.label} 折射底栏 $y", theme["Ink2"], glass, minimum)
                 for (accent in listOf(theme.primary) + CUSTOM_ACCENTS) {
                     val ink = Policy.readableInkArgb(accent, theme.inkSurfaces + ground, theme.plain)
-                    assertReads("${theme.label} 折射水滴 $y", ink, Policy.blendArgb(ground, accent, BarLensPolicy.DROPLET_WASH), minimum)
+                    assertReads("${theme.label} 折射水滴 $y", ink, Policy.blendArgb(glass, accent, BarLensPolicy.DROPLET_WASH), minimum)
                 }
             }
         }
     }
 
-    /** 胶囊里选中项的那枚水滴（上下各内缩 5dp）：液态玻璃是「白高光 → 主色 → 主色柔底」三段渐变，其余皮肤是一层主色柔底。 */
+    /** 胶囊里选中项的那枚水滴（上下各内缩 3dp）：液态玻璃是「白高光 → 主色 → 主色柔底」三段渐变，其余皮肤是一层主色柔底。 */
     private fun lens(theme: Theme, accent: Int, y: Int, base: Int): Int {
         val soft = alphaOf("primarySoft", theme.light)
         if (theme.skin != "frost") return Policy.blendArgb(base, accent, soft)
         val shine = (if (theme.light) 0xB8 else 0x38) / 255f
-        val at = ((y - 5f) / (FloatingBarGeometry.BAR_HEIGHT_DP - 10f)).coerceIn(0f, 1f) * 2f
+        val inset = FloatingBarGeometry.DROPLET_INSET_DP
+        val at = ((y - inset) / (FloatingBarGeometry.BAR_HEIGHT_DP - inset * 2)).coerceIn(0f, 1f) * 2f
         return if (at < 1f) {
             Policy.blendArgb(base, Policy.blendArgb(WHITE, accent, at), shine + (Policy.INK_WASH_ALPHA - shine) * at)
         } else {
@@ -379,8 +380,8 @@ class ThemeInkContrastTest {
     private companion object {
         const val WHITE: Int = -1
         const val BLACK: Int = 0xFF shl 24
-        val BAR_ICON = 14..36
-        val BAR_LABEL = 39..54
+        val BAR_ICON = 11..30
+        val BAR_LABEL = 33..47
         /** 渐变条之前的六颗圆点：老用户存下的就是这几个值。 */
         val OLD_PRESETS: List<Int> = listOf(0xFFFF5A3C, 0xFF5B8CFF, 0xFF2FD3A6, 0xFFD56BFF, 0xFFFFB020, 0xFFE84C88).map { it.toInt() }
         val CUSTOM_ACCENTS: List<Int> = listOf(0xFFFFF4C2, 0xFF2FD3A6, 0xFFFFB020, 0xFF5B7CF0, 0xFF101820, 0xFFFFFFFF, 0xFF000000).map { it.toInt() }

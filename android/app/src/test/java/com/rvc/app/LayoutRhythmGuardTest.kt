@@ -113,7 +113,6 @@ class LayoutRhythmGuardTest {
             "GlassDesignSystem.kt" to 1,
             "RvcComposeActivity.kt" to 1,
             "ui/design/WhaleGlassCard.kt" to 1,
-            "ui/liquid/WhaleSlidingBottomBar.kt" to 1,
         )
         val args = "((?:[^()]++|\\([^()]*\\))*)"
         val spacing = Regex("\\.(?:padding|absolutePadding)\\($args\\)|PaddingValues\\($args\\)|spacedBy\\($args\\)|Spacer\\(Modifier\\.(?:width|height|size)\\($args\\)\\)")
