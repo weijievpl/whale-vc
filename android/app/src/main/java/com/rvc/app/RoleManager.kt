@@ -245,6 +245,14 @@ object RoleManager {
         ) == modelId
     }.getOrDefault(false)
 
+    /** 清单上记的、磁盘上实有的，都和 [generators] 逐个对得上才算同一份权重；缺文件的旧音色复用了也用不了。 */
+    private fun holdsSameWeights(existing: File, generators: List<File>): Boolean = runCatching {
+        if (!ModelIntegrity.isStreamQdqRole(existing) || !ModelIntegrity.isComplete(existing)) return@runCatching false
+        val staged = generators.filter { it.isFile }.associate { it.name to sha256(it) }
+        RoleRegistrationPolicy.sameWeights(readExpected(readBoundedManifest(File(existing, "manifest.json"))), staged) &&
+            RoleRegistrationPolicy.sameWeights(staged.mapValues { (name, _) -> sha256(File(existing, name)) }, staged)
+    }.getOrDefault(false)
+
     private fun displayName(directory: File, modelId: String): String =
         readBoundedManifest(File(directory, "manifest.json")).optString("name").ifBlank { modelId }
 
@@ -790,7 +798,8 @@ object RoleManager {
 
     /**
      * 复审 #9：注册并说明结果——新建 / 同一份权重复用 / 重名冲突另起新 ID（见 [RoleRegistrationPolicy]）。
-     * 重名但权重不同时绝不复用、绝不改写已有角色；复用时清掉本次暂存目录。
+     * 手机里已有的同 ID 音色，不管什么格式、缺没缺文件，一个字节都不动：证明得了是同一份权重才复用（清掉本次暂存），
+     * 其余一律另存。检查和安装在同一把锁里；先收拾上次没装完的，免得把还在备份里的旧音色当成没有。
      */
     fun registerImportedRoleDetailed(
         filesDir: File,
@@ -810,15 +819,14 @@ object RoleManager {
         ArchivePathSafety.validateModelId(vid)
         var generators = listOfNotNull(generatorStd, generatorB50)
         require(generators.isNotEmpty() && (!allowSingleTier && generators.size == 2 || allowSingleTier)) { "至少需要一个生成器档位" }
+        recoverAndCleanupImportsLocked(filesDir)
         val root = rolesDir(filesDir).canonicalFile
         val existing = ArchivePathSafety.resolveContained(root, vid)
         val staging = generators.first().parentFile ?: throw IllegalArgumentException("生成器文件无父目录：${generators.first().name}")
         var targetId = vid
         var outcome = RoleRegistrationPolicy.Outcome.CREATED
-        if (isValidInstalledRole(existing, vid) && isStreamQdqRole(existing)) {
-            val installed = runCatching { readExpected(readBoundedManifest(File(existing, "manifest.json"))) }.getOrDefault(emptyMap())
-            val staged = generators.filter { it.isFile }.associate { it.name to sha256(it) }
-            if (RoleRegistrationPolicy.sameWeights(installed, staged)) {
+        if (isValidInstalledRole(existing, vid)) {
+            if (holdsSameWeights(existing, generators)) {
                 if (staging.name.startsWith(".pth-stage-") && staging.canonicalFile.parentFile == root) {
                     runCatching { staging.deleteRecursively() }
                 }

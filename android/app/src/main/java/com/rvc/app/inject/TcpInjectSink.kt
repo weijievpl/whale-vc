@@ -22,7 +22,7 @@ class TcpInjectSink(
 
     override fun write(pcm: ShortArray, offset: Int, len: Int): Int {
         val sent = VirtualMicEngine.write(pcm, offset, len)
-        if (sent > 0) deliveredAtNs = System.nanoTime()
+        if (len > 0) deliveredAtNs = if (sent > 0) System.nanoTime() else Long.MIN_VALUE
         return sent
     }
 

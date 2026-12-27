@@ -127,6 +127,82 @@ class KeepInstalledVoicesTest {
         assertEquals(all, roles.listFiles()!!.associate { it.name to snapshot(it) })
     }
 
+    /** 转换好、等着注册的生成器：内置音色下载和 .pth 导入最后都走这一步。 */
+    private fun converted(id: String, weights: String): File =
+        File(roles, ".pth-stage-${System.nanoTime()}").apply { mkdirs() }.let { File(it, "${id}_stream_qdq.onnx").apply { writeText(weights) } }
+
+    private fun register(id: String, weights: String): RoleRegistrationPolicy.Registration =
+        RoleManager.registerImportedRoleDetailed(files, id, converted(id, weights), null, null, 40_000, "v2", true)
+
+    /** 旧格式的角色包：没有 runtime，靠几个固定名字的模型文件。 */
+    private fun oldFormat(id: String): File {
+        val models = listOf("hutao.onnx", "rmvpe.onnx", "contentvec.onnx").map { it to "old $it".toByteArray() }
+        val manifest = JSONObject().put("type", "role").put("model_id", id).put("name", id).put("arch", "")
+            .put("files", JSONArray().apply { models.forEach { (name, bytes) -> put(JSONObject().put("name", name).put("sha256", sha(bytes))) } })
+        return zip("$id-old.zip", listOf("manifest.json" to manifest.toString().toByteArray()) + models)
+    }
+
+    /** 下载内置音色撞上同 ID 的旧音色：不管旧的是什么格式、缺没缺文件，都原样留着，新的另起名字。 */
+    @Test fun registeringAConvertedVoiceNeverReplacesAnOlderOne() {
+        val id = "温柔女声"
+        val table = listOf(
+            "旧格式" to emptySet<String>(),
+            "旧格式，缺文件" to setOf("rmvpe.onnx"),
+            "旧格式，模型全没了" to setOf("hutao.onnx", "rmvpe.onnx", "contentvec.onnx"),
+        )
+        for ((case, lost) in table) {
+            roles.deleteRecursively()
+            import(oldFormat(id))
+            val dir = File(roles, id)
+            assertTrue(ModelIntegrity.isComplete(dir))
+            for (name in lost) assertTrue(File(dir, name).delete())
+            File(dir, CustomCoverPolicy.FILE_NAME).writeText("my picture")
+            val prefs = FakePrefs(mapOf(RoleManager.PREF_ROLE to id))
+            val before = snapshot(dir)
+
+            val done = register(id, "new weights")
+            assertEquals(case, RoleRegistrationPolicy.Registration("${id}_2", RoleRegistrationPolicy.Outcome.RENAMED_CONFLICT), done)
+            assertEquals(case, before, snapshot(dir))
+            assertTrue(case, RoleManager.hasCustomCover(dir))
+            assertEquals(case, dir.canonicalPath, RoleManager.currentRoleDir(files, prefs)?.let { File(it).canonicalPath })
+            val added = File(roles, done.id)
+            assertTrue(case, ModelIntegrity.isComplete(added))
+            assertEquals(case, "new weights", File(added, "${id}_2_stream_qdq.onnx").readText())
+            assertFalse("$case：图是旧音色的，不跟着走", RoleManager.hasCustomCover(added))
+            assertEquals("$case：不留暂存和备份", setOf(id, done.id), roles.list()!!.toSet())
+            assertEquals(
+                "已安装「温柔女声」，另存为「温柔女声_2」；你原来的「温柔女声」没动",
+                RoleRegistrationPolicy.installedNotice(id, wanted = id, done = done, usedExisting = false),
+            )
+        }
+    }
+
+    /** 清单上写着同一份权重还不够：文件缺了或被改过，复用等于让用户拿着一个坏的。 */
+    @Test fun onlyWeightsThatAreReallyThereAreReused() {
+        val same = RoleRegistrationPolicy.Outcome.REUSED_SAME
+        assertEquals(RoleRegistrationPolicy.Outcome.CREATED, register("walnut", "weights").outcome)
+        val model = File(roles, "walnut/walnut_stream_qdq.onnx")
+        val before = snapshot(File(roles, "walnut"))
+        assertEquals(RoleRegistrationPolicy.Registration("walnut", same), register("walnut", "weights"))
+        assertEquals(before, snapshot(File(roles, "walnut")))
+        model.writeText("changed")
+        assertEquals("walnut_2", register("walnut", "weights").id)
+        assertEquals("changed", model.readText())
+        model.delete()
+        assertEquals("walnut_3", register("walnut", "weights").id)
+        assertFalse("缺的文件也不替他补", model.exists())
+    }
+
+    /** 上一次装到一半被杀掉，旧音色还在备份里：先还原，再按已有处理。 */
+    @Test fun aVoiceStillInItsBackupCountsAsInstalled() {
+        import(oldFormat("walnut"))
+        val dir = File(roles, "walnut")
+        val before = snapshot(dir)
+        assertTrue(dir.renameTo(File(roles, ".backup-walnut-1766800000000")))
+        assertEquals("walnut_2", register("walnut", "new weights").id)
+        assertEquals(before, snapshot(dir))
+    }
+
     /** 多选导入时，一个压缩包只占一行：里面有失败的才算失败，只是跳过了已有的不算。 */
     @Test fun aWholeArchiveIsOneLineInTheOuterList() {
         fun line(vararg inner: (BatchImportPlan, Int) -> Unit): Pair<BatchImportPlan.Outcome, String?> {
