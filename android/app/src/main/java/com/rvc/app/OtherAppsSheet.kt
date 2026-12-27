@@ -129,7 +129,7 @@ internal fun OtherAppsSheet(vm: RvcViewModel, onDismiss: () -> Unit) {
             enabled = ready,
         )
         Text(
-            if (ready) "开着变声再去微信、QQ 或游戏里说话，对方听到的就是变声后的声音"
+            if (ready) "开着变声再去微信、QQ 或游戏里录音，灵动岛或通知栏写着「正向…送声」，才是真的送过去了"
             else "做完上面几步才能开始。只想自己听听，不用做这些",
             fontSize = WhaleType.Caption,
             color = GlassPalette.Ink2,

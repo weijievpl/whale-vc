@@ -2,6 +2,7 @@ package com.rvc.app
 
 import com.rvc.app.island.IslandCommand
 import com.rvc.app.island.IslandStateBus
+import com.rvc.app.ui.design.WhaleTone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -98,8 +99,13 @@ class WhaleCommandCoordinatorTest {
                 val seq = IslandStateBus.snapshot.value.notice?.seq
                 WhaleCommandCoordinator.reportReach(broken.copy(detail = "原因更新了"))
                 assertEquals("一直断着不反复弹", seq, IslandStateBus.snapshot.value.notice?.seq)
-                WhaleCommandCoordinator.reportReach(MicCheck.Verdict(MicCheck.Reach.READY, "", ""))
-                assertEquals("好了就换回来", "变声运行中", words())
+                assertEquals("岛上的点跟着变红", WhaleTone.DANGER, IslandStateBus.snapshot.value.lamp)
+                WhaleCommandCoordinator.reportReach(MicCheck.Verdict(MicCheck.Reach.SENDING, "正向微信送声", ""))
+                assertEquals("好了就说送给了谁", "正向微信送声", words())
+                assertEquals(WhaleTone.OK, IslandStateBus.snapshot.value.lamp)
+                WhaleCommandCoordinator.syncRuntime(engineRunning = true, injectRunning = true)
+                WhaleCommandCoordinator.reportReach(null)
+                assertEquals("通道开着但没查清：不说已开，点是灰的", "变声运行中" to WhaleTone.NEUTRAL, words() to IslandStateBus.snapshot.value.lamp)
                 WhaleCommandCoordinator.reportReach(broken)
                 WhaleCommandCoordinator.syncRuntime(engineRunning = false, injectRunning = false)
                 assertEquals("停了就不再说通道", "鲸变已就绪", words())

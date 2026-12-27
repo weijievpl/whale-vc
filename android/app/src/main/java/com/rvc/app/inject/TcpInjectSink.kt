@@ -16,8 +16,15 @@ class TcpInjectSink(
 ) : MicInjectSink {
     override val sinkName: String = "tcp"
 
-    override fun write(pcm: ShortArray, offset: Int, len: Int): Int =
-        VirtualMicEngine.write(pcm, offset, len)
+    /** 只有播放线程写，界面那边读。 */
+    @Volatile override var deliveredAtNs: Long = Long.MIN_VALUE
+        private set
+
+    override fun write(pcm: ShortArray, offset: Int, len: Int): Int {
+        val sent = VirtualMicEngine.write(pcm, offset, len)
+        if (sent > 0) deliveredAtNs = System.nanoTime()
+        return sent
+    }
 
     override fun isRunning(): Boolean = VirtualMicEngine.isTcpReady()
 

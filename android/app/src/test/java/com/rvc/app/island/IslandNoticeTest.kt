@@ -2,6 +2,7 @@
 package com.rvc.app.island
 
 import java.io.File
+import com.rvc.app.ui.design.WhaleTone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -65,6 +66,8 @@ class IslandNoticeTest {
     @Test fun stateDescriptionMatchesStatusDot() {
         assertEquals("原声保命中", islandStateDescription(base.copy(bypass = true, engineRunning = true)))
         assertEquals("变声运行中", islandStateDescription(base.copy(engineRunning = true)))
+        assertEquals("读屏也听得出没送到", "变声运行中，还没送到对方", islandStateDescription(base.copy(engineRunning = true, lamp = WhaleTone.WARN)))
+        assertEquals("变声运行中，对方听不到变声", islandStateDescription(base.copy(engineRunning = true, lamp = WhaleTone.DANGER)))
         assertEquals("待命", islandStateDescription(base.copy(engineRunning = false)))
     }
 

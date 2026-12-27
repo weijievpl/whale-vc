@@ -24,6 +24,8 @@ class ShizukuPushWriter(
     private val onWriterStart: () -> Unit = {},
     startThread: Boolean = true,
     private val clockNs: () -> Long = System::nanoTime,
+    /** 发现对面没了的那一刻叫一次，在写线程上；自己被释放不算。 */
+    private val onDead: () -> Unit = {},
 ) : MicInjectSink {
     override val sinkName: String = inner.sinkName
 
@@ -37,6 +39,9 @@ class ShizukuPushWriter(
 
     @Volatile private var released = false
     @Volatile private var dead = false
+    /** 只有写线程写：真推过去了才更新，排进队列不算。 */
+    @Volatile override var deliveredAtNs: Long = Long.MIN_VALUE
+        private set
     private val flushTarget = AtomicLong(NO_FLUSH)
     private val flushCompleted = AtomicLong(0)
 
@@ -90,11 +95,20 @@ class ShizukuPushWriter(
             staleDroppedBlocks.incrementAndGet()
         } else {
             val w = runCatching { inner.write(data[idx], 0, lens[idx]) }.getOrDefault(-1)
-            if (w < 0 || (w == 0 && !inner.isRunning())) dead = true else pushedBlocks.incrementAndGet()
+            if (w > 0) {
+                deliveredAtNs = clockNs()
+                pushedBlocks.incrementAndGet()
+            } else if (w < 0 || !inner.isRunning()) die()
         }
         head.set(h + 1)
         maybeFlush(h + 1)
         return true
+    }
+
+    private fun die() {
+        if (dead) return
+        dead = true
+        if (!released) runCatching(onDead)
     }
 
     private fun maybeFlush(consumed: Long) {
@@ -114,7 +128,7 @@ class ShizukuPushWriter(
             val now = clockNs()
             if (now - lastPing >= PING_INTERVAL_NS) {
                 lastPing = now
-                if (!runCatching { inner.isRunning() }.getOrDefault(false)) dead = true
+                if (!runCatching { inner.isRunning() }.getOrDefault(false)) die()
             }
             LockSupport.parkNanos(this, IDLE_PARK_NS)
         }

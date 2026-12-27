@@ -453,16 +453,16 @@ object WhaleShizukuLauncher : BinderPushPort {
      * 外部模式：推送处理后的 PCM（48 kHz mono s16le）。调用方是 "rvc-app-preview" 线程；
      * 本函数只做一次 transact，不等待、不重试，失败静默丢弃（由 BinderInjectSink 换算成返回值）。
      */
-    override fun livePush(pcm: ShortArray) = livePush(pcm, 0, pcm.size)
+    override fun livePush(pcm: ShortArray) { livePush(pcm, 0, pcm.size) }
 
     /**
      * PR-D3C：按区间推送并复用预分配字节缓冲（只在遇到更大的块时增长一次）。
      * 生产路径上唯一调用者是 ShizukuPushWriter 写线程；停机冲刷可能来自控制线程，故用一把专用锁串行化缓冲。
      * 这把锁绝不会出现在实时音频线程上。
      */
-    override fun livePush(pcm: ShortArray, offset: Int, len: Int) {
-        if (len <= 0) return
-        synchronized(pushScratchLock) {
+    override fun livePush(pcm: ShortArray, offset: Int, len: Int): Boolean {
+        if (len <= 0) return true
+        return synchronized(pushScratchLock) {
             val need = len * 2
             if (pushScratch.size < need) pushScratch = ByteArray(need)
             val bytes = pushScratch
@@ -470,7 +470,7 @@ object WhaleShizukuLauncher : BinderPushPort {
                 val v = pcm[offset + i].toInt()
                 bytes[2 * i] = v.toByte(); bytes[2 * i + 1] = (v shr 8).toByte()
             }
-            runCatching { call(WhaleInjectorService.TX_LIVE_PUSH, { it.writeByteArray(bytes, 0, need) }) { } }
+            runCatching { call(WhaleInjectorService.TX_LIVE_PUSH, { it.writeByteArray(bytes, 0, need) }) { } }.getOrNull() != null
         }
     }
 
@@ -578,6 +578,15 @@ object WhaleShizukuLauncher : BinderPushPort {
             } ?: "no-reply"
         }.getOrElse { "err:${it.javaClass.simpleName}" }
     }
+
+    /** 注入进程还活着，但它自己已经停止送声了：返回原因。还在送，或者问不到，都返回 null。会做一次同步 IPC。 */
+    fun injectorStopped(): String? = runCatching {
+        call(WhaleInjectorService.TX_STATUS, {}) { r ->
+            val sending = r.readInt() != 0
+            r.readString()
+            if (sending) "" else r.readString().orEmpty().ifEmpty { "helper 已退出" }
+        }
+    }.getOrNull()?.ifEmpty { null }
 
     @Volatile private var logSyncGen = 0
 

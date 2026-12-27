@@ -88,6 +88,7 @@ internal fun Modifier.busHeroGlow(radiusDp: Float): Modifier =
 internal fun applyMicFix(context: Context, vm: RvcViewModel, fix: MicCheck.Fix) {
     when (fix) {
         MicCheck.Fix.SETUP -> vm.openOtherAppsGuide()
+        MicCheck.Fix.CONNECT -> vm.connectChannel()
         MicCheck.Fix.SHIZUKU, MicCheck.Fix.CHANNEL -> vm.reconnectChannel()
         MicCheck.Fix.BLUETOOTH -> runCatching {
             context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -97,7 +98,7 @@ internal fun applyMicFix(context: Context, vm: RvcViewModel, fix: MicCheck.Fix) 
 }
 
 /**
- * 开着变声时，对方听不听得见（[MicCheck]）：绿 = 已就绪，黄 = 仅本机试听，红 = 断了，说清原因并给一个能修的按钮。
+ * 开着变声时，对方听不听得见（[MicCheck]）：绿 = 正在送声，黄 = 还没送到，红 = 断了，说清原因并给一个能修的按钮。
  * [onlyBroken] 给通道抽屉用，那里平时有自己的状态行。
  */
 @Composable

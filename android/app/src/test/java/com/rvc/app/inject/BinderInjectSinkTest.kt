@@ -8,6 +8,8 @@ class BinderInjectSinkTest {
         val pushes = mutableListOf<ShortArray>()
         var bound = true
         var throwOnPush: Int? = null
+        var taken = true
+        override fun livePush(pcm: ShortArray, offset: Int, len: Int): Boolean { livePush(pcm.copyOfRange(offset, offset + len)); return taken }
         private var count = 0
         override fun livePush(pcm: ShortArray) {
             count++
@@ -38,6 +40,13 @@ class BinderInjectSinkTest {
         assertEquals(0,s.write(ShortArray(1))); assertFalse(s.isRunning())
         val q=FakePort(); val t=BinderInjectSink(q,4);t.release(4)
         assertEquals(-1,t.write(ShortArray(1)));assertFalse(t.isRunning())
+    }
+    /** 注入进程还在，但这一次事务没成：不算送到，也不判它死。 */
+    @Test fun aRefusedPushIsNotCountedAsDelivered() {
+        val p = FakePort(); val sink = BinderInjectSink(p, 1); p.taken = false
+        assertEquals(0, sink.write(ShortArray(480))); assertTrue(sink.isRunning())
+        p.taken = true
+        assertEquals(480, sink.write(ShortArray(480)))
     }
     @Test fun exactChunkBoundaryUsesSingleMonoPush() {
         val p = FakePort(); val sink = BinderInjectSink(p, 1)

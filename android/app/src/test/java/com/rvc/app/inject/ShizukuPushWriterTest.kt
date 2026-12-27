@@ -1,5 +1,6 @@
 package com.rvc.app.inject
 
+import com.rvc.app.Delivery
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertArrayEquals
@@ -15,12 +16,13 @@ class ShizukuPushWriterTest {
         val events = mutableListOf<String>()
         val pushes = mutableListOf<ShortArray>()
         @Volatile var alive = true
+        var takes = true
         @Volatile var isRunningCalls = 0
         var gate: CountDownLatch? = null
         var releasedGen = -1
         override fun write(pcm: ShortArray, offset: Int, len: Int): Int {
             gate?.await(5, TimeUnit.SECONDS)
-            if (!alive) return 0
+            if (!alive || !takes) return 0
             synchronized(this) { pushes += pcm.copyOfRange(offset, offset + len); events += "push:$len" }
             return len
         }
@@ -87,6 +89,39 @@ class ShizukuPushWriterTest {
         w.write(ShortArray(480)); w.pumpOnce()
         assertFalse(w.isRunning())
         assertEquals(-1, w.write(ShortArray(480)))
+    }
+
+    /** 判绿灯的凭据：真推过去才算，排进队列、被拒收、已经换代的都不算。 */
+    @Test fun onlyARealPushCountsAsDelivered() {
+        var now = 100L; var current = true
+        val inner = FakeSink()
+        val w = ShizukuPushWriter(inner, gen = 3, stillCurrent = { current }, startThread = false, clockNs = { now })
+        w.write(ShortArray(480))
+        assertEquals("只排了队", Delivery.NEVER, w.deliveredAtNs)
+        w.pumpOnce()
+        assertEquals(100L, w.deliveredAtNs)
+        now = 200L; inner.takes = false
+        w.write(ShortArray(480)); w.pumpOnce()
+        assertTrue("对面没收，但还活着", w.isRunning())
+        assertEquals(100L, w.deliveredAtNs)
+        inner.takes = true; current = false
+        w.write(ShortArray(480)); w.pumpOnce()
+        assertEquals("已经换代", 100L, w.deliveredAtNs)
+    }
+
+    /** 断的那一刻就说一声，而且只说一次；自己被释放不是断。 */
+    @Test fun deathIsReportedOnceAndReleaseIsNotDeath() {
+        var deaths = 0
+        val inner = FakeSink()
+        val w = ShizukuPushWriter(inner, gen = 3, startThread = false, onDead = { deaths++ })
+        repeat(3) { w.write(ShortArray(480)) }
+        inner.alive = false
+        while (w.pumpOnce()) Unit
+        assertEquals(1, deaths)
+        val closed = ShizukuPushWriter(inner, gen = 4, startThread = false, onDead = { deaths++ })
+        closed.write(ShortArray(480)); closed.release(4)
+        while (closed.pumpOnce()) Unit
+        assertEquals(1, deaths)
     }
 
     @Test fun releaseHonoursGenerationAndStopsAcceptingAudio() {

@@ -114,7 +114,7 @@ object WhaleCommandCoordinator {
             projectSnapshotLocked()
             verdict?.reach == MicCheck.Reach.BROKEN && was?.reach != MicCheck.Reach.BROKEN
         }
-        if (broke) verdict?.brief?.let { IslandStateBus.notify(it, com.rvc.app.island.IslandNoticePolicy.ERROR_TTL_MS) }
+        if (broke) verdict?.let { IslandStateBus.notify(it.brief, com.rvc.app.island.IslandNoticePolicy.ERROR_TTL_MS) }
     }
 
     private fun projectSnapshotLocked() {
@@ -123,9 +123,9 @@ object WhaleCommandCoordinator {
             snapshot.copy(
                 engineRunning = current == EngineMode.PREVIEW || current == EngineMode.INJECTING,
                 bypass = current == EngineMode.BYPASS,
+                lamp = MicCheck.lamp(reach?.reach),
                 runtimeStatus = when (current) {
-                    EngineMode.INJECTING -> reach?.brief ?: "变声运行中 · 通道已开"
-                    EngineMode.PREVIEW -> reach?.brief ?: "变声运行中"
+                    EngineMode.INJECTING, EngineMode.PREVIEW -> reach?.brief ?: "变声运行中"
                     EngineMode.RUNNING -> "正在启动变声…"
                     EngineMode.BYPASS -> "原声保命已开启"
                     EngineMode.STARTING -> "正在启动变声…"

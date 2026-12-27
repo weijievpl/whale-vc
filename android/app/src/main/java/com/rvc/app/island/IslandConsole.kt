@@ -97,6 +97,7 @@ import com.rvc.app.ui.design.WhaleGlyph
 import com.rvc.app.ui.design.WhaleGlyphIcon
 import com.rvc.app.ui.design.WhaleHaptic
 import com.rvc.app.ui.design.WhaleTitaniumEasterEggHost
+import com.rvc.app.ui.design.WhaleTone
 import com.rvc.app.ui.design.rememberWhaleHaptics
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -116,14 +117,19 @@ private fun islandStatusLine(state: IslandSnapshot): String {
 /** TalkBack 读出的运行状态，与视觉圆点颜色一一对应。 */
 internal fun islandStateDescription(state: IslandSnapshot): String = when {
     state.bypass -> "原声保命中"
+    state.engineRunning && state.lamp == WhaleTone.WARN -> "变声运行中，还没送到对方"
+    state.engineRunning && state.lamp == WhaleTone.DANGER -> "变声运行中，对方听不到变声"
     state.engineRunning -> "变声运行中"
     else -> "待命"
 }
 
-/** 状态点：胶囊和控制台同一套颜色。 */
+/** 状态点：胶囊和控制台同一套颜色。绿色只给真的在送声的时候，没查清是灰的。 */
 private fun islandDot(state: IslandSnapshot): Color = when {
     state.bypass -> GlassPalette.IslandDotBypass
-    state.engineRunning -> GlassPalette.IslandDotLive
+    !state.engineRunning -> GlassPalette.IslandConsoleText2
+    state.lamp == WhaleTone.OK -> GlassPalette.IslandDotLive
+    state.lamp == WhaleTone.WARN -> GlassPalette.IslandDotBypass
+    state.lamp == WhaleTone.DANGER -> GlassPalette.Danger
     else -> GlassPalette.IslandConsoleText2
 }
 
@@ -208,7 +214,7 @@ internal fun IslandConsole(
                     Modifier.fillMaxWidth().padding(horizontal = IslandConsoleLayout.PADDING_DP.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IslandEngineButton(running = state.engineRunning, stateText = islandStateDescription(state)) {
+                    IslandEngineButton(running = state.engineRunning, live = islandDot(state), stateText = islandStateDescription(state)) {
                         haptics.perform(WhaleHaptic.HOLD)
                         onCommand(IslandCommand.ToggleEngine)
                     }
@@ -664,12 +670,12 @@ private val LampDraw: CacheDrawScope.(Lamp) -> DrawResult = { lamp ->
     }
 }
 
-/** 【第三波 6c】大号圆形启停主按钮：停止态主色实心 + 播放三角，运行态绿环 + 停止方块；读屏报告动作与运行状态。 */
+/** 【第三波 6c】大号圆形启停主按钮：停止态主色实心 + 播放三角，运行态圆环 + 停止方块，颜色跟状态点走（[live]）；读屏报告动作与运行状态。 */
 @Composable
-private fun IslandEngineButton(running: Boolean, stateText: String, onClick: () -> Unit) {
+private fun IslandEngineButton(running: Boolean, live: Color, stateText: String, onClick: () -> Unit) {
     val label = IslandConsoleLayout.mainButtonLabel(running)
-    val tone = if (running) GlassPalette.IslandDotLive else GlassPalette.Primary
-    val glyph = if (running) GlassPalette.IslandDotLive else GlassPalette.islandOnAccent()
+    val tone = if (running) live else GlassPalette.Primary
+    val glyph = if (running) live else GlassPalette.islandOnAccent()
     val lamp = Lamp(
         fill = if (running) tone.copy(alpha = GlassPalette.ISLAND_RUNNING_ALPHA) else tone,
         rim = if (running) tone else GlassPalette.IslandAccentInk,

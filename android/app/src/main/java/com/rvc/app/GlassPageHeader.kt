@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rvc.app.ui.design.WhaleTone
 import top.yukonga.miuix.kmp.basic.Text
 
 private const val BRAND_NAME = "鲸变"
@@ -107,8 +108,8 @@ fun GlobalChannelPill(vm: RvcViewModel, onClick: () -> Unit, modifier: Modifier 
 }
 
 /**
- * 底栏「变声」图标右上角的运行点（第一波 2，找回旧底栏的运行指示）：对方听得到为绿点，仅试听为黄点，断了为红点；
- * 启动 / 建链期还没有结论，不误报。叶子组件，状态变化只重组这一个点，不进底栏胶囊的逐帧图层。
+ * 底栏「变声」图标右上角的运行点（第一波 2，找回旧底栏的运行指示）：正在送声为绿点，没送到为黄点，断了为红点；
+ * 启动、建链、还没查清时没有结论，是灰点。叶子组件，状态变化只重组这一个点，不进底栏胶囊的逐帧图层。
  */
 @Composable
 fun BusTabStatusDot(vm: RvcViewModel, modifier: Modifier = Modifier) {
@@ -120,10 +121,11 @@ fun BusTabStatusDot(vm: RvcViewModel, modifier: Modifier = Modifier) {
             .size(7.dp)
             .clip(CircleShape)
             .background(
-                when (verdict?.reach) {
-                    MicCheck.Reach.BROKEN -> GlassPalette.Danger
-                    MicCheck.Reach.LISTEN_ONLY -> GlassPalette.Warn
-                    else -> GlassPalette.Ok
+                when (MicCheck.lamp(verdict?.reach)) {
+                    WhaleTone.OK -> GlassPalette.Ok
+                    WhaleTone.WARN -> GlassPalette.Warn
+                    WhaleTone.DANGER -> GlassPalette.Danger
+                    else -> GlassPalette.Ink3
                 },
             )
             .border(1.dp, GlassPalette.bottomNavDotRim(), CircleShape),

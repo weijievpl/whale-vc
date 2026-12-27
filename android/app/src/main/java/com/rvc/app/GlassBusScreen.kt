@@ -87,7 +87,7 @@ import top.yukonga.miuix.kmp.basic.Text
  * 【磨砂玻璃 UI · 细节精修版】总线页（真实数据）。
  *
  * 数据源（全部真实，无演示值）：
- *   halActive / injectRunning / engineStats / injectStats / notice
+ *   halActive / micCheck / engineStats / injectStats / notice
  *   AppAudioPreview.inputLevel / outputLevel
  *   roles + currentRoleId（当前角色名与参数）
  *   injectTargets（注入路数） / rackEnabled
@@ -110,7 +110,6 @@ fun GlassBusScreen(
     }
     val halActive by vm.halActive.collectAsStateWithLifecycle()
     val earbackEnabled by vm.earbackEnabled.collectAsStateWithLifecycle()
-    val injectRunning by vm.injectRunning.collectAsStateWithLifecycle()
     val injectOpening by vm.injectOpening.collectAsStateWithLifecycle()
     val roles by vm.roles.collectAsStateWithLifecycle()
     val currentRoleId by vm.currentRoleId.collectAsStateWithLifecycle()
@@ -307,7 +306,7 @@ fun GlassBusScreen(
                                         modifier = Modifier.weight(1f),
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        HeroStatePill(running = running, fault = heroFault, starting = starting, failedLabel = startFailureLabel, listenOnly = reach == MicCheck.Reach.LISTEN_ONLY)
+                                        HeroStatePill(running = running, fault = heroFault, starting = starting, failedLabel = startFailureLabel, reach = reach)
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(BusHomeGeometry.HERO_CHEVRON_GAP_DP.dp),
@@ -570,7 +569,6 @@ fun GlassBusScreen(
                                 running = live,
                                 starting = starting,
                                 rackEnabled = rackEnabled,
-                                injectRunning = injectRunning,
                                 reach = reach,
                                 onGoVmic = onGoVmic,
                                 onGoRack = onGoRack,
@@ -580,7 +578,6 @@ fun GlassBusScreen(
                                     vm = vm,
                                     running = live,
                                     latency = latency,
-                                    injectRunning = injectRunning,
                                     reach = reach,
                                     engineMode = engineMode,
                                     engineCtxOk = engineCtxOk,
@@ -668,7 +665,6 @@ private fun BusSignalChainCard(
     running: Boolean,
     starting: Boolean,
     rackEnabled: Boolean,
-    injectRunning: Boolean,
     reach: MicCheck.Reach?,
     onGoVmic: () -> Unit,
     onGoRack: () -> Unit,
@@ -692,11 +688,11 @@ private fun BusSignalChainCard(
     val notes = BusStatusProjection.stationNotes(running, rackEnabled, inferenceBlockMs, reach.takeIf { !starting })
 
     val live = if (running) FlowNodeState.Active else FlowNodeState.Idle
-    val injectActive = running && injectRunning
+    val injectActive = running && !starting && reach == MicCheck.Reach.SENDING
     val channel = when {
         fault -> FlowNodeState.Fault
         injectActive -> FlowNodeState.Active
-        running && reach == MicCheck.Reach.LISTEN_ONLY -> FlowNodeState.Bypass
+        running && !starting && reach != null -> FlowNodeState.Bypass
         else -> FlowNodeState.Idle
     }
 
@@ -752,7 +748,6 @@ private fun BusLiveTelemetryCard(
     vm: RvcViewModel,
     running: Boolean,
     latency: BusStatusProjection.LatencyView,
-    injectRunning: Boolean,
     reach: MicCheck.Reach?,
     engineMode: String?,
     engineCtxOk: String?,
@@ -798,7 +793,6 @@ private fun BusLiveTelemetryCard(
         val injectStats by vm.injectStats.collectAsStateWithLifecycle()
         val injectTile = BusStatusProjection.injectTile(
             running = running,
-            injectRunning = injectRunning,
             reach = reach,
             injectStats = injectStats,
         )
@@ -831,22 +825,8 @@ private fun BusLiveTelemetryCard(
 }
 
 @Composable
-private fun HeroStatePill(running: Boolean, fault: Boolean, starting: Boolean = false, failedLabel: String? = null, listenOnly: Boolean = false) {
-    val tone = when {
-        fault || failedLabel != null -> WhaleTone.DANGER
-        starting -> WhaleTone.INFO
-        running && listenOnly -> WhaleTone.WARN
-        running -> WhaleTone.OK
-        else -> WhaleTone.NEUTRAL
-    }
-    val text = when {
-        fault -> "对方听不到"
-        failedLabel != null -> failedLabel
-        starting -> "启动中"
-        running && listenOnly -> "仅试听"
-        running -> "变声中"
-        else -> "待命"
-    }
+private fun HeroStatePill(running: Boolean, fault: Boolean, starting: Boolean, failedLabel: String?, reach: MicCheck.Reach?) {
+    val (text, tone) = BusStatusProjection.heroState(running, fault, starting, failedLabel, reach)
     // T-119：用全站同一枚只读状态标签（同色柔底、无描边、无圆点）；全页唯一的实时状态点仍在底栏总线图标上。
     WhaleStatusTag(text, tone)
 }
