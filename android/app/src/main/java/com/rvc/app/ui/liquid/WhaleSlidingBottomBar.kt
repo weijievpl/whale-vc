@@ -15,11 +15,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,6 +43,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.unit.dp
+import com.rvc.app.FloatingBarGeometry
 import com.rvc.app.GlassPalette
 import com.rvc.app.materialEdge
 import com.rvc.app.materialShadow
@@ -77,21 +74,17 @@ internal fun WhaleSlidingBottomBar(
     val reduceMotion = com.rvc.app.LocalGlassReduceMotion.current
     val density = LocalDensity.current
     val offsetPx = remember { Animatable(0f) }
-    val scaleX = remember { Animatable(1f) }
-    val scaleY = remember { Animatable(1f) }
+    // 手指按在胶囊上。0 是平时的样子，1 是涨到头；两头都会弹过一点。
+    var pressed by remember { mutableStateOf(false) }
+    val swell = remember { Animatable(0f) }
     val animationScope = rememberCoroutineScope()
     val viewConfiguration = LocalViewConfiguration.current
     val liquidGlass = GlassPalette.layeredGlass()
     val barShape = RoundedCornerShape(32.dp)
     val barLook = if (lens != null) barLook() else null
     BoxWithConstraints(
-        // 【镂空悬浮底栏】柔和投影画在裁切之外，与从下方穿过的页面内容分层；不是模糊，也不离屏。
+        // 这一层不裁切：水滴涨大时要能鼓出胶囊的上下边。
         modifier.fillMaxSize()
-            .materialShadow(14.dp, barShape, GlassPalette.floatingBarShadow())
-            .clip(barShape)
-            // 真折射的玻璃自己带底色和亮边，不用再画这两层。
-            .then(if (lens == null) Modifier.background(GlassPalette.liquidCapsuleBaseBrush()).materialEdge(barShape, rim = 1.dp) else Modifier)
-            .border(1.dp, GlassPalette.liquidCapsuleRimBrush(), barShape)
             .pointerInput(count) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -103,10 +96,7 @@ internal fun WhaleSlidingBottomBar(
                     val initialVisual = LiquidGlassPolicies.visualSelectedIndex(false, Float.NaN, settled, count)
                     if (visualSelected != initialVisual) visualSelected = initialVisual
                     dragging = false
-                    if (!reduceMotion) {
-                        animationScope.launch { scaleX.animateTo(1.06f, spring(dampingRatio = .68f, stiffness = 620f)) }
-                        animationScope.launch { scaleY.animateTo(1.10f, spring(dampingRatio = .62f, stiffness = 620f)) }
-                    }
+                    pressed = true
                     var pointer = down.id
                     var previousSlot = initial
                     while (true) {
@@ -155,6 +145,7 @@ internal fun WhaleSlidingBottomBar(
                     released = true
                     onSelectedState.value(committed)
                     } finally {
+                        pressed = false
                         if (!released) {
                             drag.onRelease()
                             dragging = false
@@ -178,47 +169,59 @@ internal fun WhaleSlidingBottomBar(
                 )
             }
         }
-        LaunchedEffect(dragging, reduceMotion) {
-            if (!dragging) {
-                val spring = if (reduceMotion) androidx.compose.animation.core.snap() else
-                    spring<Float>(dampingRatio = .58f, stiffness = 560f)
-                launch { scaleX.animateTo(1f, spring) }
-                launch { scaleY.animateTo(1f, spring) }
+        LaunchedEffect(pressed, reduceMotion) {
+            val rise = spring<Float>(dampingRatio = .55f, stiffness = 520f)
+            when {
+                reduceMotion -> swell.snapTo(0f)
+                pressed -> swell.animateTo(1f, rise)
+                else -> {
+                    // 点一下松得快，也涨起来给人看见，再像果冻一样落回去。
+                    if (swell.value > 0f && swell.value < BarLensPolicy.TAP_SWELL) swell.animateTo(BarLensPolicy.TAP_SWELL, rise)
+                    swell.animateTo(0f, spring(dampingRatio = .42f, stiffness = 340f))
+                }
             }
         }
         val slotWidthPx = widthPx / count
-        if (lens != null && barLook != null) {
-            // 单独一层，记住同一个修饰：图标变色、水滴滑动都不会让整条玻璃重画。
-            val glass = remember(lens, barLook) { Modifier.barLens(lens, barLook, 32.dp) }
-            Spacer(Modifier.matchParentSize().then(glass))
+        val inset = FloatingBarGeometry.DROPLET_INSET_DP.dp
+        val seat = Modifier.align(Alignment.CenterStart).size(itemWidth - inset * 2, maxHeight - inset * 2)
+        // 【镂空悬浮底栏】胶囊本体自己一层。柔和投影画在裁切之外，与从下方穿过的页面内容分层；不是模糊，也不离屏。
+        Box(
+            Modifier.matchParentSize()
+                .materialShadow(14.dp, barShape, GlassPalette.floatingBarShadow())
+                .seenThroughDroplet(lens?.bar)
+                .clip(barShape)
+                // 真折射的玻璃自己带底色和亮边，不用再画这两层。
+                .then(if (lens == null) Modifier.background(GlassPalette.liquidCapsuleBaseBrush()).materialEdge(barShape, rim = 1.dp) else Modifier)
+                .border(1.dp, GlassPalette.liquidCapsuleRimBrush(), barShape),
+        ) {
+            if (lens != null && barLook != null) {
+                // 单独一层，记住同一个修饰：图标变色、水滴滑动都不会让整条玻璃重画。
+                val glass = remember(lens, barLook) { Modifier.barLens(lens, barLook, 32.dp) }
+                Spacer(Modifier.matchParentSize().then(glass))
+            } else Box(
+                seat
+                    // State is read only by the layer block: finger motion updates the RenderNode
+                    // without recomposing or remeasuring the bar and its tab contents.
+                    .graphicsLayer {
+                        translationX = (if (dragging) dragOffsetPx else offsetPx.value) + inset.toPx()
+                        scaleX = 1f + .06f * swell.value
+                        scaleY = 1f + .10f * swell.value
+                    }
+                    .clip(RoundedCornerShape(28.dp))
+                    .then(
+                        if (liquidGlass) {
+                            Modifier
+                                .background(GlassPalette.liquidLensFillBrush())
+                                .border(1.25.dp, GlassPalette.liquidLensRimBrush(), RoundedCornerShape(28.dp))
+                        } else {
+                            Modifier
+                                .background(GlassPalette.primarySoft())
+                                .border(1.dp, GlassPalette.primaryRim(), RoundedCornerShape(28.dp))
+                        },
+                    ),
+            )
         }
-        val seat = Modifier.align(Alignment.CenterStart)
-            .width(itemWidth - 6.dp)
-            .padding(vertical = 5.dp)
-            .fillMaxHeight()
-        if (lens == null) Box(
-            seat
-                // State is read only by the layer block: finger motion updates the RenderNode
-                // without recomposing or remeasuring the bar and its four tab contents.
-                .graphicsLayer {
-                    translationX = (if (dragging) dragOffsetPx else offsetPx.value) + with(density) { 3.dp.toPx() }
-                    this.scaleX = scaleX.value
-                    this.scaleY = scaleY.value
-                }
-                .clip(RoundedCornerShape(28.dp))
-                .then(
-                    if (liquidGlass) {
-                        Modifier
-                            .background(GlassPalette.liquidLensFillBrush())
-                            .border(1.25.dp, GlassPalette.liquidLensRimBrush(), RoundedCornerShape(28.dp))
-                    } else {
-                        Modifier
-                            .background(GlassPalette.primarySoft())
-                            .border(1.dp, GlassPalette.primaryRim(), RoundedCornerShape(28.dp))
-                    },
-                ),
-        )
-        Row(Modifier.fillMaxSize().seenThroughDroplet(lens)) {
+        Row(Modifier.fillMaxSize().seenThroughDroplet(lens?.tabs)) {
             repeat(count) { index ->
                 Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.Center) {
                     WhaleBottomBarTab(
@@ -237,15 +240,16 @@ internal fun WhaleSlidingBottomBar(
                 }
             }
         }
-        if (lens != null && barLook != null) {
-            // 水滴压在图标上面，里面的图标和字是透过它看到的。
+        if (lens != null) {
+            // 水滴压在图标上面，里面的图标和字是透过它看到的。它不在胶囊那层里，涨大时不会被切掉。
             var stretch by remember { mutableFloatStateOf(0f) }
             val tail = remember { DropletTail() }
             val dropletLook = dropletLook()
-            val droplet = remember(lens, barLook, dropletLook) {
-                Modifier.dropletLens(lens, barLook, dropletLook, 28.dp) {
-                    this.scaleX = scaleX.value * DropletTail.wide(stretch)
-                    this.scaleY = scaleY.value * DropletTail.thin(stretch)
+            val shadow = GlassPalette.floatingBarShadow()
+            val droplet = remember(lens, dropletLook, shadow) {
+                Modifier.dropletLens(lens, dropletLook, 28.dp, shadow, swell = { swell.value }) {
+                    scaleX = BarLensPolicy.wide(swell.value, stretch)
+                    scaleY = BarLensPolicy.tall(swell.value, stretch)
                 }
             }
             LaunchedEffect(dragging, settled, slotWidthPx) {
@@ -258,7 +262,7 @@ internal fun WhaleSlidingBottomBar(
             }
             Box(
                 // 停在整像素上，透过水滴看到的字才不发虚。
-                seat.graphicsLayer { translationX = round((if (dragging) dragOffsetPx else offsetPx.value) + 3.dp.toPx()) }
+                seat.graphicsLayer { translationX = round((if (dragging) dragOffsetPx else offsetPx.value) + inset.toPx()) }
                     .then(droplet)
                     .border(1.dp, GlassPalette.liquidLensRimBrush(), RoundedCornerShape(28.dp)),
             )

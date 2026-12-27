@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.ime
@@ -129,13 +130,8 @@ private class GlassTabLifecycleOwner : androidx.lifecycle.LifecycleOwner {
 internal object GlassBottomNavGeometry {
     val BarHeight: Dp = FloatingBarGeometry.BAR_HEIGHT_DP.dp
     val HorizontalInset: Dp = 16.dp
-    // True concentric capsule: outer R=32dp, inner R=26dp -> symmetric 6dp gap on top/bottom/left/right.
-    val IndicatorHeight: Dp = 52.dp
-    val IndicatorTop: Dp = 6.dp
-    val IndicatorSideInset: Dp = 6.dp
-    val IconSize: Dp = 22.dp
-    val ItemTop: Dp = 11.dp
-    val IconLabelGap: Dp = 3.dp
+    val IconSize: Dp = 20.dp
+    val IconLabelGap: Dp = 2.dp
     val LabelSize = 11.sp
 }
 
@@ -514,9 +510,10 @@ fun GlassAppShell(
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(start = GlassBottomNavGeometry.HorizontalInset, end = GlassBottomNavGeometry.HorizontalInset, bottom = FloatingBarGeometry.BAR_BOTTOM_GAP_DP.dp)
+                .widthIn(max = FloatingBarGeometry.BAR_WIDTH_DP.dp)
+                .fillMaxWidth()
                 .height(GlassBottomNavGeometry.BarHeight),
         ) {
             WhaleSlidingBottomBar(

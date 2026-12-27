@@ -9,20 +9,50 @@ import kotlin.math.exp
 
 /**
  * 一块玻璃是怎么磨的，长度都以 dp 计。
- * [band] 从边缘往里多宽是弧面，再往里是平的、不弯；[bend] 最边上那一圈看到的是往里多远的东西；
- * [split] 红蓝两色分开的程度；[glint] 边缘那道亮线多宽。
+ * [band] 从边缘往里多宽是弧面，再往里是平的、不弯；[bend] 左右两边最边上那一圈看到的是往里多远的东西，[rise] 是上下两边的；
+ * [split] 红蓝两色分开的程度；[glint] 边缘那道亮线多宽；[zoom] 小于 1 时，里面的东西整个放大一点。
  */
-internal data class LensCut(val band: Float, val bend: Float, val split: Float, val glint: Float = 1.3f)
+internal data class LensCut(val band: Float, val bend: Float, val split: Float, val glint: Float = 1.3f, val rise: Float = bend, val zoom: Float = 1f) {
+    /** 往 [other] 变过去，[t] 从 0 到 1。 */
+    fun toward(other: LensCut, t: Float): LensCut {
+        fun mix(from: Float, to: Float) = from + (to - from) * t
+        return LensCut(mix(band, other.band), mix(bend, other.bend), mix(split, other.split), mix(glint, other.glint), mix(rise, other.rise), mix(zoom, other.zoom))
+    }
+}
 
 /** 底栏的真折射什么时候开、磨成什么样（纯 JVM）。只有底栏这一块胶囊和里面那枚水滴用它，卡片、弹层都不用。 */
 internal object BarLensPolicy {
     /** 着色器折射要 Android 13。 */
     const val MIN_SDK = 33
 
-    val BAR = LensCut(band = 16f, bend = 13f, split = .05f)
+    /** 图标和字离胶囊上下边只有 10dp 出头，底色到那里就得恢复原来的厚度，字才清楚。 */
+    val BAR = LensCut(band = 12f, bend = 10f, split = .05f)
 
-    /** 水滴停住时，图标和字离它的上下边都有 9dp：弯折不能伸到那里，不然字会被拉到边上。 */
-    val DROPLET = LensCut(band = 12f, bend = 7f, split = .14f)
+    /** 水滴停住时，图标和字离它的上下边有 7dp 多：弯折不能伸到那里，不然字会被拉到边上。 */
+    val DROPLET = LensCut(band = 10f, bend = 7f, split = .14f)
+
+    /** 按住、拖动时鼓起来的样子。上下比左右弯得少：图标和字就在中间，上下弯多了会被拉到边上去。 */
+    val SWOLLEN = LensCut(band = 18f, bend = 16f, split = .08f, glint = 2.2f, rise = 7f, zoom = .9f)
+
+    /** 涨到 [swell] 时水滴的磨法。弹过头时按 0 和 1 算。 */
+    fun droplet(swell: Float): LensCut = DROPLET.toward(SWOLLEN, swell.coerceIn(0f, 1f))
+
+    /** 按住时长宽各涨多少。 */
+    const val SWELL_WIDE = .18f
+    const val SWELL_TALL = .25f
+
+    /** 按住时像是被提起来这么高，影子跟着出来。 */
+    const val LIFT_DP = 10f
+
+    /** 点一下松得太快时，也先涨到这么多再落回去，不然什么都看不见。 */
+    const val TAP_SWELL = .7f
+
+    /** 涨大时高度最多让出多少给「拉长变扁」：全让的话，一拖快就缩回胶囊里去了。 */
+    private const val KEEP_TALL = .8f
+
+    fun wide(swell: Float, stretch: Float): Float = (1f + SWELL_WIDE * swell) * DropletTail.wide(stretch)
+    fun tall(swell: Float, stretch: Float): Float =
+        (1f + SWELL_TALL * swell) * (1f - (1f - DropletTail.thin(stretch)) * (1f - KEEP_TALL * swell.coerceIn(0f, 1f)))
 
     /** 玻璃最边上还留多少底色。中间的厚度沿用胶囊本来的那个。 */
     const val RIM_VEIL = .12f

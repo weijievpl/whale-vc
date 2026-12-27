@@ -14,8 +14,12 @@ package com.rvc.app
  * 所有距离都从屏幕底边向上量，单位 dp。
  */
 object FloatingBarGeometry {
-    /** 悬浮胶囊高度。T-119：五席后略加高，图标与标签不挤。 */
-    const val BAR_HEIGHT_DP = 68f
+    /** 悬浮胶囊的宽和高。T-156：只剩三席，收窄居中，两边留给页面；太窄的屏幕上左右至少各留 16dp。 */
+    const val BAR_WIDTH_DP = 264f
+    const val BAR_HEIGHT_DP = 58f
+
+    /** 选中的那枚水滴停住时，离胶囊边缘和格子边缘各这么多。 */
+    const val DROPLET_INSET_DP = 3f
 
     /** 胶囊底边到系统手势条（导航栏）顶边的间距。 */
     const val BAR_BOTTOM_GAP_DP = 12f

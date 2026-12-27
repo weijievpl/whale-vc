@@ -98,6 +98,15 @@ internal fun Modifier.materialShadow(elevation: State<Dp>, shape: Shape, ambient
         spotShadowColor = spot
     }
 
+/** 写在图层里、跟着手势涨落的投影：给按住会鼓起来的那枚水滴用，同样听档位的。 */
+internal fun GraphicsLayerScope.materialLift(elevation: Dp, shape: Shape, color: Color) {
+    if (GlassPalette.flatMaterial()) return
+    shadowElevation = elevation.toPx()
+    this.shape = shape
+    ambientShadowColor = color
+    spotShadowColor = color
+}
+
 /** 颜色会渐变的描边。 */
 private data class FadingRim(val shape: Shape, val width: Dp, val color: State<Color>)
 

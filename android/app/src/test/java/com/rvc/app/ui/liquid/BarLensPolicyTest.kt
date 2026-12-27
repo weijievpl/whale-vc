@@ -14,8 +14,9 @@ import org.junit.Test
 /** 着色器里的弯折算法照抄一份：离边缘 [depth] dp 处有多「边」。改了着色器，这里要一起改。 */
 internal fun LensCut.edgeAt(depth: Float): Float = (1f - depth / band).coerceIn(0f, 1f)
 
-/** 离边缘 [depth] 处看到的，是离边缘多远的东西。 */
-internal fun LensCut.seenAt(depth: Float): Float = edgeAt(depth).let { depth + it * it * it * bend }
+/** 从边上往里走 [depth]，看到的是离这条边多远的东西。[span] 是这个方向上一共多长，[push] 是这个方向上最多弯多少。 */
+internal fun LensCut.seenAt(depth: Float, span: Float, push: Float = rise): Float =
+    edgeAt(depth).let { span / 2 - (span / 2 - depth) * zoom + it * it * it * push }
 
 /** 离边缘 [depth] 处铺的底色有多厚。 */
 internal fun LensCut.veilAt(depth: Float, center: Float, rim: Float): Float = edgeAt(depth).let { center + (rim - center) * it * it }
@@ -43,25 +44,75 @@ class BarLensPolicyTest {
 
     /** 只采样了胶囊自己那一块，看到外面去就是透明的洞。 */
     @Test fun theLensNeverLooksOutsideItsOwnPill() {
-        for ((cut, height) in listOf(BarLensPolicy.BAR to FloatingBarGeometry.BAR_HEIGHT_DP, BarLensPolicy.DROPLET to DROPLET_HEIGHT)) {
-            for (step in 0..(height * 5).toInt()) {
+        val pieces = (0..10).map { Triple(BarLensPolicy.droplet(it / 10f), DROPLET_WIDTH, DROPLET_HEIGHT) } +
+            Triple(BarLensPolicy.BAR, FloatingBarGeometry.BAR_WIDTH_DP, FloatingBarGeometry.BAR_HEIGHT_DP)
+        for ((cut, width, height) in pieces) for ((span, push) in listOf(width to cut.bend, height to cut.rise)) {
+            for (step in 0..(span * 5).toInt()) {
                 val depth = step / 10f
-                val seen = cut.seenAt(depth)
+                val seen = cut.seenAt(depth, span, push)
                 // 红蓝两色各往两边再错开一点。
-                val fringe = (seen - depth) * cut.split
-                assertTrue("$depth 处看到 $seen", seen - fringe >= 0f && seen + fringe <= height)
+                val fringe = cut.edgeAt(depth).let { it * it * it * push } * cut.split
+                assertTrue("$cut 的 $depth 处看到 $seen", seen - fringe >= 0f && seen + fringe <= span)
             }
         }
     }
 
-    /** 水滴停住时，图标（14–36dp）和字（39–54dp）几乎不弯：差不到三分之一 dp，看不出来。 */
+    /** 水滴停住时，图标和字几乎不弯：差不到三分之一 dp，看不出来。 */
     @Test fun iconAndLabelStayStraightInsideTheRestingDroplet() {
-        for (y in (14..36) + (39..54)) {
-            val fromTop = y - DROPLET_INSET
+        for (y in ICON_TOP.toInt()..LABEL_BOTTOM.toInt() + 1) {
+            val fromTop = y - FloatingBarGeometry.DROPLET_INSET_DP
             val depth = minOf(fromTop, DROPLET_HEIGHT - fromTop)
-            assertTrue("$y 处弯了", BarLensPolicy.DROPLET.seenAt(depth) - depth < .33f)
+            assertTrue("$y 处弯了", BarLensPolicy.DROPLET.seenAt(depth, DROPLET_HEIGHT) - depth < .33f)
         }
-        assertTrue("边上要真的弯", BarLensPolicy.DROPLET.seenAt(0f) >= 6f && BarLensPolicy.BAR.seenAt(0f) >= 12f)
+        assertTrue("边上要真的弯", BarLensPolicy.DROPLET.seenAt(0f, DROPLET_HEIGHT) >= 6f && BarLensPolicy.BAR.seenAt(0f, FloatingBarGeometry.BAR_HEIGHT_DP) >= 9f)
+    }
+
+    /** 按住时水滴鼓起来，里面的东西仍按原来的大小摆，所以上下边看到的得是图标和字以外的空处，不能把它们拉到边上。 */
+    @Test fun swellingNeverSmearsTheIconOrTheLabelAcrossTheEdge() {
+        val middle = FloatingBarGeometry.BAR_HEIGHT_DP / 2
+        for (step in 0..10) {
+            val swell = step / 10f
+            val cut = BarLensPolicy.droplet(swell)
+            val tall = BarLensPolicy.tall(swell, 0f)
+            // 最边上那 1dp 里看到的，换算回胶囊里的位置。
+            for (depth in listOf(0f, .5f, 1f)) {
+                val reach = (DROPLET_HEIGHT / 2 - cut.seenAt(depth, DROPLET_HEIGHT)) * tall
+                assertTrue("涨到 $swell 时上边看到了图标：$reach", middle - reach < ICON_TOP)
+                assertTrue("涨到 $swell 时下边看到了字：$reach", middle + reach > LABEL_BOTTOM)
+            }
+        }
+    }
+
+    /** 停住时整个在胶囊里；按住、拖得再快，也始终鼓出胶囊的上下边。 */
+    @Test fun theDropletFitsAtRestAndBulgesOutWhilePressed() {
+        assertEquals(1f, BarLensPolicy.wide(0f, 0f), 0f)
+        assertEquals(1f, BarLensPolicy.tall(0f, 0f), 0f)
+        assertEquals("平时的磨法不变", BarLensPolicy.DROPLET, BarLensPolicy.droplet(0f))
+        for (step in 0..10) {
+            val stretch = step / 10f
+            assertTrue("没按住时，滑过去也不出胶囊", BarLensPolicy.tall(0f, stretch) <= 1f)
+            val tall = BarLensPolicy.tall(1f, stretch)
+            assertTrue("涨大 $tall 倍", tall in 1.18f..1.25f)
+            assertTrue("上下各鼓出来 2dp 以上", DROPLET_HEIGHT * tall >= FloatingBarGeometry.BAR_HEIGHT_DP + 4f)
+            assertTrue("横着也一起涨", BarLensPolicy.wide(1f, stretch) >= 1.18f)
+        }
+        assertTrue("越涨越鼓", BarLensPolicy.droplet(1f).bend > BarLensPolicy.DROPLET.bend && BarLensPolicy.droplet(1f).band > BarLensPolicy.DROPLET.band)
+    }
+
+    /** 果冻回弹会冲过头：冲过头时只是大小跟着弹，磨法停在两头，不会算出反着弯的玻璃。 */
+    @Test fun bouncingPastTheEndsKeepsTheGlassSane() {
+        assertEquals(BarLensPolicy.droplet(0f), BarLensPolicy.droplet(-.3f))
+        assertEquals(BarLensPolicy.droplet(1f), BarLensPolicy.droplet(1.3f))
+        assertTrue("落过头时略小一点", BarLensPolicy.tall(-.3f, 0f) in .9f..1f)
+        assertTrue(BarLensPolicy.wide(-.3f, 1f) > 0f && BarLensPolicy.tall(-.3f, 1f) > 0f)
+    }
+
+    /** 三席收窄以后，每一席还得好点；内容、水滴和左右留白都装得下。 */
+    @Test fun theSmallerPillIsStillEasyToHit() {
+        val g = FloatingBarGeometry
+        assertTrue("一席 ${g.BAR_WIDTH_DP / 3} × ${g.BAR_HEIGHT_DP}", g.BAR_WIDTH_DP / 3 >= 48f && g.BAR_HEIGHT_DP >= 48f)
+        assertTrue("最窄的手机上两边也有留白", g.BAR_WIDTH_DP <= 320f - 2 * 16f)
+        assertTrue("图标和字上下都在水滴里", ICON_TOP - g.DROPLET_INSET_DP >= 6f && g.BAR_HEIGHT_DP - g.DROPLET_INSET_DP - LABEL_BOTTOM >= 6f)
     }
 
     @Test fun theDropletStretchesWhileItMovesAndSettlesRound() {
@@ -118,7 +169,12 @@ class BarLensPolicyTest {
     private companion object {
         const val FRAME = 1f / 120
         const val SLOT = 330f
-        const val DROPLET_INSET = 5f
-        val DROPLET_HEIGHT = FloatingBarGeometry.BAR_HEIGHT_DP - 2 * DROPLET_INSET
+        const val DROPLET_HEIGHT = FloatingBarGeometry.BAR_HEIGHT_DP - 2 * FloatingBarGeometry.DROPLET_INSET_DP
+        const val DROPLET_WIDTH = FloatingBarGeometry.BAR_WIDTH_DP / 3 - 2 * FloatingBarGeometry.DROPLET_INSET_DP
+
+        /** 图标 20dp、间隔 2dp、字一行 15dp，在胶囊里上下居中。 */
+        const val CONTENT_DP = 20f + 2f + 15f
+        const val ICON_TOP = (FloatingBarGeometry.BAR_HEIGHT_DP - CONTENT_DP) / 2
+        const val LABEL_BOTTOM = ICON_TOP + CONTENT_DP
     }
 }
