@@ -17,11 +17,16 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
+import org.json.JSONObject
 
 /** 社区卡片左边的作者头像：哪些地址能取、取不到时圆标上写什么字、用什么颜色（纯 JVM）。 */
 internal object AuthorFacePolicy {
     /** 魔搭放头像的两个域名。第二个少了个 r，是他们自己的拼法，两个都在用。 */
     private val HOSTS = setOf("resources.modelscope.cn", "resouces.modelscope.cn")
+
+    /** HuggingFace 放真人头像的地方。没设头像的，给的是别处的一张 .svg。 */
+    private const val HF_HOST = "cdn-avatars.huggingface.co"
+    private const val HF_API = "https://${HuggingFaceCatalog.HOME}/api"
 
     /** 原图常有七八百 KB。让对方先缩到这么宽再发，一张只要几十 KB。 */
     private const val SIDE_PX = 144
@@ -33,11 +38,28 @@ internal object AuthorFacePolicy {
         val uri = runCatching { URI(raw.orEmpty().trim()) }.getOrNull() ?: return null
         val host = uri.host?.lowercase(Locale.ROOT)
         val path = uri.rawPath.orEmpty()
-        val ok = uri.scheme.equals("https", ignoreCase = true) && host in HOSTS && uri.userInfo == null && (uri.port == -1 || uri.port == 443) &&
-            path.startsWith("/avatar/") && uri.path.split('/').none { it == ".." || it == "." }
-        if (!ok || "default" in path.substringAfterLast('/')) return null
-        return "https://$host$path?x-oss-process=image/resize,w_$SIDE_PX"
+        val plain = uri.scheme.equals("https", ignoreCase = true) && uri.userInfo == null && (uri.port == -1 || uri.port == 443) &&
+            path.split('/').none { it == ".." || it == "." || '%' in it }
+        return when {
+            !plain -> null
+            host in HOSTS && path.startsWith("/avatar/") && "default" !in path.substringAfterLast('/') ->
+                "https://$host$path?x-oss-process=image/resize,w_$SIDE_PX"
+            host == HF_HOST && path.startsWith("/v1/production/uploads/") && !path.endsWith(".svg", ignoreCase = true) -> "https://$host$path"
+            else -> null
+        }
     }
+
+    /** HuggingFace 的列表里没有头像，只能拿着名字再问一次；这是问的地址。 */
+    fun lookup(owner: String): String = "$HF_API/users/${ModelScopeCatalog.encode(owner)}/avatar"
+
+    /** [lookup] 给的地址，和它不是个人、是团队时的那个；别的地址返回空。 */
+    fun lookups(url: String): List<String> {
+        val owner = url.removePrefix("$HF_API/users/").takeIf { it != url && it.endsWith("/avatar") } ?: return emptyList()
+        return listOf(url, "$HF_API/organizations/$owner")
+    }
+
+    /** 问回来的那句话里的头像地址，规矩和 [address] 一样。 */
+    fun answered(json: String): String? = address(runCatching { JSONObject(json).optString("avatarUrl") }.getOrNull())
 
     /** 名字里第一个能念的字；一个都没有时写「音」。 */
     fun letter(name: String): String {
@@ -124,8 +146,17 @@ internal class AuthorFaceStore(
 
 private const val FACE_TIMEOUT_MS = 6_000
 
-/** 只取 [AuthorFacePolicy.address] 给出的地址，不跟着跳转走。 */
 private fun fetchFace(url: String): ByteArray? {
+    val asks = AuthorFacePolicy.lookups(url)
+    if (asks.isEmpty()) return fetchBytes(url)
+    // 官网连不上、在用镜像时，头像也取不到，不去白等。
+    if (HuggingFaceCatalog.hosts.current != HuggingFaceCatalog.HOME) return null
+    val said = asks.firstNotNullOfOrNull(::fetchBytes) ?: return null
+    return AuthorFacePolicy.answered(said.toString(Charsets.UTF_8))?.let(::fetchBytes)
+}
+
+/** 只取 [AuthorFacePolicy] 给出的地址，不跟着跳转走。 */
+private fun fetchBytes(url: String): ByteArray? {
     val connection = (URL(url).openConnection() as HttpURLConnection).apply {
         connectTimeout = FACE_TIMEOUT_MS
         readTimeout = FACE_TIMEOUT_MS

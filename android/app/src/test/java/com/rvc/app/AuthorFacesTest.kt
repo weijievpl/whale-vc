@@ -44,6 +44,21 @@ class AuthorFacesTest {
         )) assertNull("$no", AuthorFacePolicy.address(no))
     }
 
+    @Test fun aHuggingFaceFaceTakesOneMoreQuestion() {
+        val real = "https://cdn-avatars.huggingface.co/v1/production/uploads/6adecf5d/-nMTHG45.jpeg"
+        assertEquals(real, AuthorFacePolicy.answered("""{"avatarUrl":"$real"}"""))
+        for (no in listOf(
+            """{"avatarUrl":"https://huggingface.co/avatars/6449b20c.svg"}""",
+            """{"avatarUrl":"https://cdn-avatars.huggingface.co/v1/production/uploads/a.svg"}""",
+            """{"avatarUrl":"https://cdn-avatars.huggingface.co.evil.example/v1/production/uploads/a.png"}""",
+            """{"avatarUrl":"http://cdn-avatars.huggingface.co/v1/production/uploads/a.png"}""",
+            """{"error":"not found"}""", "<html>", "",
+        )) assertNull(no, AuthorFacePolicy.answered(no))
+        val ask = AuthorFacePolicy.lookup("ArkanDash")
+        assertEquals("先当个人问，再当团队问", listOf("https://huggingface.co/api/users/ArkanDash/avatar", "https://huggingface.co/api/organizations/ArkanDash/avatar"), AuthorFacePolicy.lookups(ask))
+        assertEquals("魔搭的头像直接就能取，不用问", emptyList<String>(), AuthorFacePolicy.lookups("https://resources.modelscope.cn/avatar/a.png"))
+    }
+
     @Test fun theStandInShowsTheFirstReadableLetter() {
         assertEquals(listOf("M", "爱", "3", "音", "Q", "音"), listOf("moyun520", "爱配音", "_-3d", "🎤", "🎤 qi", "").map(AuthorFacePolicy::letter))
         assertEquals("同一个人到哪都一个颜色", AuthorFacePolicy.hue("AI Hobbyist"), AuthorFacePolicy.hue(" ai hobbyist "))

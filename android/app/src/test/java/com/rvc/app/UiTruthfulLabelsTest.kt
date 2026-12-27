@@ -35,8 +35,7 @@ class UiTruthfulLabelsTest {
 
     @Test fun communityImportWithoutWeightsExplainsInsteadOfDoingNothing() {
         val screen = src("java/com/rvc/app/GlassRealModelScreen.kt")
-        assertFalse(screen.contains("selectedPth == null -> Unit"))
-        assertTrue(screen.contains("selectedPth == null -> filesError = "))
+        assertTrue("不能下的理由（见 CommunityFitTest）要写到弹窗里", screen.contains("if (refusal != null) filesError = refusal else confirmCommunity = true"))
     }
 
     @Test fun debugPageNoLongerOffersRetiredPythonActions() {

@@ -7,7 +7,7 @@ package com.rvc.app
 import com.rvc.app.pthimport.VoiceNames
 
 /**
- * 魔搭上的文件，下载之前能看出来的毛病（纯 JVM）。
+ * 社区仓库里的文件，下载之前能看出来的毛病（纯 JVM，两家共用）。
  *
  * 只看名字和大小，所以除了训练存档，都只提醒、不拦着：名字起得怪的好模型也有。真能不能用，下载后还会按内容查一遍。
  */
@@ -42,6 +42,18 @@ internal object CommunityFit {
     private fun mentionsRvc(card: ModelScopeCatalog.ModelCard): Boolean =
         (listOf(card.name, card.displayName.orEmpty()) + card.tags).any { it.contains("rvc", ignoreCase = true) }
 
+    /** 点「下载并导入」时先看能不能下。能下返回 null。 */
+    fun refusal(card: ModelScopeCatalog.ModelCard, picked: ModelHubNetwork.ModelScopeFile?, index: ModelHubNetwork.ModelScopeFile?): String? = when {
+        card.needsAccount -> NEEDS_ACCOUNT
+        // 审查 C04：没选权重时点「下载并导入」要说清楚，不能毫无反应。
+        picked == null -> "请先选一个 .pth 或 .zip 文件"
+        picked.sha256.isNullOrBlank() -> "这个文件无法确认是不是原版，不能下载"
+        else -> doubt(picked.metadata, card)?.takeIf { it.blocks }?.note
+            ?: "这个 .index 无法确认是不是原版，不能下载".takeIf { index != null && index.sha256.isNullOrBlank() }
+    }
+
+    const val NEEDS_ACCOUNT = "作者要求先登录 HuggingFace 并同意条款，在鲸变里下载不了"
+
     /** 文件列表上面那一句话；一切正常时为 null。 */
     fun listNote(result: ModelHubNetwork.ModelScopeFilesResult): String? {
         val kinds = result.files.map { it.metadata.kind }.toSet()
@@ -51,7 +63,7 @@ internal object CommunityFit {
             kinds.isEmpty() && result.others.any { it == "rar" || it == "7z" } -> "里面是 RAR / 7z，鲸变打不开。请在电脑上解开，再导入里面的 .pth"
             kinds.isEmpty() -> "这里面没有能导入的 .pth 或 .zip"
             kinds == setOf(ModelScopeCatalog.FileKind.INDEX) -> "这里面只有索引（.index），没有模型（.pth）"
-            result.truncated -> "这个仓库太大，魔搭只给出前 ${ModelHubNetwork.SERVER_LIST_LIMIT} 个文件，后面的这里看不到"
+            result.truncated -> "这个仓库太大，只列得出前 ${result.listLimit} 个文件，后面的这里看不到"
             result.rejected.isNotEmpty() -> rejectedNote(result.rejected.size)
             else -> null
         }

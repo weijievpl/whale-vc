@@ -24,24 +24,31 @@ object ModelScopeCatalog {
     private val apiHosts = setOf("modelscope.cn", "www.modelscope.cn")
     private val lfsCdnHost = Regex("cdn-lfs-[a-z0-9-]+\\.modelscope\\.cn")
 
-    enum class FileKind { PTH, INDEX, ZIP }
+    enum class FileKind {
+        PTH, INDEX, ZIP;
 
-    /** 魔搭官方搜索支持的四档排序，[api] 是接口认的写法。界面照这里的顺序排，第一个是默认。 */
-    enum class SortBy(val api: String, val label: String) {
-        DOWNLOADS("DownloadsCount", "最多下载"),
-        STARS("StarsCount", "最多收藏"),
-        UPDATED("GmtModified", "最新更新"),
-        OVERALL("Default", "综合"),
+        companion object {
+            /** 不是这三种的返回 null。 */
+            fun of(path: String): FileKind? = entries.firstOrNull { path.endsWith("." + it.name, ignoreCase = true) }
+        }
+    }
+
+    /** 两家官方搜索都支持的四档排序，[api] 和 [hf] 是魔搭、HuggingFace 各自认的写法。界面照这里的顺序排，第一个是默认。 */
+    enum class SortBy(val api: String, val hf: String, val label: String) {
+        DOWNLOADS("DownloadsCount", "downloads", "最多下载"),
+        STARS("StarsCount", "likes", "最多收藏"),
+        UPDATED("GmtModified", "lastModified", "最新更新"),
+        OVERALL("Default", "trendingScore", "综合"),
     }
 
     /** 搜索框里写的是什么。 */
     sealed interface Input {
-        /** 指名道姓的一个仓库。[fromLink] 是粘贴的链接；不是的话也可能只是个带斜杠的搜索词。 */
-        data class Repo(val namespace: String, val name: String, val fromLink: Boolean) : Input
+        /** 指名道姓的一个仓库。[link] 是链接指向的那一家；只写了「作者/仓库名」时为 null，也可能只是个带斜杠的搜索词。 */
+        data class Repo(val namespace: String, val name: String, val link: CommunitySource?) : Input
 
         data class Words(val text: String) : Input
 
-        /** 是链接，但不是魔搭的模型页。 */
+        /** 是链接，但不是这两家的模型页。 */
         data object BadLink : Input
     }
 
@@ -62,7 +69,12 @@ object ModelScopeCatalog {
         /** 作者公开头像的地址，已经过 [AuthorFacePolicy.address]；没设或不认识的为 null。 */
         val avatarUrl: String? = null,
         val source: CommunitySource = CommunitySource.MODELSCOPE,
-    )
+        /** 作者要求先登录、同意条款才给下载。鲸变不碰账号，所以这里下载不了。 */
+        val needsAccount: Boolean = false,
+    ) {
+        /** 两家可能有同名的仓库，认的时候要连着是哪一家。 */
+        val key: String get() = "$source:$repoId"
+    }
 
     data class ModelFile(
         val path: String,
@@ -71,24 +83,39 @@ object ModelScopeCatalog {
         val sha256: String?,
         val kind: FileKind,
         val downloadUrl: String,
+        val source: CommunitySource = CommunitySource.MODELSCOPE,
     )
 
     /** [total] 是一共搜到多少个，[received] 是这一页对方给了几条（包括没读懂的）。 */
-    data class SearchResult(val models: List<ModelCard>, val issues: List<String>, val total: Long? = null, val received: Int = 0) {
+    data class SearchResult(
+        val models: List<ModelCard>,
+        val issues: List<String>,
+        val total: Long? = null,
+        val received: Int = 0,
+        /** 下一页的记号；按页码翻的没有。 */
+        val next: String? = null,
+        /** 对方明说这是不是最后一页；没说时为 null，按条数算。 */
+        val last: Boolean? = null,
+        /** 里面没有能导入的文件、所以没列出来的仓库数。 */
+        val skipped: Int = 0,
+    ) {
         /** 整页都没读懂。和「搜到了 0 个」不是一回事。 */
-        val failed: Boolean get() = models.isEmpty() && issues.isNotEmpty()
+        val failed: Boolean get() = models.isEmpty() && skipped == 0 && issues.isNotEmpty()
     }
 
     data class FilesResult(val files: List<ModelFile>, val rejected: List<String>, val issues: List<String>)
 
     /** Exact HTTPS host allowlist; rejects user-info, nonstandard ports and malformed URLs. */
-    fun validateUrl(raw: String): String? = runCatching {
+    fun validateUrl(raw: String): String? = httpsUrl(raw) { it in apiHosts || lfsCdnHost.matches(it) }
+
+    /** 两家共用的地址检查：只收 HTTPS、标准端口、[allowed] 认得的域名（小写），不收账号、片段和往上跳的路径。 */
+    internal fun httpsUrl(raw: String, allowed: (host: String) -> Boolean): String? = runCatching {
         require(raw.isNotBlank() && raw.none { it.isWhitespace() || it.code < 0x20 || it.code in 0x7f..0x9f })
         val parsed = URI(raw.trim())
         val uri = parsed.normalize()
         val host = uri.host?.lowercase(Locale.ROOT) ?: return null
         require(uri.scheme.equals("https", ignoreCase = true))
-        require(host in apiHosts || lfsCdnHost.matches(host))
+        require(allowed(host))
         require(uri.userInfo == null)
         require(uri.port == -1 || uri.port == 443)
         require(uri.rawFragment == null)
@@ -120,19 +147,26 @@ object ModelScopeCatalog {
         "(?<![A-Za-z0-9.@/_-])(?:https?://)?(?:www\\.|m\\.)?modelscope\\.cn/models/([A-Za-z0-9][A-Za-z0-9_.-]*)/([A-Za-z0-9_.-]+)",
         RegexOption.IGNORE_CASE,
     )
+    private val hfPage = Regex(
+        "(?<![A-Za-z0-9.@/_-])(?:https?://)?(?:www\\.)?(?:huggingface\\.co|hf\\.co|hf-mirror\\.com)/" +
+            "(?!(?:datasets|spaces|models|docs|api|blog|papers|collections|tasks|organizations|settings|learn|posts|join|login)/)" +
+            "([A-Za-z0-9][A-Za-z0-9_.-]*)/([A-Za-z0-9_.-]+)",
+        RegexOption.IGNORE_CASE,
+    )
     private val ownerAndRepo = Regex("([A-Za-z0-9][A-Za-z0-9_.-]*)/([A-Za-z0-9_.-]+)")
-    private val anyLink = Regex("https?://|(?:^|\\s)(?:[a-z0-9-]+\\.)*modelscope\\.[a-z]+(?:/|\\s|$)", RegexOption.IGNORE_CASE)
+    private val anyLink = Regex("https?://|(?:^|\\s)(?:[a-z0-9-]+\\.)*(?:modelscope\\.[a-z]+|huggingface\\.co|hf\\.co|hf-mirror\\.com)(?:/|\\s|$)", RegexOption.IGNORE_CASE)
 
     /** 粘贴的模型页链接（夹在分享文字里也行）、「作者/仓库名」，或者普通的搜索词。 */
     fun readInput(raw: String): Input {
         val text = raw.trim()
-        modelPage.find(text)?.let { hit ->
+        for ((page, source) in listOf(modelPage to CommunitySource.MODELSCOPE, hfPage to CommunitySource.HUGGINGFACE)) {
+            val hit = page.find(text) ?: continue
             val name = hit.groupValues[2].trimEnd('.')
-            if (isSafeSegment(name)) return Input.Repo(hit.groupValues[1], name, fromLink = true)
+            if (isSafeSegment(name)) return Input.Repo(hit.groupValues[1], name, link = source)
         }
         if (anyLink.containsMatchIn(text)) return Input.BadLink
         ownerAndRepo.matchEntire(text)?.let { hit ->
-            if (isSafeSegment(hit.groupValues[2])) return Input.Repo(hit.groupValues[1], hit.groupValues[2], fromLink = false)
+            if (isSafeSegment(hit.groupValues[2])) return Input.Repo(hit.groupValues[1], hit.groupValues[2], link = null)
         }
         return Input.Words(text)
     }
@@ -248,12 +282,7 @@ object ModelScopeCatalog {
                 rejected += rawPath.take(160)
                 continue
             }
-            val kind = when {
-                path.endsWith(".pth", ignoreCase = true) -> FileKind.PTH
-                path.endsWith(".index", ignoreCase = true) -> FileKind.INDEX
-                path.endsWith(".zip", ignoreCase = true) -> FileKind.ZIP
-                else -> continue
-            }
+            val kind = FileKind.of(path) ?: continue
             val size = item.long("size", "Size", "sizeBytes", "size_bytes", "fileSize", "file_size")
             if (size == null || size !in 1..MAX_FILE_BYTES) {
                 rejected += "$path (size缺失、无效或超过2GiB)"
@@ -294,9 +323,8 @@ object ModelScopeCatalog {
 
     fun isAllowedUrl(rawUrl: String): Boolean = validateUrl(rawUrl) != null
     fun isAllowedApiUrl(rawUrl: String): Boolean = validateUrl(rawUrl)?.let { URI(it).host?.lowercase(Locale.ROOT) in apiHosts } == true
-    fun isAllowedDownloadUrl(rawUrl: String): Boolean = validateUrl(rawUrl) != null
 
-    private fun isSafeSegment(value: String): Boolean = value.isNotBlank() && value.length <= 128 &&
+    internal fun isSafeSegment(value: String): Boolean = value.isNotBlank() && value.length <= 128 &&
         value != "." && value != ".." && value.none { it == '/' || it == '\\' || it == '\u0000' } &&
         !Regex("^[A-Za-z]:").containsMatchIn(value)
 
@@ -366,6 +394,6 @@ object ModelScopeCatalog {
         }
     }
 
-    private fun encode(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
+    internal fun encode(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
     private fun encodePath(value: String): String = encode(value).replace("%2F", "%252F")
 }

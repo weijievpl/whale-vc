@@ -13,7 +13,7 @@ import java.nio.file.StandardCopyOption
  * 这里不依赖 Android / Compose，全部可以在 JVM 单测里直接验证。
  */
 
-/** 角色元数据：分类标签 + 最近一次真实切换到该角色的时间 + 是不是从魔搭来的。 */
+/** 角色元数据：分类标签 + 最近一次真实切换到该角色的时间 + 是不是从社区来的。 */
 data class RoleMeta(
     val tags: Set<String> = emptySet(),
     val lastUsedAtMs: Long? = null,
@@ -411,7 +411,7 @@ object LibraryTaskPolicy {
         )
         communityImporting -> Task(
             kind = Kind.COMMUNITY_IMPORT,
-            title = "正在导入魔搭音色",
+            title = "正在导入社区音色",
             detail = communityStage.ifBlank { "正在准备…" },
             percent = DownloadProgressPolicy.bucket(communityPercent),
             cancellable = true,

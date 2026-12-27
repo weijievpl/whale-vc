@@ -19,7 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneOffset
 
-/** 社区广场：常用词、几路合着搜、排序、直达、翻页和卡片上的字。样本字段照 2026-12-25 实测的接口返回写。 */
+/** 社区广场：常用词、两家几路合着搜、排序、直达、翻页和卡片上的字。样本字段照 2026-12-25 实测的接口返回写。 */
 class CommunitySearchTest {
 
     private fun item(owner: String, name: String) = JSONObject().put("Path", owner).put("Name", name)
@@ -50,7 +50,7 @@ class CommunitySearchTest {
     // ---- 粘贴链接、直接写仓库名 ----
 
     @Test fun aPastedLinkOpensThatRepoWhateverIsAroundIt() {
-        val wanted = Input.Repo("aihobbyist", "RVC_Model.Collection-2", fromLink = true)
+        val wanted = Input.Repo("aihobbyist", "RVC_Model.Collection-2", link = CommunitySource.MODELSCOPE)
         for (text in listOf(
             "https://www.modelscope.cn/models/aihobbyist/RVC_Model.Collection-2",
             "https://modelscope.cn/models/aihobbyist/RVC_Model.Collection-2/",
@@ -62,10 +62,20 @@ class CommunitySearchTest {
             "  看看这个音色：https://www.modelscope.cn/models/aihobbyist/RVC_Model.Collection-2，很好听 ",
             "推荐 https://www.modelscope.cn/models/aihobbyist/RVC_Model.Collection-2.",
         )) assertEquals(text, wanted, ModelScopeCatalog.readInput(text))
+        val there = wanted.copy(link = CommunitySource.HUGGINGFACE)
+        for (text in listOf(
+            "https://huggingface.co/aihobbyist/RVC_Model.Collection-2",
+            "http://www.huggingface.co/aihobbyist/RVC_Model.Collection-2/",
+            "https://huggingface.co/aihobbyist/RVC_Model.Collection-2/tree/main/40k",
+            "https://huggingface.co/aihobbyist/RVC_Model.Collection-2/resolve/main/a.pth?download=true",
+            "https://hf-mirror.com/aihobbyist/RVC_Model.Collection-2#files",
+            "hf.co/aihobbyist/RVC_Model.Collection-2",
+            "  这个也行：https://huggingface.co/aihobbyist/RVC_Model.Collection-2，英文的 ",
+        )) assertEquals(text, there, ModelScopeCatalog.readInput(text))
     }
 
     @Test fun ownerSlashRepoGoesStraightThereAndPlainWordsDoNot() {
-        assertEquals(Input.Repo("seed200", "MYSIR_DFY_YU1", fromLink = false), ModelScopeCatalog.readInput(" seed200/MYSIR_DFY_YU1 "))
+        assertEquals(Input.Repo("seed200", "MYSIR_DFY_YU1", link = null), ModelScopeCatalog.readInput(" seed200/MYSIR_DFY_YU1 "))
         for (words in listOf("RVC", "派蒙", "原神/派蒙", "a/b/c", "a /b", "/a", "a/", "../b", "a/..", "a/.", "hatsune miku", "v2.0")) {
             assertEquals(words, Input.Words(words), ModelScopeCatalog.readInput(words))
         }
@@ -73,7 +83,17 @@ class CommunitySearchTest {
 
     @Test fun linksThatAreNotModelPagesAreCalledOut() {
         for (link in listOf(
-            "https://huggingface.co/lj1995/VoiceConversionWebUI",
+            "https://huggingface.co/datasets/a/b",
+            "https://huggingface.co/spaces/a/b",
+            "https://huggingface.co/api/models/a/b",
+            "https://huggingface.co/onlyowner",
+            "https://huggingface.co/a/..",
+            "https://huggingface.co.evil.example/a/b",
+            "https://nothuggingface.co/a/b",
+            "https://evil.example/huggingface.co/a/b",
+            "https://user@hf-mirror.com/a/b",
+            "huggingface.co",
+            "https://github.com/a/b",
             "https://www.modelscope.cn/datasets/a/b",
             "https://www.modelscope.cn/models/onlyowner",
             "https://www.modelscope.cn/models/a/..",
@@ -144,7 +164,8 @@ class CommunitySearchTest {
 
     // ---- 常用词、几路合着搜 ----
 
-    private fun lane(phrase: String) = CommunityLane(phrase)
+    private fun lane(phrase: String) = CommunityLane(CommunitySource.MODELSCOPE, phrase)
+    private fun results(vararg phrases: String) = CommunityResults.of(phrases.map(::lane))
     private fun counted(name: String, downloads: Long?, likes: Long? = null, day: Long? = null) = card("u", name) {
         downloads?.let { put("Downloads", it) }; likes?.let { put("Stars", it) }; day?.let { put("LastUpdatedTime", it * 86_400) }
     }
@@ -155,13 +176,17 @@ class CommunitySearchTest {
     @Test fun everyTopicAsksForRvcVoicesNotSpeechModels() {
         assertEquals(listOf("全部 RVC", "女声", "男声", "动漫", "游戏", "唱歌"), CommunityTopic.entries.map { it.label })
         for (topic in CommunityTopic.entries) {
-            assertEquals("自己打这个词和点胶囊是一回事", topic.asked, CommunityTopic.phrases(" ${topic.word} "))
-            assertTrue("${topic.label}：每一句都带着 RVC", topic.asked.all { it.startsWith("rvc", ignoreCase = true) })
-            assertTrue("都是普通的搜索词，不是哪个仓库", topic.asked.all { ModelScopeCatalog.readInput(it) is Input.Words })
+            for (source in CommunitySource.entries) {
+                val asked = topic.asked(source)
+                assertEquals("自己打这个词和点胶囊是一回事", asked.map { CommunityLane(source, it) }, CommunityTopic.lanes(" ${topic.word} ", listOf(source)))
+                assertTrue("${topic.label}：每一句都带着 RVC", asked.isNotEmpty() && asked.all { it.startsWith("rvc", ignoreCase = true) })
+                assertTrue("都是普通的搜索词，不是哪个仓库", asked.all { ModelScopeCatalog.readInput(it) is Input.Words })
+            }
+            assertTrue("中文在 HuggingFace 上一个也搜不到，不白问", topic.asked(CommunitySource.HUGGINGFACE).all { words -> words.all { it.code < 128 } })
             assertEquals(topic, CommunityTopic.of(topic.word))
         }
         assertEquals(CommunityTopic.ALL, CommunityTopic.of("rvc"))
-        assertEquals("别的词原样去搜", listOf("女声 派蒙"), CommunityTopic.phrases("女声 派蒙"))
+        assertEquals("别的词原样去搜，两家各一路", CommunitySource.entries.map { CommunityLane(it, "女声 派蒙") }, CommunityTopic.lanes("女声 派蒙", CommunitySource.entries))
         assertNull("粘贴了链接，一颗都不亮", CommunityTopic.of("https://www.modelscope.cn/models/a/b"))
         assertNull(CommunityTopic.of(null))
     }
@@ -179,8 +204,8 @@ class CommunitySearchTest {
 
     @Test fun oneSilentQuestionDoesNotHoldBackTheOthers() = runBlocking {
         val asked = Collections.synchronizedList(ArrayList<Pair<String, Int>>())
-        val start = CommunityResults.of(listOf("RVC 女声", "rvc female", "rvc girl"))
-        val got = start.next(SortBy.DOWNLOADS) { lane, page ->
+        val start = results("RVC 女声", "rvc female", "rvc girl")
+        val got = start.next(SortBy.DOWNLOADS) { (lane, page) ->
             asked += lane.phrase to page
             when (lane.phrase) {
                 "RVC 女声" -> error("timeout")
@@ -194,7 +219,7 @@ class CommunitySearchTest {
         assertNull("还有一路没答上来，说不准一共几个", got.total)
         assertEquals("先列出 3 个，往下还有", CommunityCardText.found(got, searching = false))
         asked.clear()
-        val again = got.next(SortBy.DOWNLOADS) { lane, page -> asked += lane.phrase to page; found(counted("late", 99)) }
+        val again = got.next(SortBy.DOWNLOADS) { (lane, page) -> asked += lane.phrase to page; found(counted("late", 99)) }
         assertEquals("再来一次只问没答上来的那一路，还是第一页", listOf("RVC 女声" to 1), asked.toList())
         assertEquals("已经摆出来的不挪位置", listOf("x", "same", "y", "late"), again.cards.map { it.name })
         assertTrue(again.issues.isEmpty() && !again.more)
@@ -204,7 +229,7 @@ class CommunitySearchTest {
     @Test fun theQuestionsGoOutTogether() = runBlocking {
         val second = CompletableDeferred<Unit>()
         val got = withTimeout(5_000) {
-            CommunityResults.of(listOf("a", "b")).next(SortBy.DOWNLOADS) { lane, _ ->
+            results("a", "b").next(SortBy.DOWNLOADS) { (lane) ->
                 if (lane.phrase == "a") second.await() else second.complete(Unit)
                 found(counted(lane.phrase, 1))
             }
@@ -213,26 +238,109 @@ class CommunitySearchTest {
     }
 
     @Test fun turningThePageAsksOnlyWhereThereIsMore() = runBlocking {
-        val first = CommunityResults.of(listOf("long", "short")).next(SortBy.DOWNLOADS) { lane, _ -> if (lane.phrase == "long") full(0, 45) else found(counted("s", 1)) }
-        assertEquals(listOf(lane("long") to 2), first.due)
+        val first = results("long", "short").next(SortBy.DOWNLOADS) { (lane) -> if (lane.phrase == "long") full(0, 45) else found(counted("s", 1)) }
+        assertEquals(listOf(CommunityAsk(lane("long"), 2)), first.due)
         assertFalse(first.turned)
-        val second = first.next(SortBy.DOWNLOADS) { _, _ -> broken }
+        val second = first.next(SortBy.DOWNLOADS) { broken }
         assertEquals("没翻成就停在原处", first.cards, second.cards)
-        assertEquals("还能再点一次", listOf(lane("long") to 2), second.due)
-        val third = second.next(SortBy.DOWNLOADS) { _, page -> full(20 * (page - 1), 45) }
+        assertEquals("还能再点一次", listOf(CommunityAsk(lane("long"), 2)), second.due)
+        val third = second.next(SortBy.DOWNLOADS) { (_, page) -> full(20 * (page - 1), 45) }
         assertTrue(third.turned)
         assertTrue(third.issues.isEmpty())
         assertEquals(41, third.cards.size)
     }
 
     @Test fun theHeaderNeverCountsWhatItDoesNotKnow() {
-        val searching = CommunityResults.of(listOf("RVC"))
+        val searching = results("RVC")
         assertEquals("正在搜索…", CommunityCardText.found(searching, searching = true))
         assertEquals("对方没答上来，不能说成没有", "这次没搜成", CommunityCardText.found(searching.plus(mapOf(lane("RVC") to broken), SortBy.DOWNLOADS), searching = false))
         assertEquals("没有搜到", CommunityCardText.found(searching.plus(mapOf(lane("RVC") to found()), SortBy.DOWNLOADS), searching = false))
         val one = searching.plus(mapOf(lane("RVC") to full(0, 3248)), SortBy.DOWNLOADS)
         assertEquals("共 3248 个搜索结果", CommunityCardText.found(one, searching = false))
-        assertEquals("指名找到的就是一个", "共 1 个搜索结果", CommunityCardText.found(CommunityResults.single(counted("x", 1)), searching = false))
+    }
+
+    // ---- 两家一起搜 ----
+
+    private val both = CommunityTopic.lanes("派蒙", CommunitySource.entries)
+    private fun there(name: String, downloads: Long?) = counted(name, downloads).copy(source = CommunitySource.HUGGINGFACE)
+    private fun CommunityAsk.onHuggingFace() = lane.source == CommunitySource.HUGGINGFACE
+
+    @Test fun answersFromBothSitesMixInTheChosenOrder() = runBlocking {
+        val parts = ArrayList<CommunityResults>()
+        val got = CommunityResults.of(both).next(SortBy.DOWNLOADS, patienceMs = 5_000, early = { parts += it }) { ask ->
+            if (ask.onHuggingFace()) found(there("h1", 700), there("same", 10), total = null) else found(counted("m1", 900), counted("same", 20))
+        }
+        assertEquals(listOf("m1", "h1", "same", "same"), got.cards.map { it.name })
+        assertEquals("同名的两个仓库在两家，是两个东西", 4, got.cards.map { it.key }.toSet().size)
+        assertTrue("都来得及，就只摆一次", parts.isEmpty())
+        assertEquals("共 4 个搜索结果", CommunityCardText.found(got, searching = false))
+    }
+
+    @Test fun aSlowSiteDoesNotHoldBackTheOther() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        val parts = ArrayList<CommunityResults>()
+        val got = withTimeout(10_000) {
+            CommunityResults.of(both).next(SortBy.DOWNLOADS, patienceMs = 50, early = { parts += it; gate.complete(Unit) }) { ask ->
+                if (ask.onHuggingFace()) { gate.await(); found(there("late", 9_999)) } else found(counted("quick", 1))
+            }
+        }
+        val part = parts.single()
+        assertEquals("先到的先摆", listOf("quick"), part.cards.map { it.name })
+        assertEquals(setOf(CommunitySource.HUGGINGFACE), part.waiting)
+        assertEquals("先列出 1 个，还在等「HuggingFace」", CommunityCardText.found(part, searching = true))
+        assertEquals("迟到的接在后面，下载再多也不插队", listOf("quick", "late"), got.cards.map { it.name })
+        assertTrue(got.waiting.isEmpty() && got.issues.isEmpty())
+    }
+
+    @Test fun whileNothingHasTurnedUpThePageKeepsSearching() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        val parts = ArrayList<CommunityResults>()
+        val got = withTimeout(10_000) {
+            CommunityResults.of(both).next(SortBy.DOWNLOADS, patienceMs = 30, early = { parts += it }) { ask ->
+                if (ask.onHuggingFace()) { gate.await(); found(there("only", 3)) } else { gate.complete(Unit); found() }
+            }
+        }
+        assertTrue("一家说没有、另一家还没答，不能先说没搜到", parts.all { it.cards.isNotEmpty() })
+        assertEquals(listOf("only"), got.cards.map { it.name })
+    }
+
+    @Test fun aDeadSiteIsNamedAndCanBeAskedAgain() = runBlocking {
+        val got = CommunityResults.of(both).next(SortBy.DOWNLOADS) { ask -> if (ask.onHuggingFace()) error("Failed to connect") else found(counted("m", 1)) }
+        assertEquals("另一家的照样摆出来", listOf("m"), got.cards.map { it.name })
+        assertEquals("「HuggingFace」没搜成：连不上下载地址，请检查网络后再试", CommunityCardText.trouble(got))
+        assertEquals("再点一次只问它", listOf(CommunitySource.HUGGINGFACE), got.due.map { it.lane.source })
+        val again = got.next(SortBy.DOWNLOADS) { found(there("h", 5)) }
+        assertEquals(listOf("m", "h"), again.cards.map { it.name })
+        assertNull(CommunityCardText.trouble(again))
+        val dark = CommunityResults.of(both).next(SortBy.DOWNLOADS) { error("timeout") }
+        assertEquals("两家都没答上来，各说各的", 2, CommunityCardText.trouble(dark)!!.lines().size)
+    }
+
+    @Test fun aSiteThatTurnsPagesByMarkGetsItsMarkBack() = runBlocking {
+        val lanes = listOf(CommunityLane(CommunitySource.HUGGINGFACE, "rvc"))
+        val asked = ArrayList<CommunityAsk>()
+        fun answer(name: String, next: String?) = ModelScopeCatalog.SearchResult(listOf(there(name, 1)), emptyList(), received = 20, next = next, last = next == null, skipped = 3)
+        val one = CommunityResults.of(lanes).next(SortBy.STARS) { asked += it; answer("a", "MARK") }
+        assertEquals("先列出 1 个，往下还有", CommunityCardText.found(one, searching = false))
+        val two = one.next(SortBy.STARS) { asked += it; answer("b", null) }
+        assertEquals(listOf(CommunityAsk(lanes[0], 1, null), CommunityAsk(lanes[0], 2, "MARK")), asked)
+        assertFalse("对方说这是最后一页，满 20 条也停", two.more)
+        assertEquals("另有 6 个仓库里没有能导入的文件，没有列出来。", CommunityCardText.skipped(two))
+        assertNull(CommunityCardText.skipped(CommunityResults()))
+    }
+
+    @Test fun aNamedRepoIsLookedForOnEverySite() = runBlocking {
+        val mine = counted("x", 1)
+        fun find(look: (CommunitySource) -> ModelScopeCatalog.ModelCard?) = runBlocking { CommunityResults.find(CommunitySource.entries, "u/x") { look(it) } }
+        val one = find { source -> mine.takeIf { source == CommunitySource.MODELSCOPE } }
+        assertEquals(listOf(mine), one.cards)
+        assertFalse(one.more)
+        assertEquals("指名找到的就是一个", "共 1 个搜索结果", CommunityCardText.found(one, searching = false))
+        assertEquals("两家都有，都列出来让人自己认", 2, find { mine.copy(source = it) }.cards.size)
+        val none = find { null }
+        assertTrue("哪家都没有", none.cards.isEmpty() && none.issues.isEmpty())
+        val unsure = find { source -> if (source == CommunitySource.HUGGINGFACE) error("timeout") else null }
+        assertEquals("有一家没答上来，就不能说没有这个仓库", setOf(CommunitySource.HUGGINGFACE), unsure.issues.keys.map { it.source }.toSet())
     }
 
     // ---- 卡片 ----
@@ -284,5 +392,13 @@ class CommunitySearchTest {
         assertEquals("许可：没写明，请自己确认", CommunityCardText.license(bare))
         assertEquals("下载 0", CommunityCardText.stats(card { put("Downloads", 0) }))
         assertEquals("许可：其他，见仓库说明", CommunityCardText.license(card { put("License", "other") }))
+    }
+
+    @Test fun differentKindsOfDownloadCountsAreNotPassedOffAsTheSame() {
+        val here = counted("x", 600, 15)
+        assertEquals("下载 600 · 收藏 15", CommunityCardText.stats(here))
+        assertEquals("近 30 天下载 600 · 收藏 15", CommunityCardText.stats(here.copy(source = CommunitySource.HUGGINGFACE)))
+        val locked = here.copy(needsAccount = true)
+        assertEquals("下不了的，第一眼就要看到", CommunityTag("要登录才能下", CommunityHue.AMBER), CommunityCardText.tags(locked).first())
     }
 }

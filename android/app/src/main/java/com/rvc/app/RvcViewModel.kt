@@ -309,7 +309,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         customCatalogIds = ids
     }
 
-    /** 从魔搭导入的记一笔，卡片上写「魔搭导入」。要在刷新角色列表之前调用；记不上也不影响使用。 */
+    /** 从社区导入的记一笔，卡片上写「社区导入」。要在刷新角色列表之前调用；记不上也不影响使用。 */
     suspend fun markCommunityVoices(ids: List<String>) {
         withContext(Dispatchers.IO) { runCatching { roleMetaStore.markCommunity(ids) } }
     }
@@ -1384,7 +1384,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         if (local != null) install(local) else RoleManager.importUri(task.app, uri, core.filesDir, task.isCancelled, install)
 
     /**
-     * 魔搭上打包成 .zip 的音色：下载核对完，走和本地压缩包同一条路——拆包、配索引、挨个转换。
+     * 社区里打包成 .zip 的音色：下载核对完，走和本地压缩包同一条路——拆包、配索引、挨个转换。
      * 下载和安装是同一个任务，随时能取消，离开页面也不断。调用前必须已经让用户确认过许可。
      */
     fun importCommunityZip(file: ModelHubNetwork.ModelScopeFile) {
@@ -1392,7 +1392,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             // 同一时刻只有一个导入，用固定的文件夹：上次中途被杀掉留下的，这次开头就清了。
             val dir = File(task.app.cacheDir, "modelzip")
             try {
-                endOfZip(task, "modelscope/${file.metadata.name}".take(120), open = true) {
+                endOfZip(task, "${file.metadata.source.name.lowercase()}/${file.metadata.name}".take(120), open = true) {
                     val zip = ModelHubNetwork.downloadModelScopeArchive(
                         file, dir,
                         checkActive = { if (task.isCancelled()) throw PthImportCancelled() },

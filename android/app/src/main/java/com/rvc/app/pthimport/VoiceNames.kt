@@ -86,6 +86,15 @@ internal object VoiceNames {
         return buildMap { pairs.forEachIndexed { i, mine -> if (mine.isNotEmpty()) put(models[i], indexes[mine.first()]) } }
     }
 
+    /** 和 [model] 同名的那一个索引（下标）：文件名一样，或去掉训练工具加的头尾以后一样。没有、或者分不出是哪一个时返回 null。 */
+    fun namesake(model: String, indexes: List<String>): Int? {
+        val voice = key(base(model))
+        val same = indexes.indices.filter { base(indexes[it]).equals(base(model), ignoreCase = true) }
+            .ifEmpty { indexes.indices.filter { voice.isNotEmpty() && keyOf(indexes[it]) == voice } }
+        val best = same.maxOfOrNull { grade(indexes[it]) }
+        return same.singleOrNull { grade(indexes[it]) == best }
+    }
+
     private fun owners(index: String, models: List<String>, keys: List<String>, alike: List<Int>): List<Int> {
         if (models.size == 1) return listOf(0)
         val best = alike.maxOrNull() ?: 0
