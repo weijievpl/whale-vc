@@ -84,6 +84,7 @@ On-device measurements come from a **Xiaomi 15 Pro (Snapdragon 8 Elite) on Andro
 - **No `AccessibilityService`.** None exists in the manifest or source, enforced by a CI source guard.
 - **Physical volume-key control.** Shizuku rootless dual engine (system long-press grant + a UserService reading input events directly; after a double-press, the real volume is checked and rolled back on mismatch). The Root path is optional and off by default.
 - **Quick Settings tile.** One tap in the notification shade stops or starts voice changing, and the tile follows the real state while the panel is open. Add it from *Settings* (Android 13+).
+- **Update check at launch.** A few seconds after launch the app asks GitHub once whether there is a newer version, at most once every 24 hours; never on the first launch after install, and silently ignored when offline or failing. Only a higher `versionCode` counts and skipped versions stay quiet; the APK's SHA-256, signature, and version are checked before it is handed to the system installer.
 - **`WhaleCommandCoordinator`.** A process-wide command coordinator with `EngineMode` as the single source of truth, shared by Home, the Dynamic Island, the Quick Settings tile, and the notification.
 
 ### 7. Engineering and compliance guards

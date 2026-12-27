@@ -41,7 +41,7 @@ fun UpdateRow(customUrl: String? = null) {
     val prefs = remember {
         AppPrefs.of(ctx, PrefStore.MAIN)
     }
-    var skipVer by remember { mutableStateOf(prefs.getString("update_skip_version", null)) }
+    val memory = remember { PrefsUpdateMemory(prefs) }
     val override = customUrl ?: remember {
         runCatching {
             AppPrefs.of(ctx, PrefStore.MAIN)
@@ -79,13 +79,9 @@ fun UpdateRow(customUrl: String? = null) {
                             is Updater.Result.Newer -> {
                                 pending = r.info
                                 progress = 0f
-                                if (r.info.version == skipVer) {
-                                    showDialog = false
-                                    say("已跳过 ${r.info.version}（点此重新检查）")
-                                } else {
-                                    showDialog = true
-                                    say("发现新版本 ${r.info.version}")
-                                }
+                                // 亲手点的检查，跳过的那一版也照样给看，不然就再也装不上它了。
+                                showDialog = true
+                                say("发现新版本 ${r.info.version}" + if (r.info.version == memory.skipped) "（之前跳过了）" else "")
                             }
                             is Updater.Result.Fail -> say(r.msg, bad = true)
                         }
@@ -178,8 +174,7 @@ fun UpdateRow(customUrl: String? = null) {
                 WhaleButton(
                     "跳过此版本",
                     onClick = {
-                        prefs.edit().putString("update_skip_version", info.version).apply()
-                        skipVer = info.version
+                        memory.skipped = info.version
                         showDialog = false
                         say("已跳过 ${info.version}")
                     },

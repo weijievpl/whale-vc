@@ -581,6 +581,7 @@ fun GlassAppShell(
         val otherApps by vm.otherAppsGuide.collectAsStateWithLifecycle()
         if (otherApps) OtherAppsSheet(vm, onDismiss = vm::closeOtherAppsGuide)
         MissingModelDialog(vm)
+        UpdatePromptHost(vm)
     }
         // 换外观时盖在所有东西上面的旧画面；平时没有这一层，过渡的 300ms 里只有它自己在变淡，外壳不逐帧重组。
         OldLookCover(looks, Modifier.matchParentSize())

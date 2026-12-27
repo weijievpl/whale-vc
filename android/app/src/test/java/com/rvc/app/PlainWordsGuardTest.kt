@@ -37,7 +37,7 @@ class PlainWordsGuardTest {
     @Test fun messagesCarryNoJargon() {
         val files = listOf(
             "AudioExperiencePanel.kt", "CalibrationRecorderSheet.kt", "EngineStartFailure.kt", "FittingRoomSheet.kt", "GitHubVoiceCatalogClient.kt",
-            "MissingModelDialog.kt", "PreviewSession.kt", "QuickTile.kt", "ReplayPlayer.kt", "RvcAudioService.kt", "UpdateRow.kt",
+            "MissingModelDialog.kt", "PreviewSession.kt", "QuickTile.kt", "ReplayPlayer.kt", "RvcAudioService.kt", "UpdateRow.kt", "UpdatePrompt.kt", "UpdateSheet.kt",
             "VoicePlazaController.kt", "WhaleCommandCoordinator.kt", "fitting/FittingPolicy.kt", "fitting/FittingRoom.kt", "theme/CustomThemeStore.kt",
             // 总线、机架与通道抽屉
             "BusHomeCards.kt", "BusHomeCopy.kt", "BusStatusProjection.kt", "MicCheck.kt", "GlassMicroCapsule.kt", "GlassPageHeader.kt", "GlassRackScreen.kt",
