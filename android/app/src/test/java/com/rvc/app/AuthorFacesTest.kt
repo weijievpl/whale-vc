@@ -90,6 +90,51 @@ class AuthorFacesTest {
         assertEquals(2, asked.size)
     }
 
+    @Test fun missesAreForgottenBeforeTheyPileUp() {
+        val faces = store { null }
+        for (i in 0 until 150) faces.file("https://a/$i")
+        assertEquals("滑过再多没头像的作者，也只记这么多", AuthorFaceStore.MAX_MISSED, faces.missing)
+        asked.clear()
+        faces.file("https://a/149")
+        assertEquals("刚没取到的还记着", 0, asked.size)
+        faces.file("https://a/0")
+        assertEquals("最早的忘了，再问一次也无妨", 1, asked.size)
+    }
+
+    @Test fun halfWrittenFacesAreClearedAway() {
+        val left = File(dir, AuthorFaceStore.nameOf("https://a/9") + ".part").apply { writeBytes(png()) }
+        val faces = store { png() }
+        assertTrue(faces.file("https://a/1")!!.isFile)
+        assertTrue("上次写到一半的，第一次去取之前就清掉", !left.exists())
+        // 正式的名字被一个文件夹占着，改名改不成。
+        val blocked = File(dir, AuthorFaceStore.nameOf("https://a/2"))
+        File(blocked, "x").apply { parentFile!!.mkdirs(); writeText("x") }
+        assertNull(faces.file("https://a/2"))
+        assertEquals("没存成的不留半张", listOf(true, false), listOf(blocked.isDirectory, dir.list()!!.any { it.endsWith(".part") }))
+    }
+
+    @Test fun everyRequestIsCheckedAgainRightBeforeItGoesOut() {
+        val face = "https://cdn-avatars.huggingface.co/v1/production/uploads/6adecf5d/-nMTHG45.jpeg"
+        val ask = AuthorFacePolicy.lookup("ArkanDash")
+        val sent = ArrayList<String>()
+        fun fetched(url: String, said: String = "{}"): ByteArray? = fetchFace(url) { sent += it; if ("/api/" in it) said.toByteArray() else png() }
+        for (ok in listOf(AuthorFacePolicy.address("https://resources.modelscope.cn/avatar/a.png")!!, face)) assertArrayEquals(ok, png(), fetched(ok))
+        assertArrayEquals(png(), fetched(ask, """{"avatarUrl":"$face"}"""))
+        assertEquals(listOf(ask, face), sent.takeLast(2))
+        sent.clear()
+        // 地址不管从哪来，不在名单里的一个字节都不发。
+        for (no in listOf(
+            "https://evil.example/avatar/a.png", "http://resources.modelscope.cn/avatar/a.png", "https://127.0.0.1/avatar/a.png",
+            "https://resources.modelscope.cn/avatar/a.png?x-oss-process=image/resize,w_9999", "https://huggingface.co/api/whoami-v2", "file:///data/a.png",
+        )) assertNull(no, fetched(no))
+        assertEquals(emptyList<String>(), sent)
+        assertNull(fetched(ask, """{"avatarUrl":"https://evil.example/v1/production/uploads/a.png"}"""))
+        assertEquals("问回来的地址不对，就停在问完那一步", listOf(ask), sent)
+        for (odd in listOf("..", ".", "a/b", "a?x=1", "")) {
+            assertTrue(odd, !AuthorFacePolicy.mayFetch("https://huggingface.co/api/users/$odd/avatar") && !AuthorFacePolicy.mayFetch("https://huggingface.co/api/organizations/$odd"))
+        }
+    }
+
     @Test fun webPagesAndOversizedPicturesAreNotKept() {
         val replies = mapOf(
             "https://a/html" to "<html>login</html>".toByteArray(), "https://a/empty" to ByteArray(0),

@@ -71,7 +71,7 @@ class LayoutRhythmGuardTest {
             "GlassSettingsScreen.kt" to listOf("text = words ?: idle,", "text = valueLabel,"),
             "GlassOfflineConvert.kt" to listOf("text = reelEnd,", "text = detail,", "text = notes.joinToString(", "BusHomeCopy.paramsLine("),
             "FittingRoomSheet.kt" to listOf("FittingCopy.listening(", "FittingCopy.status(", "words ?: \"正在处理…\""),
-            "UpdateRow.kt" to listOf("\"下载中 \${"),
+            "UpdateRow.kt" to listOf("UpdateCopy.status(step, info.size)"),
         )
         for ((file, markers) in sites) {
             val text = src(file)

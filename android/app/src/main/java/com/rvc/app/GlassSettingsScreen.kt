@@ -649,7 +649,7 @@ fun GlassSettingsScreen(
                     .padding(horizontal = SettingsGeometry.CARD_PADDING_DP.dp),
             ) {
                 // 应用内更新：检查 → 更新说明 → 下载（多镜像 + SHA-256）→ 系统安装器
-                UpdateRow()
+                UpdateRow(vm)
                 // 项目入口：仓库 / 发布页（真实应用该有的“关于”链接）
                 val ctx = androidx.compose.ui.platform.LocalContext.current
                 GlassInfoRow("GitHub 仓库", "weijievpl/whale-vc", onClick = {

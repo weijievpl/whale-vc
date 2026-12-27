@@ -37,7 +37,7 @@ class PlainWordsGuardTest {
     @Test fun messagesCarryNoJargon() {
         val files = listOf(
             "AudioExperiencePanel.kt", "CalibrationRecorderSheet.kt", "EngineStartFailure.kt", "FittingRoomSheet.kt", "GitHubVoiceCatalogClient.kt",
-            "MissingModelDialog.kt", "PreviewSession.kt", "QuickTile.kt", "ReplayPlayer.kt", "RvcAudioService.kt", "UpdateRow.kt", "UpdatePrompt.kt", "UpdateSheet.kt",
+            "MissingModelDialog.kt", "PreviewSession.kt", "QuickTile.kt", "ReplayPlayer.kt", "RvcAudioService.kt", "UpdateRow.kt", "UpdatePrompt.kt", "UpdateDownloads.kt", "UpdateSheet.kt",
             "VoicePlazaController.kt", "WhaleCommandCoordinator.kt", "fitting/FittingPolicy.kt", "fitting/FittingRoom.kt", "theme/CustomThemeStore.kt",
             // 总线、机架与通道抽屉
             "BusHomeCards.kt", "BusHomeCopy.kt", "BusStatusProjection.kt", "MicCheck.kt", "GlassMicroCapsule.kt", "GlassPageHeader.kt", "GlassRackScreen.kt",
@@ -104,7 +104,7 @@ class PlainWordsGuardTest {
         assertEquals("「没能」一律算失败", NoticeTone.ERROR, NoticePolicy.classify("没能完成检测"))
         val row = sources.getValue("UpdateRow.kt")
         assertTrue("「没找到更新信息」里没有失败两个字，红字要看结果", row.contains("color = if (failed) GlassPalette.DangerInk else GlassPalette.Ink2,") &&
-            row.contains("is Updater.Result.Fail -> say(r.msg, bad = true)") && row.contains("say(\"下载失败：\" + PlainWords.why(t), bad = true)"))
+            row.contains("is Updater.Result.Fail -> say(r.msg, bad = true)") && row.contains("color = if (step is Step.Failed) GlassPalette.DangerInk else GlassPalette.Ink2,"))
         assertEquals("文字和颜色只在一处一起换，前一次的红色不会留给下一句", listOf(1, 1),
             listOf("status", "failed").map { Regex("(?m)^\\s*$it = ").findAll(row).count() })
     }

@@ -11,8 +11,11 @@ import com.rvc.app.pthimport.PthImportErrors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -22,6 +25,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Network and import entry points for the v1.0 model hub.
@@ -61,7 +65,12 @@ object ModelHubNetwork {
         /** 仓库太大，列表不全，只有前 [listLimit] 个。 */
         val truncated: Boolean = false,
         val listLimit: Int = SERVER_LIST_LIMIT,
-    )
+        /** 有能导入的文件因为大小、路径或地址不对，没有放进 [files]。 */
+        val hidden: Boolean = false,
+    ) {
+        /** [files] 就是这个仓库里全部能导入的文件。 */
+        val whole: Boolean get() = !truncated && !hidden && issues.isEmpty()
+    }
 
     /** 对方说没有这个地址。 */
     private class NotFound : java.io.IOException("请求失败（HTTP 404）")
@@ -143,15 +152,11 @@ object ModelHubNetwork {
     private suspend inline fun <T> onHuggingFace(request: (host: String) -> T): T = HuggingFaceCatalog.hosts.ask({ it !is NotFound }, request)
 
     private suspend fun listHuggingFaceFiles(owner: String, name: String): ModelScopeFilesResult = onHuggingFace { host ->
-        val entries = ArrayList<JSONObject>()
-        var cursor: String? = null
-        do {
+        val tree = HuggingFaceCatalog.walkTree { cursor ->
             val page = requestBoundedText(HuggingFaceCatalog.treeUrl(host, owner, name, cursor), CommunitySource.HUGGINGFACE)
-            val array = JSONArray(page.body)
-            for (i in 0 until array.length()) array.optJSONObject(i)?.let { entries += it }
-            cursor = HuggingFaceCatalog.nextCursor(page.link)
-        } while (cursor != null && entries.size < MAX_RECURSIVE_FILE_ENTRIES)
-        HuggingFaceCatalog.readTree(entries.take(MAX_RECURSIVE_FILE_ENTRIES), owner, name, complete = cursor == null)
+            JSONArray(page.body) to HuggingFaceCatalog.nextCursor(page.link)
+        }
+        HuggingFaceCatalog.readTree(tree.entries, owner, name, complete = tree.complete)
     }
 
     /**
@@ -382,6 +387,35 @@ object ModelHubNetwork {
         method: String = "GET",
         jsonBody: String? = null,
         maxBytes: Int = MAX_JSON_BYTES,
+    ): HttpText = coroutineScope {
+        val open = AtomicReference<HttpURLConnection?>()
+        // 换了词、离开了页面，就立刻断开，不等对方把话说完。
+        val hangUp = launch {
+            try {
+                awaitCancellation()
+            } finally {
+                open.getAndSet(null)?.disconnect()
+            }
+        }
+        try {
+            readBoundedText(startUrl, source, method, jsonBody, maxBytes, open)
+        } catch (e: java.io.IOException) {
+            // 是我们自己断开的，不算对方没答上来。
+            currentCoroutineContext().ensureActive()
+            throw e
+        } finally {
+            open.set(null)
+            hangUp.cancel()
+        }
+    }
+
+    private suspend fun readBoundedText(
+        startUrl: String,
+        source: CommunitySource,
+        method: String,
+        jsonBody: String?,
+        maxBytes: Int,
+        open: AtomicReference<HttpURLConnection?>,
     ): HttpText {
         var current = requireAddress(apiAddress(source, startUrl))
         repeat(MAX_REDIRECTS + 1) { hop ->
@@ -398,6 +432,7 @@ object ModelHubNetwork {
                     setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                 }
             }
+            open.set(connection)
             try {
                 if (jsonBody != null) {
                     connection.outputStream.use { output ->
@@ -575,6 +610,7 @@ object ModelHubNetwork {
         val accepted = mutableListOf<ModelScopeFile>()
         val rejected = mutableListOf<String>()
         val issues = mutableListOf<String>()
+        var hidden = false
         // 同一个路径只留一条：列表拿路径当 key，重了界面会直接崩。
         val seen = HashSet<String>()
         var offset = 0
@@ -586,6 +622,7 @@ object ModelHubNetwork {
                 JSONObject().put("files", chunk).toString(), namespace, repository, revision,
             )
             rejected += parsed.rejected
+            hidden = hidden || parsed.rejected.isNotEmpty()
             issues += parsed.issues
             for (modelFile in parsed.files) {
                 if (!seen.add(modelFile.path)) continue
@@ -595,7 +632,7 @@ object ModelHubNetwork {
             }
             offset = end
         }
-        return ModelScopeFilesResult(accepted, rejected, issues, otherTypes(array), truncated = array.length() >= SERVER_LIST_LIMIT)
+        return ModelScopeFilesResult(accepted, rejected, issues, otherTypes(array), truncated = array.length() >= SERVER_LIST_LIMIT, hidden = hidden)
     }
 
     private fun findFileArray(root: JSONObject, depth: Int = 0): JSONArray? {

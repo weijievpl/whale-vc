@@ -15,7 +15,6 @@ import java.net.URI
 import java.net.URL
 import java.security.MessageDigest
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import org.json.JSONObject
 
@@ -27,6 +26,9 @@ internal object AuthorFacePolicy {
     /** HuggingFace 放真人头像的地方。没设头像的，给的是别处的一张 .svg。 */
     private const val HF_HOST = "cdn-avatars.huggingface.co"
     private const val HF_API = "https://${HuggingFaceCatalog.HOME}/api"
+
+    /** 仓主名写进地址以后的样子。 */
+    private val OWNER = Regex("(?=.*[A-Za-z0-9])[A-Za-z0-9._-]{1,100}")
 
     /** 原图常有七八百 KB。让对方先缩到这么宽再发，一张只要几十 KB。 */
     private const val SIDE_PX = 144
@@ -58,6 +60,17 @@ internal object AuthorFacePolicy {
         return listOf(url, "$HF_API/organizations/$owner")
     }
 
+    /** 真正发出去的请求只能是这几种：[address] 给出的头像，和 [lookups] 给出的那两句问话。 */
+    fun mayFetch(url: String): Boolean {
+        if (address(url) == url) return true
+        val owner = when {
+            url.startsWith("$HF_API/users/") && url.endsWith("/avatar") -> url.removePrefix("$HF_API/users/").removeSuffix("/avatar")
+            url.startsWith("$HF_API/organizations/") -> url.removePrefix("$HF_API/organizations/")
+            else -> return false
+        }
+        return owner.matches(OWNER)
+    }
+
     /** 问回来的那句话里的头像地址，规矩和 [address] 一样。 */
     fun answered(json: String): String? = address(runCatching { JSONObject(json).optString("avatarUrl") }.getOrNull())
 
@@ -86,41 +99,70 @@ internal object AuthorFacePolicy {
 
 /**
  * 头像在手机里的那一份：取过的放在缓存目录，最近没用到的先删，最多 [maxBytes]。
- * 没取到的过 [RETRY_MS] 再试，来回滑动时不会反复去要同一张。阻塞读写，在后台线程上调用。
+ * 没取到的过 [RETRY_MS] 再试，来回滑动时不会反复去要同一张；最多记住 [MAX_MISSED] 个。阻塞读写，在后台线程上调用。
  */
 internal class AuthorFaceStore(
     private val dir: File,
     private val maxBytes: Long = 4L * 1024 * 1024,
     private val now: () -> Long = System::currentTimeMillis,
-    private val fetch: (url: String) -> ByteArray? = ::fetchFace,
+    private val fetch: (url: String) -> ByteArray? = { fetchFace(it) },
 ) {
-    private val missed = ConcurrentHashMap<String, Long>()
-    private val locks = ConcurrentHashMap<String, Any>()
+    /** 地址 → 哪一刻没取到，先没取到的在前面。 */
+    private val missed = LinkedHashMap<String, Long>()
+
+    /** 同一个地址总是落在同一把锁上，不会两边同时去取；锁就这么几把，看过多少作者都不会变多。 */
+    private val locks = Array(LOCKS) { Any() }
+    private var swept = false
+
+    /** 还记着几个没取到的。 */
+    val missing: Int get() = synchronized(missed) { missed.size }
 
     fun file(url: String): File? {
         val file = File(dir, nameOf(url))
-        return synchronized(locks.getOrPut(url) { Any() }) { kept(file) ?: fetched(url, file) }
+        return synchronized(locks[Math.floorMod(url.hashCode(), LOCKS)]) { kept(file) ?: fetched(url, file) }
     }
 
-    private fun kept(file: File): File? = file.takeIf { it.length() > 0L }?.also { it.setLastModified(now()) }
+    private fun kept(file: File): File? = file.takeIf { it.isFile && it.length() > 0L }?.also { it.setLastModified(now()) }
 
     private fun fetched(url: String, file: File): File? {
-        missed[url]?.let { if (now() - it < RETRY_MS) return null }
+        if (resting(url)) return null
+        sweep()
         val bytes = runCatching { fetch(url) }.getOrNull()?.takeIf { it.size <= AuthorFacePolicy.MAX_BYTES && AuthorFacePolicy.looksLikeImage(it) }
+        val part = File(dir, file.name + PART)
         val saved = bytes != null && runCatching {
             dir.mkdirs()
-            val part = File(dir, file.name + ".part")
             part.writeBytes(bytes)
             part.renameTo(file)
         }.getOrDefault(false)
         if (!saved) {
-            missed[url] = now()
+            part.delete()
+            miss(url)
             return null
         }
-        missed.remove(url)
+        synchronized(missed) { missed.remove(url) }
         file.setLastModified(now())
         trim(keep = file)
         return file
+    }
+
+    private fun resting(url: String): Boolean = synchronized(missed) { missed[url]?.let { now() - it < RETRY_MS } == true }
+
+    /** 记太多了，先忘掉最早没取到的。 */
+    private fun miss(url: String) {
+        synchronized(missed) {
+            missed.remove(url)
+            missed[url] = now()
+            if (missed.size > MAX_MISSED) missed.remove(missed.keys.first())
+        }
+    }
+
+    /** 上次写到一半被杀掉会留下半张图：每次启动后、第一次去取之前清一遍，那时还没有人在写。 */
+    private fun sweep() {
+        synchronized(missed) {
+            if (swept) return
+            swept = true
+            dir.listFiles { f -> f.name.endsWith(SUFFIX + PART) }?.forEach { it.delete() }
+        }
     }
 
     private fun trim(keep: File) {
@@ -136,7 +178,10 @@ internal class AuthorFaceStore(
 
     companion object {
         const val RETRY_MS = 10 * 60_000L
+        const val MAX_MISSED = 128
+        private const val LOCKS = 16
         private const val SUFFIX = ".face"
+        private const val PART = ".part"
 
         /** 文件名只由地址算出来，不含地址里的任何字符。 */
         fun nameOf(url: String): String =
@@ -146,16 +191,18 @@ internal class AuthorFaceStore(
 
 private const val FACE_TIMEOUT_MS = 6_000
 
-private fun fetchFace(url: String): ByteArray? {
+/** 每一次真正要发出去之前都再对一遍名单，不管地址是从哪来的。[get] 只管去取。 */
+internal fun fetchFace(url: String, get: (String) -> ByteArray? = ::fetchBytes): ByteArray? {
+    fun checked(address: String): ByteArray? = if (AuthorFacePolicy.mayFetch(address)) get(address) else null
     val asks = AuthorFacePolicy.lookups(url)
-    if (asks.isEmpty()) return fetchBytes(url)
+    if (asks.isEmpty()) return checked(url)
     // 官网连不上、在用镜像时，头像也取不到，不去白等。
     if (HuggingFaceCatalog.hosts.current != HuggingFaceCatalog.HOME) return null
-    val said = asks.firstNotNullOfOrNull(::fetchBytes) ?: return null
-    return AuthorFacePolicy.answered(said.toString(Charsets.UTF_8))?.let(::fetchBytes)
+    val said = asks.firstNotNullOfOrNull(::checked) ?: return null
+    return AuthorFacePolicy.answered(said.toString(Charsets.UTF_8))?.let(::checked)
 }
 
-/** 只取 [AuthorFacePolicy] 给出的地址，不跟着跳转走。 */
+/** 不跟着跳转走。 */
 private fun fetchBytes(url: String): ByteArray? {
     val connection = (URL(url).openConnection() as HttpURLConnection).apply {
         connectTimeout = FACE_TIMEOUT_MS

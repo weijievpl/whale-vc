@@ -194,6 +194,8 @@ data class CommunityPage(
     /** 下一页的记号；按页码翻的没有。 */
     val cursor: String? = null,
     val skipped: Int = 0,
+    /** 拿着去问过的记号。 */
+    val asked: Set<String> = emptySet(),
 ) {
     /**
      * 接上下一页。翻页期间榜单会变，同一个仓库可能又出现一次，只留先来的。
@@ -202,17 +204,22 @@ data class CommunityPage(
     fun plus(result: ModelScopeCatalog.SearchResult, pageSize: Int = ModelHubNetwork.SEARCH_PAGE_SIZE): CommunityPage {
         val now = page + 1
         val all = result.total ?: total
+        val together = (cards + result.models).distinctBy { it.key }
+        val used = if (cursor == null) asked else asked + cursor
+        // 一张新的都没有，给的下一页记号又是问过的：再点也是原地打转，这一路就算到底了。
+        val stuck = result.next in used && together.size == cards.size
         return CommunityPage(
-            cards = (cards + result.models).distinctBy { it.key },
+            cards = together,
             page = now,
             total = all,
-            more = result.received > 0 && now < LAST_PAGE && when {
+            more = !stuck && result.received > 0 && now < LAST_PAGE && when {
                 result.last != null -> !result.last
                 all != null -> now.toLong() * pageSize < all
                 else -> result.received >= pageSize
             },
             cursor = result.next,
             skipped = skipped + result.skipped,
+            asked = used,
         )
     }
 

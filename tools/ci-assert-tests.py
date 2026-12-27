@@ -240,7 +240,8 @@ import xml.etree.ElementTree as ET
 # T-150 PR 1：音色页收成两个标签、试机音色抽屉、社区卡片（作者头像 / 简介 / 小标签）与常用词合并搜索
 # T-150 PR 2：两家社区一起搜、HuggingFace 地址与解析、镜像切换、索引防误选，新增 26 条
 # T-150 PR 3：启动后查更新的时机、只认更高的 versionCode、跳过与稍后、下载安装接续、更新摘要，以及分页帧统计的长帧分位
-DEFAULT_MIN_TESTS = 2803
+# T-152 PR 1：试机抽屉行键、两个入口共用一份更新下载、索引配对与搜索收尾的回归
+DEFAULT_MIN_TESTS = 2825
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

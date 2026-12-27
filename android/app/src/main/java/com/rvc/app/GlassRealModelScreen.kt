@@ -179,7 +179,10 @@ internal fun GlassRealModelScreen(
     var loadingMore by remember { mutableStateOf(false) }
     var modelError by remember { mutableStateOf<String?>(null) }
     var modelLoading by remember { mutableStateOf(false) }
+    // 正在路上的那次搜索：换了词、来源或排序就取消它，不让旧请求占着网络。
+    var searchJob by remember { mutableStateOf<Job?>(null) }
     var modelFiles by remember { mutableStateOf(emptyList<ModelHubNetwork.ModelScopeFile>()) }
+    var filesWhole by remember { mutableStateOf(false) }
     var filesError by remember { mutableStateOf<String?>(null) }
     var filesLoading by remember { mutableStateOf(false) }
     var fileFilter by remember { mutableStateOf("") }
@@ -308,6 +311,7 @@ internal fun GlassRealModelScreen(
                 .getOrElse { ModelHubNetwork.ModelScopeFilesResult(emptyList(), emptyList(), listOf(it.message ?: it.javaClass.simpleName)) }
             if (!detailGate.isCurrent(token) || detailModel != model) return@launch
             modelFiles = result.files
+            filesWhole = result.whole
             filesError = CommunityFit.listNote(result)
             filesLoading = false
         }
@@ -329,14 +333,21 @@ internal fun GlassRealModelScreen(
         return true
     }
 
+    /** 开始新的一次搜索，上一次的不要了。 */
+    fun beginSearch(): Long {
+        searchJob?.cancel()
+        searchJob = null
+        return searchGate.begin()
+    }
+
     /** 从第一页重新搜。 */
     fun searchWords(words: String) {
-        val token = searchGate.begin()
+        val token = beginSearch()
         communityWords = words
         modelLoading = true
         loadingMore = false
         modelError = null
-        scope.launch {
+        searchJob = scope.launch {
             if (!fetchCommunity(CommunityResults.of(CommunityTopic.lanes(words, communitySources())), token)) return@launch
             // 一条都没有时才占一张卡说为什么；有结果、只是其中一家没答上来的，写在「加载更多」下面。
             modelError = if (community.cards.isEmpty()) CommunityCardText.trouble(community) ?: "换个词试试。" else null
@@ -346,9 +357,9 @@ internal fun GlassRealModelScreen(
 
     fun loadMoreModels() {
         if (modelLoading || loadingMore || !community.more) return
-        val token = searchGate.begin()
+        val token = beginSearch()
         loadingMore = true
-        scope.launch {
+        searchJob = scope.launch {
             // 没拿到的那一路停在原处，按钮还在，可以再点。
             if (!fetchCommunity(community, token)) return@launch
             if (community.cards.isNotEmpty()) modelError = null
@@ -358,14 +369,14 @@ internal fun GlassRealModelScreen(
 
     /** 粘贴了链接，或写的是「作者/仓库名」：不用搜，直接打开它的文件列表。链接是哪家的就问哪家，没写明的按选中的来源问。 */
     fun openRepo(repo: ModelScopeCatalog.Input.Repo) {
-        val token = searchGate.begin()
+        val token = beginSearch()
         val repoId = "${repo.namespace}/${repo.name}"
         // 接着去换排序、换来源的话，按这个名字搜。
         communityWords = repo.name
         modelLoading = true
         loadingMore = false
         modelError = null
-        scope.launch {
+        searchJob = scope.launch {
             val found = CommunityResults.find(repo.link?.let(::listOf) ?: communitySources(), repoId) { source ->
                 ModelHubNetwork.findCommunityRepo(source, repo.namespace, repo.name)
             }
@@ -387,7 +398,7 @@ internal fun GlassRealModelScreen(
             is ModelScopeCatalog.Input.Repo -> openRepo(input)
             is ModelScopeCatalog.Input.Words -> searchWords(input.text)
             ModelScopeCatalog.Input.BadLink -> {
-                searchGate.begin()
+                beginSearch()
                 modelLoading = false
                 loadingMore = false
                 community = CommunityResults()
@@ -931,7 +942,7 @@ internal fun GlassRealModelScreen(
                 } else {
                     val picked = file.takeIf { selectedPth?.metadata?.path != it.metadata.path }
                     selectedPth = picked
-                    selectedIndex = picked?.let { ModelScopeSelectionPolicy.uniqueSiblingIndex(it, modelFiles) }
+                    selectedIndex = picked?.let { ModelScopeSelectionPolicy.uniqueSiblingIndex(it, modelFiles, filesWhole) }
                 }
             },
             onImport = {

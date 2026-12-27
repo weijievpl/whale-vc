@@ -8,6 +8,7 @@ import com.rvc.app.ModelScopeCatalog.FileKind
 import com.rvc.app.ModelScopeCatalog.SortBy
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -151,6 +152,35 @@ class HuggingFaceCatalogTest {
     @Test fun aListThatWasCutShortIsAdmitted() {
         assertNull(CommunityFit.listNote(tree(entry("a.pth"))))
         assertEquals("这个仓库太大，只列得出前 10000 个文件，后面的这里看不到", CommunityFit.listNote(tree(entry("a.pth"), complete = false)))
+    }
+
+    /** 按 [answers] 一页页回答；没写到的记号一律答空的一页、没有下一页。 */
+    private fun walked(answers: (String?) -> Pair<List<JSONObject>, String?>): Pair<HuggingFaceCatalog.Tree, List<String?>> {
+        val asked = ArrayList<String?>()
+        return runBlocking { HuggingFaceCatalog.walkTree { asked += it; answers(it).let { (items, next) -> JSONArray(items) to next } } } to asked
+    }
+
+    @Test fun aLongListIsReadToTheEndButNeverInCircles() {
+        val (all, asked) = walked { if (it == null) listOf(entry("a.pth")) to "M1" else listOf(entry("b.pth")) to null }
+        assertEquals(listOf(null, "M1"), asked)
+        assertTrue(all.complete && all.entries.size == 2)
+        val (round, twice) = walked { emptyList<JSONObject>() to "M1" }
+        assertEquals("记号绕回来了就停，不会一直问下去", listOf(null, "M1"), twice)
+        assertFalse("没取完就得承认", round.complete)
+        var n = 0
+        val (endless, pages) = walked { emptyList<JSONObject>() to "M${n++}" }
+        assertEquals("每次都给新记号，也有个头", HuggingFaceCatalog.MAX_TREE_PAGES, pages.size)
+        assertFalse(endless.complete)
+        val (big, turns) = walked { List(6_000) { i -> JSONObject().put("n", i) } to "M${n++}" }
+        assertEquals("到上限就不再要", 2 to ModelHubNetwork.MAX_RECURSIVE_FILE_ENTRIES, turns.size to big.entries.size)
+        assertFalse(big.complete)
+    }
+
+    @Test fun aModelLeftOutOfTheListMakesItNotWhole() {
+        assertTrue(tree(entry("a.pth"), entry("a.index")).whole)
+        assertFalse("大小没写的那个没列出来", tree(entry("a.pth"), entry("b.pth", size = 0), entry("b.index")).whole)
+        assertFalse(tree(entry("a.pth"), complete = false).whole)
+        assertTrue("能看见、只是不能下的，不算少", tree(entry("a.pth"), entry("b.pth", hash = null)).whole)
     }
 
     // ---- 官网不通换镜像 ----

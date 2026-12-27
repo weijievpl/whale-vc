@@ -71,81 +71,79 @@ internal fun StarterSheet(
     }.collectAsStateWithLifecycle(initialValue = null)
     DisposableEffect(Unit) { onDispose { BuiltinPreviewPlayer.stop() } }
     var query by remember { mutableStateOf("") }
-    val entries = remember(view.entries, query) {
-        ModelLibraryFilter.apply(view.entries.distinctBy { it.id }, LibraryFilter.ALL, query, name = { it.name }, tags = { it.tags.toSet() }, lastUsedAtMs = { null })
+    val cancellable = progress != null && desk.cancellable()
+    val rows = remember(view.entries, query, desk.said != null, cancellable, desk.customNotes != null) {
+        StarterRow.of(view.entries, query, said = desk.said != null, cancellable = cancellable, custom = desk.customNotes != null)
     }
 
     WhaleSheet(title = StarterVoices.TITLE, subtitle = "先挑一个把变声试通，合规开源", onDismiss = onDismiss, grouped = true) {
         LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (desk.said != null) item("said") {
-                Text(desk.said, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = GlassPalette.WarnInk, fontSize = WhaleType.Caption)
-            }
-            if (view.entries.size > StarterVoices.SEARCH_FROM) item("search") { ModelSearchField(query, { query = it }, "搜索这里的音色") }
-            items(entries, key = { it.id }) { entry ->
-                val installed = links[entry.id]?.let { roleId -> roles.firstOrNull { it.modelId == roleId } }
-                val loading = progress?.takeIf { installed == null && it.voiceId == entry.id }
-                val listening = audition.takeIf { it.voiceId == entry.id }
-                val source = entry.previewSource ?: PreviewAudioPolicy.Source.UNKNOWN
-                VoiceCard(
-                    title = entry.name,
-                    labels = when {
-                        loading == null -> VoiceLabel.line(
-                            entry.tags, if (entry.id in view.origins) VoiceLabel.Origin.CUSTOM else VoiceLabel.originOf(entry.id, entry.id, community = false),
+            items(rows, key = { it.key }, contentType = { (it as? StarterRow.Fixed) ?: StarterRow.Voice::class }) { row ->
+                when (row) {
+                    is StarterRow.Voice -> {
+                        val entry = row.entry
+                        val installed = links[entry.id]?.let { roleId -> roles.firstOrNull { it.modelId == roleId } }
+                        val loading = progress?.takeIf { installed == null && it.voiceId == entry.id }
+                        val listening = audition.takeIf { it.voiceId == entry.id }
+                        val source = entry.previewSource ?: PreviewAudioPolicy.Source.UNKNOWN
+                        VoiceCard(
+                            title = entry.name,
+                            labels = when {
+                                loading == null -> VoiceLabel.line(
+                                    entry.tags, if (entry.id in view.origins) VoiceLabel.Origin.CUSTOM else VoiceLabel.originOf(entry.id, entry.id, community = false),
+                                )
+                                desk.cancelling -> "正在取消…"
+                                else -> "${loading.phase} · ${loading.percent}%"
+                            },
+                            selected = installed != null && installed.modelId == currentRole,
+                            installed = installed != null,
+                            onClick = { if (installed == null) onDownload(entry) else onUse(installed) },
+                            onClickLabel = if (installed == null) "下载" else "使用该音色",
+                            onDownload = if (installed == null && loading == null) ({ onDownload(entry) }) else null,
+                            progress = loading?.percent,
+                            // 目录里没有录音的，就没有播放键。
+                            key = entry.previewAudioUrl?.let { url ->
+                                VoiceKey(
+                                    on = listening != null,
+                                    description = if (listening != null) "停止试听：${entry.name}" else "${source.note}：${entry.name}",
+                                    state = if (listening == null) "未试听" else if (listening.playing) "试听中" else "正在加载试听",
+                                    motion = if (listening != null) VoiceMotion.Clip { BuiltinPreviewPlayer.progress() } else VoiceMotion.Rest,
+                                    onClick = { BuiltinPreviewPlayer.toggle(context, entry.id, url, onSay) },
+                                )
+                            },
+                            // 没装的写明多大、什么许可、试听放的是什么；装好的告诉人去哪里找它。
+                            note = if (installed != null) "已装好，点一下就用它"
+                            else ModelLibraryGeometry.builtinSizeLabel(entry.pth.size, entry.index?.size, entry.license) + "\n" +
+                                (if (entry.previewAudioUrl != null) source.note else "没有试听"),
                         )
-                        desk.cancelling -> "正在取消…"
-                        else -> "${loading.phase} · ${loading.percent}%"
-                    },
-                    selected = installed != null && installed.modelId == currentRole,
-                    installed = installed != null,
-                    onClick = { if (installed == null) onDownload(entry) else onUse(installed) },
-                    onClickLabel = if (installed == null) "下载" else "使用该音色",
-                    onDownload = if (installed == null && loading == null) ({ onDownload(entry) }) else null,
-                    progress = loading?.percent,
-                    // 目录里没有录音的，就没有播放键。
-                    key = entry.previewAudioUrl?.let { url ->
-                        VoiceKey(
-                            on = listening != null,
-                            description = if (listening != null) "停止试听：${entry.name}" else "${source.note}：${entry.name}",
-                            state = if (listening == null) "未试听" else if (listening.playing) "试听中" else "正在加载试听",
-                            motion = if (listening != null) VoiceMotion.Clip { BuiltinPreviewPlayer.progress() } else VoiceMotion.Rest,
-                            onClick = { BuiltinPreviewPlayer.toggle(context, entry.id, url, onSay) },
-                        )
-                    },
-                    // 没装的写明多大、什么许可、试听放的是什么；装好的告诉人去哪里找它。
-                    note = if (installed != null) "已装好，点一下就用它"
-                    else ModelLibraryGeometry.builtinSizeLabel(entry.pth.size, entry.index?.size, entry.license) + "\n" +
-                        (if (entry.previewAudioUrl != null) source.note else "没有试听"),
-                )
-            }
-            if (entries.isEmpty()) item("none") { Text("没有符合条件的音色，换个词试试。", color = GlassPalette.Ink2, fontSize = WhaleType.Caption) }
-            if (progress != null && desk.cancellable()) item("cancel") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("关掉这里也会接着下。", Modifier.weight(1f), color = GlassPalette.Ink2, fontSize = WhaleType.Caption)
-                    ModelActionPill("取消下载", onClick = onCancel)
-                }
-            }
-            desk.customNotes?.let { notes ->
-                item("custom") {
-                    // 启用了自己加的源：免责声明一直在，后面跟着各个源的问题。
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(CatalogSources.DISCLAIMER, color = GlassPalette.WarnInk, fontSize = WhaleType.Micro, fontWeight = FontWeight(600))
-                        notes.forEach { Text(it, color = GlassPalette.Ink2, fontSize = WhaleType.Micro) }
                     }
-                }
-            }
-            item("more") {
-                WhaleButton("去社区广场挑更多", onCommunity, Modifier.fillMaxWidth(), style = WhaleButtonStyle.TONAL)
-            }
-            item("source") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        desk.offline?.let { "没读到最新的列表：$it" } ?: "也可以加上你自己的音色源。",
-                        Modifier.weight(1f),
-                        color = if (desk.offline != null) GlassPalette.WarnInk else GlassPalette.Ink2,
-                        fontSize = WhaleType.Caption,
-                    )
-                    ModelActionPill("音色源", onClick = onSources)
-                    ModelActionPill(if (desk.refreshing) "刷新中…" else "刷新", onClick = onRefresh)
+                    StarterRow.Fixed.SAID ->
+                        Text(desk.said.orEmpty(), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = GlassPalette.WarnInk, fontSize = WhaleType.Caption)
+                    StarterRow.Fixed.SEARCH -> ModelSearchField(query, { query = it }, "搜索这里的音色")
+                    StarterRow.Fixed.NONE -> Text("没有符合条件的音色，换个词试试。", color = GlassPalette.Ink2, fontSize = WhaleType.Caption)
+                    StarterRow.Fixed.CANCEL ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("关掉这里也会接着下。", Modifier.weight(1f), color = GlassPalette.Ink2, fontSize = WhaleType.Caption)
+                            ModelActionPill("取消下载", onClick = onCancel)
+                        }
+                    // 启用了自己加的源：免责声明一直在，后面跟着各个源的问题。
+                    StarterRow.Fixed.CUSTOM ->
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(CatalogSources.DISCLAIMER, color = GlassPalette.WarnInk, fontSize = WhaleType.Micro, fontWeight = FontWeight(600))
+                            desk.customNotes.orEmpty().forEach { Text(it, color = GlassPalette.Ink2, fontSize = WhaleType.Micro) }
+                        }
+                    StarterRow.Fixed.MORE -> WhaleButton("去社区广场挑更多", onCommunity, Modifier.fillMaxWidth(), style = WhaleButtonStyle.TONAL)
+                    StarterRow.Fixed.SOURCE ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                desk.offline?.let { "没读到最新的列表：$it" } ?: "也可以加上你自己的音色源。",
+                                Modifier.weight(1f),
+                                color = if (desk.offline != null) GlassPalette.WarnInk else GlassPalette.Ink2,
+                                fontSize = WhaleType.Caption,
+                            )
+                            ModelActionPill("音色源", onClick = onSources)
+                            ModelActionPill(if (desk.refreshing) "刷新中…" else "刷新", onClick = onRefresh)
+                        }
                 }
             }
         }

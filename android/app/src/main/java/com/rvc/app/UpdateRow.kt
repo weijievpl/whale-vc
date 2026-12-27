@@ -9,8 +9,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import top.yukonga.miuix.kmp.basic.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -22,46 +22,34 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rvc.app.UpdateDownloads.Step
 import com.rvc.app.update.Updater
 import kotlinx.coroutines.launch
 
+/** [UpdateDownloads.watch] 用的名字：设置页正给人看着某一版。 */
+private const val SETTINGS = "settings"
+
 /**
  * 设置页「检查更新」行：检查 → 展示更新说明 → 下载（多镜像回退 + SHA-256 校验）→ 拉起系统安装器。
- *
- * 设计取舍：
- *  · 不引入 WorkManager/前台服务：更新包 ~100MB，下载期间保持设置页在前台即可；
- *    切走会中断，但已下载的 APK 保留在 cache，重新点「下载并安装」会重新走（简单可靠）。
- *  · 状态全部放在本 Composable 内，不污染 ViewModel（更新与引擎状态无关）。
+ * 下载和安装走 [UpdateDownloads]，和启动后的抽屉是同一份：在那边下到一半的，这里接着看。
  */
 @Composable
-fun UpdateRow(customUrl: String? = null) {
+internal fun UpdateRow(vm: RvcViewModel) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    // 自定义更新源：prefs["update_url"]（本机联调 / 自建源），参数优先
-    val prefs = remember {
-        AppPrefs.of(ctx, PrefStore.MAIN)
-    }
-    val memory = remember { PrefsUpdateMemory(prefs) }
-    val override = customUrl ?: remember {
-        runCatching {
-            AppPrefs.of(ctx, PrefStore.MAIN)
-                .getString("update_url", null)
-        }.getOrNull()?.takeIf { it.isNotBlank() }
-    }
 
     var status by remember { mutableStateOf("当前 " + BuildConfig.VERSION_NAME + " · 点击检查") }
     // 红字看结果，不从文案里猜：「没找到更新信息」里没有失败两个字，也是失败。
     var failed by remember { mutableStateOf(false) }
-    // 文字和颜色一起换：查更新和下载可能前后脚回来，只换文字会把红色留给下一句。
+    // 文字和颜色一起换：只换文字会把红色留给下一句。
     fun say(text: String, bad: Boolean = false) {
         status = text
         failed = bad
     }
     var busy by remember { mutableStateOf(false) }
-    var pending by remember { mutableStateOf<Updater.Info?>(null) }
-    var showDialog by remember { mutableStateOf(false) }
-    var progress by remember { mutableFloatStateOf(0f) }
-    var downloading by remember { mutableStateOf(false) }
+    // 摊开给人看的那一版。离开设置页再回来，还在下的接着显示。
+    var pending by remember { mutableStateOf(vm.updates.running) }
 
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -69,19 +57,18 @@ fun UpdateRow(customUrl: String? = null) {
                 .fillMaxWidth()
                 // 先可点、后留白：整行都能点，不再只有文字那一条能点中。
                 .heightIn(min = SettingsGeometry.TOUCH_TARGET_DP.dp)
-                .clickable(enabled = !busy && !downloading, role = Role.Button, onClickLabel = "检查更新") {
+                .clickable(enabled = !busy, role = Role.Button, onClickLabel = "检查更新") {
                     busy = true
                     say("检查中…")
                     scope.launch {
-                        when (val r = Updater.check(ctx, override)) {
+                        when (val r = vm.checkUpdate()) {
                             is Updater.Result.Latest ->
                                 say("已是最新（${BuildConfig.VERSION_NAME}）")
                             is Updater.Result.Newer -> {
-                                pending = r.info
-                                progress = 0f
+                                vm.updates.offer(r.info)
                                 // 亲手点的检查，跳过的那一版也照样给看，不然就再也装不上它了。
-                                showDialog = true
-                                say("发现新版本 ${r.info.version}" + if (r.info.version == memory.skipped) "（之前跳过了）" else "")
+                                pending = r.info
+                                say("发现新版本 ${r.info.version}" + if (vm.updateMemory.skips(r.info)) "（之前跳过了）" else "")
                             }
                             is Updater.Result.Fail -> say(r.msg, bad = true)
                         }
@@ -104,10 +91,15 @@ fun UpdateRow(customUrl: String? = null) {
         WhaleHairline()
     }
 
-    val info = pending
     // 说明：这里刻意不用弹窗（PopupWindow 在虚拟屏/多窗口下会被立刻取消焦点而消失），
     // 改为设置页内联展开，行为可预期、也便于无障碍读屏。
-    if (showDialog && info != null) {
+    pending?.let { info ->
+        val steps by vm.updates.steps.collectAsStateWithLifecycle()
+        val step = steps[info.id] ?: Step.Offered
+        DisposableEffect(info) {
+            vm.updates.watch(SETTINGS, info)
+            onDispose { vm.updates.watch(SETTINGS, null) }
+        }
         Column(
             Modifier.fillMaxWidth().padding(vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -124,63 +116,31 @@ fun UpdateRow(customUrl: String? = null) {
                 fontSize = WhaleType.Callout,
                 color = GlassPalette.Ink2,
             )
-            if (info.size > 0) {
-                Text(
-                    "安装包 ${"%.1f".format(info.size / 1048576.0)} MB",
-                    fontSize = WhaleType.Micro,
-                    color = GlassPalette.Ink3,
-                )
-            }
-            if (downloading) {
-                Text(
-                    "下载中 ${(progress * 100).toInt()}%",
-                    fontSize = WhaleType.Caption,
-                    color = GlassPalette.PrimaryInk,
-                    style = WhaleType.Tabular,
-                )
-            }
+            Text(
+                UpdateCopy.status(step, info.size),
+                fontSize = WhaleType.Caption,
+                color = if (step is Step.Failed) GlassPalette.DangerInk else GlassPalette.Ink2,
+                style = WhaleType.Tabular,
+            )
             WhaleButton(
-                if (downloading) "下载中…" else "下载并安装",
-                onClick = {
-                    if (!downloading) {
-                        downloading = true
-                        progress = 0f
-                        say("下载中…")
-                        scope.launch {
-                            try {
-                                val f = Updater.download(ctx, info) { got, total, _ ->
-                                    progress = if (total > 0) (got.toFloat() / total).coerceIn(0f, 1f) else 0f
-                                }
-                                say("下载完成，正在安装…")
-                                val ok = Updater.install(ctx, f)
-                                if (!ok) {
-                                    say("请允许「安装未知应用」，再点一次检查更新")
-                                }
-                                showDialog = false
-                            } catch (t: Throwable) {
-                                say("下载失败：" + PlainWords.why(t), bad = true)
-                            } finally {
-                                downloading = false
-                            }
-                        }
-                    }
-                },
+                UpdateCopy.action(step),
+                onClick = { vm.updates.get(info) },
                 modifier = Modifier.fillMaxWidth(),
                 style = WhaleButtonStyle.PRIMARY,
-                enabled = !downloading,
+                enabled = !step.busy,
             )
-            // 三个次要出口并排一行，不再和「下载并安装」堆成四个同样重的整行按钮。
+            // 三个次要出口并排一行，不再和上面那颗堆成四个同样重的整行按钮。
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 WhaleButton(
-                    "跳过此版本",
+                    "跳过此版",
                     onClick = {
-                        memory.skipped = info.version
-                        showDialog = false
+                        vm.updateMemory.skippedCode = info.versionCode
+                        pending = null
                         say("已跳过 ${info.version}")
                     },
                     modifier = Modifier.weight(1f),
                     tier = WhaleButtonTier.SMALL,
-                    enabled = !downloading,
+                    enabled = !step.busy,
                 )
                 WhaleButton(
                     "打开发布页",
@@ -189,11 +149,10 @@ fun UpdateRow(customUrl: String? = null) {
                     tier = WhaleButtonTier.SMALL,
                 )
                 WhaleButton(
-                    "稍后",
-                    onClick = { showDialog = false },
+                    if (step.busy) "收起" else "以后再说",
+                    onClick = { pending = null },
                     modifier = Modifier.weight(1f),
                     tier = WhaleButtonTier.SMALL,
-                    enabled = !downloading,
                 )
             }
         }
