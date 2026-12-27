@@ -2,9 +2,12 @@ package com.rvc.app
 
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -174,14 +177,40 @@ class CoverAndBatchImportTest {
         assertEquals("都顺利就不多说", emptyList<String>(), fine.remarks())
     }
 
-    @Test fun batchImportRunsOneAtATimeKeepsGoingOnFailureAndIsCancellable() {
+    @Test fun theQueueRunsInOrderKeepsGoingOnFailureAndStopsWhereItWasCancelled() {
+        val cancel = AtomicBoolean(false)
+        val plan = BatchImportPlan(List(5) { BatchImportPlan.Item("k$it", "v$it.pth") })
+        val ran = ArrayList<Int>()
+        val shown = ArrayList<String>()
+        plan.runEach(cancel, { text, pct -> shown += "$text $pct" }) { i, _, report ->
+            ran += i
+            report("转换中", 50)
+            when (i) {
+                0 -> "索引没用上"
+                1 -> error("模型文件打不开")
+                2 -> throw VoiceKept("a", "胡桃")
+                else -> { cancel.set(true); throw CancellationException() }
+            }
+        }
+        assertEquals("取消以后不再开始下一个", listOf(0, 1, 2, 3), ran)
+        assertEquals("第 2/5 个 · v1.pth · 转换中 30", shown[1])
+        assertEquals(
+            listOf(BatchImportPlan.Outcome.OK, BatchImportPlan.Outcome.FAILED, BatchImportPlan.Outcome.SKIPPED, BatchImportPlan.Outcome.CANCELLED, BatchImportPlan.Outcome.CANCELLED),
+            List(5) { plan.outcome(it) },
+        )
+        assertEquals("索引没用上", plan.reason(0))
+        assertEquals("模型文件打不开", plan.reason(1))
+        assertTrue(plan.reason(2)!!.startsWith("你已经有「胡桃」了，原来的没动"))
+        assertThrows("不是用户取消的不能吞掉", CancellationException::class.java) {
+            BatchImportPlan(listOf(BatchImportPlan.Item("k", "v.pth"))).runEach(AtomicBoolean(false), { _, _ -> }) { _, _, _ -> throw CancellationException() }
+        }
+    }
+
+    @Test fun batchImportIsExclusiveAndCancellable() {
         val vm = src("RvcViewModel.kt")
         val batch = vm.substringAfter("fun importBatch(uris: List<Uri>) {").substringBefore("private fun displayNameOf(")
         assertTrue("与单个导入互斥", batch.contains("if (_downloading.value) {"))
-        assertTrue("顺序排队", batch.contains("for ((i, item) in plan.items.withIndex()) {"))
-        assertTrue("每个失败单独记录", batch.contains("plan.fail(i, PlainWords.why(e))"))
         assertTrue("取消：当前 .pth 转换立即停", batch.contains("isCancelled = { cancel.get() || batchJob?.isActive == false },"))
-        assertTrue("取消只吞自己发起的", batch.contains("if (!cancel.get()) throw c"))
         assertTrue("收尾一定复位任务条", batch.substringAfter("} finally {").contains("_downloading.value = false"))
         val cancel = vm.substringAfter("fun cancelPthImport() {").substringBefore("\n    }\n")
         assertTrue(cancel.contains("batch.set(true)"))
