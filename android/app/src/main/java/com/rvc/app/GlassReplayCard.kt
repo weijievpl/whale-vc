@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -28,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -123,7 +125,7 @@ internal fun BusReplayRow(vm: RvcViewModel, running: Boolean) {
         }
         if (ready && !playing) {
             Box(
-                Modifier.size(BusHomeGeometry.TOUCH_TARGET_DP.dp)
+                Modifier.size(BusHomeGeometry.TOUCH_TARGET_DP.dp).clip(CircleShape)
                     .clickable(role = Role.Button, onClickLabel = "保存、分享或清空") { vm.openReplayExport() },
                 contentAlignment = Alignment.Center,
             ) {

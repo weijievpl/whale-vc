@@ -264,6 +264,11 @@ internal object CharacterNames {
         return left.ifEmpty { parts }
     }
 
+    private val chineseWorks = (works.keys + WORKS.map { it.label }).filter { name -> name.any { it in '\u4e00'..'\u9fff' } }.distinct().sortedByDescending { it.length }
+
+    /** 汉字连着写的（「绝区零女角色」），把里面的作品名抠掉。 */
+    fun cutWorks(text: String): String = chineseWorks.fold(text) { left, name -> left.replace(name, "") }
+
     /**
      * 这个名字是谁。[name] 是去掉了训练参数的名字，[around] 是文件夹和仓库里提到的作品。认不准返回 null。
      * 出处对不上的不认：写着「原神」的仓库里的 robin 不会是星铁的知更鸟。

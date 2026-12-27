@@ -29,7 +29,7 @@ internal data class RepoHeld(val result: ModelHubNetwork.ModelScopeFilesResult, 
 
 /**
  * 看过的仓库文件列表，存在缓存里（阻塞读写，在后台线程上调用），系统清缓存时没了也不要紧。
- * 只存问全了的；一份最多 [ShelfFile.MAX_BYTES]，装不下就不存。读出来的路径、大小、原版记号和地址都重新检查，有一条不对就整份删掉重新问。
+ * 没连上的、空的不存；一份最多 [ShelfFile.MAX_BYTES]，装不下就不存。读出来的路径、大小、原版记号和地址都重新检查，有一条不对就整份删掉重新问。
  */
 internal class RepoFileShelf(private val folder: () -> File, private val now: () -> Long = System::currentTimeMillis) {
 
@@ -100,6 +100,18 @@ internal class RepoFileShelf(private val folder: () -> File, private val now: ()
     }
 }
 
+/** 和音色一起下哪个索引，这个主意是谁拿的。 */
+internal sealed interface IndexWish {
+    /** 人没碰过：自动配的是哪个就用哪个，换上新列表时跟着重新配。 */
+    data object Auto : IndexWish
+
+    /** 人点了「不用索引」。新列表配得出来也不替他加上。 */
+    data object None : IndexWish
+
+    /** 人自己挑的这一个。 */
+    data class Manual(val path: String) : IndexWish
+}
+
 /** 正在看的那个仓库。 */
 internal data class RepoView(
     val card: ModelScopeCatalog.ModelCard,
@@ -111,19 +123,28 @@ internal data class RepoView(
     /** 点亮的文件夹胶囊，null 是「全部」。 */
     val folder: RepoFolder? = null,
     val picked: RepoVoice? = null,
-    /** 和 [picked] 一起下的索引：自动配好的，或者手动换的。 */
-    val index: ModelHubNetwork.ModelScopeFile? = null,
+    val wish: IndexWish = IndexWish.Auto,
     /** 点了「下载并导入」却不能下，为什么。 */
     val refusal: String? = null,
 ) {
-    /** 换上新问来的列表。人已经选好的不动；那个文件不在了，才取消。 */
+    /** 和 [picked] 一起下的索引，由 [wish] 定。 */
+    val index: ModelHubNetwork.ModelScopeFile? = when (wish) {
+        IndexWish.Auto -> picked?.index
+        IndexWish.None -> null
+        is IndexWish.Manual -> voices.indexes.firstOrNull { it.metadata.path == wish.path }
+    }
+
+    /** 自己挑的那个索引，作者已经从仓库里拿掉了。 */
+    val indexGone: Boolean get() = wish is IndexWish.Manual && index == null
+
+    /** 换上新问来的列表。人已经选好的不动，没碰过的索引按新列表重新配；选的音色不在了，才取消。 */
     fun renewed(next: RepoVoices, note: String?): RepoView {
         val still = picked?.let { mine -> next.all.firstOrNull { it.key == mine.key } }
         // 仓库里就一个音色，不用再点一下。
         val only = next.all.singleOrNull()?.takeIf { picked == null && it.doubt?.blocks != true }
         return copy(
             voices = next, loading = false, note = note, picked = still ?: only,
-            index = if (still != null) next.indexes.firstOrNull { it.metadata.path == index?.metadata?.path } else only?.index,
+            wish = if (still != null) wish else IndexWish.Auto,
             folder = folder?.let { lit -> next.folders.firstOrNull { it.folder == lit.folder } },
         )
     }
@@ -184,18 +205,20 @@ internal class RepoBrowser(
     /** 选中，连它配好的索引一起；再点一下是取消。 */
     fun pick(voice: RepoVoice) = change {
         val next = voice.takeIf { picked?.key != it.key }
-        copy(picked = next, index = next?.index, refusal = null)
+        copy(picked = next, wish = IndexWish.Auto, refusal = null)
     }
 
     /** 手动换一个索引，null 是不用。压缩包里的索引装的时候自己配，外面的不掺和。 */
     fun useIndex(file: ModelHubNetwork.ModelScopeFile?) = change {
-        if (picked?.main?.metadata?.kind == ModelScopeCatalog.FileKind.PTH) copy(index = file, refusal = null) else this
+        if (picked?.main?.metadata?.kind != ModelScopeCatalog.FileKind.PTH) this
+        else copy(wish = file?.let { IndexWish.Manual(it.metadata.path) } ?: IndexWish.None, refusal = null)
     }
 
     /** 点了「下载并导入」。能下返回 true；不能下，把原因写在按钮旁边。 */
     fun mayImport(): Boolean {
         val at = _view.value ?: return false
-        val why = CommunityFit.refusal(at.card, at.picked?.main, at.index)
+        // 人指定要的索引没了，不能一声不响地少装一样。
+        val why = if (at.indexGone) INDEX_GONE else CommunityFit.refusal(at.card, at.picked?.main, at.index)
         change { copy(refusal = why) }
         return why == null
     }
@@ -223,7 +246,7 @@ internal class RepoBrowser(
     }
 
     private suspend fun sort(card: ModelScopeCatalog.ModelCard, held: RepoHeld): Sorted =
-        withContext(sorting) { Sorted(held, RepoVoices.of(held.result.files, held.result.whole, card)) }
+        withContext(sorting) { Sorted(held, RepoVoices.of(held.result.files, held.result.whole, card, held.result.holes)) }
 
     private fun show(card: ModelScopeCatalog.ModelCard, sorted: Sorted) {
         if (sorted.held.result.issues.isEmpty()) recent[card.key] = sorted
@@ -231,6 +254,8 @@ internal class RepoBrowser(
     }
 
     companion object {
+        const val INDEX_GONE = "你选的索引已经不在仓库里了，换一个，或者点「不用索引」"
+
         /** 内存里留几个仓库。 */
         const val KEEP = 4
     }

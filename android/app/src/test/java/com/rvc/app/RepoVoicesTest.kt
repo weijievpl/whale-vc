@@ -53,15 +53,50 @@ class RepoVoicesTest {
         for (odd in listOf("___.pth", "().zip", "v2.pth", "e100.pth", "-.pth")) assertTrue(odd, VoiceTitles(card("库")).of(odd).text.isNotBlank())
     }
 
-    @Test fun onlyStrangersAreWorthLookingUp() {
-        fun lookUp(path: String, repo: String = "voices") = VoiceTitles(card(repo)).of(path).lookUp
-        assertEquals("带上出处好找", "evanescia 崩坏：星穹铁道", lookUp("evanescia-hsr-jp.pth", "Honkai-star-rail-jp-rvc"))
-        assertEquals("caitlin", lookUp("caitlin_40k_ov2_e224_s3808.pth"))
-        assertNull("认得的不用搜", lookUp("ayaka.pth"))
-        assertNull("本来就是中文", lookUp("温柔学姐.pth"))
-        assertNull("一串编号搜不出什么", lookUp("e0674492-2071-4f3c-abe2-bedf914c8244.zip"))
-        assertEquals("https://cn.bing.com/search?q=evanescia%20%E5%8E%9F%E7%A5%9E", RepoLinks.searchFor("evanescia 原神"))
-        assertEquals("名字里的怪符号混不进地址", "https://cn.bing.com/search?q=a%26b%3Dc%23d", RepoLinks.searchFor("a&b=c#d"))
+    /** 文件名是拼音，作者把中文名写在文件夹上。路径照 aihobbyist/RVC_Model_Collection 里真有的写。 */
+    @Test fun aPinyinFileTakesTheChineseNameOfItsOwnFolder() {
+        val zzz = "40k（旧版）/绝区零（已更新1.0）"
+        assertEquals("苏茜 · suxi | 绝区零 | 40k", read("$zzz/苏茜/suxi.pth"))
+        assertEquals("莎拉 · shala | 绝区零 | 40k", read("$zzz/莎拉/shala.pth"))
+        assertEquals("莱卡恩 · laikaen | 绝区零 | 40k", read("$zzz/莱卡恩/laikaen.pth"))
+        assertEquals("别的作品里也有个 ling，不能认成它", "铃 · ling | 绝区零 | 40k", read("$zzz/铃/ling.pth"))
+        assertEquals("11号 · 11hao | 绝区零 | 40k", read("$zzz/「11号」/11hao.pth"))
+        assertEquals("开拓者 女 · kaituozhe woman | 崩坏：星穹铁道 | 40k", read("40k（旧版）/崩坏：星穹铁道（已更新2.4）/开拓者(女)/kaituozhe(woman).pth"))
+        assertEquals("压缩包也一样，半角括号也一样", "云堇 · yunjin | 原神 | 中文 | 48k", read("48k (新版)/原神/中文/云堇/yunjin.zip"))
+        assertEquals("「模型」两个字不是名字", "苏茜 · suxi", read("苏茜的模型/suxi.pth"))
+        assertEquals("对得上出处的，还是用全名", "神里绫华 · ayaka | 原神", read("genshin/绫华/ayaka.pth"))
+        assertEquals("文件名本来就是中文", "云堇 | 原神 | 日语 | 48k", read("48k（新版）/原神/日语/云堇/云堇.pth"))
+    }
+
+    @Test fun aFolderThatNamesNobodyIsNotBorrowed() {
+        for (folder in listOf("绝区零（已更新1.0）", "原神女角色", "40k（旧版）", "中文", "其他", "女声", "游戏角色合集", "推理模型", "第二批", "开心", "新建文件夹", "崩坏：星穹铁道（已更新2.4）", "蜡笔小新")) {
+            assertEquals(folder, "suxi", VoiceTitles(card("voices")).of("$folder/suxi.pth").text)
+        }
+        assertEquals("一句话不是名字", "suxi", VoiceTitles(card("voices")).of("下载之前请先看一下这里的说明/suxi.pth").text)
+        assertEquals("只看最里面那一层", "suxi", VoiceTitles(card("voices")).of("苏茜/weights/suxi.pth").text)
+        assertEquals("和作品同名的角色还是角色", "海绵宝宝 · baobao", VoiceTitles(card("voices")).of("海绵宝宝/baobao.pth").text)
+    }
+
+    @Test fun aSharedFolderIsNobodysName() {
+        val got = voices("小明/suxi.pth", "小明/shala.pth", "苏茜/suxi_e100.pth", "苏茜/suxi_e200_s900.pth", "苏茜/suxi_happy.pth")
+        assertEquals(
+            "几个人放在一起，文件夹上写的多半是作者；同一个人的几个轮次、几种情绪才算",
+            listOf("suxi", "shala", "苏茜 · suxi", "苏茜 · suxi", "苏茜 · suxi happy"), got.all.map { it.title.text },
+        )
+    }
+
+    /** 40k 是采样率，不是第几代：这个仓库 40k 的全是 v2。 */
+    @Test fun theGenerationIsOnlyWhatSomebodyWroteDown() {
+        fun tags(vararg paths: String) = voices(*paths).all.first().title.tags.map { it.text }
+        val suxi = "40k（旧版）/绝区零（已更新1.0）/苏茜"
+        assertEquals("索引上写着 v2", listOf("绝区零", "v2", "40k"), tags("$suxi/suxi.pth", "$suxi/added_IVF124_Flat_nprobe_1_suxi_v2.index"))
+        assertEquals("索引上写着 v1 就是 v1", listOf("绝区零", "v1", "48k"), tags("48k/绝区零/苏茜/suxi.pth", "48k/绝区零/苏茜/added_IVF124_Flat_nprobe_1_suxi_v1.index"))
+        for (path in listOf("$suxi/suxi.pth", "40k/suxi.pth", "suxi_40k.pth", "suxi_40k_e200.zip", "suxi_rvc_1.pth", "RVC 2号/suxi.pth")) {
+            assertTrue("没写的不猜：$path", tags(path).none { it == "v1" || it == "v2" })
+        }
+        assertEquals("没配上的索引说的不算它的", listOf("40k"), tags("40k/suxi.pth", "40k/shala.pth", "40k/added_IVF1_Flat_nprobe_1_shala_v2.index"))
+        assertEquals("文件名和索引说的不一样，听文件名的", listOf("v1"), tags("a/suxi_v1.pth", "a/added_IVF1_Flat_nprobe_1_suxi_v2.index"))
+        assertEquals("索引和外面的文件夹说的不一样，听索引的", listOf("v2"), tags("v1/a/suxi.pth", "v1/a/added_IVF1_Flat_nprobe_1_suxi_v2.index"))
     }
 
     @Test fun aRepoOfOneCharacterSaysSoInItsTitle() {
@@ -85,7 +120,7 @@ class RepoVoicesTest {
 
     @Test fun pairingNeverGuesses() {
         assertNull("只有一个索引，但它是 Y 的", voices("X.pth", "Y.pth", "Y.index").all.first().index)
-        assertNull("列表不全，一对一也不能信", voices("A.pth", "added_IVF9.index", whole = false).all.single().index)
+        assertNull("列表不全，散放在最外面的一对一也不能信", voices("A.pth", "added_IVF9.index", whole = false).all.single().index)
         assertNull("不在一个文件夹里", voices("models/weights/Nahida.pth", "models/logs/Nahida/added_IVF9.index").all.single().index)
         val unsound = RepoVoices.of(listOf(file("a.pth"), file("a.index", sound = false)), true, card("x"))
         assertNull("下不了的索引配上了，反而连音色都装不成", unsound.all.single().index)
@@ -94,8 +129,32 @@ class RepoVoicesTest {
 
     @Test fun handPickedIndexesStartWithTheLikeliest() {
         val got = voices("models/weights/Nahida.pth", "models/logs/Venti/added_IVF9.index", "models/logs/Nahida/added_IVF7.index", "models/weights/other.index", "models/weights/Klee.pth")
-        assertEquals(listOf("models/logs/Nahida/added_IVF7.index", "models/weights/other.index", "models/logs/Venti/added_IVF9.index"), got.indexesFor(got.all.first()).map { it.metadata.path })
+        assertEquals(listOf("models/weights/other.index", "models/logs/Nahida/added_IVF7.index", "models/logs/Venti/added_IVF9.index"), got.indexesFor(got.all.first()).map { it.metadata.path })
         assertEquals(emptyList<Int>(), VoiceNames.ranked("a.pth", emptyList()))
+    }
+
+    /** 老板真机上看到的顺序：40k 的七七、48k 日语的云堇，排在自己旁边那个前面。 */
+    @Test fun theIndexBesideTheVoiceComesFirst() {
+        val own = "48k（新版）/原神/中文/云堇"
+        val paths = listOf(
+            "40k（旧版）/原神（已更新5.0）/七七/added_IVF9_Flat_nprobe_1_qiqi_v2.index",
+            "40k（旧版）/原神（已更新5.0）/云堇/added_IVF9_Flat_nprobe_1_yunjin_v2.index",
+            "48k（新版）/原神/中文/香菱/added_IVF9_Flat_nprobe_1_default_exp_name_v2.index",
+            "48k（新版）/原神/日语/云堇/added_IVF9_Flat_nprobe_1_default_exp_name_v2.index",
+            "$own/added_IVF3206_Flat_nprobe_1_default_exp_name_v2.index",
+        )
+        val got = voices("$own/云堇.pth", *paths.toTypedArray())
+        assertEquals("自己旁边的 → 别处同一个人的，近的在前 → 其余的，也是近的在前", listOf(4, 3, 1, 2, 0).map(paths::get), got.indexesFor(got.all.single()).map { it.metadata.path })
+        val pinyin = voices("40k/苏茜/suxi.pth", "40k/莎拉/added_1.index", "48k/苏茜/added_2.index")
+        assertEquals("文件叫 suxi，别处叫「苏茜」的也认得出", "48k/苏茜/added_2.index", pinyin.indexesFor(pinyin.all.single()).first().metadata.path)
+    }
+
+    /** 几百个索引堆在一起时，「放在一起」说明不了什么，自己的不能被埋在下面。 */
+    @Test fun aCrowdedFolderDoesNotBuryTheRightIndex() {
+        val crowd = (1..40).map { "weights/added_IVF${it}_Flat_nprobe_1_Someone${'a' + it % 26}${it}x_v2.index" }
+        val got = voices("weights/Nahida.pth", *crowd.toTypedArray(), "logs/Nahida/added_IVF7.index", "weights/Nahida_new.index")
+        assertEquals(listOf("weights/Nahida_new.index", "logs/Nahida/added_IVF7.index"), got.indexesFor(got.all.single()).take(2).map { it.metadata.path })
+        assertEquals("一个都不少", 42, got.indexesFor(got.all.single()).distinct().size)
     }
 
     @Test fun sameTitlesStayApartByTheirPaths() {

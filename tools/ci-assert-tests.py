@@ -246,7 +246,8 @@ import xml.etree.ElementTree as ET
 # T-154：收藏文件 2 MiB 的边界、坏文件和超限文件找回、没存成退回原样、搜索缓存上限与去重、离开后不再弹出链接找到的仓库
 # T-156 PR1：底栏收窄、水滴按住时鼓出胶囊：鼓起后不越界、不把图标和字拉到边上、弹过头时磨法不乱、三席仍好点（+4）
 # T-156 第二单：角色中文名、仓库音色合成、文件列表缓存、仓库抽屉状态机与前三名角标的真实逻辑；撤掉随 LatestRequestGate 一起删除的四条和一条源码字符串断言
-DEFAULT_MIN_TESTS = 2914
+# T-158 第 1 个 PR：拼音文件借文件夹上的中文名、只标写明的 v1/v2、列表不全时放心配的和不敢配的索引、手动挑索引的先后、索引三种选择（没碰过 / 不用 / 自己挑的）换新列表后各自怎么办，2928 项
+DEFAULT_MIN_TESTS = 2928
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

@@ -94,7 +94,7 @@ internal fun RepoSheet(vm: RvcViewModel, onImport: () -> Unit) {
                 items(shown, key = { it.key }, contentType = { "voice" }) { voice ->
                     val picked = view.picked?.key == voice.key
                     VoiceRow(voice, picked, if (picked) view.index else voice.index, onPick = { repos.pick(voice) }) {
-                        PickedVoice(voice, voices, view.index, repos::useIndex, vm::postNotice)
+                        PickedVoice(voice, voices, view, repos::useIndex)
                     }
                 }
                 if (shown.isEmpty() && voices.all.isNotEmpty()) {
@@ -177,37 +177,28 @@ private fun PickMark(on: Boolean, modifier: Modifier = Modifier) {
     }
 }
 
-/** 选中的那张卡展开后：用哪个索引，不认识的名字去哪里查。 */
+/** 选中的那张卡展开后：用哪个索引。 */
 @Composable
-private fun PickedVoice(
-    voice: RepoVoice,
-    voices: RepoVoices,
-    index: ModelHubNetwork.ModelScopeFile?,
-    onIndex: (ModelHubNetwork.ModelScopeFile?) -> Unit,
-    onSay: (String) -> Unit,
-) {
-    val context = LocalContext.current
-    val choices = voices.indexes.isNotEmpty() && voice.main.metadata.kind == ModelScopeCatalog.FileKind.PTH
+private fun PickedVoice(voice: RepoVoice, voices: RepoVoices, view: RepoView, onIndex: (ModelHubNetwork.ModelScopeFile?) -> Unit) {
+    val index = view.index
     var choosing by remember { mutableStateOf(false) }
-    if (!choices && voice.title.lookUp == null) return
+    if (voice.main.metadata.kind != ModelScopeCatalog.FileKind.PTH || (voices.indexes.isEmpty() && !view.indexGone)) return
     Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
-        if (choices) {
-            Text(index?.let { "索引 ${it.metadata.path}" } ?: "没配索引，不影响使用。", color = GlassPalette.Ink2, fontSize = WhaleType.Micro, maxLines = 3, overflow = TextOverflow.Ellipsis)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (choices) ModelActionPill(if (choosing) "收起" else if (index == null) "自己选索引" else "换索引", onClick = { choosing = !choosing })
-            voice.title.lookUp?.let { words -> ModelActionPill("搜一下是谁", onClick = { if (!RepoLinks.lookUp(context, words)) onSay("没找到浏览器，打不开网页") }) }
-        }
-        if (choices && choosing) IndexChoices(voice, voices, index, onIndex)
+        Text(
+            index?.let { "索引 ${it.metadata.path}" } ?: if (view.indexGone) RepoBrowser.INDEX_GONE else "没配索引，不影响使用。",
+            color = if (view.indexGone) GlassPalette.WarnInk else GlassPalette.Ink2, fontSize = WhaleType.Micro, maxLines = 3, overflow = TextOverflow.Ellipsis,
+        )
+        ModelActionPill(if (choosing) "收起" else if (index == null) "自己选索引" else "换索引", onClick = { choosing = !choosing })
+        if (choosing) IndexChoices(voice, voices, index, none = index == null && !view.indexGone, onIndex)
     }
 }
 
-/** 像的排在前面，一次先列几个。 */
+/** 放在一起的、名字像的排在前面，一次先列几个。[none] 是现在不用索引。 */
 @Composable
-private fun IndexChoices(voice: RepoVoice, voices: RepoVoices, index: ModelHubNetwork.ModelScopeFile?, onIndex: (ModelHubNetwork.ModelScopeFile?) -> Unit) {
+private fun IndexChoices(voice: RepoVoice, voices: RepoVoices, index: ModelHubNetwork.ModelScopeFile?, none: Boolean, onIndex: (ModelHubNetwork.ModelScopeFile?) -> Unit) {
     val ranked by produceState(emptyList<ModelHubNetwork.ModelScopeFile>(), voice, voices) { value = withContext(Dispatchers.Default) { voices.indexesFor(voice) } }
     var room by remember { mutableIntStateOf(FEW) }
-    IndexChoice("不用索引", index == null) { onIndex(null) }
+    IndexChoice("不用索引", none) { onIndex(null) }
     ranked.take(room).forEach { file ->
         IndexChoice(file.metadata.path, index?.metadata?.path == file.metadata.path) { onIndex(file) }
     }
@@ -217,7 +208,7 @@ private fun IndexChoices(voice: RepoVoice, voices: RepoVoices, index: ModelHubNe
 @Composable
 private fun IndexChoice(text: String, on: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
+        Modifier.fillMaxWidth().heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp).clip(WhaleRadius.Small)
             .clickable(role = Role.RadioButton, onClickLabel = "用这个", onClick = onClick)
             .semantics { stateDescription = if (on) "已选" else "未选" },
         verticalAlignment = Alignment.CenterVertically,

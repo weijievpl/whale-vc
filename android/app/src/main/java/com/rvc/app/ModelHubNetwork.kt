@@ -70,6 +70,12 @@ object ModelHubNetwork {
     ) {
         /** [files] 就是这个仓库里全部能导入的文件。 */
         val whole: Boolean get() = !truncated && !hidden && issues.isEmpty()
+
+        /** 哪些文件夹里可能还有没列出来的：有文件被挡下的，和列到一半断掉的那一个。 */
+        val holes: Set<String> get() = buildSet {
+            rejected.forEach { add(it.substringBeforeLast('/', "")) }
+            if (truncated) files.lastOrNull()?.let { add(it.metadata.path.substringBeforeLast('/', "")) }
+        }
     }
 
     /** 对方说没有这个地址。 */
