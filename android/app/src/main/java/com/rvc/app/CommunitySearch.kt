@@ -314,8 +314,14 @@ internal object CommunityCardText {
         if (card.needsAccount) add(CommunityTag("要登录才能下", CommunityHue.AMBER))
         if (card.locked) add(CommunityTag("加密，导入不了", CommunityHue.AMBER))
         else if (!card.usable) add(CommunityTag("没有能导入的文件", CommunityHue.AMBER))
-        (listOfNotNull(generation(card)) + CommunityWords.labels(card) + card.tags.mapNotNull { KINDS[it.lowercase(Locale.ROOT)] })
-            .distinct().take(MAX_KINDS).forEach { add(CommunityTag(it, CommunityHue.OLIVE)) }
+        val made = generation(card)
+        made?.let { add(CommunityTag(it, CommunityHue.OLIVE)) }
+        // 认得出是哪个角色的，写上全名的出处，就不用再写一遍「原神」这样的短名了。
+        val works = VoiceTitles(card).ofRepo().tags
+        addAll(works)
+        (CommunityWords.labels(card) + card.tags.mapNotNull { KINDS[it.lowercase(Locale.ROOT)] })
+            .distinct().filterNot { kind -> kind == made || works.any { kind in it.text } }
+            .take(if (made == null) MAX_KINDS else MAX_KINDS - 1).forEach { add(CommunityTag(it, CommunityHue.OLIVE)) }
         if (card.inside?.contains(ModelScopeCatalog.FileKind.ZIP) == true) add(CommunityTag("含 .zip", CommunityHue.VIOLET))
         if (card.downloads != null || card.likes != null) add(CommunityTag(stats(card), CommunityHue.SLATE))
         if (dated && card.updatedAtSec != null) add(CommunityTag(updated(card, zone), CommunityHue.ROSE))

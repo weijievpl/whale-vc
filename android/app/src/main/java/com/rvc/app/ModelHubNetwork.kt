@@ -373,9 +373,15 @@ object ModelHubNetwork {
         CommunitySource.HUGGINGFACE -> HuggingFaceCatalog.apiUrl(raw)
     }
 
-    private fun fileAddress(source: CommunitySource, raw: String): String? = when (source) {
+    internal fun fileAddress(source: CommunitySource, raw: String): String? = when (source) {
         CommunitySource.MODELSCOPE -> ModelScopeCatalog.validateUrl(raw)
         CommunitySource.HUGGINGFACE -> HuggingFaceCatalog.fileUrl(raw)
+    }
+
+    /** 照着仓库和路径就能写出来的下载地址；写不出合格的返回 null。 */
+    internal fun fileUrl(card: ModelScopeCatalog.ModelCard, path: String): String? = when (card.source) {
+        CommunitySource.MODELSCOPE -> ModelScopeCatalog.validateUrl(ModelScopeCatalog.fileUrl(card.namespace, card.name, path))
+        CommunitySource.HUGGINGFACE -> HuggingFaceCatalog.fileAt(card.namespace, card.name, path)
     }
 
     private fun requireAddress(checked: String?): String = checked ?: error("检测到不允许的URL/重定向目标")
@@ -627,7 +633,7 @@ object ModelHubNetwork {
             for (modelFile in parsed.files) {
                 if (!seen.add(modelFile.path)) continue
                 val hash = hashes[modelFile.path]
-                accepted += ModelScopeFile(modelFile, hash)
+                accepted += ModelScopeFile(modelFile.copy(sha256 = hash), hash)
                 if (hash == null) rejected += "${modelFile.path}（缺少可验证SHA-256，保留显示但禁用下载）"
             }
             offset = end

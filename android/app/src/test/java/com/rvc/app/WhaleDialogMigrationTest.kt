@@ -62,7 +62,6 @@ class WhaleDialogMigrationTest {
         val raw = files.filterValues { Regex("(?m)(window\\.Dialog\\(|^\\s*Dialog\\()").containsMatchIn(it) }.keys
         val allowed = setOf(
             "WhaleDialog.kt", // 统一骨架本身
-            "GlassRealModelScreen.kt", // ModelScope 文件列表（虚拟化长列表）
         )
         assertTrue("新弹窗请用 WhaleDialog / WhaleSheet：${raw - allowed}", allowed.containsAll(raw))
     }

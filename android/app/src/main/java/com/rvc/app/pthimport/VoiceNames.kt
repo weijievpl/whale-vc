@@ -42,9 +42,11 @@ internal object VoiceNames {
     fun checkpoint(path: String): Boolean = checkpoints.matches(path.substringAfterLast('/'))
 
     /** 每个模型的名字：文件名有意义就用它；叫 model.pth 之类的，往外找文件夹名，再不行用压缩包的名字。 */
-    fun plain(models: List<String>, packageName: String): List<String> = models.map { path ->
-        ((listOf(base(path)) + outward(path) + base(packageName)).firstOrNull { !isVague(it) } ?: base(path)).take(MAX_NAME)
-    }
+    fun plain(models: List<String>, packageName: String): List<String> = models.map { full(it, packageName).take(MAX_NAME) }
+
+    /** 同 [plain]，不截短，只拿来显示。 */
+    fun full(path: String, packageName: String): String =
+        (listOf(base(path)) + outward(path) + base(packageName)).firstOrNull { !isVague(it) } ?: base(path)
 
     /** 重名的加上原文件名或者文件夹名来区分，再不行就编号。比的是最后的角色名：「胡桃 v2」和「胡桃_v2」算同一个。 */
     fun unique(plain: List<String>, models: List<String>): List<String> {
@@ -86,13 +88,25 @@ internal object VoiceNames {
         return buildMap { pairs.forEachIndexed { i, mine -> if (mine.isNotEmpty()) put(models[i], indexes[mine.first()]) } }
     }
 
-    /** 和 [model] 同名的那一个索引（下标）：文件名一样，或去掉训练工具加的头尾以后一样。没有、或者分不出是哪一个时返回 null。 */
-    fun namesake(model: String, indexes: List<String>): Int? {
-        val voice = key(base(model))
-        val same = indexes.indices.filter { base(indexes[it]).equals(base(model), ignoreCase = true) }
-            .ifEmpty { indexes.indices.filter { voice.isNotEmpty() && keyOf(indexes[it]) == voice } }
-        val best = same.maxOfOrNull { grade(indexes[it]) }
-        return same.singleOrNull { grade(indexes[it]) == best }
+    /** 一堆索引按名字登记好，再一个个问「谁和这个模型同名」：几千个文件的仓库也不用两两去比。 */
+    class Namesakes(private val indexes: List<String>) {
+        private val byFile = indexes.indices.groupBy { base(indexes[it]).lowercase() }
+        private val byVoice = indexes.indices.groupBy { keyOf(indexes[it]) } - ""
+
+        /** 和 [model] 同名的那一个索引（下标）：文件名一样，或去掉训练工具加的头尾以后一样。没有、或者分不出是哪一个时返回 null。 */
+        fun of(model: String): Int? {
+            val same = byFile[base(model).lowercase()] ?: byVoice[key(base(model))] ?: return null
+            val best = same.maxOf { grade(indexes[it]) }
+            return same.singleOrNull { grade(indexes[it]) == best }
+        }
+    }
+
+    /** 给 [model] 手动挑索引时的先后（下标）：名字像的在前，一样像的离得近的在前。 */
+    fun ranked(model: String, indexes: List<String>): List<Int> {
+        val voice = key(full(model, ""))
+        val like = indexes.map { likeness(voice, model, it) }
+        val near = indexes.map { closeness(model, it) }
+        return indexes.indices.sortedWith(compareByDescending<Int> { like[it] }.thenByDescending { near[it] }.thenByDescending { grade(indexes[it]) })
     }
 
     private fun owners(index: String, models: List<String>, keys: List<String>, alike: List<Int>): List<Int> {

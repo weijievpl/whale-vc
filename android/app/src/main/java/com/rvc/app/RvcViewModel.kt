@@ -827,6 +827,12 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    /** 正在看的那个社区仓库：有哪些音色、选了哪个。 */
+    internal val repos by lazy {
+        val app = getApplication<Application>()
+        RepoBrowser(viewModelScope, RepoFileShelf({ File(app.cacheDir, "community_files") }), fetch = { ModelHubNetwork.listCommunityFiles(it) })
+    }
+
     /** 更新包的下载和安装，全应用就这一份：启动后的抽屉和设置里的「检查更新」都从这里走。 */
     internal val updates by lazy {
         val app = getApplication<Application>()
@@ -1438,17 +1444,22 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
      * 社区里打包成 .zip 的音色：下载核对完，走和本地压缩包同一条路——拆包、配索引、挨个转换。
      * 下载和安装是同一个任务，随时能取消，离开页面也不断。调用前必须已经让用户确认过许可。
      */
-    fun importCommunityZip(file: ModelHubNetwork.ModelScopeFile) {
+    fun importCommunityZip(card: ModelScopeCatalog.ModelCard, file: ModelHubNetwork.ModelScopeFile) {
         startImport("正在下载压缩包…") { task ->
             // 同一时刻只有一个导入，用固定的文件夹：上次中途被杀掉留下的，这次开头就清了。
             val dir = File(task.app.cacheDir, "modelzip")
             try {
                 endOfZip(task, "${file.metadata.source.name.lowercase()}/${file.metadata.name}".take(120), open = true) {
-                    val zip = ModelHubNetwork.downloadModelScopeArchive(
-                        file, dir,
-                        checkActive = { if (task.isCancelled()) throw PthImportCancelled() },
-                        onProgress = { done, total -> showProgress("正在下载压缩包…", ArchiveProgress.downloading(done, total)) },
-                    )
+                    val zip = try {
+                        ModelHubNetwork.downloadModelScopeArchive(
+                            file, dir,
+                            checkActive = { if (task.isCancelled()) throw PthImportCancelled() },
+                            onProgress = { done, total -> showProgress("正在下载压缩包…", ArchiveProgress.downloading(done, total)) },
+                        )
+                    } catch (e: Exception) {
+                        if (e !is PthImportCancelled) repos.forget(card)
+                        throw e
+                    }
                     installZip(task, Uri.fromFile(zip), file.metadata.name, { text, pct -> showProgress(text, ArchiveProgress.installing(pct)) }, local = zip)
                         .also { result -> runCatching { roleMetaStore.markCommunity(result.ids.filter { it != "shared" }) } }
                 }

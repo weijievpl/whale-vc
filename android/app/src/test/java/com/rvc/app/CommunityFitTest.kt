@@ -74,8 +74,8 @@ class CommunityFitTest {
     @Test fun aZipNeverTakesAnIndexFromOutside() {
         val files = list("派蒙/派蒙.zip", "派蒙/派蒙.pth", "派蒙/派蒙.index").files
         val (zip, pth, index) = files
-        assertNull(ModelScopeSelectionPolicy.uniqueSiblingIndex(zip, files, whole = true))
-        assertEquals(index, ModelScopeSelectionPolicy.uniqueSiblingIndex(pth, files, whole = true))
+        assertEquals(mapOf(pth.metadata.path to index), ModelScopeSelectionPolicy.siblingIndexes(files, whole = true))
+        assertNull(ModelScopeSelectionPolicy.siblingIndexes(listOf(zip, index), whole = true)[zip.metadata.path])
     }
 
     @Test fun voicesFromOneRepoGetTheirOwnNames() {

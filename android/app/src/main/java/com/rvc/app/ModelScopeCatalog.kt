@@ -305,8 +305,7 @@ object ModelScopeCatalog {
                 rejected += "$path (size缺失、无效或超过2GiB)"
                 continue
             }
-            val fallbackUrl = "https://modelscope.cn/models/${encodePath(namespace)}/${encodePath(repository)}/resolve/${encodePath(revision)}/${path.split('/').joinToString("/") { encodePath(it) }}"
-            val url = validateUrl(item.string("downloadUrl", "download_url", "DownloadUrl", "url", "Url") ?: fallbackUrl)
+            val url = validateUrl(item.string("downloadUrl", "download_url", "DownloadUrl", "url", "Url") ?: fileUrl(namespace, repository, path, revision))
             if (url == null) {
                 rejected += "$path (下载URL不安全)"
                 continue
@@ -318,6 +317,10 @@ object ModelScopeCatalog {
         }
         return FilesResult(files, rejected, emptyList())
     }
+
+    /** 对方没给地址时，照着路径写一个。 */
+    internal fun fileUrl(namespace: String, repository: String, path: String, revision: String = "master"): String =
+        "https://modelscope.cn/models/${encodePath(namespace)}/${encodePath(repository)}/resolve/${encodePath(revision)}/${path.split('/').joinToString("/") { encodePath(it) }}"
 
     /** Reject traversal, absolute, drive-prefixed, backslash and percent-encoded traversal paths. */
     fun normalizeSafePath(rawPath: String): String? = runCatching {

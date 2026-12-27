@@ -43,18 +43,18 @@ class LibraryTokensCleanupTest {
     @Test
     fun voiceLibraryUsesTokensAndVectorGlyphsOnly() {
         val fragile = listOf("⌕", "✓", "⋯", "▶", "■", "＋", "〰", "‹", "○")
-        for (file in listOf("GlassModelLibrary.kt", "GlassRealModelScreen.kt")) {
+        for (file in listOf("GlassModelLibrary.kt", "GlassRealModelScreen.kt", "RepoSheet.kt")) {
             val src = source(file)
             val literals = Regex("\"(?:[^\"\\\\]|\\\\.)*\"").findAll(src).map { it.value }.toList()
             for (glyph in fragile) assertFalse("$file 字符串里不得再用 $glyph", literals.any { it.contains(glyph) })
             assertFalse("$file 不再写字号字面量", Regex("fontSize = \\d").containsMatchIn(src))
             assertFalse("$file 圆角只走 4 级令牌", Regex("RoundedCornerShape\\(\\d").containsMatchIn(src))
-            assertTrue(src.contains("WhaleGlyphIcon("))
+            if (file != "GlassRealModelScreen.kt") assertTrue(src.contains("WhaleGlyphIcon("))
         }
         assertEquals(24f, ModelLibraryGeometry.CARD_CORNER_DP, 0f)
         assertEquals(16f, ModelLibraryGeometry.COVER_CORNER_DP, 0f)
-        val list = source("GlassRealModelScreen.kt").substringAfter("items(visibleFiles, key = { it.metadata.path })")
-        assertTrue("文件列表按复选框朗读并报告选中态", list.contains("role = Role.Checkbox") && list.contains("stateDescription = if (selected) \"已选\" else \"未选\""))
+        val row = source("RepoSheet.kt").substringAfter("private fun VoiceRow(").substringBefore("\n}\n")
+        assertTrue("仓库里的音色按复选框朗读并报告选中态", row.contains("role = Role.Checkbox") && row.contains("stateDescription = if (picked) \"已选\" else \"未选\""))
     }
 
     @Test

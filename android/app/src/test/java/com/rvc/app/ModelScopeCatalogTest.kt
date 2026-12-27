@@ -190,7 +190,7 @@ class ModelScopeCatalogTest {
             assertEquals("没有校验值就不让下载", sha(path), file.sha256)
         }
         val deep = files.single { it.metadata.path == "male_deep/model.pth" }
-        assertEquals("索引配同一个文件夹里的那份", "male_deep/model.index", ModelScopeSelectionPolicy.uniqueSiblingIndex(deep, files, whole = true)?.metadata?.path)
+        assertEquals("索引配同一个文件夹里的那份", "male_deep/model.index", ModelScopeSelectionPolicy.siblingIndexes(files, whole = true)[deep.metadata.path]?.metadata?.path)
     }
 
     @Test fun aPathListedTwiceShowsUpOnce() {

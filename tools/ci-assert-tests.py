@@ -245,7 +245,8 @@ import xml.etree.ElementTree as ET
 # T-152 PR 3：真折射底栏的启用条件、弯折范围、字和图标的清楚程度、水滴拉长与帧率无关
 # T-154：收藏文件 2 MiB 的边界、坏文件和超限文件找回、没存成退回原样、搜索缓存上限与去重、离开后不再弹出链接找到的仓库
 # T-156 PR1：底栏收窄、水滴按住时鼓出胶囊：鼓起后不越界、不把图标和字拉到边上、弹过头时磨法不乱、三席仍好点（+4）
-DEFAULT_MIN_TESTS = 2880
+# T-156 第二单：角色中文名、仓库音色合成、文件列表缓存、仓库抽屉状态机与前三名角标的真实逻辑；撤掉随 LatestRequestGate 一起删除的四条和一条源码字符串断言
+DEFAULT_MIN_TESTS = 2914
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

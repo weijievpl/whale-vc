@@ -1,0 +1,262 @@
+/*
+ * Copyright (C) 2026 WhaleVC contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+package com.rvc.app
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rvc.app.ui.design.WhaleGlyph
+import com.rvc.app.ui.design.WhaleGlyphIcon
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.Text
+
+/**
+ * 一个社区仓库的抽屉，占满大半屏：上面固定搜索和文件夹胶囊，中间一条条音色，底下浮着「下载并导入」。
+ * 自己读状态：在里面打字、挑选，后面的整页不跟着重组。
+ */
+@Composable
+internal fun RepoSheet(vm: RvcViewModel, onImport: () -> Unit) {
+    val repos = vm.repos
+    val view = repos.view.collectAsStateWithLifecycle().value ?: return
+    val plaza by vm.plaza.view.collectAsStateWithLifecycle()
+    val card = view.card
+    val context = LocalContext.current
+    val title = remember(card) { VoiceTitles(card).ofRepo().text }
+    WhaleSheet(
+        title = title,
+        subtitle = "${card.source.label} · ${card.author ?: card.namespace}",
+        onDismiss = repos::close,
+        doneLabel = "返回",
+        grouped = true,
+        actions = {
+            StarKey(plaza.isStarred(card), title) { vm.plaza.star(card) }
+            ModelActionPill("原页", onClick = { if (!RepoLinks.openPage(context, card)) vm.postNotice("没找到浏览器，打不开原页") })
+        },
+    ) {
+        val voices = view.voices
+        if (voices.all.size >= RepoVoices.MANY) ModelSearchField(view.typed, repos::type, "搜索角色、作品或文件名")
+        if (voices.folders.isNotEmpty()) {
+            ChoiceChips(
+                listOf("全部 ${voices.all.size}") + voices.folders.map { "${it.label} ${it.count}" },
+                voices.folders.indexOf(view.folder) + 1,
+                onClickLabel = { "只看$it" },
+            ) { repos.light(voices.folders.getOrNull(it - 1)) }
+        }
+        val shown = remember(voices, view.folder, view.typed) { voices.shown(view.folder, view.typed) }
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                // 最后一条也能从浮着的按钮上面完整露出来。
+                contentPadding = PaddingValues(bottom = (ModelLibraryGeometry.MINI_BAR_HEIGHT_DP + BusHomeGeometry.CARD_PADDING_DP).dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item(key = "about", contentType = "about") { AboutRepo(view, vm::postNotice) }
+                items(shown, key = { it.key }, contentType = { "voice" }) { voice ->
+                    val picked = view.picked?.key == voice.key
+                    VoiceRow(voice, picked, if (picked) view.index else voice.index, onPick = { repos.pick(voice) }) {
+                        PickedVoice(voice, voices, view.index, repos::useIndex, vm::postNotice)
+                    }
+                }
+                if (shown.isEmpty() && voices.all.isNotEmpty()) {
+                    item(key = "none", contentType = "none") { Text("没有对得上的，换个词试试。", color = GlassPalette.Ink2, fontSize = WhaleType.Caption) }
+                }
+            }
+            if (voices.all.isNotEmpty()) ImportBar(view, onImport, Modifier.align(Alignment.BottomCenter))
+        }
+    }
+}
+
+/** 作者怎么介绍的、多少人下过、什么许可，和下载前要知道的。 */
+@Composable
+private fun AboutRepo(view: RepoView, onSay: (String) -> Unit) {
+    val card = view.card
+    val context = LocalContext.current
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("${CommunityCardText.stats(card)} · ${CommunityCardText.updated(card)}", color = GlassPalette.Ink2, fontSize = WhaleType.Micro, style = WhaleType.Tabular)
+        val intro = remember(card) { CommunityCardText.intro(card) }
+        intro?.let { Text(it, color = GlassPalette.Ink2, fontSize = WhaleType.Callout, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+        if (intro != null && remember(card) { CommunityCardText.foreign(card) }) {
+            ModelActionPill("翻译简介", onClick = { if (!RepoLinks.translate(context, intro)) onSay("没找到能翻译的应用") })
+        }
+        Text("这是${card.source.label}上别人公开的模型，下载前请确认可以使用。${CommunityCardText.license(card)}", color = GlassPalette.WarnInk, fontSize = WhaleType.Micro)
+        if (card.needsAccount) Text(CommunityFit.NEEDS_ACCOUNT, color = GlassPalette.WarnInk, fontSize = WhaleType.Micro)
+        val said = if (view.loading) "正在读取文件列表…" else view.note
+        said?.let {
+            Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = if (view.loading) GlassPalette.Ink2 else GlassPalette.WarnInk, fontSize = WhaleType.Micro)
+        }
+    }
+}
+
+/** 一个音色一张卡：是谁、出自哪、什么参数、多大；原来的文件名写在最下面。选中后在 [more] 里展开细节。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VoiceRow(voice: RepoVoice, picked: Boolean, index: ModelHubNetwork.ModelScopeFile?, onPick: () -> Unit, more: @Composable () -> Unit) {
+    val shape = WhaleRadius.Medium
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(GlassPalette.libraryCardSurface())
+            .border(1.dp, if (picked) GlassPalette.primaryRim() else GlassPalette.libraryCardRim(), shape),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
+                .clickable(role = Role.Checkbox, onClickLabel = if (picked) "取消选择" else "选择", onClick = onPick)
+                .semantics { stateDescription = if (picked) "已选" else "未选" }
+                .padding(12.dp),
+        ) {
+            PickMark(picked, Modifier.padding(top = 2.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(voice.title.text, color = GlassPalette.Ink, fontSize = WhaleType.Body, fontWeight = FontWeight(700), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (voice.title.tags.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        voice.title.tags.forEach { HueTag(it.text, it.hue) }
+                    }
+                }
+                Row {
+                    Text(voice.size(index), color = GlassPalette.Ink2, fontSize = WhaleType.Micro, style = WhaleType.Tabular, maxLines = 1)
+                    Spacer(Modifier.width(8.dp))
+                    // 同名的靠它分清；没选中时只留一行，省掉前面的文件夹。
+                    Text(
+                        voice.key, Modifier.weight(1f), color = GlassPalette.Ink3, fontSize = WhaleType.Micro,
+                        maxLines = if (picked) 6 else 1, overflow = if (picked) TextOverflow.Ellipsis else TextOverflow.StartEllipsis,
+                    )
+                }
+                voice.doubt?.let { Text(it.note, color = GlassPalette.WarnInk, fontSize = WhaleType.Micro) }
+            }
+        }
+        if (picked) more()
+    }
+}
+
+@Composable
+private fun PickMark(on: Boolean, modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(18.dp).clip(CircleShape).border(1.4.dp, if (on) GlassPalette.Primary else GlassPalette.Ink3, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (on) WhaleGlyphIcon(WhaleGlyph.CHECK, tint = GlassPalette.Primary, size = 12.dp)
+    }
+}
+
+/** 选中的那张卡展开后：用哪个索引，不认识的名字去哪里查。 */
+@Composable
+private fun PickedVoice(
+    voice: RepoVoice,
+    voices: RepoVoices,
+    index: ModelHubNetwork.ModelScopeFile?,
+    onIndex: (ModelHubNetwork.ModelScopeFile?) -> Unit,
+    onSay: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val choices = voices.indexes.isNotEmpty() && voice.main.metadata.kind == ModelScopeCatalog.FileKind.PTH
+    var choosing by remember { mutableStateOf(false) }
+    if (!choices && voice.title.lookUp == null) return
+    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
+        if (choices) {
+            Text(index?.let { "索引 ${it.metadata.path}" } ?: "没配索引，不影响使用。", color = GlassPalette.Ink2, fontSize = WhaleType.Micro, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (choices) ModelActionPill(if (choosing) "收起" else if (index == null) "自己选索引" else "换索引", onClick = { choosing = !choosing })
+            voice.title.lookUp?.let { words -> ModelActionPill("搜一下是谁", onClick = { if (!RepoLinks.lookUp(context, words)) onSay("没找到浏览器，打不开网页") }) }
+        }
+        if (choices && choosing) IndexChoices(voice, voices, index, onIndex)
+    }
+}
+
+/** 像的排在前面，一次先列几个。 */
+@Composable
+private fun IndexChoices(voice: RepoVoice, voices: RepoVoices, index: ModelHubNetwork.ModelScopeFile?, onIndex: (ModelHubNetwork.ModelScopeFile?) -> Unit) {
+    val ranked by produceState(emptyList<ModelHubNetwork.ModelScopeFile>(), voice, voices) { value = withContext(Dispatchers.Default) { voices.indexesFor(voice) } }
+    var room by remember { mutableIntStateOf(FEW) }
+    IndexChoice("不用索引", index == null) { onIndex(null) }
+    ranked.take(room).forEach { file ->
+        IndexChoice(file.metadata.path, index?.metadata?.path == file.metadata.path) { onIndex(file) }
+    }
+    if (ranked.size > room) ModelActionPill("再多看几个", onClick = { room += MORE })
+}
+
+@Composable
+private fun IndexChoice(text: String, on: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = WhaleDialogPolicy.MIN_TOUCH_DP.dp)
+            .clickable(role = Role.RadioButton, onClickLabel = "用这个", onClick = onClick)
+            .semantics { stateDescription = if (on) "已选" else "未选" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PickMark(on)
+        Spacer(Modifier.width(12.dp))
+        Text(text, Modifier.weight(1f), color = GlassPalette.Ink2, fontSize = WhaleType.Micro, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** 浮在列表上面的一条：选了谁、多大，右边就是「下载并导入」。 */
+@Composable
+private fun ImportBar(view: RepoView, onImport: () -> Unit, modifier: Modifier) {
+    val shape = WhaleRadius.Large
+    val picked = view.picked
+    Row(
+        modifier.fillMaxWidth().heightIn(min = ModelLibraryGeometry.MINI_BAR_HEIGHT_DP.dp)
+            .materialShadow(12.dp, shape, GlassPalette.miniBarShadow())
+            .clip(shape)
+            .background(GlassPalette.miniBarBg())
+            .materialEdge(shape, rim = 1.dp)
+            .border(1.dp, GlassPalette.miniBarRim(), shape)
+            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(picked?.title?.text ?: "还没有选音色", color = GlassPalette.Ink, fontSize = WhaleType.Body, fontWeight = FontWeight(700), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                view.refusal ?: picked?.size(view.index) ?: "在上面点一个",
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                color = if (view.refusal != null) GlassPalette.WarnInk else GlassPalette.Ink2, fontSize = WhaleType.Micro, style = WhaleType.Tabular,
+                maxLines = 3, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        WhaleButton("下载并导入", onImport, style = WhaleButtonStyle.PRIMARY, enabled = picked != null)
+    }
+}
+
+/** 手动选索引时先列几个、一次再加几个。 */
+private const val FEW = 5
+private const val MORE = 10

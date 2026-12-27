@@ -1,0 +1,237 @@
+/*
+ * Copyright (C) 2026 WhaleVC contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+package com.rvc.app
+
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** 一个仓库的文件列表，[at] 是哪一刻问来的。 */
+internal data class RepoHeld(val result: ModelHubNetwork.ModelScopeFilesResult, val at: Long) {
+    /** 十分钟内的直接用；不然先摆出来，再悄悄问一遍新的。 */
+    fun fresh(now: Long): Boolean = now - at in 0 until PlazaHeld.FRESH_MS
+}
+
+/**
+ * 看过的仓库文件列表，存在缓存里（阻塞读写，在后台线程上调用），系统清缓存时没了也不要紧。
+ * 只存问全了的；一份最多 [ShelfFile.MAX_BYTES]，装不下就不存。读出来的路径、大小、原版记号和地址都重新检查，有一条不对就整份删掉重新问。
+ */
+internal class RepoFileShelf(private val folder: () -> File, private val now: () -> Long = System::currentTimeMillis) {
+
+    fun read(card: ModelScopeCatalog.ModelCard): RepoHeld? {
+        val file = fileOf(card)
+        if (!file.exists()) return null
+        val held = runCatching { ShelfFile.read(file)?.let { parse(it, card) } }.getOrNull()
+        if (held == null) file.delete()
+        return held
+    }
+
+    fun keep(card: ModelScopeCatalog.ModelCard, held: RepoHeld) {
+        val file = fileOf(card)
+        // 新的存不下，旧的也不能留着：下次拿出来就是过时的。
+        if (worth(held.result) && ShelfFile.write(file, json(card, held))) ShelfFile.trim(folder(), MAX_REPOS) else file.delete()
+    }
+
+    fun drop(card: ModelScopeCatalog.ModelCard) {
+        fileOf(card).delete()
+    }
+
+    private fun fileOf(card: ModelScopeCatalog.ModelCard) = File(folder(), ShelfFile.nameOf(card.key))
+    private fun worth(result: ModelHubNetwork.ModelScopeFilesResult) = result.issues.isEmpty() && result.files.isNotEmpty()
+
+    private fun json(card: ModelScopeCatalog.ModelCard, held: RepoHeld): ByteArray {
+        val files = held.result.files.map { file ->
+            val meta = file.metadata
+            JSONArray().put(meta.path).put(meta.sizeBytes).put(file.sha256.orEmpty())
+                // 地址照着路径就能写出来的，不占地方。
+                .apply { if (meta.downloadUrl != ModelHubNetwork.fileUrl(card, meta.path)) put(meta.downloadUrl) }
+        }
+        return JSONObject().put("repo", card.key).put("at", held.at).put("files", JSONArray(files))
+            .put("rejected", JSONArray(held.result.rejected)).put("others", JSONArray(held.result.others.toList()))
+            .put("truncated", held.result.truncated).put("hidden", held.result.hidden).put("limit", held.result.listLimit)
+            .toString().toByteArray(Charsets.UTF_8)
+    }
+
+    /** 有一处不对就抛出，由 [read] 整份删掉。 */
+    private fun parse(root: JSONObject, card: ModelScopeCatalog.ModelCard): RepoHeld? {
+        val at = root.getLong("at")
+        if (root.getString("repo") != card.key || now() - at !in 0 until PlazaShelf.EXPIRE_MS) return null
+        val files = root.getJSONArray("files").let { list -> (0 until list.length()).map { file(list.getJSONArray(it), card) } }
+        check(files.isNotEmpty() && files.distinctBy { it.metadata.path }.size == files.size)
+        val result = ModelHubNetwork.ModelScopeFilesResult(
+            files, texts(root.getJSONArray("rejected")), emptyList(), texts(root.getJSONArray("others")).toSet(),
+            truncated = root.getBoolean("truncated"), listLimit = root.getInt("limit"), hidden = root.getBoolean("hidden"),
+        )
+        return RepoHeld(result, at)
+    }
+
+    private fun file(item: JSONArray, card: ModelScopeCatalog.ModelCard): ModelHubNetwork.ModelScopeFile {
+        val path = item.getString(0)
+        val size = item.getLong(1)
+        val sha = item.getString(2).ifEmpty { null }
+        val url = if (item.length() > 3) item.getString(3) else checkNotNull(ModelHubNetwork.fileUrl(card, path))
+        check(ModelScopeCatalog.normalizeSafePath(path) == path && size in 1..ModelScopeCatalog.MAX_FILE_BYTES)
+        check(sha == null || SHA.matches(sha))
+        check(ModelHubNetwork.fileAddress(card.source, url) != null)
+        val kind = checkNotNull(ModelScopeCatalog.FileKind.of(path))
+        return ModelHubNetwork.ModelScopeFile(ModelScopeCatalog.ModelFile(path, path.substringAfterLast('/'), size, sha, kind, url, card.source), sha)
+    }
+
+    private fun texts(list: JSONArray): List<String> = (0 until list.length()).map(list::getString)
+
+    companion object {
+        const val MAX_REPOS = 12
+        private val SHA = Regex("[0-9a-f]{64}")
+    }
+}
+
+/** 正在看的那个仓库。 */
+internal data class RepoView(
+    val card: ModelScopeCatalog.ModelCard,
+    val voices: RepoVoices = RepoVoices.EMPTY,
+    val loading: Boolean = true,
+    /** 列表上面那句话：为什么是空的、少了什么；一切正常时为 null。 */
+    val note: String? = null,
+    val typed: String = "",
+    /** 点亮的文件夹胶囊，null 是「全部」。 */
+    val folder: RepoFolder? = null,
+    val picked: RepoVoice? = null,
+    /** 和 [picked] 一起下的索引：自动配好的，或者手动换的。 */
+    val index: ModelHubNetwork.ModelScopeFile? = null,
+    /** 点了「下载并导入」却不能下，为什么。 */
+    val refusal: String? = null,
+) {
+    /** 换上新问来的列表。人已经选好的不动；那个文件不在了，才取消。 */
+    fun renewed(next: RepoVoices, note: String?): RepoView {
+        val still = picked?.let { mine -> next.all.firstOrNull { it.key == mine.key } }
+        // 仓库里就一个音色，不用再点一下。
+        val only = next.all.singleOrNull()?.takeIf { picked == null && it.doubt?.blocks != true }
+        return copy(
+            voices = next, loading = false, note = note, picked = still ?: only,
+            index = if (still != null) next.indexes.firstOrNull { it.metadata.path == index?.metadata?.path } else only?.index,
+            folder = folder?.let { lit -> next.folders.firstOrNull { it.folder == lit.folder } },
+        )
+    }
+}
+
+/**
+ * 打开一个仓库、挑一个音色（纯 JVM）。跟着 ViewModel 走，屏幕转一下选好的还在。
+ *
+ * 看过的先摆上次的列表，十分钟以上的再悄悄问一遍新的换上去；没连上就还是那份。
+ * 只在 [scope] 那一个线程上改状态；读写手机里的文件在 [disk] 上，几千个文件名的整理在 [sorting] 上。
+ */
+internal class RepoBrowser(
+    private val scope: CoroutineScope,
+    private val shelf: RepoFileShelf,
+    private val fetch: suspend (ModelScopeCatalog.ModelCard) -> ModelHubNetwork.ModelScopeFilesResult,
+    private val now: () -> Long = System::currentTimeMillis,
+    private val disk: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
+    private val sorting: CoroutineDispatcher = Dispatchers.Default,
+) {
+    private class Sorted(val held: RepoHeld, val voices: RepoVoices)
+
+    private val _view = MutableStateFlow<RepoView?>(null)
+    val view: StateFlow<RepoView?> = _view.asStateFlow()
+
+    /** 正在读的那一个。打开别的、关掉，都先取消它：迟到的列表不会摆到别的仓库里。 */
+    private var job: Job? = null
+
+    private val recent: MutableMap<String, Sorted> = object : LinkedHashMap<String, Sorted>(8, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Sorted>): Boolean = size > KEEP
+    }
+
+    fun open(card: ModelScopeCatalog.ModelCard) {
+        job?.cancel()
+        _view.value = RepoView(card)
+        job = scope.launch {
+            val kept = recent[card.key] ?: withContext(disk) { shelf.read(card) }?.let { sort(card, it) }
+            if (kept != null) show(card, kept)
+            if (kept?.held?.fresh(now()) == true) return@launch
+            val got = ask(card)
+            when {
+                kept == null -> show(card, sort(card, got))
+                got.result.issues.isNotEmpty() -> _view.update { it?.copy(note = "这次没连上，先看上次的列表。") }
+                got.result == kept.held.result -> recent[card.key] = Sorted(got, kept.voices)
+                else -> show(card, sort(card, got))
+            }
+            if (got.result.issues.isEmpty()) withContext(disk) { shelf.keep(card, got) }
+        }
+    }
+
+    fun close() {
+        job?.cancel()
+        _view.value = null
+    }
+
+    fun type(text: String) = change { copy(typed = text) }
+    fun light(folder: RepoFolder?) = change { copy(folder = folder) }
+
+    /** 选中，连它配好的索引一起；再点一下是取消。 */
+    fun pick(voice: RepoVoice) = change {
+        val next = voice.takeIf { picked?.key != it.key }
+        copy(picked = next, index = next?.index, refusal = null)
+    }
+
+    /** 手动换一个索引，null 是不用。压缩包里的索引装的时候自己配，外面的不掺和。 */
+    fun useIndex(file: ModelHubNetwork.ModelScopeFile?) = change {
+        if (picked?.main?.metadata?.kind == ModelScopeCatalog.FileKind.PTH) copy(index = file, refusal = null) else this
+    }
+
+    /** 点了「下载并导入」。能下返回 true；不能下，把原因写在按钮旁边。 */
+    fun mayImport(): Boolean {
+        val at = _view.value ?: return false
+        val why = CommunityFit.refusal(at.card, at.picked?.main, at.index)
+        change { copy(refusal = why) }
+        return why == null
+    }
+
+    /** 没导成的，可能是作者换过文件：记着的列表不要了，下次重新问。 */
+    fun forget(card: ModelScopeCatalog.ModelCard) {
+        scope.launch {
+            recent.remove(card.key)
+            withContext(disk) { shelf.drop(card) }
+        }
+    }
+
+    private fun change(edit: RepoView.() -> RepoView) = _view.update { it?.edit() }
+
+    private suspend fun ask(card: ModelScopeCatalog.ModelCard): RepoHeld {
+        val result = try {
+            fetch(card)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (e: Exception) {
+            ModelHubNetwork.ModelScopeFilesResult(emptyList(), emptyList(), listOf(e.message ?: e.javaClass.simpleName))
+        }
+        currentCoroutineContext().ensureActive()
+        return RepoHeld(result, now())
+    }
+
+    private suspend fun sort(card: ModelScopeCatalog.ModelCard, held: RepoHeld): Sorted =
+        withContext(sorting) { Sorted(held, RepoVoices.of(held.result.files, held.result.whole, card)) }
+
+    private fun show(card: ModelScopeCatalog.ModelCard, sorted: Sorted) {
+        if (sorted.held.result.issues.isEmpty()) recent[card.key] = sorted
+        _view.update { it?.renewed(sorted.voices, CommunityFit.listNote(sorted.held.result)) }
+    }
+
+    companion object {
+        /** 内存里留几个仓库。 */
+        const val KEEP = 4
+    }
+}

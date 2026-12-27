@@ -70,6 +70,10 @@ internal object HuggingFaceCatalog {
 
     fun fileUrl(raw: String): String? = ModelScopeCatalog.httpsUrl(raw) { it in hosts.all || storage.matches(it) }
 
+    /** 仓库里一个文件的地址，写的是官网。 */
+    fun fileAt(owner: String, name: String, path: String): String =
+        "https://$HOME/${repoPath(owner, name)}/resolve/main/" + path.split('/').joinToString("/") { ModelScopeCatalog.encode(it) }
+
     /** 换成 [host] 上的同一个地址。 */
     fun onHost(url: String, host: String): String = "https://$host/" + url.removePrefix("https://$HOME/")
 
@@ -208,8 +212,7 @@ internal object HuggingFaceCatalog {
             }
             val hash = stored?.text("oid")?.lowercase(Locale.ROOT)?.takeIf(sha256::matches)
             if (hash == null) rejected += "$path（缺少可验证SHA-256，保留显示但禁用下载）"
-            val url = "https://$HOME/${repoPath(owner, name)}/resolve/main/" + raw.split('/').joinToString("/") { ModelScopeCatalog.encode(it) }
-            val file = ModelScopeCatalog.ModelFile(path, path.substringAfterLast('/'), size, hash, kind, url, CommunitySource.HUGGINGFACE)
+            val file = ModelScopeCatalog.ModelFile(path, path.substringAfterLast('/'), size, hash, kind, fileAt(owner, name, raw), CommunitySource.HUGGINGFACE)
             files += ModelHubNetwork.ModelScopeFile(file, hash)
         }
         return ModelHubNetwork.ModelScopeFilesResult(
