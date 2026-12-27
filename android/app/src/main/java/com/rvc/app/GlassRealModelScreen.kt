@@ -328,6 +328,7 @@ internal fun GlassRealModelScreen(
     LaunchedEffect(catalogView.entries, catalogView.lastOfficial, roles) { vm.linkBuiltinCatalog(catalogView.known) }
     LaunchedEffect(sourceTab) {
         showFilters = false
+        if (sourceTab != ModelSearchPolicy.COMMUNITY) plaza.leave()
         // 这一页会提前在后台搭好：真的打开之前，不联网也不读文件。
         lifecycleOwner.withStarted { }
         // 两个试机音色随安装包带着，先摆出来，不等网络。
@@ -344,9 +345,7 @@ internal fun GlassRealModelScreen(
         lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { if (place.tab == ModelSearchPolicy.COMMUNITY) plaza.freshen() }
     }
     LaunchedEffect(community.direct) {
-        val found = community.direct ?: return@LaunchedEffect
-        openModel(found)
-        plaza.directOpened()
+        if (community.direct != null) plaza.takeDirect()?.let(::openModel)
     }
     // 打开抽屉时再拉一次新；两个试机音色不等它。
     LaunchedEffect(showStarters) { if (showStarters) refreshBuiltInModels() }

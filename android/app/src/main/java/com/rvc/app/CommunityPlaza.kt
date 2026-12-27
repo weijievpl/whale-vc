@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** 搜索框右边那颗胶囊里选的：搜哪家（null 是两家一起）、怎么排、要不要藏起导入不了的。 */
@@ -30,6 +32,7 @@ internal data class PlazaPick(
 
     companion object {
         const val ALL = "全部"
+        const val HIDE = "隐藏明显不兼容的仓库"
     }
 }
 
@@ -110,6 +113,12 @@ internal class CommunityPlaza(
     private var words = ModelSearchPolicy.DEFAULT_COMMUNITY_QUERY
     private var warming: Job? = null
 
+    /** 正在找的那个链接，找到后要不要直接打开。中途去看别的了就不打开，免得突然弹出来。 */
+    private var opening = false
+
+    /** 收藏一个一个地存：前一个存成了还是撤回了，有了结果再轮到下一个。 */
+    private val starring = Mutex()
+
     private val held: MutableMap<PlazaQuery, PlazaHeld> = object : LinkedHashMap<PlazaQuery, PlazaHeld>(16, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<PlazaQuery, PlazaHeld>): Boolean = size > KEEP
     }
@@ -119,6 +128,11 @@ internal class CommunityPlaza(
         val (stars, first) = withContext(disk) { shelf.stars() to shelf.list(PlazaQuery.FIRST) }
         _view.update { it.copy(stars = stars) }
         if (first != null && PlazaQuery.FIRST !in held) held[PlazaQuery.FIRST] = first
+        if (!shelf.starsWhole) {
+            notice(if (stars.isEmpty()) "以前的收藏读不出来，原来的文件给你留着" else "收藏的文件坏过，找回了 ${stars.size} 个，原来的文件也留着")
+            // 找回来的重新存好，下次就不用再找；存不成也没关系，原来那份还在。
+            if (stars.isNotEmpty()) withContext(disk) { shelf.keepStars(stars) }
+        }
     }.also { warming = it }
 
     /** 切到社区广场。头一次自动搜一遍；打了新词还没搜，就替他搜了；不然还是刚才那份。 */
@@ -171,28 +185,43 @@ internal class CommunityPlaza(
         }
     }
 
-    fun openStars(open: Boolean) = _view.update { it.copy(starsOpen = open) }
+    fun openStars(open: Boolean) {
+        if (open) leave()
+        _view.update { it.copy(starsOpen = open) }
+    }
 
-    /** 收藏或取消。已经存的那份还没读出来时，等读完再改，不会把以前收藏的冲掉。 */
+    /** 不看搜索结果了：贴的链接就算后来找到了，也只摆在列表里，不再替他打开。 */
+    fun leave() {
+        opening = false
+        _view.update { it.copy(direct = null) }
+    }
+
+    /** 收藏或取消。已经存的那份还没读出来时，等读完再改，不会把以前收藏的冲掉。没存成就退回原样。 */
     fun star(card: ModelScopeCatalog.ModelCard) {
         val ready = warmUp()
         scope.launch {
             ready.join()
-            val before = _view.value.stars
-            val next = if (before.any { it.key == card.key }) before.filterNot { it.key == card.key } else (listOf(card) + before)
-            if (next.size > PlazaShelf.MAX_STARS) return@launch notice("最多收藏 ${PlazaShelf.MAX_STARS} 个，先取消几个不用的")
-            _view.update { it.copy(stars = next) }
-            if (!withContext(disk) { shelf.keepStars(next) }) notice("收藏没能存下来，手机空间可能不够")
+            starring.withLock {
+                val before = _view.value.stars
+                val next = if (before.any { it.key == card.key }) before.filterNot { it.key == card.key } else (listOf(card) + before)
+                if (next.size > PlazaShelf.MAX_STARS) return@launch notice("最多收藏 ${PlazaShelf.MAX_STARS} 个，先取消几个不用的")
+                _view.update { it.copy(stars = next) }
+                if (!withContext(disk) { shelf.keepStars(next) }) {
+                    _view.update { it.copy(stars = before) }
+                    notice("收藏没能存下来，手机空间可能不够")
+                }
+            }
         }
     }
 
-    /** 页面已经打开 [PlazaView.direct] 了。 */
-    fun directOpened() = _view.update { it.copy(direct = null) }
+    /** 页面来拿该直接打开的那一个，只给一次；这中间不想看了的，拿到的是 null。 */
+    fun takeDirect(): ModelScopeCatalog.ModelCard? = _view.value.direct.also { leave() }
 
     /** 上一次的不要了，从头开始。 */
     private fun begin() {
         job?.cancel()
         shown = null
+        opening = false
         _view.update { it.copy(results = CommunityResults(), searching = false, loadingMore = false, error = null, old = false, direct = null) }
     }
 
@@ -264,6 +293,7 @@ internal class CommunityPlaza(
         val repoId = "${repo.namespace}/${repo.name}"
         // 接着去换排序、换来源的话，按这个名字搜。
         words = repo.name
+        opening = true
         _view.update { it.copy(searching = true) }
         job = scope.launch {
             val found = CommunityResults.find(repo.link?.let(::listOf) ?: _view.value.pick.sources, repoId) { source -> look(source, repo.namespace, repo.name) }
@@ -272,7 +302,7 @@ internal class CommunityPlaza(
             if (found.cards.isEmpty() && found.issues.isEmpty() && repo.link == null) return@launch searchInstead(repoId)
             _view.update {
                 it.copy(
-                    results = found, searching = false, direct = found.cards.singleOrNull(),
+                    results = found, searching = false, direct = found.cards.singleOrNull()?.takeIf { opening },
                     error = if (found.cards.isNotEmpty()) null else CommunityCardText.trouble(found) ?: "没有这个仓库，可能已经删除，或没有公开。",
                 )
             }

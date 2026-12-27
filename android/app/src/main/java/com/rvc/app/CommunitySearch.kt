@@ -281,7 +281,7 @@ internal object CommunityCardText {
 
     /** 藏起来的有几个、为什么；没有这样的为 null。 */
     fun hidden(view: PlazaView): String? =
-        if (view.hidden > 0) "${if (view.cards.isEmpty()) "搜到的" else "另有"} ${view.hidden} 个没列出来：标题写着加密，或者里面没有能导入的文件。想看可以在筛选里打开。" else null
+        if (view.hidden > 0) "${if (view.cards.isEmpty()) "搜到的" else "另有"} ${view.hidden} 个没列出来：标题写着加密，或者里面没有能导入的文件。想看就在筛选里关掉「${PlazaPick.HIDE}」。" else null
 
     /** 简介是外文的，才给「翻译简介」：几乎没有中文，又不是只有一两个词。 */
     fun foreign(card: ModelScopeCatalog.ModelCard): Boolean {

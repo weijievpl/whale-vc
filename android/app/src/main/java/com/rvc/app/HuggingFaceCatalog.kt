@@ -65,6 +65,9 @@ internal object HuggingFaceCatalog {
 
     fun apiUrl(raw: String): String? = ModelScopeCatalog.httpsUrl(raw) { it in hosts.all }
 
+    /** 仓库的网页，写的是官网地址。 */
+    fun repoPage(owner: String, name: String): String = "https://$HOME/${repoPath(owner, name)}"
+
     fun fileUrl(raw: String): String? = ModelScopeCatalog.httpsUrl(raw) { it in hosts.all || storage.matches(it) }
 
     /** 换成 [host] 上的同一个地址。 */
@@ -123,7 +126,7 @@ internal object HuggingFaceCatalog {
             // 带冒号的是「语言、数据集、许可」这类登记项，不是作者写的标签。
             tags = tags.filterNot { ':' in it }.take(100),
             license = tags.firstOrNull { it.startsWith("license:") }?.removePrefix("license:")?.trim()?.takeIf { it.isNotEmpty() },
-            modelUrl = "https://$HOME/${repoPath(owner, name)}",
+            modelUrl = repoPage(owner, name),
             updatedAtSec = item.text("lastModified")?.let { runCatching { Instant.parse(it).epochSecond }.getOrNull() }?.takeIf { it > 0L },
             avatarUrl = AuthorFacePolicy.lookup(owner),
             source = CommunitySource.HUGGINGFACE,

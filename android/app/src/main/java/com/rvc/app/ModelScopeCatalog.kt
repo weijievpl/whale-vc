@@ -82,8 +82,8 @@ object ModelScopeCatalog {
         /** 两家可能有同名的仓库，认的时候要连着是哪一家。 */
         val key: String get() = "$source:$repoId"
 
-        /** 标题里写明是加密的：得用作者自己的软件打开，鲸变导入不了。 */
-        val locked: Boolean get() = "加密" in name || displayName?.contains("加密") == true
+        /** 标题里写明是加密的：得用作者自己的软件打开，鲸变导入不了。写着「未加密」「不加密」的不算。 */
+        val locked: Boolean get() = LOCKED.containsMatchIn(name) || displayName?.let(LOCKED::containsMatchIn) == true
 
         /** 看起来能导入。只有明摆着不行的才算不行：写着加密，列出来的文件里没有，或者小得装不下一个音色。 */
         val usable: Boolean
@@ -195,6 +195,9 @@ object ModelScopeCatalog {
         return readCard(root.objectValue("data") ?: root).card
     }
 
+    /** 仓库的网页。 */
+    fun repoPage(namespace: String, repository: String): String = "https://modelscope.cn/models/${encodePath(namespace)}/${encodePath(repository)}"
+
     /** Public repo file listing endpoint. Namespace/repository/revision are single path segments. */
     fun repoFilesUrl(namespace: String, repository: String, revision: String = "master"): String {
         require(isSafeSegment(namespace) && isSafeSegment(repository) && isSafeRevision(revision)) {
@@ -245,7 +248,7 @@ object ModelScopeCatalog {
             !isSafeSegment(actualNamespace) || !isSafeSegment(repoName)
         ) return ReadCard(null, "缺少安全的模型仓库标识")
         val modelUrl = validateUrl(item.string("url", "modelUrl", "model_url", "repoUrl", "repo_url")
-            ?: "https://modelscope.cn/models/${encodePath(actualNamespace)}/${encodePath(repoName)}")
+            ?: repoPage(actualNamespace, repoName))
             ?: return ReadCard(null, "（$actualNamespace/$repoName）的模型地址不安全")
         val tags = item.arrayValue("tags", "labels", "tasks")?.let(::stringList).orEmpty()
         // 组织名下的仓库，作者就是这个组织；CreatedBy 只是替它上传的那个账号。
@@ -337,6 +340,9 @@ object ModelScopeCatalog {
 
     fun isAllowedUrl(rawUrl: String): Boolean = validateUrl(rawUrl) != null
     fun isAllowedApiUrl(rawUrl: String): Boolean = validateUrl(rawUrl)?.let { URI(it).host?.lowercase(Locale.ROOT) in apiHosts } == true
+
+    /** 「加密」前面没有「不」「没」「解除」这一类字。 */
+    private val LOCKED = Regex("(?<![未不无非没免去])(?<!没有|不是|不用|不需|不需要|无需|不再|未经|取消|解除)加密")
 
     internal fun isSafeSegment(value: String): Boolean = value.isNotBlank() && value.length <= 128 &&
         value != "." && value != ".." && value.none { it == '/' || it == '\\' || it == '\u0000' } &&
