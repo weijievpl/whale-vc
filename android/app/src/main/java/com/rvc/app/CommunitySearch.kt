@@ -11,6 +11,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** 社区卡片用的低饱和色，取值在 [GlassPalette.communityInk]。 */
 enum class CommunityHue { SLATE, TEAL, AMBER, VIOLET, ROSE, OLIVE }
@@ -18,33 +20,45 @@ enum class CommunityHue { SLATE, TEAL, AMBER, VIOLET, ROSE, OLIVE }
 /** 音色是从哪家搜来的，写在卡片右上角。 */
 enum class CommunitySource(val label: String, val hue: CommunityHue) {
     MODELSCOPE("魔搭", CommunityHue.VIOLET),
+    HUGGINGFACE("HuggingFace", CommunityHue.TEAL),
 }
 
 /**
  * 搜索框下面那排常用词。都是中性的类别，不指名任何作者、角色或仓库。
  *
- * 只拿「女声」去搜，出来的几乎全是把文字念出来的模型，所以真正去问的是 [asked] 里那几句，都带着 RVC；
- * 上传的人起名有中有英，几句的结果合在一起。
+ * 只拿「女声」去搜，出来的几乎全是把文字念出来的模型，所以真正去问的是 [asked] 里那几句，都带着 RVC。
+ * 魔搭上起名有中有英，几句的结果合在一起；HuggingFace 上的名字几乎都是英文，中文去问一个也没有。
  */
-enum class CommunityTopic(val label: String, val word: String, val asked: List<String>) {
-    ALL("全部 RVC", ModelSearchPolicy.DEFAULT_COMMUNITY_QUERY, listOf(ModelSearchPolicy.DEFAULT_COMMUNITY_QUERY)),
-    FEMALE("女声", "女声", listOf("RVC 女声", "rvc female", "rvc girl")),
-    MALE("男声", "男声", listOf("RVC 男声", "rvc male", "rvc boy")),
-    ANIME("动漫", "动漫", listOf("RVC 动漫", "rvc anime", "RVC 角色")),
-    GAME("游戏", "游戏", listOf("RVC 游戏", "rvc game", "RVC 角色")),
-    SINGING("唱歌", "唱歌", listOf("RVC 唱歌", "rvc sing", "RVC 演唱")),
+enum class CommunityTopic(val label: String, val word: String, private val onModelScope: List<String>, private val onHuggingFace: List<String>) {
+    ALL("全部 RVC", ModelSearchPolicy.DEFAULT_COMMUNITY_QUERY, listOf(ModelSearchPolicy.DEFAULT_COMMUNITY_QUERY), listOf(ModelSearchPolicy.DEFAULT_COMMUNITY_QUERY)),
+    FEMALE("女声", "女声", listOf("RVC 女声", "rvc female", "rvc girl"), listOf("rvc female", "rvc girl")),
+    MALE("男声", "男声", listOf("RVC 男声", "rvc male", "rvc boy"), listOf("rvc male", "rvc boy")),
+    ANIME("动漫", "动漫", listOf("RVC 动漫", "rvc anime", "RVC 角色"), listOf("rvc anime", "rvc character")),
+    GAME("游戏", "游戏", listOf("RVC 游戏", "rvc game", "RVC 角色"), listOf("rvc game")),
+    SINGING("唱歌", "唱歌", listOf("RVC 唱歌", "rvc sing", "RVC 演唱"), listOf("rvc sing", "rvc song")),
     ;
+
+    /** 向这一家真正去问的几句。 */
+    fun asked(source: CommunitySource): List<String> = when (source) {
+        CommunitySource.MODELSCOPE -> onModelScope
+        CommunitySource.HUGGINGFACE -> onHuggingFace
+    }
 
     companion object {
         fun of(words: String?): CommunityTopic? = entries.firstOrNull { it.word.equals(words?.trim(), ignoreCase = true) }
 
-        /** 搜这几个字要问哪几句。自己打的「女声」和点胶囊是一回事；别的词原样去搜。 */
-        fun phrases(words: String): List<String> = of(words)?.asked ?: listOf(words)
+        /** 搜这几个字要向哪几家问哪几句。自己打的「女声」和点胶囊是一回事；别的词原样去搜。 */
+        fun lanes(words: String, sources: List<CommunitySource>): List<CommunityLane> = sources.flatMap { source ->
+            (of(words)?.asked(source) ?: listOf(words)).map { CommunityLane(source, it) }
+        }
     }
 }
 
-/** 一路搜索：拿哪句话去问。 */
-data class CommunityLane(val phrase: String)
+/** 一路搜索：向哪一家问哪句话。 */
+data class CommunityLane(val source: CommunitySource, val phrase: String)
+
+/** 问一次：哪一路、第几页。[cursor] 是对方上一页给的记号，按页码翻的没有。 */
+data class CommunityAsk(val lane: CommunityLane, val page: Int, val cursor: String? = null)
 
 /** 几路搜索合成的一份结果（纯 JVM）。哪一路没答上来只算它自己的，不耽误别的。 */
 data class CommunityResults(
@@ -52,53 +66,94 @@ data class CommunityResults(
     val lanes: Map<CommunityLane, CommunityPage> = emptyMap(),
     /** 最近一次没答上来的那几路，和对方的原话。 */
     val issues: Map<CommunityLane, String> = emptyMap(),
+    /** 还在等哪几家。只有先交出来的那一半结果里有。 */
+    val waiting: Set<CommunitySource> = emptySet(),
 ) {
     /** 接下来该问哪几路的第几页：还没问过的、后面还有的、上次没答上来的。 */
-    val due: List<Pair<CommunityLane, Int>>
-        get() = lanes.filter { (lane, got) -> got.page == 0 || got.more || lane in issues }.map { (lane, got) -> lane to got.page + 1 }
+    val due: List<CommunityAsk>
+        get() = lanes.filter { (lane, got) -> got.page == 0 || got.more || lane in issues }.map { (lane, got) -> CommunityAsk(lane, got.page + 1, got.cursor) }
 
     val more: Boolean get() = due.isNotEmpty()
 
     /** 往后翻过页。只有一页的不用特意说到底了。 */
     val turned: Boolean get() = lanes.values.any { it.page > 1 }
 
+    /** 里面没有能导入的文件、没列出来的仓库数。 */
+    val skipped: Int get() = lanes.values.sumOf { it.skipped }
+
     /** 一共多少个；几路合着搜、后面还有时说不准，为 null。 */
     val total: Long? get() = lanes.values.singleOrNull()?.total ?: if (more) null else cards.size.toLong()
 
-    /** 该问的几路同时去问，都有了结果再一起接上。[search] 抛出的算那一路没答上来。 */
+    /**
+     * 该问的几路同时去问，按 [sort] 合成一批接上。[search] 抛出的算那一路没答上来。
+     *
+     * 等了 [patienceMs] 还有没答的，就不让它拖着大家：已经有的先从 [early] 交出去，剩下的到了再接在后面。
+     */
     suspend fun next(
         sort: ModelScopeCatalog.SortBy,
-        search: suspend (CommunityLane, Int) -> ModelScopeCatalog.SearchResult,
+        patienceMs: Long = PATIENCE_MS,
+        early: (CommunityResults) -> Unit = {},
+        search: suspend (CommunityAsk) -> ModelScopeCatalog.SearchResult,
     ): CommunityResults = coroutineScope {
-        val answers = due.map { (lane, page) ->
-            async {
-                lane to try {
-                    search(lane, page)
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (e: Exception) {
-                    ModelScopeCatalog.SearchResult(emptyList(), listOf(e.message ?: e.javaClass.simpleName))
-                }
-            }
+        val answers = due.associate { ask ->
+            ask.lane to async { attempt { search(ask) }.getOrElse { ModelScopeCatalog.SearchResult(emptyList(), listOf(it.message ?: it.javaClass.simpleName)) } }
         }
-        plus(answers.awaitAll().toMap(), sort)
+        withTimeoutOrNull(patienceMs) { answers.values.awaitAll() }
+        var got = this@CommunityResults
+        var left = answers
+        while (left.isNotEmpty()) {
+            val (done, open) = left.entries.partition { it.value.isCompleted }
+            if (done.isNotEmpty()) got = got.plus(done.associate { it.key to it.value.await() }, sort)
+            left = open.associate { it.key to it.value }
+            if (left.isEmpty()) break
+            // 一张新卡片都没有时不必交：页面上还是「正在搜索」。
+            if (got.cards.size > cards.size) early(got.copy(waiting = left.keys.map { it.source }.toSet()))
+            select<Unit> { left.values.forEach { answer -> answer.onJoin { } } }
+        }
+        got
     }
 
     /** 新的一批接在后面，已经摆出来的不挪位置。几路搜到同一个仓库，只留先来的。 */
     fun plus(batch: Map<CommunityLane, ModelScopeCatalog.SearchResult>, sort: ModelScopeCatalog.SortBy): CommunityResults {
         val (failed, answered) = batch.entries.partition { it.value.failed }
         return CommunityResults(
-            cards = (cards + merge(answered.map { it.value.models }, sort)).distinctBy { it.source to it.repoId },
+            cards = (cards + merge(answered.map { it.value.models }, sort)).distinctBy { it.key },
             lanes = lanes + answered.associate { (lane, result) -> lane to (lanes[lane] ?: CommunityPage()).plus(result) },
             issues = issues - batch.keys + failed.associate { (lane, result) -> lane to result.issues.first() },
         )
     }
 
     companion object {
-        fun of(phrases: List<String>) = CommunityResults(lanes = phrases.associate { CommunityLane(it) to CommunityPage() })
+        /** 一家等这么久还没答，就先把别家的摆出来。 */
+        const val PATIENCE_MS = 2_500L
 
-        /** 指名道姓找到的一个仓库，没有下一页。 */
-        fun single(card: ModelScopeCatalog.ModelCard?) = CommunityResults(cards = listOfNotNull(card))
+        fun of(lanes: List<CommunityLane>) = CommunityResults(lanes = lanes.associateWith { CommunityPage() })
+
+        /**
+         * 指名道姓找一个仓库，几家同时问，没有下一页。[look] 返回 null 是这一家没有，抛出的是没答上来：两回事，分开记。
+         * 两家都有同名仓库时都列出来，让用户自己认。
+         */
+        suspend fun find(
+            sources: List<CommunitySource>,
+            repoId: String,
+            look: suspend (CommunitySource) -> ModelScopeCatalog.ModelCard?,
+        ): CommunityResults = coroutineScope {
+            val answers = sources.map { source -> async { source to attempt { look(source) } } }.awaitAll()
+            CommunityResults(
+                cards = answers.mapNotNull { (_, found) -> found.getOrNull() },
+                issues = answers.mapNotNull { (source, found) ->
+                    found.exceptionOrNull()?.let { CommunityLane(source, repoId) to (it.message ?: it.javaClass.simpleName) }
+                }.toMap(),
+            )
+        }
+
+        private suspend fun <T> attempt(ask: suspend () -> T): Result<T> = try {
+            Result.success(ask())
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
 
         /**
          * 每一路自己都排好了：每次从几路的头上挑最靠前的一个，合成一列，不打乱任何一路自己的先后。
@@ -136,6 +191,9 @@ data class CommunityPage(
     /** 一共搜到多少个；对方没说时为 null。 */
     val total: Long? = null,
     val more: Boolean = false,
+    /** 下一页的记号；按页码翻的没有。 */
+    val cursor: String? = null,
+    val skipped: Int = 0,
 ) {
     /**
      * 接上下一页。翻页期间榜单会变，同一个仓库可能又出现一次，只留先来的。
@@ -145,10 +203,16 @@ data class CommunityPage(
         val now = page + 1
         val all = result.total ?: total
         return CommunityPage(
-            cards = (cards + result.models).distinctBy { it.repoId },
+            cards = (cards + result.models).distinctBy { it.key },
             page = now,
             total = all,
-            more = result.received > 0 && now < LAST_PAGE && if (all != null) now.toLong() * pageSize < all else result.received >= pageSize,
+            more = result.received > 0 && now < LAST_PAGE && when {
+                result.last != null -> !result.last
+                all != null -> now.toLong() * pageSize < all
+                else -> result.received >= pageSize
+            },
+            cursor = result.next,
+            skipped = skipped + result.skipped,
         )
     }
 
@@ -176,10 +240,22 @@ internal object CommunityCardText {
         return when {
             searching && results.cards.isEmpty() -> "正在搜索…"
             results.cards.isEmpty() -> if (results.issues.isEmpty()) "没有搜到" else "这次没搜成"
+            results.waiting.isNotEmpty() -> "先列出 ${results.cards.size} 个，还在等${names(results.waiting)}"
             total != null -> "共 $total 个搜索结果"
             else -> "先列出 ${results.cards.size} 个，往下还有"
         }
     }
+
+    /** 哪一家没答上来、为什么；都答了为 null。 */
+    fun trouble(results: CommunityResults): String? = results.issues.entries.groupBy { it.key.source }.toSortedMap()
+        .map { (source, said) -> "${names(setOf(source))}没搜成：${PlainWords.reason(said.first().value)}" }
+        .joinToString("\n").ifEmpty { null }
+
+    /** 没列出来的有几个；没有这样的为 null。 */
+    fun skipped(results: CommunityResults): String? =
+        results.skipped.takeIf { it > 0 }?.let { "另有 $it 个仓库里没有能导入的文件，没有列出来。" }
+
+    private fun names(sources: Set<CommunitySource>): String = sources.sorted().joinToString("和") { "「${it.label}」" }
 
     /** 简介压成一段平常的字：去掉网页标签、Markdown 记号和换行。没写，或者只是把名字抄了一遍，返回 null。 */
     fun intro(card: ModelScopeCatalog.ModelCard): String? {
@@ -191,10 +267,11 @@ internal object CommunityCardText {
         return plain.take(INTRO_LIMIT).takeIf { it.isNotEmpty() && it != card.name && it != card.displayName }
     }
 
-    /** 小标签：是什么、多少人下过、多少人收藏、什么时候更新、什么许可。 */
+    /** 小标签：能不能下、是什么、多少人下过、多少人收藏、什么时候更新、什么许可。 */
     fun tags(card: ModelScopeCatalog.ModelCard, zone: ZoneId = ZoneId.systemDefault()): List<CommunityTag> = buildList {
+        if (card.needsAccount) add(CommunityTag("要登录才能下", CommunityHue.AMBER))
         card.tags.mapNotNull { KINDS[it.lowercase(Locale.ROOT)] }.distinct().take(2).forEach { add(CommunityTag(it, CommunityHue.OLIVE)) }
-        card.downloads?.let { add(CommunityTag("下载 ${count(it)}", CommunityHue.SLATE)) }
+        downloads(card)?.let { add(CommunityTag(it, CommunityHue.SLATE)) }
         card.likes?.let { add(CommunityTag("收藏 ${count(it)}", CommunityHue.ROSE)) }
         if (card.updatedAtSec != null) add(CommunityTag(updated(card, zone), CommunityHue.SLATE))
         val said = card.license?.trim().orEmpty()
@@ -212,8 +289,13 @@ internal object CommunityCardText {
         else -> String.format(Locale.ROOT, "%.1f", n / 1_000 / 10.0).removeSuffix(".0") + " 万"
     }
 
+    /** 魔搭给的是一共下载了多少次，HuggingFace 给的是最近 30 天的，写清楚，免得拿来直接比。 */
+    private fun downloads(card: ModelScopeCatalog.ModelCard): String? = card.downloads?.let {
+        (if (card.source == CommunitySource.HUGGINGFACE) "近 30 天下载 " else "下载 ") + count(it)
+    }
+
     fun stats(card: ModelScopeCatalog.ModelCard): String =
-        listOfNotNull(card.downloads?.let { "下载 ${count(it)}" }, card.likes?.let { "收藏 ${count(it)}" }).joinToString(" · ").ifEmpty { "没有下载数据" }
+        listOfNotNull(downloads(card), card.likes?.let { "收藏 ${count(it)}" }).joinToString(" · ").ifEmpty { "没有下载数据" }
 
     fun updated(card: ModelScopeCatalog.ModelCard, zone: ZoneId = ZoneId.systemDefault()): String =
         card.updatedAtSec?.let { "${Instant.ofEpochSecond(it).atZone(zone).toLocalDate()} 更新" } ?: "更新时间没写明"

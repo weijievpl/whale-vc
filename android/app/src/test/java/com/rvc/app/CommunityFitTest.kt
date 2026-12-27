@@ -107,6 +107,20 @@ class CommunityFitTest {
         assertNull(doubt("sovits.index"))
     }
 
+    @Test fun nothingUnverifiableOrUndownloadableGetsPastTheButton() {
+        val repo = card("a")
+        val good = list(listOf(entry("a.pth", hash = "a".repeat(64)), entry("a.index", hash = "b".repeat(64)))).files
+        val bare = list(listOf(entry("a.pth", hash = "123"), entry("a.index", hash = "123"))).files
+        assertNull(CommunityFit.refusal(repo, good[0], good[1]))
+        assertNull(CommunityFit.refusal(repo, good[0], null))
+        assertEquals("请先选一个 .pth 或 .zip 文件", CommunityFit.refusal(repo, null, good[1]))
+        assertEquals("这个文件无法确认是不是原版，不能下载", CommunityFit.refusal(repo, bare[0], null))
+        assertEquals("这个 .index 无法确认是不是原版，不能下载", CommunityFit.refusal(repo, good[0], bare[1]))
+        assertEquals("要登录的先说，别让人白挑一遍", CommunityFit.NEEDS_ACCOUNT, CommunityFit.refusal(repo.copy(needsAccount = true), null, null))
+        val checkpoint = list(listOf(entry("G_2333333.pth", hash = "a".repeat(64)))).files.single()
+        assertEquals(doubt("G_2333333.pth")!!.note, CommunityFit.refusal(repo, checkpoint, null))
+    }
+
     // ---- 列表上面那句话 ----
 
     @Test fun anEmptyListSaysWhatIsInThere() {
@@ -122,7 +136,8 @@ class CommunityFitTest {
         fun many(count: Int) = list(List(count) { entry("v$it/a.pth", 1) })
         val cut = many(ModelHubNetwork.SERVER_LIST_LIMIT)
         assertEquals(3_000, cut.files.size)
-        assertEquals("这个仓库太大，魔搭只给出前 3000 个文件，后面的这里看不到", CommunityFit.listNote(cut))
+        assertEquals("这个仓库太大，只列得出前 3000 个文件，后面的这里看不到", CommunityFit.listNote(cut))
+        assertEquals("这个仓库太大，只列得出前 10000 个文件，后面的这里看不到", CommunityFit.listNote(cut.copy(listLimit = 10_000)))
         assertNull(CommunityFit.listNote(many(ModelHubNetwork.SERVER_LIST_LIMIT - 1)))
     }
 

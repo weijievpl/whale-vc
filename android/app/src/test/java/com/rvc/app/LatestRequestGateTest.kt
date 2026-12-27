@@ -36,7 +36,7 @@ class LatestRequestGateTest {
         val open = src.substringAfter("fun openModel(").substringBefore("LaunchedEffect(")
         assertTrue(open.contains("detailJob?.cancel()"))
         assertTrue(open.contains("val token = detailGate.begin()"))
-        assertTrue(open.contains("if (!detailGate.isCurrent(token) || detailModel?.repoId != model.repoId) return@launch"))
+        assertTrue(open.contains("if (!detailGate.isCurrent(token) || detailModel != model) return@launch"))
         assertTrue(open.indexOf("detailGate.isCurrent(token)") < open.indexOf("modelFiles = result.files"))
         assertTrue(src.contains("detailGate.invalidate(); detailJob?.cancel()"))
     }

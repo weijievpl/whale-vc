@@ -40,10 +40,12 @@ object ModelHubNetwork {
     /** 实测：再大的仓库，魔搭的文件列表也只给这么多条，也没有下一页。 */
     const val SERVER_LIST_LIMIT = 3_000
     private const val CONNECT_TIMEOUT_MS = 7_000
+    private const val MIRRORED_CONNECT_TIMEOUT_MS = 4_000
     private const val READ_TIMEOUT_MS = 10_000
     private const val MAX_REDIRECTS = 5
     private const val SHA256 = "^[0-9a-fA-F]{64}$"
 
+    /** 社区仓库里的一个文件。名字是只有魔搭时起的，现在两家共用，是哪家的看 [ModelScopeCatalog.ModelFile.source]。 */
     data class ModelScopeFile(
         val metadata: ModelScopeCatalog.ModelFile,
         /** Null when the public API omitted a verifiable SHA-256. Such a file cannot be downloaded. */
@@ -56,12 +58,16 @@ object ModelHubNetwork {
         val issues: List<String>,
         /** 列表里另外那些文件的扩展名（小写）。没有能导入的文件时，靠它说清楚这里面装的是什么。 */
         val others: Set<String> = emptySet(),
-        /** 仓库太大，列表不全。 */
+        /** 仓库太大，列表不全，只有前 [listLimit] 个。 */
         val truncated: Boolean = false,
+        val listLimit: Int = SERVER_LIST_LIMIT,
     )
 
     /** 对方说没有这个地址。 */
-    private class NotFound : java.io.IOException("ModelScope请求失败（HTTP 404）")
+    private class NotFound : java.io.IOException("请求失败（HTTP 404）")
+
+    /** 对方给的内容太长，没有读完。 */
+    private class TooLong(limit: Int) : java.io.IOException("JSON超过${limit / 1024 / 1024} MiB上限")
 
     data class Progress(
         val stage: String,
@@ -79,7 +85,8 @@ object ModelHubNetwork {
 
     data class ImportResult(val imported: ImportedRole?, val error: String?)
 
-    private data class HttpText(val body: String, val finalUrl: String, val status: Int)
+    /** [link] 是响应头里的翻页地址，只有 HuggingFace 会给。 */
+    private data class HttpText(val body: String, val link: String?)
 
     /** Fetches a parsed GitHub universal catalog from the caller's URL or the configured default. */
     suspend fun fetchGitHubCatalog(
@@ -95,29 +102,56 @@ object ModelHubNetwork {
         GitHubVoiceCatalogClient.fetchCustom(url)
     }
 
-    /** 搜一页公开模型，每页 [SEARCH_PAGE_SIZE] 个。排序交给魔搭，这里不改顺序也不加推荐。 */
-    suspend fun searchModelScope(
-        query: String,
-        sort: ModelScopeCatalog.SortBy = ModelScopeCatalog.SortBy.DOWNLOADS,
-        page: Int = 1,
-    ): ModelScopeCatalog.SearchResult = withContext(Dispatchers.IO) {
-        val request = ModelScopeCatalog.searchRequest(query, page, SEARCH_PAGE_SIZE, sort)
-        val response = requestBoundedText(
-            startUrl = request.url,
-            method = "PUT",
-            jsonBody = request.jsonBody,
-        )
-        ModelScopeCatalog.parseSearchResponse(response.body)
+    /** 搜一页公开模型，每页 [SEARCH_PAGE_SIZE] 个。排序交给对方，这里不改顺序也不加推荐。 */
+    internal suspend fun searchCommunity(ask: CommunityAsk, sort: ModelScopeCatalog.SortBy): ModelScopeCatalog.SearchResult = withContext(Dispatchers.IO) {
+        when (ask.lane.source) {
+            CommunitySource.MODELSCOPE -> {
+                val request = ModelScopeCatalog.searchRequest(ask.lane.phrase, ask.page, SEARCH_PAGE_SIZE, sort)
+                ModelScopeCatalog.parseSearchResponse(requestBoundedText(request.url, method = "PUT", jsonBody = request.jsonBody).body)
+            }
+            CommunitySource.HUGGINGFACE -> onHuggingFace { host ->
+                fun url(withFiles: Boolean) = HuggingFaceCatalog.searchUrl(host, ask.lane.phrase, sort, ask.cursor, withFiles)
+                val response = try {
+                    requestBoundedText(url(withFiles = true), CommunitySource.HUGGINGFACE, maxBytes = HuggingFaceCatalog.SEARCH_BYTES)
+                } catch (_: TooLong) {
+                    requestBoundedText(url(withFiles = false), CommunitySource.HUGGINGFACE)
+                }
+                // 没读懂的（比如网关塞了一张网页）也算这个地址没答上来，换镜像再问。
+                HuggingFaceCatalog.parseSearch(response.body, response.link).also { check(!it.failed) { it.issues.first() } }
+            }
+        }
     }
 
     /** 直接找一个仓库；没有或没公开时返回 null。 */
-    suspend fun findModelScopeRepo(namespace: String, name: String): ModelScopeCatalog.ModelCard? = withContext(Dispatchers.IO) {
+    suspend fun findCommunityRepo(source: CommunitySource, namespace: String, name: String): ModelScopeCatalog.ModelCard? = withContext(Dispatchers.IO) {
         try {
-            val body = fetchModelScopeJson(ModelScopeCatalog.repoInfoUrl(namespace, name)).body
-            ModelScopeCatalog.parseRepoInfo(body) ?: error("ModelScope仓库信息JSON无效")
+            when (source) {
+                CommunitySource.MODELSCOPE ->
+                    ModelScopeCatalog.parseRepoInfo(fetchModelScopeJson(ModelScopeCatalog.repoInfoUrl(namespace, name)).body)
+                        ?: error("ModelScope仓库信息JSON无效")
+                CommunitySource.HUGGINGFACE -> onHuggingFace { host ->
+                    HuggingFaceCatalog.parseRepo(requestBoundedText(HuggingFaceCatalog.repoUrl(host, namespace, name), source).body)
+                        ?: error("HuggingFace仓库信息JSON无效")
+                }
+            }
         } catch (_: NotFound) {
             null
         }
+    }
+
+    /** 官网问不通就问镜像。对方明确说没有的，换个地址也一样。 */
+    private suspend inline fun <T> onHuggingFace(request: (host: String) -> T): T = HuggingFaceCatalog.hosts.ask({ it !is NotFound }, request)
+
+    private suspend fun listHuggingFaceFiles(owner: String, name: String): ModelScopeFilesResult = onHuggingFace { host ->
+        val entries = ArrayList<JSONObject>()
+        var cursor: String? = null
+        do {
+            val page = requestBoundedText(HuggingFaceCatalog.treeUrl(host, owner, name, cursor), CommunitySource.HUGGINGFACE)
+            val array = JSONArray(page.body)
+            for (i in 0 until array.length()) array.optJSONObject(i)?.let { entries += it }
+            cursor = HuggingFaceCatalog.nextCursor(page.link)
+        } while (cursor != null && entries.size < MAX_RECURSIVE_FILE_ENTRIES)
+        HuggingFaceCatalog.readTree(entries.take(MAX_RECURSIVE_FILE_ENTRIES), owner, name, complete = cursor == null)
     }
 
     /**
@@ -135,9 +169,11 @@ object ModelHubNetwork {
         parseModelScopeFilesBounded(response.body, card.namespace, card.name, revision)
     }
 
-    /** Stable UI adapter overload retaining the search-result model card. */
-    suspend fun listModelScopeFiles(model: ModelScopeCatalog.ModelCard): ModelScopeFilesResult =
-        listModelScopeFiles(model, revision = "master")
+    /** 一张卡片背后的文件列表。 */
+    suspend fun listCommunityFiles(model: ModelScopeCatalog.ModelCard): ModelScopeFilesResult = when (model.source) {
+        CommunitySource.MODELSCOPE -> listModelScopeFiles(model, revision = "master")
+        CommunitySource.HUGGINGFACE -> withContext(Dispatchers.IO) { listHuggingFaceFiles(model.namespace, model.name) }
+    }
 
     /** Repository-oriented API for callers that only retain namespace and repository name. */
     suspend fun listModelScopeFiles(namespace: String, repository: String): ModelScopeCatalog.FilesResult =
@@ -205,10 +241,9 @@ object ModelHubNetwork {
             }
 
             progress("正在下载音色…", 0L, pth.metadata.sizeBytes)
-            downloadModelScopeFile(
-                rawUrl = pth.metadata.downloadUrl,
+            downloadCommunityFile(
+                file = pth.metadata,
                 dest = pthFile,
-                expectedSize = pth.metadata.sizeBytes,
                 expectedSha256 = requireNotNull(pth.sha256) { "这个文件无法确认是不是原版，为了安全没有下载" },
                 checkActive = ::cancellationCheck,
                 // 不是 RVC 的模型，看开头就知道，不用等几十 MB 下完。
@@ -218,10 +253,9 @@ object ModelHubNetwork {
 
             if (index != null && indexFile != null) {
                 progress("正在下载索引…", 0L, index.metadata.sizeBytes)
-                downloadModelScopeFile(
-                    rawUrl = index.metadata.downloadUrl,
+                downloadCommunityFile(
+                    file = index.metadata,
                     dest = indexFile,
-                    expectedSize = index.metadata.sizeBytes,
                     expectedSha256 = requireNotNull(index.sha256) { "这个文件无法确认是不是原版，为了安全没有下载" },
                     checkActive = ::cancellationCheck,
                     onProgress = { done, total -> progress("正在下载索引…", done, total) },
@@ -300,10 +334,9 @@ object ModelHubNetwork {
         check(dir.isDirectory || dir.mkdirs()) { "没能创建临时文件夹" }
         require(dir.usableSpace == 0L || dir.usableSpace > file.metadata.sizeBytes) { PthImportErrors.ERR_NO_DISK }
         val zip = File(dir, "voice.zip")
-        downloadModelScopeFile(
-            rawUrl = file.metadata.downloadUrl,
+        downloadCommunityFile(
+            file = file.metadata,
             dest = zip,
-            expectedSize = file.metadata.sizeBytes,
             expectedSha256 = requireNotNull(file.sha256),
             checkActive = checkActive,
             onProgress = onProgress,
@@ -318,7 +351,7 @@ object ModelHubNetwork {
         if (file.metadata.sizeBytes !in 1..ModelScopeCatalog.MAX_FILE_BYTES) {
             return "${file.metadata.name} 太大或大小不对，不能下载"
         }
-        if (ModelScopeCatalog.validateUrl(file.metadata.downloadUrl) == null) {
+        if (fileAddress(file.metadata.source, file.metadata.downloadUrl) == null) {
             return "${file.metadata.name} 的下载地址有问题，不能下载"
         }
         return null
@@ -329,17 +362,32 @@ object ModelHubNetwork {
         return requestBoundedText(safeStart)
     }
 
-    /** HTTP reader with explicit redirects; every hop must remain on the exact ModelScope host allowlist. */
+    /** 接口地址只能在各家自己的主机上，文件还可以跳去它们放大文件的子域名。不认识的返回 null。 */
+    private fun apiAddress(source: CommunitySource, raw: String): String? = when (source) {
+        CommunitySource.MODELSCOPE -> raw.takeIf(ModelScopeCatalog::isAllowedApiUrl)?.let(ModelScopeCatalog::validateUrl)
+        CommunitySource.HUGGINGFACE -> HuggingFaceCatalog.apiUrl(raw)
+    }
+
+    private fun fileAddress(source: CommunitySource, raw: String): String? = when (source) {
+        CommunitySource.MODELSCOPE -> ModelScopeCatalog.validateUrl(raw)
+        CommunitySource.HUGGINGFACE -> HuggingFaceCatalog.fileUrl(raw)
+    }
+
+    private fun requireAddress(checked: String?): String = checked ?: error("检测到不允许的URL/重定向目标")
+
+    /** HTTP reader with explicit redirects; every hop must remain on the exact host allowlist of [source]. */
     private suspend fun requestBoundedText(
         startUrl: String,
+        source: CommunitySource = CommunitySource.MODELSCOPE,
         method: String = "GET",
         jsonBody: String? = null,
+        maxBytes: Int = MAX_JSON_BYTES,
     ): HttpText {
-        var current = requireAllowedModelScopeApiUrl(startUrl)
+        var current = requireAddress(apiAddress(source, startUrl))
         repeat(MAX_REDIRECTS + 1) { hop ->
             currentCoroutineContext().ensureActive()
             val connection = (URL(current).openConnection() as HttpURLConnection).apply {
-                connectTimeout = CONNECT_TIMEOUT_MS
+                connectTimeout = connectTimeoutMs(source)
                 readTimeout = READ_TIMEOUT_MS
                 instanceFollowRedirects = false
                 requestMethod = method
@@ -358,26 +406,31 @@ object ModelHubNetwork {
                 }
                 val code = connection.responseCode
                 if (code in 300..399) {
-                    val location = connection.getHeaderField("Location") ?: error("ModelScope重定向缺少Location")
-                    require(hop < MAX_REDIRECTS) { "ModelScope重定向次数超限" }
+                    val location = connection.getHeaderField("Location") ?: error("${source.label}重定向缺少Location")
+                    require(hop < MAX_REDIRECTS) { "${source.label}重定向次数超限" }
                     val next = URL(URL(current), location).toString()
-                    current = requireAllowedModelScopeApiUrl(next)
+                    current = requireAddress(apiAddress(source, next))
                 } else {
-                    if (code == HttpURLConnection.HTTP_NOT_FOUND) throw NotFound()
-                    require(code in 200..299) { "ModelScope请求失败（HTTP $code）" }
-                    val body = readBounded(connection, MAX_JSON_BYTES)
-                    return HttpText(body.toString(Charsets.UTF_8), current, code)
+                    // HuggingFace 上没有的仓库，没登录时回的是 401。
+                    val missing = code == HttpURLConnection.HTTP_NOT_FOUND || source == CommunitySource.HUGGINGFACE && code == HttpURLConnection.HTTP_UNAUTHORIZED
+                    if (missing) throw NotFound()
+                    require(code in 200..299) { "${source.label}请求失败（HTTP $code）" }
+                    val body = readBounded(connection, maxBytes)
+                    return HttpText(body.toString(Charsets.UTF_8), connection.getHeaderField("Link"))
                 }
             } finally {
                 connection.disconnect()
             }
         }
-        error("ModelScope重定向次数超限")
+        error("${source.label}重定向次数超限")
     }
+
+    /** 官网连不上还有镜像，不用等满。 */
+    private fun connectTimeoutMs(source: CommunitySource): Int = if (source == CommunitySource.HUGGINGFACE) MIRRORED_CONNECT_TIMEOUT_MS else CONNECT_TIMEOUT_MS
 
     private suspend fun readBounded(connection: HttpURLConnection, maxBytes: Int): ByteArray {
         val declared = connection.contentLengthLong
-        require(declared < 0L || declared <= maxBytes) { "ModelScope JSON超过2 MiB上限" }
+        if (declared > maxBytes) throw TooLong(maxBytes)
         val output = ByteArrayOutputStream(minOf(maxBytes, maxOf(1024, declared.coerceAtLeast(0L).toInt())))
         val buffer = ByteArray(8 * 1024)
         var total = 0
@@ -387,15 +440,38 @@ object ModelHubNetwork {
                 val count = input.read(buffer)
                 if (count < 0) break
                 total += count
-                require(total <= maxBytes) { "ModelScope JSON超过2 MiB上限" }
+                if (total > maxBytes) throw TooLong(maxBytes)
                 output.write(buffer, 0, count)
             }
         }
         return output.toByteArray()
     }
 
-    /** Bounded one-file transfer: every redirect stays on ModelScope HTTPS and bytes/hash are checked. */
-    private fun downloadModelScopeFile(
+    /** 下载一个文件，大小和内容都对才算数。HuggingFace 官网一个字节都没给时换镜像；收了一半断掉的不换，免得白下两遍。 */
+    private fun downloadCommunityFile(
+        file: ModelScopeCatalog.ModelFile,
+        dest: File,
+        expectedSha256: String,
+        checkActive: () -> Unit,
+        inspect: (ByteArray) -> Unit = {},
+        onProgress: (Long, Long?) -> Unit,
+    ) {
+        if (file.source != CommunitySource.HUGGINGFACE) {
+            return downloadOneFile(file.source, file.downloadUrl, dest, file.sizeBytes, expectedSha256, checkActive, inspect, onProgress)
+        }
+        var started = false
+        HuggingFaceCatalog.hosts.ask({ !started }) { host ->
+            downloadOneFile(
+                file.source, HuggingFaceCatalog.onHost(file.downloadUrl, host), dest, file.sizeBytes, expectedSha256, checkActive,
+                inspect = { head -> started = true; inspect(head) },
+                onProgress = { done, total -> started = true; onProgress(done, total) },
+            )
+        }
+    }
+
+    /** Bounded one-file transfer: every redirect stays on the allowed HTTPS hosts of [source] and bytes/hash are checked. */
+    private fun downloadOneFile(
+        source: CommunitySource,
         rawUrl: String,
         dest: File,
         expectedSize: Long,
@@ -407,7 +483,7 @@ object ModelHubNetwork {
     ) {
         require(expectedSize in 1..ModelScopeCatalog.MAX_FILE_BYTES) { "模型文件大小超出 2 GiB 上限" }
         require(Regex(SHA256).matches(expectedSha256)) { "模型文件 SHA-256 无效" }
-        var current = requireAllowedModelScopeUrl(rawUrl)
+        var current = requireAddress(fileAddress(source, rawUrl))
         var connection: HttpURLConnection? = null
         val part = File(dest.parentFile, dest.name + ".download.part")
         part.delete()
@@ -415,7 +491,7 @@ object ModelHubNetwork {
             repeat(MAX_REDIRECTS + 1) { hop ->
                 checkActive()
                 val response = (URL(current).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = CONNECT_TIMEOUT_MS
+                    connectTimeout = connectTimeoutMs(source)
                     readTimeout = READ_TIMEOUT_MS
                     instanceFollowRedirects = false
                     requestMethod = "GET"
@@ -427,7 +503,7 @@ object ModelHubNetwork {
                 if (code in 300..399) {
                     val location = response.getHeaderField("Location") ?: error("模型下载重定向缺少Location")
                     require(hop < MAX_REDIRECTS) { "模型下载重定向次数超限" }
-                    current = requireAllowedModelScopeUrl(URL(current).toURI().resolve(location).toString())
+                    current = requireAddress(fileAddress(source, URL(current).toURI().resolve(location).toString()))
                     response.disconnect()
                     connection = null
                 } else {
@@ -475,20 +551,6 @@ object ModelHubNetwork {
             connection?.disconnect()
             part.delete()
         }
-    }
-
-    private fun requireAllowedModelScopeUrl(raw: String): String {
-        val safe = ModelScopeCatalog.validateUrl(raw) ?: error("检测到不允许的ModelScope URL/重定向目标")
-        require(ModelScopeCatalog.isAllowedDownloadUrl(safe)) { "ModelScope下载URL主机不在白名单内" }
-        return safe
-    }
-
-    private fun requireAllowedModelScopeApiUrl(raw: String): String {
-        val safe = requireAllowedModelScopeUrl(raw)
-        require(ModelScopeCatalog.isAllowedApiUrl(safe)) {
-            "ModelScope API重定向目标必须留在官网主机"
-        }
-        return safe
     }
 
     internal fun parseModelScopeFilesBounded(

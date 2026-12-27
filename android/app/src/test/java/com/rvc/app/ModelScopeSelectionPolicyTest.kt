@@ -29,4 +29,32 @@ class ModelScopeSelectionPolicyTest {
         assertNull(ModelScopeSelectionPolicy.uniqueSiblingIndex(pth, listOf(pth, other)))
         assertNull(ModelScopeSelectionPolicy.uniqueSiblingIndex(pth, listOf(pth, first, second)))
     }
+
+    /** 选中 [pick] 时自动勾上的索引；[names] 都在同一个文件夹里。 */
+    private fun chosen(pick: String, vararg names: String): String? {
+        val files = names.map { file(it, ModelScopeCatalog.FileKind.of(it)!!) }
+        return ModelScopeSelectionPolicy.uniqueSiblingIndex(files.single { it.metadata.path == pick }, files)?.metadata?.path
+    }
+
+    @Test fun anotherVoicesIndexIsNeverTickedForYou() {
+        assertNull("只有一个索引，但它是 Y 的", chosen("X.pth", "X.pth", "Y.pth", "Y.index"))
+        assertEquals("Y.index", chosen("Y.pth", "X.pth", "Y.pth", "Y.index"))
+        assertNull("两个模型、一个看不出是谁的索引，留给用户自己选", chosen("X.pth", "X.pth", "Y.pth", "added.index"))
+        assertNull("两个只有编号的模型", chosen("model_e100.pth", "model_e100.pth", "model_e200.pth", "added_IVF256_Flat_nprobe_1.index"))
+        assertNull(chosen("丽莎.pth", "丽莎.pth", "丽莎2.pth", "added_IVF256_Flat_nprobe_1_丽莎2_v2.index"))
+    }
+
+    @Test fun theOnlyIndexBesideTheOnlyModelIsTakenWhateverItIsCalled() {
+        assertEquals("added_IVF1024_Flat_nprobe_1.index", chosen("feiyu.pth", "feiyu.pth", "added_IVF1024_Flat_nprobe_1.index"))
+        assertEquals("压缩包不算模型", "a.index", chosen("x.pth", "x.pth", "x.zip", "a.index"))
+    }
+
+    @Test fun namesAreComparedWithoutWhatTheTrainerAdds() {
+        val mixed = arrayOf("Alice_e200_s3000.pth", "Bob.pth", "added_IVF512_Flat_nprobe_1_Alice_v2.index", "added_IVF256_Flat_nprobe_1_Bob_v2.index")
+        assertEquals(mixed[2], chosen("Alice_e200_s3000.pth", *mixed))
+        assertEquals(mixed[3], chosen("Bob.pth", *mixed))
+        assertEquals("同一份索引的两个阶段，用最后那份", "added_IVF9_Flat_nprobe_1_Bob.index", chosen("Bob.pth", "Bob.pth", "Eve.pth", "trained_IVF9_Flat_nprobe_1_Bob.index", "added_IVF9_Flat_nprobe_1_Bob.index"))
+        assertEquals("名字一字不差的优先", "Bob.index", chosen("Bob.pth", "Bob.pth", "Eve.pth", "Bob.index", "added_IVF9_Flat_nprobe_1_Bob.index"))
+        assertNull("两份都像、分不出来", chosen("Bob.pth", "Bob.pth", "Eve.pth", "added_IVF9_Flat_nprobe_1_Bob.index", "added_IVF8_Flat_nprobe_1_Bob.index"))
+    }
 }

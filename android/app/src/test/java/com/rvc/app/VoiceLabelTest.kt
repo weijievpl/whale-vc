@@ -21,7 +21,7 @@ class VoiceLabelTest {
 
     @Test fun nothingIsGuessedWhenNothingIsKnown() {
         assertEquals("本地导入", VoiceLabel.line(emptySet(), Origin.LOCAL))
-        assertEquals("日文 · 魔搭导入", VoiceLabel.line(setOf("日文"), Origin.COMMUNITY))
+        assertEquals("日文 · 社区导入", VoiceLabel.line(setOf("日文"), Origin.COMMUNITY))
         assertEquals("女声", VoiceLabel.line(setOf("女"), null))
         assertEquals("", VoiceLabel.line(setOf("角色"), null))
     }
@@ -39,7 +39,7 @@ class VoiceLabelTest {
         assertEquals(Origin.LOCAL, VoiceLabel.originOf("x", null, community = false))
     }
 
-    /** 从魔搭导入的要记得住：重开应用、改标签、切换使用都不丢；删掉再从手机导入同名的，就是本地导入。 */
+    /** 从社区导入的要记得住：重开应用、改标签、切换使用都不丢；删掉再从手机导入同名的，就是本地导入。 */
     @Test fun communityVoicesAreRemembered() {
         val dir = Files.createTempDirectory("community").toFile()
         try {

@@ -59,14 +59,14 @@ object StarterVoices {
     }
 }
 
-/** 音色卡片上的那行小标签：是什么声音、从哪来。全站只有这一处写法，内置的、魔搭来的、自己导入的长得一样。 */
+/** 音色卡片上的那行小标签：是什么声音、从哪来。全站只有这一处写法，试机的、社区来的、自己导入的长得一样。 */
 internal object VoiceLabel {
     enum class Origin(val text: String) {
         STARTER("试机音色"),
         OFFICIAL("官方下载"),
         CUSTOM("自定义源"),
         SOURCE("音色源"),
-        COMMUNITY("魔搭导入"),
+        COMMUNITY("社区导入"),
         STORAGE("手机存储"),
         LOCAL("本地导入"),
     }
