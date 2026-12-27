@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -103,6 +104,8 @@ internal fun ModelSearchField(
     hint: String,
     modifier: Modifier = Modifier,
     onSearch: (() -> Unit)? = null,
+    /** 打了新词还没搜：框里右边露出「搜索」。 */
+    unsent: Boolean = false,
 ) {
     val shape = WhaleRadius.Medium
     BasicTextField(
@@ -122,8 +125,16 @@ internal fun ModelSearchField(
                 WhaleGlyphIcon(WhaleGlyph.SEARCH, tint = GlassPalette.Ink3, size = 16.dp)
                 Spacer(Modifier.width(8.dp))
                 Box(Modifier.weight(1f)) {
-                    if (value.isEmpty()) Text(hint, Modifier.clearAndSetSemantics { }, color = GlassPalette.Ink3, fontSize = WhaleType.Callout, maxLines = 1)
+                    if (value.isEmpty()) Text(hint, Modifier.clearAndSetSemantics { }, color = GlassPalette.Ink3, fontSize = WhaleType.Callout, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     inner()
+                }
+                if (unsent && onSearch != null) {
+                    Box(
+                        Modifier.size(G.TOUCH_TARGET_DP.dp).clickable(role = Role.Button, onClickLabel = "搜索", onClick = onSearch),
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
+                        Text("搜索", color = GlassPalette.PrimaryInk, fontSize = WhaleType.Callout, fontWeight = FontWeight(700), maxLines = 1)
+                    }
                 }
             }
         },
@@ -137,9 +148,15 @@ internal fun ModelFilterChips(selected: LibraryFilter, onSelect: (LibraryFilter)
     ChoiceChips(filters.map { it.label }, filters.indexOf(selected), onClickLabel = { "筛选$it" }) { onSelect(filters[it]) }
 }
 
-/** 一排横向滑动的胶囊，选中的那颗换柔底；[selected] 不在范围内时一颗都不亮。 */
+/** 一排横向滑动的胶囊，选中的那颗换柔底；[selected] 不在范围内时一颗都不亮。[firstGlyph] 画在第一颗的字前面。 */
 @Composable
-internal fun ChoiceChips(labels: List<String>, selected: Int, onClickLabel: (String) -> String, onSelect: (Int) -> Unit) {
+internal fun ChoiceChips(
+    labels: List<String>,
+    selected: Int,
+    onClickLabel: (String) -> String,
+    firstGlyph: WhaleGlyph? = null,
+    onSelect: (Int) -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -154,15 +171,19 @@ internal fun ChoiceChips(labels: List<String>, selected: Int, onClickLabel: (Str
                     .semantics { this.selected = active },
                 contentAlignment = Alignment.Center,
             ) {
-                Box(
+                val ink = if (active) GlassPalette.filterChipSelectedInk() else GlassPalette.Ink2
+                Row(
                     Modifier.clip(shape)
                         .background(if (active) GlassPalette.filterChipSelectedBg() else GlassPalette.filterChipBg())
                         .border(1.dp, if (active) GlassPalette.filterChipSelectedRim() else GlassPalette.filterChipRim(), shape)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    if (index == 0 && firstGlyph != null) WhaleGlyphIcon(firstGlyph, tint = ink, size = 12.dp)
                     Text(
                         label,
-                        color = if (active) GlassPalette.filterChipSelectedInk() else GlassPalette.Ink2,
+                        color = ink,
                         fontSize = WhaleType.Caption,
                         fontWeight = if (active) FontWeight(700) else FontWeight(500),
                         maxLines = 1,
@@ -186,7 +207,28 @@ internal fun ModelFilterButton(
     onSelect: (LibraryFilter) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val active = selected != LibraryFilter.ALL
+    FilterCapsule(
+        label = selected.label,
+        active = selected != LibraryFilter.ALL,
+        expanded = expanded,
+        stateDescription = "筛选：${selected.label}",
+        onToggle = onToggle,
+        onDismiss = onDismiss,
+    ) { ModelFilterChips(selected, onSelect) }
+}
+
+/** 搜索框右边的胶囊和它点开的浮层：[label] 写现在选的是什么，选的不是默认的就换柔底。 */
+@Composable
+internal fun FilterCapsule(
+    label: String,
+    active: Boolean,
+    expanded: Boolean,
+    stateDescription: String,
+    onToggle: () -> Unit,
+    onDismiss: () -> Unit,
+    panel: @Composable () -> Unit,
+) {
+    val said = stateDescription
     val shape = GlassPalette.PillShape
     val ink = if (active) GlassPalette.filterChipSelectedInk() else GlassPalette.Ink2
     val popupOffsetPx = with(androidx.compose.ui.platform.LocalDensity.current) { G.FILTER_POPUP_OFFSET_DP.dp.roundToPx() }
@@ -198,12 +240,12 @@ internal fun ModelFilterButton(
                 .background(if (active) GlassPalette.filterChipSelectedBg() else GlassPalette.filterChipBg())
                 .border(1.dp, if (active) GlassPalette.filterChipSelectedRim() else GlassPalette.filterChipRim(), shape)
                 .clickable(role = Role.Button, onClickLabel = if (expanded) "收起筛选" else "展开筛选", onClick = onToggle)
-                .semantics { stateDescription = "筛选：${selected.label}" }
-                .padding(horizontal = 16.dp),
+                .semantics { this.stateDescription = said }
+                .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(selected.label, color = ink, fontSize = WhaleType.Caption, fontWeight = if (active) FontWeight(700) else FontWeight(500), maxLines = 1)
+            Text(label, color = ink, fontSize = WhaleType.Caption, fontWeight = if (active) FontWeight(700) else FontWeight(500), maxLines = 1)
             FilterChevron(expanded = expanded, color = ink)
         }
         if (expanded) {
@@ -213,21 +255,42 @@ internal fun ModelFilterButton(
                 onDismissRequest = onDismiss,
                 properties = androidx.compose.ui.window.PopupProperties(focusable = true),
             ) {
-                val panel = WhaleRadius.Large
+                val corners = WhaleRadius.Large
                 Box(
                     Modifier
                         .widthIn(max = G.FILTER_POPUP_MAX_WIDTH_DP.dp)
-                        .materialShadow(12.dp, panel, GlassPalette.miniBarShadow())
-                        .clip(panel)
+                        .materialShadow(12.dp, corners, GlassPalette.miniBarShadow())
+                        .clip(corners)
                         .background(GlassPalette.sheetSurface())
-                        .border(1.dp, GlassPalette.sheetRim(), panel)
+                        .border(1.dp, GlassPalette.sheetRim(), corners)
                         // 胶囊自带 48dp 热区，上下只留 4dp，浮层高度与改版前一致。
                         .padding(horizontal = 12.dp, vertical = 4.dp),
                 ) {
-                    ModelFilterChips(selected, onSelect)
+                    panel()
                 }
             }
         }
+    }
+}
+
+/** 浮层里的一行开关：左边说是什么，整行都能点。 */
+@Composable
+internal fun ChoiceSwitch(title: String, note: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    val haptics = com.rvc.app.ui.design.rememberWhaleHaptics()
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = G.TOUCH_TARGET_DP.dp)
+            .toggleable(value = on, role = Role.Switch) {
+                haptics.toggled(it)
+                onChange(it)
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, color = GlassPalette.Ink, fontSize = WhaleType.Callout)
+            Text(note, color = GlassPalette.Ink3, fontSize = WhaleType.Micro)
+        }
+        Box(Modifier.clearAndSetSemantics { }) { GlassSwitch(on = on, onChange = onChange) }
     }
 }
 

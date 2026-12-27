@@ -17,10 +17,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** 社区卡片用的低饱和色，取值在 [GlassPalette.communityInk]。 */
 enum class CommunityHue { SLATE, TEAL, AMBER, VIOLET, ROSE, OLIVE }
 
-/** 音色是从哪家搜来的，写在卡片右上角。 */
-enum class CommunitySource(val label: String, val hue: CommunityHue) {
-    MODELSCOPE("魔搭", CommunityHue.VIOLET),
-    HUGGINGFACE("HuggingFace", CommunityHue.TEAL),
+/** 音色是从哪家搜来的，写在卡片右上角。[short] 写在地方小的胶囊里。 */
+enum class CommunitySource(val label: String, val short: String, val hue: CommunityHue) {
+    MODELSCOPE("魔搭", "魔搭", CommunityHue.VIOLET),
+    HUGGINGFACE("HuggingFace", "HF", CommunityHue.TEAL),
 }
 
 /**
@@ -28,14 +28,23 @@ enum class CommunitySource(val label: String, val hue: CommunityHue) {
  *
  * 只拿「女声」去搜，出来的几乎全是把文字念出来的模型，所以真正去问的是 [asked] 里那几句，都带着 RVC。
  * 魔搭上起名有中有英，几句的结果合在一起；HuggingFace 上的名字几乎都是英文，中文去问一个也没有。
+ * 作者很少把「游戏」两个字写进名字里，写的是哪个游戏：光问 rvc game 只有两三个，所以连几个常见的作品名一起问（2026-12-27 实测过各有多少）。
  */
 enum class CommunityTopic(val label: String, val word: String, private val onModelScope: List<String>, private val onHuggingFace: List<String>) {
     ALL("全部 RVC", ModelSearchPolicy.DEFAULT_COMMUNITY_QUERY, listOf(ModelSearchPolicy.DEFAULT_COMMUNITY_QUERY), listOf(ModelSearchPolicy.DEFAULT_COMMUNITY_QUERY)),
     FEMALE("女声", "女声", listOf("RVC 女声", "rvc female", "rvc girl"), listOf("rvc female", "rvc girl")),
-    MALE("男声", "男声", listOf("RVC 男声", "rvc male", "rvc boy"), listOf("rvc male", "rvc boy")),
-    ANIME("动漫", "动漫", listOf("RVC 动漫", "rvc anime", "RVC 角色"), listOf("rvc anime", "rvc character")),
-    GAME("游戏", "游戏", listOf("RVC 游戏", "rvc game", "RVC 角色"), listOf("rvc game")),
-    SINGING("唱歌", "唱歌", listOf("RVC 唱歌", "rvc sing", "RVC 演唱"), listOf("rvc sing", "rvc song")),
+    MALE("男声", "男声", listOf("RVC 男声", "RVC 男", "rvc male", "rvc boy"), listOf("rvc male", "rvc boy", "rvc guy")),
+    ANIME(
+        "动漫", "动漫",
+        listOf("RVC 动漫", "RVC 角色", "rvc anime", "rvc vtuber", "rvc hololive"),
+        listOf("rvc anime", "rvc character", "rvc cartoon", "rvc vtuber", "rvc hololive"),
+    ),
+    GAME(
+        "游戏", "游戏",
+        listOf("RVC 游戏", "RVC 角色", "RVC 鸣潮", "rvc genshin", "rvc minecraft", "rvc sonic"),
+        listOf("rvc game", "rvc character", "rvc genshin", "rvc sonic", "rvc arknights", "rvc valorant"),
+    ),
+    SINGING("唱歌", "唱歌", listOf("RVC 唱歌", "RVC 演唱", "RVC 歌手", "rvc sing"), listOf("rvc sing", "rvc song", "rvc vocal", "rvc music")),
     ;
 
     /** 向这一家真正去问的几句。 */
@@ -47,9 +56,9 @@ enum class CommunityTopic(val label: String, val word: String, private val onMod
     companion object {
         fun of(words: String?): CommunityTopic? = entries.firstOrNull { it.word.equals(words?.trim(), ignoreCase = true) }
 
-        /** 搜这几个字要向哪几家问哪几句。自己打的「女声」和点胶囊是一回事；别的词原样去搜。 */
+        /** 搜这几个字要向哪几家问哪几句。自己打的「女声」和点胶囊是一回事；[CommunityWords] 认得的换成中英两种写法；别的原样去搜。 */
         fun lanes(words: String, sources: List<CommunitySource>): List<CommunityLane> = sources.flatMap { source ->
-            (of(words)?.asked(source) ?: listOf(words)).map { CommunityLane(source, it) }
+            (of(words)?.asked(source) ?: CommunityWords.phrases(words, source) ?: listOf(words)).map { CommunityLane(source, it) }
         }
     }
 }
@@ -77,9 +86,6 @@ data class CommunityResults(
 
     /** 往后翻过页。只有一页的不用特意说到底了。 */
     val turned: Boolean get() = lanes.values.any { it.page > 1 }
-
-    /** 里面没有能导入的文件、没列出来的仓库数。 */
-    val skipped: Int get() = lanes.values.sumOf { it.skipped }
 
     /** 一共多少个；几路合着搜、后面还有时说不准，为 null。 */
     val total: Long? get() = lanes.values.singleOrNull()?.total ?: if (more) null else cards.size.toLong()
@@ -111,6 +117,16 @@ data class CommunityResults(
             select<Unit> { left.values.forEach { answer -> answer.onJoin { } } }
         }
         got
+    }
+
+    /**
+     * 同样的词又问了一遍，[fresh] 是问来的头一页，换掉眼前这一份。
+     * 已经往后翻过页的，或者这回有一家没答上来、反而变少了的，就不换掉整份：位置不动，只把每张卡上的数字更新一下。
+     */
+    fun renewed(fresh: CommunityResults): CommunityResults {
+        if (!turned && (fresh.issues.isEmpty() || fresh.cards.size >= cards.size)) return fresh
+        val latest = fresh.cards.associateBy { it.key }
+        return copy(cards = cards.map { latest[it.key] ?: it }, waiting = emptySet())
     }
 
     /** 新的一批接在后面，已经摆出来的不挪位置。几路搜到同一个仓库，只留先来的。 */
@@ -193,7 +209,6 @@ data class CommunityPage(
     val more: Boolean = false,
     /** 下一页的记号；按页码翻的没有。 */
     val cursor: String? = null,
-    val skipped: Int = 0,
     /** 拿着去问过的记号。 */
     val asked: Set<String> = emptySet(),
 ) {
@@ -218,7 +233,6 @@ data class CommunityPage(
                 else -> result.received >= pageSize
             },
             cursor = result.next,
-            skipped = skipped + result.skipped,
             asked = used,
         )
     }
@@ -236,31 +250,46 @@ internal data class CommunityTag(val text: String, val hue: CommunityHue)
 internal object CommunityCardText {
     /** 作者自己打的标签里，说明这是什么的那几个。别的（训练框架、数据集）对挑音色没用。 */
     private val KINDS = mapOf(
-        "rvc" to "RVC", "voice-conversion" to "变声", "voice-changer" to "变声", "singing-voice-conversion" to "唱歌", "singing" to "唱歌",
+        "voice-conversion" to "变声", "voice-changer" to "变声", "singing-voice-conversion" to "唱歌", "singing" to "唱歌",
     )
+    private val RVC = Regex("rvc", RegexOption.IGNORE_CASE)
+    private val V2 = Regex("rvc[ _.-]*v?2(?![0-9])|(?<![a-z0-9])v2(?![a-z0-9])", RegexOption.IGNORE_CASE)
     private const val INTRO_LIMIT = 160
     private const val LICENSE_LIMIT = 24
+    private const val MAX_KINDS = 3
 
-    /** 标题下面那行：共多少个，还是只列出了一部分。 */
-    fun found(results: CommunityResults, searching: Boolean): String {
+    /** 标题下面那行：共多少个，还是只列出了一部分。[shown] 是摆出来的个数，藏起来的不算在里面。 */
+    fun found(results: CommunityResults, searching: Boolean, shown: Int = results.cards.size): String {
         val total = results.total
         return when {
             searching && results.cards.isEmpty() -> "正在搜索…"
             results.cards.isEmpty() -> if (results.issues.isEmpty()) "没有搜到" else "这次没搜成"
-            results.waiting.isNotEmpty() -> "先列出 ${results.cards.size} 个，还在等${names(results.waiting)}"
-            total != null -> "共 $total 个搜索结果"
-            else -> "先列出 ${results.cards.size} 个，往下还有"
+            results.waiting.isNotEmpty() -> "先列出 $shown 个，还在等${names(results.waiting)}"
+            total != null -> "共 ${total - (results.cards.size - shown)} 个搜索结果"
+            else -> "先列出 $shown 个，往下还有"
         }
     }
+
+    /** 社区广场页头那行。 */
+    fun header(view: PlazaView): String =
+        if (view.starsOpen) "收藏了 ${view.stars.size} 个仓库" else found(view.results, view.searching, view.cards.size)
 
     /** 哪一家没答上来、为什么；都答了为 null。 */
     fun trouble(results: CommunityResults): String? = results.issues.entries.groupBy { it.key.source }.toSortedMap()
         .map { (source, said) -> "${names(setOf(source))}没搜成：${PlainWords.reason(said.first().value)}" }
         .joinToString("\n").ifEmpty { null }
 
-    /** 没列出来的有几个；没有这样的为 null。 */
-    fun skipped(results: CommunityResults): String? =
-        results.skipped.takeIf { it > 0 }?.let { "另有 $it 个仓库里没有能导入的文件，没有列出来。" }
+    /** 藏起来的有几个、为什么；没有这样的为 null。 */
+    fun hidden(view: PlazaView): String? =
+        if (view.hidden > 0) "${if (view.cards.isEmpty()) "搜到的" else "另有"} ${view.hidden} 个没列出来：标题写着加密，或者里面没有能导入的文件。想看可以在筛选里打开。" else null
+
+    /** 简介是外文的，才给「翻译简介」：几乎没有中文，又不是只有一两个词。 */
+    fun foreign(card: ModelScopeCatalog.ModelCard): Boolean {
+        val said = intro(card) ?: return false
+        val chinese = said.count { it in '\u4e00'..'\u9fff' }
+        val letters = said.count { it.isLetter() } - chinese
+        return letters >= 12 && chinese * 4 < letters
+    }
 
     private fun names(sources: Set<CommunitySource>): String = sources.sorted().joinToString("和") { "「${it.label}」" }
 
@@ -274,13 +303,22 @@ internal object CommunityCardText {
         return plain.take(INTRO_LIMIT).takeIf { it.isNotEmpty() && it != card.name && it != card.displayName }
     }
 
-    /** 小标签：能不能下、是什么、多少人下过、多少人收藏、什么时候更新、什么许可。 */
-    fun tags(card: ModelScopeCatalog.ModelCard, zone: ZoneId = ZoneId.systemDefault()): List<CommunityTag> = buildList {
+    /** 是哪一代 RVC，名字和标签里都没提的为 null。 */
+    private fun generation(card: ModelScopeCatalog.ModelCard): String? {
+        val said = "${card.name} ${card.displayName.orEmpty()} ${card.tags.joinToString(" ")}"
+        return if (!RVC.containsMatchIn(said)) null else if (V2.containsMatchIn(said)) "RVC v2" else "RVC"
+    }
+
+    /** 小标签：能不能用、是什么、多少人下过和收藏过、什么许可；按更新时间排的时候（[dated]）再写上哪天更新的。 */
+    fun tags(card: ModelScopeCatalog.ModelCard, dated: Boolean = false, zone: ZoneId = ZoneId.systemDefault()): List<CommunityTag> = buildList {
         if (card.needsAccount) add(CommunityTag("要登录才能下", CommunityHue.AMBER))
-        card.tags.mapNotNull { KINDS[it.lowercase(Locale.ROOT)] }.distinct().take(2).forEach { add(CommunityTag(it, CommunityHue.OLIVE)) }
-        downloads(card)?.let { add(CommunityTag(it, CommunityHue.SLATE)) }
-        card.likes?.let { add(CommunityTag("收藏 ${count(it)}", CommunityHue.ROSE)) }
-        if (card.updatedAtSec != null) add(CommunityTag(updated(card, zone), CommunityHue.SLATE))
+        if (card.locked) add(CommunityTag("加密，导入不了", CommunityHue.AMBER))
+        else if (!card.usable) add(CommunityTag("没有能导入的文件", CommunityHue.AMBER))
+        (listOfNotNull(generation(card)) + CommunityWords.labels(card) + card.tags.mapNotNull { KINDS[it.lowercase(Locale.ROOT)] })
+            .distinct().take(MAX_KINDS).forEach { add(CommunityTag(it, CommunityHue.OLIVE)) }
+        if (card.inside?.contains(ModelScopeCatalog.FileKind.ZIP) == true) add(CommunityTag("含 .zip", CommunityHue.VIOLET))
+        if (card.downloads != null || card.likes != null) add(CommunityTag(stats(card), CommunityHue.SLATE))
+        if (dated && card.updatedAtSec != null) add(CommunityTag(updated(card, zone), CommunityHue.ROSE))
         val said = card.license?.trim().orEmpty()
         add(
             when {

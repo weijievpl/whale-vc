@@ -16,7 +16,7 @@ class NoFakeButtonGuardTest {
         listOf(File("src/main/java/com/rvc/app/$path"), File("app/src/main/java/com/rvc/app/$path"))
             .firstOrNull(File::isFile)?.readText() ?: error("Missing source: $path")
 
-    private val guarded = listOf("GlassModelLibrary.kt", "GlassRealModelScreen.kt", "StarterSheet.kt", "CommunityCard.kt", "island/IslandConsole.kt")
+    private val guarded = listOf("GlassModelLibrary.kt", "GlassRealModelScreen.kt", "StarterSheet.kt", "CommunityCard.kt", "CommunityControls.kt", "island/IslandConsole.kt")
 
     private val emptyHandlers = listOf(
         Regex("""onClick\s*=\s*\{\s*}"""),

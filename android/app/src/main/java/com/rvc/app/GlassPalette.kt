@@ -713,13 +713,6 @@ object GlassPalette {
     fun waveformPlayhead(): Color = Danger
     fun waveformTick(): Color = Ink3
 
-    /** 音色库顶部安全区遮罩：页面底色实铺到 [solidFraction]，其下渐隐到透明（纯色渐变，零模糊）。 */
-    fun libraryTopScrim(solidFraction: Float): Brush = Brush.verticalGradient(
-        0f to Bg,
-        solidFraction.coerceIn(0f, 1f) to Bg,
-        1f to Bg.copy(alpha = 0f),
-    )
-
     /** 底部滑动液态水滴内层高光渐变。 */
     fun liquidLensFillBrush(): Brush = if (themeMode == "light") {
         Brush.verticalGradient(

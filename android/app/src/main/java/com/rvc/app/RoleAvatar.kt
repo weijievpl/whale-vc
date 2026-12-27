@@ -31,6 +31,14 @@ object RoleAvatar {
     /** 用户亲手放的那张图片；没有返回 null。 */
     fun find(dir: File?): File? = dir?.let { File(it, CustomCoverPolicy.FILE_NAME) }?.takeIf { it.isFile }
 
+    /** 解码时缩到几分之一：短边不小于 [targetPx] 的前提下能缩多少缩多少，只能是 2 的几次方。 */
+    fun sampleSize(width: Int, height: Int, targetPx: Int): Int {
+        val side = targetPx.coerceAtLeast(1)
+        var sample = 1
+        while (minOf(width, height) / (sample * 2) >= side) sample *= 2
+        return sample
+    }
+
     /**
      * 按目标尺寸采样解码。
      *
@@ -48,14 +56,8 @@ object RoleAvatar {
             }
             android.graphics.BitmapFactory.decodeFile(f.absolutePath, opts)
             if (opts.outWidth <= 0 || opts.outHeight <= 0) return@runCatching null
-            var sample = 1
-            var w = opts.outWidth
-            var h = opts.outHeight
-            while (w / 2 >= targetPx && h / 2 >= targetPx) {
-                w /= 2; h /= 2; sample *= 2
-            }
             val real = android.graphics.BitmapFactory.Options().apply {
-                inSampleSize = sample
+                inSampleSize = sampleSize(opts.outWidth, opts.outHeight, targetPx)
                 inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
             }
             android.graphics.BitmapFactory.decodeFile(f.absolutePath, real)
