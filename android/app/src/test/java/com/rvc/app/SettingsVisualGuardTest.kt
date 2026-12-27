@@ -83,7 +83,7 @@ class SettingsVisualGuardTest {
             "onPick = themeStore::setAccent", "onReset = { themeStore.setAccent(Color.Transparent.toArgb()) }", "themeStore::setOverlay", "themeStore.removePhoto()", "IslandOverlayService.setEnabled(settingsContext, true)",
             "VolumeKeyTransportController.status.collectAsState()", "VolumeKeyTransportController.setExpandKey(settingsContext, picked)",
             "IslandOverlayService.setTriggerMode(settingsContext, islandTriggerMode)", "IslandOverlayService.setAutoHideInApp(settingsContext, enabled)", "vm.purgeRetainedSharedTransactions()",
-            "RomKeepAliveCard(settingsContext)", "InferenceScheduleSwitches()", "LiveTail19Switch(vm)", "AcousticTuningSwitches()", "onOpenDebug()", "vm::setTelemetryEnabled", "UpdateRow()", "PREF_GITHUB_CATALOG",
+            "RomKeepAliveCard(settingsContext)", "InferenceScheduleSwitches()", "LiveTail19Switch(vm)", "AcousticTuningSwitches()", "onOpenDebug()", "vm::setTelemetryEnabled", "UpdateRow(vm)", "PREF_GITHUB_CATALOG",
         )) assertTrue("设置页缺少 $wired", settings.contains(wired))
     }
 }

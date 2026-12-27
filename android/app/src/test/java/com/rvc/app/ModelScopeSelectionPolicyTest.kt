@@ -18,7 +18,7 @@ class ModelScopeSelectionPolicyTest {
     @Test fun uniqueSameDirectoryIndexAutoLinks() {
         val pth = file("voices/a/model.pth", ModelScopeCatalog.FileKind.PTH)
         val index = file("voices/a/model.index", ModelScopeCatalog.FileKind.INDEX)
-        assertEquals(index.metadata.path, ModelScopeSelectionPolicy.uniqueSiblingIndex(pth, listOf(pth, index))?.metadata?.path)
+        assertEquals(index.metadata.path, ModelScopeSelectionPolicy.uniqueSiblingIndex(pth, listOf(pth, index), whole = true)?.metadata?.path)
     }
 
     @Test fun differentDirectoryAndAmbiguousIndexesStayUnselected() {
@@ -26,14 +26,14 @@ class ModelScopeSelectionPolicyTest {
         val other = file("voices/b/model.index", ModelScopeCatalog.FileKind.INDEX)
         val first = file("voices/a/one.index", ModelScopeCatalog.FileKind.INDEX)
         val second = file("voices/a/two.index", ModelScopeCatalog.FileKind.INDEX)
-        assertNull(ModelScopeSelectionPolicy.uniqueSiblingIndex(pth, listOf(pth, other)))
-        assertNull(ModelScopeSelectionPolicy.uniqueSiblingIndex(pth, listOf(pth, first, second)))
+        assertNull(ModelScopeSelectionPolicy.uniqueSiblingIndex(pth, listOf(pth, other), whole = true))
+        assertNull(ModelScopeSelectionPolicy.uniqueSiblingIndex(pth, listOf(pth, first, second), whole = true))
     }
 
     /** 选中 [pick] 时自动勾上的索引；[names] 都在同一个文件夹里。 */
-    private fun chosen(pick: String, vararg names: String): String? {
+    private fun chosen(pick: String, vararg names: String, whole: Boolean = true): String? {
         val files = names.map { file(it, ModelScopeCatalog.FileKind.of(it)!!) }
-        return ModelScopeSelectionPolicy.uniqueSiblingIndex(files.single { it.metadata.path == pick }, files)?.metadata?.path
+        return ModelScopeSelectionPolicy.uniqueSiblingIndex(files.single { it.metadata.path == pick }, files, whole)?.metadata?.path
     }
 
     @Test fun anotherVoicesIndexIsNeverTickedForYou() {
@@ -47,6 +47,14 @@ class ModelScopeSelectionPolicyTest {
     @Test fun theOnlyIndexBesideTheOnlyModelIsTakenWhateverItIsCalled() {
         assertEquals("added_IVF1024_Flat_nprobe_1.index", chosen("feiyu.pth", "feiyu.pth", "added_IVF1024_Flat_nprobe_1.index"))
         assertEquals("压缩包不算模型", "a.index", chosen("x.pth", "x.pth", "x.zip", "a.index"))
+    }
+
+    @Test fun aListWithHolesOnlyTrustsNames() {
+        // 仓库里其实是 A.pth、B.pth、B.index，B.pth 的大小没写，被挡在了列表外面。
+        assertNull("看着是一对一，其实索引是 B 的", chosen("A.pth", "A.pth", "B.index", whole = false))
+        assertEquals("列表是全的，那就真的只有一个", "added_IVF9.index", chosen("A.pth", "A.pth", "added_IVF9.index"))
+        assertNull(chosen("A.pth", "A.pth", "added_IVF9.index", whole = false))
+        assertEquals("同名的照样认", "added_IVF9_Flat_nprobe_1_A.index", chosen("A.pth", "A.pth", "added_IVF9_Flat_nprobe_1_A.index", whole = false))
     }
 
     @Test fun namesAreComparedWithoutWhatTheTrainerAdds() {

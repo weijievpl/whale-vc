@@ -5,33 +5,42 @@
 package com.rvc.app
 
 import android.content.SharedPreferences
+import com.rvc.app.UpdateDownloads.Hint
+import com.rvc.app.UpdateDownloads.Step
 import com.rvc.app.update.Updater
-import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** 自己查更新要记住的两样。 */
+/** 自己查更新要记住的几样。 */
 internal interface UpdateMemory {
     /** 上一次自己去查是什么时候；0 是还没查过。 */
     var checkedAtMs: Long
 
-    /** 用户跳过的那一版。 */
-    var skipped: String?
+    /** 用户跳过的那一版的 versionCode；0 是没跳过。 */
+    var skippedCode: Long
+
+    /** 早先的版本只记了名字，还没有数字时才看它。 */
+    val skippedName: String?
+
+    /** 跳过的那一版和比它还旧的都不提。版本名会重复、也会改，所以认数字。 */
+    fun skips(info: Updater.Info): Boolean = if (skippedCode > 0L) info.versionCode <= skippedCode else info.version == skippedName
 }
 
 internal class PrefsUpdateMemory(private val prefs: SharedPreferences) : UpdateMemory {
     override var checkedAtMs: Long
         get() = prefs.getLong("update_auto_checked_at", 0L)
         set(value) = prefs.edit().putLong("update_auto_checked_at", value).apply()
-    override var skipped: String?
+    override var skippedCode: Long
+        get() = prefs.getLong("update_skip_code", 0L)
+        set(value) = prefs.edit().putLong("update_skip_code", value).apply()
+    override val skippedName: String?
         get() = prefs.getString("update_skip_version", null)
-        set(value) = prefs.edit().putString("update_skip_version", value).apply()
 }
 
 /**
- * 启动后悄悄查一次更新，有新版本才拿给人看（纯逻辑，联网、下载、安装都由外面给）。
+ * 启动后悄悄查一次更新，有新版本才拿给人看（纯逻辑）。下载和安装交给 [UpdateDownloads]，和设置里是同一份。
  *
  * - 装好后头一次打开不查，那一次只管带人听自己的变声。
  * - 24 小时最多查一次，没查成也算一次；没网、对方没答上来都不出声。
@@ -41,30 +50,22 @@ internal class UpdatePrompt(
     private val memory: UpdateMemory,
     private val currentCode: Long,
     private val check: suspend () -> Updater.Result,
-    private val fetch: suspend (Updater.Info, onPercent: (Int) -> Unit) -> File,
-    private val install: (File) -> Boolean,
+    private val downloads: UpdateDownloads,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
-    sealed interface Step {
-        data object Offered : Step
-        data class Downloading(val percent: Int) : Step
-
-        /** 下好了，也核对过了。[allowed] 为 false 是系统还没允许鲸变安装应用。 */
-        data class Ready(val allowed: Boolean) : Step
-        data class Failed(val why: String) : Step
-    }
-
     private val _offer = MutableStateFlow<Updater.Info?>(null)
-    private val _step = MutableStateFlow<Step>(Step.Offered)
 
     /** 该拿给人看的新版本；null 是没有，或者收起来了。 */
     val offer: StateFlow<Updater.Info?> = _offer.asStateFlow()
-    val step: StateFlow<Step> = _step.asStateFlow()
-    private var ready: File? = null
+
+    init {
+        // 下载途中收起来、或者离开了设置页：不突然跳出安装界面，把抽屉请出来，由人来点「安装」。
+        downloads.whenUnseen = { show(it) }
+    }
 
     suspend fun look(firstOpen: Boolean) {
         val at = now()
-        if (firstOpen || !due(memory.checkedAtMs, at) || _step.value is Step.Downloading) return
+        if (firstOpen || !due(memory.checkedAtMs, at) || downloads.running != null) return
         memory.checkedAtMs = at
         val found = try {
             check()
@@ -74,48 +75,27 @@ internal class UpdatePrompt(
             return
         }
         val info = (found as? Updater.Result.Newer)?.info ?: return
-        if (info.versionCode <= currentCode || info.version == memory.skipped) return
-        ready = null
-        _step.value = Step.Offered
-        _offer.value = info
+        if (info.versionCode <= currentCode || memory.skips(info)) return
+        downloads.offer(info)
+        show(info)
     }
 
-    /** 「更新」和「安装」：没下过的先下载，下好了就交给系统安装。 */
-    suspend fun update() {
-        val info = _offer.value ?: return
-        if (_step.value is Step.Downloading) return
-        var file = ready?.takeIf { it.isFile }
-        if (file == null) {
-            _step.value = Step.Downloading(0)
-            file = try {
-                fetch(info) { _step.value = Step.Downloading(it) }
-            } catch (cancel: CancellationException) {
-                _step.value = Step.Offered
-                throw cancel
-            } catch (e: Exception) {
-                _step.value = Step.Failed(PlainWords.why(e))
-                _offer.value = info
-                return
-            }
-            ready = file
-            // 下载途中收起来了：不突然跳出安装界面，把抽屉请回来，由人来点「安装」。
-            if (_offer.value == null) {
-                _step.value = Step.Ready(allowed = true)
-                _offer.value = info
-                return
-            }
-        }
-        _step.value = Step.Ready(allowed = install(file))
+    /** 「更新」和「安装」。 */
+    fun update() {
+        _offer.value?.let(downloads::get)
     }
 
     fun skip() {
-        memory.skipped = _offer.value?.version ?: return
-        _offer.value = null
+        memory.skippedCode = _offer.value?.versionCode ?: return
+        show(null)
     }
 
     /** 收起来。正在下载的接着下。 */
-    fun close() {
-        _offer.value = null
+    fun close() = show(null)
+
+    private fun show(info: Updater.Info?) {
+        _offer.value = info
+        downloads.watch(this, info)
     }
 
     companion object {
@@ -164,19 +144,25 @@ internal object UpdateNotes {
     private fun plain(text: String): String = text.replace(link, "$1").replace(Regex("\\*\\*|__|`"), "").trim()
 }
 
-/** 新版本抽屉里会变的字（纯 JVM）。 */
+/** 新版本抽屉和设置里会变的字（纯 JVM）。 */
 internal object UpdateCopy {
-    fun status(step: UpdatePrompt.Step, sizeBytes: Long): String = when (step) {
-        UpdatePrompt.Step.Offered -> "安装包 ${"%.1f".format(sizeBytes / 1048576.0)} MB。下好会先核对，不是鲸变官方的不装。"
-        is UpdatePrompt.Step.Downloading -> "正在下载 ${step.percent}%，收起来也会接着下。"
-        is UpdatePrompt.Step.Ready ->
-            if (step.allowed) "已经下好，核对过了。没看到安装界面就再点一次「安装」。" else "请先允许鲸变「安装未知应用」，回来再点「安装」。"
-        is UpdatePrompt.Step.Failed -> "没下成：${step.why}"
+    fun status(step: Step, sizeBytes: Long): String = when (step) {
+        Step.Offered -> "安装包 ${"%.1f".format(sizeBytes / 1048576.0)} MB。下好会先核对，不是鲸变官方的不装。"
+        Step.Queued -> "前一个安装包下完，就接着下这个。"
+        is Step.Downloading -> "正在下载 ${step.percent}%，收起来也会接着下。"
+        is Step.Ready -> when (step.hint) {
+            Hint.FRESH -> "已经下好，核对过了，点「安装」就装上。"
+            Hint.AGAIN -> "已经下好，核对过了。没看到安装界面就再点一次「安装」。"
+            Hint.PERMISSION -> "请先允许鲸变「安装未知应用」，回来再点「安装」。"
+        }
+        Step.Handed -> "正在打开系统的安装界面…"
+        is Step.Failed -> "没下成：${step.why}"
     }
 
-    fun action(step: UpdatePrompt.Step): String = when (step) {
-        is UpdatePrompt.Step.Downloading -> "下载中"
-        is UpdatePrompt.Step.Ready -> "安装"
+    fun action(step: Step): String = when (step) {
+        Step.Queued -> "排队中"
+        is Step.Downloading -> "下载中"
+        is Step.Ready, Step.Handed -> "安装"
         else -> "更新"
     }
 }

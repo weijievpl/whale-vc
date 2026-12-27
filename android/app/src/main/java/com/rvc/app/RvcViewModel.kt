@@ -812,13 +812,11 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     /** 这次打开是装好后的头一次。横竖屏切换会重走一遍启动，所以记在这里，不能只看上面那个标记。 */
     private var firstOpen = false
 
-    /** 启动后查到的新版本；规矩见 [UpdatePrompt]，设置里的「检查更新」不受它限制。 */
-    internal val updatePrompt by lazy {
+    /** 更新包的下载和安装，全应用就这一份：启动后的抽屉和设置里的「检查更新」都从这里走。 */
+    internal val updates by lazy {
         val app = getApplication<Application>()
-        UpdatePrompt(
-            memory = PrefsUpdateMemory(core.prefs),
-            currentCode = BuildConfig.VERSION_CODE.toLong(),
-            check = { Updater.check(app, core.prefs.getString("update_url", null)?.takeIf { it.isNotBlank() }) },
+        UpdateDownloads(
+            scope = viewModelScope,
             fetch = { info, onPercent ->
                 Updater.download(app, info) { got, total, _ -> if (total > 0L) onPercent((got * 100 / total).toInt().coerceIn(0, 100)) }
             },
@@ -826,15 +824,24 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    internal val updateMemory: UpdateMemory by lazy { PrefsUpdateMemory(core.prefs) }
+
+    /** 启动后查到的新版本；规矩见 [UpdatePrompt]，设置里的「检查更新」不受它限制。 */
+    internal val updatePrompt by lazy {
+        UpdatePrompt(updateMemory, currentCode = BuildConfig.VERSION_CODE.toLong(), check = { checkUpdate() }, downloads = updates)
+    }
+
+    /** 自建更新源（`update_url`）排在官方后面。 */
+    internal suspend fun checkUpdate(): Updater.Result =
+        Updater.check(getApplication(), core.prefs.getString("update_url", null)?.takeIf { it.isNotBlank() })
+
     fun lookForUpdate() {
         // 界面预览版的包名不同，装不上正式版，不去查。
         if (BuildConfig.DESIGN_BUILD) return
         viewModelScope.launch { updatePrompt.look(firstOpen) }
     }
 
-    fun installUpdate() {
-        viewModelScope.launch { updatePrompt.update() }
-    }
+    fun installUpdate() = updatePrompt.update()
 
     /** 用户亲手换的音色。头一次用它就带去听一遍；正在变声时不打断。 */
     fun pickVoice(id: String) {

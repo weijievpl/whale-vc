@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,7 +26,11 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rvc.app.UpdateDownloads.Step
 import com.rvc.app.update.Updater
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
@@ -35,6 +40,9 @@ private const val LOOK_DELAY_MS = 3_000L
 
 /** 别的弹窗刚关掉，不马上接着弹。 */
 private const val SETTLE_MS = 600L
+
+/** 交给系统这么久，鲸变还在最前面：安装界面多半没出来，让人能再点一次。 */
+private const val HANDED_MS = 3_000L
 
 /**
  * 启动后查到新版本时的底部抽屉，挂在外壳上。
@@ -47,6 +55,7 @@ internal fun UpdatePromptHost(vm: RvcViewModel) {
         // 自动截图巡检时不弹。
         if (!UiAuditController.isActive()) vm.lookForUpdate()
     }
+    InstallHandoff(vm.updates)
     val offer by vm.updatePrompt.offer.collectAsStateWithLifecycle()
     val info = offer ?: return
     var shown by remember(info) { mutableStateOf(false) }
@@ -63,11 +72,32 @@ internal fun UpdatePromptHost(vm: RvcViewModel) {
     }
 }
 
+/** 告诉 [updates] 鲸变在不在前台：不在前台时下好了不跳安装界面；从安装界面回来了，就能再点一次。 */
+@Composable
+private fun InstallHandoff(updates: UpdateDownloads) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) updates.front(true) else if (event == Lifecycle.Event.ON_PAUSE) updates.front(false)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val steps by updates.steps.collectAsStateWithLifecycle()
+    val handed = Step.Handed in steps.values
+    LaunchedEffect(handed) {
+        if (!handed) return@LaunchedEffect
+        delay(HANDED_MS)
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) updates.front(true)
+    }
+}
+
 @Composable
 private fun UpdateSheet(vm: RvcViewModel, info: Updater.Info) {
     val context = LocalContext.current
-    val step by vm.updatePrompt.step.collectAsStateWithLifecycle()
-    val busy = step is UpdatePrompt.Step.Downloading
+    val steps by vm.updates.steps.collectAsStateWithLifecycle()
+    val step = steps[info.id] ?: Step.Offered
+    val busy = step.busy
     val brief = remember(info) { UpdateNotes.brief(info.notes) }
     WhaleSheet(
         title = "发现新版本",
@@ -92,7 +122,7 @@ private fun UpdateSheet(vm: RvcViewModel, info: Updater.Info) {
         Text(
             UpdateCopy.status(step, info.size),
             Modifier.semantics { if (!busy) liveRegion = LiveRegionMode.Polite },
-            color = if (step is UpdatePrompt.Step.Failed) GlassPalette.DangerInk else GlassPalette.Ink2,
+            color = if (step is Step.Failed) GlassPalette.DangerInk else GlassPalette.Ink2,
             fontSize = WhaleType.Caption,
             style = WhaleType.Tabular,
         )

@@ -52,6 +52,9 @@ internal object HuggingFaceCatalog {
     private const val PAGE_SIZE = 20
     private const val TREE_PAGE_SIZE = 1000
 
+    /** 按 [TREE_PAGE_SIZE] 算十页就够装下上限；对方每页给得少时，多翻几页也行。 */
+    const val MAX_TREE_PAGES = 40
+
     val hosts = MirrorHosts(listOf(HOME, MIRROR))
 
     /** 官网和镜像放大文件的地方，都是它们自己的子域名。 */
@@ -152,18 +155,41 @@ internal object HuggingFaceCatalog {
         }
     }
 
+    /** 一页一页取回来的文件清单。[complete] 为 false 是没有取完。 */
+    class Tree(val entries: List<JSONObject>, val complete: Boolean)
+
+    /**
+     * 把文件清单一页一页取完。[page] 拿着记号去问，返回这一页和下一页的记号。
+     * 记号又绕回来、或者翻了 [MAX_TREE_PAGES] 页还没完，就到此为止，算没有取完。
+     */
+    suspend fun walkTree(page: suspend (cursor: String?) -> Pair<JSONArray, String?>): Tree {
+        val entries = ArrayList<JSONObject>()
+        val asked = HashSet<String>()
+        var after: String? = null
+        for (turn in 1..MAX_TREE_PAGES) {
+            val (array, next) = page(after)
+            for (i in 0 until array.length()) array.optJSONObject(i)?.let { entries += it }
+            if (next == null) return Tree(entries.take(ModelHubNetwork.MAX_RECURSIVE_FILE_ENTRIES), entries.size <= ModelHubNetwork.MAX_RECURSIVE_FILE_ENTRIES)
+            if (entries.size >= ModelHubNetwork.MAX_RECURSIVE_FILE_ENTRIES || !asked.add(next)) break
+            after = next
+        }
+        return Tree(entries.take(ModelHubNetwork.MAX_RECURSIVE_FILE_ENTRIES), complete = false)
+    }
+
     /** 整个仓库的文件列表。[complete] 为 false 表示太多了，没有取完。大文件都登记着 SHA-256，没有的只显示、不能下载。 */
     fun readTree(entries: List<JSONObject>, owner: String, name: String, complete: Boolean = true): ModelHubNetwork.ModelScopeFilesResult {
         val files = mutableListOf<ModelHubNetwork.ModelScopeFile>()
         val rejected = mutableListOf<String>()
         val others = mutableSetOf<String>()
         val seen = HashSet<String>()
+        var hidden = false
         for (item in entries) {
             if (item.text("type") != "file") continue
             val raw = item.text("path") ?: continue
             val path = ModelScopeCatalog.normalizeSafePath(raw)
             if (path == null) {
                 rejected += raw.take(160)
+                hidden = true
                 continue
             }
             val kind = ModelScopeCatalog.FileKind.of(path)
@@ -176,6 +202,7 @@ internal object HuggingFaceCatalog {
             val size = (stored ?: item).number("size")
             if (size == null || size !in 1..ModelScopeCatalog.MAX_FILE_BYTES) {
                 rejected += "$path (size缺失、无效或超过2GiB)"
+                hidden = true
                 continue
             }
             val hash = stored?.text("oid")?.lowercase(Locale.ROOT)?.takeIf(sha256::matches)
@@ -185,7 +212,7 @@ internal object HuggingFaceCatalog {
             files += ModelHubNetwork.ModelScopeFile(file, hash)
         }
         return ModelHubNetwork.ModelScopeFilesResult(
-            files, rejected, emptyList(), others, truncated = !complete, listLimit = ModelHubNetwork.MAX_RECURSIVE_FILE_ENTRIES,
+            files, rejected, emptyList(), others, truncated = !complete, listLimit = ModelHubNetwork.MAX_RECURSIVE_FILE_ENTRIES, hidden = hidden,
         )
     }
 

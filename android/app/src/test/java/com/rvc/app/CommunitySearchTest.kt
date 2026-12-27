@@ -8,6 +8,11 @@ import com.rvc.app.ModelScopeCatalog.Input
 import com.rvc.app.ModelScopeCatalog.SortBy
 import java.util.Collections
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
@@ -152,6 +157,20 @@ class CommunitySearchTest {
         assertFalse("不会翻到请求不收的页码", CommunityPage(page = CommunityPage.LAST_PAGE - 1).plus(full(0, 9_999_999)).more)
     }
 
+    @Test fun aSiteThatKeepsHandingBackTheSamePageIsLetGo() {
+        fun answer(next: String, vararg names: String) =
+            ModelScopeCatalog.SearchResult(names.map { card("u", it) }, emptyList(), received = names.size, next = next, last = false)
+        val one = CommunityPage().plus(answer("甲", "a", "b"))
+        assertTrue("头一次给的记号，还没问过", one.more)
+        val two = one.plus(answer("甲", "a", "b"))
+        assertEquals(2, two.cards.size)
+        assertFalse("同一个记号、同一批东西：再点也是原地打转", two.more)
+        assertTrue("记号没变但有新的，接着翻", one.plus(answer("甲", "b", "c")).more)
+        val round = one.plus(answer("乙", "c")).plus(answer("甲", "a", "c"))
+        assertFalse("绕了一圈回到问过的地方，也算到底", round.more)
+        assertTrue("一张新的都没有，但记号是新的，后面可能还有", one.plus(answer("乙", "a")).more)
+    }
+
     @Test fun nothingFoundIsNotTheSameAsNotUnderstood() {
         val none = page(0)
         assertFalse(none.failed)
@@ -235,6 +254,25 @@ class CommunitySearchTest {
             }
         }
         assertEquals("排队问的话，第一路永远等不到第二路", 2, got.cards.size)
+    }
+
+    @Test fun anAbandonedSearchStopsAskingOnEveryLane() = runBlocking {
+        val open = Collections.synchronizedSet(HashSet<String>())
+        val parts = ArrayList<CommunityResults>()
+        val job = launch(Dispatchers.Default) {
+            results("a", "b", "c").next(SortBy.DOWNLOADS, patienceMs = 60_000, early = { parts += it }) { (lane) ->
+                open += lane.phrase
+                try {
+                    awaitCancellation()
+                } finally {
+                    open -= lane.phrase
+                }
+            }
+        }
+        withTimeout(5_000) { while (open.size < 3) delay(5) }
+        withTimeout(5_000) { job.cancelAndJoin() }
+        assertTrue("换了词，旧的几路全都收住：$open", open.isEmpty())
+        assertTrue("也不再交出东西来", parts.isEmpty())
     }
 
     @Test fun turningThePageAsksOnlyWhereThereIsMore() = runBlocking {

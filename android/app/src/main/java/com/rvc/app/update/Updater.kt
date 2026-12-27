@@ -8,6 +8,7 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.rvc.app.BuildConfig
 import com.rvc.app.PlainWords
+import com.rvc.app.UpdateFiles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -322,6 +323,8 @@ object Updater {
     /**
      * 下载 APK 到 cache/updates/。多源顺序尝试（原址 → 镜像），sha256 强校验，校验失败视为该源失败并换下一个。
      *
+     * 应用里只从 [com.rvc.app.UpdateDownloads] 调用；临时文件的名字和清理见 [UpdateFiles]。
+     *
      * 落盘顺序（审查 S3）：先写 `.tmp.apk` 临时文件 → SHA-256 与包名 / 签名 / versionCode 全部通过 → 原子重命名为 `.apk`。
      * 未通过校验的字节永远不会出现在最终文件名下；失败、换源与取消都会删掉临时文件。
      */
@@ -333,10 +336,9 @@ object Updater {
         require(info.apkUrl.isNotBlank()) { "update.json 缺少 apk_url" }
         val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
         require(dir.isDirectory) { "无法创建更新缓存目录" }
-        val out = File(dir, "whalevc-${info.versionCode}-${info.sha256.take(16)}.apk")
-        val tmp = File(dir, out.name.removeSuffix(".apk") + TMP_SUFFIX)
-        // 上次进程被杀留下的临时文件（任何版本）先清掉。
-        dir.listFiles { f -> f.name.endsWith(TMP_SUFFIX) }?.forEach { it.delete() }
+        val files = UpdateFiles(dir, installedCode = BuildConfig.VERSION_CODE.toLong())
+        val out = files.finished(info)
+        val tmp = files.begin(info)
         val sources = buildList {
             add(info.apkUrl)
             BUILTIN_MIRRORS.forEach { add(it + info.apkUrl) }
@@ -365,7 +367,7 @@ object Updater {
                 }
             }
         } finally {
-            tmp.delete()
+            files.end(tmp)
         }
         // 优先报"校验失败/长度不符"这类内容性错误，其次报第一个源的错误
         val critical = errs.firstOrNull {

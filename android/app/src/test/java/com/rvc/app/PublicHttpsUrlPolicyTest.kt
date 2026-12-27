@@ -84,7 +84,7 @@ class PublicHttpsUrlPolicyTest {
         val updater = src("update/Updater.kt")
         val download = updater.substringAfter("suspend fun download(").substringBefore("private fun fetch(")
         assertTrue(Updater.TMP_SUFFIX.endsWith(".apk"))
-        assertTrue(download.contains("val tmp = File(dir, out.name.removeSuffix(\".apk\") + TMP_SUFFIX)"))
+        assertTrue(download.contains("val tmp = files.begin(info)"))
         assertFalse("不得直接下载到最终文件名", download.contains("fetch(src, out,"))
         val fetch = download.indexOf("fetch(src, tmp, info.size, onProgress, cancelled = { !isActive })")
         val sha = download.indexOf("sha256(tmp).equals(info.sha256, ignoreCase = true)")
@@ -92,8 +92,7 @@ class PublicHttpsUrlPolicyTest {
         val rename = download.indexOf("tmp.renameTo(out)")
         assertTrue("下载 → SHA-256 → 包名签名版本 → 改名", fetch in 0 until sha && sha < identity && identity < rename)
         assertTrue("取消不被当成换源失败吞掉", download.contains("} catch (c: CancellationException) {\n                    throw c"))
-        assertTrue("失败与取消都清理临时文件", download.contains("} finally {\n            tmp.delete()\n        }"))
-        assertTrue("清理上次残留", download.contains("dir.listFiles { f -> f.name.endsWith(TMP_SUFFIX) }?.forEach { it.delete() }"))
+        assertTrue("失败与取消都清理临时文件", download.contains("} finally {\n            files.end(tmp)\n        }"))
         assertTrue(updater.contains("if (cancelled()) throw CancellationException(\"更新下载已取消\")"))
     }
 }

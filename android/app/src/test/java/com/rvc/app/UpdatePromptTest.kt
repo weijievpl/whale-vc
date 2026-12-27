@@ -4,14 +4,14 @@
  */
 package com.rvc.app
 
-import com.rvc.app.UpdatePrompt.Step
+import com.rvc.app.UpdateDownloads.Hint
+import com.rvc.app.UpdateDownloads.Step
 import com.rvc.app.update.Updater
 import java.io.File
 import java.io.IOException
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -24,7 +24,8 @@ import org.junit.Test
 class UpdatePromptTest {
     private class Notes : UpdateMemory {
         override var checkedAtMs = 0L
-        override var skipped: String? = null
+        override var skippedCode = 0L
+        override var skippedName: String? = null
     }
 
     private val hour = 3_600_000L
@@ -32,7 +33,7 @@ class UpdatePromptTest {
     private var clock = 1_000 * hour
     private var asked = 0
     private var downloads = 0
-    private var allowed = true
+    private lateinit var updates: UpdateDownloads
     private val installed = ArrayList<File>()
     private val apk = File.createTempFile("update", ".apk")
     private var answer: suspend () -> Updater.Result = { newer("0.9.8", 260) }
@@ -42,13 +43,12 @@ class UpdatePromptTest {
     private fun newer(version: String, code: Long) = Updater.Result.Newer(info(version, code))
 
     /** 每次都像重新打开应用：记忆留着，别的从头来。 */
-    private fun open() = UpdatePrompt(
-        memory, currentCode = 259,
-        check = { asked++; answer() },
-        fetch = { _, onPercent -> downloads++; download(onPercent) },
-        install = { file -> installed += file; allowed },
-        now = { clock },
-    )
+    private fun open(): UpdatePrompt {
+        updates = UpdateDownloads(CoroutineScope(Dispatchers.Unconfined), fetch = { _, onPercent -> downloads++; download(onPercent) }, install = { installed += it; true })
+        return UpdatePrompt(memory, currentCode = 259, check = { asked++; answer() }, downloads = updates, now = { clock })
+    }
+
+    private val UpdatePrompt.step: Step get() = updates.step(offer.value!!)
 
     private fun UpdatePrompt.looked(firstOpen: Boolean = false) = apply { runBlocking { look(firstOpen) } }
 
@@ -86,7 +86,6 @@ class UpdatePromptTest {
             val before = asked
             val prompt = open().looked()
             assertNull(prompt.offer.value)
-            assertEquals(Step.Offered, prompt.step.value)
             open().looked()
             assertEquals("没查成也算今天的一次", before + 1, asked)
         }
@@ -109,7 +108,7 @@ class UpdatePromptTest {
         val prompt = open().looked()
         prompt.skip()
         assertNull(prompt.offer.value)
-        assertEquals("0.9.8", memory.skipped)
+        assertEquals(260L, memory.skippedCode)
         clock += 24 * hour
         assertNull(open().looked().offer.value)
         clock += 24 * hour
@@ -117,75 +116,86 @@ class UpdatePromptTest {
         assertEquals("0.9.9", open().looked().offer.value?.version)
     }
 
+    @Test fun skippingGoesByNumberNotByName() {
+        open().looked().skip()
+        fun shown(version: String, code: Long): Long? {
+            clock += 24 * hour
+            answer = { newer(version, code) }
+            return open().looked().offer.value?.versionCode
+        }
+        assertNull("同一个包改了名字，还是跳过的那个", shown("0.9.8 正式版", 260))
+        assertEquals("名字没变、包换了新的，要提", 261L, shown("0.9.8", 261))
+        memory.skippedCode = 262
+        assertNull("跳过了新的，发布退回旧的也不提", shown("0.9.8", 261))
+    }
+
+    @Test fun aSkipRememberedByAnOlderVersionStillCounts() {
+        memory.skippedName = "0.9.8"
+        assertNull(open().looked().offer.value)
+        memory.skippedCode = 255
+        clock += 24 * hour
+        assertEquals("有了数字就只认数字", 260L, open().looked().offer.value?.versionCode)
+    }
+
     @Test fun puttingItOffIsNotSkipping() {
         open().looked().close()
-        assertNull(memory.skipped)
+        assertEquals(0L, memory.skippedCode)
         clock += 24 * hour
         assertEquals("0.9.8", open().looked().offer.value?.version)
     }
 
     // ---- 下载和安装 ----
 
-    @Test fun oneTapDownloadsAndHandsOver() = runBlocking {
+    @Test fun oneTapDownloadsAndHandsOver() {
         val prompt = open().looked()
         val seen = ArrayList<Step>()
-        download = { percent -> seen += prompt.step.value; percent(40); seen += prompt.step.value; apk }
+        download = { percent -> seen += prompt.step; percent(40); seen += prompt.step; apk }
         prompt.update()
         assertEquals(listOf<Step>(Step.Downloading(0), Step.Downloading(40)), seen)
         assertEquals(listOf(apk), installed)
-        assertEquals(Step.Ready(allowed = true), prompt.step.value)
+        assertEquals(Step.Handed, prompt.step)
     }
 
-    @Test fun comingBackFromThePermissionPageDoesNotDownloadAgain() = runBlocking {
-        val prompt = open().looked()
-        allowed = false
-        prompt.update()
-        assertEquals(Step.Ready(allowed = false), prompt.step.value)
-        assertEquals("安装", UpdateCopy.action(prompt.step.value))
-        allowed = true
-        prompt.update()
-        assertEquals(1 to 2, downloads to installed.size)
-        apk.delete()
-        prompt.update()
-        assertEquals("安装包被系统清掉了，就老实重下", 2, downloads)
-    }
-
-    @Test fun aFailedDownloadSaysWhyAndCanBeRetried() = runBlocking {
+    @Test fun aFailedDownloadSaysWhyAndCanBeRetried() {
         val prompt = open().looked()
         download = { throw IOException("SHA-256 校验失败（下载内容与发布信息不一致）") }
         prompt.update()
         assertTrue("没核对上的绝不交给系统安装", installed.isEmpty())
-        val said = UpdateCopy.status(prompt.step.value, 1L)
+        val said = UpdateCopy.status(prompt.step, 1L)
         assertTrue(said, said.startsWith("没下成：") && PlainWords.isPlain(said))
-        assertEquals("更新", UpdateCopy.action(prompt.step.value))
+        assertEquals("更新", UpdateCopy.action(prompt.step))
         download = { apk }
         prompt.update()
         assertEquals(1, installed.size)
     }
 
-    @Test fun closingWhileDownloadingKeepsGoingAndAsksBeforeInstalling() = runBlocking {
+    @Test fun closingWhileDownloadingKeepsGoingAndAsksBeforeInstalling() {
         val prompt = open().looked()
         val gate = CompletableDeferred<Unit>()
         download = { gate.await(); apk }
-        val job = launch(start = CoroutineStart.UNDISPATCHED) { prompt.update() }
+        prompt.update()
         prompt.update()
         assertEquals("连点两下只下一份", 1, downloads)
         prompt.close()
         assertNull(prompt.offer.value)
         gate.complete(Unit)
-        job.join()
         assertEquals("下好了把抽屉请回来", "0.9.8", prompt.offer.value?.version)
         assertTrue("人不在跟前，不突然跳出安装界面", installed.isEmpty())
+        assertEquals(Step.Ready(Hint.FRESH), prompt.step)
         prompt.update()
         assertEquals(1 to 1, downloads to installed.size)
     }
 
-    @Test fun aCancelledDownloadLeavesNoHalfState() = runBlocking {
-        val prompt = open().looked()
-        download = { throw CancellationException("更新下载已取消") }
-        val thrown = runCatching { prompt.update() }.exceptionOrNull()
-        assertTrue(thrown is CancellationException)
-        assertEquals(Step.Offered, prompt.step.value)
+    @Test fun itDoesNotAskAgainWhileSettingsIsDownloading() {
+        val prompt = open()
+        val gate = CompletableDeferred<Unit>()
+        download = { gate.await(); apk }
+        updates.get(info("0.9.8", 260))
+        prompt.looked()
+        assertEquals("设置里已经在下了，不再弹一个出来", 0, asked)
+        assertNull(prompt.offer.value)
+        gate.complete(Unit)
+        assertEquals("设置页也没人看着，下好了请人来装", 260L, prompt.offer.value?.versionCode)
     }
 
     // ---- 更新摘要 ----
