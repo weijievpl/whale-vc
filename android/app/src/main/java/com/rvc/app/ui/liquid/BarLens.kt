@@ -27,7 +27,6 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawPlainBackdrop
 import com.kyant.backdrop.effects.runtimeShaderEffect
-import com.rvc.app.FloatingBarGeometry
 import com.rvc.app.GlassPalette
 import com.rvc.app.isolateRedraw
 
@@ -69,7 +68,7 @@ internal fun Modifier.seenThroughDroplet(lens: BarLens?): Modifier = if (lens ==
 internal data class LensLook(val tint: Color, val center: Float, val rim: Float, val shine: Color)
 
 internal fun barLook() = LensLook(
-    GlassPalette.barLensTint(), FloatingBarGeometry.capsuleAlpha(GlassPalette.isLight()), BarLensPolicy.RIM_VEIL, GlassPalette.materialEdgeBright(),
+    GlassPalette.barLensTint(), GlassPalette.barLensVeil(), BarLensPolicy.RIM_VEIL, GlassPalette.materialEdgeBright(),
 )
 
 /** 水滴自己不再铺底色：主色垫在字下面（见 [UnderDroplet]），字才不会跟着被染淡。 */

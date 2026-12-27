@@ -56,7 +56,7 @@ import kotlin.math.round
 import kotlinx.coroutines.launch
 
 @Composable
-fun WhaleSlidingBottomBar(
+internal fun WhaleSlidingBottomBar(
     selectedIndex: Int,
     onSelected: (Int) -> Unit,
     tabsCount: Int,
