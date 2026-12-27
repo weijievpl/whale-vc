@@ -1,0 +1,150 @@
+/*
+ * Copyright (C) 2026 WhaleVC contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+package com.rvc.app
+
+import com.rvc.app.pthimport.VoicePackage
+import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 导入的角色包和手机里已有的音色同一个 ID 时，已有的那个绝不能被换掉（真写盘、真解包）。 */
+class KeepInstalledVoicesTest {
+    private val base = kotlin.io.path.createTempDirectory("keep-voices").toFile()
+    private val files = File(base, "files").apply { mkdirs() }
+    private val roles get() = File(files, "roles")
+
+    @After fun cleanUp() {
+        base.deleteRecursively()
+    }
+
+    private fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    private fun zip(name: String, entries: List<Pair<String, ByteArray>>): File = File(base, name).also { file ->
+        ZipOutputStream(file.outputStream()).use { out ->
+            for ((path, bytes) in entries) {
+                out.putNextEntry(ZipEntry(path))
+                out.write(bytes)
+                out.closeEntry()
+            }
+        }
+    }
+
+    /** 一个能用的完整角色包：[weights] 不同，就是同一个 ID 的另一份模型。 */
+    private fun pack(file: String, id: String, weights: String, name: String = id): File {
+        val model = weights.toByteArray()
+        val manifest = JSONObject()
+            .put("type", "role").put("model_id", id).put("name", name).put("arch", "")
+            .put("runtime", "stream-qdq").put("generator", "$id.onnx")
+            .put("files", JSONArray().put(JSONObject().put("name", "$id.onnx").put("sha256", sha(model))))
+        return zip(file, listOf("manifest.json" to manifest.toString().toByteArray(), "$id.onnx" to model))
+    }
+
+    private fun snapshot(dir: File): Map<String, String> =
+        dir.walkTopDown().filter { it.isFile }.associate { it.relativeTo(dir).path to sha(it.readBytes()) }
+
+    private fun import(file: File): String = RoleManager.importZipFile(file, files)
+
+    @Test fun aSecondPackageWithTheSameIdLeavesWeightsPictureAndChoiceAlone() {
+        assertEquals("walnut", import(pack("one.zip", "walnut", "old weights", name = "胡桃")))
+        val dir = File(roles, "walnut")
+        assertTrue(ModelIntegrity.isComplete(dir))
+        File(dir, CustomCoverPolicy.FILE_NAME).writeText("my picture")
+        val prefs = FakePrefs(mapOf(RoleManager.PREF_ROLE to "walnut"))
+        val before = snapshot(dir)
+
+        val other = pack("two.zip", "walnut", "new weights from someone else", name = "别人的胡桃")
+        repeat(2) {
+            val kept = assertThrows(VoiceKept::class.java) { import(other) }
+            assertEquals("walnut", kept.modelId)
+            assertTrue("说的是用户自己那个的名字", kept.message!!.contains("你已经有「胡桃」了，原来的没动"))
+        }
+        assertEquals(before, snapshot(dir))
+        assertTrue(RoleManager.hasCustomCover(dir))
+        assertEquals("walnut", RoleManager.currentRoleId(prefs))
+        assertEquals(dir.canonicalPath, RoleManager.currentRoleDir(files, prefs)?.let { File(it).canonicalPath })
+        assertEquals("不留暂存和备份", listOf("walnut"), roles.list()!!.toList())
+        assertThrows("同一份包重复导入也一样", VoiceKept::class.java) { import(File(base, "one.zip")) }
+        assertEquals(before, snapshot(dir))
+    }
+
+    /** 缺文件的旧音色也在列表里，里面可能还有用户的图：同样不替他做主。 */
+    @Test fun aDamagedVoiceIsNotReplacedBehindTheUsersBackEither() {
+        import(pack("one.zip", "walnut", "old weights"))
+        val dir = File(roles, "walnut")
+        File(dir, "walnut.onnx").delete()
+        File(dir, CustomCoverPolicy.FILE_NAME).writeText("my picture")
+        assertFalse(ModelIntegrity.isComplete(dir))
+        assertThrows(VoiceKept::class.java) { import(pack("two.zip", "walnut", "new weights")) }
+        assertEquals("my picture", File(dir, CustomCoverPolicy.FILE_NAME).readText())
+        assertTrue("删掉以后就能装", RoleManager.deleteRole(files, FakePrefs(), "walnut"))
+        assertEquals("walnut", import(File(base, "two.zip")))
+        assertEquals("new weights", File(dir, "walnut.onnx").readText())
+    }
+
+    @Test fun aBundleInstallsEverythingExceptWhatIsAlreadyThere() {
+        import(pack("mine.zip", "walnut", "old weights", name = "胡桃"))
+        val before = snapshot(File(roles, "walnut"))
+        val bundle = zip("bundle.zip", listOf(
+            "a/walnut.zip" to pack("p1.zip", "walnut", "new weights").readBytes(),
+            "b/ganyu.zip" to pack("p2.zip", "ganyu", "ganyu weights").readBytes(),
+            "c/ganyu.zip" to pack("p3.zip", "ganyu", "another ganyu").readBytes(),
+            "d/keqing.zip" to pack("p4.zip", "keqing", "keqing weights").readBytes(),
+        ))
+        assertFalse("外层没有清单，按合集拆", RoleManager.isRolePackage(bundle))
+
+        fun installAll(): BatchImportPlan {
+            val work = File(base, "work").apply { deleteRecursively(); mkdirs() }
+            return VoicePackage.open(bundle, "bundle.zip", work).use { all ->
+                BatchImportPlan(all.items.map { BatchImportPlan.Item(it.path, it.name) }).also { plan ->
+                    plan.runEach(AtomicBoolean(false), { _, _ -> }) { i, _, _ -> import((all.items[i] as VoicePackage.Pack).file); null }
+                }
+            }
+        }
+
+        val plan = installAll()
+        val (ok, skipped) = BatchImportPlan.Outcome.OK to BatchImportPlan.Outcome.SKIPPED
+        assertEquals(listOf(skipped, ok, skipped, ok), List(plan.size) { plan.outcome(it) })
+        assertTrue(plan.summary(), plan.summary().startsWith("批量导入结束：成功 2/4 个\n跳过 2 个：") && plan.summary().contains("你已经有「胡桃」了"))
+        assertEquals(before, snapshot(File(roles, "walnut")))
+        assertEquals("同一个包里撞了 ID，先到的那个留下", "ganyu weights", File(roles, "ganyu/ganyu.onnx").readText())
+        assertEquals("keqing weights", File(roles, "keqing/keqing.onnx").readText())
+
+        val all = roles.listFiles()!!.associate { it.name to snapshot(it) }
+        assertEquals("再导一遍什么都不变", 4, installAll().count(skipped))
+        assertEquals(all, roles.listFiles()!!.associate { it.name to snapshot(it) })
+    }
+
+    /** 多选导入时，一个压缩包只占一行：里面有失败的才算失败，只是跳过了已有的不算。 */
+    @Test fun aWholeArchiveIsOneLineInTheOuterList() {
+        fun line(vararg inner: (BatchImportPlan, Int) -> Unit): Pair<BatchImportPlan.Outcome, String?> {
+            val plan = BatchImportPlan(List(inner.size) { BatchImportPlan.Item("k$it", "v$it.zip") })
+            inner.forEachIndexed { i, settle -> settle(plan, i) }
+            val outer = BatchImportPlan(listOf(BatchImportPlan.Item("z", "合集.zip")))
+            plan.foldInto(outer, 0)
+            return outer.outcome(0) to outer.reason(0)
+        }
+        val ok = { p: BatchImportPlan, i: Int -> p.ok(i) }
+        val had = { p: BatchImportPlan, i: Int -> p.skip(i, "已经有了") }
+        val bad = { p: BatchImportPlan, i: Int -> p.fail(i, "打不开") }
+        assertEquals(BatchImportPlan.Outcome.OK to null, line(ok, ok))
+        assertNull(line(ok).second)
+        assertEquals(BatchImportPlan.Outcome.OK to "跳过 1 个：v1.zip（已经有了）", line(ok, had))
+        assertEquals(BatchImportPlan.Outcome.SKIPPED to "已经有了", line(had))
+        assertEquals(BatchImportPlan.Outcome.SKIPPED to "跳过 2 个：v0.zip（已经有了）；v1.zip（已经有了）", line(had, had))
+        assertEquals(BatchImportPlan.Outcome.FAILED to "打不开", line(bad))
+        assertEquals(BatchImportPlan.Outcome.FAILED to "里面 3 个装上了 1 个，失败 1 个：v1.zip（打不开），跳过 1 个：v2.zip（已经有了）", line(ok, bad, had))
+    }
+}

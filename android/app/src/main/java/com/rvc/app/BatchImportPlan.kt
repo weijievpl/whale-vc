@@ -1,5 +1,8 @@
 package com.rvc.app
 
+import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicBoolean
+
 /**
  * 批量导入 .pth / .zip 的排队状态与文案（纯 JVM，不 import android.*）。
  *
@@ -30,6 +33,43 @@ class BatchImportPlan(val items: List<Item>) {
 
     fun stageText(index: Int, name: String, stage: String): String =
         "第 ${index + 1}/${items.size} 个 · ${shortName(name)} · $stage"
+
+    /**
+     * 挨个装还没有结果的：单个失败只记下原因、继续下一个；手机里已经有的跳过；取消后停在手头这个。
+     * [install] 返回要提醒用户的话，[show] 收总进度。
+     */
+    internal fun runEach(cancel: AtomicBoolean, show: (String, Int) -> Unit, install: (Int, Item, (String, Int) -> Unit) -> String?) {
+        for ((i, item) in items.withIndex()) {
+            if (cancel.get()) break
+            if (!isPending(i)) continue
+            try {
+                val note = install(i, item) { text, pct ->
+                    show(if (size == 1) text else stageText(i, item.name, text), overallPercent(i, pct))
+                }
+                ok(i, note)
+            } catch (c: CancellationException) {
+                if (!cancel.get()) throw c
+                cancelFrom(i)
+            } catch (kept: VoiceKept) {
+                skip(i, kept.message.orEmpty())
+            } catch (e: Throwable) {
+                fail(i, PlainWords.why(e))
+            }
+        }
+        if (cancel.get()) cancelRemaining()
+    }
+
+    /** 一整个压缩包在外层清单 [outer] 里只占第 [index] 行：有没装上的算失败，全都跳过才算跳过，其余算成功并带上要说的话。 */
+    internal fun foldInto(outer: BatchImportPlan, index: Int) {
+        val said = if (size == 1) reasons[0] else remarks().joinToString("，").ifEmpty { null }
+        val done = count(Outcome.OK)
+        when {
+            done + count(Outcome.SKIPPED) < size ->
+                outer.fail(index, if (size == 1) said ?: "没能装上" else "里面 $size 个装上了 $done 个，$said")
+            done == 0 -> outer.skip(index, said.orEmpty())
+            else -> outer.ok(index, said)
+        }
+    }
 
     /** [note]：成功了，但有一点要告诉用户（比如附带的索引没用上）。 */
     fun ok(index: Int, note: String? = null) = settle(index, Outcome.OK, note)

@@ -234,7 +234,8 @@ import xml.etree.ElementTree as ET
 # v0.9.7：魔搭搜索四档排序、翻页、粘贴链接直达；.zip 音色包能选；GPT-SoVITS、加密、训练存档说清楚用不了
 # v0.9.7：内置音色只留一女一男两个试机音色（随安装包带着）；全部音色换成同一种声纹卡片，不再配封面
 # T-144 真机反馈：魔搭子目录同名文件不再闪退、下得下来；三个标签各记各的搜索词；键盘弹出时浮条收起
-DEFAULT_MIN_TESTS = 2723
+# T-146：导入的角色包和已有音色同一个 ID 时不再换掉原来的；合集里其余的照装，结果逐个说清楚
+DEFAULT_MIN_TESTS = 2728
 DEFAULT_RESULTS_GLOB = "android/app/build/test-results/testProdDebugUnitTest/TEST-*.xml"
 DEFAULT_TESTS_DIR = "android/app/src/test"
 

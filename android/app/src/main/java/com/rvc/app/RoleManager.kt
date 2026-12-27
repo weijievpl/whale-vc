@@ -95,6 +95,10 @@ object ModelIntegrity {
  * 导入流程:SAF 选 zip → 读 manifest → 逐文件 SHA256 校验 → 解压。
  */
 
+/** 要装的角色包和手机里已有的音色 [modelId] 是同一个 ID：没有装，原来的没有动。 */
+internal class VoiceKept(val modelId: String, name: String) :
+    IllegalArgumentException("你已经有「${name.take(24)}」了，原来的没动；要换成这个包里的，先删掉原来的")
+
 object RoleManager {
     private const val TAG = "RoleManager"
     private const val MAX_MANIFEST_BYTES = 256 * 1024
@@ -240,6 +244,9 @@ object RoleManager {
             readBoundedManifest(File(directory, "manifest.json")).getString("model_id")
         ) == modelId
     }.getOrDefault(false)
+
+    private fun displayName(directory: File, modelId: String): String =
+        readBoundedManifest(File(directory, "manifest.json")).optString("name").ifBlank { modelId }
 
     private fun recoverAndCleanupImportsLocked(filesDir: File) {
         SafeZipInstaller.recoverSharedTransactions(filesDir)
@@ -699,7 +706,12 @@ object RoleManager {
         }
     }
 
-    /** 导入本地 zip 文件(下载/复制后的路径)。 */
+    /**
+     * 安装一个角色包或共享件，返回角色 ID（共享件返回 "shared"）。
+     *
+     * 手机里已经有同一个 ID 的音色时抛 [VoiceKept]，那个音色的目录一个字节都不动：旧权重、自选图都是用户的，
+     * 不能因为别人的包恰好同 ID 就换掉。检查和安装在同一把锁里，不会有人插进来。
+     */
     fun importZipFile(zip: File, filesDir: File, expectedModelId: String? = null): String = synchronized(recoveryLock) {
         require(zip.isFile && zip.length() in 1..SafeZipInstaller.MAX_ARCHIVE_BYTES) { "ZIP 文件为空或超过 2 GiB 导入上限" }
         recoverAndCleanupImportsLocked(filesDir)
@@ -716,6 +728,7 @@ object RoleManager {
             }
             val root = rolesDir(filesDir).canonicalFile
             val dest = ArchivePathSafety.resolveContained(root, modelId)
+            if (isValidInstalledRole(dest, modelId)) throw VoiceKept(modelId, displayName(dest, modelId))
             val staging = SafeZipInstaller.newScratchDir(root, ".import")
             val backupRoot = File(root, ".backup-$modelId-${System.currentTimeMillis()}")
             require(backupRoot.name.toByteArray(Charsets.UTF_8).size <= 200) { "角色备份目录名超过 200 字节" }
@@ -729,9 +742,6 @@ object RoleManager {
                 val installedManifest = readBoundedManifest(File(staging, "manifest.json"))
                 require(ArchivePathSafety.validateModelId(installedManifest.getString("model_id")) == modelId) {
                     "音色包内 manifest 与导入目录不一致"
-                }
-                if (isValidInstalledRole(dest, modelId) && ModelIntegrity.isComplete(dest) && !ModelIntegrity.isComplete(staging)) {
-                    throw IllegalArgumentException("不完整音色包不能覆盖已有完整音色：$modelId")
                 }
                 SafeZipInstaller.promoteDirectoryTransactionally(
                     staging = staging,

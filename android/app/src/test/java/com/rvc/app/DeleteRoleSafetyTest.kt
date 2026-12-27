@@ -285,7 +285,7 @@ class DeleteRoleSafetyTest {
 }
 
 /** 极简内存版 SharedPreferences，避免 JVM 单测里 android 桩返回 null。 */
-private class FakePrefs(initial: Map<String, String?> = emptyMap()) : android.content.SharedPreferences {
+internal class FakePrefs(initial: Map<String, String?> = emptyMap()) : android.content.SharedPreferences {
     private val data = HashMap<String, String?>().apply { putAll(initial) }
 
     override fun getAll(): MutableMap<String, *> = HashMap(data)

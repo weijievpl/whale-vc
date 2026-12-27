@@ -1195,45 +1195,22 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
             val indexOf = VoiceNames.pairFiles(names)
             val queue = names.indices.filter { it !in indexOf.values }
             val plan = BatchImportPlan(queue.map { BatchImportPlan.Item(uris[it].toString(), names[it]) })
-            installAll(plan, task, ::showProgress) { i, item, stage ->
+            plan.runEach(task.cancel, ::showProgress) { i, item, stage ->
                 val uri = uris[queue[i]]
                 when (BatchImportPlan.kindOf(item.name)) {
                     BatchImportPlan.Kind.SKIP -> {
                         plan.skip(i, if (item.name.trim().endsWith(".index", ignoreCase = true)) "索引要和同名的 .pth 一起选" else "不是 .pth / .zip")
                         null
                     }
-                    BatchImportPlan.Kind.ZIP -> installZip(task, uri, item.name, stage).asOneItem()
+                    BatchImportPlan.Kind.ZIP -> {
+                        installZip(task, uri, item.name, stage).plan.foldInto(plan, i)
+                        null
+                    }
                     BatchImportPlan.Kind.PTH -> installVoice(task, pickedVoice(task.app, uri, indexOf[queue[i]]?.let { uris[it] }, item.name), stage).second
                 }
             }
             ImportEnd(plan.summary())
         }
-    }
-
-    /** 挨个装 [plan] 里的：单个失败只记下原因、继续下一个；取消后停在手头这个。[install] 返回要提醒用户的话。 */
-    private fun installAll(
-        plan: BatchImportPlan,
-        task: ImportTask,
-        show: (String, Int) -> Unit,
-        install: (Int, BatchImportPlan.Item, (String, Int) -> Unit) -> String?,
-    ) {
-        val cancel = task.cancel
-        for ((i, item) in plan.items.withIndex()) {
-            if (cancel.get()) break
-            if (!plan.isPending(i)) continue
-            try {
-                val note = install(i, item) { text, pct ->
-                    show(if (plan.size == 1) text else plan.stageText(i, item.name, text), plan.overallPercent(i, pct))
-                }
-                plan.ok(i, note)
-            } catch (c: java.util.concurrent.CancellationException) {
-                if (!cancel.get()) throw c
-                plan.cancelFrom(i)
-            } catch (e: Throwable) {
-                plan.fail(i, PlainWords.why(e))
-            }
-        }
-        if (cancel.get()) plan.cancelRemaining()
     }
 
     /** 转换并注册一个音色，返回角色 ID 和要提醒用户的话；不成功时抛出原因。 */
@@ -1343,6 +1320,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val only = result.ids.firstOrNull()
         when {
             result.plan.size > 1 -> ImportEnd(result.plan.summary())
+            only == null && result.plan.outcome(0) == BatchImportPlan.Outcome.SKIPPED -> ImportEnd("没有导入：${result.plan.reason(0)}")
             only == null -> error(result.plan.reason(0) ?: "没能装上")
             only == "shared" -> ImportEnd("公共文件已导入")
             else -> ImportEnd("音色已导入：$only" + (result.plan.reason(0)?.let { "；$it" } ?: ""), voice = only.takeIf { open })
@@ -1360,14 +1338,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** 装完一个压缩包：[ids] 是装好的角色，[plan] 是里面每一个的成败。 */
-    private class ZipResult(val ids: List<String>, val plan: BatchImportPlan) {
-        /** 整个压缩包在批量清单里只占一行：有没装上的就算失败，抛出原因；都装上了就返回要提醒的话。 */
-        fun asOneItem(): String? {
-            val remarks = if (plan.size == 1) plan.reason(0) else plan.remarks().joinToString("，").ifEmpty { null }
-            if (ids.size == plan.size) return remarks
-            error(if (plan.size == 1) remarks ?: "没能装上" else "里面 ${plan.size} 个装上了 ${ids.size} 个，$remarks")
-        }
-    }
+    private class ZipResult(val ids: List<String>, val plan: BatchImportPlan)
 
     /**
      * 一个压缩包：鲸变自己的角色包、共享件照原来的办法装；别的当成装着 .pth / .index 的普通压缩包，里面的音色一个个转换。
@@ -1379,8 +1350,14 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
         val plan = borrowZip(task, uri, local) { zip ->
             if (RoleManager.isRolePackage(zip)) {
                 stage("正在解压…", 0)
-                ids += RoleManager.importZipFile(zip, core.filesDir)
-                BatchImportPlan(listOf(BatchImportPlan.Item(uri.toString(), name))).apply { ok(0) }
+                BatchImportPlan(listOf(BatchImportPlan.Item(uri.toString(), name))).apply {
+                    try {
+                        ids += RoleManager.importZipFile(zip, core.filesDir)
+                        ok(0)
+                    } catch (kept: VoiceKept) {
+                        skip(0, kept.message.orEmpty())
+                    }
+                }
             } else {
                 // 同一时刻只有一个导入，用固定的文件夹：上次中途被杀掉留下的，这次开头就清了。
                 val work = File(task.app.cacheDir, "zipimport")
@@ -1426,7 +1403,7 @@ class RvcViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun installPackage(task: ImportTask, uri: Uri, pack: VoicePackage, stage: (String, Int) -> Unit, ids: MutableList<String>): BatchImportPlan {
         val plan = BatchImportPlan(pack.items.map { BatchImportPlan.Item(it.path, it.name) })
-        installAll(plan, task, stage) { i, _, report ->
+        plan.runEach(task.cancel, stage) { i, _, report ->
             when (val item = pack.items[i]) {
                 is VoicePackage.Broken -> error(item.reason)
                 is VoicePackage.Pack -> {
