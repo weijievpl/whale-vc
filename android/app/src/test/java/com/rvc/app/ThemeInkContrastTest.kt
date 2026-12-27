@@ -7,6 +7,8 @@ package com.rvc.app
 import com.rvc.app.island.IslandConsoleLayout
 import com.rvc.app.theme.AccentHue
 import com.rvc.app.ui.design.WhaleDynamicPalettePolicy as Policy
+import com.rvc.app.ui.liquid.BarLensPolicy
+import com.rvc.app.ui.liquid.veilAt
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -221,6 +223,26 @@ class ThemeInkContrastTest {
         assertTrue(palette.contains("fun bottomNavSelectedTint(): Color = BarInk"))
         assertTrue("水滴的两组渐变与这里一致", palette.contains("listOf(Color(0xB8FFFFFF), Primary.copy(alpha = 0.18f), primarySoft())") &&
             palette.contains("listOf(Color(0x38FFFFFF), Primary.copy(alpha = WhaleDynamicPalettePolicy.INK_WASH_ALPHA), primarySoft())"))
+    }
+
+    /** T-152：真折射的玻璃靠边更薄。背后正好是纯黑或纯白时，标签和图标照样清楚；水滴的主色垫在字下面，不染字。 */
+    @Test fun refractingBarKeepsItsIconsAndLabelsReadable() {
+        for (theme in themes.filter { it.skin == "frost" }) {
+            val behind = if (theme.light) BLACK else WHITE
+            val center = FloatingBarGeometry.capsuleAlpha(theme.light)
+            val tint = if (theme.light) WHITE else Policy.blendArgb(theme["Surface"], WHITE, .10f)
+            val ground = Policy.blendArgb(behind, tint, center)
+            for (y in BAR_ICON + BAR_LABEL) {
+                val minimum = if (y in BAR_LABEL) Policy.TEXT_CONTRAST else Policy.LARGE_TEXT_CONTRAST
+                val depth = minOf(y.toFloat(), FloatingBarGeometry.BAR_HEIGHT_DP - y)
+                val glass = Policy.blendArgb(behind, tint, BarLensPolicy.BAR.veilAt(depth, center, BarLensPolicy.RIM_VEIL))
+                assertReads("${theme.label} 折射底栏 $y", theme["Ink2"], glass, minimum)
+                for (accent in listOf(theme.primary) + CUSTOM_ACCENTS) {
+                    val ink = Policy.readableInkArgb(accent, theme.inkSurfaces + ground, theme.plain)
+                    assertReads("${theme.label} 折射水滴 $y", ink, Policy.blendArgb(ground, accent, BarLensPolicy.DROPLET_WASH), minimum)
+                }
+            }
+        }
     }
 
     /** 胶囊里选中项的那枚水滴（上下各内缩 5dp）：液态玻璃是「白高光 → 主色 → 主色柔底」三段渐变，其余皮肤是一层主色柔底。 */

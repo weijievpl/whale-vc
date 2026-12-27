@@ -21,6 +21,8 @@
 3. **颜色只能在 `GlassPalette.kt` 定义**：其他文件禁止新增裸 `Color(0x…)`（`GlassPaletteColorGuardTest` 基线只降不升），新色值须同时给浅 / 深色。
 4. **零无障碍**：严禁引入任何 `AccessibilityService`；但**必须保留** `inject/WhaleInjectorService.kt` 的 `sysA11yUids()` 与 `a11yBoost()`（微信并发麦核心）。
 5. **120Hz 零全屏离屏模糊**：禁止 `.layerBackdrop` / `Haze` / `.fadeVerticalEdges()`；底栏等动画只在 `graphicsLayer` 中读状态，避免逐帧重组。
+   唯一例外（老板 2026-12-27 点名，T-152）：底部悬浮胶囊和里面的选中水滴用真折射，全部写在 `ui/liquid/BarLens.kt`，只采样底栏那么大的一块、不模糊；
+   只在 Android 13+、液态玻璃（非纯平档）、未开减弱动效时启用，否则回到微透胶囊。别的文件不得 import `com.kyant.backdrop`（`MaterialTierGuardTest` 守着）。
 6. **音频稳态基线（PR-B2.7）**：`outRingMs≈50ms`、稳态 0 欠载、单写者、generation gate；实时线程（rvc-capture / rvc-playback / 注入 liveLoop）
    **零分配、零阻塞 IPC、零文件 IO、不与配置线程争长锁**。
 7. **零假功能**：页面不得出现点击无效果的装饰按钮、假云端样例或假试听（`NoFakeButtonGuardTest`）。

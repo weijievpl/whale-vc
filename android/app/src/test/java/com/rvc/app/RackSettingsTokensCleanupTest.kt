@@ -58,6 +58,5 @@ class RackSettingsTokensCleanupTest {
             assertFalse(backdrop.contains(dead))
         }
         assertTrue("雾面背景仍在", backdrop.contains("fun Modifier.frostFogBackground()"))
-        assertFalse(source("ui/liquid/WhaleLiquidGlass.kt").contains("whaleLiquidLens"))
     }
 }

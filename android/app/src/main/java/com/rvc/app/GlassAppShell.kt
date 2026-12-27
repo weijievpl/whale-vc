@@ -82,6 +82,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
 import com.rvc.app.ui.liquid.WhaleSlidingBottomBar
+import com.rvc.app.ui.liquid.rememberBarLens
+import com.rvc.app.ui.liquid.seenThroughBar
 import com.rvc.app.island.IslandCommand
 import com.rvc.app.island.IslandStateBus
 import androidx.compose.ui.unit.Density
@@ -363,6 +365,9 @@ fun GlassAppShell(
                 .then(if (wide) Modifier.width(containerWidthDp) else Modifier.fillMaxWidth())
                 .fillMaxHeight(),
         ) {
+        // T-152：底栏的真折射。用不上时是 null，这一层什么都不多做。
+        val lens = rememberBarLens(reduceMotion)
+        Box(Modifier.fillMaxSize().seenThroughBar(lens)) {
         val photo = themePhoto
         if (photo != null) {
             Image(
@@ -497,6 +502,8 @@ fun GlassAppShell(
             }
         }
 
+        } // 底栏背后的那些（照片、雾面、页面）到此为止
+
         // Paint-only status scrim keeps scrolled content out of status-bar/dynamic-island area.
         val scrimTop = GlassPalette.Bg.copy(alpha = .85f)
         val statusScrim = remember(scrimTop) { Brush.verticalGradient(listOf(scrimTop, scrimTop.copy(alpha = 0f))) }
@@ -518,6 +525,7 @@ fun GlassAppShell(
                 onSelected = { openTab(tabs[it]) },
                 tabsCount = tabs.size,
                 modifier = Modifier.fillMaxSize(),
+                lens = lens,
             ) { index, selected ->
                 val tab = tabs[index]
                 val tint = if (selected) GlassPalette.bottomNavSelectedTint() else GlassPalette.Ink2
